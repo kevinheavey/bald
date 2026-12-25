@@ -255,9 +255,10 @@ pub struct Planner {
     moved: Vec<(AtomId, Placement)>,
     rounds: usize,
     watched: Vec<(AtomId, Vec<Site>)>,
-    bases: Vec<u64>,
-    max_shift: u64,
-    watched_shift: u64,
+    /// Each section's address and largest island shift when `watched` was
+    /// taken, and its largest shift now.
+    watched_at: Vec<(u64, u64)>,
+    shifts: Vec<u64>,
 }
 
 fn destination(
@@ -296,8 +297,12 @@ fn destination(
 
 const MARGIN: u64 = REACH / 16;
 fn watched(place: u64, target: u64) -> bool {
+    beyond(place, target, MARGIN)
+}
+/// Whether a branch does not reach with `spare` bytes to spare.
+fn beyond(place: u64, target: u64, spare: u64) -> bool {
     let distance = i128::from(target) - i128::from(place);
-    let inner = i128::from(REACH - MARGIN);
+    let inner = i128::from(REACH - spare);
     !(-inner..inner).contains(&distance)
 }
 #[test]
@@ -366,19 +371,18 @@ impl Planner {
         }
         let objects = inputs.objects;
         // For a fixed link, targets, stub indices and atom identities stay
-        // fixed. Every endpoint moves by at most its section base delta plus
-        // the larger of the old and new nonnegative island shifts. Rebuild
-        // before either endpoint could invalidate a discarded site's slack.
-        let movement = out_secs
-            .iter()
-            .zip(&self.bases)
-            .map(|(s, &base)| s.addr.abs_diff(base))
-            .max()
-            .unwrap_or(0)
-            .saturating_add(self.max_shift.max(self.watched_shift));
-        if self.bases.len() != out_secs.len() || movement > MARGIN / 2 || self.rounds >= 8 {
-            self.bases = out_secs.iter().map(|s| s.addr).collect();
-            self.watched_shift = self.max_shift;
+        // fixed. An endpoint moves with its section, less at most the old
+        // island shift and plus at most the new one, and a distance changes
+        // by no more than the range of those moves. Rebuild before that
+        // could use up a discarded site's slack.
+        self.shifts.resize(out_secs.len(), 0);
+        let moves = out_secs.iter().zip(&self.watched_at).zip(&self.shifts);
+        let (back, forth) = moves.fold((0, 0), |(back, forth), ((section, &(addr, before)), &now)| {
+            let delta = i128::from(section.addr) - i128::from(addr);
+            (delta.saturating_sub(before.into()).min(back), delta.saturating_add(now.into()).max(forth))
+        });
+        if self.watched_at.len() != out_secs.len() || forth - back > i128::from(MARGIN) || self.rounds >= 8 {
+            self.watched_at = out_secs.iter().map(|s| s.addr).zip(self.shifts.iter().copied()).collect();
             self.watched.clear();
             let (rounds, thunks) = (self.rounds, &self.thunks);
             for section in out_secs.iter().filter(|s| !s.zerofill) {
@@ -399,6 +403,11 @@ impl Planner {
         let mut by_section: Vec<Vec<_>> = (0..out_secs.len()).map(|_| Vec::new()).collect();
         let mut changed = false;
         let (rounds, thunks) = (self.rounds, &self.thunks);
+        // Islands push further branches out of reach. Thunks for those that
+        // hardly reach now save rounds; one goes direct if it still reaches.
+        // Later rounds spare less, or their thunks would call for more.
+        let spare = if incremental { MARGIN / 4 * 3 } else { 1 << 16 };
+        let spare = spare >> (4 * rounds).min(63);
         let checked: Vec<_> = (par.iter(&self.watched).with_min_len(256))
             .map(|&(atom, ref candidates)| {
                 let pl = placements.get(atom).context("missing watched ARM64 branch placement")?;
@@ -411,7 +420,7 @@ impl Planner {
                         }
                         let new = rounds >= 8
                             || destination(site.target, &inputs, &stubs, out_secs, placements)
-                                .is_none_or(|to| !reaches(from + site.offset, to));
+                                .is_none_or(|to| beyond(from + site.offset, to, spare));
                         added |= new;
                         new
                     })
@@ -441,7 +450,7 @@ impl Planner {
         for (atom, placement) in self.moved.drain(..) {
             placements.set(atom, Some(placement));
         }
-        self.max_shift = 0;
+        self.shifts.fill(0);
         let mut thunks = BranchThunks::default();
         for (index, mut parts) in by_section.into_iter().enumerate() {
             if parts.is_empty() {
@@ -501,7 +510,7 @@ impl Planner {
                 shift = (shift.checked_add(inserted)).context("ARM64 branch thunks overflow")?;
                 islands.push((end, shift));
             }
-            self.max_shift = self.max_shift.max(shift);
+            self.shifts[index] = shift;
             let moved = |offset| island_shift(&islands, offset);
             // Folded atoms share their representative's placement, so every
             // placement in the section moves, not just its parts.
