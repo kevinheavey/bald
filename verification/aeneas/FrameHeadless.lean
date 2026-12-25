@@ -130,7 +130,7 @@ structure Shipped (s : Stages ρ) (p : BaldStage.Program ρ) (o : Sections) (a :
     (c : _root_.bald_output_eh_record.FragContext (σ := τ)) : Prop where
   records : fr.addr = osec.addr ∧ fr.offset.val = place osec ∧ fr.size = osec.size
   settled : ∀ out : Image, a.finish ≤ (bytes out).length → Settled par cache out files layout osec c
-  calls : FrameBare.Calls_ (σ := σ) s p o a par cache preserve files layout
+  calls : FrameShipped.Calls_ (σ := σ) s p o a par cache preserve files layout
 
 /-- The distances from the records `ps` at address `frames` to their functions. -/
 def reached (frames : Nat) (ps : List Piece) : List FrameClaims.Distance :=
@@ -252,7 +252,7 @@ theorem headless {xs} (placed : Placed s files args d xs raw m p sizes o a t g) 
   have ok_ := placed.addressed.segments h hm
   have wide := ok_.room; have low := ok_.low
   obtain ⟨out0,set0⟩ : ∃ out : Image, Settled par cache out inputs layout osec c := by
-    obtain ⟨out,isOut,_⟩ := calls ⟨Array.replicate a.finish 0⟩ (by simp [ByteArray.size])
+    obtain ⟨out,isOut,_⟩ := calls.each_ ⟨Array.replicate a.finish 0⟩ (by simp [ByteArray.size]) (by simpa [ByteArray.size] using calls.fits)
     exact ⟨out,settled out (by rw [← isOut.1]; simp [ByteArray.size])⟩
   have inside := set0.room.inside
   have first := set0.first
@@ -273,15 +273,15 @@ theorem headless {xs} (placed : Placed s files args d xs raw m p sizes o a t g) 
       simp only [FrameImage.Piece.size] at last
       rw [size] at up
       exact ⟨(function_ u mu).1,.load hm (by simp only; omega) (by simp only; omega)⟩
-  refine ⟨⟨reached fr.addr.val (FrameRecords.pieces (g.layout a t) x.records),distances,fun _ => .inr used,fun old new big _ ran => ?_,fun old big reach => ?_,
+  refine ⟨⟨reached fr.addr.val (FrameRecords.pieces (g.layout a t) x.records),distances,fun _ => .inr used,fun old new big _ ran => ?_,fun old big few reach => ?_,
     fun _ _ asked => ?_,fun _ _ asked => ?_,fun _ _ asked => ?_⟩⟩
-  · obtain ⟨out,isOut,goes,_⟩ := calls old big
+  · obtain ⟨out,isOut,goes,_⟩ := calls.each_ old big (calls.most ran)
     obtain ⟨image,run,isImage⟩ := goes new ran
     obtain ⟨fits,same,_,others⟩ := (written (ps := FrameRecords.pieces (g.layout a t) x.records) (settled out (isOut.1 ▸ big)) places sources sum).2 image run
     have same : new.size = old.size := by rw [isImage.1,isOut.1,same]
     refine ⟨.next (lo := fr.offset.val) (hi := fr.offset.val+layout.eh.size.val) ⟨i,by simp [frames],fr,at_,loose.stored,loose.loaded,Nat.le_refl _,by rw [size]; omega⟩
       ⟨same,fun k out_ => isImage.same isOut same (others k (by omega))⟩ (.done _),addr ▸ fits⟩
-  · obtain ⟨out,isOut,_,back⟩ := calls old big
+  · obtain ⟨out,isOut,_,back⟩ := calls.each_ old big few
     exact back ((written (settled out (isOut.1 ▸ big)) places sources sum).1 (addr ▸ reach))
   all_goals exact absurd (unasked.symm.trans asked) Bool.false_ne_true
 
@@ -306,15 +306,15 @@ theorem marked (unasked : d.index = false) (used : Equivalence.Unwinds d)
   obtain ⟨i,frames,at_⟩ := loose.sections
   have result (out : Image) (big : a.finish ≤ (bytes out).length) := written (ps := []) (preserve := preserve) (settled out big)
     (by simp [none_,spots]) (fun i off f p h => by simp [none_] at h) (by simpa using four)
-  refine ⟨⟨[],by simp,fun _ => .inr used,fun old new big _ ran => ?_,fun old big _ => ?_,fun _ _ asked => ?_,fun _ _ asked => ?_,fun _ _ asked => ?_⟩⟩
-  · obtain ⟨out,isOut,goes,_⟩ := calls old big
+  refine ⟨⟨[],by simp,fun _ => .inr used,fun old new big _ ran => ?_,fun old big few _ => ?_,fun _ _ asked => ?_,fun _ _ asked => ?_,fun _ _ asked => ?_⟩⟩
+  · obtain ⟨out,isOut,goes,_⟩ := calls.each_ old big (calls.most ran)
     obtain ⟨image,run,isImage⟩ := goes new ran
     have inside := (settled out (isOut.1 ▸ big)).room.inside
     obtain ⟨_,same,_,others⟩ := (result out (isOut.1 ▸ big)).2 image run
     have same : new.size = old.size := by rw [isImage.1,isOut.1,same]
     exact ⟨.next (lo := fr.offset.val) (hi := fr.offset.val+layout.eh.size.val) ⟨i,by simp [frames],fr,at_,loose.stored,loose.loaded,Nat.le_refl _,by rw [size]; omega⟩
       ⟨same,fun k out_ => isImage.same isOut same (others k (by omega))⟩ (.done _),by simp⟩
-  · obtain ⟨out,isOut,_,back⟩ := calls old big
+  · obtain ⟨out,isOut,_,back⟩ := calls.each_ old big few
     exact back ((result out (isOut.1 ▸ big)).1 (by simp [reached,spots,pieceRows]))
   all_goals exact absurd (unasked.symm.trans asked) Bool.false_ne_true
 

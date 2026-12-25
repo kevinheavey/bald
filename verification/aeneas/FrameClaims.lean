@@ -53,7 +53,7 @@ structure Writer (s : Stages σ) (d : Demand) (p : BaldStage.Program σ) (o : Se
   sound : ∀ old new, a.finish ≤ old.size → Fresh o a old → s.rewrite p o a old = some new →
     FrameTouches.Writes o a old new ∧ ∀ r ∈ distances, r.Fits
   /-- Nothing but a distance that is too large stops the writer. -/
-  complete : ∀ old, a.finish ≤ old.size → (∀ r ∈ distances, r.Fits) → (s.rewrite p o a old).isSome
+  complete : ∀ old, a.finish ≤ old.size → old.size ≤ Std.Usize.max → (∀ r ∈ distances, r.Fits) → (s.rewrite p o a old).isSome
   /-- No function with an unwind record is in a section that Bald divides to merge its contents. -/
   solid : ∀ x, t.runtime = some x → d.index = true → ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code
   records : ∀ x, t.runtime = some x → d.index = true → x.records ≠ [] →
@@ -159,11 +159,11 @@ theorem claim {s : Stages σ} (h : Supplied s) : UnwindClaim s where
   covers := fun _ _ ok _ _ _ _ _ => FrameCovers.covers ok
   sizes := h.sizes
   complete := by
-    intro files args d xs raw m p sizes o a t g old placed room
+    intro files args d xs raw m p sizes o a t g old placed room most
     obtain ⟨w⟩ := h.writer _ _ _ _ _ _ _ _ _ _ _ _ placed
     by_cases wide : Equivalence.Wide d (g.whole t a.block)
     · exact .inr wide
-    · refine .inl (w.complete old room fun r hr => ?_)
+    · refine .inl (w.complete old room most fun r hr => ?_)
       have used := w.used (List.ne_nil_of_mem hr)
       have small : Equivalence.room d (g.whole t a.block) < 2^31 := by
         by_contra big; exact wide ⟨used,by omega⟩
