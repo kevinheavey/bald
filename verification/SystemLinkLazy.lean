@@ -166,16 +166,18 @@ def State.weak (s : State) (w : Waits) (name : String) : Bool :=
     | _ => (s.mentioned name).any (·.binding == 2)
 
 /-- What `--wrap name` looks for: `__wrap_name`, and `name` itself if anything has the name `__real_name`. Those are weak like `name`. At last
-LLD asks for `__real_name`, although no reference keeps this name. If nothing knows the name, the option does nothing. `used` are the other names. -/
-def wrap (q : Request) (fuel : Nat) : State × Waits × List String → String → Result (State × Waits × List String) := fun (s,w,used) name => do
+LLD asks for `__real_name`, although no reference keeps this name. If nothing knows the name, the option does nothing. `used` are the other names,
+and whether `__wrap_name` is strong if nothing defines it. -/
+def wrap (q : Request) (fuel : Nat) : State × Waits × List (String × Bool) → String → Result (State × Waits × List (String × Bool)) := fun (s,w,used) name => do
   if !s.knows name then return (s,w,used)
   let before := s.chosen.order.size
-  let s ← ask fuel s ("__wrap_" ++ name) (s.weak w name)
+  let strong := !s.weak w name
+  let s ← ask fuel s ("__wrap_" ++ name) !strong
   let w := w.follow q before s
   let before := s.chosen.order.size
   let s ← if s.knows ("__real_" ++ name) then ask fuel s name (s.weak w name) else pure s
   let s ← ask fuel s ("__real_" ++ name) false
-  return (s,w.follow q before s,used ++ [name])
+  return (s,w.follow q before s,used ++ [(name,strong)])
 
 /-- Read the next file. A member of an archive is loaded at once for a name that waits. -/
 def arrive (q : Request) (fuel : Nat) : State × Waits → Candidate → Result (State × Waits) := fun (s,w) x => do
@@ -190,8 +192,9 @@ def arrive (q : Request) (fuel : Nat) : State × Waits → Candidate → Result 
   let s ← pull fuel (← s.load x) (mentions x)
   return (s,w.follow q before s)
 
-/-- The objects that LLD loads for a link with `--wrap` or with libraries, by their places among all objects of the inputs, and the names that it wraps. -/
-def wrapped (q : Request) (wraps : List String) (inputs : List Input) : Result (List Nat × List String) := do
+/-- The objects that LLD loads for a link with `--wrap` or with libraries, by their places among all objects of the inputs, and the names that it wraps, with
+the binding of the new ones. A reference in an object can also have the new name from the start. -/
+def wrapped (q : Request) (wraps : List String) (inputs : List Input) : Result (List Nat × List (String × Bool)) := do
   let q := {q with multiple := true}
   let tagged := (inputs.flatMap flatten).foldl (init := ((#[] : Array Candidate),0)) fun (out,n) x =>
     (x.pools q.supplied).flatten.foldl (init := (out,n)) fun (out,n) c => match c with
@@ -207,8 +210,8 @@ def wrapped (q : Request) (wraps : List String) (inputs : List Input) : Result (
   let before := s.chosen.order.size
   let s ← pull fuel {s with chosen := {s.chosen with table}} q.wanted
   let w := q.wanted.foldl (·.insert · (true,true)) (w.follow q before s)
-  let (s,_,used) ← wraps.eraseDups.foldlM (wrap q fuel) (s,w,[])
-  return (s.chosen.files.toList.filterMap (·.path.toNat?),used)
+  let (s,w,used) ← wraps.eraseDups.foldlM (wrap q fuel) (s,w,[])
+  return (s.chosen.files.toList.filterMap (·.path.toNat?),used.map fun (n,strong) => (n,strong || w["__wrap_" ++ n]? == some (true,true)))
 
 /-- All objects of the inputs in order, each as an input that is always linked. An object that the command names itself stays one, and a member of an
 archive becomes an archive with one member. -/
