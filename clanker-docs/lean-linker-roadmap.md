@@ -53,6 +53,10 @@ Push small, tested commits there, unless your session was told to use a branch o
 
 Streams 12 and up [have more rules](#rules-for-these-streams).
 
+**When you change Rust that every link runs.** Bald must not get slower for a proof. Count instructions on a real C++ link
+as well as on synthetic ones, and compare per function, since other streams' changes can hide a loss:
+`scripts/count-by-function.py OLD NEW --only bald_your_crate -- --flavor ld.bfd ...`.
+
 **When `proofs` moves before you can push.** Don't start all the checks again each time. Once they
 have all passed on a recent `proofs`, fetch and see what changed since:
 
