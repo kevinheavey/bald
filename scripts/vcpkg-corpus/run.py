@@ -22,6 +22,7 @@ import time
 import tomllib
 import traceback
 import urllib.request
+import uuid
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -266,7 +267,7 @@ class Build:
                     bad(kind, about, rows)
                     keep = self.results / "links" / name / place.name
                     # C2's object is of the package's code only, and as public as its objects may be.
-                    drop = ("inputs.tar",) if self.free(record) else ("inputs.tar", "c2")
+                    drop = ("inputs.tar", "inputs") if self.free(record) else ("inputs.tar", "inputs", "c2")
                     kept = [f for f in place.rglob("*") if f.is_file() and not {*drop, "c2"} & set(f.relative_to(place).parts)]
                     if sum(f.stat().st_size for f in kept) < 100_000_000:
                         shutil.copytree(place, keep, ignore=shutil.ignore_patterns(*drop), dirs_exist_ok=True)
@@ -506,6 +507,10 @@ def compare_files(one, two):
     return found
 
 
+# The class of an anonymous object that /GL makes: only Microsoft's C2 can turn it into code.
+LTCG = uuid.UUID("0cb3fe38-d9a5-4dab-ac9b-d6b6222653c2").bytes_le
+
+
 def installed_features(vcpkg, triplet):
     """The features of each port that vcpkg's records have as installed."""
     found = {}
@@ -593,13 +598,15 @@ def keep(place, record, capture, work, seen, closed):
     """Keep a link's inputs, but only those that this build made or unpacked: Microsoft's libraries stay here.
 
     So do static libraries of ports in `closed`, whose licence does not let us keep them."""
-    files, system, withheld = {}, [], {}
+    files, system, withheld, ltcg = {}, [], {}, []
 
     def add(path, read):
         if not Path(path).is_relative_to(work):
             system.append(path)
             return
         data = read()
+        if LTCG in data:
+            ltcg.append(path)
         if others := licences.built_from(data) & closed:
             withheld[path] = sorted(others)
             return
@@ -622,16 +629,19 @@ def keep(place, record, capture, work, seen, closed):
                 parts = member.name.split("/", 2)
                 if member.isfile() and len(parts) == 3 and len(parts[1]) == 1:
                     add(f"{parts[1]}:\\{parts[2].replace('/', '\\')}", lambda m=member: tar.extractfile(m).read())
+    for index, path in enumerate(record.get("listed", [])):     # by link.exe, where LLD failed
+        add(path, (place / "inputs" / str(index)).read_bytes)
     for index, path in enumerate(record.get("option_files", [])):
         for copy in (place / "options").glob(f"{index}-*"):
             add(path, copy.read_bytes)
     save(capture / f"{place.name}.json", {
         **{k: record[k] for k in ("cwd", "output", "arguments", "LIB", "LINK", "_LINK_")},
-        "files": files, "system": sorted(set(system)), "withheld": withheld,
-        "complete": archive.exists() and not record["lld_status"] and not withheld,
+        "files": files, "system": sorted(set(system)), "withheld": withheld, "ltcg": bool(ltcg),
+        "complete": (archive.exists() and not record["lld_status"] or "listed" in record) and not withheld,
         "link": seen["link"], "lld": seen.get("lld"),
     })
     archive.unlink(missing_ok=True)
+    shutil.rmtree(place / "inputs", ignore_errors=True)
 
 
 OUTPUTS = "out pdb implib map lldmap manifestfile pdbstripped ilk tlbout idlout winmdfile".split()
@@ -645,7 +655,7 @@ def replay(options, ports):
     shutil.copy2(options.bald, bald)
     present = {}
     for store in options.previous.glob("**/files"):
-        for port in sorted(p for p in store.parent.iterdir() if p != store and (not ports or p.name in ports)):
+        for port in sorted(p for p in store.parent.iterdir() if p.name not in ("files", "copyright") and (not ports or p.name in ports)):
             result = {"port": port.name, "bald": options.commit, "problems": [], "links": 0, "incomplete": 0, "seconds": 0}
             for path in sorted(port.glob("*.json")):
                 link = json.loads(path.read_text(encoding="utf-8"))
