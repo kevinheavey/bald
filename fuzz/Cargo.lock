@@ -3345,6 +3345,7 @@ dependencies = [
 name = "bald-iplt-table"
 version = "13.0.0"
 dependencies = [
+ "bald-elf-abi",
  "bald-got-key",
  "bald-id",
  "rustc-hash",

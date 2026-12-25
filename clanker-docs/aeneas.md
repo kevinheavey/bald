@@ -2316,6 +2316,10 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   to 16 bytes, and the PLT with IBT that follows LLD. By `placed`, `place` returns
   the final bytes, their place in the file and the row of the search table. `write_plan` stores them there (`FramePlans.plans`), and [the claim about unwind
   data](claim-stages.md#unwinding) holds with them (`FramePlt.owns`).
+- [IpltRecords](../verification/aeneas/IpltRecords.lean) is about the words of `.igot` and their relocations (`Igot` in `bald-iplt-table`), for which the writer of the stubs and both writers
+  of the relocations ask. By `record_exact`, the relocation is for the word that the stub with the same number jumps through, and gives the address of its resolver. By `runs`, a call to
+  the stub then runs the function that the resolver chooses, as the claim about whole links says it. Assumed: the file has the stub and the relocation, and the list of resolvers has the address of
+  the function at this place.
 - [IpltSlots](../verification/aeneas/IpltSlots.lean) is about the table of indirect functions (`bald-iplt-table`), whose resolvers a static program runs
   before `main`. By `try_add_exact`, each target has one slot and each slot one target, in the order in which they were added.
   By `byte_offset_exact`, the offset of a slot does not overflow. Still to show: that the relocation scan adds every function that needs a

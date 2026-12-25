@@ -114,11 +114,11 @@ def writers : IO Unit := do
   sequences "IPLT" fn_iplt 6 (fun b => [(0,sec (b 0)),(2,bit (b 1)),(4,sec (b 2)),
       (5,bit (b 3)),(7,bit (b 4)),(12,bit (b 5))])
     (fun b => if CfgMir.iplt (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) then [1] else [])
-    [(14,"::eq",1)] { stop := [15] } [0,2,4,5,7,12]
+    [(14,"::reloc_entry_size",1)] { stop := [15] } [0,2,4,5,7,12]
   require fn_inDyn [(0,".in_rela_dyn")]
   sequences "dynamic IFUNC" fn_ifunc 3 (fun b => [(1,bit (b 0)),(4,sec (b 1 && b 2))])
     (fun b => if CfgMir.dyn (b 0) (b 1) (b 2) then [1] else [])
-    [(5,"::index",1)] { stop := [6] } [1,4]
+    [(5,"::igot",1)] { stop := [6] } [1,4]
 
 end WriterFlow
 

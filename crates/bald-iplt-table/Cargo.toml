@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-abi.workspace = true
 bald-got-key.workspace = true
 bald-id.workspace = true
 rustc-hash.workspace = true

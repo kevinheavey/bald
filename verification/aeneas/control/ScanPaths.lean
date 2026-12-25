@@ -362,26 +362,26 @@ def synthetic : IO Unit := do
     (fun b => if Scan.Mir.special (b 0) (b 1) (b 2) (b 3) then [true] else [])
     [(23,"::call_mut",true)] {entry := 14,stop := [10,23]} [17,19,20,22]
   require fn_inDyn [(0,".in_rela_dyn")]
-  require fn_ifunc [(0,"::is_empty"),(3,"::filter"),(36,"::{promoted_const#3}"),
-    (39,"::{promoted_const#2}"),(41,"::is_empty"),(53,"::address_entry"),
-    (56,"::ifunc_got_resolver"),(60,"::is_some_and")]
+  require fn_ifunc [(0,"::is_empty"),(3,"::filter"),(33,"::{promoted_const#3}"),
+    (36,"::{promoted_const#2}"),(38,"::is_empty"),(50,"::address_entry"),
+    (53,"::ifunc_got_resolver"),(57,"::is_some_and")]
   require fn_imported [(0,"::contains")]
   sequences "IFUNC descriptors" fn_ifunc 2
     (fun b => [(1,bit (b 0)),(4,arm (b 1) "Some" "*")])
     (fun b => if Scan.Mir.descriptors (b 0) (b 1) then [true] else [])
-    [(5,".igot",true)] {stop := [5,36]} [1,4]
+    [(5,".igot",true)] {stop := [5,33]} [1,4]
   sequences "extra GOT" fn_ifunc 3
-    (fun b => [(37,bit (b 0)),(40,bit (b 1)),(42,bit (b 2))])
+    (fun b => [(34,bit (b 0)),(37,bit (b 1)),(39,bit (b 2))])
     (fun b => if Scan.Mir.extra (b 0) (b 1) (b 2) then [true] else [])
-    [(45,"::eq",true)] {entry := 36,stop := [45,115]} [37,40,42]
+    [(42,"::eq",true)] {entry := 33,stop := [42,112]} [34,37,39]
   decisions "import exclusion" fn_ifunc 2
-    (fun b => [(58,arm (b 0) "Global" "*"),(61,bit (b 1))]) (fun b => b 0 && b 1)
-    [(62,"const true",true),(64,"const false",false)] {entry := 58,stop := [65]} [58,61]
+    (fun b => [(55,arm (b 0) "Global" "*"),(58,bit (b 1))]) (fun b => b 0 && b 1)
+    [(59,"const true",true),(61,"const false",false)] {entry := 55,stop := [62]} [55,58]
   sequences "IFUNC resolver" fn_ifunc 6
-    (fun b => [(54,arm (b 0) "Some" "*"),(55,arm (b 1) "0i64" "*"),(57,bit (b 2)),
-      (58,arm (b 3) "Global" "*"),(61,bit (b 4 && b 5)),(65,bit (b 3 && b 4 && b 5))])
+    (fun b => [(51,arm (b 0) "Some" "*"),(52,arm (b 1) "0i64" "*"),(54,bit (b 2)),
+      (55,arm (b 3) "Global" "*"),(58,bit (b 4 && b 5)),(62,bit (b 3 && b 4 && b 5))])
     (fun b => if Scan.Mir.gotResolver (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) then [true] else [])
-    [(66,"::get",true)] {entry := 53,stop := [66,108,109,110]} [54,55,57,65]
+    [(63,"::get",true)] {entry := 50,stop := [63,105,106,107]} [51,52,54,62]
 
 end ScanPaths
 

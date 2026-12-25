@@ -8130,6 +8130,7 @@ dependencies = [
 name = "bald-iplt-table"
 version = "13.0.0"
 dependencies = [
+ "bald-elf-abi",
  "bald-got-key",
  "bald-id",
  "rustc-hash",
@@ -16755,6 +16756,7 @@ dependencies = [
  "bald-got-key",
  "bald-input-origins",
  "bald-input-types",
+ "bald-iplt-table",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-records",

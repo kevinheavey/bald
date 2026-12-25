@@ -21,4 +21,10 @@ def slots (targets : List bald_got_key.GotTarget) : List Nat :=
 
 def IpltSlotsNumber := slots [a,b,a]
 
+/-- The address, the type and the addend of the relocation for the third word. -/
+def IpltRecord : List Int :=
+  match (Igot.record ⟨0x3000#u64,8#u64⟩ 2#usize 37#u32 0x1010#u64).match with
+  | .ok r => [r.r_offset.val,r.r_info.val,r.r_addend.val]
+  | _ => []
+
 end IpltSlotsCases
