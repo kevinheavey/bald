@@ -61,9 +61,10 @@ theorem Linking.file (h : Linking x d raw us m b opt i ps) {ms : List ByteArray}
 theorem Linking.tidy (h : Linking x d raw us m b opt i ps) {ms : List ByteArray} {xs : List Absolute}
     (members : archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms)
     (made : decodeWith d.request.regular ms opt d.reading = .ok (i,ps,xs)) {file : Nat} {old : ByteArray} {f : FileInfo} (here : Holds raw file old f) :
-    singleGroups old f = true ∧ Edited.steady f = true := by
+    singleGroups old f = true ∧ Edited.steady f = true ∧ tablesLoaded old f = true := by
   obtain ⟨_,_,_,_,there,c,chosen⟩ := h.file members made here
-  exact (Bool.and_eq_true _ _).mp ((c.moved.follows rfl).tidy (Sources.selected_sorted (reading_plain d) made there chosen c.read).2)
+  rw [← Bool.and_eq_true,← Bool.and_eq_true,← Bool.and_assoc]
+  exact ((c.moved.follows rfl).tidy (Sources.selected_sorted (reading_plain d) made there chosen c.read).2)
 
 /-- No relocation changes a table of relocations, symbols or names, if section GC follows it. -/
 def Fixed (raw : List ByteArray) : Prop :=
@@ -73,7 +74,7 @@ def Fixed (raw : List ByteArray) : Prop :=
 theorem Linking.fixed (h : Linking x d raw us m b opt i ps) : Fixed raw := by
   intro file old f holds q _ _ s ms _ on
   obtain ⟨_,_,members,made⟩ := h.decoded.read
-  exact Edited.steady_scanned (h.tidy members made holds).2 ms on
+  exact Edited.steady_scanned (h.tidy members made holds).2.1 ms on
 
 /-- A section of Bald's file in that copy. -/
 theorem Copy.new {file idx old new f g} {u : Parsed σ} (c : Copy x d raw us m file idx old new f g u) {s : Objects.Section}
@@ -134,7 +135,7 @@ theorem Linking.means (h : Linking x d raw us m b opt i ps) {ms : List ByteArray
     obtain ⟨t,mt,_,_,is,_,_,_,called⟩ := c'.new shows.here ls
     rw [shows.index] at is
     exact .bound ⟨⟨idx',there',is⟩,c'.read,mt⟩ (called.trans shows.named)
-      (by rw [c.moved.names rfl sym y z ⟨row,global⟩ at_,spelled])
+      (by rw [(c.moved.names rfl sym y z ⟨row,global⟩ at_).1,spelled])
   | defined leads solid =>
   obtain ⟨old',f',s',holds',ms',is',ls'⟩ := solid
   have few := numbered holds'.2 ms'
@@ -229,7 +230,7 @@ theorem Linking.extra (h : Linking x d raw us m b opt i ps)
         obtain ⟨z',at',info,_⟩ := c.moved.symbol_home c.holds.2 row
         cases at_.symm.trans at'
         exact .of stands.solid (.root (.word mw there c.read at_ (by unfold Objects.Symbol.binding at global ⊢; rwa [info])
-          (by rw [c.moved.names rfl sym y z ⟨row,global⟩ at_,spelled]) means))
+          (by rw [(c.moved.names rfl sym y z ⟨row,global⟩ at_).1,spelled]) means))
       | asked shows ls spelled =>
         obtain ⟨idx,new,g,u,there,c,_⟩ := h.file members made shows.holds
         obtain ⟨t,mt,_,_,is,_,_,_,called⟩ := c.new shows.here ls
