@@ -81,10 +81,6 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             }
             linking.no_define_common = true;
         }
-        "-I" => {
-            layout.dynamic_linker = next("-I")?.to_string();
-            layout.dynamic_linker_given = true;
-        }
         s if s.starts_with("-I") && s.len() > 2 => {
             layout.dynamic_linker = s[2..].to_string();
             layout.dynamic_linker_given = true;

@@ -74,6 +74,7 @@ fn attached(name: &str) -> bool {
             | "-u"
             | "-y"
             | "-P"
+            | "-I"
     )
 }
 
