@@ -495,7 +495,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   80,000 other links, GNU ld agreed with this one in about 230 and with the one
   before in 5, all with several libraries in a group that need each other.
 - GNU mode reconsiders an `--as-needed` library in a group on each of its
-  passes, as GNU ld does (`elf_gnu_resolution/group_pass_shapes.rs`). Known
+  passes, as GNU ld does (`elf_gnu_resolution/group_pass_shapes.rs`). If a
+  later pass loads a library in front of one that is already loaded, the one
+  that loaded first supplies the names that both have
+  (`elf_gnu_resolution/group_library_loading_order.rs`). Known
   gaps, each needing one name defined several times: of two such libraries
   without references of their own, where only a member extracted on a later
   pass between them refers to the name, the first is kept (GNU ld: the

@@ -23,6 +23,9 @@ impl<'link> DemandState<'link> {
     pub fn keep_library(&mut self, par: &bald_par::Par, dsos: &[SharedObject<'link>], index: usize) -> bool {
         let dso = &dsos[index];
         let new = self.used_dsos.insert(DsoId::from_usize_unchecked(index));
+        if new {
+            self.kept.push(DsoId::from_usize_unchecked(index));
+        }
         if new && let Some(names) = &mut self.provided.names {
             names.extend(dso.defs.keys());
         }

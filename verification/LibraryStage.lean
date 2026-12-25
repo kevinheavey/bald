@@ -57,51 +57,115 @@ def LibrarySymbol.marker (n : String) (d : LibrarySymbol) : Bool :=
 def firsts (f : SharedFile) : HashMap String SharedSymbol :=
   f.symbols.foldl (init := {}) fun all s => (answers s).foldl (init := all) fun all n => all.insertIfNew n s
 
-/-- What linkers write into every library, and Bald and the reference rely on in different ways. Each symbol has a name, a kind and a
-visibility that a library can show, and a section that contains it and has the access of its segment. A defined one is not local to the library by its version, and no
-two have the same name and version. Nothing is claimed about a library that breaks this. -/
-def intact (b : ByteArray) (f : SharedFile) : Bool := match (Machine.format .x86).readInfo 3 62 b 11 with
-  | .error _ => false
-  | .ok info =>
-    let versions := info.sections.toList.find? (·.kind == 0x6fffffff)
-    let names := f.symbols.toList.flatMap answers
-    (HashSet.ofList names).size == names.length &&
-    -- Local symbols come first, and the table says how many there are.
-    (info.sections.toList.all fun h => h.kind != 11 || (List.range info.symbols.size).all fun i => h.info ≤ i || info.symbols[i]!.binding == 0) &&
-    (List.range info.symbols.size).tail.all fun i =>
-      let s := info.symbols[i]!
-      s.binding == 0 || !s.name.isEmpty && [0,1,2,5,6,10].contains s.kind && [0,3].contains (s.other%4) &&
-        (s.sect == 0 || (versions.all fun v => Relr.Elf.number b (v.start+2*i) 2 % 0x8000 != 0) &&
-          (s.sect == 0xfff1 || s.kind == 6 || (info.sections[s.sect]?).any fun h =>
-            let start := Relr.Elf.number b (Relr.Elf.number b 40 8+64*s.sect+16) 8
-            start ≤ s.value && s.value ≤ start+h.size && (h.flags &&& 1 != 0 || f.readonly.any fun (a,z) => a ≤ s.value && s.value < z)))
-
-/-- Each record of a chain of version definitions is complete and leads to the next. -/
-private def chained (b : ByteArray) (stop names : Nat) : Nat → Nat → Bool
+/-- Each record of a chain of version definitions is complete and leads to the next. The chain has `count` records. -/
+def chained (b : ByteArray) (stop names : Nat) : Nat → Nat → Bool
   | 0, _ => false
-  | fuel+1, p =>
+  | count+1, p =>
     let number := Relr.Elf.number b
     let next := number (p+16) 4
     p+20 ≤ stop && number p 2 == 1 && number (p+4) 2 < 0x8000 && number (p+6) 2 != 0 && 20 ≤ number (p+12) 4 && p+number (p+12) 4+8 ≤ stop &&
       number (p+12) 4 % 4 == 0 && number (p+number (p+12) 4) 4 < names &&
-      (next == 0 || (p+next) % 4 == 0 && chained b stop names fuel (p+next))
+      if count == 0 then next == 0 else next != 0 && (p+next) % 4 == 0 && chained b stop names count (p+next)
 
-/-- The tables have the form that the ELF specification gives them. Bald checks more of it than the reference, which only
-fails if it cannot read what it needs. -/
+/-- Each record of a library in `.gnu.version_r` is at a multiple of 4. -/
+def evenAsks (b : ByteArray) : Nat → Nat → Bool
+  | 0, _ => true
+  | count+1, q => let next := Relr.Elf.number b (q+12) 4; q % 4 == 0 && (next == 0 || evenAsks b count (q+next))
+
+/-- The same for all libraries. -/
+def evenNeeds (b : ByteArray) : Nat → Nat → Bool
+  | 0, _ => true
+  | count+1, p =>
+    let number := Relr.Elf.number b
+    p % 4 == 0 && evenAsks b (number (p+2) 2) (p+number (p+8) 4) && (number (p+12) 4 == 0 || evenNeeds b count (p+number (p+12) 4))
+
+/-- The parts of a search path between its colons. -/
+def pathParts (path : String) : List String := (path.toList.splitOn ':').map String.ofList
+
+#guard pathParts "" == [""] && pathParts "a:b" == ["a","b"] && pathParts "a::b" == ["a","","b"]
+#guard ["","a","a:b",":a::b:","/x/y:$ORIGIN"].all fun p => pathParts p == p.splitOn ":"
+
+/-- What linkers write into every library, and Bald and the reference rely on in different ways. Nothing is claimed about a library that breaks this.
+- It has one dynamic section, with at most one own name and one search path of each kind.
+- The version tables use the string table of the dynamic section, and the definitions are a chain of as many records as their header says.
+  The needed versions are in the file, each record at a multiple of 4: Bald stops at one that is not, and the reference reads on.
+- Each symbol has a name, a kind and a visibility that a library can show, and a section with the access of the segment at its address. The
+  section need not contain it: linkers put `_end` elsewhere. Local symbols come first, and symbol 0 is one of them. A thread-local symbol has a thread-local section.
+- A defined symbol is not local to the library by its version, and no two have the same name and version.
+- The alignment of a section is 0 or a power of two.
+- The file is smaller than 4 GiB. -/
+def intact (b : ByteArray) (f : SharedFile) : Bool := match (Machine.format .x86).readInfo 3 62 b 11 with
+  | .error _ => false
+  | .ok info =>
+    let sections := info.sections.toList
+    let versions := sections.find? (·.kind == 0x6fffffff)
+    let names := f.symbols.toList.flatMap answers
+    let tags := (sections.filter (·.kind == 6)).flatMap (SharedFile.tags .x86 b)
+    -- Segments that nothing can write to. Those that the loader protects later belong to `f.readonly` as well.
+    let (base,count) := (Machine.format .x86).programs b
+    let fixed := (((List.range count).map fun i => (Machine.format .x86).readProgram b (base+56*i)).filter fun h =>
+      h.kind == 1 && h.flags &&& 2 == 0).map fun h => (h.addr,h.addr+h.memsz)
+    b.size < 2^32 && (sections.filter (·.kind == 6)).length == 1 && [14,15,29].all (fun t => (tags.filter (·.1 == t)).length ≤ 1) &&
+    (sections.all fun s => ![0x6ffffffd,0x6ffffffe].contains s.kind || sections.any fun d => d.kind == 6 && d.link == s.link) &&
+    (sections.all fun s => s.kind != 0x6ffffffd || chained b (s.start+s.size) ((info.sections[s.link]?).elim 0 (·.size)) s.info s.start) &&
+    (sections.all fun s => s.kind != 0x6ffffffe || s.start+s.size ≤ b.size && evenNeeds b s.info s.start) &&
+    ((List.range info.sections.size).all fun i =>
+      let align := Relr.Elf.number b (Relr.Elf.number b 40 8+64*i+48) 8
+      align == 0 || align < 2^31 && 2^align.log2 == align) &&
+    (HashSet.ofList names).size == names.length &&
+    -- Local symbols come first, and the table says how many there are.
+    (sections.all fun h => h.kind != 11 || (List.range info.symbols.size).all fun i => h.info ≤ i || info.symbols[i]!.binding == 0) &&
+    (info.symbols[0]?).all (·.binding == 0) && (List.range info.symbols.size).tail.all fun i =>
+      let s := info.symbols[i]!
+      s.binding == 0 || !s.name.isEmpty && [0,1,2,5,6,10].contains s.kind && [0,3].contains (s.other%4) &&
+        (s.sect == 0 || (versions.all fun v => Relr.Elf.number b (v.start+2*i) 2 % 0x8000 != 0) &&
+          (s.sect == 0xfff1 || (info.sections[s.sect]?).any fun h =>
+            let writable := h.flags &&& 1 != 0
+            if s.kind == 6 then h.flags &&& 0x400 != 0 else
+              writable == !((if writable then fixed else f.readonly).any fun (a,z) => a ≤ s.value && s.value < z)))
+
+/-- The version indexes that a library in `.gnu.version_r` lists, from its record at `q` on. -/
+def listed (b : ByteArray) (stop : Nat) : Nat → Nat → List Nat
+  | 0, _ => []
+  | count+1, q =>
+    let number := Relr.Elf.number b
+    if q % 4 != 0 || q+16 > stop then [] else number (q+6) 2 % 0x8000 ::
+      if number (q+12) 4 == 0 then [] else listed b stop count (q+number (q+12) 4)
+
+/-- The same for all libraries. -/
+def asked (b : ByteArray) (stop : Nat) : Nat → Nat → List Nat
+  | 0, _ => []
+  | count+1, p =>
+    let number := Relr.Elf.number b
+    if p % 4 != 0 || p+16 > stop then [] else listed b stop (number (p+2) 2) (p+number (p+8) 4) ++
+      if number (p+12) 4 == 0 then [] else asked b stop count (p+number (p+12) 4)
+
+/-- The tables have the form that the ELF specification gives them, and the file is smaller than 4 GiB. Bald checks more of the form than
+the reference, which only fails if it cannot read what it needs. As linkers write it, all version tables use the strings of the only dynamic section. -/
 def tidy (b : ByteArray) : Bool := match (Machine.format .x86).readInfo 3 62 b 11 with
   | .error _ => false
   | .ok info =>
+    let number := Relr.Elf.number b
+    let sections := info.sections.toList
     let strings := fun (link : Nat) => (info.sections[link]?).any fun s => s.kind == 3 && s.start+s.size ≤ b.size &&
       (s.size == 0 || Relr.Elf.bytes b s.start == 0 && Relr.Elf.bytes b (s.start+s.size-1) == 0)
-    let needs := info.sections.toList.find? (·.kind == 0x6ffffffe)
-    info.sections.toList.all fun s =>
-      let whole := fun (n : Nat) => s.stride == n && s.size % n == 0 && s.start+s.size ≤ b.size
+    let needs := sections.find? (·.kind == 0x6ffffffe)
+    b.size < 2^32 && number 40 8 % 8 == 0 &&
+    (number 56 2 == 0 || number 54 2 == 56 && number 32 8 % 8 == 0 && number 32 8+56*number 56 2 ≤ b.size) &&
+    (sections.filter (·.kind == 6)).length ≤ 1 &&
+    (sections.all fun s => ![0x6ffffffd,0x6ffffffe].contains s.kind || sections.any fun d => d.kind == 6 && d.link == s.link) &&
+    sections.all fun s =>
+      let whole := fun (n : Nat) => s.stride == n && s.size % n == 0
+      (s.kind == 8 || s.start+s.size ≤ b.size) &&
       if s.kind == 11 then whole 24 && s.start % 8 == 0 && s.info ≤ s.size/24 && strings s.link
-      else if s.kind == 6 then whole 16 && s.start % 8 == 0 && strings s.link
-      else if s.kind == 0x6fffffff then whole 2 && s.start % 2 == 0 && (needs.isSome || (List.range info.symbols.size).all fun i =>
-        info.symbols[i]!.sect != 0 || Relr.Elf.number b (s.start+2*i) 2 % 0x8000 ≤ 1)
-      else if s.kind == 0x6ffffffd then s.start+s.size ≤ b.size && strings s.link && s.start % 4 == 0 &&
-        chained b (s.start+s.size) ((info.sections[s.link]?).elim 0 (·.size)) (s.size+1) s.start
+      else if s.kind == 6 then whole 16 && s.start % 8 == 0 && strings s.link &&
+        (SharedFile.tags .x86 b s).all fun t => ![1,14,15,29,0x6ffffefc].contains t.1 || t.2 < (info.sections[s.link]?).elim 0 (·.size)
+      else if s.kind == 0x6fffffff then whole 2 && s.start % 2 == 0 && (List.range info.symbols.size).all fun i =>
+        let index := number (s.start+2*i) 2 % 0x8000
+        info.symbols[i]!.sect != 0 || index ≤ 1 || needs.any fun n => (asked b (n.start+n.size) n.info n.start).contains index
+      else if s.kind == 0x6ffffffd then strings s.link && s.start % 4 == 0 &&
+        chained b (s.start+s.size) ((info.sections[s.link]?).elim 0 (·.size)) s.info s.start
+      else if s.kind == 0x6ffffffe then strings s.link && evenNeeds b s.info s.start
       else true
 
 /-- What a later stage relies on, with a name for each part. -/
@@ -111,7 +175,7 @@ def Library.parts (l : Library) (f : SharedFile) : List (String × Bool) :=
   let asks := (f.symbols.toList.filter (!·.defined)).map fun s => (s.wanted,s.binding == 2)
   [("own name",l.soname == f.soname),
    ("needed libraries",l.needed == f.needed.filter (· != "")),
-   ("folders",l.folders == (f.runpath.map fun p => p.splitOn ":").getD []),
+   ("folders",l.folders == (f.runpath.map pathParts).getD []),
    ("definitions",l.definitions.all fun (n,d) => d.marker n || (own[n]?).any (d.is f)),
    ("missing definitions",own.toList.all fun (n,_) => known.contains n),
    ("names",known.size == l.definitions.length),
@@ -120,11 +184,15 @@ def Library.parts (l : Library) (f : SharedFile) : List (String × Bool) :=
 /-- Both read the same from the library. -/
 def Library.Reads (l : Library) (f : SharedFile) : Prop := ∀ c ∈ l.parts f, c.2 = true
 
+/-- The name comes from a command or a file: each letter stands for a byte, and there are fewer than 2^32 of them. A file system knows no others. -/
+def Spelt (name : String) : Prop := name.length < 2^32 ∧ ∀ c ∈ name.toList, c.toNat < 256
+
 /-- What stream 121 proves about the function that reads a library: its path, the name to record if it has none of its own, and its
 bytes. `tables` asks that the library's own hash table finds its definitions, as the loader relies on it, too. -/
 structure LibraryClaim (read : String → String → ByteArray → Option Library) (tables : ByteArray → Prop) : Prop where
   sound : ∀ path name b f l, SharedFile.read path name b = .ok f → f.machine = .x86 → intact b f = true → tables b →
     read path name b = some l → l.Reads f
-  complete : ∀ path name b f, SharedFile.read path name b = .ok f → f.machine = .x86 → tidy b = true → (read path name b).isSome
+  complete : ∀ path name b f, Spelt path → Spelt name → SharedFile.read path name b = .ok f → f.machine = .x86 → tidy b = true →
+    (read path name b).isSome
 
 end SystemLink.Stages
