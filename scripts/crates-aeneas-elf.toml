@@ -2110,20 +2110,23 @@ cases = "NoteGroupCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step"]
 modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["inside"] }
 
+# From the relocations that name something undefined to the error that ends the link. What a message says stays arbitrary, and so
+# does the order of the messages in LLD mode.
 [undefined-diagnose]
-labels = true
-roots = ["crate::verdict::judge"]
-include = ["bald_resolve_types::StrongReference", "bald_args_elf::UndefAction", "bald_args_elf::Unresolved", "bald_args_elf::_::diagnostic", "bald_args_elf::_::eq", "bald_input_types::FileId", "bald_input_types::_::from_usize_unchecked"]
-cases = "VerdictCases"
-modules = { UndefinedVerdict = ["live_refused", "hidden_refused", "unused_passes"] }
-
-[undefined-collect]
-roots = ["crate::candidates::undefined_candidates", "crate::file_references"]
-include = ["bald_resolve_types::_", "bald_input_types::_"]
+roots = ["crate::verdict::judge", "crate::diagnose_live_undefined"]
+include = ["bald_undefined_collect::_", "bald_resolve_types::_", "bald_input_types::_", "bald_args_elf::_", "bald_undefined_references::Locations", "bald_undefined_references::_::push", "bald_undefined_references::_::default", "bald_args_diagnostics::ResolveError", "bald_args_diagnostics::ResolveErrorKind", "bald_args_diagnostics::_::new", "bald_args_diagnostics::_::other", "bald_args_diagnostics::_::eq", "bald_args_diagnostics::_::partial_cmp", "bald_args_diagnostics::_::cmp"]
 opaque = ["bald_input_types::_::section_name", "bald_input_types::_::relas_for", "bald_input_types::_::section_bytes", "bald_resolve_types::NameIndex"]
 cases = "UndefinedCandidatesCases"
 arbitrary = true
-modules = { Straight = [], LoopRounds = [], UndefinedCandidates = ["needed", "undefined_only", "candidates_exact", "strong_found"], FoundReferences = ["uses_found"] }
+parallel = true
+modules = { Straight = [], LoopRounds = [], UndefinedCandidates = ["needed", "undefined_only", "candidates_exact", "strong_found"], FoundReferences = ["uses_found"], JoinedUses = ["join_exact", "used_found"], CollectedUses = ["collect_exact", "use_collected"], UndefinedVerdict = ["live_refused", "hidden_refused", "unused_passes"], UndefinedRefused = ["pend_exact", "conclude_keeps", "undefined_refused"] }
+
+[undefined-diagnose.models]
+"std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"std.collections.hash.map.EntryAKVGlobal.or_default" = "fun e => do let v ← coredefaultDefaultInst.default; std.collections.hash.map.Entry.or_insert e v"
+# One insertion after the other.
+"std.collections.hash.set.HashSet.Insts.CoreIterTraitsCollectExtend.extend" = "fun s i => do let i ← coreitertraitscollectIntoIteratorInst.into_iter i; loop (fun (i, s) => do let (o, i) ← coreitertraitscollectIntoIteratorInst.iteratorInst.next i; match o with | none => ok (.done s) | some x => do let (_, s) ← std.collections.hash.set.HashSet.insert corecmpEqInst s x; ok (.cont (i, s))) (i, s)"
 
 [resolve-names]
 roots = ["crate::number::number_names", "crate::scatter::count_shards", "crate::scatter::scatter"]

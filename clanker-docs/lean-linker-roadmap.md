@@ -1306,11 +1306,9 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
   these notes, each relocation reaches its target (`program_served`, `library_served`). That they do (which slots relocations
   share, copies, dynamic relocations) belongs to stream 123. `frame_notes` says what `.eh_frame` notes.
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-undefined-diagnose`, before
-  the scan. [Which names it looks at, and that it finds their live uses in GNU mode](aeneas.md#small-crates-from-one-catalog),
-  is proved, and so is [when one name is an error](aeneas.md#small-crates-from-one-catalog). Two steps are not translated: `join` in
-  `bald-undefined-collect`, which puts the uses of all files together, and the loop in `diagnose_undefined`, which writes
-  the text of each error. In GNU mode that loop writes one text for each place in the list from `join`, so this list must not be empty. The proof
-  also needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet.
+  the scan. In GNU mode it is proved [that the link then ends with an error](aeneas.md#small-crates-from-one-catalog) (`undefined_refused`).
+  To use it, `ScanClaim` needs the strong references and ranks of names from stream 81, which `Bound` does not mention yet, and that the names
+  are in the list `undefined` (`candidates_exact` in [ShardLists](../verification/aeneas/ShardLists.lean)). In LLD mode the uses are not covered.
 - The scan accepts a reference to a `__tls_get_addr` that no input defines, and Bald refuses the link only when it applies the relocation, so
   `ScanClaim.refuses` is about the whole link. It is proved that the loop over a loaded section returns an error at a
   symbol with the flag `DEFERRED` (`section_deferred` in [ApplyDeferred](../verification/aeneas/ApplyDeferred.lean)), and that `global_slot`
@@ -2025,7 +2023,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 | 83 Order | Names of output sections, places of inputs, order of constructors | `Arranged`, without `Plan`. Conditions `overlaps`, `constructors`, `startup routines`, `section ranges` | Room for `.got`, `.plt`, `.dynamic`, `.dynsym` and the other tables |
 | 84 Merging | Everything about pools and entries | `Merged` as "the entry's bytes are at its address". `Means` asks for no more, so it needs no `Plan` | Nothing |
 | 85 Addresses | LOADs, values of symbols, the thread-local block | Any base address, more segment types, thread-local offsets in shared objects | RELRO with bound and lazy slots, `_DYNAMIC`, values of dynamic symbols |
-| 86 Scan | The class of each relocation, the walk over a section, and [which GOT word, PLT entry, copy or word for the loader](aeneas.md#small-crates-from-one-catalog) each relocation asks for, IFUNCs included, and that this is enough for [`Means`](claim-stages.md) if the tables hold it | `ScanClaim` for names without a definition | Slots shared between relocations |
+| 86 Scan | The class of each relocation, the walk over a section, and [which GOT word, PLT entry, copy or word for the loader](aeneas.md#small-crates-from-one-catalog) each relocation asks for, IFUNCs included, and that this is enough for [`Means`](claim-stages.md) if the tables hold it. In GNU mode [a link that uses an undefined name fails](aeneas.md#small-crates-from-one-catalog) | `ScanClaim` itself: join that result with the ranks and strong references of stream 81; undefined names in LLD mode | Slots shared between relocations |
 | 87 Contents | The formula and its range for a given target address | The address is that of a slot or PLT entry. Changed GOT and thread-local code | Dynamic relocations, RELR, words of the GOT, PLT code |
 | 88 Unwinding | Search table, choice of records, contents | Personality and exception table through a GOT word or relative to the code. Absolute encodings that a PIC output changes are outside the claim, since the Lean linker refuses them | The list that a static program without `--eh-frame-hdr` registers |
 | 89 Headers | ELF header, section headers, build ID | The type of the file and the list of segments | Dynamic section, strings, symbols, hash tables, version tables |

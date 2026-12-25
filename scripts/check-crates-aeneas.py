@@ -800,6 +800,8 @@ class Mode:
         report += found
         for theorem, module, first, last in re.findall(r"^unused (\S+) (\S+) (\d+) (\d+)$", report, re.M):
             unused[theorem].setdefault(module, []).append((int(first), int(last)))
+        # Lean breaks the line of a report about a long name.
+        report = re.sub(r",\n (?=\S)", ", ", report)
         for module, theorems in crate["modules"].items():
             for theorem in theorems:
                 # Reports carry the namespace. Names are unique in a crate.

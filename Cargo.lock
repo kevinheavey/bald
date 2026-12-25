@@ -26763,6 +26763,7 @@ dependencies = [
  "bald-script-sections",
  "bald-undefined-collect",
  "bald-undefined-references",
+ "rustc-hash",
 ]
 
 [[package]]

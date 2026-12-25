@@ -830,6 +830,14 @@ The suite replaced 379 Kani harnesses:
   such name. A strong reference is an error if a live relocation uses the name and no option waives it (`live_refused`).
   In GNU mode no option waives a hidden name (`hidden_refused`). A name with default visibility that only objects refer to
   passes if no live relocation uses it (`unused_passes`).
+- [CollectedUses](../verification/aeneas/CollectedUses.lean): `collect` in `bald-undefined-collect` reads the files on several threads and
+  puts their uses together in the order of the files (`collect_exact`). For each name it returns the first file and the first places
+  (`join_exact` in [JoinedUses](../verification/aeneas/JoinedUses.lean)). In GNU mode it returns a file and a place for every candidate that a relocation
+  of a kept section names (`use_collected`).
+- [UndefinedRefused](../verification/aeneas/UndefinedRefused.lean): in GNU mode, except with `-r`, `diagnose_live_undefined` returns an error if a relocation that
+  the output keeps names something that nothing defines and that an object needs, unless an option waives such names (`undefined_refused`). No option waives a hidden
+  name. This assumes that the function returns, that all uses fit in memory and that the relocations of the file can be read. What the messages say is arbitrary.
+  LLD mode is not covered.
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the

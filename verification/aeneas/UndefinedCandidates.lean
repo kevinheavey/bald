@@ -1,10 +1,10 @@
-import UndefinedCollect
+import UndefinedDiagnose
 import LoopRounds
 import Straight
 
 /-! Which undefined names Bald looks at when it decides whether to refuse a link. -/
 open Aeneas Aeneas.Std Result ControlFlow
-namespace bald_undefined_collect.candidates
+namespace bald_undefined_diagnose.bald_undefined_collect.candidates
 -- The two overflow modes need different steps.
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
@@ -221,4 +221,4 @@ theorem strong_found {globals : List (Global (σ := σ))} {rules : CandidateRule
 
 #print axioms strong_found
 
-end bald_undefined_collect.candidates
+end bald_undefined_diagnose.bald_undefined_collect.candidates

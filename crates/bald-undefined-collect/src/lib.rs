@@ -46,7 +46,8 @@ fn join(per_file: Vec<FileReferences>, ld_lld: bool) -> References {
     // As single-threaded lld and GNU ld list them: lld three references,
     // GNU ld five, then names a sixth.
     let limit = if ld_lld { 3 } else { 6 };
-    for (file, (live, dead)) in per_file.into_iter().enumerate() {
+    for entry in per_file.into_iter().enumerate() {
+        let (file, (live, dead)) = entry;
         for (global, section, offset) in live {
             referenced.entry(global).or_insert(file);
             locations.entry(global).or_default().push((file, section, offset), limit);

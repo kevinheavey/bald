@@ -1,11 +1,11 @@
-import UndefinedCollect
+import UndefinedDiagnose
 import LoopRounds
 import Straight
 
 /-! Bald searches the relocations of a file for the undefined names that it looks at. In GNU mode it finds every use
 in a section that the output keeps. -/
 open Aeneas Aeneas.Std Result ControlFlow
-namespace bald_undefined_collect
+namespace bald_undefined_diagnose.bald_undefined_collect
 open bald_input_types (GlobalId ObjectFile)
 open bald_elf_abi (Rela)
 variable {σ : Type} [Foreign σ] [Calls σ]
@@ -26,7 +26,8 @@ private theorem pushed {α : Type} {v w : alloc.vec.Vec α} {x : α} (h : alloc.
 
 /-- A name that is used, with the section and the offset of the use. -/
 abbrev Use := GlobalId × Std.Usize × Std.U64
-private abbrev Uses := alloc.vec.Vec Use × alloc.vec.Vec GlobalId
+/-- What one file uses: candidates with a section and an offset, and names that discarded sections use. -/
+abbrev Uses := alloc.vec.Vec Use × alloc.vec.Vec GlobalId
 
 /-- The iterator over the relocations of a section gives these, and then ends. -/
 inductive Yields : bald_reloc_records.iter.Iter (σ := σ) → List Rela → Prop
@@ -200,4 +201,4 @@ theorem uses_found {inputs : Inputs (σ := σ)} {has noload} {file : Std.Usize} 
 
 #print axioms uses_found
 
-end bald_undefined_collect
+end bald_undefined_diagnose.bald_undefined_collect

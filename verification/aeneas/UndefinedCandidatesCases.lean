@@ -1,38 +1,69 @@
-import UndefinedCollect
+import UndefinedDiagnose
 
 /-! Three globals: one that is defined, one with a strong reference and one with a weak reference. -/
-open Aeneas Aeneas.Std Result bald_undefined_collect.candidates bald_undefined_collect
+open Aeneas Aeneas.Std Result bald_undefined_diagnose bald_undefined_collect.candidates bald_undefined_collect
 namespace UndefinedCandidatesCases
 
 instance : Foreign Unit := by constructor <;> exact Unit
 
 /-- A file whose only section has these relocations, and nothing that is discarded. -/
 instance : Calls Unit where
-  function0 _ _ := ok none
-  function1 _ _ _ _ _ := ok (alloc.vec.Vec.new _)
-  function2 _ _ _ _ _ := ok (alloc.vec.Vec.new _)
-  function3 _ _ := ok false
-  function4 _ _ _ _ _ := ok none
-  function5 _ _ _ _ _ _ _ _ := ok false
-  function6 r := ok (UScalar.cast .U32 r.r_info)
-  function7 _ := ok 1#u32
-  function8 := ok 40#u16
-  function9 := ok 2#u64
-  function10 := ok 0x80000000#u64
-  function11 _ := ok (Slice.new Std.U8)
-  function12 _ _ := ok ()
-  function13 _ _ := ok (Slice.new Std.U8)
-  function14 _ _ := ok (.Ok (Slice.new Std.U8))
-  function15 _ _ := ok (.Ok (.Full (Slice.from [⟨16#u64,1#u64,0#i64⟩,⟨24#u64,2#u64,0#i64⟩] (by scalar_tac))))
-  function16 _ _ _ _ := ok .Dropped
-  function17 _ := ok false
-  function18 _ _ _ _ := ok false
-  function19
+  function0 _ _ _ := ok .eq
+  function1 _ _ _ := ok none
+  function2 _ _ _ := ok none
+  function3 _ _ := ok ()
+  function4 _ _ := ok false
+  function5 c _ := ok (false,c)
+  function6 _ _ _ := ok .eq
+  function7 _ s := ok s
+  function8 _ _ := ok none
+  function9 _ := ok ()
+  function10 _ _ := ok .eq
+  function11 := ok ""
+  function12 s _ := ok s
+  function13 _ := ok ""
+  function14 _ _ := ok ()
+  function15 _ _ := ok ()
+  function16 _ _ := ok (.Borrowed (toStr ""))
+  function17 _ := ok 0#usize
+  function18 _ _ _ := ok ""
+  function19 _ := ok ()
+  function20 _ _ := ok none
+  function21 _ _ _ _ _ _ := ok (.Ok ())
+  function22 _ _ _ _ _ := ok (alloc.vec.Vec.new _)
+  function23 _ _ _ _ _ := ok (alloc.vec.Vec.new _)
+  function24 _ _ := ok false
+  function25 _ _ _ _ _ := ok none
+  function26 _ _ _ _ _ _ _ _ := ok false
+  function27 r := ok (UScalar.cast .U32 r.r_info)
+  function28 _ := ok 1#u32
+  function29 := ok 40#u16
+  function30 := ok 2#u64
+  function31 := ok 0x80000000#u64
+  function32 := ok 0#u16
+  function33 := ok 0xff00#u16
+  function34 := ok 0xffff#u16
+  function35 _ _ := ok ()
+  function36 _ := ok (Slice.new Std.U8)
+  function37 _ _ := ok (Slice.new Std.U8)
+  function38 _ _ := ok ()
+  function39 _ _ := ok (Slice.new Std.U8)
+  function40 _ _ := ok (.Ok (Slice.new Std.U8))
+  function41 _ _ := ok (.Ok (.Full (Slice.from [⟨16#u64,1#u64,0#i64⟩,⟨24#u64,2#u64,0#i64⟩] (by scalar_tac))))
+  function42 _ _ _ _ := ok .Dropped
+  function43 _ := ok false
+  function44 _ := ok false
+  function45 _ _ _ _ := ok false
+  function46
     | .Full it => do let (r,it) ← core.slice.iter.IteratorSliceIter.next it; ok (r,.Full it)
     | it => ok (none,it)
-  function20
+  function47
     | .Full s => ok (.Full ⟨s,0⟩)
     | .Compact s => ok (.Compact ⟨s,0⟩)
+  function48 _ _ := ok false
+  function49 _ _ _ _ := ok ""
+  function50 _ _ _ _ _ last := ok ("",last)
+  function51 _ := ok ()
 
 def global (rank : Std.U8) (strong : Std.U32) : bald_resolve_types.Global (σ := Unit) :=
   ⟨(),strong,.WeakUndef,rank,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩
@@ -95,6 +126,39 @@ def FoundUses : Option (List (Nat × Nat × Nat)) :=
   match (file_references (σ := Unit) ⟨Slice.new _,Slice.from [Slice.from [0#u32,1#u32] (by scalar_tac)] (by scalar_tac),Slice.new _,Slice.new _,
       Slice.from [false,true] (by scalar_tac),none,false,false,.Keep⟩ (false,none) 0#usize object).match with
   | .ok (live,_) => some (live.val.map fun u => ((show Std.U32 from u.1).val,u.2.1.val,u.2.2.val))
+  | _ => none
+
+/-- 0: accepted, 1: only dropped sections use it, 2: used without a strong reference, 3: an error, 4: a warning or report -/
+def shown (r : Result verdict.Verdict) : Option Nat := match r.match with
+  | .ok .Accepted => some 0
+  | .ok .Dropped => some 1
+  | .ok (.Unrooted _) => some 2
+  | .ok (.Undefined _ .Fail) => some 3
+  | .ok (.Undefined _ _) => some 4
+  | _ => none
+
+/-- A strong reference from file 0 that no section has any more, and one that a live section has. -/
+def VerdictLive : List (Option Nat) := [none, some 0#usize].map fun live =>
+  shown (verdict.judge ⟨false, false, false, .Default, .Fail⟩ ⟨0#u8, false, false⟩ ⟨live, false⟩ (some (.File 0#u32)))
+
+/-- How many errors an undefined name with a strong reference gives: with a file that uses it, and without. -/
+def Refused : List (Option Nat) := [[object],[]].map fun files =>
+  match (if h : files.length ≤ Std.Usize.max then diagnose_undefined (σ := Unit) .alone () (alloc.vec.Vec.from [(1#u32,some (.File 0#u32),0#u8)] (by scalar_tac))
+      (Slice.from [global 0#u8 1#u32,global 0#u8 1#u32] (by scalar_tac)) (Slice.from [Slice.from [0#u32,1#u32] (by scalar_tac)] (by scalar_tac))
+      ⟨false,false,false,none,Slice.new _,Slice.from files h,.Default,.Fail,Slice.new _,Slice.new _,false,false,false,.Keep⟩ (alloc.vec.Vec.new _) (alloc.vec.Vec.new _)
+    else fail .panic).match with
+  | .ok (_,errors) => some errors.val.length
+  | _ => none
+
+def Marked : List (Option Nat) := Refused
+
+/-- Two files use name 1: the first file, and how many places are listed. -/
+def JoinedPlaces : Option (Nat × Nat) :=
+  match (join (alloc.vec.Vec.from [(alloc.vec.Vec.from [(1#u32,0#usize,24#u64)] (by scalar_tac),alloc.vec.Vec.new _),
+      (alloc.vec.Vec.from [(1#u32,3#usize,8#u64)] (by scalar_tac),alloc.vec.Vec.new _)] (by scalar_tac)) false).match with
+  | .ok (first,_,places) => match first.entries, places.entries with
+    | [(_,file)], [(_,l)] => some (file.val,l.sites.val.length)
+    | _, _ => none
   | _ => none
 
 end UndefinedCandidatesCases

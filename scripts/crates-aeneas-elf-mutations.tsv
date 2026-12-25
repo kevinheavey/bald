@@ -766,11 +766,14 @@ MarkedName	resolve-assign	src/lib.rs	Some(StrongReference::Forced)	Some(StrongRe
 GatheredLists	resolve-shard-state	src/lib.rs	self.undefined.extend_from_slice(&shard.undefined);	self.undefined.extend_from_slice(&shard.tls_candidates);	some [1, 2, 3]	some [4]	ShardLists	gathered
 SeenCommon	resolve-shard-state	src/lib.rs	self.has_common |= shard.saw_common;	self.has_common = shard.saw_common;	some true	some false	ShardLists	gathered
 OpenGlobals	resolve-shard-state	src/lib.rs	if global.rank == RANK_UNDEF {	if global.rank != RANK_UNDEF {	some [7, 9]	some [8]	ShardLists	undefined_exact
-StrongOnly	undefined-collect	src/candidates.rs	let strong = global.strong_ref().is_some();	let strong = global.strong_ref().is_none();	some [1]	some [2]	UndefinedCandidates	needed
-FoundUses	undefined-collect	src/lib.rs	if dead || in_dead_record(&records, relocation.r_offset) {	if !dead || in_dead_record(&records, relocation.r_offset) {	some [(1, 0, 24)]	some []	FoundReferences	uses_found
+StrongOnly	undefined-diagnose	undefined-collect:src/candidates.rs	let strong = global.strong_ref().is_some();	let strong = global.strong_ref().is_none();	some [1]	some [2]	UndefinedCandidates	needed
+FoundUses	undefined-diagnose	undefined-collect:src/lib.rs	if dead || in_dead_record(&records, relocation.r_offset) {	if !dead || in_dead_record(&records, relocation.r_offset) {	some [(1, 0, 24)]	some []	FoundReferences	uses_found
 SettledNames	resolve-assign	src/order.rs	if !wanted {	if wanted {	some [true, true, true, false]	some [false]	OrderedNames	settled
 ApplyDeferred	output-apply-x86-64-section	input-types:src/lib.rs	if flags & symbol_flags::DEFERRED != 0 { None }	if flags & symbol_flags::MERGE != 0 { None }	[some none, some (some 5)]	[some (some 5), some (some 5)]	ApplyDeferred	value_deferred
 VerdictLive	undefined-diagnose	src/verdict.rs	&& uses.live.is_none()	&& uses.live.is_some()	[some 1, some 3]	[some 3, some 1]	UndefinedVerdict	live_refused
+JoinedPlaces	undefined-diagnose	undefined-collect:src/lib.rs	let limit = if ld_lld { 3 } else { 6 };	let limit = if ld_lld { 3 } else { 1 };	some (0, 2)	some (0, 1)	JoinedUses	join_exact
+Refused	undefined-diagnose	src/messages.rs	0 => errors.push(ResolveError::other(text)),	0 => warnings.push(text),	[some 1, some 0]	[some 0, some 0]	UndefinedRefused	conclude_keeps
+Marked	undefined-diagnose	src/lib.rs	candidate[index.index()] = true;	candidate[index.index()] = false;	[some 1, some 0]	[some 0, some 0]	UndefinedRefused	undefined_refused
 NumberedNames	resolve-names	src/number.rs	symbols.number(at, local);	symbols.number(at, if local < keyed { local } else { keyed });	some (2, [7, 8, 7])	some (2, [7, 7, 7])	NumberedNames	numbered
 ScatteredNames	resolve-names	src/scatter.rs	cursor[shard] = at + 1;	cursor[shard] = at;	some (5, [1, 0, 2], [5, 0, 0])	some (5, [1, 2, 9], [5, 0, 0])	ScatteredNames	scattered
 FirstPass	resolve-shards	src/lib.rs	|keyed| Occ::original((self.first + row) as u32,	|keyed| Occ::original(row as u32,	some (4, 2, 2147483653)	some (1, 2, 2147483653)	FirstPass	file_rows

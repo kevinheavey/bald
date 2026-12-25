@@ -1,12 +1,14 @@
 //! Reports names that nothing defines, after section garbage collection.
 use anyhow::Result;
-use bald_args_diagnostics::{ResolveError, ResolveErrorKind};
+use bald_args_diagnostics::ResolveError;
 use bald_args_elf::{UndefAction, Unresolved};
 use bald_input_types::{FileRef, GlobalId};
 use bald_resolve_types::{Definition, Global, RANK_UNDEF, Resolution, visibility_name};
 use bald_undefined_collect::candidates::{Candidate, CandidateRules, undefined_candidates};
-use verdict::{DiagnosticOrigin, Name, Policy, Uses, Verdict, judge};
+use messages::{Context, Messages, Undefined, conclude, hidden, ordinary, unrooted};
+use verdict::{Name, Policy, Uses, Verdict, judge};
 
+mod messages;
 mod verdict;
 
 /// Script expression reads are references that take up `PROVIDE` definitions.
@@ -69,18 +71,12 @@ fn diagnose_undefined<'link>(
             debug: inputs.debug,
         },
     );
-    let mut warnings = Vec::new();
-    let mut reports = Vec::new();
-    // LLD reports each symbol where it is first referenced. The references are
-    // added once the shown errors are known: a source line needs its whole
-    // file's line table.
-    let mut failures = Vec::new();
-    let place = |index| locations.get(&index).and_then(|sites| sites.sites.iter().min().copied());
-    let (mut gnu_pending, mut gnu_hidden) = (Vec::new(), Vec::new());
-    let lines = bald_undefined_references::lines::LineCache::new(inputs.ld_lld);
-    let references = |sites| {
-        let symbol = |name: &[u8]| diagnostics.symbol(name).into();
-        bald_undefined_references::lld_references(inputs.files, (sites, &lines), symbol)
+    let context = Context {
+        diagnostics,
+        files: inputs.files,
+        globals,
+        lines: bald_undefined_references::lines::LineCache::new(inputs.ld_lld),
+        ld_lld: inputs.ld_lld,
     };
     let policy = Policy {
         ld_lld: inputs.ld_lld,
@@ -89,161 +85,45 @@ fn diagnose_undefined<'link>(
         unresolved: inputs.unresolved,
         action: inputs.undef_action,
     };
+    let mut messages = Messages::default();
     for (index, reference, visibility) in candidates {
         let global = &globals[index.index()];
         // A --defsym alias may have defined this name after classification.
         if global.rank != RANK_UNDEF {
             continue;
         }
-        let live_file = referenced.get(&index).copied();
+        let live = referenced.get(&index).copied();
         let name = Name {
             visibility,
             versioned: bald_byte_search::find(b'@', global.name()).is_some(),
-            ignored: inputs.ignore_unresolved.iter().any(|name| name.as_bytes() == global.name()),
+            ignored: is_ignored(inputs.ignore_unresolved, global.name()),
         };
-        let uses = Uses { live: live_file, discarded: discarded_references.contains(&index) };
-        let (origin, action) = match judge(&policy, &name, &uses, reference) {
-            Verdict::Accepted => continue,
-            Verdict::Dropped => {
-                strong_dynamic_references.extend(matches!(global.def, Definition::WeakUndef).then_some(index));
-                continue;
-            }
-            Verdict::Unrooted(file) => {
-                errors.push(ResolveError::other(format!(
-                    "undefined symbol: {}\n>>> referenced by {}",
-                    diagnostics.symbol(global.name()),
-                    inputs.files[file].name
-                )));
-                continue;
-            }
-            Verdict::Undefined { origin, action } => (origin, action),
-        };
+        let uses = Uses { live, discarded: discarded_references.contains(&index) };
         let sites = locations.get(&index);
-        let mut listed = None;
-        if visibility != 0 {
-            // lld: "undefined hidden symbol: p" and who refers to it; GNU ld:
-            // "hidden symbol `p' isn't defined".
-            let (kind, name) = (visibility_name(visibility), diagnostics.symbol(global.name()));
-            // GNU ld says nothing of a name defined in a section it leaves out, if nothing uses it.
-            if !inputs.ld_lld && live_file.is_none() && defined_in_excluded(inputs.files, global.name()) {
-                continue;
+        match judge(&policy, &name, &uses, reference) {
+            Verdict::Accepted => {}
+            Verdict::Dropped => {
+                if matches!(global.def, Definition::WeakUndef) {
+                    strong_dynamic_references.push(index);
+                }
             }
-            let text = if !inputs.ld_lld {
-                // After the references, as GNU ld has it.
-                gnu_pending.extend(
-                    sites.into_iter().flat_map(|s| s.sites.iter().enumerate()).map(|(n, &site)| (site, n, index, 0)),
-                );
-                gnu_hidden.push(format!("{kind} symbol `{name}' isn't defined"));
-                continue;
-            } else if let Some(sites) = sites.filter(|_| action != UndefAction::Fail) {
-                format!("undefined {kind} symbol: {name}{}", references(sites))
-            } else if let Some(sites) = sites {
-                listed = Some(sites);
-                format!("undefined {kind} symbol: {name}")
-            } else if let DiagnosticOrigin::File(file) = origin {
-                format!("undefined {kind} symbol: {name}\n>>> referenced by {}", inputs.files[file.index()].name)
-            } else {
-                format!("undefined {kind} symbol: {name}")
-            };
-            if action == UndefAction::Fail {
-                failures.push((place(index), ResolveError::new(ResolveErrorKind::UndefinedNonDefault, text), listed));
-            } else {
-                warnings.push(text);
+            Verdict::Unrooted(file) => errors.push(unrooted(&context, global, file)),
+            Verdict::Undefined { origin, action } => {
+                let undefined = Undefined { index, global, sites, live: live.is_some(), origin, action };
+                if visibility != 0 {
+                    hidden(&context, &undefined, visibility_name(visibility), &mut messages);
+                } else {
+                    ordinary(&context, &undefined, &mut messages);
+                }
             }
-            continue;
-        }
-        let referenced_by = match origin {
-            DiagnosticOrigin::Expression => "linker script expression",
-            DiagnosticOrigin::File(file) => inputs.files[file.index()].name,
-        };
-        let text = match (inputs.ld_lld, origin, sites) {
-            (true, DiagnosticOrigin::File(_), Some(sites)) if action == UndefAction::Fail => {
-                listed = Some(sites);
-                format!("undefined symbol: {}", diagnostics.symbol(global.name()))
-            }
-            (true, DiagnosticOrigin::File(_), Some(sites)) => {
-                format!("undefined symbol: {}{}", diagnostics.symbol(global.name()), references(sites))
-            }
-            (false, DiagnosticOrigin::File(_), Some(sites)) => {
-                let bucket = match action {
-                    UndefAction::Fail => 0,
-                    UndefAction::Warn => 1,
-                    UndefAction::ReportOnly => 2,
-                };
-                // Every reference GNU ld prints, the sixth saying more follow.
-                gnu_pending.extend(sites.sites.iter().enumerate().map(|(n, &site)| (site, n, index, bucket)));
-                continue;
-            }
-            _ => {
-                format!("undefined symbol: {}\n>>> referenced by {}", diagnostics.symbol(global.name()), referenced_by)
-            }
-        };
-        match action {
-            UndefAction::Fail => failures.push((place(index), ResolveError::other(text), listed)),
-            UndefAction::Warn => warnings.push(text),
-            UndefAction::ReportOnly => reports.push(text),
         }
     }
-    warnings.sort();
-    reports.sort();
-    if inputs.ld_lld {
-        failures.sort_by(|(a, left, _), (b, right, _)| (a.is_none(), a, left).cmp(&(b.is_none(), b, right)));
-    }
-    let limit = diagnostics.error_limit();
-    for (_, mut error, listed) in failures {
-        if let Some(sites) = listed.filter(|_| limit == 0 || errors.len() < limit) {
-            error.message.push_str(&references(sites));
-        }
-        errors.push(error);
-    }
-    // GNU ld reports in reference order, with an `in function` line only
-    // when the function changes from the last reference it reported.
-    gnu_pending.sort_unstable_by_key(|&(site, ordinal, ..)| (site, ordinal));
-    let mut last = None;
-    // Errors past the limit are only counted.
-    let all_errors = limit != 0 && gnu_pending.iter().all(|&(.., bucket)| bucket == 0);
-    for (site, ordinal, index, bucket) in gnu_pending {
-        if all_errors && errors.len() >= limit {
-            errors.push(ResolveError::other(String::new()));
-            continue;
-        }
-        let symbol = |name: &[u8]| diagnostics.symbol(name).into_owned();
-        let name = symbol(globals[index.index()].name());
-        let line = (site, ordinal);
-        let text = bald_undefined_references::gnu_reference(
-            (inputs.files, &lines),
-            line,
-            (&name, bucket == 1),
-            symbol,
-            &mut last,
-        );
-        match bucket {
-            0 => errors.push(ResolveError::other(text)),
-            1 => warnings.push(text),
-            _ => reports.push(text),
-        }
-    }
-    errors.extend(gnu_hidden.into_iter().map(|text| ResolveError::new(ResolveErrorKind::UndefinedNonDefault, text)));
-    for text in warnings {
-        diagnostics.warn(format_args!("{text}"));
-    }
-    for text in reports {
-        // GNU ld reports it as it would an error, and writes the output.
-        diagnostics.recovered_error(format_args!("{text}"));
-    }
+    conclude(&context, &locations, messages, errors);
 }
 
-/// Whether an object defines `name` in a section that no output gets.
-#[cold]
-fn defined_in_excluded(files: &[FileRef<'_>], name: &[u8]) -> bool {
-    files.iter().filter(|object| object.section_features.has_excluded(false)).any(|object| {
-        (object.first_global..object.symbols.len()).any(|index| {
-            object.sym_real_section(index).is_some_and(|section| {
-                object.sections[section.index()].sh_flags & bald_elf_types::SHF_EXCLUDE != 0
-                    && object.sym_name(&object.symbols[index]) == name
-            })
-        })
-    })
+/// Whether `--ignore-unresolved-symbol` names it.
+fn is_ignored(ignored: &[String], name: &[u8]) -> bool {
+    ignored.iter().any(|ignored| ignored.as_bytes() == name)
 }
 
 /// Diagnose references only after COMDAT selection and section garbage collection.

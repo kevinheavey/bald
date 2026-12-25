@@ -23,6 +23,7 @@ bald-resolve-types.workspace = true
 bald-script-sections.workspace = true
 bald-undefined-collect.workspace = true
 bald-undefined-references.workspace = true
+rustc-hash.workspace = true
 
 [lints]
 workspace = true
