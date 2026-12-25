@@ -217,7 +217,7 @@ def main():
         driver = {"gcc": "g++", "clang": "clang++"}[compiler] if any(s.endswith(".cc") for s in sources) else compiler
         for source, text in sources.items():
             (folder/source).write_text(text)
-            subprocess.run([driver, "-w", *flags, "-c", source], cwd=folder, check=True)
+            subprocess.run([driver, "-w", *system_link_meaning.fitted(driver, flags), "-c", source], cwd=folder, check=True)
         words = driver_arguments(driver, *(folder/(s.rsplit(".", 1)[0]+".o") for s in sources), *extra, "-o", "out")
         at = words.index("-o")
         del words[at:at+2]
