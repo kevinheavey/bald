@@ -394,7 +394,7 @@ These are open. A file that shows one is not a gap in the statement.
 - **Distances in data, in GNU ld 2.42.** A program with `.data; .long v-.` or `.quad v-.`, where a library has `v`, gets a dynamic R_X86_64_PC32 or PC64.
   glibc 2.39 doesn't start it ("causes overflow", "unexpected reloc type 0x18"). LLD, the Lean linker and Bald (since stream 86) make a copy of `v`, which works.
   Seeds from 1000000 on of `system_link_meaning_random.py` have such distances: in 1,500 links the files of Bald are right, and eight of GNU ld are not.
-- **A loader without a dynamic section, in LLD 18.** For `clang -nostdlib -no-pie -fuse-ld=lld` LLD names a loader and writes no dynamic section. The program crashes. GNU ld and Bald name no loader.
+- **A loader without a dynamic section, in LLD 23.1.5.** For `clang -nostdlib -no-pie -fuse-ld=lld` LLD names a loader and writes no dynamic section. The program crashes. GNU ld and Bald name no loader.
 - **Empty relocations for the PLT, in GNU ld 2.42.** A PIE of Clang's code for thread-local variables can have an R_X86_64_NONE there, and glibc doesn't start it ("unexpected PLT reloc type 0x00").
 - **A call of a missing weak function, in the comparison.** GNU ld and Bald write `call 0` for `if (m) m();` in code that is not position-independent. The search for the places of a file
   takes 0 for a PLT entry and gives up. `Means` allows the call, and 129 has the search.
