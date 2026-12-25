@@ -245,7 +245,11 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
     replace h := note h n
     rw [read] at e
     refine ih e ?_
-    cases o <;> exact h
+    cases o with
+    | WholePages nmagic =>
+      rcases CommandRequests.whole_pages nmagic (noted s n) with e | e <;> rw [e]
+      exacts [h,⟨h.1,h.2.1,h.2.2.1,h.2.2.2.1,rfl,h.2.2.2.2.2⟩]
+    | _ => exact h
   | asked named fine _ ih =>
     intro s t e h
     obtain ⟨n,read⟩ := CommandRequests.read_asked named

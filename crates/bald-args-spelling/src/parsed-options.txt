@@ -108,6 +108,7 @@ long fix-v4bx
 long fix-v4bx-interworking
 long flavor
 long flto-partition
+long force-exe-suffix
 long force-group-allocation
 long forceinteg
 long fork

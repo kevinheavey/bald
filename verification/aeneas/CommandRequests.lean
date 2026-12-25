@@ -16,7 +16,15 @@ def answered : Request → State → State
   | .ListData, s => (s.listed []).loading ({· with exportData := true})
   | .ListCppNew, s => s.listed ["_Znw*","_Zna*","_Zdl*","_Zda*"]
   | .ListCppTypeinfo, s => s.listed ["_ZTI*","_ZTS*"]
+  | .KeepExported, s => s.loading ({· with keepExported := true})
+  | .WholePages true, s => if s.job.loading.magic == .nmagic then s.packed .demand else s
+  | .WholePages false, s => if s.job.loading.magic == .omagic || s.job.options.flavor != some .lld then s.packed .demand else s
   | .Hint _, s => s
+
+theorem whole_pages (nmagic : Bool) (s : State) : answered (.WholePages nmagic) s = s ∨ answered (.WholePages nmagic) s = s.packed .demand := by
+  cases nmagic
+  · exact ite_eq_or_eq .. |>.symm
+  · exact ite_eq_or_eq .. |>.symm
 
 local macro "long " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ => read_switch (n := $n) _ (by decide +kernel)
   (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl⟩)
@@ -24,7 +32,7 @@ local macro "long " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ => read_swi
 set_option maxHeartbeats 4000000 in
 theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String), parse s (r.1::rest) = parse (noted s n) rest := by
   simp only [hints,List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
-  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · long "Qy"
   · long "flto"
   · long "no-android-memtag-note"
@@ -125,6 +133,9 @@ theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String)
   · long "warn-section-align"
   · long "verbose-bp-section-orderer"
   · long "no-bp-compression-sort-startup-functions"
+  · long "no-threads"
+  · long "no-color-diagnostics"
+  · long "force-exe-suffix"
 
 theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
     ∃ n, ∀ (s : State) (rest : List String), parse s (w::rest) = parse (answered o (noted s n)) rest := by
@@ -134,7 +145,7 @@ theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
     cases e
     exact read_hint r row
   simp only [demands,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at h
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · exact ⟨_,fun _ _ => read_short_switch (w := "-w") _ (by decide +kernel) (by decide +kernel) rfl rfl⟩
   · long "no-warnings"
   · long "fatal-warnings"
@@ -142,6 +153,9 @@ theorem read_request {w : String} {o} (h : (w,o) ∈ requests) :
   · long "dynamic-list-data"
   · long "dynamic-list-cpp-new"
   · long "dynamic-list-cpp-typeinfo"
+  · long "gc-keep-exported"
+  · long "no-nmagic"
+  · long "no-omagic"
 
 /-- A byte that a name after `--defsym` can have. -/
 def letter (b : Nat) : Bool := (97 ≤ b && b ≤ 122) || (65 ≤ b && b ≤ 90) || (48 ≤ b && b ≤ 57) || b == 95 || b == 46 || b == 36
@@ -253,7 +267,7 @@ theorem set_hint (x : Hint) {s : State} {b : Bald σ} (h : Carries s b) :
       ∀ k, Spare b k → Spare {b with input, common, layout, link, optimization} k := by
   have old := h.more
   rcases x with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | on | _ | _ | _ | _ | _ |
-    ⟨on,policy⟩ | _ | _ | _ | _ | _ | _
+    ⟨on,policy⟩ | _ | _ | _ | _ | _ | _ | _ | _ | _
   case WarnTextRelocations =>
     have same (z) : Carries s {b with link := {b.link with
           z := {b.link.z with flags := {b.link.z.flags with notext := z}}, reports := {b.link.reports with text_relocations := some on}}} ∧
@@ -331,6 +345,20 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
       · exact old.definitions.trans (by simp [val,defining])
       · exact old.assigned.trans (by simp [numbers,val,defining])
     · grown r val
+  | KeepExported =>
+    refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
+    more old
+    rfl
+  | WholePages nmagic =>
+    have still (magic nmagic') : Carries s {b with layout := {b.layout with args := {b.layout.args with magic}, lld_nmagic := nmagic'}} ∧
+        Carries (s.packed .demand) {b with layout := {b.layout with args := {b.layout.args with magic}, lld_nmagic := nmagic'}} :=
+      ⟨carried% h h.switches (kept% old),carried% h h.switches (kept% old)⟩
+    cases nmagic
+    all_goals
+      refine ⟨_,_,_,_,_,_,rfl,?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
+      rcases whole_pages _ s with e | e <;> rw [e]
+      · exact (still _ _).1
+      · exact (still _ _).2
   | Hint x =>
     obtain ⟨input,common,layout,link,optimization,made,same,room⟩ := set_hint x h
     exact ⟨_,_,_,_,_,_,go made rfl,same,room _ less⟩
