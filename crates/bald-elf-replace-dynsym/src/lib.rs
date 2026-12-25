@@ -174,6 +174,8 @@ pub fn rewrite(
     let mut hashed = None;
     // The imports that stay, and those that go, by their place in the image.
     let (mut stay, mut gone) = (Vec::new(), Vec::new());
+    let goes: FxHashSet<&[u8]> = unimported.iter().map(Vec::as_slice).collect();
+    let unexported: FxHashSet<&[u8]> = exports.unexported.iter().map(Vec::as_slice).collect();
     // A non-PIE executable's canonical PLT entries are imports it hashes.
     let first = image.elf.find(NAMES[2]).and_then(|at| hash::Shape::read(image.elf.bytes(at)?)).map(|s| s.first);
     for (i, symbol) in symbols.iter().enumerate() {
@@ -183,7 +185,7 @@ pub fn rewrite(
                 return Err("the image's .dynsym has an import among its exports".into());
             }
             let name = string(names, symbol.name).ok_or("an imported name is malformed")?;
-            if i != 0 && unimported.iter().any(|goes| goes == name) {
+            if i != 0 && goes.contains(name) {
                 gone.push(i as u32)
             } else {
                 stay.push(i)
@@ -209,7 +211,7 @@ pub fn rewrite(
         };
         let had = *symbol;
         let mut symbol = had;
-        if exports.unexported.iter().any(|goes| goes == name) {
+        if unexported.contains(name) {
             removed.push(name.to_vec());
             continue;
         }

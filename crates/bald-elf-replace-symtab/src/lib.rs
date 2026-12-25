@@ -298,6 +298,7 @@ pub fn rewrite(
         (0..image.elf.sections.len()).map(|i| image.elf.section_name(i) == Some(b".eh_frame".as_slice())).collect();
     let section_of = headers::section_of(image, state);
     let number = headers::numbers(image, state);
+    let unimported: rustc_hash::FxHashSet<&[u8]> = bindings.unimported.iter().map(Vec::as_slice).collect();
     // Each of the image's symbols is kept, or goes, by itself: every core
     // reads its share of a table of a million.
     let keep = |symbol: &Symbol, global: bool| -> Result<Option<Symbol>, String> {
@@ -317,10 +318,10 @@ pub fn rewrite(
             return Ok(None);
         }
         // An import the patch takes out is named with its version here.
-        if symbol.shndx == 0 && !bindings.unimported.is_empty() {
+        if symbol.shndx == 0 && !unimported.is_empty() {
             let name = string(strings, symbol.name).unwrap_or_default();
             let name = name.split(|&byte| byte == b'@').next().unwrap_or_default();
-            if bindings.unimported.iter().any(|goes| goes == name) {
+            if unimported.contains(name) {
                 return Ok(None);
             }
         }

@@ -5527,10 +5527,13 @@ dependencies = [
 name = "bald-elf-replace-unbind"
 version = "4.0.0"
 dependencies = [
+ "bald-binary-read",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-types",
  "bald-par",
+ "bald-test-support-par",
+ "rustc-hash",
 ]
 
 [[package]]

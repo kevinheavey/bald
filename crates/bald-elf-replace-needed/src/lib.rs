@@ -180,10 +180,10 @@ pub fn unchanged(
     }
     let held: FxHashSet<usize> =
         imports.values().filter(|definers| definers.len() == 1).map(|definers| definers[0]).collect();
-    let among = |names: &[Vec<u8>], name: &[u8]| names.iter().any(|held| held == name);
-    let made = |name: &[u8]| !among(added, name);
+    let [added, unimported]: [FxHashSet<&[u8]>; 2] =
+        [added, unimported].map(|names| names.iter().map(Vec::as_slice).collect());
     let (leaving, staying): (Vec<_>, Vec<_>) =
-        imports.iter().filter(|(name, _)| made(name)).partition(|(name, _)| among(unimported, name));
+        imports.iter().filter(|(name, _)| !added.contains(*name)).partition(|(name, _)| unimported.contains(*name));
     let kept: FxHashSet<usize> =
         staying.iter().filter(|(_, definers)| definers.len() == 1).map(|(_, definers)| definers[0]).collect();
     if leaving.iter().flat_map(|(_, definers)| *definers).any(|library| named[*library] && !kept.contains(library)) {
