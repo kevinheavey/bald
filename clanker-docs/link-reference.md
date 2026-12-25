@@ -355,6 +355,7 @@ versions were wrong, and the same cases can come up in the proofs:
   relocations as written and keep it. `Spared.Next` allows this now. It also follows the files' own sections, so it sees empty sections, which are no part of the program.
 * `Broken.Contradicts` let the linker define names that the inputs define, such as `_start`. With `--gc-sections` no code was live then, so `refuses` left out
   links with a live use of a name that nothing defines. Now the linker only defines names without a definition in the program (`Broken.Free`).
+  [LinkRefused](../verification/LinkRefused.lean) shows it for one object file whose `_start` calls a missing function.
   GNU ld and Bald also assign `_end`, `_edata` and `__bss_start` over a definition of an input, but `Asks` leaves such links out.
 * `Named.Resolves` let `__start_x` stand for any sections, and the names of the first round could change which files take part. Both are now conditions. The
   reference checks the second, and `Placed` demands the first.
