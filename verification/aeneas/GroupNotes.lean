@@ -81,6 +81,7 @@ theorem weak_only (f : Std.U8) (a : Flag) : Fits f a = true → a.defined = fals
   all (P := fun f a => Fits f a = true → a.defined = false → has f WEAK_ONLY = a.weak) (by decide +kernel) f a
 
 theorem fits_none : Fits 0#u8 {} = true := by decide +kernel
+theorem fits_seen : Fits SEEN { seen := true } = true := by decide +kernel
 #print axioms defines
 #print axioms refers
 #print axioms strong_fits
