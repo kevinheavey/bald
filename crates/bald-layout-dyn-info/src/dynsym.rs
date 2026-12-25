@@ -118,7 +118,7 @@ pub(super) fn build(
             bald_layout_dyn_gnu_order::suffixes::compact_symbol_names(&mut symbols.dynstr, &mut symbols.name_offsets);
         }
     }
-    insert_participating(&mut symbols, resolution, participating, undefined_imports.len(), policy.hash_style);
+    insert_participating(&mut symbols, &resolution.globals, participating, undefined_imports.len(), policy.hash_style);
     Ok(symbols)
 }
 fn build_large(
@@ -229,9 +229,10 @@ fn append_name(dynstr: &mut Vec<u8>, name: &[u8]) -> DynStringOffset {
     dynstr.push(0);
     offset
 }
+/// Symbols that only take part in the lookup go before row `insertion + 1`.
 fn insert_participating(
     symbols: &mut BuiltSymbols,
-    resolution: &Resolution,
+    globals: &[Global],
     participating: &[GlobalId],
     insertion: usize,
     hash_style: HashStyle,
@@ -242,23 +243,32 @@ fn insert_participating(
     let mut name_offsets = Vec::with_capacity(participating.len());
     let mut hashes = Vec::with_capacity(if symbols.hashes.is_some() { participating.len() } else { 0 });
     for &global in participating {
-        let name = split_symver(resolution.globals[global.index()].name()).0;
+        let name = split_symver(globals[global.index()].name()).0;
         name_offsets.push(append_name(&mut symbols.dynstr, name));
         if symbols.hashes.is_some() {
             hashes.push(dynamic_symbol_hashes(name, hash_style).into());
         }
     }
-    symbols.dynsyms.splice(insertion..insertion, participating.iter().copied());
-    symbols.name_offsets.splice(insertion..insertion, name_offsets);
+    insert_all(&mut symbols.dynsyms, insertion, participating);
+    insert_all(&mut symbols.name_offsets, insertion, &name_offsets);
     symbols.map = DynsymMap::default();
     if let Some(cache) = &mut symbols.hashes {
-        cache.splice(insertion..insertion, hashes);
-        symbols.map.make_dense(resolution.globals.len());
+        insert_all(cache, insertion, &hashes);
+        symbols.map.make_dense(globals.len());
     } else {
-        reserve_map(&mut symbols.map, symbols.dynsyms.len(), resolution.globals.len());
+        reserve_map(&mut symbols.map, symbols.dynsyms.len(), globals.len());
     }
-    for (index, &global) in symbols.dynsyms.iter().enumerate() {
-        symbols.map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));
+    number_rows(&mut symbols.map, &symbols.dynsyms);
+}
+
+fn insert_all<T: Copy>(list: &mut Vec<T>, at: usize, items: &[T]) {
+    list.splice(at..at, items.iter().copied());
+}
+
+/// Each symbol gets its row, from 1 on.
+fn number_rows(map: &mut DynsymMap, dynsyms: &[GlobalId]) {
+    for (index, &global) in dynsyms.iter().enumerate() {
+        map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));
     }
 }
 

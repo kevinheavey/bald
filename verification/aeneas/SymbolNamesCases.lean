@@ -10,4 +10,10 @@ def AddedName : Option (Nat × List Nat) :=
   | .ok (at_,table) => some (UScalar.val (ty := .U32) at_,table.val.map UScalar.val)
   | _ => none
 
+/-- The rows of the globals 0 and 1, which stand in the table the other way round. -/
+def NumberedRows : Option (List Nat) :=
+  match (dynsym.number_rows (.Dense (.from [0#u32,0#u32] (by simp; scalar_tac))) (Slice.from [1#u32,0#u32] (by simp; scalar_tac))).match with
+  | .ok (.Dense v) => some (v.val.map fun d => UScalar.val (ty := .U32) d)
+  | _ => none
+
 end SymbolNamesCases

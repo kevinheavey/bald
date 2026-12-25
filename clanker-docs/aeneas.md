@@ -973,7 +973,9 @@ The suite replaced 379 Kani harnesses:
 - [SymbolNames](../verification/aeneas/SymbolNames.lean): the names of the dynamic symbols in `.dynstr`, for a link with few symbols (`name_symbols`
   in `bald-layout-dyn-info`). Symbols get consecutive rows from 1 on. The name goes to the end of the table, up to its first `@`, and its
   offset leads to it however much the table grows. It needs globals that occur once and a table below 4 GiB, which `build_small` checks. The parallel
-  builder for many symbols, symbols that only take part in the lookup, and shared endings of names are not covered.
+  builder for many symbols and shared endings of names are not covered.
+  [LookupNames](../verification/aeneas/LookupNames.lean) covers symbols that only take part in the lookup (`insert_participating`): the symbols, their name
+  offsets and hashes go to the same rows, and every symbol gets its new row. Assumed: `Vec::splice` with an empty range inserts the items.
 - [DynamicPayload](../verification/aeneas/DynamicPayload.lean): how the path of the loader, `.dynstr` and `.dynsym` get into a 64-bit file. If
   `write_symbol_payloads` succeeds, each payload is in its range and no other byte has changed. The ranges are those of the
   sections, with the size of the payload (`ranged`). Assumed: writing at a range of the file changes only that range, which `slices` proves for a plain slice, and

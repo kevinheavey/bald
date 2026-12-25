@@ -2315,7 +2315,7 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
 
 **Next**
 - The remaining rows of `.dynsym`: symbols of the linker and of scripts and indirect functions.
-- The names in the string table: `name_symbols` is proved for small links (`SymbolNames`), and the texts for the loader are (`LoaderNames`). Open are `build_large`, `insert_participating` and
+- The names in the string table: `name_symbols` and `insert_participating` are proved (`SymbolNames`, `LookupNames`), and the texts for the loader are (`LoaderNames`). Open are `build_large` and
   `compact_symbol_names`.
 - Join the parts with `TablesClaim`.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.

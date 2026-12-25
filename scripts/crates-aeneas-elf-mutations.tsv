@@ -812,3 +812,4 @@ WeakFlags	reloc	src/lib.rs	&& global.visibility() == 0	&& global.visibility() !=
 Answers	reloc	src/lib.rs	    resolver_word || addend == 0	    resolver_word && addend == 0	[some true, some false]	[some false, some false]	WordKinds	relative_global
 CopyShared	layout-dyn-copies	src/lib.rs	if size > self.size {	if size < self.size {	[some 12, some 8]	[some 8, some 4]	CopyRooms	assigned
 AddedName	layout-dyn-info	src/dynsym.rs	    dynstr.push(0);	    dynstr.push(1);	some (1, [0, 97, 98, 0])	some (1, [0, 97, 98, 1])	SymbolNames	added
+NumberedRows	layout-dyn-info	src/dynsym.rs	        map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));	        map.insert(global, DynamicSymbolId::from_u32(index as u32 + 2));	some [2, 1]	some [3, 2]	LookupNames	numbered
