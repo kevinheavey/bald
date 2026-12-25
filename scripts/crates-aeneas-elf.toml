@@ -330,12 +330,12 @@ modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynamicTags = ["li
 "bald_aarch64_memtag.relocations.Tags" = "Unit"
 
 [output-dyn-meta]
-roots = ["crate::write_gnu_table", "crate::section_start", "crate::gnu_hash_of", "crate::write_symbol_versions", "crate::needs_size", "crate::write_needs", "crate::definitions_size", "crate::write_definitions"]
+roots = ["crate::write_gnu_table", "crate::write_sysv_table", "crate::section_start", "crate::gnu_hash_of", "crate::elf_hash_of", "crate::write_symbol_versions", "crate::needs_size", "crate::write_needs", "crate::definitions_size", "crate::write_definitions"]
 include = ["bald_binary_read::_", "bald_elf_hash::_", "bald_layout_types::_", "bald_layout_merge_types::_", "bald_address_domains::_", "bald_output_section_bits::_", "bald_input_types::DynamicSymbolId", "bald_elf_abi::Sym", "bald_elf_types::Arch"]
 uses = ["elf-hash"]
 labels = true
 cases = "DynMetaCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], StubBytes = [], LeFields = [], GnuTable = ["filled"], RelrOctets = [], SectionStart = ["placed"], NameText = [], HashNames = ["named"], VersionTables = ["symbols_written", "needs_sized", "needs_written", "definitions_sized", "definitions_written"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], StubBytes = [], LeFields = [], GnuTable = ["filled"], RelrOctets = [], SectionStart = ["placed"], NameText = [], HashNames = ["named"], SysvTable = ["written"], SysvNames = ["asked"], VersionTables = ["symbols_written", "needs_sized", "needs_written", "definitions_sized", "definitions_written"] }
 
 [output-dyn-meta.models]
 "anyhow.Error" = "Unit"
