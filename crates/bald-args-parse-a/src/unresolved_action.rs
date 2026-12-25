@@ -7,6 +7,7 @@ use bald_args_tables::hint::{SECTION_ALIGN, TRADITIONAL_FORMAT};
 use bald_args_threads::Threads;
 use bald_args_unresolved::DiagnosticPolicy;
 use bald_input_script::CliScriptOrder;
+use bald_layout_control::ShortSection;
 use bald_version_script::{CheckedText, DynamicList};
 use std::path::{Path, PathBuf};
 
@@ -172,6 +173,12 @@ pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> an
     }
     state.pe.force_exe_suffix |= asked.exe_suffix;
     settle_reports(asked, &mut state.diagnostics.args);
+    let (layout, lld) = (&mut state.elf_layout, state.common.mode.lld());
+    for section in [ShortSection::Text, ShortSection::Data, ShortSection::Bss] {
+        if let Some(address) = layout.args.control.short_segment_starts[section as usize] {
+            layout.set_short_section_start(section, Ok(address), lld).map_err(anyhow::Error::msg)?;
+        }
+    }
     let (args, dynamic) = (&mut state.common.args, &mut state.elf_dynamic);
     let exports = std::mem::take(&mut dynamic.exports);
     let mut files = Named {
