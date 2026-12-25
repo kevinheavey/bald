@@ -1,4 +1,4 @@
-import SystemLinkMeaning
+import LinkReferenceSystemEquivalence
 
 /-! What the scan of the relocations owes to the later stages, for every kind of x86-64 output. The scan decides which words the GOT
 gets, which functions a PLT entry, which names a fixed address in this file, and which words of the inputs the loader fills. `Enough`
@@ -17,6 +17,9 @@ structure Slots where
   fixed : HashSet Key := {}
   /-- Words of input sections that get their value when the file is loaded, by section and offset. -/
   filled : HashSet (Section × Nat) := {}
+  /-- Functions with a PLT entry that is their address, by the place of the resolver: a name with that entry. A program can compare
+  two names of a function, so all of them get the address of this entry. Functions without one have it from the loader only. -/
+  stub : HashMap (Section × Nat) Key := {}
   deriving Inhabited
 
 namespace Slots
@@ -35,11 +38,18 @@ def absent (k : Key) : Bool := program p && p.plan.place k == .missing
 /-- The address of the symbol is known apart from the load address, so an instruction can compute it. -/
 def near (k : Key) : Bool := !bound p k && !indirect p k
 
+/-- The PLT entry that is the address of an indirect function. In a program, all names of the function have the same one. In a library, the loader finds
+the exported names, and the others use their own entries. -/
+def stands (k : Key) : Bool := match p.plan.place k with
+  | .inside f n off => if program p then (s.stub[((f,n),off)]?).any fun e => s.calls.contains e && p.plan.place e == p.plan.place k
+    else s.calls.contains k
+  | _ => s.calls.contains k
+
 /-- Some instruction reaches the function. A name with a fixed address in this file is reached there, also without a PLT entry of its own. -/
-def reached (k : Key) : Bool := near p k || absent p k || s.calls.contains k || s.fixed.contains k
+def reached (k : Key) : Bool := near p k || absent p k || s.calls.contains k || s.fixed.contains k || indirect p k && stands p s k
 
 /-- Some instruction computes the address that every module sees. -/
-def addressed (k : Key) : Bool := near p k || absent p k || (if indirect p k then s.calls.contains k else s.fixed.contains k)
+def addressed (k : Key) : Bool := near p k || absent p k || (if indirect p k then stands p s k else s.fixed.contains k)
 
 /-- Without the word in the GOT, a linker can change the load, call or test into one that uses the address itself. -/
 def changeable (d : Contribution) (r : Reloc) : Bool :=
@@ -98,7 +108,7 @@ def serves (changes : Section → Nat → Bool) (a : Atom) (n : Nat) : Bool :=
     | .address =>
       -- A word that no load address changes needs nobody.
       filled || (if bound p k && !absent p k then !p.options.kind.pic && s.fixed.contains k
-        else if indirect p k then !p.options.kind.pic && s.calls.contains k else !p.plan.moves k)
+        else if indirect p k then !p.options.kind.pic && stands p s k else !p.plan.moves k)
     | .relative | .fromTable => if d.code && r.offset > 0 && r.addend == -4 && [0xe8,0xe9].contains (Elf.bytes d.data (r.offset-1))
         then reached p s k else addressed p s k
     | .branch | .branchFromTable => reached p s k
@@ -112,6 +122,16 @@ def lacking (changes : Section → Nat → Bool) (kept : Section → Bool) : Lis
 
 /-- Every relocation of a kept section has a way to its target. -/
 def Enough (changes : Section → Nat → Bool) (kept : Section → Bool) : Prop := ∀ a ∈ p.atoms, kept (a.file,a.data.index) = true → ∀ n < (source p a).relocs.size, serves p s changes a n = true
+
+/-- Two names of an indirect function whose address some instruction computes have the same address in a program. -/
+theorem one_stub {p : Selection} {s : Slots} {j k : Key} {f n off : Nat} (prog : program p = true) (at_ : p.plan.place j = .inside f n off)
+    (same : p.plan.place k = p.plan.place j) (h : stands p s j = true) : stands p s k = true ∧ ∃ e, s.stub[((f,n),off)]? = some e ∧ s.calls.contains e = true := by
+  have both : stands p s k = stands p s j := by unfold stands; rw [same,at_]; simp only [prog,ite_true]
+  refine ⟨both.trans h,?_⟩
+  unfold stands at h
+  simp only [at_,prog,ite_true,Option.any_eq_true,Bool.and_eq_true] at h
+  obtain ⟨e,is,has,_⟩ := h
+  exact ⟨e,is,has⟩
 
 theorem enough_of_lacking {p : Selection} {s : Slots} {changes : Section → Nat → Bool} {kept : Section → Bool} (none_ : lacking p s changes kept = []) :
     Enough p s changes kept := by
@@ -129,7 +149,7 @@ def Accepted (p : Selection) : Prop := ∃ q, Plan.scan p.options p.link p.atoms
 changes, which is a function of the same inputs. -/
 structure Claim (scan : Selection → (Section → Bool) → Option Slots) (changes : Selection → Section → Nat → Bool) : Prop where
   sound : ∀ p kept s, Accepted p → scan p kept = some s → Enough p s (changes p) kept
-  complete : ∀ p kept, Accepted p → (scan p kept).isSome
+  complete : ∀ p kept, Accepted p → (scan p kept).isSome ∨ LinkReference.Equivalence.Excused p
 
 end Slots
 end SystemLink.Stages

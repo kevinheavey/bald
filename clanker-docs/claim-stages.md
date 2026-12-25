@@ -288,7 +288,7 @@ A linker can also change an instruction so that it needs no slot. `changes` says
 writes the instructions uses the same function, so scan and writer cannot disagree. The code before a relocation limits what may change (`changeable`, `simpler`).
 
 `Slots.Claim` says that the slots are enough whenever the scan succeeds, and that it succeeds if the Lean linker accepts all relocations. Stream 86's
-`program_section` and `library_section` already say which uses and slots each relocation adds. What is left is to show that these give `serves` for each case,
+`program_section` and `library_section` already say which uses and slots each relocation adds, and `program_served` and `library_served` that these give `serves`. What is left is that the tables of the whole link hold them,
 and that one slot serves all relocations of the same kind and name. What is proved about Bald's tables of slots, and the small links
 that meet the assumptions of those theorems, stand under [stream 123](lean-linker-roadmap.md#stream-123-slots).
 
@@ -297,6 +297,14 @@ sections of the PLT, and the loader's relocations. The sections that a file keep
 count too. On 2026-12-25 the slots of 137 files of Bald and 134 of GNU ld were enough: small C and C++ programs in most kinds of output, and random links. That includes
 about 50,600 sections that nothing reaches. Then the test leaves out one slot at a time. That breaks a relocation for 4,148 of 7,985 slots of Bald. The rest have another way
 or are not used by the kept code. For three files of GNU ld the search for the places of sections fails, so the test says nothing about them.
+
+`stub` is for the address of an IFUNC. A program can compare two names of one function, so all of them have to get the address of one PLT entry. `stub` says which name that entry
+belongs to, by the place of the resolver. In a library, the loader finds the exported names and the hidden ones have stubs, so nothing promises that all are equal.
+The test can't see whether each word and instruction really has that address: a program of GNU ld with `&f != &alias` passes. `Case.stands` in the claim about the finished file asks for it,
+and the stage that writes the contents (126) takes the entry from `stub`. `complete` allows a refusal for the programs of `Excused`.
+
+With `stub`, the test ran on 118 files of Bald and 115 of GNU ld on 2026-12-25, among them all small programs with an IFUNC. All have enough. Its largest programs weren't run again. For two more files of Bald (`missing-pie`) and five of GNU ld, the comparison that finds
+the places of the sections stops before the test looks at any slot.
 
 ## Selection
 
