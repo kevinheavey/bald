@@ -14,6 +14,8 @@ structure Shown (c : Case) (q : Setting) (i : LayoutImage) : Prop where
   size : i.finish ≤ c.bytes.size
   shared : q.shared = c.shared
   stack : q.stack = if c.silent && !c.options.execStack then none else some c.options.execStack
+  /-- The view has the name of a loader only from its header. -/
+  loader : c.view.interp = none ∨ ∃ h ∈ i.headers, h.1.kind = 3
 
 namespace LayoutImage
 variable {q : Setting} {rooms : Array LayoutRoom} {i : LayoutImage} {lead : List (Nat × Nat)}
@@ -187,8 +189,9 @@ theorem headers (s : Shown c q i) (h : ∀ c ∈ i.parts q rooms lead, c.2 = tru
   unfold Case.headers
   rw [s.heads,s.segments,s.table.1,s.table.2]
   simp only [Bool.and_eq_true,Bool.or_eq_true]
-  refine ⟨⟨?_,?_⟩,List.all_eq_true.mpr fun x mx => ?_⟩
-  · rcases described.1 with a|a
+  obtain ⟨⟨⟨held,led⟩,sized⟩,described⟩ := described
+  refine ⟨⟨⟨?_,?_⟩,?_⟩,List.all_eq_true.mpr fun x mx => ?_⟩
+  · rcases held with a|a
     · exact .inl (by rw [← s.shared]; exact a)
     · obtain ⟨y,my,b⟩ := List.any_eq_true.mp a
       obtain ⟨m,k⟩ := mem_loads.mp my
@@ -199,7 +202,14 @@ theorem headers (s : Shown c q i) (h : ∀ c ∈ i.parts q rooms lead, c.2 = tru
     rw [s.stack,silent] at stacked
     simp only [Bool.false_and,Bool.false_eq_true,ite_false,Option.all_some,Bool.and_eq_true] at stacked
     exact .inr stacked.1
-  · have one := described.2 _ mx
+  · rcases s.loader with n|⟨h,mh,k⟩
+    · exact .inl (.inr (by rw [n]; rfl))
+    · rcases led with (a|a)|a
+      · exact .inl (.inl (.inl (by rw [← s.shared]; exact a)))
+      · have := a h mh; simp [k] at this
+      · obtain ⟨y,my,b⟩ := List.any_eq_true.mp a
+        exact .inr (List.any_eq_true.mpr ⟨y.1,List.mem_map.mpr ⟨y,my,rfl⟩,b⟩)
+  · have one := described _ mx
     obtain ⟨⟨phdr,relro⟩,notes⟩ := one
     -- What a header describes is in the file at its offset.
     have found : x.1.kind ∈ [2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553] → x.1.filesz = 0 ∨ c.near x.1.vaddr x.1.filesz = some x.1.offset := by
@@ -236,7 +246,7 @@ theorem headers (s : Shown c q i) (h : ∀ c ∈ i.parts q rooms lead, c.2 = tru
         · obtain ⟨l,ml,st⟩ := List.any_eq_true.mp a
           exact layout_near s ml (by omega) st
     simp only [Bool.and_eq_true]
-    refine ⟨⟨⟨⟨⟨?_,?_⟩,?_⟩,?_⟩,?_⟩,?_⟩
+    refine ⟨⟨⟨⟨⟨⟨?_,?_⟩,?_⟩,?_⟩,?_⟩,?_⟩,?_⟩
     · by_cases k : x.1.kind = 1
       · have := modest _ (mem_loads (s := x.1) (f := x.2.1) (a := x.2.2) |>.mpr ⟨mx,k⟩)
         simpa [k] using this
@@ -244,6 +254,7 @@ theorem headers (s : Shown c q i) (h : ∀ c ∈ i.parts q rooms lead, c.2 = tru
     · by_cases mk : x.1.kind ∈ [2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553]
       · rcases found mk with z|n <;> simp [*]
       · simp only [List.contains_eq_mem,mk,decide_false,Bool.not_false,Bool.or_true,Bool.true_or]
+    · simpa using sized x mx
     · rcases phdr with p|⟨⟨a,b⟩,d⟩
       · rw [p]; rfl
       · simp [a,b]
