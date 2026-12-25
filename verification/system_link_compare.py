@@ -914,7 +914,8 @@ def compact(data):
 def crel(bench, check, clang, where):
     """The compact relocations that Chrome's objects have."""
     (where/"a.cc").write_text(COMPACT)
-    run(clang if clang.endswith("++") else clang+"++", "-O1", "-fPIE", "-c", str(where/"a.cc"), "-o", str(where/"plain.o"))
+    cxx = str(Path(clang).with_name(Path(clang).name.replace("clang", "clang++")))
+    run(clang if clang.endswith("++") else cxx, "-O1", "-fPIE", "-c", str(where/"a.cc"), "-o", str(where/"plain.o"))
     (where/"packed.o").write_bytes(compact((where/"plain.o").read_bytes()))
     for who in ("lld", "bald", "reference"):
         out = where/who
