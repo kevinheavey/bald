@@ -275,8 +275,8 @@ structure SameShared (r : NameRow) (y : SharedSymbol) : Prop where
   hidden : y.hidden = r.hidden
   version : y.version.map letters = r.version.map (·.2)
 
-/-- A row that no other file can use: it is local, has no version although it is defined, or only stands for the version of its name. -/
-def Private (r : NameRow) : Prop := r.bind = 0 ∨ r.place ≠ 0 ∧ r.number = 0 ∨ r.place = 0xfff1 ∧ r.kind = 1 ∧ r.size = 0 ∧ r.version.map (·.2) = some r.name
+/-- A row that no other file can use: it is local, a hidden definition, has no version although it is defined, or only stands for the version of its name. -/
+def Private (r : NameRow) : Prop := r.bind = 0 ∨ r.place ≠ 0 ∧ (r.visibility = 1 ∨ r.visibility = 2) ∨ r.place ≠ 0 ∧ r.number = 0 ∨ r.place = 0xfff1 ∧ r.kind = 1 ∧ r.size = 0 ∧ r.version.map (·.2) = some r.name
 
 /-- The attributes of a row, without its version. -/
 theorem row_same {f : FileInfo} {st strings : Relr.Elf.Objects.Section} (t : LibraryTables b f st strings) (p : Directed b f st strings) {i : Nat} (lt : i < f.symbols.size) :
@@ -432,10 +432,17 @@ theorem row_read {f : FileInfo} {st strings : Relr.Elf.Objects.Section} (t : Lib
   rename_i global
   have global : y.binding ≠ 0 := by simpa [show (SystemLink.Machine.x86 == SystemLink.Machine.sparc) = false from rfl] using global
   split at ok
+  · rename_i veiled
+    cases ok
+    simp only [Bool.and_eq_true,Bool.or_eq_true,bne_iff_ne,beq_iff_eq] at veiled
+    exact ⟨by simp,fun _ => .inr (.inl ⟨by rw [place]; exact veiled.1,by rw [visibility]; exact veiled.2⟩)⟩
+  rename_i seen
+  simp only [Bool.and_eq_true,Bool.or_eq_true,bne_iff_ne,beq_iff_eq,not_and] at seen
+  split at ok
   · rename_i lost
     cases ok
     simp only [Bool.and_eq_true,bne_iff_ne,beq_iff_eq] at lost
-    exact ⟨by simp,fun _ => .inr (.inl ⟨by rw [place]; exact lost.1,number.trans lost.2⟩)⟩
+    exact ⟨by simp,fun _ => .inr (.inr (.inl ⟨by rw [place]; exact lost.1,number.trans lost.2⟩))⟩
   rename_i numbered
   simp only [Bool.and_eq_true,bne_iff_ne,beq_iff_eq,not_and] at numbered
   obtain ⟨_,known,ok⟩ := bind_ok.mp ok
@@ -495,15 +502,16 @@ theorem row_read {f : FileInfo} {st strings : Relr.Elf.Objects.Section} (t : Lib
     cases ok
     simp only [Bool.and_eq_true,bne_iff_ne,beq_iff_eq] at mark
     obtain ⟨⟨⟨⟨_,abs⟩,var⟩,zero⟩,vn⟩ := mark
-    exact ⟨by simp,fun _ => .inr (.inr ⟨place.trans abs,kind.trans var,size.trans zero,marks.mp vn⟩)⟩
+    exact ⟨by simp,fun _ => .inr (.inr (.inr ⟨place.trans abs,kind.trans var,size.trans zero,marks.mp vn⟩))⟩
   · rename_i unmarked
     cases ok
     refine ⟨fun z mem => ?_,by simp⟩
     cases mem
     refine ⟨⟨?_,bind.symm,kind.symm,visibility.symm,by simp [place],by simp [place],value.symm,size.symm,by rw [hidden],version_⟩,?_⟩
     · rw [name]; exact CoreLink.letters_exact (by rw [← name]; exact small)
-    · rintro (zero | ⟨some_,none_⟩ | ⟨abs,var,zero,vn⟩)
+    · rintro (zero | ⟨some_,veiled⟩ | ⟨some_,none_⟩ | ⟨abs,var,zero,vn⟩)
       · exact global (bind.symm.trans zero)
+      · exact seen (by rw [← place]; exact some_) (by rw [← visibility]; exact veiled)
       · exact numbered (by rw [← place]; exact some_) (number.symm.trans none_)
       · refine unmarked ?_
         simp only [Bool.and_eq_true,bne_iff_ne,beq_iff_eq]
