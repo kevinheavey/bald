@@ -1310,6 +1310,14 @@ arbitrary = true
 cases = "OrdinaryRouteCases"
 modules = { Straight = [], OrdinaryRoute = ["options_route", "addresses_route", "link_route"] }
 
+[layout-bin-ordering]
+parallel = true
+roots = ["crate::gnu_text::placed_inputs"]
+include = ["bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_input_types::_::from_usize_unchecked", "bald_input_types::_::cmp", "bald_input_types::_::new", "bald_layout_placement::_::MERGE", "bald_input_types::_::eq", "bald_input_types::_::partial_cmp", "bald_input_types::_::file", "bald_input_types::_::section", "bald_input_types::_::index", "bald_layout_placement::Placement", "bald_layout_placement::PlacementTarget", "bald_layout_placement::_::output_section", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::from_u32", "bald_layout_merge_types::_::from_usize_unchecked", "bald_layout_merge_types::_::eq"]
+models = { "bald_parallel_write.par_flatten" = "fun _ parts => bald_par.vec (parts.val.flatMap (·.val))" }
+cases = "GnuTextCases"
+modules = { Straight = [], GnuTextSort = ["placed_inputs_exact", "held_iff", "held_once"] }
+
 [layout-common-storage]
 roots = ["crate::pack_checked", "crate::append_block"]
 include = ["bald_arithmetic::_", "bald_input_types::GlobalId", "bald_layout_merge_types::OutputSection", "bald_address_domains::_", "bald_output_section_bits::_"]

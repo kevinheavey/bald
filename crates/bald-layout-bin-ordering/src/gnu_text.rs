@@ -28,6 +28,26 @@ pub(crate) fn sort_by_name<'link, K: Ord + Send>(
     list.extend(keyed.into_iter().map(|(_, offset, section)| (offset, section)));
 }
 
+/// The inputs of an output section with their offsets, in ascending order.
+#[inline(always)]
+fn placed_inputs(
+    par: &Par,
+    placements: &[&mut [Placement]],
+    output: bald_layout_merge_types::OutputSectionId,
+) -> Vec<(u64, InputSectionId)> {
+    let placed = (par.iter(placements).enumerate())
+        .map(|(fi, placed)| {
+            (placed.iter().enumerate())
+                .filter(|(_, place)| place.out_sec.output_section() == Some(output))
+                .map(|(si, place)| (place.offset, InputSectionId::from_usize_unchecked(fi, si)))
+                .collect()
+        })
+        .collect();
+    let mut list: Vec<(u64, InputSectionId)> = bald_parallel_write::par_flatten(par, placed);
+    par.sort_unstable(&mut list);
+    list
+}
+
 pub fn sort(
     par: &Par,
     files: &[FileRef<'_>],
@@ -40,16 +60,7 @@ pub fn sort(
         return Ok(());
     };
     let output = bald_layout_merge_types::OutputSectionId::from_usize_unchecked(output);
-    let placed = (par.iter(&*placements).enumerate())
-        .map(|(fi, placed)| {
-            (placed.iter().enumerate())
-                .filter(|(_, place)| place.out_sec.output_section() == Some(output))
-                .map(|(si, place)| (place.offset, InputSectionId::from_usize_unchecked(fi, si)))
-                .collect()
-        })
-        .collect();
-    let mut list: Vec<(u64, InputSectionId)> = bald_parallel_write::par_flatten(par, placed);
-    par.sort_unstable(&mut list);
+    let mut list = placed_inputs(par, placements, output);
     sort_by_name(par, files, &mut list, |name| {
         let group = group(name);
         (group, if group == 4 { name } else { &[] })
