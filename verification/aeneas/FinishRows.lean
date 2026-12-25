@@ -14,23 +14,24 @@ open bald_layout_bin_merge_core (MergeInputId)
 
 variable {σ : Type} [Foreign σ] [Calls σ]
 
+theorem none_late {d : Slice Bool} (now : ∀ x ∈ d.val, x = false) : core.slice.Slice.contains core.cmp.PartialEqBool d true = ok false := by
+  unfold core.slice.Slice.contains
+  generalize d.val = l at now
+  induction l with
+  | nil => rfl
+  | cons d l ih =>
+    obtain rfl := now d (List.mem_cons_self ..)
+    simp only [List.anyM]
+    rw [show core.cmp.impls.PartialEqBool.eq true false = ok false from rfl]
+    simpa using ih fun e me => now e (List.mem_cons_of_mem _ me)
+
 /-- Without tables that are left for later, `finish_tables` only wraps each table. -/
 theorem finish_tables_gives {shards offsets : Std.Usize} (par : bald_par.Par) (storage : bald_input_storage.LinkStorage) (tables : alloc.vec.Vec (Slice MergeFrag))
     (sections : Slice MergeInputId) (late : DeferredTables offsets) (places : ShardPlaces shards)
     (now : ∀ d ∈ late.deferred.val, d = false) :
     Gives (finish_tables par storage tables sections late places) fun r => r.1.val = tables.val.map .Eager := by
   unfold finish_tables
-  have none_ : core.slice.Slice.contains core.cmp.PartialEqBool late.deferred true = ok false := by
-    unfold core.slice.Slice.contains
-    generalize late.deferred.val = l at now
-    induction l with
-    | nil => rfl
-    | cons d l ih =>
-      obtain rfl := now d (List.mem_cons_self ..)
-      simp only [List.anyM]
-      rw [show core.cmp.impls.PartialEqBool.eq true false = ok false from rfl]
-      simpa using ih fun e me => now e (List.mem_cons_of_mem _ me)
-  simp only [none_,bind_ok,Bool.false_eq_true,ite_false,alloc.vec.IntoIteratorVec.into_iter_borrowed]
+  simp only [none_late now,bind_ok,Bool.false_eq_true,ite_false,alloc.vec.IntoIteratorVec.into_iter_borrowed]
   unfold finish_tables_loop
   refine .step fun r ran => .ret ?_
   have all : r.1.val = tables.val.map .Eager := by
