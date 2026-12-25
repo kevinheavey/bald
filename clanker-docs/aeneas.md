@@ -3615,8 +3615,11 @@ do for a covered line.
   `ScriptSource.resolve` opens for them. GNU ld reads a script with all files of `INCLUDE` before it opens the files that they name.
   [ScriptGather](../verification/aeneas/ScriptGather.lean) says what the reference reads (`Gathers`), and
   [ScriptWalk](../verification/aeneas/ScriptWalk.lean) that `gather` gives Bald's reader the same commands and directories in the same order
-  (`gather_run`), if the reader keeps one part and reads one file as `Keeps` says. The structure `Scripts` in
-  [CommandFiles](../verification/aeneas/CommandFiles.lean) says instead that the reader finds the file with `find_from_here` (`Includes.reaches`). `gather` leaves scripts with more than 1000 files or more
+  (`gather_run`), if the reader keeps one part and reads one file as `Keeps` says. [ScriptReader](../verification/aeneas/ScriptReader.lean) proves that for
+  Bald's reader, `parts::Reader`: it keeps each file with the number of its GROUP (`keeps`). Two steps are left to the caller, `Files`: to add the directory
+  of a SEARCH_DIR, and to open the file of an INCLUDE. The structure `Scripts` in [CommandFiles](../verification/aeneas/CommandFiles.lean) assumes that
+  they do so, and that the second uses `find_from_here` (`Includes.reaches`). Bald counts groups with 32 bits and gives up after the last number. So the theorems are about scripts of at most
+  1 MiB (`BaldStage.Sized.scripts`), and the reader starts with room for all parts of 1000 of them. `gather` leaves scripts with more than 1000 files or more
   than 64 inside each other to the general parser. The reference refuses a link with more than 1000 scripts, so the claim does not depend on what Bald does beyond its limits.
   The Rust test `library_scripts` compares `bald-input-library-script`
   with the general parser on 400,000 texts, and the driver test compares random scripts with GNU ld and Bald.
