@@ -9,7 +9,7 @@ namespace FrameWrittenWitness
 /-- The crates that `bald-output-eh-record` calls. What no hypothesis is about fails. -/
 inductive Modeled
 
-instance : Foreign Modeled := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Modeled := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 
 /-- The inverse of `FrameFields.up` for the kinds of x86-64. -/
 def down : bald_output_eh_record.bald_output_eh_reloc.EhReloc → _root_.bald_output_eh_reloc.EhReloc
@@ -57,23 +57,29 @@ instance : Calls Modeled where
   function24 := by intros; exact fail .panic
   function25 := by intros; exact fail .panic
   function26 := by intros; exact fail .panic
-  function27 obj _ := ok (.Ok obj.data)
-  function28 _ _ := ok (.Ok (.Full rows))
-  function29 _ := ok true
+  function27 := by intros; exact fail .panic
+  function28 obj _ := ok (.Ok obj.data)
+  function29 _ _ := ok (.Ok (.Full rows))
   function30 := by intros; exact fail .panic
-  function31 k at_ s a p z := do
+  function31 := by intros; exact fail .panic
+  function32 := by intros; exact fail .panic
+  function33 := by intros; exact fail .panic
+  function34 := fail .panic
+  function35 := by intros; exact fail .panic
+  function36 _ := ok true
+  function37 := by intros; exact fail .panic
+  function38 k at_ s a p z := do
     let r ← (down k).store at_ s a p z
     ok (r.map FrameRender.got)
-  function32 := _root_.bald_output_eh_reloc.position
-  function33 := _root_.bald_output_eh_reloc.cie_pointer
-  function34 := by intros; exact fail .panic
-  function35 := fail .panic
-  function36 _ _ _ := ok false
-  function37 _ _ _ value addend := ok (.Ok (value,addend))
-  function38 := by intros; exact fail .panic
-  function39 := by intros; exact fail .panic
-  function40 := by intros; exact fail .panic
+  function39 := _root_.bald_output_eh_reloc.position
+  function40 := _root_.bald_output_eh_reloc.cie_pointer
   function41 := by intros; exact fail .panic
+  function42 := fail .panic
+  function43 := fail .panic
+  function44 := by intros; exact fail .panic
+  function45 := by intros; exact fail .panic
+  function46 := by intros; exact fail .panic
+  function47 := by intros; exact fail .panic
 
 theorem linked : Stored Modeled where
   relocate _ _ _ _ _ _ _ _ := rfl
@@ -197,6 +203,15 @@ theorem none0 {i : Nat} {y : bald_elf_abi.Rela} : ¬FrameWritten.Row (σ := Mode
 theorem shows0 : FrameWrittenRun.Shows (σ := Modeled) context frags true 0 24 (FrameWritten.Wrote input cie 0x2000#u64 what (fun _ => False) raw0.val) [] :=
   FrameWrittenRun.cie_shows linked static rfl here0 rfl (by decide) (fun _ _ _ h => absurd h none0) fun _ _ _ _ _ h => absurd h none0
 
+theorem local_ : EhLayout.imported (σ := Modeled) layout object ⟨0#u32,1#u32⟩ = ok false := by
+  have few : Std.Usize.checked_sub (UScalar.cast .Usize 1#u32) 2#usize = none := by
+    have spec := Std.Usize.checked_sub_bv_spec (UScalar.cast .Usize 1#u32) 2#usize
+    cases h : Std.Usize.checked_sub (UScalar.cast .Usize 1#u32) 2#usize with
+    | none => rfl
+    | some x => rw [h] at spec; have := spec.1; simp at this
+  unfold EhLayout.imported
+  simp only [bald_input_types.SymbolId.index,bind_ok,lift,object,few]
+
 theorem planned1 (record : Std.Usize) : FrameWritten.Planned (σ := Modeled) context record fde input raw1 0x2018#u64 what := by
   intro i y h
   obtain ⟨rfl,rfl,_⟩ := rows_ h
@@ -205,7 +220,7 @@ theorem planned1 (record : Std.Usize) : FrameWritten.Planned (σ := Modeled) con
   obtain rfl : n = 1#u32 := UScalar.eq_of_val_eq (is.trans n1)
   obtain ⟨k,kind,is⟩ := FrameServed.kind_exact row
   obtain rfl : k = 2#u32 := UScalar.eq_of_val_eq (is.trans n2)
-  refine ⟨⟨2#u32,kind,rfl⟩,fun _ => .inl rfl,⟨rfl,by simp [FrameFields.width,FrameWriter.fields,raw1,data]⟩,⟨1#u32,0x1000#u64,0#u8,0#u32,named,rfl,rfl,rfl,?_,fun _ => rfl,rfl⟩⟩
+  refine ⟨⟨2#u32,kind,rfl⟩,fun _ => .inl rfl,⟨rfl,by simp [FrameFields.width,FrameWriter.fields,raw1,data]⟩,⟨1#u32,0x1000#u64,0#u8,0#u32,named,rfl,rfl,rfl,?_,fun _ => local_,rfl⟩⟩
   simp [bald_input_types.SymbolValue.get,lift]
 
 theorem shows1 : FrameWrittenRun.Shows (σ := Modeled) context frags true 1 24 (FrameWritten.Described input fde 0x2018#u64 what 28#u32 raw1.val) [(0x1000#u64,0x2018#u64)] := by

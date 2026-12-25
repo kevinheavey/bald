@@ -796,8 +796,9 @@ These say more about single steps:
   the copies of `write_records` and `bald_eh_frame_hdr::write` do the same.
 - `Shared` in [FrameThreads](../verification/aeneas/FrameThreads.lean) is about two functions that have no translation: the number of
   threads, and `materialize`, which gives a thread its bytes.
-- `FragContext::open` gives the writer the same bytes and relocations of an input section, and `EhLayout::section_target`
-  gives the section symbol of kept code the address of that code (`Serves` in [FrameServed](../verification/aeneas/FrameServed.lean)). `FrameServed.found` proves the rest from this:
+- `FragContext::open` gives the writer the same bytes and relocations of an input section. The table of symbol values has the
+  address of kept code for its section symbol, and that section is neither merged nor shortened (`Serves` and `Whole` in
+  [FrameServed](../verification/aeneas/FrameServed.lean)). `FrameServed.found` proves the rest from this:
   the only relocation of an FDE is that of its code address, and the CIE in the output has the bytes of the reference's one.
   The static reference refuses inputs with exception tables (LSDA and personality pointers), so the claim does not cover them.
 - `sort_by_position` in `bald-bucket-sort` leaves a sorted permutation of the rows. It scatters
