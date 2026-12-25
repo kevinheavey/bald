@@ -4,6 +4,7 @@ import ShortReadProofs
 import ShortHashProofs
 import ShortLateProofs
 import ShortScriptProofs
+import ShortOrdersProofs
 import ShortDecodeProofs
 import ShortAgreeProofs
 import Lean.Elab.Command
