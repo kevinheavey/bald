@@ -6,7 +6,7 @@ pub mod tracking;
 use bald_input_name::NameHashKeys;
 use bald_input_types::LazySym;
 use bald_resolve_extract_types::ExtractionInput;
-use bald_resolve_group_growing::{EagerEvent, Reference, SEEN, WEAK_ONLY, note_definition, note_reference};
+use bald_resolve_group_growing::{EagerEvent, Event, Reference, SEEN, WEAK_ONLY, note_definition, note_reference};
 use bald_resolve_lazy_table::{EntryRef, LazyTable};
 use bald_resolve_scan_order::{ScanOrder, Visit};
 use deferred::Deferred;
@@ -40,18 +40,25 @@ impl<'link> GroupPasses<'link> {
         if self.defer_until_rescan(visit) {
             return true;
         }
-        while let Some((at, name, kind)) = self.eager.get_mut(self.read) {
-            if *at > visit {
+        while let Some(&(at, name, kind)) = self.eager.get(self.read) {
+            if at > visit {
                 break;
             }
-            let (at, name, kind) = (*at, std::mem::take(name).bytes, *kind);
-            if kind.note(self.flags.entry(Cow::Borrowed(name)).or_default()) {
-                self.changed.insert(at.group_pass());
-            }
+            self.note(at, name.bytes, kind);
             self.read += 1;
         }
         let (rank, pass) = visit.group_pass();
         pass == 0 || self.changed.contains(&(rank, pass - 1))
+    }
+
+    fn note(&mut self, at: Visit, name: &'link [u8], kind: Event) {
+        if kind.note(self.flags.entry(Cow::Borrowed(name)).or_default()) {
+            self.changed.insert(at.group_pass());
+        }
+    }
+
+    fn weak_only(&self, name: &[u8]) -> bool {
+        self.flags.get(name).is_some_and(|flags| flags & WEAK_ONLY != 0)
     }
 
     fn definition(&mut self, name: &'link [u8], weak: bool) {
@@ -79,18 +86,15 @@ impl<'link> GroupPasses<'link> {
             }
         }
         for (symbol, entry) in symbols.iter().zip(entries) {
-            let name = match symbol {
-                LazySym::StrongUndef(name) => rename(name).unwrap_or(name),
-                LazySym::Common(name) => name,
+            let (name, kind) = match symbol {
+                LazySym::StrongUndef(name) => (rename(name).unwrap_or(name), Reference::Strong),
+                LazySym::Common(name) => (*name, Reference::Common),
                 LazySym::WeakUndef(_) | LazySym::Def(_) | LazySym::StrongDef(_) => continue,
             };
-            if (matches!(symbol, LazySym::Common(_))
-                || self.flags.get(name).is_some_and(|flags| flags & WEAK_ONLY != 0)
+            if (kind == Reference::Common
+                || self.weak_only(name)
                 || entry.is_none_or(|entry| !entry.definition_state(lazy).is_defined()))
-                && self.reference(
-                    name,
-                    if matches!(symbol, LazySym::Common(_)) { Reference::Common } else { Reference::Strong },
-                )
+                && self.reference(name, kind)
             {
                 self.changed.insert(visit.group_pass());
             }
@@ -106,7 +110,7 @@ impl<'link> GroupPasses<'link> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bald_resolve_group_growing::{EagerName, Event};
+    use bald_resolve_group_growing::EagerName;
 
     #[test]
     fn eager_events_keep_borrowed_input_spellings() {
@@ -126,7 +130,6 @@ mod tests {
         assert_eq!(passes.read, 2);
         assert!(passes.allows(Visit::default()));
         assert_eq!(passes.flags.len(), 2);
-        assert!(passes.eager.iter().all(|(_, name, _)| name.bytes.is_empty()));
     }
 
     #[test]

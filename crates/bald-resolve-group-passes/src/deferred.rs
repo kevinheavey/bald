@@ -15,6 +15,12 @@ pub(super) struct Deferred<'link> {
     events: Vec<(usize, Visit, &'link [u8], Replayed)>,
 }
 
+impl<'link> Deferred<'link> {
+    fn add(&mut self, visit: Visit, name: &'link [u8], kind: Replayed) {
+        self.events.push((self.frontier, visit, name, kind));
+    }
+}
+
 /// An event replayed once a group rescans.
 #[derive(Clone, Copy)]
 enum Replayed {
@@ -54,9 +60,8 @@ impl<'link> GroupPasses<'link> {
 
     fn consume_eager(&mut self, frontier: usize) {
         while self.read < frontier {
-            let (at, name, kind) = &mut self.eager[self.read];
-            let (at, name, kind) = (*at, std::mem::take(name).bytes, *kind);
-            self.replay_event(at, name, Replayed::Eager(kind));
+            let (at, name, kind) = self.eager[self.read];
+            self.replay_event(at, name.bytes, Replayed::Eager(kind));
             self.read += 1;
         }
     }
@@ -83,16 +88,15 @@ impl<'link> GroupPasses<'link> {
         let Some(deferred) = &mut self.deferred else {
             return false;
         };
-        let mut add = |name, kind| deferred.events.push((deferred.frontier, visit, name, kind));
         let event = Replayed::Eager;
         for symbol in symbols {
             if let LazySym::WeakUndef(name) = symbol {
-                add(rename(name).unwrap_or(name), event(Event::WeakReference));
+                deferred.add(visit, rename(name).unwrap_or(name), event(Event::WeakReference));
             }
         }
         for (symbol, entry) in symbols.iter().zip(entries) {
             match symbol {
-                LazySym::Common(name) => add(name, event(Event::Common)),
+                LazySym::Common(name) => deferred.add(visit, name, event(Event::Common)),
                 LazySym::StrongUndef(name) => {
                     // Freeze the lazy state at extraction time. Weak-only
                     // promotion still depends on the preceding replayed flags.
@@ -101,14 +105,15 @@ impl<'link> GroupPasses<'link> {
                     } else {
                         Replayed::DefinedReference
                     };
-                    add(rename(name).unwrap_or(name), kind);
+                    deferred.add(visit, rename(name).unwrap_or(name), kind);
                 }
                 LazySym::WeakUndef(_) | LazySym::Def(_) | LazySym::StrongDef(_) => {}
             }
         }
         for symbol in symbols {
             if let LazySym::Def(name) | LazySym::StrongDef(name) = symbol {
-                add(
+                deferred.add(
+                    visit,
                     name,
                     event(if matches!(symbol, LazySym::Def(_)) {
                         Event::WeakDefinition
