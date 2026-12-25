@@ -8,7 +8,7 @@ namespace PlanPieces
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- What `scalar_changes` gives for two tables of records: each word that it names is one of the new table, and each byte that changed is in such a word.
-It should follow from `changes_exact` and `replay_all` ([ScalarEdits](ScalarEdits.lean)), but is assumed here. -/
+This is `words_exact` ([ScalarWords](ScalarWords.lean)), proved in the translation of that crate. -/
 def Exact (σ : Type) [Foreign σ] [Calls σ] : Prop := ∀ arch (old new : Slice Std.U8) changes, bald_elf_incr_route.scalar_changes (σ := σ) arch old new = ok (some changes) →
   old.val.length = new.val.length ∧ (∀ w ∈ PlanRoutes.renamed 0 changes.val, w.1 + 4 ≤ new.val.length ∧ le4 w.2 = (new.val.drop w.1).take 4) ∧
     ∀ j, old.val[j]? ≠ new.val[j]? → ∃ w ∈ PlanRoutes.renamed 0 changes.val, w.1 ≤ j ∧ j < w.1 + 4
