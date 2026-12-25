@@ -62,18 +62,21 @@ two answers. **Shown** needs both of these, and everything else is **not shown**
 - each assumption about a function of Bald is what the theorem about that very function says, with the same limits. An example made up for the purpose does not show this. An assumption that promised a result for any number of rows had one, while the
   theorem about Bald's function needs fewer than 2^32.
 
+The rows are in the order of how much rests on them. The selection of 122 starts from the options (128) and the libraries (121), all other stages start from the selection, and 124, 126 and 127 also from the slots and the layout.
+The claims of 122 to 127 are not proved yet. For them, the question is whether Bald can meet them at all.
+
 | Theorem | State | Witness and limits |
 | --- | --- | --- |
 | `join`, `driver_system` | not shown | A small real link for which `Correct`, `Faithful`, `Threads` and `Drives` hold at once is still missing. See the next list |
+| `Chosen.Claim` (122) | not shown | |
+| `Settings.Claim` (128) | not shown | No single command, files included, for which all assumptions are proved. The test compares about 6,000 commands of Bald's own parser and finds no difference, and the full commands of Clang, GCC and rustc are proved to be ones that the proof handles |
 | `LibraryClaim` (121) | not shown, since two assumptions are too strong | [DsoWitness](../verification/aeneas/DsoWitness.lean) has two libraries, one with `.gnu.hash`, that meet all conditions. The repair of the two assumptions is proved, but not landed |
 | Definitions in libraries (122) | not shown: a witness, but the second point isn't checked | [LinkWitness](../verification/aeneas/LinkWitness.lean) for `real_linked`, [FirstWitness](../verification/aeneas/FirstWitness.lean) for `first_library`, [RetainedWitness](../verification/aeneas/RetainedWitness.lean) for `settled` |
-| `Chosen.Claim` (122) | not shown | |
 | `Slots.Claim` (123) | not shown | |
-| `TablesClaim` (124) | not shown | [RowsWitness](../verification/aeneas/RowsWitness.lean) has a library for the theorems about rows of the symbol table. Hash and version tables, the order of the exports, tags, copied rows, names and the payload have none |
 | `LayoutClaim` (125) | not shown | |
 | `ContentsClaim` (126) | not shown | |
+| `TablesClaim` (124) | not shown | [RowsWitness](../verification/aeneas/RowsWitness.lean) has a library for the theorems about rows of the symbol table. Hash and version tables, the order of the exports, tags, copied rows, names and the payload have none |
 | `UnwindClaim` (127) | not shown | `Listing.Tidy` is a premise that nobody has proved for Bald |
-| `Settings.Claim` (128) | not shown | No single command, files included, for which all assumptions are proved. The test compares about 6,000 commands of Bald's own parser and finds no difference, and the full commands of Clang, GCC and rustc are proved to be ones that the proof handles |
 
 These have the forms that went wrong before, so they come first:
 
