@@ -108,6 +108,10 @@ pub fn stripped_dbi_stream(machine: u16, modules: &[DbiModule<'_>], extra: &DbiE
 
 trait Recipe {
     const STRIPPED: bool;
+    /// The link's parallelism, but for a stripped PDB's.
+    fn par(&self) -> Option<&Par> {
+        None
+    }
     /// How many source files module `index` has.
     fn sources(&self, _index: usize, module: &DbiModule<'_>) -> usize {
         module.sources.len()
@@ -121,6 +125,9 @@ struct Stripped;
 
 impl Recipe for Full<'_> {
     const STRIPPED: bool = false;
+    fn par(&self) -> Option<&Par> {
+        Some(self.0)
+    }
     fn file_info(self, modules: &[DbiModule<'_>]) -> Result<Vec<u8>> {
         build_file_info(self.0, modules)
     }
@@ -128,6 +135,9 @@ impl Recipe for Full<'_> {
 
 impl Recipe for ByIds<'_> {
     const STRIPPED: bool = false;
+    fn par(&self) -> Option<&Par> {
+        Some(self.0)
+    }
     fn sources(&self, index: usize, _module: &DbiModule<'_>) -> usize {
         self.2[index].len()
     }
@@ -137,13 +147,27 @@ impl Recipe for ByIds<'_> {
         let (mut out, offsets_at) = file_info_offsets(lists.iter().map(|list| list.len()))?;
         let names_at = out.len();
         let uses = names.first_uses(par, lists);
+        // Each block of the names in parallel, with where each name is in it.
+        type Block = (Vec<u8>, Vec<(SourceId, usize)>);
+        let blocks: Vec<Block> = (par.chunks(&uses, 1024))
+            .map(|uses| {
+                let (mut bytes, mut at) = (Vec::new(), Vec::with_capacity(uses.len()));
+                for &(_, _, id) in uses {
+                    at.push((id, bytes.len()));
+                    bytes.extend_from_slice(&bald_input_file_name::restore(names.get(id).as_bytes()));
+                    bytes.push(0);
+                }
+                (bytes, at)
+            })
+            .collect();
         let mut offsets = Vec::with_capacity(uses.len());
-        for &(_, _, id) in &uses {
-            let offset =
-                u32::try_from(out.len() - names_at).map_err(|e| int_context(e, "PDB source names exceed 4 GiB"))?;
-            offsets.push((id, offset));
-            out.extend_from_slice(&bald_input_file_name::restore(names.get(id).as_bytes()));
-            out.push(0);
+        for (bytes, at) in blocks {
+            let base = out.len() - names_at;
+            for (id, at) in at {
+                let offset = u32::try_from(base + at).map_err(|e| int_context(e, "PDB source names exceed 4 GiB"))?;
+                offsets.push((id, offset));
+            }
+            out.extend_from_slice(&bytes);
         }
         let unique = offsets.len();
         let offsets = names.table(0, offsets);
@@ -205,16 +229,11 @@ fn write_dbi<R: Recipe>(
     recipe: R,
     append: impl Fn(&mut Vec<u8>, &[u8]),
 ) -> Result<Vec<u8>> {
-    let mut out = vec![0u8; 64];
-    for (index, module) in modules.iter().enumerate() {
-        let header = module_header(
-            module.first.as_ref(),
-            module.stream.as_ref(),
-            recipe.sources(index, module),
-            module.ec_name,
-            R::STRIPPED,
-        )
-        .map_err(|e| int_context(e, "too many source files in one PDB module"))?;
+    let sources: Vec<usize> = modules.iter().enumerate().map(|(index, module)| recipe.sources(index, module)).collect();
+    let record = |index: usize, module: &DbiModule<'_>, out: &mut Vec<u8>| -> Result<()> {
+        let header =
+            module_header(module.first.as_ref(), module.stream.as_ref(), sources[index], module.ec_name, R::STRIPPED)
+                .map_err(|e| int_context(e, "too many source files in one PDB module"))?;
         out.extend_from_slice(&header);
         for name in [&module.module_name, &module.obj_name] {
             // An archive member's name may hold a NUL, which ends it here.
@@ -222,7 +241,30 @@ fn write_dbi<R: Recipe>(
             out.extend(name.iter().take_while(|&&byte| byte != 0));
             out.push(0);
         }
-        pad4(&mut out);
+        // Every record starts at a multiple of 4.
+        pad4(out);
+        Ok(())
+    };
+    let mut out = vec![0u8; 64];
+    match recipe.par() {
+        Some(par) => {
+            const BLOCK: usize = 256;
+            let blocks: Vec<Vec<u8>> = (par.chunks(modules, BLOCK).enumerate())
+                .map(|(block, modules)| {
+                    let mut out = Vec::new();
+                    for (at, module) in modules.iter().enumerate() {
+                        record(block * BLOCK + at, module, &mut out)?;
+                    }
+                    Ok(out)
+                })
+                .collect::<Result<_>>()?;
+            blocks.iter().for_each(|block| out.extend_from_slice(block));
+        }
+        None => {
+            for (index, module) in modules.iter().enumerate() {
+                record(index, module, &mut out)?;
+            }
+        }
     }
 
     let file_info = recipe.file_info(modules)?;

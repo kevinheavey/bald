@@ -346,3 +346,7 @@ pub fn print_reply(
     })?;
     Ok(Completion::default())
 }
+
+/// The note a failed GNU-style link with ld.lld's options gives.
+pub const LLD_HINT: &str = "this command line looks written for ld.lld; run bald through a \
+                        symbolic link named ld.lld to follow ld.lld's rules";

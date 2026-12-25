@@ -9,7 +9,8 @@
 //! The layout, and so the file, does not depend on what was copied early.
 
 use anyhow::{Context, Result};
-use bald_pdb_msf_copy::{Digest, Job, PART, balanced_batches, digest, jobs, writers};
+use bald_pdb_model::{OutputBytes, OutputPiece, OutputStream, SharedBytes};
+use bald_pdb_msf_copy::{Digest, PART, digest};
 use bald_pdb_msf_write::write::{allocate_blocks, block_width, choose_block_size};
 use rayon::prelude::*;
 
@@ -21,7 +22,7 @@ pub(crate) const FIRST: u32 = 4;
 
 pub struct Batch {
     pub(crate) block_size: usize,
-    hashed: bool,
+    pub(crate) hashed: bool,
     first: u32,
     /// Each row's blocks here, whole ones.
     pub(crate) blocks: Vec<Vec<u32>>,
@@ -46,23 +47,30 @@ impl Batch {
         page_size: Option<usize>,
         hashed: bool,
     ) -> Result<Option<Self>> {
-        if rows.iter().map(|row| row.len()).sum::<usize>() < MIN {
+        let sizes: Vec<usize> = rows.iter().map(|row| row.len()).collect();
+        if sizes.iter().sum::<usize>() < MIN {
             return Ok(None);
         }
         let block_size = match page_size {
             Some(size) => size,
-            None => choose_block_size(&rows.iter().map(|row| row.len()).collect::<Vec<_>>())?,
+            None => choose_block_size(&sizes)?,
         };
-        Self::place(rows, changing, block_size, hashed, FIRST).map(Some)
+        Self::place(&sizes, changing, block_size, hashed, FIRST).map(Some)
     }
 
-    /// Place `rows`, all final, after this batch.
-    pub fn following(&self, rows: &[&[u8]]) -> Result<Self> {
-        Self::place(rows, |_| 0, self.block_size, self.hashed, self.next)
+    /// Place rows of `sizes`, all final, first in a PDB of blocks of
+    /// `block_size`.
+    pub fn leading(sizes: &[usize], block_size: usize, hashed: bool) -> Result<Self> {
+        Self::place(sizes, |_| 0, block_size, hashed, FIRST)
+    }
+
+    /// Place a row of `size`, all final, after this batch.
+    pub fn following(&self, size: usize) -> Result<Self> {
+        Self::place(&[size], |_| 0, self.block_size, self.hashed, self.next)
     }
 
     fn place(
-        rows: &[&[u8]],
+        sizes: &[usize],
         changing: impl Fn(usize) -> usize,
         block_size: usize,
         hashed: bool,
@@ -70,27 +78,27 @@ impl Batch {
     ) -> Result<Self> {
         let width = block_width(block_size)?;
         let mut next = first;
-        let blocks = rows
+        let blocks = sizes
             .iter()
             .enumerate()
-            .map(|(i, row)| {
-                let whole = u32::try_from(row.len().saturating_sub(changing(i)) / block_size)?;
+            .map(|(i, size)| {
+                let whole = u32::try_from(size.saturating_sub(changing(i)) / block_size)?;
                 allocate_blocks(&mut next, whole, width)
             })
             .collect::<Result<_>>()?;
         Ok(Self { block_size, hashed, first, blocks, next, digests: None, copied: false, fills: Vec::new() })
     }
 
-    /// The first batch, of rows that a `Placer` gave `blocks`.
+    /// The batch of rows that a `Placer` gave `blocks`, from `first` on.
     pub(crate) fn placed(
         block_size: usize,
         hashed: bool,
+        (first, next): (u32, u32),
         blocks: Vec<Vec<u32>>,
-        next: u32,
         digests: Vec<Digest>,
         copied: bool,
     ) -> Self {
-        Self { block_size, hashed, first: FIRST, blocks, next, digests: Some(digests), copied, fills: Vec::new() }
+        Self { block_size, hashed, first, blocks, next, digests: Some(digests), copied, fills: Vec::new() }
     }
 
     pub fn rows(&self) -> usize {
@@ -100,6 +108,12 @@ impl Batch {
     /// Whether the file has every row's blocks.
     pub fn is_copied(&self) -> bool {
         self.copied
+    }
+
+    /// Whether its digests are made: a copy now would make others, of words
+    /// that `fill` has separately.
+    pub fn is_digested(&self) -> bool {
+        self.digests.is_some()
     }
 
     /// Words of each row that its digests do not cover, by their offsets in
@@ -150,22 +164,63 @@ impl Batch {
         self.first as usize * self.block_size..self.next as usize * self.block_size
     }
 
-    /// The copy of the rows to `out`, the file's bytes from the batch's start.
-    pub fn copy<'a>(&'a self, rows: &'a [&'a [u8]], out: &'a mut [u8]) -> Copy<'a> {
-        let mut jobs = jobs(self.parts(rows), out, self.file_range().start, self.block_size, self.hashed);
-        let writers = writers();
-        let grains = balanced_batches(jobs.iter().map(Job::bytes), writers * 16);
-        let mut grains: Vec<Vec<Job<'a, 'a>>> = grains.iter().rev().map(|grain| jobs.split_off(grain.start)).collect();
-        grains.reverse();
-        Copy {
-            copied: bald_par::Mutex::new(Vec::with_capacity(grains.len())),
-            left: bald_par::Mutex::new(grains.into_iter().enumerate()),
-            writers,
-            block_size: self.block_size,
+    /// Have `out`, the file, take `row`'s blocks.
+    pub fn stream(&self, row: usize, bytes: &SharedBytes, out: &dyn OutputStream) {
+        // What is made meanwhile goes first: not after all of a large row.
+        const AT_ONCE: usize = 4 << 20;
+        for part in file_parts(&self.blocks[row], self.block_size, AT_ONCE) {
+            out.write(OutputPiece { bytes: OutputBytes::Shared(bytes.clone()), parts: vec![part] }, false);
         }
     }
 
-    /// The batch, once `copy` made its copy with these digests.
+    /// Have `out` take part of a row, from its byte `at` on, as far as the
+    /// row's blocks go: `range` of `bytes`.
+    pub fn stream_part(
+        &self,
+        row: usize,
+        at: usize,
+        (bytes, range): (OutputBytes, std::ops::Range<usize>),
+        out: &dyn OutputStream,
+    ) {
+        let blocks = &self.blocks[row];
+        let end = (at + range.len()).min(self.head(row));
+        if at < end {
+            let (first, last) = (at / self.block_size, (end - 1) / self.block_size);
+            let start = first * self.block_size;
+            let parts = file_parts(&blocks[first..=last], self.block_size, usize::MAX);
+            let parts = parts.map(|(whole, place)| {
+                let (from, to) = ((start + whole.start).max(at), (start + whole.end).min(end));
+                let part = range.start + from - at..range.start + to - at;
+                (part, place + (from - start - whole.start) as u64)
+            });
+            out.write(OutputPiece { bytes, parts: parts.collect() }, false);
+        }
+    }
+
+    /// What each part of `bytes` hashes to, if the rows are hashed.
+    pub fn digests_of(&self, par: &bald_par::Par, bytes: &[u8]) -> Digests {
+        if !self.hashed {
+            return Digests(Vec::new());
+        }
+        Digests(par.chunks(bytes, self.block_size * PART).map(digest).collect())
+    }
+
+    /// How many of `size` bytes whole blocks take.
+    pub fn whole_blocks(&self, size: usize) -> usize {
+        size / self.block_size * self.block_size
+    }
+
+    /// Whether the PDB's GUID is a hash of its contents.
+    pub fn is_hashed(&self) -> bool {
+        self.hashed
+    }
+
+    /// The batch, not copied yet, once its rows were hashed to these.
+    pub fn digested(&mut self, digests: Digests) {
+        self.digests = Some(digests.0);
+    }
+
+    /// The batch, once the file took its rows, which hash to these.
     pub fn copied(&mut self, digests: Digests) {
         self.digests = Some(digests.0);
         self.copied = true;
@@ -179,45 +234,34 @@ impl Batch {
     }
 }
 
-/// What each part copied hashes to.
+/// What each part hashes to.
 pub struct Digests(Vec<Digest>);
 
-type Grain<'a> = (usize, Vec<Job<'a, 'a>>);
+impl Digests {
+    /// Those of a first row that hashes to `digest`, and then these.
+    pub fn after(self, digest: Digest) -> Self {
+        Self(vec![digest]).then(self)
+    }
 
-/// A batch's copy, a grain of adjacent parts at a time. Each of a few writers
-/// is a chain of tasks that copy one grain each: a worker that takes one of
-/// them while it waits for something else soon goes on with that.
-pub struct Copy<'a> {
-    left: bald_par::Mutex<std::iter::Enumerate<std::vec::IntoIter<Vec<Job<'a, 'a>>>>>,
-    copied: bald_par::Mutex<Vec<(usize, Vec<Option<Digest>>)>>,
-    writers: usize,
-    block_size: usize,
+    /// These, and then `others`.
+    pub fn then(self, others: Self) -> Self {
+        Self([self.0, others.0].concat())
+    }
 }
 
-impl<'a> Copy<'a> {
-    /// Start copying within `scope`, which ends once all is copied.
-    pub fn start<'scope>(&'scope self, scope: bald_par::Scope<'_, 'scope>) {
-        for _ in 0..self.writers {
-            scope.spawn(|_, scope| self.step(scope));
-        }
-    }
-
-    fn step<'scope>(&'scope self, scope: bald_par::Scope<'_, 'scope>) {
-        let Some((at, mut jobs)): Option<Grain<'a>> = self.left.with(Iterator::next) else { return };
-        for job in &mut jobs {
-            job.copy(self.block_size);
-        }
-        let digests = jobs.iter().map(|job| job.digest).collect();
-        self.copied.with(|copied| copied.push((at, digests)));
-        scope.spawn(|_, scope| self.step(scope));
-    }
-
-    /// What was copied, after the scope.
-    pub fn finish(self) -> Digests {
-        let mut copied = self.copied.into_inner();
-        copied.sort_unstable_by_key(|&(at, _)| at);
-        Digests(copied.into_iter().flat_map(|(_, digests)| digests).flatten().collect())
-    }
+/// The parts of a row that lie together in the file, of up to `at_once`
+/// bytes, each with where it is there.
+pub(crate) fn file_parts(
+    blocks: &[u32],
+    block_size: usize,
+    at_once: usize,
+) -> impl Iterator<Item = (std::ops::Range<usize>, u64)> {
+    let runs = blocks.chunk_by(|&a, &b| a + 1 == b).flat_map(move |run| run.chunks((at_once / block_size).max(1)));
+    runs.scan(0, move |at, run| {
+        let start = *at;
+        *at += run.len() * block_size;
+        Some((start..*at, u64::from(run[0]) * block_size as u64))
+    })
 }
 
 /// What batches placed of a file's streams, for the writer of the whole.

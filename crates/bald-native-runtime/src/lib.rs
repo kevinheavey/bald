@@ -783,7 +783,11 @@ fn run(
                 if bald_input_cache_state::fast_relink_committed(input_context.cache_read()) {
                     input_context.record_cached_dependencies();
                 }
-                let dependencies = input_context.dependencies();
+                // The waiting build needs the list for a report only: put
+                // Chromium's 24,000 paths in order after it is released.
+                let common = &parsed.common;
+                let report = common.reproduce.is_some() || common.dependency_file.is_some();
+                let dependencies = report.then(|| input_context.dependencies());
                 // Register teardown where the next link will look, before releasing the build.
                 let tearing_down = done.as_ref().and(cache_file.as_deref()).and_then(|cache| {
                     // A first link's output is not under its name yet: the
@@ -800,7 +804,7 @@ fn run(
                     &parsed,
                     &named_output,
                     bald_driver_reports::CommandLine { program, frontend, argv },
-                    &dependencies,
+                    dependencies.as_deref().unwrap_or_default(),
                     timer.samples(),
                     done,
                     redirect,
@@ -850,7 +854,7 @@ fn run(
                     cache_handles.commit(),
                     &input_context,
                     || direct_input_paths(&parsed.common.inputs).collect(),
-                    dependencies,
+                    dependencies.unwrap_or_else(|| input_context.dependencies()),
                     !forked,
                     retain,
                 ) {
@@ -937,11 +941,8 @@ fn run(
     } else if linked.as_ref().is_err_and(|failure| bald_cache_path_policy::conflict::is(failure.error())) {
         failure_cleanup.preserve_cache();
     }
-    linked.map_err(|failure| if lld_hint { failure.with_note(LLD_HINT) } else { failure })
+    linked.map_err(|failure| if lld_hint { failure.with_note(bald_native_types::LLD_HINT) } else { failure })
 }
-/// The note a failed GNU-style link with ld.lld's options gives.
-const LLD_HINT: &str = "this command line looks written for ld.lld; run bald through a \
-                        symbolic link named ld.lld to follow ld.lld's rules";
 
 #[cold]
 #[inline(never)]

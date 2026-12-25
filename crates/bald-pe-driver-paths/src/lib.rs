@@ -6,6 +6,7 @@ use bald_input_cache_state::CacheRecorder;
 /// [`DefaultLibraryCache::speller`]'s resolution of library names.
 pub type Speller<'r> = Box<dyn Fn(&[u8]) -> Vec<u8> + Send + Sync + 'r>;
 use anyhow::{Result, bail};
+use bald_coff_directive_option::DirectiveOption;
 use bald_input_storage::par_collect_ok;
 use bald_par::{Par, ParIteratorExt};
 use bald_pe_driver_inputs as inputs;
@@ -298,11 +299,30 @@ impl DefaultLibraryCache {
     }
 }
 
+/// The directives of a round's objects that ask for a default library or
+/// suppress one, by object, for [`next_pe_default_library`] to go through
+/// for each library it finds.
+pub struct LibraryRequests<'o>(Vec<(&'o str, u16, Vec<Directive<'o>>)>);
+type Directive<'o> = (DirectiveOption, Option<&'o [u8]>);
+
+impl<'o> LibraryRequests<'o> {
+    pub fn of(par: &Par, objects: &'o [ParsedCoff<'_>]) -> Self {
+        use DirectiveOption::{DefaultLib, DisallowLib, InferAsanLibs, NoDefaultLib};
+        let relevant = DefaultLib.mask() | NoDefaultLib.mask() | DisallowLib.mask() | InferAsanLibs.mask();
+        // Most archive members have no directives: only those with some can
+        // request or suppress a library, or have ASan's inferred.
+        let requests = (par.iter(objects))
+            .filter(|object| object.directives().len() != 0)
+            .map(|object| (object.name.as_str(), object.header.machine, object.directives_of(relevant).collect()))
+            .collect();
+        Self(requests)
+    }
+}
+
 /// Select the next library in directive order. A suppression only applies
 /// to later requests for that library, including ASan inference.
 pub fn next_pe_default_library(
-    par: &Par,
-    objects: &[ParsedCoff<'_>],
+    requests: &LibraryRequests<'_>,
     cache: &mut DefaultLibraryCache,
     dirs: &[PathBuf],
     suppress_all: bool,
@@ -324,21 +344,15 @@ pub fn next_pe_default_library(
     let mut from_objects = None;
     let mut asan = bald_pe_asan_libs::Inference::default();
     let mut checked_asan = None;
-    use bald_coff_directive_option::DirectiveOption::{DefaultLib, DisallowLib, InferAsanLibs, NoDefaultLib};
-    // Most archive members have no directives. Keep the scan proportional
-    // to the objects that can request or suppress a library.
-    let objects: Vec<_> = objects.iter().filter(|object| object.directives().len() != 0).collect();
-    let relevant = |option: &[u8]| [DefaultLib, NoDefaultLib, DisallowLib, InferAsanLibs].iter().any(|k| k.is(option));
-    let directives: Vec<Vec<_>> =
-        par.iter(&objects).map(|object| object.directives().filter(|d| relevant(d.0)).collect()).collect();
+    use DirectiveOption::{DefaultLib, DisallowLib, NoDefaultLib};
     let mut recent: [&[u8]; 4] = [&[]; 4]; // Names `select` already took or refused.
-    'objects: for (object, object_directives) in objects.iter().zip(&directives) {
-        let deferred = object.name == COMMAND_LINE;
+    'objects: for (object, machine, object_directives) in &requests.0 {
+        let deferred = *object == COMMAND_LINE;
         for &(option, value) in object_directives {
-            asan.observe(option, value, deferred, object.header.machine);
-            if NoDefaultLib.is(option) || DisallowLib.is(option) {
+            asan.observe(option, value, deferred, *machine);
+            if option == NoDefaultLib || option == DisallowLib {
                 let Some(name) = value else {
-                    bail!("{}: /NODEFAULTLIB is not allowed without a library name in .drectve", object.name);
+                    bail!("{}: /NODEFAULTLIB is not allowed without a library name in .drectve", object);
                 };
                 // lld-link suppresses nothing for an empty name.
                 if name.is_empty() {
@@ -360,7 +374,7 @@ pub fn next_pe_default_library(
                 suppressed.insert(spelling);
                 continue;
             }
-            if !DefaultLib.is(option) {
+            if option != DefaultLib {
                 continue;
             }
             let Some(name) = value else {
@@ -373,7 +387,7 @@ pub fn next_pe_default_library(
             if !name.is_empty() && recent.contains(&name) {
                 continue;
             }
-            let request = Request { name, source: &object.name, suppress_all, suppressed: &suppressed };
+            let request = Request { name, source: object, suppress_all, suppressed: &suppressed };
             if let Some(found) = request.select(cache, &mut visited_names, dirs, recorder)? {
                 from_objects = Some(found);
                 break 'objects;
@@ -385,9 +399,11 @@ pub fn next_pe_default_library(
         // per inference state: the set of loaded libraries is fixed in this round.
         if !suppress_all && asan.requested() && checked_asan != Some(asan) {
             checked_asan = Some(asan);
-            if !asan.has_default_requests(&cache.loaded_names, directives.iter().flatten().copied())
-                && let Some(found) =
-                    asan::infer(&asan, cache, &mut visited_names, (dirs, recorder), (suppress_all, &suppressed))?
+            if !asan.has_default_requests(
+                &cache.loaded_names,
+                requests.0.iter().flat_map(|(_, _, directives)| directives).copied(),
+            ) && let Some(found) =
+                asan::infer(&asan, cache, &mut visited_names, (dirs, recorder), (suppress_all, &suppressed))?
             {
                 return Ok(Some(found));
             }

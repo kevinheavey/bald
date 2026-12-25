@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-thin-inputs.workspace = true
 bald-pdb-type-facts.workspace = true
 bald-pe-locations.workspace = true
 bald-pe-driver-lto-roots.workspace = true

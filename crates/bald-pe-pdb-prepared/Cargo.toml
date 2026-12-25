@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-parallel-write.workspace = true
+bald-codeview-type-stream.workspace = true
 bald-pdb-msf-file.workspace = true
 bald-pdb-type-facts.workspace = true
 bald-par.workspace = true
@@ -19,7 +21,7 @@ bald-input-file-name.workspace = true
 bald-pdb-msf-write.workspace = true
 bald-codeview-types.workspace = true
 bald-pdb-type-merge.workspace = true
-bald-pdb-index.workspace = true
+bald-pdb-symbol-indexes.workspace = true
 bald-pdb-symbols.workspace = true
 bald-pdb-type-server.workspace = true
 bald-pdb-msf.workspace = true

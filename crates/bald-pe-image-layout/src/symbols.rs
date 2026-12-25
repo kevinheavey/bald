@@ -350,7 +350,7 @@ pub fn resolve_with_synthetics<'a>(
         &mut symbols.definitions,
         &mut symbols.absolutes,
     );
-    resolve_aliases(&mut symbols.definitions, &mut symbols.absolutes, prepared);
+    resolve_aliases(par, &mut symbols.definitions, &mut symbols.absolutes, prepared);
     let absolutes = &symbols.absolutes;
     symbols.null_weak.retain(|name| absolutes.get(name) == Some(&0));
     if collect_aliases {
@@ -606,7 +606,7 @@ fn resolve_local_weak_aliases<'a>(
 ) {
     for alias in &prepared.local_weak {
         let name = alias.name;
-        if name == b"__ImageBase" || definitions.contains_key(name) || absolutes.contains_key(name) {
+        if definitions.contains_key(name) || absolutes.contains_key(name) {
             continue;
         }
         let oi = alias.object;
@@ -629,6 +629,7 @@ fn resolve_local_weak_aliases<'a>(
 }
 
 fn resolve_aliases<'a>(
+    par: &bald_par::Par,
     definitions: &mut NameMap<'a, Def>,
     absolutes: &mut FxHashMap<&'a [u8], u64>,
     prepared: &Prepared<'a>,
@@ -637,6 +638,7 @@ fn resolve_aliases<'a>(
     // alias path, without extra per-alias hash lookups or allocations.
     if !absolutes.is_empty() {
         resolve_absolute_aliases(
+            par,
             definitions,
             absolutes,
             &prepared.weak_aliases,
@@ -648,7 +650,8 @@ fn resolve_aliases<'a>(
     let weak = prepared.weak_aliases.iter().filter(|(name, _)| *name != b"__ImageBase");
     let directives =
         prepared.directive_aliases.iter().filter(|(from, _)| !prepared.coff_weak_by_source.contains_key(from));
-    settle(weak.chain(directives), |name, fallback| {
+    let aliases = define_direct(par, definitions, &FxHashMap::default(), weak.chain(directives));
+    settle(aliases.iter().copied(), |name, fallback| {
         if !definitions.contains_key(name)
             && let Some(definition) = definitions.get(fallback).copied()
         {
@@ -657,6 +660,43 @@ fn resolve_aliases<'a>(
         }
         false
     });
+}
+
+/// Define, of `aliases`, each name with no definition whose fallback has
+/// one, found in parallel: nearly all. The rest is returned, in order. Where
+/// a name of those has another alias, which of the two resolves first is for
+/// the passes over all of them to say, so none is defined.
+fn define_direct<'a: 'b, 'b>(
+    par: &bald_par::Par,
+    definitions: &mut NameMap<'a, Def>,
+    absolutes: &FxHashMap<&'a [u8], u64>,
+    aliases: impl Iterator<Item = &'b (&'a [u8], &'a [u8])>,
+) -> Vec<&'b (&'a [u8], &'a [u8])> {
+    let mut aliases: Vec<_> = aliases.collect();
+    let known = &*definitions;
+    let found: Vec<(bool, Option<usize>, Option<Def>)> = (par.iter(&aliases).with_min_len(256))
+        .map(|(name, fallback)| {
+            let id = known.id_of(name);
+            let open = known.get_at(id, name).is_none() && !absolutes.contains_key(name);
+            (open, id, known.get(fallback).filter(|_| open).copied())
+        })
+        .collect();
+    let rows = || aliases.iter().zip(&found);
+    let left: Vec<&[u8]> =
+        rows().filter(|(_, (open, _, definition))| *open && definition.is_none()).map(|(alias, _)| alias.0).collect();
+    let names: FxHashSet<&[u8]> = left.iter().copied().collect();
+    let shared = || rows().any(|(alias, (.., definition))| definition.is_some() && names.contains(alias.0));
+    if names.len() < left.len() || !left.is_empty() && shared() {
+        return aliases;
+    }
+    for ((name, _), &(_, id, definition)) in rows() {
+        if let Some(definition) = definition {
+            definitions.insert_if_absent_at(id, name, definition);
+        }
+    }
+    let mut found = found.into_iter();
+    aliases.retain(|_| found.next().is_some_and(|(open, _, definition)| open && definition.is_none()));
+    aliases
 }
 
 /// Define aliases in order, pass after pass, until a pass defines none.
@@ -692,6 +732,7 @@ fn settle<'a: 'b, 'b>(
 
 /// Resolve COFF weak and alternate names while preserving strong absolute bindings.
 pub fn resolve_absolute_aliases<'a>(
+    par: &bald_par::Par,
     definitions: &mut NameMap<'a, Def>,
     absolutes: &mut FxHashMap<&'a [u8], u64>,
     weak: &[(&'a [u8], &'a [u8])],
@@ -699,8 +740,10 @@ pub fn resolve_absolute_aliases<'a>(
     coff_weak: &FxHashMap<&'a [u8], &'a [u8]>,
 ) {
     let eligible = alternate.iter().filter(|(name, _)| !coff_weak.contains_key(name));
-    settle(weak.iter().chain(eligible), |name, fallback| {
-        if name == b"__ImageBase" || definitions.contains_key(name) || absolutes.contains_key(name) {
+    let aliases = weak.iter().chain(eligible).filter(|(name, _)| *name != b"__ImageBase");
+    let aliases = define_direct(par, definitions, absolutes, aliases);
+    settle(aliases.iter().copied(), |name, fallback| {
+        if definitions.contains_key(name) || absolutes.contains_key(name) {
             return false;
         }
         if let Some(definition) = definitions.get(fallback).copied() {

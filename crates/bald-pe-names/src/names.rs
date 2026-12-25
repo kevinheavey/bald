@@ -69,6 +69,12 @@ impl<'a, V> Ids<'a, V> {
     fn position(&self, id: usize) -> Option<usize> {
         self.at.get(id).map(|at| at.load(Relaxed)).filter(|&at| at != NONE).map(|at| at as usize)
     }
+    /// Add the first definition of `name`, whose ID is `id`.
+    fn push(&mut self, id: usize, name: &'a [u8], value: V) {
+        let at = u32::try_from(self.items.len()).expect("fewer than 2^32 definitions");
+        *self.at[id].get_mut() = at;
+        self.items.push(IdItem { name, id: id as u32, value });
+    }
 }
 fn shard(hash: u64) -> usize {
     (hash >> 59) as usize
@@ -326,6 +332,25 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
         entry.live = false;
         Some(entry.value)
     }
+    /// `name`'s ID in the `id_table`, if that has one.
+    pub fn id_of(&self, name: &[u8]) -> Option<usize> {
+        self.ids.as_ref()?.names.lookup(name)
+    }
+    /// The name table whose IDs `get_at` takes, if any.
+    pub fn name_table(&self) -> bald_coff::Names<'a> {
+        self.ids.as_ref().map(|ids| ids.names)
+    }
+    /// `insert_if_absent`, by `id`, what `id_of` gives for `name`.
+    pub fn insert_if_absent_at(&mut self, id: Option<usize>, name: &'a [u8], value: V) {
+        match (&mut self.ids, id) {
+            (Some(ids), Some(id)) => {
+                if ids.position(id).is_none() {
+                    ids.push(id, name, value);
+                }
+            }
+            _ => self.insert_if_absent(name, value),
+        }
+    }
     fn insert_with<const REPLACE: bool>(&mut self, name: &'a [u8], value: V) {
         if let Some(ids) = &mut self.ids
             && let Some(id) = ids.names.lookup(name)
@@ -333,11 +358,7 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
             match ids.position(id) {
                 Some(at) if REPLACE => ids.items[at].value = value,
                 Some(_) => {}
-                None => {
-                    let at = u32::try_from(ids.items.len()).expect("fewer than 2^32 definitions");
-                    *ids.at[id].get_mut() = at;
-                    ids.items.push(IdItem { name, id: id as u32, value });
-                }
+                None => ids.push(id, name, value),
             }
             return;
         }
@@ -365,6 +386,16 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
     pub fn entries(&self) -> impl Iterator<Item = (&'a [u8], &V)> {
         (self.shards.iter().flat_map(|shard| shard.live().map(|entry| (entry.name, &entry.value))))
             .chain(self.items().iter().filter(|item| item.id != NONE).map(|item| (item.name, &item.value)))
+    }
+    /// Change every value.
+    pub fn for_each_value(&mut self, par: &bald_par::Par, change: impl Fn(&mut V) + Sync) {
+        for shard in &mut self.shards {
+            shard.entries.iter_mut().filter(|entry| entry.live).for_each(|entry| change(&mut entry.value));
+        }
+        if let Some(ids) = &mut self.ids {
+            let live = par.iter_mut(&mut ids.items).with_min_len(4096).filter(|item| item.id != NONE);
+            live.for_each(|item| change(&mut item.value));
+        }
     }
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut V> {
         let items = self.ids.iter_mut().flat_map(|ids| &mut ids.items);

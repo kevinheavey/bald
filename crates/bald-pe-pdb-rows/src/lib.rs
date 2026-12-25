@@ -3,7 +3,6 @@
 //! A PDB's rows by module: their streams, and their section contributions.
 
 use anyhow::Result;
-use bald_pdb_index::index;
 use bald_pdb_model::{Contribution, Module, ModuleStream};
 use bald_pdb_sections::sections;
 
@@ -42,17 +41,17 @@ impl ModuleRows {
         par: &bald_par::Par,
         modules: &[Module<'_>],
         publics: &[bald_pdb_model::PublicSymbol<'_>],
-        records_ready: &(dyn Fn(&bald_par::Par, &[u8]) + Sync),
+        ready: Option<&bald_pdb_symbol_indexes::RecordsReady<'_>>,
         phase: &mut dyn FnMut(&str),
-    ) -> Result<index::Streams> {
-        index::build(
+    ) -> Result<bald_pdb_symbol_indexes::Streams> {
+        bald_pdb_symbol_indexes::build(
             par,
             modules,
             publics,
             &self.streams,
             &self.symbols,
             (&self.globals, &self.scans),
-            records_ready,
+            ready,
             phase,
         )
     }

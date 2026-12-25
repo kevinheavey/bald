@@ -228,13 +228,13 @@ pub fn retain_reachable<'a>(
     let mut definition_groups = Vec::with_capacity(objects.len());
     let alternate_list = bald_coff::alternate_names(objects)?;
     let mut choices = bald_pe_weak::Selection::for_link(options.gnu_ld, options.prefer_nonzero_weak, options.msvc_weak);
+    let mut aliases = Vec::with_capacity(objects.len());
     for scanned in scanned {
-        let (definitions, aliases) = scanned?;
+        let (definitions, weak) = scanned?;
         definition_groups.push(definitions);
-        for alias in aliases {
-            choices.insert_imported::<false>(objects, alias, options.prefer_nonzero_weak, Some(options.imports));
-        }
+        aliases.push(weak);
     }
+    choices.insert_groups::<false>(par, objects, aliases, options.prefer_nonzero_weak, options.imports);
     if !options.gnu_ld {
         let resolved = std::cell::OnceCell::new();
         let resolved = |name: &[u8]| {

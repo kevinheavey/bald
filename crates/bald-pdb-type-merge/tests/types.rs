@@ -396,7 +396,7 @@ fn random_cyclic_graphs_merge_alike_in_both_mergers() {
         let sources: Vec<_> =
             modules.iter().map(|m| bald_pdb_model::TypeSource { name: &m.name, types: m.types }).collect();
         let parallel = bald_test_support_par::par(|par| {
-            bald_pdb_type_parallel::merge_with_servers(par, &sources, None, &[], &Default::default(), &mut |_| {})
+            bald_pdb_type_parallel::merge_with_servers(par, &sources, None, &[], &Default::default(), None, &mut |_| {})
         })
         .unwrap();
         assert!(parallel.is_some(), "the parallel merger fell back");
@@ -530,7 +530,7 @@ fn first_parse_error_takes_precedence_over_precompiled_fallback() {
         TypeSource { name: "second", types: &[0; 4] },
     ];
     let result = bald_test_support_par::par(|par| {
-        bald_pdb_type_parallel::merge_with_servers(par, &sources, None, &[], &Default::default(), &mut |_| {})
+        bald_pdb_type_parallel::merge_with_servers(par, &sources, None, &[], &Default::default(), None, &mut |_| {})
     });
     assert_eq!(result.err().unwrap().to_string(), "first: merging CodeView types");
 }
@@ -554,7 +554,7 @@ fn parallel_stream_slices_match_scalar_across_rank_chunks() {
     let scalar = merge(&modules, None).unwrap();
     let sources = modules.each_ref().map(|m| bald_pdb_model::TypeSource { name: &m.name, types: m.types });
     let parallel = bald_test_support_par::par(|par| {
-        bald_pdb_type_parallel::merge_with_servers(par, &sources, None, &[], &Default::default(), &mut |_| {})
+        bald_pdb_type_parallel::merge_with_servers(par, &sources, None, &[], &Default::default(), None, &mut |_| {})
     })
     .unwrap()
     .unwrap();

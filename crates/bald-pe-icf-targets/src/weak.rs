@@ -3,7 +3,6 @@ use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_WEAK_EXTERN_ANTI_DEPENDENC
 use bald_pe_icf_types::Target;
 use bald_pe_names::names::NameMap;
 use rayon::prelude::*;
-use rustc_hash::FxHashMap;
 
 /// A weak name and what it falls back to, if that is known to hold everywhere.
 type Alias<'a> = (&'a [u8], Option<&'a [u8]>);
@@ -53,23 +52,20 @@ pub(crate) fn follow<'a>(
             aliases.collect()
         })
         .collect();
-    let mut fallbacks: FxHashMap<&[u8], Option<&[u8]>> = FxHashMap::default();
-    for (name, fallback) in found.into_iter().flatten() {
-        let known = fallbacks.entry(name).or_insert(fallback);
+    let mut fallbacks: NameMap<'_, Option<&[u8]>> = NameMap::from_groups(par, &found, |known, fallback| {
         if *known != fallback {
             *known = None;
         }
-    }
+    });
     for import in imports {
-        if let Some(fallback) = fallbacks.get_mut(import.name.as_slice()) {
-            *fallback = None;
-        }
+        fallbacks.remove(import.name.as_slice());
     }
+    let names = fallbacks.len();
     let found: Vec<Option<Target<'a>>> = par
         .iter(named)
         .map(|&at| {
             let Target::Name(mut name) = targets[at] else { return None };
-            for _ in 0..=fallbacks.len() {
+            for _ in 0..=names {
                 if let Some(&definition) = definitions.get(name) {
                     return Some(definition);
                 }
