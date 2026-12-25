@@ -239,7 +239,7 @@ structure AssignClaim (s : Stages σ) : Prop where
     Linked files args → s.scan p = some n → s.unwind p = some sizes → s.arrange p n sizes = some o →
     (s.assign p o).isSome
 
-/-- What stages 87 to 89 start from. -/
+/-- What stages 87 to 89 start from. Their writers get the file as a slice, so they only have to succeed for a file that fits into one. -/
 structure Placed (s : Stages σ) (files : Files) (args : List String) (d : Demand)
     (xs : List (Sequence.Tree Given)) (raw : List ByteArray) (m : Match) (p : Program σ) (sizes : List Nat)
     (o : Sections) (a : Addresses) (t : Target) (g : Plan) : Prop where
@@ -255,7 +255,7 @@ structure ApplyClaim (s : Stages σ) : Prop where
     Placed s files args d xs raw m p sizes o a t g → a.finish ≤ old.size →
     s.apply p o a old = some new → Applied m o a t g old new
   complete : ∀ files args d xs raw m p sizes o a t g old,
-    Placed s files args d xs raw m p sizes o a t g → a.finish ≤ old.size →
+    Placed s files args d xs raw m p sizes o a t g → a.finish ≤ old.size → old.size ≤ Aeneas.Std.Usize.max →
     (s.apply p o a old).isSome ∨ OutOfReach a t g
 
 /-- Stage 88. -/
@@ -269,13 +269,13 @@ structure UnwindClaim (s : Stages σ) : Prop where
   sizes : ∀ files args d xs raw m p, Understood s files args d xs raw m p →
     Linked files args → (s.unwind p).isSome
   complete : ∀ files args d xs raw m p sizes o a t g old,
-    Placed s files args d xs raw m p sizes o a t g → a.finish ≤ old.size →
+    Placed s files args d xs raw m p sizes o a t g → a.finish ≤ old.size → old.size ≤ Aeneas.Std.Usize.max →
     (s.rewrite p o a old).isSome ∨ LinkReference.Equivalence.Wide d (g.whole t a.block)
 
 /-- Stage 89. It writes only the header of the note for a build ID, whose value is zero until the end. -/
 structure HeaderClaim (s : Stages σ) : Prop where
   extent : ∀ files args d xs raw m p sizes o a t g,
-    Placed s files args d xs raw m p sizes o a t g → ∃ n, s.extent p o a = some n ∧ a.finish ≤ n
+    Placed s files args d xs raw m p sizes o a t g → ∃ n, s.extent p o a = some n ∧ a.finish ≤ n ∧ n ≤ Aeneas.Std.Usize.max
   sound : ∀ files args d xs raw m p sizes o a t g n old new,
     Placed s files args d xs raw m p sizes o a t g → s.extent p o a = some n → old.size = n →
     Blank o a old → s.headers p o a old = some new → Headed m o a t g old new
