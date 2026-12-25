@@ -48,4 +48,10 @@ def TargetThin := judge ("!<thin>\n" ++ member "m.o/" "20") i386
 def TargetNested := judge ("!<thin>\n" ++ member "//" "5" ++ "x.a/\n\n" ++ member "/0:72" "20")
   ("!<arch>\n" ++ member "/" "3" ++ "abc\n" ++ member "m.o/" "20" ++ i386)
 
+/-- A file without 20 bytes is for a later stage to refuse. -/
+def TargetUnread : Option Bool :=
+  match (takes file (Array.make 4#usize [2#u8,1#u8,62#u8,0#u8]) (toStr "elf64-x86-64") (toStr "elf64-x86-64") .Unread).match with
+  | .ok (r,_) => some r
+  | _ => none
+
 end LibraryTargetCases
