@@ -554,6 +554,14 @@ def workspace(package, root):
     return re.sub(r"^\[(?:patch\.crates-io|workspace\.dependencies)\]\n(?:(?!\[).*\n)*", used, manifest, flags=re.M), lock
 
 
+def write_graph(lean, folder, path, names, out):
+    """Write what the theorems of these compiled modules assume and use. `folder` also has the compiled aeneas-chain.lean."""
+    quoted = " ".join(f'"{name}!"' for name in names)
+    (folder / "Graph.lean").write_text("".join(f"import {name}\n" for name in ["AeneasChain", *names])
+                                       + f'#check_files {quoted} #unused #graph "{out}"\n')
+    subprocess.run([lean, "Graph.lean"], cwd=folder, env=os.environ | {"LEAN_PATH": path}, check=True)
+
+
 class Shared:
     """Lean's verdicts, by the code that it read, and the proof modules that read no translation."""
 
@@ -754,6 +762,8 @@ class Mode:
             if models:
                 generated = [file.rstrip("!") for file in files[:1]] + [generated_name(used) for used in crate["uses"]]
                 report += f" #returns{quoted(generated)} #models{quoted(models)}"
+        if theorems is not None and (graph := self.tools.get("graph")):
+            report += f' #graph "{graph}/{cwd.parent.name}.tsv"'
         (cwd / "Chain.lean").write_text("".join(f"import {name}\n" for name in ["AeneasChain", *needed])
                                         + f"#check_files{quoted(files)}{report}\n")
         done = self.execute(cwd, self.tools["lean"], "Chain.lean", LEAN_PATH=self.path(cwd, crate))
@@ -811,6 +821,10 @@ class Mode:
     def settle(self, name, crate, rows, edited, cwd):
         start = time.monotonic()
         code = self.translate(name, crate, cwd)
+        if self.tools.get("graph"):
+            # The inputs of a whole catalog would fill the disk.
+            for path in cwd.glob("*.llbc"):
+                path.unlink()
         verdict, ran = self.shared.verdict((name, None, code), lambda: self.accept(name, crate, rows, edited, cwd))
         proved, self.unused[name], self.alone[name] = verdict.result()
         if not ran:
@@ -1068,6 +1082,9 @@ def main():
     parser.add_argument("--clean-only", action="store_true", help="skip the mutations")
     parser.add_argument("--partly", action="store_true",
                         help="also list the audited theorems about functions that can reach a model that always fails")
+    parser.add_argument("--graph", type=Path, metavar="DIR",
+                        help="write to this new directory what each theorem assumes and uses, for unshown.py. This checks only "
+                             "the clean proofs, with overflow checks")
     parser.add_argument("--keep", type=Path, help="write translations to this new directory and keep them")
     parser.add_argument("--try", dest="attempt", action="store_true", help="only translate functions of one crate")
     parser.add_argument("--include", action="append", default=[], metavar="PATTERN",
@@ -1113,6 +1130,12 @@ def main():
         parser.error(f"unknown crates {sorted(unknown)}")
     found = tools(args.fork)
     found["partly"] = args.partly
+    if args.graph:
+        if len(catalogs) > 1:
+            parser.error("--graph takes one catalog at a time")
+        args.graph.mkdir(parents=True)
+        args.graph = found["graph"] = args.graph.resolve()
+        args.clean_only = True
     if args.compare:
         if len(catalogs) > 1:
             parser.error("--compare takes one catalog at a time")
@@ -1170,7 +1193,11 @@ def main():
             for job in edits:
                 job.result().result()
         with ThreadPoolExecutor(max_workers=32) as workers, ThreadPoolExecutor(max_workers=2) as pool:
-            jobs = [pool.submit(check, checks, workers) for checks in (True, False)]
+            jobs = [pool.submit(check, checks, workers) for checks in ((True,) if args.graph else (True, False))]
+        if args.graph and not any(job.exception() for job in jobs):
+            # The modules that several entries share.
+            names = [path.stem for path in sorted(shared.modules.glob("*.olean")) if path.stem != "AeneasChain"]
+            write_graph(found["lean"], shared.modules, f"{shared.modules}:{reference}:{found['libs']}", names, args.graph / "shared-modules.tsv")
         for error in filter(None, (job.exception() for job in jobs)):
             if not isinstance(error, ValueError):
                 raise error
