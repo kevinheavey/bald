@@ -2,6 +2,12 @@
 //! What merging needs of one source of CodeView types that depends on no
 //! other: its records, their references, and each one's structural hash.
 //!
+//! Records with one hash are one type: the merge does not compare them. The
+//! hash is XXH3's 128 bits, over the record's bytes with the hash of each
+//! type it names for that type's index. Of a billion different types, two
+//! have one hash with a probability of about 10^-21; LLD's `/DEBUG:GHASH`
+//! trusts 64 bits of SHA-1 or BLAKE3, and Mold 128 of SipHash.
+//!
 //! This is half of a type merge's work. It borrows nothing, so it can be done
 //! before the merge, while the link still reads its inputs (`ahead`).
 
@@ -12,8 +18,7 @@ use bald_codeview_types::{
 };
 use bald_error::implementation::integer_context as int_context;
 use bald_graph_components::Components;
-use rustc_hash::FxHasher;
-use std::hash::{Hash, Hasher};
+use bald_hash_groups::List;
 
 pub mod ahead;
 
@@ -119,6 +124,10 @@ impl<'v> View<'v> {
     }
 }
 
+/// A record's structural hash; its lowest bit is its space, so that no hash
+/// joins a type and an item.
+pub type TypeHash = bald_hash_groups::Hash;
+
 /// One source's facts, each in an exactly sized allocation: those of all
 /// sources are live at once until merging ends.
 pub struct Facts {
@@ -126,9 +135,16 @@ pub struct Facts {
     pub references: Box<[Reference]>,
     /// Record indices in the scalar merger's order, unless that is their own.
     order: Option<Box<[u32]>>,
-    pub hashes: Box<[u64]>,
+    /// The records' hashes, in the scalar merger's order.
+    pub hashes: List,
 }
 impl Facts {
+    fn new(records: Box<[Rec]>, references: Box<[Reference]>, order: Option<Box<[u32]>>, hashes: &[TypeHash]) -> Self {
+        let index = |rank: usize| order.as_ref().map_or(rank, |order| order[rank] as usize);
+        let hashes = List::new(hashes.len(), |rank| hashes[index(rank)]);
+        Self { records, references, order, hashes }
+    }
+
     /// The index of the record that the scalar merger meets as its `rank`th.
     #[inline]
     pub fn index(&self, rank: usize) -> usize {
@@ -141,7 +157,7 @@ impl Facts {
 pub struct Scratch {
     records: Vec<Rec>,
     references: Vec<Reference>,
-    hashes: Vec<u64>,
+    hashes: Vec<TypeHash>,
     bytes: Vec<u8>,
 }
 
@@ -177,7 +193,7 @@ pub fn parsed(bytes: &[u8], records: &[Record<'_>], references: Box<[Reference]>
         streams: Streams::embedded(bytes),
         numbering: Numbering::Embedded,
     })?;
-    Ok(Facts { records, references, order: Some(order), hashes })
+    Ok(Facts::new(records, references, Some(order), &hashes))
 }
 
 /// The facts of a compiler PDB's types and items, slices of `streams`.
@@ -230,123 +246,120 @@ impl<'s, 'a> Build<'s, 'a> {
         Ok(())
     }
 
-    /// `record_hash` of the next record, or nothing at the first reference
-    /// that is not a valid backward one; the search then runs, and reports
-    /// any error.
-    fn hash(&mut self, record: &Record<'_>) -> Result<Option<u64>> {
+    /// The next record's hash, or nothing at the first reference that is not
+    /// a valid backward one; the search then runs, and reports any error.
+    fn hash(&mut self, record: &Record<'_>) -> Result<Option<TypeHash>> {
         let Scratch { records, references, hashes, bytes } = &mut *self.scratch;
-        let normalized = if record.bytes.len().is_multiple_of(4) {
-            record.bytes
-        } else {
-            normalized(record.bytes, bytes)?;
-            &bytes[..]
-        };
-        let mut hash = FxHasher::default();
-        let mut at = 0;
+        bytes.clear();
+        let mut content = Content::new(record.bytes, bytes)?;
         for reference in record.references(references) {
-            let offset = usize::from(reference.at);
-            let Ok(value) = u32_at(record.bytes, offset) else {
+            let Ok(value) = u32_at(record.bytes, usize::from(reference.at)) else {
                 return Ok(None);
             };
-            normalized[at..offset].hash(&mut hash);
-            (reference.space == Space::Id).hash(&mut hash);
-            (value < FIRST).hash(&mut hash);
             if value < FIRST {
                 if reference.space != Space::Type && value != 0 {
                     return Ok(None);
                 }
-                value.hash(&mut hash);
-            } else {
-                let target = self.numbering.dependency(value, reference.space);
-                if records.get(target).is_none_or(|target| target.space() != reference.space) {
-                    return Ok(None);
-                }
-                hashes[target].hash(&mut hash);
+                continue;
             }
-            at = offset + 4;
+            let target = self.numbering.dependency(value, reference.space);
+            if records.get(target).is_none_or(|target| target.space() != reference.space) {
+                return Ok(None);
+            }
+            content.name(reference, hashes[target]);
         }
-        normalized[at..].hash(&mut hash);
-        Ok(Some(finish(hash.finish(), record.space)))
+        Ok(Some(finish(bytes, record.space)))
     }
 
     fn finish(self) -> Result<Facts> {
         let Self { scratch, streams, numbering, in_order } = self;
         let records: Box<[Rec]> = scratch.records.as_slice().into();
         let references: Box<[Reference]> = scratch.references.as_slice().into();
-        let (order, hashes) = if in_order {
-            (None, scratch.hashes.as_slice().into())
-        } else {
-            let (order, hashes) =
-                fingerprint(&View { records: &records, references: &references, streams, numbering })?;
-            (Some(order), hashes)
-        };
-        Ok(Facts { records, references, order, hashes })
+        if in_order {
+            return Ok(Facts::new(records, references, None, &scratch.hashes));
+        }
+        let (order, hashes) = fingerprint(&View { records: &records, references: &references, streams, numbering })?;
+        Ok(Facts::new(records, references, Some(order), &hashes))
     }
 }
 
 pub fn normalized(record: &[u8], bytes: &mut Vec<u8>) -> Result<()> {
     bytes.clear();
+    append_normalized(record, bytes)
+}
+
+fn append_normalized(record: &[u8], bytes: &mut Vec<u8>) -> Result<()> {
+    let start = bytes.len();
     bytes.extend_from_slice(record);
-    let padding = (4 - bytes.len() % 4) % 4;
+    let padding = (4 - record.len() % 4) % 4;
     for n in (1..=padding).rev() {
         bytes.push(0xf0 + n as u8);
     }
-    let length = u16::try_from(bytes.len() - 2).map_err(|e| int_context(e, "PDB type record is too large"))?;
-    Le::put_at::<u16>(bytes, 0, length);
+    let length = bytes.len() - start - 2;
+    let length = u16::try_from(length).map_err(|e| int_context(e, "PDB type record is too large"))?;
+    Le::put_at::<u16>(bytes, start, length);
     Ok(())
 }
 
-/// A record's structural hash: its normalized bytes, with each reference
-/// replaced by its target's fingerprint or, for a target in `cycle` (the
-/// input-ordered records of the cycle being hashed), its position there.
-fn record_hash(
-    parsed: &View<'_>,
-    hashes: &[u64],
-    index: usize,
-    cycle: &[usize],
-    bytes: &mut Vec<u8>,
-    hash: &mut FxHasher,
-) -> Result<()> {
+/// What a record's hash covers, appended to a buffer: its normalized bytes,
+/// a marker for each index of another record in them, and what identifies
+/// those records, in order. The bytes up to the markers say how many follow.
+struct Content<'b> {
+    bytes: &'b mut Vec<u8>,
+    start: usize,
+}
+/// No simple type has an index like these.
+const TARGET: u32 = 0xffff_fff0;
+const CYCLE_TARGET: u32 = 0xffff_fff4;
+
+impl<'b> Content<'b> {
+    fn new(record: &[u8], bytes: &'b mut Vec<u8>) -> Result<Self> {
+        let start = bytes.len();
+        append_normalized(record, bytes)?;
+        Ok(Self { bytes, start })
+    }
+    fn mark(&mut self, reference: &Reference, marker: u32, target: u128) {
+        let marker = marker | u32::from(reference.space == Space::Id);
+        Le::put_at::<u32>(self.bytes, self.start + usize::from(reference.at), marker);
+        self.bytes.extend_from_slice(&target.to_le_bytes());
+    }
+    /// `reference` names a record with `hash`.
+    fn name(&mut self, reference: &Reference, hash: TypeHash) {
+        self.mark(reference, TARGET, hash);
+    }
+    /// `reference` names the record at `position` in the cycle being hashed.
+    fn name_in_cycle(&mut self, reference: &Reference, position: usize) {
+        self.mark(reference, CYCLE_TARGET, position as u128);
+    }
+}
+
+/// Append what record `index`'s hash covers. A target in `cycle` (the
+/// input-ordered records of the cycle being hashed) counts by its position
+/// there, any other by its hash.
+fn content(parsed: &View<'_>, hashes: &[TypeHash], index: usize, cycle: &[usize], bytes: &mut Vec<u8>) -> Result<()> {
     let record = &parsed.records[index];
     let source = parsed.streams.record(record);
-    let normalized = if source.len().is_multiple_of(4) {
-        source
-    } else {
-        normalized(source, bytes)?;
-        &bytes[..]
-    };
-    let mut at = 0;
+    let mut content = Content::new(source, bytes)?;
     for reference in record.references(parsed.references) {
-        let offset = usize::from(reference.at);
-        // Length-delimited byte spans preserve field boundaries while
-        // replacing local indices with structural target identities.
-        normalized[at..offset].hash(hash);
         let value = u32_at(source, reference.at as usize)?;
-        (reference.space == Space::Id).hash(hash);
-        (value < FIRST).hash(hash);
-        if value < FIRST {
-            value.hash(hash);
-        } else {
+        if value >= FIRST {
             let target = parsed.numbering.dependency(value, reference.space);
             match cycle.binary_search(&target) {
-                Ok(position) => (u64::MAX, position).hash(hash),
-                Err(_) => hashes[target].hash(hash),
+                Ok(position) => content.name_in_cycle(reference, position),
+                Err(_) => content.name(reference, hashes[target]),
             }
         }
-        at = offset + 4;
     }
-    normalized[at..].hash(hash);
     Ok(())
 }
 
-/// Reserve one bit for the output namespace. Even deliberately bad
-/// fingerprints cannot merge types with item IDs.
-fn finish(hash: u64, space: Space) -> u64 {
-    (hash << 1) | u64::from(space == Space::Id)
+/// The hash of `content`, with the record's space in its lowest bit.
+fn finish(content: &[u8], space: Space) -> TypeHash {
+    twox_hash::XxHash3_128::oneshot(content) & !1 | u128::from(space == Space::Id)
 }
 
 /// Each rank's record, and each record's fingerprint.
-type Fingerprints = (Box<[u32]>, Box<[u64]>);
+type Fingerprints = (Box<[u32]>, Box<[TypeHash]>);
 
 /// Fingerprint every record, and list them in the scalar merger's order:
 /// DFS postorder, continued as strongly connected components once a cycle
@@ -355,7 +368,7 @@ type Fingerprints = (Box<[u32]>, Box<[u64]>);
 /// an identical cycle groups as a unit, as the scalar merger's does.
 fn fingerprint(parsed: &View<'_>) -> Result<Fingerprints> {
     let mut order = vec![0u32; parsed.records.len()].into_boxed_slice();
-    let mut hashes = vec![0u64; parsed.records.len()].into_boxed_slice();
+    let mut hashes: Box<[TypeHash]> = vec![0; parsed.records.len()].into_boxed_slice();
     let mut states = vec![0u8; parsed.records.len()];
     // The postorder visits every record exactly once, filling `order`.
     let mut ordered = 0usize;
@@ -402,9 +415,9 @@ fn fingerprint(parsed: &View<'_>) -> Result<Fingerprints> {
                 }
                 continue;
             }
-            let mut hash = FxHasher::default();
-            record_hash(parsed, &hashes, index, &[], &mut bytes, &mut hash)?;
-            hashes[index] = finish(hash.finish(), record.space());
+            bytes.clear();
+            content(parsed, &hashes, index, &[], &mut bytes)?;
+            hashes[index] = finish(&bytes, record.space());
             emit(index);
             states[index] = 2;
             if let Some((_, done)) = search.as_mut() {
@@ -445,21 +458,20 @@ fn fingerprint(parsed: &View<'_>) -> Result<Fingerprints> {
             let members = &flat[start..end];
             start = end;
             if cycle {
-                let mut unit = FxHasher::default();
-                members.len().hash(&mut unit);
+                bytes.clear();
                 for &member in members {
-                    record_hash(parsed, &hashes, member, members, &mut bytes, &mut unit)?;
+                    content(parsed, &hashes, member, members, &mut bytes)?;
                 }
-                let unit = unit.finish();
+                let unit = twox_hash::XxHash3_128::oneshot(&bytes);
                 for (position, &member) in members.iter().enumerate() {
-                    let mut hash = FxHasher::default();
-                    (u64::MAX, unit, position).hash(&mut hash);
-                    hashes[member] = finish(hash.finish(), parsed.records[member].space());
+                    // No record is this short, so none has such a content.
+                    let place = [&[0; 2], &unit.to_le_bytes()[..], &(position as u64).to_le_bytes()].concat();
+                    hashes[member] = finish(&place, parsed.records[member].space());
                 }
             } else {
-                let mut hash = FxHasher::default();
-                record_hash(parsed, &hashes, members[0], &[], &mut bytes, &mut hash)?;
-                hashes[members[0]] = finish(hash.finish(), parsed.records[members[0]].space());
+                bytes.clear();
+                content(parsed, &hashes, members[0], &[], &mut bytes)?;
+                hashes[members[0]] = finish(&bytes, parsed.records[members[0]].space());
             }
             for &member in members {
                 emit(member);

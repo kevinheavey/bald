@@ -126,16 +126,18 @@ pub fn apply(
             })
             .collect()
     };
-    concat(results)
+    concat(par, results)
 }
-fn concat(results: Vec<Result<Applied>>) -> Result<Applied> {
+fn concat(par: &bald_par::Par, results: Vec<Result<Applied>>) -> Result<Applied> {
     let mut applied = Applied::default();
+    let mut base_relocations = Vec::with_capacity(results.len());
     for result in results {
         let result = result?;
-        applied.base_relocations.extend(result.base_relocations);
+        base_relocations.push(result.base_relocations);
         applied.absolute_sections.extend(result.absolute_sections);
         applied.deferred.extend(result.deferred);
     }
+    applied.base_relocations = bald_parallel_write::par_flatten(par, base_relocations);
     Ok(applied)
 }
 /// Run `each` on every retained, file-backed section relocation job in one object.

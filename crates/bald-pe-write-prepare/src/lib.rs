@@ -420,6 +420,7 @@ pub fn prepare_timed<'a>(
             ex_dll_characteristics: opts.ex_dll_characteristics.encoded(opts.cet_compat),
             build_id: opts.build_id,
             guid_of_pdb: opts.guid_of_pdb(),
+            incremental: opts.incremental,
             gnu_debug_directory: opts.gnu_debug_directory,
             debug_record: opts.debug_record,
             separate_debug_directory: opts.separate_debug_directory,

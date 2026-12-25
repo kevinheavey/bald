@@ -26,6 +26,8 @@ pub enum RegularEvent<'link> {
 pub struct DemandState<'link> {
     pub dso_undefined_generation: usize,
     pub used_dsos: FxHashSet<DsoId>,
+    /// The same libraries in the order in which they were kept.
+    pub kept: Vec<DsoId>,
     pub direct_identities: Option<FxHashSet<DsoId>>,
     pub available_dsos: FxHashSet<DsoId>,
     pub unresolved: FxHashMap<&'link [u8], Demand>,

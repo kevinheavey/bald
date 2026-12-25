@@ -109,11 +109,13 @@ def KeySpelled := seen (do
 def NameDoubled := seen (SharedObject.default_version.closure.Insts.CoreOpsFunctionFnMutTupleShared3UsizeBool.call_mut
   (Array.make 2#usize [64#u8,65#u8]).to_slice 0#usize) (·.1)
 
+def header : bald_elf_abi.Ehdr := ⟨Array.repeat 16#usize 0#u8,0#u16,0#u16,0#u32,0#u64,0#u64,0#u64,0#u32,0#u16,0#u16,0#u16,0#u16,0#u16,0#u16⟩
+
 /-- What symbol 0 asks for in a library without needed versions: the length of the name, and whether it is weak. -/
 def ask (info : Std.U8) (index : Std.U16) : Option (Option (Nat × Bool)) := seen (do
   let part ← DynsymPart.new 1#usize
   let library : Library (σ := Unit) :=
-    ⟨toStr "a",text,⟨Array.repeat 16#usize 0#u8,0#u16,0#u16,0#u32,0#u64,0#u64,0#u64,0#u32,0#u16,0#u16,0#u16,0#u16,0#u16,0#u16⟩,
+    ⟨toStr "a",text,header,
       .from [] (by simp),.from [] (by simp),(),some (Array.make 1#usize [index]).to_slice,.from [] (by simp),false⟩
   let read : Dynsyms (σ := Unit) := ⟨library,lookup.syms,lookup.strtab,0#usize⟩
   read.symbol 0#usize (sym 1#u32 info 0#u16) part) (·.2.refs.val.head?.map fun r => (r.«name».val.length,match r.kind with | .Weak => true | _ => false))
@@ -134,5 +136,58 @@ def bare : SharedObject (σ := Unit) :=
 def PlainOnce := seen (first_definition.closure.closure_1.Insts.CoreOpsFunctionFnOnceTupleOptionShared8Shared9DsoSym.call_once
   (core.iter.traits.collect.IntoIteratorVec (Unit × SharedObject (σ := Unit)))
   (false,bare,(Array.make 2#usize [64#u8,64#u8]).to_slice) ()) (·.isNone)
+
+/-! # A definition and its section -/
+
+/-- A library with an empty section 1, without a file for its contents, and with this alignment. -/
+def owner (align : Std.U64) : SharedObject (σ := Unit) :=
+  ⟨0#usize,0#u32,false,false,false,false,false,"",alloc.vec.Vec.new _,⟨(),none,false,⟨none⟩⟩,alloc.vec.Vec.new _,⟨[]⟩,alloc.vec.Vec.new _,alloc.vec.Vec.new _,
+    alloc.vec.Vec.new _,alloc.vec.Vec.new _,false,false,false,none,false,false,false,62#u16,false,false,
+    ⟨0#u8,false,(Array.make 2#usize [section_ 0#u32 0#u64 0#u32 0#u32,{ section_ 8#u32 0#u64 0#u32 0#u32 with sh_addralign := align }]).to_slice,
+      .from [] (by simp),.from [] (by simp)⟩,0#u32,0#u32⟩
+
+def definition (kind : Std.U8) : DsoSym := ⟨0#u8,false,false,false,kind,false,1#u16,0#u64,8#u64,none⟩
+
+/-- The alignment that address 8 has in a section with alignment 0. -/
+def CopyAlign := seen ((owner 0#u64).copy_alignment (definition 1#u8)) UScalar.val
+
+/-- Whether a variable and an indirect function can grow tentative storage. -/
+def CommonGrows := [1#u8,10#u8].map fun kind => seen ((owner 1#u64).enlarges_common (definition kind)) id
+
+/-- Whether an empty variable takes the place of tentative storage. -/
+def CommonTaken := seen ((owner 1#u64).displaces_common (definition 1#u8)) id
+
+/-- The range that the loader protects, of a header with 3 bytes in the file and 5 in memory. -/
+def RelroRange := seen (relro (Array.make 1#usize [⟨0x6474e552#u32,4#u32,0#u64,16#u64,0#u64,3#u64,5#u64,1#u64⟩]).to_slice)
+  (·.val.map fun r => (r.1.val,r.2.val))
+
+/-- Whether a filter can shift hashes by 32 bits. -/
+def HashShift := seen (GnuHash.parse (σ := Unit) (Array.make 28#usize [1#u8,0#u8,0#u8,0#u8,1#u8,0#u8,0#u8,0#u8,1#u8,0#u8,0#u8,0#u8,32#u8,0#u8,0#u8,0#u8,
+  0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8]).to_slice 1#usize false) (·.isSome)
+
+/-- The highest index after a needed version with index 2 and the hidden bit. -/
+def NeedHidden := seen (put_need (σ := Unit) (alloc.vec.Vec.new _) lookup.strtab ⟨1#u16,1#u16,1#u32,16#u32,0#u32⟩ ⟨0#u32,0#u16,32770#u16,1#u32,0#u32⟩) (·.val.length)
+
+/-! # Libraries that Bald has to accept -/
+
+/-- Whether Bald reads a symbol table of one symbol, all of whose symbols are local. -/
+def AllLocal := outcome (dynsym (σ := Unit) (toStr "a") file header (sections 11#u32 1#u64 0#u32 1#u32)
+  { section_ 11#u32 1#u64 0#u32 1#u32 with sh_entsize := 1#u64 } none false) fun _ => 0
+
+def library (versym : Option (Slice Std.U16)) : Library (σ := Unit) :=
+  ⟨toStr "a",file,header,.from [] (by simp),sections 6#u32 0#u64 0#u32 0#u32,(),versym,.from [] (by simp),false⟩
+
+/-- Whether it reads a definition of the version `global`. -/
+def PlainVersion := (value do
+  let part ← DynsymPart.new 1#usize
+  let read : Dynsyms (σ := Unit) := ⟨library (some (Array.make 1#usize [1#u16]).to_slice),lookup.syms,lookup.strtab,0#usize⟩
+  read.symbol 0#usize (sym 1#u32 16#u8 1#u16) part).map fun r => match r.1 with | .Ok _ => true | .Err _ => false
+
+/-- Whether it reads a dynamic section of one entry. -/
+def OneEntry := (value do
+  let d ← DynamicEntries.Insts.CoreDefaultDefault.default
+  (library none).read_dynamic (σ := Unit) { section_ 6#u32 16#u64 0#u32 0#u32 with sh_entsize := 16#u64 } d).map fun r =>
+    match r.1 with | .Ok _ => true | .Err _ => false
+
 
 end DynamicCases

@@ -12,7 +12,8 @@ pub(super) fn effective_dynamic(
     resolution: &Resolution,
     import_order: &[GlobalId],
     naked_dynamic_imports: &[GlobalId],
-    retained_dsos: &[DsoId],
+    // Whether they are in an order of loading that differs from the one in which names were bound.
+    (retained_dsos, reordered): (&[DsoId], bool),
     options: crate::SelectionOptions<'_>,
 ) -> FxHashMap<GlobalId, EffectiveDynamic> {
     use rayon::prelude::*;
@@ -51,7 +52,16 @@ pub(super) fn effective_dynamic(
                 let bound = matches!(global.def, Definition::Dynamic { source, .. }
                     if source.dso().is_some_and(|id| skipped.contains(&id)));
                 let searched = if bound { retained_dsos } else { searched };
-                bald_dso_selection_policy::selected_metadata(dsos, global, searched, options.lld)
+                let first = (reordered && matches!(global.def, Definition::Dynamic { .. }))
+                    .then(|| {
+                        let loaded = searched.iter().map(|&id| (id, &dsos[id.index()]));
+                        bald_dynamic::first_definition(loaded, global.name())
+                    })
+                    .flatten();
+                match first {
+                    Some((dso, symbol)) => (DynamicSource::provider(dso), symbol.import_type(), symbol.size),
+                    None => bald_dso_selection_policy::selected_metadata(dsos, global, searched, options.lld),
+                }
             };
             let mut selected = EffectiveDynamic { source, sym_type, size };
             let mut undefined = false;

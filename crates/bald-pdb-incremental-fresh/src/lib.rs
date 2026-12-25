@@ -27,7 +27,7 @@ pub fn merge(par: &bald_par::Par, graphs: &[&[u8]], tpi: &mut Table, ipi: &mut T
     }
     let sources: Vec<_> = graphs.iter().map(|&types| bald_pdb_model::TypeSource { name: "", types }).collect();
     let Some(merged) =
-        bald_pdb_type_parallel::merge_with_servers(par, &sources, None, &[], &Default::default(), &mut |_| {})?
+        bald_pdb_type_parallel::merge_with_servers(par, &sources, None, &[], &Default::default(), None, &mut |_| {})?
     else {
         return Ok(None);
     };

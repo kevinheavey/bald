@@ -1,5 +1,6 @@
+use crate::{Alias, distinct::distinct};
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, SymbolId};
+use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_pe_warning::Warning;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -20,42 +21,38 @@ pub fn definitions(
     let is_weak =
         |symbol: &bald_coff_types::Symbol| symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL;
     // Only names with a weak definition are looked up: hashing millions of
-    // strong names serially is expensive.
-    let weak_by_object: Vec<Vec<usize>> = par
-        .iter(objects)
-        .map(|object| object.symbol_index().weaks.iter().map(|&index| index as usize).collect())
+    // strong names serially is expensive. The same alias in every object that
+    // has one conflicts with nothing.
+    let weak: Vec<Vec<Alias<'_>>> = (par.iter(objects).enumerate())
+        .map(|(oi, object)| {
+            let weaks = object.symbol_index().weaks.iter();
+            weaks.filter_map(|&index| Alias::at(object, oi, index as usize).ok().flatten()).collect()
+        })
         .collect();
+    let weak = distinct(par, objects, weak);
     let mut first = FxHashMap::default();
     // Conflicting defaults first: hardly any link has one, and only for one do
     // strong definitions matter.
     let mut conflicts: Vec<(usize, &[u8])> = Vec::new();
-    for (oi, object) in objects.iter().enumerate() {
-        for &index in &weak_by_object[oi] {
-            let symbol = &object.symbols[index];
-            let Some((id, search)) = object.weak_external(SymbolId::from_usize_unchecked(index)) else {
-                continue;
-            };
-            if !msvc && search == bald_coff_types::IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY {
-                continue;
+    for Alias { name, object: oi, target, search, .. } in weak {
+        if !msvc && search == bald_coff_types::IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY {
+            continue;
+        }
+        let object = &objects[oi];
+        let fallback = &object.symbols[target.index()];
+        // A weak default that is itself weak names the same global as
+        // any other object's default of that name.
+        let target = if fallback.storage_class == IMAGE_SYM_CLASS_EXTERNAL || is_weak(fallback) {
+            Target::External(object.symbol_name(fallback))
+        } else {
+            Target::Local(fallback as *const _)
+        };
+        if let Some(previous) = first.get_mut(name) {
+            if bald_coff_types::conflicting_weak_default(previous, (target, search), msvc) {
+                conflicts.push((oi, name));
             }
-            let Some(fallback) = object.symbols.get(id.index()) else {
-                continue;
-            };
-            // A weak default that is itself weak names the same global as
-            // any other object's default of that name.
-            let target = if fallback.storage_class == IMAGE_SYM_CLASS_EXTERNAL || is_weak(fallback) {
-                Target::External(object.symbol_name(fallback))
-            } else {
-                Target::Local(fallback as *const _)
-            };
-            let name = object.symbol_name(symbol);
-            if let Some(previous) = first.get_mut(name) {
-                if bald_coff_types::conflicting_weak_default(previous, (target, search), msvc) {
-                    conflicts.push((oi, name));
-                }
-            } else {
-                first.insert(name, (target, search));
-            }
+        } else {
+            first.insert(name, (target, search));
         }
     }
     if conflicts.is_empty() {

@@ -18,6 +18,6 @@ impl<'a> super::CoffObject<'a> {
         (self.directives, self.non_gnu_directives) = (kept, set_aside);
         self.non_gnu = bald_par::Once::from(false);
         self.directive_start = 0;
-        self.directive_options = super::DirectiveOption::mask_of(self.directives.iter().map(|d| d.name()));
+        self.directive_kinds = super::DirectiveKinds::of(self.directives.iter().map(|d| d.name()));
     }
 }

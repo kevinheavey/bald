@@ -12,7 +12,8 @@ rust-version.workspace = true
 bald-coff.workspace = true
 bald-pdb-model.workspace = true
 bald-pe-write-types.workspace = true
-bytemuck = { workspace = true, features = ["extern_crate_alloc", "zeroable_atomics"] }
+bald-par.workspace = true
+rayon.workspace = true
 
 [lints]
 workspace = true

@@ -194,28 +194,32 @@ pub fn load<'a>(
         parsed.sort_unstable_by_key(|(key, ..)| *key);
         for (key, object, planned, thin) in parsed {
             if let Some(input) = thin {
-                input.adopt(caches.lto);
+                input.adopt(key.location(), caches.lto);
             }
             caches.objects.insert(key.object_key(), object);
             caches.symbols.planned.insert(key.object_key(), planned);
         }
     }
-    let (bytes, thin_path) = match member {
-        Some(coff_archive::Member::Coff(bytes) | coff_archive::Member::Import(bytes)) => (bytes, None),
+    let (bytes, thin) = match member {
+        Some(coff_archive::Member::Coff(bytes) | coff_archive::Member::Import(bytes)) => (bytes, false),
         // Each default-library round selects the same members again: a
         // parsed one read before needs neither its path nor bytes.
         Some(coff_archive::Member::Thin(_))
             if caches.objects.contains_key(&key.object_key()) && caches.lto.thin_selected_before(loc) =>
         {
-            (&[][..], None)
+            (&[][..], false)
         }
         Some(coff_archive::Member::Thin(_)) => {
-            let (path, _) = archives[&loc.0].thin_member(&paths[loc.0], loc.1).context("thin member")?;
-            let bytes = caches.lto.load_thin(par, &path).with_context(|| {
-                format!("cannot read thin archive member {} from {}", path.display(), paths[loc.0].display())
-            })?;
-            let bytes = rewrite.and_then(|rewrite| rewrite(bytes)).unwrap_or(bytes);
-            (bytes, Some(path))
+            let bytes = match caches.lto.take_thin(loc) {
+                Some(bytes) => bytes,
+                None => {
+                    let (path, _) = archives[&loc.0].thin_member(&paths[loc.0], loc.1).context("thin member")?;
+                    caches.lto.load_thin(par, &path).with_context(|| {
+                        format!("cannot read thin archive member {} from {}", path.display(), paths[loc.0].display())
+                    })?
+                }
+            };
+            (rewrite.and_then(|rewrite| rewrite(bytes)).unwrap_or(bytes), true)
         }
         Some(coff_archive::Member::Meta) | None => anyhow::bail!(
             "{}: archive index names missing member at {:#x}",
@@ -225,8 +229,8 @@ pub fn load<'a>(
     };
     // A thin archive's member file may itself be a short import object,
     // which loads as the same member stored inline would.
-    let import = matches!(member, Some(coff_archive::Member::Import(_)))
-        || thin_path.is_some() && coff_archive::is_short_import(bytes);
+    let import =
+        matches!(member, Some(coff_archive::Member::Import(_))) || thin && coff_archive::is_short_import(bytes);
     if let Some(loads) = caches.loads.as_deref_mut() {
         loads.load(key, reason, frontier, import);
     }
@@ -272,12 +276,13 @@ pub fn load<'a>(
         set_origin(object, length, rank, arrival)?;
         object.clone()
     } else {
-        let name = match thin_path {
-            Some(_) => archives[&loc.0].thin_member(&paths[loc.0], loc.1).context("thin member")?.1,
-            None => archives[&loc.0].object_name(&paths[loc.0], loc.1),
+        let name = if thin {
+            archives[&loc.0].thin_member(&paths[loc.0], loc.1).context("thin member")?.1
+        } else {
+            archives[&loc.0].object_name(&paths[loc.0], loc.1)
         };
         let archive = &archives[&loc.0];
-        let recorded = recorded.filter(|_| thin_path.is_none() && !archive.lazy_object);
+        let recorded = recorded.filter(|_| !thin && !archive.lazy_object);
         let names = &mut *caches.names;
         let mut object =
             match replay::member(recorded, (archives, paths), (key, name.clone()), bytes, names, caches.symbols)? {
@@ -365,9 +370,9 @@ struct ThinInput<'a> {
     deferred: Vec<PathBuf>,
 }
 impl<'a> ThinInput<'a> {
-    fn adopt(self, lto: &mut Lto<'_, 'a>) {
+    fn adopt(self, member: Member, lto: &mut Lto<'_, 'a>) {
         // The ledger publishes these only when selection loads this member.
-        lto.adopt_thin(self.path, self.raw, self.deferred);
+        lto.adopt_thin(member, self.path, self.raw, self.deferred);
     }
 }
 

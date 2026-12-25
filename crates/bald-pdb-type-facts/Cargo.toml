@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-hash-groups.workspace = true
 rayon.workspace = true
 bald-execution.workspace = true
 bald-par.workspace = true
@@ -18,6 +19,7 @@ bald-codeview-types.workspace = true
 bald-graph-components.workspace = true
 anyhow.workspace = true
 rustc-hash.workspace = true
+twox-hash.workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true

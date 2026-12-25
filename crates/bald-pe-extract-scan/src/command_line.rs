@@ -1,33 +1,22 @@
 //! The members the command line itself queues, in the order it queues them.
 //!
-//! lld-link reads its inputs in command-line order. An object's reference to
-//! a name a library read earlier provides queues that member at once, in
-//! reference order. A library queues, as its symbol table is walked, the
-//! member of every name still undefined when it is read: in name order for a
-//! COFF library with a sorted second linker member, in index order otherwise.
-//! GNU ld walks the first linker member's order. Queued members load first in
-//! first out after the command line; a definition later on the command line
-//! does not cancel a queued member.
-use bald_pe_extract_types::{ArchiveSymbols, CachedArchive, DefinitionSlots};
-use rustc_hash::FxHashMap;
+//! An object's reference to a name a library read earlier provides queues
+//! that member at once, in reference order. A library queues, as GNU ld walks
+//! the first linker member's order, the member of every name still undefined
+//! when it is read. Queued members load first in first out after the command
+//! line; a definition later on the command line does not cancel a queued
+//! member. (lld-link's own queue is `bald_pe_extract_queue`.)
+use bald_pe_extract_types::{ArchiveSymbols, DefinitionSlots};
 use std::sync::Arc;
 
 /// What orders the names queued at the same input.
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
-enum Key<'a> {
+enum Key {
     Reference(usize),
     Rank(u32),
-    Name(u64, &'a [u8]),
 }
 
-fn name_key(name: &[u8]) -> Key<'_> {
-    let mut prefix = [0; 8];
-    let length = name.len().min(prefix.len());
-    prefix[..length].copy_from_slice(&name[..length]);
-    Key::Name(u64::from_be_bytes(prefix), name)
-}
-
-pub struct Inputs<'s, 'a> {
+pub struct Inputs<'s> {
     pub summaries: &'s [Arc<ArchiveSymbols>],
     pub slots: &'s [usize],
     /// Each object's place for its definitions: its slot, or 0 for an object
@@ -35,18 +24,15 @@ pub struct Inputs<'s, 'a> {
     pub definition_slots: &'s DefinitionSlots,
     pub definers: &'s [Option<(usize, u64)>],
     pub ranks: &'s [u32],
-    pub archives: &'s FxHashMap<usize, CachedArchive<'a>>,
     pub symbol_count: usize,
-    /// lld-link's walk of a sorted symbol table.
-    pub by_name: bool,
 }
 
 /// Every name the eager objects reference, once, with whether a definition
 /// later on the command line arrives after its member was queued. `keep_out`
 /// names definitions that are not an object's (weak aliases, imports): they
 /// keep their member out as before.
-pub fn roots(inputs: Inputs<'_, '_>, keep_out: impl Fn(usize) -> bool) -> Vec<(usize, bool)> {
-    let Inputs { summaries, slots, definition_slots, definers, ranks, archives, symbol_count: count, by_name } = inputs;
+pub fn roots(inputs: Inputs<'_>, keep_out: impl Fn(usize) -> bool) -> Vec<(usize, bool)> {
+    let Inputs { summaries, slots, definition_slots, definers, ranks, symbol_count: count } = inputs;
     const NONE: usize = usize::MAX;
     let mut first_definition = vec![NONE; count];
     for (symbols, &slot) in summaries.iter().zip(definition_slots.as_slice()) {
@@ -68,15 +54,12 @@ pub fn roots(inputs: Inputs<'_, '_>, keep_out: impl Fn(usize) -> bool) -> Vec<(u
                 rest.push((id, false));
                 continue;
             };
-            if !by_name && archive < slot {
+            if archive < slot {
                 rest.push((id, false));
                 continue;
             }
             let (time, key) = if archive > slot {
-                let rank = ranks.get(id).copied().unwrap_or(u32::MAX);
-                let name =
-                    archives.get(&archive).filter(|_| by_name).and_then(|archive| archive.name_at_rank(rank as usize));
-                (archive, name.map_or(Key::Rank(rank), name_key))
+                (archive, Key::Rank(ranks.get(id).copied().unwrap_or(u32::MAX)))
             } else {
                 (slot, Key::Reference(at))
             };
@@ -91,29 +74,4 @@ pub fn roots(inputs: Inputs<'_, '_>, keep_out: impl Fn(usize) -> bool) -> Vec<(u
     }
     queued.sort_unstable_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
     queued.into_iter().map(|(_, _, id, pending)| (id, pending)).chain(rest).collect()
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn cached_name_prefix_preserves_full_byte_order() {
-        let names = [
-            b"".as_slice(),
-            b"a",
-            b"a\0",
-            b"a\0b",
-            b"abcdefgh",
-            b"abcdefgh0",
-            b"abcdefgh1",
-            b"__imp_CommonFunctionAlpha",
-            b"__imp_CommonFunctionBeta",
-            b"\x80",
-            b"\xff",
-        ];
-        for left in names {
-            for right in names {
-                assert_eq!(super::name_key(left).cmp(&super::name_key(right)), left.cmp(right));
-            }
-        }
-    }
 }

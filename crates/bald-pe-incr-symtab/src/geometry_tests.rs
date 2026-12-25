@@ -1,4 +1,3 @@
-use super::geometry_fixed;
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SYM_CLASS_STATIC;
@@ -39,6 +38,9 @@ fn detail(par: &bald_par::Par, object: &CoffObject<'_>) -> ObjectDetail {
         pdb_state: vec![],
     }
 }
+fn fixed(par: &bald_par::Par, old: Option<&ObjectDetail>, object: &CoffObject<'_>, layout: &Layout) -> bool {
+    super::geometry_fixed(&super::section_keys(par, object), old, object, layout)
+}
 fn layout(detail: ObjectDetail) -> Layout {
     Layout {
         features: 0,
@@ -66,11 +68,11 @@ fn indexed_geometry_checks_late_sections_even_when_slots_are_reordered() {
         let old = detail(par, &object);
         let mut new = layout(detail(par, &object));
         new.detail.sections.reverse();
-        assert!(geometry_fixed(par, Some(&old), &object, &new));
+        assert!(fixed(par, Some(&old), &object, &new));
         new.detail.sections[0].off += 1;
-        assert!(!geometry_fixed(par, Some(&old), &object, &new));
+        assert!(!fixed(par, Some(&old), &object, &new));
         new.detail.sections.remove(0);
-        assert!(!geometry_fixed(par, Some(&old), &object, &new));
+        assert!(!fixed(par, Some(&old), &object, &new));
     })
 }
 
@@ -82,24 +84,24 @@ fn repeated_section_proofs_keep_rejections_and_missing_slots() {
             let mut object = CoffObject::parse("fixture.obj", &bytes).unwrap();
             let mut old = detail(par, &object);
             let mut new = layout(detail(par, &object));
-            assert!(geometry_fixed(par, Some(&old), &object, &new));
-            assert!(!geometry_fixed(par, None, &object, &new));
+            assert!(fixed(par, Some(&old), &object, &new));
+            assert!(!fixed(par, None, &object, &new));
             new.detail.sections[3].off += 1;
-            assert!(!geometry_fixed(par, Some(&old), &object, &new));
+            assert!(!fixed(par, Some(&old), &object, &new));
             new.detail.sections[3].off -= 1;
             new.pdata.push(3);
-            assert!(!geometry_fixed(par, Some(&old), &object, &new));
+            assert!(!fixed(par, Some(&old), &object, &new));
             new.pdata.clear();
             new.detail.sections.pop();
-            assert!(!geometry_fixed(par, Some(&old), &object, &new));
+            assert!(!fixed(par, Some(&old), &object, &new));
             old.sections.pop();
-            assert!(geometry_fixed(par, Some(&old), &object, &new));
+            assert!(fixed(par, Some(&old), &object, &new));
             // An out-of-range selected section remains a failed proof.
             object.symbols.change().last_mut().unwrap().section_number = 5;
-            assert!(!geometry_fixed(par, Some(&old), &object, &new));
+            assert!(!fixed(par, Some(&old), &object, &new));
             for prefix in *b".$" {
                 object.symbols.change().last_mut().unwrap().name_raw[0] = prefix;
-                assert!(!geometry_fixed(par, Some(&old), &object, &new));
+                assert!(!fixed(par, Some(&old), &object, &new));
             }
         }
     })
@@ -119,12 +121,12 @@ fn only_auxiliary_section_definitions_skip_geometry_proofs() {
         let mut new = layout(detail(par, &object));
         new.detail.sections[0].off += 1;
         assert!(object.first_aux_record(0).is_some());
-        assert!(geometry_fixed(par, Some(&old), &object, &new));
+        assert!(fixed(par, Some(&old), &object, &new));
         object.symbols.change()[0].aux_count = 0;
-        assert!(!geometry_fixed(par, Some(&old), &object, &new));
+        assert!(!fixed(par, Some(&old), &object, &new));
         object.symbols.change()[0].aux_count = 1;
         object.symbols.change()[0].sym_type = 0x20;
-        assert!(!geometry_fixed(par, Some(&old), &object, &new));
+        assert!(!fixed(par, Some(&old), &object, &new));
     })
 }
 
@@ -140,10 +142,10 @@ fn geometry_bench() {
                     let old = detail(par, &object);
                     let new = layout(detail(par, &object));
                     let iterations = if sections < 1024 { 1000 } else { 3 };
-                    assert!(geometry_fixed(par, Some(&old), &object, &new));
+                    assert!(fixed(par, Some(&old), &object, &new));
                     let start = Instant::now();
                     for _ in 0..iterations {
-                        black_box(geometry_fixed(par, Some(black_box(&old)), black_box(&object), black_box(&new)));
+                        black_box(fixed(par, Some(black_box(&old)), black_box(&object), black_box(&new)));
                     }
                     println!(
                         "BENCH {{\"case\":\"{sections}-{repeats}-{interleaved}\",\"iterations\":{iterations},\"result\":true,\"ns\":{}}}",

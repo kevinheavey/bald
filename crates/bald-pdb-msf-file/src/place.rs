@@ -1,4 +1,4 @@
-//! Modules' streams, copied to the file as they are built.
+//! Modules' streams, given to the file as they are built.
 //!
 //! A module's stream is in its builder's caches when it is done. Kept in
 //! memory until all are, Chromium's took 5 GB of fresh pages, which were read
@@ -6,40 +6,39 @@
 //! rows get theirs in order, each once those before it have. Builders take
 //! modules in order too, so few streams wait.
 
-use crate::prefix::{Batch, FIRST};
+use crate::prefix::{Batch, FIRST, file_parts};
 use anyhow::{Context, Result};
+use bald_pdb_model::{OutputBytes, OutputPiece, OutputStream};
 use bald_pdb_msf_copy::{Digest, PART, digest};
-use bald_pdb_msf_write::write::{allocate_blocks, block_width, copy_stream};
+use bald_pdb_msf_write::write::{allocate_blocks, block_width};
 
 pub struct Placer<'o> {
+    /// The first row's first block may be this.
+    first: u32,
     block_size: usize,
     hashed: bool,
-    copied: bool,
-    state: bald_par::Mutex<State<'o>>,
+    /// The PDB's file, if it takes streams already.
+    out: Option<&'o dyn OutputStream>,
+    state: bald_par::Mutex<State>,
     rows: Vec<bald_par::Once<Row>>,
 }
 
-struct State<'o> {
+struct State {
     /// The first row without blocks, and the first block after those of the
     /// rows before it.
     row: usize,
     block: u32,
     /// Streams of later rows, and how many of their last bytes may change.
     waiting: Vec<Option<(Vec<u8>, usize)>>,
-    /// The file from byte `offset` on.
-    out: Option<&'o mut [u8]>,
-    offset: usize,
-    ready: Vec<Ready<'o>>,
+    ready: Vec<Ready>,
     failed: Option<anyhow::Error>,
 }
 
 /// A stream with its blocks, to be copied by any worker.
-struct Ready<'o> {
+struct Ready {
     row: usize,
     stream: Vec<u8>,
     blocks: Vec<u32>,
-    /// The file from the first of the blocks to the last.
-    out: Option<&'o mut [u8]>,
 }
 
 struct Row {
@@ -50,20 +49,28 @@ struct Row {
 }
 
 impl<'o> Placer<'o> {
-    /// For `rows` streams, the first of a PDB with blocks of `block_size`, in
-    /// `out`, the start of its file; without that, each stream only gets its
-    /// blocks and, if `hashed`, its digests, which are the same.
-    pub fn new(rows: usize, block_size: usize, hashed: bool, out: Option<&'o mut [u8]>) -> Self {
+    /// For `rows` streams, the first of a PDB with blocks of `block_size`, that
+    /// go to `out`; without that, each stream only gets its blocks and, if
+    /// `hashed`, its digests, which are the same.
+    pub fn new(rows: usize, block_size: usize, hashed: bool, out: Option<&'o dyn OutputStream>) -> Self {
+        Self::at(FIRST, rows, block_size, hashed, out)
+    }
+
+    /// `new`, for the streams after `batch`'s.
+    pub fn after(batch: &Batch, rows: usize, out: Option<&'o dyn OutputStream>) -> Self {
+        Self::at(batch.next, rows, batch.block_size, batch.hashed, out)
+    }
+
+    fn at(first: u32, rows: usize, block_size: usize, hashed: bool, out: Option<&'o dyn OutputStream>) -> Self {
         Self {
+            first,
             block_size,
             hashed,
-            copied: out.is_some(),
+            out,
             state: bald_par::Mutex::new(State {
                 row: 0,
-                block: FIRST,
+                block: first,
                 waiting: (0..rows).map(|_| None).collect(),
-                out,
-                offset: 0,
                 ready: Vec::new(),
                 failed: None,
             }),
@@ -83,27 +90,30 @@ impl<'o> Placer<'o> {
                 state.row += 1;
             }
         });
-        // Whoever has time copies what now has blocks, its own or another's.
+        // Whoever has time hands over what now has blocks, its own or another's.
         while let Some(ready) = self.state.with(|state| state.ready.pop()) {
             let row = ready.row;
             let _ = self.rows[row].set(self.copy(ready));
         }
     }
 
-    fn copy(&self, Ready { stream, blocks, out, .. }: Ready<'_>) -> Row {
-        let parts = || stream[..blocks.len() * self.block_size].chunks(self.block_size * PART).zip(blocks.chunks(PART));
+    fn copy(&self, Ready { stream, blocks, .. }: Ready) -> Row {
+        let whole = blocks.len() * self.block_size;
         let mut digests = Vec::with_capacity(if self.hashed { blocks.len().div_ceil(PART) } else { 0 });
-        let mut out = out;
-        for (part, places) in parts() {
-            if let Some(out) = &mut out {
-                let from = (places[0] - blocks[0]) as usize * self.block_size;
-                copy_stream(&mut out[from..], part, places, places[0], self.block_size);
-            }
-            if self.hashed {
-                digests.push(digest(part));
-            }
+        if self.hashed {
+            digests.extend(stream[..whole].chunks(self.block_size * PART).map(digest));
         }
-        let stream = if out.is_some() { stream[blocks.len() * self.block_size..].to_vec() } else { stream };
+        let stream = match self.out {
+            Some(out) => {
+                let rest = stream[whole..].to_vec();
+                if whole != 0 {
+                    let parts = file_parts(&blocks, self.block_size, usize::MAX).collect();
+                    out.write(OutputPiece { bytes: OutputBytes::Owned(stream), parts }, true);
+                }
+                rest
+            }
+            None => stream,
+        };
         Row { blocks, digests, stream }
     }
 
@@ -121,26 +131,16 @@ impl<'o> Placer<'o> {
             digests.extend(row.digests);
             streams.push(row.stream);
         }
-        let batch = Batch::placed(self.block_size, self.hashed, blocks, state.block, digests, self.copied);
+        let batch =
+            Batch::placed(self.block_size, self.hashed, (self.first, state.block), blocks, digests, self.out.is_some());
         Ok((batch, streams))
     }
 }
 
-impl<'o> State<'o> {
-    fn place(&mut self, stream: Vec<u8>, changing: usize, block_size: usize) -> Result<Ready<'o>> {
+impl State {
+    fn place(&mut self, stream: Vec<u8>, changing: usize, block_size: usize) -> Result<Ready> {
         let whole = u32::try_from(stream.len().saturating_sub(changing) / block_size)?;
         let blocks = allocate_blocks(&mut self.block, whole, block_width(block_size)?)?;
-        let mut out = None;
-        if let (Some(rest), [first, .., last] | [first @ last]) = (&mut self.out, &blocks[..]) {
-            let (start, end) = (*first as usize * block_size, (*last as usize + 1) * block_size);
-            let span = rest.split_off_mut(..end - self.offset).context("PDB modules exceed the space for them")?;
-            out = Some(&mut span[start - self.offset..]);
-            self.offset = end;
-        }
-        // One without a block has nothing to copy, but counts as copied.
-        if self.out.is_some() && blocks.is_empty() {
-            out = Some(&mut []);
-        }
-        Ok(Ready { row: self.row, stream, blocks, out })
+        Ok(Ready { row: self.row, stream, blocks })
     }
 }

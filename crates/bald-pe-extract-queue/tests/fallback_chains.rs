@@ -26,9 +26,11 @@ fn loads(names: usize, undefined: Vec<usize>, alternates: &[(usize, usize)], pro
         late_exports: &Default::default(),
     };
     let lookups = (|_| Some(&library), |_, _| b"".as_slice());
-    let outcome = walk(plan, lookups, |_, &id, _| {
-        let symbols = Arc::new(ArchiveSymbols { defined: vec![id], ..Default::default() });
-        Ok(Arc::new(Parsed { symbols, ..Default::default() }))
+    let outcome = bald_test_support_par::par(|par| {
+        walk(par, plan, lookups, |_, &id, _| {
+            let symbols = Arc::new(ArchiveSymbols { defined: vec![id], ..Default::default() });
+            Ok(Arc::new(Parsed { symbols, ..Default::default() }))
+        })
     });
     let mut loads: Vec<_> = outcome.unwrap().order.iter().map(|member| member.1).collect();
     loads.sort_unstable();

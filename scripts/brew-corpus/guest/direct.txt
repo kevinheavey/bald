@@ -7,4 +7,4 @@ teleport github.com codeload.github.com release-assets.githubusercontent.com obj
 # haxelib ignores the proxy variables.
 hashlink lib.haxe.org haxelib-files.haxe.org www.google.com
 # Maven ignores the proxy variables.
-duck s3-eu-west-1.amazonaws.com repo.maven.apache.org repo1.maven.org github.com codeload.github.com release-assets.githubusercontent.com
+duck www.mirrorservice.org s3-eu-west-1.amazonaws.com repo.maven.apache.org repo1.maven.org github.com codeload.github.com release-assets.githubusercontent.com

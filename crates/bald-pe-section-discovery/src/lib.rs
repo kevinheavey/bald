@@ -293,10 +293,12 @@ pub fn discover<'a>(
     let mut out_index: FxHashMap<&'a [u8], OutputSectionId> = FxHashMap::default();
     let mut groups = FxHashMap::default();
     let mut primary = FxHashMap::default();
-    let mut remaps = Vec::with_capacity(discovered.len());
-    for (sections, names, _, _, _) in &discovered {
-        let mut remap = Vec::with_capacity(names.len());
-        for (section, &(name, chars, input_name)) in sections.iter().zip(names) {
+    // Objects repeat the same few sections: merge each block's in parallel.
+    let blocks: Vec<Block<'_>> = par.chunks(&discovered, BLOCK).map(Block::of).collect();
+    let mut remaps = Vec::with_capacity(blocks.len());
+    for block in &blocks {
+        let mut remap = Vec::with_capacity(block.sections.len());
+        for &Local { name, chars, input_name, all_chars, align } in &block.sections {
             // LLD's standard sections keep their own permissions even if the
             // first input of that name has a different characteristic set.
             if split
@@ -328,7 +330,7 @@ pub fn discover<'a>(
                 }
             }
             let output = &mut outsecs[index.index()];
-            output.chars |= section.chars;
+            output.chars |= all_chars;
             if gnu_ld && name == b".idata" {
                 output.chars = bald_coff_types::IMAGE_SCN_CNT_INITIALIZED_DATA | bald_coff_types::IMAGE_SCN_MEM_READ;
             }
@@ -337,7 +339,7 @@ pub fn discover<'a>(
                 // section merely because another contribution is zero-backed.
                 output.chars &= !IMAGE_SCN_CNT_UNINITIALIZED_DATA;
             }
-            output.align = output.align.max(section.align);
+            output.align = output.align.max(align);
             remap.push(index);
         }
         remaps.push(remap);
@@ -351,11 +353,13 @@ pub fn discover<'a>(
     long_names.dedup();
     let remapped: Vec<_> = par
         .into_iter(discovered)
-        .zip(remaps)
-        .map(|((_, _, mut pl, (mut contributions, _), _), remap)| {
-            pl.for_each_kept(|_, placement| placement.out = remap[placement.out.index()]);
+        .enumerate()
+        .map(|(at, (_, _, mut pl, (mut contributions, _), _))| {
+            let (block, sections) = (&remaps[at / BLOCK], &blocks[at / BLOCK].objects[at % BLOCK]);
+            let remap = |out: OutputSectionId| block[sections[out.index()] as usize];
+            pl.for_each_kept(|_, placement| placement.out = remap(placement.out));
             for (_, out, _) in &mut contributions {
-                *out = remap[out.index()];
+                *out = remap(*out);
             }
             (pl, contributions)
         })
@@ -364,6 +368,55 @@ pub fn discover<'a>(
     let contributions = bald_parallel_write::par_flatten(par, contributions);
 
     Discovered { outsecs, out_index, placements, contributions, long_names }
+}
+
+/// What an object's contributions gave: its output sections, their names,
+/// its placements, contributions and sort keys, and its delay-load families.
+type Object<'a, C> = (Vec<OutSec>, Vec<(&'a [u8], u32, &'a [u8])>, Placements, C, Vec<Vec<u8>>);
+
+const BLOCK: usize = 128;
+
+/// One output section of a block of objects, by its name and characteristics.
+struct Local<'a> {
+    name: &'a [u8],
+    chars: u32,
+    /// The least name of an input section, which named `/MERGE` rules rank by.
+    input_name: &'a [u8],
+    /// Every contribution's characteristics, and their largest alignment.
+    all_chars: u32,
+    align: u64,
+}
+
+/// The output sections of a block of objects, in the order they first appear.
+struct Block<'a> {
+    sections: Vec<Local<'a>>,
+    /// Each object's sections' positions in `sections`.
+    objects: Vec<Vec<u32>>,
+}
+
+impl<'a> Block<'a> {
+    fn of<C>(objects: &[Object<'a, C>]) -> Self {
+        let mut sections: Vec<Local<'a>> = Vec::new();
+        let mut at = FxHashMap::default();
+        let objects = objects
+            .iter()
+            .map(|(outputs, names, ..)| {
+                let ids = outputs.iter().zip(names).map(|(output, &(name, chars, input_name))| {
+                    let id = *at.entry((name, chars)).or_insert_with(|| {
+                        sections.push(Local { name, chars, input_name, all_chars: 0, align: 0 });
+                        sections.len() as u32 - 1
+                    });
+                    let section = &mut sections[id as usize];
+                    section.input_name = section.input_name.min(input_name);
+                    section.all_chars |= output.chars;
+                    section.align = section.align.max(output.align);
+                    id
+                });
+                ids.collect()
+            })
+            .collect();
+        Self { sections, objects }
+    }
 }
 
 fn crtend(path: &str) -> bool {
