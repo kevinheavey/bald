@@ -36,8 +36,12 @@ pub fn blank(
         let left = |d: &&&bald_wasm_replace_state::Data| !d.local && !within(&taken, d.address);
         let mut names: HashSet<&str> = global.chain(room.iter().filter(left).map(|d| d.name.as_str())).collect();
         let mut held: HashSet<&str> = HashSet::new();
+        // The program has many names and few are sought: most are told apart without hashing them.
+        let shapes = names.iter().fold(0, |shapes, name| shapes | shape(name));
         for name in unchanged().flat_map(global_names) {
-            if let Some(name) = names.take(name) {
+            if shapes & shape(name) != 0
+                && let Some(name) = names.take(name)
+            {
                 held.insert(name);
             }
         }
@@ -51,10 +55,12 @@ pub fn blank(
         };
         let staying: HashSet<u32> = gone.iter().filter(stays).map(|f| f.body).collect();
         dead.extend(gone.iter().map(|f| f.body).filter(|body| !staying.contains(body)));
-        let mut busy: Vec<(u64, u64)> = state.strings.iter().map(|&(at, len)| (at, at.saturating_add(len))).collect();
+        let strings = state.strings.iter().map(|&(at, len)| (at, at.saturating_add(len)));
         let theirs = unchanged().flat_map(|o| &o.data);
         let named = room.iter().copied().filter(|d| left(&d) && held.contains(d.name.as_str()));
-        busy.extend(theirs.chain(named).map(|d| (d.address, d.address.saturating_add(d.size))));
+        let data = theirs.chain(named).map(|d| (d.address, d.address.saturating_add(d.size)));
+        // Only what may overlap the free parts, not all that the program has.
+        let mut busy: Vec<(u64, u64)> = strings.chain(data).filter(|&range| overlaps(&free, range)).collect();
         busy.sort_unstable();
         for (start, end) in without(free.into_iter(), &busy) {
             let len = (end - start) as usize;
@@ -89,6 +95,17 @@ fn global_names(object: &Object) -> impl Iterator<Item = &str> {
     let data = object.data.iter().filter(|d| !d.local).map(|d| d.name.as_str());
     let others = object.uses.iter().chain(&object.dead).chain(&object.bound).map(String::as_str);
     functions.chain(data).chain(others)
+}
+
+/// A bit for the length and the last byte of `name`: names with different ones differ.
+fn shape(name: &str) -> u64 {
+    1 << ((name.len() + 7 * usize::from(name.as_bytes().last().copied().unwrap_or(0))) % 64)
+}
+
+/// Whether one of the sorted, disjoint `ranges` overlaps `start..end`.
+fn overlaps(ranges: &[(u64, u64)], (start, end): (u64, u64)) -> bool {
+    let next = ranges.partition_point(|&(_, to)| to <= start);
+    ranges.get(next).is_some_and(|&(from, _)| from < end)
 }
 
 /// Whether a range of the sorted, disjoint `ranges` holds `at`.
@@ -157,4 +174,9 @@ fn free_ranges_leave_out_every_busy_byte() {
     );
     assert_eq!(without([(1, 3)].into_iter(), &[]), [(1, 3)]);
     assert!(within(&[(2, 4), (8, 9)], 3) && !within(&[(2, 4), (8, 9)], 4) && !within(&[], 0));
+    let free = [(2, 4), (8, 9)];
+    for (range, expected) in [((0, 2), false), ((0, 3), true), ((3, 20), true), ((4, 8), false), ((9, 12), false)] {
+        assert_eq!(overlaps(&free, range), expected, "{range:?}");
+    }
+    assert!(!overlaps(&[], (0, 9)));
 }
