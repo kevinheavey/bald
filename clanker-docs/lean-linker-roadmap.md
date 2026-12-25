@@ -777,9 +777,11 @@ has to prove. If the collector lost a record, the theorem would not show it:
   because the reference refuses overlaps within an input section.
 - `Writer`: the writer changes the image only through slices of its two sections. It succeeds exactly if all distances
   of 32 bits fit, and both ends of each lie in the program. `FrameJoined.joined` proves this, `Records` and `Stored` for a link with an
-  index and at least one live function. It assumes that the stages call `collect_with_policy` and `write_eh_frame` as `Shipped`
-  says, that layout passes the collector's records on (`Passed`), and what both read from the input files (`Read`, `Serves`).
-  Links without an index or without a live function have no theorem yet.
+  index and at least one live function, `FrameHeadless.joined` proves `Writer` for one without an index, such as the one of `gcc -static`,
+  and `FrameBare.writer` for one that has nothing to write. They assume that the stages call `collect_with_policy` and `write_eh_frame` as
+  `Shipped` says, that layout passes the collector's records on (`Passed`), and what both read from the input files (`Read`, `Serves`).
+  Left are inputs in ordinary mode, whose records the reference does not read: `FrameHeadless.writer` takes their
+  records as given (`InCode`). An index in that mode has no theorem yet.
 - `none`: if no function is live, the index is empty or missing, as the reference allows.
 
 These say more about single steps:
@@ -788,7 +790,7 @@ These say more about single steps:
   [FrameCollected](../verification/aeneas/FrameCollected.lean)). Then `collect_with_policy` is proved to return the reference's live
   records.
 - `FrameStored.stored` follows `write_eh_frame` to the bytes of the file, on any number of threads and without an incremental
-  link. It takes from the layout that both sections have room in the file and don't overlap (`Link`). Bald reserves four bytes
+  link. It takes from the layout that both sections have room in the file and don't overlap (`Settled`). Bald reserves four bytes
   for the terminator and never writes it, so the section has to hold zeros before (`Fresh` in
   [BaldStageOutput](../verification/aeneas/BaldStageOutput.lean)). `BaldJoin` proves that it does. Each translation has its own copy of the functions it calls, so `Same` says that
   the copies of `write_records` and `bald_eh_frame_hdr::write` do the same.
@@ -1307,7 +1309,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | 85 | Addresses, segments and symbol values | [Proved](aeneas.md): the LOADs and addresses of a default layout (`bald-layout-segments`, `bald-layout-builtin-step::plain`), also in the terms of `Addressed` (`LoadStage`); the values of symbols in copied and merged sections (`bald-layout-assign-symbols`), and of each kind of global (`bald-layout-assign-values`); the thread-local block (`TlsStage`). Left: the [open parts](#open-parts-of-stream-85) |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
 | 87 | Relocated section contents | **Finished.** [The theorem](link-reference.md#relocated-contents) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is in the assumption about the writer, since `run_fresh` and `JobWriter::run` write through raw pointers |
-| 88 | Unwind records and `.eh_frame_hdr` | `UnwindClaim` is proved from `Supplied` ([theorem](aeneas.md#small-crates-from-one-catalog)). For links with an index, `Records`, `Stored` and `Writer` are proved from what the stages read and how they call each other (`FrameJoined.joined`). Left: [assumptions about Bald's own code](#stream-10-rust-equivalence), first `Writer` for links without an index, then `sizes` |
+| 88 | Unwind records and `.eh_frame_hdr` | `UnwindClaim` is proved from `Supplied` ([theorem](aeneas.md#small-crates-from-one-catalog)). `Records`, `Stored` and `Writer` are proved from what the stages read and how they call each other (`FrameJoined`, `FrameHeadless`, `FrameBare`). Left: [assumptions about Bald's own code](#stream-10-rust-equivalence), first `sizes` and links in ordinary mode |
 | 89 | Headers, symbol tables and the written file | **Finished.** [The theorem](aeneas.md#headers-of-an-ordinary-elf-file) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is `HeaderStage.leaves`: these writers change only `headerZone` and the end of the file |
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |
 

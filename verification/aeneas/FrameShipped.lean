@@ -81,10 +81,9 @@ variable {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d : Dema
   {sizes : List Nat} {o : Sections} {a : Addresses} {t : Target} {g : Plan}
 
 /-- Each function lies in a part of the program, below 2^63. -/
-theorem functions {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x : Audit.Input} (runtime : t.runtime = some x)
+theorem functions {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x : Audit.Input} (job : t.job = x.job) (code : Audit.InCode x)
     (solid : ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code) (u) (hu : u ∈ x.records) :
     FrameLoaded.Within a t g (Audit.placed (g.layout a t) u).span.start ∧ (Audit.placed (g.layout a t) u).span.start < 2^63 := by
-  obtain ⟨job,code,_⟩ := FrameApart.linked placed.understood.asks placed.linked runtime placed.planned.knows.selects
   have addressed := placed.addressed
   have merged := placed.planned.merged
   have arranged := placed.planned.arranged
@@ -95,7 +94,10 @@ theorem functions {xs} (placed : Placed s files args d xs raw m p sizes o a t g)
   have here : (Audit.placed (g.layout a t) u).span.start = (LinkPlan.atId (g.layout a t) z.block.id).address+u.addend := by
     simp only [Audit.placed,own,id]
   refine ⟨.part (p := z) ?_ (by omega) (by omega),?_⟩
-  · unfold Plan.whole; rw [runtime]; exact mine
+  · unfold Plan.whole
+    split
+    · exact mz
+    · exact mine
   · obtain ⟨v,hv,inside,_⟩ := (fits arranged merged mine).inside
     rw [here,at_]
     unfold Plan.base
@@ -134,7 +136,7 @@ theorem writer {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x
     exact ⟨by omega,fun u lo hi => .load hm (by omega) (by omega)⟩
   obtain ⟨lowO,inO⟩ := section_ fr (by simp)
   obtain ⟨lowE,inE⟩ := section_ hd (by simp)
-  have function_ := functions placed runtime solid
+  have function_ := functions placed job code solid
   have rows (r) (hr : r ∈ pieceRows fr.addr.val (spots 0 ps)) : (∃ u ∈ x.records, r.span = (Audit.placed (g.layout a t) u).span) ∧
       fr.addr.val ≤ r.fde ∧ r.fde+8 ≤ fr.addr.val+fr.size.val := by
     refine ⟨?_,?_⟩
@@ -227,7 +229,6 @@ structure Collected (x : Audit.Input) (l : LinkPlan.Layout) (layout : bald_outpu
   carried : c.layout.eh.frags.val = fs.map FrameServed.frag
   serves : ∀ p ∈ parts, ∃ s, s.id = FrameServed.ident (id p) ∧ FrameServed.Serves c link (fun code => x.job.parts.any fun p => p.block.id == code) l p s
   sum : layout.eh.size.val = ((FrameRecords.pieces l x.records).map Piece.size).sum+4
-  count : layout.eh.fde_count.val = x.records.length
   small : layout.eh.size.val < 2^32-16
 
 /-- **`Writer` for one link, from what the collector returned.** -/
@@ -236,12 +237,13 @@ theorem collected {xs} (placed : Placed s files args d xs raw m p sizes o a t g)
     (loaded : fr.flags.val &&& 2 ≠ 0 ∧ hd.flags.val &&& 2 ≠ 0) (solid : ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code)
     {par cache preserve inputs layout osec hdr} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
     (ship : Shipped (σ := σ) s p o a fr hd par cache preserve inputs layout osec hdr c)
-    {link parts id fs} (got : Collected x (g.layout a t) layout c link parts id fs) : Nonempty (FrameClaims.Writer s d p o a t g) := by
+    {link parts id fs} (got : Collected x (g.layout a t) layout c link parts id fs) (count : layout.eh.fde_count.val = x.records.length) : Nonempty (FrameClaims.Writer s d p o a t g) := by
   obtain ⟨mode,ready⟩ : d.mode = .runtime ∧ Audit.prepare d.request = .ok x := by
     cases placed.planned.knows.selects with
     | ordinary => cases runtime
     | runtime mode ready => cases runtime; exact ⟨mode,ready⟩
-  have low := fun u hu => (functions placed runtime solid u hu).2
+  obtain ⟨job,code,_⟩ := FrameApart.linked placed.understood.asks placed.linked runtime placed.planned.knows.selects
+  have low := fun u hu => (functions placed job code solid u hu).2
   obtain ⟨settled,room⟩ : (∃ out : Image, Settled par cache out inputs layout osec hdr c) ∧ layout.eh.size.val ≤ osec.size.val := by
     obtain ⟨out,isOut,_⟩ := ship.calls ⟨Array.replicate a.finish 0⟩ (by simp [ByteArray.size])
     have settled := ship.settled out (by rw [← isOut.1]; simp [ByteArray.size])
@@ -250,7 +252,7 @@ theorem collected {xs} (placed : Placed s files args d xs raw m p sizes o a t g)
   have small := got.small
   have sum := got.sum
   have recs := FrameRecords.records (l := g.layout a t) ready some_ (fun u hu => by have := low u hu; omega) loaded (o := fr) (by rw [ship.records.2.2]; omega) (by omega)
-    (e := hd) (by rw [ship.index.2.2,got.count]; omega)
+    (e := hd) (by rw [ship.index.2.2,count]; omega)
   have high : fr.addr.val+fr.size.val < 2^47 := by
     obtain ⟨bits,_,h,hm,cs⟩ := framed.kinds fr (by simp)
     have up := (cs.stored bits).1
@@ -266,7 +268,7 @@ theorem collected {xs} (placed : Placed s files args d xs raw m p sizes o a t g)
   have rows := congrArg List.length (FrameImage.owned_spans osec.addr.val (FrameRecords.pieces (g.layout a t) x.records) 0)
   have same := recs.same.length_eq
   simp only [List.length_map] at rows same
-  rw [got.count]; omega
+  rw [count]; omega
 
 #print axioms two
 #print axioms functions
