@@ -9,6 +9,8 @@ rust-version.workspace = true
 
 [dependencies]
 bald-cache-codec.workspace = true
+bald-pe-incr-model.workspace = true
+bald-pe-incr-refs.workspace = true
 bald-pe-write-plan.workspace = true
 
 [lints]

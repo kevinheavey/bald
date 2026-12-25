@@ -217,6 +217,23 @@ fn state_round_trips() {
 }
 
 #[test]
+fn a_streamed_state_is_the_encoded_one() {
+    let mut state = fixture();
+    for size in [0, 3 << 20] {
+        state.objects[0].detail.as_mut().unwrap().pdb_state = vec![7; size];
+        let (mut streamed, mut pieces) = (Vec::new(), 0);
+        let write = |piece: &[u8]| {
+            streamed.extend_from_slice(piece);
+            pieces += 1;
+            Ok(())
+        };
+        state.stream(write).unwrap();
+        assert!(streamed == state.encode());
+        assert_eq!(pieces > 4, size != 0);
+    }
+}
+
+#[test]
 fn root_updates_without_an_owning_directory_are_rejected() {
     use bald_pe_incr_roots::{Action, Root, Roots};
     for update in 0..3 {

@@ -30,6 +30,19 @@ pub fn blob_check(bytes: &[u8]) -> u32 {
     fold(twox_hash::XxHash3_128::oneshot(bytes))
 }
 
+/// [`blob_check`] of a region given piece by piece.
+#[derive(Default)]
+pub struct BlobCheck(twox_hash::XxHash3_128);
+
+impl BlobCheck {
+    pub fn write(&mut self, piece: &[u8]) {
+        self.0.write(piece);
+    }
+    pub fn finish(self) -> u32 {
+        fold(self.0.finish_128())
+    }
+}
+
 /// A nonzero content identity and the existing wire checksum from one hash pass.
 pub fn blob_identity(bytes: &[u8]) -> (std::num::NonZeroU128, u32) {
     let hash = twox_hash::XxHash3_128::oneshot(bytes);

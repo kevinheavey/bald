@@ -924,8 +924,8 @@ pub fn finish<'link>(
             let root = bald_input_cache_format::CodeRoot::pe_generation(generation);
             context.cache_recorder().record_code_root(root);
         }
-        let saved = state.as_ref().map(|s| {
-            relink_files::save_state(context, &s.bytes, s.uses.as_ref().map(|t| t.as_wire()), patch.as_deref())
+        let saved = state.map(|s| {
+            relink_files::save_state(context, s.bytes, s.uses.as_ref().map(|t| t.as_wire()), patch.as_deref())
         });
         if let (Some(bytes), None | Some(Ok(false) | Err(_))) = (&patch, saved) {
             relink_files::save_patch(context, bytes);

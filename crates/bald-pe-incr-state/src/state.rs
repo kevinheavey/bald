@@ -11,8 +11,8 @@ use bald_pe_incr_memo::Memo;
 use bald_pe_incr_model::{FIXED_RUN, ObjectDetail, ObjectState, OutputState, Pinned, Resolved, SectionState};
 use bald_pe_incr_names::dynamic::{Added, Binding, put_names, read_names};
 use bald_pe_incr_state_codec::{
-    put_binding_root, put_exporters, put_importable, put_indexes, read_binding_root, read_exporters, read_importable,
-    read_indexes,
+    put_binding_root, put_exporters, put_importable, put_indexes, put_object, read_binding_root, read_exporters,
+    read_importable, read_indexes,
 };
 
 /// Key in `State::referenced` marking an object placed by a patch.
@@ -453,6 +453,32 @@ impl<'proof> State<'proof> {
 
     /// The whole state, as a full link records it.
     pub fn encode(&self) -> Vec<u8> {
+        let [head, fixed] = self.encode_fixed();
+        let parts = [&head, self.names.bytes(), &fixed];
+        let len = parts.iter().map(|part| part.len()).sum::<usize>();
+        let mut out = Vec::with_capacity(len + bald_pe_incr_model::tail_hint(&self.objects));
+        parts.iter().for_each(|part| out.extend_from_slice(part));
+        let Ok(()) = self.write_rest(&mut out, |_| Ok::<_, std::convert::Infallible>(()));
+        out
+    }
+
+    /// Give `write` what `encode` returns, piece by piece.
+    pub fn stream(&self, mut write: impl FnMut(&[u8]) -> std::io::Result<()>) -> std::io::Result<()> {
+        const PIECE: usize = 1 << 20;
+        let [head, fixed] = self.encode_fixed();
+        [&head, self.names.bytes(), &fixed].into_iter().try_for_each(&mut write)?;
+        let mut out = Vec::with_capacity(2 * PIECE);
+        self.write_rest(&mut out, |out| {
+            if out.len() < PIECE {
+                return Ok(());
+            }
+            write(out).map(|()| out.clear())
+        })?;
+        write(&out)
+    }
+
+    /// What patches do not change: all before the names, and all after them.
+    fn encode_fixed(&self) -> [Vec<u8>; 2] {
         let ordered = self.roots.as_ref().is_some_and(|r| r.selection_order.is_some());
         let mut fixed = if ordered && self.pseudo.is_some() {
             bald_pe_incr_container::ORDERED_PSEUDO_STATE_MAGIC
@@ -468,7 +494,8 @@ impl<'proof> State<'proof> {
         fixed.extend_from_slice(&self.generation.0);
         blob(&mut fixed, &self.overflow_users);
         blob(&mut fixed, bald_pe_incr_symbol_policy::split_labels(&self.symtab_policy).0);
-        self.names.encode(&mut fixed);
+        put(&mut fixed, self.names.len());
+        let mut head = std::mem::take(&mut fixed);
         put(&mut fixed, usize::from(self.roots.is_some()));
         if let Some(roots) = &self.roots {
             roots.encode(&mut fixed);
@@ -533,11 +560,9 @@ impl<'proof> State<'proof> {
                 blob(&mut fixed, value);
             }
         }
-        let prefix = (fixed.len() - 16) as u64;
-        Le::put_at::<u64>(&mut fixed, 8, prefix);
-        fixed.reserve(bald_pe_incr_model::tail_hint(&self.objects).min(fixed.capacity()));
-        self.write_rest(&mut fixed);
-        fixed
+        let prefix = (head.len() + self.names.bytes().len() + fixed.len() - 16) as u64;
+        Le::put_at::<u64>(&mut head, 8, prefix);
+        [head, fixed]
     }
 
     /// What a patch rewrites, and where it starts in the encoded state: all
@@ -553,11 +578,12 @@ impl<'proof> State<'proof> {
         } else {
             bald_pe_incr_refs::policy::tail_capacity(self.rest_capacity)
         });
-        self.write_rest(&mut out);
+        let Ok(()) = self.write_rest(&mut out, |_| Ok::<_, std::convert::Infallible>(()));
         out
     }
 
-    fn write_rest(&self, out: &mut Vec<u8>) {
+    /// Write the tail, calling `flush` between its objects.
+    fn write_rest<E>(&self, out: &mut Vec<u8>, mut flush: impl FnMut(&mut Vec<u8>) -> Result<(), E>) -> Result<(), E> {
         put(out, usize::from(self.machine));
         put(out, self.image_base as usize);
         out.extend_from_slice(&self.image_hash);
@@ -596,44 +622,8 @@ impl<'proof> State<'proof> {
         put_indexes(out, self.updated_indexes.iter().map(|&at| &self.indexes[at]));
         put(out, self.objects.len());
         for object in &self.objects {
-            blob(out, object.name.as_bytes());
-            out.extend_from_slice(&object.digest);
-            out.extend_from_slice(&object.invariants.to_le_bytes());
-            out.extend_from_slice(&object.discarded_comdats.to_le_bytes());
-            out.extend_from_slice(&object.contents_comdats.to_le_bytes());
-            put(
-                out,
-                usize::from(object.has_directives)
-                    | (usize::from(object.private_weak) << 1)
-                    | ((object.origin as usize) << 2)
-                    | (usize::from(object.no_pdb_module) << 4),
-            );
-            bald_pe_incr_refs::policy::write_flags(out, &object.section_flags);
-            let Some(detail) = &object.detail else {
-                put(out, 0);
-                put(out, object.ranges.len());
-                for &(o, off, len) in &object.ranges {
-                    put(out, o as usize);
-                    put(out, off as usize);
-                    put(out, len as usize);
-                }
-                continue;
-            };
-            put(out, 1);
-            put(out, detail.sections.len());
-            for s in &detail.sections {
-                blob(out, &s.key);
-                for n in [s.out as u64, s.off, s.len, s.capacity] {
-                    put(out, n as usize);
-                }
-            }
-            put(out, detail.pinned.len());
-            for p in &detail.pinned {
-                out.extend_from_slice(&p.key.to_le_bytes());
-                put(out, p.rva as usize);
-                put(out, p.thunk_room as usize);
-            }
-            blob(out, &detail.pdb_state);
+            put_object(out, object);
+            flush(out)?;
         }
         match self.pdata {
             Some((out_index, used)) => {
@@ -672,6 +662,7 @@ impl<'proof> State<'proof> {
         }
         bald_pe_guid::codec::write_current(out, self.guid_imports_updated, self.guid_imports.as_deref());
         put_binding_root(out, self.binding_root);
+        Ok(())
     }
 
     pub fn decode(bytes: &'proof [u8]) -> Option<Self> {

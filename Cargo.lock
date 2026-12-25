@@ -20522,6 +20522,7 @@ dependencies = [
  "bald-pe-incr-container",
  "bald-pe-relink-artifact",
  "bald-pe-relink-warnings",
+ "bald-pe-write-plan",
  "rustc-hash",
 ]
 
@@ -21302,6 +21303,8 @@ name = "bald-pe-incr-state-codec"
 version = "7.0.0"
 dependencies = [
  "bald-cache-codec",
+ "bald-pe-incr-model",
+ "bald-pe-incr-refs",
  "bald-pe-write-plan",
 ]
 
@@ -21539,9 +21542,13 @@ version = "2.0.0"
 dependencies = [
  "bald-cache-codec",
  "bald-coff",
+ "bald-coff-types",
  "bald-pdb-model",
+ "bald-pe-comdat",
  "bald-pe-incremental-debug",
+ "bald-pe-relocation-routing",
  "bald-pe-write-plan",
+ "bald-pe-write-prepare",
  "twox-hash",
 ]
 
@@ -22830,6 +22837,7 @@ dependencies = [
  "bald-par",
  "bald-pdb-model",
  "bald-pe-image-layout",
+ "bald-pe-incr-model",
  "bald-pe-incr-pseudo-record",
  "bald-pe-incr-record",
  "bald-pe-incr-record-types",

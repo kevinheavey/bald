@@ -792,7 +792,7 @@ fn exception_records(name: &[u8]) -> bool {
 
 fn detail(par: &bald_par::Par, inputs: &Inputs<'_, '_>, oi: usize, object: &CoffObject<'_>) -> ObjectDetail {
     let p = inputs.prepared;
-    let keys = bald_pe_incr_model::keys::section_keys(par, object, &p.comdats[oi]);
+    let mut keys = bald_pe_incr_model::keys::section_keys(par, object, &p.comdats[oi]);
     let mut sections = Vec::new();
     for (si, placement) in p.placements[oi].iter().enumerate() {
         if placement.dropped() || placement.folded || exception_records(object.section_name_at(si)) {
@@ -800,7 +800,7 @@ fn detail(par: &bald_par::Par, inputs: &Inputs<'_, '_>, oi: usize, object: &Coff
         }
         let header = &object.sections[si];
         sections.push(SectionState {
-            key: keys[si].clone(),
+            key: std::mem::take(&mut keys[si]),
             out: u32::try_from(placement.out.index()).unwrap_or(u32::MAX),
             off: placement.off,
             len: u64::from(header.size_of_raw_data),
