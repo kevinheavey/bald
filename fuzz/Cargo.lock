@@ -5020,7 +5020,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pool-policy"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "bald-env",
 ]
