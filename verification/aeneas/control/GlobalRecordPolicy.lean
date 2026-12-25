@@ -41,7 +41,7 @@ def projectPolicy : Option Policy := do
   guard (request data_fn_assign data_fn_prepare && tests data_fn_assign && source g)
   guard (directCall g && generalCall g && quietCall g)
   guard (direct fn_fast data_fn_fast && general data_fn_general && quiet data_fn_quiet)
-  return ⟨← prep bool_fn_prepare "_618",← prep bool_fn_prepare "_620",← relaxing g,← plain g,← fast g,
+  return ⟨← prep bool_fn_prepare "_623",← prep bool_fn_prepare "_625",← relaxing g,← plain g,← fast g,
     ← dispatch g false true false,← dispatch g true false false,← dispatch g false false true,
     ← threshold data_fn_limit data_fn_large,← sizes g⟩
 

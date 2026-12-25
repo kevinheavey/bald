@@ -253,19 +253,23 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     // them. Empty .data/.bss still mark the writable cursor: a startup
     // clearing [_edata, _end) must not start inside the read-only segment.
     // A `.tbss` takes no room in the image.
-    let image: Vec<&OutputSection> = order
-        .iter()
-        .map(|section| &outsecs[*section])
-        .filter(|s| {
-            s.flags & SHF_ALLOC != 0
-                // Retained empty descriptions, including assignment-only
-                // markers after BSS, establish LLD's image cursor too.
-                && (s.size != 0 || lld && s.script_index().is_some())
-                && !(s.flags & SHF_TLS != 0 && s.is_nobits())
-                && (lld || s.rank != 99)
-                && !(!lld && script.is_some_and(|script| script.default_precedes) && s.script_index().is_some())
-        })
-        .collect();
+    let image: Vec<&OutputSection> = if !lld && script.is_none() {
+        edges::image(outsecs, order)
+    } else {
+        order
+            .iter()
+            .map(|section| &outsecs[*section])
+            .filter(|s| {
+                s.flags & SHF_ALLOC != 0
+                    // Retained empty descriptions, including assignment-only
+                    // markers after BSS, establish LLD's image cursor too.
+                    && (s.size != 0 || lld && s.script_index().is_some())
+                    && !(s.flags & SHF_TLS != 0 && s.is_nobits())
+                    && (lld || s.rank != 99)
+                    && !(!lld && script.is_some_and(|script| script.default_precedes) && s.script_index().is_some())
+            })
+            .collect()
+    };
     let end_of = |s: &&OutputSection| s.addr + s.size;
     let mut image_end = image.last().map_or(vaddr, end_of);
     // The last initialized section, ahead of the trailing NOBITS run.

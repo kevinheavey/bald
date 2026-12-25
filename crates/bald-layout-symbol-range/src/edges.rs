@@ -1,10 +1,29 @@
 //! The sections that end the code and the initialized data of an image, for names such as `etext` and `_edata`.
 use bald_arithmetic::align_up_pow2;
-use bald_elf_types::{Arch, SHF_EXECINSTR, SHF_WRITE};
-use bald_layout_merge_types::OutputSection;
+use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE};
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
 
 /// Large sections of x86-64, which follow the ordinary data and BSS.
 const LARGE: u64 = 1 << 28;
+
+/// The rank of a section that an option puts at an address of its own, which no name of the image follows.
+const ELSEWHERE: u16 = 99;
+
+/// The sections with memory of their own in the image of a link in GNU mode without a script, in their order.
+/// A `.tbss` takes no room in the image.
+pub fn image<'a>(outsecs: &'a [OutputSection], order: &[OutputSectionId]) -> Vec<&'a OutputSection> {
+    let mut image = Vec::new();
+    let mut index = 0;
+    while index < order.len() {
+        let section = &outsecs[order[index].index()];
+        let vacant = section.flags & SHF_TLS != 0 && section.is_nobits();
+        if section.flags & SHF_ALLOC != 0 && section.size != 0 && !vacant && section.rank != ELSEWHERE {
+            image.push(section);
+        }
+        index += 1;
+    }
+    image
+}
 
 /// The index of the section that ends the first run of code, as in GNU ld's script.
 #[inline]

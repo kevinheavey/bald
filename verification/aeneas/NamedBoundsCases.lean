@@ -55,6 +55,13 @@ def result (r : Result (Option Std.Usize)) : Option (Option Nat) :=
   | .ok r => some (r.map (·.val))
   | _ => none
 
+/-- The addresses of an image in the order 3, 2, 1, 0. The section at 16 is a `.tbss`, and the one at 32 takes no memory. -/
+def EdgeImage : Option (List Nat) :=
+  match (edges.image (image [(2#u64,1#u32,0#u64),(1027#u64,8#u32,16#u64),(0#u64,1#u32,32#u64),(3#u64,8#u32,48#u64)])
+      (Slice.from [3#u32,2#u32,1#u32,0#u32] (by scalar_tac))).match with
+  | .ok v => some (v.val.map (·.addr.val))
+  | _ => none
+
 /-- The first run of code ends at 2. More code follows at 4. -/
 def EdgeCode : Option (Option Nat) :=
   result (edges.last_code (image [(2#u64,1#u32,0#u64),(6#u64,1#u32,16#u64),(6#u64,1#u32,32#u64),(2#u64,1#u32,48#u64),(6#u64,1#u32,64#u64)]))
