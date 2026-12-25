@@ -228,8 +228,8 @@ structure Kept (b : Bald σ) (layout : bald_args_elf.LayoutArgs) (link : bald_ar
   aliases : dynamic.defsym_aliases = b.dynamic.args.defsym_aliases
 
 /-- What `finish_parse` in `bald-args` gives to `build_elf_args`, and the options that it keeps for all formats. GNU ld adds the entry point to
-the undefined names (`more`). `values` holds unless two `--defsym` define one name: these become assignments of a script. `finish_parse` is not
-translated, so this is an assumption about it. `CommandSettle.settled` is about `defsyms` and `dynamic_list_explicit`. -/
+the undefined names (`more`). `values` holds if each `--defsym` gives a number: with others, they can become assignments of a script.
+`CommandEnd.finished` proves it for commands without a script. `CommandSettle.settled` is about `defsyms` and `dynamic_list_explicit`. -/
 structure Passed (b : Bald σ) (s : bald_args_build_elf.ElfBuildStates (σ := σ)) (a : bald_args_common.CommonArgs)
     (kind : bald_args_elf.OutputKind) (left data : Bool) (more : List bald_script_name.Name) : Prop where
   lld : s.lld = false

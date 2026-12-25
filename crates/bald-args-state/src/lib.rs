@@ -293,21 +293,6 @@ pub enum DefsymKind {
 }
 
 impl ParseState<'_> {
-    pub fn finish_map_file(&mut self) {
-        if !self.common.mode.lld()
-            && !self.macho.ld64_syntax
-            && let Some(path) = &mut self.common.args.map_file
-        {
-            *path = bald_args_gnu_defaults::map_path(path, &self.common.args.output);
-            if !path.is_dir() {
-                return;
-            }
-            let mut name = self.common.args.output.file_name().unwrap_or_default().to_os_string();
-            name.push(".map");
-            path.push(name);
-        }
-    }
-
     /// Select ld.lld defaults and its -L directories collected before -T scripts.
     pub fn set_lld(&mut self, lld: bool, lib_dirs: Vec<PathBuf>) {
         self.common.mode = bald_args_output_mode::OutputMode::new(lld);

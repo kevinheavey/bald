@@ -83,7 +83,7 @@ pub fn resolve(state: &ParseState<'_>, gnu_pe: bool) -> anyhow::Result<bald_args
 }
 
 #[cold]
-fn error(state: &ParseState<'_>, gnu_pe: bool, linking: bool, original: &'static str) -> anyhow::Error {
+pub fn error(state: &ParseState<'_>, gnu_pe: bool, linking: bool, original: &'static str) -> anyhow::Error {
     if !super::is_elf_lld(state, gnu_pe) {
         return anyhow::Error::msg(original);
     }
