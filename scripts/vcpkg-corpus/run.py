@@ -392,7 +392,10 @@ class Build:
             listed = [self.work / mode / "installed" / f for f in self.files(mode, name)]
             for tool in sorted(p for p in listed if p.suffix.lower() == ".exe" and "debug" not in p.parts):
                 for flag in ("--version", "--help"):
-                    code, out = run([tool, flag], scratch, 20, env)
+                    try:
+                        code, out = run([tool, flag], scratch, 20, env)
+                    except OSError as error:  # A tool for another machine (mimalloc's minject-arm64.exe).
+                        code, out = error.winerror, "Windows does not start it"
                     # GLib's messages name the process and the time.
                     out = re.sub(r"\.exe:\d+\)|\b\d\d:\d\d:\d\d\.\d+", "*", out.replace(str(self.work / mode), "TOP"))
                     rows[f"{tool.name} {flag}"] = [code, out]
