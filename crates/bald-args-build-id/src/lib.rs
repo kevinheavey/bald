@@ -25,17 +25,26 @@ pub enum Selection {
     #[default]
     Disabled,
     Selected(BuildId),
+    /// `uuid`. `resolve` draws the bytes.
+    Random,
     IgnoredStyle,
     Invalid(StyleError),
 }
 
-/// The styles that both GNU ld and LLD know, except those that depend on more than the name.
-pub fn styled(style: &str) -> Option<Option<BuildIdHash>> {
+/// A style that both GNU ld and LLD know by its name.
+pub enum Style {
+    Off,
+    Random,
+    Hash(BuildIdHash),
+}
+
+pub fn styled(style: &str) -> Option<Style> {
     Some(match style {
-        "none" => None,
-        "sha1" | "tree" => Some(BuildIdHash::Sha1),
-        "md5" => Some(BuildIdHash::Md5),
-        "fast" => Some(BuildIdHash::Fast),
+        "none" => Style::Off,
+        "uuid" => Style::Random,
+        "sha1" | "tree" => Style::Hash(BuildIdHash::Sha1),
+        "md5" => Style::Hash(BuildIdHash::Md5),
+        "fast" => Style::Hash(BuildIdHash::Fast),
         _ => return None,
     })
 }
@@ -63,6 +72,11 @@ impl Selection {
         match self {
             Self::Disabled | Self::IgnoredStyle => Ok(None),
             Self::Selected(id) => Ok(Some(id)),
+            Self::Random => {
+                let mut bytes = Box::new([0; 16]);
+                getrandom::fill(&mut bytes[..]).map_err(StyleError::Entropy)?;
+                Ok(Some(BuildId::Uuid(bytes)))
+            }
             Self::Invalid(error) => Err(error),
         }
     }
@@ -79,11 +93,7 @@ fn parse_build_id(style: &str, lld: bool) -> Result<Selection, StyleError> {
     }
     let hash = match style {
         "none" => return Ok(Selection::Disabled),
-        "uuid" => {
-            let mut bytes = Box::new([0; 16]);
-            getrandom::fill(&mut bytes[..]).map_err(StyleError::Entropy)?;
-            return Ok(Selection::Selected(BuildId::Uuid(bytes)));
-        }
+        "uuid" => return Ok(Selection::Random),
         "md5" => BuildIdHash::Md5,
         // GNU's `xx` is a 128-bit XXH3 of the output; any 16-byte digest of
         // Bald's (different) output serves, so it takes MD5's.

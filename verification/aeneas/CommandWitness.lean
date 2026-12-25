@@ -97,9 +97,8 @@ theorem hypotheses : ∃ own f, Settings.Asked disk command own f ∧ BaldStage.
     · cases found
   · intro words e
     cases expands.symm.trans e
-    exact ⟨by simp only [command]; scalar_tac,fun w m => by
-      have : w.utf8ByteSize ≤ 16 := by revert w; decide +kernel
-      scalar_tac⟩
+    have all : (command.map fun w => 2 + w.utf8ByteSize).sum ≤ 2^16 := by decide +kernel
+    exact ⟨by simp only [command]; scalar_tac,all.trans (by scalar_tac)⟩
   · intro j other
     obtain ⟨_,_,_,again,_,_,_,_⟩ := other
     cases read.symm.trans again
