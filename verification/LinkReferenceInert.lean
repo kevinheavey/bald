@@ -16,9 +16,7 @@ def inert : List String := [
    "ignore-data-address-equality", "gdb-index",
    "debug-names",
    -- Checks and messages. Problems in the input are errors here in any case.
-   "no-warn-mismatch", "no-warn-search-mismatch", "warn-search-mismatch", "warn-execstack",
-   "no-warn-execstack", "warn-execstack-objects", "no-error-execstack", "warn-rwx-segments",
-   "no-warn-rwx-segments", "no-error-rwx-segments", "warn-common", "no-warn-common", "warn-once",
+   "no-warn-mismatch", "no-warn-search-mismatch", "warn-search-mismatch", "warn-common", "no-warn-common", "warn-once",
    "warn-constructors", "no-warn-constructors", "warn-multiple-gp", "warn-alternate-em", "warn-section-align",
    "warn-shared-textrel", "no-warn-shared-textrel", "warn-textrel", "no-warn-textrel", "warn-ifunc-textrel",
    "no-warn-ifunc-textrel", "warn-backrefs", "no-warn-backrefs", "warn-symbol-ordering",
@@ -27,7 +25,7 @@ def inert : List String := [
    "detect-odr-violations", "no-detect-odr-violations", "accept-unknown-input-arch",
    "no-accept-unknown-input-arch", "disable-multiple-abs-defs", "check-uleb128", "no-check-uleb128",
    "demangle", "no-demangle", "color-diagnostics", "no-color-diagnostics", "vs-diagnostics", "no-cref",
-   "no-print-gc-sections", "no-print-map-discarded", "no-print-map-locals", "stats", "perf", "verbose", "v", "V", "g",
+   "no-print-map-discarded", "no-print-map-locals", "stats", "perf", "verbose", "v", "V", "g",
    "enable-non-contiguous-regions-warnings",
    -- How the linker runs.
    "threads", "no-threads", "fork", "no-fork", "detach", "no-detach", "quick-exit", "no-quick-exit",
