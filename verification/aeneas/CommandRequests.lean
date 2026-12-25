@@ -338,6 +338,7 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
     more old
     · rfl
     · intro no; cases no
+    · exact ⟨old.settled.1,old.settled.2.1,old.settled.2.2.1,rfl,old.settled.2.2.2.2⟩
   | FatalWarnings on =>
     refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
     more old
@@ -353,6 +354,7 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
       · exact old.definitions.trans (by simp [val,defining])
       · exact old.assigned.trans (by simp [numbers,val,defining])
       · rfl
+      · exact ⟨old.settled.1,old.settled.2.1,old.settled.2.2.1,old.settled.2.2.2.1,fun _ => rfl,old.settled.2.2.2.2.2⟩
     · grown r val
   | ListCppNew =>
     obtain ⟨v,pushed,val⟩ := push_ok b.dynamic.exports .CppNew fits
@@ -364,6 +366,7 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
       · simp only [val,List.flatMap_append,← old.versions]; simp [versioning,answered,State.listed,State.loading,State.link]
       · exact old.definitions.trans (by simp [val,defining])
       · exact old.assigned.trans (by simp [numbers,val,defining])
+      · exact ⟨old.settled.1,old.settled.2.1,old.settled.2.2.1,old.settled.2.2.2.1,fun _ => rfl,old.settled.2.2.2.2.2⟩
     · grown r val
   | ListCppTypeinfo =>
     obtain ⟨v,pushed,val⟩ := push_ok b.dynamic.exports .CppTypeinfo fits
@@ -375,6 +378,7 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
       · simp only [val,List.flatMap_append,← old.versions]; simp [versioning,answered,State.listed,State.loading,State.link]
       · exact old.definitions.trans (by simp [val,defining])
       · exact old.assigned.trans (by simp [numbers,val,defining])
+      · exact ⟨old.settled.1,old.settled.2.1,old.settled.2.2.1,old.settled.2.2.2.1,fun _ => rfl,old.settled.2.2.2.2.2⟩
     · grown r val
   | KeepExported =>
     refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
@@ -384,15 +388,19 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
     exact ⟨_,_,_,_,_,_,rfl,settled% h (by simp only [answered,State.described,State.finishing,State.link,h.finish]; rfl) h.loader (kept% old),
       ⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
   | WholePages nmagic =>
-    have still (magic nmagic') : Carries s {b with layout := {b.layout with args := {b.layout.args with magic}, lld_nmagic := nmagic'}} ∧
-        Carries (s.packed .demand) {b with layout := {b.layout with args := {b.layout.args with magic}, lld_nmagic := nmagic'}} :=
-      ⟨carried% h h.switches (kept% old),carried% h h.switches (kept% old)⟩
+    have still (nmagic') : Carries s {b with layout := {b.layout with args := {b.layout.args with magic := .Normal}, lld_nmagic := nmagic'}} ∧
+        Carries (s.packed .demand) {b with layout := {b.layout with args := {b.layout.args with magic := .Normal}, lld_nmagic := nmagic'}} := by
+      constructor
+      all_goals
+        refine carried% h h.switches ?_
+        more old
+        exact ⟨fun _ => rfl,old.settled.2⟩
     cases nmagic
     all_goals
       refine ⟨_,_,_,_,_,_,rfl,?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
       rcases whole_pages _ s with e | e <;> rw [e]
-      · exact (still _ _).1
-      · exact (still _ _).2
+      · exact (still _).1
+      · exact (still _).2
   | Hint x =>
     obtain ⟨input,common,layout,link,optimization,made,same,room⟩ := set_hint x h
     exact ⟨_,_,_,_,_,_,go made rfl,same,room _ less⟩
@@ -673,6 +681,7 @@ theorem set_asked {w x : String} (m : w ∈ askers) {v : Str} (t : Text v x) (f 
       · simp only [val,List.flatMap_append,← old.versions]; simp [versioning,State.loading,State.link]
       · exact old.definitions.trans (by simp [val,defining])
       · exact old.assigned.trans (by simp [numbers,val,defining])
+      · exact ⟨old.settled.1,old.settled.2.1,old.settled.2.2.1,old.settled.2.2.2.1,fun _ => rfl,old.settled.2.2.2.2.2⟩
     · grown r val
   · cases e
     obtain ⟨v',pushed,val⟩ := push_ok b.dynamic.exports (.List ⟨x,alloc.vec.Vec.len b.input.lib_dirs⟩) fits.1

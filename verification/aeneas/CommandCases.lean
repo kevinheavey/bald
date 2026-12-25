@@ -127,6 +127,7 @@ def built (words : List Std.Str) (incremental : Bool) : Option (Parser × bald_a
   | .ok (p,.Ok a) => some (p,a)
   | _ => none
 
+def DataBound := (built [toStr "-Bsymbolic-functions"] false).map fun (_,a) => a.dynamic.dynamic_data
 def IndexRefused := (built [toStr "--no-eh-frame-hdr"] true).map fun (_,a) => (a.layout.gc_sections,a.layout.eh_frame_hdr)
 
 /-- Whether only archives are searched, for an output with a dynamic linker by default. -/

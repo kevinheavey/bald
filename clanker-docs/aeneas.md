@@ -3489,6 +3489,9 @@ do for a covered line.
   than 64 inside each other to the general parser. The reference refuses a link with more than 1000 scripts, so the claim does not depend on what Bald does beyond its limits.
   The Rust test `library_scripts` compares `bald-input-library-script`
   with the general parser on 400,000 texts, and the driver test compares random scripts with GNU ld and Bald.
+- [CommandHanded](../verification/aeneas/CommandHanded.lean): `handed` says what `build_elf_args` computes and what it only moves. So `LinkArgs`, read
+  with `told` as the example `show_options` reads them, ask for the same as the state of the parser (`told_same`). `Settled` has what no covered word
+  changes, such as the order of the sections. `Passed` is an assumption about the driver between the two functions.
 - [ScriptRanks](../verification/aeneas/ScriptRanks.lean) in the shared entry `input-rank`: `EntryRanks::next` gives the names in a script their
   ranks. Neighbours share a rank exactly if they are in one GROUP (`ranks_alike`), and a script inside a group passes
   its own rank on (`next_outer`). For the inputs of the command, `scan_ranks_count` in

@@ -48,7 +48,7 @@ theorem layout {l : bald_symbol_list.SymbolList}
     ∃ x, bald_args_state.ElfLayoutState.Insts.CoreDefaultDefault.default = ok x ∧
     x.args.gc_sections = false ∧ x.args.eh_frame_hdr = false ∧ x.static_mode = false ∧
     x.eh_frame_hdr_explicit = false ∧ x.build_id = .Disabled ∧ x.args.dynamic_linker_given = false ∧
-    x.args.print_icf_sections = false ∧ x.args.keep_unique.val = [] ∧ x.args.package_metadata = none ∧ x.args.hash_style = .Both ∧
+    x.args.print_icf_sections = false ∧ x.args.keep_unique.val = [] ∧ x.args.package_metadata = none ∧ x.args.magic = .Normal ∧ x.args.control.section_order.val = [] ∧ x.args.hash_style = .Both ∧
     x.args.compress_debug = .None := by
   have text : alloc.string.String.Insts.CoreConvertFromShared0Str.from (toStr "/lib64/ld-linux-x86-64.so.2") =
       ok "/lib64/ld-linux-x86-64.so.2" := by
@@ -75,7 +75,8 @@ theorem link : ∃ x, bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.defa
     x.args.sysroot = none ∧ x.args.fini = none ∧ x.args.ignore_unresolved.val = [] ∧ x.args.orphan_handling = .Place ∧
     x.unresolved_diagnostics.severity = .Error ∧ x.z.flags.cet.ibt = false ∧ x.z.flags.cet.shstk = false ∧
     x.z.flags.cet.retpoline_plt = false ∧ x.z.max_page_size = none ∧ x.z.flags.stack_size = none ∧
-    x.args.target_options.val = [] ∧ x.z.flags.symbols.dynamic_undefined_weak = none ∧ x.args.gc_keep_exported = false := by
+    x.args.target_options.val = [] ∧ x.z.flags.symbols.dynamic_undefined_weak = none ∧ x.args.gc_keep_exported = false ∧
+    x.z.flags.execstack_if_needed = false ∧ x.unresolved_diagnostics.keep_output = false := by
   simp [bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.default,bald_args_exports.Reports.Insts.CoreDefaultDefault.default,
     bald_args_elf.LinkingArgs.Insts.CoreDefaultDefault.default,
     bald_args_unresolved.DiagnosticPolicy.Insts.CoreDefaultDefault.default,
@@ -102,7 +103,8 @@ theorem dynamic : ∃ x, bald_args_state.ElfDynamicState.Insts.CoreDefaultDefaul
     x.args.undefined.val = [] ∧ x.args.legacy_rpath = false ∧ x.args.bsymbolic = .Off ∧
     x.args.no_undefined_version = false ∧ x.args.rpath_link.val = [] ∧ x.args.audit.val = [] ∧ x.args.depaudit.val = [] ∧
     x.args.filter.val = [] ∧ x.args.auxiliary.val = [] ∧ x.args.require_defined.val = [] ∧ x.args.wrap.val = [] ∧
-    x.exports.val = [] ∧ x.args.exclude_libs.val = [] ∧ x.args.dynamic_list_symbolic = false ∧ x.args.dynamic_data = false := by
+    x.exports.val = [] ∧ x.args.exclude_libs.val = [] ∧ x.args.dynamic_list_symbolic = false ∧ x.args.dynamic_data = false ∧
+    x.args.defsyms.val = [] ∧ x.args.defsym_aliases.val = [] := by
   simp [bald_args_state.ElfDynamicState.Insts.CoreDefaultDefault.default,
     bald_args_elf.DynamicArgs.Insts.CoreDefaultDefault.default,
     bald_args_elf.Bsymbolic.Insts.CoreDefaultDefault.default,core.default.DefaultBool.default,
