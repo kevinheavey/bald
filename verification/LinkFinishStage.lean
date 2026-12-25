@@ -4,6 +4,7 @@ import LinkEditArchive
 import LinkEditNames
 import LinkFinishMap
 import LinkMovedNames
+import LinkMovedRows
 
 /-! The two ends of the finishing stage: the edits of the inputs before a
 link, and the finished file after it. Both are functions of the files. -/
@@ -56,6 +57,7 @@ def Options.edited (o : Options) (marked : Bool) (b : ByteArray) (x : Object) : 
   let new ← LinkEdit.encode x
   let ok := if o.wrap.isEmpty then LinkReference.Edited.moved b new else LinkReference.Edited.movedNames o.wrap o.wrapOwn marked b new
   need ok (blame ok b new)
+  need (!o.wrap.isEmpty || LinkReference.Edited.keptRows b new) "the edit of an object changed a relocation"
   return some new
 
 /-- Edit an input without markers: the linker records the placement itself,

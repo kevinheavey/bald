@@ -345,6 +345,10 @@ versions were wrong, and the same cases can come up in the proofs:
   stay the same ones, in the same order and with their names, but a name without a version can get one, and a version can become the default (`Renames`). COMDAT groups keep their signatures and members too.
   [Followed](../verification/LinkFollowed.lean) adds, for links without `--wrap`, what section GC follows: loaded sections use the same symbols as before,
   apart from those that a shorter TLS access does not need, and `SHF_LINK_ORDER` leads to the same section.
+* `Moved` does not say that a table keeps its single relocations. [Rows](../verification/LinkMovedRows.lean) does, for loaded sections other than `.eh_frame`:
+  each has the same relocations in the same order, with their places, types and addends, and code has the same bytes. The finishing stage without `--wrap`, the
+  expansion of packed tables and the renaming of versioned symbols check it, and [lower_rows](../verification/LinkTlsRows.lean) says what the TLS stage does. None of 14,613
+  objects of glibc, musl, GCC, LLVM, Rust and Bald failed the check, which took a tenth of the time to prepare them.
 * `Live.kept` asked Bald to keep a section with `SHF_LINK_ORDER` that the reference keeps although it dropped the section that this one describes. No linker does.
   It now holds for sections whose owner is in the output (`Owned`), which the layout of the reference demands anyway:
   [owned_of_select](../verification/aeneas/LiveTables.lean).
