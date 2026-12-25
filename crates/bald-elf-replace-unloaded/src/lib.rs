@@ -23,16 +23,17 @@ pub enum Side {
 /// Passes on the names of one side.
 pub type Names<'n> = &'n dyn Fn(Side, &mut dyn FnMut(u64));
 
-/// Whether a member that the link did not load can load now. It defines a name that is asked for, and that is asked for
-/// or defined sooner or later than it was (`names`), and nothing ahead of every archive defines the name. The link then
-/// loads that member if it comes to it before anything defines the name. LLD comes to the first member that has the
-/// name. GNU ld goes through the archives in turn, so not if a member that is loaded from an earlier archive defines it.
-pub fn contended(
+/// The names, with their hashes, for which a member that the link did not load can load now: one is enough in an LLD
+/// link. The member defines a name that is asked for, and that is asked for or defined sooner or later than it was
+/// (`names`), and nothing ahead of every archive defines the name. The link then loads that member if it comes to it
+/// before anything defines the name. LLD comes to the first member that has the name. GNU ld goes through the archives
+/// in turn, so not if a member that is loaded from an earlier archive defines it.
+pub fn contended<'a>(
     par: &bald_par::Par,
-    shelf: &Shelf<'_, '_, '_>,
+    shelf: &'a Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
     names: Names<'_>,
-) -> Result<bool, String> {
+) -> Result<Vec<(u64, &'a [u8])>, String> {
     let archives =
         shelf.loaded.index.iter().filter(|(_, entry)| entry.nsyms == 0 && entry.patch().starts_with(b"BELFAR"));
     let scripts = Scripts::read(par, shelf)?;
@@ -54,7 +55,9 @@ pub fn contended(
     for (at, _, path) in archives {
         let (_, data) = shelf.others.mapped(shelf.others.now(path));
         let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
-        let Some(symbols) = bald_ar::gnu_symbols(data) else { return Ok(true) };
+        let Some(symbols) = bald_ar::gnu_symbols(data) else {
+            return Err(format!("{path} has no readable index"));
+        };
         let members = bald_elf_archive_patch::regular_members(data).ok_or("an archive is malformed")?;
         let mut left = FxHashSet::default();
         for (name, body) in members {
@@ -77,7 +80,7 @@ pub fn contended(
         read.push((data, left));
     }
     if unloaded.is_empty() {
-        return Ok(false);
+        return Ok(Vec::new());
     }
     let bits = unloaded.keys().fold(0u64, |bits, hash| bits | 1 << (hash % 64));
     let known = |hash: u64| bits >> (hash % 64) & 1 != 0 && unloaded.contains_key(&hash);
@@ -102,7 +105,7 @@ pub fn contended(
         });
     }
     if wanted.is_empty() {
-        return Ok(false);
+        return Ok(Vec::new());
     }
     let ahead = loose_definitions(shelf, &FxHashSet::default());
     wanted.retain(|hash| !ahead.contains(hash));
@@ -143,20 +146,20 @@ pub fn contended(
                 }
             }
         }
-        return Ok(!wanted.is_empty());
+        return Ok(wanted.iter().map(|hash| (*hash, unloaded[hash].0)).collect());
     }
     let mut wanted: FxHashSet<&[u8]> = wanted.iter().filter_map(|hash| Some(unloaded.get(hash)?.0)).collect();
     for (data, left) in read {
         for (name, header) in bald_ar::gnu_symbols(data).into_iter().flatten() {
             if wanted.is_empty() {
-                return Ok(false);
+                return Ok(Vec::new());
             }
             if wanted.remove(name) && left.contains(&header) {
-                return Ok(true);
+                return Ok(vec![(hash(name), name)]);
             }
         }
     }
-    Ok(false)
+    Ok(Vec::new())
 }
 
 /// The archive and the member that a key names.

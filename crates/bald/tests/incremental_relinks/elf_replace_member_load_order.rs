@@ -893,46 +893,55 @@ fn a_collected_weak_definition_loses_to_anothers_when_an_edit_uses_it() {
 #[test]
 fn a_name_that_another_object_asks_for_leaves_gnu_links_to_patches() {
     skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
-    let temp = scratch(&["ld.bfd"]);
-    let dir = temp.path();
-    let compile = |name: &str, text: &str| {
-        std::fs::write(dir.join(name), text).unwrap();
-        checked(dir, "gcc", "0", &["-O1", "-fPIE", "-ffunction-sections", "-c", name]);
-    };
-    compile("eager.c", "int extra(int);\nint eager(void) { return extra(0); }\n");
-    compile("one.c", "int helper(int), user(int);\nint one(int x) { return helper(x) + user(x); }\n");
-    compile("extra.c", "int extra(int x) { return x + 5; }\n");
-    compile("helper.c", "int helper(int x) { return x + 1; }\n");
-    compile("user.c", "int helper(int);\nint user(int x) { return helper(x) * 2; }\n");
-    compile("copy.c", "int helper(int x) { return x + 1000; }\n");
-    checked(dir, "ar", "0", &["rcs", "libone.a", "one.o", "extra.o", "helper.o"]);
-    checked(dir, "ar", "0", &["rcs", "libtwo.a", "user.o", "copy.o"]);
-    let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
-    let link = |out: &str, cache: &str, extra: &str| {
-        let group = "-Wl,--start-group,libtwo.a,libone.a,--end-group";
-        let args = [&path, "-fuse-ld=bfd", "-pie", "eager.o", "main.o", group, "-o", out, extra];
-        checked(dir, "gcc", cache, &args)
-    };
-    let sums = [
-        ("one(1)", "6\n", false),
-        ("one(2)", "9\n", false),
-        ("one(3) + extra(0)", "17\n", true),
-        ("one(4)", "15\n", true),
-        ("one(3) + user(0)", "5009\n", false),
-    ];
-    for (at, (sum, expected, patched)) in sums.into_iter().enumerate() {
+    // In a static program the scan of `libone.a` that loads `one` also finds `helper`, whenever that is. A shared library
+    // could ask for `user` itself.
+    for (shape, eager) in
+        [("-pie", "int extra(int);\nint eager(void) { return extra(0); }\n"), ("-static", "int eager;\n")]
+    {
+        let temp = scratch(&["ld.bfd"]);
+        let dir = temp.path();
+        let compile = |name: &str, text: &str| {
+            std::fs::write(dir.join(name), text).unwrap();
+            checked(dir, "gcc", "0", &["-O1", "-fPIE", "-ffunction-sections", "-c", name]);
+        };
+        compile("eager.c", eager);
         compile(
-            "main.c",
-            &format!(
-                "#include <stdio.h>\nint one(int), user(int), extra(int);\n\
-                 int main(void) {{ int n = {sum}; printf(\"%d\\n\", n); }}\n"
-            ),
+            "one.c",
+            "int helper(int), user(int), extra(int);\nint one(int x) { return helper(x) + user(x) + (extra(x) & 0); }\n",
         );
-        let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
-        link("fresh", "0", "-Wl,--no-fork");
-        assert_eq!(stdout_of(&dir.join("fresh")), expected, "the fresh link of {sum}");
-        assert_eq!(stdout_of(&dir.join("prog")), expected, "the relink of {sum}\n{stats}");
-        assert!(at < 2 || stats.contains("replace-link") == patched, "the relink of {sum}\n{stats}");
+        compile("extra.c", "int helper(int);\nint extra(int x) { return helper(x) + 4; }\n");
+        compile("helper.c", "int helper(int x) { return x + 1; }\n");
+        compile("user.c", "int helper(int);\nint user(int x) { return helper(x) * 2; }\n");
+        compile("copy.c", "int helper(int x) { return x + 1000; }\n");
+        checked(dir, "ar", "0", &["rcs", "libone.a", "one.o", "extra.o", "helper.o"]);
+        checked(dir, "ar", "0", &["rcs", "libtwo.a", "user.o", "copy.o"]);
+        let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+        let link = |out: &str, cache: &str, extra: &str| {
+            let group = "-Wl,--start-group,libtwo.a,libone.a,--end-group";
+            let args = [&path, "-fuse-ld=bfd", shape, "eager.o", "main.o", group, "-o", out, extra];
+            checked(dir, "gcc", cache, &args)
+        };
+        let sums = [
+            ("one(1)", "6\n", false),
+            ("one(2)", "9\n", false),
+            ("one(3) + extra(0)", "17\n", true),
+            ("one(4)", "15\n", true),
+            ("one(3) + user(0)", "5009\n", false),
+        ];
+        for (at, (sum, expected, patched)) in sums.into_iter().enumerate() {
+            compile(
+                "main.c",
+                &format!(
+                    "#include <stdio.h>\nint one(int), user(int), extra(int);\n\
+                 int main(void) {{ int n = {sum}; printf(\"%d\\n\", n); }}\n"
+                ),
+            );
+            let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+            link("fresh", "0", "-Wl,--no-fork");
+            assert_eq!(stdout_of(&dir.join("fresh")), expected, "the fresh link of {sum}, {shape}");
+            assert_eq!(stdout_of(&dir.join("prog")), expected, "the relink of {sum}, {shape}\n{stats}");
+            assert!(at < 2 || stats.contains("replace-link") == patched, "the relink of {sum}, {shape}\n{stats}");
+        }
     }
 }
 
