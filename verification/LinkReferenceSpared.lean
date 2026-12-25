@@ -19,13 +19,6 @@ structure Here (files : List ByteArray) (id : Nat) (b : ByteArray) (f : FileInfo
   read : readInfoAs 8 1 b = .ok f
   mem : s ∈ f.sections.toList
 
-/-- The section with this ID belongs to a group that lost, or it is an
-associated section (SHF_LINK_ORDER) of one that Bald drops. The reference
-has no list of the second kind. It refuses the link if live code needs one. -/
-inductive Lost (i : Input) (ps : List Part) : Nat → Prop
-  | group {id} : id ∈ discarded i → Lost i ps id
-  | follower {p id} : p ∈ ps → p.block.linkOrder = some id → Lost i ps id → Lost i ps p.block.id
-
 /-- The reference counts this definition, although the program cannot
 contain it: its section is lost, or the linker leaves it out (SHF_EXCLUDE). -/
 def Unplaced (i : Input) (ps : List Part) (t : Defn) : Prop :=
