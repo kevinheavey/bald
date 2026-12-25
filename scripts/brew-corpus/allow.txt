@@ -44,6 +44,7 @@ gitlab.com
 # Toolchains and models that tests download
 dl.google.com
 nodejs.org
+www.mirrorservice.org
 www.google.com
 quay.io
 .quay.io

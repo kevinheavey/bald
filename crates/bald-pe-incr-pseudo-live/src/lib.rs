@@ -108,7 +108,9 @@ fn rows(
                 }
                 if keys.is_none() {
                     let roles = bald_pe_comdat::comdat_info(object).map_err(|e| e.to_string())?;
-                    keys = Some(bald_pe_incr_model::keys::section_keys(par, object, &roles));
+                    // As recorded: before the patch left out what nothing reaches.
+                    let number = || bald_pe_incr_model::keys::section_keys(par, object, &roles);
+                    keys = Some(state.section_keys.get(*owner, object.data, number));
                 }
                 let keys = keys.as_ref().unwrap();
                 let rva = state.outputs[p.out as usize]

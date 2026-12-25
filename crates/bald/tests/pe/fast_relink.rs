@@ -3770,6 +3770,60 @@ fn replaced_units_with_thread_locals_patch() {
     check_nopdb_patch(&t, &[&entry, &kept, &third], 31, "a unit without any replaced it");
 }
 
+/// A patch lays out the thread-locals again when some change, those of
+/// unchanged objects too. It left the latter where they were, their
+/// initializers cleared, where the object also has one that nothing uses.
+#[test]
+fn a_patch_moves_thread_locals_beside_ones_that_nothing_uses() {
+    let Some(t) = P::with_tools() else { return };
+    fs::create_dir_all(t.path("rustcAbC123")).unwrap();
+    let object = |name: &str, body: &str| {
+        let flags = ["-O1", "-ffunction-sections", "-fdata-sections", "-g", "-gcodeview"];
+        let object = t.path(&format!("rustcAbC123/{name}.o"));
+        fs::copy(t.cc_flags(X64, &format!("{name}.c"), body, &flags), &object).unwrap();
+        object
+    };
+    let entry = object(
+        "entry",
+        "unsigned _tls_index;__attribute__((section(\".tls\"))) char _tls_start;\
+         __attribute__((section(\".tls$ZZZ\"))) char _tls_end;\
+         struct{void*start,*end,*index,*callbacks;unsigned zero,flags;}_tls_used={&_tls_start,&_tls_end,&_tls_index};\
+         int f(void);int g(void);int entry(void){return f()+g();}",
+    );
+    let own = |body: &str| object("own", body);
+    let kept = object(
+        "kept",
+        "_Thread_local int unused=9;int dead(void){return unused++;}\
+         static _Thread_local volatile int kept=30;int f(void){return kept++;}",
+    );
+    let link = |own: &Path| {
+        let mut command = Command::new(bald_executable());
+        command
+            .args(["--no-fork", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug", "/opt:ref,noicf"])
+            .arg("--stats")
+            .path_arg("/out", &t.path("app.exe"))
+            .path_arg("/pdb", &t.path("app.pdb"))
+            .args([&entry, own, &kept])
+            .env_remove("BALD_CACHE")
+            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL");
+        run_link(&mut command)
+    };
+    let one = "static _Thread_local volatile int a=5;int g(void){return a++;}";
+    let three = "static _Thread_local volatile int a=5,b[8]={1,2,3},c=7;int g(void){return a+++b[2]+++c++;}";
+    let first = own(three);
+    link(&first);
+    let delete = || ["app.exe", "app.pdb"].map(|name| fs::remove_file(t.path(name)).unwrap());
+    delete();
+    assert_full(&link(&first), "the second link");
+    for (body, kept_at, code) in [(one, 8, 35), (three, 0x34, 45), (one, 8, 35)] {
+        delete();
+        assert_patched(&link(&own(body)), body);
+        let template = pe_section_bytes(&t.path("app.exe"), b".tls");
+        assert_eq!(template.get(kept_at..kept_at + 4), Some(&30u32.to_le_bytes()[..]), "{body}: {template:x?}");
+        assert_exit(&t, code);
+    }
+}
+
 /// A library member that leaves its rebuilt archive (rustc dropping one
 /// of a crate's codegen units) is removed, and what it defined moves to
 /// the members that define it now.
