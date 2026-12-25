@@ -1427,7 +1427,8 @@ One session has everything that is left. Bald never removes single fragments.
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
 reference read the same inputs, directories, output and options from a line of any length, and open the same
 files, also through library scripts such as glibc's `libm.a`. `CommandClaim.claim` states this as `ArgumentsClaim` with one extra
-condition, `Handled`. The stream is finished when `Handled` holds for every command of `Asks`. `CommandAsked.options_claim` says the same about the
+condition, `Handled`. The stream is finished when `Handled` holds for every command of `Asks`,
+and when Bald's own driver keeps `CommandClaim.Driver`, which the claims assume. `CommandAsked.options_claim` says the same about the
 options of all kinds of x86-64 output (`Settings.Claim`), also for the commands of `Handled`.
 
 Two sessions share what is left. **90a** has `Opens` and `parse_options`.
@@ -1468,7 +1469,9 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   `--image-base=` for PIEs and shared libraries. No surveyed link has the first two.
 - `CommandHanded.told_agrees` follows the options into `LinkArgs`, and assumes what `finish_parse` of `bald-args` does in between (`Passed`).
   Translate that part: it only moves the options and adds the entry point to the undefined names.
-- Show one command, with its files, that meets all hypotheses of `CommandAsked.options_claim`.
+- `CommandWitness` has a command, with its files, that meets all hypotheses of `CommandAsked.options_claim`, and `CommandDriver` shows that the
+  assumptions about the driver can hold. Until 2026-12-25 they could not, and `CommandClaim.claim`, `whole` and `CommandAsked.options_claim` said
+  nothing. Prove them about Bald's own search for libraries and its reader of scripts.
 
 ### Options that the reference refuses
 
