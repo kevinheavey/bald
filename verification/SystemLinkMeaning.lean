@@ -1289,7 +1289,7 @@ end Case
 
 /-- The file is the program at some places, perhaps with sections of the inputs that the program does not need. These are right, too. -/
 def Means (p : Selection) (b : ByteArray) : Prop := ∃ (extra : List Section) (w : Places) (f : File),
-  p.allows extra = true ∧ f.bytes = b ∧ ∀ c ∈ Case.conditions ⟨p.grown extra,w,f⟩, c.2 = true
+  p.allows extra = true ∧ File.open b w.startup = .ok f ∧ ∀ c ∈ Case.conditions ⟨p.grown extra,w,f⟩, c.2 = true
 
 /-- The conditions that fail at these places. -/
 def failures (p : Selection) (w : Places) (b : ByteArray) (extra : List Section := []) : Result (List String) := do
@@ -1308,9 +1308,6 @@ theorem means_of_failures {p : Selection} {w : Places} {b : ByteArray} {extra : 
     | false => simp [allowed,require,bind,Except.bind] at ok
     | true =>
       simp only [allowed,require,bind,Except.bind,pure,Except.pure,ite_true,Except.ok.injEq,List.map_eq_nil_iff,List.filter_eq_nil_iff] at ok
-      refine ⟨extra,w,f,allowed,?_,fun c hc => by simpa using ok c hc⟩
-      unfold File.open at h
-      split at h <;> cases h
-      rfl
+      exact ⟨extra,w,f,allowed,h,fun c hc => by simpa using ok c hc⟩
 
 end SystemLink.Meaning
