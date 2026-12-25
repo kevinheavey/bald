@@ -57,4 +57,11 @@ def KeptVersion : Option Nat :=
   | .ok after => some after.libraries.val.length
   | _ => none
 
+/-- How far the second of two libraries is. -/
+def NextLibrary : Option Nat :=
+  let l := required.libraries.val
+  match (imports.Requirements.encode { required with libraries := .from (l ++ l) (by simp [l,required]; scalar_tac) }).match with
+  | .ok (bytes,_) => bytes.val[12]?.map (·.val)
+  | _ => none
+
 end RenumberedCases
