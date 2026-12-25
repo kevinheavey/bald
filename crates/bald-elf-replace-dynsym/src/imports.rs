@@ -91,9 +91,9 @@ impl Requirements {
         image.elf.find(b".gnu.version_d").is_none().then_some(read)
     }
 
-    /// The index for `version` of one of `libraries` (each with where
-    /// `.dynstr` names it): the one the image has, or a new one whose name
-    /// goes to `appended`, which follows the `names` bytes `.dynstr` has.
+    /// The index for `version` of the first of `libraries` (each with where
+    /// `.dynstr` names it), which a full link binds to: the one the image has, or a new
+    /// one whose name goes to `appended`, which follows the `names` bytes `.dynstr` has.
     fn require(
         &mut self,
         names: usize,
@@ -101,8 +101,8 @@ impl Requirements {
         version: &[u8],
         appended: &mut Vec<u8>,
     ) -> Option<u16> {
-        let loads = |library: &Library| libraries.iter().any(|&(name, _)| name == library.text);
-        let have = self.libraries.iter().position(loads);
+        let &(text, place) = libraries.first()?;
+        let have = self.libraries.iter().position(|library| library.text == text);
         if let Some(found) = have.and_then(|at| self.libraries[at].versions.iter().find(|have| have.text == version)) {
             return Some(found.index & 0x7fff);
         }
@@ -114,10 +114,7 @@ impl Requirements {
         let version = Version { hash: elf_hash(version), flags: 0, index, name, text: version.to_vec() };
         match have {
             Some(at) => self.libraries[at].versions.push(version),
-            None => {
-                let &(text, name) = libraries.first()?;
-                self.libraries.push(Library { name, text: text.to_vec(), versions: vec![version] });
-            }
+            None => self.libraries.push(Library { name: place, text: text.to_vec(), versions: vec![version] }),
         }
         self.changed = true;
         Some(index)
