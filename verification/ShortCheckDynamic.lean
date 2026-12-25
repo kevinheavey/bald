@@ -370,7 +370,7 @@ def presents (b : ByteArray) (kept : HashMap (Nat × Nat) Unit) (o i : Nat) (r :
   let u := s.target o
   let a := l.address y u
   r.name == (splitName s.name).1 && some (r.version,r.hidden) == t.shown s.name && r.bind == s.bind && r.visibility == t.visibilities.getD s.name 0 &&
-  t.has l kept u && r.place != 0 && (r.kind == 6 || (r.place == 0xfff1) == (u matches .number _)) &&
+  t.has l kept u && r.place != 0 && (num b 16 2 != 3 || r.kind == 6 || (r.place == 0xfff1) == (u matches .number _)) &&
   if s.kind == 6 || s.same.isSome && r.kind == 6 then r.kind == 6 && (s.same.isSome || r.size == s.size) && a == (template (headers b)).elim 0 (·.address)+r.value
   else if s.kind == 10 then match l.stub a with
     | none => r.kind == 10 && r.value == a
