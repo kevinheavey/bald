@@ -547,12 +547,15 @@ private theorem candidates_same {i : Input} (f : Fixed v old i) {ps : List Part}
   simp only [offset,funext absent]
 
 private theorem missing_given {i : Input} (f : Fixed v old i) {ps : List Part} (known : ∀ p ∈ ps, Known v old p.block.object) {q q' : Request}
-    (script : q.options.script = none ∧ q'.options.script = none) (anchor : q'.arrayAnchor = q.arrayAnchor) :
+    (script : q.options.script = none ∧ q'.options.script = none) (anchor : q'.arrayAnchor = q.arrayAnchor)
+    (mode : q'.options.flavor = q.options.flavor ∧ q'.gc = q.gc) :
     Boundaries.missing q' (i.give v) (ps.map (givePart v)) = Boundaries.missing q i ps := by
   have refs : (select (i.give v)).flatMap Object.refs = (select i).flatMap Object.refs := by
     rw [select_same f,List.flatMap_map]; rfl
+  have same : Boundaries.supplies q' = Boundaries.supplies q := by
+    funext s; unfold Boundaries.supplies; rw [mode.1,mode.2]
   unfold Boundaries.missing Boundaries.available Boundaries.ipltSymbols
-  rw [refs,candidates_same f known script anchor,script.1,script.2,anchor]
+  rw [refs,same,candidates_same f known script anchor,script.1,script.2,anchor]
   simp only [lookup_give f.rows,Option.isNone_map]
 
 private theorem index_given (xs : List Assignment) (k : Nat) :
@@ -593,7 +596,7 @@ theorem Resolves.revalue {j : Job} (found : Resolves r c j) (script : r.options.
   · intro x mem
     obtain ⟨y,_,rfl⟩ := List.mem_map.mp mem
     simp [Function.comp_def]
-  · rw [missing_given f₁ known (q := c.sections r) (q' := (c.give v place).sections r) ⟨script,script⟩ rfl]; exact symbols
+  · rw [missing_given f₁ known (q := c.sections r) (q' := (c.give v place).sections r) ⟨script,script⟩ rfl ⟨rfl,rfl⟩]; exact symbols
   · have rules : Packing.ScriptLayout.rules ((c.give v place).request r).options = Packing.ScriptLayout.rules (c.request r).options := by
       unfold Packing.ScriptLayout.rules
       rw [g₂.script.1,g₂.script.2]

@@ -108,7 +108,7 @@ theorem provided (ok : provide r v = .ok (some p)) :
   · have other := (List.mem_filter.mp dead).2
     simp only [Bool.not_eq_true',List.any_eq_false,beq_iff_eq] at other
     exact other y.edge enabled eq.symm
-  · obtain ⟨_,_,_,_,_,_,_,_,apart⟩ := Absent.missing missing
+  · obtain ⟨_,_,_,_,_,_,_,apart⟩ := Absent.missing missing
     exact apart y.edge req eq.symm
 
 theorem omitted (m : s ∈ p.omitted) :
