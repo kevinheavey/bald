@@ -164,7 +164,7 @@ modules = { Straight = [], CopyOwners = ["owner_exact", "publish_exact"] }
 [elf-replace-elf]
 roots = ["crate::Writes::copy", "crate::copies::within", "crate::copies::needs_original", "crate::copies::Copies::plan", "crate::copies::Copies::store", "crate::alone", "crate::pieces"]
 cases = "CopyPlanCases"
-modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], CopyPlan = ["within_exact", "needs_exact", "copied", "queued"], AnyOrder = ["any_order"], AloneWrites = ["alone_exact"], StoredWrites = ["stored_exact"] }
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Blit = [], CopyPlan = ["within_exact", "needs_exact", "copied", "queued"], AnyOrder = ["any_order"], RightWrites = ["did"], AloneWrites = ["alone_exact"], StoredWrites = ["stored_exact"] }
 
 [elf-replace-first]
 roots = ["crate::checked_room", "crate::_::past", "crate::_::take"]
@@ -217,6 +217,14 @@ include = ["bald_elf_types::_", "bald_elf_replace_elf::_"]
 labels = true
 cases = "DynamicToldCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], DynamicTold = ["tell_exact", "follows"] }
+
+# Where a patch writes the bytes that it puts at an address.
+[elf-replace-placed]
+roots = ["crate::_::new", "crate::put", "crate::finish"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::_"]
+labels = true
+cases = "PutBytesCases"
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], IteratorStream = [], ScanOn = [], Blit = [], AnyOrder = [], PutBytes = ["put_exact", "files_exact", "finish_exact"] }
 
 [elf-replace-arch]
 roots = ["crate::Machine::stub", "crate::Machine::thunk", "crate::Machine::entry_slot", "crate::Machine::thunk_size", "crate::Machine::stub_size"]

@@ -1275,6 +1275,9 @@ The suite replaced 379 Kani harnesses:
 - [RowVersions](../verification/aeneas/RowVersions.lean): when a patch makes `.dynsym` again, each symbol keeps its version (`keeps_version`), and
   a name that the patch adds has the base version. [HeaderPlaces](../verification/aeneas/HeaderPlaces.lean): the section headers have the new
   places of what the patch moved (`settle_exact`).
+- [PutBytes](../verification/aeneas/PutBytes.lean): what a patch puts at addresses is in the file at the place of each address, as if it were
+  written there one after the other (`files_exact`), although the new bytes of each segment are gathered first and written once, at the
+  end (`finish_exact`). `apply` writes sections, slots, stubs and jumps with it.
 - [DynamicTold](../verification/aeneas/DynamicTold.lean): a patch writes a value into the entry of `.dynamic` for each tag that it names
   (`tell_exact`). Then the table has the same entries, with those values and otherwise the old ones (`follows`). That `Dynamic::get`
   finds the first entry with a tag, and how the entries are read, is proved in `RelrLookup` and `RelrColdRead`.
