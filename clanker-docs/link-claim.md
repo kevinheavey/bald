@@ -110,6 +110,34 @@ for inputs that no file can mean, such as two relocations for one instruction.
 `refuses` has real proofs: the reference refuses two strong definitions of a name (`Request.choose_single`) and a use of a name
 that nothing defines (`Plan.Scanned`).
 
+## Which real links it is about
+
+[The survey](../verification/link_reference_covered.py) links with real compilers and asks about each link whether it meets the conditions of `Asks` or `AsksSystem`,
+and if not, which ones fail. [LinkReferenceCovered](../verification/LinkReferenceCovered.lean) proves that the answers about `Comparable` are those of the
+statement, apart from `Passed`. [The program](../verification/LinkReferenceCoveredMain.lean) says at the top how it decides each condition.
+
+| Links, on 2026-12-25 with GNU ld 2.42 | Covered | What the others have |
+|---|--:|---|
+| `gcc`, `clang` and `rustc`, small, all kinds of output, also with archives at the end | 760 of 760 | |
+| `--larger`: programs that use much of the libraries of C, C++, Rust and Go | 127 of 127 | |
+| `--dynamic`: programs and shared libraries with the options of six distributions, CMake, Meson, libtool and Cargo, and one option at a time | 674 of 720 | 23 C++ names in a version script, 4 LLD's rules, 19 an option or a combination that the claim leaves out |
+| x86-64 products of 31 packages of Ubuntu 24.04, built from source by hand | 1,146 of 1,178 | 24 `--sort-section` (busybox), 4 C++ names in a version script (lua5.4), 4 `-r` (busybox) |
+| Their configure checks | 2,356 of 2,356 | |
+
+28 of the packages were built as a whole, and `coreutils`, `fmtlib` and `python3.12` in part. Only three of them used LTO, as Ubuntu does. The largest packages, such as `perl`, `git` and
+`binutils`, are missing. Another 189 links are for i386, which the claim isn't about.
+
+The checks run the first and the third. They fail for a link that is outside for a new reason, and if fewer than all, or than 90%, are covered. `KNOWN` in the script lists the reasons
+that we know, in the order in which removing them would help:
+
+1. **LLD's rules.** `rustc` links with LLD unless it is told otherwise, so no such link is covered. The same objects are covered with GNU ld's rules.
+2. **Patterns for C++ names** in a version script. The reference [links them](link-options.md#patterns-for-c-names), but nothing is proved about the text for a C++ name.
+3. **Options**: `--sort-section`, `--package-metadata`, `-z common-page-size`, `-z cet-report`, `-z noseparate-code`, `--copy-dt-needed-entries`, `--retain-symbols-file` and `-Ttext`.
+   No package above used any of them but the first.
+4. `-flto` without machine code beside it, and `--no-dynamic-linker` with a shared library, which the reference refuses.
+
+No link was outside because of its contents, that is the other conditions of `System.beyond`, or those of `Comparable`.
+
 ## Checking a file
 
 ```sh
@@ -118,7 +146,7 @@ python3 ../scripts/compile-lean.py --deps --exe SystemLinkMeaningMain --exe Link
 "$LEAN_PATH/SystemLinkMeaningMain" FILE... -- LINKER-ARGUMENTS
 python3 system_link_meaning.py "$LEAN_PATH/SystemLinkMeaningMain" --bald ../target/debug/bald-elf
 python3 system_link_meaning_random.py "$LEAN_PATH/SystemLinkMeaningMain" --linker "$LEAN_PATH/LinkReferenceLinker" --bald ../target/debug/bald-elf
-python3 link_reference_covered.py "$LEAN_PATH/LinkReferenceCoveredMain"
+python3 link_reference_covered.py "$LEAN_PATH/LinkReferenceCoveredMain" # also with --dynamic or --larger
 ```
 
 The checker prints `means`, `differs` with the conditions that fail, or `unknown` if it finds no places for the sections. The search for places is
