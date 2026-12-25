@@ -486,7 +486,7 @@ theorem known_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : Stat
       simp only [lengths,List.mem_cons,List.not_mem_nil,or_false] at is
       have all := less.names
       simp only [lengths,List.forall_mem_cons] at all
-      rcases is with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
+      rcases is with rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl|rfl
       all_goals omega
 
 /-- Bald takes a covered keyword, and both programs then hold the same settings. The words about text relocations also
