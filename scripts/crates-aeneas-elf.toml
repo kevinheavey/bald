@@ -1203,7 +1203,7 @@ include = ["bald_resolve_types::_", "bald_elf_reserved_symbols::_", "bald_elf_ty
 types = ["bald_global_name.ShortBytes"]
 functions = ["bald_global_name.ShortBytes.get", "bald_byte_search.find", "core.num.U8.is_ascii_alphabetic", "core.num.U8.is_ascii_alphanumeric"]
 cases = "UndefinedNamesCases"
-modules = { Straight = [], LoopRounds = [], NameBytes = [], UndefinedNames = ["pending_exact", "bind_exact", "all_exact"], BindFinish = ["binds", "inputs", "once", "finished"], BindLast = ["definition", "defsym", "bound"] }
+modules = { Straight = [], LoopRounds = [], NameBytes = [], UndefinedNames = ["pending_exact", "bind_exact", "all_exact"], LinkedNames = ["import_exact", "bind_linked", "all_steps", "all_linked"], BindFinish = ["binds", "inputs", "once", "finished"], BindLast = ["definition", "defsym", "bound"] }
 
 [layout-bin-constructors]
 roots = ["crate::sort_gnu_inits"]

@@ -2049,11 +2049,14 @@ that objects define, and the marking of sections.
 **Proved** about the Lean linker: a name that neither a script nor an object defines comes from the first loaded library that has it, and there from the first symbol that
 answers to it (`Request.Chooses.provider` in [SystemLinkProviderProofs](../verification/SystemLinkProviderProofs.lean)).
 
+**Proved** about Bald, for every kind of x86-64 output: an ordinary name that no object defines gets the definition that the libraries offer if it has default visibility,
+and otherwise none (`all_linked` in [LinkedNames](../verification/aeneas/LinkedNames.lean)).
+
 **What Aeneas says** about Bald's functions for libraries, versions and exports, on 2026-12-25 with the pin 6cd9c977. Lean has not checked these translations yet.
 
 | Condition | Translate | Rejected |
 | --- | --- | --- |
-| Definitions in libraries | `bind` in `bald-resolve-bind-undefined` (with proofs for static links), `FirstDefinitions::get`, `first_definition` | `FirstDefinitions::new`, which builds an index for very large links |
+| Definitions in libraries | `bind` in `bald-resolve-bind-undefined` (proved), `FirstDefinitions::get`, `first_definition` | `FirstDefinitions::new`, which builds an index for very large links |
 | Libraries kept with `--as-needed` | `apply_regular_event`, `regular_demand`, `selected_metadata`, `required` in `bald-dso-group-rescan` | `select_needed`, `walk_occurrences`, `collect_initial_demands`, `mark_available_dsos`, `loader_scope` |
 | Versions | `classify_versioned` and `indexed` in `bald-version-script` if the pattern matcher stays opaque, both functions of `bald-version-script-scope` | `classify_with`, the parser's `node`, `split_symver`, `fold_versions` |
 | Exports | `scan_exports`, `exported_spelling` | `scan_prepare`, `lookup_export`, `preemptible_export_general`, and `export_candidate_names`, which needs `Definitions::keys`. The next pin translates that |
@@ -2067,11 +2070,10 @@ answers to it (`Request.Chooses.provider` in [SystemLinkProviderProofs](../verif
 - SHF_LINK_ORDER sections whose owner lost its COMDAT group. Stream 129 has them, too.
 
 **Next**
-1. `bind` for every kind of output: an ordinary name with default visibility gets the definition that the libraries offer.
-2. `FirstDefinitions::get` gives the first library that has the name, from stream 121's `definition_ok`. With the theorem above, both linkers then take the same one.
-3. The visibility of a name after the walk over the objects.
-4. Version scripts: `classify_versioned`, then `classify_with`.
-5. Exports, then `--as-needed`.
+1. `FirstDefinitions::get` gives the first library that has the name, from stream 121's `definition_ok`. With the theorems above, both linkers then take the same one.
+2. The visibility of a name after the walk over the objects.
+3. Version scripts: `classify_versioned`, then `classify_with`.
+4. Exports, then `--as-needed`.
 
 ## Stream 119: a short description of a correct program
 

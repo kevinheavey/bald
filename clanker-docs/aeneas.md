@@ -719,6 +719,10 @@ The suite replaced 379 Kani harnesses:
   `bind_all` takes one step and changes no other global. The name then stays undefined, is left to TLS relaxation, or is
   defined by Bald, which happens only for names that are not `LinkReserved.ordinary`. The theorems assume distinct numbers,
   no `--physical-image-base`, and a trait that answers questions about the script, sections and libraries of the link.
+- [LinkedNames](../verification/aeneas/LinkedNames.lean): the same with libraries, for every kind of x86-64 output (`all_linked`). A name with default
+  visibility gets the definition that the libraries offer. If they offer none, it stays undefined, is left to TLS relaxation in a program, or to the loader in a
+  shared object. A name with another visibility never gets a library's definition. This holds for names that no linker defines itself. What the libraries offer is an
+  assumption (`Answers`): the answer depends only on the name and its reference, and the list of names that Bald looks up is the one that it binds.
 - [AssignedNames](../verification/aeneas/AssignedNames.lean): Bald finds the global of a name or adds one behind all others.
   A change to it leaves every other name and all numbers alone. With that, `--defsym` gives each name its last number and
   `-u` marks each name as needed, whatever the inputs define, and GNU ld's default script takes `_edata`, `__bss_start`
