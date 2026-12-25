@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-externals.workspace = true
 bald-coff-index.workspace = true
 bald-coff-distinct-directives.workspace = true
 bald-pe-arm64ec-imports.workspace = true

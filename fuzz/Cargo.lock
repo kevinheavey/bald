@@ -2311,7 +2311,7 @@ dependencies = [
 
 [[package]]
 name = "bald-hash-groups"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-par",
  "bald-parallel-write",
@@ -4522,7 +4522,7 @@ dependencies = [
 
 [[package]]
 name = "bald-parallel-write"
-version = "9.1.0"
+version = "9.2.0"
 dependencies = [
  "bald-par",
  "bald-rayon",

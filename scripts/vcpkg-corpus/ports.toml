@@ -26,6 +26,7 @@ desktop = ["sdl2", "glfw3", "openal-soft", "libogg", "libvorbis", "libflac", "op
 data = ["libpq", "hdf5", "rocksdb", "lmdb", "hiredis"]
 
 # More of the most popular ones: large class libraries, and .def files of their own.
-popular = ["libsodium", "mbedtls", "libarchive", "libzip", "gflags", "jsoncpp", "simdjson", "double-conversion", "poco", "assimp",
-           "sfml", "bullet3"]
+# Without assimp: the source of its kubazip has changed since this commit.
+popular = ["libsodium", "mbedtls", "libarchive", "libzip", "gflags", "jsoncpp", "simdjson", "double-conversion", "poco", "sfml",
+           "bullet3"]
 large = ["ffmpeg", "opencv4", "qtbase"]

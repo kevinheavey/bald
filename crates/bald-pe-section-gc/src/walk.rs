@@ -6,6 +6,7 @@ use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_par::{Mutex, Once, Par, Scope};
 use bald_pe_comdat::Comdat;
+use bald_pe_externals::referred::{Referred, note};
 use bald_pe_names::names::NONE;
 use bald_pe_write_types::InputSectionRef;
 use rayon::iter::ParallelIterator as _;
@@ -28,6 +29,7 @@ pub(crate) struct Walk<'r, 'a, 'i> {
     names: Vec<AtomicBool>,
     /// The same by symbol, of an object whose symbols have no IDs.
     symbols: Vec<Once<Vec<AtomicBool>>>,
+    referred: Referred,
     /// The first bad section reached, in input order.
     error: Mutex<Option<(InputSectionRef, anyhow::Error)>>,
 }
@@ -70,7 +72,8 @@ impl<'r, 'a, 'i> Walk<'r, 'a, 'i> {
         let (reached, children) = rows.into_iter().unzip();
         let names = par.into_iter(0..names).map(|_| AtomicBool::new(false)).collect();
         let symbols = objects.iter().map(|_| Once::new()).collect();
-        Self { objects, kept, roles, bindings, reached, children, names, symbols, error: Mutex::new(None) }
+        let referred = Referred::new(par, objects.len(), |object| objects[object].symbols.len());
+        Self { objects, kept, roles, bindings, reached, children, names, symbols, referred, error: Mutex::new(None) }
     }
 
     /// Reach `target`: whether nothing had before.
@@ -82,8 +85,9 @@ impl<'r, 'a, 'i> Walk<'r, 'a, 'i> {
         self.reached[section.object().index()][section.section().index()].load(Relaxed)
     }
 
-    pub(crate) fn into_reached(self) -> Vec<Vec<AtomicBool>> {
-        self.reached
+    /// What was reached, and the symbols that those sections refer to.
+    pub(crate) fn finish(self) -> (Vec<Vec<AtomicBool>>, Referred) {
+        (self.reached, self.referred)
     }
 
     /// Reach what the sections in `work`, each reached, lead to.
@@ -126,8 +130,10 @@ impl<'r, 'a, 'i> Walk<'r, 'a, 'i> {
                 stack.push(target);
             }
         };
+        let referred = self.referred.of(oi);
         for relocation in object.relocs(si) {
             let index = relocation.symbol.index();
+            note(referred, index);
             if let Some(&id) = ids.and_then(|ids| ids.get(index))
                 && id != NONE
             {

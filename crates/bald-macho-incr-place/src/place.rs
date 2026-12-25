@@ -371,13 +371,17 @@ pub fn prepare(
                     Recorded::Definition(global) => global,
                 };
                 let Some(definer) = global.definer.filter(|d| !old_set.contains(&d.get())) else {
-                    lost.push(global.name.to_owned());
+                    // What LTO dropped is lost only to a live atom (below).
+                    if global.definer.is_none() && global.flags & GlobalState::LTO != 0 {
+                        stripped.push((object_index, symbol_index, Err(global.name)));
+                    } else {
+                        lost.push(global.name.to_owned());
+                    }
                     continue;
                 };
                 if global.addr == 0 && global.flags & GlobalState::ABSOLUTE == 0 {
-                    // Dead stripping dropped it: its object joins the patch,
-                    // if a live atom refers to it (below).
-                    stripped.push((object_index, symbol_index, definer.index()));
+                    // Dead stripped: its object joins the patch if a live atom refers to it (below).
+                    stripped.push((object_index, symbol_index, Ok(definer.index())));
                     continue;
                 }
                 // An absolute value is not slid, so pointers to it are
@@ -462,11 +466,13 @@ pub fn prepare(
     } else {
         Vec::new()
     };
-    pull.extend(
-        (stripped.into_iter())
-            .filter(|&(object, symbol, _)| !split.dead_strip || referenced[object].contains(&(symbol as u32)))
-            .map(|(.., definer)| definer),
-    );
+    for (object, symbol, definer) in stripped {
+        match definer {
+            _ if split.dead_strip && !referenced[object].contains(&(symbol as u32)) => {}
+            Ok(definer) => pull.push(definer),
+            Err(name) => lost.push(name.to_owned()),
+        }
+    }
     if !(pull.is_empty() && missing.is_empty() && lost.is_empty()) {
         pull.sort_unstable();
         pull.dedup();

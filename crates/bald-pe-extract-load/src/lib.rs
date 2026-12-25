@@ -64,8 +64,14 @@ pub fn prepare<'a>(
     // index adds no first definer: parse and intern each archive once, and
     // give a repeat the first's members and name IDs.
     let mut first_of = rustc_hash::FxHashMap::default();
+    let is_archive: Vec<bool> =
+        par.iter(&datas[*indexed_inputs..]).map(|data| coff_archive::is_archive(data)).collect();
     let candidates: Vec<Option<usize>> = (*indexed_inputs..datas.len())
-        .map(|i| Some(*first_of.entry((&paths[i], datas[i].len())).or_insert(i)).filter(|&first| first != i))
+        .zip(&is_archive)
+        .map(|(i, &archive)| {
+            let first = archive.then(|| *first_of.entry((&paths[i], datas[i].len())).or_insert(i));
+            first.filter(|&first| first != i)
+        })
         .collect();
     let (indexed, repeats): (Vec<_>, Vec<_>) = par
         .iter(&datas[*indexed_inputs..])

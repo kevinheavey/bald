@@ -31,6 +31,7 @@ bald-macho-names.workspace = true
 bald-macho-symbol-errors.workspace = true
 bald-macho-lto-weak.workspace = true
 bald-macho-lto-tentative.workspace = true
+bald-macho-lto-live.workspace = true
 anyhow.workspace = true
 bald-par.workspace = true
 rayon.workspace = true

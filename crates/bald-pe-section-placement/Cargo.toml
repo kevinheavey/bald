@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-section-offsets.workspace = true
 bald-pe-externals.workspace = true
 bald-pe-icf-types.workspace = true
 bald-pe-placements.workspace = true
@@ -16,7 +17,6 @@ bstr.workspace = true
 bald-pe-arm64ec-thunks.workspace = true
 bald-par.workspace = true
 rayon.workspace = true
-bald-arithmetic.workspace = true
 bald-coff.workspace = true
 bald-coff-types.workspace = true
 bald-coff-directive-option.workspace = true

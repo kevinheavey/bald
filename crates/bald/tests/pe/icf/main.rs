@@ -1,7 +1,8 @@
 use bald_binary_read::endian::{ByteOrder, Le};
+use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
-    P, assert_runs_42, assert_windows_exit, bald, has, header_field, hex, lld_link, pe_section, pe_section_bytes,
-    read_at_rva, readobj, run, run_err, stderr, tools,
+    P, PeCommand, assert_runs_42, assert_windows_exit, bald, has, header_field, hex, lld_link, pe_section,
+    pe_section_bytes, read_at_rva, readobj, run, run_err, stderr, tools,
 };
 use std::{
     collections::BTreeMap,
@@ -345,6 +346,45 @@ unwind_{name}: .byte 0x19, 4, 1, 0, 4, 0x42, 0, 0
         let starts: Vec<_> =
             readobj(&["--unwind"], &image).lines().filter(|l| l.contains("StartAddress")).map(str::to_owned).collect();
         assert_eq!(starts.len(), 2, "{starts:?}");
+    }
+}
+
+/// On i386 a function with destructors to run names a handler, whose table is
+/// in `.xdata$x`: equal functions fold only if equal tables do (OpenEXR).
+#[test]
+fn icf_folds_i386_functions_with_equal_exception_tables() {
+    let Some(t) = available().then(P::new) else { return };
+    let mut source = String::from(".text\n.globl _entry\n_entry: call _a\ncall _b\ncall _c\nretl\n");
+    for (name, state) in [("_a", 1), ("_b", 1), ("_c", 2)] {
+        source += &format!(
+            r#".section .text$mn,"xr",one_only,{name}
+.globl {name}
+{name}: pushl $handler{name}
+popl %eax
+retl
+.section .text$x,"xr",associative,{name}
+handler{name}: movl $table{name}, %eax
+retl
+.section .xdata$x,"dr",associative,{name}
+.p2align 2
+table{name}: .long 0x19930522, {state}, handler{name}
+"#
+        );
+    }
+    let object = t.assemble("tables", "i686-pc-windows-msvc", &source);
+    let addresses = |mut command: Command, name: &str| {
+        let (image, map) = (t.path(&format!("{name}.exe")), t.path(&format!("{name}.map")));
+        command.args(["/entry:entry", "/subsystem:console", "/nodefaultlib", "/safeseh:no", "/opt:ref,icf"]);
+        run(command.path_arg("/out", &image).path_arg("/map", &map).arg(&object));
+        let map = std::fs::read_to_string(map).unwrap();
+        ["_a", "_b", "_c"].map(|name| {
+            let row = map.lines().find(|line| line.split_whitespace().nth(1) == Some(name)).unwrap();
+            row.split_whitespace().next().unwrap().to_owned()
+        })
+    };
+    for [a, b, c] in [addresses(reference_lld(Flavor::LldLink), "lld"), addresses(t.as_lld_link(), "bald")] {
+        assert_eq!(a, b);
+        assert_ne!(a, c);
     }
 }
 

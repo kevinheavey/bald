@@ -4,6 +4,7 @@ use bald_coff::CoffObject;
 use bald_coff_index::External;
 use bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
 use bald_pe_comdat::Comdat;
+use bald_pe_externals::referred::{Referred, note};
 use bald_pe_names::names::{IdItem, NONE, NameMap};
 use bald_pe_write_plan::collect_forced_symbols;
 use bald_pe_write_types::InputSectionRef;
@@ -61,6 +62,9 @@ pub struct Definitions<'a> {
     /// By name ID, given the link's table.
     names: NameMap<'a, Definition>,
     alternatives: Vec<Vec<Definition>>,
+    /// The symbols that the sections kept refer to; not in a GNU link, which
+    /// keeps some that nothing reached.
+    pub referred: Option<Referred>,
 }
 /// Each object's definitions in symbol order.
 type Groups<'a> = Vec<Vec<IdItem<'a, Definition>>>;
@@ -94,7 +98,7 @@ impl<'a> Definitions<'a> {
                 NameMap::from_groups(par, &named, merge)
             }
         };
-        Self { names, alternatives: alternatives.into_inner() }
+        Self { names, alternatives: alternatives.into_inner(), referred: None }
     }
 
     fn candidates<'s>(&'s self, definition: &'s Definition) -> &'s [Definition] {
@@ -114,7 +118,7 @@ impl<'a> Definitions<'a> {
         kept: &[Vec<bool>],
         map: impl Fn(LiveDefinition) -> T + Sync,
     ) -> bald_pe_names::names::NameMap<'a, T> {
-        let Self { names, alternatives } = self;
+        let Self { names, alternatives, .. } = self;
         names.filter_map(par, |definition: Definition| {
             let candidates = match &definition {
                 Definition::Alternatives(index) => alternatives[*index].as_slice(),
@@ -230,15 +234,19 @@ pub fn retain_reachable<'a>(
         definition_groups.push(definitions);
         aliases.push(weak);
     }
-    choices.insert_groups::<false>(par, objects, aliases, options.prefer_nonzero_weak, options.imports);
+    // One worker takes the aliases, in order.
+    let (_, mut definitions) = par.join(
+        |par| choices.insert_groups::<false>(par, objects, aliases, options.prefer_nonzero_weak, options.imports),
+        |par| Definitions::from_groups(par, definition_groups, options.names),
+    );
     if !options.gnu_ld {
         let resolved = std::cell::OnceCell::new();
         let resolved = |name: &[u8]| {
             name == b"__ImageBase"
+                || definitions.names.contains_key(name)
                 || resolved
                     .get_or_init(|| {
-                        let mut names: FxHashSet<Vec<u8>> =
-                            definition_groups.iter().flatten().map(|item| item.name.to_vec()).collect();
+                        let mut names: FxHashSet<Vec<u8>> = FxHashSet::default();
                         for import in options.imports {
                             names.insert([b"__imp_", import.name.as_slice()].concat());
                             if import.import_type == bald_coff_archive::IMPORT_TYPE_CODE {
@@ -269,7 +277,6 @@ pub fn retain_reachable<'a>(
             }
         }
     }
-    let mut definitions = Definitions::from_groups(par, definition_groups, options.names);
     for (name, definition) in local_weak {
         definitions.names.insert_if_absent(name, definition);
     }
@@ -408,7 +415,7 @@ pub fn retain_reachable<'a>(
             break;
         }
     }
-    let reached = walk.into_reached();
+    let (reached, referred) = walk.finish();
     par.iter_mut(&mut *kept).zip(reached).enumerate().for_each(|(oi, (kept, reached))| {
         for (si, (kept, reached)) in kept.iter_mut().zip(reached).enumerate() {
             let live = reached.into_inner();
@@ -420,9 +427,14 @@ pub fn retain_reachable<'a>(
         }
     });
     for section in dwarf {
-        kept[section.object().index()][section.section().index()] = true;
+        // Kept without being reached.
+        let (oi, si) = (section.object().index(), section.section().index());
+        objects[oi].relocs(si).for_each(|relocation| note(referred.of(oi), relocation.symbol.index()));
+        kept[oi][si] = true;
     }
-    Ok(bindings.definitions)
+    let mut definitions = bindings.definitions;
+    definitions.referred = (!options.gnu_ld).then_some(referred);
+    Ok(definitions)
 }
 
 pub(crate) struct Bindings<'a, 'imports> {

@@ -21,7 +21,7 @@ pub fn firsts<'i, T: Sync, V: Send, K: Hash + Eq, I: Iterator<Item = V>>(
     items: impl Fn(&'i T) -> I + Sync,
     key: impl Fn(&V) -> K + Sync,
 ) -> Vec<V> {
-    let blocks: Vec<Vec<V>> = (par.chunks(inputs, 256))
+    let blocks: Vec<Vec<V>> = (par.chunks(inputs, 32))
         .map(|inputs| {
             let mut seen = FxHashSet::default();
             inputs.iter().flat_map(&items).filter(|item| seen.insert(key(item))).collect()

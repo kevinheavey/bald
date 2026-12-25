@@ -313,6 +313,10 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         }
         Some(bytes)
     }
+    /// `more` thin members may be selected next.
+    pub fn expect_thin(&mut self, more: usize) {
+        self.thin_selected.reserve(more);
+    }
     /// Whether the thin member at `member` was selected and read before;
     /// it is from now on. Its later selections need not read it again.
     pub fn thin_selected_before(&mut self, member: (usize, u64)) -> bool {

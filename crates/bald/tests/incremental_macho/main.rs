@@ -17,6 +17,7 @@ mod interior_addresses;
 mod large_byte_edits;
 mod large_signed_patches;
 mod layout_geometry;
+mod lto_patches;
 mod negative_search_probes;
 mod optional_libraries;
 mod output_claims;

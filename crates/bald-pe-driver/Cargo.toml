@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pool-policy.workspace = true
+bald-pool-topology.workspace = true
 bald-par.workspace = true
 bald-coff.workspace = true
 bald-error-core.workspace = true

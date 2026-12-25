@@ -121,6 +121,7 @@ pub(crate) fn prepare<'a>(
         .collect();
     caches.objects.reserve(ready.len());
     caches.ahead.ready.reserve(ready.len());
+    caches.lto.expect_thin(ready.len());
     for member in ready {
         let (symbols, ready) = member?;
         caches.objects.insert(ready.key.object_key(), ready.object.clone());

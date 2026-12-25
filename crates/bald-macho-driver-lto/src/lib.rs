@@ -106,6 +106,8 @@ pub fn run_lto<'link>(
     // libLTO's C API names none): keep what an earlier round's generated code
     // referenced and only bitcode defines.
     let mut generated_references = std::collections::BTreeSet::new();
+    // The native names generated code refers to, which keep what they reach.
+    let mut generated_uses = FxHashSet::<Vec<u8>>::default();
     let mut selected_before = false;
     loop {
         select_bitcode_archive_members(
@@ -243,7 +245,9 @@ pub fn run_lto<'link>(
         // but a strong default definition prevails over weak hidden copies.
         let mut strong_default: FxHashSet<&[u8]> = FxHashSet::default();
         let objects = {
-            let preserve = lto_preserve_set(state, request, roots, &lto)?;
+            let live =
+                bald_macho_lto_live::live_references(par, state, native_count, request, roots, &generated_uses, &lto)?;
+            let preserve = lto_preserve_set(state, request, roots, &lto, live.as_ref())?;
             let mut visible =
                 preserve.iter().map(|name| Ok(std::str::from_utf8(name)?.to_owned())).collect::<Result<Vec<_>>>()?;
             visible.extend(commons);
@@ -408,6 +412,18 @@ pub fn run_lto<'link>(
         )?;
         let selected = state.objects.len() != generated_end || state.bitcode.len() != bitcode_count;
         let mut dropped = dropped_definitions(state, native_count..generated_end, &lto)?;
+        let uses = native_uses(state, native_count..generated_end, &generated_uses, &lto)?;
+        if !selected && !uses.is_empty() {
+            let before =
+                bald_macho_lto_live::live_references(par, state, native_count, request, roots, &generated_uses, &lto)?;
+            generated_uses.extend(uses);
+            let after =
+                bald_macho_lto_live::live_references(par, state, native_count, request, roots, &generated_uses, &lto)?;
+            if let (Some(before), Some(after)) = (before, after) {
+                let joined: FxHashSet<_> = after.difference(&before).copied().collect();
+                dropped.extend(undefined_bitcode(state, joined, &lto)?);
+            }
+        }
         // Kept already and still not emitted: another round would not help.
         dropped.retain(|name| !generated_references.contains(name));
         if !selected && dropped.is_empty() {
@@ -431,8 +447,15 @@ fn dropped_definitions(
     generated: std::ops::Range<usize>,
     lto: &Session,
 ) -> Result<Vec<String>> {
-    let undefined: FxHashSet<&[u8]> =
-        state.objects[generated].iter().flat_map(|object| external_names(object, true)).collect();
+    undefined_bitcode(
+        state,
+        state.objects[generated].iter().flat_map(|object| external_names(object, true)).collect(),
+        lto,
+    )
+}
+
+/// Of `undefined`, the names bitcode defines and no object does.
+fn undefined_bitcode(state: &LoadedState<'_>, undefined: FxHashSet<&[u8]>, lto: &Session) -> Result<Vec<String>> {
     let mut dropped = FxHashSet::<&[u8]>::default();
     for module in &state.bitcode {
         for (name, flags) in &module.metadata(lto)?.symbols {
@@ -447,6 +470,30 @@ fn dropped_definitions(
         }
     }
     dropped.into_iter().map(|name| Ok(std::str::from_utf8(name)?.to_owned())).collect()
+}
+
+/// The names `generated` objects refer to that native ones define, and that
+/// neither bitcode nor `known` names: code generation chose them itself.
+fn native_uses(
+    state: &LoadedState<'_>,
+    generated: std::ops::Range<usize>,
+    known: &FxHashSet<Vec<u8>>,
+    lto: &Session,
+) -> Result<Vec<Vec<u8>>> {
+    let natives = &state.objects[..generated.start];
+    let undefined: FxHashSet<&[u8]> =
+        state.objects[generated].iter().flat_map(|object| external_names(object, true)).collect();
+    let mut uses: FxHashSet<&[u8]> = natives
+        .iter()
+        .flat_map(|object| external_names(object, false))
+        .filter(|name| undefined.contains(name) && !known.contains(*name))
+        .collect();
+    for module in state.bitcode.iter().take(if uses.is_empty() { 0 } else { usize::MAX }) {
+        for (name, _) in &module.metadata(lto)?.symbols {
+            uses.remove(name.as_slice());
+        }
+    }
+    Ok(uses.into_iter().map(<[u8]>::to_vec).collect())
 }
 
 /// The external names `object` refers to, or those it defines.
@@ -700,12 +747,17 @@ fn lto_preserve_set(
     request: &LoadRequest<'_, '_>,
     roots: &[&[u8]],
     lto: &Session,
+    live: Option<&FxHashSet<&[u8]>>,
 ) -> Result<LtoPreserveSet> {
     let mut names = NameTable::default();
     let mut preserve = Vec::new();
     for object in &state.objects {
         for (index, symbol) in object.symbols.iter().enumerate() {
-            if !symbol.is_stab() && symbol.is_ext() && (symbol.is_undef() || object.is_lto_weak_loser(index)) {
+            if !symbol.is_stab()
+                && symbol.is_ext()
+                && (symbol.is_undef() || object.is_lto_weak_loser(index))
+                && live.is_none_or(|live| live.contains(object.sym_name(symbol)))
+            {
                 preserve.push(intern_lto_name(&mut names, object.sym_name(symbol))?);
             }
         }

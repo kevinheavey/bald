@@ -250,6 +250,7 @@ pub fn patch(
         weak_exports: header_flags & 0x8000 != 0,
         binds_to_weak: header_flags & 0x1_0000 != 0,
         data_const: (request.data_const)(image.head.arch()),
+        dead_strip: request.split.dead_strip || state.has_lto_definitions, // LTO implies it.
         ..request.split
     };
     let policy = (request.hidden_archives, request.no_inits, request.dylibs.platform);
@@ -299,8 +300,7 @@ pub fn patch(
             Round::Ready(changed, _) | Round::Retry(changed) => changed,
         };
         if changed.len() != costed_objects {
-            let changed_bytes: u64 = changed.iter().map(|object| object.data.len() as u64).sum();
-            bald_macho_incr_pull::costed(changed_bytes, state.object_bytes)?;
+            bald_macho_incr_pull::costed(changed.iter().map(|o| o.data.len() as u64).sum(), state.object_bytes)?;
             costed_objects = changed.len();
         }
         let before = (changed.len(), new_imports.len());

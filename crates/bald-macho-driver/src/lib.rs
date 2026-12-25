@@ -434,6 +434,17 @@ fn link_inner<'scope, 'link: 'scope>(
     bald_relink_artifact::forget(input_context);
     bald_input_cache_state::mark_cache_stale(input_context.cache_recorder());
     let mut interned = bald_macho_names_ahead::Ahead::default();
+    let loaded = load(par, input_context, load_request, diagnostics, &mut |phase| timer.phase(phase), &mut |objects| {
+        if !relocatable {
+            interned = bald_macho_names_ahead::Ahead::start(par, scope, objects);
+        }
+    });
+    // Apple's ld strips a link that LTO took part in without being asked to.
+    let used_lto = |loaded: &LoadedInputs<'_>| loaded.objects.iter().any(|object| object.lto_generated);
+    let dead_strip = macho_args.dead_strip || !relocatable && loaded.as_ref().is_ok_and(used_lto);
+    if !macho_args.why_live.is_empty() && !dead_strip {
+        diagnostics.warn(format_args!("-why_live has no effect without -dead_strip, ignoring"));
+    }
     let LoadedInputs {
         loader_exports,
         loader_weak_exports,
@@ -454,11 +465,7 @@ fn link_inner<'scope, 'link: 'scope>(
         lto_emitted,
         missing_autolinks,
         foreign_objects,
-    } = load(par, input_context, load_request, diagnostics, &mut |phase| timer.phase(phase), &mut |objects| {
-        if !relocatable {
-            interned = bald_macho_names_ahead::Ahead::start(par, scope, objects);
-        }
-    })?;
+    } = loaded?;
     let output_subtype = macho_args.arch.map(|arch| arch.macho().1).or(target_subtype);
     if !macho_args.allow_sub_type_mismatches {
         bald_macho_driver_ld64::check_subtypes(&objects, target_cputype, output_subtype, relocatable)?;
@@ -702,7 +709,7 @@ fn link_inner<'scope, 'link: 'scope>(
         || macho_args.warn_unused_dylibs
         || macho_args.warn_duplicate_libraries
         || macho_args.oso_prefix.is_some()
-        || !macho_args.why_live.is_empty() && macho_args.dead_strip;
+        || !macho_args.why_live.is_empty() && dead_strip;
     let order_file = bald_macho_driver_ld64::order_file(macho_args, target_cputype);
     // -sub_library finds a dylib by its file's name.
     if order_file.as_deref().is_some_and(bald_macho_order_file::names_inputs) || !macho_args.sub_reexports.is_empty() {
@@ -715,6 +722,7 @@ fn link_inner<'scope, 'link: 'scope>(
         bald_relink_reuse::Session::open_derived(input_context.cache_read(), bald_relink_reuse::ReuseStore::Macho);
     let mut options = MachoOpts {
         args: macho_args,
+        dead_strip,
         error_limit: diagnostics.error_limit(),
         lto_hidden_definitions: &lto_hidden_definitions,
         lto_strong_references: &lto_strong_references,

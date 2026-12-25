@@ -22,7 +22,11 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   file of the one that the linker kept.
 - A DLL without code, such as `python3.dll`, has a load configuration only if Bald or LLD made it.
 - An image for ARM64 says by default that it needs Windows 6.2 if `link.exe` made it, and 6.0 otherwise.
-- The others fold a few more equal handlers of C++ exceptions on x86, so their tables of safe handlers are shorter.
+- `link.exe` also folds equal read-only data, and then functions that differ only in which copy they name.
+  Bald and LLD keep data apart, whose address a program may compare.
+- On x86, LLD and Bald number the exports of a .def file with decorated names (lcms) in another order than `link.exe`.
+  Only exports without a number of their own are concerned.
+- With `/DEBUG:FASTLINK`, the PDB of `link.exe` only points to the objects; that of the others is complete.
 - `link.exe` leaves second names of a place in the C runtime (`memcpy_$fo$`) out of the PDB's public names.
 - CMake links debug builds twice, first with an empty manifest. `link.exe` leaves an empty manifest
   out of the image. The second link replaces that file.
@@ -83,6 +87,10 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   `msvc_exports_find_every_decoration_of_a_name` in
   [`exports.rs`](../crates/bald/tests/pe/exports.rs); `probe:spellings` shows what `link.exe` takes. If a name
   fits a C++ symbol and also `name@@8`, `link.exe` takes the latter, and Bald still the C++ one, like LLD.
+- On x86, no two functions with destructors to run after an exception were folded: Bald looked for their
+  tables in `.xdata` only, and Microsoft's are in `.xdata$x`. The DLL of OpenEXR was 5 % larger than the other
+  linkers'. Test: `icf_folds_i386_functions_with_equal_exception_tables` in
+  [`icf/main.rs`](../crates/bald/tests/pe/icf/main.rs).
 
 ## Limits that remain
 
