@@ -1624,7 +1624,7 @@ types = [
 ]
 functions = ["bald_input_types.ObjectFile.relas_for", "bald_input_facts.symbol_features.SymbolFeatures.tls_symbols", "bald_input_origin.Origin.source", "bald_input_types.ObjectFile.section_name", "bald_reloc.base_relative_site", "bald_layout_dyn_scan_noload.names_resolver", "bald_layout_script_flags.input_relocations_discarded"]
 cases = "SiteCases"
-modules = { Straight = [], AllPaths = [], LoopRounds = [], DroppedSites = ["kept", "leaves"], DroppedTargets = ["excluded"], LocalTargets = ["local_targets"], ThreadTargets = ["thread_targets", "kept_all"], SiteReturns = ["kept_returns"], SiteExample = [], SiteWitness = ["locals_hold", "excluded_hold", "threads_leave"] }
+modules = { Straight = [], AllPaths = [], LoopRounds = [], DroppedSites = ["kept", "leaves"], DroppedTargets = ["excluded"], LocalTargets = ["local_targets"], ThreadTargets = ["thread_targets"], ThreadMarks = ["marks", "skipped"], SilentSites = ["silent_sites"], SiteReturns = ["kept_returns"], SiteExample = [], SiteWitness = ["locals_hold", "excluded_hold", "threads_leave"] }
 
 [layout-dyn-inputs.models]
 "core.iter.adapters.enumerate.Enumerate.Insts.CoreIterTraitsIteratorIteratorPairUsizeClause0_Item.fold" = "fun i acc f => core.iter.traits.iterator.Iterator.fold.default (core.iter.traits.iterator.IteratorEnumerate traitsiteratorIteratorInst) opsfunctionFnMutFoldPairAccPairUsizeClause0_ItemAccInst i acc f"

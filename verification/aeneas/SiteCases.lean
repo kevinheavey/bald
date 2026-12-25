@@ -19,4 +19,8 @@ def SiteExcluded : Option (List Nat) := shown (bald_reloc_recovery.excluded.reta
 def SiteThreads : Option (List Nat) := shown (do
   let l ← bald_reloc_recovery.tls.retain files names flags 0#usize sites
   ok (.Ok (),l))
+/-- Words in a section without contents go. -/
+def SiteSilent : Option (List Nat) := shown (do
+  let (r,left) ← bald_layout_dyn_scan_noload.filter_sites noted none (.from [hollow] (by simp; scalar_tac)) names (flags,.from [] (by simp)) 0#u32 (.X86_64,false)
+  ok (r,left.absolute_sites))
 end SiteCases

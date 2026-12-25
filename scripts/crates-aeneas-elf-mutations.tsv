@@ -1033,3 +1033,4 @@ SiteKept	layout-dyn-inputs	reloc-recovery:src/excluded.rs	if keep(symbol) {	if !
 SiteExcluded	layout-dyn-inputs	reloc-recovery:src/excluded.rs	.out_sec == DROPPED	.out_sec != DROPPED	some [0, 1, 3, 4]	some [0, 1, 2, 3, 4]	DroppedTargets	excluded
 SiteLocals	layout-dyn-inputs	src/eligibility.rs	placements[target.index()].out_sec != DROPPED	placements[target.index()].out_sec == DROPPED	some [1, 2, 3, 4]	some [0, 2, 3, 4]	LocalTargets	local_targets
 SiteThreads	layout-dyn-inputs	reloc-recovery:src/tls.rs	object.symbols[symbol].sym_type() == 	object.symbols[symbol].sym_type() != 	some [0, 2, 4]	some [1, 2, 4]	ThreadTargets	thread_targets
+SiteSilent	layout-dyn-inputs	layout-dyn-scan-noload:src/lib.rs	header.sh_type == SHT_NOBITS	header.sh_type != SHT_NOBITS	some [1]	some [0, 2]	SilentSites	silent_sites

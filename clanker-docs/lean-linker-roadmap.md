@@ -2319,7 +2319,8 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
   have the stub as their address, or none has, whichever files use them. LLD mode joins the slots of such names in a step of its own (`share_places`), which isn't proved yet.
 - The flags of a global say what its definition is. A 64-bit address gets a record of the loader exactly if the loader chooses the definition or the
   address moves.
-- A word with a 64-bit address loses its place in the list for the loader only if its target isn't in the output or is a thread-local variable of the link itself.
+- A word with a 64-bit address loses its place in the list for the loader only if its section loads nothing, its
+  target isn't in the output, or the target is a thread-local variable of the link itself.
 - Names of one address in a library share one copy, which is large enough for all of them and gets one record.
 - `.got` and the sections for the PLT and for IFUNCs have the size of their tables, and making them changes no other section.
 - The room of each copy lies in its section, aligned and behind what was there, and no two rooms overlap.
@@ -2336,10 +2337,11 @@ leaves out those that it should ([SiteWitness](../verification/aeneas/SiteWitnes
 **Assumed**
 - `collect` calls the functions above. For IFUNCs and the GOT, its steps are functions of their own (`stubs::gather`, `stubs::share_marked` and `got::merge_files`), with theorems about
   all files of a link. Not translated yet: `merge_all_global_addresses`,
-  which fills the GOT of very large links in parallel, `tls_globals`, and `filter_sites` for sections that load nothing.
+  which fills the GOT of very large links in parallel.
 - Stream 86's `file_noted` says that the notes of a file hold all that its relocations ask for. It is about another translation of `Demands` than `finished`, which says what the result
   of the scan keeps. That both hold the same lists is assumed until stream 75 joins the two.
-- `classify` runs in parallel as rayon does in [ParModel](../verification/aeneas/ParModel.lean).
+- The reader of a file notes whether it has a thread-local symbol (`features` in `skipped`).
+- `classify` and `tls_globals` run in parallel as rayon does in [ParModel](../verification/aeneas/ParModel.lean).
 - `Room`: the GOT is smaller than 2^64 bytes and has fewer than 2^32 - 1 words. A file's lists take at most half of the address space.
 - The flags of the globals cover all of them (`flagged` in `link_merged`). `canonicalize` clears the flag of an IFUNC whose stub is its address, and a copy or
   PLT entry sets the flag for a moving address (`Settled` in `LoaderWords`).

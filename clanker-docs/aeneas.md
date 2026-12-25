@@ -568,8 +568,9 @@ The suite replaced 379 Kani harnesses:
     a local symbol of a section that the output doesn't have ([LocalTargets](../verification/aeneas/LocalTargets.lean), `local_targets`), also where it skips the look at each word;
     a symbol in a section with SHF_EXCLUDE that the output doesn't have ([DroppedTargets](../verification/aeneas/DroppedTargets.lean), `excluded`);
     or, on x86-64, a thread-local variable of the link itself, whose offset the linker writes ([ThreadTargets](../verification/aeneas/ThreadTargets.lean), `thread_targets`).
-    `kept_all` says that a file that skips the last step has no such word, if `tls_globals` marks every such name. That it does, which runs in parallel, isn't proved,
-    and neither is `filter_sites` for sections that load nothing.
+    A file that skips the last step has no such word: `tls_globals` marks every such name, however the threads share the work, and `keeps_all` reads the marks
+    ([ThreadMarks](../verification/aeneas/ThreadMarks.lean), `skipped`). [SilentSites](../verification/aeneas/SilentSites.lean): `filter_sites` leaves out only words of sections
+    without contents, or whose relocations a script leaves out (`silent_sites`).
   - [IfuncPlaces](../verification/aeneas/IfuncPlaces.lean): `add_targets` gives each IFUNC that the files use a slot, and in GNU mode two global names have
     the same slot if their resolvers have one place. [IfuncOrigins](../verification/aeneas/IfuncOrigins.lean) says
     what a place is: the file, section and value of the input symbol that the name stands for through aliases of the linker. So all names of one IFUNC

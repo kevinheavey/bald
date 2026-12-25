@@ -15,7 +15,7 @@ def row (symbol : Std.U64) : bald_elf_abi.Rela := ⟨0#u64,symbol,0#i64⟩
 /-- A relocation of type R_X86_64_64 for each symbol from 1 to 5. -/
 def rows : Slice bald_elf_abi.Rela := .from [row 0x100000001#u64,row 0x200000001#u64,row 0x300000001#u64,row 0x400000001#u64,row 0x500000001#u64] (by simp; scalar_tac)
 
-instance : ForeignCalls World := ⟨fun _ _ => ok (.Ok (.Full rows)),fun _ => ok none⟩
+instance : ForeignCalls World := ⟨fun _ _ => ok (.Ok (.Full rows)),fun _ => ok none,fun _ _ => ok (() : Unit),fun _ _ => fail .panic,fun _ _ _ _ _ _ => fail .panic,fun _ _ _ _ _ => fail .panic,fun _ _ _ _ => fail .panic⟩
 
 /-- Nothing that the names don't use. -/
 def rest : bald_resolve_types.Resolution (σ := World) := by
@@ -68,4 +68,10 @@ def flags : Slice Std.U8 := .from [0#u8,0#u8,0#u8] (by simp; scalar_tac)
 
 def site (n : Std.U32) : SectionRelocationId := ⟨2#u32,n⟩
 def sites : alloc.vec.Vec SectionRelocationId := .from [site 0#u32,site 1#u32,site 2#u32,site 3#u32,site 4#u32] (by simp; scalar_tac)
+
+/-- The same file, but its section 2 has no contents. -/
+def hollow : ObjectFile (σ := World) := { file with sections := .from [header 0#u64,header 0#u64,{ header 6#u64 with sh_type := 8#u32 },header 0#u64] (by simp; scalar_tac) }
+/-- The notes of a file whose second word is in section 1. -/
+def noted : bald_reloc_scan.ScanResult :=
+  ⟨none,.new _,none,false,false,false,.new _,none,.new _,.from [site 0#u32,⟨1#u32,1#u32⟩,site 2#u32] (by simp; scalar_tac),false,false,0#u8,false,false,.new _,none⟩
 end SiteExample
