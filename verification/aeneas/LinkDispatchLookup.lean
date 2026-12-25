@@ -88,6 +88,8 @@ theorem globalSite {gi : GlobalId} {g : Global}
     FileId.impl.index,alloc.vec.Vec.index_usize,ids,pos,core.slice.Slice.get,atId,
     GlobalId.impl.index,flags,s.lld,s.shared,dynamicFlag,baseFlag,staticFlag,stat,Global.impl.visibility,
     get,s.dynamic,core.option.Option.as_ref,core.option.Option.map,lift,noLoader _ read,read]
+  intros
+  split_ifs <;> simp_all
 
 /-- The data used by SIZE relocations. The evidence is about table
 entries and their IDs. It does not assume the result of either Rust
