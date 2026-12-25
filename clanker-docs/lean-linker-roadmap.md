@@ -681,14 +681,18 @@ shows. It has a copy of the conditions, so change both together:
     into its row. Assumed: `active.iter().for_each(..)` in [parallel.rs](../crates/bald-layout-bin-core/src/parallel.rs) calls it once for
     each placed section, and the 12 bytes of a class are read as those of a placement. A `for` loop, which Aeneas translates, costs
     three instructions per file.
-  - Serial binner, for fewer than 8,192 sections, `-r`, `--unique` and SHF_GNU_MBIND: `file_placements[shndx] = Placement { out_sec:
-    idx.into(), offset }` in the closure `assign` of [lib.rs](../crates/bald-layout-bin-serial/src/lib.rs) is assumed. `idx` and `offset`
-    are the results of the proved lookup and of `store`. Aeneas does not translate the closure. Moving the store and
-    the row, or the fields of `Stored`, to functions costs up to 25,000 instructions in an ordinary link of 7,000 sections and up to five
-    for each section with `--unique`. So a closure of its own for `--unique` does not help.
-  - Sorts: [StoredOffsets](../verification/aeneas/StoredOffsets.lean) proves that `store` gives each input the offset that it is paired
-    with and changes no other row, and [StoredRows](../verification/aeneas/StoredRows.lean) that the write to the rows of the files
-    does this (`rows_exact`). Assumed is that the callers pair the inputs with the result of `assign`.
+  - Serial binner, for fewer than 8,192 sections, `-r`, `--unique` and SHF_GNU_MBIND: [SerialRows](../verification/aeneas/SerialRows.lean)
+    proves that `write_row` in [lib.rs](../crates/bald-layout-bin-serial/src/lib.rs) writes the row of the section, and that after all files
+    each stored input has the row with its output section and offset (`serial_exact`). Assumed: the closure `assign` calls the proved
+    lookup, `store` and `write_row` with the same section and offset, and the loops of `classify` and `run` come to each section once.
+    `write_row` costs no instructions. Moving `store` with it, or the fields of `Stored`, to functions costs up to 25,000 in an ordinary
+    link of 7,000 sections and up to five for each section with `--unique`. Stream 75 translated `assign` alone with the pin
+    e2526a50. No entry has it yet, and `or_insert_with` may keep it from type-checking in Lean.
+  - Sorts: [LaidOut](../verification/aeneas/LaidOut.lean) proves that `lay_out` (constructors) and `lay_out_reordered` (`.text` in GNU
+    mode, `--sort-section` and the like) give each input of their list the offset of `offsets::assign` and change no other row.
+    [SortedRows](../verification/aeneas/SortedRows.lean) derives from it that these are the slots (`rows_sorted`). Assumed: the list has all inputs
+    of the output section, each once, and `input_geometry` reads the size and alignment of the input. `place`, for ordering files, and
+    `apply_link_order` pair the inputs themselves, and this is assumed.
   - 4,096 or more offsets of SHF_LINK_ORDER sections: the parallel loop with `rows[section.section().index()].offset = offset` in
     [lib.rs](../crates/bald-layout-bin-ordering/src/lib.rs) is assumed as a whole.
 - The COMMON symbols of a section are one block, and `s.commons` has the offsets that `pack_checked` gave them from the end of the
