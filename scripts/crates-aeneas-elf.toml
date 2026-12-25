@@ -1208,6 +1208,15 @@ include = ["bald_elf_types::_"]
 cases = "RankBandsCases"
 modules = { Straight = [], RankBands = ["bands"], RankNames = ["read_only_exact", "rank_exact"] }
 
+[gnu-default-order]
+roots = ["crate::nonalloc_tie"]
+opaque = ["crate::STATEMENTS"]
+# Lean needs more than 9 GB for the table of 94 names. The theorems hold for every table of that size.
+functions = ["STATEMENTS"]
+labels = true
+cases = "StatementOrderCases"
+modules = { Straight = [], LoopRun = [], StatementOrder = ["position_exact", "tie_exact"] }
+
 [layout-builtin-order]
 roots = ["crate::sort", "crate::sort_lld", "crate::sort_execute_only", "crate::sort_read_only_first"]
 include = ["bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_address_domains::_", "bald_elf_types::_", "bald_layout_default_names::small_rank", "bald_layout_default_names::small_target", "bald_layout_default_names::plt_parts", "bald_layout_default_names::lld_small_data", "bald_layout_default_names::small_data", "bald_layout_default_names::ppc64_small_data", "bald_layout_default_names::foreign_table", "bald_layout_default_names::section_prefix", "bald_layout_default_names::named_by_default_script"]

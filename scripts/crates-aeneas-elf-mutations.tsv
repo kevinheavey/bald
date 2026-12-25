@@ -955,3 +955,4 @@ PropertyFoldNotes	gnu-property-fold	src/lib.rs	self.bits |= bits	self.bits &= bi
 PropertyFoldFiles	gnu-property-fold	src/lib.rs	self.earlier &= self.bits	self.earlier |= self.bits	some 1	some 3	PropertyFold	shared
 PropertyFoldMissing	gnu-property-fold	src/lib.rs	if self.files == files	if self.files <= files	some 0	some 3	PropertyFold	shared
 PropertyFoldCount	gnu-property-fold	src/lib.rs	if self.file == file 	if self.file > file 	some 0	some 1	PropertyFold	shared
+StatementPlaces	gnu-default-order	src/lib.rs	2 * index as u8 + 1,	2 * index as u8,	[some 0, some 2, some 4, some 1]	[some 0, some 2, some 4, some 0]	StatementOrder	tie_exact
