@@ -11,7 +11,9 @@ use bald_elf_replace_copies::entry::Pinned;
 use bald_elf_replace_elf::{Elf, Section, Segment};
 use bald_elf_replace_object::Object;
 use bald_elf_replace_spans::{Own, Taken};
-use bald_elf_types::{PF_W, PF_X, PT_LOAD, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
+use bald_elf_types::{
+    PF_W, PF_X, PT_LOAD, SHF_ALLOC, SHF_EXECINSTR, SHF_MERGE, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS,
+};
 
 const CODE: usize = 0;
 const CONSTANTS: usize = 1;
@@ -140,6 +142,21 @@ pub fn jumps(
         }
     }
     (jumps, left)
+}
+
+/// Refuses a section that only a full link can place; tells whether it is zero-filled. `unchanged`: its
+/// object is one that the patch does not change, and `told` that such a one may add zero-filled data.
+pub fn placeable(section: &Section, name: &[u8], unchanged: bool, told: bool) -> Result<bool, String> {
+    let zeroed = section.kind == SHT_NOBITS || name.starts_with(b".bss");
+    let writable = section.flags & SHF_WRITE != 0;
+    if writable && zeroed && unchanged && !(told && section.kind == SHT_NOBITS && section.size != 0) {
+        return Err(format!("an unchanged object's writable data would be added: {}", String::from_utf8_lossy(name)));
+    }
+    // `ld.lld` refuses the mergeable ones.
+    if writable && section.flags & (SHF_EXECINSTR | SHF_MERGE) != 0 {
+        return Err("writable sections with code or mergeable data need a full link".into());
+    }
+    Ok(zeroed)
 }
 
 /// The kinds of place a section may go to: a zero-filled one only to

@@ -3,13 +3,11 @@ use bald_elf_replace_copies::{Incumbent, LinkOrder, ObjectIndex, Told};
 use bald_elf_replace_eh::Selected;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
-use bald_elf_replace_plan_definitions::{Definitions, Provided};
+use bald_elf_replace_plan_definitions::Definitions;
 use bald_elf_replace_refused::{Movement, Refused};
 use bald_elf_replace_reloc::Target;
 use bald_elf_replace_spans::{Spans, cursor::Cursor};
 use bald_elf_types::{SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS, STB_GNU_UNIQUE, STB_WEAK, STT_GNU_IFUNC};
-use bald_par::ParIteratorExt;
-use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use rustc_hash::{FxHashMap, FxHashSet};
 pub type Pinned = bald_elf_replace_copies::entry::Pinned;
 /// Where a changed object is in the image now.
@@ -97,6 +95,21 @@ pub struct Areas {
     /// Where that room starts: the full link's own slots end there.
     pub room: u64,
 }
+impl Areas {
+    /// The one that a section of these permissions goes to. What the loader
+    /// protects once relocated goes where it does so.
+    fn of(&mut self, executable: bool, written: bool, name: &[u8]) -> &mut Cursor {
+        if executable {
+            &mut self.code
+        } else if !written {
+            &mut self.rodata
+        } else if self.relro.end() != 0 && name.starts_with(b".data.rel.ro") {
+            &mut self.relro
+        } else {
+            &mut self.data
+        }
+    }
+}
 /// Binding of a weak reference after its archive membership was recomputed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WeakBinding {
@@ -143,24 +156,6 @@ pub struct Options<'a> {
     /// that moves leaves no jump, and its users are laid out again.
     pub interior: bool,
 }
-/// The names of the bounds of the data and BSS ranges; the last three are a
-/// RISC-V link's.
-pub const DATA_BOUNDS: [&[u8]; 9] = [
-    b"__data_start",
-    b"_edata",
-    b"edata",
-    b"__bss_start",
-    b"_end",
-    b"end",
-    b"__DATA_BEGIN__",
-    b"__SDATA_BEGIN__",
-    b"__BSS_END__",
-];
-/// Those of [`DATA_BOUNDS`] that end a range. A patch only adds data past the
-/// image's, so the names of the starts stay right.
-pub const DATA_ENDS: [&[u8]; 6] = [b"_edata", b"edata", b"__bss_start", b"_end", b"end", b"__BSS_END__"];
-/// The names of the end of the text.
-pub const TEXT_ENDS: [&[u8]; 3] = [b"_etext", b"etext", b"__etext"];
 pub struct UnwindSection {
     pub index: usize,
     pub selected: Option<Selected>,
@@ -537,7 +532,16 @@ pub fn plan(
             (&in_old, (image, &address)),
         )?);
     }
-    let lives = liveness(par, objects, discarded_sections, &definitions, options, image)?;
+    let inputs: Vec<bald_elf_replace_liveness::Input<'_>> = (objects.iter())
+        .map(|&(object, old)| bald_elf_replace_liveness::Input {
+            object,
+            proved: old.gc_live.is_some(),
+            present: old.present.as_ref(),
+            takes: &old.takes,
+        })
+        .collect();
+    let kept = (options.exports, options.gc);
+    let lives = bald_elf_replace_liveness::liveness(par, &inputs, discarded_sections, &definitions, kept, image)?;
     let owners = objects
         .iter()
         .zip(&lives)
@@ -565,7 +569,7 @@ pub fn plan(
             areas,
             &mut plan,
             &mut reused,
-            (image, options, &released),
+            (image, &image.elf, options, &released),
         )?;
         plan.objects.push(laid);
     }
@@ -601,7 +605,7 @@ fn template(
     image: &Image<'_>,
     objects: &[(&Object<'_>, &Old)],
     order: &[Option<u64>],
-    lives: &[Live],
+    lives: &[bald_elf_replace_liveness::Live],
     areas: &mut Areas,
     plan: &mut Plan,
     lld: bool,
@@ -639,129 +643,277 @@ fn template(
     plan.template = Some(laid.placed(start, lld));
     Ok(())
 }
-/// An object's live sections, and its unwind records for them.
-type Live = (Vec<bool>, Option<Selected>);
-/// Live sections, including definitions used by other changed objects' live sections.
-fn liveness(
+/// What placing one section of an object reads.
+struct Site<'a, 'i> {
+    object: &'a Object<'a>,
+    old: &'a Old,
+    image: &'a Image<'i>,
+    elf: &'a bald_elf_replace_elf::Elf<'i>,
+    options: &'a Options<'a>,
+    k: usize,
+    load_align: u64,
+    /// The size of a jump.
+    thunk: u64,
+    pinned_in: &'a [Vec<(u64, Pinned)>],
+    defined: &'a FxHashMap<Vec<u8>, bald_elf_replace_plan_definitions::Provided>,
+    arrays: &'a [(u64, usize)],
+    movable: &'a FxHashSet<u64>,
+    identity: &'a bald_elf_replace_object::identity::Proof<'a, 'a>,
+}
+/// The places of an object's sections so far.
+struct Placed {
+    live: Vec<bool>,
+    address: Vec<Option<u64>>,
+    moved: Vec<bool>,
+    verify: Vec<usize>,
+    left: FxHashSet<(usize, u64)>,
+}
+/// Where section `i` goes in the thread-local template: as the template is
+/// laid out afresh, or where it was. If it has no place there, the template is
+/// to be laid out afresh.
+fn template_place(par: &bald_par::Par, i: usize, site: &Site<'_, '_>, plan: &Plan) -> Option<u64> {
+    let old = site.old;
+    if let Some(&at) = plan.thread_local.get(&(site.k, i)).filter(|_| plan.template.is_some()) {
+        return Some(at);
+    }
+    let pins: Vec<(u64, u64, u64)> = (site.pinned_in[i].iter()).map(|&(v, p)| (v, p.address, p.room)).collect();
+    let owned: Vec<(u64, u64, bool)> =
+        (old.ranges.iter().copied()).chain(old.tls.iter().map(|&(at, size)| (at, size, false))).collect();
+    bald_elf_replace_tls::place(par, site.object, i, &owned, &pins, site.image).ok()
+}
+/// A function leaves a jump where it was. One that cannot (no room, or
+/// its address is known otherwise than by its name) moves as data does
+/// and its users are laid out again (`left`); so does all once folded.
+fn leave(
     par: &bald_par::Par,
-    objects: &[(&Object<'_>, &Old)],
-    discarded: Vec<Vec<bool>>,
-    definitions: &[Definitions],
-    options: &Options,
-    image: &Image<'_>,
-) -> Result<Vec<Live>, String> {
-    let pic = image.pie;
-    // The complete static GC proof already followed the relocations, and
-    // admits only unwind records without additional reachability edges.
-    if objects.iter().all(|(_, old)| old.gc_live.is_some() && old.present.is_none()) {
-        return par
-            .into_iter(discarded)
-            .zip(objects)
-            .map_par(|par, (mut live, &(object, _))| {
-                for (i, kept) in live.iter_mut().enumerate() {
-                    *kept = !*kept && !object.ignored_by_patch(i);
-                }
-                let eh = object
-                    .elf
-                    .find(b".eh_frame")
-                    .map(|index| {
-                        bald_elf_replace_live::select(
-                            par,
-                            object,
-                            index,
-                            &|section| live.get(section) == Some(&true),
-                            pic,
-                        )
-                    })
-                    .transpose()?;
-                Ok((live, eh))
-            })
-            .collect();
+    (i, at, shared): (usize, u64, bool),
+    section: &bald_elf_replace_elf::Section,
+    site: &Site<'_, '_>,
+    done: &mut Placed,
+    plan: &mut Plan,
+    reused: &mut bald_elf_replace_spans::Taken,
+) {
+    if shared || site.old.folded.contains_key(&i) {
+        done.moved[i] = true;
+        return;
     }
-    let mut roots: Vec<Vec<usize>> = Vec::with_capacity(objects.len());
-    let mut definers = FxHashMap::default();
-    for (k, (object, old)) in objects.iter().enumerate() {
-        let mut exported = vec![false; object.elf.sections.len()];
-        for (name, &Provided { section, .. }) in &definitions[k].defined {
-            exported[section] |= options.exports.is_some_and(|added| added.contains(name));
-            definers.entry(name.as_slice()).or_insert((k, section));
+    // Exact GC covers the input population. Rebind its callers when a
+    // function grows so every surviving relocation uses the published symbol.
+    if section.flags & SHF_EXECINSTR == 0 || site.options.interior || site.old.gc_live.is_some() {
+        for &(value, _) in &site.pinned_in[i] {
+            done.left.insert((i, value));
         }
-        // A group an unchanged object takes over is kept for its names, which
-        // objects the patch leaves alone use.
-        let taken = |i: usize| {
-            object.group_of[i].is_some_and(|group| old.takes.contains(object.groups[group].signature))
-                && old.present.as_ref().is_some_and(|present| !present.contains_key(&i))
-        };
-        roots.push(
-            (0..object.elf.sections.len())
-                .filter(|&i| !object.ignored_by_patch(i) && !discarded[k][i])
-                .filter(|&i| old.present.is_none() || taken(i))
-                .filter(|&i| {
-                    old.gc_live.is_some()
-                        || !options.gc
-                        || !definitions[k].pinned_in[i].is_empty()
-                        || exported[i]
-                        || object.intrinsic_gc_root(i)
-                })
-                .collect(),
-        );
+        return;
     }
-    let uses = |k: usize, section: usize, ask: bald_elf_replace_settle::Ask<'_>| {
-        let object = objects[k].0;
-        for rela in object.applied_relocations_of(par, section, image.tls_calls) {
-            let index = rela.sym as usize;
-            if object.symbols.get(index).is_none_or(|symbol| symbol.binding() == bald_elf_types::STB_LOCAL) {
-                continue;
-            }
-            if let Some(&(j, at)) = definers.get(object.symbol_name(index))
-                && j != k
-                && !(objects[j].1.present.as_ref()).is_some_and(|p| p.contains_key(&at))
-            {
-                ask(j, at);
-            }
-        }
+    let may = |&(value, pinned): &(u64, Pinned)| {
+        (pinned.function && !site.movable.contains(&pinned.address))
+            && pinned.address.wrapping_sub(value) % section.align.max(1) == 0
+            && site.identity.prove(par, i, value).is_ok()
     };
-    bald_elf_replace_settle::settle(
-        par,
-        roots,
-        &bald_elf_replace_settle::Kept {
-            keep: &|par, k, roots| {
-                let (object, old) = objects[k];
-                let present = |section: usize| old.present.as_ref().is_some_and(|p| p.contains_key(&section));
-                // A global this object's definition of lost to another's keeps that other.
-                let follows = |at: usize| {
-                    let symbol = object.symbols[at];
-                    let local = symbol.binding() == bald_elf_types::STB_LOCAL || !symbol.in_section();
-                    local || definitions[k].defined.contains_key(object.symbol_name(at))
-                };
-                bald_elf_replace_live::with_unwind(
-                    par,
-                    object,
-                    (&discarded[k], &present),
-                    roots.to_vec(),
-                    &follows,
-                    pic,
-                )
-            },
-            sections: &|k| objects[k].0.elf.sections.len(),
-            has: &|live: &Live, section| live.0[section],
-            uses: &uses,
-            whole: &|_, _, _| {},
-        },
-    )
+    let (jumps, goes) = bald_elf_replace_own::jumps(&site.pinned_in[i], (at, site.thunk), may, reused);
+    for (from, to) in jumps {
+        reused.push((from, site.thunk));
+        plan.thunks.push((from, to));
+    }
+    for value in goes {
+        done.left.insert((i, value));
+    }
+}
+/// Whether section `i` has its place without a choice: in an unchanged object
+/// that is in the image, in the thread-local template, or as none is needed.
+fn given(
+    par: &bald_par::Par,
+    i: usize,
+    site: &Site<'_, '_>,
+    done: &mut Placed,
+    plan: &mut Plan,
+) -> Result<bool, String> {
+    let &Site { object, old, .. } = site;
+    let Placed { live, address, verify, .. } = done;
+    // What an unchanged object has in the image stays as it is.
+    if let Some(&at) = old.present.as_ref().and_then(|p| p.get(&i)) {
+        address[i] = Some(arrays::now(&plan.arrays, at));
+        live[i] = false;
+        return Ok(true);
+    }
+    // So does what the link folded into another object's section,
+    // while it is still what is there: what it refers to may have moved.
+    if let Some(&at) = old.folded.get(&i).filter(|_| !unfolded(site, i)) {
+        (address[i], live[i]) = (Some(at), true);
+        verify.push(i);
+        return Ok(true);
+    }
+    if !live[i] {
+        return Ok(true);
+    }
+    if object.ignored_by_patch(i) {
+        live[i] = false;
+        return Ok(true);
+    }
+    let section = object.elf.sections[i];
+    if section.flags & SHF_TLS != 0 {
+        if old.present.is_some() {
+            return Err("an unchanged object's thread-local data would be added".into());
+        }
+        let placed = template_place(par, i, site, plan);
+        plan.retemplate |= placed.is_none();
+        address[i] = Some(placed.unwrap_or(0));
+        return Ok(true);
+    }
+    Ok(false)
+}
+/// Whether the link folded a name of section `i` that moves now.
+fn unfolded(site: &Site<'_, '_>, i: usize) -> bool {
+    site.defined.iter().any(|(name, provided)| provided.section == i && site.options.unfold.contains(name))
+}
+/// Whether section `i` is one whose place means something, and goes there.
+fn ordered(
+    (i, section, name): (usize, &bald_elf_replace_elf::Section, &[u8]),
+    site: &Site<'_, '_>,
+    done: &mut Placed,
+    plan: &Plan,
+    reused: &mut bald_elf_replace_spans::Taken,
+) -> Result<bool, String> {
+    let &Site { object, old, image, k, load_align, arrays, .. } = site;
+    let Placed { address, verify, .. } = done;
+    if image.pie && section.align > load_align {
+        return Err("more alignment than the image is loaded at needs a full link".into());
+    }
+    let identifier = bald_elf_types::is_c_identifier(name);
+    // What an unchanged object has in a section ordered by place is
+    // the same size, and goes where it is.
+    let arrayed = matches!(
+        section.kind,
+        bald_elf_types::SHT_INIT_ARRAY | bald_elf_types::SHT_FINI_ARRAY | bald_elf_types::SHT_PREINIT_ARRAY
+    );
+    let was = old.was.as_ref().and_then(|was| was.get(&i)).copied();
+    // So does a section others were folded into, while the bytes there are what each of them is.
+    let held = |at: &u64| old.held.iter().any(|&(start, size)| start <= *at && at - start < size.max(1));
+    if let Some(at) = was.filter(held).filter(|_| !unfolded(site, i)) {
+        address[i] = Some(at);
+        verify.push(i);
+        return Ok(true);
+    }
+    let named = identifier || bald_elf_replace_elf::custom::is_custom(name, section.flags);
+    let relaid = arrays::placed(&plan.arrays, k, i);
+    if let Some(at) = relaid.or(was.filter(|_| arrayed || object.ordered(i) || named)) {
+        address[i] = Some(at);
+        reused.push((at, section.size));
+        return Ok(true);
+    }
+    // An array of initializers keeps its place among the others'.
+    if let Some(&(at, _)) = arrays.iter().find(|&&(_, section)| section == i) {
+        address[i] = Some(at);
+        reused.push((at, section.size));
+        return Ok(true);
+    }
+    // So is one that follows another section's place.
+    if object.ordered(i) || named || section.flags & bald_elf_types::SHF_LINK_ORDER != 0 {
+        return Err(format!("{} is ordered by its place in the image", String::from_utf8_lossy(name)));
+    }
+    Ok(false)
+}
+/// Whether section `i` stays where its names are, some of which are at an
+/// address that folding made other sections' too if it is `shared`.
+fn keep(
+    (i, shared): (usize, bool),
+    section: &bald_elf_replace_elf::Section,
+    site: &Site<'_, '_>,
+    done: &mut Placed,
+    reused: &mut bald_elf_replace_spans::Taken,
+    held: &impl Fn(u64, u64) -> bool,
+) -> bool {
+    let &Site { object, elf, .. } = site;
+    let pins = &site.pinned_in[i];
+    if shared {
+        // A definition folding put at an address that is other sections'
+        // too is most often what it was: then it stays there, unwritten,
+        // and the patch is checked to have the image's bytes for it.
+        let Some(&(value, pinned)) = pins.first() else { return false };
+        let base = pinned.address.wrapping_sub(value);
+        let consistent = pins.iter().all(|&(v, p)| p.shared && p.address == base.wrapping_add(v));
+        if !consistent || unfolded(site, i) || section.kind == SHT_NOBITS {
+            return false;
+        }
+        done.address[i] = Some(base);
+        done.verify.push(i);
+        return true;
+    }
+    let Some(base) = bald_elf_replace_own::stays(pins, section, &elf.segments, held, reused) else {
+        return false;
+    };
+    if !bald_elf_replace_object::identity::protection(object, i, base, elf) {
+        return false;
+    }
+    done.address[i] = Some(base);
+    reused.push((base, section.size));
+    true
 }
 #[allow(clippy::too_many_arguments)]
-fn lay_out(
+fn place<F: FnOnce() -> bald_elf_replace_spans::Own>(
+    par: &bald_par::Par,
+    i: usize,
+    site: &Site<'_, '_>,
+    done: &mut Placed,
+    areas: &mut Areas,
+    plan: &mut Plan,
+    reused: &mut bald_elf_replace_spans::Taken,
+    (own, held): (&mut std::cell::LazyCell<bald_elf_replace_spans::Own, F>, &impl Fn(u64, u64) -> bool),
+) -> Result<(), String> {
+    if given(par, i, site, done, plan)? {
+        return Ok(());
+    }
+    let section = site.object.elf.sections[i];
+    let name = site.object.section_name(i);
+    if ordered((i, &section, name), site, done, plan, reused)? {
+        return Ok(());
+    }
+    let zeroed = bald_elf_replace_own::placeable(&section, name, site.old.present.is_some(), site.old.zeroed)?;
+    let shared = site.pinned_in[i].iter().any(|(_, pinned)| pinned.shared);
+    if keep((i, shared), &section, site, done, reused, held) {
+        return Ok(());
+    }
+    let area = areas.of(section.flags & SHF_EXECINSTR != 0, section.flags & SHF_WRITE != 0, name);
+    // Where the object had such a section that no name pins, or new room.
+    let kinds = bald_elf_replace_own::kinds(&section, name, zeroed);
+    let at = own.settle(kinds, (section.size, section.align), area, reused)?;
+    done.address[i] = Some(at);
+    leave(par, (i, at, shared), &section, site, done, plan, reused);
+    Ok(())
+}
+/// The places of an object's sections, one after the other: each is chosen
+/// with all before it in `reused`.
+fn place_all<F: FnOnce() -> bald_elf_replace_spans::Own>(
+    par: &bald_par::Par,
+    site: &Site<'_, '_>,
+    done: &mut Placed,
+    areas: &mut Areas,
+    plan: &mut Plan,
+    reused: &mut bald_elf_replace_spans::Taken,
+    (own, held): (&mut std::cell::LazyCell<bald_elf_replace_spans::Own, F>, &impl Fn(u64, u64) -> bool),
+) -> Result<(), String> {
+    for i in 0..site.object.elf.sections.len() {
+        place(par, i, site, done, areas, plan, reused, (own, held))?;
+    }
+    Ok(())
+}
+#[allow(clippy::too_many_arguments)]
+fn lay_out<'i>(
     par: &bald_par::Par,
     (object, old): (&Object<'_>, &Old),
     pinned: &FxHashMap<Vec<u8>, Pinned>,
     definitions: Definitions,
-    mut live: Vec<bool>,
+    live: Vec<bool>,
     eh: Option<Selected>,
     areas: &mut Areas,
     plan: &mut Plan,
     reused: &mut bald_elf_replace_spans::Taken,
-    (image, options, released): (&Image<'_>, &Options<'_>, &dyn Fn(u64, u64) -> bool),
+    (image, elf, options, released): (
+        &Image<'i>,
+        &bald_elf_replace_elf::Elf<'i>,
+        &Options<'_>,
+        &dyn Fn(u64, u64) -> bool,
+    ),
 ) -> Result<Laid, String> {
     let sections = object.elf.sections.len();
     let eh_section = object.elf.find(b".eh_frame");
@@ -787,194 +939,46 @@ fn lay_out(
     let kinds = [bald_elf_types::SHT_INIT_ARRAY, bald_elf_types::SHT_FINI_ARRAY, bald_elf_types::SHT_PREINIT_ARRAY];
     let arrays: Vec<(u64, usize)> =
         kinds.iter().flat_map(|&kind| slots(image, object, old, kind, (&|i| live[i], options.several))).collect();
-    let mut address = vec![None; sections];
+    let address = vec![None; sections];
     let owns = bald_elf_replace_spans::holding(old.ranges.iter().map(|&(at, size, _)| (at, size)));
+    // The sections stay in the object's old ranges, or in those of the objects laid out with it.
+    let held = |start: u64, size: u64| owns(start, size) || released(start, size);
     let load_align = image.elf.load_align();
-    let mut verify = Vec::new();
-    let mut moved = vec![false; sections];
-    let mut left: FxHashSet<(usize, u64)> = FxHashSet::default();
+    let verify = Vec::new();
+    let moved = vec![false; sections];
+    let left: FxHashSet<(usize, u64)> = FxHashSet::default();
     // Where the names are that move with what they name.
     let movable: FxHashSet<u64> = options.unfold.iter().filter_map(|name| Some(pinned.get(name)?.address)).collect();
-    for i in 0..sections {
-        // What an unchanged object has in the image stays as it is.
-        if let Some(&at) = old.present.as_ref().and_then(|p| p.get(&i)) {
-            address[i] = Some(arrays::now(&plan.arrays, at));
-            live[i] = false;
-            continue;
-        }
-        // So does what the link folded into another object's section,
-        // while it is still what is there: what it refers to may have moved.
-        let unfolded =
-            |i: usize| defined.iter().any(|(name, provided)| provided.section == i && options.unfold.contains(name));
-        if let Some(&at) = old.folded.get(&i).filter(|_| !unfolded(i)) {
-            (address[i], live[i]) = (Some(at), true);
-            verify.push(i);
-            continue;
-        }
-        if !live[i] || object.ignored_by_patch(i) {
-            live[i] &= !object.ignored_by_patch(i);
-            continue;
-        }
-        let section = object.elf.sections[i];
-        if section.flags & SHF_TLS != 0 {
-            if old.present.is_some() {
-                return Err("an unchanged object's thread-local data would be added".into());
-            }
-            let pins: Vec<(u64, u64, u64)> = (pinned_in[i].iter()).map(|&(v, p)| (v, p.address, p.room)).collect();
-            let owned: Vec<(u64, u64, bool)> =
-                (old.ranges.iter().copied()).chain(old.tls.iter().map(|&(at, size)| (at, size, false))).collect();
-            // In the template laid out afresh, or where it was; and if it
-            // has no place there, the template is to be laid out afresh.
-            let placed = plan.thread_local.get(&(k, i)).copied().filter(|_| plan.template.is_some());
-            let placed = placed.or_else(|| bald_elf_replace_tls::place(par, object, i, &owned, &pins, image).ok());
-            plan.retemplate |= placed.is_none();
-            address[i] = Some(placed.unwrap_or(0));
-            continue;
-        }
-        if image.pie && section.align > load_align {
-            return Err("more alignment than the image is loaded at needs a full link".into());
-        }
-        let name = object.section_name(i);
-        let identifier = bald_elf_types::is_c_identifier(name);
-        // What an unchanged object has in a section ordered by place is
-        // the same size, and goes where it is.
-        let arrayed = matches!(
-            section.kind,
-            bald_elf_types::SHT_INIT_ARRAY | bald_elf_types::SHT_FINI_ARRAY | bald_elf_types::SHT_PREINIT_ARRAY
-        );
-        let was = old.was.as_ref().and_then(|was| was.get(&i)).copied();
-        // So does a section others were folded into, while the bytes there are what each of them is.
-        let held = |at: &u64| old.held.iter().any(|&(start, size)| start <= *at && at - start < size.max(1));
-        if let Some(at) = was.filter(held).filter(|_| !unfolded(i)) {
-            address[i] = Some(at);
-            verify.push(i);
-            continue;
-        }
-        let named = identifier || bald_elf_replace_elf::custom::is_custom(name, section.flags);
-        let relaid = arrays::placed(&plan.arrays, k, i);
-        if let Some(at) = relaid.or(was.filter(|_| arrayed || object.ordered(i) || named)) {
-            address[i] = Some(at);
-            reused.push((at, section.size));
-            continue;
-        }
-        // An array of initializers keeps its place among the others'.
-        if let Some(&(at, _)) = arrays.iter().find(|&&(_, section)| section == i) {
-            address[i] = Some(at);
-            reused.push((at, section.size));
-            continue;
-        }
-        // So is one that follows another section's place.
-        if object.ordered(i) || named || section.flags & bald_elf_types::SHF_LINK_ORDER != 0 {
-            return Err(format!(
-                "{} is ordered by its place in the image",
-                String::from_utf8_lossy(object.section_name(i))
-            ));
-        }
-        let zeroed = section.kind == SHT_NOBITS || object.section_name(i).starts_with(b".bss");
-        let told = old.zeroed && section.kind == SHT_NOBITS && section.size != 0;
-        if old.present.is_some() && section.flags & SHF_WRITE != 0 && zeroed && !told {
-            return Err(format!(
-                "an unchanged object's writable data would be added: {}",
-                String::from_utf8_lossy(object.section_name(i))
-            ));
-        }
-        let executable = section.flags & SHF_EXECINSTR != 0;
-        // `ld.lld` refuses the mergeable ones.
-        if section.flags & SHF_WRITE != 0 && (executable || section.flags & bald_elf_types::SHF_MERGE != 0) {
-            return Err("writable sections with code or mergeable data need a full link".into());
-        }
-        let shared = pinned_in[i].iter().any(|(_, pinned)| pinned.shared);
-        // A definition folding put at an address that is other sections'
-        // too is most often what it was: then it stays there, unwritten,
-        // and the patch is checked to have the image's bytes for it.
-        if let Some(&(value, pinned)) = pinned_in[i].first().filter(|_| shared) {
-            let base = pinned.address.wrapping_sub(value);
-            let consistent = pinned_in[i].iter().all(|&(v, p)| p.shared && p.address == base.wrapping_add(v));
-            if consistent && !unfolded(i) && section.kind != SHT_NOBITS {
-                address[i] = Some(base);
-                verify.push(i);
-                continue;
-            }
-        }
-        let old_range = |start: u64, size: u64| owns(start, size) || released(start, size);
-        let stays = || bald_elf_replace_own::stays(&pinned_in[i], &section, &image.elf.segments, old_range, reused);
-        let protected = |&base: &u64| bald_elf_replace_object::identity::protection(object, i, base, &image.elf);
-        if !shared && let Some(base) = stays().filter(protected) {
-            address[i] = Some(base);
-            reused.push((base, section.size));
-            continue;
-        }
-        // What the loader protects once relocated goes where it does so.
-        let area = if executable {
-            &mut areas.code
-        } else if section.flags & SHF_WRITE != 0 && areas.relro.end() != 0 && name.starts_with(b".data.rel.ro") {
-            &mut areas.relro
-        } else if section.flags & SHF_WRITE != 0 {
-            &mut areas.data
-        } else {
-            &mut areas.rodata
-        };
-        // Where the object had such a section that no name pins, or new room.
-        let kinds = bald_elf_replace_own::kinds(&section, name, zeroed);
-        let at = own.settle(kinds, (section.size, section.align), area, reused)?;
-        address[i] = Some(at);
-        // A function leaves a jump where it was. One that cannot (no room, or
-        // its address is known otherwise than by its name) moves as data does
-        // and its users are laid out again (`left`); so does all once folded.
-        moved[i] = shared || old.folded.contains_key(&i);
-        if moved[i] || pinned_in[i].is_empty() {
-            continue;
-        }
-        // Exact GC covers the input population. Rebind its callers when a
-        // function grows so every surviving relocation uses the published symbol.
-        if !executable || options.interior || old.gc_live.is_some() {
-            for &(value, _) in &pinned_in[i] {
-                left.insert((i, value));
-            }
-            continue;
-        }
-        let may = |&(value, pinned): &(u64, Pinned)| {
-            (pinned.function && !movable.contains(&pinned.address))
-                && pinned.address.wrapping_sub(value) % section.align.max(1) == 0
-                && identity.prove(par, i, value).is_ok()
-        };
-        let size = image.thunk_size();
-        let (jumps, goes) = bald_elf_replace_own::jumps(&pinned_in[i], (at, size), may, reused);
-        for (from, to) in jumps {
-            reused.push((from, size));
-            plan.thunks.push((from, to));
-        }
-        for value in goes {
-            left.insert((i, value));
-        }
+    let site = Site {
+        object,
+        old,
+        image,
+        elf,
+        options,
+        k,
+        load_align,
+        thunk: image.thunk_size(),
+        pinned_in: &pinned_in,
+        defined: &defined,
+        arrays: &arrays,
+        movable: &movable,
+        identity: &identity,
+    };
+    let mut done = Placed { live, address, moved, verify, left };
+    place_all(par, &site, &mut done, areas, plan, reused, (&mut own, &held))?;
+    let Placed { live, address, moved, verify, left } = done;
+    if let Some(present) = &old.present {
+        bald_elf_replace_plan_definitions::keep_jumps(present, &defined, &address, &image.pinned, &mut plan.thunks);
     }
-    let mut names = FxHashMap::default();
-    for (name, Provided { section, value, size, function, weak, visibility }) in defined {
-        let Some(base) = address.get(section).copied().flatten() else {
-            continue;
-        };
-        // The jump to a function that an unchanged object keeps stays its own.
-        let here = |section: usize| old.present.as_ref().is_some_and(|present| present.contains_key(&section));
-        if let Some(&jump) = image.pinned.get(&name).filter(|jump| jump.1 == base + value && here(section))
-            && !plan.thunks.contains(&jump)
-        {
-            plan.thunks.push(jump);
-        }
-        // Pinned names keep their address; new and moved ones follow their section.
-        let pin = pinned.get(&name);
-        // What is left at a shared address is the other sections'.
-        let goes = moved[section] || left.contains(&(section, value));
-        let alias = || pinned_in[section].iter().find(|(v, _)| *v == value).map(|(_, p)| p);
-        let afresh = plan.template.is_some() && object.elf.sections[section].flags & SHF_TLS != 0;
-        let placed = (base + value, object.elf.sections[section].size.saturating_sub(value));
-        let entry = Pinned::publish(pin, alias, goes, afresh, placed);
-        if let Some((old_address, room)) = entry.retired {
-            plan.moved.push((name.clone(), old_address, room));
-        }
-        // (Also one whose name lost its pin, while the section stays where others are.)
-        let (address, room, shared) = (entry.address, entry.room, entry.shared || verify.contains(&section));
-        names.insert(name, Pinned { address, room, function, size, weak, visibility: Some(visibility), shared });
-    }
+    let sections = &object.elf.sections;
+    let names = bald_elf_replace_plan_definitions::names(
+        sections,
+        pinned,
+        (&pinned_in, defined),
+        (&address, &moved, &left, &verify),
+        plan.template.is_some(),
+        &mut plan.moved,
+    );
     plan.defined.push(names);
     // Their unwind records are the image's already.
     let eh = match eh_section.filter(|_| !verify.is_empty() && eh.is_some()) {

@@ -371,3 +371,22 @@ pub fn gnu_export_bound(name: &[u8]) -> bool {
             | b"__BSS_END__"
     )
 }
+
+/// The names of the bounds of the data and BSS ranges; the last three are a
+/// RISC-V link's.
+pub const DATA_BOUNDS: [&[u8]; 9] = [
+    b"__data_start",
+    b"_edata",
+    b"edata",
+    b"__bss_start",
+    b"_end",
+    b"end",
+    b"__DATA_BEGIN__",
+    b"__SDATA_BEGIN__",
+    b"__BSS_END__",
+];
+/// Those of [`DATA_BOUNDS`] that end a range. A patch only adds data past the
+/// image's, so the names of the starts stay right.
+pub const DATA_ENDS: [&[u8]; 6] = [b"_edata", b"edata", b"__bss_start", b"_end", b"end", b"__BSS_END__"];
+/// The names of the end of the text.
+pub const TEXT_ENDS: [&[u8]; 3] = [b"_etext", b"etext", b"__etext"];

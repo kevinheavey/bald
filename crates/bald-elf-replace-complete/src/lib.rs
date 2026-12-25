@@ -502,7 +502,7 @@ pub fn transitions<'s>(
     let imports = image.imports(par, &undefined.iter().map(Vec::as_slice).collect());
     // What a program exports, a library can read that the link never saw, such
     // as a plugin. An object's own `end` has a type, the linker's none.
-    let ends = bald_elf_replace_plan::DATA_ENDS.into_iter().chain(bald_elf_replace_plan::TEXT_ENDS).collect();
+    let ends = bald_elf_reserved_symbols::DATA_ENDS.into_iter().chain(bald_elf_reserved_symbols::TEXT_ENDS).collect();
     let mut exported_bounds: Vec<_> = image.exports(par, &ends).into_iter().collect();
     exported_bounds.retain(|name| {
         let symbol = bounds.get(name).copied().flatten();

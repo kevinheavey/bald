@@ -165,3 +165,56 @@ pub fn definitions_of<'o>(
     }
     Ok(Definitions { pinned_in, defined })
 }
+/// The jump to a function that an unchanged object keeps stays its own: `jumps` has where each is and where it goes.
+pub fn keep_jumps(
+    present: &FxHashMap<usize, u64>,
+    defined: &FxHashMap<Vec<u8>, Provided>,
+    address: &[Option<u64>],
+    jumps: &FxHashMap<Vec<u8>, (u64, u64)>,
+    thunks: &mut Vec<(u64, u64)>,
+) {
+    if jumps.is_empty() {
+        return;
+    }
+    for (name, &Provided { section, value, .. }) in defined.iter().filter(|(_, at)| present.contains_key(&at.section)) {
+        let at = address.get(section).copied().flatten().map(|base| base + value);
+        if let Some(&jump) = jumps.get(name).filter(|jump| Some(jump.1) == at)
+            && !thunks.contains(&jump)
+        {
+            thunks.push(jump);
+        }
+    }
+}
+/// Where the names that an object defines are, now that its sections have
+/// their places. `retired` gets those that left a pinned address.
+#[allow(clippy::type_complexity)]
+pub fn names(
+    sections: &[bald_elf_replace_elf::Section],
+    pinned: &FxHashMap<Vec<u8>, Pinned>,
+    (pinned_in, defined): (&[Vec<(u64, Pinned)>], FxHashMap<Vec<u8>, Provided>),
+    (address, moved, left, verify): (&[Option<u64>], &[bool], &FxHashSet<(usize, u64)>, &[usize]),
+    template: bool,
+    retired: &mut Vec<(Vec<u8>, u64, u64)>,
+) -> FxHashMap<Vec<u8>, Pinned> {
+    let mut names = FxHashMap::default();
+    for (name, Provided { section, value, size, function, weak, visibility }) in defined {
+        let Some(base) = address.get(section).copied().flatten() else {
+            continue;
+        };
+        // Pinned names keep their address; new and moved ones follow their section.
+        let pin = pinned.get(&name);
+        // What is left at a shared address is the other sections'.
+        let goes = moved[section] || left.contains(&(section, value));
+        let alias = || pinned_in[section].iter().find(|(v, _)| *v == value).map(|(_, p)| p);
+        let afresh = template && sections[section].flags & bald_elf_types::SHF_TLS != 0;
+        let placed = (base + value, sections[section].size.saturating_sub(value));
+        let entry = Pinned::publish(pin, alias, goes, afresh, placed);
+        if let Some((old_address, room)) = entry.retired {
+            retired.push((name.clone(), old_address, room));
+        }
+        // (Also one whose name lost its pin, while the section stays where others are.)
+        let (address, room, shared) = (entry.address, entry.room, entry.shared || verify.contains(&section));
+        names.insert(name, Pinned { address, room, function, size, weak, visibility: Some(visibility), shared });
+    }
+    names
+}

@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-elf-replace-plan-definitions.workspace = true
 bald-par.workspace = true
 bald-elf-replace-live.workspace = true
+bald-elf-replace-liveness.workspace = true
 bald-elf-replace-state.workspace = true
 bald-input-name.workspace = true
 bald-elf-types.workspace = true
@@ -25,10 +26,8 @@ bald-elf-replace-spans.workspace = true
 bald-elf-replace-own.workspace = true
 bald-elf-replace-arrays.workspace = true
 bald-elf-replace-notes.workspace = true
-bald-elf-replace-settle.workspace = true
 bald-elf-replace-reloc.workspace = true
 bald-elf-replace-eh.workspace = true
-rayon.workspace = true
 rustc-hash.workspace = true
 
 [lints]
