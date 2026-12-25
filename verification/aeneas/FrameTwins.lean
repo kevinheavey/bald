@@ -38,9 +38,16 @@ theorem Twin.right {cs : Case} {i j : Nat} {r t : SystemLink.Frames.Record} (w :
   exact ⟨_,Array.mem_def.mpr (List.getElem_mem h'),by simpa using (List.forall₂_iff_get.mp w.relocs).2 n h' h⟩
 
 theorem leads {cs : Case} {i a j b : Nat} {x y : SystemLink.Reloc} (s : Alike cs i a x j b y) {kind value addend symbol}
-    (l : Leads cs j y kind value addend symbol) : Leads cs i x kind value addend symbol :=
-  ⟨s.code ▸ l.means,s.addend ▸ l.value,l.small,by rw [s.symbol]; exact l.fits,
-    by rcases l.means.known with ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> rw [s.symbol,s.addend] <;> exact l.stands⟩
+    (l : Leads cs j y kind value addend symbol) : Leads cs i x kind value addend symbol := by
+  obtain ⟨means,value,small,fits,stands⟩ := l
+  have means' : FrameCopied.Means x.code kind := s.code ▸ means
+  refine ⟨means',s.addend ▸ value,small,?_,?_⟩ <;> rcases means.known with ⟨_,rfl⟩ | ⟨_,rfl⟩
+  · rw [s.symbol]; exact fits
+  · rw [s.symbol]; exact fits
+  · change cs.stands _ _ _ (false || _) = true
+    rw [s.symbol,s.addend]; exact stands
+  · change cs.stands _ _ _ (true || _) = true
+    rw [s.symbol,s.addend]; exact stands
 
 theorem taken {cs : Case} {c : FragContext (σ := σ)} {base i j : Nat} {f : Frag} {r t : SystemLink.Frames.Record} {d : Data σ} (w : Twin cs i r j t)
     (own : Taken cs c base j f t d) : Taken cs c base i f r d where
