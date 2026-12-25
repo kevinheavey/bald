@@ -1,4 +1,4 @@
-import ParseReturns
+import ReturnsFacts
 import ParseHeadErrors
 
 /-! The header parser returns. -/
