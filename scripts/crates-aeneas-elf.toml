@@ -1288,12 +1288,12 @@ arbitrary = true
 modules = { Straight = [], LoopRounds = [], ShardLists = ["gathered", "undefined_exact", "candidates_exact"] }
 
 [resolve-assign]
-roots = ["crate::assign_image_bounds", "crate::define_all", "crate::define_numbers", "crate::force_names", "crate::order::settle"]
+roots = ["crate::assign_image_bounds", "crate::define_all", "crate::define_numbers", "crate::force_names", "crate::order::settle", "bald_resolve_types::lookup_gidx"]
 include = ["bald_resolve_types::_", "bald_input_types::_", "bald_elf_types::_", "bald_script_name::_"]
 opaque = ["bald_resolve_types::NameIndex"]
 arbitrary = true
 cases = "AssignedNamesCases"
-modules = { Straight = [], LoopRounds = [], NameBytes = [], AssignedNames = ["interned", "changed", "bound_exact", "forced_exact", "bounds_exact", "numbers_exact", "names_exact"], OrderedNames = ["settled", "Settled.linker", "Settled.reserved"] }
+modules = { Straight = [], LoopRounds = [], NameBytes = [], AssignedNames = ["interned", "looked_up", "changed", "bound_exact", "forced_exact", "bounds_exact", "numbers_exact", "names_exact"], OrderedNames = ["settled", "Settled.linker", "Settled.reserved"] }
 
 [resolve-bind-undefined]
 uses = ["resolve-walk", "resolve-assign"]
@@ -1303,7 +1303,7 @@ arbitrary = true
 parallel = true
 include = ["bald_resolve_types::_", "bald_elf_reserved_symbols::_", "bald_elf_types::_", "bald_input_types::_", "bald_resolve_section_names::marker_visibility", "bald_dso_definitions::DsoSym", "bald_dso_definitions::_::import_type", "bald_dynamic::SharedObject"]
 cases = "UndefinedNamesCases"
-modules = { Straight = [], LoopRounds = [], NameBytes = [], UndefinedNames = ["pending_exact", "bind_exact", "all_exact"], BindStates = ["bind_reached"], LinkedNames = ["import_exact", "bind_linked", "all_steps", "all_linked"], LinkLibraries = ["real_keeps", "provided_exact", "new_exact", "real_linked"], LinkWitness = ["Example.real_linked_holds"], BindFinish = ["binds", "inputs", "once", "finished"], BindLast = ["definition", "defsym", "bound"], BindJoined = ["Joined.merged", "spelt", "symbol"], BindNames = ["Whole.names", "Whole.single", "Whole.undefined", "Whole.claimed"] }
+modules = { Straight = [], LoopRounds = [], NameBytes = [], UndefinedNames = ["pending_exact", "bind_exact", "all_exact"], BindStates = ["bind_reached"], LinkedNames = ["import_exact", "bind_linked", "all_steps", "all_linked"], LinkLibraries = ["real_keeps", "provided_exact", "new_exact", "real_linked"], LinkWitness = ["Example.real_linked_holds"], BindFinish = ["binds", "inputs", "once", "finished"], BindLast = ["definition", "defsym", "bound"], BindJoined = ["Joined.merged", "spelt", "symbol"], BindNames = ["Carried.looked_up", "Whole.names", "Whole.single", "Whole.undefined", "Whole.claimed"] }
 
 [resolve-bind-undefined.models]
 "Shared0A.Insts.CoreCmpOrd.cmp" = "fun a b => OrdInst.cmp a b"

@@ -105,6 +105,41 @@ theorem Whole.names {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStag
 def Spells (u : bald_output_apply_types.bald_resolve_types.Global (σ := α)) (n : List Nat) : Prop :=
   ∃ x, bald_output_apply_types.bald_resolve_types.Global.impl.name u = ok x ∧ x.val.map (·.val) = n
 
+/-- The same positions of both tables have a name. -/
+theorem Carried.spells {gs : List (Assign.Global (σ := σ))} {on : Nat → Contents} {base us} {b : BaldStage.Binding α}
+    (c : Carried spell gs inputs on base us b) (k : Nat) (n : List Nat) :
+    (∃ g, gs[k]? = some g ∧ spell g.name = n) ↔ ∃ u, b.globals[k]? = some u ∧ Spells u n := by
+  constructor
+  · rintro ⟨g,at_,rfl⟩
+    have inside : k < b.globals.length := by rw [c.size]; exact (List.getElem?_eq_some_iff.mp at_).1
+    have there := List.getElem?_eq_getElem inside
+    exact ⟨_,there,(c.global _ _ _ at_ there).2⟩
+  · rintro ⟨u,there,x,named,is⟩
+    have inside : k < gs.length := by rw [← c.size]; exact (List.getElem?_eq_some_iff.mp there).1
+    have at_ := List.getElem?_eq_getElem inside
+    obtain ⟨y,named',is'⟩ := (c.global _ _ _ at_ there).2
+    obtain rfl : x = y := by simpa using named.symm.trans named'
+    exact ⟨_,at_,is'.symm.trans is⟩
+
+/-- **A search for a name finds its global**, or no global has the name. `finish` finds the start of the program in this way. -/
+theorem Carried.looked_up {look : bald_resolve_assign.bald_resolve_names.NameIndex (σ := σ) → List Nat → Option Nat}
+    {keys : bald_resolve_assign.bald_input_name.NameHashKeys (σ := σ)} (finds : bald_resolve_assign.Finds look spell keys)
+    {shards : bald_resolve_assign.bald_resolve_names.NameIndex (σ := σ)} {gs : List (Assign.Global (σ := σ))}
+    (tabled : bald_resolve_assign.Tabled look spell shards gs) {on : Nat → Contents} {base us} {b : BaldStage.Binding α}
+    (c : Carried spell gs inputs on base us b) {n : Slice Std.U8} {o : Option bald_resolve_assign.bald_input_types.GlobalId}
+    (ran : bald_resolve_assign.bald_resolve_types.lookup_gidx shards keys n = ok o) :
+    match o with
+    | some id => ∃ u, b.globals[(show Std.U32 from id).val]? = some u ∧ Spells u (bald_resolve_assign.bytes n)
+    | none => ∀ u ∈ b.globals, ¬ Spells u (bald_resolve_assign.bytes n) := by
+  have found := bald_resolve_assign.looked_up finds tabled ran
+  cases o with
+  | some id => exact (c.spells _ _).mp found
+  | none =>
+    intro u mem spells
+    obtain ⟨k,there⟩ := List.getElem?_of_mem mem
+    obtain ⟨g,at_,is⟩ := (c.spells _ _).mpr ⟨u,there,spells⟩
+    exact found g (List.mem_of_getElem? at_) is
+
 /-- **No two globals share a name.** This is `Interned.once`. -/
 theorem Whole.single {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
     (w : Whole spell inputs on infos after route d raw held us m lost b i ps) {j k : Nat} {g h n} (at_ : b.globals[j]? = some g)
@@ -250,6 +285,7 @@ theorem Whole.claimed {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldSt
 
 #print axioms place_of
 #print axioms Carried.of
+#print axioms Carried.looked_up
 #print axioms Whole.names
 #print axioms Whole.single
 #print axioms from_
