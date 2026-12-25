@@ -371,9 +371,50 @@ theorem laid_before {b : ByteArray} {off addr : Nat} : ∀ (ys zs : List Piece) 
 
 theorem spans_append (ys zs : List Piece) : spans (ys ++ zs) = spans ys ++ spans zs := by simp [spans]
 
+/-- A frame description at `p` leads back to a header in the section, which starts at `off`. -/
+def Back (b : ByteArray) (off p : Nat) (x : Piece) : Prop :=
+  x.row.isSome = true → 16 ≤ x.size ∧ off+Elf.number b (p+4) 4 ≤ p+4 ∧ Elf.number b (p+4-Elf.number b (p+4) 4+4) 4 = 0
+
+/-- So do all from `p` on. -/
+def Backs (b : ByteArray) (off : Nat) : Nat → List Piece → Prop
+  | _, [] => True
+  | p, x :: xs => Back b off p x ∧ Backs b off (p+x.size) xs
+
+theorem backs_of_each {b : ByteArray} {off : Nat} : ∀ (xs : List Piece) (p : Nat), (∀ i (h : i < xs.length), Back b off (p+total (xs.take i)) xs[i]) → Backs b off p xs
+  | [], _, _ => trivial
+  | x :: xs, p, each => ⟨each 0 (Nat.succ_pos _),backs_of_each xs _ fun i h => by
+      have := each (i+1) (by simpa using h)
+      simpa [total,Nat.add_assoc] using this⟩
+
+/-- What the file has for one of the functions. -/
+theorem laid_row {b : ByteArray} {off addr : Nat} : ∀ (xs : List Piece) (p : Nat), off ≤ p → Laid b off addr p xs → Backs b off p xs → ∀ s ∈ spans xs,
+    ∃ q enc, p ≤ q ∧ q+16 ≤ p+total xs ∧ s.record = addr+(q-off) ∧ off+Elf.number b (q+4) 4 ≤ q+4 ∧ Elf.number b (q+4-Elf.number b (q+4) 4+4) 4 = 0 ∧
+      encoding b (q+4-Elf.number b (q+4) 4) = .ok enc ∧ address b enc (q+8) (addr+(q+8-off)) = .ok s.code
+  | [], _, _, _, _, s, m => by simp [spans] at m
+  | x :: xs, p, le, laid, backs, s, m => by
+    have sum : total (x :: xs) = x.size+total xs := by simp [total]
+    have rest (m : s ∈ spans xs) := laid_row xs (p+x.size) (by omega) laid.2.2.2 backs.2 s m
+    rw [sum]
+    cases is : x.row with
+    | none =>
+      obtain ⟨q,enc,a,b,more⟩ := rest (by simpa [spans,is] using m)
+      exact ⟨q,enc,by omega,by omega,more⟩
+    | some r =>
+      have row := laid.2.2.1
+      simp only [is] at row
+      obtain ⟨long,inside,zero⟩ := backs.1 (by rw [is]; rfl)
+      obtain ⟨_,record,enc,x1,x2,_⟩ := row
+      simp only [spans,List.filterMap_cons,is,List.map_cons,List.mem_filter,List.mem_cons] at m
+      rcases m with ⟨rfl | m,big⟩
+      · exact ⟨p,enc,Nat.le_refl _,by omega,record,inside,zero,x1,x2⟩
+      · obtain ⟨q,enc,a,b,more⟩ := rest (List.mem_filter.mpr ⟨m,big⟩)
+        exact ⟨q,enc,by omega,by omega,more⟩
+
 /-- The section at `base`, which is at `p` in the file: its records, then an end mark. They say what the inputs do. -/
 structure Filled (c : Case) (base p : Nat) (xs : List Piece) (ds : List (Described × Nat)) : Prop where
   laid : Laid c.bytes p base p xs
+  backs : Backs c.bytes p p xs
+  held : Held c base p (total xs+4)
   disjoint : Disjoint (spans xs)
   written : ∀ x ∈ ds, Listing.written c x.1 x.2 = true
   has : ∀ x ∈ ds, ∃ code, Listing.codeOf c x.1 = some code ∧ ⟨code,x.1.size,x.2⟩ ∈ spans xs
@@ -411,30 +452,97 @@ theorem Filled.follows {c : Case} {base p : Nat} {xs : List Piece} {ds : List (D
       simp only at low; omega
     · exact mem
 
+variable {c : Case} {base p : Nat} {xs : List Piece} {ds : List (Described × Nat)}
+
+theorem Filled.subject (h : Filled c base p xs ds) {s : Span} (m : s ∈ spans xs) : c.subject s.record = some s.code ∧ Listing.headed c s.record = true := by
+  obtain ⟨q,enc,low,high,record,back,zero,encodes,reads⟩ := laid_row xs p (Nat.le_refl _) h.laid h.backs s m
+  have near (k n : Nat) (some_ : 0 < n) (fits : p ≤ k) (room : k+n ≤ p+total xs+4) : c.near (base+(k-p)) n = some k := by
+    have := h.held.near (k-p) n some_ (by omega)
+    rwa [show p+(k-p) = k by omega] at this
+  have word : c.number (s.record+4) 4 = some (Elf.number c.bytes (q+4) 4) := by
+    have := near (q+4) 4 (by omega) (by omega) (by omega)
+    rw [show base+(q+4-p) = s.record+4 by omega] at this
+    simp only [Case.number,this,Option.map_some]
+  have code := near (q+8) 8 (by omega) (by omega) (by omega)
+  rw [show base+(q+8-p) = s.record+8 by omega] at code
+  generalize Elf.number c.bytes (q+4) 4 = n at *
+  have first := near (q+4-n) 4 (by omega) (by omega) (by omega)
+  rw [show base+(q+4-n-p) = s.record+4-n by omega] at first
+  have second := near (q+4-n+4) 4 (by omega) (by omega) (by omega)
+  rw [show base+(q+4-n+4-p) = s.record+4-n+4 by omega] at second
+  rw [show base+(q+8-p) = s.record+8 by omega] at reads
+  have le : n ≤ s.record+4 := by omega
+  constructor
+  · unfold Case.subject
+    simp only [word,bind,Option.bind_some,guard,le,ite_true,pure,first,encodes,Except.toOption,code,reads]
+  · have third : c.number (s.record+4-n+4) 4 = some 0 := by simp [Case.number,second,zero]
+    unfold Listing.headed
+    simp only [word,Option.any_some,le,decide_true,Bool.true_and,third,beq_self_eq_true]
+
+theorem Filled.rows (h : Filled c base p xs ds) {ys : List Span} (part : ∀ s ∈ ys, s ∈ spans xs) (disjoint : Disjoint ys) :
+    Listing.ordered c ((ordered ys).map Span.row).toArray = true := by
+  have apart : Apart (ordered ys) := disjoint.apart
+  simp only [Listing.ordered,Bool.and_eq_true,List.all_eq_true,List.mem_range,decide_eq_true_eq]
+  constructor
+  · intro i lt
+    have size : ((ordered ys).map Span.row).toArray.size = (ordered ys).length := by simp
+    rw [getElem!_pos _ i (by omega),getElem!_pos _ (i+1) (by omega)]
+    have := (List.pairwise_iff_getElem.mp apart i (i+1) (by omega) (by omega) (by omega)).1
+    simpa [Span.row] using this
+  · rw [Array.all_eq_true_iff_forall_mem]
+    intro x m
+    simp only [List.mem_toArray,List.mem_map] at m
+    obtain ⟨s,m,rfl⟩ := m
+    have := (h.subject (part s (List.mem_mergeSort.mp m))).1
+    simp [Span.row,this]
+
 /-- **What the section holds gives the condition of the claim.** -/
-theorem lists_of_filled {c : Case} {base p : Nat} {xs : List Piece} {l : Listing} {ds : List Described} (length : l.length = ds.length)
+theorem lists_of_filled {l : Listing} {ds : List Described} (length : l.length = ds.length)
     (filled : Filled c base p xs (ds.zip l)) (header : c.options.frameHeader = true → Header c xs)
     (starts : c.options.static = true → ∀ x ∈ c.present, Frames.named (c.data x.1) = true → Starts c base p xs (ds.zip l) x.1 x.2) : l.Lists c ds := by
-  have index : Listing.indexed c (ds.zip l) = true := by
-    cases asked : c.options.frameHeader with
-    | false => simp [Listing.indexed,asked]
-    | true =>
-      obtain ⟨machine,s,q,frames,segment,loaded,room,table⟩ := header asked
-      have size : (ordered (spans xs)).length = (spans xs).length := List.length_mergeSort _
-      refine indexed_of_tabled machine segment loaded (by rw [size]; exact room) table filled.disjoint.apart fun x m => ?_
-      obtain ⟨code,is,mem⟩ := filled.has x m
+  have size : (ordered (spans xs)).length = (spans xs).length := List.length_mergeSort _
+  have table : c.options.frameHeader = true → Listing.indexed c (ds.zip l) = true ∧ Listing.tableOrdered c = true := fun asked => by
+    obtain ⟨machine,s,q,frames,segment,loaded,room,table⟩ := header asked
+    have rows := Unwind.unwind_tabled machine segment loaded (by simp only [List.length_map,size]; exact room) table
+    refine ⟨indexed_of_tabled machine segment loaded (by rw [size]; exact room) table filled.disjoint.apart fun x m => ?_,?_⟩
+    · obtain ⟨code,is,mem⟩ := filled.has x m
       exact ⟨code,is,List.mem_mergeSort.mpr mem⟩
-  have register : Listing.registered c (ds.zip l) = true := by
-    cases static : c.options.static with
-    | false => simp [Listing.registered,static]
-    | true => exact registered_of_follows fun x m named => filled.follows (starts static x m named)
+    · simp [Listing.tableOrdered,rows,filled.rows (fun _ m => m) filled.disjoint]
+  have register : c.options.static = true → Listing.registered c (ds.zip l) = true ∧ Listing.registeredOrdered c = true := fun static => by
+    refine ⟨registered_of_follows fun x m named => filled.follows (starts static x m named),?_⟩
+    simp only [Listing.registeredOrdered,Bool.or_eq_true,Bool.not_eq_true',List.all_eq_true]
+    refine .inr fun x mem => (Bool.eq_false_or_eq_true (Frames.named (c.data x.1))).symm.imp id fun named => ?_
+    obtain ⟨ys,zs,room,rfl,start,segment,near,fits,whole,_⟩ := starts static x mem named
+    have laid := laid_from ys zs p (Nat.le_refl _) filled.laid
+    rw [show p+total ys-p = total ys by omega,← start] at laid
+    have disjoint : Disjoint (spans zs) := by
+      have := filled.disjoint
+      rw [spans_append] at this
+      exact ⟨fun s m => this.1 s (List.mem_append_right _ m),(List.pairwise_append.mp this.2).2.1⟩
+    rw [listing_laid segment near laid fits whole disjoint,Option.all_some]
+    exact filled.rows (fun s m => by rw [spans_append]; exact List.mem_append_right _ m) disjoint
   intro x m
   simp only [Listing.conditions,List.mem_cons,List.not_mem_nil,or_false] at m
-  rcases m with rfl | rfl | rfl | rfl
+  rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · simpa using length
   · exact List.all_eq_true.mpr fun y m => filled.written y m
-  · exact index
-  · exact register
+  · cases asked : c.options.frameHeader with
+    | false => simp [Listing.indexed,asked]
+    | true => exact (table asked).1
+  · cases static : c.options.static with
+    | false => simp [Listing.registered,static]
+    | true => exact (register static).1
+  · refine List.all_eq_true.mpr fun a mem => ?_
+    obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem mem
+    have both : (ds[i],l[i]) ∈ ds.zip l := List.mem_iff_getElem.mpr ⟨i,by simp; omega,by simp⟩
+    obtain ⟨code,_,m⟩ := filled.has _ both
+    exact (filled.subject m).2
+  · cases asked : c.options.frameHeader with
+    | false => simp [Listing.tableOrdered,asked]
+    | true => exact (table asked).2
+  · cases static : c.options.static with
+    | false => simp [Listing.registeredOrdered,static]
+    | true => exact (register static).2
 
 #print axioms lists_of_filled
 #print axioms Copied.header

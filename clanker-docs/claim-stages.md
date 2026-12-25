@@ -359,6 +359,8 @@ the symbol table gives for a name defined in such a section. The test counts the
   section, whose places `base` does not give. Whether the Lean linker accepts such a section is not checked.
 - With `--eh-frame-hdr`, a search of the table finds the record of each function, and no other record starts in it. Rows for the PLT can come in between.
 - In a static program, the same holds for the records that GCC's startup file registers.
+- The rows of the search table and the registered records are in order, no two start at the same address, and each row leads to a record for its address. That
+  goes for the linker's own records, too. Each record leads back to a header.
 
 Bald adds records for its own PLT. They depend on the slots, and they grow if a distance needs 64 bits or the PLT is not aligned to 16 bytes, which only the
 settled layout shows. So `measure` and `write` get what Bald adds as an argument (`γ`), which the layout supplies. `room` says what the inputs need.
@@ -376,6 +378,7 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
   the search table has their rows in order, and the startup file has its place between two of them. Copies of the inputs' records are such records (`Copied.header`, `Copied.description`).
   A copied header gives the same encoding, although its pointer to the personality routine changes (`encoding_same`). It is assumed that no relocation of a header changes anything
   else. The conditions on the layout hold in eleven files of Bald, from small C programs to Bald itself with 122,888 records.
+  [FrameLists](../verification/aeneas/FrameLists.lean) gets them from the bytes that Bald's writer leaves (`header`, `description`, `back`, `laid`).
 - [PltWritten](../verification/PltWritten.lean): code that jumps through a word, perhaps behind `endbr64`, is an entry of the PLT for the claim (`entry_exact`), and a word
   that the loader fills at the first call is ready if it leads to code that names its relocation and goes to the start of the PLT (`lazily_exact`). These are the forms that Bald
   writes to `.plt`, `.plt.sec` and `.iplt` on x86-64 (`PltWriter.called_exact`, `PltWriter.waits` and `IpltJump.entered`).
@@ -385,16 +388,21 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
 GNU ld and Bald rewrite absolute addresses in the records of an output that moves. The Lean linker refuses such inputs, as LLD does, so the claim does not cover them and 127 has nothing to prove about that.
 Nothing here says that the PLT has records of its own. Neither does `Means`.
 
+**Do the hypotheses hold together?** Shown by examples in Lean for a small link: for collecting the records (`FrameWitness.witness`), for writing them
+(`FrameWrittenWitness.witness`), and for the places of the PLT's words (`PltWriter.witness`). [PltCallsWitness](../verification/aeneas/PltCallsWitness.lean) has a whole file that is
+`Loaded` as `PltWriter.waits` asks. The test computes `Lists` and what the theorems assume of a finished file. Not
+shown in Lean: one example for `UnwindClaim` as a whole.
+
 [The test](../verification/unwind_stage.py) finds the records of finished files and checks `Lists`. The search for places, which the other tests use too, stops at
 what the program can reach. So this test adds the places of other functions from the order of their records, follows references from there, and checks that each section
-really is at its place. On 2026-12-24 `Lists` held for these files of Bald:
+really is at its place. On 2026-12-25 `Lists` held for these files of Bald:
 
-- 48 C and C++ programs in every kind of output, also with `libc.a` and `libstdc++.a`, with 37,073 records.
-- 590 random links. From seed 2000000 on, their functions have records, some with a personality routine and an exception table.
+- 93 C and C++ programs in every kind of output, also with `libc.a` and `libstdc++.a`, with 44,053 records.
+- 308 files from 590 random links from seed 2000000 on. Bald or the Lean linker refuses the other links. The functions have records, some with a personality routine and an exception table.
 
-It noticed each of 3,092 changed bytes in the address or header of a record, its instructions, or a row of the table. Both sizes were exactly what the inputs and the PLT need,
-and what `indexed_of_tabled` and `registered_of_follows` assume of a file held at every place where they apply. Two more random links stay unknown because the search for places
-fails ([a call of a missing weak function](#differences-that-the-tests-of-this-stream-found), and a definition of another size with `--allow-multiple-definition`). With `--gc-sections`, Bald can keep
+It noticed each of 2,704 changed bytes in the address or header of a record, its instructions, or a row of the table. The sizes were exactly what the inputs and the PLT need
+(in two random links the test can't tell), and what `indexed_of_tabled` and `registered_of_follows` assume of a file held at every place where they apply. Three more programs stay unknown because the search for places
+fails ([a call of a missing weak function](#differences-that-the-tests-of-this-stream-found) in two of them, and a program with large data, where `_edata` leaves out a section). With `--gc-sections`, Bald can keep
 other sections than the Lean linker, and the test then does not compare the sizes. GNU ld writes no end marker if no input has one. Without a search
 table the test can't list the records of such a file, but `Means` holds for it.
 

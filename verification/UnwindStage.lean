@@ -50,9 +50,22 @@ def indexed (ds : List (Described × Nat)) : Bool := !c.options.frameHeader || m
 def registered (ds : List (Described × Nat)) : Bool := !c.options.static || c.present.all fun (i,start) => !Frames.named (c.data i) ||
   (c.listing start).any fun rows => found c rows (ds.filter fun (d,_) => c.program.atoms[i]!.file ≤ c.program.atoms[d.atom]!.file)
 
+/-- The rows are in order, none is for the same address as another, and each leads to a record that starts with that address. That
+goes for the linker's own records, too. -/
+def ordered (rows : Array Unwind.Row) : Bool :=
+  (List.range (rows.size-1)).all (fun i => rows[i]!.1 < rows[i+1]!.1) && rows.all fun (code,at_) => c.subject at_ == some code
+
+/-- The record at `a` leads back to a header, which has a zero in the place of such a distance. -/
+def headed (a : Nat) : Bool := (c.number (a+4) 4).any fun back => back ≤ a+4 && c.number (a+4-back+4) 4 == some 0
+
+/-- The search table as a whole, and the records that a startup file registers. -/
+def tableOrdered : Bool := !c.options.frameHeader || (c.view.unwind c.bytes).all fun (_,rows) => ordered c rows
+def registeredOrdered : Bool := !c.options.static || c.present.all fun (i,start) => !Frames.named (c.data i) || (c.listing start).all (ordered c)
+
 def conditions (l : Listing) (ds : List Described) : List (String × Bool) := [
   ("places",l.length == ds.length),("records",(ds.zip l).all fun (d,a) => written c d a),
-  ("search table",indexed c (ds.zip l)),("registered records",registered c (ds.zip l))]
+  ("search table",indexed c (ds.zip l)),("registered records",registered c (ds.zip l)),
+  ("headers",l.all (headed c)),("order of the search table",tableOrdered c),("order of the registered records",registeredOrdered c)]
 
 def Lists (l : Listing) (ds : List Described) : Prop := ∀ x ∈ l.conditions c ds, x.2 = true
 
@@ -65,14 +78,15 @@ other writers do. A personality routine that is reached through a word of the GO
 follows from `lists` ([UnwindDelivers](UnwindDelivers.lean)). -/
 structure UnwindClaim {γ : Type} (measure : Selection → (Section → Bool) → γ → Option (Nat × Nat)) (zone : Selection → γ → Places → Nat → Prop)
     (Before : Selection → (Section → Bool) → γ → Nat × Nat → Places → Spots → Prop) (Rest : Selection → Places → ByteArray → Prop)
-    (write : Selection → (Section → Bool) → γ → Places → Spots → ByteArray → Option ByteArray) (listing : Selection → (Section → Bool) → Places → Listing) : Prop where
+    (write : Selection → (Section → Bool) → γ → Places → Spots → ByteArray → Option ByteArray) (listing : Selection → (Section → Bool) → γ → Places → Listing) : Prop where
   measured : ∀ p kept own ds, described p kept = .ok ds → (measure p kept own).isSome ∨ LinkReference.Equivalence.Excused p
   touches : ∀ p kept own sizes w s old new, measure p kept own = some sizes → Before p kept own sizes w s → write p kept own w s old = some new →
     Same (fun i => ¬zone p own w i) old new
   lists : ∀ p kept own sizes w s old new (f : File) ds, measure p kept own = some sizes → Before p kept own sizes w s → write p kept own w s old = some new →
     Same (zone p own w) new f.bytes → Rest p w f.bytes → File.open f.bytes w.startup = .ok f → described p kept = .ok ds → separate ds = true →
-      (listing p kept w).Lists ⟨p,w,f⟩ ds
-  complete : ∀ p kept own sizes w s old, measure p kept own = some sizes → Before p kept own sizes w s →
+      (listing p kept own w).Lists ⟨p,w,f⟩ ds
+  /-- The file has room for what the stage writes. -/
+  complete : ∀ p kept own sizes w s old, measure p kept own = some sizes → Before p kept own sizes w s → (∀ i, zone p own w i → i < old.size) →
     (write p kept own w s old).isSome ∨ LinkReference.Equivalence.Excused p
 
 end SystemLink.Stages

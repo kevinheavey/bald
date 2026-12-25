@@ -60,6 +60,18 @@ theorem description {c : Case} {i a p ah ph off addr enc code n w : Nat} {r h : 
     rw [Nat.add_assoc,region.bytes (8+i) (by omega),byte_at _ _ (by rw [List.length_drop]; omega)]
     simp
 
+/-- The description leads back to its header, which is in the section, too. -/
+theorem back {c : Case} {a p ah ph off code n : Nat} {s s' : InputFrames (σ := σ)} {frag frag' : bald_layout_script_types.Frag} {place place' : Std.U64} {what what' : Plan}
+    {back : Std.U32} {raw out raw' header_ : List Std.U8} (bytes : Described s frag place what back raw out) (region : Region c a p out) (wide : 16 ≤ out.length)
+    (its : Wrote s' frag' place' what' (fun _ => False) raw' header_) (regionIts : Region c ah ph header_) (long_ : 8 ≤ header_.length)
+    (files : ph+(a+4-ah) = p+4) (points : back.val = a+4-ah) (origin : off ≤ ph)
+    (free : ∀ i y, Row s' frag' i y → ∀ k at_ v a, what' i = some (k,at_,v,a) → 8 ≤ at_.val) (zero : Stub.unsigned ((raw'.drop 4).take 4) = 0) :
+    SystemLink.Stages.Back c.bytes off p ⟨out.length,some ⟨code,n,a⟩⟩ := by
+  intro _
+  have word : Relr.Elf.number c.bytes (p+4) 4 = a+4-ah := by rw [region.reads 4 4 (by omega),bytes.points,LeFields.bytes_value,points]
+  refine ⟨wide,by omega,?_⟩
+  rw [word,show p+4-(a+4-ah) = ph by omega,regionIts.reads 4 4 (by omega),kept its 4 4 (fun _ _ _ h => h) free,zero]
+
 /-- A part of a region. -/
 theorem part {c : Case} {a p k m : Nat} {out : List Std.U8} (region : Region c a p out) (fits : k+m ≤ out.length) (fixed : c.constant (a+k) m 4 = true) :
     Region c (a+k) (p+k) ((out.drop k).take m) := by
@@ -99,6 +111,7 @@ theorem laid {c : Case} {base p : Nat} {out : List Std.U8} (region : Region c ba
   · rw [region.reads _ 4 (by omega),mark]; rfl
 
 #print axioms laid
+#print axioms back
 #print axioms header
 #print axioms description
 end FrameLists
