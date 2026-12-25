@@ -135,14 +135,14 @@ theorem verdict_sound {files : Name → Option ByteArray} {words : List String} 
     obtain ⟨f,opened,ok⟩ := bind_ok.mp ok
     obtain ⟨_,fixed,ok⟩ := bind_ok.mp ok
     replace ok := Except.ok.inj ok
-    have still := Bool.and_eq_true_iff.mp (require_ok.mp still)
+    have still := require_ok.mp still
     have names := Bool.and_eq_true_iff.mp (require_ok.mp names)
     have libraries := require_ok.mp libraries
     have wanted := beq_iff_eq.mp names.1
-    have own : c.request.own = #[] := by unfold Request.own; rw [still.2]; rfl
+    have own : c.request.own = #[] := by unfold Request.own; rw [still]; rfl
     obtain ⟨failed,rest⟩ := List.append_eq_nil_iff.mp ok
     have rest := List.map_eq_nil_iff.mp rest
-    · have fixed := Bool.and_eq_true_iff.mp (require_ok.mp fixed)
+    · have fixed := require_ok.mp fixed
       have found : Command.inputs files words = some (select #[] c.request.names (c.items.map (·.map (·.map fun m => (c.request.wrap m.1,m.2)))),c.request) := by
         unfold Command.inputs
         rw [command]
@@ -152,8 +152,8 @@ theorem verdict_sound {files : Name → Option ByteArray} {words : List String} 
       refine ⟨_,c.request,found,fun o mo => ?_,?_⟩
       · refine select_from (P := fun o => num o.bytes 16 2 ≠ 3) _ (fun g hg p hp m hm => ?_) (by simp) o mo
         simpa using List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp libraries g hg) p hp) m hm
-      · refine links (o := options c.request) ⟨rfl,rfl,rfl,rfl,⟨rfl,rfl⟩,rfl,rfl⟩ (fun n => ?_) (inputs_sound read) settled_ trimmed ⟨one,two,three⟩ (fun f _ lt _ _ => ?_) (extra := [])
-          ⟨rfl,opened,fun t mt => ?_,rest,beq_iff_eq.mp fixed.1,by simpa using fixed.2⟩ ⟨by simpa using still.1,fun h => h,beq_iff_eq.mp names.2,rfl,rfl⟩
+      · refine links (o := options c.request (words.contains "now")) ⟨rfl,rfl,rfl,rfl,⟨rfl,rfl⟩,rfl,by unfold options; cases c.request.moves <;> simp⟩ (fun n => ?_) (inputs_sound read) settled_ trimmed ⟨one,two,three⟩ (fun f _ lt _ _ => ?_) (extra := [])
+          ⟨rfl,opened,fun t mt => ?_,rest,by simpa using fixed⟩ ⟨by unfold options; cases c.request.moves <;> rfl,fun h => h,beq_iff_eq.mp names.2,rfl,rfl⟩
         · rw [← wanted,List.mem_map]
           constructor
           · rintro ⟨m,hm,e⟩; rw [← SystemLink.letters_injective e]; exact hm

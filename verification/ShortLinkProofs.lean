@@ -143,9 +143,9 @@ theorem allocate_index (r : Resolved) : (Linkage.allocate r).index = r.index := 
   simp only [Id.run_bind]
   split <;> rfl
 
-/-- What the short description's request says is what the options say. The program stays at a fixed address and asks for no executable stack. -/
+/-- What the short description's request says is what the options say. The program asks for no executable stack. -/
 structure Agreed (o : Options) (r : Request) : Prop where
-  moves : r.moves = false
+  moves : r.moves = (o.kind != .exec)
   index : r.index = true → o.frameHeader = true
   entry : r.entry = ascii (o.entry.getD "_start")
   stack : o.execStack = false
@@ -158,8 +158,8 @@ structure Passed (p : Selection) (b : ByteArray) (extra : List SystemLink.Meanin
   opened : File.open b w.startup = .ok f
   right : ∀ t ∈ Case.conditions ⟨p.grown extra,w,f⟩, t.2 = true
   usual : Case.unusual ⟨p.grown extra,w,f⟩ = []
-  /-- The program is at a fixed address and needs no loader. -/
-  fixed : f.view.kind = 2 ∧ Case.loaded ⟨p.grown extra,w,f⟩ = false
+  /-- The program needs no loader. -/
+  alone : Case.loaded ⟨p.grown extra,w,f⟩ = false
 
 /-- **The detailed description of a linked program implies the short one**: for any inputs, from the choice of the files on. -/
 theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀ n : String, SystemLink.letters n ∈ asked ↔ n ∈ (SystemLink.request o).wanted) {gs : List Group}
@@ -193,17 +193,24 @@ theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀
   have single : Single x := single_of like h script (many.trans ask.once) fun p hp => ⟨_,objects p hp⟩
   -- What the checker found.
   have cond : ∀ {n : String} {v : Bool}, (n,v) ∈ c.conditions → v = true := fun mem => found.right _ mem
-  obtain ⟨kind,loaded⟩ := found.fixed
+  have loaded := found.alone
+  have which : c.view.kind = if o.kind == .exec then 2 else 3 := by
+    have := cond (n := "dynamic section") (v := c.directory) (by simp [Case.conditions])
+    unfold Case.directory at this
+    rw [options_] at this
+    simp only [Bool.and_eq_true] at this
+    exact beq_iff_eq.mp this.1.1.1
+  have kind : c.view.kind = 2 ∨ c.view.kind = 3 := by rw [which]; split <;> simp
   obtain ⟨usual,alone_⟩ := usual_all found.usual
   have usual : ∀ t ∈ c.ordinary, t.2 = true := usual
-  have alone_ := alone_ loaded kind (by rw [options_]; exact simple.strict)
+  have alone_ := alone_ loaded (by rw [options_]; exact simple.strict)
   have rest : ∀ {n : String} {v : Bool}, (n,v) ∈ c.alone → v = true := fun mem => alone_ _ mem
   have titled : c.titled = true := rest (n := "names") (by simp [Case.alone])
   have typed : c.typed = true := rest (n := "types") (by simp [Case.alone])
   have data := common_data titled small objects_
   -- The names.
   have sup := supplied_names like h script numbered (o := o) titled size objects small file_ titles
-  have joined_ : Joined x c ch (storageOf c.link x.size) := joined h script numbered like simple files size objects names_ globals sup link_
+  have joined_ : Joined x c ch (storageOf c.link x.size) := joined h script numbered like simple files size objects names_ globals sup link_ (by rw [show c.plan.options = c.options from rfl,options_])
   have sizes := sized_storage like h script fun p hp j hj a b => (data p hp j hj a b).2
   obtain ⟨log,noted,_⟩ := collected like h numbered (SystemLink.request o) (SystemLink.Request.assigned_none (q := SystemLink.request o) simple.script)
   have row : ∀ (k : Nat) (g : Global), res.globals[k]? = some g → ∃ g0, ((SystemLink.request o).collect ch).globals[k]? = some g0 ∧ g = after o sections g0 := by
@@ -264,23 +271,21 @@ theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀
   have def_ := defined like h script numbered joined_ sizes src (fun p hp j hj a b => (data p hp j hj a b).1) behind
   -- The file.
   have counted : c.started = true := rest (n := "startup") (by simp [Case.alone])
-  obtain ⟨⟨first,last⟩,startup⟩ : ∃ a, c.places.startup = some a := by
-    unfold Case.started at counted
-    cases e : c.places.startup with
-    | none => rw [e] at counted; cases counted
-    | some a => exact ⟨a,rfl⟩
+  have movable : c.movable = true := rest (n := "moves") (by simp [Case.alone])
+  have low : c.low = true := rest (n := "addresses") (by simp [Case.alone])
   have fillable : c.fillable = true := by
     have := cond (n := "written words") (v := c.fillable && c.bindable && c.counted && c.answerable) (by simp [Case.conditions])
     simp only [Bool.and_eq_true] at this
     exact this.1.1.1
   have headers_ : c.headers = true := (Bool.and_eq_true_iff.mp (cond (n := "program headers") (v := c.headers && c.stepped) (by simp [Case.conditions]))).1
   have requests : c.requests = true := (Bool.and_eq_true_iff.mp (cond (n := "dynamic symbols") (v := c.requests && c.versioned) (by simp [Case.conditions]))).1
-  obtain ⟨fixed,bytes⟩ := fixed_of (c := c) found.opened startup loaded kind (cond (n := "pages") (by simp [Case.conditions])) headers_
+  obtain ⟨alone,bytes⟩ := alone_of (c := c) found.opened loaded kind (cond (n := "pages") (by simp [Case.conditions])) headers_
     (cond (n := "startup relocations") (by simp [Case.conditions])) fillable requests
-    (rest (n := "addresses") (by simp [Case.alone])) counted def_.alone
-  obtain ⟨calm,once_,tidy⟩ := usual_file fixed found.usual
-  have checked : Checked c first last := {
-    fixed, startup, calm, once := once_, tidy, titled
+    low counted movable def_.alone
+  have still := alone 0 fit_zero
+  obtain ⟨calm,once_,tidy⟩ := usual_file still found.usual
+  have checked : Checked c := {
+    alone, movable, bounds := bounded low, calm, once := once_, tidy, titled
     sections := cond (n := "sections") (by simp [Case.conditions])
     listed := cond (n := "addresses") (by simp [Case.conditions])
     apart := cond (n := "overlaps") (by simp [Case.conditions])
@@ -401,11 +406,20 @@ theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀
       rw [number] at meets
       exact ⟨q,i,t,kind,wins,name,refers,meets⟩ }
   obtain ⟨l,choices,program_⟩ := program src def_ checked requested
+  have moves : r.moves = (c.view.kind != 2) := by rw [ask.moves,which]; cases o.kind <;> rfl
   refine ⟨?_,single,?_⟩
-  · rw [ask.moves,← bytes]; exact fixed.loads
-  · rw [ask.moves]
-    refine ⟨l,?_⟩
-    rw [choices,← bytes]
-    exact program_
+  · rw [moves,← bytes]; exact still.loads
+  · rw [moves,← bytes]
+    by_cases two : c.view.kind = 2
+    · rw [ite_eq_right (by simp [two])]
+      have right := program_ 0 fit_zero
+      rw [show running c 0 = image c 0 from lift_zero,shift_zero,show image c 0 = .fixed c.bytes (choicesOf c.view) from ite_eq_left two] at right
+      refine ⟨l,?_⟩
+      rw [choices,listOf,ite_eq_left two]
+      exact right
+    · rw [ite_eq_left (by simp [two])]
+      refine ⟨entries_of still two,l,fun β round small => ?_⟩
+      have right := program_ β ⟨fun e => absurd e two,small,Nat.dvd_of_mod_eq_zero round⟩
+      rwa [show running c β = .moved c.bytes β from (congrArg (Image.lift · β) (ite_eq_right two)).trans near_lift] at right
 
 end Short
