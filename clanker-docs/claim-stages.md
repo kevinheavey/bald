@@ -422,12 +422,13 @@ The claims leave out a command with one of the other 210, but Bald and the Lean 
 
 | Reason | Names | Of these, GNU ld takes |
 | --- | --- | --- |
-| The Lean linker refuses them: for Arm or PowerPC, for LLVM's LTO, reports, or only in Bald and LLD | 115 | `EB` `Tldata-segment` `Trodata-segment` `dll` `dll-verbose` `enable-linker-version` `export` `fuse-ld` `help` `no-define-common` `noinhibit-exec` `noinhibit_exec` `out-implib` `print-output-format` `print-sysroot` `qmagic` `remap-inputs` `remap-inputs-file` `target-help` |
+| The Lean linker refuses them: for Arm or PowerPC, for LLVM's LTO, reports, or only in Bald and LLD | 113 | `EB` `Tldata-segment` `Trodata-segment` `dll` `dll-verbose` `enable-linker-version` `export` `fuse-ld` `help` `no-define-common` `out-implib` `print-output-format` `print-sysroot` `qmagic` `remap-inputs` `remap-inputs-file` `target-help` |
 | GNU ld refuses them, or they are for LLVM (24 of them are `refusedByGnu` in [LinkReferenceEquivalence](../verification/LinkReferenceEquivalence.lean), and a test tries those with GNU ld) | 55 | none |
 | Sections at chosen addresses, or without pages | 9 | **`Ttext`** **`Tdata`** `Tbss` `section-start` **`n`** `nmagic` **`N`** `omagic` **`T`** |
 | Print something | 9 | `cref` **`t`** `trace` `y` `trace-symbol` **`print-gc-sections`** **`print-memory-usage`** `V` `version` |
 | Only for `-r`, or change which symbols or libraries stay | 12 | `Ur` `d` `dc` `dp` `unique` `force-group-allocation` `add-needed` **`copy-dt-needed-entries`** `default-symver` `retain-symbols-file` `spare-dynamic-tags` `version-exports-section` |
 | Bald checks the value and the Lean linker does not, or the other way round | 7 | `demangle` `G` `gpsize` `g` `hash-size` `max-cache-size` `flto-partition` |
+| Write the output in spite of errors | 2 | `noinhibit-exec` `noinhibit_exec` |
 | Add a note, for which the Lean linker adds an input that Bald doesn't have, or refuse a link that is not safe | 3 | **`package-metadata`** **`error-execstack`** **`error-rwx-segments`** |
 
 Bold names are gaps that a user can meet: GNU ld and Bald take them, and ordinary builds pass them. Which builds do is a judgement, not a count. Fedora and Ubuntu pass `--package-metadata`

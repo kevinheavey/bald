@@ -11,7 +11,7 @@ def run (args : List String) : IO Unit := do
     if args.contains "--version" || args.length == 1 then return ()
   let s ← interpret args
   let m := s.job.loading.missing
-  if m.fatal && !m.quiet then
+  if m.fatal && !m.quiet && !s.job.forced then
     if let some w := s.warnings.head? then throw (IO.userError w)
   unless m.quiet do warn s.warnings
   let b ← s.job.build s.repair

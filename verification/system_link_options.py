@@ -774,6 +774,43 @@ def globbed(bench):
     run(bench.linkers["gnu"], where/"main.o", "--undefined-glob=p_*", "-o", where/"bad", failure="undefined-glob")
 
 
+# Inputs with mistakes, and what the linkers complain about.
+FORCED = [("main one", []), ("main one lost", ["missing"]), ("main one two", ["value"]), ("main two one lost", ["missing", "value"])]
+
+
+def forced(bench):
+    """--noinhibit-exec writes a program in spite of undefined names and several definitions, and reports them."""
+    where = Path("forced")
+    where.mkdir()
+    value = lambda n: f".globl value\n.text\nvalue: mov ${n},%edi\n ret\n"
+    sources = {"main": ".globl _start\n.text\n_start: call value\n mov $60,%eax\n syscall\n", "one": value(1), "two": value(2),
+               "lost": ".text\n call missing\n"}
+    for name, text in sources.items():
+        (where/f"{name}.s").write_text(text+'.section .note.GNU-stack,"",@progbits\n')
+        run("as", where/f"{name}.s", "-o", where/f"{name}.o")
+    for name in ("ld.bfd", "ld.lld"):
+        (where/name).symlink_to(bench.linkers["bald"])
+    linkers = [("reference", False, [bench.linkers["reference"]]), ("reference", True, [bench.linkers["reference"], "--flavor", "ld.lld"]),
+               ("bald", False, [where.resolve()/"ld.bfd"]), ("bald", True, [where.resolve()/"ld.lld"]),
+               ("gnu", False, [bench.linkers["gnu"]]), ("lld", True, [bench.linkers["lld"]])]
+    # The options, and whether GNU ld and LLD write a file with mistakes.
+    options = [("", False, False), ("--noinhibit-exec", True, True), ("-noinhibit-exec", True, True), ("--noinhibit-exec --error-unresolved-symbols", True, True),
+               ("--fatal-warnings --noinhibit-exec", True, False), ("--noinhibit_exec", True, None)]
+    for inputs, names in FORCED:
+        objects = [where/f"{n}.o" for n in inputs.split()]
+        for option, *writes in options:
+            for who, lld, command in linkers:
+                (where/"out").unlink(missing_ok=True)
+                p = subprocess.run([*command, *objects, *option.split(), "-o", where/"out"], text=True, capture_output=True, timeout=60)
+                good = writes[lld] is not None and (not names or writes[lld])
+                require((p.returncode == 0) == good, (who, lld, inputs, option, p.stderr))
+                require((where/"out").exists() == good, (who, lld, inputs, option, "output"))
+                if good:
+                    require(all(n in p.stderr for n in names) and bool(p.stderr) == bool(names), (who, lld, inputs, option, p.stderr))
+                    status = subprocess.run([(where/"out").resolve()], timeout=30).returncode
+                    require(status == {"one": 1, "two": 2}[inputs.split()[1]], (who, lld, inputs, option, status))
+
+
 # Options before and after --retain-symbols-file, the names that .symtab keeps, and whether debug information stays.
 RETAINED = [("", "", "keep data local", True), ("-s", "", "keep data local", True), ("-S", "", "keep data local", True),
             ("-x", "", "keep data", True), ("", "-s", "", False)]
@@ -948,7 +985,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, retained, copied, fixed, dashes, strangers))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, forced, retained, copied, fixed, dashes, strangers))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 
