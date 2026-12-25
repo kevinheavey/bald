@@ -977,6 +977,8 @@ def directory : Bool :=
   -- A command that names no loader gets one that exists. If there is nothing to load, a program at a fixed address needs none.
   (c.view.interp == o.interp.map text || o.interp == some nominalLoader && c.view.interp == some (text "/lib64/ld-linux-x86-64.so.2") ||
     c.view.interp.isNone && c.link.source.libraries.isEmpty && (o.kind == .exec || o.interp == some nominalLoader)) &&
+  -- A loader starts with the dynamic section of the file, and glibc's crashes without one.
+  (c.view.interp.isNone || !c.view.tags.isEmpty) &&
   -- Nothing reads the settings for a loader in a program that has none.
   (o.static && c.view.tags.isEmpty || c.link.source.loads (c.strings 1) &&
   c.strings 14 == o.soname.toList.map (fun s => some (letters s)) &&
