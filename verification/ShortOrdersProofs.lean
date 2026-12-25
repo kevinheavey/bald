@@ -38,7 +38,7 @@ structure OrderedCase (c : Case) : Prop where
 
 namespace Loaded
 
-private theorem entry_of (h : Loaded c moves) {f : Fixup} (mem : f ∈ entries c.bytes) : ∃ e ∈ c.view.entries, asFixup e = f :=
+theorem entry_of (h : Loaded c moves) {f : Fixup} (mem : f ∈ entries c.bytes) : ∃ e ∈ c.view.entries, asFixup e = f :=
   List.mem_map.mp ((linked_entries h.mappable h.read).mem_iff.mpr mem)
 
 private theorem nonzero {f : Fixup} (mem : f ∈ entries b) : f.kind ≠ 0 := by
