@@ -187,7 +187,7 @@ already open. That Bald opens the same files with the same options belongs to 12
 
 [SelectionOrder](../verification/SelectionOrder.lean) proves for the Lean linker's selection that each section comes once, in the order of the files and of their sections (`choose_distinct`,
 `choose_orderly`), if each input section has its place as its number (`Numbered`).
-[SectionNumbers](../verification/SectionNumbers.lean) proves this for every command and disk (`program_numbered`): the reader numbers sections so, and all steps up to the selection keep it.
+[SectionNumbers](../verification/SectionNumbers.lean) proves this for every command and disk (`program_numbered`): the reader numbers sections so, and all steps up to the selection keep it. So the order needs no assumption for a command (`program_distinct`, `program_orderly`).
 
 `Chosen.Claim` leaves out the links that `System.beyond` names, and those whose relocations the Lean linker refuses.
 
