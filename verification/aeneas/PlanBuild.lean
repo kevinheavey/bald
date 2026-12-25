@@ -16,7 +16,8 @@ structure Symbols (pb : Record) (fp : Print) (data output : Slice Std.U8) (patch
   slack : pb.incremental = true
   shape : fp.masked_symtab_hash = pb.masked_symtab_hash ∧ fp.sym_sizes.val.length = pb.sym_sizes.val.length
   part : ∃ s i sec fields hash_ windows_ part writes each, pb.symtab_idx = some s ∧ bald_input_types.SectionId.index s = ok i ∧
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Fresh) fp.secs i = ok sec ∧ PlanStep.Hashed pb i hash_ windows_ ∧
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Fresh) fp.secs i = ok sec ∧
+    bald_input_cache_fingerprint.PatchBlobView.hash_field_offsets pb s = ok (some fields) ∧ PlanStep.Hashed pb i hash_ windows_ ∧
     made = [part] ∧ part.output = some ⟨none,0#u64,0#usize,.FieldWrites writes⟩ ∧ PlanStep.Renews fields sec blob hash_ windows_ part ∧
     writes.val = List.flatten each ∧ each.length = fp.sym_sizes.val.length ∧
     ∀ (k : Std.Usize) m, each[k.val]? = some m → PlanSizes.Resized pb fp data i sec patched output k m
@@ -55,7 +56,7 @@ theorem symbol_part_sound {pb : Record} {fp : Print} {data output : Slice Std.U8
   obtain ⟨hash_,windows_,was⟩ := hashed pb i
   obtain ⟨sec',each,e',sum,len,sized⟩ := PlanSizes.size_writes_sound ew
   obtain rfl := ok_injective (e_.symm.trans e')
-  exact ⟨_,PartialLoop.pushed _ ep,⟨slack,⟨masked,count⟩,s,i,sec,fields,hash_,windows_,_,writes,each,place,ei,e_,was,rfl,rfl,hashes_sound was eh,sum,len,sized⟩,ec'⟩
+  exact ⟨_,PartialLoop.pushed _ ep,⟨slack,⟨masked,count⟩,s,i,sec,fields,hash_,windows_,_,writes,each,place,ei,e_,ef,was,rfl,rfl,hashes_sound was eh,sum,len,sized⟩,ec'⟩
 
 /-- How the last link asked to check section `i`. -/
 def check (pb : Record) (i : Std.Usize) := do
