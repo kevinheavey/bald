@@ -9,7 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-twox-hash.workspace = true
+twox-hash = { workspace = true, features = ["alloc"] }
 
 [lints]
 workspace = true

@@ -138,7 +138,7 @@ fn extension(driver: Driver, arg: &str) -> bool {
             | "--no-mmap-output-file"
     ) || name.starts_with("--bald-")
         || driver == Driver::Coff
-            && (matches!(name, "--verbose" | "--msvc-ltcg" | "--msvc-c2") || arg.starts_with("--lto-O") || link_exe_option(arg))
+            && (matches!(name, "--verbose" | "--msvc-ltcg" | "--msvc-c2") || arg.starts_with("--lto-O") || bald_driver_option_bounds::link_exe_option(arg))
         // Documented native layout/report controls extend only the ELF driver.
         || driver == Driver::Elf
             && matches!(
@@ -163,18 +163,6 @@ fn extension(driver: Driver, arg: &str) -> bool {
                     | "--android-memtag-stack"
                     | "--no-android-memtag-stack"
             )
-}
-
-/// link.exe options lld-link lacks, which the PE parser ignores: `/CLR...` and
-/// others, for CLR images only (LLD #35687), and `/WINMD:NO` (LLD #58445).
-fn link_exe_option(arg: &str) -> bool {
-    let [0..=127, ..] = arg.as_bytes() else { return false };
-    let option = arg.split_at(1).1;
-    let (name, value) = option.split_once(':').unwrap_or((option, ""));
-    const CLR: &str = "clrthreadattribute clrimagetype clrsupportlasterror clrunmanagedcodecheck noassembly \
-                       assemblyresource assemblylinkresource assemblymodule keyfile keycontainer";
-    CLR.split(' ').any(|option| name.eq_ignore_ascii_case(option))
-        || name.eq_ignore_ascii_case("winmd") && value.eq_ignore_ascii_case("no")
 }
 
 /// GNU ld's `-T FILE`, `-TFILE` and `--script[=]FILE` (not `-Ttext`, `-Tdata`

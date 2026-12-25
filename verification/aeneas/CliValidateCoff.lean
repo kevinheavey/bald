@@ -9,6 +9,7 @@ only ASCII letters without case. -/
 open Aeneas Aeneas.Std Result CliText CliNumeric
 open CliSlot (Key foldCase eqFold introduced introducer)
 namespace CliWidths.Check
+open bald_driver_option_bounds (link_exe_option)
 
 attribute [local implicit_reducible] Str
 set_option maxHeartbeats 1800000
@@ -34,11 +35,20 @@ def clrOrWinmd (parts : Key × Key) :=
   let (key,value) := parts
   foldedEq key (toStr "clrthreadattribute") || foldedEq key (toStr "clrimagetype") ||
     foldedEq key (toStr "clrsupportlasterror") || foldedEq key (toStr "clrunmanagedcodecheck") ||
+    foldedEq key (toStr "noassembly") || foldedEq key (toStr "assemblyresource") ||
+    foldedEq key (toStr "assemblylinkresource") || foldedEq key (toStr "assemblymodule") ||
+    foldedEq key (toStr "keyfile") || foldedEq key (toStr "keycontainer") ||
     foldedEq key (toStr "winmd") && foldedEq value (toStr "no")
 
 def compatibility : Key → Bool
   | [] => false
   | b :: rest => decide (b.val < 128) && clrOrWinmd (fields rest)
+
+private theorem pick (p : Prop) [Decidable p] (b : Bool) : (if p then ok true else ok b : Result Bool) = ok (decide p || b) := by
+  by_cases h : p <;> simp [h]
+
+private theorem both (p : Prop) [Decidable p] (b : Bool) : (if p then ok b else ok false : Result Bool) = ok (decide p && b) := by
+  by_cases h : p <;> simp [h]
 
 theorem link (w : Str) (h : AsciiEdges w) :
     link_exe_option w = ok (compatibility (bytes w)) := by
@@ -56,8 +66,7 @@ theorem link (w : Str) (h : AsciiEdges w) :
       simp [core.str.Str.split_at, cut, ascii, small, read, parts]
       rcases p with _ | ⟨n, x⟩ <;>
         simp only [core.option.Option.unwrap_or, lift, bind_ok, eqFold, clrOrWinmd,
-          Option.getD, Prod.map, foldedEq, uncurry] <;>
-        split_ifs <;> simp_all
+          Option.getD, Prod.map, foldedEq, uncurry, both, pick, decide_eq_true_eq, Bool.or_assoc]
     · have big : ¬ a.val ≤ 127 := by omega
       simp [ascii, big]
 
