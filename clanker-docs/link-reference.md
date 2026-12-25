@@ -513,8 +513,9 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
     numbers of names and symbols from what `defined_markers` returns. They assume that the driver sorts this list, that a global has the name of
     its symbols, and that the link defines `__start_x` if nothing else does and there is a section `x` (`Started`).
   * The roots of a program: `Pins::is_root` asks what its theorem assumes (`Pinned`; that the scan lists each section that `is_pinned` accepts,
-    and no other, is proved by [scanned_pins and Classed.pinned](../verification/aeneas/GcPins.lean)), and a name of the
-    command leads to the section of the global that the files' symbols of this name are bound to (`Worded`). No unwind record adds a root.
+    and no other, is proved by [scanned_pins and Classed.pinned](../verification/aeneas/GcPins.lean)). `Resolution::lookup_idx` finds for a name
+    of the command the global that the files' symbols of this name are bound to, and a defined global is the one of the symbol that defines it. From this,
+    `GcDriven.marking` derives where the name leads and what a marker of this name selects (`Worded`). No unwind record adds a root.
   * That the driver hands the masks of `sweep_file` to `drop_followers`. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
     what the sweep drops of the loaded sections: what has no mark, what lost its group, and what describes one of these (`Dead`).
   * No relocation changes a table of relocations, symbols or names (`Fixed`). [Linking.fixed](../verification/aeneas/LiveExtra.lean) proves it, since the
