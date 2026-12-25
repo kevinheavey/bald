@@ -32,8 +32,8 @@ structure Shelves (batches : List Batch) where
   fits : ∀ sh < 32, ∀ sz ∈ sizes sh, sz.val ≤ 2^32
 
 /-- Both routes with groups end like this (`dedup_in_batches_sound`, `dedup_sound`). -/
-theorem shelves_of_routed {inputs : Inputs} {scans : Nat → List FragStage} {n : Nat} {tables : List (Slice Row)} {outs : List bald_layout_bin_merge_dedup.bald_layout_bin_merge_grouped.ShardOut}
-    (r : bald_layout_bin_merge_dedup.Routed inputs scans n tables outs) (fits : ∀ out ∈ outs, ∀ sz ∈ out.sizes.val, sz.val ≤ 2^32) :
+theorem shelves_of_routed {inputs : Inputs} {scans : Nat → List FragStage} {n top names : Nat} {tables : List (Slice Row)} {outs : List bald_layout_bin_merge_dedup.bald_layout_bin_merge_grouped.ShardOut}
+    (r : bald_layout_bin_merge_dedup.Routed inputs scans n top names tables outs) (fits : ∀ out ∈ outs, ∀ sz ∈ out.sizes.val, sz.val ≤ 2^32) :
     ∃ (batches : List Batch) (shelves : Shelves batches), (∀ (sh : Nat) out, outs[sh]? = some out → shelves.sizes sh = out.sizes.val ∧ shelves.aligns sh = out.aligns.val) ∧
       ∀ i, i < n → bald_layout_bin_merge_dedup.HasRows inputs scans batches tables i := by
   obtain ⟨batches,each,rows⟩ := r.batches
