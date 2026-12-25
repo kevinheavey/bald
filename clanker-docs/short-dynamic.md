@@ -31,8 +31,15 @@ It reaches 1,534 lines of code and 497 of comments, static programs included.
 - [ShortLibraryProofs](../verification/ShortLibraryProofs.lean): both descriptions read the same names and versions from a library of the link (`library_same`). The Lean linker goes by the section
   headers and the short description by the dynamic section, so `Directed` says that these agree.
 - [ShortMarksProofs](../verification/ShortMarksProofs.lean): the Lean linker takes a name for one that has to exist exactly if a symbol of an object, the command or a library says so.
+- [ShortOfferProofs](../verification/ShortOfferProofs.lean): a library defines the same names for a link in both descriptions, and asks for the same ones (`library_offers`, `library_asks`).
+- [ShortSupplierProofs](../verification/ShortSupplierProofs.lean): a name that no object defines comes from the same library in both, the first one that has it, and from the same symbol there (`supplied_same`).
+- [ShortNamedProofs](../verification/ShortNamedProofs.lean): the file asks the loader for the name and version of the library's definition (`requested_library`).
+- [ShortInsistProofs](../verification/ShortInsistProofs.lean): where the Lean linker takes a name for one that has to exist, a symbol of an object insists on it, or the command (`firm_from`).
+  A name and version that the detailed description finds in a library, the short one finds, too (`given_supplied`), and a late call that only a library wants is `Idle` (`late_idle`).
+  Together these give the clause `names` for a row that the file doesn't define (`names_row`), except that no input insists on what a weak row asks for.
+- [ShortSeenProofs](../verification/ShortSeenProofs.lean): both give a name the same visibility, the strictest one that any object asks for (`seen_same`).
 
-Still open are the step from these names to the symbols of the objects, the exported names as a whole, copies, and the step from there to `runs`.
+Still open are the rest of the clause `names`, the exported names as a whole, copies, and the step from there to `runs`.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 
