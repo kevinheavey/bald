@@ -171,7 +171,7 @@ private theorem times_ {a b : Std.U64} (h : a.val * b.val < 2^64) : ∃ c, a * b
   rw [this]; rfl
 
 /-- The sum of the sizes of all records. -/
-private theorem total {T : Type} (inst : core.ops.function.FnMut Unit T Std.U64) (v : alloc.vec.Vec T) (size : T → Nat) (fits : (v.val.map size).sum < 2^64)
+theorem total {T : Type} (inst : core.ops.function.FnMut Unit T Std.U64) (v : alloc.vec.Vec T) (size : T → Nat) (fits : (v.val.map size).sum < 2^64)
     (one : ∀ x ∈ v.val, size x < 2^64 → ∃ n : Std.U64, inst.call_mut () x = ok (n,()) ∧ n.val = size x) :
     ∃ r : Std.U64, core.iter.traits.iterator.Iterator.sum.default (core.iter.traits.iterator.IteratorMap (core.iter.traits.iterator.IteratorSliceIter T) inst) core.iter.traits.accum.checked.SumU64
         ⟨⟨alloc.vec.Vec.deref v,0⟩,()⟩ = ok r ∧
