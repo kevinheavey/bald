@@ -194,3 +194,5 @@ ToldPlace	elf-replace-image-dynamic	src/lib.rs	writes.put(at + 8,	writes.put(at,
 BlockSize	elf-replace-plan	src/lib.rs	laid.initialized, laid.align)?	laid.align, laid.align)?	some 5	some 8	ObjectLaid	template_known
 PutRoom	elf-replace-placed	src/lib.rs	.position(|room| room.holds(address))	.position(|room| !room.holds(address))	some [(10, [0, 7, 0, 0])]	some [(50, [7]), (10, [0, 0, 0, 0])]	PutBytes	files_exact
 RoomOffset	elf-replace-placed	src/lib.rs	writes.put(room.offset, room.bytes);	writes.put(room.offset + 1, room.bytes);	some [(10, [0, 7, 0, 0])]	some [(11, [0, 7, 0, 0])]	PutBytes	finish_exact
+ThreadAlign	elf-replace-tls	src/lib.rs	at.next_multiple_of(align.max(1))	at.next_multiple_of(align.min(1))	some [0, 4, 2]	some [0, 4, 1]	ThreadBlock	fill_exact
+ThreadZeroed	elf-replace-tls	src/lib.rs	fill(sections, true, zeroed, &mut offsets)	fill(sections, true, 0, &mut offsets)	some [0, 4, 2]	some [0, 0, 2]	ThreadBlock	laid_exact
