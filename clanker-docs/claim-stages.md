@@ -200,7 +200,7 @@ The statement asks for no address, no order of rooms and no choice of the refere
 - A copied variable that the program can write is not under RELRO. `Case.guarded` leaves copies out.
 - Rooms do not share bytes of the file, which the writers need.
 
-If an input stores bytes in `.bss`, no layout gives `_edata` and `__bss_start` a right value, neither here nor in `Means`, since GNU ld puts the stored bytes among the zeros.
+If an input stores bytes in `.bss`, `_edata` and `__bss_start` still stand before that room, as in GNU ld. `Means` also asks that all stored data comes before these names, which no layout can give then.
 In GNU mode `_edata` ends only the ordinary data, and large data follows `.bss`.
 
 Constants can be in a room that changes if a writable section of the same output name is there too, even an empty one (`drawn`). GNU ld, LLD and Bald agree on this.
