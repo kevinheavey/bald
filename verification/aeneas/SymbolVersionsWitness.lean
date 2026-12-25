@@ -1,3 +1,4 @@
+import DefinedVersions
 import SymbolVersions
 
 /-! An example for the theorem about `build_requirements`: a library that gives `x` the version `V1`, and two dynamic symbols. The first is the library's `x`,
@@ -27,6 +28,7 @@ instance answers : Calls World where
   function0 _ _ := ok (some symbol)
   function1 _ := ok (bytes [120#u8] (by simp))
   function2 := ok
+  function3 _ _ := ok (.from [] (by simp))
 
 def anyLibrary : bald_dynamic.SharedObject (σ := World) := by blank
 def library : bald_dynamic.SharedObject (σ := World) := { anyLibrary with soname := ⟨bytes [99#u8] (by simp)⟩ }
@@ -58,6 +60,14 @@ theorem leads (par : bald_par.Par) : Gives (versions.build_requirements par tabl
   refine Gives.imp (required par table libraries resolution ⟨[]⟩ inputs (by simp [inputs,anyInputs])) fun r good out eq => ?_
   obtain ⟨n,at_,-,finds⟩ := (good out eq).2.provided 0 _ _ _ rfl given
   exact ⟨n,at_,finds⟩
+
+/-- Without a script, `x@@V1` for the first symbol and `x@` for the second: the numbers of the records, and those of the two symbols. -/
+def definitions : Option (List Nat × List (Option Nat)) :=
+  match (versions.build_definitions (σ := World) table none (toStr "l") (.from [] (by simp)) ⟨[(0#u32,(⟨version⟩,true)),(1#u32,(.from [] (by simp),false))]⟩ true).match with
+  | .ok (.Ok out,_) => some (out.records.val.map (·.ndx.val),[0#u32,1#u32].map fun g => (MapLooks.look out.explicit_versions g).map (·.val))
+  | _ => none
+
+#guard definitions == some ([1,2],[some 2,some 32769])
 
 #print axioms leads
 end SymbolVersionsWitness

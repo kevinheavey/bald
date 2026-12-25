@@ -61,14 +61,12 @@ def nodes : List (Option (Slice Std.U8)) := [some one,none,some two]
 def nothing : own.Own (Slice Std.U8) := ⟨.from [] (by simp),⟨[]⟩⟩
 
 theorem defined : Gives (own.Own.define_nodes Shared0SliceU8.Insts.Bald_layout_dyn_stringsNeedsName script nothing table nodes (some 0#usize))
-    fun r => r.1.val.length = 3 := by
+    fun r => ∀ numbers, r.1 = .Ok numbers → numbers.val.length = 3 := by
   refine Gives.imp (OwnVersions.nodes_numbered names_plain script nodes nodes (.cons rfl (.cons rfl (.cons rfl (.nil (t := []) rfl))))
-    (has := nothing) (table := table) ⟨?_,?_⟩ _ ?_ ?_) fun r h => h.2.2.1
+    (has := nothing) (table := table) ⟨?_,?_,?_⟩ _) fun r h numbers eq => (h numbers eq).2.2.1
   · intro i d h; simp [nothing] at h
   · intro n v h; simp [nothing,MapLooks.look] at h
-  · simp [nothing,nodes]
-  · simp [table,nodes,OwnVersions.strings,LoaderNames.closed,bytes,one,two]
-    scalar_tac
+  · simp [nothing]
 
 #print axioms numbered
 #print axioms defined

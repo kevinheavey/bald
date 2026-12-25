@@ -47,4 +47,5 @@ every prefix. Among other things they check that a record stays weak while all i
 Run the [focused suite](dyn-group.md) for the native probes.
 
 [SymbolVersions](../verification/aeneas/SymbolVersions.lean) is about all of `build_requirements`: each symbol comes with the version
-that its own library gives it. Not proved: that `build_definitions` passes on the nodes of the script and the versions of `.symver`.
+that its own library gives it. [DefinedVersions](../verification/aeneas/DefinedVersions.lean) is about all of `build_definitions`: the nodes of the script
+and the symbols that `.symver` binds lead to records with the right names. Not proved: which own versions are weak.

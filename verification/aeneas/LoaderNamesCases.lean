@@ -78,6 +78,7 @@ instance answers : Calls World where
   function0 _ _ := ok (some { anySymbol with version := some (text [97#u8] (by simp)) })
   function1 _ := ok (text [98#u8] (by simp))
   function2 := ok
+  function3 _ _ := ok (.from [] (by simp))
 
 /-- The numbers with a symbol of a library, first one that the link names and then one that only another library names. -/
 def ProvidedNumbers : Option (List (List Nat)) :=
