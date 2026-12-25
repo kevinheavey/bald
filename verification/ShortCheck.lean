@@ -110,7 +110,7 @@ def pickAhead (asked late wrapped : List Name) (files : Array Candidate) : Input
       t.insert s.name (match t[s.name]? with
         | none => (s.bind != 2,object)
         | some (strong,own) => if !object then (strong,own) else if own then (strong || s.bind != 2,true) else (s.bind != 2,true))
-  for i in [:files.size+1+3*wraps.size] do
+  for i in [:files.size+1+2*wraps.size] do
     let mut todo := late
     if i < files.size then
       let m := files[i]!
@@ -122,16 +122,14 @@ def pickAhead (asked late wrapped : List Name) (files : Array Candidate) : Input
         for s in m.1.symbols do if s.bind != 0 && s.place != 0 then offers := offers.insertIfNew s.name i
         continue
     else if i > files.size then
-      -- Three steps for each name, as in `fetchWrapped`.
-      let (k,step) := ((i-files.size-1)/3,(i-files.size-1)%3)
+      -- Two steps for each name, as in `fetchWrapped`.
+      let (k,first) := ((i-files.size-1)/2,(i-files.size-1)%2 == 0)
       let f := wraps[k]!
-      let real := ascii "__real_" ++ f
-      let has := fun (n : Name) => p.known.contains n || offers.contains n
       let weak := isWeak (asked ++ late) p.x f
-      if step == 0 then if has f then used := used ++ [(f,weak)] else continue
+      if first then if p.known.contains f || offers.contains f then used := used ++ [(f,weak)] else continue
       else if (used.getLast?.map (·.1)) != some f then continue
-      if step == 0 && weak || step == 1 && (weak || !has real) then continue
-      todo := [if step == 0 then ascii "__wrap_" ++ f else if step == 1 then f else real]
+      if weak || !first && !(waits[ascii "__real_" ++ f]?).any (·.2) then continue
+      todo := [if first then ascii "__wrap_" ++ f else f]
     while true do
       let n :: ns := todo | break
       todo := ns

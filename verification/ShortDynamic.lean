@@ -69,10 +69,10 @@ def visibility (x : Inputs) (n : Name) : Nat :=
 def supplied (x : Inputs) (n : Name) : Option (Object × NameRow) :=
   (libraries x).findSome? fun o => (o.rows.find? fun r => r.defines && r.names.contains n).map (o,·)
 
-/-- COMMON storage gives way to a variable of a library that has initial values, unless the name is hidden. By LLD's rules it stays. -/
+/-- COMMON storage gives way to a variable of a library that has initial values, unless the name is hidden or `keeping` says otherwise. -/
 def yields (x : Inputs) (n : Name) : Bool :=
   strongest (plainObjects x) n == 2 && (visibility x n == 0 || visibility x n == 3) &&
-    (supplied x n).any fun (o,r) => !o.lld && r.bind == 1 && r.kind == 1 && stored o.bytes r.value < o.bytes.size
+    (supplied x n).any fun (o,r) => !o.keeps.contains n && r.bind == 1 && r.kind == 1 && stored o.bytes r.value < o.bytes.size
 
 /-- A name that gives way is only a reference. -/
 def Symbol.settled (x : Inputs) (s : Symbol) : Symbol := if s.bind ≠ 0 ∧ yields x s.name then {s with place := 0} else s
@@ -163,6 +163,16 @@ def ruleFor (rs : List Rule) (n : Name) : Option Rule :=
   (all.find? (·.pattern == n)).or ((last (all.filter (·.pattern != [42]))).or (last all))
 
 variable (x : Inputs) (c : Request)
+
+/-- With LLD's rules, COMMON storage also stays if it is larger than the library's variable, if a weak definition stands before it, if an object asks for any
+visibility, and if the version script spells the name out or hides it. LLD itself always keeps it, but [that is a fault](https://github.com/llvm/llvm-project/issues/73693). -/
+def keeping : Inputs := if c.lld ≠ some true then x else
+  let rs := (readRules c.script.toList).getD []
+  let own := plainObjects x
+  let names := own.toList.flatMap fun o => (o.symbols.toList.filter (·.common)).map (·.name)
+  let stays := fun (n : Name) => visibility x n != 0 || (own.findSome? fun o => o.symbols.find? fun s => s.name == n && s.bind != 0 && s.place != 0).any (·.bind == 2) ||
+    rs.any (·.pattern == n) || (ruleFor rs n).any (·.hides) || (supplied x n).any fun d => d.2.size < (commonSize own n).1
+  x.map fun o => {o with keeps := names.eraseDups.filter stays}
 
 /-- The version with which others find a definition, and whether only those that ask for the version do. `n` is its name in the object file.
 There is none if the script hides it. -/
@@ -269,7 +279,9 @@ def Presents (o i : Nat) (r : NameRow) : Prop :=
   let s := y[o]!.symbols[i]!
   let t := s.target o
   let a := l.address y t
-  r.name = (splitName s.name).1 ∧ some (r.version,r.hidden) = offers x c s.name ∧ r.bind = s.bind ∧ r.visibility = visibility x s.name ∧
+  r.name = (splitName s.name).1 ∧ some (r.version,r.hidden) = offers x c s.name ∧
+  -- With LLD's rules, `f` of `--wrap f` can have the binding of `__real_f`.
+  (r.bind = s.bind ∨ c.lld = some true ∧ s.name ∈ c.wrapped) ∧ r.visibility = visibility x s.name ∧
   l.Has y (.fixed b []) t ∧ r.place ≠ 0 ∧
   -- In a file that moves, SHN_ABS says that the value doesn't.
   (num b 16 2 = 3 → r.kind ≠ 6 → (r.place = 0xfff1 ↔ t matches .number _)) ∧
@@ -512,7 +524,7 @@ def DynamicLinks : Prop :=
 
 /-- The file is a correct output for the words of a linker's command, given what each path holds. A program without libraries needs no loader. -/
 def CorrectOutput (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Prop :=
-  ∃ x c, Command.inputs files words Object.opened = some (x,c) ∧
+  ∃ x c, (Command.inputs files words Object.opened).map (fun r => (keeping r.1 r.2,r.2)) = some (x,c) ∧
     (DynamicLinks (taken x b) (seen x c b) b ∨ libraries x = [] ∧ c.shared = false ∧ Links x b c)
 
 end Short
