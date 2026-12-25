@@ -205,31 +205,86 @@ def libraries : List Name := [`Init,`Std,`Lean,`Mathlib,`Batteries,`Aeneas,`Aeso
 /-- What the size of a pointer decides. -/
 def platforms : List Name := [`System.Platform.numBits,`Aeneas.Std.Usize.max,`Aeneas.Std.Usize.numBits,`Aeneas.Std.UScalar.max]
 
-/-- One line for each theorem and definition of the proofs, for the graph of what rests on what: its name and file, whether it is
-`closed` (a theorem without hypotheses), `open` or a `def`, and the constants of the proofs that its proof or value uses. -/
+/-- Whether values of this type carry proofs: then there may be none. -/
+def carries (env : Environment) (n : Name) : MetaM Bool := do
+  let some (.inductInfo i) := env.find? n | return false
+  let [c] := i.ctors | return false
+  forallTelescope (← getConstInfo c).type fun xs _ => xs.anyM fun x => do isProp (← inferType x)
+
+/-- Why a hypothesis is more than a run that returns, a range or a comparison of numbers: a word for each such part. -/
+partial def reasons (ours : Name → Bool) (type : Expr) : MetaM (Array String) := do
+  let type := type.consumeMData.headBeta
+  if type.isForall then return #["quantifier"]
+  let .const c _ := type.getAppFn | return #["other"]
+  let args := type.getAppArgs
+  let numbers := [`Nat,`Int,`Aeneas.Std.UScalar,`Aeneas.Std.IScalar,`Aeneas.Std.Usize]
+  let number (e : Expr) : MetaM Bool := do
+    let t ← whnfR (← inferType e)
+    return numbers.any (t.getAppFn.isConstOf ·)
+  match c, args with
+  | `And, #[a,b] => return (← reasons ours a) ++ (← reasons ours b)
+  | `Eq, #[_,a,b] =>
+    if a.isAppOf `Aeneas.Std.Result.ok || b.isAppOf `Aeneas.Std.Result.ok then return #[]
+    if ← number a then return #[]
+    return #["equation"]
+  | `Ne, #[_,a,_] => if ← number a then return #[] else return #["equation"]
+  | `Not, #[a] => reasons ours a
+  | `LT.lt, #[_,_,a,_] | `LE.le, #[_,_,a,_] | `GT.gt, #[_,_,a,_] | `GE.ge, #[_,_,a,_] =>
+    if ← number a then return #[] else return #["order"]
+  | `Exists, _ => return #["quantifier"]
+  | _, _ => return #[(if ours c then "own:" else "library:") ++ (privateToUserName c).toString]
+
+/-- What a theorem assumes: `closed` without a hypothesis, and otherwise `open` with the reasons why its hypotheses could contradict
+each other. `shared` says that two of them are about one value. A value of a type of ours that carries proofs is a hypothesis too. -/
+def assumptions (ours : Name → Bool) (type : Expr) : MetaM (String × Array String × String) :=
+  forallTelescope type fun xs result => do
+    let env ← getEnv
+    let mut found := #[]
+    let mut count := 0
+    let mut about : Array Expr := #[]
+    let mut shared := false
+    for x in xs do
+      let type ← inferType x
+      let head := type.getForallBody.getAppFn.constName?.getD .anonymous
+      if ← isProp type then
+        -- Assuming that the platform has 64 bits is no hypothesis: nothing proves or refutes it.
+        if !type.hasFVar && type.getUsedConstants.any (platforms.contains ·) then continue
+        if (← x.fvarId!.getBinderInfo) == .instImplicit && !ours head then continue
+        count := count + 1
+        found := found ++ (← reasons ours type)
+        for y in xs do
+          if type.containsFVar y.fvarId! then
+            let t ← inferType y
+            if t.isForall || t.isSort || (← isProp t) || (← y.fvarId!.getBinderInfo) == .instImplicit then continue
+            if about.contains y then shared := true else about := about.push y
+      else if ours head then
+        if ← carries env head then
+          count := count + 1
+          found := found.push s!"data:{privateToUserName head}"
+    if shared then found := found.push "shared"
+    let result := (result.getAppFn.constName?.map privateToUserName).getD .anonymous
+    return (if count == 0 then "closed" else "open",found.toList.eraseDups.toArray,result.toString)
+
+/-- One line for each theorem and definition of the proofs, for the graph of what rests on what: its name and file, `closed` or `open`
+for a theorem and `def` otherwise, the constants of the proofs that its proof or value uses, what it assumes and the predicate that it proves. -/
 def writeGraph (home : NameMap Name) (own : Array (Name × Name)) (path : String) : MetaM Unit := do
   let env ← getEnv
   let mut lines := #[]
+  -- The modules of this repository have simple names, unlike nearly all of the libraries.
+  let source? (m : Name) : Option Name := home.find? m <|> do
+    let module := env.header.moduleNames[(← env.getModuleIdxFor? m)]!
+    if module.isAtomic && !libraries.contains module then some module else none
   for (n, file) in own do
     let some info := env.find? n | continue
-    let kind ← match info with
-      | .thmInfo t => forallTelescope t.type fun xs _ => do
-          let assumed ← xs.anyM fun x => do
-            let type ← inferType x
-            -- Assuming that the platform has 64 bits is no hypothesis: nothing proves or refutes it.
-            let platform := !type.hasFVar && type.getUsedConstants.any (platforms.contains ·)
-            return (← x.fvarId!.getBinderInfo) != .instImplicit && !platform && (← isProp type)
-          return if assumed then "open" else "closed"
-      | .defnInfo _ | .opaqueInfo _ => pure "def"
+    let (kind,why,result) ← match info with
+      | .thmInfo t => assumptions (fun m => (source? m).isSome) t.type
+      | .defnInfo _ | .opaqueInfo _ => pure ("def",#[],"")
       | _ => continue
     let value := ((info.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]
-    -- The modules of this repository have simple names, unlike nearly all of the libraries.
-    let source? (m : Name) : Option Name := home.find? m <|> do
-      let module := env.header.moduleNames[(← env.getModuleIdxFor? m)]!
-      if module.isAtomic && !libraries.contains module then some module else none
     let used := value.filter fun m => m != n && (source? m).isSome
     lines := lines.push <| "\t".intercalate [(privateToUserName n).toString,file.toString,kind,
-      " ".intercalate (used.toList.map fun m => s!"{(source? m).getD .anonymous}:{privateToUserName m}")]
+      " ".intercalate (used.toList.map fun m => s!"{(source? m).getD .anonymous}:{privateToUserName m}"),
+      " ".intercalate why.toList,result]
   IO.FS.writeFile path ("\n".intercalate lines.toList ++ "\n")
 
 end Returns
