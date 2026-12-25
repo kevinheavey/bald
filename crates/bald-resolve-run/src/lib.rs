@@ -10,6 +10,7 @@ use bald_resolve_shard_state::{JustSymbols, MergedResolution, ShardLists, Undefi
 use bald_resolve_shards::ResolveMid;
 use bald_resolve_types::Resolution;
 use bald_script_gc_roots::ScriptReads;
+mod orphans;
 mod steps;
 
 /// Link options shared by ELF resolution and its merge and classification step.
@@ -52,6 +53,8 @@ pub struct ResolveInputs<'a, 'link> {
     pub excluded_lto: Option<&'a rustc_hash::FxHashSet<Vec<u8>>>,
     pub files: &'a [FileRef<'link>],
     pub discarded: &'a [Option<Vec<bool>>],
+    /// Global symbols whose section left with the one it follows (SHF_LINK_ORDER).
+    pub orphans: &'a [(bald_input_types::FileId, u32)],
     pub needed: &'a [bald_dynamic::SharedObject<'a>],
     pub dsos: &'a [bald_dynamic::SharedObject<'link>],
     pub dynamic: bool,
@@ -336,6 +339,10 @@ pub fn resolve_finish<'link>(
         mut absolute_defined,
     } = classified;
     tls_candidates.extend(dynamic_tls_candidates);
+    if !inputs.orphans.is_empty() {
+        let policy = (allow_multiple_definitions, symbols.ld_lld);
+        orphans::check(diagnostics, files, inputs.orphans, &file_globals, &mut globals, &mut errors, policy);
+    }
     dynamic_defaults.apply(
         par,
         bald_resolve_symver::dynamic_defaults::BoundInputs {

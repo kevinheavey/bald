@@ -25206,6 +25206,7 @@ dependencies = [
  "bald-dynamic",
  "bald-elf-error-policy",
  "bald-elf-reserved-symbols",
+ "bald-elf-types",
  "bald-error",
  "bald-input-name",
  "bald-input-storage",
@@ -25228,6 +25229,7 @@ dependencies = [
  "bald-script-name",
  "bald-script-sections",
  "bald-test-support-par",
+ "bald-undefined-references",
  "bald-version-script",
  "rustc-hash",
 ]
