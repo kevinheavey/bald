@@ -157,13 +157,13 @@ theorem expand_group_exact (c : Marking marks held follows) (asks : Asks marks h
       obtain rfl := Option.some.inj at_
       exact all (swept.added.1 alive) t h
 
-/-- What the parallel parts must give together, for any order of the threads. -/
+/-- What the parallel parts must give together, for any order of the threads. The rows of the waiting records have 32 bits for each number. -/
 structure Together (P : Passes M) (held : M → Set Id) (follows : Id → Id → Prop) : Prop where
   follow_groups : ∀ m (gs : Slice ArmedFdeGroup) w m', P.follow_groups m gs = ok (w,m') → (∀ G ∈ gs.val, UnwindPass.Fits G) →
     Went held (Kept gs.val) m m' [] w.val ∧ ∀ G ∈ gs.val, ∀ f ∈ G.fdes.val, f.func ∈ held m → ∀ t ∈ UnwindPass.of G f, t ∈ held m'
   drain : ∀ m (w : alloc.vec.Vec Id) m', P.drain m w = ok m' → (∀ a ∈ w.val, a ∈ held m) →
     (∀ a ∈ held m, a ∈ w.val ∨ ∀ n, follows a n → n ∈ held m) → Added follows (held m) (held m') ∧ Closed follows (held m')
-  waiting : ∀ m (gs : Slice ArmedFdeGroup) rows, P.waiting m gs = ok rows → (rows.val.map (key ·.1)).Pairwise (· ≤ ·) ∧
+  waiting : ∀ m (gs : Slice ArmedFdeGroup) rows, P.waiting m gs = ok rows → gs.val.length < 2^32 ∧ (∀ G ∈ gs.val, G.fdes.val.length < 2^32) → (rows.val.map (key ·.1)).Pairwise (· ≤ ·) ∧
     ∀ r, r ∈ rows.val ↔ ∃ G f, Record gs.val r G f ∧ f.func ∉ held m
 
 /-- What arming makes of the groups. At most one is shared, and it is the last. -/
@@ -358,7 +358,7 @@ theorem steps_exact (P : Passes M) (c : Marking P.MarksInst held follows) (asks 
     obtain ⟨went1,once1⟩ := together.follow_groups _ _ _ _ go (fun G h => armed.fits G (List.mem_of_mem_take (is ▸ h)))
     obtain ⟨claims2,went2,once2⟩ := shared_exact c asks gs' shared' armed
       (fun g G f h1 h2 h3 h4 t h5 => went1.added.1 (claims g G f h1 h2 h3 h4 t h5)) second
-    obtain ⟨sorted,table⟩ := together.waiting _ _ _ wait
+    obtain ⟨sorted,table⟩ := together.waiting _ _ _ wait armed.few
     have went : Went held (Kept gs'.val) m m2 [] w2.val := Went.trans ⟨went1.grew,went1.added.1,fun n hn => by
       obtain ⟨a,ha,path⟩ := went1.added.2 n hn
       exact ⟨a,ha,Relation.ReflTransGen.mono (fun _ _ ⟨G,h,k⟩ => ⟨G,List.mem_of_mem_take (is ▸ h),k⟩) _ _ path⟩⟩ went2
