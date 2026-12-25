@@ -266,7 +266,27 @@ theorem name_rows {reg arc opt mode i ps xs k} (static : Static mode) (ok : deco
   rw [eq,List.flatMap_cons,List.filter_append,List.filter_append,← same]
   simp only [List.filter_filter,Bool.and_comm]
 
+/-- Each global definition of a selected file is one of its symbols. -/
+theorem file_defines {reg arc opt mode i ps xs} (static : Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs)) {o : Object} (mem : o ∈ select i)
+    (file : o.fileSlot ≠ none) {e : Defn} (def_ : e ∈ o.defs) (public_ : external e.key = true) :
+    ∃ (idx : Nat) (b : ByteArray) (f : FileInfo) (j : Nat) (s : Objects.Symbol), some idx ∈ (select i).map Object.fileSlot ∧ (reg ++ arc)[idx]? = some b ∧
+      readInfoAs 8 1 b = .ok f ∧ f.symbols[j]? = some s ∧ Defines s = true ∧ key s.name = e.key := by
+  obtain ⟨rest,lists,filed⟩ := listed static ok
+  have there := mem
+  rw [lists] at mem
+  rcases List.mem_cons.mp mem with rfl | mem
+  · exact absurd rfl file
+  obtain ⟨idx,b,f,md,at_,read,made,rfl,slot⟩ := filed o mem
+  have row : e ∈ md.object.defs.filter fun d => d.key == e.key := List.mem_filter.mpr ⟨def_,beq_self_eq_true _⟩
+  rw [named_rows static made public_] at row
+  obtain ⟨⟨j,s⟩,ms,_⟩ := List.mem_map.mp row
+  obtain ⟨ms,own⟩ := List.mem_filter.mp ms
+  rw [List.mk_mem_indexed_iff_getElem?,Array.getElem?_toList] at ms
+  simp only [Bool.and_eq_true,beq_iff_eq] at own
+  exact ⟨idx,b,f,j,s,List.mem_map.mpr ⟨_,there,slot⟩,at_,read,ms,own.1,own.2⟩
+
 #print axioms name_rows
+#print axioms file_defines
 
 /-! ## Objects that the reference edits first -/
 

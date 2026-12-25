@@ -20,6 +20,14 @@ instance (i) : Decidable (Plain i) := by unfold Plain; infer_instance
 instance (i) : Decidable (Unassigned i) :=
   decidable_of_iff (∀ o ∈ LinkResolve.select i, ∀ t ∈ o.defs, ∀ n ∈ ["_edata","__bss_start","_end"].map LinkReserved.ascii, t.key ≠ key n) Iff.rfl
 
+/-- The definitions of the archive members that the link takes. -/
+private def loaded (i : LinkResolve.Input) := ((LinkResolve.select i).filter (i.archive.contains ·)).flatMap LinkResolve.Object.defs
+instance (i ps) : Decidable (Lasting i ps) :=
+  decidable_of_iff (∀ t ∈ loaded i, ∃ a ∈ LinkResolve.select i, a.fileSlot ≠ none ∧ ∃ e ∈ a.defs, e.key = t.key ∧ Stays i ps e) <| by
+    unfold loaded Lasting
+    simp only [List.mem_flatMap,List.mem_filter,List.contains_iff_mem]
+    exact ⟨fun h o mo here t mt => h t ⟨o,⟨mo,here⟩,mt⟩,fun h t ⟨o,⟨mo,here⟩,mt⟩ => h o mo here t mt⟩
+
 /-- The definitions of the selected files. -/
 private def defined (i : LinkResolve.Input) := (LinkResolve.select i).flatMap LinkResolve.Object.defs
 
@@ -149,13 +157,14 @@ instance (xs) : Decidable (Flat xs) := decidable_of_iff (flat xs = true) <| by
 def failing (r : Request) (ms : List ByteArray) (i : LinkResolve.Input) (ps : List Part) : List String :=
   (if Plain i then [] else ["__etext"]) ++ ((Separate.parts r.gc (contributions (r.regular ++ ms) i)).filter (!·.2)).map (s!"Separate.{·.1}") ++
   (if Unread i ps then [] else ["Unread"]) ++ (if Unpooled r.options i ps then [] else ["Unpooled"]) ++
-  (if Overtaken i then ["Overtaken"] else []) ++ if Unassigned i then [] else ["Unassigned"]
+  (if Overtaken i then ["Overtaken"] else []) ++ (if Unassigned i then [] else ["Unassigned"]) ++
+  if Lasting i ps then [] else ["Lasting"]
 
 /-- The list has all of them. -/
 theorem comparable_iff {files inputs r mode ms i ps} :
     Comparable files inputs r mode ms i ps ↔ failing r ms i ps = [] ∧ ¬Passed files inputs r.options mode i := by
   simp only [Comparable,failing,Separate.parts_iff,Plain,List.append_eq_nil_iff,List.map_eq_nil_iff,List.filter_eq_nil_iff]
   simp only [ite_eq_left_iff,ite_eq_right_iff,List.cons_ne_nil,imp_false,Decidable.not_not,Bool.not_eq_true',Bool.not_eq_false]
-  exact ⟨fun ⟨a,b,c,d,e,f,g⟩ => ⟨⟨⟨⟨⟨⟨a,b⟩,c⟩,d⟩,f⟩,g⟩,e⟩,fun ⟨⟨⟨⟨⟨⟨a,b⟩,c⟩,d⟩,f⟩,g⟩,e⟩ => ⟨a,b,c,d,e,f,g⟩⟩
+  exact ⟨fun ⟨a,b,c,d,e,f,g,h⟩ => ⟨⟨⟨⟨⟨⟨⟨a,b⟩,c⟩,d⟩,f⟩,g⟩,h⟩,e⟩,fun ⟨⟨⟨⟨⟨⟨⟨a,b⟩,c⟩,d⟩,f⟩,g⟩,h⟩,e⟩ => ⟨a,b,c,d,e,f,g,h⟩⟩
 
 end LinkReference.Equivalence

@@ -1,5 +1,6 @@
 import BindVisits
 import BaldStageNames
+import LinkReferenceSteady
 
 /-! From the choice of a shard to `SameDefinition`, the form in which stage 81 has to deliver it. -/
 open Aeneas Aeneas.Std Result
@@ -157,6 +158,19 @@ theorem Leaves.missing {i : LinkResolve.Input} {ps : List LinkObjects.Part} {mor
     rw [← LinkResolve.Visit.oracle_of,win] at this; cases this
   · obtain rfl := Option.some.inj ((show LinkPlan.oracle i k = some x from win').symm.trans win)
     exact (left.exact_ _ mx).mp (by simpa using gone)
+
+/-- If nothing is left for a name, the program can contain no definition of it. -/
+theorem Leaves.vacant {i : LinkResolve.Input} {ps : List LinkObjects.Part} {more : List Nat} (left : Leaves i ps more) {n : List Nat}
+    (none_ : LinkResolve.Visit.winnerOf (rest i more) (key n) = none) : LinkReference.Steady.Vacant i ps n := by
+  intro o mo _ e me same
+  by_cases lost : e.sectionId ∈ LinkResolve.discarded i
+  · exact .inl (.group lost)
+  have here : e ∈ LinkResolve.unmasked i := by
+    unfold LinkResolve.unmasked
+    exact List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨o,mo,me⟩,by simpa using lost⟩
+  cases out : more.contains e.sectionId with
+  | true => exact (left.exact_ e here).mp out
+  | false => exact absurd same (LinkResolve.Visit.winner_none none_ (List.mem_filter.mpr ⟨here,by rw [out]; rfl⟩))
 
 /-- If the reference has no definition of a name, neither do the rest. -/
 theorem Leaves.unnamed {i : LinkResolve.Input} {ps : List LinkObjects.Part} {more : List Nat} (left : Leaves i ps more) {k : Nat}
