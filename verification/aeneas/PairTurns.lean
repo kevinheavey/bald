@@ -11,6 +11,8 @@ open DrainRun DrainStep ScanReplay AppendRows
 open ProviderPick (number several label)
 open ScanWitness (vec mem nameRef spelt Visit Waiting Chosen unroll_loop)
 
+variable {g : Tracking}
+
 theorem level_of {live : List Object} {t : LazyTable} {fl : Slice Bool} (at_ : At archives t live fl) (e : EntryRef) (k : Nat) (h : archives.entry k = some e) :
     t.slots.states.val[label e - 1]?.map (fun p => (p.regular.1.val, p.shared.1.val)) = some (SeedNeeds.strongest live k, 0) :=
   (at_.bytes k { ask with entry := e } h).2
@@ -93,7 +95,7 @@ theorem pops {u : Waiting} {x : ScanTurn.Spot} (h : ScanTurn.Held order u [x]) (
 
 /-- The turn of the reference: the first visit of input 1 after the named file. -/
 theorem first_turn {w : Waiting} (good : ScanQueue.Good w) (none_ : ScanQueue.waits w = []) (small : w.buckets.val.length = 0) :
-    ∃ u, bald_resolve_extract_drain.wait_for_first_visits (table 0#u8 0#u8) chosen (vec [ask]).deref causes.deref (flags false false false) (scan w) 0#usize = ok (scan u) ∧
+    ∃ u, bald_resolve_extract_drain.wait_for_first_visits (table 0#u8 0#u8) (chosen g) (vec [ask]).deref causes.deref (flags false false false) (scan w) 0#usize = ok (scan u) ∧
       ScanTurn.Held order u [turn] ∧ u.buckets.val.length ≤ 1 := by
   have positive : 0 < Usize.max := by scalar_tac
   obtain ⟨u, push, good', perm, few⟩ := ScanQueue.push_exact w good near_visit 0#u32 1#usize 0#usize (by decide) (by decide)
@@ -154,7 +156,7 @@ theorem first_turn {w : Waiting} (good : ScanQueue.Good w) (none_ : ScanQueue.wa
       simp [causes, vec, alloc.vec.Vec.deref, core.slice.Slice.get]
     refine (Straight.pass cause _).trans ?_
     refine (Straight.pass (x := none) ?_ _).trans ?_
-    · show bald_resolve_map_walk.MapWalk.script_source chosen.map_walk _ _ = _
+    · show bald_resolve_map_walk.MapWalk.script_source (chosen g).map_walk _ _ = _
       exact (Straight.pass (x := none) rfl _).trans rfl
     refine (Straight.pass (x := ⟨4#u32, 0#u32, 0#u32⟩) ?_ _).trans ?_
     · unfold core.option.Option.unwrap_or_else
