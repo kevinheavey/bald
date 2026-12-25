@@ -20,6 +20,7 @@ It reaches 1,455 lines of code and 469 of comments, static programs included.
 - [ShortLateProofs](../verification/ShortLateProofs.lean): each slot for a late call has the code that the short description asks for, so the loader can fill it in (`Late`).
 
 - [ShortVersionProofs](../verification/ShortVersionProofs.lean): both descriptions read the same versions from the records of DT_VERNEED and DT_VERDEF, and find the same version for a row.
+- [ShortExportProofs](../verification/ShortExportProofs.lean): what the row of an exported name says: name, version, binding, visibility, kind, size, and where it leads.
 
 Still open are the rest of `Orders`, the names that the file asks for and exports, copies, and the step from there to `runs`.
 
@@ -29,7 +30,8 @@ The work on the proof shows where the detailed description is too weak. It accep
 - an entry of an unknown kind, or for a row behind the end of the table of names, if no section uses its word;
 - an empty DT_JMPREL with DT_PLTREL = DT_REL;
 - a name that the file asks for, if its row is local or has a visibility: glibc then takes the row itself and doesn't search;
-- a PT_TLS that is far larger than the thread-local sections.
+- a PT_TLS that is far larger than the thread-local sections;
+- an exported plain number whose row doesn't say SHN_ABS, in a file that moves: other files find it with the load address added.
 
 The detailed description refuses the first three now. The last two are still accepted, so the proofs have them as premises until
 [stream 120](lean-linker-roadmap.md) adds conditions for them.
