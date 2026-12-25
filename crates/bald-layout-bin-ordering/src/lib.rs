@@ -15,6 +15,7 @@ use bald_layout_merge_types::{LinkOrderTarget, OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
 use bald_layout_script_types::{OutSecs, ScriptItem, ScriptOrderGroup, ScriptSecPlan};
 use bald_resolve_types::Resolution;
+use bald_script_sort_kind::SortKind;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub fn sort_init_priority(
@@ -125,7 +126,24 @@ fn sort_inits(
         }
         return;
     }
-    sort_gnu_inits(sort_names, contribs, |a, b| input_name(files, a).cmp(input_name(files, b)));
+    let names = |a, b| input_name(files, a).cmp(input_name(files, b));
+    // GNU ld's tree is slow if the inputs come in order. It decides only if
+    // the numbers do not rise with the names.
+    let default = |priority| priority == InitPriority::GNU_DEFAULT;
+    if contribs.iter().any(|&(_, priority)| priority.gnu_compare(priority).is_none())
+        && bald_layout_script_input_order::is_total(
+            SortKind::ByInitPriority,
+            contribs.iter().filter(|&&(_, priority)| !default(priority)).map(|&(id, _)| input_name(files, id)),
+        )
+    {
+        contribs.sort_by(|&(a, pa), &(b, pb)| {
+            let by_name = sort_names || !default(pa) || !default(pb);
+            let order = default(pa).cmp(&default(pb));
+            order.then_with(|| if by_name { names(a, b) } else { std::cmp::Ordering::Equal }).then_with(|| a.cmp(&b))
+        });
+        return;
+    }
+    sort_gnu_inits(sort_names, contribs, names);
 }
 pub fn sort_small_data(
     files: &[FileRef],

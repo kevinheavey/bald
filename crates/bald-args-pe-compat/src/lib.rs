@@ -360,7 +360,9 @@ pub fn cache_policy(policy: &str) -> Result<()> {
 /// `name` in lower case, as a link.exe option it ignores. MSBuild passes
 /// several of these on every link (`/ERRORREPORT:PROMPT`, `/TLBID:1`).
 /// The `/CLR...` options only affect images with a CLR header, which Bald
-/// never writes, so they are accepted and ignored too (LLD #35687), as is
+/// never writes, so they are accepted and ignored too (LLD #35687). So are
+/// those for .NET assemblies: link.exe does not even open the files that they
+/// name if the image is none (libusb has `/ASSEMBLYRESOURCE:libusb-1.0.rc`). So is
 /// `/WINMD:NO` (which MSBuild passes), asking for no metadata file (LLD #58445).
 pub fn ignored(name: &str, value: Option<&str>) -> bool {
     match value {
@@ -380,6 +382,7 @@ pub fn ignored(name: &str, value: Option<&str>) -> bool {
                 | "noexp"
                 | "novcfeature"
                 | "clrunmanagedcodecheck"
+                | "noassembly"
         ),
         Some(_) => matches!(
             name,
@@ -396,6 +399,11 @@ pub fn ignored(name: &str, value: Option<&str>) -> bool {
                 | "clrimagetype"
                 | "clrsupportlasterror"
                 | "clrunmanagedcodecheck"
+                | "assemblyresource"
+                | "assemblylinkresource"
+                | "assemblymodule"
+                | "keyfile"
+                | "keycontainer"
         ),
     }
 }

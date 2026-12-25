@@ -4,8 +4,10 @@
 import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+import csv
 import gzip
 import hashlib
+import io
 import json
 import os
 from functools import lru_cache
@@ -290,14 +292,24 @@ def publish(place):
     old, sums = CORPUS.before(place)
     tree = vcpkg_tree()
     kept, wanted, left_out = chosen(tree)
-    if missing := sorted(set(old_units(place))-{(unit["triplet"], unit["port"]) for unit in kept.values()}):
-        # Their captures have expired: they stay as the revision before has them.
-        source = CORPUS.source(place if (place/"SHA256SUMS").exists() else None)
-        for row in json_lines(next(source.tables("units.jsonl.gz"))):
-            if (row["triplet"], row["port"]) in missing:
-                records = {}
-                CORPUS.fetch(source, [old[row["record"]]], records)
-                kept[row["triplet"], row["port"]] = json.loads(records[row["record"]])
+    # A unit stays as the revision before has it, unless there is a capture here that adds something: another build
+    # of the same has other objects, which would only make the dataset larger. Captures also expire.
+    same, before = {}, old_tables(place, "units.jsonl.gz", "left-out.csv.gz")
+    for row in json_lines(before[0]):
+        now = kept.get((row["triplet"], row["port"]))
+        if not now or now["version"] == row["version"] and len(now["links"]) <= row["links"] and now.get("static") == row.get("static"):
+            same[row["triplet"], row["port"]] = row["record"]
+    if same:
+        source, records = CORPUS.source(place if (place/"SHA256SUMS").exists() else None), {}
+        CORPUS.fetch(source, [old[record] for record in same.values()], records)
+        kept |= {unit: json.loads(records[record]) for unit, record in same.items()}
+    # What was left out stays listed, too.
+    head, *rows = left_out
+    now = {(row[0], row[1]) for row in rows} | set(kept)
+    earlier = [tuple(row.values()) for row in csv.DictReader(io.StringIO(before[1]))]
+    left_out = [head, *sorted([tuple(map(str, row)) for row in rows if row[:2] not in same]+[row for row in earlier if row[:2] in same or row[:2] not in now])]
+    needed = {sha for unit in kept.values() for link in unit["links"] for sha in link["files"].values()}
+    wanted = {sha: path for sha, path in wanted.items() if sha in needed}
     store_files({sha: path for sha, path in wanted.items() if sha not in old})
     packs = Packs(CORPUS, place, old, level=12)
     rows, links = [], []
@@ -335,11 +347,11 @@ def json_lines(text):
     return map(json.loads, text.splitlines())
 
 
-def old_units(place):
+def old_tables(place, *names):
+    """The texts of tables of the revision before, which are empty if there is none."""
     if not (place/"SHA256SUMS").exists() and not CORPUS.pin.exists():
-        return []
-    source = CORPUS.source(place if (place/"SHA256SUMS").exists() else None)
-    return [(row["triplet"], row["port"]) for row in json_lines(next(source.tables("units.jsonl.gz")))]
+        return [""]*len(names)
+    return list(CORPUS.source(place if (place/"SHA256SUMS").exists() else None).tables(*names))
 
 
 # Fetching

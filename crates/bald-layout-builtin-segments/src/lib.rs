@@ -7,7 +7,7 @@ use bald_layout_builtin_step::plain;
 use bald_layout_builtin_step::relro::{has_lazy_header, in_relro_for, is_relro};
 use bald_layout_control::{LayoutControl, SeparateCode};
 use bald_layout_insert_contract as insert_contract;
-use bald_layout_insert_contract::{DATA_START_ORDER, default_order, output_position as insert_position};
+use bald_layout_insert_contract::{DATA_START_ORDER, Orders, default_order, output_position as insert_position};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Segment;
 use bald_layout_user_placement as user_placement;
@@ -119,6 +119,7 @@ pub struct BuiltinLayout<'a, 'opts> {
     pub relro_pin: Option<u64>,
 }
 pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
+    let orders = Orders::default();
     let BuiltinLayout {
         outsecs,
         order,
@@ -574,7 +575,8 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                 {
                     if prev_relro
                         && *relro_end == *vaddr
-                        && gnu_insert.is_some_and(|script| insert_relro(script, &outsecs[sec], (now, arch), outsecs))
+                        && gnu_insert
+                            .is_some_and(|script| insert_relro(script, &outsecs[sec], (now, arch), (outsecs, &orders)))
                     {
                         *relro_end = (*vaddr).max(address);
                     }
@@ -612,7 +614,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                     && !raw_lld
                     && gnu_insert.map_or_else(
                         || in_relro_for(section, now, control.ld_lld),
-                        |script| insert_relro(script, section, (now, arch), outsecs),
+                        |script| insert_relro(script, section, (now, arch), (outsecs, &orders)),
                     );
                 if control.ld_lld && relro && relro_start.is_none() && writable_prefix {
                     let aligned = pages.wrapping_align_up(*vaddr);
@@ -823,6 +825,7 @@ fn relro_base(
     (now, got_plt_header, arch): (bool, u64, Arch),
     insert: Option<&bald_script_sections::Sections>,
 ) -> u64 {
+    let orders = Orders::default();
     // TLS NOBITS overlays the process image; it cannot end its RELRO run.
     let relro: Vec<&OutputSection> = sections
         .iter()
@@ -831,7 +834,7 @@ fn relro_base(
             section.flags & SHF_TLS != 0 && section.is_nobits()
                 || insert.map_or_else(
                     || in_ld_relro(section, now),
-                    |script| insert_relro(script, section, (now, arch), outsecs),
+                    |script| insert_relro(script, section, (now, arch), (outsecs, &orders)),
                 )
         })
         .collect();
@@ -871,10 +874,11 @@ fn insert_data_position(
     order: &[OutputSectionId],
     arch: Arch,
 ) -> Option<usize> {
+    let orders = Orders::default();
     order.iter().position(|&id| {
         let section = &outsecs[id];
         section.flags & bald_elf_types::SHF_ALLOC != 0
-            && insert_position(script, section, outsecs, arch).0 >= DATA_START_ORDER
+            && insert_position(script, section, outsecs, arch, &orders).0 >= DATA_START_ORDER
     })
 }
 pub fn insert_data_prefix(
@@ -897,13 +901,13 @@ fn insert_relro(
     script: &bald_script_sections::Sections,
     section: &OutputSection,
     (now, arch): (bool, Arch),
-    outsecs: &[OutputSection],
+    (outsecs, orders): (&[OutputSection], &Orders),
 ) -> bool {
     let eager_ppc64_plt = now && arch.is_ppc64() && section.name.as_ref() == b".plt";
     let now = bald_layout_insert_contract::relro_now(arch, now);
     !(section.flags & SHF_TLS != 0 && section.is_nobits())
         && (now || eager_ppc64_plt || !section.inputs.lazy_binding_slots())
-        && (bald_layout_insert_contract::relro_position(arch, now, insert_position(script, section, outsecs, arch))
+        && (bald_layout_insert_contract::relro_position(arch, now, insert_position(script, section, outsecs, arch, orders))
             // GNU's ppc64 `.got : ALIGN(256) { *(.got .toc) }` collects the
             // TOC ahead of DATA_SEGMENT_RELRO_END, within reach of `.TOC.`.
             || arch.is_ppc64() && section.name.as_ref() == b".toc" && section.script_index().is_none())
@@ -918,7 +922,8 @@ fn insert_data_base(
     script: &bald_script_sections::Sections,
 ) -> u64 {
     let base = pages.wrapping_align_up(previous);
-    if relro && order.iter().any(|id| insert_relro(script, &outsecs[*id], (now, arch), outsecs)) {
+    let orders = Orders::default();
+    if relro && order.iter().any(|id| insert_relro(script, &outsecs[*id], (now, arch), (outsecs, &orders))) {
         relro_base(outsecs, order, base, pages, (now, got_plt_header, arch), Some(script)).min(pin.unwrap_or(u64::MAX))
     } else {
         current
@@ -931,13 +936,14 @@ pub fn has_relro(
     (lld, script, arch): (bool, Option<&bald_script_sections::Sections>, Arch),
 ) -> bool {
     let insert = script.filter(|script| !lld && script.insert().is_some());
+    let orders = Orders::default();
     order.iter().any(|&id| {
         let section = &outsecs[id];
         section.flags & bald_elf_types::SHF_ALLOC != 0
             && section.size > 0
             && (insert.map_or_else(
                 || in_relro_for(section, now, lld),
-                |script| insert_relro(script, section, (now, arch), outsecs),
+                |script| insert_relro(script, section, (now, arch), (outsecs, &orders)),
             ) || !lld && has_lazy_header(section))
     })
 }
@@ -947,10 +953,11 @@ pub fn has_insert_relro(
     order: &[OutputSectionId],
     (now, arch): (bool, Arch),
 ) -> bool {
+    let orders = Orders::default();
     order.iter().any(|&id| {
         let section = &outsecs[id];
         section.flags & bald_elf_types::SHF_ALLOC != 0
             && section.size > 0
-            && (insert_relro(script, section, (now, arch), outsecs) || has_lazy_header(section))
+            && (insert_relro(script, section, (now, arch), (outsecs, &orders)) || has_lazy_header(section))
     })
 }

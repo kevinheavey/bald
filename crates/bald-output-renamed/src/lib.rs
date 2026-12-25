@@ -9,6 +9,9 @@
 //! digesting firedancer-dev's 63 MB took 150 ms against a 58 ms link in
 //! full. `<name>` is then missing while the link runs; a link that fails
 //! puts it back, unless the patch had begun to write it ([`Rollback::put_back`]).
+//!
+//! The build may have changed the mode of its file (`chmod a-w`, `install -m
+//! 644`), while a full link makes `<name>.tmp` anew: so does this one.
 
 #[cfg(target_os = "linux")]
 mod interrupt;
@@ -39,6 +42,8 @@ struct MovedOutput {
     previous: PathBuf,
     identity: MetadataIdentity,
     changed: Option<u64>,
+    /// The mode the build gave it, if the link changed that.
+    mode: Option<std::fs::Permissions>,
     digest: bald_cache_output_identity::OutputDigest,
 }
 
@@ -61,6 +66,7 @@ impl MovedOutput {
 impl Unwritten {
     fn put_back(self) -> bool {
         rename_new(&self.0.output, &self.0.previous)
+            && self.0.mode.is_none_or(|mode| std::fs::set_permissions(&self.0.previous, mode).is_ok())
     }
 }
 
@@ -126,14 +132,48 @@ pub fn checked(
         if !rename_new(&previous, output) {
             return false;
         }
+        let Ok(mode) = renew_mode(output) else {
+            rename_new(output, &previous);
+            return false;
+        };
         #[cfg(target_os = "linux")]
-        let changed = interrupt::remember(output, &previous);
+        let changed = interrupt::remember(output, &previous, mode.as_ref());
         #[cfg(not(target_os = "linux"))]
         let changed = std::fs::symlink_metadata(output).ok().map(|md| bald_input_name::change_time_ns(&md));
-        *noted =
-            Some(Box::new(MovedOutput { output: output.to_owned(), previous, identity: expected, changed, digest }));
+        let output = output.to_owned();
+        *noted = Some(Box::new(MovedOutput { output, previous, identity: expected, changed, mode, digest }));
         true
     })
+}
+
+/// The mode a full link gives an output with the bytes of `file`, if that is
+/// not what `file` has. Only an ELF output tells whether it is executable.
+#[cfg(unix)]
+fn new_mode(file: &std::fs::File) -> std::io::Result<Option<std::fs::Permissions>> {
+    use std::os::unix::fs::{FileExt as _, PermissionsExt as _};
+    let mut header = [0; 18];
+    if file.read_exact_at(&mut header, 0).is_err() || header[..4] != *b"\x7fELF" {
+        return Ok(None);
+    }
+    let relocatable = matches!(header[16..], [1, 0] | [0, 1]);
+    let mode = bald_output_stage::output_mode(!relocatable);
+    let now = file.metadata()?.permissions().mode() & 0o7777;
+    Ok((now != mode).then(|| std::fs::Permissions::from_mode(mode)))
+}
+
+/// Give `output` the mode of a new one, and return the one it had.
+#[cfg(unix)]
+fn renew_mode(output: &Path) -> std::io::Result<Option<std::fs::Permissions>> {
+    let file = std::fs::File::open(output)?;
+    let Some(mode) = new_mode(&file)? else { return Ok(None) };
+    let was = file.metadata()?.permissions();
+    file.set_permissions(mode)?;
+    Ok(Some(was))
+}
+
+#[cfg(not(unix))]
+fn renew_mode(_output: &Path) -> std::io::Result<Option<std::fs::Permissions>> {
+    Ok(None)
 }
 
 /// Where the build renamed the last output linked as `output`: `<name>` for
@@ -206,8 +246,7 @@ impl Drop for CreatedCopy<'_> {
 }
 
 #[cfg(unix)]
-/// A new file at `to` with `from`'s bytes and permissions, `from` unchanged
-/// throughout. Holes, and pages of zeros, stay holes: an incremental
+/// A new file at `to` with `from`'s bytes, `from` unchanged throughout. Holes, and pages of zeros, stay holes: an incremental
 /// output's patch room is about half of it, and writing it doubled the copy
 /// (1.9 ms instead of 1.0 for a 2.9 MB Firedancer test). A copy keeps the
 /// room a hole, so the next copy of it need not even read it.
@@ -253,8 +292,9 @@ fn copy(from: &Path, to: &Path, expected: MetadataIdentity) -> bool {
     created.complete = destination.set_len(expected.size).is_ok()
         && same(&source)
         && source.metadata().is_ok_and(|metadata| {
+            let mode = new_mode(&source).map(|mode| mode.unwrap_or_else(|| metadata.permissions()));
             // The time too: the patch knows the image it was proved for by it.
-            destination.set_permissions(metadata.permissions()).is_ok()
+            mode.is_ok_and(|mode| destination.set_permissions(mode).is_ok())
                 && metadata.modified().is_ok_and(|time| destination.set_modified(time).is_ok())
         });
     created.complete

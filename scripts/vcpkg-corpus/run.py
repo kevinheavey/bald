@@ -392,7 +392,10 @@ class Build:
             listed = [self.work / mode / "installed" / f for f in self.files(mode, name)]
             for tool in sorted(p for p in listed if p.suffix.lower() == ".exe" and "debug" not in p.parts):
                 for flag in ("--version", "--help"):
-                    code, out = run([tool, flag], scratch, 20, env)
+                    try:
+                        code, out = run([tool, flag], scratch, 20, env)
+                    except OSError as error:  # A tool for another machine (mimalloc's minject-arm64.exe).
+                        code, out = error.winerror, "Windows does not start it"
                     # GLib's messages name the process and the time.
                     out = re.sub(r"\.exe:\d+\)|\b\d\d:\d\d:\d\d\.\d+", "*", out.replace(str(self.work / mode), "TOP"))
                     rows[f"{tool.name} {flag}"] = [code, out]
@@ -420,6 +423,9 @@ class Build:
             result["suite"] = f"{len(sources)} source directories"
             return
         shared = "ON" if TRIPLETS[self.triplet][2] == "dynamic" else "OFF"
+        if shared == "ON" and about.get("static"):
+            result["suite"] = "only for static libraries"
+            return
         runtime = "MultiThreaded" + ("DLL" if TRIPLETS[self.triplet][1] == "dynamic" else "")
         env = {**environment(), "CTEST_OUTPUT_ON_FAILURE": "1"}
         env["PATH"] = f"{top / 'bin'};{self.installed('link') / 'bin'};{env['PATH']}"
@@ -441,7 +447,8 @@ class Build:
                             return
                         bad("suite", "the tests do not build with Bald", log_tail(log.name))
                         return
-                    if mode == "bald" and (left := [p.name for p in linked(top) if facts.rich(p.read_bytes())]):
+                    shipped = {p.read_bytes() for p in linked(sources[0])} if mode == "bald" else ()
+                    if mode == "bald" and (left := [p.name for p in linked(top) if facts.rich(data := p.read_bytes()) and data not in shipped]):
                         bad("not Bald", "tests linked by link.exe", left)
                 report = top / "report.xml"
                 report.unlink(missing_ok=True)
@@ -570,15 +577,18 @@ def compare_link(place, record, capture, work, closed):
 def judge(about, seen):
     """What differs between link.exe's facts and Bald's, and whether LLD agrees with Bald."""
     found, lld = [], seen.get("lld")
-    apart = {row["what"] for row in facts.difference(lld, seen["bald"])} if lld else set()
-    for row in facts.difference(seen["link"], seen["bald"]):
+    every = float("inf")
+    apart = {row["what"]: row["rows"] for row in facts.difference(lld, seen["bald"], every)} if lld else {}
+    for row in facts.difference(seen["link"], seen["bald"], every):
         what = row["what"]
         if what in facts.LAYOUT:
             continue
-        same = lld is not None and what not in apart
+        # Of a list, only the entries that link.exe and Bald do not share: LLD has those that Bald has, and no others.
+        listed = all(r[:2] in ("- ", "+ ") for r in row["rows"])
+        same = lld is not None and (what not in apart or listed and not {*row["rows"]} & {*apart[what]})
         third = ("LLD refused" if lld is None else "LLD's is as Bald's" if same else
                  "LLD's is as link.exe's" if lld.get(what) == seen["link"].get(what) else "LLD's differs from both")
-        found.append((f"{'note: as LLD: ' if same else ''}{what}", about, [f"{row['count']} differ; {third}", *row["rows"]]))
+        found.append((f"{'note: as LLD: ' if same else ''}{what}", about, [f"{row['count']} differ; {third}", *row["rows"][:8]]))
     return found
 
 

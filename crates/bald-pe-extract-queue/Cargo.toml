@@ -4,11 +4,12 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "27.0.0"
+version = "28.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-parallel-write.workspace = true
 bald-pe-extract-fresh.workspace = true
 rayon.workspace = true
 bald-par.workspace = true

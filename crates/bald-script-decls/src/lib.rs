@@ -326,6 +326,41 @@ impl Insert {
     }
 }
 
+/// What a script remembers to find its INSERT statements by command.
+#[derive(Clone, Debug, Default)]
+pub struct InsertIndex {
+    /// Where chains of INSERT anchors end: `bald-layout-insert-contract`.
+    pub ends: bald_par::Once<Vec<Option<usize>>>,
+    in_order: bald_par::Once<bool>,
+}
+impl InsertIndex {
+    /// Whether to search: there are many statements, and each moves commands
+    /// after those of the one before it.
+    fn searches(&self, inserts: &[Insert]) -> bool {
+        inserts.len() > 8
+            && *self.in_order.get_or_init(|| {
+                inserts.iter().all(|insert| insert.commands.start <= insert.commands.end)
+                    && inserts.windows(2).all(|pair| pair[0].commands.end <= pair[1].commands.start)
+            })
+    }
+    /// Every statement that moves `command` is in this range.
+    pub fn moving(&self, inserts: &[Insert], command: usize) -> std::ops::Range<usize> {
+        if !self.searches(inserts) {
+            return 0..inserts.len();
+        }
+        let at = inserts.partition_point(|insert| insert.commands.end <= command);
+        at..inserts.len().min(at + 1)
+    }
+    /// The first statement whose commands start at `command` is in this range.
+    pub fn starting(&self, inserts: &[Insert], command: usize) -> std::ops::Range<usize> {
+        if !self.searches(inserts) {
+            return 0..inserts.len();
+        }
+        let at = inserts.partition_point(|insert| insert.commands.start < command);
+        at..inserts.len().min(at + 1)
+    }
+}
+
 /// An INSERT of LLD's whose anchor no script describes, but some input's own
 /// output section may have the name: known once those are made.
 #[derive(Debug, Clone)]

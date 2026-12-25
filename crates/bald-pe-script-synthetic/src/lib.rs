@@ -53,10 +53,9 @@ impl<'a> Members<'a> {
     ) -> Self {
         let patterns = |item: &SecCommand| if let SecCommand::Input(spec) = item { spec.sections().len() } else { 0 };
         let mut inputs = Vec::new();
-        for (oi, object) in objects.iter().enumerate() {
-            for si in 0..object.sections.len() {
-                let pl = p.placements[oi][si];
-                if pl.out == id && !pl.dropped() && !claimed[oi][si] {
+        for (oi, claimed) in claimed.iter().enumerate() {
+            for (si, pl) in p.placements[oi].kept() {
+                if pl.out == id && !claimed[si] {
                     inputs.push((pl.off, oi, si));
                 }
             }
@@ -245,13 +244,14 @@ pub fn place(p: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions)
                 .ok_or_else(|| anyhow::anyhow!("PE synthetic tail overflows"))
         };
         for (oi, o) in objects.iter().enumerate() {
-            for (si, header) in o.sections.iter().enumerate() {
-                let pl = &mut p.placements[oi][si];
-                if !claimed[oi][si] && !pl.dropped() && pl.out == id {
-                    pl.off = shift(pl.off)?;
-                    p.outsecs[id.index()].chars |= header.characteristics & 0x80000000;
+            let mut shifted = Ok(());
+            p.placements[oi].for_each_kept(|si, pl| {
+                if shifted.is_ok() && !claimed[oi][si] && pl.out == id {
+                    shifted = shift(pl.off).map(|off| pl.off = off);
+                    p.outsecs[id.index()].chars |= o.sections[si].characteristics & 0x80000000;
                 }
-            }
+            });
+            shifted?;
         }
         if p.common_out == Some(id) {
             p.outsecs[id.index()].chars |= 0x80000000;

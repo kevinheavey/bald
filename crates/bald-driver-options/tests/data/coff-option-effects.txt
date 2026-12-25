@@ -8,7 +8,7 @@ version-report --version
 help /? /help
 section-alignment /align:
 common-alignment /aligncomm:
-clr-compatibility +/clrthreadattribute: +/clrimagetype: +/clrsupportlasterror: +/clrunmanagedcodecheck +/clrunmanagedcodecheck:
+clr-compatibility +/clrthreadattribute: +/clrimagetype: +/clrsupportlasterror: +/clrunmanagedcodecheck +/clrunmanagedcodecheck: +/noassembly +/assemblyresource: +/assemblylinkresource: +/assemblymodule: +/keyfile: +/keycontainer:
 windows-metadata +/winmd:no
 bound-imports /allowbind /allowbind:no
 isolation /allowisolation /allowisolation:no

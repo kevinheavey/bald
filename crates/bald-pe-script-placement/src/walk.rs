@@ -14,8 +14,9 @@ use bald_script_expr::{
     Assign,
     eval::{SymbolSection, eval_data, eval_dot, eval_in_section},
 };
-use bald_script_sections::{Command, SecCommand};
+use bald_script_sections::{Command, SecCommand, Sections};
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::cell::OnceCell;
 pub struct Program<'a> {
     pub assignments: Vec<Assignment<'a>>,
     pub starts: Vec<(OutputSectionId, u64)>,
@@ -40,22 +41,8 @@ pub fn run<'a, const STRICT: bool>(
     headers: u64,
 ) -> Result<Program<'a>> {
     let script = opts.script_sections.as_ref().context("missing PE script")?;
-    let mut script_names = FxHashSet::default();
-    for command in script.commands() {
-        match command {
-            Command::Assign(a) => {
-                script_names.insert(a.name.as_bytes());
-            }
-            Command::Output(o) => {
-                for body in &o.body {
-                    if let SecCommand::Assign(a) = body {
-                        script_names.insert(a.name.as_bytes());
-                    }
-                }
-            }
-            Command::Discard(_) | Command::Assert(..) => {}
-        }
-    }
+    let assignments = script.commands().iter().flat_map(Command::assignments);
+    let script_names: FxHashSet<_> = assignments.map(|a| a.name.as_bytes()).collect();
     let mut initial_defined = FxHashSet::default();
     for name in symbols.absolutes.keys() {
         if !script_names.contains(name) {
@@ -79,6 +66,8 @@ pub fn run<'a, const STRICT: bool>(
     }
     let islands = islands(p);
     let alignment_of = |oi: usize, si: usize| align_of_characteristics(objects[oi].sections[si].characteristics);
+    let wanted = OnceCell::new();
+    let wanted = || wanted.get_or_init(|| provided_references(script, objects));
     let inputs = crate::statements::Inputs::new(p, objects, script);
     let mut values = FxHashMap::default();
     let limit = script.commands().len()
@@ -157,7 +146,7 @@ pub fn run<'a, const STRICT: bool>(
                     }
                 }
                 Command::Assign(a) => {
-                    if let Some(value) = assign(a, &env, None, objects, &references, validate, &mut program)? {
+                    if let Some(value) = assign(a, &env, None, &wanted, &references, validate, &mut program)? {
                         values.insert(a.name.as_bytes().to_vec(), value);
                         defined.insert(a.name.as_bytes().to_vec());
                     }
@@ -258,7 +247,7 @@ pub fn run<'a, const STRICT: bool>(
                             },
                             SecCommand::Assign(a) => {
                                 if let Some(value) =
-                                    assign(a, &env, Some(&context), objects, &references, validate, &mut program)?
+                                    assign(a, &env, Some(&context), &wanted, &references, validate, &mut program)?
                                 {
                                     values.insert(a.name.as_bytes().to_vec(), value);
                                     defined.insert(a.name.as_bytes().to_vec());
@@ -445,6 +434,16 @@ pub fn run<'a, const STRICT: bool>(
     }
     unreachable!("finite PE script evaluation")
 }
+/// The names a `PROVIDE` of the script defines and an object leaves undefined.
+fn provided_references<'s>(script: &'s Sections, objects: &[CoffObject<'_>]) -> FxHashSet<&'s [u8]> {
+    let assignments = script.commands().iter().flat_map(Command::assignments);
+    let provided: FxHashSet<_> = assignments.filter(|a| a.provide).map(|a| a.name.as_bytes()).collect();
+    let undefined = objects.iter().flat_map(|object| {
+        let symbols = object.symbols.iter().filter(|symbol| symbol.section_number == 0);
+        symbols.map(|symbol| object.symbol_name(symbol))
+    });
+    undefined.filter_map(|name| provided.get(name).copied()).collect()
+}
 /// Each input section's ARM64 range thunks, by their offsets in its output.
 fn islands(p: &Prepared<'_>) -> FxHashMap<(usize, usize), Vec<u64>> {
     let mut islands = FxHashMap::<_, Vec<u64>>::default();
@@ -455,21 +454,18 @@ fn islands(p: &Prepared<'_>) -> FxHashMap<(usize, usize), Vec<u64>> {
     islands.values_mut().for_each(|slots| slots.sort_unstable());
     islands
 }
-fn assign<'a>(
+fn assign<'a, 'w>(
     a: &'a Assign,
     env: &Environment<'_, '_>,
     section: Option<&SectionRef>,
-    objects: &[CoffObject<'_>],
+    wanted: &dyn Fn() -> &'w FxHashSet<&'w [u8]>,
     references: &FxHashSet<&[u8]>,
     strict: bool,
     program: &mut Program<'a>,
 ) -> Result<Option<Value>> {
     if a.provide
         && (env.symbol(a.name.as_bytes()).is_some() && !env.values.contains_key(a.name.as_bytes())
-            || !(references.contains(a.name.as_bytes())
-                || objects
-                    .iter()
-                    .any(|o| o.symbols.iter().any(|s| s.section_number == 0 && o.symbol_name(s) == a.name.as_bytes()))))
+            || !(references.contains(a.name.as_bytes()) || wanted().contains(a.name.as_bytes())))
     {
         return Ok(None);
     }

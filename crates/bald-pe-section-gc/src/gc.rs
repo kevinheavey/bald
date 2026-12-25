@@ -307,12 +307,15 @@ pub fn retain_reachable<'a>(
     phase("pe-gc-bindings");
     let names = table.map_or(0, |table| table.count());
     let walk = Walk::new(par, objects, kept, roles, &bindings, names);
+    let kept_inputs = options.script_sections.map(|script| {
+        let specs = script.commands().iter().flat_map(bald_script_sections::Command::input_specs);
+        bald_script_claim::AnySpec::new(specs.filter(|spec| spec.keep).collect())
+    });
     let is_root = |oi: usize, si: usize, role: &Option<Comdat<'_>>| {
         let object = &objects[oi];
-        options.script_sections.is_some_and(|script| {
-            script.commands().iter().flat_map(bald_script_sections::Command::input_specs).any(|spec| {
-                spec.keep && spec.matches(object.origin.source(&object.name), object.section_name_at(si), 0)
-            })
+        kept_inputs.as_ref().is_some_and(|specs| {
+            let name = object.section_name_at(si);
+            specs.may_match(name) && specs.matches(object.origin.source(&object.name), name, 0)
         }) || if options.gnu_ld {
             bald_pe_gnu_reach::keep::section(
                 object.section_name_at(si),

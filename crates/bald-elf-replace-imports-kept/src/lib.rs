@@ -183,7 +183,7 @@ pub type Imports<'a> = (&'a [Vec<u8>], &'a [Vec<u8>], &'a [Vec<u8>]);
 /// the edit and none uses now has lost a use: an import of the image's
 /// (without those the patch takes out already, `gone`) then stays for an
 /// unchanged object's kept section, goes if a patch can take it out
-/// (`bald_elf_replace_unbind::removable`), and takes a full link otherwise; and what an unchanged
+/// (`bald_elf_replace_unbind::Removable`), and takes a full link otherwise; and what an unchanged
 /// object defines takes a full link unless another kept section uses it,
 /// for a full link may drop it, with what only it uses. Any import that
 /// goes while a section only the patch keeps uses it takes a full link.
@@ -241,8 +241,9 @@ pub fn settle(
     // in a changed object's own slots goes with them.
     let own = owned(changed);
     let bound: FxHashSet<&[u8]> = image.import_names(par).into_iter().chain(image.bound_exports(par, &own)).collect();
+    let gone: FxHashSet<&[u8]> = gone.iter().map(Vec::as_slice).collect();
     let unsure: FxHashSet<Vec<u8>> = (bound.iter().copied())
-        .filter(|name| !gone.iter().any(|gone| gone == name))
+        .filter(|name| !gone.contains(name))
         .filter(|name| !either(&|name| used.contains(name), name) && either(&lost_use, name))
         .map(<[u8]>::to_vec)
         .collect();
@@ -438,7 +439,8 @@ pub fn settle(
     let live = shelf.live_users(par, &asked, users).ok_or("the sections that still use a name are not told")?;
     // A full link drops what defines the others, and what only that keeps.
     let unused = defined.into_iter().filter(|name| !live.contains(name) && !rooted(name)).collect();
-    let goes = |name: &[u8]| bald_elf_replace_unbind::removable(par, image, patched, name);
+    let removable = bald_elf_replace_unbind::Removable::new(par, image, patched);
+    let goes = |name: &[u8]| removable.has(name);
     let (again, names, unimported) =
         bald_elf_replace_drops::harmless(par, image, shelf, unused, (&bound, used), users, (&goes, &rooted))?;
     let mut relay = (again, names);
@@ -453,7 +455,7 @@ pub fn settle(
         return Err(format!("{name} loses its last use in a section the link keeps"));
     }
     for name in unimported {
-        if !gone.contains(&name) && !lost.contains(&name) {
+        if !gone.contains(name.as_slice()) && !lost.contains(&name) {
             stays(&name)?;
             lost.push(name);
         }

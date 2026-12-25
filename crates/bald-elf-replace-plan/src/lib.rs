@@ -905,9 +905,10 @@ fn lay_out(
             continue;
         }
         // What the loader protects once relocated goes where it does so.
+        let guarded = section.flags & SHF_WRITE != 0 && areas.relro.end() != 0 && name.starts_with(b".data.rel.ro");
         let area = if executable {
             &mut areas.code
-        } else if section.flags & SHF_WRITE != 0 && areas.relro.end() != 0 && name.starts_with(b".data.rel.ro") {
+        } else if guarded {
             &mut areas.relro
         } else if section.flags & SHF_WRITE != 0 {
             &mut areas.data
@@ -915,7 +916,11 @@ fn lay_out(
             &mut areas.rodata
         };
         // Where the object had such a section that no name pins, or new room.
-        let kinds = bald_elf_replace_own::kinds(&section, name, zeroed);
+        let mut kinds = bald_elf_replace_own::kinds(&section, name, zeroed);
+        if guarded {
+            // Its place among a patch's data, the second choice, stays writable.
+            kinds = &kinds[..kinds.len().min(1)];
+        }
         let at = own.settle(kinds, (section.size, section.align), area, reused)?;
         address[i] = Some(at);
         // A function leaves a jump where it was. One that cannot (no room, or

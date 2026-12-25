@@ -21,14 +21,27 @@ pub fn firsts<'i, T: Sync, V: Send, K: Hash + Eq, I: Iterator<Item = V>>(
     items: impl Fn(&'i T) -> I + Sync,
     key: impl Fn(&V) -> K + Sync,
 ) -> Vec<V> {
-    let blocks: Vec<Vec<V>> = (par.chunks(inputs, 32))
+    let mut blocks: Vec<Vec<V>> = (par.chunks(inputs, 256))
         .map(|inputs| {
             let mut seen = FxHashSet::default();
             inputs.iter().flat_map(&items).filter(|item| seen.insert(key(item))).collect()
         })
         .collect();
-    let mut seen = FxHashSet::default();
-    blocks.into_iter().flatten().filter(|item| seen.insert(key(item))).collect()
+    // Then those of eight blocks at once, until one is left.
+    while blocks.len() > 1 {
+        let mut groups = Vec::with_capacity(blocks.len().div_ceil(8));
+        let mut rest = blocks.into_iter();
+        while rest.len() != 0 {
+            groups.push(rest.by_ref().take(8).collect::<Vec<_>>());
+        }
+        blocks = (par.into_iter(groups))
+            .map(|group| {
+                let mut seen = FxHashSet::default();
+                group.into_iter().flatten().filter(|item| seen.insert(key(item))).collect()
+            })
+            .collect();
+    }
+    blocks.pop().unwrap_or_default()
 }
 
 /// The first object with each value of `option`'s directives.

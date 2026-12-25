@@ -17,7 +17,8 @@ const MISSING: u32 = 1 << 31;
 #[derive(Default)]
 struct Scan<'a> {
     unique: Vec<AtomicBool>,
-    /// The external names each section defines, by section.
+    /// The external names sections define, by section: of those that have
+    /// several, and of those whose own mark tells whether they fold.
     defined: Vec<(u32, u32)>,
     /// Static weak defaults: a section defines the name for references, but
     /// the name is not one of its own.
@@ -35,8 +36,14 @@ impl Scan<'_> {
     }
 }
 
-/// One object's share of [`keep_unique`].
-fn scan<'a>(object: &'a CoffObject<'a>, options: IcfOptions<'_>, names: Names<'_>) -> Result<Scan<'a>> {
+/// One object's share of [`keep_unique`], where `matters` tells of a section
+/// whether a mark keeps it from folding.
+fn scan<'a>(
+    object: &'a CoffObject<'a>,
+    options: IcfOptions<'_>,
+    names: Names<'_>,
+    matters: impl Fn(usize) -> bool,
+) -> Result<Scan<'a>> {
     let mut out =
         Scan { unique: (0..object.sections.len()).map(|_| AtomicBool::new(false)).collect(), ..Scan::default() };
     let ids = names.and_then(|names| object.name_ids(names.table()));
@@ -83,16 +90,6 @@ fn scan<'a>(object: &'a CoffObject<'a>, options: IcfOptions<'_>, names: Names<'_
             mark(&mut out, index)?;
         }
     }
-    for external in object.externals() {
-        let (index, Some(si)) = (external.index as usize, external.section()) else { continue };
-        let name = id(index);
-        out.defined.push((si as u32, name));
-        if *out.unique.get_mut(si).with_context(missing_section)?.get_mut()
-            || options.export_all && options.filter.allows(&object.name, object.symbol_name_of(external.index))
-        {
-            out.significant.push(name);
-        }
-    }
     for &index in &object.symbol_index().weaks {
         if let Some(target) = object.weak_fallback_index(SymbolId::from_u32(index)) {
             let fallback = object.symbols.get(target.index()).context("COFF weak alias names a missing symbol")?;
@@ -102,6 +99,35 @@ fn scan<'a>(object: &'a CoffObject<'a>, options: IcfOptions<'_>, names: Names<'_
                 ensure!(fallback.section_number as usize <= object.sections.len(), missing_section());
                 out.defaults.push((fallback.section_number as u32 - 1, to));
             }
+        }
+    }
+    // Most sections have one name. Those lead from it to no other, and four in
+    // five of a C++ link's are copies that lost, or code: only a mark that
+    // matters needs such a section's name.
+    let mut several = vec![false; object.sections.len()];
+    let mut one = vec![false; object.sections.len()];
+    for external in object.externals() {
+        if let Some(si) = external.section() {
+            let one = one.get_mut(si).with_context(missing_section)?;
+            several[si] |= std::mem::replace(one, true);
+        }
+    }
+    // The name of a static weak default is no external of its section.
+    out.defaults.iter().for_each(|&(section, _)| several[section as usize] = true);
+    for external in object.externals() {
+        let (index, Some(si)) = (external.index as usize, external.section()) else { continue };
+        let significant = *out.unique[si].get_mut()
+            || options.export_all && options.filter.allows(&object.name, object.symbol_name_of(external.index));
+        let listed = several[si] || matters(si);
+        if !significant && !listed {
+            continue;
+        }
+        let name = id(index);
+        if significant {
+            out.significant.push(name);
+        }
+        if listed {
+            out.defined.push((si as u32, name));
         }
     }
     out.defined.sort_by_key(|&(section, _)| section);
@@ -160,13 +186,17 @@ fn keep_unique<'a>(
     objects: &'a [CoffObject<'a>],
     options: IcfOptions<'a>,
     names: Names<'_>,
+    matters: impl Fn(usize, usize) -> bool + Sync,
 ) -> Result<Vec<Vec<bool>>> {
     // Each object's marks, significant names, definitions and aliases are
     // its own: scan them in parallel. The fixed point below does not depend
     // on the order names are merged or visited in.
     let (alternates, scans) = par.join(
         |par| bald_coff_distinct_directives::alternate_names(par, objects),
-        |par| par.iter(objects).map(|object| scan(object, options, names)).collect::<Vec<Result<_>>>(),
+        |par| {
+            let scans = par.iter(objects).enumerate();
+            scans.map(|(oi, object)| scan(object, options, names, |si| matters(oi, si))).collect::<Vec<Result<_>>>()
+        },
     );
     let alternates = alternates?;
     let mut scans = scans.into_iter().collect::<Result<Vec<Scan<'a>>>>()?;
@@ -266,13 +296,25 @@ pub fn constraints<'a>(
     {
         return Ok(None);
     }
-    let mut unique = keep_unique(par, objects, options, names)?;
+    let matters = |oi: usize, si: usize| {
+        let role = &roles[oi][si];
+        kept[oi][si]
+            && bald_pe_icf_candidates::eligible(&objects[oi], si, role)
+            && (safe || !bald_pe_icf_candidates::ignores_significance(&objects[oi], si, role))
+    };
+    // Without the leader's name, which is anywhere in memory: only a marked
+    // section's is asked for.
+    let may_matter = |oi: usize, si: usize| {
+        kept[oi][si]
+            && bald_pe_icf_candidates::eligible(&objects[oi], si, &roles[oi][si])
+            && (safe || !bald_pe_icf_candidates::is_code_or_unwind(&objects[oi], si))
+    };
+    let mut unique = keep_unique(par, objects, options, names, may_matter)?;
     if !safe {
-        par.iter_mut(&mut unique).zip(objects).zip(roles).for_each(|((unique, object), roles)| {
-            for (si, role) in roles.iter().enumerate() {
-                if unique[si] && bald_pe_icf_candidates::ignores_significance(object, si, role) {
-                    unique[si] = false;
-                }
+        par.iter_mut(&mut unique).enumerate().for_each(|(oi, unique)| {
+            // Those that were not kept fold with nothing, marked or not.
+            for (si, unique) in unique.iter_mut().enumerate().filter(|(si, unique)| **unique && kept[oi][*si]) {
+                *unique = matters(oi, si);
             }
         });
     }

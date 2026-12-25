@@ -106,6 +106,7 @@ pub fn rebuild_resources(
     let object = bald_pe_resources::resources::build_inputs(
         par,
         &views,
+        &|path| std::fs::read(path),
         &mut [],
         options,
         recorded.machine,

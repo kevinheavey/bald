@@ -23,6 +23,8 @@ pub struct LoadedInputs<'link> {
     /// The archives of `paths` loaded whole.
     pub whole_archives: rustc_hash::FxHashSet<PathBuf>,
     pub thin_paths: Vec<PathBuf>,
+    /// The files that options name, if they were read for the relink cache.
+    pub option_files: rustc_hash::FxHashMap<PathBuf, &'link [u8]>,
     /// The `.res` inputs, archive members included, and their bytes.
     pub resource_paths: Vec<(PathBuf, &'link [u8])>,
     pub type_server_inputs: Vec<([u8; 16], PathBuf)>,
@@ -79,6 +81,8 @@ pub fn is_gui_subsystem(subsystem: Option<bald_args_pe::Subsystem>) -> bool {
 
 /// Format-neutral inputs the PE backend shares with the other drivers.
 pub struct LinkRequest<'view, 'arg> {
+    /// The expanded arguments, if they are those of this process.
+    pub command_line: Option<&'view [&'view str]>,
     pub common: &'view CommonArgs<'arg>,
     pub script_sections: Option<&'view bald_script_sections::Sections>,
     pub section_starts: &'view [(String, u64)],
@@ -161,7 +165,11 @@ impl<'view> LinkRequest<'view, '_> {
         for assignment in self.script_assignments(implicit).filter(|a| gnu && !a.provide) {
             assignment.expr.value_refs(&mut names);
         }
-        names.retain(|&name| !self.script_assignments(implicit).any(|a| a.name.as_bytes() == name));
+        if !names.is_empty() {
+            let assigned: rustc_hash::FxHashSet<_> =
+                self.script_assignments(implicit).map(|a| a.name.as_bytes()).collect();
+            names.retain(|name| !assigned.contains(name));
+        }
         names.into_iter().map(<[u8]>::to_vec).collect()
     }
 

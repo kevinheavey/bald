@@ -40,6 +40,7 @@ pub(crate) fn collect(
             let mut ownership = vec![Naming::Unnamed; object.sections.len()];
             let mut commons = Vec::new();
             let mut private_common = false;
+            let weak_anchor = object.lto_weak_anchors();
             for (symbol_index, symbol) in object.symbols.iter().enumerate() {
                 if symbol.is_stab() {
                     continue;
@@ -71,7 +72,7 @@ pub(crate) fn collect(
                     if losing
                         || symbol.is_ext()
                         || !object.sym_name(symbol).starts_with(b"l")
-                        || object.is_lto_weak_anchor(symbol_index)
+                        || weak_anchor(symbol_index)
                     {
                         owner.note(losing);
                     }
@@ -212,12 +213,13 @@ pub fn other_name_in_atoms<'o>(
     holders.dedup();
     holders.into_iter().find_map(|object_index| {
         let object = &objects[object_index];
+        let weak_anchor = object.lto_weak_anchors();
         object.symbols.iter().enumerate().find_map(|(index, symbol)| {
             // An `l` label at the atom's start is an alias of the copy; one
             // inside names more, which the full link keeps if reached.
             let label = !symbol.is_ext()
                 && object.sym_name(symbol).starts_with(b"l")
-                && !object.is_lto_weak_anchor(index)
+                && !weak_anchor(index)
                 && object.sections.get(object.sym_sect[index].index()).is_some_and(|s| s.addr == symbol.n_value);
             (!symbol.is_stab()
                 && symbol.is_defined_sect()

@@ -130,7 +130,7 @@ private def committed (cache b : ByteArray) (keys : List String) : ResultOf (Lis
 
 private def replacements (cache b : ByteArray) (keys : List String) : ResultOf (List Replacement) :=
   if b.size = 0 then absent cache
-  else if b.size ≥ 32 ∧ (b.extract 0 8).data == "BALDERPX".toUTF8.data then
+  else if b.size ≥ 32 ∧ (b.extract 0 8).data == "BALDERPY".toUTF8.data then
     if current cache b then committed cache b keys else absent cache
   else .error "invalid replacement state"
 
@@ -338,7 +338,7 @@ or output size has exactly the effect of an absent side file. None of
 its counts, names or coordinates can influence the proposal. -/
 theorem stale_ignored (v : Invocation) (j : Job) (l : Layout) (b cache side : ByteArray)
     (size : 32 ≤ side.size)
-    (magic : (side.extract 0 8).data == "BALDERPX".toUTF8.data)
+    (magic : (side.extract 0 8).data == "BALDERPY".toUTF8.data)
     (stale : current cache side = false) :
     audit v j l b cache side = audit v j l b cache ByteArray.empty := by
   have ignored : replacements cache side = replacements cache ByteArray.empty := by

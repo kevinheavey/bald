@@ -6,16 +6,29 @@ use bald_macho_ids::AtomId;
 use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_rel_support::OutSect;
 use gimli::{AttributeValue, DebugAbbrev, DebugInfo, DebugTypes, EndianSlice, LittleEndian};
+use rustc_hash::FxHashMap;
 mod apple;
 mod line;
 
-fn base(object: &MachoObject<'_>, oi: usize, name: &str, place: &MachoPlacements) -> u64 {
-    object
-        .sections
-        .iter()
-        .position(|s| s.in_segment(bald_macho_types::Segment::Dwarf) && s.sectname == name)
-        .and_then(|si| place.get(AtomId::from_indices_unchecked(oi, si)))
-        .map_or(0, |p| p.offset)
+/// Where one object's DWARF sections lie in their output sections. Read once:
+/// an object has a section for each function, and debug information refers to
+/// these for every name.
+struct Bases<'a>(FxHashMap<&'a str, u64>);
+impl<'a> Bases<'a> {
+    fn new(object: &'a MachoObject<'_>, oi: usize, place: &MachoPlacements) -> Self {
+        let mut bases = FxHashMap::default();
+        for (si, section) in object.sections.iter().enumerate() {
+            if section.in_segment(bald_macho_types::Segment::Dwarf) {
+                bases
+                    .entry(section.sectname.as_str())
+                    .or_insert_with(|| place.get(AtomId::from_indices_unchecked(oi, si)).map_or(0, |p| p.offset));
+            }
+        }
+        Self(bases)
+    }
+    fn of(&self, name: &str) -> u64 {
+        self.0.get(name).copied().unwrap_or(0)
+    }
 }
 fn patch(bytes: &mut [u8], at: usize, width: usize, delta: u64) -> Result<()> {
     if delta == 0 {
@@ -89,6 +102,7 @@ fn rebase_object(object: &MachoObject<'_>, oi: usize, place: &MachoPlacements, o
     if !moved {
         return Ok(());
     }
+    let bases = Bases::new(object, oi, place);
     let abbrev = object.sections.iter().find(|s| is_dwarf(s) && s.sectname == "__debug_abbrev");
     for (si, section) in object.sections.iter().enumerate() {
         if !section.in_segment(bald_macho_types::Segment::Dwarf) {
@@ -105,7 +119,7 @@ fn rebase_object(object: &MachoObject<'_>, oi: usize, place: &MachoPlacements, o
                 let width = usize::from(unit.format().word_size());
                 let abbrev_at =
                     unit_start + unit.format().initial_length_size() as usize + if unit.version() >= 5 { 4 } else { 2 };
-                patch(bytes, abbrev_at, width, base(object, oi, "__debug_abbrev", place))?;
+                patch(bytes, abbrev_at, width, bases.of("__debug_abbrev"))?;
                 let offset = unit.debug_abbrev_offset();
                 let known = table.take().filter(|&(at, _)| at == offset);
                 let (_, abbreviations) = &*table.insert(match known {
@@ -127,7 +141,7 @@ fn rebase_object(object: &MachoObject<'_>, oi: usize, place: &MachoPlacements, o
                             let end = unit_start + entries.next_offset().0;
                             // DW_FORM_indirect's ULEB form precedes its fixed-size value.
                             ensure!(end >= at + width, "invalid DWARF section reference");
-                            patch(bytes, end - width, width, base(object, oi, name, place))?;
+                            patch(bytes, end - width, width, bases.of(name))?;
                         }
                     }
                 }
@@ -151,8 +165,8 @@ fn rebase_object(object: &MachoObject<'_>, oi: usize, place: &MachoPlacements, o
             line::rebase(
                 object.section_bytes(section),
                 contribution(out, place, oi, si, section)?,
-                base(object, oi, "__debug_str", place),
-                base(object, oi, "__debug_line_str", place),
+                bases.of("__debug_str"),
+                bases.of("__debug_line_str"),
             )?;
         }
         if matches!(section.sectname.as_str(), "__debug_aranges" | "__debug_pubnames" | "__debug_pubtypes") {
@@ -161,7 +175,7 @@ fn rebase_object(object: &MachoObject<'_>, oi: usize, place: &MachoPlacements, o
             let mut start = 0;
             while start < source.len() {
                 let (length, width, header) = initial_length(source, start)?;
-                patch(bytes, start + header + 2, width, base(object, oi, "__debug_info", place))?;
+                patch(bytes, start + header + 2, width, bases.of("__debug_info"))?;
                 start = start.checked_add(header + length).context("DWARF index size overflow")?;
                 ensure!(start <= source.len(), "truncated DWARF public/arange index");
             }
@@ -170,8 +184,8 @@ fn rebase_object(object: &MachoObject<'_>, oi: usize, place: &MachoPlacements, o
             names(
                 object.section_bytes(section),
                 contribution(out, place, oi, si, section)?,
-                base(object, oi, "__debug_info", place),
-                base(object, oi, "__debug_str", place),
+                bases.of("__debug_info"),
+                bases.of("__debug_str"),
             )?;
         }
         if section.sectname == "__debug_str_offs" {
@@ -183,7 +197,7 @@ fn rebase_object(object: &MachoObject<'_>, oi: usize, place: &MachoPlacements, o
                 let end = start.checked_add(header + length).context("DWARF offset overflow")?;
                 ensure!(end <= source.len(), "truncated DWARF string offsets");
                 for at in (start + header + 4..end).step_by(width) {
-                    patch(bytes, at, width, base(object, oi, "__debug_str", place))?;
+                    patch(bytes, at, width, bases.of("__debug_str"))?;
                 }
                 start = end;
             }
@@ -193,7 +207,7 @@ fn rebase_object(object: &MachoObject<'_>, oi: usize, place: &MachoPlacements, o
                 object.section_bytes(section),
                 contribution(out, place, oi, si, section)?,
                 &explicit_fields(section),
-                base(object, oi, "__debug_frame", place),
+                bases.of("__debug_frame"),
             )?;
         }
     }
@@ -270,4 +284,42 @@ fn names(source: &[u8], bytes: &mut [u8], info: u64, strings: u64) -> Result<()>
         start = end;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_first_debug_section_of_a_name_gives_the_offset() {
+        let mut object = MachoObject::empty(bald_macho_types::CPU_TYPE_ARM64);
+        let names = [
+            ("__TEXT", "__debug_str"),
+            ("__DWARF", "__debug_info"),
+            ("__DWARF", "__debug_str"),
+            ("__DWARF", "__debug_abbrev"),
+            ("__DWARF", "__debug_str"),
+            ("__DWARF", "__debug_abbrev"),
+        ];
+        object.sections.clear();
+        for (segment, section) in names {
+            object.sections.extend(MachoObject::empty(bald_macho_types::CPU_TYPE_ARM64).sections);
+            let last = object.sections.last_mut().unwrap();
+            last.segname = bald_macho_section_name::SectionName::literal(segment);
+            last.sectname = bald_macho_section_name::SectionName::literal(section);
+        }
+        let mut place = MachoPlacements::new([names.len()]);
+        for si in 0..names.len() {
+            // The first `__debug_abbrev` has no place, and counts all the same.
+            let placement = bald_macho_core::Placement {
+                out_sec: bald_macho_ids::OutputSectionId::from_usize_unchecked(0),
+                offset: si as u64 * 10,
+            };
+            place.set(AtomId::from_indices_unchecked(0, si), (si != 3).then_some(placement));
+        }
+        let bases = Bases::new(&object, 0, &place);
+        for (name, offset) in [("__debug_info", 10), ("__debug_str", 20), ("__debug_abbrev", 0), ("__debug_line", 0)] {
+            assert_eq!(bases.of(name), offset, "{name}");
+        }
+    }
 }

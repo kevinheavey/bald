@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-output-early.workspace = true
 bald-macho-lto-settings.workspace = true
 bald-macho-names-ahead.workspace = true
 bald-macho-write-signed.workspace = true

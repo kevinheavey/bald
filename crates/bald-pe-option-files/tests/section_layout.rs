@@ -16,7 +16,7 @@ fn section_layout_preserves_bytes_and_llvm_delimiters() {
     expected.extend([b".bar\xff".to_vec(), b".foo".to_vec(), b".foo\tmore".to_vec()]);
     std::fs::write(&path, input).unwrap();
     let mut warnings = Vec::new();
-    assert_eq!(bald_pe_option_files::section_layout(&path, &mut warnings).unwrap(), expected);
+    assert_eq!(bald_pe_option_files::section_layout(&path, std::fs::read(&path), &mut warnings).unwrap(), expected);
     assert_eq!(warnings.len(), 2);
     assert!(warnings[0].to_string().contains("duplicate section '.foo'"));
     assert!(warnings[1].to_string().contains("duplicate section '.bar"));
@@ -24,7 +24,7 @@ fn section_layout_preserves_bytes_and_llvm_delimiters() {
     std::fs::write(&path, b".foo\n.bar\n").unwrap();
     warnings.clear();
     assert_eq!(
-        bald_pe_option_files::section_layout(&path, &mut warnings).unwrap(),
+        bald_pe_option_files::section_layout(&path, std::fs::read(&path), &mut warnings).unwrap(),
         [b".foo".to_vec(), b".bar".to_vec()]
     );
     assert!(warnings.is_empty());

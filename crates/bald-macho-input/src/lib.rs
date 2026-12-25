@@ -254,14 +254,16 @@ impl<'link> MachoObject<'link> {
     }
 
     /// A source-local label preceding a preempted weak name owns the same atom independently.
-    pub fn is_lto_weak_anchor(&self, index: usize) -> bool {
-        self.lto_weak_losers.as_ref().is_some_and(|rows| {
-            rows.iter().any(|&loser| {
-                index < loser
-                    && self.sym_sect[index] == self.sym_sect[loser]
-                    && self.symbols[index].n_value == self.symbols[loser].n_value
-            })
-        })
+    pub fn lto_weak_anchors(&self) -> impl Fn(usize) -> bool + '_ {
+        let row = |index: usize| (self.sym_sect[index].index(), self.symbols[index].n_value, index);
+        let mut losers: Vec<_> =
+            self.lto_weak_losers.iter().flat_map(|rows| rows.iter()).map(|&loser| row(loser)).collect();
+        losers.sort_unstable();
+        move |index| {
+            let label = row(index);
+            let next = losers.get(losers.partition_point(|loser| *loser <= label));
+            next.is_some_and(|loser| (loser.0, loser.1) == (label.0, label.1))
+        }
     }
 
     /// Borrow the input, leaving the object free for concurrent atom splitting.

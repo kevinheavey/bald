@@ -2,8 +2,8 @@ use anyhow::{Context, Result, ensure};
 
 /// lld-link's `/STUB:file`, which must be a DOS program of 64 bytes or
 /// more, as link.exe requires.
-pub fn dos_stub(path: &std::path::Path) -> Result<Vec<u8>> {
-    let stub = std::fs::read(path).with_context(|| format!("could not open {}", path.display()))?;
+pub fn dos_stub(path: &std::path::Path, contents: std::io::Result<Vec<u8>>) -> Result<Vec<u8>> {
+    let stub = contents.with_context(|| format!("could not open {}", path.display()))?;
     ensure!(stub.len() >= 64, "/stub: stub must be greater than or equal to 64 bytes: {}", path.display());
     ensure!(stub.starts_with(b"MZ"), "/stub: invalid DOS signature: {}", path.display());
     Ok(stub)
@@ -36,8 +36,12 @@ pub fn implib_modules<'a>(
 /// lld-link's `/SECTIONLAYOUT:file`: a section name per line (the first
 /// word; blank lines skipped), each once, with lld-link's warning for a
 /// repeated one.
-pub fn section_layout(path: &std::path::Path, warnings: &mut Vec<bald_pe_warning::Warning>) -> Result<Vec<Vec<u8>>> {
-    let text = std::fs::read(path).with_context(|| format!("could not open {}", path.display()))?;
+pub fn section_layout(
+    path: &std::path::Path,
+    contents: std::io::Result<Vec<u8>>,
+    warnings: &mut Vec<bald_pe_warning::Warning>,
+) -> Result<Vec<Vec<u8>>> {
+    let text = contents.with_context(|| format!("could not open {}", path.display()))?;
     let mut names: Vec<Vec<u8>> = Vec::new();
     let mut offset = 0;
     for end in memchr::memchr_iter(b'\n', &text).chain(std::iter::once(text.len())) {
