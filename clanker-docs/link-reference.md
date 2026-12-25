@@ -518,17 +518,16 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   for later finds one of these, and the parallel path for large files fails for a reason of the serial one. Bald also refuses a size
   that a stream cannot reach. That the reference reaches no such size [is proved](../verification/LinkZlibBound.lean). [ClassRefuses](../verification/aeneas/ClassRefuses.lean): `classify_object` fails only for a link order past the
   table. `Chunked` assumes the same of `classify_chunks`, which does it in parallel for objects with many sections.
-  [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB the parser does not panic and its loops end.
+  [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB without the marks of a converted file, the parser does not panic and its loops end.
   Functions that are not translated are assumed to return too. `Quiet` lists what is needed of them, for all arguments or for a name
   inside the table; this was checked by reading them. Every link meets these: reading flags and hash keys of the link, the byte search
   for `@`, the size of the thread pool, sizes of types and casts of slices. Others are only for some links: the relink cache,
   the classifier of a version script, parallel searches in objects with over 4 MiB of names or 65,536 relocations, one decoder of
-  compressed sections, one error message and turning a slice for big-endian addends. Slices have no address in the
+  compressed sections and one error message. Slices have no address in the
   translation, so `cast` also assumes that the parser has aligned the bytes, which `aligned_copy` does. The conversion from
   ELF32, the search for PowerPC TOC relocations and the checks for files of 4 GiB are not called for these files.
   [ReturnsRelocations](../verification/aeneas/ReturnsRelocations.lean) proves it for the relocation reader. `QuietTables` has what
-  it needs besides: the decoder for tables converted from ELF32 returns, with at most a row for each byte, and so do
-  one setting of the link and the constructor of a slot.
+  it needs besides: one setting of the link and the constructor of a slot.
   [ClassReturns](../verification/aeneas/ClassReturns.lean) proves it for `classify_object`. `QuietClasses` assumes it of `classify_chunks`,
   of the function that guesses the output section, and that Rayon has at most 65,535 threads.
   [ContentsReturns](../verification/aeneas/ContentsReturns.lean) proves it for `parse_for_link`. `QuietContents` assumes it of the decoder, the

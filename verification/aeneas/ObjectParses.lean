@@ -21,7 +21,7 @@ theorem object_accepts [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     refine Nat.lt_of_not_le fun huge => sound (.huge ?_)
     rw [bytes_size]
     exact huge
-  obtain ⟨r,run⟩ := object_returns layouts relas_ ids_ gnu gnu_ short roomy full chunked ok_
+  obtain ⟨r,run⟩ := object_returns layouts relas_ ids_ gnu gnu_ short roomy full chunked ok_ fun mark => sound (.marked (.inr mark))
   cases r with
   | Ok o => exact ⟨o,run⟩
   | Err e => exact (sound (object_refuses layouts relas_ gnu gnu_ roomy restores blames chunked ok_ run)).elim

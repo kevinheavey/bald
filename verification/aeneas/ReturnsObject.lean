@@ -184,14 +184,23 @@ theorem policy_returns {a b} : Returns (LtoPolicy.Insts.CoreCmpPartialEqLtoPolic
 attribute [returns ↓] policy_returns
 
 set_option maxHeartbeats 1000000 in
-/-- In GNU mode the parser returns for every file that the reference reads: it does not panic and it ends. `Quiet`, `QuietTables`, `QuietClasses`
+omit [Foreign σ] [Calls σ] [Quiet σ] in
+theorem unmarked_wide {d : Slice Std.U8} (unmarked : Relr.Elf.bytes (bytes d.val) 15 ≠ 1) : Wide d := fun x here is => unmarked (by
+  obtain ⟨lt,e⟩ := List.getElem?_eq_some_iff.mp here
+  have one : Relr.Elf.number (bytes d.val) 15 1 = Relr.Elf.bytes (bytes d.val) 15 := by simp [Relr.Elf.number,Relr.Store.read,Relr.value]
+  rw [← one,LinkFields.number_unsigned _ _ _ (by omega),Stub.single _ _ lt,e,is]
+  rfl)
+
+/-- In GNU mode the parser returns for every file that the reference reads and that has no mark of a file converted from ELF32: it does not panic and it
+ends. `Quiet`, `QuietTables`, `QuietClasses`
 and `QuietContents` assume the same of the functions outside the translation. -/
 theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (short : d.val.length < 4294967295) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (full : ∀ {cache hs t key r c}, lookup_cache (σ := σ) cache hs t key = ok r → r.tables = some c →
       (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
-    (chunked : Chunked σ) (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) : Returns (object_file (σ := σ) par storage nm d options) := by
+    (chunked : Chunked σ) (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (unmarked : Relr.Elf.bytes (bytes d.val) 15 ≠ 1) :
+    Returns (object_file (σ := σ) par storage nm d options) := by
   obtain ⟨head,chosen,inside⟩ := header_of ok_
   have tables := LinkObjects.tables ok_
   have start := head.start
@@ -299,7 +308,8 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     case inr => dsimp only; called
     go r relocs by
       rw [headers.data]
-      refine relocations_returns relas_ gnu_ (by have := formal_of ok_ |>.room; rw [bytes_size] at this; omega) plain.machine ?_ ?_
+      refine relocations_returns relas_ gnu_ (by have := formal_of ok_ |>.room; rw [bytes_size] at this; omega) plain.machine
+        (unmarked_wide unmarked) ?_ ?_
       · exact (Nat.mul_le_mul_right _ (by omega)).trans roomy
       · have := seen.enough
         rwa [List.take_length] at this

@@ -21,7 +21,6 @@ row, and `CrelTable::parse` checks this. -/
 class QuietTables (σ : Type) [Foreign σ] [Calls σ] : Prop where
   gc : ∀ s, Returns (bald_input_storage.LinkStorage.gc_names_enabled (σ := σ) s)
   slot : ∀ T, Returns (core.sync.atomic.AtomicRawPtrMutTAlign8RawPtrMutT.Insts.CoreDefaultDefault.default (σ := σ) T)
-  retained32 : ∀ {b s}, Yields (decoded.retained32 (σ := σ) s b) fun r => ∀ v, r = .Ok v → size v.1 ≤ b.val.length
 
 attribute [returns ↓] QuietTables.gc QuietTables.slot
 
@@ -282,7 +281,7 @@ theorem implicit_yields [Quiet σ] {n b c d m st} {h : Shdr} (x86 : m = 62#u16) 
   | Err e => exact Yields.value nofun
   | Ok v =>
     subst x86
-    obtain ⟨r,run,is⟩ := addends_yields (σ := σ) (st := st) (d := d) (target := h) (xs := v) Quiet.rotate
+    obtain ⟨r,run,is⟩ := addends_yields (σ := σ) (st := st) (d := d) (target := h) (xs := v)
       Quiet.bald_input_storage_LinkStorage_Insts_CoreOpsDerefDerefStorageOwner_deref Quiet.stream
     refine ⟨r,run,fun w e => ?_⟩
     subst e
@@ -292,8 +291,12 @@ theorem implicit_yields [Quiet σ] {n b c d m st} {h : Shdr} (x86 : m = 62#u16) 
     rw [← moved.length_eq]
     exact (short v rfl).trans few
 
+omit [Foreign σ] [Calls σ] [QuietTables σ] in
+theorem byte_test_returns {a : Option Std.U8} {b} : Returns (core.option.PartialEqOption.eq (core.cmp.PartialEqShared core.cmp.PartialEqU8) a (some b)) := by
+  cases a <;> exact ⟨_,rfl⟩
+
 set_option maxHeartbeats 2000000 in
-theorem crel_table_yields [Quiet σ] {q : Inputs (σ := σ)} (x86 : q.machine = 62#u16) {t n} {f : Found} {l : Later (σ := σ)} (room : Roomy n f l) (few : q.data.val.length ≤ n) :
+theorem crel_table_yields [Quiet σ] {q : Inputs (σ := σ)} (x86 : q.machine = 62#u16) (wide : Wide q.data) {t n} {f : Found} {l : Later (σ := σ)} (room : Roomy n f l) (few : q.data.val.length ≤ n) :
     Yields (crel_table (σ := σ) false q t f l) fun r => Grown n f l r.2 := by
   have plain : Grown n f l (l,f) := ⟨Nat.le_add_right _ _,Nat.le_succ _,Nat.le_succ _,room.other⟩
   unfold crel_table
@@ -308,9 +311,9 @@ theorem crel_table_yields [Quiet σ] {q : Inputs (σ := σ)} (x86 : q.machine = 
   | Err e => known; known; yields; exact plain
   | Ok c =>
   known; known
-  have old {st} : Yields (decoded.retained32 (σ := σ) st s) (Few n) := by
-    obtain ⟨r,run,is⟩ := QuietTables.retained32 (σ := σ) (b := s) (s := st)
-    exact ⟨r,run,fun v e => (is v e).trans short⟩
+  refine Yields.step (by called) fun count _ => Yields.step ⟨_,rfl⟩ fun mark there => Yields.step byte_test_returns fun elf32 test => ?_
+  cases not_wide wide there test
+  simp only [Bool.false_eq_true,ite_false]
   have new_ {st} : Yields (decoded.retained (σ := σ) st c) (Few n) := by
     obtain ⟨r,run,is⟩ := retained_short (σ := σ) (s := st) parsed
     exact ⟨r,run,fun v e => (is v e).trans short⟩
@@ -320,7 +323,7 @@ theorem crel_table_yields [Quiet σ] {q : Inputs (σ := σ)} (x86 : q.machine = 
     | (refine Yields.next (push_yields room.lazy) fun v _ more => ?_
        yields
        exact ⟨Nat.le_add_right _ _,Nat.le_of_eq more,Nat.le_succ _,room.other⟩)
-    | (refine Yields.next (by first | exact old | exact new_ | exact other) fun r _ small => ?_
+    | (refine Yields.next (by first | exact new_ | exact other) fun r _ small => ?_
        cases r with
        | Err e => known; known; yields; exact plain
        | Ok v =>
