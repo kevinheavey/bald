@@ -843,6 +843,7 @@ WeakFlags	reloc	src/lib.rs	&& global.visibility() == 0	&& global.visibility() !=
 Answers	reloc	src/lib.rs	    resolver_word || addend == 0	    resolver_word && addend == 0	[some true, some false]	[some false, some false]	WordKinds	relative_global
 AddedName	layout-dyn-info	src/dynsym.rs	    dynstr.push(0);	    dynstr.push(1);	some (1, [0, 97, 98, 0])	some (1, [0, 97, 98, 1])	SymbolNames	added
 NumberedRows	layout-dyn-info	src/dynsym.rs	        map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));	        map.insert(global, DynamicSymbolId::from_u32(index as u32 + 2));	some [2, 1]	some [3, 2]	LookupNames	numbered
+PlacedNames	layout-dyn-info	src/dynsym.rs	next += name.len() + 1;	next += name.len();	some ([1, 4], 6)	some ([1, 3], 4)	ParallelNames	places
 LibraryPlace	resolve-bind-undefined	src/around.rs	*self.providers.get(at)?	*self.providers.get(at / 2)?	some [1, 2, 3]	some [1, 1, 2]	LinkLibraries	provided_exact
 LibraryName	resolve-bind-undefined	src/around.rs	first.get(name);	first.get(&name[1..]);	some [1, 2, 3]	some [0, 1, 2]	LinkLibraries	new_exact
 KeptLibrary	dso-selection-policy	src/lib.rs	if !lld && source.dso().is_some_and(|id| retained.contains(&id))	if lld && source.dso().is_some_and(|id| retained.contains(&id))	some 3	some 2	RetainedLibrary	reselected
