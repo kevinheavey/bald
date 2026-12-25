@@ -4,6 +4,7 @@ mod spellings;
 
 use bald_args_common::{GcReport, InputKind};
 use bald_args_diagnostics::Diagnostics;
+use bald_args_elf::Magic;
 use bald_args_parser::parse_options;
 use bald_args_plain::words::front;
 use bald_args_state::ParseState;
@@ -128,9 +129,13 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
         (layout.args.ignore_function_address_equality, layout.args.ignore_data_address_equality),
         (common.threads.workers(), diagnostics.color_enabled(), state.pe.force_exe_suffix, link.args.gc_keep_exported),
     );
+    // Each name comes once, so the order means nothing.
+    let starts: std::collections::BTreeMap<_, _> = layout.args.section_start.iter().map(|(k, v)| (k, v)).collect();
     let lists = (
         (common.args.trace, optimization.print_memory_usage, matches!(link.args.gc_report, GcReport::DefaultStream)),
         (common.print_version, common.args.stats, link.args.incremental, link.args.incremental_requested),
+        (layout.args.magic == Magic::OMagic, layout.args.magic == Magic::NMagic, layout.lld_nmagic),
+        (starts, layout.args.control.short_segment_starts),
     );
     let macho = &state.macho;
     let macho = (macho.static_executable, macho.bundle, macho.no_pie, macho.pie, macho.demangle, macho.optimize);
@@ -250,7 +255,7 @@ fn both_routes_read_every_keyword_and_target_alike() {
 #[test]
 fn both_routes_read_every_choice_alike() {
     let options = "sort-common icf hash-style orphan-handling unresolved-symbols build-id compress-debug-sections pack-dyn-relocs \
-        image-base Ttext-segment architecture";
+        image-base Ttext-segment Ttext Tdata Tbss architecture";
     let values = "ascending descending none safe all sysv gnu both place warn error discard ignore-all report-all ignore-in-object-files \
         ignore-in-shared-libs sha1 tree md5 fast sha256 0x12 0x12-aB:3f 0x-12: 0x1-234 0x123 0x- 0xgg 0X12 zlib zlib-gabi zlib-gnu zstd relr android android+relr \
         None GNU Place ZLIB 0x400000 0X10 4096 0 00 +1 -1 ff 0x 0xg 10000000000000000 ffffffffffffffff unknown";
@@ -393,7 +398,7 @@ fn both_routes_read_every_hint_alike() {
         --enable-linker-version --copy-dt-needed-entries --error-execstack --error-rwx-segments --cref --execute-only \
         --apply-dynamic-relocs --print-gc-sections --no-threads --threads=3 --threads --no-color-diagnostics \
         --color-diagnostics --color-diagnostics=always --force-exe-suffix --gc-keep-exported --no-omagic --no-nmagic \
-        -t --trace --print-memory-usage \
+        -t --trace --print-memory-usage -n -N -Ttext=1000 -Ttext=0X20 -Tdata=0x3000 -Tbss=5 -Tbss=0x -Tdata=bad --Ttext=1 \
         -v -V --incremental --no-incremental --sort-common --sort_common --sort-common=ascending -sort-common \
         --package-metadata --package-metadata={} --package-metadata=bad --package-metadata= -package-metadata=[] -package-metadata -w \
         --fatal-warnings \
