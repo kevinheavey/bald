@@ -376,25 +376,33 @@ fn renamed_inputs_are_not_named_by_replayed_warnings() {
 
 /// A `.deplibs` request is skipped when a direct input already names that
 /// library, so renaming the library puts the request back: the relink must
-/// search for it as a clean link does, not reuse the output.
+/// search for it as a clean link does, not reuse the output. Only ld.lld mode
+/// fails when nothing answers it, as GNU ld ignores these requests.
 #[test]
 fn renaming_a_library_a_deplibs_request_names_relinks() {
     skip_unless!(x86_64_host());
-    let mut t = fast_objects();
-    t.add_source("deps.s", ".section .deplibs,\"MS\",@0x6fff4c04,1\n.asciz \"foo\"\n");
-    let member = t.add_source("x.s", ".globl x_value\nx_value: ret\n");
-    t.objects.retain(|object| *object != member);
-    let (from, to) = (t.path("libfoo.a"), t.path("libbar.a"));
-    Command::new("ar").arg("rc").arg(&from).arg(&member).checked_output();
-    t.objects.push(from.clone());
-    // The resolver compares the selected file against direct inputs.
-    let args = ["--no-fork", "--stats", "-L", from.parent().unwrap().to_str().unwrap()];
-    expect_link(t.link(&args), Verdict::Full);
-    std::fs::rename(&from, &to).unwrap();
-    *t.objects.last_mut().unwrap() = to;
-    let (_, out) = t.link(&args);
-    let stderr = String::from_utf8_lossy(&out.stderr);
-    assert!(!out.status.success() && stderr.contains("cannot find -lfoo"), "{stderr}");
+    for lld in [false, true] {
+        let mut t = fast_objects();
+        t.add_source("deps.s", ".section .deplibs,\"MS\",@0x6fff4c04,1\n.asciz \"foo\"\n");
+        let member = t.add_source("x.s", ".globl x_value\nx_value: ret\n");
+        t.objects.retain(|object| *object != member);
+        let (from, to) = (t.path("libfoo.a"), t.path("libbar.a"));
+        Command::new("ar").arg("rc").arg(&from).arg(&member).checked_output();
+        t.objects.push(from.clone());
+        // The resolver compares the selected file against direct inputs.
+        let flavor = if lld { "ld.lld" } else { "ld.bfd" };
+        let args = ["-flavor", flavor, "--no-fork", "--stats", "-L", from.parent().unwrap().to_str().unwrap()];
+        expect_link(t.link(&args), Verdict::Full);
+        std::fs::rename(&from, &to).unwrap();
+        *t.objects.last_mut().unwrap() = to;
+        if lld {
+            let (_, out) = t.link(&args);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            assert!(!out.status.success() && stderr.contains("unable to find library -lfoo"), "{stderr}");
+        } else {
+            expect_link(t.link(&args), Verdict::Full);
+        }
+    }
 }
 
 #[test]

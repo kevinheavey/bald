@@ -873,9 +873,9 @@ fn place<F: FnOnce() -> bald_elf_replace_spans::Own>(
     if keep((i, shared), &section, site, done, reused, held) {
         return Ok(());
     }
-    let area = areas.of(section.flags & SHF_EXECINSTR != 0, section.flags & SHF_WRITE != 0, name);
     // Where the object had such a section that no name pins, or new room.
-    let kinds = bald_elf_replace_own::kinds(&section, name, zeroed);
+    let kinds = bald_elf_replace_own::kinds(&section, name, zeroed, areas.relro.end() != 0);
+    let area = areas.of(section.flags & SHF_EXECINSTR != 0, section.flags & SHF_WRITE != 0, name);
     let at = own.settle(kinds, (section.size, section.align), area, reused)?;
     done.address[i] = Some(at);
     leave(par, (i, at, shared), &section, site, done, plan, reused);

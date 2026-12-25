@@ -1978,13 +1978,35 @@ fn link_exe_compatibility_options_are_ignored() {
     assert_eq!(bald, lld);
     assert_eq!(bald, plain);
     assert_eq!(fs::read(t.path("plain.bald")).unwrap(), fs::read(t.path("ignored.bald")).unwrap());
+    // LLD lacks these for .NET assemblies. The files need not be there.
+    let object = &object;
+    let assembly = [
+        "/ASSEMBLYRESOURCE:libusb-1.0.rc",
+        "/ASSEMBLYRESOURCE:none.rc,name",
+        "/ASSEMBLYLINKRESOURCE:none.rc",
+        "/ASSEMBLYMODULE:none.netmodule",
+        "/NOASSEMBLY",
+        "/KEYFILE:none.snk",
+        "/KEYCONTAINER:none",
+    ];
+    let image = t.path("assembly.exe");
+    let link = |options: &[&str]| {
+        run(t
+            .as_lld_link()
+            .args(["/nodefaultlib", "/subsystem:console"])
+            .args(options)
+            .path_arg("/out", &image)
+            .arg(object));
+        fs::read(&image).unwrap()
+    };
+    assert_eq!(link(&assembly), link(&[]));
     // As in lld-link, the flags take no value and the others need one.
-    for wrong in ["/NOEXP:x", "/ERRORREPORT"] {
+    for wrong in ["/NOEXP:x", "/ERRORREPORT", "/ASSEMBLYRESOURCE"] {
         let error = run_err(
             t.as_lld_link()
                 .args(["/nodefaultlib", "/subsystem:console", wrong])
                 .path_arg("/out", &t.path("w.exe"))
-                .arg(&object),
+                .arg(object),
         );
         assert!(!error.is_empty(), "{wrong} was accepted");
     }

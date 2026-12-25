@@ -1,0 +1,23 @@
+[package]
+name = "bald-macho-archive-numbers"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-archive-providers.workspace = true
+bald-macho-load-types.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
+
+[lints]
+workspace = true

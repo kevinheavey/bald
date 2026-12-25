@@ -217,6 +217,23 @@ fn state_round_trips() {
 }
 
 #[test]
+fn a_streamed_state_is_the_encoded_one() {
+    let mut state = fixture();
+    for size in [0, 3 << 20] {
+        state.objects[0].detail.as_mut().unwrap().pdb_state = vec![7; size];
+        let (mut streamed, mut pieces) = (Vec::new(), 0);
+        let write = |piece: &[u8]| {
+            streamed.extend_from_slice(piece);
+            pieces += 1;
+            Ok(())
+        };
+        state.stream(write).unwrap();
+        assert!(streamed == state.encode());
+        assert_eq!(pieces > 4, size != 0);
+    }
+}
+
+#[test]
 fn root_updates_without_an_owning_directory_are_rejected() {
     use bald_pe_incr_roots::{Action, Root, Roots};
     for update in 0..3 {
@@ -395,10 +412,10 @@ fn pseudo(owner: u32, output: u32, rva: u32, capacity: u32) -> Vec<u8> {
 fn pseudo_state_is_optional_checked_and_published_in_the_mutable_tail() {
     let mut state = fixture();
     let ordinary = state.encode();
-    assert_eq!(&ordinary[..8], b"BPEINCSX");
+    assert_eq!(&ordinary[..8], b"BPEINCSY");
     state.pseudo = Some(pseudo(0, 0, 0x1800, 3));
     let encoded = state.encode();
-    assert_eq!(&encoded[..8], b"BPEINCPW");
+    assert_eq!(&encoded[..8], b"BPEINCPX");
     assert_eq!(&encoded[8..ordinary.len() - 2], &ordinary[8..ordinary.len() - 2]);
     // The optional GUID mode and optional binding root terminate both tails.
     assert_eq!(&encoded[encoded.len() - 2..], &ordinary[ordinary.len() - 2..]);
@@ -422,7 +439,7 @@ fn pseudo_state_is_optional_checked_and_published_in_the_mutable_tail() {
     corrupt[ordinary.len() + 20] ^= 1;
     assert!(State::decode(&corrupt).is_none());
     let mut mislabeled = encoded;
-    mislabeled[..8].copy_from_slice(b"BPEINCSX");
+    mislabeled[..8].copy_from_slice(b"BPEINCSY");
     assert!(State::decode(&mislabeled).is_none());
     assert!(State::decode(&ordinary).unwrap().pseudo.is_none());
 }

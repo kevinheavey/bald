@@ -63,14 +63,22 @@ impl<'link> RelaTables<'link> {
         Self { slots, tables, deferred: false }
     }
     /// An arena-owned replacement for one section in a cold, temporary module view.
-    pub fn section(storage: &'link LinkStorage, count: usize, section: usize, rows: &[Rela]) -> Self {
-        storage.with_arena(|arena| {
-            let slots = arena.slice(count, 0u32);
-            slots[section] = 1;
+    /// There can be one for each section, so views share their slots as
+    /// [`OneSection`]'s do, in a table for each power of two.
+    pub fn section(storage: &'link LinkStorage, section: usize, rows: &[Rela]) -> Self {
+        static SLOTS: [bald_par::Once<Vec<u32>>; usize::BITS as usize] =
+            [const { bald_par::Once::new() }; usize::BITS as usize];
+        let middle = section.next_power_of_two();
+        let slots = SLOTS[middle.trailing_zeros() as usize].get_or_init(|| {
+            let mut slots = vec![0; 2 * middle + 1];
+            slots[middle] = 1;
+            slots
+        });
+        let tables = storage.with_arena(|arena| {
             let rows = arena.copy_slice(rows);
-            let tables = arena.copy_slice(&[Relocations::Full(rows)]);
-            Self { slots, tables, deferred: false }
-        })
+            arena.copy_slice(&[Relocations::Full(rows)])
+        });
+        Self { slots: &slots[middle - section..], tables, deferred: false }
     }
     /// This cold view, made with [`OneSection`], with other rows.
     pub fn with_rows(self, storage: &'link LinkStorage, rows: Relocations<'link>) -> Self {

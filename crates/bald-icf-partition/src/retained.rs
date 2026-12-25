@@ -118,5 +118,13 @@ fn valid_classes(classes: &[[usize; 1]], members: &[usize], initial: &[u32]) -> 
         })
 }
 
-#[cfg(test)]
-mod tests;
+#[test]
+fn reject_invalid_local_representatives() {
+    let valid = |classes: &[[usize; 1]]| valid_classes(classes, &[1, 2, 3, 4], &[0, 1, 1, 1, 4]);
+    assert!(valid(&[[0], [0], [2], [3]]));
+    assert!(!valid(&[[0]]));
+    assert!(!valid(&[[0], [2], [2], [3]]));
+    assert!(!valid(&[[0], [0], [1], [3]]));
+    assert!(!valid(&[[0], [0], [0], [0]]));
+    assert!(!valid(&[[0], [1], [2], [usize::MAX]]));
+}

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 use bald_cache_codec::{Cursor, write_blob as blob, write_usize as put};
+use bald_pe_incr_model::ObjectState;
 pub fn put_indexes<'a>(
     out: &mut Vec<u8>,
     indexes: impl ExactSizeIterator<Item = &'a bald_pe_write_plan::ArchiveIndex>,
@@ -117,4 +118,46 @@ pub fn read_exporters(c: &mut Cursor<'_>) -> Option<Vec<Exporter>> {
         exporters.push((object, keys, users));
     }
     Some(exporters)
+}
+
+/// One object of a state.
+pub fn put_object(out: &mut Vec<u8>, object: &ObjectState) {
+    blob(out, object.name.as_bytes());
+    out.extend_from_slice(&object.digest);
+    out.extend_from_slice(&object.invariants.to_le_bytes());
+    out.extend_from_slice(&object.discarded_comdats.to_le_bytes());
+    out.extend_from_slice(&object.contents_comdats.to_le_bytes());
+    put(
+        out,
+        usize::from(object.has_directives)
+            | (usize::from(object.private_weak) << 1)
+            | ((object.origin as usize) << 2)
+            | (usize::from(object.no_pdb_module) << 4),
+    );
+    bald_pe_incr_refs::policy::write_flags(out, &object.section_flags);
+    let Some(detail) = &object.detail else {
+        put(out, 0);
+        put(out, object.ranges.len());
+        for &(o, off, len) in &object.ranges {
+            put(out, o as usize);
+            put(out, off as usize);
+            put(out, len as usize);
+        }
+        return;
+    };
+    put(out, 1);
+    put(out, detail.sections.len());
+    for s in &detail.sections {
+        blob(out, &s.key);
+        for n in [s.out as u64, s.off, s.len, s.capacity] {
+            put(out, n as usize);
+        }
+    }
+    put(out, detail.pinned.len());
+    for p in &detail.pinned {
+        out.extend_from_slice(&p.key.to_le_bytes());
+        put(out, p.rva as usize);
+        put(out, p.thunk_room as usize);
+    }
+    blob(out, &detail.pdb_state);
 }

@@ -141,3 +141,36 @@ fn many_statements_without_their_anchor_follow_the_last_unowned_section() {
     let expected: Vec<_> = [text].into_iter().chain(owned).collect();
     assert!(order == expected);
 }
+
+/// Each statement goes behind the section of the one before it.
+#[test]
+fn a_long_chain_of_statements() {
+    const COUNT: usize = 30_000;
+    let output = |index: usize| {
+        Command::Output(Box::new(OutputSection { name: format!(".o{index}").into(), ..Default::default() }))
+    };
+    let anchor = |index: usize| if index == 0 { ".text".into() } else { format!(".o{}", index - 1) };
+    let insert = |index: usize| Insert::relative(index..index + 1, true, anchor(index).into()).unwrap();
+    for lld in [false, true] {
+        let commands = (0..COUNT).map(output).collect();
+        let inserts = (0..COUNT).map(insert).collect();
+        let mut script = Sections::from_parsed(commands, vec![], inserts, vec![], vec![], vec![]);
+        script.lld = lld;
+        let mut outputs = OutSecs::default();
+        let mut order = vec![outputs.get_sec(b".text", SHF_ALLOC, SHT_PROGBITS)];
+        // Every fourth description has no section.
+        order.extend((0..COUNT).filter(|index| index % 4 != 2).map(|index| {
+            let name = format!(".o{index}");
+            outputs.get_script_sec(name.as_bytes(), SHF_ALLOC | SHF_WRITE, SHT_PROGBITS, index)
+        }));
+        order.push(outputs.get_sec(b".bss", SHF_ALLOC | SHF_WRITE, SHT_NOBITS));
+        let expected = order.clone();
+        order[1..].reverse();
+        insert_order(&script, (Arch::X86_64, true), &outputs.secs, &mut order).unwrap();
+        assert!(order == expected);
+        let events =
+            bald_layout_script_order::events::events(Arch::X86_64, &script, false, &order, &outputs.secs, &[], &[]);
+        let sections = bald_layout_script_order::events::section_events(&events).map(|(_, output)| output);
+        assert!(sections.eq(expected));
+    }
+}

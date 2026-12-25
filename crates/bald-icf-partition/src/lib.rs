@@ -22,7 +22,11 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
     equal: impl Fn(usize, usize, &[u32]) -> bool + Sync,
 ) -> Vec<u32> {
     let n = classes.len();
-    let first_changed = refine_once(par, &mut classes, &hash, &equal);
+    let mut first_changed = refine_once(par, &mut classes, &hash, &equal);
+    if first_changed.is_empty() {
+        return classes;
+    }
+    refine_by_scans(par, &mut classes, &mut first_changed, &dependencies, &hash, &equal);
     if first_changed.is_empty() {
         return classes;
     }
@@ -86,24 +90,8 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
             peel::finish(par, &mut classes, &graph, changed, &hash, &equal);
             return classes;
         }
-        let (next, _) = partition(
-            par,
-            active.len(),
-            |i| hash(active[i], &classes),
-            |a, b| classes[active[a]] == classes[active[b]] && equal(active[a], active[b], &classes),
-        );
         lists.clear(par, &active, &classes);
-        let moved: Vec<(usize, u32)> = (par.iter(&active).zip(&next).with_min_len(1024))
-            .filter_map(|(&node, &first)| {
-                let class = active[first as usize] as u32;
-                (classes[node] != class).then_some((node, class))
-            })
-            .collect();
-        changed.clear();
-        for (node, class) in moved {
-            changed.push(node);
-            classes[node] = class;
-        }
+        changed = compare_again(par, &active, &mut classes, &hash, &equal);
         if changed.is_empty() {
             break;
         }
@@ -112,6 +100,80 @@ pub fn refine_classes<D: Iterator<Item = usize>>(
         std::mem::swap(&mut active, &mut next_active);
     }
     classes
+}
+
+/// Rounds that look for the classes to compare again by going through every
+/// node's dependencies. Most graphs settle within them, and the reverse graph
+/// that tells the classes without that costs as much as ten: 42 of the 76 ms
+/// that Chromium's four million PE candidates took.
+const SCANS: usize = 10;
+
+/// Up to [`SCANS`] rounds of [`refine_classes`], given the nodes whose class
+/// changed last, until none does: leaves those of the last round there.
+fn refine_by_scans<D: Iterator<Item = usize>>(
+    par: &bald_par::Par,
+    classes: &mut [u32],
+    changed: &mut Vec<usize>,
+    dependencies: &(impl Fn(usize) -> D + Sync),
+    hash: &(impl Fn(usize, &[u32]) -> u64 + Sync),
+    equal: &(impl Fn(usize, usize, &[u32]) -> bool + Sync),
+) {
+    // Only the members of these can still split, and those of no other
+    // come to share a class.
+    let (shared, live) = shared_nodes(par, classes);
+    drop(live);
+    let flags = || -> Vec<AtomicBool> { par.into_iter(0..classes.len()).map(|_| AtomicBool::new(false)).collect() };
+    let (moved, affected) = (flags(), flags());
+    for _ in 0..SCANS {
+        if changed.is_empty() {
+            return;
+        }
+        par.iter(&*changed).with_min_len(4096).for_each(|&node| moved[node].store(true, Ordering::Relaxed));
+        par.iter(&shared).with_min_len(1024).for_each(|&node| {
+            let affected = &affected[classes[node] as usize];
+            if !affected.load(Ordering::Relaxed)
+                && dependencies(node).any(|target| moved[target].load(Ordering::Relaxed))
+            {
+                affected.store(true, Ordering::Relaxed);
+            }
+        });
+        // In node order, as `partition` keeps each class's earliest.
+        let active: Vec<usize> = (par.iter(&shared).with_min_len(4096).copied())
+            .filter(|&node| affected[classes[node] as usize].load(Ordering::Relaxed))
+            .collect();
+        par.iter(&*changed).with_min_len(4096).for_each(|&node| moved[node].store(false, Ordering::Relaxed));
+        par.iter(&active).with_min_len(4096).for_each(|&node| {
+            affected[classes[node] as usize].store(false, Ordering::Relaxed);
+        });
+        *changed = compare_again(par, &active, classes, hash, equal);
+    }
+}
+
+/// Split the classes that `active` has all members of, in node order, and
+/// return the nodes whose class changed.
+fn compare_again(
+    par: &bald_par::Par,
+    active: &[usize],
+    classes: &mut [u32],
+    hash: &(impl Fn(usize, &[u32]) -> u64 + Sync),
+    equal: &(impl Fn(usize, usize, &[u32]) -> bool + Sync),
+) -> Vec<usize> {
+    let (next, _) = partition(
+        par,
+        active.len(),
+        |i| hash(active[i], classes),
+        |a, b| classes[active[a]] == classes[active[b]] && equal(active[a], active[b], classes),
+    );
+    let moved: Vec<(usize, u32)> = (par.iter(active).zip(&next).with_min_len(1024))
+        .filter_map(|(&node, &first)| {
+            let class = active[first as usize] as u32;
+            (classes[node] != class).then_some((node, class))
+        })
+        .collect();
+    for &(node, class) in &moved {
+        classes[node] = class;
+    }
+    moved.into_iter().map(|(node, _)| node).collect()
 }
 
 /// The node bound checked at refinement entry leaves the final u32 for

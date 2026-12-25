@@ -13,16 +13,13 @@ pub fn seed(
     let si = section.index();
     let header = &object.sections[si];
     let mut key = Key::default();
-    key.bytes(b"pe-icf-candidate");
+    key.bytes(b"pe-icf-candidate-v2");
     key.word(object.header.machine as u64);
     key.bytes(object.section_name_at(si));
     key.word(header.characteristics as u64);
     key.word(header.virtual_size as u64);
     key.word(header.size_of_raw_data as u64);
     key.bytes(object.section_data(header));
-    for relocation in object.relocs(si) {
-        key.word(relocation.virtual_address as u64);
-        key.word(relocation.rtype as u64);
-    }
+    key.word(object.relocs(si).len() as u64);
     session.cached_icf_candidate(key.finish(), build)
 }

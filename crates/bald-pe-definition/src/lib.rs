@@ -4,6 +4,7 @@ use bald_pe_definition_types::{DefImport, DefSection, ModuleDefinition};
 use bald_pe_export_request::ExportRequest;
 use bald_pe_write_types::ExportRenames;
 use bstr::{BStr, BString, ByteSlice};
+use std::borrow::Cow;
 mod statements;
 use statements::Block;
 fn import_specs(source: &str, line: usize, tokens: &[Token]) -> Result<Vec<DefImport>> {
@@ -290,13 +291,11 @@ fn unterminated(value: &[u8]) -> Option<usize> {
 /// longer part of `value` holds the same syntax error. `None` if unknown.
 #[cold]
 pub fn gnu_export_error_end(source: &str, value: &[u8]) -> Option<usize> {
-    // Joining dotted names moves the text, and a statement has other rules.
-    if value.contains(&b'.') {
-        return None;
-    }
-    let Ok((tokens, ..)) = lex_line::<true>(source, 1, value) else {
+    let text = if value.contains(&b'.') { Cow::Owned(dotted::normalize(value)) } else { Cow::Borrowed(value) };
+    let Ok((tokens, ..)) = lex_line::<true>(source, 1, &text) else {
         return unterminated(value).map(|quote| quote + 1);
     };
+    // A statement has other rules.
     if tokens.first().is_none_or(|(_, token)| STATEMENTS.iter().any(|&word| is_keyword(token, word))) {
         return None;
     }
@@ -307,16 +306,15 @@ pub fn gnu_export_error_end(source: &str, value: &[u8]) -> Option<usize> {
             let mut end = 0;
             for (_, token) in tokens.iter().take(at + 3) {
                 end = match token.word() {
-                    Some((text, quoted)) => {
-                        text.as_ptr().addr() - value.as_ptr().addr() + text.len() + usize::from(quoted)
+                    Some((word, quoted)) => {
+                        word.as_ptr().addr() - text.as_ptr().addr() + word.len() + usize::from(quoted)
                     }
                     // Only bytes the lexer skips come before it.
-                    None => {
-                        end + value[end..].iter().position(|byte| matches!(byte, b'=' | b','))? + token.text().len()
-                    }
+                    None => end + text[end..].iter().position(|byte| matches!(byte, b'=' | b','))? + token.text().len(),
                 };
             }
-            return Some(end);
+            // Joining dotted names moves the text.
+            return Some(if let Cow::Owned(_) = text { dotted::source_len(value, end) } else { end });
         }
     }
     None

@@ -13,22 +13,21 @@ pub(crate) fn followed(name: &[u8]) -> bool {
     name.starts_with(b"?")
 }
 
-/// Replace undefined C++ names, which `named` finds in `targets`, with what they lead to as weak aliases.
+/// What undefined C++ names lead to as weak aliases.
 ///
 /// MSVC's vtables name the destructor `??_E`, a weak alias of `??_G`. Without
 /// this no such vtable equals another, nor does any code that names it.
 ///
 /// Which alias wins when objects disagree depends on the kind of link, so
 /// those names stay as they are, which only leaves code apart.
-pub(crate) fn follow<'a>(
+pub(crate) fn aliases<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     definitions: &NameMap<'a, Target<'a>>,
     imports: &[bald_coff_archive::ShortImport],
-    (named, targets): (&[usize], &mut [Target<'a>]),
-) {
-    if named.is_empty() || objects.iter().any(|object| bald_coff_types::is_arm64ec(object.header.machine)) {
-        return;
+) -> NameMap<'a, Target<'a>> {
+    if objects.iter().any(|object| bald_coff_types::is_arm64ec(object.header.machine)) {
+        return NameMap::from_groups(par, &[], |_, _| {});
     }
     let found: Vec<Vec<Alias<'_>>> = par
         .iter(objects)
@@ -68,22 +67,16 @@ pub(crate) fn follow<'a>(
         fallbacks.remove(import.name.as_slice());
     }
     let names = fallbacks.len();
-    let found: Vec<Option<Target<'a>>> = par
-        .iter(named)
-        .map(|&at| {
-            let Target::Name(mut name) = targets[at] else { return None };
-            for _ in 0..=names {
-                if let Some(&definition) = definitions.get(name) {
-                    return Some(definition);
-                }
-                name = (*fallbacks.get(name)?)?;
+    let undefined: Vec<&[u8]> = fallbacks.entries().map(|(name, _)| name).collect();
+    let found = par.iter(&undefined).filter_map(|&weak| {
+        let mut name = weak;
+        for _ in 0..=names {
+            if let Some(&definition) = definitions.get(name) {
+                return Some((weak, definition));
             }
-            None
-        })
-        .collect();
-    for (&at, target) in named.iter().zip(found) {
-        if let Some(target) = target {
-            targets[at] = target;
+            name = (*fallbacks.get(name)?)?;
         }
-    }
+        None
+    });
+    NameMap::from_groups(par, &[found.collect()], |_, _| {})
 }

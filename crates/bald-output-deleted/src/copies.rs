@@ -78,7 +78,7 @@ impl Copies {
 }
 
 fn write(note: &Path, record: Record) {
-    let _ = std::fs::write(note, [record.misses, record.resting]);
+    let _ = bald_input_cache_io::write_regular(note, &[record.misses, record.resting]);
 }
 
 #[test]

@@ -1,4 +1,5 @@
 pub mod keys;
+pub mod slots;
 /// Set in a recorded run's output index when the run holds only sections
 /// whose place in their output section is their meaning (`fixed_position`).
 pub const FIXED_RUN: u32 = 1 << 31;
@@ -53,7 +54,7 @@ pub fn permission_routing_changed(outputs: &[OutputState], before: &[u64], after
 }
 
 /// One placed input section of a hot object.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SectionState {
     /// The section's name and its COMDAT key or ordinal, stable across edits.
     pub key: Vec<u8>,

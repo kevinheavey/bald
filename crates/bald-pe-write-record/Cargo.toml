@@ -15,6 +15,7 @@ bald-coff-types.workspace = true
 bald-par.workspace = true
 bald-pdb-model.workspace = true
 bald-pe-image-layout.workspace = true
+bald-pe-incr-model.workspace = true
 bald-pe-incr-pseudo-record.workspace = true
 bald-pe-incr-record.workspace = true
 bald-pe-incr-record-types.workspace = true

@@ -18,6 +18,7 @@ impl NativeBackend for Backend {
         request: LinkRequest<'arg, 'link, '_>,
     ) -> bald_error_core::Result<()> {
         let LinkRequest {
+            command_line,
             input_context,
             diagnostics,
             output_transaction,
@@ -67,6 +68,7 @@ impl NativeBackend for Backend {
             ));
         }
         let mut request = bald_pe_driver_types::LinkRequest {
+            command_line,
             common: args.common,
             section_starts: &args.elf.layout.section_start,
             script_sections: args.elf.script.script_sections.as_deref().filter(|_| !args.elf.script.defsyms_only),

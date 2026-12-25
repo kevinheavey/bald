@@ -1,8 +1,10 @@
 //! Cursor queries at default-script assignments, including spliced sections.
-use crate::{DATA_START_ORDER, default_order, inserted_position, target_order};
+use crate::{DATA_START_ORDER, Orders, default_order, inserted_position, known_order, target_order};
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_TLS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
+use bald_script_inserts::groups_at;
 use bald_script_sections::Sections;
+use std::cell::OnceCell;
 
 pub struct Bounds {
     pub file: u64,
@@ -74,6 +76,7 @@ pub fn evaluate(
         let id = OutputSectionId::from_usize_unchecked(index);
         (empty_address(script, output) && !order.contains(&id)).then_some((id, true))
     });
+    let orders = Orders::default();
     for (id, removed) in order.iter().copied().map(|id| (id, false)).chain(removed_addresses) {
         let output = &outputs[id];
         if output.flags & SHF_ALLOC == 0 && !empty_address(script, output)
@@ -82,7 +85,9 @@ pub fn evaluate(
         {
             continue;
         }
-        let key = output_key(output, arch, script, |name| ordinary_order(outputs, name, arch, script));
+        let key = output_key(output, arch, script, |name| {
+            known_order(&orders, name, || ordinary_order(outputs, name, arch, script))
+        });
         for i in 0..cutoffs.len() {
             if key < cutoffs[i]
                 && !(i == 4 && behind_bss_end(output, key))
@@ -124,7 +129,41 @@ pub fn evaluate(
     }))
 }
 
-/// Replay assignments after a group's final location-counter command.
+/// The outputs that can move the cursor of [`replay_assignments`], by their
+/// place among the default statements and then in output order.
+#[derive(Default)]
+pub struct ReplayKeys {
+    keys: Vec<(u32, OutputSectionId)>,
+    bss: Vec<OutputSectionId>,
+}
+impl ReplayKeys {
+    fn new(
+        script: &Sections,
+        outputs: &[OutputSection],
+        order: &[OutputSectionId],
+        arch: Arch,
+        existing: impl Fn(&[u8]) -> Option<u16>,
+    ) -> Self {
+        let mut keys: Vec<_> = (order.iter().copied())
+            .filter(|&id| {
+                let output = &outputs[id];
+                output.flags & SHF_ALLOC != 0 && !(output.is_nobits() && output.flags & SHF_TLS != 0)
+            })
+            .map(|id| (output_key(&outputs[id], arch, script, &existing), id))
+            .collect();
+        keys.sort_by_key(|&(key, _)| key);
+        let bss = if arch == Arch::S390x {
+            order.iter().copied().filter(|&id| outputs[id].name.as_ref() == b".bss").collect()
+        } else {
+            Vec::new()
+        };
+        Self { keys, bss }
+    }
+}
+
+/// Replay assignments after a group's final location-counter command. `keys`
+/// is shared by the calls of one pass, which changes only sizes, addresses
+/// and alignments of the outputs.
 pub fn replay_assignments(
     script: &Sections,
     outputs: &[OutputSection],
@@ -132,16 +171,17 @@ pub fn replay_assignments(
     arch: Arch,
     (command, dot): (usize, u64),
     (page, skew): (u64, bool),
-    values: &mut rustc_hash::FxHashMap<Vec<u8>, u64>,
+    (keys, values): (&OnceCell<ReplayKeys>, &mut rustc_hash::FxHashMap<Vec<u8>, u64>),
 ) {
     if script.lld {
         return;
     }
-    let Some((_, range)) = script.insert_groups().find(|(_, range)| range.contains(&command)) else { return };
+    let Some((_, _, range)) = groups_at(script, command).next() else { return };
     if script.commands()[command + 1..range.end].iter().any(|c| matches!(c, bald_script_sections::Command::Output(_))) {
         return;
     }
-    let existing = |name: &[u8]| if name == b".sbss" { ordinary_order(outputs, name, arch, script) } else { None };
+    let sbss = std::cell::LazyCell::new(|| ordinary_order(outputs, b".sbss", arch, script));
+    let existing = |name: &[u8]| if name == b".sbss" { *sbss } else { None };
     let Some(start) = inserted_position(script, arch, command, existing).map(insert_key) else { return };
     // Replay each default assignment only when it follows the splice. A
     // surviving output resets the cursor to its end, including its alignment.
@@ -155,43 +195,29 @@ pub fn replay_assignments(
         (&[b"__bss_end__".as_slice(), b"_bss_end__"][..], r(b".bss") + 3, arch.word_size()),
         (&[b"_end".as_slice(), b"end", b"__end__", b"__BSS_END__"][..], r(b".ldata") + 4, arch.word_size()),
     ];
-    let mut cursors = [(start, dot); 5];
-    let mut next_bss: Option<(u32, u64)> = None;
-    let mut bss_alignment = if arch == Arch::S390x { 2 } else { 1 };
-    for &id in order {
-        let output = &outputs[id];
-        if arch == Arch::S390x && output.name.as_ref() == b".bss" {
-            bss_alignment = bss_alignment.max(output.align);
-        }
-        if output.flags & SHF_ALLOC == 0
-            || !contributes_cursor(script, output)
-            || output.is_nobits() && output.flags & SHF_TLS != 0
-        {
-            continue;
-        }
-        let key = output_key(output, arch, script, existing);
-        for (cursor, (names, cutoff, _)) in cursors.iter_mut().zip(queries) {
-            let orphan = names[0] == b"__bss_end__" && behind_bss_end(output, key);
-            if key > start && key < cutoff && key >= cursor.0 && !orphan {
-                *cursor = (key, output.addr + output.size);
-            }
-        }
-        if key >= bss && next_bss.is_none_or(|(next, _)| key < next) {
-            next_bss = Some((key, output.align.max(1)));
-        }
-    }
-    for (index, ((names, cutoff, align), (key, mut value))) in queries.into_iter().zip(cursors).enumerate() {
+    let ReplayKeys { keys, bss: own_bss } =
+        keys.get_or_init(|| ReplayKeys::new(script, outputs, order, arch, existing));
+    let before = |cutoff| keys.partition_point(|&(key, _)| key < cutoff);
+    let contributes = |&&(_, id): &&(u32, OutputSectionId)| contributes_cursor(script, &outputs[id]);
+    let next_bss = keys[before(bss)..].iter().find(contributes).map(|&(_, id)| outputs[id].align.max(1));
+    let bss_alignment = if arch == Arch::S390x { 2 } else { 1 };
+    let bss_alignment = own_bss.iter().map(|&id| outputs[id].align).fold(bss_alignment, u64::max);
+    for (index, (names, cutoff, align)) in queries.into_iter().enumerate() {
         if start >= cutoff {
             continue;
         }
+        // The last output of the last statement between the splice and the assignment.
+        let last = keys[..before(cutoff)].iter().rev().take_while(|&&(key, _)| key > start).find(|entry| {
+            contributes(entry) && !(names[0] == b"__bss_end__" && behind_bss_end(&outputs[entry.1], entry.0))
+        });
+        let (key, mut value) = last.map_or((start, dot), |&(key, id)| (key, outputs[id].addr + outputs[id].size));
         if key < u32::from(DATA_START_ORDER) * 4 && cutoff >= r(b".data") {
             value = value.next_multiple_of(page.max(1)) + if skew { value % page.max(1) } else { 0 };
         }
-        let align =
-            if index == 1 { next_bss.map_or(bss_alignment, |(_, next)| next.max(bss_alignment)) } else { align };
+        let align = if index == 1 { next_bss.map_or(bss_alignment, |next| next.max(bss_alignment)) } else { align };
         let value = value.next_multiple_of(align);
         for &name in names {
-            if name[0] == b'_' || !script.effective_assignments().any(|a| a.name.as_bytes() == name) {
+            if name[0] == b'_' || !script.assigns(name) {
                 values.insert(name.to_vec(), value);
             }
         }
@@ -320,5 +346,5 @@ fn empty_address(script: &Sections, output: &OutputSection) -> bool {
 }
 fn earlier_in_group(script: &Sections, output: &OutputSection, previous: &OutputSection) -> bool {
     let (Some(command), Some(previous)) = (output.script_index(), previous.script_index()) else { return false };
-    command < previous && script.insert_groups().any(|(_, range)| range.contains(&command) && range.contains(&previous))
+    command < previous && groups_at(script, command).any(|(_, _, range)| range.contains(&previous))
 }

@@ -26,12 +26,24 @@ recorded. Bald at `cf93ddab` did this with them, in an empty store that `fetch` 
 | Tests in them | 113,385, all with the same outcome in at least one of up to four runs |
 | Relinks after edits | 1,606 in 25 programs, each equal to a full link |
 
-The relinks take every change from one to another of a program and three edits of it. With Bald
-at `cd9a8b0485`, 543 re-placed the changed objects, 11 patched them in place, 507 had nothing to do
-and 545 were full links, 113 of them because there was no cache yet. At `0f188f7d` 451 were full
-links. Most of the added ones come from two checks that refuse more than they need to: `asked_afresh` in
-`bald-elf-replace-demand`, for archive members that a lost definition may have kept out, and
-`may_move` in `bald-elf-replace-demand-order`, for the order of initializers.
+The relinks take every change from one to another of a program and three edits of it. How many
+were full links depends on the checks that keep a patch from loading other archive members, or
+the same ones in another order, than a full link:
+
+| Bald | Re-placed | Patched in place | Nothing to do | Full link |
+| --- | --- | --- | --- | --- |
+| `0f188f7d` | 635 | 13 | 507 | 451 |
+| `cd9a8b0485`, with new checks after wrong patches elsewhere | 543 | 11 | 507 | 545 |
+| With the two changes below | 648 | 11 | 507 | 440 |
+
+113 of the full links are the first ones, which have no cache yet. Two changes lowered
+the number of the others:
+
+- An edit makes rustc move functions to a new codegen unit of a library, while unused code
+  still asks for them. A full link loads that new member, and now the relink does so too
+  (`asked_afresh` in `bald-elf-replace-demand`).
+- Members with constructors that an unchanged input surely asks for when the link comes to
+  their archives keep their order (`bald-elf-replace-settled-order`).
 
 35 units were also replayed with `--icf=all`, `--emit-relocs`, `-z pack-relative-relocs`
 and `--compress-debug-sections=zstd` added to each link of both linkers.

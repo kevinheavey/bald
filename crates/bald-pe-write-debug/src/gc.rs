@@ -1,38 +1,8 @@
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_coff::CoffObject;
 use bald_pdb_model::scope::{ScopeEdge, scope_edge};
-use bald_pe_placements::Placements;
 
 use super::{c13_subsection_at, checked_range};
-
-pub(super) fn dead_relocations(object: &CoffObject<'_>, section: usize, placements: &Placements) -> Result<Vec<usize>> {
-    let mut dead = Vec::new();
-    for relocation in object.relocs(section) {
-        let symbol = object.symbols.get(relocation.symbol.index()).with_context(|| {
-            format!(
-                "{}: debug relocation names symbol {} but the table has {}",
-                object.name,
-                relocation.symbol.get(),
-                object.symbols.len()
-            )
-        })?;
-        // An external defined in a losing COMDAT copy names the kept copy,
-        // which lld-link's records describe; only what is gone is dead.
-        if symbol.section_number > 0 && {
-            let placement = placements
-                .get(symbol.section_number as usize - 1)
-                .context("debug symbol names a missing input section")?;
-            let external = symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
-            placement.dropped() && !(external && placement.discarded())
-        } {
-            dead.push(relocation.virtual_address as usize);
-        }
-    }
-    dead.sort_unstable();
-    dead.dedup();
-    Ok(dead)
-}
 
 pub(super) fn prune(debug: &[u8], dead: &[usize]) -> Result<Vec<u8>> {
     if debug.get(..4) != Some(&4u32.to_le_bytes()) || dead.is_empty() {

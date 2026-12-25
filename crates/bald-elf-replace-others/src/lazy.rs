@@ -2,15 +2,14 @@
 
 use crate::Others;
 use bald_binary_read::endian::{Be, ByteOrder};
-use rustc_hash::FxHashSet;
 use std::io::Read as _;
 
 impl Others<'_, '_, '_> {
     /// An unselected start-lib object or thin member can precede the old
     /// provider: its extraction and binding need command-line resolution.
     /// Thin indices are small and read without mapping their member files.
-    pub fn lazy_defines(&self, par: &bald_par::Par, names: &FxHashSet<Vec<u8>>) -> Result<bool, String> {
-        if !self.loose_defining(par, &|name| names.contains(name))?.is_empty() {
+    pub fn lazy_defines(&self, par: &bald_par::Par, named: &(dyn Fn(&[u8]) -> bool + Sync)) -> Result<bool, String> {
+        if !self.loose_defining(par, named)?.is_empty() {
             return Ok(true);
         }
         // The cache already identifies thin containers. Do not open those
@@ -27,7 +26,7 @@ impl Others<'_, '_, '_> {
             }
             let mut renamed = self.changes.cache.rename.iter().flat_map(|rename| &rename.renamed);
             let path = renamed.find(|(before, _)| before == path).map_or(path, |(_, now)| now.as_str());
-            if thin_defines(path, names).ok_or_else(|| format!("thin archive index {path} is unreadable"))? {
+            if thin_defines(path, named).ok_or_else(|| format!("thin archive index {path} is unreadable"))? {
                 return Ok(true);
             }
         }
@@ -36,7 +35,7 @@ impl Others<'_, '_, '_> {
     }
 }
 
-fn thin_defines(path: &str, names: &FxHashSet<Vec<u8>>) -> Option<bool> {
+fn thin_defines(path: &str, named: &dyn Fn(&[u8]) -> bool) -> Option<bool> {
     let mut file = std::fs::File::open(path).ok()?;
     let mut head = [0; 68];
     file.read_exact(&mut head).ok()?;
@@ -46,7 +45,7 @@ fn thin_defines(path: &str, names: &FxHashSet<Vec<u8>>) -> Option<bool> {
     let size = bald_ar::decimal_field(header.size_field()).filter(|&size| size <= 1 << 28)?;
     let mut data = vec![0; size];
     file.read_exact(&mut data).ok()?;
-    index_defines(&data, format, names)
+    index_defines(&data, format, named)
 }
 
 #[derive(Clone, Copy)]
@@ -65,7 +64,7 @@ impl IndexFormat {
     }
 }
 
-fn index_defines(data: &[u8], format: IndexFormat, names: &FxHashSet<Vec<u8>>) -> Option<bool> {
+fn index_defines(data: &[u8], format: IndexFormat, named: &dyn Fn(&[u8]) -> bool) -> Option<bool> {
     let count = match format {
         IndexFormat::Sym32 => u64::from(Be::read::<u32>(data, 0)?),
         IndexFormat::Sym64 => Be::read::<u64>(data, 0)?,
@@ -75,7 +74,7 @@ fn index_defines(data: &[u8], format: IndexFormat, names: &FxHashSet<Vec<u8>>) -
     let mut strings = data.get(start..)?;
     for _ in 0..count {
         let length = strings.iter().position(|&byte| byte == 0)?;
-        if names.contains(&strings[..length]) {
+        if named(&strings[..length]) {
             return Some(true);
         }
         strings = strings.get(length + 1..)?;
@@ -86,7 +85,6 @@ fn index_defines(data: &[u8], format: IndexFormat, names: &FxHashSet<Vec<u8>>) -
 #[cfg(test)]
 mod tests {
     use super::{IndexFormat, index_defines};
-    use rustc_hash::FxHashSet;
 
     #[test]
     fn thin_indices_match_complete_names_in_both_offset_widths() {
@@ -96,20 +94,20 @@ mod tests {
             data[width - 1] = 2;
             data.extend_from_slice(b"function\0other\0");
             for (name, expected) in [("function", true), ("other", true), ("fun", false), ("missing", false)] {
-                let names = [name.as_bytes().to_vec()].into_iter().collect();
-                assert_eq!(index_defines(&data, format, &names), Some(expected));
+                let named = |other: &[u8]| other == name.as_bytes();
+                assert_eq!(index_defines(&data, format, &named), Some(expected));
             }
             data.pop();
-            assert_eq!(index_defines(&data, format, &FxHashSet::default()), None);
+            assert_eq!(index_defines(&data, format, &|_| false), None);
         }
     }
 
     #[test]
     fn truncated_and_overflowing_indices_do_not_prove_a_provider_absent() {
-        let names = [b"function".to_vec()].into_iter().collect();
-        assert_eq!(index_defines(&[], IndexFormat::Sym32, &names), None);
-        assert_eq!(index_defines(&u64::MAX.to_be_bytes(), IndexFormat::Sym64, &names), None);
-        assert_eq!(index_defines(&u32::MAX.to_be_bytes(), IndexFormat::Sym32, &names), None);
+        let named = |name: &[u8]| name == b"function";
+        assert_eq!(index_defines(&[], IndexFormat::Sym32, &named), None);
+        assert_eq!(index_defines(&u64::MAX.to_be_bytes(), IndexFormat::Sym64, &named), None);
+        assert_eq!(index_defines(&u32::MAX.to_be_bytes(), IndexFormat::Sym32, &named), None);
         assert!(IndexFormat::parse(b"/SYM32/").is_none());
         assert!(matches!(IndexFormat::parse(b"/ "), Some(IndexFormat::Sym32)));
         assert!(matches!(IndexFormat::parse(b"/SYM64/ "), Some(IndexFormat::Sym64)));

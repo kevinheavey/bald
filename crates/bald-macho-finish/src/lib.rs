@@ -20,7 +20,7 @@ pub struct FinishInput<'a> {
 
 pub struct FinishContext<'a> {
     pub replan: Option<&'a bald_relink_reuse::Session>,
-    pub early_output: Option<&'a std::fs::File>,
+    pub early_output: Option<&'a bald_macho_output_early::EarlyOutput<'a>>,
     pub phase: &'a mut dyn FnMut(&str),
     pub link: EmitContext<'a>,
     pub dynamic: FinishDynamic<'a>,
