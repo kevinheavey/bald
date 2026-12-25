@@ -25,7 +25,8 @@ def second : ByteArray := bytesOf [
   0x30000001c,0,0,0x1f2,0x24,0,1,0,0,0,0,0x1001000000001,0,0,0x65742e00660006c3,0x617461642e007478,0x732e007373622e00,
   0x732e006261746d79,0x6261747274]
 
-def demand : Equivalence.Demand := ⟨.ordinary,{regular := [first,second]},false,[0,1]⟩
+/-- What the command `-static -o out a.o b.o` asks for. -/
+def demand : Equivalence.Demand := ⟨.ordinary,{regular := [first,second],options := {archiveMode := .gnu,flavor := some .gnu}},false,[0,1]⟩
 
 theorem run_ok {ε α β : Type} {m : Except ε α} {f : α → β} {b : β} (h : m.toOption.map f = some b) : ∃ x, m = .ok x ∧ f x = b := by
   cases m with
