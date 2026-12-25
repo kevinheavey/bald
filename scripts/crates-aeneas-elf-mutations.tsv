@@ -198,6 +198,7 @@ NumberSegments	layout-segment-numbers	src/lib.rs	{ (first, end - 1) }	{ (first, 
 NumberNotes	layout-segment-numbers	src/lib.rs	ends.push((order[first], order[last], align));	ends.push((order[last], order[first], align));	[(0, 0, 4), (0, 1, 8)]	[(0, 0, 4), (1, 0, 8)]	SegmentNumbers	notes_kept
 AddressedRoom	layout-section-overlap	src/lib.rs	if slack || unwind {	if !slack || unwind {	[7]	[9]	Addressed	room_kept
 AddressedCheck	layout-section-overlap	src/lib.rs	if arch.is_32bit() {	if !arch.is_32bit() {	[8]	[0]	Addressed	check_kept
+AddressedHeaders	layout-section-overlap	src/lib.rs	return (false, phnum - 1);	return (false, phnum);	[some (true, 4), some (false, 3)]	[some (true, 4), some (false, 4)]	Addressed	table_mapped
 ValueStart	layout-assign-symbols	src/lib.rs	if start <= value {	if start < value {	some (7, 0)	some (40, 5)	SymbolValues	last_exact
 ValueInside	layout-assign-symbols	src/lib.rs	value - start));	value));	some (7, 1)	some (7, 6)	SymbolValues	last_exact
 PlacedOutput	output-apply-types	layout-placement:src/lib.rs	if self.0 > Self::MERGE.0	if self.0 >= Self::MERGE.0	[some none, some none, some (some 4294967292), some (some 0)]	[some none, some (some 4294967293), some (some 4294967292), some (some 0)]	BaldStageTables	output_exact
