@@ -13,7 +13,7 @@ structure Called (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ)
     (call : Nat → Option Nat) : Prop where
   globals : ∀ sym y, f.symbols[sym]? = some y → (y.binding ≠ 0 ↔ obj.first_global.val ≤ sym)
   /-- The link defines `__start_x` if there is a section `x`. -/
-  opens : ∀ sym y g x stop, f.symbols[sym]? = some y → y.binding ≠ 0 → Edited.base y.name = Edited.base (SectionBounds.spelling x stop) →
+  opens : ∀ sym y g x stop, f.symbols[sym]? = some y → y.binding ≠ 0 → Edited.Renames (SectionBounds.spelling x stop) y.name →
     b.of us file sym = some g → Open g.def → sectionIdentifier x = true → (∃ n old' f' s', Shows raw n old' f' s' x ∧ b.dropped n.1 n.2 ≠ true) →
       ∃ k : Nat, call sym = some k ∧ names[k]? = some x
   names : ∀ (sym : Nat) y k, f.symbols[sym]? = some y → call sym = some k →
