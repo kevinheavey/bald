@@ -227,6 +227,8 @@ FieldEnd	input-parse	input-relocations:src/decoded.rs	width + skip <= size - row
 RowAtEnd	input-parse	reloc-records:src/bounds.rs	r.sym() >= nsyms) || r.r_offset > size)	r.sym() >= nsyms) || r.r_offset >= size)	some true	some false	RowCheck	check_allocated_yields
 RowBehind	input-parse	reloc-records:src/bounds.rs	offset.max(row.r_offset)	offset.min(row.r_offset)	some false	some true	RowCheck	checked_rows
 LongSection	input-parse	input-facts:src/section_sizes.rs	unwrap_or(u16::MAX)	unwrap_or(0)	some [65535, 7]	some [0, 7]	SectionSizes	sizes_yields
+StreamGroups	input-parse	input-decompress:src/sections.rs	groups.push(start..headers.len());	groups.push(start..headers.len() + 1);	some [(0, 3), (3, 4)]	some [(0, 3), (3, 5)]	ContentsReturns	split_yields
+ParallelSections	input-parse	input-decompress:src/sections.rs	let result = self.rewrite(par, index);	let result = self.rewrite(par, index + 1);	some true	none	ContentsReturns	group_returns
 ScannedName	input-parse	input-scan:src/rows.rs	[record[0], record[1], record[2], record[3]]	[record[1], record[0], record[2], record[3]]	some [2]	none	ArchiveRows	fill_hashed
 LoadZeroTail	layout-segments	src/lib.rs	(!zero_filled || section.is_nobits())	(zero_filled || section.is_nobits())	some [(0, 1, 6), (2, 2, 6)]	some [(0, 2, 6)]	LoadGroups	grouped
 LoadWritable	layout-segments	src/lib.rs	rules.scriptless	!rules.scriptless	some [(0, 1, 7)]	some [(0, 0, 6), (1, 1, 7)]	LoadGroups	grouped
