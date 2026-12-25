@@ -34,13 +34,10 @@ program at fixed addresses gets the result in GNU mode. Such a program also give
 def stubbed (lld pic writes : Bool) (t : Nat) : Bool :=
   (decide (t ∈ direct) || !lld && !pic && t == 4) && !(!lld && !pic && t == 1 && writes)
 
-theorem stub_exact (abi : Std.U32) (kind : Std.U32) (lld pic writes : Bool) :
-    bald_reloc_ifunc_address.Reference.needs_stub ⟨62#u16,abi,kind,lld,pic,decide (kind.val = 1),writes⟩ = ok (stubbed lld pic writes kind.val) := by
-  have is_ : bald_reloc_ifunc_address.is_direct 62#u16 kind = ok (decide (kind.val ∈ direct)) := by
-    unfold bald_reloc_ifunc_address.is_direct
-    simp only [bald_elf_types.EM_ARM,bald_elf_types.EM_PPC64,bald_elf_types.EM_PPC,bald_elf_types.EM_386,bald_elf_types.EM_RISCV,bald_elf_types.EM_SPARCV9,bald_elf_types.EM_AARCH64,bald_elf_types.EM_X86_64,
-      show ¬(62#u16 : Std.U16) = 40#u16 by decide,show ¬(62#u16 : Std.U16) = 21#u16 by decide,show ¬(62#u16 : Std.U16) = 20#u16 by decide,show ¬(62#u16 : Std.U16) = 3#u16 by decide,
-      show ¬(62#u16 : Std.U16) = 243#u16 by decide,show ¬(62#u16 : Std.U16) = 43#u16 by decide,show ¬(62#u16 : Std.U16) = 183#u16 by decide,ite_false,ite_true]
+theorem stub_exact {T : Type} (inst : core.ops.function.FnOnce T Unit Bool) (kind : Std.U32) (lld pic writes : Bool) (f : T) (asks : inst.call_once f () = ok writes) :
+    bald_reloc_ifunc_address.x86_64_needs_stub inst kind lld pic f = ok (stubbed lld pic writes kind.val) := by
+  have is_ : bald_reloc_ifunc_address.x86_64_direct kind = ok (decide (kind.val ∈ direct)) := by
+    unfold bald_reloc_ifunc_address.x86_64_direct
     split
     all_goals first
       | rfl
@@ -53,13 +50,9 @@ theorem stub_exact (abi : Std.U32) (kind : Std.U32) (lld pic writes : Bool) :
          rw [decide_eq_false this])
   have four : (kind = 4#u32) ↔ kind.val = 4 := ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h⟩
   have one : (kind = 1#u32) ↔ kind.val = 1 := ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h⟩
-  unfold bald_reloc_ifunc_address.Reference.needs_stub
-  refine (Straight.pass (x := pic && !decide (kind.val = 1)) (by cases pic <;> simp) _).trans ?_
-  refine (Straight.pass is_ _).trans ?_
-  refine (Straight.pass (x := decide (kind.val ∈ direct)) (by cases decide (kind.val ∈ direct) <;> rfl) _).trans ?_
-  simp only [bind_ok,bind_tc_ok,bald_elf_types.EM_PPC64,bald_elf_types.EM_X86_64,bald_elf_types.EM_RISCV,bald_elf_types.R_X86_64_PLT32,bald_elf_types.R_X86_64_64,
-    show ¬(62#u16 : Std.U16) = 21#u16 by decide,show ((62#u16 : Std.U16) != 243#u16) = true by decide,four,one,ite_false,ite_true,stubbed]
-  cases decide (kind.val ∈ direct) <;> cases lld <;> cases pic <;> cases writes <;> by_cases f : kind.val = 4 <;> by_cases o : kind.val = 1 <;> simp [f,o]
+  unfold bald_reloc_ifunc_address.x86_64_needs_stub
+  simp only [is_,asks,bald_elf_types.R_X86_64_PLT32,bald_elf_types.R_X86_64_64,four,one,stubbed,bind_ok,bind_tc_ok]
+  cases lld <;> cases pic <;> cases writes <;> by_cases f : kind.val = 4 <;> by_cases o : kind.val = 1 <;> simp [f,o,direct,beq_eq_decide]
 
 /-- The IFUNC that a relocation of a loaded section notes. -/
 theorem collected (z : Site) (loaded : z.alloc = true) (machine : z.cx.obj.e_machine.val = 62) (word : Bool)
@@ -104,8 +97,9 @@ theorem ifunc_noted (x : X86) (c : Std.U8) (z : Site) (loaded : z.alloc = true) 
   subst this
   have writes : bald_elf_types.SHF_WRITE = ok 1#u64 := by simp only [bald_elf_types.SHF_WRITE]; rw [Straight.shl _ _ (by decide)]; rfl
   have collect := collected z loaded machine word gidx key is_
-  have stub := stub_exact (z.cx.obj.e_flags &&& 3#u32) n z.cx.common.lld z.cx.common.pic (h.sh_flags &&& 1#u64 != 0#u64)
-  rw [show decide (n.val = 1) = word by rw [one,vn],← machine_] at stub
+  have stub : bald_reloc_ifunc_address.x86_64_needs_stub (scan_ifunc.closure_1.Insts.CoreOpsFunctionFnOnceTupleBool (target (σ := σ))) n z.cx.common.lld z.cx.common.pic
+      (z.cx.obj.sections,z.shndx) = ok (stubbed z.cx.common.lld z.cx.common.pic (h.sh_flags &&& 1#u64 != 0#u64) n.val) :=
+    stub_exact _ n _ _ _ _ (by simp only [scan_ifunc.closure_1.Insts.CoreOpsFunctionFnOnceTupleBool.call_once,scan_ifunc.closure_1.Insts.CoreOpsFunctionFnMutTupleBool.call_mut,scan_ifunc.closure_1.Insts.CoreOpsFunctionFnTupleBool.call,uncurry,rh,writes,lift,bind_ok,bind_tc_ok])
   have kind : X86.Insts.Bald_reloc_scan_loopRelocScanU8.IFUNC = ok .Collect := by simp only [RelocScan.IFUNC.default]
   have all_ : X86.Insts.Bald_reloc_scan_loopRelocScanU8.collect_ifunc x c = ok true := by simp only [RelocScan.collect_ifunc.default]
   have both (c : Slice Std.U8) (id : bald_input_types.GlobalId) : scan_ifunc.closure.Insts.CoreOpsFunctionFnOnceTupleGlobalIdBool.call_once (target (σ := σ)) c id = (do
@@ -128,12 +122,10 @@ theorem ifunc_noted (x : X86) (c : Std.U8) (z : Site) (loaded : z.alloc = true) 
         if stubbed z.cx.common.lld z.cx.common.pic (h.sh_flags &&& 1#u64 != 0#u64) (row z.rela).code then [] else [] := ⟨a,rfl,rfl,by simp,by simp⟩
   have noted (o' : GotTarget) : ∃ b, (do
       let v ← alloc.vec.Vec.push a.ifunc_targets o'
+      let kind ← bald_elf_abi.Rela.rtype z.rela
       if z.alloc then do
-        let i1 ← bald_elf_abi.Rela.rtype z.rela
-        let s ← Slice.index_usize z.cx.obj.sections z.shndx
-        let i2 ← bald_elf_types.SHF_WRITE
-        let i3 ← lift (s.sh_flags &&& i2)
-        let b4 ← bald_reloc_ifunc_address.Reference.needs_stub ⟨z.cx.obj.e_machine,z.cx.obj.e_flags &&& 3#u32,i1,z.cx.common.lld,z.cx.common.pic,word,i3 != 0#u64⟩
+        let b4 ← bald_reloc_ifunc_address.x86_64_needs_stub (scan_ifunc.closure_1.Insts.CoreOpsFunctionFnOnceTupleBool (target (σ := σ))) kind z.cx.common.lld z.cx.common.pic
+          (z.cx.obj.sections,z.shndx)
         if b4 then do
           let (v1, get_or_insert_with_back) ← core.option.Option.get_or_insert_with (P.Insts.CoreOpsFunctionFnOnceTupleBox (alloc.vec.Vec.Insts.CoreDefaultDefault GotTarget))
             a.canonical_ifuncs (Box.Insts.CoreDefaultDefault.default (alloc.vec.Vec.Insts.CoreDefaultDefault GotTarget))
@@ -160,10 +152,13 @@ theorem ifunc_noted (x : X86) (c : Std.U8) (z : Site) (loaded : z.alloc = true) 
         exact ⟨{a with ifunc_targets := v, canonical_ifuncs := some w},by simp only [core.option.Option.get_or_insert_with,uncurry,push,bind_ok,bind_tc_ok],rfl,by simpa using isv,by simp [is,kept]⟩
   subst names
   unfold scan_ifunc
+  refine past_ (g := fun b : Demands => ((.Ok (),b) : core.result.Result Unit anyhow.Error × Demands)) (x := true)
+    (by simp only [X86.Insts.Bald_reloc_scan_loopRelocScanU8.X86_64]) ?_
+  refine past_ (g := fun b : Demands => ((.Ok (),b) : core.result.Result Unit anyhow.Error × Demands)) (x := 62#u16) (by simp [bald_elf_types.EM_X86_64]) ?_
   refine past_ (g := fun b : Demands => ((.Ok (),b) : core.result.Result Unit anyhow.Error × Demands)) (x := z.cx.obj.e_flags &&& 3#u32) rfl ?_
   refine past_ (g := fun b : Demands => ((.Ok (),b) : core.result.Result Unit anyhow.Error × Demands)) all_ ?_
   simp only [ite_true]
-  refine past_ (g := fun b : Demands => ((.Ok (),b) : core.result.Result Unit anyhow.Error × Demands)) (x := true) (by rw [machine_]; rfl) ?_
+  refine past_ (g := fun b : Demands => ((.Ok (),b) : core.result.Result Unit anyhow.Error × Demands)) (x := true) rfl ?_
   simp only [ite_true]
   refine past_ (g := fun b : Demands => ((.Ok (),b) : core.result.Result Unit anyhow.Error × Demands)) isWord ?_
   cases word

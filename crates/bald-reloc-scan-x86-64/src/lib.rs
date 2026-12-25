@@ -43,6 +43,7 @@ impl RelocScan for X86<'_> {
     /// The relocation type's class byte.
     type Class = u8;
     type Section<'a> = X86Section<'a>;
+    const X86_64: bool = true;
     #[inline(always)]
     fn section<'a>(&self, cx: &FileCx<'a>, shndx: usize, relas: &'a Relocations<'a>) -> Result<X86Section<'a>> {
         if relas.is_empty() {

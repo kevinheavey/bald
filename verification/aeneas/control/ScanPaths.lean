@@ -112,8 +112,8 @@ theorem inputs :
       (2,"_23",.use (.copy "_5" .bool)), (8,"_28",.use (.copy "_5" .bool)),
       (17,"_48",.use (.copy "_5" .bool))] &&
     writes data_fn_reference [
-      (0,"_8",.use (.copy "(*_3).alloc" .bool)), (23,"_35",.use (.bool true)), (24,"_35",.use (.copy "_8" .bool)),
-      (34,"_35",.use (.bool false)), (35,"_53",.use (.copy "_35" .bool)), (40,"_63",.use (.copy "_8" .bool))] &&
+      (0,"_8",.use (.copy "(*_3).alloc" .bool)), (26,"_33",.use (.bool true)), (27,"_33",.use (.copy "_8" .bool)),
+      (37,"_33",.use (.bool false)), (38,"_51",.use (.copy "_33" .bool)), (45,"_75",.use (.copy "_8" .bool))] &&
     writes data_fn_collected [
       (0,"_4",.use (.copy "(*_1).alloc" .bool)), (5,"_17",.use (.copy "_4" .bool)),
       (6,"_18",.use (.copy "(*(*_3).common).lld" .bool)), (7,"_19",.use (.copy "(*(*_3).common).pic" .bool)),
@@ -280,30 +280,30 @@ def collect : IO Unit := do
     (fun b => [(17,bit (b 0)),(20,residual (b 1))])
     (fun b => (if b 0 then ["ask"] else []) ++ (if b 0 && b 1 then [] else ["scan"]))
     [(18,"::scan_ifunc","ask"),(35,"::scan<","scan")] {entry := 17,stop := [23,36]} [17,20]
-  require fn_reference [(0,"::collect_ifunc"),(6,"EM_PPC64"),(7,"const 2u32"),
-    (9,"GF_RELAXABLE"),(11,"::absolute"),(14,"::is_some_and"),(22,"::IFUNC"),(36,"::absolute"),
-    (37,"::collected_ifunc"),(39,"_61 = &two-phase-mut (*_4).ifunc_targets")]
+  require fn_reference [(3,"::collect_ifunc"),(9,"EM_PPC64"),(10,"const 2u32"),
+    (12,"GF_RELAXABLE"),(14,"::absolute"),(17,"::is_some_and"),(25,"::IFUNC"),(39,"::absolute"),
+    (40,"::collected_ifunc"),(42,"_59 = &two-phase-mut (*_4).ifunc_targets")]
   require fn_collected [(2,"::ifunc_target"),(6,".lld"),(7,".pic"),(9,"::direct_ifunc_word")]
   rejectChanges data_fn_globalIfunc globalTest [
     (1,"_0",.binary .ne (.move "_4" .u8) (.move "_9" .u8))]
   let direct := ["3u16","40u16","62u16","243u16"]
   for label in direct ++ ["*"] do
     check "direct machine set" fn_reference [[label != "*"]]
-      [(3,"const true",true),(4,"const false",false)] []
-      {entry := 2,stop := [5],choices := [[(2,label)]]}
+      [(6,"const true",true),(7,"const false",false)] []
+      {entry := 5,stop := [8],choices := [[(5,label)]]}
   decisions "collect IFUNC" fn_reference 7
-    (fun b => [(1,bit (b 0)),(2,arm (b 1) "3u16" "*"),(5,bit (b 1)),
-      (6,bit (b 2)),(7,bit (b 3)),(9,bit (b 4)),(12,bit (b 5)),(15,bit (b 6))])
+    (fun b => [(4,bit (b 0)),(5,arm (b 1) "3u16" "*"),(8,bit (b 1)),
+      (9,bit (b 2)),(10,bit (b 3)),(12,bit (b 4)),(15,bit (b 5)),(18,bit (b 6))])
     (fun b => Scan.Mir.collect true (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) (b 6))
-    [(22,"::IFUNC",true),(53,"Result::Ok",false)]
-    {entry := 0,stop := [22,53]} [1,5,6,7,9,12,15]
+    [(25,"::IFUNC",true),(60,"Result::Ok",false)]
+    {entry := 3,stop := [25,60]} [4,8,9,10,12,15,18]
   sequences "IFUNC target" fn_reference 3
-    (fun b => [(22,arm (b 0) "Collect" "CollectAllocated"),(35,bit (b 0 || b 1)),(38,arm (b 2) "Some" "*")])
+    (fun b => [(25,arm (b 0) "Collect" "CollectAllocated"),(38,bit (b 0 || b 1)),(41,arm (b 2) "Some" "*")])
     (fun b => if (b 0 || b 1) && b 2 then ["push"] else [])
-    [(39,"::push","push")]
-    {entry := 22,stop := [39,50,51]} [35,38]
-  rejectExchange fn_reference 22 "Collect" "Refuse" [[true]]
-    [(23,"const true",true),(25,"::gidx",false)] {entry := 22,stop := [23,25],choices := [[(22,"Collect")]]}
+    [(42,"::push","push")]
+    {entry := 25,stop := [42,57,58]} [38,41]
+  rejectExchange fn_reference 25 "Collect" "Refuse" [[true]]
+    [(26,"const true",true),(28,"::gidx",false)] {entry := 25,stop := [26,28],choices := [[(25,"Collect")]]}
   -- A pushed target is one that this function returns.
   decisions "collected IFUNC" fn_collected 6
     (fun b => [(4,arm (b 1) "Continue" "Break"),(5,bit (b 0)),(6,bit (b 2)),(7,bit (b 3)),(8,bit (b 4)),(10,bit (b 5))])

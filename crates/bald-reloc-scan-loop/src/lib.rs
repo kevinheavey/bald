@@ -43,6 +43,8 @@ pub trait RelocScan {
     /// are skipped without reading their relocations.
     const DEBUG: bool = false;
     const IFUNC: Ifunc = Ifunc::Collect;
+    /// The target is x86-64. The loop then needs no check of the machine for each relocation.
+    const X86_64: bool = false;
     /// Authenticated pointers call their resolver directly, without a canonical IPLT.
     #[inline(always)]
     fn collect_ifunc(&self, _class: Self::Class) -> bool {
@@ -541,7 +543,8 @@ fn scan_relocation<A: RelocScan, const IFUNCS: bool>(
 fn scan_ifunc<A: RelocScan>(arch: &A, class: A::Class, site: &Site<'_>, out: &mut Demands) -> Result<()> {
     use bald_elf_types::{EM_386, EM_ARM, EM_PPC64, EM_RISCV, EM_X86_64};
     let &Site { cx, shndx, rela, alloc, .. } = site;
-    let (machine, abi) = (cx.obj.e_machine, cx.obj.e_flags & 3);
+    let machine = if A::X86_64 { EM_X86_64 } else { cx.obj.e_machine };
+    let abi = cx.obj.e_flags & 3;
     if arch.collect_ifunc(class)
         && !((matches!(machine, EM_386 | EM_X86_64 | EM_ARM | EM_RISCV)
             || machine == EM_PPC64 && abi == 2 && site.flags() & bald_reloc_scan::GF_RELAXABLE == 0)
@@ -563,17 +566,15 @@ fn scan_ifunc<A: RelocScan>(arch: &A, class: A::Class, site: &Site<'_>, out: &mu
         };
         if collects && let Some(t) = collected_ifunc(site, arch.absolute(class)) {
             out.ifunc_targets.push(t);
+            let writable = || cx.obj.sections[shndx].sh_flags & bald_elf_types::SHF_WRITE != 0;
+            let (kind, lld, pic) = (rela.rtype(), cx.common.lld, cx.common.pic);
+            let absolute = arch.absolute(class);
             if alloc
-                && (bald_reloc_ifunc_address::Reference {
-                    machine,
-                    abi,
-                    kind: rela.rtype(),
-                    lld: cx.common.lld,
-                    pic: cx.common.pic,
-                    absolute: arch.absolute(class),
-                    writable: cx.obj.sections[shndx].sh_flags & bald_elf_types::SHF_WRITE != 0,
-                })
-                .needs_stub()
+                && if A::X86_64 {
+                    bald_reloc_ifunc_address::x86_64_needs_stub(kind, lld, pic, writable)
+                } else {
+                    bald_reloc_ifunc_address::Reference { machine, abi, kind, lld, pic, absolute }.needs_stub()
+                }
             {
                 out.canonical_ifuncs.get_or_insert_with(Default::default).push(t);
             }
