@@ -535,7 +535,7 @@ class Proofs:
 
     def block_numbers(self, f):
         """Indices of the number tokens that name a block."""
-        tokens, out = f.tokens, set()
+        tokens, out, fields = f.tokens, set(), set()
 
         def every(i, j):
             out.update(x.index for x in tokens[i:j + 1] if x.kind == 'number')
@@ -595,7 +595,12 @@ class Proofs:
                                 if n in BLOCK_PARAMETERS and 'Nat' in kinds or kinds == 'List Nat' and any(k == 'Program' for _, k in form):
                                     every(a, b)
                             break
-        return out
+                    # The parameter `slots` lists fields of a structure by position.
+                    named = [n for n, _ in form]
+                    if 'slots' in named and len(given) == len(form):
+                        a, b = given[named.index('slots')]
+                        fields.update(x.index for x in tokens[a:b + 1] if x.kind == 'number' and tokens[x.index - 1].text == '(')
+        return out - fields
 
     # Rewriting.
 

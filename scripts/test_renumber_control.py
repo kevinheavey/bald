@@ -54,6 +54,12 @@ class Numbers(unittest.TestCase):
         self.assertEqual(text, 'def a := step fn_main 2 4 1\n')
         self.assertEqual(urgent(items), [])
 
+    def test_field_positions_stay(self):
+        text, items = renumber('def fields (pc : Nat) (t : Table) (slots : List (Nat × String × Arg)) : Bool := true\n'
+                               'def a := fields 1 data_fn_main [(1,"size",.move "_3" .u64)]\n')
+        self.assertTrue(text.endswith('def a := fields 2 data_fn_main [(1,"size",.move "_4" .u64)]\n'), text)
+        self.assertEqual(urgent(items), [])
+
     def test_local_helper(self):
         """The first number is a block by the name of its parameter, and the second one a count."""
         text, items = renumber('def a :=\n  let put := fun pc name count =>\n    writes data_fn_main [(pc,name,count)]\n  put 1 "_4" 1\n')
