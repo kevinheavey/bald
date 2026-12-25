@@ -1,6 +1,6 @@
 import CacheBytes
 
-/-! **A table of fixed-size values after some of them were written anew.** The writes come in a row, and any two of them are the same or do not meet. -/
+/-! **A table of fixed-size values after some of them were written anew.** The writes come in a row, and where two of them meet, they have the same bytes. -/
 open Aeneas Aeneas.Std Result
 namespace FieldRepairs
 open CacheImage CacheFields CacheWrites CacheBytes
@@ -9,6 +9,15 @@ open CacheImage CacheFields CacheWrites CacheBytes
 abbrev Write := Nat × Bytes
 
 def Apart (a b : Write) : Prop := a.1 + a.2.length ≤ b.1 ∨ b.1 + b.2.length ≤ a.1
+
+/-- Where both write, they write the same. -/
+def Agree (a b : Write) : Prop := ∀ i, a.1 ≤ i → i < a.1 + a.2.length → b.1 ≤ i → i < b.1 + b.2.length → a.2[i - a.1]? = b.2[i - b.1]?
+
+theorem agree_of {a b : Write} (h : a = b ∨ Apart a b) : Agree a b := by
+  intro i a1 a2 b1 b2
+  rcases h with rfl | h
+  · rfl
+  · unfold Apart at h; omega
 
 /-- `d` after the writes. -/
 def written (d : Bytes) (ws : List Write) : Bytes := ws.foldl (fun d w => put d w.1 w.2) d
@@ -19,7 +28,7 @@ def Touched (ws : List Write) (i : Nat) : Prop := ∃ w ∈ ws, w.1 ≤ i ∧ i 
 /-- Writes that are inside of a file with `n` bytes, and of which no two disagree. -/
 structure Sound (ws : List Write) (n : Nat) : Prop where
   room : ∀ w ∈ ws, w.1 + w.2.length ≤ n
-  agree : ∀ a ∈ ws, ∀ b ∈ ws, a = b ∨ Apart a b
+  agree : ∀ a ∈ ws, ∀ b ∈ ws, Agree a b
 
 /-- **Each write leaves its bytes, and the rest is as before.** -/
 theorem written_sound {ws : List Write} : ∀ {d : Bytes}, Sound ws d.length → (∀ w ∈ ws, At (written d ws) w.1 w.2) ∧ Only (Touched ws) d (written d ws) := by
@@ -37,10 +46,20 @@ theorem written_sound {ws : List Write} : ∀ {d : Bytes}, Sound ws d.length →
       by_cases again : v ∈ ws
       · exact all v again
       · obtain rfl : v = w := (List.mem_cons.mp m).resolve_right again
-        refine rest.at (put_at d v.1 v.2 room) fun i lo hi ⟨u,mu,a,b⟩ => ?_
-        rcases sound.agree v List.mem_cons_self u (List.mem_cons_of_mem _ mu) with e | e
-        · exact again (e ▸ mu)
-        · unfold Apart at e; omega
+        have there := put_at d v.1 v.2 room
+        refine ⟨?_,by rw [rest.1]; exact there.2⟩
+        apply List.ext_getElem?
+        intro j
+        simp only [part,Stub.field,List.getElem?_take,List.getElem?_drop]
+        by_cases lt : j < v.2.length
+        · rw [ite_eq_left lt]
+          by_cases t : Touched ws (v.1 + j)
+          · obtain ⟨u,mu,a,b⟩ := t
+            have same := sound.agree v List.mem_cons_self u (List.mem_cons_of_mem _ mu) (v.1 + j) (by omega) (by omega) a b
+            rw [show v.1 + j - v.1 = j by omega] at same
+            rw [same,← at_get (all u mu) (by omega)]; congr 1; omega
+          · rw [rest.2 _ t]; exact at_get there lt
+        · rw [ite_eq_right lt,List.getElem?_eq_none (by omega)]
     · exact ((put_only d w.1 w.2 room).more fun i h => ⟨w,List.mem_cons_self,h⟩).trans (rest.more fun i ⟨u,m,h⟩ => ⟨u,List.mem_cons_of_mem _ m,h⟩)
 
 /-- What no write touches stays. -/
@@ -92,6 +111,29 @@ theorem table_renewed (wide : ∀ a, (enc a).length = n) {ws : List Write} {d : 
       · obtain rfl := Option.some.inj (h.symm.trans hc); exact absurd mw m
       · have := Nat.mul_le_mul_left n (show k + 1 ≤ j from lt); rw [Nat.mul_succ] at this; omega
 
+/-- **A piece of the file that had `old` has `new`**, if every write into it is a part of `new`, and each byte that is new is written. -/
+theorem piece_renewed {ws : List Write} {d old new : Bytes} {p : Nat} (sound : Sound ws d.length) (was : At d p old) (len : old.length = new.length)
+    (parts : ∀ w ∈ ws, ∀ i, w.1 ≤ i → i < w.1 + w.2.length → p ≤ i → i < p + new.length → w.2[i - w.1]? = new[i - p]?)
+    (each : ∀ j, j < new.length → old[j]? ≠ new[j]? → Touched ws (p + j)) : At (written d ws) p new := by
+  obtain ⟨all,rest⟩ := written_sound sound
+  refine ⟨?_,by rw [rest.1,← len]; exact was.2⟩
+  apply List.ext_getElem?
+  intro j
+  simp only [part,Stub.field,List.getElem?_take,List.getElem?_drop]
+  by_cases lt : j < new.length
+  · rw [ite_eq_left lt]
+    by_cases t : Touched ws (p + j)
+    · obtain ⟨w,m,a,b⟩ := t
+      have byte := parts w m (p + j) a b (by omega) (by omega)
+      rw [show p + j - p = j by omega] at byte
+      rw [← byte,← at_get (all w m) (by omega)]; congr 1; omega
+    · rw [rest.2 _ t,at_get was (by omega)]
+      by_cases e : old[j]? = new[j]?
+      · exact e
+      · exact absurd (each j lt e) t
+  · rw [ite_eq_right lt,List.getElem?_eq_none (by omega)]
+
 #print axioms written_sound
+#print axioms piece_renewed
 #print axioms table_renewed
 end FieldRepairs

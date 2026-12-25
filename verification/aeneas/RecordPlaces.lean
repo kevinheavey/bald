@@ -25,17 +25,19 @@ private theorem hash_row (v : PatchBlobView) (z : Mark) (one : 1 ≤ z.inner.val
     ∃ o, PatchBlobView.hash_field_offsets.closure.Insts.CoreOpsFunctionFnOnceTupleNonZeroU32NonZeroU32InnerUsize.call_once (v,8#usize) z = ok o ∧
       o.val = v.sechash_off.val + 8 * (z.inner.val.val - 1) := by
   obtain ⟨a,b,c,d,ea,b1,b2,c1,c2,d1,d2,dv⟩ := row v.sechash_off z one room
+  have d3 := ok_injective d2
   refine ⟨d,?_,dv⟩
   unfold PatchBlobView.hash_field_offsets.closure.Insts.CoreOpsFunctionFnOnceTupleNonZeroU32NonZeroU32InnerUsize.call_once
-  follow [↓known (get_mark z),↓known ea,↓known b1,↓known b2,↓known c1,↓known c2,d1,d2]
+  follow [↓known (get_mark z),↓known ea,↓known b1,↓known b2,↓known c1,↓known c2,d1,d2,d3]
 
 private theorem window_row (v : PatchBlobView) (z : Mark) (one : 1 ≤ z.inner.val.val) (room : v.winhash_off.val + 8 * (z.inner.val.val - 1) ≤ Std.Usize.max) :
     ∃ o, PatchBlobView.hash_field_offsets.closure_1.Insts.CoreOpsFunctionFnOnceTupleNonZeroU32NonZeroU32InnerUsize.call_once (v,8#usize) z = ok o ∧
       o.val = v.winhash_off.val + 8 * (z.inner.val.val - 1) := by
   obtain ⟨a,b,c,d,ea,b1,b2,c1,c2,d1,d2,dv⟩ := row v.winhash_off z one room
+  have d3 := ok_injective d2
   refine ⟨d,?_,dv⟩
   unfold PatchBlobView.hash_field_offsets.closure_1.Insts.CoreOpsFunctionFnOnceTupleNonZeroU32NonZeroU32InnerUsize.call_once
-  follow [↓known (get_mark z),↓known ea,↓known b1,↓known b2,↓known c1,↓known c2,d1,d2]
+  follow [↓known (get_mark z),↓known ea,↓known b1,↓known b2,↓known c1,↓known c2,d1,d2,d3]
 
 /-- The row of section `s` in a table at `base`, which has rows of eight bytes for the sections whose flags are `has`. -/
 def rowOf (has : Std.U8 → Bool) (base : Nat) (flags : Bytes) (s : Nat) : Option Nat := ((places has flags 0)[s]?.join).map fun m => base + 8 * (m - 1)
@@ -104,6 +106,7 @@ theorem symbol_place {h : bald_input_cache_types.patch_header.PatchBlobHeader} {
   have a0 := view.symbols.2
   obtain ⟨d,d1,d2,dv⟩ := Straight.plusSize v.sym_size_off c (by rw [cv,a0]; omega)
   have c2 : lift (Std.Usize.wrapping_mul (UScalar.cast .Usize (s : Std.U32)) 4#usize) = ok c := congrArg ok c2
+  have d3 := d2
   have d2 : lift (Std.Usize.wrapping_add v.sym_size_off c) = ok d := congrArg ok d2
   refine ⟨d,?_,by rw [dv,cv,a0]⟩
   have lt : decide ((UScalar.cast .Usize (s : Std.U32) : Std.Usize) < alloc.vec.Vec.len v.sym_sizes) = true := by
@@ -115,7 +118,7 @@ theorem symbol_place {h : bald_input_cache_types.patch_header.PatchBlobHeader} {
   simp only [bind_ok,bind_tc_ok,lt]
   have call : PatchBlobView.symbol_size_field_offset.closure.Insts.CoreOpsFunctionFnOnceTupleUsize.call_once (v,s) () = ok d := by
     unfold PatchBlobView.symbol_size_field_offset.closure.Insts.CoreOpsFunctionFnOnceTupleUsize.call_once
-    follow [↓known index,↓known c1,↓known c2,d1,d2]
+    follow [↓known index,↓known c1,↓known c2,d1,d2,d3]
   simp only [core.bool.Bool.then,call,bind_ok,bind_tc_ok,↓reduceIte]
 
 variable {σ : Type} [Foreign σ] [Calls σ]
