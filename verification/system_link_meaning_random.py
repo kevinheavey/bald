@@ -47,6 +47,12 @@ def gnu_fault(args, row):
     # "unexpected PLT reloc type 0x00".
     if "now" not in args and row == "differs gnu: written words":
         return True
+    # A program at a fixed address exports an indirect function at its PLT entry, but reads the function's own address from its GOT.
+    if row == "differs gnu: sections" and not {"-shared", "-pie", "-static"} & set(args):
+        return True
+    # It leaves an empty `.eh_frame` in a segment without contents.
+    if row == "unknown gnu: unmapped .eh_frame":
+        return True
     # It keeps a PLT entry that nothing uses, whose name nothing in the link defines.
     return row == "unknown gnu: nothing provides `__tls_get_addr'"
 
@@ -167,6 +173,51 @@ def distances(seed, unit, names):
     return f".section .data.far,\"awR\"\n.balign 8\n.quad {rng.getrandbits(62)}\n{words}"
 
 
+# From this seed on, files also have the kinds of sections that linkers treat in a special way.
+VARIED = 3000000
+
+
+def varied(seed, unit, names):
+    """Tables between names of the linker, initializers with priorities, sections that describe others, constants to merge, words with
+    the limits of the image, and notes outside memory."""
+    rng = random.Random(f"{seed} {unit} varied")
+    if seed < VARIED:
+        return ""
+    functions = [name for name in sorted(names) if names[name] in ("function", "comdat")]
+    # Tells the checker where a section is.
+    mark = lambda: f".quad {rng.getrandbits(62)}\n"
+    out = []
+    if rng.random() < 0.5:
+        table = rng.choice(["probes", "hooks"])
+        out.append(f".section {table},\"aw{rng.choice(['', '', 'R'])}\",@progbits\n.balign 8\n{mark()}" + f".quad run{unit}\n"*rng.randint(0, 2))
+    if rng.random() < 0.5:
+        table, look = rng.choice(["probes", "hooks"]), rng.choice([".weak", ".hidden", ".weak"])
+        out.append(f"{look} __start_{table}, __stop_{table}\n.section .data.ends,\"awR\"\n.balign 8\n{mark()}.quad __start_{table}, __stop_{table}")
+    for _ in range(rng.choice([0, 0, 1, 2])):
+        kind, order = rng.choice(["init_array", "fini_array"]), rng.choice(["", ".5", ".00100", ".65535"])
+        # The checker can only tell entries apart that differ.
+        name = f"at{unit}_{len(out)}"
+        out.append(f".text\n{name}: ret\n.section .{kind}{order},\"aw\",@{kind}\n.balign 8\n.quad {name}")
+    if rng.random() < 0.3:
+        out.append(f".section .text.own{unit},\"ax\",@progbits\nown{unit}: ret\n.section __patchable,\"awo\",@progbits,.text.own{unit}\n.balign 8\n"
+                   f".quad own{unit}\n.section .data.rel,\"aw\"\n.balign 8\n" + f".quad own{unit}\n"*rng.randint(0, 1))
+    if rng.random() < 0.4:
+        out.append(f".section .rodata.cst8,\"aM\",@progbits,8\n.balign 8\n.Lc{unit}: .quad {rng.randint(1, 3)}, {rng.randint(1, 3)}\n"
+                   f".section .data.rel,\"aw\"\n.balign 8\n.quad .Lc{unit}+{rng.choice([0, 8])}")
+    if rng.random() < 0.4:
+        word = rng.choice(["one", "tone", "stone", "two"])
+        out.append(f".section .rodata.str1.1,\"aMS\",@progbits,1\n.Ls{unit}: .string \"{word}\"\n.section .data.rel,\"aw\"\n.balign 8\n"
+                   f".quad .Ls{unit}+{rng.randint(0, 2)}")
+    if rng.random() < 0.4:
+        limit = rng.choice(["_end", "end", "_edata", "edata", "__bss_start", "etext", "_etext", "__ehdr_start", "__executable_start", "__etext",
+                            "__init_array_start", "__init_array_end", "__fini_array_end", "_GLOBAL_OFFSET_TABLE_", "_DYNAMIC", "__dso_handle"])
+        out.append(f".{rng.choice(['weak', 'weak', 'hidden'])} {limit}\n.section .data.limit,\"awR\"\n.balign 8\n{mark()}.quad {limit}")
+    if functions and rng.random() < 0.3:
+        out.append(f".section .note.stapsdt,\"\",@note\n.long 8,8,3\n.asciz \"stapsdt\"\n.quad {rng.choice(functions)}")
+    rng.shuffle(out)
+    return "\n".join(out)+"\n"
+
+
 def scenario(seed, folder, indirect=False):
     """The arguments for one random link, perhaps with indirect functions."""
     rng = random.Random(seed)
@@ -184,7 +235,7 @@ def scenario(seed, folder, indirect=False):
         return f"u{unit}.o"
 
     def made():
-        return compile_(unwinding(seed, len(units), module(rng, len(units), names))+distances(seed, len(units), names))
+        return compile_(unwinding(seed, len(units), module(rng, len(units), names))+distances(seed, len(units), names)+varied(seed, len(units), names))
 
     inputs = [made() for _ in range(rng.randint(1, 2))]
     for i in range(rng.randint(0, 2)):
@@ -262,6 +313,8 @@ def check(job):
         rows = [] if p.returncode == 3 else p.stdout.splitlines()
         if p.returncode == 3:
             accepted, files = ["outside"], []
+        # Such a file is right, but the proof about the short description does not cover it.
+        rows = [re.sub("^differs (\\w+): unusual .*", r"means \1", row) for row in rows]
         if any(gnu_fault(args, row) for row in rows):
             rows = [row for row in rows if not gnu_fault(args, row)]
             files.remove("gnu")
