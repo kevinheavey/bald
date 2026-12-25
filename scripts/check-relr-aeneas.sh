@@ -315,7 +315,7 @@ fn classify(symbol: &ImportSymbol, i: usize, first: Option<u32>, hashed: Option<
 RS
     sed -n '/^        let canonical = symbol.value/,/^        hashed.get_or_insert(i);/p' "$dynsym" |
         sed 's/string(names, symbol.name)/withdrawn/
-            s/unimported.iter().any(|goes| goes == name)/name/
+            s/goes.contains(name)/name/
             s/gone.push(\(.*\))/return Ok(Import::Gone(\1))/
             s/stay.push(\(.*\))/return Ok(Import::Stay(\1))/
             /^            continue;$/d
@@ -348,8 +348,8 @@ RS
     # A resized definition retains its old source position.
     echo 'fn keep_export(unexported: bool, retired: bool, defined: Option<()>, adding: bool, unused: bool) -> bool {'
     sed -n '/^pub fn rewrite(/,$p' "$dynsym" |
-        sed -n '/^        if exports.unexported.iter()/,/^        entries.push(Entry { numbered: None, old: Some(i), symbol, hash: stored });/p' |
-        sed 's/exports.unexported.iter().any(|goes| goes == name)/unexported/
+        sed -n '/^        if unexported.contains(name)/,/^        entries.push(Entry { numbered: None, old: Some(i), symbol, hash: stored });/p' |
+        sed 's/unexported.contains(name)/unexported/
             s/exports.retired.contains(name)/retired/
             s/defined.get(name)/defined/
             s/exports.added.is_some()/adding/
