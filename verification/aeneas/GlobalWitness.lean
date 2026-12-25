@@ -145,6 +145,18 @@ theorem bound : Bound demand [object] files match_ binding options decoded.1 dec
   undefined _ g mem weak := by
     simp only [binding,List.mem_cons,List.not_mem_nil,or_false] at mem
     rcases mem with rfl | rfl <;> rcases weak with h | h <;> cases h
+  own n is t win := by
+    refine .inr fun p mem at_ => ?_
+    obtain ⟨g,here,def_,x,named_,rfl⟩ := is
+    simp only [binding,List.mem_cons,List.not_mem_nil,or_false] at here
+    rcases here with rfl | rfl
+    · cases def_
+    · obtain rfl := named named_
+      rw [show (letters ending.bytes).val.map (·.val) = ending.bytes by decide +kernel,end_wins] at win
+      cases win
+      have := List.mem_map_of_mem (f := fun p : Part => p.block.id) mem
+      rw [parts,at_] at this
+      simp at this
   groups f sec _ _ := by rw [keeps]; simp [binding]
 
 theorem interned : GlobalStage.Interned demand [object] files match_ binding where
