@@ -573,6 +573,7 @@ The suite replaced 379 Kani harnesses:
   - [LayoutSeats](../verification/aeneas/LayoutSeats.lean): the sections of `GotSizes`, `PltSizes` and `CopyPlaces` are what the claim about the layout asks for these tables.
     [DynTables](../verification/aeneas/DynTables.lean): `configure_symbol_tables`, `configure_version_sections` and `configure_dynamic_relocations` give their tables such sections on x86-64,
     with the size that the number of symbols, versions and relocations needs. It leaves out Android's packed relocations.
+    `configure_interpreter` and `configure_dynamic_table` do the same for `.interp` and `.dynamic`.
 
   [AllPaths](../verification/aeneas/AllPaths.lean) has `Every` and the tactic `every_path` for functions with many ends, without a translation.
   [MapLooks](../verification/aeneas/MapLooks.lean) says what a hash map holds after an insertion or a removal.

@@ -13,7 +13,7 @@ use bald_layout_dyn_inputs::relocations::DynamicRelocCounts;
 use bald_layout_dyn_options::DynamicOutputOptions;
 use bald_layout_dyn_plt::{PltProtection, configure_plt_relocations};
 use bald_layout_merge_types::OutputSectionId;
-use bald_layout_placement::{elf_class, sym_size};
+use bald_layout_placement::sym_size;
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::{DynInfo, DynamicLayout, DynamicMetadata};
 use bald_resolve_types::Resolution;
@@ -72,7 +72,6 @@ pub fn configure_dynamic_sections(
         bald_layout_dyn_strings::strings::allocate_load_bias(&mut metadata)?;
     }
     let nsym = metadata.dynsym_len() as u64;
-    let class = elf_class(opts.arch);
     // A shared library gets no generated interpreter: GNU ld and LLD ignore
     // `--dynamic-linker` there (GNU ld PR 16710), and a library that also
     // runs as a program (libc.so.6) brings its own `.interp` input.
@@ -218,7 +217,7 @@ pub fn configure_dynamic_sections(
         relacount,
         (dt_flags, policy.legacy_rpath),
         dt_flags_1,
-        class,
+        opts.arch,
         opts.shared,
         policy.rodynamic,
         policy.spare_dynamic_tags

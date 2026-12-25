@@ -9708,7 +9708,6 @@ dependencies = [
 name = "bald-layout-dyn-init"
 version = "20.0.0"
 dependencies = [
- "bald-elf-abi",
  "bald-elf-types",
  "bald-got-key",
  "bald-got-types",

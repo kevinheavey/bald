@@ -2435,9 +2435,9 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
 - [LayoutEdges](../verification/aeneas/LayoutEdges.lean), from the theorems of 85b: `_etext`, `_edata`, `__bss_start` and `_end` are on the right side of every output section of an ordinary image. For a `.bss` that the file stores it only gives `_end`, as `__bss_start` lies before it.
 
 - [LayoutSeats](../verification/aeneas/LayoutSeats.lean), from the theorems of 123: `.got`, `.rela.plt`, `.plt`, `.plt.sec`, `.got.plt`, `.iplt`, `.igot` and `.rela.iplt` are rooms as the claim asks for these tables, if no
-  input has a section of the same name (`Makes.seats`). [DynTables](../verification/aeneas/DynTables.lean): so are `.dynsym`, `.dynstr`, `.hash`, `.gnu.hash`, the three version tables, `.rela.dyn` and `.relr.dyn`. Copies lie in rooms of the right kind, behind the inputs and apart from each other (`copies`).
+  input has a section of the same name (`Makes.seats`). [DynTables](../verification/aeneas/DynTables.lean): so are `.dynsym`, `.dynstr`, `.hash`, `.gnu.hash`, the three version tables, `.rela.dyn`, `.relr.dyn`, `.interp` and `.dynamic`. Copies lie in rooms of the right kind, behind the inputs and apart from each other (`copies`).
 
-Their hypotheses name what is still to be joined: `.dynamic`, `.interp`, the notes and the unwind tables, the sections as `arrange` leaves them, and an image without large data.
+Their hypotheses name what is still to be joined: the notes and the unwind tables, the sections as `arrange` leaves them, and an image without large data.
 
 **In progress** (branch `claude/stream-125-on85`, on top of stream 85's branch, to land after it):
 - [LayoutOrdinary](../verification/aeneas/LayoutOrdinary.lean)`.claimed`: for an ordinary GNU link, what `bald_layout_default_order::arrange` and `bald_layout_default_addresses::assign` make of its sections, with the headers of
@@ -2458,7 +2458,7 @@ Their hypotheses name what is still to be joined: `.dynamic`, `.interp`, the not
 
 **Next**
 - The rest of `Passed`: that the special headers are for the sections that the claim names (`Leads`).
-- The rooms of `.dynamic`, `.interp`, the notes and the unwind tables, `.plt` with a TLS descriptor (`bald-tlsdesc` changes it later), and that the steps between the binners and `arrange` only add to a section (`BinRooms.Later`).
+- The rooms of the notes and the unwind tables, `.plt` with a TLS descriptor (`bald-tlsdesc` changes it later), and that the steps between the binners and `arrange` only add to a section (`BinRooms.Later`).
 - The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It also translates `build_load_segments` of
   `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start`, since the pin of 25 December. It rejects `prepare` of `bald-layout-assign-sections` (types without
   `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign` (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of

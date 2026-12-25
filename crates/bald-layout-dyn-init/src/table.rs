@@ -15,7 +15,7 @@ pub fn configure_dynamic_table(
     relacount: u64,
     flags: (u64, bool),
     dt_flags_1: u64,
-    class: bald_elf_abi::layout::ElfClass,
+    arch: bald_elf_types::Arch,
     shared: bool,
     rodynamic: bool,
     spare_dynamic_tags: u64,
@@ -62,7 +62,7 @@ pub fn configure_dynamic_table(
     let dynamic = outsecs.get_payload_sec(b".dynamic", flags, SHT_DYNAMIC);
     let section = &mut outsecs.secs[dynamic];
     section.flags |= flags;
-    let payload_alignment = class.word_size();
+    let payload_alignment = arch.word_size();
     section.size = dyn_count * payload_alignment * 2;
     section.set_generated_alignment(payload_alignment);
     (dynamic, dyn_count)
