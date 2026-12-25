@@ -104,7 +104,7 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
         (&dynamic.args.exclude_libs, dynamic.exports.len()),
         (&state.script.input_format_events, &common.information.output_format),
         (state.optimization.args.oformat.is_some(), state.optimization.args.oformat_explicit),
-        (common.args.no_warnings, diagnostics.recovering_errors(), diagnostics.silenced()),
+        (common.args.no_warnings, diagnostics.recovering_errors(), diagnostics.silenced(), diagnostics.demangles()),
         (dynamic.version_text.len(), &common.args.aux_files, common.aux_hash),
         (&dynamic.args.defsyms, &dynamic.args.defsym_aliases, &dynamic.defsym_exprs, dynamic.defsym_order.len()),
         (&dynamic.args.extraction_definitions, dynamic.cli_script_order.as_ref().map(|order| order.events.len())),
@@ -216,7 +216,7 @@ fn both_routes_read_every_word_alike() {
                     &["first.o", word],
                 ] {
                     // `front` does not know -g, which does nothing.
-                    let general = [&["-g"], line].concat();
+                    let general = [&["-qmagic"], line].concat();
                     if outcome(line) != outcome(&general) {
                         differ.insert(format!("{line:?}"));
                     }
@@ -246,7 +246,7 @@ fn both_routes_read_every_keyword_and_target_alike() {
         for word in words.split(' ').filter(|word| !word.is_empty()) {
             for before in ["elf32ppc", "aarch64elf", "unknown"] {
                 let line = ["-m", before, "a.o", option, word, "-z", "norelro"];
-                let general = [&["-g"], &line[..]].concat();
+                let general = [&["-qmagic"], &line[..]].concat();
                 assert_eq!(outcome(&line), outcome(&general), "{line:?}");
             }
         }
@@ -256,7 +256,7 @@ fn both_routes_read_every_keyword_and_target_alike() {
 #[test]
 fn both_routes_read_every_choice_alike() {
     let options = "sort-common icf hash-style orphan-handling unresolved-symbols build-id compress-debug-sections pack-dyn-relocs \
-        image-base Ttext-segment Ttext Tdata Tbss architecture";
+        image-base Ttext-segment Ttext Tdata Tbss architecture gpsize hash-size max-cache-size flto-partition demangle";
     let values = "ascending descending none safe all sysv gnu both place warn error discard ignore-all report-all ignore-in-object-files \
         ignore-in-shared-libs sha1 tree md5 fast sha256 0x12 0x12-aB:3f 0x-12: 0x1-234 0x123 0x- 0xgg 0X12 zlib zlib-gabi zlib-gnu zstd relr android android+relr \
         None GNU Place ZLIB 0x400000 0X10 4096 0 00 +1 -1 ff 0x 0xg 10000000000000000 ffffffffffffffff unknown";
@@ -266,7 +266,7 @@ fn both_routes_read_every_choice_alike() {
             let two = format!("--{option}");
             let lines = joined.iter().map(|word| vec!["-z", "defs", word, "a.o", "b.o"]);
             for line in lines.chain([vec!["-z", "defs", &two, value, "a.o"], vec!["a.o", &two]]) {
-                let general = [&["-g"], &line[..]].concat();
+                let general = [&["-qmagic"], &line[..]].concat();
                 assert_eq!(outcome(&line), outcome(&general), "{line:?}");
             }
         }
@@ -332,7 +332,7 @@ fn both_routes_read_warnings_and_exports_alike() {
         for second in &words {
             for next in ["listed", "names"] {
                 let line = [first, second.as_str(), next, "a.o"];
-                let general = [&["-g"], &line[..]].concat();
+                let general = [&["-qmagic"], &line[..]].concat();
                 assert_eq!(outcome(&line), outcome(&general), "{line:?}");
             }
         }
@@ -349,7 +349,7 @@ fn a_compiler_needs_no_other_handler() {
     ]
     .concat();
     assert_eq!(front(&words, &mut ParseState::default()), words.len());
-    assert_eq!(front(&["-g", "main.o"], &mut ParseState::default()), 0);
+    assert_eq!(front(&["-qmagic", "main.o"], &mut ParseState::default()), 0);
 }
 
 /// GCC names a new resolution file in every link, which is no reason to link
@@ -404,7 +404,8 @@ fn both_routes_read_every_hint_alike() {
         --enable-linker-version --copy-dt-needed-entries --error-execstack --error-rwx-segments --cref --execute-only \
         --apply-dynamic-relocs --print-gc-sections --no-threads --threads=3 --threads --no-color-diagnostics \
         --color-diagnostics --color-diagnostics=always --force-exe-suffix --gc-keep-exported --no-omagic --no-nmagic \
-        -t --trace -cref --trace-symbol=x -trace-symbol=y -yz --print-memory-usage -n -N -Ttext=1000 -Ttext=0X20 -Tdata=0x3000 -Tbss=5 -Tbss=0x -Tdata=bad --Ttext=1 \
+        -g --demangle --demangle=none --demangle=rust --demangle=bad --gpsize=8 --gpsize=x -G8 --hash-size=0 --hash-size=0x10 --hash-size=x \
+        --max-cache-size=5 --max-cache-size=1K --flto-partition=one -flto-partition=one -t --trace -cref --trace-symbol=x -trace-symbol=y -yz --print-memory-usage -n -N -Ttext=1000 -Ttext=0X20 -Tdata=0x3000 -Tbss=5 -Tbss=0x -Tdata=bad --Ttext=1 \
         -v -V --incremental --no-incremental --sort-common --sort_common --sort-common=ascending -sort-common \
         --package-metadata --package-metadata={} --package-metadata=bad --package-metadata= -package-metadata=[] -package-metadata -w \
         --fatal-warnings \
@@ -413,7 +414,7 @@ fn both_routes_read_every_hint_alike() {
     for first in &words {
         for second in &words {
             let line = ["a.o", first, "b.o", second, "libc.so"];
-            let general = [&["-g"], &line[..]].concat();
+            let general = [&["-qmagic"], &line[..]].concat();
             assert_eq!(outcome(&line), outcome(&general), "{line:?}");
         }
     }
@@ -449,13 +450,16 @@ fn both_routes_read_joined_letters_alike() {
         "=now",
     ] {
         words.extend(
-            ["e", "u", "m", "o", "h", "f", "P", "b", "F", "z", "y", "R"].map(|letter| format!("-{letter}{value}")),
+            ["e", "u", "m", "o", "h", "f", "P", "b", "F", "z", "y", "R", "G"].map(|letter| format!("-{letter}{value}")),
         );
     }
     let mut differ = Vec::new();
     for word in &words {
-        for line in [&["b.o", word.as_str(), "a.o"][..], &["b.o", word]] {
-            let general = [&["-g"], line].concat();
+        let value = &word[2..];
+        for line in
+            [&["b.o", word.as_str(), "a.o"][..], &["b.o", word], &["b.o", "-G", value, "a.o"], &["b.o", "-y", value]]
+        {
+            let general = [&["-qmagic"], line].concat();
             if outcome(line) != outcome(&general) {
                 differ.push(line.join(" "));
             }
@@ -480,7 +484,7 @@ fn both_routes_read_text_relocations_alike() {
         for second in words {
             for third in words {
                 let line = [first, second, third, &["a.o"]].concat();
-                let general = [&["-g"], &line[..]].concat();
+                let general = [&["-qmagic"], &line[..]].concat();
                 assert_eq!(outcome(&line), outcome(&general), "{line:?}");
             }
         }
@@ -498,7 +502,7 @@ fn both_routes_read_one_dash_alike() {
             let word = format!("{word}{value}");
             for next in ["a.o", "place", "a=1", "0x10000", "-shared"] {
                 let line = ["--push-state", "--start-group", "b.o", word.as_str(), next, "c.o"];
-                let general = [&["-g"], &line[..]].concat();
+                let general = [&["-qmagic"], &line[..]].concat();
                 assert_eq!(outcome(&line), outcome(&general), "{line:?}");
             }
         }
@@ -523,13 +527,13 @@ fn both_routes_read_files_and_directories_after_r_alike() {
     for first in &options {
         for second in &options {
             let line: Vec<_> = first.iter().chain(second).map(String::as_str).chain(["a.o"]).collect();
-            let general = [&["-g"], &line[..]].concat();
+            let general = [&["-qmagic"], &line[..]].concat();
             assert_eq!(outcome(&line), outcome(&general), "{line:?}");
         }
     }
     // The first `-R` is a value.
     for value in [&["-o", "-R", &paths[0], "a.o"][..], &["-o", "-R", "-R", &paths[0], "a.o"]] {
-        assert_eq!(outcome(value), outcome(&[&["-g"], value].concat()));
+        assert_eq!(outcome(value), outcome(&[&["-qmagic"], value].concat()));
     }
     let read = outcome(&["-R", &paths[0], "a.o"]);
     assert_ne!(read, outcome(&["-R", &paths[1], "a.o"]));

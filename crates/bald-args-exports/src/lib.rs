@@ -55,7 +55,7 @@ pub struct Reports {
     pub cross_reference: Option<bool>,
     pub text_relocations: Option<bool>,
     pub backward_references: Option<bool>,
-    pub mangled_names: bool,
+    pub mangled_names: Option<bool>,
     /// Options that Bald only mentions.
     pub traditional_format: bool,
     pub section_align: bool,

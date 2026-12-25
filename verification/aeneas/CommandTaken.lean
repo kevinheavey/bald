@@ -98,8 +98,9 @@ theorem no_asker {n v : Str} (h : (!askers.any (n = lit ·)) = true) (i : bald_a
     str_lit (w := "--export-dynamic-symbol-list") (by decide +kernel),
     str_lit (w := "--export-dynamic-symbol") (by decide +kernel),str_lit (w := "--exclude-libs") (by decide +kernel),
     str_lit (w := "--format") (by decide +kernel),str_lit (w := "--oformat") (by decide +kernel),
-    str_lit (w := "--defsym") (by decide +kernel),h.1,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2.1,h.2.2.2.2.2.1,h.2.2.2.2.2.2.1,
-    h.2.2.2.2.2.2.2,decide_false,Bool.false_eq_true,↓reduceIte]
+    str_lit (w := "--defsym") (by decide +kernel),str_lit (w := "--gpsize") (by decide +kernel),
+    str_lit (w := "--max-cache-size") (by decide +kernel),str_lit (w := "--hash-size") (by decide +kernel),
+    str_lit (w := "--flto-partition") (by decide +kernel),h.1,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2.1,h.2.2.2.2.2.1,h.2.2.2.2.2.2.1,h.2.2.2.2.2.2.2.1,h.2.2.2.2.2.2.2.2.1,h.2.2.2.2.2.2.2.2.2.1,h.2.2.2.2.2.2.2.2.2.2.1,h.2.2.2.2.2.2.2.2.2.2.2,decide_false,Bool.false_eq_true,↓reduceIte]
 
 theorem ask_none {a : Str} (q : calm a = true) (next : Option Str) (b : Bald σ) :
     ask a next b.input b.common b.layout b.link b.dynamic b.optimization =
@@ -141,7 +142,7 @@ theorem unknown {n v : Str} (h : (!choices.any (n = lit ·.1) && !bases.any (n =
   have note : n ≠ str "--package-metadata" := by
     rw [str_lit (by decide +kernel)]
     simp only [choices,List.any_cons,List.any_nil,Bool.or_eq_false_iff,decide_eq_false_iff_not] at h
-    exact h.2.2.2.2.2.2.2.2.1
+    exact h.2.2.2.2.2.2.2.2.2.1
   simp only [bald_args_tables.choice.set,core.str.traits.PartialEqStr.eq,toStr_str,build,note,decide_false,Bool.false_eq_true,
     parse_choice,far,↓reduceIte,none_,Option.bind_none,bind_ok]
 
@@ -160,15 +161,17 @@ theorem choose_none {a : Str} (q : quiet a = true) (next : Option Str) (b : Bald
     · simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--sort-common") (by decide +kernel),h3]
     by_cases h4 : a = lit "--package-metadata"
     · simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--package-metadata") (by decide +kernel),h4]
+    by_cases h5 : a = lit "--demangle"
+    · simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--demangle") (by decide +kernel),h5]
     simp only [Bool.and_eq_true] at q
     obtain ⟨q,far⟩ := q
     have q : (!choices.any (a = lit ·.1) && !bases.any (a = lit ·)) = true := by
       refine Bool.and_eq_true_iff.mpr ⟨?_,far⟩
       simp only [separate,choices,List.any_cons,List.any_nil,Bool.not_eq_true',Bool.or_eq_false_iff,decide_eq_false_iff_not] at q ⊢
-      exact ⟨h2,q.1,q.2.1,q.2.2.1,h1,q.2.2.2.1,q.2.2.2.2.1,h3,h4,trivial⟩
+      exact ⟨h2,q.1,q.2.1,q.2.2.1,h1,q.2.2.2.1,q.2.2.2.2.1,h5,h3,h4,trivial⟩
     simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--build-id") (by decide +kernel),
       str_lit (w := "--icf") (by decide +kernel),str_lit (w := "--sort-common") (by decide +kernel),
-      str_lit (w := "--package-metadata") (by decide +kernel),h1,h2,h3,h4,unknown q]
+      str_lit (w := "--package-metadata") (by decide +kernel),str_lit (w := "--demangle") (by decide +kernel),h1,h2,h3,h4,h5,unknown q]
 
 theorem none_taken : ((0#usize : Std.Usize) > 0#usize) = False := by simp
 
@@ -1562,14 +1565,14 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
       ((based_gnu named from_.more.flavor read' is).symm.trans said)
     obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_succ _)))
     have facts : ∀ w ∈ bases, early (lit w) = true ∧ lit w ≠ lit "--build-id" ∧
-        lit w ≠ lit "--icf" ∧ lit w ≠ lit "--sort-common" ∧ lit w ≠ lit "--package-metadata" ∧ w.toByteArray.size ≤ 64 := by decide +kernel
-    obtain ⟨first,n1,n2,n3,n4,small⟩ := facts w named
+        lit w ≠ lit "--icf" ∧ lit w ≠ lit "--sort-common" ∧ lit w ≠ lit "--package-metadata" ∧ lit w ≠ lit "--demangle" ∧ w.toByteArray.size ≤ 64 := by decide +kernel
+    obtain ⟨first,n1,n2,n3,n4,n5,small⟩ := facts w named
     rw [known small text]
     refine ⟨b',reads_two (word_choice first ?_ (by simp)) run,rest⟩
     unfold choose
     simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--build-id") (by decide +kernel),
       str_lit (w := "--icf") (by decide +kernel),str_lit (w := "--sort-common") (by decide +kernel),
-      str_lit (w := "--package-metadata") (by decide +kernel),n1,n2,n3,n4,chosen made]
+      str_lit (w := "--package-metadata") (by decide +kernel),str_lit (w := "--demangle") (by decide +kernel),n1,n2,n3,n4,n5,chosen made]
   | @divided w x c _ _ look apart_ _ ih =>
     rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
     obtain ⟨n,read⟩ := read_choice look
@@ -1578,14 +1581,14 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨input,common,layout,link,made,same,room⟩ := set_choice c (noted_carries h n) want
     obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_succ _)))
     have facts : ∀ w ∈ separate, early (lit w) = true ∧ lit w ≠ lit "--build-id" ∧
-        lit w ≠ lit "--icf" ∧ lit w ≠ lit "--sort-common" ∧ lit w ≠ lit "--package-metadata" ∧ w.toByteArray.size ≤ 64 := by decide +kernel
-    obtain ⟨first,n1,n2,n3,n4,small⟩ := facts w apart_
+        lit w ≠ lit "--icf" ∧ lit w ≠ lit "--sort-common" ∧ lit w ≠ lit "--package-metadata" ∧ lit w ≠ lit "--demangle" ∧ w.toByteArray.size ≤ 64 := by decide +kernel
+    obtain ⟨first,n1,n2,n3,n4,n5,small⟩ := facts w apart_
     rw [known small text]
     refine ⟨b',reads_two (word_choice first ?_ (by simp)) run,rest⟩
     unfold choose
     simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--build-id") (by decide +kernel),
       str_lit (w := "--icf") (by decide +kernel),str_lit (w := "--sort-common") (by decide +kernel),
-      str_lit (w := "--package-metadata") (by decide +kernel),n1,n2,n3,n4,chosen_value look value made]
+      str_lit (w := "--package-metadata") (by decide +kernel),str_lit (w := "--demangle") (by decide +kernel),n1,n2,n3,n4,n5,chosen_value look value made]
   | @apart w o x _ _ look f known_ _ ih =>
     rintro _ s t b (_ | ⟨text,texts⟩) e h r
     obtain ⟨n,read⟩ := read_named (lookup_mem look)

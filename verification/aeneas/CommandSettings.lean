@@ -187,7 +187,7 @@ def chose : Choice → State → LinkObjects.ResultOf State
   | .Compression .Zstd, _ => invalid "zstd"
   | .Packing on, s => pure (s.output' ({· with packRelative := on}))
   | .Commons .None, _ => invalid "no word asks for this"
-  | .Commons _, s => pure s
+  | .Commons _, s | .Mangled _, s => pure s
   | .Base address, s => pure (s.loading ({· with base := some address.val}))
   | .Text address, s => pure (s.loading fun l => {l with starts := (".text",address.val)::l.starts})
   | .Data address, s => pure (s.loading fun l => {l with starts := (".data",address.val)::l.starts})
@@ -203,7 +203,7 @@ theorem read_choice {w x : String} {c} (h : choice w x = some c) :
   replace option := lookup_mem option
   replace value := lookup_mem value
   simp only [choices,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at option
-  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := option <;>
+  obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := option <;>
     simp only [List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at value
   · obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := value
     · equal "icf=none", "icf", "none"
@@ -237,6 +237,14 @@ theorem read_choice {w x : String} {c} (h : choice w x = some c) :
   · obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := value
     · equal "pack-dyn-relocs=none", "pack-dyn-relocs", "none"
     · equal "pack-dyn-relocs=relr", "pack-dyn-relocs", "relr"
+  · obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := value
+    · equal "demangle=none", "demangle", "none"
+    · equal "demangle=auto", "demangle", "auto"
+    · equal "demangle=gnu-v3", "demangle", "gnu-v3"
+    · equal "demangle=java", "demangle", "java"
+    · equal "demangle=gnat", "demangle", "gnat"
+    · equal "demangle=dlang", "demangle", "dlang"
+    · equal "demangle=rust", "demangle", "rust"
   · obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := value
     · equal "sort-common=descending", "sort-common", "descending"
     · equal "sort-common=ascending", "sort-common", "ascending"

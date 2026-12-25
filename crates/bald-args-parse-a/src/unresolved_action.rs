@@ -160,9 +160,9 @@ pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> an
     if state.common.args.fatal_warnings {
         diagnostics.begin_fatal_warnings();
     }
-    if asked.mangled_names {
-        diagnostics.set_demangle(false);
-        state.macho.demangle = false;
+    if let Some(mangled) = asked.mangled_names {
+        diagnostics.set_demangle(!mangled);
+        state.macho.demangle = !mangled;
     }
     if let Some(on) = asked.backward_references {
         diagnostics.set_warn_backrefs(on);

@@ -217,12 +217,15 @@ theorem read_double {s : State} {d w : String} (row : dashes.lookup d = some w) 
       cases (no _ m).symm.trans (more rfl)
     | cons x raw =>
       simp only [aliases,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at m
-      obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := m
+      obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := m
       · exact (read_short_valued (n := "format") x raw (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
           (by decide +kernel) (by decide +kernel) rfl).trans (read_valued (n := "format") x raw (by decide +kernel) (by decide +kernel)
             (by decide +kernel) (by decide +kernel) rfl).symm
       · exact (read_short_valued (n := "filter") x raw (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
           (by decide +kernel) (by decide +kernel) rfl).trans (read_valued (n := "filter") x raw (by decide +kernel) (by decide +kernel)
+            (by decide +kernel) (by decide +kernel) rfl).symm
+      · exact (read_short_valued (n := "gpsize") x raw (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+          (by decide +kernel) (by decide +kernel) rfl).trans (read_valued (n := "gpsize") x raw (by decide +kernel) (by decide +kernel)
             (by decide +kernel) (by decide +kernel) rfl).symm
   obtain ⟨n,k,e⟩ := List.mem_map.mp m
   cases e
