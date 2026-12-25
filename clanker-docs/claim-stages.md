@@ -651,7 +651,7 @@ change what a linker may choose anyway.
 
 What the version script and the dynamic lists say about a name has a claim of its own, `PatternClaim`: it needs the reader of these scripts and the matching of patterns, and nothing else does.
 
-The first claim is proved for the commands whose words stream 90 covers, without `-n`, `-N`, `-Ttext`, `-Tdata` and `-Tbss` (`Paged`), for which the Lean linker uses a script: [CommandAsked](../verification/aeneas/CommandAsked.lean) has the function and the theorem. Both take a driver, whose search for libraries and reader of scripts keep `CommandClaim.Driver`. Nobody has
+The first claim is proved (`CommandComplete.settings_claim`) for commands without `-n`, `-N`, `-Ttext`, `-Tdata` and `-Tbss` (`Paged`), for which the Lean linker uses a script, and without `--defsym` of another name and zstd (`Simple`): [CommandAsked](../verification/aeneas/CommandAsked.lean) has the function. Both take a driver, whose search for libraries and reader of scripts keep `CommandClaim.Driver`. Nobody has
 proved that Bald's do. It is about the state of
 the parser when it has read the last word. [CommandHanded](../verification/aeneas/CommandHanded.lean) follows it into `LinkArgs`, which the later stages read: `told` reads them as the
 test below does, and `told_agrees` says the same about `told`. [CommandFinish](../verification/aeneas/CommandFinish.lean) proves the last two steps of

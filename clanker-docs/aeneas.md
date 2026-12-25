@@ -3750,15 +3750,24 @@ do for a covered line.
   (`BaldStage.Sized`): paths have at most 4096 bytes, and each file and the command fit into memory. That the machine is x86-64 follows from the link of the
   reference (`Equivalence.native`). The reference puts
   the objects between `--start-lib` and `--end-lib` into an archive before it edits them (`StaticLink.gathered`), so a command that
-  it links has the tree of inputs that the claim needs ([CommandGathered](../verification/aeneas/CommandGathered.lean)). `whole` gives the claim itself once `Handled` holds for every command that both linkers know.
+  it links has the tree of inputs that the claim needs ([CommandGathered](../verification/aeneas/CommandGathered.lean)). `whole` gives the claim itself once `Handled` holds for every command that both linkers know, which `CommandComplete` proves.
   All of this is about a driver that keeps `Driver`: the parser's first state, the search for libraries and the reader of scripts. [CommandDriver](../verification/aeneas/CommandDriver.lean)
   shows that there is one (`driver_possible`). That Bald's own search and reader keep it is assumed. Until 2026-12-25 nothing could keep it, because it promised a search
   for files larger than the address space, and the theorems said nothing.
 - [CommandAsked](../verification/aeneas/CommandAsked.lean): the same for the options of every kind of x86-64 output. `asked` turns the state of the
   parser into the [settings](claim-stages.md#arguments) of the claim for system links, and `options_claim` shows that they are those of the Lean linker for all
-  commands of `Handled` and a `Driver`. `options_whole` gives `Settings.Claim`. [CommandWitness](../verification/aeneas/CommandWitness.lean) has a command for which all hypotheses hold. `agrees` goes from the relation `Carries` to the 43 conditions, and
+  commands of `Handled` and a `Driver`. `options_whole` gives `Settings.Claim` if `Handled` holds for all of them. [CommandWitness](../verification/aeneas/CommandWitness.lean) has a command for which all hypotheses hold. `agrees` goes from the relation `Carries` to the 43 conditions, and
   `settings_made` says what options the reference makes of a job. This is about the parser's state. The `LinkArgs` that `ElfBuildStates` makes of it
   are only tested, by `argument_stage.py`, apart from the fields in `BaldStageCommand.builds`.
+- [CommandComplete](../verification/aeneas/CommandComplete.lean): `arguments_claim` is **`ArgumentsClaim` for the parser, without the condition `Handled`**.
+  `complete` shows that every word which the reference reads is in Bald's tables, unless its option is in `unshared`, defines a name as another one, or asks for zstd
+  (the static stages refuse the last two). It goes through the 1000 or so names of options once, as tables that Lean's kernel evaluates
+  ([CommandRows](../verification/aeneas/CommandRows.lean)), and once by cases for their values ([CommandFits](../verification/aeneas/CommandFits.lean)).
+  An option that is noted in `Job.given` stays there ([CommandGrows](../verification/aeneas/CommandGrows.lean)), so what the claim says about the end of the line holds after each word.
+  GNU ld fails for `--fatal-warnings -soname a -soname= --no-fatal-warnings`, because the empty name counts when it is read. Bald only warns, since it
+  goes by the end of the line, as both do for ignored `-z` words.
+  A new option in the reference fails here until Bald's tables or `unshared` have it. `settings_claim` says the same for the options of all kinds of output,
+  where `Paged` and `Simple` name the commands that are left out.
 - `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld.
   `bald_library_script::gather` calls it for a script and the files of each `INCLUDE`, and `parse_with_memory_and_dirs` sends all others to the general parser. The reference reads a library script
   with a small grammar of its own ([LinkReferenceLibraryScript](../verification/LinkReferenceLibraryScript.lean)) and refuses what GNU ld reads in
