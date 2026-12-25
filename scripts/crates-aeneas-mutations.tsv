@@ -232,6 +232,8 @@ DelJump	layout-placement	src/lib.rs	self.next += GALLOP + 1 + rest	self.next += 
 RegularStride	input-patch-spans	src/union.rs	|| stride < width	|| stride <= width	some [(1, 9), (9, 17)]	none	RegularWindow	with_width_exact
 RegularEnd	input-patch-spans	src/union.rs	checked_add(width)? > len	checked_add(width)? >= len	some [(1, 9), (13, 21)]	none	RegularWindow	with_width_exact
 RegularWidth	input-patch-spans	src/union.rs	if self.count & FOUR_BYTE == 0 { 8 } else { 4 }	if self.count & FOUR_BYTE == 0 { 4 } else { 8 }	some [(1, 5), (9, 13)]	some [(1, 9), (9, 17)]	RegularWindow	with_width_exact
+CopyPlace	input-patch-spans	src/lib.rs	output_start: at.checked_sub(removed)?	output_start: { at.checked_sub(removed)?; at }	some [(0, 2, 0), (8, 12, 5), (16, 20, 13)]	some [(0, 2, 0), (8, 12, 8), (16, 20, 16)]	DeletedGaps	gap_copies_sound
+CopyWindow	input-patch-spans	src/lib.rs	|| end > window.end || count == 0	|| end > len || count == 0	none	some [(0, 2, 0), (8, 12, 5), (16, 20, 13)]	DeletedGaps	gap_copies_sound
 CopyGap	output-patch-windows	src/lib.rs	if at < end {	if at > end {	some [2, 1, 1, 2, 2]	some [1, 1, 1, 2, 2]	CopyWindow	copy_window_exact
 CopyCursor	output-patch-windows	src/lib.rs	at = window.end;	at = end;	some [2, 1, 1, 2, 2]	some [2, 2, 2, 2, 2]	CopyWindow	copy_window_exact
 WriteSlack	output-patch-windows	src/lib.rs	map[from..to].fill(0);	map[from..to].fill(1);	some [1, 2, 7, 0, 1]	some [1, 2, 7, 1, 1]	WriteOperation	operation_exact

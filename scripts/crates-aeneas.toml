@@ -313,9 +313,9 @@ cases = "DelStreamCases"
 modules = { Straight = [], DelMath = [], DelTable = ["try_with_sorted_exact", "remap_boundary_exact", "remap_boundary_mono"], DelStream = ["remapper_exact", "remap_exact", "remap_deleted_exact", "relocation_exact", "erased_exact", "first_edit_exact"] }
 
 [input-patch-spans]
-roots = ["crate::union::RegularWindows::with_width", "crate::union::RegularWindows::view", "crate::union::WindowView::get", "crate::union::WindowView::len"]
+roots = ["crate::union::RegularWindows::with_width", "crate::union::RegularWindows::view", "crate::union::WindowView::get", "crate::union::WindowView::len", "crate::gap_copies"]
 cases = "RegularWindowCases"
-modules = { Straight = [], WindowGaps = [], RegularWindow = ["with_width_exact"] }
+modules = { Straight = [], WindowGaps = [], RegularWindow = ["with_width_exact"], PartialLoop = [], DeletedGaps = ["gap_copies_sound"] }
 
 [output-patch-windows]
 # PlanServes joins what the check of a plan accepts to what these operations write.

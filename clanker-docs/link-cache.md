@@ -163,7 +163,8 @@ changed functions takes 1.0% fewer instructions than before, one of 500 grown fu
   the patched file is the one of a full link (`patch_exact` in [PlanWhole](../verification/aeneas/PlanWhole.lean)). It assumes that the output sections that
   give their code room are among those that the writer fills with instructions. [An example](../verification/aeneas/PlanWholeExample.lean) with every
   kind of section shows that all hypotheses can hold together. Hashes of section headers, names and windows are compared in `build_patch_file`, so `Fits`
-  will assume that they tell inputs apart.
+  will assume that they tell inputs apart. Its parts for a section with deletions are proved (`gap_copies_sound` in
+  [DeletedGaps](../verification/aeneas/DeletedGaps.lean)).
 - Plans that repair code: `originals`, `repairs` and landing pads. `patch_exact` leaves them out (`Nothing`).
 - `Fills`: [CodeFill](../verification/aeneas/CodeFill.lean) proves the contents of the filling, but in the terms of its own catalog entry. The two are not joined.
 - The loop in `commit` runs the operations in order, or `parallel_windows` copies the windows at once. The build ID is

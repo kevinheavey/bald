@@ -316,6 +316,9 @@ The suite replaced 379 Kani harnesses:
   relocation windows are accepted exactly if they are 4 or 8 bytes wide, apart and
   within the contribution, and each is then given back without overflow. This also
   replaced an SMT lemma.
+  [DeletedGaps](../verification/aeneas/DeletedGaps.lean): in a section that the link
+  deleted code from, a patch copies exactly the gaps between the windows, each moved
+  down by the bytes deleted before it, and only if each deletion lies in one window.
   [CopyWindow](../verification/aeneas/CopyWindow.lean): copying a contribution
   changes exactly the bytes outside its windows, for any length and any windows in
   order (Kani checked 12 bytes and two windows). The proof assumes that

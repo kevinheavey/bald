@@ -23,4 +23,13 @@ def RegularStride := shape 8#usize 8#usize 20#usize
 def RegularEnd := shape 12#usize 8#usize 21#usize
 def RegularWidth := shape 8#usize 4#usize 20#usize
 
+/-- Three bytes of twenty are deleted in the first of two windows. -/
+def moved (cut : Std.U32 × Std.U32) : Option (List (Nat × Nat × Nat)) :=
+  match (gap_copies (.from [⟨2#usize,8#usize⟩,⟨12#usize,16#usize⟩] (by simp; scalar_tac)) (.from [cut] (by simp; scalar_tac)) 20#usize).match with
+  | .ok (some v) => some (v.val.map fun c => (c.input_start.val,c.input_end.val,c.output_start.val))
+  | _ => none
+def CopyPlace := moved (4#u32,3#u32)
+/-- This one runs over the end of its window. -/
+def CopyWindow := moved (6#u32,3#u32)
+
 end RegularWindowCases
