@@ -10,13 +10,13 @@ def numbered (r : Resolved) (name : String) : Resolved × Nat :=
   | none => ({r with globals := r.globals.push {name}, index := r.index.insert name r.globals.size},r.globals.size)
 
 /-- The symbol for a definition, and the object that gets it. A new file holds the constants. Another name for a symbol
-is as visible as the symbol and has its type, but no size. -/
-def meaning (r : Resolved) (d : Definition) : Result (Nat × InputSymbol) :=
+is as visible as the symbol, but not for LLD, and has its type, but no size. -/
+def meaning (lld : Bool) (r : Resolved) (d : Definition) : Result (Nat × InputSymbol) :=
   match d.target with
   | none => .ok (r.files.size,⟨d.name,1,0,0,.absolute,(d.value%2^64).toNat,0,0⟩)
   | some t =>
     let owner := (r.index[t]?).bind fun i => match r.globals[i]!.owner with
-      | .regular f s => some (f,{r.files[f]!.symbols[s]! with visibility := r.globals[i]!.visibility, size := 0})
+      | .regular f s => some (f,{r.files[f]!.symbols[s]! with visibility := if lld then 0 else r.globals[i]!.visibility, size := 0})
       | _ => none
     match owner with
     | none => .error s!"--defsym {d.name}: no object defines {t}"
@@ -38,9 +38,9 @@ def define (r : Resolved) (k file : Nat) (row : InputSymbol) : Resolved :=
 
 /-- `--defsym` replaces any other definition. An alias becomes one more symbol
 of the object that defines its target, so it moves with it. -/
-def assign (r : Resolved) (d : Definition) : Result Resolved := do
+def assign (lld : Bool) (r : Resolved) (d : Definition) : Result Resolved := do
   let (r,k) := r.numbered d.name
-  let (file,row) ← r.meaning d
+  let (file,row) ← meaning lld r d
   return (r.housed file).define k file row
 
 /-- GNU ld's default script assigns these names, even if a file or --defsym defines them. It only provides the others. -/
@@ -52,7 +52,7 @@ def overwrite (o : Options) (g : Global) : Global :=
 
 /-- Resolution with every option that concerns names. -/
 def adjust (o : Options) (r : Resolved) : Result Resolved := do
-  let r ← o.definitions.foldlM assign r
+  let r ← o.definitions.foldlM (assign o.lazy) r
   for name in o.required do
     let found := (r.index[name]?).any fun k => r.globals[k]!.owner != .undefined
     require found s!"undefined reference to `{name}' named by --require-defined"

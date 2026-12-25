@@ -427,7 +427,7 @@ def onceEach (files : Pool) : Pool :=
     if library m then ({m.1 with member := (files.filter (same m)).all (·.1.member)},true) else m
 
 /-- The files and the request of a command. `opened` can add what `library` leaves out. With LLD's rules, some commands aren't covered yet:
-`--defsym` for a name of `--wrap`, `--wrap` with a shared library, and COMMON storage for a variable of a library. -/
+`--defsym` for a name of `--wrap`, and `--wrap` with a shared library. -/
 def Command.inputs (files : Name → Option ByteArray) (words : List String) (opened : Object → Object := id) : Option (Inputs × Request) :=
   (Command.of files words).bind fun c =>
     let r := c.request
@@ -439,8 +439,7 @@ def Command.inputs (files : Name → Option ByteArray) (words : List String) (op
       if mixed || !r.wrapped.isEmpty && all.any (library ·.1) then none else
       let late := (if r.shared && r.entry == ascii "_start" then [] else [r.entry]) ++ r.defined.filterMap (·.2.1)
       let (x,used) := selectAhead r.asked late r.wrapped (onceEach (all.map fun m => (if library m.1 then opened m.1 else m.1,m.2)))
-      if x.any fun o => library o && o.symbols.any fun s => s.place != 0 && s.kind == 1 && strongest x s.name == 2 then none else
-      some (aliased (r.own ++ if used.isEmpty then x else x.map (redirect used)),r)
+      some ((aliased (r.own ++ if used.isEmpty then x else x.map (redirect used))).map fun o => {o with lld := true},r)
     else
     let items := c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))
     some (if r.defined.isEmpty then select #[] r.names items else aliased (c.selectAsked items),r)
