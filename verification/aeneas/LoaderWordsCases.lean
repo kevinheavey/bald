@@ -9,7 +9,7 @@ private def optional (visibility : Std.U8) : bald_resolve_types.Global :=
 
 /-- The loader looks for the first name. The second is hidden, so it stays undefined. -/
 def WeakFlags : List (Option Nat) := [0#u8,2#u8].map fun visibility =>
-  match (undefined_weak_flags (optional visibility) ⟨1#u8,true,false⟩ false).match with
+  match (undefined_weak_flags (optional visibility) ⟨33#u8,true,false⟩ false).match with
   | .ok f => some f.val
   | _ => none
 
