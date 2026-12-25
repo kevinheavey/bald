@@ -198,6 +198,8 @@ def PagesRow := line [toStr "-r",toStr "--no-omagic"] (·.layout.args.magic matc
 def HintRow := line [toStr "--no-warn-common"] (·.link.reports.common)
 def HintSet := line [toStr "--no-warn-mismatch"] fun p => (p.link.z.flags.no_warn_mismatch,p.link.z.flags.no_copy_reloc)
 def TraceCount := line [toStr "-t"] (·.common.args.trace.val)
+def DataPlaced := line [toStr "-Tdata=1000"] (·.layout.args.control.short_segment_starts.val.map (·.map (·.val)))
+def CompactStatic := line [toStr "-n"] (·.input.link_static)
 def ErrorSet := line [toStr "--error-execstack"] fun p => (p.link.reports.stack_error,p.link.reports.writable_code_error)
 /-- The definitions after the parser settles these words, with a reader that finds nothing in a file. -/
 def NumberSettled := (line [toStr "--defsym=c=6",toStr "--defsym=d=7"] id).bind fun (_,_,p) =>

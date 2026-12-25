@@ -391,8 +391,12 @@ theorem tags_same (h : Carries t b) (plain : CommandPlain.Plain t) (n : Nat) :
     simp only [CommandPlain.tagKinds,List.mem_cons,List.not_mem_nil,or_false,not_or] at known
     simp [Ne.symm known.1,Ne.symm known.2.1,Ne.symm known.2.2.1,Ne.symm known.2.2.2]
 
+/-- The command loads whole pages and gives no section an address. Otherwise the reference places the sections with a script, which can also
+name an entry point. -/
+def Whole (j : Job) : Prop := j.loading.magic = .demand ∧ j.loading.starts = []
+
 /-- **The claim about the options.** Bald and the reference keep the same options of a command. -/
-theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more : List String}
+theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more : List String} (whole : Whole j)
     (job : j = {t.job with
       kind := CommandPlain.settled t, finish := CommandPlain.finished t.job.finish, fixed := CommandPlain.fixed t
       loading := CommandPlain.loose t, given := t.job.given ++ more})
@@ -403,9 +407,8 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
   have old := h.more
   have loose := loose_eq old.flavor
   obtain ⟨m,made⟩ := opened_made (by rw [job]; exact named) (by rw [job]; simp only [CommandPlain.finished,h.finish,finishing])
-    (by rw [job]; simp only [loose]; exact plain.2.2.2.2.2.2.1) (by rw [job]; simp only [loose]; exact plain.2.2.2.2.2.2.2) opened
-  obtain ⟨versions,patterns,rfl⟩ := settings_made (by rw [job]; exact old.flavor) (by rw [job]; simp only [loose]; exact plain.2.2.2.2.2.1)
-    (by rw [job]; simp only [loose]; exact plain.2.2.2.2.1) made
+    (by rw [job]; simp only [loose]; exact plain.2.2.2.2.1) (by rw [job]; simp only [loose]; exact plain.2.2.2.2.2) opened
+  obtain ⟨versions,patterns,rfl⟩ := settings_made (by rw [job]; exact old.flavor) whole.2 whole.1 made
   obtain rfl : m = .x86 := x86
   have stacked : b.link.z.execstack.isSome = true → j.stacked = true := fun is => by
     rw [job]
@@ -609,7 +612,7 @@ noncomputable def read (d : Driver σ) (files : Files) (args : List String) : Op
 /-- Bald reads a command whose words are all known here, and keeps the options of the Lean linker. -/
 theorem reads (d : Driver σ) {files : Files} {args : List String} {j : Job} (hands : Equivalence.Hands files args j)
     (sized : BaldStage.Sized files args) (handled : Handled files args) :
-    ∃ s, Read d files args s ∧ ∀ own, Settings.Asked files args own j.finish → s.Agrees own j.finish := by
+    ∃ s, Read d files args s ∧ (Whole j → ∀ own, Settings.Asked files args own j.finish → s.Agrees own j.finish) := by
   obtain @⟨raw,u,expanded,_,_,accepted,_,_,_,_⟩ := hands
   obtain ⟨words,spelled⟩ := handled raw expanded
   obtain ⟨many,small⟩ := sized.command raw expanded
@@ -621,34 +624,37 @@ theorem reads (d : Driver σ) {files : Files} {args : List String} {j : Job} (ha
   rw [closed,show t.lib = false from CommandInputs.outside h.inputs closed] at items
   obtain ⟨_,rest,n,_,shut,none_,_⟩ := items
   refine ⟨_,⟨raw,rust,b,expanded,texts,run,rfl⟩,?_⟩
-  rintro own ⟨j,src,o,inputs,⟨_,_,_,again,_,_,_,_⟩,opened,informed,_,x86⟩
+  rintro whole own ⟨j,src,o,inputs,⟨_,_,_,again,_,_,_,_⟩,opened,informed,_,x86⟩
   cases accepted.symm.trans again
-  exact agrees h (CommandPlain.plain (CommandSpelled.covered spelled) parsed CommandPlain.start_plain) job
+  exact agrees h (CommandPlain.plain (CommandSpelled.covered spelled) parsed CommandPlain.start_plain) whole job
     (CommandOpens.closed_inputs shut).1 opened informed x86
 
-/-- **`Settings.Claim` for the commands of `Handled`.** -/
+/-- What `Whole` says, for the job of a command. -/
+def Paged (files : Files) (args : List String) : Prop := ∀ j, Equivalence.Hands files args j → Whole j
+
+/-- **`Settings.Claim` for the commands of `Handled`** without `-n`, `-N`, `-Ttext`, `-Tdata` and `-Tbss`. -/
 theorem options_claim (d : Driver σ) {files : Files} {args : List String} {own : SystemLink.Options} {f : LinkFinish.Options}
-    (asks : Settings.Asked files args own f) (sized : BaldStage.Sized files args) (handled : Handled files args) :
+    (asks : Settings.Asked files args own f) (sized : BaldStage.Sized files args) (paged : Paged files args) (handled : Handled files args) :
     ∃ s, read d files args = some s ∧ s.Agrees own f := by
   obtain ⟨j,src,o,inputs,hands,opened,informed,rfl,x86⟩ := asks
   obtain ⟨s,run,good⟩ := reads d hands sized handled
   have some_ : ∃ s, Read d files args s := ⟨s,run⟩
-  refine ⟨s,?_,good own ⟨j,src,o,inputs,hands,opened,informed,rfl,x86⟩⟩
+  refine ⟨s,?_,good (paged _ hands) own ⟨j,src,o,inputs,hands,opened,informed,rfl,x86⟩⟩
   unfold read
   rw [dite_eq_left some_]
   exact congrArg some (some_.choose_spec.unique run)
 
 /-- What is left of the claim is `Handled` for every command that it is about. -/
 theorem options_whole (d : Driver σ) (all : ∀ files args j, Equivalence.Hands files args j → Handled files args) :
-    Settings.Claim (read d) BaldStage.Sized where
+    Settings.Claim (read d) fun files args => BaldStage.Sized files args ∧ Paged files args where
   sound files args own f s sized asks run := by
     obtain ⟨_,_,_,_,hands,_⟩ := id asks
-    obtain ⟨u,here,good⟩ := options_claim d asks sized (all _ _ _ hands)
+    obtain ⟨u,here,good⟩ := options_claim d asks sized.1 sized.2 (all _ _ _ hands)
     cases here.symm.trans run
     exact good
   complete files args p asks sized := by
     obtain ⟨hands,_,_,_,_⟩ := asks
-    obtain ⟨s,run,_⟩ := reads d hands sized (all _ _ _ hands)
+    obtain ⟨s,run,_⟩ := reads d hands sized.1 (all _ _ _ hands)
     unfold read
     rw [dite_eq_left ⟨s,run⟩]
     rfl
