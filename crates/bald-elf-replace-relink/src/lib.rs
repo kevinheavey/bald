@@ -701,8 +701,15 @@ fn place(
             (keys, &eager),
             rebound.is_none() && !attempt.lld && !parsed.pie && parsed.dynamic.is_none(),
         )?;
-        let complete::Bindings { bounds_unused, imports, unimported, exported_bounds } =
-            complete::transitions(par, &parsed, changed, (&shelf, &tables), &wanted, attempt.localizes, &gc)?;
+        let complete::Bindings { bounds_unused, imports, unimported, exported_bounds } = complete::transitions(
+            par,
+            &parsed,
+            changed,
+            (&shelf, &tables),
+            &wanted,
+            (attempt.localizes, &attempt.required),
+            &gc,
+        )?;
         unused.extend(relaid.borrow().unused.iter().cloned());
         unused.retain(|name| !attempt.required.contains(name));
         if let Some(policy) = attempt.exports.as_ref().filter(|_| changed.len() > named) {

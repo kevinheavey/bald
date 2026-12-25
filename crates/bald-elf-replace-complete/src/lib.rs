@@ -328,7 +328,7 @@ pub fn transitions<'s>(
     changed: &[Changed<'_>],
     (shelf, tables): (&'s Shelf<'_, '_, '_>, &std::cell::OnceCell<Tables<'s>>),
     Wanted { strong: wanted, weak: hoped }: &Wanted,
-    localizes: bool,
+    (localizes, required): (bool, &FxHashSet<Vec<u8>>),
     gc: &gc::Collection<'_>,
 ) -> Result<Bindings, String> {
     let bounds_unused = shelf.state.map(|s| s.bounds_unused);
@@ -575,11 +575,15 @@ pub fn transitions<'s>(
     if let Some(name) = wanted.iter().find(|name| !made(name) && !stands(name)) {
         return Err(format!("{} needs a new strong definition", lossy(name)));
     }
-    // A strong reference makes the import a strong one also where the link collects its section.
+    // A strong reference makes the import a strong one also where the link collects its section. So does `-u`.
     let keys = changed.iter().map(|c| c.key.as_str()).collect();
     let weakly = imported.iter().filter(|import| import.weak).map(|import| import.name.as_slice()).collect();
-    if let Some(name) = shelf.demanded_strongly(par, &weakly, &keys) {
-        return Err(format!("{} is a new weak import, to which another section refers strongly", lossy(name)));
+    let demanded = |names: &FxHashSet<&[u8]>| {
+        let of_command = names.iter().find(|&&name| required.contains(name)).map(|name| name.to_vec());
+        of_command.or_else(|| shelf.demanded_strongly(par, names, &keys).map(<[u8]>::to_vec))
+    };
+    if let Some(name) = demanded(&weakly) {
+        return Err(format!("{} is a new weak import, to which another section or `-u` refers strongly", lossy(&name)));
     }
     // A weak reference to a name nothing defines is left to the loader, as
     // a full link leaves it: whatever is loaded with the image may define it.
@@ -592,9 +596,9 @@ pub fn transitions<'s>(
     let hopes: FxHashSet<&[u8]> = unbound.iter().copied().filter(|name| hoped.contains(*name)).collect();
     if !hopes.is_empty()
         && let Some(name) =
-            hopes.iter().copied().find(|name| strong(name)).or_else(|| shelf.demanded_strongly(par, &hopes, &keys))
+            hopes.iter().find(|name| strong(name)).map(|name| name.to_vec()).or_else(|| demanded(&hopes))
     {
-        return Err(format!("nothing defines {}, to which another section refers strongly", lossy(name)));
+        return Err(format!("nothing defines {}, to which another section or `-u` refers strongly", lossy(&name)));
     }
     unbound.retain(|name| !strong(name));
     for c in changed {

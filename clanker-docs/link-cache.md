@@ -287,6 +287,9 @@ On 2026-12-24 it found these faults, now fixed:
 
 - Of two such libraries with the name, the second one was taken before and the first one is after the edit. The patch left the calls to the second.
 
+- An edit added a weak reference to a name that `-u` lists and nothing defines. `-u` makes that an error, as a strong reference does. The patch
+  reported none.
+
 **A difference that stays.** Where GNU ld reports an undefined reference because the archive with the definition came too early, Bald in GNU mode
 loads the member, but only for a reference that is not collected. When an edit leaves such a reference unused, a full link does not load the
 member any more. A patch keeps it. GNU ld refuses the program before the edit, so no build that works with it has this case.
