@@ -22,7 +22,8 @@ clang --target=wasm32-unknown-unknown -O2 -c example.c -o example.o
 target/release/bald-wasm --no-entry --export=answer example.o -o example.wasm
 ```
 
-Clang can invoke the linker directly:
+Clang can invoke the linker directly. For Emscripten, wasi-sdk, Rust, TinyGo and Swift, see
+[WebAssembly toolchains](../../clanker-docs/wasm-toolchains.md#selecting-bald).
 
 ```sh
 clang --target=wasm32-unknown-unknown -nostdlib \
@@ -88,8 +89,8 @@ and why.
 `--dependency-file=FILE` writes a Make rule for the output and its inputs.
 Null relinks and in-place patches can recreate it from the cached input list.
 
-An `--incremental` image (not `-r`, PIC, `--emit-relocs` or `--Map`) pads
-each body with `nop`s and carries zero-filled `bald.room` custom sections.
+An `--incremental` image (not `-r`) pads each body with `nop`s and, without PIC,
+`--emit-relocs` or `--Map`, carries zero-filled `bald.room` custom sections.
 Debug ranges of whole functions cover that padding, so that Binaryen, which
 finds a function's end by its body's, can rewrite them.
 With the stack first and no `--initial-memory` or `--max-memory`, it also

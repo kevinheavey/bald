@@ -2587,7 +2587,7 @@ Bald follows wasm-ld 23; older releases are not a target. Notable behaviour:
 - A link is incremental unless `-O2` and above, `--lto-O1` and above,
   `--strip-debug` or `--strip-all` is given, or `--no-incremental`, and
   otherwise only if its objects have debug information (clang passes wasm-ld
-  no `-O`); an incremental link keeps a cache beside its output. Emscripten
+  no `-O`); an incremental link keeps [a cache](#incremental-layout). Emscripten
   asks for `--strip-debug` unless its own link command has `-g`, also for
   objects compiled with it.
 - `--export` naming no definition is an error unless undefined symbols are

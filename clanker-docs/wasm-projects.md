@@ -3,6 +3,7 @@
 [`difftest-wasm-projects.py`](../scripts/difftest-wasm-projects.py) builds [real projects](../scripts/wasm_projects.py)
 in C, C++ and Rust, records each `wasm-ld` command and its inputs, and links them again
 with LLD, Bald and [the Lean linker](link-wasm.md). It is for finding bugs in Bald and Lean, and too slow for CI.
+[WebAssembly toolchains](wasm-toolchains.md) covers builds with Bald as each toolchain's linker.
 
 ```sh
 export LEAN_PATH=$(mktemp -d)
