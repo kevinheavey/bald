@@ -18,26 +18,23 @@ def Same (n : bald_layout_records.NoteSegment) (m : bald_output_program_headers.
 theorem passed (W : Written l a rows i) (L : Laid (ss.map staged) (ss'.map staged) a start) (C : DefaultStage.Covers order ss' a)
     (still : ∀ (k : Nat) s s', ss[k]? = some s → ss'[k]? = some s' → s'.sh_type.val = 7 → s'.size = s.size)
     {outsecs outsecs' : Slice bald_layout_merge_types.OutputSection} {ids : Slice bald_layout_merge_types.OutputSectionId}
-    (p : Placed outsecs ids (ss.map staged)) (p' : Placed outsecs' ids (ss'.map staged)) (anchors : Slice Std.I64)
-    (starts : Slice (String × Std.U64)) (none_ : starts.val = []) :
-    ∃ v ns, note_groups outsecs ids (none,anchors) starts = ok v ∧ List.Forall₂ (fun g n => note_segment outsecs' ids g = ok n) v.val ns ∧
-      (List.Forall₂ Same ns l.note_segments.val →
-        (∀ (k : Nat) o', a.outputs[k]? = some o' → Takes o' → 0 < o'.size.val → o'.sh_type.val = 7 → ∃ n ∈ l.note_segments.val,
-          n.address.val ≤ o'.addr.val ∧ o'.addr.val + o'.size.val ≤ n.address.val + n.size.val) ∧
-        ∀ n ∈ l.note_segments.val, n.size.val ≠ 0 → Loads l n.address.val n.offset.val n.size.val) := by
-  obtain ⟨v,run,each,every⟩ := gathered L p p' anchors starts none_
-  have list : ∀ gs : List _, (∀ g ∈ gs, ∃ s, note_segment outsecs' ids g = ok s ∧ Gathers a (ss'.map staged) g.1.val g.2.1.val s) →
-      ∃ ns, List.Forall₂ (fun g n => note_segment outsecs' ids g = ok n ∧ Gathers a (ss'.map staged) g.1.val g.2.1.val n) gs ns := by
-    intro gs
-    induction gs with
-    | nil => exact fun _ => ⟨[],.nil⟩
-    | cons g gs ih =>
-      intro h
-      obtain ⟨n,x⟩ := h g List.mem_cons_self
-      obtain ⟨ns,y⟩ := ih fun g m => h g (List.mem_cons_of_mem _ m)
-      exact ⟨n::ns,.cons x y⟩
-  obtain ⟨ns,all_⟩ := list v.val each
-  refine ⟨v,ns,run,all_.imp fun _ _ h => h.1,fun same => ⟨fun k o' f takes some_ ty => ?_,fun m mm size => ?_⟩⟩
+    (p : Placed outsecs ids (ss.map staged)) (p' : ∀ (k : Nat) o, (ss'.map staged)[k]? = some o → Lives o → NoteGroups.At outsecs' ids k (noted o)) (anchors : Slice Std.I64)
+    (starts : Slice (String × Std.U64)) (none_ : starts.val = []) {v : alloc.vec.Vec NoteGroups.Group} {ns : List bald_layout_records.NoteSegment}
+    (run : note_groups outsecs ids (none,anchors) starts = ok v) (made : List.Forall₂ (fun g n => note_segment outsecs' ids g = ok n) v.val ns)
+    (same : List.Forall₂ Same ns l.note_segments.val) :
+    (∀ (k : Nat) o', a.outputs[k]? = some o' → Takes o' → 0 < o'.size.val → o'.sh_type.val = 7 → ∃ n ∈ l.note_segments.val,
+      n.address.val ≤ o'.addr.val ∧ o'.addr.val + o'.size.val ≤ n.address.val + n.size.val) ∧
+    ∀ n ∈ l.note_segments.val, n.size.val ≠ 0 → Loads l n.address.val n.offset.val n.size.val := by
+  obtain ⟨v',run',each,every⟩ := gathered L p p' anchors starts none_
+  obtain rfl : v = v' := by simpa using run.symm.trans run'
+  have all_ : List.Forall₂ (fun g n => note_segment outsecs' ids g = ok n ∧ Gathers a (ss'.map staged) g.1.val g.2.1.val n) v.val ns := by
+    refine List.forall₂_iff_get.mpr ⟨made.length_eq,fun x hx hy => ?_⟩
+    have h := (List.forall₂_iff_get.mp made).2 x hx hy
+    obtain ⟨n,h',g⟩ := each _ (List.get_mem v.val ⟨x,hx⟩)
+    have e := h.symm.trans h'
+    simp only [Result.ok.injEq] at e
+    exact ⟨h,by rw [e]; exact g⟩
+  refine ⟨fun k o' f takes some_ ty => ?_,fun m mm size => ?_⟩
   · obtain ⟨t,mt,l',e,whole⟩ := C.listed o' (List.mem_of_getElem? f) takes.1
     obtain rfl := whole ⟨takes.1,takes.2,some_⟩
     obtain ⟨j,q⟩ := List.mem_iff_getElem?.mp mt

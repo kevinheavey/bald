@@ -2344,12 +2344,13 @@ Their hypotheses name what is still to be joined: the linker's own sections, the
   `bald_output_program_headers`, satisfies all 17 conditions of the claim about places and headers, for programs, PIEs and shared libraries.
   - Assumed of the inputs: `Ready` (for example valid alignments, and one `.got.plt`), `Plain` (what RELRO protects has bytes in the file, apart from `.tbss`), `Threaded`, and `Uses` (names like `.ctors` are not for data that
     changes later).
-  - Assumed of the drivers, as `Passed`: the header writer gets this layout, `tls_layout_in` gives the thread-local block, the notes are grouped as `NoteStage.gathered` says, and the first LOAD has the headers.
+  - Assumed of the drivers, as `Passed`: they hand on what these functions, `tls_layout_in`, `note_groups` and `note_segment` return, the special headers are for the sections that the claim names, a PIE or library starts
+    at address zero, and there is room for the headers.
 - [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean)`.placed` has the parts about RELRO, the thread-local block and the LOADs, [LayoutUse](../verification/aeneas/LayoutUse.lean) the names that RELRO protects, and
   [LayoutImages](../verification/aeneas/LayoutImages.lean) the headers.
 
 **Next**
-- `Passed` from the functions that make its parts: that the first LOAD has the headers, the note groups, and `tls_layout_in`.
+- The rest of `Passed`: the sections of the special headers (`Leads`) and the base of a PIE.
 - An input `.data.rel.ro` without bytes in the file: with `-z now` Bald leaves `.got.plt` writable, as it starts a LOAD behind the zeros. GNU ld stores the zeros. Only assembly code has such a section. A `.bss` with bytes in
   the file: `_edata` is at its end, and before it in GNU ld.
 - The rooms of the linker's own sections, and the sections as `arrange` leaves them, for `LayoutContents` and `LayoutKinds`.

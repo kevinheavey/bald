@@ -1059,8 +1059,8 @@ labels = true
 # Each function has a proof of its own. `DefaultCalls` puts them in here.
 arbitrary = true
 cases = "DefaultAddressCases"
-uses = ["layout-segments", "output-apply-types", "layout-unloaded", "layout-builtin-step", "layout-script-order", "layout-builtin-order", "layout-gnu-notes", "layout-default-order", "layout-symbol-range", "layout-linker-names", "output-section-headers", "output-program-headers", "output-notes"]
-modules = { Straight = [], LoopRun = [], DefaultCalls = [], DefaultStage = ["assigned"], LoopRounds = [], OrdinaryOptions = ["options_exact"], ThreadStage = ["threads", "discrete", "leading"], ThreadOrder = ["block"], LayoutRelro = ["covered"], LayoutUse = ["fits"], OrdinaryStage = ["placed", "ready"], LayoutOrdinary = ["claimed"] }
+uses = ["layout-segments", "output-apply-types", "layout-unloaded", "layout-builtin-step", "layout-script-order", "layout-builtin-order", "layout-gnu-notes", "layout-default-order", "layout-symbol-range", "layout-linker-names"]
+modules = { Straight = [], LoopRun = [], DefaultCalls = [], DefaultStage = ["assigned"], LoopRounds = [], OrdinaryOptions = ["options_exact"], ThreadStage = ["threads", "discrete", "leading"], ThreadOrder = ["block"], LayoutRelro = ["covered"], LayoutUse = ["fits"], OrdinaryStage = ["placed", "ready"] }
 
 [layout-assign-section-order]
 roots = ["crate::ordinary::applies", "crate::ordinary::rules"]
@@ -1870,7 +1870,7 @@ opaque = ["crate::starts_apart", "crate::script_note_contiguous"]
 models = { "bald_script_sections.Sections" = "Unit", script_note_contiguous = "fail", starts_apart = "fail" }
 cases = "NoteGroupCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "output-notes", "layout-default-addresses"]
-modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["gathered", "inside"], LayoutNotes = ["passed"] }
+modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["gathered", "inside"], LayoutNotes = ["passed"], LayoutOrdinary = ["claimed"] }
 
 [undefined-diagnose]
 labels = true

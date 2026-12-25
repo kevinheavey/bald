@@ -114,6 +114,8 @@ structure Covers (order : Slice LoadBody.Id) (ss' : List Step.Section) (a : Bald
   at_ : ∀ (k : Nat) o, a.outputs[k]? = some o → o.flags.val.testBit 1 → ∃ (i : Nat) (id : LoadBody.Id) (t : Step.Section), order.val[i]? = some id ∧ LoadBody.number id = k ∧
     ss'[i]? = some t ∧ loaded t ∧ o = { staged t with offset := o.offset }
   listed : ∀ o ∈ a.outputs, o.flags.val.testBit 1 → ∃ t ∈ ss', loaded t ∧ o = { staged t with offset := o.offset } ∧ (Lives o → o = staged t)
+  /-- The output section of a place in the order. -/
+  spot : ∀ (i : Nat) (id : LoadBody.Id) t, order.val[i]? = some id → ss'[i]? = some t → ∃ o, a.outputs[LoadBody.number id]? = some o ∧ (Lives (staged t) → o = staged t)
   shown : ∀ t ∈ ss', loaded t → ∃ o ∈ a.outputs, o = { staged t with offset := o.offset }
 
 /-- What the RELRO range says of sections with places. It ends on a page, covers all that RELRO protects, and nothing that stays writable
@@ -367,7 +369,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
   obtain ⟨down,-,close⟩ := down
   have sizes : size.val + base'.val = o.headers.val + o.base.val := sizes
   have covers : Covers order ss' a := by
-    refine ⟨fun k x f on => ?_,fun x mem on => ?_,fun t mem l => ?_⟩
+    refine ⟨fun k x f on => ?_,fun x mem on => ?_,fun i id t h g => ?_,fun t mem l => ?_⟩
     · obtain ⟨t,g⟩ : ∃ t, outs'.val[k]? = some t := by
         have lt := (List.getElem?_eq_some_iff.mp f).1
         rw [same.1,List.length_map] at lt
@@ -391,6 +393,13 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
       · obtain ⟨i,-,-,q⟩ := N.at here
         exact List.mem_of_getElem? (q.trans g)
       · exact absurd (N.whole k t (by rw [← N.others.2 k here]; exact g) on) here
+    · have e := congrArg (·[i]?) N.after.row
+      simp only [List.getElem?_map,h,g,Option.map_some] at e
+      have e : outs'.val[LoadBody.number id]? = some t := Option.some.inj e
+      obtain ⟨o,f⟩ : ∃ o, a.outputs[LoadBody.number id]? = some o := by
+        have lt := (List.getElem?_eq_some_iff.mp e).1
+        exact ⟨_,List.getElem?_eq_getElem (by rw [same.1,List.length_map]; exact lt)⟩
+      exact ⟨o,f,(same.2 _ (staged t) o (by simp [e]) f).2⟩
     · have m : some t ∈ order.val.map fun id => outs'.val[LoadBody.number id]? := by rw [N.after.row]; exact List.mem_map_of_mem mem
       obtain ⟨id,-,e⟩ := List.mem_map.mp m
       obtain ⟨o,f⟩ : ∃ o, a.outputs[LoadBody.number id]? = some o := by

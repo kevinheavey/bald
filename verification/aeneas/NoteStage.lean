@@ -76,9 +76,10 @@ structure Gathers (a : BaldStage.Addresses) (after : List Out.Section) (first la
     s.offset.val = h.segment.offset + (s.address.val - h.segment.vaddr)
   each : ∀ k o, first ≤ k → k ≤ last → after[k]? = some o → s.address.val ≤ o.addr.val ∧ o.addr.val + o.size.val ≤ s.address.val + s.size.val
 
-/-- `before` are the sections when they are grouped, and `after` when they have addresses. Each loaded note is in a group. -/
+/-- `before` are the sections when they are grouped, and `after` when they have addresses. Each loaded note is in a group.
+The sections in `outsecs'` can differ if they have no memory. -/
 theorem gathered {before after : List Out.Section} {a : BaldStage.Addresses} {start : Nat} (L : Laid before after a start)
-    (p : Placed outsecs order before) {outsecs'} (p' : Placed outsecs' order after) (anchors : Slice Std.I64)
+    (p : Placed outsecs order before) {outsecs'} (p' : ∀ (k : Nat) o, after[k]? = some o → Lives o → At outsecs' order k (noted o)) (anchors : Slice Std.I64)
     (starts : Slice (String × Std.U64)) (none_ : starts.val = []) :
     ∃ v, note_groups outsecs order (none,anchors) starts = ok v ∧ (∀ g ∈ v.val, ∃ s, note_segment outsecs' order g = ok s ∧
       Gathers a after g.1.val g.2.1.val s) ∧ ∀ (k : Nat) o, before[k]? = some o → o.flags.val.testBit 1 → o.sh_type.val = 7 → 0 < o.size.val →
@@ -125,7 +126,7 @@ theorem gathered {before after : List Out.Section} {a : BaldStage.Addresses} {st
       have := List.pairwise_iff_getElem.mp L.apart _ _ i j (Nat.lt_of_le_of_ne R.range e) ay (by omega) (by omega)
       omega
   obtain ⟨s,made,o1,o2,o3⟩ := spans (outsecs := outsecs') (order := order) (first := g.1) (last := g.2.1) (align := g.2.2)
-    (p'.at.mpr ⟨x,hx,rfl⟩) (p'.at.mpr ⟨y,hy,rfl⟩) ahead (by show y.addr.val + y.size.val < _; omega)
+    (p' _ x hx ⟨ax,fun h => by omega,sx⟩) (p' _ y hy ⟨ay,fun h => by omega,sy⟩) ahead (by show y.addr.val + y.size.val < _; omega)
   have o1 : s.offset = x.offset := o1
   have o2 : s.address = x.addr := o2
   have o3 : s.size.val = y.addr.val + y.size.val - x.addr.val := o3
@@ -163,7 +164,7 @@ theorem inside {before after : List Out.Section} {a : BaldStage.Addresses} {star
     (starts : Slice (String × Std.U64)) (none_ : starts.val = []) :
     ∃ v, note_groups outsecs order (none,anchors) starts = ok v ∧ ∀ g ∈ v.val, ∃ s, note_segment outsecs' order g = ok s ∧
       s.offset.val + s.size.val ≤ a.finish := by
-  obtain ⟨v,run,each,-⟩ := gathered L p p' anchors starts none_
+  obtain ⟨v,run,each,-⟩ := gathered L p (fun k o f _ => p'.at.mpr ⟨o,f,rfl⟩) anchors starts none_
   exact ⟨v,run,fun g mem => (each g mem).imp fun s h => ⟨h.1,h.2.finish⟩⟩
 
 #print axioms gathered

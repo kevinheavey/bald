@@ -1,4 +1,4 @@
-import LayoutImages
+import LayoutNotes
 import LayoutUse
 import OrdinaryStage
 
@@ -21,8 +21,12 @@ structure Uses (now : Bool) (o : bald_layout_default_addresses.Options) (uses : 
   /-- A `.bss` with bytes in the file would grow in the file too. -/
   bss : ∀ s ∈ outs.val, bytes s.name = str ".bss" → s.sh_type.val = 8
 
+/-- A section in the translation of `note_groups`. -/
+def grouped_ (s : Step.Section) : bald_layout_note_groups.bald_layout_merge_types.OutputSection := NoteStage.noted (staged s)
+
 /-- What the drivers pass on: the writer of the headers gets the layout that `assign` made, and the rows of the special headers are those of the image. -/
-structure Passed (q : Setting) (o : bald_layout_default_addresses.Options) (r : bald_layout_default_addresses.Relro) (l : bald_output_program_headers.ElfHeaderLayout)
+structure Passed (q : Setting) (o : bald_layout_default_addresses.Options) (r : bald_layout_default_addresses.Relro)
+    (outs' final_ : Slice Step.Section) (order : Slice LoadBody.Id) (l : bald_output_program_headers.ElfHeaderLayout)
     (a : BaldStage.Addresses) (rows : List HeaderRows.Phdr) (i : LayoutImage) (lead : List (Nat × Nat)) : Prop where
   written : Written l a rows i
   relro : l.relro = if r.size.val = 0 then none else some ⟨r.offset,r.address,r.size⟩
@@ -34,10 +38,11 @@ structure Passed (q : Setting) (o : bald_layout_default_addresses.Options) (r : 
       TlsStage.Kept a t.1 ∧ (q.shared = false → i.pointer = t.2.val)
   /-- The loader chooses the address of a PIE and of a library, which start at zero. -/
   free : q.moves = true → (l.pie = true ∨ l.lld = true) ∧ ∀ g ∈ a.segments, UScalar.val (ty := .U64) g.offset = 0 → g.vaddr.val = 0
-  /-- `NoteStage.gathered` proves the two parts about notes. -/
-  notes : ∀ (k : Nat) o', a.outputs[k]? = some o' → Takes o' → 0 < o'.size.val → o'.sh_type.val = 7 → ∃ n ∈ l.note_segments.val,
-    n.address.val ≤ o'.addr.val ∧ o'.addr.val + o'.size.val ≤ n.address.val + n.size.val
-  stored : ∀ n ∈ l.note_segments.val, n.size.val ≠ 0 → Loads l n.address.val n.offset.val n.size.val
+  /-- The notes are in the groups of `note_groups`, with their places from `note_segment`. -/
+  notes : ∃ (anchors : Slice Std.I64) (starts : Slice (String × Std.U64)) (v : alloc.vec.Vec NoteGroups.Group) (ns : List bald_layout_note_groups.bald_layout_records.NoteSegment),
+    starts.val = [] ∧ bald_layout_note_groups.note_groups (over grouped_ outs') order (none,anchors) starts = ok v ∧
+      List.Forall₂ (fun g n => bald_layout_note_groups.note_segment (over grouped_ final_) order g = ok n) v.val ns ∧
+      List.Forall₂ LayoutNotes.Same ns l.note_segments.val
   leads : Leads l i lead
   stack : ∀ code, q.stack = some code → l.gnu_stack.isSome ∧ l.stack_exec = code
   loaded : a.segments ≠ []
@@ -64,13 +69,13 @@ theorem claimed (total : SectionKeys.Total σ)
           (Plain o T ss → Threaded outs ss (A.memory.val + ((ss.map LoadCosts.hang).sum + o.word.val)) →
           ∀ (a : BaldStage.Addresses) l rows i q lead, a.outputs = final_.val.map staged →
             a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →
-            Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val → Passed q o A.relro l a rows i lead →
+            Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val → Passed q o A.relro outs' final_ order.slice l a rows i lead →
             ∀ c ∈ i.parts q (rooms uses (outs.val.map staged)) lead, c.2 = true) := by
   obtain ⟨order,outs',run,spec⟩ := placed total native tests R inst inputs ranks shared
   refine ⟨order,outs',run,fun v g A outs₂ groups is go low => ?_⟩
-  obtain ⟨loaded_,final_,finish,bss,ss,ss',out,-,from_,-,none_,-,-,all_⟩ := spec v g A outs₂ groups is go low
+  obtain ⟨loaded_,final_,finish,bss,ss,ss',out,row,from_,loads,none_,-,-,all_⟩ := spec v g A outs₂ groups is go low
   refine ⟨final_,finish,ss,out,from_,fun plain threaded a l rows i q lead outputs segments ends paged heads P => ?_⟩
-  obtain ⟨sited,alone,-,-,sizes,threads,covers,lodged,-,-,fenced,-,-⟩ := all_ a outputs segments ends paged heads
+  obtain ⟨sited,alone,⟨start,laid⟩,spots,sizes,threads,covers,lodged,-,-,fenced,-,-⟩ := all_ a outputs segments ends paged heads
   obtain ⟨t₁,t₂,t₃⟩ := threads threaded
   obtain ⟨placed_,page,no_,t,same,members,made,kept,pointed⟩ := P.thread
   obtain ⟨block,pointer⟩ := TlsStage.header same members made (fun h => by cases h) t₁.power fun s m h => t₁.low s m h s m h
@@ -83,9 +88,40 @@ theorem claimed (total : SectionKeys.Total σ)
       refine ⟨z,(Option.some.inj h).symm,?_⟩
       by_contra no
       exact z (none_ (by simpa using no))
+  obtain ⟨anchors,starts,v',ns,empty,run',made,same'⟩ := P.notes
+  have notes := LayoutNotes.passed P.written laid spots (fun k s s' f f' ty => by
+      refine loads.padded k s s' f f' fun grows => ?_
+      obtain ⟨x,mx,kept⟩ := from_ s (List.mem_of_getElem? f)
+      have name_ := PaddedBss.named row loads.chosen grows f
+      have z := U.bss x mx (by rw [kept.same] at name_; exact name_)
+      have t := (loads.keeps.2 k s s' f f').2.1
+      rw [t,kept.same,z] at ty
+      exact absurd ty (by decide))
+    (outsecs := over grouped_ outs') (outsecs' := over grouped_ final_) (ids := order.slice) (by
+      have e := congrArg (List.map (Option.map grouped_)) row.row
+      simp only [List.map_map] at e
+      unfold NoteStage.Placed
+      rw [List.map_map]
+      exact (List.map_congr_left fun id _ => by simp [over]; rfl).trans e)
+    (fun k x f live => by
+      obtain ⟨t,g,rfl⟩ : ∃ t, ss'[k]? = some t ∧ staged t = x := by simpa using f
+      obtain ⟨id,h⟩ : ∃ id, order.slice.val[k]? = some id := by
+        have := congrArg List.length loads.row.row
+        simp only [List.length_map] at this
+        exact ⟨_,List.getElem?_eq_getElem (by rw [this]; exact (List.getElem?_eq_some_iff.mp g).1)⟩
+      obtain ⟨y,q,whole⟩ := spots.spot k id t h g
+      refine ⟨id,h,?_⟩
+      rw [outputs,List.getElem?_map,Option.map_eq_some_iff] at q
+      obtain ⟨z,q,e⟩ := q
+      have q : final_.val[NoteGroups.number id]? = some z := q
+      have there : (over grouped_ final_).val = final_.val.map grouped_ := by simp [over]
+      rw [there,List.getElem?_map,q]
+      show some (NoteStage.noted (staged z)) = _
+      rw [e,whole live])
+    anchors starts empty run' made same'
   refine good P.written (q := q) (uses := uses) (before := outs.val.map staged) (lead := lead) {
     sited, alone, threads := t₁, leading := t₂, discrete := t₃, heads := P.heads, suits := U.suits, own := own_, pointer := fun no x is => (pointed no).trans (pointer x (own_ ▸ is))
-    free := P.free, notes := P.notes, leads := P.leads, stack := P.stack, stored := P.stored, size := P.size
+    free := P.free, notes := notes.1, leads := P.leads, stack := P.stack, stored := notes.2, size := P.size
     table := fun _ => ?table
     sizes := fun k x y f f' on z => ?_
     fence := fun x h => ?_
