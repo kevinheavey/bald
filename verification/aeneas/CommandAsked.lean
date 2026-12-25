@@ -159,6 +159,7 @@ theorem settings_made {files : Files} {j : Job} {m : SystemLink.Machine} {o : Sy
       now := j.loading.now
       relro := j.loading.output.relro
       magic := .demand
+      order := j.loading.order
       protect := j.given.contains "-z relro"
       relr := j.loading.output.packRelative || j.packRelative == some true
       gnuHash := j.loading.output.hashStyle != .sysv
@@ -206,7 +207,7 @@ theorem settings_made {files : Files} {j : Job} {m : SystemLink.Machine} {o : Sy
     ↓reduceIte,Option.isSome_none,Option.isNone_none] at ok
   obtain ⟨_,none_,ok⟩ := System.snap_ok.mp ok
   cases none_
-  have ok := passed (passed (passed (passed (passed (passed ok)))))
+  have ok := passed (passed (passed (passed (passed (passed (passed ok))))))
   obtain ⟨⟨versions,patterns⟩,_,ok⟩ := System.snap_ok.mp ok
   have ok := passed (passed ok)
   cases ok
@@ -270,6 +271,9 @@ theorem opened_made {files : Files} {j : Job} {src : ScriptSource.State} {o : Sy
   unfold System.pulling System.exporting at same
   rw [globs] at same
   simp only [exports] at same
+  obtain ⟨_,pulled,same⟩ := CoreLink.bind_ok.mp same
+  cases pulled
+  obtain ⟨_,_,same⟩ := CoreLink.bind_ok.mp same
   cases same
   cases ok
   unfold Job.read at read
