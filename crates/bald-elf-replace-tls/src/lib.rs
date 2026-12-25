@@ -573,28 +573,40 @@ impl Rebuilt {
     /// initialized data, then zero-filled data from its strictest
     /// alignment on. Returns each one's offset in the template.
     pub fn lay_out(sections: &[(bool, u64, u64)]) -> (Vec<u64>, Rebuilt) {
-        let strictest = |zeroed: bool| sections.iter().filter(|s| s.0 == zeroed).map(|s| s.2.max(1)).max().unwrap_or(1);
         let mut offsets = vec![0; sections.len()];
-        let mut at = 0u64;
-        let mut fill = |zeroed: bool, at: &mut u64| {
-            for (offset, &(_, size, align)) in offsets.iter_mut().zip(sections).filter(|(_, s)| s.0 == zeroed) {
-                *at = at.next_multiple_of(align.max(1));
-                *offset = *at;
-                *at += size;
-            }
-        };
-        fill(false, &mut at);
-        let initialized = at;
-        let initialized_align = strictest(false);
-        let zeroed_align = strictest(true);
-        if sections.iter().any(|s| s.0) {
-            at = at.next_multiple_of(zeroed_align);
-        }
-        let zeroed = at;
-        fill(true, &mut at);
+        let initialized = fill(sections, false, 0, &mut offsets);
+        let initialized_align = strictest(sections, false);
+        let zeroed_align = strictest(sections, true);
+        let zeroed = initialized.next_multiple_of(zeroed_align);
+        let size = fill(sections, true, zeroed, &mut offsets);
         let align = initialized_align.max(zeroed_align);
-        (offsets, Rebuilt { start: 0, initialized, zeroed, initialized_align, zeroed_align, size: at, align })
+        (offsets, Rebuilt { start: 0, initialized, zeroed, initialized_align, zeroed_align, size, align })
     }
+}
+
+/// The strictest alignment of the `zeroed` ones of the sections, or of the
+/// others. 1 if there are none.
+fn strictest(sections: &[(bool, u64, u64)], zeroed: bool) -> u64 {
+    let mut most = 1;
+    for &(kind, _, align) in sections {
+        if kind == zeroed {
+            most = align.max(most);
+        }
+    }
+    most
+}
+
+/// Give the `zeroed` ones of the sections, or the others, their offsets, one
+/// behind the other from `at` on. Returns where they end.
+fn fill(sections: &[(bool, u64, u64)], zeroed: bool, mut at: u64, offsets: &mut [u64]) -> u64 {
+    for (i, &(kind, size, align)) in sections.iter().enumerate() {
+        if kind == zeroed {
+            at = at.next_multiple_of(align.max(1));
+            offsets[i] = at;
+            at += size;
+        }
+    }
+    at
 }
 
 #[cfg(test)]

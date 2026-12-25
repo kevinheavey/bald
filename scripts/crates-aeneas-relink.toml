@@ -226,6 +226,13 @@ labels = true
 cases = "PutBytesCases"
 modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], IteratorStream = [], ScanOn = [], Blit = [], AnyOrder = [], PutBytes = ["put_exact", "files_exact", "finish_exact"] }
 
+# The thread-local sections when a patch lays them out afresh.
+[elf-replace-tls]
+roots = ["crate::_::lay_out"]
+labels = true
+cases = "ThreadBlockCases"
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], ThreadBlock = ["fill_exact", "laid_exact"] }
+
 [elf-replace-arch]
 roots = ["crate::Machine::stub", "crate::Machine::thunk", "crate::Machine::entry_slot", "crate::Machine::thunk_size", "crate::Machine::stub_size"]
 cases = "PatchJumpsCases"
