@@ -2057,10 +2057,10 @@ modules = { FrameRender = ["stores"], FrameFinish = ["pc_exact", "finish_exact"]
 
 [plt-unwind]
 labels = true
-roots = ["crate::x86::describe", "crate::x86::relocate", "bald_plt_unwind_types::_::hints"]
+roots = ["crate::x86::describe", "crate::x86::relocate", "crate::x86::place", "bald_plt_unwind_types::_::hints"]
 include = ["bald_plt_unwind_types::_", "bald_layout_merge_types::OutputSectionId"]
 cases = "PltRecordCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], PltRecord = ["described", "decoded", "relocated", "settled"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], PltRecord = ["described", "decoded", "relocated", "placed", "settled"] }
 
 [plt-unwind.models]
 "anyhow.Error" = "Unit"

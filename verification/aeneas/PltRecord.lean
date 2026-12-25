@@ -424,6 +424,62 @@ theorem relocated (p : Plan) (bytes : Slice Std.U8) (record pc : Std.U64) (x64 :
     change delta.bv.toNat % 2^32 = _
     rw [BitVec.toInt_eq_toNat_cond]
     split <;> omega
+/-- Numbers of 64 bits whose sum fits. -/
+theorem sum (a b : Std.U64) (room : a.val+b.val < 2^64) : ∃ z, U64.checked_add a b = some z ∧ z.val = a.val+b.val := by
+  have top : Std.U64.max = 2^64-1 := by simp [Std.U64.max,Std.U64.numBits]
+  have h := Std.U64.checked_add_bv_spec a b
+  revert h
+  cases U64.checked_add a b with
+  | none => intro h; simp at h; omega
+  | some z => intro h; exact ⟨z,rfl,by simpa using h.2.1⟩
+
+/-- **The record goes to its place in the file with these bytes**, and the search table gets the PLT's address and that of the FDE. `base` is where the records start in
+their section, which is at `file` and at `address`. -/
+theorem placed (p : Plan) (base file address code : Std.U64) (x64 : p.x64 = true) (narrow : p.wide = false) (little : p.big = false) (plain : p.bias = none)
+    (room : p.fde.val+16 ≤ p.len.val) (fits : p.len.val ≤ 128) (span : p.span.val < 2^31) (files : file.val+base.val+p.offset.val ≤ Std.Usize.max)
+    (space : address.val+base.val+p.offset.val+p.fde.val+8 < 2^64)
+    (reach : -2^31 ≤ ((core.num.U64.wrapping_add code p.code_offset).val : Int)-(address.val+base.val+p.offset.val+p.fde.val+8 : Nat) ∧
+      ((core.num.U64.wrapping_add code p.code_offset).val : Int)-(address.val+base.val+p.offset.val+p.fde.val+8 : Nat) < 2^31) :
+    ∃ r, ∃ away size : Std.U32, x86.place p base file address code = ok (.Ok r) ∧ r.at.val = file.val+base.val+p.offset.val ∧
+      r.bytes.val.take p.len.val = (p.bytes.val.take p.len.val).setSlice! (p.fde.val+8) ((LeFields.bytes away).val ++ (LeFields.bytes size).val) ∧
+      size.val = p.span.val ∧
+      away.val = ((((core.num.U64.wrapping_add code p.code_offset).val : Int)-(address.val+base.val+p.offset.val+p.fde.val+8 : Nat)) % 2^32).toNat ∧
+      r.row.1 = core.num.U64.wrapping_add code p.code_offset ∧ r.row.2.val = address.val+base.val+p.offset.val+p.fde.val := by
+  have top := Std.Usize.max_def
+  have most : Std.Usize.max < 2^64 := by have := Std.Usize.bounds_eq; scalar_tac
+  obtain ⟨offset,first,offset_⟩ := sum base p.offset (by omega)
+  obtain ⟨place_,second,place_is⟩ := sum file offset (by omega)
+  obtain ⟨record,third,record_⟩ := sum address offset (by omega)
+  obtain ⟨at_,convert,_,at_is⟩ : ∃ at_, core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from place_ = ok (.Ok at_) ∧ True ∧ at_.val = place_.val := by
+    obtain ⟨q,run,yes,_⟩ := Straight.result (core.convert.num.ptr_try_from_impls.TryFromUsizeU64.try_from.step_spec place_)
+    obtain ⟨v,rfl,is⟩ := yes (by omega)
+    exact ⟨v,run,trivial,is⟩
+  have len_ : (core.convert.num.FromUsizeU8.from p.len).val = p.len.val := by simp
+  obtain ⟨⟨s,back⟩,cut,bytes_,long_,put⟩ := Straight.result (Array.index_mut_SliceIndexRangeToUsizeSlice p.bytes ⟨core.convert.num.FromUsizeU8.from p.len⟩
+    (by change (core.convert.num.FromUsizeU8.from p.len).val ≤ 128; omega))
+  simp only [len_] at bytes_ long_
+  have front : s.val = p.bytes.val.take p.len.val := by rw [bytes_]; simp [List.slice]
+  have long : s.val.length = p.len.val := long_
+  obtain ⟨t,away,size,run,is,span_,away_⟩ := relocated p s record (core.num.U64.wrapping_add code p.code_offset) x64 narrow little plain (by omega) (by omega) span
+    (by rw [show record.val+p.fde.val+8 = address.val+base.val+p.offset.val+p.fde.val+8 by omega]; exact reach)
+  obtain ⟨row,add,wrap,row_⟩ := Straight.plus64 record (core.convert.num.FromU64U8.from p.fde) (by
+    have top : Std.U64.max = 2^64-1 := by simp [Std.U64.max,Std.U64.numBits]
+    have fde_ : (core.convert.num.FromU64U8.from p.fde).val = p.fde.val := by simp
+    omega)
+  have more := And.intro add wrap
+  have after : t.val.length = p.len.val := by rw [is]; simp [long]
+  refine ⟨⟨at_,back t,(core.num.U64.wrapping_add code p.code_offset,row)⟩,away,size,?_,by simp only; omega,?_,span_,?_,rfl,by simp at row_ ⊢; omega⟩
+  · simp only [x86.place,lift,bind_ok,first,second,convert,core.result.Result.map_err,core.result.Result.Insts.CoreOpsTry.branch,third,cut,more]
+    refine (Straight.pass run _).trans ?_
+    exact bind_ok _ _
+  · rw [put,← front,← is]
+    have whole : p.bytes.val.length = 128 := by simp
+    apply List.ext_getElem?
+    intro i
+    simp only [List.setSlice!,List.getElem?_append,List.getElem?_take,List.getElem?_drop,List.length_append,List.length_take]
+    grind
+  · rw [away_,show record.val+p.fde.val+8 = address.val+base.val+p.offset.val+p.fde.val+8 by omega]
+
 /-- **The layout has settled only if `relocated` applies.** Bald lays the image out again until these hints ask for nothing new. For addresses in the lower half,
 the distance and the size of the code then fit in 32 bits, and the PLT is aligned as its instructions expect. -/
 theorem settled (p : Plan) (frames code : Std.U64) (x64 : p.x64 = true) (narrow : p.wide = false) (h : Hints) (run : Plan.hints p frames code = ok h)
@@ -488,5 +544,6 @@ theorem settled (p : Plan) (frames code : Std.U64) (x64 : p.x64 = true) (narrow 
 #print axioms described
 #print axioms decoded
 #print axioms relocated
+#print axioms placed
 #print axioms settled
 end PltRecord

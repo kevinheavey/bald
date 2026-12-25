@@ -125,6 +125,35 @@ fn rules(plan: &mut Plan, at: usize, entries: Entries) -> usize {
     emit(plan, at, &[0x30 + mask, 0x1a, 0x30 + pushed, 0x2a, shift, 0x24, 0x22])
 }
 
+/// The records of a plan with their final addresses.
+pub struct Placed {
+    /// Where they start in the file.
+    pub at: usize,
+    /// The first `len` bytes of the plan count.
+    pub bytes: [u8; 128],
+    /// For the search table: the code, and the FDE.
+    pub row: (u64, u64),
+}
+
+/// Place the records in a stream at `address`, which starts `base` bytes into its section at `file`. `code` is the section
+/// that the plan describes.
+pub fn place(plan: &Plan, base: u64, file: u64, address: u64, code: u64) -> Result<Placed> {
+    let Some(offset) = base.checked_add(plan.offset) else {
+        return Err(missing("PLT unwind offset overflows"));
+    };
+    let Some(file) = file.checked_add(offset) else {
+        return Err(missing("PLT unwind file offset overflows"));
+    };
+    let at = usize::try_from(file).map_err(|error| integer(error, "PLT unwind file offset exceeds usize"))?;
+    let Some(record) = address.checked_add(offset) else {
+        return Err(missing("PLT unwind address overflows"));
+    };
+    let pc = code.wrapping_add(plan.code_offset);
+    let mut bytes = plan.bytes;
+    relocate(&mut bytes[..usize::from(plan.len)], plan, record, pc)?;
+    Ok(Placed { at, bytes, row: (pc, record + u64::from(plan.fde)) })
+}
+
 /// Relocate the copy of a plan's records in the output, where they start at address `record`. `pc` is the described code.
 pub fn relocate(bytes: &mut [u8], plan: &Plan, record: u64, pc: u64) -> Result<()> {
     let at = plan.pc_offset();

@@ -2103,7 +2103,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   header of GNU as, unless an input has that one, the distance to the header and the instructions for this kind of PLT. By `decoded`, these are the instructions of
   [SystemLinkPltFrames](../verification/SystemLinkPltFrames.lean), which find the caller from everywhere in the PLT. By `relocated`, the record gets the distance
   to the PLT and its size, if both fit in 32 bits. By `settled`, they fit once `Plan::hints` asks for no other layout. Left out: a PLT that is not aligned
-  to 16 bytes, and the PLT with IBT that follows LLD. That Bald stores what these functions return is not proved (`write_plan`).
+  to 16 bytes, and the PLT with IBT that follows LLD. By `placed`, `place` returns
+  the final bytes, their place in the file and the row of the search table. That Bald then stores them is not proved (`write_plan`).
 - [IpltSlots](../verification/aeneas/IpltSlots.lean) is about the table of indirect functions (`bald-iplt-table`), whose resolvers a static program runs
   before `main`. By `try_add_exact`, each target has one slot and each slot one target, in the order in which they were added.
   By `byte_offset_exact`, the offset of a slot does not overflow. Still to show: that the relocation scan adds every function that needs a

@@ -27,4 +27,13 @@ def PltRecordBack := part (made (some 0#u64) false true false) 4 8
 /-- Where the push of a lazy entry ends. -/
 def PltRecordPush := part (made (some 0#u64) false true false) 23 9
 
+/-- The place in the file, the address of the PLT and that of the frame description behind its own header. -/
+def PltRecordRow : List Nat :=
+  match (do
+    let (r,p) ← x86.describe blank none ⟨false,true,false,false⟩
+    let .Ok _ := r | fail .panic
+    x86.place p 0x10#u64 0x500#u64 0x2000#u64 0x1000#u64).match with
+  | .ok (.Ok r) => [r.at.val,r.row.1.val,r.row.2.val]
+  | _ => []
+
 end PltRecordCases
