@@ -658,3 +658,33 @@ fn a_function_that_moves_into_an_excluded_archive_is_exported_no_more() {
         }
     }
 }
+
+/// GNU ld refuses a hidden definition that a library asks for, unless it collects it. An edit that uses it first is
+/// refused as well.
+#[test]
+fn a_hidden_function_that_a_library_asks_for_is_refused_once_it_is_used() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    std::fs::write(dir.join("asks.c"), "int late(int);\nint asks(int a) { return late(a); }\n").unwrap();
+    // (GNU ld's own `-shared` leaves the name undefined.)
+    let output = gcc(dir, &["-shared", "-fPIC", "asks.c", "-o", "libasks.so", "-Wl,-soname,libasks.so"]);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    compile(
+        dir,
+        "other.c",
+        "__attribute__((visibility(\"hidden\"), section(\".text.late\"))) int late(int a) { return a; }\nint other(void) { return 0; }\n",
+    );
+    compile(dir, "main.c", MAIN);
+    let bin = format!("-B{}", dir.display());
+    for (value, links) in [("1", true), ("2 + 3 * other()", true), ("late(3)", false)] {
+        compile(dir, "value.c", &format!("int late(int), other(void);\nint value(void) {{ return {value}; }}\n"));
+        for (out, more) in [("fresh", &[][..]), ("out", &["-Wl,--incremental"])] {
+            let objects = ["main.o", "value.o", "other.o", "-Wl,--no-as-needed", "./libasks.so"];
+            let options = ["-pie", &bin, "-fuse-ld=bfd", "-Wl,--gc-sections"];
+            let output = gcc(dir, &[&options[..], &objects, more, &["-o", out]].concat());
+            assert_eq!(output.status.success(), links, "{out}: {value}\n{}", String::from_utf8_lossy(&output.stderr));
+        }
+    }
+}

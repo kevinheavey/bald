@@ -4378,6 +4378,7 @@ dependencies = [
  "bald-args-elf",
  "bald-elf-replace",
  "bald-elf-replace-image",
+ "bald-elf-replace-state",
  "bald-elf-replace-symtab",
  "bald-elf-types",
  "bald-input-origin",

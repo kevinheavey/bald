@@ -921,6 +921,11 @@ fn place(
     };
     let changed = checked.changes();
     shelf.others.none_wanted(par, &patched.unexported)?;
+    if !attempt.lld && parsed.dynsym.is_some() {
+        let scripted = exports::scripted((&attempt.script, attempt.lld, &parsed), changed);
+        let withheld = exports::withheld(&patched.state, changed, &scripted, (attempt.excluded, &directly));
+        shelf.others.none_withheld(par, withheld)?;
+    }
     let placed = patched.state.objects.iter().filter(|object| changed.iter().any(|c| c.key == object.key));
     let placed = placed.flat_map(|object| &object.names).map(|name| (name.name.as_slice(), name.visibility)).collect();
     bald_elf_replace_imports::constrained(par, &parsed, keys, changed, &shelf, placed)?;

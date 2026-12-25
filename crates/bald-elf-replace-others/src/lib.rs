@@ -217,6 +217,20 @@ impl<'link> Others<'_, '_, 'link> {
             None => Ok(()),
         }
     }
+    /// Fail if a shared library asks for one of `names`, which the image comes to define without exporting it, and none
+    /// provides it: GNU ld refuses that.
+    pub fn none_withheld(&self, par: &bald_par::Par, names: Vec<Vec<u8>>) -> Result<(), String> {
+        if names.is_empty() {
+            return Ok(());
+        }
+        let facts = self.dsos(par, &names.into_iter().collect())?;
+        match facts.undefined.iter().find(|name| !facts.defined.contains_key(*name)) {
+            Some(name) => {
+                Err(format!("a shared library uses {}, which the image does not export", String::from_utf8_lossy(name)))
+            }
+            None => Ok(()),
+        }
+    }
     /// DSOs already mapped for this link; malformed tables force a cold link.
     pub fn dsos(&self, par: &bald_par::Par, names: &FxHashSet<Vec<u8>>) -> Result<bald_elf_replace_dso::Facts, String> {
         let mut facts = bald_elf_replace_dso::Facts::default();

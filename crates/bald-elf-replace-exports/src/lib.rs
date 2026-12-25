@@ -81,6 +81,25 @@ pub fn crossing(
     }
 }
 
+/// The names that objects of a patch placed in `state` bring into the image and that it does not export, though they are
+/// global: `scripted` are those that a version script makes local.
+pub fn withheld(
+    state: &bald_elf_replace_state::State,
+    changed: &[Changed<'_>],
+    scripted: &rustc_hash::FxHashSet<Vec<u8>>,
+    (libraries, eager): (&[String], &dyn Fn(&str) -> bool),
+) -> Vec<Vec<u8>> {
+    let mut names = Vec::new();
+    for c in changed {
+        let Some(placed) = state.objects.iter().find(|object| object.key == c.key) else { continue };
+        let hides = excluded(&c.key, false, libraries, eager);
+        let new = placed.names.iter().filter(|name| !c.old.globals.contains_key(&name.name));
+        let held = new.filter(|name| hides || matches!(name.visibility, 1 | 2) || scripted.contains(&name.name));
+        names.extend(held.map(|name| name.name.clone()));
+    }
+    names
+}
+
 pub struct Policy {
     names: Names,
     /// The link's version script: a name it makes local is not exported.

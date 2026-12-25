@@ -339,6 +339,8 @@ Random edits of files in regular and thin archives, beside libraries and linker 
   An edited caller got the object's own function.
 - A function moves into an archive that `--exclude-libs` names, or out of it. A full link exports it from one of the two only. The patch left the
   export as it was.
+- A shared library asks for a function that the link defines hidden. GNU ld refuses that, unless it collects the function. An edit used it, and
+  the patch took it.
 
 Comparing `Patch` with the Rust, and [changed_copies.py](../verification/changed_copies.py), which makes random edits of files that share
 inline functions, found three more on 2026-12-25. Two of them are about three files with copies of `f`: `a`, `b` and the holder `z`, where the
