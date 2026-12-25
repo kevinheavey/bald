@@ -1270,14 +1270,14 @@ modules = { Straight = [], RunPacking = [], AlignUp = [], PackedInput = ["packed
 
 [layout-bin-order]
 parallel = true
-roots = ["crate::store", "{impl crate::Rows for _}", "crate::sort_linked", "crate::_::key", "crate::lay_out", "crate::lay_out_reordered"]
+roots = ["crate::store", "{impl crate::Rows for _}", "crate::sort_linked", "crate::_::key", "crate::lay_out", "crate::lay_out_reordered", "crate::inputs_of"]
 opaque = ["crate::slot_advance"]
-include = ["bald_input_types::ObjectFile", "bald_input_types::_::section_geometry", "bald_layout_placement::Deletions", "bald_layout_placement::SectionDels", "bald_layout_placement::_::total", "bald_layout_merge_types::OutputSection", "bald_arithmetic::_", "bald_address_domains::_", "bald_output_section_bits::_", "bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_input_types::_::cmp", "bald_input_types::_::eq", "bald_input_types::_::partial_cmp", "bald_input_types::_::file", "bald_input_types::_::section", "bald_input_types::_::index", "bald_layout_placement::Placement", "bald_layout_placement::PlacementTarget", "bald_layout_merge_types::OutputSectionId"]
+include = ["bald_input_types::_::from_usize_unchecked", "bald_input_types::_::new", "bald_layout_placement::_::MERGE", "bald_layout_placement::_::output_section", "bald_layout_merge_types::_::from_u32", "bald_layout_merge_types::_::eq", "bald_input_types::ObjectFile", "bald_input_types::_::section_geometry", "bald_layout_placement::Deletions", "bald_layout_placement::SectionDels", "bald_layout_placement::_::total", "bald_layout_merge_types::OutputSection", "bald_arithmetic::_", "bald_address_domains::_", "bald_output_section_bits::_", "bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_input_types::_::cmp", "bald_input_types::_::eq", "bald_input_types::_::partial_cmp", "bald_input_types::_::file", "bald_input_types::_::section", "bald_input_types::_::index", "bald_layout_placement::Placement", "bald_layout_placement::PlacementTarget", "bald_layout_merge_types::OutputSectionId"]
 types = ["bald_layout_placement.SortedRebases", "anyhow.Error", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_origin.Origin", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_input_types.ComdatGroupId", "bald_input_types.SectionNameLength", "bald_input_types.CacheRecordId", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures", "bald_layout_merge_types.SectionOrigin"]
 functions = ["slot_advance", "bald_input_decompress.sections.Overrides.geometry"]
-models = { "Bool.Insts.CoreCmpOrd.max" = "fun a b => ok (a || b)" }
+models = { "bald_parallel_write.par_flatten" = "fun _ parts => bald_par.vec (parts.val.flatMap (·.val))", "Bool.Insts.CoreCmpOrd.max" = "fun a b => ok (a || b)" }
 cases = "StoredOffsetsCases"
-modules = { Straight = [], LoopRounds = [], IteratorStream = [], StoredOffsets = ["store_exact"], StoredRows = ["writes_exact", "rows_exact"], LinkedSort = ["sort_exact", "less", "key_address"], LaidOut = ["geometry_exact", "lay_out_exact", "lay_out_reordered_exact"] }
+modules = { Straight = [], LoopRounds = [], IteratorStream = [], StoredOffsets = ["store_exact"], StoredRows = ["writes_exact", "rows_exact"], LinkedSort = ["sort_exact", "less", "key_address"], LaidOut = ["geometry_exact", "lay_out_exact", "lay_out_reordered_exact"], GnuTextSort = ["inputs_exact", "held_iff", "held_once"] }
 
 [layout-default-order]
 roots = ["crate::arrange"]
