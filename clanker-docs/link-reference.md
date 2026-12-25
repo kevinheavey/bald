@@ -431,6 +431,7 @@ These functions of Bald have a theorem, for any input:
 | `scan_sections` | [sections_exact](../verification/aeneas/FileScan.lean) | The scan of a file's sections gives each section a row with its edges and adds the rest to tables of the file, for a sink that keeps what it is told (`Files`) |
 | `rank_and_renumber_inner` and the drain, for a file | [edges_lead, ordinary_row](../verification/aeneas/GraphEdges.lean) | The drain follows exactly the edges that the scan noted, if `prepare_gc` hands on the tables. Those of an ordinary section are the edges of its relocations |
 | `file_pre`, for a file that it scans | [prepared](../verification/aeneas/PreparedScan.lean) | The scan into empty tables, the last offset and the renumbering give the edges that `edges_lead` needs. By reading: what `file_pre` does between these calls (`Made`), and that a file's tables from the cache are those that an earlier link made this way |
+| `file_targets`, for the table of a file | [table_exact](../verification/aeneas/TargetRows.lean), [GcTargeted.goes](../verification/aeneas/GcTargets.lean) | The slot of a symbol that an edge refers to has the section where the binding of names says that the symbol leads. By reading: how the driver finds the global of a symbol and its definition (`Finds`, `SameSections`), and that the shared cache only returns what a lookup of the same global stored (`Honest`) |
 | `scan_chunk` | [chunk_exact](../verification/aeneas/ChunkTables.lean), [sections_sim](../verification/aeneas/SinkSimulation.lean) | The chunk of a parallel scan holds what `sections_exact` says of its sections. Two sinks that stay related under every call stay related under the scan |
 | `Writers` | [file_exact](../verification/aeneas/WriterTables.lean) | A serial scan that starts with empty tables fills them with what `sections_exact` says |
 | `replay` | [replay_exact](../verification/aeneas/ReplayTables.lean), [parallel_exact](../verification/aeneas/ReplayScan.lean) | `replay` appends what a chunk holds to the tables. So chunks of ranges that follow each other leave the same tables as a serial scan of all sections |
@@ -504,8 +505,9 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
     class with `SectionClass::of` and then the name, as `classify_range` does), and a symbol leads
     where [the binding of names](link-resolve.md#connection-to-bald-and-limits) says. For the last one, [Twins.found and
     Twins.leads](../verification/aeneas/GcObject.lean) show it if both translations hold the same parsed files (`Twin`) and if the table of targets
-    has the section of each global's definition (`Goes`, from `targets_exact`). The edges come from the calls of `file_pre` ([Made and
-    prepared](../verification/aeneas/PreparedScan.lean)); the example runs the scan. The rings are done, if each file has the one that `group_ring`
+    has the section of each global's definition (`GoesTo`, from
+    [GcTargeted.goes](../verification/aeneas/GcTargets.lean)). The edges come from the calls of `file_pre` ([Made and
+    prepared](../verification/aeneas/PreparedScan.lean)); the example runs the scan and `file_targets`. The rings are done, if each file has the one that `group_ring`
     gives and the parsed groups are those of the file: [Ringed.rings and Ringed.sibling](../verification/aeneas/GcRings.lean).
   * `Waits`: [waits_exact](../verification/aeneas/GcRings.lean) gives it if the list of groups holds those of the unwind records, then the
     one that `link_order_group` gives for each file, then the one of the markers. [Referrers.referred](../verification/aeneas/GcMarkers.lean)

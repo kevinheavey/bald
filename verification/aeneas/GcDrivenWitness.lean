@@ -583,6 +583,152 @@ private theorem made : ∃ w, PreparedScan.Made obj w edges ∧ w.referenced.wor
       renumber := ⟨.from _ prefix_,.from _ zeros,rank,by simp [h.edges,h.initialized],by simp [h.used],by rw [← same]; exact call⟩
       bits := by obtain ⟨x,one⟩ := h.free; simp [h.used,one] }
 
+/-! The table of targets of the file. -/
+
+open targets (Referenced)
+
+private theorem a_slot : (0#usize : Std.Usize) ≠ targets.NO_SLOT := by
+  intro no
+  have no := congrArg UScalar.val no
+  simp [targets.NO_SLOT] at no
+  have max : 2^32 ≤ Std.Usize.max + 1 := by scalar_tac
+  omega
+
+/-- The lookup of a symbol. Only `_start` has a global. -/
+private def finder : targets.Definitions Unit := ⟨fun _ _ i => ok (if i.val = 2 then some 0#usize else none),fun _ _ => ok (.Section ⟨0#u32,2#u32⟩)⟩
+private def cache : targets.TargetCache := Slice.new _
+private def whole : Slice (GcFile Unit) := .from [obj] (by simp; scalar_tac)
+
+private theorem no_more {s : Slice Std.U64} (one : s.val.length = 1) : Referenced.next ⟨s,0#usize,0#u64⟩ = ok (none,⟨s,0#usize,0#u64⟩) := by
+  obtain ⟨m,add,wadd,up⟩ := one_up 0#usize (by decide)
+  have past : (Slice.len s).val ≤ m.val := by simp [one,up]
+  unfold Referenced.next Referenced.next_loop
+  rw [LoopRounds.last (y := (none,0#usize,0#u64)) (by
+    simp only [Referenced.next_loop.body,ite_true,add,wadd,lift,bind_ok,ge_iff_le,UScalar.le_equiv,past])]
+  exact Straight.pass rfl _
+
+private theorem one_more {s : Slice Std.U64} : Referenced.next ⟨s,0#usize,4#u64⟩ = ok (some 2#usize,⟨s,0#usize,0#u64⟩) := by
+  have zeros : core.num.U64.trailing_zeros 4#u64 = 2#u32 := UScalar.eq_of_val_eq (by decide +kernel)
+  obtain ⟨a,sub,wsub,a_⟩ := Straight.minus64 4#u64 1#u64 (by decide)
+  obtain rfl : a = 3#u64 := UScalar.eq_of_val_eq (by simpa using a_)
+  obtain ⟨b,mul,wmul,b_⟩ := Straight.timesSize 0#usize 64#usize (by simp)
+  obtain rfl : b = 0#usize := UScalar.eq_of_val_eq (by simpa using b_)
+  obtain ⟨c,add,wadd,c_⟩ := Straight.plusSize 0#usize 2#usize (by simp; scalar_tac)
+  obtain rfl : c = 2#usize := UScalar.eq_of_val_eq (by simpa using c_)
+  have number : (UScalar.cast .Usize 2#u32 : Std.Usize) = 2#usize := UScalar.eq_of_val_eq (by simp)
+  have cut : (4#u64 &&& 3#u64 : Std.U64) = 0#u64 := by decide
+  unfold Referenced.next Referenced.next_loop
+  rw [LoopRounds.last (y := (some 2#usize,0#usize,0#u64)) (by
+    simp only [Referenced.next_loop.body,show ¬(4#u64 = 0#u64) by decide,ite_false,zeros,sub,wsub,mul,wmul,add,wadd,lift,bind_ok,number,cut])]
+  exact Straight.pass rfl _
+
+private theorem later {s : Slice Std.U64} (one : s.val.length = 1) :
+    targets.next_slot finder ⟨s,0#usize,0#u64⟩ 0#u32 3#usize () cache = ok (targets.NO_SLOT,⟨s,0#usize,0#u64⟩) := by
+  unfold targets.next_slot
+  rw [no_more one]; exact Straight.pass rfl _
+
+private theorem first_ {s : Slice Std.U64} :
+    targets.next_slot finder ⟨s,0#usize,4#u64⟩ 0#u32 3#usize () cache = ok (0#usize,⟨s,0#usize,0#u64⟩) := by
+  unfold targets.next_slot
+  rw [one_more]
+  simp [finder,cache,core.slice.Slice.get,bald_parallel_write.prefetch_read]
+
+private theorem ring_rest {s : Slice Std.U64} (one : s.val.length = 1) : ∀ (n : Nat) (index : Std.Usize) (ring : Std.Array Std.Usize 8#usize), index.val + n = 8 → 0 < index.val →
+    ∃ ring' : Std.Array Std.Usize 8#usize, targets.file_targets_loop0 finder cache 0#u32 () 3#usize ⟨s,0#usize,0#u64⟩ ring index = ok (s,0#usize,0#u64,ring') ∧ ring'.val[0]? = ring.val[0]? := by
+  intro n
+  induction n with
+  | zero =>
+    intro index ring all _
+    refine ⟨ring,?_,rfl⟩
+    unfold targets.file_targets_loop0
+    exact LoopRounds.last (by simp [targets.file_targets_loop0.body,targets.AHEAD,UScalar.lt_equiv,show index.val = 8 by omega])
+  | succ n ih =>
+    intro index ring all some_
+    obtain ⟨m,add,wadd,up⟩ := one_up index (by omega)
+    obtain ⟨r,store,is⟩ := Straight.result (Array.update_spec ring index targets.NO_SLOT (by simp; omega))
+    obtain ⟨ring',run,same⟩ := ih m r (by omega) (by omega)
+    refine ⟨ring',?_,same.trans (by rw [is]; simp [List.getElem?_set,show index.val ≠ 0 by omega])⟩
+    unfold targets.file_targets_loop0 at run ⊢
+    rw [LoopRounds.more (y := (⟨s,0#usize,0#u64⟩,r,m))]
+    · exact run
+    · simp only [targets.file_targets_loop0.body,targets.AHEAD,UScalar.lt_equiv,show index.val < (8#usize : Std.Usize).val by simp; omega,ite_true,later one,bind_ok,uncurry,store,add,wadd,lift]
+
+private theorem row_word : GcTarget.resolved ⟨0#u32,1#u32⟩ = ok (2#u64 : Std.U64) := by
+  obtain ⟨w,run,is⟩ := GcExpand.resolved_section ⟨0#u32,1#u32⟩ (by decide)
+  rw [run]
+  change Std.U64 at w
+  refine congrArg ok (UScalar.eq_of_val_eq ?_)
+  have low := w.hBounds
+  unfold GcExpand.sectionOf at is
+  dsimp only at is
+  split at is
+  · cases is
+  · obtain ⟨one,two⟩ := bald_input_types.InputSectionId.mk.inj (Option.some.inj is)
+    have one : (w.val - 1) / 2^32 % 2^32 = 0 := congrArg UScalar.val one
+    have two : (w.val - 1) % 2^32 = 1 := congrArg UScalar.val two
+    have low : w.val < 2^64 := low
+    show w.val = 2
+    omega
+
+private theorem slot_word : targets.slot_target finder whole 0#usize () (.new _) cache = ok (2#u64 : Std.U64) := by
+  have load : Slice.index_usize whole (UScalar.cast .Usize 0#u32) = ok obj := by
+    unfold Slice.index_usize; rw [show whole[(UScalar.cast .Usize 0#u32 : Std.Usize)]? = some obj from by
+      show whole.val[(UScalar.cast .Usize 0#u32 : Std.Usize).val]? = _; simp [whole]]
+  have home : bald_input_types.ObjectFile.sym_real_section obj (UScalar.cast .Usize 2#u32) = ok (some 1#u32) := by
+    obtain ⟨o,run,is⟩ := SymbolEdge.home_exact obj (UScalar.cast .Usize 2#u32) (by simp [obj]) (by simp [obj])
+    rw [show (UScalar.cast .Usize 2#u32 : Std.Usize).val = 2 by simp,(homes 2 1).mpr (.inr ⟨rfl,rfl⟩)] at is
+    obtain ⟨n,rfl,n_⟩ := Option.map_eq_some_iff.mp is
+    rw [run,show n = 1#u32 from UScalar.eq_of_val_eq n_]
+  have none_ : targets.TargetCache.get (σ := Unit) cache 0#usize = ok none := rfl
+  have stored : targets.TargetCache.set (σ := Unit) cache 0#usize (2#u64 : Std.U64) = ok () := rfl
+  unfold targets.slot_target
+  rw [none_]
+  simp only [bind_ok,finder,targets.defined_in,bald_gc_state.definition_section,bald_input_types.FileId.index,bald_input_types.SymbolId.index,load,home,
+    bald_input_types.InputSectionId.new,UScalar.lt_equiv,Slice.len_val]
+  simp only [show ¬(0#usize : Std.Usize).val < (Slice.new Std.U32).val.length by simp,ite_false,bind_ok]
+  refine Eq.trans (congrArg (Bind.bind · _) row_word) ?_
+  refine Eq.trans (Straight.pass rfl _) ?_
+  exact Eq.trans (congrArg (Bind.bind · _) stored) (Straight.pass rfl _)
+
+private theorem targeted (s : Slice Std.U64) (is : s.val = [4#u64]) : ∃ t : Slice GcTarget, t.val = [(2#u64 : Std.U64)] ∧
+    targets.file_targets finder whole 0#u32 s () (.new _) cache (.from [(0#u64 : Std.U64)] (by simp; scalar_tac)) = ok t := by
+  have one : s.val.length = 1 := by simp [is]
+  obtain ⟨m,add,wadd,up⟩ := one_up 0#usize (by decide)
+  obtain ⟨r,store,r_⟩ := Straight.result (Array.update_spec (Array.repeat 8#usize targets.NO_SLOT) 0#usize 0#usize (by simp))
+  obtain ⟨ring,run,same⟩ := ring_rest one 7 m r (by simp [up]) (by omega)
+  have first0 : ring.val[0]? = some 0#usize := by rw [same,r_]; simp
+  have load : Slice.index_usize whole (UScalar.cast .Usize 0#u32) = ok obj := by
+    unfold Slice.index_usize; rw [show whole[(UScalar.cast .Usize 0#u32 : Std.Usize)]? = some obj from by
+      show whole.val[(UScalar.cast .Usize 0#u32 : Std.Usize).val]? = _; simp [whole]]
+  have made : Referenced.new s = ok ⟨s,0#usize,4#u64⟩ := by
+    simp [Referenced.new,core.slice.Slice.first,is,core.option.Option.copied,core.option.Option.unwrap_or,lift]
+  have fill : targets.file_targets_loop0 finder cache 0#u32 () 3#usize ⟨s,0#usize,4#u64⟩ (Array.repeat 8#usize targets.NO_SLOT) 0#usize = ok (s,0#usize,0#u64,ring) := by
+    unfold targets.file_targets_loop0 at run ⊢
+    rw [LoopRounds.more (y := (⟨s,0#usize,0#u64⟩,r,m))]
+    · exact run
+    · simp only [targets.file_targets_loop0.body,targets.AHEAD,UScalar.lt_equiv,show (0#usize : Std.Usize).val < (8#usize : Std.Usize).val by simp,ite_true,first_,bind_ok,uncurry,store,add,wadd,lift]
+  obtain ⟨z,rem_,z_⟩ := Straight.result (Std.Usize.rem_spec 0#usize (y := 8#usize) (by simp))
+  obtain rfl : z = 0#usize := UScalar.eq_of_val_eq (by simpa using z_)
+  have take : Array.index_usize ring 0#usize = ok 0#usize := by
+    unfold Array.index_usize; rw [show ring[(0#usize : Std.Usize)]? = some 0#usize from first0]
+  obtain ⟨ring2,store2,_⟩ := Straight.result (Array.update_spec ring 0#usize targets.NO_SLOT (by simp))
+  have zeros : ([(0#u64 : Std.U64)] : List GcTarget).length ≤ Std.Usize.max := by simp; scalar_tac
+  obtain ⟨t,put,t_⟩ := Straight.result (Slice.update_spec (.from [(0#u64 : Std.U64)] zeros : Slice GcTarget) 0#usize (2#u64 : Std.U64) (by simp))
+  have t_ : t.val = [(2#u64 : Std.U64)] := by rw [t_]; simp
+  refine ⟨t,t_,?_⟩
+  unfold targets.file_targets
+  simp only [bald_input_types.FileId.index,load,made,bind_ok,show Slice.len obj.symbols = 3#usize from UScalar.eq_of_val_eq (by simp [obj]),fill,uncurry]
+  unfold targets.file_targets_loop1
+  rw [LoopRounds.more (y := (t,s,0#usize,0#u64,ring2,m))]
+  · exact LoopRounds.last (by
+      simp only [targets.file_targets_loop1.body,UScalar.lt_equiv,Slice.len_val,show ¬m.val < t.val.length by simp [t_,up],ite_false])
+  · have some_ : ((0#usize : Std.Usize) != targets.NO_SLOT) = true := by simpa only [bne_iff_ne,ne_eq] using a_slot
+    simp only [targets.file_targets_loop1.body,UScalar.lt_equiv,Slice.len_val,Slice.from_val,List.length_singleton,show (0#usize : Std.Usize).val < 1 by simp,ite_true,
+      targets.AHEAD,rem_,bind_ok,take,later one,uncurry,store2,some_,slot_word]
+    refine Eq.trans (congrArg (Bind.bind · _) put) ?_
+    refine Eq.trans (Straight.pass rfl _) ?_
+    simp only [add,wadd,lift,bind_ok]
+
 /-- The words of a section's edges. -/
 private def words (n : Nat) : Set Nat := {e | n = 1 ∧ (e = 2 ∨ e = 2^31 + 2)}
 
@@ -849,26 +995,55 @@ private theorem masks (n : Nat) : LinkOrderSweep.Has mask n ↔ n = 3 := by
   unfold LinkOrderSweep.Has mask
   rcases n with _ | _ | _ | _ | _ | _ | _ | n <;> simp
 
-private theorem goes_to {file : GcFileId} (zero : file.val = 0) : GoesTo [obj] [parsed] bound file.val goes := by
-  intro sym t
-  have of : bound.of [parsed] file.val sym = if sym = 2 then some bound.globals[0] else none := by
-    rw [zero]
-    unfold Binding.of
-    rcases sym with _ | _ | _ | sym <;> simp [parsed,bound]
-  rw [of]
-  unfold goes
-  by_cases two : sym = 2
-  · simp only [two,ite_true,Option.some.injEq]
-    constructor
-    · rintro rfl
-      exact ⟨_,⟨0#u32,2#u32⟩,obj,rfl,rfl,rfl,rfl,(homes _ _).mpr (.inr ⟨rfl,rfl⟩)⟩
-    · rintro ⟨g,s,o,rfl,def_,there,file_,home⟩
-      obtain rfl : (⟨0#u32,2#u32⟩ : bald_output_apply_types.bald_input_types.InputSymbolId) = s := by simpa [bound] using def_
-      obtain rfl : obj = o := by simpa using there
-      rcases (homes _ _).mp home with ⟨no,_⟩ | ⟨_,one⟩
-      · cases no
-      · exact spot_inj (Prod.ext file_.symm one.symm)
-  · simp [two]
+private theorem of_file (sym : Nat) : bound.of [parsed] 0 sym = if sym = 2 then some bound.globals[0] else none := by
+  unfold Binding.of
+  rcases sym with _ | _ | _ | sym <;> simp [parsed,bound]
+
+private def leads (sym : Nat) : Option bald_resolve_types.Definition := if sym = 2 then some (.Section ⟨0#u32,2#u32⟩) else none
+
+/-- The table of targets, from the call that makes it. -/
+private theorem called_ {file : GcFileId} (zero : file.val = 0) {s : Slice Std.U64} (is : s.val = [4#u64]) :
+    GcTargeted [obj] [parsed] bound file s (.from [(2#u64 : Std.U64)] (by simp; scalar_tac)) := by
+  obtain rfl : file = 0#u32 := UScalar.eq_of_val_eq zero
+  obtain ⟨t,t_,run⟩ := targeted s is
+  have zeros : ([(0#u64 : Std.U64)] : List GcTarget).length ≤ Std.Usize.max := by simp; scalar_tac
+  refine ⟨Unit,finder,(),whole,.new _,cache,.from [(0#u64 : Std.U64)] zeros,leads,by simp [whole],?_,?_,?_,?_,by simp,?_⟩
+  · intro sym s
+    rw [show (0#u32 : Std.U32).val = 0 from rfl,of_file]
+    unfold leads
+    by_cases two : sym = 2
+    · simp only [two,ite_true,Option.some.injEq]
+      constructor
+      · rintro ⟨r,def_,one,two⟩
+        cases def_
+        refine ⟨_,rfl,?_⟩
+        obtain ⟨a,b⟩ := s
+        rw [show a = 0#u32 from UScalar.eq_of_val_eq one.symm,show b = 2#u32 from UScalar.eq_of_val_eq two.symm]
+        rfl
+      · rintro ⟨g,rfl,def_⟩
+        obtain rfl : (⟨0#u32,2#u32⟩ : bald_output_apply_types.bald_input_types.InputSymbolId) = s := by simpa [bound] using def_
+        exact ⟨_,rfl,rfl,rfl⟩
+    · simp [two]
+  · refine ⟨fun sym no => ?_,fun sym s is => ?_,fun n r is => ?_,by simp [whole]⟩
+    · unfold leads
+      rw [ite_eq_right]
+      intro two
+      simp [finder,two] at no
+    · by_cases two : sym.val = 2
+      · obtain rfl : 0#usize = s := by simpa [finder,two] using is
+        exact ⟨a_slot,_,rfl,by simp [leads,two],fun r v _ at_ => by simp at at_⟩
+      · simp [finder,two] at is
+    · unfold leads at is
+      split at is
+      · cases is
+        exact ⟨obj,_,by simp [whole],by simp [obj]; rfl,by simp⟩
+      · cases is
+  · intro slot w no
+    rw [show targets.TargetCache.get (σ := Unit) cache slot = ok none from rfl] at no
+    simp at no
+  · rw [is]; simp; decide
+  · rw [run]
+    exact congrArg ok (Slice.ext _ _ (by rw [t_]; simp))
 
 private theorem file_driven {ring : bald_gc_state.GroupRing} (ran : bald_gc_state.group_ring obj = ok ring) (file : GcFileId) (zero : file.val = 0) :
     GcFileDriven (work ring) [parsed] bound file object info obj where
@@ -907,17 +1082,8 @@ private theorem file_driven {ring : bald_gc_state.GroupRing} (ran : bald_gc_stat
     exact ran
   scan := by
     obtain ⟨tables,made,used,pins⟩ := made
-    refine ⟨goes,tables,_,_,by rw [zero]; simp only [work,graph]; rw [Slice.from_val]; rfl,by rw [zero]; simp only [work,graph]; rw [Slice.from_val]; rfl,made,?_,
-      goes_to zero,[0#u32],[0#u32],by rw [zero]; rfl,rfl,fun t _ => by simp [work,pins],fun rows fin _ => ⟨?_,?_⟩⟩
-    · intro n on
-      rw [used] at on ⊢
-      obtain rfl : n = 2 := by
-        have low := PreparedScan.bit_low on
-        simp only [List.length_singleton] at low
-        clear used made pins
-        have : ∀ n < 64, DenseRank.bit [4#u64] n = true → n = 2 := by decide
-        exact this n (by omega) on
-      exact ⟨(2#u64 : Std.U64),by simp [before_two],by simp [GcExpand.sectionOf,goes,sec]; exact ⟨rfl,rfl⟩⟩
+    refine ⟨tables,_,_,by rw [zero]; simp only [work,graph]; rw [Slice.from_val]; rfl,by rw [zero]; simp only [work,graph]; rw [Slice.from_val]; rfl,made,
+      called_ zero used,[0#u32],[0#u32],by rw [zero]; rfl,rfl,fun t _ => by simp [work,pins],fun rows fin _ => ⟨?_,?_⟩⟩
     · intro si s at_ frame
       have ms : s ∈ info.sections.toList := by rw [← Array.getElem?_toList] at at_; exact List.mem_of_getElem? at_
       exfalso
