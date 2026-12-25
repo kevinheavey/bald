@@ -621,7 +621,7 @@ theorem reads (d : Driver σ) {files : Files} {args : List String} {j : Job} (ha
     ∃ s, Read d files args s ∧ (Whole j → ∀ own, Settings.Asked files args own j.finish → s.Agrees own j.finish) := by
   obtain @⟨raw,u,expanded,_,accepted,_,_,_,_⟩ := hands
   obtain ⟨words,spelled⟩ := handled raw expanded
-  obtain ⟨many,size⟩ := sized.command raw expanded
+  obtain ⟨many,size,_⟩ := sized.command raw expanded
   have small := CommandClaim.each_small size
   obtain ⟨rust,texts⟩ := CommandClaim.command_texts (by scalar_tac) small
   obtain ⟨t,parsed,finished⟩ := BaldStageCommand.accepted_steps expanded spelled accepted
@@ -651,17 +651,18 @@ theorem options_claim (d : Driver σ) {files : Files} {args : List String} {own 
   rw [dite_eq_left some_]
   exact congrArg some (some_.choose_spec.unique run)
 
-/-- What is left of the claim is `Handled` for every command that it is about. -/
-theorem options_whole (d : Driver σ) (all : ∀ files args j, Equivalence.Hands files args j → Handled files args) :
-    Settings.Claim (read d) fun files args => BaldStage.Sized files args ∧ Paged files args where
+/-- The claim, if `Handled` holds for every command that it is about and that meets `also`. `CommandComplete.settings_claim` proves this. -/
+theorem options_whole (d : Driver σ) {also : Files → List String → Prop}
+    (all : ∀ files args j, BaldStage.Sized files args → also files args → Equivalence.Hands files args j → Handled files args) :
+    Settings.Claim (read d) fun files args => BaldStage.Sized files args ∧ Paged files args ∧ also files args where
   sound files args own f s sized asks run := by
     obtain ⟨_,_,_,_,hands,_⟩ := id asks
-    obtain ⟨u,here,good⟩ := options_claim d asks sized.1 sized.2 (all _ _ _ hands)
+    obtain ⟨u,here,good⟩ := options_claim d asks sized.1 sized.2.1 (all _ _ _ sized.1 sized.2.2 hands)
     cases here.symm.trans run
     exact good
   complete files args p asks sized := by
     obtain ⟨hands,_,_,_,_⟩ := asks
-    obtain ⟨s,run,_⟩ := reads d hands sized.1 (all _ _ _ hands)
+    obtain ⟨s,run,_⟩ := reads d hands sized.1 (all _ _ _ sized.1 sized.2.2 hands)
     unfold read
     rw [dite_eq_left ⟨s,run⟩]
     rfl
