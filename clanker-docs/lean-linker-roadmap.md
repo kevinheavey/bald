@@ -77,6 +77,8 @@ have all passed on a recent `proofs`, fetch and see what changed since:
     New version numbers don't count.
   - `scripts/check-before-commit.sh --quick` passes on the rebased tree, and so do the tests of the crates that you changed.
   - If `check-aeneas.sh --control` is on your list, the control programs of the rebased tree match `control.sha256`.
+    `check-before-commit.sh` names the changed functions that these programs copy, also those that a merge brings,
+    with the commands to run. It only reads names, so other changes can alter a program too.
 
   Right after the push, run the suites that the script named once more, now with their mutants, on `proofs` with your commits. If one fails, fix it at once,
   or revert your commits if that takes more than about an hour. Tell stream 107 either way.

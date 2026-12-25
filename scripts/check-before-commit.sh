@@ -63,6 +63,15 @@ python3 scripts/check-crates-aeneas.py --check || fail "the catalogs of scripts/
 python3 scripts/test_crates_aeneas.py 2> /dev/null || fail "scripts/test_crates_aeneas.py"
 python3 scripts/test_changed_proofs.py 2> /dev/null || fail "scripts/test_changed_proofs.py"
 
+# Only a note: whether the generated programs changed takes a build and the Aeneas fork to see.
+for branch in proofs main; do
+    if base=$(git merge-base HEAD "origin/$branch" 2>/dev/null); then
+        echo "check-before-commit: changed-proofs --copied (since origin/$branch)"
+        python3 scripts/changed-proofs.py --copied "$base" || fail "changed-proofs"
+        break
+    fi
+done
+
 echo "check-before-commit: check-format"
 wait "$format" || {
     cat "$format_log" >&2
