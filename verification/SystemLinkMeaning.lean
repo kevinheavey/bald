@@ -370,6 +370,9 @@ def stands (k : Key) (a : Nat) (addend : Int) (seen : Bool) : Bool :=
 /-- Both ends of a table that a program without a loader finds empty. -/
 def vacant (k : Key) : Bool := ["__rela_iplt_start","__rela_iplt_end"].contains (c.label k)
 
+/-- A program can settle that nothing defines an optional name, and store a null pointer. Then it does not ask the loader for the name elsewhere, either. -/
+def absent (k : Key) : Bool := !c.shared && c.view.entries.all fun e => !c.asks e.row k
+
 /-- After loading, the word at `site` is the address of the symbol plus the addend. -/
 def points (site : Nat) (k : Key) (addend : Int) : Bool :=
   let less := fun (n : Nat) => (((n : Int)-addend) % 2^64).toNat
@@ -379,7 +382,7 @@ def points (site : Nat) (k : Key) (addend : Int) : Bool :=
     | .missing | .absolute _ => false
     | _ => c.stands k (less n) addend true
   | some (.fixed n) => c.file.still site 8 && c.stands k (less n) addend true && match c.place k with
-    | .missing => less n == 0 && !c.dynamic k
+    | .missing => less n == 0 && (!c.dynamic k || c.absent k)
     | .absolute _ => true
     | .layout _ => c.view.kind == 2 || c.vacant k && less n == 0
     | _ => c.view.kind == 2
