@@ -37,7 +37,7 @@ def inputs (gs : List Group) : Result (List Input) := gs.mapM fun g => .group <$
 def options (r : Request) : Options :=
   {entry := some (SystemLink.ofLetters r.entry), undefined := r.asked.map SystemLink.ofLetters, gc := r.collect, frameHeader := r.index}
 
-/-- What is wrong with a file for these words of a command, or an error if nobody knows. -/
+/-- What is wrong with a file for these words of a command, or an error if there is no answer. What is only `unusual` can still be right. -/
 def verdict (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Result (List String) := do
   let some c := Command.read files {} words | throw "unknown command"
   let r := c.request
@@ -49,10 +49,10 @@ def verdict (files : Name → Option ByteArray) (words : List String) (b : ByteA
   let y ← SystemLink.prepare o (← inputs gs)
   -- Archive members have a fixed order here, too, as if the command named them. Nobody has to know then which files are members.
   let p : Selection := ⟨y.plan.options,y.plan.link,y.plan.atoms,.ofList (List.range y.plan.link.source.files.size)⟩
-  let w := found (← SystemLink.Compare.run (SystemLink.Compare.unloaded y b) b {}) p
+  let w := found (← (SystemLink.Compare.run (SystemLink.Compare.unloaded y b) b {}).mapError ("no places found: " ++ ·)) p
   let f ← File.open b w.startup
   let k : Case := ⟨p.grown [],w,f⟩
-  let failed := (k.conditions.filter (!·.2)).map (·.1)
-  return failed ++ (if f.view.kind == 2 && !k.loaded then k.unusual else ["another kind of program"])
+  require (f.view.kind == 2 && !k.loaded) "another kind of program"
+  return (k.conditions.filter (!·.2)).map (·.1) ++ k.unusual.map ("unusual " ++ ·)
 
 end Short.Verdict
