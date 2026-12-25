@@ -660,7 +660,7 @@ include = ["bald_layout_types::_", "bald_layout_merge_types::_", "bald_output_pr
 arbitrary = true
 cases = "HeaderHandoverCases"
 uses = ["output-notes"]
-modules = { Straight = [], LoopRun = [], NameBytes = [], RelrOctets = [], HeaderHandover = ["handed", "fenced", "merged"] }
+modules = { Straight = [], LoopRun = [], NameBytes = [], RelrOctets = [], HeaderHandover = ["handed", "fenced", "merged"], HeaderSections = ["all", "interpreter_is", "dynamic_is"] }
 
 [layout-assign-symbols]
 seconds = 120

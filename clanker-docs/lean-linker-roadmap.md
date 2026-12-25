@@ -2611,7 +2611,8 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
 Still to be joined: the notes, the unwind tables and an image without large data.
 
 **Next**
-- The rest of `Passed`: that the special headers are for the sections that the claim names (`Leads`).
+- The rest of `Passed`: that the special headers are for the sections that the claim names (`Leads`). [HeaderSections](../verification/aeneas/HeaderSections.lean)`.all` proves which sections of the finished
+  layout `bald_output_header_layout::of` hands to the header writer, for every link without a script. That the layout has the right ones, for example in `interp_phdr`, is for the drivers.
 - The rooms of the notes and the unwind tables, `.plt` with a TLS descriptor (`bald-tlsdesc` changes it later), and that the steps between the binners and `arrange` only add to a section (`BinRooms.Later`).
 - The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It also translates `build_load_segments` of
   `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start`, since the pin of 25 December. It rejects `prepare` of `bald-layout-assign-sections` (types without
