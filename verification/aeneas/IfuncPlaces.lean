@@ -58,10 +58,11 @@ structure Gains (t u : IpltTable) (names : List GotTarget) : Prop where
   old : ∀ k s, look t.slots k = some s → look u.slots k = some s
   extra : ∀ k, look u.slots k ≠ none → look t.slots k ≠ none ∨ k ∈ names
   size : u.keys.val.length ≤ t.keys.val.length + names.length
+  entries : u.slots.entries.length ≤ t.slots.entries.length + names.length
   canonical : u.canonical = t.canonical
   resolver : u.resolver_words = t.resolver_words
 
-theorem Gains.nothing (t : IpltTable) : Gains t t [] := ⟨by simp,fun _ _ x => x,fun _ x => .inl x,by simp,rfl,rfl⟩
+theorem Gains.nothing (t : IpltTable) : Gains t t [] := ⟨by simp,fun _ _ x => x,fun _ x => .inl x,by simp,by simp,rfl,rfl⟩
 theorem Gains.trans {t u v : IpltTable} {a b} (x : Gains t u a) (y : Gains u v b) : Gains t v (a ++ b) where
   all k mem := by
     rcases List.mem_append.1 mem with mem | mem
@@ -74,6 +75,7 @@ theorem Gains.trans {t u v : IpltTable} {a b} (x : Gains t u a) (y : Gains u v b
     · exact (x.extra k at_).imp id fun m => List.mem_append_left _ m
     · exact .inr (List.mem_append_right _ mem)
   size := by have := x.size; have := y.size; simp; omega
+  entries := by have := x.entries; have := y.entries; simp; omega
   canonical := y.canonical.trans x.canonical
   resolver := y.resolver.trans x.resolver
 
@@ -81,8 +83,8 @@ theorem Gains.trans {t u v : IpltTable} {a b} (x : Gains t u a) (y : Gains u v b
 private theorem enters {place t places} (h : Shared place t places) (k : GotTarget) (few : t.keys.val.length < 2^32-1) :
     ∃ u, IpltTable.try_add t k = ok (true,u) ∧ Stubs (Same place) u ∧ Gains t u [k] ∧ (∀ j, j ≠ k → look u.slots j = look t.slots j) ∧
       (∀ (i : Nat) j, t.keys.val[i]? = some j → u.keys.val[i]? = some j) := by
-  obtain ⟨u,run,good,now,new,ca,re⟩ := added Same.refl h.stubs k few
-  refine ⟨u,run,good,⟨?_,?_,?_,?_,ca,re⟩,fun j ne => by rw [now]; simp [ne],fun i j at_ => ?_⟩
+  obtain ⟨u,run,good,now,new,ca,re,grow⟩ := added Same.refl h.stubs k few
+  refine ⟨u,run,good,⟨?_,?_,?_,?_,grow,ca,re⟩,fun j ne => by rw [now]; simp [ne],fun i j at_ => ?_⟩
   · intro j mem
     obtain rfl := List.mem_singleton.1 mem
     rw [now]
@@ -151,7 +153,7 @@ private theorem joins (r : bald_resolve_types.Resolution) (files : Slice bald_in
         obtain ⟨s,x⟩ := Option.ne_none_iff_exists'.1 x
         rw [h.whole k s p x at_] at there; cases there
       obtain ⟨s,new⟩ := Option.ne_none_iff_exists'.1 (gains.all k (by simp))
-      obtain ⟨more,insert,now⟩ := inserted (TupleVUT.Insts.CoreCmpEq bald_input_types.FileId.Insts.CoreCmpEq (core.option.Option.Insts.CoreCmpEq bald_input_types.SectionId.Insts.CoreCmpEq)
+      obtain ⟨more,insert,now,_⟩ := inserted (TupleVUT.Insts.CoreCmpEq bald_input_types.FileId.Insts.CoreCmpEq (core.option.Option.Insts.CoreCmpEq bald_input_types.SectionId.Insts.CoreCmpEq)
         core.cmp.EqU64) places p s (place_eq p) (S := rustc_hash.FxBuildHasher) (H := rustc_hash.FxHasher)
         (b := TupleTBC.Insts.CoreHashHash bald_input_types.FileId.Insts.CoreHashHash (core.option.Option.Insts.CoreHashHash bald_input_types.SectionId.Insts.CoreHashHash) U64.Insts.CoreHashHash)
         (c := rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher)
@@ -182,7 +184,7 @@ private theorem joins (r : bald_resolve_types.Resolution) (files : Slice bald_in
           exact ⟨j,keep _ _ y,z⟩
     | some s =>
       obtain ⟨j,key,own⟩ := h.real p s there
-      obtain ⟨more,insert,now⟩ := inserted bald_got_key.GotTarget.Insts.CoreCmpEq t.slots k s (target_eq k) (S := rustc_hash.FxBuildHasher) (H := rustc_hash.FxHasher)
+      obtain ⟨more,insert,now,wide_⟩ := inserted bald_got_key.GotTarget.Insts.CoreCmpEq t.slots k s (target_eq k) (S := rustc_hash.FxBuildHasher) (H := rustc_hash.FxHasher)
         (b := bald_got_key.GotTarget.Insts.CoreHashHash) (c := rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher)
       have stay : ∀ j r, look t.slots j = some r → look more j = some r := by
         intro j r x
@@ -191,7 +193,7 @@ private theorem joins (r : bald_resolve_types.Resolution) (files : Slice bald_in
         · rename_i e; subst e
           exact there.symm.trans (h.whole j r p x at_)
         · exact x
-      refine ⟨{t with slots := more},places,by simp only [insert,bind_ok,uncurry],⟨⟨?_,?_⟩,?_,h.real⟩,⟨?_,stay,?_,by simp,rfl,rfl⟩⟩
+      refine ⟨{t with slots := more},places,by simp only [insert,bind_ok,uncurry],⟨⟨?_,?_⟩,?_,h.real⟩,⟨?_,stay,?_,by simp,wide_,rfl,rfl⟩⟩
       · intro i j x
         obtain ⟨r,y,z⟩ := h.stubs.own i j x
         exact ⟨r,stay _ _ y,z⟩
