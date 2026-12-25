@@ -2383,7 +2383,8 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 - An import has the bit of a use if and only if some file uses it so, and the slot that it gets serves all its uses. It enters the tables that its
   slot needs. This is about the tables of the whole link, however the threads share the work (`tables`).
 - Each IFUNC that is used has a slot. In GNU mode, names with one resolver share it, also the name that only its file knows. In a program, all of them
-  have the stub as their address, or none has, whichever files use them. LLD mode joins the slots of such names in a step of its own (`share_places`), which isn't proved yet.
+  have the stub as their address, or none has, whichever files use them. In LLD mode the names of an IFUNC share
+  one slot if the stub of one of them is its address (`one_slot_lld`).
 - The flags of a global say what its definition is. A 64-bit address gets a record of the loader exactly if the loader chooses the definition or the
   address moves.
 - A word with a 64-bit address loses its place in the list for the loader only if its section loads nothing, its
@@ -2399,7 +2400,8 @@ words that the loader fills ([FilledWitness](../verification/aeneas/FilledWitnes
 ([OriginWitness](../verification/aeneas/OriginWitness.lean)), and what a file adds to the GOT if it loads the address of an IFUNC
 ([MergeWitness](../verification/aeneas/MergeWitness.lean)). Two files that load the same addresses share their words ([GotLinkWitness](../verification/aeneas/GotLinkWitness.lean)). Of five words of one file, each step
 leaves out those that it should ([SiteWitness](../verification/aeneas/SiteWitness.lean)). For the table of all files, two objects use an IFUNC under two names, and the code of one computes its address
-([SharesWitness](../verification/aeneas/SharesWitness.lean)).
+([SharesWitness](../verification/aeneas/SharesWitness.lean)). Two names of one origin, each with a slot, get one
+([SlotUnionWitness](../verification/aeneas/SlotUnionWitness.lean)).
 
 **Assumed**
 - `collect` calls the functions above. For IFUNCs and the GOT, its steps are functions of their own (`stubs::gather`, `stubs::share_marked` and `got::merge_files`), with theorems about

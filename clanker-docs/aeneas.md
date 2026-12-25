@@ -606,6 +606,10 @@ The suite replaced 379 Kani harnesses:
     has. The names that code calls or whose address it computes have it (`one_address`). This is for GNU mode in programs at a fixed address.
     [IfuncShares](../verification/aeneas/IfuncShares.lean) says the same for all files of a link: `gather` makes one table from what they note (`link_gathers`), and
     `share_marked` gives all names with one stub the same address (`link_shares`).
+  - LLD mode joins slots in steps of its own. [SlotUnion](../verification/aeneas/SlotUnion.lean): after `unify_origins`, two names have one slot exactly if the first names of
+    their old slots have one origin (`united`). [LldStubs](../verification/aeneas/LldStubs.lean) says what this means for its two callers: `unify` joins the names that stand for
+    one input symbol (`unified`), and `share_places` joins the names of one resolver if `places` has it, that is, if the stub of one of them is its address (`shared_lld`,
+    `one_slot_lld`). That `slot_at` finds each entry of the sorted `places` isn't proved.
   - [PayloadSections](../verification/aeneas/PayloadSections.lean): `get_payload_sec` finds or adds an output section with the name and changes no size or alignment.
     This is for links without an INSERT script. `Table` says that one section got the size and alignment of a table and all others stay.
     A new section has the type and the flags (write, load, execute and thread-local) that the caller asks for. An old one gets only flags that Bald asks for.
