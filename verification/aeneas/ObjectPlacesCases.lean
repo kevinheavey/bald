@@ -24,7 +24,7 @@ def KeptWhole : Option Nat :=
   let c : bald_elf_replace_elf.Section := ⟨0#u32,1#u32,0#u64,0#u64,0#u64,8#u64,0#u32,0#u32,4#u64,0#u64⟩
   let any : core.ops.function.Fn Unit (Std.U64 × Std.U64) Bool := ⟨⟨⟨fun _ _ => ok true⟩,fun _ _ => ok (true,())⟩,fun _ _ => ok true⟩
   let site := { empty with pinned_in := .from [.from [] (by simp)] (by simp; scalar_tac) }
-  let done_ : Placed := ⟨default,.from [none] (by simp; scalar_tac),default,default,default,⟨[]⟩⟩
+  let done_ : Placed := ⟨default,.from [none] (by simp; scalar_tac),default,default,⟨[]⟩⟩
   match (keep any (0#usize,false) c site done_ (0#u64,0#u64) ()).match with
   | .ok (_,_,r) => some r.2.val
   | _ => none
