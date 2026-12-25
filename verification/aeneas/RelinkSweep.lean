@@ -49,7 +49,7 @@ private theorem collected_par {S T U F : Type} {inst : rayon.iter.ParallelIterat
     ∃ ys, List.Forall₂ (fun x y => fn.call f x = ok (some y)) xs ys ∧ v.val = ys := by
   obtain ⟨r,drive,rfl⟩ := h
   simp only [rayon.iter.ParallelIterator.collect.default,rayon.iter.map.Map.Insts.RayonIterParallelIterator,drive,
-    Items.mapRuns] at ran
+    Items.mapRuns,maps_each] at ran
   obtain ⟨answers,mapped,ran⟩ := ParseRun.bind_ok.mp ran
   obtain ⟨_,first,mapped⟩ := ParseRun.bind_ok.mp mapped
   cases ParseRun.same first

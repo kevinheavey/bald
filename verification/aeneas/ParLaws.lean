@@ -92,7 +92,7 @@ theorem gives_map {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} {i
     Gives (rayon.iter.map.Map.Insts.RayonIterParallelIterator inst fn) ⟨i,f⟩ ys := by
   obtain ⟨r,drive,rfl⟩ := h
   obtain ⟨r',step,items⟩ := mapRuns_ok (fun _ => each (fn.call f)) (fun _ _ _ _ => each_append) r.runs 0 ys run
-  exact ⟨⟨r.par,r'⟩,by simp [rayon.iter.map.Map.Insts.RayonIterParallelIterator,drive,Items.mapRuns,step],items⟩
+  exact ⟨⟨r.par,r'⟩,by simp [rayon.iter.map.Map.Insts.RayonIterParallelIterator,maps_each,drive,Items.mapRuns,step],items⟩
 
 theorem gives_copied {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item} (copy : core.marker.Copy Item)
     (h : Gives inst i xs) : Gives (rayon.iter.copied.Copied.Insts.RayonIterParallelIterator inst copy) ⟨i⟩ xs := h
@@ -278,7 +278,7 @@ theorem driven_map {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} {
   simp only [rayon.iter.map.Map.Insts.RayonIterParallelIterator] at ran
   cases one : inst.drive i using Result.cases with
   | ret r' =>
-    simp only [one,bind_ok,Items.mapRuns] at ran
+    simp only [one,bind_ok,Items.mapRuns,maps_each] at ran
     cases two : r'.runs.mapRuns (fun _ => each (fn.call f)) 0 using Result.cases with
     | ret q =>
       simp only [two,bind_ok] at ran
@@ -323,7 +323,7 @@ theorem collect_map {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} 
     (ran : collect.default (rayon.iter.map.Map.Insts.RayonIterParallelIterator inst fn)
       (alloc.vec.Vec.Insts.RayonIterFromParallelIterator R) ⟨i,f⟩ = ok v) : each (fn.call f) xs = ok v.val := by
   obtain ⟨r,drive,rfl⟩ := h
-  simp only [collect.default,rayon.iter.map.Map.Insts.RayonIterParallelIterator,drive,bind_ok,Items.mapRuns] at ran
+  simp only [collect.default,rayon.iter.map.Map.Insts.RayonIterParallelIterator,maps_each,drive,bind_ok,Items.mapRuns] at ran
   cases one : r.runs.mapRuns (fun _ => each (fn.call f)) 0 using Result.cases with
   | ret r' =>
     simp only [one,bind_ok] at ran
@@ -389,6 +389,94 @@ theorem vec_val {xs : List α} {v : alloc.vec.Vec α} (made : vec xs = ok v) : v
     rw [← this]; simp
   · simp at made
 
+theorem eachAt_ok (f : Nat → α → Result β) (P : α → β → Prop) : ∀ (xs : List α) (n : Nat), (∀ k, ∀ x ∈ xs, ∃ y, f k x = ok y ∧ P x y) →
+    ∃ ys, eachAt f n xs = ok ys ∧ List.Forall₂ P xs ys
+  | [], _, _ => ⟨[],rfl,.nil⟩
+  | x :: xs, n, h => by
+    obtain ⟨y,run,py⟩ := h n x (by simp)
+    obtain ⟨ys,rest,pys⟩ := eachAt_ok f P xs (n+1) fun k z hz => h k z (by simp [hz])
+    exact ⟨y :: ys,by simp [eachAt,run,rest],.cons py pys⟩
+
+theorem eachAt_calls {f : Nat → α → Result β} : ∀ {xs : List α} {n : Nat} {ys : List β}, eachAt f n xs = ok ys →
+    List.Forall₂ (fun x y => ∃ k, f k x = ok y) xs ys
+  | [], _, ys, h => by
+    obtain rfl : [] = ys := by simpa [eachAt] using h
+    exact .nil
+  | x :: xs, n, ys, h => by
+    simp only [eachAt] at h
+    cases one : f n x using Result.cases with
+    | ret y =>
+      cases rest : eachAt f (n+1) xs using Result.cases with
+      | ret ys' =>
+        simp only [one,rest,bind_ok] at h
+        obtain rfl : y :: ys' = ys := by simpa using h
+        exact .cons ⟨n,one⟩ (eachAt_calls rest)
+      | vis e k => simp [one,rest] at h
+      | div => simp [one,rest] at h
+    | vis e k => simp [one] at h
+    | div => simp [one] at h
+
+theorem mapRuns_at_ok (f : Nat → α → Result β) (P : α → β → Prop) : ∀ (r : Runs α) (n : Nat),
+    (∀ k, ∀ x ∈ r.items, ∃ y, f k x = ok y ∧ P x y) → ∃ r', r.mapRuns (eachAt f) n = ok r' ∧ List.Forall₂ P r.items r'.items
+  | .one xs, n, h => by
+    obtain ⟨ys,run,all⟩ := eachAt_ok f P xs n h
+    exact ⟨.one ys,by simp [Runs.mapRuns,run],all⟩
+  | .two l r, n, h => by
+    obtain ⟨l',one,left⟩ := mapRuns_at_ok f P l n fun k x at_ => h k x (by simp [Runs.items,at_])
+    obtain ⟨r',two,right⟩ := mapRuns_at_ok f P r (n + l.items.length) fun k x at_ => h k x (by simp [Runs.items,at_])
+    exact ⟨.two l' r',by simp [Runs.mapRuns,one,two],List.rel_append left right⟩
+
+theorem mapRuns_at_calls {f : Nat → α → Result β} : ∀ (r : Runs α) (n : Nat) (r' : Runs β), r.mapRuns (eachAt f) n = ok r' →
+    List.Forall₂ (fun x y => ∃ k, f k x = ok y) r.items r'.items
+  | .one xs, n, r', h => by
+    simp only [Runs.mapRuns] at h
+    cases one : eachAt f n xs using Result.cases with
+    | ret ys =>
+      simp only [one,bind_ok] at h
+      obtain rfl : Runs.one ys = r' := by simpa using h
+      exact eachAt_calls one
+    | vis e k => simp [one] at h
+    | div => simp [one] at h
+  | .two l r, n, r', h => by
+    simp only [Runs.mapRuns] at h
+    cases one : l.mapRuns (eachAt f) n using Result.cases with
+    | ret a =>
+      cases two : r.mapRuns (eachAt f) (n + l.items.length) using Result.cases with
+      | ret b =>
+        simp only [one,two,bind_ok] at h
+        obtain rfl : Runs.two a b = r' := by simpa using h
+        exact List.rel_append (mapRuns_at_calls l n a one) (mapRuns_at_calls r _ b two)
+      | vis e k => simp [one,two] at h
+      | div => simp [one,two] at h
+    | vis e k => simp [one] at h
+    | div => simp [one] at h
+
+/-- `map_par` has a result for each item if its closure returns with every `Par`. -/
+theorem gives_map_par {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item} (h : Gives inst i xs)
+    (fn : Nested F Item R) (f : F) (P : Item → R → Prop) (run : ∀ par, ∀ x ∈ xs, ∃ y, fn.fn.call f (par,x) = ok y ∧ P x y) :
+    ∃ ys, Gives (rayon.iter.map.Map.Insts.RayonIterParallelIterator inst fn) ⟨i,f⟩ ys ∧ List.Forall₂ P xs ys := by
+  obtain ⟨r,drive,rfl⟩ := h
+  obtain ⟨r',step,all⟩ := mapRuns_at_ok (fun k x => fn.fn.call f (r.par.child k,x)) P r.runs 0 fun k => run _
+  exact ⟨r'.items,⟨⟨r.par,r'⟩,by
+    simp only [rayon.iter.map.Map.Insts.RayonIterParallelIterator,drive,bind_ok,Items.mapRuns,Maps.run,step],rfl⟩,all⟩
+
+/-- What `map_par` collects are results of its closure, in order, each for some `Par`. -/
+theorem collect_map_par {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item} (h : Gives inst i xs)
+    (fn : Nested F Item R) (f : F) {v : alloc.vec.Vec R}
+    (ran : collect.default (rayon.iter.map.Map.Insts.RayonIterParallelIterator inst fn)
+      (alloc.vec.Vec.Insts.RayonIterFromParallelIterator R) ⟨i,f⟩ = ok v) :
+    List.Forall₂ (fun x y => ∃ par, fn.fn.call f (par,x) = ok y) xs v.val := by
+  obtain ⟨r,drive,rfl⟩ := h
+  simp only [collect.default,rayon.iter.map.Map.Insts.RayonIterParallelIterator,drive,bind_ok,Items.mapRuns,Maps.run] at ran
+  cases one : r.runs.mapRuns (eachAt fun k x => fn.fn.call f (r.par.child k,x)) 0 using Result.cases with
+  | ret r' =>
+    simp only [one,bind_ok] at ran
+    have made : vec r'.items = ok v := ran
+    rw [vec_val made]
+    exact (mapRuns_at_calls _ _ _ one).imp fun _ _ ⟨_,call⟩ => ⟨_,call⟩
+  | vis e k => simp [one] at ran
+  | div => simp [one] at ran
+
 /-- If a filtered iterator has a result, it is the items for which the closure returned something. -/
 theorem collect_filter_map {F R : Type} {inst : rayon.iter.ParallelIterator Self Item} {i : Self} {xs : List Item} (h : Gives inst i xs)
     (fn : core.ops.function.Fn F Item (Option R)) (f : F) {v : alloc.vec.Vec R}
@@ -433,7 +521,7 @@ theorem collect_fine {F R E : Type} {inst : rayon.iter.ParallelIterator Self Ite
       (core.result.Result.Insts.RayonIterFromParallelIteratorResult E (alloc.vec.Vec.Insts.RayonIterFromParallelIterator R)) ⟨i,f⟩ = ok (.Ok v)) :
     each (fn.call f) xs = ok (v.val.map .Ok) := by
   obtain ⟨r,drive,rfl⟩ := h
-  simp only [collect.default,rayon.iter.map.Map.Insts.RayonIterParallelIterator,drive,bind_ok,Items.mapRuns] at ran
+  simp only [collect.default,rayon.iter.map.Map.Insts.RayonIterParallelIterator,maps_each,drive,bind_ok,Items.mapRuns] at ran
   cases one : r.runs.mapRuns (fun _ => each (fn.call f)) 0 using Result.cases with
   | ret r' =>
     simp only [one,bind_ok,core.result.Result.Insts.RayonIterFromParallelIteratorResult] at ran

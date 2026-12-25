@@ -16,12 +16,10 @@ set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 set_option linter.unusedVariables false
 
-/-- The parts of the decompression that are not translated return: the decoder, the parallel path, the table of new contents
-and the settings of the link. -/
+/-- The parts of the decompression that are not translated return: the decoder, the table of new contents and the settings of the
+link. -/
 class QuietContents (σ : Type) [Foreign σ] [Calls σ] : Prop where
   decode : ∀ s par, Returns (Stream.decode_eager (σ := σ) s par)
-  groups : ∀ {r : Rewriter (σ := σ)} {par gs o}, Collected r o → bald_input_decompress.sections.stream_groups r.inputs.headers = ok gs →
-    Returns (Rewriter.rewrite_groups r par gs o)
   listed : ∀ o, Returns (Overrides.deferred_sections (σ := σ) o)
   stored : ∀ o i, Returns (Overrides.bytes (σ := σ) o i)
   workers : Returns (bald_input_decompress.sections.workers (σ := σ))
@@ -36,40 +34,54 @@ class QuietContents (σ : Type) [Foreign σ] [Calls σ] : Prop where
 attribute [returns ↓] QuietContents.listed QuietContents.stored QuietContents.decode QuietContents.workers QuietContents.overlap QuietContents.defer_ QuietContents.keep
   QuietContents.empty QuietContents.is_empty QuietContents.retain QuietContents.set
 
-/-- The search for large streams returns. There are fewer groups than headers. -/
-theorem split_returns {l : Slice Shdr} : Returns (bald_input_decompress.sections.stream_groups l) := by
-  refine Yields.returns (P := fun _ => True) ?_
+theorem pushed_yields {T : Type} {v : alloc.vec.Vec T} {x} (h : v.val.length < Std.Usize.max) :
+    Yields (alloc.vec.Vec.push v x) fun w => w.val = v.val ++ [x] := by
+  obtain ⟨w,run,_⟩ := push_yields (x := x) h
+  exact ⟨w,run,push_is run⟩
+
+/-- The search for large streams returns groups of headers that are there. There are fewer groups than headers. -/
+theorem split_yields {l : Slice Shdr} : Yields (bald_input_decompress.sections.stream_groups l) fun gs => ∀ g ∈ gs.val, g.end.val ≤ l.val.length := by
   unfold bald_input_decompress.sections.stream_groups
   known
   known
   unfold bald_input_decompress.sections.stream_groups_loop
   have most := l.property
   have two : Returns (256#u64 * 1024#u64) := specified (UScalar.mul_spec (by scalar_tac))
-  refine (Yields.next (Q := fun r => r.1.val.length < Std.Usize.max)
+  have grown {groups w : alloc.vec.Vec (core.ops.range.Range Std.Usize)} {g : core.ops.range.Range Std.Usize}
+      (is : w.val = groups.val ++ [g]) (all : ∀ g ∈ groups.val, g.end.val ≤ l.val.length) (here : g.end.val ≤ l.val.length) :
+      ∀ g ∈ w.val, g.end.val ≤ l.val.length := by
+    rw [is]
+    intro x at_
+    obtain at_ | at_ := List.mem_append.mp at_
+    · exact all x at_
+    · cases List.mem_singleton.mp at_; exact here
+  refine (Yields.next (Q := fun r => r.1.val.length < Std.Usize.max ∧ ∀ g ∈ r.1.val, g.end.val ≤ l.val.length)
     (counted_loop (l := l) (Inv := fun k (s : alloc.vec.Vec (core.ops.range.Range Std.Usize) × Std.Usize × Bool) =>
-      if s.2.2 then s.1.val.length = 0 else s.1.val.length + 1 ≤ k) ?_ ⟨rfl,rfl⟩ rfl) fun r _ few => ?_)
-  · rintro k it ⟨groups,start,first⟩ le at_ size
-    dsimp only at size ⊢
+      (if s.2.2 then s.1.val.length = 0 else s.1.val.length + 1 ≤ k) ∧ ∀ g ∈ s.1.val, g.end.val ≤ l.val.length) ?_ ⟨rfl,rfl⟩ ⟨rfl,by simp⟩)
+    fun r _ few => ?_)
+  · rintro k it ⟨groups,start,first⟩ le at_ ⟨size,all⟩
+    dsimp only at size all ⊢
     unfold bald_input_decompress.sections.stream_groups_loop.body
     refine Yields.next (numbered_yields at_) fun r _ is => ?_
     obtain ⟨o,it'⟩ := r
     obtain ⟨rfl,_⟩ | ⟨i,x,rfl,pos,here,at'⟩ := is
-    · refine Yields.value ?_
+    · refine Yields.value ⟨?_,all⟩
       cases first <;> simp at size ⊢ <;> scalar_tac
     have lt := (List.getElem?_eq_some_iff.mp here).1
     have kept : if first = true then groups.val.length = 0 else groups.val.length + 1 ≤ k + 1 := by
       cases first <;> simp at size ⊢ <;> omega
-    refine Yields.step compressed_returns fun _ _ => Yields.step value fun _ _ => Yields.either (fun _ => Yields.value ⟨at',lt,kept⟩) fun _ => ?_
-    refine Yields.step two fun _ _ => Yields.either (fun _ => Yields.value ⟨at',lt,kept⟩) fun _ => ?_
-    refine Yields.either (fun yes => Yields.value ⟨at',lt,by rw [ite_eq_left yes] at size; simp; omega⟩) fun no => ?_
+    refine Yields.step compressed_returns fun _ _ => Yields.step value fun _ _ => Yields.either (fun _ => Yields.value ⟨at',lt,kept,all⟩) fun _ => ?_
+    refine Yields.step two fun _ _ => Yields.either (fun _ => Yields.value ⟨at',lt,kept,all⟩) fun _ => ?_
+    refine Yields.either (fun yes => Yields.value ⟨at',lt,by rw [ite_eq_left yes] at size; simp; omega,all⟩) fun no => ?_
     rw [ite_eq_right no] at size
-    refine Yields.next (push_yields (by omega)) fun w _ is => Yields.value ⟨at',lt,?_⟩
+    refine Yields.next (pushed_yields (by omega)) fun w _ is => Yields.value ⟨at',lt,?_,grown is all (by dsimp only; omega)⟩
+    rw [is]
     simp
     omega
   · obtain ⟨groups,start⟩ := r
-    exact Yields.either (fun _ => (push_yields few).imp fun _ h => ⟨h.1,trivial⟩) fun _ => Yields.value trivial
+    exact Yields.either (fun _ => (pushed_yields few.1).imp fun _ h => ⟨h.1,grown h.2 few.2 (by simp)⟩) fun _ => Yields.value few.2
 
-attribute [returns ↓] split_returns
+@[returns ↓] theorem split_returns {l : Slice Shdr} : Returns (bald_input_decompress.sections.stream_groups l) := split_yields.returns
 
 theorem size_returns {s : Stream} : Returns (Stream.check_size s) := by
   unfold Stream.check_size
@@ -191,6 +203,109 @@ theorem accept_returns [Quiet σ] [QuietContents σ] {r : Rewriter (σ := σ)} {
   unfold Rewriter.accept
   through
 
+/-- One group returns. -/
+theorem group_returns [Quiet σ] [QuietContents σ] {r : Rewriter (σ := σ)} {par g} (inside : g.end.val ≤ r.inputs.headers.val.length) :
+    Returns (Rewriter.rewrite_group r par g) := by
+  unfold Rewriter.rewrite_group Rewriter.rewrite_group_loop
+  refine Yields.returns (P := fun _ => True) (Yields.loops (fun q => q.1.end.val ≤ r.inputs.headers.val.length ∧ q.2.val.length ≤ q.1.start.val)
+    (fun q => q.1.end.val - q.1.start.val) ?_ _ ⟨inside,by simp⟩)
+  rintro ⟨it,v⟩ ⟨few,size⟩
+  dsimp only at few size ⊢
+  unfold Rewriter.rewrite_group_loop.body
+  refine Yields.step range_next_returns fun p took => ?_
+  obtain ⟨i,it'⟩ := p
+  obtain ⟨rfl,_⟩ | ⟨rfl,lt,stop,next⟩ := ParseRun.range_ok took
+  · exact Yields.value trivial
+  refine Yields.step (rewrite_returns (r := r) (by omega)) fun one made => ?_
+  have most := it.end.hBounds
+  have shorter : it'.end.val - it'.start.val < it.end.val - it.start.val := by rw [stop,next]; omega
+  have ends {it'' : core.ops.range.Range Std.Usize}
+      {w : alloc.vec.Vec (core.result.Result (Option (Std.U32 × (Contents (σ := σ) × Std.U64))) anyhow.Error)} {b : Bool} (is : it'' = it') (size : w.val.length ≤ v.val.length + 1) :
+      Yields (if b = true then ok (ControlFlow.cont (it'',w)) else ok (ControlFlow.cont (it'',w)) : Result (ControlFlow _
+        (alloc.vec.Vec (core.result.Result (Option (Std.U32 × (Contents (σ := σ) × Std.U64))) anyhow.Error)))) fun
+      | .cont y => (y.1.end.val ≤ r.inputs.headers.val.length ∧ y.2.val.length ≤ y.1.start.val) ∧
+        y.1.end.val - y.1.start.val < it.end.val - it.start.val
+      | .done _ => True := by
+    subst is
+    have holds : (it''.end.val ≤ r.inputs.headers.val.length ∧ w.val.length ≤ it''.start.val) ∧
+      it''.end.val - it''.start.val < it.end.val - it.start.val := ⟨⟨by rw [stop]; exact few,by rw [next]; omega⟩,shorter⟩
+    exact Yields.either (fun _ => Yields.value holds) fun _ => Yields.value holds
+  rcases one with (_ | p) | e
+  · refine Yields.next (Q := fun w => w = (it',.Ok none,true)) (Yields.next (Q := fun w => w = (none,true)) (Yields.value rfl) fun w _ is => ?_)
+      fun w _ is => ?_ <;> subst is
+    · exact Yields.value rfl
+    · exact Yields.next (Q := fun w => w = v) (Yields.value rfl) fun w _ is => (ends (w := w) (b := true) rfl (by rw [is]; omega)).imp fun x h => ⟨h.1,by cases x <;> exact h.2⟩
+  · refine Yields.next (Q := fun w => w = (it',.Ok (some p),false)) (Yields.next (Q := fun w => w = (some p,false)) (Yields.value rfl) fun w _ is => ?_)
+      fun w _ is => ?_ <;> subst is
+    · exact Yields.value rfl
+    · exact Yields.next (push_yields (by scalar_tac)) fun w _ size => (ends (w := w) (b := false) rfl (by omega)).imp fun x h => ⟨h.1,by cases x <;> exact h.2⟩
+  · refine Yields.next (Q := fun w => w = (it',.Err e,false)) (Yields.value rfl) fun w _ is => ?_
+    subst is
+    exact Yields.next (push_yields (by scalar_tac)) fun w _ size => (ends (w := w) (b := false) rfl (by omega)).imp fun x h => ⟨h.1,by cases x <;> exact h.2⟩
+
+/-- The parallel path returns, however its work is divided. -/
+theorem groups_returns [Quiet σ] [QuietContents σ] {r : Rewriter (σ := σ)} {par gs o} (had : Collected r o)
+    (inside : ∀ g ∈ gs.val, g.end.val ≤ r.inputs.headers.val.length) : Returns (Rewriter.rewrite_groups r par gs o) := by
+  have next {T : Type} {it : alloc.vec.into_iter.IntoIter T} : Returns (alloc.vec.into_iter.IteratorIntoIter.next it) := by
+    unfold alloc.vec.into_iter.IteratorIntoIter.next
+    split <;> exact value
+  have inner (it : alloc.vec.into_iter.IntoIter _) (o : Overrides (σ := σ)) (all : ∀ one ∈ it.val, Rewrote r one) (had : Collected r o) :
+      Yields (Rewriter.rewrite_groups_loop0_loop0 it r.storage r.name r.inputs.data r.inputs.headers r.inputs.names r.inputs.elf32 r.inputs.lld
+        r.inputs.has_rewrites r.defer_debug r.overlap o) fun p => p.2 = none → Collected r p.1 := by
+    unfold Rewriter.rewrite_groups_loop0_loop0
+    refine Yields.loops (fun q => (∀ one ∈ q.1.val, Rewrote r one) ∧ Collected r q.2) (fun q => q.1.val.length) ?_ _ ⟨all,had⟩
+    rintro ⟨it,o⟩ ⟨all,had⟩
+    unfold Rewriter.rewrite_groups_loop0_loop0.body
+    refine Yields.step next fun n went => ?_
+    obtain ⟨x,it'⟩ := n
+    obtain rfl | ⟨one,rfl,cut⟩ := vec_next went
+    · exact Yields.value fun _ => had
+    dsimp only at all had cut ⊢
+    obtain ⟨_,_,made⟩ := all one (by rw [cut]; simp)
+    refine Yields.step (accept_returns (r := r) had) fun p kept => ?_
+    obtain ⟨r1,o'⟩ := p
+    refine Yields.step branch fun cf go => ?_
+    obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
+    · exact Yields.value ⟨⟨fun x at_ => all x (by rw [cut]; simp [at_]),accept_keeps (r := r) had made _ kept _ rfl⟩,by rw [cut]; simp⟩
+    · exact Yields.step (by called) fun _ _ => Yields.value nofun
+  unfold Rewriter.rewrite_groups
+  refine step ⟨_,rfl⟩ fun i1 a => step ⟨_,rfl⟩ fun i2 b => step ⟨_,rfl⟩ fun i3 c => ?_
+  cases same (show ok _ = ok i1 from a)
+  cases same (show ok _ = ok i2 from b)
+  cases same (show ok _ = ok i3 from c)
+  obtain ⟨ys,gives,calls⟩ := ParLaws.gives_map_par (inst := rayon.iter.len.MaxLen.Insts.RayonIterParallelIterator
+    (rayon.vec.IntoIter.Insts.RayonIterIndexedParallelIterator _)) (xs := gs.val) (ParLaws.gives_vec par gs)
+    ⟨Rewriter.rewrite_groups.closure.Insts.CoreOpsFunctionFnPairShared7ParRangeUsizeVecResultOptionPairU32PairContentsU64Error⟩ r
+    (fun _ v => ∀ one ∈ v.val, Rewrote r one) fun par g at_ => by
+      obtain ⟨v,run⟩ := group_returns (r := r) (par := par) (inside g at_)
+      exact ⟨v,run,group_makes _ run⟩
+  obtain ⟨rows,ran,is⟩ := ParLaws.collect_ok gives (by rw [← calls.length_eq]; exact gs.property)
+  refine step ⟨rows,ran⟩ fun rows' ran' => step ⟨_,rfl⟩ fun it turn => ?_
+  cases same (ran.symm.trans ran')
+  cases same turn
+  have made : ∀ v ∈ rows.val, ∀ one ∈ v.val, Rewrote r one := by
+    rw [is]
+    intro v at_
+    obtain ⟨n,lt,rfl⟩ := List.getElem_of_mem at_
+    exact (List.forall₂_iff_get.mp calls).2 n (by rw [calls.length_eq]; exact lt) lt
+  unfold Rewriter.rewrite_groups_loop0
+  refine Yields.returns (P := fun _ => True) (Yields.loops (fun q => (∀ v ∈ q.1.val, ∀ one ∈ v.val, Rewrote r one) ∧ Collected r q.2)
+    (fun q => q.1.val.length) ?_ _ ⟨made,had⟩)
+  rintro ⟨it,o⟩ ⟨all,had⟩
+  unfold Rewriter.rewrite_groups_loop0.body
+  refine Yields.step next fun n went => ?_
+  obtain ⟨x,it'⟩ := n
+  obtain rfl | ⟨v,rfl,cut⟩ := vec_next went
+  · exact Yields.value trivial
+  dsimp only at all had cut ⊢
+  refine Yields.step ⟨_,rfl⟩ fun it'' turn => ?_
+  cases same turn
+  refine Yields.next (inner _ _ (all v (by rw [cut]; simp)) had) fun p _ tells => ?_
+  obtain ⟨o',x⟩ := p
+  cases x with
+  | none => exact Yields.value ⟨⟨fun x at_ => all x (by rw [cut]; simp [at_]),tells rfl⟩,by rw [cut]; simp⟩
+  | some x => exact Yields.value trivial
+
 theorem two_thousand : Returns (2#usize * 1024#usize) := specified (UScalar.mul_spec (by scalar_tac))
 
 theorem two_million {x : Std.Usize} (h : 2#usize * 1024#usize = ok x) : Returns (x * 1024#usize) :=
@@ -235,14 +350,16 @@ theorem whole_returns [Quiet σ] [QuietContents σ] {r : Rewriter (σ := σ)} {p
       · peel step with r2 back
         cases same step
   refine step (by first | exact value | exact two_thousand) fun i1 one => step (by first | exact value | exact two_million one) fun i2 _ => ?_
-  refine step (by through) fun gs made => step ⟨_,rfl⟩ fun b empty => either (fun _ => loop_ rfl) fun no => QuietContents.groups had ?_
+  refine step (by through) fun gs made => step ⟨_,rfl⟩ fun b empty => either (fun _ => loop_ rfl) fun no => groups_returns had ?_
   have fresh (e : ok (alloc.vec.Vec.new (core.ops.range.Range Std.Usize)) = ok gs) : False := by
     cases same e
     exact no (by rw [← same empty]; simp)
   obtain ⟨_,made⟩ | ⟨_,made⟩ := tested made
   · peel made with n _n
     obtain ⟨_,made⟩ | ⟨_,made⟩ := tested made
-    · exact made
+    · obtain ⟨_,run,all⟩ := split_yields (l := r.inputs.headers)
+      cases same (run.symm.trans made)
+      exact all
     · exact (fresh made).elim
   · exact (fresh made).elim
 
@@ -256,6 +373,8 @@ theorem contents_returns [Quiet σ] [QuietContents σ] {par storage nm inputs ex
   refine step (whole_returns (.none made)) fun p _ => ?_
   through
 
+#print axioms split_yields
+#print axioms group_returns
 #print axioms contents_returns
 
 end bald_input_parse
