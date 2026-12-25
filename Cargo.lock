@@ -5394,6 +5394,7 @@ dependencies = [
  "bald-elf-replace-image",
  "bald-elf-replace-inputs",
  "bald-elf-replace-old",
+ "bald-elf-replace-places",
  "bald-elf-replace-state",
  "bald-elf-types",
  "bald-input-cache-format",
