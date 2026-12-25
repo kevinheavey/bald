@@ -260,3 +260,47 @@ HeaderSettled	layout-script-phdr-members	src/reserve.rs	made.dropped == self.dro
 HeaderFlips	layout-script-phdr-members	src/reserve.rs	self.floor.max(requested).max(actual)	self.floor.max(actual)	some [(3, 5, 0, false), (3, 4, 0, false), (3, 5, 0, false), (3, 5, 0, true)]	some [(3, 5, 0, false), (2, 4, 0, false), (3, 5, 0, false), (3, 5, 0, true)]	HeaderRounds	advance_exact
 HeaderShort	layout-script-phdr-members	src/reserve.rs	(made.loads + made.extras).min(self.count())	(made.loads + made.extras).max(self.count())	some (false, 7, 7)	some (false, 8, 8)	HeaderRounds	advance_exact
 HeaderRows	layout-script-phdr-members	src/reserve.rs	self.count().min(table)	self.count().max(table)	[some 5, some 8]	[some 8, some 9]	HeaderRounds	rows_exact
+PlanRoom	input-cache-patch-plan	src/lib.rs	if old.flags & 1 == 0 {	if old.flags & 4 == 4 {	some none	some (some 3)	PlanVerdict	inspect_sound
+KeptSlot	input-cache-patch-plan	src/lib.rs	== checked_incremental_slot(sec.body.len as u64)?)	== checked_incremental_slot(job_size)?)	true	false	PlanParts	restored_sound
+KeptTail	input-cache-patch-plan	src/lib.rs	gap_copies(&windows, deletions, sec.body.len)?, zero_to: 0	gap_copies(&windows, deletions, sec.body.len)?, zero_to: 4	true	false	PlanParts	restored_sound
+GrownSlot	input-cache-patch-plan	src/lib.rs	|| checked_incremental_slot(sec.body.len as u64)? != slot	|| checked_incremental_slot(old_size)? != slot	true	false	PlanParts	grown_sound
+GrownSize	input-cache-patch-plan	src/lib.rs	new_size: sec.body.len as u64,	new_size: old_size,	true	false	PlanParts	grown_sound
+GrownBody	input-cache-patch-plan	src/lib.rs	data.get(sec.body.offset..sec.body.offset	data.get(0..sec.body.offset	true	false	PlanParts	grown_sound
+WindowRenewed	input-cache-patch-plan	src/lib.rs	offset: blob_offset + offset, value: sec.winhash	offset: blob_offset + offset, value: sec.sechash	true	false	PlanStep	hashes_sound
+HashLost	input-cache-patch-plan	src/lib.rs	PatchSec { output: Some(same), section_hash, window_hash }	PatchSec { output: Some(same), section_hash: None, window_hash }	true	false	PlanStep	planned_sound
+PatchNoted	input-cache-patch-plan	src/lib.rs	Planned::Kept => plan.patched[i] = true,	Planned::Kept => {}	true	false	PlanLoop	note_sound
+CheckAsked	input-cache-patch-plan	src/lib.rs	(i, SectionId::from_usize_unchecked(i), sec, check),	(i, SectionId::from_usize_unchecked(i), sec, SectionCheck::Hashed),	true	false	PlanLoop	sections_sound
+FrameWindow	input-cache-patch-plan	src/lib.rs	windows.push(PatchWindow { start: rel,	windows.push(PatchWindow { start: 0,	true	false	PlanFrames	frame_windows_sound
+FramePlace	input-cache-patch-plan	src/lib.rs	src_off: sec.body.offset + in_off,	src_off: in_off,	true	false	PlanFrames	frame_parts_sound
+FieldWidth	input-cache-patch-plan	src/lib.rs	(Arch::X86_64, R_X86_64_64 | R_X86_64_PC64) => 8,	(Arch::X86_64, R_X86_64_64 | R_X86_64_PC64) => 4,	true	false	PlanFrames	frame_fields_sound
+RecordShape	input-cache-patch-plan	src/lib.rs	eh.struct_hash != pb.eh_struct_hash	false	true	false	PlanFrames	unwind_parts_sound
+RouteWindows	input-cache-patch-plan	src/lib.rs	sec.winhash != pb.winhash[target]	false	true	false	PlanTables	rerouted_sound
+TableTarget	input-cache-patch-plan	src/lib.rs	if !resized[target] {	if false && !resized[target] {	true	false	PlanTables	relocation_parts_sound
+SizeField	input-cache-patch-plan	src/lib.rs	then_some(Some(entry + 16))	then_some(Some(entry + 8))	true	false	PlanSizes	size_field_sound
+SizeSlot	input-cache-patch-plan	src/lib.rs	table + slot as u64 * 24	table + slot as u64 * 16	true	false	PlanSizes	slot_write_sound
+SizeSection	input-cache-patch-plan	src/lib.rs	if st_shndx >= nsec || !patched[st_shndx] {	if st_shndx >= nsec || false && !patched[st_shndx] {	true	false	PlanSizes	size_writes_sound
+SymbolShape	input-cache-patch-plan	src/lib.rs	fp.masked_symtab_hash != pb.masked_symtab_hash	false	true	false	PlanBuild	symbol_part_sound
+HeaderHash	input-cache-patch-plan	src/lib.rs	fp.shdr_hash != pb.shdr_hash	false	true	false	PlanBuild	build_sound
+OwnCode	input-cache-patch-plan	src/lib.rs	cached.incremental && bald_elf64_view::runs_on::any(&data)	false && bald_elf64_view::runs_on::any(&data)	true	false	PlanBuild	build_sound
+ComparedOutput	input-cache-patch-plan	src/lib.rs	== SectionCheck::Output,	!= SectionCheck::Output,	true	false	PlanBuild	compared_exact
+ComparedFile	input-cache-patch-plan	src/lib.rs	pb.deletions.get(&section), output),	pb.deletions.get(&section), data),	true	false	PlanStep	planned_sound
+SizeCursor	input-cache-patch-plan	src/lib.rs	next_size_field += 4;	next_size_field += 8;	true	false	PlanLoop	sections_sound
+EmptyRecord	input-cache-patch-plan	src/lib.rs	if cached.patch.is_empty() {	if false {	true	false	PlanBuild	build_sound
+SectionCount	input-cache-patch-plan	src/lib.rs	fp.secs.len() != pb.sechash.len()	false	true	false	PlanBuild	build_sound
+NameHash	input-cache-patch-plan	src/lib.rs	fp.strtab_hash != pb.strtab_hash	false	true	false	PlanBuild	build_sound
+AggregateHash	input-cache-patch-plan	src/lib.rs	aggregated) != pb.aggregate_hash	aggregated) != pb.branch_hash	true	false	PlanBuild	build_sound
+OwnBytes	input-cache-patch-plan	src/lib.rs	runs_on::any(&data)	runs_on::any(output)	true	false	PlanBuild	build_sound
+FramesAsked	input-cache-patch-plan	src/lib.rs	if plan.frames {	if plan.frames || true {	true	false	PlanBuild	build_sound
+AggregateOnly	input-cache-patch-plan	src/lib.rs	== SectionCheck::Aggregate;	== SectionCheck::Output;	true	false	PlanBuild	aggregate_exact
+SectionRenewed	input-cache-patch-plan	src/lib.rs	offset: blob_offset + offset, value: sec.sechash	offset: blob_offset + offset, value: sec.winhash	true	false	PlanStep	hashes_sound
+WindowOffset	input-cache-patch-plan	src/lib.rs	offset: blob_offset + offset, value: sec.winhash	offset, value: sec.winhash	true	false	PlanStep	hashes_sound
+WindowField	input-cache-patch-plan	src/lib.rs	match fields.relocation_window {	match fields.section {	true	false	PlanStep	hashes_sound
+WindowChange	input-cache-patch-plan	src/lib.rs	Some(offset) if sec.winhash != pb.winhash[i]	Some(offset) if sec.sechash != pb.sechash[i]	true	false	PlanStep	hashes_sound
+ComparedPlace	input-cache-patch-plan	src/lib.rs	sec, data, pb.jobs.get(&section),	sec, data, None,	true	false	PlanStep	planned_sound
+TableFrames	input-cache-patch-plan	src/lib.rs	Some(section) == pb.eh_shndx	Some(section) != pb.eh_shndx	true	false	PlanStep	planned_sound
+SymbolTable	input-cache-patch-plan	src/lib.rs	Some(section) == pb.symtab_idx	Some(section) == pb.eh_shndx	true	false	PlanStep	planned_sound
+FlagIndex	input-cache-patch-plan	src/lib.rs	flags: pb.flags[i],	flags: pb.flags[0],	true	false	PlanStep	planned_sound
+RecordedWindows	input-cache-patch-plan	src/lib.rs	winhash: pb.winhash[i] };	winhash: pb.sechash[i] };	true	false	PlanStep	planned_sound
+SkipNoted	input-cache-patch-plan	src/lib.rs	Planned::Nothing => return,	Planned::Nothing => {}	true	false	PlanLoop	note_sound
+KeptPlace	input-cache-patch-plan	src/lib.rs	Some(restore(sec, out_off, windows, comparison))	Some(restore(sec, job_size, windows, comparison))	true	false	PlanParts	restored_sound
+EarlyEnd	input-cache-patch-plan	src/lib.rs	note_section(&mut plan, i, planned, size_field, sec.body.len);	note_section(&mut plan, i, planned, size_field, sec.body.len); if i == 0 { break; }	true	false	PlanLoop	sections_sound

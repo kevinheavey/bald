@@ -4,7 +4,7 @@ import PlanStep
 /-! **What a plan does for all sections** (`planned_sections`, the first loop of `build_patch_file`). It joins the steps of `PlanStep`, one for each
 section in order. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_input_cache_patch_plan bald_input_cache_patch
-open bald_input_patch_compare (Comparison)
+open bald_input_cache_patch_plan.bald_input_patch_compare (Comparison)
 open PlanParts (Record Id Fresh got)
 open PartialLoop (Gives)
 namespace PlanLoop

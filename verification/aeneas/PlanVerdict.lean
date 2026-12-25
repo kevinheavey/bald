@@ -5,7 +5,7 @@ import InputCachePatchPlan
 reasons in `Alone`, and keeps the old bytes of its relocations only if the size and the hash of the windows are the old ones. -/
 open Aeneas Aeneas.Std Result bald_input_cache_patch_plan bald_input_cache_patch
 open bald_input_fingerprint (SecFp)
-open bald_input_patch_compare (Comparison)
+open bald_input_cache_patch_plan.bald_input_patch_compare (Comparison)
 namespace PlanVerdict
 /-- The section has its recorded size. -/
 def Sized (old : Previous) (sec : SecFp) : Prop := sec.body.len.val = old.size.val

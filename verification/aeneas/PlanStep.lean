@@ -4,7 +4,7 @@ import PlanParts
 /-! **What a plan does for one section** (`planned_section`, the step of `build_patch_file`). It joins the verdict of `inspect` to the part that the
 plan then has. -/
 open Aeneas Aeneas.Std Result bald_input_cache_patch_plan bald_input_cache_patch
-open bald_input_patch_compare (Comparison)
+open bald_input_cache_patch_plan.bald_input_patch_compare (Comparison)
 open PlanVerdict (Sized Windowed Alone Sound)
 open PlanParts (Record Id Fresh got)
 namespace PlanStep
@@ -73,17 +73,17 @@ structure Hashed (pb : Record) (i : Std.Usize) (hash_ windows_ : Std.U64) : Prop
   windows : ∀ v, alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) pb.winhash i = ok v → windows_ = v
 
 omit [Foreign σ] [Calls σ] in
-/-- The value of a computation, if it returns. -/
-theorem answer {α : Type} (m : Result α) (d : α) : ∃ v, ∀ x, m = ok x → v = x := by
+/-- The value of a computation, and `d` if it does not return. -/
+theorem answer {α : Type} (m : Result α) (d : α) : ∃ v, (∀ x, m = ok x → v = x) ∧ (v = d ∨ m = ok v) := by
   cases m with
-  | ret v => exact ⟨v,fun x h => by simpa using h⟩
-  | vis _ _ => exact ⟨d,fun x h => by simp at h⟩
-  | div => exact ⟨d,fun x h => by simp at h⟩
+  | ret v => exact ⟨v,fun x h => by simpa using h,.inr rfl⟩
+  | vis _ _ => exact ⟨d,fun x h => by simp at h,.inl rfl⟩
+  | div => exact ⟨d,fun x h => by simp at h,.inl rfl⟩
 
 omit [Calls σ] in
 theorem hashed (pb : Record) (i : Std.Usize) : ∃ hash_ windows_, Hashed pb i hash_ windows_ := by
-  obtain ⟨a,ha⟩ := answer (alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) pb.sechash i) 0#u64
-  obtain ⟨b,hb⟩ := answer (alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) pb.winhash i) 0#u64
+  obtain ⟨a,ha,_⟩ := answer (alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) pb.sechash i) 0#u64
+  obtain ⟨b,hb,_⟩ := answer (alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) pb.winhash i) 0#u64
   exact ⟨a,b,ha,hb⟩
 
 omit [Calls σ] in
@@ -143,7 +143,10 @@ macro "wanted" run:ident "as" x:ident e:ident : tactic => `(tactic| (
 structure Asked (pb : Record) (fp : bald_input_fingerprint.Fingerprint) (data output : Slice Std.U8) (i : Std.Usize) (s : Id) (sec : Fresh)
     (w : bald_input_patch_spans.union.WindowUnion) (seen : Comparison) (kind : Option Table) : Prop where
   sees : ∀ view place dels x, bald_input_patch_spans.union.WindowUnion.view w = ok view → job pb s = ok place → PlanParts.deleted pb s = ok dels →
-    bald_input_patch_compare.compare_output view sec data place dels output = ok x → seen = x
+    bald_input_cache_patch_plan.bald_input_patch_compare.compare_output view sec data place dels output = ok x → seen = x
+  /-- Any other answer than `Changed` is one that it gave. -/
+  said : seen = .Changed ∨ ∃ view place dels, bald_input_patch_spans.union.WindowUnion.view w = ok view ∧ job pb s = ok place ∧ PlanParts.deleted pb s = ok dels ∧
+    bald_input_cache_patch_plan.bald_input_patch_compare.compare_output view sec data place dels output = ok seen
   knows : ∀ target sym frame, alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option Id)) fp.rela_target i = ok target →
     core.option.PartialEqOption.eq bald_input_types.SectionId.Insts.CoreCmpPartialEqSectionId (some s) pb.symtab_idx = ok sym →
     core.option.PartialEqOption.eq bald_input_types.SectionId.Insts.CoreCmpPartialEqSectionId (some s) pb.eh_shndx = ok frame →
@@ -160,18 +163,27 @@ theorem planned_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {d
   step_ run as hash e3
   step_ run as windows e4
   wanted run as edit ee
-  obtain ⟨seen,sees⟩ := answer (planned_section.closure.Insts.CoreOpsFunctionFnOnceTupleComparison.call_once (w,sec,data,pb,s,output) ()) .Changed
-  obtain ⟨kind,knows⟩ := answer (planned_section.closure_1.Insts.CoreOpsFunctionFnOnceTupleOptionTable.call_once (fp,i,s,pb) ()) none
+  obtain ⟨seen,sees,said⟩ := answer (planned_section.closure.Insts.CoreOpsFunctionFnOnceTupleComparison.call_once (w,sec,data,pb,s,output) ()) .Changed
+  obtain ⟨kind,knows,_⟩ := answer (planned_section.closure_1.Insts.CoreOpsFunctionFnOnceTupleOptionTable.call_once (fp,i,s,pb) ()) none
   have good := PlanVerdict.inspect_said (compares := planned_section.closure.Insts.CoreOpsFunctionFnOnceTupleComparison)
     (tables := planned_section.closure_1.Insts.CoreOpsFunctionFnOnceTupleOptionTable) sees knows ee
   have asks : Asked pb fp data output i s sec w seen kind := by
-    refine ⟨fun view place dels x e1 e2 e3 e4 => sees x ?_,fun target sym frame e1 e2 e3 => knows _ ?_⟩
+    refine ⟨fun view place dels x e1 e2 e3 e4 => sees x ?_,said.imp_right fun h => ?_,fun target sym frame e1 e2 e3 => knows _ ?_⟩
     · change (do
         let view ← bald_input_patch_spans.union.WindowUnion.view w
         let place ← job pb s
         let dels ← PlanParts.deleted pb s
-        bald_input_patch_compare.compare_output view sec data place dels output) = ok x
+        bald_input_cache_patch_plan.bald_input_patch_compare.compare_output view sec data place dels output) = ok x
       rw [e1,bind_ok,e2,bind_ok,e3,bind_ok,e4]
+    · change (do
+        let view ← bald_input_patch_spans.union.WindowUnion.view w
+        let place ← job pb s
+        let dels ← PlanParts.deleted pb s
+        bald_input_cache_patch_plan.bald_input_patch_compare.compare_output view sec data place dels output) = ok seen at h
+      obtain ⟨view,e1,h⟩ := got h
+      obtain ⟨place,e2,h⟩ := got h
+      obtain ⟨dels,e3,h⟩ := got h
+      exact ⟨view,place,dels,e1,e2,e3,h⟩
     · change (do
         let target ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option Id)) fp.rela_target i
         if target.isSome then ok (some Table.Relocations) else do

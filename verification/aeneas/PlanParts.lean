@@ -4,7 +4,7 @@ import InputCachePatchPlan
 /-! **The output part that a plan has for one section.** `restored` makes it for a section that keeps its size and what relocations
 cover, and `grown` for one that changes in its slot. These are two parts of `build_patch_file`. -/
 open Aeneas Aeneas.Std Result bald_input_cache_patch_plan bald_input_cache_patch
-open bald_input_patch_compare (Comparison)
+open bald_input_cache_patch_plan.bald_input_patch_compare (Comparison)
 namespace PlanParts
 set_option linter.unusedSimpArgs false
 variable {σ : Type} [Foreign σ] [Calls σ]
