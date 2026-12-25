@@ -79,6 +79,12 @@ def folding : bald_args_state.IcfRequest → Option Bool
   | .Mode .Safe | .SafeThunks => some false
   | .Mode .All => some true
 
+/-- The text of the note that describes a package, which Bald's parser reads after the last word. -/
+def describing (text : Option String) : Option ByteArray := text.bind fun x =>
+  if x.isEmpty then none else match LinkFinish.readPackage false x with
+    | .ok package => package
+    | .error _ => none
+
 /-- What Bald's options ask of the parts of the file that no loader reads, and what to fold. -/
 def finishing (b : Bald σ) : LinkFinish.Options where
   buildId := identity b.layout.build_id
@@ -98,6 +104,7 @@ def finishing (b : Bald σ) : LinkFinish.Options where
     | .Zlib | .Zstd => true
   excludeLibs := b.dynamic.args.exclude_libs.val
   map := if b.common.print_map then some "-" else b.common.args.map_file.map named
+  package := describing b.layout.args.package_metadata
 
 /-- What a keyword of `-z` asks for: a setting on or off, or something of the loader. -/
 inductive Word

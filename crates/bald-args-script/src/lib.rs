@@ -49,11 +49,6 @@ pub fn check_default_path(
         .map_err(|error| io_context_message(error, format!("cannot find linker script {path}")))?;
     Ok(())
 }
-pub fn r_is_just_symbols(root: Option<&Path>, path: &str, aux_hash: &mut u64) -> bool {
-    let file = chroot(root, path).is_file();
-    *aux_hash = aux_hash.rotate_left(13) ^ fnv1a(path.as_bytes()) ^ u64::from(file);
-    file
-}
 /// Archive operands to GNU -R participate in ordinary archive extraction.
 #[cold]
 pub fn r_is_archive(root: Option<&Path>, path: &str, aux_hash: &mut u64) -> bool {

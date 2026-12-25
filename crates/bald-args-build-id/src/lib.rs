@@ -29,6 +29,17 @@ pub enum Selection {
     Invalid(StyleError),
 }
 
+/// The styles that both GNU ld and LLD know, except those that depend on more than the name.
+pub fn styled(style: &str) -> Option<Option<BuildIdHash>> {
+    Some(match style {
+        "none" => None,
+        "sha1" | "tree" => Some(BuildIdHash::Sha1),
+        "md5" => Some(BuildIdHash::Md5),
+        "fast" => Some(BuildIdHash::Fast),
+        _ => return None,
+    })
+}
+
 #[derive(Clone, Copy)]
 pub enum Request<'a> {
     DefaultStyle,

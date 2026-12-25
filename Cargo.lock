@@ -616,6 +616,7 @@ dependencies = [
  "bald-args-pe-values",
  "bald-args-plain",
  "bald-args-script",
+ "bald-args-script-files",
  "bald-args-spelling",
  "bald-args-state",
  "bald-args-tables",
@@ -658,9 +659,11 @@ dependencies = [
  "bald-driver-options",
  "bald-elf-types",
  "bald-error",
+ "bald-input-file-name",
  "bald-layout-control",
  "bald-lto-abi",
  "bald-lto-control",
+ "bald-native-argv",
 ]
 
 [[package]]
@@ -738,6 +741,7 @@ dependencies = [
  "bald-args-last-wins",
  "bald-args-lto",
  "bald-args-native",
+ "bald-args-package-metadata",
  "bald-args-parse-a",
  "bald-args-parse-b",
  "bald-args-parse-c",
@@ -749,6 +753,7 @@ dependencies = [
  "bald-args-pe-options",
  "bald-args-plain",
  "bald-args-script-command",
+ "bald-args-script-files",
  "bald-args-spelling",
  "bald-args-state",
  "bald-args-targets",

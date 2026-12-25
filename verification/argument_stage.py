@@ -44,7 +44,8 @@ OPTIONS = [["-z", word] for word in Z] + [[word] for word in """
     -f/aux.so -F/filter.so --no-ld-generated-unwind-info --no-keep-memory --warn-common --discard-none --no-demangle --nostdlib""".split()] + [
     ["-u", "run"], ["-u", "x"], ["--undefined=other"], ["-e", "run"], ["--entry=run"], ["-e", "0x1000"], ["-soname", "a.so"], ["-soname", "é.so"], ["-rpath", "/é:/x"], ["-u", "é"], ["--audit", "/é"], ["-h", "b.so"], ["-rpath", "/x:/y"],
     ["-rpath", "$ORIGIN"], ["--wrap", "run"], ["-Map", "map"], ["--exclude-libs", "ALL"], ["--exclude-libs", "liba.a"], ["--exclude-libs", "liba.a:libb.a"], ["--wrap", "x"], ["-I", "/loader"], ["--dynamic-linker=/other"], ["-Ttext=0x700000"],
-    ["-m", "elf_x86_64"], ["-Bstatic"], ["-Bdynamic"], ["-P", "/dep.so"], ["-init", "other"], ["-fini", "run"], ["--dynamic-list", "list"]]
+    ["-m", "elf_x86_64"], ["-Bstatic"], ["-Bdynamic"], ["-P", "/dep.so"], ["-init", "other"], ["-fini", "run"], ["--dynamic-list", "list"], ["-R", "/r"], ["--just-symbols=/r:/a"],
+    ["-F", "/filter.so"], ["-b", "elf64-x86-64"], ["-v"], ["--stats"], ["--incremental"], ["--no-incremental"]]
 
 
 def prepare(folder):
@@ -79,7 +80,8 @@ def judge(job):
     if told.returncode:
         return command, f"crashed: {told.stderr}"
     report = folder/f"report{n}"
-    report.write_text(told.stdout)
+    # -v prints a line first.
+    report.write_text("".join(x for x in told.stdout.splitlines(True) if not x.startswith("GNU ld (")))
     p = subprocess.run([checker, report, ",".join(NAMES), *command], cwd=folder, text=True, capture_output=True)
     report.unlink()
     if p.returncode == 2 and "unknown word" not in p.stderr and "bad line" not in p.stderr:

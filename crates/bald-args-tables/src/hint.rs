@@ -2,6 +2,7 @@
 //! messages it shows, for the driver that follows GNU ld. None changes what
 //! the program does.
 use bald_args_common::GcReport;
+use bald_args_elf::SortCommon;
 use bald_args_state::{CommonState, ElfLayoutState, ElfLinkState, InputState, OptimizationState};
 use bald_call_graph_types::CallGraphProfileSort;
 
@@ -59,6 +60,10 @@ pub enum Hint {
     OneThread,
     PlainMessages,
     ExeSuffix,
+    ShowVersion,
+    Statistics,
+    Incremental(bool),
+    LargeCommonsFirst,
 }
 
 impl Hint {
@@ -165,6 +170,11 @@ impl Hint {
             "--no-threads" => Self::OneThread,
             "--no-color-diagnostics" => Self::PlainMessages,
             "--force-exe-suffix" => Self::ExeSuffix,
+            "-v" => Self::ShowVersion,
+            "--stats" => Self::Statistics,
+            "--sort-common" | "--sort_common" => Self::LargeCommonsFirst,
+            "--incremental" => Self::Incremental(true),
+            "--no-incremental" => Self::Incremental(false),
             _ => return None,
         })
     }
@@ -249,6 +259,10 @@ impl Hint {
                 reports.plain_messages = true;
             }
             Self::ExeSuffix => reports.exe_suffix = true,
+            Self::ShowVersion => common.print_version = true,
+            Self::Statistics => common.args.stats = true,
+            Self::LargeCommonsFirst => link.args.sort_common = SortCommon::Descending,
+            Self::Incremental(on) => link.set_incremental(on),
         }
     }
 }

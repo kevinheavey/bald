@@ -20,6 +20,8 @@ pub enum Request {
     WholePages {
         nmagic: bool,
     },
+    /// `--package-metadata` without a text.
+    NoPackage,
     Hint(Hint),
 }
 
@@ -35,6 +37,7 @@ impl Request {
             "--gc-keep-exported" => Self::KeepExported,
             "--no-nmagic" => Self::WholePages { nmagic: true },
             "--no-omagic" => Self::WholePages { nmagic: false },
+            "--package-metadata" => Self::NoPackage,
             _ => Self::Hint(Hint::parse(arg)?),
         })
     }
@@ -75,6 +78,7 @@ impl Request {
                     layout.lld_nmagic = false;
                 }
             }
+            Self::NoPackage => layout.args.package_metadata = None,
             Self::Hint(hint) => hint.set(input, common, layout, link, optimization),
         }
     }

@@ -9,9 +9,10 @@ use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_compat::MingwAction;
 use bald_args_pe_gnu::{
     ScriptSearch,
-    switch::{Action, PrefixSearch, Spellings, inspect, note_resolution_files},
+    switch::{Action, PrefixSearch, Spellings, inspect, note_ignored},
 };
 use bald_args_pe_options::slash;
+use bald_args_script_files::symbols::{before_symbols, note_directories};
 use bald_args_state::{ParseAction, ParseState, PrintRequest};
 use bald_driver_options::Driver;
 use information::Reply;
@@ -99,9 +100,11 @@ pub fn parse_options<'arg>(
         lld,
         gnu: driver == Driver::Gnu,
     };
-    let read = bald_args_plain::words::start(&mut state, before, words);
+    let front = if before.gnu { before_symbols(before.chroot.as_deref(), words) } else { words };
+    let read = bald_args_plain::words::start(&mut state, before, front);
     bald_args_parse_a::unresolved_action::settle_front(diagnostics, &mut state)?;
-    note_resolution_files(&words[..read], &state.elf_link.args, &mut state.relink_ignored_args);
+    note_directories(&words[..read], &mut state.common.aux_hash);
+    note_ignored(&words[..read], state.common.args.stats, &state.elf_link.args, &mut state.relink_ignored_args);
     let mut rest = words[read..].iter().copied();
     let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);
     diagnostics.set_lld(lld);
@@ -137,7 +140,7 @@ pub fn parse_options<'arg>(
         let arg = expanded.as_deref().unwrap_or(source);
         if state.input.native_argv.active() {
             if driver != Driver::Coff && bald_native_argv::is_option_word(arg) {
-                native_option(driver, arg, &mut state)?;
+                bald_args_parse_b::native::option(driver, arg, &mut state)?;
                 continue;
             }
             if let Some(name) = state.input.native_argv.unclaimed_option(arg).map_err(anyhow::Error::msg)? {
@@ -576,6 +579,9 @@ pub fn parse_options<'arg>(
             diagnostics.mingw_driver_warning(format_args!("parameter {spelling} has no effect on PE/COFF targets"));
         }
     }
+    if !state.common.mode.lld() {
+        bald_args_package_metadata::settle(&mut state.elf_layout.args.package_metadata, diagnostics)?;
+    }
     if state.common.args.fatal_warnings && (lld || driver == Driver::Coff) {
         diagnostics.report_warnings_as_errors();
     }
@@ -596,31 +602,6 @@ pub fn parse_options<'arg>(
 pub fn finish_order_files(state: &mut ParseState<'_>) -> Result<()> {
     bald_args_parse_c::optimization::finish_order(state)?;
     bald_args_parse_macho::finish_order(&mut state.common, &mut state.macho)
-}
-
-/// An option word with non-UTF-8 bytes: joined `-L` takes them as a
-/// directory, as GNU ld and ld.lld do; no other option can.
-#[cold]
-fn native_option(driver: Driver, source: &str, state: &mut ParseState<'_>) -> Result<()> {
-    let word = state.input.native_argv.operand(source).map_err(anyhow::Error::msg)?.unwrap_or_default();
-    use bald_native_argv::NativeOption;
-    let bytes = word.as_os_str().as_encoded_bytes();
-    match bald_native_argv::classify_option(bytes, driver == Driver::Macho, || {
-        bald_driver_options::validate(driver, &word.to_string_lossy()).is_some()
-    }) {
-        NativeOption::LibraryDirectory(dir) => {
-            #[cfg(unix)]
-            let dir = std::path::PathBuf::from(<std::ffi::OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(dir));
-            #[cfg(not(unix))]
-            let dir = std::path::PathBuf::from(String::from_utf8_lossy(dir).into_owned());
-            state.input.lib_dirs.push(dir);
-            Ok(())
-        }
-        NativeOption::UnsupportedValue => {
-            bail!("{}: non-UTF-8 values are not supported for this option", bald_input_file_name::of_path(&word))
-        }
-        NativeOption::Unknown => bail!("unknown argument: {}", bald_input_file_name::of_path(&word)),
-    }
 }
 
 #[cold]

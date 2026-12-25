@@ -113,6 +113,7 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
     let hints = (
         (reports.warn_common, reports.warn_execstack, reports.warn_execstack_explicit, reports.error_execstack),
         (reports.warn_rwx_segments, reports.warn_rwx_explicit, reports.error_rwx_segments, reports.cref),
+        (format!("{:?}", link.args.sort_common), &layout.args.package_metadata),
         (reports.gdb_index, reports.debug_names, reports.no_warn_search_mismatch, state.script.linker_version),
         (
             link.args.dependent_libraries,
@@ -126,6 +127,7 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
         (layout.args.control.gnu_rosegment, layout.args.no_ld_generated_unwind_info),
         (layout.args.ignore_function_address_equality, layout.args.ignore_data_address_equality),
         (common.threads.workers(), diagnostics.color_enabled(), state.pe.force_exe_suffix, link.args.gc_keep_exported),
+        (common.print_version, common.args.stats, link.args.incremental, link.args.incremental_requested),
     );
     let macho = &state.macho;
     let macho = (macho.static_executable, macho.bundle, macho.no_pie, macho.pie, macho.demangle, macho.optimize);
@@ -138,8 +140,9 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
         state.pe.machine,
         state.pe.lld_link,
     );
+    let symbols = (&link.args.just_symbols, &link.args.just_symbol_positions);
     format!(
-        "{inputs:?}\n{scope:?} {rest:?}\n{mode:?} {shared:?}\n{kept:?}\n{sections:?} {:?} {:?}\n{z:?}\n{targets:?} {plugins:?} \
+        "{symbols:?} {inputs:?}\n{scope:?} {rest:?}\n{mode:?} {shared:?}\n{kept:?}\n{sections:?} {:?} {:?}\n{z:?}\n{targets:?} {plugins:?} \
          {ignored:?} {undefined:?}\n{names:?}\n{settings:?}\n{choices:?}\n{exports:?}\n{hints:?}\n{macho:?}\n{emulation:?}",
         layout.build_id, common.args.entry
     )
@@ -243,9 +246,9 @@ fn both_routes_read_every_keyword_and_target_alike() {
 
 #[test]
 fn both_routes_read_every_choice_alike() {
-    let options = "icf hash-style orphan-handling unresolved-symbols build-id compress-debug-sections pack-dyn-relocs \
+    let options = "sort-common icf hash-style orphan-handling unresolved-symbols build-id compress-debug-sections pack-dyn-relocs \
         image-base Ttext-segment architecture";
-    let values = "none safe all sysv gnu both place warn error discard ignore-all report-all ignore-in-object-files \
+    let values = "ascending descending none safe all sysv gnu both place warn error discard ignore-all report-all ignore-in-object-files \
         ignore-in-shared-libs sha1 tree md5 fast sha256 0x12 0x12-aB:3f 0x-12: 0x1-234 0x123 0x- 0xgg 0X12 zlib zlib-gabi zlib-gnu zstd relr android android+relr \
         None GNU Place ZLIB 0x400000 0X10 4096 0 00 +1 -1 ff 0x 0xg 10000000000000000 ffffffffffffffff unknown";
     for option in options.split(' ') {
@@ -313,6 +316,7 @@ fn both_routes_read_warnings_and_exports_alike() {
         words.push(format!("--{option}"));
     }
     words.push("elf64-x86-64".into());
+    words.push("-b".into());
     words.push("--export-dynamic-symbol".into());
     words.push("--exclude-libs".into());
     for first in &words {
@@ -347,13 +351,18 @@ fn only_the_option_for_a_resolution_file_is_ignored_in_a_relink() {
     let ignored = |words: &[&str]| {
         let mut state = ParseState::default();
         assert_eq!(front(words, &mut state), words.len());
-        bald_args_pe_gnu::switch::note_resolution_files(words, &state.elf_link.args, &mut state.relink_ignored_args);
+        let (stats, args) = (state.common.args.stats, &state.elf_link.args);
+        bald_args_pe_gnu::switch::note_ignored(words, stats, args, &mut state.relink_ignored_args);
         state.relink_ignored_args.iter().count()
     };
     assert_eq!(ignored(&["-plugin", "p.so", FILE, "main.o"]), 1);
     assert_eq!(ignored(&["-plugin", "p.so", FILE, "-plugin", "q.so", FILE]), 2);
     assert_eq!(ignored(&["-o", FILE, "main.o"]), 0);
     assert_eq!(ignored(&["-plugin", "p.so", FILE, "-o", FILE]), 0);
+    assert_eq!(ignored(&["main.o", "--stats"]), 1);
+    assert_eq!(ignored(&["-o", "--stats", "main.o"]), 0);
+    // Either word may be the option.
+    assert_eq!(ignored(&["-o", "--stats", "--stats"]), 0);
 }
 
 /// Words that change no program. The second word shows which of two wins.
@@ -381,6 +390,9 @@ fn both_routes_read_every_hint_alike() {
         --enable-linker-version --copy-dt-needed-entries --error-execstack --error-rwx-segments --cref --execute-only \
         --apply-dynamic-relocs --print-gc-sections --no-threads --threads=3 --threads --no-color-diagnostics \
         --color-diagnostics --color-diagnostics=always --force-exe-suffix --gc-keep-exported --no-omagic --no-nmagic \
+        -v -V --incremental --no-incremental --sort-common --sort_common --sort-common=ascending -sort-common \
+        --package-metadata --package-metadata={} --package-metadata=bad --package-metadata= -package-metadata=[] -package-metadata -w \
+        --fatal-warnings \
         --omagic --nmagic -r --gc-sections";
     let words: Vec<_> = words.split(' ').filter(|word| !word.is_empty()).collect();
     for first in &words {
@@ -403,7 +415,7 @@ fn both_routes_read_joined_letters_alike() {
         }
     }
     for value in ["main", "_start", "_ZN3foo3barEv", "a.b", "a-b", "x=y", "", "-", "1", "elf_x86_64", "elf_i386"] {
-        words.extend(["e", "u", "m", "o", "h", "f", "P"].map(|letter| format!("-{letter}{value}")));
+        words.extend(["e", "u", "m", "o", "h", "f", "P", "b", "F"].map(|letter| format!("-{letter}{value}")));
     }
     let mut differ = Vec::new();
     for word in &words {
@@ -456,4 +468,35 @@ fn both_routes_read_one_dash_alike() {
             }
         }
     }
+}
+
+/// GNU ld's `-R` names a file for its symbols, or else a directory.
+#[test]
+fn both_routes_read_files_and_directories_after_r_alike() {
+    let scratch = std::env::temp_dir().join(format!("bald-routes-r-{}", std::process::id()));
+    std::fs::create_dir_all(&scratch).unwrap();
+    let file = scratch.join("symbols.o");
+    std::fs::write(&file, "").unwrap();
+    let paths = [&file, &scratch].map(|path| path.to_str().unwrap().to_owned());
+    let mut options = vec![vec!["b.o".to_owned()], vec!["-rpath=x".to_owned()]];
+    for path in &paths {
+        for option in ["-R", "-just-symbols", "--just-symbols"] {
+            options.push(vec![option.into(), path.clone()]);
+            options.push(vec![format!("{option}{}{path}", if option == "-R" { "" } else { "=" })]);
+        }
+    }
+    for first in &options {
+        for second in &options {
+            let line: Vec<_> = first.iter().chain(second).map(String::as_str).chain(["a.o"]).collect();
+            let general = [&["-g"], &line[..]].concat();
+            assert_eq!(outcome(&line), outcome(&general), "{line:?}");
+        }
+    }
+    // The first `-R` is a value.
+    for value in [&["-o", "-R", &paths[0], "a.o"][..], &["-o", "-R", "-R", &paths[0], "a.o"]] {
+        assert_eq!(outcome(value), outcome(&[&["-g"], value].concat()));
+    }
+    let read = outcome(&["-R", &paths[0], "a.o"]);
+    assert_ne!(read, outcome(&["-R", &paths[1], "a.o"]));
+    std::fs::remove_dir_all(scratch).unwrap();
 }

@@ -3310,6 +3310,8 @@ do for a covered line.
   hexadecimal, and gets the same value.
 - [CommandIdentity](../verification/aeneas/CommandIdentity.lean): Bald reads each `--build-id=0x...` that the reference accepts, and
   gets the same bytes.
+- `--package-metadata` only keeps its text. `describing` says which note the reference makes of it. That `parse_package_metadata` makes the
+  same one, after the last word, has no theorem.
 - [CommandRequests](../verification/aeneas/CommandRequests.lean): `request` notes the options about warnings and about names to
   export, including the files of `--version-script`, `--dynamic-list` and `--export-dynamic-symbol-list`,
   and `--defsym NAME=NUMBER`, for which `options` gives the claim's definitions. After the covered words,
@@ -3319,7 +3321,7 @@ do for a covered line.
   `options` promises, and each version script and list of names was read once, in order. What reading a file does
   (`Files`), and what goes to the diagnostics, stay without a theorem. `--exclude-libs` with a list of archives and `--defsym` with
   another expression still go to the other handlers.
-  `Hint::parse` has 103 options that only tune the linker or choose its messages, such as `--no-copy-dt-needed-entries` and
+  `Hint::parse` has 109 options that only tune the linker or choose its messages, such as `--no-copy-dt-needed-entries` and
   `--no-warn-rwx-segments`. The reference ignores them, and `set_hint` shows that they change nothing the two have in common.
   `settle_front` also passes on what they ask of the messages.
 - [CommandTaken](../verification/aeneas/CommandTaken.lean): `words::read` reads every covered line that the
@@ -3340,7 +3342,9 @@ do for a covered line.
   for `-L`, `-l`, `-e`, `-u` and `-m`. Bald takes a few words such as `-library`, `-lto-O2` and `-eh` for long names, which
   `clash` leaves out. `bald_args_words::double` finds the long name behind one dash, as in `-gc-sections`. `read_double` and
   `read_pair` for the reference, and `word_double` and `word_split` for Bald, show that both programs then do the same as with two
-  dashes. So no other theorem has to know the short spelling of these 157 names. `spell` decides
+  dashes. So no other theorem has to know the short spelling of these 159 names, or of `-b` for `--format` and `-F` for `--filter`.
+  `-R` and `--just-symbols` are `--rpath` here: `before_symbols` ends the covered part of a line before the first one that names a file. The
+  reference looks for such a file, too, and refuses it. `spell` decides
   whether a line is covered. `clang_spelled`, `gcc_spelled`, `rust_debug_spelled` and the theorems beside them
   use it to show that the whole commands that Clang 18 and GCC 13 run on Ubuntu for a static program and a PIE, and Clang for
   `rustc main.rs` with and without `-O`, are covered.

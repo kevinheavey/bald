@@ -59,6 +59,10 @@ inductive Covered : List String → Prop
   | request {w o ws} : requests.lookup w = some o → Covered ws → Covered (w::ws)
   /-- The other handlers split a list of archives. -/
   | asked {w x ws} : w ∈ askers → CommandRequests.fine w x → Covered ws → Covered (w::x::ws)
+  /-- The text of a note that describes the package. -/
+  | package {x ws} : Covered ws → Covered (("--package-metadata" ++ "=" ++ x)::ws)
+  /-- `-R`, of a directory. The parser reads the symbols of a file elsewhere. -/
+  | runpath {x ws} : Covered ws → Covered ("--just-symbols"::x::ws)
   | identity {x id ws} : LinkFinish.hexBytes x = .ok id → Covered ws → Covered (("--build-id" ++ "=" ++ ("0x" ++ x))::ws)
   | level {w ws} : w ∈ levels → Covered ws → Covered (w::ws)
   /-- GCC names its plugin in every link. -/
@@ -166,5 +170,45 @@ theorem removed_carries {s : State} {b : Bald σ} (h : Carries s b) (o : Removal
     exact Carries.mk ⟨h.inputs.argv,h.inputs.settings,h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,
       h.inputs.matched,h.inputs.depth,h.inputs.items⟩ h.elf h.kind h.output h.entry h.dirs h.forced h.gc h.header
       (by simp only [gone,State.finishing,State.link,f]; rfl) h.switches h.loader (kept% old)
+
+/-- What the reference does for `--package-metadata=TEXT`. -/
+def packaged (s : State) (x : String) : LinkObjects.ResultOf State := do
+  let package ← if x.isEmpty then pure none else LinkFinish.readPackage (s.job.options.flavor == some .lld) x
+  return s.described package x
+
+theorem packaged_ok {s t : State} {x : String} (h : packaged s x = .ok t) : ∃ package,
+    (if x.isEmpty then .ok none else LinkFinish.readPackage (s.job.options.flavor == some .lld) x) = .ok package ∧ t = s.described package x := by
+  unfold packaged at h
+  split at h
+  · rename_i empty
+    cases h
+    exact ⟨none,ite_eq_left empty,rfl⟩
+  · rename_i full_
+    obtain ⟨package,read,e⟩ := then_ok h
+    cases e
+    exact ⟨package,(ite_eq_right full_).trans read,rfl⟩
+
+theorem read_package (s : State) (x : String) (rest : List String) :
+    parse s (("--package-metadata" ++ "=" ++ x)::rest) = packaged (noted s "package-metadata") x >>= (parse · rest) := by
+  have long : longName ("--package-metadata" ++ "=" ++ x) = some ("package-metadata" ++ "=" ++ x) := by
+    unfold longName
+    rw [ite_eq_left (by simp)]
+    simp only [Option.some.injEq]
+    exact String.toList_inj.mp (by simp)
+  exact read_joined rest long (cut_joined _ (by decide +kernel)) (by decide +kernel) rfl
+
+/-- What the reference does for `-R`. The command stops later if a file has this name. -/
+def ran (s : State) (x : String) : LinkObjects.ResultOf State := do
+  let s := (noted s "just-symbols").loading fun l => {l with rpaths := l.rpaths ++ [x]}
+  pure (if s.job.options.flavor == some .lld then s else {s with separate := s.separate ++ [x]})
+
+theorem read_runpath {d : String} (row : runpaths.lookup d = some "--rpath") (s : State) (x : String) (rest : List String) :
+    parse s (d::x::rest) = ran s x >>= (parse · rest) := by
+  have m := lookup_mem row
+  simp only [runpaths,List.mem_cons,Prod.mk.injEq,and_true,List.not_mem_nil,or_false] at m
+  obtain rfl | rfl | rfl := m
+  · exact (read_short_valued (n := "just-symbols") x rest (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) rfl).trans rfl
+  all_goals exact (read_valued (n := "just-symbols") x rest (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl).trans rfl
 
 end CommandLine

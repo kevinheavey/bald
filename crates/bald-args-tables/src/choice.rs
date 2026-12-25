@@ -1,11 +1,11 @@
 //! Options whose value is one of a few words, or an address.
-use bald_args_build_id::Selection;
+use bald_args_build_id::{Selection, styled};
 use bald_args_common::IcfArg;
-use bald_args_elf::{BuildId, DebugCompress, HashStyle, OrphanHandling, Unresolved};
+use bald_args_elf::{BuildId, DebugCompress, HashStyle, OrphanHandling, SortCommon, Unresolved};
 use bald_args_elf_formats::{BuildIdHash, relocation_packing::PackingFormat};
 use bald_args_state::{CommonState, ElfLayoutState, ElfLinkState, IcfRequest, InputState};
-use bald_args_words::identity;
 use bald_args_words::number::address;
+use bald_args_words::{identity, keyword};
 
 pub enum Choice {
     Folding(IcfArg),
@@ -18,25 +18,8 @@ pub enum Choice {
     Base(u64),
     /// Whether to pack relative relocations.
     Packing(bool),
-}
-
-/// The styles that both GNU ld and LLD know, except those that depend on more than the name.
-fn hash(style: &str) -> Option<Option<BuildIdHash>> {
-    Some(match style {
-        "none" => None,
-        "sha1" | "tree" => Some(BuildIdHash::Sha1),
-        "md5" => Some(BuildIdHash::Md5),
-        "fast" => Some(BuildIdHash::Fast),
-        _ => return None,
-    })
-}
-
-fn packing(format: &str) -> Option<bool> {
-    match format {
-        "none" => Some(false),
-        "relr" => Some(true),
-        _ => None,
-    }
+    /// The order of common symbols by alignment.
+    Commons(SortCommon),
 }
 
 pub fn folding(mode: &str) -> Option<IcfArg> {
@@ -67,9 +50,12 @@ impl Choice {
             "--hash-style" => Self::Hash(bald_args_values::hash_style(value)?),
             "--orphan-handling" => Self::Orphans(bald_args_values::orphans(value)?),
             "--unresolved-symbols" => Self::Undefined(bald_args_values::unresolved(value)?),
-            "--build-id" => Self::Identity(hash(value)?),
+            "--build-id" => Self::Identity(styled(value)?),
             "--compress-debug-sections" => Self::Compression(compression(value)?),
-            "--pack-dyn-relocs" => Self::Packing(packing(value)?),
+            "--pack-dyn-relocs" => Self::Packing(keyword::relative(value)?),
+            "--sort-common" => {
+                Self::Commons(if keyword::descending(value)? { SortCommon::Descending } else { SortCommon::Ascending })
+            }
             _ => return None,
         })
     }
@@ -89,6 +75,7 @@ impl Choice {
             Self::Identity(None) => layout.build_id = Selection::Disabled,
             Self::Identity(Some(hash)) => layout.build_id = Selection::Selected(BuildId::Hash(hash)),
             Self::Base(address) => common.args.image_base = Some(address),
+            Self::Commons(order) => link.args.sort_common = order,
             Self::Compression(style) => layout.args.compress_debug = style,
             // Only LLD has this one.
             Self::Packing(on) => {
@@ -112,6 +99,13 @@ pub fn set(
         && let Some(bytes) = identity::bytes(value)
     {
         layout.build_id = Selection::Selected(BuildId::Hex(bytes));
+        return true;
+    }
+    if option == "--package-metadata" {
+        if common.mode.lld() {
+            return false;
+        }
+        layout.args.package_metadata = Some(value.into());
         return true;
     }
     let Some(choice) = Choice::parse(option, value) else { return false };
