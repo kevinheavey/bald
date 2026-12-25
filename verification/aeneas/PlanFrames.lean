@@ -359,7 +359,8 @@ structure Unwound (pb : Record) (fp : bald_input_fingerprint.Fingerprint) (data 
   slack : pb.incremental = true
   parts : ∃ s i eh sec fields hash_ windows_ relas records last, pb.eh_shndx = some s ∧ bald_input_types.SectionId.index s = ok i ∧ fp.eh = some eh ∧
     eh.struct_hash = pb.eh_struct_hash ∧ eh.fdes.val.length = pb.fdes.val.length ∧
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Fresh) fp.secs i = ok sec ∧ PlanStep.Hashed pb i hash_ windows_ ∧
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Fresh) fp.secs i = ok sec ∧
+    bald_input_cache_fingerprint.PatchBlobView.hash_field_offsets pb s = ok (some fields) ∧ PlanStep.Hashed pb i hash_ windows_ ∧
     (∃ found rest, table fp i = ok (found,rest) ∧ ∀ j, found = some j → ∃ t, alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Fresh) fp.secs j = ok t ∧
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) pb.sechash j = ok t.sechash) ∧
     Fields fp data sec relas ∧ made = List.flatten records ++ [last] ∧ last.output = none ∧ PlanStep.Renews fields sec blob hash_ windows_ last ∧
@@ -416,7 +417,7 @@ theorem unwind_parts_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprin
     obtain ⟨records,sum,len,each⟩ := frame_parts_sound was made
     rw [is] at len each
     refine ⟨records.flatten ++ [⟨none,h1,h2⟩],by rw [PartialLoop.pushed _ last,sum,List.append_assoc],es,slack,
-      s,i,eh,sec,fields,hash_,windows_,relas,records,_,place,ei,eh_,shape,count,e_,was,⟨found,rest,et,same⟩,written,rfl,rfl,hashes_sound was eh2,by omega,each⟩
+      s,i,eh,sec,fields,hash_,windows_,relas,records,_,place,ei,eh_,shape,count,e_,ef,was,⟨found,rest,et,same⟩,written,rfl,rfl,hashes_sound was eh2,by omega,each⟩
   have deref {T : Type} (v : alloc.vec.Vec T) : v.deref.val = v.val := Slice.from_val _ _
   have first : ∀ j, found = some j → ∃ t, alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Fresh) fp.secs j = ok t ∧
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) pb.sechash j = ok t.sechash := by
