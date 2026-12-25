@@ -51,7 +51,10 @@ fn join(per_file: Vec<FileReferences>, ld_lld: bool) -> References {
             referenced.entry(global).or_insert(file);
             locations.entry(global).or_default().push((file, section, offset), limit);
         }
-        discarded_references.extend(dead);
+        // Aeneas does not translate `extend` on a set.
+        for global in dead {
+            discarded_references.insert(global);
+        }
     }
     (referenced, discarded_references, locations)
 }
