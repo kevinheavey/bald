@@ -578,8 +578,8 @@ given. Stream 85 should prove the first three:
   Its `spots` also gives the fields `aligned`, `carried` and `apart` of `Addressed`. Both use `Fits.memory`: the output section of
   a part takes memory, and is thread-local only if the part is. Stage 83 still assumes this of Bald's binners (`BinDelivers.Kept.lodges`),
   and stage 84 of the section of a merged name (`Names.output`). Bald and LLD refuse a link that mixes thread-local data with other data in
-  one output section, and GNU ld takes it. In an ordinary link the reference refuses all thread-local data (`Selects.unthreaded`). Nobody has checked
-  yet whether it refuses such a mix in the other mode. If not, `ArrangeClaim.complete` is false. Stream 83.
+  one output section, and GNU ld takes it. The claim leaves such links out (`Separate.threads` and `Separate.commons`), so Bald may refuse them. Stream 83
+  can derive `lodges` from these two.
 - The values for the ELF header, which only names such as `__ehdr_start` need.
 
 [A test](../crates/bald/tests/elf_default_layouts/edges_like_the_proof_assumes.rs) computes `Usual` and `Split` for static,
@@ -708,6 +708,10 @@ shows. It has a copy of the conditions, so change both together:
   libraries of an Ubuntu system, libstdc++ and Rust's standard library no section shares its output section with one of other permissions.
   What GNU ld and Bald keep beyond the reference comes from notes outside memory: in a static Rust program, glibc's `.note.stapsdt`
   refers to 122 sections (81 KB) that nothing else needs.
+- [ArrangeWitness](../verification/aeneas/ArrangeWitness.lean) shows with two small ELF objects ([LinkShared](../verification/LinkShared.lean)) that
+  these assumptions can hold together. The objects share `.text`, `.data` and `.bss`, a COMMON symbol joins `.bss`, and the reference leaves out an
+  empty `.bss`. `example_runs` gives `Ran` for every program that the reference can select for this link, and `example_holds` derives Bald's layout from it. The
+  example has no command (`Asks`, `Linked`), no constructors, merged sections or unwind records, and nobody ran Bald's `arrange` in Lean for it.
 - LLD mode is open for the whole stage: `ArrangeClaims` is about GNU mode.
 - Merged sections and the note for a build ID go to the output section where GNU ld puts them (`others`, `near`, `added`).
 - COMMON symbols go to the output section called `.bss` (`commons`). This is `common_output` in
