@@ -61,9 +61,6 @@ noncomputable def choiceOf : ResultOf SystemLink.Choosing → SystemLink.Choosin
 evaluated choice : SystemLink.Choosing := choiceOf chosen
 abbrev words : List String := args
 theorem words_ : (Command.expand .gnu 16 args : Snapshot _).run files = .ok words := by kernel_rfl
-theorem leveled : levels words := by
-  have no : words.all (fun w => !w.startsWith "-O") = true := by decide_cbv
-  exact fun w hw o => absurd o (by have := List.all_eq_true.mp no w hw; simpa using this)
 theorem plugged : plugins words := by
   have no : words.all (fun w => !(w.startsWith "-plugin-opt" || w.startsWith "--plugin-opt")) = true := by decide_cbv
   intro w hw o
@@ -78,7 +75,7 @@ theorem given : ∀ o ∈ stateOf.job.given, o ∉ unshared := by
   have := List.all_eq_true.mp none_ o mem
   simp [no] at this
 theorem hands : Hands files args j1 := by
-  have h : Hands files args stateOf.job := .intro words_ leveled plugged interprets given (by kernel_rfl) (by rw [show stateOf.job.options.flavor = some .gnu from by kernel_rfl]; decide)
+  have h : Hands files args stateOf.job := .intro words_ plugged interprets given (by kernel_rfl) (by rw [show stateOf.job.options.flavor = some .gnu from by kernel_rfl]; decide)
     (.inl (by rw [show stateOf.job.kind = .shared from by kernel_rfl]; decide))
   rwa [job_] at h
 theorem c_ : SystemLink.Request.choose {SystemLink.request o1 with multiple := true} (SystemLink.supplied o1 inputs) = .ok choice := by rw [chosen_is,← choice_is]; rfl

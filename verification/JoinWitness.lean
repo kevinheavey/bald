@@ -12,8 +12,8 @@ open SystemLink SystemLink.Meaning SystemLink.Stages
 
 /-- A command asks for one program only. -/
 theorem asks_one {files : Files} {args : List String} {p q : Selection} (a : AsksSystem files args p) (b : AsksSystem files args q) : p = q := by
-  obtain ⟨⟨_,_,_,one,_,_,_,_⟩,_,left,_,_⟩ := a
-  obtain ⟨⟨_,_,_,two,_,_,_,_⟩,_,right,_,_⟩ := b
+  obtain ⟨⟨_,_,one,_,_,_,_⟩,_,left,_,_⟩ := a
+  obtain ⟨⟨_,_,two,_,_,_,_⟩,_,right,_,_⟩ := b
   cases one.symm.trans two
   exact Except.ok.inj (left.symm.trans right)
 

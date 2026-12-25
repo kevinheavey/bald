@@ -11,32 +11,47 @@ def separate : List String :=
   ["--hash-style","--orphan-handling","--unresolved-symbols","--compress-debug-sections","--pack-dyn-relocs"]
 
 /-- The words that Bald reads without a value in the same word, except files. -/
-def tableWords : List String := ["-","-z","-m","-O0","-O1","-O2","-O3","-plugin","--dll"] ++ choices.map (·.1) ++ bases ++ askers ++
+def tableWords : List String := ["-","-z","-m","-plugin","--dll"] ++ choices.map (·.1) ++ bases ++ askers ++
   requests.map (·.1) ++ scopes.map (·.1) ++ sections.map (·.1) ++ removals.map (·.1) ++ kinds.map (·.1) ++ modes.map (·.1) ++
   operands.map (·.1) ++ settings.map (·.1) ++ names.map (·.1)
 
 /-- Names of other linkers and ports. -/
 def foreign : List String :=
-  ["-emit-stub-syms","-enable-extra-pe-debug","-error-limit","-execute-only","-undefined-glob","-use-android-relr-tags","-use-blx"]
+  ["-emit-stub-syms","-enable-extra-pe-debug","-end-lib","-error-limit","-execute-only","-extend-branches","-undefined-glob",
+   "-use-android-relr-tags","-use-blx","-optimize-bb-jumps","-opt-remarks-","-opt-remarks-filename","-opt-remarks-format",
+   "-opt-remarks-hotness-threshold","-opt-remarks-passes","-opt-remarks-with-hotness","-hash-bucket-empty-fraction","-help-all",
+   "-help-hidden","-fat-lto-objects","-filler","-fix-arm1176","-fix-cortex-a8","-fix-stm32l4xx-629360","-fix-v4bx",
+   "-fix-v4bx-interworking","-flavor","-forceinteg","-fork","-fortran-common","-full-shutdown","-base_file",
+   "-basic-block-sections","-be32","-be8","-bp-compression-sort","-bp-compression-sort-section",
+   "-bp-compression-sort-startup-functions","-bp-startup-sort","-branch-to-branch","-bss-plt",
+   "-build-id-chunk-size-for-treehash","-build-id-min-file-size-for-treehash"]
 
 /-- GNU ld completes the start of such a name. -/
 def completions : List String :=
   ["-eh-frame-hdr","-embedded-relocs","-emit-relocs","-enable-linker-version","-enable-new-dtags",
    "-enable-non-contiguous-regions-warnings","-end-group","-entry","-error-execstack","-error-handling-script",
-   "-error-rwx-segments","-error-unresolved-symbols","-exclude-libs","-export-dynamic-symbol-list",
-   "-undefined-version","-unique","-unresolved-symbols"]
+   "-error-rwx-segments","-error-unresolved-symbols","-exclude-libs","-export-dynamic-symbol-list","-undefined-version",
+   "-unique","-unresolved-symbols","-orphan-handling","-out-implib","-hash-size","-hash-style","-help","-fatal-warnings",
+   "-filter","-fini","-fix-cortex-a53-835769","-fix-cortex-a53-843419","-flto-partition","-force-exe-suffix",
+   "-force-group-allocation","-format","-fuse-ld","-build-id"]
 
 def starts (n w : String) : Bool := n.toByteArray.data.toList.isPrefixOf w.toByteArray.data.toList
 
 /-- The words of the tables that start with one of `glueing`. -/
 def letterWords : List String :=
-  ["-y","-P","-I","-z","-F","-R","-L","-l","-e","-u","-export-dynamic","-eh-frame-hdr","-emit-relocs","-enable-new-dtags","-end-group","-end-lib",
-   "-error-execstack","-error-rwx-segments","-error-unresolved-symbols","-entry","-exclude-libs","-undefined","-unresolved-symbols"]
+  ["-z","-flto","-u","-I","-o","-e","-L","-l","-export-dynamic","-fini","-P","-f","-h","-y","-A",
+   "-build-id","-eh-frame-hdr","-emit-relocs","-enable-new-dtags","-end-group","-end-lib","-error-execstack",
+   "-error-rwx-segments","-error-unresolved-symbols","-fat-lto-objects","-fatal-warnings","-force-exe-suffix",
+   "-fork","-fortran-common","-b","-F","-G","-entry","-exclude-libs","-filter","-flto-partition","-hash-size",
+   "-hash-style","-orphan-handling","-undefined","-unresolved-symbols","-R"]
 
-/-- Bald leaves a word such as `-library`, `-lto-O2` or `-eh` to its handlers of long names. -/
+/-- The other letters. GNU ld has long names that start with them. -/
+def opening : List String := ["-e","-u","-o","-h","-f","-A","-b","-G"]
+
+/-- Bald leaves a word such as `-library` or `-eh` to its handlers of long names. -/
 def clash (w x : String) : Bool := letterWords.contains (w ++ x) ||
-  w == "-l" && ["-library","-lto-O","-large-address-aware"].any (starts · (w ++ x)) ||
-  ["-e","-u"].contains w && (foreign.contains (w ++ x) || completions.any (starts (w ++ x) ·) || (w ++ x).toByteArray.data.toList.contains 61)
+  w == "-l" && ["-library","-library-path","-large-address-aware"].contains (cut (w ++ x)).1 ||
+  opening.contains w && (foreign.contains (cut (w ++ x)).1 || completions.any (starts (cut (w ++ x)).1 ·))
 
 /-- The reference knows this long option, and it can have a value. -/
 def pairs (w : String) : Bool := match longName w with
@@ -70,7 +85,9 @@ inductive Spelled : List String → List String → Prop
   | equal {w x raw ws} : w ∈ askers → CommandRequests.fine w x → Spelled raw ws → Spelled ((w ++ "=" ++ x)::raw) (w::x::ws)
   | identity {x id raw ws} : LinkFinish.hexBytes x = .ok id → Spelled raw ws →
       Spelled (("--build-id" ++ "=" ++ ("0x" ++ x))::raw) (("--build-id" ++ "=" ++ ("0x" ++ x))::ws)
-  | level {w raw ws} : w ∈ levels → Spelled raw ws → Spelled (w::raw) (w::ws)
+  | level {x n raw ws} : numeral x = .ok n → Spelled raw ws → Spelled (("-O" ++ x)::raw) (("-O" ++ x)::ws)
+  /-- Only files can follow this word. -/
+  | last : Spelled ["--"] []
   | plugin {x raw ws} : Spelled raw ws → Spelled ("-plugin"::x::raw) ("-plugin"::x::ws)
   | hint {x raw ws} : ("jobs=".toList.isPrefixOf x.toList) = false → Spelled raw ws → Spelled (("-plugin-opt=" ++ x)::raw) (("-plugin-opt=" ++ x)::ws)
   | long {w o x raw ws} : operands.lookup w = some o → w ∈ ["--undefined","--output","--entry","--library-path","--library","--dynamic-linker","-dynamic-linker"] →
@@ -79,9 +96,12 @@ inductive Spelled : List String → List String → Prop
   /-- A name such as `-undefined` is a long option with one dash. -/
   | short {w o x raw ws} : operands.lookup w = some o → w ∈ letters → x ≠ "" → clash w x = false → longName (w ++ x) = none →
       abbreviates (w ++ x) = false → Spelled raw ws → Spelled ((w ++ x)::raw) (w::x::ws)
-  /-- `-yNAME`, `-PNAME` and `-FNAME`. -/
-  | tight {w o x raw ws} : w ∈ ["-y","-P","-F"] → names.lookup ((aliases.lookup w).getD w) = some o → x ≠ "" → clash w x = false →
+  /-- `-yNAME`, `-PNAME`, `-FNAME`, `-hNAME`, `-fNAME` and `-ANAME`. -/
+  | tight {w o x raw ws} : w ∈ ["-y","-P","-F","-h","-f","-A"] → names.lookup ((aliases.lookup w).getD w) = some o → x ≠ "" → clash w x = false →
       longName (w ++ x) = none → abbreviates (w ++ x) = false → Spelled raw ws → Spelled ((w ++ x)::raw) ((aliases.lookup w).getD w::x::ws)
+  /-- `-bbinary` and `-G8`. -/
+  | joint {w d x raw ws} : aliases.lookup w = some d → d ∈ askers → CommandRequests.fine d x → x ≠ "" → clash w x = false →
+      longName (w ++ x) = none → abbreviates (w ++ x) = false → Spelled raw ws → Spelled ((w ++ x)::raw) (d::x::ws)
   /-- `-znow`. -/
   | key {w k raw ws} : Keyword w k → w ≠ "" → clash "-z" w = false → longName ("-z" ++ w) = none → abbreviates ("-z" ++ w) = false →
       Spelled raw ws → Spelled (("-z" ++ w)::raw) ("-z"::w::ws)
@@ -96,8 +116,9 @@ inductive Spelled : List String → List String → Prop
   | package {x raw ws} : ("--package-metadata" ++ "=" ++ x).toByteArray.size < 2^31 → Spelled raw ws →
       Spelled (("--package-metadata" ++ "=" ++ x)::raw) (("--package-metadata" ++ "=" ++ x)::ws)
   | runpath {d x raw ws} : runpaths.lookup d = some "--rpath" → Spelled raw ws → Spelled (d::x::raw) ("--just-symbols"::x::ws)
-  | running {x raw ws} : ("--just-symbols" ++ "=" ++ x).toByteArray.size < 2^31 → Spelled raw ws →
-      Spelled (("--just-symbols" ++ "=" ++ x)::raw) ("--just-symbols"::x::ws)
+  | running {d x raw ws} : d ∈ ["--just-symbols","-just-symbols"] → (d ++ "=" ++ x).toByteArray.size < 2^31 → Spelled raw ws →
+      Spelled ((d ++ "=" ++ x)::raw) ("--just-symbols"::x::ws)
+  | plugged {x raw ws} : Spelled raw ws → Spelled (("-plugin" ++ "=" ++ x)::raw) ("-plugin"::x::ws)
   /-- `-gc-sections` for `--gc-sections`, or `-F` for `--filter`. -/
   | dashed {d w raw ws} : dashes.lookup d = some w → (raw = [] → flag w = true) → Spelled (w::raw) ws → Spelled (d::raw) ws
 
@@ -124,6 +145,8 @@ theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
   | away a n _ ih => exact .base a n ih
   | apart a _ _ ih => exact .named a ih
   | level a _ ih => exact .level a ih
+  | last => exact .nil
+  | joint _ a f _ _ _ _ _ ih => exact .asked a f ih
   | plugin _ ih => exact .plugin ih
   | hint a _ ih => exact .hint a ih
   | long a _ _ ih => exact .value a ih
@@ -134,7 +157,8 @@ theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
   | emulation a _ ih => exact .machine a ih
   | package _ _ ih => exact .package ih
   | runpath _ _ ih => exact .runpath ih
-  | running _ _ ih => exact .runpath ih
+  | running _ _ _ ih => exact .runpath ih
+  | plugged _ ih => exact .plugin ih
   | joined _ _ _ _ _ ih => exact ih
   | dashed _ _ _ ih => exact ih
 
@@ -208,9 +232,18 @@ theorem read_alike {s : State} {n : String} (h : alike n = true) {raw : List Str
 
 theorem singles_alike : ∀ n ∈ singles, alike n = true := List.all_eq_true.mp (by decide +kernel)
 
+/-- The reference reads these alike with any number of dashes. -/
+theorem flips_alike : ∀ n ∈ flips, alike n = true ∧ flag ("-" ++ n) = flag ("--" ++ n) ∧
+    (pairs ("-" ++ n) = true → pairs ("--" ++ n) = true) := by decide +kernel
+
 theorem read_double {s : State} {d w : String} (row : dashes.lookup d = some w) {raw : List String}
     (more : raw = [] → flag w = true) : parse s (d::raw) = parse s (w::raw) := by
-  rcases in_dashes (lookup_mem row) with m | m
+  rcases in_dashes (lookup_mem row) with m | m | m
+  rotate_right
+  · obtain ⟨n,k,e⟩ := List.mem_map.mp m
+    cases e
+    obtain ⟨same,flags,_⟩ := flips_alike n k
+    exact (read_alike same fun e => flags.symm.trans (more e)).symm
   · cases raw with
     | nil =>
       have no : ∀ r ∈ aliases, flag r.2 = false := by decide +kernel
@@ -244,16 +277,8 @@ theorem read_emulation {s : State} {w : String} {target} (row : targets.lookup w
     (by decide +kernel) (by decide +kernel) full
 
 /-- The same with a value after `=`. -/
-theorem read_pair {s : State} {d w x : String} (row : dashes.lookup d = some w) (long : aliases.lookup d = none) (value : pairs w = true)
-    {raw : List String} : parse s ((d ++ "=" ++ x)::raw) = parse s ((w ++ "=" ++ x)::raw) := by
-  rcases in_dashes (lookup_mem row) with m | m
-  · have found : ∀ r ∈ aliases, (aliases.lookup r.1).isSome = true := by decide +kernel
-    have := found _ m
-    rw [long] at this
-    cases this
-  obtain ⟨n,k,e⟩ := List.mem_map.mp m
-  cases e
-  have h := singles_alike n k
+theorem read_twin {s : State} {n x : String} (h : alike n = true) (value : pairs ("--" ++ n) = true) {raw : List String} :
+    parse s (("-" ++ n ++ "=" ++ x)::raw) = parse s (("--" ++ n ++ "=" ++ x)::raw) := by
   simp only [alike,Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true',decide_eq_false_iff_not] at h
   obtain ⟨⟨⟨⟨⟨⟨whole_,size⟩,first⟩,free⟩,free'⟩,plain⟩,_⟩ := h
   simp only [pairs,long_two] at value
@@ -270,9 +295,32 @@ theorem read_pair {s : State} {d w x : String} (row : dashes.lookup d = some w) 
   rw [show "-" ++ n ++ "=" ++ x = "-" ++ (n ++ "=" ++ x) by simp only [String.append_assoc],
     show "--" ++ n ++ "=" ++ x = "--" ++ (n ++ "=" ++ x) by simp only [String.append_assoc],
     read_joined raw one cutting size read,read_joined raw two cutting size read]
+theorem read_pair {s : State} {d w x : String} (row : dashes.lookup d = some w) (long : aliases.lookup d = none) (value : pairs w = true)
+    {raw : List String} : parse s ((d ++ "=" ++ x)::raw) = parse s ((w ++ "=" ++ x)::raw) := by
+  rcases in_dashes (lookup_mem row) with m | m | m
+  · have found : ∀ r ∈ aliases, (aliases.lookup r.1).isSome = true := by decide +kernel
+    have := found _ m
+    rw [long] at this
+    cases this
+  · obtain ⟨n,k,e⟩ := List.mem_map.mp m
+    cases e
+    exact read_twin (singles_alike n k) value
+  · obtain ⟨n,k,e⟩ := List.mem_map.mp m
+    cases e
+    obtain ⟨same,_,two⟩ := flips_alike n k
+    exact (read_twin same (two value)).symm
 
-theorem read_running (s : State) (x : String) (rest : List String) :
-    parse s (("--just-symbols" ++ "=" ++ x)::rest) = parse s ("--just-symbols"::x::rest) := by
+theorem read_plugged (s : State) (x : String) (rest : List String) :
+    parse s (("-plugin" ++ "=" ++ x)::rest) = parse s ("-plugin"::x::rest) := by
+  in_dash "plugin"
+
+theorem read_running {d : String} (named : d ∈ ["--just-symbols","-just-symbols"]) (s : State) (x : String) (rest : List String) :
+    parse s ((d ++ "=" ++ x)::rest) = parse s ("--just-symbols"::x::rest) := by
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at named
+  obtain rfl | rfl := named
+  rotate_left
+  · refine Eq.trans ?_ ((read_runpath (d := "-just-symbols") rfl s x rest).trans (read_runpath rfl s x rest).symm)
+    in_dash "just-symbols"
   exact read_long (n := "just-symbols") _ _ rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl (by decide +kernel) (by decide +kernel)
 
 set_option maxHeartbeats 1000000 in
@@ -356,7 +404,20 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
     · in_long "architecture"
     · in_dash "Map"
     · in_long "Map"
-  | level a _ ih => intro s; rw [read_level a,read_level a,ih]
+  | level number _ ih => intro s; rw [read_level number,read_level number,ih]
+  | last => intro s; simp [parse]
+  | @joint w d x raw _ row a f some_ _ other full _ ih =>
+    intro s
+    obtain ⟨n,read⟩ := CommandRequests.read_asked a
+    refine Eq.trans ?_ ((read s _ _ f).1.trans ((congrArg _ (funext ih)).trans (read s _ _ f).1.symm))
+    have m := lookup_mem row
+    simp only [aliases,List.mem_cons,Prod.mk.injEq,List.not_mem_nil,or_false] at m
+    obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := m
+    · exact (read_attached (n := "format") (d := 'b') _ raw some_ rfl other (by decide) (by decide) (none_ (by decide +kernel) some_)
+        (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) full).trans (read_double (d := "-b") (w := "--format") rfl nofun)
+    · exact absurd a (by decide +kernel)
+    · exact (read_attached (n := "gpsize") (d := 'G') _ raw some_ rfl other (by decide) (by decide) (none_ (by decide +kernel) some_)
+        (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) full).trans (read_double (d := "-G") (w := "--gpsize") rfl nofun)
   | plugin _ ih => intro s; rw [read_plugin,read_plugin,ih]
   | hint _ _ ih => intro s; rw [read_hint,read_hint,ih]
   | long o a _ ih =>
@@ -380,21 +441,28 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
       read_attached (s := s) (n := n) (d := d) _ raw some_ letters other dash plain
         (none_ (by rw [← String.length_toList,letters]; rfl) some_) b k h c full
     simp only [CommandTables.letters,List.mem_cons,List.not_mem_nil,or_false] at a
-    obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl := a
-    rotate_right 3
-    · cases o
-    · cases o
-    · exact at_once "I" 'I' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-    · exact at_once "library-path" 'L' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-    · exact at_once "library" 'l' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-    · exact at_once "entry" 'e' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
-    · exact at_once "undefined" 'u' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+    obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl := a
+    all_goals first
+      | (cases o; done)
+      | exact at_once "output" 'o' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+      | exact at_once "I" 'I' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+      | exact at_once "library-path" 'L' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+      | exact at_once "library" 'l' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+      | exact at_once "entry" 'e' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+      | exact at_once "undefined" 'u' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
   | @tight w o x raw _ m look some_ _ other full _ ih =>
     intro s
     obtain ⟨n,read⟩ := read_named (lookup_mem look)
     refine Eq.trans ?_ (((read s _ _).trans (congrArg _ (funext ih))).trans (read s _ _).symm)
     simp only [List.mem_cons,List.not_mem_nil,or_false] at m
-    obtain rfl | rfl | rfl := m
+    obtain rfl | rfl | rfl | rfl | rfl | rfl := m
+    rotate_right 3
+    · exact read_attached (n := "soname") (d := 'h') _ raw some_ rfl other (by decide) (by decide) (none_ (by decide +kernel) some_)
+        (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) full
+    · exact read_attached (n := "auxiliary") (d := 'f') _ raw some_ rfl other (by decide) (by decide) (none_ (by decide +kernel) some_)
+        (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) full
+    · exact read_attached (n := "architecture") (d := 'A') _ raw some_ rfl other (by decide) (by decide) (none_ (by decide +kernel) some_)
+        (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) full
     · exact read_attached (n := "trace-symbol") (d := 'y') _ raw some_ rfl other (by decide) (by decide) (none_ (by decide +kernel) some_)
         (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) full
     · exact read_attached (n := "depaudit") (d := 'P') _ raw some_ rfl other (by decide) (by decide) (none_ (by decide +kernel) some_)
@@ -415,7 +483,8 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
     rw [read_machine (lookup_mem a),read_machine (lookup_mem a),ih]
   | package _ _ ih => intro s; rw [read_package,read_package,funext ih]
   | runpath row _ ih => intro s; rw [read_runpath row,read_runpath rfl,funext ih]
-  | running _ _ ih => intro s; rw [read_running,read_runpath rfl,read_runpath rfl,funext ih]
+  | plugged _ ih => intro s; rw [read_plugged,read_plugin,read_plugin,ih]
+  | running a _ _ ih => intro s; rw [read_running a,read_runpath rfl,read_runpath rfl,funext ih]
   | joined row long value _ _ ih => intro s; rw [read_pair row long value,ih]
   | dashed row more _ ih => intro s; rw [read_double row more,ih]
 
@@ -456,6 +525,11 @@ def based? (w : String) : Option (String × String) := match cut w with
 
 theorem address_some {x : String} (h : (hexadecimal x).toOption.isSome = true) : ∃ n, hexadecimal x = .ok n := by
   cases e : hexadecimal x with
+  | ok n => exact ⟨n,rfl⟩
+  | error _ => rw [e] at h; cases h
+
+theorem number_some {x : String} (h : (numeral x).toOption.isSome = true) : ∃ n, numeral x = .ok n := by
+  cases e : numeral x with
   | ok n => exact ⟨n,rfl⟩
   | error _ => rw [e] at h; cases h
 
@@ -519,7 +593,7 @@ theorem of_paired {w n x} (h : paired w = some (n,x)) : w = n ++ "=" ++ x ∧ (c
 
 /-- The option and the value in a word, if `Spelled` splits it. -/
 def parts (w : String) : Option (String × String) :=
-  match joining.find? fun n => (n ++ "=").toList.isPrefixOf w.toList with
+  if "-plugin=".toList.isPrefixOf w.toList then some ("-plugin",String.ofList (w.toList.drop 8)) else match joining.find? fun n => (n ++ "=").toList.isPrefixOf w.toList with
   | some n =>
     let x := String.ofList (w.toList.drop (n.length + 1))
     some (n,x)
@@ -527,8 +601,11 @@ def parts (w : String) : Option (String × String) :=
     | some n =>
       let x := String.ofList (w.toList.drop 2)
       if x ≠ "" ∧ clash n x = false ∧ longName (n ++ x) = none ∧ abbreviates (n ++ x) = false then
-        if n ∈ ["-y","-P","-F"] then
+        if n ∈ ["-y","-P","-F","-h","-f","-A"] then
           some ((aliases.lookup n).getD n,x)
+        else if n ∈ ["-b","-G"] then
+          let d := (aliases.lookup n).getD n
+          if CommandRequests.fine d x then some (d,x) else none
         else if n = "-z" then if (keywords.lookup x).isSome ∨ (sized x).isSome then some ("-z",x) else none
         else if n = "-R" then some ("--just-symbols",x)
         else some (n,x)
@@ -538,8 +615,8 @@ def parts (w : String) : Option (String × String) :=
 def hinted (w : String) : Bool := "-plugin-opt=".toList.isPrefixOf w.toList &&
   !"jobs=".toList.isPrefixOf (String.ofList (w.toList.drop 12)).toList
 
-/-- The word with two dashes, if it can have one. -/
-def undash (d : String) : String := if d.startsWith "--" || !d.startsWith "-" then d else match dashes.lookup d with
+/-- The spelling that the tables have. -/
+def undash (d : String) : String := if !d.startsWith "-" then d else match dashes.lookup d with
   | some w => w
   | none => match cut d with
     | (n,some x) => match dashes.lookup n with
@@ -569,18 +646,18 @@ theorem of_undash {d : String} {raw ws : List String} (more : (raw.isEmpty && (d
       · exact h
     · exact h
 
-/-- The directory in a word such as `--just-symbols=/lib`. -/
-def directory (w : String) : Option String := match cut w with
-  | ("--just-symbols",some x) => if w.toByteArray.size < 2^31 then some x else none
+/-- The option and the directory in a word such as `--just-symbols=/lib`. -/
+def directory (w : String) : Option (String × String) := match cut w with
+  | (n,some x) => if n ∈ ["--just-symbols","-just-symbols"] ∧ w.toByteArray.size < 2^31 then some (n,x) else none
   | _ => none
 
-theorem of_directory {w x : String} (h : directory w = some x) :
-    w = "--just-symbols" ++ "=" ++ x ∧ w.toByteArray.size < 2^31 := by
+theorem of_directory {w : String} {p} (h : directory w = some p) :
+    w = p.1 ++ "=" ++ p.2 ∧ p.1 ∈ ["--just-symbols","-just-symbols"] ∧ w.toByteArray.size < 2^31 := by
   unfold directory at h
   split at h
   · rename_i e
     split at h
-    · cases h; exact ⟨of_cut e,‹_›⟩
+    · rename_i f; cases h; exact ⟨of_cut e,f⟩
     · cases h
   · cases h
 
@@ -604,18 +681,24 @@ def emulated (w : String) : Option String :=
   let x := String.ofList (w.toList.drop 2)
   if "-m".toList.isPrefixOf w.toList && (targets.lookup x).isSome then some x else none
 
+/-- The level in a word such as `-O2`. -/
+def leveled (w : String) : Option String :=
+  if "-O".toList.isPrefixOf w.toList && (numeral (String.ofList (w.toList.drop 2))).toOption.isSome then some (String.ofList (w.toList.drop 2))
+  else none
+
 /-- The words of `Spelled`, if it covers the line. -/
 def spell : List String → Option (List String)
   | [] => some []
   | d::raw =>
     let w := undash d
     if raw.isEmpty && (dashes.lookup d).any (!flag ·) then none
+    else if d = "--" ∧ raw = [] then some []
     else if let some (n,v) := equals w then (spell raw).map (n::v::·)
     else if (note? w).isSome then (spell raw).map (w::·)
-    else if let some x := directory w then (spell raw).map ("--just-symbols"::x::·)
+    else if let some (_,x) := directory w then (spell raw).map ("--just-symbols"::x::·)
     else if let some x := emulated w then (spell raw).map ("-m"::x::·)
     else if isFile w || (scopes.lookup w).isSome || (sections.lookup w).isSome || (removals.lookup w).isSome ||
-        (kinds.lookup w).isSome || (settings.lookup w).isSome || w ∈ levels || hinted w ||
+        (kinds.lookup w).isSome || (settings.lookup w).isSome || (leveled w).isSome || hinted w ||
         (paired w).isSome || (based? w).isSome || (requests.lookup w).isSome || (digits? w).isSome then (spell raw).map (w::·)
     else match raw with
       | x::rest =>
@@ -640,6 +723,13 @@ theorem of_parts {w n x : String} {raw ws} (h : parts w = some (n,x)) (rest : Sp
     Spelled (w::raw) (n::x::ws) := by
   unfold parts at h
   split at h
+  · rename_i front
+    cases h
+    have e := of_prefix front
+    rw [show "-plugin=".length = 8 from rfl,show "-plugin=" = "-plugin" ++ "=" from rfl] at e
+    conv => arg 1; rw [← e]
+    exact .plugged rest
+  split at h
   · rename_i m found
     cases h
     have named := List.mem_of_find?_eq_some found
@@ -660,7 +750,7 @@ theorem of_parts {w n x : String} {raw ws} (h : parts w = some (n,x)) (rest : Sp
       have named := List.mem_of_find?_eq_some found
       have front := List.find?_some found
       have e := of_prefix front
-      have all : ∀ n ∈ glueing, n.length = 2 ∧ (n ∈ letters ∧ (operands.lookup n).isSome ∨ n ∈ ["-y","-P","-F"] ∨ n = "-z" ∨ n = "-R") := by decide +kernel
+      have all : ∀ n ∈ glueing, n.length = 2 ∧ (n ∈ letters ∧ (operands.lookup n).isSome ∨ n ∈ ["-y","-P","-F","-h","-f","-A"] ∨ n ∈ ["-b","-G"] ∨ n = "-z" ∨ n = "-R") := by decide +kernel
       obtain ⟨two,sort⟩ := all _ named
       rw [two] at e
       simp only at h
@@ -672,10 +762,19 @@ theorem of_parts {w n x : String} {raw ws} (h : parts w = some (n,x)) (rest : Sp
       split at h
       · rename_i kind
         cases h
-        have rows : ∀ n ∈ ["-y","-P","-F"], (names.lookup ((aliases.lookup n).getD n)).isSome = true := by decide +kernel
+        have rows : ∀ n ∈ ["-y","-P","-F","-h","-f","-A"], (names.lookup ((aliases.lookup n).getD n)).isSome = true := by decide +kernel
         obtain ⟨o,look⟩ := Option.isSome_iff_exists.mp (rows _ kind)
         exact .tight kind look free.1 free.2.1 free.2.2.1 free.2.2.2 rest
       rename_i no
+      split at h
+      · rename_i kind
+        split at h
+        · rename_i good
+          cases h
+          have rows : ∀ n ∈ ["-b","-G"], aliases.lookup n = some ((aliases.lookup n).getD n) ∧ (aliases.lookup n).getD n ∈ askers := by decide +kernel
+          exact .joint (rows _ kind).1 (rows _ kind).2 good free.1 free.2.1 free.2.2.1 free.2.2.2 rest
+        · cases h
+      rename_i no0
       split at h
       · rename_i is
         subst is
@@ -696,7 +795,7 @@ theorem of_parts {w n x : String} {raw ws} (h : parts w = some (n,x)) (rest : Sp
         exact .folder free.1 free.2.1 free.2.2.1 free.2.2.2 rest
       rename_i no''
       cases h
-      obtain ⟨lies,some_⟩ := sort.resolve_right fun k => k.elim no fun k => k.elim no' no''
+      obtain ⟨lies,some_⟩ := sort.resolve_right fun k => k.elim no fun k => k.elim no0 fun k => k.elim no' no''
       obtain ⟨o,look⟩ := Option.isSome_iff_exists.mp some_
       exact .short look lies free.1 free.2.1 free.2.2.1 free.2.2.2 rest
     · cases h
@@ -710,6 +809,11 @@ theorem of_spell : ∀ {raw ws : List String}, spell raw = some ws → Spelled r
     split at h
     · cases h
     rename_i more
+    split at h
+    · rename_i is
+      obtain ⟨rfl,rfl⟩ := is
+      cases h
+      exact .last
     refine of_undash (by simpa using more) ?_
     clear more
     generalize undash d = w at h ⊢
@@ -727,8 +831,8 @@ theorem of_spell : ∀ {raw ws : List String}, spell raw = some ws → Spelled r
     split at h
     · rename_i x known
       obtain ⟨ws,rest,rfl⟩ := Option.map_eq_some_iff.mp h
-      obtain ⟨rfl,size⟩ := of_directory known
-      exact .running size (of_spell rest)
+      obtain ⟨rfl,named,size⟩ := of_directory known
+      exact .running named size (of_spell rest)
     split at h
     · rename_i x known
       obtain ⟨ws,rest,rfl⟩ := Option.map_eq_some_iff.mp h
@@ -746,7 +850,7 @@ theorem of_spell : ∀ {raw ws : List String}, spell raw = some ws → Spelled r
     · rename_i one
       obtain ⟨ws,rest,rfl⟩ := Option.map_eq_some_iff.mp h
       have rest := of_spell rest
-      simp only [Bool.or_eq_true,decide_eq_true_eq] at one
+      simp only [Bool.or_eq_true] at one
       obtain ((((((((((one | one) | one) | one) | one) | one) | one) | one) | one) | one) | one) | one := one
       · exact .file one rest
       · obtain ⟨_,e⟩ := get one; exact .scope e rest
@@ -754,7 +858,18 @@ theorem of_spell : ∀ {raw ws : List String}, spell raw = some ws → Spelled r
       · obtain ⟨_,e⟩ := get one; exact .removal e rest
       · obtain ⟨_,e⟩ := get one; exact .kind e rest
       · obtain ⟨_,e⟩ := get one; exact .setting e rest
-      · exact .level one rest
+      · obtain ⟨x,e⟩ := get one
+        unfold leveled at e
+        split at e
+        · rename_i both
+          rw [Bool.and_eq_true] at both
+          have whole := of_prefix both.1
+          rw [show "-O".length = 2 from rfl] at whole
+          conv => arg 1; rw [← whole]
+          conv => arg 2; rw [← whole]
+          obtain ⟨_,read⟩ := number_some both.2
+          exact .level read rest
+        · cases e
       · unfold hinted at one
         rw [Bool.and_eq_true,Bool.not_eq_true'] at one
         rw [← of_prefix one.1]; exact .hint one.2 rest
@@ -885,12 +1000,14 @@ theorem rust_debug_spelled : ∃ words, Spelled rust_debug words := by spelled
 /-- `rustc -O` adds these after the libraries. -/
 theorem rust_release_spelled : ∃ words, Spelled (rust_debug ++ ["-O1","--strip-debug"]) words := by spelled
 
+theorem last_spelled : ∃ words, Spelled ["-bbinary","a.o","--"] words := by spelled
+
 /-- GNU ld takes these names with one dash too. -/
 theorem dashed_spelled : ∃ words, Spelled
     ["-eh-frame-hdr","-hash-style","gnu","-require-defined","main","-no-warn-mismatch","main.o","-gc-sections","-melf_x86_64",
      "-emain","-u_start","-version-script=x.map","-entry=main","--dynamic-linker=/lib/ld.so","-flto",
      "-R","/opt/lib","-F","libreal.so","-b","elf64-x86-64","--just-symbols=/usr/lib","-v","--stats","-sort-common",
-     "-package-metadata={\"type\":\"deb\"}","--sort-common=ascending","-package-metadata"] words := by spelled
+     "-package-metadata={\"type\":\"deb\"}","--sort-common=ascending","-ofoo","-hlibx.so","-G8","-O2","-package-metadata"] words := by spelled
 
 #print axioms covered
 #print axioms read_double
