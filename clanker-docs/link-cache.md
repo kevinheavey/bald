@@ -282,6 +282,11 @@ On 2026-12-24 it found these faults, now fixed:
 - An object lost a definition that only collected code asks for. A full link then loads the archive member that defines the name, and what else the
   member defines wins over a library's definition. The patch left the program on the library's.
 
+- An edit had an object ahead of an `--as-needed` library ask for one of its names. GNU ld then takes the library. The patch did not look, because
+  another edited object behind the library asked for the name already.
+
+- Of two such libraries with the name, the second one was taken before and the first one is after the edit. The patch left the calls to the second.
+
 **A difference that stays.** Where GNU ld reports an undefined reference because the archive with the definition came too early, Bald in GNU mode
 loads the member, but only for a reference that is not collected. When an edit leaves such a reference unused, a full link does not load the
 member any more. A patch keeps it. GNU ld refuses the program before the edit, so no build that works with it has this case.

@@ -60,26 +60,29 @@ pub fn unchanged(
         })
         .collect();
     let (mut before, mut now): (FxHashSet<Key>, FxHashSet<Key>) = Default::default();
-    // To GNU ld it matters which object asks, so a reference that moves to another object goes, too.
+    // To GNU ld it matters which object asks, so a reference that moves to another object goes from one and comes to the
+    // other.
     let gnu = !shelf.context.lld();
-    let mut moved: FxHashSet<Key> = FxHashSet::default();
+    let (mut left, mut joined): (FxHashSet<Key>, FxHashSet<Key>) = Default::default();
     for c in &whole {
         let asks: FxHashSet<Key> = ahead::asks(&c.object).map(key).collect();
         let placed = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == c.key));
-        let asked: Vec<Key> = match (placed, entries.get(&c.key)) {
+        let asked: FxHashSet<Key> = match (placed, entries.get(&c.key)) {
             (Some(object), _) => ahead::asked(object).map(key).collect(),
             (None, Some(entry)) => entry.meta().iter().filter(|m| strong(m)).map(|m| (m.len, m.c)).collect(),
-            (None, None) => Vec::new(),
+            (None, None) => FxHashSet::default(),
         };
         if gnu && whole.len() > 1 {
-            moved.extend(asked.iter().filter(|name| !asks.contains(name)));
+            left.extend(asked.difference(&asks));
+            joined.extend(asks.difference(&asked));
         }
         now.extend(asks);
         before.extend(asked);
     }
-    let (mut went, came): (FxHashSet<Key>, FxHashSet<Key>) =
+    let (mut went, mut came): (FxHashSet<Key>, FxHashSet<Key>) =
         (before.difference(&now).copied().collect(), now.difference(&before).copied().collect());
-    went.extend(moved);
+    went.extend(left);
+    came.extend(joined);
     if went.is_empty() && came.is_empty() {
         return Ok(());
     }
@@ -155,10 +158,16 @@ pub fn unchanged(
             }
         }
     }
-    // A reference that comes binds to a library the image names, if one
-    // defines the name: the first of them in the link's order, which is
-    // taken for a named one.
-    if comes.values().any(|definers| !definers.iter().any(|&library| named[library])) {
+    // A reference that comes binds to the first library that defines the name, which has to be one that the image names.
+    // One whose place the command line does not tell can be anywhere.
+    let first_is_named = |definers: &FxHashSet<usize>| {
+        let place = |&library: &usize| places[library];
+        let (known, others): (Vec<usize>, Vec<usize>) = definers.iter().partition(|&&library| named[library]);
+        let first = known.iter().filter_map(place).min();
+        others.is_empty()
+            || others.iter().all(|other| first.is_some_and(|first| place(other).is_some_and(|other| first < other)))
+    };
+    if !comes.values().all(first_is_named) {
         return Err("a new reference may have a link take a shared library it left out".into());
     }
     let held: FxHashSet<usize> =
