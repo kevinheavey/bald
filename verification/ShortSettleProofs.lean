@@ -193,7 +193,7 @@ theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : �
   obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   obtain ⟨r2,two,ok⟩ := bind_ok.mp ok
   cases ok
-  have request_ : SystemLink.request o = {machine := .x86, roots := SystemLink.roots o ++ o.pulled, source := none, defined := o.definitions.map (·.name), multiple := o.multiple, lld := false, form := {shared := false, pic := o.kind.pic, static := o.static}} := by
+  have request_ : SystemLink.request o = {machine := .x86, roots := SystemLink.roots o ++ o.pulled, source := none, defined := o.definitions.map (·.name), multiple := o.multiple, lld := false, form := {shared := false, pic := o.kind.pic, static := o.static}, gc := o.gc} := by
     have : (o.kind == .shared) = false := by simpa using simple.kind
     unfold SystemLink.request
     rw [simple.machine,simple.script,simple.order,this]
@@ -259,7 +259,7 @@ theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : �
     rw [Array.map_map]
     apply Array.map_congr_left
     intro g _
-    simp only [Function.comp,simple.strict.1,simple.strict.2,Bool.false_or,List.contains_nil,Bool.and_false,Bool.false_eq_true,ite_false]
+    simp only [Function.comp,simple.strict.1,simple.strict.2,Bool.false_or,List.contains_nil,Bool.and_false,Bool.false_and,Bool.false_eq_true,ite_false]
     unfold after Resolved.overwrite
     simp only [simple.script]
 
