@@ -254,12 +254,16 @@ roots = ["crate::revision_bytes", "crate::read_revision"]
 cases = "RevisionStampCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], RevisionStamp = ["revision_reads_back", "damaged_byte_is_rejected"] }
 
-[input-cache-lookup]
-roots = ["crate::belongs", "crate::names_in_bounds"]
-include = ["bald_input_cache_format::Key", "bald_input_cache_format::EntryView", "bald_input_cache_format::Checked", "bald_input_cache_format::CachedTables"]
+# Which entry of the cache a link takes for an object, and whether it takes one.
+[input-cache-store]
+roots = ["crate::lookup", "bald_input_cache_lookup::belongs", "bald_input_cache_lookup::names_in_bounds"]
+include = ["bald_input_cache_lookup::_", "bald_input_cache_format::Key", "bald_input_cache_format::EntryView", "bald_input_cache_format::Checked", "bald_input_cache_format::CachedTables", "bald_input_cache_format::Loaded", "bald_input_cache_format::_::unchecked_tables", "bald_input_cache_state::CacheRead", "bald_input_cache_state::_::loaded", "bald_input_cache_state::_::is_enabled", "bald_input_cache_state::CacheSession", "bald_input_cache_state::CacheStatus", "bald_cache_session_config::Configuration", "bald_cache_session_config::_::loaded"]
 arbitrary = true
 cases = "CacheLookupCases"
-modules = { Straight = [], CacheLookup = ["belongs_exact", "bounds_exact"] }
+modules = { Straight = [], ParseRun = [], CacheLookup = ["belongs_exact", "bounds_exact"], CacheAnswer = ["lookup_exact"] }
+
+[input-cache-store.models]
+"P.Insts.CoreOpsFunctionFnOnceTupleShared0CacheSessionOptionShared0Loaded.call_once" = "fun f x => f x"
 
 [input-cache-format]
 seconds = 510

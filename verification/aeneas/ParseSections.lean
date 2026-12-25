@@ -668,13 +668,13 @@ def Repairs (l : List Shdr) (k : Nat) (back : core.slice.iter.IterMut Shdr → c
 
 theorem repair_step {l : List Shdr} {it : core.slice.iter.IterMut Shdr} {back k y} (at_ : it.i = k)
     (seen : Repairs l k back) (cur : it.slice.val = l)
-    (h : bald_input_scan.normalize_section_alignments_loop.body it back = ok y) :
+    (h : bald_input_parse_tables.normalize.normalize_section_alignments_loop.body it back = ok y) :
     (∃ it' back', y = .cont (it',back') ∧ it'.i = k+1 ∧ k < l.length ∧ it'.slice.val = l ∧ Repairs l (k+1) back') ∨
     ∃ im, y = .done im ∧ List.Forall₂ Repaired l im.slice.val := by
   obtain ⟨sl,i⟩ := it
   dsimp only at at_ cur
   subst at_ cur
-  unfold bald_input_scan.normalize_section_alignments_loop.body core.slice.iter.IteratorIterMut.next at h
+  unfold bald_input_parse_tables.normalize.normalize_section_alignments_loop.body core.slice.iter.IteratorIterMut.next at h
   by_cases lt : i < sl.val.length
   · have lt' : i < sl.len.val := lt
     have here : sl.val[i]? = some sl[i] := List.getElem?_eq_getElem lt
@@ -723,16 +723,16 @@ theorem repair_step {l : List Shdr} {it : core.slice.iter.IterMut Shdr} {back k 
     exact (rest j).1 (by omega) _ _ (List.getElem?_eq_getElem a) (List.getElem?_eq_getElem b)
 
 omit [Calls σ] in
-theorem repaired_ok {storage} {l m : Slice Shdr} (h : bald_input_scan.normalize_section_alignments storage l = ok m) :
+theorem repaired_ok {storage} {l m : Slice Shdr} (h : bald_input_parse_tables.normalize.normalize_section_alignments storage l = ok m) :
     List.Forall₂ Repaired l.val m.val := by
-  unfold bald_input_scan.normalize_section_alignments at h
+  unfold bald_input_parse_tables.normalize.normalize_section_alignments at h
   peel h with c copy
   cases same copy
   peel h with i iter
   cases same iter
   peel h with b loop_
   cases same h
-  unfold bald_input_scan.normalize_section_alignments_loop at loop_
+  unfold bald_input_parse_tables.normalize.normalize_section_alignments_loop at loop_
   refine loop_ok
     (fun p => ∃ k, p.1.i = k ∧ Repairs l.val k p.2 ∧ p.1.slice.val = l.val)
     (fun p => l.val.length - p.1.i)

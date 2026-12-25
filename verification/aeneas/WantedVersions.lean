@@ -338,19 +338,21 @@ theorem node_belongs {table : List Std.U8} {out : versions.Definitions} (is : De
             · cases w_
 
 /-- Each number in the table of the symbols is 0 or 1, or has a record: that of a library's version or of one of the file's own. A mark for hidden versions
-is no part of the number. -/
+is no part of the number, and a number with a library's version has none: glibc would ignore it and ask for the version. -/
 theorem numbers_recorded {table own_table : List Std.U8} {dsos : Slice (bald_dynamic.SharedObject (σ := σ))} {s : symbols.Symbols (σ := σ)} {inputs : versions.RequirementInputs}
     {out : versions.Requirements} (is : Versioned table dsos s inputs out) (own : Defined script base explicit undeclared own_table s.definitions)
     {versions : List (Nat × List Nat × List Nat)} {optional : List Nat} {mine : List (Nat × List Nat)} (loaded : Loaded dsos.val s inputs table out versions optional)
     (owned : LoadedVersions.Owned mine s.definitions.records.val own_table) (solid : ∀ a, Asks dsos.val s inputs a → Solid a.2)
     (plain : ∀ text, Named script explicit undeclared text → Solid text) (ties : ∀ p ∈ explicit.entries, 0#u8 ∉ p.2.1.val) {i : Nat} {n : Std.U16} (at_ : out.symbols.val[i]? = some n) :
-    n.val % 0x8000 ≤ 1 ∨ (versions.lookup (n.val % 0x8000)).isSome ∨ (mine.lookup (n.val % 0x8000)).isSome := by
+    n.val % 0x8000 ≤ 1 ∨ n.val < 0x8000 ∧ (versions.lookup (n.val % 0x8000)).isSome ∨
+      (mine.lookup (n.val % 0x8000)).isSome := by
   have some_ : ¬SymbolVersions.Bare inputs out := fun bare => by rw [is.bare bare] at at_; cases at_
-  have library : ∀ d v, Solid v → Finds table dsos.val out.needed.val n d v → (versions.lookup (n.val % 0x8000)).isSome := by
+  have library : ∀ d v, Solid v → Finds table dsos.val out.needed.val n d v → n.val < 0x8000 ∧ (versions.lookup (n.val % 0x8000)).isSome := by
     rintro d v solid_ finds
     have found := loaded.found n d v
     obtain ⟨need,hn,q,hq,same,tells,l,at_l,name_⟩ := finds
     have small := (is.single need hn q hq).2.1
+    refine ⟨by rw [← same]; exact small,?_⟩
     rw [show n.val % 0x8000 = n.val by rw [← same]; omega,found l solid_ ⟨need,hn,q,hq,same,tells,l,at_l,name_⟩ at_l]; rfl
   have belongs : ∀ v text, Solid text → Belongs s.definitions.records.val own_table v text →
       ∀ default : Bool, n = (if default then v else v ||| 32768#u16) → (mine.lookup (n.val % 0x8000)).isSome := by

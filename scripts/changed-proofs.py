@@ -24,7 +24,8 @@ or of a derived function.
 This reads names, and no compiler, so the second list is longer than need be. It ignores comments,
 version numbers and tests. It leaves out the Kani harnesses, for which there is kani-changes.py, and
 the programs that compare finished links. One of these edits the source of some crates to watch a link.
-If such a crate changed, the last list names it, and says whether the edit still applies.
+If such a crate changed, a list names it, and says whether the edit still applies. The last list has the
+Rust programs in verification/ that name a declaration that changed, and so may no longer compile.
 """
 
 import argparse
@@ -165,6 +166,15 @@ class Shown:
                 if last in words and (owner in words if method and last in self.common else imported or method):
                     shown.add(origin)
         return shown
+
+    def programs(self, probes, files):
+        """The programs that were edited or show a change, and why."""
+        for path, crates in probes.items():
+            words = set(re.findall(r"\w+", COMMENT.sub("", path.read_text())))
+            own = {path.relative_to(ROOT).as_posix()} & files
+            if why := sorted(own) + sorted({origin for crate in crates for name, origin in self.names[crate].items()
+                                           if name.rpartition("::")[2] in words}):
+                yield path.name, why
 
     def crates(self, read):
         return sorted(set().union(*(self.found(crate, self.words[crate]) for crate in read)) - read)
@@ -313,6 +323,14 @@ def entries(script, change, known, crates):
                    closure([*entry["modules"], entry["cases"]], known))
 
 
+def probes():
+    """The Rust programs of check-proof-probes.py, with the crates that they name."""
+    spec = importlib.util.spec_from_file_location("probes", ROOT / "scripts/check-proof-probes.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    return script.programs()
+
+
 def observed(crates):
     """What the instrumented build of check-relr-proof.sh says of the crates that changed."""
     sys.path.insert(0, str(ROOT / "verification"))
@@ -374,6 +392,10 @@ def main():
         print(f"\n  scripts/check-crates-aeneas.py --format {form} --compare {rev[:10]} {args.fork} {' '.join(names)}")
     if lines := observed(change.code):
         print("\nscripts/check-relr-proof.sh --static builds edited copies of these crates:", *lines, sep="\n")
+    if broken := dict(shown.programs(probes(), change.files)):
+        print("\nThese Rust programs name something that changed. See whether they still compile:",
+              *(f"  verification/{name}: {show(why)}" for name, why in broken.items()), sep="\n")
+        print(f"\n  scripts/check-proof-probes.py {' '.join(broken)}")
 
 
 if __name__ == "__main__":

@@ -556,12 +556,28 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   translation. It exists for [a name of any length](../verification/aeneas/NameTotal.lean) and depends on nothing but its bytes and the keys of the link
   ([names_hold](../verification/aeneas/ParseIndexed.lean)). So are the section groups: [object_file_groups](../verification/aeneas/GroupTables.lean) says that
   Bald keeps the groups that the reference reads, in their order, with their members, flag and signature hash, for a file under
-  4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. If a relink cache or an archive scan supplies the rows, two things are assumed. `CacheHolds`: the cache returns
-  what the parser would compute. It knows a file by its size and by hashes of its symbols and section names, so this cannot hold
-  for two files whose hashes agree by chance. A link without a relink cache does not need this (`CacheHolds.keyless`). `Brought`: the rows that a member brings come from
-  `scan_native_symbols` in `bald-input-scan`, which got the header of a symbol table of the same file, and only flags were changed afterwards. That these rows have
-  [the length and hash of each global's name](../verification/aeneas/NativeScan.lean) is proved (`scan_supplies`), which gives `ScanHolds`. The walk over the headers
-  before it, `scan_member_impl`, and the code that hands the rows to the parser are not translated.
+  4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. A relink cache or an archive scan can supply the rows instead.
+  * For a cache, [CacheJoin](../verification/aeneas/CacheJoin.lean) proves that the rows are right (`cache_holds`): what a link records for an object is right for the
+    bytes that it read, also if it took the rows from the cache of the link before it. Two things are assumed.
+    `CacheAnswers` is about Bald's code: rows come from the record of a file with this path, size, modification time and stamp (inode and change time), with the hash keys of
+    this link. Its steps are proved one by one, but not joined. [`lookup_exact`](../verification/aeneas/CacheAnswer.lean): `lookup` gives the tables of the entry that the
+    index has for the path, and only if size, times, counts and hash agree, the names fit and the checksum of the tables does, too. A key of a file that could still change
+    gets nothing. [A cache file reads back](../verification/aeneas/CacheClaims.lean) as it was written, or is refused. Not translated is how `try_persist` gets from the
+    records of a link to the file.
+    A relink that patches an object renews the times of its entry. It compares hashes of the section headers and the string table first.
+    `OneFile` is about files and can't be proved: if all of these agree, the bytes are the same. The cache also compares a hash of the symbols and section names, but not of
+    the string table.
+    A rewrite within the clock tick of the last change would keep the times, so Bald doesn't trust a file that changed that recently (`changed_recently` in
+    bald-input-name). In trials on a file system with whole seconds, every relink after such a rewrite saw the new name; without the check, some kept the old one.
+    `OneFile` excludes two cases. Linux doesn't move the times for a write through a shared mapping whose page is already dirty: if a program holds an object mapped, a
+    link reads it, and the program then writes on, later links keep the old rows (tried). And the check uses the local clock, so on a file server whose clock is
+    behind, a rewrite with the same size within one tick of the server can go unnoticed (not tried).
+    A link without a relink cache needs neither (`CacheHolds.keyless`).
+  * For an archive scan, `Brought`: the rows that a member brings come from the scan of
+  the same bytes (`scan_member_impl` in `bald-input-scan`), and only flags were changed afterwards. The member isn't an LTO object, or the scan was asked for the
+  ordinary symbols, as for one that the plugin declined. That these rows have the length and hash of each global's name is proved (`member_supplies`), which gives
+  `ScanHolds`: [the walk over the headers](../verification/aeneas/WalkScan.lean) keeps the first symbol table of the member, and
+  [the reader](../verification/aeneas/NativeScan.lean) takes the names that the parser takes. The code that hands the rows to the parser is not translated.
 * `origin` holds by the definition of the stage. The parser returns an empty origin, and its callers store the
   rank and the order of loading that `extract` gives.
 * `complete` allows a file to be malformed. [object_accepts](../verification/aeneas/ObjectParses.lean): in GNU mode, `object_file`

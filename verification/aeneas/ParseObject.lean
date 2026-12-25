@@ -64,6 +64,13 @@ def RelocsOf (par : bald_par.Par) (storage : bald_input_storage.LinkStorage (σ 
 def Asked (options : ParseOptions (σ := σ)) (hs : Headers) (t : SymbolTables) (lookup : CacheLookup) : Prop :=
   ∃ cache key, (options.cache_key = none → key = none) ∧ lookup_cache (σ := σ) cache hs t key = ok lookup
 
+/-- What the parser gives to a relink cache, for a file with a key: the tables that it returns, with the hash for which it asked the cache. -/
+def Handed (options : ParseOptions (σ := σ)) (hs : Headers) (t : SymbolTables) (lookup : CacheLookup) (globals : Slice bald_input_facts.member.GsymMeta)
+    (record : Bool) (ct : bald_input_parse_groups.ComdatTables) : Prop :=
+  ∃ cache key lens id, record = options.cache_key.isSome ∧ usable_cache_key options t = ok key ∧
+    lookup_cache (σ := σ) cache hs t key = ok lookup ∧
+    record_tables (σ := σ) options.cache key hs t lookup ⟨globals,ct.signatures,lens⟩ = ok id
+
 theorem Asked.none {options : ParseOptions (σ := σ)} {hs t lookup} (h : Asked options hs t lookup) (keyless : options.cache_key = none) : lookup.tables = none := by
   obtain ⟨_,key,same_,run⟩ := h
   rw [same_ keyless] at run
@@ -76,6 +83,18 @@ theorem usable_keyless {options : ParseOptions (σ := σ)} {t key} (run : usable
   rw [keyless] at run
   exact (same run).symm
 
+theorem usable_same {options : ParseOptions (σ := σ)} {t key} (run : usable_cache_key options t = ok key) : key = none ∨ key = options.cache_key := by
+  unfold usable_cache_key core.option.Option.filter at run
+  cases e : options.cache_key with
+  | none => rw [e] at run; exact .inl (same run).symm
+  | some k =>
+    rw [e] at run
+    dsimp only at run
+    peel run with b _b
+    cases b <;> cases same run
+    · exact .inl rfl
+    · exact .inr rfl
+
 set_option maxHeartbeats 1000000 in
 theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {u}
     (gnu : options.lld = false) (plain : Plain (bytes d.val))
@@ -84,7 +103,7 @@ theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : S
     (h : object_file (σ := σ) par storage nm d options = ok (.Ok (some u))) :
     ∃ hs scan t, ObjectOf d hs scan t u ∧ RelocsOf par storage nm d scan t u ∧
       ∃ keys lookup o record ct, Metas keys t lookup options.prehashed_globals u.gsym_meta ∧
-        GroupsOf storage d scan t keys lookup u o record ct ∧ Asked options o.headers t lookup := by
+        GroupsOf storage d scan t keys lookup u o record ct ∧ Asked options o.headers t lookup ∧ Handed options o.headers t lookup u.gsym_meta record ct := by
   unfold object_file at h
   peel h with b _b
   skip h with _b
@@ -161,7 +180,7 @@ theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : S
     peel h with n3 _n
     peel h with n4 _n
     peel h with cb _b
-    peel h with rec _r
+    peel h with rec stored
     peel h with i3 _i
     peel h with o _o
     peel h with nn _n
@@ -174,6 +193,6 @@ theorem object_ok (layouts : Layouts σ) {par storage options} {nm : Str} {d : S
     peel h with s4 _s
     cases same h
     exact ⟨hs,scan,t,⟨headers,repaired,seen,headers.data ▸ tables,headers.data,rfl,rfl,rfl,rfl,rfl⟩,⟨p,by rw [← headers.data,← gnu]; exact relocs,rfl,rfl⟩,_,_,_,_,ct,metas_ok named,
-      ⟨⟨_,_,deref_,hash_,keys_⟩,rfl,rfl,headers.data,rfl,rfl,rfl,rfl,known,listed,rfl⟩,_,_,usable_keyless key_,found⟩
+      ⟨⟨_,_,deref_,hash_,keys_⟩,rfl,rfl,headers.data,rfl,rfl,rfl,rfl,known,listed,rfl⟩,⟨_,_,usable_keyless key_,found⟩,_,_,_,_,(by cases options.cache_key <;> rfl),key_,found,stored⟩
 
 end bald_input_parse

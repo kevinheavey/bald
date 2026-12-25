@@ -4,7 +4,7 @@ ChangedNames.lean says that a patch gives each name the meaning that a full link
 with functions and tables, and `changed_copies.py` with inline functions. Here a name is a variable, a thread-local
 variable or a function. A file defines it as strong, weak, common or an alias, refers to it strongly or weakly, or has
 nothing of it. A library and an archive can have it too. The program prints the value that each file sees, also through
-pointers and after writes.
+pointers and after writes. A file with an alias also reads its own definition by the local name, whichever definition wins.
 """
 import argparse
 from collections import Counter
@@ -30,6 +30,7 @@ class File:
     read: set = field(default_factory=set)
     written: set = field(default_factory=set)
     pointed: set = field(default_factory=set)
+    local: set = field(default_factory=set)
     padding: int = 0
 
     def defines(self, name):
@@ -73,6 +74,8 @@ def source(number, file):
             text.append(f"int (*volatile q{name})(void) = n{name};" if function else f"int *volatile q{name} = &n{name};")
             text[-1] = "static " + text[-1]
             body.append(f"  say({number}, {name}, {f'q{name}()' if function else f'*q{name}'} + 100);")
+        if "alias" in how and name in file.local:
+            body.append(f"  say({number}, {name}, {f'l{name}()' if function else f'l{name}'} + 200);")
     return "\n".join([*text, f"void run{number}(void) {{", *body, "}", ""])
 
 
@@ -106,7 +109,7 @@ class Program:
         if self.random.random() < .03:
             visibility = self.random.choice(["", "hidden", "protected"])
         file.names[name] = self.random.choice(kinds), self.random.randint(1, 99), visibility
-        for uses, chance in [(file.read, .8), (file.written, .2), (file.pointed, .25)]:
+        for uses, chance in [(file.read, .8), (file.written, .2), (file.pointed, .25), (file.local, .5)]:
             (uses.add if self.random.random() < chance else uses.discard)(name)
 
     def complete(self):

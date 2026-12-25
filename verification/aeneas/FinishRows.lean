@@ -154,7 +154,7 @@ theorem from_assigned_gives {shards offsets : Std.Usize} (c : finish_merge_dedup
         exact ⟨maps,made,(returned ran).symm⟩
       | obtain ⟨_,_,ran⟩ := bound ran
         obtain ⟨_,_,ran⟩ := bound ran
-        obtain ⟨⟨_,_⟩,_,ran⟩ := bound ran
+        obtain ⟨_,_,ran⟩ := bound ran
         obtain ⟨_,_,ran⟩ := bound ran
         simp only [core.iter.traits.iterator.Iterator.map.default,bind_ok] at ran
         obtain ⟨maps,made,ran⟩ := bound ran

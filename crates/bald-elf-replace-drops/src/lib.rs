@@ -167,13 +167,19 @@ pub fn harmless(
                     if at == u64::MAX { Some(u64::MAX) } else { loaded_at(image, at) }
                 }),
             };
-            // This copy may have lost, and stay for a local name. The image tells which one won by its address.
-            let winner = |name| image.globals(par, &FxHashSet::from_iter([name])).remove(name).flatten();
-            if symbol.binding() != STB_GLOBAL
-                && let (Some(winner), Some(address)) = (winner(name.as_slice()), place(symbol.shndx as usize))
-                && address != u64::MAX
-                && PrevailingWeak::check(address, symbol, &name, &winner).is_none()
-            {
+            // A weak definition here may have lost, and its code stay for a local name. The image tells which one won by its
+            // address. (One that the link folded is not the one here, which has a place, though its address can be the same.)
+            let folded = |name: &[u8]| image.folds.as_deref().is_some_and(|folds| folds.named(name).is_some());
+            let wins = |symbol: &Symbol, name: &[u8]| {
+                let winner = || image.globals(par, &FxHashSet::from_iter([name])).remove(name).flatten();
+                let place = || place(symbol.shndx as usize).filter(|&address| address != u64::MAX);
+                symbol.binding() == STB_GLOBAL
+                    || !folded(name)
+                        && winner().zip(place()).is_none_or(|(winner, address)| {
+                            PrevailingWeak::check(address, symbol, name, &winner).is_some()
+                        })
+            };
+            if !wins(symbol, &name) {
                 continue;
             }
             found = true;
@@ -240,7 +246,8 @@ pub fn harmless(
             let defines =
                 |symbol: &&Symbol| symbol.binding() != STB_LOCAL && sections.contains(&(symbol.shndx as usize));
             for symbol in symbols.iter().filter(|symbol| symbol.in_section()).filter(defines) {
-                gone.extend(elf.symbol_name(table, *symbol).map(<[u8]>::to_vec));
+                let name = elf.symbol_name(table, *symbol).filter(|name| wins(symbol, name));
+                gone.extend(name.map(<[u8]>::to_vec));
             }
             for &section in &sections {
                 let header = elf.sections[section];

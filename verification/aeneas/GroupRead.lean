@@ -113,15 +113,23 @@ def Named (o : Object (σ := σ)) (i : Nat) (x : Sym) (y : Shdr) : Prop :=
     ∃ k : Nat, (if x.st_shndx.val = 0xffff then (o.symbols.shndx_ext.val[i]?.map (·.val)).getD 0xffff else x.st_shndx.val) = k ∧
       o.headers.sections.val[k]? = some y
 
+/-- The hash that `m` has for symbol `i` is the one that Bald computes: of the symbol's name, or of the name of its section if it stands for one. -/
+def Known (o : Object (σ := σ)) (i : Nat) (m : GsymMeta) : Prop :=
+  ∃ x, o.symbols.symbols.val[i]? = some x ∧ x.st_name.val < o.symbols.strtab.val.length ∧
+    ((o.symbols.first_global.val ≤ i ∧ ∃ g, o.globals.val[i - o.symbols.first_global.val]? = some g ∧ g.h = m.h ∧ g.c = m.c ∧ g.len = m.len) ∨
+      (∃ y, Named o i x y ∧ Hashed o.keys o.headers.shstrtab y.sh_name m) ∨
+      ((¬∃ y, Named o i x y) ∧ Hashed o.keys o.symbols.strtab x.st_name m))
+
+omit [Calls σ] in
+theorem Known.of {o : Object (σ := σ)} {i m row} (k : Known o i m) (h : m.h = row.h) (c : m.c = row.c) (len : m.len = row.len) : Known o i row := by
+  unfold Known Hashed at k ⊢
+  rwa [h,c,len] at k
+
 omit [Calls σ] in
 /-- The name that Bald hashes for a group, or the row that it takes from the relink cache. -/
 theorem signature_from {o : Object (σ := σ)} {n i row} (h : signature o n i = ok (.Ok row)) :
     (∃ c m, o.cached = some c ∧ c.val[n.val]? = some m ∧ m.h = row.h ∧ m.c = row.c ∧ m.len = row.len) ∨
-    ∃ x, o.symbols.symbols.val[i.val]? = some x ∧ x.st_name.val < o.symbols.strtab.val.length ∧
-      ((o.symbols.first_global.val ≤ i.val ∧ ∃ m, o.globals.val[i.val - o.symbols.first_global.val]? = some m ∧
-          m.h = row.h ∧ m.c = row.c ∧ m.len = row.len) ∨
-        (∃ y, Named o i.val x y ∧ Hashed o.keys o.headers.shstrtab y.sh_name row) ∨
-        ((¬∃ y, Named o i.val x y) ∧ Hashed o.keys o.symbols.strtab x.st_name row)) := by
+    Known o i.val row := by
   unfold signature at h
   dsimp only at h
   skip h with inside
@@ -208,30 +216,15 @@ theorem signature_from {o : Object (σ := σ)} {n i row} (h : signature o n i = 
       refine .inr ⟨fun ⟨y,kind',_⟩ => ?_,hashed_ok hash⟩
       exact no (UScalar.eq_of_val_eq (by rw [kind,kind',three]))
 
-/-- If the cache has a row for group `n`, it is the one that the parser computes without the cache for this symbol. -/
+/-- If the cache has a row for group `n`, it has the hash that the parser computes without the cache for this symbol. -/
 def Cached (o : Object (σ := σ)) (n i : Std.Usize) : Prop :=
-  ∀ c m, o.cached = some c → c.val[n.val]? = some m →
-    ∃ row, signature {o with cached := none} n i = ok (.Ok row) ∧ m.h = row.h ∧ m.c = row.c ∧ m.len = row.len
+  ∀ c m, o.cached = some c → c.val[n.val]? = some m → Known o i.val m
 
 omit [Calls σ] in
 /-- The name whose hash Bald has for a group. -/
-theorem signature_ok {o : Object (σ := σ)} {n i row} (kept : Cached o n i) (h : signature o n i = ok (.Ok row)) :
-    ∃ x, o.symbols.symbols.val[i.val]? = some x ∧ x.st_name.val < o.symbols.strtab.val.length ∧
-      ((o.symbols.first_global.val ≤ i.val ∧ ∃ m, o.globals.val[i.val - o.symbols.first_global.val]? = some m ∧
-          m.h = row.h ∧ m.c = row.c ∧ m.len = row.len) ∨
-        (∃ y, Named o i.val x y ∧ Hashed o.keys o.headers.shstrtab y.sh_name row) ∨
-        ((¬∃ y, Named o i.val x y) ∧ Hashed o.keys o.symbols.strtab x.st_name row)) := by
+theorem signature_ok {o : Object (σ := σ)} {n i row} (kept : Cached o n i) (h : signature o n i = ok (.Ok row)) : Known o i.val row := by
   obtain ⟨c,m,some_,get,h1,h2,h3⟩ | found := signature_from h
-  · obtain ⟨row',run,e1,e2,e3⟩ := kept c m some_ get
-    have h1 := e1.symm.trans h1
-    have h2 := e2.symm.trans h2
-    have h3 := e3.symm.trans h3
-    obtain ⟨_,_,no,_⟩ | ⟨x,at_,inside,which⟩ := signature_from run
-    · cases no
-    refine ⟨x,at_,inside,?_⟩
-    unfold Hashed at which ⊢
-    rw [h1,h2,h3] at which
-    exact which
+  · exact (kept c m some_ get).of h1 h2 h3
   · exact found
 
 /-- What Bald keeps of a group whose words are `w`. -/

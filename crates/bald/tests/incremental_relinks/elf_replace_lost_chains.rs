@@ -403,6 +403,16 @@ fn a_definition_that_loses_stays_for_a_local_name() {
     ];
     check("-Wl,--icf=none", &["main.o", "u.o", "f.o"], &[&start, &[("main.c", &short)]], &[0]);
 
+    // The code of another file with such a copy goes. The `f` in use goes with it, for itself and not as that copy.
+    let start = [
+        ("f.c", &format!("{DECLARED}int f(int x) {{ return x + 40 + h(x); }}\n")[..]),
+        ("u.c", &user("x * 3", "local(3)")),
+        ("h.c", "int h(int x) { return strcoll(\"a\", \"a\") + 1; }\n"),
+        ("t.c", &user("x * 5", "local(3) + f(4)").replace("a(void)", "t(void)")),
+        ("main.c", &main("t()").replace("a(void)", "t(void)")),
+    ];
+    check("-Wl,--icf=none", &["f.o", "u.o", "h.o", "t.o", "main.o"], &[&start, &[("main.c", &short)]], &[0]);
+
     // `u` comes back after an edit, while the link had collected the other `f`.
     let start = [("main.c", &short[..]), PLAIN, FORTY];
     let (seven, none) = (user("7", "local(3)"), main("5"));
