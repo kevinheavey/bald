@@ -65,7 +65,7 @@ pub fn discover<'a>(
     selected: Option<&[Vec<bool>]>,
     folds: &Folds,
     export_targets: &[&[u8]],
-    DiscoveryOptions { gnu_ld, guard_cf, lld_link, mingw_names, .. }: DiscoveryOptions,
+    DiscoveryOptions { gnu_ld, guard_cf, lld_link, mingw_names, arm64ec, .. }: DiscoveryOptions,
 ) -> Discovered<'a> {
     let split = lld_link || mingw_names;
     // GNU pe.em excludes archive import trampolines if all references use
@@ -343,21 +343,29 @@ pub fn discover<'a>(
         discovered.iter_mut().flat_map(|(_, _, _, (_, long_names), _)| long_names.drain(..)).collect();
     long_names.sort_unstable();
     long_names.dedup();
-    let remapped: Vec<_> = par
-        .into_iter(discovered)
-        .enumerate()
-        .map(|(at, (_, _, mut pl, (mut contributions, _), _))| {
-            let (block, sections) = (&remaps[at / BLOCK], &blocks[at / BLOCK].objects[at % BLOCK]);
-            let remap = |out: OutputSectionId| block[sections[out.index()] as usize];
-            pl.for_each_kept(|_, placement| placement.out = remap(placement.out));
-            for (_, out, _) in &mut contributions {
-                *out = remap(*out);
-            }
-            (pl, contributions)
-        })
-        .collect();
-    let (placements, contributions): (Vec<_>, Vec<_>) = remapped.into_iter().unzip();
-    let contributions = bald_parallel_write::par_flatten(par, contributions);
+    let remap = |at: usize| {
+        let (block, sections) = (&remaps[at / BLOCK], &blocks[at / BLOCK].objects[at % BLOCK]);
+        move |out: OutputSectionId| block[sections[out.index()] as usize]
+    };
+    // Placing the sections gives each its output section with its offset. Only
+    // a script and ARM64EC's order look before.
+    if gnu_ld || arm64ec {
+        par.iter_mut(&mut discovered).enumerate().for_each(|(at, (_, _, placements, ..))| {
+            let remap = remap(at);
+            placements.for_each_kept(|_, placement| placement.out = remap(placement.out));
+        });
+    }
+    let mut starts = vec![0];
+    for (.., (contributions, _), _) in &discovered {
+        starts.push(starts[starts.len() - 1] + contributions.len());
+    }
+    let (placements, contributions): (Vec<_>, Vec<_>) =
+        discovered.into_iter().map(|(_, _, placements, (contributions, _), _)| (placements, contributions)).unzip();
+    let runs = (par.into_iter(contributions).enumerate()).map(|(at, contributions)| {
+        let remap = remap(at);
+        contributions.into_iter().map(move |(input, out, key)| (input, remap(out), key))
+    });
+    let contributions = bald_parallel_write::runs::collect(runs, |at| starts[at]);
 
     Discovered { outsecs, out_index, placements, contributions, long_names }
 }

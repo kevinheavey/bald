@@ -431,8 +431,9 @@ pub fn file_probe<'i, 'arg, 'c>(
     cache: bald_input_cache_state::CacheRecorder<'c>,
 ) -> impl Fn(&std::path::Path) -> bool + use<'i, 'arg, 'c> {
     use bald_args_common::InputKind;
+    use bald_input_probe::HashedPath;
     use rayon::iter::ParallelIterator as _;
-    let present: rustc_hash::FxHashSet<&std::path::Path> = par
+    let present: rustc_hash::FxHashSet<HashedPath<'_>> = par
         .iter(inputs)
         .filter(|_| prefetch)
         .filter_map(|input| match &input.kind {
@@ -442,8 +443,9 @@ pub fn file_probe<'i, 'arg, 'c>(
             InputKind::Lib(_) | InputKind::Framework(_) => None,
         })
         .filter(|path| bald_input_probe::plain_is_file(path))
+        .map(HashedPath::new)
         .collect();
-    move |path| present.contains(path) || bald_input_probe::is_file(cache, path)
+    move |path| present.contains(&HashedPath::new(path)) || bald_input_probe::is_file(cache, path)
 }
 
 /// The error for an input that cannot be opened. Like lld-link, name every

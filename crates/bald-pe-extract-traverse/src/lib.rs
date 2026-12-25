@@ -206,8 +206,9 @@ pub fn extract<'a>(
     let mut banned_more = false;
     // lld-link mode replays its task queue each pass: each loaded member's
     // symbols and the libraries it queues, by location.
-    let queued_by =
-        |name: &str| -> Vec<usize> { requesters.iter().filter(|(_, by)| by == name).map(|&(slot, _)| slot).collect() };
+    let mut queued: rustc_hash::FxHashMap<&str, Vec<usize>> = Default::default();
+    requesters.iter().for_each(|(slot, by)| queued.entry(by).or_default().push(*slot));
+    let queued_by = |name: &str| -> Vec<usize> { queued.get(name).cloned().unwrap_or_default() };
     let deferred_libraries: Vec<usize> = (requesters.iter())
         .filter(|(_, by)| by == "<command line>" || by == "/INFERASANLIBS")
         .map(|&(slot, _)| slot)

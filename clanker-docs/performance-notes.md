@@ -10974,6 +10974,50 @@ interleaved rounds with 1.5 s pauses, `/debug:none`, in ms:
   CPUs, and map small files instead of reading them.
 - No gain: taking a member's deferred notes without looking it up in a map.
 
+### Eleventh round: loading, names and the output (2026-12-26)
+
+Medians of interleaved rounds with 1.5 s pauses, in ms, on the build that landed:
+
+| | `/debug:none` | Mold 3.1.0 | | With a PDB | Mold 3.1.0 | |
+| --- | --- | --- | --- | --- | --- | --- |
+| Godot | 202 | 262 | 1.30x | 397 | 566 | 1.43x |
+| Debug Clang | 501 | 594 | 1.19x | 835 | 1,322 | 1.58x |
+| Chromium | 1,315 | 1,378 | 1.05x | 3,584 | 5,881 | 1.64x |
+
+Mold's times fell by up to 5% when the disk went from full to 70% full; Bald's did
+not. Chromium without a PDB now has as much memory traffic as Mold (75 GB).
+
+- **Faults of a fresh file queue for one lock.** Each page without a block takes
+  `i_data_sem` to reserve one: 27 workers spent 1.8 CPU-seconds in `osq_lock`. With
+  `fallocate` before, and `MADV_HUGEPAGE`, 459 MB take 37 ms, not 72. Mold does both.
+- **A memo behind one mutex** resolved each object's default libraries: 37 ms of
+  Chromium's link. Each worker now has its own before the shared one.
+- **Inputs are parsed as they are mapped**, with the symbol plan and the hashes of
+  names: mapping waits for `mmap_lock`, which left 20 of 28 CPUs idle.
+- The interner takes lists of names as they are, not joined: 24 MB less for each
+  million names, and 20 ms.
+- Copying 44,000 objects into a `Vec` with no room to spare moved them all again
+  when one was pushed.
+
+No gain:
+
+- Parsing members of thin archives, 84% of which Chromium takes, on idle CPUs before
+  selection asks for them. While the inputs load, both wait for `mmap_lock`; after
+  that, numbering names slows down by what selection gains.
+- Another width for loading (16 to 32) or for the rest (24 to 32): within 1%, but
+  for 16 and 32, which are 3% slower.
+- Checking thin archives for `/GL` members as they load.
+- Folding's association lists taken from the collection, not found again: 2 ms.
+
+What is left of Chromium without a PDB is spread thin: no source line causes more
+than 2% of the traffic but reading symbols and sections, and no width of the pool
+helps. Known ceilings: filling the padding of code with the copy, not before, 16 to
+20 ms (measured by leaving it out); allocating the output beside the planning, 10.
+The time that CPUs idle is a third in archive selection, which goes member by member.
+
+Definitions and contributions are now written where they stay: a list for each
+object, joined after, wrote and read 40 bytes for each of 2 million names twice (10 ms).
+
 ## Slowdowns of the audits of 23 to 25 December (4-core cloud VM, 2026-12-25)
 
 [BENCHMARKS.md](BENCHMARKS.md#before-and-after-the-audits-of-23-to-25-december-2026)

@@ -75,6 +75,24 @@ pub fn record_file_probe(
     Ok(())
 }
 
+/// A path with its hash. Hashing one goes through its components, which takes
+/// longer than all else about a set of tens of thousands: workers make these.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct HashedPath<'p>(u64, &'p Path);
+
+impl<'p> HashedPath<'p> {
+    pub fn new(path: &'p Path) -> Self {
+        use std::hash::BuildHasher as _;
+        Self(rustc_hash::FxBuildHasher.hash_one(path), path)
+    }
+}
+
+impl std::hash::Hash for HashedPath<'_> {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        state.write_u64(self.0);
+    }
+}
+
 /// Paths compared as their [`std::fs::canonicalize`] forms compare, which
 /// opens each file on Windows (tens of microseconds apiece). Two paths can
 /// share a canonical form only when their final names agree up to case, or

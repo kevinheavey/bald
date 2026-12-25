@@ -7896,6 +7896,7 @@ dependencies = [
  "bald-input-name",
  "bald-par",
  "bald-rayon",
+ "rustc-hash",
  "tempfile",
 ]
 
@@ -8213,7 +8214,7 @@ dependencies = [
 
 [[package]]
 name = "bald-jobserver"
-version = "4.1.0"
+version = "5.0.0"
 dependencies = [
  "bald-alloc-pages",
  "bald-cache-placement",
@@ -19118,7 +19119,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition-dotted"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "bald-pe-definition-types"
@@ -19967,6 +19968,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-directive-option",
  "bald-coff-types",
+ "bald-error-core",
  "bald-input-file-name",
  "bald-input-name",
  "bald-llvm-lto-types",
@@ -20218,6 +20220,7 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "memmap2",
+ "nix",
 ]
 
 [[package]]

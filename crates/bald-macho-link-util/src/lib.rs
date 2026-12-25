@@ -66,6 +66,19 @@ fn is_data_pointer(obj: &MachoObject<'_>, r: &RelocationInfo) -> bool {
     }
 }
 
+/// Whether dyld may have a pointer to fix up: most code has none, which this
+/// finds much sooner than `collect_pointers` reading each relocation.
+fn may_hold_pointers(obj: &MachoObject<'_>, relocs: &[RelocationInfo]) -> bool {
+    if obj.cputype == bald_macho_types::CPU_TYPE_ARM {
+        return !relocs.is_empty();
+    }
+    relocs.chunks(64).any(|relocs| {
+        relocs.iter().fold(false, |found, r| {
+            found | (r.r_type() == ARM64_RELOC_UNSIGNED) | (r.r_type() == ARM64_RELOC_AUTHENTICATED_POINTER)
+        })
+    })
+}
+
 /// A movw/movt pair (`ARM_RELOC_HALF`) holds an absolute address that no
 /// rebase or bind can patch, so a slidable image may only use it for an
 /// absolute value. ld64 refuses the rest.
@@ -185,7 +198,7 @@ pub fn collect_pointers(par: &bald_par::Par, input: &PointerInputs<'_>) -> Resul
             let mut weak_binds = Vec::new();
             let object_id = ObjectId::from_usize_unchecked(oi);
             for (si, sec) in obj.sections.iter().enumerate() {
-                if sec.relocs.is_empty() {
+                if !may_hold_pointers(obj, &sec.relocs) {
                     continue;
                 }
                 // A thread-local descriptor holds { thunk, key, offset }: the thunk

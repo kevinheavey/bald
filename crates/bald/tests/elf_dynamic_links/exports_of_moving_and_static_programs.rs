@@ -103,6 +103,40 @@ fn thread_locals_that_a_dropped_library_defines_too_bind_locally() {
     }
 }
 
+/// The library of the link has no `late`, but the one that is there when the program runs does. The program exports its
+/// weak reference too. With a version of the program's script the loader would look for `late@V1`, which no library has.
+#[test]
+fn weak_thread_locals_find_a_library_that_defines_them_later() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let source = r#"
+extern __attribute__((weak)) _Thread_local int late;
+_Thread_local int mine = 1;
+int value(void);
+__attribute__((naked, noreturn)) void _start(void) { __asm__("and $-16,%rsp; call go"); }
+__attribute__((noreturn, used)) void go(void) {
+    int code = value() + mine + late;
+    __asm__ volatile("syscall" : : "a"(231L), "D"((long)code));
+    __builtin_unreachable();
+}
+"#;
+    let user = compile(&t, "user", source, &["-ftls-model=initial-exec"]);
+    let shared = ["-shared", "-soname", "liblate.so"];
+    let stub = compile(&t, "stub", "int value(void) { return 0; }", &[]);
+    let definition = "int value(void) { return 7; } _Thread_local int late = 42;";
+    let definition = compile(&t, "definition", definition, &[]);
+    let library_script = format!("--version-script={}", t.write("library.ver", "LIB { global: *; };\n").display());
+    for text in ["V1 { global: *; };\n", "V1 { global: late; mine; };\n"] {
+        let script = format!("--version-script={}", t.write("program.ver", text).display());
+        for kind in ["-pie", "-no-pie"] {
+            let library = link(&t, "liblate.so", &shared, &[&stub]);
+            let program = link(&t, "program", &[kind, "--export-dynamic", &script], &[&user, &library]);
+            link(&t, "liblate.so", &[&shared[..], &[&library_script]].concat(), &[&definition]);
+            let status = Command::new(&program).env("LD_LIBRARY_PATH", t.path("")).status().unwrap();
+            assert_eq!(status.code(), Some(50), "{kind} {text}");
+        }
+    }
+}
+
 /// GNU ld 2.42 gives `moved` the section index SHN_ABS, so glibc doesn't
 /// relocate it, and writes no relocation for a data word that names it. Bald
 /// differs on purpose. A number and `ABSOLUTE()` stay absolute.
