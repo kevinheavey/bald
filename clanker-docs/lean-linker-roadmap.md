@@ -1370,7 +1370,7 @@ read [what connects them to Rust](aeneas.md#what-connects-the-proofs-to-rust) fi
 
 **Stream 86, now:** Bald scans [a whole file](aeneas.md#small-crates-from-one-catalog) whose loaded relocations the
 reference accepts without an error, and asks for no GOT slot. [What this assumes](#stream-10-rust-equivalence).
-`ScanClaim` itself is open.
+The two parts of `ScanClaim` are reduced to one fact about Bald each, `reports` and `scans` (below).
 
 For links with shared libraries it is proved [what one relocation, a section and a file note](aeneas.md#small-crates-from-one-catalog) if a library defines its symbol, and that
 the reference plans the same. State new theorems about the scan like this, with "no GOT slot" as a special case.
@@ -1399,6 +1399,16 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
   symbol with the flag `DEFERRED` (`section_deferred` in [ApplyDeferred](../verification/aeneas/ApplyDeferred.lean)), and that `global_slot`
   gives a `DeferredUndef` name of value zero this flag (`deferred` in [LinkSlotDeferred](../verification/aeneas/LinkSlotDeferred.lean), without
   the `MIXED_TLS` variant).
+- `scan_complete_of` in [ScannedRows](../verification/aeneas/ScannedRows.lean) derives `ScanClaim.complete` from `scans`: the scan refuses no link whose files
+  are `Scannable`. `Linking.scannable` proves that all files of a link are: each relocation of a loaded section has an ordinary type or belongs to a thread-local access
+  that the reference makes shorter. This is about the files as Bald reads them, not the edited copies (`prepared_served` in
+  [LinkPreparedRows](../verification/LinkPreparedRows.lean)). It leaves out links with `--wrap`, `.eh_frame`, and sections that no linker copies. For one section,
+  `heard_of_handled` and `section_slots` lead from there to the end of Bald's loop. These steps are left for `scans`:
+  - The rows of `relas_for` are those of the file. `Reads.relocations` says so for files whose packed tables `StaticRelocations.expand` accepts. The scan
+    and the stages have separate translations of `ObjectFile`, and nothing compares them.
+  - A thread-local access names a thread-local symbol, and each relocation starts inside its section. The reference checks both only for what is left after it made
+    the accesses shorter, and never looks at the symbol of a TLSDESC_CALL. Assemblers mark each symbol of such an access as thread-local, so only a malformed object differs.
+  - `.eh_frame` and the rest of `Placed` and `Closed`, as listed under [stream 10](#stream-10-rust-equivalence).
 
 **Stream 84, now:** `Merged` holds for every target (`merged_of_computed` in [MergeStage](../verification/aeneas/MergeStage.lean)),
 if Bald uses its merge functions as `Computed` says. About [the functions themselves](aeneas.md#merged-strings-and-constants) it is
@@ -2135,7 +2145,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 | 83 Order | Names of output sections, places of inputs, order of constructors | `Arranged`, without `Plan`. Conditions `overlaps`, `constructors`, `startup routines`, `section ranges` | Room for `.got`, `.plt`, `.dynamic`, `.dynsym` and the other tables |
 | 84 Merging | Everything about pools and entries | `Merged` as "the entry's bytes are at its address". `Means` asks for no more, so it needs no `Plan` | Nothing |
 | 85 Addresses | LOADs, values of symbols, the thread-local block | Any base address, more segment types, thread-local offsets in shared objects | RELRO with bound and lazy slots, `_DYNAMIC`, values of dynamic symbols |
-| 86 Scan | The class of each relocation, the walk over a section, and [which GOT word, PLT entry, copy or word for the loader](aeneas.md#small-crates-from-one-catalog) each relocation asks for, IFUNCs included, and that this is enough for [`Means`](claim-stages.md) if the tables hold it. In GNU mode [a link that uses an undefined name fails](aeneas.md#small-crates-from-one-catalog) | [refuses_of](../verification/aeneas/RefusedUses.lean) derives `ScanClaim.refuses` from `reports`. Left: `reports`, which needs the ranks and strong references of stream 81, and `complete` for whole links | Slots shared between relocations |
+| 86 Scan | The class of each relocation, the walk over a section, and [which GOT word, PLT entry, copy or word for the loader](aeneas.md#small-crates-from-one-catalog) each relocation asks for, IFUNCs included, and that this is enough for [`Means`](claim-stages.md) if the tables hold it. In GNU mode [a link that uses an undefined name fails](aeneas.md#small-crates-from-one-catalog) | [refuses_of](../verification/aeneas/RefusedUses.lean) derives `ScanClaim.refuses` from `reports`. [scan_complete_of](../verification/aeneas/ScannedRows.lean) derives `ScanClaim.complete` from `scans`. Left: `reports`, which needs the ranks and strong references of stream 81, and `scans`, which needs that the rows and symbols of the scan are those of the file | Slots shared between relocations |
 | 87 Contents | The formula and its range for a given target address | The address is that of a slot or PLT entry. Changed GOT and thread-local code | Dynamic relocations, RELR, words of the GOT, PLT code |
 | 88 Unwinding | Search table, choice of records, contents | Personality and exception table through a GOT word or relative to the code. Absolute encodings that a PIC output changes are outside the claim, since the Lean linker refuses them | The list that a static program without `--eh-frame-hdr` registers |
 | 89 Headers | ELF header, section headers, build ID | The type of the file and the list of segments | Dynamic section, strings, symbols, hash tables, version tables |
