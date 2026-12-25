@@ -187,6 +187,8 @@ bald-pe-import-selection = { version = "1.0.0", path = "crates/bald-pe-import-se
 bald-pe-image-pdb = { path = "crates/bald-pe-image-pdb", version = "1.0.0" }
 bald-pe-pdb-prepared = { path = "crates/bald-pe-pdb-prepared", version = "3.0.0" }
 bald-pe-pdb-rows = { path = "crates/bald-pe-pdb-rows", version = "3.0.0" }
+bald-previous-output = { path = "crates/bald-previous-output", version = "1.0.0" }
+bald-wasm-cache-policy = { path = "crates/bald-wasm-cache-policy", version = "1.0.0" }
 bald-zeroed = { path = "crates/bald-zeroed", version = "1.0.0" }
 bald-pe-placements = { path = "crates/bald-pe-placements", version = "1.0.0" }
 bald-pe-archive-names = { path = "crates/bald-pe-archive-names", version = "3.0.0" }

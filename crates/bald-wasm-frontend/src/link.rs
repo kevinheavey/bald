@@ -31,7 +31,11 @@ pub fn link(
     }
     let cache_paths = report_files::explicit_cache(opts).with_kind(ErrorKind::InvalidInvocation)?;
     let session = crate::relink::open(&storage, opts, argv);
-    let cache = bald_input_cache_state::CacheHandles::new(session.as_ref());
+    let kept = bald_input_cache_state::CacheHandles::new(session.as_ref()).commit();
+    let plain = bald_wasm_cache_policy::plain(opts, kept, || opts.direct_input_args(argv));
+    let session = session.as_ref().filter(|_| plain.is_none());
+    let (opts, unpatched) = (plain.as_ref().unwrap_or(opts), plain.is_some());
+    let cache = bald_input_cache_state::CacheHandles::new(session);
     let report_files = report_files::has_files(opts);
     let thin_outputs = bald_wasm_options::thin_outputs::requested(&opts.lto_adapter);
     let record_dependencies = report_files || opts.saved_lto.is_some() || thin_outputs;
@@ -167,6 +171,9 @@ pub fn link(
             !bald_relink_artifact::map::record_at_once(par, cache, generation, &opts.module.output, map)
         });
         let written = map.and_then(bald_relink_artifact::map::identity);
+        if unpatched {
+            bald_wasm_cache_policy::note_plain(kept);
+        }
         if let Some(completion) = done {
             let _ = bald_subprocess::notify_parent(completion);
         }
@@ -191,6 +198,7 @@ pub fn link(
         if let Some(reuse) = &opts.replan {
             reuse.save();
         }
+        bald_wasm_cache_policy::sweep(kept);
     });
     timer.phase("wasm-finish");
     result

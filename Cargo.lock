@@ -22710,6 +22710,17 @@ name = "bald-pressure-stall"
 version = "1.0.0"
 
 [[package]]
+name = "bald-previous-output"
+version = "1.0.0"
+dependencies = [
+ "bald-input-cache-format",
+ "bald-input-cache-io",
+ "bald-input-cache-state",
+ "bald-input-name",
+ "bald-output-renamed",
+]
+
+[[package]]
 name = "bald-priced-inputs"
 version = "4.0.0"
 dependencies = [
@@ -22987,6 +22998,7 @@ dependencies = [
  "bald-output-renamed",
  "bald-output-retain",
  "bald-par",
+ "bald-previous-output",
  "bald-relink-cost",
  "bald-relink-null",
  "bald-relink-strategy-inputs",
@@ -26870,6 +26882,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-wasm-cache-policy"
+version = "1.0.0"
+dependencies = [
+ "bald-default-cache",
+ "bald-env",
+ "bald-input-cache-state",
+ "bald-input-cache-store",
+ "bald-output-retain",
+ "bald-previous-output",
+ "bald-special-output",
+ "bald-teardown-marker",
+ "bald-wasm-options",
+]
+
+[[package]]
 name = "bald-wasm-code-relocs"
 version = "14.0.0"
 dependencies = [
@@ -27025,7 +27052,6 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
- "bald-default-cache",
  "bald-env",
  "bald-error",
  "bald-error-core",
@@ -27051,7 +27077,6 @@ dependencies = [
  "bald-relink-reuse",
  "bald-special-output",
  "bald-subprocess",
- "bald-teardown-marker",
  "bald-test-support-par",
  "bald-timing",
  "bald-toolchain-proof",
@@ -27059,6 +27084,7 @@ dependencies = [
  "bald-wasm-archive-resolve",
  "bald-wasm-args",
  "bald-wasm-binary",
+ "bald-wasm-cache-policy",
  "bald-wasm-dso",
  "bald-wasm-features",
  "bald-wasm-gc-roots",

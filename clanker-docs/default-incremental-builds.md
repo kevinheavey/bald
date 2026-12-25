@@ -63,6 +63,7 @@ that keep the size of the changed code.
 | Mach-O, `-g` or `-O2 -g` | Any size | |
 | Mach-O, `-O2`, `-dead_strip` | Same size | |
 | Wasm (wasi-sdk) C++, `-g` | None | Template and inline functions, see [Wasm relinks](wasm-relink-histories.md) |
+| Emscripten, `-g`; wasip2 programs | None | Another tool rewrites the module, or it is linked under a new name each time. No room is left |
 | Wasm (wasi-sdk) C++, `-O2` | None | Clang runs `wasm-opt` on the output if it is on `PATH` |
 
 The caches of the small programs take 0.2 to 7 MB, those of Cargo's debug binaries about as much as the binary, as
@@ -72,7 +73,7 @@ A command after the link can stop patches too. Copying the output (`install`, `c
 `touch`, a move or a deletion the next link is full. So it is after `chmod` or a new hard link to the output, and
 those builds also pay for a cache each time.
 
-Emscripten, Xcode, Buck, a Microsoft SDK and `zig cc` were not measured. `zig cc` ignores `--ld-path` with a warning.
+Emscripten is in [WebAssembly toolchains](wasm-toolchains.md#debug-builds). Xcode, Buck, a Microsoft SDK and `zig cc` were not measured. `zig cc` ignores `--ld-path` with a warning.
 
 ## The gaps, ranked
 
@@ -178,7 +179,7 @@ few times and then built again, with the cache still there:
 | The same, where the build deletes its output before each link (Automake, libtool) and was edited before | Small: what [counts as a clean build](deleted-outputs.md#what-counts-as-a-clean-build) drops the copy. Large when first measured |
 | Only the output deleted, objects kept | Large |
 
-The first link of an output leaves no room only for ELF on Unix, and MinGW with DWARF. So the README advises
+The first link of an output leaves no room only for ELF on Unix, WebAssembly, and MinGW with DWARF. So the README advises
 `--no-incremental`, which is right everywhere, for what is shipped.
 
 ## Changed with this measurement

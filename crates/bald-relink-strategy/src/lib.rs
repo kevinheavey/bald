@@ -5,8 +5,8 @@ use bald_cache_path_policy::{CachePaths, opened::Inputs as OpenedInputs};
 use bald_input_cache_format::recorded::RecordedCommand;
 use bald_input_cache_state::{CacheCommit, CacheHandles};
 use bald_input_format::InputFormat;
+use bald_previous_output::{PreviousOutput, first_mark, mark, previous_output};
 use bald_relink_cost::{Cost, ENCODED_LEN, History, work};
-use previous::{AuthoritativeOutput, PreviousOutput};
 use std::io::Read;
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -17,7 +17,6 @@ pub type Beside<'a> = Box<dyn FnOnce(&bald_par::Par) + Send + 'a>;
 
 pub mod continuation;
 use bald_relink_strategy_inputs as inputs;
-mod previous;
 #[cfg(test)]
 mod tests;
 
@@ -548,41 +547,6 @@ fn default_mingw(args: &Args<'_>, format: InputFormat) -> bool {
         && !args.pe.lld_link
         && args.pe.pdb.is_none()
         && !(args.common.strip_debug || args.common.strip_all)
-}
-
-/// Whether the output is as its last link left it: by the identity its cache
-/// recorded, or a cold link's [`first_mark`]. `None` if routing is unavailable.
-/// An output a build renamed after linking (`<name>.tmp` to `<name>`) counts
-/// as kept while the renamed file is unchanged and small enough to copy
-/// back: the patch restores a copy of it (`bald_output_renamed`).
-fn previous_output(cache: CacheCommit<'_>) -> Option<PreviousOutput> {
-    let output = cache.output_path()?;
-    let current = bald_input_cache_io::stat_path(output)
-        .map(|(_, identity)| identity)
-        .or_else(|| bald_output_renamed::previous_identity(output));
-    // A cold link disowns the cache it found: the mark it left is newer.
-    if let Some(previous) = cache.read().loaded().and_then(|loaded| AuthoritativeOutput::recorded(loaded, current)) {
-        return Some(previous);
-    }
-    let Ok(mark) = bald_input_cache_io::read_regular(&first_mark(cache.cache_path()?)) else {
-        return Some(PreviousOutput::FirstLink);
-    };
-    Some(AuthoritativeOutput::cold_mark(&mark).map_or(PreviousOutput::MovedOrChanged, |left| left.compare(current)))
-}
-
-/// The mark a cold link leaves beside its cache: the identity of the output
-/// it left, empty if a build moved it away before the mark was made. Not the
-/// output itself, which a build may link under another name and then rename
-/// (Firedancer's `-o $@.tmp && mv $@.tmp $@`).
-fn first_mark(cache: &std::path::Path) -> PathBuf {
-    bald_input_cache_io::side_file(cache, ".linked")
-}
-
-fn mark(cache: &std::path::Path, output: &std::path::Path) {
-    let bytes = bald_input_cache_io::stat_path(output).map_or_else(Vec::new, |(_, id)| {
-        [id.size, id.mtime_ns, id.inode, id.device].into_iter().flat_map(u64::to_le_bytes).collect()
-    });
-    let _ = bald_input_cache_io::write_regular(&first_mark(cache), &bytes);
 }
 
 fn fresh_history(cache: CacheCommit<'_>) -> History {
