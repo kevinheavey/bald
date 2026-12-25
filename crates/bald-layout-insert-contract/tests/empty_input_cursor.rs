@@ -40,7 +40,15 @@ fn kept_empty_inputs_advance_bounds_but_removed_labels_do_not() {
             assert_eq!(bounds.file, if keep { 0x1008 } else { 0x1003 });
             assert_eq!(bounds.image, if keep { 0x10c0 } else { 0x1088 });
             let mut values = rustc_hash::FxHashMap::default();
-            replay_assignments(&script, &outputs.secs, &order, arch, (0, 0x1008), (1, false), &mut values);
+            replay_assignments(
+                &script,
+                &outputs.secs,
+                &order,
+                arch,
+                (0, 0x1008),
+                (1, false),
+                (&Default::default(), &mut values),
+            );
             assert_eq!(values[b"_end".as_slice()], if keep { 0x10c0 } else { 0x1088 });
         }
     }

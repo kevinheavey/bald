@@ -697,6 +697,7 @@ bald-layout-ifunc-aliases = { path = "crates/bald-layout-ifunc-aliases", version
 bald-layout-import-flags = { path = "crates/bald-layout-import-flags", version = "10.0.0" }
 bald-layout-input-placement = { path = "crates/bald-layout-input-placement", version = "11.0.0" }
 bald-layout-insert-contract = { path = "crates/bald-layout-insert-contract", version = "24.0.0" }
+bald-layout-insert-order = { path = "crates/bald-layout-insert-order", version = "1.0.0" }
 bald-layout-insert-projection = { path = "crates/bald-layout-insert-projection", version = "14.0.0" }
 bald-layout-linker-names = { path = "crates/bald-layout-linker-names", version = "1.0.0" }
 bald-layout-local-value = { path = "crates/bald-layout-local-value", version = "4.0.0" }

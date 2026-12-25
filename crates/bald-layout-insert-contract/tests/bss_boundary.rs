@@ -44,7 +44,15 @@ fn before_bss_splices_precede_only_the_targets_final_bss_assignment() {
         assert_eq!(bounds.bss, expected, "{arch:?}: initial assignment");
         let mut values = rustc_hash::FxHashMap::default();
         values.insert(b"__bss_start".to_vec(), 0x1008);
-        replay_assignments(&script, &outputs.secs, &order, arch, (0, 0x1010), (1, false), &mut values);
+        replay_assignments(
+            &script,
+            &outputs.secs,
+            &order,
+            arch,
+            (0, 0x1010),
+            (1, false),
+            (&Default::default(), &mut values),
+        );
         assert_eq!(values[b"__bss_start".as_slice()], expected, "{arch:?}: replay after splice");
     }
 }
@@ -90,7 +98,15 @@ fn x86_edata_includes_orphan_sdata_but_precedes_after_data1_fragments() {
             assert_eq!(bounds.file, expected);
             let mut values = rustc_hash::FxHashMap::default();
             values.insert(b"_edata".to_vec(), expected);
-            replay_assignments(&script, &outputs.secs, &order, arch, (0, expected + 4), (1, false), &mut values);
+            replay_assignments(
+                &script,
+                &outputs.secs,
+                &order,
+                arch,
+                (0, expected + 4),
+                (1, false),
+                (&Default::default(), &mut values),
+            );
             assert_eq!(values[b"_edata".as_slice()], expected);
         }
     }
@@ -124,7 +140,15 @@ fn an_orphan_sbss_after_bss_is_inside_the_clear_range_without_moving_its_start()
         assert!(bounds.bss <= outputs.secs[sbss].addr && bounds.image >= outputs.secs[sbss].addr + 8);
         let mut values = rustc_hash::FxHashMap::default();
         values.insert(b"__bss_start".to_vec(), 0x1008);
-        replay_assignments(&script, &outputs.secs, &order, arch, (0, 0x1010), (1, false), &mut values);
+        replay_assignments(
+            &script,
+            &outputs.secs,
+            &order,
+            arch,
+            (0, 0x1010),
+            (1, false),
+            (&Default::default(), &mut values),
+        );
         assert_eq!(values[b"__bss_start".as_slice()], 0x1010, "{arch:?}");
     }
 }

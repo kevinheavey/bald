@@ -1,5 +1,5 @@
 use bald_elf_types::Arch;
-use bald_layout_insert_contract::group_order;
+use bald_layout_insert_order::group_order;
 use bald_script_decls::Insert;
 use bald_script_sections::{Command, OutputSection, Sections};
 

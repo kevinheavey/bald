@@ -10271,11 +10271,27 @@ dependencies = [
  "anyhow",
  "bald-elf-types",
  "bald-gnu-default-order",
- "bald-graph-components",
  "bald-layout-merge-types",
  "bald-layout-script-types",
  "bald-script-decls",
+ "bald-script-inserts",
  "bald-script-parse",
+ "bald-script-sections",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-layout-insert-order"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-types",
+ "bald-graph-components",
+ "bald-layout-insert-contract",
+ "bald-layout-merge-types",
+ "bald-layout-script-types",
+ "bald-script-decls",
+ "bald-script-inserts",
  "bald-script-sections",
  "rustc-hash",
 ]
@@ -10616,6 +10632,7 @@ dependencies = [
  "bald-elf-types",
  "bald-layout-insert-contract",
  "bald-layout-merge-types",
+ "bald-script-inserts",
  "bald-script-sections",
 ]
 
@@ -10633,6 +10650,7 @@ dependencies = [
  "bald-script-early",
  "bald-script-env",
  "bald-script-expr",
+ "bald-script-inserts",
  "bald-script-parse",
  "bald-script-sections",
  "bald-script-symbol-types",
@@ -10665,6 +10683,7 @@ version = "17.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-gnu-section-policy",
+ "bald-layout-insert-contract",
  "bald-layout-merge-types",
  "bald-layout-script-types",
  "bald-layout-section-init",
@@ -10693,6 +10712,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-script-claim",
+ "bald-script-inserts",
  "bald-script-linker-made",
  "bald-script-parse",
  "bald-script-sections",
@@ -10805,6 +10825,7 @@ dependencies = [
  "bald-error",
  "bald-input-types",
  "bald-layout-insert-contract",
+ "bald-layout-insert-order",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-body-index",
