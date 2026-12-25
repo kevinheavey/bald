@@ -45,14 +45,9 @@ theorem keepSymbolEq (index : Option (Slice Std.U32)) (r : Rela) :
       | none => true
       | some i => decide (i.val[r.sym.val]? ≠ some 4294967295#u32)) := by
   cases index with
-  | none =>
-    simp [keep_symbol, keep_symbol.closure.Insts.CoreOpsFunctionFnTupleU32Bool.call,
-      core.option.Option.and_then, core.option.PartialEqOption.eq]
+  | none => simp [keep_symbol]
   | some index =>
-    simp [keep_symbol, keep_symbol.closure.Insts.CoreOpsFunctionFnTupleU32Bool.call,
-      core.option.Option.and_then,
-      keep_symbol.closure.closure.Insts.CoreOpsFunctionFnOnceTupleShared4SliceU32OptionU32.call_once,
-      core.slice.Slice.get, core.option.Option.copied, lift, core.option.PartialEqOption.eq, GONE]
+    simp [keep_symbol,core.slice.Slice.get,lift,GONE,core.cmp.PartialEq.ne.trait_default,core.cmp.PartialEq.ne.default]
     cases index.val[r.sym.val]? <;> simp [show core.num.U32.MAX = 4294967295#u32 from rfl]
 
 #print axioms checkpoint

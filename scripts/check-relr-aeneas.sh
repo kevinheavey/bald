@@ -270,17 +270,21 @@ fn keep_row(r: &Rela, exports: Option<()>, plan: TrialPlan, relax: bool, thread_
     in_old: impl Fn(u64) -> bool, unbound: impl Fn(u32) -> bool, symbol: impl Fn(u32) -> Option<Sym>,
     slot: impl Fn(u64) -> bool) -> bool {
 RS
-    sed -n '/^    let unimported = /p; /^    let unread = /,/^    let kept = /p' "$src" |
+    sed -n '/^    let unimported = /p; /^    let unread = /,/^    let gone = /p' "$src" |
         sed 's/|e| e.unimported.contains(\&sym)/|_| unbound(sym)/
             s/image.tls_calls == bald_elf_replace_elf::TlsCalls::Relax/relax/
             s/kinds.thread_offset/thread_offset/
             s/symbols.get(r.sym as usize)/symbol(r.sym)/
             s/plan.thread_slots.contains(\&r.offset)/slot(r.offset)/'
-    grep -Fxq '    let mut records: Vec<Rela> = current.into_iter().filter(kept).collect();' "$src"
-    echo '    kept(r) }'
+    rows="$root/crates/bald-elf-replace-rela/src/lib.rs"
+    grep -Fxq '    let mut records = bald_elf_replace_rela::whole(current, gone, retell, &new, last, renumbered)?;' "$src"
+    grep -Fxq '    records.retain(|record| !gone(record));' "$rows"
+    echo '    !gone(r) }'
     echo 'fn keep_symbol(renumbered: Option<&[u32]>, record: &Rela) -> bool {'
-    sed -n '/^    let removed =/,/^    records.retain/p' "$src" | sed 's/bald_elf_replace_unbind::GONE/GONE/;s/records.retain(|record| \(.*\));/\1/'
-    echo '}'
+    grep -Fxq '        Some(index) => renumber(records, index),' "$rows"
+    echo '    match renumbered { None => true, Some(index) => {'
+    sed -n 's/^    records.retain(|record| \(index.get(.*\));$/\1/p' "$rows"
+    echo '} } }'
 
     tls="$root/crates/bald-elf-replace-tls/src/lib.rs"
     sed -n -E '/^pub const R_(X86_64_(DTPMOD64|DTPOFF64|TPOFF64)|AARCH64_(TLS_TPREL64|TLSDESC)|RISCV_TLS_(DTPMOD64|DTPREL64|TPREL64)):/p' "$types"
