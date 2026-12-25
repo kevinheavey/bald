@@ -13,6 +13,7 @@ about plain records and not about translated Rust, and is computed. A test runs 
 | Contents (126) | `ContentsClaim` in [ContentsStage](../verification/ContentsStage.lean) | [contents_stage.py](../verification/contents_stage.py) | Ready to prove |
 | Selection (122) | `Chosen.Claim` in [SelectionStage](../verification/SelectionStage.lean) | [selection_stage.py](../verification/selection_stage.py) | Ready to prove |
 | Unwinding (127) | `UnwindClaim` in [UnwindStage](../verification/UnwindStage.lean) | [unwind_stage.py](../verification/unwind_stage.py) | Ready to prove |
+| Stack traces (129) | `traceable` in [Means](../verification/SystemLinkMeaning.lean), through [TracesStage](../verification/TracesStage.lean) | [system_link_meaning_random.py](../verification/system_link_meaning_random.py) with random links | [Proved from the assumptions below](#stack-traces) |
 | Arguments (128) | `Settings.Claim` in [ArgumentStage](../verification/ArgumentStage.lean) | [argument_stage.py](../verification/argument_stage.py) | Ready to prove |
 
 ## The join
@@ -78,6 +79,7 @@ The claims of 122 to 127 are not proved yet. For them, the question is whether B
 | `ContentsClaim` (126) | not shown | [PltCallsWitness](../verification/aeneas/PltCallsWitness.lean) has a small ELF file for the theorem that calls through the PLT reach their functions. The other conditions have none |
 | `TablesClaim` (124) | not shown | [RowsWitness](../verification/aeneas/RowsWitness.lean) has a library for the theorems about rows of the symbol table. Hash and version tables, the order of the exports, tags, copied rows, names and the payload have none |
 | `UnwindClaim` (127) | not shown | `Listing.Tidy` is a premise that nobody has proved for Bald |
+| `traceable` (129) | not shown: a witness, but Lean's compiler evaluates Bald's functions in it | [TraceWitness](../verification/aeneas/TraceWitness.lean): an object with one function, to which Bald adds a row for its own code. All other assumptions are proved for this file of 288 bytes. That `tables`, `join`, `starts` and `write_sorted` return what it says is a test (`returned`), in both overflow modes. Each assumption about a function is that it returns, so no contract can be too strong. Needs a 64-bit target |
 
 These have the forms that went wrong before, so they come first:
 
@@ -126,6 +128,23 @@ so it needs facts from the others:
 
 Two more facts have no condition of their own. `File.open` has to succeed (`Completes.opens`): 124 owes tags and version tables in the right form, 125 segments that do not overlap and the lemma that puts the parts together,
 and 126 readable relocation tables. And the `Extends` of the last step belongs to [89](aeneas.md#headers-of-an-ordinary-elf-file), whose proof should hold for every kind of output.
+
+## Stack traces
+
+`TraceWhole.delivers` in [TraceWhole](../verification/aeneas/TraceWhole.lean) proves the only condition of the stage `traces` for `bald-sframe`: the joined table is sorted and says about each function
+that stays exactly what its object says, no two functions overlap, and further rows are only about code that no object has. It covers versions 2 and 3, and both overflow modes.
+
+It starts from two records of assumptions. `Known` has what other code does:
+
+- `took`, `all_`: `parse` calls `tables` for exactly the `.sframe` sections of the program, with the bytes, relocations and symbols that the claim sees, and knows which sections stay (`Same.stays`, from 122). `parse` runs in parallel and is not translated.
+- `valued`: the values of symbols are the addresses of the claim (125).
+- `perm`, `sorted`: the parallel sort of `write` sorts.
+- `size`, `image`, `leads`: the section has the size that `Plan::size` gives, its bytes reach the file, and a program header leads to it (125).
+- `same_*`, `more_bytes`, `proper`: Bald's functions for its own code (`add_x86_64_plt` and its relatives) only add rows, and count their bytes. No proof looks into these functions.
+- Limits: a section has at most 2^39 bytes, the table less than 2^32, which `write` checks, and addresses are below 2^63.
+
+`Functions` has what assemblers and the layout guarantee: functions with rows have a size and don't overlap, and Bald's own rows are not about code of an object. An object whose rows overlap breaks this. Bald then writes
+a table that a reader can't search, and the claim is false for the link.
 
 ## Freestanding links
 
