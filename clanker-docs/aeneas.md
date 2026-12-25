@@ -746,6 +746,8 @@ The suite replaced 379 Kani harnesses:
   [ShardWinner](../verification/aeneas/ShardWinner.lean): every global then has the definition that
   the reference linker picks ([what is assumed](link-resolve.md#connection-to-bald-and-limits)), and the name of its
   symbols (`walk_named`).
+  [SymbolWanted](../verification/aeneas/SymbolWanted.lean): it also has a strong reference if a file of the shard needs the name, that is,
+  has a symbol for it that is undefined and not weak (`symbol_needs`, and the last part of `walk_exact`).
 - [BindGroups](../verification/aeneas/BindGroups.lean): Bald's masks mark the sections that the reference drops with COMDAT
   groups that lost (`masks_exact`), for groups that are parsed as stage 79 proves (`same_groups`).
   [LinkReferenceGroupRows](../verification/LinkReferenceGroupRows.lean) says which groups the reference reads (`group_rows`).
