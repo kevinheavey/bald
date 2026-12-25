@@ -76,7 +76,8 @@ So the description needs no rule of its own for newer libraries, `LD_PRELOAD`, a
 all processes with other files, or with the files in another order.
 
 A claim about every such process would say nothing if there were none. The clause `names` prevents that: the file can only insist on a name that a library of the
-command or the file itself has, or that a shared library leaves to the program that loads it. The checker also looks at the process of the file and the command's own
+command or the file itself has, or that a shared library leaves to the program that loads it. There is one exception (`Idle`): GNU ld can keep a late call that no code uses any more, for a name
+that only a library needs. The program runs without it unless the loader looks for all names at the start. The checker also looks at the process of the file and the command's own
 libraries, and tests that everything is found there.
 
 ## In plain words

@@ -655,7 +655,7 @@ def rust_linker(main, directory, linkers, words):
 
 def wrong_by_gnu(words, reason):
     """GNU ld 2.42 makes files that go wrong in these cases, and the description refuses them."""
-    # It keeps a PLT entry that nothing uses for a function that nothing defines, so the program doesn't start.
+    # It keeps a PLT entry that nothing uses for a function that nothing defines. If the loader looks for it at the start, the program doesn't start.
     # Without a use of a late call, it can leave an empty entry where glibc only knows functions. That program doesn't start either.
     # An alias with an offset has SHN_ABS, so the loader doesn't add the load address.
     return "no reason to ask for __tls_get_addr" in reason or reason.startswith("[late] the late call of ") and reason.endswith(" of ") or \
@@ -1085,11 +1085,30 @@ def part_faults(test, d):
             assert p.returncode == 5, (linker, name, p.stdout)
             print(f"  {path.name} with {name}: runs")
     refuse(test, made, leftover, alone)
+    # Without the function, a call would go to address zero.
+    def optional(path):
+        x = Dynamic(path)
+        yield "a name that it no longer insists on", x.change((x.symbol(x.names.index("plain"))+4, bytes([0x20])))
+    refuse(test, links.make("lenient", "gcc", "-shared", "uses.o", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"]), optional, alone)
     # glibc doesn't open those.
     for linker, (path, _) in made.items():
         for name, b in leftover(path):
             (d / f"harmless.{linker}").write_bytes(b)
             assert run(d / "open", d / f"harmless.{linker}", ok=False).returncode == 1, (linker, name)
+    # The code no longer calls __tls_get_addr, but GNU ld keeps the late call. It only does harm if the loader looks for the name at the start.
+    (d / "idle-lib.c").write_text("extern __thread int away; int bounded(int c) { return c > 5 ? away : c; }\n")
+    (d / "idle.c").write_text("""int bounded(int); __thread int away = 1, six = 6;
+      __attribute__((force_align_arg_pointer)) void _start(void) { __asm__ volatile("syscall" :: "a"(231), "D"(bounded(1) + six)); __builtin_unreachable(); }\n""")
+    links.compile("idle-lib.o", "idle-lib.c", "-fPIC")
+    links.compile("idle.o", "idle.c", "-fPIC")
+    run("gcc", "-shared", "-nostdlib", "idle-lib.o", "-Wl,-soname,libidle.so,-z,lazy", "-o", "libidle.so", cwd=d)
+    idle = ["gcc", "-no-pie", "-nostdlib", "idle.o", "./libidle.so", f"-Wl,--allow-shlib-undefined,-rpath,{d}"]
+    for path, _ in links.make("idle", *idle, "-Wl,-z,lazy").values():
+        assert run(path, ok=False, env={k: v for k, v in os.environ.items() if k != "LD_BIND_NOW"}).returncode == 7, path
+    if "bfd" in test.linkers:
+        run("gcc", f"-B{d / 'bfd'}", *idle[1:], "-Wl,-z,now", "-o", "idle-now", cwd=d)
+        p = run(test.main, "--command", "idle-now", *test.words(*idle, "-Wl,-z,now"), cwd=d, ok=False)
+        assert run(d / "idle-now", ok=False).returncode == 127 and "no reason to ask for __tls_get_addr" in p.stdout, p.stdout
     print("refused by one clause alone:", ", ".join(sorted(alone)))
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 

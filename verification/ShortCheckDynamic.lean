@@ -310,6 +310,9 @@ def orders (r : Reading) : Clauses :=
 /-- The name that a library of the command has for a request. -/
 def Names.source (r : NameRow) : Option (Nat × NameRow) := t.supplied[r.version.elim r.name fun v => versioned r.name v.2]?
 
+def Names.idle (b : ByteArray) (e : Fixup) (r : NameRow) : Bool := !t.c.shared && e.kind == 7 && !eager b && r.version.isNone && (t.source r).isNone &&
+  t.libraries.any fun (_,rows) => rows.any fun q => q.place == 0 && q.bind != 0 && q.bind != 2 && q.names.contains r.name
+
 def Names.optional (n : Name) : Bool := !t.c.shared && !t.supplied.contains n && !t.own.globals.contains n && !t.strong.getD n false
 
 def requests (r : Reading) (unasked : List Name) : Clauses :=
@@ -318,8 +321,10 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
   let needed := neededNames b
   let all := t.libraries.toList.map (·.1.needed)
   let paths := if c.paths.isEmpty then none else some ([58].intercalate c.paths)
-  -- The names on which an object or the command insists, without their versions.
-  let firm : HashMap Name Unit := t.strong.fold (fun out n strong => if strong then out.insert (splitName n).1 () else out) (HashMap.ofList (c.asked.map fun n => ((splitName n).1,())))
+  -- The names on which an object or the command insists: without their versions, and as the loader has to look for them.
+  let insisted := c.asked ++ (t.strong.toList.filter (·.2)).map (·.1)
+  let firm : HashMap Name Unit := .ofList (insisted.map fun n => ((splitName n).1,()))
+  let owed : HashMap (Name × Option Version) Unit := .ofList ((insisted.filterMap (t.asked [])).map (·,()))
   [("requests.loader",test (c.shared || ((headers b).find? (·.kind == 3)).any fun h => some (text b h.offset) == c.loader && h.stored == (text b h.offset).length+1) "the loader of the program"),
    ("requests.located",test (c.shared || (headers b).all (fun h => h.kind != 6 || stored b h.address == num b 32 8) &&
       (num b 16 2 != 3 || (headers b).any (·.kind == 6))) "PT_PHDR"),
@@ -331,7 +336,7 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
         let y := r.row e.symbol
         if e.symbol == 0 || e.kind == 5 then continue
         test (if y.place != 0 then r.tables.any fun t => (t[y.name]?).any (·.contains e.symbol) else
-          y.visibility == 0 && (y.bind == 2 || firm.contains y.name && ((t.source y).isSome || c.shared && !c.settings.contains "defs" && y.version.isNone)))
+          y.visibility == 0 && (y.bind == 2 && !owed.contains (y.name,y.version) || y.bind != 2 && firm.contains y.name && ((t.source y).isSome || c.shared && !c.settings.contains "defs" && y.version.isNone || t.idle b e y)))
           s!"no reason to ask for {show_ y.name}"),
    ("requests.versions",do
       for v in versions b do if let some lib := v.library then
@@ -565,7 +570,7 @@ def alone (r : Reading) : Except String Unit := do
     seen := seen.insert (e.kind,e.symbol) ()
     let q := r.row e.symbol
     let found := (p[0]!.target (p.find 0) e).isSome
-    test (found || q.bind == 2 || t.c.shared && (t.source q).isNone) s!"no library of the command has {show_ q.name}"
+    test (found || q.bind == 2 || t.c.shared && (t.source q).isNone || t.idle r.b e q) s!"no library of the command has {show_ q.name}"
 
 /-- All of `DynamicLinks`, with the processes that this tries. -/
 def Names.clauses (r : Reading) (l : Layout) : Clauses :=
