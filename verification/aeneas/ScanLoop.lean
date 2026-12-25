@@ -267,7 +267,7 @@ theorem note_consumed_same (cx : FileCx) (closed : Closed cx) (shndx : Std.Usize
 
 /-- What a row has to satisfy: its symbol, field and type. -/
 structure Row (cx : FileCx) (text : X86Section) (rows : Relocations) (i : Std.Usize) (r : bald_elf_abi.Rela) : Prop where
-  own : (row r).code ∉ plain → ∀ n : Std.Usize, n.val = (row r).symbol → Local cx.obj n
+  own : (row r).code ∈ alone → ∀ n : Std.Usize, n.val = (row r).symbol → Local cx.obj n
   inside : (row r).offset ≤ text.bytes.val.length
   accepted : ∀ next, (∀ j : Std.Usize, j.val = i.val + 1 → Relocations.get rows j = ok next) →
     Accepted (nats text.bytes) cx.obj (row r) next

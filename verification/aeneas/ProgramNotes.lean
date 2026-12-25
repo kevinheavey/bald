@@ -610,7 +610,7 @@ theorem asked_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.
       refine ⟨a',?_,still⟩
       rcases h with h | h
       · exact ordinary x c z text a a' program home weak noted (low h)
-      · refine tls_access x own c z text a a' program home weak noted (high ?_) ⟨small.1,low_⟩ own' inside room h
+      · refine tls_access x own c z text a a' program home weak noted (high ?_) ⟨small.1,low_⟩ (fun _ => own') inside room h
         rcases h with ⟨h,_⟩ | ⟨_,_,⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩⟩ <;> rw [h] <;> decide
     | own_call y home after h =>
       refine ⟨a',tls_call x c z text a a' program home weak noted (high ?_) ⟨small.1,low_⟩ up y after inside room h,still⟩
