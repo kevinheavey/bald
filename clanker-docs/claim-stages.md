@@ -307,6 +307,10 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
   program registers are found, whatever their order (`registered_of_follows`).
 - [UnwindWritten](../verification/UnwindWritten.lean): the claim finds the record of a function where the linker put it (`written_of_copied`), if the record and its
   header are copies of those of the inputs and their references lead to the right places (`Copied`). By `fine_distance`, a field with the distance to a symbol does.
+- [UnwindLaid](../verification/UnwindLaid.lean): the records of a section, one after another up to an end mark, give all of `Lists` (`lists_of_filled`), if each function has its record,
+  the search table has their rows in order, and the startup file has its place between two of them. Copies of the inputs' records are such records (`Copied.header`, `Copied.description`).
+  A copied header gives the same encoding, although its pointer to the personality routine changes (`encoding_same`). It is assumed that no relocation of a header changes anything
+  else. The conditions on the layout hold in eleven files of Bald, from small C programs to Bald itself with 122,888 records.
 - [PltWritten](../verification/PltWritten.lean): code that jumps through a word, perhaps behind `endbr64`, is an entry of the PLT for the claim (`entry_exact`), and a word
   that the loader fills at the first call is ready if it leads to code that names its relocation and goes to the start of the PLT (`lazily_exact`). These are the forms that Bald
   writes to `.plt`, `.plt.sec` and `.iplt` on x86-64 (`PltWriter.called_exact`, `PltWriter.waits` and `IpltJump.entered`).

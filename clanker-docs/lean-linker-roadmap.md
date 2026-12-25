@@ -2337,9 +2337,9 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
 [refuses the file](compatibility.md), and so does Bald in LLD mode.
 
 **Next**
-1. `write_eh_frame` (88) with `FrameWrittenRun.written` in place of `placed_exact`. Then show that the records which `written` describes are those that `UnwindClaim` asks for
-   (`FrameListed.listed` does so for one record).
-2. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
+1. `write_eh_frame` (88) with `FrameWrittenRun.written` in place of `placed_exact`. The records that `written` describes are those that `UnwindClaim` asks for
+   (`FrameLists.laid`, `lists_of_filled`).
+2. Join with 88: the collector and the writer give `Filled`, `Header` and `Starts` (`UnwindLaid`), so that `Lists` holds.
 3. The functions in the table above, first with rewrites that cost nothing.
 4. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.
 
