@@ -95,6 +95,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   resolver's answer (`IRELATIVE`) and exports the IFUNC, so `&f` taken in two
   translation units compares unequal. Without such a reference GNU mode keeps
   GNU ld's `IRELATIVE` words and IFUNC export.
+- In an x86-64 program at a fixed address, GNU mode makes the `.iplt` stub the address of an IFUNC that code calls directly or whose
+  address it computes. All names of the IFUNC share the stub, so `&f == &alias` always holds. With GNU ld and LLD it doesn't if
+  code computes the addresses or data holds them, except in some simple cases, and LLD mode follows LLD. If a library asks for a called name, GNU ld gives
+  it another address than the program.
 - Dynamic relocations that bind an IFUNC the output defines come after the
   other symbolic ones in both modes, as in GNU ld, so a resolver never reads
   a pointer that is not relocated yet. LLD sorts them among the others.

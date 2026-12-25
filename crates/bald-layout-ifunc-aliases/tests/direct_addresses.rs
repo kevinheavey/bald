@@ -2,86 +2,58 @@ use bald_elf_types::Arch;
 use bald_got_key::GotTarget;
 use bald_input_types::{FileId, GlobalId, SymbolId};
 use bald_iplt_table::IpltTable;
-use bald_layout_ifunc_aliases::{resolver_got, retain_direct, split_direct_slots};
+use bald_layout_ifunc_aliases::{mark_stubs, resolver_got, retain_direct, share_stubs};
+use rustc_hash::FxHashSet;
 
 fn global(index: u32) -> GotTarget {
     GotTarget::global(GlobalId::from_u32(index))
 }
 
-fn valid_keys(iplt: &IpltTable) {
-    for (index, key) in iplt.keys.iter().enumerate() {
-        assert_eq!(iplt.slots[key].index(), index);
-    }
+/// The canonical names if code uses `used` directly.
+fn shared(iplt: &IpltTable, used: &[GotTarget], names: &[GotTarget]) -> FxHashSet<GotTarget> {
+    let (mut stubs, mut canonical) = (vec![false; iplt.keys.len()], FxHashSet::default());
+    mark_stubs(iplt, used, &mut stubs);
+    share_stubs(iplt, names, &stubs, &mut canonical);
+    canonical
 }
 
 #[test]
-fn directly_addressed_aliases_get_distinct_stubs_in_first_demand_order() {
-    let base = global(0);
-    let alias = global(1);
-    let unrelated = global(2);
-    let indirect = global(3);
-    for order in [[base, alias], [alias, base]] {
-        let mut iplt = IpltTable::default();
-        assert!(iplt.try_add(base));
-        assert!(iplt.try_add(unrelated));
-        let old_slot = iplt.slots[&base];
-        iplt.slots.insert(alias, old_slot);
-        iplt.slots.insert(indirect, old_slot);
-        assert!(split_direct_slots(&mut iplt, &order));
-        retain_direct(&mut iplt, order.into_iter().collect());
-        assert!(iplt.keys == [order[0], unrelated, order[1]]);
-        assert_eq!(iplt.slots[&order[0]], old_slot);
-        assert_ne!(iplt.slots[&order[0]], iplt.slots[&order[1]]);
-        assert_eq!(iplt.slots[&indirect], old_slot);
-        assert!(iplt.canonical == order.into_iter().collect());
-        assert!(!iplt.canonical.contains(&indirect));
-        valid_keys(&iplt);
-    }
-}
-
-#[test]
-fn one_direct_spelling_does_not_canonicalize_its_resolver_only_alias() {
-    let base = global(0);
+fn the_names_of_one_ifunc_share_the_stub_that_any_of_them_needs() {
+    let (base, unrelated) = (global(0), global(2));
     let alias = GotTarget::local(FileId::from_u32(0), SymbolId::from_u32(1));
-    for directly_used in [base, alias] {
+    for used in [&[base][..], &[alias], &[base, alias], &[alias, base]] {
         let mut iplt = IpltTable::default();
-        assert!(iplt.try_add(base));
+        assert!(iplt.try_add(base) && iplt.try_add(unrelated));
         iplt.slots.insert(alias, iplt.slots[&base]);
         let before = (iplt.slots.clone(), iplt.keys.clone());
-        assert!(split_direct_slots(&mut iplt, &[directly_used]));
-        retain_direct(&mut iplt, [directly_used].into_iter().collect());
-        assert!(iplt.canonical == [directly_used].into_iter().collect());
+        let direct = shared(&iplt, used, &[base, unrelated, alias]);
+        retain_direct(&mut iplt, direct);
+        assert!(iplt.canonical == [base, alias].into_iter().collect());
         assert!((iplt.slots, iplt.keys) == before);
     }
 }
 
 #[test]
-fn independent_groups_and_repeated_demands_keep_slot_keys_consistent() {
+fn ifuncs_without_a_direct_reference_keep_their_resolver_result() {
     let groups = [[global(0), global(1)], [global(2), global(3)]];
     let mut iplt = IpltTable::default();
-    for group in groups {
-        assert!(iplt.try_add(group[0]));
-        iplt.slots.insert(group[1], iplt.slots[&group[0]]);
+    for [first, second] in groups {
+        assert!(iplt.try_add(first));
+        iplt.slots.insert(second, iplt.slots[&first]);
     }
-    let direct = [groups[1][1], groups[0][1], groups[0][0], groups[0][0], groups[1][0], groups[0][1]];
-    assert!(split_direct_slots(&mut iplt, &direct));
-    retain_direct(&mut iplt, direct.into_iter().collect());
-    assert!(iplt.keys == [groups[0][1], groups[1][1], groups[0][0], groups[1][0]]);
-    assert_eq!(iplt.canonical.len(), 4);
-    valid_keys(&iplt);
+    let direct = shared(&iplt, &[groups[1][1]], groups.as_flattened());
+    assert!(direct == groups[1].into_iter().collect());
 }
 
 #[test]
 fn absent_direct_demands_preserve_facts_and_allocate_no_canonical_table() {
     let mut empty = IpltTable::default();
-    assert!(split_direct_slots(&mut empty, &[]));
     retain_direct(&mut empty, Default::default());
     assert_eq!(empty.canonical.capacity(), 0);
     let mut populated = IpltTable::default();
     assert!(populated.try_add(global(0)));
     populated.canonical.insert(global(0));
     let before = (populated.slots.clone(), populated.keys.clone(), populated.canonical.clone());
-    assert!(split_direct_slots(&mut populated, &[]));
     retain_direct(&mut populated, Default::default());
     assert!((populated.slots, populated.keys, populated.canonical) == before);
 }

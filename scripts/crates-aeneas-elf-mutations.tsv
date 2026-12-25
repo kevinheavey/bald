@@ -748,7 +748,7 @@ HeaderSized	layout-bin-merge-dedup	layout-bin-merge-names:src/lib.rs	let (size, 
 GotRepeats	layout-ifunc-aliases	got-types:src/lib.rs	self.size += entry.size(self.word);	self.size += self.word;	some ([0, 8, 24], 32)	some ([0, 8, 16], 24)	GotAdds	add_exact
 GotThreads	layout-ifunc-aliases	got-types:src/local.rs	Self::ThreadOffsets(values) => values.get(global.index()),	Self::ThreadOffsets(values) => values.get(global.index() / 2),	some (some 8)	some (some 0)	GotLookup	get_exact
 GotStreamed	layout-ifunc-aliases	got-types:src/lib.rs	self.entries.push((entry, self.size));	self.entries.push((entry, self.size + 1));	some (true, [0, 8, 16], 24)	some (true, [0, 9, 17], 24)	GotStream	Holds.stream
-IfuncAliases	layout-ifunc-aliases	src/lib.rs	iplt.keys[slot.index()] = owner;	iplt.keys[slot.index()] = target;	some (true, [1, 3, 2], [some 0, some 2, some 1])	some (true, [2, 3, 2], [some 0, some 2, some 1])	IfuncSlots	split
+IfuncAliases	layout-ifunc-aliases	src/lib.rs	if stubs[iplt.slots[&target].index()] {	if !stubs[iplt.slots[&target].index()] {	some ([true, false], [2, 1])	some ([true, false], [3])	IfuncSlots	stubs_shared
 ImportsTwice	layout-import-flags	src/lib.rs	entry.into_mut().set(bit(kind))	entry.into_mut().set(1)	some ([5, 3], [10])	some ([5, 3], [3])	ImportLists	listed
 SlotKinds	layout-dyn-imports	src/lib.rs	Ok(Slot::Plt { canonical: takes_address(candidate.flags, arch) })	Ok(Slot::Plt { canonical: candidate.flags.abs_ref() })	[some 2, some 3, some 4, some 5]	[some 2, some 2, some 4, some 5]	ImportKinds	classified
 SlotTables	layout-dyn-imports	src/lib.rs	    if address {	    if !address {	some ([7, 9], [7])	some ([7, 9], [9])	ImportEntries	enter

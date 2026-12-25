@@ -540,8 +540,8 @@ The suite replaced 379 Kani harnesses:
     holds: one slot for each key, in the order of first use, and `get` finds it.
   - [IfuncPlaces](../verification/aeneas/IfuncPlaces.lean): `add_targets` gives each IFUNC that the files use a slot, and in GNU mode two global names have
     the same slot if their resolvers have one place. It takes the place as an assumption (`resolver_place`), since Aeneas rejects the loop over aliases.
-  - [IfuncSlots](../verification/aeneas/IfuncSlots.lean): after `split_direct_slots`, two IFUNC names whose addresses are used have two slots, each slot
-    still has a name of its own, and a name shares a slot only with names of the same IFUNC.
+  - [IfuncSlots](../verification/aeneas/IfuncSlots.lean): after `mark_stubs` and `share_stubs`, all names with one slot have the stub as their address, or none
+    has. The names that code calls or whose address it computes have it (`one_address`). This is for GNU mode in programs at a fixed address.
   - [ImportLists](../verification/aeneas/ImportLists.lean): `sparse_imports` sets the bit of a use if and only if some file notes it.
   - [ImportKinds](../verification/aeneas/ImportKinds.lean): on x86-64, the slot that `outcome` gives an import serves all of its uses (`answered`): a copy
     or a PLT entry that is the address for code that uses the address, a PLT entry for a call, and a word in the GOT for a load.

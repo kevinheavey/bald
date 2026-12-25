@@ -45,17 +45,17 @@ def GotThreads : Option (Option Nat) :=
   | _ => none
 where offset (n : Nat) : bald_got_key.GotEntry := .TpOff (.Global (global n))
 
-/-- Two names of one IFUNC whose addresses are taken, of which the second gave the slot its key. -/
-def IfuncAliases : Option (Bool × List Nat × List (Option Nat)) :=
+/-- Three names of which the first two are one IFUNC. Code uses the second. -/
+def IfuncAliases : Option (List Bool × List Nat) :=
   match (do
-    let (taken,t) ← split_direct_slots ⟨⟨[(target 1,0#u32),(target 2,0#u32),(target 3,1#u32)]⟩,.from [target 2,target 3] (by simp; scalar_tac),⟨[]⟩,⟨[]⟩⟩ (.from [target 1,target 2] (by simp; scalar_tac))
-    let slots ← [1,2,3].mapM fun n => std.collections.hash.map.HashMap.get (core.borrow.Borrow.Blanket _) bald_got_key.GotTarget.Insts.CoreCmpEq t.slots (target n)
-    ok (taken,t.keys.val.map number,slots.map row)).match with
+    let t : bald_iplt_table.IpltTable := ⟨⟨[(target 1,0#u32),(target 2,0#u32),(target 3,1#u32)]⟩,.from [target 1,target 3] (by simp; scalar_tac),⟨[]⟩,⟨[]⟩⟩
+    let stubs ← mark_stubs t (.from [target 2] (by simp; scalar_tac)) (.from [false,false] (by simp; scalar_tac))
+    let all ← share_stubs t (.from [target 1,target 2,target 3] (by simp; scalar_tac)) stubs ⟨[]⟩
+    ok (stubs.val,all.keys.map number)).match with
   | .ok r => some r
   | _ => none
 where
   target (n : Nat) : bald_got_key.GotTarget := .Global (global n)
-  row (s : Option bald_iplt_table.IpltSlotId) : Option Nat := s.map fun (s : Std.U32) => s.val
   number (t : bald_got_key.GotTarget) : Nat := match t with
     | .Global g => g.val
     | _ => 0

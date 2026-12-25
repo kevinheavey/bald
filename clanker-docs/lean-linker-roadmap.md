@@ -2021,7 +2021,8 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 - The table of the GOT has exactly the words that the files ask for, one slot for each, in order and without gaps or overlap.
 - An import has the bit of a use if and only if some file uses it so, and the slot that it gets serves all its uses. It enters the tables that its
   slot needs.
-- Each IFUNC that is used has a slot. GNU names with one resolver share it, until `split_direct_slots` separates names whose addresses are used.
+- Each IFUNC that is used has a slot. GNU names with one resolver share it. In a program at a fixed address, all of them have the stub as their
+  address, or none has.
 
 **Assumed**
 - `classify` maps `outcome` over the imports in parallel, and `collect` calls the functions above for each file in turn. Both are not translated yet.
