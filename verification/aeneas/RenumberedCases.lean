@@ -34,4 +34,27 @@ def NewVersion : Option (List Nat) :=
   | .ok v => some (v.val.flatMap fun a => a.val.map (·.val))
   | _ => none
 
+def none_ : std.collections.hash.set.HashSet Std.U16 := ⟨[]⟩
+
+/-- The version `v` of the library `b`, with the number 2. -/
+def required : imports.Requirements :=
+  let v : imports.Version := ⟨0#u32,0#u16,2#u16,1#u32,.from [118#u8] (by simp; scalar_tac)⟩
+  ⟨.from [⟨3#u32,.from [98#u8] (by simp; scalar_tac),.from [v] (by simp; scalar_tac)⟩] (by simp; scalar_tac),3#u16,false,none_⟩
+
+/-- A name that `a` and `b` define binds to the first: the image then requires the version of `a` too, by a new number. -/
+def RequiredLibrary : Option (Nat × Nat) :=
+  let libraries : Slice (Slice Std.U8 × Std.U32) :=
+    .from [(.from [97#u8] (by simp; scalar_tac),5#u32),(.from [98#u8] (by simp; scalar_tac),3#u32)] (by simp; scalar_tac)
+  match (required.require 9#usize libraries (.from [118#u8] (by simp; scalar_tac)) (alloc.vec.Vec.new _)).match with
+  | .ok (some i,after,_) => some (i.val,after.libraries.val.length)
+  | _ => none
+
+/-- A library stays with its only version. -/
+def KeptVersion : Option Nat :=
+  match (do
+    let (_,used) ← std.collections.hash.set.HashSet.insert core.cmp.EqU16 none_ 2#u16
+    required.keep used).match with
+  | .ok after => some after.libraries.val.length
+  | _ => none
+
 end RenumberedCases
