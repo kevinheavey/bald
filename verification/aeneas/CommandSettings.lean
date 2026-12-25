@@ -123,6 +123,7 @@ def taken : Named → State → String → LinkObjects.ResultOf State
   | .Map, s, x => do
     if x.isEmpty then invalid "missing file name for -Map"
     return s.finishing ({· with map := some x})
+  | .Traced, s, x => pure (s.link fun j => {j with traced := j.traced ++ [x]})
   | .Architecture, s, x => do
     unless ["elf64-x86-64","i386:x86-64","elf","default"].contains x do invalid s!"unsupported --architecture={x}"
     return s
@@ -139,7 +140,7 @@ theorem read_named {w : String} {o} (h : (w,o) ∈ names) :
   obtain ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
     ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
     ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
-    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
+    ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ := h
   · apart "rpath"
   · apart "rpath"
   · apart "rpath-link"
@@ -165,6 +166,8 @@ theorem read_named {w : String} {o} (h : (w,o) ∈ names) :
   · apart "dependency-file"
   · apart "Map"
   · apart "Map"
+  · letter "trace-symbol"
+  · apart "trace-symbol"
   · letter "architecture"
   · apart "architecture"
 
