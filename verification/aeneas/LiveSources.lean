@@ -460,7 +460,7 @@ theorem all_read {reg arc opt mode i ps xs} (ok : decodeWith reg arc opt mode = 
   obtain ⟨f,_,file,_⟩ := input_facts parsed
   exact ⟨f,file⟩
 
-/-- The local symbols of every selected file come first, no section is in two groups, and no relocation changes a table. -/
+/-- The local symbols of every selected file come first, and it is tidy. -/
 theorem selected_sorted {reg arc opt mode i ps xs} (static : Targets.Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
     {idx : Nat} {b : ByteArray} (member : (reg ++ arc)[idx]? = some b) (chosen : some idx ∈ (select i).map Object.fileSlot)
     {f : Objects.FileInfo} (read : readInfoAs 8 1 b = .ok f) : (∀ sym, sym < f.symbols.size → orderedBindings f = true) ∧

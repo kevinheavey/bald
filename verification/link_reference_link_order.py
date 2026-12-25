@@ -267,11 +267,13 @@ def check_link_order(ref, producers):
     cycle = bytearray(data)
     struct.pack_into("<I", cycle, r2+40, (r1-shoff)//64)
     data = bytes(cycle)
-    for link in [0xffff, (r1-shoff)//64, (r2-shoff)//64]:
+    # The object has no section 0xffff. The other two owners make a cycle.
+    for link, reason in [(0xffff, "a loaded section that is a table"), ((r1-shoff)//64, "unsupported allocated section"),
+                         ((r2-shoff)//64, "unsupported allocated section")]:
         broken = bytearray(data)
         struct.pack_into("<I", broken, r1+40, link)
         Path("bad-order.o").write_bytes(broken)
-        run(ref, "-o", "bad-order", "bad-order.o", failure="unsupported allocated section")
+        run(ref, "-o", "bad-order", "bad-order.o", failure=reason)
         require(not Path("bad-order").exists(), "invalid order association")
     entry = assemble("order-entry", """
         .global _start
