@@ -2630,7 +2630,7 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
     The versions that the file defines have records of their own, and exported symbols get their numbers from `.symver` or the script (`OwnVersions`). The control proof of these functions is gone.
   - The two version tables (`.gnu.version_r`, `.gnu.version_d`), and the list of tags in the dynamic section for x86-64.
   - Layout sorts the exports by bucket and moves their names, versions and rows with them.
-  - Each symbol gets the row of `.dynsym` that layout gave it (`SymbolPlaces.placed`).
+  - Each symbol gets the row of `.dynsym` that layout gave it, with its own name and version number, however threads share the table (`WrittenSymbols.written`).
   - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, common and undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
     Symbols of the linker and of scripts have the value from layout and are defined, unless a script leaves them undefined (`LinkerRows`).
     An indirect function has the address of its resolver, or is an ordinary function at its PLT entry (`IndirectRows`, `ScriptResolvers`).
@@ -2639,21 +2639,27 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   - The names of the symbols in small links, and the order of the symbols: the hash tables cover every one with an address (`SymbolNames`, `LookupNames`, `SymbolOrder`).
 - **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`, and that a loader finds every record: `SystemLinkVersionChains`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
   From the functions that choose the versions to what the reader finds under a symbol's number: `LoadedVersions`.
-- **Joined with `TablesClaim`:** its conditions "needed versions" and "defined versions" (`WantedVersions`).
+- **Joined with `TablesClaim`:** its conditions "needed versions" and "defined versions" (`WantedVersions`), and the ten about the entries of the dynamic section (`ReadTags`, `ClaimedTags`), if layout's
+  record has the strings, flags and places that the command and the other stages ask for (`Tells`).
+  "records of versions" follows from the two version tables, a record for each number, and that only a symbol with a definition has one of the file's own versions ([SystemLinkVersionChains](../verification/SystemLinkVersionChains.lean)).
+  "hash tables" follows from what `DynGnuTable` and `DynSysvTable` get from Bald's tables ([SystemLinkHashTables](../verification/SystemLinkHashTables.lean)). So each of the 19 conditions has a
+  theorem that gives it from facts about Bald's tables. Not all of these facts are proved for a whole link yet.
   For one row of `.dynsym`, what its bytes, its name and its version number must be for "exports", "copied variables" and "requests" ([SystemLinkSymbolRows](../verification/SystemLinkSymbolRows.lean)).
   Bald's rows are like this for symbols of libraries, copies and their other names, undefined, fixed and common symbols, and symbols that objects define, with the binding that Bald
   gives them, and for symbols of the linker and indirect functions (`RowConditions`).
-  If every symbol meets its condition, then the conditions about all of them hold, also "other symbols" and "rows" (`SystemLinkSymbolRows.lists_right`, `others_right`). Which symbol gets which row, name
-  and version number in one link (`SymbolPlaces`, `SymbolNames`, `SymbolVersions`) is still to be joined with this.
+  If every symbol meets its condition, then the conditions about all of them hold, also "other symbols" and "rows" (`SystemLinkSymbolRows.lists_right`, `others_right`).
+  `WrittenSymbols` says which row a symbol has, and `ClaimedSymbols.claimed` gives these conditions for a file with the rows, strings and version numbers of one link, if the row of each symbol
+  meets the condition for this symbol. `SeatedRows` shows that `RowConditions` applies to these rows. Still open: for each symbol of a link, which condition it needs, from the
+  selection (118, 119), its name (`SymbolNames`) and its version (`WantedVersions`).
 
 **Next**
-- About Bald: only a symbol that the file defines has one of the file's own versions, packed relocations come with GLIBC_ABI_DT_RELR, and symbol 0 is local. `TablesClaim` asks for these.
+- About Bald: only a symbol that the file defines has one of the file's own versions, and packed relocations come with GLIBC_ABI_DT_RELR. `TablesClaim` asks for these.
   That each version number has a record is proved (`WantedVersions.numbers_recorded`).
 - The remaining parts of `.dynsym`'s rows: LLD's aliases of indirect functions, and `st_other` for PowerPC (`local_entry`, which is translated).
 - The names in the string table: `name_symbols` and `insert_participating` are proved (`SymbolNames`, `LookupNames`), and the texts for the loader are (`LoaderNames`). In links with few symbols, names that
   share bytes stay readable (`CompactNames`). In links with many, `name_in_parallel` gives the same table (`ParallelNames`).
   LLD's order has the same symbols, each once (`RankedOrder`).
-- Join the parts with `TablesClaim`.
+- For a whole link: supply the hypotheses of `claimed`, `tags_right`, `records_right` and `tables_right` from one run of Bald's functions, and state `TablesClaim` for them.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 
 **For stream 129.** Three differences between the reference and Bald, where GNU ld 2.42 does what Bald does:
