@@ -29,11 +29,11 @@ pub struct Input<'a> {
 }
 
 pub fn stable(key: &str) -> String {
-    match key.strip_suffix(')').and_then(|head| head.split_once('(')) {
-        Some((archive, member)) => {
-            format!("{}({})", bald_input_name::stable_input_name(archive), bald_rustc_unit_name::unit_name(member))
-        }
+    let member = key.strip_suffix(')').and_then(|head| head.split_once('('));
+    match member.map(|(path, unit)| (bald_input_name::stable_input_name(path), bald_rustc_unit_name::unit_name(unit))) {
         None => bald_input_name::stable_input_name(key).into_owned(),
+        Some((std::borrow::Cow::Borrowed(_), std::borrow::Cow::Borrowed(_))) => key.to_owned(),
+        Some((archive, member)) => format!("{archive}({member})"),
     }
 }
 
