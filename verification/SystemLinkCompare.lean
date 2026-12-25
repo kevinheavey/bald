@@ -1416,7 +1416,8 @@ private def Context.whole (c : Context) : Result Unit := do
   let path := fun new => if o.runpaths.isEmpty || o.newTags != new then [] else [some (letters (":".intercalate o.runpaths))]
   require (silent || theirs 15 == path false && theirs 29 == path true) "dynamic search paths differ"
   let symbolic := fun (ts : List (Nat × Nat)) => (ts.lookup 16).isSome || (ts.lookup 30).getD 0 &&& 2 == 2
-  require (symbolic own == symbolic c.v.tags) "symbolic binding differs"
+  -- A program is the first place where a loader looks for its names, so there it changes nothing. LLD sets it anyway.
+  require (!c.x.plan.shared || symbolic own == symbolic c.v.tags) "symbolic binding differs"
   -- Only a loader binds functions.
   require (c.v.tags.isEmpty || o.now == eager c.v) "functions are bound at a different time"
   require (manners c.x.plan.shared own == manners c.x.plan.shared c.v.tags) "different loader flags"
