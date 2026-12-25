@@ -141,6 +141,15 @@ int main(void) {
   return get_thread() == 11 ? 7 : 4;
 }
 """
+# Another name for an indirect function. Both have to give the same address, and it has to run what the resolver chose.
+ALIAS = """
+static int two(void) { return 2; }
+static int (*pick(void))(void) { return two; }
+int target(void) __attribute__((ifunc("pick")));
+extern int alias(void);
+int (*volatile p)(void) = alias, (*volatile q)(void) = target;
+int main(void) { return p == q ? alias() + p() + q() : 1; }
+"""
 # Code can look up the start of the block once and count from there, which linkers replace in several ways.
 THREADS = """
 static __thread int a = 3, b = 5; static __thread int z[8]; __thread int shared_one = 9;
@@ -495,6 +504,18 @@ def part_old(test, d):
             path, _ = test.link(name, linker, "gcc", *command)
             assert run(path, ok=False).returncode == 7, path
             print(run(test.main, "--command", path, *test.words("gcc", *command), cwd=d).stdout, end="")
+    (d / "alias.c").write_text(ALIAS)
+    run("gcc", "-O1", "-c", "alias.c", cwd=d)
+    for kind in ("-static", "-static-pie"):
+        command = [kind, "-Wl,--defsym=alias=target", "alias.o"]
+        for linker in test.linkers:
+            path, _ = test.link(f"alias{kind}", linker, "gcc", *command)
+            # GNU ld gives the two names different addresses at a fixed address. LLD 23 calls the start of the section as the resolver of the second name.
+            right = linker != "lld" and (linker != "bfd" or kind != "-static")
+            assert (run(path, ok=False).returncode == 6) == right, path
+            p = run(test.main, "--command", path, *test.words("gcc", *command), cwd=d, ok=False)
+            assert (p.returncode == 0) == right, p.stdout+p.stderr
+            print(p.stdout, end="")
 
 
 def loader_faults(path):
