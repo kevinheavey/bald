@@ -12,19 +12,19 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 
 private theorem ok_inj {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
 
-/-- The walk and the names that a group defines later are the same. -/
-def Same (c d : Chosen (σ := σ)) : Prop := d.map_walk = c.map_walk ∧ d.group_shadows = c.group_shadows
+/-- The walk, the names that a group defines later and the notes about its passes are the same. -/
+def Same (c d : Chosen (σ := σ)) : Prop := d.map_walk = c.map_walk ∧ d.group_shadows = c.group_shadows ∧ d.group_passes = c.group_passes
 
 omit [Calls σ] in
-theorem Same.trans {c d e : Chosen (σ := σ)} (h : Same c d) (g : Same d e) : Same c e := ⟨g.1.trans h.1,g.2.trans h.2⟩
+theorem Same.trans {c d e : Chosen (σ := σ)} (h : Same c d) (g : Same d e) : Same c e := ⟨g.1.trans h.1,g.2.1.trans h.2.1,g.2.2.trans h.2.2⟩
 
 omit [Calls σ] in
 theorem noted {c c' : Chosen (σ := σ)} {t q i} (h : c.note_lld_pick t q i = ok c') : Same c c' := by
-  obtain ⟨_,_,_,e⟩ := PickNotes.noted_only h; rw [e]; exact ⟨rfl,rfl⟩
+  obtain ⟨_,_,_,e⟩ := PickNotes.noted_only h; rw [e]; exact ⟨rfl,rfl,rfl⟩
 
 theorem caused {M : Type} {members : core.ops.function.Fn M Std.Usize _} {c c' : Chosen (σ := σ)} {t i} {m : M} {p at_ x}
     (h : bald_resolve_extract_chosen.reasons.Chosen.extraction_cause members c t i m p at_ = ok (x,c')) : Same c c' := by
-  obtain ⟨_,e⟩ := PickNotes.caused_only h; rw [e]; exact ⟨rfl,rfl⟩
+  obtain ⟨_,e⟩ := PickNotes.caused_only h; rw [e]; exact ⟨rfl,rfl,rfl⟩
 
 private theorem redefined_keeps {c c' : Chosen (σ := σ)} {order m} (run : Chosen.note_redefined c order m = ok c') : Same c c' ∧ c'.walked = c.walked := by
   unfold Chosen.note_redefined at run
@@ -33,16 +33,16 @@ private theorem redefined_keeps {c c' : Chosen (σ := σ)} {order m} (run : Chos
   | true =>
     simp only [ite_true] at run
     obtain ⟨_,_,run⟩ := bound run
-    cases ok_inj run; exact ⟨⟨rfl,rfl⟩,rfl⟩
+    cases ok_inj run; exact ⟨⟨rfl,rfl,rfl⟩,rfl⟩
   | false =>
     simp only [Bool.false_eq_true,ite_false] at run
     obtain ⟨b,_,run⟩ := bound run
     cases b with
-    | true => cases ok_inj run; exact ⟨⟨rfl,rfl⟩,rfl⟩
+    | true => cases ok_inj run; exact ⟨⟨rfl,rfl,rfl⟩,rfl⟩
     | false =>
       simp only [Bool.false_eq_true,ite_false] at run
       obtain ⟨_,_,run⟩ := bound run
-      cases ok_inj run; exact ⟨⟨rfl,rfl⟩,rfl⟩
+      cases ok_inj run; exact ⟨⟨rfl,rfl,rfl⟩,rfl⟩
 
 theorem admits_keeps {c c' : Chosen (σ := σ)} {t : bald_resolve_lazy_table.LazyTable} {q : bald_resolve_extract_queue.QueueEntry} {i : Std.Usize} {b : Bool}
     (plain : q.upgrade_common = false) (run : Chosen.admits c t q i = ok (b,c')) : Same c c' ∧ c'.walked = c.walked := by
@@ -59,7 +59,7 @@ theorem admits_keeps {c c' : Chosen (σ := σ)} {t : bald_resolve_lazy_table.Laz
       Same c x ∧ x.walked = c.walked := by
     clear run
     cases dup with
-    | false => exact ⟨c,(ok_inj first).symm,⟨rfl,rfl⟩,rfl⟩
+    | false => exact ⟨c,(ok_inj first).symm,⟨rfl,rfl,rfl⟩,rfl⟩
     | true =>
       simp only [ite_true,Bool.false_eq_true,ite_false] at first
       replace first := bound first
@@ -67,7 +67,7 @@ theorem admits_keeps {c c' : Chosen (σ := σ)} {t : bald_resolve_lazy_table.Laz
       replace first := bound first
       obtain ⟨b7,_,first⟩ := first
       cases b7 with
-      | false => exact ⟨c,(ok_inj first).symm,⟨rfl,rfl⟩,rfl⟩
+      | false => exact ⟨c,(ok_inj first).symm,⟨rfl,rfl,rfl⟩,rfl⟩
       | true =>
         simp only [ite_true] at first
         replace first := bound first
@@ -109,17 +109,17 @@ private theorem claim_keeps {c c' : Chosen (σ := σ)} {order} {i k : Std.Usize}
   obtain ⟨⟨⟨j,cl⟩,put⟩,_,run⟩ := bound run
   obtain ⟨b,_,run⟩ := bound run
   cases b with
-  | false => cases ok_inj run; exact ⟨rfl,rfl⟩
+  | false => cases ok_inj run; exact ⟨rfl,rfl,rfl⟩
   | true =>
     simp only [ite_true] at run
     split at run
     · obtain ⟨b1,_,run⟩ := bound run
       cases b1 with
-      | true => cases ok_inj run; exact ⟨rfl,rfl⟩
+      | true => cases ok_inj run; exact ⟨rfl,rfl,rfl⟩
       | false =>
         obtain ⟨⟨_,set⟩,_,run⟩ := bound run
-        cases ok_inj run; exact ⟨rfl,rfl⟩
-    · cases ok_inj run; exact ⟨rfl,rfl⟩
+        cases ok_inj run; exact ⟨rfl,rfl,rfl⟩
+    · cases ok_inj run; exact ⟨rfl,rfl,rfl⟩
 
 omit [Calls σ] in
 private theorem record_keeps {r : Record} {c c' : Chosen (σ := σ)} {d d' : Names} {e : Name} {k : Kind}
@@ -136,14 +136,14 @@ private theorem record_keeps {r : Record} {c c' : Chosen (σ := σ)} {d d' : Nam
       exact ⟨x,(ok_inj fin).symm,claim_keeps h⟩
     | false =>
       cases twice with
-      | false => exact ⟨c,(ok_inj h4).symm,rfl,rfl⟩
+      | false => exact ⟨c,(ok_inj h4).symm,rfl,rfl,rfl⟩
       | true =>
         obtain ⟨w,_,fin⟩ := bound h4
         cases w with
         | true =>
           obtain ⟨x,h',fin⟩ := bound fin
           exact ⟨x,(ok_inj fin).symm,claim_keeps h'⟩
-        | false => exact ⟨c,(ok_inj fin).symm,rfl,rfl⟩
+        | false => exact ⟨c,(ok_inj fin).symm,rfl,rfl,rfl⟩
   obtain ⟨x,rfl,same⟩ := claims
   obtain ⟨⟨_,_⟩,_,run⟩ := bound run
   cases twice with
@@ -157,7 +157,7 @@ omit [Calls σ] in
 theorem writes_keep {r : Record} {c c' : Chosen (σ := σ)} {d d' : Names} {es : List (Name × Kind)}
     (all : Wrotes bald_resolve_extract_drain.OrderedRecord.Insts.Bald_resolve_extract_symbolsRecord0ChosenDefinitionSet r c d es c' d') : Same c c' := by
   induction all with
-  | nil => exact ⟨rfl,rfl⟩
+  | nil => exact ⟨rfl,rfl,rfl⟩
   | snoc _ step ih => exact ih.trans (record_keeps step)
 
 omit [Calls σ] in

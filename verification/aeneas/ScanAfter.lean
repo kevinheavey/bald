@@ -25,7 +25,7 @@ def Plain (c : Chosen (σ := σ)) : Prop := ScanScript.Plain c.map_walk ∧ c.gr
 /-- If one reference waits and its member is not loaded, then nothing waits after its turn. -/
 theorem after_turn {o : ScanOrder} {size : Nat → Nat} (placed : Placed o size pl) {t : Table} {s s' : State (σ := σ)} {x : Spot} {q : Entry} {j : Std.Usize}
     {v : Visit} {k : Std.U32} {i : Std.Usize} {b : Bool} (held : Held o s.scan.pending [x]) (here : s.queue.val[x.position]? = some q) (plain : q.upgrade_common = false)
-    (calm : Plain s.chosen) (target : q.target = ok j) (off : s.flags.val[j.val]? = some false) (free : ScanDrop.Allowed t s.chosen s.scan.passed v k)
+    (calm : Plain s.chosen) (target : q.target = ok j) (off : s.flags.val[j.val]? = some false)
     (run : Turn members m definitions t s v k i b s') :
     v = x.visit ∧ k = x.sweep ∧ i.val = x.position ∧ Held o s'.scan.pending [] ∧ s'.queue.val = s.queue.val ∧ Plain s'.chosen ∧
       s'.head = s.head ∧ s'.causes = s.causes ∧ s'.flags = s.flags := by
@@ -42,13 +42,16 @@ theorem after_turn {o : ScanOrder} {size : Nat → Nat} (placed : Placed o size 
     subst none_
     exact ⟨by simpa using this,rfl⟩
   obtain ⟨rfl,rfl⟩ := one
-  obtain ⟨same,kept,walk,z,target',which⟩ := ScanDrop.turn_plain members (q := q) (by rw [e1,at_]; exact here) plain (scan := { s.scan with pending := u }) free calm.1 has
-  cases ok_inj (target.symm.trans target')
-  rcases which with ⟨on,_⟩ | ⟨_,pending,_⟩
-  · rw [off] at on; cases on
-  · refine ⟨rfl,rfl,at_,by rw [pending]; exact left_,by rw [e2,same,e1],⟨walk,?_⟩,h1,h2,h3⟩
-    obtain ⟨_,_,_,keep⟩ := kept
-    exact (congrArg (fun c : Chosen (σ := σ) => c.group_shadows.entries) keep).trans calm.2
+  obtain ⟨same,kept,walk,what⟩ := ScanDrop.turn_plain members (q := q) (by rw [e1,at_]; exact here) plain (scan := { s.scan with pending := u }) calm.1 has
+  have pending : s'.scan.pending = u := by
+    rcases what with ⟨_,_,pending,_⟩ | ⟨z,target',⟨on,_⟩ | ⟨_,pending,_⟩⟩
+    · exact pending
+    · cases ok_inj (target.symm.trans target')
+      rw [off] at on; cases on
+    · exact pending
+  refine ⟨rfl,rfl,at_,by rw [pending]; exact left_,by rw [e2,same,e1],⟨walk,?_⟩,h1,h2,h3⟩
+  obtain ⟨_,_,_,keep⟩ := kept
+  exact (congrArg (fun c : Chosen (σ := σ) => c.group_shadows.entries) keep).trans calm.2
 
 /-- After member `j` is loaded, its open references are behind the others in the queue, and wait. -/
 theorem after_load (w : Inputs members lists m raise a us place) {t later : Table} {live : List Object} {o : Object}
@@ -73,20 +76,20 @@ theorem after_load (w : Inputs members lists m raise a us place) {t later : Tabl
   subst eafter
   obtain ⟨es,wrote,wrotes⟩ := raises_exact raise_
   have track : ScanKeeps.Same s1.chosen recorded :=
-    ((((ScanKeeps.admits_keeps kind admits).1.trans (d := { admitted with triggers := marks }) ⟨rfl,rfl⟩).trans (ScanKeeps.noted note0)).trans (ScanKeeps.caused cause_)).trans (ScanKeeps.writes_keep wrotes)
+    ((((ScanKeeps.admits_keeps kind admits).1.trans (d := { admitted with triggers := marks }) ⟨rfl,rfl,rfl⟩).trans (ScanKeeps.noted note0)).trans (ScanKeeps.caused cause_)).trans (ScanKeeps.writes_keep wrotes)
   obtain ⟨_,_,hg,hw,pend,_⟩ := noted_keeps (by change ScanScript.Plain recorded.map_walk; rw [track.1]; exact calm.1) note
   obtain ⟨row',hr,reads⟩ := w.rows _ _ at_j
   cases Option.some.inj (ok_inj (hr.symm.trans symbols))
   have at' := w.raises _ _ _ flags' _ _ _ _ at_ at_j symbols (raised _ symbols) takes.flag
   obtain ⟨entries',causes1,new,e,all,adds⟩ := rows_exact names rows (own := fun _ => none) given (reads _ hl _ vals)
-    (fun _ _ _ _ => PickNotes.unshadowed (track.2 ▸ calm.2)) (fun _ _ _ _ _ _ _ h => by cases h) run_
+    (fun _ _ _ _ => PickNotes.unshadowed (track.2.1 ▸ calm.2)) (fun _ _ _ _ _ _ _ h => by cases h) run_
   cases e
   obtain ⟨timed,each,eq3,queued⟩ := ScanWait.waits_exact (σ := σ) members m v k j moves
   have tail : q2.val.drop s1.head.val = new.map Slot.entry := by rw [e2,all,full]; simp
   have front : q2.val.take s1.head.val = s1.queue.val := by rw [e2,all,full]; simp
   rw [tail,List.forall₂_map_left_iff,at'.order] at each
   subst h4
-  refine ⟨new,timed,at',⟨by rw [chosen_]; exact hw,by rw [chosen_,hg]; exact track.2 ▸ calm.2⟩,adds,each,by rw [e3,eq3,front],by rw [← pend]; exact queued⟩
+  refine ⟨new,timed,at',⟨by rw [chosen_]; exact hw,by rw [chosen_,hg]; exact track.2.1 ▸ calm.2⟩,adds,each,by rw [e3,eq3,front],by rw [← pend]; exact queued⟩
 #print axioms after_turn
 #print axioms after_load
 end ScanAfter

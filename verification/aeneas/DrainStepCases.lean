@@ -339,6 +339,22 @@ def Script : Option (Bool × Bool) :=
   | .ok r => some r
   | _ => none
 
+/-- `GroupPasses` skips every visit here. -/
+@[instance_reducible] def skipping : Calls Unit := by constructor <;> intros <;> first | exact ok (false,()) | exact ok none | exact ok () | exact ok false | exact ok ⟨0#u32⟩ | exact fail .undef
+
+/-- Whether the one reference has its turn in a visit that `GroupPasses` skips. -/
+def Skipped : Option Bool :=
+  letI := skipping
+  let members : core.ops.function.Fn Unit Std.Usize (Option (Slice bald_input_facts.member.LazySym × Slice bald_input_facts.member.GsymMeta × Slice (Option bald_resolve_lazy_table.EntryRef))) :=
+    ⟨⟨⟨fun _ _ => ok none⟩,fun f _ => ok (none,f)⟩,fun _ _ => ok none⟩
+  match (do
+    let w ← Waiting.Insts.CoreDefaultDefault.default
+    bald_resolve_extract_drain.has_turn (σ := Unit) members Providers.table claims ()
+      (Slice.from [{ References.entry 4#usize false false with member := some (Providers.member 2#u32) }] (by scalar_tac),Slice.from [] (by scalar_tac),
+        Slice.from [true,false,false,false] (by scalar_tac)) (Slice.from [] (by scalar_tac)) ⟨w,(),none,⟨0#u32,0#u32,0#u32⟩,.Sparse ⟨[]⟩⟩ (⟨4#u32,0#u32,1#u32⟩,0#u32,0#usize)).match with
+  | .ok r => some r.1
+  | _ => none
+
 /-- Whether a group defines a name later, if it is known of none. -/
 def Shadow : Option Bool :=
   letI := quiet
@@ -485,5 +501,6 @@ abbrev PickLeads := Queue.Leading
 abbrev SkipNear := Queue.Near
 abbrev WitnessRound := Queue.Cause
 abbrev WitnessDrain := Queue.Cause
+abbrev TurnSkipped := Queue.Skipped
 
 end DrainStepCases

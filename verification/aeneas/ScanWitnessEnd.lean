@@ -69,10 +69,8 @@ theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members nam
     · rw [hard_other] at md; cases md
     · rw [hard_giver] at md; cases md
   open_ := by
-    rintro t s w v k i (⟨rfl, rfl⟩ | ⟨no, _⟩) pop
-    · intro k c' passed b g key over allow
-      exact (Prod.mk.inj (AppendRows.ok_inj (show ok (true, ()) = ok (b, g) from allow))).1.symm
-    · exact (empty_pop no pop).elim
+    rintro t s live w v k i _ _ _ ⟨k, c', passed, g, _, _, allow⟩
+    exact Bool.noConfusion (Prod.mk.inj (AppendRows.ok_inj (show ok (true, ()) = ok (false, g) from allow))).1
   step := by
     rintro t s t' s' (⟨rfl, rfl⟩ | ⟨no, _⟩) round
     · refine .inr ?_
@@ -105,14 +103,14 @@ theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members nam
         subst eafter
         obtain ⟨es', wrote, wrotes⟩ := raises_exact raise_
         have track : ScanKeeps.Same turned recorded :=
-          (((ScanKeeps.Same.trans (c := turned) (d := { turned with triggers := marks }) ⟨rfl, rfl⟩ (ScanKeeps.noted note0))).trans (ScanKeeps.caused cause_)).trans (ScanKeeps.writes_keep wrotes)
+          (((ScanKeeps.Same.trans (c := turned) (d := { turned with triggers := marks }) ⟨rfl, rfl, rfl⟩ (ScanKeeps.noted note0))).trans (ScanKeeps.caused cause_)).trans (ScanKeeps.writes_keep wrotes)
         have plain : ScanScript.Plain recorded.map_walk := by rw [track.1]; exact plain_walk
         obtain ⟨_, _, _, _, pend, _⟩ := noted_keeps (by exact plain) note
         obtain ⟨r2, hr, reads⟩ := inputs.rows _ _ at_j
         cases Option.some.inj (AppendRows.ok_inj (hr.symm.trans symbols))
         have at' := inputs.raises _ _ _ flags' _ _ _ _ starts_at at_j symbols (raised _ symbols) (by rw [← ef]; exact takes.flag)
         obtain ⟨entries', causes1, new, e, all, adds⟩ := rows_exact names rows (own := fun _ => none) given (reads _ hl _ vals)
-          (fun _ _ _ _ => PickNotes.unshadowed (track.2 ▸ no_shadow)) (fun _ _ _ _ _ _ _ h => by cases h) run_
+          (fun _ _ _ _ => PickNotes.unshadowed (track.2.1 ▸ no_shadow)) (fun _ _ _ _ _ _ _ h => by cases h) run_
         cases e
         have none_new : new = [] := by
           rw [hard_giver] at adds; cases adds; rfl

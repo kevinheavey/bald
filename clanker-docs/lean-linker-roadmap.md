@@ -395,7 +395,10 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   archives have, and a member that asks for a name. The translated loop makes two rounds. `members_exact` has no such example yet, and no
   example has a late reference.
 - Each of the two theorems rests on a statement about Bald's own code that is not proved:
-  - `scan_loads` on `Calm.open_`: `GroupPasses::allows` skips no pass over a group in which an open reference has its turn.
+  - `scan_loads` on `Calm.open_`: if `GroupPasses::allows` skips the pass in which a reference has its turn, then a loaded file defines the name.
+    [`group_loads`](../verification/aeneas/GroupLoads.lean) proves this from `Tracks`, which says what `allows` and `extracted` note: the named files
+    up to the visit, and each loaded member. That the Rust does what `Tracks` says is not proved for any of the four trackers behind `GroupTracking`,
+    and no example has shown that `Tracks` can be met.
   - `members_exact` on `Helps`: `drop_defined_earlier` drops only references that the loaded members serve, and `append_runs` appends
     what a loop over the runs would.
 - How many links of the survey meet all assumptions of `scan_loads` is not known. Tests that covered some of them, on 25 December 2026 in GNU mode,
@@ -415,8 +418,7 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   It does the same with the prepared lists of [definitions](../verification/aeneas/ScanListed.lean) and
   [references](../verification/aeneas/ScanAppend.lean), but no proof covers `MemberLists`, which makes them.
   [ScanFirst](../verification/aeneas/ScanFirst.lean) covers `wait_for_first_visits`. Not yet proved are COMMON symbols,
-  and that `GroupPasses::allows` skips no pass
-  over a group in which an open reference has its turn.
+  and that the trackers behind `GroupTracking` note what `Tracks` says.
 - The inputs lie in the order of the command, with their ranks and archive names (`Laid`), from which
   [ScanSeat](../verification/aeneas/ScanSeat.lean) gets the places (`Seated`, `Placed`). The queue has no
   reference that a passed archive alone could serve, which `Asks` excludes (`Passed`).

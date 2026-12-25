@@ -23,7 +23,7 @@ theorem Kept.trans {c d e : Chosen (σ := σ)} (h : Kept c d) (g : Kept d e) : K
 
 private theorem plain_kept {c c' : Chosen (σ := σ)} {t : Table} {q : Entry} {i : Std.Usize} {b} (plain : q.upgrade_common = false)
     (run : Chosen.admits c t q i = ok (b,c')) : Kept c c' := by
-  refine ⟨fun x => ?_,(ScanKeeps.admits_keeps plain run).1.2⟩
+  refine ⟨fun x => ?_,(ScanKeeps.admits_keeps plain run).1.2.1⟩
   obtain ⟨multi,_,what⟩ := ClaimStep.admits_exact plain run
   cases multi with
   | false => simp only [Bool.false_eq_true,ite_false] at what; rw [what.2.1]; exact x
