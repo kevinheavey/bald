@@ -99,7 +99,7 @@ theorem thread_slot (l : Loaded m s g) (thread : Scan.Static.Local s.cx.obj s.si
   have other (n : Std.U32) (no : s.rtype = n → False) (v : s.rtype.val = n.val) : False := no (UScalar.eq_of_val_eq v)
   have need : X86.scan_tls_need m s text a = ok (.Ok (some 0#usize),{a with got := v}) := by
     unfold X86.scan_tls_need
-    simp only [Full.shared,l.bound,l.own,l.target,Scan.Static.thread_local s thread,core.option.Option.is_some_and,core.option.Option.is_some,
+    simp only [Full.shared,l.bound,l.own,l.target,Scan.Static.thread_local s (fun _ => thread),core.option.Option.is_some_and,core.option.Option.is_some,
       Option.isSome_some,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok]
     split
     all_goals first
