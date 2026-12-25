@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
+import tomllib
 
 from link_probe import artifacts
 
@@ -23,22 +24,10 @@ def dependencies():
          "--message-format=json-render-diagnostics"], cwd=ROOT, text=True
     )
     outputs = [e for e in map(json.loads, events.splitlines()) if e["reason"] == "compiler-artifact"]
-    required = {
-        "bald_resolve_comdat",
-        "bald_resolve_types",
-        "bald_input_relocations",
-        "bald_input_types",
-        "bald_par",
-        "bald_parallel_write",
-        "bald_input_storage",
-        "bald_elf_abi",
-        "bald_elf_types",
-        "bald_resolve_load_order",
-        "hashbrown",
-        "anyhow",
-        "rustc_hash",
-        "rayon",
-    }
+    # The mutations are compiled from the crate's source, so they need all that it depends on.
+    manifest = tomllib.loads((SRC.parent / "Cargo.toml").read_text())
+    required = {name.replace("-", "_") for name in manifest["dependencies"]}
+    required |= {"bald_resolve_comdat", "bald_input_relocations"}
     libs, paths = artifacts(required, consumer="bald_resolve_comdat", events=outputs)
     flags = ["rustc", "--edition=2024", *(f"-Ldependency={d}" for d in sorted(paths))]
     lib = libs.pop("bald_resolve_comdat")
