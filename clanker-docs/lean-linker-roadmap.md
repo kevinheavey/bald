@@ -2433,6 +2433,10 @@ Tables for stack traces (`.sframe`) are covered now: `traceable` in [Means](../v
 about each function. What it says about the PLT is not checked, only that it is not about other code.
 [The stage `traces`](claim-stages.md#stack-traces) is proved for `bald-sframe`: 16 planted faults, all in what the proof reads.
 
+**Links with a placement script are outside the general claim today** (`Covers`). `Means` alone doesn't fit them: scripts decide about RELRO, `_end` and its relatives, the order of
+constructors and which sections share a page. [A statement of its own](link-claim.md#with-a-linker-script) says what a script asks of a file. The checker finds that all files of Bald and
+of the reference meet it in thousands of random links. No theorem about Bald uses it yet.
+
 **Next**
 - `--defsym` for the name of a tentative definition, which the reference refuses. Compilers make none without `-fcommon`.
 - A section with SHF_LINK_ORDER that defines a global name and leaves with its group: stream 81 will let Bald refuse such a link, and then

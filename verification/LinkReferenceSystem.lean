@@ -113,8 +113,9 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
       | .pie => l.interpreter.or (if j.options.flavor == some .lld then none else some SystemLink.nominalLoader)
       | _ => none
     soname := l.soname.map SystemLink.named
+    -- Only GNU ld's own script names `_start`. Another one without ENTRY starts at `start`, if there is such a name.
     entry := if j.explicitEntry then some (name j.options.start) else
-      (script.bind fun (roots,_) => roots.entries.getLast?).map name
+      ((script.bind fun (roots,_) => roots.entries.getLast?).map name).or (if text.isSome && !lld then some "start" else none)
     needsEntry := j.explicitEntry
     init := SystemLink.named l.init, fini := SystemLink.named l.fini
     undefined := (j.options.forced ++ (script.elim [] fun (roots,_) => roots.externals)).map name
@@ -430,10 +431,9 @@ def placed [Disk m] (j : Job) (n : Nat) (inner : Option Nat) : m (Nat × Option 
     | _ => return (s.files.length,none)
   | _,_ => return ((← read before).1.files.length,none)
 
-/-- GNU ld asks for `y` of `--defsym x=y` where the option stands, unless the command also asks for it from the start. LLD asks for it after all
-files. With a placement script, all of these names count from the start here. -/
+/-- GNU ld asks for `y` of `--defsym x=y` where the option stands, unless the command also asks for it from the start. LLD asks for it after all files. -/
 def asking [Disk m] (j : Job) (o : Options) (inputs : List Input) : m (List Input) := do
-  if o.lazy || o.script.isSome || j.loading.asks.isEmpty || inputs.isEmpty then return inputs
+  if o.lazy || j.loading.asks.isEmpty || inputs.isEmpty then return inputs
   let own := SystemLink.roots {o with definitions := []}
   let places ← j.loading.asks.mapM fun (name,n,inner) => return (SystemLink.Finish.wrapped j.finish false (SystemLink.named name),← placed j n inner)
   let places := places.filter (!own.contains ·.1)

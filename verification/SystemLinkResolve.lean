@@ -463,6 +463,14 @@ def reserve (names : List (String × Nat)) (sections : HashSet String) (g : Glob
     | none => g
   else g
 
+/-- GNU ld does not ask a loader for the limits of an input section that a script puts under another name, not even if a library
+has such a name. A weak one is null. -/
+def settle (names : HashSet String) (g : Global) : Global :=
+  if !bound names g.name then g else match g.owner with
+    | .undefined => {g with visibility := strict g.visibility 2}
+    | .shared .. => {g with owner := .layout false, visibility := strict g.visibility 2}
+    | _ => g
+
 /-- The libraries among the inputs. -/
 def shareds : List Input → List SharedFile
   | [] => []
@@ -621,10 +629,9 @@ private def requested (r : Resolved) (s : Scripted.Source) : Nat → HashSet Str
     let next := read.filter fun n => offers.contains n && !active.contains n && (r.undefined n || !r.index.contains n)
     if next.isEmpty then active else requested r s fuel (active.insertMany next)
 
-/-- Give the script's active assignments their names. The usual boundary
-names stay inside the file, as with GNU ld. --defsym takes the place of
-a PROVIDE. -/
-def script (r : Resolved) (s : Scripted.Source) (defined : List String) : Resolved × Scripted.Source := Id.run do
+/-- Give the script's active assignments their names. As in GNU ld, only HIDDEN and
+PROVIDE_HIDDEN keep a name inside the file. --defsym takes the place of a PROVIDE. -/
+def script (r : Resolved) (s : Scripted.Source) (defined : List String) (lld : Bool) : Resolved × Scripted.Source := Id.run do
   let offers := (s.assignments.filter (·.1.provide)).map (·.1.name)
   let offers := offers.filter (!defined.contains ·)
   let active := requested r s (offers.length+1) (HashSet.ofList (offers.filter r.undefined))
@@ -635,7 +642,8 @@ def script (r : Resolved) (s : Scripted.Source) (defined : List String) : Resolv
   let mut r := r
   for (a,_) in s.assignments do
     let some k := r.index[a.name]? | continue
-    let hide := a.hidden || layoutNames.contains a.name
+    -- LLD's own names of the layout stay inside.
+    let hide := a.hidden || lld && layoutNames.contains a.name
     r := {r with globals := r.globals.modify k fun g =>
       {g with owner := .layout (s.moving input a.name), visibility := if hide then strict g.visibility 2 else g.visibility}}
   return (r,s)
@@ -678,7 +686,9 @@ private def offers : List String := (q.assignments.filter (·.provide)).map (·.
 /-- The names that the layout gives, with their visibility. -/
 def boundaries : List (String × Nat) :=
   let names := {q.form with lld := q.lld}.names
-  (registerNames q.machine).map (·,2) ++ if q.source.isSome then names.filter (Resolved.scriptNames.contains ·.1) else names
+  (registerNames q.machine).map (·,2) ++ if q.source.isSome then
+    -- In GNU ld, only its own script has `__executable_start`.
+    names.filter fun (n,_) => Resolved.scriptNames.contains n && (q.lld || n != "__executable_start") else names
 
 /-- Names that no library supplies, because the layout gives them. -/
 def supplied : Outlook := ⟨HashSet.ofList (q.boundaries.map (·.1) ++ q.assigned ++ q.offers),q.lld⟩
@@ -706,6 +716,12 @@ def collect (c : Choosing) : Resolved :=
   let r := r.longest.foldl (fun r n => (r.intern c n id).1) r
   (q.shadowed r).foldl (fun r n => (r.intern c n id).1) r
 
+/-- The names of output sections. In LLD, one can have a name that no input has. In GNU ld, it has no `__start_` and `__stop_` then. -/
+def outputs (s : Scripted.Source) (sections : HashSet String) : HashSet String :=
+  if !q.lld then sections else s.statements.foldl (init := sections) fun all x => match x with
+    | .output o => if Resolved.identifier o.name then all.insert o.name else all
+    | _ => all
+
 /-- Give the layout the names that are left, and find the PROVIDE
 assignments that are needed. -/
 def finish (r : Resolved) : Resolved × Option Scripted.Source := Id.run do
@@ -717,12 +733,11 @@ def finish (r : Resolved) : Resolved × Option Scripted.Source := Id.run do
       if s.alloc && Resolved.identifier s.name then
         sections := sections.insert ((table.map (·.destination f s.name)).getD s.name)
   let some s := q.source | return ({r with globals := r.globals.map (Resolved.reserve q.boundaries sections)},none)
-  -- An output section can have a name that no input has.
-  for x in s.statements do
-    if let .output o := x then
-      if Resolved.identifier o.name then sections := sections.insert o.name
-  let (done,s) := Resolved.script r s q.defined
-  return ({done with globals := done.globals.map (Resolved.reserve q.boundaries sections)},some s)
+  sections := q.outputs s sections
+  let (done,s) := Resolved.script r s q.defined q.lld
+  let done := {done with globals := done.globals.map (Resolved.reserve q.boundaries sections)}
+  let names := HashSet.ofList <| r.files.toList.flatMap fun f => (f.sections.toList.filter fun s => s.alloc && Resolved.identifier s.name).map (·.name)
+  return (if q.lld then done else {done with globals := done.globals.map (Resolved.settle names)},some s)
 
 end Request
 

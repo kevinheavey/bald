@@ -17,6 +17,7 @@ import subprocess
 import tempfile
 
 from link_reference_tools import require
+from system_link_meaning import parts
 
 def gnu_fault(args, row):
     """GNU ld 2.42 is wrong in these cases."""
@@ -65,6 +66,15 @@ def gnu_fault(args, row):
     # It leaves an empty `.eh_frame` in a segment without contents.
     if row == "unknown gnu: unmapped .eh_frame":
         return True
+    if "-T" in args:
+        # With a script of the command, it leaves the tables for stack traces one after another, without a program header. It can leave out `.eh_frame_hdr`, and
+        # relocations of type 0, which do nothing, stay in its tables. A hidden name of the script becomes a local dynamic symbol. It asks for `__tls_get_addr`
+        # although nothing calls it any more, and exports an indirect function as an ordinary one. If the script puts something between its tables of
+        # relocations, DT_RELA can lead to the wrong place.
+        kinds = {"stack traces", "unwinding", "written words", "hash tables", "dynamic symbols", "exports"}
+        if row.startswith("differs gnu: ") and kinds & set(row.removeprefix("differs gnu: ").split(", ")) or re.match(
+                "unknown gnu: (overlapping relocations|a relocation for a symbol that the file does not have)$", row):
+            return True
     # It keeps a PLT entry that nothing uses, whose name nothing in the link defines.
     return row.startswith("unknown gnu: nothing provides `__tls_get_addr'")
 
@@ -230,6 +240,51 @@ def varied(seed, unit, names):
     return "\n".join(out)+"\n"
 
 
+# From this seed on, a linker script places the sections.
+PLACED = 5000000
+
+
+def placed(seed, names, mode):
+    """A linker script: the order of some sections, what joins them, names and gaps between them. The linker has to place the others itself."""
+    rng = random.Random(f"{seed} script")
+    maybe = lambda text, chance=0.5: text if rng.random() < chance else ""
+    first = lambda *texts: rng.choice(texts)
+    count = iter(range(100))
+    mark = lambda chance=0.25: maybe(first(f"mark{next(count)} = .;", f"PROVIDE(mark{next(count)} = .);", f"HIDDEN(mark{next(count)} = .);", ". = ALIGN(16);", ". = . + 24;"), chance)
+    some = sorted(names)
+    # GNU ld fixes a PIE at such an address. A library can have one, too, and still move.
+    moves = "-pie" in mode or "-shared" in mode
+    base = rng.choice([0, 0, 0, 0x10000, 0x400000] if moves else [0x400000, 0x400000, 0x10000, 0x8000000])
+    head = [f".hash : {{ *(.hash) }} .gnu.hash : {{ *(.gnu.hash) }}", ".dynsym : { *(.dynsym) }", ".dynstr : { *(.dynstr) }",
+            ".rela.dyn : { *(.rela.init .rela.text .rela.data .rela.got .rela.bss .rela.dyn .rela.ifunc) }",
+            ".rela.plt : { *(.rela.plt) PROVIDE_HIDDEN(__rela_iplt_start = .); *(.rela.iplt) PROVIDE_HIDDEN(__rela_iplt_end = .); }"]
+    if rng.random() < 0.3:
+        rng.shuffle(head)
+    ends = "PROVIDE(__etext = .); PROVIDE(_etext = .); PROVIDE(etext = .);"
+    code = [maybe(".plt : { *(.plt) *(.iplt) }"), maybe(".plt.got : { *(.plt.got) }"), maybe(".plt.sec : { *(.plt.sec) }")]
+    pick = rng.choice(some)
+    code.append(f".text {maybe(': ALIGN(64)', 0.2) or ':'} {{ {mark()} {maybe(f'*(.text.{pick})')} {first('*(.text .text.*)', '*(.text*)', '*(.text) *(SORT(.text.*))', '*(.text.*) *(.text)', '*(.text)')} {mark()} }} {maybe('=0x90909090', 0.3)} {maybe(ends)}")
+    constants = [maybe(".rodata : { %s *(.rodata .rodata.*) %s }" % (mark(), mark())), maybe(".rodata.str : { *(.rodata.str*) }"),
+                 maybe(".eh_frame_hdr : { *(.eh_frame_hdr) }"), maybe(".eh_frame : { KEEP(*(.eh_frame)) }", 0.7), maybe(".sframe : { *(.sframe) }"),
+                 maybe(".gcc_except_table : { *(.gcc_except_table*) }")]
+    if rng.random() < 0.3:
+        rng.shuffle(constants)
+    thread = [".tdata : { %s *(.tdata .tdata.*) }" % maybe("PROVIDE_HIDDEN(tls_start = .);", 0.3), ".tbss : { *(.tbss .tbss.*) *(.tcommon) }"]
+    arrays = [".init_array : { %s KEEP(*(SORT_BY_INIT_PRIORITY(.init_array.*))) KEEP(*(.init_array)) %s }" % (maybe("PROVIDE_HIDDEN(__init_array_start = .);"), maybe("PROVIDE_HIDDEN(__init_array_end = .);")),
+              ".fini_array : { KEEP(*(SORT(.fini_array.*))) KEEP(*(.fini_array)) }"]
+    data = [maybe(".data.rel.ro : { *(.data.rel.ro .data.rel.ro.*) }"), ".dynamic : { *(.dynamic) }",
+            first(".got : { *(.got) *(.igot) } .got.plt : { *(.got.plt) *(.igot.plt) }", ".got : { *(.got.plt) *(.igot.plt) *(.got) *(.igot) }"),
+            f".data : {{ {mark()} {first('*(.data .data.*)', '*(.data) *(.data.*)', 'KEEP(*(.data.limit)) *(.data .data.*)', '*(.data)')} {mark()} }}"]
+    kept = maybe(first("probes : { KEEP(*(probes)) }", "hooks : { __start_hooks = .; *(hooks) __stop_hooks = .; }", ".tables : { *(probes) *(hooks) }"), 0.3)
+    end = f"{maybe('_edata = .; PROVIDE(edata = .);')} {maybe('__bss_start = .;')} .bss : {{ {mark()} *(.bss .bss.*) *(COMMON) {mark()} }} {maybe('_end = .; PROVIDE(end = .);')}"
+    drop = maybe("/DISCARD/ : { *(.comment) *(.note.GNU-stack) %s }" % maybe("*(.note.stapsdt)"), 0.4)
+    page = ". = ALIGN(CONSTANT(MAXPAGESIZE));"
+    interp = "" if "-shared" in mode or "-static" in mode else ".interp : { *(.interp) }"
+    return "\n".join(line for line in [
+        maybe("ENTRY(_start)", 0.7), "SECTIONS {", f". = {base:#x} + SIZEOF_HEADERS;", interp, *head, page, *code, page, *constants, page,
+        *thread, *arrays, *data, kept, end, drop, "}"] if line)+"\n"
+
+
 def scenario(seed, folder, indirect=False):
     """The arguments for one random link, perhaps with indirect functions."""
     rng = random.Random(seed)
@@ -274,6 +329,9 @@ def scenario(seed, folder, indirect=False):
     more = [o for o in ("--gc-sections", "--eh-frame-hdr", "--as-needed", "--export-dynamic", "-Bsymbolic", "--build-id", "--hash-style=gnu")
             if rng.random() < 0.25]
     more += rng.choice([[], ["-z", "now"], ["-z", "norelro"], ["-z", "relro"]])
+    if seed >= PLACED:
+        (folder/"layout.ld").write_text(placed(seed, names, mode))
+        more += ["-T", "layout.ld"]
     if rng.random() < 0.5:
         return [*mode, *more, *inputs]
     return [*mode, *more, *unusual(rng, names, folder, mode), *grouped(rng, inputs, folder)]
@@ -308,6 +366,19 @@ def grouped(rng, inputs, folder):
     return inputs
 
 
+def altered(text):
+    """Scripts that ask for something else: another address, order, gap, or value of a name."""
+    lines = text.splitlines()
+    out = {"address": re.sub(r"^\. = (0x[0-9a-f]+) ", lambda m: f". = {int(m[1], 16)+0x1000:#x} ", text, flags=re.M)}
+    at = {name: next((i for i, line in enumerate(lines) if line.startswith(name+" :")), None) for name in (".dynamic", ".data", ".text")}
+    if at[".dynamic"] is not None:
+        swapped = list(lines)
+        swapped[at[".dynamic"]], swapped[at[".data"]] = lines[at[".data"]], lines[at[".dynamic"]]
+        out["order"] = "\n".join(swapped)+"\n"
+    out["gap"] = text.replace(".text : {", ".text : { . = . + 64;").replace(".text : ALIGN(64) {", ".text : ALIGN(64) { . = . + 64;")
+    return out
+
+
 def check(job):
     seed, tools, root = job
     folder = root/str(seed)
@@ -315,7 +386,11 @@ def check(job):
     args = scenario(seed, folder, indirect=True)
     accepted, errors = [], {}
     for label, command in {"gnu": [tools["gnu"]], "bald": [tools["bald"], "--flavor", "ld.bfd"], "own": [tools["own"]]}.items():
-        p = subprocess.run([*command, *args, "-o", label], cwd=folder, text=True, capture_output=True, timeout=60)
+        # With a script, the search for sections needs the linker's map.
+        mapped = seed >= PLACED and label != "own"
+        p = subprocess.run([*command, *args, "-o", label, *(["-Map", f"{label}.map"] if mapped else [])], cwd=folder, text=True, capture_output=True, timeout=60)
+        if p.returncode == 0 and mapped:
+            (folder/f"{label}.parts").write_text(parts((folder/f"{label}.map").read_text()))
         if p.returncode == 0:
             accepted.append(label)
         else:
@@ -330,6 +405,15 @@ def check(job):
         # With another entry point, nobody applies the relocations of a static program.
         if "-e" in args:
             rows = [re.sub("^unknown (\\w+): the program does not apply its relocations", r"means \1", row) for row in rows]
+        # Without a script, our linker refuses a program whose relocations nothing applies. GNU ld and Bald collect the startup code if the script has no ENTRY.
+        if "-T" in args and ("differs own: startup relocations" in rows or "--gc-sections" in args and "ENTRY" not in (folder/"layout.ld").read_text()):
+            rows = [re.sub("^differs (\\w+): startup relocations$", r"means \1", row) for row in rows]
+        # `--defsym extra=n` keeps an --as-needed library that defines `n` only in our linker.
+        if "--as-needed" in args and any(a.startswith(("extra=", "moved=")) for a in args) and "own" in files:
+            libraries = {label: subprocess.run(["readelf", "-dW", label], cwd=folder, text=True, capture_output=True).stdout.count("(NEEDED)") for label in files}
+            for label in [label for label in files if libraries[label] != libraries["own"]]:
+                rows = [row for row in rows if f" {label}: " not in row and not row.endswith(f" {label}")]
+                files.remove(label)
         # Such a file is right, but the proof about the short description does not cover it.
         rows = [re.sub("^differs (\\w+): unusual .*", r"means \1", row) for row in rows]
         if any(gnu_fault(args, row) for row in rows):
@@ -339,6 +423,16 @@ def check(job):
         problems += [row for row in rows if not row.startswith("means")] if len(rows) == len(files) else [p.stderr.strip()[:200]]
         if "bald" in errors and accepted != ["outside"]:
             problems.append(f"Bald refuses: {errors['bald']}")
+        # The same file is no run of another script.
+        if "-T" in args and "bald" in accepted and not problems and seed % 4 == 0:
+            loaded = subprocess.run(["readelf", "-SW", "bald"], cwd=folder, text=True, capture_output=True).stdout
+            for what, text in altered((folder/"layout.ld").read_text()).items():
+                needed = {"address": [], "order": [" .dynamic ", " .data "], "gap": [" .text "]}[what]
+                if all(name in loaded for name in needed):
+                    (folder/"other.ld").write_text(text)
+                    p = subprocess.run([tools["checker"], "bald", "--", *[{"layout.ld": "other.ld"}.get(a, a) for a in args]], cwd=folder, text=True, capture_output=True, timeout=60)
+                    if not re.search("^(differs bald: .*script|unknown bald: )", p.stdout):
+                        problems.append(f"accepted with another {what}: {(p.stdout+p.stderr).strip()[:200]}")
     elif errors["own"].endswith(": startup relocations") and not {"-shared", "-pie"} & set(args):
         pass  # Nothing calls the resolvers, neither a loader nor the program.
     elif "does not mean" in errors["own"] or "internal error" in errors["own"]:

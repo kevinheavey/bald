@@ -324,7 +324,7 @@ theorem map_revised (f : Global → Global) (ok : ∀ g, Changed defs spare g (f
   obtain ⟨g,eg,rfl⟩ := Option.map_eq_some_iff.mp e
   exact ⟨g,eg,ok g⟩
 
-theorem script_revised (r : Resolved) (s : Scripted.Source) (d : List String) : Revised defs spare r (r.script s d).1 := by
+theorem script_revised (r : Resolved) (s : Scripted.Source) (d : List String) (lld : Bool) : Revised defs spare r (r.script s d lld).1 := by
   unfold script
   simp only [Id.run_bind,Id.run_pure]
   refine CoreLink.loop_run (P := fun _ (t : Resolved) => Revised defs spare r t) (.refl r) fun _ x _ t _ h => ?_
@@ -339,6 +339,14 @@ theorem reserve_changed (names : List (String × Nat)) (sections : HashSet Strin
     | exact .refl g
     | exact ⟨rfl,.inr (.inl ⟨_,rfl⟩),id,.inl⟩
 
+theorem settle_changed (names : HashSet String) (g : Global) : Changed defs spare g (settle names g) := by
+  unfold settle
+  repeat' split
+  all_goals first
+    | exact .refl g
+    | exact ⟨rfl,.inl ⟨rfl,rfl⟩,id,.inl⟩
+    | exact ⟨rfl,.inr (.inl ⟨_,rfl⟩),id,.inl⟩
+
 theorem overwrite_changed (o : Options) (g : Global) : Changed defs spare g (overwrite o g) := by
   unfold overwrite
   split
@@ -350,7 +358,13 @@ theorem finish_revised (q : Request) (r : Resolved) : Revised defs spare r (q.fi
   dsimp only
   cases q.source with
   | none => exact map_revised _ fun g => reserve_changed _ _ g
-  | some s => exact (script_revised r s q.defined).trans (map_revised _ fun g => reserve_changed _ _ g)
+  | some s =>
+    simp only [Id.run_bind,Id.run_pure]
+    have first := fun sections => (script_revised (defs := defs) (spare := spare) r s q.defined q.lld).trans
+      (map_revised _ fun g => reserve_changed q.boundaries sections g)
+    split
+    · exact first _
+    · exact (first _).trans (map_revised _ fun g => settle_changed _ g)
 
 theorem numbered_revised {n : String} (listed : n ∈ defs) (exact_ : r.Indexed) :
     Revised defs spare r (r.numbered n).1 ∧ ∃ g, (r.numbered n).1.globals[(r.numbered n).2]? = some g ∧ g.name = n := by

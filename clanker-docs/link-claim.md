@@ -86,8 +86,36 @@ Code that nothing reaches is not checked.
 - The rules in unwind records for PLT code, section headers and debug information. The last two have [a checker](link-debug-check.md) of their own.
 - That a linker merges equal strings, or how much it relaxes.
 - Links with `--icf`, a placement script or another machine, and LLD mode. The system stages take them, and the comparison checks them.
+  For scripts there is [a statement of its own](#with-a-linker-script), which no stage of Bald has to meet yet.
 - What stands in `System.beyond`, four kinds of links that real commands hardly have. [The roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
   explains each of them.
+
+## With a linker script
+
+`Follows` in [SystemLinkMeaningScript](../verification/SystemLinkMeaningScript.lean) says what a link with `-T` has to do in GNU mode. The file is a run of the script: we go through the
+statements with a location counter, as the manual of GNU ld describes it. `Course` has what the script leaves open: how large the linker's own tables and joined constants are, and where a
+section goes that the script doesn't name. Then
+
+- each output section starts at the address that the counter or the script gives, with the alignment of its contents, and the input sections that a description takes follow each other without gaps, in the
+  order of the inputs as far as the command decides it, or sorted if the script asks for that;
+- each name that the program or the loader reads has the value of its expression, where names, sections and sizes have the values of the finished file;
+- each ASSERT holds, data statements are in the file, and no input section is lost.
+
+All conditions of `Means` hold too, except for what a script decides instead:
+
+| Condition | With a script |
+|---|---|
+| names of the linker, section ranges | Only for names that the script doesn't assign, such as `_DYNAMIC`. A script can put `_end` anywhere |
+| protection | What the program writes stays writable. Without `DATA_SEGMENT_RELRO_END`, GNU ld and Bald make no `PT_GNU_RELRO`, even with `-z relro` |
+| constructors | The loader finds all of them. The script decides the order |
+| sections | Constants can be writable if the script puts variables on the same page |
+| entry point | Without ENTRY, the program starts at `start` or the first code |
+| unwinding | With `--gc-sections`, only if the script keeps `.eh_frame`, and not if the program can write the records |
+
+It leaves out MEMORY, PHDRS, AT, NOLOAD and OVERLAY (`Plain`), and fill patterns.
+
+`system_link_meaning_random.py` has random scripts from seed 5,000,000 on. It checks the files of GNU ld, Bald and the Lean linker, and that the same file is refused for a script with
+another address, order or gap.
 
 ## What is assumed
 
@@ -109,6 +137,9 @@ for inputs that no file can mean, such as two relocations for one instruction.
 
 `refuses` has real proofs: the reference refuses two strong definitions of a name (`Request.choose_single`) and a use of a name
 that nothing defines (`Plan.Scanned`).
+
+With a script, `ran` in [SystemLinkMeaningOwn](../verification/SystemLinkMeaningOwn.lean) runs the same kind of check on our own file, and `ran_follows` says that `Follows` holds if it succeeds. The linker
+does not refuse a link for it, since the statement leaves out some scripts.
 
 ## Checking a file
 

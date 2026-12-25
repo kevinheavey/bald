@@ -93,7 +93,7 @@ theorem Request.Chooses.come {q : Request} {inputs : List Input} {c : Choosing} 
       exact .inr ⟨_,List.mem_flatMap.mpr ⟨i,hi,has.listed⟩,(h.history.machine _ there).trans h.settings.2,_,
         (h.history.groups before _ _ _ after eq).1,.refl _⟩
 
-theorem script_files (r : Resolved) (s : Scripted.Source) (defined : List String) : (r.script s defined).1.files = r.files := by
+theorem script_files (r : Resolved) (s : Scripted.Source) (defined : List String) (lld : Bool) : (r.script s defined lld).1.files = r.files := by
   unfold Resolved.script
   simp only [Id.run_bind,Id.run_pure]
   refine pure_loop (I := fun q : Resolved => q.files = r.files) (fun a _ q inv => ?_) rfl
@@ -104,7 +104,7 @@ theorem finish_files (q : Request) (r : Resolved) : (q.finish r).1.files = r.fil
   simp only [Id.run_bind]
   split
   · simp only [Id.run_bind,Id.run_pure]
-    exact script_files r _ _
+    split <;> exact script_files r _ _ _
   · rfl
 
 private theorem flat_go : ∀ xs : List Input, Lazy.flatten.flattenAll xs = xs.flatMap Lazy.flatten
