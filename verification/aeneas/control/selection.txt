@@ -20,7 +20,8 @@ elf-replace-inputs named holding::{impl * for *::holding::{closure#3}<*}::call
 elf-replace-inputs metadata holding::{closure#3}::{impl * for *::{closure}<*}::call_mut
 elf-replace-inputs split holding::{impl * for *::holding::{closure#4}<*}::call_once
 elf-replace-inputs choose holding::{impl * for *::holding::{closure#5}<*}::call
-elf-replace-plan +layout lay_out
+elf-replace-plan-definitions +names names
+elf-replace-plan layout lay_out
 elf-replace moves patch::{impl * for *::patch::{closure*}<*}::call @plan.moved.iter().map
 elf-replace project patch::{closure*}::{impl * for *::{closure}<*}::call_mut @|(name, ..)| name
 elf-replace pending patch::{closure*}::{impl * for *::{closure*}<*}::call_mut @|name| !movable.contains(*name)
