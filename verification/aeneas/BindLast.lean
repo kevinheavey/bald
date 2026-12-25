@@ -52,7 +52,7 @@ variable {inputs : Inputs (σ := ρ)} {on : Contents} {us : List (BaldStage.Pars
 over the shard made of it (`Files.winners`), and `g` is the same global in the table that `settle` starts with. Left out are
 names that --defsym defines, and GNU ld's default bounds. If the program cannot contain that definition, Bald takes one of the
 rest. A name stays undefined only if the reference has nothing for it that the program can contain. If the reference has nothing at
-all, the linker defines each name of `must`. -/
+all, the linker defines each name of `must`. It defines a name itself only if the program can contain no definition of it. -/
 theorem definition (t : Together inputs on us m held lost infos after) (occurs : Occurs inputs on infos route sh)
     {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {ys} {more : List Nat}
     (decoded : decodeWith reg arc opt mode = .ok (i,ps,ys)) {p : Place} (place : p ∈ places on inputs.files.val.length)
@@ -67,7 +67,8 @@ theorem definition (t : Together inputs on us m held lost infos after) (occurs :
     ∃ g', At look shards' gs' (spelling infos on p) = some g' ∧
       (BaldStage.SameDefinition us m i ps (spelling infos on p) (last g'.def) ∨ BaldStage.Passes us m i ps (spelling infos on p) (last g'.def)) ∧
       (Missing g'.def → ∀ t, LinkPlan.oracle i (key (spelling infos on p)) = some t → BaldStage.Unplaced i ps t) ∧
-      (LinkPlan.oracle i (key (spelling infos on p)) = none → must (spelling infos on p) → last g'.def = .LinkerDefined) := by
+      (LinkPlan.oracle i (key (spelling infos on p)) = none → must (spelling infos on p) → last g'.def = .LinkerDefined) ∧
+      (last g'.def = .LinkerDefined → LinkReference.Steady.Vacant i ps (spelling infos on p)) := by
   have walk := t.definition occurs decoded place holds agree left has
   obtain ⟨g',there⟩ := kept s here
   refine ⟨g',there,?_⟩
@@ -93,7 +94,7 @@ theorem definition (t : Together inputs on us m held lost infos after) (occurs :
       · exact .inl e
       · exact .inr (.inl e)
       · exact .inr (.inr e)
-    refine ⟨?_,fun _ t win => left.missing none_ win,fun _ sure => by rw [s.sure _ g' free undefined open_ there sure]; rfl⟩
+    refine ⟨?_,fun _ t win => left.missing none_ win,fun _ sure => by rw [s.sure _ g' free undefined open_ there sure]; rfl,fun _ => left.vacant none_⟩
     cases win : LinkPlan.oracle i (key (spelling infos on p)) with
     | none =>
       left
@@ -113,7 +114,8 @@ theorem definition (t : Together inputs on us m held lost infos after) (occurs :
       | none => exact absurd (rank.trans (holds.empty.mpr rfl)) zero
       | weak | strong => exact .inl ⟨_,rfl⟩
       | common => exact .inr ⟨_,_,rfl⟩
-    refine ⟨by rw [shows]; exact walk,fun gone => ?_,fun nothing => ?_⟩
+    have made : last g.def ≠ .LinkerDefined := by rw [shows]; unfold bald_resolve_walk.shown; split <;> simp
+    refine ⟨by rw [shows]; exact walk,fun gone => ?_,fun nothing => ?_,fun own => absurd own made⟩
     rotate_left
     · have none_ := left.unnamed nothing
       rw [none_] at agree
@@ -144,11 +146,12 @@ theorem defsym {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} 
     (simple : ∀ o ∈ LinkResolve.select i, o.linkonce.entries = []) (once : (opt.definitions.map (·.name.bytes)).Nodup)
     {may must bounds xs shards gs shards' gs'} (s : Settled look spell may must bounds xs shards gs shards' gs') {n : List Nat} {v : Std.U64}
     (free : bounds = true → ¬ Three n) (given : latest xs n = some v) (same : ∃ a ∈ opt.definitions, a.name.bytes = n ∧ a.value = v.val) :
-    ∃ g', At look shards' gs' n = some g' ∧ BaldStage.SameDefinition us m i ps n (last g'.def) ∧ ¬Missing g'.def ∧ LinkPlan.oracle i (key n) ≠ none := by
+    ∃ g', At look shards' gs' n = some g' ∧ BaldStage.SameDefinition us m i ps n (last g'.def) ∧ ¬Missing g'.def ∧ LinkPlan.oracle i (key n) ≠ none ∧
+      last g'.def ≠ .LinkerDefined := by
   obtain ⟨g,at_,def_,-⟩ := s.defsym n v free given
   obtain ⟨a,mem,rfl,value⟩ := same
   obtain ⟨win,out⟩ := constant static_ decoded simple mem once
-  exact ⟨g,at_,by rw [def_]; exact ⟨_,win,value,out⟩,by rw [def_]; simp [Missing,last],by rw [win]; simp⟩
+  exact ⟨g,at_,by rw [def_]; exact ⟨_,win,value,out⟩,by rw [def_]; simp [Missing,last],by rw [win]; simp,by rw [def_]; simp [last]⟩
 
 /-- **GNU ld's default bounds are the linker's own names.** The reference has no object's definition of them: either it
 got the linker's own (`Supplied`), or nothing defines the name. -/
