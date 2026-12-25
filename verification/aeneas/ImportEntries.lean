@@ -218,19 +218,17 @@ theorem assembled {files : Slice (bald_input_types.ObjectFile (σ := σ))} {reso
     Every (assemble (σ := σ) files resolution d order outcomes) fun r => ∀ t, r = .Ok t → ∃ outs canonical, order.val.zip outcomes.val = outs.map (fun p => (p.1,.Ok p.2)) ∧
       Entered t canonical (rows outs) ∧ bald_layout_types.GlobalSet.from_indices canonical (alloc.vec.Vec.len resolution.globals) = ok t.canonical_plts := by
   unfold assemble
-  refine Every.step fun plts _ => Every.step fun n _ => Every.step fun v kept => Every.step fun it start => Every.step fun pairs zip_ => ?_
-  have empty : v.val = [] := by
-    simp only [alloc.vec.Vec.reserve,ok.injEq] at kept
-    rw [← kept]; rfl
+  refine Every.step fun plts _ => Every.step fun it start => Every.step fun pairs zip_ => ?_
   have start : pairs = ⟨⟨order,0⟩,outcomes⟩ := by
     simp only [core.slice.Slice.iter,ok.injEq] at start
     subst start
     simp only [core.iter.traits.iterator.Iterator.zip.trait_default,core.iter.traits.iterator.Iterator.zip.default,alloc.vec.IntoIteratorVec.into_iter] at zip_
     exact (ok.injEq .. ▸ (bind_tc_ok _ _).symm.trans zip_).symm
   subst start
-  have := filled files resolution (alloc.vec.Vec.len resolution.globals) order order.val 0 outcomes [] d ⟨alloc.vec.Vec.new _,v,plts,alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩
-    (alloc.vec.Vec.new _) (by simp) ⟨rfl,empty,rfl,rfl,rfl,rfl⟩ (by simpa using few)
+  have := filled files resolution (alloc.vec.Vec.len resolution.globals) order order.val 0 outcomes [] d ⟨alloc.vec.Vec.new _,alloc.vec.Vec.with_capacity _ (Slice.len order),plts,alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩
+    (alloc.vec.Vec.new _) (by simp) ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩ (by simpa using few)
   exact this.imp fun r all t is => by simpa only [List.nil_append] using all t is
+
 /-- Each import enters the tables with one row. -/
 theorem rows_once {outs : List (GlobalId × Outcome)} (once : (outs.map (·.1)).Nodup) : ((rows outs).map (·.1)).Nodup := by
   refine once.sublist ?_

@@ -7,7 +7,7 @@ namespace ImportEntriesCases
 private instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 private instance : ForeignCalls Unit :=
   ⟨fun _ _ => fail .panic,fail .panic,fun _ _ => fail .panic,fun _ _ => fail .panic,fun _ _ _ _ _ _ _ => fail .panic,fun _ _ _ _ _ _ _ => fail .panic,
-    fun _ _ _ _ => fail .panic,fun _ => fail .panic⟩
+    fun _ _ _ _ => fail .panic⟩
 
 private def nothing {T : Type} : Slice T := .from [] (by simp)
 

@@ -1309,7 +1309,7 @@ modules = { Straight = [], LoopRounds = [], FirstUses = [], ImportLists = ["list
 labels = true
 roots = ["crate::outcome", "crate::assemble"]
 include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_dyn_select::_", "bald_layout_dyn_strings::base::dynamic_metadata", "bald_dso_definitions::DsoSym", "bald_dynamic::SharedObject", "bald_elf_abi::Sym", "bald_elf_abi::_::sym_type"]
-opaque = ["bald_layout_types::_::from_indices", "bald_layout_types::_::default", "crate::protected_symbol", "crate::refuse_protected_text_word", "crate::referenced", "crate::plt_count"]
+opaque = ["bald_layout_types::_::from_indices", "bald_layout_types::_::default", "crate::protected_symbol", "crate::refuse_protected_text_word", "crate::referenced"]
 types = [
     "bald_args_diagnostics.Diagnostics",
     "bald_dso_aliases.StrongAliases",
@@ -1339,13 +1339,11 @@ functions = [
     "protected_symbol",
     "refuse_protected_text_word",
     "referenced",
-    "plt_count",
 ]
 cases = "ImportEntriesCases"
 modules = { Straight = [], AllPaths = [], LoopRounds = [], ImportKinds = ["classified", "answered"], ImportEntries = ["enter", "assembled", "one_address"] }
 
 [layout-dyn-imports.models]
-"alloc.vec.Vec.reserve" = "fun v _ => ok v"
 # The bytes of a name.
 "bald_global_name.ShortBytes" = "Slice Std.U8"
 "bald_global_name.ShortBytes.get" = "fun s => ok s"
