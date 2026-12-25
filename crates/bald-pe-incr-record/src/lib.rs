@@ -257,7 +257,8 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 .map(move |s| name_key(object.symbol_name(&s)))
         }),
     );
-    let mut names = bald_pe_incr_names::Names::record(order.into_iter().map(|(key, index)| {
+    // The objects' records, below, take the memory of the names moved here.
+    let mut names = bald_pe_incr_names::Names::record(order.into_iter().map(move |(key, index)| {
         use bald_pe_incr_names::{DefinitionOwner, Entry};
         let resolved = names[index].1;
         if let Resolved::Defined { rva, out } = resolved
@@ -785,9 +786,9 @@ fn exception_records(name: &[u8]) -> bool {
 fn detail(par: &bald_par::Par, inputs: &Inputs<'_, '_>, oi: usize, object: &CoffObject<'_>) -> ObjectDetail {
     let p = inputs.prepared;
     let mut keys = bald_pe_incr_model::keys::section_keys(par, object, &p.comdats[oi]);
-    let mut sections = Vec::new();
-    for (si, placement) in p.placements[oi].iter().enumerate() {
-        if placement.dropped() || placement.folded || exception_records(object.section_name_at(si)) {
+    let mut sections = Vec::with_capacity(p.placements[oi].kept().count());
+    for (si, placement) in p.placements[oi].kept() {
+        if placement.folded || exception_records(object.section_name_at(si)) {
             continue;
         }
         let header = &object.sections[si];
