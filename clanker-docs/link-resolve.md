@@ -150,7 +150,9 @@ The theorems say what the loop returns, not that it never panics. They assume:
   definition is a power of two.
 * **For the table** (`Lawful`): the loop is generic over a trait that numbers a symbol and
   finds the global of that number. The laws say that both results depend only on the place
-  of the symbol, and that a global changes only when the loop changes it. The
+  of the symbol, and that a global changes only when the loop changes it. A table that has to
+  know more about a visit can choose any relation that `resolve_symbol` is proved to keep
+  (`LawfulFor`, `Steady`). The
   [real table](../crates/bald-resolve-walk/src/region.rs) uses atomics and uninitialized
   memory, which do not translate. [ShardSlots](../verification/aeneas/control/ShardSlots.lean),
   [ShardInit](../verification/aeneas/control/ShardInit.lean) and
