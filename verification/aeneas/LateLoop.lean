@@ -121,15 +121,15 @@ def Decided (t : Table) (s : State (σ := σ)) (late : List Entry) :
 theorem late_exact {t : Table} {late : List Entry} {W : State (σ := σ) → Prop} (v : Visits members names m rename why t late W) {MIN : Std.Usize} {par : bald_par.Par}
     (helps : SpeculateRun.Helps (σ := σ) members m) {pool defs lists} {s : State (σ := σ)} {e : E} {iter} {y}
     (items : iter.val.map Prod.fst = late) (w : W s) (over : s.queue.val.length ≤ s.head.val ∨ Chosen.needs_restart s.chosen = ok true)
-    (run : bald_resolve_extract_drain.drain_with_threshold_loop MIN members names extract iter par m rename why e t pool defs lists s.queue s.causes s.flags s.chosen s.head = ok y) :
+    (run : bald_resolve_extract_drain.drain_with_threshold_loop MIN members names extract par m rename why e t pool defs lists s.queue s.causes s.flags s.chosen s.head iter = ok y) :
     Decided members names m rename why t s late y := by
   unfold bald_resolve_extract_drain.drain_with_threshold_loop at run
-  refine PartialLoop.returns (inv := fun x : _ × E × _ × _ × _ × _ × _ => W ⟨x.2.2.2.2.2.2,x.2.2.2.2.2.1,x.2.2.1,x.2.2.2.1,x.2.2.2.2.1⟩ ∧
-      (Chosen.needs_restart x.2.2.2.2.2.1 = ok true ∨ x.2.2.1.val.length ≤ x.2.2.2.2.2.2.val ∧ s.queue.val.length ≤ s.head.val ∧ ∃ done, done ++ x.1.val.map Prod.fst = late ∧
-        Lates members names m rename why (fun a _ b => a = b) t s done t ⟨x.2.2.2.2.2.2,x.2.2.2.2.2.1,x.2.2.1,x.2.2.2.1,x.2.2.2.2.1⟩))
+  refine PartialLoop.returns (inv := fun x : E × _ × _ × _ × _ × _ × _ => W ⟨x.2.2.2.2.2.1,x.2.2.2.2.1,x.2.1,x.2.2.1,x.2.2.2.1⟩ ∧
+      (Chosen.needs_restart x.2.2.2.2.1 = ok true ∨ x.2.1.val.length ≤ x.2.2.2.2.2.1.val ∧ s.queue.val.length ≤ s.head.val ∧ ∃ done, done ++ x.2.2.2.2.2.2.val.map Prod.fst = late ∧
+        Lates members names m rename why (fun a _ b => a = b) t s done t ⟨x.2.2.2.2.2.1,x.2.2.2.2.1,x.2.1,x.2.2.1,x.2.2.2.1⟩))
     (post := Decided members names m rename why t s late) ?_ ⟨w,over.symm.imp id fun over => ⟨over,over,[],items,.nil⟩⟩ run
   clear run over w items
-  rintro ⟨it,e,q,cs,f,c,h⟩ r ⟨w,state⟩ one
+  rintro ⟨e,q,cs,f,c,h,it⟩ r ⟨w,state⟩ one
   dsimp only at w state one
   unfold bald_resolve_extract_drain.drain_with_threshold_loop.body at one
   replace one := bound one
@@ -172,7 +172,7 @@ theorem late_exact {t : Table} {late : List Entry} {W : State (σ := σ) → Pro
       have settled : x.settled t = ok b1 := settled
       cases b1 with
       | true =>
-        have : r = .cont (it',e,q,cs,f,c,h) := by
+        have : r = .cont (e,q,cs,f,c,h,it') := by
           simp only [ite_true] at one
           split at one
           · replace one := bound one

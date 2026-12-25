@@ -797,6 +797,8 @@ SkipNear	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	&& self.read_unt
 WitnessRound	resolve-extract-pipeline	resolve-extract-chosen:src/reasons.rs	let cause = causes.get(position).copied();	let cause = causes.get(member).copied();	some (some 5)	some (some 6)	ScanWitness	round_takes
 WitnessDrain	resolve-extract-pipeline	resolve-extract-chosen:src/reasons.rs	let cause = causes.get(position).copied();	let cause = causes.get(member).copied();	some (some 5)	some (some 6)	DrainWitness	drains_loads
 TurnSkipped	resolve-extract-pipeline	resolve-extract-drain:src/lib.rs	if !chosen.group_passes.allows(visit) && !script_growth {	if chosen.group_passes.allows(visit) && !script_growth {	some false	some true	ScanDrop	turn_plain
+GroupReads	resolve-extract-pipeline	resolve-group-passes:src/lib.rs	if at > visit {	if at >= visit {	some 1	some 0	GroupLoops	allows_loop_exact
+GroupReplays	resolve-extract-pipeline	resolve-group-passes:src/deferred.rs	Replayed::DefinedReference => *flags & WEAK_ONLY != 0 &&	Replayed::DefinedReference => *flags & WEAK_ONLY == 0 &&	some 0	some 1	GroupSteps	replay_exact
 ScanList	resolve-extract-pipeline	resolve-extract-symbols:src/lib.rs	for (index, &(entry, state)) in definitions.iter().enumerate() {	for (index, &(entry, _)) in definitions.iter().enumerate() { let state = Definition::Weak;	some [(5, true), (6, false)]	some [(5, false), (6, false)]	ScanListed	listed_exact
 ScanFirstly	resolve-extract-pipeline	resolve-extract-drain:src/lib.rs	(next, 0), target, position)	(next, 0), target, offset)	some [2, 1]	some [1, 0]	ScanFirst	first_exact
 ScanPlace	resolve-extract-pipeline	resolve-extract-walks:src/lib.rs	row as usize	at.min(row as usize)	some 1	some 0	ScanAppend	append_exact

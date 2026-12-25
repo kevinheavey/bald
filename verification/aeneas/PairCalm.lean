@@ -37,10 +37,6 @@ theorem empty_pop {w : Waiting} (h : ScanTurn.Held order w []) {v k i u} : w.pop
   obtain ⟨_, e⟩ := (ScanTurn.turn_exact seat.placed h).1 rfl
   rw [e] at run; have e := AppendRows.ok_inj run; simp at e
 
-theorem free (t : SeedNeeds.Table) (c : Chosen) (passed) (v : Visit) (k : Std.U32) : ¬ScanDrop.Skips (σ := Unit) t c passed v k := by
-  rintro ⟨k, c', passed', g, _, _, allow⟩
-  exact Bool.noConfusion (Prod.mk.inj (AppendRows.ok_inj (show ok (true, ()) = ok (false, g) from allow))).1
-
 theorem level (o : Object) : (place o).unit = 0 := by
   unfold place; split <;> [rfl; (split <;> [rfl; (split <;> rfl)])]
 
@@ -178,8 +174,10 @@ theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members Sca
     intro t s live _ _ o _ _ d _ _ _
     rw [level]; exact Nat.zero_le _
   open_ := by
-    intro t s live w v k i _ _ _ skips
-    exact (free _ _ _ _ _ skips).elim
+    rintro t s live w v k i (⟨rfl, rfl⟩ | ⟨_, plain, _⟩ | ⟨no, _⟩) _ pop skips
+    · exact (ScanDrop.inactive_skips rfl skips).elim
+    · exact (ScanDrop.inactive_skips plain.2.2 skips).elim
+    · exact (empty_pop no pop).elim
   step := by
     rintro t s t' s' (⟨rfl, rfl⟩ | ⟨at_, plain, full, two_, q, x, here, held, kind, entry_, mine, p0, s0⟩ | ⟨no, _⟩) round
     · have targets : ∃ i : Std.Usize, ask.target = ok i ∧ (flags false false false).val[i.val]? = some false := by
@@ -188,7 +186,7 @@ theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members Sca
         exact ⟨i, by unfold bald_resolve_extract_queue.QueueEntry.target; simpa [lift, ask, core.option.Option.unwrap_or] using index, by rw [ei]; simp [flags]⟩
       obtain ⟨i0, target0, off0⟩ := targets
       have own : (begins u).queue.val = [ask] := by simp [begins, vec]
-      have plain0 : ScanAfter.Plain (begins u).chosen := ⟨rfl, rfl⟩
+      have plain0 : ScanAfter.Plain (begins u).chosen := ⟨rfl, rfl, rfl⟩
       have after {v k i b s'} (run : Turn members () nothing (table 0#u8 0#u8) (begins u) v k i b s') :=
         ScanAfter.after_turn seat.placed (x := turn) (q := ask) (s := begins u) h (by rw [own]; rfl) rfl plain0 target0 off0 run
       cases round with
