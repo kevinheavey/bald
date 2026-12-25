@@ -259,16 +259,25 @@ theorem sumU64 {I : Type} {it : core.iter.traits.iterator.Iterator I Std.U64} {i
   have same : w = r := UScalar.eq_of_val_eq (by rw [value,← Nat.mod_eq_of_lt fits]; rw [low,zero,Nat.zero_add,UScalar.size_def]; rfl)
   exact ⟨r,run,same ▸ wrapped,value⟩
 
+private theorem indexed_ (got : bald_got_types.GotTable) : ∃ b, bald_got_types.GotTable.only_indexed_addresses got = ok b := by
+  unfold bald_got_types.GotTable.only_indexed_addresses
+  split
+  · rcases got.global_addr with _|(_|_|_) <;> simp [core.option.Option.as_deref,core.ops.deref.DerefBoxInst,alloc.boxed.Box.deref,std.collections.hash.map.HashMap.is_empty]
+  · exact ⟨_,rfl⟩
+
 /-- `count_tls_relocations` counts them word by word. -/
 theorem thread_records {F : Type} (inst : core.ops.function.Fn F GotTarget Bool) (got : bald_got_types.GotTable) (shared loader : Bool) (uses : F) (named : GotTarget → Bool)
     (far : GotEntry → GotTarget) (call : ∀ e ∈ got.entries.val, ∀ t, asked far e.1 = some t → inst.call uses t = ok (named t)) (few : got.entries.val.length < 2^62)
     (whole : ∀ e ∈ got.entries.val, ∀ a b, (e.1 = .TpOffAt a b → ∃ n, bald_got_types.GotTable.tpoff_entry got e.1 = ok (some (far e.1,n))) ∧
       (e.1 = .DtpOffAt a b → ∃ n, bald_got_types.GotTable.dtpoff_entry got e.1 = ok (some (far e.1,n))))
     (filed : bald_got_types.GotTable.only_indexed_addresses got = ok true → ∀ e ∈ got.entries.val, ∃ t, e.1 = .Addr t) :
-    Every (count_tls_relocations inst got shared loader uses) fun n => n.val = (got.entries.val.map fun e => records far shared loader named e.1).sum := by
+    ∃ n, count_tls_relocations inst got shared loader uses = ok n ∧ n.val = (got.entries.val.map fun e => records far shared loader named e.1).sum := by
+  obtain ⟨b,hb⟩ := indexed_ got
   unfold count_tls_relocations
-  refine Every.step fun b hb => Every.either (fun x => Every.value ?_) fun _ => ?_
-  · subst x
+  simp only [hb,bind_ok]
+  cases b with
+  | true =>
+    refine ⟨_,rfl,?_⟩
     have all := filed hb
     rw [List.sum_eq_zero]
     · rfl
@@ -276,7 +285,8 @@ theorem thread_records {F : Type} (inst : core.ops.function.Fn F GotTarget Bool)
       obtain ⟨e,in_,rfl⟩ := List.mem_map.1 mem
       obtain ⟨t,is⟩ := all e in_
       rw [is]; rfl
-  · have one : ∀ e ∈ got.entries.val, ∃ n : Std.U64, (count_tls_relocations.closure.Insts.CoreOpsFunctionFnMutTupleShared1PairGotEntryU64U64 inst).call_mut (uses,shared,got,loader) e = ok (n,(uses,shared,got,loader)) ∧
+  | false =>
+    have one : ∀ e ∈ got.entries.val, ∃ n : Std.U64, (count_tls_relocations.closure.Insts.CoreOpsFunctionFnMutTupleShared1PairGotEntryU64U64 inst).call_mut (uses,shared,got,loader) e = ok (n,(uses,shared,got,loader)) ∧
         n.val = records far shared loader named e.1 := by
       rintro ⟨e,at_⟩ mem
       have far_ := whole _ mem
@@ -326,9 +336,10 @@ theorem thread_records {F : Type} (inst : core.ops.function.Fn F GotTarget Bool)
     have same : (alloc.vec.Vec.deref got.entries).val = got.entries.val := by rw [alloc.vec.Vec.deref,Slice.from_val]
     rw [same] at yields
     obtain ⟨n,checked,wrapping,value⟩ := sumU64 yields (by rw [total]; omega)
-    refine Every.known rfl (Every.known rfl fun m run => ?_)
-    have : m = n := ParseRun.same (run.symm.trans (by first | exact checked | exact wrapping))
-    rw [this,value,total]
+    refine ⟨n,?_,value.trans total⟩
+    simp only [Bool.false_eq_true,ite_false]
+    refine (Straight.pass rfl _).trans ((Straight.pass rfl _).trans ?_)
+    first | exact checked | exact wrapping
 
 #print axioms got_section
 #print axioms thread_records

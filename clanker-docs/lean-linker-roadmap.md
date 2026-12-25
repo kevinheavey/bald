@@ -2294,10 +2294,11 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 - The room of each copy lies in its section, aligned and behind what was there, and no two rooms overlap.
 
 **Not vacuous.** A small link meets all assumptions at once, and Bald's code returns for it, for the theorems about the sections of the GOT, the PLT and the
-IFUNCs, about rooms and records of copies ([LayoutWitness](../verification/aeneas/LayoutWitness.lean)), the tables of imports
+IFUNCs, about rooms and records of copies and the records of thread-local words ([LayoutWitness](../verification/aeneas/LayoutWitness.lean)), the tables of imports
 ([ImportWitness](../verification/aeneas/ImportWitness.lean)), the flags of a global ([FlagWitness](../verification/aeneas/FlagWitness.lean)), the
 words that the loader fills ([FilledWitness](../verification/aeneas/FilledWitness.lean)) and the names of an IFUNC
-([OriginWitness](../verification/aeneas/OriginWitness.lean)). `answered` and `merged` have no such example yet.
+([OriginWitness](../verification/aeneas/OriginWitness.lean)), and what a file adds to the GOT if it loads the address of an IFUNC
+([MergeWitness](../verification/aeneas/MergeWitness.lean)). `answered` has no such example yet.
 
 **Assumed**
 - `classify` maps `outcome` over the imports in parallel, and `collect` calls the functions above for each file in turn. Both are not translated yet.
