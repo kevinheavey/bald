@@ -1832,15 +1832,19 @@ cases = "FrameHeaderCases"
 modules = { Straight = [], StubBytes = [], LeFields = [], FrameHeader = ["written", "refers"] }
 
 [eh-frame-collect]
-roots = ["crate::_::cie", "crate::_::fde", "crate::retain_live_cies", "crate::collect_serial", "crate::walk::records"]
+parallel = true
+roots = ["crate::_::cie", "crate::_::fde", "crate::retain_live_cies", "crate::collect_serial", "crate::walk::records", "crate::parallel::collect_parallel"]
 include = ["bald_eh_frame_read::Entry", "bald_eh_frame_read::Format", "bald_eh_frame_read::_::eq", "bald_eh_frame_read::augmentation::AugmentationScan", "bald_eh_frame_policy::Policy", "bald_elf_abi::Rela", "bald_elf_abi::_::sym", "bald_elf_abi::_::rtype", "bald_binary_read::endian::Endian", "bald_eh_frame_runs::_", "bald_input_types::_", "bald_layout_script_types::Frag", "bald_layout_script_types::FragKind", "bald_layout_script_types::EhFrameFragmentId", "bald_layout_script_types::_::try_from_usize", "bald_layout_script_types::EhFrames", "bald_layout_script_types::_::default", "bald_eh_frame_policy::Table", "bald_eh_frame_policy::Input", "bald_eh_frame_policy::_::default"]
 types = ["bald_layout_merge_types.OutputSectionId", "bald_eh_frame_rewrite.Record", "anyhow.Error", "bald_eh_frame_read.Records", "bald_eh_frame_read.Record", "bald_eh_frame_read.Error", "bald_eh_frame_read.augmentation.CieError"]
 functions = ["bald_error.implementation.missing", "bald_error.implementation.missing_message", "bald_error.implementation.integer_context", "bald_eh_frame_read.Record.offset", "bald_eh_frame_read.Record.end", "bald_eh_frame_read.Record.id", "bald_eh_frame_read.Record.format", "bald_eh_frame_read.Records.Insts.CoreIterTraitsIteratorIteratorResultEntryError.next", "bald_eh_frame_read.records", "bald_eh_frame_read.augmentation.fde_encoding", "bald_eh_frame_pc_begin.range_extent", "bald_eh_frame_pc_begin.empty_range", "cie_error"]
 opaque = ["crate::cie_error"]
 cases = "FrameCollectCases"
-modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"], LoopRounds = [], FrameRetain = ["retain_exact"], FrameGather = ["collected"], FrameParse = ["parsed"], FrameSerial = ["serial", "shared"] }
+modules = { Straight = [], FrameCollect = ["cie_kept", "fde_kept", "reuse_kept"], LoopRounds = [], FrameRetain = ["retain_exact"], FrameGather = ["collected"], FrameShare = [], FrameCount = [], FrameStarts = ["starts", "fragment"], FrameFirsts = [], FrameRun = [], FrameWhole = [], FrameParallel = ["gathered"], FrameParse = ["parsed"], FrameSerial = ["serial", "parallel", "shared"] }
 
 [eh-frame-collect.models]
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+"core.slice.iter.Iter.Insts.CoreIterTraitsIteratorIteratorSharedAT.size_hint" = "fail"
+"bald_parallel_write.runs.collect" = "fun runs offset => do let runs ← rayoniterIndexedParallelIteratorInst.ParallelIteratorInst.drive runs; bald_par.collectRuns (coreopsfunctionFnFTupleUsizeUsizeInst.call offset) coreitertraitsexact_sizeExactSizeIteratorInst.iteratorInst.size_hint coreitertraitsexact_sizeExactSizeIteratorInst.iteratorInst.next runs"
 # The type of its argument varies, and the proof has no 64-bit records.
 "bald_error.unsupported" = "fail"
 "bald_eh_frame_pc_begin.DW_EH_PE_OMIT" = "ok 255#u8"
@@ -1874,9 +1878,9 @@ roots = ["crate::collect_with_policy", "{impl bald_eh_frame_runs::live::Targets 
 include = ["bald_input_types::_", "bald_eh_frame_policy::_", "bald_performance_policy::unwind::_", "bald_reloc_records::_", "bald_elf_abi::_", "bald_elf_types::_", "bald_resolve_types::_", "bald_eh_frame_runs::live::Targets", "bald_eh_frame_runs::relocs::Offsets", "bald_eh_frame_runs::spans::extend", "bald_eh_frame_runs::spans::_", "bald_eh_frame_plan::_", "bald_eh_frame_plan::direct", "bald_eh_frame_plan::classify", "bald_eh_frame_plan::crowded", "bald_eh_frame_plan::Coordinate", "bald_eh_frame_plan::Target", "bald_eh_frame_plan::Context", "bald_eh_frame_plan::Decision", "bald_eh_frame_plan::Tracker", "bald_eh_frame_plan::Run", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::_::from_u32", "bald_eh_frame_runs::spans::Starts", "bald_eh_frame_runs::spans::place", "bald_eh_frame_collect::walk::Input", "bald_got_key::_", "bald_layout_placement::_", "bald_layout_script_types::EhFrameFragmentId"]
 arbitrary = true
 parallel = true
-opaque = ["bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_input_types::_::relas_for", "crate::collect_parallel", "crate::whole_section", "crate::sorted_relas", "crate::relocations_outside_records"]
+opaque = ["bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_input_types::_::relas_for", "crate::whole_section", "crate::sorted_relas", "crate::relocations_outside_records"]
 cases = "FrameSourceCases"
-modules = { Straight = [], FrameSource = ["asks"], FrameKeys = ["key_exact"], FrameSection = ["parse_exact"], FrameAny = ["section_exact"], FrameOutput = ["gathering", "inputs", "described", "collected"], FramePlan = ["appends", "planned"], FrameTrack = ["observes", "tracks", "ends"], FrameSmallLink = ["finds", "small_link"] }
+modules = { Straight = [], FrameSource = ["asks"], FrameKeys = ["key_exact"], FrameSection = ["parse_exact"], FrameAny = ["section_exact"], FrameOutput = ["gathering", "inputs", "described", "collected"], FramePlan = ["appends", "planned"], FrameTrack = ["observes", "tracks", "ends"], FrameWholeLink = ["finds", "whole_link"] }
 
 [output-eh-reloc]
 seconds = 50

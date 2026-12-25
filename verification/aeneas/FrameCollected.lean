@@ -1,4 +1,4 @@
-import FrameSmallLink
+import FrameWholeLink
 import FrameTrack
 import FrameRecords
 
@@ -7,7 +7,7 @@ open Aeneas Aeneas.Std Result
 open LinkObjects LinkReference LinkReference.Frames Relr.Elf Relr.Elf.Objects
 open bald_eh_frame
 open bald_eh_frame.bald_input_types (InputSectionId)
-open FrameSmallLink (Finds count ident frag)
+open FrameWholeLink (Finds count ident frag)
 namespace FrameCollected
 variable {σ : Type} [Foreign σ] [Calls σ]
 
@@ -99,7 +99,7 @@ theorem found (linked : FrameSection.Linked σ) (boxes : FrameTrack.Boxes σ) (c
     obtain ⟨sym,at_,kind⟩ := section_symbols (Bool.and_eq_true _ _ ▸ valid).2 offset mem
     rw [show r.r_info.val/2^32 = _ from symbol]
     exact (locals _ sym at_ kind).1
-  obtain ⟨is,told,finds⟩ := FrameSmallLink.finds linked reads wide little sound holds big (fun sect => !kept (sect+LinkIndex.stride*(p.block.id/LinkIndex.stride))) locals rows valid _ policy tracks
+  obtain ⟨is,told,finds⟩ := FrameWholeLink.finds linked reads wide little sound holds big (fun sect => !kept (sect+LinkIndex.stride*(p.block.id/LinkIndex.stride))) locals rows valid _ policy tracks
   have small : ∀ i ∈ is, i.stop.val < 2^32 := by
     intro i m
     obtain ⟨n,lt,rfl⟩ := List.getElem_of_mem m
@@ -136,18 +136,18 @@ theorem all_found (linked : FrameSection.Linked σ) (boxes : FrameTrack.Boxes σ
     obtain ⟨starts',xs,as_,bs⟩ := all_found linked boxes collects rest more
     exact ⟨by simpa using ⟨starts,starts'⟩,x :: xs,.cons a as_,.cons b bs⟩
 
-/-- **Below 65,536 records, `collect_with_policy` returns the records of the reference**: one CIE and then each record whose code the
+/-- **`collect_with_policy` returns the records of the reference**: one CIE and then each record whose code the
 link keeps, in order and without gaps, and nothing if there is none. -/
 theorem reference_records (sections_ : FrameSection.Linked σ) (outputs : FrameOutput.Linked σ)
     (nothing : bald_eh_frame.bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default (σ := σ) = ok ⟨false,false,false,false,false⟩)
-    (serial : FrameSmallLink.Serial σ) (par : bald_par.Par) (d : bald_args_diagnostics.Diagnostics) (files : Slice bald_input_types.ObjectFile)
+    (serial : FrameWholeLink.Serial σ) (parallel : FrameWholeLink.Parallel σ) (par : bald_par.Par) (d : bald_args_diagnostics.Diagnostics) (files : Slice bald_input_types.ObjectFile)
     (resolution : bald_resolve_types.Resolution) (placements : Slice (Slice bald_layout_placement.Placement)) (p : bald_eh_frame.bald_eh_frame_policy.Policy)
     (boxes : FrameTrack.Boxes σ) (collects : FramePlan.Collects σ)
     {sections : alloc.vec.Vec InputSectionId} (inputs : input_sections (σ := σ) par placements = ok sections)
     {link : List ByteArray} {kept : Nat → Bool} {id : Part → _root_.bald_eh_frame_collect.bald_input_types.InputSectionId}
     {ps : List Part} {rss : List (List Frames.Record)} (read : ps.mapM (Frames.read link) = .ok rss)
     (same : List.Forall₂ (Read (σ := σ) files resolution placements link kept id) ps sections.val)
-    (few : ps.length + rss.flatten.length < 65536)
+    (few : ps.length + rss.flatten.length < 4294967295) (room : ps.length < Std.Usize.max)
     (l : LinkPlan.Layout) :
     ∃ eh, collect_with_policy (σ := σ) par d files resolution placements p = ok (.Ok eh) ∧
       let rs := rss.flatten.filter fun r => kept r.code
@@ -155,7 +155,7 @@ theorem reference_records (sections_ : FrameSection.Linked σ) (outputs : FrameO
       else ∃ fs, eh.frags.val = fs.map frag ∧ List.Forall₂ (FrameRecords.Shown link id l) fs (FrameImage.spots 0 (FrameRecords.pieces l rs)) ∧
         eh.size.val = ((FrameRecords.pieces l rs).map FrameImage.Piece.size).sum + 4 ∧ (eh.table ≠ .Omit → eh.fde_count.val = rs.length) := by
   obtain ⟨starts,xs,finds,parsed⟩ := all_found sections_ boxes collects read same
-  have small : count xs < 65536 := by
+  have small : count xs < 4294967295 := by
     have live := (FrameRecords.comes read parsed).length_eq
     have upto : (rss.flatten.filter fun r => kept r.code).length ≤ rss.flatten.length := List.length_filter_le _ _
     have parts := parsed.length_eq
@@ -169,15 +169,10 @@ theorem reference_records (sections_ : FrameSection.Linked σ) (outputs : FrameO
         split <;> omega
     have := this xs
     omega
-  obtain ⟨eh,by_,ids,given,run,names,long_,number_,serial_,gives,frags,size,number⟩ :=
-    FrameSmallLink.small_link outputs nothing serial par d files resolution placements p (fun _ => FrameTrack.ends boxes collects) inputs starts finds small
+  obtain ⟨eh,by_,run,made,frags,size,number⟩ :=
+    FrameWholeLink.whole_link outputs nothing serial parallel par d files resolution placements p (fun _ => FrameTrack.ends boxes collects) inputs starts finds small (by rw [← same.length_eq]; exact room)
   refine ⟨eh,run,?_⟩
-  have few_ : FrameGather.total given.val ≤ FrameGather.count given.val*2^32 := FrameSmallLink.bytes_few _
-  obtain ⟨by',run',is⟩ := FrameRecords.gathered (σ := FrameParsed.Shipped) read parsed CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash FrameSmallLink.key_same ids given long_
-    gives (by rw [number_]; omega) (by omega) l
-  obtain rfl : by' = by_ := by
-    have := run'.symm.trans serial_
-    simpa using this
+  have is := FrameRecords.gathered (σ := FrameParsed.Shipped) read parsed made l
   intro rs
   rw [frags,size]
   dsimp only at is

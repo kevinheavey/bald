@@ -703,7 +703,7 @@ These say more about single steps:
 
 - `ObjectFile` gives the collector the bytes and relocations of each input section (`Read` in
   [FrameCollected](../verification/aeneas/FrameCollected.lean)). Then `collect_with_policy` is proved to return the reference's live
-  records below 65,536 records. `collect_parallel`, for larger links, gives the same result, which a test compares.
+  records.
 - `write_eh_frame` cuts the kept records into runs, gives each its bytes of `.eh_frame`, and passes it to `write_run`, which
   [is proved](aeneas.md#small-crates-from-one-catalog), as is that the runs join. Then it sorts the rows of all runs and gives
   them to `bald_eh_frame_hdr::write`. For the relocation of its code address, `EhLayout::section_target` gives each FDE the address of its
@@ -1413,8 +1413,8 @@ What Aeneas says about the functions behind these assumptions, with the pin `3f1
 `--include` for `bald_eh_frame_runs::_`, `bald_eh_frame_read::_` and `bald_eh_frame_rewrite::Record`:
 
 - `retain_live_cies` translates, and `FrameRetained.retained` proves it.
-- `collect_serial` translates since its key is a type parameter, and `FrameGather.collected` proves it. Links with many
-  records use `collect_parallel`, which has no proof.
+- `collect_serial` translates since its key is a type parameter, and `FrameGather.collected` proves it. So does
+  `collect_parallel`, which links with many records use, and `FrameParallel.gathered` proves it.
 - `walk::records` translates, and `FrameParsed.records_exact` proves it. It asks for symbols and relocations through the
   trait `walk::Input`. `step` returns plain numbers, because a record that borrows from the reader made every join in the
   loop fail.
@@ -1422,7 +1422,7 @@ What Aeneas says about the functions behind these assumptions, with the pin `3f1
   observer of the walk holds only what it changes and gets the rest through a shared borrow: Aeneas cannot give back a
   `&mut` of a struct that also holds the placements. `ObjectFile::section_name` uses a raw pointer, so `section_bytes` and
   `relas_for` stay foreign.
-- `collect_with_policy` translates, and `FrameSmallLink.small_link` proves it for links with fewer than 65,536 records. Its
+- `collect_with_policy` translates, and `FrameWholeLink.whole_link` proves it. Its
   loop over the parsed sections (`gather`) and the facts about the output section (`describe`) are their own functions,
   because Aeneas cannot join branches in a closure that hold borrowed results. `whole_section` crashes Aeneas
   ("ty_regions shouldn't be called on erased or body regions"). GNU ld alone reaches it, for a section that it cannot parse.
@@ -2282,7 +2282,7 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
 [refuses the file](compatibility.md), and so does Bald in LLD mode.
 
 **Next**
-1. Join `FrameMany.serial` with `FrameAny.section_exact` and `collect_with_policy`, as 88 did for sections with one header (`FrameSmallLink`).
+1. Join `FrameMany.serial` with `FrameAny.section_exact` and `collect_with_policy`, as 88 did for sections with one header (`FrameWholeLink`).
 2. `write_eh_frame` (88) with `FrameWrittenRun.written` in place of `placed_exact`, which has one relocation in each FDE and none in a CIE. Then show that the
    records which `written` describes are those that `UnwindClaim` asks for (`FrameListed.listed` does so for one record).
 3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
