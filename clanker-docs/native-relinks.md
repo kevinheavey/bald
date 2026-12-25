@@ -78,6 +78,7 @@ time until 2026-12-25. Test binaries were patched, as nothing deletes them. Bald
 
 `scripts/verify-cargo-volumes.py` checks this with Cargo's own builds, with and without the tag. The workflow
 runs it on C:, on D: (NTFS) and on a Dev Drive (ReFS) that it makes in a virtual disk.
+Its input `tests` runs tests of `bald` with their outputs on D: and the user's cache on C:.
 
 There is no fallback to a real copy. Cargo's outputs no longer need one, unless the file system has no hard links at
 all, as exFAT, where links stay full. A copy would be another file than the one the cache describes, so
