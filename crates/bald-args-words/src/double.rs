@@ -32,12 +32,14 @@ fn directory(arg: &str) -> Option<&'static str> {
 fn first(arg: &str) -> Option<&'static str> {
     Some(match arg {
         "-accept-unknown-input-arch" => "--accept-unknown-input-arch",
+        "-add-needed" => "--add-needed",
         "-allow-multiple-definition" => "--allow-multiple-definition",
         "-allow-shlib-undefined" => "--allow-shlib-undefined",
         "-as-needed" => "--as-needed",
         "-build-id" => "--build-id",
         "-check-sections" => "--check-sections",
         "-check-uleb128" => "--check-uleb128",
+        "-copy-dt-needed-entries" => "--copy-dt-needed-entries",
         "-ctf-variables" => "--ctf-variables",
         "-ctors-in-init-array" => "--ctors-in-init-array",
         "-debug-names" => "--debug-names",

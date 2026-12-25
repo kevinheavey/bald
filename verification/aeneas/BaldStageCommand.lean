@@ -125,7 +125,7 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
   obtain rfl : p = (parts s).optimization := by simpa using p0.symm.trans d.optimization
   obtain rfl : m = (parts s).macho := by simpa using m0.symm.trans d.macho
   have output : Text (str "a.out") "a.out" := CommandRead.text_str (by rw [U32.max_eq]; decide +kernel)
-  dsimp only [parts] at i2 i4 i5 i7 c4 c5 c6 c7 c8 c9 c13 c14 l5 l7 l8 l10 l11 y5 y6 y7 y8 y9 y10 y11 y12 y13 z7 z8 z19 z27 z28 z29 p1
+  dsimp only [parts] at i2 i3 i4 i5 i7 c4 c5 c6 c7 c8 c9 c13 c14 l5 l7 l8 l10 l11 y5 y6 y7 y8 y9 y10 y11 y12 y13 z7 z8 z19 z27 z28 z29 p1
   have more : More defaults (ready s w) := by
     constructor
     · rfl
@@ -182,10 +182,10 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
     · rw [z32]; rfl
     · exact ⟨c19,z33,p4,by rw [z34]; rfl,by rw [z35]; rfl,by rw [z36]; rfl,by rw [z37]; rfl⟩
     · exact ⟨fun _ => l12,l13,z30,z31.trans c17.symm,fun on => Bool.noConfusion (y15.symm.trans on),y16,y17⟩
-  refine ⟨⟨⟨q.native,?_,⟨i3,i6⟩,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,rfl,.executable false⟩,
+  refine ⟨⟨⟨q.native,?_,i6,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,rfl,.executable false⟩,
     ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp; rfl⟩,⟨l6,nofun⟩,more⟩,⟨?_,?_,?_,?_⟩,?_,?_,
       by simpa [z7,z8] using short,by simpa [lengths,c9,y5,y6,y7,y8,y9,z19,y10,l8,y11,z27,y12,y13] using short⟩
-  · simp [i2,i4,i5]; rfl
+  · simp [i2,i3,i4,i5]; rfl
   · rw [d.stack]; exact .nil
   · rfl
   · rfl
