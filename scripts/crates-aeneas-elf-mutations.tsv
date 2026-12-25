@@ -994,6 +994,9 @@ FrameSectionsTail	output-apply-eh	src/lib.rs	        .fill(0);	        .fill(1);
 FrameSectionsStart	output-apply-eh	src/lib.rs	usize::try_from(osec.offset + layout.eh.base)	usize::try_from(osec.offset)	some [(9, 8), (1, 8), (9, 8), (2, 20), (0, 8), (9, 12)]	some [(9, 6), (1, 8), (9, 10), (2, 20), (0, 8), (9, 12)]	FrameSections	placed
 FramePlanBytes	output-apply-eh	plt-unwind:src/lib.rs	&bytes[..usize::from(plan.len)]	&bytes[..usize::from(plan.len) + 1]	some ([(9, 3), (7, 4), (9, 57)], [(5, 6)])	some ([(9, 3), (7, 5), (9, 56)], [(5, 6)])	FramePlans	plan_stored
 FramePlanRow	output-apply-eh	plt-unwind:src/lib.rs	fdes.push(row);	fdes.push((row.1, row.0));	some ([(9, 3), (7, 4), (9, 57)], [(5, 6)])	some ([(9, 3), (7, 4), (9, 57)], [(6, 5)])	FramePlans	plan_stored
+FrameAddedSize	output-apply-eh	plt-unwind:src/lib.rs	.and_then(|n| n.checked_add(4))	.and_then(|n| n.checked_add(8))	some ([144, 2], [(120, 0), (100, 0)])	some ([152, 2], [(124, 0), (100, 0)])	FrameAdded	finished
+FrameAddedHeader	output-apply-eh	plt-unwind:src/lib.rs	if record == Some(standard.as_slice())	if record != Some(standard.as_slice())	some ([144, 2], [(120, 0), (100, 0)])	some ([144, 2], [(120, 120), (100, 100)])	FrameAdded	chosen
+FrameAddedNext	output-apply-eh	plt-unwind:src/lib.rs	plan.next = eh.generated.take();	plan.next = None;	some ([144, 2], [(120, 0), (100, 0)])	some ([144, 2], [(120, 0)])	FrameAdded	attached
 FrameCompleteRoom	output-apply-eh	src/lib.rs	if layout.eh.base.saturating_add(layout.eh.size) > osec.size {	if layout.eh.base.saturating_add(layout.eh.size) >= osec.size {	some [(9, 8), (1, 8), (9, 8), (2, 20), (0, 8), (9, 12)]	none	FrameComplete	complete
 FrameKeepFirst	output-apply-eh	src/lib.rs	|row, last| row.0 == last.0	|row, last| row.1 == last.1	[(1, 1), (2, 2)]	[(1, 1), (1, 2)]	FrameStored	keeps
 PropertyFoldNotes	gnu-property-fold	src/lib.rs	self.bits |= bits	self.bits &= bits	some 3	some 0	PropertyFold	shared
