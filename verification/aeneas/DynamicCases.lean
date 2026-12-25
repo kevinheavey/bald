@@ -14,7 +14,7 @@ def Stored : Option (List (Option Nat)) := value do
   let c ← put_version core.marker.CopyU32 b 1#u16 9#u32
   ok (c.val.map (·.map UScalar.val))
 
-instance : Foreign Unit := by constructor <;> first | exact Unit | exact fun _ => Unit | exact fun _ _ => Unit
+instance : Foreign Unit := by constructor <;> intros <;> exact Unit
 
 /-- Sizes are 1, and a cast gives no records. Nothing else returns. -/
 instance : Calls Unit := by

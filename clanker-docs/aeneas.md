@@ -3894,6 +3894,31 @@ make changes to the emitted code visible even when the event language is
 unchanged. Review changes in the Rust bodies and the corresponding views
 before updating a digest.
 
+## Proofs that survive edits
+
+From 11 to 24 December 2026, 3,588 commits changed Rust. 144 commits changed the digest of a control program. 1,809 touched a
+crate with a catalog entry, and about 75 of them had to change an existing proof of the catalogs, or a later commit did.
+We read the 41 that say so and sorted them by their cause:
+
+| Cause | Commits |
+| --- | ---: |
+| The behaviour changed, so the statement had to | 16 |
+| An `include`, `types` or hand-written model names a function or type that moved to another crate, or a new one | 12 |
+| The proof repeats an intermediate step: the order of two reads, a debug assertion, a number that the theorem does not need | 5 |
+| Fields without names: `⟨a,b,c⟩` for a structure of the translation, or foreign types by number | 4 |
+| Aeneas or its library gave a function another signature | 4 |
+| Two theorems got the same name | 4 |
+
+(Some have two causes.) So most repairs that no change of behaviour asked for come from lists of names. These habits avoid them:
+
+* **Include crates, not functions.** `bald_coff_index::_` needed no change when a parser began to use another type of that crate.
+  `bald_coff_index::SectionFamilies` did, a few hours after it had been written. A single item is worth it only if the rest of the
+  crate doesn't translate or takes long. If an item is missing, the script now prints the line to add.
+* **Name the fields** of the translation's structures (`{ t with here }`) where a proof or a case builds one, and let
+  `by constructor <;> intros <;> exact Unit` give the foreign types. The script refuses a list of them by number.
+* **Say what the function returns**, for any way to get there. Keep a step in a lemma of its own if other proofs need it, and give a
+  constant such as a magic number one definition that all modules use.
+
 ## Renumbering proofs after an unrelated change
 
 Blocks and locals are numbered in source order, so any edit to a function

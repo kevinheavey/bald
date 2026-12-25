@@ -7,7 +7,10 @@ namespace ArgsStateCases
 open bald_layout_control (ShortSection LayoutControl)
 set_option linter.unusedVariables false
 
-instance : Foreign Unit := ⟨Nat,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Unit := by
+  constructor
+  case type0 => exact Nat
+  all_goals exact Unit
 
 def got {α : Type} (r : Result α) : Option α := match r.match with | .ok x => some x | _ => none
 def text (s : Str) : List Nat := (Slice.val s).map (·.val)

@@ -5,7 +5,10 @@ open Aeneas Aeneas.Std Result bald_resolve_bind_undefined
 namespace UndefinedNamesCases
 
 /-- A short name is its text. Nothing else has a content. -/
-instance kinds : Foreign Unit := ⟨Unit,Unit,Slice Std.U8,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance kinds : Foreign Unit := by
+  constructor
+  case type2 => exact Slice Std.U8
+  all_goals exact Unit
 
 /-- A definition of this size. -/
 def symbol (size : Std.U64) : bald_dso_definitions.DsoSym := ⟨0#u8,false,false,false,1#u8,false,1#u16,size,0#u64,none⟩

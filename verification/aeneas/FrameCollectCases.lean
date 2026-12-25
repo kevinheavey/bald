@@ -48,7 +48,11 @@ def FrameRetainNumbers := pruned.map fun p => p.1.map (·.payload.val)
 /-- Where a record starts and ends, and its CIE pointer. -/
 abbrev Span := Std.Usize × Std.Usize × Std.U64
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,List Span,Span,Unit,Unit⟩
+instance : Foreign Unit := by
+  constructor
+  case type3 => exact List Span
+  case type4 => exact Span
+  all_goals exact Unit
 
 /-- The reader yields these records. -/
 instance : ForeignCalls Unit where

@@ -5,7 +5,7 @@ open Aeneas Aeneas.Std Result
 open bald_elf_stack_policy
 namespace StackPolicyCases
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Unit := by constructor <;> exact Unit
 
 private def notes : core.iter.traits.iterator.Iterator (List Note) Note where
   next := fun xs => ok (xs.head?,xs.tail)

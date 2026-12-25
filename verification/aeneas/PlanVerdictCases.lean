@@ -19,7 +19,7 @@ def PlanRoom := verdict
 
 /-! The output part of a section at 40, for an input of twelve bytes. Slots are multiples of 16. -/
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Unit := by constructor <;> exact Unit
 theorem room {T : Type} (l : List T) (h : l.length ≤ 12) : l.length ≤ Std.Usize.max := by scalar_tac
 def vec {T : Type} (l : List T) (h : l.length ≤ 12 := by simp) : alloc.vec.Vec T := .from l (room _ h)
 def bytes (n : Nat) (h : n ≤ 12 := by simp) : Slice Std.U8 := .from (List.replicate n 0#u8) (room _ (by simpa using h))

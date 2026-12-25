@@ -6,26 +6,12 @@ open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald
 namespace ScanCases
 set_option linter.unusedVariables false
 
-instance : Foreign Unit where
-  type0 := Unit
-  type1 := Unit
-  type2 := Unit
-  type3 := Unit
-  type4 := Unit
-  type5 := Unit
-  type6 := Unit
-  type7 := Unit
-  type8 := Unit
-  type9 := Unit
-  type10 := Unit
-  type11 := Unit
-  type12 := Unit
-  type13 := Unit
-  type14 := Unit
-  type15 := Unit
-  type16 := Unit
+instance : Foreign Unit := by
+  constructor
   -- A file has one section, and this is its place.
-  type17 := Std.U32
+  case type17 => exact Std.U32
+  all_goals exact Unit
+
 /-- A 64-bit word with an absolute address -/
 def word : bald_elf_abi.Rela := ⟨0#u64,1#u64,0#i64⟩
 

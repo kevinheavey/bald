@@ -5,16 +5,7 @@ open Aeneas Aeneas.Std Result bald_resolve_comdat
 open bald_input_types (ObjectFile ComdatGroup)
 namespace ComdatWalkCases
 
-instance : Foreign Unit where
-  type0 := Unit
-  type1 := Unit
-  type2 := Unit
-  type3 := Unit
-  type4 := Unit
-  type5 := Unit
-  type6 := Unit
-  type7 := Unit
-  type8 := Unit
+instance : Foreign Unit := by constructor <;> exact Unit
 
 def list {α : Type} (xs : List α) (h : xs.length ≤ 100 := by decide) : Slice α := Slice.from xs (by scalar_tac)
 

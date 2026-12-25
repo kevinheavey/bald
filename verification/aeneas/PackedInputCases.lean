@@ -5,8 +5,10 @@ open Aeneas Aeneas.Std Result bald_layout_bin_classify
 namespace PackedInputCases
 
 /-- `Chunks` keeps the numbers that `place` gets. -/
-instance : Foreign (List Nat) :=
-  ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,List Nat,Unit,Unit⟩
+instance : Foreign (List Nat) := by
+  constructor
+  case type11 => exact List Nat
+  all_goals exact Unit
 
 instance : Calls (List Nat) where
   function0 _ _ := ok none

@@ -4,11 +4,11 @@ import ArgsNative
 open Aeneas Aeneas.Std Result bald_args_native
 namespace VersionHandoffCases
 
-instance : Foreign Unit where
-  type0 := Unit
-  type1 := Unit
-  function0 _ := ok ()
-  function1 _ := ok ()
+instance : Foreign Unit := by
+  constructor
+  case function0 => exact fun _ => ok ()
+  case function1 => exact fun _ => ok ()
+  all_goals exact Unit
 
 /-- The first two characters of each line. -/
 def lines (r : elf_output.Requests) (limit : Std.Usize) : Option (List String) :=

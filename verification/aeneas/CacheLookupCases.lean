@@ -5,7 +5,10 @@ open Aeneas Aeneas.Std Result bald_input_cache_store bald_input_cache_lookup
 namespace CacheLookupCases
 
 /-- An index holds at most one entry. -/
-instance : Foreign Unit := ⟨fun _ => Unit,fun _ _ => Unit,Unit,Unit,Unit,Unit,Unit,Unit,fun _ => Unit,Unit,Unit,Option,Unit,Unit,Unit,Unit,fun _ => Unit,Unit⟩
+instance : Foreign Unit := by
+  constructor
+  case type11 => exact Option
+  all_goals intros; exact Unit
 
 /-- No flag is set, no recovery runs, each checksum fits, and an index gives its entry for any path. -/
 instance : Calls Unit := ⟨fun _ _ => ok false,fun _ _ _ => ok (),fun _ => ok none,fun _ _ => ok true,fun _ index _ => ok index⟩

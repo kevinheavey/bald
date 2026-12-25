@@ -5,25 +5,11 @@ two inputs in a new order, and the inputs of one output section. -/
 open Aeneas Aeneas.Std Result bald_layout_bin_order
 namespace StoredOffsetsCases
 
-instance : Foreign Unit where
-  type0 := Unit
-  type1 := Unit
-  type2 := Unit
-  type3 := Unit
-  type4 := Unit
-  type5 := Unit
-  type6 := Unit
-  type7 := Unit
-  type8 := Unit
-  type9 := Unit
-  type10 := Unit
-  type11 := Unit
-  type12 := Unit
-  type13 := Unit
-  type14 := Unit
-  type15 := Unit
-  function0 := fun _ _ _ size => ok size
-  function1 := fun _ _ => ok none
+instance : Foreign Unit := by
+  constructor
+  case function0 => exact fun _ _ _ size => ok size
+  case function1 => exact fun _ _ => ok none
+  all_goals exact Unit
 
 /-- Rows that keep a list of what they are told: file, section and offset. -/
 def written : Rows (List (Nat × Nat × Nat)) := ⟨fun rows input offset =>

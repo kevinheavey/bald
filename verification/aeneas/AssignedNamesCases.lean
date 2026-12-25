@@ -4,13 +4,7 @@ import ResolveAssign
 open Aeneas Aeneas.Std Result bald_resolve_assign
 namespace AssignedNamesCases
 
-instance : Foreign Unit where
-  type0 := Unit
-  type1 := Unit
-  type2 := Unit
-  type3 := Unit
-  type4 := Unit
-  type5 := Unit
+instance : Foreign Unit := by constructor <;> exact Unit
 
 /-- A table that never finds a name. -/
 instance : Calls Unit where

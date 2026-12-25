@@ -5,7 +5,7 @@ open Aeneas Aeneas.Std Result bald_output_content_validate bald_output_apply_typ
 open bald_layout_merge_types (OutputSection)
 namespace ContentRangesCases
 
-instance : Foreign Unit := ⟨Unit, Unit, Unit, Unit, Unit, Unit, Unit, Unit, Unit, Unit, Unit, Unit, Unit, Unit, Unit, Unit, Unit, Unit⟩
+instance : Foreign Unit := by constructor <;> exact Unit
 instance : ForeignCalls Unit := ⟨fun _ _ => ok (.Err ()), fun _ _ => ok 0#u64⟩
 
 private def jobs (a b : Std.Usize) : Slice Job :=

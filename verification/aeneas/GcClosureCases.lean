@@ -110,7 +110,7 @@ def SweptSections : Option ((Nat × Nat) × Option (List Bool)) :=
 
 /-! A file with four symbols: undefined, in section 3, in section 70000 and global. -/
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Unit := by constructor <;> exact Unit
 
 /-- A CIE at 0, an FDE at 12 and a terminator. -/
 private def frameBytes : Slice Std.U8 :=

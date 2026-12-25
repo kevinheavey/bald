@@ -4,40 +4,7 @@ import OutputHeaderLayout
 open Aeneas Aeneas.Std Result bald_output_header_layout
 namespace HeaderHandoverCases
 
-instance : Foreign Unit where
-  type0 := Unit
-  type1 := Unit
-  type2 := Unit
-  type3 := Unit
-  type4 := Unit
-  type5 := Unit
-  type6 := Unit
-  type7 := Unit
-  type8 := Unit
-  type9 := Unit
-  type10 := Unit
-  type11 := Unit
-  type12 := Unit
-  type13 := Unit
-  type14 := Unit
-  type15 := Unit
-  type16 := Unit
-  type17 := Unit
-  type18 := Unit
-  type19 := Unit
-  type20 := Unit
-  type21 _ := Unit
-  type22 _ := Unit
-  type23 := Unit
-  type24 := Unit
-  type25 _ := Unit
-  type26 := Unit
-  type27 := Unit
-  type28 := Unit
-  type29 := Unit
-  type30 := Unit
-  type31 := Unit
-  type32 := Unit
+instance : Foreign Unit := by constructor <;> intros <;> exact Unit
 instance : Calls Unit where
 
 private def output (flags : Std.U64) : bald_layout_merge_types.OutputSection :=

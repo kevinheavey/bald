@@ -91,7 +91,10 @@ def PlanResizeEnd : Bool := gives (resized 2#u64 3#u64 1#u64 4#u64 10#usize) (fu
 
 /-! A whole section. The output has 40 bytes, and gives room in 8 to 24. -/
 
-instance : Foreign Unit := ⟨Unit,Unit,Slice Std.U8⟩
+instance : Foreign Unit := by
+  constructor
+  case type2 => exact Slice Std.U8
+  all_goals exact Unit
 
 /-- Repairs as they are, without the checks of `RepairRows`. -/
 def written (ws : Slice Write) : alloc.vec.Vec ValidatedWrite :=

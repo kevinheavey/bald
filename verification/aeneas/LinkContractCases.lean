@@ -5,9 +5,7 @@ open Aeneas Aeneas.Std Result
 open bald_args_parse_a bald_args_output_mode bald_args_unresolved bald_args_state bald_args_plain
 namespace LinkContractCases
 
-instance : Foreign Unit where
-  type0 := Unit
-  type1 := Unit
+instance : Foreign Unit := by constructor <;> exact Unit
 
 def noWords : core.iter.traits.iterator.Iterator Unit Str := { next := fun _ => ok (none,()) }
 

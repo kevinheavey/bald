@@ -5,25 +5,13 @@ open Aeneas Aeneas.Std Result
 open bald_args
 namespace CommandCases
 
-instance : Foreign Unit where
-  type0 := Unit
-  type1 := Unit
-  type2 := Unit
-  type3 := Unit
-  type4 := Unit
-  type5 := Unit
-  type6 := Unit
-  type7 := Unit
-  type8 := Unit
-  type9 := Unit
-  type10 := Unit
-  type11 := Unit
-  type12 := Unit
-  type13 := Unit
-  function0 := ok ()
-  function1 := ok ()
-  function2 := ok ()
-  function3 := ok ()
+instance : Foreign Unit := by
+  constructor
+  case function0 => exact ok ()
+  case function1 => exact ok ()
+  case function2 => exact ok ()
+  case function3 => exact ok ()
+  all_goals exact Unit
 
 /-- Every part of the parser's state that `step` can change. -/
 structure Parser where

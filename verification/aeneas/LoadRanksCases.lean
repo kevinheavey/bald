@@ -28,17 +28,10 @@ def GroupPlace : Option (List Nat) :=
   | .ok (some v) => some (v.val.map (·.val))
   | _ => none
 
-instance : Foreign Unit where
-  type0 := Unit
-  type1 := Unit
-  type2 := Unit
-  type3 := Unit
-  type4 := Unit
-  type5 := Unit
-  type6 := Unit
-  type7 := Unit
-  type8 := Unit
-  function0 _ := ok false
+instance : Foreign Unit := by
+  constructor
+  case function0 => exact fun _ => ok false
+  all_goals exact Unit
 
 def file (origin : Std.U32) (groups : List bald_input_types.ComdatGroup) (h : groups.length ≤ 100 := by decide) : bald_input_types.ObjectFile (σ := Unit) where
   «name» := toStr ""

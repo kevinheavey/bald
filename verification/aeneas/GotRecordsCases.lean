@@ -4,7 +4,7 @@ import OutputDynRecords
 open Aeneas Aeneas.Std Result bald_output_dyn_records bald_output_dyn_records.bald_got_key
 namespace GotRecordsCases
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Unit := by constructor <;> exact Unit
 instance : Calls Unit := ⟨fun _ x => ok x,fun _ _ _ _ => ok none,fun _ _ _ _ => ok none,fun _ _ => ok 5#u32,fun _ _ _ => ok false,ok 0#u8,fun _ _ _ => ok 0x3010#u64,fun _ _ _ _ => ok (.Ok none)⟩
 
 /-- An entry of a table with one sum: the address of name 0 and 8 more. -/

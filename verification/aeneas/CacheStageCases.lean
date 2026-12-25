@@ -5,7 +5,7 @@ open Aeneas Aeneas.Std Result bald_input_cache_format
 namespace CacheStageCases
 set_option linter.unusedVariables false
 
-instance : Foreign Unit := ⟨fun _ => Unit,fun _ _ => Unit,Unit⟩
+instance : Foreign Unit := by constructor <;> intros <;> exact Unit
 instance : Calls Unit where
   function0 _ := ok 24#usize
   function1 _ := ok 8#usize

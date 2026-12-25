@@ -7,7 +7,10 @@ namespace FirstDefinitionCases
 
 def value {α : Type} (r : Result α) : Option α := match r.match with | .ok a => some a | _ => none
 
-instance shapes : Foreign Unit := ⟨Unit,Unit,Unit,Slice (Slice Std.U8)⟩
+instance shapes : Foreign Unit := by
+  constructor
+  case type3 => exact Slice (Slice Std.U8)
+  all_goals exact Unit
 
 /-- One thread, and a library that lists its names. -/
 instance : Calls Unit where

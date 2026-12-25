@@ -6,11 +6,10 @@ open bald_macho_driver_ld64 bald_args_macho
 namespace Ld64ChecksCases
 
 /-- Names decode to themselves. -/
-instance : Foreign Unit where
-  type0 := Unit
-  type1 := Unit
-  type2 := Unit
-  function0 := fun s => ok (.Borrowed s)
+instance : Foreign Unit := by
+  constructor
+  case function0 => exact fun s => ok (.Borrowed s)
+  all_goals exact Unit
 
 /-- A link without options. -/
 def none_ : bald_args_macho.MachoArgs := by

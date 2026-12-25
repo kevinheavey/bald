@@ -6,27 +6,11 @@ open bald_args_parse_macho dylib_versions bald_args_macho bald_args_state bald_a
 namespace MachoRequestsCases
 
 /-- Only `1` is a version. -/
-instance : Foreign Unit where
-  type0 := Unit
-  type1 := Unit
-  type2 := Unit
-  type3 := Unit
-  type4 := Unit
-  type5 := Unit
-  type6 := Unit
-  type7 := Unit
-  type8 := Unit
-  type9 := Unit
-  type10 := Unit
-  type11 := Unit
-  type12 := Unit
-  type13 := Unit
-  type14 := Unit
-  type15 := Unit
-  type16 := Unit
-  type17 := Unit
-  function0 := fun s => ok (if s = toStr "1" then .Ok 65536#u32 else .Err ())
-  function1 := fun _ => ok ()
+instance : Foreign Unit := by
+  constructor
+  case function0 => exact fun s => ok (if s = toStr "1" then .Ok 65536#u32 else .Err ())
+  case function1 => exact fun _ => ok ()
+  all_goals exact Unit
 
 /-- A link without options. -/
 def none_ : MachoArgs := by

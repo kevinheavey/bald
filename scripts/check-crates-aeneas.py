@@ -51,6 +51,8 @@ FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module
 TOOLCHAIN = "nightly-2026-11-25"
 AXIOMS = re.compile(r"(?:does not depend on any axioms|depends on axioms: "
                     r"\[(?:propext|Classical\.choice|Quot\.sound)(?:, (?:Classical\.choice|Quot\.sound))*\])")
+# A list of foreign types by number, which another type breaks.
+NUMBERED = re.compile(r"^instance[^\n]*\bForeign (?:\S+|\([^)]*\)) (?:where\n(?:.*\n)*?  type\d+ := Unit\n  type\d+ := Unit$|:=\s*⟨(?:[^⟩]*\bUnit, ?){2})", re.M)
 FORBIDDEN = re.compile(r"(?:^|\s)(?:axiom|opaque|sorry|admit|native_decide|bv_decide)\b", re.M)
 
 
@@ -90,6 +92,9 @@ def catalog(form):
                 if f"#print axioms {theorem}" not in lines or not any(
                         re.match(rf"theorem {re.escape(theorem)}(?:\s|$)", line) for line in lines):
                     raise ValueError(f"{module}.{theorem} is missing or unaudited")
+        if (cases := SRC / f"{crate['cases']}.lean").exists() and NUMBERED.search(cases.read_text()):
+            raise ValueError(f"{cases.name} lists the foreign types by number. `by constructor <;> exact Unit` gives them all, with `intros <;>` in the middle if one takes parameters, "
+                             "after a `case typeN => exact ...` for each other one")
     for row in rows:
         source = (ROOT / "crates" / source_crate(row) / row["file"].rpartition(":")[2]).read_text()
         theorems = crates[row["crate"]]["modules"].get(row["module"], [])
@@ -408,7 +413,9 @@ def bind_models(path, models, own=()):
         name, signature = match[1], match[2].replace("Type _", "Type")
         signature = without_unused(signature)
         if name not in models:
-            raise ValueError(f"no model of {name} in {path.name}")
+            # Often a function that moved to another crate, or a new one there.
+            hint = f": add \"{name.replace('.', '::')}\" or its whole crate to `include`" if name.startswith("bald_") else ""
+            raise ValueError(f"no model of {name} in {path.name}{hint}")
         body = "by intros; exact fail .undef" if models[name] == "fail" else models[name]
         if body.startswith(": "):
             # Aeneas prints a function type before an arrow without its parentheses.

@@ -5,24 +5,11 @@ import LayoutAssignAddresses
 open Aeneas Aeneas.Std Result bald_layout_assign_addresses
 namespace OrdinaryRouteCases
 
-instance : Foreign Unit where
-  type0 := Unit
-  type1 := Unit
-  type2 := Unit
-  type3 := Std.U64
-  type4 := Unit
-  type5 := Unit
-  type6 := Std.Usize
-  type7 := Unit
-  type8 := Unit
-  type9 := Unit
-  type10 := Unit
-  type11 := Unit
-  type12 := Unit
-  type13 := Unit
-  type14 := Unit
-  type15 := Unit
-  type16 := Unit
+instance : Foreign Unit := by
+  constructor
+  case type3 => exact Std.U64
+  case type6 => exact Std.Usize
+  all_goals exact Unit
 
 def bytes : alloc.vec.Vec α := ⟨.from [] (by scalar_tac)⟩
 

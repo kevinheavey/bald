@@ -4,7 +4,7 @@ import GcStartStop
 open Aeneas Aeneas.Std Result bald_gc_start_stop
 namespace SelectionCases
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+instance : Foreign Unit := by constructor <;> exact Unit
 instance : Calls Unit := ⟨fun _ => ok (.new _),fun s _ => ok s⟩
 
 private def header (name_ : Std.U32) (flags : Std.U64) : bald_elf_abi.Shdr := ⟨name_,1#u32,flags,0#u64,0#u64,0#u64,0#u32,0#u32,0#u64,0#u64⟩
