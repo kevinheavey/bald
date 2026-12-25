@@ -66,8 +66,9 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   the program jumped into code read as a pointer. Test: `an_imports_pointer_wins_over_a_weak_default_of_it` in
   [`imports.rs`](../crates/bald/tests/pe/imports.rs).
 - `C2` makes copies of functions for callers that pass constants (`walk$s$0`), and does not say which source
-  file they are from. Bald refused such a link with `/DEBUG` (Tcl). It now takes the file of the original. Test in
-  [`bald-c2-symbols`](../crates/bald-c2-symbols/src/lib.rs); `probe:c2_copies`.
+  file they are from. Bald refused such a link with `/DEBUG` (Tcl). It now takes the file of the
+  original, whose section precedes them. Test:
+  [`owners.rs`](../crates/bald-pe-msvc-ltcg/tests/owners.rs); `probe:c2_copies`.
 - `/LTCG` splits a library with `/GL` members into the native members that `C2` chose, loaded whole, and the
   others, of the same name. Since deb606d526 Bald did not search the latter, and their functions were undefined.
   Test: [`whole_archives.rs`](../crates/bald-pe-driver-inputs/tests/whole_archives.rs); the real links are in

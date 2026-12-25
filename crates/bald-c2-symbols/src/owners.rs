@@ -4,13 +4,6 @@
 use super::{Definition, Map, Name};
 use anyhow::{Context, Result, ensure};
 
-/// The function that C2 specialized as `name`, for callers that give it
-/// constants: the first copy of `walk` is `walk$s$0`, static if `walk` is.
-fn original(name: &[u8]) -> Option<&[u8]> {
-    let digits = name.iter().rev().take_while(|byte| byte.is_ascii_digit()).count();
-    name[..name.len() - digits].strip_suffix(b"$s$").filter(|_| digits != 0)
-}
-
 #[derive(Default)]
 pub struct Owners {
     modules: Vec<u64>,
@@ -66,10 +59,9 @@ impl Owners {
             && let Some(slot) = self.sections.get_mut(at..at + 4)
             && slot == [0; 4]
         {
-            let module = |name: &[u8]| {
-                if local { self.locals.get(name).copied() } else { self.definitions.get(name).map(|d| d.module) }
-            };
-            if let Some(index) = module(name).or_else(|| module(original(name)?)) {
+            let module =
+                if local { self.locals.get(name).copied() } else { self.definitions.get(name).map(|d| d.module) };
+            if let Some(index) = module {
                 slot.copy_from_slice(&index.to_le_bytes());
             }
         }
