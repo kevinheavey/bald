@@ -271,6 +271,9 @@ def checkTarget (file : ObjectFile) (what : Unit → String) (k : Key) : Result 
       -- Another file can supply a plain name later, but a version comes from a library of this link.
       require (!(p.shared && g.name.contains '@') && (!g.strong || (p.shared && !p.options.defs && g.visibility == 0)))
         s!"{file.path}: undefined reference to `{g.name}'"
+    if let .layout _ := place then
+      -- A static program has no dynamic section, and only a weak reference can do without.
+      require (!(p.options.static && g.name == "_DYNAMIC" && g.strong)) s!"{file.path}: undefined reference to `_DYNAMIC'"
     if let .shared l _ := place then
       require (g.visibility == 0) s!"{file.path}: hidden symbol {g.name} is defined in {p.link.source.libraries[l]!.path}"
   if let .inside f n _ := place then
