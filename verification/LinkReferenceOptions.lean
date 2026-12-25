@@ -237,8 +237,8 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "no-error-rwx-segments" => flag (·.reports ({· with codeError := false}))
   | "warn-rwx-segments" => flag (·.reports ({· with codeWarning := true}))
   | "no-warn-rwx-segments" => flag (·.reports ({· with codeWarning := false}))
-  -- LinkReferenceReport finds this among the given options.
-  | "cref" => flag id
+  | "cref" => flag (·.reports ({· with cross := true}))
+  | "no-cref" => flag (·.reports ({· with cross := false}))
   -- Only GNU ld has these. The layout stage reads the last from the list of given options.
   | "error-execstack" => some fun s =>
     if s.job.options.flavor == some .lld then invalid "LLD has no option --error-execstack"
