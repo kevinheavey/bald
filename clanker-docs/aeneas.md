@@ -777,6 +777,8 @@ The suite replaced 379 Kani harnesses:
   `bind_all` takes one step and changes no other global. The name then stays undefined, is left to TLS relaxation, or is
   defined by Bald, which happens only for names that are not `LinkReserved.ordinary`. The theorems assume distinct numbers,
   no `--physical-image-base`, and a trait that answers questions about the script, sections and libraries of the link.
+  With GNU ld's default script, in a program that isn't position-independent, Bald always defines the fixed names (`Sure`), such as `_end`
+  and `__init_array_start`. [OwnNames](../verification/aeneas/OwnNames.lean) has the list and proves that Bald's own list contains it (`image_own`).
 - [LinkedNames](../verification/aeneas/LinkedNames.lean): the same with libraries, for every kind of x86-64 output (`all_linked`). A name with default
   visibility gets the definition that the libraries offer. If they offer none, it stays undefined, is left to TLS relaxation in a program, or to the loader in a
   shared object. A name with another visibility never gets a library's definition. This holds for names that no linker defines itself. What the libraries offer is an
@@ -829,6 +831,9 @@ The suite replaced 379 Kani harnesses:
   `Interned` ask. `Whole` lists what it takes from the other parts and what is assumed. If Bald leaves a name undefined, the
   reference has no definition of it that the program can contain (`Whole.undefined`), also if only the command uses the name.
   With `groups_exact` this gives `Bound` (`Whole.claimed`).
+  In GNU mode Bald defines each name that the reference places (`Whole.owns`). That includes names that only the command asks for (`Carried.asked`). For `__start_X` and
+  `__stop_X` it is an assumption. A reference of the link comes from the command or from an undefined symbol of a file that it takes (`referred` in
+  [LinkReferenceTargets](../verification/LinkReferenceTargets.lean)).
 - Bald does not count definitions in sections that the program cannot contain, such as excluded ones (SHF_EXCLUDE), but the
   reference does. If its winner is one of those, Bald takes the winner of the rest (`Passes`), which
   [winner_kept](../verification/LinkResolveVisit.lean) and `Together.definition` prove. They assume that Bald leaves out exactly
