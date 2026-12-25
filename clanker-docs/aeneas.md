@@ -1127,10 +1127,19 @@ The suite replaced 379 Kani harnesses:
   [JobSlots](../verification/aeneas/JobSlots.lean) cover the counts and the slots.
 - [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean): `par_copy` leaves the source's
   bytes in the destination, however the [chunks](#parallel-code) are scheduled.
-- [SymbolPlaces](../verification/aeneas/SymbolPlaces.lean): the rows of `.dynsym`. If `fill_rows` succeeds, an alias of a copied
+- [SymbolPlaces](../verification/aeneas/SymbolPlaces.lean): one run of rows of `.dynsym`. If `fill_rows` succeeds, an alias of a copied
   variable has the row that layout gave it, and the ordinary symbols take the other rows in their order, each asked for with
-  its position and row. This holds for every start, so it does not matter how threads share the table. Layout must give the
-  aliases ascending rows after row 0. What the two callbacks put in a row is not part of it.
+  its position and row. [SymbolTableRuns](../verification/aeneas/SymbolTableRuns.lean) proves the same for the whole table, which threads fill in
+  runs of 4096 rows (`fill_runs`). Layout must give the aliases ascending rows after row 0.
+- [WrittenSymbols](../verification/aeneas/WrittenSymbols.lean): layout's order and these rows together. Every symbol that `order` got has one row, made
+  from its own name, with its own version number, and the map leads relocations to it. The same holds for every other name of a copied variable, and
+  no row is left over. [SeatedSymbols](../verification/aeneas/SeatedSymbols.lean) is layout's part. [ListedSymbols](../verification/aeneas/ListedSymbols.lean)
+  proves that the function that makes a row (`Records::at`) reads the symbol and its name at the same position. Assumed: `write_symbols`, which Aeneas doesn't translate, hands
+  layout's tables to these functions. [WrittenWitness](../verification/aeneas/WrittenWitness.lean) is an example.
+- [ClaimedSymbols](../verification/aeneas/ClaimedSymbols.lean): from this to `TablesClaim`. In a file with these rows, strings and version numbers, the conditions "exports", "copied
+  variables", "requests", "other symbols" and "rows" hold if the row of every symbol says what the claim asks for this symbol (`claimed`). [SeatedRows](../verification/aeneas/SeatedRows.lean)
+  gives what `RowConditions` needs about each: its row is the one that `Records::entry` makes from its own name, its name can be read (`names_read`), and its version number is its own (`ordinary`).
+  Still to be shown for a whole link: which condition applies to which symbol. [ClaimedWitness](../verification/aeneas/ClaimedWitness.lean) is an example.
 - [SymbolNames](../verification/aeneas/SymbolNames.lean): the names of the dynamic symbols in `.dynstr`, for a link with few symbols (`name_symbols`
   in `bald-layout-dyn-info`). Symbols get consecutive rows from 1 on. The name goes to the end of the table, up to its first `@`, and its
   offset leads to it however much the table grows. It needs globals that occur once and a table below 4 GiB, which `build_small` checks.
@@ -1139,6 +1148,8 @@ The suite replaced 379 Kani harnesses:
   and `append_parts` of `bald-fill-regions` puts the parts that its workers fill behind each other. [NamesWitness](../verification/aeneas/NamesWitness.lean) is an example.
   [LookupNames](../verification/aeneas/LookupNames.lean) covers symbols that only take part in the lookup (`insert_participating`): the symbols, their name
   offsets and hashes go to the same rows, and every symbol gets its new row. Assumed: `Vec::splice` with an empty range inserts the items.
+  [SpelledSymbols](../verification/aeneas/SpelledSymbols.lean) sums up both ways to write the names: each offset has the name of its symbol, if no name has a NUL
+  ([SpelledNames](../verification/aeneas/SpelledNames.lean)). Names that go to the table later don't change that.
 - [SymbolOrder](../verification/aeneas/SymbolOrder.lean): the order of the dynamic symbols (`import_groups` and `symbol_order` in `bald-layout-dyn-info`). First come
   the undefined ones and the exports that the hash tables leave out, then functions of libraries with a PLT entry as their address, copied variables and the other
   exports. The hash tables cover exactly the last three groups (`covered`). LLD mode sorts them again afterwards, which is not covered.
@@ -1449,6 +1460,8 @@ The suite replaced 379 Kani harnesses:
 - [WantedVersions](../verification/aeneas/WantedVersions.lean): the conditions "needed versions" and "defined versions" of `TablesClaim` hold for these tables (`read_right`),
   if the versions in `Wanted` are those of Bald's symbols and copied variables. Each number in the table of the symbols is 0 or 1 or has a record (`numbers_recorded`). It assumes that no two libraries have the same name, that a GNU link has one glibc, and that a map has one entry for a key.
   [WantedVersionsWitness](../verification/aeneas/WantedVersionsWitness.lean) has a file for which all assumptions hold together.
+- [SymbolNumbers](../verification/aeneas/SymbolNumbers.lean): what the claim's reader gets from the number of one symbol: the library and the version for a symbol that a library provides
+  (`provided`) and for another name of a copied variable (`copied`), and no version of a library for any other symbol (`own_`). Numbers for libraries start at 2.
 - The parser's state after any options in any order:
   [OrderRequests](../verification/aeneas/OrderRequests.lean) (symbol order files and call graphs),
   [SizeErrors](../verification/aeneas/SizeErrors.lean) (which invalid PE size is reported),
@@ -1510,6 +1523,8 @@ The suite replaced 379 Kani harnesses:
   section has to hold zeros before, also in a file that Bald overwrites: copying the inputs clears the gaps between them.
   [SysvNames](../verification/aeneas/SysvNames.lean) proves that each hash is that of the symbol's own name, or the stored one.
   [DynSysvTable](../verification/DynSysvTable.lean) proves that the reader of ELF files accepts such a table and finds every symbol through it.
+- [ClaimedHashes](../verification/aeneas/ClaimedHashes.lean): the condition "hash tables" of `TablesClaim`. In a file with one of these tables and with rows whose names have the
+  hashes in it, the claim's reader accepts the table (`gnu_right`, `sysv_right`). Each symbol with a section or an address has to come after the first hashed one.
 - [VersionTables](../verification/aeneas/VersionTables.lean): the three version tables of a full link. `write_symbol_versions`,
   `write_needs` and `write_definitions` fill a section of the right size with exactly the bytes that
   [DynWriter](dyn-writer.md) lists for the records, or `write_needs` and `write_definitions` fail because a count does not fit its 16 bits.
@@ -1520,6 +1535,11 @@ The suite replaced 379 Kani harnesses:
   If `entries` succeeds, it returns exactly the tags that the layout asks for, in this order, and then zeros up to the size that the
   layout gave the section. `lld` mode and other processors are not covered. A loader knows all of these tags (`known`), if it knows the one of
   `-z unique` (DT_GNU_FLAGS_1).
+- [ReadTags](../verification/aeneas/ReadTags.lean): in a file with these entries, the claim's reader finds exactly this list (`read_tags`). With `-F` twice, GNU ld and Bald keep the last one,
+  so the proof assumes at most one filter. [DirectoryBytes](../verification/aeneas/DirectoryBytes.lean) is the part about bytes.
+- [ClaimedTags](../verification/aeneas/ClaimedTags.lean): then the ten conditions of `TablesClaim` about the entries hold: "strings", "needed libraries", "own name", "search paths", "other names",
+  "binding time", "search order", "flags", "places of other tables" and "known tags". `Tells` lists what layout's record has to say for this: the strings at the offsets are those that the command
+  asks for, the flags are those of the command, and the other stages place their tables where the claim says. [TagsWitness](../verification/aeneas/TagsWitness.lean) is an example.
 - [SymbolRecords](../verification/aeneas/SymbolRecords.lean): which symbols fit an ELF32 record, and
   that reading one gives the symbol back.
   Together with `HashedNames` they replace the Kani proofs of a whole
