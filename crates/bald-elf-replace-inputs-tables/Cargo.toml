@@ -19,6 +19,7 @@ bald-elf-types.workspace = true
 bald-input-cache-fingerprint.workspace = true
 bald-input-cache-format.workspace = true
 bald-par.workspace = true
+memchr.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

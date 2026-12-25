@@ -345,7 +345,7 @@ bald-elf-replace-folds = { path = "crates/bald-elf-replace-folds", version = "3.
 bald-elf-replace-headers = { path = "crates/bald-elf-replace-headers", version = "18.0.0" }
 bald-elf-replace-image = { path = "crates/bald-elf-replace-image", version = "16.0.0" }
 bald-elf-replace-imports = { path = "crates/bald-elf-replace-imports", version = "1.0.0" }
-bald-elf-replace-index = { path = "crates/bald-elf-replace-index", version = "4.0.0" }
+bald-elf-replace-index = { path = "crates/bald-elf-replace-index", version = "4.1.0" }
 bald-elf-replace-inputs = { path = "crates/bald-elf-replace-inputs", version = "2.0.0" }
 bald-elf-replace-kept = { path = "crates/bald-elf-replace-kept", version = "3.0.0" }
 bald-elf-replace-places = { path = "crates/bald-elf-replace-places", version = "1.0.0" }

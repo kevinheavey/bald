@@ -3,9 +3,7 @@ pub mod ahead;
 pub mod live;
 pub mod within;
 use bald_elf_archive_units::AllRecordedKeys;
-use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, string};
 use bald_elf_replace_filter::Wanted;
-use bald_elf_replace_index::name_hash;
 use bald_elf_replace_inputs_tables::{Member, Table, Tables};
 use bald_elf_replace_others::{Mapped, Others};
 use bald_elf_replace_state::State;
@@ -500,30 +498,19 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
         skip: &FxHashSet<usize>,
     ) -> (Seen, Vec<Held<'t>>) {
         let incomplete = tables.incomplete().map(str::to_owned);
-        // Each name's symbols, by the index.
+        // Each name's symbols, by their object.
         let mut found: Vec<Found> = vec![(Vec::new(), Vec::new(), false); tables.tables().len()];
-        for name in names {
-            for (k, global) in tables.named(par, name_hash(name)) {
-                let table = &tables.tables()[k];
-                if skip.contains(&(table.member.data.as_ptr() as usize)) {
-                    continue;
-                }
-                let Some(symbol) = Symbol::read(table.symtab, global.symbol as usize * SYMBOL_SIZE) else {
-                    continue;
-                };
-                if string(table.strtab, symbol.name) != Some(name.as_slice()) {
-                    continue;
-                }
-                let found = &mut found[k];
-                if global.defined {
-                    found.1.push((name.clone(), symbol.binding() != bald_elf_types::STB_WEAK));
-                } else {
-                    found.0.push((name.clone(), symbol.binding() != bald_elf_types::STB_WEAK));
-                }
-            }
+        let skipped = |k: usize| skip.contains(&(tables.tables()[k].member.data.as_ptr() as usize));
+        let (named, unreadable) = tables.globals_named(par, names);
+        for (k, global) in named.into_iter().filter(|&(k, _)| !skipped(k)) {
+            let table = &tables.tables()[k];
+            let Some(name) = global.name(table.symtab, table.strtab) else { continue };
+            let found = &mut found[k];
+            let of = if global.defined { &mut found.1 } else { &mut found.0 };
+            of.push((name.to_vec(), !global.weak));
         }
-        for &k in tables.lookup(par).unreadable() {
-            found[k].2 = !skip.contains(&(tables.tables()[k].member.data.as_ptr() as usize));
+        for k in unreadable {
+            found[k].2 = !skipped(k);
         }
         let objects: Vec<&Member<'_>> = tables.tables().iter().map(|t| &t.member).collect();
         let mut seen = Seen { incomplete, ..Seen::default() };
