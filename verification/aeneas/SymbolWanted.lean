@@ -45,7 +45,7 @@ private theorem set_file {g g' : Global (σ := σ)} {f} (ran : bald_resolve_type
   rw [← equal ran]
   exact file_set sum
 
-private theorem typed {g g' : Global (σ := σ)} {kind} (ran : bald_resolve_types.Global.set_unresolved_type g kind = ok g') : g'.strong = g.strong := by
+private theorem typed_strong {g g' : Global (σ := σ)} {kind} (ran : bald_resolve_types.Global.set_unresolved_type g kind = ok g') : g'.strong = g.strong := by
   simp only [bald_resolve_types.Global.set_unresolved_type,lift,bind_ok] at ran
   rw [← equal ran]
 
@@ -80,7 +80,7 @@ private theorem seen {lld : Bool} {types types' gid} {g g' : Global (σ := σ)} 
     | (have e := congrArg Prod.snd (equal ran)
        rw [← show _ = g' from e]; exact k)
     | (obtain ⟨g1,set,ran⟩ := unbind ran
-       have k := typed set)
+       have k := typed_strong set)
     | obtain ⟨_,_,ran⟩ := unbind ran
 
 private theorem observed {lld : Bool} {types types' gid} {g g' : Global (σ := σ)} {d : bald_resolve_shard_state.undefined.Declaration} {touched touched'}
@@ -139,7 +139,7 @@ local macro "every" : tactic => `(tactic| repeat' first
   | exact Ends.done (by assumption)
   | exact Ends.failed
   | refine Ends.ite ?_ ?_
-  | (refine Ends.step (Q := fun x : Global (σ := σ) => x.strong = _) (fun _ e => (typed e).trans rfl) fun x h => ?_)
+  | (refine Ends.step (Q := fun x : Global (σ := σ) => x.strong = _) (fun _ e => (typed_strong e).trans rfl) fun x h => ?_)
   | (refine Ends.skip fun x => ?_)
   | split)
 
@@ -188,7 +188,7 @@ local macro "every_strong" : tactic => `(tactic| repeat' first
   | exact Ends.failed
   | refine Ends.ite ?_ ?_
   | (refine Ends.step (Q := fun x : Global (σ := σ) => x.strong ≠ 0#u32) (fun _ e => set_file e) fun x h => ?_)
-  | (refine Ends.step (Q := fun x : Global (σ := σ) => x.strong ≠ 0#u32) (fun _ e => on (typed e) (by first | assumption | (dsimp only; assumption))) fun x h => ?_)
+  | (refine Ends.step (Q := fun x : Global (σ := σ) => x.strong ≠ 0#u32) (fun _ e => on (typed_strong e) (by first | assumption | (dsimp only; assumption))) fun x h => ?_)
   | (refine Ends.step (Q := fun x : Global (σ := σ) × alloc.vec.Vec Std.U32 => x.1.strong ≠ 0#u32) (fun y e =>
         on (noted (g' := y.1) (touched' := y.2) e) (by first | assumption | (dsimp only; assumption))) fun x h => ?_
      obtain ⟨g1,v⟩ := x
