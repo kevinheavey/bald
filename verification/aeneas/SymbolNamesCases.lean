@@ -27,4 +27,10 @@ def SequencedSymbols : Option (List Nat) :=
   | .ok v => some (v.val.map fun g => UScalar.val (ty := .U32) g)
   | _ => none
 
+/-- Where the names `ab` and `c` go behind the empty string, and where they end. -/
+def PlacedNames : Option (List Nat × Nat) :=
+  match (dynsym.place_names (Slice.from [Slice.from [97#u8,98#u8] (by simp; scalar_tac),Slice.from [99#u8] (by simp; scalar_tac)] (by simp; scalar_tac)) 1#usize).match with
+  | .ok (at_,next) => some (at_.val.map fun o => UScalar.val (ty := .U32) o,next.val)
+  | _ => none
+
 end SymbolNamesCases

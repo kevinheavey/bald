@@ -1066,8 +1066,10 @@ The suite replaced 379 Kani harnesses:
   aliases ascending rows after row 0. What the two callbacks put in a row is not part of it.
 - [SymbolNames](../verification/aeneas/SymbolNames.lean): the names of the dynamic symbols in `.dynstr`, for a link with few symbols (`name_symbols`
   in `bald-layout-dyn-info`). Symbols get consecutive rows from 1 on. The name goes to the end of the table, up to its first `@`, and its
-  offset leads to it however much the table grows. It needs globals that occur once and a table below 4 GiB, which `build_small` checks. The parallel
-  builder for many symbols and shared endings of names are not covered.
+  offset leads to it however much the table grows. It needs globals that occur once and a table below 4 GiB, which `build_small` checks.
+  [ParallelNames](../verification/aeneas/ParallelNames.lean) proves the same, and the hashes, for a link with many symbols (`many_named`). Its names come from
+  `base_name` (`base`), which leaves out the search for `@` if no input has a versioned name. Assumed: a definition of an object has no `@` in its name then,
+  and `append_parts` of `bald-fill-regions` puts the parts that its workers fill behind each other. [NamesWitness](../verification/aeneas/NamesWitness.lean) is an example.
   [LookupNames](../verification/aeneas/LookupNames.lean) covers symbols that only take part in the lookup (`insert_participating`): the symbols, their name
   offsets and hashes go to the same rows, and every symbol gets its new row. Assumed: `Vec::splice` with an empty range inserts the items.
 - [SymbolOrder](../verification/aeneas/SymbolOrder.lean): the order of the dynamic symbols (`import_groups` and `symbol_order` in `bald-layout-dyn-info`). First come

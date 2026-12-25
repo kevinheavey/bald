@@ -807,13 +807,13 @@ cases = "RequiredNamesCases"
 modules = { LoopRounds = [], RequiredNames = ["reports", "provided"], Straight = [], IteratorStream = [], RetainedLibrary = ["reselected", "settled"], RetainedWitness = ["Example.settled_holds"] }
 
 [layout-dyn-info]
-roots = ["crate::dynsym::name_symbols", "crate::dynsym::insert_participating", "crate::dynsym::import_groups", "crate::dynsym::symbol_order"]
-include = ["bald_layout_types::DynsymMap", "bald_layout_types::_::insert", "bald_layout_types::_::make_dense", "bald_layout_types::_::reserve", "bald_layout_types::_::default", "bald_layout_types::_::from", "bald_layout_types::DynStringOffset", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_layout_types::CopyRelocation", "bald_layout_types::_::from_usize_unchecked", "bald_layout_dyn_common::split_symver", "bald_layout_dyn_common::version_marker", "bald_input_types::GlobalId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_input_types::_::from_u32", "bald_input_types::_::clone", "bald_input_types::_::eq"]
+roots = ["crate::dynsym::name_symbols", "crate::dynsym::insert_participating", "crate::dynsym::import_groups", "crate::dynsym::symbol_order", "crate::dynsym::base_name", "crate::dynsym::name_in_parallel"]
+include = ["bald_resolve_types::Global", "bald_resolve_types::Definition", "bald_resolve_types::DynamicSource", "bald_layout_types::DynsymMap", "bald_layout_types::_::insert", "bald_layout_types::_::index", "bald_layout_types::_::clone", "bald_layout_types::_::make_dense", "bald_layout_types::_::reserve", "bald_layout_types::_::default", "bald_layout_types::_::from", "bald_layout_types::DynStringOffset", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_layout_types::CopyRelocation", "bald_layout_types::_::from_usize_unchecked", "bald_layout_dyn_common::split_symver", "bald_layout_dyn_common::version_marker", "bald_input_types::GlobalId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_input_types::_::from_u32", "bald_input_types::_::clone", "bald_input_types::_::eq"]
 opaque = ["crate::dynsym::insert_all"]
 labels = true
 arbitrary = true
 cases = "SymbolNamesCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], SymbolNames = ["added", "split", "symbols_named", "readable"], LookupNames = ["numbered", "joined", "inserted_names"], SymbolOrder = ["grouped", "sequence", "covered"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], SymbolNames = ["added", "split", "symbols_named", "readable"], LookupNames = ["numbered", "joined", "inserted_names"], SymbolOrder = ["grouped", "sequence", "covered"], ParallelNames = ["run_filled", "cut", "places", "base", "many_named"], NamesWitness = ["two_named"] }
 
 [layout-dyn-info.models]
 "alloc.rcs.arc.Arc" = "T"
@@ -823,6 +823,26 @@ modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], Sym
 # Splice with an empty range inserts the items.
 "dynsym.insert_all" = "fun v k items => if h : k.val ≤ v.val.length ∧ v.val.length + items.val.length ≤ Usize.max then ok (.from (v.val.take k.val ++ items.val ++ v.val.drop k.val) (by simp only [List.length_append, List.length_take, List.length_drop]; omega)) else fail .panic"
 "std.collections.hash.map.HashMap.reserve" = "fun m _ => ok m"
+# Each part of the two vectors gets its own call, whose result only depends on its number. The model makes the calls in turn.
+"bald_fill_regions.Region" = "List T × Nat"
+"bald_fill_regions.Filled" = "List T"
+"bald_fill_regions.Region.push" = "fun r x => if r.1.length < r.2 then ok ((r.1 ++ [x], r.2), id) else fail .panic"
+"bald_fill_regions.Region.extend_from_slice" = "fun r s => if r.1.length + s.val.length ≤ r.2 then ok ((r.1 ++ s.val, r.2), id) else fail .panic"
+"bald_fill_regions.Region.finish" = "fun r => if r.1.length = r.2 then ok (r.1, fun f => (f, f.length)) else fail .panic"
+"bald_fill_regions.append_parts" = """
+fun _ both lens f => loop (fun (q : T2 × Std.Usize × alloc.vec.Vec A × alloc.vec.Vec B) => do
+    let (item, lens) ← coreitertraitsiteratorIteratorT2PairUsizeUsizeInst.next q.1
+    match item with
+    | none => ok (.done (q.2.2.1, q.2.2.2))
+    | some (a, b) =>
+      let ((x, y), _) ← FillPairInst.fill f q.2.1 ([], a.val) ([], b.val)
+      if h : (q.2.2.1.val ++ x).length ≤ Std.Usize.max ∧ (q.2.2.2.val ++ y).length ≤ Std.Usize.max then
+        let next ← q.2.1 + 1#usize
+        ok (.cont (lens, next, .from _ h.1, .from _ h.2))
+      else fail .panic) (lens, 0#usize, both.1, both.2)"""
+"core.iter.adapters.enumerate.Enumerate.Insts.CoreCloneClone.clone" = "fail"
+"alloc.vec.Vec.reserve" = "fun v _ => ok v"
+"bald_parallel_write.prefetch_read" = "fun _ => ok ()"
 
 [layout-dyn-strings]
 roots = ["crate::base::append_each", "crate::base::grown"]

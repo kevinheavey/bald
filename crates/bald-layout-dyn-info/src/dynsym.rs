@@ -1,5 +1,6 @@
 use anyhow::Result;
 use bald_args_elf::HashStyle;
+use bald_fill_regions::{FillPair, Filled, Region};
 use bald_input_types::{DynamicSymbolId, GlobalId};
 use bald_layout_dyn_common::{dynamic_symbol_hashes, split_symver};
 use bald_layout_types::{CopyRelocation, DynStringOffset, DynamicSymbolHash, DynsymMap, GlobalSet};
@@ -172,19 +173,8 @@ fn build_large(
     // An unversioned definition can take over a versioned one's global, which
     // then has no explicit version, so an empty map alone proves nothing.
     let unversioned = explicit_versions.is_empty() && !policy.versioned;
-    let names: Vec<&[u8]> = par
-        .iter(&order)
-        .map(|&global| {
-            let global = &resolution.globals[global.index()];
-            let name = global.name();
-            // Imports and names a script assigns can still carry a version.
-            if unversioned && matches!(global.def, Definition::Section(_)) {
-                debug_assert!(!name.contains(&b'@'));
-                return name;
-            }
-            split_symver(name).0
-        })
-        .collect();
+    let names: Vec<&[u8]> =
+        par.iter(&order).map(|&global| base_name(&resolution.globals[global.index()], unversioned)).collect();
     crate::base::validate_dynstr_growth(
         symbols.dynstr.len(),
         names
@@ -193,47 +183,96 @@ fn build_large(
             .chain(participating.iter().map(|global| split_symver(resolution.globals[global.index()].name()).0.len())),
         "dynamic symbol",
     )?;
-    const RUN: usize = 4096;
-    let mut offsets = Vec::with_capacity(names.len());
-    {
-        let mut next = symbols.dynstr.len();
-        offsets.extend(names.iter().map(|name| {
-            let offset = DynStringOffset::from_usize_unchecked(next);
-            next += name.len() + 1;
-            offset
-        }));
-        let start = symbols.dynstr.len();
-        symbols.dynstr.reserve(next - start + (64 << 10));
-        let mut hashes = Hashes::new();
-        // Split at run boundaries only. Within a run the names are contiguous,
-        // so each worker can append to its own region without rereading offsets.
-        let runs: Vec<_> = names.chunks(RUN).collect();
-        let lens = runs.iter().enumerate().map(|(run, names)| {
-            let end = offsets.get((run + 1) * RUN).map_or(next, |offset| offset.index());
-            (names.len(), end - offsets[run * RUN].index())
-        });
-        const AHEAD: usize = 8;
-        bald_fill_regions::append_pair(par, (&mut hashes, &mut symbols.dynstr), lens, |run, mut hashes, mut bytes| {
-            let names = runs[run];
-            for (index, &name) in names.iter().enumerate() {
-                if let Some(ahead) = names.get(index + AHEAD) {
-                    prefetch_read(*ahead);
-                }
-                bytes.extend_from_slice(name);
-                bytes.push(0);
-                hashes.push(dynamic_symbol_hashes(name, policy.hash_style).into());
-            }
-            (hashes.finish(), bytes.finish())
-        });
-        symbols.hashes = Some(hashes);
-    };
-    let first_index = symbols.dynsyms.len() as u32 + 1;
-    for (index, &global) in order.iter().enumerate() {
-        symbols.map.insert(global, DynamicSymbolId::from_u32(first_index + index as u32));
-    }
+    name_in_parallel(par, symbols, &names, &order, policy.hash_style);
     symbols.dynsyms = order;
-    symbols.name_offsets = offsets;
     Ok(())
+}
+
+/// The name without a version. In a link that is `unversioned`, a definition of an object has none.
+#[inline]
+fn base_name<'a>(global: &'a Global<'a>, unversioned: bool) -> &'a [u8] {
+    let name = global.name();
+    // Imports and names a script assigns can still carry a version.
+    if unversioned && matches!(global.def, Definition::Section(_)) {
+        debug_assert!(!name.contains(&b'@'));
+        return name;
+    }
+    split_symver(name).0
+}
+
+/// As `name_symbols`, with the hashes.
+fn name_in_parallel(
+    par: &bald_par::Par,
+    symbols: &mut BuiltSymbols,
+    names: &[&[u8]],
+    order: &[GlobalId],
+    style: HashStyle,
+) {
+    const RUN: usize = 4096;
+    let start = symbols.dynstr.len();
+    let (offsets, next) = place_names(names, start);
+    symbols.dynstr.reserve(next - start + (64 << 10));
+    let mut hashes = Hashes::new();
+    // Split at run boundaries only. Within a run the names are contiguous,
+    // so each worker can append to its own region without rereading offsets.
+    let runs: Vec<_> = names.chunks(RUN).collect();
+    let lens = runs.iter().enumerate().map(|(run, names)| {
+        let end = offsets.get((run + 1) * RUN).map_or(next, |offset| offset.index());
+        (names.len(), end - offsets[run * RUN].index())
+    });
+    bald_fill_regions::append_parts(par, (&mut hashes, &mut symbols.dynstr), lens, &NameRuns { runs: &runs, style });
+    symbols.hashes = Some(hashes);
+    number_rows(&mut symbols.map, order);
+    symbols.name_offsets = offsets;
+}
+
+/// Where each name goes, with a NUL behind it, and where the last one ends.
+#[inline(always)]
+fn place_names(names: &[&[u8]], start: usize) -> (Vec<DynStringOffset>, usize) {
+    let mut offsets = vec![DynStringOffset::from_usize_unchecked(0); names.len()];
+    let mut next = start;
+    for (offset, name) in offsets.iter_mut().zip(names) {
+        *offset = DynStringOffset::from_usize_unchecked(next);
+        next += name.len() + 1;
+    }
+    (offsets, next)
+}
+
+/// The names of each task.
+struct NameRuns<'a> {
+    runs: &'a [&'a [&'a [u8]]],
+    style: HashStyle,
+}
+
+impl FillPair<DynamicSymbolHash, u8> for NameRuns<'_> {
+    #[inline(always)]
+    fn fill<'a>(
+        &self,
+        run: usize,
+        hashes: Region<'a, DynamicSymbolHash>,
+        bytes: Region<'a, u8>,
+    ) -> (Filled<'a, DynamicSymbolHash>, Filled<'a, u8>) {
+        fill_run(self.runs[run], self.style, hashes, bytes)
+    }
+}
+
+#[inline(always)]
+fn fill_run<'a>(
+    names: &[&[u8]],
+    style: HashStyle,
+    mut hashes: Region<'a, DynamicSymbolHash>,
+    mut bytes: Region<'a, u8>,
+) -> (Filled<'a, DynamicSymbolHash>, Filled<'a, u8>) {
+    const AHEAD: usize = 8;
+    for (index, &name) in names.iter().enumerate() {
+        if let Some(ahead) = names.get(index + AHEAD) {
+            prefetch_read(*ahead);
+        }
+        bytes.extend_from_slice(name);
+        bytes.push(0);
+        hashes.push(dynamic_symbol_hashes(name, style).into());
+    }
+    (hashes.finish(), bytes.finish())
 }
 fn build_small(
     symbols: &mut BuiltSymbols,
