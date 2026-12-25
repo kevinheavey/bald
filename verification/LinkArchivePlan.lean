@@ -3,7 +3,7 @@ import LinkArchiveJob
 
 /-! The command leads to the link of `LinkArchiveJob`, and the reference writes its output. -/
 namespace LinkArchive
-open LinkReference LinkObjects LinkPlan Relr.Elf CoreLink
+open LinkReference LinkObjects LinkPlan Relr.Elf CoreLink LinkEvaluate
 set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
