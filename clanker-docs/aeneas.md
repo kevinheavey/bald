@@ -2324,6 +2324,11 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `value`. In a program at a fixed address on x86-64, the words then hold what the claim asks for (`address_held`, `offset_held` and `pair_held`). By `example_words` in
   [GotStoresExample](../verification/aeneas/GotStoresExample.lean), a file of 224 bytes has such words. Assumed: no target has a memory tag, and nothing changes these words later (`Put`). Not translated:
   the loops that put the numbers into the file, the shortcuts that leave out words which the loader fills, and the reserved words at the start of the GOT.
+- [GotFilled](../verification/aeneas/GotFilled.lean) joins `GotStores` with `TlsRecords`: on x86-64, each thread-local entry holds what the claim asks for, in programs, PIEs and shared
+  libraries (`offset_filled`, `pair_filled`, `single_filled` and `descriptor_filled`). By `address_filled`, so does a word whose address moves with the file, by a
+  relocation of its own or by the packed table, which counts on the stored number. Two crates write the numbers and the relocations, and they agree on who fills which word. By `example_filled` in
+  [GotFilledExample](../verification/aeneas/GotFilledExample.lean), this holds for a small shared library. Assumed: the file has the numbers (`Put`) and the relocations (`Listed`), and both crates
+  find the same variable (`Meant`) and module (`Same`). For the packed table: the loader reads it from the file, and it has the word (`Packed`). Entries with an addend are left out, because on x86-64 the claim has no slot for them.
 - [GotRecords](../verification/aeneas/GotRecords.lean) is about words of the GOT with addresses in the file on x86-64 (`got::Slots::recorded` in `bald-output-dyn-records`). By `recorded`, a
   word gets a relocation of its own exactly if its target's address moves with the file, no relocation by name sets the word and it is not in the packed table; the addend is the target's
   address. By `moved`, the word then holds what the claim asks for (`Spots.holds`), if the file has this relocation or the packed table has the word. Not shown: that the scan sets the

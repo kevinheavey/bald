@@ -2286,14 +2286,6 @@ roots = ["crate::_::new", "crate::_::add", "crate::_::finish"]
 cases = "PropertyFoldCases"
 modules = { Straight = [], PropertyFold = ["shared", "claimed", "example_shared"] }
 
-[output-content-tables]
-roots = ["crate::got::_::stored"]
-include = ["bald_got_types::GotTable", "bald_got_types::GotAddends", "bald_got_types::_::address_entry", "bald_got_types::_::entry_target", "bald_got_types::_::tpoff_entry", "bald_got_types::_::dtpoff_entry", "bald_got_types::words::_", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_resolve_types::GlobalValues", "bald_resolve_types::_::get", "bald_id::_", "bald_got_key::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_reloc_scan::GF_BASE_REL", "bald_reloc_scan::GF_INTERPOSABLE", "bald_resolve_types::Resolution", "bald_resolve_types::Global", "bald_resolve_types::Definition", "bald_resolve_types::_::value"]
-opaque = ["crate::got::undefined"]
-arbitrary = true
-cases = "GotStoresCases"
-modules = { Straight = [], FileRows = [], GotWords = [], GotStores = ["value", "target", "address", "offset", "negated", "block", "pair", "single", "left", "address_held", "offset_held", "pair_held"], GotStoresExample = ["example_words"] }
-
 [output-dyn-records]
 roots = ["crate::got::_::recorded", "crate::tls::_::records"]
 include = ["bald_got_types::GotTable", "bald_got_types::GotAddends", "bald_got_types::_::address_entry", "bald_got_types::_::entry_target", "bald_got_types::_::tpoff_entry", "bald_got_types::_::dtpoff_entry", "bald_got_types::words::_", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_resolve_types::GlobalValues", "bald_resolve_types::_::get", "bald_id::_", "bald_got_key::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_reloc_scan::GF_BASE_REL", "bald_reloc_scan::GF_INTERPOSABLE", "bald_reloc::ifunc_got_resolver", "bald_reloc::got_target_dynsym", "bald_layout_types::DynsymMap", "bald_aarch64_pauth::R_AARCH64_AUTH_TLSDESC"]
@@ -2301,6 +2293,15 @@ opaque = ["bald_resolve_types::Resolution"]
 arbitrary = true
 cases = "GotRecordsCases"
 modules = { Straight = [], FileRows = [], GotWords = [], GotRecords = ["recorded", "other", "moved"], TlsRecords = ["offset", "negated", "block", "pair", "single", "descriptor", "signed", "nothing", "later"] }
+
+[output-content-tables]
+roots = ["crate::got::_::stored"]
+include = ["bald_got_types::GotTable", "bald_got_types::GotAddends", "bald_got_types::_::address_entry", "bald_got_types::_::entry_target", "bald_got_types::_::tpoff_entry", "bald_got_types::_::dtpoff_entry", "bald_got_types::words::_", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_resolve_types::GlobalValues", "bald_resolve_types::_::get", "bald_id::_", "bald_got_key::_", "bald_elf_types::_", "bald_elf_abi::_", "bald_input_types::_", "bald_reloc_scan::GF_BASE_REL", "bald_reloc_scan::GF_INTERPOSABLE", "bald_resolve_types::Resolution", "bald_resolve_types::Global", "bald_resolve_types::Definition", "bald_resolve_types::_::value"]
+opaque = ["crate::got::undefined"]
+uses = ["output-dyn-records"]
+arbitrary = true
+cases = "GotStoresCases"
+modules = { Straight = [], FileRows = [], GotWords = [], GotStores = ["value", "target", "address", "offset", "negated", "block", "pair", "single", "left", "address_held", "offset_held", "pair_held"], GotStoresExample = ["example_words"], GotFilled = ["address_filled", "offset_filled", "pair_filled", "single_filled", "descriptor_filled"], GotFilledExample = ["example_filled"] }
 
 [output-plt]
 roots = ["crate::reach::disp32"]
