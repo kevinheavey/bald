@@ -272,10 +272,11 @@ theorem join (ok : Correct s) : LinkReference.Equivalence.EquivalentIf s.Clear s
       obtain ⟨p,ran,_⟩ := out
       obtain ⟨⟨i,ps,read⟩,bad⟩ := bad
       obtain ⟨xs,raw,m,u,opt,j,qs,supplied,decoded,single⟩ := understood ok clear asks ⟨i,ps,.plain read⟩ ran
+      have reads := decoded.reads supplied fun i₀ ps₀ read₀ => (u.bound _ i₀ ps₀ .plain read₀).2.own
       rcases bad with twice | missing
-      · exact (single (twice opt j qs (decoded.reads supplied))).elim
+      · exact (single (twice opt j qs reads)).elim
       · exact (ok.scan.refuses files args d xs raw m p u linked opt j qs supplied decoded
-          (missing opt j qs (decoded.reads supplied))).elim
+          (missing opt j qs reads)).elim
   agrees files args d a b clear asks left right := by
     refine ⟨LinkReference.Equivalence.reference_meets asks left,?_⟩
     have linked : Linked files args := by simp [Linked,left]
