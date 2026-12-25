@@ -2171,12 +2171,19 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 - The table of the GOT has exactly the words that the files ask for, one slot for each, in order and without gaps or overlap.
 - An import has the bit of a use if and only if some file uses it so, and the slot that it gets serves all its uses. It enters the tables that its
   slot needs.
-- Each IFUNC that is used has a slot. GNU names with one resolver share it. In a program at a fixed address, all of them have the stub as their
-  address, or none has.
+- Each IFUNC that is used has a slot. In GNU mode, names with one resolver share it, also the name that only its file knows. In a program, all of them
+  have the stub as their address, or none has. LLD mode joins the slots of such names in a step of its own (`share_places`), which isn't proved yet.
 - The flags of a global say what its definition is. A 64-bit address gets a record of the loader exactly if the loader chooses the definition or the
   address moves.
 - Names of one address in a library share one copy, which is large enough for all of them and gets one record.
 - `.got` and the sections for the PLT and for IFUNCs have the size of their tables, and making them changes no other section.
+- The room of each copy lies in its section, aligned and behind what was there, and no two rooms overlap.
+
+**Not vacuous.** A small link meets all assumptions at once, and Bald's code returns for it, for the theorems about the sections of the GOT, the PLT and the
+IFUNCs, about rooms and records of copies ([LayoutWitness](../verification/aeneas/LayoutWitness.lean)), the tables of imports
+([ImportWitness](../verification/aeneas/ImportWitness.lean)), the flags of a global ([FlagWitness](../verification/aeneas/FlagWitness.lean)), the
+words that the loader fills ([FilledWitness](../verification/aeneas/FilledWitness.lean)) and the names of an IFUNC
+([OriginWitness](../verification/aeneas/OriginWitness.lean)). `answered` and `merged` have no such example yet.
 
 **Assumed**
 - `classify` maps `outcome` over the imports in parallel, and `collect` calls the functions above for each file in turn. Both are not translated yet.
@@ -2188,7 +2195,7 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 
 **Next**
 1. The rest of the table of IFUNCs (`canonicalize`, `mark_words`, `unify_origins`), and the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
-2. The step that puts the rooms of copies into sections, and that the tables of slots have as many entries as these sections have room for.
+2. That the tables of slots have as many entries as their sections have room for.
 3. `Slots.Claim` of stream 120, from these and the lemmas of stream 86.
 
 ## Stream 122: selection

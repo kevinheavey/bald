@@ -170,7 +170,8 @@ writes the instructions uses the same function, so scan and writer cannot disagr
 
 `Slots.Claim` says that the slots are enough whenever the scan succeeds, and that it succeeds if the Lean linker accepts all relocations. Stream 86's
 `program_section` and `library_section` already say which uses and slots each relocation adds. What is left is to show that these give `serves` for each case,
-and that one slot serves all relocations of the same kind and name.
+and that one slot serves all relocations of the same kind and name. What is proved about Bald's tables of slots, and the small links
+that meet the assumptions of those theorems, stand under [stream 123](lean-linker-roadmap.md#stream-123-slots).
 
 The scan's own result can't be printed without a change to Bald, so the test reads the slots from finished files: the words in the sections of the GOT, the entries in the
 sections of the PLT, and the loader's relocations. The sections that a file keeps and their addresses come from the linker's map, so sections that the program cannot reach
