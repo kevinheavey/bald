@@ -1109,6 +1109,20 @@ def part_faults(test, d):
         run("gcc", f"-B{d / 'bfd'}", *idle[1:], "-Wl,-z,now", "-o", "idle-now", cwd=d)
         p = run(test.main, "--command", "idle-now", *test.words(*idle, "-Wl,-z,now"), cwd=d, ok=False)
         assert run(d / "idle-now", ok=False).returncode == 127 and "no reason to ask for __tls_get_addr" in p.stdout, p.stdout
+    # Any other late call of a missing name is wrong: one that the code uses, although a library needs the name as well, and one that no library needs.
+    (d / "lost-lib.c").write_text("int lost(void); int bounded(int c) { return c > 5 ? lost() : c; }\n")
+    (d / "lost.c").write_text("""int bounded(int), LOST(void); int six = 6;
+      __attribute__((force_align_arg_pointer)) void _start(void) { int n = bounded(1) + six; if (n > 7) n = LOST(); __asm__ volatile("syscall" :: "a"(231), "D"(n)); __builtin_unreachable(); }\n""")
+    links.compile("lost-lib.o", "lost-lib.c", "-fPIC")
+    run("gcc", "-shared", "-nostdlib", "lost-lib.o", "-Wl,-soname,liblost.so,-z,lazy", "-o", "liblost.so", cwd=d)
+    for name in ("lost", "unknown"):
+        links.compile(f"{name}.o", "lost.c", "-fno-pic", f"-DLOST={name}")
+        words = ["gcc", "-no-pie", "-nostdlib", f"{name}.o", "./liblost.so", f"-Wl,--allow-shlib-undefined,-z,lazy,-rpath,{d}"]
+        for linker in test.linkers:
+            run(words[0], f"-B{d / linker}", *words[1:], "-Wl,--unresolved-symbols=ignore-all", "-o", "lost", cwd=d)
+            p = run(test.main, "--command", "lost", *test.words(*words), cwd=d, ok=False)
+            assert not p.stdout.startswith("correct ") and "\ncorrect " not in p.stdout, (name, linker, p.stdout)
+            print(f"  a late call of {name} by {linker}: {(p.stdout or p.stderr).strip().splitlines()[-1][:160]}")
     print("refused by one clause alone:", ", ".join(sorted(alone)))
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 

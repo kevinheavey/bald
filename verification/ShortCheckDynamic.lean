@@ -209,6 +209,13 @@ def elsewhere (n : Name) (v : Option Version) (kind : Nat) : Definition :=
     {name := n, bind := 1, kind, visibility := 0, place := 1, value := if kind == 6 then key % 4093 * 4 else 64*(1+key % 2^30), size := 8+key % 1021,
      number := 0, hidden := false, version := v})
 
+/-- The name that a library of the command has for a request. -/
+def Names.source (r : NameRow) : Option (Nat × NameRow) := t.supplied[r.version.elim r.name fun v => versioned r.name v.2]?
+
+/-- `Idle`, for entry `e` with row `r`. -/
+def Names.idle (b : ByteArray) (e : Fixup) (r : NameRow) : Bool := !t.c.shared && e.kind == 7 && !eager b && r.version.isNone && (t.source r).isNone &&
+  t.libraries.any fun (_,rows) => rows.any fun q => q.place == 0 && q.bind != 0 && q.bind != 2 && q.names.contains r.name
+
 def World.find (w : World) (r : Reading) (m : Module) (need : Need) (n : Name) (v : Option Version) : Option Definition :=
   let own := if need == .copy then none else (r.offers n v need).map (m,·)
   let full := match v with
@@ -223,7 +230,8 @@ def World.find (w : World) (r : Reading) (m : Module) (need : Need) (n : Name) (
       let kind := match t.own.globals[full]? <|> t.own.globals[n]? with
         | some (_,o,i) => t.own.x[o]!.symbols[i]!.kind
         | none => if t.own.x.any fun o => o.symbols.any fun s => s.name == n && s.kind == 6 then 6 else 0
-      if w.extra || t.strong.getD full false then some (elsewhere n v kind) else none
+      -- The loader finds what the file insists on, except for a late call that should be unused.
+      if w.extra || t.strong.getD full false && !(r.entries.any fun e => let q := r.row e.symbol; q.name == n && v.isNone && t.idle r.b e q) then some (elsewhere n v kind) else none
   if w.taken && t.c.shared && !itselfFirst r.b then other.or own else own.or other
 
 /-- What `Module.image` says, with tables for a quick look into the memory. -/
@@ -306,12 +314,6 @@ def orders (r : Reading) : Clauses :=
    ("orders.headers",test ((headers b).all fun h => h.stored ≤ h.size && (h.kind != 4 && h.kind != 0x6474e553 || h.size == h.stored) && (h.stored == 0 || (loads b).any fun g => g.address ≤ h.address && h.address+h.stored ≤ g.address+g.stored &&
       h.offset+g.address == g.offset+h.address)) "a header for something that isn't in memory"),
    ("orders.directory",test (single.eraseDups.length == single.length) "the dynamic section")]
-
-/-- The name that a library of the command has for a request. -/
-def Names.source (r : NameRow) : Option (Nat × NameRow) := t.supplied[r.version.elim r.name fun v => versioned r.name v.2]?
-
-def Names.idle (b : ByteArray) (e : Fixup) (r : NameRow) : Bool := !t.c.shared && e.kind == 7 && !eager b && r.version.isNone && (t.source r).isNone &&
-  t.libraries.any fun (_,rows) => rows.any fun q => q.place == 0 && q.bind != 0 && q.bind != 2 && q.names.contains r.name
 
 def Names.optional (n : Name) : Bool := !t.c.shared && !t.supplied.contains n && !t.own.globals.contains n && !t.strong.getD n false
 
@@ -545,7 +547,7 @@ def Names.solve (r : Reading) : Except String Layout := do
 def World.check (w : World) (r : Reading) (l : Layout) (d : Decisions) : Clauses :=
   let (g,m) := w.load t r
   if w.given && !t.c.shared then [] else
-  if r.entries.any fun e => e.kind != 36 && e.kind != 5 && (m.filled (w.find t r m) e).isNone then [] else
+  if r.entries.any fun e => e.kind != 36 && e.kind != 5 && (m.filled (w.find t r m) e).isNone && !t.idle r.b e (r.row e.symbol) then [] else
   let y := w.objects t r m d
   let l := l.shift w.bias
   let writable := (((l.data y).filter (·.2.2)).map fun d => (d.1,d.2.1)).mergeSort (fun a b => decide (a.1 ≤ b.1)) |>.toArray
