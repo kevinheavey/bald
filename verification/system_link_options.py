@@ -1179,6 +1179,27 @@ def dashes(bench):
                 require((p.returncode == 0) == allowed, (who, options, p.stdout+p.stderr))
 
 
+# Values, and whether GNU ld takes them. The option comes first, since --format is about the inputs after it.
+VALUES = [
+    ("--format=default", True), ("--format=elf64-x86-64", True), ("--format=elf", False),
+    ("--oformat=default", True), ("--oformat=elf64-x86-64", True), ("--oformat=elf", False),
+    ("--architecture=i386:x86-64", True), ("--defsym=.a$b_1=0x10", True), ("--defsym=1a=1", False), ("--defsym=a-b=1", False),
+    ("--defsym=a@b=1", False), ("--defsym==1", False), ("--exclude-libs=a:b,,c", True), ("--build-id=uuid", True),
+    ("-z start-stop-visibility=hidden", True), ("-soname=", True), ("-soname=a -soname=", True),
+]
+
+
+def values(bench):
+    where = Path("values")
+    where.mkdir()
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for who in (bench.linkers["reference"], bench.linkers["gnu"], renamed):
+        for options, allowed in VALUES:
+            p = subprocess.run([who, *options.split(), "small.o", "-o", "values/out"], text=True, capture_output=True, timeout=30)
+            require((p.returncode == 0) == allowed, (who, options, p.stdout+p.stderr))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -1197,7 +1218,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, walked, threaded, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, noted, concealed, exported, globbed, forced, retained, copied, fixed, tuned, dashes, strangers))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, walked, threaded, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, noted, concealed, exported, globbed, forced, retained, copied, fixed, tuned, dashes, values, strangers))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 
