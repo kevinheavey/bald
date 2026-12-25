@@ -1,4 +1,5 @@
-import CopyPlan
+import Blit
+import Straight
 
 /-! Writes that meet no other one can be stored in any order. -/
 
