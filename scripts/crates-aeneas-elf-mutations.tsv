@@ -614,6 +614,9 @@ FrameRetainKeys	eh-frame-collect	src/lib.rs	let keep = ordinals[index] != cies::
 FrameRetainNumbers	eh-frame-collect	src/lib.rs	record.payload = CieIndex(ordinals[record.payload.0 as usize]);	record.payload = CieIndex(record.payload.0);	some [0, 1, 0, 1]	some [1, 3, 1, 3]	FrameRetain	retain_exact
 FrameGatherOnce	eh-frame-collect	src/lib.rs	cie_dedup.insert(key, idx);	if placed.fde_count > 5 { cie_dedup.insert(key, idx); }	some [0, 0]	some [0, 2]	FrameGather	collected
 FrameGatherEnd	eh-frame-collect	src/lib.rs	if !frags.is_empty() {	if frags.is_empty() {	some 80	some 76	FrameGather	collected
+INIT6	eh-frame-collect	src/parallel.rs	partition_point(|&kept| kept < ordinal)	partition_point(|&kept| kept <= ordinal)	some [0, 2, 0]	some [1, 3, 1]	FrameStarts	fragment
+INIT6.place	eh-frame-collect	src/parallel.rs	size += counts.fde_bytes + owned.bytes;	size += counts.fde_bytes;	some [0, 20, 48, 72, 104]	some [0, 20, 28, 52, 84]	FrameStarts	starts
+INIT6.end	eh-frame-collect	src/parallel.rs	size += 4; // null	size += 0; // null	some 144	some 140	FrameParallel	gathered
 FrameParseStays	eh-frame-collect	src/walk.rs	if !stays(input, &mut live_target, r, format, policy) {	if stays(input, &mut live_target, r, format, policy) {	some [0, 20]	some [0, 44]	FrameParse	parsed
 FrameParseAlone	eh-frame-collect	src/walk.rs	if records.iter().all(Rec::is_cie) {	if !records.iter().all(Rec::is_cie) {	some [0, 20]	some []	FrameParse	parsed
 FrameParsePlace	eh-frame-collect	src/walk.rs	let pc_start = pos.checked_add(8)	let pc_start = pos.checked_add(4)	some [0, 20]	some [0, 20, 44]	FrameParse	parsed
@@ -740,7 +743,7 @@ FrameOutputSize	eh-frame	src/lib.rs	.is_ok_and(|b| b.starts_with(&[0; 4])))	.is_
 FrameOutputPlan	eh-frame	src/lib.rs	let track = policy.header && !policy.lld;	let track = policy.header && policy.lld;	some [true, false]	some [false, true]	FrameOutput	collected
 FramePlanSpans	eh-frame	eh-frame-policy:src/lib.rs	self.spans.push(incoming);	self.spans.push(incoming); self.spans.push(incoming);	some 1	some 2	FramePlan	appends
 FrameTrackWidth	eh-frame	eh-frame-plan:src/lib.rs	R_X86_64_PC32 | R_X86_64_PLT32, 0x1b) | (EM_AARCH64, R_AARCH64_PREL32, 0x1b) => 4,	R_X86_64_PC32 | R_X86_64_PLT32, 0x1b) | (EM_AARCH64, R_AARCH64_PREL32, 0x1b) => 12,	some 4	some 12	FrameTrack	observes
-FrameSmallLinkTrack	eh-frame	src/lib.rs	    if track {	    if !track {	some [true, false]	some [false, true]	FrameSmallLink	small_link
+FrameWholeLinkTrack	eh-frame	src/lib.rs	    if track {	    if !track {	some [true, false]	some [false, true]	FrameWholeLink	whole_link
 FrameRenderField	output-eh-record	src/lib.rs	let p = self.frag_addr.wrapping_add(rel as u64);	let p = self.frag_addr;	some (18, [(1049, 1034)])	some (10, [(1049, 1034)])	FrameRender	stores
 FrameRenderRow	output-eh-record	src/lib.rs	written.fdes.push((pc, self.addr));	written.fdes.push((pc, cie_addr));	some (18, [(1049, 1034)])	some (18, [(1049, 1002)])	FrameFinish	finish_exact
 FrameRenderPlace	output-eh-record	src/lib.rs	context.osec.addr + layout.eh.base + frag.out_off;	context.osec.addr + frag.out_off;	some (18, [(1049, 1034)])	some (16, [(1047, 1032)])	FrameWriter	render_exact

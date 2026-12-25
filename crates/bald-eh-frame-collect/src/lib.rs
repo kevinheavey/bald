@@ -6,6 +6,7 @@ use bald_error::implementation::{missing, missing_message};
 use bald_input_types::InputSectionId;
 use bald_layout_script_types::{EhFrameFragmentId, EhFrames, Frag, FragKind};
 use rustc_hash::FxHashMap;
+pub mod parallel;
 pub mod walk;
 pub fn cie_fragment(rec: &Rec) -> FragKind {
     let relative_at = if rec.kind == RecKind::RelativeCie { u32::MAX } else { 0 };

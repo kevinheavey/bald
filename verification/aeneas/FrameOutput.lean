@@ -387,8 +387,8 @@ theorem inputs (linked : Linked σ) (par : bald_par.Par) (placements : Slice (Sl
   simp only [input_sections,bald_par.Par.into_iter,core.ops.range.Range.Insts.RayonIterIntoParallelIteratorIterClause0_Item,bind_ok,
     rayon.iter.ParallelIterator.map.default,got,flat]
 
-theorem few_records {n : Std.Usize} (h : n.val < 65536) :
-    ∃ up, bald_performance_policy.unwind.PRODUCTION = ok up ∧ up.parallel_fragments n = ok false := by
+theorem workers (n : Std.Usize) :
+    ∃ up, bald_performance_policy.unwind.PRODUCTION = ok up ∧ up.parallel_fragments n = ok (decide (65536 ≤ n.val)) := by
   obtain ⟨m,shift,is⟩ : ∃ m, (1#usize <<< 16#i32 : Result Std.Usize) = ok m ∧ m.val = 65536 := by
     have wide : 16 < UScalarTy.Usize.numBits := by cases System.Platform.numBits_eq <;> simp_all [UScalarTy.numBits]
     refine ⟨_,Straight.shl 1#usize 16#i32 ⟨by simp,by simpa using wide⟩,?_⟩
@@ -399,10 +399,16 @@ theorem few_records {n : Std.Usize} (h : n.val < 65536) :
     exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (a := 2) (by omega) wide)
   unfold bald_performance_policy.unwind.PRODUCTION
   refine ⟨⟨m⟩,by simp only [shift,bind_ok],?_⟩
-  have : ¬ n ≥ m := by change ¬ m.val ≤ n.val; omega
+  have : n ≥ m ↔ 65536 ≤ n.val := by change m.val ≤ n.val ↔ _; rw [is]
   simp [bald_performance_policy.unwind.UnwindPolicy.parallel_fragments,this]
 
-/-- **Below 65,536 records `collect_with_policy` gives `collect_serial` what it parsed of each `.eh_frame` input section**, in the order of
+/-- The collector for this number of records, which is one for large links from 65,536 records on. -/
+def collector (σ : Type) [Foreign σ] [Calls σ] (par : bald_par.Par) (records : Nat) (sections : Slice InputSectionId) (kept : alloc.vec.Vec Keys) :
+    Result (core.result.Result bald_layout_script_types.EhFrames anyhow.Error) :=
+  if 65536 ≤ records then bald_eh_frame.bald_eh_frame_collect.parallel.collect_parallel (σ := σ) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash par sections kept.deref
+  else bald_eh_frame.bald_eh_frame_collect.collect_serial (σ := σ) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash sections kept
+
+/-- **`collect_with_policy` gives the collector what it parsed of each `.eh_frame` input section**, in the order of
 the link, and leaves the records alone. -/
 theorem collected (linked : Linked σ) (nothing : bald_eh_frame.bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default (σ := σ) = ok ⟨false,false,false,false,false⟩)
     (par : bald_par.Par) (d : bald_args_diagnostics.Diagnostics) (files : Slice bald_input_types.ObjectFile) (resolution : bald_resolve_types.Resolution)
@@ -412,9 +418,9 @@ theorem collected (linked : Linked σ) (nothing : bald_eh_frame.bald_eh_frame_co
     {header last : Option bald_eh_frame_policy.HeaderPlanBuilder}
     (begins : core.bool.Bool.then (P.Insts.CoreOpsFunctionFnOnceTupleBox (σ := σ) bald_eh_frame_policy.HeaderPlanBuilder.Insts.CoreDefaultDefault) (p.header && !p.lld)
       (Box.Insts.CoreDefaultDefault.default bald_eh_frame_policy.HeaderPlanBuilder.Insts.CoreDefaultDefault) = ok header)
-    (joins : Joins header xs last) (few : (xs.map (·.1.val.length)).sum < 65536) (kept : alloc.vec.Vec Keys) (same : kept.val = xs.map keys)
+    (joins : Joins header xs last) (few : (xs.map (·.1.val.length)).sum < 2^32) (kept : alloc.vec.Vec Keys) (same : kept.val = xs.map keys)
     {eh : bald_layout_script_types.EhFrames}
-    (serial : bald_eh_frame.bald_eh_frame_collect.collect_serial (σ := σ) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash sections.deref kept = ok (.Ok eh)) :
+    (made : collector σ par (xs.map (·.1.val.length)).sum sections.deref kept = ok (.Ok eh)) :
     ∃ eh', collect_with_policy (σ := σ) par d files resolution placements p = ok (.Ok eh') ∧ eh'.frags = eh.frags ∧ eh'.size = eh.size ∧
       (eh'.table ≠ .Omit → eh'.fde_count = eh.fde_count) := by
   have here : sections.deref.val = sections.val := by simp [alloc.vec.Vec.deref]
@@ -446,8 +452,9 @@ theorem collected (linked : Linked σ) (nothing : bald_eh_frame.bald_eh_frame_co
   have is : g.kept = kept := by
     have : g.kept.val = kept.val := by rw [k,same]; simp [alloc.vec.Vec.with_capacity]
     exact alloc.vec.Vec.ext _ _ this
-  have records : g.records.val < 65536 := by rw [n]; simpa using few
-  obtain ⟨up,production,serial_⟩ := few_records records
+  have records : g.records.val = (xs.map (·.1.val.length)).sum := by rw [n]; simp
+  obtain ⟨up,production,choice⟩ := workers g.records
+  rw [records] at choice
   obtain ⟨eh',describes,a,b,c⟩ := described linked par d files sections.deref (by rw [here]; exact starts) p g.input x g.header eh
   refine ⟨{eh' with unsorted := g.unsorted},?_,a,b,c⟩
   have track : (if p.header = true then ok (decide ¬p.lld = true) else ok false) = ok (p.header && !p.lld) := by
@@ -464,8 +471,9 @@ theorem collected (linked : Linked σ) (nothing : bald_eh_frame.bald_eh_frame_co
     cases sections; simp [alloc.vec.Vec.deref,alloc.vec.Vec.val]
   unfold collect_with_policy
   simp only [inputs,bind_ok,track,bald_par.Par.iter,rayon.iter.IntoParallelRefIterator.Blanket,SharedDataVec.Insts.RayonIterIntoParallelIteratorIterSharedDataT,
-    rayon.iter.ParallelIterator.map.default,slice,collects,gather_,core.result.Result.Insts.CoreOpsTry.branch,production,serial_,
-    Bool.false_eq_true,ite_false,is,serial,describes,uncurry]
+    rayon.iter.ParallelIterator.map.default,slice,collects,gather_,core.result.Result.Insts.CoreOpsTry.branch,production,choice,is]
+  unfold collector at made
+  split at made <;> rename_i many <;> simp [many,made,describes,uncurry]
 
 #print axioms gathering
 #print axioms inputs

@@ -2324,7 +2324,6 @@ dependencies = [
  "bald-resolve-types",
  "bald-test-support-eh-frame",
  "bald-test-support-par",
- "rustc-hash",
 ]
 
 [[package]]
@@ -2342,6 +2341,10 @@ dependencies = [
  "bald-error-core",
  "bald-input-types",
  "bald-layout-script-types",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-rayon",
+ "bald-test-support-par",
  "rustc-hash",
 ]
 
