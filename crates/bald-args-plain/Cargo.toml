@@ -13,6 +13,7 @@ bald-args-brackets.workspace = true
 bald-args-build-id.workspace = true
 bald-args-common.workspace = true
 bald-args-elf.workspace = true
+bald-args-exports.workspace = true
 bald-args-macho.workspace = true
 bald-args-output-mode.workspace = true
 bald-args-spelling.workspace = true
@@ -21,6 +22,8 @@ bald-args-tables.workspace = true
 bald-args-words.workspace = true
 bald-args-threads.workspace = true
 bald-args-values.workspace = true
+bald-input-script.workspace = true
+bald-version-script.workspace = true
 bald-native-argv.workspace = true
 
 [lints]

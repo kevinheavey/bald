@@ -197,11 +197,13 @@ def KeepSet := line [toStr "--gc-keep-exported"] (·.link.args.gc_keep_exported)
 def PagesRow := line [toStr "-r",toStr "--no-omagic"] (·.layout.args.magic matches .Normal)
 def HintRow := line [toStr "--no-warn-common"] (·.link.reports.common)
 def HintSet := line [toStr "--no-warn-mismatch"] fun p => (p.link.z.flags.no_warn_mismatch,p.link.z.flags.no_copy_reloc)
+def TraceCount := line [toStr "-t"] (·.common.args.trace.val)
+def ErrorSet := line [toStr "--error-execstack"] fun p => (p.link.reports.stack_error,p.link.reports.writable_code_error)
 /-- The definitions after the parser settles these words, with a reader that finds nothing in a file. -/
 def NumberSettled := (line [toStr "--defsym=c=6",toStr "--defsym=d=7"] id).bind fun (_,_,p) =>
-  let files : bald_args_tables.settle.Files Unit Unit :=
+  let files : bald_args_plain.settle.Files Unit Unit :=
     ⟨fun _ _ t => ok (.Ok (),(),t),fun _ _ l => ok (.Ok (),(),l),fun _ o _ _ => ok ((),o)⟩
-  match (bald_args_tables.settle.settle (core.iter.traits.iterator.IteratorSliceIter bald_args_exports.Export) files
+  match (bald_args_plain.settle.settle (core.iter.traits.iterator.IteratorSliceIter bald_args_exports.Export) files
     ⟨p.dynamic.exports.slice,0⟩ () p.dynamic (alloc.vec.Vec.new _)).match with
   | .ok (.Ok _,_,d,_) => some (d.args.defsyms.val.map fun d => (d.1,d.2.val))
   | _ => none

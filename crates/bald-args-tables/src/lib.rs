@@ -7,4 +7,3 @@ pub mod machine;
 pub mod named;
 pub mod request;
 pub mod settings;
-pub mod settle;

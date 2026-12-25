@@ -494,10 +494,10 @@ drop what an earlier `--warn-textrel` asked. -/
 theorem set_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : State} {b : Bald σ} (h : Carries s b)
     (here : ∀ on, k = .switch .ExecutableStack on → s.job.stacked = true) {j : Nat} (r : Spare b (j+1)) :
     ∃ link, bald_args_tables.keyword.set a b.link = ok (true,link) ∧ Carries (told k s) {b with link} ∧ Spare {b with link} j := by
-  have main (reports) : ∃ link, bald_args_tables.keyword.known a {b.link with reports} = ok (true,link) ∧
+  have main (z) : ∃ link, bald_args_tables.keyword.known a {b.link with reports := {b.link.reports with text_relocations := z}} = ok (true,link) ∧
       Carries (told k s) {b with link} ∧ Spare {b with link} j := by
     have old := h.more
-    exact known_keyword (b := {b with link := {b.link with reports}}) m t (carried% h h.switches (kept% old)) here
+    exact known_keyword (b := {b with link := {b.link with reports := {b.link.reports with text_relocations := z}}}) m t (carried% h h.switches (kept% old)) here
       ⟨r.inputs,r.dirs,r.forced,r.plugins,r.names⟩
   obtain ⟨on,eq⟩ : ∃ on : Bool, bald_args_tables.keyword.set a b.link = bald_args_tables.keyword.known a
       {b.link with reports := if on then {b.link.reports with text_relocations := none} else b.link.reports} := by
@@ -511,7 +511,9 @@ theorem set_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : State}
     · exact ⟨true,by simp only [bind_ok,↓reduceIte]⟩
     · exact ⟨false,by simp only [bind_ok,Bool.false_eq_true,↓reduceIte]⟩
   rw [eq]
-  exact main _
+  cases on
+  · exact main b.link.reports.text_relocations
+  · exact main none
 
 #print axioms flag_eq
 #print axioms set_keyword

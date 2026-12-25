@@ -23,9 +23,7 @@ bald-args-z-loader.workspace = true
 bald-args-z-switches.workspace = true
 bald-call-graph-types.workspace = true
 bald-elf-types.workspace = true
-bald-input-script.workspace = true
 bald-layout-control.workspace = true
-bald-version-script.workspace = true
 
 [lints]
 workspace = true
