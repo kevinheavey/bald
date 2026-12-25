@@ -3122,6 +3122,8 @@ do for a covered line.
 - [LibraryDirs](../verification/aeneas/LibraryDirs.lean) in the same entry: `x86_64_dirs` has the usual places of libraries in the
   order of the reference (`system_dirs`). The reference had left out three of GNU ld's until these were compared, so
   `CommandClaim` had assumed a search that Bald does not make. Now `Driver` gives Bald's search `x86_64_dirs` itself.
+  `directory` tells the search which directory is next: those of the command, then the usual ones, then those of scripts, and
+  nothing after the last one (`directory_order`). `Driver` takes the order from it (`Listed`).
 
 The covered words are listed in the tables `scopes`, `sections`, `removals`, `kinds`, `operands`, `settings`, `names`, `choices`,
 `requests` and `askers`. `keywords`

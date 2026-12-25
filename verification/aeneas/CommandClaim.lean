@@ -20,10 +20,11 @@ structure Driver (σ : Type) [bald_args.Foreign σ] where
   before : bald_args_plain.words.Before (σ := σ)
   start : BaldStageCommand.First first before
   /-- After the directories `own` of the command, Bald searches its usual ones, whose names are `system`, or none
-  after `-nostdlib`. They are below `base`, the directory of `--sysroot`. Then come the directories `more` of the scripts so far. -/
+  after `-nostdlib`. They are below `base`, the directory of `--sysroot`. Then come the directories `more` of the scripts so far.
+  `bald_input_selection::directory` gives the order. -/
   search : ∀ files (base : String) (own system : List String),
     (system = [] ∨ ∃ a, bald_input_selection.x86_64_dirs = ok a ∧ List.Forall₂ LibraryReference.Bytes a.val system) →
-    ∀ more, Search files (own.map (rooted base) ++ system.map (base ++ ·) ++ more)
+    ∀ more dirs, LibraryDirs.Listed (own.map (rooted base)) (system.map (base ++ ·)) more dirs → Search files dirs
 
 /-- The usual directories, unless the command has `-nostdlib`. -/
 def usual (b : CommandOptions.Bald σ) : List String :=
@@ -63,11 +64,11 @@ def Driver.look (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (ow
   base := root b
   closed := b.common.information.no_standard_libraries
   start := own.map (rooted (root b)) ++ (usual b).map (root b ++ ·)
-  of := d.search files (root b) own _ (by
+  of more := d.search files (root b) own _ (by
     unfold usual
     split
     · exact .inl rfl
-    · exact .inr LibraryDirs.system_dirs)
+    · exact .inr LibraryDirs.system_dirs) more _ (LibraryDirs.directory_order _ _ more)
 
 /-- `words::start` takes this command from the first state to `b`. The search directories are `dirs`. -/
 structure Took (d : Driver σ) (files : Files) (args : List String) (b : CommandOptions.Bald σ) (dirs : List String) : Prop where

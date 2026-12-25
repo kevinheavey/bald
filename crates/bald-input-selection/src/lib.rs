@@ -21,6 +21,33 @@ pub fn x86_64_dirs() -> [&'static str; 12] {
     ]
 }
 
+/// A directory of a search, by its place in the list that it is from.
+pub enum Directory {
+    /// From the command or a script.
+    Given(usize),
+    /// One that the linker always searches.
+    Usual(usize),
+}
+
+/// The directory that GNU ld searches as number `index`. The first `first` of
+/// the `listed` ones are from the command. The usual ones come after them, and
+/// those of scripts last. `usual` tells how many there are, if the search gets
+/// that far.
+#[inline]
+pub fn directory(index: usize, first: usize, listed: usize, usual: impl FnOnce() -> usize) -> Option<Directory> {
+    if index < first {
+        return Some(Directory::Given(index));
+    }
+    let usual = usual();
+    if index - first < usual {
+        return Some(Directory::Usual(index - first));
+    }
+    if index - usual < listed {
+        return Some(Directory::Given(index - usual));
+    }
+    None
+}
+
 /// Look for `first`, then `second`, in each directory before the next.
 fn search<D: Copy, T, N: ?Sized>(
     directories: impl IntoIterator<Item = D>,
