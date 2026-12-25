@@ -51,7 +51,7 @@ private def intervals (lld : Bool) : Nat → Bool → List Char →
     let (more,suffix) ← intervals lld k false rest
     return ((low,high)::more,suffix)
 
-private def atoms (lld : Bool) : Nat → List Char → Except String (List Glob.Atom)
+def atoms (lld : Bool) : Nat → List Char → Except String (List Glob.Atom)
   | _,[] => pure []
   | 0,_ => throw "version pattern too long"
   | k+1,'*'::cs => do return .star :: (← atoms lld k cs)
