@@ -223,6 +223,7 @@ theorem lower_moved {wrap old b x} {f h : FileInfo} (read : readInfoAs 8 1 b = .
   · obtain ⟨_,last,ran⟩ := bind_read ran
     obtain ⟨_,_,ran⟩ := bind_read ran
     obtain ⟨_,ok,ran⟩ := bind_read ran
+    obtain ⟨_,_,ran⟩ := bind_read ran
     cases ran
     exact ⟨last,fun ⟨_,_,one⟩ => ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩⟩
   · cases ran
