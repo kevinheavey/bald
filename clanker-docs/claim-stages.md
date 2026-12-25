@@ -192,9 +192,10 @@ It starts from two records of assumptions. `Known` has what other code does:
 - `took`, `all_`: `parse` calls `tables` for exactly the `.sframe` sections of the program, with the bytes, relocations and symbols that the claim sees, and knows which sections stay (`Same.stays`, from 122). `parse` runs in parallel and is not translated.
 - `valued`: the values of symbols are the addresses of the claim (125).
 - `perm`, `sorted`: the parallel sort of `write` sorts.
-- `size`, `image`, `leads`: the section has the size that `Plan::size` gives, its bytes reach the file, and a program header leads to it (125).
-- `same_*`, `more_bytes`, `proper`: Bald's functions for its own code (`add_x86_64_plt` and its relatives) only add rows, and count their bytes. No proof looks into these functions.
-- Limits: a section has at most 2^39 bytes, the table less than 2^32, which `write` checks, and addresses are below 2^63.
+- `size`, `image`, `leads`: the section has the size that `Plan::size` returned, its bytes reach the file, and a program header leads to it (125).
+- `made`: after `join`, only `add_x86_64_plt` and `add_x86_64_ibt_lazy` changed the table. [TracePlan](../verification/aeneas/TracePlan.lean) proves that they only append well-formed rows and count
+  their bytes, and that `Plan::size` is the size of the table. That nothing else changes it can be read in `bald-plt-unwind`, which calls them.
+- Limits: a section has at most 2^39 bytes, the table less than 2^32, which `write` checks, the objects have at most 2^33 rows that stay, and addresses are below 2^63.
 
 `Functions` has what assemblers and the layout guarantee: functions with rows have a size and don't overlap, and Bald's own rows are not about code of an object. An object whose rows overlap breaks this. Bald then writes
 a table that a reader can't search, and the claim is false for the link.
