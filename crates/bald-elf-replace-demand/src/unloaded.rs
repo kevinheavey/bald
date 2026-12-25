@@ -18,9 +18,7 @@ pub fn contended(
 ) -> Result<bool, String> {
     let archives =
         shelf.loaded.index.iter().filter(|(_, entry)| entry.nsyms == 0 && entry.patch().starts_with(b"BELFAR"));
-    let mut archives: Vec<(usize, &str)> = (archives.filter_map(|(key, _)| std::str::from_utf8(key).ok()))
-        .map(|path| (shelf.place(path).unwrap_or(0), path))
-        .collect();
+    let archives = shelf.in_order(archives.filter_map(|(key, _)| std::str::from_utf8(key).ok()));
     // The members that the link loaded or a patch has placed since. The name of a codegen unit can differ from the one on
     // record, which takes longer to compare.
     let split = |key| str::strip_suffix(key, ")").and_then(|key| key.rsplit_once('('));
@@ -29,7 +27,6 @@ pub fn contended(
     let edits = changed.iter().map(|c| c.key.as_str());
     let same: FxHashSet<(&str, &str)> = recorded.chain(placed).chain(edits).filter_map(split).collect();
     let taken = std::cell::LazyCell::new(|| selected(par, shelf, changed).0);
-    archives.sort_unstable();
     // The names that the members left out define, by the hashes that the records have.
     let mut read = Vec::with_capacity(archives.len());
     let mut unloaded: FxHashMap<u64, &[u8]> = FxHashMap::default();
