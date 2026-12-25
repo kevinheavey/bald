@@ -97,7 +97,7 @@ pub fn write(
         Ok(match target {
             _ if loader_bound(target) => Variable::Bound,
             _ if weak_undefined(target) => Variable::Missing,
-            _ => Variable::Own(target_value(target)?),
+            GotTarget::Global(_) | GotTarget::Local(..) => Variable::Own(target_value(target)?),
         })
     };
     let word =
