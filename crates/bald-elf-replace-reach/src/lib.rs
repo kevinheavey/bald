@@ -144,6 +144,12 @@ impl Reach {
         start.is_some_and(|at| self.follow(at, changed, &[], &mut Vec::new()))
     }
 
+    /// Whether the full link kept the section, for whatever reason.
+    pub fn kept(&self, owner: u32, section: usize) -> bool {
+        let start = CacheOwner::recorded(owner).and_then(|owner| self.start(owner, SectionInFile(section)));
+        start.is_none_or(|at| !matches!(self.parent(at), Some(Parent::Unknown)))
+    }
+
     #[cfg(test)]
     /// [`Self::holds`], asked of many sections for the same `changed`:
     /// `noted` keeps what each section on a chain came to, and a chain that

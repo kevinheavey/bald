@@ -216,8 +216,13 @@ about the order of files are proved about the Rust. If nothing tells the order, 
 
 **More than a full link keeps** (`Spare`). A patch may leave a section that a full link would drop. That is on purpose: its file is not laid out again.
 Nothing may tell from outside, so the patch lays the file out again, or links in full, if the section has thread-local data or
-an unwind record, if the loader relocates a place in it, or if it is the last user of an import
+an unwind record, if the loader relocates a place in it, or if it refers to a name
 ([why](../crates/bald-elf-replace-drops/src/lib.rs)). In `.symtab` such a section still shows, with its symbols.
+The last condition is for later edits. What the section refers to can go once nothing else uses it, and the section would be wrong if an edit used it
+again. As a second guard, a patch refuses to drop an import that something left in the image refers to.
+
+An edited file can also keep more. A patch lays out each of its functions that another file names, although nothing may use that file any more. The
+imports of such a function stay too.
 
 **Proved about the shipped Rust** (catalog `relink`):
 
@@ -339,6 +344,19 @@ other random edits with `--icf=all` found the rest. All but the third give a wro
   link had folded, at the old place.
 - A name lost its last use and came back while its section stayed folded. The patch noted the shared bytes as the object's own, and gave another
   file's copy the name.
+
+Most of these came from what an earlier patch had left, and the testers seldom made more than a few patches in a row, since many
+random edits need a full link. [changed_long.py](../verification/changed_long.py) takes such an edit back, so that programs get 40 patches and more. It has a harder
+mix of programs as well ([changed_mixed.py](../verification/changed_mixed.py)). It found three more on the same day:
+
+- Nothing used a function for a while. An edit took away the last other use of an import that it needs, and the patch dropped the import. When a later
+  edit used the function again, it called something else. Code with unwind records was safe, since its object is laid out again without it.
+  This happened with C code built with `-fno-asynchronous-unwind-tables`, and with assembly.
+- The same happened with unwind records, if another object of the patch had a copy of the function that lost: the patch took that copy
+  for the one it lays out.
+- `a`, `b` and the holder `z` have equal copies of `f`, and `a` stands for that of `z`. A patch laid out `z`, and in a later round `b`. Then `b` got `f`, but the
+  note of `a` still said `z`. When `b` changed, its new copy won over that of `a`. `Patch` in FirstCopy.lean rules that out (`handed_over`), but the Rust
+  looked at the objects of one round only.
 
 **A difference that stays.** Where GNU ld reports an undefined reference because the archive with the definition came too early, Bald in GNU mode
 loads the member, but only for a reference that is not collected. When an edit leaves such a reference unused, a full link does not load the

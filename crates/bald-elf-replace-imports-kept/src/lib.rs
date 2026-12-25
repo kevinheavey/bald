@@ -254,7 +254,7 @@ pub fn settle(
         let placed = |i: usize| c.old.present.as_ref().is_some_and(|present| present.contains_key(&i));
         for (i, symbol) in c.object.symbols.iter().enumerate().filter(|(_, symbol)| symbol.in_section()) {
             let name = c.object.symbol_name(i);
-            if defined.contains(name) && !placed(symbol.shndx as usize) {
+            if kept.defined.contains(name) && defined.contains(name) && !placed(symbol.shndx as usize) {
                 laid_out.insert(name);
             }
         }
@@ -451,6 +451,22 @@ pub fn settle(
         if !gone.contains(&name) && !lost.contains(&name) {
             stays(&name)?;
             lost.push(name);
+        }
+    }
+    if !lost.is_empty() {
+        // What stays in the image although nothing uses it may be used again after a later edit. It must not lack an
+        // import then.
+        let there = |key: &str, section: usize| {
+            let kept = || reach.is_none_or(|reach| reach.kept(recorded(key), section));
+            !relay.0.iter().any(|again| again == key) && (!shelf.folded || kept())
+        };
+        let users = (&skip, &keys, &there as &bald_elf_replace_inputs_tables::Kept<'_>);
+        let used = shelf
+            .live_users(par, &lost.iter().cloned().collect(), users)
+            .ok_or("the users of an import are not told")?;
+        if let Some(name) = used.iter().next() {
+            let name = String::from_utf8_lossy(name);
+            return Err(format!("{name} loses its last use, and code that stays in the image refers to it"));
         }
     }
     Ok(Settled { dead, lost, used: used_by, relay })

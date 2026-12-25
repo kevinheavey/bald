@@ -35,11 +35,15 @@ def Owned (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) (start : 
 
 /-- A live section uses a name that nothing defines. GNU ld and Bald drop a section with SHF_LINK_ORDER if they dropped the one that
 it describes, for example because its COMDAT group lost, and then nobody misses the names that only this section uses. So
-this says nothing about links with such a section, which the reference refuses. -/
+this says nothing about links with such a section, which the reference refuses. A local symbol of a
+dropped section does not count, because GNU ld and Bald leave it alone in .gcc_except_table. Some object must need the name, or this one
+has a strong definition of it in a section that was dropped. The reference also refuses a weak thread-local name that nothing defines,
+but linkers use zero for it. -/
 def Missing (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) : Prop :=
   ∃ start k p a, (winners i).find (key opt.start.bytes) = some start ∧ Owned gc opt i ps start ∧
     p ∈ keptBy (rooted gc opt i ps start) (winners i).find Part.block ps ∧ p.block.unwind = false ∧
-    a ∈ p.block.sites ∧ a.key = some k ∧ a.weakUndef = false ∧ (winners i).find k = none
+    a ∈ p.block.sites ∧ a.key = some k ∧ a.weakUndef = false ∧ (winners i).find k = none ∧
+    external k = true ∧ (weakOnly i k = false ∨ ∃ d ∈ p.block.object.defs, d.key = k ∧ d.weak = false)
 
 /-- The files that a command selects, once the linker has defined some
 names of its own. -/
@@ -63,7 +67,7 @@ private theorem selected {gc opt mode i ps a j} (ok : selectParts gc opt mode i 
   rename_i start found
   obtain ⟨_,good,ok⟩ := bind_read ok
   obtain ⟨_,ready,_⟩ := bind_read ok
-  rintro (⟨k,d,e,two,_⟩ | ⟨first,k,p,a,here,_,live,code,site,use,strong,none⟩)
+  rintro (⟨k,d,e,two,_⟩ | ⟨first,k,p,a,here,_,live,code,site,use,strong,none,_⟩)
   · have one := ((valid_exact i).mp (checked good)).1 k
     have := two.length_le
     simp only [List.length_cons,List.length_nil] at this

@@ -112,15 +112,23 @@ fn a_section_stays_with_the_others_of_its_group() {
     }
 }
 
+/// Without unwind records, nothing that a loader reads tells a function that no one uses.
+const NO_UNWIND: &[&str] = &["-fno-asynchronous-unwind-tables"];
+
 /// Links `main.c` with the objects of `files` after each of `edits`, an edit being the new text of some files, and
 /// compares what the program prints with what a full link's does. Returns the reports of the links.
-fn histories(linker: &str, options: &[&str], order: &[&str], edits: &[&[(&str, &str)]]) -> Vec<String> {
+fn histories(
+    (linker, unwind): (&str, &[&str]),
+    options: &[&str],
+    order: &[&str],
+    edits: &[&[(&str, &str)]],
+) -> Vec<String> {
     let temp = scratch(&["ld.bfd", "ld.lld"]);
     let dir = temp.path();
     let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
     let linker = format!("-fuse-ld={linker}");
     let link = |out: &str, cache: &str, more: &[&str]| {
-        let fixed = [path.as_str(), &linker, "-pie", "-Wl,--gc-sections,--no-fork", "-o", out];
+        let fixed = [path.as_str(), &linker, "-pie", "-Wl,--no-fork", "-o", out];
         checked(dir, "gcc", cache, &[&fixed[..], order, options, more].concat())
     };
     let step = |edit: &&[(&str, &str)]| {
@@ -130,8 +138,9 @@ fn histories(linker: &str, options: &[&str], order: &[&str], edits: &[&[(&str, &
                 format!("#define _GNU_SOURCE\n#include <stdio.h>\n#include <string.h>\n{text}"),
             )
             .unwrap();
-            let compile = ["-O1", "-fPIE", "-fno-builtin", "-ffunction-sections", "-fdata-sections", "-c", name];
-            checked(dir, "gcc", "0", &compile);
+            let compile = ["-O1", "-w", "-fPIE", "-fno-builtin", "-ffunction-sections", "-fdata-sections", "-c", name];
+            let (compiler, more) = if name.ends_with(".cc") { ("g++", &[][..]) } else { ("gcc", unwind) };
+            checked(dir, compiler, "0", &[&compile[..], more].concat());
         }
         let stats = link("prog", cache.to_str().unwrap(), &["-Wl,--incremental,--stats"]);
         link("fresh", "0", &[]);
@@ -172,7 +181,7 @@ fn a_function_folded_into_an_unused_one_keeps_its_imports() {
                 ];
                 let order = ["main.o", "calls.o", "also.o", first, second];
                 let edits: &[&[_]] = &[&start, &[("main.c", &main_text(false))]];
-                let stats = histories(linker, &["-Wl,--icf=all"], &order, edits);
+                let stats = histories((linker, &[]), &["-Wl,--gc-sections,--icf=all"], &order, edits);
                 assert!(stats[1].contains("replace-link") || stats[1].contains("re-place declined"), "{}", stats[1]);
             }
         }
@@ -193,7 +202,12 @@ fn a_weak_function_that_a_patch_added_keeps_its_imports() {
         ];
         let order = ["main.o", "calls.o", "also.o", "added.o"];
         let uses = ("also.c", "int added(void);\nint also(void) { return added(); }\n");
-        let stats = histories(linker, &[], &order, &[&start, &[uses], &[("main.c", &main_text(false))]]);
+        let stats = histories(
+            (linker, &[]),
+            &["-Wl,--gc-sections"],
+            &order,
+            &[&start, &[uses], &[("main.c", &main_text(false))]],
+        );
         for stats in &stats[1..] {
             assert!(stats.contains("replace-link"), "{linker}\n{stats}");
         }
@@ -224,7 +238,12 @@ fn functions_that_differ_after_an_edit_do_not_stay_folded() {
             for changed in ["one", "two"] {
                 let file = format!("{changed}.c");
                 let edits: [&[_]; 3] = [&start, &[(&file, &returns(changed, 4))], &[(&file, &returns(changed, 5))]];
-                histories(linker, &["-Wl,--icf=all"], &["main.o", objects[0], objects[1], "one.o", "two.o"], &edits);
+                histories(
+                    (linker, &[]),
+                    &["-Wl,--gc-sections,--icf=all"],
+                    &["main.o", objects[0], objects[1], "one.o", "two.o"],
+                    &edits,
+                );
             }
         }
     }
@@ -248,7 +267,65 @@ fn a_function_that_is_no_longer_folded_is_not_found_there() {
             ];
             let (changed, without) = (("calls.c", "int calls(void) { return 3; }\n"), main("also()"));
             let edits: [&[_]; 4] = [&start, &[changed], &[("main.c", &without)], &[("main.c", &both)]];
-            histories(linker, &["-Wl,--icf=all"], &["main.o", order[0], order[1]], &edits);
+            histories((linker, &[]), &["-Wl,--gc-sections,--icf=all"], &["main.o", order[0], order[1]], &edits);
         }
+    }
+}
+
+/// Nothing uses `other` for a while, and an edit takes away the last other use of an import that it needs. A patch
+/// must not leave `other` without it, since a later edit uses `other` again.
+#[test]
+fn a_function_that_comes_back_has_its_imports() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let main = |calls: &str| {
+        format!("int calls(void), other(void);\nint main(void) {{ printf(\"%d\\n\", {calls}); return 0; }}\n")
+    };
+    let (both, one) = (main("calls() * 100 + other()"), main("calls()"));
+    let start = [
+        ("main.c", &both[..]),
+        ("calls.c", "int calls(void) { return strverscmp(\"a\", \"a\") + 2; }\n"),
+        ("other.c", &format!("int other{COMPARES}")),
+    ];
+    let without = [("calls.c", "int calls(void) { return 3; }\n")];
+    let edits: [&[_]; 4] = [&start, &[("main.c", &one)], &without, &[("main.c", &both)]];
+    for linker in ["bfd", "lld"] {
+        for unwind in [NO_UNWIND, &[]] {
+            let order = ["main.o", "calls.o", "other.o"];
+            let stats = histories((linker, unwind), &["-Wl,--gc-sections"], &order, &edits);
+            assert!(stats[1].contains("replace-link"), "{linker} {unwind:?}\n{}", stats[1]);
+        }
+    }
+}
+
+/// `first`, `second` and `last` have equal copies of `shared`. The program has that of `last`, which `first` stands
+/// before. An edit of `last` gives `ahead` another copy of `moves`, so that `second`, which had that one, is laid out
+/// again in a later round and would get `shared` too. Later `second` has another `shared`, but that of `first` counts.
+#[test]
+fn the_first_copy_counts_after_its_holder_changed_with_another() {
+    skip_unless!(available("g++"), "skipping: g++ not available");
+    let file = |name: &str, copies: &[(&str, i32)], own: i32| {
+        let inline = |(copy, value): &(&str, i32)| {
+            format!("inline __attribute__((noinline)) int {copy}() {{ return {value}; }}\n")
+        };
+        let calls: String = copies.iter().map(|(copy, _)| format!(" + {copy}()")).collect();
+        copies.iter().map(inline).collect::<String>() + &format!("int {name}() {{ return {own}{calls}; }}\n")
+    };
+    let main = "int ahead(), first(), second(), last();\n\
+                int main() { printf(\"%d %d %d %d\\n\", ahead(), first(), second(), last()); return 0; }\n";
+    let start = [
+        ("main.cc", main),
+        ("ahead.cc", &file("ahead", &[], 10)[..]),
+        ("first.cc", &file("first", &[], 20)),
+        ("second.cc", &file("second", &[("moves", 5)], 30)),
+        ("last.cc", &file("last", &[("shared", 2)], 40)),
+    ];
+    let first = [("first.cc", &file("first", &[("shared", 2)], 20)[..])];
+    let second = [("second.cc", &file("second", &[("moves", 5), ("shared", 2)], 30)[..])];
+    let both =
+        [("ahead.cc", &file("ahead", &[("moves", 7)], 10)[..]), ("last.cc", &file("last", &[("shared", 2)], 41))];
+    let other = [("second.cc", &file("second", &[("moves", 5), ("shared", 1)], 30)[..])];
+    for linker in ["bfd", "lld"] {
+        let order = ["main.o", "ahead.o", "first.o", "second.o", "last.o"];
+        histories((linker, &[]), &[], &order, &[&start, &first, &second, &both, &other]);
     }
 }

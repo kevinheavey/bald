@@ -236,4 +236,5 @@ def main():
         raise SystemExit("an incremental link differs from a full one" if failures else "too few links were patched")
 
 
-main()
+if __name__ == "__main__":
+    main()

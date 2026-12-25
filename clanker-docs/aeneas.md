@@ -837,7 +837,7 @@ The suite replaced 379 Kani harnesses:
 - [UndefinedRefused](../verification/aeneas/UndefinedRefused.lean): in GNU mode, except with `-r`, `diagnose_live_undefined` returns an error if a relocation that
   the output keeps names something that nothing defines and that an object needs, unless an option waives such names (`undefined_refused`). No option waives a hidden
   name. This assumes that the function returns, that all uses fit in memory and that the relocations of the file can be read. What the messages say is arbitrary.
-  LLD mode is not covered.
+  LLD mode is not covered. [RefusedUses](../verification/aeneas/RefusedUses.lean) goes the other way: if the reference misses a name, Bald keeps such a relocation (`Linking.unmet`).
 - [SectionStep](../verification/aeneas/SectionStep.lean): `place_label` gives an
   output section the address and file offset of the [placement model](dyn-place.md),
   and refuses exactly what overflows. The words reserved in a lazy GOT end on the

@@ -62,9 +62,9 @@ its own. Nor are objects of ports under the GPL, LGPL or MPL, or of ports that n
 
 ## The dataset
 
-The recorded links are meant to be in [`vcpkg/` of the Gentoo linker corpus's
+The recorded links are in [`vcpkg/` of the Gentoo linker corpus's
 dataset](https://huggingface.co/datasets/kheavey/gentoo-linker-corpus/tree/main/vcpkg), where they do not expire.
-Until `dataset.json` is here to pin a revision, nothing is published, and `--from DIR` names a local copy.
+`dataset.json` pins the revision that is used, and `--from DIR` names a local copy instead.
 
 ```sh
 scripts/vcpkg-corpus/replay.py --bald target/release/bald-pe zlib curl     # all ports if none is named
