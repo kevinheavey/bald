@@ -1466,10 +1466,6 @@ there, and Lean rejects the caller. Since the pin e52ed488, the fork inlines mos
 `bald-gc-unwind` does. A closure passed by value also loses what it changed, so take it by `&mut` if a
 theorem is about its calls.
 
-A closure that writes to what it captures loses this in a call to `unwrap_or_else`, `is_some_and`, `map_or`, `ok_or_else` or
-`map_err`, and Lean stops with "expected a product type". Add the function to `include` in the catalog, such as
-`core::option::_::unwrap_or_else` or `core::result::_::map_err`: Charon then gives the library's own code, and Aeneas inlines it.
-
 A crate that uses `try_fold`, or `try_for_each` with a closure that the caller did not write in place, needs `exclude = ["core::ops::try_trait::Residual"]`
 in the catalog. That breaks the recursion between `Try` and `Residual`. Aeneas
 ignores destructors, so a claim about `Drop` needs a native test or stays on Kani.
@@ -1693,7 +1689,7 @@ loops, but not `dyn` or parallel iterators.
   - Closures that write to what they capture, in `any`, `all`, `find` and `find_map`, in `filter`, `filter_map` and `map` (in a `for` loop, before one of
     these methods, or before `collect` into a vector), and in `HashMap`'s `entry(k).or_insert_with(..)`. Until then, Lean stops with "expected a product type".
     The captured values must be borrows, so `move` with a counter inside doesn't count.
-  - `Vec::retain` and `retain_mut` with closures that write to what they capture. Other calls of `retain` stay as they are.
+  - `Vec::retain` and `retain_mut` with closures that write to what they capture, if the caller reads it later. Other calls of `retain` stay as they are.
   - `match` on the entry of a `HashMap`, with `e.into_mut()` and `e.insert(v)`.
   - Closures that index twice, such as `|x| *x = t[0][1]`, in `for_each`.
   - `break 'a Some(t[i])` out of an inner loop, where `i` belongs to the loop around it.
@@ -1710,8 +1706,8 @@ loops, but not `dyn` or parallel iterators.
   - Large functions with `labels = true` whose conditions have many `&&`, `||` and `?`. Aeneas didn't finish them, or reported
     "There should be no bottoms in the value".
   - Several `matches!` with byte strings in one condition, without `labels`: "Unsupported operation: &raw const .. with_metadata".
-- **`map_or`, `is_some_and`, `unwrap_or_else`, `filter` or `map_err` with a closure that changes a captured variable:** include the function,
-  for example `core::option::_::map_or`. Then its own Rust body is translated instead of our model, which can't return the changed variable.
+- **`map_or`, `is_some_and`, `is_none_or`, `unwrap_or_else`, `or_else`, `ok_or_else`, `filter` or `map_err` with a closure that changes a captured variable:** include the function,
+  for example `core::option::_::map_or` or `core::result::_::map_err`. Then its own Rust body is translated instead of our model, which can't return the changed variable.
 - **`Vec::new` as a value,** as in `resize_with(n, Vec::new)`: write `|| Vec::new()`. The code is the same.
 - **`extend` of a vector of mutable borrows,** as in `v.extend(a.chunks_mut(2))`: write `for r in a.chunks_mut(2) { v.push(r) }`.
 
@@ -1949,6 +1945,11 @@ A test marked `known-failure` must still be rejected.
 - **Copies of shared borrows** (`loops_over_shared_fields.rs`, `copies_of_shared_borrows.rs`). A copy of a shared borrow gives new names to the copy and to the
   original. The fork takes the new names back at the end of a loop's iteration or of a branch if only one of the two is still used. Both names stand for the
   same value, and the final comparison of the paths still checks the result.
+- **Closures in searches, adapters, `or_insert_with` and `retain`** (`search_closures.rs`, `lazy_closures.rs`, `map_entry_closures.rs`,
+  `retain_closures.rs`; after e2526a50). The call becomes the loop or `match` that the library runs, with the closure's body in place of its call.
+  The closure runs once for each item, in the same order, and not after the search ends. For `retain`, the vector is emptied first and gets the
+  items back one by one; the closure can't look at the vector while it is borrowed, so it can't see this. The two helper functions `take_all` and
+  `take_first` are defined in Lean, not assumed. A panic ends the function either way: Aeneas doesn't model what an unwinding `retain` leaves behind.
 - **Undone expansions and entries of maps** (`copies_of_shared_borrows.rs`, `entries_of_borrowed_keys.rs`). At a join, the fork drops loans of shared borrows
   that nothing borrows any more. A shared borrow gives nothing back, so no value depends on such a loan. In a type with several lifetimes, only the lifetimes of the
   dropped loan have to be shared.
