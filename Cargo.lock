@@ -19671,6 +19671,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-cache-metadata-types",
+ "bald-default-cache",
  "bald-error",
  "bald-error-core",
  "bald-fast-relink-commit",
@@ -28327,6 +28328,8 @@ name = "bald-wasm-incr"
 version = "1.0.0"
 dependencies = [
  "bald-ar",
+ "bald-default-cache",
+ "bald-env",
  "bald-fast-relink-commit",
  "bald-fast-relink-plan",
  "bald-input-archive",
@@ -28336,6 +28339,7 @@ dependencies = [
  "bald-input-fingerprint",
  "bald-input-load",
  "bald-input-name",
+ "bald-input-storage",
  "bald-output-io",
  "bald-output-patch-write",
  "bald-output-retain",
@@ -28354,6 +28358,7 @@ dependencies = [
  "bald-wasm-parse",
  "bald-wasm-replace-state",
  "bald-wasm-room",
+ "tempfile",
 ]
 
 [[package]]

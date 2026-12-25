@@ -129,14 +129,17 @@ pub fn write_staged(
     size: u64,
 ) -> Result<(), String> {
     let transaction = bald_output_io::OutputTransaction::default();
-    bald_output_io::stage_for_patch(
-        path,
-        &file,
-        &transaction,
-        // Created as wasm-ld creates it: see `bald_wasm_output::temporary`.
-        bald_output_io::OutputMode::Executable,
-    )
-    .map_err(|error| format!("the output cannot be staged: {error}"))?;
+    // On Windows the kept copy is a hard link of the output, and so is
+    // cargo's uplift of an output that rustc deleted and the copy restored.
+    let mut names: Vec<_> = cache.cache_path().map(bald_output_retain::path_beside).into_iter().collect();
+    if bald_output_retain::restored(cache.read(), path) {
+        names.extend(bald_default_cache::cargo_uplift(path));
+    }
+    let names: Vec<_> = names.iter().map(std::path::PathBuf::as_path).collect();
+    // Created as wasm-ld creates it: see `bald_wasm_output::temporary`.
+    let mode = bald_output_io::OutputMode::Executable;
+    bald_output_io::stage_for_patch_among(path, &file, &transaction, mode, &names)
+        .map_err(|error| format!("the output cannot be staged: {error}"))?;
     bald_output_patch_write::write_ranges(&file, writes.iter().map(|(at, bytes)| (*at, bytes.as_slice())), Some(size))
         .map_err(|_| String::from("the output cannot be written"))?;
     drop(file);
