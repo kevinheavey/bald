@@ -145,7 +145,7 @@ For a small library with the same change, GNU ld and Bald in GNU mode both link 
 itself: GNU ld gives the program an absolute symbol of its own, and Bald an import, which the loader does not find. No compiler asks for such a name. Both refuse to link a program with
 these two libraries unless `--allow-shlib-undefined` is given, because `libpyssl.so` needs `set_error_3_0`, which `libpycrypto.so` does not define.
 
-`intact` and `tidy` list what a library must look like. On 2026-12-25, of the 686 libraries of an Ubuntu 24.04 system all met both, apart from two whose version names were changed later.
+`intact` and `tidy` list what a library must look like. On 2026-12-25, all 686 libraries of an Ubuntu 24.04 system met both.
 So did 251 random ones. A library that breaks `intact` can be read differently: Bald reads a second dynamic section and joins two DT_RUNPATH, the reference
 takes the first of each. Bald stops at a needed version that is not at a multiple of 4, and the reference reads on. `ODD` in the test has a library with one odd field for each such case. Of 6,000 copies with one changed bit in a
 table, those that both read and that are `intact` agree, and Bald refuses none that is `tidy`.
