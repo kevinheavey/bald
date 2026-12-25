@@ -871,6 +871,7 @@ bald-macho-frontend = { path = "crates/bald-macho-frontend", version = "1.0.0" }
 bald-macho-icf = { path = "crates/bald-macho-icf", version = "6.0.0" }
 bald-macho-icf-candidates = { path = "crates/bald-macho-icf-candidates", version = "7.0.0" }
 bald-macho-icf-refine = { path = "crates/bald-macho-icf-refine", version = "6.0.0" }
+bald-macho-icf-taken = { path = "crates/bald-macho-icf-taken", version = "1.0.0" }
 bald-macho-icf-types = { path = "crates/bald-macho-icf-types", version = "9.0.0" }
 bald-macho-ids = { path = "crates/bald-macho-ids", version = "1.0.0" }
 bald-macho-incr = { path = "crates/bald-macho-incr", version = "1.0.0" }

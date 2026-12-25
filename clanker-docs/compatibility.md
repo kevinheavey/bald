@@ -1661,6 +1661,17 @@ prefix and takes three bytes when replaced by a NOP.
   (ld64 also warns). ld64.lld refuses it.
 - Deduplication of identical functions runs only at `-O1` and above or with
   `-deduplicate`, not by default as in ld64.
+- Deduplication folds a local or hidden function only when every reference
+  to it is a branch, as ld64 does: the program may compare an address that
+  anything else takes. Auto-hidden weak definitions
+  (`.weak_def_can_be_hidden` in every copy, none private extern) and Swift
+  functions other than `@objc` thunks fold even then. Until 2026-12-25 Bald
+  ignored the references, so two such functions could compare equal. Where
+  ld64 folds more, Bald keeps two copies: exported Swift functions, a
+  function whose address only `-dead_strip`ped code takes, an auto-hidden one
+  whose address is taken through another local name, and functions whose
+  unwinding only `__eh_frame` describes. Bald also folds groups of mutually
+  recursive functions, which ld64 leaves apart.
 - Not done: `-static -pie` (ld64 slides a static PIE through local
   relocations); bald refuses it rather than writing a fixed image.
 - References to a symbol a dylib exports weak are weak-bound in every output

@@ -941,6 +941,74 @@ fn optimized_links_deduplicate_unobservable_functions() {
     }
 }
 
+/// Deduplication gave one address to local and hidden functions whose
+/// addresses the program compares. As in ld64, only a function every
+/// reference to which is a branch folds, or an auto-hidden one, which a
+/// compiler emits when the address does not matter; a copy of the name that
+/// is not auto-hidden, or a private extern one, ends that.
+#[test]
+fn deduplication_keeps_functions_whose_addresses_are_taken_apart() {
+    let Some((t, sdk)) = link_fixture() else { return };
+    let auto_hidden = ".globl {n}\n.weak_def_can_be_hidden {n}\n";
+    let hidden = ".globl {n}\n.private_extern {n}\n";
+    let weak_hidden = ".globl {n}\n.private_extern {n}\n.weak_definition {n}\n";
+    let both = ".globl {n}\n.private_extern {n}\n.weak_def_can_be_hidden {n}\n";
+    let pointers = ".section __DATA,__data\n.p2align 3\n.quad _x1\n.quad _x2\n";
+    let page = "adrp x1, _x1@PAGE\nadd x1, x1, _x1@PAGEOFF\nadrp x2, _x2@PAGE\nadd x2, x2, _x2@PAGEOFF\n";
+    let got = "adrp x1, _x1@GOTPAGE\nldr x1, [x1, _x1@GOTPAGEOFF]\n\
+               adrp x2, _x2@GOTPAGE\nldr x2, [x2, _x2@GOTPAGEOFF]\n";
+    let define = |binding: &str| {
+        let mut source = String::from(".text\n");
+        for name in ["_x1", "_x2"] {
+            source += &binding.replace("{n}", name);
+            source += &format!(".p2align 2\n{name}:\nmov w8, #9\nmadd w0, w0, w8, w8\nret\n");
+        }
+        source
+    };
+    let end = ".subsections_via_symbols\n";
+    let main = |code: &str| {
+        format!(".globl _main\n.p2align 2\n_main:\nmov x19, x30\nbl _x1\nbl _x2\n{code}mov w0, #0\nret x19\n")
+    };
+    let taker = format!(".text\n.private_extern _unused\n.globl _unused\n.p2align 2\n_unused:\n{page}ret\n");
+    // The binding, code in `main`, what follows it, another object, whether
+    // the two fold.
+    let cases = [
+        ("", "", "", String::new(), true),
+        ("", page, "", String::new(), false),
+        ("", got, "", String::new(), false),
+        ("", "", pointers, String::new(), false),
+        (hidden, "", "", String::new(), true),
+        (hidden, page, "", String::new(), false),
+        (hidden, "", "", pointers.to_string(), false),
+        (hidden, "", "", taker, false),
+        (weak_hidden, "", pointers, String::new(), false),
+        (both, "", pointers, String::new(), false),
+        (auto_hidden, page, "", String::new(), true),
+        (auto_hidden, got, "", String::new(), true),
+        (auto_hidden, "", pointers, String::new(), true),
+        (auto_hidden, "", pointers, define(weak_hidden), false),
+        (auto_hidden, "", "", define(weak_hidden), true),
+    ];
+    for (index, (binding, code, data, other, folded)) in cases.iter().enumerate() {
+        let first = t.cc("first.S", &[&define(binding), &main(code), *data, end].concat());
+        let other = t.cc("other.S", &[other.as_str(), end].concat());
+        for strip in [&["-O2"][..], &["-O2", "-dead_strip"]] {
+            let exe = t.link_ok(&[&first, &other], &sdk.with(strip));
+            check_exit(&exe, 0);
+            assert_eq!(sym_addr(&exe, "_x1") == sym_addr(&exe, "_x2"), *folded, "case {index} {strip:?}");
+        }
+    }
+    // Swift promises no function an address of its own, but method lists
+    // name its `@objc` thunks.
+    for (suffix, folded) in [("", true), ("To", false)] {
+        let names = ["x", "y"].map(|name| format!("_$s1a1{name}yyF{suffix}"));
+        let source = [&define(""), &main(""), pointers, end].concat();
+        let source = source.replace("_x1", &names[0]).replace("_x2", &names[1]);
+        let exe = t.link_ok(&[&t.cc("swift.S", &source)], &sdk.with(&["-O2"]));
+        assert_eq!(sym_addr(&exe, &names[0]) == sym_addr(&exe, &names[1]), folded, "{names:?}");
+    }
+}
+
 /// Assembly defining weak functions `(name, hidden, value)` returning `value`.
 fn weak_functions(functions: &[(&str, bool, u32)]) -> String {
     let mut source = String::from("    .section __TEXT,__text,regular,pure_instructions\n");
