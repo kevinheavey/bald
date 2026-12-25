@@ -105,15 +105,16 @@ theorem First.parts {s : bald_args_state.ParseState (σ := σ)} {w} (h : First s
     exact ⟨l,names⟩
 
 /-- Both start alike. -/
-theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s w) {k : Nat} (short : k ≤ U32.max) :
-    Carries defaults (ready s w) ∧ Spare (ready s w) k := by
+theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s w) {k m : Nat} (short : k ≤ U32.max ∧ m ≤ Usize.max) :
+    Carries defaults (ready s w) ∧ Spare (ready s w) k m := by
+  obtain ⟨short,few⟩ := short
   have d := first.parts
   have q := first.quiet
   obtain ⟨i,i0,i1,i2,i3,i4,i5,i6,i7,i8,i9⟩ := CommandStart.input
   obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16,c17,c18,c19⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
   obtain ⟨l,l0,l1,l2,l3,l4,l5,l6,l7,l8,l11,l12,l13,l14,l9,l10⟩ := CommandStart.layout names
-  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8,z9,z10,z11,z12,z13,z14,z15,z16,z17,z18,z19,z20,z21,z22,z23,z24,z25,z26,z27,z28,z29,z30,z31,z32,z33,z34,z35,z36,z37,z38,z39⟩ := CommandStart.link
+  obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8,z9,z10,z11,z12,z13,z14,z15,z16,z17,z18,z19,z20,z21,z22,z23,z24,z25,z26,z27,z28,z29,z30,z31,z32,z33,z34,z35,z36,z37,z38,z39,z40⟩ := CommandStart.link
   obtain ⟨y,y0,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17⟩ := CommandStart.dynamic (σ := σ)
   obtain ⟨p,p0,p1,p2,p3,p4⟩ := CommandStart.optimization
   obtain ⟨m,m0,m1⟩ := CommandStart.macho
@@ -186,7 +187,7 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
     · exact ⟨fun _ => l12,l13,z30,z31.trans c17.symm,fun on => Bool.noConfusion (y15.symm.trans on),y16,y17⟩
   refine ⟨⟨⟨q.native,?_,i6,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,rfl,.executable false⟩,
     ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp; rfl⟩,⟨l6,nofun⟩,more⟩,⟨?_,?_,?_,?_⟩,?_,?_,
-      by simpa [z7,z8] using short,by simpa [lengths,c9,y5,y6,y7,y8,y9,z19,y10,l8,y11,z27,y12,y13,z39] using short⟩
+      by simpa [z7,z8] using short,by simpa [lengths,c9,y5,y6,y7,y8,y9,z19,y10,l8,y11,z27,y12,z40,z39] using short,by simpa [y13] using few⟩
   · simp [i2,i3,i4,i5]; rfl
   · rw [d.stack]; exact .nil
   · rfl
@@ -503,12 +504,12 @@ accepts to its end. Every list of inputs, setting and
 option below then says the same as the reference's job, and no group is open. -/
 theorem command {raw words : List String} (spelled : CommandSpelled.Spelled raw words) {line : Slice Str}
     (texts : List.Forall₂ Text line.val raw)
-    {t : State} (accepted : parse defaults words = .ok t) (short : words.length ≤ U32.max)
+    {t : State} (accepted : parse defaults words = .ok t) (short : words.length ≤ U32.max ∧ CommandTaken.weigh words ≤ Usize.max)
     {s₀ : bald_args_state.ParseState (σ := σ)} {w₀} (start : First s₀ w₀) :
     ∃ b', ReadAll line s₀ w₀ b' ∧ Carries t b' ∧ t.groups = [] ∧
       ∃ k, bald_args_output_mode.OutputMode.resolve b'.common.mode false = ok (.Ok k) ∧ same t.job k := by
   obtain ⟨carries,spare⟩ := starts start short
-  obtain ⟨b',n,run,all,h,closed⟩ := CommandTaken.read_all spelled texts accepted carries spare
+  obtain ⟨b',n,run,all,h,closed⟩ := CommandTaken.read_all spelled texts accepted carries spare (Nat.le_refl _)
   exact ⟨b',read_all start.quiet ⟨n,all,run⟩,h,closed,settles h false⟩
 
 open LinkReference.Command (interpret absent)
@@ -587,7 +588,7 @@ each value in a word of its own. -/
 theorem options {files : Files} {args raw words : List String}
     (expanded : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw)
     (spelled : CommandSpelled.Spelled raw words) {rust : Slice Str} (texts : List.Forall₂ Text rust.val raw) {s : State}
-    (accepted : (interpret args : Snapshot State).run files = .ok s) (short : words.length ≤ U32.max)
+    (accepted : (interpret args : Snapshot State).run files = .ok s) (short : words.length ≤ U32.max ∧ CommandTaken.weigh words ≤ Usize.max)
     {s₀ : bald_args_state.ParseState (σ := σ)} {w₀} (start : First s₀ w₀) :
     ∃ b' last, ReadAll rust s₀ w₀ b' ∧ BaldStage.SameOptions (settings b' args) s.job ∧
       Items s.job.inputs [] false last b'.input.inputs.val ∧ List.Forall₂ Path b'.input.lib_dirs.val s.job.dirs ∧
