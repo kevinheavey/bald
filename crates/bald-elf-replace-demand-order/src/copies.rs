@@ -234,8 +234,9 @@ pub(super) fn contested(
             }
         }
     }
+    let readers: Vec<_> = objects.iter().map(same::Copies::of).collect();
     let differ = |(name, of): (&&[u8], &Vec<usize>)| {
-        of[1..].iter().any(|&k| !same::definition(par, &objects[of[0]], &objects[k], name))
+        of[1..].iter().any(|&k| !same::definition(par, &readers[of[0]], &readers[k], name))
     };
     Ok(copies.iter().any(differ))
 }

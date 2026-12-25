@@ -200,7 +200,9 @@ Bald with itself.
 which archive member loads first, a patch may keep another copy than a full link would, if both are
 [the same](../crates/bald-elf-replace-same-copies/src/lib.rs): sections, bytes, sizes, alignment and what the relocations lead to, texts
 outside of the group included. If they differ, Bald links in full. C++ requires equal copies, but objects that are built with
-other flags or without `NDEBUG` have different ones. How the copies are unwound is not compared. The comparison costs none of the patches of the five
+other flags or without `NDEBUG` have different ones. Their unwind records are compared as well,
+with the personality routine and the exception tables: a copy built with `-fno-asynchronous-unwind-tables` has the same bytes, but no
+exception passes it. The comparison costs none of the patches of the five
 [histories](elf-relink-histories.md#a-check-before-a-push).
 
 **More than a full link keeps** (`Spare`). A patch may leave a section that a full link would drop. That is on purpose: its file is not laid out again.
@@ -271,6 +273,11 @@ On 2026-12-24 it found these faults, now fixed:
   another object has a strong one. The same happened when the edit brought back an unchanged object's use of the name.
 - As the fault about a definition that moved to a loaded member, but only collected code asks for the name, or the object that lost it is ahead
   of the archives. The other member then has to load all the same, with its initializers.
+
+- Two copies of an inline function have the same bytes, and only one of them has unwind records. An edit changed which one the link loads
+  first. The patch kept the other one, and the program ended in `terminate` where it caught an exception.
+- With `--icf`, a function was folded into one of an object that a patch had laid out again. When a function moved whose address the folded code
+  takes, that code kept the old address, so two pointers to one function differed.
 
 **A difference that stays.** Where GNU ld reports an undefined reference because the archive with the definition came too early, Bald in GNU mode
 loads the member, but only for a reference that is not collected. When an edit leaves such a reference unused, a full link does not load the

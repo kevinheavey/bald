@@ -39,7 +39,9 @@ pub fn check(
     };
     let same = |path: &str, name: &[u8], at: usize| {
         let other = bald_elf_replace_drops::object(shelf, path).and_then(|data| Object::parse(par, data).ok());
-        other.is_some_and(|other| same::definition(par, &changed[at].object, &other, name))
+        other.is_some_and(|other| {
+            same::definition(par, &same::Copies::of(&changed[at].object), &same::Copies::of(&other), name)
+        })
     };
     let placed = shelf.state.iter().flat_map(|state| &state.objects);
     let mut newer: FxHashSet<&str> = FxHashSet::default();
