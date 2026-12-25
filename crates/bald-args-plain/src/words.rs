@@ -9,7 +9,7 @@ use bald_args_state::{
     SavedInputState,
 };
 use bald_args_tables::request::{Request, valued};
-use bald_args_tables::{choice, keyword, machine};
+use bald_args_tables::{choice, machine};
 use bald_args_words::double::double;
 use std::path::PathBuf;
 
@@ -145,7 +145,7 @@ fn glued<'arg>(
         return machine::set(value, common, optimization);
     }
     if option == "-z" {
-        return keyword::set(value, link);
+        return bald_args_z_words::set(value, link);
     }
     if choice::set(option, value, input, common, layout, link) {
         return true;
@@ -182,7 +182,7 @@ fn listed<'arg>(
     if arg == "-z" {
         let Some(word) = next else { return 0 };
         // `-z text` also replaces an earlier `--warn-textrel`, which is not one of these words.
-        return if keyword::set(word, link) { 2 } else { 0 };
+        return if bald_args_z_words::set(word, link) { 2 } else { 0 };
     }
     if arg == "-m" {
         let Some(name) = next else { return 0 };
