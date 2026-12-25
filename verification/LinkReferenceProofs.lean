@@ -32,6 +32,7 @@ import LinkReferenceFrameAuditProofs
 import LinkReferenceDwarfProofs
 import LinkReferenceTlsProofs
 import LinkTlsLowerProofs
+import LinkTlsRows
 import LinkReferenceTlsAuditProofs
 import LinkReferenceScriptFrameProofs
 import LinkReferencePadding
