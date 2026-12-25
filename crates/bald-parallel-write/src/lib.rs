@@ -471,6 +471,33 @@ pub fn prefetch_read<T: ?Sized>(value: &T) {
 }
 
 const PARALLEL_APPEND: usize = 1 << 14;
+
+/// Make room in `list` for `len` items, and then some. A large list moves by
+/// every worker: its new pages alone take one thread long.
+pub fn reserve_to<T: Send>(par: &bald_par::Par, list: &mut Vec<T>, len: usize) {
+    if len <= list.capacity() {
+        return;
+    }
+    let mut room = Vec::with_capacity(len + len / 4);
+    if len < PARALLEL_APPEND {
+        room.append(list);
+    } else {
+        par.extend(&mut room, std::mem::take(list));
+    }
+    *list = room;
+}
+
+/// `list.resize(len, value)` for a list that only grows, by every worker.
+pub fn grow_to<T: Copy + Send + Sync>(par: &bald_par::Par, list: &mut Vec<T>, len: usize, value: T) {
+    reserve_to(par, list, len);
+    let more = len.saturating_sub(list.len());
+    if more < PARALLEL_APPEND {
+        list.resize(list.len() + more, value);
+    } else {
+        par.extend(list, rayon::iter::repeat_n(value, more));
+    }
+}
+
 /// Append runs in order, copying them into their reserved ranges in
 /// parallel (on `pool` when given): a segment of the extraction drain can
 /// queue hundreds of thousands of references.

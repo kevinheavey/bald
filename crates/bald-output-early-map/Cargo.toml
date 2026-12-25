@@ -19,7 +19,7 @@ bald-execution.workspace = true
 bald-large-folio-output.workspace = true
 memmap2.workspace = true
 rayon.workspace = true
-rustix = { workspace = true, features = ["process"] }
+rustix = { workspace = true, features = ["process", "fs"] }
 
 [target.'cfg(windows)'.dependencies]
 bald-alloc-pages.workspace = true
@@ -34,6 +34,7 @@ windows-sys = { version = "0.61.2", features = [
 ] }
 
 [dev-dependencies]
+bald-test-support-par.workspace = true
 tempfile.workspace = true
 
 [lints]

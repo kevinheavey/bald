@@ -2314,6 +2314,7 @@ name = "bald-hash-groups"
 version = "1.0.0"
 dependencies = [
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
 ]
 
@@ -4787,6 +4788,7 @@ dependencies = [
  "bald-codeview-types",
  "bald-hash-groups",
  "bald-par",
+ "bald-parallel-write",
  "bald-pdb-model",
  "bald-pdb-type-facts",
  "bald-pdb-type-giant",

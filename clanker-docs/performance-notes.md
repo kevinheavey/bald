@@ -10728,6 +10728,40 @@ Medians of interleaved rounds, before and after this round:
   (11 GB/s alone against `pwrite`'s 5.8, but the rest of the link got slower by
   as much); a larger share of huge pages for the heap.
 
+### Seventh round (2026-12-25)
+
+Medians of interleaved rounds, before and after this round. Mold's vary more
+from one session to another than Bald's.
+
+| Workload | Before | After | Mold 3.1.0 |
+| --- | --- | --- | --- |
+| Debug Clang | 985 ms | 896 to 919 ms | 1,220 to 1,390 ms |
+| Chromium | 4,290 ms | 4,020 ms | 5,100 to 5,760 ms |
+| Godot | 457 ms | 427 to 442 ms | 564 to 620 ms |
+| Chromium, `/debug:none` | 1,960 ms | 1,890 ms | 1,350 ms |
+| Debug Clang, `/debug:none` | 720 ms | 660 ms | 605 ms |
+| Godot, `/debug:none` | 260 ms | 244 ms | 260 ms |
+
+- **The whole link misses the last cache at 63 to 74 GB/s**, about all this
+  machine's memory gives, so a GB less is 15 ms less. Debug Clang's link
+  moves 59 GB.
+- **A PE symbol name is known by 128 bits of XXH3**, of which its table keeps
+  102, and its bytes are not compared: that was a wait for the entry and one
+  for the bytes, for each lookup. The ELF symbol table does the same. A slot
+  has the hash and the ID, and is fetched twelve names ahead. 36 ms of Debug
+  Clang's 930.
+- **What the PDB's writing thread has left at the end is copied by all
+  workers**, through a mapping with huge pages: with nothing else to do, eight
+  threads write 11 GiB/s, one `pwrite` 5. The file's blocks have to be
+  allocated first (25 ms a GiB), or it is 6. During the link, more writers
+  only take memory bandwidth from the rest.
+- Tables of all names grow by every worker, and libraries next to each other
+  on the command line are read by every worker: 12 ms of Debug Clang had one
+  thread fault pages in.
+- Tables and records that a type merge reads out of order are fetched ahead
+  (1 to 2%). Module streams are hashed by the worker that made them, and
+  symbols converted where their stream gets them.
+
 ## Slowdowns of the audits of 23 to 25 December (4-core cloud VM, 2026-12-25)
 
 [BENCHMARKS.md](BENCHMARKS.md#before-and-after-the-audits-of-23-to-25-december-2026)

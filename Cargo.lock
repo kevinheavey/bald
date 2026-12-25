@@ -6447,6 +6447,7 @@ name = "bald-hash-groups"
 version = "1.0.0"
 dependencies = [
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-par",
 ]
@@ -16501,6 +16502,7 @@ dependencies = [
  "bald-par",
  "bald-pdb-model",
  "bald-rayon",
+ "bald-test-support-par",
  "memmap2",
  "rustix",
  "tempfile",
@@ -18243,6 +18245,7 @@ dependencies = [
  "bald-codeview-types",
  "bald-hash-groups",
  "bald-par",
+ "bald-parallel-write",
  "bald-pdb-model",
  "bald-pdb-type-facts",
  "bald-pdb-type-giant",
@@ -18307,7 +18310,7 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
- "hashbrown 0.15.5",
+ "twox-hash",
 ]
 
 [[package]]
@@ -19343,6 +19346,7 @@ dependencies = [
  "bald-input-storage",
  "bald-llvm-lto",
  "bald-par",
+ "bald-parallel-write",
  "bald-pe-archive-names",
  "bald-pe-arm64ec-names",
  "bald-pe-driver-lto",

@@ -10,6 +10,7 @@
 //! times the hashes' own bytes. What is found out about an item goes where its
 //! hash is, and every pass goes through its memory in order.
 
+use bald_parallel_write::prefetch_read;
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
@@ -17,6 +18,10 @@ use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 pub type Hash = u128;
 
 const SHARDS: usize = 128;
+
+/// How many items ahead of its turn an item's memory is fetched: tables of
+/// all groups lie in no core's cache.
+const AHEAD: usize = 8;
 
 /// Which shard has `hash`: its top bits say.
 #[inline]
@@ -76,6 +81,11 @@ impl List {
         if shard == 0 { 0 } else { self.ends[shard - 1] as usize }
     }
 
+    /// Fetch what tells where a shard is.
+    fn prefetch_place(&self, shard: usize) {
+        self.ends.get(shard).into_iter().for_each(prefetch_read);
+    }
+
     /// The hashes of a shard, and where the first of them is.
     fn shard(&self, shard: usize) -> (usize, &[Hash]) {
         if self.is_empty() {
@@ -125,6 +135,11 @@ const EMPTY: Slot = Slot { hash: 0, number: NONE };
 impl Table {
     fn new() -> Self {
         Self { slots: vec![EMPTY; 1 << 10], count: 0 }
+    }
+
+    #[inline]
+    fn prefetch(&self, hash: Hash) {
+        prefetch_read(&self.slots[Self::first(hash) & (self.slots.len() - 1)]);
     }
 
     /// The slot to try first. Hashes may mark kinds of items in the lowest bit.
@@ -207,9 +222,25 @@ impl<'l> Groups<'l> {
         let counts = (par.into_iter(0..SHARDS))
             .map(|shard| {
                 let mut table = Table::new();
-                for (list, &start) in lists.iter().zip(&starts) {
+                for (index, (list, &start)) in lists.iter().zip(&starts).enumerate() {
+                    // A list has few hashes of a shard: fetch what the next
+                    // ones need, too.
+                    if let Some(next) = lists.get(index + 6) {
+                        next.prefetch_place(shard);
+                    }
+                    if let Some(next) = lists.get(index + 3) {
+                        let (at, hashes) = next.shard(shard);
+                        hashes.first().into_iter().for_each(prefetch_read);
+                        numbers.get(starts[index + 3] + at).into_iter().for_each(prefetch_read);
+                    }
+                    if let Some(next) = lists.get(index + 1) {
+                        next.shard(shard).1.iter().take(AHEAD).for_each(|&hash| table.prefetch(hash));
+                    }
                     let (at, hashes) = list.shard(shard);
-                    for (number, &hash) in numbers[start + at..].iter().zip(hashes) {
+                    for (position, (number, &hash)) in numbers[start + at..].iter().zip(hashes).enumerate() {
+                        if let Some(&next) = hashes.get(position + AHEAD) {
+                            table.prefetch(next);
+                        }
                         let (found, first) = table.enter(hash);
                         number.store(found | if first { IS_FIRST } else { 0 }, Relaxed);
                     }
@@ -249,6 +280,39 @@ impl Values {
     #[inline]
     pub fn get(&self, group: Group) -> u32 {
         self.0[usize::from(group.shard)][group.number as usize].load(Relaxed)
+    }
+
+    /// The values of `groups`, in order. They lie anywhere, so each is fetched
+    /// ahead of its turn.
+    pub fn of(&self, groups: impl Iterator<Item = Group>) -> impl Iterator<Item = u32> {
+        const NOWHERE: Group = Group { shard: 0, number: 0 };
+        let mut groups = groups;
+        let mut ahead = [NOWHERE; 2 * AHEAD];
+        let (mut next, mut left) = (0, 0);
+        let mut fetch = move || {
+            let group = groups.next()?;
+            prefetch_read(&self.0[usize::from(group.shard)][group.number as usize]);
+            Some(group)
+        };
+        while left < ahead.len()
+            && let Some(group) = fetch()
+        {
+            ahead[left] = group;
+            left += 1;
+        }
+        std::iter::from_fn(move || {
+            if left == 0 {
+                return None;
+            }
+            let at = next % ahead.len();
+            next += 1;
+            let group = ahead[at];
+            match fetch() {
+                Some(group) => ahead[at] = group,
+                None => left -= 1,
+            }
+            Some(self.get(group))
+        })
     }
 }
 

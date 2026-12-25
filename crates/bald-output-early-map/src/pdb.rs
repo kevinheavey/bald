@@ -6,11 +6,16 @@
 use anyhow::{Context as _, Result};
 use bald_output_io::OutputTransaction;
 use bald_pdb_model::OutputStream;
+#[cfg(target_os = "linux")]
+use rayon::prelude::*;
 use std::path::Path;
 
 /// Smaller PDBs fault in in a few milliseconds: not worth the helpers.
 #[cfg(any(windows, target_os = "linux"))]
 const EARLY_MIN: usize = 64 << 20;
+/// What a stream's thread has left at the end that all threads then copy.
+#[cfg(target_os = "linux")]
+const COPIED_MIN: usize = 16 << 20;
 /// With large pages, free memory the helpers leave for them beyond half of
 /// what the link holds (see `hint`).
 #[cfg(windows)]
@@ -226,9 +231,23 @@ impl<'a> PdbOutput<'a> {
                 Some(Early::Streaming(file, stream)) => {
                     let stream = std::sync::Arc::into_inner(stream).expect("streams end before the PDB is written");
                     let failed = || format!("cannot write PDB {}", self.path.display());
-                    stream.finish().with_context(failed)?;
+                    // One thread writes; the rest have nothing else to do now.
+                    let most = if rayon::current_num_threads() >= 4 && bald_large_folio_output::large_folios(&file) {
+                        COPIED_MIN
+                    } else {
+                        usize::MAX
+                    };
+                    let mut left = stream.finish(most).with_context(failed)?;
+                    if !left.is_empty() && crate::stream::allocate(&file, &left, size).is_err() {
+                        // Which reports a full file system.
+                        crate::stream::write(&file, std::mem::take(&mut left)).with_context(failed)?;
+                    }
                     let mut map = EarlyMap::new(file).ok().with_context(failed)?;
                     let bytes = map.finish(size).with_context(failed)?.with_context(failed)?;
+                    if !left.is_empty() {
+                        crate::stream::copy(par, &left, bytes);
+                        par.into_iter(left).for_each(drop);
+                    }
                     populate(bytes)?;
                     self.transaction.hold_mapping(Box::new(map));
                     return Ok(());

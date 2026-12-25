@@ -390,7 +390,7 @@ pub fn cached_archive_symbols<'a>(
         // order, exactly as planning at selection time would.
         Some(mut planned) => {
             let weak = std::mem::take(&mut planned.weak);
-            let symbols = planned.finish(object, names.table(), |name, hash| names.intern_hashed(name.clone(), hash));
+            let symbols = planned.finish(object, names.table(), |name, key| names.intern_keyed(name.clone(), key));
             // A replayed member's weak aliases, as its load would intern them.
             if !weak.is_empty() {
                 let weak = weak.iter().map(|&(name, id)| id.unwrap_or_else(|| names.intern(name)));
@@ -496,7 +496,7 @@ pub struct PlannedSymbols<'a> {
 /// its symbol (`u32::MAX` if none).
 struct Unknown<'a> {
     name: std::borrow::Cow<'a, [u8]>,
-    hash: u64,
+    key: u128,
     defined: bool,
     at: usize,
     symbol: u32,
@@ -523,20 +523,31 @@ impl<'a> PlannedSymbols<'a> {
             ..Default::default()
         };
         let mut unknown = Vec::new();
-        for (index, (name, defined)) in plan.names.into_iter().zip(plan.defined).enumerate() {
+        let mut place = |index: usize, id: Option<usize>, key: u128| {
+            let (name, defined) = (&plan.names[index], plan.defined[index]);
             let symbol = plan.symbols.get(index).copied().unwrap_or(u32::MAX);
             let list = if defined { &mut symbols.defined } else { &mut symbols.undefined };
-            let known = ids.get(index).copied().flatten().ok_or_else(|| ArchiveNames::hash(&name));
-            match known.or_else(|hash| names.lookup_hashed(&name, hash).ok_or(hash)) {
-                Ok(id) => {
-                    list.push(id);
-                    if let Some(slot) = by_symbol.get_mut(symbol as usize) {
-                        *slot = u32::try_from(id).unwrap_or(u32::MAX);
-                    }
+            if let Some(id) = id {
+                list.push(id);
+                if let Some(slot) = by_symbol.get_mut(symbol as usize) {
+                    *slot = u32::try_from(id).unwrap_or(u32::MAX);
                 }
-                Err(hash) => {
-                    unknown.push(Unknown { name, hash, defined, at: list.len(), symbol });
-                    list.push(usize::MAX);
+            } else {
+                unknown.push(Unknown { name: name.clone(), key, defined, at: list.len(), symbol });
+                list.push(usize::MAX);
+            }
+        };
+        if ids.is_empty() {
+            let keys: Vec<u128> = plan.names.iter().map(|name| ArchiveNames::key(name)).collect();
+            names.lookup_each(&keys, |index, id| place(index, id, keys[index]));
+        } else {
+            for (index, name) in plan.names.iter().enumerate() {
+                match ids.get(index).copied().flatten() {
+                    Some(id) => place(index, Some(id), 0),
+                    None => {
+                        let key = ArchiveNames::key(name);
+                        place(index, names.lookup_key(key), key);
+                    }
                 }
             }
         }
@@ -551,16 +562,16 @@ impl<'a> PlannedSymbols<'a> {
         self.unknown.iter().map(|unknown| &unknown.name)
     }
     /// The symbols of `object`, whose name IDs in `table` it also records,
-    /// with `id` giving those of the names that had none, by their hashes.
+    /// with `id` giving those of the names that had none, by their keys.
     pub fn finish(
         self,
         object: &coff::CoffObject<'_>,
         table: u64,
-        mut id: impl FnMut(&std::borrow::Cow<'a, [u8]>, u64) -> usize,
+        mut id: impl FnMut(&std::borrow::Cow<'a, [u8]>, u128) -> usize,
     ) -> ArchiveSymbols {
         let Self { mut symbols, mut by_symbol, unknown, .. } = self;
-        for Unknown { name, hash, defined, at, symbol } in &unknown {
-            let id = id(name, *hash);
+        for Unknown { name, key, defined, at, symbol } in &unknown {
+            let id = id(name, *key);
             let list = if *defined { &mut symbols.defined } else { &mut symbols.undefined };
             list[*at] = id;
             if let Some(slot) = by_symbol.get_mut(*symbol as usize) {
