@@ -45,6 +45,7 @@ mod gnu_userland_toolchain_scripts;
 mod implicit_script_order;
 mod include_fill_and_insert_references;
 mod inputs_named_like_linker_tables;
+mod insert_address_chain_scale;
 mod insert_script_arrays;
 mod inserts_among_lld_orphans;
 mod kernel_and_firmware_links;
