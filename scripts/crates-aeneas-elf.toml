@@ -633,7 +633,7 @@ opaque = ["bald_layout_placement::_::remap"]
 arbitrary = true
 cases = "LocalValueCases"
 uses = ["output-apply-types", "layout-assign-symbols"]
-modules = { LocalValues = ["undefined", "ordinary", "merged"], LocalStage = ["placed_whole", "placed_merged"] }
+modules = { LocalValues = ["undefined", "ordinary", "merged", "absolute"], LocalStage = ["value", "placed_whole", "placed_merged"] }
 
 [layout-symbol-range]
 roots = ["crate::array_bounds", "crate::edges::last_code", "crate::edges::last_initialized", "crate::edges::stocked", "crate::end_value"]
@@ -671,8 +671,8 @@ opaque = ["crate::_::section_record", "crate::_::common_record", "crate::_::abso
 arbitrary = true
 cases = "GlobalValueCases"
 models = { "anyhow.Error" = "Unit", "core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())", "core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())" }
-uses = ["output-apply-types"]
-modules = { GlobalValues = ["common", "absolute", "gone", "weak", "defined", "linked"], GlobalStage = ["assigned", "commons_of", "common_row", "missing", "seen", "chosen", "valued", "values_exist", "value", "values", "taken", "entry"], GlobalWitness = ["started", "ended"] }
+uses = ["output-apply-types", "layout-linker-names", "layout-local-value"]
+modules = { GlobalValues = ["common", "absolute", "gone", "weak", "defined", "linked"], GlobalStage = ["assigned", "commons_of", "common_row", "missing", "seen", "chosen", "valued", "values_exist", "value", "values", "taken", "entry"], GlobalWitness = ["started", "ended"], ValuedStage = ["symbols"] }
 
 [input-cache-index]
 roots = ["crate::collect_rows", "crate::fill_rows", "crate::index_row", "crate::replace"]

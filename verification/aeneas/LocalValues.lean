@@ -140,6 +140,27 @@ theorem merged {l : Tables σ} {file i : Std.Usize} {obj : Object σ} {v w : Sym
   simp only [value _ _ (numbered reads.few number),bind_ok,core.result.Result.unwrap_or,Result.ok.injEq] at run
   exact run.symm
 
+/-- An absolute symbol has the result of `section_sym_value`, which is its own value (`SymbolValues.absolute`). -/
+theorem absolute {l : Tables σ} {file i : Std.Usize} {obj : Object σ} {v w : SymbolValue} {s}
+    (reads : Reads l file obj i s none) (abs : s.st_shndx.val = 0xfff1) (elf64 : obj.elf32 = false)
+    (value : ∀ id del, id.sym.val = i.val →
+      bald_layout_local_value.bald_layout_assign_symbols.section_sym_value obj id none l.outsecs l.merge del = ok (.Ok w))
+    (run : Gives l file obj i v) : v = w := by
+  obtain ⟨_,_,run⟩ := evaluated run
+  have is : s.st_shndx = 65521#u16 := UScalar.eq_of_val_eq abs
+  unfold evaluate at run
+  simp only [reads.symbol,reads.place,bind_ok,bald_elf_abi.Sym.is_undef,bald_elf_abi.SHN_UNDEF,is,bald_elf_abi.Sym.is_abs,bald_elf_abi.SHN_ABS,
+    ordinary_address,without_place,core.option.Option.is_some_and,core.option.Option.is_none,wrapped,elf64,other_address,uncurry_apply_pair,
+    decide_true,ite_true,Bool.false_eq_true,ite_false] at run
+  simp only [show ¬((65521#u16 : Std.U16) = 0#u16) by decide,decide_false,Bool.false_eq_true,ite_false,Option.isNone_none,ite_true] at run
+  obtain ⟨x,other,run⟩ := split run
+  simp only [Result.ok.injEq,Prod.mk.injEq] at run
+  obtain ⟨_,number,other⟩ := split other
+  obtain ⟨_,-,other⟩ := split other
+  simp only [value _ _ (numbered reads.few number),bind_ok,core.result.Result.unwrap_or,Result.ok.injEq] at other
+  rw [← run.1,← other]
+
+#print axioms absolute
 #print axioms undefined
 #print axioms ordinary
 #print axioms merged

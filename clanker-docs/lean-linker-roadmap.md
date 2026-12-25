@@ -585,8 +585,14 @@ given. Stream 85 should prove the first three:
 position-independent and shared links. Open: `Edges` in LLD mode, which the claim leaves out.
 
 [LocalStage](../verification/aeneas/LocalStage.lean) does the same for local symbols of files without IFUNCs, whose values
-`visit` in `bald-layout-local-value` stores. It takes as given that the driver calls it with the finished tables for each
-local symbol, and that `section_sym_value` is the function that `SymbolStage` is about.
+`visit` in `bald-layout-local-value` stores: `value` gives each the address of its definition. It takes as given that the driver calls `visit` with
+the finished tables for each local symbol, and what the tables say about the symbol (`Described`): the row of its section, a merged
+section whose entry `section_sym_value` finds, or no section for an absolute symbol and the first one of each table.
+
+**The four parts together.** `ValuedStage.symbols` ([ValuedStage](../verification/aeneas/ValuedStage.lean)) derives what
+[AddressedStage](../verification/aeneas/AddressedStage.lean) asks about symbol values (`Valued`), from the assumptions above. `Locals` says what the
+driver does for local symbols. `PlacedNames.placed` gives `placed`. No example shows yet that all hypotheses of `valued` can hold
+together, which needs a whole link with a layout.
 
 **Assumption about names.** Bald's tables compare the length and a 64-bit hash of a name, never the
 name itself. The keys of the hash are random for each link. So the theorem is about links in which no
