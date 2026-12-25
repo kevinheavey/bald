@@ -2308,7 +2308,7 @@ opaque = ["crate::starts_apart", "crate::script_note_contiguous"]
 models = { "bald_script_sections.Sections" = "Unit", script_note_contiguous = "fail", starts_apart = "fail" }
 cases = "NoteGroupCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "output-notes", "layout-default-addresses", "layout-bin-serial"]
-modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["gathered", "inside"], LayoutNotes = ["passed"], LayoutOrdinary = ["claimed"], LayoutExample = ["applies"], BinRooms = ["finished", "linked", "styled"] }
+modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["gathered", "inside"], LayoutNotes = ["near", "passed"], LayoutLeads = ["seated", "leads"], LayoutOrdinary = ["claimed"], LayoutExample = ["applies"], BinRooms = ["finished", "linked", "styled"] }
 
 # From the relocations that name something undefined to the error that ends the link. What a message says stays arbitrary, and so
 # does the order of the messages in LLD mode.
