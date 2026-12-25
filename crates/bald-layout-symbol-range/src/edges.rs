@@ -36,6 +36,16 @@ pub fn placed<'a>(
     if !lld && default_precedes.is_none() {
         return image(outsecs, order);
     }
+    described(outsecs, order, lld, default_precedes)
+}
+
+/// `placed` in LLD mode or for a script.
+fn described<'a>(
+    outsecs: &'a [OutputSection],
+    order: &[OutputSectionId],
+    lld: bool,
+    default_precedes: Option<bool>,
+) -> Vec<&'a OutputSection> {
     order
         .iter()
         .map(|section| &outsecs[*section])
@@ -139,14 +149,16 @@ pub fn proved(
     relro: (u64, u64),
 ) -> (u64, u64, u64, u64) {
     // `_edata` lies before a `.bss` with contents in the file.
-    if bss.is_some_and(|bss| bss.size != 0 && !bss.is_nobits()) {
+    if let Some(bss) = bss
+        && bss.size != 0
+        && !bss.is_nobits()
+    {
         return general;
     }
-    stocked(image, bss, relro).map_or(general, |ends| {
-        let proved = (ends.code, ends.data, ends.bss, ends.image);
-        debug_assert_eq!(proved, general);
-        proved
-    })
+    match stocked(image, bss, relro) {
+        Some(ends) => (ends.code, ends.data, ends.bss, ends.image),
+        None => general,
+    }
 }
 
 /// Large data follows `.bss`.

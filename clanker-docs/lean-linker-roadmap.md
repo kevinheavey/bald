@@ -567,14 +567,14 @@ given. Stream 85 should prove the first three:
 - `Usual` and `Image`: the order of the sections. Nothing that the file stores follows `.bss`, code is in
   one run, and there is no large data. Streams 83 and 85.
 - `Split`: where the names come from. For an x86-64 image with data in GNU mode, without a script, large data or an address
-  that an option chose, `prepare_globals` takes all of them from `edges::stocked` (through `edges::proved`), and `EdgeStage.stocked_split` derives `Split`
-  from it. `edges::image` lists the sections of the image, and `EdgeStage.image_taken` derives `Image` from it if no option chose the address
-  of a section. Still taken as given: that `prepare_globals` passes this list and `.bss` on to `edges::stocked`, and the end to
-  `end_value`; that the last initialized section is writable; and that `.bss`, if it has bytes, is the first section
+  that an option chose, `prepare_globals` takes all of them from `edges::proved`, and `EdgeStage.proved_split` derives `Split` from it.
+  `edges::placed` lists the sections of the image, and `EdgeStage.image_taken` derives `Image` from it if no option chose the address
+  of a section. Still taken as given: that `prepare_globals` calls `edges::proved` with this list and the `.bss` of its table of names, and `end_value`
+  with the end; that the image has stored data that RELRO does not protect (then the last initialized section is writable: `last_written`, `LayoutEnds.writes_late`); and that `.bss`, if it has bytes, is the first section
   of that name, and otherwise nothing is zero-filled (`Described`). It also asks for stored data behind RELRO (`Stocked`). `Split` also covers links
   without it, but the function returns nothing for them if the last initialized section is read-only. If the file stores `.bss`,
-  `edges::proved` keeps the values of the general code, which puts `_edata` before `.bss`. In these cases, and for an image without
-  data, `Split` stays an assumption about the general code, such as the call of `Cursor::empty`
+  `edges::proved` keeps the values of the general code (`ImageEnds.proved_stored`), which puts `_edata` before `.bss`. In these cases, and for an image
+  without data, `Split` stays an assumption about the general code, such as the call of `Cursor::empty`
   ([EmptyData](../verification/aeneas/EmptyData.lean)). Stream 85.
 - `Sits` and `Rests` follow from stages 83 and 84 for an ordinary link ([EdgeParts](../verification/aeneas/EdgeParts.lean)).
   Its `spots` also gives the fields `aligned`, `carried` and `apart` of `Addressed`. Both use `Fits.memory`: the output section of
