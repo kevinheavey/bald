@@ -74,6 +74,7 @@ private def Told.line (t : Told) (word : String) (rest : List String) : Except S
     | "retpoline" => to {s with retpoline := b}
     | "multiple" => to {s with multiple := b}
     | "unique" => to {s with unique := b}
+    | "lone" => to {s with lone := b}
     | _ => throw s!"unknown word {word}"
   | _, _ => throw s!"bad line {word} {rest}"
 

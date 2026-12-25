@@ -83,6 +83,7 @@ def asked (b : Bald σ) : Settings where
     | .Allow => true
     | _ => false
   unique := b.link.args.gnu_unique
+  lone := b.link.z.flags.gnu_flags_1.val % 2 == 1
   values := (b.dynamic.exports.val.flatMap defining).map fun d => (CoreLink.named d.1,(d.2 : Int))
   ignored := b.link.args.ignore_unresolved.val.map CoreLink.named
   wraps := b.dynamic.args.wrap.val
@@ -185,7 +186,7 @@ theorem settings_made {files : Files} {j : Job} {m : SystemLink.Machine} {o : Sy
       origin := j.loading.output.loader.origin
       tags := (System.auditors j.loading.tags).map fun (n,s) => (n,CoreLink.named s)
       stack := j.loading.stack, forced := j.loading.properties, base := j.loading.base, starts := []
-      copies := j.loading.copies, weakNull := j.loading.weakNull, retpoline := j.loading.retpoline, multiple := j.loading.multiple, unique := j.loading.unique
+      copies := j.loading.copies, weakNull := j.loading.weakNull, retpoline := j.loading.retpoline, multiple := j.loading.multiple, unique := j.loading.unique, lone := j.loading.lone
       definitions := j.loading.definitions.map fun d => ⟨CoreLink.named d.name,
         d.target.map fun t => SystemLink.Finish.wrapped j.finish false (CoreLink.named t),d.value⟩
       required := j.loading.required.map CoreLink.named
@@ -415,7 +416,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
   clear opened informed made
   unfold Settings.Agrees Settings.conditions
   simp only [List.forall_mem_cons,loose]
-  refine ⟨?kind,?loader,?soname,?entry,?init,?fini,?undefined,?required,?paths,?tags',?now,?relro,?packed,?gnuHash,?sysvHash,?header,?identity,?gc,?exports,?visible,?binding,?data,?strict,?objects,?libraries,?stack,?page,?flags,?origin,?tags,?size,?features,?base,?copies,?weak,?calls,?multiple,?unique,?values,?aliases,?ignored,?wraps,?excluded,nofun⟩
+  refine ⟨?kind,?loader,?soname,?entry,?init,?fini,?undefined,?required,?paths,?tags',?now,?relro,?packed,?gnuHash,?sysvHash,?header,?identity,?gc,?exports,?visible,?binding,?data,?strict,?objects,?libraries,?stack,?page,?flags,?origin,?tags,?size,?features,?base,?copies,?weak,?calls,?multiple,?unique,?lone,?values,?aliases,?ignored,?wraps,?excluded,nofun⟩
   case kind =>
     rcases kinds h with ⟨_,a,_,k⟩ | ⟨_,a,_,⟨k,_⟩ | k⟩ | ⟨_,a,_,k | ⟨k,_⟩⟩ <;> rw [a,k] <;> rfl
   case loader =>
@@ -540,6 +541,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
     simp only [asked,old.multiple,old.quiet]
     cases b.common.args.no_warnings <;> cases t.job.loading.multiple <;> rfl
   case unique => simp only [asked,old.unique,beq_self_eq_true]
+  case lone => simp only [asked,old.lone]; cases t.job.loading.lone <;> rfl
   case values =>
     simp only [asked,old.definitions,List.map_map,List.filterMap_map]
     have : ∀ l : List (String × Nat), l.filterMap ((fun d : SystemLink.Definition => if d.target.isNone then some (d.name,d.value) else none) ∘

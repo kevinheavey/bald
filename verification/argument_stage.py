@@ -30,7 +30,7 @@ FILES = {
 Z = ["now", "lazy", "relro", "norelro", "defs", "undefs", "origin", "nodelete", "nodlopen", "nodump", "interpose", "initfirst", "global", "loadfltr",
      "nodefaultlib", "combreloc", "nocombreloc", "copyreloc", "nocopyreloc", "execstack", "noexecstack", "stack-size=65536", "max-page-size=65536",
      "max-page-size=0x200000", "common-page-size=4096", "ibt", "shstk", "ibtplt", "pack-relative-relocs", "nopack-relative-relocs", "muldefs",
-     "separate-code", "noseparate-code", "text", "notext", "dynamic-undefined-weak", "nodynamic-undefined-weak", "unique-symbol", "start-stop-gc"]
+     "separate-code", "noseparate-code", "text", "notext", "dynamic-undefined-weak", "nodynamic-undefined-weak", "unique-symbol", "start-stop-gc", "unique", "nounique"]
 OPTIONS = [["-z", word] for word in Z] + [[word] for word in """
     -E --export-dynamic --no-export-dynamic -Bsymbolic -Bsymbolic-functions -Bno-symbolic --Bsymbolic-non-weak-functions --eh-frame-hdr --no-eh-frame-hdr
     --gc-sections --no-gc-sections --gc-keep-exported --hash-style=gnu --hash-style=sysv --hash-style=both --build-id --build-id=md5 --build-id=sha1
