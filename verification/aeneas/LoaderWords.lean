@@ -15,13 +15,6 @@ def Fixed (r : bald_resolve_types.Resolution) (g : GlobalId) : Prop := g ∈ r.a
 
 private theorem flag (f b : Std.U8) : (f &&& b != 0#u8) = true ↔ has f b := bne_iff_ne
 private theorem noflag (f b : Std.U8) : f &&& b = 0#u8 ↔ ¬has f b := by unfold has; exact not_not.symm
-private theorem both (f : Std.U8) : f &&& (16#u8 ||| 4#u8) = 16#u8 ||| 4#u8 ↔ has f 16#u8 ∧ has f 4#u8 := by
-  have all : ∀ b : BitVec 8, decide (b &&& (16#8 ||| 4#8) = 16#8 ||| 4#8) = (decide (b &&& 16#8 ≠ 0) && decide (b &&& 4#8 ≠ 0)) := by decide
-  rw [known f 16#u8 _ rfl,known f 4#u8 _ rfl,← Bool.and_eq_true]
-  refine Iff.trans ⟨fun e => ?_,fun e => UScalar.eq_of_val_eq ?_⟩ (Bool.eq_iff_iff.1 (all f.bv))
-  · exact decide_eq_true (congrArg UScalar.bv e)
-  · exact congrArg BitVec.toNat (of_decide_eq_true e)
-
 theorem fixed_word_exact (r : bald_resolve_types.Resolution) (g : GlobalId)
     (assigned : r.absolute_assigned.val.Pairwise fun a b => a.val < b.val) :
     Every (fixed_word r g) fun b => b = true ↔ Fixed r g := by
@@ -59,21 +52,19 @@ theorem relative (r : bald_resolve_types.Resolution) (f : Std.U8) (iplt : Option
     unfold takes_answer
     by_cases z : addend = 0#i64 <;>
       simp [z,bald_got_key.GotTarget.global,bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq,Discriminant.read_discriminant,bald_elf_types.Arch.read_discriminant]
-  have tail (free : ¬(has f 16#u8 ∧ ¬has f 1#u8 ∧ has f 4#u8 ∧ addend = 0#i64)) : Every (do
-      let moves ← if (f &&& 4#u8 != 0#u8) = true then
-          if f &&& 1#u8 = 0#u8 then
+  have tail (four : has f 4#u8) (free : ¬(has f 16#u8 ∧ ¬has f 1#u8 ∧ addend = 0#i64)) : Every (do
+      let moves ← if f &&& 1#u8 = 0#u8 then
+          if f &&& 8#u8 = 0#u8 then ok true
+          else do
+            let b1 ← loader_type_site .X86_64 1#u32
+            ok (decide ¬b1 = true)
+        else
+          if (f &&& 8#u8 != 0#u8) = true then
             if f &&& 8#u8 = 0#u8 then ok true
             else do
               let b1 ← loader_type_site .X86_64 1#u32
               ok (decide ¬b1 = true)
-          else
-            if (f &&& 8#u8 != 0#u8) = true then
-              if f &&& 8#u8 = 0#u8 then ok true
-              else do
-                let b1 ← loader_type_site .X86_64 1#u32
-                ok (decide ¬b1 = true)
-            else ok false
-        else ok false
+          else ok false
       if moves = true then do
         let b1 ← fixed_word r g
         if b1 = true then got_address_site .X86_64 1#u32 else ok true
@@ -83,24 +74,18 @@ theorem relative (r : bald_resolve_types.Resolution) (f : Std.U8) (iplt : Option
     simp only [address_site others,bind_ok] at hm
     have m_ : m = true ↔ has f 4#u8 ∧ (¬has f 1#u8 ∨ has f 8#u8) := by
       split at hm
-      · rename_i x
-        have x := (flag _ _).1 x
+      · rename_i y
+        have y := (noflag _ _).1 y
+        split at hm <;> (rw [ok.injEq] at hm; subst hm; simp [four,y])
+      · rename_i y
+        have y := not_not.1 (mt (noflag _ _).2 y)
         split at hm
-        · rename_i y
-          have y := (noflag _ _).1 y
-          split at hm <;> (rw [ok.injEq] at hm; subst hm; simp [x,y])
-        · rename_i y
-          have y := not_not.1 (mt (noflag _ _).2 y)
-          split at hm
-          · rename_i z
-            have z := (flag _ _).1 z
-            split at hm <;> (rw [ok.injEq] at hm; subst hm; simp [x,z])
-          · rename_i z
-            have z := mt (flag _ _).2 z
-            rw [ok.injEq] at hm; subst hm; simp [y,z]
-      · rename_i x
-        have x := mt (flag _ _).2 x
-        rw [ok.injEq] at hm; subst hm; simp [x]
+        · rename_i z
+          have z := (flag _ _).1 z
+          split at hm <;> (rw [ok.injEq] at hm; subst hm; simp [four,z])
+        · rename_i z
+          have z := mt (flag _ _).2 z
+          rw [ok.injEq] at hm; subst hm; simp [y,z]
     refine Every.either (fun x => (Every.step fun b hb => Every.either (fun y => Every.value ?_) fun y => Every.value ?_)) fun x => Every.value ?_
     · have := (fix b hb).1 y
       simp only [Bool.false_eq_true,false_iff]
@@ -114,27 +99,30 @@ theorem relative (r : bald_resolve_types.Resolution) (f : Std.U8) (iplt : Option
       tauto
   unfold relative_global_word
   simp only [interposable,relaxable,base,dynamic,ifunc,bind_ok,uncurry,lift,Bool.false_eq_true,ite_false]
-  have b := both f
+  refine Every.either (fun x => ?_) fun x => ?_
+  · rw [no_got]
+    have x := (noflag _ _).1 x
+    exact Every.value (by simp [x])
+  have four := not_not.1 (mt (noflag _ _).2 x)
   refine Every.step fun own ho => ?_
-  have own_ : own = (.X86_64,decide (has f 16#u8 ∧ has f 4#u8 ∧ ¬has f 1#u8)) := by
+  have own_ : own = (.X86_64,decide (has f 16#u8 ∧ ¬has f 1#u8)) := by
     split at ho
     · rename_i x
-      have x := b.1 x
+      have x := (flag _ _).1 x
       split at ho <;> rename_i y <;> (rw [ok.injEq] at ho; subst ho)
       · have y := (noflag _ _).1 y
         simp [x,y]
       · have y := not_not.1 (mt (noflag _ _).2 y)
         simp [y]
     · rename_i x
-      have x := mt b.2 x
+      have x := mt (flag _ _).2 x
       rw [ok.injEq] at ho; subst ho
-      congr 1
-      exact (decide_eq_false (by tauto)).symm
+      simp [x]
   subst own_
-  refine Every.either (fun x => ?_) fun x => tail (by simp only [decide_eq_true_eq] at x; tauto)
+  refine Every.either (fun x => ?_) fun x => tail four (by simp only [decide_eq_true_eq] at x; tauto)
   have x := of_decide_eq_true x
   rw [takes]
-  refine Every.known rfl (Every.either (fun y => Every.value ?_) fun y => tail (by simp only [decide_eq_true_eq] at y; tauto))
+  refine Every.known rfl (Every.either (fun y => Every.value ?_) fun y => tail four (by simp only [decide_eq_true_eq] at y; tauto))
   have y := of_decide_eq_true y
   simp only [Bool.false_eq_true,false_iff]
   tauto
