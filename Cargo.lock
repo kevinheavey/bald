@@ -8476,6 +8476,7 @@ dependencies = [
  "bald-layout-script-merge",
  "bald-layout-script-pass",
  "bald-layout-script-types",
+ "bald-layout-string-gc",
  "bald-layout-types",
  "bald-output-io",
  "bald-par",
@@ -9025,6 +9026,7 @@ version = "1.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-errata-types",
+ "bald-args-common",
  "bald-args-elf",
  "bald-dso-selection-policy",
  "bald-dynamic",
@@ -10496,6 +10498,7 @@ dependencies = [
  "bald-layout-placement",
  "bald-layout-script-replay",
  "bald-layout-script-types",
+ "bald-layout-string-gc",
  "bald-merge-eligibility",
  "bald-par",
  "bald-rayon",
@@ -11075,6 +11078,22 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-test-support-output-section",
+]
+
+[[package]]
+name = "bald-layout-string-gc"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-types",
+ "bald-gc-pre",
+ "bald-input-types",
+ "bald-layout-placement",
+ "bald-par",
+ "bald-rayon",
+ "bald-resolve-types",
+ "bald-script-sections",
+ "rustc-hash",
 ]
 
 [[package]]
