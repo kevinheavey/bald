@@ -12,7 +12,7 @@ open LinkReference ScriptLists ScriptWords ScriptGather
 open LinkReference.LibraryScript (Token Name Command commands spell)
 open CoreLink (Files Snapshot Disk)
 namespace ScriptWalk
-variable {files : Files} {base : String} {closed : Bool} {start : List String} {G N : Type}
+variable {files : Files} {base : String} {closed : Bool} {start : List String} {G N T : Type}
 
 /-- The names of this part are UTF-8. -/
 def spelled : Shown → Prop
@@ -21,23 +21,32 @@ def spelled : Shown → Prop
   | .dir p | .include p => p.isSome = true
   | _ => True
 
-/-- The directories that scripts added and the parts so far, after one more part. With `-nostdlib` a SEARCH_DIR adds nothing. -/
-def after (base : String) (closed : Bool) (x : Shown) (st : List String × List Shown) : List String × List Shown :=
+/-- The directories that scripts added and what was made of the parts so far, after one more part. With `-nostdlib` a SEARCH_DIR adds
+nothing. -/
+def after {T : Type} (add : Shown → T → T) (base : String) (closed : Bool) (x : Shown) (st : List String × T) : List String × T :=
   match x with
   | .dir (some p) => (st.1 ++ if closed then [] else [rooted base p],st.2)
-  | x => (st.1,st.2 ++ [x])
+  | x => (st.1,add x st.2)
 
-/-- What the reader does. `state` gives the directories that scripts added behind `start`, and the parts so far. -/
-structure Keeps (files : Files) (base : String) (closed : Bool) (start : List String) (inst : Gather G N)
-    (state : G → List String × List Shown) : Prop where
+/-- What the reader makes of several parts. -/
+def all {T : Type} (add : Shown → T → T) (xs : List Shown) (t : T) : T := xs.foldl (fun t x => add x t) t
+
+/-- What the reader does. `state` gives the directories that scripts added behind `start`, and what it made of the parts so far, which begins
+with `zero`. It can take `room` more parts and scripts, and starts with room for `most`. -/
+structure Keeps {T : Type} (files : Files) (base : String) (closed : Bool) (start : List String) (inst : Gather G N)
+    (state : G → List String × T) (zero : T) (add : Shown → T → T) (room : G → Nat) (most : Nat) : Prop where
   /-- It starts a script without parts. -/
-  fresh : ∀ more, ∃ g, state g = (more,[])
-  takes : ∀ g src text item, spelled (view text item) → (∀ w, item ≠ .Include w) →
-    ∃ g', inst.take g src text item = ok (some (),g') ∧ state g' = after base closed (view text item) (state g)
+  fresh : ∀ more : List String, more.length ≤ most → ∃ g, state g = (more,zero) ∧ most ≤ room g
+  takes : ∀ g src text item, spelled (view text item) → (∀ w, item ≠ .Include w) → 0 < room g →
+    ∃ g', inst.take g src text item = ok (some (),g') ∧ state g' = after add base closed (view text item) (state g) ∧ room g ≤ room g' + 1
   /-- For an INCLUDE it reads the first file with this name in the working directory and the directories so far. -/
-  includes : ∀ g text w n q b, spell (bytes text w) = some n →
+  includes : ∀ g text w n q b, textOf text w = some n → 0 < room g →
     (locate (fun _ => pure true) (start ++ (state g).1) n false : Snapshot _).run files = .ok q → files.read q = some b → b.size ≤ Usize.max →
-    ∃ g' v s, inst.include g text w = ok (some (v,s),g') ∧ raw v.val = b.data.toList ∧ state g' = state g
+    ∃ g' v s, inst.include g text w = ok (some (v,s),g') ∧ raw v.val = b.data.toList ∧ state g' = state g ∧ room g ≤ room g' + 1
+
+/-- No library script has more than `most` bytes. -/
+def Short (files : Files) (most : Nat) : Prop :=
+  ∀ q (src : String), files.read q = some src.toByteArray → (LinkReference.ScriptSource.libraryWords src).isSome → src.utf8ByteSize ≤ most
 
 private theorem taken (k : Std.Usize) (h : 0 < k.val) : ∃ j : Std.Usize, k - 1#usize = ok j ∧ k.wrapping_sub 1#usize = j ∧ j.val = k.val - 1 := by
   have one : (1#usize : Std.Usize).val = 1 := rfl
@@ -85,28 +94,34 @@ private theorem step {inst : Gather G N} {g g' : G} {src : Option N} {text : Sli
   rw [gather_from.eq_def,gather_from.eq_def inst g']
   simp only [take_until_include,same]
 
+variable {inst : Gather G N} {state : G → List String × T} {zero : T} {add : Shown → T → T} {room : G → Nat} {most : Nat}
+
 /-- Parts that are neither SEARCH_DIR nor INCLUDE. -/
 private def plain (x : Shown) : Prop := spelled x ∧ (∀ p, x ≠ .dir p) ∧ ∀ p, x ≠ .include p
 
-private theorem many {inst : Gather G N} {state : G → List String × List Shown} (keeps : Keeps files base closed start inst state)
-    {src : Option N} {text : Slice Std.U8} {items : Slice Item} {depth left : Std.Usize} {more : List String} (xs : List Shown) {ys acc : List Shown}
-    (all : ∀ x ∈ xs, plain x) {g : G} {k : Std.Usize} (parts : (items.val.drop k.val).map (view text) = xs ++ ys) (has : state g = (more,acc)) :
+private theorem many (keeps : Keeps files base closed start inst state zero add room most)
+    {src : Option N} {text : Slice Std.U8} {items : Slice Item} {depth left : Std.Usize} {more : List String} {acc : T} (xs : List Shown) {ys : List Shown}
+    (each : ∀ x ∈ xs, plain x) {g : G} {k : Std.Usize} (parts : (items.val.drop k.val).map (view text) = xs ++ ys) (has : state g = (more,acc))
+    (enough : xs.length ≤ room g) :
     ∃ g' j, gather_from inst g src text items k depth left = gather_from inst g' src text items j depth left ∧
-      (items.val.drop j.val).map (view text) = ys ∧ state g' = (more,acc ++ xs) := by
+      (items.val.drop j.val).map (view text) = ys ∧ state g' = (more,all add xs acc) ∧ j.val = k.val + xs.length ∧ k.val + xs.length ≤ max k.val items.val.length ∧
+      room g ≤ room g' + xs.length := by
   induction xs generalizing g k acc with
-  | nil => exact ⟨g,k,rfl,parts,by simpa using has⟩
+  | nil => exact ⟨g,k,rfl,parts,has,rfl,by simp,by simp⟩
   | cons x xs ih =>
-    obtain ⟨item,j,lt,at_,is,plus,plus',_,rest⟩ := next parts
-    obtain ⟨good,dir,inc⟩ := all x (by simp)
+    simp only [List.length_cons] at enough
+    obtain ⟨item,j,lt,at_,is,plus,plus',jv,rest⟩ := next parts
+    obtain ⟨good,dir,inc⟩ := each x (by simp)
     have no : ∀ w, item ≠ .Include w := by rintro w rfl; exact inc _ is.symm
-    obtain ⟨g₁,take,has₁⟩ := keeps.takes g src text item (is ▸ good) no
-    have has₁ : state g₁ = (more,acc ++ [x]) := by
+    obtain ⟨g₁,take,has₁,room₁⟩ := keeps.takes g src text item (is ▸ good) no (by omega)
+    have has₁ : state g₁ = (more,add x acc) := by
       rw [has₁,is,has]
       cases x with
       | dir p => exact absurd rfl (dir p)
       | _ => rfl
-    obtain ⟨g₂,k₂,same,rest,has₂⟩ := ih (fun y m => all y (by simp [m])) rest has₁
-    exact ⟨g₂,k₂,(step lt at_ no take plus plus').trans same,rest,by simpa using has₂⟩
+    obtain ⟨g₂,k₂,same,rest,has₂,k₂v,inside,room₂⟩ := ih (fun y m => each y (by simp [m])) rest has₁ (by omega)
+    exact ⟨g₂,k₂,(step lt at_ no take plus plus').trans same,rest,has₂,by simp only [List.length_cons]; omega,
+      by simp only [List.length_cons]; omega,by simp only [List.length_cons]; omega⟩
 
 private theorem plain_saying {c : Command} (h : flat c) : ∀ x ∈ saying c, plain x := by
   intro x m
@@ -124,17 +139,19 @@ private theorem plain_saying {c : Command} (h : flat c) : ∀ x ∈ saying c, pl
   | arch | target => obtain rfl := List.mem_singleton.mp m; simp [plain,spelled]
   | assert => cases m
 
-theorem walk {inst : Gather G N} {state : G → List String × List Shown} (keeps : Keeps files base closed start inst state)
-    (small : ∀ p b, files.read p = some b → b.size ≤ Usize.max) {d n : Nat} {more last : List String} {cs out : List Command}
-    (h : Gathers files base closed start d n more cs last out) (all : ∀ c ∈ out, known c = true)
-    {src : Option N} {text : Slice Std.U8} {items : Slice Item} {g : G} {k depth left : Std.Usize} {acc : List Shown}
-    (parts : (items.val.drop k.val).map (view text) = cs.flatMap saying) (has : state g = (more,acc)) (deep : d ≤ depth.val) (few : n ≤ left.val) :
+/-- A script with `n` more scripts in it, from the part `k` on. No script has more than `long` bytes. -/
+theorem walk (keeps : Keeps files base closed start inst state zero add room most)
+    (small : ∀ p b, files.read p = some b → b.size ≤ Usize.max) {long : Nat} (short : Short files long) {d n : Nat} {more last : List String}
+    {cs out : List Command} (h : Gathers files base closed start d n more cs last out) (known_ : ∀ c ∈ out, known c = true)
+    {src : Option N} {text : Slice Std.U8} {items : Slice Item} {g : G} {k depth left : Std.Usize} {acc : T}
+    (parts : (items.val.drop k.val).map (view text) = cs.flatMap saying) (has : state g = (more,acc)) (deep : d ≤ depth.val) (few : n ≤ left.val)
+    (enough : items.val.length - k.val + n * (long+1) ≤ room g) :
     ∃ g' rest, gather_from inst g src text items k depth left = ok (some rest,g') ∧ rest.val + n = left.val ∧
-      state g' = (last,acc ++ out.flatMap saying) := by
+      state g' = (last,all add (out.flatMap saying) acc) ∧ room g ≤ room g' + (items.val.length - k.val + n * (long+1)) := by
   induction h generalizing src text items g k depth left acc with
   | nil =>
     have past : items.val.length ≤ k.val := by simpa using parts
-    refine ⟨g,left,?_,rfl,by simpa using has⟩
+    refine ⟨g,left,?_,rfl,has,by omega⟩
     have stop : ¬ k < Slice.len items := by scalar_tac
     have ends : k ≥ Slice.len items := by scalar_tac
     have loops : take_until_include_loop inst g src text items k = ok (some k,g) := by
@@ -144,28 +161,36 @@ theorem walk {inst : Gather G N} {state : G → List String × List Shown} (keep
     rw [gather_from.eq_def]
     simp only [take_until_include,loops,Std.bind_ok,Std.bind_tc_ok,uncurry,core.option.Try.branch,ends,ite_true]
   | @dir _ _ more p cs _ _ _ ih =>
-    obtain ⟨item,j,lt,at_,is,plus,plus',_,rest⟩ := next (x := .dir (some p)) (xs := cs.flatMap saying) parts
+    obtain ⟨item,j,lt,at_,is,plus,plus',jv,rest⟩ := next (x := .dir (some p)) (xs := cs.flatMap saying) parts
     have no : ∀ w, item ≠ .Include w := by rintro w rfl; cases is
-    obtain ⟨g₁,take,has₁⟩ := keeps.takes g src text item (by rw [is]; rfl) no
+    obtain ⟨g₁,take,has₁,room₁⟩ := keeps.takes g src text item (by rw [is]; rfl) no (by omega)
     rw [is,has] at has₁
     rw [step lt at_ no take plus plus']
-    exact ih all rest has₁ deep few
+    obtain ⟨g₂,r,run,count,has₂,room₂⟩ := ih known_ rest has₁ deep few (by omega)
+    exact ⟨g₂,r,run,count,has₂,by omega⟩
   | @other _ _ _ c cs _ _ no _ ih =>
-    obtain ⟨g₁,j,same,rest,has₁⟩ := many keeps (src := src) (depth := depth) (left := left) (saying c) (plain_saying no) parts has
+    have count_ : (saying c).length ≤ items.val.length - k.val := by
+      have := congrArg List.length parts
+      simp only [List.length_map,List.length_drop,List.flatMap_cons,List.length_append] at this
+      omega
+    obtain ⟨g₁,j,same,rest,has₁,jv,_,room₁⟩ := many keeps (src := src) (depth := depth) (left := left) (saying c) (plain_saying no) parts has (by omega)
     rw [same]
-    obtain ⟨g₂,r,run,count,has₂⟩ := ih (fun c m => all c (by simp [m])) rest has₁ deep few
-    exact ⟨g₂,r,run,count,by simpa using has₂⟩
+    obtain ⟨g₂,r,run,count,has₂,room₂⟩ := ih (fun c m => known_ c (by simp [m])) rest has₁ deep few (by omega)
+    exact ⟨g₂,r,run,count,by rw [has₂]; simp [all],by omega⟩
   | @«include» d i j more called q source ts inner cs mid last x y found read_ words_ commands_ one two ih ih' =>
-    obtain ⟨item,k',lt,at_,is,plus,plus',_,rest⟩ := next (x := .include (some called)) (xs := cs.flatMap saying) parts
-    obtain ⟨w,rfl,word⟩ : ∃ w, item = .Include w ∧ spell (bytes text w) = some called := by
+    have split_ : (1+i+j) * (long+1) = (long+1) + i * (long+1) + j * (long+1) := by ring
+    rw [split_] at enough ⊢
+    obtain ⟨item,k',lt,at_,is,plus,plus',kv,rest⟩ := next (x := .include (some called)) (xs := cs.flatMap saying) parts
+    obtain ⟨w,rfl,word⟩ : ∃ w, item = .Include w ∧ textOf text w = some called := by
       cases item with
       | Include w => exact ⟨w,rfl,by simpa [view] using is⟩
       | _ => cases is
     have file := text_read read_
     have size := small _ _ file
-    obtain ⟨g₁,v,s,run,same,has₁⟩ := keeps.includes g text w called q _ word (by rw [has]; exact found) file size
-    have knows : ∀ c ∈ x, known c = true := fun c m => all c (by simp [m])
-    obtain ⟨text',items',bytes',reads,views⟩ := source_run size words_ commands_ (one.all_known knows)
+    obtain ⟨g₁,v,s,run,same,has₁,room₁⟩ := keeps.includes g text w called q _ word (by omega) (by rw [has]; exact found) file size
+    have knows : ∀ c ∈ x, known c = true := fun c m => known_ c (by simp [m])
+    have brief := short q _ file (by rw [words_]; rfl)
+    obtain ⟨text',items',bytes',reads,count_,views⟩ := source_run size words_ commands_ (one.all_known knows)
     have whole : alloc.vec.Vec.deref v = text' := by
       apply Slice.ext
       apply raw_injective
@@ -173,10 +198,14 @@ theorem walk {inst : Gather G N} {state : G → List String × List Shown} (keep
     have vals : (alloc.vec.Vec.deref items').val = items'.val := Slice.from_val _ _
     obtain ⟨depth',minus,wraps,below⟩ := taken depth (by scalar_tac)
     obtain ⟨left',minus',wraps',below'⟩ := taken left (by scalar_tac)
-    obtain ⟨g₂,r,run₂,count,has₂⟩ := ih knows (src := some s) (text := text') (items := alloc.vec.Vec.deref items') (k := 0#usize) (depth := depth') (left := left')
+    obtain ⟨g₂,r,run₂,count,has₂,room₂⟩ := ih knows (src := some s) (text := text') (items := alloc.vec.Vec.deref items') (k := 0#usize) (depth := depth') (left := left')
       (by rw [vals]; simpa using views) (has₁.trans has) (by scalar_tac) (by scalar_tac)
-    obtain ⟨g₃,r',run₃,count',has₃⟩ := ih' (fun c m => all c (by simp [m])) (src := src) (depth := depth) (left := r) rest has₂ deep (by scalar_tac)
-    refine ⟨g₃,r',?_,by scalar_tac,by simpa using has₃⟩
+      (by rw [vals]; simp only [UScalar.ofNatCore_val_eq]; omega)
+    rw [vals] at room₂
+    simp only [UScalar.ofNatCore_val_eq] at room₂
+    obtain ⟨g₃,r',run₃,count',has₃,room₃⟩ := ih' (fun c m => known_ c (by simp [m])) (src := src) (depth := depth) (left := r) rest has₂ deep (by scalar_tac)
+      (by omega)
+    refine ⟨g₃,r',?_,by scalar_tac,by rw [has₃]; simp [all],by omega⟩
     have inside : k < Slice.len items := by scalar_tac
     have ends : ¬ k ≥ Slice.len items := by scalar_tac
     have some_ : ¬ depth = 0#usize := by scalar_tac
@@ -188,20 +217,52 @@ theorem walk {inst : Gather G N} {state : G → List String × List Shown} (keep
     rw [gather_from.eq_def]
     simp only [take_until_include,loops,Std.bind_ok,Std.bind_tc_ok,uncurry,core.option.Try.branch,ends,some_,some',at_,ite_false,run,whole,reads,lift,minus,wraps,minus',wraps',run₂,plus,plus',run₃]
 
+/-- How many directories the scripts add at most. -/
+theorem few_dirs (small : ∀ p b, files.read p = some b → b.size ≤ Usize.max) {long : Nat} (short : Short files long) {d n : Nat}
+    {more last : List String} {cs out : List Command} (h : Gathers files base closed start d n more cs last out) (known_ : ∀ c ∈ out, known c = true) :
+    last.length ≤ more.length + (cs.flatMap saying).length + n * (long+1) := by
+  induction h with
+  | nil => simp
+  | @dir _ _ more p cs _ _ _ ih =>
+    have := ih known_
+    simp only [List.length_append,List.flatMap_cons] at this ⊢
+    have one : (if closed then [] else [rooted base p]).length ≤ 1 := by split <;> simp
+    have two : (saying (.dir p)).length = 1 := rfl
+    omega
+  | other _ _ ih =>
+    have := ih fun c m => known_ c (by simp [m])
+    simp only [List.length_append,List.flatMap_cons] at this ⊢
+    omega
+  | @«include» d i j more called q source ts inner cs mid last x y found read_ words_ commands_ one two ih ih' =>
+    have knows : ∀ c ∈ x, known c = true := fun c m => known_ c (by simp [m])
+    have a := ih knows
+    have b := ih' fun c m => known_ c (by simp [m])
+    have file := text_read read_
+    have brief := short q _ file (by rw [words_]; rfl)
+    obtain ⟨_,items,_,_,count_,views⟩ := source_run (small _ _ file) words_ commands_ (one.all_known knows)
+    have same := congrArg List.length views
+    simp only [List.length_map] at same
+    have split_ : (1+i+j) * (long+1) = (long+1) + i * (long+1) + j * (long+1) := by ring
+    simp only [List.length_append,List.flatMap_cons] at b ⊢
+    rw [split_]
+    omega
+
 /-- **All commands of a script.** Bald's reader comes to the same directories as the reference, and gets the same commands in the same order. -/
-theorem gather_run {inst : Gather G N} {state : G → List String × List Shown} (keeps : Keeps files base closed start inst state)
-    (small : ∀ p b, files.read p = some b → b.size ≤ Usize.max) {n : Nat} {more last : List String} {cs out : List Command}
-    (h : Gathers files base closed start 64 n more cs last out) (few : n ≤ 1000) (all : ∀ c ∈ out, known c = true)
-    {text : Slice Std.U8} {items : alloc.vec.Vec Item} (reads : read text = ok (some items)) (parts : items.val.map (view text) = cs.flatMap saying)
-    {g : G} (has : state g = (more,[])) :
-    ∃ g', gather inst g text = ok (some (),g') ∧ state g' = (last,out.flatMap saying) := by
+theorem gather_run (keeps : Keeps files base closed start inst state zero add room most)
+    (small : ∀ p b, files.read p = some b → b.size ≤ Usize.max) {long : Nat} (short : Short files long) {n : Nat} {more last : List String}
+    {cs out : List Command} (h : Gathers files base closed start 64 n more cs last out) (few : n ≤ 1000) (known_ : ∀ c ∈ out, known c = true)
+    {text : Slice Std.U8} {items : alloc.vec.Vec Item} (reads : read text = ok (some items)) (count_ : items.val.length ≤ long)
+    (parts : items.val.map (view text) = cs.flatMap saying) {g : G} (has : state g = (more,zero)) (enough : 1001 * (long+1) ≤ room g) :
+    ∃ g', gather inst g text = ok (some (),g') ∧ state g' = (last,all add (out.flatMap saying) zero) := by
   have vals : (alloc.vec.Vec.deref items).val = items.val := Slice.from_val _ _
-  obtain ⟨g',r,run,_,has⟩ := walk keeps small h all (src := none) (text := text) (items := alloc.vec.Vec.deref items) (k := 0#usize) (depth := DEPTH) (left := FILES)
-    (by rw [vals]; simpa using parts) has (by simp [DEPTH]) (by simpa [FILES] using few)
-  refine ⟨g',?_,by simpa using has⟩
+  have total : n * (long+1) ≤ 1000 * (long+1) := Nat.mul_le_mul_right _ few
+  obtain ⟨g',r,run,_,has,_⟩ := walk keeps small short h known_ (src := none) (text := text) (items := alloc.vec.Vec.deref items) (k := 0#usize) (depth := DEPTH) (left := FILES)
+    (by rw [vals]; simpa using parts) has (by simp [DEPTH]) (by simpa [FILES] using few) (by rw [vals]; omega)
+  refine ⟨g',?_,has⟩
   unfold gather
   rw [reads]
   simp only [Std.bind_ok,Std.bind_tc_ok,uncurry,core.option.Try.branch,run]
 
 #print axioms gather_run
+#print axioms few_dirs
 end ScriptWalk
