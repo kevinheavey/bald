@@ -8916,6 +8916,7 @@ version = "3.0.0"
 dependencies = [
  "bald-input-types",
  "bald-layout-bin-names",
+ "bald-layout-merge-types",
  "bald-layout-script-input-order",
 ]
 
