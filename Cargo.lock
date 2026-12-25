@@ -4243,6 +4243,7 @@ dependencies = [
  "bald-elf-replace",
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
+ "bald-elf-replace-index",
  "bald-elf-replace-inputs",
  "bald-elf-replace-inputs-tables",
  "bald-elf-replace-object",
@@ -4516,11 +4517,12 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-index"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-rayon",
  "bald-test-support-par",
  "rustc-hash",
@@ -4581,6 +4583,7 @@ dependencies = [
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
+ "memchr",
  "rustc-hash",
 ]
 
@@ -13203,7 +13206,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-flat-imports"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-macho-fat",
  "bald-macho-input",

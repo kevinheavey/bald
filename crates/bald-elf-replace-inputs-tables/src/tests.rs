@@ -1,7 +1,6 @@
 use super::{Member, SYMBOL_SIZE, Table, Tables, name_hash};
 use bald_elf_types::{SHN_ABS, STB_GLOBAL, STB_LOCAL, STB_WEAK};
 use rustc_hash::FxHashSet;
-use std::cell::OnceCell;
 fn symbols() -> (Vec<u8>, Vec<u8>) {
     let mut symbols = vec![0; SYMBOL_SIZE];
     let mut strings = vec![0];
@@ -39,7 +38,7 @@ fn fixture<'a>(symbols: &'a [u8], strings: &'a [u8]) -> Tables<'a> {
             first_global: 1,
         })
         .collect();
-    Tables { tables, incomplete: None, lookup: OnceCell::new() }
+    Tables::new(tables, None)
 }
 #[test]
 fn reference_queries_keep_weak_uses_and_ignore_definitions_without_building_the_index() {
@@ -149,5 +148,34 @@ fn unresolved_names_do_not_stop_archive_provider_selection() {
         assert_eq!(selected, [1].into_iter().collect());
         tables.named(par, name_hash(b"wanted")).count();
         assert_eq!(super::selection::selected::<false>(par, &tables, &[], Default::default()).unwrap(), selected);
+    });
+}
+
+#[test]
+fn a_first_question_about_names_is_answered_as_by_the_index() {
+    bald_test_support_par::par(|par| {
+        let (symbols, strings) = symbols();
+        let cut = &symbols[..symbols.len() - SYMBOL_SIZE];
+        let names: FxHashSet<Vec<u8>> = ["wanted", "weak", "local", "defined", "absolute", "want"]
+            .into_iter()
+            .map(|name| name.as_bytes().to_vec())
+            .collect();
+        for (first, symtab) in [(1, &symbols[..]), (1, cut), (5, &symbols[..]), (9, cut)] {
+            let mut tables = fixture(&symbols, &strings);
+            tables.tables[1].symtab = symtab;
+            tables.tables[1].first_global = first;
+            let ask = || {
+                let (found, unreadable) = tables.globals_named(par, &names);
+                let mut found: Vec<_> =
+                    found.into_iter().map(|(k, g)| (k, g.symbol, g.hash, g.defined, g.weak)).collect();
+                found.sort_unstable();
+                (found, unreadable)
+            };
+            let once = ask();
+            assert!(tables.lookup.get().is_none());
+            assert!(once.0.len() >= 4 && once.0.contains(&(0, 2, name_hash(b"weak"), false, true)));
+            assert_eq!(ask(), once);
+            assert!(tables.lookup.get().is_some());
+        }
     });
 }

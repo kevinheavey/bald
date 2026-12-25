@@ -1,16 +1,17 @@
 //! The unchanged objects' symbol tables a relink reads, and what they say
 //! of the names it asks about.
 pub mod selection;
+pub mod sought;
 mod users;
 use bald_elf_replace_elf::{Elf, SYMBOL_SIZE, Symbol, string};
-use bald_elf_replace_index::{Global, Lookup, Symbols, name_hash};
+use bald_elf_replace_index::{Global, Lookup, Symbols, name_hash, prefetch_name};
 use bald_elf_replace_old::stable;
 use bald_elf_types::{ET_REL, SHF_ALLOC, SHN_UNDEF, SHT_CREL, SHT_RELA, STB_GLOBAL, STB_LOCAL};
 use bald_input_cache_format::Loaded;
 use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 #[cfg(test)]
 mod tests;
 /// Every object's symbol tables, read once for a patch, and an unreadable input.
@@ -19,6 +20,8 @@ pub struct Tables<'a> {
     /// An input that could not be read, if one could not.
     incomplete: Option<String>,
     lookup: OnceCell<Lookup>,
+    /// Whether `globals_named` has been asked before.
+    asked: Cell<bool>,
 }
 impl<'a> Tables<'a> {
     #[inline]
@@ -35,20 +38,39 @@ impl<'a> Tables<'a> {
 
     /// The tables of `tables`, with the input that could not be read, if any.
     pub fn new(tables: Vec<Table<'a>>, incomplete: Option<String>) -> Self {
-        Self { tables, incomplete, lookup: OnceCell::new() }
+        Self { tables, incomplete, lookup: OnceCell::new(), asked: Cell::new(false) }
     }
     pub fn lookup(&self, par: &bald_par::Par) -> &Lookup {
         // rayon-in-once: a std::cell::OnceCell, which no other thread can reach.
         // The initializer runs on the caller's `Par`, as `Lookup::named`'s
         // does: the cell is built at most once, by whichever query comes first.
-        self.lookup.get_or_init(|| {
-            Lookup::new(par.iter(&self.tables).map(|table| Symbols {
-                symtab: table.symtab,
-                strtab: table.strtab,
-                first_global: table.first_global,
-                archive: table.member.name.is_some(),
-            }))
-        })
+        self.lookup.get_or_init(|| Lookup::new(par.iter(&self.tables).map(Table::symbols)))
+    }
+    /// The globals named by one of `names`, each with its table, those of a name in table and symbol order; and the
+    /// tables whose symbols could not all be read. The tables that a patch reads for a few names are asked once: a pass
+    /// over them that hashes no other name costs a fraction of the index, which is built for a second question.
+    pub fn globals_named(&self, par: &bald_par::Par, names: &FxHashSet<Vec<u8>>) -> (Vec<(usize, Global)>, Vec<usize>) {
+        if self.lookup.get().is_some() || self.asked.replace(true) {
+            let exact = |name: &[u8], (k, global): &(usize, Global)| {
+                let table = &self.tables[*k];
+                global.name(table.symtab, table.strtab) == Some(name)
+            };
+            let named = |name| self.named(par, name_hash(name)).filter(move |found| exact(name, found));
+            let found = names.iter().flat_map(|name| named(name.as_slice())).collect();
+            return (found, self.lookup(par).unreadable().to_vec());
+        }
+        let sought = sought::Sought::new(names.iter().map(Vec::as_slice));
+        let hash = |strtab: &[u8], at| sought.find(strtab, at).ok()?.map(name_hash);
+        let read: Vec<_> =
+            par.iter(&self.tables).map(|table| bald_elf_replace_index::globals(&table.symbols(), hash)).collect();
+        let (mut found, mut unreadable) = (Vec::new(), Vec::new());
+        for (k, globals) in read.into_iter().enumerate() {
+            match globals {
+                Some(globals) => found.extend(globals.into_iter().map(|global| (k, global))),
+                None => unreadable.push(k),
+            }
+        }
+        (found, unreadable)
     }
     /// The globals named by `hash`: each table, and the global.
     pub fn named<'s>(&'s self, par: &bald_par::Par, hash: u64) -> impl Iterator<Item = (usize, Global)> + use<'s> {
@@ -91,8 +113,7 @@ impl<'a> Tables<'a> {
                 }
             }
         } else {
-            // A longer name cannot match; the terminator lets the longest query's.
-            let limit = names.iter().map(Vec::len).max().unwrap_or(0).saturating_add(1);
+            let sought = sought::Sought::new(names.iter().map(Vec::as_slice));
             // On every core: one took 190 ms over Zed's 15,000 members.
             let of = |table: &Table<'_>| -> Option<Vec<Vec<u8>>> {
                 let mut used = Vec::new();
@@ -101,6 +122,7 @@ impl<'a> Tables<'a> {
                 }
                 let count = table.symtab.len() / SYMBOL_SIZE;
                 for i in table.first_global.min(count)..count {
+                    prefetch_name(table.symtab, table.strtab, i);
                     let symbol = Symbol::read(table.symtab, i * SYMBOL_SIZE)?;
                     if symbol.binding() == STB_LOCAL
                         || STRONG && symbol.binding() == bald_elf_types::STB_WEAK
@@ -108,8 +130,7 @@ impl<'a> Tables<'a> {
                     {
                         continue;
                     }
-                    let end = (symbol.name as usize).saturating_add(limit).min(table.strtab.len());
-                    if let Some(name) = string(&table.strtab[..end], symbol.name).filter(|n| names.contains(*n)) {
+                    if let Ok(Some(name)) = sought.find(table.strtab, symbol.name) {
                         used.push(name.to_vec());
                     }
                 }
@@ -127,6 +148,12 @@ pub struct Table<'a> {
     pub symtab: &'a [u8],
     pub strtab: &'a [u8],
     pub first_global: usize,
+}
+impl<'a> Table<'a> {
+    fn symbols(&self) -> Symbols<'a> {
+        let archive = self.member.name.is_some();
+        Symbols { symtab: self.symtab, strtab: self.strtab, first_global: self.first_global, archive }
+    }
 }
 /// An unchanged object: its input's path, its member name in an archive, its bytes.
 pub struct Member<'a> {
@@ -164,8 +191,12 @@ impl<'t> Tables<'t> {
         (state, cache, kept): (Option<&bald_elf_replace_state::State>, &Loaded<'_>, Option<&Kept<'_>>),
     ) -> Option<FxHashSet<Vec<u8>>> {
         let strict = kept.is_some();
-        let candidates =
-            if strict { self.incomplete.is_none().then(|| names.clone())? } else { self.references(par, names, skip)? };
+        // The index, if made, tells soon which names are used at all; without it the pass below finds that out too.
+        let candidates = if strict || self.lookup.get().is_none() {
+            self.incomplete.is_none().then(|| names.clone())?
+        } else {
+            self.references(par, names, skip)?
+        };
         let mut used = FxHashSet::default();
         if candidates.is_empty() {
             return Some(used);
@@ -173,20 +204,22 @@ impl<'t> Tables<'t> {
         let tables: Vec<_> =
             self.tables.iter().filter(|t| t.member.selected_and_unchanged(|id| skip.contains(&id))).collect();
         // Which of each object's symbols name one of them, told on every core.
-        type Named<'t> = FxHashMap<u32, (&'t [u8], Option<usize>)>;
-        let named = |table: &&Table<'t>| -> Option<Named<'t>> {
+        type Named<'n> = FxHashMap<u32, (&'n [u8], Option<usize>)>;
+        let sought = sought::Sought::new(candidates.iter().map(Vec::as_slice));
+        let named = |table: &&Table<'t>| -> Option<Named<'_>> {
             let mut symbols = FxHashMap::default();
             for i in table.first_global..table.symtab.len() / SYMBOL_SIZE {
+                prefetch_name(table.symtab, table.strtab, i);
                 let symbol = Symbol::read(table.symtab, i * SYMBOL_SIZE)?;
-                if symbol.binding() != STB_LOCAL && (symbol.shndx == u32::from(SHN_UNDEF) || strict) {
-                    let name = string(table.strtab, symbol.name)?;
-                    if candidates.contains(name) {
-                        // Only a strong definition is surely the one its own
-                        // section's references reach: a weak or unique copy
-                        // may have lost to another object's.
-                        let own = symbol.in_section() && symbol.binding() == STB_GLOBAL;
-                        symbols.insert(i as u32, (name, own.then_some(symbol.shndx as usize)));
-                    }
+                if symbol.binding() != STB_LOCAL
+                    && (symbol.shndx == u32::from(SHN_UNDEF) || strict)
+                    && let Some(name) = sought.find(table.strtab, symbol.name).ok()?
+                {
+                    // Only a strong definition is surely the one its own
+                    // section's references reach: a weak or unique copy
+                    // may have lost to another object's.
+                    let own = symbol.in_section() && symbol.binding() == STB_GLOBAL;
+                    symbols.insert(i as u32, (name, own.then_some(symbol.shndx as usize)));
                 }
             }
             Some(symbols)
@@ -195,8 +228,8 @@ impl<'t> Tables<'t> {
             state.iter().flat_map(|s| &s.objects).map(|o| (o.key.as_str(), o)).collect();
         // And what each live section names of them, or an object that records
         // no sections uses. Whether a section is kept is asked after.
-        type Told<'t> = (Vec<&'t [u8]>, Vec<(usize, Vec<&'t [u8]>)>);
-        let told = |par: &bald_par::Par, table: &&Table<'t>| -> Option<Told<'t>> {
+        type Told<'n> = (Vec<&'n [u8]>, Vec<(usize, Vec<&'n [u8]>)>);
+        let told = |par: &bald_par::Par, table: &&Table<'t>| -> Option<Told<'_>> {
             let symbols = named(table)?;
             if symbols.is_empty() {
                 return Some(Default::default());

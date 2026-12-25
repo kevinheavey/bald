@@ -328,8 +328,9 @@ fn main() {
                 .status();
             field(&format!("{name}_status"), result.map_or(-1, |s| s.code().unwrap_or(120)).to_string());
             field(&format!("{name}_seconds"), format!("{:.3}", clock.elapsed().as_secs_f64()));
-            let generates = words.iter().any(|w| option(w).is_some_and(|(n, _)| n == "ltcg"));
-            if name == "bald" && !probe && status == 0 && generates && !side.join(leaf(&output)).exists() {
+            // Without /LTCG too: link.exe turns that on when it reads a /GL object.
+            let said = fs::read(log.join(format!("{name}.txt"))).unwrap_or_default();
+            if name == "bald" && !probe && status == 0 && String::from_utf8_lossy(&said).contains("error: C2 ") {
                 // To say why Bald refused the object that C2 made: an incremental link of link.exe keeps it.
                 let side = log.join("c2");
                 let _ = fs::create_dir_all(&side);

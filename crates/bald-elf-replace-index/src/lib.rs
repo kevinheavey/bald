@@ -137,6 +137,19 @@ impl Lookup {
     }
 }
 
+/// Fetch the start of the name of a symbol a few after `index`. A string table's order is not its symbols', and waiting
+/// for each name in turn was most of a pass over the objects of a large link.
+#[inline]
+pub fn prefetch_name(symtab: &[u8], strtab: &[u8], index: usize) {
+    const AHEAD: usize = 12;
+    let name = symtab.get((index + AHEAD) * SYMBOL_SIZE..).and_then(|row| row.first_chunk());
+    if let Some(start) = name.and_then(|&name| strtab.get(u32::from_le_bytes(name) as usize..)) {
+        for part in start.chunks(32).take(2) {
+            bald_parallel_write::prefetch_read(&part[0]);
+        }
+    }
+}
+
 pub fn name_hash(name: &[u8]) -> u64 {
     use std::hash::{BuildHasher as _, Hasher as _};
     let mut hasher = rustc_hash::FxBuildHasher.build_hasher();
@@ -146,18 +159,25 @@ pub fn name_hash(name: &[u8]) -> u64 {
 
 /// `table`'s globals, or `None` if one cannot be read.
 fn indexed(table: &Symbols<'_>) -> Option<Vec<Global>> {
+    globals(table, |strtab, at| string(strtab, at).map(name_hash))
+}
+
+/// Those of `table`'s globals that `hash` gives a name's hash for, by the place of the name in the string table; `None`
+/// if a symbol cannot be read.
+pub fn globals(table: &Symbols<'_>, hash: impl Fn(&[u8], u32) -> Option<u64>) -> Option<Vec<Global>> {
     let mut found = Vec::new();
     let count = table.symtab.len() / SYMBOL_SIZE;
     for index in table.first_global.min(count)..count {
+        prefetch_name(table.symtab, table.strtab, index);
         let symbol = Symbol::read(table.symtab, index * SYMBOL_SIZE)?;
         if symbol.binding() == STB_LOCAL {
             continue;
         }
-        let Some(name) = string(table.strtab, symbol.name) else {
+        let Some(hash) = hash(table.strtab, symbol.name) else {
             continue;
         };
         found.push(Global {
-            hash: name_hash(name),
+            hash,
             symbol: index as u32,
             defined: symbol.shndx != u32::from(SHN_UNDEF),
             weak: symbol.binding() == bald_elf_types::STB_WEAK,

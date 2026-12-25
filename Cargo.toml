@@ -345,7 +345,7 @@ bald-elf-replace-folds = { path = "crates/bald-elf-replace-folds", version = "3.
 bald-elf-replace-headers = { path = "crates/bald-elf-replace-headers", version = "18.0.0" }
 bald-elf-replace-image = { path = "crates/bald-elf-replace-image", version = "16.0.0" }
 bald-elf-replace-imports = { path = "crates/bald-elf-replace-imports", version = "1.0.0" }
-bald-elf-replace-index = { path = "crates/bald-elf-replace-index", version = "4.0.0" }
+bald-elf-replace-index = { path = "crates/bald-elf-replace-index", version = "4.1.0" }
 bald-elf-replace-inputs = { path = "crates/bald-elf-replace-inputs", version = "2.0.0" }
 bald-elf-replace-kept = { path = "crates/bald-elf-replace-kept", version = "3.0.0" }
 bald-elf-replace-places = { path = "crates/bald-elf-replace-places", version = "1.0.0" }
@@ -834,7 +834,7 @@ bald-macho-dependency-info = { path = "crates/bald-macho-dependency-info", versi
 bald-macho-discover = { path = "crates/bald-macho-discover", version = "7.0.0" }
 bald-macho-driver = { path = "crates/bald-macho-driver", version = "1.0.0" }
 bald-macho-archive-tentative = { path = "crates/bald-macho-archive-tentative", version = "4.0.0" }
-bald-macho-flat-imports = { path = "crates/bald-macho-flat-imports", version = "1.0.0" }
+bald-macho-flat-imports = { path = "crates/bald-macho-flat-imports", version = "2.0.0" }
 bald-macho-parent-umbrella = { path = "crates/bald-macho-parent-umbrella", version = "1.0.0" }
 bald-macho-driver-archive = { path = "crates/bald-macho-driver-archive", version = "6.0.0" }
 bald-macho-driver-dylibs = { path = "crates/bald-macho-driver-dylibs", version = "5.0.0" }
