@@ -5298,6 +5298,30 @@ fn what_the_loader_protects_stays_so_without_a_global_offset_table() {
     }
 }
 
+/// A place that an object has among a patch's own data is writable for good.
+/// Pointers that the loader protects must not take it over.
+#[test]
+fn what_the_loader_protects_takes_no_place_of_a_patch_s_data() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+    let pic = [FLAGS, &["-fPIC"]].concat();
+    let source = |more: &str| {
+        format!("extern int other(int);\nint (*pick(void))(int) {{ return other; }}\nstatic int zero;\n{more}")
+    };
+    let first = "int *const first[] = { &zero };\n";
+    let added = "static int words[8] = { 1, 2, 3, 4 };\nint word(int x) { return words[x]++; }\n";
+    let grown = "int *const first[] = { &zero, &zero };\n";
+    let mut t = TestDir::new();
+    let flags = ["-shared", "-nostdlib"];
+    let inputs = [t.obj("lib.c", &source(first), &pic)];
+    expect_route(driver_relink(&t, &flags, "libuse.so", "libuse.so", &inputs), "full");
+    for source in [source(&format!("{first}{added}")), source(grown)] {
+        t.obj("lib.c", &source, &pic);
+        expect_route(driver_relink(&t, &flags, "libuse.so", "libuse.so", &inputs), "replace");
+        driver_relink(&t, &flags, "libuse.so", "fresh.so", &inputs);
+        assert_loads_like(&t.path("libuse.so"), &t.path("fresh.so"));
+    }
+}
+
 /// A GNU link of a shared library binds a protected export locally (GNU ld
 /// PR 33260), its address included: an edit to an object that takes one is
 /// re-placed, as one that only calls it is, and loads as a full link does.
