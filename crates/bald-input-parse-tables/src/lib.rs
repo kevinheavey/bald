@@ -21,6 +21,8 @@ use rayon::iter::ParallelIterator;
 use std::mem::size_of;
 use std::num::NonZeroU32;
 
+mod normalize;
+
 /// Which malformed sections to repair or refuse.
 #[derive(Clone, Copy)]
 pub struct Policy {
@@ -150,7 +152,7 @@ pub fn scan_sections<'link>(
     if !matches!(walk, Walk::Unaligned) {
         return Ok(walk);
     }
-    headers.sections = bald_input_scan::normalize_section_alignments(storage, headers.sections);
+    headers.sections = normalize::normalize_section_alignments(storage, headers.sections);
     walk_sections(storage, name, *headers, policy)
 }
 impl SectionScan<'_> {
@@ -506,17 +508,13 @@ fn parse_symbol_tables<'link, const LLD: bool>(
         found.merge_symbol &= !merge_sections.is_empty();
     }
     if found.large_common {
-        symbols = bald_input_scan::normalize_large_commons(storage, symbols);
+        symbols = normalize::normalize_large_commons(storage, symbols);
         observe_common(&mut found.features, symbols);
     } else if found.lds {
         // Like LLD, emit LDS declarations as absolute even in partial
         // links. st_value is alignment. There is no .bss allocation.
-        symbols = bald_input_scan::normalize_index(
-            storage,
-            symbols,
-            bald_elf_amdgpu::SHN_AMDGPU_LDS,
-            bald_elf_types::SHN_ABS,
-        );
+        symbols =
+            normalize::normalize_index(storage, symbols, bald_elf_amdgpu::SHN_AMDGPU_LDS, bald_elf_types::SHN_ABS);
     }
     let mut renamed_references = false;
     // The member scan records whether any global name holds `@`. Otherwise
@@ -530,7 +528,7 @@ fn parse_symbol_tables<'link, const LLD: bool>(
     };
     if LLD && versioned_globals {
         let raw = strtab.len();
-        (symbols, strtab) = bald_input_scan::lld_reference_names(storage, symbols, strtab);
+        (symbols, strtab) = normalize::lld_reference_names(storage, symbols, strtab);
         renamed_references = raw != strtab.len();
     }
     Ok(SymbolTables {

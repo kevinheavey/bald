@@ -96,14 +96,14 @@ theorem indices_returns {storage} {nm : Str} {hs : Headers} {x n} : Returns (ext
 
 attribute [returns ↓] indices_returns
 
-theorem renumber_returns {storage} {l : Slice Sym} {a b} : Returns (bald_input_scan.normalize_index (σ := σ) storage l a b) := by
-  unfold bald_input_scan.normalize_index
+theorem renumber_returns {storage} {l : Slice Sym} {a b} : Returns (bald_input_parse_tables.normalize.normalize_index (σ := σ) storage l a b) := by
+  unfold bald_input_parse_tables.normalize.normalize_index
   over so _s
   refine step value fun i iter => ?_
   cases same iter
   refine step value fun mp made => ?_
   cases same made
-  have run := mapped_all (fn := bald_input_scan.normalize_index.closure.Insts.CoreOpsFunctionFnMutTupleShared1SymSym)
+  have run := mapped_all (fn := bald_input_parse_tables.normalize.normalize_index.closure.Insts.CoreOpsFunctionFnMutTupleShared1SymSym)
     (f := (a,b)) (g := fun s => if s.st_shndx = a then {s with st_shndx := b} else s) (by
       intro x
       show (if x.st_shndx = a then ok (_,_) else ok (_,_)) = _
@@ -112,7 +112,7 @@ theorem renumber_returns {storage} {l : Slice Sym} {a b} : Returns (bald_input_s
   obtain ⟨w,eq,_⟩ := run.collect (by simp)
   exact step ⟨w,eq⟩ fun _ _ => step value fun _ _ => value
 
-theorem commons_returns {storage} {l : Slice Sym} : Returns (bald_input_scan.normalize_large_commons (σ := σ) storage l) := renumber_returns
+theorem commons_returns {storage} {l : Slice Sym} : Returns (bald_input_parse_tables.normalize.normalize_large_commons (σ := σ) storage l) := renumber_returns
 
 attribute [returns ↓] renumber_returns commons_returns
 

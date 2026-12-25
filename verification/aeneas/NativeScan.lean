@@ -361,9 +361,9 @@ theorem symtab_at (layouts : Layouts σ) {d : Slice Std.U8} {p : Nat} {sh st} (a
   rw [len]
   omega
 
-/-- What the parser is given for a member of an archive: the rows that `scan_native_symbols` returned for the bytes that it now parses. The scan of the
-member passed it a view of those bytes and, if there is one, the header of a symbol table in them. Only flags may have changed since. This is assumed of the callers. -/
-def Brought (storage : bald_input_storage.LinkStorage (σ := σ)) (options : ParseOptions (σ := σ)) (d : Slice Std.U8) : Prop :=
+/-- The rows that the parser is given are those that `scan_native_symbols` returned for the bytes that it now parses, with a view of them and,
+if there is one, the header of a symbol table in them. Only flags may have changed since. -/
+def Passed (storage : bald_input_storage.LinkStorage (σ := σ)) (options : ParseOptions (σ := σ)) (d : Slice Std.U8) : Prop :=
   ∀ m, options.prehashed_globals = some m → ∃ nm view found ext plain ms,
     bald_elf64_view.Elf64View.parse (σ := σ) d = ok (.Ok view) ∧
     (∀ i sh, found = some (i,sh) → bald_elf64_view.Elf64View.section view i = ok (some sh) ∧ bald_elf64_view.SectionHeader.section_type sh = ok 2#u32) ∧
@@ -389,9 +389,9 @@ theorem keys_one {storage : bald_input_storage.LinkStorage (σ := σ)} {a b} (h 
 /-- The scan of an archive supplies the right hash for each global of a member. -/
 theorem scan_supplies (layouts : Layouts σ) {par storage options} {nm : Str} {d : Slice Std.U8} {a f} (gnu : options.lld = false)
     (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
-    (brought : Brought storage options d) : ScanHolds storage options a := by
+    (passed : Passed storage options d) : ScanHolds storage options a := by
   intro keys m hashing there len
-  obtain ⟨nm',view,found,ext,plain,ms,opened,headed,scanned,kept⟩ := brought m there
+  obtain ⟨nm',view,found,ext,plain,ms,opened,headed,scanned,kept⟩ := passed m there
   cases found with
   | none =>
     unfold bald_input_scan.scan_native_symbols at scanned
