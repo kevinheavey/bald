@@ -31,7 +31,6 @@ fn unmet(elf: &Image) -> Vec<String> {
         elf.sections.iter().filter(|s| s.flags & SHF_ALLOC != 0 && !overlay(s) && s.size != 0).collect();
     let last = *image.last().unwrap();
     let relro = elf.segments.iter().find(|h| h.kind == PT_GNU_RELRO).map_or(0..0, |h| h.vaddr..h.vaddr + h.memsz);
-    let guarded = |s: &Section| relro.contains(&s.addr);
 
     check("Laid.apart", image.windows(2).all(|pair| end(pair[0]) <= pair[1].addr));
     check("Usual.zeros", image.windows(2).all(|pair| !zero(pair[0]) || zero(pair[1])));
@@ -47,13 +46,13 @@ fn unmet(elf: &Image) -> Vec<String> {
     let is = |name: &str, met: &dyn Fn(u64) -> bool| names.get(name).is_none_or(|&value| met(value));
     let top = end(last);
     check("Split.code", is("etext", &|v| v == end(image[last_code])));
-    let zeros = image.iter().find(|s| zero(s)).map(|s| s.addr);
     if image.iter().any(|s| s.flags & WRITE != 0) {
-        let data = image.iter().rfind(|s| !zero(s) && !guarded(s)).unwrap();
-        check("Stocked", data.flags & WRITE != 0);
-        check("Split.data", is("_edata", &|v| v == end(data)));
-        check("Split.bss", is("__bss_start", &|v| v == end(data) || zeros == Some(v)));
-        check("Split.last", is("_end", &|v| v == top.next_multiple_of(8)));
+        let cuts = |v: u64| image.iter().all(|s| if zero(s) { v <= s.addr } else { end(s) <= v });
+        check("Split.data", is("_edata", &cuts));
+        check("Split.bss", is("__bss_start", &cuts));
+        let reach = top.max(relro.end).next_multiple_of(PAGE);
+        check("Split.last", is("_end", &|v| top <= v && v <= reach));
+        check("Split.top", loads().any(|h| relro.end <= h.vaddr + h.memsz));
     } else {
         let near = |v: u64| top <= v && v <= top.next_multiple_of(PAGE) + PAGE;
         check("Split.none", ["_edata", "__bss_start", "_end"].iter().all(|name| is(name, &near)));
@@ -108,6 +107,10 @@ fn ordinary_links_meet_what_the_proof_of_their_edges_assumes() {
     assert_eq!(bare("aligned", ".section .rodata,\"a\"\n.quad 1\n"), [""; 0]);
     assert_eq!(bare("unaligned", ".section .rodata,\"a\"\n.byte 1\n"), [""; 0]);
     assert_eq!(bare("threads", ".section .tbss,\"awT\",@nobits\n.zero 8\n"), [""; 0]);
+    // RELRO protects all data that the file stores.
+    let array = ".section .init_array,\"aw\"\n.quad 0\n";
+    assert_eq!(bare("guarded", array), [""; 0]);
+    assert_eq!(bare("cleared", &format!("{array}.bss\n.zero 8\n")), [""; 0]);
     // A segment ends later than its contents before an aligned section without any.
     for (name, section) in [("late", ".section .late,\"aw\",@nobits"), ("code", ".section .routines,\"ax\"")] {
         assert_eq!(bare(name, &format!(".data\n.quad 1\n{section}\n.balign 0x10000\n")), [""; 0], "{name}");

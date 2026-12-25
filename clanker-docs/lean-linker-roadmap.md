@@ -469,7 +469,7 @@ given. Stream 85 should prove the first three:
 
 [EdgeStage](../verification/aeneas/EdgeStage.lean) takes these as given for `_end`, `_edata`, `etext` and `__bss_start`:
 
-- `Usual`, `Stocked` and `Image`: the order of the sections. RELRO and other data come before zero-filled sections, code is in
+- `Usual` and `Image`: the order of the sections. RELRO and other data come before zero-filled sections, code is in
   one run, and there is no large data. Streams 83 and 85.
 - `Split`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value`, and an image without data to
   `Cursor::empty` ([EmptyData](../verification/aeneas/EmptyData.lean)), and keeps the results. `.bss` is the first zero-filled section, and
@@ -481,7 +481,7 @@ given. Stream 85 should prove the first three:
   one output section, and GNU ld takes it. Nobody has checked yet whether the reference refuses it too. If not, `ArrangeClaim.complete` is false. Stream 83.
 - The values for the ELF header, which only names such as `__ehdr_start` need.
 
-[A test](../crates/bald/tests/elf_default_layouts/edges_like_the_proof_assumes.rs) computes `Usual`, `Stocked`, and `Split` for static,
+[A test](../crates/bald/tests/elf_default_layouts/edges_like_the_proof_assumes.rs) computes `Usual` and `Split` for static,
 position-independent and shared links. Open: `Edges` in LLD mode, which the claim leaves out.
 
 [LocalStage](../verification/aeneas/LocalStage.lean) does the same for local symbols of files without IFUNCs, whose values
@@ -1331,8 +1331,8 @@ These parts have no proof about Rust yet:
 - **Where LOADs end.** A LOAD can end later than its contents: at the end of the page if RELRO protects all writable data, and at the alignment
   of a section without contents. Bald then gives `_end` and `etext` the end of the contents, as GNU ld does. `Named.Serves` asked for the end of the
   LOAD, which was false for such links. It now asks that all contents end before the name, and the name not after the LOAD (`Past`). 1200 links with
-  random sections, some of them empty and aligned, met this. LLD puts `_end` at the end of the LOAD. Without data that RELRO leaves alone,
-  `Stocked` is false, so `Split` needs another case.
+  random sections, some of them empty and aligned, met this. LLD puts `_end` at the end of the LOAD.
+  A program whose only data is `.init_array` is such a link. `Split` covers it: both names follow the stored data and RELRO.
 - **`_edata` and `__bss_start`.** GNU ld and Bald store a zero-filled `.data.x` in `.data`, so it lies before both names, and so does zero-filled
   RELRO. If an input has bytes for `.bss`, these lie after `__bss_start`. `Named.Divides` did not allow any of this. It now asks what a program
   needs that clears its memory from there to `_end`. Bald put `.data1` and `foo` after such a `.bss`, so a program would have cleared them. In GNU mode
