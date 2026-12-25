@@ -134,24 +134,26 @@ structure Idle {O : Type} (inst : order.Others (σ := σ) O) : Prop where
   after : ∀ {s a sh gs v r}, inst.after_forced s a sh gs v = ok r → r.2.2.1 = gs ∧ r.2.1 = sh
   aliases : ∀ {s sh gs v ids r}, inst.alias s sh gs v ids = ok r → r.2.1 = gs ∧ r.1 = sh
 
-/-- What the binding of undefined names does to one global. `may` are the names that the linker can define itself.
+/-- What the binding of undefined names does to one global. `may` are the names that the linker can define itself, and
+`must` are those that it surely does.
 `all_exact` in UndefinedNames.lean proves this of `bind_all`. -/
-structure Left (spell : bald_global_name.ShortBytes (σ := σ) → List Nat) (may : List Nat → Prop) (g g' : Global (σ := σ)) : Prop where
+structure Left (spell : bald_global_name.ShortBytes (σ := σ) → List Nat) (may must : List Nat → Prop) (g g' : Global (σ := σ)) : Prop where
   «name» : spell g'.name = spell g.name
   rank : g'.rank = g.rank
   defined : g.rank ≠ 0#u8 → g'.def = g.def
   «def» : g'.def = g.def ∨ g'.def = .LinkerDefined ∧ may (spell g.name) ∨ g'.def = .DeferredUndef
+  sure : g.rank = 0#u8 → must (spell g.name) → g'.def = .LinkerDefined
 
-def Binds {O : Type} (inst : order.Others (σ := σ) O) (spell : bald_global_name.ShortBytes (σ := σ) → List Nat) (may : List Nat → Prop) : Prop :=
+def Binds {O : Type} (inst : order.Others (σ := σ) O) (spell : bald_global_name.ShortBytes (σ := σ) → List Nat) (may must : List Nat → Prop) : Prop :=
   ∀ {s sh gs v r}, inst.bind s sh gs v = ok r → r.1 = sh ∧ r.2.1.val.length = gs.val.length ∧
-    ∀ (i : Nat) g, gs.val[i]? = some g → ∃ g', r.2.1.val[i]? = some g' ∧ Left spell may g g'
+    ∀ (i : Nat) g, gs.val[i]? = some g → ∃ g', r.2.1.val[i]? = some g' ∧ Left spell may must g g'
 
 /-- GNU ld's default bounds. -/
 def Three (n : List Nat) : Prop := n ∈ ["_edata","__bss_start","_end"].map LinkReserved.ascii
 
 /-- The definition that a name has in the end. -/
 structure Settled (look : NameIndex (σ := σ) → List Nat → Option Nat) (spell : bald_global_name.ShortBytes (σ := σ) → List Nat)
-    (may : List Nat → Prop) (bounds : Bool) (xs : List (List Nat × Std.U64)) (shards : NameIndex (σ := σ)) (gs : List (Global (σ := σ)))
+    (may must : List Nat → Prop) (bounds : Bool) (xs : List (List Nat × Std.U64)) (shards : NameIndex (σ := σ)) (gs : List (Global (σ := σ)))
     (shards' : NameIndex (σ := σ)) (gs' : List (Global (σ := σ))) : Prop where
   tabled : Tabled look spell shards' gs'
   numbers : ∀ m i, look shards m = some i → look shards' m = some i
@@ -166,6 +168,9 @@ structure Settled (look : NameIndex (σ := σ) → List Nat → Option Nat) (spe
   rest : ∀ n g', (bounds = true → ¬ Three n) → latest xs n = none → (∀ g, At look shards gs n = some g → g.rank = 0#u8) →
     At look shards' gs' n = some g' → g'.rank = 0#u8 ∧
       ((∃ g, At look shards gs n = some g ∧ g'.def = g.def) ∨ g'.def = .WeakUndef ∨ g'.def = .LinkerDefined ∧ may n ∨ g'.def = .DeferredUndef)
+  /-- And those it surely makes. -/
+  sure : ∀ n g', (bounds = true → ¬ Three n) → latest xs n = none → (∀ g, At look shards gs n = some g → g.rank = 0#u8) →
+    At look shards' gs' n = some g' → must n → g'.def = .LinkerDefined
 
 omit [Calls σ] in
 private theorem at_split {shards : NameIndex (σ := σ)} {gs : List (Global (σ := σ))} {n g} (h : At look shards gs n = some g) :
@@ -224,12 +229,13 @@ private theorem taken (finds : Finds look spell keys) {O : Type} {inst : order.O
     refine ⟨[bytes DATA_END,bytes BSS_START,bytes IMAGE_END],by simp,fun n => by rw [spelled,Three]; simp,?_,bounds_numbered finds few tabled first⟩
     exact (bounds_exact finds few tabled (by simp only [DATA_END,BSS_START,IMAGE_END]; decide) first).1
 
-/-- The final definition of every name, whatever the inputs define. -/
-theorem settled (finds : Finds look spell keys) {O : Type} {inst : order.Others (σ := σ) O} (idle : Idle inst) {may} (binds : Binds inst spell may)
+/-- The final definition of every name, whatever the inputs define. Each name of `-u` is in the table. -/
+theorem settled (finds : Finds look spell keys) {O : Type} {inst : order.Others (σ := σ) O} (idle : Idle inst) {may must} (binds : Binds inst spell may must)
     {plan : order.Plan} {arena shards values s r} {gs : alloc.vec.Vec (Global (σ := σ))}
     (few : gs.val.length + 3 + plan.numbers.val.length + plan.forced.val.length < 2^32) (tabled : Tabled look spell shards gs.val)
     (ran : order.settle inst arena shards gs values keys plan s = ok r) :
-    Settled look spell may plan.bounds (rows plan.numbers.val) shards gs.val r.2.1 r.2.2.1.val := by
+    Settled look spell may must plan.bounds (rows plan.numbers.val) shards gs.val r.2.1 r.2.2.1.val ∧
+      ∀ n ∈ plan.forced.val.map written, ∃ g, At look r.2.1 r.2.2.1.val n = some g := by
   unfold order.settle at ran
   obtain ⟨⟨ids,sh1,gs1,s1⟩,take,ran⟩ := unbind ran
   simp only [uncurry] at ran
@@ -266,7 +272,8 @@ theorem settled (finds : Finds look spell keys) {O : Type} {inst : order.Others 
   cases equal start
   obtain ⟨size9,ends⟩ := define_loop (alloc.vec.Vec.deref ids) ids.val 0 _ _ (by simp [alloc.vec.Vec.deref]) last
   rw [e]
-  change Settled look spell may plan.bounds (rows plan.numbers.val) shards gs.val sh6 gs9.val
+  change Settled look spell may must plan.bounds (rows plan.numbers.val) shards gs.val sh6 gs9.val ∧
+    ∀ n ∈ plan.forced.val.map written, ∃ g, At look sh6 gs9.val n = some g
   have steady : ∀ m i, look sh2 m = some i → look sh6 m = some i := fun m i h => third.numbers _ _ (second.numbers _ _ h)
   have listed : ∀ n i, look sh6 n = some i → (i ∈ ids.val.map number ↔ n ∈ names) := by
     intro n i l
@@ -286,7 +293,7 @@ theorem settled (finds : Finds look spell keys) {O : Type} {inst : order.Others 
       rw [l] at this; cases this
       exact List.mem_map.mpr ⟨id,idm,rfl⟩
   have finish : ∀ n g, At look sh6 gs6.val n = some g →
-      ∃ g7, Left spell may g g7 ∧ At look sh6 gs9.val n = some (if n ∈ names then own g7 else g7) := by
+      ∃ g7, Left spell may must g g7 ∧ At look sh6 gs9.val n = some (if n ∈ names then own g7 else g7) := by
     intro n g at_
     obtain ⟨i,l,here⟩ := at_split at_
     obtain ⟨g7,h7,lf⟩ := left i g here
@@ -301,7 +308,44 @@ theorem settled (finds : Finds look spell keys) {O : Type} {inst : order.Others 
     exact ⟨g,at_join l here⟩
   have stop : ∀ {n}, (plan.bounds = true → ¬ Three n) → n ∉ names := fun h m => h ((mem _).mp m).1 ((mem _).mp m).2
   have same_size : gs9.val.length = gs6.val.length := by rw [size9]; exact size7
-  refine ⟨?_,?_,?_,?_,?_,?_⟩
+  have ends_ : ∀ n g', (plan.bounds = true → ¬ Three n) → latest (rows plan.numbers.val) n = none →
+      (∀ g, At look shards gs.val n = some g → g.rank = 0#u8) → At look sh6 gs9.val n = some g' → (g'.rank = 0#u8 ∧
+        ((∃ g, At look shards gs.val n = some g ∧ g'.def = g.def) ∨ g'.def = .WeakUndef ∨ g'.def = .LinkerDefined ∧ may n ∨ g'.def = .DeferredUndef)) ∧
+        (must n → g'.def = .LinkerDefined) := by
+    intro n g' free value open_ at9'
+    obtain ⟨g5,at5⟩ := back n g' at9'
+    obtain ⟨g7,lf,at9⟩ := finish n g5 at5
+    have eq : g' = g7 := by
+      rw [at9'] at at9; simpa [stop free] using at9
+    subst eq
+    have at3 : At look sh4 gs4.val n = At look shards gs.val n := by rw [second.others n value,first.others n (stop free)]
+    have named : spell g5.name = n := by
+      obtain ⟨i,l,here⟩ := at_split at5
+      obtain ⟨x,xat,xn⟩ := (third.tabled n i).mp l
+      rw [here] at xat; cases xat; exact xn
+    have start_ : g5.rank = 0#u8 ∧ ((∃ g, At look shards gs.val n = some g ∧ g5.def = g.def) ∨ g5.def = .WeakUndef) := by
+      cases was : At look shards gs.val n with
+      | some g =>
+        obtain ⟨x,xat,def5,rank5,_⟩ := third.kept n g (at3.trans was)
+        rw [at5] at xat; cases xat
+        exact ⟨by rw [rank5]; exact open_ g was,.inl ⟨g,rfl,def5⟩⟩
+      | none =>
+        obtain ⟨def5,rank5⟩ := third.added n g5 (at3.trans was) at5
+        exact ⟨rank5,.inr def5⟩
+    refine ⟨⟨by rw [lf.rank]; exact start_.1,?_⟩,fun m => lf.sure start_.1 (named.symm ▸ m)⟩
+    rcases lf.def with d | ⟨d,may_⟩ | d
+    · rw [d]
+      rcases start_.2 with h | h
+      · exact .inl h
+      · exact .inr (.inl h)
+    · exact .inr (.inr (.inl ⟨d,by rw [← named]; exact may_⟩))
+    · exact .inr (.inr (.inr d))
+  refine ⟨?_,fun n m => ?_⟩
+  rotate_left
+  · obtain ⟨g,at_,_⟩ := third.needed n m
+    obtain ⟨g7,_,at9⟩ := finish n g at_
+    exact ⟨_,at9⟩
+  refine ⟨?_,?_,?_,?_,?_,?_,?_⟩
   · refine retabled third.tabled same_size fun i g here => ?_
     obtain ⟨g7,h7,lf⟩ := left i g here
     refine ⟨_,ends i g7 h7,?_⟩
@@ -327,40 +371,14 @@ theorem settled (finds : Finds look spell keys) {O : Type} {inst : order.Others 
     obtain ⟨g7,lf,at9⟩ := finish n g5 at5
     have e7 := lf.defined (by rw [rank5]; exact defined)
     exact ⟨g7,by simpa [stop free] using at9,by rw [e7,def5],by rw [lf.rank,rank5]⟩
-  · intro n g' free value open_ at9'
-    obtain ⟨g5,at5⟩ := back n g' at9'
-    obtain ⟨g7,lf,at9⟩ := finish n g5 at5
-    have eq : g' = g7 := by
-      rw [at9'] at at9; simpa [stop free] using at9
-    subst eq
-    have at3 : At look sh4 gs4.val n = At look shards gs.val n := by rw [second.others n value,first.others n (stop free)]
-    have named : spell g5.name = n := by
-      obtain ⟨i,l,here⟩ := at_split at5
-      obtain ⟨x,xat,xn⟩ := (third.tabled n i).mp l
-      rw [here] at xat; cases xat; exact xn
-    have start_ : g5.rank = 0#u8 ∧ ((∃ g, At look shards gs.val n = some g ∧ g5.def = g.def) ∨ g5.def = .WeakUndef) := by
-      cases was : At look shards gs.val n with
-      | some g =>
-        obtain ⟨x,xat,def5,rank5,_⟩ := third.kept n g (at3.trans was)
-        rw [at5] at xat; cases xat
-        exact ⟨by rw [rank5]; exact open_ g was,.inl ⟨g,rfl,def5⟩⟩
-      | none =>
-        obtain ⟨def5,rank5⟩ := third.added n g5 (at3.trans was) at5
-        exact ⟨rank5,.inr def5⟩
-    refine ⟨by rw [lf.rank]; exact start_.1,?_⟩
-    rcases lf.def with d | ⟨d,may_⟩ | d
-    · rw [d]
-      rcases start_.2 with h | h
-      · exact .inl h
-      · exact .inr (.inl h)
-    · exact .inr (.inr (.inl ⟨d,by rw [← named]; exact may_⟩))
-    · exact .inr (.inr (.inr d))
+  · exact fun n g' free value open_ at_ => (ends_ n g' free value open_ at_).1
+  · exact fun n g' free value open_ at_ => (ends_ n g' free value open_ at_).2
 
 omit [Calls σ] in
 /-- **Which names the linker defines itself.** They are GNU ld's bounds and the names that `may` lists. The inputs
 define no other. -/
-theorem Settled.linker {may bounds xs} {shards shards' : NameIndex (σ := σ)} {gs gs' : List (Global (σ := σ))}
-    (s : Settled look spell may bounds xs shards gs shards' gs') (inputs : ∀ g ∈ gs, g.def ≠ .LinkerDefined)
+theorem Settled.linker {may must bounds xs} {shards shards' : NameIndex (σ := σ)} {gs gs' : List (Global (σ := σ))}
+    (s : Settled look spell may must bounds xs shards gs shards' gs') (inputs : ∀ g ∈ gs, g.def ≠ .LinkerDefined)
     {i : Nat} {g : Global (σ := σ)} (at_ : gs'[i]? = some g) (made : g.def = .LinkerDefined) :
     bounds = true ∧ Three (spell g.name) ∨ may (spell g.name) := by
   have here : At look shards' gs' (spell g.name) = some g := at_join ((s.tabled _ _).mpr ⟨g,at_,rfl⟩) at_
@@ -390,8 +408,8 @@ theorem Settled.linker {may bounds xs} {shards shards' : NameIndex (σ := σ)} {
 
 omit [Calls σ] in
 /-- So the reference refuses to take such a name as zero, if it refuses that for the names in `may`. -/
-theorem Settled.reserved {may bounds xs} {shards shards' : NameIndex (σ := σ)} {gs gs' : List (Global (σ := σ))}
-    (s : Settled look spell may bounds xs shards gs shards' gs') (inputs : ∀ g ∈ gs, g.def ≠ .LinkerDefined)
+theorem Settled.reserved {may must bounds xs} {shards shards' : NameIndex (σ := σ)} {gs gs' : List (Global (σ := σ))}
+    (s : Settled look spell may must bounds xs shards gs shards' gs') (inputs : ∀ g ∈ gs, g.def ≠ .LinkerDefined)
     (own : ∀ n, may n → LinkReserved.ordinary n = false) {i : Nat} {g : Global (σ := σ)} (at_ : gs'[i]? = some g)
     (made : g.def = .LinkerDefined) : LinkReserved.ordinary (spell g.name) = false := by
   rcases s.linker inputs at_ made with ⟨-,three⟩ | m
