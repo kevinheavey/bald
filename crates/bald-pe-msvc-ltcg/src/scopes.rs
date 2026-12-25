@@ -4,6 +4,7 @@
 use anyhow::{Context, Result, ensure};
 use bald_codeview_types::{FIRST, cstring_end, record_iter, u16_at, u32_at};
 use bald_coff::CoffObject;
+use bald_coff_types::Symbol;
 use bald_pdb_model::TypeImport;
 use rustc_hash::FxHashMap;
 
@@ -123,6 +124,21 @@ pub(super) fn header(obj: &CoffObject<'_>, i: usize) -> Option<std::ops::Range<u
         .then_some(i..i + 1)
 }
 
+/// The section of the function that C2 copied as `copy`, for callers that give
+/// it constants: `walk$s$0` is a copy of `walk`, whose source file C2 does say.
+/// C2 writes the copies behind the original, before the next file's functions,
+/// so of static functions with the same name it is the nearest one.
+fn original(obj: &CoffObject<'_>, copy: &Symbol) -> Option<usize> {
+    let name = obj.symbol_name(copy);
+    let digits = name.iter().rev().take_while(|byte| byte.is_ascii_digit()).count();
+    let name = name[..name.len() - digits].strip_suffix(b"$s$").filter(|_| digits != 0)?;
+    (obj.symbols.iter())
+        .filter(|symbol| symbol.section_number > 0 && symbol.section_number < copy.section_number)
+        .filter(|symbol| symbol.storage_class == copy.storage_class && obj.symbol_name(symbol) == name)
+        .map(|symbol| symbol.section_number as usize)
+        .max()
+}
+
 // Full generation includes C2's fallback for /Gy-. Module headers in
 // the generated COFF are in input order, independent of the IPDB's sort.
 pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8]) -> Result<Vec<Vec<usize>>> {
@@ -155,7 +171,12 @@ pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8]) -> Result<Vec<V
             let symbol = obj.symbols.get(first.symbol.index()).context("invalid C2 debug relocation")?;
             let target = usize::try_from(symbol.section_number)?;
             ensure!(target != 0 && target <= obj.sections.len(), "invalid C2 debug owner");
-            let index = u32_at(sections, 4 * target)? as usize;
+            let mut index = u32_at(sections, 4 * target)? as usize;
+            if index == 0
+                && let Some(original) = original(obj, symbol)
+            {
+                index = u32_at(sections, 4 * original)? as usize;
+            }
             ensure!(
                 index != 0 && index <= units.len(),
                 "C2 does not say which object `{}` is from (section {target}, storage class {})",
