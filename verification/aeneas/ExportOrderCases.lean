@@ -70,4 +70,9 @@ def SortedPositions : Option (List Nat) := value (bucket_order .alone (Array.mak
 /-- The SysV hash is only there if a table needs it. -/
 def NameHashes : Option (Nat × Nat) := value (name_hash (Array.make 2#usize [97#u8,0#u8]).to_slice true) fun h => (h.elf.val,h.gnu.val)
 
+/-- The names `ab` and `b` in one string, and where each of them starts. -/
+def JoinedNames : Option (List Nat × List Nat) :=
+  value (suffixes.compact_ordered (.from [97#u8,98#u8,0#u8,98#u8,0#u8] (by simp; scalar_tac)) (Array.make 2#usize [0#u32,3#u32]).to_slice
+    (Array.make 2#usize [0#u8,1#u8]).to_slice) fun r => (r.1.val.map UScalar.val,r.2.val.map fun o => UScalar.val (ty := .U32) o)
+
 end ExportOrderCases
