@@ -166,7 +166,7 @@ structure Computed (τ : Type) [bald_layout_bin_merge_dedup.Foreign τ] (s : Sec
       Rests q.stands (q.kept sh) (max 1 p.alignment) (fragment (data p.block.id) (scan p.block.id) k f) out ∧
       q.bases sh % max 1 p.alignment = 0 ∧
       (∃ o, s.outputs[fr.output.val]? = some o ∧ q.bases sh + q.tops sh ≤ o.size.val ∧ max 1 p.alignment ∣ max 1 o.align.val ∧
-        Shown t.job.parts p o.flags.val ∧ o.sh_type.val ≠ 8) ∧
+        Shown t.job.parts p o.flags.val ∧ o.sh_type.val ≠ 8 ∧ Lodges o p) ∧
       ∃ r ∈ s.pools fr.output.val, r.1 ≤ q.bases sh ∧ q.bases sh + q.tops sh ≤ r.1 + r.2
 
 theorem CutUp.length {p : Part} {fr : Fragments} {data st hash2} (h : CutUp p fr data st hash2) {k : Nat} {f : FragStage}

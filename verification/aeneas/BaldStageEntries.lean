@@ -35,7 +35,7 @@ def Shown (ps : List Part) (p : Part) (flags : Nat) : Prop :=
 /-- One entry has room in its output section, in a range for merged entries. -/
 structure MergeRoom (s : Sections) (ps : List Part) (p : Part) (fr : Fragments) (f : Row) : Prop where
   inside : ∃ o, s.outputs[fr.output.val]? = some o ∧ f.out_off.val + f.len.val ≤ o.size.val ∧
-    max 1 p.alignment ∣ max 1 o.align.val ∧ Shown ps p o.flags.val ∧ o.sh_type.val ≠ 8
+    max 1 p.alignment ∣ max 1 o.align.val ∧ Shown ps p o.flags.val ∧ o.sh_type.val ≠ 8 ∧ Lodges o p
   aligned : f.out_off.val % max 1 p.alignment = 0
   pooled : ∃ r ∈ s.pools fr.output.val, r.1 ≤ f.out_off.val ∧ f.out_off.val + f.len.val ≤ r.1 + r.2
 
@@ -1448,12 +1448,16 @@ private theorem planned_entries (sited : Sited t) (tables : MergeTables s m t) (
     simpa [rowSpan] using spot
   · intro q mq cut
     obtain ⟨_,e,p,fr,f,x⟩ := h.piece joined place mq cut
-    obtain ⟨⟨o,here,inside,align,access_,kind⟩,aligned,_⟩ := tables.rooms p x.real fr x.table f x.row
+    obtain ⟨⟨o,here,inside,align,access_,kind,on,own⟩,aligned,_⟩ := tables.rooms p x.real fr x.table f x.row
     have pos : 0 < max 1 p.alignment := by omega
     have div : max 1 q.alignment ∣ max 1 p.alignment := by
       rw [x.alignment,Nat.max_eq_right (Nat.gcd_pos_of_pos_left _ pos)]
       exact Nat.gcd_dvd_left ..
-    refine ⟨o,?_,?_,?_,Nat.dvd_trans div align,fun _ => ⟨?_,?_⟩⟩
+    refine ⟨⟨o,?_,?_,?_,Nat.dvd_trans div align,fun _ => ⟨?_,?_⟩⟩,fun o' here' => ?_⟩
+    rotate_right
+    · rw [h.place_piece joined place x,here] at here'
+      cases here'
+      exact ⟨on,own.trans (by rw [x.flags])⟩
     · rw [h.place_piece joined place x]; exact here
     · rw [h.place_piece joined place x,x.size]; exact inside
     · rw [h.place_piece joined place x]

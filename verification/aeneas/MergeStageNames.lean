@@ -26,7 +26,8 @@ structure Names (s : Sections) {shards : Std.Usize} {K : Type} (osec : List Outp
   /-- `place_name_ends` -/
   laid : ∀ i < osec.length, Laid (regions i).val (first i) (bases i).val shards.val (size i)
   /-- The size and the range that `place_name` returns are those of the layout. Later contents only make the section larger. -/
-  output : ∀ i o, osec[i]? = some o → ∃ out, s.outputs[o.val]? = some out ∧ size i ≤ out.size.val ∧ (∃ k, max 1 out.align.val = 2^k) ∧ out.sh_type.val ≠ 8
+  output : ∀ i o, osec[i]? = some o → ∃ out, s.outputs[o.val]? = some out ∧ size i ≤ out.size.val ∧ (∃ k, max 1 out.align.val = 2^k) ∧ out.sh_type.val ≠ 8 ∧
+    out.flags.val.testBit 1 = true ∧ LinkObjects.isTls out.flags.val = false
   range : ∀ i o, osec[i]? = some o → ∃ r ∈ s.pools o.val, r.1 ≤ first i ∧ size i ≤ r.1 + r.2
 
 /-- `names_ends` and `place_names_ends` give the layout of every name. What `Names` asks for besides is what the shards keep,
@@ -44,7 +45,8 @@ theorem names_of_placed {s : Sections} {shards : Std.Usize} {K : Type} {kept : N
     ∃ (regions : Nat → Array Region shards) (bases : Nat → Array Std.U64 shards) (first size : Nat → Nat),
       (∀ i o, osec[i]? = some o → ∃ before after, old[o.val]? = some before ∧ new[o.val]? = some after ∧ after.size.val = size i ∧
         (first i = before.size.val ∨ first i = 0) ∧ OfShards all i (regions i) ∧ tables[i]? = some (bases i)) ∧
-      ((∀ i o, osec[i]? = some o → ∃ out, s.outputs[o.val]? = some out ∧ size i ≤ out.size.val ∧ (∃ k, max 1 out.align.val = 2^k) ∧ out.sh_type.val ≠ 8) →
+      ((∀ i o, osec[i]? = some o → ∃ out, s.outputs[o.val]? = some out ∧ size i ≤ out.size.val ∧ (∃ k, max 1 out.align.val = 2^k) ∧ out.sh_type.val ≠ 8 ∧
+          out.flags.val.testBit 1 = true ∧ LinkObjects.isTls out.flags.val = false) →
         (∀ i o, osec[i]? = some o → ∃ r ∈ s.pools o.val, r.1 ≤ first i ∧ size i ≤ r.1 + r.2) → Names s osec kept regions bases first size) := by
   classical
   have each (i : Nat) : ∃ (regions : Array Region shards) (bases : Array Std.U64 shards) (first size : Nat), ∀ o, osec[i]? = some o →
@@ -146,6 +148,14 @@ def noPool : Pool := ⟨Empty,fun _ _ => False,fun _ => [],fun _ => 0,fun _ => 0
 
 variable {τ : Type} [bald_layout_bin_merge_dedup.Foreign τ]
 
+/-- Bald and the reference merge no thread-local data. -/
+theorem unthreaded {p : Part} (h : Sharing.eligible p = true) : LinkObjects.isTls p.flags = false := by
+  unfold Sharing.eligible at h
+  have none_ : p.flags &&& 0x480 = 0 := by simp only [Bool.and_eq_true,beq_iff_eq] at h; tauto
+  have low : (p.flags &&& 0x480) &&& 0x400 = p.flags &&& 0x400 := by rw [Nat.and_assoc]; congr 1
+  rw [none_] at low
+  simp only [LinkObjects.isTls,← low]; rfl
+
 /-- The field `rests`, from the results of `finish_merge_dedup` and the rows of each table. -/
 theorem rests_of_names {s : Sections} {m : Match} {t : Target} {K : Type} {stands : K → Bytes → Prop} (distinct : Distinct stands)
     {shards : Std.Usize} {osec : List OutputSectionId} {kept : Nat → Nat → List (Owned K)} {regions : Nat → Array Region shards}
@@ -161,7 +171,7 @@ theorem rests_of_names {s : Sections} {m : Match} {t : Target} {K : Type} {stand
         Rests q.stands (q.kept sh) (max 1 p.alignment) (fragment (data p.block.id) (scan p.block.id) k f) out ∧
         q.bases sh % max 1 p.alignment = 0 ∧
         (∃ o, s.outputs[fr.output.val]? = some o ∧ q.bases sh + q.tops sh ≤ o.size.val ∧ max 1 p.alignment ∣ max 1 o.align.val ∧
-          Shown t.job.parts p o.flags.val ∧ o.sh_type.val ≠ 8) ∧
+          Shown t.job.parts p o.flags.val ∧ o.sh_type.val ≠ 8 ∧ Lodges o p) ∧
         ∃ r ∈ s.pools fr.output.val, r.1 ≤ q.bases sh ∧ q.bases sh + q.tops sh ≤ r.1 + r.2 := by
   classical
   let mine (i : Nat) (lt : i < osec.length) : Pool :=
@@ -187,14 +197,14 @@ theorem rests_of_names {s : Sections} {m : Match} {t : Target} {K : Type} {stand
     small region rests some_ pow (n.pow i lt r (List.mem_of_getElem? region)) le'
   rw [is_base] at is'
   cases is'
-  obtain ⟨out',oo',fits,wide,bits⟩ := n.output i o io
+  obtain ⟨out',oo',fits,wide,bits,on,other⟩ := n.output i o io
   rw [oo] at oo'
   cases oo'
   obtain ⟨range,mr,lo,hi⟩ := n.range i o io
   rw [← eq]
   dsimp only
   rw [is i o io]
-  refine ⟨sh,place,by rw [same,row_]; omega,rests,even,⟨out,oo,Nat.le_trans upto fits,?_,shown,bits⟩,range,mr,Nat.le_trans lo from_,Nat.le_trans upto hi⟩
+  refine ⟨sh,place,by rw [same,row_]; omega,rests,even,⟨out,oo,Nat.le_trans upto fits,?_,shown,bits,on,other.trans (unthreaded (cut p mp fr has).plain).symm⟩,range,mr,Nat.le_trans lo from_,Nat.le_trans upto hi⟩
   exact power_divides pow wide le
 
 #print axioms names_of_placed

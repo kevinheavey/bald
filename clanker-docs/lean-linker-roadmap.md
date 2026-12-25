@@ -474,8 +474,11 @@ given. Stream 85 should prove the first three:
 - `Split`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value`, and an image without data to
   `Cursor::empty` ([EmptyData](../verification/aeneas/EmptyData.lean)), and keeps the results. `.bss` is the first zero-filled section, and
   no option gives a section an address.
-- `Kept`: an output section with a part of the image is loaded, takes memory and is among those that the address stage ordered. With this,
-  [EdgeParts](../verification/aeneas/EdgeParts.lean) derives from stages 83 and 84 that each part lies in its output section (`Sits`, `Rests`).
+- `Sits` and `Rests` follow from stages 83 and 84 for a program without thread-local data ([EdgeParts](../verification/aeneas/EdgeParts.lean)).
+  Its `spots` also gives the fields `aligned`, `carried` and `apart` of `Addressed`. Both use `Fits.memory`: the output section of
+  a part takes memory, and is thread-local only if the part is. Stage 83 still assumes this of Bald's binners (`BinDelivers.Kept.lodges`),
+  and stage 84 of the section of a merged name (`Names.output`). Bald and LLD refuse a link that mixes thread-local data with other data in
+  one output section, and GNU ld takes it. Nobody has checked yet whether the reference refuses it too. If not, `ArrangeClaim.complete` is false. Stream 83.
 - The values for the ELF header, which only names such as `__ehdr_start` need.
 
 [A test](../crates/bald/tests/elf_default_layouts/edges_like_the_proof_assumes.rs) computes `Usual`, `Stocked`, and `Split` for static,

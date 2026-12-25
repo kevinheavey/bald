@@ -72,12 +72,17 @@ inductive Spot (s : Sections) (m : Match) (b : Binding σ) (i : Input) (es : Lis
 /-- The permissions of an output section, as in a program header. -/
 def access (flags : Nat) : Nat := 4 + (if flags &&& 4 == 4 then 1 else 0) + (if flags &&& 1 == 1 then 2 else 0)
 
+/-- The output section takes memory, and is thread-local if the part is. -/
+def Lodges (o : bald_layout_merge_types.OutputSection) (p : Part) : Prop := o.flags.val.testBit 1 = true ∧ isTls o.flags.val = isTls p.flags
+
 /-- The part fits in its output section. -/
 structure Fits (s : Sections) (g : Plan) (all : List Part) (p : Part) : Prop where
   inside : ∃ o, s.outputs[(g.place p.block.id).1]? = some o ∧ (g.place p.block.id).2 + p.size ≤ o.size.val ∧
     (g.place p.block.id).2 % max 1 p.alignment = 0 ∧ max 1 p.alignment ∣ max 1 o.align.val ∧
     (0 < p.size → partPermissions (Named.joined all g.joined p) = access o.flags.val ∧
       (p.zeroFill = true ↔ o.sh_type.val = 8))
+  /-- Even an empty part makes its output section take memory, and Bald refuses to mix thread-local data with other data. -/
+  memory : ∀ o, s.outputs[(g.place p.block.id).1]? = some o → Lodges o p
 
 /-- The bytes do not overlap. -/
 def Clear (x : Nat × Nat) (n : Nat) (y : Nat × Nat) (k : Nat) : Prop :=

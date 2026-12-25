@@ -110,6 +110,8 @@ structure Kept (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : B
   added : ∀ p, Copied s m t p → (∀ a ∈ all, Loaded a → meant a ≠ p) → ∃ o, s.outputs[out p.block.id]? = some o ∧
     Granted t (fun q => out q.block.id = out p.block.id) o.flags.val ∧ (o.sh_type.val = 8 → p.zeroFill = true) ∧
       (p.zeroFill = true → o.sh_type.val ≠ 8 → Named.mixed p.name = true)
+  /-- Bald adds the flags of the inputs, and refuses thread-local data next to other data. -/
+  lodges : ∀ p, Copied s m t p → ∀ o, s.outputs[out p.block.id]? = some o → BaldStage.Lodges o p
   /-- Merged parts and COMMON symbols meet the others as in GNU ld. -/
   others : ∀ p ∈ t.job.parts, ∀ q ∈ t.job.parts, ((∀ a ∈ all, Loaded a → meant a ≠ p) ∨ ∀ a ∈ all, Loaded a → meant a ≠ q) →
     (out q.block.id = out p.block.id ↔ Named.together p q = true)
@@ -195,7 +197,7 @@ theorem rows_of_delivered (D : Delivered d sizes s m b t out last all meant mine
       obtain ⟨empty,mixes⟩ := BinRows.zeros D.laid means ma sec
       have room := (D.room _ o at_).1
       have here : a ∈ mine (out (meant a).block.id) := made.sorted.mem_iff.mpr (List.mem_filter.mpr ⟨ma,by simp⟩)
-      refine ⟨o,at_,room,aligned at_,?_,fun mt live => D.lanes _ mt c live o at_,fun h _ => empty (kind.mp h),fun z h => mixes z fun h' => h (kind.mpr h')⟩
+      refine ⟨o,at_,room,aligned at_,?_,fun mt live => D.lanes _ mt c live o at_,fun h _ => empty (kind.mp h),fun z h => mixes z fun h' => h (kind.mpr h'),D.lodges _ c o at_⟩
       rcases made.usual a here with usual | same
       · refine .inl fun p mp near live i low => ⟨fun yes => ?_,?_⟩
         · rcases (flags i low).mp yes with yes | ⟨q,mq,_,⟨c',mc,lc,eq,at'⟩,yes⟩
@@ -217,7 +219,7 @@ theorem rows_of_delivered (D : Delivered d sizes s m b t out last all meant mine
           · exact usual p mp near live i low yes
       · exact .inr same
     · obtain ⟨o,at_,granted,zero,mixed⟩ := D.added p c fun a ma la eq => stored ⟨a,ma,la,eq⟩
-      exact ⟨o,at_,(D.room _ o at_).1,aligned at_,granted,fun mt live => D.lanes _ mt c live o at_,fun h _ => zero h,mixed⟩
+      exact ⟨o,at_,(D.room _ o at_).1,aligned at_,granted,fun mt live => D.lanes _ mt c live o at_,fun h _ => zero h,mixed,D.lodges _ c o at_⟩
   meets := D.toKept.meets
   tables := D.tables
   generated := D.generated

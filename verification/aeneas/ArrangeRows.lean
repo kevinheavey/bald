@@ -115,7 +115,8 @@ structure Rows (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : B
     (RunPacking.pack 0 ((items (out p.block.id)).map Prod.snd)).2 ≤ o.size.val ∧ (∀ x ∈ items (out p.block.id), x.2.align ∣ max 1 o.align.val) ∧
     Granted t (fun q => out q.block.id = out p.block.id) o.flags.val ∧
     (p ∈ t.tls → 0 < p.size → Shown t.job.parts p o.flags.val ∧ isTls o.flags.val = true) ∧
-    (o.sh_type.val = 8 → 0 < p.size → p.zeroFill = true) ∧ (p.zeroFill = true → o.sh_type.val ≠ 8 → Named.mixed p.name = true)
+    (o.sh_type.val = 8 → 0 < p.size → p.zeroFill = true) ∧ (p.zeroFill = true → o.sh_type.val ≠ 8 → Named.mixed p.name = true) ∧
+    Lodges o p
   /-- Inputs meet in an output section as in GNU ld. -/
   meets : ∀ p ∈ t.job.parts, ∀ q ∈ t.job.parts, out q.block.id = out p.block.id ↔ Named.together p q = true
   /-- The tables hold these places. -/
@@ -199,9 +200,9 @@ theorem binned_of_rows (R : Rows d sizes s m b t out items) :
     routines := fun n mn => ?_ }
   · obtain ⟨e,me,holder,start,size⟩ := R.pools k r mr
     exact List.mem_map.mpr ⟨e,me,by unfold slot; rw [holder,start,size]⟩
-  · obtain ⟨o,at_,room,align,granted,tls,zero,mixes⟩ := R.sections_ p c
+  · obtain ⟨o,at_,room,align,granted,tls,zero,mixes,lodges⟩ := R.sections_ p c
     obtain ⟨aligned,inside⟩ := slotted_fits (R.pos _) (here c)
-    refine ⟨o,at_,Nat.le_trans inside room,aligned,align _ (R.inputs p c),fun live => ?_,zero,mixes,fun mp live => (tls mp live).2⟩
+    refine ⟨o,at_,Nat.le_trans inside room,aligned,align _ (R.inputs p c),fun live => ?_,zero,mixes,fun mp live => (tls mp live).2,lodges⟩
     rcases List.mem_append.mp c.1 with mp | mp
     · exact shown_of_granted granted mp rfl live fun q mq => R.meets p mp q mq
     · exact (tls mp live).1

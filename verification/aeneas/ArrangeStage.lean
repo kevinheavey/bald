@@ -35,6 +35,7 @@ structure Suits (s : Sections) (t : Target) (p : Part) (x : Nat × Nat) (o : bal
   zero : o.sh_type.val = 8 → 0 < p.size → p.zeroFill = true
   mixes : p.zeroFill = true → o.sh_type.val ≠ 8 → Named.mixed p.name = true
   lane : p ∈ t.tls → 0 < p.size → isTls o.flags.val = true
+  lodges : Lodges o p
 
 /-- One part lies before the other in an output section. -/
 def Before (seat : Nat → Nat × Nat) (p q : Part) : Prop :=
@@ -379,7 +380,11 @@ theorem arranged_of_binned (B : Binned d sizes s m b t seat row) (scanned : Scan
   · obtain ⟨x,mx,mq⟩ := any mq
     have h := put mx mq plain
     obtain ⟨o,here,suits⟩ := B.suits _ h.copied
-    refine ⟨o,by rw [h.place]; exact here,by rw [h.place,h.size]; exact suits.inside,?_,?_,fun live => ?_⟩
+    refine ⟨⟨o,by rw [h.place]; exact here,by rw [h.place,h.size]; exact suits.inside,?_,?_,fun live => ?_⟩,fun o' here' => ?_⟩
+    rotate_right
+    · rw [h.place,here] at here'
+      cases here'
+      exact ⟨suits.lodges.1,suits.lodges.2.trans (by rw [h.shape.flags,stored_flags])⟩
     · rw [h.place,h.shape.alignment,stored_align]; exact suits.aligned
     · rw [h.shape.alignment,stored_align]; exact suits.align
     rw [h.size] at live
