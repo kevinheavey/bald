@@ -41,9 +41,9 @@ structure Addressed (x : Inputs) (l : Layout) (c : Case) (common : Nat × Nat �
     q ∈ l.kept ∧ l.omits q.1 q.2 i = false ∧ (i+1 = (origin_ c q).size → l.omits q.1 q.2 (i+1) = false)
   /-- Without a dynamic section, `_DYNAMIC` has no address here and zero there. -/
   names : ∀ n, l.names (ascii n) = (c.places.edge[n]?).filter fun a => !(n == "_DYNAMIC" && a == 0)
-  merges : ∀ q, common q = none → (x.at_ q).merges = Case.mergeable (origin_ c q)
+  merges : ∀ q, common q = none → (∃ s a, entryAt c q s = some a) → (x.at_ q).merges = Case.mergeable (origin_ c q)
   /-- The address of an indirect function is that of a PLT entry, if the detailed description has one. -/
-  stub : ∀ k g n off f, c.plan.kind k = 10 → c.place k = .inside g n off → c.home (g,n) off = some f → StubAt x l c f c.places.spot[((g,n),off)]?
+  stub : ∀ file i g n off f, file < c.link.source.files.size → i < c.link.source.files[file]!.symbols.size → let k := c.link.key file i; c.plan.kind k = 10 → c.place k = .inside g n off → c.home (g,n) off = some f → StubAt x l c f c.places.spot[((g,n),off)]?
 
 theorem Addressed.address {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {n : String} {a : Nat} (at_ : c.places.edge[n]? = some a) :
     (l.names (ascii n)).getD 0 = a := by
@@ -53,6 +53,25 @@ theorem Addressed.address {common : Nat × Nat → Option Name} (ad : Addressed 
   · rename_i no
     simp only [Bool.not_eq_true',Bool.not_eq_false,Bool.and_eq_true,beq_iff_eq] at no
     exact no.2.symm
+
+theorem home_entry {q : Nat × Nat} {b : Nat} (at_ : c.places.base[q]? = some b) : ∃ s a, entryAt c q s = some a := by
+  refine ⟨0,?_⟩
+  unfold entryAt Case.home
+  rw [at_]
+  cases c.places.spot[(q,0)]? with
+  | none => exact ⟨_,rfl⟩
+  | some a => exact ⟨a,rfl⟩
+
+theorem equal_entry {q : Nat × Nat} {d : SystemLink.Contribution} {i a j b : Nat} {z : Bool} (ok : (c.equal q d i a || z && c.equal q d j b) = true) :
+    ∃ s a, entryAt c q s = some a := by
+  have one : ∀ {i a}, c.equal q d i a = true → ∃ s a, entryAt c q s = some a := by
+    intro i a ok
+    unfold Case.equal at ok
+    simp only [Bool.and_eq_true,beq_iff_eq] at ok
+    exact ⟨_,_,ok.1.2⟩
+  rcases Bool.or_eq_true_iff.mp ok with ok | ok
+  · exact one ok
+  · exact one (Bool.and_eq_true_iff.mp ok).2
 
 theorem entryStart_le (d : SystemLink.Contribution) (i : Nat) : Case.entryStart d i ≤ i := by
   unfold Case.entryStart
@@ -92,7 +111,7 @@ theorem stands_address (h : Fixed c first last) {common : Nat × Nat → Option 
     simp only [h.free,direct,Bool.false_eq_true,ite_false] at ok
     split at ok
     · rename_i merges
-      have parted : (x.at_ (g,n)).merges = true := by rw [ad.merges _ own]; exact merges
+      have parted : (x.at_ (g,n)).merges = true := by rw [ad.merges _ own (equal_entry ok)]; exact merges
       -- The end of the section counts for its last entry.
       have both : ∀ i b, (c.equal (g,n) (origin_ c (g,n)) i b || i == (origin_ c (g,n)).size && decide (0 < i) && decide (0 < b) &&
           c.equal (g,n) (origin_ c (g,n)) (i-1) (b-1)) = true → l.place g n i = b := by
@@ -135,8 +154,8 @@ theorem stands_address (h : Fixed c first last) {common : Nat × Nat → Option 
         rw [there]
         exact ⟨by omega,by omega⟩
     · rename_i merges
-      have flat : (x.at_ (g,n)).merges = false := by rw [ad.merges _ own]; simpa using merges
       obtain ⟨base,at_,e⟩ := Option.map_eq_some_iff.mp (beq_iff_eq.mp ok)
+      have flat : (x.at_ (g,n)).merges = false := by rw [ad.merges _ own (home_entry at_)]; simpa using merges
       have : spot x (.inside g n off) kind addend = (.inside g n off,addend) := by
         unfold spot
         dsimp only
@@ -188,7 +207,7 @@ theorem stands_has (h : Fixed c first last) {common : Nat × Nat → Option Name
     cases meets with
     | inside own =>
       rw [own] at this
-      have whole : (x.at_ (g,n)).merges = false := by rw [ad.merges _ own]; exact flat
+      have whole : (x.at_ (g,n)).merges = false := by rw [ad.merges _ own (home_entry at_)]; exact flat
       unfold spot
       dsimp only
       rw [ite_eq_right (by rw [whole]; simp)]
@@ -214,7 +233,7 @@ theorem stands_has (h : Fixed c first last) {common : Nat × Nat → Option Name
         cases meets with
         | common own => rw [(ad.storage _ _ own).1] at merges; cases merges
         | inside own =>
-          have parted : (x.at_ (g,n)).merges = true := by rw [ad.merges _ own]; exact merges
+          have parted : (x.at_ (g,n)).merges = true := by rw [ad.merges _ own (equal_entry ok)]; exact merges
           have both : ∀ i b, (c.equal (g,n) (origin_ c (g,n)) i b || i == (origin_ c (g,n)).size && decide (0 < i) && decide (0 < b) &&
               c.equal (g,n) (origin_ c (g,n)) (i-1) (b-1)) = true → (g,n) ∈ l.kept ∧ l.omits g n i = false := by
             intro i b ok
@@ -371,6 +390,7 @@ theorem slots_quiet (ok : c.slots = true) {i a : Nat} (mi : (i,a) ∈ c.present)
 /-- What the two descriptions have to agree on for one relocation. This is about the inputs only: `t`, `kind` and `size` are what the short description finds. -/
 structure Refer (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) (file : Nat) (d : SystemLink.Contribution) (r : SystemLink.Reloc) (width : Nat)
     (t : Target) (kind size : Nat) : Prop where
+  inside : file < c.link.source.files.size ∧ r.symbol < c.link.source.files[file]!.symbols.size
   meets : Meets x c common (c.link.key file r.symbol) (c.place (c.link.key file r.symbol)) t
   sort_ : c.plan.kind (c.link.key file r.symbol) = kind
   function : kind = 10 → ∃ g n off, c.place (c.link.key file r.symbol) = .inside g n off ∧ Case.mergeable (origin_ c (g,n)) = false
@@ -378,7 +398,7 @@ structure Refer (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) (f
   /-- Compilers call functions that can be missing or indirect with the relocation for calls. -/
   called : r.code ∈ [2,13,15,24] → kind = 10 ∨ c.place (c.link.key file r.symbol) = .missing → calling d r = false
   /-- Only an address or a distance can use the symbol of a mergeable section to choose an entry, and in code such a reference uses a name. -/
-  slot : r.code ∉ [1,2,10,11,12,13,14,15,24] → ∀ n, spot x t kind n = (t,n)
+  slot : r.code ∉ [1,2,10,11,12,13,14,15,24,25] → ∀ n, spot x t kind n = (t,n)
   named : r.code ∈ [2,13,15,24] → d.code = true → ∀ n, spot x t kind n = (t,n)
   positive : (∀ n, spot x t kind n = (t,n)) ∨ 0 ≤ r.addend
 
@@ -428,7 +448,7 @@ theorem agrees (h : Fixed c first last) {common : Nat × Nat → Option Name} (a
       exact ⟨this.1,by have := this.2; omega⟩
   indirect := fun ten => by
     obtain ⟨g,n,off,place,flat⟩ := f.function ten
-    refine ⟨g,n,off,place,fun a home => ⟨?_,ad.stub _ g n off a (f.sort_.trans ten) place home⟩,fun code => f.called code (.inl ten)⟩
+    refine ⟨g,n,off,place,fun a home => ⟨?_,ad.stub _ _ g n off a f.inside.1 f.inside.2 (f.sort_.trans ten) place home⟩,fun code => f.called code (.inl ten)⟩
     have := f.meets
     rw [place] at this
     obtain ⟨b,at_,rfl⟩ := Option.map_eq_some_iff.mp home
@@ -577,7 +597,8 @@ structure Lowered (x : Inputs) (l : Layout) (c : Case) (base file : Nat) (d : Sy
   general : r.code = 19 → (3 ≤ r.offset && c.has (base+r.offset-3) (beforeOf d r 3) && c.file.still (base+r.offset) 4) = false ∧
     ∀ f callee, (gdForm (beforeOf d r 4) (afterOf d r)).or (gdForm (beforeOf d r 3) (afterOf d r)) = some (f,callee) → (valueOf c base r f).isSome = true
   module : r.code = 20 → (3 ≤ r.offset && c.has (base+r.offset-3) (beforeOf d r 3) && c.file.still (base+r.offset) 4) = false
-  descriptor : r.code ∈ [34,45] → (∀ n ∈ [3,4], c.has (base+r.offset-n) (beforeOf d r n) = false ∧ c.has (base+r.offset-n) ((beforeOf d r n).set (n-2) 0x8b) = false) ∧
+  descriptor : r.code ∈ [34,45] → (∀ n, r.code = 34 ∧ n = 3 ∨ r.code = 45 ∧ n = 4 → n ≤ r.offset →
+      c.has (base+r.offset-n) (beforeOf d r n) = false ∧ c.has (base+r.offset-n) ((beforeOf d r n).set (n-2) 0x8b) = false) ∧
     (c.label (c.link.key file r.symbol) = Case.moduleBase → ∀ n, from_ = some n → l.address x t = n)
   marker : r.code = 35 → c.has (base+r.offset) [0xff,0x10] = false
 
@@ -585,12 +606,12 @@ structure Lowered (x : Inputs) (l : Layout) (c : Case) (base file : Nat) (d : Sy
 theorem known_all (h : Fixed c first last) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {origin : Nat → (Nat × Nat) ⊕ Name}
     (p : Placed x l c origin) (pages : c.pages = true) (heads : c.headers = true) (slots : c.slots = true)
     (plain : ∀ q ∈ l.kept, (x.at_ q).writes = true → (x.at_ q).merges = false ∧ (x.at_ q).frames = false)
-    {i base : Nat} (mi : (i,base) ∈ c.present) (closed : (c.data i).writes = false → c.writable base (c.data i).size = false) {from_ : Option Nat} {gap : Nat}
-    (inputs : ∀ n < (c.data i).relocs.size, ∃ t kind size, let r := (c.data i).relocs[n]!
+    {i base : Nat} (mi : (i,base) ∈ c.present) (closed : ∀ r ∈ (c.data i).relocs, r.code ∈ [9,35,41,42,43] → c.writable base (c.data i).size = false) {from_ : Option Nat} {gap : Nat}
+    (inputs : ∀ n < (c.data i).relocs.size, Case.follows (c.data i) n = false → ∃ t kind size, let r := (c.data i).relocs[n]!
       Written x c common c.program.atoms[i]!.file (c.data i) r t kind size ∧ Lowered x l c base c.program.atoms[i]!.file (c.data i) from_ r t) :
     KnownAll x l c base c.program.atoms[i]!.file (c.data i) from_ gap := by
-  intro n lt
-  obtain ⟨t,kind,size,w,low⟩ := inputs n lt
+  intro n lt free
+  obtain ⟨t,kind,size,w,low⟩ := inputs n lt free
   have mr : (c.data i).relocs[n]! ∈ (c.data i).relocs := by rw [getElem!_pos _ n lt]; exact Array.getElem_mem lt
   have quiet : ∀ s, slotAt c base c.program.atoms[i]!.file (c.data i) (c.data i).relocs[n]! = some s → l.Quiet x s := fun s => p.quiet slots plain mi mr
   obtain ⟨width,widths,refer⟩ := w.refer
@@ -602,7 +623,7 @@ theorem known_all (h : Fixed c first last) {common : Nat × Nat → Option Name}
     · refine .inl ((w.code ?_).2 ?_) <;> simp only [List.mem_cons,List.not_mem_nil,or_false] at which ⊢ <;> omega
     · exact .inr which
   · intro which
-    exact h.closed (closed (w.code which).1)
+    exact h.closed (closed _ mr which)
   · intro thread
     obtain ⟨spots,ten,operand,_⟩ := w.thread thread
     exact thread_agrees h ad refer pages heads quiet spots ten operand

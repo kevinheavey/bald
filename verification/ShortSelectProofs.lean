@@ -14,7 +14,7 @@ no linker puts in its output (SHF_EXCLUDE). -/
 structure SameObject (o : Object) (f : ObjectFile) : Prop where
   count : f.symbols.size = o.symbols.size
   /-- The first row of a symbol table is empty. -/
-  first : ∀ s, o.symbols[0]? = some s → s.bind = 0 ∧ s.same = none
+  first : ∀ s, o.symbols[0]? = some s → s.bind = 0 ∧ s.same = none ∧ s.place = 0
   machine : f.machine = .x86
   symbols : ∀ (i : Nat) (s : Symbol), o.symbols[i]? = some s → i ≠ 0 → let y := f.symbols[i]!
     letters y.name = s.name ∧ y.binding = s.bind ∧ y.kind = s.kind ∧ s.same = none ∧
@@ -25,6 +25,11 @@ structure SameObject (o : Object) (f : ObjectFile) : Prop where
   groups : o.groups = f.comdats.map fun g => (letters g.signature,g.members)
   plain : ∀ (i : Nat), i < f.symbols.size → f.symbols[i]!.name.splitOn "@" = [f.symbols[i]!.name]
   stays : ∀ (i : Nat), i < f.symbols.size → f.symbols[i]!.binding ≠ 0 → ∀ n, f.symbols[i]!.location = .inside n → f.sections[n]!.flags &&& 0x80000000 = 0
+  /-- The selection doesn't look at the rest: the values of symbols, and the sections with their relocations. -/
+  values : ∀ (i : Nat) (s : Symbol), o.symbols[i]? = some s → i ≠ 0 → f.symbols[i]!.value = s.value ∧ f.symbols[i]!.size = s.size
+  sections : f.sections.size = o.sections.size ∧ ∀ (n : Nat) (s : Section), o.sections[n]? = some s → SameSection o.bytes n s f.sections[n]!
+  relocs : ∀ (n : Nat) (s : Section), o.sections[n]? = some s → s.loaded = true →
+    o.relocs[n]! = f.sections[n]!.relocs.toList.map fun r => ⟨s.source r.offset,r.code,r.symbol,r.addend⟩
 
 theorem letters_eq {s t : String} : letters s = letters t ↔ s = t := ⟨SystemLink.letters_injective,fun h => h ▸ rfl⟩
 
@@ -472,12 +477,52 @@ theorem Like.push (h : Like x es) {o : Object} {f : ObjectFile} {lost : HashSet 
           exact List.mem_map.mpr ⟨c,hc,letters_eq.mp (eq_of_beq name)⟩
         · exact .inl old
 
+theorem Like.objects (like : Like x es) : (es.filterMap Entered.object?).length = es.length := by
+  have only : ∀ e ∈ es, (Entered.object? e).isSome = true := fun e he => by
+    obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem he
+    obtain ⟨f,l,at_,_⟩ := like.each i (by have := like.size; omega)
+    rw [List.getElem?_eq_getElem lt] at at_
+    rw [Option.some.inj at_]; rfl
+  clear like
+  induction es with
+  | nil => rfl
+  | cons e es ih =>
+    obtain ⟨v,hv⟩ := Option.isSome_iff_exists.mp (only e List.mem_cons_self)
+    rw [List.filterMap_cons_some hv,List.length_cons,List.length_cons,ih fun e he => only e (List.mem_cons_of_mem _ he)]
+
+/-- Without libraries, the files have the numbers in which they came. -/
+def Numbered (c : Choosing) : Prop := ∀ i f, c.order[i+1]? = some (.object f) → f = i
+
+theorem load_numbered {c c' : Choosing} {base : Summary Claim} {needs : List Demand} {es : List Entered} (past : c.History base needs es) (size : c.files.size = es.length)
+    (h : Numbered c) {f : ObjectFile} {always : Bool} {s : Summary Claim} (ok : c.load (.object f always s) = .ok c') : Numbered c' := by
+  unfold Choosing.load at ok
+  dsimp only at ok
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+  cases ok
+  intro i g at_
+  simp only [Choosing.split,Choosing.release] at at_
+  rw [Array.getElem?_push] at at_
+  split at at_
+  · rename_i e
+    cases at_
+    have := past.length
+    omega
+  · exact h i g at_
+
 /-- Where both are after the same steps. -/
-def Stands (base : Summary Claim) (needs : List Demand) (x : Inputs) (c : Choosing) : Prop := ∃ es, Like x es ∧ c.History base needs es
+def Stands (base : Summary Claim) (needs : List Demand) (x : Inputs) (c : Choosing) : Prop := ∃ es, Like x es ∧ c.History base needs es ∧ Numbered c
 
 theorem load_stands {c c' : Choosing} (h : Stands base needs x c) {m : Candidate} {d : SystemLink.Candidate} (fits : Fits m d)
     (ok : c.load d = .ok c') : Stands base needs (x.push m.1) c' := by
-  obtain ⟨es,like,past⟩ := h
+  obtain ⟨es,like,past,numbered⟩ := h
+  have count : c.files.size = es.length := by
+    have := congrArg List.length past.files
+    rw [Array.length_toList,List.length_map] at this
+    rw [this]
+    exact like.objects
   obtain ⟨f,rfl,same⟩ := fits.shape
   obtain ⟨e,enters,next,_⟩ := Choosing.load_history (supplied := {}) past (show (SystemLink.Candidate.object f m.2 (f.summary {})).Honest {} from rfl) ok
   cases e with
@@ -486,7 +531,7 @@ theorem load_stands {c c' : Choosing} (h : Stands base needs x c) {m : Candidate
     cases (show f = g from enters)
     obtain ⟨ran,gone⟩ := next.groups es f tidy lost [] rfl
     cases (tidy_x86 same.machine).symm.trans ran
-    exact ⟨_,like.push same gone,next⟩
+    exact ⟨_,like.push same gone,next,load_numbered past count numbered ok⟩
 
 /-! ## The search -/
 
@@ -502,18 +547,18 @@ theorem pass_stands (q : Asked asked base needs) {ds rest : List SystemLink.Cand
     intro ms x h pools
     cases pools with
     | cons fits more =>
-      obtain ⟨es,like,past⟩ := h
+      obtain ⟨es,like,past,numbered⟩ := h
       unfold pass
       rw [ite_eq_left ((wanted_iff like q past fits).mpr wants)]
-      exact ih (load_stands ⟨es,like,past⟩ fits loaded) more
+      exact ih (load_stands ⟨es,like,past,numbered⟩ fits loaded) more
   | skip wants _ ih =>
     intro ms x h pools
     cases pools with
     | cons fits more =>
-      obtain ⟨es,like,past⟩ := h
+      obtain ⟨es,like,past,numbered⟩ := h
       unfold pass
       rw [ite_eq_right (fun e => by rw [(wanted_iff like q past fits).mp e] at wants; cases wants)]
-      obtain ⟨a,b⟩ := ih ⟨es,like,past⟩ more
+      obtain ⟨a,b⟩ := ih ⟨es,like,past,numbered⟩ more
       exact ⟨a,.cons fits b⟩
 
 theorem pass_shorter (x : Inputs) : ∀ ms : Pool, (pass asked x ms).2.length ≤ ms.length
@@ -712,8 +757,8 @@ theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {as
     {gs : List Group} {inputs : List SystemLink.Input} (same : Choosing.Pairs SameInput gs inputs)
     {out : SystemLink.Resolved × Option SystemLink.Scripted.Source} (ok : SystemLink.Resolved.run r inputs = .ok out) :
     let x := select #[] asked gs
-    ∃ c es, c.History r.base r.needs es ∧ out = r.finish (r.collect c) ∧ Like x es ∧
-      c.files.size = x.size ∧ ∀ i < x.size, SameObject x[i]! c.files[i]! := by
+    ∃ c es, c.History r.base r.needs es ∧ Numbered c ∧ out = r.finish (r.collect c) ∧ Like x es ∧
+      c.files.size = x.size ∧ (∀ i < x.size, SameObject x[i]! c.files[i]!) ∧ c.multiple = r.multiple := by
   simp only [SystemLink.Resolved.run,SystemLink.Request.choose,bind_ok,pure,Except.pure,Except.ok.injEq] at ok
   obtain ⟨_,⟨b,start,t,needed,c,ran,rfl⟩,rfl⟩ := ok
   obtain ⟨past,_,_⟩ := SystemLink.Request.begin_history start
@@ -729,7 +774,13 @@ theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {as
     induction same with
     | nil => exact .nil
     | cons a _ ih => exact .cons a.pools ih
-  obtain ⟨es,like,done⟩ := select_stands (x := #[]) q all ⟨[],⟨rfl,fun i lt => absurd lt (Nat.not_lt_zero i)⟩,past⟩ ran
+  have first : ∀ {c : Choosing}, c.History r.base r.needs [] → Numbered c := by
+    intro c past i f at_
+    have one := past.length
+    have two := (Array.getElem?_eq_some_iff.mp at_).1
+    simp only [List.length_nil] at one
+    omega
+  obtain ⟨es,like,done,numbered⟩ := select_stands (x := #[]) q all ⟨[],⟨rfl,fun i lt => absurd lt (Nat.not_lt_zero i)⟩,past,first past⟩ ran
   have files : c.files.size = (select #[] asked gs).size ∧ ∀ i < (select #[] asked gs).size, SameObject (select #[] asked gs)[i]! c.files[i]! := by
     have all : ∀ {es : List Entered} {x : Inputs}, Like x es → (es.filterMap Entered.object?).length = x.size ∧
         ∀ i < x.size, ∃ f, ((es.filterMap Entered.object?).map (·.2.1))[i]? = some f ∧ SameObject x[i]! f := fun {es x} h => by
@@ -763,6 +814,20 @@ theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {as
     have here : c.files[i]! = f := by rw [getElem!_def,at_]
     rw [here]
     exact same
-  exact ⟨c.arrange,es,Choosing.arrange_history done,rfl,like,by rw [c.arrange_same.2.1]; exact files⟩
+  have numbered' : Numbered c.arrange := by
+    intro i f at_
+    unfold Choosing.arrange at at_
+    split at at_
+    · exact numbered i f at_
+    · simp only [Array.getElem?_map,Option.map_eq_some_iff] at at_
+      obtain ⟨y,at_,e⟩ := at_
+      split at e
+      · cases e
+      · subst e; exact numbered i f at_
+  exact ⟨c.arrange,es,Choosing.arrange_history done,numbered',rfl,like,by rw [c.arrange_same.2.1]; exact files.1,by rw [c.arrange_same.2.1]; exact files.2,by
+    obtain ⟨_,chosen,_⟩ := SystemLink.Request.choose_chooses (q := r) (inputs := inputs) (c := c.arrange) (by
+      simp only [SystemLink.Request.choose,bind_ok,pure,Except.pure]
+      exact ⟨_,start,_,needed,_,ran,rfl⟩)
+    exact chosen.settings.1⟩
 
 end Short
