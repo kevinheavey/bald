@@ -183,9 +183,6 @@ The first version asked for more, and Bald, GNU ld and LLD all broke it:
   ([stream 115](lean-linker-roadmap.md)). `Asks` leaves out links that select all three kinds (`Overtaken`). Whether to
   follow GNU ld in both is deferred until after the main proof. On 2026-12-24, 30 of about 8,700 random links with many such names
   loaded different members in the reference, Bald and GNU ld, and all 30 were of this kind.
-* **By mistake, `Asks` also leaves out links whose last input is an archive that the link needs.** Its last condition
-  should hold for the members of the archive, but asks the same of every other list of members.
-  [Stream 88](claim-stages.md#do-the-assumptions-hold-together) repairs that.
 * Nested groups are left out (`Flat`). Bald joins a group to the one around it, both
   on the command line and in a library script.
 * Sections of one [output section](../verification/LinkReferenceNamed.lean), such as
