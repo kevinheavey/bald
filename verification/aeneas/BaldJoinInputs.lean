@@ -84,14 +84,14 @@ theorem Selects.world {d : Demand} {t : Target} {own} (plain : d.request.options
     grind
 
 theorem script {files args d} (asks : Asks files args d) : d.request.options.script = none := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,plain,_⟩ := asks
+  obtain ⟨_,_,_,_,_,_,_,_,_,plain,_⟩ := asks
   exact plain
 
 /-- Every program that the reference selects has a target for each field. -/
 theorem Selects.scanned {files args d t} (asks : Asks files args d) (h : Selects d t) : Scanned t := by
   have plain := script asks
   have unread : Targets.Unread d.request d.reading := by
-    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,facts⟩ := asks
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,facts⟩ := asks
     exact fun ms i ps xs members ok => (facts ms i ps xs members ok).2.2.1
   cases h with
   | ordinary on found =>

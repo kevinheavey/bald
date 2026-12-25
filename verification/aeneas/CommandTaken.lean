@@ -185,34 +185,43 @@ theorem strip (n : String) (a : Str) :
   cases (lit n).val.isPrefixOf a.val <;> rfl
 
 /-- The words that `listed` reads itself. -/
-def own_words : List String := ["-z","-m","-O0","-O1","-O2","-O3","-plugin","--dll"]
+def own_words : List String := ["-z","-m","-plugin","--dll"]
 
 /-- `word` gives such a word to `choose`. -/
 def early (a : Str) : Bool :=
-  a ≠ lit "-" && ([45#u8] : List Std.U8).isPrefixOf a.val && own_words.all (fun n => a ≠ lit n) && (after "-plugin-opt=" a).isNone
+  a ≠ lit "-" && ([45#u8] : List Std.U8).isPrefixOf a.val && own_words.all (fun n => a ≠ lit n) && (after "-plugin-opt=" a).isNone && (after "-O" a).isNone
 
 theorem lits : str "-" = lit "-" ∧ str "-z" = lit "-z" ∧ str "-m" = lit "-m" ∧ str "--dll" = lit "--dll" ∧
     str "-plugin" = lit "-plugin" ∧ str "-plugin-opt=" = lit "-plugin-opt=" := by
   refine ⟨?_,?_,?_,?_,?_,?_⟩ <;> exact str_lit (by decide +kernel)
 
-/-- `level` without the monad. -/
-def graded (a : Str) : Option Std.U8 :=
-  if a = lit "-O0" then some 0#u8 else if a = lit "-O1" then some 1#u8 else if a = lit "-O2" then some 2#u8 else if a = lit "-O3" then some 3#u8 else none
+/-- Another word has no level. -/
+theorem level_none {a : Str} (h : after "-O" a = none) : level a = ok none := by
+  simp [level,toStr_str,str_lit (w := "-O") (by decide +kernel),strip,h,core.option.Try.branch,core.option.FromResidual.from_residual]
 
-theorem level_eq (a : Str) : level a = ok (graded a) := by
-  have w0 : str "-O0" = lit "-O0" := str_lit (by decide +kernel)
-  have w1 : str "-O1" = lit "-O1" := str_lit (by decide +kernel)
-  have w2 : str "-O2" = lit "-O2" := str_lit (by decide +kernel)
-  have w3 : str "-O3" = lit "-O3" := str_lit (by decide +kernel)
-  simp only [level,graded,core.str.traits.PartialEqStr.eq,toStr_str,w0,w1,w2,w3,bind_ok,decide_eq_true_eq]
-  split <;> [rfl; (split <;> [rfl; (split <;> [rfl; (split <;> rfl)])])]
+/-- The level of `-O`, where 3 is the highest. -/
+theorem level_eq {a v : Str} {x : String} {n : Nat} (h : after "-O" a = some v) (t : Text v x) (read : numeral x = .ok n) :
+    ∃ g : Std.U8, level a = ok (some g) ∧ g.val = min n 3 := by
+  obtain ⟨u,made,rfl⟩ := CommandNumbers.number_ok t read
+  simp only [level,toStr_str,str_lit (w := "-O") (by decide +kernel),strip,h,core.option.Try.branch,made,bind_ok]
+  split
+  · exact ⟨_,rfl,rfl⟩
+  · exact ⟨_,rfl,rfl⟩
+  · exact ⟨_,rfl,rfl⟩
+  · rename_i z o t
+    refine ⟨_,rfl,?_⟩
+    have z : u.val ≠ 0 := fun e => z (UScalar.eq_of_val_eq e)
+    have o : u.val ≠ 1 := fun e => o (UScalar.eq_of_val_eq e)
+    have t : u.val ≠ 2 := fun e => t (UScalar.eq_of_val_eq e)
+    change 3 = min u.val 3
+    omega
 
 theorem early_facts {a : Str} (r : early a = true) : a ≠ lit "-" ∧ ([45#u8] : List Std.U8).isPrefixOf a.val = true ∧
-    a ≠ lit "-z" ∧ a ≠ lit "-m" ∧ graded a = none ∧ a ≠ lit "-plugin" ∧ after "-plugin-opt=" a = none ∧ a ≠ lit "--dll" := by
+    a ≠ lit "-z" ∧ a ≠ lit "-m" ∧ level a = ok none ∧ a ≠ lit "-plugin" ∧ after "-plugin-opt=" a = none ∧ a ≠ lit "--dll" := by
   simp only [early,own_words,List.all_cons,List.all_nil,Bool.and_eq_true,decide_eq_true_eq,Bool.and_true,
     Option.isNone_iff_eq_none] at r
-  obtain ⟨⟨⟨r1,r2⟩,r3,r4,o0,o1,o2,o3,r5,r7⟩,r6⟩ := r
-  exact ⟨r1,r2,r3,r4,by simp [graded,o0,o1,o2,o3],r5,r6,r7⟩
+  obtain ⟨⟨⟨⟨r1,r2⟩,r3,r4,r5,r7⟩,r6⟩,o⟩ := r
+  exact ⟨r1,r2,r3,r4,level_none o,r5,r6,r7⟩
 
 /-- `listed` gives such a word to `plain`. -/
 def reaches (a : Str) : Bool := early a && (quiet a && calm a)
@@ -234,7 +243,7 @@ theorem word_alone {a : Str} {next : Option Str} {b : Bald σ} (r : reaches a = 
   obtain ⟨r,q,q'⟩ := reaches_facts r
   obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := early_facts r
   simp [reading,packed,listed,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.1,lits.2.2.2.2.1,
-    lits.2.2.2.2.2,dash,level_eq,strip,r1,r2,r3,r4,r5,r6,r7,r8,
+    lits.2.2.2.2.2,dash,strip,r1,r2,r3,r4,r5,r6,r7,r8,
     choose_none q,ask_none q',plain_took h]
   cases next <;> simp
 
@@ -242,7 +251,7 @@ theorem word_value {a x : Str} {b : Bald σ} (r : reaches a = true) {b'} (h : To
   obtain ⟨r,q,q'⟩ := reaches_facts r
   obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := early_facts r
   simp [reading,packed,listed,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.1,lits.2.2.2.2.1,
-    lits.2.2.2.2.2,dash,level_eq,strip,r1,r2,r3,r4,r5,r6,r7,r8,
+    lits.2.2.2.2.2,dash,strip,r1,r2,r3,r4,r5,r6,r7,r8,
     choose_none q,ask_none q',plain_took (o := some x) (o' := none) h]
 
 theorem starts_text (n : String) (a : Str) :
@@ -312,20 +321,6 @@ theorem word_keyword {x : Str} {b : Bald σ} {link} (made : bald_args_z_words.se
     Bool.false_eq_true,↓reduceIte,bind_ok,made]
   rfl
 
-theorem word_level {w : String} (h : w ∈ levels) {next : Option Str} {b : Bald σ} :
-    ∃ n m, reading (lit w) next b = ok (packed 1#usize
-      {b with macho := {b.macho with optimize := n}, optimization := {b.optimization with args := {b.optimization.args with merge_sections := m}}}) := by
-  simp only [levels,List.mem_cons,List.not_mem_nil,or_false] at h
-  have facts : lit w ≠ lit "-" ∧ ([45#u8] : List Std.U8).isPrefixOf (lit w).val = true ∧ lit w ≠ lit "-z" ∧
-      lit w ≠ lit "-m" ∧ (graded (lit w)).isSome = true := by
-    rcases h with rfl | rfl | rfl | rfl <;> decide +kernel
-  obtain ⟨r1,r2,r3,r4,r5⟩ := facts
-  obtain ⟨n,r5⟩ := Option.isSome_iff_exists.mp r5
-  refine ⟨n,n != 0#u8,?_⟩
-  simp only [reading,listed,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,dash,level_eq,r1,r2,r3,r4,r5,
-    decide_false,Bool.false_eq_true,↓reduceIte,bind_ok]
-  rfl
-
 /-- What `choose` does with a known value. -/
 theorem word_choice {a : Str} {next : Option Str} {b : Bald σ} (r : early a = true) {n : Std.Usize} {input common layout link}
     (made : choose a next b.input b.common b.layout b.link = ok (n,input,common,layout,link)) (pos : n > 0#usize) :
@@ -333,7 +328,7 @@ theorem word_choice {a : Str} {next : Option Str} {b : Bald σ} (r : early a = t
   obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := early_facts r
   have some_ : ¬n.val = 0 := by scalar_tac
   simp [reading,packed,listed,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.1,lits.2.2.2.2.1,
-    lits.2.2.2.2.2,dash,level_eq,strip,r1,r2,r3,r4,r5,r6,r7,r8,made,some_]
+    lits.2.2.2.2.2,dash,strip,r1,r2,r3,r4,r5,r6,r7,r8,made,some_]
 
 /-- The same for what `ask` does. -/
 theorem word_ask {a : Str} {next : Option Str} {b : Bald σ} (r : early a = true) (q : quiet a = true) {n : Std.Usize} {input common layout link dynamic optimization}
@@ -342,7 +337,7 @@ theorem word_ask {a : Str} {next : Option Str} {b : Bald σ} (r : early a = true
   obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := early_facts r
   have some_ : ¬n.val = 0 := by scalar_tac
   simp [reading,packed,listed,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.1,lits.2.2.2.2.1,
-    lits.2.2.2.2.2,dash,level_eq,strip,r1,r2,r3,r4,r5,r6,r7,r8,choose_none q,made,some_]
+    lits.2.2.2.2.2,dash,strip,r1,r2,r3,r4,r5,r6,r7,r8,choose_none q,made,some_]
 
 /-- The link options differ only in the plugins, and each list has at most one more. -/
 def Plugged (l l' : bald_args_state.ElfLinkState) : Prop :=
@@ -351,6 +346,17 @@ def Plugged (l l' : bald_args_state.ElfLinkState) : Prop :=
     l'.args.plugins.val.length ≤ l.args.plugins.val.length + 1 ∧
     l'.args.plugin_opts.val.length ≤ l.args.plugin_opts.val.length + 1
 
+theorem set_plugin (w : String) (b : Bald σ) (room : b.link.args.plugins.val.length + 1 ≤ U32.max) :
+    ∃ l, bald_args_state.ElfLinkState.set_plugin b.link w false = ok l ∧ Plugged b.link l := by
+  unfold bald_args_state.ElfLinkState.set_plugin
+  simp only [Bool.false_eq_true,↓reduceIte,core.option.Option.replace,bind_ok]
+  cases b.link.args.plugin with
+  | none => exact ⟨_,rfl,rfl,Nat.le_succ _,Nat.le_succ _⟩
+  | some old =>
+    obtain ⟨v,pushed,val⟩ := push_ok b.link.args.plugins (old,b.link.args.plugin_opts) (by omega)
+    exact ⟨_,after_ok (x := (b.link.args.plugin_opts,alloc.vec.Vec.new String))
+      (by simp [core.mem.take,alloc.vec.Vec.Insts.CoreDefaultDefault.default]) (after_ok pushed rfl),rfl,by simp [val],by simp⟩
+
 theorem word_plugin {x : Str} {w : String} (t : Text x w) {b : Bald σ} {s : State} (h : Carries s b)
     (room : b.link.args.plugins.val.length + 1 ≤ U32.max) :
     ∃ l, reading (lit "-plugin") (some x) b = ok (packed 2#usize {b with link := l}) ∧ Plugged b.link l := by
@@ -358,18 +364,10 @@ theorem word_plugin {x : Str} {w : String} (t : Text x w) {b : Bald σ} {s : Sta
   have r2 : ([45#u8] : List Std.U8).isPrefixOf (lit "-plugin").val = true := by decide +kernel
   have r3 : lit "-plugin" ≠ lit "-z" := by decide +kernel
   have r4 : lit "-plugin" ≠ lit "-m" := by decide +kernel
-  have r5 : graded (lit "-plugin") = none := by decide +kernel
-  obtain ⟨l,made,same⟩ : ∃ l, bald_args_state.ElfLinkState.set_plugin b.link w false = ok l ∧ Plugged b.link l := by
-    unfold bald_args_state.ElfLinkState.set_plugin
-    simp only [Bool.false_eq_true,↓reduceIte,core.option.Option.replace,bind_ok]
-    cases b.link.args.plugin with
-    | none => exact ⟨_,rfl,rfl,Nat.le_succ _,Nat.le_succ _⟩
-    | some old =>
-      obtain ⟨v,pushed,val⟩ := push_ok b.link.args.plugins (old,b.link.args.plugin_opts) (by omega)
-      exact ⟨_,after_ok (x := (b.link.args.plugin_opts,alloc.vec.Vec.new String))
-        (by simp [core.mem.take,alloc.vec.Vec.Insts.CoreDefaultDefault.default]) (after_ok pushed rfl),rfl,by simp [val],by simp⟩
+  have r5 : level (lit "-plugin") = ok none := level_none (by decide +kernel)
+  obtain ⟨l,made,same⟩ := set_plugin w b room
   refine ⟨l,?_,same⟩
-  simp only [reading,listed,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.2.1,dash,level_eq,
+  simp only [reading,listed,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.2.1,dash,
     r1,r2,r3,r4,r5,decide_false,decide_true,Bool.false_eq_true,↓reduceIte,bind_ok,lld_none h,core.convert.IntoFrom.into,
     show alloc.string.String.Insts.CoreConvertFromShared0Str.from x = ok w from t,made]
   rfl
@@ -403,6 +401,22 @@ theorem split_text {a : Str} {w x : String} (small : w.toByteArray.size ≤ 64) 
   refine ⟨_,by rw [rest]; exact e,?_,text_of_bytes (by rw [rest]; exact er)⟩
   rw [after,ite_eq_left (List.isPrefixOf_iff_prefix.mpr ⟨r,e.symm⟩)]
 
+theorem word_level {a : Str} {x : String} {n : Nat} (text : Text a ("-O" ++ x)) (read : numeral x = .ok n) {next : Option Str} {b : Bald σ} :
+    ∃ g : Std.U8, g.val = min n 3 ∧ reading a next b = ok (packed 1#usize {b with
+      macho := {b.macho with optimize := g}, optimization := {b.optimization with args := {b.optimization.args with merge_sections := g != 0#u8}}}) := by
+  obtain ⟨v,bytes,is,tv⟩ := split_text (by decide +kernel) text
+  have no {n} (far : after "-O" (lit n) = none) : a ≠ lit n := by rintro rfl; rw [far] at is; cases is
+  have r1 : a ≠ lit "-" := no (by decide +kernel)
+  have r2 : ([45#u8] : List Std.U8).isPrefixOf a.val = true := by
+    rw [bytes,show (lit "-O").val = 45#u8 :: (lit "-O").val.tail by decide +kernel]; rfl
+  have r3 : a ≠ lit "-z" := no (by decide +kernel)
+  have r4 : a ≠ lit "-m" := no (by decide +kernel)
+  obtain ⟨g,r5,small⟩ := level_eq is tv read
+  refine ⟨g,small,?_⟩
+  simp only [reading,listed,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,dash,r1,r2,r3,r4,r5,
+    decide_false,Bool.false_eq_true,↓reduceIte,bind_ok]
+  rfl
+
 /-- Neither is the start of the other. -/
 def apart (n m : String) : Bool := !(lit n).val.isPrefixOf (lit m).val && !(lit m).val.isPrefixOf (lit n).val
 
@@ -418,7 +432,7 @@ theorem word_hint {a : Str} {w : String} (t : Text a ("-plugin-opt=" ++ w)) {nex
   obtain ⟨v,bytes,is,tv⟩ := split_text (by decide +kernel) t
   have start : (lit "-plugin-opt=").val = 45#u8 :: (lit "-plugin-opt=").val.tail ∧ (lit "-plugin").val.length = 7 ∧
       (lit "-plugin-opt=").val.length = 12 ∧ (lit "-").val.length = 1 ∧
-      ["-z","-m","-O0","-O1","-O2","-O3"].all (apart · "-plugin-opt=") = true := by decide +kernel
+      ["-z","-m","-O"].all (apart · "-plugin-opt=") = true := by decide +kernel
   obtain ⟨front,seven,twelve,one,far⟩ := start
   have size := congrArg List.length bytes
   rw [List.length_append,twelve] at size
@@ -430,13 +444,13 @@ theorem word_hint {a : Str} {w : String} (t : Text a ("-plugin-opt=" ++ w)) {nex
     rw [after,ite_eq_left (List.isPrefixOf_iff_prefix.mpr (List.prefix_refl _))] at this
     cases this
   simp only [List.all_cons,List.all_nil,Bool.and_eq_true,Bool.and_true] at far
-  obtain ⟨a1,a2,a0,a3,a4,a5⟩ := far
+  obtain ⟨a1,a2,a3⟩ := far
   have r2 : ([45#u8] : List Std.U8).isPrefixOf a.val = true := by rw [bytes,front]; rfl
-  have r5 : graded a = none := by simp [graded,no a0,no a3,no a4,no a5]
+  have r5 : level a = ok none := level_none (not_after a3 bytes)
   obtain ⟨z,pushed,val⟩ := push_ok b.link.args.plugin_opts w (by omega)
   refine ⟨{b.link with args := {b.link.args with plugin_opts := z}},?_,rfl,Nat.le_succ _,by simp [val]⟩
   simp only [reading,listed,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.2.1,lits.2.2.2.2.2,dash,
-    level_eq,strip,is,r1,r2,no a1,no a2,r5,r6,decide_false,Bool.false_eq_true,↓reduceIte,bind_ok,lld_none h,
+    strip,is,r1,r2,no a1,no a2,r5,r6,decide_false,Bool.false_eq_true,↓reduceIte,bind_ok,lld_none h,
     core.convert.IntoFrom.into,show alloc.string.String.Insts.CoreConvertFromShared0Str.from v = ok w from tv,pushed]
   rfl
 
@@ -494,21 +508,21 @@ theorem file_word {a : Str} {w : String} (t : Text a w) (f : isFile w = true) :
 /-- What the proofs below need to know about the name of a long option. -/
 def fits (w : String) : Bool := (w ++ "=").toByteArray.size ≤ 64 && (lit (w ++ "=")).val = (lit w).val ++ [61#u8] &&
   (lit w).val.all (· != 61#u8) && (lit w).val = 45#u8 :: (lit w).val.tail &&
-  (own_words ++ ["-plugin-opt=","-L","-l"]).all (apart · (w ++ "="))
+  own_words.all (fun n => !(lit (w ++ "=")).val.isPrefixOf (lit n).val) && ["-plugin-opt=","-L","-l","-O"].all (apart · (w ++ "="))
 
 /-- Bald splits an option and its value at the first `=`. -/
 theorem long_word {a : Str} {w x : String} (fit : fits w = true) (t : Text a (w ++ "=" ++ x)) :
     ∃ v, early a = true ∧ once a = some (lit w,v) ∧ Text v x ∧ a.val = (lit (w ++ "=")).val ++ v.val := by
   simp only [fits,Bool.and_eq_true,decide_eq_true_eq] at fit
-  obtain ⟨⟨⟨⟨small,equals⟩,clean⟩,s⟩,far⟩ := fit
+  obtain ⟨⟨⟨⟨⟨small,equals⟩,clean⟩,s⟩,own⟩,far⟩ := fit
   obtain ⟨v,e,_,tv⟩ := split_text small t
-  have no {n} (ap : apart n (w ++ "=") = true) : a ≠ lit n := by
+  have no {n} (ap : (!(lit (w ++ "=")).val.isPrefixOf (lit n).val) = true) : a ≠ lit n := by
     rintro rfl
-    have := not_after ap e
-    rw [after,ite_eq_left (List.isPrefixOf_iff_prefix.mpr (List.prefix_refl _))] at this
-    cases this
-  simp only [own_words,List.cons_append,List.nil_append,List.all_cons,List.all_nil,Bool.and_eq_true,Bool.and_true] at far
-  obtain ⟨a1,a2,a0,a3,a4,a5,a6,a7,a8,_,_⟩ := far
+    rw [List.isPrefixOf_iff_prefix.mpr ⟨_,e.symm⟩] at ap
+    cases ap
+  simp only [own_words,List.all_cons,List.all_nil,Bool.and_eq_true,Bool.and_true] at own far
+  obtain ⟨a1,a2,a3,a4⟩ := own
+  obtain ⟨a5,_,_,a6⟩ := far
   refine ⟨v,?_,?_,tv,e⟩
   · have one : a ≠ lit "-" := by
       rintro rfl
@@ -517,7 +531,7 @@ theorem long_word {a : Str} {w x : String} (fit : fits w = true) (t : Text a (w 
       simp only [List.length_append,List.length_cons,List.length_nil] at this
       omega
     have front : ([45#u8] : List Std.U8).isPrefixOf a.val = true := by rw [e,equals,s]; rfl
-    simp [early,own_words,one,no a1,no a2,no a0,no a3,no a4,no a5,no a6,no a7,not_after a8 e,front]
+    simp [early,own_words,one,no a1,no a2,no a3,no a4,not_after a5 e,not_after a6 e,front]
   · have cut := (once_eq a).2
     have before : ∀ c ∈ (lit w).val, (c != 61#u8) = true := List.all_eq_true.mp clean
     rw [CliText.partition,e,equals,List.append_assoc,ite_eq_left (by simp),List.takeWhile_append_of_pos before,
@@ -741,7 +755,7 @@ theorem listed_none {a : Str} {w : String} (t : Text a w) (first : early a = tru
     Value.Insts.CoreIterTraitsIteratorIteratorSharedArgStr ⟨next⟩
   obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := early_facts first
   simp [reading,packed,listed,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.1,lits.2.2.2.2.1,
-    lits.2.2.2.2.2,dash,level_eq,strip,r1,r2,r3,r4,r5,r6,r7,r8,
+    lits.2.2.2.2.2,dash,strip,r1,r2,r3,r4,r5,r6,r7,r8,
     choose_none q,ask_none q',plain,show (⟨false,false⟩ : bald_args_plain.Grammar) = gnu from rfl,quiet_]
 
 /-- A long name can start with this word, or another program knows it. -/
@@ -761,12 +775,121 @@ theorem longer_eq (a : Str) : bald_args_plain.letters.longer a = ok (completes a
   simp only [bald_args_plain.letters.longer,completes,foreign,completions,core.str.traits.PartialEqStr.eq,toStr_str,w1,w2,starts_back,bind_ok,
     List.any_cons,List.any_nil,Bool.or_false,ite_or]
 
+/-- The word without a value after `=`. -/
+def front (a : Str) : Str := match once a with
+  | some p => p.1
+  | none => a
+
+theorem name_eq (a : Str) : bald_args_plain.letters.name a = ok (front a) := by
+  unfold bald_args_plain.letters.name front
+  rw [(once_eq a).1]
+  rcases once a with _ | ⟨_,_⟩ <;> simp
+
+/-- `=` is a byte of its own, and of no other character. -/
+theorem equal_byte {c : Char} (h : c ≠ '=') : (61 : UInt8) ∉ String.utf8EncodeChar c := by
+  intro m
+  by_cases small : c.toNat ≤ 127
+  · have e : String.utf8EncodeChar c = [c.toNat.toUInt8] := by
+      have : c.val.toNat ≤ 127 := small
+      simp only [String.utf8EncodeChar,this,ite_true]
+      rfl
+    rw [e,List.mem_singleton] at m
+    have := congrArg UInt8.toNat m
+    simp at this
+    exact h (Char.toNat_inj.mp (by change c.toNat = 61; omega))
+  · have big : ¬ c.val.toNat ≤ 0x7f := small
+    simp only [String.utf8EncodeChar,big,ite_false] at m
+    split at m
+    · simp only [List.mem_cons,List.not_mem_nil,or_false] at m
+      rcases m with m | m <;> have := congrArg UInt8.toNat m <;> simp only [UInt8.toNat_ofNat'] at this <;> simp at this <;> omega
+    split at m <;> simp only [List.mem_cons,List.not_mem_nil,or_false] at m
+    · rcases m with m | m | m <;> have := congrArg UInt8.toNat m <;> simp only [UInt8.toNat_ofNat'] at this <;> simp at this <;> omega
+    · rcases m with m | m | m | m <;> have := congrArg UInt8.toNat m <;> simp only [UInt8.toNat_ofNat'] at this <;> simp at this <;> omega
+
+theorem no_equal {w : String} (h : '=' ∉ w.toList) : (61 : UInt8) ∉ w.toByteArray.data.toList := by
+  rw [← String.ofList_toList (s := w),CommandArchives.encoded_text,List.mem_flatMap]
+  rintro ⟨c,m,b⟩
+  exact equal_byte (fun e => h (e ▸ m)) b
+
+/-- Bald and the reference cut a word at the same place. -/
+theorem front_name {a : Str} {w : String} (t : Text a w) : Text (front a) (cut w).1 := by
+  have spec := (once_eq a).2
+  have back (x : Std.U8) : x.val.toUInt8 = 61 ↔ x = 61#u8 := ⟨fun e => byte (e.trans (by decide)),fun e => by rw [e]; decide⟩
+  cases e : cut w with
+  | mk n o =>
+    have clean : '=' ∉ n.toList := by
+      have : n.toList = w.toList.takeWhile (· != '=') := by
+        unfold cut at e
+        split at e <;> cases e <;> simp
+      rw [this]
+      intro m
+      simpa using List.all_eq_true.mp List.all_takeWhile _ m
+    cases o with
+    | none =>
+      obtain rfl : n = w := by
+        unfold cut at e
+        split at e
+        · rename_i no
+          cases e
+          have whole := List.takeWhile_append_dropWhile (p := (· != '=')) (l := w.toList)
+          rw [no,List.append_nil] at whole
+          rw [whole,String.ofList_toList]
+        · cases e
+      have none_ : (61#u8 : Std.U8) ∉ a.val := fun m => no_equal clean (by
+        have := List.mem_map_of_mem (f := fun b : Std.U8 => b.val.toUInt8) m
+        rw [← t.bytes] at this
+        exact this)
+      rw [CliText.partition,ite_eq_right none_] at spec
+      rw [front,Option.map_eq_none_iff.mp spec]
+      exact t
+    | some x =>
+      have whole := t.bytes
+      rw [of_cut e,String.toByteArray_append,String.toByteArray_append,ByteArray.data_append,ByteArray.data_append,
+        Array.toList_append,Array.toList_append,show "=".toByteArray.data.toList = [61] by decide +kernel,List.append_assoc] at whole
+      obtain ⟨l,r,is,el,er⟩ := List.map_eq_append_iff.mp whole.symm
+      obtain ⟨d,r',rfl,ed,_⟩ := List.map_eq_cons_iff.mp er
+      obtain rfl := (back d).mp ed
+      have before : ∀ c ∈ l, (c != 61#u8) = true := fun c m => by
+        simp only [bne_iff_ne,ne_eq]
+        rintro rfl
+        have := List.mem_map_of_mem (f := fun b : Std.U8 => b.val.toUInt8) m
+        rw [el] at this
+        exact no_equal clean this
+      rw [is,CliText.partition,ite_eq_left (by simp),List.takeWhile_append_of_pos before] at spec
+      cases found : once a with
+      | none => rw [found] at spec; cases spec
+      | some p =>
+        rw [found] at spec
+        have first := (Prod.mk.inj (Option.some.inj spec)).1
+        have first : p.1.val = l := by simpa using first
+        rw [front,found]
+        exact text_of_bytes (by rw [first]; exact el)
+
+/-- `completed` without the monad. -/
+def completed (a : Str) : Option String :=
+  if (lit "-e").val.isPrefixOf a.val then some "-e"
+  else if (lit "-u").val.isPrefixOf a.val then some "-u"
+  else if (lit "-o").val.isPrefixOf a.val then some "-o"
+  else if (lit "-h").val.isPrefixOf a.val then some "-h"
+  else if (lit "-f").val.isPrefixOf a.val then some "-f"
+  else if (lit "-A").val.isPrefixOf a.val then some "-A"
+  else if (lit "-b").val.isPrefixOf a.val then some "-b"
+  else if (lit "-G").val.isPrefixOf a.val then some "-G"
+  else none
+
+theorem completed_eq (a : Str) : bald_args_plain.letters.completed a = ok ((completed a).map lit) := by
+  have words : ∀ w ∈ opening, str w = lit w := fun n m => str_lit ((by decide +kernel : ∀ n ∈ opening, n.toByteArray.size ≤ 64) n m)
+  simp only [opening,List.forall_mem_cons] at words
+  obtain ⟨w1,w2,w3,w4,w5,w6,w7,w8,_⟩ := words
+  simp only [bald_args_plain.letters.completed,completed,toStr_str,w1,w2,w3,w4,w5,w6,w7,w8,starts_text,bind_ok,
+    apply_ite (Option.map lit),apply_ite ok,Option.map_some,Option.map_none]
+
 /-- `short` without the monad. -/
 def letter (a : Str) : Option String :=
   if a.val.length < 3 then none
   else if (lit "-L").val.isPrefixOf a.val then some "-L"
   else if (lit "-l").val.isPrefixOf a.val then
-    if ["-library","-lto-O","-large-address-aware"].any (fun n => (lit n).val.isPrefixOf a.val) then none else some "-l"
+    if ["-library","-library-path","-large-address-aware"].any (front a = lit ·) then none else some "-l"
   else if (lit "-m").val.isPrefixOf a.val then some "-m"
   else if (lit "-z").val.isPrefixOf a.val then some "-z"
   else if (lit "-y").val.isPrefixOf a.val then some "-y"
@@ -774,14 +897,9 @@ def letter (a : Str) : Option String :=
   else if (lit "-F").val.isPrefixOf a.val then some "-F"
   else if (lit "-R").val.isPrefixOf a.val then some "-R"
   else if (lit "-I").val.isPrefixOf a.val then some "-I"
-  else if completes a || (once a).isSome then none
-  else if (lit "-e").val.isPrefixOf a.val then some "-e"
-  else if (lit "-u").val.isPrefixOf a.val then some "-u"
-  else none
-
-theorem contains_eq (a : Str) : core.str.Str.contains core.str.pattern.PatternChar a '=' = ok (once a).isSome := by
-  have byte : core.str.pattern.character '=' = [61#u8] := by decide +kernel
-  simp only [core.str.Str.contains,byte,once,Option.isSome_map]
+  else match completed a with
+    | some w => if completes (front a) then none else some w
+    | none => none
 
 theorem length_eq (a : Str) : core.str.Str.len a = ok (Slice.len a) ∧ ((Slice.len a < 3#usize) ↔ a.val.length < 3) := by
   refine ⟨rfl,?_⟩
@@ -789,14 +907,16 @@ theorem length_eq (a : Str) : core.str.Str.len a = ok (Slice.len a) ∧ ((Slice.
   simp [Slice.len]
 
 theorem short_eq (a : Str) : bald_args_plain.letters.short a = ok ((letter a).map lit) := by
-  have words : ∀ w ∈ ["-L","-l","-library","-lto-O","-large-address-aware","-m","-z","-y","-P","-F","-R","-I","-e","-u"], str w = lit w :=
-    fun n m => str_lit ((by decide +kernel : ∀ n ∈ ["-L","-l","-library","-lto-O","-large-address-aware","-m","-z","-y","-P","-F","-R","-I","-e","-u"],
+  have words : ∀ w ∈ ["-L","-l","-library","-library-path","-large-address-aware","-m","-z","-y","-P","-F","-R","-I"], str w = lit w :=
+    fun n m => str_lit ((by decide +kernel : ∀ n ∈ ["-L","-l","-library","-library-path","-large-address-aware","-m","-z","-y","-P","-F","-R","-I"],
       n.toByteArray.size ≤ 64) n m)
   simp only [List.forall_mem_cons] at words
-  obtain ⟨w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12,w13,w14,_⟩ := words
-  simp only [bald_args_plain.letters.short,letter,(length_eq a).1,(length_eq a).2,toStr_str,w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12,w13,w14,starts_text,longer_eq,contains_eq,bind_ok,
+  obtain ⟨w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12,_⟩ := words
+  simp only [bald_args_plain.letters.short,letter,(length_eq a).1,(length_eq a).2,toStr_str,w1,w2,w3,w4,w5,w6,w7,w8,w9,w10,w11,w12,starts_text,
+    core.str.traits.PartialEqStr.eq,name_eq,completed_eq,longer_eq,bind_ok,
     List.any_cons,List.any_nil,Bool.or_false,ite_or,apply_ite (Option.map lit),apply_ite ok,Option.map_some,Option.map_none]
-  cases completes a <;> cases (once a).isSome <;> rfl
+  cases completed a <;> cases completes (front a) <;>
+    simp [core.option.Try.branch,core.option.FromResidual.from_residual]
 
 /-- `halves` without the monad. -/
 def split (a : Str) : Option (Str × Str) := match letter a with
@@ -862,6 +982,18 @@ theorem glued_plain {o v : Str} {b b' : Bald σ} {s : State} (h : Carries s b) (
   simp [gluing,glued,stuck,core.str.traits.PartialEqStr.eq,toStr_str,lits.2.1,lits.2.2.1,ne.1,ne.2,
     unknown far,lld_none h,no_asker calm_,attached_lit,known_,plain_took (o := some v) (o' := none) took]
 
+theorem glued_plugin {v : Str} {w : String} (t : Text v w) {b : Bald σ} {s : State} (h : Carries s b)
+    (room : b.link.args.plugins.val.length + 1 ≤ U32.max) :
+    ∃ l, gluing (lit "-plugin") v b = ok (stuck {b with link := l}) ∧ Plugged b.link l := by
+  obtain ⟨n1,n2,far,calm_,no⟩ : lit "-plugin" ≠ lit "-m" ∧ lit "-plugin" ≠ lit "-z" ∧
+      (!choices.any (lit "-plugin" = lit ·.1) && !bases.any (lit "-plugin" = lit ·)) = true ∧ (!askers.any (lit "-plugin" = lit ·)) = true ∧
+      (CommandTables.attached.any fun n => lit "-plugin" = lit n) = false := by decide +kernel
+  obtain ⟨l,made,same⟩ := set_plugin w b room
+  refine ⟨l,?_,same⟩
+  simp [gluing,glued,stuck,core.str.traits.PartialEqStr.eq,toStr_str,lits.2.1,lits.2.2.1,lits.2.2.2.2.1,n1,n2,
+    unknown far,lld_none h,no_asker calm_,attached_lit,no,core.convert.IntoFrom.into,
+    show alloc.string.String.Insts.CoreConvertFromShared0Str.from v = ok w from t,made]
+
 /-- For a word with its value, `word` does what `glued` does. -/
 def finished (r : Bool × bald_args_state.InputState × bald_args_state.CommonState × alloc.vec.Vec bald_args_state.SavedInputState ×
     bald_args_state.ElfLayoutState × bald_args_state.ElfLinkState × bald_args_state.ElfDynamicState × bald_args_macho.MachoArgs ×
@@ -911,7 +1043,8 @@ theorem no_double {a : Str} {w : String} (t : Text a w) (h : w ∉ doubles.map (
   (pick_text short_doubles t).trans (lookup_none h)
 
 /-- What the proofs need to know about a long name that has its value after `=`. -/
-def pairing (w : String) : Bool := fits w && ["-m","-z","-y","-P","-F","-R","-I"].all (apart · (w ++ "=")) && 3 ≤ (lit w).val.length
+def pairing (w : String) : Bool := fits w && ["-m","-z","-y","-P","-F","-R","-I"].all (apart · (w ++ "=")) &&
+  (opening.all (apart · (w ++ "=")) || completes (lit w)) && 3 ≤ (lit w).val.length
 
 /-- The name that Bald's tables have for this one. -/
 def tabled (w : String) : String := (doubles.lookup w).getD w
@@ -920,14 +1053,14 @@ theorem glue_long {a : Str} {w x : String} (fit : pairing w = true) (small : w.t
     (t : Text a (w ++ "=" ++ x)) {b : Bald σ} {s : State} (c : Carries s b) :
     (∀ next, reading a next b = ok (packed 0#usize b)) ∧ pick doubles a = none ∧ ∃ v, split a = some (lit (tabled w),v) ∧ Text v x := by
   simp only [pairing,Bool.and_eq_true,decide_eq_true_eq] at fit
-  obtain ⟨⟨fit,m⟩,long⟩ := fit
+  obtain ⟨⟨⟨fit,m⟩,opens⟩,long⟩ := fit
   simp only [List.all_cons,List.all_nil,Bool.and_true,Bool.and_eq_true] at m
   obtain ⟨m,kz,ky,kP,kF,kR,kI⟩ := m
   obtain ⟨v,first,cutting,tv,e⟩ := long_word fit t
   obtain ⟨f1,f2⟩ := equal_free w x
   refine ⟨fun _ => listed_none t first f1 c,no_double t f2,v,?_,tv⟩
-  simp only [fits,Bool.and_eq_true,own_words,List.cons_append,List.nil_append,List.all_cons,List.all_nil,Bool.and_true] at fit
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,kL,kl⟩ := fit
+  obtain ⟨_,kL,kl,_⟩ : apart "-plugin-opt=" (w ++ "=") = true ∧ apart "-L" (w ++ "=") = true ∧ apart "-l" (w ++ "=") = true ∧ apart "-O" (w ++ "=") = true := by
+    simpa [fits] using (Bool.and_eq_true_iff.mp fit).2
   have front {n : String} (ap : apart n (w ++ "=") = true) : (lit n).val.isPrefixOf a.val = false := by
     have := not_after ap e
     rw [after] at this
@@ -936,9 +1069,15 @@ theorem glue_long {a : Str} {w x : String} (fit : pairing w = true) (small : w.t
     · rename_i no
       exact Bool.eq_false_iff.mpr no
   have none_ : letter a = none := by
+    have named : CommandTaken.front a = lit w := by rw [CommandTaken.front,cutting]
     unfold letter
-    simp only [front m,front kz,front ky,front kP,front kF,front kR,front kI,front kL,front kl,cutting,Option.isSome_some,Bool.or_true,
-      Bool.false_eq_true,↓reduceIte,ite_self]
+    simp only [front m,front kz,front ky,front kP,front kF,front kR,front kI,front kL,front kl,named,Bool.false_eq_true,↓reduceIte]
+    rcases Bool.or_eq_true_iff.mp opens with opens | opens
+    · simp only [opening,List.all_cons,List.all_nil,Bool.and_true,Bool.and_eq_true] at opens
+      obtain ⟨o1,o2,o3,o4,o5,o6,o7,o8⟩ := opens
+      simp only [completed,front o1,front o2,front o3,front o4,front o5,front o6,front o7,front o8,Bool.false_eq_true,↓reduceIte,ite_self]
+    · simp only [opens,↓reduceIte]
+      cases completed a <;> simp
   unfold split
   rw [none_,cutting]
   simp only [Nat.not_lt.mpr long,↓reduceIte,pick_text short_doubles (text_lit small.1),tabled]
@@ -975,8 +1114,8 @@ theorem glue_short {a : Str} {w x : String} (m : w ∈ glueing) (some_ : x ≠ "
     (∀ next, reading a next b = ok (packed 0#usize b)) ∧ pick doubles a = none ∧ ∃ v, split a = some (lit (tabled w),v) ∧ Text v x := by
   have names_ : ∀ w ∈ glueing, w.toByteArray.size ≤ 64 ∧ (tabled w).toByteArray.size ≤ 64 := by decide +kernel
   have small : ∀ w ∈ glueing, w.toByteArray.size ≤ 64 ∧ (lit w).val = 45#u8 :: (lit w).val.tail ∧ (lit w).val.length = 2 ∧
-      apart "-plugin-opt=" w = true := by decide +kernel
-  obtain ⟨small,s_,two,far⟩ := small w m
+      apart "-plugin-opt=" w = true ∧ apart "-O" w = true := by decide +kernel
+  obtain ⟨small,s_,two,far,far'⟩ := small w m
   obtain ⟨v,e,is,tv⟩ := split_text small t
   have full : 0 < v.val.length := by
     rw [List.length_pos_iff]
@@ -997,69 +1136,60 @@ theorem glue_short {a : Str} {w x : String} (m : w ∈ glueing) (some_ : x ≠ "
   have first : early a = true := by
     have front : ([45#u8] : List Std.U8).isPrefixOf a.val = true := by rw [e,s_]; rfl
     have all : ∀ n ∈ own_words, a ≠ lit n := fun n m => no ((by decide +kernel : ∀ n ∈ own_words, n ∈ tableWords) n m)
-    simpa [early,no (n := "-") (by decide +kernel),front,not_after far e] using all
+    simpa [early,no (n := "-") (by decide +kernel),front,not_after far e,not_after far' e] using all
   refine ⟨fun _ => listed_none t first f1 c,no_double t f2,v,?_,tv⟩
   suffices known_ : letter a = some w by rw [split,known_]; simp only [is,Option.map_some,named_double (names_ w m)]
-  have front (n : String) (small : n.toByteArray.size ≤ 64) : (lit n).val.isPrefixOf a.val = starts n (w ++ x) :=
-    front_text (text_lit small) t
   have own : (lit w).val.isPrefixOf a.val = true := List.isPrefixOf_iff_prefix.mpr ⟨_,e.symm⟩
-  have miss {n} (ap : apart n w = true) : (lit n).val.isPrefixOf a.val = false := by
+  have miss (n : String) (ap : apart n w = true) : (lit n).val.isPrefixOf a.val = false := by
     have := not_after ap e
     rw [after] at this
     split at this
     · cases this
     · rename_i no
       exact Bool.eq_false_iff.mpr no
-  have open_ : (w = "-e" ∨ w = "-u") → completes a = false ∧ once a = none := by
+  have named := front_name t
+  have open_ : w ∈ opening → completes (front a) = false := by
     intro which
-    have l2 : (foreign.contains (w ++ x) || completions.any (starts (w ++ x) ·) ||
-        (w ++ x).toByteArray.data.toList.contains 61) = false := by
-      rcases which with rfl | rfl <;> simpa using l2
-    simp only [Bool.or_eq_false_iff] at l2
-    obtain ⟨⟨m1,m2⟩,m3⟩ := l2
+    simp only [Bool.and_eq_false_iff,Bool.or_eq_false_iff,decide_eq_false_iff_not] at l2
+    obtain ⟨m1,m2⟩ := l2.resolve_left (not_not_intro which)
     have short1 : ∀ n ∈ foreign, n.toByteArray.size ≤ 64 := by decide +kernel
     have short2 : ∀ n ∈ completions, n.toByteArray.size ≤ 64 := by decide +kernel
-    constructor
-    · simp only [completes,Bool.or_eq_false_iff,List.any_eq_false,decide_eq_true_eq] at m2 ⊢
-      refine ⟨fun n row e => ?_,fun n row => by rw [front_text t (text_lit (short2 n row))]; exact m2 n row⟩
-      rw [text_lit_eq t (short1 n row) e] at m1
-      simp [row] at m1
-    · have cutting := (once_eq a).2
-      have none_ : (61#u8 : Std.U8) ∉ a.val := by
-        intro row
-        have := List.mem_map_of_mem (f := fun b : Std.U8 => b.val.toUInt8) row
-        rw [← t.bytes] at this
-        simp only [List.contains_eq_mem,decide_eq_false_iff_not] at m3
-        exact m3 this
-      rw [CliText.partition,ite_eq_right none_] at cutting
-      exact Option.map_eq_none_iff.mp cutting
+    simp only [completes,Bool.or_eq_false_iff,List.any_eq_false,decide_eq_true_eq] at m2 ⊢
+    refine ⟨fun n row e => ?_,fun n row => by rw [front_text named (text_lit (short2 n row))]; exact m2 n row⟩
+    rw [text_lit_eq named (short1 n row) e] at m1
+    exact m1 row
   simp only [glueing,letters,List.cons_append,List.nil_append,List.mem_cons,List.not_mem_nil,or_false] at m
   unfold letter
-  rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases m with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · simp only [size,own,↓reduceIte]
-  · have none_ : (["-library","-lto-O","-large-address-aware"].any fun n => (lit n).val.isPrefixOf a.val) = false := by
-      have short_ : ∀ n ∈ ["-library","-lto-O","-large-address-aware"], n.toByteArray.size ≤ 64 := by decide +kernel
-      rw [List.any_eq_false]
-      intro n row
-      rw [front n (short_ n row)]
-      have l1 : (["-library","-lto-O","-large-address-aware"].any fun n => starts n ("-l" ++ x)) = false := by simpa using l1
-      exact List.any_eq_false.mp l1 n row
-    simp only [size,miss (n := "-L") (by decide +kernel),own,none_,Bool.false_eq_true,↓reduceIte]
-  · obtain ⟨k1,k2⟩ := open_ (.inl rfl)
-    simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),
-      miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),miss (n := "-P") (by decide +kernel),
-      miss (n := "-F") (by decide +kernel),miss (n := "-R") (by decide +kernel),miss (n := "-I") (by decide +kernel),k1,k2,own,Option.isSome_none,Bool.or_self,Bool.false_eq_true,↓reduceIte]
-  · obtain ⟨k1,k2⟩ := open_ (.inr rfl)
-    simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),
-      miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),miss (n := "-P") (by decide +kernel),
-      miss (n := "-F") (by decide +kernel),miss (n := "-R") (by decide +kernel),miss (n := "-I") (by decide +kernel),
-      miss (n := "-e") (by decide +kernel),k1,k2,own,Option.isSome_none,Bool.or_self,Bool.false_eq_true,↓reduceIte]
-  · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),miss (n := "-z") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
-  · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
-  · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),miss (n := "-P") (by decide +kernel),miss (n := "-F") (by decide +kernel),miss (n := "-R") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
-  · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
-  · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),miss (n := "-P") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
-  · simp only [size,miss (n := "-L") (by decide +kernel),miss (n := "-l") (by decide +kernel),miss (n := "-m") (by decide +kernel),miss (n := "-z") (by decide +kernel),miss (n := "-y") (by decide +kernel),miss (n := "-P") (by decide +kernel),miss (n := "-F") (by decide +kernel),own,Bool.false_eq_true,↓reduceIte]
+  · have none_ : (["-library","-library-path","-large-address-aware"].any (front a = lit ·)) = false := by
+      have short_ : ∀ n ∈ ["-library","-library-path","-large-address-aware"], n.toByteArray.size ≤ 64 := by decide +kernel
+      simp only [List.any_eq_false,decide_eq_true_eq]
+      intro n row e
+      have : (["-library","-library-path","-large-address-aware"].contains (cut ("-l" ++ x)).1) = false := by simpa using l1
+      rw [text_lit_eq named (short_ n row) e] at this
+      simp only [List.contains_eq_mem,decide_eq_false_iff_not] at this
+      exact this row
+    simp only [size,miss "-L" (by decide +kernel),own,none_,Bool.false_eq_true,↓reduceIte]
+  all_goals first
+    | have k := open_ (by decide +kernel)
+      simp only [size,own,k,completed,miss "-L" (by decide +kernel),miss "-l" (by decide +kernel),miss "-m" (by decide +kernel),
+        miss "-z" (by decide +kernel),miss "-y" (by decide +kernel),miss "-P" (by decide +kernel),miss "-F" (by decide +kernel),
+        miss "-R" (by decide +kernel),miss "-I" (by decide +kernel),Bool.false_eq_true,↓reduceIte]
+      try simp only [miss "-e" (by decide +kernel),Bool.false_eq_true,↓reduceIte]
+      try simp only [miss "-u" (by decide +kernel),Bool.false_eq_true,↓reduceIte]
+      try simp only [miss "-o" (by decide +kernel),Bool.false_eq_true,↓reduceIte]
+      try simp only [miss "-h" (by decide +kernel),Bool.false_eq_true,↓reduceIte]
+      try simp only [miss "-f" (by decide +kernel),Bool.false_eq_true,↓reduceIte]
+      try simp only [miss "-A" (by decide +kernel),Bool.false_eq_true,↓reduceIte]
+      try simp only [miss "-b" (by decide +kernel),Bool.false_eq_true,↓reduceIte]
+    | simp only [size,miss "-L" (by decide +kernel),miss "-l" (by decide +kernel),miss "-m" (by decide +kernel),Bool.false_eq_true,↓reduceIte]
+      try simp only [own,↓reduceIte]
+      try simp only [miss "-z" (by decide +kernel),Bool.false_eq_true,↓reduceIte]
+      try simp only [miss "-y" (by decide +kernel),Bool.false_eq_true,↓reduceIte]
+      try simp only [miss "-P" (by decide +kernel),Bool.false_eq_true,↓reduceIte]
+      try simp only [miss "-F" (by decide +kernel),Bool.false_eq_true,↓reduceIte]
+      try simp only [miss "-R" (by decide +kernel),Bool.false_eq_true,↓reduceIte]
 
 /-- The word `-melf_x86_64`. -/
 theorem glue_target {a : Str} {w : String} {target} (row : targets.lookup w = some target) (t : Text a ("-m" ++ w))
@@ -1076,19 +1206,20 @@ theorem glue_target {a : Str} {w : String} {target} (row : targets.lookup w = so
 
 set_option maxHeartbeats 1000000 in
 theorem double_facts : (∀ r ∈ doubles, early (lit r.1) = true) ∧ (∀ r ∈ doubles, r.1.toByteArray.size ≤ 64 ∧ r.2.toByteArray.size ≤ 64) ∧
-    (∀ r ∈ doubles, doubles.lookup r.2 = none) ∧ (∀ r ∈ doubles, r.1 ∉ tableWords) ∧ ∀ r ∈ doubles, split (lit r.2) = none := by
-  refine ⟨?_,?_,?_,?_,?_⟩ <;> decide +kernel
+    (∀ r ∈ doubles, doubles.lookup r.2 = none) ∧ (∀ r ∈ doubles, r.1 ∉ tableWords) ∧ (∀ r ∈ doubles, split (lit r.2) = none) ∧ ∀ r ∈ doubles, lit r.2 ≠ lit "--" := by
+  refine ⟨?_,?_,?_,?_,?_,?_⟩ <;> decide +kernel
 
 theorem word_double {d w : String} (row : doubles.lookup d = some w) {next : Option Str} {b : Bald σ} {s : State} (c : Carries s b)
     {b1 : Bald σ} {n : Std.Usize} (one : stepping (lit w) next b = ok (packed n b1)) :
     stepping (lit d) next b = ok (packed n b1) := by
   have m := lookup_mem row
-  obtain ⟨g1,g2,g3,g4,g5⟩ := double_facts
+  obtain ⟨g1,g2,g3,g4,g5,g6⟩ := double_facts
   have first := g1 _ m
   obtain ⟨small,small'⟩ := g2 _ m
   have once_ := g3 _ m
   have free := g4 _ m
   have whole_ := g5 _ m
+  have other : lit w ≠ lit "--" := g6 _ m
   have p := (pick_text short_doubles (text_lit small)).trans row
   have p' := (pick_text short_doubles (text_lit small')).trans once_
   have left : stepping (lit d) next b = reading (lit w) next b := by
@@ -1110,7 +1241,9 @@ theorem word_double {d w : String} (row : doubles.lookup d = some w) {next : Opt
     · rfl
     · rename_i no
       obtain rfl : n = 0#usize := by scalar_tac
-      exact after_ok (x := none) rfl (after_ok (x := none) rfl rfl)
+      refine after_ok (x := none) rfl (after_ok (x := none) rfl ?_)
+      simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--") (by decide +kernel),other]
+      rfl
   exact left.trans (right.symm.trans one)
 
 theorem reads_double {d w : String} (row : doubles.lookup d = some w) {args : List Str} {b b' : Bald σ} {s : State} (c : Carries s b)
@@ -1382,23 +1515,70 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨b',run,rest⟩ := ih texts e same spare
     have o := option_word z7 w7 (lookup_mem look) text
     exact ⟨b',reads_two (word_value o took) run,rest⟩
-  | level row _ ih =>
+  | level read _ ih =>
     rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
-    rw [read_level row] at e
-    have small : ∀ w ∈ levels, w.toByteArray.size ≤ 64 := by decide +kernel
-    obtain ⟨n,m,one⟩ := word_level row (next := _) (b := b)
+    rw [read_level read] at e
+    obtain ⟨g,_,one⟩ := word_level text read (next := _) (b := b)
     have less := r.less (Nat.le_succ _)
     obtain ⟨b',run,rest⟩ := ih (b :=
-      {b with macho := {b.macho with optimize := n}, optimization := {b.optimization with args := {b.optimization.args with merge_sections := m}}}) texts e
+      {b with macho := {b.macho with optimize := g}, optimization := {b.optimization with args := {b.optimization.args with merge_sections := g != 0#u8}}}) texts e
       (have old := h.more; carried% h h.switches (kept% old))
       ⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩
-    exact ⟨b',reads_one (known (small _ row) text ▸ one) run,rest⟩
+    exact ⟨b',reads_one one run,rest⟩
+  | last =>
+    rintro _ s t b most (_ | ⟨text,⟨⟩⟩) e h r fits
+    simp only [parse] at e
+    split at e
+    · exact (invalid_not e).elim
+    · rename_i empty
+      cases e
+      refine ⟨b,reads_glued ?_ reads_none,h,by simpa using empty⟩
+      rw [known (by decide +kernel) text]
+      have free : reading (lit "--") none b = ok (packed 0#usize b) :=
+        listed_none (text_lit (by decide +kernel)) (by decide +kernel) (by decide +kernel) h
+      have single : pick doubles (lit "--") = none := (pick_text short_doubles (text_lit (by decide +kernel))).trans (by decide +kernel)
+      have whole : split (lit "--") = none := by decide +kernel
+      have equal : str "--" = lit "--" := str_lit (by decide +kernel)
+      unfold stepping word
+      refine after_ok free ?_
+      change (if (0#usize : Std.Usize) > 0#usize then ok (packed 0#usize b) else _) = _
+      split
+      · rename_i more
+        exact (none_taken.mp more).elim
+      · refine after_ok (x := none) (by rw [parse_double,single,Option.map_none]) ?_
+        refine after_ok (x := none) (by rw [halves_eq,whole]) ?_
+        simp [core.str.traits.PartialEqStr.eq,toStr_str,equal,packed]
+  | @joint w d x _ ws row asks fine some_ free _ _ _ ih =>
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
+    obtain ⟨n,read⟩ := CommandRequests.read_asked asks
+    rw [(read _ _ _ fine).1] at e
+    obtain ⟨_,want,e⟩ := then_ok e
+    have facts : ∀ r ∈ aliases, r.1 ∈ glueing ∧ tabled r.1 = r.2 := by decide +kernel
+    obtain ⟨m,own_⟩ := facts _ (lookup_mem row)
+    obtain ⟨free,single,v,cutting,value⟩ := glue_short m some_ free text h
+    rw [own_] at cutting
+    obtain ⟨_,f2,_,ne,q⟩ := glue_facts.2.2.1 d asks
+    obtain ⟨dynamic,made,same,room⟩ := CommandRequests.set_asked asks value fine (free := weigh ws) (noted_carries h n)
+      ((r.less (Nat.le_refl _)).fewer (by weighs)) want
+    obtain ⟨b',run,rest⟩ := ih texts e same (room.less (Nat.le_succ _))
+    rw [str_lit f2.1] at made
+    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_asked h ne q made)) run,rest⟩
   | plugin _ ih =>
     rintro _ s t b most (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r fits
     rw [read_plugin] at e
     obtain ⟨l,one,same⟩ := word_plugin value h (by have := r.plugins; simp only [List.length_cons] at this; omega)
     obtain ⟨b',run,rest⟩ := ih texts e (plugged (noted_carries h _) same) (plugged_spare (r.less (Nat.le_succ _)) same)
     exact ⟨b',reads_two (known (by decide +kernel) text ▸ one) run,rest⟩
+  | @plugged x _ _ _ ih =>
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
+    rw [read_plugin] at e
+    obtain ⟨f1,f2,f3⟩ : pairing "-plugin" = true ∧ ("-plugin".toByteArray.size ≤ 64 ∧ (tabled "-plugin").toByteArray.size ≤ 64) ∧
+        tabled "-plugin" = "-plugin" := by decide +kernel
+    obtain ⟨free,single,v,cutting,value⟩ := glue_long f1 f2 text h
+    rw [f3] at cutting
+    obtain ⟨l,one,same⟩ := glued_plugin value h (by have := r.plugins; simp only [List.length_cons] at this; omega)
+    obtain ⟨b',run,rest⟩ := ih texts e (plugged (noted_carries h _) same) (plugged_spare (r.less (Nat.le_succ _)) same)
+    exact ⟨b',reads_glued (word_glued (free _) single cutting one) run,rest⟩
   | hint _ _ ih =>
     rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     rw [read_hint] at e
@@ -1564,13 +1744,13 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨n,read⟩ := read_named (lookup_mem look)
     rw [read] at e
     obtain ⟨u,want,e⟩ := then_ok e
-    have facts : ∀ w ∈ ["-y","-P","-F"], w ∈ glueing ∧ tabled w = (aliases.lookup w).getD w := by decide +kernel
+    have facts : ∀ w ∈ ["-y","-P","-F","-h","-f","-A"], w ∈ glueing ∧ tabled w = (aliases.lookup w).getD w := by decide +kernel
     obtain ⟨free,single,v,cutting,value⟩ := glue_short (facts w named).1 some_ free text h
     rw [(facts w named).2] at cutting
     obtain ⟨c,took,same,spare⟩ := ownName (ws := []) look (text_lit (z7 _ (lookup_mem look))) value h
       (r.less (Nat.le_succ _)) want
     obtain ⟨b',run,rest⟩ := ih texts e same spare
-    have facts : ∀ w ∈ ["-y","-P","-F"], let w := (aliases.lookup w).getD w
+    have facts : ∀ w ∈ ["-y","-P","-F","-h","-f","-A"], let w := (aliases.lookup w).getD w
         (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z") ∧ (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true ∧
         (!askers.any (lit w = lit ·)) = true ∧ (CommandTables.attached.any fun n => lit w = lit n) = true := by decide +kernel
     obtain ⟨k1,k2,k3,k4⟩ := facts w named
@@ -1634,15 +1814,16 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
       exact this _ (lookup_mem row)
     rw [known (small _ (lookup_mem row)) text]
     exact ⟨b',reads_double wide h (reads_two (word_value o took) run),rest⟩
-  | @running x _ _ size _ ih =>
+  | @running d x _ _ named size _ ih =>
     rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     rw [read_runpath rfl] at e
     obtain ⟨u,want,e⟩ := then_ok e
     obtain ⟨s0,h0,want⟩ := run_path h want
     have look : names.lookup "--rpath" = some .RunPath := rfl
     obtain ⟨_,_,_,k1,k2,k3,k4⟩ := glue_facts.2.2.2.2.2 "--rpath" (by decide +kernel)
-    have facts : pairing "--just-symbols" = true ∧ ("--just-symbols".toByteArray.size ≤ 64 ∧ (tabled "--just-symbols").toByteArray.size ≤ 64) ∧
-        tabled "--just-symbols" = "--rpath" := by decide +kernel
+    have facts : ∀ d ∈ ["--just-symbols","-just-symbols"], pairing d = true ∧
+        (d.toByteArray.size ≤ 64 ∧ (tabled d).toByteArray.size ≤ 64) ∧ tabled d = "--rpath" := by decide +kernel
+    replace facts := facts d named
     obtain ⟨free,single,v,cutting,value⟩ := glue_long facts.1 facts.2.1 text h
     rw [facts.2.2] at cutting
     obtain ⟨c,took,same,spare⟩ := ownName (ws := []) look (text_lit (z7 _ (lookup_mem look))) value h0
@@ -1692,6 +1873,8 @@ theorem read_all {raw words : List String} (spelled : Spelled raw words) {line :
 #print axioms word_file
 #print axioms word_keyword
 #print axioms word_machine
+#print axioms front_name
+#print axioms completed_eq
 #print axioms level_eq
 #print axioms word_level
 #print axioms word_plugin

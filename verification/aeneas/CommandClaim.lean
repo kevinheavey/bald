@@ -112,9 +112,11 @@ theorem spelled_names {raw words : List String} (h : CommandSpelled.Spelled raw 
   open CommandArchives in
   have eq : parting "=" = 0 := by decide +kernel
   have dashed_ : ∀ r ∈ CommandTables.dashes, parting r.2 = 0 := by decide +kernel
-  have short_ : ∀ w ∈ ["-y","-P","-F"], parting ((CommandTables.aliases.lookup w).getD w) = 0 := by decide +kernel
+  have short_ : ∀ w ∈ ["-y","-P","-F","-h","-f","-A"], parting ((CommandTables.aliases.lookup w).getD w) = 0 := by decide +kernel
+  have aliased : ∀ r ∈ CommandTables.aliases, parting r.2 = 0 := by decide +kernel
   induction h with
   | nil => exact Nat.le_refl 0
+  | last => exact Nat.zero_le _
   | dashed row _ _ ih =>
     have := dashed_ _ (CommandRead.lookup_mem row)
     simp only [List.map_cons,List.sum_cons] at *
@@ -125,6 +127,10 @@ theorem spelled_names {raw words : List String} (h : CommandSpelled.Spelled raw 
     omega
   | tight kind _ _ _ _ _ _ ih =>
     have := short_ _ kind
+    simp only [CommandTaken.weigh_cons,List.map_cons,List.sum_cons,parting_append] at *
+    omega
+  | joint row _ _ _ _ _ _ _ ih =>
+    have := aliased _ (CommandRead.lookup_mem row)
     simp only [CommandTaken.weigh_cons,List.map_cons,List.sum_cons,parting_append] at *
     omega
   | _ =>
@@ -227,7 +233,7 @@ theorem Runs.unique {d : Driver σ} {files : Files} {args : List String} {p q : 
 theorem runs (d : Driver σ) {files : Files} {args : List String} {x : LinkReference.Equivalence.Demand} (asks : LinkReference.Equivalence.Asks files args x)
     (sized : BaldStage.Sized files args) (handled : Handled files args) : ∃ p, Runs d files args p ∧ BaldStage.Arguments files args p.1 p.2 := by
   cases asks with
-  | @intro raw s src script p r mode expanded _ _ accepted _ _ read flat prepared static _ _ =>
+  | @intro raw s src script p r mode expanded _ accepted _ _ read flat prepared static _ _ =>
   obtain ⟨words,spelled⟩ := handled raw expanded
   obtain ⟨many,size⟩ := sized.command raw expanded
   have small := each_small size
