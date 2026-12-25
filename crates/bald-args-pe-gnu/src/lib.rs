@@ -211,9 +211,10 @@ impl ParserDriver {
                 .map(std::path::Path::new)
         });
         scan::lld_library_paths(words, driver)
-            .map(|path| match path.strip_prefix('=') {
-                Some(tail) if self.lld_semantics() => bald_args_common::lld_directory(tail, *root),
-                _ => path.into(),
+            .map(|path| {
+                let marked = self.lld_semantics() && path.starts_with('=');
+                let expanded = if marked { bald_script_text::lld_directory(path.as_ref(), *root) } else { None };
+                expanded.unwrap_or_else(|| path.into())
             })
             .collect()
     }

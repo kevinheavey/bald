@@ -201,12 +201,8 @@ impl<'a> InputContext<'a> {
             // LLD's findFile appends `=dir`'s tail to the sysroot as a path
             // component (`=lib` is `<sysroot>/lib`), as for `-L=dir`; GNU ld
             // concatenates the bytes.
-            if !path.as_os_str().as_encoded_bytes().starts_with(b"=") {
-                return path.to_path_buf();
-            }
-            if let Some(tail) = path.to_str().and_then(|text| text.strip_prefix('=')) {
-                return bald_args_common::lld_directory(tail, self.sysroot.as_deref());
-            }
+            return bald_script_text::lld_directory(path, self.sysroot.as_deref())
+                .unwrap_or_else(|| path.to_path_buf());
         }
         bald_args_values::expand_sysroot_path(path, self.sysroot.as_deref())
     }

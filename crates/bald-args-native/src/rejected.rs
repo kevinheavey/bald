@@ -1,8 +1,8 @@
 //! Retain the input-reading phase of an ELF LLD invocation rejected during parsing.
-use bald_args_common::lld_directory;
 use bald_args_state::{ParseState, PrintRequest};
 use bald_args_values::expand_sysroot_path;
 use bald_input_format::InputFormat;
+use bald_script_text::lld_directory;
 
 /// LLD reads inputs after option-value diagnostics and before output-mode diagnostics.
 pub enum RejectedElfInputs<'arg> {
@@ -107,8 +107,8 @@ pub fn normalize_input_paths(state: &mut ParseState<'_>) {
     }
     for directory in &mut state.input.lib_dirs {
         if state.common.mode.lld() {
-            if let Some(tail) = directory.to_str().and_then(|path| path.strip_prefix('=')) {
-                *directory = lld_directory(tail, state.elf_link.args.sysroot.as_deref());
+            if let Some(path) = lld_directory(directory, state.elf_link.args.sysroot.as_deref()) {
+                *directory = path;
             }
         } else {
             *directory = expand_sysroot_path(directory, state.elf_link.args.sysroot.as_deref());

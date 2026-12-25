@@ -433,22 +433,9 @@ pub fn parse_macho_platform(platform: &str) -> Result<u32> {
         other => return Err(msg(format!("unknown Mach-O platform {other:?}"))),
     })
 }
+/// The path of a `-L` directory or an input. `=` or `$SYSROOT` in front stands for the sysroot.
 pub fn expand_sysroot_path(path: &Path, sysroot: Option<&Path>) -> PathBuf {
-    let text = path.to_string_lossy();
-    let tail = text.strip_prefix('=').or_else(|| text.strip_prefix("$SYSROOT"));
-    let Some(tail) = tail else {
-        return path.to_path_buf();
-    };
-    match sysroot {
-        Some(root) if !root.as_os_str().is_empty() && root.as_os_str() != "/" => {
-            let mut joined = root.as_os_str().to_os_string();
-            joined.push(tail);
-            PathBuf::from(joined)
-        }
-        // With no sysroot the marker is dropped: `=dir` is `dir`, and
-        // `=/usr/lib` is `/usr/lib`.
-        Some(_) | None => PathBuf::from(tail),
-    }
+    bald_script_text::expand_sysroot(sysroot, path).unwrap_or_else(|| path.to_path_buf())
 }
 /// Parse a Mach-O dylib/version (`x[.y[.z]]`) into its packed form.
 ///

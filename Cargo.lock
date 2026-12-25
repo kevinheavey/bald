@@ -571,6 +571,7 @@ dependencies = [
  "bald-macho-types",
  "bald-native-argv",
  "bald-par",
+ "bald-script-text",
 ]
 
 [[package]]
@@ -821,6 +822,7 @@ dependencies = [
  "bald-args-spelling",
  "bald-driver-options",
  "bald-env",
+ "bald-script-text",
 ]
 
 [[package]]
@@ -1124,6 +1126,7 @@ dependencies = [
  "bald-input-script",
  "bald-layout-control",
  "bald-lto-control",
+ "bald-script-text",
  "twox-hash",
 ]
 
