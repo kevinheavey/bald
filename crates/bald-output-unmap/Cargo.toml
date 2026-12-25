@@ -28,3 +28,6 @@ libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 bald-output-windows-map.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+bald-output-lease.workspace = true

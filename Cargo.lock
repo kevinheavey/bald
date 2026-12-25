@@ -18201,6 +18201,7 @@ version = "6.1.0"
 dependencies = [
  "bald-execution",
  "bald-output-digest",
+ "bald-output-lease",
  "bald-output-policy",
  "bald-output-windows-map",
  "bald-par",
