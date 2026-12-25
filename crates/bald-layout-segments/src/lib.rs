@@ -417,7 +417,13 @@ pub fn removed_section_neighbour(
     )?;
     let after = |s: &OutputSectionId| outsecs[*s].script_index().is_some_and(|index| index > command);
     let alloc = |s: &&OutputSectionId| outsecs[**s].flags & SHF_ALLOC != 0;
-    let split = order.iter().position(after).unwrap_or(order.len());
+    // An INSERT script does not index the default sections around its own.
+    let split = if script.insert().is_some() {
+        order.iter().position(|s| alloc(&s) && outsecs[*s].addr >= addr)
+    } else {
+        order.iter().position(after)
+    };
+    let split = split.unwrap_or(order.len());
     let prev = order[..split].iter().rev().find(alloc).copied();
     let next = order[split..].iter().find(alloc).copied();
     let (Some(prev), Some(next)) = (prev, next) else {
@@ -613,15 +619,19 @@ pub fn validate_section_addresses(
         let (p, s) = (pair[0], pair[1]);
         let p_end = p.lma.wrapping_add(p.size - 1);
         if s.lma <= p_end || p_end < p.lma {
-            return Err(bald_error::invalid_invocation(format!(
-                "section {} LMA [{:016x},{:016x}] overlaps section {} LMA [{:016x},{:016x}]",
-                String::from_utf8_lossy(&s.name),
-                s.lma,
-                s.lma.wrapping_add(s.size - 1),
-                String::from_utf8_lossy(&p.name),
-                p.lma,
-                p_end,
-            )));
+            return Err(bald_error::settled_layout(
+                "",
+                format!(
+                    "section {} LMA [{:016x},{:016x}] overlaps section {} LMA [{:016x},{:016x}]",
+                    String::from_utf8_lossy(&s.name),
+                    s.lma,
+                    s.lma.wrapping_add(s.size - 1),
+                    String::from_utf8_lossy(&p.name),
+                    p.lma,
+                    p_end,
+                )
+                .as_bytes(),
+            ));
         }
     }
     if lld {
@@ -648,15 +658,19 @@ pub fn validate_section_addresses(
             continue;
         }
         let (a, b) = (&outsecs[first.index()], &outsecs[second.index()]);
-        return Err(bald_error::invalid_invocation(format!(
-            "section {} VMA [{:016x},{:016x}] overlaps section {} VMA [{:016x},{:016x}]",
-            String::from_utf8_lossy(&a.name),
-            a.addr,
-            a.addr + (a.size - 1),
-            String::from_utf8_lossy(&b.name),
-            b.addr,
-            b.addr + (b.size - 1),
-        )));
+        return Err(bald_error::settled_layout(
+            "",
+            format!(
+                "section {} VMA [{:016x},{:016x}] overlaps section {} VMA [{:016x},{:016x}]",
+                String::from_utf8_lossy(&a.name),
+                a.addr,
+                a.addr + (a.size - 1),
+                String::from_utf8_lossy(&b.name),
+                b.addr,
+                b.addr + (b.size - 1),
+            )
+            .as_bytes(),
+        ));
     }
     Ok(())
 }

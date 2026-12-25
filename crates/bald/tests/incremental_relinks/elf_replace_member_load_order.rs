@@ -252,6 +252,79 @@ fn an_edit_that_loads_a_member_sooner_binds_to_its_weak_definition() {
     }
 }
 
+/// As above, but an object ahead of the archive has the first weak definition, so that the order of the members does not
+/// matter: every crate of a Rust debug build defines `__rustc_debug_gdb_scripts_section__` like this. An edit that takes
+/// that definition away has the link choose between the members.
+#[test]
+fn a_weak_definition_ahead_of_the_archives_leaves_edits_to_patches() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let first = "int base(int x) { return x; }\n__attribute__((weak)) int extra(int x) { return x + 100; }\n";
+    let second = "int base(int);\nint other(int x) { return base(x) * 2; }\n\
+        __attribute__((weak)) int extra(int x) { return x + 200; }\n";
+    let main = |sum: &str| format!("int main(void) {{ int n = {sum}; printf(\"%d\\n\", n + extra(0)); }}");
+    let own = "__attribute__((weak)) int extra(int x) { return x + 300; }\n";
+    let declared = "__attribute__((weak)) int extra(int);\n";
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        let edited = |ahead: &str, last: &str| {
+            let bodies = [
+                format!("{ahead}{}", main("other(1)")),
+                format!("{ahead}{}", main("other(2)")),
+                format!("{ahead}{}", main("other(3) + base(0)")),
+                format!("{declared}{}", main("other(4) + base(0)")),
+            ];
+            let edits =
+                [(bodies[0].as_str(), "302\n"), (&bodies[1], "304\n"), (&bodies[2], "306\n"), (&bodies[3], last)];
+            let eager = if ahead == own { "int unrelated;\n" } else { own };
+            follow(linker, eager, &[("a.c", first), ("b.c", second)], &edits)
+        };
+        let stats = edited(declared, "308\n");
+        assert!(stats[2].contains("replace-link") && stats[3].contains("replace-link"), "{}\n{}", stats[2], stats[3]);
+        let stats = edited(own, "108\n");
+        assert!(stats[2].contains("replace-link") && !stats[3].contains("replace-link"), "{}\n{}", stats[2], stats[3]);
+    }
+}
+
+/// A linker script behind an archive names another one, as `libgcc_s.so` does `libgcc.a` in every Rust link. The second
+/// also defines what a member of the first asks for, but comes too late to be loaded, before an edit and after it.
+#[test]
+fn an_archive_of_a_later_script_leaves_edits_to_patches() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let temp = scratch(&["ld"]);
+    let dir = temp.path();
+    let path = format!("-B{}", dir.display());
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let compile = |name: &str, text: &str| {
+        write(name, text);
+        checked(dir, "gcc", "0", &["-O1", "-fPIE", "-ffunction-sections", "-c", name]);
+    };
+    compile("base.c", "int base(int x) { return x + 1; }\n");
+    compile("other.c", "int base(int);\nint other(int x) { return base(x) * 2; }\n");
+    compile("spare.c", "int base(int x) { return x + 1000; }\n");
+    checked(dir, "ar", "0", &["rcs", "libreg.a", "base.o", "other.o"]);
+    checked(dir, "ar", "0", &["rcs", "libspare.a", "spare.o"]);
+    write("libscript.so", &format!("GROUP ( {} )\n", dir.join("libspare.a").display()));
+    let link = |out: &str, cache: &str, extra: &str| {
+        let args = [&path, "-O1", "-pie", "main.o", "libreg.a", "-L.", "-lscript", "-o", out, extra];
+        checked(dir, "gcc", cache, &args)
+    };
+    let cache = dir.join("cache");
+    for (at, (sum, expected)) in
+        [("other(1)", "4\n"), ("other(2)", "6\n"), ("other(3) + base(0)", "9\n")].into_iter().enumerate()
+    {
+        compile(
+            "main.c",
+            &format!(
+                "#include <stdio.h>\nint base(int), other(int);\nint main(void) {{ int n = {sum}; printf(\"%d\\n\", n); }}\n"
+            ),
+        );
+        let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+        link("fresh", "0", "-Wl,--no-fork");
+        assert_eq!(stdout_of(&dir.join("fresh")), expected, "the fresh link of {sum}");
+        assert_eq!(stdout_of(&dir.join("prog")), expected, "the relink of {sum}\n{stats}");
+        assert!(at < 2 || stats.contains("replace-link"), "the relink of {sum} did not patch\n{stats}");
+    }
+}
+
 /// The image has a function from a member that the link loaded for another one. An edit that asks for the function
 /// itself has the link load the first member that defines it, as LLD does, with that one's constructor.
 #[test]

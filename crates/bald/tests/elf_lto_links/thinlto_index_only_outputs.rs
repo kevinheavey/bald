@@ -51,6 +51,17 @@ fn prefix_replace_keeps_a_separate_native_object_directory() {
     assert_eq!(read(&t, "objects.list"), "last/ir.c.o\n");
     t.link_ok(&lld, &["-shared", &ir, "--thinlto-index-only=objects.list", "--thinlto-prefix-replace=old;last;"]);
     assert_eq!(read(&t, "objects.list"), "last/ir.c.o\n");
+    // Only that list has the native directory: without it LLD refuses one.
+    for index in [&[][..], &["--thinlto-index-only"], &["--thinlto-index-only="]] {
+        for (option, accepted) in [("old;new;native", false), ("old;new;", true)] {
+            let option = format!("--thinlto-prefix-replace={option}");
+            let args = [&["-shared", &ir, &option, "-o", "refused"], index].concat();
+            let output = Command::new(&lld).arg("--no-fork").args(args).current_dir(t.path(".")).output().unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.success(), accepted, "{index:?} {option}: {stderr}");
+            assert!(accepted || stderr.contains("must be used with --thinlto-index-only="), "{stderr}");
+        }
+    }
 }
 
 #[test]

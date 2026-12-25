@@ -929,7 +929,7 @@ fn place(
         }
         Ok(())
     };
-    let saved = provisional.write_and_publish(par, &state, cache_path, attempt.parallel, write)?;
+    let saved = provisional.write_and_publish(par, &state, cache_path, attempt.parallel, cache, write)?;
     timer.phase("replace-write");
     commit(par, cache, &attempt.changes, &dirty, saved.and_then(|record| record.revision));
     if attempt.stats {

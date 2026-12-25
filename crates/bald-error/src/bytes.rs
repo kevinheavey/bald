@@ -4,10 +4,14 @@ use bald_error_core::peek;
 use std::fmt;
 
 #[derive(Debug)]
-struct RawMessage(Vec<u8>);
+struct RawMessage {
+    text: Vec<u8>,
+    /// See [`settled_layout`].
+    settled: bool,
+}
 impl fmt::Display for RawMessage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&String::from_utf8_lossy(&self.0))
+        f.write_str(&String::from_utf8_lossy(&self.text))
     }
 }
 impl std::error::Error for RawMessage {}
@@ -15,10 +19,28 @@ impl std::error::Error for RawMessage {}
 /// Construct a diagnostic without decoding a user-supplied message operand.
 #[cold]
 pub fn message_bytes(kind: ErrorKind, prefix: &str, message: &[u8]) -> Error {
-    let mut bytes = Vec::with_capacity(prefix.len() + message.len());
-    bytes.extend_from_slice(prefix.as_bytes());
-    bytes.extend_from_slice(message);
-    categorize_anyhow(kind, anyhow::Error::new(RawMessage(bytes)))
+    raw_message(kind, prefix, message, false)
+}
+
+#[cold]
+fn raw_message(kind: ErrorKind, prefix: &str, message: &[u8], settled: bool) -> Error {
+    let text = [prefix.as_bytes(), message].concat();
+    categorize_anyhow(kind, anyhow::Error::new(RawMessage { text, settled }))
+}
+
+/// The refusal of a layout that is otherwise complete: a failed `ASSERT`,
+/// overlapping sections, a full `MEMORY` region. GNU ld carries on past these
+/// and writes its dependency rule before failing, unlike after an error that
+/// stops the layout.
+#[cold]
+pub fn settled_layout(prefix: &str, message: &[u8]) -> anyhow::Error {
+    raw_message(ErrorKind::InvalidInvocation, prefix, message, true).into_anyhow()
+}
+
+/// Whether `error` came from [`settled_layout`].
+#[cold]
+pub fn refused_settled_layout(error: &Error) -> bool {
+    peek(error).and_then(raw_in).is_some_and(|raw| raw.settled)
 }
 
 fn raw_in(source: &anyhow::Error) -> Option<&RawMessage> {
@@ -37,7 +59,7 @@ fn raw_in(source: &anyhow::Error) -> Option<&RawMessage> {
 
 fn render(error: &(dyn std::error::Error + 'static), bytes: &mut Vec<u8>) {
     if let Some(raw) = error.downcast_ref::<RawMessage>() {
-        bytes.extend_from_slice(&raw.0);
+        bytes.extend_from_slice(&raw.text);
     } else if let Some(inner) = peek(error) {
         render(inner.as_ref(), bytes);
     } else if let Some(diagnostic) = error.downcast_ref::<crate::Diagnostic>() {

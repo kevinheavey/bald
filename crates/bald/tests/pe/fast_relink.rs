@@ -366,6 +366,61 @@ fn a_debug_link_without_unused_code_patches_from_its_second_link_on() {
     assert_exit(&t, 45);
 }
 
+/// Cargo deletes a `cdylib`'s import library too, with the image and the PDB.
+#[test]
+fn a_rust_dll_patches_after_cargo_deletes_its_import_library() {
+    let Some(t) = P::with_tools() else { return };
+    fs::create_dir_all(t.path("rustcAbC123")).unwrap();
+    let object = |body: &str| {
+        let source = format!(
+            "int helper(void){{return 40;}}int f(void){{{body}}}
+             __declspec(dllexport) int framed(int n){{volatile int x[9];for(int i=0;i<9;i++)x[i]=n;return x[n];}}"
+        );
+        let compiled = t.cc_flags(X64, "part.c", &source, &["-ffunction-sections", "-g", "-gcodeview"]);
+        let object = t.path("rustcAbC123/part.o");
+        fs::copy(compiled, &object).unwrap();
+        object
+    };
+    let outputs = ["a.dll", "a.pdb", "a.dll.lib"];
+    let link = |object: &Path| {
+        let mut command = Command::new(bald_executable());
+        command
+            .args([
+                "--no-fork",
+                "/dll",
+                "/noentry",
+                "/nodefaultlib",
+                "/debug",
+                "/opt:ref,noicf",
+                "/export:f",
+                "--stats",
+            ])
+            .path_arg("/out", &t.path(outputs[0]))
+            .path_arg("/pdb", &t.path(outputs[1]))
+            .path_arg("/implib", &t.path(outputs[2]))
+            .arg(object)
+            .env_remove("BALD_CACHE")
+            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL");
+        run_link(&mut command)
+    };
+    let delete = || outputs.map(|name| fs::remove_file(t.path(name)).unwrap());
+    link(&object("return helper()+2;"));
+    let library = fs::read(t.path(outputs[2])).unwrap();
+    delete();
+    assert_full(&link(&object("return helper()+3;")), "the second link");
+    let grown = "volatile int x=1;for(int i=0;i<9;i++)x+=helper();return x;";
+    for body in ["return helper()+4;", grown, "return helper()+5;"] {
+        delete();
+        assert_patched(&link(&object(body)), body);
+        assert!(fs::read(t.path(outputs[2])).unwrap() == library, "{body}: the import library");
+        assert!(readobj(&["--coff-exports"], &t.path(outputs[0])).contains("Name: f"), "{body}");
+    }
+    delete();
+    assert!(stderr(&link(&object("return helper()+5;"))).contains("null-link"));
+    delete();
+    assert_patched(&link(&object("return helper()+6;")), "after a null link");
+}
+
 /// rustc's output, which cargo hard-links after each build (its uplift),
 /// is patched through that name on Windows. Unix requires a single link
 /// and replaces the output while leaving the uplift intact.

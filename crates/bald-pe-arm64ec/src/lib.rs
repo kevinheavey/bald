@@ -389,18 +389,15 @@ impl Merges {
         let into = (0..prepared.outsecs.len())
             .map(|out| prepared.merged.get(out).copied().flatten().map(|merged| (merged.target, merged.offset)))
             .collect();
-        let marked = prepared.outsecs.iter().map(|out| out.size != 0 && !is_code_section(out.chars)).collect();
-        Self { position: positions(prepared, &prepared.order), into, marked }
+        Self { position: positions(prepared, &prepared.order), into, marked: marked(&prepared.outsecs) }
     }
 
     /// The layout the deferred merges will make: each source after all its
-    /// destination holds, in rule order, and gone from the order. A
-    /// destination taking code becomes code.
+    /// destination holds, in rule order, and the rest in the order their
+    /// characteristics then give them.
     fn pending(prepared: &Prepared<'_>) -> Self {
-        let outsecs = &prepared.outsecs;
+        let mut outsecs = prepared.outsecs.clone();
         let mut into = vec![None; outsecs.len()];
-        let mut code: Vec<bool> = outsecs.iter().map(|out| is_code_section(out.chars)).collect();
-        let mut filled: Vec<bool> = outsecs.iter().map(|out| out.size != 0).collect();
         for (rule, &(from, to)) in prepared.deferred_merges.iter().enumerate() {
             let named = |name: &[u8]| {
                 prepared.out_index.get(name).copied().or_else(|| {
@@ -412,13 +409,20 @@ impl Merges {
                 continue;
             }
             into[source.index()] = Some((target, (rule as u64 + 1) << 40));
-            code[target.index()] |= code[source.index()];
-            filled[target.index()] |= filled[source.index()];
+            let OutSec { chars, size, has_raw, .. } = outsecs[source.index()];
+            let target = &mut outsecs[target.index()];
+            target.size = target.size.max(size);
+            target.has_raw |= has_raw;
+            target.take_contents_of(chars);
         }
-        let order: Vec<OutputSectionId> =
-            prepared.order.iter().copied().filter(|out| into[out.index()].is_none()).collect();
-        let marked = code.iter().zip(&filled).map(|(&code, &filled)| filled && !code).collect();
-        Self { position: positions(prepared, &order), into, marked }
+        let mut order = if prepared.deferred_merges.is_empty() {
+            prepared.order.clone()
+        } else {
+            let text = prepared.out_index.get(b".text".as_slice()).copied();
+            bald_pe_write_prepare::synthetics::output_order_with_text(&outsecs, text)
+        };
+        order.retain(|out| into[out.index()].is_none());
+        Self { position: positions(prepared, &order), into, marked: marked(&outsecs) }
     }
 
     /// Output `out`'s position in the order, and where in that section it lies.
@@ -432,6 +436,10 @@ impl Merges {
         }
         None
     }
+}
+
+fn marked(outsecs: &[OutSec]) -> Vec<bool> {
+    outsecs.iter().map(|out| out.size != 0 && !is_code_section(out.chars)).collect()
 }
 
 fn positions(prepared: &Prepared<'_>, order: &[OutputSectionId]) -> Vec<Option<usize>> {

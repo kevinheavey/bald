@@ -120,6 +120,9 @@ impl<'a> ArchiveNames<'a> {
         self.insert_missing(Missing { name, hash })
     }
 
+    /// Each `__imp_` name's bare spelling and slot, as `(public, slot)` pairs, given
+    /// some `__imp_` IDs' bare IDs (`usize::MAX`: unknown).
+    ///
     /// Hold exclusive access for the entire batch, including the parallel
     /// read phase. Distinct import names have distinct bare spellings.
     pub fn import_aliases(&mut self, par: &bald_par::Par, bare_of: &[usize]) -> Vec<(usize, usize)> {

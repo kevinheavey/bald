@@ -236,8 +236,15 @@ pub fn unchanged(
                     let strong = |m: &&GsymMeta| m.flags & (1 << 19 | 1 << 20 | GsymMeta::REPLACE_FULL_LINK) == 0;
                     entry.meta().iter().filter(strong).any(|m| asked(&(m.len, m.h, m.c)))
                 }));
-    if shifts && copies::contested(par, &recorded, named) {
-        return Err("the edit may change which of several weak definitions the link loads first".into());
+    if shifts {
+        let mut contested = copies::contested(par, &recorded, named);
+        if !contested.is_empty() {
+            // Debug builds of Rust crates each define `__rustc_debug_gdb_scripts_section__`, the program's own objects too.
+            bald_elf_replace_demand::archive::drop_defined_ahead(shelf, changed, &mut contested);
+        }
+        if !contested.is_empty() {
+            return Err("the edit may change which of several weak definitions the link loads first".into());
+        }
     }
     if shifts && bald_elf_replace_demand::unloaded::contended(par, shelf, changed, &named)? {
         return Err("the edit may change when the link asks for what a member defines that it did not load".into());

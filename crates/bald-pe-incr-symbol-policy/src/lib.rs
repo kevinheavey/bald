@@ -107,13 +107,38 @@ pub fn lists_local(flags: u8, symbol: &bald_coff_types::Symbol) -> bool {
     }
 }
 
+/// What names the absolute local `symbol` among the table's labels: its name
+/// and value. LLD lists such a symbol as an external one, in no section.
+pub fn absolute_local(object: &CoffObject<'_>, symbol: &bald_coff_types::Symbol) -> Option<Vec<u8>> {
+    let name = object.symbol_name(symbol);
+    let listed = symbol.section_number == -1
+        && symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_STATIC
+        && symbol.aux_count == 0
+        && !name.is_empty()
+        && !unlisted(name);
+    listed.then(|| absolute_label(name, symbol.value))
+}
+pub fn absolute_label(name: &[u8], value: u32) -> Vec<u8> {
+    [name, b"\0", &value.to_le_bytes()].concat()
+}
+/// The compiler's marks, which LLD leaves out of the table.
+pub fn unlisted(name: &[u8]) -> bool {
+    matches!(name, b"@feat.00" | b"@comp.id")
+}
+
 /// The local labels of `object` at the end of a section, as an empty
-/// section's all are. Their addresses belong to what follows.
+/// section's all are. Their addresses belong to what follows. In LLD's table
+/// also its absolute locals.
 fn labels(flags: u8, owner: usize, object: &CoffObject<'_>, name_key: impl Fn(&[u8]) -> u128) -> Vec<(u32, u128)> {
     let mut labels = Vec::new();
     let mut at = 0;
     while let Some(symbol) = object.symbols.get(at) {
         at += 1 + usize::from(symbol.aux_count);
+        if flags & 16 != 0
+            && let Some(label) = absolute_local(object, symbol)
+        {
+            labels.push((owner as u32, name_key(&label)));
+        }
         if !lists_local(flags, symbol) || symbol.section_number <= 0 {
             continue;
         }
@@ -236,6 +261,7 @@ pub fn symbol_shape(object: &CoffObject<'_>) -> [u8; 16] {
                     symbol.storage_class,
                     bald_coff_types::IMAGE_SYM_CLASS_STATIC | bald_coff_types::IMAGE_SYM_CLASS_LABEL
                 ))
+            && absolute_local(object, symbol).is_none()
         {
             continue;
         }

@@ -80,6 +80,7 @@ pub fn extract<'a>(
         gnu_member_events,
         gnu_export_slots,
         eager_imports,
+        imports_chosen,
         optional_roots,
         optional_gc_roots,
         retained_native_members,
@@ -101,6 +102,7 @@ pub fn extract<'a>(
         replay: recorded_members,
         arm64ec,
         types_ahead,
+        archive_origins,
         ..
     } = cache;
     check_inputs(paths.len(), datas.len(), objects.len(), object_slots.len())?;
@@ -118,6 +120,12 @@ pub fn extract<'a>(
             };
             (public, slot)
         })
+        .collect();
+    // A library loaded whole defines what it imports only when it is read: a
+    // library before it can have provided the name by then.
+    let whole = if *imports_chosen { 0 } else { eager_imports.len() };
+    let whole_names: Vec<(usize, usize)> = (eager_imports[..whole].iter().zip(&import_ids))
+        .flat_map(|(import, &(public, slot))| [public, slot].map(|id| (import.member.0, id)))
         .collect();
     // Cache compact symbol IDs once per object. Repeated reachability rounds
     // must not clone and rehash every long C++ name in the corpus.
@@ -353,7 +361,7 @@ pub fn extract<'a>(
         let mut eager = bald_archive_providers::Symbols::default();
         // A GNU data import records its IAT spelling in both slots; code
         // imports also supply the public thunk.
-        for &(public, indirect) in &import_ids {
+        for &(public, indirect) in &import_ids[whole..] {
             eager.defined.extend([public, indirect]);
         }
         eager.defined.extend(archive_claims.iter().cloned());
@@ -389,6 +397,7 @@ pub fn extract<'a>(
                 &initial,
                 (&slots, &objects, &definition_slots, eager_count),
                 &eager,
+                &whole_names,
                 command_line,
                 &timed,
             )?;
@@ -536,6 +545,9 @@ pub fn extract<'a>(
             PreparedWalk::Lld { symbol_count, eager_parsed, queue_defined, stage_two, lto_output } => {
                 use bald_pe_extract_queue as queue;
                 let defaults: rustc_hash::FxHashSet<usize> = requesters.iter().map(|&(slot, _)| slot).collect();
+                let whole_imports = queue::whole_imports(&whole_names);
+                // A library `/wholearchive` loaded whole has nothing left to offer.
+                let offers = |slot: &usize| !defaults.contains(slot) && !archive_origins.contains_key(&paths[*slot]);
                 let mut steps: Vec<(usize, queue::Step<'_>)> = (0..eager_count)
                     .map(|i| {
                         (
@@ -543,9 +555,8 @@ pub fn extract<'a>(
                             queue::Step::Object(&eager_parsed[i]),
                         )
                     })
-                    .chain(
-                        archives.keys().filter(|slot| !defaults.contains(slot)).map(|&s| (s, queue::Step::Library(s))),
-                    )
+                    .chain(whole_imports.iter().map(|(slot, parsed)| (*slot, queue::Step::Imports(parsed))))
+                    .chain(archives.keys().filter(|slot| offers(slot)).map(|&s| (s, queue::Step::Library(s))))
                     .collect();
                 steps.sort_by_key(|&(slot, _)| slot);
                 // lld-link keeps what it loaded before code generation.

@@ -365,10 +365,10 @@ pub struct PeOptions {
     /// Explicit `/EXPORT:` specifications supplied by the command line.
     pub exports: Vec<bald_pe_export_request::ExportRequest>,
     pub allow_multiple_definition: bool,
-    /// Each object's name as the link map shows it; `Some` requests a map:
-    /// lld-link's `/LLDMAP` (`lld_map`), its link.exe-style `/MAP`
-    /// (`msvc_map`), or both.
-    pub map_names: Option<Vec<String>>,
+    /// Each object's name in the link map, and whether it is a thin archive's
+    /// member; `Some` requests lld-link's `/LLDMAP` (`lld_map`), its
+    /// link.exe-style `/MAP` (`msvc_map`), or both.
+    pub map_names: Option<Vec<(String, bool)>>,
     pub lld_map: bool,
     pub msvc_map: bool,
     /// `/MAPINFO:EXPORTS`: `/MAP` lists the exports.
@@ -644,6 +644,7 @@ pub fn canonical(name: &[u8]) -> &[u8] {
 }
 
 /// An output section accumulating input contributions.
+#[derive(Clone)]
 pub struct OutSec {
     /// One-based PE header number assigned by layout. Hidden sections have
     /// none and a merged range inherits its parent’s number.
@@ -659,6 +660,18 @@ pub struct OutSec {
     pub initialized_size: Option<u64>,
 }
 impl OutSec {
+    /// Joins a section of characteristics `source` to this one, whose
+    /// `has_raw` already covers both: code makes it code.
+    pub fn take_contents_of(&mut self, source: u32) {
+        use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
+        if source & IMAGE_SCN_CNT_CODE != 0 {
+            self.chars = (self.chars | IMAGE_SCN_CNT_CODE)
+                & !(IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_CNT_UNINITIALIZED_DATA);
+        } else if self.has_raw && self.chars & IMAGE_SCN_CNT_CODE == 0 {
+            self.chars = (self.chars | IMAGE_SCN_CNT_INITIALIZED_DATA) & !IMAGE_SCN_CNT_UNINITIALIZED_DATA;
+        }
+    }
+
     /// PE and snapshot records encode a hidden section as zero.
     #[inline]
     pub fn number(&self) -> u16 {

@@ -287,17 +287,17 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     };
     let file = edges::last_initialized(&image, (arch, lld), relro_range, before_data1).map(|index| &image[index]);
     let mut file_backed_end = file.map_or(empty_text_cursor.unwrap_or(base), end_of);
+    let gnu_default = !lld && script.is_none_or(|s| s.insert().is_some());
     // A default empty description can survive without being placed (-n).
     // GNU default/INSERT bounds align that logical cursor below; other
     // descriptions must not replace it with an unset address zero.
-    let bss = by_name.get(b".bss".as_slice()).map(|section| &outsecs[*section]).filter(|section| {
-        section.size != 0 || section.addr != 0 || bss_placed || !lld && script.is_none_or(|s| s.insert().is_some())
-    });
+    let bss = by_name
+        .get(b".bss".as_slice())
+        .map(|section| &outsecs[*section])
+        .filter(|section| section.size != 0 || section.addr != 0 || bss_placed || gnu_default);
     let zeros = image.iter().find(|s| s.is_nobits() && s.flags & SHF_WRITE != 0);
-    let missing_data_cursor = if !lld
-        && script.is_none_or(|s| s.insert().is_some())
-        && !image.iter().any(|s| !s.is_nobits() && s.flags & SHF_WRITE != 0)
-    {
+    let data_image = if lld || script.is_some() { &image[..] } else { bald_layout_symbol_range::past_code(&image) };
+    let missing_data_cursor = if gnu_default && !data_image.iter().any(|s| !s.is_nobits() && s.flags & SHF_WRITE != 0) {
         let flags = file.map_or(0, |s| s.perm_for(false));
         zeros.map_or_else(
             || empty_data_cursor.empty(file_backed_end, flags),
@@ -309,8 +309,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     // NMAGIC omits empty sections from placement, but their alignment still
     // advances the default script's logical BSS cursor.
     let bss_address = |section: &OutputSection| {
-        if !lld && script.is_none_or(|s| s.insert().is_some()) && !bss_placed && section.size == 0 && section.addr == 0
-        {
+        if gnu_default && !bss_placed && section.size == 0 && section.addr == 0 {
             bald_arithmetic::align_up_pow2(missing_data_cursor.max(relro_range.1), section.align.max(1))
         } else {
             section.addr
@@ -330,7 +329,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     // Empty data descriptions still establish the cursor. An INSERT inside
     // the data statements, including BEFORE .data1, precedes edata too.
     let empty_data = file.is_none_or(|section| section.flags & SHF_WRITE == 0)
-        && !image.iter().any(|section| {
+        && !data_image.iter().any(|section| {
             edges::initialized(section, (arch, lld), relro_range)
                 && before_data1(section)
                 && (section.flags & SHF_WRITE != 0
@@ -380,8 +379,13 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
             file_backed_end = logical_end;
         }
     }
-    if !lld && bss_placed && !virtual_empty_data && script.is_none_or(|s| s.insert().is_some()) {
+    if gnu_default && bss_placed && !virtual_empty_data {
         bss_start = file_backed_end;
+    }
+    if !lld && script.is_none() && placed_data.is_none() {
+        let small = bald_layout_symbol_range::small_zeros_end(arch, image.iter().copied());
+        file_backed_end = small.unwrap_or(file_backed_end);
+        bss_start = small.filter(|_| bss.is_none_or(|section| section.size == 0)).unwrap_or(bss_start);
     }
     // The default end assignment follows even an empty BSS description.
     // Explicit statements after BSS keep their own cursor, including low VMAs.
@@ -399,10 +403,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     if end_at_bss {
         image_end = bss_start;
     }
-    if !lld
-        && script.is_none_or(|s| s.insert().is_some())
-        && let Some(address) = ldata_segment
-    {
+    if gnu_default && let Some(address) = ldata_segment {
         image_end = image
             .iter()
             .filter(|s| matches!(s.name.as_ref(), b".lrodata" | b".ldata"))

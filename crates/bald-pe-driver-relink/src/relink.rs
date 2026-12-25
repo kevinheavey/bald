@@ -11,9 +11,9 @@ use bald_pe_incremental::incremental;
 use bald_pe_relink_artifact::{Proof, Update};
 use bald_pe_relink_input::InputBytes;
 use std::io::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use bald_pe_driver_relink_commit::{Commit, PDB_KEPT, commit, retain_relinked};
+use bald_pe_driver_relink_commit::{Commit, commit, kept_sides, retain_relinked};
 use bald_pe_driver_replace::{Chunks, replace};
 
 /// A changed input as a first attempt read it: identity, bytes, time and
@@ -80,14 +80,15 @@ fn attempt(
     if !context.cache_read().is_enabled() {
         return None;
     }
-    // Cargo deletes the image and its PDB before every link; the shared
-    // probe restores the image, and the side-output proof checks the PDB.
-    if let (Some(pdb), Some(cache_path)) = (&request.options.pdb, cache.cache_path())
-        && bald_output_retain::restore_side(par, pdb, cache_path, PDB_KEPT)
-        && !cfg!(windows)
-    {
-        // Not the file the proof names, but an intact copy of it.
-        adopt_copy(cache.read(), request, pdb);
+    // Cargo deletes the image and its sides before every link; the shared
+    // probe restores the image, and the side-output proof checks the rest.
+    if let Some(cache_path) = cache.cache_path() {
+        let mut sides = kept_sides(request);
+        sides.retain(|(path, suffix)| bald_output_retain::restore_side(par, path, cache_path, suffix));
+        if !sides.is_empty() && !cfg!(windows) {
+            // Not the files the proof names, but intact copies of them.
+            adopt_copies(cache.read(), request, &sides);
+        }
     }
     let Some(proof) = Proof::read(par, cache.read(), request) else {
         if stats {
@@ -797,16 +798,17 @@ fn prepare_in_place(
     }
 }
 
-/// Let the recorded proof name `path` as it is now: a copy of the recorded
-/// output, which the caller found intact, put back where that was deleted.
-/// Unless its size and modification time are the recorded ones and every
+/// Let the recorded proof name `sides` as they are now: copies of the recorded
+/// outputs, which the caller found intact, put back where those were deleted.
+/// Unless their sizes and modification times are the recorded ones and every
 /// other output is unchanged, the proof stays, and the next read declines.
-fn adopt_copy(cache: CacheRead<'_>, request: &LinkRequest<'_, '_>, path: &Path) {
+fn adopt_copies(cache: CacheRead<'_>, request: &LinkRequest<'_, '_>, sides: &[(PathBuf, &str)]) {
+    let restored: Vec<&Path> = sides.iter().map(|(path, _)| path.as_path()).collect();
     let adopt = || {
         let at = bald_pe_relink_artifact::proof_path(cache)?;
         let old = read_bounded::<{ 1 << 20 }>(&at)?;
         let sides = SideOutputs::read(&request.cache_side_outputs())?;
-        sides.copied(&old, path).then(|| save_bytes(&at, &sides.proof()))?
+        sides.copied(&old, &restored).then(|| save_bytes(&at, &sides.proof()))?
     };
     let _ = adopt();
 }

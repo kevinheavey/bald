@@ -632,7 +632,8 @@ fn feature_reports(cet: CetOptions, x86: bool, aarch64: bool, lld: bool) -> (u32
         if gcs != CetReport::None {
             let report = gcs;
             let name = "GNU_PROPERTY_AARCH64_FEATURE_1_GCS";
-            reports.push((GNU_PROPERTY_AARCH64_FEATURE_1_GCS, name, "gcs-report", report));
+            let option = if cet.gcs_report.is_some() { "gcs-report" } else { "gcs" };
+            reports.push((GNU_PROPERTY_AARCH64_FEATURE_1_GCS, name, option, report));
         }
         // lld's `-z pac-plt` warning; dropped once valid PAuth core info is known.
         if lld && cet.pac_plt {
@@ -707,13 +708,9 @@ fn report_missing<'a>(
             if bits & bit != 0 {
                 continue;
             }
-            let message = if option == "pac-plt" {
-                format!(
-                    "{file}: -z {option}: file does not have {name} property and no valid PAuth core info present for this link job"
-                )
-            } else {
-                format!("{file}: -z {option}: missing {name}")
-            };
+            let core_info =
+                if option == "pac-plt" { " and no valid PAuth core info present for this link job" } else { "" };
+            let message = format!("{file}: -z {option}: file does not have {name} property{core_info}");
             match report {
                 CetReport::Warning => diagnostics.warn(format_args!("{message}")),
                 CetReport::Error => errors.push(message),

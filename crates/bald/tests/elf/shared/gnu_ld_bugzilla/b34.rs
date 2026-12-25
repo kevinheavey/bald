@@ -472,7 +472,9 @@ fn pr_28824_relro_end_aligned_to_max_page_size() {
         );
         let lib = linked(t.path(&format!("{emulation}.so")), &["-m", emulation, "-shared", "-z", "relro"], &[&object]);
         let segments = b34_segments(&lib);
-        let page = segments.iter().filter(|s| s.0 == "LOAD").map(|s| s.3).max().unwrap();
+        // SPARC segments are aligned to 1 MiB, but its kernel's pages are 8 KiB.
+        let largest = if emulation == "elf64_sparc" { 0x2000 } else { u64::MAX };
+        let page = segments.iter().filter(|s| s.0 == "LOAD").map(|s| s.3).max().unwrap().min(largest);
         let relro = segments.iter().find(|s| s.0 == "GNU_RELRO").expect("PT_GNU_RELRO");
         assert_eq!((relro.1 + relro.2) % page, 0, "{emulation}: {}", readelf_stdout(&["-lW"], &lib));
     }

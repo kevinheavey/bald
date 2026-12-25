@@ -17,8 +17,7 @@ A link looks for its output anyway. Only if it is missing does it do more, so a 
 A copy is kept if all of this holds:
 
 - An earlier link of the same output left a cache, or the mark a first link leaves.
-- One of the build's own objects is older than that link. After `make clean` all are new, and the next link may be the
-  last. The programs that `configure` links are built from new objects too.
+- It was no [clean build](#what-counts-as-a-clean-build). The programs that `configure` links are built from new objects too.
 - The last cold link's output was at least 1 MiB (see [the least size](#the-least-size)).
 - The link has a cache, is not `-r` and has no `--chroot`, and rustc does not drive it.
 
@@ -30,6 +29,27 @@ A copy that serves nothing is given up. After three links in a row that had a co
 and the next 4 links are as if there had been none; after one more such link the next 8, and so on to 64. One
 served link starts this again. Without the rule tmux, whose edits were never patched then, did about a third more work
 at every link for nothing, in 29 MB of cache.
+
+### What counts as a clean build
+
+A link whose output is gone, and all of whose own inputs are newer than its last link. "Own" are the objects and libraries
+that the command names below the output's directory or the current one, or by a relative path; the C library's files do not
+count. "Newer" goes by modification times, and the last link's time is that of its cache or mark. The copy and the note
+are then deleted, and the link is like an output's first: it leaves no room for patches, writes what
+`--no-incremental` writes, and prepares nothing. The next edit links in full and prepares, the one after that is patched.
+
+| Build | What happens |
+| --- | --- |
+| Ordinary edit, or a header that rebuilds most objects | One object is still old, so it is no clean build |
+| Nothing changed, but the output was deleted | All objects are old: the patched output comes back |
+| `make clean`, also with ccache or with the same contents as before | Clean, as all objects are new files |
+| A header that rebuilds every object | Counts as clean, as nothing tells it apart: two full links, of which a patch could have saved some |
+| Program of one object | Every edit counts as clean, so it links in full each time, as before there were copies |
+| Program of two objects | An edit of one is patched; an edit of both counts as clean |
+| `make clean` in one directory only, so that a library from elsewhere is old | Not clean: the copy is used |
+| Clean build that restores objects with their old times (`cp -p`) | Not clean: the copy is used |
+
+A mistake costs time or size, never a wrong output.
 
 ## How it is kept and restored
 
@@ -65,7 +85,7 @@ differs, the link is a full one.
 One `umask` is part of a link's identity: with another, the link runs in full.
 
 A script that kills, races, damages and breaks links at random, and compares each result with a clean link in
-what the program does, its symbols and its mode, found no wrong output in about 7,900 steps. Without the digest check the
+what the program does, its symbols and its mode, found no wrong output in about 10,000 steps. Without the digest check the
 tests fail.
 
 ## Disk space and privacy
@@ -77,38 +97,37 @@ of any project a copy stays, readable only by its user.
 
 ## What it is worth
 
-Replays of the last 40 commits of each project, unmodified, with default linker settings
-(`scripts/replay-git-history.py --ldflags ''`, 2026-12-24). All links ran in full before. No link differed from a
-clean one.
+Replays of the last 40 commits of each project, unmodified, with default linker settings and stock flags (`-g -O2`):
+`scripts/replay-git-history.py --ldflags ''`, 2026-12-25. All links ran in full before. No link differed from a clean one.
+The sizes are what the output takes on disk (its length is larger, as room for patches can be holes), and all caches.
 
-| Project, flags | Links | Full, copies of any size | Caches | Full, from 1 MiB (the default) | Caches |
+| Project | Links | Full now | Output before | Now | Caches |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| jq, `CFLAGS=-g` | 90 | 18 | 2.6 MB | 90 | 0 |
-| Oniguruma, `CFLAGS=-g` | 256 | 48 | 18 MB | 230 | 14 MB |
-| Oniguruma, stock `-g -O2` | 256 | not run | | 238 | 15 MB |
-| tmux, stock, which adds `-O2` | 26 | not run | | 15 | 32 MB |
+| jq | 90 | 58 | 1.4 MB | 2.1 MB | 2.7 MB |
+| Oniguruma | 256 | 247 | 1.5 MB | 2.9 MB | 3.1 MB |
+| tmux | 26 | 15 | 9.1 MB | 10.3 MB | 33 MB |
 
-jq's outputs are 0.9 MB and less, and Oniguruma's test programs about 0.5 MB. Those can be patched, but it saves
-no time, so by default only Oniguruma's library (1.5 MB) and tmux (9 MB) get a copy.
+- Of jq's outputs only the library is large enough; most of its full links are of the program, 0.08 MB.
+- Most of Oniguruma's links are test programs of about 0.5 MB. Its library was patched 18 times before clean builds were
+  told apart, and 9 times since: its commits often change a header that every object includes.
+- 13 of tmux's full links changed more than the size limits of a patch allow.
 
-The stock rows need the room for patches that [GCC's `-O2 -g`](default-incremental-builds.md#gcc-with--o2--g) builds have had
-since the same day. Without it all of tmux's links were full, as were 251 of Oniguruma's. 13 of tmux's 15 full links
-changed more than the size limits of a patch allow. With its stock flags one edit of tmux takes 18 to 22 ms instead of 36.
+With `CFLAGS=-g` and neither the least size nor the rule for clean builds, 18 of jq's links and 48 of Oniguruma's
+were full. That saved no time in outputs so small. These builds need the room for patches that
+[GCC's `-O2 -g`](default-incremental-builds.md#gcc-with--o2--g) has had since 2026-12-24.
 
-One edit loop each, GCC and the link together, on ext4, which has no clones (medians; instructions of the linker alone,
-one thread):
+One edit loop each with stock flags, GCC and the link together, on ext4, which has no clones (medians of 5; instructions of
+the linker alone, one thread). "Before" every link was as the first is now.
 
-| Link | libjq.so, `-g`: before | After | tmux, `--incremental`: before | After |
-| --- | ---: | ---: | ---: | ---: |
-| First | 26.1 M, 15 ms | 26.0 M, 15 ms | 797 M, 45 ms | 797 M, 47 ms |
-| Second, which prepares | 26.1 M, 15 ms | 42.4 M, 16 ms | 378 M, 38 ms | 378 M, 36 ms |
-| Nothing changed | 26.1 M, 15 ms | 7.1 M, 12 ms | 378 M, 38 ms | 11 M, 16 ms |
-| Edit of the same size | 26.1 M, 15 ms | 15 M, 17 ms | 639 M, 41 ms | 10 M, 17 ms |
-| Growing edit | 26.1 M, 15 ms | 20 M, 18 ms | 642 M, 44 ms | 35 M, 24 ms |
-| Output | 0.9 MB | 6.2 MB | 14.1 MB | 18.4 MB |
-| Cache, with the copy | 0 | 6.6 MB | 22.7 MB | 41.2 MB |
+| Link | libjq.so | libonig.so | tmux |
+| --- | ---: | ---: | ---: |
+| First | 32 M, 16 ms | 28 M, 15 ms | 501 M, 36 ms |
+| Second, which prepares | 56 M, 17 ms | 47 M, 17 ms | 814 M, 39 ms |
+| Nothing changed | 10 M, 12 ms | 7 M, 12 ms | 11 M, 17 ms |
+| Edit of the same size | 8 M, 13 ms | 8 M, 12 ms | 10 M, 18 ms |
+| Growing edit | 18 M, 17 ms | 24 M, 19 ms | 37 M, 22 ms |
 
-libjq.so is below the least size, so the default no longer keeps a copy of it: the numbers show why. There is no upper limit:
+So the two libraries, just above the least size, gain 3 to 4 ms or lose up to 4. There is no upper limit:
 with 240 C++ objects of 3.3 MB each, full links took about 190 ms, and patches 73 to 130 ms, though 235 MB were
 copied and checked each time.
 

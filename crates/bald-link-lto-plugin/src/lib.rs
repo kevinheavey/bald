@@ -48,6 +48,9 @@ pub fn finish_empty_assembly(arguments: &[String]) -> Result<()> {
     }
     Ok(())
 }
+fn is_gcc_plugin(path: &str) -> bool {
+    path.contains("lto_plugin") && Path::new(path).is_file()
+}
 /// Whether an explicit GNU plugin or an input without machine code requires a plugin.
 pub fn requested(
     par: &bald_par::Par,
@@ -56,7 +59,9 @@ pub fn requested(
     config: PluginOptions<'_>,
 ) -> bool {
     let storage = input_context.storage();
-    let preserve_gcc = !config.lld && config.kind.is_relocatable() && config.previous.is_empty();
+    // `ld -r` alone keeps GCC's IR. Its own compiler, maybe a cross one, can read that later.
+    let gcc_driver = config.lld_driver_plugin.is_some_and(is_gcc_plugin);
+    let preserve_gcc = !gcc_driver && config.kind.is_relocatable() && config.previous.is_empty();
     config.path.is_some()
         || raw.iter().any(|unit| {
             matches!(unit, RawInput::Lto(unit)
@@ -79,7 +84,7 @@ fn load_plugin<'link>(
     // GCC supplies its plugin for final links even if every LTO input has
     // machine code. Use the IR in that case too. With -fno-lto GCC omits
     // the plugin, and -r can preserve both halves of a fat object.
-    let driver = config.lld_driver_plugin.filter(|path| path.contains("lto_plugin") && Path::new(path).is_file());
+    let driver = config.lld_driver_plugin.filter(|path| is_gcc_plugin(path));
     let optimize_fat = bald_lto::ENABLED && driver.is_some() && !config.kind.is_relocatable();
     if !optimize_fat && !requested(par, input_context, raw, config) {
         return Ok(None);

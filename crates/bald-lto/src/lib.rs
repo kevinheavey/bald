@@ -511,6 +511,8 @@ pub struct LtoPlugin<'link> {
     host: HostState,
     /// CStrings the transfer vector points into; kept alive for the plugin.
     _strings: Vec<CString>,
+    /// LLVM's ThinLTO cache.
+    cache: Option<std::path::PathBuf>,
     input_fd_policy: InputFdPolicy,
     section_policy: Option<Box<bald_lto_section_metadata::Policy>>,
     onload_complete: bool,
@@ -582,6 +584,7 @@ impl<'link> LtoPlugin<'link> {
             hooks: Hooks::default(),
             host: HostState::default(),
             _strings: Vec::new(),
+            cache: bald_lto_plugin_messages::cached::directory(options),
             input_fd_policy,
             section_policy: bald_lto_section_metadata::Policy::from_options(
                 path,
@@ -821,11 +824,13 @@ impl<'link> LtoPlugin<'link> {
             .hooks
             .all_symbols_read
             .ok_or_else(|| anyhow::anyhow!("LTO plugin registered no all-symbols-read hook"))?;
+        let entries = self.cache.take().map(bald_lto_plugin_messages::cached::CacheEntries::watch);
         let rc = self.invoke(|| {
             // SAFETY: this typed hook was registered by the live plugin and
             // the scoped callback context is installed by `invoke`.
             unsafe { all_read() }
         });
+        drop(entries);
         self.check_errors()?;
         if rc != LDPS_OK {
             bail!("LTO plugin compilation failed ({rc})");

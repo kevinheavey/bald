@@ -464,3 +464,20 @@ fn empty_lld_writable_tail_does_not_change_executable_load_permissions() {
         assert_eq!(text.memsz, 4 + size);
     }
 }
+
+/// `.data : AT(0)` at 0x10000 before `.bss 0xd6`: the difference between
+/// addresses and load addresses carries on, and the second wraps below zero.
+#[test]
+fn a_section_below_one_placed_by_at_starts_its_own_load() {
+    let mut script = bald_script_sections::Sections::default();
+    script.lld = true;
+    let mut outputs = vec![output(b".data", 0x10000, 3), output(b".bss", 0xd6, 3)];
+    outputs[0].lma = Lma::new(0);
+    outputs[1].lma = Lma::new(0xd6u64.wrapping_sub(0x10000));
+    let order: Vec<_> = (0..2).map(OutputSectionId::from_u32).collect();
+    let rules =
+        SegmentRules { separate_code: false, lld: LldSegments::when(true, false, None), paging: Paging::Demand };
+    let laid = layout(&mut outputs, &order, 0xe8, 0x10000, policy(&script, rules)).unwrap();
+    let loads: Vec<_> = laid.segments.iter().map(|segment| (segment.vaddr, segment.memsz)).collect();
+    assert_eq!(loads, [(0x10000, 4), (0xd6, 4)]);
+}

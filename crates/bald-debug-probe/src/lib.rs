@@ -247,12 +247,19 @@ fn sections(file: &mut (impl Read + Seek), head: &[u8]) -> Option<Sections> {
     Some(Sections { field, wide, shoff, entsize, count, names })
 }
 
-/// Whether an ELF object holds what GCC's LTO reads, alone (`-flto`) or
-/// beside its machine code (`-ffat-lto-objects`): `None` if it is no object.
+/// Whether an ELF or COFF object holds what GCC's LTO reads, alone (`-flto`)
+/// or beside its machine code (`-ffat-lto-objects`): `None` if it is no object.
 /// Debug information in either makes [`debug_info`] say yes.
 fn gcc_lto(file: &mut File, head: &[u8]) -> Option<bool> {
-    let sections = head.starts_with(b"\x7fELF").then(|| sections(file, head)).flatten()?;
-    let names = read_at(file, sections.names.offset, sections.names.size)?;
+    let (offset, size) = if head.starts_with(b"\x7fELF") {
+        let names = sections(file, head)?.names;
+        (names.offset, names.size)
+    } else {
+        // The names do not fit a section's header, so they are in the string table.
+        let strings = coff_strings(head)?;
+        (strings, u64::from(Fields { big: false }.u32(&read_at(file, strings, 4)?, 0)?))
+    };
+    let names = read_at(file, offset, size)?;
     Some(memchr::memmem::find(&names, b".gnu.lto_").is_some())
 }
 
@@ -342,19 +349,25 @@ fn macho<const WIDE: bool>(file: &mut (impl Read + Seek), head: &[u8]) -> Option
     Some(false)
 }
 
-fn coff(file: &mut (impl Read + Seek), head: &[u8]) -> Option<bool> {
+/// Where the string table of a COFF object is, after the symbols. Objects of
+/// the machines bald links, with no optional header.
+fn coff_strings(head: &[u8]) -> Option<u64> {
     let field = Fields { big: false };
-    // Object files of the machines bald links, with no optional header.
     if !matches!(field.u16(head, 0)?, 0x8664 | 0x14c | 0xaa64 | 0x1c4) || field.u16(head, 16)? != 0 {
         return None;
     }
-    let count = u64::from(field.u16(head, 2)?);
     let (symbols, nsyms) = (u64::from(field.u32(head, 8)?), u64::from(field.u32(head, 12)?));
+    symbols.checked_add(nsyms.checked_mul(18)?)
+}
+
+fn coff(file: &mut (impl Read + Seek), head: &[u8]) -> Option<bool> {
+    let field = Fields { big: false };
+    let strings = coff_strings(head)?;
+    let count = u64::from(field.u16(head, 2)?);
     // Many sections: as for ELF, the last headers hold the debug ones
     // (CodeView's `.debug$S` also follows each function).
     let first = count.saturating_sub(if count * 40 > WHOLE_NAMES { TAIL_SECTIONS } else { count });
     let table = read_at(file, 20 + first * 40, (count - first) * 40)?;
-    let strings = symbols.checked_add(nsyms.checked_mul(18)?)?;
     for header in table.as_chunks::<40>().0 {
         let name = &header[..8];
         let name = &name[..name.iter().position(|&byte| byte == 0).unwrap_or(8)];

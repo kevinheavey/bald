@@ -90,6 +90,7 @@ pub fn finish_empty(
 /// Where the default script puts `_edata` and, before its alignment, `_end`
 /// in the finished image `script` only assigns after. Without writable file
 /// contents outside `relro` the data segment still starts at `cursor`.
+/// Also whether GNU ld's `starts` (`-Tbss`) place `.bss` away from the data.
 #[cold]
 pub fn data_ends(
     script: &Sections,
@@ -97,7 +98,8 @@ pub fn data_ends(
     order: &[bald_layout_merge_types::OutputSectionId],
     cursor: Cursor,
     relro: std::ops::Range<u64>,
-) -> Option<(u64, u64)> {
+    starts: &[(String, u64)],
+) -> Option<(u64, u64, bool)> {
     const LARGE: u64 = 1 << 28;
     if !script.only_assigns_after_default() {
         return None;
@@ -114,6 +116,7 @@ pub fn data_ends(
     let end = last.addr + last.size;
     let bss = image().filter(|s| s.is_nobits() && s.flags & SHF_WRITE != 0).map(|s| s.addr).min();
     let edata = match bss {
+        _ if let Some(end) = bald_layout_symbol_range::small_zeros_end(cursor.arch, image()) => end,
         _ if last.flags & SHF_WRITE != 0 => end,
         // RELRO sections already begin the data segment.
         None if relro.end > end => relro.end,
@@ -121,7 +124,9 @@ pub fn data_ends(
         Some(bss) => cursor.bounds(end.max(relro.end), last.perm_for(false), 1).0.min(bss),
     };
     let image_end = image().next_back().filter(|s| !std::ptr::eq(*s, last) && !relro.contains(&s.addr));
-    Some((edata, image_end.map_or(edata, |s| s.addr + s.size)))
+    let bss_placed =
+        !script.lld && starts.iter().any(|(name, _)| name == ".bss" || name == ".sbss" && cursor.arch.is_riscv());
+    Some((edata, image_end.map_or(edata, |s| s.addr + s.size), bss_placed))
 }
 
 /// GNU omits empty explicitly placed outputs from LOADs, but their input

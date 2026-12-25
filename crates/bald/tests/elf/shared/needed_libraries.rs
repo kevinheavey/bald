@@ -1230,3 +1230,36 @@ fn a_scripts_search_dir_is_searched_for_needed_libraries() {
         assert_eq!(ran.status.code(), Some(42), "{linker:?}: {}", stderr(&ran));
     }
 }
+
+/// GNU ld says why a name that only a needed library defines is undefined:
+/// that library is not on the line, or was not found.
+#[test]
+fn an_undefined_name_in_a_needed_library_names_the_library() {
+    let Some(t) = TestDir::x86_64() else { return };
+    for (name, text) in [
+        ("inner.c", "int inner(void) { return 3; }\n"),
+        ("outer.c", "int inner(void);\nint outer(void) { return inner(); }\n"),
+        ("main.c", "int inner(void), outer(void);\nint main(void) { return inner() + outer(); }\n"),
+    ] {
+        t.write(name, text);
+    }
+    std::fs::create_dir(t.path("lib")).unwrap();
+    for args in [
+        &["-shared", "-fPIC", "inner.c", "-Wl,-soname,libinner.so", "-o", "lib/libinner.so"][..],
+        &["-shared", "-fPIC", "outer.c", "lib/libinner.so", "-o", "libouter.so"],
+    ] {
+        let output = link(&t, Linker::Bald, args, &[]);
+        assert!(output.status.success(), "{}", stderr(&output));
+    }
+    for linker in gnu_linkers() {
+        let output = link(&t, linker, &["main.c", "libouter.so", "-Wl,-rpath-link,lib", "-o", "main"], &[]);
+        let text = stderr(&output);
+        assert!(!output.status.success(), "{linker:?}");
+        let explained = text.contains("lib/libinner.so") && text.contains("DSO missing from command line");
+        assert!(explained && text.contains("inner'"), "{linker:?}: {text}");
+        let output = link(&t, linker, &["main.c", "libouter.so", "-o", "main"], &[]);
+        let text = stderr(&output);
+        assert!(!output.status.success(), "{linker:?}");
+        assert!(text.contains("libinner.so, needed by libouter.so, not found"), "{linker:?}: {text}");
+    }
+}

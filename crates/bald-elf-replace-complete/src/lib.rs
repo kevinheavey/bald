@@ -573,6 +573,12 @@ pub fn transitions<'s>(
     if let Some(name) = wanted.iter().find(|name| !imported.iter().any(|import| &import.name == *name)) {
         return Err(format!("{} needs a new strong definition", lossy(name)));
     }
+    // A strong reference makes the import a strong one also where the link collects its section.
+    let keys = changed.iter().map(|c| c.key.as_str()).collect();
+    let weakly = imported.iter().filter(|import| import.weak).map(|import| import.name.as_slice()).collect();
+    if let Some(name) = shelf.demanded_strongly(par, &weakly, &keys) {
+        return Err(format!("{} is a new weak import, to which another section refers strongly", lossy(name)));
+    }
     // A weak reference to a name nothing defines is left to the loader, as
     // a full link leaves it: whatever is loaded with the image may define it.
     let nowhere = |name: &&Vec<u8>| {
@@ -582,7 +588,6 @@ pub fn transitions<'s>(
     // A strong reference to it in a section that the link collects is no error by itself, but it makes one of a weak
     // reference in a section that the link keeps.
     let hopes: FxHashSet<&[u8]> = unbound.iter().copied().filter(|name| hoped.contains(*name)).collect();
-    let keys = changed.iter().map(|c| c.key.as_str()).collect();
     if !hopes.is_empty()
         && let Some(name) =
             hopes.iter().copied().find(|name| strong(name)).or_else(|| shelf.demanded_strongly(par, &hopes, &keys))

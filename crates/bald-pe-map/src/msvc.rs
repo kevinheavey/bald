@@ -37,7 +37,7 @@ struct Entry<'a> {
 pub(crate) fn write(
     objects: &[CoffObject<'_>],
     imports: &[ShortImport],
-    names: &[String],
+    names: &[(String, bool)],
     prepared: &Prepared<'_>,
     (symbols, import_addresses): (&Symbols<'_>, &ImportAddresses),
     opts: &PeOptions,
@@ -53,9 +53,9 @@ pub(crate) fn write(
     };
     let descr = |object: usize| -> String {
         let name = &objects[object].name;
-        let member = names.get(object).filter(|member| *member != name);
-        match member {
-            Some(member) => {
+        match names.get(object).filter(|(member, _)| member != name) {
+            Some((member, true)) => file_name(member).to_owned(),
+            Some((member, false)) => {
                 let archive = &name[..name.len().saturating_sub(member.len() + 2)];
                 format!("{}:{}", stem(file_name(archive)), file_name(member))
             }

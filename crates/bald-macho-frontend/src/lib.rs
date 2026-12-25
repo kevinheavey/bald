@@ -1,7 +1,11 @@
 use bald_error_core::ErrorKind;
 use bald_input_format::InputFormat;
+use bald_macho_driver_paths::Search;
 use bald_native_types::{CliFailure, Completion, Invocation, LinkRequest, NativeBackend};
 use bald_pool as pool;
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::path::PathBuf;
 
 pub fn link(argv: &[&str], invocation: Invocation) -> Result<Completion, CliFailure> {
     bald_native_runtime::link(argv, invocation, Some(InputFormat::Macho), &Backend)
@@ -29,6 +33,9 @@ impl NativeBackend for Backend {
             if !found && !(option == "-L" && dir == std::path::Path::new("/usr/local/lib")) {
                 diagnostics.warn(format_args!("directory not found for option {option}{}", dir.display()));
             }
+        }
+        if args.macho.print_search_dirs {
+            print_search_dirs(args.macho, &args.common.lib_dirs);
         }
         let request = bald_macho_driver::LinkRequest {
             load: bald_macho_load_types::LoadRequest {
@@ -83,6 +90,30 @@ impl NativeBackend for Backend {
             run(par)
         }
     }
+}
+
+/// What `-v` adds to the version, as ld64.lld words it.
+#[cold]
+fn print_search_dirs(args: &bald_args_macho::MachoArgs, lib_dirs: &[PathBuf]) {
+    let search = Search {
+        missing: None,
+        syslibroot: &args.syslibroot,
+        dylibs_first: false,
+        archives_only: false,
+        no_defaults: args.no_default_search,
+        print: false,
+    };
+    let mut text = String::new();
+    for (title, dirs, defaults) in [
+        ("Library", lib_dirs, ["usr/lib", "usr/local/lib"]),
+        ("Framework", &args.framework_dirs, ["Library/Frameworks", "System/Library/Frameworks"]),
+    ] {
+        let _ = writeln!(text, "{title} search paths:");
+        for dir in search.dirs(dirs, defaults).iter().filter(|dir| dir.is_dir()) {
+            let _ = writeln!(text, "\t{}", dir.display());
+        }
+    }
+    let _ = std::io::stderr().write_all(text.as_bytes());
 }
 
 // Mach-O's driver and retained-state contract still use UTF-8 option names.

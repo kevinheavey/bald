@@ -273,7 +273,8 @@ pub fn assign_addresses(
                     .filter(|_| relro_enabled)
                     .map_or(0..0, |start| start..align_up(relro_end, control.relro_page(arch, page)));
                 let cursor = Cursor::new(arch, magic, control, page, common_page);
-                let data_ends = bald_layout_default_queries::data_ends(sc, outsecs, order, cursor, relro);
+                let data_ends =
+                    bald_layout_default_queries::data_ends(sc, outsecs, order, cursor, relro, section_start);
                 let settled = script::symbols(
                     arch,
                     ScriptLayoutInputs {

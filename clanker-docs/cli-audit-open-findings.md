@@ -16,108 +16,131 @@ not only a fix.
 
 ## Links refused that the reference accepts
 
-- `-m aarch64elf` or `-m armelf` with a shared library fails.
 - i386 lld-link `/noentry` with a stdcall or fastcall `/entry:` fails with
-  "undefined symbol": the entry name is not decorated.
+  "undefined symbol": the entry name is not decorated. Left: the two options
+  contradict each other.
 - GNU `--subsystem=:6.2` is refused; GNU ld reads the missing number as 0.
-- i386 `--image-base` above 4 GiB is refused. i386 `--stack`/`--heap` above
-  4 GiB are refused too, where GNU ld and LLD truncate to 0.
-- ld.lld `--rpath` with no value is an error; LLD only warns.
-- GNU `-Trodata-segment=3` fails with an internal error about program-header
-  counts; GNU ld warns and links.
-- GNU `-N -pie` is refused even with a script whose `PHDRS` places the headers.
-- A few bad ARM/AArch64 values (`--target2=bogus`) are refused where GNU ld
-  complains and links.
-- Mach-O `-dyld_env =x` is refused.
-- `-T` script plus a `-b binary` input under `-r` is refused; GNU ld writes
-  the raw bytes.
-- Two reports naming the same file (`--why-extract` and a map) fail the link;
-  LLD appends to the file. *Policy*: looks deliberate.
+  Left: Windows does not run an image of subsystem 0, and ld.lld refuses it.
+- Mach-O `-dyld_env =x` is refused. Left: a variable without a name does
+  nothing.
 
 ## Behaviour that differs silently
 
-- GNU `INPUT(=lib/x.a)` with `--sysroot=$S` joins as a path (`$S/lib/x.a`);
-  GNU ld joins the bytes (`$Slib/x.a`).
 - wasm-ld accepts unknown `-mllvm` options without bitcode, `-mllvm -O2`,
   and separate-value forms such as `--lto-O 2`; rejects `-0` for
   `--global-base`, `--table-base` and `--lto-O`; refuses `--threads` above
-  4096. Mach-O also accepts unknown `-mllvm` options without bitcode.
-- MinGW ignores `-plugin-opt=O4`.
-- `--use-blx` does nothing.
-- ld.lld mode accepts GNU-only `-m` emulation names.
-- GNU PE mode accepts ELF-only options without a warning.
-- The automatic driver reads Mach-O `-undefined <unknown value>` as GNU `-u`.
-- ld.lld mode places `.text` before read-only data by default; LLD 23 puts
-  read-only data first. ld.lld mode never emits `.relro_padding`, adds no
-  linker `.comment` when the inputs have none, and keeps an empty script
-  `.bss` that LLD removes.
-- GNU `-N` layouts place `.data` slightly differently from GNU ld (0x4002c0
-  against 0x4002a8 in one fixture).
-- GNU `-q` drops an empty `.note.GNU-stack`.
-- ld.lld mode accepts `ASSERT(. != 0, ...)` before `SECTIONS`, `AT(nosuch)` and
-  `AT(1/0)` under `-r`, `/DISCARD/ : { *(*) }`, and a third part in
-  `--thinlto-prefix-replace=` with `--thinlto-index-only`; LLD refuses each.
-  It does not warn about `-z force-ibt` on AArch64.
-- GNU mode accepts a script holding only `INSERT AFTER .nosuch;`, a positional
-  script whose `OUTPUT_ARCH` is another machine, forward references in
-  `SUBALIGN(LOADADDR(.data))` and `.text ADDR(.text) :`, and `-T` of a file that
-  an earlier `-T` script INCLUDEs; GNU ld refuses each.
-- lld-link gives no "/machine is not specified" warning for a DLL made of a
-  `.res` file and an import library it loads nothing from.
+  4096. Mach-O also accepts unknown `-mllvm` options without bitcode. Left:
+  no build passes these, and without bitcode Bald loads no LLVM to ask.
+- wasm-ld cuts a negative `--table-base`, or one past the last 32-bit index,
+  to 32 bits; Bald refuses it. Left: `--table-base=-1` gives wasm-ld a module
+  that fails to start as soon as the table holds a function.
+- GNU PE mode accepts ELF-only options without a warning; MinGW GNU ld refuses
+  them. Left: refusing would break links that work now.
 - wasm-ld mode reads only a shared library's interface, so it accepts a damaged
-  data section or initializer there; wasm-ld refuses the file.
+  data section or initializer there; wasm-ld refuses the file. Left: nothing
+  of those parts reaches the output.
 - Mach-O: a `.tbd` without `targets`, `archs` or `tbd-version`, and one with
-  duplicate keys, is accepted; ld64.lld refuses it.
-- `-r --orphan-handling=error` lists fewer orphans than the references (same
-  exit status). `--print-gc-sections -r` does not list rela sections.
-- SPARC64's maximum page size differs from LLD's.
+  duplicate keys, is accepted; ld64.lld refuses it. Left: only a hand-made
+  file is like that.
 
 ## Build-system integration
 
-- [Failed ELF links](compatibility.md#core-linking) can now write a dependency
-  rule. The precise failure stage still matters. For example, GNU ld writes
-  a rule on a failed linker-script `ASSERT` while Bald in GNU mode can leave
-  the old rule in place. Multiple errors in different stages can also change
-  whether a rule is written. LLD mode retains `./` in paths, lists thin-archive
-  members, escapes spaces in targets and indents with two spaces where LLD
-  uses one.
-- ld.lld `--reproduce` writes nothing when a later option or script is
-  invalid, which is when a reproducer is wanted. Needs a restructure.
-- Mach-O `-dependency_info` uses absolute paths and is not written when the
-  link fails.
-- Mach-O map files list stubs under `[  0]` instead of their dylib (the
-  dylib's export list is emptied before the map is written), and list dylibs
-  after objects instead of in command-line order.
-- ld64.lld `-object_path_lto` names ThinLTO objects `DIR/0.o`, where ld64.lld
-  writes `DIR/<task>.arm64.lto.o`.
-- `--print-dylib-search` drops lines silently when stdout fails.
+- A failed ELF link with errors in different stages can write a dependency
+  rule where the reference writes none, or the reverse.
 
 ## Diagnostics: wording, order and completeness
 
-- Multi-line errors get the `bald:` prefix on their first line only.
-- Several GNU warnings are worded differently: RWX segment, not-in-segment,
-  textrel, `--warn-common` (and its "overriding smaller common" detail),
-  cet-report, orphan, multiple definitions. Prefix order differs too.
-- GNU's "DSO missing from command line" is missing, and a failed link does not
-  add "needed by ... not found" to an undefined reference of an object.
-- Under `--error-limit`, ELF and wasm undefined symbols are sorted by name
-  (u1, u10, u11) where LLD keeps reference order (u1, u2, u3); warnings
-  promoted by `--fatal-warnings` do not count toward the limit.
-- Only the first missing input is reported (GNU). A code
-  comment says this is deliberate.
-- `-y` misses trace lines with `--wrap` or an unused `--as-needed` library.
-- GNU mode lacks the notes that `--retain-symbols-file` overrides `-s`/`-S`
-  and the "static version" hint after `-Bstatic -lX`.
-- Mach-O: `-v` lists no search paths; no "cannot export hidden symbol" for
-  `-hidden-l`; the `-application_extension` warning names the install name;
-  only the first unmatched `-sub_library`/`-sub_umbrella` is reported; a
-  wrong-architecture `-bundle_loader` is an error where a wrong-architecture
-  dylib is not.
-- lld-link `/time`, `/summary`, `/verbose`, ld.lld `--verbose` and some
-  `--help`/`--version` combinations differ in wording or stream.
-- BTI and GCS report messages are worded differently from LLD.
-- GNU `-V` lists no emulations, `-t` does not list implicit scripts such as
-  `libc.so`, and `--print-sysroot` ignores a later `--sysroot`.
+- Mach-O: no "cannot export hidden symbol" warning for a symbol of a
+  `-hidden-l` library (the symbol stays hidden, as with ld64.lld); the
+  `-application_extension` warning names only the install name; a
+  wrong-architecture `-bundle_loader` is an error, where ld64.lld says
+  nothing. Left: no output differs in the first two, and the error is the
+  more useful answer in the last.
+- lld-link `/time`, `/summary` and `/verbose` differ in wording or stream.
+  Left: these are for people to read.
+
+## Differences kept in the ELF drivers
+
+Checked again against GNU ld 2.44 and LLD 23, and left for the reason given.
+
+Links:
+
+- `--target2=bogus` stays an error: GNU ld complains and then links with an
+  arbitrary relocation.
+- A `-T` script with only `-b binary` inputs under `-r` stays an error: GNU ld
+  writes the inputs' raw bytes, which no later link can read as an object.
+- `--use-blx` changes nothing. It only lets GNU ld use `blx` on ARMv5 and
+  later; Bald's interworking thunks are correct without it.
+- ld.lld mode accepts the GNU `-m` names (`shlelf`, `m68kelf`,
+  `armelf_linux`) of targets that LLD lacks but Bald links.
+- ld.lld mode accepts `/DISCARD/ : { *(*) }`, which many GNU scripts use. LLD
+  refuses it because the pattern matches its own `.shstrtab`.
+- ld.lld mode does not warn about `-z force-ibt` on AArch64, where it has no
+  effect.
+- GNU mode accepts a positional script whose `OUTPUT_ARCH` is another
+  machine. GNU ld's "cannot represent machine" comes from being built for one
+  target, and Bald is not.
+- The automatic driver reads `-undefined bogus` as GNU's `-u bogus`, as it has
+  not yet seen that the inputs are Mach-O. The link then fails and names
+  `bogus`.
+
+Layout:
+
+- ld.lld mode places `.text` before read-only data, as GNU ld does, and has no
+  `.relro_padding`: both would need a second default section order. It adds no
+  `.comment` when no input has one; that section only names the linker.
+- GNU `-q` drops an empty `.note.GNU-stack`. `PT_GNU_STACK` has its flags.
+
+Reports:
+
+- Undefined symbols, duplicates, `--warn-common`, text relocations,
+  `-z cet-report` and orphans have Bald's own wording. Only the first line of
+  an error has the prefix. The names, places and exit status agree.
+- GNU mode reports only the first missing input. The link fails either way.
+- `-r --orphan-handling=error` does not list `.group` sections, or LLD's
+  `.symtab`, `.strtab` and `.shstrtab`. A group's members are orphans too, so
+  the exit status is the same.
+- `--print-gc-sections -r` in ld.lld mode omits `.eh_frame` and its
+  relocations, and `-y` with `--wrap` omits LLD's `<internal>` references.
+- Warnings that `--fatal-warnings` promotes do not count toward
+  `--error-limit`.
+- ld.lld `--verbose`, `--help` with `--version`, GNU `-V` without the list of
+  emulations, `-t` without implicit scripts, and `--print-sysroot`, which
+  prints the sysroot given before it, serve people rather than build tools.
+
+## Decided: left as they are
+
+These were open questions here. Each was looked at again, with the reason to
+leave it.
+
+- Dependency rules in LLD's mode keep `./` in paths, list the members of thin
+  archives, escape spaces in targets and indent by two spaces. LLD removes
+  the `./`, lists only the archive, leaves the target unescaped and indents by
+  one. Make and Ninja read both spellings of a path as the same file. LLD's
+  unescaped target names two targets, and its rule misses an edit to a member
+  that the archive's own file does not show.
+- Mach-O map files list all objects and then all dylibs, where ld64.lld keeps
+  command-line order. Only the numbers differ, and each names the right file.
+- Mach-O `-dependency_info` records absolute input paths, where ld64.lld
+  repeats the command line's. A reader need not know the link's directory, and
+  both name the same file.
+- `-object_path_lto` names ThinLTO objects `DIR/0.o`, where ld64.lld writes
+  `DIR/<task>.arm64.lto.o`. The image's debug map names the files, and nothing
+  else should depend on them. ld64.lld's number counts a combined module that
+  is empty in a pure ThinLTO link, and that Bald does not write.
+- `--print-dylib-search` loses its lines without an error when standard output
+  cannot be written. So does ld64.lld, which exits with status 0.
+- Two reports naming the same file (`--why-extract` and a map) fail the link.
+  LLD opens the file twice. If the map comes second it is appended, but with
+  other pairs (a map and `--dependency-file`) the result depends on the order
+  in which LLD writes them. Either way, whoever reads one report meets the
+  other's text, so an error is more help.
+- An input whose bytes change during the link, at the same or a greater
+  length, can end the link with a panic (exit status 101) instead of an error.
+  No output is published and no cache is written. To give an error, each
+  reader would have to check or copy what it reads from a mapping, which
+  every link would pay for. A shortened input is an error, as that needs only
+  the fault handler.
 
 ## Policy questions
 

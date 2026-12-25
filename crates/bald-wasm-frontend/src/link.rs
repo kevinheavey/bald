@@ -15,6 +15,7 @@ use bald_wasm_signature_stubs::{
 };
 use bald_wasm_wrap::wrap;
 use hashbrown::HashSet;
+use std::collections::BTreeSet;
 
 pub fn link(
     par: &bald_par::Par,
@@ -382,16 +383,20 @@ fn link_impl<'a>(
         let mut export_errors = Vec::new();
         let defined = |name: &str| defs.get(name).is_some_and(|&(o, s)| !objects[o].symbols[s].undefined());
         let mut exports = None;
+        let mut missing = BTreeSet::new();
         for name in roots.iter().filter(|name| !defined(name)) {
             if !exports.get_or_insert_with(|| opts.exports.iter().collect::<HashSet<_>>()).contains(name) {
                 // A stub library's dependency, as in a final link.
                 if name != "__wasm_call_dtors" {
-                    let message = format!("undefined symbol: {name}. Required by a stub library symbol");
-                    return Err(bald_error::resolution(message));
+                    missing.insert(name.clone());
                 }
             } else if opts.reports_unresolved() {
                 bald_wasm_select::select::missing_export(opts, diagnostics, name, &mut export_errors);
             }
+        }
+        if !missing.is_empty() {
+            let errors = bald_wasm_gc_roots::missing_dependencies(missing, &stub_requirements, &objects);
+            return Err(bald_error::resolution(diagnostics.apply_error_limit(errors).join("\n")));
         }
         timer.phase("wasm-partial-prepare");
         let features = features::collect_after(opts, &objects, &active, export_errors)?;

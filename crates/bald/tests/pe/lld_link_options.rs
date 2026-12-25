@@ -1105,8 +1105,9 @@ fn force_turns_unresolved_and_duplicate_symbols_into_warnings() {
     };
     let (_, output) = link("strict.exe", &[], &[&undefined]);
     assert!(!output.status.success());
-    for force in ["/force:unresolved", "/force"] {
-        let (image, output) = link("unresolved.exe", &[force], &[&undefined]);
+    // `/include` makes the name a root as well.
+    for flags in [&["/force:unresolved"][..], &["/force"], &["/force", "/include:missing"]] {
+        let (image, output) = link("unresolved.exe", flags, &[&undefined]);
         assert_ok(&output);
         let warnings = stderr(&output);
         assert!(
@@ -1115,7 +1116,8 @@ fn force_turns_unresolved_and_duplicate_symbols_into_warnings() {
         );
         let lld = t.path("unresolved-lld.exe");
         run(reference_lld(Flavor::LldLink)
-            .args(["/entry:main", "/nodefaultlib", "/timestamp:0", force])
+            .args(["/entry:main", "/nodefaultlib", "/timestamp:0"])
+            .args(flags)
             .path_arg("/out", &lld)
             .arg(&undefined));
         let code = |image: &Path| pe_section_bytes(image, b".text");

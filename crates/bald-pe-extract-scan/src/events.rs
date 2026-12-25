@@ -9,11 +9,13 @@ pub struct Reads {
     pub references: Vec<(u64, usize, bool)>,
 }
 impl Reads {
+    /// `imports`: the names a library loaded whole imports, by its slot.
     pub fn new(
         providers: &Providers,
         initial: &[Arc<ArchiveSymbols>],
         (slots, objects, definition_slots, eager_count): (&[usize], &[ParsedCoff<'_>], &DefinitionSlots, usize),
         eager: &Symbols<usize>,
+        imports: &[(usize, usize)],
         command_line: &[(usize, bool)],
         timed: &[(u64, usize, bool)],
     ) -> anyhow::Result<Self> {
@@ -30,6 +32,7 @@ impl Reads {
             definitions.extend(symbols.defined.iter().map(|&id| (event, id)));
         }
         definitions.extend(eager.defined.iter().map(|&id| (0, id)));
+        definitions.extend(imports.iter().map(|&(slot, id)| (providers.event(slot), id)));
         let mut references = Vec::with_capacity(command_line.len() + eager.undefined.len() + timed.len());
         references.extend(command_line.iter().map(|&(id, force)| (providers.reference(id), id, force)));
         for symbols in initial.iter().skip(eager_count) {

@@ -92,7 +92,7 @@ fn serial_and_parallel_batches_cache_import_names_once_with_final_ids() {
         assert_eq!(names.lookup(name), Some(*id));
         assert_eq!(id & (1usize << 31), 0, "a pending batch ID cannot escape");
     }
-    let aliases = bald_test_support_par::par(|par| bald_pe_extract_types::auto_import::aliases(par, &mut names));
+    let aliases = bald_test_support_par::par(|par| names.import_aliases(par, &[]));
     for (slot, name) in slots {
         let public = names.lookup(&name[6..]).expect("bare names are interned before lazy references");
         assert!(aliases.contains(&(public, slot)));

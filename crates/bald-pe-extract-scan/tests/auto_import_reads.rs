@@ -22,16 +22,14 @@ fn selected(local_slot: usize, enabled: bool) -> Vec<u64> {
     let candidates = Arc::new(Providers::candidates(&archives, &index));
     let mut providers = Providers::new(&paths, &Default::default(), candidates, &names, &summaries, &slots).unwrap();
     if enabled {
-        providers.auto_imports(
-            &bald_test_support_par::par(|par| bald_pe_extract_types::auto_import::aliases(par, &mut names)),
-            &index,
-        );
+        providers.auto_imports(&bald_test_support_par::par(|par| names.import_aliases(par, &[])), &index);
     }
     let reads = Reads::new(
         &providers,
         &summaries,
         (&slots, &[], &bald_pe_extract_types::DefinitionSlots::derive(&slots, paths.len(), |_| false).unwrap(), 2),
         &Symbols::default(),
+        &[],
         &[(public, false)],
         &[],
     )
@@ -86,15 +84,13 @@ fn archive_providers(import_slot: usize, direct_slot: usize, reference_slot: usi
     let slots = [reference_slot];
     let candidates = Arc::new(Providers::candidates(&archives, &index));
     let mut providers = Providers::new(&paths, &Default::default(), candidates, &names, &summaries, &slots).unwrap();
-    providers.auto_imports(
-        &bald_test_support_par::par(|par| bald_pe_extract_types::auto_import::aliases(par, &mut names)),
-        &index,
-    );
+    providers.auto_imports(&bald_test_support_par::par(|par| names.import_aliases(par, &[])), &index);
     let reads = Reads::new(
         &providers,
         &summaries,
         (&slots, &[], &bald_pe_extract_types::DefinitionSlots::derive(&slots, paths.len(), |_| false).unwrap(), 1),
         &Symbols::default(),
+        &[],
         &[(public, false)],
         &[],
     )

@@ -203,12 +203,7 @@ pub fn assign(
             if !sc.noinhibit_exec
                 && let Some(message) = pass.assertion_failures.first()
             {
-                return Err(bald_error::message_bytes(
-                    bald_error_core::ErrorKind::InvalidInvocation,
-                    "linker script assertion failed: ",
-                    message,
-                )
-                .into_anyhow());
+                return Err(bald_error::settled_layout("linker script assertion failed: ", message));
             }
             let warnings = bald_layout_script_phdr::validate_relocatable_flags(
                 sc,

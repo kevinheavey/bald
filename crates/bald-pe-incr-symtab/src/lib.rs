@@ -8,7 +8,9 @@ use bald_pe_incr_image::image::Image;
 use bald_pe_incr_model::Resolved;
 use bald_pe_incr_place::place::Layout;
 use bald_pe_incr_state::state::{State, name_key};
-use bald_pe_incr_symtab_owners::{Labels, old_owner, old_owners, starting_locals, starts};
+use bald_pe_incr_symtab_owners::{
+    Labels, locate, locate_definition, old_owner, old_owners, referred, starting_locals, starts,
+};
 use bald_pe_incr_tables::headers::Headers;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -138,22 +140,6 @@ fn geometry_fixed(
             }
         })
 }
-fn referred(state: &State, objects: &[(usize, CoffObject<'_>)], name: &[u8]) -> bool {
-    // An import's slot is listed if only its jump is used, by the plain name.
-    name.strip_prefix(b"__imp_").is_some_and(|plain| referred(state, objects, plain))
-        || !state.movable(name_key(name))
-        || objects.iter().any(|(_, object)| {
-            object.symbols.iter().any(|s| {
-                s.section_number <= 0
-                    && matches!(
-                        s.storage_class,
-                        IMAGE_SYM_CLASS_EXTERNAL | bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
-                    )
-                    && object.symbol_name(s) == name
-            })
-        })
-}
-
 fn raw_end(headers: &Headers, image: &Image<'_>) -> Result<usize, String> {
     let count = image.read(headers.optional - 18, 2).ok_or("unreadable section count")?;
     let count = u16::from_le_bytes(count[..].try_into().unwrap()) as usize;
@@ -267,6 +253,10 @@ fn capture(
                     own.or_else(|| labels.take_empty(key)).or(covering)
                 })
             }
+        } else if section == -1 && !metadata.absolute.contains(&name_key(&name)) {
+            let owner = labels.take_absolute(name_key(&bald_pe_incr_symbol_policy::absolute_label(&name, value)));
+            label = owner.is_some();
+            owner
         } else {
             None
         };
@@ -287,24 +277,6 @@ fn capture(
         long_names.push((header.at, string(&strings, offset).ok_or("bad long section name")?));
     }
     Ok(Some(Overlay { rows, strings: vec![0; 4], long_names }))
-}
-
-fn locate(headers: &Headers, state: &State, rva: u64) -> Option<(u32, i16)> {
-    headers.sections.iter().enumerate().find_map(|(i, s)| {
-        let size =
-            state.outputs.iter().find(|o| o.rva == u64::from(s.rva)).map_or(u64::from(s.virtual_size), |o| o.size);
-        if u64::from(s.rva) <= rva && rva < u64::from(s.rva) + size.max(1) {
-            Some((u32::try_from(rva - u64::from(s.rva)).ok()?, i16::try_from(i + 1).ok()?))
-        } else {
-            None
-        }
-    })
-}
-
-fn locate_definition(headers: &Headers, state: &State, rva: u64, out: u32) -> Option<(u32, i16)> {
-    let output = state.outputs.get(out as usize)?;
-    let (number, _) = headers.section_at(output.rva)?;
-    Some((u32::try_from(rva.checked_sub(output.rva)?).ok()?, i16::try_from(number + 1).ok()?))
 }
 
 /// New GNU sections acquire their linker-script bounds as well as storage.
@@ -502,8 +474,9 @@ fn rewrite(
             None => !state.added.get(name_key(&row.name)).is_some_and(|entry| entry.resolved() == Resolved::Gone),
         }
     });
-    let mut listed: FxHashSet<_> =
-        overlay.rows.iter().filter(|r| r.class == IMAGE_SYM_CLASS_EXTERNAL).map(|r| r.name.clone()).collect();
+    let mut listed: FxHashSet<_> = (overlay.rows.iter().filter(|r| r.class == IMAGE_SYM_CLASS_EXTERNAL && !r.label))
+        .map(|r| r.name.clone())
+        .collect();
     for ((owner, object), layout) in objects.iter().zip(layouts) {
         let mut at = 0;
         while at < object.symbols.len() {
@@ -512,6 +485,21 @@ fn rewrite(
             at += 1 + usize::from(s.aux_count);
             let class = s.storage_class;
             let external = class == IMAGE_SYM_CLASS_EXTERNAL;
+            if policy & 18 == 16
+                && bald_pe_incr_symbol_policy::absolute_local(object, s).is_some()
+                && selected(object.symbol_name(s))
+            {
+                overlay.rows.push(Row {
+                    name: object.symbol_name(s).to_vec(),
+                    value: s.value,
+                    section: -1,
+                    kind: s.sym_type,
+                    class: IMAGE_SYM_CLASS_EXTERNAL,
+                    owner: Some(*owner),
+                    source: true,
+                    label: true,
+                });
+            }
             if s.section_number <= 0
                 || !(external || policy & 2 == 0 && bald_pe_incr_symbol_policy::lists_local(policy, s))
             {
@@ -568,7 +556,7 @@ fn rewrite(
                     )
             }) {
                 let name = object.symbol_name(s);
-                if !selected(name) || listed.contains(name) {
+                if !selected(name) || listed.contains(name) || bald_pe_incr_symbol_policy::unlisted(name) {
                     continue;
                 }
                 let key = name_key(name);

@@ -122,12 +122,12 @@ pub fn backend(
                     String::from_utf8_lossy(name)
                 );
             }
+            // As LLD, any type may follow inputs without file contents.
+            let kind = host.script_input_type().unwrap_or(host.sh_type);
             if lld
                 && host.inputs.any()
-                && !bald_elf_section_contracts::types_compatible(
-                    host.script_input_type().unwrap_or(host.sh_type),
-                    input.sh_type,
-                )
+                && kind != bald_elf_types::SHT_NOBITS
+                && !bald_elf_section_contracts::types_compatible(kind, input.sh_type)
             {
                 anyhow::bail!(
                     "section type mismatch for {}: <internal>:({})",
