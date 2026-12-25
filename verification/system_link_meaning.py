@@ -193,6 +193,21 @@ def damages(data, program):
                 tags.setdefault(u("<Q", data, at)[0], (at, u("<Q", data, at+8)[0]))
     if 1 in tags:
         change("needed library", "<Q", tags[1][0], 21)
+        # The loader calls no function of a filter, and glibc stops at it in a program.
+        change("a tag that nobody asked for", "<Q", tags[1][0], 0x7fffffff)
+    if thread:
+        change("thread-local storage that no memory holds", "<Q", thread[0]+40, 2**62)
+    # A loader stops at the last record of versions, and not after the number of them.
+    for table, count, link, name in ((0x6ffffffe, 0x6fffffff, 12, "needed"), (0x6ffffffc, 0x6ffffffd, 16, "defined")):
+        if table in tags:
+            at = near(tags[table][1])
+            for _ in range(tags[count][1]-1):
+                at += u("<I", data, at+link)[0]
+            change(f"no end of the {name} versions", "<I", at+link, 16)
+    if 6 in tags and 1 in tags:
+        change("a global symbol without a name", "B", near(tags[6][1])+4, 0x10)
+    if 0x6ffffff9 in tags:
+        change("count of relative relocations", "<Q", tags[0x6ffffff9][0]+8, tags[8][1]//24+1)
     if 7 in tags:
         first, size = near(tags[7][1]), tags[8][1]
         rows = [(at, *u("<QIIq", data, at)) for at in range(first, first+size, 24)]
@@ -239,6 +254,9 @@ def damages(data, program):
             for i in range(1, first):
                 if u("<H", data, versions+2*i)[0] > 1:
                     change("version", "<H", versions+2*i, 1)
+                    break
+                    # A name that the file asks for, with a number that has no record. glibc runs that here.
+                    change("number of a version", "<H", versions+2*i, 0x7ffe)
                     break
     return out
 
@@ -396,11 +414,12 @@ def link(job):
         for label, command in linkers.items():
             if label.startswith("lld") != lld:
                 continue
-            p = subprocess.run([*command, *args, "-o", folder/label], cwd=folder, text=True, capture_output=True)
+            p = subprocess.run([*command, *args, f"-Map={folder/label}.map", "-o", folder/label], cwd=folder, text=True, capture_output=True)
             if p.returncode:
                 out.append((name, compiler, label, "refused by the linker: "+p.stderr.strip().splitlines()[0][:150]))
             else:
                 files.append(folder/label)
+                (folder/f"{label}.parts").write_text(parts((folder/f"{label}.map").read_text(errors="replace")))
         flavor = ["--flavor=ld.lld"] if lld else []
 
         def check(*paths):
