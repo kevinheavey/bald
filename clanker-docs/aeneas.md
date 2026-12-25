@@ -568,6 +568,8 @@ The suite replaced 379 Kani harnesses:
     have one stub in GNU mode, and it is the address of all of them or of none (`one_function`).
   - [IfuncSlots](../verification/aeneas/IfuncSlots.lean): after `mark_stubs` and `share_stubs`, all names with one slot have the stub as their address, or none
     has. The names that code calls or whose address it computes have it (`one_address`). This is for GNU mode in programs at a fixed address.
+    [IfuncShares](../verification/aeneas/IfuncShares.lean) says the same for all files of a link: `gather` makes one table from what they note (`link_gathers`), and
+    `share_marked` gives all names with one stub the same address (`link_shares`).
   - [PayloadSections](../verification/aeneas/PayloadSections.lean): `get_payload_sec` finds or adds an output section with the name and changes no size or alignment.
     This is for links without an INSERT script. `Table` says that one section got the size and alignment of a table and all others stay.
     A new section has the type and the flags (write, load, execute and thread-local) that the caller asks for. An old one gets only flags that Bald asks for.
