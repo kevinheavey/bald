@@ -188,7 +188,7 @@ theorem asked_correct {fs : CoreLink.Files} {j : LinkReference.Command.Job} {src
     · refine Verdict.select_from (P := fun o => num o.bytes 16 2 ≠ 3) _ (fun g hg q hq m hm => ?_) (by simp) o mo
       simpa using List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp libraries g hg) q hq) m hm
     · refine links ⟨machine,script,lazy_,definitions,⟨tolerant,ignored⟩,versions⟩ (fun n => ?_) pairs settled_ trimmed
-        plan (fun f _ lt tag member => tag member f lt rfl) found ⟨moves,fun h => index.resolve_left (by simp [h]),entry,stack_,multiple⟩
+        plan (fun f _ lt tag member => tag member f lt rfl) found ⟨by rw [moves]; cases c.request.moves <;> rfl,fun h => index.resolve_left (by simp [h]),entry,stack_,multiple⟩
       rw [← wanted,List.mem_map]
       constructor
       · rintro ⟨m,hm,e⟩; rw [← SystemLink.letters_injective e]; exact hm

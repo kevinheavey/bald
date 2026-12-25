@@ -8,7 +8,7 @@ implies this one ([stream 119](lean-linker-roadmap.md#stream-119-a-short-descrip
 This page is about static x86-64 programs, at a fixed address or as static PIEs, with or without a C library.
 [Another](short-dynamic.md) adds dynamic programs and shared libraries. **It is
 tested. [Proofs](#what-is-proved) cover how it reads objects, how it selects files, and that the detailed description implies it for the
-output file of a program at a fixed address.**
+output file.**
 
 ## In plain words
 
@@ -96,7 +96,7 @@ scripts/check-linked-program.py -static crt1.o main.o ... -o prog      # the wor
 A damaged program usually gets `no answer`, too: the search follows the references and stops at the first one that differs. The line says where, as in
 `no places found: main.o:(.text): GOT or PLT reference to `main' differs`. So look there next.
 
-It knows static x86-64 programs at a fixed address, linked by GNU ld's rules. What remains to be trusted is Lean itself, its compiler, and that this description
+It knows static x86-64 programs, at a fixed address or as static PIEs, linked by GNU ld's rules. What remains to be trusted is Lean itself, its compiler, and that this description
 says what a correct program is.
 
 ## What was tested
@@ -111,7 +111,7 @@ another rule, so its files are checked for the objects that its `--trace` names.
 - Programs that find thread-local variables by calls, by TLS descriptors and by the calls of the large code model, also as static PIEs.
 - The same for static PIEs, with and without packed relocations (`-z pack-relative-relocs`), and with up to 6 faults in the tables
   that the startup code reads. The checker tries two load addresses, while the description speaks about all of them.
-- `part_proved`: the checker with a proof accepts static programs of all four linkers, and none of 24 kinds of damaged copies.
+- `part_proved`: the checker with a proof accepts static programs of all four linkers, also as PIEs, and none of 32 kinds of damaged copies.
 - 150 random commands with archives, thin archives, groups, weak and COMMON definitions and COMDAT groups select the same files in the same
   order as GNU ld.
 - 16 faults in the C program and 8 in the unwind information of the C++ program are each refused at the true placement, so some clause
@@ -148,9 +148,9 @@ These theorems say that the Lean linker and the description agree. A mistake tha
 
 ### The output file
 
-[Short.links](../verification/ShortLinkProofs.lean) proves for programs at a fixed address without a loader: if a file meets the
+[Short.links](../verification/ShortLinkProofs.lean) proves for programs without a loader, at a fixed address or as static PIEs: if a file meets the
 [detailed description](link-claim.md#what-a-file-has-to-mean) of a link, then it meets this one. The proof starts with the choice of the files from archives, so it joins the
-theorems above with those about the output file.
+theorems above with those about the output file. For a static PIE it gives one layout that is right at every address where the kernel can put the program.
 
 [asked_correct](../verification/ShortAgreeProofs.lean) says this about the program that a command asks for, as the claim about Bald has it (`System.program`): if a file means that
 program, then it is `Correct` for the words of the command. It assumes two things, and a program can test both:
@@ -160,7 +160,7 @@ program, then it is `Correct` for the words of the command. It assumes two thing
   and `-z muldefs`, and no object asks for an executable stack.
 - `Passed`: the checker found places at which the file meets the detailed description, and the conditions below hold.
 
-[ShortAgreeMain](../verification/ShortAgreeMain.lean) tests `agrees` for a command. All 85 commands of the survey for static programs at a fixed address are read alike, and so are all 99 random
+[ShortAgreeMain](../verification/ShortAgreeMain.lean) tests `agrees` for a command. All 85 commands of the survey for static programs at a fixed address are read alike, and so are 76 for static PIEs and all 99 random
 commands that the Lean linker doesn't refuse. A proof for all commands at once would have to compare two parsers for options and one for linker scripts. Instead
 the claim can ask for `agrees`, as it asks that a command is one that it covers. That the parsers find the same files in archives and the same objects is also proved for all inputs
 ([members_same](../verification/ShortArchiveProofs.lean), [archive_same and read_same](../verification/ShortInputProofs.lean)).
@@ -169,10 +169,11 @@ the claim can ask for `agrees`, as it asks that a command is one that it covers.
 lets the Lean linker plan the link from the objects that they name, and tests all premises. [verdict_sound](../verification/ShortVerdictProofs.lean) proves: if it finds nothing
 wrong, then the file is `Correct` for these words. The theorem has no other premise. It takes under two seconds for a static C program, and it accepts 158 of the 166 static
 programs at a fixed address that GNU ld and Bald made in the survey below. For the other 8 it finds no places: 4 static Rust programs, and 4 of Bald with Clang's large code model. It uses GNU ld's order for archives, so it doesn't know the answer for some C++ programs of LLD.
+For the same commands as static PIEs, it accepts 144 of 148 files of GNU ld and Bald. The other 4 are again of Bald with Clang's large code model.
 
 Everything else that the proof needs is a condition about one file. Nobody has to believe these, since the [checker](link-claim.md#checking-a-file) of the
 detailed description tests them on each file (`Case.unusual`, in [ShortConditions](../verification/ShortConditions.lean)). A file that breaks one can still be right. The theorem just says nothing about it.
-The first five apply to every output, the others to programs at a fixed address without a loader. The names are those that the checker prints.
+The first five apply to every output, the others to programs without a loader. The names are those that the checker prints.
 
 | Condition | What it says | Why usual files meet it |
 | --- | --- | --- |
@@ -181,11 +182,12 @@ The first five apply to every output, the others to programs at a fixed address 
 | `table` | The table for the search leads to whole records, and nothing changes it. | Linkers write it from the same records. |
 | `once` | No record of the inputs is in the file twice. | Linkers copy each one once. |
 | `joined` | If a linker can join a constant with written sections, the name of one of these starts alike. | Linkers join sections by the start of their names, and so does the short rule. |
-| `startup` | The program has a list of resolvers for its startup code, which can be empty, with nothing else in it. | Linkers put only resolvers there. |
-| `addresses` | The file asks for addresses between 2<sup>16</sup> and 2<sup>46</sup>. | Linkers start at 2<sup>22</sup> or 2<sup>21</sup>, and the kernel refuses very low ones. |
+| `startup` | A program at a fixed address has a list of resolvers for its startup code, which can be empty, with nothing else in it. | Linkers put only resolvers there. |
+| `moves` | A static PIE has a dynamic section, only relative relocations and resolvers, in words that it can write, and no alignment above 2<sup>21</sup>. If code finds an empty list of resolvers at zero, its ends have no other address. Code that counts from the GOT asks for its address. | Nothing else can be resolved without a loader, and the kernel picks addresses in such steps. |
+| `addresses` | The file has no address above 2<sup>46</sup>, and at a fixed address none below 2<sup>16</sup>. | Linkers start at 2<sup>22</sup> or 2<sup>21</sup>, and the kernel refuses very low ones. |
 | `libraries` | No shared library is in the link. | A program without a loader can't use one. |
 | `entry` | The program starts at a symbol in a section of the inputs. | It is `_start` of the C library. |
-| `references` | The kind of a relocation fits its symbol, a name that nothing defines is weak, and what a reference leads to is in the file. | Compilers choose them so, and linkers report names without a definition. |
+| `references` | The kind of a relocation fits its symbol, a name that nothing defines is weak, and what a reference leads to is in the file. | Compilers choose them so, and linkers report names without a definition. No section or offset comes near 2<sup>62</sup>. |
 | `records` | The same for the unwind records in the file. | They refer to code and tables of the same file. |
 | `replaced code` | Calls and descriptors for thread-local variables are replaced, and offsets in a section all count from one place. | GNU ld, LLD, Bald and the Lean linker always do that in a static program. |
 | `resolvers` | If there are resolvers, some code refers to their list. | The startup code of the C library does. Otherwise nothing would call them. |
@@ -200,7 +202,7 @@ The first five apply to every output, the others to programs at a fixed address 
 | `marked` | Only an empty section with unwind records has a symbol. | The C library's startup files mark the start of the list so. |
 
 The checker tried these conditions on 420 commands of GCC, Clang, Rust, Go and musl. For each it looked at the files of GNU ld, LLD and Bald, 1,301 in all.
-None breaks a condition. For programs with a loader or at any address, only the conditions about unwind records and joined constants apply yet. For 22 files the checker finds no places for the sections, so they don't count as accepted. The checker is too strict there:
+None breaks a condition. For programs with a loader, only the conditions about unwind records and joined constants apply yet. For 22 files the checker finds no places for the sections, so they don't count as accepted. The checker is too strict there:
 
 | Linker | Files | Not found | Why |
 | --- | --- | --- | --- |
@@ -217,7 +219,11 @@ The proof is in these parts: [the memory](../verification/ShortImageProofs.lean)
 [The layout](../verification/ShortLayoutProofs.lean) puts them together, and [the whole file](../verification/ShortFileProofs.lean) needs only the inputs,
 which [the last part](../verification/ShortLinkProofs.lean) supplies.
 
-Still open are static PIEs, and programs with a loader. The proof also found
+A program that moves is described at the addresses of its file first, where only the words that the startup code changes know how far it moved. Then
+[everything is moved as a whole](../verification/ShortLiftProofs.lean). The replacements for instructions are the same at each address, since the bytes of the file decide them
+([changes_once](../verification/ShortSectionProofs.lean)).
+
+Still open are programs with a loader. The proof also found
 [faults in this description and gaps in the detailed one](lean-linker-roadmap.md#stream-119-a-short-description-of-a-correct-program).
 
 ## What it leaves open

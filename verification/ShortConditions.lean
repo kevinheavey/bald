@@ -28,7 +28,7 @@ def tidy : Bool := c.program.atoms.all fun a => !Frames.named a.data || match Fr
     ((List.range (a.data.relocs.size-1)).all fun i => a.data.relocs[i]!.offset < a.data.relocs[i+1]!.offset) && rs.all (c.described a)
 
 /-- The record at `at_` is whole and has a header that is written as usual: the code is a distance of 4 or 8 bytes, and the
-last byte of the header's data says so. Nothing changes them at startup. -/
+last byte of the header's data says so. Nothing changes them at startup. No distance leads to an address that a program can't have. -/
 def usual (at_ : Nat) : Bool := (do
   let back ← c.number (at_+4) 4
   guard (back != 0 && back ≤ at_+4)
@@ -40,6 +40,7 @@ def usual (at_ : Nat) : Bool := (do
   let data := 13+letters+byte (13+letters)
   let n ← if byte data == 0x1b then some 4 else if byte data == 0x1c then some 8 else none
   let p ← c.near at_ (8+2*n)
+  guard (((at_ : Int)+8+signed n (Elf.number c.bytes (p+8) n)) % 2^64 < 2^63)
   return 14+letters+byte (13+letters) ≤ size && (Frames.encoding c.bytes h).toOption == some (byte data) && c.file.still first size &&
     c.file.still at_ (8+2*n) && back ≤ p+4 && h == p+4-back).getD false
 
@@ -105,6 +106,10 @@ def stems : Bool :=
   let stems : HashSet (List Nat) := HashSet.ofList (((c.link.source.files.toList.filter (·.path != "<common>")).flatMap written).map stem)
   (List.range c.program.atoms.size).all fun i => let d := c.data i; d.writes || !names.contains (outputName d.name) || stems.contains (stem d.name)
 
+/-- This name of the linker has no address: it is zero wherever the program is. -/
+def nowhere (name : String) (a : Nat) : Bool := a == 0 &&
+  if c.view.kind == 2 then name == "_DYNAMIC" else ["__rela_iplt_start","__rela_iplt_end"].contains name && c.grounded
+
 /-! ### References -/
 
 /-- The addend of a reference to this symbol doesn't choose an entry of a mergeable section. -/
@@ -141,8 +146,11 @@ def refers (file : Nat) (d : Contribution) (r : Reloc) : Bool :=
   let size := (c.link.definition k).elim 0 (·.2.size) + r.addend
   r.symbol != 0 && r.symbol < c.link.source.files[file]!.symbols.size &&
   (y.binding != 0 || match y.location with | .inside _ | .absolute => true | _ => false) &&
-  (!missing || y.binding == 2) && (y.binding == 2 || c.label k != "_DYNAMIC" || c.places.edge[c.label k]? != some 0) &&
-  (match c.place k with | .inside g n _ => c.link.source.files[g]!.sections[n]!.alloc | _ => true) &&
+  (!missing || y.binding == 2) && (y.binding == 2 || (c.places.edge[c.label k]?).all fun a => !c.nowhere (c.label k) a) &&
+  (match c.place k with
+    | .inside g n off => let s := c.link.source.files[g]!.sections[n]!; s.alloc && off < 2^62 && s.size < 2^62
+    | .layout moves => moves
+    | _ => true) &&
   (c.plan.kind k != 10 || match c.place k with | .inside g n _ => !mergeable c.link.source.files[g]!.sections[n]! | _ => false) &&
   (![32,33].contains r.code || 0 ≤ size && size < if r.code == 32 then 2^32 else 2^64) &&
   (!distance || !calls || c.plan.kind k != 10 && !missing) &&
@@ -204,14 +212,14 @@ def starts (base file : Nat) (d : Contribution) : Option (List (Option Nat)) :=
 /-- They count from the start of the block or from its end, and the name for that place agrees. -/
 def counts (base file : Nat) (d : Contribution) : Bool := (c.starts base file d).any fun all =>
   let start := all.headD none
-  start.all (fun a => a == c.block.1 || a == c.block.2) && (d.code || start.isNone) && d.relocs.all fun r => let k := c.link.key file r.symbol
-    c.label k != moduleBase || c.place k matches .layout _ && c.places.edge[moduleBase]? == some (if d.code then start.getD c.block.2 else c.block.1)
+  start.all (fun a => c.view.template.isSome && (a == c.block.1 || a == c.block.2)) && (d.code || start.isNone) && d.relocs.all fun r => let k := c.link.key file r.symbol
+    c.label k != moduleBase || c.view.template.isSome && c.place k matches .layout _ && c.places.edge[moduleBase]? == some (if d.code then start.getD c.block.2 else c.block.1)
 
 def replacing : Bool := c.present.all fun (i,base) => let d := c.data i
   !whole d || c.replaces base d && c.counts base c.program.atoms[i]!.file d
 
 /-- A program with resolvers for its startup code has code that asks for the list of them. -/
-def requested : Bool := c.view.entries.isEmpty || c.present.any fun (i,_) =>
+def requested : Bool := c.view.kind != 2 || c.view.entries.isEmpty || c.present.any fun (i,_) =>
   let d := c.data i
   whole d && (List.range d.relocs.size).any fun n => !follows d n && let k := c.link.key c.program.atoms[i]!.file d.relocs[n]!.symbol
     c.label k == "__rela_iplt_start" && c.place k matches .layout _
@@ -291,20 +299,31 @@ def marked : Bool := (List.range c.program.atoms.size).all (fun i => let d := c.
       c.label (c.link.key file r.symbol) != moduleBase && c.apartFrom file r) &&
   c.present.all fun (i,_) => !Frames.named c.program.atoms[i]!.data || c.program.atoms[i]!.data.size == 0 && c.program.atoms[i]!.data.relocs.isEmpty
 
-/-- The kernel accepts the addresses of the file. -/
-def low : Bool := c.view.segments.all fun s => s.kind != 1 || 0x10000 ≤ s.vaddr && s.vaddr+s.memsz ≤ 2^46
+/-- The kernel accepts the addresses of the file, and nothing in the program has a larger one. -/
+def low : Bool := (c.view.segments.all fun s => s.kind != 1 || (c.view.kind != 2 || 0x10000 ≤ s.vaddr) && s.vaddr+s.memsz ≤ 2^46) &&
+  c.places.base.toList.all (·.2 ≤ 2^46) && c.places.edge.toList.all (·.2 ≤ 2^46)
 
-/-- The startup code finds a list of resolvers, which can be empty. Nothing else is in the list. -/
-def started : Bool := c.places.startup.any fun (a,b) => b-a == 24*c.view.entries.length
+/-- The startup code of a program at a fixed address finds a list of resolvers, which can be empty. Nothing else is in the list. -/
+def started : Bool := c.view.kind != 2 || c.places.startup.any fun (a,b) => b-a == 24*c.view.entries.length
+
+/-- A program that can be anywhere applies its own relocations, which only move words or call resolvers and write where the program can. Its parts
+have alignments for which the kernel's choice of an address is right. -/
+def movable : Bool := c.view.kind == 2 ||
+  c.places.startup.isNone && !c.view.tags.isEmpty && (c.view.entries.all fun e => [8,37].contains e.code && c.view.allows 2 e.site 8) &&
+  (["__rela_iplt_start","__rela_iplt_end"].all fun name => !c.grounded || (c.places.edge[name]?).all (· == 0)) &&
+  (c.link.source.files.all fun f => f.sections.all fun s => !s.alloc || 2^21 % max 1 s.align == 0) &&
+  (c.present.all fun (i,_) => 2^21 % max 1 (c.data i).align == 0) && (c.view.access.all fun (s,_,align) => s.kind != 7 || 2^21 % max 1 align == 0) &&
+  -- Code that counts from the GOT asks for its address.
+  (c.places.edge.contains "_GLOBAL_OFFSET_TABLE_" || c.present.all fun (i,_) => (c.data i).relocs.all fun r => ![3,25,27,30,31].contains r.code)
 
 /-- The conditions for any program or shared object. -/
 def ordinary : List (String × Bool) := [("tidy",c.tidy),("list",c.lists.all c.listCalm),("table",c.tableCalm),("once",c.once),("joined",c.stems)]
 
-/-- Those for a program at a fixed address without a loader. -/
-def alone : List (String × Bool) := [("startup",c.started),("addresses",c.low),("libraries",c.link.source.libraries.isEmpty),("entry",c.entered),("references",c.referring),("records",c.recording),("replaced code",c.replacing),("resolvers",c.requested),("indirect functions",c.entries),("names",c.titled),
+/-- Those for a program without a loader. -/
+def alone : List (String × Bool) := [("startup",c.started),("moves",c.movable),("addresses",c.low),("libraries",c.link.source.libraries.isEmpty),("entry",c.entered),("references",c.referring),("records",c.recording),("replaced code",c.replacing),("resolvers",c.requested),("indirect functions",c.entries),("names",c.titled),
   ("constants",c.flat),("types",c.typed),("complete",c.complete),("tables",c.lined),("ends of tables",c.paired),("untouched",c.untouched),("marked",c.marked)]
 
 /-- The conditions that the file or its inputs break. The theorem is not about commands that allow missing names. -/
-def unusual : List String := ((c.ordinary ++ if c.loaded || c.view.kind != 2 || c.options.tolerant || !c.options.ignored.isEmpty then [] else c.alone).filter (!·.2)).map (·.1)
+def unusual : List String := ((c.ordinary ++ if c.loaded || c.options.tolerant || !c.options.ignored.isEmpty then [] else c.alone).filter (!·.2)).map (·.1)
 
 end SystemLink.Meaning.Case

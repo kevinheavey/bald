@@ -7,7 +7,7 @@ open SystemLink (View Key Place)
 open SystemLink.Meaning
 open Relr
 
-variable {c : Case} {first last : Nat} {x : Inputs} {l : Layout}
+variable {c : Case} {β : Nat} {x : Inputs} {l : Layout}
 
 /-! ## No two sections share memory -/
 
@@ -246,7 +246,7 @@ theorem threadsApart (p : Placed x l c origin) (ok : c.apart = true) (plain : �
     (w.tls.trans sq.1) (v.tls.trans sr.1)
 
 /-- There is at most one header of some kinds. -/
-theorem only (h : Fixed c first last) (pages : c.pages = true) {k : Nat} (kind : k ∈ [2,7,0x6474e552]) {g : Header} (mem : g ∈ headers c.bytes) (is : g.kind = k) :
+theorem only (h : Alone c β) (pages : c.pages = true) {k : Nat} (kind : k ∈ [2,7,0x6474e552]) {g : Header} (mem : g ∈ headers c.bytes) (is : g.kind = k) :
     (headers c.bytes).filter (·.kind == k) = [g] := by
   unfold Case.pages at pages
   simp only [Bool.and_eq_true] at pages
@@ -262,10 +262,10 @@ theorem only (h : Fixed c first last) (pages : c.pages = true) {k : Nat} (kind :
     | cons b fs => simp only [List.length_cons] at this; omega
 
 /-- Every thread-local section lies in the template. -/
-theorem threads (h : Fixed c first last) (p : Placed x l c origin) (pages : c.pages = true) (heads : c.headers = true)
+theorem threads (h : Alone c β) (p : Placed x l c origin) (pages : c.pages = true) (heads : c.headers = true)
     (plain : ∀ q ∈ l.kept, (x.at_ q).threads = true → (x.at_ q).merges = false ∧ (x.at_ q).frames = false) :
     ∀ q ∈ l.kept, let s := x.at_ q
-      s.threads = true → s.size ≠ 0 → ∃ t ∈ template (image c).headers, t.address % max 1 t.align = 0 ∧ t.align % max 1 s.align = 0 ∧
+      s.threads = true → s.size ≠ 0 → ∃ t ∈ template (image c β).headers, t.address % max 1 t.align = 0 ∧ t.align % max 1 s.align = 0 ∧
         t.address+(if s.zeros then t.stored else 0) ≤ l.start q ∧ l.start q+s.size ≤ t.address+(if s.zeros then t.size else t.stored) := by
   intro q mem
   dsimp only
@@ -282,7 +282,7 @@ theorem threads (h : Fixed c first last) (p : Placed x l c origin) (pages : c.pa
   cases e
   have is : t.kind = 7 := by simpa [Header.segment] using is
   have one := only h pages (k := 7) (by simp) mt is
-  refine ⟨t,by change Short.template (headers c.bytes) = some t; unfold Short.template; rw [one],?_⟩
+  refine ⟨t,by rw [image_headers]; change Short.template (headers c.bytes) = some t; unfold Short.template; rw [one],?_⟩
   unfold Case.headers at heads
   simp only [Bool.and_eq_true] at heads
   have mine := List.all_eq_true.mp heads.2 (t.segment,t.flags,t.align) (by rw [h.reads.access]; exact List.mem_map_of_mem mt)
@@ -295,16 +295,16 @@ theorem threads (h : Fixed c first last) (p : Placed x l c origin) (pages : c.pa
   cases zeros : (x.at_ q).zeros <;> rw [zeros] at here <;> simpa using here
 
 /-- The pages that become read-only have nothing that the program still writes. -/
-theorem protected_ (h : Fixed c first last) (p : Placed x l c origin) (pages : c.pages = true) (ok : c.guarded = true)
+theorem protected_ (h : Alone c β) (p : Placed x l c origin) (pages : c.pages = true) (ok : c.guarded = true)
     (plain : ∀ q ∈ l.kept, (x.at_ q).writes = true → (x.at_ q).merges = false ∧ (x.at_ q).frames = false) :
-    ∀ g ∈ (image c).headers, g.kind = 0x6474e552 →
+    ∀ g ∈ (image c β).headers, g.kind = 0x6474e552 →
       let first := g.address/page*page
       let last := (g.address+g.size)/page*page
       let free := fun a n => n = 0 ∨ last ≤ first ∨ a+n ≤ first ∨ last ≤ a
       (∀ q ∈ l.kept, let s := x.at_ q
         s.writes = true → s.settled = false → free (l.start q) s.size) ∧ ∀ n ∈ l.commons, free (l.common n) (commonSize x n).1 := by
   intro g mem is
-  change g ∈ headers c.bytes at mem
+  rw [image_headers] at mem
   have one := only h pages (k := 0x6474e552) (by simp) mem is
   have sealed_ : c.sealed = some (g.address/4096*4096,(g.address+g.size)/4096*4096) := by
     unfold Case.sealed
@@ -358,9 +358,9 @@ theorem protected_ (h : Fixed c first last) (p : Placed x l c origin) (pages : c
 /-! ## COMMON storage -/
 
 /-- COMMON storage is clear, aligned, and the program can write it but not run it. -/
-theorem storage (h : Fixed c first last) (p : Placed x l c origin) (sections : c.sections = true) (split : ∀ g ∈ loads c.bytes, g.size ≠ 0 → g.flags &&& 3 ≠ 3) :
+theorem storage (h : Alone c β) (p : Placed x l c origin) (sections : c.sections = true) (split : ∀ g ∈ loads c.bytes, g.size ≠ 0 → g.flags &&& 3 ≠ 3) :
     ∀ n ∈ l.commons, l.common n % max 1 (commonSize x n).2 = 0 ∧ ∀ i < (commonSize x n).1,
-      (image c).memory (l.common n+i) = some (.byte 0) ∧ (image c).access (l.common n+i) % 8 = 6 := by
+      (image c β).memory (l.common n+i) = some (.byte 0) ∧ (image c β).access (l.common n+i) % 8 = 6 := by
   intro n mn
   obtain ⟨i,at_,_,s⟩ := p.common n mn
   have holds : c.holds i (l.common n) = true := by
@@ -371,13 +371,12 @@ theorem storage (h : Fixed c first last) (p : Placed x l c origin) (sections : c
   obtain ⟨clear,still⟩ := holds_zero holds some_ s.zero s.tls
   rw [s.size] at clear still
   constructor
-  · unfold image
-    rw [fixed_still (h.still still) lt,zeros_mapped h.reads h.loads clear lt]
+  · rw [h.still_byte (h.still still) lt,zeros_mapped h.reads h.loads clear lt]
     rfl
   · have access := holds_access holds some_ (by rw [s.tls,Bool.and_false])
     rw [s.writes,s.code,s.size] at access
     obtain ⟨g,mem,flags,low,high⟩ := allows_header h.reads access
-    have : (image c).access (l.common n+j) = g.flags := access_header h.loads mem (by omega) (by omega)
+    have : (image c β).access (l.common n+j) = g.flags := by rw [image_access]; exact access_header h.loads mem (by omega) (by omega)
     rw [this]
     have no := split g mem (by omega)
     have mask : ∀ m, 7 &&& m = m → g.flags &&& m = (g.flags % 8) &&& m := fun m eq => by

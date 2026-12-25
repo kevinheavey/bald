@@ -676,7 +676,9 @@ def part_proved(test, d):
         return print("  skipped without --proved")
     for name, command, status, damage in (
             ("c", ["gcc", "-static", "first.o", "second.o"], 224, damaged), ("gc", ["gcc", "-static", "-Wl,--gc-sections", "first.o", "second.o"], 224, None),
-            ("table", ["g++", "-static", "-Wl,--eh-frame-hdr", "main.o"], 0, unwinding), ("bare", ["gcc", "-static", "-nostdlib", "-Wl,--build-id=none", "bare.o"], 40, None)):
+            ("table", ["g++", "-static", "-Wl,--eh-frame-hdr", "main.o"], 0, unwinding), ("bare", ["gcc", "-static", "-nostdlib", "-Wl,--build-id=none", "bare.o"], 40, None),
+            ("pie", ["gcc", "-static-pie", "first.o", "second.o"], 224, loader_faults),
+            ("packed", ["gcc", "-static-pie", "-Wl,-z,pack-relative-relocs", "first.o", "second.o"], 224, loader_faults)):
         words = test.words(*command)
         if test.agree:
             assert run(test.agree, *words, cwd=d, ok=False).stdout == "alike\n", command

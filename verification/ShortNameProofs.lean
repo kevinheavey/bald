@@ -8,7 +8,7 @@ open SystemLink.Meaning
 open Relr
 open LinkReference.TlsLower (Form gdForm)
 
-variable {c : Case} {first last : Nat} {x : Inputs} {l : Layout}
+variable {c : Case} {β : Nat} {x : Inputs} {l : Layout}
 
 /-- The definition that the Lean linker chose for a name is the target of the short description. This is about the inputs only. -/
 inductive Meets (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) (k : Key) : Place → Target → Prop where
@@ -23,6 +23,12 @@ abbrev origin_ (c : Case) (q : Nat × Nat) : SystemLink.Contribution := c.link.s
 
 /-- Where the detailed description has the string or constant that starts at an offset. -/
 def entryAt (c : Case) (q : Nat × Nat) (start : Nat) : Option Nat := (c.places.spot[(q,start)]?).or (c.home q start)
+
+/-- The addresses in the file leave room for a program that moves, and the names that `Case.nowhere` means are zero. -/
+structure Bounded (c : Case) : Prop where
+  base : ∀ (q : Nat × Nat) (b : Nat), c.places.base[q]? = some b → b ≤ 2^46
+  edge : ∀ (n : String) (a : Nat), c.places.edge[n]? = some a → a ≤ 2^46
+  ends : c.view.kind ≠ 2 → c.grounded = true → ∀ n ∈ ["__rela_iplt_start","__rela_iplt_end"], ∀ a, c.places.edge[n]? = some a → a = 0
 
 /-- The layout has the addresses of the detailed description. -/
 structure Addressed (x : Inputs) (l : Layout) (c : Case) (common : Nat × Nat → Option Name) : Prop where
@@ -39,11 +45,12 @@ structure Addressed (x : Inputs) (l : Layout) (c : Case) (common : Nat × Nat �
     | some name => name ∈ l.commons
   there : ∀ q, common q = none → Case.mergeable (origin_ c q) = true → ∀ i < (origin_ c q).size, ∀ a, c.equal q (origin_ c q) i a = true →
     q ∈ l.kept ∧ l.omits q.1 q.2 i = false ∧ (i+1 = (origin_ c q).size → l.omits q.1 q.2 (i+1) = false)
-  /-- Without a dynamic section, `_DYNAMIC` has no address here and zero there. -/
-  names : ∀ n, l.names (ascii n) = (c.places.edge[n]?).filter fun a => !(n == "_DYNAMIC" && a == 0)
+  /-- Some names have no address here and zero there. -/
+  names : ∀ n, l.names (ascii n) = (c.places.edge[n]?).filter fun a => !c.nowhere n a
+  bounds : Bounded c
   merges : ∀ q, common q = none → (∃ s a, entryAt c q s = some a) → (x.at_ q).merges = Case.mergeable (origin_ c q)
   /-- The address of an indirect function is that of a PLT entry, if the detailed description has one. -/
-  stub : ∀ file i g n off f, file < c.link.source.files.size → i < c.link.source.files[file]!.symbols.size → let k := c.link.key file i; c.plan.kind k = 10 → c.place k = .inside g n off → c.home (g,n) off = some f → StubAt x l c f c.places.spot[((g,n),off)]?
+  stub : ∀ file i g n off f, file < c.link.source.files.size → i < c.link.source.files[file]!.symbols.size → let k := c.link.key file i; c.plan.kind k = 10 → c.place k = .inside g n off → c.home (g,n) off = some f → StubAt l c f c.places.spot[((g,n),off)]?
 
 theorem Addressed.address {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {n : String} {a : Nat} (at_ : c.places.edge[n]? = some a) :
     (l.names (ascii n)).getD 0 = a := by
@@ -51,8 +58,15 @@ theorem Addressed.address {common : Nat × Nat → Option Name} (ad : Addressed 
   split
   · rfl
   · rename_i no
-    simp only [Bool.not_eq_true',Bool.not_eq_false,Bool.and_eq_true,beq_iff_eq] at no
-    exact no.2.symm
+    simp only [Bool.not_eq_true',Bool.not_eq_false,Case.nowhere,Bool.and_eq_true,beq_iff_eq] at no
+    exact no.1.symm
+
+/-- The names that have an address move with the program. -/
+theorem Addressed.moved {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {n : String} {a : Nat} (at_ : c.places.edge[n]? = some a)
+    (some_ : c.nowhere n a = false) : ((l.shift β).names (ascii n)).getD 0 = β+a := by
+  show ((l.names (ascii n)).map (β+·)).getD 0 = _
+  rw [ad.names,at_,Option.filter_some,some_]
+  rfl
 
 theorem home_entry {q : Nat × Nat} {b : Nat} (at_ : c.places.base[q]? = some b) : ∃ s a, entryAt c q s = some a := by
   refine ⟨0,?_⟩
@@ -98,7 +112,7 @@ theorem equal_place {common : Nat × Nat → Option Name} (ad : Addressed x l c 
   exact ⟨lt,this,fun e => by rw [next e,this]⟩
 
 /-- Where the detailed description accepts an address for a name, the short one has the same. -/
-theorem stands_address (h : Fixed c first last) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {k : Key} {t : Target} {kind : Nat}
+theorem stands_address (h : Alone c β) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {k : Key} {t : Target} {kind : Nat}
     (meets : Meets x c common k (c.place k) t) (sort_ : c.plan.kind k = kind) (ten : kind ≠ 10) {a : Nat} (lt : a < 2^64) {addend : Int} {seen : Bool}
     (way : (∀ n, spot x t kind n = (t,n)) ∨ 0 ≤ addend)
     (ok : c.stands k a addend seen = true) : l.address x (spot x t kind addend).1 < 2^64 ∧ ((l.address x (spot x t kind addend).1 : Int)+(spot x t kind addend).2-addend-a) % 2^64 = 0 := by
@@ -192,15 +206,183 @@ theorem stands_address (h : Fixed c first last) {common : Nat × Nat → Option 
     rw [none_,ok]
     simp
 
+/-- The size of the sections and the values of the symbols, compared to the addresses of a program. -/
+def Small (c : Case) (k : Key) : Prop := (∀ g n off, c.place k = .inside g n off → off < 2^62 ∧ (origin_ c (g,n)).size < 2^62) ∧ ∀ m, c.place k = .layout m → m = true
+
+/-- What moves with the program has an address in its lower half. -/
+theorem stands_small (h : Alone c β) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {k : Key} {t : Target} {kind : Nat}
+    (meets : Meets x c common k (c.place k) t) (sort_ : c.plan.kind k = kind) (ten : kind ≠ 10) (small : Small c k) {a : Nat} {addend : Int} {seen : Bool}
+    (way : (∀ n, spot x t kind n = (t,n)) ∨ 0 ≤ addend)
+    (ok : c.stands k a addend seen = true) :
+    (l.shift β).address x (spot x t kind addend).1 = drift c k β+l.address x (spot x t kind addend).1 ∧
+      (drift c k β = 0 ∨ l.address x (spot x t kind addend).1 < 2^63) := by
+  by_cases two : c.view.kind = 2
+  · have zero := h.fixed two
+    have : drift c k β = 0 := drift_fixed h (by simp [two])
+    rw [this,zero,shift_zero,Nat.zero_add]
+    exact ⟨rfl,.inl rfl⟩
+  unfold Case.stands at ok
+  have direct : c.indirect k = false := by unfold Case.indirect; rw [sort_]; simp [ten]
+  obtain ⟨small,moves_⟩ := small
+  cases place : c.place k with
+  | inside g n off =>
+    rw [drift_inside place]
+    rw [place] at meets ok
+    obtain ⟨low,size_⟩ := small g n off place
+    dsimp only at ok
+    simp only [h.free,direct,Bool.false_eq_true,ite_false] at ok
+    cases meets with
+    | inside own =>
+      have at_ : ∃ i, (spot x (.inside g n off) kind addend).1 = .inside g n i ∧ l.place g n i < 2^63 := by
+        split at ok
+        · rename_i merges
+          have parted : (x.at_ (g,n)).merges = true := by rw [ad.merges _ own (equal_entry ok)]; exact merges
+          -- The entry is in memory.
+          have there : ∀ i b, c.equal (g,n) (origin_ c (g,n)) i b = true → i < (origin_ c (g,n)).size ∧ b < 2^47+2^62 := by
+            intro i b ok
+            unfold Case.equal at ok
+            simp only [Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at ok
+            obtain ⟨⟨⟨lt,le⟩,_⟩,keeps⟩ := ok
+            unfold Case.keeps at keeps
+            have near : ∃ s p, c.near (b-(i-Case.entryStart (origin_ c (g,n)) i)) s = some p := by
+              apply Classical.byContradiction
+              intro no
+              have none_ : ∀ s, c.near (b-(i-Case.entryStart (origin_ c (g,n)) i)) s = none := fun s => by
+                cases e : c.near (b-(i-Case.entryStart (origin_ c (g,n)) i)) s with
+                | none => rfl
+                | some p => exact absurd ⟨s,p,e⟩ no
+              simp [none_] at keeps
+            obtain ⟨s,p,near⟩ := near
+            obtain ⟨f,mem,_,high,_⟩ := offset_header h.reads near
+            have := (h.loads.fits f mem).2.2.2.2
+            have := (h.loads.fits f mem).2.1
+            refine ⟨lt,?_⟩
+            omega
+          have both : ∀ i b, (c.equal (g,n) (origin_ c (g,n)) i b || i == (origin_ c (g,n)).size && decide (0 < i) && decide (0 < b) &&
+              c.equal (g,n) (origin_ c (g,n)) (i-1) (b-1)) = true → l.place g n i < 2^63 := by
+            intro i b ok
+            rcases Bool.or_eq_true_iff.mp ok with ok | ok
+            · have := (equal_place ad own merges ok).2.1
+              have := (there _ _ ok).2
+              dsimp only at *
+              omega
+            · simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at ok
+              obtain ⟨⟨⟨size,pos⟩,first_⟩,ok⟩ := ok
+              have := (equal_place ad own merges ok).2.2 (by omega)
+              have low := (there _ _ ok).2
+              rw [show i-1+1 = i by omega] at this
+              dsimp only at this low
+              omega
+          rw [sort_] at ok
+          by_cases three : kind = 3
+          · subst three
+            have pos : 0 ≤ addend := by
+              refine way.elim (fun all => ?_) id
+              have := congrArg Prod.snd (all 1)
+              unfold spot at this
+              dsimp only at this
+              rw [ite_eq_left ⟨rfl,parted⟩] at this
+              simp at this
+            have there := both _ _ ok
+            simp only [beq_self_eq_true,ite_true,Int.max_eq_right pos] at there
+            refine ⟨_,?_,there⟩
+            unfold spot
+            dsimp only
+            rw [ite_eq_left ⟨rfl,parted⟩]
+          · have there := both _ _ ok
+            have no : (kind == 3) = false := by simpa using three
+            simp only [no,Bool.false_eq_true,ite_false,Int.add_zero,Int.toNat_natCast] at there
+            refine ⟨_,?_,there⟩
+            unfold spot
+            dsimp only
+            rw [ite_eq_right (fun e => three e.1)]
+        · rename_i merges
+          obtain ⟨base,at_,e⟩ := Option.map_eq_some_iff.mp (beq_iff_eq.mp ok)
+          have flat : (x.at_ (g,n)).merges = false := by rw [ad.merges _ own (home_entry at_)]; simpa using merges
+          refine ⟨off,?_,?_⟩
+          · unfold spot
+            dsimp only
+            rw [ite_eq_right (by rw [flat]; simp)]
+          · rw [ad.whole (g,n) own (by simpa using merges) _ at_]
+            have := ad.bounds.base _ _ at_
+            omega
+      obtain ⟨i,same,lt⟩ := at_
+      rw [same]
+      exact ⟨rfl,.inr lt⟩
+    | @common _ _ name own =>
+      simp only [(ad.storage _ _ own).1,Bool.false_eq_true,ite_false] at ok
+      obtain ⟨base,at_,e⟩ := Option.map_eq_some_iff.mp (beq_iff_eq.mp ok)
+      refine ⟨rfl,.inr ?_⟩
+      show l.common name < _
+      rw [(ad.storage _ _ own).2 _ at_]
+      have := ad.bounds.base _ _ at_
+      omega
+  | absolute v =>
+    have : drift c k β = 0 := drift_fixed h (by simp [Case.immobile,two,place])
+    rw [place] at meets
+    cases meets
+    rw [this,Nat.zero_add]
+    exact ⟨rfl,.inl rfl⟩
+  | missing =>
+    have : drift c k β = 0 := drift_fixed h (by simp [Case.immobile,two,place])
+    rw [place] at meets
+    cases meets with
+    | missing none_ =>
+      rw [this,Nat.zero_add]
+      refine ⟨?_,.inl rfl⟩
+      unfold spot Layout.address
+      dsimp only
+      rw [none_]
+      rfl
+  | shared g n => rw [place] at meets; cases meets
+  | layout m =>
+    obtain rfl := moves_ m place
+    rw [place] at meets ok
+    dsimp only at ok
+    have edge := beq_iff_eq.mp ok
+    cases meets with
+    | @edge _ weak name is some_ =>
+      have value : ∀ l : Layout, l.address x (spot x (.open_ name weak) kind addend).1 = (l.names name).getD 0 := by
+        intro l
+        unfold spot Layout.address
+        dsimp only
+        rw [show ((purpose x name).isNone && weak) = false by cases e : purpose x name <;> simp_all]
+        rfl
+      have named := ad.names (c.label k)
+      rw [edge,← is] at named
+      rw [value,value]
+      show ((l.names name).map (β+·)).getD 0 = _ ∧ _
+      by_cases gone : c.vacant k = true ∧ c.grounded = true
+      · have zero := ad.bounds.ends two gone.2 (c.label k) (List.contains_iff_mem.mp gone.1) a edge
+        have : drift c k β = 0 := drift_fixed h (by simp [Case.immobile,two,place,gone.1,gone.2])
+        have none_ : c.nowhere (c.label k) a = true := by
+          unfold Case.nowhere
+          have := gone.1
+          unfold Case.vacant at this
+          simp only [zero,two,beq_iff_eq,ite_false,this,gone.2,Bool.and_self,beq_self_eq_true]
+        rw [this,named,Option.filter_some,none_]
+        exact ⟨rfl,.inl rfl⟩
+      · have : drift c k β = β := drift_moves (by simp only [Case.immobile,place]; cases a : c.vacant k <;> cases b : c.grounded <;> simp [a,b] at gone ⊢)
+        have some_ : c.nowhere (c.label k) a = false := by
+          unfold Case.nowhere
+          unfold Case.vacant at gone
+          rw [Bool.eq_false_iff]
+          intro yes
+          simp only [two,beq_iff_eq,ite_false,Bool.and_eq_true] at yes
+          exact gone yes.2
+        have := ad.bounds.edge _ _ edge
+        rw [‹drift c k β = β›,named,Option.filter_some,some_]
+        exact ⟨rfl,.inr (by show a < _; omega)⟩
+
 /-- What a name leads to is in the program. The linker's own names come later. -/
-theorem stands_has (h : Fixed c first last) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {k : Key} {t : Target} {kind : Nat}
+theorem stands_has (h : Alone c β) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {k : Key} {t : Target} {kind : Nat}
     (meets : Meets x c common k (c.place k) t) (sort_ : c.plan.kind k = kind) {a : Nat} {addend : Int} {seen : Bool}
     (way : (∀ n, spot x t kind n = (t,n)) ∨ 0 ≤ addend) (flat : kind = 10 → ∀ g n off, c.place k = .inside g n off → Case.mergeable (origin_ c (g,n)) = false)
-    (serves : ∀ n weak, t = .open_ n weak → (purpose x n).isSome = true → l.Has x (image c) t)
-    (ok : c.stands k a addend seen = true) : l.Has x (image c) (spot x t kind addend).1 := by
+    (serves : ∀ n weak, t = .open_ n weak → (purpose x n).isSome = true → l.Has x (image c β) t)
+    (ok : c.stands k a addend seen = true) : l.Has x (image c β) (spot x t kind addend).1 := by
   -- A whole section or COMMON storage with an address.
   have home : ∀ {g n off f}, c.home (g,n) off = some f → Case.mergeable (origin_ c (g,n)) = false →
-      Meets x c common k (.inside g n off) t → l.Has x (image c) (spot x t kind addend).1 := by
+      Meets x c common k (.inside g n off) t → l.Has x (image c β) (spot x t kind addend).1 := by
     intro g n off f home flat meets
     obtain ⟨base,at_,_⟩ := Option.map_eq_some_iff.mp home
     have := ad.here _ _ at_
@@ -401,51 +583,62 @@ structure Refer (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) (f
   slot : r.code ∉ [1,2,10,11,12,13,14,15,24,25] → ∀ n, spot x t kind n = (t,n)
   named : r.code ∈ [2,13,15,24] → d.code = true → ∀ n, spot x t kind n = (t,n)
   positive : (∀ n, spot x t kind n = (t,n)) ∨ 0 ≤ r.addend
+  small : Small c (c.link.key file r.symbol)
 
-theorem leadsTo_small {base width : Nat} {r : SystemLink.Reloc} {q : Nat × Int} (mem : q ∈ leadsTo c base r width) : q.1 < 2^64 := by
-  unfold leadsTo at mem
-  dsimp only at mem
-  split at mem
-  · cases mem
-  have words : ∀ p, q ∈ (c.number p 8).toList.map (fun n => (n,(0 : Int))) → q.1 < 2^64 := by
-    intro p mem
-    obtain ⟨n,hn,rfl⟩ := List.mem_map.mp mem
-    exact number_eight (Option.mem_toList.mp hn)
-  simp only [List.mem_append,List.mem_flatMap,List.mem_cons,List.not_mem_nil,or_false] at mem
-  rcases mem with (((rfl | rfl | rfl | rfl | rfl | rfl) | mem) | mem) | ⟨_,_,rfl | mem⟩
-  all_goals first
-    | exact less_small _ _
-    | exact words _ mem
-    | skip
-  obtain ⟨n,hn,rfl⟩ := List.mem_map.mp mem
-  obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp hn)
-  dsimp only
-  omega
+theorem table_nowhere (a : Nat) : c.nowhere "_GLOBAL_OFFSET_TABLE_" a = false := by
+  unfold Case.nowhere
+  split
+  · rw [show ("_GLOBAL_OFFSET_TABLE_" == "_DYNAMIC") = false by decide,Bool.and_false]
+  · rw [show ["__rela_iplt_start","__rela_iplt_end"].contains "_GLOBAL_OFFSET_TABLE_" = false by decide,Bool.false_and,Bool.and_false]
 
-theorem table_edge (h : Fixed c first last) {a : Nat} (at_ : c.table = some a) : c.places.edge["_GLOBAL_OFFSET_TABLE_"]? = some a := by
+theorem table_edge (h : Alone c β) (ok : c.movable = true) {i base : Nat} (mi : (i,base) ∈ c.present) {r : SystemLink.Reloc} (mr : r ∈ (c.data i).relocs)
+    (which : r.code ∈ [3,25,27,30,31]) {a : Nat} (at_ : c.table = some a) : c.places.edge["_GLOBAL_OFFSET_TABLE_"]? = some a := by
   unfold Case.table at at_
-  rw [h.started.tags] at at_
-  simpa using at_
+  cases edge : c.places.edge["_GLOBAL_OFFSET_TABLE_"]? with
+  | some b => rw [edge] at at_; exact at_
+  | none =>
+    exfalso
+    rw [edge] at at_
+    by_cases two : c.view.kind = 2
+    · obtain ⟨_,_,_,started,_⟩ := h.begins two
+      rw [started.tags] at at_
+      cases at_
+    · unfold Case.movable at ok
+      simp only [Bool.or_eq_true,beq_iff_eq,two,false_or,Bool.and_eq_true] at ok
+      rcases ok.2 with there | none_
+      · rw [← Std.HashMap.isSome_getElem?_eq_contains,edge] at there
+        cases there
+      · have := Array.all_eq_true_iff_forall_mem.mp (List.all_eq_true.mp none_ _ mi) r mr
+        rw [List.contains_iff_mem.mpr which] at this
+        cases this
 
-theorem agrees (h : Fixed c first last) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {base file : Nat} {d : SystemLink.Contribution} {r : SystemLink.Reloc}
+theorem agrees (h : Alone c β) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {base file : Nat} {d : SystemLink.Contribution} {r : SystemLink.Reloc}
     {width : Nat} {t : Target} {kind size : Nat} (f : Refer x c common file d r width t kind size)
-    (quiet : ∀ s, slotAt c base file d r = some s → l.Quiet x s) (alone : ∀ s, c.foreign s = true → l.Quiet x s) : Agrees x l c base file d r width t kind size where
+    (got : r.code ∈ [3,25,27,30,31] → ∀ a, c.table = some a → c.places.edge["_GLOBAL_OFFSET_TABLE_"]? = some a)
+    (quiet : ∀ s, slotAt c base file d r = some s → l.Quiet x s) (alone : ∀ s, c.foreign s = true → l.Quiet x s) : Agrees x l β c base file d r width t kind size where
   sort_ := f.sort_
   missing := fun gone => ⟨by
     have := f.meets
     rw [gone] at this
     cases this with
     | missing none_ => simp [absent,none_],fun code => f.called code (.inr gone)⟩
-  plain := fun ten q mem way seen ok => by
-    have lt := leadsTo_small mem
-    rcases way with same | all
-    · rw [same] at ok
-      have := stands_address h ad f.meets f.sort_ ten lt f.positive ok
-      exact this
-    · have := stands_address h ad f.meets f.sort_ ten lt (.inl all) ok
-      rw [all] at this ⊢
-      dsimp only at this ⊢
-      exact ⟨this.1,by have := this.2; omega⟩
+  plain := fun ten a n lt way seen ok => by
+    obtain ⟨near,moved,small⟩ : (l.address x (spot x t kind r.addend).1 < 2^64 ∧
+        ((l.address x (spot x t kind r.addend).1 : Int)+(spot x t kind r.addend).2-r.addend-a) % 2^64 = 0) ∧
+        (l.shift β).address x (spot x t kind r.addend).1 = drift c (c.link.key file r.symbol) β+l.address x (spot x t kind r.addend).1 ∧
+        (drift c (c.link.key file r.symbol) β = 0 ∨ l.address x (spot x t kind r.addend).1 < 2^63) := by
+      rcases way with same | all
+      · subst same
+        exact ⟨stands_address h ad f.meets f.sort_ ten lt f.positive ok,stands_small h ad f.meets f.sort_ ten f.small f.positive ok⟩
+      · have one := stands_address h ad f.meets f.sort_ ten lt (.inl all) ok
+        have two := stands_small h ad f.meets f.sort_ ten f.small (.inl all) ok
+        rw [all] at one two ⊢
+        dsimp only at one two ⊢
+        exact ⟨⟨one.1,by have := one.2; omega⟩,two⟩
+    have le : drift c (c.link.key file r.symbol) β ≤ β := by unfold drift; split <;> omega
+    have := h.small
+    rw [moved]
+    exact ⟨by omega,by omega⟩
   indirect := fun ten => by
     obtain ⟨g,n,off,place,flat⟩ := f.function ten
     refine ⟨g,n,off,place,fun a home => ⟨?_,ad.stub _ _ g n off a f.inside.1 f.inside.2 (f.sort_.trans ten) place home⟩,fun code => f.called code (.inl ten)⟩
@@ -453,19 +646,19 @@ theorem agrees (h : Fixed c first last) {common : Nat × Nat → Option Name} (a
     rw [place] at this
     obtain ⟨b,at_,rfl⟩ := Option.map_eq_some_iff.mp home
     cases this with
-    | inside own => exact ad.whole (g,n) own flat _ at_ off
-    | common own => exact ((ad.storage _ _ own).2 _ at_).trans (Nat.add_zero _).symm
+    | inside own => exact congrArg (β+·) (ad.whole (g,n) own flat _ at_ off)
+    | common own => exact congrArg (β+·) (((ad.storage _ _ own).2 _ at_).trans (Nat.add_zero _).symm)
   quiet := quiet
   foreign := alone
-  table := fun a at_ => ad.address at_
-  same := fun a at_ => ad.address (table_edge h at_)
+  table := fun a at_ => ad.moved at_ (table_nowhere a)
+  same := fun which a at_ => ad.moved (got which a at_) (table_nowhere a)
   extent := f.extent
   slot := f.slot
   named := f.named
 
 /-- The end of the thread's block is at the same place for both. -/
-theorem block_pointer (h : Fixed c first last) (pages : c.pages = true) (heads : c.headers = true) : c.block.2 = threadPointer (image c).headers := by
-  change _ = threadPointer (headers c.bytes)
+theorem block_pointer (h : Alone c β) (pages : c.pages = true) (heads : c.headers = true) : c.block.2 = threadPointer (image c β).headers := by
+  rw [image_headers]
   unfold Case.block View.template threadPointer
   rw [h.reads.access]
   cases found : ((headers c.bytes).map fun h => (h.segment,h.flags,h.align)).find? (·.1.kind == 7) with
@@ -493,23 +686,58 @@ theorem block_pointer (h : Fixed c first last) (pages : c.pages = true) (heads :
     rw [Nat.max_eq_right (by omega : 1 ≤ g.align)]
     try congr 2; try omega
 
-theorem thread_agrees (h : Fixed c first last) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {base file : Nat} {d : SystemLink.Contribution} {r : SystemLink.Reloc}
+theorem template_some (h : Alone c β) (pages : c.pages = true) (ok : c.view.template.isSome = true) : (template (image c β).headers).isSome = true := by
+  rw [image_headers]
+  unfold View.template at ok
+  rw [Option.isSome_map,h.reads.access] at ok
+  obtain ⟨q,found⟩ := Option.isSome_iff_exists.mp ok
+  obtain ⟨g,mem,rfl⟩ := List.mem_map.mp (List.mem_of_find?_eq_some found)
+  have is : g.kind = 7 := by simpa [Header.segment] using List.find?_some found
+  unfold template
+  rw [Placed.only h pages (k := 7) (by simp) mem is]
+  rfl
+
+/-- A program that moves goes on by a multiple of its alignments. -/
+theorem movable_fits (h : Alone c β) (ok : c.movable = true) : Aligns (image c β) β := by
+  intro g mem
+  by_cases two : c.view.kind = 2
+  · rw [h.fixed two]; exact Nat.dvd_zero _
+  · unfold Case.movable at ok
+    simp only [Bool.or_eq_true,beq_iff_eq,two,false_or,Bool.and_eq_true] at ok
+    rw [image_headers] at mem
+    have there : g ∈ headers c.bytes ∧ g.kind = 7 := by
+      unfold template at mem
+      split at mem
+      · rename_i a one
+        cases mem
+        have := List.mem_filter.mp (show g ∈ (headers c.bytes).filter (·.kind == 7) by rw [one]; exact List.mem_singleton.mpr rfl)
+        simpa using this
+      · cases mem
+    have := List.all_eq_true.mp ok.1.2 (g.segment,g.flags,g.align) (by rw [h.reads.access]; exact List.mem_map_of_mem there.1)
+    simp only [Header.segment,there.2,bne_self_eq_false,Bool.false_or,beq_iff_eq] at this
+    exact Nat.dvd_trans (Nat.dvd_of_mod_eq_zero this) h.round
+
+theorem thread_agrees (h : Alone c β) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {base file : Nat} {d : SystemLink.Contribution} {r : SystemLink.Reloc}
     {width : Nat} {t : Target} {kind size : Nat} (f : Refer x c common file d r width t kind size) (pages : c.pages = true) (heads : c.headers = true)
-    (quiet : ∀ s, slotAt c base file d r = some s → l.Quiet x s)
-    (spots : ∀ n, spot x t kind n = (t,n)) (ten : kind ≠ 10) (operand : r.code ∈ [19,22,34,44,45,50] → r.addend = -4) : ThreadAgrees x l c base file d r t kind where
+    (movable : c.movable = true) (quiet : ∀ s, slotAt c base file d r = some s → l.Quiet x s)
+    (spots : ∀ n, spot x t kind n = (t,n)) (ten : kind ≠ 10) (operand : r.code ∈ [19,22,34,44,45,50] → r.addend = -4) : ThreadAgrees x l β c base file d r t kind where
   missing := fun gone => by
     have := f.meets
     rw [gone] at this
     cases this with
     | missing none_ => simp [absent,none_]
-  plain := fun a n lt ok => by
-    have := (stands_address h ad f.meets f.sort_ ten lt (.inl spots) ok).2
-    rw [spots] at this
-    dsimp only at this
+  plain := fun ⟨_,_,_,place⟩ a n lt ok => by
+    have one := (stands_address h ad f.meets f.sort_ ten lt (.inl spots) ok).2
+    have two := (stands_small h ad f.meets f.sort_ ten f.small (.inl spots) ok).1
+    rw [drift_inside place] at two
+    rw [spots] at one two
+    dsimp only at one two
     omega
   spot := spots
   function := ten
   pointer := block_pointer h pages heads
+  fits := movable_fits h movable
+  some_ := template_some h pages
   operand := operand
   quiet := quiet
 
@@ -570,11 +798,11 @@ theorem Placed.foreign {origin : Nat → (Nat × Nat) ⊕ Name} (p : Placed x l 
     rwa [s.size] at this
 
 /-- No resolver fills a word in a section that nothing can write. -/
-theorem Fixed.closed (h : Fixed c first last) {a n : Nat} (ok : c.writable a n = false) : Still c.view a n := by
+theorem Alone.closed (h : Alone c β) {a n : Nat} (ok : c.writable a n = false) : Still c.view a n := by
   intro e mem
   apply Classical.byContradiction
   intro hit
-  obtain ⟨g,gm,flags,g1,g2⟩ := allows_header h.reads (h.resolves.each e mem).2.2
+  obtain ⟨g,gm,flags,g1,g2⟩ := allows_header h.reads (h.writes e mem)
   unfold Case.writable at ok
   rw [h.reads.access,List.any_map,List.any_eq_false] at ok
   refine ok g (mem_loads.mp gm).1 ?_
@@ -593,23 +821,23 @@ structure Written (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) 
   code : r.code ∈ [9,35,41,42,43] → d.writes = false ∧ (r.code ≠ 35 → r.offset+4 ≤ d.size)
 
 /-- A static program has no call and no word in the GOT for what the linker can compute. Linkers replace the code that asks for it. -/
-structure Lowered (x : Inputs) (l : Layout) (c : Case) (base file : Nat) (d : SystemLink.Contribution) (from_ : Option Nat) (r : SystemLink.Reloc) (t : Target) : Prop where
+structure Lowered (x : Inputs) (l : Layout) (β : Nat) (c : Case) (base file : Nat) (d : SystemLink.Contribution) (from_ : Option Nat) (r : SystemLink.Reloc) (t : Target) : Prop where
   general : r.code = 19 → (3 ≤ r.offset && c.has (base+r.offset-3) (beforeOf d r 3) && c.file.still (base+r.offset) 4) = false ∧
     ∀ f callee, (gdForm (beforeOf d r 4) (afterOf d r)).or (gdForm (beforeOf d r 3) (afterOf d r)) = some (f,callee) → (valueOf c base r f).isSome = true
   module : r.code = 20 → (3 ≤ r.offset && c.has (base+r.offset-3) (beforeOf d r 3) && c.file.still (base+r.offset) 4) = false
   descriptor : r.code ∈ [34,45] → (∀ n, r.code = 34 ∧ n = 3 ∨ r.code = 45 ∧ n = 4 → n ≤ r.offset →
       c.has (base+r.offset-n) (beforeOf d r n) = false ∧ c.has (base+r.offset-n) ((beforeOf d r n).set (n-2) 0x8b) = false) ∧
-    (c.label (c.link.key file r.symbol) = Case.moduleBase → ∀ n, from_ = some n → l.address x t = n)
+    (c.label (c.link.key file r.symbol) = Case.moduleBase → ∀ n, from_ = some n → (l.shift β).address x t = β+n ∧ c.view.template.isSome = true)
   marker : r.code = 35 → c.has (base+r.offset) [0xff,0x10] = false
 
 /-- So the two descriptions agree on every relocation of a section. -/
-theorem known_all (h : Fixed c first last) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {origin : Nat → (Nat × Nat) ⊕ Name}
-    (p : Placed x l c origin) (pages : c.pages = true) (heads : c.headers = true) (slots : c.slots = true)
+theorem known_all (h : Alone c β) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) {origin : Nat → (Nat × Nat) ⊕ Name}
+    (p : Placed x l c origin) (pages : c.pages = true) (heads : c.headers = true) (slots : c.slots = true) (movable : c.movable = true)
     (plain : ∀ q ∈ l.kept, (x.at_ q).writes = true → (x.at_ q).merges = false ∧ (x.at_ q).frames = false)
     {i base : Nat} (mi : (i,base) ∈ c.present) (closed : ∀ r ∈ (c.data i).relocs, r.code ∈ [9,35,41,42,43] → c.writable base (c.data i).size = false) {from_ : Option Nat} {gap : Nat}
     (inputs : ∀ n < (c.data i).relocs.size, Case.follows (c.data i) n = false → ∃ t kind size, let r := (c.data i).relocs[n]!
-      Written x c common c.program.atoms[i]!.file (c.data i) r t kind size ∧ Lowered x l c base c.program.atoms[i]!.file (c.data i) from_ r t) :
-    KnownAll x l c base c.program.atoms[i]!.file (c.data i) from_ gap := by
+      Written x c common c.program.atoms[i]!.file (c.data i) r t kind size ∧ Lowered x l β c base c.program.atoms[i]!.file (c.data i) from_ r t) :
+    KnownAll x l β c base c.program.atoms[i]!.file (c.data i) from_ gap := by
   intro n lt free
   obtain ⟨t,kind,size,w,low⟩ := inputs n lt free
   have mr : (c.data i).relocs[n]! ∈ (c.data i).relocs := by rw [getElem!_pos _ n lt]; exact Array.getElem_mem lt
@@ -618,7 +846,7 @@ theorem known_all (h : Fixed c first last) {common : Nat × Nat → Option Name}
   refine ⟨t,kind,size,w.refers,w.sized,?_,?_,?_,?_,low.general,?_,low.descriptor,low.marker⟩
   · intro _ rule known
     rw [widths rule known]
-    exact agrees h ad refer quiet (p.foreign plain)
+    exact agrees h ad refer (fun which a at_ => table_edge h movable mi mr which at_) quiet (p.foreign plain)
   · by_cases which : (c.data i).relocs[n]!.code ∈ [9,41,42,43]
     · refine .inl ((w.code ?_).2 ?_) <;> simp only [List.mem_cons,List.not_mem_nil,or_false] at which ⊢ <;> omega
     · exact .inr which
@@ -626,7 +854,7 @@ theorem known_all (h : Fixed c first last) {common : Nat × Nat → Option Name}
     exact h.closed (closed _ mr which)
   · intro thread
     obtain ⟨spots,ten,operand,_⟩ := w.thread thread
-    exact thread_agrees h ad refer pages heads quiet spots ten operand
+    exact thread_agrees h ad refer pages heads movable quiet spots ten operand
   · intro code
     exact ⟨low.module code,(w.thread (by rw [code]; rfl)).2.2.2 code⟩
 
