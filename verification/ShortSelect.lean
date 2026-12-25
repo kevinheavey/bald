@@ -59,6 +59,8 @@ structure Request where
   asked : List Name := []
   /-- `--defsym`: names with the address of another name, if there is one, plus a number. -/
   defined : List (Name × Option Name × Int) := []
+  /-- `--flavor ld.lld`: search archives as LLD does. -/
+  lld : Bool := false
   /-- `--wrap` -/
   wrapped : List Name := []
   /-- `-shared` -/
@@ -253,6 +255,7 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
             let set := fun (r : Request) => Command.read files {c with request := r} ws
             if ignoredValues.contains w then c.read files ws
             else if let some r := c.request.option files name v then set r
+            else if w == "--flavor" then if v == "ld.lld" || v == "ld.bfd" then set {c.request with lld := v == "ld.lld"} else none
             else if w == "-L" then Command.read files {c with directories := c.directories ++ [ascii v]} ws
             else if w == "-e" || w == "--entry" then set {c.request with entry := ascii v}
             else if w == "--defsym" then (definition v).bind fun d => (c.define d).read files ws
@@ -303,6 +306,32 @@ def settle (asked : List Name) (x : Inputs) (g : Group) : Inputs :=
 /-- The files of a link, in order. Each group is settled once, where it stands. -/
 def select (own : Inputs) (asked : List Name) (items : List Group) : Inputs := items.foldl (settle asked) own
 
+/-! ### LLD's rules
+
+LLD remembers the archive members that it doesn't need yet. A file that needs a name of one loads that member, and then, one after
+the other, the members that this one needs. Groups make no difference. -/
+
+/-- The names that a file needs. -/
+def Object.needs (o : Object) : List Name := (o.symbols.toList.filter fun s => s.bind != 0 && s.bind != 2 && s.place == 0).map (·.name)
+
+/-- Load what these names need. Of several members with a name, only the first counts. The mark of a member says that it is loaded.
+`n` is at least the number of names that can come up. -/
+def fetch : (n : Nat) → Search → List Name → Search
+  | 0, s, _ | _, s, [] => s
+  | k+1, (x,left), n :: ns =>
+    match left.findIdx? fun m => m.1.symbols.any fun s => s.name == n && s.bind != 0 && s.place != 0 with
+    | none => fetch k (x,left) ns
+    | some i => let m := left[i]!
+      if m.2 || !missing [n] x n then fetch k (x,left) ns else fetch k (x.push m.1,left.set i (m.1,true)) (m.1.needs ++ ns)
+
+/-- The files of a link in the order in which LLD loads them. It looks for the names of `-u` from the start, and for `late` ones at the end. -/
+def selectAhead (asked late : List Name) (files : Pool) : Inputs :=
+  let n := 1+late.length+(files.map (·.1.symbols.size)).sum
+  let s := files.foldl (fun (x,left) m =>
+    if m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 && missing asked x s.name then fetch n (x.push m.1,left) m.1.needs
+    else (x,left ++ [(m.1,false)])) (#[],[])
+  (fetch n s late).1
+
 /-- The names that the command itself defines, as a file before all others. -/
 def Request.own (r : Request) : Inputs :=
   if r.defined.isEmpty then #[] else #[{ (default : Object) with
@@ -334,11 +363,16 @@ def aliased (x : Inputs) : Inputs :=
   let same := fun (s : Symbol) => if s.same.any (fun (n,plus) => plus == 0 && kindOf x n == some 10) then {s with kind := 10} else s
   x.map fun o => {o with symbols := o.symbols.map same}
 
-/-- The files and the request of a command. `opened` can add what `library` leaves out. -/
+/-- The files and the request of a command. `opened` can add what `library` leaves out. With LLD's rules, `--wrap` and shared libraries aren't covered yet. -/
 def Command.inputs (files : Name → Option ByteArray) (words : List String) (opened : Object → Object := id) : Option (Inputs × Request) :=
-  (Command.read files {} words).map fun c =>
+  (Command.read files {} words).bind fun c =>
     let r := c.request
+    let all := c.items.flatten.flatten
+    if r.lld then
+      if !r.wrapped.isEmpty || all.any fun m => num m.1.bytes 16 2 == 3 then none else
+      some (aliased (r.own ++ selectAhead r.asked (r.entry :: r.defined.filterMap (·.2.1)) all),r)
+    else
     let x := select r.own r.names (c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2))))
-    (if r.defined.isEmpty then x else aliased x,r)
+    some (if r.defined.isEmpty then x else aliased x,r)
 
 end Short
