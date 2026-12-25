@@ -52,7 +52,7 @@ pub enum Hint {
         policy: bool,
     },
     WarnBackwardReferences(bool),
-    MangledNames,
+    MangledNames(bool),
     TraditionalFormat,
     WarnSectionAlign,
     VerboseOrder,
@@ -166,7 +166,8 @@ impl Hint {
             "--no-warn-textrel" | "--no-warn-shared-textrel" => Self::WarnTextRelocations { on: false, policy: false },
             "--warn-backrefs" => Self::WarnBackwardReferences(true),
             "--no-warn-backrefs" => Self::WarnBackwardReferences(false),
-            "--no-demangle" => Self::MangledNames,
+            "--demangle" => Self::MangledNames(false),
+            "--no-demangle" => Self::MangledNames(true),
             "--traditional-format" => Self::TraditionalFormat,
             "--warn-section-align" => Self::WarnSectionAlign,
             "--verbose-bp-section-orderer" => Self::VerboseOrder,
@@ -174,6 +175,7 @@ impl Hint {
             "--no-threads" => Self::OneThread,
             "--no-color-diagnostics" => Self::PlainMessages,
             "--force-exe-suffix" => Self::ExeSuffix,
+            "-g" => Self::Nothing,
             "-v" => Self::ShowVersion,
             "--stats" => Self::Statistics,
             "-t" | "--trace" => Self::ListInputs,
@@ -255,7 +257,7 @@ impl Hint {
                 input.lld_options |= on;
                 reports.backward_references = Some(on);
             }
-            Self::MangledNames => reports.mangled_names = true,
+            Self::MangledNames(on) => reports.mangled_names = Some(on),
             Self::TraditionalFormat => reports.traditional_format |= !common.args.no_warnings,
             Self::WarnSectionAlign => reports.section_align |= !common.args.no_warnings,
             Self::VerboseOrder => optimization.args.balanced_order.verbose = true,

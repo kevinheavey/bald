@@ -74,10 +74,10 @@ def refusedByGnu : List String :=
 the values that the reference ignores. Equivalence says nothing about them. -/
 def unshared : List String :=
   (inertValue.filter (!["plugin","plugin-opt"].contains ·) ++
-   ["no-pie-warning","no-stats","detect-odr-violations","V","g",
+   ["no-pie-warning","no-stats","detect-odr-violations","V",
     "enable-non-contiguous-regions-warnings","full-shutdown","call-graph-profile-sort",
     "bp-compression-sort-startup-functions","no-lto-","lto-validate-all-vtables-have-type-infos",
-    "threads","color-diagnostics","demangle","save-temps",
+    "threads","color-diagnostics","save-temps",
     "optimize-layout","extend-branches","relax-gp","no-relax-gp","relax-fast","fix-cortex-a53-843419",
     "flavor","archive-mode","fortran-common","no-fortran-common","repair",
     "package-metadata","Ttext","Tdata","Tbss","section-start","nmagic","omagic",
