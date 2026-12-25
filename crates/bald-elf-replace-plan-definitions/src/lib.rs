@@ -187,6 +187,7 @@ pub fn keep_jumps(
     }
 }
 /// Where the names in `unfold` are, which move with what they name.
+#[inline]
 pub fn movable(unfold: &FxHashSet<Vec<u8>>, pinned: &FxHashMap<Vec<u8>, Pinned>) -> FxHashSet<u64> {
     unfold.iter().filter_map(|name| Some(pinned.get(name)?.address)).collect()
 }
