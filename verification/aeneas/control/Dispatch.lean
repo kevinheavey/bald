@@ -26,7 +26,8 @@ private def mode : IO Unit := do
     [(0, [("Full", .full), ("Null", .nullLink), ("Patch", .patchLink)]),
      result 34 .ok .err, yesNo 44 .missing .other, result 84 .ok .err]
     { choices := [[(79, "true"), (84, "Err")], [(79, "false"), (84, "Ok")]] }
-  check "publish" fn_publish Mir.publish [(0, "::publish", .publish), (1, "::map", .mapDirty)]
+  require fn_publish [(1, "::settle_written")]
+  check "publish" fn_publish Mir.publish [(2, "::publish", .publish), (3, "::map", .mapDirty)]
 
 open Control_bald_elf_relink in
 private def complete : IO Unit := do

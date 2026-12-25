@@ -92,22 +92,22 @@ private def audit (s : Services) (parallel written : Bool) : IO Unit := do
   -- The worker and Drop are separate Charon bodies, checked below.
   let sites : List (Site Event) :=
     [(1, "::scope", .spawn), (1, "::scope", .write), (1, "::scope", .join),
-     (5, "::call_once", .write), (6, "::stage_image", .stage), (19, "::publish", .publish),
-     (24, "const false", .cancel), (26, "Result::Err", .failure),
-     (30, "::publish_stage", if s.staged then .save else .cancel),
-     (34, "Result::Err", .failure), (38, "drop_glue", .discard),
-     (39, "_1.pending = const false", .clear),
-     (40, "UNPUBLISHED", if s.staged && s.saved then .stamp else .unpublished),
-     (41, "Result::Ok", .ok)]
-  let choices := [(0, bit parallel), (12, bit (!written)), (14, bit s.required),
-    (16, bit (!s.staged)), (21, bit (!s.published)), (31, bit s.required), (32, bit s.saved)]
+     (5, "::call_once", .write), (6, "::stage_image", .stage), (21, "::publish", .publish),
+     (26, "const false", .cancel), (28, "Result::Err", .failure),
+     (32, "::publish_stage", if s.staged then .save else .cancel),
+     (36, "Result::Err", .failure), (40, "drop_glue", .discard),
+     (41, "_1.pending = const false", .clear),
+     (42, "UNPUBLISHED", if s.staged && s.saved then .stamp else .unpublished),
+     (43, "Result::Ok", .ok)]
+  let choices := [(0, bit parallel), (14, bit (!written)), (16, bit s.required),
+    (18, bit (!s.staged)), (23, bit (!s.published)), (33, bit s.required), (34, bit s.saved)]
   check "write_and_publish" fn_write [mir s parallel written] sites [] { choices := [choices] }
 
 def run : IO Unit := do
   require fn_stage [(0, "::stage_for_patch"), (5, "pending: const true")]
   require fn_filter [(0, "_0 = copy (*_1._0)")]
-  require fn_write [(10, "::is_some"), (11, "::is_err"), (15, "::is_none"),
-    (20, "::is_err"), (29, "::is_some"), (39, "::filter")]
+  require fn_write [(10, "::is_some"), (12, "::settle_written"), (13, "::is_err"), (17, "::is_none"),
+    (22, "::is_err"), (31, "::is_some"), (41, "::filter")]
   check "worker" fn_worker [[Event.spawn, .write, .join]]
     [(0, "::spawn", .spawn), (1, "::call_once", .write), (2, "::join", .join)]
   require fn_worker [(3, "::unwrap_or"), (4, "_0 = (move _9, move _12)")]

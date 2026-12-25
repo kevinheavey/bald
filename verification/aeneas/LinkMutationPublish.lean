@@ -3,7 +3,8 @@ import LinkMutationPublishValues
 
 /-! The patch verdict arm, the success continuation of and_then and
 the map closure that hands the very same dirty ranges to note_patched.
-The cache commit follows publication. Either error goes through discard
+The output is settled at its working name before that,
+and the cache commit follows it. Either error goes through discard
 and returns None, with or without statistics. -/
 namespace LinkPatch.Mutation.Publish
 open Aeneas.Control Control_bald_fast_relink
@@ -25,8 +26,8 @@ def result := Exit.switch (.variant "_67")
 def patch (c : Code) : Option Unit := do
   let state ← machine.path c {env := input} 0 0 verdict
   state.check [("_3",.verdict)]
-  let attempt ← machine.path c state 74 79 (branch "_82" 80 83)
-  attempt.check (("_82",.error)::results) [.patched,.installed]
+  let attempt ← machine.path c state 74 79 (branch "_84" 80 83)
+  attempt.check (("_84",.error)::results) [.patched,.installed]
   let discarded ← machine.path c attempt 80 82 (.jump 84)
   let next ← machine.path c discarded 84 84 result
   next.check results [.patched,.installed,.discarded]
@@ -34,14 +35,14 @@ def patch (c : Code) : Option Unit := do
   done.check results [.patched,.installed]
 
 def forward (p f : Code) : Option Unit := do
-  let sent ← machine.path p {env := [("_1",.install),("_2",.dirtyArgs)]} 0 3 .ret
-  sent.check [("_0",.mapped)] [.publish,.mapped]
+  let sent ← machine.path p {env := [("_1",.install),("_2",.dirtyArgs)]} 0 5 .ret
+  sent.check [("_0",.mapped)] [.settled,.publish,.mapped]
   let intact ← machine.path f {env := [("_1",.keep),("_2",.unitArgs)]} 0 1 .ret
   intact.check [("_0",.ranges)]
 
 def rejected (c : Code) : Option Unit := do
-  let error ← machine.path c {env := results} 105 105 (branch "_129" 106 114)
-  error.check [("_129",.stats)]
+  let error ← machine.path c {env := results} 105 105 (branch "_131" 106 114)
+  error.check [("_131",.stats)]
   let silent ← machine.path c error 114 120 .ret
   silent.check [("_0",.none)]
   let report ← machine.path c error 106 111 (.jump 114)
@@ -49,8 +50,8 @@ def rejected (c : Code) : Option Unit := do
   verbose.check [("_0",.none)] [.written]
 
 def digests (c : Code) : Option Unit := do
-  let done ← machine.path c {env := results} 85 87 (present "_88" 88 91)
-  done.check [("_88",.digests),("_87",.ranges)] [.digests]
+  let done ← machine.path c {env := results} 85 87 (present "_90" 88 91)
+  done.check [("_90",.digests),("_89",.ranges)] [.digests]
   let skip ← machine.path c done 91 91 (.jump 92)
   skip.check results [.digests]
   let record ← machine.path c done 88 90 (.jump 92)

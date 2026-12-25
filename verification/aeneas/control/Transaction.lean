@@ -30,23 +30,23 @@ open Control_bald_native_runtime Control_bald_link_outcome in
 private def completion : IO Unit := do
   -- A failed complete_link constructs Err. The success arm forwards
   -- the discriminant returned by commit through map and map_err.
-  require fn_runtime [(443, "::map"), (444, "::map_err"), (459, "_645 = core::result::Result::Err"),
-    (696, "::write_failure_reports")]
+  require fn_runtime [(449, "::map"), (450, "::map_err"), (465, "_652 = core::result::Result::Err"),
+    (705, "::write_failure_reports")]
   verify "runtime" fn_runtime Mir.runtime
-    [(877, "::from_residual", .earlyError), (427, "::record_cached_dependencies", .dependencies),
-     (439, "::complete_link", .complete), (442, "::commit", .commit),
-     (646, "::rollback_output_reporting", .rollback), (648, "::disown_failed_commit", .abandon),
-     (650, "Result::Err", .failure), (518, "::finish", .finish), (596, "Result::Ok", .success),
-     (688, "::rollback_output_reporting", .rollback), (690, "::disown_failed_commit", .abandon),
-     (703, "Result::Err", .failure), (764, "Result::Err", .failure)]
-    [result 421 .linked .backendError, result 441 .ok .err, result 462 .accepted .refused]
-    { choices := [[(441, "Ok")], [(441, "Err"), (462, "Err")]] } [421, 441, 462]
+    [(886, "::from_residual", .earlyError), (427, "::record_cached_dependencies", .dependencies),
+     (445, "::complete_link", .complete), (448, "::commit", .commit),
+     (655, "::rollback_output_reporting", .rollback), (657, "::disown_failed_commit", .abandon),
+     (659, "Result::Err", .failure), (525, "::finish", .finish), (603, "Result::Ok", .success),
+     (697, "::rollback_output_reporting", .rollback), (699, "::disown_failed_commit", .abandon),
+     (712, "Result::Err", .failure), (773, "Result::Err", .failure)]
+    [result 421 .linked .backendError, result 447 .ok .err, result 468 .accepted .refused]
+    { choices := [[(447, "Ok")], [(447, "Err"), (468, "Err")]] } [421, 447, 468]
   verify "complete" fn_complete Mir.complete
     ([(0, "::validate_recording", .validate), (5, "::write_side_reports", .reports),
       (24, "::write_dependency_file_for_link", .dependency), (47, "Result::Err", .failure),
-      (49, "::publish", .publish), (122, "::notify_parent", .notify), (155, "Result::Ok", .success)] ++
+      (61, "::publish", .publish), (134, "::notify_parent", .notify), (167, "Result::Ok", .success)] ++
      [30, 72, 130, 171, 190, 205, 219].map (·, "::from_residual", .failure))
-    [branch 27 .dependencyOk .dependencyError, branch 52 .ok .err] {} [27, 52]
+    [branch 27 .dependencyOk .dependencyError, branch 64 .ok .err] {} [27, 64]
   verify "rollback" fn_rollback Mir.rollback
     [(0, "::rollback", .rollback), (3, "::report_boundary_error", .report)]
     [errFirst 1 .ok .err] {} [1]
@@ -61,7 +61,7 @@ private def publication : IO Unit := do
   require fn_undo [(0, "::roll_back")]
   verify "commit" fn_commit Mir.commit
     [(0, "::publish", .publish), (2, "::new", .retain), (5, "Result::Err", .failure),
-     (23, "::take", .clear), (36, "Result::Ok", .success)] [errFirst 1 .ok .err] {} [1]
+     (23, "::take", .clear), (29, "Result::Ok", .success)] [errFirst 1 .ok .err] {} [1]
   verify "publish" fn_publish Mir.publish
     [(7, "Result::Err", .failure), (39, "::with", .install),
      (88, "::from_residual", .failure), (46, "Result::Ok", .success),
