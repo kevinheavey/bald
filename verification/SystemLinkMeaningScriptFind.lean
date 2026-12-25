@@ -138,8 +138,8 @@ def retrace (x : Context) (seen : Seen) (left : List Member) (known : List Strin
           | none => .error text
         | some room => go room (rows.eraseP (·.name == o.name)) s!"section {o.name}"
 
-/-- How the file runs the script. The values that expressions read early come from the run before. -/
-def courseOf (src : Scripted.Source) (b : ByteArray) : Except String Course := do
+/-- How the file runs the script, with headers of this size. The values that expressions read early come from the run before. -/
+def courseFrom (src : Scripted.Source) (b : ByteArray) (headers : Nat) : Except String Course := do
   let seen := Seen.read b
   let (steps,left) := c.shares src
   let inputs := imports c.plan src
@@ -148,7 +148,6 @@ def courseOf (src : Scripted.Source) (b : ByteArray) : Except String Course := d
     | .inl v => some (n,v,none)
     | .inr (i,off) => (c.home (c.program.atoms[i]!.file,(c.data i).index) off).map fun a => (n,a,none)
   let known := steps.filterMap fun | .output o _ => some o.name | _ => none
-  let headers := Relr.Elf.number b 32 8+56*Relr.Elf.number b 56 2
   let mut final : Later := ⟨seen.names.toList.map (fun (n,v) => (n,v,none)) ++ values,seen.rows.map fun r => (r.name,⟨r.addr,r.addr,r.size,r.align⟩)⟩
   let mut out : Except String Course := .error "no run"
   for _ in [0,1,2,3,4,5] do
@@ -159,6 +158,11 @@ def courseOf (src : Scripted.Source) (b : ByteArray) : Except String Course := d
     final := next
     out := .error "the values do not settle"
   out
+
+def courseOf (src : Scripted.Source) (b : ByteArray) : Except String Course :=
+  match c.courseFrom src b c.headersEnd with
+  | .ok w => .ok w
+  | .error e => if !c.options.lazy then .error e else match c.courseFrom src b (c.headersEnd+56) with | .ok w => .ok w | .error _ => .error e
 
 end Case
 end SystemLink.Meaning

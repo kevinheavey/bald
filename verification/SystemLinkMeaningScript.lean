@@ -162,6 +162,9 @@ def course (x : Context) (left : List Member) : Relr.Dynamic.Script.Env → List
       | s::steps => do course x left (← c.statement x e r s) steps rooms
   | _, _::_, [] => none
 
+/-- The size of the file's headers. -/
+def headersEnd : Nat := Relr.Elf.number c.bytes 32 8 + 56*Relr.Elf.number c.bytes 56 2
+
 /-- The file is a run of the script, and no input section is lost. -/
 def obeys (src : Scripted.Source) (w : Course) : Bool :=
   let (steps,left) := c.shares src
@@ -171,7 +174,8 @@ def obeys (src : Scripted.Source) (w : Course) : Bool :=
   let values := inputs.filterMap fun (n,v) => match v with
     | .inl v => some (n,v,none)
     | .inr (i,off) => (c.home (c.program.atoms[i]!.file,(c.data i).index) off).map fun a => (n,a,none)
-  w.headers == Relr.Elf.number c.bytes 32 8 + 56*Relr.Elf.number c.bytes 56 2 &&
+  -- LLD can reserve space for one more program header than it writes.
+  (w.headers == c.headersEnd || c.options.lazy && w.headers == c.headersEnd+56) &&
   left.all (fun m => m.size == 0 || (c.fixed m).isNone || w.rooms.any (·.more.contains m)) &&
   (c.course x left start steps w.rooms).any fun e => w.final == ⟨e.symbols ++ values,e.sections⟩
 

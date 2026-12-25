@@ -449,6 +449,16 @@ def damaged(folder, link):
     if pages and not re.search(r"^   \d\d .* (\.data|\.dynamic) .*\.rodata", sections, re.M):
         (folder/"writable").write_bytes(out)
         yield "writable"
+    # A segment on the page of the one before comes from another place in the file.
+    heads = [(at, *(int.from_bytes(good[at+k:at+k+8], "little") for k in (8, 16, 40))) for at in range(first, first+56*int.from_bytes(good[56:58], "little"), 56)
+             if int.from_bytes(good[at:at+4], "little") == 1]
+    for (_, _, start, size), (at, offset, place, _) in zip(heads, heads[1:]):
+        if (start+size-1)//4096 == place//4096 and offset >= 4096 or (start+size-1)//4096 == place//4096 and len(good) > offset+4096+size:
+            out = bytearray(good)
+            out[at+8:at+16] = (offset-4096 if offset >= 4096 else offset+4096).to_bytes(8, "little")
+            (folder/"offset").write_bytes(out)
+            yield "offset"
+            break
     # Another number in front of the first section of the data.
     row = re.search(r"\] \.data +PROGBITS +(\S+) (\S+) (\S+)", sections)
     if row and re.search(r"^\.data : \{ (BYTE|SHORT|LONG|QUAD)", text, re.M) and "SIZEOF(" not in text:
@@ -550,7 +560,7 @@ def main():
     with tempfile.TemporaryDirectory() as root, ThreadPoolExecutor(os.cpu_count()) as pool:
         for seed, command, accepted, problems, errors in pool.map(check, [(s, tools, Path(root)) for s in range(args.seed, args.seed+args.count)]):
             for name in accepted.split("+"):
-                damage[name] += name in ("hole", "page", "writable", "bytes")
+                damage[name] += name in ("hole", "page", "writable", "offset", "bytes")
             totals["+".join(name for name in accepted.split("+") if name not in damage or not damage[name])] += 1
             if problems or args.verbose and errors and accepted != "none":
                 print(seed, " ".join(command), *problems, *(f"[{k}: {v}]" for k, v in errors.items()), sep="\n    ", flush=True)
