@@ -267,6 +267,7 @@ def damages(data):
             yield f"{f.text(name)} with an address", "requests, hash tables" if f.value(0x6ffffef5) else "requests", f.changed("<Q", at+8, 0x1000)
             if versions and version(i) > 1:
                 yield "request without a version", "requests", f.changed("<H", versions+2*i, 1)
+                yield "request with the mark of a hidden version", "requests, records of versions", f.changed("<H", versions+2*i, version(i) | 0x8000)
     if f.value(4):
         first = f.at(f.value(4))
         buckets, count = struct.unpack_from("<II", data, first)
