@@ -175,6 +175,15 @@ patch records is compared with the record of a full link of the same inputs. It 
 - `branch_hash`. A patch that changes it is refused if the link follows branches, and nothing else reads it;
 - in `jobs`, the size that the full link gave a section. A later patch only asks for its slot.
 
+**Proved of it so far**, about the values that a plan has for the cache and the places they go to ([PlanRecord](../verification/aeneas/PlanRecord.lean)):
+
+- `step_fresh` and `table_fresh`: both hashes of each section with a part, of each table of relocations, and of the symbol table and unwind section if they changed, are written or were right;
+- `skipped_same`: a section that is left alone has the recorded size, and its hash or window hash, whichever its check compares, is the recorded one;
+- `size_current` and `symbols_current`: each section that is resized in the output and each symbol of another size gets its new size, and the plan has no other size writes;
+- `records_current`: a resized section's new relocation records go where the old ones are, and take as many bytes.
+
+Not proved yet: that the bytes written by `write_patch_fields` read back as these values.
+
 **Tested** by [patched_link.py](../verification/patched_link.py), in CI with fixed seeds, with random edits of bytes, sizes, relocations, symbols and unwind records in real objects, linked as static, static-PIE,
 PIE, fixed-address, shared and `-r` outputs. On 2026-12-24 about 1,800 patched files in LLD mode and 900 in GNU mode were compared
 with a full link byte by byte. `ld` starts Bald in LLD mode, like `ld.lld`; only `ld.bfd` is GNU mode. Found:

@@ -343,12 +343,12 @@ theorem size_writes_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint
     exact ⟨table,et,ew⟩
   have a_ : a.val = (sec.body.offset.val + 24 * lo.val) % UScalar.size .Usize := by
     have p : off.val = (24 * lo.val) % UScalar.size .Usize := offset (a := 24#usize) (b := lo) eoff (by simp)
-    rw [PlanStep.sum (a := sec.body.offset) (b := off) ea (by simp),p,Nat.add_mod_mod]
+    rw [PlanParts.sum (a := sec.body.offset) (b := off) ea (by simp),p,Nat.add_mod_mod]
   have ends {v} (h : slot_write output (pb.out_dynsym_off,exported) info old new = ok (some v)) {ws2} (e2 : alloc.vec.Vec.extend
       (core.iter.traits.collect.IntoIteratorOption FieldWrite) ws1 v = ok ws2) := on (m := w.toList ++ v.toList)
     (by rw [PlanLoop.extended rfl (.ofOption v) e2,PlanLoop.extended rfl (.ofOption w) e1,List.append_assoc])
     ⟨id_,now,was,ei,now_,was_,.inr ⟨differ,a,b,home,e,info,start,size,new,old,slot,exported,w,v,
-      a_,PlanStep.sum (a := a) (b := 24#usize) eb (by simp),ee,ei4,home_,en',es,ez,el,entries,slot_write_sound ew',slot_write_sound h,rfl⟩⟩
+      a_,PlanParts.sum (a := a) (b := 24#usize) eb (by simp),ee,ei4,home_,en',es,ez,el,entries,slot_write_sound ew',slot_write_sound h,rfl⟩⟩
   split at body
   · split at body
     · obtain rfl := ok_injective body; rintro _ ⟨⟩

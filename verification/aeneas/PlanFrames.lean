@@ -105,7 +105,7 @@ theorem frame_windows_sound {relas : Slice (Std.U64 × Std.U64)} {at_ len : Std.
           have holds : Holds at_ len row ⟨rel,stop⟩ := by
             refine ⟨?_,by scalar_tac,?_,by scalar_tac⟩
             · rw [← cast_]; have := rel_.1; have := rel_.2.1; dsimp only; omega
-            · rw [← cast_]; exact PlanStep.sum es (by simp)
+            · rw [← cast_]; exact PlanParts.sum es (by simp)
           have more := PartialLoop.pushed _ ep
           refine ⟨reads.1.trans slice,by rw [more]; exact List.mem_append_left _ sound.pointer,fun w h => ?_,fun q h yes => ?_⟩
           · rw [more] at h
@@ -245,7 +245,7 @@ theorem frame_parts_sound {pb : Record} {i : Std.Usize} {sec : Fresh} {records :
         have wide (x : Std.U32) : (UScalar.cast .Usize x).val = x.val := by simp
         refine on (PartialLoop.pushed _ ep) ⟨same,same',?_⟩
         rw [placed]
-        exact ⟨_,_,ws,rfl,rfl,PlanStep.hashes_sound old eh,rfl,by simp,by rw [← wide new.in_off]; exact PlanStep.sum er (by simp),rfl,
+        exact ⟨_,_,ws,rfl,rfl,PlanStep.hashes_sound old eh,rfl,by simp,by rw [← wide new.in_off]; exact PlanParts.sum er (by simp),rfl,
           _,_,wide _,wide _,frame_windows_sound ew⟩
 
 /-- The width of the field that a relocation of an unwind record writes. -/
