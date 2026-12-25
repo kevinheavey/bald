@@ -106,8 +106,11 @@ fn swept(resolution: &Resolution, global: usize) -> bool {
 /// The flags of one global. `preempt`: it is a preemptible export.
 #[inline(always)]
 fn global_flags_of(policy: &FlagPolicy<'_, '_>, global: (GlobalId, &Global), preempt: bool) -> u8 {
-    let flags = definition_flags(policy, global, preempt);
-    if preempt { flags | GF_INTERPOSABLE } else { flags }
+    if preempt {
+        definition_flags(policy, global, true) | GF_INTERPOSABLE
+    } else {
+        definition_flags(policy, global, false)
+    }
 }
 #[inline(always)]
 fn definition_flags(policy: &FlagPolicy<'_, '_>, (id, global): (GlobalId, &Global), preempt: bool) -> u8 {

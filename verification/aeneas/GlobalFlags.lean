@@ -302,16 +302,10 @@ theorem global_flags (policy : FlagPolicy) (id : GlobalId) (g : bald_resolve_typ
     Every (global_flags_of policy (id,g) preempt) (Says policy.files policy.resolution policy.weak id g preempt) := by
   obtain ⟨files,r,policy,immediates⟩ := policy
   dsimp only at moving assigned weak_ ⊢
-  have last (f : Std.U8) (h : Part files r policy id g preempt f) : Every (do
-      if preempt then ok (f ||| 1#u8) else ok f) (Says files r policy id g preempt) := by
-    obtain ⟨a,b,c,d⟩ := more f
-    refine Every.either (fun y => Every.value ?_) fun y => Every.value ?_
-    · exact ⟨a.trans h.library,b.trans h.moves,c.trans h.own,by simp [d,y]⟩
-    · exact ⟨h.library,h.moves,h.own,h.left.trans (by simp [y])⟩
-  unfold global_flags_of definition_flags
-  simp only [interposable,relaxable,base,dynamic,bind_ok,uncurry]
-  refine Every.step fun f run => ?_
-  have part : Part files r policy id g preempt f := by
+  have part : Every (definition_flags ⟨files,r,policy,immediates⟩ (id,g) preempt) (Part files r policy id g preempt) := by
+    intro f run
+    unfold definition_flags at run
+    simp only [interposable,relaxable,base,dynamic,bind_ok,uncurry] at run
     cases d : g.def <;> (rw [d] at run; dsimp only at run)
     case Section o =>
       refine of_section files r policy id g preempt o d f ?_
@@ -326,7 +320,14 @@ theorem global_flags (policy : FlagPolicy) (id : GlobalId) (g : bald_resolve_typ
     all_goals first
       | (split at run <;> (rw [ok.injEq] at run; subst run; flags) <;> simp_all [Library,Moves,Own,Open])
       | (rw [ok.injEq] at run; subst run; flags <;> simp_all [Library,Moves,Own,Open])
-  exact last f part
+  unfold global_flags_of
+  simp only [interposable,bind_ok]
+  cases preempt
+  · refine part.imp fun f h => ⟨h.library,h.moves,h.own,h.left.trans (by simp)⟩
+  · refine Every.step fun f run => Every.value ?_
+    have h := part f run
+    obtain ⟨a,b,c,d⟩ := more f
+    exact ⟨a.trans h.library,b.trans h.moves,c.trans h.own,by simp [d]⟩
 
 #print axioms global_flags
 end GlobalFlags
