@@ -143,6 +143,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Now |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Now |
 | [124](#proposed-streams) | Prove Bald's dynamic tables | Approved. It starts when 120 has pushed its statement |
+| [127](#stream-127-unwinding-and-startup) | Prove that every kind of output has the unwind records that the claim asks for, and that startup finds its resolvers | Now |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -2194,7 +2195,7 @@ kind of x86-64 output. Then the table of resolvers that a static program runs. S
 
 **Proved:** [how the claim finds the records](claim-stages.md#unwinding) that a file has, the search table that Bald writes (`FrameTable`), [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
 functions (`IpltSlots`), and what a record with any number of relocations holds (`FrameRelocated`). Bald collects from an input section
-exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), and both read the same encoding from a header (`CieAgrees`).
+exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), a small link keeps exactly those whose code it keeps, each with its own header (`FrameMany.serial`), and both read the same encoding from a header (`CieAgrees`).
 
 **What Aeneas says** about the functions behind the claim, on 2026-12-24:
 
@@ -2216,7 +2217,7 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
 [refuses the file](compatibility.md), and so does Bald in LLD mode.
 
 **Next**
-1. Join `FrameAny.section_exact` with `collect_serial` and `collect_with_policy`, as 88 did for sections with one header (`FrameSerial`, `FrameSmallLink`).
+1. Join `FrameMany.serial` with `FrameAny.section_exact` and `collect_with_policy`, as 88 did for sections with one header (`FrameSmallLink`).
 2. The addresses that relocations give, when a personality routine is reached through a word of the GOT (123) or by distance.
 3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
 4. The functions in the table above, first with rewrites that cost nothing.

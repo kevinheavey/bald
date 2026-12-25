@@ -159,7 +159,7 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
 when no frame description needs it. -/
 def Has (s : Source (σ := σ)) (c : Contribution) (pic : Bool) (keeps : Std.U32 → Bool) (rs : List Record)
     (recs : List _root_.bald_eh_frame_collect.Rec) (keys : List CieKey) (seen : Nat) (relative : Bool) : Prop :=
-  ∃ ps : List (FrameMixed.Part CieKey), List.Forall₂ (FrameFile.Tells s.data c pic keeps (Is s)) rs ps ∧ seen = (ps.map FrameMixed.Part.seen).sum ∧
+  ∃ ps : List (FrameMixed.Part CieKey), List.Forall₂ (FrameFile.Tells s.data c pic keeps (Is s)) rs ps ∧ FrameMixed.Owned [] ps ∧ seen = (ps.map FrameMixed.Part.seen).sum ∧
     relative = ps.any FrameMixed.Part.relative ∧ FrameMixed.Left (ps.any FrameMixed.Part.gone) (ps.flatMap FrameMixed.Part.out) (ps.flatMap FrameMixed.Part.keys) recs keys
 
 /-- **`parse_section` returns the records that the Lean linker reads in the section**, without the frame descriptions of code that the link drops, or
@@ -188,8 +188,8 @@ theorem section_exact (linked : Linked σ) {files : Slice bald_input_types.Objec
         (given ⟨false,false,false,false,false⟩)
       rw [wide,little]
       refine ⟨res,o',after,run,gives.imp id ?_⟩
-      rintro ⟨w,ps,rfl,tells,rows,marks,held,left⟩
-      refine ⟨w,_,rfl,by simpa using rows,held,_,⟨ps,?_,rfl,rfl,left⟩,by simpa [given] using marks.2.1,marks.2.2⟩
+      rintro ⟨w,ps,rfl,tells,own,rows,marks,held,left⟩
+      refine ⟨w,_,rfl,by simpa using rows,held,_,⟨ps,?_,own,rfl,rfl,left⟩,by simpa [given] using marks.2.1,marks.2.2⟩
       have lld : (policy p).lld = false := gnu
       rw [lld] at tells
       exact tells
