@@ -4,7 +4,7 @@ import FrameShipped
 open Aeneas Aeneas.Std Result
 open bald_output_apply_eh BaldStage LinkReference LinkReference.Frames Relr.Elf
 open FrameSections (Image bytes)
-open FrameShipped (Is)
+open FrameShipped (Is Calls_)
 namespace FrameBare
 variable {ρ : Type} [_root_.bald_output_apply_types.Foreign ρ]
 variable {σ : Type} [Foreign σ] [Calls σ]
@@ -25,14 +25,6 @@ theorem unchanged {par : bald_par.Par} {cache : bald_input_cache_state.CacheReco
     simp only [e,at_,bind_ok,bald_layout_merge_types.OutputSection.is_nobits,core.option.Option.is_none,Option.isNone_none,zero]
     split <;> simp
 
-/-- Stage 88 calls `write_eh_frame` for this link. -/
-def Calls_ (s : Stages ρ) (p : BaldStage.Program ρ) (o : Sections) (a : Addresses) (par : bald_par.Par)
-    (cache : bald_input_cache_state.CacheRecorder (σ := σ)) (preserve : Bool) (files : Slice (bald_input_types.ObjectFile (σ := σ)))
-    (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) : Prop :=
-  ∀ old, a.finish ≤ old.size → ∃ out : Image, Is old (bytes out) ∧
-    (∀ new, s.rewrite p o a old = some new → ∃ image, write_eh_frame par cache preserve out files layout = ok (.Ok (),image) ∧ Is new (bytes image)) ∧
-    ((∃ image, write_eh_frame par cache preserve out files layout = ok (.Ok (),image)) → (s.rewrite p o a old).isSome)
-
 /-- The reference accepts a file without an index if no function is live. -/
 theorem absent {x : Audit.Input} {l : LinkPlan.Layout} {b : ByteArray} (nothing : x.records = []) (bounded : Stripped.bounded b = true)
     (map_ : Relr.Mapping.layoutOk (segments b) b.size = true) (gone : (loads b).filter (·.segment.kind == 0x6474e550) = []) :
@@ -52,15 +44,15 @@ theorem bare {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d : 
     (nothing : ∀ x, t.runtime = some x → d.index = true → x.records = []) (gone : d.index = true → a.index = none) :
     Nonempty (FrameClaims.Writer s d p o a t g) := by
   have same (old new : ByteArray) (big : a.finish ≤ old.size) (ran : s.rewrite p o a old = some new) : new = old := by
-    obtain ⟨out,isOut,goes,_⟩ := calls old big
+    obtain ⟨out,isOut,goes,_⟩ := calls.each_ old big (calls.most ran)
     obtain ⟨image,run,isImage⟩ := goes new ran
     obtain rfl : out = image := by simpa using (unchanged bare).symm.trans run
     have size := isImage.1.trans isOut.1.symm
     exact ByteArray.ext (Array.ext_getElem? fun k => isImage.same isOut size rfl)
-  refine ⟨⟨[],by simp,by simp,fun old new big _ ran => ?_,fun old big _ => ?_,fun x h asked r hr => ?_,fun x h asked some_ => ?_,?_⟩⟩
+  refine ⟨⟨[],by simp,by simp,fun old new big _ ran => ?_,fun old big few _ => ?_,fun x h asked r hr => ?_,fun x h asked some_ => ?_,?_⟩⟩
   · obtain rfl := same old new big ran
     exact ⟨.done _,by simp⟩
-  · obtain ⟨out,_,_,back⟩ := calls old big
+  · obtain ⟨out,_,_,back⟩ := calls.each_ old big few
     exact back ⟨out,unchanged bare⟩
   · rw [nothing x h asked] at hr; cases hr
   · exact absurd (nothing x h asked) some_
