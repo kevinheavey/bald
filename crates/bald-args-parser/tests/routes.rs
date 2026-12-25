@@ -353,6 +353,9 @@ fn only_the_option_for_a_resolution_file_is_ignored_in_a_relink() {
         assert_eq!(front(words, &mut state), words.len());
         let (stats, args) = (state.common.args.stats, &state.elf_link.args);
         bald_args_pe_gnu::switch::note_ignored(words, stats, args, &mut state.relink_ignored_args);
+        // The identity of a command passes over these words in the order of the command.
+        let mut rest = words.iter();
+        assert!(state.relink_ignored_args.iter().all(|word| rest.any(|other| std::ptr::eq(word, *other))));
         state.relink_ignored_args.iter().count()
     };
     assert_eq!(ignored(&["-plugin", "p.so", FILE, "main.o"]), 1);
@@ -360,6 +363,8 @@ fn only_the_option_for_a_resolution_file_is_ignored_in_a_relink() {
     assert_eq!(ignored(&["-o", FILE, "main.o"]), 0);
     assert_eq!(ignored(&["-plugin", "p.so", FILE, "-o", FILE]), 0);
     assert_eq!(ignored(&["main.o", "--stats"]), 1);
+    assert_eq!(ignored(&["-plugin", "p.so", FILE, "main.o", "--stats"]), 2);
+    assert_eq!(ignored(&["--stats", "-plugin", "p.so", FILE, "main.o"]), 2);
     assert_eq!(ignored(&["-o", "--stats", "main.o"]), 0);
     // Either word may be the option.
     assert_eq!(ignored(&["-o", "--stats", "--stats"]), 0);

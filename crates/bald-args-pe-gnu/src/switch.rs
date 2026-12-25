@@ -70,19 +70,15 @@ pub fn note_ignored<'arg>(
     args: &bald_args_elf::LinkingArgs,
     ignored: &mut bald_args_common::IgnoredArgs<'arg>,
 ) {
-    if stats {
-        let mut words = read.iter().filter(|&&word| word == "--stats");
-        if let (Some(word), None) = (words.next(), words.next()) {
-            ignored.push(word);
-        }
-    }
-    const WORD: &str = "-plugin-opt=-fresolution=";
-    let option = &WORD["-plugin-opt=".len()..];
-    let named = read.iter().filter(|word| word.starts_with(WORD));
+    const FILE: &str = "-plugin-opt=-fresolution=";
+    let option = &FILE["-plugin-opt=".len()..];
+    let named = read.iter().filter(|word| word.starts_with(FILE)).count();
     let options = args.plugins.iter().flat_map(|(_, options)| options).chain(&args.plugin_opts);
-    if named.clone().count() == options.filter(|read| read.starts_with(option)).count() {
-        named.for_each(|word| ignored.push(word));
-    }
+    let files = named == options.filter(|read| read.starts_with(option)).count();
+    let stats = stats && read.iter().filter(|&&word| word == "--stats").count() == 1;
+    // In the order of the command, in which the identity leaves them out.
+    let ignore = |word: &&&str| stats && **word == "--stats" || files && word.starts_with(FILE);
+    read.iter().filter(ignore).for_each(|word| ignored.push(word));
 }
 
 /// Which extra names and emulation to use when resolving this word.
