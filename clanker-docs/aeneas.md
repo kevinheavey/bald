@@ -1915,15 +1915,16 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   file's symbols and relocations are those of the Lean linker, and which sections global symbols name. By `FrameKeys.key_exact`, the key by which Bald merges equal CIEs has the bytes of the
   CIE and the place, type, target and addend of each relocation ([FrameKeys](../verification/aeneas/FrameKeys.lean)).
   [FrameAnyLink](../verification/aeneas/FrameAnyLink.lean) goes on to `collect_with_policy`: by `any_link`, it returns every FDE that the link keeps, for sections with any headers and links of
-  any size, and `any_finds` gets what this needs from `section_exact`. Assumed: Bald can read all CIEs, and it converts no addresses. In GNU mode it keeps a section with a damaged CIE whole and
-  writes no search table, as GNU ld does, while the Lean linker does not look for the damage yet.
+  any size, and `any_finds` gets what this needs from `section_exact`. Assumed: Bald converts no addresses. In GNU mode it keeps a section with a damaged CIE whole and
+  writes no search table, as GNU ld does if a field is missing. The Lean linker refuses such a section (`FrameAnyLink.readable`).
 - [FrameDead](../verification/aeneas/FrameDead.lean) and [FrameDeadUses](../verification/aeneas/FrameDeadUses.lean) check `bald-eh-frame-live`, which tells the scan
   of relocations what it can skip in an input `.eh_frame`. By `dead_exact`, `dead_ranges` returns, in the order of the section, the records that only belong to dropped
   code: the FDEs whose code address has a relocation for a dropped symbol, and the CIEs that no other FDE uses. By `collected_exact`, `collected_ranges` does the same. By `fde_ranges_exact`, `dead_fde_ranges` returns only the
   FDEs. By `all_dead`, `all_records_dead` only says yes if every record belongs to dropped code. Assumed (`Given`): the bytes that `ObjectFile` returns, that the relocations
   are in order, and that every FDE has at least 12 bytes.
 - [CieAgrees](../verification/aeneas/CieAgrees.lean): by `agree`, if `bald-eh-frame-read` reads a CIE, its encoding of code addresses is
-  that of the Lean linker (`Frames.encoding`), for any letters. The two may still refuse different CIEs.
+  that of the Lean linker (`Frames.encoding`), for any letters. By `accepts` ([CieAccepts](../verification/aeneas/CieAccepts.lean)), it reads every CIE that the
+  Lean linker accepts, which refuses damaged ones (`Frames.readable`). Bald also reads letters that the Lean linker does not know.
 - [FrameSource](../verification/aeneas/FrameSource.lean) and [FrameSection](../verification/aeneas/FrameSection.lean) check
   `parse_section` in `bald-eh-frame`, which calls that walk. By `asks`, `Source` gives the walk the relocations of the
   table and the sections of the symbols that they name. By `parse_exact`, `parse_section` returns

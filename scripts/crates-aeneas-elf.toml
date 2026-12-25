@@ -977,7 +977,7 @@ uses = ["binary-read"]
 roots = ["crate::augmentation::fde_encoding", "crate::augmentation::replacement_cie", "crate::records", "{impl core::iter::traits::iterator::Iterator for crate::Records}::next", "crate::Record::body", "crate::Record::end", "crate::Record::offset", "crate::Record::id", "crate::Record::format"]
 include = ["bald_binary_read::_", "core::convert::num::{impl core::convert::From<_> for _}::{impl core::ops::function::FnOnce<_> for _}::call_once"]
 cases = "CieReadCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], CieNumber = ["unsigned_exact", "signed_exact"], CieReader = ["alignment_exact"], CieRead = ["parse_exact", "encoding_exact", "replacement_agrees", "version_four"], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], EhFrameWords = [], EhFrameRecords = ["step", "contents", "final", "start"], EhFrameWalk = ["walks", "ordered"], CieAgrees = ["agree"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], CieNumber = ["unsigned_exact", "signed_exact"], CieReader = ["alignment_exact"], CieRead = ["parse_exact", "encoding_exact", "replacement_agrees", "version_four"], StubBytes = [], LeFields = [], LinkBytes = [], LinkFields = [], EhFrameWords = [], EhFrameRecords = ["step", "contents", "final", "start"], EhFrameWalk = ["walks", "ordered"], CieAgrees = ["agree"], CieAccepts = ["accepts"] }
 
 [eh-frame-rewrite]
 uses = ["binary-read"]

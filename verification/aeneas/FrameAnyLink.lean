@@ -1,3 +1,4 @@
+import CieAccepts
 import FrameAny
 import FrameMany
 import FrameWholeLink
@@ -127,7 +128,24 @@ theorem any_link (linked : FrameOutput.Linked σ) (nothing : bald_eh_frame.bald_
     kept (by rw [k,keys_]) run
   exact ⟨eh',by_,out,all,made,chain,all_,by rw [a',a],b ▸ b',fun h => (c' h).trans c⟩
 
-/-- What `FrameAny.section_exact` finds, for `any_link`: if Bald can read all headers of the section, and it converts none of its pointers. -/
+/-- Bald reads all headers of a section that the Lean linker accepts. -/
+theorem readable {c : SystemLink.Contribution} {data : Slice Std.U8} (is : c.data = LinkBytes.bytes data.val) {all : Array SystemLink.Frames.Record}
+    (read : SystemLink.Frames.records c = .ok all) : ∀ r ∈ all, ¬FrameFile.Refused data r := by
+  rintro r m ⟨none_,b,e,bytes,bad⟩
+  have good := SystemLink.Frames.headers read r m none_
+  have sizes := SystemLink.Frames.sizes read r m
+  rw [is] at good sizes
+  have room : r.start+r.size ≤ data.val.length := by simpa using sizes.2
+  obtain ⟨x,run⟩ := CieAccepts.accepts (l := data.val) (by omega) room good
+  obtain ⟨out,run',gives⟩ := CieRead.encoding_exact b 8#usize .All
+  obtain rfl : core.result.Result.Err e = out := by simpa using bad.symm.trans run'
+  have word : (8#usize : Std.Usize).val = 8 := by simp
+  have first : CieRead.first .All = false := rfl
+  rw [show r.start+r.size-r.start = r.size by omega,← bytes] at run
+  rw [word,first,run] at gives
+  exact gives
+
+/-- What `FrameAny.section_exact` finds, for `any_link`, if Bald converts none of the section's pointers. -/
 theorem any_finds (linked : FrameSection.Linked σ) {files : Slice bald_input_types.ObjectFile} {resolution : bald_resolve_types.Resolution}
     {placements : Slice (Slice bald_layout_placement.Placement)} {at_ : InputSectionId} {obj : bald_input_types.ObjectFile}
     {placed : Slice bald_layout_placement.Placement} {data : Slice Std.U8} {relas : bald_reloc_records.Relocations}
@@ -137,14 +155,13 @@ theorem any_finds (linked : FrameSection.Linked σ) {files : Slice bald_input_ty
     (is : c.data = LinkBytes.bytes data.val) (small : data.val.length < 2^32-16) {all : Array SystemLink.Frames.Record} (read : SystemLink.Frames.records c = .ok all)
     (subjects : ∀ r ∈ all, r.cie.isSome → (∃ x, r.subject = .ok x) ∧ code (r.start+8)) (track : Bool) (p : bald_eh_frame.bald_eh_frame_policy.Policy)
     (gnu : p.lld = false) {Held : Nat → bald_eh_frame_plan.Tracker → Prop} (tracks : track = true → FrameSection.Tracks Held files resolution placements at_ data p relas rs)
-    (readable : ∀ r ∈ all, ¬FrameFile.Refused data r)
     (stays : ∀ r ∈ all, r.cie = none → ∀ h, FrameFile.Header data p.pic r.start h → h.relative = false) :
     ∃ ps, List.Forall₂ (FrameFile.Tells data c p.pic (FrameLive.stays (FrameAny.here ⟨files,resolution,placements,at_.file,obj,placed,data,relas⟩ home) there fixed
         obj.first_global.val false) (FrameAny.Is ⟨files,resolution,placements,at_.file,obj,placed,data,relas⟩)) all.toList ps ∧
       Finds (σ := σ) Held track files resolution placements p at_ ps := by
   obtain ⟨res,run,gives⟩ := FrameAny.section_exact linked reads wide little sound is small read subjects track p gnu tracks
   rcases gives with ⟨_,_,r,m,bad⟩ | ⟨recs,keys,after,proof,n,relative,rfl,⟨ps,tells,own,rfl,rfl,left⟩,order,rel,opq,held⟩
-  · exact absurd bad (readable r m)
+  · exact absurd bad (readable is read r m)
   refine ⟨ps,tells,obj,recs,keys,after,proof,reads.file,run,⟨order,rel.trans ?_,opq⟩,⟨rfl,own,left⟩,fun t is_ => ?_⟩
   · refine List.any_eq_false.mpr fun part m => ?_
     obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem m
