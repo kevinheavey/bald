@@ -42,8 +42,11 @@ Left are its assumptions:
 - `Faithful`: marks that the driver makes early don't change once all names are bound.
 - `Drives`: the compiled driver makes the calls of the tables. `DriverPaths` checks that, except for the paths that `LinkRoutes.exits` lists. From reading that list, no system link of the claim takes one of them.
 - With `-z pack-relative-relocs`, the driver makes a first round, finds the size of `.relr.dyn` that it leads to, and uses the parts of that round again with this size. The table says that this is
-  the next round. So for this option, the functions `next`, `bin`, `references`, `scan`, `place`, `shape` and `frames` of `Calls` have to give these results. That the size is all that differs, and that
-  the planner finds the size that `next` would give, is from reading the code. It belongs to the layout (125).
+  the next round. This needs no proof about the planner. `Hints` and the functions of `Calls` are parameters, so this round can have a hint of its own, for which `frames` gives the first round's
+  result with the new size (`set_relr_size`), and the others give the first round's results. Then the claims have to hold for a table of any size.
+  A wrong size is noticed: after each layout, `settle` encodes the table again and makes another round if the words don't fit
+  (`settleReservation` in [RelrSettlement](../verification/aeneas/RelrSettlement.lean)). `write_relr` also refuses the link if there are more words than room,
+  and fills spare room with words that relocate nothing.
 - The Lean linker numbers the sections of an object after it has edited it, for example for `--wrap`, and Bald numbers those of the file. `Meanings` has to translate.
   The n-th allocated section stays the n-th: [LinkMoved](../verification/LinkMoved.lean) states that (`Moved.order`, `Moved.onto`) for each edit that passes its check, and 43 random links with `--wrap` or `--exclude-libs`
   agree with Bald. The Lean linker runs the check on each edit
@@ -169,6 +172,7 @@ storage that meets one, versions, visibility and exports.
 `--print-gc-sections`, and the definition of a name from its address in the symbol table and the section that `-Map` has there. `--cref` is no help, because it ranks the definitions again
 instead of asking the resolver. On 2026-12-24, 386 links of Bald fitted: C and C++ programs in every kind of output, also with `libc.a`, and random links. They use 37,399 names. For 1,571 of
 them the file does not show the definition, mostly because nothing defines them. For these the test takes the Lean linker's choice, so it says nothing about them. It noticed each of 5,408 changes of one definition, export, file or section.
+Since 2026-12-25 the test also finds the library of a name without a version: the first needed one that has it. Before that it could not notice a wrong one.
 The reports name a section only by its name, so if a file has several of the same name and not all are gone, the test counts them as kept.
 
 ## Layout

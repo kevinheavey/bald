@@ -95,3 +95,55 @@ fn script_assigned_ifunc_alias_exports_the_resolver() {
         assert!(exported, "{linker:?}: {symbols}");
     }
 }
+
+/// The names of one IFUNC have one address in a program at a fixed address, and in
+/// the libraries that find them there. Bald in GNU mode gave a name that code also
+/// calls the stub's address, and another name the resolver's answer. GNU ld and LLD
+/// also give two addresses if code computes them without a GOT, so there Bald
+/// differs on purpose.
+#[test]
+fn names_of_one_ifunc_are_equal_in_a_program_at_a_fixed_address() {
+    skip_unless!(elf_x86_64_host(), "skipping: needs an x86-64 Linux ELF host");
+    let t = AsmLinks::new();
+    t.write(
+        "names.c",
+        "static int implementation(int n) { return n + 1; }\n\
+         static void *pick(void) { return implementation; }\n\
+         int f(int) __attribute__((ifunc(\"pick\")));\n\
+         extern int g(int) __attribute__((alias(\"f\")));\n",
+    );
+    t.write("library.c", "int f(int), g(int);\nvoid *from_f(void) { return f; }\nvoid *from_g(void) { return g; }\n");
+    t.tool("cc", &["-shared", "-fPIC", "library.c", "-o", "library.so"]);
+    let tools = format!("-B{}", t.bald("ld").parent().unwrap().display());
+    for (calls, result) in [("0", "0"), ("f(1)", "2"), ("g(1)", "2"), ("f(1)+g(1)", "4")] {
+        t.write(
+            "main.c",
+            &format!(
+                "int f(int), g(int); void *from_f(void), *from_g(void);\n\
+                 int (*volatile a)(int), (*volatile b)(int);\n\
+                 int (*volatile stored[])(int) = {{f, g}};\n\
+                 int main(void) {{ a = f; b = g;\n\
+                   if ({calls} != {result} || a(1) != 2 || b(1) != 2 || stored[0](1) != 2) return 2;\n\
+                 #ifdef LIBRARY\n\
+                   if ((void *)a != from_f() || (void *)a != from_g()) return 3;\n\
+                 #endif\n\
+                   return a != b || a != stored[0] || a != stored[1]; }}\n"
+            ),
+        );
+        for code in ["-fPIC", "-fno-pic"] {
+            // glibc refuses a library that asks the program for the answer of its resolver, which
+            // is what GNU ld and Bald export without a call or a direct address.
+            let library = calls != "0" || code == "-fno-pic";
+            for kind in [&["-static"][..], &["-no-pie"], &["-no-pie", "-DLIBRARY", "library.so", "-Wl,-rpath,$ORIGIN"]]
+            {
+                if kind.len() > 1 && !library {
+                    continue;
+                }
+                let words = [&["-O2", code, &tools, "main.c", "names.c", "-o", "program"][..], kind].concat();
+                t.tool("cc", &words);
+                let status = Command::new(t.path("program")).status().unwrap();
+                assert_eq!(status.code(), Some(0), "{calls} {words:?}");
+            }
+        }
+    }
+}

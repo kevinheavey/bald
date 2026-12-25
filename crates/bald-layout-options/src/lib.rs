@@ -44,6 +44,7 @@ pub struct TargetOptions {
 const _: () = assert!(std::mem::size_of::<TargetOptions>() == 64);
 
 /// Whole-image and program-header policy.
+#[derive(Clone)]
 pub struct ImageOptions<'a> {
     /// Told where the file's section data ends as soon as a layout knows,
     /// so that preparing a fresh output can reach the end of the image.

@@ -31,23 +31,25 @@ impl Own {
 }
 """
 
-CALL = """        let again = if bytes || section.size == 0 { None } else { own.take(kinds, section.size, section.align) };
-        let at = match again {
-            Some(at) => at,
-            None => area.take(section.size, section.align)?,
+CALL = """        let at = if bytes || section.size == 0 {
+            area.take(section.size, section.align)?
+        } else {
+            own.settle(kinds, (section.size, section.align), area, reused)?
         };"""
 
+# `settle` uses an old place exactly if it leaves the end of the segment as it was: no size is zero there.
 OBSERVED = """        let skipped = bytes || section.size == 0;
         let before_cursor = (area.next(), area.end());
         let before = if skipped { "_".to_string() } else { own.verification_rooms(kinds) };
-        let again = if bytes || section.size == 0 { None } else { own.take(kinds, section.size, section.align) };
-        let after = if skipped { "_".to_string() } else { own.verification_rooms(kinds) };
-        let result = match again {
-            Some(at) => Ok(at),
-            None => area.take(section.size, section.align),
+        let result = if skipped {
+            area.take(section.size, section.align)
+        } else {
+            own.settle(kinds, (section.size, section.align), area, reused)
         };
+        let after = if skipped { "_".to_string() } else { own.verification_rooms(kinds) };
+        let again = !skipped && result.is_ok() && area.next() == before_cursor.0;
         eprintln!("BALD_ROOM {} {} {} {} {} {} {} {} {} {} {}", section.size, section.align,
-            u8::from(bytes), before_cursor.0, before_cursor.1, before, u8::from(again.is_some()),
+            u8::from(bytes), before_cursor.0, before_cursor.1, before, u8::from(again),
             result.as_ref().map_or_else(|_| "-".to_string(), |addr| addr.to_string()),
             area.next(), area.end(), after);
         let at = result?;"""
@@ -75,7 +77,7 @@ def instrument(crate: str, source: str) -> str:
             ("folded", "if let Some(&at) = old.folded.get(&i).filter(|_| !unfolded(i)) {", "at"),
             ("held", "if let Some(at) = relaid.or(was.filter(|&at| arrayed || object.ordered(i) || named || held(at))) {", "at"),
             ("shared", "if consistent && !unfolded(i) && section.kind != SHT_NOBITS {", "base"),
-            ("pin", "if fits && free {", "base"),
+            ("pin", "if !shared && let Some(base) = stays().filter(protected) {", "base"),
         ):
             if source.count(anchor) != 1:
                 raise ValueError(f"unexpected {route} decision in {crate}")

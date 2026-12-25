@@ -629,6 +629,8 @@ ScanTurns	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	last != p
 ScanLeast	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	arrived.min(waited)	arrived.max(waited)	some [3, 2, 4]	some [2, 3, 4]	ScanTies	peek_exact
 ScanDrops	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	(tie >> 32) as usize == target	(tie >> 32) as usize != target	some [1]	some [0, 2, 1]	ScanQueue	discard_exact
 ScanWaits	resolve-extract-pipeline	resolve-extract-drain:src/lib.rs	pending.push((visit, sweep), target, position);	pending.push((visit, sweep), position, target);	some [5, 4]	some [3, 2]	ScanWait	added_exact
+ScanSeen	resolve-extract-pipeline	resolve-lazy-buffers:src/seen.rs	*word |= bit;	*word = bit;	some ([true, true, true], [false, false])	some ([false, true, true], [false, false])	ScanNames	insert_exact
+ScanClear	resolve-extract-pipeline	resolve-lazy-buffers:src/seen.rs	words[index] = 0;	words[index] = 1;	some ([true, true, true], [false, false])	some ([true, true, true], [true, false])	ScanNames	clear_exact
 ScanPass	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	archive < from.archive	archive <= from.archive	some [(4, 1, 0), (4, 0, 0), (10, 0, 0)]	some [(4, 1, 0), (4, 1, 0), (10, 0, 0)]	ScanVisits	visit_exact
 ScanSweep	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	input < extracted	input > extracted	some [1, 0]	some [0, 1]	ScanVisits	sweep_exact
 Pending	resolve-bind-undefined	src/bind.rs	globals[index].rank == RANK_UNDEF	globals[index].rank != RANK_UNDEF	some [0]	some [3, 1]	UndefinedNames	pending_exact
@@ -712,6 +714,7 @@ VersionDefinitionsSize	output-dyn-meta	src/lib.rs	.checked_add(28 +	.checked_add
 VersionDefinitions	output-dyn-meta	src/lib.rs	let more = if parents.is_empty() { 0 } else { 8 };	let more = if parents.is_empty() { 8 } else { 0 };	some [28, 0, 0, 8, 0]	some [28, 8, 0, 0, 0]	VersionTables	definitions_written
 TablePlace	output-dyn-meta	src/lib.rs	if end > image_len {	if end > image_len + 1 {	[some 20, none, none]	[some 20, none, some 21]	SectionStart	placed
 FrameSourceOwn	eh-frame	src/lib.rs	Some(self.file_placements.get(target.index()).is_some_and(|p| p.out_sec == DROPPED))	Some(self.file_placements.get(target.index()).is_some_and(|p| p.out_sec != DROPPED))	some [true, false]	some [false, true]	FrameSource	asks
+FrameKeyPlace	eh-frame	src/lib.rs	(u64::from(record_offset) << 32)	(u64::from(record_offset) << 33)	some [20, 34359738377]	some [20, 68719476745]	FrameKeys	key_exact
 FrameSectionPlan	eh-frame	src/lib.rs	let (walked, proof) = if HEADER {	let (walked, proof) = if !HEADER {	some [true, false]	some [false, true]	FrameSection	parse_exact
 FrameOutputPlaces	eh-frame	src/lib.rs	placement.out_sec == EH_FRAME_SEC	placement.out_sec != EH_FRAME_SEC	some [(0, 0), (1, 1)]	some [(0, 1), (1, 0)]	FrameOutput	inputs
 FrameOutputCount	eh-frame	src/lib.rs	records += recs.len();	records = recs.len();	some 3	some 1	FrameOutput	gathering
@@ -746,7 +749,7 @@ HeaderSized	layout-bin-merge-dedup	layout-bin-merge-names:src/lib.rs	let (size, 
 GotRepeats	layout-ifunc-aliases	got-types:src/lib.rs	self.size += entry.size(self.word);	self.size += self.word;	some ([0, 8, 24], 32)	some ([0, 8, 16], 24)	GotAdds	add_exact
 GotThreads	layout-ifunc-aliases	got-types:src/local.rs	Self::ThreadOffsets(values) => values.get(global.index()),	Self::ThreadOffsets(values) => values.get(global.index() / 2),	some (some 8)	some (some 0)	GotLookup	get_exact
 GotStreamed	layout-ifunc-aliases	got-types:src/lib.rs	self.entries.push((entry, self.size));	self.entries.push((entry, self.size + 1));	some (true, [0, 8, 16], 24)	some (true, [0, 9, 17], 24)	GotStream	Holds.stream
-IfuncAliases	layout-ifunc-aliases	src/lib.rs	iplt.keys[slot.index()] = owner;	iplt.keys[slot.index()] = target;	some (true, [1, 3, 2], [some 0, some 2, some 1])	some (true, [2, 3, 2], [some 0, some 2, some 1])	IfuncSlots	split
+IfuncAliases	layout-ifunc-aliases	src/lib.rs	if stubs[iplt.slots[&target].index()] {	if !stubs[iplt.slots[&target].index()] {	some ([true, false], [2, 1])	some ([true, false], [3])	IfuncSlots	stubs_shared
 ImportsTwice	layout-import-flags	src/lib.rs	entry.into_mut().set(bit(kind))	entry.into_mut().set(1)	some ([5, 3], [10])	some ([5, 3], [3])	ImportLists	listed
 SlotKinds	layout-dyn-imports	src/lib.rs	Ok(Slot::Plt { canonical: takes_address(candidate.flags, arch) })	Ok(Slot::Plt { canonical: candidate.flags.abs_ref() })	[some 2, some 3, some 4, some 5]	[some 2, some 2, some 4, some 5]	ImportKinds	classified
 SlotTables	layout-dyn-imports	src/lib.rs	    if address {	    if !address {	some ([7, 9], [7])	some ([7, 9], [9])	ImportEntries	enter

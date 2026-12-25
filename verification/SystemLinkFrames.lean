@@ -57,11 +57,11 @@ termination_by c.data.size-p
 decreasing_by omega
 
 /-- Split a section at the length words. A zero word ends the list for the
-unwinder. No linker makes code unwindable whose record follows one: LLD and
-Bald in GNU mode drop these records, as here, GNU ld warns and copies the
-section as it is, without a search table, and Bald in LLD mode refuses the
-file. `ld.lld -r` writes such a section if `crtend.o` is not the last
-input. The writer adds a zero word at the end. -/
+unwinder. No linker makes code unwindable whose record follows one: Bald in
+GNU mode drops these records, as here, GNU ld warns and copies the
+section as it is, without a search table, and LLD refuses the file. `ld.lld -r`
+writes such a section if `crtend.o` is not the last input. The writer adds
+a zero word at the end. -/
 def records (c : Contribution) (m : Machine := .x86) : Result (Array Record) := do
   let out ← recordsFrom c m 0 0 #[]
   for r in out do

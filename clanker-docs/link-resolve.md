@@ -182,7 +182,7 @@ No link reached `bald_resolve_extract_unordered::drain` or `lld_order::settle`.
 | `Seeds`: the first turn of each reference | `wait_for_first_visits` |
 | `drop` | `has_turn` ([ScanDrop](../verification/aeneas/ScanDrop.lean), except for COMMON symbols), and `serial_step` where it loads nothing |
 | `drop` for a COMMON symbol, which can wait again | `wait_for_strong` |
-| `load`, with the owners of names | `serial_step`, `OrderedRecord::record` |
+| `load`, with the owners of names | `serial_step`, `OrderedRecord::record` ([ScanRecord](../verification/aeneas/ScanRecord.lean), for `raise_and_record_definitions`) |
 | `ThenAll`: what a loaded member asks for | `append_rows`, `wait_for_next_visits` with `later_provider` ([ScanWait](../verification/aeneas/ScanWait.lean), for any `later_provider`) |
 | Left out | `Skipped`, `GroupPasses::allows`, linker scripts (`map_walk`) |
 

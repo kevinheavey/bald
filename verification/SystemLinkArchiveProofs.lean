@@ -163,6 +163,7 @@ theorem SharedFile.read_exact {path name : String} {b : ByteArray} {l : SharedFi
       | none => simp only [hs] at ident; cases ident
       | some strings =>
         simp only [hs] at ident
+        obtain ⟨_,_,ident⟩ := bind_ok.mp ident
         obtain ⟨_,shared,ident⟩ := bind_ok.mp ident
         obtain ⟨_,_,ident⟩ := bind_ok.mp ident
         obtain ⟨_,_,ident⟩ := bind_ok.mp ident
