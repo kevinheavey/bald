@@ -1442,7 +1442,7 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
     `i386:x86-64` and `elf` for `--format` and `--oformat`, `-z start-stop-visibility=hidden` and `-plugin-opt=jobs=N`;
   - an interpreter named by `-I PATH`: after a leading `-static`, GNU ld still refuses shared libraries then, but not with
     `--dynamic-linker`. Bald and the reference treat both alike;
-  - a short option with its value in the same word, except `-L`, `-l`, `-e`, `-u` and `-m`. The reference refuses `-eh`,
+  - a short option with its value in the same word, except `-L`, `-l`, `-e`, `-u`, `-m`, `-z`, `-y`, `-P`, `-F` and `-R`. The reference refuses `-eh`,
     which GNU ld and Bald complete to `--eh-frame-hdr`. `system_link_options.py` (`dashes`) compares the
     linkers on this and on long names with one dash. GNU ld, Bald and the reference read all names of the tables alike with one dash but these:
     `output`, `library`, `library-path`, `format`, `oformat`, `architecture`, `map-whole-files`, `ld-generated-unwind-info`,
