@@ -2,6 +2,7 @@ use super::append_assignments;
 use anyhow::Result;
 use bald_script_expr::{Assign, AssignId};
 use bald_script_sections::Sections;
+use rustc_hash::FxHashSet;
 
 /// Whether an expression reads another `--defsym`'s alias, as in
 /// `--defsym heap=end --defsym top=heap+0x1000`. The direct route binds an
@@ -10,11 +11,12 @@ fn reads_alias(state: &bald_args_state::ElfDynamicState, lld: bool) -> Result<bo
     if state.args.defsym_aliases.is_empty() {
         return Ok(false);
     }
+    let aliases: FxHashSet<_> = state.args.defsym_aliases.iter().map(|(name, _)| name.as_bytes()).collect();
     for index in 0..state.defsym_exprs.len() {
         let (_, expr) = super::defsym(state, bald_args_state::DefsymKind::Expression, index, lld)?;
         let mut reads = Vec::new();
         expr.symbol_refs(&mut reads);
-        if state.args.defsym_aliases.iter().any(|(name, _)| reads.contains(&name.as_bytes())) {
+        if reads.iter().any(|name| aliases.contains(name)) {
             return Ok(true);
         }
     }

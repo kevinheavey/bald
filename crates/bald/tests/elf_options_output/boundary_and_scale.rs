@@ -198,6 +198,14 @@ fn many_defsym_aliases_link_in_linear_time() {
     });
 }
 
+/// Bald compared each expression's names with every alias.
+#[test]
+fn many_defsym_aliases_and_expressions_link_in_linear_time() {
+    definitions_link_in_linear_time("mixed", "@", 10_000, |count| {
+        (0..count).map(|i| format!("--defsym=a{i}=_start{}\n", if i % 2 == 0 { "" } else { "+1" })).collect()
+    });
+}
+
 /// A stand-in SDK whose libSystem stub exports `dyld_stub_binder`.
 fn macho_sdk(dir: &Path) -> PathBuf {
     let root = dir.join("sdk");
