@@ -123,7 +123,7 @@ theorem filled_byte (apart : (entries b).Pairwise fun e f => e.site+e.width b �
   simp only [Nat.add_sub_cancel_left]
 
 omit here in
-private theorem cells_number {M : Memory} {a n : Nat} (all : ∀ i < 8, M (a+i) = some ((Word.number n).cell i)) : M.word a = some (.number (n % 2^64)) := by
+theorem cells_number {M : Memory} {a n : Nat} (all : ∀ i < 8, M (a+i) = some ((Word.number n).cell i)) : M.word a = some (.number (n % 2^64)) := by
   unfold Memory.word
   have first := all 0 (by decide)
   rw [Nat.add_zero] at first
@@ -135,7 +135,7 @@ private theorem cells_number {M : Memory} {a n : Nat} (all : ∀ i < 8, M (a+i) 
   omega
 
 omit here in
-private theorem cells_chosen {M : Memory} {a f : Nat} (all : ∀ i < 8, M (a+i) = some ((Word.chosen f).cell i)) : M.word a = some (.chosen f) := by
+theorem cells_chosen {M : Memory} {a f : Nat} (all : ∀ i < 8, M (a+i) = some ((Word.chosen f).cell i)) : M.word a = some (.chosen f) := by
   unfold Memory.word
   have first := all 0 (by decide)
   rw [Nat.add_zero] at first
