@@ -123,6 +123,15 @@ theorem address_missing (machine : c.view.machine = .x86) (h : Stays c a 0) (at_
 
 /-! ## Offsets from the thread pointer -/
 
+/-- Addresses count modulo 2^64. -/
+theorem owns_wrap {x y : Int} (same : x % 2^64 = y % 2^64) (h : c.owns k x 0 = true) : c.owns k y 0 = true := by
+  unfold Case.owns at h ⊢
+  simpa only [Int.sub_zero,same] using h
+
+theorem owns_missing {x : Int} (h : c.place k = .missing) : c.owns k x 0 = true := by
+  unfold Case.owns
+  rw [h]
+
 /-- `R_X86_64_TPOFF64` with the symbol of the name. -/
 theorem thread_found (machine : c.view.machine = .x86) (by_ : By c a 18 (row+1) 0) (finds : c.finds k (row+1) = true) : Spots.holds c .threadOffset k a = true := by
   have := word_by machine by_

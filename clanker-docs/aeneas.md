@@ -2319,6 +2319,11 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   For each kind of entry it says which of the two words get one, with which symbol, type and addend: `offset`, `negated`, `block`, `pair`, `single`, `descriptor`, `signed` and `nothing`. By `later`,
   a descriptor is left out of one round only if it is in the other. Assumed: the lookups of symbol and address return. The loop that writes them is not translated;
   [FlowSlots](../verification/aeneas/control/FlowSlots.lean) checks its compiled code.
+- [GotStores](../verification/aeneas/GotStores.lean) is about the numbers that Bald stores in the GOT (`got::Slots::stored` in `bald-output-content-tables`), on every architecture. For each kind
+  of entry it says which of the two words get a number, and which: `address`, `offset`, `negated`, `block`, `pair`, `single` and `left`. The quick ways to write many addresses use `target` and
+  `value`. In a program at a fixed address on x86-64, the words then hold what the claim asks for (`address_held`, `offset_held` and `pair_held`). By `example_words` in
+  [GotStoresExample](../verification/aeneas/GotStoresExample.lean), a file of 224 bytes has such words. Assumed: no target has a memory tag, and nothing changes these words later (`Put`). Not translated:
+  the loops that put the numbers into the file, the shortcuts that leave out words which the loader fills, and the reserved words at the start of the GOT.
 - [GotRecords](../verification/aeneas/GotRecords.lean) is about words of the GOT with addresses in the file on x86-64 (`got::Slots::recorded` in `bald-output-dyn-records`). By `recorded`, a
   word gets a relocation of its own exactly if its target's address moves with the file, no relocation by name sets the word and it is not in the packed table; the addend is the target's
   address. By `moved`, the word then holds what the claim asks for (`Spots.holds`), if the file has this relocation or the packed table has the word. Not shown: that the scan sets the

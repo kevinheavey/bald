@@ -2513,12 +2513,15 @@ The same for one stub of an indirect function, if its word has the right relocat
 2. The words of the GOT and their relocations (`bald-output-dyn-relocs`), and packed relocations (`bald-elf-relr`). `GotWords` already says what each way of filling
    a word needs. It is proved what Bald decides for thread-local variables (`GotEntries`) and which addresses in the file get a relocation (`GotRecords`), but not that the
    writers put it into the file. `TlsRecords` has the relocations of thread-local entries, but isn't joined with `GotWords` yet.
-   Nothing covers `got::write` in `bald-output-content-tables`, which writes the words, and the crates that call it.
+   [GotStores](../verification/aeneas/GotStores.lean) has the numbers that `got::write` in `bald-output-content-tables` stores, and joins them with `GotWords` for programs at a fixed address.
+   Next: files that move, whose words need the numbers and the relocations together. The loops that write them are not translated. Of the crates that call `got::write`,
+   `bald-output-content-gate` only counts writes and hashes finished pieces, and `bald-output` maps the file and starts the writers. `bald-output-content` decides the order of the writers and copies
+   the input sections, so it needs a proof that no later writer changes a word.
 3. The fields of relocations. It is proved [what a section needs](claim-stages.md#contents), for unchanged and changed instructions. Next, the proofs of 87 have to give the bytes that
    Bald writes, and `Slots.Enough` of 123 the addresses.
 4. The hypotheses of `PltCalls.delivers`: the places of the sections (125), the dynamic section and the rows of the symbols (124), and that later writers leave the PLT alone.
-5. More examples. [ContentsExample](../verification/aeneas/ContentsExample.lean) has one small file that meets all that `ContentsClaim` says about a file. It has no thread-local
-   variables, IBT, packed relocations or indirect functions, and nothing shows yet that Bald writes it.
+5. More examples. [ContentsExample](../verification/aeneas/ContentsExample.lean) has one small file that meets all that `ContentsClaim` says about a file. `GotStoresExample` has thread-local
+   variables, but only the GOT of a static program. Neither has IBT, packed relocations or indirect functions, and nothing shows yet that Bald writes it.
 6. The other conditions of 126. `LoaderRows` has `written words` and `resolvers`, once each relocation is in order. For `processor features`, `PropertyFold`
    has the merged bits, but not the reading of the notes or the note that Bald writes. Not begun: `startup routines`, `names of the linker`, `startup relocations`, `GOT words`
    and `protection`.

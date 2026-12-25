@@ -16382,6 +16382,7 @@ name = "bald-output-content-tables"
 version = "10.0.0"
 dependencies = [
  "anyhow",
+ "bald-aarch64-memtag",
  "bald-aarch64-pauth-got",
  "bald-address-domains",
  "bald-elf-arch-dynamic",

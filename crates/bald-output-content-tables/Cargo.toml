@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-output-unmap.workspace = true
 bald-layout-placement.workspace = true
 bald-par.workspace = true
+bald-aarch64-memtag.workspace = true
 bald-aarch64-pauth-got.workspace = true
 bald-address-domains.workspace = true
 bald-input-copy-hash.workspace = true
