@@ -379,7 +379,7 @@ class Build:
         for mode in ("link", "bald"):
             self.shim.use(mode)
             top, rows = self.installed(mode), {}
-            env = environment()
+            env = {**environment(), "QT_HASH_SEED": "0"}  # Else the lists of Qt's tools have another order on every run.
             for part in ("bin", "debug/bin"):
                 # Without those of a port that failed with Bald, which has been said.
                 other = self.installed("bald" if mode == "link" else "link") / part
@@ -397,7 +397,9 @@ class Build:
                     except OSError as error:  # A tool for another machine (mimalloc's minject-arm64.exe).
                         code, out = error.winerror, "Windows does not start it"
                     # GLib's messages name the process and the time.
-                    out = re.sub(r"\.exe:\d+\)|\b\d\d:\d\d:\d\d\.\d+", "*", out.replace(str(self.work / mode), "TOP"))
+                    for place in (str(self.work / mode), (self.work / mode).as_posix()):
+                        out = out.replace(place, "TOP")
+                    out = re.sub(r"\.exe:\d+\)|\b\d\d:\d\d:\d\d\.\d+", "*", out)
                     rows[f"{tool.name} {flag}"] = [code, out]
             if smoke := next((p for p in (HERE / "smoke").glob(f"{name}.c*")), None):
                 rows["smoke"] = self.smoke(smoke, mode, env)

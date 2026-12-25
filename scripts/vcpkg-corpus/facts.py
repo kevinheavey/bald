@@ -393,6 +393,12 @@ def rebuilt(seen):
     for what in ("imports", "delayed imports", "import library"):
         if seen.get(what):
             seen[what] = sorted(map(plain, seen[what]))
+    # Here LLD gives no third opinion, as it does on each link, so only whether there is a table counts.
+    if load := seen.get("load configuration"):
+        seen["load configuration"] = {k: bool(v) if k.startswith("guard ") else v for k, v in load.items()}
+    if seen.get("resources"):
+        # D-Bus writes the time of the build into its version resource, whose type is 16.
+        seen["resources"] = {k: v.split()[0] if k.startswith("16/") else v for k, v in seen["resources"].items()}
     if any(plain(name) != name for name in seen.get("exports", {})):
         seen["exports"] = sorted(f"{plain(name)} {where.split(' ', 1)[-1]}" for name, where in seen["exports"].items())
     return seen

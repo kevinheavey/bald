@@ -11,7 +11,7 @@ OpenEXR's suite runs only for static libraries: with DLLs its tests hang, with `
 
 | Triplet | Batches of `ports.toml` |
 | --- | --- |
-| `x64-dynamic` | all but `large`; of that, ffmpeg and opencv4 |
+| `x64-dynamic` | all |
 | `x64-ltcg` | `pilot`, `images`, `network`; of `cxx`, those that `link.exe` can link |
 | `x86-dynamic` | `pilot`, `images`, `network` |
 | `x64-static`, `arm64-dynamic` | `pilot`, `images`, `network` |
@@ -38,6 +38,8 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   (`guard_support.obj` and others). `link.exe` looks for what a library's member needs in that library first, and so
   takes them from `msvcrt.lib`. Bald reads libraries in LLD's order, and like LLD takes the old copies (`_wmi.pyd`,
   libusb). The programs run the same.
+- With `/guard:cf` (Qt, ICU), `link.exe` also sets the flags for a protected table of delayed imports and for
+  export suppression, and lists a few functions fewer as targets of indirect calls. LLD's table is as Bald's.
 - The PDBs of the others list functions whose code was discarded, at address 0 (`_InterlockedAdd` on ARM64). Bald's do not.
 - Equal functions from different source files are folded into one, and a debugger then shows the
   file of the one that the linker kept.
