@@ -21,13 +21,17 @@ structure Choice where
 /-- Rank 0 is undefined, 1 weak, 2 tentative and 3 strong. No other state is reached. -/
 def Holds (g : Global) (c : Choice) : Prop := g.rank.val = c.rank ∧ g.def = c.def' ∧ g.unique = 0#u8
 
-/-- A definition in a section or an absolute one. The second result reports a collision. -/
-def define (c : Choice) (source : InputSymbolId) (weak earlier : Bool) : Choice × Bool :=
+/-- A definition in a section or an absolute one. The second result reports a collision. `earlier` says that its file was loaded
+before that of the old definition, and `many` is --allow-multiple-definition. -/
+def define (c : Choice) (source : InputSymbolId) (weak earlier many : Bool) : Choice × Bool :=
   match c.rank with
   | 0 => (⟨if weak then 1 else 3,.Section source⟩,false)
   | 1 => if weak then (if earlier then ⟨1,.Section source⟩ else c,false) else (⟨3,.Section source⟩,false)
   | 2 => (if weak then c else ⟨3,.Section source⟩,false)
-  | _ => (c,!weak)
+  | _ => (if !weak && many && earlier then ⟨3,.Section source⟩ else c,!weak)
+
+/-- The order of loading decides between two weak definitions, and with --allow-multiple-definition between two strong ones. -/
+def Asks (c : Choice) (weak many : Bool) : Prop := c.rank = 1 ∧ weak = true ∨ c.rank = 3 ∧ weak = false ∧ many = true
 
 private theorem bound {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) :
     ∃ x, m = ok x ∧ f x = ok out := by
@@ -56,9 +60,9 @@ theorem define_exact {F G : Type} (load : core.ops.function.Fn F InputSymbolId B
     (single : policy.lld_duplicates = true → binding.val ≠ 10) (extracted : Bool) (f : F) (n : G)
     (out : Option bald_resolve_binding.Collision × Global)
     (ran : bald_resolve_binding.select load note g source binding policy extracted f n = ok out) :
-    ∃ earlier, (∀ old, c.rank = 1 → c.def' = .Section old → binding.val = 2 → load.call f old = ok earlier) ∧
-      (Holds out.2 (define c source (binding.val == 2) earlier).1 ∧ out.2.name = g.name) ∧
-      out.1.isSome = ((define c source (binding.val == 2) earlier).2 && !policy.allow_multiple_def) := by
+    ∃ earlier, (∀ old, c.def' = .Section old → Asks c (binding.val == 2) policy.allow_multiple_def → load.call f old = ok earlier) ∧
+      (Holds out.2 (define c source (binding.val == 2) earlier policy.allow_multiple_def).1 ∧ out.2.name = g.name) ∧
+      out.1.isSome = ((define c source (binding.val == 2) earlier policy.allow_multiple_def).2 && !policy.allow_multiple_def) := by
   obtain ⟨rank,def_,unique⟩ := h
   obtain ⟨lld,many⟩ := policy
   have other (l : lld = true) : (binding = 10#u8) = False := by
@@ -80,7 +84,7 @@ theorem define_exact {F G : Type} (load : core.ops.function.Fn F InputSymbolId B
         obtain ⟨b,_,ran⟩ := bound ran
         simp only [uncurry,ite_self,ok.injEq] at ran
         subst ran
-        exact ⟨false,fun _ h => by omega,by simp [Holds,define,r,w,bald_resolve_types.RANK_WEAK,
+        exact ⟨false,fun _ _ a => by simp [Asks,r] at a,by simp [Holds,define,r,w,bald_resolve_types.RANK_WEAK,
           bald_resolve_types.RANK_STRONG,bald_resolve_types.UniqueState.NONE],by simp [define,r]⟩
   · cases lld <;> cases many
     all_goals
@@ -100,7 +104,7 @@ theorem define_exact {F G : Type} (load : core.ops.function.Fn F InputSymbolId B
               obtain ⟨rfl,rfl⟩ := first <;> exact ⟨rfl,fun _ h => by cases h; exact call⟩
           all_goals exact ⟨first.1.symm,nofun⟩
         obtain ⟨rfl,call⟩ := first
-        refine ⟨e,fun old _ h _ => call old (def_.trans h),?_⟩
+        refine ⟨e,fun old h _ => call old (def_.trans h),?_⟩
         cases e
         · simp +decide only [uncurry,Bool.false_eq_true,ite_false,ite_true,bind_ok,ok.injEq] at ran
           subst ran
@@ -133,7 +137,7 @@ theorem define_exact {F G : Type} (load : core.ops.function.Fn F InputSymbolId B
         obtain ⟨rfl,rfl,rfl,rfl⟩ := second
         simp only [uncurry,ite_self,ok.injEq] at ran
         subst ran
-        exact ⟨false,fun _ _ _ h => absurd h w,by simp [Holds,define,r,w],by simp [define,r,w]⟩
+        exact ⟨false,fun _ _ a => by simp [Asks,r,w] at a,by simp [Holds,define,r,w],by simp [define,r,w]⟩
   · cases lld <;> cases many
     all_goals
       have r' := is 2#u8 r
@@ -145,7 +149,7 @@ theorem define_exact {F G : Type} (load : core.ops.function.Fn F InputSymbolId B
           Bool.false_eq_true,ite_false,ite_true,bind_ok,uncurry] at ran
         simp only [ok.injEq] at ran
         subst ran
-        exact ⟨false,fun _ h => by omega,by simp [Holds,define,r,w,rank,def_,unique],by simp [define,r,w]⟩
+        exact ⟨false,fun _ _ a => by simp [Asks,r] at a,by simp [Holds,define,r,w,rank,def_,unique],by simp [define,r,w]⟩
       · simp +decide only [bald_resolve_binding.select,r',weak,w,unique,bald_elf_types.STB_WEAK,bald_elf_types.STB_GNU_UNIQUE,
           other,decide_false,bald_resolve_types.RANK_UNDEF,
           bald_resolve_types.RANK_WEAK,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_COMMON,
@@ -165,7 +169,7 @@ theorem define_exact {F G : Type} (load : core.ops.function.Fn F InputSymbolId B
         obtain ⟨rfl,rfl,rfl,rfl⟩ := second
         simp only [uncurry,ite_self,ok.injEq] at ran
         subst ran
-        exact ⟨false,fun _ h => by omega,by simp [Holds,define,r,w],by simp [define,r,w]⟩
+        exact ⟨false,fun _ _ a => by simp [Asks,r] at a,by simp [Holds,define,r,w],by simp [define,r,w]⟩
   · cases lld <;> cases many
     all_goals
       have r' := is 3#u8 r
@@ -176,9 +180,33 @@ theorem define_exact {F G : Type} (load : core.ops.function.Fn F InputSymbolId B
           bald_resolve_types.RANK_WEAK,bald_resolve_types.RANK_STRONG,bald_resolve_types.RANK_COMMON,
           bald_resolve_types.UniqueState.SELECTED,bald_resolve_types.UniqueState.NONE,fresh,plain,
           Bool.false_eq_true,ite_false,ite_true,bind_ok,uncurry] at ran
-        simp only [core.bool.Bool.then_some,decide_true,ite_true,bind_ok,ok.injEq] at ran
-        subst ran
-        exact ⟨false,fun _ h => by omega,by simp [Holds,define,r,w,rank,def_,unique],by simp [define,r,w]⟩
+        first
+          | (simp only [core.bool.Bool.then_some,decide_true,ite_true,bind_ok,ok.injEq] at ran
+             subst ran
+             exact ⟨false,fun _ _ a => by simp [Asks,r,w] at a,by simp [Holds,define,r,w,rank,def_,unique],by simp [define,r,w]⟩)
+          | (obtain ⟨⟨d,e⟩,first,ran⟩ := bound ran
+             have first : d = g.def ∧ ∀ old, g.def = .Section old → load.call f old = ok e := by
+               cases def' : g.def <;> simp only [def',ok.injEq,Prod.mk.injEq] at first
+               case Section old =>
+                 obtain ⟨b,call,first⟩ := bound first
+                 cases b <;> simp only [Bool.false_eq_true,ite_false,ite_true,bind_ok,ok.injEq,Prod.mk.injEq] at first <;>
+                   obtain ⟨rfl,rfl⟩ := first <;> exact ⟨rfl,fun _ h => by cases h; exact call⟩
+               all_goals exact ⟨first.1.symm,nofun⟩
+             obtain ⟨rfl,call⟩ := first
+             refine ⟨e,fun old h _ => call old (def_.trans h),?_⟩
+             cases e
+             · simp +decide only [uncurry,Bool.false_eq_true,ite_false,ite_true,bind_ok,ok.injEq] at ran
+               subst ran
+               simp [Holds,define,r,w,rank,def_,unique]
+             · simp +decide only [uncurry,Bool.false_eq_true,ite_false,ite_true,bind_ok,fresh] at ran
+               obtain ⟨⟨d1,i,us,b1⟩,second,ran⟩ := bound ran
+               obtain ⟨o,_,second⟩ := bound second
+               obtain ⟨b3,_,second⟩ := bound second
+               simp only [ok.injEq,Prod.mk.injEq] at second
+               obtain ⟨rfl,rfl,rfl,rfl⟩ := second
+               simp only [uncurry,ite_self,ok.injEq] at ran
+               subst ran
+               simp [Holds,define,r,w])
 
 /-- What a tentative definition does. `align` is a power of two. -/
 def allot (c : Choice) (size align : Std.U64) : Choice :=
@@ -353,19 +381,19 @@ private theorem section_exact (f : ObjectFile) (i : Std.Usize) (out : Option bal
 
 /-- What one symbol does to its global. `Rounds` and `earlier`
 are what Bald computes for an alignment and for the order of two files. -/
-inductive Step (files : Slice ObjectFile) (fi : Nat) (f : ObjectFile) (x : bald_elf_abi.Sym) (gone : Bool) (i : Nat)
+inductive Step (files : Slice ObjectFile) (many : Bool) (fi : Nat) (f : ObjectFile) (x : bald_elf_abi.Sym) (gone : Bool) (i : Nat)
     (c : Choice) : Choice → Bool → Prop
   /-- A reference, or a definition that does not count. -/
-  | keep : x.st_shndx.val = 0 ∨ gone = true → Step files fi f x gone i c c false
+  | keep : x.st_shndx.val = 0 ∨ gone = true → Step files many fi f x gone i c c false
   | tentative {align} : x.st_shndx.val = 0xfff2 → gone = false → (c.rank ≠ 3 → Rounds x.st_value align) →
-      Step files fi f x gone i c (allot c x.st_size align) false
+      Step files many fi f x gone i c (allot c x.st_size align) false
   | definition {source earlier} : x.st_shndx.val ≠ 0 → x.st_shndx.val ≠ 0xfff2 → gone = false →
       (show Std.U32 from source.file).val = fi → (show Std.U32 from source.sym).val = i →
-      (∀ old g, c.rank = 1 → c.def' = .Section old → x.st_info.val / 16 = 2 →
+      (∀ old g, c.def' = .Section old → Asks c (x.st_info.val / 16 == 2) many →
         files.val[(show Std.U32 from old.file).val]? = some g →
           bald_input_origin.Origin.loaded_before f.origin g.origin = ok earlier) →
-      Step files fi f x gone i c (define c source (x.st_info.val / 16 == 2) earlier).1
-        (define c source (x.st_info.val / 16 == 2) earlier).2
+      Step files many fi f x gone i c (define c source (x.st_info.val / 16 == 2) earlier many).1
+        (define c source (x.st_info.val / 16 == 2) earlier many).2
 
 /-- A tentative global always holds a size and alignment. -/
 def Valid (c : Choice) : Prop := c.rank < 4 ∧ (c.rank = 2 → ∃ s a, c.def' = .Common s a)
@@ -552,7 +580,7 @@ theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile
     (out : Option bald_resolve_binding.Collision × Global × Slice Std.U32 × ShardNotes)
     (ran : resolve_symbol files policy (fi,f) i mask excludes wrapped g gidx sections notes = ok out) :
     ∃ x next hit, f.symbols.val[i.val]? = some x ∧ (Holds out.2.1 next ∧ out.2.1.name = g.name) ∧
-      Step files fi.val f x (lost f mask excludes i.val) i.val c next hit ∧
+      Step files policy.allow_multiple_def fi.val f x (lost f mask excludes i.val) i.val c next hit ∧
       out.1.isSome = (hit && !policy.allow_multiple_def) := by
   obtain ⟨lld,many⟩ := policy
   cases lld
@@ -703,7 +731,7 @@ theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile
                 bald_input_types.SymbolId.from_usize_unchecked,lift,bind_ok,(fit narrow.1).1,(fit narrow.2).1] at made
               rw [← same made]
               exact ⟨(fit narrow.1).2,(fit narrow.2).2⟩
-            have result : out.1 = hit ∧ Holds out.2.1 (define c source (binding.val == 2) earlier).1 ∧ out.2.1.name = g.name := by
+            have result : out.1 = hit ∧ Holds out.2.1 (define c source (binding.val == 2) earlier many).1 ∧ out.2.1.name = g.name := by
               clear asked clash which made undef tentative gone away'
               obtain ⟨⟨d1,own⟩,look,ran⟩ := bound ran
               have kept : d1 = g1.def := by
@@ -729,8 +757,8 @@ theorem step_exact (files : Slice ObjectFile) (fi i : Std.Usize) (f : ObjectFile
             rw [result.1]
             refine ⟨_,_,result.2,?_,clash⟩
             rw [weak]
-            refine .definition u com here made.1 made.2 fun old g' r d w at_ => ?_
-            have run := asked old r d (weak.trans w)
+            refine .definition u com here made.1 made.2 fun old g' d why at_ => ?_
+            have run := asked old d (by rw [weak]; exact why)
             simp only [resolve_symbol.closure_3.Insts.CoreOpsFunctionFnTupleInputSymbolIdBool.call,
               bald_input_types.FileId.index,bind_ok] at run
             obtain ⟨o,read_,run⟩ := bound run

@@ -139,12 +139,14 @@ in GNU and LLD mode:
   also if files are not visited in load order.
 * [ShardWinner](../verification/aeneas/ShardWinner.lean): after the loop, every global has the
   definition that the reference linker picks, unless the reference has two strong ones. Bald
-  reports exactly those names.
+  reports exactly those names. With `--allow-multiple-definition` it reports none, and picks the
+  same strong definition as the reference: the one loaded first.
 
 The theorems say what the loop returns, not that it never panics. They assume:
 
 * **For each name** (`Named`): both linkers list the same definitions, each in its own order.
-  `loaded_before` orders the weak ones as they were loaded. The alignment of a tentative
+  `loaded_before` orders the weak ones as they were loaded, and with
+  `--allow-multiple-definition` the strong ones too. The alignment of a tentative
   definition is a power of two.
 * **For the table** (`Lawful`): the loop is generic over a trait that numbers a symbol and
   finds the global of that number. The laws say that both results depend only on the place
@@ -156,8 +158,7 @@ The theorems say what the loop returns, not that it never panics. They assume:
   [these proofs](link-reference.md) cover a model of the numbering and of the first writes.
 
 GNU unique symbols are left out in LLD mode, which has rules of its own for them. In GNU mode they
-count as strong. Which of several strong definitions `--allow-multiple-definition` keeps is not
-compared with the reference. What a report prints, and the cases in which `Clashes::report` stays silent, such as two equal absolute
+count as strong. What a report prints, and the cases in which `Clashes::report` stays silent, such as two equal absolute
 definitions, are not proved either.
 
 ### Which code chooses the archive members

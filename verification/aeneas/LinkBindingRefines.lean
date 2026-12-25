@@ -13,7 +13,7 @@ set_option maxHeartbeats 4000000
 
 def initial (g : Global) (old : InputSymbolId) (prior : Rank) : Global :=
   { g with
-    «def» := if prior = .weak then .Section old else g.def
+    «def» := if prior = .undef then g.def else .Section old
     rank := match prior with | .undef => 0#u8 | .weak => 1#u8 | .strong => 3#u8
     unique := 0#u8 }
 
@@ -71,7 +71,7 @@ private theorem previousUndef (g : Global) (old : InputSymbolId) :
 private theorem fields (g : Global) (old : InputSymbolId) (p : Rank) :
     (initial g old p).rank = (match p with | .undef => 0#u8 | .weak => 1#u8 | .strong => 3#u8) ∧
     (initial g old p).unique = 0#u8 ∧
-    (initial g old p).def = (if p = .weak then .Section old else g.def) := ⟨rfl, rfl, rfl⟩
+    (initial g old p).def = (if p = .undef then g.def else .Section old) := ⟨rfl, rfl, rfl⟩
 
 set_option linter.unusedSimpArgs false in
 theorem ordinary (g : Global) (old source : InputSymbolId) (prior : Rank)
@@ -90,6 +90,14 @@ theorem ordinary (g : Global) (old source : InputSymbolId) (prior : Rank)
     funext ref
     match ref with
     | none | some .Forced | some .Expression | some (.File _) => simp [asByte, U8.ofNatCore, UScalar.ofNatCore]
+  case strong.false =>
+    cases allow
+    · simp [asByte, initial, U8.ofNatCore, UScalar.ofNatCore]
+    · cases lld <;> simp [U8.ofNatCore, UScalar.ofNatCore]
+      all_goals
+        congr 1
+        funext earlier
+        cases earlier <;> simp [asByte, initial, U8.ofNatCore, UScalar.ofNatCore, Displaced.previous]
   case weak.true =>
     congr 1
     funext earlier

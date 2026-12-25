@@ -32,8 +32,8 @@ theorem least_first {α : Type} (turn : α → Nat) (rest : List α) (x : α) :
 
 /-- What a walk over the definitions of one name ends with. -/
 structure Outcome (ds : List Defn) (k : Nat) (w : Option Defn) : Prop where
-  /-- One strong definition. Several can only be the same absolute value. -/
-  strong : ∀ d ∈ rows (ordinaryDefs ds) k, d.weak = false → ∃ e, w = some e ∧ e ∈ rows (ordinaryDefs ds) k ∧ e.weak = false
+  /-- The first strong definition. Without --allow-multiple-definition, several can only be the same absolute value. -/
+  strong : ∀ d, (LinkResolve.strong (rows (ordinaryDefs ds) k)).head? = some d → w = some d
   /-- Tentative definitions share the largest size. -/
   tentative : (∀ d ∈ rows (ordinaryDefs ds) k, d.weak = true) → requests ds k ≠ [] →
     w = some ((summary ds k).storage k)
@@ -57,11 +57,8 @@ theorem winner (i : Input) (k : Nat) : Outcome (unmasked i) k (LinkPlan.oracle i
     rintro ⟨d,m,plain,hard,key⟩
     have := h d (by simp [rows,ordinaryDefs,m,plain,key])
     simp_all
-  refine ⟨fun d m hard => ?_,fun weak some_ => ?_,fun weak none_ => ?_⟩
-  · have own : d ∈ LinkResolve.strong (rows (ordinaryDefs ds) k) := List.mem_filter.mpr ⟨m,by simp [hard]⟩
-    obtain ⟨e,rest,eq⟩ := List.exists_cons_of_ne_nil (List.ne_nil_of_mem own)
-    have here : e ∈ LinkResolve.strong (rows (ordinaryDefs ds) k) := by simp [eq]
-    refine ⟨e,?_,(List.mem_filter.mp here).1,by simpa using (List.mem_filter.mp here).2⟩
+  refine ⟨fun e first => ?_,fun weak some_ => ?_,fun weak none_ => ?_⟩
+  · obtain ⟨rest,eq⟩ := List.head?_eq_some_iff.mp first
     have split : LinkResolve.strong (candidates i k) = e :: (rest ++ LinkResolve.strong (rows ((allocations ds).map Common.defn) k)) := by
       rw [parts,LinkResolve.strong,List.filter_append]
       change LinkResolve.strong _ ++ _ = _

@@ -49,7 +49,7 @@ theorem effects (prior : Mir.Rank) (weak lld allow extracted earlier fileDemand 
     let u := Mir.select prior weak lld allow extracted earlier fileDemand
     u.displaced = (u.incoming && (decide (prior = .weak) ||
       (decide (prior = .undef) && fileDemand))) ∧
-    u.queried = (decide (prior = .weak) && weak) ∧
+    u.queried = (decide (prior = .weak) && weak || decide (prior = .strong) && !weak && allow) ∧
     u.collision = (if prior = .strong ∧ !weak ∧ !allow then some false else none) := by
   cases prior <;> cases weak <;> cases earlier <;> cases allow <;> cases fileDemand <;> simp [Mir.select]
 
