@@ -3752,12 +3752,11 @@ as `gc_calls`, `dispatch_calls` and `transaction_calls`. To write a new view, le
   [cache stamp](cache-wire.md) proof covers the 40-byte writer loop and
   comparison given arbitrary metadata and read outcomes.
 * The [replacement version encoder](dyn-writer.md#replacement-encoder)
-  has a functional proof over arbitrary version lists. In the
-  [version manifest](../verification/aeneas/control/imports.txt), a
-  `+` prefix on an alias requests a table of typed writes as well as the
-  control graph. [Imports.lean](../verification/aeneas/control/Imports.lean)
-  checks the types, operators, constants and argument positions that the
-  standalone index and strength rules rely on.
+  has a functional proof over arbitrary version lists.
+  [RequiredVersions](../verification/aeneas/RequiredVersions.lean) and
+  [WeakVersions](../verification/aeneas/WeakVersions.lean) prove which versions it is given. In the
+  [version manifest](../verification/aeneas/control/imports.txt), a `+` prefix on an alias requests a table
+  of typed writes as well as the control graph.
 * The [version layout](dyn-layout.md) checks cover assignment, strength
   and provider selection. The [writers](dyn-writer.md) of the version tables have functional proofs.
 * Both [GNU hash](dyn-index.md) entry points, the bucket and bloom

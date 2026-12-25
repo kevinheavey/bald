@@ -38,7 +38,7 @@ The verdict is a first reading until a row says "gone". "Covered" means that a n
 | `ArchivePaths`, `ArchiveQueue`, `ArchivePublication` | Archive members are chosen and announced to other threads correctly | 3 | Mostly covered by the `resolve-extract-pipeline` entry. The atomic stores need calls by name |
 | `Hash` | The GNU hash table finds every exported name | 1 | Gone: `GnuTable`, and tests in `bald-output-dyn-meta` for the header, 32-bit files and wrong lists (stream 124) |
 | `Writer` | The version tables of a shared library name the right versions | 1 | Gone: `VersionTables`, `SectionStart` and the test of `write_version_tables` (stream 124) |
-| `Provider`, `Layout`, `Imports` | Versions and providers of shared libraries | 2 | Rewrite |
+| `Provider`, `Layout`, `Imports` | Versions and providers of shared libraries | 2 | In `Imports`, `RequiredVersions` and `WeakVersions` replaced what a patch adds, keeps and marks weak. Rewrite the rest |
 | `PltI386`, `PltRisc`, `PltWords`, `PltFields` | PLT entries of the other machines | 2 | Rewrite |
 | `BackendRoutes`, `ScratchPaths`, `AuthPaths` | The kind of each dynamic relocation, and PLT code without room in the file | 2 | The kinds of words are in `WordKinds` (stream 123). Rewrite the rest |
 | `Publication` | Files are replaced atomically, and short writes to a cache go on | 2 | Gone: `TransactionCalls`, `WholeWrite`, `loaded_exact`, `CachePatches` |

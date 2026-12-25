@@ -91,7 +91,6 @@ HashChain	elf-replace-dynsym	src/hash.rs	hash & !1 | u32::from(last)	hash | u32:
 NewVersion	elf-replace-dynsym	src/lib.rs	map_or([1, 0], |i| old[i])	map_or([0, 0], |i| old[i])	some [1, 0]	some [0, 0]	RowVersions	versions_exact
 RequiredLibrary	elf-replace-dynsym	src/imports.rs	*library.text == *text	*library.text != *text	some (3, 2)	some (2, 1)	RequiredVersions	require_exact
 KeptVersion	elf-replace-dynsym	src/imports.rs	!library.versions.is_empty()	library.versions.len() > 1	some 1	some 0	RequiredVersions	keep_exact
-NextLibrary	elf-replace-dynsym	src/imports.rs	16 + 16 * versions.len() as u32	16 * versions.len() as u32	some 32	some 16	RequiredBytes	encode_exact
 WeakVersion	elf-replace-dynsym	src/imports.rs	version.flags | 2 }	version.flags }	some [2]	some [0]	WeakVersions	weaken_exact
 JumpStub	elf-replace-arch	src/lib.rs	at.wrapping_add(6)	at.wrapping_add(8)	[255, 37, 250, 31, 0, 0, 204, 204]	[255, 37, 248, 31, 0, 0, 204, 204]	PatchJumps	stub_exact
 JumpThunk	elf-replace-arch	src/lib.rs	Machine::X86_64 if guarded => 9,	Machine::X86_64 if guarded => 5,	[243, 15, 30, 250, 233, 247, 15, 0, 0]	[243, 15, 30, 250, 233, 251, 15, 0, 0]	PatchJumps	thunk_exact

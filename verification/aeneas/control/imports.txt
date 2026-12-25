@@ -1,14 +1,4 @@
 elf-replace-dynsym had Requirements}::had
 elf-replace-dynsym +index had::{impl * for *::{closure#1}<*>}::call_mut
 elf-replace-dynsym +bare had::{impl * for *::{closure#2}<*>}::call_mut
-elf-replace-dynsym keep Requirements}::keep
-elf-replace-dynsym +stays keep::{impl * for *::{closure#1}<*>}::call
-elf-replace-dynsym nonempty keep::{impl * for *::{closure#3}<*>}::call_mut
-elf-replace-dynsym +retain keep::{impl * for *::{closure#2}<*>}::call_mut
 elf-replace-dynsym +read Requirements}::read
-elf-replace-dynsym +require Requirements}::require
-elf-replace-dynsym loads require::{impl * for *::{closure}<*>}::call
-elf-replace-dynsym +limit require::{impl * for *::{closure#2}<*>}::call_once
-elf-replace-dynsym find require::{impl * for *::{closure#1}<*>}::call_once
-elf-replace-dynsym +weaken Requirements}::weaken
-elf-replace-dynsym +editable weaken::{impl * for *::{closure#1}<*>}::call_mut
