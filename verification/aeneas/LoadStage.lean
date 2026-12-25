@@ -646,7 +646,7 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
         omega
       · have := later w' gv ae; omega)
     exact ⟨r.ending,fun i s s' h f f' => r.covers i s s' (h.elim fun _ p => covered p.1 p.2) f f',
-      fun i s s' a h f f' => r.leaves i s s' a (h.elim fun _ p => covered p.1 p.2) f f'⟩
+      fun i s s' a h f f' => r.leaves i s s' a (h.elim fun _ p => covered p.1 p.2) f f',r.low⟩
   have padded : Padded rules order ss ss' := fun k s s' f f' no => by
     by_cases h : LoadLayout.Covered (v.val.map opened) (v.val.map opened).length k
     · obtain ⟨s₀,f₀,m,-⟩ := spread.back h f'

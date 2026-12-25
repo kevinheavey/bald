@@ -413,7 +413,7 @@ theorem Filled.start (rules : plain.Rules) (T : Section → plain.Traits) (order
     ⟨fun i _ h => absurd h (by omega),fun i _ h => absurd h (by omega)⟩,
     ⟨fun _ i _ _ h => absurd h (by omega),fun i _ _ _ _ _ h => absurd h (by omega)⟩,
     fun before => ⟨fun _ h => h,fun h a k => absurd (h.symm.trans k) (by simp),before⟩,fun _ _ _ j _ h => absurd h (by omega),
-    fun off _ ready => by rw [off]; exact .start (fun i h => by omega) ready.ending,
+    fun off _ ready => by rw [off]; exact .start (fun i h => by omega) ready.ending ready.low,
     fun k _ _ a b => absurd a (by omega),fun _ => ⟨rfl,rfl⟩,fun off on => absurd (off.symm.trans on) (by simp),fun _ h => absurd h (lt_irrefl _),
     fun none_ h _ => ⟨fun v e => absurd (none_.symm.trans e) (by simp),fun i _ a b => absurd a (by omega)⟩,
     fun none_ => ⟨fun _ i _ p => absurd p.1 (by omega),fun h => absurd none_ h,fun v e => absurd (none_.symm.trans e) (by simp),fun i _ _ _ p => absurd p.1 (by omega)⟩⟩

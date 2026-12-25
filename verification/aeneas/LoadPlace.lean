@@ -168,6 +168,7 @@ structure Stopped (rules : plain.Rules) (traits : plain.Traits) (s s' : Section)
   /-- What stays writable lies past the range, except for the header of a lazy GOT. -/
   leaves : overlay s = false → (rules.relro && traits.relro) = false → c'.relro_start ≠ none →
     ∃ n ≤ s'.size.val, (n = 0 ∨ traits.lazy = true ∧ n = rules.lazy.val) ∧ Mir.up c'.relro_end.val rules.pages.relro.val ≤ s'.addr.val + n
+  opens : c.relro_start = none → ∀ a, c'.relro_start = some a → a.val ≤ c'.relro_end.val
 
 /-- Where a section goes. -/
 structure Put (rules : plain.Rules) (bss : Bool) (traits : plain.Traits) (s s' : Section) (w w' : plain.Within)
@@ -665,7 +666,8 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
       obtain ⟨f₁,f₂,f₃⟩ := flat_ own
       rw [f₂,f₃,pr] at qv
       rw [f₃] at beyond
-      refine ⟨?_,?_,fun live => absurd live.1 (by simp [own]),fun a b => (by simp only at b; rw [pr,a] at b; cases b),fun a b => ?_,fun a => by rw [own] at a; cases a⟩
+      refine ⟨?_,?_,fun live => absurd live.1 (by simp [own]),fun a b => (by simp only at b; rw [pr,a] at b; cases b),fun a b => ?_,fun a => (by rw [own] at a; cases a),
+        fun n a e => by have := ((start_ before).2.1 n a e).1; rw [own] at this; cases this⟩
       · intro h
         have := from_ (by rw [← f₁]; exact h)
         simp only [pr]
@@ -721,7 +723,7 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
           rw [← is]
           exact once h (back.2 h off) ⟨own,by rw [← this]; omega⟩
       have far := edge own (fun h => by rw [start₁]; exact before (on.runs h)) back.1 once₁
-      refine ⟨?_,?_,?_,?_,?_,?_⟩
+      refine ⟨?_,?_,?_,?_,?_,?_,?_⟩
       · intro h
         have := (far h).1
         simp only at h ⊢
@@ -774,6 +776,12 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
         have := (far h).1
         rw [holds_,own,is] at this
         exact ⟨0,Nat.zero_le _,.inl rfl,by simpa [Mir.nextRun] using this⟩
+      · intro none_ a e
+        obtain ⟨-,live,rfl,is⟩ := (start_ before).2.1 none_ a e
+        have run : t.previous_relro = true := by
+          rw [holds_,own,is]; simp [Mir.nextRun]; omega
+        have := (far ((start_ before).2.2 run)).2.2 is (by omega)
+        simp only [this]; omega
   · have facts : n.val ≠ 0 ∧ (c.relro_start.isNone || w.relro && decide (c.relro_end = c.address)) = true := by
       have := extends_.symm
       rw [Bool.and_eq_true] at this
@@ -819,7 +827,7 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
         rw [← spot_,← hv] at this
         exact Nat.le_antisymm ((aligned _ _ page).2.2 _ le_rfl this) (aligned _ _ page).1
       have a := safeStart own
-      refine ⟨fun _ => ?_,fun h' => ?_,fun _ b => (by rw [not_] at b; cases b),fun _ b => (by simp only at b; rw [closed_] at b; cases b),fun _ _ => ⟨own,not_⟩,fun _ _ _ => ?_⟩
+      refine ⟨fun _ => ?_,fun h' => ?_,fun _ b => (by rw [not_] at b; cases b),fun _ b => (by simp only at b; rw [closed_] at b; cases b),fun _ _ => ⟨own,not_⟩,fun _ _ _ => ?_,fun h' x y => ?_⟩
       · simp only [closed_,Bool.false_eq_true,ite_false,onto,is]; omega
       · have := from_ h'
         have none_ : c.relro_start.isNone = false := by cases x : c.relro_start; exact absurd x h'; rfl
@@ -831,6 +839,15 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
           rcases nv with z|⟨-,rfl,-⟩
           · exact absurd z some_
           · rfl⟩,by simp only [onto]; omega⟩
+      · have : x = t.section.addr := by
+          cases f : t.relro_start with
+          | none => rw [f] at y; simpa [core.option.Option.unwrap_or] using y.symm
+          | some z =>
+            rw [f] at y
+            have := ((start_ before).2.1 h' z f).2.2.1
+            subst this
+            simpa [core.option.Option.unwrap_or] using y.symm
+        rw [this]; simp only; omega
 
 #print axioms put
 

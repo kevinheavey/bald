@@ -22,6 +22,7 @@ structure Ranged (rules : plain.Rules) (T : Section → plain.Traits) (ss ss' : 
   leaves : ∀ i s s' a, P i → ss[i]? = some s → ss'[i]? = some s' → exposed rules T s → 0 < s'.size.val → c.relro_start = some a →
     a.val ≤ s'.addr.val → run = false ∧
       ∃ n ≤ s'.size.val, (n = 0 ∨ (T s).lazy = true ∧ n = rules.lazy.val) ∧ Mir.up c.relro_end.val rules.pages.relro.val ≤ s'.addr.val + n
+  low : ∀ a, c.relro_start = some a → a.val ≤ c.relro_end.val
 
 /-- The same inside one LOAD, where the range can still grow. -/
 structure Going (rules : plain.Rules) (T : Section → plain.Traits) (ss ss' : List Section) (P : Nat → Prop) (run : Bool)
@@ -36,20 +37,21 @@ structure Going (rules : plain.Rules) (T : Section → plain.Traits) (ss ss' : L
 structure Ready (rules : plain.Rules) (T : Section → plain.Traits) (ss : List Section) (P : Nat → Prop) (c : plain.Cursor) : Prop where
   ending : Ending rules false c
   over : c.relro_start ≠ none → ∀ i s, P i → ss[i]? = some s → ¬shielded rules T s
+  low : ∀ a, c.relro_start = some a → a.val ≤ c.relro_end.val
 
 theorem OneRun.mono {rules T order ss} {P Q : Nat → Prop} (x : OneRun rules T order ss Q) (h : ∀ i, P i → Q i) : OneRun rules T order ss P :=
   ⟨fun i k j s u t a b c => x.run i k j s u t (h i a) (h k b) (h j c),fun i s a => x.kinds i s (h i a)⟩
 
 theorem Ready.mono {rules T ss c} {P Q : Nat → Prop} (x : Ready rules T ss Q c) (h : ∀ i, P i → Q i) : Ready rules T ss P c :=
-  ⟨x.ending,fun a i s b => x.over a i s (h i b)⟩
+  ⟨x.ending,fun a i s b => x.over a i s (h i b),x.low⟩
 
-theorem Ranged.empty {rules T ss ss'} {P : Nat → Prop} {c : plain.Cursor} (no : ∀ i, ¬P i) (e : Ending rules false c) :
-    Ranged rules T ss ss' P false c :=
-  ⟨e,fun i _ _ h => absurd h (no i),fun i _ _ _ h => absurd h (no i)⟩
+theorem Ranged.empty {rules T ss ss'} {P : Nat → Prop} {c : plain.Cursor} (no : ∀ i, ¬P i) (e : Ending rules false c)
+    (low : ∀ a, c.relro_start = some a → a.val ≤ c.relro_end.val) : Ranged rules T ss ss' P false c :=
+  ⟨e,fun i _ _ h => absurd h (no i),fun i _ _ _ h => absurd h (no i),low⟩
 
-theorem Going.start {rules T ss ss'} {P : Nat → Prop} {c : plain.Cursor} (no : ∀ i, ¬P i) (e : Ending rules false c) :
-    Going rules T ss ss' P false c c :=
-  ⟨.empty no e,fun h => ⟨h,rfl,rfl⟩,fun h k => absurd h k⟩
+theorem Going.start {rules T ss ss'} {P : Nat → Prop} {c : plain.Cursor} (no : ∀ i, ¬P i) (e : Ending rules false c)
+    (low : ∀ a, c.relro_start = some a → a.val ≤ c.relro_end.val) : Going rules T ss ss' P false c c :=
+  ⟨.empty no e low,fun h => ⟨h,rfl,rfl⟩,fun h k => absurd h k⟩
 
 /-- One more section. -/
 theorem Going.next {rules T order ss first w' w'' c c' c'' ss' a o b p w} {k : Nat} {s s' : Section} {bss : Bool} {R : Nat → Prop}
@@ -83,7 +85,13 @@ theorem Going.next {rules T order ss first w' w'' c c' c'' ss' a o b p w} {k : N
     cases e : c'.relro_start with
     | none => exact absurd e h
     | some a => rw [goes e]; simp
-  refine ⟨⟨z.ending,?_,?_⟩,?_,?_⟩
+  refine ⟨⟨z.ending,?_,?_,fun a e => ?low⟩,?_,?_⟩
+  case low =>
+    cases h : c'.relro_start with
+    | none => exact z.opens h a e
+    | some b =>
+      obtain rfl := Option.some.inj ((goes h).symm.trans e)
+      exact le_trans (r.low b h) (z.grows (by rw [h]; simp)).1
   rotate_left 2
   · intro h
     obtain ⟨a,b,d⟩ := r.over h
@@ -149,7 +157,7 @@ theorem Going.close {rules T ss ss' P run c c' c''} (r : Going rules T ss ss' P 
     (stop : c''.relro_end = c'.relro_end)
     (is : c''.address.val = if run = true then Mir.up c'.address.val rules.pages.relro.val else c'.address.val) :
     Ranged rules T ss ss' P false c'' := by
-  refine ⟨fun h => ?_,by rw [start,stop]; exact r.covers,fun i s s' a p f f' m l h le => ⟨rfl,?_⟩⟩
+  refine ⟨fun h => ?_,by rw [start,stop]; exact r.covers,fun i s s' a p f f' m l h le => ⟨rfl,?_⟩,by rw [start,stop]; exact r.low⟩
   · have := r.ending (by rw [← start]; exact h)
     simp only [Bool.false_eq_true,ite_false,stop]
     cases run with
@@ -164,7 +172,7 @@ theorem Ranged.join {rules T gr ss ss₁ ss₂ w a o b p o' b' p'} {P Q R : Nat 
     (spread : Spread gr ss ss₁ P a o b p) (high : b ≤ c₁.address.val) (spread' : Spread gr ss₁ ss₂ Q c₁.address.val o' b' p')
     (over : c₁.relro_start ≠ none → c₂.relro_end = c₁.relro_end) (starts : Began (At rules T ss₁ ss₂ Q) w c₁ c₂) :
     Ranged rules T ss ss₂ R false c₂ := by
-  refine ⟨y.ending,fun i s s' q f f' m => ?_,fun i s s' x₀ q f f' m live is le => ⟨rfl,?_⟩⟩
+  refine ⟨y.ending,fun i s s' q f f' m => ?_,fun i s s' x₀ q f f' m live is le => ⟨rfl,?_⟩,y.low⟩
   · rcases (split i).mp q with h|h
     · obtain ⟨g,e⟩ := x.covers i s s' h f ((kept i h).symm.trans f') m
       rw [over g]

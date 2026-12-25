@@ -281,7 +281,7 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
   · intro one ready
     have same₁ := start.relro
     have ready₁ : Ready rules T ss (Within g) c₁ := by
-      refine ⟨fun h => ?_,fun h => ready.over (by rw [← same₁.1]; exact h)⟩
+      refine ⟨fun h => ?_,fun h => ready.over (by rw [← same₁.1]; exact h),fun a h => by rw [same₁.2]; exact ready.low a (same₁.1.symm.trans h)⟩
       have := ready.ending (by rw [← same₁.1]; exact h)
       simp only [Bool.false_eq_true,ite_false] at this ⊢
       rw [same₁.2]; exact le_trans this ca
@@ -424,7 +424,7 @@ theorem Laid.next {rules T order gs gs' c c₁ c₂ ss ss₁ ss₂} {n : Nat} {g
       obtain ⟨_,a⟩ := x.starts
       obtain ⟨z,is⟩ := Option.ne_none_iff_exists'.mp h
       obtain ⟨-,⟨i,s,⟨m,g₀,lt,f₀,p⟩,fi,-,guard,-⟩,-,-⟩ := a.fresh none_ z is
-      exact load m n g₀ g i j s t lt f₀ at_ p q fi ((fresh j q).symm.trans f) guard mark⟩
+      exact load m n g₀ g i j s t lt f₀ at_ p q fi ((fresh j q).symm.trans f) guard mark,r₁.low⟩
     exact r₁.join r₂ split kept fresh x.spread (Nat.le_refl _) y.spread over b
   · intro k h h' lt f f'
     by_cases e : k = n
@@ -519,7 +519,7 @@ theorem laid {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (f 
       Spread.none _ _ _ (fun i h => by obtain ⟨_,_,lt,_⟩ := h; omega) _ _ _ _,
       ⟨fun _ i _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun i _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega⟩,
       ⟨le_rfl,le_rfl⟩,⟨⟨0#u64,0#u64,false,false,none⟩,fun _ h => h,fun h a k => absurd (h.symm.trans k) (by simp),by simp⟩,
-      fun _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun e _ _ => .empty (fun i h => by obtain ⟨_,_,lt,_⟩ := h; omega) (fun h => absurd e h),rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ _ => by simp only [Nat.zero_mul,Nat.add_zero]; exact Nat.le_add_right ..,fun _ _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun _ k _ _ _ lt => absurd lt (by omega),
+      fun _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun e _ _ => .empty (fun i h => by obtain ⟨_,_,lt,_⟩ := h; omega) (fun h => absurd e h) (fun a h => absurd (e.symm.trans h) (by simp)),rfl,fun _ _ => rfl,fun k _ _ lt => absurd lt (by omega),fun _ _ => by simp only [Nat.zero_mul,Nat.add_zero]; exact Nat.le_add_right ..,fun _ _ _ _ _ _ h => by obtain ⟨_,_,lt,_⟩ := h; omega,fun _ k _ _ _ lt => absurd lt (by omega),
         fun _ k _ lt => absurd lt (by omega),fun k _ _ _ _ lt => absurd lt (by omega),fun k _ lt => absurd lt (by omega)⟩,fun _ _ _ lt => absurd lt (by omega)⟩
   · obtain ⟨⟨r,x,y,z⟩,run,q⟩ := goal
     exact ⟨r,x,y,z,run,q⟩
