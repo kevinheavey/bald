@@ -880,7 +880,7 @@ pub fn finish<'link>(
         }
     };
     let retained = (input_context.cache_read().cache_path())
-        .map(|cache| (output.to_path_buf(), pe_args.pdb.clone(), cache.to_path_buf()));
+        .map(|cache| (output.to_path_buf(), bald_pe_driver_relink_commit::kept_sides(request), cache.to_path_buf()));
     let delay_load = &opts.delay_load;
     let late_archives = late_archive_sender
         .filter(|_| matches!(pending, Recording::Deferred(_)))
@@ -918,11 +918,9 @@ pub fn finish<'link>(
             relink_files::save_patch(context, bytes);
         }
         if patch.is_some()
-            && let Some((output, pdb, cache)) = retained
+            && let Some((output, sides, cache)) = retained
         {
-            context.defer(move |par, _| {
-                bald_pe_driver_relink_commit::retain_outputs(par, &output, pdb.as_deref(), &cache)
-            });
+            context.defer(move |par, _| bald_pe_driver_relink_commit::retain_outputs(par, &output, &sides, &cache));
         }
     });
     timer.phase("pe-write");

@@ -61,9 +61,11 @@ rustc 1.100 gives the linker these options, whichever edit is linked:
 | `*-pc-windows-msvc` | `/DEBUG /OPT:REF,NOICF` | `/OPT:REF,ICF`, `/DEBUG` |
 | `*-windows-gnu`, `*-windows-gnullvm` | `-Wl,--gc-sections` | also `-Wl,-O1 -Wl,--strip-debug` |
 
-Cargo, not rustc, deletes the image and the PDB in `target/<profile>/` before a rebuild, as each has a
-second name there. Bald keeps its own copies beside the cache. On Windows they are hard links. Elsewhere a copy
-is made only once a link found the image deleted, as for ELF.
+Cargo, not rustc, deletes the image, the PDB and a DLL's import library in `target/<profile>/` before a rebuild,
+as each has a second name there. Bald keeps its own copies beside the cache. On Windows they are hard links.
+Elsewhere a copy is made only once a link found the image deleted, as for ELF. Where the old program still runs,
+its link is full, as Windows locks the image. The copy, by then its last name, cannot be deleted either, so Bald
+renames it to `.output.old` and removes it in a later link. Otherwise the link after that one would be full too.
 
 A patch of a link that removes unused code (`bald-pe-incr-live`) works like this:
 

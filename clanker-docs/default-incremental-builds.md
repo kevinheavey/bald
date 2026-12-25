@@ -50,7 +50,7 @@ that keep the size of the changed code.
 | Go with cgo | None | Each link is in a new temporary directory |
 | Swift packages, debug and release | The program's own files | Public stored properties, see below |
 | Cargo, debug: programs, tests, cdylibs, build scripts' users, new files | Any size | |
-| Cargo, debug, for Windows (`*-msvc`, `*-windows-gnu`): programs | Any size | A few edits change which archive members are needed ([more](native-relinks.md#rust-debug-builds)) |
+| Cargo, debug, for Windows (`*-msvc`, `*-windows-gnu`): programs, tests, cdylibs | Any size | Adding or removing an export of a DLL links in full. A few edits change which archive members are needed ([more](native-relinks.md#rust-debug-builds)) |
 | Cargo, `debug = "line-tables-only"` | Any size | |
 | Cargo, release, also with `debug = true` | Same size, few | rustc passes `-O1` |
 | Cargo, a proc macro or build script itself | Few | Its metadata is in merged data |
