@@ -2244,7 +2244,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   the file gets what `write_records` and `bald_eh_frame_hdr::write` return, each in its section, and zeros after a table that is
   shorter than its room. Nothing else changes (`holds`). By `reached` ([FrameHeaderReach](../verification/aeneas/FrameHeaderReach.lean)), a header
   is only written if a signed 32-bit offset leads to each of its addresses. The same holds for a record and its code (`Reaches` in `threads_exact`). By `stored` ([FrameStored](../verification/aeneas/FrameStored.lean)), the file
-  has what `FrameClaims.Stored` asks for, and all distances in it fit. By `complete`, `write_eh_frame` succeeds if they do. These are the parts `sound` and `complete` of
+  has what `FrameClaims.Stored` asks for, and all distances in it fit. By `completed`, `write_eh_frame` succeeds if they do. These are the parts `sound` and `complete` of
   `FrameClaims.Writer` for one call. `Settled` lists what they take from layout, and `Sourced` what they take from the collector. By `found`
   ([FrameServed](../verification/aeneas/FrameServed.lean)), the writer finds the bytes and the code address of each record that the collector kept. So by `joined`
   ([FrameJoined](../verification/aeneas/FrameJoined.lean)), `Writer` holds for a link with an index and at least one live function if layout passes on what `collect_with_policy` returned.

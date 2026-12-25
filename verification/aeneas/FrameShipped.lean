@@ -205,7 +205,7 @@ theorem writer {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x
     exact ⟨w,b⟩
   · intro old big reach
     obtain ⟨out,isOut,_,back⟩ := calls old big
-    exact back (FrameStored.complete ⟨settled out (isOut.1 ▸ big),sourced⟩ spread (by rw [← addrO,← addrE]; exact reach))
+    exact back (FrameStored.completed ⟨settled out (isOut.1 ▸ big),sourced⟩ spread (by rw [← addrO,← addrE]; exact reach))
   · intro x' h _
     cases runtime.symm.trans h
     exact solid

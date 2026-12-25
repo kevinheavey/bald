@@ -45,7 +45,7 @@ theorem absent {x : Audit.Input} {l : LinkPlan.Layout} {b : ByteArray} (nothing 
     exact ⟨by simp [LinkObjects.Unwind.Consistent],by simp⟩
 
 /-- **`Writer` for a link that has no unwind records to write.** -/
-theorem writer {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d : Demand} {raw : List ByteArray} {m : Match} {p : BaldStage.Program ρ}
+theorem bare {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d : Demand} {raw : List ByteArray} {m : Match} {p : BaldStage.Program ρ}
     {sizes : List Nat} {o : Sections} {a : Addresses} {t : Target} {g : Plan} {xs} (placed : Placed s files args d xs raw m p sizes o a t g)
     {par cache preserve inputs} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)} (bare : Bare layout)
     (calls : Calls_ (σ := σ) s p o a par cache preserve inputs layout)
@@ -73,5 +73,5 @@ theorem writer {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d 
 
 #print axioms unchanged
 #print axioms absent
-#print axioms writer
+#print axioms bare
 end FrameBare
