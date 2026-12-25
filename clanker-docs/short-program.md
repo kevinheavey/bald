@@ -44,9 +44,9 @@ The files of a command are selected like this:
   it. A small linker script names other files. An option that the description doesn't list has no meaning, so no file is correct for it.
 - An archive is searched where it stands: its members are looked at in order, again and again, until none is loaded any more. The archives
   of a group are searched in turn until none of them gives anything.
-- A member is loaded if it defines a name that a loaded file or `-u` needs and that nothing defines yet. A weak reference needs nothing.
+- A member is loaded if it defines a name that a loaded file, the entry point or `-u` needs and that nothing defines yet. A weak reference needs nothing.
   A member is also loaded for the ordinary definition of a variable that only has COMMON storage so far.
-- `--defsym` defines a name before all files. With `--wrap f`, files that only refer to `f` mean `__wrap_f`, and `__real_f` means `f`.
+- `--defsym` defines a name before all files. In front of the first file, the name that it stands for counts as needed, too. With `--wrap f`, files that only refer to `f` mean `__wrap_f`, and `__real_f` means `f`.
 
 ### Names of the linker
 
@@ -75,7 +75,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 993 lines of code and 295 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 996 lines of code and 298 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## What was tested
@@ -90,6 +90,7 @@ another rule, so its files are checked for the objects that its `--trace` names.
 - Programs that find thread-local variables by calls, by TLS descriptors and by the calls of the large code model, also as static PIEs.
 - The same for static PIEs, with and without packed relocations (`-z pack-relative-relocs`), and with up to 6 faults in the tables
   that the startup code reads. The checker tries two load addresses, while the description speaks about all of them.
+- `part_proved`: the checker with a proof accepts static programs of all four linkers, and none of 24 kinds of damaged copies.
 - 150 random commands with archives, thin archives, groups, weak and COMMON definitions and COMDAT groups select the same files in the same
   order as GNU ld.
 - 16 faults in the C program and 8 in the unwind information of the C++ program are each refused at the true placement, so some clause
@@ -131,9 +132,15 @@ These theorems say that the Lean linker and the description agree. A mistake tha
 theorems above with those about the output file. It assumes:
 
 - `Simple`: a command for GNU ld's rules without a placement script, definitions such as `--defsym`, version scripts, `--unresolved-symbols` and `-z muldefs`.
-- `SameInput`: the parsers of both descriptions read the same objects and archive members. `object_same` above proves this for an object. For whole files, archives and the words of a command it is only tested.
-- `Agreed` and `named`: both read the same entry symbol from the command, whether it asks for `.eh_frame_hdr`, that it doesn't ask for an executable stack, and which files it names itself. This is only tested.
+- `SameInput`: the parsers of both descriptions read the same objects and archive members. The proofs about [archives](../verification/ShortArchiveProofs.lean) (`members_same`)
+  and [inputs](../verification/ShortInputProofs.lean) (`archive_same`, `read_same`) show that for the bytes of each file.
+- `Agreed` and `named`: both read the same settings from the words of the command. For all commands this is only tested.
 - `Passed`: the checker found places at which the file meets the detailed description, and the conditions below hold.
+
+**For a single file nobody has to believe any of this.** [ShortVerdict](../verification/ShortVerdict.lean) is a checker that reads the words of the command by the short rules,
+lets the Lean linker plan the link from the objects that they name, and tests all premises. [verdict_sound](../verification/ShortVerdictProofs.lean) proves: if it finds nothing
+wrong, then the file is `Correct` for these words. The theorem has no other premise. It takes under two seconds for a static C program, and it accepts 157 of the 166 static
+programs at a fixed address that GNU ld and Bald made in the survey below. For 8 it finds no places, and one is wrong. It uses GNU ld's order for archives, so it doesn't know the answer for some C++ programs of LLD.
 
 Everything else that the proof needs is a condition about one file. Nobody has to believe these, since the [checker](link-claim.md#checking-a-file) of the
 detailed description tests them on each file (`Case.unusual`, in [ShortConditions](../verification/ShortConditions.lean)). A file that breaks one can still be right. The theorem just says nothing about it.
@@ -173,6 +180,8 @@ None breaks a condition. For programs with a loader or at any address, only the 
 | LLD | 435 | 4 | 2 with `-Bsymbolic`, 2 static programs with musl (the name of the loader) |
 | Bald | 435 | 9 | 4 static Rust programs and 1 with `-static-libstdc++`, as for GNU ld, and 4 of Clang's large code model (an unwind record with 8-byte addresses) |
 
+The detailed description refuses one file, of Bald: in a static Rust program with `--test`, two names of one indirect function (`memcmp` and `bcmp`) have different addresses.
+
 Five more commands, four of Go and one with OpenMP, are not checked, since the Lean linker doesn't find a file or a definition that they need.
 
 The proof is in these parts: [the memory](../verification/ShortImageProofs.lean) that both see, [relocated fields](../verification/ShortMeaningProofs.lean),
@@ -182,7 +191,7 @@ The proof is in these parts: [the memory](../verification/ShortImageProofs.lean)
 [The layout](../verification/ShortLayoutProofs.lean) puts them together, and [the whole file](../verification/ShortFileProofs.lean) needs only the inputs,
 which [the last part](../verification/ShortLinkProofs.lean) supplies.
 
-Still open are the assumptions about parsers and the command, static PIEs, and programs with a loader. The proof also found
+Still open are the settings of the command for all commands, static PIEs, and programs with a loader. The proof also found
 [faults in this description and gaps in the detailed one](lean-linker-roadmap.md#stream-119-a-short-description-of-a-correct-program).
 
 ## What it leaves open
@@ -208,6 +217,9 @@ It says nothing about these, so nothing is guaranteed for them:
 
 Files that need these don't meet the description yet, even if they are right: linker scripts with more than `GROUP` and `INPUT`, `--icf`,
 and LLD's order of searching archives. [Another part](short-dynamic.md) covers dynamic programs and shared libraries.
+
+GNU ld searches a group again only if a new undefined name appeared. So it can miss a member with the ordinary definition of a variable that has only COMMON storage
+so far. Its manual, Bald, the Lean linker and this description all go on until nothing is loaded any more.
 
 LLD 18 differs from GNU ld and Bald in two ways that the description refuses. It leaves `.ctors` where they are, so nothing runs them. And in
 the data of a program it stores `x@dtpoff` as a distance from the thread pointer, where the other linkers count from the start of the block. Compilers only

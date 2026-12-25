@@ -2203,10 +2203,11 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 2. The detailed description implies the short one (this stream).
 
 **Now:** [the short description](short-program.md) covers static x86-64 programs, also as PIEs, from the words of the command. It accepts files of
-GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 993 lines.
+GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 996 lines.
 It is proved that it reads objects and selects files as the Lean linker does ([details](short-program.md#what-is-proved)).
 For programs at a fixed address, it is proved that the detailed description implies it, from the choice of the files on
 ([Short.links](short-program.md#the-output-file)). The checker tests all conditions of the proof that are about a file or its inputs.
+A checker that also reads the command by the short rules is proved sound without any premise (`verdict_sound`).
 The proof found gaps in the detailed description, such as two copies of one string, segments that share a page, and headers that were not tied to the bytes of the file. The
 [conditions](link-claim.md#what-a-file-has-to-mean) say more now, and for each addition the tests have a file that only it refuses.
 Kevin Heavey has seen its plain words and wants the full version in this form.
@@ -2217,8 +2218,8 @@ loader writes into each word is proved. It found a fault in Bald: names of one
 indirect function with different addresses, in static Rust programs. It also found [several in GNU ld and LLD](short-dynamic.md#differences-between-linkers).
 
 **Next**, in this order:
-- **The command.** Prove that the words of a command give the same archives and groups for the Lean linker as for the short rules, and
-  that relocations are read alike.
+- **The command.** Prove for all commands that the Lean linker reads the same archives, groups and settings from the words as the short rules. So far `verdict_sound`
+  avoids the question for each file.
 - **Static programs.** Add LLD's rule for searching archives as a second mode, chosen as Bald chooses its LLD mode. Then `--icf`.
   Test the replacements for APX instructions, which need a newer assembler.
 - **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.

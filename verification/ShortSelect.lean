@@ -125,7 +125,8 @@ the command names the file. -/
 def pool (files : Name → Option ByteArray) (whole : Bool) (path : Name) (b : ByteArray) (optional : Bool := false) (word : Name := path) : Option Pool :=
   if slice b 0 4 == [127,69,76,70] then some [if num b 16 2 = 3 then (library (if (ascii "-l").isPrefixOf word then (path.reverse.takeWhile (· != 47)).reverse else word) b optional,!optional) else (readObject b false,true)]
   else if slice b 0 8 == ascii "!<arch>\n" || slice b 0 8 == ascii "!<thin>\n" then
-    some ((members files (path.reverse.dropWhile (· != 47)).reverse b).map fun m => (readObject m true,whole))
+    -- An archive can hold files for other tools.
+    some (((members files (path.reverse.dropWhile (· != 47)).reverse b).filter fun m => slice m 0 4 == [127,69,76,70]).map fun m => (readObject m true,whole))
   else none
 
 /-- `NAME=NUMBER`, `NAME=OTHER` or `NAME=OTHER+NUMBER`, where the last sign can also be a minus. -/
@@ -202,6 +203,10 @@ def Request.switch (r : Request) : String → Option Request
   | "no-undefined" => some {r with settings := r.settings ++ ["defs"]}
   | _ => none
 
+/-- `--defsym`. Before all files, the other name also counts as referred to. -/
+def Command.define (c : Command) (d : Name × Option Name × Int) : Command :=
+  {c with request := {c.request with defined := c.request.defined ++ [d], asked := c.request.asked ++ if c.items.isEmpty && c.outer.isNone then d.2.1.toList else []}}
+
 /-- Read the words from left to right. An option that isn't here has no meaning in this description. -/
 def Command.read (files : Name → Option ByteArray) (c : Command) : List String → Option Command
   | [] => if c.outer.isNone then some c else none
@@ -219,7 +224,7 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
     if ignored.contains w || ignoredPrefixes.any (w.startsWith ·) then c.read files ws
     else if let some r := joined.or (if w.startsWith "-" then c.request.switch name else none) then set r
     else if w.startsWith "--defsym=" then
-      (definition (w.drop 9).toString).bind fun d => set {c.request with defined := c.request.defined ++ [d]}
+      (definition (w.drop 9).toString).bind fun d => (c.define d).read files ws
     else if w.startsWith "--wrap=" then set {c.request with wrapped := c.request.wrapped ++ [ascii (w.drop 7).toString]}
     else match w with
       | "-static" | "-Bstatic" | "-non_shared" | "-dn" => Command.read files {c with static := true} ws
@@ -250,7 +255,7 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
             else if let some r := c.request.option files name v then set r
             else if w == "-L" then Command.read files {c with directories := c.directories ++ [ascii v]} ws
             else if w == "-e" || w == "--entry" then set {c.request with entry := ascii v}
-            else if w == "--defsym" then (definition v).bind fun d => set {c.request with defined := c.request.defined ++ [d]}
+            else if w == "--defsym" then (definition v).bind fun d => (c.define d).read files ws
             else if w == "--wrap" then set {c.request with wrapped := c.request.wrapped ++ [ascii v]}
             else if w == "-u" || w == "--undefined" then set {c.request with asked := c.request.asked ++ [ascii v]}
             else none
@@ -313,10 +318,13 @@ def Request.wrap (r : Request) (o : Object) : Object :=
         | some n => {s with name := n}
         | none => s }
 
+/-- The names that the command itself needs: the entry symbol, unless a shared library has none, and those of `-u`. -/
+def Request.names (r : Request) : List Name := (if r.shared && r.entry == ascii "_start" then [] else [r.entry]) ++ r.asked
+
 /-- The files and the request of a command. `opened` can add what `library` leaves out. -/
 def Command.inputs (files : Name → Option ByteArray) (words : List String) (opened : Object → Object := id) : Option (Inputs × Request) :=
   (Command.read files {} words).map fun c =>
     let r := c.request
-    (select r.own r.asked (c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))),r)
+    (select r.own r.names (c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))),r)
 
 end Short
