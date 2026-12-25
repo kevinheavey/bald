@@ -12,7 +12,7 @@ def asked (may : GotTarget → Bool) (scans : List bald_reloc_scan.ScanResult) :
 theorem asked_more (may) (a b : List bald_reloc_scan.ScanResult) : asked may (a ++ b) = asked may a ++ asked may b := by simp [asked]
 
 /-- The rounds of the loop, with the fields of the resolution that it takes apart. -/
-private abbrev files_ {T : Type} (inst : core.ops.function.Fn T bald_input_types.GlobalId Bool) (files : Slice (bald_input_types.ObjectFile (σ := σ))) (r : bald_resolve_types.Resolution (σ := σ))
+abbrev files_ {T : Type} (inst : core.ops.function.Fn T bald_input_types.GlobalId Bool) (files : Slice (bald_input_types.ObjectFile (σ := σ))) (r : bald_resolve_types.Resolution (σ := σ))
     (flags : Slice Std.U8) (iplt : bald_iplt_table.IpltTable) (policy : bald_elf_types.Arch × Bool × Bool × Bool × Bool) (imported : T) (it : core.slice.iter.Iter bald_reloc_scan.ScanResult) (t : GotTable) :=
   got.merge_files_loop (σ := σ) inst r it t files r.lld_symbol_ranks r.lazy_definitions r.lazy_default_versions r.globals r.values r.file_globals r.shards.maps r.shards.keyed r.start_stop_defined r.start_stop_renamed r.linker_aliases r.defsym_aliases r.has_common r.mixed_tls r.undefined r.undefined_tail r.positional_history r.strong_dynamic_references r.absolute_assigned r.fixed_assigned r.moving_absolute_assigned r.script_symbols r.dso_name_globals r.rejected_symbols r.active_script_provides r.script_locals r.inherited_version_nodes r.original_script_defs r.discarded_dynamic_sizes r.excluded_visibility r.gc_parents r.gc_dead_globals r.undefined_assigned r.script_sections r.cross_ref_sections r.debug_unwraps flags iplt policy imported
 
@@ -51,6 +51,15 @@ theorem link_merged {T : Type} {inst : core.ops.function.Fn T bald_input_types.G
       unfold files_ got.merge_files_loop
       refine looped ?_
       simp only [got.merge_files_loop.body,next,bind_ok,uncurry]
+      refine Every.known (x := decide (s.got.length = 0)) rfl ?_
+      by_cases none_ : s.got.val = []
+      · -- A file that asks for nothing is left out.
+        rw [ite_eq_left (by simpa using none_)]
+        refine Every.value ?_
+        have same_ : l ++ s.got.val.filter (stays (retained inst files flags iplt (arch,lld,pic,canonical) has_ifuncs imported)) = l := by simp [none_]
+        rw [same_] at room ⊢
+        exact ih (i+1) l t rest' h room flagged
+      rw [ite_eq_right (by simpa using none_)]
       refine Every.step fun q run => ?_
       obtain ⟨fine,kept,h'⟩ := merged (inst := core.ops.function.FnShared inst) (files := files) (res := res) h (alloc.vec.Vec.deref s.got) (by simpa [alloc.vec.Vec.deref] using simple s mem)
         (by rw [by_ref]; simpa [alloc.vec.Vec.deref] using room.before) (fun slots is => flagged _ (by rw [is]; rfl)) q run
