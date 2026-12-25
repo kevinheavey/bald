@@ -17,25 +17,16 @@ pub fn fold_reusing<'a>(
     options: IcfOptions<'_>,
     entry_thunks: &[(InputSectionRef, (InputSectionRef, u32))],
 ) -> Folds {
-    let Some(mut candidates) =
+    let Some(candidates) =
         bald_pe_icf_candidates::build_reusing(par, objects, roles, kept, unique, phase, options.reuse)
     else {
         return Folds::default();
     };
-    let targets = bald_pe_icf_targets::resolve(
-        par,
-        objects,
-        roles,
-        kept,
-        shared_definitions,
-        &mut candidates,
-        phase,
-        options.command_absolute_values,
-        options.imports,
-    );
+    let bald_pe_icf_types::Candidates { ids, mut nodes, classes, uniform_alignment } = candidates;
+    let foldable = bald_pe_icf_targets::Foldable::new(par, &classes);
+    let mut children = bald_pe_icf_targets::children(par, objects, roles, kept, &ids, &foldable);
     // An ARM64EC function folds with one whose entry thunk is the same, as
     // its unwind data does: they are part of what the function is.
-    let bald_pe_icf_types::Candidates { ids, nodes, children, .. } = &mut candidates;
     let id = |input: InputSectionRef| ids[input.object().index()][input.section().index()].get();
     for &(function, (thunk, value)) in entry_thunks {
         if let Some(function) = id(function) {
@@ -46,14 +37,29 @@ pub fn fold_reusing<'a>(
     if !entry_thunks.is_empty() {
         // After each function's own associations.
         children.sort_by_key(|&(owner, _)| owner);
-        bald_pe_icf_targets::attach_children(par, nodes, children);
     }
+    bald_pe_icf_targets::attach_children(par, &mut nodes, &children);
+    phase("pe-icf-targets");
+    let references = bald_pe_icf_targets::resolve(
+        par,
+        objects,
+        roles,
+        kept,
+        shared_definitions,
+        (&ids, &nodes, &children),
+        &foldable,
+        phase,
+        options.command_absolute_values,
+        options.imports,
+    );
+    drop(foldable);
     bald_pe_icf_refine::fold_reusing(
         par,
-        (&candidates.nodes, &candidates.children),
-        &targets,
-        candidates.classes,
-        candidates.uniform_alignment,
+        &nodes,
+        &references.digests,
+        &references.edges,
+        classes,
+        uniform_alignment,
         |input| {
             bald_coff_types::align_of_characteristics(
                 objects[input.object().index()].sections[input.section().index()].characteristics,

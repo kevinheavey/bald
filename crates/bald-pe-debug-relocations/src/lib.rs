@@ -1,6 +1,6 @@
 use anyhow::{Context as _, Result};
 use bald_coff::CoffObject;
-use bald_coff_types::Reloc;
+use bald_coff_types::{Reloc, Symbol};
 use bald_pe_local_rvas::{LocalRvas, Locals};
 use bald_pe_names::names::NameMap;
 use bald_pe_output_field::Failure;
@@ -81,12 +81,28 @@ impl<'a> Context<'a, '_> {
     }
 }
 
+/// Whether a debug relocation of `symbol` describes code or data that is
+/// gone. An external defined in a losing COMDAT copy names the kept copy,
+/// which lld-link's records describe.
+fn describes_gone(symbol: &Symbol, placements: &Placements) -> Result<bool> {
+    if symbol.section_number <= 0 {
+        return Ok(false);
+    }
+    let placement =
+        placements.get(symbol.section_number as usize - 1).context("debug symbol names a missing input section")?;
+    let external = symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
+    Ok(placement.dropped() && !(external && placement.discarded()))
+}
+
+/// Apply a debug section's relocations to `debug`, its contents, and note in
+/// `gone`, if given, where those are that describe what the image leaves out.
 pub fn relocate(
     object: &CoffObject,
     section_index: usize,
     debug: &mut [u8],
     object_index: usize,
     context: &Context<'_, '_>,
+    mut gone: Option<&mut Vec<usize>>,
 ) -> Result<()> {
     let (local_rvas, placements) = context.object(object, object_index, "debug")?;
     // CodeView emits SECREL/SECTION relocation pairs for the same record and
@@ -97,9 +113,12 @@ pub fn relocate(
     // An ARM64EC object's debug relocations are ARM64's.
     let machine = bald_coff_types::section_machine(object.header.machine, 0);
     for reloc in object.relocs(section_index) {
-        let target = if let Some((symbol, target)) = cached_target
+        let target = if let Some((symbol, target, is_gone)) = cached_target
             && symbol == reloc.symbol
         {
+            if is_gone && let Some(gone) = &mut gone {
+                gone.push(reloc.virtual_address as usize);
+            }
             target
         } else {
             let sym = object.symbols.get(reloc.symbol.index()).with_context(|| {
@@ -110,6 +129,10 @@ pub fn relocate(
                     object.symbols.len()
                 )
             })?;
+            let is_gone = gone.is_some() && describes_gone(sym, placements)?;
+            if is_gone && let Some(gone) = &mut gone {
+                gone.push(reloc.virtual_address as usize);
+            }
             let local_rva = local_rvas.get(reloc.symbol.index()).with_context(|| {
                 format!("{}: debug symbol state is missing symbol {}", object.name, reloc.symbol.get())
             })?;
@@ -133,7 +156,7 @@ pub fn relocate(
                     .map(|d| RelocTarget::image(d.rva, Some(d.out)))
                     .or_else(|| (context.fallback)(object_index, reloc))
             };
-            cached_target = Some((reloc.symbol, target));
+            cached_target = Some((reloc.symbol, target, is_gone));
             target
         };
         let Some(target) = target else {

@@ -192,8 +192,16 @@ impl<'a> Selection<'a> {
         imports: &[bald_coff_archive::ShortImport],
     ) {
         // GNU ld's choice also depends on which object declares an alias.
-        let aliases =
-            if self.gnu_ld { groups.into_iter().flatten().collect() } else { distinct::distinct(par, objects, groups) };
+        let aliases: Vec<Alias<'a>> = if self.gnu_ld {
+            groups.into_iter().flatten().collect()
+        } else {
+            distinct::distinct(par, objects, groups).into_iter().map(|(alias, _)| alias).collect()
+        };
+        // Growing would hash each name again, anywhere in memory.
+        self.names.reserve(aliases.len());
+        if ORDERED {
+            self.ordered.reserve(aliases.len());
+        }
         for alias in aliases {
             self.insert_imported::<ORDERED>(objects, alias, prefer_nonzero, Some(imports));
         }

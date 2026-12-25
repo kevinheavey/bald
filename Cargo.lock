@@ -19518,6 +19518,7 @@ dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
  "bald-par",
+ "bald-parallel-write",
  "bald-pe-archive-names",
  "bald-pe-extract-fresh",
  "bald-pe-extract-types",
@@ -19862,6 +19863,7 @@ dependencies = [
  "bald-pe-write-types",
  "bald-rayon",
  "rustc-hash",
+ "twox-hash",
 ]
 
 [[package]]
@@ -22677,6 +22679,7 @@ dependencies = [
  "bald-pe-write-reloc",
  "bald-pe-write-types",
  "bald-pe-write-zero-fill",
+ "bald-process-lifetime",
  "bald-rayon",
  "bald-script-parse",
  "bald-test-support-par",

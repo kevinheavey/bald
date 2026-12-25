@@ -44,9 +44,12 @@ fn alternate<'v>(object: &str, value: &'v [u8]) -> Result<(&'v [u8], &'v [u8])> 
     }
 }
 
+/// An object, by its bytes, and the weak names it may be the first to have.
+type Noted = ((usize, usize), Vec<usize>);
+
 impl ScannedAliases {
     /// Forget the scans from the first object that is no longer `objects`'.
-    pub fn sync(&mut self, objects: &[ParsedCoff<'_>], summaries: &[Arc<ArchiveSymbols>]) {
+    pub fn sync(&mut self, par: &bald_par::Par, objects: &[ParsedCoff<'_>], summaries: &[Arc<ArchiveSymbols>]) {
         let known = self.objects.len().min(objects.len());
         // A summary's weak IDs are interned by the scan that first sees them.
         let stale = |at: usize| {
@@ -54,7 +57,12 @@ impl ScannedAliases {
                 || at < self.weak_after.len()
                     && summaries.get(at).is_none_or(|s| !s.weak_indices.is_empty() && s.weak_ids.get().is_none())
         };
-        let Some(at) = (0..known).find(|&at| stale(at)).or((known < self.objects.len()).then_some(known)) else {
+        let Some(at) = par
+            .into_iter(0..known)
+            .with_min_len(256)
+            .find_first(|&at| stale(at))
+            .or((known < self.objects.len()).then_some(known))
+        else {
             return;
         };
         self.objects.truncate(at);
@@ -137,11 +145,45 @@ impl ScannedAliases {
     /// Fold in the COFF weak names of the objects not yet scanned.
     pub fn scan_weak<'a>(
         &mut self,
+        par: &bald_par::Par,
         objects: &[ParsedCoff<'a>],
         summaries: &[Arc<ArchiveSymbols>],
         names: &mut ArchiveNames<'a>,
     ) {
+        const BLOCK: usize = 256;
         let start = self.weak_after.len();
+        // Most objects have no weak names or repeat others': where all have
+        // their IDs, each block's first ones are found in parallel.
+        let rows: Vec<_> = objects.iter().zip(summaries).skip(start).collect();
+        let known = |(_, symbols): &(&ParsedCoff<'a>, &Arc<ArchiveSymbols>)| {
+            symbols.weak_indices.is_empty() || symbols.weak_ids.get().is_some()
+        };
+        if par.iter(&rows).all(known) {
+            let blocks: Vec<Vec<Noted>> = (par.chunks(&rows, BLOCK))
+                .map(|rows| {
+                    let mut seen = rustc_hash::FxHashSet::default();
+                    let mut new = |&id: &usize| seen.insert(id);
+                    (rows.iter())
+                        .map(|(object, symbols)| {
+                            let ids = symbols.weak_ids.get().map_or(&[][..], Vec::as_slice);
+                            (key(object), ids.iter().copied().filter(&mut new).collect())
+                        })
+                        .collect()
+                })
+                .collect();
+            for (at, (object, ids)) in (start..).zip(blocks.into_iter().flatten()) {
+                if at == self.objects.len() {
+                    self.objects.push(object);
+                }
+                for id in ids {
+                    if self.weak.insert(id) {
+                        self.weak_order.push(id);
+                    }
+                }
+                self.weak_after.push(self.weak_order.len());
+            }
+            return;
+        }
         for (at, (object, symbols)) in objects.iter().zip(summaries).enumerate().skip(start) {
             self.note(at, object);
             let ids = symbols.weak_ids.get_or_init(|| {

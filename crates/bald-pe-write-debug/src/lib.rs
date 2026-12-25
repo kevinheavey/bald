@@ -214,16 +214,16 @@ fn collect_pdb_module<'a>(
         if owner != section_index && object_placements[owner].dropped() {
             continue;
         }
-        let dead = if has_discarded_code_or_data {
-            gc::dead_relocations(origin, section_index, object_placements)?
-        } else {
-            Vec::new()
-        };
         debug.clear();
         debug.extend_from_slice(object.section_data(section));
         // lld-link ends the link too: there is no room for the signature.
         anyhow::ensure!(fpo || !(1..4).contains(&debug.len()), "{}: the section is too short: .debug$S", object.name);
-        relocate_debug_section(origin, section_index, &mut debug, origin_index, context)?;
+        // The relocations of what the image leaves out.
+        let mut dead = Vec::new();
+        let gone = has_discarded_code_or_data.then_some(&mut dead);
+        relocate_debug_section(origin, section_index, &mut debug, origin_index, context, gone)?;
+        dead.sort_unstable();
+        dead.dedup();
         if fpo {
             // x86 FPO_DATA records, their RVAs relocated, go to the old FPO
             // stream as lld-link copies them; those of discarded code do not.
