@@ -1,6 +1,7 @@
 import RetainedLibrary
+import SkippedLibraries
 
-/-! An example for `settled`, so that its assumptions can hold together: an import was bound to the first of three libraries, which `--as-needed` left out.
+/-! An example for `settled` and `skipping`, so that their assumptions can hold together: an import was bound to the first of three libraries, which `--as-needed` left out.
 Of the other two, only the last has the name. -/
 open Aeneas Aeneas.Std Result
 open core.iter.traits.iterator
@@ -17,7 +18,7 @@ set_option maxRecDepth 8192
 /-- A world in which a library has the names, if any, that it has as a library with versions. A short name is its text. -/
 inductive World : Type
 
-instance kinds : Foreign World := ⟨Unit,Slice Std.U8⟩
+local instance kinds : Foreign World := ⟨Unit,Slice Std.U8⟩
 
 def symbol : DsoSym := ⟨0#u8,false,false,false,2#u8,false,1#u16,1#u64,0#u64,none⟩
 
@@ -50,7 +51,7 @@ noncomputable def search {K T I : Type} (into : core.iter.traits.collect.IntoIte
   if h : ∃ it xs, into.into_iter dsos = ok it ∧ IteratorStream.Reads into.iteratorInst.next it xs then
     ok (h.choose_spec.choose.findSome? fun x => (has x.2).map (x.1,·)) else fail .undef
 
-noncomputable instance : Calls World := ⟨fun into dsos _ => search into dsos,fun n => ok n⟩
+noncomputable local instance calls : Calls World := ⟨fun into dsos _ => search into dsos,fun n => ok n⟩
 
 def x : Slice Std.U8 := .from [120#u8] (by simp; scalar_tac)
 
@@ -113,6 +114,7 @@ def wanted : Global (σ := World) := ⟨x,1#u32,.Dynamic 1#u32 2#u8 1#u64 false,
 
 end Example
 open Example
+attribute [local instance] Example.kinds Example.calls
 
 /-- **The assumptions of `settled` hold together.** In this link, the import goes to the third library. -/
 theorem Example.settled_holds : ∃ out, selected_metadata libraries wanted left false = ok out ∧ (show Std.U32 from out.1).val = 3 := by
@@ -184,5 +186,29 @@ theorem Example.settled_holds : ∃ out, selected_metadata libraries wanted left
       rw [source]; rfl
     · simp at at_
 
+/-- **The assumptions of `skipping` hold together.** Bald may leave the second library out, which hasn't the name. -/
+theorem Example.skipping_holds : selected_metadata libraries wanted (.from [2#u32] (by simp; scalar_tac)) false = selected_metadata libraries wanted left false := by
+  have all : libraries.val = [library true,library false,library true] := Slice.from_val _ _
+  refine skipping (skipped := [(1#u32 : Std.U32)]) (text := x) (has := has) (by rw [Slice.from_val]; exact Slice.from_val _ _) ?_ rfl (searches _) ⟨?_,?_⟩ ?_
+  · rw [all,show left.val = [1#u32,2#u32] from Slice.from_val _ _]
+    intro id mem
+    rcases List.mem_pair.mp mem with rfl | rfl <;> decide
+  · intro id mem u at_
+    obtain rfl := List.mem_singleton.mp mem
+    rw [all] at at_
+    cases (Option.some.inj at_ : library false = u)
+    rfl
+  · intro _ id mem u at_
+    obtain rfl := List.mem_singleton.mp mem
+    rw [all] at at_
+    cases (Option.some.inj at_ : library false = u)
+    rfl
+  · intro source kind size weak is
+    refine .inr fun id mem own => ?_
+    obtain rfl := List.mem_singleton.mp mem
+    cases is
+    simp [Bound,place] at own
+
 #print axioms Example.settled_holds
+#print axioms Example.skipping_holds
 end bald_dso_selection_policy

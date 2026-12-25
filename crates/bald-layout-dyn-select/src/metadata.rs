@@ -1,5 +1,6 @@
 use crate::EffectiveDynamic;
 use bald_dso_first_definition::mention::FirstMentions;
+use bald_dso_selection_policy::settled_metadata;
 use bald_input_types::{DsoId, FileRef, GlobalId};
 use bald_layout_dyn_common::undefined;
 use bald_resolve_types::{Definition, DynamicSource, Global, Resolution};
@@ -47,21 +48,8 @@ pub(super) fn effective_dynamic(
             let (source, sym_type, size) = if demoted {
                 (DynamicSource::UNRESOLVED, global.unresolved_type(), 0)
             } else {
-                let (skipped, searched) = retained_dsos.split_at(mentions.skip(global.name()));
-                // Only the library the import is bound to counts wherever it is.
-                let bound = matches!(global.def, Definition::Dynamic { source, .. }
-                    if source.dso().is_some_and(|id| skipped.contains(&id)));
-                let searched = if bound { retained_dsos } else { searched };
-                let first = (reordered && matches!(global.def, Definition::Dynamic { .. }))
-                    .then(|| {
-                        let loaded = searched.iter().map(|&id| (id, &dsos[id.index()]));
-                        bald_dynamic::first_definition(loaded, global.name())
-                    })
-                    .flatten();
-                match first {
-                    Some((dso, symbol)) => (DynamicSource::provider(dso), symbol.import_type(), symbol.size),
-                    None => bald_dso_selection_policy::selected_metadata(dsos, global, searched, options.lld),
-                }
+                let skipped = mentions.skip(global.name());
+                settled_metadata(dsos, global, (retained_dsos, reordered), skipped, options.lld)
             };
             let mut selected = EffectiveDynamic { source, sym_type, size };
             let mut undefined = false;
