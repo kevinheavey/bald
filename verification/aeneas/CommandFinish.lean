@@ -167,17 +167,18 @@ theorem entry_added {c : bald_args_state.CommonState} {d d' : bald_args_state.El
 /-! ## The whole way -/
 
 /-- What `finish_parse` does between the last word and these steps: it settles the requests that the words left (`CommandSettle.settled`),
-turns names of files into paths, and changes no option of `told`. `c` and `d` are the parts of the parser's state that `require_entry` and
+turns names of files into paths, and changes no option of `told`. `Kept` and `Passed` say what stays. `c` and `d` are the parts of the parser's state that `require_entry` and
 `common_args` get, `s`, `kind` and `left` what `build_elf_args` gets, and `a` the options for all formats. This part is not translated, so
 it is an assumption about it. -/
 structure Finished (b : Bald σ) (c : bald_args_state.CommonState) (d : bald_args_state.ElfDynamicState (σ := σ))
     (s : bald_args_build_elf.ElfBuildStates (σ := σ)) (a : bald_args_common.CommonArgs) (kind : bald_args_elf.OutputKind)
     (left data : Bool) : Prop where
   lld : s.lld = false
-  layout : s.elf_layout = b.layout
-  link : s.elf_link = b.link
+  kept : Kept b s.elf_layout.args s.elf_link.args d.args
+  z : s.elf_link.z = b.link.z
+  reports : s.elf_link.unresolved_diagnostics = b.link.unresolved_diagnostics
   build : (s.build_id.bind fun id => identity (.Selected id)) = identity b.layout.build_id
-  dynamic : Same b.dynamic.args d.args
+  undefined : d.args.undefined = b.dynamic.args.undefined
   values : d.args.defsyms.val = b.dynamic.args.defsyms.val ++ b.dynamic.exports.val.flatMap numbers'
   explicit : d.dynamic_list_explicit = lists b
   data : data = b.dynamic.args.dynamic_data
@@ -244,13 +245,11 @@ theorem Finished.passed {t : State} {b : Bald σ} (h : Carries t b) {c d s a kin
     obtain ⟨_,_,made⟩ := bound made
     obtain rfl := value made rfl
     rfl
-  have kept := f.dynamic
-  unfold Same at kept
   refine ⟨more,{
-    lld := f.lld, layout := f.layout, link := f.link, build := f.build, data := f.data
+    lld := f.lld, z := f.z, reports := f.reports, build := f.build, data := f.data
     kind := by rw [← f.mode]; exact f.kind
     left := by rw [← f.mode]; exact f.left
-    dynamic := ?_, undefined := ?_, values := ?_, explicit := ?_
+    kept := ?_, undefined := ?_, values := ?_, explicit := ?_
     soname := by rw [made]; exact f.soname
     entry := by rw [made]; exact f.entry
     init := by rw [made]; exact f.init
@@ -258,15 +257,11 @@ theorem Finished.passed {t : State} {b : Bald σ} (h : Carries t b) {c d s a kin
     base := by rw [made]; exact f.base
     fatal := by rw [made]; exact f.fatal
     hidden := by rw [made]; exact f.hidden
-    multiple := (congrArg (·.allow_multiple_def) made).trans (by rw [f.link]; rfl) },fun v m => ⟨?_,fun lib => ?_⟩⟩
-  · unfold Same
-    have moved : s.elf_dynamic.args = {d.args with undefined := s.elf_dynamic.args.undefined} := congrArg (·.args) same
+    multiple := (congrArg (·.allow_multiple_def) made).trans (by rw [f.z]; rfl) },fun v m => ⟨?_,fun lib => ?_⟩⟩
+  · have moved : s.elf_dynamic.args = {d.args with undefined := s.elf_dynamic.args.undefined} := congrArg (·.args) same
     rw [moved]
-    generalize s.elf_dynamic.args.undefined = v
-    clear * - kept
-    generalize d.args = x at kept ⊢
-    rw [kept]
-  · rw [all,kept]
+    exact { f.kept with }
+  · rw [all,f.undefined]
   · rw [same]; exact f.values
   · rw [same]; exact f.explicit
   · rw [start_name (by rw [f.entry]; exact plain) (names v m).1,f.entry]
@@ -293,7 +288,7 @@ theorem finished_agrees {t : State} {b : Bald σ} (h : Carries t b) (paged : t.j
     ∃ elf now, bald_args_build_elf.build_elf_args s (kind,left) debug hash dirs static needed = ok (.Ok elf) ∧
       told ⟨a,elf⟩ data = ok now ∧ now.Agrees own finish := by
   obtain ⟨more,passed,entry⟩ := f.passed h
-  obtain ⟨elf,built,handed⟩ := handed (s := s) (by rw [f.link]; exact h.elf.2.2) kind left debug hash dirs static needed
+  obtain ⟨elf,built,handed⟩ := handed (s := s) (by rw [f.z]; exact h.elf.2.2) kind left debug hash dirs static needed
   obtain ⟨now,tells,agree⟩ := told_agrees h paged whole passed handed agrees start entry
   exact ⟨elf,now,built,tells,agree⟩
 
