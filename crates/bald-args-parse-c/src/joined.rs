@@ -126,7 +126,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         }
         s if s.starts_with("--undefined=") => dynamic.undefined.push(s["--undefined=".len()..].into()),
         s if s.starts_with("--exclude-libs=") => {
-            dynamic.exclude_libs.extend(s["--exclude-libs=".len()..].split([',', ':']).map(str::to_string));
+            bald_args_words::list::exclude(&s["--exclude-libs=".len()..], &mut dynamic.exclude_libs);
         }
         s if s.starts_with("--defsym=") => push_defsym(
             state.elf_dynamic,

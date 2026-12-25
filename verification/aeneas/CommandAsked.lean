@@ -619,11 +619,12 @@ theorem reads (d : Driver σ) {files : Files} {args : List String} {j : Job} (ha
     ∃ s, Read d files args s ∧ (Whole j → ∀ own, Settings.Asked files args own j.finish → s.Agrees own j.finish) := by
   obtain @⟨raw,u,expanded,_,_,accepted,_,_,_,_⟩ := hands
   obtain ⟨words,spelled⟩ := handled raw expanded
-  obtain ⟨many,small⟩ := sized.command raw expanded
+  obtain ⟨many,size⟩ := sized.command raw expanded
+  have small := CommandClaim.each_small size
   obtain ⟨rust,texts⟩ := CommandClaim.command_texts (by scalar_tac) small
   obtain ⟨t,parsed,finished⟩ := BaldStageCommand.accepted_steps expanded spelled accepted
   obtain ⟨⟨more,job⟩,_⟩ := CommandPlain.finish_job finished
-  obtain ⟨b,run,h,closed,_⟩ := BaldStageCommand.command spelled texts parsed ((CommandClaim.spelled_length spelled).trans many) d.start
+  obtain ⟨b,run,h,closed,_⟩ := BaldStageCommand.command spelled texts parsed (CommandClaim.spelled_short spelled many size) d.start
   have items := h.inputs.items
   rw [closed,show t.lib = false from CommandInputs.outside h.inputs closed] at items
   obtain ⟨_,rest,n,_,shut,none_,_⟩ := items

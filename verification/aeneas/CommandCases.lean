@@ -220,8 +220,11 @@ def MultipleHanded := (line [toStr "-z",toStr "muldefs"] id).bind fun (_,_,p) =>
     .None none).match with
   | .ok a => some a.allow_multiple_def
   | _ => none
-def ArchiveKept := line [toStr "--exclude-libs",toStr "ALL"] fun p =>
-  (p.dynamic.args.exclude_libs.val.length,p.dynamic.exports.val.length)
+def ArchiveKept := line [toStr "--exclude-libs",toStr "ALL"] (·.dynamic.args.exclude_libs.val.length)
+def ArchiveList := line [toStr "--exclude-libs",toStr "a:b,c"] (·.dynamic.args.exclude_libs.val.length)
+def SonameKept := line [toStr "-soname=c",toStr "-soname="] fun p => (p.common.args.soname.isSome,p.link.reports.kept_names.val)
+def MarkersHidden := line [toStr "-z",toStr "start-stop-visibility=hidden"] (·.link.z.flags.symbols.start_stop_visibility.map (·.val))
+def IdentityRandom := line [toStr "--build-id=uuid"] (·.layout.build_id matches .Random)
 def VersionsKept := line [toStr "--version-script",word] fun p =>
   p.dynamic.exports.val.map fun | .Versions x => text x.path | _ => []
 def NumberDefined := line [toStr "--defsym=c=6"] fun p =>

@@ -3599,8 +3599,10 @@ do for a covered line.
   of definitions and the settings for formats. [CommandSettle](../verification/aeneas/CommandSettle.lean) covers
   its loop, `bald_args_plain::settle`: after a success, `defsyms` has every `--defsym NAME=NUMBER` in order, which is what
   `options` promises, and each version script and list of names was read once, in order. What reading a file does
-  (`Files`), and what goes to the diagnostics, stay without a theorem. `--exclude-libs` with a list of archives and `--defsym` with
-  another expression still go to the other handlers.
+  (`Files`), and what goes to the diagnostics, stay without a theorem. `--defsym` with another expression still goes to the other
+  handlers. `excluded_names` shows that `exclude` splits the list of `--exclude-libs` like the reference, by
+  [CommandArchives](../verification/aeneas/CommandArchives.lean) and [NameFields](../verification/aeneas/NameFields.lean).
+  One word can hold many names, so the claim asks that the whole command fits into memory, with two bytes more for each word.
   `Hint::parse` has 116 options that only tune the linker or choose its messages, such as `--no-warn-common`. The reference ignores all but the 16 in
   `hinted`, which ask for a report, for an error, or for a library's own needs. `set_hint` shows that both programs then hold the same settings.
   `settle_front` also passes on what they ask of the messages.
@@ -3713,8 +3715,9 @@ The covered words are listed in the tables `scopes`, `sections`, `removals`, `ki
 lists those of `-z` without a value (`Keyword` adds `max-page-size=` and `stack-size=`), `targets` those of `-m`, and `bases`
 the two options for the address of the output. To cover another option without a value, or with a value that Bald keeps as it is,
 add a row to `Setting` or `Named` in Rust and to its table, and a case to the four theorems about it. `Choice` is for options
-that take one of a few words. An empty `-soname`, `--build-id=uuid`,
-and `--icf` with its mode in the next word still go to the other handlers. `levels` has `-O0` to `-O3`, which
+that take one of a few words. `--build-id=uuid` only notes that the ID is random, and `Selection::resolve` draws it. An empty `-soname` keeps
+an earlier name in GNU mode, and `name_library` notes the warning for `settle_front`.
+`--icf` with its mode in the next word still goes to the other handlers. `levels` has `-O0` to `-O3`, which
 the reference ignores, like GCC's `-plugin` and `-plugin-opt=`. Bald notes the plugin, for inputs that need LTO. The theorems do
 not say that it leaves the plugin alone without such inputs. After `-O0`, Bald merges strings only in GNU mode, which is the one covered here. [Stream 10](lean-linker-roadmap.md#stream-10-rust-equivalence) lists what connects
 the theorems to a whole command.
