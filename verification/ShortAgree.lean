@@ -51,7 +51,7 @@ end
 /-- The theorem is about this kind of command: a program without a loader by GNU ld's rules, without definitions, scripts and options that
 allow missing names or several definitions. -/
 def covers (r : Request) (o : Options) : Bool :=
-  o.kind == (if r.moves then .pie else .exec) && !r.shared && r.defined.isEmpty &&
+  o.kind == (if r.moves then .pie else .exec) && !r.shared && r.defined.isEmpty && !r.lld &&
     o.machine == .x86 && o.script.isNone && !o.lazy && o.definitions.isEmpty && !o.tolerant && o.ignored.isEmpty && !o.versions.active && !o.multiple && !o.execStack
 
 /-- The settings of the Lean linker are those of this request. -/
@@ -80,7 +80,7 @@ def unknown (files : Name → Option ByteArray) (words : List String) : String :
 /-- What keeps `covers` or `agrees` from holding, for a message. -/
 def faults (c : Command) (o : Options) (xs : List Input) : List String :=
   let r := c.request
-  ([("-pie",o.kind != if r.moves then .pie else .exec),("-shared",r.shared),("--defsym",!r.defined.isEmpty || !o.definitions.isEmpty),("another machine",o.machine != .x86),("a placement script",o.script.isSome),
+  ([("-pie",o.kind != if r.moves then .pie else .exec),("-shared",r.shared),("--defsym",!r.defined.isEmpty || !o.definitions.isEmpty),("LLD's rules",r.lld),("another machine",o.machine != .x86),("a placement script",o.script.isSome),
     ("LLD's rules",o.lazy),("--unresolved-symbols",o.tolerant || !o.ignored.isEmpty),("a version script",o.versions.active),("-z muldefs",o.multiple),
     ("an executable stack",o.execStack),("other names to look for",(SystemLink.request o).wanted.map SystemLink.letters != r.names),
     ("another entry point",r.entry != ascii (o.entry.getD "_start")),("--eh-frame-hdr",r.index && !o.frameHeader),("other inputs",(groups c).length != xs.length)].filter (·.2)).map (·.1) ++
