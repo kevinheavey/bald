@@ -349,6 +349,96 @@ theorem relocation_tables {before : OutSecs} (mode : before.append_descriptions 
   refine Every.step fun ⟨k,o⟩ second => Every.value ?_
   exact one.append (relative_table open1.mode open1.names (by have := open1.few; omega) plan x86 _ second)
 
+/-- The path of the loader with the zero after it. -/
+theorem interpreter {before : OutSecs} (mode : before.append_descriptions = false) (names : Names before) (room : before.secs.val.length < 2^32) (wanted : Bool) (interp : Str) :
+    Every (bald_layout_dyn_init.configure_interpreter before wanted interp) fun out =>
+      (out.1 = none ∧ out.2 = before) ∨ ∃ k size, out.1 = some k ∧ core.str.Str.len interp = ok size ∧ (size.val + 1 < 2^64 → Makes before out.2 [(.interpreter,text ".interp",size.val+1,1)] [k]) := by
+  unfold bald_layout_dyn_init.configure_interpreter
+  simp only [allocated,bytes_,bind_ok,uncurry]
+  refine Every.either (fun _ => Every.step fun b _ => Every.either (fun _ => Every.value (.inl ⟨rfl,rfl⟩)) fun _ => ?_) fun _ => Every.value (.inl ⟨rfl,rfl⟩)
+  refine Every.step fun ⟨k,o⟩ get => Every.step fun len len_ => Every.step fun wide1 hw => ?_
+  have wide_ : wide1.val = len.val := by rw [← ParseRun.same hw,UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (wide len)
+  have x_ {x : Std.U64} (few : len.val + 1 < 2^64) := plus (b := 1#u64) (c := x) wide_ (by show _ + 1 < _; exact few)
+  have done_ {x : Std.U64} {w1 w2 : OutputSection × (OutputSection → alloc.vec.Vec OutputSection)} {new : OutputSection} (few : len.val + 1 < 2^64)
+      (hx : wide1 + 1#u64 = ok x ∨ lift (core.num.U64.wrapping_add wide1 1#u64) = ok x)
+      (write1 : alloc.vec.VecOutputSection.Insts.CoreOpsIndexIndexMutOutputSectionIdOutputSection.index_mut o.secs k = ok w1)
+      (write2 : alloc.vec.VecOutputSection.Insts.CoreOpsIndexIndexMutOutputSectionIdOutputSection.index_mut (w1.2 {w1.1 with size := x}) k = ok w2)
+      (made : OutputSection.set_generated_alignment w2.1 1#u64 = ok new) : Makes before {o with secs := w2.2 new} [(.interpreter,text ".interp",len.val+1,1)] [k] := by
+    have t := sized (plain mode names room _ _ _ (flat _ (by simp) (by simp)) _ get) write1 write2 made
+    have := single .interpreter t (by decide) (by decide) (by unfold bald_elf_types.SHT_PROGBITS bald_elf_types.SHT_NOBITS; decide)
+    rw [x_ few hx] at this
+    exact this
+  -- The two builds add the zero before or after the first write.
+  first
+    | exact Every.step fun x hx => Every.step fun w1 write1 => Every.step fun w2 write2 => Every.step fun new made => Every.value (.inr ⟨k,len,rfl,len_,fun few => done_ few (.inl hx) write1 write2 made⟩)
+    | exact Every.step fun w1 write1 => Every.step fun x hx => Every.step fun w2 write2 => Every.step fun new made => Every.value (.inr ⟨k,len,rfl,len_,fun few => done_ few (.inr hx) write1 write2 made⟩)
+
+#print axioms interpreter
+/-- The table of names gives the first entry with the name. -/
+private theorem looked {V : Type} (m : List (Slice Std.U8 × V)) (q : Slice Std.U8) : hashbrown_1.map.HashMap.get (Box.Insts.CoreCmpEq alloc.alloc.Global (Slice.Insts.CoreCmpEq core.cmp.EqU8))
+    (Box.Insts.CoreHashHash alloc.alloc.Global (Slice.Insts.CoreHashHash U8.Insts.CoreHashHash)) rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher
+    allocator_api2.stable.alloc.global.Global.Insts.Allocator_api2StableAllocAllocator (Slice.Insts.CoreHashHash U8.Insts.CoreHashHash)
+    (equivalent.Equivalent.Blanket (Slice.Insts.CoreCmpEq core.cmp.EqU8) (Box.Insts.CoreBorrowBorrow (Slice Std.U8) alloc.alloc.Global)) m q = ok ((m.find? (·.1 = q)).map (·.2)) := by
+  have same (a b : Slice Std.U8) : core.slice.cmp.PartialEqSlice.eq core.cmp.PartialEqU8 a b = ok (decide (b = a)) := by
+    rw [core.slice.cmp.PartialEqSlice.eq_u8]
+    congr 1
+    rw [Bool.eq_iff_iff,beq_iff_eq,decide_eq_true_iff]
+    exact ⟨fun h => ((Slice.eq_iff _ _).mpr (List.map_injective_iff.mpr (fun x y e => UScalar.eq_of_val_eq e) h)).symm,fun h => by rw [h]⟩
+  unfold hashbrown_1.map.HashMap.get
+  induction m with
+  | nil => rfl
+  | cons e m ih =>
+    obtain ⟨k,v⟩ := e
+    rw [List.foldr_cons,ih]
+    have one : equivalent.Equivalent.Blanket.equivalent (Slice.Insts.CoreCmpEq core.cmp.EqU8) (Box.Insts.CoreBorrowBorrow (Slice Std.U8) alloc.alloc.Global) q k = ok (decide (k = q)) := by
+      exact (bind_tc_ok _ _).trans (same q k)
+    simp only [one,bind_ok]
+    by_cases h : k = q <;> simp [h]
+
+/-- The dynamic section, with 16 bytes for each of its tags. Bald makes it writable unless `-z rodynamic` asks otherwise. -/
+theorem dynamic {before : OutSecs} (mode : before.append_descriptions = false) (names : Names before) (room : before.secs.val.length < 2^32) (fresh : Fresh before (text ".dynamic"))
+    (metadata : bald_layout_types.DynamicMetadata) (symbols_ : Option OutputSectionId × Option OutputSectionId) (versions_ : Option OutputSectionId × Option OutputSectionId × Option OutputSectionId)
+    (plt : Bool) (count : Std.U64) (relr : Bool) (tags relacount : Std.U64) (flags_ : Std.U64 × Bool) (flags_1 : Std.U64) (shared rodynamic : Bool) (spare : Std.U64) :
+    Every (bald_layout_dyn_init.table.configure_dynamic_table metadata before symbols_ versions_ plt count relr tags relacount flags_ flags_1 .X86_64 shared rodynamic spare) fun out =>
+      out.1.2.val < 2^59 → Makes before out.2 [(.dynamic,text ".dynamic",out.1.2.val*16,8)] [out.1.1] := by
+  obtain ⟨a,b⟩ := symbols_
+  obtain ⟨c,d,e⟩ := versions_
+  obtain ⟨f,g⟩ := flags_
+  unfold bald_layout_dyn_init.table.configure_dynamic_table
+  have none_ : before.by_name.find? (·.1 = Array.to_slice (Array.make 8#usize [46#u8,100#u8,121#u8,110#u8,97#u8,109#u8,105#u8,99#u8])) = none := by
+    cases h : before.by_name.find? (·.1 = Array.to_slice (Array.make 8#usize [46#u8,100#u8,121#u8,110#u8,97#u8,109#u8,105#u8,99#u8])) with
+    | none => rfl
+    | some x =>
+      obtain ⟨s,at_,named⟩ := names (Array.to_slice (Array.make 8#usize [46#u8,100#u8,121#u8,110#u8,97#u8,109#u8,105#u8,99#u8])) x.2 (by simp [bound,h])
+      exact absurd (by rw [named]; rfl) (fresh _ s at_)
+  simp only [facts.1,looked,none_,Option.map_none,bytes_,bind_ok,uncurry]
+  -- The sum of the tags is not of interest here.
+  repeat (fail_if_success refine Every.step (m := bald_layout_script_types.OutSecs.get_payload_sec _ _ _ _) fun _ _ => ?_); refine Every.step fun _ _ => ?_
+  rename_i n _ f1 hf
+  simp only [allocated,writable,bind_ok] at hf
+  have f_ : f1 = 2#u64 ∨ f1 = 3#u64 := by
+    split at hf <;> have := ParseRun.same hf
+    · exact .inl this.symm
+    · exact .inr this.symm
+  refine Every.step fun ⟨k,o⟩ get => Every.step fun w write => Every.step fun fl hfl => Every.step fun y hy => Every.step fun z hz => Every.step fun new made => Every.value fun few => ?_
+  have few : n.val < 2^59 := few
+  have y_ := times (a := n) (b := 8#u64) (c := y) _ rfl (by show _*8 < _; omega) (by first | exact .inl hy | exact .inr hy)
+  have z_ := times (a := y) (b := 2#u64) (c := z) _ y_ (by show _*8*2 < _; omega) (by first | exact .inl hz | exact .inr hz)
+  have z_ : z.val = n.val*16 := by
+    rw [z_]; show n.val*8*2 = _; omega
+  obtain rfl : w.1.flags ||| f1 = fl := ParseRun.same hfl
+  obtain ⟨at_,put⟩ := changed _ _ write
+  obtain ⟨x1,x2,x3,x4,x5⟩ := generated made
+  have size_ : new.size = z := x2
+  have found := payload (n := Array.to_slice (Array.make 8#usize [46#u8,100#u8,121#u8,110#u8,97#u8,109#u8,105#u8,99#u8])) mode names room f1 bald_elf_types.SHT_DYNAMIC (flat _ (by simp) (by simp)) _ get
+  have t := found.table at_ x1 x3 (.inr x4) (.inl x5) (put new)
+  rw [size_] at t
+  have bytes : bald_elf_types.SHT_DYNAMIC ≠ bald_elf_types.SHT_NOBITS := by unfold bald_elf_types.SHT_DYNAMIC bald_elf_types.SHT_NOBITS; decide
+  show Makes before _ [(.dynamic,text ".dynamic",n.val*16,8)] [k]
+  rw [← z_]
+  rcases f_ with rfl | rfl <;> exact single .dynamic t (by decide) (by decide) bytes
+
+#print axioms dynamic
 #print axioms version_tables
 #print axioms relative_table
 #print axioms relocation_tables

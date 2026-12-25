@@ -247,6 +247,7 @@ LoadEnd	layout-segments	src/lib.rs	*off = (*off).min(file_end);	*off = (*off).ma
 HeaderNumber	layout-segments	src/lib.rs	u32::try_from(index)	u32::try_from(position)	some [2, 0, 1]	some [1, 0, 0]	SectionPlaces	numbered
 OverlapTouch	layout-segments	src/lib.rs	before.size > distance	before.size >= distance	some none	some (some 1)	SectionPlaces	scanned
 ExecuteOnly	layout-segments	src/lib.rs	PF_X && !(segment.offset == 0 && segment.filesz >= headers_size)	PF_X && !(segment.offset == 0 || segment.filesz >= headers_size)	some [1, 5]	some [5, 5]	SectionPlaces	code_only
+LoadEmptyCode	layout-segments	layout-user-placement:src/lib.rs	if flags != 0 && flags & PF_X == 0 {	if flags & PF_X == 0 {	some [5]	some [0]	LoadBuild	built
 NoteGap	layout-note-groups	src/lib.rs	last + 1 == pos	last < pos	some [(0, 1, 4), (3, 3, 4)]	some [(0, 3, 4)]	NoteGroups	grouped
 NoteAlign	layout-note-groups	src/lib.rs	previous.align != current.align ||	previous.align == current.align ||	some [(0, 1, 4), (2, 2, 8)]	some [(0, 0, 4), (1, 2, 4)]	NoteGroups	grouped
 NoteWritable	layout-note-groups	src/lib.rs	(SHF_WRITE | SHF_EXECINSTR) == 0	(SHF_WRITE & SHF_EXECINSTR) == 0	some [(0, 0, 4), (1, 1, 4)]	some [(0, 1, 4)]	NoteGroups	grouped

@@ -28,16 +28,16 @@ fn tls_sections_placed_apart_in_memory_are_not_adjacent() {
         section(b".tbss", true, SHT_NOBITS, 0x403008),
         section(b".init_array", false, SHT_PROGBITS, 0x403008),
     ];
-    assert!(bald_layout_segments::validate_tls_adjacent(&outsecs, &order).is_ok());
+    assert!(bald_layout_segments::validate_tls_adjacent_in(&outsecs, &order, false, None).is_ok());
     // An aligned `.tbss` takes no room: `.init_array` starts below it.
     for align in [64, 512, 4096, 8192] {
         outsecs[1].align = align;
         outsecs[1].addr = 0x403008u64.next_multiple_of(align);
-        assert!(bald_layout_segments::validate_tls_adjacent(&outsecs, &order).is_ok());
+        assert!(bald_layout_segments::validate_tls_adjacent_in(&outsecs, &order, false, None).is_ok());
     }
     // `--section-start=.tbss=0x600000`.
     outsecs[1].addr = 0x600000;
-    let err = bald_layout_segments::validate_tls_adjacent(&outsecs, &order).unwrap_err();
+    let err = bald_layout_segments::validate_tls_adjacent_in(&outsecs, &order, false, None).unwrap_err();
     assert!(err.to_string().contains(".init_array"), "{err}");
 }
 

@@ -66,6 +66,58 @@ theorem behind_iff {secs : Slice OutputSection} {secs' : Slice Placed} (same : s
     exact h u v hu hv
   · exact fun f => f.imp fun h s t hs ht => h (moved s) (moved t) (by rw [find same,hs]; rfl) (by rw [find same,ht]; rfl)
 
+/-- What lies between two members of `P` is one too. -/
+def Convex {α : Type} (P : α → Prop) (l : List α) : Prop :=
+  ∀ (i k j : Nat) x y z, i < k → k < j → l[i]? = some x → l[k]? = some y → l[j]? = some z → P x → P z → P y
+
+theorem Convex.left {α : Type} {P : α → Prop} {l m : List α} (h : Convex P l) (no : ∀ x ∈ m, ¬P x) : Convex P (l ++ m) := by
+  intro i k j x y z lo hi f g f' p q
+  have lt : j < l.length := by
+    by_contra out
+    rw [List.getElem?_append_right (by omega)] at f'
+    exact no z (List.mem_of_getElem? f') q
+  rw [List.getElem?_append_left (by omega)] at f g f'
+  exact h i k j x y z lo hi f g f' p q
+
+theorem Convex.right {α : Type} {P : α → Prop} {l m : List α} (h : Convex P l) (no : ∀ x ∈ m, ¬P x) : Convex P (m ++ l) := by
+  intro i k j x y z lo hi f g f' p q
+  have le : m.length ≤ i := by
+    by_contra out
+    rw [List.getElem?_append_left (by omega)] at f
+    exact no x (List.mem_of_getElem? f) p
+  rw [List.getElem?_append_right (by omega)] at f g f'
+  exact h _ _ _ x y z (by omega) (by omega) f g f' p q
+
+theorem Convex.congr {α : Type} {P Q : α → Prop} {l : List α} (h : Convex P l) (same : ∀ x ∈ l, P x ↔ Q x) : Convex Q l :=
+  fun i k j x y z lo hi f g f' p q => (same y (List.mem_of_getElem? g)).mp (h i k j x y z lo hi f g f' ((same x (List.mem_of_getElem? f)).mpr p)
+    ((same z (List.mem_of_getElem? f')).mpr q))
+
+/-- A loaded section with code that a program can't write. -/
+def Code (secs : Slice OutputSection) (i : OutputSectionId) : Prop :=
+  ∃ s, secs.val[i.val]? = some s ∧ SectionKeys.memory s ∧ s.flags &&& 1#u64 = 0#u64 ∧ s.flags &&& 4#u64 ≠ 0#u64
+
+/-- Sections in the order of their levels have their code in one run. -/
+theorem convex {secs : Slice OutputSection} {l : List OutputSectionId} (final : SectionOrder.Final secs l)
+    (known : ∀ i ∈ l, ∃ s, secs.val[i.val]? = some s)
+    (levels : l.Pairwise fun a b => ∀ s t, secs.val[a.val]? = some s → secs.val[b.val]? = some t →
+      SectionKeys.memory s → SectionKeys.memory t → SortLevels.level s ≤ SortLevels.level t ∧ (SortLevels.level s = SortLevels.level t → SortLevels.Tail s → SortLevels.Tail t)) :
+    Convex (Code secs) l := by
+  intro i k j x y z lo hi f g f' ⟨s,hs,ms,ws,cs⟩ ⟨t,ht,mt,wt,ct⟩
+  obtain ⟨li,rfl⟩ := List.getElem?_eq_some_iff.mp f
+  obtain ⟨lk,rfl⟩ := List.getElem?_eq_some_iff.mp g
+  obtain ⟨lj,rfl⟩ := List.getElem?_eq_some_iff.mp f'
+  obtain ⟨u,hu⟩ := known _ (List.getElem_mem lk)
+  have mu := List.pairwise_iff_getElem.mp final.front k j lk lj hi u t hu ht mt
+  have a := (List.pairwise_iff_getElem.mp levels i k li lk lo s u hs hu ms mu).1
+  have b := (List.pairwise_iff_getElem.mp levels k j lk lj hi u t hu ht mu mt).1
+  have one := (SortLevels.level_code ws).mp cs
+  have one' := (SortLevels.level_code wt).mp ct
+  have wu : u.flags &&& 1#u64 = 0#u64 := by
+    by_contra w
+    have := (SortLevels.level_writes u).mp w
+    omega
+  exact ⟨u,hu,mu,wu,(SortLevels.level_code wu).mpr (by omega)⟩
+
 /-- The sort and the moves return an order of the same sections. Sections without memory are last, `.tbss` comes before other zero-filled
 data, and writable sections are in the order of their ranks, after all others that are loaded. The notes that move are read-only data. A LOAD
 can end only between two of 20 phases: six levels in each of the three parts between the notes, and both places of notes. -/
@@ -79,7 +131,7 @@ theorem arranged (total : SectionKeys.Total σ)
     (all : ∀ (i : Nat) (s : LoadStage.Step.Section), secs.val[i]? = some (OrderStage.sorted s) → RankFits.Ordinary now s)
     (readonly : ∀ i ∈ order.val, NotePlaces.moves secs' i = true → ∀ s, secs.val[i.val]? = some s → s.flags &&& 1#u64 = 0#u64)
     (rodata : ∀ i ∈ order.val, ∀ s, secs.val[i.val]? = some s → SectionKeys.memory s → NameTests.bytes s.name = Relr.Dynamic.Merge.str ".rodata" →
-      s.flags &&& 1#u64 = 0#u64)
+      s.flags &&& 1#u64 = 0#u64 ∧ s.flags &&& 4#u64 = 0#u64)
     (fair : ∀ i ∈ order.val, ∀ s, secs.val[i.val]? = some s → SortLevels.Fair s)
     (data : ∀ i ∈ order.val, NotePlaces.moves secs' i = true → ∀ s, secs.val[i.val]? = some s → s.flags &&& 4#u64 = 0#u64)
     {F : Type} (inst : core.ops.function.FnOnce F Unit (alloc.vec.Vec Std.Usize)) (inputs : F)
@@ -87,7 +139,7 @@ theorem arranged (total : SectionKeys.Total σ)
     ∃ mid out, bald_layout_builtin_order.sort false secs order none 62#u16 = ok mid ∧
       bald_layout_gnu_notes.place inst secs' mid shared inputs = ok out ∧ out.val.Perm order.val ∧
       SectionOrder.Final secs out.val ∧ RankFits.Placed secs out.val ∧ Behind secs out.val ∧
-      Phases.Phased (SortLevels.Live secs) (SortLevels.Fits secs) 20 out.val := by
+      Phases.Phased (SortLevels.Live secs) (SortLevels.Fits secs) 20 out.val ∧ Convex (Code secs) out.val := by
   have ready' : SectionOrder.Ready secs order.val := fun i m => by
     obtain ⟨s,hs,r,o,-⟩ := ready i m; exact ⟨s,hs,r,o⟩
   obtain ⟨mid,run,perm,final⟩ := SectionOrder.sort_exact false secs order ready' fun _ => ⟨total,fun i m s hs => by
@@ -97,7 +149,7 @@ theorem arranged (total : SectionKeys.Total σ)
   have inside : NotePlaces.Known secs' mid.val := fun i m => by
     obtain ⟨s,hs,-⟩ := ready i (perm.subset m)
     rw [same,List.length_map]; exact (List.getElem?_eq_some_iff.mp hs).1
-  obtain ⟨out,go,perm',stay,final',behind,a,b,c,n,m,parts,whole,notes⟩ := NotePlaces.place_exact inst inputs ranks secs' mid shared inside ((final_iff same _).mp final)
+  obtain ⟨out,go,perm',stay,final',behind,a,b,c,n,m,parts,whole,notes,clear,clear'⟩ := NotePlaces.place_exact inst inputs ranks secs' mid shared inside ((final_iff same _).mp final)
   refine ⟨mid,out,run,go,perm'.trans perm,(final_iff same _).mpr final',?_,?_,?_⟩
   · refine with_quiet (p := fun i => !NotePlaces.moves secs' i) (by rw [stay]; exact pairs.sublist List.filter_sublist) fun a m quiet b => ?_
     have calm := readonly a ((perm'.trans perm).subset m) (by simpa using quiet)
@@ -118,7 +170,7 @@ theorem arranged (total : SectionKeys.Total σ)
       have := ((side i m s hs).high mem w).1
       have low : s.rank.val ≤ 3 := low
       omega
-    · exact rodata i m s hs mem ((NotePlaces.rodata_named named).trans (by decide))
+    · exact (rodata i m s hs mem ((NotePlaces.rodata_named named).trans (by decide))).1
   · have known_ : ∀ i ∈ mid.val, ∀ s, secs.val[i.val]? = some s → SectionKeys.Sound s := fun i m s hs => by
       obtain ⟨t,ht,-,o,-⟩ := ready i (perm.subset m)
       rw [hs] at ht; cases ht; exact o
@@ -147,6 +199,101 @@ theorem arranged (total : SectionKeys.Total σ)
       obtain ⟨w',x',-⟩ := plain j hj t ht
       rw [w,x,w',x']
       exact ⟨Iff.rfl,Iff.rfl,fun h => absurd h z⟩
+    -- The code of the sorted list is in one of its three parts.
+    have sorted_ : ∀ i ∈ a ++ b ++ c, i ∈ order.val := fun i h => perm.subset ((whole ▸ List.filter_sublist (l := mid.val)).subset h)
+    have levels' := levels.sublist (whole ▸ List.filter_sublist : (a ++ b ++ c).Sublist mid.val)
+    have final₀ : SectionOrder.Final secs (a ++ b ++ c) := by
+      have sub : (a ++ b ++ c).Sublist mid.val := whole ▸ List.filter_sublist
+      exact ⟨final.front.sublist sub,final.threads.sublist sub⟩
+    have codes : ∀ i ∈ a ++ b ++ c, Code secs i → ∃ s, secs.val[i.val]? = some s ∧ NotePlaces.Coded (moved s) ∧ SortLevels.level s = 1 := by
+      rintro i h ⟨s,hs,mem,w,x⟩
+      obtain ⟨t,rfl⟩ := RankFits.sorted_onto s
+      have r := (SortLevels.ranges (all i.val t hs)).code mem w x
+      obtain ⟨u,hu,-,sound,-⟩ := ready i (sorted_ i h)
+      rw [hs] at hu; cases hu
+      exact ⟨_,hs,⟨mem,w,x,fun z => sound.writable mem z w,r.1,r.2⟩,(SortLevels.level_code w).mp x⟩
+    have cut {p q : List OutputSectionId} (is : a ++ b ++ c = p ++ q) (clear : NotePlaces.Clear secs' (a ++ b ++ c) p.length) :
+        (∀ i ∈ p, ¬Code secs i) ∨ ∀ i ∈ q, ¬Code secs i := by
+      rcases clear with near|far
+      · -- The section in front of the notes is on one side of the code.
+        cases size : p.length with
+        | zero => left; rw [List.eq_nil_of_length_eq_zero size]; simp
+        | succ k =>
+          obtain ⟨i,s',f,hs',mem,sided⟩ := near k size
+          have mi := List.mem_of_getElem? f
+          rw [find same,Option.map_eq_some_iff] at hs'
+          obtain ⟨s,hs,rfl⟩ := hs'
+          have mem : SectionKeys.memory s := mem
+          rw [is] at f levels'
+          have fk : k < (p ++ q).length := (List.getElem?_eq_some_iff.mp f).1
+          have ek : (p ++ q)[k] = i := (List.getElem?_eq_some_iff.mp f).2
+          have none_ : SortLevels.level s ≠ 1 := fun one => by
+            have w : s.flags &&& 1#u64 = 0#u64 := by
+              by_contra w
+              have := (SortLevels.level_writes s).mp w
+              omega
+            have x := (SortLevels.level_code w).mpr one
+            obtain ⟨t,rfl⟩ := RankFits.sorted_onto s
+            have r := (SortLevels.ranges (all i.val t hs)).code mem w x
+            rcases sided with low|own|named
+            · have low : (OrderStage.sorted t).rank.val ≤ 3 := low
+              omega
+            · have own : (OrderStage.sorted t).rank.val = 27 := own
+              omega
+            · exact x (rodata i (sorted_ i mi) _ hs mem ((NotePlaces.rodata_named named).trans (by decide))).2
+          rcases Nat.lt_or_ge (SortLevels.level s) 1 with low|high
+          · left
+            intro j mj code
+            obtain ⟨t,ht,cod,one⟩ := codes j (by rw [is]; exact List.mem_append_left _ mj) code
+            obtain ⟨n,ln,rfl⟩ := List.mem_iff_getElem.mp mj
+            have fn : (p ++ q)[n]'(by rw [List.length_append]; omega) = p[n] := List.getElem_append_left ln
+            rcases Nat.lt_or_eq_of_le (show n ≤ k by omega) with o|rfl
+            · have := (List.pairwise_iff_getElem.mp levels' n k _ fk o t s (by rw [fn]; exact ht) (by rw [ek]; exact hs) cod.1 mem).1
+              omega
+            · rw [fn] at ek; rw [ek,hs] at ht; cases ht; omega
+          · right
+            intro j mj code
+            obtain ⟨t,ht,cod,one⟩ := codes j (by rw [is]; exact List.mem_append_right _ mj) code
+            obtain ⟨n,ln,rfl⟩ := List.mem_iff_getElem.mp mj
+            have fn : (p ++ q)[p.length + n]'(by rw [List.length_append]; omega) = q[n] := by rw [List.getElem_append_right (by omega)]; simp
+            have := (List.pairwise_iff_getElem.mp levels' k (p.length + n) fk _ (by omega) s t (by rw [ek]; exact hs) (by rw [fn]; exact ht) mem cod.1).1
+            omega
+      · right
+        intro i mi code
+        obtain ⟨s,hs,cod,-⟩ := codes i (by rw [is]; exact List.mem_append_right _ mi) code
+        obtain ⟨n,ln,rfl⟩ := List.mem_iff_getElem.mp mi
+        refine far (p.length + n) q[n] (moved s) (by omega) ?_ (by rw [find same,hs]; rfl) cod
+        rw [is,List.getElem?_append_right (by omega)]
+        simp [ln]
+    have data_ : ∀ i ∈ n ++ m, ¬Code secs i := by
+      rintro i h ⟨s,hs,-,-,x⟩
+      obtain ⟨mv,h⟩ := notes i h
+      exact x (data i (perm.subset h) mv s hs)
+    have hull {l : List OutputSectionId} (sub : l.Sublist (a ++ b ++ c)) : Convex (Code secs) l :=
+      convex ⟨final₀.front.sublist sub,final₀.threads.sublist sub⟩ (fun i h => by
+        obtain ⟨s,hs,-⟩ := ready i (sorted_ i (sub.subset h)); exact ⟨s,hs⟩) (levels'.sublist sub)
+    refine ⟨?_,?_⟩
+    rotate_left
+    · rw [parts]
+      have one := cut (p := a) (q := b ++ c) (by simp) (by simpa using clear)
+      have two := cut (p := a ++ b) (q := c) rfl clear'
+      have ha := hull ((List.sublist_append_left a b).trans (List.sublist_append_left _ c))
+      have hb := hull ((List.sublist_append_right a b).trans (List.sublist_append_left _ c))
+      have hc := hull (List.sublist_append_right (a ++ b) c)
+      have mem {l : List OutputSectionId} (h : ∀ i ∈ l, ¬Code secs i) := h
+      rcases one with a₀|bc₀
+      · rcases two with ab₀|c₀
+        · refine hc.right fun i h => ?_
+          simp only [List.mem_append] at h ab₀ data_
+          grind
+        · have : a ++ n ++ b ++ m ++ c = (a ++ n) ++ (b ++ (m ++ c)) := by simp
+          rw [this]
+          refine (hb.left fun i h => ?_).right fun i h => ?_ <;> simp only [List.mem_append] at h data_ <;> grind
+      · have : a ++ n ++ b ++ m ++ c = a ++ (n ++ (b ++ (m ++ c))) := by simp
+        rw [this]
+        refine ha.left fun i h => ?_
+        simp only [List.mem_append] at h bc₀ data_
+        grind
     rw [parts]
     have ab : (a ++ b).Sublist (a ++ b ++ c) := List.sublist_append_left _ _
     exact ((((part ((List.sublist_append_left a b).trans ab)).append (quiet fun i h => List.mem_append_left _ h)).append

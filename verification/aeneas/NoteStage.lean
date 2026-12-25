@@ -69,14 +69,31 @@ theorem spans {first last : Std.Usize} {align : Std.U64} {x y} (hx : At outsecs 
       ((Straight.pass (x := UScalar.cast .Usize (j : Std.U32)) rfl _).trans ((Straight.pass (fetch j2) _).trans ?_)))))
     simp only [bind_ok,e1,e2,d1,d2,lift,bald_layout_records.NoteSegment.new]
 
-/-- `before` are the sections when they are grouped, and `after` when they have addresses. -/
-theorem inside {before after : List Out.Section} {a : BaldStage.Addresses} {start : Nat} (L : Laid before after a start)
-    (p : Placed outsecs order before) {outsecs'} (p' : Placed outsecs' order after) (anchors : Slice Std.I64)
+/-- A PT_NOTE segment has the notes `first` to `last`, and one LOAD has all of it at the same distance in the file. -/
+structure Gathers (a : BaldStage.Addresses) (after : List Out.Section) (first last : Nat) (s : bald_layout_records.NoteSegment) : Prop where
+  finish : s.offset.val + s.size.val ≤ a.finish
+  load : ∃ h ∈ a.loads, h.segment.vaddr ≤ s.address.val ∧ s.address.val + s.size.val ≤ h.segment.vaddr + h.segment.filesz ∧
+    s.offset.val = h.segment.offset + (s.address.val - h.segment.vaddr)
+  each : ∀ k o, first ≤ k → k ≤ last → after[k]? = some o → s.address.val ≤ o.addr.val ∧ o.addr.val + o.size.val ≤ s.address.val + s.size.val
+
+/-- `before` are the sections when they are grouped, and `after` when they have addresses. Each loaded note is in a group.
+The sections in `outsecs'` can differ if they have no memory. -/
+theorem gathered {before after : List Out.Section} {a : BaldStage.Addresses} {start : Nat} (L : Laid before after a start)
+    (p : Placed outsecs order before) {outsecs'} (p' : ∀ (k : Nat) o, after[k]? = some o → Lives o → At outsecs' order k (noted o)) (anchors : Slice Std.I64)
     (starts : Slice (String × Std.U64)) (none_ : starts.val = []) :
-    ∃ v, note_groups outsecs order (none,anchors) starts = ok v ∧ ∀ g ∈ v.val, ∃ s, note_segment outsecs' order g = ok s ∧
-      s.offset.val + s.size.val ≤ a.finish := by
+    ∃ v, note_groups outsecs order (none,anchors) starts = ok v ∧ (∀ g ∈ v.val, ∃ s, note_segment outsecs' order g = ok s ∧
+      Gathers a after g.1.val g.2.1.val s) ∧ ∀ (k : Nat) o, before[k]? = some o → o.flags.val.testBit 1 → o.sh_type.val = 7 → 0 < o.size.val →
+        ∃ g ∈ v.val, g.1.val ≤ k ∧ k ≤ g.2.1.val := by
   obtain ⟨v,run,G⟩ := grouped outsecs order p.valid anchors starts none_
-  refine ⟨v,run,fun g mem => ?_⟩
+  refine ⟨v,run,fun g mem => ?_,fun k o f al ty sz => ?_⟩
+  rotate_left
+  · obtain ⟨g,m,lo,hi⟩ := G.every k (noted o) (by
+      have e := congrArg List.length p
+      rw [List.length_map,List.length_map] at e
+      rw [e]; exact (List.getElem?_eq_some_iff.mp f).1) (p.at.mpr ⟨o,f,rfl⟩) ⟨UScalar.eq_of_val_eq ty,by
+        have : (o.flags &&& 2#u64 != 0#u64) = true := by rw [SectionStep.flag o.flags 2#u64 1 rfl]; exact al
+        exact bne_iff_ne.mp this,fun z => by have : o.size.val = 0 := congrArg UScalar.val z; omega⟩
+    exact ⟨g,m,lo,hi⟩
   obtain ⟨R,-⟩ := G.runs g mem
   -- A note and what placement makes of it.
   have one {k : Nat} (lo : g.1.val ≤ k) (hi : k ≤ g.2.1.val) : ∃ o o', before[k]? = some o ∧ after[k]? = some o' ∧
@@ -95,7 +112,7 @@ theorem inside {before after : List Out.Section} {a : BaldStage.Addresses} {star
       rwa [SectionStep.flag o.flags 2#u64 1 rfl] at this
   obtain ⟨o,x,h,hx,-,fx,tx,sx,ax⟩ := one (Nat.le_refl _) R.range
   obtain ⟨o₂,y,h₂,hy,-,fy,ty,sy,ay⟩ := one R.range (Nat.le_refl _)
-  obtain ⟨load,-,cx,cy⟩ := L.runs _ _ x y R.range hx hy sx sy fun k lo hi => by
+  obtain ⟨load,there,cx,cy⟩ := L.runs _ _ x y R.range hx hy sx sy fun k lo hi => by
     obtain ⟨q,z,e,e',-,fz,tz,-,az⟩ := one lo hi
     refine ⟨z,e',az,by omega,?_⟩
     rw [fz,fx]
@@ -108,17 +125,48 @@ theorem inside {before after : List Out.Section} {a : BaldStage.Addresses} {star
       obtain ⟨j,rfl⟩ := List.getElem?_eq_some_iff.mp hy
       have := List.pairwise_iff_getElem.mp L.apart _ _ i j (Nat.lt_of_le_of_ne R.range e) ay (by omega) (by omega)
       omega
-  obtain ⟨s,made,o1,-,o3⟩ := spans (outsecs := outsecs') (order := order) (first := g.1) (last := g.2.1) (align := g.2.2)
-    (p'.at.mpr ⟨x,hx,rfl⟩) (p'.at.mpr ⟨y,hy,rfl⟩) ahead (by show y.addr.val + y.size.val < _; omega)
+  obtain ⟨s,made,o1,o2,o3⟩ := spans (outsecs := outsecs') (order := order) (first := g.1) (last := g.2.1) (align := g.2.2)
+    (p' _ x hx ⟨ax,fun h => by omega,sx⟩) (p' _ y hy ⟨ay,fun h => by omega,sy⟩) ahead (by show y.addr.val + y.size.val < _; omega)
+  have o1 : s.offset = x.offset := o1
+  have o2 : s.address = x.addr := o2
+  have o3 : s.size.val = y.addr.val + y.size.val - x.addr.val := o3
   refine ⟨s,made,?_⟩
   have low := cx.start
   have low' := cy.start
   have fit := (cx.stored (by omega)).2
   have fit' := (cy.stored (by omega)).2
   have last := (L.files y (List.mem_of_getElem? hy) ay (by omega) sy).2
-  rw [o1,o3]
-  show x.offset.val + (y.addr.val + y.size.val - x.addr.val) ≤ _
-  omega
+  have fit₁ := (cy.stored (by omega)).1
+  refine ⟨by rw [o1,o3]; omega,⟨load,there,by rw [o2]; exact low,by rw [o2,o3]; omega,by rw [o1,o2]; exact fit⟩,fun k z lo hi f => ?_⟩
+  -- The sections come in the order of their addresses.
+  have next {i j : Nat} {u w : Out.Section} (le : i ≤ j) (hu : after[i]? = some u) (hw : after[j]? = some w) (au : w.flags.val.testBit 1)
+      (tu : u.sh_type.val = 7) (tw : w.sh_type.val = 7) : i = j ∨ u.addr.val + u.size.val ≤ w.addr.val := by
+    by_cases e : i = j
+    · exact .inl e
+    right
+    obtain ⟨i',rfl⟩ := List.getElem?_eq_some_iff.mp hu
+    obtain ⟨j',rfl⟩ := List.getElem?_eq_some_iff.mp hw
+    exact List.pairwise_iff_getElem.mp L.apart _ _ i' j' (Nat.lt_of_le_of_ne le e) au (by omega) (by omega)
+  obtain ⟨-,z',-,e',-,-,tz,-,az⟩ := one lo hi
+  obtain rfl := Option.some.inj (f.symm.trans e')
+  rw [o2,o3]
+  constructor
+  · rcases next lo hx f az tx tz with e|e
+    · subst e; obtain rfl := Option.some.inj (hx.symm.trans f); exact Nat.le_refl _
+    · omega
+  · rcases next hi f hy ay tz ty with e|e
+    · subst e; obtain rfl := Option.some.inj (hy.symm.trans f); omega
+    · omega
 
+/-- A PT_NOTE segment ends inside the loaded part of the file. -/
+theorem inside {before after : List Out.Section} {a : BaldStage.Addresses} {start : Nat} (L : Laid before after a start)
+    (p : Placed outsecs order before) {outsecs'} (p' : Placed outsecs' order after) (anchors : Slice Std.I64)
+    (starts : Slice (String × Std.U64)) (none_ : starts.val = []) :
+    ∃ v, note_groups outsecs order (none,anchors) starts = ok v ∧ ∀ g ∈ v.val, ∃ s, note_segment outsecs' order g = ok s ∧
+      s.offset.val + s.size.val ≤ a.finish := by
+  obtain ⟨v,run,each,-⟩ := gathered L p (fun k o f _ => p'.at.mpr ⟨o,f,rfl⟩) anchors starts none_
+  exact ⟨v,run,fun g mem => (each g mem).imp fun s h => ⟨h.1,h.2.finish⟩⟩
+
+#print axioms gathered
 #print axioms inside
 end NoteStage

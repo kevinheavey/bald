@@ -2,7 +2,7 @@ use bald_address_domains::FileOffset;
 use bald_address_domains::Lma;
 use bald_elf_types::{SHF_ALLOC, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_segments::validate_tls_adjacent;
+use bald_layout_segments::validate_tls_adjacent_in;
 
 fn section(i: usize, kind: usize, geometry: usize, len: usize) -> OutputSection {
     OutputSection {
@@ -42,7 +42,7 @@ fn only_placed_sections_can_separate_tls() {
     let check = |kinds: &[usize]| {
         let sections: Vec<_> = kinds.iter().enumerate().map(|(i, &kind)| section(i, kind, 0, kinds.len())).collect();
         let order: Vec<_> = (0..sections.len()).map(OutputSectionId::from_usize_unchecked).collect();
-        validate_tls_adjacent(&sections, &order).map_err(|e| format!("{e:#}"))
+        validate_tls_adjacent_in(&sections, &order, false, None).map_err(|e| format!("{e:#}"))
     };
     assert_eq!(check(&[]), Ok(()));
     assert_eq!(check(&[0, 1, 1, 0]), Ok(()));
@@ -65,9 +65,9 @@ fn logical_intruder_precedes_an_earlier_memory_gap() {
     sections[2].addr = 0x1080;
     sections[3].flags &= !SHF_TLS;
     let mut order: Vec<_> = (0..5).map(OutputSectionId::from_usize_unchecked).collect();
-    let message = validate_tls_adjacent(&sections, &order).unwrap_err().to_string();
+    let message = validate_tls_adjacent_in(&sections, &order, false, None).unwrap_err().to_string();
     assert_eq!(message, "TLS sections are not adjacent: non-TLS section .s3 lies between them");
     order.pop();
-    let message = validate_tls_adjacent(&sections, &order).unwrap_err().to_string();
+    let message = validate_tls_adjacent_in(&sections, &order, false, None).unwrap_err().to_string();
     assert_eq!(message, "TLS sections are not adjacent: non-TLS section .s0 lies between .s1 and .s2 in memory");
 }

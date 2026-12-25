@@ -8238,6 +8238,7 @@ dependencies = [
  "bald-layout-assign-symtab-extras",
  "bald-layout-assign-values",
  "bald-layout-bin-types",
+ "bald-layout-builtin-segments",
  "bald-layout-control",
  "bald-layout-debug-unwrap",
  "bald-layout-dyn",
@@ -9775,7 +9776,6 @@ dependencies = [
 name = "bald-layout-dyn-init"
 version = "20.0.0"
 dependencies = [
- "bald-elf-abi",
  "bald-elf-types",
  "bald-got-key",
  "bald-got-types",

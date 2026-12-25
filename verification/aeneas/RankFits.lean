@@ -171,7 +171,8 @@ structure Plain (now : Bool) (s : Step.Section) : Prop where
   plts : s.flags.val.testBit 0 = true → bytes s.name ∈ RelroNames.plts → now = true ∧ s.flags.val.testBit 2 = false
   /-- Lazy binding writes to `.got.plt` only. -/
   slots : bald_layout_builtin_step.bald_output_section_bits.HostedInputs.lazy_binding_slots s.inputs = ok true → bytes s.name ∈ RelroNames.got
-  parts : bytes s.name ∉ [str ".plt.got",str ".plt.sec"]
+  /-- Parts of `.plt` are code. -/
+  parts : bytes s.name ∈ [str ".plt.got",str ".plt.sec"] → s.flags.val.testBit 1 = true ∧ s.flags.val.testBit 0 = false ∧ s.flags.val.testBit 2 = true ∧ s.sh_type.val ≠ 8
 
 /-- The rank that the name, the flags and the type give a section. Only `-Ttext`, `-Tldata-segment` and sections with a start address
 get others. -/
@@ -334,7 +335,7 @@ theorem fits
       have := (main (write.mp w)).2.2.2.2 (by rw [← zero]; exact own) (by
         unfold LoadPlace.Guarded at no; rw [on] at no; simpa using no)
       rw [place h]; omega
-  · exact no_parts s.name o.parts
+  · exact no_parts s.name fun m => by have := (o.parts m).2.1; rw [write.mp w] at this; cases this
   · have q : RelroNames.tables.contains (bytes s.name) = false := (main (write.mp w)).2.1 h
     show bald_layout_default_names.foreign_table s.name 62#u16 = ok false
     have a : bytes s.name ≠ [46,116,111,99] := fun e => by rw [e] at q; revert q; decide

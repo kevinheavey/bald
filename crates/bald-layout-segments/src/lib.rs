@@ -3,19 +3,11 @@ use anyhow::Result;
 use bald_address_domains::{FileOffset, Lma};
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_elf_types::{Arch, PF_R, PF_W, PF_X, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS};
+use bald_layout_builtin_segments::empty_rodata_start_ignored;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Segment, TCB_SIZE_AARCH64};
 use bald_layout_types::TlsInfo;
 use rustc_hash::FxHashMap;
-/// Share the GNU empty-readonly no-op rule with reserved-symbol preparation.
-#[cold]
-pub fn empty_rodata_start_ignored(
-    outsecs: &[OutputSection],
-    order: &[OutputSectionId],
-    policy: (Arch, bald_args_elf::Magic, bool),
-) -> bool {
-    bald_layout_builtin_segments::empty_rodata_start_ignored(outsecs, order, policy)
-}
 /// What a driver lets share one LOAD.
 #[derive(Clone, Copy)]
 struct Grouping {
@@ -71,6 +63,135 @@ fn default_segments(outsecs: &[OutputSection], order: &[OutputSectionId], rules:
     segments
 }
 
+/// The LOADs when an option or an INSERT script places a section, without pages, and in LLD mode.
+fn placed_segments(
+    (outsecs, order): (&[OutputSection], &[OutputSectionId]),
+    (magic, arch, headerless, execute_only): (bald_args_elf::Magic, Arch, bool, bool),
+    page: u64,
+    (section_start, base): (&[(String, u64)], u64),
+    rules: Grouping,
+    gnu_insert: Option<&bald_script_sections::Sections>,
+) -> Vec<Segment> {
+    let Grouping { lld, scriptless, xosegment, .. } = rules;
+    // Without page alignment, sections of different permissions share pages, so one LOAD with their
+    // union holds them all, as GNU ld does. LLD gave each its own LOAD, and mapping a later one took
+    // execute permission from code on the shared page (LLD #248603).
+    let one_segment = magic == bald_args_elf::Magic::OMagic || magic == bald_args_elf::Magic::NMagic;
+    let inherited = if !lld && scriptless && !section_start.is_empty() {
+        bald_layout_builtin_segments::empty_starts(section_start, outsecs, order)
+    } else {
+        Vec::new()
+    };
+    let text_at_base = !lld
+        && scriptless
+        && !headerless
+        && magic == bald_args_elf::Magic::Normal
+        && section_start.iter().any(|(name, at)| name == ".text" && *at == base);
+    let mut segments = Vec::new();
+    let mut after_orphan = false;
+    // LLD groups its synthetic AArch64 PLT with readable code even though the PLT itself is PURECODE.
+    let readable_plt = lld
+        && arch.is_aarch64()
+        && !execute_only
+        && order.iter().any(|&i| outsecs[i].size != 0 && outsecs[i].perm_for(true) == (PF_R | PF_X));
+    let mut segment_perm = PF_R;
+    for (pos, &i) in order.iter().enumerate() {
+        // Non-alloc sections (a strict suffix, by rank) join no segment.
+        if outsecs[i].flags & SHF_ALLOC == 0
+            || !lld && magic == bald_args_elf::Magic::NMagic && outsecs[i].size == 0
+            || !lld
+                && scriptless
+                && outsecs[i].size == 0
+                && section_start.iter().any(|(name, _)| name.as_bytes() == outsecs[i].name.as_ref())
+        {
+            continue;
+        }
+        // Without a read-only segment, read-only sections share code's LOAD; one that merges with no code stays R (GNU ld, lld).
+        let mut perm = outsecs[i].perm_for(lld);
+        if readable_plt && perm == PF_X && matches!(outsecs[i].name.as_ref(), b".plt" | b".iplt") {
+            perm |= PF_R;
+        }
+        if lld && !xosegment && perm == PF_X {
+            perm |= PF_R;
+        }
+        if magic == bald_args_elf::Magic::OMagic && perm & PF_X != 0 {
+            perm |= PF_W;
+        }
+        let grouping_perm = gnu_insert.filter(|_| outsecs[i].script_index().is_some()).map_or(perm, |script| {
+            let (rank, after) = bald_layout_insert_contract::output_position(script, &outsecs[i], outsecs, arch);
+            if bald_layout_insert_contract::empty_load_permissions(script, &outsecs[i]) {
+                perm = 0;
+            }
+            bald_layout_insert_contract::insert_perm(rank, after).bits()
+        });
+        // A section placed by hand starts its own LOAD segment even when its permissions match the previous one.
+        let name = &outsecs[i].name;
+        let placed = section_start.iter().any(|(n, _)| n.as_bytes() == name.as_ref())
+            || inherited.iter().any(|&(position, _)| position == pos);
+        let coalesce_text = text_at_base
+            && name.as_ref() == b".text"
+            && bald_layout_user_placement::coalesce_text_prefix(&mut segments, outsecs, order, section_start);
+        let resumes = std::mem::replace(
+            &mut after_orphan,
+            !lld && bald_layout_builtin_segments::orphan_placement(name, section_start),
+        );
+        if one_segment {
+            let after_bss = gnu_insert.is_some()
+                && !bald_layout_insert_contract::empty_marker(gnu_insert, &outsecs[i])
+                && !outsecs[i].is_nobits()
+                && segments.last().is_some_and(|segment| {
+                    let previous = &outsecs[order[segment.last]];
+                    previous.is_nobits() && previous.flags & SHF_TLS == 0
+                });
+            match segments.last_mut() {
+                Some(seg) if !after_bss && (!placed || lld && scriptless) && !resumes => {
+                    seg.last = pos;
+                    seg.flags |= perm;
+                }
+                _ => segments.push(empty_segment(perm, pos)),
+            }
+            continue;
+        }
+        // File contents after a NOBITS section start a LOAD of their own, as in lld: the segment's file image cannot skip the
+        // zero-filled tail (`.ldata` after `.bss`).
+        let after_bss = segments.last().is_some_and(|seg| {
+            let prev = &outsecs[order[seg.last].index()];
+            prev.is_nobits()
+                && !bald_layout_insert_contract::empty_marker(gnu_insert, &outsecs[i])
+                && prev.flags & SHF_TLS == 0
+                && !outsecs[i].is_nobits()
+                && !(gnu_insert.is_some()
+                    && (outsecs[i].script_index().is_some() || prev.script_index().is_some())
+                    && (prev.addr + prev.size.saturating_sub(1)) / page.max(1) == outsecs[i].addr / page.max(1)
+                    && gnu_insert.is_some_and(|script| {
+                        let rank = |s: &OutputSection| {
+                            bald_layout_insert_contract::output_position(script, s, outsecs, arch).0
+                        };
+                        !(rank(prev) < bald_layout_insert_contract::DATA_START_ORDER
+                            && rank(&outsecs[i]) >= bald_layout_insert_contract::DATA_START_ORDER)
+                    }))
+        });
+        match segments.last_mut() {
+            Some(seg)
+                if (coalesce_text
+                    || shares_load(rules, seg.flags, segment_perm, &outsecs[i], (perm, grouping_perm)))
+                    && (!placed || lld && scriptless || coalesce_text)
+                    && !resumes
+                    && !after_bss =>
+            {
+                seg.last = pos;
+                seg.flags |= perm;
+                segment_perm = grouping_perm;
+            }
+            _ => {
+                segments.push(empty_segment(perm, pos));
+                segment_perm = grouping_perm;
+            }
+        }
+    }
+    segments
+}
+
 #[expect(clippy::too_many_arguments, reason = "segment construction keeps independent layout policies explicit")]
 pub fn build_load_segments(
     diagnostics: &bald_args_diagnostics::Diagnostics,
@@ -89,132 +210,19 @@ pub fn build_load_segments(
         && empty_rodata_start_ignored(outsecs, order, (arch, magic, headerless)))
     .then(|| section_start.iter().filter(|(name, _)| name != ".rodata").cloned().collect::<Vec<_>>());
     let section_start = filtered_starts.as_deref().unwrap_or(section_start);
-    // LLD always honors an input's execute-only guarantee. Its legacy
-    // --[no-]xosegment spelling does not change PURECODE permissions.
+    // LLD always honors an input's execute-only guarantee: --[no-]xosegment does not change PURECODE.
     let xosegment = xosegment || lld;
-    // Without page alignment, sections of different permissions share
-    // pages, so one LOAD with their union holds them all, as GNU ld does.
-    // LLD gave each its own LOAD, and mapping a later one took execute
-    // permission from code on the shared page (LLD #248603).
-    let one_segment = magic == bald_args_elf::Magic::OMagic || magic == bald_args_elf::Magic::NMagic;
-    let inherited = if !lld && scriptless && !section_start.is_empty() {
-        bald_layout_builtin_segments::empty_starts(section_start, outsecs, order)
-    } else {
-        Vec::new()
-    };
-    let text_at_base = !lld
-        && scriptless
-        && !headerless
-        && magic == bald_args_elf::Magic::Normal
-        && section_start.iter().any(|(name, at)| name == ".text" && *at == base);
     let rules = Grouping { lld, scriptless, rosegment, xosegment, inserted: gnu_insert.is_some() };
     let default =
         !scripted && !lld && magic == bald_args_elf::Magic::Normal && gnu_insert.is_none() && section_start.is_empty();
-    let mut segments = if default { default_segments(outsecs, order, rules) } else { Vec::new() };
-    let mut after_orphan = false;
-    if !scripted && !default {
-        // LLD groups its synthetic AArch64 PLT with readable code even
-        // though the PLT itself carries the PURECODE section flag.
-        let readable_plt = lld
-            && arch.is_aarch64()
-            && !execute_only
-            && order.iter().any(|&i| outsecs[i].size != 0 && outsecs[i].perm_for(true) == (PF_R | PF_X));
-        let mut segment_perm = PF_R;
-        for (pos, &i) in order.iter().enumerate() {
-            // Non-alloc sections (a strict suffix, by rank) join no segment.
-            if outsecs[i].flags & SHF_ALLOC == 0
-                || !lld && magic == bald_args_elf::Magic::NMagic && outsecs[i].size == 0
-                || !lld
-                    && scriptless
-                    && outsecs[i].size == 0
-                    && section_start.iter().any(|(name, _)| name.as_bytes() == outsecs[i].name.as_ref())
-            {
-                continue;
-            }
-            // Without a read-only segment, read-only sections share code's LOAD; one that merges with no code stays R (GNU ld, lld).
-            let mut perm = outsecs[i].perm_for(lld);
-            if readable_plt && perm == PF_X && matches!(outsecs[i].name.as_ref(), b".plt" | b".iplt") {
-                perm |= PF_R;
-            }
-            if lld && !xosegment && perm == PF_X {
-                perm |= PF_R;
-            }
-            if magic == bald_args_elf::Magic::OMagic && perm & PF_X != 0 {
-                perm |= PF_W;
-            }
-            let grouping_perm = gnu_insert.filter(|_| outsecs[i].script_index().is_some()).map_or(perm, |script| {
-                let (rank, after) = bald_layout_insert_contract::output_position(script, &outsecs[i], outsecs, arch);
-                if bald_layout_insert_contract::empty_load_permissions(script, &outsecs[i]) {
-                    perm = 0;
-                }
-                bald_layout_insert_contract::insert_perm(rank, after).bits()
-            });
-            // A section placed by hand starts its own LOAD segment even when its permissions match the previous one.
-            let name = &outsecs[i].name;
-            let placed = section_start.iter().any(|(n, _)| n.as_bytes() == name.as_ref())
-                || inherited.iter().any(|&(position, _)| position == pos);
-            let coalesce_text = text_at_base
-                && name.as_ref() == b".text"
-                && bald_layout_user_placement::coalesce_text_prefix(&mut segments, outsecs, order, section_start);
-            let resumes = std::mem::replace(
-                &mut after_orphan,
-                !lld && bald_layout_builtin_segments::orphan_placement(name, section_start),
-            );
-            if one_segment {
-                let after_bss = gnu_insert.is_some()
-                    && !bald_layout_insert_contract::empty_marker(gnu_insert, &outsecs[i])
-                    && !outsecs[i].is_nobits()
-                    && segments.last().is_some_and(|segment| {
-                        let previous = &outsecs[order[segment.last]];
-                        previous.is_nobits() && previous.flags & SHF_TLS == 0
-                    });
-                match segments.last_mut() {
-                    Some(seg) if !after_bss && (!placed || lld && scriptless) && !resumes => {
-                        seg.last = pos;
-                        seg.flags |= perm;
-                    }
-                    _ => segments.push(empty_segment(perm, pos)),
-                }
-                continue;
-            }
-            // File contents after a NOBITS section start a LOAD of their own, as in lld: the segment's file image cannot skip the
-            // zero-filled tail (`.ldata` after `.bss`).
-            let after_bss = segments.last().is_some_and(|seg| {
-                let prev = &outsecs[order[seg.last].index()];
-                prev.is_nobits()
-                    && !bald_layout_insert_contract::empty_marker(gnu_insert, &outsecs[i])
-                    && prev.flags & SHF_TLS == 0
-                    && !outsecs[i].is_nobits()
-                    && !(gnu_insert.is_some()
-                        && (outsecs[i].script_index().is_some() || prev.script_index().is_some())
-                        && (prev.addr + prev.size.saturating_sub(1)) / page.max(1) == outsecs[i].addr / page.max(1)
-                        && gnu_insert.is_some_and(|script| {
-                            let rank = |s: &OutputSection| {
-                                bald_layout_insert_contract::output_position(script, s, outsecs, arch).0
-                            };
-                            !(rank(prev) < bald_layout_insert_contract::DATA_START_ORDER
-                                && rank(&outsecs[i]) >= bald_layout_insert_contract::DATA_START_ORDER)
-                        }))
-            });
-            match segments.last_mut() {
-                Some(seg)
-                    if (coalesce_text
-                        || shares_load(rules, seg.flags, segment_perm, &outsecs[i], (perm, grouping_perm)))
-                        && (!placed || lld && scriptless || coalesce_text)
-                        && !resumes
-                        && !after_bss =>
-                {
-                    seg.last = pos;
-                    seg.flags |= perm;
-                    segment_perm = grouping_perm;
-                }
-                _ => {
-                    segments.push(empty_segment(perm, pos));
-                    segment_perm = grouping_perm;
-                }
-            }
-        }
-    }
+    let mut segments = if default {
+        default_segments(outsecs, order, rules)
+    } else if scripted {
+        Vec::new()
+    } else {
+        let options = (magic, arch, headerless, execute_only);
+        placed_segments((outsecs, order), options, page, (section_start, base), rules, gnu_insert)
+    };
     bald_layout_user_placement::withhold_execution(&mut segments, (outsecs, order), (scripted, lld, magic));
     // The first LOAD carries the readable ELF and program headers. Any later
     // executable LOAD can be made execute-only.
@@ -720,13 +728,8 @@ fn next_overlap(outsecs: &[OutputSection], placed: &[OutputSectionId], from: usi
     None
 }
 
-/// The thread-local sections must be one run in the image — the PT_TLS
-/// template — with nothing else between them, or ld's "TLS sections are not
-/// adjacent". Only a script can arrange otherwise.
-pub fn validate_tls_adjacent(outsecs: &[OutputSection], order: &[OutputSectionId]) -> Result<()> {
-    validate_tls_adjacent_in(outsecs, order, false, None)
-}
-
+/// The thread-local sections must be one run in the image — the PT_TLS template — with nothing else
+/// between them, or ld's "TLS sections are not adjacent". Only a script can arrange otherwise.
 /// Script order owns TBSS overlap; the default GNU map also checks moved sections.
 pub fn validate_tls_adjacent_in(
     outsecs: &[OutputSection],

@@ -67,4 +67,9 @@ def ExecuteOnly : Option (List Nat) :=
   (value (execute_only (loads [load 0#usize 0#usize 5#u32 0#u64 32#u64,load 0#usize 0#usize 5#u32 0#u64 64#u64]) 64#u64)).map
     fun v => v.val.map (·.flags.val)
 
+/-- The permissions of a LOAD whose code is empty. -/
+def LoadEmptyCode : Option (List Nat) :=
+  (value (bald_layout_user_placement.withhold_execution (loads [load 0#usize 0#usize 5#u32 0#u64 0#u64]) (outputs [{ text with size := 0#u64 }],order [0#u32]) (false,false,.Normal))).map
+    fun v => v.val.map (·.flags.val)
+
 end SectionLoadCases
