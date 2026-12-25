@@ -71,6 +71,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
         s if s.starts_with("-dynamic-linker=") => {
             layout.dynamic_linker = s["-dynamic-linker=".len()..].to_string();
             layout.dynamic_linker_given = true;
+            layout.dynamic_linker_long = true;
         }
         s if state.common.gold_or_mold && s.starts_with("-output=") => {
             state.common.args.output = state.input.native_argv.output(&s[8..]).map_err(anyhow::Error::msg)?;

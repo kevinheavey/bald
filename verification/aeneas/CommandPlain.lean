@@ -345,7 +345,7 @@ def finished (o : LinkFinish.Options) : LinkFinish.Options := {o with emitRelocs
 
 /-- Whether no shared library can join, because -static came first. -/
 def fixed (s : State) : Bool :=
-  s.leading && s.dynamicLinker && s.job.loading.interpreter.isNone && s.job.kind != .shared &&
+  s.leading && s.dynamicLinker && !s.lifted && s.job.kind != .shared &&
     s.job.options.flavor != some .lld
 
 /-- Whether the rules of -shared stay, although the output is of another kind. -/
