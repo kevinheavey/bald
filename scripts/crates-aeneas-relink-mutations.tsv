@@ -176,8 +176,9 @@ KindRelro	elf-replace-own	src/lib.rs	&[RELOCATED, PATCHED]	&[DATA, PATCHED]	[som
 PlaceBoth	elf-replace-own	src/lib.rs	section.flags & (SHF_EXECINSTR | SHF_MERGE) != 0	section.flags & SHF_MERGE != 0	none	some false	PlaceKinds	placeable_known
 KeptWhole	elf-replace-plan	src/lib.rs	reused.push((base, section.size));	reused.push((base, section.align));	some 8	some 4	ObjectPlaces	place_all_known
 NewConstant	elf-replace-plan	src/lib.rs	} else if !written {	} else if written {	some 2	some 3	ObjectPlaces	of_exact
-StaleRow	elf-replace-symtab-rows	src/lib.rs	if touched || self.frames.get	if touched && self.frames.get	some (some 7)	some (some 1)	RowsThatStay	keep_exact
+StaleRow	elf-replace-symtab-rows	src/lib.rs	if touched || self.frames.get	if touched && self.frames.get	some (some 7)	some (some 9)	RowsThatStay	keep_exact
 ForgottenRow	elf-replace-symtab-rows	src/lib.rs	self.globals.contains(name)	false	some none	some (some 7)	RowsThatStay	keep_exact
+RenumberedRow	elf-replace-symtab-rows	src/lib.rs	shndx: (self.number)(symbol.shndx)	shndx: symbol.shndx	some (some 9)	some (some 65521)	RowsThatStay	keep_exact
 GoneRow	elf-replace-rela	src/lib.rs	!gone(record)	true || !gone(record)	some [(2, 7)]	some [(1, 5), (2, 7)]	RelaWhole	whole_exact
 RelinkApart	elf-replace-churn	src/lib.rs	        apart &= seen.insert(item);	        apart = seen.insert(item);	some false	some true	RelinkOrder	reordered_known
 RelinkHanded	fast-relink-cache	src/retry.rs	    if files.is_empty() {	    if files.len() < 2 {	some true	some false	RelinkCalls	relink_known
