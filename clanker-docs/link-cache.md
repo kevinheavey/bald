@@ -179,8 +179,9 @@ patch records is compared with the record of a full link of the same inputs. It 
 
 - `step_fresh` and `table_fresh`: both hashes of each section with a part, of each table of relocations, and of the symbol table and unwind section if they changed, are written or were right;
 - `skipped_same`: a section that is left alone has the recorded size, and its hash or window hash, whichever its check compares, is the recorded one;
-- `size_current` and `symbols_current`: each section that is resized in the output and each symbol of another size gets its new size, and the plan has no other size writes;
-- `records_current`: a resized section's new relocation records go where the old ones are, and take as many bytes.
+- `size_current` and `symbols_current`: each section that is resized in the output and each symbol of another size gets its new size;
+- `records_current`: a resized section's new relocation records go where the old ones are, and take as many bytes;
+- `no_others`, `no_other_sizes` and `no_other_records`: a plan writes no other hashes, sizes and relocation records.
 
 Not proved yet: that the bytes written by `write_patch_fields` read back as these values.
 
