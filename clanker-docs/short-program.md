@@ -40,7 +40,7 @@ files, the kernel accepts the program, no name has two ordinary definitions, and
 
 The files of a command are selected like this:
 
-- The words are read from left to right. An object always takes part. `-lx` is `libx.a` in the first directory of a `-L` before it that has
+- After the name of the linker, the words are read from left to right. An object always takes part. `-lx` is `libx.a` in the first directory of a `-L` before it that has
   it. A small linker script names other files. An option that the description doesn't list has no meaning, so no file is correct for it.
 - An archive is searched where it stands: its members are looked at in order, again and again, until none is loaded any more. The archives
   of a group are searched in turn until none of them gives anything.
@@ -49,13 +49,14 @@ The files of a command are selected like this:
 - `--defsym` defines a name before all files. In front of the first file, the name that it stands for counts as needed, too. With `--wrap f`, files that only refer to `f` mean `__wrap_f`, and `__real_f` means `f`.
   If `f` is an indirect function, `--defsym g=f` makes `g` one too, and both names have the same address.
 
-That is GNU ld's way. With `--flavor ld.lld` in front, as for Bald, LLD's holds:
+That is GNU ld's way. LLD's is this:
 
 - The members of an archive are remembered where it stands, and of several with one name only the first counts. A file that needs a name loads
   the member at once, also from an archive before it, and then the members that this one needs, one after the other. Groups make no difference.
 - The names of `-u` count from the start. Those of the entry point and of `--defsym` load members after all files.
 
-Without `--flavor`, the description takes GNU ld's rules, like the Lean linker. Bald itself takes LLD's, unless it runs as `ld.bfd`. So the words for a program of plain `bald` need `--flavor ld.lld`.
+A command starts with the name of its linker, which says whose rules hold: GNU ld's for `ld.bfd`, and LLD's for `ld.lld` and `bald`, as in Bald. `--flavor ld.bfd` and `--flavor ld.lld`
+change that. A plain `ld` can be GNU ld or Bald, so without `--flavor` no file is correct for it.
 
 ### Names of the linker
 
@@ -93,7 +94,7 @@ for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ```
 scripts/check-linked-program.py --driver gcc -static main.o -o prog    # as for the compiler driver
-scripts/check-linked-program.py -static crt1.o main.o ... -o prog      # the words of the linker itself
+scripts/check-linked-program.py ld.bfd -static crt1.o main.o ... -o prog   # the command of the linker itself
 ```
 
 | Answer | Exit status | What it means |
@@ -193,10 +194,10 @@ The first five apply to every output, the others to programs without a loader. T
 | `joined` | If a linker can join a constant with written sections, the name of one of these starts alike. | Linkers join sections by the start of their names, and so does the short rule. |
 | `startup` | A program at a fixed address has a list of resolvers for its startup code, which can be empty, with nothing else in it. | Linkers put only resolvers there. |
 | `moves` | A static PIE has a dynamic section, only relative relocations and resolvers, in words that it can write, and no alignment above 2<sup>21</sup>. If code finds an empty list of resolvers at zero, its ends have no other address. Code that counts from the GOT asks for its address. | Nothing else can be resolved without a loader, and the kernel picks addresses in such steps. |
-| `addresses` | The file has no address above 2<sup>46</sup>, and at a fixed address none below 2<sup>16</sup>. | Linkers start at 2<sup>22</sup> or 2<sup>21</sup>, and the kernel refuses very low ones. |
+| `addresses` | The file has no address above 2<sup>46</sup>, and at a fixed address none below 2<sup>16</sup>. A static PIE has no list for startup code, so `__rela_iplt_start` and `__rela_iplt_end` have no address there. | Linkers start at 2<sup>22</sup> or 2<sup>21</sup>, and the kernel refuses very low ones. |
 | `libraries` | No shared library is in the link. | A program without a loader can't use one. |
 | `entry` | The program starts at a symbol in a section of the inputs. | It is `_start` of the C library. |
-| `references` | The kind of a relocation fits its symbol, a name that nothing defines is weak, and what a reference leads to is in the file. | Compilers choose them so, and linkers report names without a definition. No section or offset comes near 2<sup>62</sup>. |
+| `references` | The kind of a relocation fits its symbol, a name that nothing defines is weak, and what a reference leads to is in the file. In a static PIE, only loads ask for `__rela_iplt_start` and its end. | Compilers choose them so, and linkers report names without a definition. No section or offset comes near 2<sup>62</sup>. |
 | `records` | The same for the unwind records in the file. | They refer to code and tables of the same file. |
 | `replaced code` | Calls and descriptors for thread-local variables are replaced, and offsets in a section all count from one place. | GNU ld, LLD, Bald and the Lean linker always do that in a static program. |
 | `resolvers` | If there are resolvers, some code refers to their list. | The startup code of the C library does. Otherwise nothing would call them. |
