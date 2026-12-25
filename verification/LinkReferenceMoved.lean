@@ -189,79 +189,87 @@ theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b :
     obtain ⟨_,_,_,ok⟩ := step ok
     exact .inr (one (lift ok))
 
+theorem finished_moved {o : LinkFinish.Options} {path hide old s t new} (ran : (o.object path hide old).run s = .ok (new,t)) {f g : FileInfo}
+    (first : readInfoAs 8 1 old = .ok f) (last : readInfoAs 8 1 (new.getD old) = .ok g) : ∃ place symbol, Moved o.wrap old (new.getD old) f g place symbol := by
+  rcases object_moved ran with rfl | ⟨c,rfl,ok⟩
+  · rw [show (none.getD old : ByteArray) = old from rfl,first] at last
+    cases last
+    exact ⟨id,id,.refl first⟩
+  · obtain ⟨place,symbol,moved_,_⟩ := ok.1 _ _ first last
+    exact ⟨place,symbol,moved_⟩
+
+theorem expand_moved {wrap old b x} {f h : FileInfo} (read : readInfoAs 8 1 b = .ok h) (ran : StaticRelocations.expand b h = .ok x) :
+    readInfoAs 8 1 x.1 = .ok x.2 ∧ ((∃ p u, Moved wrap old b f h p u) → ∃ p u, Moved wrap old x.1 f x.2 p u) := by
+  unfold StaticRelocations.expand at ran
+  dsimp only at ran
+  split at ran
+  · cases ran; exact ⟨read,id⟩
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  obtain ⟨_,last,ran⟩ := bind_read ran
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  obtain ⟨_,ok,ran⟩ := bind_read ran
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  cases ran
+  exact ⟨last,fun ⟨_,_,one⟩ => ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩⟩
+
+theorem lower_moved {wrap old b x} {f h : FileInfo} (read : readInfoAs 8 1 b = .ok h) (ran : TlsLower.lower b h = .ok x) :
+    readInfoAs 8 1 x.1 = .ok x.2 ∧ ((∃ p u, Moved wrap old b f h p u) → ∃ p u, Moved wrap old x.1 f x.2 p u) := by
+  unfold TlsLower.lower at ran
+  split at ran
+  · cases ran; exact ⟨read,id⟩
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  split at ran
+  · obtain ⟨_,last,ran⟩ := bind_read ran
+    obtain ⟨_,_,ran⟩ := bind_read ran
+    obtain ⟨_,ok,ran⟩ := bind_read ran
+    cases ran
+    exact ⟨last,fun ⟨_,_,one⟩ => ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩⟩
+  · cases ran
+
+theorem rewrite_moved {wrap old b spelt c} {f h g : FileInfo} (read : readInfoAs 8 1 b = .ok h) (ran : StaticVersion.rewrite spelt b h = .ok c)
+    (last : readInfoAs 8 1 c = .ok g) (one : ∃ p u, Moved wrap old b f h p u) : ∃ p u, Moved wrap old c f g p u := by
+  obtain ⟨p,u,one⟩ := one
+  unfold StaticVersion.rewrite at ran
+  split at ran
+  · cases ran
+    rw [read] at last
+    cases last
+    exact ⟨p,u,one⟩
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  obtain ⟨_,_,ran⟩ := bind_read ran
+  obtain ⟨_,ok,ran⟩ := bind_read ran
+  cases ran
+  exact ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩
+
 theorem prepared_moved {o : LinkFinish.Options} {old new : ByteArray} (steps : Equivalence.Prepared o old new) {f : FileInfo}
     (first : readInfoAs 8 1 old = .ok f) : ∀ {g : FileInfo}, readInfoAs 8 1 new = .ok g → ∃ place symbol, Moved o.wrap old new f g place symbol := by
-  induction steps with
-  | edited ran =>
-    intro g last
-    rcases object_moved ran with rfl | ⟨c,rfl,ok⟩
-    · rw [show (none.getD old : ByteArray) = old from rfl,first] at last
-      cases last
-      exact ⟨id,id,.refl first⟩
-    · obtain ⟨place,symbol,moved_,_⟩ := ok.1 _ _ first last
-      exact ⟨place,symbol,moved_⟩
-  | @expanded b h x _ read ran ih =>
-    intro g last
-    obtain ⟨p,u,one⟩ := ih read
-    unfold StaticRelocations.expand at ran
-    dsimp only at ran
-    split at ran
-    · cases ran
-      rw [read] at last
-      cases last
-      exact ⟨p,u,one⟩
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    obtain ⟨_,ok,ran⟩ := bind_read ran
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    cases ran
-    exact ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩
-  | @relaxed b h x _ read ran ih =>
-    intro g last
-    obtain ⟨p,u,one⟩ := ih read
-    unfold TlsLower.lower at ran
-    split at ran
-    · cases ran
-      rw [read] at last
-      cases last
-      exact ⟨p,u,one⟩
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    split at ran
-    · obtain ⟨_,_,ran⟩ := bind_read ran
-      obtain ⟨_,_,ran⟩ := bind_read ran
-      obtain ⟨_,ok,ran⟩ := bind_read ran
-      cases ran
-      exact ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩
-    · cases ran
-  | @renamed b h spelt c _ read ran ih =>
-    intro g last
-    obtain ⟨p,u,one⟩ := ih read
-    unfold StaticVersion.rewrite at ran
-    split at ran
-    · cases ran
-      rw [read] at last
-      cases last
-      exact ⟨p,u,one⟩
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    obtain ⟨_,_,ran⟩ := bind_read ran
-    obtain ⟨_,ok,ran⟩ := bind_read ran
-    cases ran
-    exact ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩
+  intro g last
+  cases steps with
+  | edited ran => exact finished_moved ran first last
+  | relaxed ran read expanded lowered =>
+    obtain ⟨read₁,one⟩ := expand_moved read expanded
+    obtain ⟨read₂,two⟩ := lower_moved read₁ lowered
+    cases read₂.symm.trans last
+    exact two (one (finished_moved ran first read))
+  | renamed ran read expanded lowered spelt =>
+    obtain ⟨read₁,one⟩ := expand_moved read expanded
+    obtain ⟨read₂,two⟩ := lower_moved read₁ lowered
+    exact rewrite_moved read₂ spelt last (two (one (finished_moved ran first read)))
 
 theorem prepared_reads {o : LinkFinish.Options} {old new : ByteArray} (steps : Equivalence.Prepared o old new) :
     ∀ {g : FileInfo}, readInfoAs 8 1 new = .ok g → ∃ f, readInfoAs 8 1 old = .ok f := by
-  induction steps with
-  | edited ran =>
-    intro g last
+  have finished {path hide s t new} (ran : (o.object path hide old).run s = .ok (new,t)) {g : FileInfo} (last : readInfoAs 8 1 (new.getD old) = .ok g) :
+      ∃ f, readInfoAs 8 1 old = .ok f := by
     rcases object_moved ran with rfl | ⟨c,rfl,ok⟩
     · exact ⟨g,last⟩
     · exact ok.2 g last
-  | expanded _ read _ ih => exact fun _ => ih read
-  | relaxed _ read _ ih => exact fun _ => ih read
-  | renamed _ read _ ih => exact fun _ => ih read
+  intro g last
+  cases steps with
+  | edited ran => exact finished ran last
+  | relaxed ran read => exact finished ran read
+  | renamed ran read => exact finished ran read
 
 /-! ## A test
 
