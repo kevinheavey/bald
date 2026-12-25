@@ -324,7 +324,7 @@ impl State {
             let _ = std::fs::remove_file(beside(cache));
         }
         let (bytes, revision) = self.encoded();
-        std::fs::write(bald_input_cache_io::side_file(cache, ".elf-replace.tmp"), bytes).ok()?;
+        bald_input_cache_io::write_regular(&bald_input_cache_io::side_file(cache, ".elf-replace.tmp"), &bytes).ok()?;
         Some(Saved { revision: Some(revision) })
     }
     /// Publish a required ledger atomically or retain the last complete one.

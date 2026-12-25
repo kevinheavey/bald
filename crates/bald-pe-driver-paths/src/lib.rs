@@ -1,5 +1,6 @@
 mod asan;
 pub mod binary;
+pub mod option_files;
 pub mod overlay;
 pub mod scripts;
 use bald_input_cache_state::CacheRecorder;

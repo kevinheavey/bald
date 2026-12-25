@@ -109,7 +109,7 @@ pub(crate) enum Lexical {
 // backslash-escaped double quote stay inside their scalar.
 fn tbd_delimiters<const RECORDS: bool>(text: &str) -> impl Iterator<Item = usize> + '_ {
     let bytes = text.as_bytes();
-    let carriage_returns = RECORDS && memchr::memchr(b'\r', bytes).is_some();
+    let mut carriage_return = if RECORDS { memchr::memchr(b'\r', bytes) } else { None };
     let mut offset = 0;
     let mut lexical = Lexical::Plain;
     let mut depth = 0usize;
@@ -125,16 +125,16 @@ fn tbd_delimiters<const RECORDS: bool>(text: &str) -> impl Iterator<Item = usize
                 memchr::memchr(b'\'', tail)
             } else if RECORDS {
                 // Retain the next structural byte across scalar delimiters
-                // so repeated quotes or hashes never rescan the suffix.
+                // and carriage returns, so neither ever rescans the suffix.
                 let at = match structure_at {
                     Some(at) if at >= offset => at,
                     _ => {
-                        let next = memchr::memchr3(b'[', b']', b'\n', tail).unwrap_or(tail.len());
-                        let next =
-                            if carriage_returns { memchr::memchr(b'\r', &tail[..next]).unwrap_or(next) } else { next };
-                        let at = offset + next;
-                        structure_at = Some(at);
-                        at
+                        if carriage_return.is_some_and(|at| at < offset) {
+                            carriage_return = memchr::memchr(b'\r', tail).map(|next| offset + next);
+                        }
+                        let end = carriage_return.unwrap_or(bytes.len());
+                        let next = memchr::memchr3(b'[', b']', b'\n', &bytes[offset..end]);
+                        *structure_at.insert(next.map_or(end, |next| offset + next))
                     }
                 };
                 let end = (at + 1).min(bytes.len()) - offset;

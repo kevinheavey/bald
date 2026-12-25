@@ -1,8 +1,9 @@
 //! Exact default output descriptions for an INSERT group's own anchor.
 pub mod bounds;
 use bald_elf_types::Arch;
-use bald_graph_components::Visit;
+use bald_script_inserts::groups_at;
 use bald_script_sections::{Command, Sections};
+use rustc_hash::FxHashMap;
 use std::ops::Range;
 
 /// An empty GNU description whose placement imposes no address of its own.
@@ -74,11 +75,8 @@ pub fn aligned_empty_cursor(script: &Sections, section: &bald_layout_merge_types
 pub fn carries_insert_cursor(script: &Sections, section: &bald_layout_merge_types::OutputSection) -> bool {
     let Some(command) = section.script_index() else { return false };
     aligned_empty_cursor(script, section)
-        || script.insert_groups().any(|(_, range)| {
-            range.contains(&command)
-                && script.commands()[command + 1..range.end]
-                    .iter()
-                    .any(|c| matches!(c, Command::Assign(a) if a.is_dot()))
+        || groups_at(script, command).any(|(_, _, range)| {
+            script.commands()[command + 1..range.end].iter().any(|c| matches!(c, Command::Assign(a) if a.is_dot()))
         })
 }
 
@@ -184,93 +182,6 @@ pub fn default_anchor(arch: Arch, name: &[u8]) -> bool {
     }
 }
 
-/// GNU INSERT groups cannot establish their own anchors through a cycle.
-/// LLD moves groups in document order, so reciprocal anchors are valid. Keep this
-/// work on INSERT-only links, outside ordinary output-section ordering.
-pub fn group_order(sc: &Sections, arch: Arch) -> anyhow::Result<std::borrow::Cow<'static, [usize]>> {
-    if sc.insert().is_none() {
-        return Ok(std::borrow::Cow::Borrowed(&[]));
-    }
-    if sc.insert_groups().nth(1).is_none() {
-        return Ok(std::borrow::Cow::Borrowed(&[0]));
-    }
-    if sc.lld {
-        return Ok(std::borrow::Cow::Owned((0..sc.insert_groups().count()).collect()));
-    }
-    let groups: Vec<_> = sc.insert_groups().collect();
-    let mut edges = vec![None; groups.len()];
-    for (i, (insert, own)) in groups.iter().enumerate() {
-        let anchor = insert.anchor_bytes();
-        if default_anchor(arch, anchor) {
-            continue;
-        }
-        let external = sc.commands().iter().enumerate().rfind(|(ci, command)| {
-            !own.contains(ci) && matches!(command, Command::Output(os) if os.name.as_bytes() == anchor)
-        });
-        if let Some((command, _)) = external {
-            edges[i] = groups.iter().position(|(_, range)| range.contains(&command));
-        }
-    }
-    let mut state = Visit::unseen_nodes(groups.len());
-    let mut path = Vec::new();
-    let mut order = Vec::with_capacity(groups.len());
-    for start in 0..groups.len() {
-        path.clear();
-        let mut cursor = Some(start);
-        while let Some(i) = cursor {
-            match state[i] {
-                Visit::Finished => break,
-                Visit::OnPath => anyhow::bail!("cyclic INSERT section anchors"),
-                Visit::Unseen => {}
-            }
-            state[i] = Visit::OnPath;
-            path.push(i);
-            cursor = edges[i];
-        }
-        for &i in path.iter().rev() {
-            state[i] = Visit::Finished;
-            order.push(i);
-        }
-    }
-    // GNU forward dependencies can otherwise detach an explicitly described section.
-    Ok(std::borrow::Cow::Owned(order))
-}
-/// Empty descriptions still mark positions within an INSERT group. Resolve
-/// them to a neighboring emitted description, or their group's own anchor.
-/// An anchor that the inserted group `own` describes itself stays: GNU ld
-/// means its default script's description.
-pub fn effective_anchor<'a>(
-    sc: &'a Sections,
-    own: &Range<usize>,
-    mut anchor: &'a [u8],
-    mut after: bool,
-    present: impl Fn(usize) -> bool,
-) -> (&'a [u8], bool) {
-    for _ in sc.insert_groups() {
-        let Some(ci) = sc.commands().iter().enumerate().find_map(|(ci, command)| {
-            (!sc.dropped(ci) && matches!(command, Command::Output(os) if os.name.as_bytes() == anchor)).then_some(ci)
-        }) else {
-            break;
-        };
-        if present(ci) {
-            break;
-        }
-        let group = sc.insert_groups().find(|(_, range)| range.contains(&ci));
-        let Some((insert, mut range)) = group.filter(|(_, range)| range != own) else { break };
-        let preceding = range.clone().take_while(|&i| i < ci).filter(|&i| present(i)).last();
-        let following = range.find(|&i| i > ci && present(i));
-        if let Some(neighbor) = preceding.or(following) {
-            let Command::Output(output) = &sc.commands()[neighbor] else {
-                break;
-            };
-            return (output.name.as_bytes(), preceding.is_some());
-        }
-        anchor = insert.anchor_bytes();
-        after = insert.after();
-    }
-    (anchor, after)
-}
-
 /// The command cursor of an inputless INSERT group still follows the
 /// anchor's orphan inputs, just as its allocated output descriptions do.
 pub fn empty_group_position(
@@ -347,17 +258,21 @@ pub fn empty_group_position(
 
 /// Where an INSERT group without outputs runs, as (position, end command)
 /// pairs. GNU puts orphans after the group's plain assignments but before
-/// its first dot assignment.
-pub fn empty_group_ends(
+/// its first dot assignment. Calls for one `order` share `positions`.
+pub fn empty_group_ends<'a>(
     script: &Sections,
     arch: Arch,
     outputs: &[bald_layout_merge_types::OutputSection],
     order: &[bald_layout_merge_types::OutputSectionId],
-    (anchor, after): (&[u8], bool),
+    (anchor, after): (&'a [u8], bool),
     range: Range<usize>,
+    positions: &mut FxHashMap<(&'a [u8], bool, bool), Option<usize>>,
 ) -> [Option<(usize, usize)>; 2] {
     let dot = range.clone().find(|&c| matches!(&script.commands()[c], Command::Assign(a) if a.is_dot()));
-    let place = |plain| empty_group_position(script, arch, outputs, order, anchor, after, plain);
+    let mut place = |plain| {
+        let find = || empty_group_position(script, arch, outputs, order, anchor, after, plain);
+        *positions.entry((anchor, after, plain)).or_insert_with(find)
+    };
     [
         place(true).map(|position| (position, dot.unwrap_or(usize::MAX))),
         dot.and_then(|_| place(false)).map(|position| (position, usize::MAX)),
@@ -411,9 +326,7 @@ pub fn moves_nothing(sc: &Sections, commands: std::ops::Range<usize>) -> bool {
 
 pub fn permits_absent(sc: &Sections, arch: Arch, anchor: &[u8]) -> bool {
     ((!sc.lld && default_anchor(arch, anchor)) || (sc.lld && lld_synthetic(arch, anchor)))
-        || sc.commands().iter().enumerate().any(|(ci, command)| {
-            !sc.dropped(ci) && matches!(command, Command::Output(os) if os.name.as_bytes() == anchor)
-        })
+        || sc.output_index(anchor).is_some()
 }
 
 /// GNU's INSERT names a statement of the scripts or of the default script.
@@ -497,7 +410,7 @@ pub fn inserted_position(
     existing: impl Fn(&[u8]) -> Option<u16>,
 ) -> Option<(u16, bool)> {
     let command = insert_end(sc, command)?;
-    let (insert, _) = sc.insert_groups().find(|(_, range)| range.contains(&command))?;
+    let (_, insert, _) = groups_at(sc, command).next()?;
     let name = insert.anchor_bytes();
     if !sc.lld && name == b".got.plt" && !insert.after() {
         return Some((GOT_ORDER, true));
@@ -529,7 +442,7 @@ pub fn inserted_position(
 /// or the chain is longer than the number of groups.
 fn insert_end(sc: &Sections, mut command: usize) -> Option<usize> {
     if sc.inserts.len() > 8 || sc.commands().len() > 32 {
-        return sc.insert_ends.get_or_init(|| insert_ends(sc)).get(command).copied().flatten();
+        return sc.insert_index.ends.get_or_init(|| insert_ends(sc)).get(command).copied().flatten();
     }
     for _ in sc.insert_groups() {
         let (insert, _) = sc.insert_groups().find(|(_, range)| range.contains(&command))?;
@@ -546,7 +459,7 @@ fn insert_end(sc: &Sections, mut command: usize) -> Option<usize> {
 
 /// `insert_end` of every command.
 fn insert_ends(sc: &Sections) -> Vec<Option<usize>> {
-    let mut outputs: rustc_hash::FxHashMap<&[u8], (usize, Option<usize>)> = Default::default();
+    let mut outputs: FxHashMap<&[u8], (usize, Option<usize>)> = Default::default();
     for (index, output) in sc.commands().iter().enumerate().filter_map(|(index, c)| Some((index, c.output()?))) {
         outputs
             .entry(output.name.as_bytes())
@@ -617,20 +530,34 @@ pub fn synthetic_precedes(anchor: &[u8], rank: u32, flags: u64, output_rank: u16
     }
 }
 
+/// The default statement of each builtin output that an INSERT anchor named.
+pub type Orders = std::cell::RefCell<FxHashMap<Vec<u8>, Option<u16>>>;
+fn known_order(orders: &Orders, name: &[u8], find: impl FnOnce() -> Option<u16>) -> Option<u16> {
+    if let Some(&known) = orders.borrow().get(name) {
+        return known;
+    }
+    let order = find();
+    orders.borrow_mut().insert(name.to_vec(), order);
+    order
+}
+
 /// The default statement and side an emitted or inserted output occupies.
+/// Calls for the same outputs share `orders`.
 #[inline]
 pub fn output_position(
     script: &bald_script_sections::Sections,
     section: &bald_layout_merge_types::OutputSection,
     outsecs: &[bald_layout_merge_types::OutputSection],
     arch: Arch,
+    orders: &Orders,
 ) -> (u16, bool) {
     section
         .script_index()
         .and_then(|ci| {
             inserted_position(script, arch, ci, |name| {
-                outsecs.iter().find(|output| output.script_index().is_none() && output.name.as_ref() == name).map(
-                    |output| {
+                let mut builtin = outsecs.iter().filter(|output| output.script_index().is_none());
+                known_order(orders, name, || {
+                    builtin.find(|output| output.name.as_ref() == name).map(|output| {
                         target_order(
                             arch,
                             (!script.lld).then_some(script.z.now && !script.z.norelro),
@@ -638,8 +565,8 @@ pub fn output_position(
                             output.flags,
                             output.sh_type,
                         )
-                    },
-                )
+                    })
+                })
             })
         })
         .unwrap_or_else(|| {

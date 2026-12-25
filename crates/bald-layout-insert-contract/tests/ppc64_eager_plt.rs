@@ -47,7 +47,10 @@ fn missing_plt_anchor_and_header_use_the_same_target_position() {
                 Some(1)
             );
             let plt = outputs.get_sec(b".plt", SHF_ALLOC | SHF_WRITE, SHT_PROGBITS);
-            assert_eq!(output_position(&script, &outputs.secs[plt], &outputs.secs, arch), (rank, true));
+            assert_eq!(
+                output_position(&script, &outputs.secs[plt], &outputs.secs, arch, &Default::default()),
+                (rank, true)
+            );
         }
     }
 }
@@ -57,14 +60,14 @@ fn explicit_placement_norelro_and_lld_keep_their_existing_contracts() {
     let mut outputs = OutSecs::default();
     let plt = outputs.get_script_sec(b".plt", SHF_ALLOC | SHF_WRITE, SHT_PROGBITS, 0);
     let script = make_script(".data", true, true, false);
-    let position = output_position(&script, &outputs.secs[plt], &outputs.secs, Arch::Ppc64);
+    let position = output_position(&script, &outputs.secs[plt], &outputs.secs, Arch::Ppc64, &Default::default());
     assert_eq!(position, (default_order(b".data", 0, 0), true));
     assert!(!relro_position(Arch::Ppc64, true, position));
     let mut self_owned =
         bald_script_parse::parse("SECTIONS { .plt : { *(.plt) } } INSERT BEFORE .plt;").unwrap().sections.unwrap();
     self_owned.z.now = true;
     assert_eq!(
-        output_position(&self_owned, &outputs.secs[plt], &outputs.secs, Arch::Ppc64),
+        output_position(&self_owned, &outputs.secs[plt], &outputs.secs, Arch::Ppc64, &Default::default()),
         (target_order(Arch::Ppc64, Some(true), b".plt", 3, SHT_PROGBITS), false)
     );
     for (lld, norelro) in [(false, true), (true, false)] {

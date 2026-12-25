@@ -275,7 +275,7 @@ def debugger(path, pdb):
         def one(symbol, _size, _context):
             s = symbol.contents
             name = ctypes.string_at(ctypes.addressof(s)+_Symbol.Name.offset).decode("latin-1")
-            if s.Tag == 5:
+            if s.Tag == 5 and s.Address > base:  # Else its code was discarded, which link.exe and LLD list at 0000:0000.
                 functions.add(f"{name} {s.Size} {line(s.Address)}")
             elif s.Tag == 10:
                 publics.add(name)

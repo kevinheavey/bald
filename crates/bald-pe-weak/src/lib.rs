@@ -60,6 +60,8 @@ pub struct Selection<'a> {
     auto_imports_loaded: bool,
     /// Loaded code imports, and whether each comes from a direct DLL.
     imports: std::cell::OnceCell<FxHashMap<Vec<u8>, bool>>,
+    /// Those of direct DLLs that something needs by its plain name.
+    strong: std::cell::OnceCell<FxHashSet<&'a [u8]>>,
 }
 impl<'a> Selection<'a> {
     /// Strict lld-link weak aliases replace an earlier conflicting fallback,
@@ -271,12 +273,12 @@ impl<'a> Selection<'a> {
         }
         if let Some(imports) = imports {
             let code = self.imports.get_or_init(|| code_imports(imports));
-            if code
-                .get(alias.name)
-                .is_some_and(|&direct| !(self.gnu_ld && direct) || strongly_referenced(objects, alias.name))
-                || (self.msvc
-                    && alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
-                    && alias.name.strip_prefix(b"__imp_").is_some_and(|base| code.contains_key(base)))
+            if code.get(alias.name).is_some_and(|&direct| {
+                !(self.gnu_ld && direct)
+                    || self.strong.get_or_init(|| strongly_referenced(objects, code)).contains(alias.name)
+            }) || (self.msvc
+                && alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
+                && alias.name.strip_prefix(b"__imp_").is_some_and(|base| code.contains_key(base)))
             {
                 return;
             }
@@ -434,17 +436,19 @@ fn import_precedence<'a>(imports: impl Iterator<Item = (&'a [u8], usize)> + Clon
     }
 }
 
-/// Whether an object or an `/INCLUDE` directive needs `name` itself.
-fn strongly_referenced(objects: &[CoffObject<'_>], name: &[u8]) -> bool {
-    objects.iter().any(|object| {
-        object.symbols.iter().any(|symbol| {
-            symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                && symbol.section_number == 0
-                && object.symbol_name(symbol) == name
-        }) || object
-            .directive_values(bald_coff_directive_option::DirectiveOption::Include)
-            .any(|included| included == name)
-    })
+/// The `imports` of direct DLLs that an object or an `/INCLUDE` directive needs
+/// by their plain names.
+#[cold]
+fn strongly_referenced<'a>(objects: &'a [CoffObject<'a>], imports: &FxHashMap<Vec<u8>, bool>) -> FxHashSet<&'a [u8]> {
+    let mut names = FxHashSet::default();
+    for object in objects {
+        let undefined = (object.symbols.iter())
+            .filter(|symbol| symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0)
+            .map(|symbol| object.symbol_name(symbol));
+        let included = object.directive_values(bald_coff_directive_option::DirectiveOption::Include);
+        names.extend(undefined.chain(included).filter(|&name| imports.get(name) == Some(&true)));
+    }
+    names
 }
 
 #[cfg(test)]

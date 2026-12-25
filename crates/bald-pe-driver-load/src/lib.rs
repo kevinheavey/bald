@@ -208,19 +208,7 @@ fn load_objects<'link>(
         input_context.read_medium_windows_inputs();
     }
     timer.phase("pe-inputs");
-    if input_context.cache_recorder().is_enabled() {
-        for path in pe_args.manifest_inputs.iter().chain(&pe_args.stub).chain(&pe_args.section_layout) {
-            mmap_input(par, input_context, path)?;
-        }
-        let noted = bald_relink_args::noted(&pe_args.natvis, &pe_args.hashed_files);
-        for path in pe_args.pdb_streams.iter().map(|(_, path)| path).chain(noted) {
-            // The link warns and goes on without one it cannot read, but a
-            // later link may find it.
-            if mmap_input(par, input_context, path).is_err() {
-                bald_input_cache_state::note_miss(input_context.cache_recorder(), path);
-            }
-        }
-    }
+    let option_files = bald_pe_driver_paths::option_files::note(par, input_context, pe_args)?;
     let load = |par: &_| load_unique_inputs(par, &paths, |par, path| mmap_input(par, input_context, path));
     let (staged, ()) = par.join(load, |_| input_context.note_dependency_inputs(paths.iter().map(|path| &**path)));
     let staged = staged.map_err(|error| inputs::unopened(error, &paths, input_context, error_limit))?;
@@ -955,6 +943,7 @@ fn load_objects<'link>(
             datas,
             whole_archives: std::mem::take(&mut default_libraries.whole),
             thin_paths,
+            option_files,
             resource_paths,
             type_server_inputs,
             type_facts: Default::default(),

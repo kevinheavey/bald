@@ -3512,6 +3512,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-layout-insert-contract"
+version = "24.0.0"
+dependencies = [
+ "anyhow",
+ "bald-elf-types",
+ "bald-gnu-default-order",
+ "bald-layout-merge-types",
+ "bald-script-inserts",
+ "bald-script-sections",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-layout-merge-types"
 version = "16.0.0"
 dependencies = [
@@ -3567,6 +3580,7 @@ version = "17.0.0"
 dependencies = [
  "bald-elf-types",
  "bald-gnu-section-policy",
+ "bald-layout-insert-contract",
  "bald-layout-merge-types",
  "bald-layout-script-types",
  "bald-script-expr",
@@ -5405,6 +5419,7 @@ dependencies = [
  "bald-script-sections",
  "bald-script-sort-kind",
  "bald-script-spec-index",
+ "bald-symbol-pattern",
  "rustc-hash",
 ]
 

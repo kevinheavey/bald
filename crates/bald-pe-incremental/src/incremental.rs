@@ -4,12 +4,12 @@
 use bald_cache_codec::{Cursor, write_blob as blob, write_usize as put};
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
-use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_DISCARDABLE};
+use bald_coff_types::IMAGE_SCN_MEM_DISCARDABLE;
 use bald_input_cache_format::PeRevision;
 use bald_pe_guid::{GuidHash, GuidImports};
-use bald_pe_incr_container::Room;
+use bald_pe_incr_container::{Room, SNAPSHOT_LIMIT};
 use bald_pe_incremental_debug as advanced;
-use bald_pe_incremental_proof::{DebugSlot, Slot, contribution_crcs, shape, write_slot};
+use bald_pe_incremental_proof::{DebugSlot, Slot, shape, write_slot};
 use bald_pe_write_plan::coff_content_digest;
 use bald_pe_write_prepare::Prepared;
 use std::collections::BTreeMap;
@@ -121,6 +121,51 @@ pub fn record(
     image_digest: Option<[u8; 16]>,
 ) -> Vec<u8> {
     use rayon::prelude::*;
+    let detailed = |object: &CoffObject<'_>| inputs.0.is_none_or(|inputs| inputs.contains(&object.name));
+    let state = |oi: usize| states.get(oi).map_or(&[][..], Vec::as_slice);
+    let broad_input = |oi: usize, object: &CoffObject<'_>| {
+        !options.gc_sections
+            && detailed(object)
+            && inputs.1.is_none_or(|hot| hot.contains(&object.name))
+            && !(state(oi).is_empty() && prepared.debug_plan.as_ref().is_some_and(|plan| plan.has_pdb()))
+    };
+    let broad = |oi: usize, object: &CoffObject<'_>| {
+        broad_input(oi, object)
+            .then(|| advanced::record(oi, object, prepared, symbols, imports_at, options, image, protected, state(oi)))
+            .flatten()
+    };
+    // Records too large to keep would raise the link's peak memory. Large
+    // inputs are measured first: what their slots take at least, then, unless
+    // the rest surely fits, the broad records one by one.
+    if objects.iter().map(|object| object.data.len()).sum::<usize>() > SNAPSHOT_LIMIT / 8 {
+        let (least, rest) = par
+            .iter(objects)
+            .enumerate()
+            .map(|(oi, object)| {
+                let mut least = 88 + object.name.len();
+                if detailed(object) {
+                    least += bald_pe_incremental_proof::slots::least_len(object, oi, prepared, image)
+                        + debug_ranges.get(oi).map_or(0, |ranges| ranges.len() * 48);
+                }
+                let rest = if broad_input(oi, object) { broad_estimate(oi, object, prepared, state(oi)) } else { 0 };
+                (least, rest)
+            })
+            .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+        let room = Room::default();
+        room.add(least);
+        if least + rest > SNAPSHOT_LIMIT {
+            par.iter(objects).enumerate().for_each(|(oi, object)| {
+                if !room.is_full()
+                    && let Some(broad) = broad(oi, object)
+                {
+                    room.add(broad.encoded_len(state(oi)));
+                }
+            });
+        }
+        if room.is_full() {
+            return Vec::new();
+        }
+    }
     let mut out = MAGIC.to_vec();
     out.extend_from_slice(&[0; 16]);
     let guid_offset = prepared
@@ -159,13 +204,12 @@ pub fn record(
                     image,
                     protected,
                     debug_ranges,
-                    inputs,
-                    symbols,
-                    imports_at,
+                    detailed(object),
                     options,
                     states,
                     crcs.get(oi).map_or(&[], Vec::as_slice),
                     digests.get(oi).copied(),
+                    || broad(oi, object),
                 );
             })
         })
@@ -191,6 +235,17 @@ pub fn record(
     seal(out)
 }
 
+/// About what the broad record of an object that can be patched takes.
+fn broad_estimate(oi: usize, object: &CoffObject<'_>, prepared: &Prepared<'_>, state: &[u8]) -> usize {
+    let sections = object.sections.iter().enumerate().map(|(si, section)| {
+        let placement = prepared.placements[oi][si];
+        let relocated =
+            section.characteristics & IMAGE_SCN_MEM_DISCARDABLE == 0 && !placement.dropped() && !placement.folded;
+        112 + if relocated { object.relocs(si).len() * 56 } else { 0 }
+    });
+    state.len() + object.symbols.len() * 24 + sections.sum::<usize>()
+}
+
 #[expect(clippy::too_many_arguments)]
 fn record_object(
     out: &mut Vec<u8>,
@@ -200,20 +255,19 @@ fn record_object(
     image: &[u8],
     protected: Option<usize>,
     debug_ranges: &[Vec<bald_pdb_model::C13Patch>],
-    inputs: (Option<&rustc_hash::FxHashSet<String>>, Option<&rustc_hash::FxHashSet<String>>),
-    symbols: &crate::symbols::Symbols<'_>,
-    imports_at: &crate::symbols::ImportAddresses,
+    detailed: bool,
     options: &bald_pe_write_plan::PeOptions,
     states: &[Vec<u8>],
     crcs: &[(usize, u32, [usize; 2])],
     digest: Option<[u8; 16]>,
+    broad: impl FnOnce() -> Option<advanced::Context>,
 ) {
     blob(out, object.name.as_bytes());
     put(out, usize::from(object.lto_summary.is_some() && !options.gnu_symbols));
     let digest = digest.or_else(|| prepared.debug_plan.as_ref().and_then(|plan| plan.object_digests.get(oi).copied()));
     out.extend_from_slice(&digest.unwrap_or_else(|| coff_content_digest(object)));
     out.extend_from_slice(&report_geometry(object));
-    if inputs.0.is_some_and(|inputs| !inputs.contains(&object.name)) {
+    if !detailed {
         // Keep its GUID digest, but no contribution proof: no changed input
         // can name this object.
         out.extend_from_slice(&[0; 16]);
@@ -222,63 +276,7 @@ fn record_object(
         blob(out, &[]);
         return;
     }
-    let mut slots = Vec::new();
-    let mut crc_for = contribution_crcs(crcs);
-    let unique = object.header.machine == bald_coff_types::IMAGE_FILE_MACHINE_I386 && image.len() <= 1 << 20;
-    for (si, sh) in object.sections.iter().enumerate() {
-        let placement = prepared.placements[oi][si];
-        if matches!(prepared.comdats[oi][si], Some(bald_pe_comdat::Comdat::Leader { selection, .. }) if !selection.is_any() && !(unique && selection == bald_pe_comdat::LeaderMode::NO_DUPLICATES))
-        {
-            continue;
-        }
-        let name = object.section_name_at(si);
-        let editable = [b".text".as_slice(), b".data", b".rdata"]
-            .iter()
-            .any(|prefix| name == *prefix || name.strip_prefix(*prefix).is_some_and(|tail| tail.starts_with(b"$")));
-        if !editable
-            || placement.dropped()
-            || placement.folded
-            || sh.size_of_raw_data == 0
-            || sh.characteristics & IMAGE_SCN_CNT_UNINITIALIZED_DATA != 0
-        {
-            continue;
-        }
-        let len = sh.size_of_raw_data as usize;
-        let mut windows: Vec<_> = object
-            .relocs(si)
-            .map(|r| {
-                let at = r.virtual_address as usize;
-                bald_pe_relocation_routing::relocation_window(object.header.machine, r.rtype, at, len)
-            })
-            .collect();
-        let output = (prepared.outsecs[placement.out.index()].file_off + placement.off) as usize;
-        if output.checked_add(len).is_none_or(|end| end > image.len()) {
-            continue;
-        }
-        if let Some(at) = protected {
-            let end = at.saturating_add(4);
-            if at < output + len && end > output {
-                windows.push((at.saturating_sub(output), end.min(output + len) - output));
-            }
-        }
-        let (crc, crc_at) = crc_for(si);
-        slots.push(Slot {
-            crc,
-            crc_at,
-            section: si,
-            output,
-            len,
-            capacity: bald_pe_write_plan::incremental_slot(object, si) as usize,
-            fill: if prepared.outsecs[placement.out.index()].chars & IMAGE_SCN_CNT_CODE == 0 {
-                0
-            } else if prepared.arm64 {
-                0xd420_0020
-            } else {
-                0xcccc_cccc
-            },
-            windows,
-        });
-    }
+    let slots = bald_pe_incremental_proof::slots::slots(object, oi, prepared, image, protected, crcs);
     let debug: Vec<_> = debug_ranges
         .get(oi)
         .into_iter()
@@ -295,23 +293,13 @@ fn record_object(
         write_slot(out, &slot);
     }
     write_debug(out, &debug);
-    let broad = (!options.gc_sections && inputs.1.is_none_or(|hot| hot.contains(&object.name)))
-        .then(|| {
-            advanced::record(
-                oi,
-                object,
-                prepared,
-                symbols,
-                imports_at,
-                options,
-                image,
-                protected,
-                states.get(oi).map_or(&[], Vec::as_slice),
-            )
-        })
-        .flatten()
-        .unwrap_or_default();
-    blob(out, &broad);
+    let state = states.get(oi).map_or(&[][..], Vec::as_slice);
+    if let Some(broad) = broad() {
+        put(out, broad.encoded_len(state));
+        broad.encode(state, out);
+    } else {
+        put(out, 0);
+    }
 }
 fn write_debug(out: &mut Vec<u8>, slots: &[DebugSlot]) {
     put(out, slots.len());

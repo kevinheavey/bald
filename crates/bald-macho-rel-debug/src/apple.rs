@@ -1,4 +1,4 @@
-use crate::{base, patch, u32_at};
+use crate::{Bases, patch, u32_at};
 use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_macho_core::MachoPlacements;
@@ -65,8 +65,9 @@ pub(super) fn merge(objects: &[MachoObject<'_>], place: &MachoPlacements, out: &
                     .iter()
                     .find(|s| s.in_segment(bald_macho_types::Segment::Dwarf) && s.sectname == "__debug_str")
                     .map_or(&[][..], |s| object.section_bytes(s));
-                let info_base = base(object, oi, "__debug_info", place) + u64::from(u32_at(data_header, 0)?);
-                let string_base = base(object, oi, "__debug_str", place);
+                let bases = Bases::new(object, oi, place);
+                let info_base = bases.of("__debug_info") + u64::from(u32_at(data_header, 0)?);
+                let string_base = bases.of("__debug_str");
                 for index in 0..hashes {
                     let hash = u32_at(source, hash_start + index * 4)?;
                     let mut at = u32_at(source, offsets + index * 4)? as usize;

@@ -9,6 +9,7 @@ description.workspace = true
 include.workspace = true
 
 [dependencies]
+bald-layout-insert-contract.workspace = true
 rustc-hash.workspace = true
 bald-elf-types.workspace = true
 bald-gnu-section-policy.workspace = true

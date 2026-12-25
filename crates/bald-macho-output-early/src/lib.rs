@@ -136,6 +136,14 @@ impl<'f> EarlyOutput<'f> {
         })
     }
 
+    /// The mapping, which takes long to undo: a link can return first.
+    pub fn unmap_later(&self) -> impl Send + 'static {
+        #[cfg(target_os = "linux")]
+        return self.map.with(|mapping| mapping.map.take());
+        #[cfg(not(target_os = "linux"))]
+        ()
+    }
+
     /// Give a mapped file, whose image is in place, its `size`. `holes`, zeros
     /// in the image, take no disk blocks.
     pub fn seal(&self, size: usize, holes: &[Range<u64>]) -> std::io::Result<()> {

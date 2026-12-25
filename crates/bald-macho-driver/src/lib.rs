@@ -916,6 +916,10 @@ fn link_inner<'scope, 'link: 'scope>(
         digests,
         patch.as_mut().map(|source| &mut source.unsigned_hashes),
     )?;
+    #[cfg(unix)]
+    let mapping = early_output.unmap_later();
+    #[cfg(unix)]
+    input_context.defer_before_cache(move |_, _| drop(mapping));
     #[cfg(not(unix))]
     let uuid = bald_macho_write_signed::write_signed(
         par,

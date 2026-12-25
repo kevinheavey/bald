@@ -81,13 +81,26 @@ fn bucket_of((offsets, lists): &GroupDefinitions, bucket: usize) -> &[(u64, u32,
     &lists[offsets[bucket] as usize..offsets[bucket + 1] as usize]
 }
 
+/// The members that define a name, if there are several.
+struct Definers {
+    /// In input order, the provider first.
+    members: Vec<u32>,
+    /// The earliest load time seen of one that meets references: times only fall.
+    met: AtomicU32,
+    /// The earliest final load time of those after the provider, once asked for, else `UNKNOWN`.
+    others: AtomicU32,
+}
+
+/// No load time: they are at most the number of inputs, or `NONE`.
+const UNKNOWN: u32 = WEAK;
+
 struct Bucket {
     /// Indices into `entries`, hashed by confirm: probes walk 4-byte slots,
     /// not whole entries.
     table: hashbrown::HashTable<u32>,
     /// The bucket's names in insertion order.
     entries: Vec<Entry>,
-    definers: Vec<Vec<u32>>,
+    definers: Vec<Definers>,
     /// The names that two members define weakly: lld keeps the first that it reads.
     weak: Vec<u32>,
 }
@@ -96,7 +109,7 @@ struct Bucket {
 #[derive(Clone, Copy)]
 struct Name<'m> {
     entry: &'m Entry,
-    definers: &'m [u32],
+    definers: Option<&'m Definers>,
 }
 
 struct Map {
@@ -125,7 +138,7 @@ impl Map {
     fn name(&self, bucket: u8, index: u32) -> Name<'_> {
         let bucket = &self.buckets[bucket as usize];
         let entry = &bucket.entries[index as usize];
-        let definers = if entry.definers == NONE { &[][..] } else { &bucket.definers[entry.definers as usize] };
+        let definers = bucket.definers.get(entry.definers as usize);
         Name { entry, definers }
     }
 }
@@ -155,29 +168,45 @@ struct Reference<'m> {
     local: bool,
 }
 
-/// Whether `r` is still unmet when lld takes it up; None when two definers
+/// Whether an object or a shared library defines the name of `r` by the time lld takes it up.
+#[inline]
+fn defined(r: Reference<'_>) -> bool {
+    let entry = r.name.entry;
+    entry.object.load(Relaxed) <= r.at || (!r.local && entry.shared.load(Relaxed) <= r.at)
+}
+
+/// Whether a member loaded before lld takes up `r` defines its name, by the times so far.
+#[inline]
+fn met(time: &[AtomicU32], r: Reference<'_>) -> bool {
+    let Some(definers) = r.name.definers else { return time[r.name.entry.first as usize].load(Relaxed) < r.at };
+    if definers.met.load(Relaxed) < r.at {
+        return true;
+    }
+    let earlier = definers.members.iter().map(|&member| time[member as usize].load(Relaxed)).find(|&at| at < r.at);
+    earlier.is_some_and(|at| {
+        definers.met.fetch_min(at, Relaxed);
+        true
+    })
+}
+
+/// Whether `r` is still unmet when lld takes it up, by final times; None when two definers
 /// of its name load at that very time, so only lld's order decides.
 #[inline]
 fn unmet(time: &[AtomicU32], r: Reference<'_>) -> Option<bool> {
-    let entry = r.name.entry;
-    if entry.object.load(Relaxed) <= r.at || (!r.local && entry.shared.load(Relaxed) <= r.at) {
+    if defined(r) || time[r.name.entry.first as usize].load(Relaxed) < r.at {
         return Some(false);
     }
-    if r.name.definers.is_empty() {
-        return Some(time[entry.first as usize].load(Relaxed) >= r.at);
+    let Some(definers) = r.name.definers else { return Some(true) };
+    let mut others = definers.others.load(Relaxed);
+    if others == UNKNOWN {
+        let times = definers.members[1..].iter().map(|&member| time[member as usize].load(Relaxed));
+        others = times.min().unwrap_or(NONE);
+        definers.others.store(others, Relaxed);
     }
-    let (mut earlier, mut tied) = (false, false);
-    for &member in r.name.definers {
-        let at = time[member as usize].load(Relaxed);
-        earlier |= at < r.at;
-        tied |= member != entry.first && at == r.at;
-    }
-    if earlier {
-        Some(false)
-    } else if tied {
-        None
-    } else {
-        Some(true)
+    match others.cmp(&r.at) {
+        std::cmp::Ordering::Less => Some(false),
+        std::cmp::Ordering::Equal => None,
+        std::cmp::Ordering::Greater => Some(true),
     }
 }
 
@@ -372,7 +401,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                 let count: usize = groups.iter().map(|group| bucket_of(group, bucket).len()).sum();
                 let mut table: hashbrown::HashTable<u32> = hashbrown::HashTable::with_capacity(count);
                 let mut entries: Vec<Entry> = Vec::with_capacity(count);
-                let mut definers: Vec<Vec<u32>> = Vec::new();
+                let mut definers: Vec<Definers> = Vec::new();
                 let mut weak_again = Vec::new();
                 for group in &groups {
                     for &(confirm, len, marked) in bucket_of(group, bucket) {
@@ -409,9 +438,13 @@ fn decide<'link, T: ExtractionInput<'link>>(
                         if entry.first != file {
                             if entry.definers == NONE {
                                 entry.definers = definers.len() as u32;
-                                definers.push(vec![entry.first]);
+                                definers.push(Definers {
+                                    members: vec![entry.first],
+                                    met: AtomicU32::new(NONE),
+                                    others: AtomicU32::new(UNKNOWN),
+                                });
                             }
-                            let list = &mut definers[entry.definers as usize];
+                            let list = &mut definers[entry.definers as usize].members;
                             if list.last() != Some(&file) {
                                 list.push(file);
                             }
@@ -570,13 +603,10 @@ fn decide<'link, T: ExtractionInput<'link>>(
         let parse_member = &parse_member;
         let time: Vec<AtomicU32> = (0..end).map(|_| AtomicU32::new(NONE)).collect();
         let propose = |r: Reference<'_>| -> Option<usize> {
-            match unmet(&time, r) {
-                Some(true) | None => {
-                    let provider = r.name.entry.first as usize;
-                    (time[provider].fetch_min(r.at, Relaxed) > r.at).then_some(provider)
-                }
-                Some(false) => None,
-            }
+            let provider = r.name.entry.first as usize;
+            // (A provider that loads by then needs no look at the other definers.)
+            let sooner = time[provider].load(Relaxed) > r.at && !defined(r) && !met(&time, r);
+            (sooner && time[provider].fetch_min(r.at, Relaxed) > r.at).then_some(provider)
         };
         let planned = par.scope(|par, scope| {
             let mut frontier: Vec<usize> = par.iter(&roots_list).filter_map(|&r| propose(r)).collect();
@@ -641,7 +671,7 @@ fn decide<'link, T: ExtractionInput<'link>>(
                         }
                     }
                     Some(false) => {
-                        if !r.name.definers.is_empty()
+                        if r.name.definers.is_some()
                             && !rivals.load(Relaxed)
                             && time[r.name.entry.first as usize].load(Relaxed) != NONE
                         {
@@ -755,6 +785,10 @@ fn load_in_read_order<'m>(
     refs_of: &dyn Fn(usize) -> &'m [Ref],
 ) {
     time.iter().for_each(|time| time.store(NONE, Relaxed));
+    for definers in map.buckets.iter().flat_map(|bucket| &bucket.definers) {
+        definers.met.store(NONE, Relaxed);
+        definers.others.store(UNKNOWN, Relaxed);
+    }
     // What only `-u` or the entry asks for is taken up after the last input.
     let mut waiting: Vec<Vec<Reference<'m>>> = vec![Vec::new(); time.len() + 1];
     for &root in roots {
@@ -764,7 +798,7 @@ fn load_in_read_order<'m>(
     for at in 0..waiting.len() {
         let mut ready = std::mem::take(&mut waiting[at]);
         while let Some(reference) = ready.pop() {
-            if !unread(reference.name) || unmet(time, reference) == Some(false) {
+            if !unread(reference.name) || defined(reference) || met(time, reference) {
                 continue;
             }
             let provider = reference.name.entry.first as usize;
@@ -805,7 +839,8 @@ fn order_ties<'m>(
             let entries = bucket.weak.iter().map(|&index| &bucket.entries[index as usize]);
             for entry in entries.filter(|entry| entry.definers != NONE) {
                 times.clear();
-                let at = bucket.definers[entry.definers as usize].iter().map(|&at| time[at as usize].load(Relaxed));
+                let at =
+                    bucket.definers[entry.definers as usize].members.iter().map(|&at| time[at as usize].load(Relaxed));
                 times.extend(at.filter(|&at| at != NONE && open[at as usize].load(Relaxed)));
                 if times.len() < 2 {
                     continue;
@@ -843,7 +878,14 @@ fn order_ties<'m>(
                 && unread(first)
                 && entry.object.load(Relaxed) > at
                 && (local || entry.shared.load(Relaxed) > at)
-                && name.definers.iter().all(|&member| unread(member as usize)))
+                && name.definers.is_none_or(|all| {
+                    let open = all.met.load(Relaxed) >= at && all.members.iter().all(|&member| unread(member as usize));
+                    if !open {
+                        // (Only this group's walk asks for the name, and what it read stays read.)
+                        all.met.store(0, Relaxed);
+                    }
+                    open
+                }))
             .then_some(first)
         };
         let own = group.iter().any(|&(_, member)| member == at as usize).then_some(at as usize);

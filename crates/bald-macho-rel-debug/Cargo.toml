@@ -12,9 +12,12 @@ bald-binary-read.workspace = true
 bald-macho-types.workspace = true
 anyhow.workspace = true
 gimli.workspace = true
+rustc-hash.workspace = true
 bald-macho-core.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-input.workspace = true
 bald-macho-rel-support.workspace = true
+[dev-dependencies]
+bald-macho-section-name = { path = "../bald-macho-section-name" }
 [lints]
 workspace = true

@@ -13,6 +13,7 @@ bald-script-inserts.workspace = true
 bald-input-types.workspace = true
 bald-error.workspace = true
 bald-layout-insert-contract.workspace = true
+bald-layout-insert-order.workspace = true
 bald-layout-script-body-index.workspace = true
 anyhow.workspace = true
 bald-layout-script-orphans.workspace = true

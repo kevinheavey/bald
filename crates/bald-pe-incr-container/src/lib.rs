@@ -40,12 +40,17 @@ impl Room {
         self.0.load(Ordering::Relaxed) > SNAPSHOT_LIMIT
     }
 
+    /// Count `len` bytes which the records are known to take.
+    pub fn add(&self, len: usize) {
+        self.0.fetch_add(len, Ordering::Relaxed);
+    }
+
     /// What `write` writes, or nothing once the room is full.
     pub fn record(&self, write: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
         let mut record = Vec::new();
         if !self.is_full() {
             write(&mut record);
-            self.0.fetch_add(record.len(), Ordering::Relaxed);
+            self.add(record.len());
         }
         if self.is_full() { Vec::new() } else { record }
     }

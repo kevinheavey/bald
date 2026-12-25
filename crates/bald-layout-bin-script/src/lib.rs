@@ -7,9 +7,7 @@ use bald_layout_bin_names::{empty_output_type, linker_made_type};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Placement;
 use bald_layout_script_flags::{addressed_outputs, script_only_flags};
-use bald_layout_script_input_order::{
-    init_priority_of, sort_gnu_contributions, sort_pattern_contributions, tree_order,
-};
+use bald_layout_script_input_order::{is_total, sort_gnu_contributions, sort_pattern_contributions, tree_order};
 use bald_layout_script_replay::replay_script_section;
 use bald_layout_script_types::{
     LinkerMade, OutSecs, ReplayOut, ScriptInputKey, ScriptItem, ScriptOrderGroup, ScriptSecPlan, SortedInputs,
@@ -295,11 +293,7 @@ pub fn apply_script_order(
             )
         };
         let bucket = &mut sorted[range];
-        let priorities_mix = matches!(kind, SortKind::ByInitPriority | SortKind::ByInitPriorityReverse) && {
-            let numbered = bucket.iter().filter(|c| init_priority_of(c.name).is_some());
-            let count = numbered.count();
-            count != 0 && count != bucket.len()
-        };
+        let priorities_mix = !is_total(kind, bucket.iter().map(|c| c.name));
         if priorities_mix || mixed.is_some() {
             if commons {
                 bucket.sort_by_key(source_key);

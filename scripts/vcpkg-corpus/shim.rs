@@ -366,6 +366,10 @@ fn main() {
             let side = log.join(name);
             let _ = fs::create_dir_all(&side);
             let mut arguments = redirect(&words, &side, dll);
+            if name == "lld" {
+                // Of .NET assemblies. The others ignore these, and LLD takes them for files.
+                arguments.retain(|w| !option(w).is_some_and(|(n, _)| n.starts_with("assembly") && n != "assemblydebug"));
+            }
             if !probe && status == 0 && name == "lld" {
                 arguments.push(format!("/reproduce:{}", log.join("inputs.tar").display()));
             }
