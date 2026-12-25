@@ -215,7 +215,7 @@ theorem Fits.closed {p : Selection} {c : Chosen} (h : c.Fits p) {f : Nat} {r : R
 def choose (o : Options) (inputs : List Input) (named : List Nat) : Result Selection := do
   let (fate,index) ← settleNames o inputs
   let (fate,atoms) ← trim inputs fate index
-  return ⟨fate.options,fate.link,atoms.toArray,.ofList named⟩
+  return ⟨fate.options,fate.link,atoms.toArray,.ofList named,[]⟩
 
 /-- The links that the claim is about: `System.beyond` does not name them, and the Lean linker accepts their relocations. -/
 def Settled (o : Options) (inputs : List Input) (named : List Nat) (p : Selection) : Prop :=

@@ -21,6 +21,8 @@ structure Alone (c : Case) (β : Nat) : Prop where
   codes : ∀ e ∈ c.view.entries, e.code = 37 ∨ c.view.kind ≠ 2 ∧ e.code = 8
   writes : ∀ e ∈ c.view.entries, c.view.allows 2 e.site 8 = true
   shared : c.shared = false
+  /-- No script places anything. -/
+  plain : c.options.script = none
   /-- There is no loader to find a name. -/
   free : ∀ k, c.dynamic k = false
   /-- The list for the startup code of a program at a fixed address. -/
@@ -235,7 +237,7 @@ theorem constant_still (h : Alone c β) {a n flags b m p : Nat} (ok : c.constant
   subst this
   have : w = g := same wm gm (i := max b e.site) (by omega) (by omega) (by omega) (by omega)
   subst this
-  unfold Case.writable at sealed
+  rw [c.writable_plain h.plain] at sealed
   rw [h.reads.access,List.any_map,List.any_eq_false] at sealed
   refine sealed w (mem_loads.mp wm).1 ?_
   simp only [Function.comp_apply,Header.segment,(mem_loads.mp wm).2]

@@ -82,8 +82,42 @@ Code that nothing reaches is not checked.
 - The rules in unwind records for PLT code, section headers and debug information. The last two have [a checker](link-debug-check.md) of their own.
 - That a linker merges equal strings, or how much it relaxes.
 - Links with `--icf`, a placement script or another machine, and LLD mode. The system stages take them, and the comparison checks them.
-- What stands in `System.beyond`, five kinds of links. Real commands hardly have the first four, which [the roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
-  explains. The fifth are links with a version script or dynamic list that has patterns in [`extern "C++"`](link-options.md#patterns-for-c-names). Some libraries have one.
+  For scripts there is [a statement of its own](#with-a-linker-script), which no stage of Bald has to meet yet.
+- What stands in `System.beyond`, five kinds of links. Real commands hardly have four of them, which [the roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
+  explains. The others are links with a version script or dynamic list that has patterns in [`extern "C++"`](link-options.md#patterns-for-c-names). Some libraries have one.
+
+## With a linker script
+
+`Follows` in [SystemLinkMeaningScript](../verification/SystemLinkMeaningScript.lean) says what a link with `-T` has to do in GNU mode. The file is a run of the script: we go through the
+statements with a location counter, as the manual of GNU ld describes it. `Course` has what the script leaves open: how large the linker's own tables and joined constants are, and where a
+section goes that the script doesn't name. Then
+
+- each output section starts at the address that the counter or the script gives, with the alignment of its contents, and the input sections that a description takes follow each other without gaps, in the
+  order of the inputs as far as the command decides it, or sorted if the script asks for that. There can be a gap where the file has a table of the linker, or as long as the constants
+  that the linker joined;
+- each name that the program or the loader reads has the value of its expression, where names, sections and sizes have the values of the finished file;
+- the data begins on another page than what comes before `DATA_SEGMENT_ALIGN`;
+- each ASSERT holds, the file has the bytes of each data statement, and no input section is lost.
+
+All conditions of `Means` hold too, except for what a script decides instead:
+
+| Condition | With a script |
+|---|---|
+| names of the linker, section ranges | Only for names that the script doesn't assign, such as `_DYNAMIC`. A script can put `_end` anywhere |
+| protection | What the program writes stays writable. Without `DATA_SEGMENT_RELRO_END`, GNU ld and Bald make no `PT_GNU_RELRO`, even with `-z relro` |
+| pages | Two segments can share a page if it is the same one of the file and the second has all rights of the first, as with code right behind the headers |
+| constructors | The loader finds all of them. The script decides the order |
+| sections | GNU ld and Bald start a new segment for variables, but not if these begin on a page with something else, and not for constants behind them. So constants can be writable behind the first variable of a segment, or in all of it if there is something else on that variable's page |
+| entry point | Without ENTRY, the program starts at `start` or the first code |
+| program headers | A program can have nothing to load |
+| unwinding | With `--gc-sections`, only if the script keeps `.eh_frame` |
+
+It leaves out INSERT, MEMORY, PHDRS, AT, NOLOAD and OVERLAY (`Plain`), and fill patterns. It says nothing about where a section goes that the script doesn't name: that can be anywhere, also in front of
+the first statement. With `--orphan-handling=error` the linker has to refuse such a link, which this statement doesn't say either.
+
+`system_link_meaning_random.py` has random scripts from seed 5,000,000 on, and from 6,000,000 on also with data statements, `DATA_SEGMENT_ALIGN` and constants behind the
+data. It checks the files of GNU ld, Bald and the Lean linker. It also checks that a script with another address, order or gap refuses Bald's file, and that the script refuses files with a
+gap inside of `.data`, with data on the page of the constants, with only writable segments, and with another number in a data statement.
 
 ## What is assumed
 
@@ -105,6 +139,9 @@ for inputs that no file can mean, such as two relocations for one instruction.
 
 `refuses` has real proofs: the reference refuses two strong definitions of a name (`Request.choose_single`) and a use of a name
 that nothing defines (`Plan.Scanned`).
+
+With a script, `ran` in [SystemLinkMeaningOwn](../verification/SystemLinkMeaningOwn.lean) runs the same kind of check on our own file, and `ran_follows` says that `Follows` holds if it succeeds. The linker
+does not refuse a link for it, since the statement leaves out some scripts.
 
 ## Which real links it is about
 

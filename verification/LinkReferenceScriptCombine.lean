@@ -124,4 +124,8 @@ def combine (src : Option String) (fallback : String := standard) (marked : Bool
   let words := s.headers.toList ++ ["SECTIONS","{"] ++ s.body.toList ++ ["}"]
   return (some (String.intercalate " " words),s.moves.toList)
 
+/-- Whether the script has a SECTIONS command of its own. One with INSERT adds to the script of the linker. -/
+def whole (src : Option String) : Bool :=
+  ((src.bind Script.layoutTokens).bind fun ts => collect (ts.length+1) ts {marked := true}).any (·.sections)
+
 end LinkReference.ScriptSource

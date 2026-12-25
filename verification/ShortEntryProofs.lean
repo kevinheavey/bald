@@ -290,7 +290,7 @@ theorem constant_access (h : Alone c β) {a n k : Nat} (solid : c.constant a n 4
   have access : (image c β).access (a+k) = g.flags := by rw [image_access]; exact access_header h.loads mem (by omega) (by omega)
   rw [access]
   refine ⟨flags,?_⟩
-  unfold Case.writable at closed
+  rw [c.writable_plain h.plain] at closed
   rw [h.reads.access,List.any_map,List.any_eq_false] at closed
   have := closed g (mem_loads.mp mem).1
   simp only [Function.comp_apply,Header.segment,(mem_loads.mp mem).2] at this

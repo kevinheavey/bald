@@ -507,6 +507,28 @@ def unneeded(bench, where):
     require({("--gc-sections", "dead.o", 0), ("--no-gc-sections", "dead.o", 1)} <= counts, counts)
 
 
+def sheltered(bench, where):
+    """A library cannot supply a name that an object wants from the same output, so `--as-needed` drops it."""
+    use = ".globl _start\n{}_start: movq __start_probes@GOTPCREL(%rip),%rax\nret\n"
+    sources = {"plain": use.format(""), "hidden": use.format(".hidden __start_probes\n"), "protected": use.format(".protected __start_probes\n"),
+               "probes": '.section probes,"aw"\n.quad 1\n', "library": ".globl __start_probes\n.data\n__start_probes: .quad 1\n"}
+    for name, code in sources.items():
+        run("gcc", "-x", "assembler", "-c", "-", "-o", str(where/(name+".o")), source=code)
+    run("ld.bfd", "-shared", "-soname", "libprobes.so", "-o", str(where/"libprobes.so"), str(where/"library.o"))
+    linkers = bench.linkers
+    counts = set()
+    for other, own in (("gnu", ()), ("lld", ("--flavor", "ld.lld"))):
+        for use in ("plain", "hidden", "protected"):
+            seen = []
+            for command in ([linkers[other]], [linkers["reference"], *own]):
+                run(*command, "-pie", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", str(where/(use+".o")),
+                    str(where/"probes.o"), "--as-needed", str(where/"libprobes.so"), "-o", str(where/"out"))
+                seen.append(re.findall(r"NEEDED.*\[(.*)\]", run("readelf", "-dW", str(where/"out"))))
+            require(seen[0] == seen[1], (other, use, seen))
+            counts.add((use, len(seen[0])))
+    require({("plain", 1), ("hidden", 0), ("protected", 0)} <= counts, counts)
+
+
 def tentative(bench, where):
     """GNU ld loads a member that initializes a tentative definition, and LLD does not."""
     build = ["gcc", "-O1", "-fPIC", "-fcommon", "-x", "c", "-c", "-", "-o"]
@@ -759,7 +781,7 @@ def drive(collect, what):
 
 
 def collect(options):
-    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, unneeded, tentative, behind, nested, marked, versions,
+    cases = {f.__name__: f for f in (libraries, plugins, searches, bsd, names, orders, unneeded, sheltered, tentative, behind, nested, marked, versions,
                                      aliases, repairs, refusals)}
     for name, cc, sources, flags, ld, envs in programs(options.clang):
         def program(bench, where, cc=cc, sources=sources, flags=flags, ld=ld, envs=envs):
