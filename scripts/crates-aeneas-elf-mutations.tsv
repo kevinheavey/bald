@@ -552,7 +552,7 @@ BatchEnded	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	    data.l
 ScratchCleared	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	group.records.clear();	let _ = group.records.len();	some 0	some 1	MergeRecorded	scan_group_sound
 TablesCut	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	split_at_mut(starts[input + 1] - starts[input]);	split_at_mut(starts[input + 1]);	some [2, 0, 3]	none	MergeTables	cut_tables_sound
 ScanJoined	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	scan_group(files, merge_inputs, range[0]..range[1], records)	scan_group(files, merge_inputs, range[0]..range[0], records)	some [0, 1]	some [0]	MergeScanned	scan_reusing_sound
-ShardPlaced	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	place_groups(&grouped.groups, sh, 	place_groups(&grouped.groups, sh ^ 1, 	some [[(6, 4)], [(6, 4)], [(0, 1)]]	none	MergeBatches	place_sound
+ShardPlaced	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	place_groups(&grouped.groups, sh, 	place_groups(&grouped.groups, sh / 2, 	some [[(6, 4)], [(6, 4)], [(0, 1)]]	some [[(6, 4)], [(6, 4)], [(6, 4)]]	MergeBatches	place_sound
 BatchesEnd	layout-bin-merge-dedup	layout-bin-merge-grouped:src/lib.rs	while start < merge_inputs.len() {	while start <= merge_inputs.len() {	some 0	none	MergeAll	place_batches_sound
 MergeRoomy	layout-bin-merge-dedup	layout-bin-merge-core:src/long_table.rs	occupied: vec![0; buckets.div_ceil(64)], used: 0	occupied: vec![0; 1], used: 0	some (256, 4)	some (256, 1)	MergeProbe	capacity_ends
 MergeIndexed	layout-bin-merge-dedup	merge-radix:src/lib.rs	if bucket.is_multiple_of(BLOCK_BUCKETS) {	if bucket == 0 {	some (313, 2)	some (313, 1)	MergeRadix	push_ends
