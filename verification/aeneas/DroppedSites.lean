@@ -24,9 +24,9 @@ def named (o : ObjectFile (σ := σ)) (s : SectionRelocationId) : Result (Option
     ok (some (UScalar.cast .Usize n))
 
 /-- What a test says of the symbol at this site. -/
-def passes (o : ObjectFile (σ := σ)) (test : Std.Usize → Result Bool) (s : SectionRelocationId) : Bool :=
+def passes {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (k : T) (o : ObjectFile (σ := σ)) (s : SectionRelocationId) : Bool :=
   match (named o s).match with
-  | .ok (some n) => (match (test n).match with | .ok b => b | _ => true)
+  | .ok (some n) => (match (inst.call_mut k n).match with | .ok (b,_) => b | _ => true)
   | _ => true
 
 theorem looped_ {α β : Type} {body : α → Result (ControlFlow α β)} {x : α} {P : β → Prop}
@@ -67,17 +67,22 @@ def last_ {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (v : allo
     ok (cont (next, sites1, keep1, place, some r, written1))
   else ok (cont (next, v, keep1, place, some r, w))
 
+/-- These are the sites whose symbol passes the test, in their order, and every site names a symbol. -/
+structure Right {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (k : T) (o : ObjectFile (σ := σ)) (sites left : List SectionRelocationId) : Prop where
+  is : left = sites.filter (passes inst k o)
+  names : ∀ s ∈ sites, ∃ n b, named o s = ok (some n) ∧ inst.call_mut k n = ok (b,k)
+
 /-- **`retain_by_symbol` keeps the sites whose symbol passes the test**, in their order, and every site names a symbol. The test must not remember anything. -/
-theorem kept {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (o : ObjectFile (σ := σ)) (sites : alloc.vec.Vec SectionRelocationId) (k : T) (test : Std.Usize → Result Bool)
-    (same_ : ∀ n, inst.call_mut k n = (do let b ← test n; ok (b,k))) :
+theorem kept {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (o : ObjectFile (σ := σ)) (sites : alloc.vec.Vec SectionRelocationId) (k : T)
+    (own : ∀ n, Every (inst.call_mut k n) fun r => r.2 = k) :
     Every (bald_reloc_recovery.excluded.retain_by_symbol inst o sites k) fun r => r.1 = .Ok () →
-      r.2.1.val = sites.val.filter (passes o test) ∧ ∀ s ∈ sites.val, ∃ n b, named o s = ok (some n) ∧ test n = ok b := by
+      Right inst k o sites.val r.2.1.val := by
   have round : ∀ (left : Nat) (a : Std.Usize) (v : alloc.vec.Vec SectionRelocationId) (place : Std.Usize) (rows : Option bald_reloc_records.Relocations) (w : Std.Usize),
       a.val + left = sites.val.length → v.val.length = sites.val.length → w.val ≤ a.val → v.val.drop a.val = sites.val.drop a.val →
-      v.val.take w.val = (sites.val.take a.val).filter (passes o test) → (∀ r, rows = some r → ObjectFile.relas_for o place = ok (.Ok r)) →
-      (∀ s ∈ sites.val.take a.val, ∃ n b, named o s = ok (some n) ∧ test n = ok b) →
+      v.val.take w.val = (sites.val.take a.val).filter (passes inst k o) → (∀ r, rows = some r → ObjectFile.relas_for o place = ok (.Ok r)) →
+      (∀ s ∈ sites.val.take a.val, ∃ n b, named o s = ok (some n) ∧ inst.call_mut k n = ok (b,k)) →
       Every (rounds inst o ⟨a,alloc.vec.Vec.len sites⟩ v k place rows w) fun r => r.1 = .Ok () →
-        r.2.1.val = sites.val.filter (passes o test) ∧ ∀ s ∈ sites.val, ∃ n b, named o s = ok (some n) ∧ test n = ok b := by
+        Right inst k o sites.val r.2.1.val := by
     intro left
     induction left with
     | zero =>
@@ -105,22 +110,19 @@ theorem kept {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (o : O
           bald_input_types.SectionId.index si = ok place → place' = place → ObjectFile.relas_for o place = ok (.Ok r) →
           Every (last_ inst v k w sites.val[a.val] ⟨a',alloc.vec.Vec.len sites⟩ place' r)
             (fun c => match c with
-              | cont (it,v,k,place,rows,w) => Every (rounds inst o it v k place rows w) fun r => r.1 = .Ok () →
-                  r.2.1.val = sites.val.filter (passes o test) ∧ ∀ s ∈ sites.val, ∃ n b, named o s = ok (some n) ∧ test n = ok b
-              | done r => r.1 = .Ok () → r.2.1.val = sites.val.filter (passes o test) ∧ ∀ s ∈ sites.val, ∃ n b, named o s = ok (some n) ∧ test n = ok b) := by
+              | cont (it,v,k_,place,rows,w) => Every (rounds inst o it v k_ place rows w) fun r => r.1 = .Ok () →
+                  Right inst k o sites.val r.2.1.val
+              | done r => r.1 = .Ok () → Right inst k o sites.val r.2.1.val) := by
         intro place place' r si e1 e2 e0 e3
         subst e0
         unfold last_
         refine Every.step fun ri e4 => Every.step fun i7 e5 => Every.step fun r1 e6 => Every.step fun i8 e7 => Every.known rfl ?_
         have name_ : named o sites.val[a.val] = ok (some (UScalar.cast .Usize i8)) := by simp [named,e1,e2,e3,e4,e5,e6,e7]
-        rw [same_]
-        refine Every.step fun (b,k') e8 => ?_
-        obtain ⟨b',e9,e10⟩ : ∃ b', test (UScalar.cast .Usize i8) = ok b' ∧ b' = b ∧ k = k' := by
-          cases q : test (UScalar.cast .Usize i8) <;> rw [q] at e8 <;> simp at e8
-          exact ⟨_,rfl,e8⟩
-        obtain ⟨rfl,rfl⟩ := e10
-        have pass_ : passes o test sites.val[a.val] = b' := by simp [passes,name_,e9]
-        have good' : ∀ s ∈ sites.val.take a'.val, ∃ n b, named o s = ok (some n) ∧ test n = ok b := by
+        refine Every.step fun (b',k') e9 => ?_
+        have is_ : k = k' := (own _ _ e9).symm
+        subst is_
+        have pass_ : passes inst k o sites.val[a.val] = b' := by simp [passes,name_,e9]
+        have good' : ∀ s ∈ sites.val.take a'.val, ∃ n b, named o s = ok (some n) ∧ inst.call_mut k n = ok (b,k) := by
           rw [split_]
           intro s m
           rcases List.mem_append.1 m with m | m
@@ -166,16 +168,45 @@ theorem kept {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (o : O
         | Ok r =>
           refine Every.known rfl (Every.known rfl (Every.known rfl ?_))
           refine (rest_ i6 i6 r si e1 e2 rfl e3).imp fun c h => ?_
-          cases c <;> exact h
+          rcases c with ⟨_,_,_,_,_,_⟩ | _ <;> exact h
       · have one : place = i6 := UScalar.eq_of_val_eq (by simpa using one)
         cases rows with
         | none => exact Every.known rfl (Every.step fun x no => by simp [core.option.Option.unwrap] at no)
         | some r =>
           refine Every.known rfl (Every.known rfl ?_)
           refine (rest_ i6 place r si e1 e2 one (by rw [← one]; exact cache r rfl)).imp fun c h => ?_
-          cases c <;> exact h
+          rcases c with ⟨_,_,_,_,_,_⟩ | _ <;> exact h
   intro r run
   unfold bald_reloc_recovery.excluded.retain_by_symbol at run
   exact round sites.val.length 0#usize sites core.num.Usize.MAX none 0#usize (by simp) rfl (by simp) rfl (by simp) (by simp) (by simp) r run
+
+/-- What a step leaves of the sites: in their order, those that name nothing that is gone. -/
+structure Leaves (o : ObjectFile (σ := σ)) (Gone : Std.Usize → Prop) (sites left : List SectionRelocationId) : Prop where
+  order : left.Sublist sites
+  /-- A site that is left out names something that is gone. -/
+  out : ∀ s ∈ sites, s ∉ left → ∃ n, named o s = ok (some n) ∧ Gone n
+  /-- One that is left names nothing that is gone. -/
+  stays : ∀ s ∈ left, ∀ n, named o s = ok (some n) → ¬ Gone n
+
+/-- `retain_by_symbol` with a test that asks for `Gone`. -/
+theorem leaves {T : Type} {inst : core.ops.function.FnMut T Std.Usize Bool} {o : ObjectFile (σ := σ)} {sites : alloc.vec.Vec SectionRelocationId} {k : T} {Gone : Std.Usize → Prop}
+    (asks : ∀ n, Every (inst.call_mut k n) fun r => r.2 = k ∧ (r.1 = false ↔ Gone n)) :
+    Every (bald_reloc_recovery.excluded.retain_by_symbol inst o sites k) fun r => r.1 = .Ok () → Leaves o Gone sites.val r.2.1.val := by
+  refine (kept inst o sites k fun n => (asks n).imp fun _ h => h.1).imp fun r h fine => ?_
+  obtain ⟨is,all⟩ := h fine
+  have test : ∀ s ∈ sites.val, ∃ n, named o s = ok (some n) ∧ (passes inst k o s = false ↔ Gone n) := by
+    intro s m
+    obtain ⟨n,b,e1,e2⟩ := all s m
+    exact ⟨n,e1,by simpa [passes,e1,e2] using (asks n _ e2).2⟩
+  refine ⟨by rw [is]; exact List.filter_sublist,fun s m no => ?_,fun s m n e => ?_⟩
+  · obtain ⟨n,e1,e2⟩ := test s m
+    refine ⟨n,e1,e2.1 ?_⟩
+    rw [is,List.mem_filter] at no
+    simpa [m] using no
+  · rw [is,List.mem_filter] at m
+    obtain ⟨n',e1,e2⟩ := test s m.1
+    rw [e,ok.injEq,Option.some.injEq] at e1; subst e1
+    rw [← e2,m.2]; simp
 #print axioms kept
+#print axioms leaves
 end DroppedSites
