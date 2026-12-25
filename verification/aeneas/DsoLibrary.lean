@@ -1,5 +1,6 @@
 import DsoListed
 import DsoSymtab
+import DsoSections
 
 /-! The symbols of a library, from its file to the definitions that a lookup uses. -/
 open Aeneas Aeneas.Std Result ParseRun HashedNames
@@ -17,7 +18,7 @@ structure Allocates (σ : Type) [Foreign σ] [Calls σ] (content : cell.MapCell 
 /-- The definitions come from these tables of the file. -/
 structure Read (content : cell.MapCell (σ := σ) → Option Map) (l : Library (σ := σ)) (h : Shdr) (t : Tables) (d : Definitions (σ := σ))
     (s : Source (σ := σ)) : Prop where
-  found : Found l.data.val l.sections.val h (l.versym.map Slice.len) t
+  found : Found (σ := σ) l.data.val l.sections.val h (l.versym.map Slice.len) t
   source : d.source = some s
   empty : content d.map = none
   syms : s.lookup.syms = t.syms
@@ -27,7 +28,11 @@ structure Read (content : cell.MapCell (σ := σ) → Option Map) (l : Library (
   first : s.lookup.first_global.val = h.sh_info.val
   sparc : s.lookup.sparc = true ↔ l.ehdr.e_machine = bald_elf_types.EM_SPARCV9
   sections : s.sections = l.sections
-  hash : ∀ g, s.lookup.hash = some g → 64#u8 ∉ s.lookup.strtab.val
+  relro : s.relro.val = guarded l.phdrs.val
+  hash : ∀ g, s.lookup.hash = some g → 64#u8 ∉ s.lookup.strtab.val ∧ t.hash = some g
+  /-- The keys are the names of all symbols but the first in order, and behind them the names with versions. -/
+  rows : s.list.rows.map (fun r => (r.1.val,r.2.val)) = (List.range' 1 (t.syms.val.length - 1)).flatMap (plainAt s.lookup) ++
+    (List.range' 1 (t.syms.val.length - 1)).flatMap (versionedAt s.lookup)
   listed : (∀ y, t.syms.val[0]? = some y → ¬ Shown s.lookup 0 y) → Listed s.lookup s.list
 
 theorem lazy_ok {content} (allocates : Allocates σ content) {par storage lookup sections relro any keys d}
@@ -71,7 +76,7 @@ theorem trusted_ok {syms : Slice Sym} {l : Lookup} {strtab : Slice Std.U8} {g}
 theorem lookup_ok {syms strtab versym versions first machine hash l}
     (run : Lookup.new (σ := σ) syms strtab versym versions first machine hash = ok l) :
     l.syms = syms ∧ l.strtab = strtab ∧ l.versym = versym ∧ l.versions = versions ∧ l.first_global = first ∧
-      (l.sparc = true ↔ machine = bald_elf_types.EM_SPARCV9) ∧ ∀ g, l.hash = some g → 64#u8 ∉ strtab.val := by
+      (l.sparc = true ↔ machine = bald_elf_types.EM_SPARCV9) ∧ ∀ g, l.hash = some g → 64#u8 ∉ strtab.val ∧ hash = some g := by
   unfold Lookup.new at run
   peel run with o keep
   cases same run
@@ -84,7 +89,7 @@ theorem lookup_ok {syms strtab versym versions first machine hash l}
     peel keep with b test
     cases b with
     | false => cases same keep
-    | true => exact trusted_ok test
+    | true => cases same keep; exact ⟨trusted_ok test,rfl⟩
 
 theorem each_all {α β : Type} {f : α → Result β} : ∀ {xs : List α} {ys : List β}, bald_par.each f xs = ok ys → List.Forall₂ (fun x y => f x = ok y) xs ys
   | [], ys, h => by cases same h; exact .nil
@@ -159,9 +164,13 @@ theorem read_symbols_ok (host : Host σ) (joins : Joins σ) (concats : Concats �
   peel run with base start
   obtain ⟨list,s,finished,b1,b2,b3,b4,b5,b6⟩ := lazy_ok allocates lazy
   have done_ : Read content l h t d s := by
-    refine ⟨?_,b1,b2,by rw [b3,a1],by rw [b3,a2],by rw [b3,a3],by rw [b3,a4],by rw [b3,a5,first_],by rw [b3]; exact a6,b4,?_,?_⟩
+    refine ⟨?_,b1,b2,by rw [b3,a1],by rw [b3,a2],by rw [b3,a3],by rw [b3,a4],by rw [b3,a5,first_],by rw [b3]; exact a6,b4,
+      by rw [b5,allocates.copied copy,bald_dso_definitions.deref_val,relro_ok ranges],?_,?_,?_⟩
     · rw [← lengths lens]; exact found
     · intro g is; rw [b3] at is ⊢; rw [a2]; exact a7 g is
+    · rw [again] at finished
+      rw [b3,b6,← a1,← collected.names,← collected.written]
+      exact (finish_ok joins finished collected.sound).2.2
     · intro zero
       rw [b3] at zero ⊢
       rw [b6]

@@ -135,4 +135,35 @@ def PlainOnce := seen (first_definition.closure.closure_1.Insts.CoreOpsFunctionF
   (core.iter.traits.collect.IntoIteratorVec (Unit × SharedObject (σ := Unit)))
   (false,bare,(Array.make 2#usize [64#u8,64#u8]).to_slice) ()) (·.isNone)
 
+/-! # A definition and its section -/
+
+/-- A library with an empty section 1, without a file for its contents, and with this alignment. -/
+def owner (align : Std.U64) : SharedObject (σ := Unit) :=
+  ⟨0#usize,0#u32,false,false,false,false,false,"",alloc.vec.Vec.new _,⟨(),none,false,⟨none⟩⟩,alloc.vec.Vec.new _,⟨[]⟩,alloc.vec.Vec.new _,alloc.vec.Vec.new _,
+    alloc.vec.Vec.new _,alloc.vec.Vec.new _,false,false,false,none,false,false,false,62#u16,false,false,
+    ⟨0#u8,false,(Array.make 2#usize [section_ 0#u32 0#u64 0#u32 0#u32,{ section_ 8#u32 0#u64 0#u32 0#u32 with sh_addralign := align }]).to_slice,
+      .from [] (by simp),.from [] (by simp)⟩,0#u32,0#u32⟩
+
+def definition (kind : Std.U8) : DsoSym := ⟨0#u8,false,false,false,kind,false,1#u16,0#u64,8#u64,none⟩
+
+/-- The alignment that address 8 has in a section with alignment 0. -/
+def CopyAlign := seen ((owner 0#u64).copy_alignment (definition 1#u8)) UScalar.val
+
+/-- Whether a variable and an indirect function can grow tentative storage. -/
+def CommonGrows := [1#u8,10#u8].map fun kind => seen ((owner 1#u64).enlarges_common (definition kind)) id
+
+/-- Whether an empty variable takes the place of tentative storage. -/
+def CommonTaken := seen ((owner 1#u64).displaces_common (definition 1#u8)) id
+
+/-- The range that the loader protects, of a header with 3 bytes in the file and 5 in memory. -/
+def RelroRange := seen (relro (Array.make 1#usize [⟨0x6474e552#u32,4#u32,0#u64,16#u64,0#u64,3#u64,5#u64,1#u64⟩]).to_slice)
+  (·.val.map fun r => (r.1.val,r.2.val))
+
+/-- Whether a filter can shift hashes by 32 bits. -/
+def HashShift := seen (GnuHash.parse (σ := Unit) (Array.make 28#usize [1#u8,0#u8,0#u8,0#u8,1#u8,0#u8,0#u8,0#u8,1#u8,0#u8,0#u8,0#u8,32#u8,0#u8,0#u8,0#u8,
+  0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8]).to_slice 1#usize false) (·.isSome)
+
+/-- The highest index after a needed version with index 2 and the hidden bit. -/
+def NeedHidden := seen (put_need (σ := Unit) (alloc.vec.Vec.new _) lookup.strtab ⟨1#u16,1#u16,1#u32,16#u32,0#u32⟩ ⟨0#u32,0#u16,32770#u16,1#u32,0#u32⟩) (·.val.length)
+
 end DynamicCases
