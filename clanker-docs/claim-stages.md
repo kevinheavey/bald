@@ -494,8 +494,12 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
 - [FramePlt](../verification/aeneas/FramePlt.lean): Bald's own records for `.plt` and `.plt.sec`. By `owns`, the finished section has them behind those of the inputs, each is a
   header or a description that leads to its section, and the search table has their rows. By `describes` and `sited`, the plans of `describe` are like that once `Plan::hints` asks for
   no other layout. `rights_lists` and `FrameAll.lists` cover links with these records and links without (`FrameRights.Plt`). A plan without a header of its own uses one of the inputs that has the bytes of
-  the usual one and no relocations, as in most C programs. Not proved: that `attach_one` finds that header and puts the plans one behind the other (`Plt.reuse`, `Plt.stack`). By
+  the usual one and no relocations, as in most C programs. By
   `plt_witness` in [FramePltWitness](../verification/aeneas/FramePltWitness.lean), the hypotheses of `owns` about the layout hold together for a program with both sections.
+- [FrameAdded](../verification/aeneas/FrameAdded.lean): `attach_one` changes nothing, or adds one plan at the end of the records and moves the end mark behind it (`attached`). It
+  gives the plan the header of an input only if that has the bytes of `standard` and no relocations (`Picked`). By `booked` in
+  [FrameBooked](../verification/aeneas/FrameBooked.lean), the plans of several calls lie one behind the other, as `Plt.stack` asks. Not proved: that the bytes and relocations
+  that Bald reads there are those of the claim's input (`Plt.reuse`), and that each plan reaches its section once the layout has settled (`FramePlt.sited` needs the hints of the last round).
 - [FrameComes](../verification/aeneas/FrameComes.lean): the walk through the input sections (`FrameAny.section_exact`) and the collector (`any_link`) give `Comes` for each record,
   with the header that its pointer names, and leave out the descriptions of no code. `Section` lists what this needs of an input section.
 - [FrameAll](../verification/aeneas/FrameAll.lean) puts all sections together (`lists`): the claim holds for all functions that `described` lists, if Bald keeps them (`Keeps`). By

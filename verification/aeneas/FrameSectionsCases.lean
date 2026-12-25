@@ -16,20 +16,31 @@ instance : Foreign Unit := by
 /-- A list as a slice. -/
 def slice {T : Type} (l : List T) (h : l.length ≤ 128 := by decide) : Slice T := Slice.from l (by scalar_tac)
 
-/-- The records get the byte 1 and have one row, the rows are sorted already, and the search table gets the byte 2. -/
+/-- The records get the byte 1 and have one row, the rows are sorted already, and the search table gets the byte 2. Each function goes where its type fits, since their
+numbers change with the translation. -/
 instance : Calls Unit := by
   constructor
-  case function0 => exact fun _ _ _ _ rows _ => ok rows
-  case function1 => exact fun _ _ _ out _ _ _ _ => do
-    let out ← core.slice.Slice.fill core.clone.CloneU8 out 2#u8
-    ok (.Ok (),out)
-  case function3 => exact fun _ => ok ()
-  case function5 => exact fun _ => ok false
-  case function6 => exact fun _ _ _ _ out => do
-    let out ← core.slice.Slice.fill core.clone.CloneU8 out 1#u8
-    ok (.Ok (alloc.vec.Vec.from [(0#u64,0#u64)] (by scalar_tac),.new _),out)
-  case function7 => exact fun _ _ _ _ _ => ok (.Ok ⟨3#usize,Array.repeat 128#usize 7#u8,(5#u64,6#u64)⟩)
-  all_goals intros; exact fail .panic
+  all_goals first
+    | exact fun _ _ _ _ rows _ => ok rows
+    | exact fun _ _ _ out _ _ _ _ => do
+        let out ← core.slice.Slice.fill core.clone.CloneU8 out 2#u8
+        ok (.Ok (),out)
+    | exact fun _ _ _ _ out => do
+        let out ← core.slice.Slice.fill core.clone.CloneU8 out 1#u8
+        ok (.Ok (alloc.vec.Vec.from [(0#u64,0#u64)] (by scalar_tac),.new _),out)
+    | exact fun _ _ _ _ _ => ok (.Ok ⟨3#usize,Array.repeat 128#usize 7#u8,(5#u64,6#u64)⟩)
+    | exact fun p cie _ => ok (.Ok (),.mk none p.offset p.section p.span p.code_offset p.bytes 20#u8 p.wide p.x64 p.big (cie.getD p.offset) p.fde p.phase p.mask p.bias)
+    | exact fun _ _ => ok (Array.repeat 24#usize 1#u8)
+    | exact fun _ _ => ok (.Ok (slice (List.replicate 32 1#u8)))
+    | exact fun _ _ => ok (.Ok (.Full (slice [])))
+    | exact fun _ _ => ok none
+    | exact fun _ x => ok x
+    | exact fun rows => match rows with | .Full s => ok (.Full ⟨s,0⟩) | .Compact s => ok (.Compact ⟨s,0⟩)
+    | exact fun rows => ok (none,rows)
+    | exact fun _ => ok ()
+    | exact fun _ => ok false
+    | exact fun _ => ok 0#usize
+    | intros; exact fail .panic
 
 /-- Every table is empty, every number zero and every condition false. -/
 macro "blank" : tactic => `(tactic| repeat' first
@@ -73,5 +84,26 @@ def FramePlanBytes : Option (List (Nat × Nat) × List (Nat × Nat)) :=
   | .ok (.Ok (),out,rows) => some (runs (out.bytes.ptr.val.map (·.val)),rows.val.map fun row => (row.1.val,row.2.val))
   | _ => none
 def FramePlanRow : Option (List (Nat × Nat) × List (Nat × Nat)) := FramePlanBytes
+
+/-- Two sections with entries, behind one header of the inputs that both use. Each plan has 20 bytes. -/
+def attach : Option (List Nat × List (Nat × Nat)) :=
+  let file : bald_input_types.ObjectFile (σ := Unit) := by blank
+  let eh : bald_layout_script_types.EhFrames (σ := Unit) :=
+    { (by blank : bald_layout_script_types.EhFrames (σ := Unit)) with size := 104#u64, input := .Gnu, frags := (.from [⟨(),0#u32,24#u32,0#u64,.Cie 0#u32⟩] (by simp; scalar_tac) : alloc.vec.Vec _) }
+  let plt : bald_layout_types.PltSections := { (by blank : bald_layout_types.PltSections) with code := 0#u32 }
+  let run := fun eh => bald_plt_unwind.attach_one eh plt layout.outsecs (.X86_64,slice [file],⟨false,false⟩)
+  match (do
+    let (_,eh) ← run eh
+    run eh).match with
+  | .ok (.Ok (),eh) =>
+    let list : List (Nat × Nat) := match eh.generated with
+      | some (.mk (some q) at_ _ _ _ _ _ _ _ _ cie _ _ _ _) => [(at_.val,cie.val),(q.offset.val,q.cie.val)]
+      | some (.mk none at_ _ _ _ _ _ _ _ _ cie _ _ _ _) => [(at_.val,cie.val)]
+      | none => []
+    some ([eh.size.val,eh.fde_count.val],list)
+  | _ => none
+def FrameAddedSize : Option (List Nat × List (Nat × Nat)) := attach
+def FrameAddedNext : Option (List Nat × List (Nat × Nat)) := attach
+def FrameAddedHeader : Option (List Nat × List (Nat × Nat)) := attach
 
 end FrameSectionsCases
