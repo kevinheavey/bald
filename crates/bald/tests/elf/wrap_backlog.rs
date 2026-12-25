@@ -266,3 +266,24 @@ fn a_file_that_defines_the_real_name_reads_the_original_in_lld_mode() {
         assert_eq!(Command::new(t.path("exe")).status().unwrap().code(), Some(code), "lld={lld}, wrap={wrap}");
     }
 }
+
+/// `__wrap_n0` is as strong as `n0` for ld.lld, also if `n0` is COMMON storage that nothing uses. The library goes on exporting `n0`.
+#[test]
+fn an_unused_common_makes_its_wrapper_strong_in_lld_mode() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("strong.s", ".comm n0,8,8\n");
+    t.add_source("weak_use.s", ".weak n0\n.data\n.quad n0\n");
+    for args in [&["strong.o"][..], &["weak_use.o", "strong.o"]] {
+        link(&t, "lib.so", &[args, &["-shared", "--wrap=n0"]].concat(), true);
+        let symbols = readelf_stdout(&["--dyn-syms", "-W"], &t.path("lib.so"));
+        let row = |name: &str| {
+            symbols
+                .lines()
+                .map(|line| line.split_whitespace().collect::<Vec<_>>())
+                .find(|row| row.last() == Some(&name))
+        };
+        let wrapper = row("__wrap_n0").unwrap_or_else(|| panic!("{args:?}: {symbols}"));
+        assert_eq!((wrapper[4], wrapper[6]), ("GLOBAL", "UND"), "{args:?}: {symbols}");
+        assert_ne!(row("n0").unwrap_or_else(|| panic!("{args:?}: {symbols}"))[6], "UND", "{args:?}: {symbols}");
+    }
+}
