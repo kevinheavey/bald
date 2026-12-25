@@ -725,9 +725,17 @@ are about single functions. Stream 84 should remove the last of these:
 - `dedup_frags` calls `merge_names` and then `dedup_named`, with its own sections in both, and `prescan_grouped` does the same with `scan`, `merge_names` and `dedup`.
 - `finish_merge_dedup` calls `place_shards` with these shards and its output sections, then `rebase_tables`, which calls `rebase_table` once for
   each table with the bases of its section, and later steps only make the sections larger. [names_of_placed and rests_of_names](../verification/aeneas/MergeStageNames.lean) prove the rest.
-- On the grouped route, `room` returns as many records as it is asked for. The model of `place_shards` says that each shard runs `place` once and that the
-  table then has every row that one of them wrote. The Rust test `shards_share_a_table` and the case `ShardPlaced` compare it with a run of four threads.
-  A section of a linker script's block may have at most 2^32 - 2^27 bytes in `dedup_in_batches_sound`, because a group counts its fragments in 32 bits.
+- On the grouped route, `room` returns as many records as it is asked for. In the parallel loop of `place_shards`
+  - each of the 32 shards runs `Shard::place` once, and changes only its own shard besides the table (Rust checks this: each closure has one `&mut Shard`);
+  - all of them write into one table through `SharedMut`, which Rust does not check. No two of these writes may meet: a fragment belongs to one shard, which writes only
+    slot `frag_start[input] + fragment`, and by `places_apart` no two fragments have the same slot. The slots are inside the table, since `frag_start` ends with its length;
+  - no shard reads the table, so it does not matter in which order they run, and Rayon's join makes all writes visible to what follows.
+
+  The model (`bald_par.settled`) therefore returns any table and shards such that every shard's `place` returns the shard, and each row that it wrote is still in
+  its slot. It says nothing of slots that no shard wrote. The Rust test `shards_share_a_table` and the case `ShardPlaced` compare it with one run of four threads.
+
+- A section of a linker script's block may have at most 2^32 - 2^27 bytes in `dedup_in_batches_sound`, because a group
+  counts its fragments in 32 bits.
 
 **Assumptions about unwind records.** [FrameClaims](../verification/aeneas/FrameClaims.lean) proves `UnwindClaim` from
 `Supplied`. These are facts about Bald's own code, which stream 88 still
