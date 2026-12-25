@@ -342,17 +342,22 @@ def fetch : (n : Nat) → Search → List Name → Search
     | some i => let m := left[i]!
       if m.2 || !missing [n] x n then fetch k (x,left) ns else fetch k (x.push m.1,left.set i (m.1,true)) (m.1.needs ++ ns)
 
-/-- LLD waits for a definition of this name: nothing defines it, and the command or an object has a strong reference. If no object refers to it, the first
-library that does decides. So a strong reference of a library gives way to a weak one of an object. -/
-def awaited (asked : List Name) (x : Inputs) (n : Name) : Bool :=
-  let strong := fun (library : Bool) => x.toList.filterMap fun o =>
-    if (num o.bytes 16 2 == 3) != library then none else (o.symbols.find? fun s => s.name == n && s.bind != 0 && s.place == 0).map (·.bind != 2)
-  strongest x n == 0 && (asked.contains n || (strong false).contains true || (strong false).isEmpty && (strong true).head? == some true)
+def isLibrary (o : Object) : Bool := num o.bytes 16 2 == 3
 
-/-- For LLD, a name is weak if its definition is, or if nothing defines it and all references are weak. -/
+/-- The command or an object has a strong reference to the name. If no object refers to it, the first library with the name decides.
+So a strong reference of a library gives way to a weak one of an object. (The definition of a library has its real binding as its value.) -/
+def needed (asked : List Name) (x : Inputs) (n : Name) : Bool :=
+  let strong := fun (library : Bool) => x.toList.filterMap fun o => if isLibrary o != library then none else
+    (o.symbols.find? fun s => s.name == n && s.bind != 0 && (library || s.place == 0)).map fun s => if s.place == 0 then s.bind != 2 else s.value != 2
+  asked.contains n || (strong false).contains true || (strong false).isEmpty && (strong true).head? == some true
+
+/-- LLD waits for a definition of this name. -/
+def awaited (asked : List Name) (x : Inputs) (n : Name) : Bool := strongest x n == 0 && needed asked x n
+
+/-- For LLD, a name is weak if its definition in an object is, or if no object defines it and it isn't needed. -/
 def isWeak (asked : List Name) (x : Inputs) (n : Name) : Bool :=
-  let refers := fun (weak : Bool) => x.any fun o => o.symbols.any fun s => s.name == n && s.bind != 0 && s.place == 0 && (s.bind == 2) == weak
-  strongest x n == 1 || strongest x n == 0 && !asked.contains n && refers true && !refers false
+  let own := strongest (x.filter (!isLibrary ·)) n
+  own == 1 || own == 0 && !needed asked x n && x.any (·.symbols.any fun s => s.name == n && s.bind != 0)
 
 /-- What LLD does at the end for `--wrap f`, if any file or archive has the name `f`: it looks for `__wrap_f`, then for `f` if something has the name
 `__real_f`, but for neither if `f` is weak, and then for `__real_f`. The list has the names `f` for which this happened. -/
@@ -391,7 +396,7 @@ def Request.wrap (r : Request) (o : Object) : Object :=
   { o with symbols := o.symbols.map fun s => if s.place != 0 then s else {s with name := renamed r.wrapped s.name} }
 
 /-- LLD gives them to all references. If the file defines the old name, they get an entry of their own behind the others. -/
-def redirect (wrapped : List Name) (o : Object) : Object :=
+def redirect (wrapped : List Name) (o : Object) : Object := if isLibrary o then o else
   let moves := fun (s : Symbol) => s.bind != 0 && s.place != 0 && renamed wrapped s.name != s.name
   { o with
     symbols := o.symbols.map (fun s => if s.bind == 0 || s.place != 0 then s else {s with name := renamed wrapped s.name}) ++
@@ -421,13 +426,13 @@ def Command.selectAsked (c : Command) (items : List Group) : Inputs :=
 
 /-- For LLD, each library takes part where it first stands, even behind `--as-needed`. It can be left out in the end if all its places are behind that. -/
 def onceEach (files : Pool) : Pool :=
-  let library := fun (m : Candidate) => num m.1.bytes 16 2 == 3
+  let library := fun (m : Candidate) => isLibrary m.1
   let same := fun (m k : Candidate) => library k && k.1.sections[0]!.name == m.1.sections[0]!.name
   (files.zipIdx.filter fun (m,i) => !library m || !(files.take i).any (same m)).map fun (m,_) =>
     if library m then ({m.1 with member := (files.filter (same m)).all (·.1.member)},true) else m
 
-/-- The files and the request of a command. `opened` can add what `library` leaves out. With LLD's rules, some commands aren't covered yet:
-`--defsym` for a name of `--wrap`, and `--wrap` with a shared library. -/
+/-- The files and the request of a command. `opened` can add what `library` leaves out. With LLD's rules, `--defsym` for a name of
+`--wrap` isn't covered yet. -/
 def Command.inputs (files : Name → Option ByteArray) (words : List String) (opened : Object → Object := id) : Option (Inputs × Request) :=
   (Command.of files words).bind fun c =>
     let r := c.request
@@ -435,10 +440,9 @@ def Command.inputs (files : Name → Option ByteArray) (words : List String) (op
     if r.lld = some true then
       let mixed := (r.defined.flatMap fun d => d.1 :: d.2.1.toList).any fun n =>
         r.wrapped.any fun f => [f,ascii "__wrap_" ++ f,ascii "__real_" ++ f].contains n
-      let library := fun (o : Object) => num o.bytes 16 2 == 3
-      if mixed || !r.wrapped.isEmpty && all.any (library ·.1) then none else
+      if mixed then none else
       let late := (if r.shared && r.entry == ascii "_start" then [] else [r.entry]) ++ r.defined.filterMap (·.2.1)
-      let (x,used) := selectAhead r.asked late r.wrapped (onceEach (all.map fun m => (if library m.1 then opened m.1 else m.1,m.2)))
+      let (x,used) := selectAhead r.asked late r.wrapped (onceEach (all.map fun m => (if isLibrary m.1 then opened m.1 else m.1,m.2)))
       some ((aliased (r.own ++ if used.isEmpty then x else x.map (redirect used))).map fun o => {o with lld := true},r)
     else
     let items := c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))
