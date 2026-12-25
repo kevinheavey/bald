@@ -215,6 +215,11 @@ def Demand.reading (d : Demand) : ReadMode :=
   | .ordinary => .reference
   | .runtime => .runtime
 
+/-- The files that a link reads, with the archive members `ms`, have only what linkers treat alike. -/
+def Comparable (files : Files) (inputs : List ScriptSource.Argument) (r : Request) (ms : List ByteArray) (i : LinkResolve.Input) (ps : List Part) : Prop :=
+  (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate r.gc (r.regular ++ ms) i ∧ Unread i ps ∧
+    Unpooled r.options i ps ∧ ¬Passed files inputs r.options i ∧ ¬Overtaken i ∧ Unassigned r.options i
+
 /-- What the command asks for, when it is a static x86-64 link with the
 default layout and options that both linkers know. The planning stages of
 the reference define this, so options, archive searches and COMDAT choices
@@ -234,8 +239,7 @@ inductive Asks (files : Files) (args : List String) : Demand → Prop
       r.options.markers = [] →
       (∀ ms i ps a, archiveGroup r.regular.length r.archives (Demand.reading ⟨mode,r,s.job.frameHeader,p.notes.named⟩) = .ok ms →
         decodeWith r.regular ms r.options (Demand.reading ⟨mode,r,s.job.frameHeader,p.notes.named⟩) = .ok (i,ps,a) →
-        (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate r.gc (r.regular ++ ms) i ∧ Unread i ps ∧
-          Unpooled r.options i ps ∧ ¬Passed files src.files r.options i ∧ ¬Overtaken i ∧ Unassigned r.options i) →
+        Comparable files src.files r ms i ps) →
       Asks files args ⟨mode,r,s.job.frameHeader,p.notes.named⟩
 
 /-- The last stage can move the section headers, add symbols and debug
