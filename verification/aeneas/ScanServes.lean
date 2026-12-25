@@ -1,4 +1,4 @@
-import LibraryNotes
+import SectionNotes
 import GotChange
 import SlotStage
 open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_imports bald_reloc_scan_x86_64.bald_reloc_scan LinkReference.TlsLower
@@ -497,7 +497,39 @@ theorem library_served (same : Same p a n text r) {cx : FileCx} {uses new late}
       simp [way] at q ⊢
       simp [q]
 
+/-- **A field with a size gets it**, if the loader writes those that the scan notes for it. A field in LLD mode that takes the size of a copy is not covered.
+`own` is about a protected symbol of the image, and `zero` about a weak name without a definition in an executable. -/
+theorem size_served (same : Same p a n text r) {cx : FileCx} {uses late} (agree : Agree p cx r (p.link.key a.file (source p a).relocs[n]!.symbol))
+    (filled : late = true → s.filled.contains ((a.file,a.data.index),(source p a).relocs[n]!.offset) = true) (copy : cx.common.lld = false ∨ cx.shared = true ∨ text.writable = true)
+    (own : ∀ g f x, Names cx r g → cx.global_flags.val[g.val]? = some f → cx.common.resolution.globals.val[g.val]? = some x → f &&& 8#u8 = 0#u8 → x.visibility = 3#u8 → cx.common.lld = false →
+      bound p (p.link.key a.file (source p a).relocs[n]!.symbol) = false)
+    (zero : ∀ g f, Names cx r g → cx.global_flags.val[g.val]? = some f → f &&& 32#u8 ≠ 0#u8 → cx.common.pic = false ∨ cx.shared = false →
+      absent p (p.link.key a.file (source p a).relocs[n]!.symbol) = true)
+    (asked : Sizes cx text r uses late) : serves p s changes a n = true := by
+  have type_ : (row r).code ∈ sizes := by cases asked <;> assumption
+  have value_ : (X86.rule (row r).code).map (·.value) = some .size := by
+    simp only [sizes,List.mem_cons,List.not_mem_nil,or_false] at type_
+    rcases type_ with h | h <;> rw [h] <;> rfl
+  refine serves_way (by rw [same.code]; exact value_) ?_
+  unfold way
+  cases asked with
+  | own home => simp [agree.home home]
+  | @bound g f x v names flags_ _ _ at_ see =>
+    by_cases a1 : cx.common.lld = false ∧ f &&& 8#u8 = 0#u8 ∧ v = 3#u8
+    · simp [own g f x names flags_ at_ a1.2.1 (see.trans a1.2.2) a1.1]
+    by_cases a2 : f &&& 32#u8 ≠ 0#u8 ∧ (cx.common.pic = false ∨ cx.common.lld = false ∧ cx.shared = false)
+    · simp [zero g f names flags_ a2.1 (a2.2.imp_right (·.2))]
+    have a3 : ¬(cx.common.lld = true ∧ cx.shared = false ∧ text.writable = false ∧ f &&& 8#u8 ≠ 0#u8) := by
+      rintro ⟨x,y,z,_⟩
+      rcases copy with h | h | h
+      · rw [x] at h; cases h
+      · rw [y] at h; cases h
+      · rw [z] at h; cases h
+    have q := filled (by unfold sizeUses; rw [ite_eq_right a1,ite_eq_right a2,ite_eq_right a3])
+    simp only [q,Bool.true_or]
+
 #print axioms program_served
 #print axioms call_served
 #print axioms library_served
+#print axioms size_served
 end Scan.Loop

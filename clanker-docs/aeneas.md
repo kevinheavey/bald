@@ -521,11 +521,11 @@ The suite replaced 379 Kani harnesses:
   exactly that use and that slot to the demands (`slot_site`, `slot_pair`).
   Not covered: descriptors that an executable rewrites, and accesses that become initial-exec because another file makes one.
 - [LoopNotes](../verification/aeneas/LoopNotes.lean): the loop over a loaded section adds what its relocations ask for, in their order, and nothing else
-  (`section_notes`). [ProgramNotes](../verification/aeneas/ProgramNotes.lean) uses it for an executable that links shared libraries, position-independent or not
-  (`program_section`): `Asked` lists the uses of symbols and the GOT slots of each relocation, for symbols of the image and of a library. The slots have the kinds that the reference
+  (`section_notes`). [SectionNotes](../verification/aeneas/SectionNotes.lean) uses it for an executable that links shared libraries, position-independent or not
+  (`program_section`), and for a shared library (`library_section`). For an executable, `Asked` in [ProgramNotes](../verification/aeneas/ProgramNotes.lean) lists the uses of symbols and the GOT slots of each relocation, for symbols of the image and of a library. The slots have the kinds that the reference
   gives the types (`slot_kinds`). The theorems also list the fields that the loader may have to write: every 64-bit
   word, and in GNU mode the 32-bit distances of a shared library's writable data.
-  [LibraryNotes](../verification/aeneas/LibraryNotes.lean) does the same for a shared library (`library_section`, `Exports`), with the slots for thread-local variables of its own
+  [LibraryNotes](../verification/aeneas/LibraryNotes.lean) does the same for a shared library (`Exports`), with the slots for thread-local variables of its own
   ([OwnSlots](../verification/aeneas/OwnSlots.lean)). [OwnLoads](../verification/aeneas/OwnLoads.lean) says when an image needs a slot for an address of its own (`own_load`), given what
   `classify_gotpcrel_for` says about the instruction, which `classify_exact` describes in a translation of its own.
   [FileNotes](../verification/aeneas/FileNotes.lean) puts the sections of a file together (`file_notes`).
@@ -537,8 +537,10 @@ The suite replaced 379 Kani harnesses:
   `library_served`). They assume that the reference and Bald agree about the symbol (`Agree`), and that the later stages change each instruction for which
   the scan notes no slot. [GotChange](../verification/aeneas/GotChange.lean) proves that these are instructions that a linker may change (`changes`).
   Not covered: which calls to hidden functions such an executable notes in GNU mode (`call_noted` says that they change nothing else); the general-dynamic access that Bald
-  rewrites for a library's variable (`slot_kinds` leaves it out); `-Bsymbolic` with IFUNCs, and the word of an IFUNC that another
-  module can define; and sizes.
+  rewrites for a library's variable (`slot_kinds` leaves it out); `-Bsymbolic` with IFUNCs; and the word of an IFUNC that another
+  module can define.
+  [ScanSizes](../verification/aeneas/ScanSizes.lean): a field with the size of a symbol (`size_ready`). The loader writes it if it binds the symbol, except in the
+  cases that `sizeUses` lists. `size_served` in `ScanServes` says that this is enough, except for the size of a copied variable in LLD mode.
   [EhNotes](../verification/aeneas/EhNotes.lean): what the scan of `.eh_frame` adds (`frame_notes`), which `file_notes` assumes of it. `Framed` lists what
   each relocation asks for: a slot for a load from the GOT, a fixed address for a library's symbol, and a word for the loader if GNU mode leaves an address in a
   position-independent image as it is. The scan looks at sixteen relocations at a time and skips only those that ask for nothing

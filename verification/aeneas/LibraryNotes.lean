@@ -212,26 +212,5 @@ theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : 
     rw [vt] at asks
     exact ⟨b,run,asks_notes asks⟩
 
-/-- **A loaded section of a shared library.** The scan accepts it, and asks the loader for exactly the uses of symbols and the GOT slots that `Exports`
-gives its relocations, in their order. -/
-theorem library_section (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.options.symbolic_ifuncs = none) (keep : x.options.keep_slots = false) (absolute : Bool)
-    (table : bald_reloc_scan_x86_64_classes.build_rclass false true true false absolute = ok x.classes)
-    (cx : FileCx) (dso : Dso cx) (once : cx.common.all_errors = false) (shndx : Std.Usize) (text : X86Section) (rows : Relocations)
-    (head : bald_elf_abi.Shdr) (is : cx.obj.sections.val[shndx.val]? = some head) (loaded : head.sh_flags &&& 2#u64 ≠ 0#u64)
-    (small : shndx.val < 2^32 ∧ count rows < 2^32) (uses : Nat → List (Id × ImportKind)) (new : Nat → List GotEntry) (left : Nat → Bool) (named stub : Nat → List GotTarget)
-    (asked : ∀ (i : Std.Usize) r, Relocations.get rows i = ok (some r) →
-      ∃ late, left i.val = (decide ((row r).code = 1) || late) ∧ Exports cx text r (uses i.val) (new i.val) late ∧
-        named i.val = (if cx.has_ifuncs then ifuncsOf cx r else []) ∧ stub i.val = (if cx.has_ifuncs then stubsOf cx head r else []))
-    (out : Demands) (honest : Honest out) (more : Nat) (room : Room out (count rows + more)) :
-    ∃ b, scan_relocations cx.has_ifuncs (target (σ := σ)) x cx shndx rows true text out = ok (.Ok (),x,text,b) ∧
-      Grows (whole rows uses) (whole rows new) (whole rows (fields shndx.val left)) (whole rows named) (whole rows stub) more out b := by
-  refine section_notes cx.has_ifuncs x cx dso.toListed dso.machine once shndx text rows head is loaded small uses new (fun _ => 0#usize) left named stub (fun i r here _ => ?_) (by simp) out honest more room
-  have lt : i.val < count rows := by
-    by_contra over
-    have := (past rows i over).symm.trans here
-    simp at this
-  obtain ⟨late,is_,asked,isNamed,isStub⟩ := asked i r here
-  exact ⟨late,is_,exports_ready x own ifuncs keep absolute table cx dso shndx text rows small i r lt asked,isNamed,isStub⟩
-
-#print axioms library_section
+#print axioms exports_ready
 end Scan.Loop

@@ -312,4 +312,8 @@ def ScanDistance := match (bald_eh_frame_policy.ConvertedFields.contains ⟨0#us
   | .ok (.Ok b,_) => some b
   | _ => none
 
+/-- What the size of a library's data notes in an executable in LLD mode, in read-only and in writable data -/
+def ScanSize := [false,true].map fun writes => kinds (import_need options 112#u8
+  { reference 32#u32 with cx := { imported with common := { imported.common with lld := true } } } 0#u32 (text writes) demands ⟨0#u32,0#u32⟩)
+
 end ScanCases

@@ -809,42 +809,8 @@ theorem slot_kinds (g : Id) : ∀ t ∈ slots ++ offsets, (SystemLink.X86.rule t
   · rename_i a
     exact (same_slot g).2 t (List.mem_append_left _ ((List.mem_append.mp h).resolve_left a))
 
-/-- **A loaded section of an executable that links shared libraries.** The scan accepts it, and asks the loader for exactly the uses of symbols and the
-GOT slots that `Asked` gives its relocations, in their order. -/
-theorem program_section (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.options.symbolic_ifuncs = none) (keep : x.options.keep_slots = false) (absolute : Bool)
-    (table : bald_reloc_scan_x86_64_classes.build_rclass x.options.pie false true false absolute = ok x.classes)
-    (cx : FileCx) (image : x.options.pie = true → cx.common.pic = true) (program : Program cx) (machine : cx.obj.e_machine.val = 62) (once : cx.common.all_errors = false)
-    (shndx : Std.Usize) (text : X86Section) (rows : Relocations)
-    (head : bald_elf_abi.Shdr) (is : cx.obj.sections.val[shndx.val]? = some head) (loaded : head.sh_flags &&& 2#u64 ≠ 0#u64)
-    (small : shndx.val < 2^32 ∧ count rows < 2^32) (space : text.bytes.val.length + 32 ≤ Std.Usize.max)
-    (uses : Nat → List (Id × ImportKind)) (new : Nat → List GotEntry) (n : Nat → Std.Usize) (left : Nat → Bool) (named stub : Nat → List GotTarget)
-    (asked : ∀ (i : Std.Usize) r, Relocations.get rows i = ok (some r) → (∀ j, j + 1 = i.val → (n j).val = 0) →
-      (row r).offset ≤ text.bytes.val.length ∧ (cx.common.pic = true → (row r).code ∈ distances → Strong cx (row r).symbol) ∧
-        (x.options.pie = true → (row r).code ∉ narrow ∧ (absolute = true → (row r).code ∈ moved → Moving cx r)) ∧
-        left i.val = decide ((row r).code = 1) ∧ Asked x.options.pie cx text rows i r (uses i.val) (new i.val) (n i.val) ∧
-          named i.val = (if cx.has_ifuncs then ifuncsOf cx r else []) ∧ stub i.val = (if cx.has_ifuncs then stubsOf cx head r else []))
-    (quiet : ∀ i, (n i).val = 1 → uses (i + 1) = [] ∧ new (i + 1) = [] ∧ (n (i + 1)).val = 0 ∧ left (i + 1) = false ∧ named (i + 1) = [] ∧ stub (i + 1) = [])
-    (out : Demands) (honest : Honest out) (more : Nat) (room : Room out (count rows + more)) :
-    ∃ b, scan_relocations cx.has_ifuncs (target (σ := σ)) x cx shndx rows true text out = ok (.Ok (),x,text,b) ∧
-      Grows (whole rows uses) (whole rows new) (whole rows (fields shndx.val left)) (whole rows named) (whole rows stub) more out b := by
-  refine section_notes cx.has_ifuncs x cx ⟨program.known,program.named⟩ machine once shndx text rows head is loaded small uses new n left named stub (fun i r here before => ?_) quiet out honest more room
-  have lt : i.val < count rows := by
-    by_contra over
-    have := (past rows i over).symm.trans here
-    simp at this
-  obtain ⟨inside,strong,wide,is_,asked,isNamed,isStub⟩ := asked i r here before
-  refine ⟨false,by rw [is_,Bool.or_false],?_,isNamed,isStub⟩
-  by_cases checked : x.options.pie = true ∧ absolute = true ∧ (row r).code ∈ moved
-  · obtain ⟨pie,yes,type_⟩ := checked
-    rw [pie,yes] at table
-    exact checked_ready x ifuncs table cx (image pie) program machine shndx text rows small i r lt (strong (image pie)) type_ ((wide pie).2 yes type_) asked
-  · refine asked_ready x own ifuncs keep absolute table cx program machine shndx text rows small space i r lt inside strong (fun p => (wide p).1) (fun p => ?_) asked
-    by_cases q : absolute = true
-    · exact .inr fun m => checked ⟨p,q,m⟩
-    · exact .inl (by simpa using q)
-
+#print axioms some_bits
 #print axioms stays_inside
 #print axioms slot_kinds
 #print axioms asked_ready
-#print axioms program_section
 end Scan.Loop
