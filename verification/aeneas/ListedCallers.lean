@@ -1,8 +1,9 @@
 import DroppedSection
 import SectionTargets
 
-/-! Going backwards from a section, the search comes to every section of an unchanged object that keeps it: `Covers.callers`.
-Here that follows from what the objects say: the relocations of their sections, their symbols and their section groups. -/
+/-! What the search is told covers what a full link sees (`Covers`). Here that follows from what the objects say: the
+relocations of their sections, their symbols and their section groups. What Bald notes of that is in `Listed`, `Sure` and
+`Rooted`. -/
 open Aeneas Aeneas.Std Result
 namespace ListedCallers
 open bald_elf_replace_imports_kept bald_elf_replace_imports_kept.rescue bald_elf_replace_references
@@ -84,14 +85,67 @@ theorem callers_listed {g : Facts K} {o : K → Object} {wins : Name → Option 
       have inside : c ∈ l := (List.of_mem_zip pair).1
       exact .head (List.mem_append_left _ (List.mem_map_of_mem (listed.groups k l (c,d) from_ mem pair))) (ih inside from_)
 
-/-- So of the three premises of `Covers` two are left. -/
-theorem covers {g : Facts K} {o : K → Object} {wins : Name → Option (K × Std.Usize)} {same : K → Prop} (listed : Listed g o wins same)
-    {root : Sec K → Prop} {refers : Sec K → Sec K → Prop}
-    (roots : ∀ s, same s.1 → root s → g.holds s.2.1 s.2.2 = true ∨ g.Wanted s)
-    (used : ∀ p s, ¬same p.1 → same s.1 → refers p s → g.Wanted s)
-    (known : ∀ p s, same p.1 → same s.1 → refers p s → Keeps o g.owner wins p s) : Covers g (fun s => ¬same s.1) root refers :=
-  ⟨fun s there => roots s (not_not.mp there),fun p s moved there => used p s moved (not_not.mp there),fun p s from_ target edge =>
-    callers_listed listed (not_not.mp from_) (not_not.mp target) (known p s (not_not.mp from_) (not_not.mp target) edge)⟩
+/-- The sections that a patch takes for kept in the objects that it lays out (`names` in `bald-elf-replace-resolve-kept`):
+roots, those with a definition that an unchanged object names, and what these keep in such objects. -/
+inductive Certain (o : K → Object) (owner : K → Std.U32) (wins : Name → Option (K × Std.Usize)) (same : K → Prop) (root : Sec K → Prop) :
+    Sec K → Prop where
+  | root {s} : ¬same s.1 → root s → Certain o owner wins same root s
+  | named {k p row s j a} : same k → row ∈ (o k).rows p → (o k).symbols[row.sym.val]? = some s → ¬SectionTargets.Local s →
+      wins ((o k).spelled (UScalar.cast .Usize row.sym)) = some (j,a) → ¬same j → Certain o owner wins same root (j,owner j,a)
+  | through {p s} : Certain o owner wins same root p → Keeps o owner wins p s → ¬same s.1 → Certain o owner wins same root s
+
+omit [DecidableEq K] in
+/-- No section of these objects that a full link keeps is missing there. -/
+theorem certain {o : K → Object} {owner : K → Std.U32} {wins : Name → Option (K × Std.Usize)} {same : K → Prop} {root : Sec K → Prop}
+    {s : Sec K} (stays : Stays root (Keeps o owner wins) s) : ¬same s.1 → Certain o owner wins same root s := by
+  induction stays with
+  | root h => exact fun moved => .root moved h
+  | @through p s _ keeps ih =>
+    intro moved
+    by_cases from_ : same p.1
+    · cases keeps with
+      | own => exact absurd from_ moved
+      | global row symbol outside won => exact .named from_ row symbol outside won moved
+      | group => exact absurd from_ moved
+    · exact .through (ih from_) keeps moved
+
+/-- What the search is told of the objects that the patch lays out. -/
+structure Sure (g : Facts K) (o : K → Object) (wins : Name → Option (K × Std.Usize)) (same : K → Prop) (root : Sec K → Prop) : Prop where
+  /-- The names that a kept section refers to count as used. -/
+  names : ∀ k p row s, Certain o g.owner wins same root (k,g.owner k,p) → row ∈ (o k).rows p → (o k).symbols[row.sym.val]? = some s →
+    ¬SectionTargets.Local s → g.used (bytes ((o k).spelled (UScalar.cast .Usize row.sym))) = true
+  /-- The definition of such a name is on the list of its section. -/
+  defines : ∀ n j a, same j → wins n = some (j,a) → g.used (bytes n) = true → n ∈ g.defines j a
+
+/-- What makes a section a root: something about itself, such as `.init_array`, or a name that the command asks for or the
+program exports. -/
+def Root (own : Sec K → Prop) (asked : Name → Prop) (owner : K → Std.U32) (wins : Name → Option (K × Std.Usize)) (s : Sec K) : Prop :=
+  own s ∨ ∃ n, asked n ∧ wins n = some (s.1,s.2.2) ∧ s.2.1 = owner s.1
+
+/-- What the search is told of roots. -/
+structure Rooted (g : Facts K) (own : Sec K → Prop) (asked : Name → Prop) (same : K → Prop) : Prop where
+  /-- The full link noted a root as one. Its chain ends there, whatever changes. -/
+  recorded : ∀ s, same s.1 → own s → g.holds s.2.1 s.2.2 = true
+  /-- `rooted` in `settle`. -/
+  used : ∀ n, asked n → g.used (bytes n) = true
+
+/-- **What the search is told covers what a full link sees.** -/
+theorem covers {g : Facts K} {o : K → Object} {wins : Name → Option (K × Std.Usize)} {same : K → Prop} {own : Sec K → Prop}
+    {asked : Name → Prop} (listed : Listed g o wins same) (sure : Sure g o wins same (Root own asked g.owner wins))
+    (rooted : Rooted g own asked same) : Covers g (fun s => ¬same s.1) (Root own asked g.owner wins) (Keeps o g.owner wins) := by
+  refine ⟨fun s there root => ?_,fun p s moved there stays keeps => ?_,fun p s from_ target keeps => ?_⟩
+  · rcases root with intrinsic | ⟨n,wanted,won,_⟩
+    · exact .inl (rooted.recorded s (not_not.mp there) intrinsic)
+    · exact .inr ⟨n,sure.defines n _ _ (not_not.mp there) won (rooted.used n wanted),rooted.used n wanted⟩
+  · have there := not_not.mp there
+    have sure_ := certain stays moved
+    cases keeps with
+    | own => exact absurd there moved
+    | global row symbol outside won =>
+      have used := sure.names _ _ _ _ sure_ row symbol outside
+      exact ⟨_,sure.defines _ _ _ there won used,used⟩
+    | group => exact absurd there moved
+  · exact callers_listed listed (not_not.mp from_) (not_not.mp target) keeps
 
 /-! The assumptions hold together for the two objects of `rescue.Example`: section 1 of object 1 refers to a name that object 0
 defines, and object 1 has a section 2 in the same group. -/
@@ -147,8 +201,33 @@ example : facts.Reaches (0,0#u32,0#usize) (1,1#u32,1#usize) :=
   callers_listed listed (p := (1,1#u32,1#usize)) (s := (0,0#u32,0#usize)) (by simp) (by simp)
     (.global (o := object) (owner := facts.owner) (k := 1) (p := 1#usize) (row := ⟨0#u64,0#u32,2#u32,0#i64⟩) (by simp [object]) rfl
       (by simp [SectionTargets.Local]) (by simp [wins,object]))
+
+/-- Now the patch lays out object 1, and its section 1 is a root. So the name counts as used. -/
+def asked : Facts Nat := { facts with used := fun n => n.val = [102#u8] }
+
+example : Covers asked (fun s => ¬s.1 = 0) (Root (· = (1,1#u32,1#usize)) (fun _ => False) asked.owner wins) (Keeps object asked.owner wins) := by
+  refine covers (same := (· = 0)) ⟨?_,?_,?_,?_,?_,?_⟩ ⟨?_,?_⟩ ⟨?_,?_⟩
+  · exact fun k p a same => listed.sections k p a (by omega)
+  · exact fun k l pair same => listed.groups k l pair (by omega)
+  · exact fun k p i same => listed.names k p i (by omega)
+  · exact fun k n same => listed.owned k n (by omega)
+  · exact fun n j a k same => listed.defines n j a k (by omega)
+  · exact fun k p row s a same => listed.single k p row s a (by omega)
+  · intro k p row s _ _ _ _
+    simp [asked,object,term,bytes,alloc.vec.Vec.deref]
+  · intro n j a _ won _
+    unfold wins at won
+    split at won
+    · rename_i same
+      simp at won
+      simp [asked,facts,rescue.Example.facts,← won.1,← won.2,same]
+    · simp at won
+  · rintro s same rfl
+    simp at same
+  · exact fun _ h => h.elim
 end Example
 
 #print axioms callers_listed
+#print axioms certain
 #print axioms covers
 end ListedCallers

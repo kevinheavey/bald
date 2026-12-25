@@ -3,7 +3,8 @@ import BrokenChain
 /-! If the search finds nothing that keeps a section whose recorded chain broke, a full link drops it.
 
 `Covers` says what the closures in `settle` have to supply for that. Two faults were parts of it that did not hold:
-a function that only the loader calls (`roots`), and a caller with a losing copy of the name (`callers`). -/
+a function that only the loader calls (`roots`), and a caller with a losing copy of the name (`callers`).
+ListedCallers.lean derives it from what the objects say. -/
 open Aeneas Aeneas.Std Result
 namespace bald_elf_replace_imports_kept.rescue
 
@@ -21,8 +22,8 @@ def Facts.Wanted (g : Facts K) (s : Sec K) : Prop := ∃ n ∈ g.defines s.1 s.2
 structure Covers (g : Facts K) (changed : Sec K → Prop) (root : Sec K → Prop) (refers : Sec K → Sec K → Prop) : Prop where
   /-- The chain of a root holds, or its name counts as used: it is exported, `-u` or the command asks for it. -/
   roots : ∀ s, ¬changed s → root s → g.holds s.2.1 s.2.2 = true ∨ g.Wanted s
-  /-- What a changed object refers to counts as used. -/
-  used : ∀ p s, changed p → ¬changed s → refers p s → g.Wanted s
+  /-- What a section of a changed object refers to counts as used, if that section stays. -/
+  used : ∀ p s, changed p → ¬changed s → Stays root refers p → refers p s → g.Wanted s
   /-- Going backwards from a section, the search comes to every section of an unchanged object that keeps it, also if that
   object has a copy of its own that lost. ListedCallers.lean shows this from what the objects say. -/
   callers : ∀ p s, ¬changed p → ¬changed s → refers p s → g.Reaches s p
@@ -40,10 +41,10 @@ theorem stays_kept {g : Facts K} {changed root : Sec K → Prop} {refers : Sec K
   have wanted : ∀ {s}, g.Wanted s → g.Kept s := fun ⟨_,mem,used⟩ => .used mem used
   induction stays with
   | root h => exact fun same => (covers.roots _ same h).imp_right wanted
-  | @through p s _ edge ih =>
+  | @through p s from_ edge ih =>
     intro same
     by_cases moved : changed p
-    · exact .inr (wanted (covers.used p s moved same edge))
+    · exact .inr (wanted (covers.used p s moved same from_ edge))
     · exact kept_back (covers.callers p s moved same edge) (ih moved)
 
 variable {T Used Naming Recorded Holds F : Type} (cp : core.marker.Copy K) (eq_ : core.cmp.PartialEq K K) (refs : References T K)

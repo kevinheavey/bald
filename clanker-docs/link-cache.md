@@ -224,6 +224,9 @@ again. As a second guard, a patch refuses to drop an import that something left 
 An edited file can also keep more. A patch lays out each of its functions that another file names, although nothing may use that file any more. The
 imports of such a function stay too.
 
+A patch can also keep less in one case: in GNU mode, a function that only a library refers to, if `--as-needed` leaves that library out. GNU ld
+keeps the function, although nothing can call it then.
+
 **Proved about the shipped Rust** (catalog `relink`):
 
 | Module | About | Says |
@@ -233,7 +236,7 @@ imports of such a function stay too.
 | [BrokenChain](../verification/aeneas/BrokenChain.lean) | `rescue::walk` | The search for something else that keeps a section is exact, up to a limit of 256 sections |
 | [DroppedSection](../verification/aeneas/DroppedSection.lean) | the same | A section that this search gives up goes in a full link too, if what `settle` tells the search covers what the link sees (`Covers`) |
 | [SectionTargets](../verification/aeneas/SectionTargets.lean) | `bald_elf_replace_references::of`, `group` | What the relocations of a section refer to, and which section of a group keeps which |
-| [ListedCallers](../verification/aeneas/ListedCallers.lean) | how `Facts::of` uses these | The search comes to every section of an unchanged object that keeps another one (`Covers.callers`), if `Facts::of` notes what it is told (`Listed`) |
+| [ListedCallers](../verification/aeneas/ListedCallers.lean) | what `Facts::of`, `names` and `settle` note | `Covers` holds, if `Facts::of` notes what it is told of unchanged objects (`Listed`), every name that a kept section of a changed object refers to counts as used (`Sure`), and so does a root's name or its recorded chain (`Rooted`) |
 | [RecordedUses](../verification/aeneas/RecordedUses.lean) | `record_uses`, `retained_uses` | What earlier patches recorded of the uses of an object |
 | [ReachRows](../verification/aeneas/ReachRows.lean), [ArchiveSelect](../verification/aeneas/ArchiveSelect.lean) | `edge`, `select`, `Definition::with` | The references of a section, the archive members to load, and the winner of two definitions, for static programs with ordinary sections |
 | [ArchiveEdits](../verification/aeneas/ArchiveEdits.lean), [SelectedMembers](../verification/aeneas/SelectedMembers.lean) | `Change::between`, `weak_change`, `SelectedOwner` | Which members come and go, and which weak references they change |
@@ -249,9 +252,11 @@ record from its bytes, for any record. On 2026-12-25 three assumptions turned ou
 - `walk_drops` had one owner for one key, for all keys. Bald has two spellings of the path of a codegen unit, with one owner. The assumption
   is now about the objects that the search can meet, and `settle` uses one spelling for these.
 
-**Not proved:** that `complete`, `missing`, `harmless`, `settle` and `resolve` check what `Checked` lists (of `resolve`, only the choice of the target is proved). For `dropped`, two premises of `Covers` are left
-to the closures in `bald-elf-replace-imports-kept`: every root is known (`roots`), and so are all uses by changed objects (`used`). Of the third one, `Listed` is left:
-what `Facts::of` is told goes into its tables, and a definition that won is on the list of its section (`defines`). That references by `__start_` names and
+One more turned up later that day: `Covers.used` asked that all references of changed objects count as used. Bald only counts those of sections that
+stay, and the premise says that now.
+
+**Not proved:** that `complete`, `missing`, `harmless`, `settle` and `resolve` check what `Checked` lists (of `resolve`, only the choice of the target is proved). For `dropped`, `Covers` is derived from three lists of facts
+that were read off the Rust (`Listed`, `Sure` and `Rooted`). `Certain` was read off `names` in `bald-elf-replace-resolve-kept` in the same way. That references by `__start_` names and
 `SHF_LINK_ORDER` need no search is not proved either: a patch refuses if an object changes on the chain that keeps such a section
 (`bald-elf-replace-kept`). For `holds`, the words of the record are assumed to be in order (`Sorted`) and to say what the link marked, each
 section after the one that refers to it (`Answers.older`).
@@ -357,6 +362,13 @@ mix of programs as well ([changed_mixed.py](../verification/changed_mixed.py)). 
 - `a`, `b` and the holder `z` have equal copies of `f`, and `a` stands for that of `z`. A patch laid out `z`, and in a later round `b`. Then `b` got `f`, but the
   note of `a` still said `z`. When `b` changed, its new copy won over that of `a`. `Patch` in FirstCopy.lean rules that out (`handed_over`), but the Rust
   looked at the objects of one round only.
+
+Reading `settle` for the premise about roots, and trying every kind of root, showed two more:
+
+- An object laid out again keeps its functions in sections with an identifier for a name (`section("hot")`), since the place of such a section matters. The
+  patch dropped the imports of such a function all the same, and a later edit that used it again crashed or got a wrong result. A patch now refuses if a section that it lays
+  out refers to an import that it takes out.
+- `--gc-keep-exported` keeps every function that a library could export. A patch dropped them with their last use.
 
 **A difference that stays.** Where GNU ld reports an undefined reference because the archive with the definition came too early, Bald in GNU mode
 loads the member, but only for a reference that is not collected. When an edit leaves such a reference unused, a full link does not load the
