@@ -777,6 +777,13 @@ theorem SameInput.pools {supplied : SystemLink.Outlook} {g : Group} {i : SystemL
   | nil => simp only [SystemLink.Input.pools.go]; exact .nil
   | cons _ _ a c => simp only [SystemLink.Input.pools.go]; exact pairs_append a c
 
+/-- The group has no names that the command asks for between its items. -/
+theorem Items.unasked : ∀ {g : Group} {items : List SystemLink.Input}, Items g items → items.filterMap SystemLink.Input.asked = []
+  | _, _, .nil => rfl
+  | _, _, .cons a more => by
+    have rest := more.unasked
+    cases a <;> simpa [SystemLink.Input.asked] using rest
+
 /-- **The files of a command.** For inputs that say the same, without a placement script, a successful search of the Lean linker in
 GNU ld's order gives the files of `select`, in the same order. -/
 theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {asked : List Name} (names : ∀ n : String, letters n ∈ asked ↔ n ∈ r.wanted)
@@ -785,7 +792,18 @@ theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {as
     let x := select #[] asked gs
     ∃ c es, c.History r.base r.needs es ∧ Numbered c ∧ out = r.finish (r.collect c) ∧ Like x es ∧
       c.files.size = x.size ∧ (∀ i < x.size, Labelled x[i]! c.files[i]!) ∧ c.multiple = r.multiple := by
-  simp only [SystemLink.Resolved.run,SystemLink.Request.choose,bind_ok,pure,Except.pure,Except.ok.injEq] at ok
+  have files_ : ∀ x ∈ inputs, x.names = [] := by
+    clear ok
+    induction same with
+    | nil => simp
+    | cons a _ ih =>
+      intro x hx
+      rcases List.mem_cons.mp hx with rfl | hx
+      · cases a with
+        | group items => exact items.unasked
+        | _ => rfl
+      · exact ih x hx
+  simp only [SystemLink.Resolved.run,SystemLink.Request.choose_plain files_,bind_ok,pure,Except.pure,Except.ok.injEq] at ok
   obtain ⟨_,⟨b,start,t,needed,c,ran,rfl⟩,rfl⟩ := ok
   obtain ⟨past,_,_⟩ := SystemLink.Request.begin_history start
   have past : Choosing.History r.base r.needs _ [] := past.need needed
@@ -796,7 +814,7 @@ theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {as
     · rintro ⟨_,⟨m,hm,rfl⟩,rfl,_⟩; exact hm
     · intro hm; exact ⟨_,⟨n,hm,rfl⟩,rfl,rfl⟩⟩
   have all : Commands gs (inputs.map (SystemLink.Input.pools r.supplied)) := by
-    clear ran
+    clear ran files_
     induction same with
     | nil => exact .nil
     | cons a _ ih => exact .cons a.pools ih
@@ -852,7 +870,7 @@ theorem reference_selects {r : SystemLink.Request} (plain : r.assigned = []) {as
       · subst e; exact numbered i f at_
   exact ⟨c.arrange,es,Choosing.arrange_history done,numbered',rfl,like,by rw [c.arrange_same.2.1]; exact files.1,by rw [c.arrange_same.2.1]; exact files.2,by
     obtain ⟨_,chosen,_⟩ := SystemLink.Request.choose_chooses (q := r) (inputs := inputs) (c := c.arrange) (by
-      simp only [SystemLink.Request.choose,bind_ok,pure,Except.pure]
+      simp only [SystemLink.Request.choose_plain files_,bind_ok,pure,Except.pure]
       exact ⟨_,start,_,needed,_,ran,rfl⟩)
     exact chosen.settings.1⟩
 
