@@ -143,8 +143,8 @@ def readRules (files : List ByteArray) : Option (List Rule) :=
   (files.mapM fun b =>
     let text := uncommented ((slice b 0 b.size).map Char.ofNat)
     let ws := versionWords text
-    -- Quotes, sets of characters and escapes have no meaning here.
-    if text.any ("\"[\\/".toList.contains ·) then none else rules ws.length ws).map List.flatten
+    -- Quotes, sets of characters, escapes and letters beyond ASCII have no meaning here.
+    if text.any fun c => "\"[\\/".toList.contains c || 127 < c.toNat then none else rules ws.length ws).map List.flatten
 
 def fits : Name → Name → Bool
   | [], n => n.isEmpty
