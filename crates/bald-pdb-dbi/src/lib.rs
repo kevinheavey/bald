@@ -331,7 +331,7 @@ fn write_dbi<R: Recipe>(
 /// records `order` lists by index in the contributions (the inputs first),
 /// and, for a module's first contribution, the copy in the module's
 /// record; 0 where there is none.
-pub fn crc_positions(dbi: &[u8], order: &[u32], inputs: &[bald_pdb_model::Contribution]) -> Result<Vec<[usize; 2]>> {
+pub fn crc_positions(dbi: &[u8], order: &[u32], inputs: &[bald_pdb_model::Contribution]) -> Result<Vec<[u32; 2]>> {
     checksum_offsets(dbi, order, inputs).map_err(anyhow::Error::msg)
 }
 
@@ -340,16 +340,18 @@ fn checksum_offsets(
     dbi: &[u8],
     order: &[u32],
     inputs: &[bald_pdb_model::Contribution],
-) -> Result<Vec<[usize; 2]>, &'static str> {
+) -> Result<Vec<[u32; 2]>, &'static str> {
     let at32 = |at: usize| -> Result<usize, &'static str> {
         let bytes = dbi.get(at..at + 4).ok_or("truncated DBI stream")?;
         Ok(u32::from_le_bytes(bytes.try_into().unwrap()) as usize)
     };
     let module_end = 64 + at32(24)?;
+    // Every position is from the end, so a length that fits does for all.
+    u32::try_from(dbi.len()).map_err(|_| "a DBI stream of 4 GiB or more")?;
     let mut out = vec![[0; 2]; inputs.len()];
     for (k, &i) in order.iter().enumerate() {
         if let Some(slot) = out.get_mut(i as usize) {
-            slot[0] = dbi.len() - (module_end + 4 + 28 * k + 20);
+            slot[0] = (dbi.len() - (module_end + 4 + 28 * k + 20)) as u32;
         }
     }
     // Each module record's start, then its first input contribution's.
@@ -365,7 +367,7 @@ fn checksum_offsets(
         let module = usize::from(c.module);
         if let Some(first) = seen.get_mut(module).filter(|seen| !**seen) {
             *first = true;
-            slot[1] = dbi.len() - (records[module] + 4 + 20);
+            slot[1] = (dbi.len() - (records[module] + 4 + 20)) as u32;
         }
     }
     Ok(out)

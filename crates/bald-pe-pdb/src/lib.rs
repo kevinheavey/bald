@@ -80,7 +80,7 @@ pub struct Written<'a> {
     pub warnings: Vec<bald_pe_warning::Warning>,
     /// For an incremental link, where each input contribution's data CRC
     /// lies in the DBI stream (`bald_pdb_dbi::crc_positions`).
-    pub crc_positions: Vec<[usize; 2]>,
+    pub crc_positions: Vec<[u32; 2]>,
 }
 
 /// Build an x86-64 PDB fixture in memory with default options.

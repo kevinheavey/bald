@@ -79,7 +79,7 @@ pub struct PdbOutput<'a> {
     /// For an incremental link, per object, each input contribution's
     /// section, data CRC and where the PDB's DBI stream keeps that CRC
     /// (`bald_pdb_dbi::crc_positions`).
-    pub crcs: Vec<Vec<(usize, u32, [usize; 2])>>,
+    pub crcs: Vec<Vec<bald_pdb_model::SectionCrc>>,
 }
 
 /// An incremental link's module type states and use-count tables
@@ -353,18 +353,16 @@ pub fn pdb<'a>(
     let mut crcs = vec![Vec::new(); objects.len()];
     if !written.crc_positions.is_empty() {
         ensure!(written.crc_positions.len() == contributions.len(), "PDB contributions out of step");
-        let found: Vec<Vec<(usize, u32, [usize; 2])>> = par
+        let found: Vec<Vec<bald_pdb_model::SectionCrc>> = par
             .iter(&pdb_objects)
             .zip(&starts)
             .map(|(&object, &start)| {
-                let mut at = start;
-                let sections = prepared.placements[object].kept().map(|(index, _)| index);
-                (sections.filter(|&index| contributes(object, index)))
-                    .map(|index| {
-                        at += 1;
-                        (index, contributions[at - 1].data_crc, written.crc_positions[at - 1])
-                    })
-                    .collect()
+                let kept = prepared.placements[object].kept();
+                let mut crcs = Vec::with_capacity(kept.clone().count());
+                let rows = contributions[start..].iter().zip(&written.crc_positions[start..]);
+                let sections = kept.map(|(index, _)| index).filter(|&index| contributes(object, index));
+                crcs.extend(sections.zip(rows).map(|(index, (row, &at))| (index as u32, row.data_crc, at)));
+                crcs
             })
             .collect();
         for (&object, found) in pdb_objects.iter().zip(found) {

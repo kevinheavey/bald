@@ -78,7 +78,7 @@ impl<'a> ContributionRows<'a> {
         Ok(Self { bytes, order, inputs })
     }
 
-    pub fn crc_positions(self, dbi: &[u8], recording: bool) -> Result<Vec<[usize; 2]>> {
+    pub fn crc_positions(self, dbi: &[u8], recording: bool) -> Result<Vec<[u32; 2]>> {
         drop(self.bytes);
         if recording { bald_pdb_dbi::crc_positions(dbi, &self.order, self.inputs) } else { Ok(Vec::new()) }
     }
@@ -98,7 +98,7 @@ fn linker_rows_do_not_steal_input_checksum_locations() {
         let mut dbi = vec![0; 64 + 136];
         dbi[24] = 136;
         dbi.extend_from_slice(&rows.bytes);
-        let length = dbi.len();
+        let length = dbi.len() as u32;
         let offsets = rows.crc_positions(&dbi, true).unwrap();
         assert_eq!(offsets, [[8, length - 88], [64, 0]]);
     });

@@ -92,13 +92,13 @@ pub fn shape(object: &CoffObject<'_>, slots: &[Slot], debug: &[DebugSlot]) -> Op
 
 /// The PDB writer emits contributions in input section order. Visit editable
 /// sections in that same order, skipping missing contributions.
-pub fn contribution_crcs(mut rows: &[(usize, u32, [usize; 2])]) -> impl FnMut(usize) -> (u32, [usize; 2]) {
+pub fn contribution_crcs(mut rows: &[bald_pdb_model::SectionCrc]) -> impl FnMut(usize) -> (u32, [usize; 2]) {
     move |section| {
-        while rows.first().is_some_and(|row| row.0 < section) {
+        while rows.first().is_some_and(|row| (row.0 as usize) < section) {
             rows = &rows[1..];
         }
         match rows.first() {
-            Some(&(index, crc, at)) if index == section => (crc, at),
+            Some(&(index, crc, at)) if index as usize == section => (crc, at.map(|at| at as usize)),
             _ => (0, [0; 2]),
         }
     }
@@ -109,7 +109,8 @@ fn sparse_crc_rows_keep_the_first_record_and_skip_uneditable_sections() {
     let rows = [(1, 3, [4, 5]), (1, 7, [6, 7]), (3, 8, [9, 10]), (6, 1, [11, 12])];
     let mut lookup = contribution_crcs(&rows);
     for si in [0, 1, 2, 5, 6, 7] {
-        assert_eq!(lookup(si), rows.iter().find(|r| r.0 == si).map_or((0, [0; 2]), |&(_, crc, at)| (crc, at)));
+        let found = rows.iter().find(|row| row.0 as usize == si);
+        assert_eq!(lookup(si), found.map_or((0, [0; 2]), |&(_, crc, at)| (crc, at.map(|at| at as usize))));
     }
 }
 
