@@ -13,12 +13,12 @@ fuzzing = []
 
 [dependencies]
 bald-input-cache-format.workspace = true
-bald-default-cache.workspace = true
 bald-jobserver.workspace = true
 bald-wasm-publish.workspace = true
 bald-error-core.workspace = true
 bald-wasm-replace-relink.workspace = true
 bald-wasm-room.workspace = true
+bald-wasm-cache-policy.workspace = true
 bald-execution.workspace = true
 rayon.workspace = true
 bald-par.workspace = true
@@ -27,7 +27,6 @@ bald-toolchain-proof.workspace = true
 bald-lto-cache-dir.workspace = true
 bald-relink-args.workspace = true
 bald-subprocess.workspace = true
-bald-teardown-marker.workspace = true
 bald-error.workspace = true
 bald-wasm-incr-state.workspace = true
 bald-relink-reuse.workspace = true

@@ -58,6 +58,8 @@ pub const SECTIONS: [&[u8]; 7] = [
 /// Every unit's rows by address. A sequence's end has no line.
 pub struct LineTable {
     rows: Rows,
+    /// The sections that hold the file names.
+    data: [Vec<u8>; SECTIONS.len()],
     bases: SectionBases,
 }
 
@@ -65,14 +67,48 @@ impl LineTable {
     /// Read the tables in `data`, the bytes of [`SECTIONS`] with their
     /// relocations applied: an address is its section's in `bases` plus its
     /// offset.
-    pub fn read(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool, bases: SectionBases) -> Self {
-        Self { rows: rows(data, big_endian), bases }
+    pub fn read(data: [Vec<u8>; SECTIONS.len()], big_endian: bool, bases: SectionBases) -> Self {
+        Self::new(rows(&data, big_endian), data, bases)
     }
 
     /// The declarations of the variables `data` describes, each a row at the
     /// variable's address, for [`Self::declared_at`].
-    pub fn variables(data: &[Vec<u8>; SECTIONS.len()], big_endian: bool, bases: SectionBases) -> Self {
-        Self { rows: variables(data, big_endian), bases }
+    pub fn variables(data: [Vec<u8>; SECTIONS.len()], big_endian: bool, bases: SectionBases) -> Self {
+        Self::new(variables(&data, big_endian), data, bases)
+    }
+
+    fn new(rows: Rows, mut data: [Vec<u8>; SECTIONS.len()], bases: SectionBases) -> Self {
+        // Drop what no name is in. That is most of the bytes unless a
+        // compilation directory is in `.debug_info` itself.
+        let mut used = [false; SECTIONS.len()];
+        for file in &rows.files {
+            for text in [Some(&file.name), file.dir.as_ref(), file.comp_dir.as_ref()].into_iter().flatten() {
+                used[text.section] = true;
+            }
+        }
+        for (bytes, _) in data.iter_mut().zip(used).filter(|&(_, used)| !used) {
+            *bytes = Vec::new();
+        }
+        Self { rows, data, bases }
+    }
+
+    fn line(&self, (file, line): (u32, u64)) -> Option<SourceLine> {
+        let file = self.rows.files.get(file as usize)?;
+        let text = |text: &Text| {
+            let rest = self.data[text.section].get(text.start..)?;
+            Some(String::from_utf8_lossy(&rest[..rest.iter().position(|&byte| byte == 0)?]))
+        };
+        let name = text(&file.name)?.into_owned();
+        let (dir, comp_dir) = (file.dir.as_ref().and_then(text), file.comp_dir.as_ref().and_then(text));
+        let join = |dir: &str, name: &str| format!("{}/{name}", dir.trim_end_matches('/'));
+        let gnu = match dir.as_deref() {
+            _ if name.starts_with('/') => name.clone(),
+            Some(dir) if dir.starts_with('/') => join(dir, &name),
+            Some(dir) => comp_dir.as_deref().map_or_else(|| join(dir, &name), |comp| join(&join(comp, dir), &name)),
+            None => comp_dir.as_deref().map_or_else(|| name.clone(), |comp| join(comp, &name)),
+        };
+        let full = dir.filter(|_| file.listed && !name.starts_with('/')).map(|dir| join(&dir, &name));
+        Some(SourceLine { gnu, name, full, line })
     }
 
     /// The declaration of the variable that starts at `offset`.
@@ -80,7 +116,7 @@ impl LineTable {
         let key = self.bases.base(section)?.checked_add(offset)?;
         let at = self.rows.lines.partition_point(|&(address, _)| address < key);
         let &(address, line) = self.rows.lines.get(at)?;
-        self.rows.line(line.filter(|_| address == key)?)
+        self.line(line.filter(|_| address == key)?)
     }
 
     pub fn find(&self, section: usize, offset: u64) -> Option<SourceLine> {
@@ -89,15 +125,24 @@ impl LineTable {
         let at = self.rows.lines.partition_point(|&(address, _)| address <= key);
         let &(address, line) = self.rows.lines.get(at.checked_sub(1)?)?;
         // Only a row of the same section.
-        self.rows.line(line.filter(|_| address >= base)?)
+        self.line(line.filter(|_| address >= base)?)
     }
 }
 
-/// A file as each reference names it, for [`SourceLine`].
+/// A NUL-terminated string in one of the [`SECTIONS`].
+struct Text {
+    section: usize,
+    start: usize,
+}
+
+/// A file of a line table. Its strings are only read for a line that is
+/// reported: many files can name one long string.
 struct SourceFile {
-    gnu: String,
-    name: String,
-    full: Option<String>,
+    name: Text,
+    dir: Option<Text>,
+    comp_dir: Option<Text>,
+    /// Whether the table itself lists the directory.
+    listed: bool,
 }
 
 #[derive(Default)]
@@ -105,13 +150,6 @@ struct Rows {
     files: Vec<SourceFile>,
     /// Addresses, each with a file and line. A table can have millions.
     lines: Vec<(u64, Option<(u32, u64)>)>,
-}
-
-impl Rows {
-    fn line(&self, (file, line): (u32, u64)) -> Option<SourceLine> {
-        let SourceFile { gnu, name, full } = self.files.get(file as usize)?;
-        Some(SourceLine { gnu: gnu.clone(), name: name.clone(), full: full.clone(), line })
-    }
 }
 
 /// Where in `Rows::files` the files of one unit are, by their line-table index.
@@ -147,22 +185,23 @@ fn source_file(
         return Some(file);
     }
     let file = header.file(index)?;
-    let name = text(dwarf, unit, file.path_name())?;
-    let dir = file.directory(header).and_then(|dir| text(dwarf, unit, dir));
-    let comp_dir = unit.comp_dir.map(|dir| String::from_utf8_lossy(dir.slice()));
+    let text = |value| {
+        if let gimli::AttributeValue::DebugStrRef(offset) = value {
+            Some(Text { section: 3, start: offset.0 })
+        } else if let gimli::AttributeValue::DebugLineStrRef(offset) = value {
+            Some(Text { section: 4, start: offset.0 })
+        } else {
+            place(dwarf, dwarf.attr_string(unit, value).ok()?)
+        }
+    };
+    let name = text(file.path_name())?;
+    let dir = file.directory(header).and_then(text);
+    let comp_dir = unit.comp_dir.and_then(|dir| place(dwarf, dir));
     // lld names the directory only when the table lists one: DWARF 4's
     // index 0 is the compilation directory it omits.
     let listed = header.version() >= 5 || file.directory_index() != 0;
-    let join = |dir: &str, name: &str| format!("{}/{name}", dir.trim_end_matches('/'));
-    let gnu = match dir.as_deref() {
-        _ if name.starts_with('/') => name.clone(),
-        Some(dir) if dir.starts_with('/') => join(dir, &name),
-        Some(dir) => comp_dir.as_deref().map_or_else(|| join(dir, &name), |comp| join(&join(comp, dir), &name)),
-        None => comp_dir.as_deref().map_or_else(|| name.clone(), |comp| join(comp, &name)),
-    };
-    let full = dir.filter(|_| listed && !name.starts_with('/')).map(|dir| join(&dir, &name));
     let at = u32::try_from(files.len()).ok()?;
-    files.push(SourceFile { gnu, name, full });
+    files.push(SourceFile { name, dir, comp_dir, listed });
     known.insert(index, at);
     Some(at)
 }
@@ -270,12 +309,20 @@ fn declaration(unit: &gimli::Unit<Reader<'_>>, entry: &Entry<'_>) -> Option<(u64
 
 type Reader<'a> = gimli::EndianSlice<'a, gimli::RunTimeEndian>;
 
-fn text<'a>(
-    dwarf: &gimli::Dwarf<Reader<'a>>,
-    unit: &gimli::Unit<Reader<'a>>,
-    value: gimli::AttributeValue<Reader<'a>>,
-) -> Option<String> {
-    dwarf.attr_string(unit, value).ok().map(|s| String::from_utf8_lossy(s.slice()).into_owned())
+/// Where `text`, which `dwarf` returned, is in the [`SECTIONS`].
+fn place(dwarf: &gimli::Dwarf<Reader<'_>>, text: Reader<'_>) -> Option<Text> {
+    use gimli::Section as _;
+    let sections = [
+        (0, dwarf.debug_info.reader()),
+        (2, dwarf.debug_line.reader()),
+        (3, dwarf.debug_str.reader()),
+        (4, dwarf.debug_line_str.reader()),
+    ];
+    let start = text.slice().as_ptr().addr();
+    sections.into_iter().find_map(|(section, bytes)| {
+        let start = start.checked_sub(bytes.slice().as_ptr().addr())?;
+        (start < bytes.len()).then_some(Text { section, start })
+    })
 }
 
 #[cfg(test)]
@@ -306,7 +353,7 @@ mod tests {
         // Reading 100 rows for each would take half a gigabyte.
         let mut directories: Vec<String> = (0..50_000).map(|unit| format!("/{unit}")).collect();
         directories.push("/last".to_owned());
-        let table = LineTable::read(&sections(&directories, 100), false, SectionBases::new([200]));
+        let table = LineTable::read(sections(&directories, 100), false, SectionBases::new([200]));
         assert_eq!(table.rows.lines.len(), 101);
         assert_eq!(table.rows.files.len(), 1);
         let line = table.find(0, 50).unwrap();
@@ -314,5 +361,30 @@ mod tests {
         assert_eq!(line.gnu, "/last/a.c");
         assert_eq!(table.find(0, 51).unwrap().line, line.line + 1);
         assert!(table.find(0, 150).is_none());
+    }
+
+    #[test]
+    fn many_files_can_name_parts_of_one_long_string() {
+        const FILES: u32 = 10_000;
+        let sized = |body: Vec<u8>| [&(body.len() as u32).to_le_bytes()[..], &body].concat();
+        let mut data = sections(&[], 0);
+        data[0] = sized(vec![5, 0, 1, 8, 0, 0, 0, 0, 1, 0, 0, 0, 0, b'/', b'c', 0]);
+        // Joining every path would take two gigabytes.
+        data[4] = [b"dir\0", &[b'x'; 100_000][..], b"\0"].concat();
+        let mut header = vec![1, 1, 1, 0xfb, 14, 13, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1];
+        // One directory and the files, each an offset in `.debug_line_str`.
+        header.extend([1, 1, 0x1f, 1, 0, 0, 0, 0, 1, 1, 0x1f, 0x80 | (FILES & 127) as u8, (FILES >> 7) as u8]);
+        header.extend((0..FILES).flat_map(|file| (4 + file).to_le_bytes()));
+        let mut line = [&[5, 0, 8, 0], &(header.len() as u32).to_le_bytes()[..], &header].concat();
+        line.extend([&[0, 9, 2][..], &FIRST_BASE.to_le_bytes()].concat());
+        // DW_LNS_set_file and a row for each.
+        line.extend((0..FILES).flat_map(|file| [4, 0x80 | (file & 127) as u8, (file >> 7) as u8, 13 + 14 + 6]));
+        line.extend([0, 1, 1]);
+        data[2] = sized(line);
+        let table = LineTable::read(data, false, SectionBases::new([20_000]));
+        let line = table.find(0, 7).unwrap();
+        assert_eq!((line.line, line.name.len()), (8, 100_000 - 6));
+        assert_eq!(line.full, Some(format!("dir/{}", line.name)));
+        assert_eq!(line.gnu, format!("/c/dir/{}", line.name));
     }
 }

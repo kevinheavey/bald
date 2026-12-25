@@ -6,6 +6,7 @@ use bald_elf_types::{
     R_X86_64_32S, R_X86_64_64, R_X86_64_PC32, SHF_ALLOC, SHF_EXECINSTR, SHF_MERGE, SHF_STRINGS, SHF_WRITE, SHT_NOBITS,
     SHT_PROGBITS, STB_LOCAL,
 };
+use rustc_hash::FxHashMap;
 use std::cell::OnceCell;
 
 /// What a relocation of a copy refers to.
@@ -18,14 +19,21 @@ enum Target<'a> {
     Constant(usize, usize),
 }
 
+/// An object, and its first COMDAT group of each signature.
+pub struct Copies<'o, 'a> {
+    object: &'o Object<'a>,
+    groups: FxHashMap<&'a [u8], &'o Group<'a>>,
+    /// Where each constant that the object refers to starts, and whether that is exact.
+    starts: OnceCell<Vec<(usize, usize, bool)>>,
+}
+
 /// Whether the copies `a` and `b` have of the group `signature` are the same
 /// to a link: loaded sections of the same names, bytes and relocations, each
 /// against the same global name, place in the group, or text.
-pub fn copy(par: &bald_par::Par, a: &Object<'_>, b: &Object<'_>, signature: &[u8]) -> bool {
-    let (Some(here), Some(there)) = (group(a, signature), group(b, signature)) else { return false };
+pub fn copy(par: &bald_par::Par, mine: &Copies<'_, '_>, theirs: &Copies<'_, '_>, signature: &[u8]) -> bool {
+    let (Some(here), Some(there)) = (mine.groups.get(signature), theirs.groups.get(signature)) else { return false };
+    let (a, b) = (mine.object, theirs.object);
     let (here, there) = (loaded(a, here), loaded(b, there));
-    let (mine, theirs) =
-        (Constants { par, object: a, starts: OnceCell::new() }, Constants { par, object: b, starts: OnceCell::new() });
     here.len() == there.len()
         && here.iter().zip(&there).all(|(&i, &j)| {
             let (x, y) = (a.elf.sections[i], b.elf.sections[j]);
@@ -43,7 +51,7 @@ pub fn copy(par: &bald_par::Par, a: &Object<'_>, b: &Object<'_>, signature: &[u8
                     (p.offset, p.kind) == (q.offset, q.kind)
                         && match to {
                             (Some(Target::Constant(x, at)), Some(Target::Constant(y, there))) => {
-                                mine.text((x, at)).is_some_and(|text| Some(text) == theirs.text((y, there)))
+                                mine.text(par, (x, at)).is_some_and(|text| Some(text) == theirs.text(par, (y, there)))
                             }
                             (Some(p), Some(q)) => p == q,
                             _ => false,
@@ -89,18 +97,18 @@ fn constant(object: &Object<'_>, section: usize, rela: &Rela) -> Option<(usize, 
     Some((of, usize::try_from(at).ok()?, exact))
 }
 
-/// The constants of an object.
-struct Constants<'o, 'a> {
-    par: &'o bald_par::Par,
-    object: &'o Object<'a>,
-    /// Where each one that the object refers to starts, and whether that is exact.
-    starts: OnceCell<Vec<(usize, usize, bool)>>,
-}
+impl<'o, 'a> Copies<'o, 'a> {
+    pub fn of(object: &'o Object<'a>) -> Self {
+        let mut groups = FxHashMap::default();
+        for group in object.groups.iter().filter(|group| group.comdat) {
+            groups.entry(group.signature).or_insert(group);
+        }
+        Self { object, groups, starts: OnceCell::new() }
+    }
 
-impl Constants<'_, '_> {
     /// The text at a place, with the zero byte that ends it. `None` if it is not surely one: another constant would have to
     /// be compared up to an end that the object does not tell.
-    fn text(&self, (of, at): (usize, usize)) -> Option<&[u8]> {
+    fn text(&self, par: &bald_par::Par, (of, at): (usize, usize)) -> Option<&[u8]> {
         let bytes = self.object.elf.bytes(of)?;
         let section = self.object.elf.sections[of];
         if section.flags & (SHF_MERGE | SHF_STRINGS) == SHF_MERGE | SHF_STRINGS && section.entsize == 1 {
@@ -112,7 +120,7 @@ impl Constants<'_, '_> {
             let mut starts: Vec<(usize, usize, bool)> = sections
                 .filter(|&section| self.object.allocated(section))
                 .flat_map(|section| {
-                    let relocations = self.object.relocations_of(self.par, section);
+                    let relocations = self.object.relocations_of(par, section);
                     relocations.into_iter().filter_map(move |rela| constant(self.object, section, &rela))
                 })
                 .collect();
@@ -137,14 +145,15 @@ impl Constants<'_, '_> {
         }
         let end = at + length + 1;
         let relocated = |rela: &Rela| rela.offset < end as u64 && rela.offset.saturating_add(8) > at as u64;
-        let plain = !self.object.relocations_of(self.par, of).iter().any(relocated);
+        let plain = !self.object.relocations_of(par, of).iter().any(relocated);
         constant.get(..=length).filter(|_| plain)
     }
 }
 
 /// Whether the definitions that `a` and `b` have of the global `name` are in copies of one group that are the same.
 pub fn definition(par: &bald_par::Par, a: &Object<'_>, b: &Object<'_>, name: &[u8]) -> bool {
-    signature(a, name).is_some_and(|here| Some(here) == signature(b, name) && copy(par, a, b, here))
+    signature(a, name)
+        .is_some_and(|here| Some(here) == signature(b, name) && copy(par, &Copies::of(a), &Copies::of(b), here))
 }
 
 /// Whether the definitions that `a` and `b` have of the global `name` are in copies of one group.
@@ -160,10 +169,6 @@ fn signature<'a>(object: &Object<'a>, name: &[u8]) -> Option<&'a [u8]> {
     let (_, symbol) = object.symbols.iter().enumerate().find(defines)?;
     let group = object.group_of.get(symbol.shndx as usize).copied().flatten()?;
     object.groups.get(group).map(|group| group.signature)
-}
-
-fn group<'o, 'a>(object: &'o Object<'a>, signature: &[u8]) -> Option<&'o Group<'a>> {
-    object.groups.iter().find(|group| group.comdat && group.signature == signature)
 }
 
 /// The members of `group` that a link places in memory.

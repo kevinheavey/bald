@@ -11,7 +11,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 mod cache;
 use bald_macho_dylib_directives as directives;
@@ -23,8 +23,13 @@ use bald_macho_dylib_search::{
 /// Origin bytes, whether the dependency is required, and inherited hidden names.
 type ReexportSource<'a> = (PathBuf, &'a [u8], bool, FxHashSet<Vec<u8>>);
 /// One input's walk: the dylib, the libraries it links implicitly, the stubs it
-/// read, and how many of those libraries directives redirected.
-type Walked = (MachoDylib, Vec<(MachoDylib, bool)>, Vec<PathBuf>, usize);
+/// read, how many of those libraries directives redirected, and the libraries
+/// whose exports follow the dylib's own.
+type Walked = (MachoDylib, Vec<(MachoDylib, bool)>, Vec<PathBuf>, usize, Shared);
+/// Libraries whose exports are part of a stub's, after those the stub lists.
+/// Stubs that re-export one library share its parse: a copy for each would
+/// take the exports times the stubs.
+type Shared = Vec<Arc<MachoDylib>>;
 
 pub struct DylibRequest<'a, 'link> {
     pub input_context: &'a InputContext<'link>,
@@ -72,6 +77,75 @@ pub struct ParsedDylibs {
     pub early_reexports: Option<Box<FxHashMap<usize, usize>>>,
     /// Synthetic providers whose references fulfil an explicit library input.
     pub previous_dylibs: Vec<bald_macho_types::PreviousDylib>,
+    /// The further exports of each input, where [`parse_exports`] keeps them all.
+    shared: Vec<Shared>,
+}
+
+impl ParsedDylibs {
+    /// The first of the dylibs that exports each name, by its command-line
+    /// position. Names borrow from the parse, so mapping a large umbrella such
+    /// as libSystem copies none of its exports.
+    pub fn first_exporters(&self, inputs: usize) -> FxHashMap<&[u8], usize> {
+        let exports = self.dylibs.iter().map(|dylib| dylib.exports.len()).sum();
+        let mut first = FxHashMap::with_capacity_and_hasher(exports, Default::default());
+        // The position each shared library's exports were entered at.
+        let mut entered: FxHashMap<*const MachoDylib, usize> = FxHashMap::default();
+        for (index, dylib) in self.dylibs.iter().enumerate() {
+            let parent = self.early_reexports.as_deref().and_then(|parents| parents.get(&index)).copied();
+            let position = parent
+                .unwrap_or_else(|| index.checked_sub(inputs).map_or(index, |implicit| self.implicit_parents[implicit]));
+            let weak: FxHashSet<_> = dylib.weak_exports.iter().collect();
+            let shared = (self.shared.get(index).into_iter().flatten()).filter(|library| {
+                let entered = entered.entry(Arc::as_ptr(library)).or_insert(usize::MAX);
+                let new = !weak.is_empty() || position < *entered;
+                if weak.is_empty() {
+                    *entered = position.min(*entered);
+                }
+                new
+            });
+            for name in dylib.exports.iter().chain(shared.flat_map(|library| &library.exports)) {
+                if weak.contains(name) {
+                    continue;
+                }
+                let entry = first.entry(name.as_slice()).or_insert(position);
+                *entry = (*entry).min(position);
+            }
+        }
+        first
+    }
+
+    /// Give an input its further exports.
+    fn own_shared(&mut self, index: usize) {
+        for library in self.shared.get_mut(index).map(std::mem::take).into_iter().flatten() {
+            self.dylibs[index].exports.extend(library.exports.iter().cloned());
+        }
+    }
+
+    /// Each library in `shared` once, and the places of each input's among them.
+    fn distinct_shared(&mut self) -> (Shared, Vec<Vec<usize>>) {
+        let mut distinct = Vec::new();
+        let mut places: FxHashMap<*const MachoDylib, usize> = FxHashMap::default();
+        let rows = (std::mem::take(&mut self.shared).into_iter())
+            .map(|row| {
+                (row.into_iter())
+                    .map(|library| {
+                        *places.entry(Arc::as_ptr(&library)).or_insert_with(|| {
+                            distinct.push(library);
+                            distinct.len() - 1
+                        })
+                    })
+                    .collect()
+            })
+            .collect();
+        (distinct, rows)
+    }
+
+    /// Give each input the trimmed exports of the libraries in its row.
+    fn add_trimmed(&mut self, rows: &[Vec<usize>], trimmed: &[Vec<Vec<u8>>]) {
+        for (dylib, row) in self.dylibs.iter_mut().zip(rows) {
+            dylib.exports.extend(row.iter().flat_map(|&library| &trimmed[library]).cloned());
+        }
+    }
 }
 
 pub fn parse(par: &bald_par::Par, request: DylibRequest<'_, '_>) -> Result<ParsedDylibs> {
@@ -91,7 +165,13 @@ pub fn parse_exports<'a>(
 ) -> Result<ParsedDylibs> {
     let mut parsed = parse_inner::<true>(par, request, &AtomicBool::new(false))?;
     if let Some(needed) = needed {
+        let (shared, rows) = parsed.distinct_shared();
+        let dylibs = parsed.dylibs.len();
+        let exports = |library: Arc<MachoDylib>| MachoDylib { exports: library.exports.clone(), ..Default::default() };
+        parsed.dylibs.extend(shared.into_iter().map(exports));
         bald_macho_dylib_retain::retain_candidates(&mut parsed.dylibs, needed);
+        let trimmed: Vec<_> = parsed.dylibs.drain(dylibs..).map(|library| library.exports).collect();
+        parsed.add_trimmed(&rows, &trimmed);
     }
     Ok(parsed)
 }
@@ -227,16 +307,16 @@ fn parse_inner<const EARLY: bool>(
             bald_par::Mutex::new(FxHashMap::default());
         // The dependencies `-flat_namespace` alone loads, by the dylib's path.
         let flat_only: bald_par::Mutex<FxHashMap<PathBuf, Vec<String>>> = bald_par::Mutex::new(FxHashMap::default());
-        let parse_bytes = |path: &Path, data: &[u8], implicit: bool| -> anyhow::Result<_> {
+        let parse_implicit = |path: &Path, data: &[u8]| {
+            let parse = || bald_macho_dylib::parse_tbd_implicit(path, data, arch_name, metadata_only);
+            match shared_stub(path, data) {
+                Some(stub) => reexports.stub(stub, parse),
+                None => parse().map(Arc::new),
+            }
+            .map_err(bald_error_core::Error::into_anyhow)
+        };
+        let parse_bytes = |path: &Path, data: &[u8]| -> anyhow::Result<_> {
             if bald_macho_dylib::is_tbd(data) {
-                if implicit {
-                    let parse = || bald_macho_dylib::parse_tbd_implicit(path, data, arch_name, metadata_only);
-                    return match shared_stub(path, data) {
-                        Some(stub) => reexports.stub(stub, parse),
-                        None => parse(),
-                    }
-                    .map_err(bald_error_core::Error::into_anyhow);
-                }
                 let input = bald_macho_reexport_memo::Input {
                     path: path.to_owned(),
                     bytes: (data.as_ptr() as usize, data.len()),
@@ -246,7 +326,7 @@ fn parse_inner<const EARLY: bool>(
                 let parse = || bald_macho_tbd_cache::parse(input_context, path, data, arch_name, metadata_only);
                 return reexports
                     .input(input, EARLY && !reusable, || match shared_stub(path, data) {
-                        Some(stub) => reexports.stub(stub, parse),
+                        Some(stub) => reexports.stub(stub, parse).map(|parsed| MachoDylib::clone(&parsed)),
                         None => parse(),
                     })
                     .map_err(bald_error_core::Error::into_anyhow);
@@ -310,7 +390,7 @@ fn parse_inner<const EARLY: bool>(
                     None => std::fs::read(&stub).ok(),
                 };
                 let parsed = (bytes.filter(|bytes| bald_macho_dylib::is_tbd(bytes)))
-                    .and_then(|bytes| Some((parse_bytes(&stub, &bytes, true).ok()?, bytes)));
+                    .and_then(|bytes| Some((parse_implicit(&stub, &bytes).ok()?, bytes)));
                 Some(bald_macho_reexport_memo::Located { misses, stub, identity, parsed, file })
             })
         };
@@ -328,7 +408,7 @@ fn parse_inner<const EARLY: bool>(
                     }
                 });
         };
-        let mut dylib = par.join(|_| parse_bytes(path, data, false), guess).0?;
+        let mut dylib = par.join(|_| parse_bytes(path, data), guess).0?;
         let directive_target = directives::Target::of(platform, min_os, data);
         // As ld64 does, a library the stub inlines is taken from its own document unless
         // `-dylib_file` or a `-L`/`-F` directory supplies it, not from the SDK (LLD #193646).
@@ -398,6 +478,7 @@ fn parse_inner<const EARLY: bool>(
         // Public libraries whose next visit adds nothing, as each owns what it
         // re-exports, and whether their missing re-exports were errors.
         let mut settled: FxHashMap<PathBuf, bool> = Default::default();
+        let mut shared = Shared::new();
         while let Some((install_name, owner, from)) = queue.pop() {
             // ld64 re-exports such a dependency only if it is found and
             // names the re-exporting dylib's file leaf as its umbrella.
@@ -458,13 +539,29 @@ fn parse_inner<const EARLY: bool>(
             let nested =
                 { mmap_input_opened(par, input_context, &stub, direct.and_then(|direct| direct.file.as_ref())) }
                     .and_then(|data| {
+                        let is_tbd = bald_macho_dylib::is_tbd(data);
                         let parsed = match direct.and_then(|direct| direct.parsed.as_ref()) {
                             Some((parsed, bytes)) if bytes == data => parsed.clone(),
-                            _ => parse_bytes(&stub, data, true)?,
+                            _ if is_tbd => parse_implicit(&stub, data)?,
+                            _ => return Ok((parse_bytes(&stub, data)?, None, false, data)),
                         };
-                        Ok((parsed, bald_macho_dylib::is_tbd(data), data))
+                        // A private library's exports go to the input as they
+                        // are, unless directives or the input change them.
+                        let whole = matches!(kind, DylibKind::Tbd)
+                            && owner.is_none()
+                            && !flat_namespace
+                            && !metadata_only
+                            && froms[from].3.is_empty()
+                            && parsed.inlined.is_empty()
+                            && (!public(&parsed.install_name) || !parsed.allowable_clients.is_empty())
+                            && !parsed.exports.iter().any(|name| name.starts_with(b"$ld$"));
+                        Ok(if whole {
+                            (without_exports(&parsed), Some(parsed), is_tbd, data)
+                        } else {
+                            (MachoDylib::clone(&parsed), None, is_tbd, data)
+                        })
                     });
-            let (mut nested, is_tbd, nested_data) = match nested {
+            let (mut nested, whole, is_tbd, nested_data) = match nested {
                 Ok(nested) => nested,
                 Err(error) if explicit => {
                     return Err(error).with_context(|| format!("-dylib_file {install_name}:{}", stub.display()));
@@ -527,12 +624,19 @@ fn parse_inner<const EARLY: bool>(
                     let only = flat_only.with(|m| m.get(&froms[from].0).is_some_and(|all| all.contains(&install_name)));
                     bald_macho_stub_prepare::inherit_flat(into, &nested, only);
                 }
+                let before = into.exports.len();
                 bald_macho_stub_prepare::absorb(into, &mut nested);
+                // Exports taken after a shared library's follow them.
+                if owner.is_none() && !shared.is_empty() && dylib.exports.len() > before {
+                    let exports = dylib.exports.split_off(before);
+                    shared.push(Arc::new(MachoDylib { exports, ..Default::default() }));
+                }
+                shared.extend(whole);
                 owner
             };
             queue.extend(reexported.into_iter().map(|name| (name, owner, nested_from)));
         }
-        Ok(((dylib, implicit, dependency_paths, redirected), searched.into_inner()))
+        Ok(((dylib, implicit, dependency_paths, redirected, shared), searched.into_inner()))
     };
     let walk_key = |(path, _, _, data): &(PathBuf, DylibKind, bool, &[u8])| bald_macho_reexport_memo::Input {
         path: path.clone(),
@@ -633,10 +737,12 @@ fn parse_inner<const EARLY: bool>(
         implicit_parents: Vec::new(),
         early_reexports: None,
         previous_dylibs: Vec::new(),
+        shared: Vec::with_capacity(inputs.len()),
     };
     let mut implicit = Vec::new();
-    for (parent, (dylib, libraries, paths, redirected)) in walked.into_iter().flatten().enumerate() {
+    for (parent, (dylib, libraries, paths, redirected, shared)) in walked.into_iter().flatten().enumerate() {
         result.dylibs.push(dylib);
+        result.shared.push(shared);
         result.dependency_paths.extend(paths);
         implicit
             .extend(libraries.into_iter().enumerate().map(|(index, library)| (library, parent, index < redirected)));
@@ -663,6 +769,11 @@ fn parse_inner<const EARLY: bool>(
                     .and_modify(|old| *old = (*old).min(parent))
                     .or_insert(parent);
             }
+            result.own_shared(index);
+            // An alias takes the list of its first input as a whole.
+            for (_, shared) in aliases.iter().zip(&mut result.shared).filter(|(first, _)| **first == Some(index)) {
+                shared.clear();
+            }
             bald_macho_dylib_merge::merge(&mut result.dylibs[index], library);
             index
         } else {
@@ -679,166 +790,45 @@ fn parse_inner<const EARLY: bool>(
     }
     if !EARLY && !metadata_only {
         let stubs = (&is_stub[..], &aliases[..]);
-        keep_imported_exports(par, &mut result.dylibs, stubs, (objects, roots), resolve_stub_imports, export_patterns);
+        let (shared, rows) = result.distinct_shared();
+        let trimmed = bald_macho_dylib_retain::imported::keep_imported_exports(
+            par,
+            &mut result.dylibs,
+            stubs,
+            &shared,
+            (objects, roots),
+            resolve_stub_imports,
+            export_patterns,
+        );
+        result.add_trimmed(&rows, &trimmed);
     }
     Ok(result)
 }
 
-/// Trim each stub's exports to the names some object imports, less, for
-/// large stubs, the ones some object defines. Stubs export a few thousand
-/// names and a debug Rust link imports millions, so the stubs' names are
-/// the table and each object's references probe it, with the hashes
-/// computed when the objects were parsed.
-fn keep_imported_exports(
-    par: &Par,
-    dylibs: &mut [MachoDylib],
-    (is_stub, aliases): (&[bool], &[Option<usize>]),
-    (objects, roots): (&[MachoObject], &[&[u8]]),
-    subtract_definitions: bool,
-    patterns: &[BytePattern],
-) {
-    const IMPORTED: u8 = 1;
-    const DEFINED: u8 = 2;
-    let hashes: Vec<Vec<u64>> = (par.iter(&*dylibs).enumerate())
-        .map_par(|par, (index, dylib)| {
-            let names = if is_stub.get(index) == Some(&true) { &dylib.exports[..] } else { &[] };
-            par.iter(names).with_min_len(1 << 9).map(|name| bald_name_table::hash_bytes(name)).collect()
-        })
-        .collect();
-    // Each distinct stub export, and each stub export's distinct id.
-    let mut table: hashbrown::HashTable<(u64, usize, usize)> =
-        hashbrown::HashTable::with_capacity(hashes.iter().map(Vec::len).sum());
-    let mut ids: Vec<Vec<u32>> = Vec::with_capacity(dylibs.len());
-    let mut distinct = 0u32;
-    // An alias of an earlier stub's file, given no exports of its own,
-    // narrows to exactly that stub's list, so it is narrowed by copying.
-    let mut same: Vec<Option<usize>> = vec![None; dylibs.len()];
-    for (index, dylib) in dylibs.iter().enumerate() {
-        if !is_stub.get(index).copied().unwrap_or(false) {
-            ids.push(Vec::new());
-            continue;
-        }
-        same[index] = aliases.get(index).copied().flatten().filter(|&earlier| !ids[earlier].is_empty());
-        if same[index].is_some() {
-            ids.push(Vec::new());
-            continue;
-        }
-        let mut row = Vec::with_capacity(dylib.exports.len());
-        for (export, name) in dylib.exports.iter().enumerate() {
-            let hash = hashes[index][export];
-            let found = table.find(hash, |&(_, d, e)| dylibs[d].exports[e] == *name);
-            let id = match found {
-                // A stub may list a name twice; its row is still being built.
-                Some(&(_, d, e)) if d == index => row[e],
-                Some(&(_, d, e)) => ids[d][e],
-                None => {
-                    table.insert_unique(hash, (hash, index, export), |&(hash, _, _)| hash);
-                    distinct += 1;
-                    distinct - 1
-                }
-            };
-            row.push(id);
-        }
-        ids.push(row);
-    }
-    let marks: Vec<AtomicU8> = (0..distinct).map(|_| AtomicU8::new(0)).collect();
-    let find = |name: &[u8], hash: u64| {
-        table.find(hash, |&(_, d, e)| dylibs[d].exports[e] == name).map(|&(_, d, e)| ids[d][e] as usize)
-    };
-    // Selector stubs call the dispatcher itself, which no object names. Only
-    // a stub that exports it needs the objects' names read for selector stubs.
-    let dispatcher = find(b"_objc_msgSend", bald_name_table::hash_bytes(b"_objc_msgSend"));
-    let objc_stubs = AtomicBool::new(false);
-    par.iter(objects).for_each(|object| {
-        for (index, symbol) in object.symbols.iter().enumerate() {
-            if symbol.is_stab() || !symbol.is_ext() {
-                continue;
-            }
-            let undefined = symbol.is_undef() && !symbol.is_common();
-            let defined = subtract_definitions && symbol.is_defined_sect();
-            if !undefined && !defined {
-                continue;
-            }
-            if undefined
-                && dispatcher.is_some()
-                && !objc_stubs.load(Ordering::Relaxed)
-                && object.sym_name(symbol).starts_with(b"_objc_msgSend$")
-            {
-                objc_stubs.store(true, Ordering::Relaxed);
-            }
-            // Most names are no stub's export: read one only on a hash match.
-            let hash = object.symbol_hash(index);
-            let found =
-                table.find(hash, |&(stored, d, e)| stored == hash && dylibs[d].exports[e] == object.sym_name(symbol));
-            if let Some(id) = found.map(|&(_, d, e)| ids[d][e] as usize) {
-                let mark = if undefined { IMPORTED } else { DEFINED };
-                marks[id].fetch_or(mark, Ordering::Relaxed);
-            }
-        }
-    });
-    for root in roots {
-        if let Some(id) = find(root, bald_name_table::hash_bytes(root)) {
-            marks[id].fetch_or(IMPORTED, Ordering::Relaxed);
-        }
-    }
-    if !patterns.is_empty() {
-        let patterns = bald_symbol_pattern::bytes::PatternSet::new(patterns);
-        for &(hash, d, e) in &table {
-            let name = &dylibs[d].exports[e];
-            if patterns.matches(name)
-                && let Some(id) = find(name, hash)
-            {
-                marks[id].fetch_or(IMPORTED, Ordering::Relaxed);
-            }
-        }
-    }
-    let dispatcher = dispatcher.filter(|_| objc_stubs.load(Ordering::Relaxed));
-    let keep: Vec<bool> = (marks.iter().enumerate())
-        .map(|(id, mark)| Some(id) == dispatcher || mark.load(Ordering::Relaxed) == IMPORTED)
-        .collect();
-    for (dylib, row) in dylibs.iter_mut().zip(&ids) {
-        if row.is_empty() {
-            continue;
-        }
-        let own = dylib.own_exports;
-        dylib.own_exports = (row[..own.min(row.len())].iter()).filter(|&&id| keep[id as usize]).count();
-        let mut position = 0;
-        dylib.exports.retain(|_| {
-            position += 1;
-            keep[row[position - 1] as usize]
-        });
-    }
-    for (index, earlier) in same.into_iter().enumerate() {
-        if let Some(earlier) = earlier {
-            let (narrowed, own) = (dylibs[earlier].exports.clone(), dylibs[earlier].own_exports);
-            (dylibs[index].exports, dylibs[index].own_exports) = (narrowed, own);
-        }
+/// A copy of a parsed library but for its exports.
+fn without_exports(library: &MachoDylib) -> MachoDylib {
+    MachoDylib {
+        app_extension_unsafe: library.app_extension_unsafe,
+        warnings: library.warnings.clone(),
+        dead_strippable: library.dead_strippable,
+        install_name: library.install_name.clone(),
+        exports: Vec::new(),
+        weak_exports: library.weak_exports.clone(),
+        thread_local_exports: library.thread_local_exports.clone(),
+        reexported: library.reexported.clone(),
+        compatibility_version: library.compatibility_version,
+        current_version: library.current_version,
+        own_exports: 0,
+        inlined: library.inlined.clone(),
+        allowable_clients: library.allowable_clients.clone(),
+        parent_umbrella: library.parent_umbrella.clone(),
+        flat_inherited: library.flat_inherited.clone(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn stub(exports: &[&[u8]]) -> MachoDylib {
-        MachoDylib {
-            app_extension_unsafe: false,
-            warnings: Vec::new(),
-            dead_strippable: false,
-            thread_local_exports: Vec::new(),
-            install_name: "/usr/lib/libstub.dylib".into(),
-            exports: exports.iter().map(|name| name.to_vec()).collect(),
-            weak_exports: Vec::new(),
-            reexported: Vec::new(),
-            compatibility_version: 0x1_0000,
-            current_version: 0x1_0000,
-            own_exports: exports.len(),
-            inlined: Vec::new(),
-            allowable_clients: Vec::new(),
-            parent_umbrella: None,
-            flat_inherited: Vec::new(),
-        }
-    }
 
     /// ld64's public locations: `/usr/lib` itself, and a framework's own
     /// binary at the top of `/System/Library/Frameworks`.
@@ -861,19 +851,5 @@ mod tests {
         ] {
             assert!(!is_public_location(path), "{path}");
         }
-    }
-
-    /// A stub may list a name twice, and two stubs may share one; with no
-    /// object importing anything, every stub export is dropped, while a
-    /// binary dylib's are left alone.
-    #[test]
-    fn repeated_names_and_binary_dylibs() {
-        let mut dylibs = vec![stub(&[b"_a", b"_b", b"_a"]), stub(&[b"_b", b"_c"]), stub(&[b"_d"])];
-        bald_test_support_par::par(|par| {
-            keep_imported_exports(par, &mut dylibs, (&[true, true, false], &[]), (&[], &[]), false, &[])
-        });
-        assert!(dylibs[0].exports.is_empty());
-        assert!(dylibs[1].exports.is_empty());
-        assert_eq!(dylibs[2].exports, [b"_d".to_vec()]);
     }
 }

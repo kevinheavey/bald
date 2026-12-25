@@ -240,12 +240,20 @@ theorem align_number {d : List Std.U8} {e : Ehdr} {hs : List Shdr} (headers : He
 theorem unlabelled {α : Type} {path : String} {r : CoreLink.Result α} {a : α} (h : CoreLink.label path r = .ok a) : r = .ok a := by
   cases r <;> simp_all [CoreLink.label,Except.mapError]
 
+/-- What a lookup in Bald's library says about the library that the reference reads, for any name without `@@`: there is a definition if the reference has one, and it is
+the reference's first symbol with the name. The one exception is the definition of a version, which the reference leaves out. -/
+def Looks (u : SharedObject (σ := σ)) (file : SharedFile) : Prop := ∀ k : Slice Std.U8, 0#u8 ∉ k.val → doubled k.val = none →
+  (u.definition k = ok none ∧ (firsts file)[letters k.val]? = none) ∨
+  ∃ d grows replaces align, u.definition k = ok (some d) ∧ u.enlarges_common d = ok grows ∧ u.displaces_common d = ok replaces ∧ u.copy_alignment d = ok align ∧
+    ((recorded d grows replaces align).marker (letters k.val) = true ∨
+      ∃ y, (firsts file)[letters k.val]? = some y ∧ (recorded d grows replaces align).is file y = true)
+
 /-- What the parser returned is what the reference reads from the same file. -/
 theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallback : Slice Std.U8} (assumed : Assumed σ d.val content)
     {u : SharedObject (σ := σ)} {e : Ehdr} {hs : Slice Shdr} {names index} (comes : Comes content d fallback u e hs names index)
     (small : d.val.length < 24 * 2^32) (tables : ∀ s : Source (σ := σ), u.defs.source = some s → Covers σ s.lookup)
     {path : String} {file : SharedFile} (run : SharedFile.read path (letters fallback.val) (bytes d.val) = .ok file) (x86 : file.machine = .x86)
-    (ok_ : intact (bytes d.val) file = true) : (known u).Reads file := by
+    (ok_ : intact (bytes d.val) file = true) : (known u).Reads file ∧ Looks u file := by
   unfold SharedFile.read at run
   have run := unlabelled run
   cases machine : Machine.ofFile (bytes d.val) with
@@ -339,7 +347,9 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
   let file : SharedFile := ⟨path,.x86,soname,needed,symbols,defs',SharedFile.protected_ .x86 (bytes d.val),runpath,0,false⟩
   -- Each name that leads to a definition has a record, which is about the first symbol with the name or about the definition of a version.
   have leads (k : Slice Std.U8) (clean : 0#u8 ∉ k.val) (i : Nat) (found : named s.lookup k.val = some i) :
-      ∃ r, about u k = some r ∧ (r.marker (letters k.val) = true ∨ ∃ y, (firsts file)[letters k.val]? = some y ∧ r.is file y = true) := by
+      ∃ d grows replaces align, u.definition k = ok (some d) ∧ u.enlarges_common d = ok grows ∧ u.displaces_common d = ok replaces ∧ u.copy_alignment d = ok align ∧
+        ((recorded d grows replaces align).marker (letters k.val) = true ∨
+          ∃ y, (firsts file)[letters k.val]? = some y ∧ (recorded d grows replaces align).is file y = true) := by
     obtain ⟨some_,inside,own⟩ := named_own plain clean found
     have tell := tells i inside
     have get : u.definition k = ok (some (record i)) := by rw [gets k clean]; unfold answer; rw [found]; rfl
@@ -352,7 +362,7 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
     rcases names_ok same_ inside row with ⟨shown,rfl,abs,func,empty,vers,called_⟩ | ⟨shown,r,rfl,defined_,_⟩ | ⟨not,_⟩
     · obtain ⟨⟨g,hg⟩,⟨r,hr⟩⟩ := common_some u (record i)
       obtain ⟨a,ha⟩ := align_some u (record i)
-      refine ⟨_,about_ok get hg hr ha,.inl ?_⟩
+      refine ⟨_,_,_,_,get,hg,hr,ha,.inl ?_⟩
       -- The name is the version, or both joined.
       have text_ : letters k.val = letters (spelled s.lookup.strtab.val s.lookup.syms.val[i].st_name.val) ∨
           letters k.val = letters (spelled s.lookup.strtab.val s.lookup.syms.val[i].st_name.val) ++ "@" ++
@@ -404,7 +414,7 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
             rwa [align_number comes.headers there_] at this
       obtain ⟨g,rep,a,hg,hr,ha,is⟩ := is_ok comes.headers programs secs kept (read.sections.trans isSections) (by rw [read.relro]) same_ inside row defined_
         placed tell (file := file) rfl
-      refine ⟨_,about_ok get hg hr ha,.inr ⟨r,?_,is⟩⟩
+      refine ⟨_,_,_,_,get,hg,hr,ha,.inr ⟨r,?_,is⟩⟩
       rw [SystemLink.Stages.firsts_get]
       rcases firstOf with no | ⟨r',is_,firstOf⟩
       · cases no
@@ -413,6 +423,15 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
       rw [List.getElem?_eq_getElem inside] at at_
       cases at_
       exact absurd shown not
+  have looks : Looks u file := by
+    intro k clean single
+    cases found : named s.lookup k.val with
+    | some i => exact .inr (leads k clean i found)
+    | none =>
+      have firstOf := first_ok same_ plain each are once clean
+      rw [found] at firstOf
+      refine .inl ⟨by rw [gets k clean]; unfold answer; rw [found,single]; rfl,?_⟩
+      rw [SystemLink.Stages.firsts_get]; exact firstOf
   -- The listed names are those of all symbols.
   have keys_ : listedKeys u = s.list.keys.val := by unfold listedKeys; rw [read.source]; rfl
   have texts_ : s.list.keys.val.map (·.val) = (List.range' 1 (t.syms.val.length - 1)).flatMap (fun i => (plainAt s.lookup i).map (·.1)) ++
@@ -444,7 +463,8 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
       obtain ⟨p,at_,is⟩ := List.mem_map.mp own
       rw [← is]; exact names_clean versions at_
     obtain ⟨j,found⟩ := own_named plain clean own
-    exact leads k clean j found
+    obtain ⟨_,_,_,_,get,hg,hr,ha,is⟩ := leads k clean j found
+    exact ⟨_,about_ok get hg hr ha,is⟩
   classical
   have fst : (known u).definitions.map (·.1) = (listedKeys u).dedup.map fun k => letters k.val := by
     unfold known
@@ -463,6 +483,7 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
   have inj : Function.Injective fun k : Slice Std.U8 => letters k.val := fun a b h => Slice.ext a b (letters_inj h)
   have nodup : ((known u).definitions.map (·.1)).Nodup := by
     rw [fst]; exact (List.nodup_dedup _).map inj
+  refine ⟨?_,looks⟩
   intro c mem
   unfold SystemLink.Stages.Library.parts at mem
   simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
@@ -527,9 +548,22 @@ theorem sound {content : cell.MapCell (σ := σ) → Option Map} {par storage nm
     (reference : SharedFile.read path (letters fallback.val) (bytes d.val) = .ok file) (x86 : file.machine = .x86)
     (tidy_ : intact (bytes d.val) file = true) : (known u).Reads file := by
   obtain ⟨_,_,_,_,comes⟩ := parse_ok assumed.host joins concats arena layouts allocates held small parsed
-  exact known_reads assumed comes small tables reference x86 tidy_
+  exact (known_reads assumed comes small tables reference x86 tidy_).1
+
+/-- Under the same conditions, each lookup in the library gives what the reference has. -/
+theorem looked {content : cell.MapCell (σ := σ) → Option Map} {par storage nm} {fallback d : Slice Std.U8} {as_needed : Bool}
+    (assumed : Assumed σ d.val content) (joins : Joins σ) (concats : Concats σ) (arena : Arena σ) (layouts : Layouts σ) (allocates : Allocates σ content)
+    (held : ∀ {T : Type} {copy : core.marker.Copy T} {o v s}, bald_arena_core.StorageOwner.retain_copy_slice (σ := σ) copy o v = ok s → s.val = v.val)
+    (small : d.val.length < 24 * 2^32) {u : SharedObject (σ := σ)}
+    (parsed : SharedObject.parse_with_policy (σ := σ) par storage nm fallback d as_needed false = ok (.Ok u))
+    (tables : ∀ s : Source (σ := σ), u.defs.source = some s → Covers σ s.lookup) {path : String} {file : SharedFile}
+    (reference : SharedFile.read path (letters fallback.val) (bytes d.val) = .ok file) (x86 : file.machine = .x86)
+    (tidy_ : intact (bytes d.val) file = true) : Looks u file := by
+  obtain ⟨_,_,_,_,comes⟩ := parse_ok assumed.host joins concats arena layouts allocates held small parsed
+  exact (known_reads assumed comes small tables reference x86 tidy_).2
 
 #print axioms sound
+#print axioms looked
 #print axioms about_ok
 #print axioms known_reads
 #print axioms common_some

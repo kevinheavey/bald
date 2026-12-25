@@ -668,13 +668,44 @@ fn addr_to_offset(outsecs: &[OutputSection], addr: u64) -> Option<usize> {
         .map(|o| (o.offset + (addr - o.addr)).get() as usize)
 }
 
+/// The address range and file offset of each section that has any bytes, or
+/// nothing if two overlap, as overlays do.
+fn by_address(outsecs: &[OutputSection]) -> Vec<(u64, u64, u64)> {
+    let mut sections: Vec<_> = (outsecs.iter())
+        .filter(|o| o.flags & SHF_ALLOC != 0 && !o.is_nobits() && o.size != 0)
+        .map(|o| (o.addr, o.addr + o.size, o.offset.get()))
+        .collect();
+    sections.sort_unstable();
+    if sections.windows(2).any(|pair| pair[1].0 < pair[0].1) { Vec::new() } else { sections }
+}
+
 /// i386's and ARM's REL addends, which go in the places themselves. Those
 /// places are copied data or GOT slots that other writers fill at the same
 /// time, so the addends are stored after them (`apply`), not beside them.
 #[derive(Default)]
-pub struct RelAddends(bald_par::Mutex<Vec<(usize, u32)>>);
+pub struct RelAddends {
+    stores: bald_par::Mutex<Vec<(usize, u32)>>,
+    /// The sections as [`addr_to_offset`] finds them, by address. Empty if some overlap.
+    sections: bald_par::Once<Vec<(u64, u64, u64)>>,
+}
 
 impl RelAddends {
+    /// More sections than this are searched by address.
+    const FEW: usize = 64;
+
+    fn offset(&self, outsecs: &[OutputSection], addr: u64) -> Option<usize> {
+        if outsecs.len() <= Self::FEW {
+            return addr_to_offset(outsecs, addr);
+        }
+        let sections = self.sections.get_or_init(|| by_address(outsecs));
+        if sections.is_empty() {
+            return addr_to_offset(outsecs, addr);
+        }
+        let at = sections.partition_point(|&(start, ..)| start <= addr).checked_sub(1)?;
+        let (start, end, offset) = sections[at];
+        (addr < end).then_some((offset + (addr - start)) as usize)
+    }
+
     /// Store the addends; run after every writer of section contents.
     pub fn apply(self, out: &mut ImageMut<'_>, arch: Arch) {
         self.apply_noting(out, arch, |_| {});
@@ -683,7 +714,7 @@ impl RelAddends {
     /// [`Self::apply`], telling `stored` the offset of each 4-byte addend
     /// it writes: bytes hashed before then must be hashed again.
     pub fn apply_noting(self, out: &mut ImageMut<'_>, arch: Arch, mut stored: impl FnMut(usize)) {
-        let addends = self.0.into_inner();
+        let addends = self.stores.into_inner();
         for (at, addend) in addends {
             if at + 4 <= out.len() {
                 bald_elf_byteorder::write(out, at, 4, arch.big_endian(), addend.into());
@@ -716,11 +747,11 @@ pub fn put_reloc(
         // the loader adds S - P to it, and the apply wrote S + A - P.
         if (r.r_addend != 0 || arch == Arch::X86 && r.rtype() == R_386_PC32)
             && let Some((outsecs, addends)) = addends
-            && let Some(at) = addr_to_offset(outsecs, r.r_offset)
+            && let Some(at) = addends.offset(outsecs, r.r_offset)
         {
             // An i386 TLS descriptor's argument is its second word.
             let at = at + 4 * usize::from(arch == Arch::X86 && r.rtype() == R_386_TLS_DESC);
-            addends.0.with(|addends| addends.push((at, r.r_addend as u32)));
+            addends.stores.with(|addends| addends.push((at, r.r_addend as u32)));
         }
     }
     Ok(())

@@ -211,6 +211,13 @@ fn sweep_file(
     (collectable, swept)
 }
 
+/// Whether `sweep_file` drops this section, given its file's candidates.
+#[inline]
+pub fn sweeps(live: &Live, candidates: &[u64], section: InputSectionId) -> bool {
+    let index = section.section().index();
+    index / 64 < candidates.len() && candidates[index / 64] & (1 << (index % 64)) != 0 && !live.get(section)
+}
+
 /// An explicit KEEP of ordinary metadata roots its allocated relocation targets.
 /// The live bitmap already reflects the actual script's KEEP selections.
 pub fn kept_metadata_targets(

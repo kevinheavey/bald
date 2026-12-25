@@ -197,7 +197,8 @@ takes its steps and loads the reference's members ([with these assumptions](lean
 | `drop` for a COMMON symbol, which can wait again | `wait_for_strong` |
 | `load` | `serial_step` ([ServeScan](../verification/aeneas/ServeScan.lean)), `OrderedRecord::record` ([ScanRecord](../verification/aeneas/ScanRecord.lean)) |
 | `ThenAll`: what a loaded member asks for | `append_rows`, `wait_for_next_visits` with `later_provider` ([ScanWait](../verification/aeneas/ScanWait.lean), for any `later_provider`) |
-| Left out | `Skipped`, `GroupPasses::allows`, linker scripts (`map_walk`) |
+| Nothing, without a linker script | `MapWalk::advance`, `script_visit`, `script_allows`, `script_source` and `extracted` ([ScanScript](../verification/aeneas/ScanScript.lean)) |
+| Left out | `Skipped`, `GroupPasses::allows`, linker scripts |
 
 The proof about `next_sweep` assumes that the table orders the archives as the command does (`Placed`). Stream 90 has proved that
 `bald_input_rank::scan_ranks` [gives the inputs the groups of the command](aeneas.md#command-lines-of-an-ordinary-elf-link).

@@ -25,20 +25,20 @@ instance : Calls Unit := by
   case function5 => exact fun _ _ place _ _ => do
     let pc ← place + 7#u64
     ok (.Ok (pc,false))
-  case function13 => exact fun _ cursor _ _ _ => ok ((0#usize,1#usize),cursor)
-  case function14 => exact fun _ inst r first _ _ _ out => do
+  case function16 => exact fun _ cursor _ _ _ => ok ((0#usize,1#usize),cursor)
+  case function17 => exact fun _ inst r first _ _ _ out => do
     let (s,r) ← inst.store r first out
     match s with
     | .Ok (.Word _ v) => ok (.Ok (),r,out.set 0#usize (UScalar.cast .U8 v))
     | _ => ok (.Ok (),r,out)
-  case function15 => exact fun _ out _ => ok out
-  case function25 => exact fun _ => ok true
-  case function27 => exact fun _ rel _ _ place _ => ok (some (.Word rel (UScalar.cast .U32 place)))
-  case function28 => exact fun offset record _ _ => do
+  case function18 => exact fun _ out _ => ok out
+  case function28 => exact fun _ => ok true
+  case function30 => exact fun _ rel _ _ place _ => ok (some (.Word rel (UScalar.cast .U32 place)))
+  case function31 => exact fun offset record _ _ => do
     let rel ← offset - record
     ok (some (UScalar.cast .Usize rel))
-  case function29 => exact fun _ _ => ok (some 0#u32)
-  case function32 => exact fun _ _ _ value addend => ok (.Ok (value,addend))
+  case function32 => exact fun _ _ => ok (some 0#u32)
+  case function35 => exact fun _ _ _ value addend => ok (.Ok (value,addend))
   all_goals intros; exact fail .panic
 
 /-- Every table is empty, every number zero and every condition false. -/
@@ -58,24 +58,26 @@ def context : FragContext (σ := Unit) :=
     osec := { (by blank : bald_layout_merge_types.OutputSection (σ := Unit)) with addr := 1000#u64 }
     recording := false }
 
-/-- An FDE whose field at 8 has a relocation of type 2 for symbol 0. -/
-def renderer : Renderer (σ := Unit) false false false :=
+/-- An FDE whose field at 8 has a relocation of this type for symbol 0. -/
+def renderer (kind : Std.U64 := 2#u64) : Renderer (σ := Unit) false false false :=
   { context, frags := slice [cie,fde], collect_fdes := true
     written := ⟨.new _,.new _,.new _⟩
     «section» := some
-      { id := fde.section, obj := by blank, bytes := slice (List.replicate 88 0#u8), relas := .Sorted (.from [⟨72#u64,2#u64,0#i64⟩] (by scalar_tac))
+      { id := fde.section, obj := by blank, bytes := slice (List.replicate 88 0#u8), relas := .Sorted (.from [⟨72#u64,kind,0#i64⟩] (by scalar_tac))
         values := slice [5#u64], symbol_flags := slice [0#u8] }
     cursor := ⟨0#usize,none⟩, last_kind := (0#u32,none) }
 
 /-- The last byte of the place of the field, and the row of the table. -/
-def row : Option (Nat × List (Nat × Nat)) :=
-  match (Renderer.Insts.Bald_eh_frame_runsRenderHalt.render renderer 1#usize (slice (List.replicate 24 0#u8))).match with
+def row (kind : Std.U64 := 2#u64) : Option (Nat × List (Nat × Nat)) :=
+  match (Renderer.Insts.Bald_eh_frame_runsRenderHalt.render (renderer kind) 1#usize (slice (List.replicate 24 0#u8))).match with
   | .ok (.Ok (),w,out) => some ((out.val.map (·.val)).headD 0,w.written.fdes.val.map fun r => (r.1.val,r.2.val))
   | _ => none
 
 def FrameRenderField : Option (Nat × List (Nat × Nat)) := row
 def FrameRenderRow : Option (Nat × List (Nat × Nat)) := row
 def FrameRenderPlace : Option (Nat × List (Nat × Nat)) := row
+/-- The address itself, in a program at a fixed address. -/
+def FrameFieldsFixed : Option (Nat × List (Nat × Nat)) := row 1#u64
 
 /-- Where the record goes and how long it is. -/
 def FrameRenderSpan : Option (Nat × Nat) :=

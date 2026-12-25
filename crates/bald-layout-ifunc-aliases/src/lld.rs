@@ -8,12 +8,22 @@ use rustc_hash::FxHashMap;
 /// The input symbol that a name stands for, through aliases of the linker.
 pub(crate) fn origin(resolution: &Resolution<'_>, mut id: GlobalId) -> Option<InputSymbolId> {
     for _ in 0..=resolution.script_symbols.len() {
-        if let Some(origin) = resolution.globals[id.index()].def.section() {
-            return Some(origin);
+        match definition(resolution, id) {
+            Ok(origin) => return Some(origin),
+            Err(Some(target)) => id = target,
+            Err(None) => return None,
         }
-        id = resolution.script_symbol(id)?.alias?;
     }
     None
+}
+
+/// The input symbol that defines a name, or else the name that it is an alias of.
+#[inline]
+fn definition(resolution: &Resolution<'_>, id: GlobalId) -> Result<InputSymbolId, Option<GlobalId>> {
+    match resolution.globals[id.index()].def.section() {
+        Some(origin) => Ok(origin),
+        None => Err(resolution.script_symbol(id).and_then(|symbol| symbol.alias)),
+    }
 }
 
 /// The native spelling whose metadata a linker-defined alias inherits.

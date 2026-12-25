@@ -1,9 +1,8 @@
 //! Local symbols in a losing COMDAT address the selected contribution.
 use crate::RelocTargetContext;
-use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_types::Symbol;
-use bald_pe_comdat::{Comdat, comdat_info};
+use bald_pe_comdat::Comdat;
 use bald_pe_write_plan::RelocTarget;
 
 #[cold]
@@ -11,42 +10,27 @@ pub(super) fn resolve(
     object: &CoffObject<'_>,
     symbol: &Symbol,
     context: &RelocTargetContext<'_, '_>,
-) -> Result<Option<RelocTarget>> {
+) -> Option<RelocTarget> {
     let si = symbol.section_number as usize - 1;
-    let Some(placement) = context.placements.get(si) else {
-        return Ok(None);
-    };
+    let placement = context.placements.get(si)?;
     if !placement.discarded() {
-        return Ok(None);
+        return None;
     }
-    let roles = comdat_info(object)?;
-    let Some(Some(Comdat::Leader { key, .. })) = roles.get(si) else {
-        return Ok(None);
+    let Some(Comdat::Leader { key, .. } | Comdat::LocalOnly { key }) = context.comdats.get(si)? else {
+        return None;
     };
-    let Some(definition) = context.definitions.get(key) else {
-        return Ok(None);
-    };
-    let Some((oi, sym)) = definition.source() else {
-        return Ok(None);
-    };
-    let Some(selected) = context.objects.get(oi) else {
-        return Ok(None);
-    };
-    let Some(winner) = selected.symbols.get(sym) else {
-        return Ok(None);
-    };
-    let Some(section) = selected.sections.get(winner.section_number.wrapping_sub(1) as usize) else {
-        return Ok(None);
-    };
+    let definition = context.definitions.get(key)?;
+    let (oi, sym) = definition.source()?;
+    let selected = context.objects.get(oi)?;
+    let winner = selected.symbols.get(sym)?;
+    let section = selected.sections.get(winner.section_number.wrapping_sub(1) as usize)?;
     let size = section.size_of_raw_data.max(section.virtual_size);
     let old = &object.sections[si];
     if symbol.value > size || symbol.value == size && symbol.value < old.size_of_raw_data.max(old.virtual_size) {
-        return Ok(None);
+        return None;
     }
     // Leader values need not be zero, nor equal in the selected and losing
     // copies. Retarget the section base, then apply the local symbol offset.
-    let Some(base) = definition.rva.checked_sub(u64::from(winner.value)) else {
-        return Ok(None);
-    };
-    Ok(Some(RelocTarget::image(base + u64::from(symbol.value), Some(definition.out))))
+    let base = definition.rva.checked_sub(u64::from(winner.value))?;
+    Some(RelocTarget::image(base + u64::from(symbol.value), Some(definition.out)))
 }

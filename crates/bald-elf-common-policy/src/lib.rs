@@ -8,7 +8,7 @@ use bald_input_origin::archive_member_is_excluded;
 use bald_input_types::FileRef;
 use bald_resolve_types::{Definition, Resolution, merge_visibility};
 use bald_script_claim::Claim;
-use bald_script_sections::{Command, Place, SecCommand, Sections};
+use bald_script_sections::{Command, InputSpec, Place, Sections};
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// GNU executable defaults replace input definitions before COMMON allocation
@@ -184,6 +184,43 @@ pub struct Roots<'a> {
     pub version_script: Option<&'a bald_version_script::VersionScript>,
 }
 
+/// Whether a script keeps the common symbols of each file.
+struct KeptCommons<'a> {
+    script: &'a Sections,
+    /// The input descriptions that keep common symbols.
+    specs: Vec<&'a InputSpec>,
+    /// By file, once asked. One answer serves all if no description of
+    /// common symbols selects files.
+    files: Vec<Option<bool>>,
+}
+
+impl<'a> KeptCommons<'a> {
+    fn new(script: &'a Sections, files: usize) -> Self {
+        let commons = |command: &'a Command| command.input_specs().filter(|spec| spec.common);
+        let outputs = script.commands().iter().filter(|command| matches!(command, Command::Output(_)));
+        let specs: Vec<_> = outputs.flat_map(commons).filter(|spec| spec.keep).collect();
+        let selective = !specs.is_empty() && script.commands().iter().flat_map(commons).any(InputSpec::file_sensitive);
+        Self { script, specs, files: vec![None; if selective { files } else { 1 }] }
+    }
+
+    fn keeps(&mut self, index: usize, file: FileRef<'_>) -> bool {
+        let Self { script, specs, files } = self;
+        if specs.is_empty() {
+            return false;
+        }
+        let index = if files.len() == 1 { 0 } else { index };
+        *files[index].get_or_insert_with(|| {
+            let source = file.origin.source(file.name);
+            match script.common_home(source) {
+                Some(Place::Discard) => false,
+                Some(Place::Into { keep: true, .. }) => true,
+                Some(Place::Into { .. }) | None => (specs.iter())
+                    .any(|spec| spec.matches_common_file(source) && spec.matches_flags(script.common_flags())),
+            }
+        })
+    }
+}
+
 /// GNU collects COMMON as one virtual input section per owning file. Mark
 /// those blocks from roots and retained references after section GC settles.
 /// In GNU mode, returns which files own a live block.
@@ -201,6 +238,7 @@ pub fn collect(
     let slot = |id: bald_input_types::GlobalId, owner: &bald_input_types::InputSymbolId| {
         if roots.lld { id.index() } else { owner.file.index() }
     };
+    let mut commons = roots.script.map(|script| KeptCommons::new(script, files.len()));
     let mut live = vec![false; if roots.lld { resolution.globals.len() } else { files.len() }];
     for (&id, owner) in &owners {
         let global = &resolution.globals[id.index()];
@@ -211,13 +249,7 @@ pub fn collect(
             && roots
                 .version_script
                 .is_none_or(|script| script.classify_global::<true>(&resolution.globals, id.index()).is_some());
-        let kept = roots.script.is_some_and(|script| {
-            let source = file.origin.source(file.name);
-            let place = script.common_home(source);
-            !matches!(place, Some(Place::Discard)) && (matches!(place, Some(Place::Into { keep: true, .. }))
-                || script.commands().iter().any(|c| matches!(c, Command::Output(o) if o.body.iter().any(|c|
-                    matches!(c, SecCommand::Input(s) if s.keep && s.common && s.matches_common_file(source) && s.matches_flags(script.common_flags()))))))
-        });
+        let kept = commons.as_mut().is_some_and(|commons| commons.keeps(owner.file.index(), file));
         if exported || kept {
             live[slot(id, owner)] = true;
         }

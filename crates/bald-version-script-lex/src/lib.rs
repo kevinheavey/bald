@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 //! The tokenizer for GNU ld version scripts and dynamic lists.
+mod classes;
 pub mod export_list;
 pub mod implicit;
 
@@ -226,8 +227,7 @@ fn tokenize_inner<const IMPLICIT: bool, const LOCATE: bool>(
     let mut toks = Vec::new();
     let mut i = 0;
     let mut depth = 0usize;
-    // No bracket expression closes from here on.
-    let mut unclosed = b.len();
+    let mut classes = classes::Classes::default();
     let tag_byte = |c: u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'.' | b'$');
     while i < b.len() {
         if LOCATE {
@@ -392,13 +392,8 @@ fn tokenize_inner<const IMPLICIT: bool, const LOCATE: bool>(
                     if !b[i].is_ascii() || (tag && (b[i] == b'$' || !tag_byte(b[i]))) {
                         break;
                     }
-                    if !IMPLICIT && b[i] == b'[' && scan_classes && i < unclosed {
-                        let len = bald_symbol_pattern::character_class_len(&b[i..]);
-                        if len.is_none() && !bald_symbol_pattern::may_close_class(&b[i..]) {
-                            unclosed = i;
-                        }
-                        let len = len.filter(|&len| gnu_colons(&b[i..i + len]));
-                        if let Some(len) = len.filter(|&len| b[i..i + len].is_ascii()) {
+                    if !IMPLICIT && b[i] == b'[' && scan_classes {
+                        if let Some(len) = classes.len(b, i) {
                             i += len;
                             continue;
                         }
@@ -439,18 +434,4 @@ fn tokenize_inner<const IMPLICIT: bool, const LOCATE: bool>(
         }
     }
     Ok(toks)
-}
-
-fn gnu_colons(bytes: &[u8]) -> bool {
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b':' {
-            if bytes.get(at + 1) != Some(&b':') {
-                return false;
-            }
-            at += 1;
-        }
-        at += 1;
-    }
-    true
 }

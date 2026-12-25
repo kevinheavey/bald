@@ -1,6 +1,6 @@
 import DynWireMir
 
-/-! Site and loader decisions checked against Aeneas in DynBackendRefines and control/BackendRoutes. -/
+/-! Site and loader decisions checked against Aeneas in DynBackendRefines and control/BackendRoutes. WordKinds proves what `useBase`, `symbolicWord` and the two `ifunc` functions describe. -/
 namespace Relr.Dynamic.Backend
 open Wire
 

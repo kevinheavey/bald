@@ -300,7 +300,8 @@ versions were wrong, and the same cases can come up in the proofs:
   loaded files does not decide that, so extraction also has to give their order.
 * Bald ignores a definition in an `SHF_EXCLUDE` section, and drops an associated section
   (`SHF_LINK_ORDER`) with its owner. The reference counts both as definitions and refuses the link if live
-  code needs one (`Unplaced`).
+  code needs one (`Unplaced`). Bald can then take a weak definition from another file, so claim 81 says which
+  (`Passes`).
 * Bald accepts two absolute definitions of a name with the same value, as GNU ld does. The
   reference refuses them.
 * GNU ld leaves the `.ctors` of a file named `crtbegin.o` or `crtend.o` out of `.init_array`, and so does Bald.
@@ -378,7 +379,7 @@ and entry size of the section that Bald reads, if both read the same file and th
 
 Claim 82 is not proved yet. [live_sound](../verification/aeneas/LiveJoin.lean) derives it from facts
 about the tables of section GC (`Marking`): which roots and edges they hold at least and at most, and what the sweep drops. It holds
-whatever names the reference defines itself, but leaves out some links and needs one more fact from stage 81 (`Aside`). The parts of the proof are:
+whatever names the reference defines itself, but leaves out some links (`Aside`). The parts of the proof are:
 
 * [Resolves.reasons](../verification/LinkReferenceNamedLive.lean): each section where the reference starts has a reason. For the sections that
   `__start_x` stands for, live code uses the name, or `-u` asks for it.
@@ -425,11 +426,17 @@ These functions of Bald have a theorem, for any input:
 | `named_roots` | [names_exact](../verification/aeneas/NamedRoots.lean) | The names of the entry, of `-u` and of `DT_INIT` and `DT_FINI` add the section that defines each and what a marker of this name selects, and nothing else. That `NamedSections` looks these up is by reading |
 | `marker_group` | [marker_exact, armed_exact](../verification/aeneas/MarkerGroup.lean) | A section keeps another one for a marker exactly if it refers to the marker and the marker selects the other. With the groups of the unwind records this meets what the fixpoint assumes (`Armed`) |
 | `sweep_file` | [sweep_exact](../verification/aeneas/SweepFile.lean) | The sweep drops exactly the candidates without a mark |
+| `sweeps`, for each global in `dead_globals` and `recorded_dead_globals` | [sweeps_exact](../verification/aeneas/SweepFile.lean) | A global counts as swept exactly if the section of its definition is a candidate without a mark. That the two loops ask this for the global's own section is by reading |
 | `drop_followers`, for each file in `sweep_link_order` | [drop_followers_exact](../verification/aeneas/LinkOrderSweep.lean) | A section with `SHF_LINK_ORDER` is dropped exactly if its chain of owners reaches a dropped section |
+
+Layout gives no value to a swept global. [Linking.unswept_uses](../verification/aeneas/LiveGlobals.lean) shows that no name in a field of the
+program is one, if claim 82 holds and GC sweeps only globals of dropped sections (`SweepsGlobals`).
+[SweepsGlobals.stays](../verification/aeneas/LiveGlobals.lean) says the same of any symbol whose section stays, for every kind of output.
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* That `Writers` in `bald-gc-pre` keeps what it is told, as `Chunk` does. Aeneas rejects a bounds check on a slice behind a `&mut` field.
+* That `Writers` in `bald-gc-pre` keeps what it is told, as `Chunk` does. The next pin of [our Aeneas fork](aeneas.md#rust-that-aeneas-rejects)
+  translates it, `replay` and its implementation of `Sink`.
   Also that `replay` joins the chunks of a parallel scan, and that these chunks cover all sections in order.
   [GcCalls](aeneas.md#the-calls-of-section-gc) checks that a serial scan gets all sections, and that `file_pre`, `assemble` and
   `prepare_gc` hand on the tables of each file. `Under` in `section_exact`: that the reader of `.eh_frame` goes forward.
@@ -463,11 +470,11 @@ These functions of Bald have a theorem, for any input:
   * That the driver hands the masks of `sweep_file` to `drop_followers`. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
     what the sweep drops of the loaded sections: what has no mark, what lost its group, and what describes one of these (`Dead`).
   * No relocation changes a table of relocations, symbols or names (`Fixed`). The reference refuses such an object, but no theorem says so yet.
-* What `Aside` lists. A global that Bald takes from a file has the same definition in the reference even if the program does not
-  contain it (`Firm`; stage 81 says this only for definitions in the program). This is false for a link with a strong definition in a section
-  with `SHF_EXCLUDE`, or in a section that follows one of a lost group, and a weak one in an ordinary section: the reference picks the
-  strong one, and Bald skips it. `-u` names no `__start_x`, since stage 81 says nothing about names of the
+* What `Aside` lists. `-u` names no `__start_x`, since stage 81 says nothing about names of the
   command. And there is no `--wrap`, for which `Moved` says less.
+
+If the program cannot contain the winner of a name, for example because its section has `SHF_EXCLUDE`, Bald takes another definition of
+the name. `Spared.Means` lets the name lead there, so Bald can keep that section although the reference does not.
 
 ### Reading objects
 

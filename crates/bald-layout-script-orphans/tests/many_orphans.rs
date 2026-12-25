@@ -45,3 +45,30 @@ fn every_section_of_a_large_object_follows_its_class() {
     let order: Vec<_> = placed.into_iter().map(|(_, id)| id).collect();
     assert!(order == expected);
 }
+
+/// Each orphan is looked up by name among the descriptions.
+#[test]
+fn many_orphans_beside_many_descriptions() {
+    const COUNT: usize = 60_000;
+    let body: String = (0..COUNT).map(|index| format!(".t{index} : {{ *(.t{index}) }}\n")).collect();
+    let script = bald_script_parse::parse(&format!("SECTIONS {{ .data : {{ *(.data) }}\n{body} }}")).unwrap();
+    let script = script.sections.unwrap();
+    let mut outputs = OutSecs::default();
+    let data = outputs.get_script_sec(b".data", SHF_ALLOC | SHF_WRITE, SHT_PROGBITS, 0);
+    outputs.secs[data].size = 1;
+    let mut types = Vec::new();
+    for index in 0..COUNT {
+        types.push((
+            outputs.add_unique(format!("v{index}").as_bytes(), SHF_ALLOC | SHF_WRITE, SHT_PROGBITS),
+            SHT_PROGBITS,
+        ));
+    }
+    let mut sections = vec![None; COUNT + 1];
+    sections[0] = Some(data);
+    let fed = vec![true; outputs.secs.len()];
+    let positions =
+        bald_layout_script_orphans::positions(&script, &outputs.secs, &fed, &sections, None, &types, &[], Arch::X86_64);
+    for (index, (id, _)) in types.iter().enumerate() {
+        assert_eq!(positions[id.index()], Some((0, index as u32)));
+    }
+}

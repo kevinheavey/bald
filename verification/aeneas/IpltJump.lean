@@ -1,4 +1,5 @@
 import LeFields
+import PltWritten
 import ShortProgram
 import X86Retpoline
 
@@ -107,6 +108,41 @@ theorem jumps {l : Layout} {x : Inputs} {m : Memory} {bias : Nat} {endbr : Bool}
   · simp only [target]
     exact ⟨word,quiet⟩
 
+/-- **The claim about whole links takes the stub at `at_` for an entry of the PLT** that jumps through the word at `slot`, if this is near enough. The program may see its
+address, since the stub starts with `endbr64` in an output with IBT. The loader fills the word at the start of the program (`filled`). -/
+theorem entered {c : SystemLink.Meaning.Case} {endbr seen : Bool} {at_ slot : Std.U64} {b : Array Std.U8 16#usize} (run : x86_64_iplt_jump endbr at_ slot = ok b)
+    (room : at_.val+10 < 2^64) (near : SystemLink.Stages.Reach (next endbr at_.val) slot.val) (there : SystemLink.Stages.Code c at_.val (b.val.map (·.val)))
+    (guarded : seen = true → SystemLink.features c.plan &&& 1 = 0 ∨ endbr = true)
+    (filled : ((c.view.sites[slot.val]?).any fun e => c.view.machine.request e.code == some .jump) = false) : c.entry at_.val seen = some slot.val := by
+  obtain ⟨b',d,run',dist,all⟩ := jump_exact endbr at_ slot room
+  obtain rfl : b = b' := by simpa using run.symm.trans run'
+  have bytes : (core.num.U32.to_le_bytes d).val.map (·.val) = SystemLink.Stages.four d.val := by
+    have len : (core.num.U32.to_le_bytes d).val.length = 4 := by simp
+    have is := LeFields.value32 d
+    match e : (core.num.U32.to_le_bytes d).val, len with
+    | [p,q,r,s], _ =>
+      rw [e] at is
+      simp only [Stub.unsigned] at is
+      simp only [List.map_cons,List.map_nil,SystemLink.Stages.four,List.cons.injEq,and_true]
+      refine ⟨?_,?_,?_,?_⟩ <;> scalar_tac
+  have fronts : (front endbr).map (·.val) = if endbr then SystemLink.Meaning.Case.endbr else [] := by cases endbr <;> rfl
+  have size : ((front endbr).map (·.val)).length = (front endbr).length := List.length_map ..
+  refine SystemLink.Stages.entry_exact (front := (front endbr).map (·.val)) (rest := (List.replicate (10-(front endbr).length) 0x90#u8).map (·.val)) ?_ ?_ ?_ ?_ ?_
+  · rw [fronts]; cases endbr <;> simp
+  · rw [all] at there
+    simp only [List.map_append,bytes,dist] at there
+    unfold SystemLink.Stages.through SystemLink.Stages.distance
+    rw [size]
+    exact there
+  · rw [size]; exact near
+  · rw [fronts]
+    intro s
+    exact (guarded s).imp_right fun h => by rw [h]; rfl
+  · intro h
+    rw [filled] at h
+    cases h
+
 #print axioms jump_exact
 #print axioms jumps
+#print axioms entered
 end IpltJump

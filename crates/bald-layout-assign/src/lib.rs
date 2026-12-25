@@ -919,6 +919,7 @@ fn moved_from_removed_sections(
 ) {
     use bald_script_env::SectionRef;
     use bald_script_expr::eval::SymbolSection;
+    let neighbours = std::cell::OnceCell::new();
     for (name, section) in &mut symbols.script_sym_sections {
         let (SymbolSection::Section(SectionRef::Name(removed))
         | SymbolSection::Input(SectionRef::Name(removed))
@@ -931,13 +932,9 @@ fn moved_from_removed_sections(
             continue;
         }
         let value = symbols.script_syms.get(name).copied().unwrap_or(0);
-        if let Some(kept) = bald_layout_segments::removed_section_neighbour(
-            &sections.outsecs,
-            &sections.order,
-            script,
-            removed.as_bytes(),
-            value,
-        ) {
+        let neighbours = neighbours
+            .get_or_init(|| bald_layout_segments::RemovedNeighbours::new(&sections.outsecs, &sections.order, script));
+        if let Some(kept) = neighbours.of(removed.as_bytes(), value) {
             *section = match section {
                 SymbolSection::BodyDot(_) => SymbolSection::BodyDot(SectionRef::Output(kept.get())),
                 SymbolSection::Input(_) => SymbolSection::Input(SectionRef::Output(kept.get())),

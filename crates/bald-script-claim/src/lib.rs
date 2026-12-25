@@ -161,6 +161,44 @@ impl NameFilter {
     }
 }
 
+/// Asks whether any of a set of input specs matches a section.
+pub struct AnySpec<'s> {
+    specs: Vec<&'s InputSpec>,
+    names: NameFilter,
+    /// Finds the specs that a name can match, once there are many.
+    index: Option<SpecIndex>,
+}
+
+impl<'s> AnySpec<'s> {
+    /// So few specs are tried in turn.
+    const FEW: usize = 32;
+
+    pub fn new(specs: Vec<&'s InputSpec>) -> Self {
+        let names = NameFilter::of(specs.iter().copied());
+        let index = (specs.len() > Self::FEW).then(|| {
+            let mut index = SpecIndexBuilder::default();
+            for (at, spec) in specs.iter().enumerate() {
+                index.add(SpecAt { ordinary: true, priority: at, cmd_index: 0, item_index: at }, spec.sections());
+            }
+            index.finish()
+        });
+        Self { specs, names, index }
+    }
+
+    /// Whether one could match a section of this name.
+    #[inline]
+    pub fn may_match(&self, section: &[u8]) -> bool {
+        self.names.may_match(section)
+    }
+
+    pub fn matches(&self, file: Source<'_>, section: &[u8], flags: u64) -> bool {
+        match &self.index {
+            None => self.specs.iter().any(|spec| spec.matches(file, section, flags)),
+            Some(index) => index.candidates(section).any(|at| self.specs[at.item_index].matches(file, section, flags)),
+        }
+    }
+}
+
 /// The sections a script throws away: `/DISCARD/`'s, and every orphan under
 /// `--orphan-handling=discard`.
 #[derive(Clone, Copy)]

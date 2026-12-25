@@ -132,23 +132,18 @@ private theorem shown_fdes {files : List ByteArray} {id : Part → InputSectionI
     · rw [sum,size]
       simp only [List.map_cons,List.sum_cons,Piece.size,Audit.placed]; omega
 
-/-- **What the collector of a small link returns are the records of the reference**: one CIE and then each record whose code the
+omit [ForeignCalls σ] in
+/-- **What the collector returns are the records of the reference**: one CIE and then each record whose code the
 link keeps, in order and without gaps, and nothing if there is none. -/
 theorem gathered {files : List ByteArray} {kept : Nat → Bool} {id : Part → InputSectionId} {k : K} {ps : List Part}
     {xs : List (FrameSerial.Input K)} {rss : List (List Frames.Record)} (read : ps.mapM (Frames.read files) = .ok rss)
-    (parsed : List.Forall₂ (Parsed files kept id k) ps xs) (eq : core.cmp.Eq K) (hash : core.hash.Hash K)
-    (same : ∀ a b, eq.partialEqInst.eq a b = ok (decide (a = b))) (all : Slice InputSectionId)
-    (out : alloc.vec.Vec (alloc.vec.Vec Rec × alloc.vec.Vec K)) (long : all.val.length = out.val.length)
-    (gives : List.Forall₂ FrameSerial.Gives xs (all.val.zip out.val)) (few : FrameGather.count out.val < 2^32)
-    (small : FrameGather.total out.val+4 < 2^64) (l : LinkPlan.Layout) :
-    ∃ eh, collect_serial eq hash all out = ok (.Ok eh) ∧
+    (parsed : List.Forall₂ (Parsed files kept id k) ps xs) {eh : EhFrames} (made : FrameSerial.Made eh xs) (l : LinkPlan.Layout) :
       let rs := rss.flatten.filter fun r => kept r.code
       if rs = [] then eh.frags.val = [] ∧ eh.size.val = 0 ∧ eh.fde_count.val = 0
       else List.Forall₂ (Shown files id l) eh.frags.val (spots 0 (pieces l rs)) ∧
         eh.size.val = ((pieces l rs).map Piece.size).sum + 4 ∧ eh.fde_count.val = rs.length := by
-  obtain ⟨eh,out',run,good,linked,fdes_,from_⟩ := FrameSerial.serial eq hash same all out long xs gives few small
+  obtain ⟨out',good,linked,fdes_,from_⟩ := made
   have records_ := comes read parsed
-  refine ⟨eh,run,?_⟩
   intro rs
   have count := records_.length_eq
   rw [← fdes_] at records_ count

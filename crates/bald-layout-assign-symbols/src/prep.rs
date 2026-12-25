@@ -380,7 +380,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
         }
     }
     if gnu_default && bss_placed && !virtual_empty_data {
-        bss_start = file_backed_end;
+        bss_start = bald_arithmetic::align_up_pow2(file_backed_end, bss.map_or(1, |s| s.align.max(1)));
     }
     if !lld && script.is_none() && placed_data.is_none() {
         let small = bald_layout_symbol_range::small_zeros_end(arch, image.iter().copied());

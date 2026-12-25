@@ -47,11 +47,12 @@ def Rest (a : Archives) (start : List Object) (place : Object → Place) (s : St
     ∀ q ∈ slots.tail, q.entry.after_provider = false
 
 /-- What is assumed about this run. `V` holds of each state that the drain visits, with the inputs of its entries. No name is
-contested, and no reference leads back to an archive that GNU ld has passed. A reference that comes after its first provider in the
+contested, no input in a group defines a name after its first provider, and no reference leads back to an archive that GNU ld has passed. A reference that comes after its first provider in the
 same group is dropped only if its member is loaded: otherwise the drain reports the name. -/
 structure Calm (a : Archives) (V : Table → State (σ := σ) → List (Option Std.Usize) → Prop) : Prop where
   step : ∀ {t s u t' s' new}, V t s u → Step members names m rename why raise t s t' s' new → V t' s' (u ++ new)
   silent : ∀ {t s u}, V t s u → s.chosen.contested.1 = false
+  shadow : ∀ {t s u}, V t s u → s.chosen.group_shadows.entries = []
   onward : ∀ {t s u}, V t s u → ∀ q (i j : Std.Usize) o p, s.queue.val[s.head.val]? = some q →
     q.wanted t s.flags = ok (some i) → u[s.head.val]? = some (some j) → a.member i.val = some o → a.file j.val = some p → ¬Back a o p
   quiet : ∀ {t s u t' s' new}, V t s u → Step members names m rename why raise t s t' s' new → s'.head.val = s.head.val + 1 →
@@ -143,8 +144,8 @@ theorem steps_exact (w : World (σ := σ) members m raise a us place) {V : Table
         cases x with
         | none => exact .inl origin
         | some j => exact .inr (calm.onward before _ _ _ _ _ here want hx member origin)
-      obtain ⟨new,all,known',adds,drains⟩ := load_exact (start := start) w.neutral w.seated w.base w.distinct (w.leads _ _ _ at_) at_ known ready.entry flat want member ready.gives passed
-        admits takes symbols (defs t) (calm.silent after) at' reads (fun F inst e h => w.shadow _ _ F inst e _ h) (calm.quiet before (.load here flat next want admits takes raised still) next _ _ _ here want member)
+      obtain ⟨new,all,known',adds,drains⟩ := load_exact (start := start) w.seated w.base w.distinct (w.leads _ _ _ at_) at_ known ready.entry flat want member ready.gives passed
+        admits takes symbols (defs t) (calm.silent after) at' reads (calm.shadow after) (calm.quiet before (.load here flat next want admits takes raised still) next _ _ _ here want member)
       have inside : s.head.val + 1 ≤ s.queue.val.length := (List.getElem?_eq_some_iff.1 here).1
       have size : queue'.val.length - s.queue.val.length = new.length := by rw [all]; simp
       rw [size] at after ih
@@ -170,7 +171,7 @@ theorem steps_exact (w : World (σ := σ) members m raise a us place) {V : Table
       simp only [List.append_assoc]
       exact (List.perm_append_comm (l₁ := others)).append_left more
     | @batch _ _ causes' claimed added h chosen' queue' flags' batch raised =>
-      obtain ⟨live1,new,at1,known1,news,plain,froms,drains⟩ := batch_exact (start := start) members m raise names rename why w batch at_ known (calm.silent after) raised entries each early (by
+      obtain ⟨live1,new,at1,known1,news,plain,froms,drains⟩ := batch_exact (start := start) members m raise names rename why w batch at_ known (calm.silent after) (calm.shadow after) raised entries each early (by
         intro x hx want late group
         cases slots with
         | nil => simp at hx

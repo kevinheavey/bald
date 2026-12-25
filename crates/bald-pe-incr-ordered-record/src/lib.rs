@@ -2,7 +2,9 @@ mod ordinary;
 use bald_coff::CoffObject;
 use bald_coff_types::align_of_characteristics;
 use bald_par::ParIteratorExt;
+use bald_pe_comdat::Comdat;
 use bald_pe_incr_model::FIXED_RUN;
+use bald_pe_incr_model::keys::{section_key, section_keys};
 use bald_pe_incr_ordered_state::{ActiveGroups, NonEmptyGroups, Owner, PendingRow, Proof, Row, tracked_group};
 use bald_pe_incr_refs::policy::fixed_position;
 use bald_pe_write_prepare::Prepared;
@@ -18,6 +20,10 @@ struct Capture<D> {
     rows: [Vec<Row<D>>; 2],
     owners: Vec<Owner<NonEmptyGroups>>,
 }
+/// How many of an object's associative keys are found one at a time, each by a
+/// pass over the sections before it.
+const SINGLE: usize = 32;
+
 fn exception_records(name: &[u8]) -> bool {
     bald_coff_types::section_family::is_pdata(name)
 }
@@ -110,13 +116,18 @@ pub fn record(
                     }
                 }
                 let mut ordinals = std::collections::BTreeMap::<&[u8], usize>::new();
+                // Each associative section's key is worked out alone while few
+                // are asked for: that counts the ones like it before it.
+                let mut associative = 0;
+                let mut keys = None;
                 let mut bytes: [Vec<u8>; 2] = std::array::from_fn(|_| Vec::new());
                 for (si, header) in object.sections.iter().enumerate() {
                     let name = object.section_name_at(si);
                     if let Some(id) = tracked_group(name, registries) {
                         groups.insert(id);
                         bald_cache_codec::write_blob(&mut bytes[id.index()], name);
-                        let ordinal = if bald_pe_incr_model::keys::numbered(prepared.comdats[oi][si]) {
+                        let comdats = &prepared.comdats[oi];
+                        let ordinal = if bald_pe_incr_model::keys::numbered(comdats[si]) {
                             let next = ordinals.entry(name).or_default();
                             let value = *next;
                             *next += 1;
@@ -124,8 +135,15 @@ pub fn record(
                         } else {
                             0
                         };
-                        let key =
-                            bald_pe_incr_model::keys::section_key(par, object, &prepared.comdats[oi], si, ordinal);
+                        associative += usize::from(matches!(
+                            comdats[si],
+                            Some(Comdat::Associative { .. } | Comdat::LocalOnlyAssociative { .. })
+                        ));
+                        let key = if associative <= SINGLE {
+                            section_key(par, object, comdats, si, ordinal)
+                        } else {
+                            std::mem::take(&mut keys.get_or_insert_with(|| section_keys(par, object, comdats))[si])
+                        };
                         bald_cache_codec::write_blob(&mut bytes[id.index()], &key);
                         if let Some((id, at)) = targets[si] {
                             capture.rows[id][at].key = key;

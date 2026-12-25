@@ -318,12 +318,14 @@ cases = "RegularWindowCases"
 modules = { Straight = [], WindowGaps = [], RegularWindow = ["with_width_exact"] }
 
 [output-patch-windows]
+# PlanServes joins what the check of a plan accepts to what these operations write.
+uses = ["output-patch-validate"]
 roots = ["crate::copy_window", "crate::write_operation"]
 include = ["bald_input_patch_spans::union::_", "bald_input_patch_spans::PatchWindow", "bald_input_patch_spans::{impl core::clone::Clone for bald_input_patch_spans::PatchWindow}::clone", "bald_output_patch_validate::_", "bald_elf_types::Arch"]
 functions = ["bald_elf_code_fill.code_fill_for"]
 types = ["bald_code_rewrite.LandingPads"]
 cases = "CopyWindowCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], WindowGaps = [], CopyWindow = ["explicit", "copy_window_exact"], WriteOperation = ["write_exact", "operation_exact"], PatchedFile = ["operations_exact", "one_exact"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], WindowGaps = [], CopyWindow = ["explicit", "copy_window_exact"], WriteOperation = ["write_exact", "operation_exact"], PatchedFile = ["operations_exact", "one_exact"], PlanServes = ["section_serves", "fields_serve"] }
 
 [input-patch-compare]
 roots = ["crate::compare_output"]

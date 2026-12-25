@@ -84,11 +84,11 @@ private def archives : IO Unit := do
 
 open Control_bald_elf_replace Control_bald_elf_replace_plan LinkPrefilter.Mir in
 private def movement : IO Unit := do
-  require fn_layout [(145, "::publish"), (147, ".retired"), (147, "::clone"),
-    (153, ".address"), (153, ".room"), (153, ".shared")]
-  sequences "retirement" fn_layout 1 (fun b => [(146, arm (b 0) "Some" "*")])
+  require fn_layout [(147, "::publish"), (149, ".retired"), (149, "::clone"),
+    (155, ".address"), (155, ".room"), (155, ".shared")]
+  sequences "retirement" fn_layout 1 (fun b => [(148, arm (b 0) "Some" "*")])
     (fun b => record 7 (1, if b 0 then some (2, 3) else none))
-    [(149, "::push", 7)] { entry := 145, stop := [153] } [146]
+    [(151, "::push", 7)] { entry := 147, stop := [155] } [148]
   require fn_project [(0, "&(*_3).0"), (0, "_0 = copy _4")]
   require fn_pending [(0, "::contains"), (1, "_0 = ~(move _4)")]
   require fn_moves [(2, "::map"), (3, "::filter"), (4, "::cloned"), (5, "::collect"),

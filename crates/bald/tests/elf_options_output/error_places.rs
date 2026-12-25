@@ -265,6 +265,29 @@ fn a_cut_off_archive_member_is_named() {
     }
 }
 
+/// The search for the relocation applies a part of them at a time, beside words
+/// that the loader fills in.
+#[test]
+fn refused_relocations_beside_dynamic_words_are_named() {
+    let Some(t) = TestDir::x86_64() else { return };
+    t.write(
+        "words.s",
+        ".globl _start, g, far\n.hidden far\n_start: nop\n.data\n.balign 8\n.quad g\n.quad g + 8\n\
+         .hword far - .\n.balign 8\n.quad g\ng: .quad 0\n.hword far - .\n\
+         .section .far, \"aw\", %nobits\n.space 0x100000\nfar: .space 8\n",
+    );
+    let args = ["-target", "aarch64-linux-gnu", "-c", "words.s", "-o", "words.o"];
+    command_in("clang", t.dir.path()).args(args).checked_as("assemble");
+    for flavor in ["ld.lld", "ld.bfd"] {
+        for kind in ["-shared", "-pie", "-static"] {
+            let stderr = refused(&t, flavor, &["-m", "aarch64linux", "words.o", kind]);
+            for place in ["words.o:(.data+0x10)", "words.o:(.data+0x28)"] {
+                assert!(stderr.contains(place) && stderr.contains("out of range"), "{flavor} {kind}: {stderr}");
+            }
+        }
+    }
+}
+
 /// An error in a script that only the layout finds, and a file that it asks for.
 #[test]
 fn late_script_errors_name_the_script() {

@@ -1,7 +1,8 @@
 import ScanListed
+import PickNotes
 
-/-! What the scan keeps while `admits` decides and a member writes down its definitions: the trackers of the groups and of
-the linker script, and for `admits` also the names that each archive has defined. -/
+/-! What the scan keeps while `admits` decides and a member writes down its definitions: the walk over the
+archive maps, the names that a group defines later, and for `admits` also the names that each archive has defined. -/
 open Aeneas Aeneas.Std Result bald_resolve_extract_pipeline
 open bald_resolve_extract_pipeline.bald_resolve_extract_chosen (Chosen Claim)
 open PartialLoop
@@ -11,11 +12,19 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 
 private theorem ok_inj {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
 
-/-- The two trackers are the same. -/
-def Same (c d : Chosen (σ := σ)) : Prop := d.map_walk = c.map_walk ∧ d.group_passes = c.group_passes
+/-- The walk and the names that a group defines later are the same. -/
+def Same (c d : Chosen (σ := σ)) : Prop := d.map_walk = c.map_walk ∧ d.group_shadows = c.group_shadows
 
 omit [Calls σ] in
 theorem Same.trans {c d e : Chosen (σ := σ)} (h : Same c d) (g : Same d e) : Same c e := ⟨g.1.trans h.1,g.2.trans h.2⟩
+
+omit [Calls σ] in
+theorem noted {c c' : Chosen (σ := σ)} {t q i} (h : c.note_lld_pick t q i = ok c') : Same c c' := by
+  obtain ⟨_,_,_,e⟩ := PickNotes.noted_only h; rw [e]; exact ⟨rfl,rfl⟩
+
+theorem caused {M : Type} {members : core.ops.function.Fn M Std.Usize _} {c c' : Chosen (σ := σ)} {t i} {m : M} {p at_ x}
+    (h : bald_resolve_extract_chosen.reasons.Chosen.extraction_cause members c t i m p at_ = ok (x,c')) : Same c c' := by
+  obtain ⟨_,e⟩ := PickNotes.caused_only h; rw [e]; exact ⟨rfl,rfl⟩
 
 private theorem redefined_keeps {c c' : Chosen (σ := σ)} {order m} (run : Chosen.note_redefined c order m = ok c') : Same c c' ∧ c'.walked = c.walked := by
   unfold Chosen.note_redefined at run

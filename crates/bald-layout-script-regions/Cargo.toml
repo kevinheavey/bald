@@ -27,5 +27,10 @@ anyhow.workspace = true
 bald-error.workspace = true
 bald-layout-script-state.workspace = true
 
+[dev-dependencies]
+bald-layout-script-empty = { path = "../bald-layout-script-empty" }
+bald-output-section-bits = { path = "../bald-output-section-bits" }
+bald-test-support-output-section = { path = "../bald-test-support-output-section" }
+
 [lints]
 workspace = true

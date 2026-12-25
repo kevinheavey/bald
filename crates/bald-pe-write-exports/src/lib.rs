@@ -629,6 +629,9 @@ fn decorate_targets<const I386: bool>(
         .chain(slots.iter().map(|s| s.as_slice()))
         .collect();
     let exact: rustc_hash::FxHashSet<&[u8]> = defined.iter().copied().collect();
+    // GNU ld exports a defined alias as its target.
+    let targets: FxHashMap<&[u8], &[u8]> =
+        if stdcall.msvc { FxHashMap::default() } else { aliases.iter().copied().collect() };
     let mut decorated = None;
     for request in requests {
         // On i386 only a decorated name names its symbol as written:
@@ -654,8 +657,7 @@ fn decorate_targets<const I386: bool>(
             request.target_name().clone()
         };
         if exact.contains(symbol.as_bytes()) {
-            if !stdcall.msvc
-                && let Some((_, target)) = aliases.iter().find(|(from, _)| *from == symbol.as_bytes())
+            if let Some(target) = targets.get(symbol.as_bytes())
                 && find_mangle_bytes(&symbol, i386, true, std::iter::once(*target)).is_some()
             {
                 request.renames.get_or_insert_default().mangled_from = Some(symbol);

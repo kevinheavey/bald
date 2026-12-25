@@ -158,8 +158,11 @@ changed functions takes 1.0% fewer instructions than before, one of 500 grown fu
 
 **Not proved yet:**
 
-- `Serves`: that each piece has the operation that it needs, or none if the old file has its bytes. `plan_sound` gives what the check accepts. The step from
-  there, and all of `build_patch_file`, are missing. Hashes of section headers, names and windows are compared here, so this will assume that they tell inputs apart.
+- `Meant`: that `build_patch_file` only makes a plan that fits the new link: the place, size and bytes of each section, windows that cover all relocations, a
+  file that has the other bytes already, and the value of each moved field. [PlanServes](../verification/aeneas/PlanServes.lean) proves the rest of the way: if a plan is `Meant` for a
+  section and `validate_patch_plan` accepts it, the operation serves its piece (`section_serves`, `fields_serve`). It assumes that the
+  output sections that give their code room are among those that the writer fills with instructions. Hashes of section headers, names and windows are compared in
+  `build_patch_file`, so `Meant` will assume that they tell inputs apart. The theorem for a whole plan is missing too.
 - `Fills`: [CodeFill](../verification/aeneas/CodeFill.lean) proves the contents of the filling, but in the terms of its own catalog entry. The two are not joined.
 - The loop in `commit` runs the operations in order, or `parallel_windows` copies the windows at once. The build ID is
   hashed from the whole file or from the pieces that changed. Both are read, not proved. Landing pads (`CodeRewrites`) are left out.
@@ -296,10 +299,18 @@ it reads. What the link stores in it depends only on the addresses of those name
 **`replaced`**: if the old file is the one of a full link and these three hold, no two pieces of the new layout share a byte, each has its
 alignment and a segment with the right permissions, and the patched file is the one of a full link there, with its build ID.
 
+**`copied`**: an equal copy is as good. When an edit changes which object of a COMDAT group is loaded first, a patch can keep another copy than
+a full link would. If the copy has the same bytes, its relocations store the same there, and it needs the same of its place, the full link
+that chooses it writes the same file.
+
+**`similar`**: a copy can also read another copy of a constant. In a debug build, each object has its own copy of the text that an inline
+function uses, outside of the group. The two files then differ only in what the relocations of such a section store, and there both lead to
+the same read-only bytes. That Bald only keeps copies like these two kinds is stream 95.
+
 | Part | Says | Proved about the shipped Rust |
 | --- | --- | --- |
-| `Free` | Each new piece has free room at a suitable place | No two claims share a byte (`claimed_free` in [ReplacedRooms](../verification/ReplacedRooms.lean)). A section goes to an old place of its object or to the unused end of a segment, aligned ([Settled](../verification/aeneas/Settled.lean)). It stays at the address of its names only if all of it fits there and the segment allows what it needs ([StaysPut](../verification/aeneas/StaysPut.lean)). The patch's segments are above the image, and their areas follow each other ([AboveImage](../verification/aeneas/AboveImage.lean)). An old place is only used again if no global name is in it or at its end ([PlainPlaces](../verification/aeneas/PlainPlaces.lean)) |
-| `Follows` | What stays reads no name that moved, so every row of a table that names a moved place is written again | In `.symtab`, the rows of a definition ([DefinitionRows](../verification/aeneas/DefinitionRows.lean)), the section that a row names ([Holder](../verification/aeneas/Holder.lean)), and that the other rows stay in order on any number of threads ([KeptRows](../verification/aeneas/KeptRows.lean)). When `.dynsym` is made again, each number that relocations use leads to the row that now has that symbol ([Renumbered](../verification/aeneas/Renumbered.lean)), and the new `.gnu.hash` finds every export by its hash ([HashTable](../verification/aeneas/HashTable.lean)). [The rows of `.rela.dyn`](relr-sparse.md) that a small edit changes in place. The unwind records and their search table ([EhMove, EhRows and FdeTable](aeneas.md)). For sections this is stream 95 |
+| `Free` | Each new piece has free room at a suitable place | No two claims share a byte (`claimed_free` in [ReplacedRooms](../verification/ReplacedRooms.lean)). A section goes to an old place of its object or to the unused end of a segment, aligned ([Settled](../verification/aeneas/Settled.lean)). It stays at the address of its names only if all of it fits there and the segment allows what it needs ([StaysPut](../verification/aeneas/StaysPut.lean)). The patch's segments are above the image, and their areas follow each other ([AboveImage](../verification/aeneas/AboveImage.lean)). An old place is only used again if no global name is in it or at its end ([PlainPlaces](../verification/aeneas/PlainPlaces.lean)). Jumps at old addresses fit in the names' room, apart from each other and from what the patch placed before ([LeftJumps](../verification/aeneas/LeftJumps.lean)) |
+| `Follows` | What stays reads no name that moved, so every row of a table that names a moved place is written again | In `.symtab`, the rows of a definition ([DefinitionRows](../verification/aeneas/DefinitionRows.lean)), the section that a row names ([Holder](../verification/aeneas/Holder.lean)), and that the other rows stay in order on any number of threads ([KeptRows](../verification/aeneas/KeptRows.lean)). When `.dynsym` is made again, each number that relocations use leads to the row that now has that symbol ([Renumbered](../verification/aeneas/Renumbered.lean)), and the new `.gnu.hash` finds every export by its hash ([HashTable](../verification/aeneas/HashTable.lean)). [The rows of `.rela.dyn`](relr-sparse.md) that a small edit changes in place. The unwind records and their search table ([EhMove, EhRows and FdeTable](aeneas.md)). A function that moves leaves a jump for each of its names, or the name is reported, so that its users are laid out again ([LeftJumps](../verification/aeneas/LeftJumps.lean)). For other sections this is stream 95 |
 | `Did` | The patch wrote the new pieces, cleared what they left, and wrote nothing else | Copies within the file ([CopyPlan](../verification/aeneas/CopyPlan.lean)) |
 
 **Assumed:**
@@ -314,7 +325,7 @@ alignment and a segment with the right permissions, and the patched file is the 
 **Not proved yet:**
 
 - That `lay_out` makes only the claims of `ReplacedRooms`, in order: Aeneas cannot join the borrows of its loop. It calls `stays` or
-  `settle` for each section, then claims room for jumps. These calls are read. So are the sections that go back to a place
+  `settle` for each section, then claims the room of what `jumps` returns. These calls are read. So are the sections that go back to a place
   in an ordered section, such as an array of initializers.
 - `Follows` for the choice of the old rows of `.symtab` that go, for `.rela.dyn` when all of it is written again, for the rebuilt
   versions and for the headers. Then `Did` for the writes as a whole.

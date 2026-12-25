@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-types.workspace = true
+rustc-hash.workspace = true
 
 [lints]
 workspace = true

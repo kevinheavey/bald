@@ -214,7 +214,7 @@ theorem twin : @bald_resolve_extract_drain.settle_loop0_loop1 σ _ _ M R E = bal
 
 /-- **The loop of the drain serves the queue to its end**, or until a restart is asked for, unless it fails. -/
 theorem loop_exact {MIN : Std.Usize} {par : bald_par.Par} {pool} {t : Table} {s : State (σ := σ)} {e : E} {y}
-    (helps : SpeculateRun.Helps (σ := σ) members m) (neutral : DrainStep.Neutral (σ := σ) M members)
+    (helps : SpeculateRun.Helps (σ := σ) members m)
     (plain : ∀ s', Steps members names m rename why (fun a _ b => a = b) t s t s' → ∀ q ∈ s'.queue.val, q.upgrade_common = false)
     (run : bald_resolve_extract_drain.settle_loop0 MIN members names extract par m rename why s.head e t s.chosen s.queue s.causes s.flags pool = ok y) :
     Outer members names m rename why t s y := by
@@ -312,7 +312,7 @@ theorem loop_exact {MIN : Std.Usize} {par : bald_par.Par} {pool} {t : Table} {s 
           | Ok h1 =>
             cases ok_inj hc
             cases ok_inj one
-            obtain ⟨claimed,added,batch⟩ := SpeculateRun.speculate_exact members names extract m rename why helps neutral spec
+            obtain ⟨claimed,added,batch⟩ := SpeculateRun.speculate_exact members names extract m rename why helps spec
             exact here.snoc _ _ _ _ _ _ (.batch batch (unraised members names m rename why batch))
   · rename_i over
     cases ok_inj one

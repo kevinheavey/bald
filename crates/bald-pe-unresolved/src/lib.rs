@@ -127,6 +127,7 @@ pub fn explain<'a>(
                     .object(object_index, object, &prepared.placements[object_index])
                     .unwrap_or(Locals::NONE),
                 placements,
+                comdats: &prepared.comdats[object_index],
                 ..symbols.name_context(prepared, imports)
             };
             let live = |&section: &usize| {
@@ -336,6 +337,7 @@ fn unresolved<'a>(
                         .object(object_index, object, &prepared.placements[object_index])
                         .unwrap_or(Locals::NONE),
                     placements: &prepared.placements[object_index],
+                    comdats: &prepared.comdats[object_index],
                     ..symbols.name_context(prepared, imports)
                 };
                 for reloc in object.relocs(section) {

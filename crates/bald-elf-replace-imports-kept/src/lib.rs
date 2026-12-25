@@ -237,21 +237,27 @@ pub fn settle(
         .map(<[u8]>::to_vec)
         .collect();
     // What an unchanged object (or one a patch only adds sections to) defines, the image has, and lost a use.
-    let defines = |c: &&Changed<'_>, name: &[u8]| {
-        let laid_out = |i: usize| {
-            let symbol = c.object.symbols[i];
-            let placed = c.old.present.as_ref().is_some_and(|present| present.contains_key(&(symbol.shndx as usize)));
-            c.object.symbol_name(i) == name && symbol.in_section() && !placed
-        };
-        (c.old.present.is_none() && c.old.globals.contains_key(name)) || (0..c.object.symbols.len()).any(laid_out)
-    };
     let mut defined: FxHashSet<Vec<u8>> = match &went {
         Some(went) if !went.is_empty() => named(par, image, (changed, &bound), went, &key).into_iter().collect(),
         _ => FxHashSet::default(),
     };
     defined.retain(|name| !bound.contains(name.as_slice()));
     // A changed object's own such definition keeps its address, and so its section, unless unpinned.
-    let mut own_defined: FxHashSet<_> = defined.extract_if(|n| changed.iter().any(|c| defines(&c, n))).collect();
+    let mut laid_out: FxHashSet<&[u8]> = FxHashSet::default();
+    for c in changed.iter().filter(|_| !defined.is_empty()) {
+        let placed = |i: usize| c.old.present.as_ref().is_some_and(|present| present.contains_key(&i));
+        for (i, symbol) in c.object.symbols.iter().enumerate().filter(|(_, symbol)| symbol.in_section()) {
+            let name = c.object.symbol_name(i);
+            if defined.contains(name) && !placed(symbol.shndx as usize) {
+                laid_out.insert(name);
+            }
+        }
+    }
+    let defined_before = |c: &Changed<'_>, name: &[u8]| c.old.present.is_none() && c.old.globals.contains_key(name);
+    let defines =
+        |name: &Vec<u8>| laid_out.contains(name.as_slice()) || changed.iter().any(|c| defined_before(c, name));
+    let mut own_defined: FxHashSet<Vec<u8>> = defined.iter().filter(|name| defines(name)).cloned().collect();
+    defined.retain(|name| !own_defined.contains(name));
     let both: FxHashSet<&[u8]> = defined.iter().chain(&own_defined).map(Vec::as_slice).collect();
     let (exported, held_by_image) = (image.exports(par, &both), image.globals(par, &both));
     defined.retain(|name| held_by_image.contains_key(name) && !exported.contains(name));

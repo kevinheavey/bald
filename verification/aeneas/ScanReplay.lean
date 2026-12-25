@@ -21,7 +21,6 @@ open ScanRecord (Kind)
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 abbrev Scan := bald_resolve_extract_drain.Scan (σ := σ)
-abbrev Tracking := bald_resolve_group_passes.tracking.GroupTracking (σ := σ)
 abbrev Walk := bald_resolve_map_walk.MapWalk (σ := σ)
 abbrev Lists := Option (bald_resolve_extract_walks.lists.MemberLists (σ := σ))
 
@@ -84,8 +83,8 @@ structure Waits (a : Archives) (start reg : List Object) (place : Object → Pla
   asked : ¬Served reg q.demand
   after_ : q.user ∈ reg → q.user ∉ start → (place (chosen a q.user q.demand)).Lt (place q.user) → q.entry.after_provider = true
 
-/-- What holds between two rounds. `group` and `walk` are the states of the trackers in which no visit is skipped (`ScanDrop.Open`). -/
-structure Now (a : Archives) (us : List (List Shelf)) (start reg : List Object) (place : Object → Place) (group : Tracking (σ := σ) → Prop) (walk : Walk (σ := σ) → Prop) (t : Table) (s : State (σ := σ))
+/-- What holds between two rounds. No input in a group defines a name after its first provider, and there is no linker script. -/
+structure Now (a : Archives) (us : List (List Shelf)) (start reg : List Object) (place : Object → Place) (t : Table) (s : State (σ := σ))
     (live : List Object) (waits : List (Spot × Slot)) : Prop where
   at_ : At a t live s.flags
   known : Known a live s.chosen
@@ -97,8 +96,8 @@ structure Now (a : Archives) (us : List (List Shelf)) (start reg : List Object) 
   each : ∀ p ∈ waits, Waits a start reg place s.queue.val p.1 p.2
   few : waits.length ≤ s.queue.val.length
   head : s.head.val = s.queue.val.length
-  group : group s.chosen.group_passes
-  walk : walk s.chosen.map_walk
+  shadow : s.chosen.group_shadows.entries = []
+  walk : ScanScript.Plain s.chosen.map_walk
   from_ : ∀ o ∈ live, o ∈ reg ∨ Lazy us o
   kept : ∀ o ∈ reg, o ∈ live
 
@@ -129,11 +128,11 @@ theorem pick_pairs {gone : List Spot} : ∀ {l : List (Spot × Slot)} {rest : Li
     exact ⟨(x,q) :: g,l2,p1.trans (List.Perm.cons _ p2),by simp [e],r2⟩
 
 variable {members names lists m rename definitions raise}
-variable {group : Tracking (σ := σ) → Prop} {walk : Walk (σ := σ) → Prop} {pl : Nat → Place}
+variable {pl : Nat → Place}
 
 omit [Calls σ] in
-theorem Now.perm {t : Table} {s : State (σ := σ)} {live : List Object} {l l' : List (Spot × Slot)} (h : Now a us start reg place group walk t s live l) (p : l.Perm l') :
-    Now a us start reg place group walk t s live l' :=
+theorem Now.perm {t : Table} {s : State (σ := σ)} {live : List Object} {l l' : List (Spot × Slot)} (h : Now a us start reg place t s live l) (p : l.Perm l') :
+    Now a us start reg place t s live l' :=
   { h with held := held_perm h.held (p.map _), each := fun x mx => h.each x (p.mem_iff.mpr mx), few := by rw [← p.length_eq]; exact h.few }
 
 /-- A reference needs nothing if its member is loaded or the name is defined. -/
@@ -146,13 +145,13 @@ theorem drop_first {live : List Object} {x : Spot} {q : Slot} {l l' : List (Spot
   exact first y my
 
 /-- `has_turn` drops the reference, or leaves it to `serial_step`. -/
-theorem turn_step (seat : Placing a start reg us place pl) (free : ScanDrop.Open (σ := σ) M group walk) (once : ∀ k e, a.entry k = some e → e.dup = ok false)
-    {t : Table} {s s' : State (σ := σ)} {live : List Object} {l : List (Spot × Slot)} (now : Now a us start reg place group walk t s live l)
-    {v : Visit} {k : Std.U32} {i : Std.Usize} {b : Bool} (turn : Turn members m definitions t s v k i b s') :
+theorem turn_step (seat : Placing a start reg us place pl) (once : ∀ k e, a.entry k = some e → e.dup = ok false)
+    {t : Table} {s s' : State (σ := σ)} {live : List Object} {l : List (Spot × Slot)} (now : Now a us start reg place t s live l)
+    {v : Visit} {k : Std.U32} {i : Std.Usize} {b : Bool} (free : ScanDrop.Allowed t s.chosen s.scan.passed v k) (turn : Turn members m definitions t s v k i b s') :
     ∃ x q l', l.Perm ((x,q) :: l') ∧ x.visit = v ∧ x.sweep = k ∧ x.position = i.val ∧
       (∀ y ∈ l', ¬(item a start reg us place pl y).due.Lt (item a start reg us place pl (x,q)).due) ∧ s'.queue.val = s.queue.val ∧
-      if b then Now a us start reg place group walk t s' live l' ∧ x.member < a.base.order.rank.val.length ∧ To a.base.order v x.member
-      else ∃ l2, Now a us start reg place group walk t s' live l2 ∧ ∀ result, Replay (table a start reg us place) live (l2.map (item a start reg us place pl)) result →
+      if b then Now a us start reg place t s' live l' ∧ x.member < a.base.order.rank.val.length ∧ To a.base.order v x.member
+      else ∃ l2, Now a us start reg place t s' live l2 ∧ ∀ result, Replay (table a start reg us place) live (l2.map (item a start reg us place pl)) result →
         Replay (table a start reg us place) live (l.map (item a start reg us place pl)) result := by
   obtain ⟨⟨w,qs,qs',pop,q1,q2,run⟩,e1,e2,e3⟩ := turn
   obtain ⟨stop,go⟩ := ScanTurn.turn_exact seat.placed now.held
@@ -166,9 +165,10 @@ theorem turn_step (seat : Placing a start reg us place pl) (free : ScanDrop.Open
   obtain ⟨_,_,low,to_⟩ := now.held.fits x (List.mem_map.mpr ⟨(x,q),perm.mem_iff.mpr List.mem_cons_self,rfl⟩)
   have first : ∀ y ∈ l', ¬(item a start reg us place pl y).due.Lt (item a start reg us place pl (x,q)).due :=
     fun y my => least y.1 (rest_.mem_iff.mpr (List.mem_map_of_mem my))
-  obtain ⟨same,kept,hg,hw,target,ht,what⟩ := ScanDrop.turn_plain members free (q := q.entry) (by rw [q1,at_]; exact mine.here) mine.kind now.group now.walk run
+  obtain ⟨same,kept,hw,target,ht,what⟩ := ScanDrop.turn_plain members (q := q.entry) (by rw [q1,at_]; exact mine.here) mine.kind (scan := { s.scan with pending := w }) free now.walk run
   have queue_ : s'.queue.val = s.queue.val := by rw [q2,same,q1]
   obtain ⟨w1,g1,v1,keep⟩ := kept
+  have hg : s'.chosen.group_shadows.entries = [] := (congrArg (fun c : Chosen (σ := σ) => c.group_shadows.entries) keep).trans now.shadow
   have got_ n : ClaimStep.got s'.chosen n = ClaimStep.got s.chosen n := by rw [keep]; rfl
   obtain ⟨n,hn,number_⟩ := mine.number_
   obtain ⟨n',hn',member_⟩ := mine.provider
@@ -188,7 +188,7 @@ theorem turn_step (seat : Placing a start reg us place pl) (free : ScanDrop.Open
   -- The state without this reference.
   have next (defined : ScanNames.Fine s'.scan.defined ∧ ∀ k e, a.entry k = some e → ScanNames.Has s'.scan.defined (label e) → ∃ y ∈ live, Provides k y)
       {l2 : List (Spot × Slot)} (sub : ∀ y ∈ l2, y ∈ l') (short : l2.length ≤ l'.length) (held : Held a.base.order s'.scan.pending (l2.map Prod.fst)) :
-      Now a us start reg place group walk t s' live l2 := by
+      Now a us start reg place t s' live l2 := by
     refine ⟨by rw [e3]; exact now.at_,fun k e u j cl he many hu g => now.known k e u j cl he many hu ((got_ u).symm.trans g),fun k e u y he many hu my out gives => ?_,defined.1,defined.2,held,
       fun p mp => ?_,by rw [queue_]; omega,by rw [e1,queue_]; exact now.head,hg,hw,now.from_,now.kept⟩
     · rw [got_]; exact now.full k e u y he many hu my out gives
@@ -225,7 +225,7 @@ theorem turn_step (seat : Placing a start reg us place pl) (free : ScanDrop.Open
       cases b with
       | true => rfl
       | false => cases h2
-    have rest' : Now a us start reg place group walk t s' live l' := next fineNames (fun _ h => h) (Nat.le_refl _) (by rw [pend]; exact held_perm held rest_)
+    have rest' : Now a us start reg place t s' live l' := next fineNames (fun _ h => h) (Nat.le_refl _) (by rw [pend]; exact held_perm held rest_)
     cases known with
     | false =>
       cases plainTurn rfl
@@ -292,7 +292,7 @@ theorem admits_grow {c c' : Chosen (σ := σ)} {t : Table} {q : Entry} {i : Std.
 /-- What is assumed about the inputs, and about the calls that no proof covers. The rows of a member name what the file defines
 and needs, whether the scan reads its symbols or its prepared list. No archive has a name in two members (`once`). -/
 structure Inputs (members : core.ops.function.Fn M Std.Usize (Option Member)) (lists : Lists (σ := σ)) (m : M) (raise : Table → Member → Table → Prop)
-    (group : Tracking (σ := σ) → Prop) (walk : Walk (σ := σ) → Prop) (a : Archives) (us : List (List Shelf)) (place : Object → Place) : Prop where
+    (a : Archives) (us : List (List Shelf)) (place : Object → Place) : Prop where
   seated : Seated a us place
   base : Built a a.base
   distinct : Distinct a
@@ -306,19 +306,11 @@ structure Inputs (members : core.ops.function.Fn M Std.Usize (Option Member)) (l
     ∀ k e (u : Std.Usize), a.entry k = some e → several e = true → u.val = label e → Provides k o → ∃ p ∈ es, ScanRecord.Claims p u
   raises : ∀ t live (flags flags' : Slice Bool) (i : Std.Usize) o row later, At a t live flags → a.member i.val = some o → members.call m i = ok (some row) →
     raise t row later → flags'.val = flags.val.set i.val true → At a later (live ++ [o]) flags'
-  shadow : ∀ (c : Chosen (σ := σ)) order (F : Type) (inst : core.ops.function.FnOnce F Unit Bool) e i (h : F), Chosen.group_shadow inst c order e i h ≠ ok true
-  neutral : Neutral (σ := σ) M members
-  note : ∀ (c c' : Chosen (σ := σ)) t q i, c.note_lld_pick t q i = ok c' → ScanKeeps.Same c c'
-  cause : ∀ (c c' : Chosen (σ := σ)) t i (m : M) p at_ x, bald_resolve_extract_chosen.reasons.Chosen.extraction_cause members c t i m p at_ = ok (x,c') → ScanKeeps.Same c c'
-  visits : ∀ (c : Chosen (σ := σ)) o back, c.visits_mut = ok (o,back) → ∀ x, (back x).providers = c.providers ∧ ScanKeeps.Same c (back x)
-  walks : ∀ w i v s g e w', walk w → bald_resolve_map_walk.MapWalk.extracted w i v s g e = ok w' → walk w'
-  groups : ∀ {R : Type} (inst : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))) g t p s d e r g', group g →
-    bald_resolve_group_passes.tracking.GroupTracking.extracted inst g t p s d e r = ok g' → group g'
 
 /-- `note_extracted` changes nothing that later rounds decide by. -/
-theorem noted_keeps (w : Inputs members lists m raise group walk a us place) {t : Table} {c c' : Chosen (σ := σ)} {scan scan' : Scan (σ := σ)} {v : Visit} {i : Std.Usize}
-    (hg : group c.group_passes) (hw : walk c.map_walk) (run : bald_resolve_extract_drain.note_extracted members names t c m rename scan v i = ok (c',scan')) :
-    c'.providers = c.providers ∧ group c'.group_passes ∧ walk c'.map_walk ∧ scan'.pending = scan.pending ∧ scan'.defined = scan.defined := by
+theorem noted_keeps {t : Table} {c c' : Chosen (σ := σ)} {scan scan' : Scan (σ := σ)} {v : Visit} {i : Std.Usize}
+    (hw : ScanScript.Plain c.map_walk) (run : bald_resolve_extract_drain.note_extracted members names t c m rename scan v i = ok (c',scan')) :
+    c'.providers = c.providers ∧ c'.group_shadows = c.group_shadows ∧ ScanScript.Plain c'.map_walk ∧ scan'.pending = scan.pending ∧ scan'.defined = scan.defined := by
   unfold bald_resolve_extract_drain.note_extracted at run
   obtain ⟨_,_,run⟩ := bound run
   obtain ⟨⟨o,back⟩,h1,run⟩ := bound run
@@ -330,7 +322,8 @@ theorem noted_keeps (w : Inputs members lists m raise group walk a us place) {t 
       obtain ⟨vs1,_,h2⟩ := bound h2
       exact ⟨some vs1,(ok_inj h2).symm⟩
   obtain ⟨x,rfl⟩ := same
-  obtain ⟨p1,k1,k2⟩ := w.visits c o back h1 x
+  have ⟨p1,k1,k2⟩ : (back x).providers = c.providers ∧ ScanKeeps.Same c (back x) := by
+    obtain ⟨_,e⟩ := PickNotes.visits_only h1 x; rw [e]; exact ⟨rfl,rfl,rfl⟩
   obtain ⟨_,_,run⟩ := bound run
   obtain ⟨b,_,run⟩ := bound run
   obtain ⟨⟨at_,scan1⟩,h3,run⟩ := bound run
@@ -350,13 +343,13 @@ theorem noted_keeps (w : Inputs members lists m raise group walk a us place) {t 
   cases r with
   | none =>
     cases ok_inj run
-    exact ⟨p1,by change group (back x).group_passes; rw [k2]; exact hg,by change walk (back x).map_walk; rw [k1]; exact hw,scans⟩
+    exact ⟨p1,k2,by change ScanScript.Plain (back x).map_walk; rw [k1]; exact hw,scans⟩
   | some row =>
     obtain ⟨r1,r2,r3⟩ := row
     obtain ⟨mw,h4,run⟩ := bound run
     obtain ⟨gt,h5,run⟩ := bound run
     cases ok_inj run
-    exact ⟨p1,w.groups _ _ _ _ _ _ _ _ _ (by rw [k2]; exact hg) h5,w.walks _ _ _ _ _ _ _ (by rw [k1]; exact hw) h4,scans⟩
+    exact ⟨p1,k2,ScanScript.extracted_plain (by rw [k1]; exact hw) h4,scans⟩
 
 /-- A new reference with its visit and sweep. -/
 abbrev Timed := Slot × Visit × Std.U32
@@ -444,8 +437,8 @@ theorem raises_exact {t : Table} {row : Member} {listed : Option Listed} {r : ba
     exact ⟨_,⟨ls,each,rfl⟩,all⟩
 
 /-- A round that loads a member. -/
-theorem load_step (w : Inputs members lists m raise group walk a us place) (seat : Placing a start reg us place pl) {t later : Table} {s1 s' : State (σ := σ)}
-    {live : List Object} {x : Spot} {q : Slot} {l : List (Spot × Slot)} (now : Now a us start reg place group walk t s1 live l)
+theorem load_step (w : Inputs members lists m raise a us place) (seat : Placing a start reg us place pl) {t later : Table} {s1 s' : State (σ := σ)}
+    {live : List Object} {x : Spot} {q : Slot} {l : List (Spot × Slot)} (now : Now a us start reg place t s1 live l)
     (mine : Stands a start place q) (gives : Provides q.demand.ref.key (chosen a q.user q.demand)) (number_ : ∃ k, q.entry.member = some k ∧ number k = x.member) (asked : ¬Served reg q.demand)
     (after_ : q.user ∈ reg → q.user ∉ start → (place (chosen a q.user q.demand)).Lt (place q.user) → q.entry.after_provider = true)
     (low : x.member < a.base.order.rank.val.length) (to_ : To a.base.order x.visit x.member)
@@ -461,7 +454,7 @@ theorem load_step (w : Inputs members lists m raise group walk a us place) (seat
     (onward : ∀ d ∈ hard (chosen a q.user q.demand), ¬Served (live ++ [chosen a q.user q.demand]) d → (∃ y, Lazy us y ∧ Offers .gnu d y) →
       (place (chosen a q.user q.demand)).unit ≤ (place (chosen a (chosen a q.user q.demand) d)).unit)
     (room : s'.queue.val.length ≤ 2^32 ∧ x.visit.pass.val < Std.U32.max ∧ x.sweep.val < Std.U32.max) :
-    ∃ l', Now a us start reg place group walk later s' (live ++ [chosen a q.user q.demand]) l' ∧ ∀ result,
+    ∃ l', Now a us start reg place later s' (live ++ [chosen a q.user q.demand]) l' ∧ ∀ result,
       Replay (table a start reg us place) (live ++ [chosen a q.user q.demand]) (l'.map (item a start reg us place pl)) result →
         Replay (table a start reg us place) live (((x,q) :: l).map (item a start reg us place pl)) result := by
   generalize ho : chosen a q.user q.demand = o at *
@@ -512,18 +505,19 @@ theorem load_step (w : Inputs members lists m raise group walk a us place) (seat
   subst eafter
   obtain ⟨es,wrote,wrotes⟩ := raises_exact raise_
   obtain ⟨sound,complete⟩ := w.writes _ _ _ _ _ _ at_j symbols hl wrote
-  obtain ⟨p1,_⟩ := w.neutral.note _ _ _ _ _ note0
-  obtain ⟨p2,_⟩ := w.neutral.cause _ _ _ _ _ _ _ _ cause_
+  obtain ⟨p1,_⟩ := noted_same note0
+  obtain ⟨p2,_⟩ := caused_same cause_
   have providers n : ClaimStep.got before n = ClaimStep.got admitted n := by unfold ClaimStep.got; rw [p2,p1]
   obtain ⟨fine,named,_,gots,_⟩ := ScanRecord.member_exact now.fine wrotes
   have track : ScanKeeps.Same s1.chosen recorded :=
-    ((((ScanKeeps.admits_keeps mine.kind admits).1.trans (d := { admitted with triggers := marks }) ⟨rfl,rfl⟩).trans (w.note _ _ _ _ _ note0)).trans (w.cause _ _ _ _ _ _ _ _ cause_)).trans (ScanKeeps.writes_keep wrotes)
-  obtain ⟨p3,hg,hw,pend,defd⟩ := noted_keeps w (by change group recorded.group_passes; rw [track.2]; exact now.group) (by change walk recorded.map_walk; rw [track.1]; exact now.walk) note
+    ((((ScanKeeps.admits_keeps mine.kind admits).1.trans (d := { admitted with triggers := marks }) ⟨rfl,rfl⟩).trans (ScanKeeps.noted note0)).trans (ScanKeeps.caused cause_)).trans (ScanKeeps.writes_keep wrotes)
+  obtain ⟨p3,hg,hw,pend,defd⟩ := noted_keeps (by change ScanScript.Plain recorded.map_walk; rw [track.1]; exact now.walk) note
+  have hg : noted.group_shadows.entries = [] := by rw [hg]; exact track.2 ▸ now.shadow
   have got_ n : ClaimStep.got s'.chosen n = ClaimStep.got recorded n := by unfold ClaimStep.got; rw [h2,p3]
   obtain ⟨row',hr,reads⟩ := w.rows _ _ at_j
   cases Option.some.inj (ok_inj (hr.symm.trans symbols))
   have at' := w.raises _ _ _ flags' _ _ _ _ now.at_ at_j symbols (raised _ symbols) takes.flag
-  obtain ⟨entries',causes1,new,e,all,adds⟩ := rows_exact names rows (own := fun _ => none) given (reads _ hl _ vals) (fun F inst e h => w.shadow _ _ F inst e _ h)
+  obtain ⟨entries',causes1,new,e,all,adds⟩ := rows_exact names rows (own := fun _ => none) given (reads _ hl _ vals) (fun _ _ _ _ => PickNotes.unshadowed (track.2 ▸ now.shadow))
     (fun _ _ _ _ _ _ _ h => by cases h) run_
   cases e
   obtain ⟨more,idle,then_,perm,loaded,news⟩ := ScanAsks.appended_then (start := start) (reg := reg) w.seated at' at_j flat onward (item a start reg us place pl (x,q)).due adds
@@ -710,30 +704,34 @@ inductive Rounds : Table → State (σ := σ) → Table → State (σ := σ) →
   | cons {t s t1 s1 t2 s2} : Round members names lists m rename definitions raise t s t1 s1 → Rounds t1 s1 t2 s2 → Rounds t s t2 s2
 
 /-- What is assumed about this run. `V` holds of each state that the loop visits. No open reference leads back to an archive that GNU ld
-has passed for good, and the numbers fit in 32 bits. -/
+has passed for good, `GroupPasses` skips no visit that the scan takes (`open_`), and the numbers fit in 32 bits. -/
 structure Calm (a : Archives) (us : List (List Shelf)) (place : Object → Place) (V : Table → State (σ := σ) → Prop) : Prop where
   step : ∀ {t s t' s'}, V t s → Round members names lists m rename definitions raise t s t' s' → V t' s'
   onward : ∀ {t s live}, V t s → At a t live s.flags → ∀ o ∈ live, Lazy us o → ∀ d ∈ hard o, ¬Served live d → (∃ y, Lazy us y ∧ Offers .gnu d y) →
     (place o).unit ≤ (place (chosen a o d)).unit
   size : ∀ {t s}, V t s → s.queue.val.length ≤ 2^32
   turns : ∀ {t s w v k i}, V t s → s.scan.pending.pop = ok (some (v,k,i),w) → v.pass.val < Std.U32.max ∧ k.val < Std.U32.max
+  /-- No named file has a deferred COMMON symbol: `advance` raises it in the table, which the translation does not show. -/
+  read : definitions.val = []
+  open_ : ∀ {t s w v k i}, V t s → s.scan.pending.pop = ok (some (v,k,i),w) → ScanDrop.Allowed t s.chosen s.scan.passed v k
 end
 
 /-- One round is a step of the replay, or several that drop references to a loaded member. -/
-theorem round_exact (w : Inputs members lists m raise group walk a us place) (seat : Placing a start reg us place pl) (free : ScanDrop.Open (σ := σ) M group walk)
+theorem round_exact (w : Inputs members lists m raise a us place) (seat : Placing a start reg us place pl)
     {V : Table → State (σ := σ) → Prop} (calm : Calm members names lists m rename definitions raise a us place V) {t t' : Table} {s s' : State (σ := σ)}
-    {live : List Object} {l : List (Spot × Slot)} (now : Now a us start reg place group walk t s live l) (before : V t s) (round : Round members names lists m rename definitions raise t s t' s') :
-    ∃ live' l', Now a us start reg place group walk t' s' live' l' ∧ (∃ ys, live' = live ++ ys ∧ ∀ y ∈ ys, Lazy us y) ∧ ∀ result, Replay (table a start reg us place) live' (l'.map (item a start reg us place pl)) result →
+    {live : List Object} {l : List (Spot × Slot)} (now : Now a us start reg place t s live l) (before : V t s) (round : Round members names lists m rename definitions raise t s t' s') :
+    ∃ live' l', Now a us start reg place t' s' live' l' ∧ (∃ ys, live' = live ++ ys ∧ ∀ y ∈ ys, Lazy us y) ∧ ∀ result, Replay (table a start reg us place) live' (l'.map (item a start reg us place pl)) result →
       Replay (table a start reg us place) live (l.map (item a start reg us place pl)) result := by
   have after := calm.step before round
   cases round with
   | over turn =>
-    obtain ⟨_,_,_,_,_,_,_,_,_,rest⟩ := turn_step seat free w.once now turn
+    obtain ⟨w0,_,_,pop,_⟩ := turn.run
+    obtain ⟨_,_,_,_,_,_,_,_,_,rest⟩ := turn_step seat w.once now (calm.open_ before pop) turn
     rw [ite_eq_right (by decide)] at rest
     obtain ⟨l2,now',impl⟩ := rest
     exact ⟨live,l2,now',⟨[],by simp,by simp⟩,impl⟩
   | @idle _ v k i q0 turn here want =>
-    obtain ⟨x,q,l',perm,_,_,at_,first,same,rest⟩ := turn_step seat free w.once now turn
+    obtain ⟨x,q,l',perm,_,_,at_,first,same,rest⟩ := turn_step seat w.once now (by obtain ⟨w0,_,_,pop,_⟩ := turn.run; exact calm.open_ before pop) turn
     rw [ite_eq_left rfl] at rest
     obtain ⟨now',_,_⟩ := rest
     have mine := now.each (x,q) (perm.mem_iff.mpr List.mem_cons_self)
@@ -748,7 +746,7 @@ theorem round_exact (w : Inputs members lists m raise group walk a us place) (se
     · exact .inr h
     · exact .inl ((now'.at_.flag _ _ mem).mp h)
   | @refuse s1 v k i admitted q0 j turn here want admits =>
-    obtain ⟨x,q,l',perm,_,_,at_,first,same,rest⟩ := turn_step seat free w.once now turn
+    obtain ⟨x,q,l',perm,_,_,at_,first,same,rest⟩ := turn_step seat w.once now (by obtain ⟨w0,_,_,pop,_⟩ := turn.run; exact calm.open_ before pop) turn
     rw [ite_eq_left rfl] at rest
     obtain ⟨now',_,_⟩ := rest
     have mine := now.each (x,q) (perm.mem_iff.mpr List.mem_cons_self)
@@ -763,11 +761,11 @@ theorem round_exact (w : Inputs members lists m raise group walk a us place) (se
     refine ⟨live,l',{ now' with
       known := fun k e v j cl he many hv g => now'.known k e v j cl he many hv ((grow v _ g).resolve_right (by simp))
       full := fun k e v y he many hv my out py => stay v (now'.full k e v y he many hv my out py)
-      group := by change group admitted.group_passes; rw [k2]; exact now'.group
-      walk := by change walk admitted.map_walk; rw [k1]; exact now'.walk },⟨[],by simp,by simp⟩,
+      shadow := by change admitted.group_shadows.entries = []; rw [k2]; exact now'.shadow
+      walk := by change ScanScript.Plain admitted.map_walk; rw [k1]; exact now'.walk },⟨[],by simp,by simp⟩,
       fun result h => drop_first perm first (.inr ⟨o,lo,d,md,ed,.inl mine.plain⟩) h⟩
   | @load s1 v k i admitted _ after_ noted causes' queue' flags' seen' q0 j scan2 q2 q3 _ turn here want admits takes raised note e2 moves e3 h1 h2 _ h4 =>
-    obtain ⟨x,q,l',perm,ev,ek,at_,first,same,rest⟩ := turn_step seat free w.once now turn
+    obtain ⟨x,q,l',perm,ev,ek,at_,first,same,rest⟩ := turn_step seat w.once now (by obtain ⟨w0,_,_,pop,_⟩ := turn.run; exact calm.open_ before pop) turn
     rw [ite_eq_left rfl] at rest
     obtain ⟨now',low,to_⟩ := rest
     have mine := now.each (x,q) (perm.mem_iff.mpr List.mem_cons_self)
@@ -801,10 +799,10 @@ theorem round_exact (w : Inputs members lists m raise group walk a us place) (se
     exact ⟨_,l2,now2,⟨_,rfl,fun y my => by cases List.mem_singleton.mp my; exact lazy_⟩,fun result h => .order (perm.map _) (impl result h)⟩
 
 /-- **The loop loads what the replay loads.** At its end nothing waits, and the flags have the members that the replay ends with. -/
-theorem rounds_exact (w : Inputs members lists m raise group walk a us place) (seat : Placing a start reg us place pl) (free : ScanDrop.Open (σ := σ) M group walk)
+theorem rounds_exact (w : Inputs members lists m raise a us place) (seat : Placing a start reg us place pl)
     {V : Table → State (σ := σ) → Prop} (calm : Calm members names lists m rename definitions raise a us place V) {t t' : Table} {s s' : State (σ := σ)}
     (run : Rounds members names lists m rename definitions raise t s t' s') {u} (end_ : s'.scan.pending.pop = ok (none,u)) :
-    ∀ {live : List Object} {l : List (Spot × Slot)}, Now a us start reg place group walk t s live l → V t s →
+    ∀ {live : List Object} {l : List (Spot × Slot)}, Now a us start reg place t s live l → V t s →
       ∃ ys, At a t' (live ++ ys) s'.flags ∧ (∀ y ∈ ys, Lazy us y) ∧ Replay (table a start reg us place) live (l.map (item a start reg us place pl)) (live ++ ys) := by
   induction run with
   | nil =>
@@ -817,7 +815,7 @@ theorem rounds_exact (w : Inputs members lists m raise group walk a us place) (s
     exact ⟨[],by simpa using now.at_,by simp,by simpa using Replay.done⟩
   | cons one _ ih =>
     intro live l now before
-    obtain ⟨live1,l1,now1,⟨y1,rfl,z1⟩,impl⟩ := round_exact w seat free calm now before one
+    obtain ⟨live1,l1,now1,⟨y1,rfl,z1⟩,impl⟩ := round_exact w seat calm now before one
     obtain ⟨y2,at_,z2,replay⟩ := ih end_ now1 (calm.step before one)
     rw [List.append_assoc] at at_ replay
     refine ⟨y1 ++ y2,at_,fun y my => ?_,impl _ replay⟩

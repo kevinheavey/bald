@@ -322,7 +322,7 @@ fn assign(
             outsecs,
             placements,
             &PassInputs {
-                plan_indices: Default::default(),
+                index: Default::default(),
                 reserved_loads: room.loads,
                 empty_retention: empty_retention.for_pass(),
                 layout: ScriptLayoutInputs {
@@ -673,7 +673,7 @@ pub fn symbols(
             outsecs,
             placements,
             &PassInputs {
-                plan_indices: Default::default(),
+                index: Default::default(),
                 reserved_loads: 0,
                 empty_retention: Default::default(),
                 layout: ScriptLayoutInputs { object_symbols: &objects, by_command: &by_command, ..inputs },

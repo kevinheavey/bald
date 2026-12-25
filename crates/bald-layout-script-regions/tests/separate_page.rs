@@ -30,7 +30,7 @@ fn dot_after(previous: u64, next: u64, dynamic: bool, dot: u64) -> u64 {
         outputs.secs[table].flags = 0;
     }
     let inputs = PassInputs {
-        plan_indices: Default::default(),
+        index: Default::default(),
         reserved_loads: 0,
         empty_retention: Default::default(),
         layout: ScriptLayoutInputs {

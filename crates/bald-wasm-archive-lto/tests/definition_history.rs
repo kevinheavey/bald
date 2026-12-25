@@ -1,10 +1,11 @@
 mod support;
 
 use bald_llvm_wasm_metadata::wasm_metadata::COMDAT;
-use bald_wasm_archive_lto::{imports::defined_before_constraints, stubs::comdat_order};
+use bald_wasm_archive_lto::stubs::comdat_order;
 use bald_wasm_lto::lto::Lto;
 use bald_wasm_object::object::{Import, Object, Symbol};
 use bald_wasm_options::Options;
+use bald_wasm_replay_variants::imports::defined_before_constraints;
 use hashbrown::HashMap;
 use support::input;
 

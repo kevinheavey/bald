@@ -3,14 +3,15 @@
 
 use anyhow::{Result, bail};
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::collections::hash_map::Entry;
 
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_elf_types::{SHF_ALLOC, SHF_WRITE, SHT_NOBITS};
-use bald_input_types::GlobalId;
+use bald_input_types::{DsoId, GlobalId};
 use bald_layout_dyn_select::EffectiveDynamic;
 use bald_layout_script_types::OutSecs;
 use bald_layout_types::{CopyAlias, CopyRelocation};
-use bald_resolve_types::{PositionalHistory, Resolution};
+use bald_resolve_types::{Global, PositionalHistory, Resolution};
 
 use bald_layout_dyn_strings::base::dynamic_metadata;
 
@@ -66,80 +67,9 @@ pub fn allocate(
     }
     let common_alignments =
         if displaced.is_empty() { FxHashMap::default() } else { copy_alignments(&resolution.positional_history) };
-    // The slot each copy shares, by library address, and each copy's
-    // size; the first copy of an address leads its slot. Every name at a
-    // library address shares one slot in both drivers: GNU ld gives two
-    // strong names their own copies, so a write through one is lost to
-    // the library's reads through the other.
-    let mut by_source = FxHashMap::default();
-    let mut slot_of_copy = Vec::with_capacity(copies.len());
-    let mut slots: Vec<Slot> = Vec::new();
-    for (index, copy) in copies.iter_mut().enumerate() {
-        let global_index = copy.global;
-        let metadata = dynamic_metadata(global_index, resolution, effective).ok_or_else(|| {
-            bald_error::internal(format!(
-                "internal error: COPY relocation global {} has no dynamic provider",
-                global_index.get()
-            ))
-        })?;
-        let dso = metadata
-            .source
-            .dso()
-            .ok_or_else(|| bald_error::internal("internal error: COPY relocation provider is not a shared object"))?;
-        let source = dsos
-            .get(dso.index())
-            .ok_or_else(|| bald_error::internal("internal error: COPY relocation source DSO is out of range"))?;
-        let global = resolution
-            .globals
-            .get(global_index.index())
-            .ok_or_else(|| bald_error::internal("internal error: COPY relocation global is out of range"))?;
-        let symbol = source.definition(global.name());
-        if symbol.is_some_and(|symbol| symbol.is_absolute()) {
-            bail!(
-                "cannot create COPY relocation for absolute symbol '{}' from '{}'; use a GOT reference or a pointer-sized dynamic relocation",
-                String::from_utf8_lossy(global.name()),
-                source.name
-            );
-        }
-        let (source_value, alignment) = symbol.map_or((0, 1), |symbol| (symbol.value, source.copy_alignment(symbol)));
-        let zero_initialized = !lld && symbol.is_some_and(|s| s.is_common());
-        copy.weak = symbol.is_some_and(|s| s.weak);
-        copy.readonly = !zero_initialized && symbol.is_some_and(|s| s.readonly);
-        let solitary = (zero_initialized || displaced.contains(&global_index)).then_some(index);
-        let alignment = if solitary.is_some() && !common_alignments.is_empty() {
-            common_alignments.get(&global_index).copied().unwrap_or(alignment)
-        } else {
-            alignment
-        };
-        let new_slot = || {
-            slots.push(Slot {
-                lead: index,
-                largest: Largest::Copy(index),
-                size: metadata.size,
-                alignment,
-                readonly: copy.readonly,
-                zero_initialized,
-            });
-            slots.len() - 1
-        };
-        let slot = *by_source.entry((dso, source_value, solitary)).or_insert_with(new_slot);
-        slot_of_copy.push(slot);
-        let slot = &mut slots[slot];
-        if metadata.size > slot.size {
-            (slot.size, slot.largest) = (metadata.size, Largest::Copy(index));
-        }
-    }
-    // Aliases hang off their address's leading copy.
-    for (index, alias) in aliases.iter().enumerate() {
-        if let Some(&slot) = slot_of_copy.get(alias.copy.index())
-            && slots[slot].lead == alias.copy.index()
-        {
-            let slot = &mut slots[slot];
-            if alias.size > slot.size {
-                (slot.size, slot.largest) = (alias.size, Largest::Alias(index));
-            }
-        }
-    }
+    let sources = Sources { displaced, dsos, resolution, effective, common_alignments: &common_alignments, lld };
+    let (mut slots, slot_of_copy) = assign(copies, &sources)?;
+    share_with_aliases(aliases, &slot_of_copy, &mut slots);
 
     let mut addresses = Vec::with_capacity(slots.len());
     for slot in &slots {
@@ -161,9 +91,9 @@ pub fn allocate(
         };
         let section = &mut outsecs.secs[id];
         section.align = section.align.max(slot.alignment);
-        section.size = align_up(section.size, slot.alignment);
-        addresses.push(section.size);
-        section.size += slot.size;
+        let address = slot.place_after(section.size);
+        addresses.push(address);
+        section.size = address + slot.size;
         if scripted_bss {
             section.set_generated_alignment(section.align);
         }
@@ -172,22 +102,14 @@ pub fn allocate(
             Largest::Alias(alias) => aliases[alias].copy_record = !slot.zero_initialized,
         }
     }
-    for (index, (copy, &slot)) in copies.iter_mut().zip(&slot_of_copy).enumerate() {
-        copy.address = addresses[slot];
-        if slots[slot].size == 0 && !lld {
-            warn_empty(copy.global, dsos, resolution, effective, diagnostics);
-        }
-        copy.duplicate =
-            slots[slot].zero_initialized || slots[slot].size == 0 || slots[slot].largest != Largest::Copy(index);
-        // Slot/alias selection uses the provider's binding; only the emitted
-        // COPY symbol keeps its prevailing IR COMMON's original strong binding.
-        if copy.weak
-            && !lld
-            && resolution.globals[copy.global.index()].undef_type & bald_resolve_types::IR_COMMON_PROVIDER != 0
-        {
-            copy.weak = false;
+    if !lld && slots.iter().any(|slot| slot.size == 0) {
+        for (copy, &slot) in std::iter::zip(&*copies, &slot_of_copy) {
+            if slots[slot].size == 0 {
+                warn_empty(copy.global, dsos, resolution, effective, diagnostics);
+            }
         }
     }
+    finish(copies, (&slots, &slot_of_copy, &addresses), &resolution.globals, lld);
     Ok(())
 }
 
@@ -211,6 +133,144 @@ fn warn_empty(
     }
 }
 
+/// Where the copied objects come from.
+struct Sources<'a, 'link> {
+    displaced: &'a FxHashSet<GlobalId>,
+    dsos: &'a [bald_dynamic::SharedObject<'link>],
+    resolution: &'a Resolution<'link>,
+    effective: &'a FxHashMap<GlobalId, EffectiveDynamic>,
+    common_alignments: &'a FxHashMap<GlobalId, u64>,
+    lld: bool,
+}
+
+/// What a copied name stands for in its library.
+struct Source {
+    dso: DsoId,
+    value: u64,
+    size: u64,
+    alignment: u64,
+    weak: bool,
+    readonly: bool,
+    zero_initialized: bool,
+    /// It shares its slot with no other name.
+    alone: bool,
+}
+
+/// The slots, and the slot of each copy. The first copy of an address leads its slot. Every name
+/// at a library address shares one slot in both drivers: GNU ld gives two strong names their own
+/// copies, so a write through one is lost to the library's reads through the other.
+fn assign(copies: &mut [CopyRelocation], sources: &Sources<'_, '_>) -> Result<(Vec<Slot>, Vec<usize>)> {
+    let mut by_source = FxHashMap::default();
+    let mut slot_of_copy = Vec::with_capacity(copies.len());
+    let mut slots: Vec<Slot> = Vec::new();
+    for (index, copy) in copies.iter_mut().enumerate() {
+        let source = copied_object(copy.global, sources)?;
+        copy.weak = source.weak;
+        copy.readonly = source.readonly;
+        let solitary = if source.alone { Some(index) } else { None };
+        let slot = match by_source.entry((source.dso, source.value, solitary)) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => {
+                let slot = slots.len();
+                slots.push(Slot {
+                    lead: index,
+                    largest: Largest::Copy(index),
+                    size: source.size,
+                    alignment: source.alignment,
+                    readonly: source.readonly,
+                    zero_initialized: source.zero_initialized,
+                });
+                entry.insert(slot);
+                slot
+            }
+        };
+        slot_of_copy.push(slot);
+        slots[slot].fit(source.size, Largest::Copy(index));
+    }
+    Ok((slots, slot_of_copy))
+}
+
+/// Aliases hang off their address's leading copy.
+fn share_with_aliases(aliases: &[CopyAlias], slot_of_copy: &[usize], slots: &mut [Slot]) {
+    for (index, alias) in aliases.iter().enumerate() {
+        if let Some(&slot) = slot_of_copy.get(alias.copy.index())
+            && slots[slot].lead == alias.copy.index()
+        {
+            slots[slot].fit(alias.size, Largest::Alias(index));
+        }
+    }
+}
+
+/// Tell each copy its address, and whether the loader copies its object into the slot.
+fn finish(
+    copies: &mut [CopyRelocation],
+    (slots, slot_of_copy, addresses): (&[Slot], &[usize], &[u64]),
+    globals: &[Global<'_>],
+    lld: bool,
+) {
+    for (index, copy) in copies.iter_mut().enumerate() {
+        let slot = slot_of_copy[index];
+        copy.address = addresses[slot];
+        copy.duplicate = !slots[slot].copied_by(index);
+        // Slot/alias selection uses the provider's binding; only the emitted
+        // COPY symbol keeps its prevailing IR COMMON's original strong binding.
+        if copy.weak && !lld && strong_common(globals, copy.global) {
+            copy.weak = false;
+        }
+    }
+}
+
+fn strong_common(globals: &[Global<'_>], global: GlobalId) -> bool {
+    globals[global.index()].undef_type & bald_resolve_types::IR_COMMON_PROVIDER != 0
+}
+
+fn copied_object(global_index: GlobalId, sources: &Sources<'_, '_>) -> Result<Source> {
+    let &Sources { displaced, dsos, resolution, effective, common_alignments, lld } = sources;
+    let metadata = dynamic_metadata(global_index, resolution, effective).ok_or_else(|| {
+        bald_error::internal(format!(
+            "internal error: COPY relocation global {} has no dynamic provider",
+            global_index.get()
+        ))
+    })?;
+    let dso = metadata
+        .source
+        .dso()
+        .ok_or_else(|| bald_error::internal("internal error: COPY relocation provider is not a shared object"))?;
+    let library = dsos
+        .get(dso.index())
+        .ok_or_else(|| bald_error::internal("internal error: COPY relocation source DSO is out of range"))?;
+    let global = resolution
+        .globals
+        .get(global_index.index())
+        .ok_or_else(|| bald_error::internal("internal error: COPY relocation global is out of range"))?;
+    let symbol = library.definition(global.name());
+    if symbol.is_some_and(|symbol| symbol.is_absolute()) {
+        bail!(
+            "cannot create COPY relocation for absolute symbol '{}' from '{}'; use a GOT reference or a pointer-sized dynamic relocation",
+            String::from_utf8_lossy(global.name()),
+            library.name
+        );
+    }
+    let (value, alignment) = symbol.map_or((0, 1), |symbol| (symbol.value, library.copy_alignment(symbol)));
+    let zero_initialized = !lld && symbol.is_some_and(|s| s.is_common());
+    let alone = zero_initialized || displaced.contains(&global_index);
+    let alignment = if alone && !common_alignments.is_empty() {
+        common_alignments.get(&global_index).copied().unwrap_or(alignment)
+    } else {
+        alignment
+    };
+    Ok(Source {
+        dso,
+        value,
+        size: metadata.size,
+        alignment,
+        weak: symbol.is_some_and(|s| s.weak),
+        readonly: !zero_initialized && symbol.is_some_and(|s| s.readonly),
+        zero_initialized,
+        alone,
+    })
+}
+
 /// One library address's slot.
 struct Slot {
     /// The first copy of the address.
@@ -221,6 +281,26 @@ struct Slot {
     alignment: u64,
     readonly: bool,
     zero_initialized: bool,
+}
+
+impl Slot {
+    /// The first aligned place at or after `end`.
+    fn place_after(&self, end: u64) -> u64 {
+        align_up(end, self.alignment)
+    }
+
+    /// Whether the COPY record of the slot names the copy `index`.
+    fn copied_by(&self, index: usize) -> bool {
+        !self.zero_initialized && self.size != 0 && self.largest == Largest::Copy(index)
+    }
+
+    /// Make room for another object at the address.
+    fn fit(&mut self, size: u64, object: Largest) {
+        if size > self.size {
+            self.size = size;
+            self.largest = object;
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
