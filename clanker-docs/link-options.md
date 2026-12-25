@@ -20,7 +20,7 @@ Inputs and search: `(` `)` `start-group` `end-group` `start-lib` `end-lib` `as-n
 
 Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-executable` `no-pic-executable`
 `static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `d` `dc` `dp` `Ur` `unique` `force-group-allocation` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
-`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `gc-keep-exported` `Ttext` `Tdata` `Tbss` `section-start` `n` `nmagic` `N` `omagic` `no-nmagic` `no-omagic` `T` `script` `orphan-handling` `version` `z`
+`no-eh-frame-hdr` `gc-sections` `no-gc-sections` `gc-keep-exported` `sort-section` `Ttext` `Tdata` `Tbss` `section-start` `n` `nmagic` `N` `omagic` `no-nmagic` `no-omagic` `T` `script` `orphan-handling` `version` `z`
 
 Symbols: `u` `undefined` `undefined-glob` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
 `no-allow-multiple-definition` `no-undefined` `unresolved-symbols` `warn-unresolved-symbols`
@@ -63,6 +63,9 @@ Details that differ from GNU ld or LLD:
   static executables, `--orphan-handling` needs a script.
 - `-Ttext`, `-Tdata`, `-Tbss` and `--section-start` [put a section at an address](system-link.md#addresses-on-the-command-line),
   with or without a script.
+- `--sort-section=name` and `--sort-section=alignment` order the input sections inside of `.text`, `.data`, `.rodata`, `.bss` and the like. Other sections keep the
+  order of the inputs, as in GNU ld, since code can walk them, such as constructors or what lies between `__start_x` and `__stop_x`. The reference doesn't put code such as `.text.hot` in front, so those sections are sorted together with the rest. A script or an option that needs one,
+  such as `-Ttext`, is an error with it. LLD only sorts what a script lists, so the option has no effect in its mode.
 - `-n` and `-N` [leave out pages and headers](system-link.md#without-pages). `-n` keeps code and data in separate segments, unlike GNU ld.
 - `--image-base` and `-Ttext-segment` only apply to an executable that cannot move
   and has no script.
@@ -176,7 +179,7 @@ linker's file does accept `--compress-debug-sections=zstd`, `-z retpolineplt`, a
 `--strip-all` with `--emit-relocs`.
 
 Placement, which a linker script can control: `Tldata-segment` `Trodata-segment`
-`dT` `default-script` `qmagic` `sort-section` `section-ordering-file` `section-order` `section-align`
+`dT` `default-script` `qmagic` `section-ordering-file` `section-order` `section-align`
 `physical-image-base` `filler` `rosegment-gap` `spare-program-headers` `split-by-file`
 `split-by-reloc` `split-stack-adjust-size` `enable-non-contiguous-regions` `discard-section`
 `no-discard-section` `shuffle-sections` `reverse-sections` `randomize-section-padding` `mri-script`
