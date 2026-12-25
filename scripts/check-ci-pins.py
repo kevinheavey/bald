@@ -35,6 +35,7 @@ UNPINNED = {
     ("ci-images.yml", "publish"): "uses the host Docker daemon to build pinned images",
     ("ci-images.yml", "pull"): "times pulling the just-built digests on clean hosts",
     ("ci.yml", "duplicates"): "runs only a pinned Node and uv; no toolchain shapes its report",
+    ("ci-workspace.yml", "untested"): "compares commits with gh; it builds and tests nothing",
     ("linux-acceptance.yml", "accept"): "checks existing evidence with gh, Git and Python's standard library",
     ("kani.yml", "plan"): "selects proofs using Git and Python's standard library; only the pinned jobs build and run them",
     ("kani.yml", "audit"): "checks the roadmap and catalogs with Git and Python's standard library",
