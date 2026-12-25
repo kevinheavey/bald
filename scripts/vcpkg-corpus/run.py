@@ -447,7 +447,8 @@ class Build:
                             return
                         bad("suite", "the tests do not build with Bald", log_tail(log.name))
                         return
-                    if mode == "bald" and (left := [p.name for p in linked(top) if facts.rich(p.read_bytes())]):
+                    shipped = {p.read_bytes() for p in linked(sources[0])} if mode == "bald" else ()
+                    if mode == "bald" and (left := [p.name for p in linked(top) if facts.rich(data := p.read_bytes()) and data not in shipped]):
                         bad("not Bald", "tests linked by link.exe", left)
                 report = top / "report.xml"
                 report.unlink(missing_ok=True)

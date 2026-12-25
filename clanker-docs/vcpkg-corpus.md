@@ -33,6 +33,10 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   that have no line numbers.
 - The PDB of `link.exe` has public names for import descriptors and delayed imports, which nothing looks up, and
   for `__volatile_metadata`, a table that lets ARM64 Windows run x64 code faster. Bald and LLD do not make it.
+- MSBuild names `odbccp32.lib` on every link, and that library has old copies of four objects of the C runtime
+  (`guard_support.obj` and others). `link.exe` looks for what a library's member needs in that library first, and so
+  takes them from `msvcrt.lib`. Bald reads libraries in LLD's order, and like LLD takes the old copies (`_wmi.pyd`,
+  libusb). The programs run the same.
 - The PDBs of the others list functions whose code was discarded, at address 0 (`_InterlockedAdd` on ARM64). Bald's do not.
 - Equal functions from different source files are folded into one, and a debugger then shows the
   file of the one that the linker kept.
