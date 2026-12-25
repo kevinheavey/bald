@@ -115,12 +115,17 @@ pub fn write_eh_frame<'link>(
     }
     bald_bucket_sort::sort_by_position(par, &mut fde_table, |&(pc, _)| pc);
     if layout.eh.table == bald_eh_frame_policy::Table::Unique {
-        fde_table.dedup_by_key(|entry| entry.0);
+        keep_first(&mut fde_table);
     }
     if matches!(layout.eh.table, bald_eh_frame_policy::Table::Omit | bald_eh_frame_policy::Table::Empty) {
         return write_empty_index(out, &layout, osec, hdr);
     }
     write_index(par, out, &layout, osec, hdr, &fde_table)
+}
+
+/// Keep the first of the sorted `rows` for each address.
+fn keep_first(rows: &mut Vec<(u64, u64)>) {
+    rows.dedup_by_key(|row| row.0);
 }
 
 /// Write the start of an index without rows, which a header flags as such.

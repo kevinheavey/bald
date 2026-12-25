@@ -425,6 +425,16 @@ def bind_zeroed(path, types):
     path.write_text(text)
 
 
+def bind_image(path):
+    """Let the pointer to an output image hold the bytes that it points to. Rust changes them only through a handle that
+    it borrows, which Aeneas returns changed. The catalog has models of the functions that lend a range."""
+    text = path.read_text()
+    text, count = re.subn(r"^(structure bald_parallel_write\.SharedMut \(T : Type _\) where\n  ptr : )MutRawPtr T$", r"\1Slice T",
+                          text, flags=re.M)
+    if count:
+        path.write_text(text.replace("MutRawPtr Std.U8", "Slice Std.U8"))
+
+
 def bind_parallel(path):
     """Use ParModel's bald-par and Rayon in place of the generated declarations,
     whose traits Lean rejects. One that ParModel lacks is an error in Lean.
@@ -649,6 +659,7 @@ class Mode:
         path.write_text(re.sub(r"^(@\[.*\]) axiom ", r"\1\naxiom ", path.read_text(), flags=re.M))
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
+        bind_image(cwd / f"{module}.lean")
         if crate.get("zeroed"):
             bind_zeroed(cwd / f"{module}.lean", crate["zeroed"])
         bind_foreign(cwd / f"{module}.lean", crate.get("types", []), crate.get("functions", []))
