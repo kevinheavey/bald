@@ -689,6 +689,13 @@ RangePlaced	output-content-validate	src/lib.rs	job.output.start() < section_star
 FirstLoaded	resolve-walk	src/lib.rs	obj.origin.loaded_before(files[previous.file.index()].origin)	files[previous.file.index()].origin.loaded_before(obj.origin)	[some (1, some 1, 0), some (1, some 1, 0), some (3, some 3, 0), some (3, some 3, 0), some (3, some 3, 1)]	[some (1, some 0, 0), some (1, some 0, 0), some (3, some 2, 0), some (3, some 2, 0), some (3, some 3, 1)]	SymbolStep	step_exact
 OneStrong	resolve-walk	src/lib.rs	bald_elf_types::SHF_EXCLUDE != 0	bald_elf_types::SHF_EXCLUDE == 0	[some (3, some 2, 0), some (0, none, 0)]	[some (3, some 2, 0), some (3, some 2, 0)]	SymbolStep	step_exact
 WholeShard	resolve-walk	src/lib.rs	for at in start..end {	for at in start..end - 1 {	some (some (3, some 1), [3])	some (none, [])	ShardWalk	walk_exact
+ShardNumber	resolve-walk	src/region.rs	if occ.keyed() {	if !occ.keyed() {	[some (4, 3, false), some (5, 1, false)]	[none, none]	ShardTable	number_exact
+ShardSlot	resolve-walk	src/region.rs	slot.store(id.rebase(base).get()	slot.store(id.get()	[some (4, 3, false), some (5, 1, false)]	[none, none]	ShardTable	number_exact
+ShardSpan	resolve-walk	src/region.rs	offsets[shard + 1] as usize	offsets[shard] as usize	[some (0, 1), some (1, 2)]	[some (0, 0), some (1, 1)]	ShardTable	table_lawful
+ShardName	resolve-walk	src/region.rs	&obj.strtab[start..start + len]	&obj.strtab[start - 1..start + len - 1]	some [104, 105]	some [0, 104]	ShardTable	name_exact
+ShardExclude	resolve-walk	src/region.rs	EXCLUDE && self.files	!EXCLUDE && self.files	some false	none	ShardTable	table_lawful
+FirstWrite	resolve-walk	resolve-shard-state:src/first_uses.rs	if ready.missing(id) {	if !ready.missing(id) {	some (7, 7)	none	FirstWrites	get_exact
+FirstAll	resolve-walk	resolve-shard-state:src/first_uses.rs	self.cells[..used]	self.cells[1..used]	some [7]	some []	FirstWrites	finish_exact
 RankPlace	resolve-load-order	src/lib.rs	visits[file].sweep_key(ordinal[file])	visits[file].sweep_key(ordinal[file] & 0)	some [1, 5, 3, 4, 2]	some [1, 5, 2, 4, 3]	LoadRanks	ranks_exact
 RankClear	resolve-load-order	src/lib.rs	ordinal.fill(0);	ordinal.fill(9);	some [1, 0, 2, 3, 0]	some [1, 9, 2, 3, 9]	LoadRanks	ranks_exact
 RankPass	resolve-load-order	resolve-scan-order:src/lib.rs	(u128::from(self.pass) << 64)	(u128::from(self.pass) << 32)	some [1, 5, 3, 4, 2]	some [1, 4, 3, 5, 2]	LoadRanks	ranks_exact
@@ -898,6 +905,9 @@ Marked	undefined-diagnose	src/lib.rs	candidate[index.index()] = true;	candidate[
 NumberedNames	resolve-names	src/number.rs	symbols.number(at, local);	symbols.number(at, if local < keyed { local } else { keyed });	some (2, [7, 8, 7])	some (2, [7, 7, 7])	NumberedNames	numbered
 ScatteredNames	resolve-names	src/scatter.rs	cursor[shard] = at + 1;	cursor[shard] = at;	some (5, [1, 0, 2], [5, 0, 0])	some (5, [1, 2, 9], [5, 0, 0])	ScatteredNames	scattered
 FirstPass	resolve-shards	src/lib.rs	|keyed| Occ::original((self.first + row) as u32,	|keyed| Occ::original(row as u32,	some (4, 2, 2147483653)	some (1, 2, 2147483653)	FirstPass	file_rows
+SeenKey	resolve-shards	src/lib.rs	if cell.load(Ordering::Relaxed) == 0 {	if cell.load(Ordering::Relaxed) == 1 {	[some 1, some 2]	[some 1, none]	SeenKeys	mark_exact
+SeenSaved	resolve-shards	src/lib.rs	Some(rows) => rows[row] >> 2,	Some(rows) => rows[row] >> 1,	[some 1, some 2]	[some 1, some 0]	SeenKeys	mark_exact
+ShardFull	resolve-shards	resolve-shard-state:src/lib.rs	keyed <= most && unkeyed <= most - keyed	keyed <= most && unkeyed < most - keyed	[some true, some false]	[some false, some false]	SeenKeys	fit_exact
 ImportWord	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	let stays = section.writable || 	let stays = !section.writable || 	[some [5, 1], some [5]]	[some [5], some [5, 1]]	ImportNeeds	library_need
 ImportFull	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	word_need(s.shared() || section.writable,	word_need(s.shared() && section.writable,	[some [5, 1], some [5]]	[some [5, 1], some [5, 1]]	ImportNeeds	library_full
 ImportRepeat	reloc-scan-x86-64	reloc-scan:src/import_filter.rs	if self.0[slot] == key {	if self.0[slot] != key {	some 2	some 0	ImportAdds	import_adds
