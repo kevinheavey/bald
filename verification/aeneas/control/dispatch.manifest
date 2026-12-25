@@ -1,0 +1,20 @@
+fast-relink mode bald_fast_relink::complete_fast_relink_mode
+fast-relink publish complete_fast_relink_mode::{impl * for *::{closure*}*}::call_once @output_transaction.publish(par)
+elf-relink complete bald_elf_relink::complete
+elf-relink post complete::{impl * for *::{closure*}*}::call_once @let mut code_changed
+elf-driver link bald_elf_driver::link
+elf-driver fast bald_elf_driver::fast_relink
+elf-driver cached fast_relink::{impl * for *::{closure*}*}::call @cached_elf_relink(par
+elf-driver inner bald_elf_driver::link_inner
+elf-driver innerRun link_inner::{impl * for *::{closure*}*}::call_mut @link_full(par
+elf-driver innerScope link_inner::{impl * for *::{closure*}*}::call_once @run(par)
+elf-driver staged bald_elf_driver::link_full_two_stage
+elf-driver full bald_elf_driver::link_full
+elf-driver expanded bald_elf_driver::link_expanded
+elf-driver run link_expanded::{impl * for *::{closure*}*}::call_once @let mut prepared
+elf-driver scope link_expanded::{impl * for *::{closure*}*}::call_once @scope.spawn
+elf-driver worker link_expanded::{closure*}::{impl * for *::{closure*}*}::call_once @par.iter(debug_inputs)
+elf-driver decode link_expanded::{closure*}::{closure*}::{impl * for *::{closure*}*}::call @file.section_bytes
+elf-driver stagedExpand link_full_two_stage::{impl * for *::{closure*}*}::call_once @let expanded = expand_inputs
+elf-driver stagedRun link_full_two_stage::{impl * for *::{closure*}*}::call_once @link_expanded(par
+elf-driver fullRun link_full::{impl * for *::{closure*}*}::call_once @link_expanded(par

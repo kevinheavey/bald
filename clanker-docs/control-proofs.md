@@ -3,10 +3,10 @@
 The control proofs (`verification/aeneas/control`) and some relatives quote the compiled code of a function with the
 numbers of its blocks and locals, and compare digests. So nearly any edit of the function breaks them. Stream 130
 replaces them. Don't add new ones: [state what a function does](aeneas.md#small-crates-from-one-catalog), or where the
-order of calls is the subject, find the calls by name as [the driver's check](aeneas.md#the-elf-driver) does.
+order of calls is the subject, [find the calls by name](aeneas.md#calls-found-by-name).
 
 None of them supports the main theorems: `BaldJoin`, `BaldDriver` and `LinkReferenceEquivalence` import none. The driver's
-check (`DriverPaths`) and that of section GC (`GcCalls`) are not on the list, since they quote no numbers.
+check (`DriverPaths`) and those with `CallPaths` (`GcCalls`, `DispatchCalls`) are not on the list, since they quote no numbers.
 
 From 18 to 24 December 2026, 124 commits changed a digest, 97 of them without any Rust. None of their messages reports a
 fault in Bald that such a check found. The one fault that they mention came out of a theorem about translated functions
@@ -29,7 +29,7 @@ The verdict is a first reading until a row says "gone". "Covered" means that a n
 | `Tls` | Thread-local offsets and the header of the thread-local block | 6 | Probably covered: `HeaderRows`, `ApplyTls` and the proofs of `tls_layout_in` |
 | `Allocation` | An incremental link reuses the smallest free room that fits | 5 | Gone: `RoomChoice` |
 | `Planner`, `Movement`, `Selection` | An incremental link moves only what it may | 5 | Partly covered: `SpanUnion` (the ranges in `Planner` are gone), `CopyOwners`, `ComdatWalk`. Rewrite the rest |
-| `Dispatch`, `LinkDispatchSites` | A link goes to the fast relink, the patch or the full link | 5 | Rewrite by the names of the calls |
+| `Dispatch`, `LinkDispatchSites` | A link goes to the fast relink, the patch or the full link | 5 | `Dispatch` is gone: `DispatchCalls`. `LinkDispatchSites` reads the same functions a second time, together with `LinkTransactionSites` |
 | `OrderKey`, `OrderSort` | Dynamic relocations are sorted as the loader needs them | 4 | Rewrite |
 | `Emit`, `Flow`, `FlowSlots`, `GotFlow`, `Plt`, `RelaFields`, `ElfExpr` | The x86-64 GOT, PLT and dynamic relocations hold the right fields | 4 | Rewrite |
 | `ArchivePaths`, `ArchiveQueue`, `ArchivePublication` | Archive members are chosen and announced to other threads correctly | 3 | Mostly covered by the `resolve-extract-pipeline` entry. The atomic stores need calls by name |

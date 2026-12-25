@@ -3532,11 +3532,18 @@ These modules prove that every route gives what the stages give in their order:
 * One thread writes the input sections and also the notes that Bald makes itself, which the claims give to the
   headers. `Content` keeps the two apart.
 
-### The calls of section GC
+### Calls found by name
 
-The functions that run section GC start threads, so they do not translate. [GcCalls](../verification/aeneas/control/GcCalls.lean)
-reads their control flow instead ([gc.manifest](../verification/aeneas/control/gc.manifest)). It checks that all their paths make
-exactly the listed calls, in this order and with these arguments. `scripts/check-aeneas.sh --control` runs it as `gc_calls`.
+Functions that start threads or do I/O do not translate. [CallPaths](../verification/aeneas/control/CallPaths.lean) reads their
+control flow instead. It checks that all paths of a function make exactly the listed calls, in this order and with these arguments.
+[GcCalls](../verification/aeneas/control/GcCalls.lean) uses it for section GC ([gc.manifest](../verification/aeneas/control/gc.manifest)),
+and [DispatchCalls](../verification/aeneas/control/DispatchCalls.lean) for the choice between nothing to do, a patch and a full link
+([dispatch.manifest](../verification/aeneas/control/dispatch.manifest)). `scripts/check-aeneas.sh --control` runs them as `gc_calls` and
+`dispatch_calls`. To write a new view, leave `words` empty: the check then prints the paths that it finds.
+
+* If two tests read the same value, `known` names them and `together` lists the outcomes that they can have together. Other paths
+  cannot be taken and are left out, so a wrong list hides a real path. `faults` exchanges the outcomes of a test, and the check
+  must then fail.
 
 * An argument is followed back to a parameter, the result of a call, or what a structure holds. So the list says, for example, that
   `mark_roots` gets `pre.pinned` and that `finish_marks` gets the same groups to which the group for markers was added. `f#2` is
@@ -3731,7 +3738,7 @@ The callbacks in `link_inner` and `write_inner` now take a borrowed
 `Scope<'borrow, 'scope>` by value. We generated the ELF driver and output
 programs on both revisions. After accounting for the scope parameter
 types, their outlives bounds and the compiler's numbered lifetimes, the
-programs matched byte for byte. [Dispatch](../verification/aeneas/control/Dispatch.lean)
+programs matched byte for byte. `Dispatch`
 checked all 12 tables and `Headers`
 checked the same reservation, emission, visibility and allocation rules.
 Only the two program digests changed.

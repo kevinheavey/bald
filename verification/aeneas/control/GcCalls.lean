@@ -1,226 +1,14 @@
-import Observe
+import CallPaths
 import Control_bald_gc_mark
 import Control_bald_gc_pre
 import Control_bald_gc_unwind
 
 /-!
 The order in which section GC calls its proved parts, and what it hands them. The functions that do this start threads, so they
-do not translate. Calls are found by name, and an argument is followed back through copies and borrows to the value that it
-names. Block and local numbers do not appear.
+do not translate. `CallPaths` finds the calls by name.
 -/
 namespace GcCalls
-open Aeneas.Control
-
-def blocks (p : Program) : List (Nat × Block) := p.toList.zipIdx.filterMap fun (b,pc) => b.map (pc,·)
-def has (text part : String) : Bool := (text.splitOn part).length > 1
-
-/-- An invocation without its type arguments, as the path and the arguments. -/
-def parse (text : String) : List String × List String := Id.run do
-  let mut path := ""
-  let mut depth := 0
-  let mut args : List String := []
-  let mut arg := ""
-  let mut inside := false
-  let mut old := ' '
-  for c in text.toList do
-    if inside then
-      if "([{<".contains c then depth := depth + 1
-      if ")]}>".contains c && !(c == '>' && old == '-') then
-        if depth == 0 then
-          if arg != "" then args := args ++ [arg]
-          break
-        depth := depth - 1
-      if c == ',' && depth == 0 then
-        args := args ++ [arg]
-        arg := ""
-      else if !(c == ' ' && arg == "") then arg := arg.push c
-    else if "[{<".contains c then depth := depth + 1
-    else if "]}>".contains c then depth := if c == '>' && old == '-' then depth else depth - 1
-    else if depth == 0 then
-      if c == '(' then inside := true else path := path.push c
-    old := c
-  return ((path.splitOn "::").filter (· != ""), args)
-
-def callName (text : String) : String := ((parse text).1.getLast?).getD ""
-
-/-- What is written to a place as a whole. -/
-def writes (p : Program) (place : String) : List (Bool × String) := (blocks p).flatMap fun (_,b) => b.ops.filterMap fun
-  | .assign q v => if q == place then some (false,v) else none
-  | .call q v => if q == place then some (true,v) else none
-  | _ => none
-
-def wrappers : List String := ["noretag ","uniq ","move ","copy ","read ","&two-phase-mut ","&mut ","&"]
-def bare (text : String) : String := Id.run do
-  let mut t := (text.splitOn " with_metadata(").headD text
-  for _ in [0:4] do
-    for w in wrappers do
-      if t.startsWith w then t := (t.drop w.length).toString
-  return t
-
-/-- The local in a place, and the fields that the place goes through. References are left out. -/
-def split (place : String) : String × String :=
-  let t := (place.toList.filter fun c => !"()*".contains c)
-  let base := t.takeWhile fun c => c == '_' || c.isAlphanum
-  (String.ofList base,String.ofList (t.drop base.length))
-
-/-- A list inside brackets, cut at the commas that are not inside of further ones. -/
-def commas (text : String) : List String := (parse ("f(" ++ text ++ ")")).2
-
-/-- What a value holds, if it is written out: a structure, a closure or a tuple. -/
-def parts (v : String) : Option (String × List (String × String)) :=
-  if v.startsWith "(" && v.endsWith ")" && !v.startsWith "(*" then
-    some ("",(commas ((v.drop 1).dropEnd 1).toString).zipIdx.map fun (x,i) => (toString i,x))
-  else match v.splitOn " { " with
-    | path :: rest@(_ :: _) =>
-      let last := if path.endsWith "}" then "closure" else ((path.splitOn "::").getLast?).getD path
-      some (last,(commas ((" { ".intercalate rest).dropEnd 2).toString).map fun x =>
-        match x.splitOn ": " with
-        | f :: more => (f,": ".intercalate more)
-        | [] => ("",x))
-    | _ => none
-
-def dropped : List (String × String) :=
-  [(" as variant core::option::Option::Some._0","?"),(" as variant core::ops::control_flow::ControlFlow::Continue._0","?"),
-   (" as variant bald_resolve_types::Definition::Section._0",".section")]
-
-def operators : List String := ["panic.+","panic.-","panic.*","panic.<<",">=","<",">"]
-
-/-- The value behind an operand: a parameter by the name in `params`, the result of a call, or a constant. If the function calls
-something more than once, its results are numbered. `whole` shows also what a structure holds. -/
-def origin (p : Program) (params : List (String × String)) (whole : Bool) : Nat → String → String
-  | 0, t => t
-  | k+1, t =>
-    match operators.findSome? fun o => match t.splitOn s!" {o} " with | [a,b] => some (a,o,b) | _ => none with
-    | some (a,o,b) => "(" ++ origin p params whole k a ++ s!" {(o.replace "panic." "")} " ++ origin p params whole k b ++ ")"
-    | none =>
-    let t := bare t
-    if t.startsWith "cast<" || t.startsWith "unsize_cast<" then origin p params whole k ((parse t).2.headD "") else
-    if t.startsWith "~" then "!" ++ origin p params whole k ((t.drop 2).toString.dropEnd 1).toString
-    else
-    let (base,fields) := split t
-    -- An index is an operand of its own.
-    let fields := match fields.splitOn "[" with
-      | first :: rest => first ++ String.join (rest.map fun part => match part.splitOn "]" with
-        | i :: more => "[" ++ origin p params whole k i ++ "]" ++ "]".intercalate more
-        | [] => part)
-      | [] => fields
-    if !base.startsWith "_" then (if t.endsWith "}" || has t "{promoted_const}" then
-      (((t.splitOn "::{promoted_const}").headD t |>.splitOn " {").headD t |>.splitOn "::").getLast?.getD t else t) else
-    let value (v : String) (fields : String) : String := match parts v with
-      | none => origin p params whole k v ++ fields
-      | some (kind,ps) =>
-        let read := (fields.splitOn ".").drop 1
-        match ps.lookup (read.headD "") with
-        | some x => origin p params whole k x ++ String.join (read.tail.map ("." ++ ·))
-        | none => kind ++ "{" ++ (if whole then ", ".intercalate (ps.map fun (f,x) =>
-            (if kind == "" || f.startsWith "_" then "" else f ++ ": ") ++ origin p params whole k x) else "") ++ "}" ++ fields
-    match writes p base with
-    | [] => (params.lookup base).getD base ++ fields
-    | [(false,v)] => value v fields
-    | [(true,v)] =>
-      let (path,args) := parse v
-      let f := (path.getLast?).getD ""
-      if ["deref","deref_mut","branch","as_ref"].contains f then origin p params whole k (args.headD "") ++ fields
-      else if ["len","index","is_empty"].contains f then f ++ "(" ++ ", ".intercalate (args.map (origin p params whole k)) ++ ")" ++ fields
-      else
-        let same := (blocks p).flatMap fun (_,b) => b.ops.filterMap fun
-          | .call q w => if callName w == f then some q else none
-          | _ => none
-        f ++ (if same.length > 1 then s!"#{same.idxOf base + 1}" else "") ++ fields
-    | several => "[" ++ " | ".intercalate (several.map fun
-        | (true,v) => callName v
-        | (false,v) => origin p params false k v).eraseDups ++ "]" ++ fields
-
-def shorten (t : String) : String := dropped.foldl (fun t (a,b) => t.replace a b) t
-
-def shown (p : Program) (params : List (String × String)) (text : String) : String :=
-  let (path,args) := parse text
-  shorten (((path.getLast?).getD "") ++ "(" ++ ", ".intercalate (args.map (origin p params true 14)) ++ ")")
-
-/-- A function of Bald, and what to see of it. -/
-structure Item where
-  called : String
-  program : Program
-  params : List (String × String) := []
-  /-- The calls to see, by how they start. -/
-  watch : List String := []
-  /-- Assignments to places that end like this. -/
-  sets : List String := []
-  /-- A variable to follow, set in `check`: the argument of the call in `more`. -/
-  more : Option (String × Nat) := none
-  flag : Option String := none
-  /-- Tests to see, by the value that they look at. -/
-  tests : List String := []
-  /-- Outcomes of tests to leave out. -/
-  without : List (String × String) := []
-  /-- Start at the first call with this name, and end where control comes back to it. -/
-  round : Option String := none
-  /-- Stop after the first call with this name. -/
-  upto : Option String := none
-  /-- The words, each a list of calls in order. -/
-  words : List (List String)
-
-/-- All ways to take one word of each part, one after another. -/
-def each : List (List (List String)) → List (List String)
-  | [] => [[]]
-  | part :: rest => part.flatMap fun w => (each rest).map (w ++ ·)
-
-def Item.value (i : Item) (v : String) : String := match parts v with
-  | none => shorten (origin i.program i.params true 14 v)
-  | some (kind,ps) => kind ++ "{" ++ ", ".intercalate (ps.map fun (f,x) =>
-      (if kind == "" || f.startsWith "_" then "" else f ++ ": ") ++ shorten (origin i.program i.params true 14 x)) ++ "}"
-
-/-- The variable behind the operand of a call that `flag` names, by the start of the call and the number of the argument. -/
-def Item.findFlag (i : Item) (call : String) (n : Nat) : Option String := do
-  let args ← (blocks i.program).findSome? fun (_,b) => b.ops.findSome? fun
-    | .call _ v => if callName v == call then some (parse v).2 else none
-    | _ => none
-  match writes i.program (split (bare (args.getD n ""))).1 with
-  | [(false,v)] => some (split (bare v)).1
-  | _ => none
-
-def Item.events (i : Item) (b : Block) : List String := b.ops.filterMap fun
-  | .call _ v =>
-    let line := shown i.program i.params v
-    if i.watch.any (line.startsWith ·) then some line else none
-  | .assign q v => if i.flag.any (q == ·) then some ("more := " ++ i.value v) else
-    let q := if q.startsWith "(*" then origin i.program i.params false 14 q else q
-    i.sets.findSome? fun s => if q == s || q.endsWith ("." ++ s) then
-      some (s ++ " := " ++ i.value v) else none
-  | _ => none
-
-def Item.edge (i : Item) (pc : Nat) (c : Choice) : Option (List String) :=
-  let label := Observe.label c
-  match i.program[pc]?.join with
-  | some ⟨_,.switch test _ _⟩ =>
-    let what := shorten (origin i.program i.params true 14 (match test with | .value t | .variant t => t))
-    if label == "Break" || i.without.contains (what,label) then none
-    else some (if i.tests.contains what then [what ++ " = " ++ label] else [])
-  | _ => some []
-
-def Item.find (i : Item) (f : String) : Option Nat := (blocks i.program).findSome? fun (pc,b) =>
-  if b.ops.any (fun | .call _ v => callName v == f | _ => false) then some pc else none
-
-def Item.view (i : Item) (events : Array (List String)) (edges : Array (List (Choice × Option (List String)))) : View String where
-  entry := (i.round.bind i.find).getD 0
-  stop pc := i.upto.bind i.find == some pc
-  iteration := i.round.isSome
-  emit pc _ := events[pc]?.getD []
-  onEdge pc c := match (edges[pc]?.getD []).find? (·.1 == c) with | some (_,e) => e | none => some []
-
-/-- Every path through the function gives one of the words, and every word belongs to a path. -/
-def Item.check (i : Item) : Except String Unit := do
-  for f in [i.round,i.upto].filterMap id do
-    if (i.find f).isNone then throw s!"{i.called}: no call of {f}"
-  let i := { i with flag := i.more.bind fun (f,n) => i.findFlag f n }
-  let events := i.program.map fun b => (b.map i.events).getD []
-  let edges := i.program.mapIdx fun pc b => (b.map fun b => b.exit.edges.map fun (c,_) => (c,i.edge pc c)).getD []
-  let some actual := traces i.program (i.view events edges) 20000 | throw s!"{i.called}: the paths have no end"
-  unless Observe.same actual i.words do
-    throw (s!"{i.called}\n" ++ String.join ((actual.filter (!i.words.contains ·)).eraseDups.map fun w => s!"  found    {w}\n") ++
-      String.join ((i.words.filter (!actual.contains ·)).map fun w => s!"  expected {w}\n"))
-  for name in i.watch do
-    unless i.words.any (·.any (·.startsWith name)) do throw s!"{i.called}: no call of {name}"
+open CallPaths
 
 open Control_bald_gc_mark Control_bald_gc_pre Control_bald_gc_unwind
 
@@ -231,10 +19,6 @@ def made := "FilePre{edges: renumber, referenced: new#4.words, rank: slice_zeroe
   "pinned: copy_slice#2, collectable: new#5.words}"
 def finished : List String := ["finish(new#2, new#3)","group_companions(self._1, new#5.words)","renumber(finish?, new#4.words, slice_zeroed#5)",
   s!"call(self._2, \{self._1, {made}, const false})",s!"_0 := Ok\{{made}}"]
-
-def names (ps : List String) : List (String × String) := ps.zipIdx.map fun (p,i) => (s!"_{i+1}",p)
-/-- The parameters of a closure. -/
-def closure := names ["self","args"]
 
 /-- The entry point, as both starts of the marking root it: only a section that was not marked goes on the worklist. -/
 def entry (files found : String) (last : List String) : List (List String) :=
@@ -343,40 +127,10 @@ def items : List Item := [
 def aside : List String := ["new","default","len","get","dense_idx","resolved","referrers","dead_globals","recorded_dead_globals",
   "sweep_link_order","referenced_link_order","into_parents"]
 
-/-- The calls to functions of section GC that neither a view nor `aside` names. -/
-def unseen : List String := (items.flatMap fun i =>
-  let watched := (items.filter (·.program == i.program)).flatMap (·.watch)
-  (blocks i.program).flatMap fun (_,b) => b.ops.filterMap fun
-    | .call _ v =>
-      let name := callName v
-      if ((parse v).1.headD "").startsWith "bald_gc" && !aside.contains name && !watched.any ((name ++ "(").startsWith ·) then
-        some name else none
-    | _ => none).eraseDups
-
 /-- Tests whose outcomes are exchanged, to see that the check then fails. -/
 def faults : List (String × String) := [("prepare_gc","policy.0"),("gc_early","mark_root"),("gc_finish, the marking","inputs.lld"),
   ("collect_resolved","mark_root")]
 
-def Item.swapped (i : Item) (what : String) : IO Item := do
-  let mut program := i.program
-  for (pc,b) in blocks i.program do
-    if let ⟨_,.switch (.value t) _ _⟩ := b then
-      if shorten (origin i.program i.params true 14 t) == what then program ← Observe.swapped program pc
-  return { i with program }
-
 end GcCalls
 
-open GcCalls in
-def main : IO Unit := do
-  unless unseen.isEmpty do throw (IO.userError s!"calls that no view shows: {unseen}")
-  let mut paths := 0
-  let mut wrong : List String := []
-  for i in items do
-    match i.check with
-    | .ok _ => paths := paths + i.words.length
-    | .error e => wrong := wrong ++ [e]
-  unless wrong.isEmpty do throw (IO.userError ("\n".intercalate wrong))
-  for (called,what) in faults do
-    let some i := items.find? (·.called == called) | throw (IO.userError s!"no function {called}")
-    if let .ok _ := (← i.swapped what).check then throw (IO.userError s!"{called}: exchanging the outcomes of {what} was not seen")
-  IO.println s!"the drivers of section GC: {items.length} views with {paths} paths"
+def main : IO Unit := CallPaths.run "the drivers of section GC" GcCalls.items GcCalls.faults ["bald_gc"] GcCalls.aside

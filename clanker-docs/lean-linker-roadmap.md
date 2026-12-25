@@ -2378,7 +2378,7 @@ use these proofs.
 - List what each control proof protects, how often it broke, and which newer theorem covers it.
 - Delete it if a newer theorem or check covers it, that is, if that also rejects the faults that the old proof rejects.
 - Otherwise prove what the function does, if it translates now. If it does not, check its calls by name, as
-  [for the driver](aeneas.md#the-elf-driver) and [section GC](aeneas.md#the-calls-of-section-gc).
+  [for the driver](aeneas.md#the-elf-driver) and [section GC](aeneas.md#calls-found-by-name).
 - Give up no check without a replacement before Kevin Heavey has agreed.
 - Count how often changes that keep the behavior break the entries of the catalogs, and why. Write down the habits that prevent it.
 

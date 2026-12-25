@@ -115,8 +115,8 @@ control_check() {
     local jobs=${LEAN_NUM_THREADS:-3}
     # Link{Adoption,Comdat,Prefilter}Mir were already compiled by
     # movement and selection in the main wave.
-    cp "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped}Mir.lean .
-    printf '%s\n' Link{Dispatch,Transaction,Partial,Rollback,Mapped}Mir.lean |
+    cp "$v"/Link{Transaction,Partial,Rollback,Mapped}Mir.lean .
+    printf '%s\n' Link{Transaction,Partial,Rollback,Mapped}Mir.lean |
         xargs -P "$jobs" -n 1 bash -ec 'compile "$1"' _
     cp "$v"/Dyn{RestartSource,ShardMir,ImportsMir,LayoutMir,EmitMir,FlowMir,HeadersRust,ScratchMir}.lean .
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
@@ -129,7 +129,7 @@ control_check() {
     run_wave header_layout scan_locations control_restart_gates lto_resolution control_shard_guards
     # These checks only read the compiled modules. Keep each Lean process
     # independent so a failed proof or mutation test fails the whole batch.
-    printf '%s\n' Dispatch Transaction Publication Movement Selection Retention Planner \
+    printf '%s\n' Transaction Publication Movement Selection Retention Planner \
         Tables Imports Layout Emit Tls GotFlow FlowSlots Flow Placement \
         Records Wire WireSwap MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
@@ -166,24 +166,31 @@ driver_routes() (
     "$lean" -DwarningAsError=true --run DriverPaths.lean
 )
 
-# The calls that section GC makes to its proved parts.
-gc_calls() (
-    mkdir "$out/gc-calls"
-    cd "$out/gc-calls"
+# calls_by_name NAME PROGRAM [MODEL...]: what the functions of NAME.manifest call, and in which order.
+# The sites are found by name, so these programs have no digests either.
+calls_by_name() (
+    local name=$1 program=$2 crate
+    shift 2
+    mkdir "$out/$name-calls"
+    cd "$out/$name-calls"
     export LEAN_PATH="$PWD:$out:$libs"
-    local manifest="$src/control/gc.manifest" crate
-    local -a packages=() args=() modules=(Observe)
+    local manifest="$src/control/$name.manifest"
+    local -a packages=() args=() modules=("$@" Observe CallPaths)
     mapfile -t packages < <(awk 'NF && !/^#/ { print "bald-" $1 }' "$manifest" | LC_ALL=C sort -u)
     for crate in "${packages[@]}"; do args+=(-p "$crate"); done
     frontend --ullbc --dest "$PWD" -- --locked --no-default-features --lib "${args[@]}"
     printf '%s\n' "${packages[@]}" |
         xargs -P "$jobs" -n 1 bash -ec 'control_program "$@"' _ "$aeneas" "$manifest"
-    cp "$src"/control/{Observe,GcCalls}.lean .
+    cp "$src"/control/{Observe,CallPaths,"$program"}.lean .
+    for crate in "$@"; do cp "$v/$crate.lean" .; done
     for crate in "${packages[@]}"; do modules+=("Control_${crate//-/_}"); done
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
         --flag=-DwarningAsError=true "${modules[@]}"
-    "$lean" -DwarningAsError=true --run GcCalls.lean
+    "$lean" -DwarningAsError=true --run "$program.lean"
 )
+
+gc_calls() { calls_by_name gc GcCalls; }
+dispatch_calls() { calls_by_name dispatch DispatchCalls LinkDispatchMir; }
 
 translate() {
     local file=$1 package=$2
@@ -1881,7 +1888,7 @@ fi
 # The reference suite supplies its own placement, archive and COMDAT prerequisites.
 proofs=(wire_and_backend plt_arch requirements placement merge_sections
     archive_selection spans_proofs tls_layout provider_order
-    retention selection movement script_parser driver_routes gc_calls)
+    retention selection movement script_parser driver_routes gc_calls dispatch_calls)
 if [[ ${2-} == --control ]]; then
     run_wave "${proofs[@]}"
 else

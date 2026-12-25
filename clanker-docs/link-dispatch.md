@@ -8,23 +8,19 @@ including a pool chosen after an earlier check declined.
 
 ## Production control flow
 
-[The Lean replay](../verification/aeneas/control/Dispatch.lean)
-reads Aeneas programs for `bald-fast-relink`, `bald-elf-relink` and
-`bald-elf-driver`. It checks the closures used for publication, completion and pool
-handoffs.
-[Digests](../verification/aeneas/control/control.sha256) cover each
-complete emitted program, including operand labels on normal paths.
+[DispatchCalls](../verification/aeneas/control/DispatchCalls.lean) reads the
+control flow of `bald-fast-relink`, `bald-elf-relink` and `bald-elf-driver`
+after translation by Aeneas. It finds each call [by its name](aeneas.md#calls-found-by-name),
+shows what it is given, and lists all paths of each function. It also checks
+the closures that publish, complete and hand over to a pool. No block or local numbers appear, so there is no digest.
 
-[The fork's control-flow library](aeneas.md) walks ordinary control-flow edges from each entry, records
-calls, relevant switch arms and assignments to the return value, and
-keeps the event lists that reach `return`. It merges visits only at the
-same block with the same event list. For example, additional iterations
-of the warning replay loop cannot add a publication. Two correlations
-are explicit. The patch result's `is_err` and discriminant refer to the
-same value, and both pool checks inspect the same `FastRelinkCheck`.
-Other unrecorded branch conditions may vary independently. The resulting
-[trace lists](../verification/LinkDispatchMir.lean) can therefore include
-infeasible paths. No reachability claim follows from membership alone.
+Two correlations are explicit. The patch result's `is_err` and discriminant
+refer to the same value, and both pool checks inspect the same
+`FastRelinkCheck`. Other branch conditions may vary independently. The
+[trace lists](../verification/LinkDispatchMir.lean) of the model can therefore
+include infeasible paths. No reachability claim follows from membership alone.
+`DispatchCalls` compares its paths with these lists in both directions. It
+leaves out the errors that `?` returns.
 
 Lean checks all projected outcomes. `covered` ensures the service cases
 cover every completion trace. `mode_exact`, `map_exact` and `complete_exact`
@@ -57,7 +53,7 @@ calling that closure. Both paths run it once. The driver validates the
 deferred streams only on a scope error. A validation error replaces
 the scope error. Otherwise the scope result is returned unchanged.
 
-Both MIR readers check the collection gate, one iteration over input
+Both readers check the collection gate, one iteration over input
 files, allocation, dispatch, the scope, the worker and the inner decode
 call separately. These checks rely on the iterator and pool contracts.
 They leave the order of worker execution relative to layout unconstrained
