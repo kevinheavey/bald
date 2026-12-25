@@ -642,6 +642,7 @@ check_static_images() (
     python3 verification/link_thin_history.py "$out/LinkReferenceMain" --linker "$linker"
     python3 verification/link_demand.py --linker "$linker"
     python3 verification/changed_names.py --linker "$linker"
+    python3 verification/changed_copies.py --linker "$linker"
     python3 verification/link_rollback.py
     python3 verification/link_prefilter.py
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean | python3 verification/link_resolve_cases.py --linker "$linker"

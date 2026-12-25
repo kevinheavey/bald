@@ -4169,6 +4169,7 @@ dependencies = [
  "bald-elf-replace-population",
  "bald-elf-replace-refused",
  "bald-elf-replace-relay",
+ "bald-elf-replace-revived",
  "bald-elf-replace-spaced",
  "bald-elf-replace-state",
  "bald-elf-replace-template",
@@ -4397,6 +4398,10 @@ dependencies = [
  "bald-elf-replace-state-words",
  "bald-elf-types",
 ]
+
+[[package]]
+name = "bald-elf-replace-first-copy"
+version = "1.0.0"
 
 [[package]]
 name = "bald-elf-replace-folds"
@@ -5206,6 +5211,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-revived"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace",
+ "bald-elf-replace-drops",
+ "bald-elf-replace-image",
+ "bald-elf-replace-input-order",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-object",
+ "bald-elf-replace-old",
+ "bald-elf-replace-same-copies",
+ "bald-input-name",
+ "bald-input-types",
+ "bald-par",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-elf-replace-riscv"
 version = "11.0.0"
 dependencies = [
@@ -5540,6 +5564,7 @@ dependencies = [
  "bald-elf-replace-copies",
  "bald-elf-replace-drops",
  "bald-elf-replace-elf",
+ "bald-elf-replace-first-copy",
  "bald-elf-replace-image",
  "bald-elf-replace-input-order",
  "bald-elf-replace-inputs",
