@@ -256,6 +256,21 @@ def damages(data, program):
                 change("a local name that the file asks for", "B", at+4, data[at+4] & 15)
                 change("a missing name with a value", "<Q", at+8, 0x1000)
                 break
+        # glibc passes over such rows, so that the library uses its own variable.
+        row = next((r for r in rows if r[2] == 5), None)
+        if row:
+            at = near(tags[6][1])+24*row[3]
+            for name, i, new in (("local", 4, data[at+4] & 15), ("unknown binding of a", 4, data[at+4] & 15 | 0x50), ("hidden", 5, 2), ("unknown kind of a", 4, data[at+4] & 0xf0 | 9)):
+                change(f"{name} copied variable", "B", at+i, new)
+            if 0x6ffffff0 in tags:
+                at = near(tags[0x6ffffff0][1])+2*row[3]
+                change("hidden version of a copied variable", "<H", at, u("<H", data, at)[0] | 0x8000)
+        # The same for the address of a library's function that the program compares.
+        for at in range(near(tags[6][1])+24, near(tags[6][1])+24*(1+max((r[3] for r in rows), default=0)), 24):
+            if u("<H", data, at+6)[0] == 0 and u("<Q", data, at+8)[0]:
+                change("unknown binding of a function's address", "B", at+4, data[at+4] & 15 | 0x50)
+                change("hidden address of a function", "B", at+5, 2)
+                break
         # A kind that glibc refuses, a name outside of the table, and none where one is needed.
         row = next((r for r in rows if r[2] == 6), None)
         if row and row[3]:
