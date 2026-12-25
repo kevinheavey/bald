@@ -195,7 +195,7 @@ bald-previous-output = { path = "crates/bald-previous-output", version = "2.0.0"
 bald-wasm-cache-policy = { path = "crates/bald-wasm-cache-policy", version = "1.0.0" }
 bald-zeroed = { path = "crates/bald-zeroed", version = "1.0.0" }
 bald-pe-placements = { path = "crates/bald-pe-placements", version = "2.0.0" }
-bald-pe-archive-names = { path = "crates/bald-pe-archive-names", version = "5.0.0" }
+bald-pe-archive-names = { path = "crates/bald-pe-archive-names", version = "5.1.0" }
 bald-coff-index = { path = "crates/bald-coff-index", version = "5.0.0" }
 bald-coff-directive-sources = { path = "crates/bald-coff-directive-sources", version = "1.0.0" }
 bald-coff-distinct-directives = { path = "crates/bald-coff-distinct-directives", version = "2.0.0" }
@@ -1209,7 +1209,7 @@ bald-pe-extract-member = { path = "crates/bald-pe-extract-member", version = "2.
 bald-pe-extract-runtime = { path = "crates/bald-pe-extract-runtime", version = "4.0.0" }
 bald-pe-extract-resume = { path = "crates/bald-pe-extract-resume", version = "28.0.0" }
 bald-pe-extract-traverse = { path = "crates/bald-pe-extract-traverse", version = "2.0.0" }
-bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "40.0.0" }
+bald-pe-extract-types = { path = "crates/bald-pe-extract-types", version = "40.1.0" }
 bald-pe-extract-weak = { path = "crates/bald-pe-extract-weak", version = "23.0.0" }
 bald-pe-library-index = { path = "crates/bald-pe-library-index", version = "29.0.0" }
 bald-pe-frontend = { path = "crates/bald-pe-frontend", version = "1.0.0" }
