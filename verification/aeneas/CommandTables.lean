@@ -78,7 +78,8 @@ def hints : List (String × Hint) :=
    ("--no-warn-shared-textrel",.WarnTextRelocations false false),("--warn-backrefs",.WarnBackwardReferences true),
    ("--no-warn-backrefs",.WarnBackwardReferences false),("--no-demangle",.MangledNames),
    ("--traditional-format",.TraditionalFormat),("--warn-section-align",.WarnSectionAlign),
-   ("--verbose-bp-section-orderer",.VerboseOrder),("--no-bp-compression-sort-startup-functions",.PlainStartup)]
+   ("--verbose-bp-section-orderer",.VerboseOrder),("--no-bp-compression-sort-startup-functions",.PlainStartup),
+   ("--no-threads",.OneThread),("--no-color-diagnostics",.PlainMessages),("--force-exe-suffix",.ExeSuffix)]
 
 set_option maxHeartbeats 1000000 in
 set_option maxRecDepth 4000 in
@@ -90,7 +91,8 @@ theorem parse_hint (a : Str) : Hint.parse a = ok (pick hints a) := by
 /-- The options of `Request::parse` that ask for something. -/
 def demands : List (String × Request) :=
   [("-w",.Quiet),("--no-warnings",.Quiet),("--fatal-warnings",.FatalWarnings true),("--no-fatal-warnings",.FatalWarnings false),
-   ("--dynamic-list-data",.ListData),("--dynamic-list-cpp-new",.ListCppNew),("--dynamic-list-cpp-typeinfo",.ListCppTypeinfo)]
+   ("--dynamic-list-data",.ListData),("--dynamic-list-cpp-new",.ListCppNew),("--dynamic-list-cpp-typeinfo",.ListCppTypeinfo),
+   ("--gc-keep-exported",.KeepExported),("--no-nmagic",.WholePages true),("--no-omagic",.WholePages false)]
 
 /-- The options of `Request::parse`. -/
 def requests : List (String × Request) := demands ++ hints.map fun r => (r.1,.Hint r.2)
@@ -187,7 +189,7 @@ def firstSingles : List String :=
    "check-sections","check-uleb128","ctf-variables","ctors-in-init-array","debug-names","detach",
    "disable-linker-version","disable-multiple-abs-defs","disable-new-dtags","discard-none","dynamic-list-cpp-new",
    "dynamic-list-cpp-typeinfo","dynamic-list-data","eh-frame-hdr","emit-relocs","enable-new-dtags","end-group",
-   "end-lib","error-unresolved-symbols","fat-lto-objects","fatal-warnings","fork","fortran-common","gc-sections",
+   "end-lib","error-unresolved-symbols","fat-lto-objects","fatal-warnings","force-exe-suffix","fork","fortran-common","gc-keep-exported","gc-sections",
    "gdb-index","gnu-unique","ignore-data-address-equality","ignore-function-address-equality","keep-files-mapped",
    "keep-memory","mmap-output-file"]
 

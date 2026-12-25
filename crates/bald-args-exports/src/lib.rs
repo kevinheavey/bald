@@ -57,6 +57,10 @@ pub struct Reports {
     /// Options that Bald only mentions.
     pub traditional_format: bool,
     pub section_align: bool,
+    /// `--no-threads`, `--no-color-diagnostics` and `--force-exe-suffix`.
+    pub one_thread: bool,
+    pub plain_messages: bool,
+    pub exe_suffix: bool,
 }
 
 /// Add names that are not in a file to the list, as GNU ld reads them.

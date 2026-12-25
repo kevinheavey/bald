@@ -283,6 +283,8 @@ NamedSet	args	args-tables:src/named.rs	dynamic.args.depaudit.push(name.into())	d
 TargetSet	args	args-tables:src/machine.rs	optimization.args.emulation = Some(arch);	let _ = arch;	some (3, true, 1)	some (3, false, 1)	CommandNamed	set_machine
 ModeLeft	args	args-output-mode:src/lib.rs	(_, OutputKind::Pie) => Self::Pie { was_shared },	(_, OutputKind::Pie) => Self::Pie { was_shared: false },	some (2, false, true)	some (2, false, false)	CommandOptions	took_mode
 WeakSwitch	args	args-z-switches:src/lib.rs	dynamic_undefined_weak = Some(on)	dynamic_undefined_weak = Some(!on)	some (2, false, some false)	some (2, false, some true)	CommandKeywords	set_keyword
+KeepSet	args	args-tables:src/request.rs	link.args.gc_keep_exported = true	link.args.gc_keep_exported = false	some (1, false, true)	some (1, false, false)	CommandRequests	set_request
+PagesRow	args	args-tables:src/request.rs	"--no-omagic" => Self::WholePages { nmagic: false }	"--no-omagic" => Self::KeepExported	some (2, false, true)	some (2, false, false)	CommandTables	parse_request
 KeywordUndefined	args	args-tables:src/keyword.rs	z.unresolved.set_undefs()	z.unresolved.set_defs()	some (2, false, true)	some (2, false, false)	CommandKeywords	set_keyword
 LoaderMark	args	args-z-loader:src/lib.rs	"nodump" => flags.dt_flags_1 |= DF_1_NODUMP	"nodump" => flags.dt_flags_1 |= DF_1_NODUMP | 1	some (2, false, 4096)	some (2, false, 4097)	CommandKeywords	flag_eq
 ChoiceRow	args	args-tables:src/choice.rs	"md5" => Some(BuildIdHash::Md5)	"md5" => Some(BuildIdHash::Sha1)	some (1, false, true)	some (1, false, false)	CommandTables	parse_choice
