@@ -2386,6 +2386,8 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
   have the stub as their address, or none has, whichever files use them. LLD mode joins the slots of such names in a step of its own (`share_places`), which isn't proved yet.
 - The flags of a global say what its definition is. A 64-bit address gets a record of the loader exactly if the loader chooses the definition or the
   address moves.
+- A word with a 64-bit address loses its place in the list for the loader only if its section loads nothing, its
+  target isn't in the output, or the target is a thread-local variable of the link itself.
 - Names of one address in a library share one copy, which is large enough for all of them and gets one record.
 - `.got` and the sections for the PLT and for IFUNCs have the size of their tables, and making them changes no other section.
 - The room of each copy lies in its section, aligned and behind what was there, and no two rooms overlap.
@@ -2395,15 +2397,18 @@ IFUNCs, about rooms and records of copies and the records of thread-local words 
 ([ImportWitness](../verification/aeneas/ImportWitness.lean), [AnswersWitness](../verification/aeneas/AnswersWitness.lean)), the flags of a global ([FlagWitness](../verification/aeneas/FlagWitness.lean)), the
 words that the loader fills ([FilledWitness](../verification/aeneas/FilledWitness.lean)) and the names of an IFUNC
 ([OriginWitness](../verification/aeneas/OriginWitness.lean)), and what a file adds to the GOT if it loads the address of an IFUNC
-([MergeWitness](../verification/aeneas/MergeWitness.lean)). Two files that load the same addresses share their words ([GotLinkWitness](../verification/aeneas/GotLinkWitness.lean)). For the table of all files, two objects use an IFUNC under two names, and the code of one computes its address
+([MergeWitness](../verification/aeneas/MergeWitness.lean)). Two files that load the same addresses share their words ([GotLinkWitness](../verification/aeneas/GotLinkWitness.lean)). Of five words of one file, each step
+leaves out those that it should ([SiteWitness](../verification/aeneas/SiteWitness.lean)). For the table of all files, two objects use an IFUNC under two names, and the code of one computes its address
 ([SharesWitness](../verification/aeneas/SharesWitness.lean)).
 
 **Assumed**
 - `collect` calls the functions above. For IFUNCs and the GOT, its steps are functions of their own (`stubs::gather`, `stubs::share_marked` and `got::merge_files`), with theorems about
-  all files of a link. Not translated yet: what drops sites of absolute addresses, and `merge_all_global_addresses`, which fills the GOT of very large links in parallel.
+  all files of a link. Not translated yet: `merge_all_global_addresses`,
+  which fills the GOT of very large links in parallel.
 - Stream 86's `file_noted` says that the notes of a file hold all that its relocations ask for. It is about another translation of `Demands` than `finished`, which says what the result
   of the scan keeps. That both hold the same lists is assumed until stream 75 joins the two.
-- `classify` runs in parallel as rayon does in [ParModel](../verification/aeneas/ParModel.lean).
+- The reader of a file notes whether it has a thread-local symbol (`features` in `skipped`).
+- `classify` and `tls_globals` run in parallel as rayon does in [ParModel](../verification/aeneas/ParModel.lean).
 - `Room`: the GOT is smaller than 2^64 bytes and has fewer than 2^32 - 1 words. A file's lists take at most half of the address space.
 - The flags of the globals cover all of them (`flagged` in `link_merged`). `canonicalize` clears the flag of an IFUNC whose stub is its address, and a copy or
   PLT entry sets the flag for a moving address (`Settled` in `LoaderWords`).
