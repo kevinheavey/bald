@@ -140,6 +140,7 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [129](#stream-129-the-limits-of-the-reference) | Remove the limits of the reference, so that the claim covers more links | Now |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
 | [121](#stream-121-shared-libraries-as-inputs) | Prove that Bald reads shared libraries as the claim says | Now |
+| [122](#stream-122-selection) | Prove that Bald chooses the files, definitions, exports and sections that the claim asks for | Now |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Now |
 | [124](#proposed-streams) | Prove Bald's dynamic tables | Approved. It starts when 120 has pushed its statement |
 
@@ -1895,7 +1896,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 
 ### Proposed streams
 
-120, 121, 123, 125 and 129 have started. 124 is approved and starts when 120 has pushed the statement of its stage. The others
+120, 121, 122, 123, 125 and 129 have started. 124 is approved and starts when 120 has pushed the statement of its stage. The others
 need a new session, which Kevin Heavey has to approve. "After" says what has to be there first.
 
 | Stream | Claim | Start with | After |
@@ -2028,6 +2029,39 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 1. The rest of the table of IFUNCs (`resolver_place`, `canonicalize`, `mark_words`, `unify_origins`), and the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
 2. The sizes of the sections, the places of copies, and which words the loader fills (`base_relative_site`, `symbolic_word_gidx`, `irelative_site`).
 3. `Slots.Claim` of stream 120, from these and the lemmas of stream 86.
+
+## Stream 122: selection
+
+Prove [`Chosen.Claim`](claim-stages.md#selection) for every kind of x86-64 output: Bald loads the same objects and libraries as the Lean linker, chooses the same
+definitions, versions, visibility and exports, and the sections that it keeps are closed under references. Streams 80 to 82 have the archives, the names
+that objects define, and the marking of sections.
+
+**Proved** about the Lean linker: a name that neither a script nor an object defines comes from the first loaded library that has it, and there from the first symbol that
+answers to it (`Request.Chooses.provider` in [SystemLinkProviderProofs](../verification/SystemLinkProviderProofs.lean)).
+
+**What Aeneas says** about Bald's functions for libraries, versions and exports, on 2026-12-25 with the pin 6cd9c977. Lean has not checked these translations yet.
+
+| Condition | Translate | Rejected |
+| --- | --- | --- |
+| Definitions in libraries | `bind` in `bald-resolve-bind-undefined` (with proofs for static links), `FirstDefinitions::get`, `first_definition` | `FirstDefinitions::new`, which builds an index for very large links |
+| Libraries kept with `--as-needed` | `apply_regular_event`, `regular_demand`, `selected_metadata`, `required` in `bald-dso-group-rescan` | `select_needed`, `walk_occurrences`, `collect_initial_demands`, `mark_available_dsos`, `loader_scope` |
+| Versions | `classify_versioned` and `indexed` in `bald-version-script` if the pattern matcher stays opaque, both functions of `bald-version-script-scope` | `classify_with`, the parser's `node`, `split_symver`, `fold_versions` |
+| Exports | `scan_exports`, `exported_spelling` | `scan_prepare`, `lookup_export`, `preemptible_export_general`, and `export_candidate_names`, which needs `Definitions::keys`. The next pin translates that |
+
+`FirstDefinitions::new`, `select_needed` and `fold_versions` were tried without the types of other crates, so part of their errors may come from that. The same holds for
+`simple` in `bald-resolve-dso-commons`, about tentative storage that meets a library's definition. The rest of that crate has not been tried.
+
+**Where the claim is false today.** A library in the link defines a name that the linker can make itself. Bald does what GNU ld does. Proofs leave these links out until the changes land:
+- `end`, `edata`, `etext`, `_etext`, `__etext` and `__executable_start` are exported, which `incidental` does not allow. Stream 120 changes it.
+- `__start_x`, `__stop_x`, `__tdata_start`, the bounds of the constructor arrays, `__rela_iplt_start` and `__GNU_EH_FRAME_HDR`: the Lean linker differs in some kinds of output. Stream 129 has them.
+- SHF_LINK_ORDER sections whose owner lost its COMDAT group. Stream 129 has them, too.
+
+**Next**
+1. `bind` for every kind of output: an ordinary name with default visibility gets the definition that the libraries offer.
+2. `FirstDefinitions::get` gives the first library that has the name, from stream 121's `definition_ok`. With the theorem above, both linkers then take the same one.
+3. The visibility of a name after the walk over the objects.
+4. Version scripts: `classify_versioned`, then `classify_with`.
+5. Exports, then `--as-needed`.
 
 ## Stream 119: a short description of a correct program
 

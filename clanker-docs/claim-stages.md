@@ -172,6 +172,7 @@ storage that meets one, versions, visibility and exports.
 `--print-gc-sections`, and the definition of a name from its address in the symbol table and the section that `-Map` has there. `--cref` is no help, because it ranks the definitions again
 instead of asking the resolver. On 2026-12-24, 386 links of Bald fitted: C and C++ programs in every kind of output, also with `libc.a`, and random links. They use 37,399 names. For 1,571 of
 them the file does not show the definition, mostly because nothing defines them. For these the test takes the Lean linker's choice, so it says nothing about them. It noticed each of 5,408 changes of one definition, export, file or section.
+Since 2026-12-25 the test also finds the library of a name without a version: the first needed one that has it. Before that it could not notice a wrong one.
 The reports name a section only by its name, so if a file has several of the same name and not all are gone, the test counts them as kept.
 
 ## Layout

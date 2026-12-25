@@ -53,8 +53,8 @@ def tables(data):
     if dynamic := kind(6):
         for i in range(dynamic[5]//16):
             tag, value = struct.unpack_from("<QQ", data, dynamic[4]+16*i)
-            if tag == 1:
-                out.append(("library", text(rows[dynamic[6]][4]+value)))
+            if tag in (1, 14):
+                out.append(("library" if tag == 1 else "soname", text(rows[dynamic[6]][4]+value)))
     versions = {}
     if needs := kind(0x6ffffffe):
         at = needs[4]
@@ -86,6 +86,21 @@ def tables(data):
     return out
 
 
+def providers(paths, wanted):
+    """The first library with each of these names, for symbols without a version. A symbol that only its version finds does not count."""
+    found = {}
+    for path in paths:
+        data = path.read_bytes()
+        if data[:4] != b"\x7fELF" or data[16] != 3:
+            continue
+        rows = tables(data)
+        own = next((row[1] for row in rows if row[0] == "soname"), path.name)
+        for row in rows:
+            if row[0] == "export" and row[1] in wanted and not row[3]:
+                found.setdefault(row[1], (own, row[2]))
+    return found
+
+
 def report(bald, folder, args):
     """What Bald chooses for a command, as lines for the checker, or none if it refuses."""
     p = subprocess.run([bald, "--flavor", "ld.bfd", *args, "--trace", "--trace", "--print-gc-sections", "-Map=map", "-o", "bald"],
@@ -98,7 +113,13 @@ def report(bald, folder, args):
     text = (folder/"map").read_text()
     for name, at, file in re.findall(r"^ (\S+)\s+0x([0-9a-f]+)\s+0x[0-9a-f]+ (\S.*)$", text[text.index("Linker script and memory map"):], re.M):
         out.append(("part", file, name, int(at, 16)))
-    return out+tables((folder/"bald").read_bytes())
+    rows = [row for row in tables((folder/"bald").read_bytes()) if row[0] != "soname"]
+    # The file does not say which library has a name without a version. The loader takes the first one that it needs.
+    needed = [row[1] for row in rows if row[0] == "library"]
+    open_ = {row[1] for row in rows if row[0] == "asks" and not row[2]}
+    paths = [folder/line for line in p.stdout.splitlines() if not re.fullmatch(removed, line) and (folder/line).is_file()]
+    known = {name: at for name, at in providers(paths, open_).items() if at[0] in needed and not at[1]}
+    return out+[("asks", row[1], *known[row[1]]) if row[0] == "asks" and row[1] in known and not row[2] else row for row in rows]
 
 
 def judge(job):
