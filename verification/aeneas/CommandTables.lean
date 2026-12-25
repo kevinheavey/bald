@@ -175,7 +175,7 @@ theorem parse_target (a : Str) : bald_args_tables.machine.target a = ok (pick ta
 def features : List (String × Feature) :=
   [("ibt",.Landing),("ibtplt",.LandingPlt),("shstk",.ShadowStack),("separate-loadable-segments",.Separate .Loadable),
    ("separate-code",.Separate .Code),("noseparate-code",.Separate .Off),("report-relative-reloc",.ReportRelative),
-   ("nomark-plt",.PlainPlt),("norewrite-endbr",.KeepEndbr),("nounique-symbol",.RepeatedLocals),
+   ("nomark-plt",.PlainPlt),("retpolineplt",.Retpoline),("norewrite-endbr",.KeepEndbr),("nounique-symbol",.RepeatedLocals),
    ("nomemory-seal",.Unsealed),("noextern-protected-data",.LocalProtected),("start-stop-visibility=hidden",.HiddenMarkers)]
 
 theorem parse_feature (a : Str) : Feature.parse a = ok (pick features a) := by
@@ -242,7 +242,7 @@ def lastSingles : List String :=
 def valuedSingles : List String :=
   ["audit","auxiliary","compress-debug-sections","defsym","depaudit","dependency-file","dynamic-list","entry","exclude-libs",
    "filter","flto-partition","gpsize","hash-size","hash-style","icf","ignore-unresolved-symbol","image-base","keep-unique",
-   "orphan-handling","pack-dyn-relocs","require-defined","sysroot","trace-symbol","undefined",
+   "orphan-handling","pack-dyn-relocs","require-defined","sort-section","sysroot","trace-symbol","undefined",
    "unresolved-symbols","version-script","wrap"]
 
 def singles : List String := firstSingles ++ negativeSingles ++ lastSingles ++ valuedSingles
@@ -338,6 +338,7 @@ def choices : List (String × List (String × Choice)) :=
    ("--demangle",[("none",.Mangled true),("auto",.Mangled false),("gnu-v3",.Mangled false),("java",.Mangled false),("gnat",.Mangled false),
      ("dlang",.Mangled false),("rust",.Mangled false)]),
    ("--sort-common",[("descending",.Commons .Descending),("ascending",.Commons .Ascending)]),
+   ("--sort-section",[("name",.Sections .SortByName),("alignment",.Sections .SortByAlignment)]),
    -- Every text is a value of this one.
    ("--package-metadata",[])]
 
@@ -394,7 +395,7 @@ theorem parse_choice (a x : Str) : Choice.parse a x = match placing a with
     funext v
     cases v <;> simp [core.option.Try.branch]
   simp only [three,four,five,↓reduceIte,choice.folding,choice.compression,bald_args_build_id.styled,
-    bald_args_words.keyword.relative,bald_args_words.keyword.descending,bald_args_words.keyword.mangled,
+    bald_args_words.keyword.relative,bald_args_words.keyword.descending,bald_args_words.keyword.by_name,bald_args_words.keyword.mangled,
     bald_args_values.hash_style,bald_args_values.orphans,bald_args_values.unresolved,
     core.str.traits.PartialEqStr.eq,bind_ok,choices,pick,decide_eq_true_eq,toStr_str,
     ite_then,ite_pull,core.option.Try.branch,core.option.FromResidual.from_residual,Option.bind_some,Option.bind_none,apply_ite ok,ite_self,Bool.false_eq_true]

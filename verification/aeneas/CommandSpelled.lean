@@ -8,7 +8,7 @@ namespace CommandSpelled
 /-- The options of `choices` that also take the value from the next word. LLD and gold only know
 `--icf=MODE`, and the value of `--build-id` is optional. -/
 def separate : List String :=
-  ["--hash-style","--orphan-handling","--unresolved-symbols","--compress-debug-sections","--pack-dyn-relocs"]
+  ["--hash-style","--orphan-handling","--unresolved-symbols","--compress-debug-sections","--pack-dyn-relocs","--sort-section"]
 
 /-- The words that Bald reads without a value in the same word, except files. -/
 def tableWords : List String := ["-","-z","-m","-plugin","--dll"] ++ choices.map (·.1) ++ bases ++ askers ++
@@ -359,12 +359,13 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
     obtain ⟨n,read⟩ := read_choice o
     refine Eq.trans (Eq.symm ?_) (((read s _).trans (congrArg _ (funext ih))).trans (read s _).symm)
     simp only [separate,List.mem_cons,List.not_mem_nil,or_false] at a
-    obtain rfl | rfl | rfl | rfl | rfl := a
+    obtain rfl | rfl | rfl | rfl | rfl | rfl := a
     · in_long "hash-style"
     · in_long "orphan-handling"
     · in_long "unresolved-symbols"
     · in_long "compress-debug-sections"
     · in_long "pack-dyn-relocs"
+    · in_long "sort-section"
   | apart o a _ ih =>
     intro s
     obtain ⟨n,read⟩ := read_named (lookup_mem o)
@@ -489,7 +490,7 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
   | dashed row more _ ih => intro s; rw [read_double row more,ih]
 
 /-- What a word after `-z` with a number asks for. -/
-def sized (w : String) : Option Word := match cut w with
+def sized (w : String) : Option Word := if w = "start-stop-visibility=hidden" then some (.feature .HiddenMarkers) else match cut w with
   | (_,none) => none
   | (key,some x) => match numeral x with
     | .error _ => none
@@ -499,6 +500,11 @@ def sized (w : String) : Option Word := match cut w with
 
 theorem of_sized {w k} (h : sized w = some k) : Keyword w k := by
   unfold sized at h
+  split at h
+  · rename_i is
+    subst is
+    cases h
+    exact .hidden
   split at h
   · cases h
   rename_i key x e

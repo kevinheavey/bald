@@ -44,6 +44,8 @@ private def Told.line (t : Told) (word : String) (rest : List String) : Except S
   | "ignored", [x] => to {s with ignored := s.ignored ++ [CoreLink.named x]}
   | "wraps", [x] => to {s with wraps := s.wraps ++ [x]}
   | "excludes", [x] => to {s with excluded := s.excluded ++ [x]}
+  | "order", ["name"] => to {s with order := some .name}
+  | "order", ["alignment"] => to {s with order := some .alignment}
   | "hides", [x] => return {t with hidden := x :: t.hidden}
   | "versions", [x,v] => return {t with versions := (x,v) :: t.versions}
   | "script", _ => return {t with scripted := true}
