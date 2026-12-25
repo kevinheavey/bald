@@ -327,23 +327,37 @@ def settle(reference, other):
         named_there = [row for row in other["imports"] if row not in reference["imports"]]
         if numbered and dll(numbered) == dll(named_there):
             reference["imports"] = other["imports"]
+    if reference.get("system version") == [6, 2] and other.get("system version") == [6, 0]:
+        # The default of link.exe for ARM64. LLD's is that of the other machines, as is Bald's.
+        reference["system version"] = [6, 0]
+        reference["subsystem"] = [reference["subsystem"][0], 6, 0]
+    ours, theirs = reference.get("load configuration") or {}, other.get("load configuration") or {}
+    if 0 < ours.get("safe handlers", 0) < theirs.get("safe handlers", 0):
+        # The others fold more equal handlers of x86's C++ exceptions. Too few would be a fault.
+        reference["load configuration"] = {**ours, "safe handlers": theirs["safe handlers"]}
     if "debugger's publics" in reference:
         reference["debugger's publics"] = [n for n in reference["debugger's publics"]
-                                           if not re.search("IMPORT_DESCRIPTOR|NULL_THUNK_DATA|^__volatile_metadata$", n)]
+                                           if not re.search("IMPORT_DESCRIPTOR|NULL_THUNK_DATA|^__volatile_metadata$"
+                                                            "|^__(hmod__|imp_load_|sz_|tailMerge_)", n)]
+        # link.exe leaves out the C runtime's second names of a place: memcpy_$fo$, memcpy_avx_ermsb_Intel.
+        have = set(reference["debugger's publics"])
+        second = [n for n in other.get("debugger's publics") or [] if n not in have and re.search(r"_\$fo(_default)?\$$|^mem\w+_(Intel|amd)$", n)]
+        reference["debugger's publics"] = sorted([*reference["debugger's publics"], *second])
     if "debugger's backtrace" in reference:
         # Exports of an incremental image are jumps, which have no lines.
         theirs = other.get("debugger's backtrace") or {}
         reference["debugger's backtrace"] = {k: theirs.get(k, v) if v == "?" else v for k, v in reference["debugger's backtrace"].items()}
     if "debugger's functions" in reference and "debugger's functions" in other:
-        # Of equal functions folded together, overloads say, each linker keeps another source file's.
-        def parts(row):
-            start, _, line = row.rpartition(" ")
-            return start, line.split(":")[0]
+        # Of equal functions folded together, overloads say, each linker keeps the lines of another,
+        # and of the C runtime's functions that do nothing another copy.
+        def start(row):
+            return row.rpartition(" ")[0]
+        idle = re.compile(r"_guard_\w+_nop ").match
         ours, theirs = set(reference["debugger's functions"]), set(other["debugger's functions"])
-        spare = {parts(row)[0]: row for row in theirs-ours if not row.endswith("?")}
+        spare = {start(row): row for row in theirs-ours if not row.endswith("?")}
         reference["debugger's functions"] = sorted(
-            spare[parts(row)[0]] if row not in theirs and not row.endswith("?")
-            and parts(row)[1] != parts(spare.get(parts(row)[0], row))[1] else row for row in ours)
+            {row if row in theirs or row.endswith("?") else spare.get(start(row), row) for row in ours if not idle(row)}
+            | {row for row in theirs if idle(row)})
     if "resources" in reference:
         # CMake gives an incremental link an empty manifest and then links again. link.exe leaves the empty one out.
         reference["resources"] = {**{k: v for k, v in other["resources"].items() if v == "empty"}, **reference["resources"]}

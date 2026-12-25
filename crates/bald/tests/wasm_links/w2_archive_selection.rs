@@ -409,3 +409,33 @@ fn members_that_need_each_other_stay_out_with_what_needed_them() {
         assert_eq!(bald, lld, "{gc}");
     }
 }
+
+/// An object has its COMDAT groups before its symbols are processed. While
+/// it waits for the members it needs, their copies of its inline functions
+/// are discarded and define nothing, so a reference can extract the first
+/// member that offers the function. Seen in Swift's Foundation.
+#[test]
+fn discarded_comdat_copies_do_not_satisfy_references() {
+    let Some(w) = W::new() else { return };
+    let inline = "extern \"C\" __attribute__((noinline)) inline int shared(void){return 1;}";
+    for mode in [&["-fno-exceptions"][..], &["-fno-exceptions", "-flto"]] {
+        let obj = |name: &str, source: &str| w.obj_with("clang++", name, &format!("extern \"C\" {{ {source} }}"), mode);
+        let main = obj("main", "int outer(void); int run(void){return outer();}");
+        // Refers to `inner` before it defines `shared`.
+        let outer = "int inner(void); int outer(void){return inner();} int more(void){return shared();}";
+        let outer = w.obj_with("clang++", "outer", &format!("{inline} extern \"C\" {{ {outer} }}"), mode);
+        let inner = "int last(void); int inner(void){return shared()+last();}";
+        let inner = w.obj_with("clang++", "inner", &format!("{inline} extern \"C\" {{ {inner} }}"), mode);
+        let last = obj("last", "int shared(void); int last(void){return shared();}");
+        let offer = "__attribute__((export_name(\"loaded\"),used)) int loaded(void){return shared();}";
+        let offer = w.obj_with("clang++", "offer", &format!("{inline} extern \"C\" {{ {offer} }}"), mode);
+        let first = w.archive("libfirst.a", &[&offer, &last, &inner]);
+        let second = w.archive("libsecond.a", &[&outer]);
+        w.compare(
+            &[&main, &first, &second],
+            &["--export=run"],
+            "[e.run(),Object.keys(e).includes('loaded')]",
+            json!([2, true]),
+        );
+    }
+}

@@ -1573,6 +1573,81 @@ fn resource_data_is_eight_byte_aligned() {
     assert!(rvas.iter().all(|rva| rva % 8 == 0), "{dump}");
 }
 
+/// A worker process goes on after an incremental link was reported done.
+/// The build's next commands must find its outputs finished: with their last
+/// times, which build systems compare, and open to a reader that lets nobody
+/// write, as CMake's `file(INSTALL)` is.
+#[cfg(windows)]
+#[test]
+fn outputs_are_final_when_the_link_returns() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let Some(t) = fixture(&[]) else { return };
+    let main = main_object(&t);
+    // Enough names for a PDB of more than 4 MiB, which is written through a view.
+    let names: String = (0..60_000).map(|n| format!("int a_name_that_is_long_enough_to_matter_{n};\n")).collect();
+    let names = t.cc_flags("x86_64-pc-windows-msvc", "names.c", &names, &["-g", "-gcodeview"]);
+    let outputs = ["app.exe", "app.pdb"].map(|name| t.path(name));
+    for link in 0..2 {
+        let mut command = t.as_lld_link();
+        command.args(["/entry:main", "/nodefaultlib", "/debug", "/incremental"]);
+        command.path_arg("/out", &outputs[0]).path_arg("/pdb", &outputs[1]).arg(&main).arg(&names);
+        assert_ok(&command.output().unwrap());
+        let modified = || outputs.each_ref().map(|path| fs::metadata(path).unwrap().modified().unwrap());
+        let times = modified();
+        for path in &outputs {
+            fs::File::options().read(true).share_mode(1).open(path).unwrap();
+        }
+        assert!(fs::metadata(&outputs[1]).unwrap().len() >= 4 << 20);
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        assert_eq!(modified(), times, "link {link}");
+    }
+}
+
+/// link.exe still reads the older ICF,N of ICF=N: Tcl's build uses it.
+#[test]
+fn icf_takes_an_iteration_count_in_both_spellings() {
+    let Some(t) = fixture(&[]) else { return };
+    let main = main_object(&t);
+    let link = |option: &str| {
+        let mut command = t.as_lld_link();
+        command.args(["/entry:main", "/nodefaultlib", option]).path_arg("/out", &t.path("icf.exe")).arg(&main);
+        command.output().unwrap()
+    };
+    for option in ["-opt:ref,icf,3", "-opt:icf,3,ref", "/OPT:ICF=3"] {
+        assert_ok(&link(option));
+    }
+    for option in ["/opt:3", "/opt:ref,3", "/opt:icf,3,3"] {
+        let error = stderr(&link(option));
+        assert!(error.contains("/OPT:3 is not implemented"), "{option}: {error}");
+    }
+}
+
+/// link.exe expands `*` and `?` in the names of inputs itself. A relink must
+/// see a file that is new under a pattern.
+#[test]
+fn wildcards_name_inputs() {
+    let Some(t) = fixture(&[]) else { return };
+    let main = main_object(&t);
+    let part = |name: &str, text: &str| {
+        let bytes: Vec<String> = text.bytes().map(|byte| byte.to_string()).collect();
+        let source =
+            format!("__attribute__((section(\".parts\"), used)) static const char part[] = {{{}}};\n", bytes.join(","));
+        fs::rename(t.cc(&format!("{name}.c"), &source), t.path(&format!("{name}.obj"))).unwrap();
+    };
+    part("lj_b", "<b>");
+    part("LJ_a", "<a>");
+    fs::write(t.path("r.rsp"), "/entry:main /nodefaultlib /incremental /out:app.exe main.* lj_?.obj").unwrap();
+    fs::rename(main, t.path("main.obj")).unwrap();
+    fs::remove_file(t.path("main.c")).unwrap();
+    let link = || {
+        assert_ok(&t.as_lld_link().current_dir(t.dir.path()).arg("@r.rsp").output().unwrap());
+        fs::read(t.path("app.exe")).unwrap()
+    };
+    assert!(contains_bytes(&link(), b"<a><b>"));
+    part("lj_c", "<c>");
+    assert!(contains_bytes(&link(), b"<a><b><c>"));
+}
+
 /// Resources and an embedded manifest need no temporary directory, which
 /// can be missing, or refused as on a busy Windows machine.
 #[test]

@@ -388,6 +388,47 @@ fn a_name_that_only_a_dropped_copy_uses_is_no_import() {
     refused_after("ld.lld", &["main.o", "value.o", "other.o"], &versions, "undefined symbol: gone", dir);
 }
 
+/// An object can name what a library defines and not use it, as every one with <iostream> does. Its edits stay patches
+/// while the library defines the name, and the program still runs.
+#[test]
+fn an_import_that_an_object_names_and_never_uses_stays_with_the_edit() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.lld");
+    let library = |name: &str| {
+        std::fs::write(dir.join("shared.c"), format!("int {name}(void) {{ return 2; }}\nint more = 1;\n")).unwrap();
+        assert!(gcc(dir, &["-shared", "-fPIC", "shared.c", "-o", "libshared.so"]).status.success());
+    };
+    library("offered");
+    compile(dir, "main.c", MAIN);
+    compile(dir, "other.c", "int other(void) { return 1; }\n");
+    let link = |more: &[&str], out: &str| {
+        let bin = format!("-B{}", dir.display());
+        let inputs = ["main.o", "value.o", "other.o", "./libshared.so", "-o", out];
+        gcc(dir, &[&["-pie", &bin, "-fuse-ld=lld"], more, &inputs].concat())
+    };
+    let value = |calls: usize| {
+        let calls = "count++; ".repeat(calls);
+        format!("__asm__(\".globl offered\");\nstatic volatile int count;\nint value(void) {{ {calls}return 4; }}\n")
+    };
+    for calls in [1, 9, 40] {
+        compile(dir, "value.c", &value(calls));
+        let output = link(&["-Wl,--incremental,--stats"], "out");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{calls}\n{stderr}");
+        assert_eq!(stderr.contains("incremental re-place: 1 objects"), calls > 1, "{calls}\n{stderr}");
+        let run = Command::new(dir.join("out")).current_dir(dir).output().unwrap();
+        assert_eq!(run.stdout, b"5\n", "{calls}");
+    }
+    // Once the library does not, only a full link can tell what becomes of the name.
+    library("renamed");
+    compile(dir, "value.c", &value(80));
+    let output = link(&["-Wl,--incremental,--stats"], "out");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success() && !stderr.contains("incremental re-place: "), "{stderr}");
+}
+
 /// GNU ld takes a library given under `--as-needed` only if an object ahead of it asks for one of its names. An object
 /// behind the library still does after the edit, which does not count.
 #[test]

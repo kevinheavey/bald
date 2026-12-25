@@ -1,7 +1,8 @@
 """How long after a link its outputs cannot be read by one who lets nobody write.
 
 CMake's file(INSTALL) opens them so, right after the link. Bald's worker process
-goes on after the link is reported done, to write its relink state."""
+goes on after the link is reported done, to write its relink state. Nor may it
+move their times then, which build systems compare."""
 import ctypes
 import os
 import subprocess
@@ -81,7 +82,7 @@ def main():
                   f"times that changed afterwards: {changed}")
             for row in [*done.stdout.decode(errors="replace").splitlines()[:5], *rows]:
                 print(f"    {row}")
-            failed += name == "bald" and any("nobody writes" in row for row in rows)
+            failed += name == "bald" and bool(rows or changed)
     return failed
 
 

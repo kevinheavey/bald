@@ -118,11 +118,12 @@ fn visit(path: &Path, read: &mut usize, depth: usize, question: Question) -> Con
 
 /// The C runtime's and compiler's startup and teardown objects, which a
 /// compiler driver adds to every link: glibc's, musl's, MinGW's (including
-/// its `-municode` and profiling variants) and GCC's,
+/// its `-municode` and profiling variants), GCC's, wasi-libc's and Emscripten's
+/// (the SDKs ship theirs with debug information),
 /// and compiler-rt's `clang_rt.crtbegin` and `clang_rt.crtend` (with or
 /// without an architecture suffix).
 pub fn startup_object(path: &Path) -> bool {
-    const NAMES: [&str; 24] = [
+    const NAMES: [&str; 29] = [
         "crt0",
         "crt1",
         "crt2",
@@ -148,6 +149,11 @@ pub fn startup_object(path: &Path) -> bool {
         "crtprec80",
         "dllcrt1",
         "dllcrt2",
+        "crt1-command",
+        "crt1-reactor",
+        "crt1_proxy_main",
+        "crt1_reactor",
+        "crtbegin-mt",
     ];
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         return false;

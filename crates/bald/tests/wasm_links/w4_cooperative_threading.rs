@@ -240,6 +240,34 @@ console.log(JSON.stringify(r))"#;
     assert_eq!(results[0][5], json!(["__wasm_set_tls_base", "__wasm_get_tls_base"]));
 }
 
+/// A shared library's own `__wasm_init_tls` is what its address means, in
+/// data (as in wasi-libc's `__wasm_library_tls_info`) and code. Nothing need
+/// export the function, so importing it from `GOT.func`, as bald did, left
+/// `wasm-tools component link` with an unresolved symbol.
+#[test]
+fn a_shared_library_holds_the_address_of_its_own_tls_initializer() {
+    let Some(t) = W::new() else { return };
+    let source = "extern void __wasm_init_tls(void *);\nstatic _Thread_local volatile int t = 7;\n\
+                  static void (*const volatile info)(void *) = __wasm_init_tls;\n\
+                  int same(void) { return info == __wasm_init_tls; }\n\
+                  int get(void) { return t; }\nvoid set(int x) { t = x; }\n\
+                  void again(void *block) { info(block); }";
+    let flags = ["-fPIC", "-fvisibility=default", "-matomics", "-mbulk-memory"];
+    let object = t.obj("tls_address", source, &flags);
+    let loader = r#"const m=new WebAssembly.Module(require("fs").readFileSync(process.argv[1]));
+const g=(v)=>new WebAssembly.Global({value:"i32",mutable:true},v);
+const env={memory:new WebAssembly.Memory({initial:4,maximum:4,shared:true}),__memory_base:65536,__table_base:1,
+ __indirect_function_table:new WebAssembly.Table({initial:4,element:"anyfunc"}),__stack_pointer:g(65536),__tls_base:g(0)};
+const got=WebAssembly.Module.imports(m).filter(i=>i.module=="GOT.func").map(i=>i.name);
+const e=new WebAssembly.Instance(m,{env,"GOT.func":{__wasm_init_tls:g(0)}}).exports;
+if(e.__wasm_apply_data_relocs)e.__wasm_apply_data_relocs();
+e.set(9);const r=[got,e.same(),e.get()];e.again(0x30000);r.push(e.get());console.log(JSON.stringify(r))"#;
+    for linker in LINKERS {
+        let out = t.link(std::slice::from_ref(&object), &["--shared", "--shared-memory"], linker);
+        assert_eq!(node_json(&[], loader, &[&out]), json!([[], 1, 9, 7]), "{linker:?}");
+    }
+}
+
 #[test]
 fn cooperative_tls_template_zero_transitions() {
     let Some(t) = W::new() else { return };

@@ -531,3 +531,62 @@ fn a_second_definition_that_only_a_script_names_does_not_hinder_a_patch() {
         assert!(stats.contains("replace-link"), "{linker}: the relink did not patch\n{stats}");
     }
 }
+
+/// A weak definition that nothing uses is collected, and an edit makes its object use it. Where another object defines
+/// the name strongly, or weakly ahead of it, that definition serves, though the image does not have it either.
+#[test]
+fn a_collected_weak_definition_loses_to_anothers_when_an_edit_uses_it() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let weak = "__attribute__((weak)) int pick(void) { return 1; }\nint user(void) { return pick() * 10; }\n";
+    let grouped = "__attribute__((weak, noinline, section(\".text.pick,\\\"axG\\\",@progbits,pick,comdat#\")))\n\
+        int pick(void) { return 1; }\nint user(void) { return pick() * 10; }\n";
+    let strong = "int pick(void) { return 2; }\nint base(void) { return 100; }\n";
+    let earlier = "__attribute__((weak)) int pick(void) { return 3; }\n";
+    let base = "int base(void) { return 100; }\n";
+    let nothing = "int unrelated;\n";
+    // What comes first, the object with the weak definition, the archive's member, and the edited program's output.
+    let cases = [
+        (nothing, weak, strong, "120\n", false),
+        (nothing, grouped, strong, "120\n", false),
+        (earlier, weak, base, "130\n", false),
+        (nothing, weak, base, "110\n", true),
+    ];
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        for (first, second, member, expected, patched) in cases {
+            let temp = scratch(&["ld", "ld.bfd"]);
+            let dir = temp.path();
+            let path = format!("-B{}", dir.display());
+            let compile = |name: &str, text: &str| {
+                std::fs::write(dir.join(name), text).unwrap();
+                let sections = ["-ffunction-sections", "-fdata-sections"];
+                checked(dir, "gcc", "0", &["-O1", "-fPIE", sections[0], sections[1], "-c", name]);
+            };
+            compile("first.c", first);
+            compile("second.c", second);
+            compile("member.c", member);
+            checked(dir, "ar", "0", &["rcs", "libreg.a", "member.o"]);
+            let cache = dir.join("cache");
+            let link = |out: &str, cache: &str| {
+                let gc = "-Wl,--gc-sections,--no-fork,--stats,--incremental";
+                let inputs = ["main.o", "first.o", "second.o", "libreg.a"];
+                let args = [&path, linker, "-pie", gc, inputs[0], inputs[1], inputs[2], inputs[3], "-o", out];
+                checked(dir, "gcc", cache, &args)
+            };
+            for (sum, printed) in [("base()", "100\n"), ("base() + user()", expected)] {
+                compile(
+                    "main.c",
+                    &format!(
+                        "#include <stdio.h>\nint base(void), user(void);\nint main(void) {{ printf(\"%d\\n\", {sum}); }}\n"
+                    ),
+                );
+                let stats = link("out", cache.to_str().unwrap());
+                link("fresh", "0");
+                assert_eq!(stdout_of(&dir.join("fresh")), printed, "{linker} fresh: {first}{second}{member}");
+                assert_eq!(stdout_of(&dir.join("out")), printed, "{linker}: {first}{second}{member}\n{stats}");
+                if printed == expected {
+                    assert_eq!(stats.contains("replace-link"), patched, "{linker}: {first}{second}{member}\n{stats}");
+                }
+            }
+        }
+    }
+}

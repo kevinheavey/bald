@@ -1487,10 +1487,10 @@ fn lld_mingw_relinks_name_why_the_last_link_recorded_no_patch_state() {
     }
 }
 
-/// A patch refuses a changed object whose DWARF the image keeps, so a MinGW
-/// link that keeps it leaves no room for patches unless asked to: `strip`
-/// could not take the room out, and a stripped hello-world stayed 2 MB. An
-/// unchanged relink still finds the output proven, and an edit links in full.
+/// `strip` cannot take the room for patches out of a MinGW program that keeps
+/// its DWARF, and a stripped hello-world stayed 2 MB. So by default the first
+/// link of an output leaves none, and the second less than `--incremental`
+/// does. From then on unchanged links do nothing, and edits are patched.
 #[test]
 fn mingw_links_leave_room_only_when_a_patch_could_use_it() {
     let Some(t) = P::with_tools() else { return };
@@ -1515,16 +1515,18 @@ fn mingw_links_leave_room_only_when_a_patch_could_use_it() {
         let (size, _) = link(&default, &[]);
         let (compact, _) = link(&format!("{linker}-compact.exe"), &["--no-incremental"]);
         assert_eq!(size, compact, "{linker}");
+        let (second, log) = link(&default, &[]);
+        assert!(!log.contains("null-link"), "{linker}: {log}");
         let (_, log) = link(&default, &[]);
         assert!(log.contains("null-link"), "{linker}: {log}");
         for (name, flags) in [("asked", &["--incremental"][..]), ("no-dwarf", &["-S"])] {
             let (roomy, _) = link(&format!("{linker}-{name}.exe"), flags);
             assert!(roomy > compact + 100_000, "{linker} {name}: {roomy} against {compact}");
+            assert!(name != "asked" || (compact + 1..roomy).contains(&second), "{linker}: {second} against {roomy}");
         }
         compile(&t, gcc, "m.c", &source(4), &["-g"]);
-        let (size, log) = link(&default, &[]);
-        assert!(!log.contains("null-link") && !log.contains("patch-link:"), "{linker}: {log}");
-        assert_eq!(size, compact, "{linker}");
+        let (_, log) = link(&default, &[]);
+        assert!(log.contains("patch-link:"), "{linker}: {log}");
         assert_eq!(exit_code(&t, &default), Some(4), "{linker}");
     }
 }

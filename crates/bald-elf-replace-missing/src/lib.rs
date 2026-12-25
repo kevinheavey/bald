@@ -135,6 +135,20 @@ impl<'a> Reach<'a> {
         Self { live_only: true, ..Self::default() }
     }
 
+    /// The definitions that an unchanged object gets back, because something uses them now, and that another object's may
+    /// win over: each with its object and whether it is one of a group's copies. The link had collected them all.
+    pub fn revived(&self, changed: &[Changed<'_>]) -> Vec<(&'a [u8], usize, bool)> {
+        let live = |at: usize, section: usize| self.live[at].get(section) == Some(&true);
+        let mut revived = Vec::new();
+        for (&name, definers) in &self.definers {
+            let back = definers.iter().filter(|&&(at, section)| changed[at].old.present.is_some() && live(at, section));
+            if !self.strong.contains(name) {
+                revived.extend(back.map(|&(at, section)| (name, at, changed[at].object.group_of[section].is_some())));
+            }
+        }
+        revived
+    }
+
     fn root(&mut self, at: usize, section: usize, grown: &mut Vec<usize>) {
         if !self.roots[at].contains(&section) {
             self.roots[at].push(section);

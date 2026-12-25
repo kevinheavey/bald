@@ -10,9 +10,10 @@ pub mod spare_note;
 
 /// Whether the file's mtime can still move when its dirty pages are written
 /// back. Local Linux filesystems stamp mtime at the write fault, so a
-/// finished output's mtime is already final; network and FUSE filesystems
-/// let the server stamp it when the data arrives. Unknown platforms are
-/// assumed to behave like the latter.
+/// finished output's mtime is already final, and so it is on a local NTFS or
+/// ReFS volume once the output is closed; network and FUSE filesystems let
+/// the server stamp it when the data arrives. Unknown platforms are assumed
+/// to behave like the latter.
 pub fn mtime_moves_at_writeback(file: &std::fs::File) -> bool {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
@@ -20,8 +21,7 @@ pub fn mtime_moves_at_writeback(file: &std::fs::File) -> bool {
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        let _ = file;
-        true
+        !bald_output_windows_map::on_local_volume(file)
     }
 }
 
@@ -35,8 +35,7 @@ pub fn mtime_moves_at_writeback_at(path: &std::path::Path) -> bool {
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        let _ = path;
-        true
+        !bald_output_windows_map::local_volume(path)
     }
 }
 

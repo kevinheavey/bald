@@ -946,6 +946,7 @@ impl<'a> ExprParser for Parser<'a> {
                             Some("TYPE") => self.peek() == Some(b'='),
                             Some("READONLY") => matches!(self.peek(), Some(b')' | b'(')),
                             Some("NOLOAD" | "DSECT" | "COPY" | "INFO" | "OVERLAY") => self.eat(")"),
+                            None => !self.st.lld && self.peek() == Some(b')'),
                             _ => false,
                         }
                     };

@@ -30,6 +30,31 @@ then-current release or main branch.
 Of the Zephyr tests, `llext` on `mps2/an385` faults in `test_inter_ext`; so
 does a build that only GNU ld linked.
 
+## Run again after the fixes
+
+Most of the links in the table ran before the fixes below. On 2026-12-24 and
+25 all of the projects were built again, about 2,000 outputs, with Bald at
+fbc486ada39cab878ba1870315e866ea48edd384. The later part of the Zephyr
+configurations also had the fix for padding counted twice. That fix and the two
+for `-r` and `()` came from this run, and only the cases that showed them ran
+again with all three.
+
+Outside these three faults no link compared worse than before, and 73 came
+closer to the reference. The images behaved as in the table: picolibc's 921
+passes and one failure, the FreeRTOS, RIOT, OpenSBI and Rust programs, and
+U-Boot at the prompt on ARM and AArch64, now also on RV64. In Zephyr 23
+configurations reported success.
+
+The comparison has two blind spots:
+
+- Zephyr writes the interrupt table of the final link from addresses in the
+  first. A reference made by relinking only the final step with GNU ld takes
+  that table from Bald's first link, so on RISC-V, where relaxation moves the
+  code, the reference image crashes or hangs and Bald's does not. A fair
+  reference is a build that only GNU ld linked.
+- It hardly looks inside `-r` outputs, so it passed the extension files that
+  the loader refused.
+
 ## Faults found
 
 All but the last two are fixed, with tests in `elf_arch_backends/firmware_layouts.rs`
@@ -49,6 +74,21 @@ unless another is named.
 - `.ARM.exidx` kept up to one redundant row for each function (1,456 of 25 KB
   in a FreeRTOS demo), and tight regions overflowed.
 - The default bare-metal ARM layout left `__bss_start__` unaligned.
+- Bare-metal ARM segments had Linux's 64 KiB alignment when a script placed
+  them, so headers and padding could load before the code.
+- Where a script lists code that runs from RAM before the code in flash, the
+  unwind table is laid out twice, and the second time counted a section's
+  trailing padding (`. = MAX(., 0x400)`) again. Images grew, and some links
+  were refused for overlapping sections. The rerun found this one: the merging
+  of `.ARM.exidx` rows above had made the second layout common
+  (`padding_counts_once_when_the_unwind_table_is_laid_out_again`).
+- `-r` wrote output sections in the order the inputs named them, not grouped by
+  kind as GNU ld's default script does. Zephyr's extension loader maps each kind
+  as one range, and refused two of its RV32 test extensions
+  (`a_relocatable_file_groups_sections_by_kind`).
+- `.last_section () :`, which Zephyr's CMake script generator writes, was a
+  syntax error in GNU mode; the empty parentheses mean an ordinary section
+  (`bald-script-parse/tests/header_grammar.rs`).
 - RISC-V and LoongArch relaxation stopped at the end of a script's output
   section, for calls and for `gp`; FreeRTOS on RV64 was 4.6 % larger
   (`riscv_loongarch_relaxation.rs`).

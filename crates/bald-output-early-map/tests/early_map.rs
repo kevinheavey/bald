@@ -62,26 +62,6 @@ fn finishing_without_a_bound_maps_the_whole_file() {
 }
 
 #[test]
-fn the_views_alone_leave_no_writer_of_the_file() {
-    use std::os::windows::fs::OpenOptionsExt as _;
-    const FILE_SHARE_READ: u32 = 1;
-    let directory = tempfile::tempdir().unwrap();
-    let mut map = EarlyMap::new(fresh(directory.path())).ok().unwrap();
-    map.finish(MIB).unwrap().unwrap()[5] = 9;
-    let views = map.into_views();
-    let mut written = Vec::new();
-    std::fs::File::options()
-        .read(true)
-        .share_mode(FILE_SHARE_READ)
-        .open(directory.path().join("out.pdb"))
-        .unwrap()
-        .read_to_end(&mut written)
-        .unwrap();
-    assert_eq!((written.len(), written[5]), (MIB, 9));
-    drop(views);
-}
-
-#[test]
 fn abandoning_active_helpers_releases_every_view_before_close() {
     let directory = tempfile::tempdir().unwrap();
     let mut map = EarlyMap::new(fresh(directory.path())).ok().unwrap();

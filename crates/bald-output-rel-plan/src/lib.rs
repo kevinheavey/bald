@@ -40,6 +40,13 @@ impl RelPlan {
     pub fn n_headers(&self) -> usize {
         self.n_content - self.n_hidden as usize
     }
+    /// The output sections in the order of their headers, which their
+    /// contents follow. Hidden ones come first.
+    pub fn file_order(&self) -> Vec<usize> {
+        let mut order: Vec<usize> = (0..self.n_content).collect();
+        order.sort_by_key(|&index| self.shndx_of[index]);
+        order
+    }
 }
 #[cfg(target_pointer_width = "64")]
 const _: [(); 216] = [(); std::mem::size_of::<RelPlan>()];

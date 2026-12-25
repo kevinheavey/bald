@@ -570,3 +570,16 @@ pub fn check_library_kinds(
     }
     Ok(())
 }
+
+/// What to add to an error about an undefined symbol that `file` references.
+/// A name that no bitcode has comes from code generation: a libcall, or a
+/// runtime function that another LLVM calls by another name than the one the
+/// bitcode's libraries define.
+pub fn lto_note(file: &str) -> &'static str {
+    if file.starts_with(LTO_OBJECT) {
+        "\n>>> referenced only by code that LTO generated; if the runtime libraries \
+         come from another LLVM, name that LLVM's libLTO with --lto-library"
+    } else {
+        ""
+    }
+}
