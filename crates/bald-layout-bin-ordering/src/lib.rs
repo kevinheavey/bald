@@ -3,7 +3,7 @@ use anyhow::Result;
 use bald_call_graph_sort as cgsort;
 use bald_call_graph_types::{CallGraphProfileSort, NamedCallGraphEdge};
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_bin_constructors::sort_gnu_inits;
+use bald_layout_bin_constructors::{inputs_of_each, sort_gnu_inits};
 use bald_layout_bin_names::{InitPriority, init_priority};
 use bald_layout_bin_order::{
     Linked, Place, collect_call_graph, lay_out, lay_out_reordered, place_first, slot_advance, sort_linked,
@@ -42,17 +42,12 @@ pub fn sort_init_priority(
             sort_unclaimed_inits(files, (lld, sort_names), &outsecs.secs[plan.out_sec].name, plan);
         }
     }
-    let mut per_target: Vec<Vec<(InputSectionId, InitPriority)>> = vec![Vec::new(); targets.len()];
-    for &section in priority_inputs {
-        let Some(os) = placements[section.file().index()][section.section().index()].out_sec.output_section() else {
-            continue;
-        };
-        let Some(t) = targets.iter().position(|&target| target == os) else {
-            continue;
-        };
-        let inm = input_name(files, section);
-        per_target[t].push((section, init_priority(inm, &outsecs.secs[os].name, lld)));
-    }
+    let mut per_target = inputs_of_each(
+        &targets,
+        priority_inputs,
+        |input| placements[input.file().index()][input.section().index()].out_sec.output_section(),
+        |input, output| init_priority(input_name(files, input), &outsecs.secs[output].name, lld),
+    );
     for (&output_section, contribs) in targets.iter().zip(&mut per_target) {
         sort_inits(files, (lld, sort_names), &outsecs.secs[output_section].name, contribs);
         let inputs: Vec<_> = contribs.iter().map(|&(section, _)| section).collect();

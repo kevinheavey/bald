@@ -695,7 +695,10 @@ shows. It has a copy of the conditions, so change both together:
     proves that the list for `.text` has all inputs of the output section, each once with its offset, in ascending order, before the sort by
     name (`inputs_exact`, `held_iff`, `held_once`). Its model of `par_flatten` joins the lists of the files. [TextNames](../verification/aeneas/TextNames.lean) proves that
     `sort_by_name` keeps these inputs and orders them by a key of the name, and inputs with one key by offset, file and section
-    (`names_exact`). Assumed: `gnu_text::sort` passes the lists on, and the lists of the other callers are complete, too. Aeneas can't
+    (`names_exact`). For
+    constructors, [ConstructorLists](../verification/aeneas/ConstructorLists.lean) proves that `inputs_of_each` gives each output section exactly
+    its inputs in the order of the link (`lists_exact`), and `ConstructorSort.sort_exact` how `sort_gnu_inits` orders them. Assumed: `priority_inputs` has
+    every constructor once, and `sort_init_priority` and `gnu_text::sort` pass the lists on. The lists of the other callers are assumed, too. Aeneas can't
     translate `sort` before a pin with 3da21a03. `geometry_exact` proves that the size and alignment are those of the section's header, for
     links that delete no bytes from sections and inputs that were not compressed. `place`, for ordering files, and `apply_link_order`
     pair the inputs themselves, and this is assumed.

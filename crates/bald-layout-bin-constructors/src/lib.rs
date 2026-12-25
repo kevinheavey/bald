@@ -4,6 +4,28 @@
 
 use bald_input_types::InputSectionId;
 use bald_layout_bin_names::InitPriority;
+use bald_layout_merge_types::OutputSectionId;
+
+/// The inputs of each of these output sections with their priorities, in the order of `inputs`.
+#[inline(always)]
+pub fn inputs_of_each(
+    outputs: &[OutputSectionId],
+    inputs: &[InputSectionId],
+    output_of: impl Fn(InputSectionId) -> Option<OutputSectionId>,
+    priority: impl Fn(InputSectionId, OutputSectionId) -> InitPriority,
+) -> Vec<Vec<(InputSectionId, InitPriority)>> {
+    let mut each = vec![Vec::new(); outputs.len()];
+    for &input in inputs {
+        let Some(output) = output_of(input) else {
+            continue;
+        };
+        let Some(at) = outputs.iter().position(|&other| other == output) else {
+            continue;
+        };
+        each[at].push((input, priority(input, output)));
+    }
+    each
+}
 
 /// GNU targets are only .init_array and .fini_array. Unsorted default
 /// priorities keep the input order. `names` compares the names of two inputs.
