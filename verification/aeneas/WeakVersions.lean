@@ -61,6 +61,11 @@ def flags (v : Version) : Std.U16 :=
   if v.index &&& 32767#u16 ∈ bare.keys then v.flags
   else if v.index &&& 32767#u16 ∈ strong.keys then v.flags &&& ~~~2#u16 else v.flags ||| 2#u16
 
+theorem flags_rule (v : Version) : (flags bare strong v).bv =
+    Relr.Dynamic.Incremental.Mir.flags v.flags.bv (decide (v.index &&& 32767#u16 ∈ bare.keys)) (decide (v.index &&& 32767#u16 ∈ strong.keys)) := by
+  unfold flags Relr.Dynamic.Incremental.Mir.flags
+  by_cases a : v.index &&& 32767#u16 ∈ bare.keys <;> by_cases b : v.index &&& 32767#u16 ∈ strong.keys <;> simp [a,b]
+
 def marked (v : Version) : Version := { v with flags := flags bare strong v }
 def marks (l : Library) : Library := { l with versions := .from (l.versions.val.map (marked bare strong)) (by simp) }
 
@@ -168,4 +173,5 @@ theorem weaken_exact (t : Table) : Gives (t.weaken strong) fun after =>
   exact (show marks t.bare strong l = { l with versions := (marks t.bare strong l).versions } from rfl).trans (by rw [versions]; rfl)
 
 #print axioms weaken_exact
+#print axioms flags_rule
 end WeakVersions

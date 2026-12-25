@@ -1,9 +1,11 @@
 import ElfReplaceDynsym
 import YieldLoop
+import DynImportsMir
 
 /-! `.gnu.version_r` after a patch: which versions the image requires, and of which library. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_elf_replace_dynsym
 open PartialLoop (Gives)
+open Relr.Dynamic.Incremental (Mir.allocate Mir.keep)
 namespace RequiredVersions
 set_option linter.unusedSimpArgs false
 set_option linter.unusedTactic false
@@ -107,6 +109,7 @@ theorem require_exact (t : Table) (names : Std.Usize) (libraries : Slice (Slice 
       ∃ first rest, libraries.val = first :: rest ∧
         (∃ l ∈ r.2.1.libraries.val, l.text.val = first.1.val ∧ ∃ v ∈ l.versions.val, v.text.val = version.val ∧ number v = i.val) ∧
         Extends t.libraries.val r.2.1.libraries.val ∧ (Below t → Below r.2.1) ∧
+        (r.2.1 = t ∨ Mir.allocate t.next.val = some (i.val,r.2.1.next.val,0)) ∧
         ∀ l ∈ r.2.1.libraries.val, ∀ v ∈ l.versions.val, (∃ m ∈ t.libraries.val, m.text = l.text ∧ v ∈ m.versions.val) ∨
           l.text.val = first.1.val ∧ New t names.val appended.val r.2.2.val version.val v := by
   unfold imports.Requirements.require
@@ -146,7 +149,7 @@ theorem require_exact (t : Table) (names : Std.Usize) (libraries : Slice (Slice 
     cases o with
     | some v =>
       obtain ⟨l,ml,is,mv,text_⟩ := known
-      refine Gives.step fun n e => Gives.ret fun i h => ⟨_,_,rfl,⟨l,ml,is,v,mv,text_,?_⟩,fun l m => ⟨l,m,rfl,rfl,fun _ m => m⟩,id,
+      refine Gives.step fun n e => Gives.ret fun i h => ⟨_,_,rfl,⟨l,ml,is,v,mv,text_,?_⟩,fun l m => ⟨l,m,rfl,rfl,fun _ m => m⟩,id,.inl rfl,
         fun l m v n => .inl ⟨l,m,rfl,n⟩⟩
       have e : v.index &&& 32767#u16 = n := by simpa [lift] using e
       obtain rfl := Option.some.inj h
@@ -204,6 +207,9 @@ theorem require_exact (t : Table) (names : Std.Usize) (libraries : Slice (Slice 
             have new : New t names.val appended.val ends.val version.val row :=
               ⟨copy,rfl,rfl,⟨version,rfl,hashed⟩,spot,by rw [two,one]⟩
             have num : number row = t.next.val := Nat.mod_eq_of_lt (by show t.next.val < _; omega)
+            have given : Mir.allocate t.next.val = some (t.next.val,after.val,0) := by
+              unfold Mir.allocate
+              rw [ite_eq_left (by omega),next_]
             cases at_ with
             | none =>
               refine Gives.step fun w0 named => Gives.step fun y e => Gives.step fun ls' push => Gives.ret fun i h => ?_
@@ -213,7 +219,7 @@ theorem require_exact (t : Table) (names : Std.Usize) (libraries : Slice (Slice 
               have single : (alloc.slice.Slice.into_vec (Std.Array.to_slice (Array.make 1#usize [row]))).val = [row] := by
                 simp only [alloc.slice.Slice.into_vec]; simp [Array.to_slice]; rfl
               obtain rfl := Option.some.inj h
-              refine ⟨_,_,rfl,⟨_,by dsimp only; rw [push]; exact List.mem_append_right _ List.mem_cons_self,named,row,?_,copy,num⟩,fun l m => ⟨l,?_,rfl,rfl,fun _ m => m⟩,?_,?_⟩
+              refine ⟨_,_,rfl,⟨_,by dsimp only; rw [push]; exact List.mem_append_right _ List.mem_cons_self,named,row,?_,copy,num⟩,fun l m => ⟨l,?_,rfl,rfl,fun _ m => m⟩,?_,.inr given,?_⟩
               · dsimp only; rw [single]; exact List.mem_cons_self
               · dsimp only; rw [push]; exact List.mem_append_left _ m
               · intro below l m w mw
@@ -246,7 +252,7 @@ theorem require_exact (t : Table) (names : Std.Usize) (libraries : Slice (Slice 
               have here' := (List.getElem?_eq_some_iff.mp here).2
               have ml := List.mem_of_getElem? here
               have put : ({l with versions := vs} : Library) ∈ t.libraries.val.set at_.val {l with versions := vs} := List.mem_set lt _
-              refine ⟨_,_,rfl,⟨_,put,is,row,by dsimp only; rw [push]; simp,copy,num⟩,?_,?_,?_⟩
+              refine ⟨_,_,rfl,⟨_,put,is,row,by dsimp only; rw [push]; simp,copy,num⟩,?_,?_,.inr given,?_⟩
               · intro m mm
                 obtain ⟨k,lk,rfl⟩ := List.getElem_of_mem mm
                 by_cases same : at_.val = k
@@ -286,6 +292,11 @@ private theorem has (s : std.collections.hash.set.HashSet Std.U16) (n : Std.U16)
 /-- A symbol has the version, or a link requires it of itself. -/
 def stays (used bare : std.collections.hash.set.HashSet Std.U16) (v : Version) : Bool :=
   decide (v.index &&& 32767#u16 ∈ used.keys) || decide (v.index &&& 32767#u16 ∈ bare.keys)
+
+theorem stays_rule (used bare : std.collections.hash.set.HashSet Std.U16) (v : Version) :
+    stays used bare v = Mir.keep (decide (v.index &&& 32767#u16 ∈ used.keys)) (decide (v.index &&& 32767#u16 ∈ bare.keys)) := by
+  unfold stays Mir.keep
+  cases decide (v.index &&& 32767#u16 ∈ used.keys) <;> simp
 
 /-- A library with only the versions that stay. -/
 def trim (used bare : std.collections.hash.set.HashSet Std.U16) (l : Library) : Library :=
@@ -363,4 +374,5 @@ theorem keep_exact (t : Table) (used : std.collections.hash.set.HashSet Std.U16)
 
 #print axioms require_exact
 #print axioms keep_exact
+#print axioms stays_rule
 end RequiredVersions

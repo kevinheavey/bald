@@ -165,18 +165,12 @@ on an accepted fast path and pruning yields the published table.
 to the standalone requirement specification. [The incremental encoder](dyn-writer.md)
 then agrees with the full writer on the same ordered records.
 
-[Imports.lean](../verification/aeneas/control/Imports.lean) checks the
-typed operands of the production methods and their closures. Lean verifies
-the masks, checked increments, strict limit and flag operations against
-these rules. It also checks the event sequence for all 32 combinations of
-lookup, allocation, name and provider outcomes. Reversing any of the five
-switches must change at least one sequence.
-
-These checks assume successful parsing, the selected library and version
-key, and the contracts of collections and iterators. They establish the
-specified observations of the extracted graph. The
-[encoder proof](dyn-writer.md#replacement-encoder) additionally follows
-the functional translation of both loops.
+[RequiredVersions](../verification/aeneas/RequiredVersions.lean) and
+[WeakVersions](../verification/aeneas/WeakVersions.lean) prove about the translated
+Rust that a patch follows these rules: which version a new import requires and by
+which index, which ones stay, and which are weak.
+[Imports.lean](../verification/aeneas/control/Imports.lean) reads the start, the mask
+and the step from the function that parses the image's table, which is not translated.
 
 ## Production evidence
 

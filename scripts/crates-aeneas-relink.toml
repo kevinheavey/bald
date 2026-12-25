@@ -200,11 +200,11 @@ modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [],
 
 # The dynamic symbol table that a patch makes again: where a relocation finds its symbol, and the hash table.
 [elf-replace-dynsym]
-roots = ["crate::symbol_indices", "crate::hash::_::build", "crate::symbol_versions", "crate::imports::_::require", "crate::imports::_::keep", "crate::imports::_::encode", "crate::imports::_::weaken"]
+roots = ["crate::symbol_indices", "crate::hash::_::build", "crate::symbol_versions", "crate::imports::_::require", "crate::imports::_::keep", "crate::imports::_::weaken"]
 include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_unbind::GONE"]
 labels = true
 cases = "RenumberedCases"
-modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Renumbered = ["numbers_exact"], HashTable = ["built", "finds"], RowVersions = ["versions_exact", "keeps_version"], RequiredVersions = ["require_exact", "keep_exact"], RequiredBytes = ["encode_exact"], WeakVersions = ["weaken_exact"] }
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Renumbered = ["numbers_exact"], HashTable = ["built", "finds"], RowVersions = ["versions_exact", "keeps_version"], DynImportsMir = [], RequiredVersions = ["require_exact", "keep_exact", "stays_rule"], WeakVersions = ["weaken_exact", "flags_rule"] }
 
 [elf-replace-dynsym.models]
 "core.iter.adapters.chain.Chain.Insts.CoreIterTraitsIteratorIterator.find" = "fail"

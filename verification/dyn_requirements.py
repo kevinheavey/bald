@@ -23,7 +23,7 @@ EDITS = [
     ("version.flags & !2", "version.flags & !1"),
     ("!had.contains(index)", "had.contains(index)"),
     ("used.contains(&index) || bare.contains(&index)", "used.contains(&index)"),
-    ("!bare.contains(&(version.index", "bare.contains(&(version.index"),
+    ("!self.bare.contains(&index)", "self.bare.contains(&index)"),
     ("flags: 0, index, name", "flags: 1, index, name"),
 ]
 

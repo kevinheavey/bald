@@ -90,7 +90,7 @@ private def movement : IO Unit := do
   sequences "retirement" fn_names 1 (fun b => [(26, arm (b 0) "Some" "*")])
     (fun b => record 7 (1, if b 0 then some (2, 3) else none))
     [(29, "::push", 7)] { entry := 25, stop := [33] } [26]
-  require fn_layout [(72, "definitions::names"), (73, "::push")]
+  require fn_layout [(68, "definitions::names"), (69, "::push")]
   require fn_project [(0, "&(*_3).0"), (0, "_0 = copy _4")]
   require fn_pending [(0, "::contains"), (1, "_0 = ~(move _4)")]
   require fn_moves [(2, "::map"), (3, "::filter"), (4, "::cloned"), (5, "::collect"),

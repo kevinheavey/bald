@@ -167,9 +167,9 @@ impl Requirements {
             let next = if n + 1 == self.libraries.len() { 0 } else { 16 + 16 * versions.len() as u32 };
             bytes.extend_from_slice(&1u16.to_le_bytes());
             bytes.extend_from_slice(&(versions.len() as u16).to_le_bytes());
-            bytes.extend_from_slice(&name.to_le_bytes());
-            bytes.extend_from_slice(&16u32.to_le_bytes());
-            bytes.extend_from_slice(&next.to_le_bytes());
+            for word in [*name, 16, next] {
+                bytes.extend_from_slice(&word.to_le_bytes());
+            }
             for (k, version) in versions.iter().enumerate() {
                 bytes.extend_from_slice(&version.hash.to_le_bytes());
                 bytes.extend_from_slice(&version.flags.to_le_bytes());
