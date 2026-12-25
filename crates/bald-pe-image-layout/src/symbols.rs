@@ -58,6 +58,15 @@ impl<'a> Symbols<'a> {
         }
     }
 
+    /// Have an input that defines `name` refer to what the link makes of it
+    /// instead, as the others do.
+    pub fn override_input(&mut self, name: &[u8]) {
+        if let Some((object, index)) = self.definitions.get(name).and_then(|own| own.source()) {
+            self.local_rvas.clear(object, index);
+            self.public_sources = None;
+        }
+    }
+
     pub fn replace_definition(&mut self, name: &'a [u8], definition: Def) {
         // A later synthetic override can invalidate an input winner. Keep the
         // original collector as the fallback instead of publishing stale publics.
@@ -354,12 +363,8 @@ pub fn resolve_with_synthetics<'a>(
                 .collect()
         };
         for name in names {
-            if let Some(previous) = symbols.definitions.remove(name)
-                && let Some((object, index)) = previous.source()
-            {
-                symbols.local_rvas.clear(object, index);
-                symbols.public_sources = None;
-            }
+            symbols.override_input(name);
+            symbols.definitions.remove(name);
         }
     }
     before_aliases(&mut symbols)?;

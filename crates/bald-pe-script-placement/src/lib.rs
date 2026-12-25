@@ -7,7 +7,6 @@ use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;
 use bald_script_sections::Command;
 mod environment;
-mod statements;
 
 mod walk;
 pub fn place(prepared: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions) -> Result<()> {
@@ -228,6 +227,7 @@ pub fn define<'a>(
         {
             continue;
         }
+        symbols.override_input(assignment.name);
         symbols.absolutes.remove(assignment.name);
         symbols.unresolved.remove(assignment.name);
         if let Some(out) = assignment.out.filter(|_| assignment.value >= opts.image.base) {
