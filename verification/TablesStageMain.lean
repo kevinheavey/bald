@@ -38,6 +38,8 @@ def gaps (c : Case) (r : Rows) : List String :=
   let known := r.offers ++ r.copies ++ r.requests
   (if r.offers.length != (exported c.options c.link).length then ["an exported name without a symbol"] else []) ++
   (failed c.wanted.1.limits).map ("limits: " ++ ·) ++
+  (((c.wanted.1.copies.filterMap (·.version) ++ c.wanted.1.requests.filterMap (·.version)).filter fun v => !c.link.source.libraries.any fun l =>
+    letters l.soname == v.1 && l.versions.any (letters · == v.2)).take 3).map (fun v => s!"no library defines version {ofLetters v.2}") ++
   ((c.view.entries.filter fun e => e.row != 0 && !known.contains e.row).take 3).map fun e => s!"unexplained symbol {e.row}"
 
 def show_ (xs : List String) : String := if xs.isEmpty then "accepts" else ", ".intercalate xs
