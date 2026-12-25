@@ -46,6 +46,8 @@ pub fn merge(
     let osec = &mut outsecs.secs[output];
     osec.align = 8;
     osec.size = plan.size();
+    // No input is placed there any more, but a script must not take it for an empty section.
+    osec.inputs.add_merged();
     Ok(Some(MetadataSection::new(output, plan)))
 }
 

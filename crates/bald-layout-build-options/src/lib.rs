@@ -148,8 +148,7 @@ pub fn bin_finish_options<'opts>(opts: &'opts Options<'opts>) -> bald_layout_bin
         memory_seal: opts.image.memory_seal,
         arch: opts.target.arch,
         just_symbols: opts.image.just_symbols,
-        sframe_relocation: bald_sframe::start_relocation(opts.target.arch)
-            .filter(|_| !opts.image.relocatable && opts.script.sections.is_none()),
+        sframe_relocation: bald_sframe::start_relocation(opts.target.arch).filter(|_| !opts.image.relocatable),
         elf32: opts.target.arch.is_32bit(),
         arm_merge_exidx: opts.target.arm.merge_exidx,
     }
