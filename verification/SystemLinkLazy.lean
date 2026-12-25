@@ -130,22 +130,13 @@ def ask (fuel : Nat) (s : State) (name : String) (weak : Bool) : Result State :=
   let table ← s.chosen.table.need [⟨name,0,!weak,!weak⟩]
   pull fuel {s with chosen := {s.chosen with table}} [name]
 
+/-- The first library that defines the name or refers to it, even with a weak reference. -/
+def State.mentioned (s : State) (name : String) : Option SharedSymbol :=
+  s.chosen.libraries.findSome? fun l => l.symbols.find? fun x => (if x.defined then x.name else x.wanted) == name
+
 /-- A file or an archive member has the name. -/
-def State.knows (s : State) (name : String) : Bool := (s.chosen.table.find? name).isSome || s.offers.contains name
-
-/-- The definition of the name is weak, or there is none and all references are weak. -/
-def State.weak (s : State) (name : String) : Bool := (s.chosen.table.find? name).any fun g =>
-  match g.chosen with
-  | some d => d.claim == .regular true || (d.claim matches .shared ..) && !g.pulls
-  | none => !g.pulls
-
-/-- What `--wrap name` looks for: `__wrap_name`, and `name` itself if anything has the name `__real_name`. Those are weak like `name`. At last
-LLD asks for `__real_name`, although no reference keeps this name. If nothing knows the name, the option does nothing. `used` are the other names. -/
-def wrap (fuel : Nat) : State × List String → String → Result (State × List String) := fun (s,used) name => do
-  if !s.knows name then return (s,used)
-  let s ← ask fuel s ("__wrap_" ++ name) (s.weak name)
-  let s ← if s.knows ("__real_" ++ name) then ask fuel s name (s.weak name) else pure s
-  return (← ask fuel s ("__real_" ++ name) false,used ++ [name])
+def State.knows (s : State) (name : String) : Bool :=
+  (s.chosen.table.find? name).isSome || s.offers.contains name || (s.mentioned name).isSome
 
 /-- Which names have a strong reference, for archives that are read later, and which of them an object or the command refers to. The strong reference
 of a library gives way to a weak one of an object. -/
@@ -155,6 +146,36 @@ def Waits.refer (w : Waits) (object : Bool) (s : CoreLink.Summary Claim) : Waits
   s.demands.foldl (init := w) fun w d => w.insert d.name <| match w[d.name]? with
     | none => (d.pulls,object)
     | some (strong,own) => if !object then (strong,own) else (own && strong || d.pulls,true)
+
+/-- Add the files that came in since there were `before` of them. -/
+def Waits.follow (q : Request) (w : Waits) (before : Nat) (s : State) : Waits :=
+  (s.chosen.order.extract before s.chosen.order.size).foldl (init := w) fun w f => match f with
+    | .object i => w.refer true (s.chosen.files[i]!.summary {})
+    | .shared i => w.refer false (s.chosen.libraries[i]!.summary q.supplied)
+    | .script => w
+
+/-- The definition of the name in an object is weak, or there is none and the references of objects are weak. If they have none, the first library
+with the name decides. -/
+def State.weak (s : State) (w : Waits) (name : String) : Bool :=
+  let claim : Option Claim := ((s.chosen.table.find? name).bind (·.chosen)).map (·.claim)
+  match claim with
+  | some (.regular weak) => weak
+  | some (.common ..) | some .assigned => false
+  | _ => match w[name]? with
+    | some (strong,true) => !strong
+    | _ => (s.mentioned name).any (·.binding == 2)
+
+/-- What `--wrap name` looks for: `__wrap_name`, and `name` itself if anything has the name `__real_name`. Those are weak like `name`. At last
+LLD asks for `__real_name`, although no reference keeps this name. If nothing knows the name, the option does nothing. `used` are the other names. -/
+def wrap (q : Request) (fuel : Nat) : State × Waits × List String → String → Result (State × Waits × List String) := fun (s,w,used) name => do
+  if !s.knows name then return (s,w,used)
+  let before := s.chosen.order.size
+  let s ← ask fuel s ("__wrap_" ++ name) (s.weak w name)
+  let w := w.follow q before s
+  let before := s.chosen.order.size
+  let s ← if s.knows ("__real_" ++ name) then ask fuel s name (s.weak w name) else pure s
+  let s ← ask fuel s ("__real_" ++ name) false
+  return (s,w.follow q before s,used ++ [name])
 
 /-- Read the next file. A member of an archive is loaded at once for a name that waits. -/
 def arrive (q : Request) (fuel : Nat) : State × Waits → Candidate → Result (State × Waits) := fun (s,w) x => do
@@ -167,11 +188,7 @@ def arrive (q : Request) (fuel : Nat) : State × Waits → Candidate → Result 
     return ({s with members := s.members.push x, offers := x.listed.foldl (init := s.offers) fun m name => m.insertIfNew name n},w)
   let before := s.chosen.order.size
   let s ← pull fuel (← s.load x) (mentions x)
-  let w := (s.chosen.order.extract before s.chosen.order.size).foldl (init := w) fun w f => match f with
-    | .object i => w.refer true (s.chosen.files[i]!.summary {})
-    | .shared i => w.refer false (s.chosen.libraries[i]!.summary q.supplied)
-    | .script => w
-  return (s,w)
+  return (s,w.follow q before s)
 
 /-- The objects that LLD loads for a link with `--wrap` or with libraries, by their places among all objects of the inputs, and the names that it wraps. -/
 def wrapped (q : Request) (wraps : List String) (inputs : List Input) : Result (List Nat × List String) := do
@@ -185,10 +202,12 @@ def wrapped (q : Request) (wraps : List String) (inputs : List Input) : Result (
   let fuel := 1 + q.wanted.length + 3*wraps.length + (files.map fun x => x.summary.demands.size).sum
   let chosen ← q.begin_
   let table ← chosen.table.need q.firstNeeds
-  let (s,_) ← files.foldlM (arrive q fuel) ({chosen := {chosen with table}},HashMap.ofList (q.early.map (·,(true,true))))
+  let (s,w) ← files.foldlM (arrive q fuel) ({chosen := {chosen with table}},HashMap.ofList (q.early.map (·,(true,true))))
   let table ← s.chosen.table.need (q.wanted.map fun name => ⟨name,0,true,true⟩)
+  let before := s.chosen.order.size
   let s ← pull fuel {s with chosen := {s.chosen with table}} q.wanted
-  let (s,used) ← wraps.eraseDups.foldlM (wrap fuel) (s,[])
+  let w := q.wanted.foldl (·.insert · (true,true)) (w.follow q before s)
+  let (s,_,used) ← wraps.eraseDups.foldlM (wrap q fuel) (s,w,[])
   return (s.chosen.files.toList.filterMap (·.path.toNat?),used)
 
 /-- All objects of the inputs in order, each as an input that is always linked. An object that the command names itself stays one, and a member of an
