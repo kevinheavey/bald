@@ -38,6 +38,7 @@ mod hidden_pie_call_metadata;
 mod i386_nocopyreloc_text_relocations;
 mod ifunc_alias_pointer_identity;
 mod ifunc_binding_sweep;
+mod ifunc_names_share_an_address;
 mod ifunc_output_kinds;
 mod ifunc_pointer_equality_fuzzing;
 mod ifunc_resolver_order;

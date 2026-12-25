@@ -199,6 +199,22 @@ pub fn collect(
     if lld {
         bald_layout_ifunc_aliases::lld::unify(resolution, &mut iplt);
     }
+    if arch.is_x86_64() && !shared && !iplt.canonical.is_empty() {
+        // LLD gives each name a stub of its own, so that `&f != &alias`.
+        let mut canonical = std::mem::take(&mut iplt.canonical);
+        if lld || !dsos.is_empty() {
+            let mut places = bald_layout_ifunc_aliases::sorted_places(&iplt, (files, resolution), &canonical);
+            if lld && bald_layout_ifunc_aliases::lld::share_places(files, resolution, &mut iplt, &places) {
+                places = bald_layout_ifunc_aliases::sorted_places(&iplt, (files, resolution), &canonical);
+            }
+            if !dsos.is_empty() {
+                bald_layout_ifunc_aliases::add_unused_names(&mut iplt, (files, resolution), &places, &mut canonical);
+            }
+        }
+        share_marked_stubs(&iplt, &per_file_got, &mut canonical);
+        bald_layout_ifunc_aliases::make_ordinary(&canonical, &mut global_flags);
+        iplt.canonical = canonical;
+    }
     if !iplt.canonical.is_empty() {
         bald_layout_ifunc_aliases::canonicalize(files, resolution, &mut iplt, &mut global_flags, lld);
         if !lld && arch != bald_elf_types::Arch::Ppc64V1 {
@@ -209,18 +225,9 @@ pub fn collect(
     }
     if separate_direct {
         if !descriptor_direct && !direct_ifuncs.is_empty() {
-            bald_layout_ifunc_aliases::add_unused_names(&mut iplt, (files, resolution), &mut direct_ifuncs);
-        }
-        if !descriptor_direct && !direct_ifuncs.is_empty() && iplt.slots.len() != iplt.keys.len() {
-            let mut stubs = vec![false; iplt.keys.len()];
-            for scan in &per_file_got {
-                if let Some(targets) = &scan.canonical_ifuncs {
-                    bald_layout_ifunc_aliases::mark_stubs(&iplt, targets, &mut stubs);
-                }
-            }
-            for scan in &per_file_got {
-                bald_layout_ifunc_aliases::share_stubs(&iplt, &scan.ifunc_targets, &stubs, &mut direct_ifuncs);
-            }
+            let places = bald_layout_ifunc_aliases::sorted_places(&iplt, (files, resolution), &direct_ifuncs);
+            bald_layout_ifunc_aliases::add_unused_names(&mut iplt, (files, resolution), &places, &mut direct_ifuncs);
+            share_marked_stubs(&iplt, &per_file_got, &mut direct_ifuncs);
         }
         bald_layout_ifunc_aliases::retain_direct(&mut iplt, direct_ifuncs);
     }
@@ -442,4 +449,24 @@ pub fn collect(
         notoc_plt,
         toc_base,
     })
+}
+
+/// If a stub is the address of one name of an IFUNC, it is the address of all names that the files use.
+fn share_marked_stubs(
+    iplt: &IpltTable,
+    per_file: &[bald_reloc_scan::ScanResult],
+    canonical: &mut rustc_hash::FxHashSet<bald_got_key::GotTarget>,
+) {
+    if iplt.slots.len() == iplt.keys.len() {
+        return;
+    }
+    let mut stubs = vec![false; iplt.keys.len()];
+    for scan in per_file {
+        if let Some(targets) = &scan.canonical_ifuncs {
+            bald_layout_ifunc_aliases::mark_stubs(iplt, targets, &mut stubs);
+        }
+    }
+    for scan in per_file {
+        bald_layout_ifunc_aliases::share_stubs(iplt, &scan.ifunc_targets, &stubs, canonical);
+    }
 }

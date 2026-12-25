@@ -1,4 +1,5 @@
 //! LLD evaluates linker-defined aliases after choosing native IFUNC addresses.
+use super::ResolverPlace;
 use bald_got_key::GotTarget;
 use bald_input_types::{FileRef, GlobalId, InputSymbolId};
 use bald_iplt_table::{IpltSlotId, IpltTable};
@@ -46,7 +47,36 @@ pub fn unify(resolution: &Resolution<'_>, iplt: &mut IpltTable) {
     });
 }
 
-fn unify_origins(iplt: &mut IpltTable, mut origin: impl FnMut(GotTarget) -> Option<InputSymbolId>) {
+/// Give all names of an IFUNC one slot if the stub of one of them is its address. `places` has
+/// those names, sorted. Other IFUNCs keep a stub for each name, as in LLD. Returns whether slots changed.
+pub fn share_places(
+    files: &[FileRef<'_>],
+    resolution: &Resolution<'_>,
+    iplt: &mut IpltTable,
+    places: &[(ResolverPlace, IpltSlotId)],
+) -> bool {
+    let (Some(first), Some(last)) = (places.first(), places.last()) else { return false };
+    let used = first.0.0..=last.0.0;
+    let place = |target| {
+        let file = match target {
+            GotTarget::Global(id) => origin(resolution, id)?.file,
+            GotTarget::Local(file, _) => file,
+        };
+        if used.contains(&file) { super::resolver_place(files, resolution, target) } else { None }
+    };
+    let several = iplt.keys.iter().enumerate().any(|(slot, &target)| {
+        place(target).and_then(|place| super::slot_at(places, place)).is_some_and(|other| other.index() != slot)
+    });
+    if several {
+        unify_origins(iplt, place);
+    }
+    several
+}
+
+fn unify_origins<Origin: Eq + std::hash::Hash>(
+    iplt: &mut IpltTable,
+    mut origin: impl FnMut(GotTarget) -> Option<Origin>,
+) {
     let mut definitions = FxHashMap::default();
     let mut remap = Vec::with_capacity(iplt.keys.len());
     let mut keys = Vec::with_capacity(iplt.keys.len());
