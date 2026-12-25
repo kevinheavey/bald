@@ -120,4 +120,13 @@ def LinkWords : Option (List Nat × Nat) :=
   | .ok (.Ok (),t) => some (shown t)
   | _ => none
 
+/-- Three names with a slot each, of which the first and the last have one origin: the slots of the names, and the first names of the slots. -/
+def SlotsJoined : Option (List Nat × List Nat) :=
+  let origin : bald_got_key.GotTarget → Option Std.U32 := fun t => if number t = 2 then some 5#u32 else some 4#u32
+  let finds : core.ops.function.FnMut Unit bald_got_key.GotTarget (Option Std.U32) := ⟨⟨fun _ t => ok (origin t)⟩,fun _ t => ok (origin t,())⟩
+  let numbers : core.cmp.Eq Std.U32 := ⟨⟨fun a b => ok (decide (a = b)),fun a b => ok (decide (a ≠ b))⟩,fun _ => ok ()⟩
+  match (lld.unify_origins numbers ⟨fun _ _ s => ok s⟩ finds ⟨⟨[(target 1,0#u32),(target 2,1#u32),(target 3,2#u32)]⟩,.from [target 1,target 2,target 3] (by simp; scalar_tac),⟨[]⟩,⟨[]⟩⟩ ()).match with
+  | .ok t => some (t.slots.entries.map (·.2.val),t.keys.val.map number)
+  | _ => none
+
 end GotTableCases

@@ -587,6 +587,10 @@ The suite replaced 379 Kani harnesses:
     With many aliases in a script, `Origins` follows each chain once and notes where it leads. [KnownOrigins](../verification/aeneas/KnownOrigins.lean): `add_names` still gives
     each IFUNC a slot as `add_targets` does (`shared_known`), if the table lists what following the aliases finds (`Known`). That `Origins::new` makes such a table is assumed;
     a unit test compares the two for random aliases.
+  - LLD mode joins slots in steps of its own. [SlotUnion](../verification/aeneas/SlotUnion.lean): after `unify_origins`, two names have one slot exactly if the first names of
+    their old slots have one origin (`united`). [LldStubs](../verification/aeneas/LldStubs.lean) says what this means for its two callers: `unify` joins the names that stand for
+    one input symbol (`unified`), and `share_places` joins the names of one resolver if `places` has it, that is, if the stub of one of them is its address (`shared_lld`,
+    `one_slot_lld`). That `slot_at` finds each entry of the sorted `places` isn't proved.
   - [PayloadSections](../verification/aeneas/PayloadSections.lean): `get_payload_sec` finds or adds an output section with the name and changes no size or alignment.
     This is for links without an INSERT script. `Table` says that one section got the size and alignment of a table and all others stay.
     A new section has the type and the flags (write, load, execute and thread-local) that the caller asks for. An old one gets only flags that Bald asks for.
