@@ -27,6 +27,17 @@ theorem Code.read {c : Case} {a : Nat} {code : List Nat} (h : Code c a code) (k 
   have : i < n := by simpa using low
   simp [Nat.add_assoc,bytes (k+i) (by omega)]
 
+theorem Code.drop {c : Case} {a : Nat} {code : List Nat} (h : Code c a code) (k : Nat) : Code c (a+k) (code.drop k) := by
+  obtain ⟨p,near,bytes⟩ := h.place
+  refine ⟨⟨p+k,fun j n some_ fits => ?_,fun j lt => ?_⟩,fun j n some_ fits => ?_⟩
+  · rw [List.length_drop] at fits
+    rw [Nat.add_assoc,near (k+j) n some_ (by omega),Nat.add_assoc]
+  · have := lt
+    rw [List.length_drop] at this
+    rw [Nat.add_assoc,bytes (k+j) (by omega),List.getElem_drop]
+  · rw [List.length_drop] at fits
+    rw [Nat.add_assoc]; exact h.fixed (k+j) n some_ (by omega)
+
 theorem Code.has {c : Case} {a : Nat} {code : List Nat} (h : Code c a code) (k : Nat) (l : List Nat) (some_ : 0 < l.length) (fits : k+l.length ≤ code.length) :
     c.has (a+k) l = ((code.drop k).take l.length == l) := by
   obtain ⟨p,near,read⟩ := h.read k l.length some_ fits

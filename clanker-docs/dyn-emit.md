@@ -4,10 +4,10 @@ The Aeneas [manifest](../verification/aeneas/control/emit.txt) selects
 the production writers, x86-64 architecture table, getters and constants.
 [RelaFields](../verification/aeneas/control/RelaFields.lean) follows
 typed writes from the iterator and layout inputs to all three fields
-of each RELA record. It also follows the arguments of both calls to
-`jump_slot` and the initial GOT stores. [Emit](../verification/aeneas/control/Emit.lean)
-checks the generic and homogeneous TLS strides. [Plt](../verification/aeneas/control/Plt.lean)
-checks the PLT writers' strides.
+of each RELA record. [Emit](../verification/aeneas/control/Emit.lean)
+checks the generic and homogeneous TLS strides, and that `put_reloc` moves on by the size of a record.
+[PltWriter](../verification/aeneas/PltWriter.lean) proves the relocations and words of the x86-64 PLT.
+The form of the PLT with IBT in one section, `.ibt` and `.ibtMarked`, is no longer in Bald.
 
 [DynamicTags](../verification/aeneas/DynamicTags.lean) proves for x86-64 and the command line of GNU ld that `entries` in
 [bald-output-dyn-tags](../crates/bald-output-dyn-tags/src/lib.rs) returns exactly the tags that the layout asks for, in order, and then

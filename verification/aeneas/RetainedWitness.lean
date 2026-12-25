@@ -1,0 +1,188 @@
+import RetainedLibrary
+
+/-! An example for `settled`, so that its assumptions can hold together: an import was bound to the first of three libraries, which `--as-needed` left out.
+Of the other two, only the last has the name. -/
+open Aeneas Aeneas.Std Result
+open core.iter.traits.iterator
+namespace bald_dso_selection_policy
+open bald_resolve_types (Global)
+open bald_input_types (DsoId)
+open bald_dynamic (SharedObject)
+open bald_dso_definitions (DsoSym)
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
+namespace Example
+set_option maxRecDepth 8192
+
+/-- A world in which a library has the names, if any, that it has as a library with versions. A short name is its text. -/
+inductive World : Type
+
+instance kinds : Foreign World := ⟨Unit,Slice Std.U8⟩
+
+def symbol : DsoSym := ⟨0#u8,false,false,false,2#u8,false,1#u16,1#u64,0#u64,none⟩
+
+/-- What a library has for the name. -/
+def has (u : SharedObject (σ := World)) : Option DsoSym := if u.has_version_definitions then some symbol else none
+
+/-- An iterator gives one list. -/
+private theorem once {I T : Type} {next : I → Result (Option T × I)} {i : I} {xs : List T} (one : IteratorStream.Reads next i xs) :
+    ∀ {ys}, IteratorStream.Reads next i ys → xs = ys := by
+  induction one with
+  | nil stop =>
+    intro ys two
+    cases two with
+    | nil _ => rfl
+    | cons step _ => rw [stop] at step; simp at step
+  | cons step _ ih =>
+    intro ys two
+    cases two with
+    | nil stop => rw [step] at stop; simp at stop
+    | cons again rest =>
+      rw [step] at again
+      simp only [ok.injEq,Prod.mk.injEq,Option.some.injEq] at again
+      obtain ⟨rfl,rfl⟩ := again
+      rw [ih rest]
+
+open Classical in
+/-- `first_definition` as `first_exact` describes it. -/
+noncomputable def search {K T I : Type} (into : core.iter.traits.collect.IntoIterator T (K × SharedObject (σ := World)) I) (dsos : T) :
+    Result (Option (K × DsoSym)) :=
+  if h : ∃ it xs, into.into_iter dsos = ok it ∧ IteratorStream.Reads into.iteratorInst.next it xs then
+    ok (h.choose_spec.choose.findSome? fun x => (has x.2).map (x.1,·)) else fail .undef
+
+noncomputable instance : Calls World := ⟨fun into dsos _ => search into dsos,fun n => ok n⟩
+
+def x : Slice Std.U8 := .from [120#u8] (by simp; scalar_tac)
+
+private theorem searches (dsos : List (SharedObject (σ := World))) : Searches dsos x has := by
+  intro I inst it xs reads _
+  have h : ∃ it' xs, (core.iter.traits.collect.IntoIterator.Blanket inst).into_iter it = ok it' ∧ IteratorStream.Reads inst.next it' xs := ⟨it,xs,rfl,reads⟩
+  show search _ _ = _
+  unfold search
+  rw [dite_eq_left h]
+  obtain ⟨start,all⟩ := h.choose_spec.choose_spec
+  have same : it = h.choose := by simpa [core.iter.traits.collect.IntoIterator.Blanket] using start
+  have reads' : IteratorStream.Reads inst.next h.choose xs := by rw [← same]; exact reads
+  rw [once all reads']
+
+def library (defines : Bool) : SharedObject (σ := World) where
+  dynsym_base := 0#usize
+  rank := 0#u32
+  grouped := false
+  has_variant_cc := false
+  has_tls_definitions := false
+  has_ifunc_definitions := false
+  has_version_definitions := defines
+  «name» := ""
+  soname := alloc.vec.Vec.new _
+  defs := ()
+  strong_undefs := alloc.vec.Vec.new _
+  extraction_resolved := ⟨[]⟩
+  needed := alloc.vec.Vec.new _
+  audit := alloc.vec.Vec.new _
+  runpath := alloc.vec.Vec.new _
+  refs := alloc.vec.Vec.new _
+  as_needed := false
+  common_checked := false
+  indirect := false
+  archive_mode := none
+  copy_needed := false
+  copied_dependency := false
+  is_pie := false
+  e_machine := 62#u16
+  elf32 := false
+  big_endian := false
+  sections := ⟨0#u8,false,.from [] (by simp),.from [] (by simp),.from [] (by simp)⟩
+  e_flags := 0#u32
+  aarch64_features := 0#u32
+
+private theorem step_ {α : Type} {β : Type} {m : Result α} {f : α → Result β} {y : α} (h : m = ok y) (k : ∃ z, f y = ok z) : ∃ z, Std.bind m f = ok z := by
+  obtain ⟨z,is⟩ := k
+  exact ⟨z,by rw [h]; simpa using is⟩
+
+private theorem below_ {n : Std.U32} (low : n.val ≤ 2) : n < core.num.U32.MAX := by
+  have : U32.rMax = 4294967295 := by simp [U32.rMax]
+  simp [core.num.U32.MAX,this]
+  omega
+
+def libraries : Slice (SharedObject (σ := World)) := .from [library true,library false,library true] (by simp; scalar_tac)
+def left : Slice DsoId := .from [1#u32,2#u32] (by simp; scalar_tac)
+
+/-- An import of `x` from the first library. -/
+def wanted : Global (σ := World) := ⟨x,1#u32,.Dynamic 1#u32 2#u8 1#u64 false,0#u8,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩
+
+end Example
+open Example
+
+/-- **The assumptions of `settled` hold together.** In this link, the import goes to the third library. -/
+theorem Example.settled_holds : ∃ out, selected_metadata libraries wanted left false = ok out ∧ (show Std.U32 from out.1).val = 3 := by
+  have all : libraries.val = [library true,library false,library true] := Slice.from_val _ _
+  have rest : left.val = [1#u32,2#u32] := Slice.from_val _ _
+  have inside : ∀ id ∈ left.val, place id < libraries.val.length := by
+    rw [all,rest]; intro id mem
+    rcases List.mem_pair.mp mem with rfl | rfl <;> decide
+  obtain ⟨out,ran⟩ : ∃ out, selected_metadata libraries wanted left false = ok out := by
+    obtain ⟨it,o,mapped_,first_,what⟩ := searched inside (searches libraries.val)
+    have own : bald_resolve_types.DynamicSource.dso 1#u32 = ok (some (0#u32 : Std.U32)) := by
+      unfold bald_resolve_types.DynamicSource.dso
+      rw [ite_eq_right (show ¬ (1#u32 : Std.U32) = 0#u32 by decide)]
+      first
+        | rfl
+        | (obtain ⟨z,run,is,_⟩ := Straight.result (Std.U32.sub_spec (x := 1#u32) (y := 1#u32) (by simp))
+           have : z = 0#u32 := UScalar.eq_of_val_eq (by simpa using is)
+           rw [this] at run
+           exact (Straight.pass run _).trans (Straight.pass (x := (0#u32 : Std.U32)) rfl _))
+    have gone : core.option.Option.is_some_and selected_metadata.closure.Insts.CoreOpsFunctionFnOnceTupleDsoIdBool (some (0#u32 : Std.U32)) left = ok false := by
+      refine (contains_ok left (0#u32 : Std.U32)).trans ?_
+      rw [rest]; rfl
+    unfold selected_metadata
+    simp only [wanted,Bool.false_eq_true,ite_false]
+    refine step_ own (step_ gone ?_)
+    simp only [Bool.false_eq_true,ite_false]
+    refine step_ (y := ⟨left,0⟩) rfl (step_ mapped_ (step_ (y := x) rfl (step_ first_ ?_)))
+    rcases what with ⟨rfl,none_⟩ | ⟨k,id,u,d,rfl,at_,_,yes,_⟩
+    · rw [all,rest] at none_
+      have := none_ (2#u32 : Std.U32) (by simp) (library true) rfl
+      simp [has,library] at this
+    · have small : id = (1#u32 : Std.U32) ∨ id = (2#u32 : Std.U32) := by
+        have := List.mem_of_getElem? at_
+        rw [rest] at this
+        exact List.mem_pair.mp this
+      have source : ∃ s, bald_resolve_types.DynamicSource.provider id = ok s := by
+        have low : (show Std.U32 from id).val ≤ 2 := by rcases small with rfl | rfl <;> decide
+        unfold bald_resolve_types.DynamicSource.provider
+        refine step_ (y := id) rfl ?_
+        first
+          | exact step_ (y := Std.U32.wrapping_add (show Std.U32 from id) 1#u32) rfl ⟨_,rfl⟩
+          | (obtain ⟨z,run,_⟩ := Straight.result (Std.U32.add_spec (x := (show Std.U32 from id)) (y := 1#u32) (by
+               rw [show (1#u32 : Std.U32).val = 1 from rfl]; scalar_tac))
+             refine step_ (y := ()) ?_ (step_ (y := z) run ⟨_,rfl⟩)
+             have room := below_ low
+             have room : id < core.num.U32.MAX := room
+             simp [massert,room])
+      obtain ⟨s,source⟩ := source
+      have kind : ∃ t, bald_dso_definitions.DsoSym.import_type d = ok t := by
+        unfold bald_dso_definitions.DsoSym.import_type
+        split <;> exact ⟨_,rfl⟩
+      obtain ⟨t,kind⟩ := kind
+      dsimp only
+      exact step_ source (step_ kind ⟨_,rfl⟩)
+  refine ⟨out,ran,?_⟩
+  have takes := settled inside (by rw [all]; decide) (show wanted.def = .Dynamic 1#u32 2#u8 1#u64 false from rfl) (show _ = ok x from rfl) (searches _)
+    (by rw [rest]; simp [place])
+    ⟨(0#u32 : Std.U32),library true,symbol,by simp [Bound,place],by simp [all,place],rfl,by simp [importType,symbol,bald_elf_types.STT_GNU_IFUNC],
+      fun y less => absurd less (Nat.not_lt_zero _)⟩ ran
+  rw [all,rest] at takes
+  rcases takes with ⟨_,_,none_⟩ | ⟨k,id,u,d,at_,lib,yes,source,_,_⟩
+  · have := none_ (2#u32 : Std.U32) (by simp) (library true) rfl
+    simp [has,library] at this
+  · rcases k with _ | _ | k
+    · cases (Option.some.inj at_ : (1#u32 : Std.U32) = id)
+      cases (Option.some.inj lib : library false = u)
+      simp [has,library] at yes
+    · cases (Option.some.inj at_ : (2#u32 : Std.U32) = id)
+      rw [source]; rfl
+    · simp at at_
+
+#print axioms Example.settled_holds
+end bald_dso_selection_policy

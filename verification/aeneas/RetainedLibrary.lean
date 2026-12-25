@@ -86,7 +86,7 @@ private theorem listed (dsos : Slice (SharedObject (σ := σ))) : ∀ ids : List
       · simpa using are i y (by simpa using at_)
 
 /-- An import that has to look again takes the first library that is still there and has the name. -/
-private theorem searched {dsos : Slice (SharedObject (σ := σ))} {retained : Slice DsoId} {text}
+theorem searched {dsos : Slice (SharedObject (σ := σ))} {retained : Slice DsoId} {text}
     {has : SharedObject (σ := σ) → Option DsoSym} (inside : ∀ id ∈ retained.val, place id < dsos.val.length) (search : Searches dsos.val text has) :
     ∃ it o, Iterator.map.default (IteratorSliceIter DsoId)
         selected_metadata.closure_2.Insts.CoreOpsFunctionFnMutTupleShared5DsoIdPairDsoIdShared6SharedObject ⟨retained,0⟩ dsos = ok it ∧
@@ -158,7 +158,7 @@ private theorem type_exact {d : DsoSym} {t} (ran : bald_dso_definitions.DsoSym.i
 /-- The library that the import has now, by its place. -/
 def Bound (source : bald_resolve_types.DynamicSource) (id : DsoId) : Prop := (show Std.U32 from source).val = place id + 1
 
-private theorem contains_ok (s : Slice DsoId) (x : DsoId) :
+theorem contains_ok (s : Slice DsoId) (x : DsoId) :
     core.slice.Slice.contains bald_input_types.DsoId.Insts.CoreCmpPartialEqDsoId s x = ok (decide (x ∈ s.val)) := by
   unfold core.slice.Slice.contains
   induction s.val with

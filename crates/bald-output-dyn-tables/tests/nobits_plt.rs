@@ -53,7 +53,7 @@ fn each_omitted_stream_preserves_all_backed_streams_on_every_architecture() {
                 continue;
             }
             let retpoline = variant == 2;
-            let ibt = variant == 1 && (x86 || arch.is_aarch64());
+            let ibt = variant == 1 && (arch == Arch::X86 || arch.is_aarch64());
             let pac = variant == 1 && arch.is_aarch64();
             let (header, entry) = if retpoline {
                 bald_x86_retpoline::plt_geometry(arch == Arch::X86_64, false)
@@ -63,7 +63,7 @@ fn each_omitted_stream_preserves_all_backed_streams_on_every_architecture() {
                 (bald_elf_ppc64::v1_plt_header_size(2), 16)
             } else {
                 (
-                    if x86 && ibt { if arch == Arch::X86_64 { 32 } else { 16 } } else { plt0_size(arch) },
+                    plt0_size(arch),
                     if x86 && ibt {
                         32
                     } else if arch.is_aarch64() && ibt {

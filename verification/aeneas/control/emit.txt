@@ -1,7 +1,3 @@
-output-dyn-tables +classic plt::write_x86_64
-output-dyn-tables +ibt plt::write_x86_64_ibt
-output-dyn-tables +endbr write_x86_64_ibt::ENDBR64
-output-dyn-tables +split split_ibt::write_x86_64
 output-dyn-tables reach plt::check_x86_64_reach
 output-dyn-records +put RelocationLayout<*>}::put
 output-dyn-records +fast tls::symbolic_tpoff

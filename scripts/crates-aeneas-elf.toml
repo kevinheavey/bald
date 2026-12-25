@@ -740,7 +740,7 @@ roots = ["crate::required::visit_missing", "crate::required::satisfied", "crate:
 include = ["bald_resolve_types::_", "bald_input_types::_", "bald_elf_types::_", "bald_dso_definitions::DsoSym", "bald_dso_definitions::_::import_type", "bald_dynamic::SharedObject", "bald_dynamic::DsoRef", "bald_dynamic::DsoRefKind", "bald_dynamic::_::eq"]
 arbitrary = true
 cases = "RequiredNamesCases"
-modules = { LoopRounds = [], RequiredNames = ["reports", "provided"], Straight = [], IteratorStream = [], RetainedLibrary = ["reselected", "settled"] }
+modules = { LoopRounds = [], RequiredNames = ["reports", "provided"], Straight = [], IteratorStream = [], RetainedLibrary = ["reselected", "settled"], RetainedWitness = ["Example.settled_holds"] }
 
 [layout-dyn-info]
 roots = ["crate::dynsym::name_symbols", "crate::dynsym::insert_participating", "crate::dynsym::import_groups", "crate::dynsym::symbol_order"]
@@ -1952,7 +1952,7 @@ arbitrary = true
 parallel = true
 opaque = ["bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_input_types::_::relas_for", "crate::whole_section", "crate::sorted_relas", "crate::relocations_outside_records"]
 cases = "FrameSourceCases"
-modules = { Straight = [], FrameSource = ["asks"], FrameKeys = ["key_exact"], FrameSection = ["parse_exact"], FrameAny = ["section_exact"], FrameOutput = ["gathering", "inputs", "described", "collected"], FramePlan = ["appends", "planned"], FrameTrack = ["observes", "tracks", "ends"], FrameWholeLink = ["finds", "whole_link"], FrameAnyLink = ["any_finds", "any_link"] }
+modules = { Straight = [], FrameSource = ["asks"], FrameKeys = ["key_exact"], FrameSection = ["parse_exact"], FrameAny = ["section_exact"], FrameOutput = ["gathering", "inputs", "described", "collected"], FramePlan = ["appends", "planned"], FrameTrack = ["observes", "tracks", "ends"], FrameWholeLink = ["finds", "whole_link"], FrameAnyLink = ["any_finds", "any_link"], FrameWitness = ["witness"] }
 
 [output-eh-reloc]
 seconds = 50
@@ -1994,9 +1994,9 @@ modules = { Straight = [], FrameRoom = ["table_size_exact", "settle_exact"] }
 "alloc.rcs.arc.Arc" = "T"
 
 [x86-retpoline]
-roots = ["crate::x86_64_iplt_jump"]
+roots = ["crate::x86_64_iplt_jump", "crate::plt::write"]
 cases = "IpltJumpCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], IpltJump = ["jump_exact", "jumps", "entered"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], IpltJump = ["jump_exact", "jumps", "entered"], LoopRounds = [], PltWriter = ["entry_exact", "lazy_exact", "stores_slice", "round", "written", "present", "called_exact", "waits", "witness", "contract", "contract_starts"] }
 
 [output-plt]
 roots = ["crate::reach::disp32"]
