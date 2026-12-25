@@ -10936,3 +10936,10 @@ clang-21 is now 109.62 MB (before 111.50, ld64 109.65) and its `__text`
 is unchanged within noise. An address in data that may be the end of one
 number rather than the start of the next (a section-relative pointer) keeps
 that object's numbers together, and a number a symbol names stays apart.
+
+**Losing weak copies are not folded.** Folding took in every copy of a weak
+function, and most lose to another object's and are left out of the image.
+Now that the winners are known first, only they are candidates: on clang-21
+`macho-icf` went from 83.0 to 59.5 ms (medians of 41 in a VM), with the
+same output. A CPU profile then puts folding at about 35 of a link's 460
+CPU ms, and the kernel at 169.

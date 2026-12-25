@@ -129,15 +129,21 @@ fn target_of(
 /// functions that are only called and auto-hidden weak definitions, and
 /// keeps an exported function's address its own. A weak name is exported
 /// when any of its copies is (`exported_weak`), whichever copy wins.
+///
+/// A weak copy that loses to another (`winners`) is no atom to fold: the
+/// image leaves it out, and references by its name reach the winner.
 fn unobservable_atoms(
     obj: &MachoObject,
     oi: ObjectId,
     object_names: &ObjectNames,
     exported_weak: &FxHashSet<NameId>,
     taken: &Taken,
+    winners: Option<&Winners>,
 ) -> Vec<bool> {
     // Atoms with a name every copy of which is auto-hidden.
     let mut exempt = vec![false; obj.sections.len()];
+    // Atoms with a name that reaches them.
+    let mut reached = vec![false; obj.sections.len()];
     // Marked: named only privately, and by no name whose address is taken.
     let mut state = vec![Naming::Unnamed; obj.sections.len()];
     for (index, symbol) in obj.symbols.iter().enumerate() {
@@ -154,17 +160,21 @@ fn unobservable_atoms(
             // Assembler-local labels (`ltmp0`, `l_...`) name nothing.
             if !obj.sym_name(symbol).starts_with(b"l") {
                 slot.note(true);
+                reached[atom] = true;
             }
             continue;
         }
-        let name = object_names.get(InputSymbolId::new(oi, SymbolId::from_usize_unchecked(index)));
+        let id = InputSymbolId::new(oi, SymbolId::from_usize_unchecked(index));
+        let name = object_names.get(id);
         let exported =
             !symbol.is_private_ext() && !auto_hidden(symbol) || symbol.is_weak_def() && exported_weak.contains(&name);
         slot.note(!exported && !taken.name(name));
         exempt[atom] |= taken.exempt(name);
+        let winner = winners.and_then(|winners| winners.get(name));
+        reached[atom] |= winner.is_none_or(|winner| winner == id);
     }
     (state.into_iter().zip(exempt).enumerate())
-        .map(|(atom, (naming, exempt))| naming.only_marked() && !taken.atom(oi, atom, exempt))
+        .map(|(atom, (naming, exempt))| reached[atom] && naming.only_marked() && !taken.atom(oi, atom, exempt))
         .collect()
 }
 
@@ -261,6 +271,8 @@ pub fn build(
     } else {
         exported_weak_names(par, objects, object_names)
     };
+    // An alias can bind a name to something other than its definition.
+    let winners = (!aliased).then(|| Winners::new(par, objects, object_names, mode == IcfMode::Deduplicate));
     let taken = (mode == IcfMode::Deduplicate).then(|| bald_macho_icf_taken::find(par, objects, object_names));
     let per_object: Vec<Vec<usize>> = (par.iter(objects).enumerate())
         .map(|(oi, obj)| {
@@ -293,7 +305,7 @@ pub fn build(
                 }
                 _ => (taken.as_ref()).map(|taken| {
                     let oi = ObjectId::from_usize_unchecked(oi);
-                    unobservable_atoms(obj, oi, object_names, &exported_weak, taken)
+                    unobservable_atoms(obj, oi, object_names, &exported_weak, taken, winners.as_ref())
                 }),
             };
             (obj.sections.iter().enumerate())
@@ -329,8 +341,6 @@ pub fn build(
         })
         .collect();
 
-    // An alias can bind a name to something other than its definition.
-    let winners = (!aliased).then(|| Winners::new(par, objects, object_names, mode == IcfMode::Deduplicate));
     let bindings =
         Bindings { objects, names: object_names, flat_namespace, ids: &ids, winners: winners.as_ref(), literals };
     let metadata: Vec<_> = par
