@@ -2,7 +2,7 @@ import LayoutSegmentNumbers
 import LoopRun
 
 /-! **Positions after empty sections leave the order.** Segments and groups of notes name their first and last section by its position in the
-order. The final order leaves out sections, and `renumber_segments` and `renumber_notes` give the new positions of the same sections. -/
+order. `drop_empty` leaves sections out of it, and `renumber_segments` and `renumber_notes` give the new positions of the same sections. -/
 open Aeneas Aeneas.Std Result
 set_option linter.unusedSimpArgs false
 namespace SegmentNumbers
@@ -18,6 +18,46 @@ structure Kept (keep : Id → Bool) (before after : List Id) (s t : Segment) : P
   same : t = { s with first := t.first, last := t.last }
   holds : s.first.val ≤ s.last.val → s.last.val < before.length → held after t = (held before s).filter keep
   bare : ¬(s.first.val ≤ s.last.val ∧ s.last.val < before.length) → t = s
+
+private theorem retained {T F : Type} (inst : core.ops.function.FnMut F T Bool) (f : F) (p : T → Bool) : ∀ xs : List T,
+    (∀ x ∈ xs, inst.call_mut f x = ok (p x,f)) → alloc.vec.retainList inst f xs = ok (xs.filter p)
+  | [], _ => rfl
+  | x :: xs, h => by
+    rw [alloc.vec.retainList,h x List.mem_cons_self]
+    have rest := retained inst f p xs fun y my => h y (List.mem_cons_of_mem _ my)
+    cases e : p x <;> simp [rest,e]
+
+/-- **What leaves the order.** Only sections without bytes go, and those that stay keep their order. `total` says that the test for the others returns. -/
+theorem emptied {F : Type} (inst : core.ops.function.Fn F Id Bool) (kept : F) (total : ∀ id, ∃ b, inst.call kept id = ok b)
+    (outsecs : Slice bald_layout_merge_types.OutputSection) (order : alloc.vec.Vec Id)
+    (valid : ∀ id ∈ order.val, ∃ s, outsecs.val[(UScalar.cast .Usize id : Std.Usize).val]? = some s) :
+    ∃ (out : alloc.vec.Vec Id) (keep : Id → Bool), drop_empty inst outsecs order kept = ok out ∧ out.val = order.val.filter keep ∧
+      ∀ id ∈ order.val, keep id = false → ∃ s, outsecs.val[(UScalar.cast .Usize id : Std.Usize).val]? = some s ∧ s.size.val = 0 := by
+  choose K hK using total
+  let keep (id : Id) : Bool := match outsecs.val[(UScalar.cast .Usize id : Std.Usize).val]? with
+    | some s => decide (s.size ≠ 0#u64) || K id
+    | none => true
+  have small : (order.val.filter keep).length ≤ Std.Usize.max := (List.length_filter_le _ _).trans order.property
+  refine ⟨.from (order.val.filter keep) small,keep,?_,by simp,fun id mem gone => ?_⟩
+  · have run := retained (drop_empty.closure.Insts.CoreOpsFunctionFnMutTupleShared4OutputSectionIdBool inst) (outsecs,kept) keep order.val
+      fun id mem => ?_
+    · unfold drop_empty alloc.vec.Vec.retain
+      refine (Straight.pass run _).trans ?_
+      rw [dite_eq_left small]
+    · obtain ⟨s,h⟩ := valid id mem
+      have is : keep id = (decide (s.size ≠ 0#u64) || K id) := by simp only [keep,h]
+      rw [is]
+      refine (Straight.pass (rfl : bald_layout_merge_types.OutputSectionId.index id = ok _) _).trans ?_
+      refine (Straight.pass (LoopRun.peek h) _).trans ?_
+      by_cases z : s.size = 0#u64
+      · refine (ite_eq_right (by simp [z])).trans ((Straight.pass (hK id) _).trans ?_)
+        simp [z]
+      · refine (ite_eq_left (bne_iff_ne.mpr z)).trans ?_
+        simp [z]
+  · obtain ⟨s,h⟩ := valid id mem
+    have is : keep id = (decide (s.size ≠ 0#u64) || K id) := by simp only [keep,h]
+    rw [is] at gone
+    exact ⟨s,h,by simp at gone; exact gone.1⟩
 
 private theorem number_ (a b : Id) : UScalar.cast .Usize a = UScalar.cast .Usize b ↔ a = b := by
   refine ⟨fun h => ?_,fun h => by rw [h]⟩
@@ -363,6 +403,7 @@ theorem notes_kept (groups : Slice Group) (before order : Slice Id)
   simp only [List.get_eq_getElem]
   rw [this]; exact k
 
+#print axioms emptied
 #print axioms segments_kept
 #print axioms notes_kept
 end SegmentNumbers

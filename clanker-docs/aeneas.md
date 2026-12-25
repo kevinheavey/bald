@@ -1014,9 +1014,9 @@ The suite replaced 379 Kani harnesses:
   assumes what `Ready` says about the sections and their order, and an image that ends below 2^47. `LayoutStage.refiled` allows for sections
   without memory that go back to the end of the file. `assign_addresses` first asks `ordinary::route`, which calls `assign` for exactly the links that
   `OrdinaryRoute.link_route` names.
-- [SegmentNumbers](../verification/aeneas/SegmentNumbers.lean): once empty sections have left the order, `renumber_segments` gives each segment the
-  range of its sections that stay, and changes nothing else (`segments_kept`). Groups of notes keep the sections at their ends (`notes_kept`). It takes the new order
-  as the old one without some sections, which `drop_empty_sections` has to show.
+- [SegmentNumbers](../verification/aeneas/SegmentNumbers.lean): `drop_empty` only takes sections without bytes out of the order (`emptied`). Then
+  `renumber_segments` gives each segment the range of its sections that stay, and changes nothing else (`segments_kept`). Groups of notes keep the
+  sections at their ends (`notes_kept`). `drop_empty_sections` calls `drop_empty` unless no section is empty; its test for the empty sections to keep is not translated.
 - [Addressed](../verification/aeneas/Addressed.lean): the two functions that get the sections and segments to change after the address stage,
   `make_room` and `check_sections`, leave those of an ordinary x86-64 link as they are (`room_kept`, `check_kept`).
 - [OrdinaryOptions](../verification/aeneas/OrdinaryOptions.lean): `options` gives a link the default addresses exactly if both page sizes are powers of
