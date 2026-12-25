@@ -23,6 +23,20 @@ pub fn make_room(
     if slack || unwind { bald_layout_unloaded::add_room(slack, unwind, outsecs, order, end) } else { end }
 }
 
+/// Whether the image keeps its PT_PHDR, and its number of headers, for a table of `phnum` rows that ends at `table_end`.
+/// Only a mapped table gets a PT_PHDR, unless it is `required`.
+pub fn header_table(
+    segments: &[Segment],
+    (header, table_end): (u64, u64),
+    (phdr, required): (bool, bool),
+    phnum: u64,
+) -> (bool, u64) {
+    if phdr && !required && bald_layout_placement::header_segment(segments, header, table_end).is_none() {
+        return (false, phnum - 1);
+    }
+    (phdr, phnum)
+}
+
 /// Check that every section fits in the address space and that no two share addresses. Gives the second failure
 /// as text where relaxation may still part the sections. A script's `NOINHIBIT_EXEC` makes it a warning.
 pub fn check_sections(
