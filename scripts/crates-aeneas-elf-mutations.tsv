@@ -39,9 +39,11 @@ OnPool	resolve-extract-speculate	src/lib.rs	Some(pool) => par.install_in(pool, w
 BothFiles	resolve-dso-types	src/lib.rs	.reduce(|| 0, |a, b| a | b)	.reduce(|| 0, |a, b| a & b)	some 6	some 0	DefinedTypes	all_types
 CopyPieces	output-dyn-symbols	src/lib.rs	.zip(par.chunks(source, CHUNK))	.zip(par.chunks(source, CHUNK / (1 << 19)))	some [1, 2, 3]	none	DynSymbolsCopy	copied
 AliasRow	output-dyn-symbols	src/lib.rs	aliases[alias].index.index() == index {	aliases[alias].index.index() == index + 1 {	some [0, 100, 1, 2]	some [100, 0, 1, 2]	SymbolPlaces	placed
+TableRows	output-dyn-symbols	src/lib.rs	1 + run * RUN	2 + run * RUN	some [0, 100, 1, 2]	some [100, 1, 2, 3]	SymbolTableRuns	table_filled
 Payloads	output-dyn-symbols	src/lib.rs	if !string_range.is_empty() {	if string_range.is_empty() {	some [0, 5, 6, 0, 7, 8, 0, 0]	some [0, 0, 0, 0, 7, 8, 0, 0]	DynamicPayload	stored
 PayloadRange	output-dyn-symbols	src/lib.rs	if end > output_len {	if end > output_len + 1 {	[some (20, 28), none]	[some (20, 28), some (20, 28)]	DynamicPayload	ranged
 ImportKind	output-dyn-entry	src/lib.rs	if sym_type == STT_GNU_IFUNC && shndx == SHN_UNDEF	if sym_type == STT_GNU_IFUNC && shndx != SHN_UNDEF	some 2	some 10	DynamicRows	imported
+ListedName	output-dyn-entry	src/lib.rs	self.dynamic.dynsym_name_offs[position]	self.dynamic.dynsym_name_offs[position / 2]	some 2	some 1	ListedSymbols	listed
 ScriptThread	output-dyn-entry	src/lib.rs	if script.is_some_and(|(kind, _)| kind == STT_TLS) {	if script.is_some_and(|(kind, _)| kind != STT_TLS) {	some true	some false	LinkerRows	linked
 CopiedValue	output-dyn-entry	src/lib.rs	Some(&(address, shndx, _)) => (shndx, address, size),	Some(&(_, shndx, _)) => (shndx, assigned.resolved_value(), size),	some true	some false	CopiedRows	copied
 UndefinedValue	output-dyn-entry	src/lib.rs	undefined_type(sym_type, SHN_UNDEF), SHN_UNDEF, 0, 0)	undefined_type(sym_type, SHN_UNDEF), SHN_UNDEF, 0, 1)	some true	some false	CopiedRows	undefined

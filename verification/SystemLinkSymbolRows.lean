@@ -298,9 +298,10 @@ theorem others_right {t : LoadedTables} {rows : List Row} {names : Nat → Optio
     simp only [defined,ite_true,HashSet.contains_ofList,List.contains_iff_mem,Bool.or_eq_true]
     exact good.imp_right fun g => by have := g _ sym; rwa [defined] at this
 
-/-- There is a file with these rows, so that the assumption `Stored` can hold. Its strings are the bytes of the rows, and it has no versions. -/
-theorem stored_exists (rows : List Row) (some_ : rows ≠ []) (few : rows.length < 2^32) : ∃ t : LoadedTables,
-    Stored t rows (t.view.string t.bytes) [] ∧ (∀ n, (t.view.string t.bytes n).isSome) ∧ t.view.own = [] ∧ t.view.versions = [] := by
+/-- There is a file with these rows. Its strings are the bytes of the rows, and it has no versions. -/
+theorem file_exists (rows : List Row) (some_ : rows ≠ []) (few : rows.length < 2^32) : ∃ t : LoadedTables,
+    Stored t rows (t.view.string t.bytes) [] ∧ (t.view.tags.lookup 5 = some 0 ∧ mapRange t.view.segments t.bytes.size 0 1 = some 0 ∧ Has t.bytes 0 (rows.flatMap Row.bytes)) ∧
+      (∀ n, (t.view.string t.bytes n).isSome) ∧ t.view.own = [] ∧ t.view.versions = [] := by
   have bytes_small : ∀ c ∈ rows.flatMap Row.bytes, c < 256 := by
     intro c mem
     obtain ⟨r,-,mem⟩ := List.mem_flatMap.mp mem
@@ -327,13 +328,21 @@ theorem stored_exists (rows : List Row) (some_ : rows ≠ []) (few : rows.length
     simp [ss,mapRange,hit_,well,translate,limit]; omega
   let v : View := ⟨.x86,3,0,ss,[],[],[(5,0),(6,0)],none,[],{},[],[],[]⟩
   have strings_ : v.offset b 0 1 = some 0 := map_ 1 (by decide) (by omega)
-  refine ⟨⟨b,v⟩,⟨rfl,?_,⟨0,0,rfl,map_ _ (by omega) (by omega),by rw [data_]; exact has⟩,fun _ _ => rfl,.inl ⟨rfl,rfl⟩⟩,fun n => ?_,rfl,rfl⟩
+  refine ⟨⟨b,v⟩,⟨rfl,?_,⟨0,0,rfl,map_ _ (by omega) (by omega),by rw [data_]; exact has⟩,fun _ _ => rfl,.inl ⟨rfl,rfl⟩⟩,
+    ⟨rfl,strings_,has⟩,fun n => ?_,rfl,rfl⟩
   · simp [v,ss,layoutOk,well,limit]; omega
   · change (v.string b n).isSome = true
     unfold View.string
     rw [show v.tags.lookup 5 = some 0 from rfl]
     simp only [Option.bind_eq_bind,Option.bind_some,strings_]; rfl
 
+/-- So the assumption `Stored` can hold. -/
+theorem stored_exists (rows : List Row) (some_ : rows ≠ []) (few : rows.length < 2^32) : ∃ t : LoadedTables,
+    Stored t rows (t.view.string t.bytes) [] ∧ (∀ n, (t.view.string t.bytes n).isSome) ∧ t.view.own = [] ∧ t.view.versions = [] := by
+  obtain ⟨t,stored,-,rest⟩ := file_exists rows some_ few
+  exact ⟨t,stored,rest⟩
+
+#print axioms file_exists
 #print axioms stored_exists
 #print axioms paired_all
 #print axioms lists_right

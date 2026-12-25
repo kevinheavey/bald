@@ -99,14 +99,13 @@ theorem before_next {l : List CopyAlias} (up : Ascending l) (n : Nat) :
     · simp only [Option.any_some,h,beq_self_eq_true,ite_true]; omega
     · simp only [Option.any_some,beq_iff_eq,h,ite_false]; omega
 
-variable {F O : Type} (inst : core.ops.function.Fn F CopyAlias (core.result.Result Sym anyhow.Error))
-  (inst' : core.ops.function.FnMut O (Std.Usize × Std.Usize) (core.result.Result Sym anyhow.Error))
+variable {M S : Type} (inst : MakeRows M S)
 
 /-- What belongs in row `n`: the alias with this row, or else the ordinary symbol whose position is the number of ordinary rows before. -/
-def Right (f : F) (l : List CopyAlias) (n : Nat) (s : Sym) : Prop :=
-  (∀ a ∈ l, row a = n → inst.call f a = ok (.Ok s)) ∧
-    ((∀ a ∈ l, row a ≠ n) → ∃ (o o' : O) (position index : Std.Usize), inst'.call_mut o (position,index) = ok (.Ok s,o') ∧
-      position.val = n-1-before l n ∧ index.val = n)
+structure Right (f : M) (l : List CopyAlias) (n : Nat) (s : Sym) : Prop where
+  copy : ∀ a ∈ l, row a = n → inst.of_alias f a = ok (.Ok s)
+  usual : (∀ a ∈ l, row a ≠ n) → ∃ (position index : Std.Usize) (o o' : alloc.vec.Vec S), inst.ordinary f position index o = ok (.Ok s,o') ∧
+    position.val = n-1-before l n ∧ index.val = n
 
 private theorem index_ (x : bald_input_types.DynamicSymbolId) : ∃ i, bald_input_types.DynamicSymbolId.index x = ok i ∧ i.val = UScalar.val (ty := .U32) x := by
   refine ⟨_,rfl,?_⟩
@@ -114,14 +113,14 @@ private theorem index_ (x : bald_input_types.DynamicSymbolId) : ∃ i, bald_inpu
   exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (UScalar.hBounds (ty := .U32) x) (by scalar_tac))
 
 /-- After `k` rows. -/
-def Inv (f : F) (rows : Slice Sym) (start : Nat) (l : List CopyAlias) (q : core.ops.range.Range Std.Usize × Slice Sym × O × Std.Usize × Std.Usize) : Prop :=
+def Inv (f : M) (rows : Slice Sym) (start : Nat) (l : List CopyAlias) (q : core.ops.range.Range Std.Usize × Slice Sym × alloc.vec.Vec S × Std.Usize × Std.Usize) : Prop :=
   ∃ k : Std.Usize, q.1 = ⟨k,Slice.len rows⟩ ∧ k.val ≤ rows.val.length ∧ q.2.1.val.length = rows.val.length ∧
     q.2.2.2.1.val = before l (start+k.val) ∧ q.2.2.2.2.val = start+k.val-1-before l (start+k.val) ∧
-    ∀ j s, j < k.val → q.2.1.val[j]? = some s → Right inst inst' f l (start+j) s
+    ∀ j s, j < k.val → q.2.1.val[j]? = some s → Right inst f l (start+j) s
 
 /-- At the end. -/
-def Filled (f : F) (rows : Slice Sym) (start : Nat) (l : List CopyAlias) (r : core.result.Result Unit anyhow.Error × Slice Sym) : Prop :=
-  r.1 = .Ok () → r.2.val.length = rows.val.length ∧ ∀ k s, r.2.val[k]? = some s → Right inst inst' f l (start+k) s
+def Filled (f : M) (rows : Slice Sym) (start : Nat) (l : List CopyAlias) {R : Type} (r : core.result.Result Unit anyhow.Error × Slice Sym × R) : Prop :=
+  r.1 = .Ok () → r.2.1.val.length = rows.val.length ∧ ∀ k s, r.2.1.val[k]? = some s → Right inst f l (start+k) s
 
 /-- An error ends the loop. -/
 local macro "fails" : tactic => `(tactic| (
@@ -132,17 +131,17 @@ local macro "fails" : tactic => `(tactic| (
   cases eq))
 
 /-- If `fill_rows` succeeds, each row holds the symbol that belongs there. -/
-theorem placed (rows : Slice Sym) (start : Std.Usize) (aliases : Slice CopyAlias) (f : F) (o : O) (up : Ascending aliases.val)
+theorem placed (rows : Slice Sym) (start : Std.Usize) (aliases : Slice CopyAlias) (f : M) (o : alloc.vec.Vec S) (up : Ascending aliases.val)
     (positive : 0 < start.val) (small : start.val+rows.val.length ≤ Std.Usize.max) :
-    Gives (fill_rows inst inst' rows start aliases f o) (Filled inst inst' f rows start.val aliases.val) := by
+    Gives (fill_rows inst rows start aliases f o) (Filled inst f rows start.val aliases.val) := by
   have most : ∀ n, before aliases.val n ≤ aliases.val.length := fun _ => List.countP_le_length
   have wide := aliases.property
   obtain ⟨first,run,first_⟩ := Straight.result (core.slice.Slice.partition_point.spec
-    (fill_rows.closure.Insts.CoreOpsFunctionFnMutTupleShared3CopyAliasBool inst inst') aliases start (before aliases.val start.val) (most _)
+    (fill_rows.closure.Insts.CoreOpsFunctionFnMutTupleShared5CopyAliasBool inst) aliases start (before aliases.val start.val) (most _)
     fun i hi => by
       obtain ⟨j,got,j_⟩ := index_ aliases.val[i].index
       have := split_ up start.val i _ (List.getElem?_eq_getElem hi)
-      simp only [fill_rows.closure.Insts.CoreOpsFunctionFnMutTupleShared3CopyAliasBool.call_mut,got,bind_ok,bind_tc_ok]
+      simp only [fill_rows.closure.Insts.CoreOpsFunctionFnMutTupleShared5CopyAliasBool.call_mut,got,bind_ok,bind_tc_ok]
       have : (j < start) = (i < before aliases.val start.val) := by rw [← propext this]; exact congrArg (· < start.val) j_
       simp only [this])
   unfold fill_rows
@@ -154,7 +153,7 @@ theorem placed (rows : Slice Sym) (start : Std.Usize) (aliases : Slice CopyAlias
   obtain ⟨global,a2,b2,v2⟩ := Straight.minusSize i first (by omega)
   simp only [lift,a1,b1,a2,b2,bind_ok,bind_tc_ok]
   unfold fill_rows_loop
-  refine Gives.loops (Inv inst inst' f rows start.val aliases.val) ?_
+  refine Gives.loops (Inv inst f rows start.val aliases.val) ?_
     ⟨0#usize,rfl,Nat.zero_le _,rfl,by rw [first_]; rfl,by change global.val = _; rw [v2,v1,first_]; rfl,fun j s lt => absurd lt (Nat.not_lt_zero _)⟩
   rintro ⟨it,table,o,alias_,global⟩ ⟨k,rfl,le,size,a_,g_,done_⟩
   dsimp only at size a_ g_ done_ ⊢
@@ -172,17 +171,18 @@ theorem placed (rows : Slice Sym) (start : Std.Usize) (aliases : Slice CopyAlias
   rw [show start.val+k.val-1+1 = start.val+k.val by omega] at fits
   simp only [next,bind_ok,uncurry,a3,b3,lift]
   -- Store the symbol and go on.
-  have store (s : Sym) (o' : O) (alias' global' : Std.Usize) (right : Right inst inst' f aliases.val (start.val+k.val) s)
+  have store (s : Sym) (o' : alloc.vec.Vec S) (alias' global' : Std.Usize) (right : Right inst f aliases.val (start.val+k.val) s)
       (a' : alias'.val = before aliases.val (start.val+k.val+1)) (g' : global'.val = start.val+k.val-before aliases.val (start.val+k.val+1)) :
       Gives (Slice.update table k s >>= fun t => ok (cont ((⟨k',Slice.len rows⟩ : core.ops.range.Range Std.Usize),t,o',alias',global')))
-        (fun r => match r with
-          | cont q => Inv inst inst' f rows start.val aliases.val q
-          | done r => Filled inst inst' f rows start.val aliases.val r) := by
+        (fun (r : ControlFlow (core.ops.range.Range Std.Usize × Slice Sym × alloc.vec.Vec S × Std.Usize × Std.Usize) (core.result.Result Unit anyhow.Error × Slice Sym × alloc.vec.Vec S)) =>
+          match r with
+          | cont q => Inv inst f rows start.val aliases.val q
+          | done r => Filled inst f rows start.val aliases.val r) := by
     obtain ⟨t,put,are⟩ := Straight.result (Slice.update_spec table k s (by simpa using (show k.val < table.val.length by omega)))
     simp only [put,bind_ok,bind_tc_ok]
     have are : t.val = table.val.set k.val s := by rw [are]; simp
     refine Gives.ret ?_
-    change Inv _ _ _ _ _ _ _
+    change Inv _ _ _ _ _ _
     refine ⟨k',rfl,by omega,by rw [are]; simpa using size,by rw [k_]; exact a',by dsimp only; rw [k_,g']; congr 1,fun j s' lt at_ => ?_⟩
     dsimp only at at_
     rw [are] at at_
@@ -201,11 +201,11 @@ theorem placed (rows : Slice Sym) (start : Std.Usize) (aliases : Slice CopyAlias
   have count_ : (Slice.len aliases).val = aliases.val.length := by simp
   -- An ordinary symbol.
   have usual (next_ : before aliases.val (start.val+k.val+1) = before aliases.val (start.val+k.val)) :
-      ∀ (r : core.result.Result Sym anyhow.Error) (o' : O), inst'.call_mut o (p,index) = ok (r,o') → ∀ s, r = .Ok s →
-        Right inst inst' f aliases.val (start.val+k.val) s := by
+      ∀ (r : core.result.Result Sym anyhow.Error) (o' : alloc.vec.Vec S), inst.ordinary f p index o = ok (r,o') → ∀ s, r = .Ok s →
+        Right inst f aliases.val (start.val+k.val) s := by
     intro r o' called s eq
     subst eq
-    refine ⟨fun a mem e => ?_,fun _ => ⟨o,o',p,index,called,by omega,v3⟩⟩
+    refine ⟨fun a mem e => ?_,fun _ => ⟨p,index,o,o',called,by omega,v3⟩⟩
     obtain ⟨i,at_⟩ := List.getElem?_of_mem mem
     have one := split_ up (start.val+k.val) i a at_
     have two := split_ up (start.val+k.val+1) i a at_
