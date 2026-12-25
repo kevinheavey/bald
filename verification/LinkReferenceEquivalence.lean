@@ -96,12 +96,9 @@ defines them, and so does Bald in GNU mode. The reference should too, but it
 keeps the definition as LLD does. -/
 def Assigned (n : List Nat) : Prop := n ∈ ["_edata","__bss_start","_end"].map LinkReserved.ascii
 
-/-- No selected input defines a name that the default script assigns, and
---defsym defines each name once. GNU ld, LLD and Bald use the last of several
-definitions. The reference refuses them, which is a gap in the reference. -/
-def Unassigned (opt : LinkOptions) (i : LinkResolve.Input) : Prop :=
-  (∀ o ∈ LinkResolve.select i, ∀ t ∈ o.defs, ∀ n, Assigned n → t.key ≠ key n) ∧
-    (opt.definitions.map (·.name.bytes)).Nodup
+/-- No selected input defines a name that the default script assigns. -/
+def Unassigned (i : LinkResolve.Input) : Prop :=
+  ∀ o ∈ LinkResolve.select i, ∀ t ∈ o.defs, ∀ n, Assigned n → t.key ≠ key n
 
 /-- An allocated input section. -/
 structure Contribution where
@@ -220,7 +217,7 @@ inductive Asks (files : Files) (args : List String) : Demand → Prop
       r.options.markers = [] →
       (∀ ms rm i ps a, decodeWith r.regular ms r.options rm = .ok (i,ps,a) →
         (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate (r.regular ++ ms) i ∧ Unread i ps ∧
-          Unpooled r.options i ps ∧ ¬Passed files src.files r.options i ∧ ¬Overtaken i ∧ Unassigned r.options i) →
+          Unpooled r.options i ps ∧ ¬Passed files src.files r.options i ∧ ¬Overtaken i ∧ Unassigned i) →
       Asks files args ⟨mode,r,s.job.frameHeader,p.notes.named⟩
 
 /-- The last stage can move the section headers, add symbols and debug
