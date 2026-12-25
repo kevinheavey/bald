@@ -18705,7 +18705,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-archive-names"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "bald-coff",
  "bald-name-table",
@@ -19910,7 +19910,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "40.0.0"
+version = "40.1.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
