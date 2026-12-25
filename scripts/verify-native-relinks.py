@@ -355,11 +355,12 @@ class Msvc(Toolchain):
         # Step into each call, look around, and go on to the next one.
         script = [".lines -e", "l+t", "l+s", "sxd eh"]
         script += [f"bu `out!{file}:{line}`" for file, line, _ in stops]
-        for _, _, name in stops:
-            script += ["g", ".echo @@ stop", "k", "t", f".echo @@ step {name}", "k", "p", "p", ".echo @@ next", "k", "dv", "gu",
-                       ".echo @@ out", "k"]
         module = "shapes" if program.library else "out"
-        script += [f'.printf "@@ place {name} %x\\n", {module}!{name} - {module}' for _, _, name in stops]
+        for _, _, name in stops:
+            # The place is where the step arrived: a Rust function's name has its path too.
+            place = f'.printf "@@ place {name} %x\\n", @$ip - {module}'
+            script += ["g", ".echo @@ stop", "k", "t", place, f".echo @@ step {name}", "k", "p", "p", ".echo @@ next", "k", "dv", "gu",
+                       ".echo @@ out", "k"]
         script += [".echo @@ names", *(f"x {module}!{name}" for _, _, name in stops), "q", ""]
         (where / "debug.txt").write_text("\n".join(script))
         text = run([self.cdb(), "-y", where, "-srcpath", where.parent / "src", "-cf", where / "debug.txt", where / self.exe], where,
