@@ -104,6 +104,10 @@ These have the forms that went wrong before, so they come first:
 
 `Threads` stands for how the threads of Bald write one file. 84 has a model for threads that write one table (`SharedMut`), which counts as an assumption of the whole claim, too. `Drives` assumes that memory and disk space suffice. The claim is about links without Bald's trace option for definitions (`quiet`), and assumes that `tables_trusted` doesn't change while Bald reads a library.
 
+The examples for the claims about objects and libraries also need one fact about Lean's types: types of equal size aren't confused, so that `Ehdr` and `Shdr`, for example, are two types
+(`Different`). Rust keeps them apart, but Lean can neither prove nor refute it for two structures with equally many values. The claims themselves don't mention it. Without it, their assumptions
+about how bytes are read could ask for two readings of the same bytes, and the claims would say nothing.
+
 For threads that write separate slots of one table, [SharedWrites](../verification/aeneas/SharedWrites.lean) proves what that model says (`settles`): every interleaving of their writes
 leaves the same table. This stays assumed, and Rust's memory model promises it: threads that never access one place at the same time, where one of them writes, behave like some
 interleaving, and after the join all their writes are visible. That the slots of the threads are separate is proved for each loop (`MergeGroups.places_apart`, `SortScatter.scatter_ok`).
@@ -317,7 +321,7 @@ assumption that every shared library of the command is `intact` and `tidy`: no l
   at a multiple of 8 in memory.
 - `count` of a `Take` returns at most what it takes, for the two iterators over a chain of the hash table, `len` of a range is its length, and memchr's search for text returns.
 
-The assumptions hold together in one world ([DsoModel](../verification/aeneas/DsoModel.lean)). There, two libraries of 392 and 488 bytes meet every condition of `sound` and `complete`, and Bald reads them as
+The assumptions hold together in one world ([DsoModel](../verification/aeneas/DsoModel.lean)), if types of equal size aren't confused (`Different`). There, two libraries of 392 and 488 bytes meet every condition of `sound` and `complete`, and Bald reads them as
 the claim says ([DsoWitness](../verification/aeneas/DsoWitness.lean)). The second one has a `.gnu.hash` table. So the claim is not empty.
 
 Aeneas can't translate the functions of Bald in this list, so they are assumed and tested:
