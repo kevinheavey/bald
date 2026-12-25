@@ -1273,7 +1273,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-directive-option"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "bald-args-spelling",
 ]
@@ -3105,7 +3105,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-relocations"
-version = "17.0.0"
+version = "17.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",

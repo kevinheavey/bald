@@ -1818,7 +1818,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-directive-option"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "bald-args-spelling",
 ]
@@ -7626,7 +7626,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-relocations"
-version = "17.0.0"
+version = "17.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -24294,7 +24294,7 @@ dependencies = [
 
 [[package]]
 name = "bald-resolve-extract-types"
-version = "24.0.0"
+version = "24.1.0"
 dependencies = [
  "bald-dynamic",
  "bald-input-script",
@@ -26491,7 +26491,7 @@ dependencies = [
 
 [[package]]
 name = "bald-undefined-references"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
