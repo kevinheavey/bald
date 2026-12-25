@@ -1,13 +1,14 @@
 #![forbid(unsafe_code)]
 
 mod debug;
-use bald_elf_abi::Shdr;
+use bald_elf_abi::{Rela, Shdr};
 use bald_elf_types::{SHF_ALLOC, SHF_LINK_ORDER};
 use bald_gc_edges::parent::ParentWord;
 use bald_gc_pre::GcPre;
-use bald_resolve_types::{Definition, GcParents};
+use bald_reloc_records::Relocations;
+use bald_resolve_types::{Definition, GcParents, Global};
 pub mod report;
-use bald_input_types::{FileId, FileRef, InputSectionId, SectionId};
+use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, SectionId};
 use rayon::prelude::*;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 /// Resolve a global definition to its input section for GC edges.
@@ -24,7 +25,7 @@ pub fn definition_section(files: &[FileRef], def: Definition) -> Option<InputSec
 
 /// The section of a definition that other modules can use, as its visibility
 /// is default or protected.
-pub fn exported_section(files: &[FileRef<'_>], global: &bald_resolve_types::Global<'_>) -> Option<InputSectionId> {
+pub fn exported_section(files: &[FileRef<'_>], global: &Global<'_>) -> Option<InputSectionId> {
     // The row's own facts first: hidden definitions (most of a
     // -fvisibility=hidden program) never touch their object.
     if !matches!(global.visibility(), 0 | 3) {
@@ -231,20 +232,65 @@ pub fn kept_metadata_targets(
         if !object.name_flags.gc_metadata() {
             continue;
         }
+        let names = Names::of(resolution, file);
         for section in ordinary_metadata_sections::<true>(object, file, live, discarded) {
             let Ok(relocations) = object.relas_for(section) else {
                 continue;
             };
-            for relocation in relocations {
-                if let Some(target) = relocation_target(files, resolution, source, relocation.sym() as usize)
-                    && !discarded[target.file().index()].as_ref().is_some_and(|mask| mask[target.section().index()])
-                {
-                    roots.push(target);
-                }
-            }
+            roots = metadata_targets(files, names, source, *relocations, discarded, roots);
         }
     }
     roots
+}
+
+/// Add each section that these relocations of a file name, unless the link
+/// drops it. `names` is for [`relocation_target`].
+fn metadata_targets(
+    files: &[FileRef<'_>],
+    names: Names<'_, '_>,
+    source: (usize, &FileRef<'_>),
+    relocations: Relocations<'_>,
+    discarded: &[Option<Vec<bool>>],
+    mut roots: Vec<InputSectionId>,
+) -> Vec<InputSectionId> {
+    for index in 0..relocations.len() {
+        if let Some(target) = kept_target(files, names, source, relocations.at(index), discarded) {
+            roots.push(target);
+        }
+    }
+    roots
+}
+
+fn kept_target(
+    files: &[FileRef<'_>],
+    names: Names<'_, '_>,
+    source: (usize, &FileRef<'_>),
+    relocation: Rela,
+    discarded: &[Option<Vec<bool>>],
+) -> Option<InputSectionId> {
+    let target = relocation_target(files, names, source, relocation.sym() as usize)?;
+    if is_dropped(discarded, target) { None } else { Some(target) }
+}
+
+/// What the global symbols of a file stand for.
+#[derive(Clone, Copy)]
+struct Names<'a, 'link> {
+    globals: &'a [Global<'link>],
+    /// The numbers of the file's globals.
+    ids: &'a [GlobalId],
+}
+
+impl<'a, 'link> Names<'a, 'link> {
+    fn of(resolution: &'a bald_resolve_types::Resolution<'link>, file: usize) -> Self {
+        Names { globals: &resolution.globals, ids: &*resolution.file_globals[file] }
+    }
+}
+
+fn is_dropped(discarded: &[Option<Vec<bool>>], section: InputSectionId) -> bool {
+    match &discarded[section.file().index()] {
+        Some(mask) => mask[section.section().index()],
+        None => false,
+    }
 }
 
 /// Trace personality/LSDA dependencies first, as GNU does even for a swept
@@ -347,6 +393,7 @@ fn sweep_metadata(
         if !object.name_flags.gc_metadata() {
             continue;
         }
+        let names = Names::of(resolution, file);
         for section in ordinary_metadata_sections::<false>(object, file, live, discarded) {
             // Malformed lazy tables stay for the ordinary fallible writer.
             let Ok(relocations) = object.relas_for(section) else {
@@ -354,7 +401,7 @@ fn sweep_metadata(
             };
             let id = InputSectionId::from_usize_unchecked(file, section);
             for relocation in relocations {
-                let Some(target) = relocation_target(files, resolution, source, relocation.sym() as usize) else {
+                let Some(target) = relocation_target(files, names, source, relocation.sym() as usize) else {
                     continue;
                 };
                 if !files[target.file().index()].sec_class[target.section().index()].alloc() {
@@ -424,18 +471,18 @@ fn ordinary_metadata_sections<'a, const LIVE_SOURCE: bool>(
 /// The input section a relocation against `symbol` of `file` lands in.
 fn relocation_target(
     files: &[FileRef<'_>],
-    resolution: &bald_resolve_types::Resolution<'_>,
+    names: Names<'_, '_>,
     (file, object): (usize, &FileRef<'_>),
     symbol: usize,
 ) -> Option<InputSectionId> {
     if symbol >= object.symbols.len() {
         None
     } else if symbol < object.first_global {
-        object.sym_real_section(symbol).map(|section| InputSectionId::from_usize_unchecked(file, section.index()))
+        let section = object.sym_real_section(symbol)?;
+        Some(InputSectionId::from_usize_unchecked(file, section.index()))
     } else {
-        resolution.file_globals[file]
-            .get(symbol - object.first_global)
-            .and_then(|id| definition_section(files, resolution.globals[id.index()].def))
+        let id = names.ids.get(symbol - object.first_global)?;
+        definition_section(files, names.globals[id.index()].def)
     }
 }
 
@@ -511,12 +558,13 @@ pub fn referenced_link_order(
     lost.sort_unstable();
     for source @ (file, object) in files.iter().enumerate() {
         let mask = &discarded[file];
+        let names = Names::of(resolution, file);
         for (section, header) in object.sections.iter().enumerate() {
             if header.sh_flags & SHF_ALLOC == 0 || mask.as_ref().is_some_and(|m| m[section]) {
                 continue;
             }
             for relocation in object.relas.get(section) {
-                if let Some(target) = relocation_target(files, resolution, source, relocation.sym() as usize)
+                if let Some(target) = relocation_target(files, names, source, relocation.sym() as usize)
                     && lost.binary_search(&target).is_ok()
                 {
                     return Some(target);

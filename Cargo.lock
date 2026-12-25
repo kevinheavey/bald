@@ -6213,6 +6213,7 @@ dependencies = [
  "bald-layout-bin-names",
  "bald-par",
  "bald-rayon",
+ "bald-reloc-records",
  "bald-resolve-types",
  "bald-test-support-par",
  "tempfile",
