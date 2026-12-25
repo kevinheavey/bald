@@ -1070,7 +1070,7 @@ labels = true
 arbitrary = true
 cases = "DefaultAddressCases"
 uses = ["layout-segments", "output-apply-types", "layout-unloaded", "layout-builtin-step", "layout-script-order", "layout-builtin-order", "layout-gnu-notes", "layout-default-order", "layout-symbol-range", "layout-linker-names"]
-modules = { Straight = [], LoopRun = [], DefaultCalls = [], DefaultStage = ["assigned"], LoopRounds = [], OrdinaryOptions = ["options_exact"], ThreadStage = ["threads", "discrete", "leading"], ThreadOrder = ["block"], LayoutRelro = ["covered"], LayoutUse = ["fits"], OrdinaryStage = ["placed", "ready"] }
+modules = { Straight = [], LoopRun = [], DefaultCalls = [], DefaultStage = ["assigned"], LoopRounds = [], OrdinaryOptions = ["options_exact"], ThreadStage = ["threads", "discrete", "leading"], ThreadOrder = ["block"], LayoutRelro = ["covered"], LayoutUse = ["fits", "from_inputs"], OrdinaryStage = ["placed", "ready"], LayoutEnds = ["is_image", "usual"] }
 
 [layout-assign-section-order]
 roots = ["crate::ordinary::applies", "crate::ordinary::rules"]

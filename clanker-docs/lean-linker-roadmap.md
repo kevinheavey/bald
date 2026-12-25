@@ -2390,10 +2390,10 @@ Their hypotheses name what is still to be joined: the linker's own sections, the
     at address zero, and there is room for the headers.
 - [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean)`.placed` has the parts about RELRO, the thread-local block and the LOADs, [LayoutUse](../verification/aeneas/LayoutUse.lean) the names that RELRO protects, and
   [LayoutImages](../verification/aeneas/LayoutImages.lean) the headers.
+- [LayoutEnds](../verification/aeneas/LayoutEnds.lean): the code of such an image is one run, whichever notes it has, and no data with bytes in the file follows `.bss`. The proofs about `_etext`, `_edata` and `__bss_start` assume this.
 
 **Next**
 - The rest of `Passed`: that the special headers are for the sections that the claim names (`Leads`).
-- `EdgeStage.Usual` for an ordinary link, which the proofs about `_etext` and `_edata` assume: that no note comes between two code sections, and that nothing with bytes follows `.bss`.
 - The rooms of the linker's own sections, and the sections as `arrange` leaves them, for `LayoutContents` and `LayoutKinds`.
 - The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It rejects
   `build_load_segments` of `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start` ("Could not match the contexts"), `prepare` of `bald-layout-assign-sections` (types without

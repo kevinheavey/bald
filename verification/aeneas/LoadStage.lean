@@ -484,6 +484,7 @@ structure Near (rules : bald_layout_builtin_step.plain.Rules) (T : Step.Section 
       BaldStage.access x.flags.val = BaldStage.access s.flags.val) →
     LoadPlace.overlay t = true → (LoadPlace.overlay s = true ∨ ∀ k u, k < i → ss'[k]? = some u → LoadPlace.overlay u = false) →
     LoadBody.fin s ≤ t.addr.val
+  names : ∀ (i : Nat) s s', ss[i]? = some s → ss'[i]? = some s' → s'.name = s.name
 
 /-- The first `size` bytes of the file, the headers, are in a LOAD, if there is any. What starts with the file lies at `base` or below. -/
 def Fronted (base size : Nat) (segs : List Seg.Segment) : Prop := segs ≠ [] →
@@ -681,7 +682,14 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
     have in_ {k : Nat} (h : ∃ s, ss'[k]? = some s ∧ loaded s) : LoadLayout.Covered (v.val.map opened) (v.val.map opened).length k :=
       h.elim fun _ h => covered h.1 h.2
     refine ⟨⟨fun e i s s' p => L.shield.shut e i s s' (in_ p),fun i j s s' t t' p q => L.shield.pages i j s s' t t' (in_ p) (in_ q)⟩,?_,fun s mem l own => ?_,fun h all_ s mem l own => ?_,fun s mem l => ?_,
-      fun i j s t lt f f' l l' o o' => (spread.ahead i j s t (covered f l) (covered f' l') lt f f').1 o o',fun i j s t lt f f' all_ own first_ => ?_⟩
+      fun i j s t lt f f' l l' o o' => (spread.ahead i j s t (covered f l) (covered f' l') lt f f').1 o o',fun i j s t lt f f' all_ own first_ => ?_,fun i s s' f f' => ?_⟩
+    rotate_right
+    · by_cases h : LoadLayout.Covered (v.val.map opened) (v.val.map opened).length i
+      · obtain ⟨s₀,f₀,m,-⟩ := spread.back h f'
+        obtain rfl := Option.some.inj (f.symm.trans f₀)
+        rw [m.same]
+      · rw [spread.rest i h,f] at f'
+        rw [Option.some.inj f']
     · have := L.reach ss.length fun k g _ f => by
         obtain ⟨g₀,mem,rfl⟩ := List.mem_map.mp (List.mem_of_getElem? f)
         exact (inside g₀ mem).2
