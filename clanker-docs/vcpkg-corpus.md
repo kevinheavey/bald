@@ -108,3 +108,9 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   the inputs of others and stay: they hold names only.
 - The images that `link.exe` made are not kept, only their facts: they contain Microsoft's runtime.
 - LLD on Linux makes from the same inputs what it made on Windows, so it shows whether a machine is fit for a comparison.
+- First full replay on Linux, 2026-12-25: 926 links of 132 units. LLD gave the recorded results for 923. The other
+  three (bzip2 and sqlite3 for `x64-static`) link code of the Universal C Runtime, of which xwin has another build than
+  GitHub's machines. `pdb_facts.py` agrees with `dbghelp.dll` on all 923. Of Microsoft's 102 files, 93 were the same.
+- Under Wine, 437 runs of 312 files that Bald and LLD linked gave equal results: 274 succeed, and 163 end with the same error
+  with both, such as a missing DLL of another port or an unknown option.
+- GitHub's x64 and ARM64 machines have the same version of the SDK and yet different files, so the list of digests has both.
