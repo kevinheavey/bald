@@ -38,6 +38,8 @@ pub struct ResolutionRequest<'a, 'link> {
     pub merge_pipeline: Option<(&'a [usize], &'a bald_layout_bin_merge_scan::MergePipeline<'link>)>,
     pub bin_options: bald_layout_bin_types::options::BinOptions<'a>,
     pub phase1: bald_resolve_shards::Phase1<'link>,
+    /// `Discards::orphans` of bald-resolve-comdat.
+    pub orphans: &'a [(bald_input_types::FileId, u32)],
     pub discarded: Vec<Option<Vec<bool>>>,
     pub gc_work: GcWork<'link>,
 }
@@ -91,6 +93,7 @@ pub fn run<'link>(
         merge_pipeline,
         bin_options,
         phase1,
+        orphans,
         mut discarded,
         gc_work,
     } = request;
@@ -184,6 +187,7 @@ pub fn run<'link>(
                 excluded_lto: archive_visibility.map(|policy| policy.lto_symbols),
                 files,
                 discarded: &discarded,
+                orphans,
                 dsos,
                 needed: &gc.needed.libraries,
                 dynamic: synthetic.is_dynamic(),

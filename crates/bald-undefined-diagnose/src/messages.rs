@@ -3,7 +3,7 @@ use crate::verdict::DiagnosticOrigin;
 use bald_args_diagnostics::{Diagnostics, ResolveError, ResolveErrorKind};
 use bald_args_elf::UndefAction;
 use bald_input_types::{FileRef, GlobalId};
-use bald_resolve_types::Global;
+use bald_resolve_types::{Global, LostCopy};
 use bald_undefined_references::Locations;
 use bald_undefined_references::lines::LineCache;
 use rustc_hash::FxHashMap;
@@ -120,6 +120,9 @@ pub(crate) fn ordinary(context: &Context<'_, '_>, undefined: &Undefined<'_, '_>,
         return;
     }
     let mut text = format!("undefined symbol: {}", context.diagnostics.symbol(undefined.global.name()));
+    if let Some(definition) = dropped(context, undefined.global) {
+        text.push_str(&format!("\n>>> {definition}"));
+    }
     if !listed || action != UndefAction::Fail {
         text.push_str(&needed_by(context, undefined));
     }
@@ -149,6 +152,22 @@ fn needed_by(context: &Context<'_, '_>, undefined: &Undefined<'_, '_>) -> String
         (DiagnosticOrigin::File(_), Some(sites)) => context.references(sites),
         (DiagnosticOrigin::File(file), None) => format!("\n>>> referenced by {}", context.files[file.index()].name),
     }
+}
+
+/// The definition of a name that left the link with a losing COMDAT group, or
+/// with a section that follows one.
+#[cold]
+fn dropped(context: &Context<'_, '_>, global: &Global<'_>) -> Option<String> {
+    if global.lost_copy == LostCopy::None {
+        return None;
+    }
+    context.files.iter().find_map(|object| {
+        let section = (object.first_global..object.symbols.len())
+            .filter(|&index| object.sym_name(&object.symbols[index]) == global.name())
+            .find_map(|index| object.sym_real_section(index))?;
+        let section = String::from_utf8_lossy(object.section_name(&object.sections[section.index()]));
+        Some(format!("defined in discarded section `{section}' of {}", object.name))
+    })
 }
 
 /// Whether an object defines `name` in a section that no output gets.
@@ -228,13 +247,18 @@ fn references(
         }
         let symbol = |name: &[u8]| context.diagnostics.symbol(name).into_owned();
         let name = symbol(context.globals[index.index()].name());
-        let text = bald_undefined_references::gnu_reference(
+        let mut text = bald_undefined_references::gnu_reference(
             (context.files, &context.lines),
             (site, number),
             (&name, bucket == 1),
             symbol,
             &mut last,
         );
+        if number == 0
+            && let Some(definition) = dropped(context, &context.globals[index.index()])
+        {
+            text.push_str(&format!("; {definition}"));
+        }
         match bucket {
             0 => errors.push(ResolveError::other(text)),
             1 => warnings.push(text),
