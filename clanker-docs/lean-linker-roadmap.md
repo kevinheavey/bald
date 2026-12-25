@@ -757,7 +757,8 @@ has to prove. If the collector lost a record, the theorem would not show it:
   With this, [FrameApart](../verification/aeneas/FrameApart.lean) proves that no two functions overlap at Bald's addresses,
   because the reference refuses overlaps within an input section.
 - `Writer`: the writer changes the image only through slices of its two sections. It succeeds exactly if all distances
-  of 32 bits fit (proved: `stored` and `complete` in `FrameStored`), and both ends of each lie in the program.
+  of 32 bits fit, and both ends of each lie in the program. `FrameShipped.writer` proves this for a link with an index and at
+  least one live function, if the stage calls `write_eh_frame` as `Shipped` says. Other links have no theorem yet.
 - `none`: if no function is live, the index is empty or missing, as the reference allows.
 
 These say more about single steps:
@@ -766,10 +767,10 @@ These say more about single steps:
   [FrameCollected](../verification/aeneas/FrameCollected.lean)). Then `collect_with_policy` is proved to return the reference's live
   records.
 - `FrameStored.stored` follows `write_eh_frame` to the bytes of the file, on any number of threads and without an incremental
-  link. It takes from the layout that both sections have room in the file and don't overlap (`Link`), and that the four bytes after the
-  records are zero already. Each translation has its own copy of the functions it calls, so `Same` says that
-  the copies of `write_records` and `bald_eh_frame_hdr::write` do the same. No two functions start at the same address, which
-  [FrameApart](../verification/aeneas/FrameApart.lean) proves, and all addresses are below 2^63.
+  link. It takes from the layout that both sections have room in the file and don't overlap (`Link`). Bald reserves four bytes
+  for the terminator and never writes it, so the section has to hold zeros before (`Fresh` in
+  [BaldStageOutput](../verification/aeneas/BaldStageOutput.lean)). `BaldJoin` proves that it does. Each translation has its own copy of the functions it calls, so `Same` says that
+  the copies of `write_records` and `bald_eh_frame_hdr::write` do the same.
 - `Shared` in [FrameThreads](../verification/aeneas/FrameThreads.lean) is about two functions that have no translation: the number of
   threads, and `materialize`, which gives a thread its bytes.
 - For the relocation of its code address, `EhLayout::section_target` gives each FDE the address of its
