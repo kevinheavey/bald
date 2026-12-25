@@ -770,8 +770,8 @@ These say more about single steps:
   records are zero already. Each translation has its own copy of the functions it calls, so `Same` says that
   the copies of `write_records` and `bald_eh_frame_hdr::write` do the same. No two functions start at the same address, which
   [FrameApart](../verification/aeneas/FrameApart.lean) proves, and all addresses are below 2^63.
-- `Shared` in [FrameThreads](../verification/aeneas/FrameThreads.lean) is about three functions that have no translation: the number of
-  threads, the length of a record (`output_len`), and `materialize`, which gives a thread its bytes.
+- `Shared` in [FrameThreads](../verification/aeneas/FrameThreads.lean) is about two functions that have no translation: the number of
+  threads, and `materialize`, which gives a thread its bytes.
 - For the relocation of its code address, `EhLayout::section_target` gives each FDE the address of its
   code, and `SymbolValue::get` knows that symbol (`Source` in [FrameWriteRun](../verification/aeneas/FrameWriteRun.lean)).
 - The only relocation of an FDE is that of its code address, and each CIE in the output has the bytes of the reference's one.
