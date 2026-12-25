@@ -2453,11 +2453,13 @@ Their hypotheses name what is still to be joined: the linker's dynamic tables (1
   - Assumed of functions of Bald, without a theorem about them yet: `nonalloc_tie`, and the closure that gives `arrange` the ranks of notes, always return.
 - [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean)`.placed` has the parts about RELRO, the thread-local block and the LOADs, [LayoutUse](../verification/aeneas/LayoutUse.lean) the names that RELRO protects, and
   [LayoutImages](../verification/aeneas/LayoutImages.lean) the headers.
+- [BinRooms](../verification/aeneas/BinRooms.lean): the rooms of `LayoutOrdinary` hold the inputs as `LayoutContents` and `LayoutKinds` ask (`finished`, `styled`), if the steps between the binners and `arrange` only add to a
+  section (`Later`).
 - [LayoutEnds](../verification/aeneas/LayoutEnds.lean): the code of such an image is one run, whichever notes it has, and no data with bytes in the file follows `.bss`. The proofs about `_etext`, `_edata` and `__bss_start` assume this.
 
 **Next**
 - The rest of `Passed`: that the special headers are for the sections that the claim names (`Leads`).
-- The rooms of the dynamic tables, and the sections as `arrange` leaves them, for `LayoutContents` and `LayoutKinds`.
+- The rooms of `.dynamic`, `.interp`, the notes and the unwind tables, and that the steps between the binners and `arrange` only add to a section (`BinRooms.Later`).
 - The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It rejects
   `build_load_segments` of `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start` ("Could not match the contexts"), `prepare` of `bald-layout-assign-sections` (types without
   `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign` (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of
