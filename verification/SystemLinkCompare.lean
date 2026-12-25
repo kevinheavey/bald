@@ -541,8 +541,9 @@ def Context.word (c : Context) (field site : Nat) (k : Key) (addend : Int) : Res
   | some (.fixed n) =>
     match c.x.plan.place k with
     | .missing =>
-      -- Another module may define it later, unless the program decides here.
-      require (less n == 0 && !c.x.plan.dynamic k) s!"reference to {describe c k} differs"
+      -- Another module may define it later, unless the program decides here. Then it doesn't ask the loader for the name elsewhere, either.
+      require (less n == 0 && (!c.x.plan.dynamic k || !c.shared && (c.rows.getD (c.x.wantedSymbol k).name []).isEmpty))
+        s!"reference to {describe c k} differs"
       return .settled
     | .absolute _ => c.direct k (less n) addend
     | .layout _ =>

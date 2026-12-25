@@ -177,7 +177,8 @@ def edges (x : Image) (known : HashMap String Nat) (startup : Nat × Nat) (secti
       require (start == stop) s!"reference to `{name}_end' differs"
   let bss := fun (d : Contribution) => d.writes && d.zero && !d.tls && outputName d.name == ".bss"
   let none_ := fun (_ : Contribution) => false
-  let data := fun (d : Contribution) => d.writes && !d.zero && !d.tls
+  -- Linkers put large data (SHF_X86_64_LARGE) behind `.bss`.
+  let data := fun (d : Contribution) => d.writes && !d.zero && !d.tls && (x.machine != .x86 || d.flags &&& 0x10000000 == 0)
   for (names,before,after) in ([
       (["_etext","etext","__etext"],Contribution.code,none_),
       (["_edata","edata"],data,bss),(["__bss_start"],data,bss),
