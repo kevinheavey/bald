@@ -345,21 +345,21 @@ What the version script and the dynamic lists say about a name has a claim of it
 The first claim is proved for the commands whose words stream 90 covers: [CommandAsked](../verification/aeneas/CommandAsked.lean) has the function and the theorem. It is about the state of
 the parser when it has read the last word. What the driver then makes of it is tested below. `PatternClaim` is open.
 
-Bald takes 459 option names in GNU mode (measured on 2026-12-25 with GNU ld 2.42, Bald and the Lean linker, one link for each name and value). 239 are covered and 9 are
-not: `-R`, `--just-symbols`, `-b`, `-F`, `-v`, `--version`, `--stats`, `--incremental` and `--no-incremental`. No theorem says anything about a command with one of the other 211:
+Bald takes 459 option names in GNU mode (measured on 2026-12-25 with GNU ld 2.42, Bald and the Lean linker, one link for each name and value). 249 are covered.
+The claims leave out a command with one of the other 210, but Bald and the Lean linker also read `--package-metadata` alike:
 
 | Reason | Names | Of these, GNU ld takes |
 | --- | --- | --- |
-| The Lean linker refuses them: for Arm or PowerPC, for LLVM's LTO, reports, or only in Bald and LLD | 117 | `EB` `Tldata-segment` `Trodata-segment` `dll` `dll-verbose` `enable-linker-version` `export` `fuse-ld` `help` `no-define-common` `noinhibit-exec` `noinhibit_exec` `out-implib` `print-output-format` `print-sysroot` `qmagic` `remap-inputs` `remap-inputs-file` `target-help` `version-exports-section` |
-| GNU ld refuses them, or they are for LLVM (24 of them are `refusedByGnu` in [LinkReferenceEquivalence](../verification/LinkReferenceEquivalence.lean), and a test tries those with GNU ld) | 54 | none |
+| The Lean linker refuses them: for Arm or PowerPC, for LLVM's LTO, reports, or only in Bald and LLD | 115 | `EB` `Tldata-segment` `Trodata-segment` `dll` `dll-verbose` `enable-linker-version` `export` `fuse-ld` `help` `no-define-common` `noinhibit-exec` `noinhibit_exec` `out-implib` `print-output-format` `print-sysroot` `qmagic` `remap-inputs` `remap-inputs-file` `target-help` |
+| GNU ld refuses them, or they are for LLVM (24 of them are `refusedByGnu` in [LinkReferenceEquivalence](../verification/LinkReferenceEquivalence.lean), and a test tries those with GNU ld) | 55 | none |
 | Sections at chosen addresses, or without pages | 9 | **`Ttext`** **`Tdata`** `Tbss` `section-start` **`n`** `nmagic` **`N`** `omagic` **`T`** |
-| Print something | 8 | `cref` **`t`** `trace` `y` `trace-symbol` **`print-gc-sections`** **`print-memory-usage`** `V` |
-| Only for `-r`, or change which symbols or libraries stay | 11 | `Ur` `d` `dc` `dp` `unique` `force-group-allocation` `add-needed` **`copy-dt-needed-entries`** `default-symver` `retain-symbols-file` `spare-dynamic-tags` |
-| Bald checks the value and the Lean linker does not, or the other way round | 9 | **`sort-common`** `sort_common` `demangle` `G` `gpsize` `g` `hash-size` `max-cache-size` `flto-partition` |
-| Add a note, or refuse a link that is not safe | 3 | **`package-metadata`** **`error-execstack`** **`error-rwx-segments`** |
+| Print something | 9 | `cref` **`t`** `trace` `y` `trace-symbol` **`print-gc-sections`** **`print-memory-usage`** `V` `version` |
+| Only for `-r`, or change which symbols or libraries stay | 12 | `Ur` `d` `dc` `dp` `unique` `force-group-allocation` `add-needed` **`copy-dt-needed-entries`** `default-symver` `retain-symbols-file` `spare-dynamic-tags` `version-exports-section` |
+| Bald checks the value and the Lean linker does not, or the other way round | 7 | `demangle` `G` `gpsize` `g` `hash-size` `max-cache-size` `flto-partition` |
+| Add a note, for which the Lean linker adds an input that Bald doesn't have, or refuse a link that is not safe | 3 | **`package-metadata`** **`error-execstack`** **`error-rwx-segments`** |
 
-Bold names are gaps that a user can meet: GNU ld and Bald take them, and ordinary builds pass them. Which builds do is a judgement, not a count. Arch Linux passes `--sort-common`
-for all packages, and Fedora and Ubuntu pass `--package-metadata`. Kernels, boot loaders and firmware use `-T`, `-Ttext`, `-Tdata`, `-n`, `-N` and `--print-memory-usage`. The others are
+Bold names are gaps that a user can meet: GNU ld and Bald take them, and ordinary builds pass them. Which builds do is a judgement, not a count. Fedora and Ubuntu pass `--package-metadata`
+for all packages. Kernels, boot loaders and firmware use `-T`, `-Ttext`, `-Tdata`, `-n`, `-N` and `--print-memory-usage`. The others are
 common in projects' own flags. Of the keywords of `-z`, `noseparate-code` and `common-page-size=N` are such gaps, too.
 
 The inputs are not part of it. Stream 90 compares them for all kinds, in the words of `Job`, and `Claim.sound` starts from the same `Hands`. The claim needs a program for x86-64: without

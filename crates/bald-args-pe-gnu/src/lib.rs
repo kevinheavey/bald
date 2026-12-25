@@ -1,3 +1,4 @@
+pub mod last_wins;
 pub mod switch;
 
 use bald_args_pe::PeArgs;

@@ -231,7 +231,8 @@ pub(super) fn separate_symbols_or_rpath(arg: &str, value: String, state: &mut St
     let root = state.common.args.chroot.as_deref();
     let rpath = state.common.mode.lld()
         && arg == "-R"
-        && (!state.common.gold || !bald_args_script::r_is_just_symbols(root, &value, &mut state.common.aux_hash));
+        && (!state.common.gold
+            || !bald_args_script_files::symbols::r_is_just_symbols(root, &value, &mut state.common.aux_hash));
     just_symbols_or_rpath(value, rpath, state);
 }
 
@@ -239,7 +240,7 @@ pub(super) fn separate_symbols_or_rpath(arg: &str, value: String, state: &mut St
 fn just_symbols_or_rpath(value: String, rpath: bool, state: &mut State<'_, '_>) {
     let root = state.common.args.chroot.as_deref();
     let lld = state.common.mode.lld();
-    if rpath || !lld && !bald_args_script::r_is_just_symbols(root, &value, &mut state.common.aux_hash) {
+    if rpath || !lld && !bald_args_script_files::symbols::r_is_just_symbols(root, &value, &mut state.common.aux_hash) {
         state.common.args.rpath.push(value);
     } else if !lld && bald_args_script::r_is_archive(root, &value, &mut state.common.aux_hash) {
         let mut input = state.input.input::<true>(InputKind::File(value.into()));

@@ -484,6 +484,13 @@ def packages(path):
     return sorted(found)
 
 
+NO_JSON, JSON = "--package-metadata=no", '--package-metadata={"a":1}'
+# Options, the text of the note, and whether there is a warning.
+LAST_PACKAGE = [([NO_JSON, JSON], [b'{"a":1}'], False), ([JSON, NO_JSON], [], True), ([JSON, "--package-metadata"], [], False),
+                ([JSON, "--package-metadata="], [], False), ([NO_JSON, "-w"], [], False), (["-w", NO_JSON], [], False),
+                ([NO_JSON, "--fatal-warnings"], False, True), (["--fatal-warnings", NO_JSON, JSON], [b'{"a":1}'], False)]
+
+
 def metadata(bench):
     where = Path("metadata")
     where.mkdir()
@@ -517,6 +524,15 @@ def metadata(bench):
             if (who, lld) in others and ("%" in text or expect is None and text):
                 continue
             check((who, lld), command, [f"--package-metadata={text}"], [] if expect is None else expect and [expect])
+        # The last text counts, after the whole command. GNU ld without a JSON library takes any text.
+        if not lld:
+            for args, expect, warns in LAST_PACKAGE:
+                if who == "gnu" and warns:
+                    continue
+                check((who, lld), command, args, expect)
+                if expect is not False:
+                    p = subprocess.run([*command, start, "-o", out, *args], text=True, capture_output=True, timeout=30)
+                    require(("--package-metadata" in p.stderr) == warns, (who, args, p.stderr))
         kinds = [["-pie"], ["-shared"], ["--gc-sections"], ["--build-id"]]
         for more in kinds:
             check((who, lld), command, ["--package-metadata=[1]", *more], [b"[1]"])

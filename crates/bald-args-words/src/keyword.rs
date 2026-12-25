@@ -1,0 +1,19 @@
+//! Options with a choice of two words.
+
+/// The value of `--pack-dyn-relocs` in GNU ld: whether to pack relative relocations.
+pub fn relative(format: &str) -> Option<bool> {
+    match format {
+        "none" => Some(false),
+        "relr" => Some(true),
+        _ => None,
+    }
+}
+
+/// The value of `--sort-common`: whether the largest alignment comes first.
+pub fn descending(direction: &str) -> Option<bool> {
+    match direction {
+        "descending" => Some(true),
+        "ascending" => Some(false),
+        _ => None,
+    }
+}

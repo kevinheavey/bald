@@ -180,6 +180,19 @@ pub enum BuildIdHash {
     Sha256 = 32,
 }
 
+impl BuildIdHash {
+    /// The styles that both GNU ld and LLD know, except those that depend on more than the name.
+    pub fn styled(style: &str) -> Option<Option<Self>> {
+        Some(match style {
+            "none" => None,
+            "sha1" | "tree" => Some(Self::Sha1),
+            "md5" => Some(Self::Md5),
+            "fast" => Some(Self::Fast),
+            _ => return None,
+        })
+    }
+}
+
 /// GNU ld accepts a complete base-zero integer as a fallback entry address.
 /// Use the same grammar when deciding whether to introduce an undefined symbol.
 pub fn gnu_entry_address(text: &str) -> Option<u64> {

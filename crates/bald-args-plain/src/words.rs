@@ -237,7 +237,8 @@ fn choose(
     match next {
         // These only take a value in the same word.
         Some(value)
-            if !matches!(arg, "--build-id" | "--icf") && choice::set(arg, value, input, common, layout, link) =>
+            if !matches!(arg, "--build-id" | "--icf" | "--sort-common" | "--package-metadata")
+                && choice::set(arg, value, input, common, layout, link) =>
         {
             2
         }

@@ -9,9 +9,10 @@ use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_compat::MingwAction;
 use bald_args_pe_gnu::{
     ScriptSearch,
-    switch::{Action, PrefixSearch, Spellings, inspect, note_resolution_files},
+    switch::{Action, PrefixSearch, Spellings, inspect, note_ignored},
 };
 use bald_args_pe_options::slash;
+use bald_args_script_files::symbols::{before_symbols, note_directories};
 use bald_args_state::{ParseAction, ParseState, PrintRequest};
 use bald_driver_options::Driver;
 use information::Reply;
@@ -82,7 +83,7 @@ pub fn parse_options<'arg>(
     (words, target, program): (&[&'arg str], Target<'_>, Option<&std::ffi::OsStr>),
 ) -> Result<OptionsOutcome<'arg>> {
     let driver = selected.grammar();
-    let last_wins = last_wins_grammar(selected);
+    let last_wins = bald_args_pe_gnu::last_wins::grammar(selected);
     let syntax = selected.elf_lld_syntax();
     let pe_gnu = selected.is_pe();
     let lld = selected.lld_semantics();
@@ -99,9 +100,11 @@ pub fn parse_options<'arg>(
         lld,
         gnu: driver == Driver::Gnu,
     };
-    let read = bald_args_plain::words::start(&mut state, before, words);
+    let front = if before.gnu { before_symbols(before.chroot.as_deref(), words) } else { words };
+    let read = bald_args_plain::words::start(&mut state, before, front);
     bald_args_parse_a::unresolved_action::settle_front(diagnostics, &mut state)?;
-    note_resolution_files(&words[..read], &state.elf_link.args, &mut state.relink_ignored_args);
+    note_directories(&words[..read], &mut state.common.aux_hash);
+    note_ignored(&words[..read], state.common.args.stats, &state.elf_link.args, &mut state.relink_ignored_args);
     let mut rest = words[read..].iter().copied();
     let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);
     diagnostics.set_lld(lld);
@@ -576,6 +579,9 @@ pub fn parse_options<'arg>(
             diagnostics.mingw_driver_warning(format_args!("parameter {spelling} has no effect on PE/COFF targets"));
         }
     }
+    if !state.common.mode.lld() {
+        bald_args_package_metadata::settle(&mut state.elf_layout.args.package_metadata, diagnostics)?;
+    }
     if state.common.args.fatal_warnings && (lld || driver == Driver::Coff) {
         diagnostics.report_warnings_as_errors();
     }
@@ -629,28 +635,5 @@ fn spelling_error(error: String, spelling: &str, source: &str, native: &mut bald
         Ok(Some(word)) => anyhow::Error::msg(error.replace(spelling, &word)),
         Ok(None) => anyhow::Error::msg(error),
         Err(error) => anyhow::Error::msg(error),
-    }
-}
-
-/// The grammar of an option LLVM's drivers validate only at its last occurrence.
-fn last_wins_grammar(
-    selected: bald_args_pe_gnu::ParserDriver,
-) -> impl Fn(&str) -> Option<bald_args_last_wins::Grammar> {
-    use bald_args_last_wins::Grammar;
-    let default = if selected.grammar() == Driver::Coff {
-        Some(Grammar::Coff)
-    } else if !selected.lld_semantics() || selected.grammar() == Driver::Macho {
-        None
-    } else if selected.is_pe() {
-        Some(Grammar::MingwLld)
-    } else {
-        Some(Grammar::ElfLld)
-    };
-    // slash::handle owns COFF options, including -name:value. Joined
-    // --rsp-quoting= is a driver option even in lld-link mode.
-    move |arg| match default {
-        Some(Grammar::Coff) if !arg.starts_with("--") => None,
-        _ if arg.starts_with('/') => None,
-        _ => default,
     }
 }

@@ -166,7 +166,7 @@ fn driver_validation_leaves_coff_words_to_the_shared_handler() {
         (DriverMode::Gnu, None),
         (DriverMode::Native, Some(ElfLld)),
     ] {
-        let grammar = super::last_wins_grammar(selected);
+        let grammar = bald_args_pe_gnu::last_wins::grammar(selected);
         assert_eq!(grammar("--rsp-quoting=windows"), long);
         assert_eq!(grammar("/subsystem:console"), None);
         assert_eq!(grammar("-threads:2"), long.filter(|g| *g != Coff));

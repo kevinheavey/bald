@@ -24,6 +24,7 @@ bald-pool-policy.workspace = true
 bald-env.workspace = true
 anyhow.workspace = true
 bald-args-script.workspace = true
+bald-args-script-files.workspace = true
 bald-args-state.workspace = true
 bald-args-diagnostics.workspace = true
 bald-args-exports.workspace = true

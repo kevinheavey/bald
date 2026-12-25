@@ -13,6 +13,14 @@ pub fn check_package_metadata(text: &str) -> Result<()> {
     Ok(())
 }
 
+/// Check the last text of a command for GNU ld, which only warns about a wrong one.
+pub fn settle(package: &mut Option<String>, diagnostics: &bald_args_diagnostics::Diagnostics) -> Result<()> {
+    if let Some(text) = package.take() {
+        *package = parse_package_metadata(&text, false, diagnostics)?;
+    }
+    Ok(())
+}
+
 /// Validate one option value and apply the selected frontend's scalar policy.
 pub fn parse_package_metadata(
     text: &str,

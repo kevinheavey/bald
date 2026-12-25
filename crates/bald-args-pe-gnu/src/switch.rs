@@ -59,15 +59,23 @@ fn ignore_in_relink(arg: &str) -> bool {
         || arg.starts_with("-plugin-opt=-fresolution=")
 }
 
-/// Note the `-plugin-opt=-fresolution=FILE` words among those `bald_args_plain`
-/// read into `args`: GCC names a new temporary file in every link. That reader
-/// does not tell an option from another's value, so if some such word was not
-/// an option, none is left out of the relink's identity.
-pub fn note_resolution_files<'arg>(
+/// Note the words among those `bald_args_plain` read into `args` that a relink
+/// ignores: `--stats`, and `-plugin-opt=-fresolution=FILE`, where GCC names a new
+/// temporary file in every link. That reader does not tell an option from
+/// another's value, so if some such word may be a value, none is left out of
+/// the relink's identity.
+pub fn note_ignored<'arg>(
     read: &[&'arg str],
+    stats: bool,
     args: &bald_args_elf::LinkingArgs,
     ignored: &mut bald_args_common::IgnoredArgs<'arg>,
 ) {
+    if stats {
+        let mut words = read.iter().filter(|&&word| word == "--stats");
+        if let (Some(word), None) = (words.next(), words.next()) {
+            ignored.push(word);
+        }
+    }
     const WORD: &str = "-plugin-opt=-fresolution=";
     let option = &WORD["-plugin-opt=".len()..];
     let named = read.iter().filter(|word| word.starts_with(WORD));
