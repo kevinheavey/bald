@@ -1042,3 +1042,46 @@ fn a_member_that_loads_for_a_lost_name_wins_over_a_library() {
         }
     }
 }
+
+/// A function moves from an object ahead of an archive to one behind it. A member of the archive has it too, which a full
+/// link then loads: the function is defined twice. Where the archive does not have it, the edit is patched.
+#[test]
+fn a_function_that_moves_behind_an_archive_that_has_it_is_a_duplicate() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        for duplicate in [true, false] {
+            let temp = scratch(&["ld", "ld.bfd"]);
+            let dir = temp.path();
+            let compile = |name: &str, text: &str| {
+                std::fs::write(dir.join(name), text).unwrap();
+                checked(dir, "gcc", "0", &["-O1", "-fPIE", "-ffunction-sections", "-c", name]);
+            };
+            compile("main.c", "#include <stdio.h>\nint moves(void);\nint main(void) { printf(\"%d\\n\", moves()); }\n");
+            compile("member.c", if duplicate { "int moves(void) { return 2; }\n" } else { "int other;\n" });
+            checked(dir, "ar", "0", &["rcs", "libreg.a", "member.o"]);
+            compile("ahead.c", "int moves(void) { return 1; }\nint left;\n");
+            compile("behind.c", "int unrelated;\n");
+            let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+            let link = |out: &str, cache: &str| {
+                let mut gcc = std::process::Command::new("gcc");
+                gcc.current_dir(dir).env("BALD_CACHE", cache).args([&path, linker, "-pie", "-Wl,--gc-sections"]);
+                gcc.args(["-Wl,--incremental,--no-fork,--stats", "main.o", "ahead.o", "libreg.a", "behind.o"]);
+                let done = gcc.args(["-o", out]).output().unwrap();
+                (done.status.success(), String::from_utf8_lossy(&done.stderr).into_owned())
+            };
+            let cache = cache.to_str().unwrap();
+            for _ in 0..2 {
+                let (linked, stats) = link("prog", cache);
+                assert!(linked, "{linker}\n{stats}");
+            }
+            compile("ahead.c", "int left;\n");
+            compile("behind.c", "int moves(void) { return 3; }\nint unrelated;\n");
+            let ((fresh, _), (linked, stats)) = (link("fresh", "0"), link("prog", cache));
+            assert_eq!((fresh, linked), (!duplicate, !duplicate), "{linker}\n{stats}");
+            if !duplicate {
+                assert_eq!(stdout_of(&dir.join("prog")), "3\n", "{linker}\n{stats}");
+                assert!(stats.contains("replace-link"), "{linker}\n{stats}");
+            }
+        }
+    }
+}
