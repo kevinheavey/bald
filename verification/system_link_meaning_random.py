@@ -35,10 +35,13 @@ def gnu_fault(args, row):
         return True
     # An indirect function that a library before the object also defines becomes an ordinary one, with the address of its resolver.
     # One that a version script hides can be a local row between the dynamic symbols.
-    if re.match("unknown gnu: (different type or size of `n|invalid PLT entry$|invalid symbol hash table$)", row):
+    if re.match("unknown gnu: (different type or size of `n|(.*: )?invalid PLT entry$|invalid symbol hash table$)", row):
         return True
     # A call of a wrapped name that a version script lists goes to address zero.
     if {"--wrap", "--version-script"} <= set(args) and re.match("unknown gnu: (two addresses for .*0x0$|.* has to be kept, but is not in the file$)", row):
+        return True
+    # With `-u n --wrap n`, a shared object uses address zero for a missing `__wrap_n` in place of an import.
+    if {"--wrap", "-u", "-shared"} <= set(args) and re.match("unknown gnu: .*reference to `__wrap_.*' differs$", row):
         return True
     # For a name that an option lets it leave undefined, it can compute an address that moves with the image.
     if "--unresolved-symbols=ignore-all" in args and re.match("(differs|unknown) gnu:", row):
@@ -63,7 +66,7 @@ def gnu_fault(args, row):
     if row == "unknown gnu: unmapped .eh_frame":
         return True
     # It keeps a PLT entry that nothing uses, whose name nothing in the link defines.
-    return row == "unknown gnu: nothing provides `__tls_get_addr'"
+    return row.startswith("unknown gnu: nothing provides `__tls_get_addr'")
 
 
 KINDS = ["function", "data", "common", "comdat", "thread", "bss"]
