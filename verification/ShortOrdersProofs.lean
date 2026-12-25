@@ -14,11 +14,11 @@ structure TidyFile (c : Case) : Prop where
   /-- The detailed one also accepts DT_TEXTREL, and tags for other machines or without an effect. -/
   tags : ∀ t ∈ tags c.bytes, t.1 ∈ knownTags
   writable : (tag c.bytes 30).getD 0 &&& 4 = 0
-  /-- Readers of notes in memory go by p_memsz. -/
-  sizes : ∀ h ∈ headers c.bytes, h.stored ≤ h.size ∧ (h.kind = 4 ∨ h.kind = 0x6474e553 → h.size = h.stored)
+  /-- The loader ignores what other headers have in the file. -/
+  sizes : ∀ h ∈ headers c.bytes, h.kind ∉ [1,2,3,4,6,7,0x6474e550,0x6474e553] → h.stored ≤ h.size
   /-- A header of an unknown kind has nothing in the file, or it is in memory too. -/
   kinds : ∀ h ∈ headers c.bytes, h.stored = 0 ∨ h.kind = 1 ∨ [2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains h.kind = true
-  /-- The count of rows is a choice of the detailed one. Without rows, it says nothing about hash tables. -/
+  /-- The count of rows is a choice of the detailed one. Without rows, it says nothing about their size, or about the first one. -/
   count : c.places.count ≠ 0
   dynamic : Short.tags c.bytes ≠ []
 
@@ -143,18 +143,33 @@ theorem counted (h : Loaded c moves) (o : OrderedCase c) :
 theorem headed (h : Loaded c moves) (o : OrderedCase c) (t : TidyFile c) : ∀ g ∈ headers c.bytes, g.stored ≤ g.size ∧ (g.kind = 4 ∨ g.kind = 0x6474e553 → g.size = g.stored) ∧
     (g.stored = 0 ∨ ∃ l ∈ loads c.bytes, l.address ≤ g.address ∧ g.address+g.stored ≤ l.address+l.stored ∧ g.offset+l.address = l.offset+g.address) := by
   intro g mem
-  refine ⟨(t.sizes g mem).1,(t.sizes g mem).2,?_⟩
+  have ok := o.headers
+  unfold Case.headers at ok
+  simp only [Bool.and_eq_true] at ok
+  have r := linked_reads h.read
+  have each := List.all_eq_true.mp ok.2 (g.segment,g.flags,g.align) (by rw [r.access]; exact List.mem_map_of_mem mem)
+  simp only [Header.segment,Bool.and_eq_true] at each
+  have near := each.1.1.1.1.1.2
+  have whole := each.1.1.1.1.2
+  have thread := each.1.1.2
+  have same : [2,3,4,6,0x6474e550,0x6474e553].contains g.kind = true → g.stored = g.size := fun kind => by simpa only [kind,Bool.not_true,Bool.false_or,beq_iff_eq] using whole
+  have notes : g.kind = 4 ∨ g.kind = 0x6474e553 → g.size = g.stored := fun kind => (same (by rcases kind with kind | kind <;> rw [kind] <;> decide)).symm
+  have fits : g.stored ≤ g.size := by
+    by_cases one : [2,3,4,6,0x6474e550,0x6474e553].contains g.kind = true
+    · exact Nat.le_of_eq (same one)
+    by_cases seven : g.kind = 7
+    · simp only [seven,bne_self_eq_false,Bool.false_or,Bool.and_eq_true] at thread
+      exact of_decide_eq_true thread.1.1
+    by_cases load : g.kind = 1
+    · exact (h.mappable.fits g (mem_loads.mpr ⟨mem,load⟩)).2.1
+    · refine t.sizes g mem fun known => ?_
+      simp only [List.contains_iff_mem,List.mem_cons,List.not_mem_nil,or_false] at one known
+      omega
+  refine ⟨fits,notes,?_⟩
   rcases t.kinds g mem with none_ | load | kind
   · exact .inl none_
   · exact .inr ⟨g,mem_loads.mpr ⟨mem,load⟩,Nat.le_refl _,Nat.le_refl _,rfl⟩
-  · have ok := o.headers
-    unfold Case.headers at ok
-    simp only [Bool.and_eq_true] at ok
-    have r := linked_reads h.read
-    have := List.all_eq_true.mp ok.2 (g.segment,g.flags,g.align) (by rw [r.access]; exact List.mem_map_of_mem mem)
-    simp only [Bool.and_eq_true] at this
-    have near := this.1.1.1.1.2
-    simp only [Header.segment,kind,Bool.not_true,Bool.or_false,Bool.or_eq_true,beq_iff_eq] at near
+  · simp only [kind,Bool.not_true,Bool.or_false,Bool.or_eq_true,beq_iff_eq] at near
     rcases near with none_ | near
     · exact .inl none_
     · obtain ⟨l,ml,low,_,high,_,at_⟩ := offset_header r near
@@ -174,7 +189,7 @@ theorem orders (h : Loaded c moves) (o : OrderedCase c) (t : TidyFile c) : Order
     rw [show tag c.bytes 20 = some n from mem] at ok
     simpa using ok.1.2
   refine ⟨h.known o,fun _ _ _ => h.unnamed o t,h.plain o,h.apart o.aliases,h.writable o.aliases o.fillable textrel t.writable,h.counted o,
-    h.sizes o.hashed t.count fun _ => rela,t.tags,h.inside o.spelled,h.searchable o.hashed t.dynamic t.count,h.headed o t,h.directory t.tags⟩
+    h.sizes o.hashed t.count fun _ => rela,t.tags,h.inside o.spelled,h.searchable o.hashed t.dynamic,h.headed o t,h.directory t.tags⟩
 
 end Loaded
 end Short
