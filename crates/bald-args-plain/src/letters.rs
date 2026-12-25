@@ -22,6 +22,8 @@ pub(crate) fn short(arg: &str) -> Option<&'static str> {
         Some("-F")
     } else if arg.starts_with("-R") {
         Some("-R")
+    } else if arg.starts_with("-I") {
+        Some("-I")
     } else if longer(arg) || arg.contains('=') {
         None
     } else if arg.starts_with("-e") {
