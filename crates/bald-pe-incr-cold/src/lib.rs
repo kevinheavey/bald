@@ -118,16 +118,14 @@ pub fn detail(
         }
         known_index.or_else(|| state.names.search(key).ok()).and_then(|at| state.names.owner(at)).map(|o| o as usize)
     };
+    let may_stay = |si: usize, out| {
+        let (name, chars) = (object.section_name_at(si), object.sections[si].characteristics);
+        bald_pe_incr_model::may_stay(&state.outputs, &state.merges, name, chars, out)
+    };
     for (si, key) in keys.iter().enumerate() {
         if let Some(&(base, out)) = private_starts.get(&bald_pe_incr_state::state::name_key(key))
             && run_of(base).is_some()
-            && bald_pe_incr_model::output_for(
-                &state.outputs,
-                &state.merges,
-                object.section_name_at(si),
-                object.sections[si].characteristics,
-            )
-            .is_none_or(|current| current == out)
+            && may_stay(si, out)
         {
             starts.insert(si, Some(base));
         }
@@ -329,11 +327,10 @@ pub fn detail(
         .filter(|&(si, start)| {
             let name = object.section_name_at(si);
             // A definition that changed sections (zero-filled data turned
-            // read-only) keeps no slot in an output its section avoids.
-            run_of(start).is_some_and(|run| {
-                bald_pe_incr_model::output_for(&state.outputs, &state.merges, name, object.sections[si].characteristics)
-                    .is_none_or(|out| out == runs[run].0)
-            }) && !fixed_position(name)
+            // read-only, or a section of its own) keeps no slot in an output
+            // its section avoids.
+            run_of(start).is_some_and(|run| may_stay(si, runs[run].0))
+                && !fixed_position(name)
                 && section_ordered[si].is_none()
         })
         .collect();
