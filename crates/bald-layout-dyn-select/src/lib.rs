@@ -118,6 +118,9 @@ pub struct NeededSelection {
     pub used_dsos: FxHashSet<DsoId>,
     dso_identities: Vec<DsoId>,
     archive_order: Option<Vec<DsoId>>,
+    /// For GNU ld, the libraries in the order in which they loaded, if a
+    /// later pass over a group loaded one behind a library that follows it.
+    loaded: Option<Vec<DsoId>>,
 }
 #[derive(Clone, Copy)]
 pub struct UnresolvedPolicy {
@@ -151,7 +154,7 @@ pub fn select_dynamic_inputs<'link>(
     import_order: &[GlobalId],
     naked_dynamic_imports: &[GlobalId],
 ) -> Result<DynamicSelection> {
-    let NeededSelection { used_dsos, dso_identities, archive_order } = selection::select_needed(
+    let NeededSelection { used_dsos, dso_identities, archive_order, loaded } = selection::select_needed(
         par,
         files,
         dsos,
@@ -187,7 +190,12 @@ pub fn select_dynamic_inputs<'link>(
         loader_scope.retained_dsos.sort_by_key(|id| ranks[id.index()]);
     }
     let effective_dynamic = {
-        let retained = &loader_scope.retained_dsos;
+        // The first library to load supplies a name.
+        let loaded = loaded.map(|mut order| {
+            order.retain(|id| loader_scope.retained_dsos.contains(id));
+            order
+        });
+        let retained = loaded.as_ref().unwrap_or(&loader_scope.retained_dsos);
         metadata::effective_dynamic(
             par,
             files,
@@ -195,7 +203,7 @@ pub fn select_dynamic_inputs<'link>(
             resolution,
             import_order,
             naked_dynamic_imports,
-            retained,
+            (retained, loaded.is_some()),
             options,
         )
     };

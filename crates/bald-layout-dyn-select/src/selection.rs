@@ -96,6 +96,7 @@ pub fn select_needed<'link>(
         used_dsos: state.used_dsos,
         dso_identities: identities,
         archive_order: state.archive_order,
+        loaded: (!options.lld && !state.kept.is_sorted()).then_some(state.kept),
     })
 }
 fn collect_initial_demands<'link>(
