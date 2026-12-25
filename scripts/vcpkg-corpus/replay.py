@@ -171,6 +171,9 @@ def one_unit(job):
         if gone := [path for path in link["system"] if other.get(path) == "missing"]:
             result["not repeated"].append(f"{name} ({link['id']}): this machine lacks {', '.join(gone)}")
             continue
+        if link.get("ltcg") and sys.platform != "win32":
+            result["not repeated"].append(f"{name} ({link['id']}): it has /GL objects, which need Microsoft's C2")
+            continue
         lay_out(work, paths, present, link["files"], {sha for later in unit["links"][number+1:] for sha in later["files"].values()})
         cwd, place = paths.place(link["cwd"]), options.outputs/triplet/port/link["id"] if options.outputs else work/"out"/link["id"]
         cwd.mkdir(parents=True, exist_ok=True)

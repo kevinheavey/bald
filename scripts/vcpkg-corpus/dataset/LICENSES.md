@@ -19,7 +19,7 @@ For a port that vcpkg gives no licence for, `reviewed` has what was read to find
 @refused@
 
 - Links that take in a static library of such a port.
-- Links whose inputs were not recorded whole. These are mostly links with `/GL` objects.
+- Links whose inputs were not recorded whole.
 - CMake's tests of the compiler.
 
 Import libraries of such a port can be among the inputs of others. They hold only the names of its functions
