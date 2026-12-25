@@ -490,6 +490,7 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "version-exports-section" => some fun s x =>
     if s.job.options.flavor == some .lld then invalid "LLD has no option --version-exports-section"
     else pure (s.finishing ({· with exports := some x}))
+  | "undefined-glob" => some fun s x => pure (s.loading fun l => {l with globs := l.globs ++ [x]})
   | "trace-symbol" => some fun s x => pure (s.link fun j => {j with traced := j.traced ++ [x]})
   | "unique" => some fun s x =>
     if s.job.options.flavor == some .lld then invalid "in LLD, --unique takes no pattern"
@@ -513,7 +514,7 @@ def twoDashes := ["format","architecture","map-whole-files"]
 
 /-- GNU ld would read these as -e xport-dynamic-symbol, -u ndefined-version and -n -o magic, which nobody means.
 Bald refuses them, and so do we. -/
-def misread := ["export-dynamic-symbol","export-dynamic-symbol-list","undefined-version","no-omagic"]
+def misread := ["export-dynamic-symbol","export-dynamic-symbol-list","undefined-version","undefined-glob","no-omagic"]
 
 /-- After one dash, GNU ld reads the first letter of this name as a short option with an attached argument. -/
 def attaches (name : String) : Bool :=

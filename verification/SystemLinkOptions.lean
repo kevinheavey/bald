@@ -52,6 +52,8 @@ structure Options where
   /-- The path of each object of the command and its archives, in their order, and whether only a reference
   loads it. For a comparison in LLD's mode. -/
   inputs : List (String × Bool) := []
+  /-- More names to look for in archives, which section collection does not keep. -/
+  pulled : List String := []
   machine : Machine := .x86
   output : String := "a.out"
   kind : Output := .exec

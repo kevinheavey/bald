@@ -343,6 +343,29 @@ def exporting (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result 
   let r ← SystemLink.select {o with tolerant := true} inputs
   return {o with versions := ← SystemLink.Finish.exporting o.versions version (r.files.toList.flatMap SystemLink.Finish.exportPatterns)}
 
+/-- For --undefined-glob: ask for the names that match a pattern, one pattern after the other. Archive members define them, and in LLD's
+mode also libraries. LLD does not keep their sections because of that. A name of a library that an object already mentions stays as it is. -/
+def pulling (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result Options := do
+  let patterns ← (j.loading.globs.filter (!·.isEmpty)).mapM fun p => do
+    -- LLD unescapes a plain name too, so it cannot end in half an escape.
+    CoreLink.require (!(o.lazy && (p.toList.reverse.takeWhile (· == '\\')).length % 2 == 1)) s!"--undefined-glob={p}: trailing escape"
+    (Dynamic.VersionPattern.parse o.lazy false (SystemLink.letters p)).mapError (s!"--undefined-glob={p}: " ++ ·)
+  if patterns.isEmpty then return o
+  let files := inputs.flatMap SystemLink.Lazy.flatten
+  let own := Std.HashSet.ofList <| files.flatMap fun
+    | .object f => (f.symbols.toList.filter (·.binding != 0)).map (·.name)
+    | _ => []
+  let offered := files.flatMap fun
+    | .archive members false => members.toList.flatMap fun f =>
+      (f.symbols.toList.filter fun s => s.binding != 0 && s.location != .undefined).flatMap fun s => SystemLink.definedNames s.name
+    | .shared lib _ => if !o.lazy then [] else ((lib.symbols.toList.filter (·.defined)).map (·.name)).filter (!own.contains ·)
+    | _ => []
+  let offered := offered.map fun n => (n,SystemLink.letters n)
+  let names := patterns.flatMap fun p => (offered.filter (p.test ·.2)).map (·.1)
+  let names := (names.foldl (init := (#[],({} : Std.HashSet String))) fun (out,seen) n =>
+    if seen.contains n then (out,seen) else (out.push n,seen.insert n)).1.toList
+  return if o.lazy then {o with pulled := names} else {o with undefined := o.undefined ++ names}
+
 /-- Stage 1: the script files and other inputs of a job, with its settings. The libraries behind others come last,
 and then the note about the package. -/
 def opened [Disk m] (j : Job) : m (ScriptSource.State × Options × List Input) := do
@@ -353,7 +376,7 @@ def opened [Disk m] (j : Job) : m (ScriptSource.State × Options × List Input) 
   let more ← behind j src o inputs
   let more ← Disk.lift (copied j (copying j src) o inputs more)
   let all := (Input.placeAll 0 (inputs ++ more)).2 ++ (j.finish.package.map (package o.machine)).toList
-  return (src,← Disk.lift (exporting j o all),all)
+  return (src,← Disk.lift (do exporting j (← pulling j o all) all),all)
 
 /-- The options that depend on the inputs. GNU ld makes the stack executable for an object that asks. -/
 def informed (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result Options := do

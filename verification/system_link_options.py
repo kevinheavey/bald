@@ -559,6 +559,53 @@ def exported(bench):
     run(reference, "-shared", *objects, "--version-exports-section=V1", "--default-symver", "-o", where/"bad", failure="not supported")
 
 
+# Inputs and options with --undefined-glob, and the names in the order of their addresses in LLD's mode and in GNU ld's, where Bald
+# has the option too. Without a second list, both are the same up to order.
+GLOBBED = [
+    ("main ab.a cd.a", "p_*", "p_b helper p_d p_a", None), ("main cd.a ab.a", "p_*", "helper p_d p_b p_a", None),
+    ("main ab.a cd.a", "p_a p_[bd]", "p_a p_b helper p_d", None), ("main ab.a cd.a", "p_[^b]", "p_a helper p_d", None),
+    ("main ab.a cd.a", "p_z", "", None), ("main ab.a cd.a", "p_a --gc-sections", "", "p_a"), ("main weak ab.a", "p_a", "p_a", None),
+    ("main weak ab.a", "", "", None), ("main ab.a libs.so", "p_a", "p_a", None),
+]
+
+
+def globbed(bench):
+    """--undefined-glob loads the archive members that define a matching name."""
+    where = Path("globbed")
+    where.mkdir()
+    data = lambda name, value: f'.globl {name}\n.section .data.{name},"aw",@progbits\n{name}: .quad {value}\n'
+    sources = {"main": ".globl _start\n.text\n_start: ret\n", "a": data("p_a", 1), "b": data("p_b", "helper"), "c": data("other", 1),
+               "d": data("helper", 1)+data("p_d", 1), "weak": ".weak p_a\n.data\n.quad p_a\n", "s": data("p_s", 1)}
+    for name, text in sources.items():
+        (where/f"{name}.s").write_text(text+'.section .note.GNU-stack,"",@progbits\n')
+        run("as", where/f"{name}.s", "-o", where/f"{name}.o")
+    run("ar", "rcs", where/"ab.a", where/"b.o", where/"a.o")
+    run("ar", "rcs", where/"cd.a", where/"c.o", where/"d.o")
+    run(bench.linkers["gnu"], "-shared", where/"s.o", "-soname", "libs.so", "-o", where/"libs.so")
+    for name in ("ld.bfd", "ld.lld"):
+        (where/name).symlink_to(bench.linkers["bald"])
+    linkers = [("reference", False, [bench.linkers["reference"]]), ("reference", True, [bench.linkers["reference"], "--flavor", "ld.lld"]),
+               ("bald", False, [where.resolve()/"ld.bfd"]), ("bald", True, [where.resolve()/"ld.lld"]), ("lld", True, [bench.linkers["lld"]])]
+    def link(command, inputs, options, **kw):
+        files = [where/(n if "." in n else n+".o") for n in inputs.split()]
+        args = [f"--undefined-glob={x}" if x.startswith("p_") else x for x in options.split()]
+        run(*command, *files, "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", *args, "-o", where/"out", **kw)
+    for inputs, options, ordered, gnu in GLOBBED:
+        for who, lld, command in linkers:
+            link(command, inputs, options)
+            got = [n for n in re.findall(r" [Dd] (\S+)$", run("nm", "-n", where/"out"), re.M) if n in ordered or n.startswith("p_")]
+            expect = (ordered if lld or gnu is None else gnu).split()
+            require(got == expect if lld else set(got) == set(expect), (who, lld, inputs, options, got))
+    for who, lld, command in linkers:
+        # Only in LLD's mode does a pattern make a library needed.
+        run(*command, where/"main.o", "--as-needed", where/"libs.so", "--undefined-glob=p_*", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-o", where/"out")
+        require(("[libs.so]" in run("readelf", "-dW", where/"out")) == lld, (who, lld, "needed"))
+        if lld:
+            link(command, "main", "p_[", failure="undefined-glob")
+            link(command, "main", "p_\\", failure="undefined-glob")
+    run(bench.linkers["gnu"], where/"main.o", "--undefined-glob=p_*", "-o", where/"bad", failure="undefined-glob")
+
+
 # Options before and after --retain-symbols-file, the names that .symtab keeps, and whether debug information stays.
 RETAINED = [("", "", "keep data local", True), ("-s", "", "keep data local", True), ("-S", "", "keep data local", True),
             ("-x", "", "keep data", True), ("", "-s", "", False)]
@@ -723,7 +770,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, versioned, exported, retained, copied, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, retained, copied, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 
