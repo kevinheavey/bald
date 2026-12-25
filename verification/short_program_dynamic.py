@@ -709,9 +709,13 @@ def part_bytes(test, d):
                 copies.append((i, path.with_name(f"{path.name}-byte{i}")))
                 copies[-1][1].write_bytes(c)
                 copies[-1][1].chmod(0o755)
-            out = run(test.main, "--like", ",".join(map(str, [path, *(p for _, p in copies)])), *words, cwd=d, ok=False).stdout.splitlines()
-            assert len(out) == len(copies)+1 and out[0].startswith("correct "), (path, len(out), copies[len(out)-1:][:1], out[:1])
-            accepted = [c for c, line in zip(copies, out[1:]) if line.startswith("correct ")]
+            accepted = []
+            # The checker needs more than a second for each copy.
+            for first in range(0, len(copies), 20):
+                some = copies[first:first+20]
+                out = run(test.main, "--like", ",".join(map(str, [path, *(p for _, p in some)])), *words, cwd=d, ok=False).stdout.splitlines()
+                assert len(out) == len(some)+1 and out[0].startswith("correct "), (path, len(out), some[len(out)-1:][:1], out[:1])
+                accepted += [c for c, line in zip(some, out[1:]) if line.startswith("correct ")]
             failed = []
             for i, p in accepted:
                 environment = dict(os.environ)
