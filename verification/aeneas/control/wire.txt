@@ -1,7 +1,4 @@
 elf-abi +narrow bald_elf_abi::put_reloc32
-elf-abi +rel Rel32}::try_from
-elf-abi +rela Rela32}::try_from
-elf-abi +kind Rela}::rtype
 elf-abi +symbol Rela}::sym
 elf-abi +offset bald_elf_abi::elf32_u32
 output-plt +writeRel bald_output_plt::put_reloc
@@ -17,16 +14,13 @@ output-dyn +dyn swap_tables::{impl * for *::{closure#9}<*>}::call
 elf-byteorder +small bald_elf_byteorder::ELF32
 elf-byteorder +wide bald_elf_byteorder::ELF64
 elf-byteorder +flip bald_elf_byteorder::flip
-elf-byteorder +fields bald_elf_byteorder::swap_fields
 elf-byteorder +records bald_elf_byteorder::swap_records
-elf-byteorder +parallelRecords swap_records::{impl * for *::{closure#1}<*>}::call
 elf-byteorder +words bald_elf_byteorder::swap_words
 elf-byteorder +byWidth swap_words::words
 elf-byteorder rel32 ELF32::{promoted_const#3}
 elf-byteorder rela32 ELF32::{promoted_const#2}
 elf-byteorder rel64 ELF64::{promoted_const#3}
 elf-byteorder rela64 ELF64::{promoted_const#2}
-elf-byteorder +recordSize bald_elf_byteorder::record_size
 elf-byteorder +uniform swap_records::{impl * for *::{closure}<*>}::call_mut
 output-plt +storeRel RelAddends}::apply_noting
 elf-byteorder +classOf Class}::of

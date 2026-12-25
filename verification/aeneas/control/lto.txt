@@ -10,11 +10,5 @@ lto-abi +undef bald_lto_abi::LDPR_UNDEF
 lto-resolution +resolve bald_lto_resolution::resolve_one
 lto-resolution separator resolve_one::{closure#6}::{promoted_const}
 lto-resolution matches resolve_one::{impl * for *::{closure#6}<*>}::call_mut
-lto-resolution matchesOnce resolve_one::{impl * for *::{closure#6}<*>}::call_once
 lto-resolution comdat resolve_one::{impl * for *::{closure}<*>}::call_once
-lto-resolution explicit resolve_one::{impl * for *::{closure#4}<*>}::call_once
-lto-resolution list resolve_one::{impl * for *::{closure#5}<*>}::call_once
-lto-resolution script resolve_one::{impl * for *::{closure#2}<*>}::call_once
 lto-resolution owner resolve_one::{impl * for *::{closure#1}<*>}::call_once
-lto-resolution later resolve_one::{impl * for *::{closure#3}<*>}::call_once
-lto-resolution probe resolve_one::{promoted_const}

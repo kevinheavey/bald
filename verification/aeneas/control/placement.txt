@@ -1,6 +1,5 @@
 layout-user-placement +physical bald_layout_user_placement::apply_physical_image_base
 layout-user-placement +segment bald_layout_user_placement::next_segment_start
-layout-user-placement pads bald_layout_user_placement::pads_between
 layout-script-segments +declared bald_layout_script_segments::declared_offset
 layout-script-segments +advance LoadExtent<*>}::advance
 layout-script-segments extent LoadExtent<*>}::of

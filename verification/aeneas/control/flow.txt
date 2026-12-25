@@ -3,12 +3,10 @@ got-types own tls::own_module_dynamic
 got-types +add GotTable}::add
 got-types reserveCell add::{impl * for *::{closure#1}<*>}::call_once
 got-types insertCell add::{impl * for *::{closure}<*>}::call_once
-got-types dtpEntry GotTable}::dtpoff_entry
 got-types +target GotTable}::entry_target
 got-types indexed GotTable}::only_indexed_addresses
 got-types span GotTable}::thread_offset_span
 got-types +spanSlot thread_offset_span::{impl * for *::{closure}<*>}::call_mut
-got-types tpEntry GotTable}::tpoff_entry
 reloc +symbol bald_reloc::got_target_dynsym
 reloc value bald_reloc::got_target_value
 reloc-scan +interposable bald_reloc_scan::GF_INTERPOSABLE
@@ -19,7 +17,6 @@ output-dyn-records pltSize write_plt::{impl * for *::{closure}<*>}::call_once
 output-dyn-records +checked SymbolicOffsets<*>}::checked
 output-dyn-records populated checked::{closure}::{impl * for *::{closure}<*>}::call_once
 output-dyn-records +bound checked::{impl * for *::{closure}<*>}::call
-output-dyn-relocs unaligned bald_output_dyn_relocs::unaligned_type
 output-dyn-relocs inDyn write_ifunc_records::{impl * for *::{closure}<*>}::call_once
 output-dyn-relocs +aliasCopy write_imports_and_ifuncs::{impl * for *::{closure#4}<*>}::call_mut
 output-dyn-relocs +primary write_imports_and_ifuncs::{impl * for *::{closure#3}<*>}::call_mut

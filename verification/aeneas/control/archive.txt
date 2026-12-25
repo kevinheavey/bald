@@ -4,102 +4,35 @@ resolve-group-growing weak note_reference::{promoted_const#1}
 resolve-group-growing common note_reference::{promoted_const#2}
 resolve-group-growing otherCommon note_reference::{promoted_const#3}
 resolve-group-growing strong note_reference::{promoted_const}
-resolve-group-growing event Event}::note
 resolve-group-growing +allows GrowingPasses<*>}::allows
 resolve-scan-order +visit ScanOrder}::next_visit
 resolve-scan-order +sweep ScanOrder}::next_sweep
 resolve-scan-order +key ScanOrder}::key
-resolve-scan-order upgrades ScanOrder}::upgrades_commons
-resolve-scan-order blocks ScanOrder}::blocks
 resolve-lazy-table pick LazyTable}::pick_among
-resolve-lazy-table pick0Once pick_among::{impl * for *::{closure}<*>}::call_once
 resolve-lazy-table strong LazyTable}::pick_strong
 resolve-lazy-table +shared EntryRef<*>}::raise_definition_shared
 resolve-lazy-table +localRaise EntryRef<*>}::raise_definition
 resolve-lazy-table +raiseState bald_resolve_lazy_table::raise_definition_state
 resolve-extract-drain +serial bald_resolve_extract_drain::serial_step
-resolve-extract-drain serial0Once serial_step::{impl * for *::{closure}<*>}::call_once
-resolve-extract-drain serial1Once serial_step::{impl * for *::{closure#1}<*>}::call_once
 resolve-extract-drain +serial2Once serial_step::{impl * for *::{closure#2}<*>}::call_once
-resolve-extract-drain serial3Once serial_step::{impl * for *::{closure#3}<*>}::call_once
-resolve-extract-drain serial4Once serial_step::{impl * for *::{closure#4}<*>}::call_once
 resolve-extract-drain common serial_step::{promoted_const}
 resolve-extract-queue +merge QueueEntry<*>}::definition_state
 resolve-extract-queue +wanted QueueEntry<*>}::wanted
 resolve-extract-queue +settled QueueEntry<*>}::settled
 resolve-extract-worklist +keeps bald_resolve_extract_worklist::keeps_seed
-resolve-extract-worklist seeds bald_resolve_extract_worklist::queue_file_seeds
-resolve-extract-worklist seeds2_1_0Once queue_file_seeds::{closure#2}::{closure#1}::{impl * for *::{closure}<*>}::call_once
 resolve-extract-worklist common queue_file_seeds::{closure#2}::{closure#1}::{promoted_const}
-resolve-extract-worklist seeds2_0Mut queue_file_seeds::{closure#2}::{impl * for *::{closure}<*>}::call_mut
-resolve-extract-worklist seeds2_0Once queue_file_seeds::{closure#2}::{impl * for *::{closure}<*>}::call_once
 resolve-extract-worklist +seed queue_file_seeds::{closure#2}::{impl * for *::{closure#1}<*>}::call_once
-resolve-extract-worklist seeds3Ref queue_file_seeds::{impl * for *::{closure#3}<*>}::call
-resolve-extract-worklist seeds2Ref queue_file_seeds::{impl * for *::{closure#2}<*>}::call
-resolve-extract-worklist seeds0Mut queue_file_seeds::{impl * for *::{closure}<*>}::call_mut
-resolve-extract-worklist seeds1Mut queue_file_seeds::{impl * for *::{closure#1}<*>}::call_mut
-resolve-extract-worklist seeds3Mut queue_file_seeds::{impl * for *::{closure#3}<*>}::call_mut
-resolve-extract-worklist seeds2Mut queue_file_seeds::{impl * for *::{closure#2}<*>}::call_mut
-resolve-extract-worklist seeds0Once queue_file_seeds::{impl * for *::{closure}<*>}::call_once
-resolve-extract-worklist seeds1Once queue_file_seeds::{impl * for *::{closure#1}<*>}::call_once
-resolve-extract-worklist seeds3Once queue_file_seeds::{impl * for *::{closure#3}<*>}::call_once
-resolve-extract-worklist seeds2Once queue_file_seeds::{impl * for *::{closure#2}<*>}::call_once
 resolve-extract-chosen +scan Chosen<*>}::scan_pick
 resolve-extract-chosen +prior Chosen<*>}::strong_before
-resolve-extract-chosen before0Once strong_before::{impl * for *::{closure}<*>}::call_once
 resolve-extract-chosen +admits Chosen<*>}::admits
-resolve-extract-chosen state admits::{promoted_const#1}
 resolve-extract-chosen policy admits::{promoted_const}
-resolve-extract-chosen name Chosen<*>}::claim_name
-resolve-extract-chosen taken claim_name::{promoted_const}
 resolve-extract-speculate +segment bald_resolve_extract_speculate::claim_segment
-resolve-extract-speculate +wants bald_resolve_extract_speculate::segment_wants
 resolve-extract-speculate +tentative segment_wants::{impl * for *::{closure}<*>}::call
-resolve-extract-speculate wants0Mut segment_wants::{impl * for *::{closure}<*>}::call_mut
-resolve-extract-speculate wants0Once segment_wants::{impl * for *::{closure}<*>}::call_once
-resolve-extract-speculate wants1Ref segment_wants::{impl * for *::{closure#1}<*>}::call
-resolve-extract-speculate wants1Mut segment_wants::{impl * for *::{closure#1}<*>}::call_mut
-resolve-extract-speculate wants1Once segment_wants::{impl * for *::{closure#1}<*>}::call_once
-resolve-extract-speculate segment0Mut claim_segment::{impl * for *::{closure}<*>}::call_mut
-resolve-extract-speculate segment0Once claim_segment::{impl * for *::{closure}<*>}::call_once
-resolve-extract-speculate prune bald_resolve_extract_speculate::drop_defined_earlier
 resolve-extract-speculate +keep bald_resolve_extract_speculate::keep
 resolve-extract-speculate +dropped bald_resolve_extract_speculate::note_dropped
-resolve-extract-speculate +risen {impl * for *::Risen<*>}::next
-resolve-extract-speculate prune1_0Once drop_defined_earlier::{closure#1}::{impl * for *::{closure}<*>}::call_once
-resolve-extract-speculate prune2_0Once drop_defined_earlier::{closure#2}::{impl * for *::{closure}<*>}::call_once
 resolve-extract-speculate +earlier drop_defined_earlier::{closure#3}::{closure}::{impl * for *::{closure}<*>}::call_once
-resolve-extract-speculate prune3_0Ref drop_defined_earlier::{closure#3}::{impl * for *::{closure}<*>}::call
-resolve-extract-speculate prune3_0Mut drop_defined_earlier::{closure#3}::{impl * for *::{closure}<*>}::call_mut
-resolve-extract-speculate prune3_0Once drop_defined_earlier::{closure#3}::{impl * for *::{closure}<*>}::call_once
-resolve-extract-speculate prune0Ref drop_defined_earlier::{impl * for *::{closure}<*>}::call
-resolve-extract-speculate prune3Ref drop_defined_earlier::{impl * for *::{closure#3}<*>}::call
-resolve-extract-speculate prune1Ref drop_defined_earlier::{impl * for *::{closure#1}<*>}::call
-resolve-extract-speculate prune2Ref drop_defined_earlier::{impl * for *::{closure#2}<*>}::call
-resolve-extract-speculate prune0Mut drop_defined_earlier::{impl * for *::{closure}<*>}::call_mut
-resolve-extract-speculate prune3Mut drop_defined_earlier::{impl * for *::{closure#3}<*>}::call_mut
-resolve-extract-speculate prune1Mut drop_defined_earlier::{impl * for *::{closure#1}<*>}::call_mut
-resolve-extract-speculate prune2Mut drop_defined_earlier::{impl * for *::{closure#2}<*>}::call_mut
-resolve-extract-speculate prune0Once drop_defined_earlier::{impl * for *::{closure}<*>}::call_once
-resolve-extract-speculate prune3Once drop_defined_earlier::{impl * for *::{closure#3}<*>}::call_once
-resolve-extract-speculate prune1Once drop_defined_earlier::{impl * for *::{closure#1}<*>}::call_once
-resolve-extract-speculate prune2Once drop_defined_earlier::{impl * for *::{closure#2}<*>}::call_once
-resolve-extract-speculate speculate bald_resolve_extract_speculate::speculate
 resolve-extract-speculate +worker speculate::{closure#1}::{closure#1}::{impl * for *::{closure}<*>}::call_once
-resolve-extract-speculate speculate1_1Ref speculate::{closure#1}::{impl * for *::{closure#1}<*>}::call
-resolve-extract-speculate speculate1_0Ref speculate::{closure#1}::{impl * for *::{closure}<*>}::call
-resolve-extract-speculate speculate1_1Mut speculate::{closure#1}::{impl * for *::{closure#1}<*>}::call_mut
-resolve-extract-speculate speculate1_0Mut speculate::{closure#1}::{impl * for *::{closure}<*>}::call_mut
-resolve-extract-speculate speculate1_1Once speculate::{closure#1}::{impl * for *::{closure#1}<*>}::call_once
-resolve-extract-speculate speculate1_0Once speculate::{closure#1}::{impl * for *::{closure}<*>}::call_once
-resolve-extract-speculate speculate2Mut speculate::{impl * for *::{closure#2}<*>}::call_mut
-resolve-extract-speculate speculate3Mut speculate::{impl * for *::{closure#3}<*>}::call_mut
-resolve-extract-speculate speculate2Once speculate::{impl * for *::{closure#2}<*>}::call_once
-resolve-extract-speculate speculate3Once speculate::{impl * for *::{closure#3}<*>}::call_once
-resolve-extract-speculate speculate0Once speculate::{impl * for *::{closure}<*>}::call_once
-resolve-extract-speculate speculate1Once speculate::{impl * for *::{closure#1}<*>}::call_once
 resolve-extract-symbols +raise bald_resolve_extract_symbols::raise_with
-resolve-extract-symbols raise0Once raise_with::{impl * for *::{closure}<*>}::call_once
 resolve-extract-symbols +shared bald_resolve_extract_symbols::raise_shared_definitions
 resolve-extract-seed-inputs +seed DefinitionSeed<*>}::apply
 resolve-lazy-table +load Definition}::load

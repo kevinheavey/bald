@@ -3,11 +3,8 @@ output-dyn-tables +missing plt::write::{impl * for *::{closure#1}<*>}::call_mut
 output-dyn-tables +scratch nobits::write
 output-dyn-tables +omitted nobits::write::{impl * for *::{closure}<*>}::call_mut
 output-dyn-tables +plt nobits::write::{impl * for *::{closure#1}<*>}::call_mut
-output-dyn-tables +power write::{impl * for *::{closure#2}<*>}::call_mut
 output-dyn-tables +previous write::{impl * for *::{closure#3}<*>}::call_mut
-output-dyn-tables +capacity nobits::write::{impl * for *::{closure#4}<*>}::call_once
 output-dyn-tables +duplicate write::{impl * for *::{closure#5}<*>}::call_mut
 output-dyn-tables +restored write::{impl * for *::{closure#6}<*>}::call_mut
 output-dyn-tables +splitWrite split_ibt::write
-output-dyn-tables +splitSlot split_ibt::write::{impl * for *::{closure}<*>}::call_mut
 output-dyn-tables +payloads plt::write_payloads

@@ -2,15 +2,8 @@ pauth-data +classify Binding<*>}::classify
 pauth-data +relocation Record}::relocation
 pauth-data +remaining Record}::remaining_relocation
 pauth-data +packable Record}::packable
-pauth-data +evaluate View<*>}::evaluate_cached
-pauth-data +canonical CanonicalIfuncs}::new
-pauth-data +pointer CanonicalIfuncs}::pointer
-aarch64-pauth-got +binding bald_aarch64_pauth_got::binding
 aarch64-pauth-got +write bald_aarch64_pauth_got::write_dynamic
 aarch64-pauth-got +packed bald_aarch64_pauth_got::packed
-aarch64-pauth-got +schemas bald_aarch64_pauth_got::write_schemas
-aarch64-auth-relr +enabled State}::active
-aarch64-auth-relr +reserve State}::reserve
 aarch64-auth-relr +hints State}::next_hints
 aarch64-auth-relr +packable bald_aarch64_auth_relr::packable
 pauth-relr +collect bald_pauth_relr::collect

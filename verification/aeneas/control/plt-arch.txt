@@ -1,101 +1,34 @@
 output-plt +armSplit bald_output_plt::arm_plt_split
-output-plt +armPiece arm_plt_split::{impl * for *::{closure}}::call
-output-plt armPltSplit0Mut arm_plt_split::{impl * for *::{closure}}::call_mut
-output-plt armPltSplit0Once arm_plt_split::{impl * for *::{closure}}::call_once
-output-plt +lazy bald_output_plt::write_lazy_entries
 output-plt +arm64 bald_output_plt::write_plt_aarch64
-output-plt putArm64 write_plt_aarch64::put
-output-plt +ldr write_plt_aarch64::{impl * for *::{closure#1}<*>}::call
 output-plt +add write_plt_aarch64::{impl * for *::{closure#2}<*>}::call
-output-plt +adrp write_plt_aarch64::{impl * for *::{closure}<*>}::call
-output-plt writePltAarch641Mut write_plt_aarch64::{impl * for *::{closure#1}<*>}::call_mut
-output-plt writePltAarch642Mut write_plt_aarch64::{impl * for *::{closure#2}<*>}::call_mut
-output-plt writePltAarch640Mut write_plt_aarch64::{impl * for *::{closure}<*>}::call_mut
-output-plt writePltAarch641Once write_plt_aarch64::{impl * for *::{closure#1}<*>}::call_once
-output-plt writePltAarch642Once write_plt_aarch64::{impl * for *::{closure#2}<*>}::call_once
-output-plt writePltAarch640Once write_plt_aarch64::{impl * for *::{closure}<*>}::call_once
 output-plt +arm bald_output_plt::write_plt_arm
-output-plt i386 bald_output_plt::write_plt_i386
 output-plt +i386Classic bald_output_plt::write_plt_i386_classic
 output-plt +i386a write_plt_i386_classic::{promoted_const#1}
-output-plt +i386b write_plt_i386_classic::{promoted_const#2}
-output-plt +i386c write_plt_i386_classic::{promoted_const#3}
-output-plt +i386d write_plt_i386_classic::{promoted_const#4}
-output-plt +i386e write_plt_i386_classic::{promoted_const#5}
 output-plt +i386f write_plt_i386_classic::{promoted_const}
 output-plt +i386Ibt bald_output_plt::write_plt_i386_ibt
-output-plt +endbr write_plt_i386_ibt::ENDBR32
-output-plt +ibta write_plt_i386_ibt::{promoted_const#1}
-output-plt +ibtb write_plt_i386_ibt::{promoted_const}
-output-plt +loong bald_output_plt::write_plt_loongarch
 output-plt +loongEntry write_plt_loongarch::{impl * for *::{closure}<*>}::call_mut
-output-plt writePltLoongarch0Once write_plt_loongarch::{impl * for *::{closure}<*>}::call_once
 output-plt +m68k bald_output_plt::write_plt_m68k
 output-plt +m68word write_plt_m68k::{impl * for *::{closure}<*>}::call
-output-plt writePltM68K0Mut write_plt_m68k::{impl * for *::{closure}<*>}::call_mut
-output-plt writePltM68K0Once write_plt_m68k::{impl * for *::{closure}<*>}::call_once
-output-plt +m68a write_plt_m68k::{promoted_const#1}
 output-plt +m68b write_plt_m68k::{promoted_const}
-output-plt +power32 bald_output_plt::write_plt_ppc32
-output-plt +powerEntry write_plt_ppc32::{impl * for *::{closure}<*>}::call_mut
-output-plt writePltPpc320Once write_plt_ppc32::{impl * for *::{closure}<*>}::call_once
 output-plt +riscv bald_output_plt::write_plt_riscv64
 output-plt +rvEntry write_plt_riscv64::{impl * for *::{closure}<*>}::call_mut
-output-plt writePltRiscv640Once write_plt_riscv64::{impl * for *::{closure}<*>}::call_once
-output-plt +s390 bald_output_plt::write_plt_s390x
-output-plt +s390first write_plt_s390x::PLT0
 output-plt +s390word write_plt_s390x::{impl * for *::{closure}<*>}::call
-output-plt writePltS390X0Mut write_plt_s390x::{impl * for *::{closure}<*>}::call_mut
-output-plt writePltS390X0Once write_plt_s390x::{impl * for *::{closure}<*>}::call_once
-output-plt +s390a write_plt_s390x::{promoted_const#1}
 output-plt +s390b write_plt_s390x::{promoted_const}
 output-plt +sh4 bald_output_plt::write_plt_sh4
-output-plt +shHalf write_plt_sh4::{impl * for *::{closure}<*>}::call
-output-plt +shWord write_plt_sh4::{impl * for *::{closure#1}<*>}::call
-output-plt writePltSh40Mut write_plt_sh4::{impl * for *::{closure}<*>}::call_mut
-output-plt writePltSh41Mut write_plt_sh4::{impl * for *::{closure#1}<*>}::call_mut
-output-plt writePltSh40Once write_plt_sh4::{impl * for *::{closure}<*>}::call_once
-output-plt writePltSh41Once write_plt_sh4::{impl * for *::{closure#1}<*>}::call_once
 output-plt +shA write_plt_sh4::{promoted_const#1}
-output-plt +shB write_plt_sh4::{promoted_const#2}
 output-plt +shC write_plt_sh4::{promoted_const}
-output-plt +sparc bald_output_plt::write_plt_sparc64
-output-plt +sparcWord write_plt_sparc64::{impl * for *::{closure}<*>}::call
-output-plt writePltSparc640Mut write_plt_sparc64::{impl * for *::{closure}<*>}::call_mut
-output-plt writePltSparc640Once write_plt_sparc64::{impl * for *::{closure}<*>}::call_once
-output-plt-ppc64 +branch bald_output_plt_ppc64::branch
-output-plt-ppc64 +descriptor v1::write_plt
-output-plt-ppc64 descriptorConst write_plt::{promoted_const}
 output-plt-ppc64 +v1 v1::write_stub
 output-plt-ppc64 +prefixed bald_output_plt_ppc64::write_notoc_stub
-output-plt-ppc64 +glink bald_output_plt_ppc64::write_plt
-output-plt-ppc64 glinkOnce write_plt::{impl * for *::{closure}<*>}::call_once
 output-plt-ppc64 +v2 bald_output_plt_ppc64::write_stub
 output-plt-ppc64 +tail bald_output_plt_ppc64::write_tail
 aarch64-encoding +adr bald_aarch64_encoding::patch_adr
 riscv-encoding +hi20 bald_riscv_encoding::patch_hi20
-riscv-encoding +lo12 bald_riscv_encoding::patch_lo12_i
 riscv-encoding +rvWords bald_riscv_encoding::plt_entry
-elf-loongarch +trap bald_elf_loongarch::BREAK
-elf-loongarch +first bald_elf_loongarch::PLT0
-elf-loongarch +first32 bald_elf_loongarch::PLT0_32
 elf-loongarch +entry bald_elf_loongarch::PLT_ENTRY
-elf-loongarch +ldw bald_elf_loongarch::PLT_ENTRY_LD_W
-elf-loongarch +hi bald_elf_loongarch::hi20
 elf-loongarch +jump bald_elf_loongarch::j20
-elf-loongarch +low bald_elf_loongarch::k12
-elf-loongarch +page bald_elf_loongarch::page
-elf-loongarch +plt0 bald_elf_loongarch::plt0
-elf-loongarch +stub bald_elf_loongarch::plt_entry
 elf-ppc32 +address bald_elf_ppc32::address_stub
-elf-ppc32 +addressConst address_stub::{promoted_const}
-elf-ppc32 +ha bald_elf_ppc32::ha
-elf-ppc32 +lo bald_elf_ppc32::lo
 elf-ppc32 +load bald_elf_ppc32::load_stub
-elf-ppc32 +loadConst load_stub::{promoted_const}
 elf-ppc32 +scratch Slot}::SCRATCH
-elf-ppc64 +ha bald_elf_ppc64::ha
-elf-ppc64 +lo bald_elf_ppc64::lo
 elf-sparc64 +large bald_elf_sparc64::large_plt_entry
 elf-sparc64 +small bald_elf_sparc64::small_plt_entry
 x86-retpoline +slot bald_x86_retpoline::i386_lazy_slot

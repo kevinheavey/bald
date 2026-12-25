@@ -1,138 +1,14 @@
 resolve-extract ?drain engine::extract
-resolve-extract extract0Mut extract::{impl * for *::{closure}<*>}::call_mut
-resolve-extract extract2Mut extract::{impl * for *::{closure#2}<*>}::call_mut
-resolve-extract extract1Mut extract::{impl * for *::{closure#1}<*>}::call_mut
-resolve-extract extract3Mut extract::{impl * for *::{closure#3}<*>}::call_mut
-resolve-extract extract4Once extract::{impl * for *::{closure#4}<*>}::call_once
-resolve-extract extract0Once extract::{impl * for *::{closure}<*>}::call_once
-resolve-extract extract2Once extract::{impl * for *::{closure#2}<*>}::call_once
-resolve-extract extract1Once extract::{impl * for *::{closure#1}<*>}::call_once
-resolve-extract extract3Once extract::{impl * for *::{closure#3}<*>}::call_once
-resolve-extract extract5Once extract::{impl * for *::{closure#5}<*>}::call_once
-resolve-extract extract6Once extract::{impl * for *::{closure#6}<*>}::call_once
-resolve-extract drainConst1 extract::{promoted_const#1}
-resolve-extract drainConst extract::{promoted_const}
 resolve-extract ?select engine::select
-resolve-extract gateConst13 select::{closure#13}::{promoted_const}
-resolve-extract selectLiveInputs16_0Once select::{closure#16}::{impl * for *::{closure}<*>}::call_once
-resolve-extract selectLiveInputs16_1Once select::{closure#16}::{impl * for *::{closure#1}<*>}::call_once
-resolve-extract selectLiveInputs1_0_0Mut select::{closure#1}::{closure}::{impl * for *::{closure}<*>}::call_mut
-resolve-extract selectLiveInputs1_0_0Once select::{closure#1}::{closure}::{impl * for *::{closure}<*>}::call_once
-resolve-extract selectLiveInputs1_0Once select::{closure#1}::{impl * for *::{closure}<*>}::call_once
-resolve-extract selectLiveInputs7_0Mut select::{closure#7}::{impl * for *::{closure}<*>}::call_mut
-resolve-extract selectLiveInputs7_0Once select::{closure#7}::{impl * for *::{closure}<*>}::call_once
-resolve-extract selectLiveInputs24_0Once select::{closure#24}::{impl * for *::{closure}<*>}::call_once
-resolve-extract selectLiveInputs24_0_0Once select::{closure#24}::{closure}::{impl * for *::{closure}<*>}::call_once
-resolve-extract selectLiveInputs24_0_0_0Ref select::{closure#24}::{closure}::{closure}::{impl * for *::{closure}<*>}::call
-resolve-extract selectLiveInputs24_0_0_0Mut select::{closure#24}::{closure}::{closure}::{impl * for *::{closure}<*>}::call_mut
-resolve-extract selectLiveInputs24_0_0_0Once select::{closure#24}::{closure}::{closure}::{impl * for *::{closure}<*>}::call_once
-resolve-extract selectLiveInputs0_0Once select::{closure}::{impl * for *::{closure}<*>}::call_once
-resolve-extract gateConst0 select::{closure}::{promoted_const}
-resolve-extract selectLiveInputs5Ref select::{impl * for *::{closure#5}<*>}::call
-resolve-extract selectLiveInputs24Ref select::{impl * for *::{closure#24}<*>}::call
-resolve-extract selectLiveInputs25Ref select::{impl * for *::{closure#25}<*>}::call
-resolve-extract selectLiveInputs7Ref select::{impl * for *::{closure#7}<*>}::call
-resolve-extract +selectLiveInputs29Ref select::{impl * for *::{closure#29}<*>}::call
-resolve-extract selectLiveInputs31Ref select::{impl * for *::{closure#31}<*>}::call
-resolve-extract selectLiveInputs23Mut select::{impl * for *::{closure#23}<*>}::call_mut
-resolve-extract selectLiveInputs3Mut select::{impl * for *::{closure#3}<*>}::call_mut
-resolve-extract selectLiveInputs11Mut select::{impl * for *::{closure#11}<*>}::call_mut
-resolve-extract selectLiveInputs28Mut select::{impl * for *::{closure#28}<*>}::call_mut
-resolve-extract selectLiveInputs29Mut select::{impl * for *::{closure#29}<*>}::call_mut
-resolve-extract selectLiveInputs5Mut select::{impl * for *::{closure#5}<*>}::call_mut
-resolve-extract selectLiveInputs1Mut select::{impl * for *::{closure#1}<*>}::call_mut
-resolve-extract selectLiveInputs24Mut select::{impl * for *::{closure#24}<*>}::call_mut
-resolve-extract selectLiveInputs25Mut select::{impl * for *::{closure#25}<*>}::call_mut
-resolve-extract selectLiveInputs13Mut select::{impl * for *::{closure#13}<*>}::call_mut
-resolve-extract selectLiveInputs7Mut select::{impl * for *::{closure#7}<*>}::call_mut
-resolve-extract selectLiveInputs16Mut select::{impl * for *::{closure#16}<*>}::call_mut
-resolve-extract selectLiveInputs18Mut select::{impl * for *::{closure#18}<*>}::call_mut
-resolve-extract selectLiveInputs15Mut select::{impl * for *::{closure#15}<*>}::call_mut
-resolve-extract selectLiveInputs30Mut select::{impl * for *::{closure#30}<*>}::call_mut
-resolve-extract selectLiveInputs31Mut select::{impl * for *::{closure#31}<*>}::call_mut
-resolve-extract selectLiveInputs17Mut select::{impl * for *::{closure#17}<*>}::call_mut
-resolve-extract selectLiveInputs22Once select::{impl * for *::{closure#22}<*>}::call_once
-resolve-extract selectLiveInputs31Once select::{impl * for *::{closure#31}<*>}::call_once
-resolve-extract selectLiveInputs32Once select::{impl * for *::{closure#32}<*>}::call_once
-resolve-extract selectLiveInputs33Once select::{impl * for *::{closure#33}<*>}::call_once
-resolve-extract selectLiveInputs23Once select::{impl * for *::{closure#23}<*>}::call_once
-resolve-extract selectLiveInputs21Once select::{impl * for *::{closure#21}<*>}::call_once
-resolve-extract selectLiveInputs20Once select::{impl * for *::{closure#20}<*>}::call_once
-resolve-extract selectLiveInputs12Once select::{impl * for *::{closure#12}<*>}::call_once
-resolve-extract selectLiveInputs27Once select::{impl * for *::{closure#27}<*>}::call_once
-resolve-extract selectLiveInputs4Once select::{impl * for *::{closure#4}<*>}::call_once
-resolve-extract selectLiveInputs3Once select::{impl * for *::{closure#3}<*>}::call_once
-resolve-extract selectLiveInputs11Once select::{impl * for *::{closure#11}<*>}::call_once
-resolve-extract selectLiveInputs9Once select::{impl * for *::{closure#9}<*>}::call_once
-resolve-extract selectLiveInputs28Once select::{impl * for *::{closure#28}<*>}::call_once
-resolve-extract selectLiveInputs29Once select::{impl * for *::{closure#29}<*>}::call_once
-resolve-extract selectLiveInputs5Once select::{impl * for *::{closure#5}<*>}::call_once
-resolve-extract selectLiveInputs1Once select::{impl * for *::{closure#1}<*>}::call_once
-resolve-extract selectLiveInputs24Once select::{impl * for *::{closure#24}<*>}::call_once
-resolve-extract selectLiveInputs25Once select::{impl * for *::{closure#25}<*>}::call_once
-resolve-extract selectLiveInputs19Once select::{impl * for *::{closure#19}<*>}::call_once
-resolve-extract selectLiveInputs8Once select::{impl * for *::{closure#8}<*>}::call_once
-resolve-extract selectLiveInputs13Once select::{impl * for *::{closure#13}<*>}::call_once
-resolve-extract selectLiveInputs0Once select::{impl * for *::{closure}<*>}::call_once
-resolve-extract selectLiveInputs10Once select::{impl * for *::{closure#10}<*>}::call_once
-resolve-extract selectLiveInputs7Once select::{impl * for *::{closure#7}<*>}::call_once
-resolve-extract selectLiveInputs16Once select::{impl * for *::{closure#16}<*>}::call_once
-resolve-extract selectLiveInputs2Once select::{impl * for *::{closure#2}<*>}::call_once
-resolve-extract selectLiveInputs18Once select::{impl * for *::{closure#18}<*>}::call_once
-resolve-extract selectLiveInputs15Once select::{impl * for *::{closure#15}<*>}::call_once
-resolve-extract selectLiveInputs30Once select::{impl * for *::{closure#30}<*>}::call_once
-resolve-extract selectLiveInputs6Once select::{impl * for *::{closure#6}<*>}::call_once
-resolve-extract selectLiveInputs17Once select::{impl * for *::{closure#17}<*>}::call_once
-resolve-extract selectLiveInputs14Once select::{impl * for *::{closure#14}<*>}::call_once
-resolve-extract selectConst1 select::{promoted_const#1}
-resolve-extract selectConst2 select::{promoted_const#2}
-resolve-extract selectConst3 select::{promoted_const#3}
-resolve-extract selectConst4 select::{promoted_const#4}
-resolve-extract selectConst5 select::{promoted_const#5}
-resolve-extract selectConst select::{promoted_const}
+resolve-extract scanOrder select::*::call @let mut chosen = if libraries.passes
+resolve-extract +outOfOrder select::*::call @chosen.missed_late ||
 resolve-extract-chosen +forget bald_resolve_extract_chosen::forget_attempt
-resolve-extract-chosen +contested Chosen<*>}::contested
-resolve-extract-chosen +inOrder Chosen<*>}::in_order
-resolve-extract-chosen +conflict Chosen<*>}::lld_conflict
-resolve-extract-chosen +depth Chosen<*>}::lld_order
-resolve-extract-chosen +watch Chosen<*>}::lld_watch
 resolve-extract-chosen ?early Chosen<*>}::needs_restart
 resolve-extract-chosen ?noteDefs Chosen<*>}::note_lld_definitions
-resolve-extract-chosen noteLldDefinitions0_0_0Once note_lld_definitions::{closure}::{closure}::{impl * for *::{closure}<*>}::call_once
-resolve-extract-chosen noteLldDefinitions0_0Once note_lld_definitions::{closure}::{impl * for *::{closure}<*>}::call_once
-resolve-extract-chosen +publishDefs note_lld_definitions::{impl * for *::{closure}<*>}::call_mut
-resolve-extract-chosen noteLldDefinitions0Once note_lld_definitions::{impl * for *::{closure}<*>}::call_once
 resolve-extract-chosen ?pick Chosen<*>}::note_lld_pick
 resolve-extract-chosen +back note_lld_pick::{impl * for *::{closure}<*>}::call_once
-resolve-extract-chosen pickConst note_lld_pick::{promoted_const}
 resolve-extract-worklist ?initial bald_resolve_extract_worklist::initial_choice
-resolve-extract-worklist +host bald_resolve_extract_worklist::restart_on_conflict
-resolve-extract-worklist +hostOnce restart_on_conflict::{impl * for *::{closure}}::call_once
 resolve-group-libraries ?update Libraries}::update
-resolve-group-libraries update8Ref update::{impl * for *::{closure#8}<*>}::call
-resolve-group-libraries update11Mut update::{impl * for *::{closure#11}<*>}::call_mut
-resolve-group-libraries update12Mut update::{impl * for *::{closure#12}<*>}::call_mut
-resolve-group-libraries update5Mut update::{impl * for *::{closure#5}<*>}::call_mut
-resolve-group-libraries update4Mut update::{impl * for *::{closure#4}<*>}::call_mut
-resolve-group-libraries update2Mut update::{impl * for *::{closure#2}<*>}::call_mut
-resolve-group-libraries update8Mut update::{impl * for *::{closure#8}<*>}::call_mut
-resolve-group-libraries update6Mut update::{impl * for *::{closure#6}<*>}::call_mut
-resolve-group-libraries update3Mut update::{impl * for *::{closure#3}<*>}::call_mut
-resolve-group-libraries update11Once update::{impl * for *::{closure#11}<*>}::call_once
-resolve-group-libraries update12Once update::{impl * for *::{closure#12}<*>}::call_once
-resolve-group-libraries update5Once update::{impl * for *::{closure#5}<*>}::call_once
-resolve-group-libraries update10Once update::{impl * for *::{closure#10}<*>}::call_once
-resolve-group-libraries update9Once update::{impl * for *::{closure#9}<*>}::call_once
-resolve-group-libraries update0Once update::{impl * for *::{closure}<*>}::call_once
-resolve-group-libraries update4Once update::{impl * for *::{closure#4}<*>}::call_once
-resolve-group-libraries update7Once update::{impl * for *::{closure#7}<*>}::call_once
-resolve-group-libraries update2Once update::{impl * for *::{closure#2}<*>}::call_once
-resolve-group-libraries update1Once update::{impl * for *::{closure#1}<*>}::call_once
-resolve-group-libraries update8Once update::{impl * for *::{closure#8}<*>}::call_once
-resolve-group-libraries update6Once update::{impl * for *::{closure#6}<*>}::call_once
-resolve-group-libraries update3Once update::{impl * for *::{closure#3}<*>}::call_once
 resolve-lazy-buffers +reset Slots<T>}::reset_states
 resolve-lazy-buffers +store reset_states::{impl * for *::{closure}<*>}::call
-resolve-lazy-buffers storeMut reset_states::{impl * for *::{closure}<*>}::call_mut
-resolve-lazy-buffers storeOnce reset_states::{impl * for *::{closure}<*>}::call_once
 resolve-lazy-table +resetTable LazyTable}::reset_states

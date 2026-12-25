@@ -1,4 +1,3 @@
-elf-code-fill +padding bald_elf_code_fill::code_fill_for
 elf-code-fill +nops code_fill_for::NOPS
 elf-code-fill +nop9 NOPS::{promoted_const#1}
 elf-code-fill +nop8 NOPS::{promoted_const#2}
@@ -10,40 +9,17 @@ elf-code-fill +nop3 NOPS::{promoted_const#7}
 elf-code-fill +nop2 NOPS::{promoted_const#8}
 elf-code-fill +nop1 NOPS::{promoted_const#9}
 elf-code-fill +nop10 NOPS::{promoted_const}
-elf-code-fill +traps bald_elf_code_fill::traps
 layout-default-names +prefixed bald_layout_default_names::section_prefix
-layout-default-names +dot section_prefix::{promoted_const}
-layout-default-names +special bald_layout_default_names::special_text_group
-layout-default-names s1 special_text_group::{promoted_const#1}
-layout-default-names s2 special_text_group::{promoted_const#2}
-layout-default-names s3 special_text_group::{promoted_const#3}
-layout-default-names s4 special_text_group::{promoted_const}
-layout-default-names +text bald_layout_default_names::text_group
-layout-bin-names +orphan bald_layout_bin_names::default_orphan_name
-layout-bin-names orphanConst default_orphan_name::{promoted_const}
-layout-bin-names +pad bald_layout_bin_names::incremental_pad_eligible
 layout-bin-names +classify FoldedSection<*>}::classify
-layout-bin-names +parts FoldedSection<*>}::parts
-layout-section-init +compat bald_layout_section_init::compatibility
 layout-section-init +compatible bald_layout_section_init::compatible
-layout-section-init +defaultStatement bald_layout_section_init::default_statement
 layout-bin-chunks +placeSection ChunkLookup<*>}::place
 layout-bin-chunks +fill ChunkLookup<*>}::fill
 layout-bin-chunks +firstRun ChunkLookup<*>}::first_run
 layout-bin-chunks +find ChunkLookup<*>}::find
 layout-bin-chunks +firstMatch ChunkLookup<*>}::first_match
-layout-bin-chunks found first_match::{impl * for *::{closure}<*>}::call_mut
-layout-bin-chunks foundOnce first_match::{impl * for *::{closure}<*>}::call_once
 layout-bin-chunks +byName ChunkLookup<*>}::find_default
-layout-bin-chunks defaultFound find_default::{impl * for *::{closure}<*>}::call_mut
-layout-bin-chunks defaultOnce find_default::{impl * for *::{closure}<*>}::call_once
 layout-bin-chunks +mergeType ChunkLookup<*>}::merge_type
-layout-bin-chunks firstChunk Chunk<*>}::first
-layout-bin-chunks chunkName Chunk<*>}::name
-layout-bin-chunks chunkType Chunk<*>}::sh_type
 layout-bin-classify +pack bald_layout_bin_classify::pack_section
-layout-bin-classify p7 pack_section::{impl * for *::{closure}<*>}::call_once
-layout-bin-classify p8 pack_section::{impl * for *::{closure#1}<*>}::call_once
 layout-bin-serial bin bald_layout_bin_serial::bin
 layout-bin-serial +append bald_layout_bin_serial::append
 layout-bin-serial assign bin_impl::{impl * for *::{closure*}<*>}::call_mut @|= place.text_group
@@ -56,24 +32,7 @@ layout-bin-order +paired lay_out::{impl * for *::{closure#1}<*>}::call_mut
 layout-bin-order +store bald_layout_bin_order::store
 layout-bin-order +write {impl bald_layout_bin_order::Rows for *}::set_offset
 layout-script-input-order +compare bald_layout_script_input_order::compare_sections
-layout-script-input-order cmp14 compare_sections::{closure#2}::{impl * for *::{closure}<*>}::call_once
 layout-script-input-order cmp16 compare_sections::{impl * for *::{closure#1}<*>}::call
-layout-script-input-order cmp17 compare_sections::{impl * for *::{closure#5}<*>}::call
-layout-script-input-order cmp18 compare_sections::{impl * for *::{closure#2}<*>}::call
 layout-script-input-order cmp19 compare_sections::{impl * for *::{closure}<*>}::call
-layout-script-input-order cmp20 compare_sections::{impl * for *::{closure#1}<*>}::call_mut
-layout-script-input-order cmp21 compare_sections::{impl * for *::{closure#5}<*>}::call_mut
-layout-script-input-order cmp22 compare_sections::{impl * for *::{closure#2}<*>}::call_mut
-layout-script-input-order cmp23 compare_sections::{impl * for *::{closure}<*>}::call_mut
-layout-script-input-order cmp24 compare_sections::{impl * for *::{closure#1}<*>}::call_once
 layout-script-input-order cmp25 compare_sections::{impl * for *::{closure#3}<*>}::call_once
-layout-script-input-order cmp26 compare_sections::{impl * for *::{closure#4}<*>}::call_once
-layout-script-input-order cmp27 compare_sections::{impl * for *::{closure#6}<*>}::call_once
-layout-script-input-order cmp28 compare_sections::{impl * for *::{closure#5}<*>}::call_once
-layout-script-input-order cmp29 compare_sections::{impl * for *::{closure#2}<*>}::call_once
-layout-script-input-order cmp30 compare_sections::{impl * for *::{closure}<*>}::call_once
-layout-script-input-order cmp31 compare_sections::{promoted_const#1}
-layout-script-input-order cmp32 compare_sections::{promoted_const}
-layout-script-input-order +treeOrder bald_layout_script_input_order::tree_order
 incremental-slots +checked bald_incremental_slots::checked_incremental_slot
-incremental-slots +reserve bald_incremental_slots::incremental_slot_of

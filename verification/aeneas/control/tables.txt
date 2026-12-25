@@ -11,7 +11,6 @@ elf-replace-tables keep in_place::{impl * for *::{closure#3}<*>}::call_mut
 elf-replace-tables writeSlot in_place::{impl * for *::{closure#6}<*>}::call_mut
 elf-replace-tables eqTags in_place::{impl * for *::{closure#5}<*>}::call_once
 elf-replace-stage stage bald_elf_replace_stage::stage
-elf-replace-stage definesIfunc bald_elf_replace_stage::defines_ifunc
 elf-replace-stage resolversLast bald_elf_replace_stage::resolvers_last
 elf-replace-tables order Ordered<*>}::new
 elf-replace-tables member new::{impl * for *::{closure#1}<*>}::call_mut
@@ -20,18 +19,14 @@ elf-replace-tables prefix Ordered<*>}::prefix
 elf-replace-relr decode bald_elf_replace_relr::decode
 elf-replace-relr edit Table}::rewrite
 elf-replace-relr finish EditPlan}::finish
-elf-replace-relr push EditPlan}::push
 elf-replace-relr publish Ready}::publish
 elf-replace-relr rewrite bald_elf_replace_relr::rewrite
 elf-replace-relr take Bitmap}::take
 elf-replace-relr read Cursor}::read
 elf-replace-relr next Bitmap}::next
-elf-replace-relr tags Tags}::read
 elf-replace-relr table bald_elf_replace_relr::table
-elf-replace-relr relatives bald_elf_replace_relr::relatives
 elf-replace-relr packable bald_elf_replace_relr::packable
 elf-replace-relr route bald_elf_replace_relr::route
-elf-replace-relr absent bald_elf_replace_relr::without_table
 elf-replace-relr retained bald_elf_replace_relr::retained
 elf-replace-image get Dynamic}::get
 elf-replace-image byTag get::{impl * for *::{closure}<*>}::call_mut
@@ -48,5 +43,4 @@ elf-replace-elf matches offset_of::{impl * for *::{closure}<*>}::call_mut
 elf-replace-elf at offset_of::{impl * for *::{closure#1}<*>}::call_once
 elf-replace-elf headers Elf<*>}::parse
 elf-replace-elf header parse::{impl * for *::{closure}<*>}::call_mut
-elf-replace-elf encode Rela}::encode
 elf-replace-elf segment Segment}::read

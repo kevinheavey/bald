@@ -1,4 +1,3 @@
-output-dyn-tables reach plt::check_x86_64_reach
 output-dyn-records +put RelocationLayout<*>}::put
 output-dyn-records +fast tls::symbolic_tpoff
 output-dyn-records +tls tls::write_impl
@@ -8,9 +7,7 @@ output-dyn-relocs +imports bald_output_dyn_relocs::write_imports_and_ifuncs
 output-dyn-relocs +copyRel write_imports_and_ifuncs::{impl * for *::{closure#2}<*>}::call
 output-dyn-relocs +iplt bald_output_dyn_relocs::write_iplt
 output-plt +jump PltSymbols<*>}::jump_slot
-output-plt +disp reach::disp32
 elf-arch-dynamic +x86 bald_elf_arch_dynamic::X86_64
-elf-arch-dynamic +platform bald_elf_arch_dynamic::dynamic
 elf-arch-dynamic +copyCode bald_elf_arch_dynamic::r_copy
 elf-arch-dynamic +modCode bald_elf_arch_dynamic::r_dtpmod
 elf-arch-dynamic +dtpCode bald_elf_arch_dynamic::r_dtpoff

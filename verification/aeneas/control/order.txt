@@ -1,32 +1,13 @@
 output-reloc-order +chunk bald_output_reloc_order::CHUNK
 output-reloc-order +starts bald_output_reloc_order::chunk_starts
-output-reloc-order chunkStarts1Mut chunk_starts::{impl * for *::{closure#1}<*>}::call_mut
-output-reloc-order chunkStarts0Mut chunk_starts::{impl * for *::{closure}<*>}::call_mut
-output-reloc-order chunkStarts1Once chunk_starts::{impl * for *::{closure#1}<*>}::call_once
-output-reloc-order chunkStarts0Once chunk_starts::{impl * for *::{closure}<*>}::call_once
 output-reloc-order +partition bald_output_reloc_order::partition
 output-reloc-order +sum partition::{closure#1}::{impl * for *::{closure}<*>}::call_mut
-output-reloc-order partition1_0Once partition::{closure#1}::{impl * for *::{closure}<*>}::call_once
-output-reloc-order partition2_0Mut partition::{closure#2}::{impl * for *::{closure}<*>}::call_mut
-output-reloc-order partition2_0Once partition::{closure#2}::{impl * for *::{closure}<*>}::call_once
 output-reloc-order +counts partition::{impl * for *::{closure#1}<*>}::call
-output-reloc-order partition0Ref partition::{impl * for *::{closure}<*>}::call
 output-reloc-order +emit partition::{impl * for *::{closure#3}<*>}::call
 output-reloc-order +add partition::{impl * for *::{closure#2}<*>}::call
-output-reloc-order partition1Mut partition::{impl * for *::{closure#1}<*>}::call_mut
-output-reloc-order partition0Mut partition::{impl * for *::{closure}<*>}::call_mut
-output-reloc-order partition3Mut partition::{impl * for *::{closure#3}<*>}::call_mut
-output-reloc-order partition2Mut partition::{impl * for *::{closure#2}<*>}::call_mut
-output-reloc-order partition1Once partition::{impl * for *::{closure#1}<*>}::call_once
-output-reloc-order partition0Once partition::{impl * for *::{closure}<*>}::call_once
-output-reloc-order partition3Once partition::{impl * for *::{closure#3}<*>}::call_once
-output-reloc-order partition2Once partition::{impl * for *::{closure#2}<*>}::call_once
 output-reloc-order +records bald_output_reloc_order::records
-output-reloc-order records3_3Clone bald_output_reloc_order::records::{closure#3}::{impl * for *::{closure#3}<*>}::clone
 output-reloc-order +word bald_output_reloc_order::records::{closure}::{impl * for *::{closure}<*>}::call
-output-reloc-order records0_0Mut bald_output_reloc_order::records::{closure}::{impl * for *::{closure}<*>}::call_mut
 output-reloc-order +definedSym bald_output_reloc_order::records::{closure}::{impl * for *::{closure#1}<*>}::call_once
-output-reloc-order records0_0Once bald_output_reloc_order::records::{closure}::{impl * for *::{closure}<*>}::call_once
 output-reloc-order +key bald_output_reloc_order::records::{impl * for *::{closure}<*>}::call
 output-reloc-order +restKey bald_output_reloc_order::records::{impl * for *::{closure#3}<*>}::call
 output-reloc-order +firstCategory bald_output_reloc_order::records::{impl * for *::{closure#1}<*>}::call
@@ -34,160 +15,44 @@ output-reloc-order +secondCategory bald_output_reloc_order::records::{impl * for
 output-reloc-order +symbol bald_output_reloc_order::records::{impl * for *::{closure#5}<*>}::call
 output-reloc-order +offset bald_output_reloc_order::records::{impl * for *::{closure#7}<*>}::call
 output-reloc-order +sameSymbol bald_output_reloc_order::records::{impl * for *::{closure#6}<*>}::call_mut
-output-reloc-order records0Mut bald_output_reloc_order::records::{impl * for *::{closure}<*>}::call_mut
-output-reloc-order records3Mut bald_output_reloc_order::records::{impl * for *::{closure#3}<*>}::call_mut
-output-reloc-order records1Mut bald_output_reloc_order::records::{impl * for *::{closure#1}<*>}::call_mut
-output-reloc-order records2Mut bald_output_reloc_order::records::{impl * for *::{closure#2}<*>}::call_mut
-output-reloc-order records5Mut bald_output_reloc_order::records::{impl * for *::{closure#5}<*>}::call_mut
-output-reloc-order records7Mut bald_output_reloc_order::records::{impl * for *::{closure#7}<*>}::call_mut
-output-reloc-order +equalCategory bald_output_reloc_order::records::{impl * for *::{closure#4}<*>}::call_mut
-output-reloc-order records6Once bald_output_reloc_order::records::{impl * for *::{closure#6}<*>}::call_once
-output-reloc-order records0Once bald_output_reloc_order::records::{impl * for *::{closure}<*>}::call_once
-output-reloc-order records3Once bald_output_reloc_order::records::{impl * for *::{closure#3}<*>}::call_once
-output-reloc-order records1Once bald_output_reloc_order::records::{impl * for *::{closure#1}<*>}::call_once
-output-reloc-order records2Once bald_output_reloc_order::records::{impl * for *::{closure#2}<*>}::call_once
-output-reloc-order records5Once bald_output_reloc_order::records::{impl * for *::{closure#5}<*>}::call_once
-output-reloc-order records7Once bald_output_reloc_order::records::{impl * for *::{closure#7}<*>}::call_once
-output-reloc-order records4Once bald_output_reloc_order::records::{impl * for *::{closure#4}<*>}::call_once
 output-reloc-order +scatter bald_output_reloc_order::scatter
 output-reloc-order +sort bald_output_reloc_order::sort
 output-reloc-order +width12 {impl bald_output_reloc_order::Layout for [u8; 12usize]}::WIDTH
 output-reloc-order +width16 {impl bald_output_reloc_order::Layout for [u8; 16usize]}::WIDTH
 output-reloc-order +width24 {impl bald_output_reloc_order::Layout for [u8; 24usize]}::WIDTH
 output-reloc-order +width8 {impl bald_output_reloc_order::Layout for [u8; 8usize]}::WIDTH
-output-reloc-order categoryClone Category}::clone
-output-reloc-order +categoryCmp Category}::cmp
-output-reloc-order +categoryEq Category}::eq
-output-reloc-order categoryPartialCmp Category}::partial_cmp
 bucket-sort +distribute bald_bucket_sort::distribute
-bucket-sort distribute2_0Mut distribute::{closure#2}::{impl * for *::{closure}<*>}::call_mut
-bucket-sort distribute2_0Once distribute::{closure#2}::{impl * for *::{closure}<*>}::call_once
-bucket-sort distribute2Ref distribute::{impl * for *::{closure#2}<*>}::call
-bucket-sort distribute3Ref distribute::{impl * for *::{closure#3}<*>}::call
-bucket-sort distribute4Ref distribute::{impl * for *::{closure#4}<*>}::call
-bucket-sort distribute5Ref distribute::{impl * for *::{closure#5}<*>}::call
-bucket-sort distribute2Mut distribute::{impl * for *::{closure#2}<*>}::call_mut
-bucket-sort distribute3Mut distribute::{impl * for *::{closure#3}<*>}::call_mut
-bucket-sort distribute4Mut distribute::{impl * for *::{closure#4}<*>}::call_mut
-bucket-sort distribute5Mut distribute::{impl * for *::{closure#5}<*>}::call_mut
-bucket-sort distribute1Mut distribute::{impl * for *::{closure#1}<*>}::call_mut
-bucket-sort distribute0Mut distribute::{impl * for *::{closure}<*>}::call_mut
-bucket-sort distribute2Once distribute::{impl * for *::{closure#2}<*>}::call_once
-bucket-sort distribute3Once distribute::{impl * for *::{closure#3}<*>}::call_once
-bucket-sort distribute4Once distribute::{impl * for *::{closure#4}<*>}::call_once
-bucket-sort distribute5Once distribute::{impl * for *::{closure#5}<*>}::call_once
-bucket-sort distribute1Once distribute::{impl * for *::{closure#1}<*>}::call_once
-bucket-sort distribute0Once distribute::{impl * for *::{closure}<*>}::call_once
 bucket-sort +scatter bald_bucket_sort::scatter
-bucket-sort scatter0Ref scatter::{impl * for *::{closure}<*>}::call
-bucket-sort scatter1Ref scatter::{impl * for *::{closure#1}<*>}::call
-bucket-sort scatter0Mut scatter::{impl * for *::{closure}<*>}::call_mut
-bucket-sort scatter1Mut scatter::{impl * for *::{closure#1}<*>}::call_mut
-bucket-sort scatter0Once scatter::{impl * for *::{closure}<*>}::call_once
-bucket-sort scatter1Once scatter::{impl * for *::{closure#1}<*>}::call_once
 bucket-sort +stable bald_bucket_sort::stable_sort_slice_by_key
-bucket-sort stableSortSliceByKey1Ref stable_sort_slice_by_key::{impl * for *::{closure#1}<*>}::call
-bucket-sort stableSortSliceByKey0Ref stable_sort_slice_by_key::{impl * for *::{closure}<*>}::call
 bucket-sort stableSortSliceByKey2Ref stable_sort_slice_by_key::{impl * for *::{closure#2}<*>}::call
-bucket-sort stableSortSliceByKey1Mut stable_sort_slice_by_key::{impl * for *::{closure#1}<*>}::call_mut
-bucket-sort stableSortSliceByKey0Mut stable_sort_slice_by_key::{impl * for *::{closure}<*>}::call_mut
-bucket-sort stableSortSliceByKey2Mut stable_sort_slice_by_key::{impl * for *::{closure#2}<*>}::call_mut
-bucket-sort stableSortSliceByKey1Once stable_sort_slice_by_key::{impl * for *::{closure#1}<*>}::call_once
-bucket-sort stableSortSliceByKey0Once stable_sort_slice_by_key::{impl * for *::{closure}<*>}::call_once
-bucket-sort stableSortSliceByKey2Once stable_sort_slice_by_key::{impl * for *::{closure#2}<*>}::call_once
 output-dyn-relocs +runs bald_output_dyn_relocs::put_relocation_runs
 output-dyn-relocs +copyRuns put_relocation_runs::{impl * for *::{closure#3}<*>}::call_once
-output-dyn-relocs assertWidth put_relocation_runs::_
-output-dyn-relocs putRelocationRuns1Mut put_relocation_runs::{impl * for *::{closure#1}<*>}::call_mut
-output-dyn-relocs putRelocationRuns0Mut put_relocation_runs::{impl * for *::{closure}<*>}::call_mut
-output-dyn-relocs putRelocationRuns1Once put_relocation_runs::{impl * for *::{closure#1}<*>}::call_once
-output-dyn-relocs putRelocationRuns0Once put_relocation_runs::{impl * for *::{closure}<*>}::call_once
-output-dyn-relocs writeDynamicImpl2Mut write_dynamic_impl::{impl * for *::{closure#2}<*>}::call_mut
-output-dyn-relocs writeDynamicImpl0Mut write_dynamic_impl::{impl * for *::{closure}<*>}::call_mut
-output-dyn-relocs writeDynamicImpl1Once write_dynamic_impl::{impl * for *::{closure#1}<*>}::call_once
-output-dyn-relocs writeDynamicImpl2Once write_dynamic_impl::{impl * for *::{closure#2}<*>}::call_once
-output-dyn-relocs writeDynamicImpl0Once write_dynamic_impl::{impl * for *::{closure}<*>}::call_once
-output-dyn-relocs promoted write_dynamic_impl::{promoted_const}
 output-dyn-relocs +relative bald_output_dyn_relocs::write_pie_relative
-output-dyn-relocs writePieRelative1Ref write_pie_relative::{impl * for *::{closure#1}<*>}::call
-output-dyn-relocs writePieRelative2Mut write_pie_relative::{impl * for *::{closure#2}<*>}::call_mut
-output-dyn-relocs writePieRelative4Mut write_pie_relative::{impl * for *::{closure#4}<*>}::call_mut
-output-dyn-relocs writePieRelative5Mut write_pie_relative::{impl * for *::{closure#5}<*>}::call_mut
-output-dyn-relocs writePieRelative1Mut write_pie_relative::{impl * for *::{closure#1}<*>}::call_mut
-output-dyn-relocs writePieRelative6Mut write_pie_relative::{impl * for *::{closure#6}<*>}::call_mut
-output-dyn-relocs writePieRelative2Once write_pie_relative::{impl * for *::{closure#2}<*>}::call_once
-output-dyn-relocs writePieRelative4Once write_pie_relative::{impl * for *::{closure#4}<*>}::call_once
-output-dyn-relocs writePieRelative5Once write_pie_relative::{impl * for *::{closure#5}<*>}::call_once
-output-dyn-relocs writePieRelative0Once write_pie_relative::{impl * for *::{closure}<*>}::call_once
-output-dyn-relocs writePieRelative3Once write_pie_relative::{impl * for *::{closure#3}<*>}::call_once
-output-dyn-relocs writePieRelative1Once write_pie_relative::{impl * for *::{closure#1}<*>}::call_once
-output-dyn-relocs writePieRelative6Once write_pie_relative::{impl * for *::{closure#6}<*>}::call_once
 output-dyn +writeDynamic bald_output_dyn::write_dynamic
-output-dyn writeDynamic12_0Once write_dynamic::{closure#12}::{impl * for *::{closure}<*>}::call_once
-output-dyn writeDynamic22_0Mut write_dynamic::{closure#22}::{impl * for *::{closure}<*>}::call_mut
-output-dyn writeDynamic22_0Once write_dynamic::{closure#22}::{impl * for *::{closure}<*>}::call_once
-output-dyn writeConst write_dynamic::{closure#4}::{promoted_const}
-output-dyn writeDynamic12Ref write_dynamic::{impl * for *::{closure#12}<*>}::call
 output-dyn writeDynamic17Mut write_dynamic::{impl * for *::{closure#17}<*>}::call_mut
 output-dyn writeDynamic19Mut write_dynamic::{impl * for *::{closure#19}<*>}::call_mut
-output-dyn writeDynamic12Mut write_dynamic::{impl * for *::{closure#12}<*>}::call_mut
-output-dyn writeDynamic4Once write_dynamic::{impl * for *::{closure#4}<*>}::call_once
-output-dyn writeDynamic22Once write_dynamic::{impl * for *::{closure#22}<*>}::call_once
-output-dyn writeDynamic17Once write_dynamic::{impl * for *::{closure#17}<*>}::call_once
-output-dyn writeDynamic19Once write_dynamic::{impl * for *::{closure#19}<*>}::call_once
-output-dyn writeDynamic9Once write_dynamic::{impl * for *::{closure#9}<*>}::call_once
 output-dyn writeDynamic7Once write_dynamic::{impl * for *::{closure#7}<*>}::call_once
-output-dyn writeDynamic8Once write_dynamic::{impl * for *::{closure#8}<*>}::call_once
-output-dyn writeDynamic23Once write_dynamic::{impl * for *::{closure#23}<*>}::call_once
 output-dyn writeDynamic13Once write_dynamic::{impl * for *::{closure#13}<*>}::call_once
-output-dyn writeDynamic18Once write_dynamic::{impl * for *::{closure#18}<*>}::call_once
-output-dyn writeDynamic24Once write_dynamic::{impl * for *::{closure#24}<*>}::call_once
-output-dyn writeDynamic21Once write_dynamic::{impl * for *::{closure#21}<*>}::call_once
-output-dyn writeDynamic5Once write_dynamic::{impl * for *::{closure#5}<*>}::call_once
-output-dyn writeDynamic15Once write_dynamic::{impl * for *::{closure#15}<*>}::call_once
-output-dyn writeDynamic1Once write_dynamic::{impl * for *::{closure#1}<*>}::call_once
 output-dyn writeDynamic20Once write_dynamic::{impl * for *::{closure#20}<*>}::call_once
-output-dyn writeDynamic10Once write_dynamic::{impl * for *::{closure#10}<*>}::call_once
-output-dyn writeDynamic3Once write_dynamic::{impl * for *::{closure#3}<*>}::call_once
-output-dyn writeDynamic14Once write_dynamic::{impl * for *::{closure#14}<*>}::call_once
-output-dyn writeDynamic0Once write_dynamic::{impl * for *::{closure}<*>}::call_once
-output-dyn writeDynamic6Once write_dynamic::{impl * for *::{closure#6}<*>}::call_once
-output-dyn writeDynamic11Once write_dynamic::{impl * for *::{closure#11}<*>}::call_once
-output-dyn writeDynamic2Once write_dynamic::{impl * for *::{closure#2}<*>}::call_once
-output-dyn writeDynamic12Once write_dynamic::{impl * for *::{closure#12}<*>}::call_once
-output-dyn writeDynamic16Once write_dynamic::{impl * for *::{closure#16}<*>}::call_once
 output-record-copy +checkEnd coverage::check_end
-output-record-copy +expected coverage::expected_end
 dso-selection-policy +selectProvider bald_dso_selection_policy::selected_metadata
 dso-selection-policy +typed selected_metadata::{closure#4}::{closure}::{impl * for *::{closure}<*>}::call_once
 dso-selection-policy +needed selected_metadata::{closure#4}::{closure}::{promoted_const}
 dso-selection-policy +accept selected_metadata::{closure#4}::{impl * for *::{closure}<*>}::call_mut
-dso-selection-policy selectedMetadata4_0Once selected_metadata::{closure#4}::{impl * for *::{closure}<*>}::call_once
 dso-selection-policy selectedMetadata2Mut selected_metadata::{impl * for *::{closure#2}<*>}::call_mut
 dso-selection-policy selectedMetadata4Mut selected_metadata::{impl * for *::{closure#4}<*>}::call_mut
 dso-selection-policy +refs selected_metadata::{impl * for *::{closure#3}<*>}::call_mut
-dso-selection-policy selectedMetadata2Once selected_metadata::{impl * for *::{closure#2}<*>}::call_once
-dso-selection-policy selectedMetadata4Once selected_metadata::{impl * for *::{closure#4}<*>}::call_once
-dso-selection-policy selectedMetadata3Once selected_metadata::{impl * for *::{closure#3}<*>}::call_once
-dso-selection-policy selectedMetadata5Once selected_metadata::{impl * for *::{closure#5}<*>}::call_once
 dso-selection-policy selectedMetadata1Once selected_metadata::{impl * for *::{closure#1}<*>}::call_once
 dso-selection-policy selectedMetadata0Once selected_metadata::{impl * for *::{closure}<*>}::call_once
 layout-dyn-common +identities groups::identities
 layout-dyn-common identities0Mut identities::{impl * for *::{closure}<*>}::call_mut
-layout-dyn-common identities0Once identities::{impl * for *::{closure}<*>}::call_once
 layout-dyn-loader +retained bald_layout_dyn_loader::retained_direct
 layout-dyn-loader retainedDirect0Mut retained_direct::{impl * for *::{closure}<*>}::call_mut
-layout-dyn-loader retainedDirect0Once retained_direct::{impl * for *::{closure}<*>}::call_once
-layout-dyn-strings buildRequirements1_0Once build_requirements::{closure#1}::{impl * for *::{closure}<*>}::call_once
-layout-dyn-strings buildRequirements1_1Once build_requirements::{closure#1}::{impl * for *::{closure#1}<*>}::call_once
 layout-dyn-strings +versionFilter build_requirements::{impl * for *::{closure#1}<*>}::call
-layout-dyn-strings buildRequirements1Mut build_requirements::{impl * for *::{closure#1}<*>}::call_mut
-layout-dyn-strings buildRequirements1Once build_requirements::{impl * for *::{closure#1}<*>}::call_once
 dso-definitions +importType DsoSym<*>}::import_type
 dynamic +defaultVersion SharedObject<*>}::default_version
 dynamic +separator default_version::{closure}::{promoted_const}
 dynamic +defaultVersion0Mut default_version::{impl * for *::{closure}<*>}::call_mut
-dynamic defaultVersion0Once default_version::{impl * for *::{closure}<*>}::call_once
 dynamic +definition SharedObject<*>}::definition
 dynamic definition0Once SharedObject<*>}::definition::{impl * for *::{closure}<*>}::call_once
 dynamic +firstDefinition bald_dynamic::first_definition

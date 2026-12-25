@@ -60,7 +60,7 @@ def outOfOrder (t : Table) := writes t [
 
 theorem effects :
     stores data_fn_store && forget data_fn_forget && pass data_fn_update &&
-    owner data_fn_select && outOfOrder data_fn_selectLiveInputs29Ref && observePick data_fn_pick &&
+    owner data_fn_select && outOfOrder data_fn_outOfOrder && observePick data_fn_pick &&
     writes data_fn_back [(0,"_0",.binary .lt (.move "_4" .usize) (.move "_5" .usize))] &&
     writes data_fn_resetTable [(0,"_3",.call "bald_resolve_lazy_buffers::{bald_resolve_lazy_buffers::Slots<T>}::reset_states"
       [.move "_4" .other,.move "_5" .other])] &&
@@ -131,17 +131,17 @@ def replay : IO Unit := do
   require fn_select [(386,"::lld_watch"),(389,"::engine::extract"),(492,"::requires_replay"),
     (504,"demand_live: move _972"),(543,"::update"),(560,"::selection_stands"),
     (613,"demand_live: move _1134"),(800,"demand_live: move _1392"),(922,"demand_live: move _1495")]
-  check "GNU order" fn_selectLiveInputs25Ref [[1]]
+  check "GNU order" fn_scanOrder [[1]]
     [(5,"::in_scan_order_seeded",1),(29,"::in_scan_order_seeded",1)]
   for (reset,order,drain) in retries do
     let mode := if order == 401 then "::LldDepthFirst" else "::{closure#25}"
     check s!"retry at bb{reset}" fn_select [[0,1,2,3]]
       [(reset,"::forget_attempt",0),(order,mode,1),(drain-2,"::eager_inputs",2),(drain,"::engine::extract",3)]
       [] {entry := reset,stop := [drain+1]}
-  decisions "out of order" fn_selectLiveInputs29Ref 2 (fun b => [(0,bit (b 0)),(2,bit (b 1))])
+  decisions "out of order" fn_outOfOrder 2 (fun b => [(0,bit (b 0)),(2,bit (b 1))])
     (fun b => if b 0 then "missed" else if b 1 then "unsorted" else "kept")
     [(1,"const true","missed"),(5,"~(move _7)","unsorted"),(7,"const false","kept")] {} [0,2]
-  rejectChanges data_fn_selectLiveInputs29Ref outOfOrder [(0,"_5",.use (.copy "(*_3).8" .bool)),
+  rejectChanges data_fn_outOfOrder outOfOrder [(0,"_5",.use (.copy "(*_3).8" .bool)),
     (2,"_6",.use (.copy "(*_3).9" .bool)),(5,"_0",.use (.move "_7" .bool))]
   sequences "held replay" fn_select 3
     (fun b => [(483,bit (b 0)),(485,bit (b 1)),(493,bit (b 2))])
