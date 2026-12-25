@@ -186,7 +186,8 @@ def readSection (m : Machine) (b : ByteArray) (f : FileInfo) (tables : Std.HashM
   let live := s.flags &&& 2 != 0 && s.flags &&& 0x80000000 == 0
   require (!live || s.kind != 9) "unexpected allocated relocation table"
   let data := if (live || studied name s.kind) && s.kind != 8 then b.extract s.start (s.start+s.size) else .empty
-  let relocs ← if live then readRelocs m b f (tables.getD s.index #[]) s else pure #[]
+  -- GNU ld keeps what notes refer to, even those that no loader reads.
+  let relocs ← if live || s.kind == 7 then readRelocs m b f (tables.getD s.index #[]) s else pure #[]
   require (s.kind != 8 || relocs.isEmpty) s!"relocation in zero-filled section {name}"
   return ⟨s.index,name,s.kind,if live then s.flags else s.flags ^^^ (s.flags &&& 2),align,s.size,s.stride,s.link,data,relocs⟩
 

@@ -202,27 +202,35 @@ theorem readSection_stored {m : Machine} {b : ByteArray} {f : FileInfo} {names s
     (ok : readSection m b f (relocTables f) names s = .ok c) : InputSection m b f s c := by
   unfold readSection at ok
   dsimp only at ok
+  -- A section that no loader reads loses the flag for memory.
+  have dead : ((s.flags ^^^ (s.flags &&& 2)) &&& 2 != 0) = false := by
+    simp only [bne_eq_false_iff_eq]
+    apply Nat.eq_of_testBit_eq
+    intro k
+    simp only [Nat.testBit_and,Nat.testBit_xor,Nat.zero_testBit]
+    cases Nat.testBit s.flags k <;> cases Nat.testBit 2 k <;> rfl
   obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
   obtain ⟨_,ok⟩ := need_ok ok
   obtain ⟨_,ok⟩ := need_ok ok
   obtain ⟨_,ok⟩ := need_ok ok
   split at ok
-  · rename_i live
-    obtain ⟨rs,rows,ok⟩ := CoreLink.bind_ok.mp ok
+  · obtain ⟨rs,rows,ok⟩ := CoreLink.bind_ok.mp ok
     obtain ⟨_,ok⟩ := need_ok ok
     cases ok
-    exact ⟨rfl,rfl,rfl,fun _ solid => by simp [live,solid],readRelocs_rows rows⟩
-  · rename_i dead
+    refine ⟨rfl,rfl,rfl,fun alloc solid => ?_,readRelocs_rows rows⟩
+    by_cases live : (s.flags &&& 2 != 0 && s.flags &&& 0x80000000 == 0) = true
+    · simp [live,solid]
+    · simp only [Contribution.alloc,ite_eq_right live] at alloc
+      rw [dead] at alloc; cases alloc
+  · rename_i no
     obtain ⟨rs,rows,ok⟩ := CoreLink.bind_ok.mp ok
     cases rows
     obtain ⟨_,ok⟩ := need_ok ok
     cases ok
-    refine ⟨rfl,rfl,rfl,fun alloc _ => absurd alloc ?_,by simp⟩
-    simp only [Contribution.alloc,bne_iff_ne,ne_eq,Decidable.not_not]
-    apply Nat.eq_of_testBit_eq
-    intro k
-    simp only [Nat.testBit_and,Nat.testBit_xor,Nat.zero_testBit]
-    cases Nat.testBit s.flags k <;> cases Nat.testBit 2 k <;> rfl
+    have live : ¬ (s.flags &&& 2 != 0 && s.flags &&& 0x80000000 == 0) = true := fun l => no (by rw [l]; rfl)
+    refine ⟨rfl,rfl,rfl,fun alloc _ => ?_,by simp⟩
+    simp only [Contribution.alloc,ite_eq_right live] at alloc
+    rw [dead] at alloc; cases alloc
 
 /-- What reading an object establishes: its sections and symbols are those of the file, in the same order. -/
 structure Reads (path : String) (b : ByteArray) (f : FileInfo) (o : ObjectFile) : Prop where
