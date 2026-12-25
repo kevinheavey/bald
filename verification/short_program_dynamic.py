@@ -543,6 +543,10 @@ int one(int) __attribute__((ifunc("choose"))); extern int other(int) __attribute
         run("gcc", f"-B{d / linker}", *command[1:], "-o", "two-addresses", cwd=d)
         p = run(test.main, "--command", "two-addresses", *test.words(*command), cwd=d, ok=False)
         assert p.returncode and "[exports.complete] others can't find other" in p.stdout, (linker, p.stdout)
+    # A library with a third name from --defsym, and a word of data that nothing refers to.
+    (d / "word.c").write_text("int one(int); __attribute__((used)) static int (*word)(int) = one; int again(int); int use(void) { return again(1); }\n")
+    links.compile("word.o", "word.c", "-fPIC")
+    links.make("words", "gcc", "-shared", "-Wl,--defsym=again=one", "names.o", "word.o")
     # A command with something that the description has no words for is right for no file.
     path, words = links.make("again", "gcc", "small.o")["bfd"]
     (d / "strange.map").write_text('{ extern "C++" { f*; }; };\n')

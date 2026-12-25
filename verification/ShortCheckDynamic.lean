@@ -69,7 +69,10 @@ def names (x : Inputs) (c : Request) : Names := Id.run do
   let gives := fun (n : Name) => (plain.globals[n]?).any (·.1 == 2) && !hidden.contains n && (supplied[n]?).any fun (i,r) =>
     let b := libraries[i]!.1.bytes
     r.bind == 1 && r.kind == 1 && stored b r.value < b.size
-  let own := bind (plain.x.map fun o => {o with symbols := o.symbols.map fun s => if s.bind != 0 && gives s.name then {s with place := 0} else s})
+  let kind := fun (n : Name) => (plain.globals[n]?).map fun (_,o,i) => plain.x[o]!.symbols[i]!.kind
+  let settled := fun (s : Symbol) => if s.bind != 0 && gives s.name then {s with place := 0}
+    else if s.same.any (fun (n,plus) => plus == 0 && kind n == some 10) then {s with kind := 10} else s
+  let own := bind (plain.x.map fun o => {o with symbols := o.symbols.map settled})
   let mut visible := {}
   let mut strong := {}
   for o in own.x do

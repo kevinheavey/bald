@@ -74,8 +74,17 @@ def yields (x : Inputs) (n : Name) : Bool :=
   strongest (plainObjects x) n == 2 && (visibility x n == 0 || visibility x n == 3) &&
     (supplied x n).any fun (o,r) => r.bind == 1 && r.kind == 1 && stored o.bytes r.value < o.bytes.size
 
-/-- The same files, where names that give way are only references. -/
-def objects (x : Inputs) : Inputs := (plainObjects x).map fun o => {o with symbols := o.symbols.map fun s => if s.bind ≠ 0 ∧ yields x s.name then {s with place := 0} else s}
+/-- The kind of thing that the objects define under a name. -/
+def kindOf (x : Inputs) (n : Name) : Option Nat := let y := plainObjects x
+  (List.range y.size).findSome? fun o => (y[o]!.symbols.find? fun s => s.name == n && strength y o s != 0 && strength y o s == strongest y n).map (·.kind)
+
+/-- A name that gives way is only a reference, and one that `--defsym` makes equal to an indirect function is an indirect function too. -/
+def Symbol.settled (x : Inputs) (s : Symbol) : Symbol :=
+  if s.bind ≠ 0 ∧ yields x s.name then {s with place := 0}
+  else if s.same.any (fun (n,plus) => plus == 0 && kindOf x n == some 10) then {s with kind := 10} else s
+
+/-- The files whose sections go into the output. -/
+def objects (x : Inputs) : Inputs := (plainObjects x).map fun o => {o with symbols := o.symbols.map (·.settled x)}
 
 /-- A library refers to the name or defines it, so it has to see the program's definition. `n` is the name in the object file, perhaps with a version. -/
 def mentioned (x : Inputs) (n : Name) : Bool :=

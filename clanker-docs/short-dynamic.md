@@ -137,6 +137,7 @@ other files define everything before it, and optional names are there or not.
 These tests found mistakes in the description itself. The comparison with real processes found one in the model: the C library of Ubuntu 24.04 has R_X86_64_JUMP_SLOT entries with an addend, which the model had added.
 The changed bytes found program headers at the wrong address, tables without an end, records of versions in another format, copies that the loader skips,
 hash tables that lead out of memory, a first symbol that isn't local, and more first values than thread-local variables.
+Random links with indirect functions found that a name of `--defsym` for one was taken for an ordinary function.
 
 ## Differences between linkers
 
@@ -154,6 +155,8 @@ The description refuses these files, since a program can go wrong:
 
 Bald had one fault of this kind, which the survey found in static Rust programs: in GNU mode, two names of one indirect function could have different addresses at a fixed address, if code called one of them. All
 names have one address now. GNU ld and LLD still give them two if code computes the addresses without the GOT, or if data holds them, so the description refuses such files. The same holds if code takes the address of one name and the file exports another, and with GNU ld if code only calls it. (LLD then keeps the resolver's answer for both, which is right.) glibc doesn't start such a program if a library asks for the other one.
+
+GNU ld and Bald take `--defsym x=y` in front of all files as a request for `y`, which can load a file of an archive. The description doesn't know this yet, so it refuses these files.
 
 These are left to the linker:
 
