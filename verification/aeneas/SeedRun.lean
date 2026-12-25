@@ -12,11 +12,12 @@ open DrainRun (Archives At Built Seated Slot Stands Drain Command chosen)
 open SeedNeeds (Table Entry)
 open ProviderPick (number)
 
-/-- What a file's strong reference puts into the list. -/
+/-- What a file's strong reference puts into the list. It notes whether the file comes after the provider, and whether the scan comes back to it. -/
 theorem reference_exact {a : Archives} {us : List (List Shelf)} {place : Object → Place} (s : Seated a us place) (b : Built a a.base)
     {start : List Object} {p : Object} {d : Demand} (plain : d.upgrade = false) {e : DrainRun.Name} {i : Std.Usize}
     (entry : a.entry d.ref.key = some e) (here : a.file i.val = some p) (out : p ∉ start) :
-    ∃ q, bald_resolve_extract_queue.QueueEntry.reference_from a.base e i = ok q ∧ q.local = false ∧ Stands a start place ⟨p,d,q⟩ := by
+    ∃ q, bald_resolve_extract_queue.QueueEntry.reference_from a.base e i = ok q ∧ q.local = false ∧ Stands a start place ⟨p,d,q⟩ ∧
+      ((place (chosen a p d)).Lt (place p) → q.after_provider = true) ∧ ((q.after_provider = true → q.in_group = true) → (place p).unit ≤ (place (chosen a p d)).unit) := by
   obtain ⟨m,o,pick,place_,_,_⟩ := b.pick s entry here
   have chose := DrainRun.chosen_eq s here entry pick place_
   obtain ⟨j,index,ej⟩ := ProviderPick.index_exact m
@@ -24,16 +25,17 @@ theorem reference_exact {a : Archives} {us : List (List Shelf)} {place : Object 
     unfold bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.blocks
     simp only [b.free,Bool.false_eq_true,ite_false]
   have back := s.back b (i := j) (j := i) (by rw [ej]; exact b.sub _ _ place_) here
-  obtain ⟨g,group,late⟩ : ∃ g, (if i > j then (do
+  obtain ⟨g,group,late,again⟩ : ∃ g, (if i > j then (do
       let so ← bald_resolve_lazy_table.LazyTable.impl.order a.base
       let c ← bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.backward so j i
-      ok (¬c)) else ok false : Result Bool) = ok g ∧ (decide (i > j) = true → g = false → (place o).unit < (place p).unit) := by
+      ok (¬c)) else ok false : Result Bool) = ok g ∧ (decide (i > j) = true → g = false → (place o).unit < (place p).unit) ∧ (g = true → (place p).unit ≤ (place o).unit) := by
     by_cases late : i > j
-    · refine ⟨_,(ite_eq_left late).trans ((Straight.pass (x := a.base.order) rfl _).trans (Straight.pass back _)),fun _ h => ?_⟩
-      simpa using h
-    · exact ⟨_,ite_eq_right late,fun h => by simp [late] at h⟩
+    · refine ⟨_,(ite_eq_left late).trans ((Straight.pass (x := a.base.order) rfl _).trans (Straight.pass back _)),fun _ h => ?_,fun h => ?_⟩
+      · simpa using h
+      · simpa using h
+    · exact ⟨_,ite_eq_right late,fun h => by simp [late] at h,by simp⟩
   let base : Entry := ⟨e,some m,m,false,false,false,false,false,false,false,false⟩
-  refine ⟨{base with after_provider := decide (i > j), in_group := g},?_,rfl,.inr ⟨i,here⟩,plain,entry,rfl,⟨rfl,rfl⟩,⟨m,rfl,?_⟩,?_⟩
+  refine ⟨{base with after_provider := decide (i > j), in_group := g},?_,rfl,⟨.inr ⟨i,here⟩,plain,entry,rfl,⟨rfl,rfl⟩,⟨m,rfl,?_⟩,?_⟩,?_,?_⟩
   · unfold bald_resolve_extract_queue.QueueEntry.reference_from
     refine (Straight.pass pick _).trans ((Straight.pass index _).trans ((Straight.pass group _).trans ?_))
     refine (Straight.pass (x := a.base.order) rfl _).trans ((Straight.pass open_ _).trans ?_)
@@ -42,6 +44,22 @@ theorem reference_exact {a : Archives} {us : List (List Shelf)} {place : Object 
   · intro h1 h2
     refine ⟨out,?_⟩
     rw [chose]; exact late h1 h2
+  · intro before
+    rw [chose] at before
+    have lt := (s.index (number m) i.val o p (b.sub _ _ place_) here).mpr before
+    exact decide_eq_true (show j.val < i.val by omega)
+  · intro kept
+    rw [chose]
+    by_cases after : i > j
+    · exact again (kept (decide_eq_true after))
+    · have le : i.val ≤ number m := by have : ¬j.val < i.val := after; omega
+      rcases Nat.lt_or_eq_of_le le with lt | eq
+      · have := (s.index i.val (number m) p o here (b.sub _ _ place_)).mp lt
+        unfold Place.Lt at this
+        omega
+      · have := b.sub _ _ place_
+        rw [← eq,here] at this; cases this
+        exact Nat.le_refl _
 
 /-- The entries that `keeps_seed` keeps. -/
 inductive Kept (t : Table) : List Slot → List Slot → Prop

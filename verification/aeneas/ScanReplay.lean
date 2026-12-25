@@ -723,7 +723,7 @@ end
 theorem round_exact (w : Inputs members lists m raise group walk a us place) (seat : Placing a start reg us place pl) (free : ScanDrop.Open (σ := σ) M group walk)
     {V : Table → State (σ := σ) → Prop} (calm : Calm members names lists m rename definitions raise a us place V) {t t' : Table} {s s' : State (σ := σ)}
     {live : List Object} {l : List (Spot × Slot)} (now : Now a us start reg place group walk t s live l) (before : V t s) (round : Round members names lists m rename definitions raise t s t' s') :
-    ∃ live' l', Now a us start reg place group walk t' s' live' l' ∧ live <+: live' ∧ ∀ result, Replay (table a start reg us place) live' (l'.map (item a start reg us place pl)) result →
+    ∃ live' l', Now a us start reg place group walk t' s' live' l' ∧ (∃ ys, live' = live ++ ys ∧ ∀ y ∈ ys, Lazy us y) ∧ ∀ result, Replay (table a start reg us place) live' (l'.map (item a start reg us place pl)) result →
       Replay (table a start reg us place) live (l.map (item a start reg us place pl)) result := by
   have after := calm.step before round
   cases round with
@@ -731,7 +731,7 @@ theorem round_exact (w : Inputs members lists m raise group walk a us place) (se
     obtain ⟨_,_,_,_,_,_,_,_,_,rest⟩ := turn_step seat free w.once now turn
     rw [ite_eq_right (by decide)] at rest
     obtain ⟨l2,now',impl⟩ := rest
-    exact ⟨live,l2,now',List.prefix_refl _,impl⟩
+    exact ⟨live,l2,now',⟨[],by simp,by simp⟩,impl⟩
   | @idle _ v k i q0 turn here want =>
     obtain ⟨x,q,l',perm,_,_,at_,first,same,rest⟩ := turn_step seat free w.once now turn
     rw [ite_eq_left rfl] at rest
@@ -739,7 +739,7 @@ theorem round_exact (w : Inputs members lists m raise group walk a us place) (se
     have mine := now.each (x,q) (perm.mem_iff.mpr List.mem_cons_self)
     rw [same,← at_,mine.here] at here
     cases here
-    refine ⟨live,l',now',List.prefix_refl _,fun result h => drop_first perm first ?_ h⟩
+    refine ⟨live,l',now',⟨[],by simp,by simp⟩,fun result h => drop_first perm first ?_ h⟩
     obtain ⟨n,hn,mem⟩ := mine.provider
     obtain ⟨res,run,_,why⟩ := DrainChoice.wanted_exact (now'.at_.bytes _ q.entry mine.entry) now'.at_.plain mine.plain mine.kind hn s'.flags (now'.at_.inside _ _ mem)
     cases ok_inj (run.symm.trans want)
@@ -764,7 +764,7 @@ theorem round_exact (w : Inputs members lists m raise group walk a us place) (se
       known := fun k e v j cl he many hv g => now'.known k e v j cl he many hv ((grow v _ g).resolve_right (by simp))
       full := fun k e v y he many hv my out py => stay v (now'.full k e v y he many hv my out py)
       group := by change group admitted.group_passes; rw [k2]; exact now'.group
-      walk := by change walk admitted.map_walk; rw [k1]; exact now'.walk },List.prefix_refl _,
+      walk := by change walk admitted.map_walk; rw [k1]; exact now'.walk },⟨[],by simp,by simp⟩,
       fun result h => drop_first perm first (.inr ⟨o,lo,d,md,ed,.inl mine.plain⟩) h⟩
   | @load s1 v k i admitted _ after_ noted causes' queue' flags' seen' q0 j scan2 q2 q3 _ turn here want admits takes raised note e2 moves e3 h1 h2 _ h4 =>
     obtain ⟨x,q,l',perm,ev,ek,at_,first,same,rest⟩ := turn_step seat free w.once now turn
@@ -798,14 +798,14 @@ theorem round_exact (w : Inputs members lists m raise group walk a us place) (se
     obtain ⟨r1,r2⟩ := calm.turns before pop
     obtain ⟨l2,now2,impl⟩ := load_step w seat now' mine.toStands mine.gives mine.number_ mine.asked mine.after_ low to_ first small want admits takes raised note e2 moves e3 h1 h2 h4
       (calm.onward after at' _ (by simp) lazy_) ⟨calm.size after,r1,r2⟩
-    exact ⟨_,l2,now2,List.prefix_append _ _,fun result h => .order (perm.map _) (impl result h)⟩
+    exact ⟨_,l2,now2,⟨_,rfl,fun y my => by cases List.mem_singleton.mp my; exact lazy_⟩,fun result h => .order (perm.map _) (impl result h)⟩
 
 /-- **The loop loads what the replay loads.** At its end nothing waits, and the flags have the members that the replay ends with. -/
 theorem rounds_exact (w : Inputs members lists m raise group walk a us place) (seat : Placing a start reg us place pl) (free : ScanDrop.Open (σ := σ) M group walk)
     {V : Table → State (σ := σ) → Prop} (calm : Calm members names lists m rename definitions raise a us place V) {t t' : Table} {s s' : State (σ := σ)}
     (run : Rounds members names lists m rename definitions raise t s t' s') {u} (end_ : s'.scan.pending.pop = ok (none,u)) :
     ∀ {live : List Object} {l : List (Spot × Slot)}, Now a us start reg place group walk t s live l → V t s →
-      ∃ result, At a t' result s'.flags ∧ live <+: result ∧ Replay (table a start reg us place) live (l.map (item a start reg us place pl)) result := by
+      ∃ ys, At a t' (live ++ ys) s'.flags ∧ (∀ y ∈ ys, Lazy us y) ∧ Replay (table a start reg us place) live (l.map (item a start reg us place pl)) (live ++ ys) := by
   induction run with
   | nil =>
     intro live l now _
@@ -814,12 +814,16 @@ theorem rounds_exact (w : Inputs members lists m raise group walk a us place) (s
       obtain ⟨_,_,_,_,h,_⟩ := (ScanTurn.turn_exact seat.placed now.held).2 (by simpa using ne)
       cases ok_inj (h.symm.trans end_)
     subst none_
-    exact ⟨live,now.at_,List.prefix_refl _,.done⟩
+    exact ⟨[],by simpa using now.at_,by simp,by simpa using Replay.done⟩
   | cons one _ ih =>
     intro live l now before
-    obtain ⟨live1,l1,now1,p1,impl⟩ := round_exact w seat free calm now before one
-    obtain ⟨result,at_,p2,replay⟩ := ih end_ now1 (calm.step before one)
-    exact ⟨result,at_,p1.trans p2,impl _ replay⟩
+    obtain ⟨live1,l1,now1,⟨y1,rfl,z1⟩,impl⟩ := round_exact w seat free calm now before one
+    obtain ⟨y2,at_,z2,replay⟩ := ih end_ now1 (calm.step before one)
+    rw [List.append_assoc] at at_ replay
+    refine ⟨y1 ++ y2,at_,fun y my => ?_,impl _ replay⟩
+    rcases List.mem_append.mp my with my | my
+    · exact z1 y my
+    · exact z2 y my
 #print axioms round_exact
 #print axioms rounds_exact
 end

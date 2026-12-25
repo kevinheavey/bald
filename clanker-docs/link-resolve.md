@@ -174,8 +174,8 @@ whose result it used:
 In GNU mode 42 of the 66 start with `settle_in_scan_order`. The other 24 take it after a first drain, which called `speculate` in 8.
 No link reached `bald_resolve_extract_unordered::drain` or `lld_order::settle`.
 
-`Replay` is written by hand after `settle_in_scan_order`, and [ScanReplay](../verification/aeneas/ScanReplay.lean) proves that each round of the loop
-takes its steps ([with these assumptions](lean-linker-roadmap.md#stream-10-rust-equivalence)). Its parts stand for these functions. The rows that name a proof have one about the Rust:
+`Replay` is written by hand after `settle_in_scan_order`, and [ScanStart](../verification/aeneas/ScanStart.lean) proves that the Rust
+takes its steps and loads the reference's members ([with these assumptions](lean-linker-roadmap.md#stream-10-rust-equivalence)). Its parts stand for these functions. The rows that name a proof have one about the Rust:
 
 | `Replay` | Rust |
 | --- | --- |

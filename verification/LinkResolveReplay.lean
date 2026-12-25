@@ -1217,11 +1217,10 @@ noncomputable def Table.seed (t : Table) (p : Object) (d : Demand) : Due :=
   open Classical in
   if p ∈ t.start then (t.place (t.pick p d)).time else (t.place p).time.next (t.size (t.place (t.pick p d)).unit) (t.place (t.pick p d))
 
-/-- The queue before the replay: the open references of the named files. -/
+/-- The queue before the replay: the open references of the named files, except those that come after all archives with the name. -/
 structure Seeds (t : Table) (queue : List Item) : Prop where
   all : ∀ p ∈ t.reg, ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served t.reg d → (∃ y, Lazy t.units y ∧ Offers .gnu d y) →
-    ⟨⟨p,d,t.pick p d⟩,t.seed p d⟩ ∈ queue
-  /-- As for members, the link needs no archive that GNU ld has passed for good. -/
+    (p ∈ t.start ∨ (t.place p).unit ≤ (t.place (t.pick p d)).unit) → ⟨⟨p,d,t.pick p d⟩,t.seed p d⟩ ∈ queue
   only : ∀ e ∈ queue, ∃ p ∈ t.reg, ∃ d ∈ demands .gnu [p], d.ref.weak = false ∧ ¬Served t.reg d ∧ (∃ y, Lazy t.units y ∧ Offers .gnu d y) ∧
     (p ∈ t.start ∨ (t.place p).unit ≤ (t.place (t.pick p d)).unit) ∧ e = ⟨⟨p,d,t.pick p d⟩,t.seed p d⟩
 
@@ -1277,9 +1276,21 @@ private theorem Seeds.step (right : t.Ordered xs) {queue : List Item} (seeds : S
       · exact (turn_ mp s a (up.resolve_left s)).1
     dsimp only
     omega
-  · have at_ := seeds.all p mp d ask hard missing ⟨y,z,offer⟩
-    by_cases back : p ∉ t.start ∧ (t.place y).unit < (t.place p).unit
+  · by_cases back : p ∉ t.start ∧ (t.place y).unit < (t.place p).unit
     · exact .inl back
+    have at_ := seeds.all p mp d ask hard missing ⟨y,z,offer⟩ (by
+      by_cases s : p ∈ t.start
+      · exact .inl s
+      refine .inr (Nat.le_of_not_lt fun passed => back ⟨s,?_⟩)
+      obtain ⟨_,_,order⟩ := right.sooner p (by simp [mp]) d ask hard missing y z offer
+      by_cases eq : y = t.pick p d
+      · rw [eq]; exact passed
+      have soon := ((order.resolve_left eq).resolve_left fun h => s h.1).2
+      unfold Ahead at soon
+      split at soon
+      · omega
+      · simp only [Sooner,Place.group,Place.Lt] at soon
+        split at soon <;> split at soon <;> (try split at soon) <;> (try split at soon) <;> omega)
     refine .inr ⟨_,at_,rfl,rfl,fun time reach _ seen => ?_⟩
     obtain ⟨zx,ox,order⟩ := right.sooner p (by simp [mp]) d ask hard missing y z offer
     obtain ⟨_,_,_,_,_,_,_,up,same⟩ := seeds.only _ at_
@@ -1432,7 +1443,7 @@ theorem again_seeds : Seeds again queue := by
   have d2 : again.seed main (want 2) = ⟨1,0,0,0⟩ := by
     rw [show again.seed main (want 2) = (again.place main).time.next (again.size (again.place one).unit) (again.place one) from ite_eq_right out]; decide
   constructor
-  · intro p mp d ask _ _ _
+  · intro p mp d ask _ _ _ _
     obtain ⟨rfl,rfl | rfl⟩ := asks p (by rw [List.mem_singleton.mp mp]; simp) d ask
     · rw [d1]; exact .head _
     · rw [d2]; exact .tail _ (.head _)
