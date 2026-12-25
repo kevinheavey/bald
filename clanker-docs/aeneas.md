@@ -2080,6 +2080,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
 - [FrameCollected](../verification/aeneas/FrameCollected.lean): by `reference_records`, `collect_with_policy` returns the reference's
   records whose code the link keeps. `Read` says what this takes from the
   parser of objects and the layout: the bytes, relocations and symbols of each section, a placement for each, and that the reference's list of sections is Bald's.
+  An input section can also be a bare end mark, as in `crtend.o`. By `finds_mark` of [FrameEnded](../verification/aeneas/FrameEnded.lean), it gives no records.
 - [FrameRuns](../verification/aeneas/FrameRuns.lean) checks how threads share `.eh_frame` (`bald-eh-frame-runs`).
   By `in_order_exact`, `in_order` answers yes exactly if each record ends before the next one starts and the last
   within the section. By `run_exact`, a run then has room for exactly the bytes of its records, and all later records
@@ -2211,6 +2212,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   ([FrameServed](../verification/aeneas/FrameServed.lean)), the writer finds the bytes and the code address of each record that the collector kept. So by `joined`
   ([FrameJoined](../verification/aeneas/FrameJoined.lean)), `Writer` holds for a link with an index and at least one live function if layout passes on what `collect_with_policy` returned.
   [FrameHeadless](../verification/aeneas/FrameHeadless.lean) does the same without an index, and [FrameBare](../verification/aeneas/FrameBare.lean) for a link without records.
+  [FrameOrdinary](../verification/aeneas/FrameOrdinary.lean) covers ordinary mode, where the reference checks the records but leaves them out of the program.
+  By `gave`, each unwind section that the reference takes in a static link has readable records or is an end mark. `sizes` gets from this that the collector succeeds, in both modes.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable

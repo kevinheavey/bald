@@ -2044,7 +2044,7 @@ uses = ["eh-frame-hdr", "eh-frame-collect", "eh-frame-runs", "output-apply-types
 roots = ["crate::_::value", "crate::_::store", "crate::position", "crate::cie_pointer"]
 include = ["bald_binary_write::signed32", "bald_binary_write::unsigned32", "bald_eh_frame_runs::stores::Store"]
 cases = "FrameFieldCases"
-modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameFieldStore = ["position_exact", "store_exact", "wrote", "copied"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameTable = ["tabled"], FrameMap = ["read_only"], FrameLoads = ["loaded"], FrameLoaded = ["mapped", "reaches"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covers"], FrameApart = ["inside_section", "functions_apart", "linked", "sorted"], FrameClaims = ["index_holds", "claim"], FrameRecords = ["records", "comes", "gathered", "shown_places"], FrameCollected = ["found", "all_found", "reference_records"] }
+modules = { FrameField = ["agrees", "points_back"], FrameCells = ["encoded"], FrameImage = ["image", "image_in_any_order", "collected"], FrameFieldStore = ["position_exact", "store_exact", "wrote", "copied"], FrameWalk = ["reads", "correct"], FrameIndexed = ["indexed", "written"], FrameTable = ["tabled"], FrameMap = ["read_only"], FrameLoads = ["loaded"], FrameLoaded = ["mapped", "reaches"], FrameInputs = ["prepared", "regular"], FrameCovers = ["covered", "covers"], FrameApart = ["inside_section", "functions_apart", "linked", "sorted"], FrameClaims = ["index_holds", "claim"], FrameRecords = ["records", "comes", "gathered", "shown_places"], FrameEnded = ["walk_mark", "finds_mark"], FrameCollected = ["found", "all_found", "reference_records"] }
 
 [output-eh-record]
 uses = ["eh-frame-collect", "eh-frame-runs", "eh-frame-pc-begin", "output-eh-reloc"]
@@ -2065,7 +2065,7 @@ include = ["bald_parallel_write::image::ImageMut", "bald_parallel_write::SharedM
 arbitrary = true
 opaque = ["crate::keep_first"]
 cases = "FrameSectionsCases"
-modules = { Straight = [], LoopRounds = [], FrameSections = ["tail", "index_written", "placed", "holds"], FrameComplete = ["complete"], FrameStored = ["stored", "complete"], FrameShipped = ["two", "functions", "writer", "collected"], FrameJoined = ["sources", "prepared", "sizes", "collector", "joined"], FrameBare = ["unchanged", "absent", "writer"], FrameHeadless = ["steps", "written", "writer", "unwinds", "joined"] }
+modules = { Straight = [], LoopRounds = [], FrameSections = ["tail", "index_written", "placed", "holds"], FrameComplete = ["complete"], FrameStored = ["stored", "complete"], FrameShipped = ["two", "functions", "writer", "collected"], FrameJoined = ["sources", "collector", "joined"], FrameBare = ["unchanged", "absent", "writer"], FrameHeadless = ["steps", "written", "writer", "unwinds", "joined"], FrameOrdinary = ["gave", "sizes", "covers", "joined"] }
 
 [output-apply-eh.models]
 "bald_parallel_write.image.ImageMut.get" = "fun out range => core.slice.index.SliceIndexRangeUsizeSlice.get range out.bytes.ptr"

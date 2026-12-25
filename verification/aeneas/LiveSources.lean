@@ -44,6 +44,8 @@ structure FromSection (mode : ReadMode) (idx : Nat) (b : ByteArray) (f : Objects
   frames : p.block.unwind = true → p.block.markers = [] ∧ s.flags = 2 ∧
     (∀ pos ∈ rowOffsets f s, ∃ sym, f.symbols[number b (pos+12) 4]? = some sym ∧ sym.info = 3) ∧
     (∀ g ∈ p.block.object.sectionGroups, p.block.id ∉ g.sections) ∧ ∀ w ∈ f.sections.toList, w.flags &&& 0x80 ≠ 0 → w.link ≠ s.index
+  /-- It has a CIE and its FDEs, or only an end mark. -/
+  records : p.block.unwind = true → Cfi.valid b f s (rowOffsets f s) = true ∨ Cfi.terminator b s (tablesFor f s) = true
 
 private theorem table_of {mode idx b f md} (static : Targets.Static mode) (ok : metadata idx b mode f = .ok md) :
     ∃ read, declarationTable idx b mode f read = .ok md := by
@@ -286,7 +288,7 @@ private theorem part_origin {mode idx b f md s p extra} (static : Targets.Static
   have types := checked types
   simp only [Bool.and_eq_true] at types
   refine ⟨file,here,rfl,fun h => kept (by simp [h]),?_,?_,sites_use zero static read,markers_use zero static marks,rfl,rfl,?_,fun order => ?_,fun h => ?_,
-    (object_facts static meta_).1,(object_facts static meta_).2,local_first static meta_,⟨md,meta_,rfl,called⟩,?_⟩
+    (object_facts static meta_).1,(object_facts static meta_).2,local_first static meta_,⟨md,meta_,rfl,called⟩,?_,fun frame => ?_⟩
   · have flags := types.1.1.2
     exact not_compressed static flags
   · refine has_contents file here ?_
@@ -316,7 +318,15 @@ private theorem part_origin {mode idx b f md s p extra} (static : Targets.Static
     · omega
     · obtain ⟨_,at_,_⟩ := (Option.any_eq_true _ _).mp owner
       exact (Array.getElem?_eq_some_iff.mp at_).choose
-  rotate_left
+  rotate_left 2
+  · change isUnwind name = true at frame
+    have valid := types.2
+    simp only [frame,Bool.not_true,Bool.false_or,Bool.or_eq_true,Bool.and_eq_true] at valid
+    rcases valid with (valid | last) | stream
+    · exact .inl valid
+    · exact .inr last.2
+    · rcases static with rfl | rfl <;> cases stream.1
+  rotate_right
   · intro frame
     change isUnwind name = true at frame
     have no : (mode == .picRuntime) = false := by rcases static with rfl | rfl <;> rfl
@@ -416,7 +426,7 @@ theorem part_source {reg arc opt mode i ps xs} (static : Targets.Static mode) (o
     obtain ⟨⟨q,extra⟩,m,rfl⟩ := List.mem_map.mp present
     obtain ⟨s,here,made⟩ := (read_map mapped _).mp (by simpa using m : some (q,extra) ∈ rows)
     have o := part_origin static whole meta_ here made
-    exact .inr ⟨idx,b,f,s,file,⟨o.read,o.here,o.id,o.loaded,o.plain,o.lasting,o.sites,o.markers,o.order,o.unwind,o.stays,o.owned,o.retain,o.slot,o.groups,o.sorted,o.named,o.frames⟩⟩
+    exact .inr ⟨idx,b,f,s,file,⟨o.read,o.here,o.id,o.loaded,o.plain,o.lasting,o.sites,o.markers,o.order,o.unwind,o.stays,o.owned,o.retain,o.slot,o.groups,o.sorted,o.named,o.frames,o.records⟩⟩
   · obtain ⟨c,here,rfl⟩ := List.mem_map.mp common
     exact .inl ⟨c,here,rfl⟩
 
