@@ -17320,7 +17320,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-strtab"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-elf-abi",
  "bald-execution",
@@ -17435,7 +17435,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-unmap"
-version = "5.1.0"
+version = "6.0.0"
 dependencies = [
  "bald-execution",
  "bald-output-digest",
@@ -17451,7 +17451,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-windows-map"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-par",
  "windows-sys",
@@ -26694,7 +26694,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-code-relocs"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-const-expr",
@@ -26705,7 +26705,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-compress"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -26992,7 +26992,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-global-order"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-graph-components",
@@ -27304,7 +27304,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-input-relocs"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-wasm-binary",
@@ -27404,7 +27404,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-load-order"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-wasm-load-order-types",
  "bald-wasm-load-symbols",
@@ -27413,7 +27413,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-load-order-types"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "bald-wasm-load-symbols",
  "bald-wasm-signature-variants",
@@ -27421,7 +27421,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-load-symbols"
-version = "1.1.0"
+version = "2.0.0"
 dependencies = [
  "hashbrown 0.15.5",
 ]
@@ -27532,7 +27532,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-object"
-version = "15.1.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-par",
@@ -27786,7 +27786,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-wasm-reloc-sections"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-write",
@@ -27934,7 +27934,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-replace-selection"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-input-name",
  "bald-wasm-object",
@@ -28148,7 +28148,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-stubs"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "bald-wasm-object",
  "bald-wasm-values",
@@ -28157,7 +28157,7 @@ dependencies = [
 
 [[package]]
 name = "bald-wasm-symbol-ranks"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-archive-providers",
  "bald-par",
