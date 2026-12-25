@@ -89,17 +89,48 @@ def Picked.settle (p : Picked) (g : Group) : Picked := Id.run do
     left := next.reverse
   return p
 
+/-- The same as `selectAhead`, with tables. -/
+def pickAhead (asked late : List Name) (files : Array Candidate) : Inputs := Id.run do
+  let mut p : Picked := {needs := HashMap.ofList (asked.map (·,()))}
+  let mut offers : HashMap Name Nat := {}
+  let mut taken : HashMap Nat Unit := {}
+  for i in [:files.size+1] do
+    let mut todo := late
+    if i < files.size then
+      let m := files[i]!
+      if m.2 || m.1.symbols.any fun s => s.bind != 0 && s.place != 0 && p.has.getD s.name 0 == 0 && p.needs.contains s.name then
+        p := p.add m.1
+        todo := m.1.needs
+      else
+        for s in m.1.symbols do if s.bind != 0 && s.place != 0 then offers := offers.insertIfNew s.name i
+        continue
+    while true do
+      let n :: ns := todo | break
+      todo := ns
+      if p.has.getD n 0 != 0 then continue
+      let some j := offers[n]? | continue
+      if taken.contains j then continue
+      taken := taken.insert j ()
+      p := p.add files[j]!.1
+      todo := files[j]!.1.needs ++ ns
+  return p.x
+
 def inputs (files : Name → Option ByteArray) (words : List String) (opened : Object → Object := id) : Option (Inputs × Request) :=
-  (Command.read files {} words).map fun c =>
+  (Command.read files {} words).bind fun c =>
     let r := c.request
+    let all := c.items.flatten.flatten
+    let aliased := fun (x : Inputs) => if r.defined.isEmpty then x else
+      let g := bind x
+      let kind := fun (n : Name) => (g.globals[n]?).map fun (_,o,i) => x[o]!.symbols[i]!.kind
+      let same := fun (s : Symbol) => if s.same.any (fun (n,plus) => plus == 0 && kind n == some 10) then {s with kind := 10} else s
+      x.map fun o => {o with symbols := o.symbols.map same}
+    if r.lld then
+      if !r.wrapped.isEmpty || all.any fun m => num m.1.bytes 16 2 == 3 then none else
+      some (aliased (r.own ++ pickAhead r.asked (r.entry :: r.defined.filterMap (·.2.1)) all.toArray),r)
+    else
     let items := c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))
     let start : Picked := {needs := HashMap.ofList (r.names.map (·,()))}
-    let x := (items.foldl Picked.settle (r.own.foldl Picked.add start)).x
-    if r.defined.isEmpty then (x,r) else
-    let g := bind x
-    let kind := fun (n : Name) => (g.globals[n]?).map fun (_,o,i) => x[o]!.symbols[i]!.kind
-    let same := fun (s : Symbol) => if s.same.any (fun (n,plus) => plus == 0 && kind n == some 10) then {s with kind := 10} else s
-    (x.map fun o => {o with symbols := o.symbols.map same},r)
+    some (aliased (items.foldl Picked.settle (r.own.foldl Picked.add start)).x,r)
 
 /-- All files that a command can name: those on it, libraries in its directories, and the files that scripts name. -/
 def gather (words : List String) : IO (Std.HashMap Name ByteArray) := do
