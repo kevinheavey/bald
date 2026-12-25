@@ -14,9 +14,10 @@ def Choosing.Twice (c : Choosing) : Prop :=
 
 /-! ## Allowing them changes no other link -/
 
-private theorem search_map {σ μ : Type} {x : Search σ μ} {φ : σ → σ} (wants : ∀ s m, x.wants (φ s) m = x.wants s m)
-    (load : ∀ s m t, x.load s m = .ok t → x.load (φ s) m = .ok (φ t)) {s t : σ} {groups : List (List (List μ))}
-    (ok : x.run s groups = .ok t) : x.run (φ s) groups = .ok (φ t) := by
+private theorem settle_map {σ μ : Type} {x : Search σ μ} {φ : σ → σ} (wants : ∀ s m, x.wants (φ s) m = x.wants s m)
+    (load : ∀ s m t, x.load s m = .ok t → x.load (φ s) m = .ok (φ t)) {s t : σ} {pools rest : List (List μ)}
+:
+    (x.round s pools = .ok (t,rest) → x.round (φ s) pools = .ok (φ t,rest)) ∧ (x.settle s pools = .ok (t,rest) → x.settle (φ s) pools = .ok (φ t,rest)) := by
   have sweep : ∀ (ms left : List μ) (s t : σ) (rest : List μ), x.sweep s ms left = .ok (t,rest) → x.sweep (φ s) ms left = .ok (φ t,rest) := by
     intro ms
     induction ms with
@@ -74,15 +75,7 @@ private theorem search_map {σ μ : Type} {x : Search σ μ} {φ : σ → σ} (w
         split at ok <;> rename_i less
         · simp only [less,ite_true]; exact ih _ (len ▸ less) _ rfl _ _ _ ok
         · cases ok; simp only [less,ite_false]
-  unfold Search.run at ok ⊢
-  induction groups generalizing s with
-  | nil => cases ok; rfl
-  | cons g gs ih =>
-    simp only [List.foldlM_cons] at ok ⊢
-    obtain ⟨u,first,ok⟩ := bind_ok.mp ok
-    obtain ⟨⟨v,left⟩,done,eq⟩ := bind_ok.mp first
-    cases eq
-    exact bind_ok.mpr ⟨_,bind_ok.mpr ⟨_,settle _ _ rfl _ _ _ done,rfl⟩,ih ok⟩
+  exact ⟨round pools s t rest,settle _ pools rfl s t rest⟩
 
 private theorem fold_more {α β : Type} {f g : β → α → CoreLink.Result β} (more : ∀ b a c, f b a = .ok c → g b a = .ok c)
     {xs : List α} {b c : β} (ok : xs.foldlM f b = .ok c) : xs.foldlM g b = .ok c := by
@@ -138,6 +131,38 @@ private theorem load_more {c d : Choosing} {x : Candidate} (ok : c.load x = .ok 
 private theorem arrange_allowing (c : Choosing) : c.arrange.allowing = c.allowing.arrange := by
   unfold Choosing.arrange Choosing.places Choosing.allowing; dsimp only; split <;> rfl
 
+private theorem same_search {c d : Choosing} {pools rest : List (List Candidate)} :
+    (Choosing.search.round c pools = .ok (d,rest) → Choosing.search.round c.allowing pools = .ok (d.allowing,rest)) ∧
+      (Choosing.search.settle c pools = .ok (d,rest) → Choosing.search.settle c.allowing pools = .ok (d.allowing,rest)) :=
+  settle_map (φ := Choosing.allowing) (fun s m => by cases m <;> rfl) fun _ _ _ => load_more
+
+private theorem asks_allowing {q : Request} {name : String} {c d : Choosing} (h : q.Asks c name d) :
+    ({q with multiple := true} : Request).Asks c.allowing name d.allowing := by
+  cases h with
+  | known old => exact .known old
+  | new wanted new added => exact .new wanted new added
+
+private theorem round_allowing {q : Request} {inputs : List Input} {c d : Choosing} {left : List (List Candidate)} (h : q.Round c inputs d left) :
+    ({q with multiple := true} : Request).Round c.allowing inputs d.allowing left := by
+  induction h with
+  | done => exact .done _
+  | ask asked asks _ ih => exact .ask asked (asks_allowing asks) ih
+  | search file once _ ih => exact .search file (Search.rounds_iff.mp (same_search.1 (Search.rounds_iff.mpr once))) ih
+
+private theorem walk_allowing {q : Request} {inputs : List Input} {c d : Choosing} (ok : q.walk c inputs = .ok d) :
+    ({q with multiple := true} : Request).walk c.allowing inputs = .ok d.allowing := by
+  have walks := Request.walk_iff.mp ok
+  clear ok
+  apply Request.walk_iff.mpr
+  induction walks with
+  | done => exact .done _
+  | ask asked asks _ ih => exact .ask asked (asks_allowing asks) ih
+  | search file enters settled _ ih =>
+    refine .search file ?_ (Search.settles_iff.mp (same_search.2 (Search.settles_iff.mpr settled))) ih
+    cases enters with
+    | plain names => exact .plain names
+    | group names first => exact .group names (round_allowing first)
+
 /-- If the link has a selection without the option, it has the same one with it. -/
 theorem Request.choose_allowing {q : Request} {inputs : List Input} {c : Choosing} (ok : q.choose inputs = .ok c) :
     ({q with multiple := true} : Request).choose inputs = .ok c.allowing := by
@@ -148,9 +173,10 @@ theorem Request.choose_allowing {q : Request} {inputs : List Input} {c : Choosin
   obtain ⟨u,added,start⟩ := bind_ok.mp start
   cases start
   refine bind_ok.mpr ⟨_,bind_ok.mpr ⟨u,add_more added,rfl⟩,bind_ok.mpr ⟨t,asked,?_⟩⟩
-  obtain ⟨d,ran,eq⟩ := bind_ok.mp ok
+  obtain ⟨d,ran,ok⟩ := bind_ok.mp ok
+  obtain ⟨v,all,eq⟩ := bind_ok.mp ok
   cases eq
-  refine bind_ok.mpr ⟨_,search_map (φ := Choosing.allowing) (fun s m => by cases m <;> rfl) (fun _ _ _ => load_more) ran,?_⟩
+  refine bind_ok.mpr ⟨_,walk_allowing ran,bind_ok.mpr ⟨v,all,?_⟩⟩
   rw [arrange_allowing]; rfl
 
 /-! ## Without it there are none -/
