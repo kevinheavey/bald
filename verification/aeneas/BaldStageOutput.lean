@@ -32,6 +32,9 @@ def headerZone (s : Sections) (a : Addresses) (i : Nat) : Prop :=
 def Blank (s : Sections) (a : Addresses) (b : ByteArray) : Prop :=
   ∀ k, s.note = some k → ∀ i, Zone a k i → b.data[i]? = some 0
 
+/-- The unwind sections hold zeros, as in a new file. Bald's writer doesn't write the terminator of the records. -/
+def Fresh (s : Sections) (a : Addresses) (b : ByteArray) : Prop := ∀ i, frameZone s a i → b.data[i]? = some 0
+
 /-- The note for a build ID, with zeros in place of the ID. -/
 def Noted (m : Match) (j : LinkObjects.Job) (l : Layout) (b : ByteArray) : Prop :=
   ∀ n, m.note = some n → ∀ x ∈ sites j.source (oracle j.source.input), x.owner = 1 + LinkIndex.stride * n →

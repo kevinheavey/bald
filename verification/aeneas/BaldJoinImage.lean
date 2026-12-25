@@ -108,6 +108,15 @@ theorem still_blank (arranged : Arranged d sizes s m b t g) (placed : Addressed 
 
 theorem zeros_size (n : Nat) : (zeros n).size = n := by simp [zeros,ByteArray.size]
 
+/-- Stage 88 gets its sections as they were in the new file. -/
+theorem fresh_frames (placed : Addressed d raw m s a t g) {n} (room : a.finish ≤ n) {b1 : ByteArray} (one : Applied m s a t g (zeros n) b1) :
+    Fresh s a b1 := by
+  intro i here
+  have late := (placed.files _ i here.choose_spec.2).2.1
+  rw [one.touches.2 i fun h => h.elim (fun h => (input_free placed h).1 (.inl here)) (Nat.not_le.mpr late)]
+  simp only [zeros]
+  rw [Array.getElem?_replicate,ite_eq_left (by omega)]
+
 theorem zeros_blank (placed : Addressed d raw m s a t g) {n} (room : a.finish ≤ n) : Blank s a (zeros n) := by
   intro k _ i here
   have := (placed.files k i here).2.1

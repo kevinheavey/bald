@@ -271,7 +271,7 @@ theorem placed {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorde
     (ran : write_eh_frame par cache preserve out files layout = ok (.Ok (),image)) :
     ∃ (old body : Slice Std.U8) (rows table : alloc.vec.Vec (Std.U64 × Std.U64)) (slots : alloc.vec.Vec (alloc.vec.Vec bald_input_cache_types.FdeOutputSlot))
       (old' index : Slice Std.U8) (frames : Std.U64) (count : Std.U32),
-      old.val.length = layout.eh.size.val ∧
+      old.val.length = layout.eh.size.val ∧ (∀ k < layout.eh.size.val, old.val[k]? = (bytes out)[place osec+layout.eh.base.val+k]?) ∧
       bald_output_apply_eh.bald_output_eh_record.runs.write_records par { files, layout, osec, recording := false } true preserve old = ok (.Ok (rows,slots),body) ∧
       Sorted par layout rows table ∧ frames.val = osec.addr.val+layout.eh.base.val ∧ count.val = table.val.length ∧
       old'.val.length = 12+8*table.val.length ∧ table.val.length ≤ layout.eh.fde_count.val ∧
@@ -342,8 +342,9 @@ theorem placed {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorde
   have deref_ : table.deref.val = table.val := alloc.vec.Vec.from_val _ _
   obtain ⟨old',index,frames',count,frames_',count_,len_,few,run,all⟩ := index_written room.narrow room.arch (by omega) (by rw [len]; exact file.2) want
   rw [deref_] at count_ len_ few all
-  refine ⟨old,body,rows,table,slots,old',index,frames',count,?_,h1,order,frames_',count_,len_,few,run,fun e => ?_⟩
+  refine ⟨old,body,rows,table,slots,old',index,frames',count,?_,fun k lt => ?_,h1,order,frames_',count_,len_,few,run,fun e => ?_⟩
   · rw [slice,List.slice_length]; omega
+  · rw [slice,List.slice,List.getElem?_take_of_lt (by omega),List.getElem?_drop,start_]
   · rw [all e,put,start_]
 
 theorem stored_at (l x : List Std.U8) (a i : Nat) (fits : a+x.length ≤ l.length) :

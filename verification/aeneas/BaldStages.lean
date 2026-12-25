@@ -262,7 +262,7 @@ structure ApplyClaim (s : Stages σ) : Prop where
 structure UnwindClaim (s : Stages σ) : Prop where
   sound : ∀ files args d xs raw m p sizes o a t g old new,
     Placed s files args d xs raw m p sizes o a t g → a.finish ≤ old.size →
-    s.rewrite p o a old = some new → Unwound d o a t g old new
+    Fresh o a old → s.rewrite p o a old = some new → Unwound d o a t g old new
   /-- Each record covers a function of the program. -/
   covers : ∀ d x, Frames.Audit.prepare d.request = .ok x → d.mode = .runtime → ∀ files args, Asks files args d →
     Linked files args → Frames.Audit.InCode x

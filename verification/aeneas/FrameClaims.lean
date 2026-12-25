@@ -50,7 +50,7 @@ structure Writer (s : Stages σ) (d : Demand) (p : BaldStage.Program σ) (o : Se
   distances : List Distance
   inside : ∀ r ∈ distances, FrameLoaded.Within a t g r.dest ∧ FrameLoaded.Within a t g r.base
   used : distances ≠ [] → d.index = true ∨ Equivalence.Unwinds d
-  sound : ∀ old new, a.finish ≤ old.size → s.rewrite p o a old = some new →
+  sound : ∀ old new, a.finish ≤ old.size → Fresh o a old → s.rewrite p o a old = some new →
     FrameTouches.Writes o a old new ∧ ∀ r ∈ distances, r.Fits
   /-- Nothing but a distance that is too large stops the writer. -/
   complete : ∀ old, a.finish ≤ old.size → (∀ r ∈ distances, r.Fits) → (s.rewrite p o a old).isSome
@@ -59,10 +59,10 @@ structure Writer (s : Stages σ) (d : Demand) (p : BaldStage.Program σ) (o : Se
   records : ∀ x, t.runtime = some x → d.index = true → x.records ≠ [] →
     ∃ q, a.index = some q ∧ ∀ fr hd, Framed o a q fr hd → ∃ ps, Records x (g.layout a t) fr hd ps ∧
       (∀ r ∈ needed fr.addr.val hd.addr.val ps, r ∈ distances) ∧
-      ∀ old new, a.finish ≤ old.size → s.rewrite p o a old = some new → Stored fr hd ps new
+      ∀ old new, a.finish ≤ old.size → Fresh o a old → s.rewrite p o a old = some new → Stored fr hd ps new
   /-- Without live functions, the index has no entries or is not there. -/
   none : ∀ x, t.runtime = some x → d.index = true → x.records = [] →
-    ∀ old new, a.finish ≤ old.size → s.rewrite p o a old = some new → ∀ b, Keeps (frameZone o a) new b → Table a b →
+    ∀ old new, a.finish ≤ old.size → Fresh o a old → s.rewrite p o a old = some new → ∀ b, Keeps (frameZone o a) new b → Table a b →
       Stripped.bounded b = true → b.size ≤ Relr.Mapping.limit → Nonempty (Audit.Indexed x (g.layout a t) b)
 
 structure Supplied (s : Stages σ) : Prop where
@@ -140,13 +140,13 @@ theorem index_holds {d : Demand} {raw : List ByteArray} {m : Match} {o : Section
 /-- **Stage 88.** -/
 theorem claim {s : Stages σ} (h : Supplied s) : UnwindClaim s where
   sound := by
-    intro files args d xs raw m p sizes o a t g old new placed room ran
+    intro files args d xs raw m p sizes o a t g old new placed room fresh ran
     obtain ⟨w⟩ := h.writer _ _ _ _ _ _ _ _ _ _ _ _ placed
-    obtain ⟨writes,fits⟩ := w.sound old new room ran
+    obtain ⟨writes,fits⟩ := w.sound old new room fresh ran
     have touches := FrameTouches.touches writes
     refine ⟨touches,fun x runtime asked b keeps table bounded small => ?_⟩
     by_cases none_ : x.records = []
-    · exact w.none x runtime asked none_ old new room ran b keeps table bounded small
+    · exact w.none x runtime asked none_ old new room fresh ran b keeps table bounded small
     · obtain ⟨q,named,each⟩ := w.records x runtime asked none_
       obtain ⟨fr,hd,framed⟩ := placed.addressed.framed q named
       obtain ⟨ps,recs,all,stored⟩ := each fr hd framed
@@ -154,7 +154,7 @@ theorem claim {s : Stages σ} (h : Supplied s) : UnwindClaim s where
       have clear := FrameApart.functions_apart placed.planned.arranged placed.planned.merged placed.addressed job code
         (w.solid x runtime asked) one
       have apart := FrameApart.sorted fr.addr.val (fun r hr => by obtain ⟨_,_,_,_,_,some_,_⟩ := code r hr; exact some_) clear recs.same
-      exact index_holds placed.addressed named framed recs apart (fun r hr => fits r (all r hr)) (stored old new room ran) keeps table bounded
+      exact index_holds placed.addressed named framed recs apart (fun r hr => fits r (all r hr)) (stored old new room fresh ran) keeps table bounded
         (by rw [keeps.1,touches.1]; exact room) small
   covers := fun _ _ ok _ _ _ _ _ => FrameCovers.covers ok
   sizes := h.sizes

@@ -127,7 +127,7 @@ theorem written (ok : Correct s) {files args d xs raw m p sizes o a t g out}
   obtain ⟨b1,first,b2,second,b3,third,last⟩ := ran
   have one := ok.apply.sound files args d xs raw m p sizes o a t g _ b1 h (by rwa [zeros_size]) first
   have size1 : b1.size = n := one.touches.1.trans (zeros_size n)
-  have two := ok.unwind.sound files args d xs raw m p sizes o a t g b1 b2 h (size1 ▸ room_) second
+  have two := ok.unwind.sound files args d xs raw m p sizes o a t g b1 b2 h (size1 ▸ room_) (fresh_frames h.addressed room_ one) second
   have blank := still_blank h.planned.arranged h.addressed one two (zeros_blank h.addressed room_)
   have three := ok.headers.sound files args d xs raw m p sizes o a t g n b2 b3 h extent (two.touches.1.trans size1) blank third
   exact ⟨b3,ok.headers.identified files args d xs raw m p sizes o a t g n b2 b3 out h extent
@@ -258,7 +258,7 @@ theorem join (ok : Correct s) : LinkReference.Equivalence.EquivalentIf s.Clear s
     rcases ok.unwind.complete files args d xs raw m p sizes o a t g b1 placed (size1 ▸ room_) with some_ | wide
     case inr => exact .inr (.inl (crowded placed (.inr wide)))
     obtain ⟨b2,second⟩ := Option.isSome_iff_exists.mp some_
-    have two := ok.unwind.sound files args d xs raw m p sizes o a t g b1 b2 placed (size1 ▸ room_) second
+    have two := ok.unwind.sound files args d xs raw m p sizes o a t g b1 b2 placed (size1 ▸ room_) (fresh_frames placed.addressed room_ one) second
     have size2 : b2.size = k := two.touches.1.trans size1
     have blank := still_blank placed.planned.arranged placed.addressed one two (zeros_blank placed.addressed room_)
     obtain ⟨b3,out,third,last⟩ := ok.headers.complete files args d xs raw m p sizes o a t g k b2 placed extent size2 blank
