@@ -228,6 +228,8 @@ ParallelSections	input-parse	input-decompress:src/sections.rs	let result = self.
 ParallelClasses	input-parse	input-section-classify:src/lib.rs	classify_range(inputs, chunk * per, classes, &mut [])	classify_range(inputs, (chunk + 1) * per, classes, &mut [])	some ([2], [])	none	ClassReturns	unhinted_yields
 ParallelHints	input-parse	input-section-classify:src/lib.rs	classify_range(inputs, chunk * per, classes, hints)	classify_range(inputs, (chunk + 1) * per, classes, hints)	some ([2], [7, 7, 7])	none	ClassReturns	hinted_yields
 LostChunk	input-parse	input-section-classify:src/lib.rs	classes.len().div_ceil(per)	classes.len() / per	some ([2], [])	none	ClassReturns	chunks_returns
+TableEntry	input-parse	input-decompress:src/sections.rs	self.0.insert(index, value);	self.0.insert(index, (Contents::Ready(&[]), value.1));	some [5]	some []	ContentsRefuse	collected_from
+EagerDecoder	input-parse	input-decompress:src/lib.rs	sharded.map_or_else(|| self.decode(), Ok)	sharded.map_or_else(|| Err(literal("")), Ok)	false	true	ContentsRefuse	eager_fails
 ScannedName	input-parse	input-scan:src/rows.rs	[record[0], record[1], record[2], record[3]]	[record[1], record[0], record[2], record[3]]	some [2]	none	ArchiveRows	fill_hashed
 LoadZeroTail	layout-segments	src/lib.rs	(!zero_filled || section.is_nobits())	(zero_filled || section.is_nobits())	some [(0, 1, 6), (2, 2, 6)]	some [(0, 2, 6)]	LoadGroups	grouped
 LoadWritable	layout-segments	src/lib.rs	rules.scriptless	!rules.scriptless	some [(0, 1, 7)]	some [(0, 0, 6), (1, 1, 7)]	LoadGroups	grouped
