@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-macho-name-map.workspace = true
 bald-macho-output-early.workspace = true
 bald-macho-types.workspace = true
 bald-relink-reuse.workspace = true

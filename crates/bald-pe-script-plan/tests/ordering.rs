@@ -55,6 +55,7 @@ fn one_section(counts: &[usize], reverse: bool) -> SectionPlan<'static> {
         traditional_import: None,
         warnings: vec![],
         deferred_merges: vec![],
+        guard_names: None,
     }
 }
 fn check(script: &str, archive: bool, reverse: bool) -> Vec<Placements> {

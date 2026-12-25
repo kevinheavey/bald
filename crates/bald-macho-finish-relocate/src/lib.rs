@@ -5,13 +5,16 @@ use bald_error::implementation::integer_context as int_context;
 use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, Placement};
 use bald_macho_ids::{AtomId, InputSectionId, ObjectId, OutputSectionId, PersonalityId};
 use bald_macho_input::MachoObject;
+use bald_macho_known_addresses::KnownAddresses;
 use bald_macho_loh::apply_optimization_hints_arm64;
-use bald_macho_names::{NameId, ObjectNames, SymbolKey};
+use bald_macho_name_map::{NameMap, NameSet};
+use bald_macho_names::{ObjectNames, SymbolKey};
 use bald_macho_reloc::{RelocContext, apply_relocs_arm64, apply_relocs_x86_64};
 use bald_macho_types::{S_THREAD_LOCAL_REGULAR, S_THREAD_LOCAL_VARIABLES, S_THREAD_LOCAL_ZEROFILL, SECTION_TYPE};
 use bald_macho_unwind::Fde;
 use bald_parallel_write::image::ImageMut;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 pub struct RelocateInput<'a> {
     pub output: &'a mut [u8],
@@ -20,7 +23,7 @@ pub struct RelocateInput<'a> {
     pub objects: &'a [MachoObject<'a>],
     pub folds: &'a bald_macho_atoms::Folds,
     pub object_names: &'a ObjectNames,
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a NameMap<Def>,
     pub imports: &'a Imports,
     pub arch: Arch,
     pub optimize_hints: bool,
@@ -29,7 +32,7 @@ pub struct RelocateInput<'a> {
     pub error_limit: usize,
     /// Exported weak definitions dyld may coalesce; their local GOT slots
     /// are weak-bound.
-    pub weak_defs: &'a FxHashSet<NameId>,
+    pub weak_defs: &'a NameSet,
     /// The local GOT slots that hold a rebased image address (never an
     /// absolute value); only loads through these may be relaxed.
     pub rebased_got: &'a [u64],
@@ -88,6 +91,8 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             .collect();
         let section_index = bald_macho_reloc_target::SectionIndex::new(objects);
         let overflows = bald_macho_symbol_errors::places::Overflows::default();
+        let known = (arch != Arch::Arm).then(|| KnownAddresses::new(par, sections, placements, objects, globals));
+        let thread_local = AtomicBool::new(false);
         let context = RelocContext {
             sections: &section_index,
             out_secs: sections,
@@ -99,6 +104,8 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             demangle,
             overflows: &overflows,
             thunks,
+            known: known.as_ref(),
+            thread_local: &thread_local,
         };
         // Validate shared descriptors once, before any parallel relocation
         // work. Slotless operands validate their own definition.
@@ -122,10 +129,12 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             context.validate_tlv(symbol.object(), symbol.symbol())?;
         }
         check_tlv_got(&context)?;
-        tls::check(par, &context, &jobs, arch)?;
+        if known.is_none() {
+            tls::check(par, &context, &jobs, arch)?;
+        }
         // Jobs are in input order. A later error may stop work to its
         // right, but must not cancel an earlier job still being relocated.
-        let failure = par.into_iter(jobs).find_map_first(|(object_index, section_index, placement)| {
+        let failure = par.iter(&jobs).find_map_first(|&(object_index, section_index, placement)| {
             let object = &objects[object_index.index()];
             let bytes = object.section_bytes(&object.sections[section_index.index()]);
             let start = sections[placement.out_sec.index()].offset as usize + placement.offset as usize;
@@ -150,6 +159,11 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             .err()
             .map(|error| ((object_index, section_index), error))
         });
+        // Its errors come before any other's, and a failure leaves later
+        // relocations unseen.
+        if failure.is_some() || thread_local.load(Relaxed) {
+            tls::check(par, &context, &jobs, arch)?;
+        }
         if let Some(error) = overflows.into_error(failure, objects, demangle, error_limit) {
             return Err(error);
         }

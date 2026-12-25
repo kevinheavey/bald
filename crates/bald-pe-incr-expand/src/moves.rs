@@ -45,8 +45,8 @@ impl Changed {
             .map(|&(index, data)| {
                 let object = CoffObject::parse(String::new(), data).ok()?;
                 let (mut defined, mut undefined) = (FxHashSet::default(), Vec::new());
-                for symbol in &object.symbols {
-                    let key = || name_key(object.symbol_name(symbol));
+                for symbol in object.symbols.iter() {
+                    let key = || name_key(object.symbol_name(&symbol));
                     match (symbol.section_number, symbol.storage_class) {
                         (n, IMAGE_SYM_CLASS_EXTERNAL) if n > 0 => {
                             defined.insert(key());
@@ -125,11 +125,11 @@ pub fn explain(
         // (share, key, change): names whose last definer a changed member's
         // new definitions may have changed.
         let mut candidates: Vec<(NameShare, u128, IndexChange)> = Vec::new();
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                 continue;
             }
-            let bytes = object.symbol_name(symbol);
+            let bytes = object.symbol_name(&symbol);
             let k = name_key(bytes);
             let share = bald_pe_incr_archive::name_share(bytes);
             let lost = !entries.contains(bytes)

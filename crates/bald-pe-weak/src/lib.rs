@@ -20,7 +20,7 @@ pub struct Alias<'a> {
 impl<'a> Alias<'a> {
     #[inline]
     pub fn at(object: &'a CoffObject<'a>, oi: usize, index: usize) -> Result<Option<Self>> {
-        if object.symbols[index].storage_class != IMAGE_SYM_CLASS_WEAK_EXTERNAL {
+        if object.symbols.at(index).storage_class != IMAGE_SYM_CLASS_WEAK_EXTERNAL {
             return Ok(None);
         }
         let Some((target, search)) = object.weak_external(SymbolId::from_usize_unchecked(index)) else {
@@ -30,13 +30,13 @@ impl<'a> Alias<'a> {
             format!(
                 "{}: weak symbol {} names missing fallback {}",
                 object.name,
-                String::from_utf8_lossy(object.symbol_name(&object.symbols[index])),
+                String::from_utf8_lossy(object.symbol_name(&object.symbols.at(index))),
                 target.get()
             )
         })?;
         Ok(Some(Self {
-            name: object.symbol_name(&object.symbols[index]),
-            fallback: object.symbol_name(fallback),
+            name: object.symbol_name(&object.symbols.at(index)),
+            fallback: object.symbol_name(&fallback),
             object: oi,
             target,
             search,
@@ -209,7 +209,7 @@ impl<'a> Selection<'a> {
         let code = self.imports.get_or_init(|| code_imports(imports));
         let plain: Vec<bool> = (par.iter(&aliases).with_min_len(256))
             .map(|(alias, several)| {
-                let target = &objects[alias.object].symbols[alias.target.index()];
+                let target = &objects[alias.object].symbols.at(alias.target.index());
                 fresh
                     && !several
                     && alias.search != IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
@@ -251,7 +251,7 @@ impl<'a> Selection<'a> {
         if self.msvc
             && alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
             && alias.name.strip_prefix(b"__imp_") == Some(alias.fallback)
-            && objects[alias.object].symbols[alias.target.index()].storage_class == IMAGE_SYM_CLASS_EXTERNAL
+            && objects[alias.object].symbols.at(alias.target.index()).storage_class == IMAGE_SYM_CLASS_EXTERNAL
         {
             return;
         }
@@ -295,7 +295,7 @@ impl<'a> Selection<'a> {
         // GNU ld keeps the first default, but reads LTO's modules as one: one
         // ThinLTO module's optional reference does not hide another's default.
         let prefer_nonzero = prefer_nonzero || self.gnu_ld && objects[alias.object].lto_generated;
-        let target = &objects[alias.object].symbols[alias.target.index()];
+        let target = &objects[alias.object].symbols.at(alias.target.index());
         let zero = target.section_number == IMAGE_SYM_ABSOLUTE && target.value == 0;
         let position;
         let mut local_position = usize::MAX;
@@ -359,7 +359,7 @@ impl<'a> Selection<'a> {
                 // scanning all input symbols for each optional hook.
                 if !anti
                     && !self.last
-                    && objects[old.object].symbols[old.target.index()].storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                    && objects[old.object].symbols.at(old.target.index()).storage_class == IMAGE_SYM_CLASS_EXTERNAL
                     && self.nonzero.get_or_insert_with(|| nonzero_definitions(objects)).contains(old.fallback)
                 {
                     return;
@@ -403,11 +403,11 @@ fn code_imports(imports: &[bald_coff_archive::ShortImport]) -> FxHashMap<Vec<u8>
 fn nonzero_definitions<'a>(objects: &'a [CoffObject<'a>]) -> FxHashSet<&'a [u8]> {
     let mut definitions = FxHashMap::default();
     for object in objects {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
                 continue;
             }
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             if symbol.section_number > 0 || symbol.common_size().is_some() {
                 definitions.insert(name, true);
             } else if symbol.section_number == IMAGE_SYM_ABSOLUTE {
@@ -444,7 +444,7 @@ fn strongly_referenced<'a>(objects: &'a [CoffObject<'a>], imports: &FxHashMap<Ve
     for object in objects {
         let undefined = (object.symbols.iter())
             .filter(|symbol| symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0)
-            .map(|symbol| object.symbol_name(symbol));
+            .map(|symbol| object.symbol_name(&symbol));
         let included = object.directive_values(bald_coff_directive_option::DirectiveOption::Include);
         names.extend(undefined.chain(included).filter(|&name| imports.get(name) == Some(&true)));
     }

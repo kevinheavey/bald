@@ -90,7 +90,9 @@ fn only_tagged_any_wins_a_pure_any_tie() {
         let bytes = object_bytes(b"tagged", IMAGE_COMDAT_SELECT_ANY, &[1]);
         let objects = ["plain", "tagged"].map(|name| CoffObject::parse(name, &bytes).unwrap());
         let mut roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
-        roles[1][0] = Some(Comdat::Leader { key: b"tagged", selection: LeaderMode::AUTO_RTFM_ANY });
+        let Some(Comdat::Leader { key, .. }) = roles[1][0] else { panic!("missing leader") };
+        assert_eq!(key.name(&objects[1]), b"tagged");
+        roles[1][0] = Some(Comdat::Leader { key, selection: LeaderMode::AUTO_RTFM_ANY });
         assert!(select_comdats(par, &objects, &roles, false, None).unwrap()[1][0]);
         assert!(select_comdats(par, &objects, &roles, true, None).unwrap()[0][0]);
     });
@@ -261,7 +263,7 @@ fn per_file_keeps_object_order_and_uses_link_selection_rules() {
 
 #[test]
 fn msvc_checks_section_definition_checksums_without_growing_the_section_role() {
-    assert_eq!(size_of::<Option<Comdat<'_>>>(), 2 * size_of::<usize>() + 8);
+    assert_eq!(size_of::<Option<Comdat>>(), 12);
     fn input(rule: u8, data: &[u8], checksum: u32) -> Vec<u8> {
         let mut bytes = object_bytes(b"key", rule, data);
         let table = Le::get_at::<u32>(&bytes, 8) as usize;
@@ -324,9 +326,9 @@ fn nonadjacent_symbol_zero_and_section_keys_stay_object_local() {
         let roles: Vec<_> = objects.iter().map(|o| comdat_info(o).unwrap()).collect();
         for (i, expected) in [b"first".as_slice(), b"a_long_external_leader", b"first"].iter().enumerate() {
             let Some(Comdat::Leader { key, .. }) = roles[i][0] else { panic!("missing symbol leader") };
-            assert_eq!(key, *expected);
+            assert_eq!(key.name(&objects[i]), *expected);
             let Some(Comdat::Leader { key, .. }) = roles[i][1] else { panic!("missing section leader") };
-            assert_eq!(key, b".pdata$x");
+            assert_eq!(key.name(&objects[i]), b".pdata$x");
         }
         assert_eq!(
             select_comdats(par, &objects, &roles, false, None).unwrap(),

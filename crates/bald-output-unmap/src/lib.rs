@@ -170,10 +170,12 @@ pub fn defer_thread_until_exit(thread: std::thread::JoinHandle<()>) {
     defer_until_exit(PendingUnmap(Some(Running::Thread(thread))));
 }
 
-/// Join `pending` now, or with [`defer`] leave it for [`join_deferred`].
+/// Join `pending` now, or with `defer` leave it for [`join_deferred`]: not on
+/// Windows, where the build could not open the file then (see
+/// [`held::HeldViews::publish`]).
 pub fn settle(pending: Option<PendingUnmap>, defer: bool) {
     match pending {
-        Some(pending) if defer => defer_until_exit(pending),
+        Some(pending) if defer && !cfg!(windows) => defer_until_exit(pending),
         Some(pending) => pending.join(),
         None => {}
     }

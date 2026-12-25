@@ -57,7 +57,7 @@ pub fn reserve(
                 .symbol_index()
                 .features
                 .iter()
-                .map(|&index| &object.symbols[index as usize])
+                .map(|&index| object.symbols.at(index as usize))
                 .filter(|s| object.symbol_name(s) == b"@feat.00")
                 .fold(0, |features, s| features | s.value);
             let (cf, ehcont) = (features & 0x800 != 0, features & 0x4000 != 0);
@@ -91,7 +91,7 @@ pub fn reserve(
                     }
                     entries[kind].push(Target::Input(oi, SymbolId::from_u32(index), true));
                     if kind == 1 {
-                        let name = object.symbol_name(symbol);
+                        let name = object.symbol_name(&symbol);
                         let name = name.strip_prefix(b"__imp_").unwrap_or(name);
                         if let Some(&offset) = prepared.delay_plan.load_thunks.get(name) {
                             entries[0].push(Target::Delay(oi, offset));
@@ -150,19 +150,17 @@ pub fn reserve(
         .collect();
     let mut instrumented = false;
     let mut cf_owners = Vec::new();
-    let mut groups: [Vec<Vec<Target>>; 5] = std::array::from_fn(|_| Vec::with_capacity(objects.len()));
-    for (oi, scanned) in scanned.into_iter().enumerate() {
-        let (cf, entries, warnings) = scanned?;
-        prepared.warnings.extend(warnings);
+    let mut scanned: Vec<_> = scanned.into_iter().collect::<Result<_>>()?;
+    for (oi, (cf, _, warnings)) in scanned.iter_mut().enumerate() {
+        let cf = *cf;
+        prepared.warnings.append(warnings);
         instrumented |= cf;
         if cf && opts.incremental && opts.incremental_record {
             cf_owners.push(oi as u32);
         }
-        for (group, entries) in groups.iter_mut().zip(entries) {
-            group.push(entries);
-        }
     }
-    for (table, group) in tables.iter_mut().zip(groups) {
+    for (kind, table) in tables.iter_mut().enumerate() {
+        let group = par.iter_mut(&mut scanned).map(|(_, entries, _)| std::mem::take(&mut entries[kind])).collect();
         table.entries = bald_parallel_write::par_flatten(par, group);
     }
     // ARM64EC: the x64 export thunks are address-taken too, as lld-link
@@ -276,8 +274,8 @@ impl Security {
         for (kind, table) in self.tables.iter_mut().enumerate() {
             // The generator already reserved this maximum table extent.
             // Reuse the same bound for transient rows, without repeated copies.
-            table.values.reserve(table.entries.len());
             if self.recording {
+                table.values.reserve(table.entries.len());
                 table.owners.reserve(table.entries.len());
             }
             // Every entry's target in parallel, recorded in order.
@@ -287,7 +285,11 @@ impl Security {
                 .iter(&table.entries)
                 .map(|entry| target_rva(entry, kind, objects, prepared, lookup, imports))
                 .collect();
-            for (entry, resolved) in table.entries.iter().zip(resolved) {
+            if !self.recording {
+                let values = par.iter(&resolved).filter_map(|&rva| rva).map(|rva| Ok(u32::try_from(rva)?));
+                table.values = values.collect::<Result<_>>()?;
+            }
+            for (entry, resolved) in table.entries.iter().zip(resolved).filter(|_| self.recording) {
                 if let Some(rva) = resolved {
                     let rva = u32::try_from(rva)?;
                     table.values.push(rva);
@@ -300,10 +302,10 @@ impl Security {
                     }
                 } else if self.recording
                     && let Target::Input(oi, id, true) = entry
-                    && objects[*oi].symbols[id.index()].section_number == 0
+                    && objects[*oi].symbols.at(id.index()).section_number == 0
                 {
                     self.pending
-                        .push((objects[*oi].symbol_name(&objects[*oi].symbols[id.index()]).to_vec(), *oi as u32));
+                        .push((objects[*oi].symbol_name(&objects[*oi].symbols.at(id.index())).to_vec(), *oi as u32));
                 }
             }
             if kind == 0 {
@@ -471,8 +473,6 @@ pub struct GuardThunk {
     pub listed: bool,
 }
 
-/// The address a by-name CFG target resolves to. A `typed` one, an address
-/// an uninstrumented object takes or the entry or an export, is a function
 fn target_rva(
     entry: &Target,
     kind: usize,
@@ -484,8 +484,7 @@ fn target_rva(
     let symbols = lookup.0;
     match entry {
         Target::Input(oi, id, explicit) => {
-            let symbol = &objects[*oi].symbols[id.index()];
-            let name = objects[*oi].symbol_name(symbol);
+            let symbol = &objects[*oi].symbols.at(id.index());
             let locals = symbols.local_rvas.object(*oi, &objects[*oi], &prepared.placements[*oi])?;
             if let Some(rva) = locals.get(id.index()).filter(|&rva| rva != NO_RVA) {
                 let placement = prepared.placements[*oi][symbol.section_number as usize - 1];
@@ -493,7 +492,14 @@ fn target_rva(
                 (*explicit || kind != 0 || (executable && symbol.sym_type & 0x30 == 0x20)).then_some(rva)
             } else {
                 let typed = kind == 0 && !*explicit;
-                let rva = named(name, kind, typed, objects, prepared, lookup, imports)?;
+                let name = || objects[*oi].symbol_name(symbol);
+                // Most are defined, and found without reading their names.
+                let ids = symbols.definitions.id_table().and_then(|table| objects[*oi].name_ids(table));
+                let known = ids.and_then(|ids| ids.get(id.index())).copied().filter(|&id| id != u32::MAX);
+                let rva = match known.and_then(|id| symbols.definitions.get_at(Some(id as usize), name)) {
+                    Some(&def) => defined(def, kind, typed, objects, prepared, lookup.2)?,
+                    None => named(name(), kind, typed, objects, prepared, lookup, imports)?,
+                };
                 Some(imports.seen_by(&objects[*oi], name, rva))
             }
         }
@@ -504,6 +510,27 @@ fn target_rva(
     }
 }
 
+/// The address of `def` in a table of this `kind`, if that lists it.
+fn defined(
+    def: Def,
+    kind: usize,
+    typed: bool,
+    objects: &[CoffObject<'_>],
+    prepared: &Prepared<'_>,
+    thunks: &FxHashMap<u64, Option<u64>>,
+) -> Option<u64> {
+    let function = || {
+        def.source().is_some_and(|(object, symbol)| {
+            (objects.get(object))
+                .is_some_and(|object| (object.symbols.get(symbol)).is_some_and(|symbol| symbol.sym_type & 0x30 == 0x20))
+        })
+    };
+    let executable = prepared.outsecs[def.out.index()].chars & IMAGE_SCN_MEM_EXECUTE != 0;
+    (kind != 0 || executable && (!typed || function() || thunks.contains_key(&def.rva))).then_some(def.rva)
+}
+
+/// The address a by-name CFG target resolves to. A `typed` one, an address
+/// an uninstrumented object takes or the entry or an export, is a function
 /// only as lld-link's `maybeAddAddressTakenFunction` sees one: an input's
 /// definition of COFF function type in an executable section, or an import
 /// thunk; never a linker-made definition.
@@ -526,7 +553,7 @@ fn named(
                 return None;
             }
             let alias = &prepared.local_weak[*local_weak.get(name)?];
-            let symbol = &objects[alias.object].symbols[alias.target.index()];
+            let symbol = &objects[alias.object].symbols.at(alias.target.index());
             if symbol.section_number <= 0 || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL {
                 return None;
             }
@@ -536,16 +563,7 @@ fn named(
             (rva != NO_RVA).then(|| Def::from_input(rva, placement.out, alias.object, alias.target.index()))
         });
         if let Some(def) = definition {
-            let function = || {
-                def.source().is_some_and(|(object, symbol)| {
-                    (objects.get(object)).is_some_and(|object| {
-                        (object.symbols.get(symbol)).is_some_and(|symbol| symbol.sym_type & 0x30 == 0x20)
-                    })
-                })
-            };
-            let executable = prepared.outsecs[def.out.index()].chars & IMAGE_SCN_MEM_EXECUTE != 0;
-            return (kind != 0 || executable && (!typed || function() || thunks.contains_key(&def.rva)))
-                .then_some(def.rva);
+            return defined(def, kind, typed, objects, prepared, thunks);
         }
         if symbols.absolutes.contains_key(name) {
             return None;
@@ -583,7 +601,7 @@ pub fn config_definition<'a>(objects: &[CoffObject<'_>], i386: bool, symbols: &'
     let def = symbols.definitions.get(name)?;
     if let Some((object, symbol)) = def.source() {
         let object = objects.get(object)?;
-        if object.symbol_name(object.symbols.get(symbol)?) != name {
+        if object.symbol_name(&object.symbols.get(symbol)?) != name {
             return None;
         }
     }

@@ -100,7 +100,10 @@ fn repeated_section_proofs_keep_rejections_and_missing_slots() {
             object.symbols.change().last_mut().unwrap().section_number = 5;
             assert!(!fixed(par, Some(&old), &object, &new));
             for prefix in *b".$" {
-                object.symbols.change().last_mut().unwrap().name_raw[0] = prefix;
+                let mut bytes = object.data.to_vec();
+                bytes[object.symbols.iter().last().unwrap().at as usize] = prefix;
+                let mut object = CoffObject::parse("fixture.obj", &bytes).unwrap();
+                object.symbols.change().last_mut().unwrap().section_number = 5;
                 assert!(!fixed(par, Some(&old), &object, &new));
             }
         }

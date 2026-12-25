@@ -32,10 +32,10 @@ impl<'a> NameSet<'a> {
                 let ids = names.and_then(|names| object.name_ids(names.table()));
                 let mut others = Vec::new();
                 for symbol in of(at, object) {
-                    let name = object.symbol_name(&object.symbols[symbol]);
+                    let name = || object.symbol_name(&object.symbols.at(symbol));
                     match set.slot(ids.map(|ids| ids[symbol]), name) {
                         Some(slot) => slot.store(true, Relaxed),
-                        None => others.push(name),
+                        None => others.push(name()),
                     }
                 }
                 others
@@ -45,21 +45,21 @@ impl<'a> NameSet<'a> {
         set
     }
 
-    fn slot(&self, id: Option<u32>, name: &[u8]) -> Option<&AtomicBool> {
+    fn slot<'n>(&self, id: Option<u32>, name: impl Fn() -> &'n [u8]) -> Option<&AtomicBool> {
         let id = id.filter(|&id| id != u32::MAX).map(|id| id as usize);
-        self.by_id.get(id.or_else(|| self.names?.lookup(name))?)
+        self.by_id.get(id.or_else(|| self.names?.lookup(name()))?)
     }
 
     /// Whether it has `name`, whose ID in the table is `id` if that is known
     /// (`CoffObject::name_ids`).
-    pub fn contains_at(&self, id: Option<u32>, name: &[u8]) -> bool {
-        match self.slot(id, name) {
+    pub fn contains_at<'n>(&self, id: Option<u32>, name: impl Fn() -> &'n [u8]) -> bool {
+        match self.slot(id, &name) {
             Some(slot) => slot.load(Relaxed),
-            None => self.others.contains(name),
+            None => self.others.contains(name()),
         }
     }
 
     pub fn contains(&self, name: &[u8]) -> bool {
-        self.contains_at(None, name)
+        self.contains_at(None, || name)
     }
 }

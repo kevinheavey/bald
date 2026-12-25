@@ -8,22 +8,18 @@ use bald_pe_comdat::Comdat;
 use bald_pe_icf_types::{CandidateId, Candidates, Node};
 use bald_pe_write_types::InputSectionRef;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
-use rustc_hash::FxHasher;
-use std::hash::{Hash, Hasher};
-mod retained;
-pub fn eligible(object: &CoffObject<'_>, si: usize, role: &Option<Comdat<'_>>) -> bool {
+pub fn eligible(object: &CoffObject<'_>, si: usize, role: &Option<Comdat>) -> bool {
     let chars = object.sections[si].characteristics;
     !(role.is_none() || object.is_droppable_section(si) || chars & IMAGE_SCN_MEM_WRITE != 0)
 }
 
-pub fn build_reusing<'a>(
+pub fn build<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    roles: &[Vec<Option<Comdat<'a>>>],
+    roles: &[Vec<Option<Comdat>>],
     kept: &[Vec<bool>],
     unique: Option<&[Vec<bool>]>,
     phase: &mut dyn FnMut(&str),
-    reuse: Option<&bald_relink_reuse::Session>,
 ) -> Option<Candidates> {
     // Each object's candidates and alignment bits in parallel; ids follow
     // input order.
@@ -68,37 +64,14 @@ pub fn build_reusing<'a>(
         found.sections.iter().map(node)
     });
     let nodes = runs::collect(runs, |i| starts.get(i).copied().unwrap_or(node_count));
-    let base = |i: usize| {
-        let input = nodes[i].input;
-        let object = &objects[input.object().index()];
-        let si = input.section().index();
-        let header = &object.sections[si];
-        (
-            object.header.machine,
-            object.section_name_at(si),
-            header.characteristics & !(IMAGE_SCN_ALIGN_MASK | IMAGE_SCN_TYPE_NO_PAD),
-            header.virtual_size,
-            header.size_of_raw_data,
-            object.relocs(si).len(),
-            object.section_data(header),
-        )
-    };
     // What the relocations are is left to `bald-pe-icf-targets`, which reads
     // those of the sections that have equals here.
-    let seeds: Vec<u64> = par
+    let digests: Vec<u128> = par
         .iter(&nodes)
-        .enumerate()
-        .map(|(i, node)| {
-            let input = node.input;
-            let object = &objects[input.object().index()];
-            retained::seed(reuse, object, input.section(), || {
-                let mut h = FxHasher::default();
-                base(i).hash(&mut h);
-                h.finish()
-            })
-        })
+        .map(|node| digest(&objects[node.input.object().index()], node.input.section().index()))
         .collect();
-    let (classes, class_count) = partition(par, nodes.len(), |i| seeds[i], |a, b| base(a) == base(b));
+    let (classes, class_count) = partition(par, nodes.len(), |i| digests[i] as u64, |a, b| digests[a] == digests[b]);
+    drop(digests);
     if class_count == nodes.len() {
         phase("pe-icf-base");
         return None;
@@ -121,14 +94,81 @@ pub fn build_reusing<'a>(
     Some(Candidates { ids, nodes, classes, uniform_alignment: alignment_and == alignment_or })
 }
 
+/// A section's machine, name, attributes but for its alignment, sizes, count of
+/// relocations and contents, in 128 bits of XXH3. Sections with equal digests
+/// are taken to be equal, as merged strings are: that two others of ten
+/// million have one has a probability of about 10^-25. Comparing the contents
+/// read all of them once more, a sixth of what folding took.
+fn digest(object: &CoffObject<'_>, si: usize) -> u128 {
+    let header = &object.sections[si];
+    let mut words = [0u8; 48];
+    words[..16].copy_from_slice(&twox_hash::XxHash3_128::oneshot(object.section_data(header)).to_le_bytes());
+    for (slot, word) in words[16..].as_chunks_mut::<4>().0.iter_mut().zip([
+        u32::from(object.header.machine),
+        header.characteristics & !(IMAGE_SCN_ALIGN_MASK | IMAGE_SCN_TYPE_NO_PAD),
+        header.virtual_size,
+        header.size_of_raw_data,
+        object.relocs(si).len() as u32,
+    ]) {
+        slot.copy_from_slice(&word.to_le_bytes());
+    }
+    let name = object.section_name_at(si);
+    if name.len() <= 11 {
+        words[36] = name.len() as u8;
+        words[37..37 + name.len()].copy_from_slice(name);
+        return twox_hash::XxHash3_128::oneshot(&words);
+    }
+    words[36] = u8::MAX;
+    twox_hash::XxHash3_128::oneshot(&[&words[..], name].concat())
+}
+
+fn vtable(name: &[u8]) -> bool {
+    name.starts_with(b"??_7") || name.starts_with(b"_ZTV")
+}
+
 /// Code, unwind metadata and vtables fold regardless of address significance in ICF All.
-pub fn ignores_significance(object: &CoffObject<'_>, si: usize, role: &Option<Comdat<'_>>) -> bool {
-    is_code_or_unwind(object, si)
-        || matches!(role, Some(Comdat::Leader { key, .. }) if key.starts_with(b"??_7") || key.starts_with(b"_ZTV"))
+pub fn ignores_significance(object: &CoffObject<'_>, si: usize, role: &Option<Comdat>) -> bool {
+    is_code_or_unwind(object, si) || matches!(role, Some(Comdat::Leader { key, .. }) if vtable(key.name(object)))
 }
 
 /// Unwind metadata has a `$` and more in its name on i386: `.xdata$x`.
 pub fn is_code_or_unwind(object: &CoffObject<'_>, si: usize) -> bool {
     object.sections[si].characteristics & IMAGE_SCN_MEM_EXECUTE != 0
         || matches!(object.section_name_at(si).split(|&byte| byte == b'$').next(), Some(b".pdata" | b".xdata"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::digest;
+    use bald_coff::CoffObject;
+    use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_WRITE, SectionHeader};
+
+    #[test]
+    fn digests_differ_in_all_but_alignment() {
+        let mut data = vec![0u8; 20 + 64];
+        data[..2].copy_from_slice(&0x8664u16.to_le_bytes());
+        data[50] = 1;
+        let mut object = CoffObject::parse("digests.obj", &data).unwrap();
+        let section = |name: &[u8; 8], start: u32, size, characteristics| {
+            let mut header = SectionHeader::default();
+            (header.name, header.pointer_to_raw_data) = (*name, start);
+            (header.size_of_raw_data, header.characteristics) = (size, characteristics);
+            header
+        };
+        for header in [
+            section(b".text\0\0\0", 20, 16, IMAGE_SCN_CNT_CODE),
+            section(b".text\0\0\0", 60, 16, IMAGE_SCN_CNT_CODE | 0x0050_0000),
+            section(b".text$a\0", 20, 16, IMAGE_SCN_CNT_CODE),
+            section(b".text\0\0\0", 20, 8, IMAGE_SCN_CNT_CODE),
+            section(b".text\0\0\0", 40, 16, IMAGE_SCN_CNT_CODE),
+            section(b".text\0\0\0", 20, 16, IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_WRITE),
+        ] {
+            object.sections.push(header);
+        }
+        let digests: Vec<u128> = (0..6).map(|section| digest(&object, section)).collect();
+        assert_eq!(digests[0], digests[1]);
+        for at in 2..6 {
+            assert!(!digests[..at].contains(&digests[at]), "{at}");
+        }
+    }
 }

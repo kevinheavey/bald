@@ -44,9 +44,9 @@ pub fn definers(objects: &[(usize, CoffObject<'_>)], given_up: &FxHashMap<u128, 
         return definers;
     }
     for (index, object) in objects {
-        for s in &object.symbols {
+        for s in object.symbols.iter() {
             if s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0 {
-                let key = name_key(object.symbol_name(s));
+                let key = name_key(object.symbol_name(&s));
                 if given_up.contains_key(&key) {
                     definers.entry(key).or_insert(*index);
                 }

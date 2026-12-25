@@ -259,20 +259,6 @@ impl Session {
         self.keep(key, Payload::Shared(bytes.clone()));
         Ok(bytes)
     }
-    /// Reuse a PE ICF candidate seed and rebuild malformed records.
-    pub fn cached_icf_candidate(&self, key: [u8; 16], build: impl FnOnce() -> u64) -> u64 {
-        let phase = PlanPhase::IcfCandidates;
-        if let Some(bytes) = self.probe_plan(phase, key)
-            && let Ok(word) = <[u8; 8]>::try_from(bytes.as_ref())
-        {
-            let value = u64::from_le_bytes(word);
-            self.accept_plan(phase, key, bytes);
-            return value;
-        }
-        let value = build();
-        self.record(key, &value.to_le_bytes());
-        value
-    }
     pub fn probe_plan(&self, phase: PlanPhase, key: [u8; 16]) -> Option<Arc<[u8]>> {
         self.planning.with(|planning| planning.entry(phase).or_default().1 += 1);
         self.probe(key)
@@ -484,7 +470,6 @@ pub enum PlanPhase {
     ExportMetadata,
     Gc,
     Icf,
-    IcfCandidates,
     MachoIcfComponents,
     PeIcfComponents,
 }
@@ -500,7 +485,6 @@ impl PlanPhase {
             Self::ExportMetadata => "export-metadata",
             Self::Gc => "gc",
             Self::Icf => "icf",
-            Self::IcfCandidates => "icf-candidates",
             Self::MachoIcfComponents => "macho-icf-components",
             Self::PeIcfComponents => "pe-icf-components",
         }

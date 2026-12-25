@@ -216,7 +216,10 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
     // after the copy cost CMake's i386 debug link 12 ms (6%) of rereading.
     let memtag = layout.dynamic.info.as_ref().is_some_and(|info| info.layout.memtag_globals.is_some());
     let early_hashable = hash_id && !image_edits.outside_code() && !auth_edits && !memtag;
-    let early_digest_discard = early_hashable && mode.streaming_write();
+    // An `--incremental` link's kept copy was prepared for stores, so its copy takes no such lock: dropped at the
+    // end, by two workers, Zed's 1.7 GB took 28 ms more.
+    let prepared_copy = mode.reused && !compare_reused && layout.image.incremental.enabled();
+    let early_digest_discard = early_hashable && (mode.streaming_write() || prepared_copy);
     // A reused output's copy, whose jobs also clear the gaps between them,
     // hashes each chunk as its last writer finishes too, while its bytes are
     // still in cache; a separate pass reread all of ruff's 157 MB image. It
@@ -528,7 +531,7 @@ fn write_parallel(par: &bald_par::Par, request: ParallelWriteRequest<'_, '_>) ->
     dyn_eh_res?;
     let tail_partials = tail_partials?;
     Ok(ParallelWriteResult {
-        discarded_content: hash_id && compare_reused && !early_digest_discard,
+        discarded_content: if early_digest_discard { prepared_copy } else { hash_id && compare_reused },
         content_partials,
         tail_partials,
         boundary_chunk,
@@ -661,49 +664,32 @@ fn write_inner(
     // lives, so a size-drift patch (--incremental) can repair st_size in
     // place, and a renamed input (rustc's codegen units, every link) its
     // FILE name. Only standalone objects with cache records keep theirs.
-    let record = |par: &bald_par::Par| {
-        bald_dso_interface_reads::note(cache, layout, files, resolution);
+    // Its parts are each other's equals, and none waits for another: the writers keep the pool busy, so in a row they
+    // outlasted the write.
+    let record_references = |par: &bald_par::Par| {
         if layout.image.incremental.uses_slots() {
             cache::record_text_slots(cache);
         } else if layout.image.incremental.enabled()
             && cache.is_enabled()
-            && bald_elf_replace_admit::interior::referenced(par, layout.target.arch, files, resolution)
+            && bald_elf_replace_admit::interior::referenced(
+                par,
+                layout.target.arch,
+                files,
+                resolution,
+                &|file, section| {
+                    let place = layout.sections.placements.get(file).and_then(|places| places.get(section));
+                    place.is_some_and(|place| place.out_sec.output_section().is_some())
+                },
+            )
         {
             cache::record_interior_references(cache);
         }
-        if !(cache.is_enabled() && !strip) {
-            return;
-        }
-        if layout.image.pie
-            && !layout.target.lld
-            && bald_input_cache_state::incremental_enabled(cache.read())
-            && layout.dynamic.info.as_ref().is_none_or(|info| !info.metadata.shared)
-            && let (Some(path), Some(keys)) = (cache.read().cache_path(), cache.name_hash_keys())
-        {
-            let metadata = layout.dynamic.info.as_ref().map(|info| &info.metadata);
-            let calls = metadata.and_then(|metadata| metadata.gnu_hidden_calls.as_deref());
-            let local = metadata.map_or(&[][..], |metadata| &metadata.gnu_local_calls);
-            bald_elf_replace_state::calls::write(
-                path,
-                cache.next_generation().0,
-                calls.into_iter().flatten().flatten().map(|&(target, source)| {
-                    let object = files[source.file.index()];
-                    let name = object.sym_name(&object.symbols[source.sym.index()]);
-                    (
-                        (
-                            name.len() as u32,
-                            bald_input_name::name_bytes_hash(name),
-                            bald_input_name::name_confirm(keys, name),
-                        ),
-                        target.get(),
-                        source.file.get(),
-                        local.binary_search(&target).is_ok(),
-                    )
-                }),
-            );
-        }
+    };
+    let record_slots = |_: &bald_par::Par| {
         cache::record_symtab_base(cache, symtab_off);
         bald_output_build::symbol_metadata::record_slots(cache, files, &layout.symbols.symtab);
+    };
+    let record_placements = |par: &bald_par::Par| {
         // And under `--icf`, what was folded into what, which the image
         // does not show: a re-placing patch must leave those bytes be.
         if bald_input_cache_state::incremental_enabled(cache.read())
@@ -728,6 +714,18 @@ fn write_inner(
             // And which sections keep a collecting link's tables as they are.
             bald_output_kept::record_placements(par, files, layout, resolution, path, cache.next_generation().0);
         }
+    };
+    let record = |par: &bald_par::Par| {
+        let names = cache.is_enabled() && !strip;
+        par.scope(|_, scope| {
+            scope.spawn(|par, _| record_references(par));
+            if names {
+                scope.spawn(|par, _| record_placements(par));
+                scope.spawn(|par, _| record_slots(par));
+                scope.spawn(|_, _| bald_output_kept::record_calls(cache, files, layout));
+            }
+            bald_dso_interface_reads::note(cache, layout, files, resolution);
+        });
     };
     let strtab_off = symtab_off + symtab_size;
     let symbol_count = symtab_size / sym_size(layout.target.arch);

@@ -52,13 +52,17 @@ fn kept(object: &CoffObject<'_>, layout: &Layout) -> Result<Vec<usize>, String> 
     let mut kept = Vec::new();
     for (si, section) in object.sections.iter().enumerate() {
         let name = object.section_name_at(si);
+        let refused = || format!("{}: {} is not patched", object.name, String::from_utf8_lossy(name));
+        // A full link reads it as the `.debug_*` section it holds.
+        if name.starts_with(b".zdebug_") {
+            return Err(refused());
+        }
         if !is_dwarf(name)
             || section.size_of_raw_data == 0
             || section.characteristics & bald_coff_types::IMAGE_SCN_LNK_REMOVE != 0
         {
             continue;
         }
-        let refused = || format!("{}: {} is not patched", object.name, String::from_utf8_lossy(name));
         if !supported(base(name)) {
             return Err(refused());
         }
@@ -139,7 +143,7 @@ fn relocate(
                 return Err(format!(
                     "{} describes `{}`, which the image does not define",
                     object.name,
-                    String::from_utf8_lossy(object.symbol_name(symbol))
+                    String::from_utf8_lossy(object.symbol_name(&symbol))
                 ));
             };
             if offset {
@@ -344,7 +348,7 @@ pub fn named_jumps(state: &State<'_>, object: &CoffObject<'_>, layout: &Layout) 
     });
     moved
         .map(|(index, symbol)| {
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             let name = jumps::name(name.strip_prefix(lead).unwrap_or(name));
             ([lead, &name].concat(), layout.public[index])
         })

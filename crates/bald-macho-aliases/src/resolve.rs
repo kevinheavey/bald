@@ -2,21 +2,22 @@ use anyhow::{Result, bail};
 use bald_macho_core::Def;
 use bald_macho_ids::DylibOrdinal;
 use bald_macho_link_synthetics::common::Definition as CommonDefinition;
+use bald_macho_name_map::NameMap;
 use bald_macho_names::{NameId, NameTable, diagnostic_symbol};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 pub struct Resolved {
     pub warnings: Vec<String>,
-    pub commons: FxHashMap<NameId, NameId>,
-    pub imports: FxHashMap<NameId, NameId>,
+    pub commons: NameMap<NameId>,
+    pub imports: NameMap<NameId>,
 }
 
 pub fn resolve(
     aliases: &[(String, String)],
-    commons: &FxHashMap<NameId, CommonDefinition>,
-    globals: &mut FxHashMap<NameId, Def>,
+    commons: &NameMap<CommonDefinition>,
+    globals: &mut NameMap<Def>,
     names: &mut NameTable,
-    import_ordinal: &FxHashMap<NameId, DylibOrdinal>,
+    import_ordinal: &NameMap<DylibOrdinal>,
     demangle: bool,
     required: impl Fn(NameId) -> bool,
 ) -> Result<Resolved> {
@@ -25,10 +26,10 @@ pub fn resolve(
 
 pub fn resolve_with_warnings(
     aliases: &[(String, String)],
-    commons: &FxHashMap<NameId, CommonDefinition>,
-    globals: &mut FxHashMap<NameId, Def>,
+    commons: &NameMap<CommonDefinition>,
+    globals: &mut NameMap<Def>,
     names: &mut NameTable,
-    import_ordinal: &FxHashMap<NameId, DylibOrdinal>,
+    import_ordinal: &NameMap<DylibOrdinal>,
     demangle: bool,
     required: impl Fn(NameId) -> bool,
 ) -> Result<Resolved> {
@@ -37,16 +38,16 @@ pub fn resolve_with_warnings(
 
 fn resolve_inner<const WARN_MISSING: bool>(
     aliases: &[(String, String)],
-    commons: &FxHashMap<NameId, CommonDefinition>,
-    globals: &mut FxHashMap<NameId, Def>,
+    commons: &NameMap<CommonDefinition>,
+    globals: &mut NameMap<Def>,
     names: &mut NameTable,
-    import_ordinal: &FxHashMap<NameId, DylibOrdinal>,
+    import_ordinal: &NameMap<DylibOrdinal>,
     demangle: bool,
     required: impl Fn(NameId) -> bool,
 ) -> Result<Resolved> {
     let mut warnings = Vec::new();
-    let mut import_targets = FxHashMap::default();
-    let mut common_targets = FxHashMap::default();
+    let mut import_targets = NameMap::default();
+    let mut common_targets = NameMap::default();
     let mut alias_names = FxHashSet::default();
     for (_, alias) in aliases {
         let alias_id = names.intern_unchecked(alias.as_bytes());
@@ -69,7 +70,7 @@ fn resolve_inner<const WARN_MISSING: bool>(
             required(id).then_some((index, id))
         })
         .collect();
-    let mut waiting: FxHashMap<NameId, Vec<(usize, NameId, NameId)>> = FxHashMap::default();
+    let mut waiting: NameMap<Vec<(usize, NameId, NameId)>> = NameMap::default();
     let mut real_ids: Vec<Option<NameId>> = vec![None; aliases.len()];
     while let Some((index, alias_id)) = queue.pop_front() {
         let real_id = *real_ids[index].get_or_insert_with(|| names.intern_unchecked(aliases[index].0.as_bytes()));

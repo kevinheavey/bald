@@ -34,6 +34,17 @@ fn reaps_an_orphaned_grandchild() {
 
 #[test]
 #[ignore = "requires the validation Python toolchain"]
+fn names_and_stops_an_orphan_that_does_not_end() {
+    let output = run(runner().args(["/bin/sh", "-c", "sleep 3217 & exit 0"]).env("BALD_TEST_ORPHAN_SECONDS", "0.3"));
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let message = String::from_utf8_lossy(&output.stderr);
+    assert!(message.contains("Still running 0.3 s after the tests ended:"), "{message}");
+    let pid = message.lines().find_map(|line| line.trim().strip_suffix(": sleep 3217")).expect(&message);
+    assert!(!Path::new("/proc").join(pid).exists(), "child {pid} still present");
+}
+
+#[test]
+#[ignore = "requires the validation Python toolchain"]
 fn forwards_termination_to_a_running_command() {
     let temporary = tempfile::tempdir().unwrap();
     let marker = temporary.path().join("ready");

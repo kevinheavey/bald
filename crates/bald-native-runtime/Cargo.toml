@@ -35,6 +35,8 @@ bald-special-output.workspace = true
 bald-driver-reports.workspace = true
 bald-elf-types.workspace = true
 bald-pool.workspace = true
+bald-pool-policy.workspace = true
+bald-pool-topology.workspace = true
 bald-priced-inputs.workspace = true
 bald-jobserver.workspace = true
 bald-bumpalloc.workspace = true
@@ -75,6 +77,5 @@ workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-alloc-pages.workspace = true
-bald-pool-topology.workspace = true
 bald-lto-index.workspace = true
 bald-lto-process.workspace = true

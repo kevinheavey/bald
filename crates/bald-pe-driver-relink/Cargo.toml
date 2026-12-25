@@ -53,5 +53,8 @@ bald-fast-relink-cache.workspace = true
 bald-fast-relink-probe.workspace = true
 bald-fast-relink-plan.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+bald-output-lease.workspace = true
+
 [lints]
 workspace = true

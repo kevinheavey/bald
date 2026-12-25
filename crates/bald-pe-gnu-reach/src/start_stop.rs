@@ -6,11 +6,11 @@ pub fn roots(
 ) -> Vec<bald_pe_write_types::InputSectionRef> {
     let mut names = rustc_hash::FxHashSet::default();
     for object in objects.iter().filter(|object| object.marker_references()) {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.section_number != 0 || symbol.value != 0 {
                 continue;
             }
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             let name = if i386 { name.strip_prefix(b"_").unwrap_or(name) } else { name };
             if let Some(section) = name.strip_prefix(b"__start_").or_else(|| name.strip_prefix(b"__stop_")) {
                 names.insert(section);

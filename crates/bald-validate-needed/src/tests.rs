@@ -33,12 +33,12 @@ fn shared(tags: &[(u64, &str)]) -> Vec<u8> {
 }
 
 /// The files that the search opens, and whether each one exists.
-fn opened(command: &str, inputs: &[(&str, Vec<u8>)], disk: &[(&str, Vec<u8>)]) -> Vec<(String, bool)> {
+fn opened(command: &str, inputs: &[(&str, Vec<u8>)], disk: &[(&str, Vec<u8>)]) -> Vec<(PathBuf, bool)> {
     let disk: BTreeMap<_, _> = disk.iter().map(|(path, bytes)| (Path::new(path), bytes)).collect();
     let mut seen = Vec::new();
     let read = |path: &Path| {
         let found = disk.get(path);
-        seen.push((path.display().to_string(), found.is_some()));
+        seen.push((path.to_owned(), found.is_some()));
         found.map(|bytes| bytes.to_vec()).ok_or_else(|| io::ErrorKind::NotFound.into())
     };
     let words: Vec<_> = command.split_whitespace().map(String::from).collect();
@@ -67,7 +67,7 @@ fn needed_libraries_are_followed_through_the_paths_of_each_file() {
         ("/work/first/leaf.so", false),
         ("/work/sub/../deep/leaf.so", true),
     ];
-    assert_eq!(seen, expected.map(|(path, found)| (path.to_owned(), found)));
+    assert_eq!(seen, expected.map(|(path, found)| (path.into(), found)));
     assert_eq!(opened("-shared -rpath first", &inputs, &disk), []);
 }
 
@@ -77,7 +77,7 @@ fn a_library_that_is_nowhere_is_looked_for_in_the_usual_directories() {
     let inputs = [("/work/a.so", user.clone()), ("/work/b.so", user)];
     let seen = opened("--sysroot=/target/ -pie", &inputs, &[]);
     assert_eq!(seen.len(), DIRECTORIES.len());
-    assert_eq!(seen[0], ("/target/usr/local/lib/x86_64-linux-gnu/gone.so".to_owned(), false));
+    assert_eq!(seen[0], ("/target/usr/local/lib/x86_64-linux-gnu/gone.so".into(), false));
 }
 
 #[test]

@@ -49,9 +49,9 @@ fail-fast = false
 # A hung test fails as TIMEOUT after 10 minutes, well inside the job timeout,
 # instead of cancelling the whole job without saying which test hung.
 slow-timeout = { period = "60s", terminate-after = 10 }
-# Print failures, retries and slow tests, not thousands of passes; every
-# result and duration is in the JUnit report.
-status-level = "slow"
+# Print failures, retries, slow tests and those that leave a process behind,
+# not thousands of passes; every result and duration is in the JUnit report.
+status-level = "leak"
 final-status-level = "slow"
 failure-output = "immediate-final"
 

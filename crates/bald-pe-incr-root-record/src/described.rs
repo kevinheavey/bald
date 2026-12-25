@@ -27,10 +27,10 @@ pub(crate) fn names<'r>(par: &bald_par::Par, inputs: &Inputs<'r, '_>) -> Vec<&'r
     let providers = |(owner, object): (usize, &'r CoffObject<'_>)| {
         let provider = |index: usize| {
             object.weak_fallback_index(SymbolId::from_usize_unchecked(index))?;
-            let name = object.symbol_name(&object.symbols[index]);
+            let name = object.symbol_name(&object.symbols.at(index));
             let (provider, symbol) = overridden.contains(name).then(|| inputs.definitions.get(name))??.source()?;
             let provider = (provider != owner).then(|| &inputs.objects[provider])?;
-            Some((index, provider.symbol_name(&provider.symbols[symbol])))
+            Some((index, provider.symbol_name(&provider.symbols.at(symbol))))
         };
         let mut weak: Vec<_> = (0..object.symbols.len()).filter_map(provider).collect();
         if !weak.is_empty() {

@@ -41,10 +41,39 @@ fn targets(name: &[u8], arm64ec: bool) -> Vec<std::borrow::Cow<'_, [u8]>> {
     targets
 }
 
+/// Names the linker defines.
+fn is_synthetic(name: &[u8]) -> bool {
+    matches!(
+        name,
+        b"__ImageBase"
+            | b"___ImageBase"
+            | b"__image_base__"
+            | b"__CTOR_LIST__"
+            | b"___CTOR_LIST__"
+            | b"__DTOR_LIST__"
+            | b"___DTOR_LIST__"
+            | b"__RUNTIME_PSEUDO_RELOC_LIST__"
+            | b"___RUNTIME_PSEUDO_RELOC_LIST__"
+            | b"__RUNTIME_PSEUDO_RELOC_LIST_END__"
+            | b"___RUNTIME_PSEUDO_RELOC_LIST_END__"
+            | b"__guard_flags"
+            | b"__guard_fids_table"
+            | b"__guard_fids_count"
+            | b"__guard_iat_table"
+            | b"__guard_iat_count"
+            | b"__guard_longjmp_table"
+            | b"__guard_longjmp_count"
+            | b"__guard_eh_cont_table"
+            | b"__guard_eh_cont_count"
+            | b"__enclave_config"
+    )
+}
+
 /// Each undefined `__imp_X` an `/INCLUDE` or an input's symbol table names,
 /// that no import, alias or definition supplies while the link defines X
 /// (or X is an alias). lld-link makes such a pointer for every one, before
-/// it collects unreferenced sections.
+/// it collects unreferenced sections. An `/ALTERNATENAME` of `__imp_X` to a
+/// name nothing defines supplies nothing.
 fn local_imports<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
@@ -54,8 +83,17 @@ fn local_imports<'a>(
     let slots = import_addresses(prepared).slots;
     let imported: FxHashSet<&[u8]> =
         (imports.iter().map(|import| import.name.as_slice())).chain(slots.keys().map(|s| s.as_slice())).collect();
+    let (weak, alternate) = (&prepared.coff_weak_by_source, &prepared.alternate_by_source);
+    // The names an `/ALTERNATENAME` of `name` leads to.
+    let fallbacks = |name: &[u8]| {
+        std::iter::successors(alternate.get(name).copied(), |name| alternate.get(*name).copied()).take(alternate.len())
+    };
+    // An alias to another import, a weak external or the linker's own name.
     let aliased = |name: &[u8]| {
-        prepared.coff_weak_by_source.contains_key(name) || prepared.alternate_by_source.contains_key(name)
+        weak.contains_key(name)
+            || fallbacks(name).any(|name| {
+                weak.contains_key(name) || imported.contains(name) || name.starts_with(b"__imp_") || is_synthetic(name)
+            })
     };
     let kinds = || imports.iter().map(|import| (import.name.as_slice(), import.import_type));
     let kinds: FxHashMap<&[u8], u16> = if prepared.arm64ec { kinds().collect() } else { Default::default() };
@@ -70,7 +108,7 @@ fn local_imports<'a>(
     let externals = &prepared.externals;
     let undefined = externals.undefined(par);
     let name = |&(_, object, symbol): &(u32, usize, usize)| {
-        Some(objects[object].symbol_name(&objects[object].symbols[symbol])).filter(|&name| local(name))
+        Some(objects[object].symbol_name(&objects[object].symbols.at(symbol))).filter(|&name| local(name))
     };
     let undefined: Vec<&[u8]> = par.iter(&undefined).filter_map(name).collect();
     let mut seen = FxHashSet::default();
@@ -85,15 +123,17 @@ fn local_imports<'a>(
     let targets: Vec<_> = candidates.iter().map(|&name| targets(name, prepared.arm64ec)).collect();
     let wanted: FxHashMap<u32, &[u8]> = (candidates.iter().copied())
         .chain(targets.iter().flatten().map(|target| target.as_ref()))
+        .chain(candidates.iter().flat_map(|name| fallbacks(name)))
         .filter_map(|name| Some((externals.id(name)?, name)))
         .collect();
     // An absolute or COMMON symbol is a definition. So is `__imp_X` that GC
     // later collects, as lld-link resolves it before /OPT:REF (rustc defines
     // its own `__imp_` pointers in NODUPLICATES COMDATs). X itself must
     // survive: the pointer needs it.
+    let fallback: FxHashSet<&[u8]> = candidates.iter().flat_map(|name| fallbacks(name)).collect();
+    let pointer = |name: &&[u8]| name.starts_with(b"__imp_") || fallback.contains(name);
     let elsewhere = externals.objects.iter().flat_map(|object| {
-        let pointers =
-            object.collected.iter().filter(|(_, id)| wanted.get(id).is_some_and(|n| n.starts_with(b"__imp_")));
+        let pointers = object.collected.iter().filter(|(_, id)| wanted.get(id).is_some_and(&pointer));
         object.others.iter().chain(pointers)
     });
     let defined: FxHashSet<&[u8]> = (elsewhere.filter_map(|(_, id)| wanted.get(id)))
@@ -117,31 +157,9 @@ fn local_imports<'a>(
         let alias = (prepared.coff_weak_by_source.contains_key(target)
             || (prepared.alternate_by_source.contains_key(target) && referenced.contains(target)))
             && !leads_to(prepared, target, name);
-        let synthetic = matches!(
-            target,
-            b"__ImageBase"
-                | b"___ImageBase"
-                | b"__image_base__"
-                | b"__CTOR_LIST__"
-                | b"___CTOR_LIST__"
-                | b"__DTOR_LIST__"
-                | b"___DTOR_LIST__"
-                | b"__RUNTIME_PSEUDO_RELOC_LIST__"
-                | b"___RUNTIME_PSEUDO_RELOC_LIST__"
-                | b"__RUNTIME_PSEUDO_RELOC_LIST_END__"
-                | b"___RUNTIME_PSEUDO_RELOC_LIST_END__"
-                | b"__guard_flags"
-                | b"__guard_fids_table"
-                | b"__guard_fids_count"
-                | b"__guard_iat_table"
-                | b"__guard_iat_count"
-                | b"__guard_longjmp_table"
-                | b"__guard_longjmp_count"
-                | b"__guard_eh_cont_table"
-                | b"__guard_eh_cont_count"
-                | b"__enclave_config"
-        );
-        !defined.contains(name) && (all.iter().any(|target| defined.contains(target.as_ref())) || alias || synthetic)
+        !defined.contains(name)
+            && (all.iter().any(|target| defined.contains(target.as_ref())) || alias || is_synthetic(target))
+            && !fallbacks(name).any(|name| defined.contains(name))
     });
     candidates
 }
@@ -207,7 +225,7 @@ impl<'a> LocalImports<'a> {
             let (target, definer) = match source {
                 Some((object, symbol)) => {
                     let object = &objects[object];
-                    let symbol = &object.symbols[symbol];
+                    let symbol = &object.symbols.at(symbol);
                     (object.symbol_name(symbol), object.name.as_str())
                 }
                 None => (
@@ -228,8 +246,8 @@ impl<'a> LocalImports<'a> {
         }
         for object in objects {
             let mut warned = FxHashSet::default();
-            for symbol in &object.symbols {
-                let name = object.symbol_name(symbol);
+            for symbol in object.symbols.iter() {
+                let name = object.symbol_name(&symbol);
                 if symbol.section_number == 0
                     && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                     && names.contains(name)
@@ -306,9 +324,9 @@ impl<'a> LocalImports<'a> {
 fn common_definers<'a>(objects: &'a [CoffObject<'_>]) -> FxHashMap<&'a [u8], (u32, usize)> {
     let mut best = FxHashMap::default();
     for (oi, object) in objects.iter().enumerate() {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0 && symbol.value != 0 {
-                let (size, definer) = best.entry(object.symbol_name(symbol)).or_insert((symbol.value, oi));
+                let (size, definer) = best.entry(object.symbol_name(&symbol)).or_insert((symbol.value, oi));
                 if symbol.value > *size {
                     (*size, *definer) = (symbol.value, oi);
                 }

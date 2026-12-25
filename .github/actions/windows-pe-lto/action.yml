@@ -33,7 +33,7 @@ runs:
                  .workflow_run.head_repository_id == .workflow_run.repository_id) | .workflow_run.id')
         for run in $runs; do
           origin=$(gh api "$endpoint/runs/$run" --jq '[.path, .event] | join(" ")')
-          if [[ "$origin" == ".github/workflows/ci-windows.yml workflow_dispatch" ]]; then
+          if [[ "$origin" =~ ^.github/workflows/ci-windows.yml\ (schedule|workflow_dispatch)$ ]]; then
             echo "run=$run" >> "$GITHUB_OUTPUT"
             break
           fi

@@ -1,6 +1,10 @@
 name: Windows acceptance
 
 on:
+  schedule:
+    # 00:23 in Asia/Dubai, three hours after one run of the workspace tests
+    # on Linux and three before the next, which macOS shares.
+    - cron: '23 20 * * *'
   workflow_dispatch:
   # Pushing a ci-windows/* branch runs this without API access to dispatch it.
   push:
@@ -11,7 +15,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A scheduled run waits for the run before it to finish testing.
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 # Steps that run bald outside scripts/test-all.sh compare its links with
 # other linkers' and recorded expectations: the layout without slack.

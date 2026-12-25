@@ -140,7 +140,7 @@ fn keeps_imports(state: &State<'_>, objects: &[(usize, bald_coff::CoffObject<'_>
         objects.iter().flat_map(|(_, object)| {
             (object.symbols.iter())
                 .filter(|symbol| symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL)
-                .map(|symbol| (object.symbol_name(symbol), symbol.section_number != 0 || symbol.value != 0))
+                .map(|symbol| (object.symbol_name(&symbol), symbol.section_number != 0 || symbol.value != 0))
         })
     };
     let mut imported = BTreeSet::new();
@@ -184,7 +184,7 @@ fn keeps_bounds(state: &State<'_>, objects: &[(usize, bald_coff::CoffObject<'_>)
         let output = &state.outputs[out as usize];
         let used = || {
             !state.movable(key)
-                || objects.iter().any(|(_, object)| object.symbols.iter().any(|s| object.symbol_name(s) == name))
+                || objects.iter().any(|(_, object)| object.symbols.iter().any(|s| object.symbol_name(&s) == name))
         };
         if rva != output.rva + end * output.size && used() {
             return Err(format!("`{}` bounds what the patch may add to", String::from_utf8_lossy(name)));
@@ -202,7 +202,7 @@ fn keeps_build_id(state: &State<'_>, objects: &[(usize, bald_coff::CoffObject<'_
         object.symbols.iter().any(|symbol| {
             symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                 && symbol.section_number != 0
-                && object.symbol_name(symbol) == build_id
+                && object.symbol_name(&symbol) == build_id
         })
     };
     match objects.iter().find(|(_, object)| defines(object)) {
@@ -220,14 +220,14 @@ fn keeps_lto(state: &State<'_>, objects: &[(usize, bald_coff::CoffObject<'_>)]) 
         return Ok(());
     }
     for (_, object) in objects {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             let external = symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL;
             if !(external && (symbol.section_number != 0 || symbol.value != 0)
                 || symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL)
             {
                 continue;
             }
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             let key = bald_pe_incr_state::state::name_key(name);
             if state.new_names.used_by_lto(key) && state.resolve_key(key).is_none() {
                 return Err(format!(

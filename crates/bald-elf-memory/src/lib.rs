@@ -92,8 +92,7 @@ pub fn start_layout_prepopulate(
             output,
             (len, len),
             workers,
-            false,
-            strip_debug,
+            (false, strip_debug, !incremental),
             (link_workers, defer),
         )? {
             return Ok(Some(prepared));
@@ -195,8 +194,7 @@ pub fn start_layout_prepopulate(
         output,
         held,
         prepopulate_workers,
-        tmpfs,
-        strip_debug,
+        (tmpfs, strip_debug, !incremental),
         foreground,
     )?;
     if let Some(prepared) = &prepared
@@ -273,8 +271,7 @@ fn start_scheduled_preparation(
     output: &std::path::Path,
     span: (usize, usize),
     workers: usize,
-    allow_tmpfs: bool,
-    strip_debug: bool,
+    (allow_tmpfs, strip_debug, compares): (bool, bool, bool),
     (foreground, deferred): (usize, bool),
 ) -> Result<Option<LayoutPrepopulate>> {
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -288,7 +285,7 @@ fn start_scheduled_preparation(
     } else {
         LayoutPrepopulate::start
     };
-    start(transaction.staging(), output, span, workers, allow_tmpfs)
+    start(transaction.staging(), output, span, workers, allow_tmpfs, compares)
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]

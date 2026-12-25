@@ -29,7 +29,7 @@ fn rename(dir: &Path) {
     std::fs::rename(dir.join("app.tmp"), dir.join("app")).unwrap();
 }
 fn status(path: &Path) -> Option<i32> {
-    Command::new(path).status().unwrap().code()
+    bald_test_support_base::elf_core::output_of(&mut Command::new(path)).unwrap().status.code()
 }
 fn value(dir: &Path, name: &str, value: u8) {
     x86_64_asm(

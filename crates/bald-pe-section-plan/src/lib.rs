@@ -17,7 +17,7 @@ pub enum DefaultMerges {
 pub struct SectionPlan<'a> {
     pub script_outputs: Vec<Option<OutputSectionId>>,
     pub contribution_order: Vec<Contribution>,
-    pub comdats: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
+    pub comdats: Vec<Vec<Option<bald_pe_comdat::Comdat>>>,
     pub outsecs: Vec<OutSec>,
     pub out_index: FxHashMap<&'a [u8], OutputSectionId>,
     pub placements: Vec<Placements>,
@@ -29,6 +29,9 @@ pub struct SectionPlan<'a> {
     pub warnings: Vec<bald_pe_warning::Warning>,
     /// Directory merges run after all generated ranges have been reserved.
     pub deferred_merges: Vec<(&'a [u8], &'a [u8])>,
+    /// Where `/guard:cf` aligned the functions whose addresses are taken: the
+    /// names that inputs take them of but that none defines.
+    pub guard_names: Option<Vec<&'a [u8]>>,
 }
 
 impl<'a> SectionPlan<'a> {

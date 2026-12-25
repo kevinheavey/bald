@@ -32,6 +32,11 @@ impl Dead {
         for line in report.lines().filter_map(|line| line.strip_prefix("Did not reach ")) {
             let (path, section) =
                 line.strip_suffix(").").and_then(|s| s.rsplit_once(":(")).context("unexpected report")?;
+            // The checker's name for variables in COMMON storage. They are no part of a file, and have
+            // no code, relocations or unwind records that a mutation could change.
+            if path == "<common>" {
+                continue;
+            }
             let archive = path.strip_suffix(')').and_then(|s| s.rsplit_once('('));
             let bytes = fs::read(archive.map_or(path, |(archive, _)| archive)).with_context(|| path.to_owned())?;
             let Some((_, member)) = archive else {

@@ -37,7 +37,7 @@ fn native(objects: &[CoffObject<'_>], prepared: &Prepared<'_>, oi: usize, id: Sy
     if placement.dropped()
         || placement.local_only
             && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-            && prepared.comdats[oi][section].is_some_and(|role| role.replaces_name(object.symbol_name(symbol)))
+            && prepared.comdats[oi][section].is_some_and(|role| role.replaces(object, id.index()))
     {
         return None;
     }
@@ -59,7 +59,28 @@ const SYNTHETIC: [&[u8]; 4] =
 
 /// A name to look up, and its ID in the link's name table: `NO_ID` if it has
 /// none there.
-type Name<'a> = (u32, &'a [u8]);
+#[derive(Clone, Copy)]
+struct Name<'a> {
+    id: u32,
+    of: Named<'a>,
+}
+
+/// Where a name is: reading a symbol's is most of the cost of using it.
+#[derive(Clone, Copy)]
+enum Named<'a> {
+    Bytes(&'a [u8]),
+    Symbol(&'a CoffObject<'a>, u32),
+}
+
+impl<'a> Name<'a> {
+    fn bytes(self) -> &'a [u8] {
+        match self.of {
+            Named::Bytes(name) => name,
+            Named::Symbol(object, symbol) => object.symbol_name_of(symbol),
+        }
+    }
+}
+
 /// How many entries one job takes.
 const CHUNK: usize = 1024;
 const NO_ID: u32 = u32::MAX;
@@ -79,20 +100,22 @@ impl<'a, 'e> Wanted<'a, 'e> {
         Self { externals, by_id, others: FxHashMap::default() }
     }
 
-    /// `name` with its ID, `known` if the object it is from has that.
-    fn name(&self, known: Option<u32>, name: &'a [u8]) -> Name<'a> {
-        let known = known.filter(|&id| id != NO_ID);
-        (known.or_else(|| self.externals.id(name)).unwrap_or(NO_ID), name)
+    /// `name` with its ID.
+    fn name(&self, name: &'a [u8]) -> Name<'a> {
+        Name { id: self.externals.id(name).unwrap_or(NO_ID), of: Named::Bytes(name) }
     }
 
-    fn symbol(&self, object: &'a CoffObject<'_>, index: usize) -> Name<'a> {
+    fn symbol(&self, object: &'a CoffObject<'a>, index: usize) -> Name<'a> {
         let ids = self.externals.table_ids(object);
-        self.name(ids.map(|ids| ids[index]), object.symbol_name(&object.symbols[index]))
+        match ids.map(|ids| ids[index]).filter(|&id| id != NO_ID) {
+            Some(id) => Name { id, of: Named::Symbol(object, index as u32) },
+            None => self.name(object.symbol_name_of(index as u32)),
+        }
     }
 
     /// Whether `name` is wanted, if it can be.
-    fn slot(&self, (id, name): Name<'_>) -> Option<&AtomicBool> {
-        self.by_id.get(id as usize).or_else(|| self.others.get(name))
+    fn slot(&self, name: Name<'_>) -> Option<&AtomicBool> {
+        self.by_id.get(name.id as usize).or_else(|| self.others.get(name.bytes()))
     }
 
     fn wanted(&self, name: Name<'_>) -> bool {
@@ -113,7 +136,7 @@ impl<'a, 'e> Wanted<'a, 'e> {
 /// the full resolver does: its one live native definition, else an import.
 pub fn direct<'a, 'p: 'a>(
     par: &bald_par::Par,
-    objects: &'a [CoffObject<'_>],
+    objects: &'a [CoffObject<'a>],
     prepared: &Prepared<'p>,
     tables: [&'a [Target]; 5],
     imports: &ImportAddresses,
@@ -126,7 +149,7 @@ pub fn direct<'a, 'p: 'a>(
             let mut others = Vec::new();
             for entry in entries {
                 let name = match entry {
-                    Target::Named(name) => wanted.name(None, name.as_slice()),
+                    Target::Named(name) => wanted.name(name.as_slice()),
                     Target::Input(oi, id, _) if native(objects, prepared, *oi, *id).is_none() => {
                         let object = objects.get(*oi)?;
                         let symbol = object.symbols.get(id.index())?;
@@ -143,8 +166,7 @@ pub fn direct<'a, 'p: 'a>(
                         if let Ok(section) = usize::try_from(symbol.section_number - 1) {
                             let placement = prepared.placements[*oi][section];
                             let displaced = placement.local_only
-                                && prepared.comdats[*oi][section]
-                                    .is_some_and(|role| role.replaces_name(object.symbol_name(symbol)));
+                                && prepared.comdats[*oi][section].is_some_and(|role| role.replaces(object, id.index()));
                             if !placement.dropped() && !displaced {
                                 return None;
                             }
@@ -153,8 +175,8 @@ pub fn direct<'a, 'p: 'a>(
                     }
                     Target::Input(..) | Target::Delay(..) => continue,
                 };
-                if name.0 == NO_ID {
-                    others.push(name.1);
+                if name.id == NO_ID {
+                    others.push(name.bytes());
                 } else {
                     wanted.want(name);
                 }
@@ -168,14 +190,15 @@ pub fn direct<'a, 'p: 'a>(
         .map(|(&name, &fallback)| (name, fallback))
         .collect();
     let aliases: Vec<(Name<'a>, Name<'a>)> =
-        par.iter(&aliases).map(|&(name, fallback)| (wanted.name(None, name), wanted.name(None, fallback))).collect();
+        par.iter(&aliases).map(|&(name, fallback)| (wanted.name(name), wanted.name(fallback))).collect();
     // Every name without an ID gets its place now, wanted or not.
     for others in others {
         wanted.others.extend(others?.into_iter().map(|name| (name, AtomicBool::new(true))));
     }
-    for &(id, name) in aliases.iter().flat_map(|(name, fallback)| [name, fallback]) {
-        if id == NO_ID {
-            wanted.others.entry(name).or_insert(AtomicBool::new(false));
+    let unknown = par.iter(&aliases).filter(|(name, fallback)| name.id == NO_ID || fallback.id == NO_ID);
+    for &(name, fallback) in unknown.collect::<Vec<_>>() {
+        for name in [name, fallback].iter().filter(|name| name.id == NO_ID) {
+            wanted.others.entry(name.bytes()).or_insert(AtomicBool::new(false));
         }
     }
     let wanted = wanted;
@@ -197,33 +220,38 @@ pub fn direct<'a, 'p: 'a>(
     // Names the resolver may define without a native definition: aliases,
     // commons, its lists and section symbols. Any other name with no
     // native definition, import or fallback is undefined: no CFG target.
-    let aliases: FxHashSet<&[u8]> =
-        prepared.weak_aliases.iter().chain(&prepared.directive_aliases).map(|&(name, _)| name).collect();
+    let known: bald_par::Once<FxHashSet<&[u8]>> = bald_par::Once::new();
+    let aliases = || {
+        known.get_or_init(|| {
+            prepared.weak_aliases.iter().chain(&prepared.directive_aliases).map(|&(name, _)| name).collect()
+        })
+    };
     let undefined = |name: &[u8]| {
         !SYNTHETIC.contains(&name)
             && !name.strip_prefix(b"_").is_some_and(|name| SYNTHETIC.contains(&name))
             && !name.starts_with(b".")
             && !prepared.common_place.contains_key(name)
-            && !aliases.contains(name)
             && !local_weak.contains(name)
+            && !aliases().contains(name)
     };
     // The full resolver's `named`: a definition; else a weak name's
     // fallback, an import, then an /ALTERNATENAME target. A name that
     // resolves to none of them keeps the full resolver.
     let steps = prepared.coff_weak_by_source.len() + prepared.alternate_by_source.len();
     let by_name = |start: Name<'a>, kind: usize, typed: bool| -> Option<Option<u64>> {
-        let (mut id, mut name) = start;
+        let mut next = start;
         for _ in 0..=steps {
-            if let Some((oi, symbol)) = externals.first(id)
+            if let Some((oi, symbol)) = externals.first(next.id)
                 && let Some(target) = native(objects, prepared, oi, SymbolId::from_u32(symbol as u32))
             {
                 return Some((kind != 0 || target.executable && (!typed || target.function)).then_some(target.rva));
             }
+            let name = next.bytes();
             if local_weak.contains(name) {
                 return None;
             }
             if let Some(&fallback) = prepared.coff_weak_by_source.get(name) {
-                (id, name) = wanted.name(None, fallback);
+                next = wanted.name(fallback);
                 continue;
             }
             let imported = if kind == 1 {
@@ -235,7 +263,7 @@ pub fn direct<'a, 'p: 'a>(
                 return Some(Some(rva));
             }
             match prepared.alternate_by_source.get(name) {
-                Some(&next) => (id, name) = wanted.name(None, next),
+                Some(&alternate) => next = wanted.name(alternate),
                 None => return undefined(name).then_some(None),
             }
         }
@@ -254,12 +282,12 @@ pub fn direct<'a, 'p: 'a>(
                     }
                     None => {
                         let object = &objects[*oi];
-                        let (id, name) = wanted.symbol(object, id.index());
-                        by_name((id, name), kind, kind == 0 && !*explicit)
-                            .map(|rva| rva.map(|rva| imports.seen_by(object, name, rva)))
+                        let name = wanted.symbol(object, id.index());
+                        by_name(name, kind, kind == 0 && !*explicit)
+                            .map(|rva| rva.map(|rva| imports.seen_by(object, || name.bytes(), rva)))
                     }
                 },
-                Target::Named(name) => by_name(wanted.name(None, name), kind, kind == 0),
+                Target::Named(name) => by_name(wanted.name(name), kind, kind == 0),
                 Target::Delay(_, offset) => Some(
                     prepared
                         .delay_layout

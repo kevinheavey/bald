@@ -88,6 +88,14 @@ impl PeRoute {
         Self { full_workers: self.full_workers.max(capacity - capacity / 8), ..self }
     }
 
+    /// The route of such a link whose inputs come to that much: they are also
+    /// loaded and selected by three quarters of the CPUs, and mapped, not read,
+    /// however wide the pool. Chromium takes 1.58 s then, not 1.62; with a PDB,
+    /// whose types merge meanwhile, it and smaller links take longer.
+    pub fn loading_on_most_cores(self, capacity: usize) -> Self {
+        Self { bootstrap_workers: self.bootstrap_workers.max(capacity - capacity / 4), ..self }
+    }
+
     /// Conservative Linux cold-link admission; larger or unknown inputs keep
     /// the established pool. Expansion can still restore the full width.
     pub fn small_for_capacity(inputs: usize, bytes: Option<u64>, capacity: usize) -> Option<Self> {
@@ -589,6 +597,10 @@ mod tests {
         assert_eq!(route.finish_workers(8 << 30), 16);
         // Never fewer than without them.
         assert_eq!(route.finishing_on_every_core(12).finish_workers(8 << 30), 16);
+        // Three quarters load, and never fewer than before.
+        assert_eq!(wide.loading_on_most_cores(32).bootstrap_workers, 24);
+        assert_eq!(wide.loading_on_most_cores(32).finish_workers(u64::MAX), wide.finish_workers(u64::MAX));
+        assert_eq!(wide.loading_on_most_cores(4).bootstrap_workers, wide.bootstrap_workers);
     }
 
     #[test]

@@ -21,6 +21,7 @@ bald-input-cache-manifest.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-name.workspace = true
 bald-parallel-reads.workspace = true
+memchr.workspace = true
 memmap2.workspace = true
 rayon.workspace = true
 

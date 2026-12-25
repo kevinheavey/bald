@@ -156,13 +156,14 @@ pub fn detail(
     }
     let section_ordered: Vec<Option<_>> = keys.iter().map(|key| rows.get(key.as_slice()).copied()).collect();
     use rayon::prelude::*;
-    let claims: Vec<_> = par
-        .iter(&object.symbols[..])
+    let claims: Vec<_> = object
+        .symbols
+        .par_iter(par)
         .filter_map(|symbol| {
             if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
                 return None;
             }
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             let Some(Resolved::Defined { rva, out }) = state.resolve(name) else {
                 return None;
             };
@@ -311,12 +312,12 @@ pub fn detail(
     // In an ordered group (`.tls$`, `.rdata$r`), its row records that.
     let misplaced = par.iter(&roles).enumerate().find_map_first(|(si, role)| match role {
         Some(Comdat::Leader { key, .. })
-            if let Some(Resolved::Defined { rva, .. }) = state.resolve(key)
+            if let Some(Resolved::Defined { rva, .. }) = state.resolve(key.name(object))
                 && run_of(rva).is_some()
                 && starts.get(&si).copied().flatten().is_none()
                 && section_ordered[si].is_none() =>
         {
-            Some(key)
+            Some(key.name(object))
         }
         _ => None,
     });
@@ -327,8 +328,8 @@ pub fn detail(
             String::from_utf8_lossy(key)
         ));
     }
-    // Slots reach to the next section start or pinned definition of
-    // another section, or the end of the run.
+    // Slots reach to the next section start, ordered entry or pinned
+    // definition of another section, or the end of the run.
     let anchored: Vec<(usize, u64)> = starts
         .iter()
         .filter_map(|(&si, &start)| Some((si, start?)))
@@ -345,6 +346,11 @@ pub fn detail(
     let mut bounds: Vec<(u64, usize)> = anchored.iter().map(|&(si, start)| (start, si)).collect();
     bounds.extend(pinned.iter().map(|&(si, rva, _)| (rva, si)));
     bounds.extend(given_up.iter().map(|&(_, rva)| (rva, usize::MAX)));
+    // An ordered table's entry has its own slot, though no name may say so.
+    bounds.extend((ordered.iter().filter(|row| row.len != 0)).map(|row| {
+        let base = state.outputs[row.output as usize].rva;
+        (base + row.offset, usize::MAX)
+    }));
     bounds.sort_unstable();
     let next_bound = |after: u64, own: usize, run_end: u64| {
         let at = bounds.partition_point(|b| b.0 <= after);

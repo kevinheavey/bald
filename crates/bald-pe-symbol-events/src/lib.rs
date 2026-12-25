@@ -38,7 +38,7 @@ fn fresh<'a, const WIDE: bool, const ALIASES: bool>(
     // Only an external symbol or a declared section makes an event.
     let (some, all) = if index.undefined_locals { (&[][..], object.symbols.len()) } else { (&index.externals[..], 0) };
     for symbol_index in some.iter().map(|external| external.index as usize).chain(0..all) {
-        let symbol = &object.symbols[symbol_index];
+        let symbol = &object.symbols.at(symbol_index);
         if symbol.section_number <= 0 {
             if ALIASES
                 && symbol.section_number == 0
@@ -82,7 +82,7 @@ fn fresh<'a, const WIDE: bool, const ALIASES: bool>(
             if placement.collected()
                 && !(placement.local_only
                     && prepared.comdats[object_index][section_index]
-                        .is_some_and(|role| role.replaces_name(object.symbol_name(symbol))))
+                        .is_some_and(|role| role.replaces(object, symbol_index)))
                 && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             {
                 others.push((inputs.len(), Definition::Collected(object.symbol_name(symbol))));
@@ -91,8 +91,7 @@ fn fresh<'a, const WIDE: bool, const ALIASES: bool>(
         }
         if placement.local_only
             && symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-            && prepared.comdats[object_index][section_index]
-                .is_some_and(|role| role.replaces_name(object.symbol_name(symbol)))
+            && prepared.comdats[object_index][section_index].is_some_and(|role| role.replaces(object, symbol_index))
         {
             unnamed.push(symbol_index);
             continue;

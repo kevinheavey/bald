@@ -1,8 +1,9 @@
 use anyhow::{Context, Result};
 use bald_error::implementation::integer_context as int_context;
+use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_write_inputs::{SymtabInputs, View};
 use bald_par::Par;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 
 use bald_macho_commands::out_sec_number;
 use bald_macho_ids::{DylibOrdinal, ObjectId, OutputSectionId, OutputSymbolId};
@@ -19,7 +20,7 @@ use bald_macho_symtab_events::{Event, Name, symbol};
 pub struct BuiltSymtab {
     pub nlists: Vec<Nlist64>,
     pub strtab: Vec<u8>,
-    pub import_index: FxHashMap<NameId, OutputSymbolId>,
+    pub import_index: NameMap<OutputSymbolId>,
     pub nlocal: u32,
     pub ndef: u32,
 }
@@ -248,12 +249,12 @@ impl SymtabBuilder {
     fn write_imports(
         &mut self,
         imports: &[NameId],
-        import_ordinals: &FxHashMap<NameId, DylibOrdinal>,
-        weak_imports: &FxHashSet<NameId>,
-        weak_def_imports: &FxHashSet<NameId>,
+        import_ordinals: &NameMap<DylibOrdinal>,
+        weak_imports: &NameSet,
+        weak_def_imports: &NameSet,
         names: &NameTable,
-    ) -> Result<FxHashMap<NameId, OutputSymbolId>> {
-        let mut import_index = FxHashMap::default();
+    ) -> Result<NameMap<OutputSymbolId>> {
+        let mut import_index = NameMap::default();
         for &name in imports {
             let bytes = &names[name];
             let n_strx = bald_macho_strtab::append(&mut self.strtab, bytes)?;
@@ -359,10 +360,10 @@ mod tests {
             .into_iter()
             .map(|name| names.intern_unchecked(name))
             .collect();
-        let ordinals: FxHashMap<NameId, DylibOrdinal> =
+        let ordinals: NameMap<DylibOrdinal> =
             ids.iter().zip([1, 0xfd, 0xfe, 0xff, 0x100]).map(|(&id, raw)| (id, DylibOrdinal::from_raw(raw))).collect();
         let mut builder = SymtabBuilder { nlists: Vec::new(), strtab: vec![0] };
-        builder.write_imports(&ids, &ordinals, &FxHashSet::default(), &FxHashSet::default(), &names).unwrap();
+        builder.write_imports(&ids, &ordinals, &NameSet::default(), &NameSet::default(), &names).unwrap();
         let descs: Vec<u16> = builder.nlists.iter().map(|n| n.n_desc).collect();
         assert_eq!(descs, [0x0100, 0xfd00, 0xfe00, 0xfe00, 0xfe00]);
     }

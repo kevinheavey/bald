@@ -49,9 +49,9 @@ fn an_original_ir_definition_between_native_weak_defaults_prevents_a_false_dupli
     assert!(selection.select(&[&first, &second], &bindings(3), &[0, 4]).is_empty());
     assert!(selection.duplicates.is_empty());
     selection.apply(&mut first);
-    assert_eq!(first.symbols[2].storage_class, IMAGE_SYM_CLASS_EXTERNAL);
-    assert_eq!(first.symbols[2].section_number, 0);
-    assert_eq!(first.symbols[4].storage_class, IMAGE_SYM_CLASS_STATIC);
+    assert_eq!(first.symbols.at(2).storage_class, IMAGE_SYM_CLASS_EXTERNAL);
+    assert_eq!(first.symbols.at(2).section_number, 0);
+    assert_eq!(first.symbols.at(4).storage_class, IMAGE_SYM_CLASS_STATIC);
     assert_eq!(first.selected_comdats, [Some(false)], "the losing fallback body is discarded with its alias");
 }
 
@@ -64,8 +64,14 @@ fn a_losing_alias_leaves_a_public_target() {
     let mut selection = Selection::default();
     selection.select(&[&object], &bindings(3), &[0]);
     selection.apply(&mut object);
-    assert_eq!((object.symbols[2].storage_class, object.symbols[2].section_number), (IMAGE_SYM_CLASS_EXTERNAL, 0));
-    assert_eq!((object.symbols[4].storage_class, object.symbols[4].section_number), (IMAGE_SYM_CLASS_EXTERNAL, 1));
+    assert_eq!(
+        (object.symbols.at(2).storage_class, object.symbols.at(2).section_number),
+        (IMAGE_SYM_CLASS_EXTERNAL, 0)
+    );
+    assert_eq!(
+        (object.symbols.at(4).storage_class, object.symbols.at(4).section_number),
+        (IMAGE_SYM_CLASS_EXTERNAL, 1)
+    );
     assert!(object.selected_comdats.iter().all(|selected| *selected != Some(false)));
 }
 
@@ -80,7 +86,7 @@ fn a_native_alias_stays_where_every_bitcode_copy_is_dropped() {
         selection.select(&[&object], &bindings(3), &[0]);
         selection.restore(&[&object], left.iter().map(|&kept| (b"hook".as_slice(), kept)));
         selection.apply(&mut object);
-        assert_eq!(object.symbols[2].storage_class, class, "{left:?}");
+        assert_eq!(object.symbols.at(2).storage_class, class, "{left:?}");
     }
 }
 
@@ -134,9 +140,9 @@ fn real_ir_weak_definition_replaces_native_tentative_storage() {
         let mut selection = Selection::default();
         selection.select(&[&object], &bindings(1), &[position]);
         selection.apply(&mut object);
-        assert_eq!(object.symbols[0].common_size(), None);
-        assert_eq!((object.symbols[0].section_number, object.symbols[0].value), (0, 0));
-        assert_eq!(object.symbol_name(&object.symbols[0]), b"hook");
+        assert_eq!(object.symbols.at(0).common_size(), None);
+        assert_eq!((object.symbols.at(0).section_number, object.symbols.at(0).value), (0, 0));
+        assert_eq!(object.symbol_name(&object.symbols.at(0)), b"hook");
     }
     let mut object = CoffObject::parse("common.obj", &bytes).unwrap();
     let mut selection = Selection::default();
@@ -145,5 +151,5 @@ fn real_ir_weak_definition_replaces_native_tentative_storage() {
     absent.weak_winners.clear();
     selection.select(&[&object], &absent, &[0]);
     selection.apply(&mut object);
-    assert_eq!(object.symbols[0].common_size(), Some(4));
+    assert_eq!(object.symbols.at(0).common_size(), Some(4));
 }

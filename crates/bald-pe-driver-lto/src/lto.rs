@@ -90,6 +90,10 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
     pub fn directive_view(&self, data: &[u8]) -> Option<&'link [u8]> {
         self.summaries.get(&(data.as_ptr() as usize)).map(|key| self.inputs[key].empty)
     }
+    /// Whether [`Self::directive_view`] has any.
+    pub fn has_summaries(&self) -> bool {
+        !self.summaries.is_empty()
+    }
     /// The names an input defined before its code generation, which may have
     /// used them up.
     pub fn defined_names(&self, data: &[u8]) -> Result<Box<[&'link [u8]]>> {
@@ -97,9 +101,15 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         let object =
             coff::CoffObject::parse("", self.inputs[key].summary).map_err(bald_error_core::Error::into_anyhow)?;
         let ids = (0..object.symbols.len())
-            .filter(|&at| object.symbols[at].section_number != 0 || object.symbols[at].value != 0)
+            .filter(|&at| object.symbols.at(at).section_number != 0 || object.symbols.at(at).value != 0)
             .map(bald_coff_types::SymbolId::from_usize_unchecked);
         Ok(ids.map(|id| object.symbol_name_at(id)).collect())
+    }
+    /// `bald_pe_lto_policy::definition` in the bitcode with summary `data`.
+    pub fn bitcode_definition(&self, data: &[u8], name: &[u8]) -> Option<(bool, bool)> {
+        let bitcode = &self.inputs[self.summaries.get(&(data.as_ptr() as usize))?].bitcode;
+        let metadata = bitcode.metadata(self.session.as_ref()?).ok().or_else(|| bitcode.minimized_metadata())?;
+        bald_pe_lto_policy::definition(&metadata.symbols, name)
     }
     /// NOREF retains original undefineds that resolved to selected imports,
     /// even when codegen eliminated their last caller.
@@ -120,7 +130,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             .symbols
             .iter()
             .filter(|symbol| symbol.section_number == 0 && symbol.value == 0)
-            .map(|symbol| object.symbol_name(symbol))
+            .map(|symbol| object.symbol_name(&symbol))
             .filter(|&name| {
                 let mut current = name;
                 for _ in 0..=aliases.len() {
@@ -575,14 +585,9 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         if roots.filter.lld && !unresolved.allowed {
             let mut weak_undefined = rustc_hash::FxHashSet::default();
             for key in &self.selected {
-                weak_undefined.extend(
-                    self.inputs[key]
-                        .bitcode
-                        .metadata(self.session.as_ref().unwrap())?
-                        .symbols
-                        .iter()
-                        .filter_map(|(name, flags)| (flags & 0x700 == 0x500).then_some(name.as_slice())),
-                );
+                let symbols = &self.inputs[key].bitcode.metadata(self.session.as_ref().unwrap())?.symbols;
+                let weak = symbols.iter().filter(|(_, flags)| flags & 0x700 == 0x500);
+                weak_undefined.extend(weak.map(|(name, _)| name.as_slice()));
             }
             undefined = bald_pe_lto_policy::undefined_with_weak(
                 &objects.iter().map(Arc::as_ref).collect::<Vec<_>>(),
@@ -602,16 +607,16 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                 object.symbols.iter().filter_map(move |symbol| {
                     (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                         && (symbol.section_number != 0 || symbol.value != 0))
-                        .then_some(object.symbol_name(symbol))
+                        .then_some(object.symbol_name(&symbol))
                 })
             })
             .collect();
         self.optional.activate(roots.optional, &ir_definitions, &mut self.visible)?;
         for object in objects {
-            for symbol in &object.symbols {
+            for symbol in object.symbols.iter() {
                 if symbol.section_number == 0
                     && symbol.value == 0
-                    && let import = object.symbol_name(symbol)
+                    && let import = object.symbol_name(&symbol)
                     && let Some(name) = import.strip_prefix(b"__imp_")
                 {
                     if ir_definitions.contains(import) {
@@ -634,11 +639,11 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                 continue;
             }
             let generated = self.generated_data.contains(&address);
-            for symbol in &object.symbols {
+            for symbol in object.symbols.iter() {
                 if matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL)
                     && (!generated || symbol.section_number == 0)
                 {
-                    self.visible.insert(std::str::from_utf8(object.symbol_name(symbol))?.to_owned());
+                    self.visible.insert(std::str::from_utf8(object.symbol_name(&symbol))?.to_owned());
                 }
             }
         }
@@ -745,12 +750,12 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
                 if self.summaries.contains_key(&address) || self.generated_data.contains(&address) {
                     continue;
                 }
-                for symbol in &object.symbols {
+                for symbol in object.symbols.iter() {
                     if (symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                         && (symbol.section_number != 0 || symbol.value != 0))
                         || symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
                     {
-                        let name = object.symbol_name(symbol);
+                        let name = object.symbol_name(&symbol);
                         if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
                             native_weak.push(name);
                         }

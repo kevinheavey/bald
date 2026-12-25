@@ -5,6 +5,7 @@ pub mod content;
 pub mod moved;
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SCN_CNT_UNINITIALIZED_DATA, align_of_characteristics};
+use bald_pe_comdat::Comdat;
 use bald_pe_incr_model::{SectionState, keys::section_keys};
 use bald_pe_incr_ordered_state::{
     ActiveGroups, CALLBACKS, MovableOwners, OrderedGroup, Owner, PendingRow, Row, TLS, TableExtent, group, namespace,
@@ -38,18 +39,15 @@ fn geometry(oi: usize, object: &CoffObject<'_>, keys: &[Vec<u8>], registries: &[
 /// Whether section `si` of object `oi` is a COMDAT copy the image takes from
 /// another object: its leader, through any associations, is a name another
 /// object defines.
-fn provided_elsewhere(state: &State, oi: usize, roles: &[Option<bald_pe_comdat::Comdat<'_>>], mut si: usize) -> bool {
+fn elsewhere(state: &State, (oi, object): (usize, &CoffObject<'_>), roles: &[Option<Comdat>], mut si: usize) -> bool {
     for _ in 0..roles.len() {
         match roles.get(si).copied().flatten() {
-            Some(bald_pe_comdat::Comdat::Leader { key, .. }) => {
-                let key = bald_pe_incr_state::state::name_key(key);
+            Some(Comdat::Leader { key, .. }) => {
+                let key = bald_pe_incr_state::state::name_key(key.name(object));
                 return matches!(state.resolve_key(key), Some(bald_pe_incr_model::Resolved::Defined { .. }))
                     && state.names.search(key).is_ok_and(|at| state.names.owner(at).is_some_and(|o| o as usize != oi));
             }
-            Some(
-                bald_pe_comdat::Comdat::Associative { parent }
-                | bald_pe_comdat::Comdat::LocalOnlyAssociative { parent },
-            ) => si = parent.index(),
+            Some(Comdat::Associative { parent } | Comdat::LocalOnlyAssociative { parent }) => si = parent.index(),
             _ => return false,
         }
     }
@@ -88,7 +86,7 @@ pub fn affected(
         if old.is_none()
             && (0..object.sections.len())
                 .filter(|&si| tracked_group(object.section_name_at(si), &state.groups).is_some())
-                .all(|si| provided_elsewhere(state, *oi, &roles, si))
+                .all(|si| elsewhere(state, (*oi, object), &roles, si))
         {
             continue;
         }
@@ -260,14 +258,14 @@ pub fn project(
                 rows[id.index()][at].definitions.push((bald_pe_incr_ordered_state::private_use_key(*oi as u32), 0));
             }
         }
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                 && symbol.section_number > 0
                 && let Some((id, at)) = targets[symbol.section_number as usize - 1]
             {
                 rows[id.index()][at]
                     .definitions
-                    .push((bald_pe_incr_ordered_state::symbol_key(object.symbol_name(symbol)), symbol.value));
+                    .push((bald_pe_incr_ordered_state::symbol_key(object.symbol_name(&symbol)), symbol.value));
             }
         }
     }
@@ -435,7 +433,7 @@ pub fn project(
                 if end > capacity || out.file_off != u64::from(header.raw_offset) {
                     return Err(Decline::new(Kind::Capacity, "ordered TLS exceeds its mapped output capacity"));
                 }
-                let virtual_size = if pure && out.reserve.1 == 0 { end } else { out.size.max(end) };
+                let virtual_size = headers.resized_in_place(out.size, end, pure && out.reserve.1 == 0);
                 if virtual_size != out.size {
                     if virtual_size == 0 {
                         // Windows loads no image with an empty section.

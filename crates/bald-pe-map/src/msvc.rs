@@ -77,7 +77,7 @@ pub(crate) fn write(
             let local = at;
             at += 1 + usize::from(symbol.aux_count);
             let class = symbol.storage_class;
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             if matches!(class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) {
                 if seen.contains(name) {
                     continue;

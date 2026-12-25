@@ -130,7 +130,7 @@ mod linux {
             budget.fetch_add(1, Ordering::Relaxed);
             return None;
         }
-        let Some(mapping) = bald_arena_core::Mapping::anonymous(total, 0) else {
+        let Some(mut mapping) = bald_arena_core::Mapping::anonymous(total, 0) else {
             budget.fetch_add(1, Ordering::Relaxed);
             return None;
         };
@@ -148,7 +148,7 @@ mod linux {
             )
         };
         if mapped == libc::MAP_FAILED {
-            drop(mapping);
+            mapping.disown_from(prefix);
             budget.fetch_add(1, Ordering::Relaxed);
             return None;
         }

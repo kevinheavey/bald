@@ -10,6 +10,7 @@ use bald_macho_incr_live::{atom_keys, atom_symbols, live_atoms};
 use bald_macho_incr_refs::{implicit_addresses, recorded::Recorded, recorded::recorded};
 use bald_macho_incr_state::{AtomState, GlobalState, StateView};
 use bald_macho_input::MachoObject;
+use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{NameId, NameTable, ObjectNames, ObjectNamesBuilder};
 use bald_symbol_pattern::bytes::BytePattern;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -47,23 +48,23 @@ pub struct Mini {
     /// Each name's recorded global, by [`NameId`].
     pub recorded: Vec<Option<u32>>,
     pub object_names: ObjectNames,
-    pub globals: FxHashMap<NameId, Def>,
+    pub globals: NameMap<Def>,
     pub imports: Imports,
-    pub import_ordinal: FxHashMap<NameId, DylibOrdinal>,
-    pub weak_imports: FxHashSet<NameId>,
+    pub import_ordinal: NameMap<DylibOrdinal>,
+    pub weak_imports: NameSet,
     /// Source declarations, before dead stripping; true means all are weak.
-    pub declared_imports: FxHashMap<NameId, bool>,
+    pub declared_imports: NameMap<bool>,
     /// Recorded imports that a full `-dead_strip` link would not bind.
     pub lost_imports: Vec<usize>,
     /// The atoms kept that such a link would strip, by object and index.
     pub unreached: FxHashSet<(usize, usize)>,
     /// The weak names a changed object's copy defines, and those of them the full link made local.
-    pub weak_defs: FxHashSet<NameId>,
-    pub hidden_weak: FxHashSet<NameId>,
+    pub weak_defs: NameSet,
+    pub hidden_weak: NameSet,
     /// Functions other objects reach at an address their code left.
     pub thunks: Vec<Thunk>,
     /// Names whose new references need their code, not an entry thunk.
-    pub interior: FxHashSet<NameId>,
+    pub interior: NameSet,
     pub placements: MachoPlacements,
     pub out_secs: Vec<OutSec>,
     pub alignments_changed: bool,
@@ -235,8 +236,8 @@ pub fn prepare(
     let global_of = |name: NameId| global_index(name).map(|index| state.global_at(index));
     // What the changed objects define, which must not take a name from an
     // object that did not change, nor give one up that such an object uses.
-    let mut globals: FxHashMap<NameId, Def> = FxHashMap::default();
-    let mut weak_copies: FxHashMap<NameId, Vec<(usize, usize)>> = FxHashMap::default();
+    let mut globals: NameMap<Def> = NameMap::default();
+    let mut weak_copies: NameMap<Vec<(usize, usize)>> = NameMap::default();
     for (object_index, object) in objects.iter().enumerate() {
         for (symbol_index, symbol) in object.symbols.iter().enumerate() {
             if symbol.is_stab()
@@ -316,7 +317,7 @@ pub fn prepare(
     let defined: FxHashSet<usize> = globals.keys().filter_map(|&name| global_index(name)).collect();
     // The slots of the names here: few of the changed objects' many names
     // have one.
-    let local_got: FxHashMap<NameId, u64> =
+    let local_got: NameMap<u64> =
         state.local_got().filter_map(|(name, slot)| Some((names.find(name.as_bytes())?, slot))).collect();
     // Retained consumers embed both the value and whether dyld slides it.
     // Even equal numeric values need different fixups when binding kind changes.
@@ -347,9 +348,8 @@ pub fn prepare(
     let mut stripped = Vec::new();
     let mut missing = Vec::new();
     let mut imports = Imports::default();
-    let mut import_ordinal = FxHashMap::default();
-    let mut weak_imports = FxHashSet::default();
-    let mut declared_imports = FxHashMap::<_, bool>::default();
+    let (mut import_ordinal, mut weak_imports) = (NameMap::default(), NameSet::default());
+    let mut declared_imports = NameMap::<bool>::default();
     for (object_index, object) in objects.iter().enumerate() {
         for (symbol_index, symbol) in object.symbols.iter().enumerate() {
             if symbol.is_stab() || !symbol.is_ext() || symbol.is_defined_sect() {
@@ -835,7 +835,7 @@ pub fn prepare(
     let interior = bald_macho_incr_refs::displaced(&objects, &object_names, |oi, si| {
         placements.get(AtomId::from_indices_unchecked(oi, si)).is_some()
     });
-    for &name in &interior {
+    for name in &interior {
         if let Some(global) = global_of(name)
             && global.flags & GlobalState::THUNK != 0
             && !matches!(globals.get(&name), Some(Def::Section { .. }))
@@ -948,7 +948,7 @@ pub fn prepare(
         return fail("a moved function has another name, which must keep its own address");
     }
     if !entries.is_empty() {
-        let thunked: FxHashSet<NameId> = thunks.iter().map(|thunk| thunk.name).collect();
+        let thunked: NameSet = thunks.iter().map(|thunk| thunk.name).collect();
         for (&name, &def) in &globals {
             let Def::Section { obj, sect, value } = def else {
                 continue;

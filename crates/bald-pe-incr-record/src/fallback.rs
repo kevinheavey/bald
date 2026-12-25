@@ -40,12 +40,12 @@ pub fn inputs(
             .collect(),
     )
 }
-fn needs_legacy(object: &CoffObject<'_>, roles: &[Option<bald_pe_comdat::Comdat<'_>>]) -> bool {
+fn needs_legacy(object: &CoffObject<'_>, roles: &[Option<bald_pe_comdat::Comdat>]) -> bool {
     if object.symbols.iter().any(|symbol| {
         symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL
             || (symbol.section_number == 0 && symbol.value != 0)
             || matches!(
-                object.symbol_name(symbol),
+                object.symbol_name(&symbol),
                 b"_load_config_used" | b"__load_config_used" | b"_tls_used" | b"__tls_used"
             )
     }) {

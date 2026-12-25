@@ -87,7 +87,7 @@ pub fn alias_edits(state: &State, objects: &[(usize, CoffObject<'_>)]) -> AliasE
     }
     let mut added = Vec::new();
     for (_, object) in objects {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             // An object's own weak external (clang's `??_E`) may be the
             // alias's only user as well as its declaration.
             if symbol.section_number == 0
@@ -96,7 +96,7 @@ pub fn alias_edits(state: &State, objects: &[(usize, CoffObject<'_>)]) -> AliasE
                     bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL | bald_coff_types::IMAGE_SYM_CLASS_WEAK_EXTERNAL
                 )
             {
-                let name = object.symbol_name(symbol);
+                let name = object.symbol_name(&symbol);
                 let key = name_key(name);
                 if aliases.remove(&key) {
                     previous.remove(&key);
@@ -113,12 +113,11 @@ pub fn alias_edits(state: &State, objects: &[(usize, CoffObject<'_>)]) -> AliasE
 /// and link.exe's incremental links do: otherwise a debugger gives the code
 /// of one without other debug records its neighbour's name.
 pub fn moved_functions(object: &CoffObject<'_>, layout: &Layout) -> impl Iterator<Item = usize> {
-    let symbols = if layout.thunks.is_empty() { &[][..] } else { &object.symbols[..] };
-    symbols.iter().enumerate().filter_map(|(i, symbol)| {
-        (symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
+    let symbols = if layout.thunks.is_empty() { 0 } else { object.symbols.len() };
+    (0..symbols).filter(|&i| {
+        object.symbols.at(i).storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
             && layout.actual[i] != bald_pe_write_plan::NO_RVA
-            && layout.actual[i] != layout.public[i])
-            .then_some(i)
+            && layout.actual[i] != layout.public[i]
     })
 }
 
@@ -274,7 +273,7 @@ pub fn update(
             })
             .filter_map(|(i, s)| {
                 let out = layout.outs.get(s.section_number as usize - 1).copied().flatten()?;
-                Some((object.symbol_name(s), Def::synthetic(layout.actual[i], OutputSectionId::from_u32(out))))
+                Some((object.symbol_name(&s), Def::synthetic(layout.actual[i], OutputSectionId::from_u32(out))))
             })
             .collect();
         let defs = bald_pe_names::names::NameMap::from_groups(par, &[defs], |_, _| {});
@@ -337,7 +336,7 @@ pub fn update(
             (name, *rva, *out, function || alias_function)
         });
         let moved = moved_functions(object, layout).filter_map(|i| {
-            let symbol = &object.symbols[i];
+            let symbol = &object.symbols.at(i);
             let out = layout.outs.get(symbol.section_number as usize - 1).copied().flatten()?;
             let function = pdb_input.code_publics || bald_coff_types::is_function_type(symbol.sym_type);
             Some((object.symbol_name(symbol), layout.actual[i], out, function))

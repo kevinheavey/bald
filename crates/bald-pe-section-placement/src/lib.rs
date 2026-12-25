@@ -17,7 +17,7 @@ pub fn place<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     discovered: Discovered<'a>,
-    comdat_info: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
+    comdat_info: Vec<Vec<Option<bald_pe_comdat::Comdat>>>,
     folds: Folds,
     guard_cf: bool,
     default_merges: DefaultMerges,
@@ -41,15 +41,17 @@ pub fn place_with_roots<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     discovered: Discovered<'a>,
-    comdat_info: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
+    comdat_info: Vec<Vec<Option<bald_pe_comdat::Comdat>>>,
     folds: Folds,
     (guard_cf, roots, names, arm64ec): (bool, &[&[u8]], bald_coff::Names<'a>, bool),
     (default_merges, attributes): (DefaultMerges, &Overrides<'a>),
     slotted: Option<&rustc_hash::FxHashSet<String>>,
 ) -> Result<SectionPlan<'a>> {
     let externals = bald_pe_externals::Externals::new(par, objects, &discovered.placements, &comdat_info, names);
-    let aligned = if guard_cf {
-        guard::aligned(par, objects, &discovered.placements, &comdat_info, &folds, (roots, &externals)).0
+    let (aligned, guard_names) = if guard_cf {
+        let (aligned, names) =
+            guard::aligned(par, objects, &discovered.placements, &comdat_info, &folds, (roots, &externals));
+        (aligned, Some(names))
     } else {
         Default::default()
     };
@@ -68,6 +70,7 @@ pub fn place_with_roots<'a>(
         traditional_import: None,
         warnings: Vec::new(),
         deferred_merges: Vec::new(),
+        guard_names,
     };
     // Merge chunk ownership before choosing offsets: the destination's current
     // cursor, rather than the largest source alignment, governs each chunk.

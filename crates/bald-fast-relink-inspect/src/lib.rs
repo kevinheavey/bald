@@ -1,4 +1,5 @@
 use bald_elf_archive_patch::resize::rejects_ordinary_resize;
+use bald_fast_relink_noted::resized;
 use bald_fast_relink_plan::input::{Candidate, CandidateKind, FileCheck};
 use bald_fast_relink_plan::{CacheMtimeRepair, ChangedInput, FastRelinkMiss};
 use bald_fast_relink_rehash::unchanged;
@@ -80,6 +81,8 @@ pub struct Reads<'proof> {
     /// What an object's bytes count as toward that limit, if not each as
     /// one: asked, of its headers, only where the bytes are past it.
     pub cost: Option<(Cost, usize)>,
+    /// What tells it of a library's members as each is read, if anything does.
+    pub noted: Option<&'proof bald_fast_relink_noted::Noted<'proof>>,
     /// The most loose objects that changed that it places sooner.
     pub rebuilt_most: usize,
     /// Whether the proof is only of a rebuild that changed nothing: a loose
@@ -167,43 +170,9 @@ fn counted<'a, 'c: 'a, 'l: 'c>(
     files.map(cost).fold(more, u64::saturating_add)
 }
 
-/// The members of an archive whose size is not the one the link recorded
-/// for them: their bytes, and how many they are. A member it did not
-/// record, or one of the same size, counts for nothing: this is the least
-/// an edit rebuilt.
-///
-/// `rustc` names a codegen unit's object after the session that built it,
-/// so every member of a library it rebuilds has another name than the link
-/// recorded: such a member is told by its name in every build.
-fn resized(loaded: &Loaded<'_>, candidate: &Candidate<'_, '_>, cost: impl Fn(&[u8]) -> usize) -> (u64, usize) {
-    let mapped = bald_input_patch_bytes::InputBytes::map(&candidate.check.disk_path, candidate.observed, u64::MAX);
-    let Some((bytes, _)) = mapped else {
-        return (0, 0);
-    };
-    let archive = candidate.check.cache_path;
-    let members = bald_elf_archive_patch::regular_members(&bytes).unwrap_or_default();
-    let unit = bald_rustc_unit_name::unit_name;
-    // The recorded members by their unit names, if any member has one of
-    // its own; a unit two members share tells neither.
-    let units = std::cell::OnceCell::new();
-    let recorded = || {
-        let mut units: rustc_hash::FxHashMap<String, Option<u64>> = rustc_hash::FxHashMap::default();
-        for (key, entry) in loaded.index.iter() {
-            let member = std::str::from_utf8(key).ok().and_then(|key| key.strip_prefix(archive));
-            if let Some(member) = member.and_then(|member| member.strip_prefix('(')?.strip_suffix(')')) {
-                units.entry(unit(member).into_owned()).and_modify(|size| *size = None).or_insert(Some(entry.size));
-            }
-        }
-        units
-    };
-    let was = |name: &str| match loaded.index.get(format!("{archive}({name})").as_bytes()) {
-        Some(entry) => Some(entry.size),
-        None => {
-            Some(unit(name)).filter(|unit| unit != name).and_then(|unit| *units.get_or_init(recorded).get(&*unit)?)
-        }
-    };
-    let resized = members.iter().filter(|(name, data)| was(name).is_some_and(|size| size != data.len() as u64));
-    resized.fold((0, 0), |(bytes, count), (_, data)| (bytes + cost(data) as u64, count + 1))
+/// The archive a candidate is: its name in the cache, where it is, and what it was seen to be.
+fn archive<'a>(candidate: &'a Candidate<'_, '_>) -> (&'a str, &'a str, Option<MetadataIdentity>) {
+    (candidate.check.cache_path, &candidate.check.disk_path, candidate.observed)
 }
 
 fn inspection_bytes(candidates: &[Candidate<'_, '_>]) -> u64 {
@@ -257,7 +226,7 @@ fn within_policy(
     }
     if limit.sizes_unchanged {
         for candidate in candidates.iter().filter(|c| c.kind == CandidateKind::SizeChanged) {
-            let changed = if loose(loaded, candidate) { 1 } else { resized(loaded, candidate, <[u8]>::len).1 };
+            let changed = if loose(loaded, candidate) { 1 } else { resized(loaded, archive(candidate), <[u8]>::len).1 };
             if changed != 0 {
                 return Err(FastRelinkMiss::InspectionFilePolicy { candidates: changed, limit: 0 });
             }
@@ -276,8 +245,9 @@ fn within_policy(
         let (mut archived_bytes, mut members) = (0u64, 0);
         for candidate in candidates.iter().filter(archived) {
             if archived_bytes <= most && members <= limit.rebuilt_most {
-                let (more, count) =
-                    resized(loaded, candidate, |data| limit.cost.map_or(data.len(), |(cost, size)| cost(data, size)));
+                let (more, count) = resized(loaded, archive(candidate), |data| {
+                    limit.cost.map_or(data.len(), |(cost, size)| cost(data, size))
+                });
                 (archived_bytes, members) = (archived_bytes.saturating_add(more), members + count);
             }
         }
@@ -328,6 +298,9 @@ fn within_policy(
                 return Err(FastRelinkMiss::InspectionFilePolicy { candidates, limit: limit.rebuilt_most });
             }
         }
+    }
+    if let Some(noted) = limit.noted {
+        noted.expect(par, inspection_bytes_of(candidates.iter().filter(|c| !loose(loaded, c))));
     }
     // A resized input cannot be a timestamp-only repair. If these alone
     // exceed the patch ceiling, skip content reads and rebuild immediately.
@@ -388,6 +361,10 @@ fn inspect_candidate<P>(
     read: Option<Read>,
 ) -> Result<Inspected<P>, FastRelinkMiss> {
     let check = candidate.check;
+    let past = || limit.noted.and_then(|noted| noted.exceeded());
+    if let Some((bytes, limit)) = past() {
+        return Err(FastRelinkMiss::InspectionBytePolicy { bytes, limit });
+    }
     if let Some(miss) = refused_unread(loaded, candidate, can_patch, candidate_count, limit) {
         return Err(miss);
     }
@@ -396,7 +373,13 @@ fn inspect_candidate<P>(
     if refused_read(par, loaded, candidate, &data, limit) {
         return Err(FastRelinkMiss::PatchProofFailed);
     }
-    let new_content_hash = hashed.unwrap_or_else(|| candidate_hash(par, limit, check, &data));
+    let new_content_hash = hashed.unwrap_or_else(|| {
+        let hash = candidate_hash(par, limit, check, &data);
+        if let Some(noted) = limit.noted {
+            noted.add(check.cache_path, &data, hash);
+        }
+        hash
+    });
     record_digest(limit, check, &data, new_content_hash);
     match contents(candidate.kind, check, data.len() as u64, new_content_hash) {
         Contents::Recorded => return Ok(Inspected::Repair(cache_repair(loaded, check, verified_time))),
@@ -542,9 +525,15 @@ fn read_rest(
 }
 
 fn read_hashed(par: &bald_par::Par, candidate: &Candidate<'_, '_>, limit: Reads<'_>) -> Option<Read> {
+    if limit.noted.is_some_and(|noted| noted.exceeded().is_some()) {
+        return None;
+    }
     let observed = if cfg!(target_os = "macos") { candidate.observed } else { None };
     let (data, time) = read_candidate(candidate.check, observed, limit)?;
     let hash = candidate_hash(par, limit, candidate.check, &data);
+    if let Some(noted) = limit.noted {
+        noted.add(candidate.check.cache_path, &data, hash);
+    }
     Some((data, time, Some(hash)))
 }
 
@@ -967,6 +956,7 @@ mod tests {
             max_files: 1024,
             rebuilt_limit: None,
             cost: None,
+            noted: None,
             rebuilt_most: usize::MAX,
             sizes_unchanged: false,
             null_only: false,

@@ -32,11 +32,11 @@ impl<'a> Stage<'a> {
     pub fn activate(&mut self, objects: &[ParsedCoff<'_>], cache: &mut ExtractionCache<'_>) -> bool {
         let mut pending = Vec::new();
         for object in objects {
-            for symbol in &object.symbols {
+            for symbol in object.symbols.iter() {
                 if !matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) {
                     continue;
                 }
-                let Some(target) = self.roots.get(object.symbol_name(symbol)) else { continue };
+                let Some(target) = self.roots.get(object.symbol_name(&symbol)) else { continue };
                 if !self.requested.contains(target)
                     && cache.names.lookup(target).and_then(|id| cache.definers.get(id)).is_some_and(Option::is_some)
                 {

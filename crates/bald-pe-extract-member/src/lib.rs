@@ -195,7 +195,8 @@ pub fn load<'a>(
         });
         *caches.speculated = speculated.into_inner();
         let mut parsed = parsed.into_inner();
-        parsed.sort_unstable_by_key(|(key, ..)| *key);
+        par.sort_unstable_by_key(&mut parsed, |(key, ..)| *key);
+        caches.lto.expect_thin(parsed.len());
         let ready = !gnu_mode && !context.verbose() && recorded.is_none() && parsed.len() >= ahead::MIN_MEMBERS;
         for (key, object, planned, thin) in parsed {
             let thin = thin.map(|input| input.adopt(key.location(), caches.lto)).is_some();
@@ -308,7 +309,11 @@ pub fn load<'a>(
         // A newly loaded weak alias replaces a lazy name, preventing later
         // references from queuing its earlier archive provider.
         symbols.weak_ids.get_or_init(|| {
-            symbols.weak_indices.iter().map(|&i| caches.names.intern(object.symbol_name(&object.symbols[i]))).collect()
+            symbols
+                .weak_indices
+                .iter()
+                .map(|&i| caches.names.intern(object.symbol_name(&object.symbols.at(i))))
+                .collect()
         });
     }
     if let Some(gnu) = gnu {

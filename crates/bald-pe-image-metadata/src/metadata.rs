@@ -326,7 +326,7 @@ fn tls_directory(
     );
     if let Some((object, symbol)) = definition.source() {
         let object = &objects[object];
-        let symbol = &object.symbols[symbol];
+        let symbol = &object.symbols.at(symbol);
         let section = &object.sections[symbol.section_number as usize - 1];
         ensure!(
             section.pointer_to_raw_data != 0

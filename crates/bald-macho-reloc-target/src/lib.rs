@@ -5,11 +5,11 @@ use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_core::{Def, MachoPlacements, OutSec};
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::{MachoObject, MachoSection};
-use bald_macho_names::{NameId, ObjectNames, diagnostic_symbol};
+use bald_macho_name_map::NameMap;
+use bald_macho_names::{ObjectNames, diagnostic_symbol};
 use bald_macho_reloc_field::difference::Ends;
 use bald_macho_types::RelocationInfo;
 use bald_par::Once;
-use rustc_hash::FxHashMap;
 use std::sync::Arc;
 type AddressRanges = Arc<Vec<Once<Vec<(u64, u64, usize)>>>>;
 /// Each object's defined symbol addresses, with whether each is Thumb code.
@@ -200,7 +200,7 @@ pub struct RelocTargetContext<'a> {
     pub placements: &'a MachoPlacements,
     pub objects: &'a [MachoObject<'a>],
     pub object_names: &'a ObjectNames,
-    pub globals: &'a FxHashMap<NameId, Def>,
+    pub globals: &'a NameMap<Def>,
     pub demangle: bool,
 }
 

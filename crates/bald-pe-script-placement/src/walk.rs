@@ -5,7 +5,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_types::align_of_characteristics;
-use bald_pe_image_layout::symbols::Symbols;
+use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_write_plan::PeOptions;
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;
@@ -37,12 +37,14 @@ pub fn run<'a, const STRICT: bool>(
     p: &Prepared<'_>,
     objects: &[CoffObject<'_>],
     opts: &'a PeOptions,
-    symbols: &Symbols<'_>,
+    (symbols, imports): (&Symbols<'_>, &ImportAddresses),
     headers: u64,
 ) -> Result<Program<'a>> {
     let script = opts.script_sections.as_ref().context("missing PE script")?;
     let assignments = script.commands().iter().flat_map(Command::assignments);
     let script_names: FxHashSet<_> = assignments.map(|a| a.name.as_bytes()).collect();
+    let replaced: FxHashSet<&[u8]> =
+        script.symbol_assignments().filter(|a| !a.provide).map(|a| a.name.as_bytes()).collect();
     let mut initial_defined = FxHashSet::default();
     for name in symbols.absolutes.keys() {
         if !script_names.contains(name) {
@@ -50,9 +52,15 @@ pub fn run<'a, const STRICT: bool>(
         }
     }
     for object in objects {
-        for symbol in &object.symbols {
-            if symbol.storage_class == 2 && symbol.section_number != 0 {
-                initial_defined.insert(object.symbol_name(symbol).to_vec());
+        for symbol in object.symbols.iter() {
+            if symbol.storage_class != 2 {
+                continue;
+            }
+            // A COMMON symbol has a value and no section. It gets no storage,
+            // and so no address to read, where the script assigns its name.
+            let name = object.symbol_name(&symbol);
+            if symbol.section_number != 0 || symbol.value != 0 && !replaced.contains(name) {
+                initial_defined.insert(name.to_vec());
             }
         }
     }
@@ -68,7 +76,7 @@ pub fn run<'a, const STRICT: bool>(
     let alignment_of = |oi: usize, si: usize| align_of_characteristics(objects[oi].sections[si].characteristics);
     let wanted = OnceCell::new();
     let wanted = || wanted.get_or_init(|| provided_references(script, objects));
-    let inputs = crate::statements::Inputs::new(p, objects, script);
+    let inputs = bald_pe_script_synthetic::statements::Inputs::new(p, objects, script);
     let mut values = FxHashMap::default();
     let limit = script.commands().len()
         + script.commands().iter().filter_map(Command::output).map(|o| o.body.len()).sum::<usize>()
@@ -106,7 +114,7 @@ pub fn run<'a, const STRICT: bool>(
         let mut current = None;
         let mut synthetic_claimed = [false; 4];
         let mut cursors = FxHashMap::default();
-        for command in crate::statements::ordered(p, script) {
+        for command in bald_pe_script_synthetic::statements::ordered(p, script) {
             let (command_index, command) = match command {
                 Ok(command) => command,
                 Err(id) => {
@@ -133,6 +141,7 @@ pub fn run<'a, const STRICT: bool>(
                 headers,
                 prepared: p,
                 symbols,
+                imports,
                 values: &values,
                 script,
             };
@@ -168,7 +177,7 @@ pub fn run<'a, const STRICT: bool>(
                     // A section the image drops as empty that has an address or
                     // assigns something still moves dot there, as in GNU ld.
                     let dropped = !live[id.index()];
-                    if dropped && !crate::statements::moves_dot(output) {
+                    if dropped && !bald_pe_script_synthetic::statements::moves_dot(output) {
                         continue;
                     }
                     let section = &p.outsecs[id.index()];
@@ -225,6 +234,7 @@ pub fn run<'a, const STRICT: bool>(
                             headers,
                             prepared: p,
                             symbols,
+                            imports,
                             values: &values,
                             script,
                         };
@@ -440,7 +450,7 @@ fn provided_references<'s>(script: &'s Sections, objects: &[CoffObject<'_>]) -> 
     let provided: FxHashSet<_> = assignments.filter(|a| a.provide).map(|a| a.name.as_bytes()).collect();
     let undefined = objects.iter().flat_map(|object| {
         let symbols = object.symbols.iter().filter(|symbol| symbol.section_number == 0);
-        symbols.map(|symbol| object.symbol_name(symbol))
+        symbols.map(|symbol| object.symbol_name(&symbol))
     });
     undefined.filter_map(|name| provided.get(name).copied()).collect()
 }

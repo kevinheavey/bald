@@ -543,6 +543,8 @@ fn only_outputs_left_alone_get_room_for_patches() {
         let output = t.path(directory).join("out.wasm");
         let bytes = std::fs::read(&output).unwrap();
         std::fs::remove_file(&output).unwrap();
+        // The new file can get the old one's inode. Its times tell them apart once the kernel's clock has ticked.
+        std::thread::sleep(std::time::Duration::from_millis(20));
         std::fs::write(output, bytes).unwrap();
     };
     for n in 1..4 {
@@ -1444,9 +1446,12 @@ fn re_places_name_functions_as_full_links_do() {
 fn re_places_check_units_against_the_feature_list() {
     let Some(mut t) = Relink::with_clang(&["--incremental", "--features=mutable-globals"]) else { return };
     let run_c = "int f(int);\n__attribute__((export_name(\"run\"))) int run(void) { return f(300); }\n";
+    // Newer LLVM turns more features on by default.
+    let least = ["-O1", "-mcpu=mvp", "-mmutable-globals"];
     let units = |t: &mut Relink, source: &str, flag: &str| {
-        t.inputs = vec![t.compile("run.rcgu.c", run_c, &["-O1", "-mno-sign-ext"]).to_string_lossy().into_owned()];
-        t.inputs.push(t.compile("a.rcgu.c", source, &["-O1", flag]).to_string_lossy().into_owned());
+        t.inputs = vec![t.compile("run.rcgu.c", run_c, &least).to_string_lossy().into_owned()];
+        let flags = [&least[..], &[flag]].concat();
+        t.inputs.push(t.compile("a.rcgu.c", source, &flags).to_string_lossy().into_owned());
     };
     units(&mut t, "int f(int x) { return x + 1; }\n", "-mno-sign-ext");
     assert_eq!(verdict(&t.link("out.wasm", &[])), Verdict::Full);
@@ -2168,8 +2173,8 @@ fn behaviour(path: &Path) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-/// Link `units` (name, source before, source after; each `<name>.rcgu.c`,
-/// in this order) and then an archive of each list of `archives`' members,
+/// Link `units` (name, source before, source after; each `<name>.rcgu.c`, or
+/// `.s` where it starts with a directive, in this order) and then an archive of each list of `archives`' members,
 /// with `flags`; edit every unit whose source changes and relink. The
 /// relink must do what a scratch link of the edited inputs does: fail where
 /// it fails, else give a module that behaves the same, with the same custom
@@ -2198,9 +2203,13 @@ fn relinks_as_scratch(flags: &[&str], units: &[(&str, &str, &str)], archives: &[
         t.inputs = (units.iter())
             .map(|&(name, before, edited)| {
                 let source = if after { edited } else { before };
-                t.compile(&format!("{name}.rcgu.c"), source, &["-O1", "-fwasm-exceptions"])
-                    .to_string_lossy()
-                    .into_owned()
+                let (extension, flags) = match source.starts_with('.') {
+                    // Clang 18 miscounts the values after a `throw`.
+                    true => ("s", &["-mexception-handling", "-Wa,--no-type-check"][..]),
+                    false => ("c", &["-O1", "-fwasm-exceptions"][..]),
+                };
+                let object = t.compile(&format!("{name}.rcgu.{extension}"), source, flags);
+                object.to_string_lossy().into_owned()
             })
             .collect();
         t.inputs.extend(archive.iter().cloned());
@@ -2272,7 +2281,11 @@ fn read_only_data_stays_between_its_bounds() {
 #[test]
 fn a_tag_an_edit_stops_defining_is_no_longer_exported() {
     let hub = "int f(int); __attribute__((export_name(\"t_run\"))) int t_run(void) { return f(1); }";
-    let throws = "int f(int x) { if (x > 1) __builtin_wasm_throw(0, &x); return x + 1; }";
+    // In assembly, as whether C defines the tag it throws depends on Clang's version.
+    let throws = ".tagtype __cpp_exception i32\n.globl __cpp_exception\n.weak __cpp_exception\n\
+        .section .text.f,\"\",@\n.globl f\nf:\n.functype f (i32) -> (i32)\n\
+        local.get 0\ni32.const 1\ni32.gt_s\nif\nlocal.get 0\nthrow __cpp_exception\nend_if\n\
+        local.get 0\ni32.const 1\ni32.add\nend_function\n.section .text.tag,\"\",@\n__cpp_exception:\n";
     relinks_as_scratch(&["--export-dynamic"], &[("hub", hub, hub), ("f", throws, "int f(int x) { return x; }")], &[]);
 }
 

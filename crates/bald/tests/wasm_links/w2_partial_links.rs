@@ -323,7 +323,7 @@ fn partial_table_offsets_survive_a_new_base_in_the_final_link() {
 /// final link of the partial object must refuse as a direct link does.
 #[test]
 fn partial_links_keep_disallowed_features() {
-    let Some(t) = W::new() else { return };
+    let Some(t) = W::with(&["obj2yaml"]) else { return };
     let a =
         t.compile("tls_plain.c", "_Thread_local int t = 3; int gt(void) { return t; }", &["--target=wasm32", "-O1"]);
     let b = t.compile(
@@ -402,7 +402,8 @@ fn partial_signature_mismatches_name_both_calls() {
         let result = t.run(linker, &["-r", p(&caller), p(&other), "-o", p(&out)]);
         assert!(result.failed(), "{linker:?}");
         let start = result.stderr.find("function signature mismatch").expect(&result.stderr);
-        result.stderr[start..].trim_end().to_owned()
+        // wasm-ld ends its lines with CR LF on Windows.
+        result.stderr[start..].trim_end().replace("\r\n", "\n")
     });
     assert_eq!(messages[0], messages[1]);
     assert!(messages[0].contains("(i64) -> i64 in") && messages[0].contains("(i32) -> i64 in"), "{}", messages[0]);
@@ -412,7 +413,7 @@ fn partial_signature_mismatches_name_both_calls() {
 /// local symbol, not a hidden one.
 #[test]
 fn partial_signature_mismatch_stubs_are_local_not_hidden() {
-    let Some(t) = W::new() else { return };
+    let Some(t) = W::with(&["obj2yaml"]) else { return };
     let definition = t.cc("stub_definition", "int f(int x){return x+1;}");
     let caller = t.cc("stub_caller", "long long f(long long); long long g(void){return f(3);}");
     let flags = [BALD, LLD].map(|linker| {
@@ -431,7 +432,7 @@ fn partial_signature_mismatch_stubs_are_local_not_hidden() {
 /// symbol table slot of the reference it turned into a trap stub.
 #[test]
 fn partial_mismatched_definition_takes_the_slot_of_its_stubbed_call() {
-    let Some(t) = W::new() else { return };
+    let Some(t) = W::with(&["obj2yaml"]) else { return };
     let caller = t.cc("slot_caller", "long long f(long long); long long g(void){return f(3);} int h(void){return 1;}");
     let definition = t.cc("slot_definition", "int f(int x){return x+1;}");
     let names = [BALD, LLD].map(|linker| {

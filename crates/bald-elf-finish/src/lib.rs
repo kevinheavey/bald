@@ -102,13 +102,13 @@ pub fn finish_link_expanded<'link>(
         && files.len() >= 1024
         && total_file_bytes >= 2 << 30
     {
-        let estimate = (total_file_bytes / 4 + (48 << 20)).min(2 << 30) as usize;
+        let estimate = [(total_file_bytes / 4 + (48 << 20)).min(2 << 30) as usize; 2].into();
         let start = if args.common.strip_debug || args.common.strip_all || split_debug.is_some() {
             LayoutPrepopulate::start_stripped
         } else {
             LayoutPrepopulate::start
         };
-        layout_prepopulate = start(output_transaction.staging(), &args.common.output, (estimate, estimate), 16, false)?;
+        layout_prepopulate = start(output_transaction.staging(), &args.common.output, estimate, 16, false, true)?;
     }
     let automatic_sparse_candidate = layout_prepopulate.is_none()
         && cfg!(target_os = "linux")

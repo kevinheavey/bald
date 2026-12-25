@@ -59,7 +59,7 @@ pub fn parse(object: &CoffObject<'_>) -> Option<Namespace> {
     eligible(object)?;
     let mut strong = Vec::new();
     let mut common = Vec::new();
-    for symbol in &object.symbols {
+    for symbol in object.symbols.iter() {
         if symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL {
             return None;
         }
@@ -72,7 +72,7 @@ pub fn parse(object: &CoffObject<'_>) -> Option<Namespace> {
                 return None;
             }
         }
-        let key = name_key(object.symbol_name(symbol));
+        let key = name_key(object.symbol_name(&symbol));
         if symbol.common_size().is_some() {
             common.push(key);
         } else if symbol.section_number > 0 || symbol.section_number == IMAGE_SYM_ABSOLUTE {
@@ -136,16 +136,16 @@ pub fn dependencies_without(
     private: &(dyn Fn(&[u8]) -> bool + Sync),
     skip: &(dyn Fn(&bald_coff_types::Symbol) -> bool + Sync),
 ) -> [u8; 16] {
-    let considered = |symbol: &bald_coff_types::Symbol| {
-        if !matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) || skip(symbol) {
+    let considered = |symbol: bald_coff_types::Symbol| {
+        if !matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) || skip(&symbol) {
             return false;
         }
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
             return true;
         }
-        let key = || name_key(object.symbol_name(symbol));
+        let key = || name_key(object.symbol_name(&symbol));
         let reference = symbol.section_number == 0 && symbol.value == 0;
-        !(reference && imported(key()) || symbol.section_number > 0 && private(object.symbol_name(symbol)))
+        !(reference && imported(key()) || symbol.section_number > 0 && private(object.symbol_name(&symbol)))
     };
     // The walk adds an object's definitions, then follows its references in
     // order (`bald_pe_extract_scan::queue`): each kind keeps its order, but
@@ -157,9 +157,9 @@ pub fn dependencies_without(
     // Each definition's test may look its name up twice in the image's
     // tables, and a Debug object has tens of thousands: test them in parallel.
     use rayon::prelude::*;
-    let counted: Vec<bool> = par.iter(&object.symbols[..]).map(considered).collect();
+    let counted: Vec<bool> = object.symbols.par_iter(par).map(considered).collect();
     let declared = object.symbols.iter().enumerate().filter(|&(index, _)| counted[index]);
-    let ordered: Vec<(usize, &bald_coff_types::Symbol)> = declared
+    let ordered: Vec<(usize, bald_coff_types::Symbol)> = declared
         .clone()
         .filter(|(_, symbol)| !plain_reference(symbol))
         .chain(declared.filter(|(_, symbol)| plain_reference(symbol)))
@@ -171,7 +171,7 @@ pub fn dependencies_without(
     key.word(ordered.iter().filter(|(_, symbol)| plain_reference(symbol)).count() as u64);
     for (index, symbol) in ordered {
         let fallback = object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index));
-        key.compact_bytes(object.symbol_name(symbol));
+        key.compact_bytes(object.symbol_name(&symbol));
         let flags = u64::from(symbol.storage_class)
             | u64::from(symbol.sym_type) << 8
             | u64::from(symbol.section_number > 0) << 24
@@ -184,7 +184,7 @@ pub fn dependencies_without(
             let target = object.symbols.get(fallback.index());
             key.word(u64::from(target.is_some()));
             if let Some(target) = target {
-                key.compact_bytes(object.symbol_name(target));
+                key.compact_bytes(object.symbol_name(&target));
             }
             // The search mode, not the target's symbol index before it: that
             // moves with every symbol an edit adds earlier, and the target is

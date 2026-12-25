@@ -989,6 +989,7 @@ elf/x86_64/basic-comdat/default
 elf/x86_64/call-hidden-archive/default
 elf/x86_64/call-via-defsym/default
 elf/x86_64/canonical-plt/x86_64
+elf/x86_64/cet-report/cet-report-error
 elf/x86_64/comdat-archive/default
 elf/x86_64/comdat-debug-gc/gc
 elf/x86_64/comdat-debug-gc/no-gc

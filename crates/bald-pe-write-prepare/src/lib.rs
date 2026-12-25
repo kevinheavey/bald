@@ -33,7 +33,7 @@ pub struct Prepared<'a> {
     pub merged_tls: Option<OutputSectionId>,
     pub warnings: Vec<bald_pe_warning::Warning>,
     pub runtime_pseudo_reloc: Option<(OutputSectionId, u64, u64)>,
-    pub comdats: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
+    pub comdats: Vec<Vec<Option<bald_pe_comdat::Comdat>>>,
     pub gnu_ld: bool,
     pub spelling: bald_pe_names::Spelling,
     pub file_align: u64,
@@ -126,7 +126,7 @@ impl Prepared<'_> {
                 symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL
                     && symbol.section_number > 0
                     && placements.get(symbol.section_number as usize - 1).is_some_and(|p| p.collected())
-                    && object.symbol_name(symbol) == name
+                    && object.symbol_name(&symbol) == name
             })
         })
     }
@@ -145,7 +145,7 @@ impl Prepared<'_> {
         && opts.incremental_record
         // Private ABS and section defaults publish an exact owner/election forest. The recorder still requires that forest before saving state.
         && self.local_weak.iter().all(|a| {
-            let section = objects[a.object].symbols[a.target.index()].section_number;
+            let section = objects[a.object].symbols.at(a.target.index()).section_number;
             section == bald_coff_types::IMAGE_SYM_ABSOLUTE || section > 0
         })
         && !opts.icf.enabled()

@@ -10,7 +10,7 @@ use bald_pe_msvc_ltcg::Sources;
 pub fn owners(
     objects: &[CoffObject<'_>],
     pdb_objects: &[usize],
-    comdats: &[Vec<Option<Comdat<'_>>>],
+    comdats: &[Vec<Option<Comdat>>],
 ) -> Result<Option<(usize, Vec<Option<usize>>)>> {
     let sources = Sources::new(objects);
     let mut found = None;

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-placements.workspace = true
 bald-par.workspace = true
 bald-coff-directive-option.workspace = true
 rayon.workspace = true

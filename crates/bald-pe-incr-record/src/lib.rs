@@ -77,11 +77,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
     };
     let used = |name: &[u8]| used_by(name, false);
     // A local import's pointer (`State::local_imports`).
-    let local_import = |name: &[u8], def: &Def| {
-        name.starts_with(b"__imp_")
-            && def.source().is_none()
-            && (inputs.import_thunks.get::<[u8]>(name) != Some(&def.rva))
-    };
+    let local_import = |name: &[u8], def: &Def| inputs.is_local_import(name, def);
     let member = |def: &Def| {
         (def.source_object()).is_some_and(|o| inputs.objects.get(o).is_some_and(|o| ObjectOrigin::of(o).on_demand()))
     };
@@ -96,7 +92,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                 && matches!(
                     p.comdats.get(oi).and_then(|roles| roles.get(symbol.section_number as usize - 1)),
                     Some(Some(bald_pe_comdat::Comdat::Leader { key, selection }))
-                        if selection.is_any() && *key == name
+                        if selection.is_any() && key.name(&inputs.objects[oi]) == name
                 )
         })
     };
@@ -121,7 +117,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                     }
                     let object = inputs.objects.get(oi)?;
                     (object.symbols.get(si)?.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                        && object.symbol_name(object.symbols.get(si)?) == name)
+                        && object.symbol_name(&object.symbols.get(si)?) == name)
                         .then(|| u32::try_from(oi).ok())
                         .flatten()
                 }),
@@ -186,7 +182,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                     && inputs.definitions.get(from).is_none_or(|def| {
                         def.source().is_none_or(|(o, s)| {
                             (inputs.objects.get(o)).is_none_or(|object| {
-                                (object.symbols.get(s)).is_none_or(|sym| object.symbol_name(sym) != from)
+                                (object.symbols.get(s)).is_none_or(|sym| object.symbol_name(&sym) != from)
                             })
                         })
                     })
@@ -258,7 +254,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                     s.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE
                         && s.storage_class == IMAGE_SYM_CLASS_EXTERNAL
                 })
-                .map(move |s| name_key(object.symbol_name(s)))
+                .map(move |s| name_key(object.symbol_name(&s)))
         }),
     );
     let mut names = bald_pe_incr_names::Names::record(order.into_iter().map(|(key, index)| {
@@ -376,6 +372,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
                     // A local import's pointer holds its address.
                     || inputs.definitions.contains_key([b"__imp_".as_slice(), name].concat().as_slice())
             },
+            local_import: &|name: &[u8], def: &Def| inputs.is_local_import(name, def),
         },
         &observed.into_inner(),
     );
@@ -462,7 +459,7 @@ fn record_inner(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> State<'static> 
         ),
         used,
         any_comdats,
-        content_comdats: content_comdats(par, &p.comdats),
+        content_comdats: bald_pe_incr_symbol_policy::content_comdats(par, inputs.objects, &p.comdats, name_key),
         referencers,
         referencer_objects,
         in_patch: Default::default(),
@@ -524,7 +521,7 @@ fn kept_aliases(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u32, u128)
         .flat_map_iter(|(oi, object)| {
             (0..object.symbols.len()).filter_map(move |index| {
                 object.weak_fallback_index(bald_coff_types::SymbolId::from_usize_unchecked(index))?;
-                let name = object.symbol_name(&object.symbols[index]);
+                let name = object.symbol_name(&object.symbols.at(index));
                 let loaded = match inputs.definitions.get(name).and_then(|def| def.source_object()) {
                     Some(definer) => definer != oi && ObjectOrigin::of(inputs.objects.get(definer)?).on_demand(),
                     None => {
@@ -547,12 +544,7 @@ fn local_imports(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u128, u32
         return Vec::new();
     }
     let names: FxHashSet<&[u8]> = (inputs.definitions.par_iter(par))
-        .filter(|(name, def)| {
-            name.starts_with(b"__imp_")
-                && def.source().is_none()
-                && (inputs.import_thunks.get::<[u8]>(name) != Some(&def.rva))
-                && !(inputs.import_slots).contains_key(&name[6..])
-        })
+        .filter(|(name, def)| inputs.is_local_import(name, def) && !inputs.import_slots.contains_key(&name[6..]))
         .map(|(name, _)| name)
         .collect();
     if names.is_empty() {
@@ -565,7 +557,7 @@ fn local_imports(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<(u128, u32
         out.extend(
             (object.symbols.iter())
                 .filter(|s| s.section_number == 0 && s.storage_class == IMAGE_SYM_CLASS_EXTERNAL)
-                .map(|s| object.symbol_name(s))
+                .map(|s| object.symbol_name(&s))
                 .filter(|name| names.contains(name))
                 .filter_map(|name| Owner::object(oi).map(|owner| owner.row(name_key(name)))),
         );
@@ -600,7 +592,7 @@ fn chain_names(inputs: &Inputs<'_, '_>) -> Vec<(u128, u32, u8)> {
         }
         let defines = (object.symbols.iter())
             .filter(|s| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0)
-            .map(|s| object.symbol_name(s));
+            .map(|s| object.symbol_name(&s));
         if defines.clone().any(|name| targets.contains(name)) {
             names.extend(defines);
         }
@@ -616,8 +608,8 @@ fn chain_names(inputs: &Inputs<'_, '_>) -> Vec<(u128, u32, u8)> {
 /// reference and bit 2 for a definition.
 fn chain_bits<'o>(object: &'o CoffObject<'_>, names: &FxHashSet<&[u8]>) -> impl Iterator<Item = (&'o [u8], u8)> {
     let mut bits: FxHashMap<&'o [u8], u8> = FxHashMap::default();
-    for symbol in &object.symbols {
-        let name = object.symbol_name(symbol);
+    for symbol in object.symbols.iter() {
+        let name = object.symbol_name(&symbol);
         if symbol.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && names.contains(name) {
             *bits.entry(name).or_default() |= if symbol.section_number > 0 { 2 } else { 1 };
         }
@@ -641,9 +633,9 @@ fn exporters(
         .enumerate()
         .filter(|(_, object)| ObjectOrigin::of(object).on_demand() && exports(object))
         .map(|(oi, object)| {
-            let defined = |s: &&Symbol| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0;
+            let defined = |s: &Symbol| s.storage_class == IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0;
             let (mut users, mut keys) = (Vec::new(), Vec::new());
-            for name in object.symbols.iter().filter(defined).map(|s| object.symbol_name(s)) {
+            for name in object.symbols.iter().filter(defined).map(|s| object.symbol_name(&s)) {
                 let (hash, key) = (fx(name), name_key(name));
                 let start = refs.partition_point(|r| r.0 < hash);
                 users.extend(
@@ -745,10 +737,10 @@ impl<'a> Registries<'a> {
     #[inline(always)]
     fn note(&mut self, object: &'a CoffObject<'_>, placements: &bald_pe_placements::Placements) {
         for (si, placement) in placements.iter().enumerate() {
-            if placement.dropped() || object.sections[si].characteristics & IMAGE_SCN_CNT_CODE != 0 {
-                continue;
-            }
-            if let Some(group) = bald_pe_incr_refs::policy::group_of(object.section_name_at(si)) {
+            let data = !placement.dropped() && object.sections[si].characteristics & IMAGE_SCN_CNT_CODE == 0;
+            // A reflow of the exception table, which is sorted, would clear the records earlier patches added.
+            let name = Some(object.section_name_at(si)).filter(|name| data && !exception_records(name));
+            if let Some(group) = name.and_then(bald_pe_incr_refs::policy::group_of) {
                 self.join(group, false);
             }
         }
@@ -818,7 +810,7 @@ fn detail(par: &bald_par::Par, inputs: &Inputs<'_, '_>, oi: usize, object: &Coff
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
             continue;
         }
-        let name = object.symbol_name(symbol);
+        let name = object.symbol_name(&symbol);
         if !definition(i, name).is_some_and(|d| d.is_source(oi, i)) || local(i) == NO_RVA {
             continue;
         }
@@ -835,7 +827,7 @@ fn detail(par: &bald_par::Par, inputs: &Inputs<'_, '_>, oi: usize, object: &Coff
             let slot_end = out.rva + placement.off + bald_pe_write_plan::incremental_slot(object, si);
             let next = externals.get(at + 1).filter(|next| next.0 == si).map_or(slot_end, |next| next.1);
             Pinned {
-                key: name_key(object.symbol_name(&object.symbols[i])),
+                key: name_key(object.symbol_name(&object.symbols.at(i))),
                 rva,
                 thunk_room: if code { next.min(slot_end).saturating_sub(rva) } else { 0 },
             }
@@ -885,25 +877,6 @@ fn untyped(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> Vec<u128> {
         .map(|(name, _)| name_key(name))
         .collect();
     keys.sort_unstable();
-    keys.dedup();
-    keys
-}
-
-/// The COMDATs some copy of which selects by size or contents, even one a larger
-/// displaced: an ANY copy then merges into that selection (`bald_pe_comdat`).
-fn content_comdats(par: &bald_par::Par, comdats: &[Vec<Option<bald_pe_comdat::Comdat<'_>>>]) -> Vec<u128> {
-    use bald_pe_comdat::Comdat;
-    let mut keys: Vec<u128> = par
-        .iter(comdats)
-        .flat_map_iter(|roles| {
-            roles.iter().filter_map(|role| match role {
-                Some(Comdat::Leader { key, selection }) if selection.content_sensitive() => Some(name_key(key)),
-                Some(Comdat::LocalOnly { key }) => Some(name_key(key)),
-                _ => None,
-            })
-        })
-        .collect();
-    par.sort_unstable(&mut keys);
     keys.dedup();
     keys
 }

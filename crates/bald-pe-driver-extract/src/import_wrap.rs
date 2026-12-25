@@ -62,12 +62,12 @@ fn wrapper_symbols<'w>(objects: &[ParsedCoff<'_>], wrap: &'w [String], prefix: &
     let mut named: FxHashMap<&[u8], Wrapper> = wrap.iter().map(|name| (name.as_bytes(), Wrapper::default())).collect();
     let prefix = format!("{prefix}__wrap_");
     for object in objects {
-        for symbol in &object.symbols {
+        for symbol in object.symbols.iter() {
             let weak = symbol.storage_class == IMAGE_SYM_CLASS_WEAK_EXTERNAL;
             if !weak && symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL {
                 continue;
             }
-            let spelling = object.symbol_name(symbol);
+            let spelling = object.symbol_name(&symbol);
             let base = spelling.strip_prefix(b"__imp_");
             let slot = base.is_some();
             let Some(wrapper) =

@@ -7,19 +7,20 @@ use bald_pe_icf_types::folds::Folds;
 use bald_pe_placements::Placements;
 use bald_pe_write_types::InputSectionRef;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
-use rustc_hash::FxHashMap;
+use rustc_hash::FxHashSet;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 
-/// Which sections hold address-taken functions, and the names that are
-/// referenced so but that no input defines, each with whether explicitly.
+/// Which sections hold address-taken functions, the `roots` among them, and
+/// the names that an input takes the address of but that none defines, some
+/// more than once.
 pub fn aligned<'a>(
     par: &Par,
     objects: &'a [CoffObject<'_>],
     placements: &[Placements],
-    roles: &[Vec<Option<Comdat<'_>>>],
+    roles: &[Vec<Option<Comdat>>],
     folds: &Folds,
-    (roots, externals): (&[&'a [u8]], &Externals<'_>),
-) -> (Vec<Vec<bool>>, FxHashMap<&'a [u8], bool>) {
+    (roots, externals): (&[&[u8]], &Externals<'_>),
+) -> (Vec<Vec<bool>>, Vec<&'a [u8]>) {
     let wanted = Wanted::new(par, externals);
     // Every object's relocations or `.gfids` tables, in parallel.
     let marks: Vec<Marks<'a>> = par
@@ -32,30 +33,28 @@ pub fn aligned<'a>(
     let mark = |target: InputSectionRef| result[target.object().index()][target.section().index()].store(true, Relaxed);
     par.iter(&marks).for_each(|marks| marks.targets.iter().copied().for_each(mark));
     // Names no symbol the link keeps has: a table can still list one.
-    let mut others: FxHashMap<&'a [u8], bool> = FxHashMap::default();
+    let mut others: Vec<&'a [u8]> = Vec::new();
     let mut groups = Vec::with_capacity(marks.len());
     for marks in marks {
         groups.push(marks.named);
-        for (name, explicit) in marks.others {
-            *others.entry(name).or_insert(false) |= explicit;
-        }
+        others.extend(marks.others);
     }
-    let mut named: Vec<Asked<'a>> = bald_parallel_write::par_flatten(par, groups);
+    let mut named: Vec<Asked> = bald_parallel_write::par_flatten(par, groups);
     for &name in roots {
-        match wanted.id(None, || name) {
-            Some(id) if wanted.ask(id, true) => named.push((id, name)),
-            Some(_) => {}
-            None => drop(others.insert(name, true)),
+        if let Some(id) = wanted.id(None, || name)
+            && wanted.ask(id, true)
+        {
+            named.push((id, None));
         }
     }
     // Of a name's retained definitions the first in input order counts.
-    let undefined: Vec<(&'a [u8], bool)> = (par.iter(&named))
-        .filter_map(|&(id, name)| {
+    let undefined: Vec<&'a [u8]> = (par.iter(&named))
+        .filter_map(|&(id, source)| {
             let explicit = wanted.explicit(id);
             let Some((oi, index)) = externals.first(id as u32) else {
-                return Some((name, explicit));
+                return source.map(|(object, symbol)| objects[object as usize].symbol_name_of(symbol));
             };
-            let symbol = &objects[oi].symbols[index];
+            let symbol = &objects[oi].symbols.at(index);
             if explicit || symbol.sym_type & 0x30 == 0x20 {
                 let target = InputSectionRef::from_indices_unchecked(oi, symbol.section_number as usize - 1);
                 mark(folds.representative(target));
@@ -66,6 +65,23 @@ pub fn aligned<'a>(
     others.extend(undefined);
     let result = par.into_iter(result).map(|marks| marks.into_iter().map(AtomicBool::into_inner).collect()).collect();
     (result, others)
+}
+
+/// Which of `imports` have their address taken: by an input, by the `names`
+/// that [`aligned`] gave, or as one of `roots`, which no input defines.
+pub fn taken<'i>(
+    par: &Par,
+    imports: impl Iterator<Item = &'i [u8]>,
+    names: &[&[u8]],
+    roots: &[&[u8]],
+    externals: &Externals<'_>,
+) -> FxHashSet<&'i [u8]> {
+    let imports: FxHashSet<&[u8]> = imports.collect();
+    let undefined = |name: &[u8]| externals.id(name).is_none_or(|id| externals.first(id).is_none());
+    let mut taken: FxHashSet<&[u8]> =
+        par.iter(names).with_min_len(1024).filter_map(|&name| imports.get(name).copied()).collect();
+    taken.extend(roots.iter().filter(|name| undefined(name)).filter_map(|&name| imports.get(name).copied()));
+    taken
 }
 
 /// The names that are referenced, by their IDs, and whether explicitly.
@@ -104,17 +120,18 @@ impl<'e, 'n> Wanted<'e, 'n> {
     }
 }
 
-/// A referenced name and its ID.
-type Asked<'a> = (usize, &'a [u8]);
+/// A referenced name's ID, and the object and symbol to read it from, but for
+/// a root's: reading a symbol's name is most of the cost of using it.
+type Asked = (usize, Option<(u32, u32)>);
 
 /// What one object contributes.
 struct Marks<'a> {
     /// The sections it marks, after folding.
     targets: Vec<InputSectionRef>,
     /// The undefined names it is the first to reference.
-    named: Vec<Asked<'a>>,
-    /// Those without an ID, each with whether explicitly.
-    others: Vec<(&'a [u8], bool)>,
+    named: Vec<Asked>,
+    /// Those without an ID.
+    others: Vec<&'a [u8]>,
 }
 
 /// One object's [`Marks`]: what its `.gfids$y` tables name (a CFG object) or
@@ -123,17 +140,18 @@ fn object_marks<'a>(
     oi: usize,
     object: &'a CoffObject<'_>,
     placements: &[Placements],
-    roles: &[Option<Comdat<'_>>],
+    roles: &[Option<Comdat>],
     folds: &Folds,
     wanted: &Wanted<'_, '_>,
 ) -> Marks<'a> {
     let mut marks = Marks { targets: Vec::new(), named: Vec::new(), others: Vec::new() };
     let ids = wanted.ids(object);
     let cfg = (object.symbol_index().features.iter())
-        .map(|&index| &object.symbols[index as usize])
-        .any(|symbol| symbol.value & 0x800 != 0 && object.symbol_name(symbol) == b"@feat.00");
+        .map(|&index| object.symbols.at(index as usize))
+        .any(|symbol| symbol.value & 0x800 != 0 && object.symbol_name(&symbol) == b"@feat.00");
     // What a symbol marks does not depend on the reference: once is enough.
     let mut seen = vec![false; object.symbols.len()];
+    let mut folded = folds.of_object(oi).iter().map(|(section, _)| section.section().index()).peekable();
     let sections: &mut dyn Iterator<Item = usize> =
         if cfg { &mut object.guard_sections() } else { &mut placements[oi].kept().map(|(si, _)| si) };
     for si in sections {
@@ -154,8 +172,12 @@ fn object_marks<'a>(
             if owner != si && placements[oi][owner].dropped() {
                 continue;
             }
-        } else if placements[oi][si].folded {
-            continue;
+        } else {
+            // Until sections are placed, only `folds` tells. Both ascend.
+            while folded.next_if(|&at| at < si).is_some() {}
+            if placements[oi][si].folded || folded.peek() == Some(&si) {
+                continue;
+            }
         }
         let mut mark = |index: usize, explicit: bool| {
             let Some(symbol) = object.symbols.get(index) else {
@@ -165,11 +187,13 @@ fn object_marks<'a>(
                 return;
             }
             if symbol.section_number <= 0 {
-                let name = object.symbol_name(symbol);
-                match wanted.id(ids.map(|ids| ids[index]), || name) {
-                    Some(id) if wanted.ask(id, explicit) => marks.named.push((id, name)),
+                let name = || object.symbol_name(&symbol);
+                match wanted.id(ids.map(|ids| ids[index]), name) {
+                    Some(id) if wanted.ask(id, explicit) => {
+                        marks.named.push((id, Some((oi as u32, index as u32))));
+                    }
                     Some(_) => {}
-                    None => marks.others.push((name, explicit)),
+                    None => marks.others.push(name()),
                 }
                 return;
             }

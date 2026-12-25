@@ -58,10 +58,10 @@ fn alias_probes_share_the_native_group_but_ordinary_weak_fallbacks_do_not() {
             let roles = lto_roles(&objects, &[1]).unwrap();
             let Some(Comdat::Leader { key, .. }) = roles[1][0] else { panic!("probe leader") };
             if selection == 6 {
-                assert_eq!(key, b"public_vftable");
+                assert_eq!(key.name(&objects[1]), b"public_vftable");
                 assert_eq!(select_comdats(par, &objects, &roles, false, None).unwrap(), [vec![true], vec![false]]);
             } else {
-                assert_eq!(key, b".weak.public_vftable.default.function");
+                assert_eq!(key.name(&objects[1]), b".weak.public_vftable.default.function");
             }
         }
     })

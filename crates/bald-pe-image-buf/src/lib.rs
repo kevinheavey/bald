@@ -24,6 +24,21 @@ pub fn mapping_pays() -> bool {
     })
 }
 
+/// Allocate the first `len` bytes of `file` at once. Each fault of a page
+/// without a block takes a lock of the file to reserve one, for which 27
+/// workers queued: with this and huge pages, faulting in Chromium's 459 MB
+/// took 37 ms, not 72. A tmpfs would clear the pages here, one by one.
+fn allocate(file: &std::fs::File, len: usize) {
+    #[cfg(target_os = "linux")]
+    if let Ok(len) = i64::try_from(len)
+        && nix::sys::statfs::fstatfs(file).is_ok_and(|fs| fs.filesystem_type() != nix::sys::statfs::TMPFS_MAGIC)
+    {
+        let _ = nix::fcntl::fallocate(file, nix::fcntl::FallocateFlags::empty(), 0, len);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = (file, len);
+}
+
 /// Write `bytes` at `offset` of an image written before.
 pub fn write_at(path: &std::path::Path, offset: u64, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::{Seek as _, Write as _};
@@ -55,10 +70,13 @@ impl ImageBuf {
     /// room to grow to `capacity`. None if it cannot be sized or mapped.
     pub fn mapped(file: std::fs::File, len: usize, capacity: usize) -> Option<Self> {
         let capacity = capacity.max(len).max(1);
+        allocate(&file, len);
         file.set_len(u64::try_from(capacity).ok()?).ok()?;
         // SAFETY: the caller's fresh output file, which nothing else maps or
         // writes while the link builds its image.
         let map = unsafe { memmap2::MmapMut::map_mut(&file) }.ok()?;
+        #[cfg(target_os = "linux")]
+        let _ = map.advise(memmap2::Advice::HugePage);
         Some(ImageBuf { storage: Storage::Mapped { map, len, file } })
     }
 

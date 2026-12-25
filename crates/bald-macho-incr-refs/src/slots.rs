@@ -1,9 +1,9 @@
 //! Persist source-owned synthetic cells without conflating local symbol names.
 use bald_macho_incr_slots_state::local_slots::{LocalSlot, LocalSlots};
 use bald_macho_incr_state::ImportState;
+use bald_macho_name_map::NameSet;
 use bald_macho_names::NameId;
 use bald_macho_patch_snapshot::record::IncrementalSource;
-use rustc_hash::FxHashSet;
 /// Locals cannot be referenced by other source objects. Only the owner of
 /// each cell must survive a patch: all of that owner's references are relocated.
 pub fn record(link: &IncrementalSource<'_>) -> Option<LocalSlots> {
@@ -89,7 +89,7 @@ pub fn selectors(
     objects: &[bald_macho_input::MachoObject<'_>],
     placements: &bald_macho_core::MachoPlacements,
     names: &bald_macho_names::ObjectNames,
-    slots: &rustc_hash::FxHashMap<bald_macho_names::NameId, u64>,
+    slots: &bald_macho_name_map::NameMap<u64>,
     oi: usize,
 ) -> bald_macho_incr_slots_state::selector_refs::SelectorRefs {
     if slots.is_empty() {
@@ -126,7 +126,7 @@ fn unlinked_references(
     source: &bald_macho_patch_snapshot::record::PatchSource<'_>,
     link: &bald_macho_patch_snapshot::record::IncrementalSource<'_>,
 ) -> Vec<NameId> {
-    let mut unseen: FxHashSet<NameId> =
+    let mut unseen: NameSet =
         link.import_ordinal.keys().copied().filter(|name| !link.imports.names.contains(name)).collect();
     let mut found: Vec<NameId> = (link.lto_facts.references.iter())
         .filter_map(|(name, _)| link.names.find(name))
@@ -169,7 +169,7 @@ pub fn imports(
         table.count(references)?;
         table
     };
-    let names: FxHashSet<NameId> = (slots.names.iter().copied())
+    let names: NameSet = (slots.names.iter())
         .chain(unlinked_references(source, link))
         .chain(slots.stub.keys().copied())
         .chain(slots.got.keys().copied())

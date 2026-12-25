@@ -595,7 +595,8 @@ the same read-only bytes. That Bald only keeps copies like these two kinds is st
 **Tested** by [replaced_link.py](../verification/replaced_link.py), in CI with fixed seeds. It edits C and C++ programs: functions and data grow,
 shrink, come, go and move to another file. For each re-placed file it finds where the sections of the current objects are, from the symbol
 table and from what relocations store. It checks their room, their bytes, every relocation, the unwind records, the tables and headers,
-and that nothing else changed. Names and dynamic relocations are compared with a link from scratch, and the programs run. On 2026-12-24
+and that nothing else changed. The headers of new sections have to follow that of the last loaded section, and links between sections count
+them. The test also changes each field of each header, and the check has to refuse that. Names and dynamic relocations are compared with a link from scratch, and the programs run. On 2026-12-24
 more than 2,000 x86-64 files were checked, as static, static-PIE, PIE, fixed-address and shared outputs in both modes. Found:
 
 - Where the loader writes a symbol's address, a full x86-64 link in GNU mode leaves 0, as GNU ld does. A patch wrote the addend. The same

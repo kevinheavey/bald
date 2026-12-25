@@ -13,6 +13,9 @@ bald-par.workspace = true
 memmap2.workspace = true
 rayon.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+nix = { workspace = true, features = ["fs"] }
+
 [target.'cfg(unix)'.dependencies]
 bald-output-stage.workspace = true
 

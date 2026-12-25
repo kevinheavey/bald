@@ -5,7 +5,10 @@
 //! the archive members are chosen, before the libraries are read; a thread
 //! of its own starts there.
 use bald_macho_input::{MachoObject, SymbolName};
-use bald_macho_names::{NameId, NameTable, ObjectNames, ObjectNamesBuilder, shared::Shared};
+use bald_macho_names::{
+    NameId, NameTable, ObjectNames, ObjectNamesBuilder,
+    shared::{Finished, Shared},
+};
 use rayon::iter::ParallelIterator as _;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::thread::Scope;
@@ -19,6 +22,10 @@ const MIN_SYMBOLS: usize = 1 << 15;
 const MIN_SHARED: usize = 3 << 18;
 const THREADS: usize = 3;
 
+/// Workers of a pool that numbers the shared names itself, after the split:
+/// one thread beside it was still numbering 35 ms after a wide pool's split.
+const WIDE: usize = 16;
+
 /// Every input symbol's name, interned in input order.
 pub struct Interned<'link> {
     pub names: NameTable<'link>,
@@ -29,7 +36,13 @@ pub struct Interned<'link> {
 
 /// The names of `objects`, being interned or not started.
 #[derive(Default)]
-pub struct Ahead<'link>(Option<Receiver<Interned<'link>>>);
+pub struct Ahead<'link>(Option<Receiver<Started<'link>>>);
+
+enum Started<'link> {
+    Done(Interned<'link>),
+    /// Every name is in the table, for the link's pool to number.
+    Unnumbered(Unnumbered<'link>),
+}
 
 impl<'link> Ahead<'link> {
     /// Start interning the names of `objects` if the link is large and may
@@ -44,11 +57,19 @@ impl<'link> Ahead<'link> {
             return Self(None);
         }
         let shared = symbols >= MIN_SHARED && rayon::current_num_threads() >= 2 * THREADS;
+        let wide = rayon::current_num_threads() >= WIDE;
         let symbol_names = symbol_names(par, objects);
         let (send, interned) = sync_channel(1);
         let started = std::thread::Builder::new().spawn_scoped(scope, move || {
             // The link may have failed and dropped the receiver.
-            let _ = send.send(if shared { intern_shared(&symbol_names) } else { intern(&symbol_names) });
+            let _ = send.send(if !shared {
+                Started::Done(intern(&symbol_names))
+            } else if wide {
+                Started::Unnumbered(insert_shared(&symbol_names))
+            } else {
+                let Unnumbered { shared, starts, kept } = insert_shared(&symbol_names);
+                Started::Done(shared.finish(starts, kept).into())
+            });
         });
         Self(started.is_ok().then_some(interned))
     }
@@ -66,7 +87,11 @@ impl<'link> Ahead<'link> {
         };
         let done = split(par, objects);
         // Its thread stops without sending only by panicking.
-        (ahead.recv().expect("interning Mach-O names panicked"), done)
+        let interned = match ahead.recv().expect("interning Mach-O names panicked") {
+            Started::Done(interned) => interned,
+            Started::Unnumbered(Unnumbered { shared, starts, kept }) => shared.finish_on(par, starts, kept).into(),
+        };
+        (interned, done)
     }
 }
 
@@ -79,8 +104,21 @@ fn is_boundary(name: &[u8]) -> bool {
     name.starts_with(b"section$") || name.starts_with(b"segment$")
 }
 
-/// `intern`, from `THREADS` threads.
-fn intern_shared<'link>(symbol_names: &[Vec<SymbolName<'link>>]) -> Interned<'link> {
+struct Unnumbered<'link> {
+    shared: Shared<'link>,
+    starts: Vec<usize>,
+    /// The symbols that may be bound references.
+    kept: Vec<usize>,
+}
+
+impl<'link> From<Finished<'link>> for Interned<'link> {
+    fn from((names, object_names, boundary_names): Finished<'link>) -> Self {
+        Self { names, object_names, boundary_names }
+    }
+}
+
+/// Insert every name from `THREADS` threads.
+fn insert_shared<'link>(symbol_names: &[Vec<SymbolName<'link>>]) -> Unnumbered<'link> {
     let mut starts = Vec::with_capacity(symbol_names.len() + 1);
     let mut symbols = 0;
     starts.push(symbols);
@@ -89,7 +127,7 @@ fn intern_shared<'link>(symbol_names: &[Vec<SymbolName<'link>>]) -> Interned<'li
         starts.push(symbols);
     }
     let shared = Shared::new(symbol_names.concat());
-    let boundaries = std::thread::scope(|scope| {
+    let kept = std::thread::scope(|scope| {
         // Without another thread this one inserts everything.
         let others: Vec<_> = (1..THREADS)
             .filter_map(|_| std::thread::Builder::new().spawn_scoped(scope, || shared.work(is_boundary)).ok())
@@ -100,8 +138,7 @@ fn intern_shared<'link>(symbol_names: &[Vec<SymbolName<'link>>]) -> Interned<'li
         }
         boundaries
     });
-    let (names, object_names, boundary_names) = shared.finish(starts, boundaries);
-    Interned { names, object_names, boundary_names }
+    Unnumbered { shared, starts, kept }
 }
 
 fn intern<'link>(symbol_names: &[Vec<SymbolName<'link>>]) -> Interned<'link> {
@@ -172,7 +209,8 @@ mod tests {
                 assert_eq!(ahead.0.is_some(), bald_execution::parallelism() > 1);
                 ahead.finish(par, &mut objects, clear).0
             });
-            let shared = intern_shared(&symbol_names(par, &parse()));
+            let Unnumbered { shared, starts, kept } = insert_shared(&symbol_names(par, &parse()));
+            let shared: Interned<'_> = shared.finish_on(par, starts, kept).into();
             assert_eq!(shared.names.len(), beside.names.len());
             assert_eq!(shared.boundary_names, beside.boundary_names);
             assert_eq!(ahead.names.len(), count + count / 2);

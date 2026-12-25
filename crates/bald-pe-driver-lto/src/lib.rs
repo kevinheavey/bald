@@ -36,7 +36,7 @@ pub fn first_gcc_lto_slim<'a, 'o, T: std::ops::Deref<Target = coff::CoffObject<'
 fn is_gcc_lto_slim(object: &coff::CoffObject<'_>) -> bool {
     object.has_gnu_lto_sections()
         && object.symbols.iter().any(|symbol| {
-            let name = object.symbol_name(symbol);
+            let name = object.symbol_name(&symbol);
             name == b"__gnu_lto_slim" || name == b"___gnu_lto_slim"
         })
 }

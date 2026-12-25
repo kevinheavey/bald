@@ -1,4 +1,5 @@
-use bald_symbol_pattern::bytes::BytePattern;
+use bald_macho_name_map::{NameMap, NameSet};
+use bald_symbol_pattern::bytes::{BytePattern, PatternSet};
 pub mod match_atoms;
 pub mod placement;
 /// Weak definitions in a patch, resolved as the full link resolved them:
@@ -93,7 +94,7 @@ pub fn atom_keys(object: &MachoObject, symbols_by_atom: &[Vec<usize>]) -> Vec<u6
 pub fn live_atoms(
     par: &bald_par::Par,
     objects: &[MachoObject<'static>],
-    globals: &FxHashMap<NameId, Def>,
+    globals: &NameMap<Def>,
     names: &NameTable,
     object_names: &ObjectNames,
     symbols_by_atom: &[Vec<Vec<usize>>],
@@ -105,7 +106,7 @@ pub fn live_atoms(
     dead_strip: bool,
     keep_all_globals: bool,
     (exported, unexported): (Option<&[BytePattern]>, Option<&[BytePattern]>),
-    (weak, hidden): (&FxHashSet<NameId>, &FxHashSet<NameId>),
+    (weak, hidden): (&NameSet, &NameSet),
 ) -> Vec<Vec<bool>> {
     if !dead_strip {
         return objects
@@ -114,8 +115,7 @@ pub fn live_atoms(
             .map(|(oi, object)| (0..object.sections.len()).map(|ai| !dropped.contains(&(oi, ai))).collect())
             .collect();
     }
-    let exported = exported.map(bald_symbol_pattern::bytes::PatternSet::new);
-    let unexported = unexported.map(bald_symbol_pattern::bytes::PatternSet::new);
+    let [exported, unexported] = [exported, unexported].map(|list| list.map(PatternSet::new));
     let mut selected = vec![None; names.len()];
     for (&name, &definition) in globals {
         if let Def::Section { obj, sect, .. } = definition {

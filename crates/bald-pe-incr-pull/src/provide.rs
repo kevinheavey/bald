@@ -59,7 +59,7 @@ pub fn stand_ins<'a>(
     let mut again: FxHashMap<u128, Vec<usize>> = FxHashMap::default();
     if !state.stand_ins.is_empty() {
         for (at, object) in objects {
-            for key in object.symbols.iter().filter(|s| literal(object, s)).map(|s| name_key(object.symbol_name(s))) {
+            for key in object.symbols.iter().filter(|s| literal(object, s)).map(|s| name_key(object.symbol_name(&s))) {
                 again.entry(key).or_default().push(*at);
             }
         }
@@ -309,7 +309,7 @@ fn check_copies(
         let mut firsts = FxHashSet::default();
         let lone = OnceCell::new();
         for (key, at) in definitions(par, object, &keys[&index]) {
-            let (entry, symbol) = ((key, index as u32), &object.symbols[at]);
+            let (entry, symbol) = ((key, index as u32), &object.symbols.at(at));
             if firsts.insert(key)
                 && copies.contains(&entry)
                 && same_copy((state, &mut slots), output, object, symbol, key)
@@ -335,15 +335,15 @@ fn check_copies(
 /// The symbols, in order, with which `object` defines names in `wanted`.
 fn definitions(par: &bald_par::Par, object: &CoffObject<'_>, wanted: &FxHashSet<u128>) -> Vec<(u128, usize)> {
     use rayon::prelude::*;
-    let wanted = |(at, s): (usize, &bald_coff_types::Symbol)| {
+    let wanted = |(at, s): (usize, bald_coff_types::Symbol)| {
         let defined = s.storage_class == bald_coff_types::IMAGE_SYM_CLASS_EXTERNAL && s.section_number > 0;
-        let key = defined.then(|| name_key(object.symbol_name(s)))?;
+        let key = defined.then(|| name_key(object.symbol_name(&s)))?;
         wanted.contains(&key).then_some((key, at))
     };
     if object.symbols.len() < 4096 {
         object.symbols.iter().enumerate().filter_map(wanted).collect()
     } else {
-        par.iter(&object.symbols[..]).enumerate().filter_map(wanted).collect()
+        object.symbols.par_iter(par).enumerate().filter_map(wanted).collect()
     }
 }
 

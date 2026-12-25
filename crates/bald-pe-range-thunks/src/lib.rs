@@ -198,7 +198,7 @@ pub fn sites<'a>(
                     Some(symbol)
                         if matches!(symbol.storage_class, IMAGE_SYM_CLASS_EXTERNAL | IMAGE_SYM_CLASS_WEAK_EXTERNAL) =>
                     {
-                        Target::Name(object.symbol_name(symbol), immediate)
+                        Target::Name(object.symbol_name(&symbol), immediate)
                     }
                     Some(_) => Target::Local(object_index, index, immediate),
                     None => Target::Unique(site),

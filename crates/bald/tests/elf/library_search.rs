@@ -185,12 +185,10 @@ fn search_skips_incompatible_libraries() {
         assert!(output.status.success(), "{library}: {stderr}");
         let deps = std::fs::read_to_string(root.join("out.d")).unwrap();
         for skipped in skipped {
-            // The search joins directory and name the host's way, as lld does.
-            let path = root.join(skipped.replace('/', std::path::MAIN_SEPARATOR_STR));
-            assert!(
-                stderr.contains(&format!("skipping incompatible {} when searching for {library}", path.display())),
-                "{stderr}"
-            );
+            // GNU ld puts `/` between the directory as given and the name.
+            let (dir, name) = skipped.split_once('/').unwrap();
+            let path = format!("{}/{name}", root.join(dir).display());
+            assert!(stderr.contains(&format!("skipping incompatible {path} when searching for {library}")), "{stderr}");
             // Replacing an incompatible library can change which input wins.
             assert!(deps.lines().any(|l| l.ends_with(&format!("{skipped}:"))), "{deps}");
         }

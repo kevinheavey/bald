@@ -15,6 +15,7 @@ bald-error-core.workspace = true
 bald-input-copy-hash.workspace = true
 bald-name-table.workspace = true
 bald-macho-read.workspace = true
+bald-macho-references.workspace = true
 bytemuck.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true

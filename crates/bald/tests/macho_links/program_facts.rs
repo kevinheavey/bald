@@ -145,7 +145,7 @@ fn datum(rng: &mut Rng, text: &mut String, object: usize, id: usize) -> (Datum, 
     if section.is_empty() {
         writeln!(text, ".globl {name}\n.zerofill __DATA,__bss,{name},{size},{power}").unwrap();
     } else {
-        writeln!(text, ".section {section}\n.globl {name}\n.p2align {power}\nL{name}: {name}: .byte {}", list(&bytes))
+        writeln!(text, ".section {section}\n.globl {name}\n.p2align {power}\n{name}: L{name}: .byte {}", list(&bytes))
             .unwrap();
     }
     let extent = if merged { 0 } else { size };
@@ -284,7 +284,7 @@ fn program(rng: &mut Rng, arm64: bool, far: bool) -> Program {
             writeln!(
                 text,
                 ".section {section}\n.globl _pad{object}{name}\n_pad{object}{name}: .space {padding}\n\
-                 .globl {name}\n.weak_definition {name}\n.p2align {}\nL{name}: {name}: .byte {}",
+                 .globl {name}\n.weak_definition {name}\n.p2align {}\n{name}: L{name}: .byte {}",
                 align.trailing_zeros(),
                 list(bytes)
             )

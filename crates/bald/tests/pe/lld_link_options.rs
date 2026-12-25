@@ -130,6 +130,28 @@ fn lld_link_defaults_differ_from_gnu_defaults() {
     assert_eq!(headers(&gnu_exe).dll_characteristics & TERMINAL_SERVER_AWARE, 0);
 }
 
+/// One thread hashed a large PDB's types in another way than several did, so
+/// its GUID, and with that the image, differed.
+#[test]
+fn a_large_pdb_is_the_same_from_one_thread() {
+    let Some(t) = fixture(&[]) else { return };
+    let source = "int main(void){ return 42; }\n";
+    let object = t.cc_flags("x86_64-pc-windows-msvc", "large.c", source, &["-g", "-gcodeview"]);
+    // Unused bytes past its end, a hole, only make its PDB seem large.
+    fs::File::options().write(true).open(&object).unwrap().set_len(700 << 20).unwrap();
+    let link = |threads: &str| {
+        let (image, pdb) = (t.path("large.exe"), t.path("large.pdb"));
+        let mut command = t.as_lld_link();
+        command.args(["/entry:main", "/nodefaultlib", "/debug", "/incremental:no"]).env("BALD_THREADS", threads);
+        run(command.path_arg("/out", &image).path_arg("/pdb", &pdb).arg(&object));
+        (fs::read(image).unwrap(), fs::read(pdb).unwrap())
+    };
+    let one = link("1");
+    for threads in ["2", "4"] {
+        assert!(link(threads) == one, "{threads} threads");
+    }
+}
+
 /// lld-link requires a DLL's entry point, `_DllMainCRTStartup` unless
 /// /ENTRY names another, and /NOENTRY lifts that. GNU-style links keep
 /// GNU ld's leniency.
@@ -1602,7 +1624,6 @@ fn resource_data_is_eight_byte_aligned() {
 #[cfg(windows)]
 #[test]
 fn outputs_are_final_when_the_link_returns() {
-    use std::os::windows::fs::OpenOptionsExt as _;
     let Some(t) = fixture(&[]) else { return };
     let main = main_object(&t);
     // Enough names for a PDB of more than 4 MiB, which is written through a view.
@@ -1611,17 +1632,77 @@ fn outputs_are_final_when_the_link_returns() {
     let outputs = ["app.exe", "app.pdb"].map(|name| t.path(name));
     for link in 0..2 {
         let mut command = t.as_lld_link();
-        command.args(["/entry:main", "/nodefaultlib", "/debug", "/incremental"]);
+        command.args(["/entry:main", "/nodefaultlib", "/debug", "/incremental", "--fork"]);
         command.path_arg("/out", &outputs[0]).path_arg("/pdb", &outputs[1]).arg(&main).arg(&names);
         assert_ok(&command.output().unwrap());
         let modified = || outputs.each_ref().map(|path| fs::metadata(path).unwrap().modified().unwrap());
         let times = modified();
-        for path in &outputs {
-            fs::File::options().read(true).share_mode(1).open(path).unwrap();
-        }
+        assert_opens_without_writers(&outputs);
         assert!(fs::metadata(&outputs[1]).unwrap().len() >= 4 << 20);
         std::thread::sleep(std::time::Duration::from_millis(500));
         assert_eq!(modified(), times, "link {link}");
+    }
+}
+
+/// Open files as they are at once, letting nobody else write to them.
+#[cfg(windows)]
+fn assert_opens_without_writers(paths: &[std::path::PathBuf]) {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let opened: Vec<_> =
+        paths.iter().map(|path| (path, fs::File::options().read(true).share_mode(1).open(path).err())).collect();
+    assert!(opened.iter().all(|(_, error)| error.is_none()), "{opened:?}");
+}
+
+/// The worker of a link of many inputs unmaps its outputs before it reports the
+/// link done. A small PDB is unmapped too soon after that to notice; a large one
+/// took 12 ms and more, in which it could not be opened.
+#[cfg(windows)]
+#[test]
+fn large_outputs_have_no_writer_when_the_link_returns() {
+    let Some(t) = fixture(&[]) else { return };
+    let main = main_object(&t);
+    // The PDB takes this whole, and a link of 256 inputs has a worker.
+    fs::File::create(t.path("large.natvis")).unwrap().set_len(200 << 20).unwrap();
+    let mut inputs = vec![main];
+    inputs.extend((0..256).map(|n| t.cc(&format!("u{n}.c"), &format!("int u{n};\n"))));
+    let outputs = ["app.exe", "app.lib", "app.map", "app.pdb", "public.pdb"].map(|name| t.path(name));
+    // The second link of each has the outputs of the first to replace, or to patch.
+    for (option, pdb) in
+        [("/incremental:no", false), ("/incremental:no", true), ("/incremental", false), ("/incremental", true)]
+    {
+        let outputs = &outputs[..if pdb { 5 } else { 3 }];
+        for link in 0..2 {
+            inputs[1] = t.cc("u0.c", &format!("int u0 = {};\n", link + 1));
+            let mut command = t.as_lld_link();
+            command.args(["/entry:main", "/nodefaultlib", "/export:main", option, "--fork"]).args(&inputs);
+            for (option, output) in ["/out", "/implib", "/map", "/pdb", "/pdbstripped"].iter().zip(outputs) {
+                command.path_arg(option, output);
+            }
+            if pdb {
+                command.arg("/debug").path_arg("/natvis", &t.path("large.natvis"));
+            }
+            assert_ok(&command.output().unwrap());
+            assert_opens_without_writers(outputs);
+        }
+    }
+    assert!(fs::metadata(&outputs[3]).unwrap().len() >= 200 << 20);
+}
+
+/// The mappings of ELF libraries and -r outputs outlived the release of the
+/// build too: under Wine, 9 of 20 and 20 of 20 could not be opened at once.
+#[cfg(windows)]
+#[test]
+fn large_elf_outputs_have_no_writer_when_the_link_returns() {
+    let Some(t) = fixture(&[]) else { return };
+    let source = "__attribute__((section(\".data\"))) char large[120 << 20] = {1};\n";
+    let object = t.cc_flags("x86_64-linux-gnu", "large.c", source, &[]);
+    for kind in ["-r", "-shared"] {
+        let output = t.path(&format!("large{kind}"));
+        for _ in 0..6 {
+            let mut command = std::process::Command::new(bald_test_support_base::bald_bfd_executable());
+            assert_ok(&command.args([kind, "-o"]).arg(&output).arg(&object).output().unwrap());
+            assert_opens_without_writers(std::slice::from_ref(&output));
+        }
     }
 }
 

@@ -68,6 +68,7 @@ fn try_all(
         }
     }
     let mut goals: Vec<Goal<'_>> = Vec::new();
+    let archives = Archives::of(shelf);
     // Each round looks at who asks for the members that the one before found.
     for _ in 0..4 {
         if wanted.is_empty() {
@@ -78,9 +79,9 @@ fn try_all(
             return None;
         }
         for key in wanted.drain() {
-            goals.push(goal(shelf, key)?);
+            goals.push(goal(shelf, &archives, key)?);
         }
-        let found = round(par, shelf, changed, (&entries, &placed), &goals[first..])?;
+        let found = round(par, shelf, changed, (&entries, &placed, &archives), &goals[first..])?;
         for (goal, (sure, askers)) in goals[first..].iter_mut().zip(found) {
             (goal.sure, goal.askers) = (sure, askers);
         }
@@ -127,10 +128,27 @@ fn archives<'a>(shelf: &'a Shelf<'_, '_, '_>) -> impl Iterator<Item = &'a str> {
     archives.filter_map(|(key, _)| std::str::from_utf8(key).ok())
 }
 
+/// The link's regular archives, listed once: the cache has a record for each of tens of thousands of members beside them.
+struct Archives<'a> {
+    /// Each path, and the archive that the stable key of a member of it names.
+    paths: Vec<(&'a str, String)>,
+    /// Its place in the command line, if that tells one.
+    places: FxHashMap<&'a str, Option<usize>>,
+}
+
+impl<'a> Archives<'a> {
+    fn of(shelf: &'a Shelf<'_, '_, '_>) -> Self {
+        let named = |path| archive_of(&stable(&format!("{path}()"))).unwrap_or_default().to_owned();
+        let paths: Vec<_> = archives(shelf).map(|path| (path, named(path))).collect();
+        let places = paths.iter().map(|&(path, _)| (path, shelf.place(path))).collect();
+        Self { paths, places }
+    }
+}
+
 /// The member with a stable key, if its archive is one whose place the command line tells, and has a table.
-fn goal<'a>(shelf: &'a Shelf<'_, '_, '_>, key: String) -> Option<Goal<'a>> {
+fn goal<'a>(shelf: &'a Shelf<'_, '_, '_>, archives: &Archives<'a>, key: String) -> Option<Goal<'a>> {
     let of = archive_of(&key)?;
-    let archive = archives(shelf).find(|path| *path == of || archive_of(&stable(&format!("{path}()"))) == Some(of))?;
+    let &(archive, _) = archives.paths.iter().find(|(path, named)| *path == of || *named == of)?;
     let data = shelf.others.mapped(shelf.others.now(archive)).1?;
     let members = bald_elf_archive_patch::regular_members(data)?;
     let mut named = members.iter().filter(|(name, _)| stable(&format!("{archive}({name})")) == key);
@@ -138,7 +156,7 @@ fn goal<'a>(shelf: &'a Shelf<'_, '_, '_>, key: String) -> Option<Goal<'a>> {
     // (A member's bytes follow its header.)
     let header = (body.as_ptr() as usize).checked_sub(data.as_ptr() as usize + 60)?;
     let names = bald_ar::gnu_symbols(data)?.filter(|&(_, at)| at == header).map(|(name, _)| name).collect();
-    Some(Goal { at: shelf.place(archive)?, key, archive, names, header, sure: false, askers: Vec::new() })
+    Some(Goal { at: archives.places[archive]?, key, archive, names, header, sure: false, askers: Vec::new() })
 }
 
 type Entry<'a> = (&'a &'a [u8], &'a bald_input_cache_format::EntryView<'a>);
@@ -149,7 +167,7 @@ fn round(
     par: &bald_par::Par,
     shelf: &Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
-    (entries, placed): (&[Entry<'_>], &[&Object]),
+    (entries, placed, archives): (&[Entry<'_>], &[&Object], &Archives<'_>),
     goals: &[Goal<'_>],
 ) -> Option<Vec<(bool, Vec<String>)>> {
     let hash = |name: &[u8]| name_confirm(shelf.keys, name);
@@ -217,17 +235,22 @@ fn round(
     let lengths = texts.keys().fold(0u64, |lengths, name| lengths | 1 << (name.len() % 64));
     let text = |name: &[u8]| (lengths >> (name.len() % 64) & 1 != 0).then(|| texts.get(name).copied()).flatten();
     // An object, a library or an option can define a name ahead of all archives.
-    let of_archive = |key: &str| archive_of(key).is_some_and(|of| archives(shelf).any(|path| path == of));
+    let of_archive = |key: &str| archive_of(key).is_some_and(|of| archives.places.contains_key(of));
     let defines = found.iter().filter(|(key, _, says)| matches!(says, Says::Defines) && !of_archive(key));
     let mut elsewhere: FxHashSet<u64> = defines.map(|&(_, hash, _)| hash).collect();
     elsewhere.extend(shelf.assigned().iter().filter_map(|name| text(name)));
     // Which archive comes first of those with a member that defines a name, and which goal that member is.
     let scripts = bald_elf_replace_places::Scripts::read(par, shelf).ok()?;
     let mut first: FxHashMap<u64, (usize, Option<usize>)> = FxHashMap::default();
-    for path in archives(shelf) {
-        let data = shelf.others.mapped(shelf.others.now(path)).1?;
-        for (name, header) in bald_ar::gnu_symbols(data)? {
-            let Some(hash) = text(name) else { continue };
+    // (The tables are read on every core: a Rust link has a thousand.)
+    let mapped = archives.paths.iter().map(|&(path, _)| Some((path, shelf.others.mapped(shelf.others.now(path)).1?)));
+    let mapped: Vec<(&str, &[u8])> = mapped.collect::<Option<_>>()?;
+    let symbols = |&(_, data): &(&str, &[u8])| -> Option<Vec<(u64, usize)>> {
+        Some(bald_ar::gnu_symbols(data)?.filter_map(|(name, header)| Some((text(name)?, header))).collect())
+    };
+    let listed: Vec<Vec<(u64, usize)>> = par.iter(&mapped).map(symbols).collect::<Option<_>>()?;
+    for (&(path, _), symbols) in mapped.iter().zip(listed) {
+        for (hash, header) in symbols {
             if goal_of(&hash).is_none_or(|k| (goals[k].archive, goals[k].header) != (path, header)) {
                 spoiled.insert(hash);
             }
@@ -271,7 +294,7 @@ fn round(
         match archive_of(&key).filter(|_| key.ends_with(')')) {
             Some(_) if key == goals[k].key => {}
             Some(archive) => {
-                let asks = archives(shelf).find(|path| *path == archive).and_then(|path| shelf.place(path));
+                let asks = archives.places.get(archive).copied().flatten();
                 if in_time(asks, goals[k].at) {
                     out[k].1.push(key);
                 }

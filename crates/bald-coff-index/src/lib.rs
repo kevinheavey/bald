@@ -6,6 +6,7 @@
 //! workers, and planning made a dozen to find a few import headers, weak
 //! externals or COMMON symbols, most often none.
 
+pub mod ahead;
 pub mod comdats;
 pub mod long_names;
 pub mod raw_sections;
@@ -90,7 +91,9 @@ impl Indexer {
             // An auxiliary record's place holds a symbol of class zero.
             self.undefined_locals |= symbol.section_number == IMAGE_SYM_UNDEFINED && symbol.storage_class != 0;
         }
-        if symbol.name_raw == *b"@feat.00" || symbol.name_len == 8 && symbol.long_name_offset().is_some() {
+        if symbol.name_raw == *b"@feat.00"
+            || symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE && symbol.long_name_offset().is_some()
+        {
             self.features.push(at);
         }
     }
@@ -108,9 +111,9 @@ impl Indexer {
 }
 
 impl SymbolIndex {
-    pub fn of(symbols: &[Symbol]) -> Self {
+    pub fn of(symbols: impl IntoIterator<Item = Symbol>) -> Self {
         let mut index = Indexer::default();
-        (0u32..).zip(symbols).for_each(|(at, symbol)| index.note(at, symbol));
+        (0u32..).zip(symbols).for_each(|(at, symbol)| index.note(at, &symbol));
         index.finish()
     }
 
@@ -146,6 +149,7 @@ impl SectionFamilies {
     /// A COMDAT that may follow the function its name's `$` suffix names, as
     /// GNU's unwind fragments do: not code, nor CodeView.
     pub const FRAGMENT: Self = Self(64);
+    pub const EH_FRAME: Self = Self(128);
 
     /// The family of a section called `name`; empty for most.
     pub fn of(name: &[u8]) -> Self {
@@ -154,6 +158,7 @@ impl SectionFamilies {
             b".edata" => Self::EDATA,
             [b'.', b'r', b's', b'r', b'c', ..] => Self::RSRC,
             [b'.', b't', b'l', b's', ..] => Self::TLS,
+            b".eh_frame" => Self::EH_FRAME,
             b".llvm.call-graph-profile" => Self::CALL_GRAPH_PROFILE,
             _ => Self(0),
         }
@@ -209,28 +214,28 @@ mod tests {
         let defined = symbol(IMAGE_SYM_CLASS_EXTERNAL, 1, 8);
         let undefined = symbol(IMAGE_SYM_CLASS_EXTERNAL, 0, 0);
         let local = symbol(IMAGE_SYM_CLASS_STATIC, 1, 0);
-        let plain = SymbolIndex::of(&[local, defined, Symbol::placeholder(), undefined]);
+        let plain = SymbolIndex::of([local, defined, Symbol::placeholder(), undefined]);
         let external = |index, value, section_number| External { index, value, section_number, sym_type: 0 };
         let externals = [external(1, 8, 1), external(3, 0, 0)];
         assert_eq!(plain, SymbolIndex { externals: externals.into(), undefined: [3].into(), ..Default::default() });
         assert_eq!(externals.map(|external| external.section()), [Some(0), None]);
         assert_eq!(externals.map(|external| external.is_reference()), [false, true]);
-        let common = SymbolIndex::of(&[symbol(IMAGE_SYM_CLASS_EXTERNAL, 0, 16)]);
+        let common = SymbolIndex::of([symbol(IMAGE_SYM_CLASS_EXTERNAL, 0, 16)]);
         let externals = [external(0, 16, 0)];
         assert_eq!(common, SymbolIndex { externals: externals.into(), common: true, ..Default::default() });
         assert_eq!(externals[0].common_size(), Some(16));
-        let weak = SymbolIndex::of(&[symbol(IMAGE_SYM_CLASS_WEAK_EXTERNAL, 0, 0)]);
+        let weak = SymbolIndex::of([symbol(IMAGE_SYM_CLASS_WEAK_EXTERNAL, 0, 0)]);
         assert_eq!(weak, SymbolIndex { weaks: [0].into(), ..Default::default() });
         let weak = |at| symbol(IMAGE_SYM_CLASS_WEAK_EXTERNAL, 0, at);
-        let mixed = SymbolIndex::of(&[weak(0), defined, local, weak(3), weak(4), undefined, weak(6)]);
+        let mixed = SymbolIndex::of([weak(0), defined, local, weak(3), weak(4), undefined, weak(6)]);
         assert_eq!(mixed.named().collect::<Vec<_>>(), [0, 1, 3, 4, 5, 6]);
         assert_eq!(plain.named().collect::<Vec<_>>(), [1, 3]);
-        let named = |name_raw, name_len| Symbol { name_raw, name_len, ..symbol(IMAGE_SYM_CLASS_STATIC, -1, 1) };
+        let named = |name_raw, section| Symbol { name_raw, ..symbol(IMAGE_SYM_CLASS_STATIC, section, 1) };
         let long = [0, 0, 0, 0, 9, 0, 0, 0];
         let features =
-            SymbolIndex::of(&[named(*b"@feat.00", 8), named(*b"@comp.id", 8), named(long, 8), named(long, 9)]);
+            SymbolIndex::of([named(*b"@feat.00", -1), named(*b"@comp.id", -1), named(long, -1), named(long, 1)]);
         assert_eq!(features, SymbolIndex { features: [0, 2].into(), ..Default::default() });
-        assert!(SymbolIndex::of(&[symbol(IMAGE_SYM_CLASS_STATIC, 0, 0)]).undefined_locals);
+        assert!(SymbolIndex::of([symbol(IMAGE_SYM_CLASS_STATIC, 0, 0)]).undefined_locals);
     }
 
     #[test]

@@ -1,3 +1,4 @@
+use bald_macho_name_map::{NameMap, NameSet};
 use std::collections::hash_map::Entry;
 
 use anyhow::{Context, Result};
@@ -17,17 +18,17 @@ pub struct DyldContext<'a> {
     pub placements: &'a MachoPlacements,
     pub names: &'a NameTable<'a>,
     pub object_names: &'a ObjectNames,
-    pub globals: &'a FxHashMap<NameId, Def>,
-    pub import_ordinals: &'a FxHashMap<NameId, DylibOrdinal>,
-    pub weak_imports: &'a FxHashSet<NameId>,
-    pub imported_weak_defs: &'a FxHashSet<NameId>,
+    pub globals: &'a NameMap<Def>,
+    pub import_ordinals: &'a NameMap<DylibOrdinal>,
+    pub weak_imports: &'a NameSet,
+    pub imported_weak_defs: &'a NameSet,
     /// Exported weak definitions of this image that dyld may coalesce with
     /// another image's copy: classic references need rebases and weak binds.
-    pub weak_defs: &'a FxHashSet<NameId>,
+    pub weak_defs: &'a NameSet,
     /// Strong exports replacing dependency weak definitions, for classic dyld.
     pub strong_overrides: &'a [&'a [u8]],
     /// Those of `weak_defs` bound by flat lookup instead (-flat_namespace).
-    pub interposable: &'a FxHashSet<NameId>,
+    pub interposable: &'a NameSet,
 }
 
 pub struct DyldImage<'a> {
@@ -78,7 +79,7 @@ pub struct DyldBlobs<C = Vec<u8>> {
     pub binds_to_weak: bool,
     pub function_starts: Vec<u8>,
     pub import_symbols: Vec<NameId>,
-    pub import_ordinals: FxHashMap<NameId, DylibOrdinal>,
+    pub import_ordinals: NameMap<DylibOrdinal>,
 }
 
 pub struct DyldPlan<'a>(DyldBlobs<Result<ChainedInput<'a>>>);
@@ -154,14 +155,14 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
         }
         Ok((text_segment, base))
     };
-    let import_set: FxHashMap<NameId, DylibOrdinal> = imports
+    let import_set: NameMap<DylibOrdinal> = imports
         .names
         .iter()
         .map(|name| {
             (
-                *name,
+                name,
                 import_ordinals
-                    .get(name)
+                    .get(&name)
                     .copied()
                     .unwrap_or(DylibOrdinal::from_raw(i64::from(BIND_SPECIAL_DYLIB_FLAT_LOOKUP))),
             )
@@ -176,7 +177,7 @@ pub fn plan<'a>(par: &bald_par::Par, input: DyldInput<'a>) -> Result<DyldPlan<'a
     let mut all_rebases: Vec<Rebase> = Vec::new();
     let mut all_binds: Vec<Bind> = Vec::new();
     let mut import_symbols: Vec<NameId> = Vec::new();
-    let mut seen_imports: FxHashSet<NameId> = FxHashSet::default();
+    let mut seen_imports: NameSet = NameSet::default();
 
     if output_mode.has_dyld() {
         let DataPointers { mut rebases, mut weak_binds, direct_binds } = collect_pointers(
@@ -377,7 +378,7 @@ fn build_function_starts(
     macho_dyld::encode_function_starts(starts)
 }
 
-fn push_import(name: NameId, imports: &mut Vec<NameId>, seen: &mut FxHashSet<NameId>) {
+fn push_import(name: NameId, imports: &mut Vec<NameId>, seen: &mut NameSet) {
     if seen.insert(name) {
         imports.push(name);
     }

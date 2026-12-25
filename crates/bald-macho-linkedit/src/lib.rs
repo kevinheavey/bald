@@ -357,22 +357,26 @@ pub fn gather(pieces: &[(usize, &[u8])], range: std::ops::Range<usize>) -> Vec<u
 fn page_hashes(par: &bald_par::Par, pieces: &[(usize, &[u8])], range: std::ops::Range<usize>) -> Vec<[u8; 32]> {
     use rayon::prelude::*;
     let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
-    let pages = range.len().div_ceil(page);
-    par.into_iter(0..pages)
-        .with_min_len(16)
-        .map(|index| {
-            let start = range.start + index * page;
-            let end = (start + page).min(range.end);
-            // A page inside one piece is hashed in place.
-            let within = pieces.partition_point(|&(offset, _)| offset <= start);
-            match within.checked_sub(1).map(|at| pieces[at]) {
-                Some((offset, piece)) if end <= offset + piece.len() => {
-                    bald_macho_sign::code_page_hash(&piece[start - offset..end - offset])
+    let mut hashes = vec![[0; 32]; range.len().div_ceil(page)];
+    let run = bald_macho_sign::HASH_RUN;
+    par.chunks_mut(&mut hashes, run).enumerate().for_each(|(at, hashes)| {
+        let first = range.start + at * run * page;
+        let pages: Vec<std::borrow::Cow<'_, [u8]>> = (first..range.end)
+            .step_by(page)
+            .take(run)
+            .map(|start| {
+                let end = (start + page).min(range.end);
+                // A page inside one piece is hashed in place.
+                let within = pieces.partition_point(|&(offset, _)| offset <= start);
+                match within.checked_sub(1).map(|at| pieces[at]) {
+                    Some((offset, piece)) if end <= offset + piece.len() => piece[start - offset..end - offset].into(),
+                    _ => gather(pieces, start..end).into(),
                 }
-                _ => bald_macho_sign::code_page_hash(&gather(pieces, start..end)),
-            }
-        })
-        .collect()
+            })
+            .collect();
+        bald_macho_sign::code_page_hashes(hashes, pages.iter().map(|page| &**page));
+    });
+    hashes
 }
 
 /// The stretches of a fresh output file that alignment padding leaves zero
@@ -445,6 +449,10 @@ pub fn write_and_hash(
     hash: std::ops::Range<usize>,
 ) -> std::io::Result<Vec<[u8; 32]>> {
     use std::os::unix::fs::FileExt as _;
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(clippy::infallible_destructuring_match, reason = "Linux has another variant")
+    )]
     let file = match part {
         Part::File(file) => file,
         #[cfg(target_os = "linux")]

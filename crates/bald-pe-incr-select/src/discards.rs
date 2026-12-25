@@ -25,7 +25,7 @@ pub fn policy_change<'a>(
     par: &bald_par::Par,
     state: &State,
     object: &'a CoffObject<'_>,
-    (roles, symbol_keys): (&[Option<Comdat<'_>>], &[u128]),
+    (roles, symbol_keys): (&[Option<Comdat>], &[u128]),
     keep: &[Option<bool>],
     own: &rustc_hash::FxHashSet<u128>,
 ) -> Option<&'a [u8]> {
@@ -36,7 +36,7 @@ pub fn policy_change<'a>(
             state.patch_comdats.contains_key(&k) || state.added.get(k).is_some_and(|binding| binding.is_any_comdat())
         })
     };
-    par.iter(&object.symbols[..]).zip(symbol_keys).find_map_first(|(symbol, &k)| {
+    object.symbols.par_iter(par).zip(symbol_keys).find_map_first(|(symbol, &k)| {
         let si = usize::try_from(symbol.section_number).ok()?.checked_sub(1)?;
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || keep.get(si).copied().flatten().is_none() {
             return None;
@@ -46,7 +46,7 @@ pub fn policy_change<'a>(
             Some(Comdat::Leader { selection, .. }) => selection.is_any() && compared(k),
             Some(_) => false,
         };
-        changed.then(|| object.symbol_name(symbol))
+        changed.then(|| object.symbol_name(&symbol))
     })
 }
 
@@ -63,7 +63,7 @@ pub fn hold<'i>(
     state: &State,
     oi: usize,
     object: &CoffObject<'_>,
-    (roles, leader_keys): (&[Option<Comdat<'_>>], &[u128]),
+    (roles, leader_keys): (&[Option<Comdat>], &[u128]),
     keep: &[Option<bool>],
     image: &dyn Fn(usize, usize) -> Option<std::borrow::Cow<'i, [u8]>>,
     contents_hold: bool,
@@ -74,12 +74,12 @@ pub fn hold<'i>(
     // ...and each leader's offset in its section.
     let mut others = vec![false; object.sections.len()];
     let mut leader_values = vec![None; object.sections.len()];
-    for symbol in &object.symbols {
+    for symbol in object.symbols.iter() {
         let Some(si) = usize::try_from(symbol.section_number).ok().and_then(|n| n.checked_sub(1)) else { continue };
         if symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
             && let Some(Some(Comdat::Leader { key, .. })) = roles.get(si)
         {
-            if object.symbol_name(symbol) != *key {
+            if object.symbol_name(&symbol) != key.name(object) {
                 others[si] = true;
             } else {
                 leader_values[si].get_or_insert(symbol.value);
@@ -98,7 +98,7 @@ pub fn hold<'i>(
     let added = |k: u128| state.added.contains(k);
     // Each discard in parallel: Ok(None) holds, Ok(Some) if its bytes are the
     // image copy's (read after, on this thread), Err does not.
-    let hold = |(si, role): (usize, &Option<Comdat<'_>>)| -> Result<Option<(usize, u64, u32)>, ()> {
+    let hold = |(si, role): (usize, &Option<Comdat>)| -> Result<Option<(usize, u64, u32)>, ()> {
         let Some(Comdat::Leader { selection, .. }) = role else { return Ok(None) };
         if keep[si] != Some(false) {
             return Ok(None);
@@ -149,8 +149,8 @@ pub fn hold<'i>(
 /// and the edit makes the two differ, or brings data the other may not: its name.
 pub fn shadowed_change<'o, 'i>(
     state: &State,
-    (oi, object): (usize, &CoffObject<'o>),
-    (roles, leader_keys): (&[Option<Comdat<'o>>], &[u128]),
+    (oi, object): (usize, &'o CoffObject<'_>),
+    (roles, leader_keys): (&[Option<Comdat>], &[u128]),
     keep: &[Option<bool>],
     image: &dyn Fn(usize, usize) -> Option<std::borrow::Cow<'i, [u8]>>,
 ) -> Option<&'o [u8]> {
@@ -162,10 +162,10 @@ pub fn shadowed_change<'o, 'i>(
         let si = usize::try_from(symbol.section_number).ok()?.checked_sub(1)?;
         let Some(Comdat::Leader { key, .. }) = roles.get(si).copied().flatten() else { return None };
         let shadowed = symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-            && object.symbol_name(symbol) == key
+            && object.symbol_name(&symbol) == key.name(object)
             && state.shadowed.binary_search(&leader_keys[si]).is_ok();
         if shadowed && bring.get_or_init(|| bald_pe_comdat::bring_data(object, roles))[si] {
-            return Some(key);
+            return Some(key.name(object));
         }
         let shadowed = shadowed && keep[si].is_some();
         let Some(bald_pe_incr_model::Resolved::Defined { rva, .. }) =
@@ -178,6 +178,6 @@ pub fn shadowed_change<'o, 'i>(
         if keep[si] == Some(false) && state.owner_of(rva).is_some_and(after) {
             return None;
         }
-        (!crate::same_copy(state, object, si, (rva, symbol.value), image)).then_some(key)
+        (!crate::same_copy(state, object, si, (rva, symbol.value), image)).then(|| key.name(object))
     })
 }

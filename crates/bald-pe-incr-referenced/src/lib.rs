@@ -22,7 +22,7 @@ pub fn referenced(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> (Vec<(u64, u3
         .map(|(oi, object)| {
             let (mut keys, mut undefined) = (Vec::new(), Vec::new());
             for s in object.symbols.iter().filter(|s| bald_pe_incr_refs::policy::refers(object, s)) {
-                let hash = fx(object.symbol_name(s));
+                let hash = fx(object.symbol_name(&s));
                 keys.push((hash, oi as u32));
                 if s.section_number == 0 {
                     undefined.push(hash);
@@ -50,10 +50,8 @@ pub fn referenced(par: &bald_par::Par, inputs: &Inputs<'_, '_>) -> (Vec<(u64, u3
         &mut keys,
         (inputs.definitions.par_iter(par)).filter_map(|(name, def)| {
             let target = name.strip_prefix(b"__imp_")?;
-            (def.source().is_none()
-                && (inputs.import_thunks.get::<[u8]>(name) != Some(&def.rva))
-                && !(inputs.import_slots).contains_key(target))
-            .then(|| (fx(target), u32::MAX))
+            (inputs.is_local_import(name, def) && !inputs.import_slots.contains_key(target))
+                .then(|| (fx(target), u32::MAX))
         }),
     );
     par.sort_unstable(&mut keys);

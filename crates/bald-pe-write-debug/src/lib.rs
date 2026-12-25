@@ -27,7 +27,7 @@ fn checked_range(start: usize, width: usize, what: &str) -> Result<Range<usize>>
 pub struct ModuleMetadata<'a, 'data> {
     pub record_patches: bool,
     pub patch_inputs: Option<&'a rustc_hash::FxHashSet<String>>,
-    pub comdats: Option<&'a [Vec<Option<Comdat<'data>>>]>,
+    pub comdats: Option<&'a [Vec<Option<Comdat>>]>,
     /// Selected input symbol indices in each object's original symbol order.
     /// Invalidate these if an input definition is subsequently replaced.
     pub public_sources: Option<&'a [Vec<usize>]>,
@@ -110,7 +110,7 @@ fn collect_pdb_module<'a>(
     object_index: usize,
     context: &DebugRelocationContext<'_, '_>,
     record_patches: bool,
-    comdats: Option<&[Option<Comdat<'a>>]>,
+    comdats: Option<&[Option<Comdat>]>,
     public_sources: Option<&[usize]>,
     code_publics: bool,
     source_names: Option<&Interner<'a, '_>>,
@@ -121,7 +121,7 @@ fn collect_pdb_module<'a>(
     let count = public_sources.map_or(object.symbols.len(), <[_]>::len);
     for position in 0..count {
         let symbol_index = public_sources.map_or(position, |indices| indices[position]);
-        let symbol = &object.symbols[symbol_index];
+        let symbol = &object.symbols.at(symbol_index);
         if symbol.storage_class != IMAGE_SYM_CLASS_EXTERNAL || symbol.section_number <= 0 {
             continue;
         }
