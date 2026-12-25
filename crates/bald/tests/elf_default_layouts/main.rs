@@ -66,6 +66,7 @@ mod section_start_bss_boundary_symbols;
 mod section_start_headers;
 mod segment_layout_without_scripts;
 mod static_layout_transforms;
+mod stored_bss_after_data;
 mod subalign_and_orphan_reductions;
 mod support;
 mod synthetic_section_ownership;

@@ -55,65 +55,6 @@ inductive Resolves (r : Request) (c : Choice) : Job → Prop
       (select j.source.input).map Object.fileSlot = (select i).map Object.fileSlot →
       Resolves r c j
 
-/-- Between the initialized data and the zero-filled data. A program can
-clear everything from here to _end. -/
-def Divides (j : Job) (l : Layout) (v : Nat) : Prop :=
-  ∀ p ∈ j.parts, partPermissions p = 6 ∧ 0 < p.size ∧ isTls p.flags = false →
-    if p.zeroFill then v ≤ (atId l p.block.id).address else (atId l p.block.id).address + p.size ≤ v
-
-instance (j l v) : Decidable (Divides j l v) := by unfold Divides; infer_instance
-
-/-- Without writable data, GNU ld starts an empty data segment on the page after the last contents, as far
-into it. The names can lie there. -/
-def spare (j : Job) : Nat :=
-  if j.parts.any fun p => partPermissions p == 6 && decide (0 < p.size) && !isTls p.flags then 0 else 4096
-
-/-- A part with a place of its own. Linkers can merge strings and constants, and rewrite unwind records. `.tbss` takes no memory. -/
-def rests (p : Part) : Bool :=
-  decide (0 < p.size) && p.flags &&& 16 == 0 && !p.block.unwind && !(isTls p.flags && p.zeroFill)
-
-/-- All parts end before `v`, or only the code. -/
-def Past (j : Job) (l : Layout) (code : Bool) (v : Nat) : Prop :=
-  ∀ p ∈ j.parts, rests p = true → (code = true → p.flags &&& 4 ≠ 0) → (atId l p.block.id).address + p.size ≤ v
-
-instance (j l code v) : Decidable (Past j l code v) := by unfold Past; infer_instance
-
-/-- What the names are good for. A segment can end later than its contents, where an aligned section without contents or the end of
-RELRO follows them. Then `etext` and `_end` can lie in between. -/
-def Serves (j : Job) (l : Layout) (ps : List Program) (k : Boundaries.Kind) (v : Nat) : Prop :=
-  let last := Boundaries.value ps .memoryEnd
-  match k with
-  | .header => v = Boundaries.value ps k
-  | .textEnd => v = Boundaries.value ps k ∨ Past j l true v ∧ v ≤ Boundaries.value ps k
-  | .dataEnd | .bssStart => Divides j l v ∧ v ≤ up last + spare j
-  | .memoryEnd => (last ≤ v ∨ Past j l false v) ∧ v ≤ up last + spare j
-  -- Only the length of an empty range matters, see Together.
-  | .empty _ | .iplt _ => v < 2^47
-
-instance (j l ps k v) : Decidable (Serves j l ps k v) := by
-  unfold Serves
-  cases k <;> infer_instance
-
-/-- Both ends of one empty range. -/
-def paired : Boundaries.Kind → Boundaries.Kind → Bool
-  | .empty x, .empty y => decide (x.family = y.family)
-  | .iplt _, .iplt _ => true
-  | _, _ => false
-
-/-- The parts lie from start to stop with no gaps besides alignment. -/
-def Packed (l : Layout) : Nat → List Part → Nat → Prop
-  | start, [], stop => start = stop
-  | start, p :: ps, stop =>
-    (atId l p.block.id).address = Packing.roundTo (max 1 p.alignment) start ∧
-      Packed l ((atId l p.block.id).address + p.size) ps stop
-
-instance decidePacked (l : Layout) : (start : Nat) → (ps : List Part) → (stop : Nat) →
-    Decidable (Packed l start ps stop)
-  | start, [], stop => inferInstanceAs (Decidable (start = stop))
-  | _, p :: ps, stop =>
-    have := decidePacked l ((atId l p.block.id).address + p.size) ps stop
-    inferInstanceAs (Decidable (_ ∧ _))
-
 /-- One output section of GNU ld's built-in script. -/
 structure Collected where
   name : String
@@ -147,6 +88,73 @@ def collector (name : List Nat) : Option Collected :=
 
 /-- The output section of an input section. Other names are their own. -/
 def outputName (name : List Nat) : List Nat := ((collector name).map fun r => LinkReserved.ascii r.name).getD name
+
+/-- The file stores these bytes. -/
+def Filed (ps : List Program) (start size : Nat) : Prop :=
+  ∃ h ∈ ps, h.segment.kind = 1 ∧ h.segment.vaddr ≤ start ∧ start + size ≤ h.segment.vaddr + h.segment.filesz
+
+instance (ps start size) : Decidable (Filed ps start size) := by unfold Filed; infer_instance
+
+/-- A program can clear everything from `v` to `_end`. Data with contents ends before `v`, except in `.bss`, where it would be lost. Zero-filled
+`.bss` starts after `v`, unless the file stores it. Other zero-filled data can lie on both sides. -/
+def Divides (j : Job) (l : Layout) (ps : List Program) (v : Nat) : Prop :=
+  ∀ p ∈ j.parts, partPermissions p = 6 ∧ 0 < p.size ∧ isTls p.flags = false ∧ p.block.unwind = false →
+    let bss := outputName p.name = LinkReserved.ascii ".bss"
+    if p.zeroFill then bss → v ≤ (atId l p.block.id).address ∨ Filed ps (atId l p.block.id).address p.size
+    else (atId l p.block.id).address + p.size ≤ v ∨ bss
+
+instance (j l ps v) : Decidable (Divides j l ps v) := by unfold Divides; infer_instance
+
+/-- Without writable data, GNU ld starts an empty data segment on the page after the last contents, as far
+into it. The names can lie there. -/
+def spare (j : Job) : Nat :=
+  if j.parts.any fun p => partPermissions p == 6 && decide (0 < p.size) && !isTls p.flags then 0 else 4096
+
+/-- A part with a place of its own. Linkers can merge strings and constants, and rewrite unwind records. `.tbss` takes no memory. -/
+def rests (p : Part) : Bool :=
+  decide (0 < p.size) && p.flags &&& 16 == 0 && !p.block.unwind && !(isTls p.flags && p.zeroFill)
+
+/-- All parts end before `v`, or only the code. -/
+def Past (j : Job) (l : Layout) (code : Bool) (v : Nat) : Prop :=
+  ∀ p ∈ j.parts, rests p = true → (code = true → p.flags &&& 4 ≠ 0) → (atId l p.block.id).address + p.size ≤ v
+
+instance (j l code v) : Decidable (Past j l code v) := by unfold Past; infer_instance
+
+/-- What the names are good for. A segment can end later than its contents, where an aligned section without contents or the end of
+RELRO follows them. Then `etext` and `_end` can lie in between. -/
+def Serves (j : Job) (l : Layout) (ps : List Program) (k : Boundaries.Kind) (v : Nat) : Prop :=
+  let last := Boundaries.value ps .memoryEnd
+  match k with
+  | .header => v = Boundaries.value ps k
+  | .textEnd => v = Boundaries.value ps k ∨ Past j l true v ∧ v ≤ Boundaries.value ps k
+  | .dataEnd | .bssStart => Divides j l ps v ∧ v ≤ up last + spare j
+  | .memoryEnd => (last ≤ v ∨ Past j l false v) ∧ v ≤ up last + spare j
+  -- Only the length of an empty range matters, see Together.
+  | .empty _ | .iplt _ => v < 2^47
+
+instance (j l ps k v) : Decidable (Serves j l ps k v) := by
+  unfold Serves
+  cases k <;> infer_instance
+
+/-- Both ends of one empty range. -/
+def paired : Boundaries.Kind → Boundaries.Kind → Bool
+  | .empty x, .empty y => decide (x.family = y.family)
+  | .iplt _, .iplt _ => true
+  | _, _ => false
+
+/-- The parts lie from start to stop with no gaps besides alignment. -/
+def Packed (l : Layout) : Nat → List Part → Nat → Prop
+  | start, [], stop => start = stop
+  | start, p :: ps, stop =>
+    (atId l p.block.id).address = Packing.roundTo (max 1 p.alignment) start ∧
+      Packed l ((atId l p.block.id).address + p.size) ps stop
+
+instance decidePacked (l : Layout) : (start : Nat) → (ps : List Part) → (stop : Nat) →
+    Decidable (Packed l start ps stop)
+  | start, [], stop => inferInstanceAs (Decidable (start = stop))
+  | _, p :: ps, stop =>
+    have := decidePacked l ((atId l p.block.id).address + p.size) ps stop
+    inferInstanceAs (Decidable (_ ∧ _))
 
 def usual (name : List Nat) : Nat := ((collector name).map Collected.flags).getD 0
 
@@ -210,6 +218,12 @@ theorem Placed.loads {c j l ps qs} (same : ps.filter (·.segment.kind == 1) = qs
       Boundaries.value ps k = Boundaries.value qs k := by
     intro simple
     cases k <;> first | exact simple.elim | simp only [Boundaries.value,header,live]
+  have filed (start size : Nat) : Filed ps start size ↔ Filed qs start size := by
+    have only (xs : List Program) : Filed xs start size ↔ ∃ h ∈ xs.filter (·.segment.kind == 1),
+        h.segment.vaddr ≤ start ∧ start + size ≤ h.segment.vaddr + h.segment.filesz := by
+      simp [Filed,List.mem_filter,and_assoc]
+    rw [only,only,same]
+  have divides (v : Nat) : Divides j l ps v ↔ Divides j l qs v := by simp only [Divides,filed]
   refine ⟨fun s m => ?_,ok.2⟩
   obtain ⟨here,serves⟩ := ok.1 s m
   constructor
@@ -219,7 +233,7 @@ theorem Placed.loads {c j l ps qs} (same : ps.filter (·.segment.kind == 1) = qs
   · unfold Serves at serves ⊢
     rw [← value .memoryEnd trivial]
     cases h : s.kind <;> simp only [h] at serves ⊢ <;>
-      first | exact serves | (rw [← value _ trivial]; exact serves)
+      first | exact serves | (rw [← value _ trivial]; exact serves) | (rw [← divides]; exact serves)
 
 /-- Zero-filled data can also be stored in the file, for example next to
 initialized data in an output section of the same name. -/

@@ -41,19 +41,20 @@ structure Kind where
   got : Bool
   slots : Bool
   tail : Bool
+  bss : Bool
   zero : Nat
   rw : Nat
 deriving DecidableEq
 
 def kind (n : Name) : Kind :=
   ⟨RelroNames.always.contains n,RelroNames.plts.contains n,RelroNames.tables.contains n,RelroNames.ifuncs.contains n,RelroNames.others.contains n,
-    RelroNames.got.contains n,RankLink.slots.contains n,tails.contains n,Rust.zero n,Rust.rw n⟩
+    RelroNames.got.contains n,RankLink.slots.contains n,tails.contains n,n == str ".bss",Rust.zero n,Rust.rw n⟩
 
 /-- The rank of writable data. -/
 def rank (k : Kind) (a x t h z now : Bool) : Nat :=
   let r := if !a then 100 else if h && !x && !t then (if z then 42 else 41) else if t then (if z then 30 else 29)
     else if z then k.zero else if x && k.plts then 37 else k.rw
-  if a && now && k.slots then 34 else if r = 34 ∧ k.tables = true then 37 else r
+  if a && now && k.slots then 34 else if r = 34 ∧ k.tables = true then 37 else if r = 37 ∧ k.bss = true then 40 else r
 
 def kept (k : Kind) (x t z now lazy : Bool) (r : Nat) : Bool :=
   !(t && z) && (now || !lazy) &&
@@ -83,7 +84,7 @@ instance (k : Kind) : Decidable (Good k) := by unfold Good; infer_instance
 
 /-- Every name with a rule of its own. -/
 def words : List Name := ([".preinit_array",".init_array",".fini_array",".ctors",".dtors",".jcr",".dynamic",".got",".toc",".data.rel.ro",
-  ".bss.rel.ro",".plt",".iplt",".got2",".igot",".igot.plt",".opd",".toc1",".got.plt",".lbss",".data",".ldata"]).map str
+  ".bss.rel.ro",".plt",".iplt",".got2",".igot",".igot.plt",".opd",".toc1",".got.plt",".lbss",".data",".ldata",".bss"]).map str
 
 theorem rows (n : Name) (d : Nat) (rs : List (Name × Bool × Nat)) (h : ∀ r ∈ rs, r.2.1 = false ∧ r.1 ∈ words) (no : n ∉ words) :
     Rust.ranked n d rs = d := by
@@ -100,8 +101,9 @@ theorem good (n : Name) : Good (kind n) := by
   · have all : ∀ w ∈ words, Good (kind w) := by decide +kernel
     exact all n h
   · have out (l : List Name) (sub : ∀ w ∈ l, w ∈ words) : l.contains n = false := absent fun w m e => h (e ▸ sub w m)
-    have k : kind n = ⟨false,false,false,false,false,false,false,false,40,37⟩ := by
+    have k : kind n = ⟨false,false,false,false,false,false,false,false,false,40,37⟩ := by
       unfold kind Rust.zero Rust.rw
+      rw [beq_eq_false_iff_ne.mpr fun e : n = str ".bss" => h (by rw [e]; decide)]
       rw [out _ (by decide),out _ (by decide),out _ (by decide),out _ (by decide),out _ (by decide),out _ (by decide),out _ (by decide),
         out _ (by decide),rows n _ _ (by decide) h,rows n _ _ (by decide) h]
     rw [k]; decide +kernel
@@ -141,6 +143,7 @@ theorem rank_is (n : Name) (f ty : Nat) (now : Bool) (w : f.testBit 0 = true) :
   generalize RelroNames.tables.contains n = q
   generalize RankLink.slots.contains n = s
   generalize (ty == 8) = z
+  simp only [beq_iff_eq]
   cases f.testBit 1 <;> cases f.testBit 2 <;> cases f.testBit 10 <;> cases f.testBit 28 <;> cases z <;> cases now <;> cases s <;> cases p <;>
     simp
 

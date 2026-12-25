@@ -35,7 +35,7 @@ theorem linked_low (now : Bool) (n : Slice Std.U8) (flags : Std.U64) (ty : Std.U
   unfold RankLink.linked
   split
   · decide
-  · split <;> omega
+  · split <;> [omega; (split <;> omega)]
 
 /-- The section with its rank. -/
 def Ranked (now : Bool) (s s' : Given.Section) : Prop := s' = { s with rank := s'.rank } ∧ s'.rank.val = RankFits.ranking now (taken s)
@@ -274,14 +274,14 @@ theorem banded {now : Bool} {s : Step.Section} (sound : SectionKeys.Sound (Order
   · intro no
     have no : ¬ s.flags &&& 2#u64 ≠ 0#u64 := no
     rw [ite_eq_left (not_not.mp no)] at band
-    rw [ite_eq_right (fun h => no (both h.1)),ite_eq_right (by omega)] at rank
+    rw [ite_eq_right (fun h => no (both h.1)),ite_eq_right (by omega),ite_eq_right (by omega)] at rank
     show s.rank = 100#u16
     rw [UScalar.eq_equiv,rank,band]; rfl
   · intro mem
     have mem : s.flags &&& 2#u64 ≠ 0#u64 := mem
     rw [ite_eq_right mem] at band
     show s.rank.val ≤ 46
-    split at rank <;> [omega; (split at rank <;> omega)]
+    split at rank <;> [omega; (split at rank <;> [omega; (split at rank <;> omega)])]
   · rintro ⟨mem,z,t⟩
     have w := sound.writable mem z
     have mem : s.flags &&& 2#u64 ≠ 0#u64 := mem
@@ -289,7 +289,7 @@ theorem banded {now : Bool} {s : Step.Section} (sound : SectionKeys.Sound (Order
     have := band.2 z w
     rw [ite_eq_left (show s.flags &&& 1024#u64 = 0#u64 from t)] at this
     show 34 ≤ s.rank.val
-    split at rank <;> [omega; (split at rank <;> omega)]
+    split at rank <;> [omega; (split at rank <;> [omega; (split at rank <;> omega)])]
   · rintro ⟨mem,z,t⟩
     have w := sound.writable mem z
     have mem : s.flags &&& 2#u64 ≠ 0#u64 := mem

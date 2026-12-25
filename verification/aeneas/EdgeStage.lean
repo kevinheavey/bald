@@ -146,16 +146,24 @@ theorem last_code (laid : LoadStage.Laid before after a start) (is : Image after
     · exact u.code k i (k + 1) _ _ _ (by omega) l at_ y z c cp
     · subst e; rw [z] at y; cases y; exact cp
 
-/-- Each part with a place of its own lies in an output section, and code in one with code. Stage 83 (`Arranged.fits`) says so. -/
+/-- Each part with a place of its own lies in an output section, and code in one with code (`EdgeParts.rests`). -/
 def Rests (j : Job) (l : Layout) (after : List Out) : Prop :=
   ∀ p ∈ j.parts, Named.rests p = true → ∃ o ∈ after, o.flags.val.testBit 1 ∧ ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) ∧
     (p.flags &&& 4 ≠ 0 → code o) ∧ o.addr.val ≤ (atId l p.block.id).address ∧ (atId l p.block.id).address + p.size ≤ fin o
 
-/-- Each part with ordinary writable data lies in its output section. Stage 83 (`Arranged.fits`) says so. -/
+/-- Each part with ordinary writable data lies in its output section (`EdgeParts.sits`). -/
 def Sits (j : Job) (l : Layout) (after : List Out) : Prop :=
-  ∀ p ∈ j.parts, partPermissions p = 6 ∧ 0 < p.size ∧ isTls p.flags = false →
-    ∃ o ∈ after, o.flags.val.testBit 1 ∧ ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) ∧ (zero o ↔ p.zeroFill = true) ∧
+  ∀ p ∈ j.parts, partPermissions p = 6 ∧ 0 < p.size ∧ isTls p.flags = false ∧ p.block.unwind = false →
+    ∃ o ∈ after, o.flags.val.testBit 1 ∧ ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) ∧ (p.zeroFill = false → ¬zero o) ∧
       o.addr.val ≤ (atId l p.block.id).address ∧ (atId l p.block.id).address + p.size ≤ fin o
+
+/-- The file stores what lies in a section that is not zero-filled. -/
+private theorem filed (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) {o : Out} (mem : o ∈ image)
+    (nz : ¬zero o) {at_ n : Nat} (low : o.addr.val ≤ at_) (high : at_ + n ≤ fin o) : Named.Filed a.loads at_ n := by
+  obtain ⟨h,there,c,-,-⟩ := home laid is u mem
+  have s := (c.stored fun e => nz (UScalar.eq_of_val_eq e)).1
+  have := c.start
+  exact ⟨h,there,kinds h there,by omega,by unfold fin at high; omega⟩
 
 /-- The last initialized section that is not RELRO (`ImageEnds.data_exact`). -/
 def LastData (image : List Out) (relro : Nat × Nat) (k : Nat) : Prop :=
@@ -165,7 +173,7 @@ def LastData (image : List Out) (relro : Nat × Nat) (k : Nat) : Prop :=
 /-- **The end of the data.** -/
 theorem data (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) (stocked : Stocked image relro) {j : Job} {l : Layout}
     (sits : Sits j l after) {k : Nat} (ends : LastData image relro k) {last : Out} (at_ : image[k]? = some last) :
-    Named.Divides j l (fin last) := by
+    Named.Divides j l a.loads (fin last) := by
   obtain ⟨⟨o,x,nz,np⟩,later⟩ := ends
   cases at_.symm.trans x
   obtain ⟨n,d,y,dz,past⟩ := stocked
@@ -184,41 +192,53 @@ theorem data (laid : LoadStage.Laid before after a start) (is : Image after imag
   obtain ⟨i,z⟩ := List.mem_iff_getElem?.mp (is.2 o mo one two size)
   split
   · rename_i zf
+    refine fun _ => ?_
+    by_cases zo : zero o
+    swap
+    · exact .inr (filed laid is u (List.mem_of_getElem? z) zo low high)
+    refine .inl ?_
     rcases Nat.lt_trichotomy i k with l|rfl|g
-    · exact absurd (u.zeros i k _ _ l z at_ (kind.mpr zf)) nz
-    · rw [z] at at_; cases at_; exact absurd (kind.mpr zf) nz
+    · exact absurd (u.zeros i k _ _ l z at_ zo) nz
+    · rw [z] at at_; cases at_; exact absurd zo nz
     · exact le_trans (apart laid is u g at_ z) low
   · rename_i zf
+    refine .inl ?_
     rcases Nat.lt_trichotomy i k with l|rfl|g
     · have := apart laid is u l z at_
       unfold fin at *; omega
     · rw [z] at at_; cases at_; exact high
     · exfalso
       rcases later i o g z with h|h
-      · exact zf (kind.mp h)
+      · exact kind (Bool.eq_false_iff.mpr zf) h
       · have := apart laid is u g at_ z
         unfold protected_ at h; unfold fin at *; omega
 
 /-- **The start of the zero-filled data.** Every section before it has contents. -/
 theorem bss (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) {j : Job} {l : Layout}
     (sits : Sits j l after) {k : Nat} {first : Out} (at_ : image[k]? = some first) (z : zero first)
-    (least : ∀ (n : Nat) o, n < k → image[n]? = some o → ¬zero o) : Named.Divides j l first.addr.val := by
+    (least : ∀ (n : Nat) o, n < k → image[n]? = some o → ¬zero o) : Named.Divides j l a.loads first.addr.val := by
   intro p mp plain
   obtain ⟨o,mo,one,two,kind,low,high⟩ := sits p mp plain
   have size : 0 < o.size.val := by have := plain.2.1; unfold fin at high; omega
   obtain ⟨i,y⟩ := List.mem_iff_getElem?.mp (is.2 o mo one two size)
   split
   · rename_i zf
+    refine fun _ => ?_
+    by_cases zo : zero o
+    swap
+    · exact .inr (filed laid is u (List.mem_of_getElem? y) zo low high)
+    refine .inl ?_
     rcases Nat.lt_trichotomy i k with l|rfl|g
-    · exact absurd (kind.mpr zf) (least i o l y)
+    · exact absurd zo (least i o l y)
     · rw [y] at at_; cases at_; exact low
     · have := apart laid is u g at_ y
       unfold fin at this; omega
   · rename_i zf
+    refine .inl ?_
     rcases Nat.lt_trichotomy i k with l|rfl|g
     · exact le_trans high (apart laid is u l y at_)
-    · rw [y] at at_; cases at_; exact absurd (kind.mp z) zf
-    · exact absurd (kind.mp (u.zeros k i _ _ g at_ y z)) zf
+    · rw [y] at at_; cases at_; exact absurd z (kind (Bool.eq_false_iff.mpr zf))
+    · exact absurd (u.zeros k i _ _ g at_ y z) (kind (Bool.eq_false_iff.mpr zf))
 
 /-- A part with ordinary writable data. -/
 def Plain (p : Part) : Prop := partPermissions p = 6 ∧ 0 < p.size ∧ isTls p.flags = false
@@ -302,10 +322,10 @@ theorem edges (laid : LoadStage.Laid before after a start) (is : Image after ima
     have under : b.addr.val ≤ fin last := le_trans (Nat.le_add_right ..) (below at_ y)
     refine ⟨code,⟨fun p mp plain => ?_,page at_ _ (le_trans low under)⟩,by rw [eq₂]; exact ⟨whole,page at_ _ under⟩,final at_ round,header⟩
     have := whole p mp plain
-    rw [ite_eq_left (all_ p mp plain)] at this ⊢
-    exact le_trans low this
+    rw [ite_eq_left (all_ p mp ⟨plain.1,plain.2.1,plain.2.2.1⟩)] at this ⊢
+    exact fun b => (this b).imp_left (le_trans low)
   | @none last none_ at_ same low high round =>
-    have empty_ (n : Nat) : Named.Divides j l n := fun p mp plain => absurd plain (none_ p mp)
+    have empty_ (n : Nat) : Named.Divides j l a.loads n := fun p mp plain => absurd ⟨plain.1,plain.2.1,plain.2.2.1⟩ (none_ p mp)
     have room : Named.spare j = 4096 := by
       unfold Named.spare
       refine ite_eq_right fun some_ => ?_
