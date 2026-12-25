@@ -93,7 +93,17 @@ theorem table_mapped (segments : Slice bald_layout_placement.Segment) (header fi
       rintro ⟨s,mem,m⟩
       exact no s mem ((means s mem).mpr m)
 
+omit [Foreign σ] [Calls σ] in
+/-- **A link in GNU mode that has a loader keeps its PT_PHDR.** The rule asks for one, and a required one stays. -/
+theorem loader_kept (magic : bald_args_elf.Magic) (headerless : Bool) (segments : Slice bald_layout_placement.Segment) (ends : Std.U64 × Std.U64) (phnum : Std.U64) :
+    bald_layout_segments.headers.has_phdr_header true false magic headerless = ok true ∧ header_table segments ends (true,true) phnum = ok (true,phnum) := by
+  obtain ⟨header,finish⟩ := ends
+  constructor
+  · simp [bald_layout_segments.headers.has_phdr_header,bald_layout_segments.headers.has_interp_header]
+  · simp [header_table]
+
 #print axioms table_mapped
+#print axioms loader_kept
 #print axioms room_kept
 #print axioms check_kept
 end Addressed
