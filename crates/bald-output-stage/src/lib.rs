@@ -87,6 +87,8 @@ fn clear(path: &Path, aside: Option<PathBuf>, working: Option<PathBuf>) {
 /// first (the path is briefly absent, never torn). Returns where the
 /// previous output now is, for deletion once the link is reported done.
 pub fn publish(working: &Path, path: &Path) -> std::io::Result<Option<PathBuf>> {
+    #[cfg(windows)]
+    let _change = cleanup::WorkingFileGuard::new()?;
     match std::fs::symlink_metadata(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             rename(working, path)?;

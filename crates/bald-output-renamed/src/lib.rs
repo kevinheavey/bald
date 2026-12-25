@@ -16,6 +16,7 @@
 #[cfg(target_os = "linux")]
 mod interrupt;
 use bald_input_name::MetadataIdentity;
+use bald_output_restored::Made;
 use bald_par::Mutex;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,6 +36,10 @@ pub struct Rollback {
     apart: AtomicBool,
     /// The file made from that copy.
     restored: Mutex<Option<MetadataIdentity>>,
+    /// The build may have deleted several outputs, and this link, if it
+    /// fails, leaves none that it put back ([`Rollback::restoring`]).
+    takes_back: AtomicBool,
+    made: Mutex<Vec<Made>>,
 }
 
 struct MovedOutput {
@@ -70,6 +75,16 @@ impl Unwritten {
     }
 }
 
+/// Run `restore` if there is no file at `output`, through
+/// [`Rollback::restoring`] if the link has a rollback.
+pub fn restoring(rollback: Option<&Rollback>, output: &Path, restore: impl FnOnce() -> bool) -> bool {
+    std::fs::symlink_metadata(output).is_err()
+        && match rollback {
+            Some(rollback) => rollback.restoring(output, restore),
+            None => restore(),
+        }
+}
+
 impl Rollback {
     pub fn keep_apart(&self, keep: bool) {
         self.apart.store(keep, Ordering::Relaxed);
@@ -82,13 +97,48 @@ impl Rollback {
         self.restored.with(|restored| *restored = Some(made));
         true
     }
+    /// Have this link take back what it restores if it fails.
+    pub fn take_back(&self) {
+        self.takes_back.store(true, Ordering::Relaxed);
+    }
+    /// Run `restore`, which puts a file at `output` where there is none, and
+    /// note the file if this link must take it back. Interrupts wait meanwhile.
+    pub fn restoring(&self, output: &Path, restore: impl FnOnce() -> bool) -> bool {
+        if !self.takes_back.load(Ordering::Relaxed) {
+            return restore();
+        }
+        let Ok(_change) = bald_output_stage::cleanup::WorkingFileGuard::new() else { return false };
+        if !restore() {
+            return false;
+        }
+        // The build's own file, moved here, goes back to its name instead.
+        if self.moved.with(|moved| moved.as_ref().is_some_and(|moved| moved.output == output)) {
+            return true;
+        }
+        self.made.with(|noted| noted.extend(Made::at(output)));
+        true
+    }
     pub fn has_restored(&self) -> bool {
         self.restored.with(|restored| restored.is_some())
     }
-    /// After a failed link: its output was gone when it began, so a file it
-    /// made from the copy goes too, whatever the linker it stands for does
-    /// with an old output. Another link's file at that name stays.
+    /// The link is good: an interrupt from here on leaves its outputs.
+    pub fn keep_restored(&self) {
+        self.made.with(|made| {
+            if made.is_empty() {
+                return;
+            }
+            let change = bald_output_stage::cleanup::WorkingFileGuard::new();
+            if change.is_err() {
+                bald_output_stage::cleanup::wait_for_active_interrupt();
+            }
+            made.iter().for_each(Made::keep);
+        });
+    }
+    /// After a failed link: the outputs it restored were gone when it began,
+    /// so they go too, whatever the linker it stands for does with an old
+    /// output. Another link's file at such a name stays.
     pub fn remove_restored(&self, output: &Path) {
+        self.made.with(std::mem::take).into_iter().for_each(Made::remove);
         let Some(made) = self.restored.with(Option::take) else { return };
         let ours = std::fs::symlink_metadata(output).is_ok_and(|metadata| {
             let now = bald_input_name::metadata_identity(&metadata);
@@ -449,6 +499,25 @@ mod tests {
         assert_eq!(bald_input_cache_io::stat_path(&tmp).unwrap().1, expected);
         assert!(!rollback.put_back(par));
         assert!(tmp.exists() && !app.exists());
+    }
+
+    #[test]
+    fn a_failed_link_takes_back_what_it_restored() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = |name: &str| dir.path().join(name);
+        let rollback = Rollback::default();
+        let put = |name: &str| rollback.restoring(&at(name), || std::fs::write(at(name), b"kept").is_ok());
+        // Only on request: ELF's outputs have rules of their own.
+        assert!(put("unasked"));
+        rollback.take_back();
+        assert!(put("app.exe") && put("app.pdb") && !rollback.restoring(&at("none"), || false));
+        rollback.keep_restored();
+        rollback.remove_restored(&at("app.exe"));
+        assert!(!at("app.exe").exists() && !at("app.pdb").exists() && at("unasked").exists());
+        // Done once: a file there later is not Bald's.
+        std::fs::write(at("app.exe"), b"new").unwrap();
+        rollback.remove_restored(&at("app.exe"));
+        assert!(at("app.exe").exists());
     }
 
     #[cfg(target_os = "linux")]

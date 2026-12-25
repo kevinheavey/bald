@@ -149,6 +149,8 @@ fn run<const PE_FRONTEND: bool>(
     // Unlink this process's working files if it is interrupted. Installed
     // before the link forks: its child inherits it.
     bald_output_stage::cleanup::remove_working_files_on_interrupt();
+    #[cfg(windows)]
+    bald_output_restored::interrupt::install();
     let invocation = Invocation::one_shot_process(timing_start)
         .with_program(arguments.program())
         .with_target(isolated.map(|request| request.target));

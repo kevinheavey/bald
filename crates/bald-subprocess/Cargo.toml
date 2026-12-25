@@ -26,6 +26,7 @@ rustix = { workspace = true, features = ["process", "stdio"] }
 
 [target.'cfg(windows)'.dependencies]
 bald-env.workspace = true
+bald-output-restored.workspace = true
 windows-sys = { version = "0.61.2", features = [
     "Win32_Foundation",
     "Win32_Security",

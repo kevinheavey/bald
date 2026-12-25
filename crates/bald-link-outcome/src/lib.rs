@@ -102,6 +102,9 @@ pub fn complete_link(
     if args.elf.linking.incremental {
         bald_elf_replace_spaced::linked(cache_commit.cache_path());
     }
+    if let Some(rollback) = cache_commit.read().rollback() {
+        rollback.keep_restored();
+    }
     if let Some(completion) = done {
         // Before the parent exits: a next link may start at once, and should
         // not read this process's teardown threads as other work.

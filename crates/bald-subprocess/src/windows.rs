@@ -6,7 +6,8 @@
 //!
 //! The worker is told by [`WORKER`]: the inherited pipe handle, the
 //! first process's ID and the caller's standard handles it inherited. A worker whose first process dies before the link
-//! completes (a cancelled build) stops too, clearing its working files.
+//! completes (a cancelled build) stops too, clearing its working files and
+//! the old outputs that it put back.
 use std::io::{Read as _, Write as _};
 use std::os::windows::io::{AsRawHandle as _, FromRawHandle as _, IntoRawHandle as _};
 use std::path::Path;
@@ -123,8 +124,10 @@ fn worker(value: &str, output: &Path) -> Option<NotifyPipe> {
         // SAFETY: the handle stays open for this thread's lifetime.
         unsafe { WaitForSingleObject(process as HANDLE, INFINITE) };
         if !RELEASED.load(Ordering::Acquire) {
+            // Ctrl-C reaches both processes: its handler can be at this too.
+            bald_output_restored::interrupt::clean_up();
             bald_output_stage::clear_leftovers(&output, std::process::id());
-            std::process::exit(1);
+            bald_output_restored::interrupt::end();
         }
     });
     Some(pipe)

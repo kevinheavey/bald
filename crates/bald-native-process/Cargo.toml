@@ -38,3 +38,6 @@ bald-process-lifetime.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-output-unmap.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+bald-output-restored.workspace = true

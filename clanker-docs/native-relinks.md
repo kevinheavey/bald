@@ -67,6 +67,16 @@ Elsewhere a copy is made only once a link found the image deleted, as for ELF. W
 its link is full, as Windows locks the image. The copy, by then its last name, cannot be deleted either, so Bald
 renames it to `.output.old` and removes it in a later link. Otherwise the link after that one would be full too.
 
+If the link then fails, Bald removes the image, PDB and import library that it put back, since 2026-12-25 with MSVC
+options too. Left there, they passed for the failed build's. Each goes by itself: one that was there when the link
+began stays, and so does a file that another process put there meanwhile (`bald-output-restored`). A signal that can be
+handled, or Ctrl-C on Windows, removes them too, and the link's working files. The Windows handler runs beside the link's
+threads, so `WorkingFileGuard` holds these from then on, and an output that is still mapped, which Windows does not
+delete, gets a working name that a later link sweeps. No thread waits for ever: the handler ends the process itself, and
+a held thread does after 5 s. A worker whose first process is gone cleans up in the same way. After SIGKILL the unchanged old files can stay; after
+`TerminateProcess`, also ones a patch had begun to write. The next good link is full, as after any failed full link,
+and the one after it is patched.
+
 ### Which volume
 
 There are no hard links across volumes, so the copies need the cache to be on the output's. The user's cache in

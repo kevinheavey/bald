@@ -35,6 +35,7 @@ rayon.workspace = true
 bald-pe-relink-input.workspace = true
 memmap2.workspace = true
 bald-input-name.workspace = true
+bald-output-renamed.workspace = true
 bald-output-retain.workspace = true
 rustc-hash.workspace = true
 bald-pe-driver-types.workspace = true

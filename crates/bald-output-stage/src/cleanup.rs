@@ -1,3 +1,5 @@
+#[cfg(windows)]
+use bald_output_restored::interrupt as slots;
 use std::path::Path;
 
 // The high bit stops new changes once a handler begins cleanup. Each active
@@ -57,6 +59,8 @@ mod mask {
 pub struct WorkingFileGuard {
     #[cfg(unix)]
     previous: mask::Mask,
+    #[cfg(windows)]
+    _change: slots::Change,
     _thread: std::marker::PhantomData<*mut ()>,
 }
 
@@ -72,18 +76,16 @@ impl WorkingFileGuard {
             }
             Ok(guard)
         }
-        #[cfg(not(unix))]
-        Ok(Self { _thread: std::marker::PhantomData })
+        #[cfg(windows)]
+        Ok(Self { _change: slots::Change::begin(), _thread: std::marker::PhantomData })
     }
 }
 
+#[cfg(unix)]
 impl Drop for WorkingFileGuard {
     fn drop(&mut self) {
-        #[cfg(unix)]
-        {
-            CHANGES.fetch_sub(1, std::sync::atomic::Ordering::Release);
-            mask::restore(&self.previous);
-        }
+        CHANGES.fetch_sub(1, std::sync::atomic::Ordering::Release);
+        mask::restore(&self.previous);
     }
 }
 
@@ -157,18 +159,12 @@ mod slots {
 
 /// Register an owned working file while a WorkingFileGuard is held.
 pub fn remember(working: &Path) {
-    #[cfg(unix)]
     slots::remember(working);
-    #[cfg(not(unix))]
-    let _ = working;
 }
 
 /// Stop registering a published or discarded working file for interrupt cleanup.
 pub fn forget(working: &Path) {
-    #[cfg(unix)]
     slots::forget(working);
-    #[cfg(not(unix))]
-    let _ = working;
 }
 
 /// Optional rollback for a moved output. Register it after the rename succeeds
@@ -193,6 +189,7 @@ extern "C" fn on_interrupt(signal: libc::c_int, info: *mut libc::siginfo_t, _: *
         rollback(None);
     }
     slots::unlink_all();
+    bald_output_restored::remove_all();
     bald_process_lifetime::room::fail(full);
     #[cfg(target_os = "linux")]
     // SAFETY: the kernel fills `info` in for a handler with SA_SIGINFO.
@@ -210,6 +207,8 @@ pub fn wait_for_active_interrupt() {
     if CHANGES.load(std::sync::atomic::Ordering::Acquire) & INTERRUPTING != 0 {
         wait_for_termination();
     }
+    #[cfg(windows)]
+    slots::wait_if_interrupted();
 }
 
 #[cfg(unix)]

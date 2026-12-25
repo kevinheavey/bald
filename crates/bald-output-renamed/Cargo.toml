@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "23.0.0"
+version = "23.1.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -13,9 +13,10 @@ bald-par.workspace = true
 bald-cache-output-identity.workspace = true
 bald-input-cache-io.workspace = true
 bald-input-name.workspace = true
+bald-output-restored.workspace = true
+bald-output-stage.workspace = true
 
 [target.'cfg(unix)'.dependencies]
-bald-output-stage.workspace = true
 libc.workspace = true
 nix = { workspace = true, features = ["fs"] }
 

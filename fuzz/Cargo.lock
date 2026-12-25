@@ -4934,12 +4934,13 @@ dependencies = [
 
 [[package]]
 name = "bald-output-renamed"
-version = "23.0.0"
+version = "23.1.0"
 dependencies = [
  "bald-cache-output-identity",
  "bald-input-cache-io",
  "bald-input-name",
  "bald-output-policy",
+ "bald-output-restored",
  "bald-output-stage",
  "bald-par",
  "libc",
@@ -4958,8 +4959,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-output-restored"
+version = "1.0.0"
+dependencies = [
+ "bald-input-name",
+ "bald-par",
+ "nix",
+ "rustix",
+ "windows-sys",
+]
+
+[[package]]
 name = "bald-output-retain"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "bald-atomic-write",
  "bald-binary-read",
@@ -5038,6 +5050,7 @@ dependencies = [
  "bald-output-lease",
  "bald-output-rename",
  "bald-output-reservation",
+ "bald-output-restored",
  "bald-par",
  "bald-path-exchange",
  "bald-process-lifetime",
@@ -6481,6 +6494,7 @@ name = "bald-subprocess"
 version = "3.0.0"
 dependencies = [
  "bald-env",
+ "bald-output-restored",
  "bald-output-stage",
  "bald-process-lifetime",
  "libc",

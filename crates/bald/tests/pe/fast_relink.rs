@@ -469,6 +469,230 @@ fn a_rust_dll_patches_after_cargo_deletes_its_import_library() {
     assert_patched(&link(&object("return helper()+6;")), "after a null link");
 }
 
+/// A crate's DLL as rustc links it, by either linker, with its side outputs.
+struct RustDll {
+    t: P,
+    gnu: bool,
+}
+
+impl RustDll {
+    /// The DLL linked, and patched twice, so that copies are kept.
+    fn new(gnu: bool) -> Option<Self> {
+        let t = P::with_tools()?;
+        keep_cache_beside(&t);
+        fs::create_dir_all(t.path("rustcAbC123")).unwrap();
+        let dll = Self { t, gnu };
+        dll.good("return helper()+2;");
+        dll.delete(dll.outputs());
+        dll.good("return helper()+3;");
+        dll.patch();
+        Some(dll)
+    }
+    /// The image first.
+    fn outputs(&self) -> &'static [&'static str] {
+        if self.gnu { &["a.dll", "a.dll.lib"] } else { &["a.dll", "a.pdb", "a.dll.lib"] }
+    }
+    fn delete(&self, names: &[&str]) {
+        names.iter().for_each(|name| fs::remove_file(self.t.path(name)).unwrap());
+    }
+    fn left(&self) -> Vec<(&'static str, Vec<u8>)> {
+        let read = |name: &&'static str| Some((*name, fs::read(self.t.path(name)).ok()?));
+        self.outputs().iter().filter_map(read).collect()
+    }
+    fn program(&self) -> PathBuf {
+        if self.gnu { bald_test_support_base::bald_as(self.t.dir.path(), "ld") } else { bald_executable() }
+    }
+    fn command(&self, body: &str) -> Command {
+        let (t, target) = (&self.t, if self.gnu { "x86_64-w64-windows-gnu" } else { X64 });
+        let source =
+            format!("int nowhere(void);int helper(void){{return 40;}}__declspec(dllexport) int f(void){{{body}}}");
+        let compiled = t.cc_flags(target, "part.c", &source, &["-ffunction-sections"]);
+        fs::copy(compiled, t.path("rustcAbC123/part.o")).unwrap();
+        let mut command = Command::new(self.program());
+        if self.gnu {
+            command.args(["-m", "i386pep", "-shared", "-e", "0", "--no-fork", "--incremental", "--stats"]);
+            command.args(["--out-implib", "a.dll.lib", "-o", "a.dll"]);
+        } else {
+            command
+                .args(["--no-fork", "/dll", "/noentry", "/nodefaultlib", "/debug", "/opt:ref,noicf", "--stats"])
+                .args(["/out:a.dll", "/pdb:a.pdb", "/implib:a.dll.lib"]);
+        }
+        command
+            .arg("rustcAbC123/part.o")
+            .current_dir(t.dir.path())
+            .env_remove("BALD_CACHE")
+            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL");
+        command
+    }
+    fn link(&self, body: &str, flags: &[&str]) -> Output {
+        self.command(body).args(flags).output().unwrap()
+    }
+    fn good(&self, body: &str) -> Output {
+        let out = self.link(body, &[]);
+        assert_ok(&out);
+        assert_eq!(self.left().len(), self.outputs().len(), "{body}");
+        assert!(readobj(&["--coff-exports"], &self.t.path("a.dll")).contains("Name: f"), "{body}");
+        out
+    }
+    fn fails(&self, flags: &[&str]) {
+        let out = self.link("return nowhere();", flags);
+        assert!(!out.status.success() && stderr(&out).contains("nowhere"), "{}", stderr(&out));
+    }
+    /// Two edits after Cargo deleted the last build: the second is patched.
+    fn patch(&self) {
+        self.delete(self.outputs());
+        self.good("return helper()+4;");
+        self.delete(self.outputs());
+        assert_patched(&self.good("return helper()+5;"), "a second edit");
+    }
+}
+
+/// Bald puts back the outputs that Cargo deleted, to patch them. When the link
+/// then failed, they stayed, as if the build had made them: the old DLL, PDB
+/// and import library, and for windows-gnu the import library.
+#[test]
+fn a_failed_link_leaves_no_output_that_cargo_deleted() {
+    for gnu in [false, true] {
+        let Some(dll) = RustDll::new(gnu) else { return };
+        let stack = if gnu { "--stack=2000000" } else { "/stack:2000000" };
+        // A patch declined for a full link that fails, and one never tried.
+        for flags in [&[][..], &[stack]] {
+            dll.delete(dll.outputs());
+            dll.fails(flags);
+            assert!(dll.left().is_empty(), "{gnu}, {flags:?}: {:?}", dll.t.dir.path());
+            // Nothing is there to restore the second time.
+            dll.fails(flags);
+            assert!(dll.left().is_empty(), "{gnu}, {flags:?}, again");
+            dll.good("return helper()+6;");
+            dll.patch();
+        }
+        if gnu {
+            // GNU ld removes its output whether or not it was there.
+            continue;
+        }
+        // Each output for itself: what was there when the link began stays.
+        for name in dll.outputs() {
+            let mut before = dll.left();
+            before.retain(|(other, _)| other != name);
+            dll.delete(&[name]);
+            dll.fails(&[]);
+            assert!(dll.left() == before, "only {name} was deleted");
+            dll.good("return helper()+7;");
+            dll.patch();
+        }
+        let before = dll.left();
+        dll.fails(&[]);
+        assert!(dll.left() == before, "nothing was deleted");
+    }
+}
+
+/// Nor does one whose first process is ended, as a cancelled build does: the
+/// worker (`bald_subprocess::early_exit`) stops too, and takes back what it put
+/// there.
+#[cfg(windows)]
+#[test]
+fn a_cancelled_link_leaves_no_output_that_cargo_deleted() {
+    use std::io::Read as _;
+    let Some(t) = P::with_tools() else { return };
+    keep_cache_beside(&t);
+    fs::create_dir_all(t.path("rustcAbC123")).unwrap();
+    let dll = RustDll { t, gnu: true };
+    // --incremental, which this command has, asks for a worker.
+    let start = |body: &str| {
+        let mut link = dll.command(body).arg("--fork").stderr(std::process::Stdio::piped()).spawn().unwrap();
+        let end = link.stderr.take().unwrap();
+        (link, end, std::time::Instant::now())
+    };
+    // Until the worker has ended, or has released its caller.
+    let wait = |mut end: std::process::ChildStderr| end.read_to_end(&mut Vec::new()).unwrap();
+    let (mut time, mut finished) = (std::time::Duration::ZERO, None);
+    for step in 0..=12 {
+        // A first link with a new cache: the next one can always be patched.
+        for entry in fs::read_dir(dll.t.dir.path()).unwrap().map(|entry| entry.unwrap().path()) {
+            if entry.is_dir() && entry.to_string_lossy().ends_with(".bald-cache.d") {
+                // A worker that has released its caller can still write there.
+                let began = std::time::Instant::now();
+                while let Err(error) = fs::remove_dir_all(&entry) {
+                    assert!(began.elapsed().as_secs() < 30, "{error}");
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+            }
+        }
+        dll.delete(&dll.left().iter().map(|(name, _)| *name).collect::<Vec<_>>());
+        dll.good("return helper()+7;");
+        dll.delete(dll.outputs());
+        let (mut link, end, began) = start("return helper()+6;");
+        if step == 0 {
+            wait(end);
+            assert!(link.wait().unwrap().success());
+            time = began.elapsed();
+            finished = dll.left().into_iter().next();
+        } else {
+            // Not before the program runs: Wine then leaves it there for ever.
+            std::thread::sleep((time * (step + 8) / 20).saturating_sub(began.elapsed()));
+            let _ = link.kill();
+            link.wait().unwrap();
+            wait(end);
+        }
+        let left = dll.left();
+        assert!(
+            step != 0 && left.is_empty() || left.len() == dll.outputs().len() && left.first() == finished.as_ref(),
+            "ended at {step} + 8 of 20 parts of {time:?}: {:?}",
+            left.iter().map(|(name, _)| name).collect::<Vec<_>>()
+        );
+    }
+}
+
+/// Nor does one that is interrupted, at whichever rename: outputs are only
+/// there once they are the finished link's.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_interrupted_link_leaves_no_output_that_cargo_deleted() {
+    bald_test_support_host_tools::skip_unless!(has("strace"));
+    let body = "return helper()+6;";
+    for gnu in [false, true] {
+        let Some(dll) = RustDll::new(gnu) else { return };
+        dll.delete(dll.outputs());
+        dll.good(body);
+        // The PDB's bytes also depend on the patches before.
+        let finished = dll.left().swap_remove(0);
+        for at in 1.. {
+            dll.patch();
+            dll.delete(dll.outputs());
+            let link = dll.command(body);
+            let out = Command::new("strace")
+                .args(["-f", "-qq", "-o", "trace", "-e", "trace=rename"])
+                .args(["-e", &format!("inject=rename:signal=SIGTERM:when={at}"), "--"])
+                .arg(link.get_program())
+                .args(link.get_args())
+                .current_dir(dll.t.dir.path())
+                .env_remove("BALD_CACHE")
+                .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+                .output()
+                .unwrap();
+            let trace = fs::read_to_string(dll.t.path("trace")).unwrap();
+            if trace.is_empty() {
+                eprintln!("skipping: strace cannot trace here: {}", stderr(&out));
+                return;
+            }
+            let left = dll.left();
+            let done = left.len() == dll.outputs().len() && left[0] == finished;
+            assert!(left.is_empty() || done, "{gnu}, rename {at}: {trace}");
+            let working = fs::read_dir(dll.t.dir.path()).unwrap().map(|entry| entry.unwrap().file_name());
+            let working: Vec<_> = working
+                .filter(|name| name.to_str().is_some_and(|name| name.contains(".bald-") && !name.ends_with(".d")))
+                .collect();
+            assert!(working.is_empty(), "{gnu}, rename {at}: {working:?}");
+            if out.status.success() {
+                assert!(trace.contains("a.dll.bald-cache.output\", \"a.dll\")") && done, "{trace}");
+                break;
+            }
+            left.iter().for_each(|(name, _)| dll.delete(&[name]));
+            dll.good(body);
+        }
+    }
+}
+
 /// rustc's output, which cargo hard-links after each build (its uplift),
 /// is patched through that name on Windows. Unix requires a single link
 /// and replaces the output while leaving the uplift intact.

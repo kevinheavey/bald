@@ -367,8 +367,10 @@ pub fn restore_in_link(par: &bald_par::Par, link: CacheRead<'_>, output: &Path) 
         }
         return restored;
     }
-    let restored = restore(par, output, cache, recorded.identity())
-        || link.rollback().is_some_and(|slot| bald_output_renamed::checked(par, slot, output, recorded, digests));
+    let restored = bald_output_renamed::restoring(link.rollback(), output, || {
+        restore(par, output, cache, recorded.identity())
+            || link.rollback().is_some_and(|slot| bald_output_renamed::checked(par, slot, output, recorded, digests))
+    });
     if restored {
         mark_output_restored(link);
     }
@@ -435,9 +437,6 @@ pub fn retain_side(par: &bald_par::Par, output: &Path, cache: &Path, suffix: &st
 /// Put a side output's kept copy back at `output` if it is gone. The caller
 /// proves the result is the side output it recorded before using it.
 pub fn restore_side(par: &bald_par::Par, output: &Path, cache: &Path, suffix: &str) -> bool {
-    if !HAS_CLONE_BACKEND {
-        return false;
-    }
     let kept = bald_input_cache_io::side_file(cache, suffix);
-    std::fs::symlink_metadata(output).is_err() && intact(&kept) && put_back(par, &kept, output)
+    HAS_CLONE_BACKEND && std::fs::symlink_metadata(output).is_err() && intact(&kept) && put_back(par, &kept, output)
 }
