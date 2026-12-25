@@ -110,7 +110,9 @@ structure Loads (outs outs' : Slice Step.Section) (order : Slice LoadBody.Id) (o
   near : Near (ruled o bss) T order ss ss' n (UScalar.val (ty := .U64) o.base + UScalar.val (ty := .U64) o.headers) top
 
 /-- The output sections are those of the order, apart from sections that are not loaded. Only offsets of sections without memory differ. -/
-structure Covers (ss' : List Step.Section) (a : BaldStage.Addresses) : Prop where
+structure Covers (order : Slice LoadBody.Id) (ss' : List Step.Section) (a : BaldStage.Addresses) : Prop where
+  at_ : ∀ (k : Nat) o, a.outputs[k]? = some o → o.flags.val.testBit 1 → ∃ (i : Nat) (id : LoadBody.Id) (t : Step.Section), order.val[i]? = some id ∧ LoadBody.number id = k ∧
+    ss'[i]? = some t ∧ loaded t ∧ o = { staged t with offset := o.offset }
   listed : ∀ o ∈ a.outputs, o.flags.val.testBit 1 → ∃ t ∈ ss', loaded t ∧ o = { staged t with offset := o.offset } ∧ (Lives o → o = staged t)
   shown : ∀ t ∈ ss', loaded t → ∃ o ∈ a.outputs, o = { staged t with offset := o.offset }
 
@@ -142,7 +144,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
       FilePlaces.Placed (over filed outs') (over filed final_) order finish.val A.file.val ∧
       ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged → a.segments = A.segments.val.map (fun g => final (mapped g)) →
         a.finish = finish.val → Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
-        Sited (outs.val.map staged) a ∧ Covers ss' a ∧ Runs (ss'.map staged) a ∧ Ends (ruled o bss) T ss ss' a ∧
+        Sited (outs.val.map staged) a ∧ Covers order ss' a ∧ Runs (ss'.map staged) a ∧ Ends (ruled o bss) T ss ss' a ∧
           (o.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧
           (RelroPlace.Ahead (ruled o bss) T ss ss' → Fenced A.relro a) ∧ ∃ low ≤ o.base.val, o.base.val < low + UScalar.val (ty := .U64) o.pages.load ∧ Held low A.memory.val ((ss.map LoadCosts.hang).sum + o.word.val) a := by
   unfold assign at run
@@ -355,7 +357,18 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
   refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,?covers,L.runs,(laid a segments ends paged).2.1,
     fun e => (laid a segments ends paged).2.2.1 (by show DefaultCalls.separate o.separate = _; rw [e]; rfl),fun ahead some_ => ?_,base'.val,down,close,?_⟩
   case covers =>
-    refine ⟨fun x mem on => ?_,fun t mem l => ?_⟩
+    refine ⟨fun k x f on => ?_,fun x mem on => ?_,fun t mem l => ?_⟩
+    · obtain ⟨t,g⟩ : ∃ t, outs'.val[k]? = some t := by
+        have lt := (List.getElem?_eq_some_iff.mp f).1
+        rw [same.1,List.length_map] at lt
+        exact ⟨_,List.getElem?_eq_getElem lt⟩
+      obtain ⟨e,-⟩ := same.2 k (staged t) x (by simp [g]) f
+      have on : t.flags.val.testBit 1 := by rw [e] at on; exact on
+      by_cases here : k ∈ order.val.map LoadBody.number
+      · obtain ⟨i,h,-,q⟩ := N.at here
+        obtain ⟨id,h,n⟩ : ∃ id, order.val[i]? = some id ∧ LoadBody.number id = k := by simpa using h
+        exact ⟨i,id,t,h,n,q.trans g,(allocated_bit t).mpr on,e⟩
+      · exact absurd (N.whole k t (by rw [← N.others.2 k here]; exact g) on) here
     · obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem
       obtain ⟨t,g⟩ : ∃ t, outs'.val[k]? = some t := by
         have lt := (List.getElem?_eq_some_iff.mp f).1

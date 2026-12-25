@@ -1,3 +1,4 @@
+import LayoutRelro
 import ThreadOrder
 import DefaultStage
 import DefaultOrder
@@ -79,6 +80,11 @@ theorem placed (total : SectionKeys.Total σ)
             Sited (outs.val.map staged) a ∧
             (Threaded outs ss (A.memory.val + ((ss.map LoadCosts.hang).sum + o.word.val)) →
               LayoutPlaces.Threads (a.outputs.map TlsStage.view) a.loads ∧ LayoutPlaces.Leading (a.outputs.map TlsStage.view)) ∧
+            -- RELRO covers what only startup changes, and nothing that changes later.
+            (o.relro = true → 4096 ∣ UScalar.val (ty := .U64) o.pages.relro → Plain o T ss → ∀ uses : Nat → LayoutPlaces.Use,
+              (∀ (k : Nat) s s', outs.val[k]? = some s → DefaultOrder.Kept now s s' → loaded s' →
+                LayoutRelro.Fits uses (DefaultStage.ruled o bss) T k s') →
+              LayoutPlaces.Covered uses (outs.val.map staged) a.outputs (LayoutRelro.range A.relro)) ∧
             Ends (DefaultStage.ruled o bss) T ss ss' a ∧
             (o.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧ (o.relro = true → DefaultStage.Fenced A.relro a) ∧
             (∃ low ≤ UScalar.val (ty := .U64) o.base, UScalar.val (ty := .U64) o.base < low + UScalar.val (ty := .U64) o.pages.load ∧ Held low A.memory.val ((ss.map LoadCosts.hang).sum + o.word.val) a) ∧
@@ -165,9 +171,7 @@ theorem placed (total : SectionKeys.Total σ)
     have g : (T s).relro = true := ((Bool.and_eq_true _ _).mp g).2
     have small := (good s (in_ m)).1.small (.inl (by rw [(tests s).1,g]))
     exact ⟨(allocated_bit s).mpr small.1,(wrote s).mpr small.2.1⟩
-  refine ⟨loaded_,last,finish,bss,ss,ss',out,row,loads,?shields,filed,fun a outputs segments ends paged heads => ?_⟩
-  case shields =>
-    intro plain
+  have shields (plain : Plain o T ss) : DefaultStage.Shields (DefaultStage.ruled o bss) T ss ss' A.relro := by
     refine protected_ ⟨fun i m j s u t p q _ le lt f h f' mark open_ shut => ?_,fun i s _ f is => ⟨?_,fun lazy_ => ?_⟩⟩ fun i j s t lt f f' l mark shut m a b => ?_
     · -- After the first section that stays writable, RELRO protects nothing more.
       have relro : o.relro = true := ((Bool.and_eq_true _ _).mp shut.2.2).1
@@ -241,6 +245,7 @@ theorem placed (total : SectionKeys.Total σ)
           · exact ((Bool.and_eq_true _ _).mp ((ahead relro).before m j x t lt' h f' lx own wx (.inl shut.2.2))).2
         have := plain.stored x (List.mem_of_getElem? h) kept zero
         rw [own] at this; cases this
+  refine ⟨loaded_,last,finish,bss,ss,ss',out,row,loads,shields,filed,fun a outputs segments ends paged heads => ?_⟩
   obtain ⟨sited,covers,runs,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
   -- There are at most 20 LOADs.
   have few : v.val.length ≤ 20 := by
@@ -282,7 +287,17 @@ theorem placed (total : SectionKeys.Total σ)
       unfold SectionLoads.perm
       rw [show SectionLoads.writable (grouped s) = SectionLoads.writable (grouped t) from w,
         show ((grouped s).flags &&& 4#u64 != 0#u64) = ((grouped t).flags &&& 4#u64 != 0#u64) from x]
-  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,?threads,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
+  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,?threads,?relro,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
+  case relro =>
+    intro relro own plain uses fits
+    refine LayoutRelro.covered (order := order.slice) (shields plain) covers (fenced (ahead relro)) relro paged.small own loads.keeps
+      (fun i s s' f g t => (ahead relro).still i s s' f g ((Bool.and_eq_true _ _).mpr ⟨relro,t⟩)) (fun i id s h f l => ?_) _
+    obtain ⟨n,h',g⟩ := fetch f
+    obtain ⟨x,q,kept⟩ := back g
+    obtain rfl : LoadBody.number id = n := by
+      rw [List.getElem?_map,show order.val[i]? = some id from h] at h'
+      exact Option.some.inj h'
+    exact fits _ x s q kept l
   case threads =>
     intro given
     have code {y : Step.Section} (my : y ∈ ss) (ly : loaded y) (wy : y.flags.val.testBit 0) : y.flags.val.testBit 2 = false := by

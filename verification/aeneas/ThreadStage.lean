@@ -43,7 +43,7 @@ theorem Block.moved (B : Block ss) (len : ss'.length = ss.length) (keeps : ∀ (
     rw [ty']; exact B.zeros i j s₀ t₀ lt f₀ g₀ (ls₀.mp ls) (lt₀.mp lt') (by rw [← ty]; exact z)
 
 theorem threads (N : Near rules T order ss ss' n low top) (R : Runs (ss'.map staged) a) (B : Block ss')
-    (N₀ : ∀ (i j : Nat) s t, i < j → ss'[i]? = some s → ss'[j]? = some t → loaded t → loaded s) (covers : DefaultStage.Covers ss' a)
+    (N₀ : ∀ (i j : Nat) s t, i < j → ss'[i]? = some s → ss'[j]? = some t → loaded t → loaded s) (covers : DefaultStage.Covers order ss' a)
     (alloc : ∀ o ∈ a.outputs, o.flags.val.testBit 10 → 0 < o.size.val → o.flags.val.testBit 1)
     (power : ∀ s ∈ ss', local_ s → s.align.val = 2^s.align.val.log2)
     (small : ∀ s ∈ ss', local_ s → ∀ t ∈ ss', local_ t → s.addr.val + s.size.val + t.align.val ≤ 2^47) :
@@ -137,7 +137,7 @@ theorem threads (N : Near rules T order ss ss' n low top) (R : Runs (ss'.map sta
 
 /-- **The first section has the alignment of the block,** and the lowest address. -/
 theorem leading (N : Near rules T order ss ss' n low top) (B : Block ss')
-    (N₀ : ∀ (i j : Nat) s t, i < j → ss'[i]? = some s → ss'[j]? = some t → loaded t → loaded s) (covers : DefaultStage.Covers ss' a)
+    (N₀ : ∀ (i j : Nat) s t, i < j → ss'[i]? = some s → ss'[j]? = some t → loaded t → loaded s) (covers : DefaultStage.Covers order ss' a)
     (alloc : ∀ o ∈ a.outputs, o.flags.val.testBit 10 → 0 < o.size.val → o.flags.val.testBit 1)
     (full : ∀ s ∈ ss', local_ s → 0 < s.size.val) (power : ∀ s ∈ ss', local_ s → s.align.val = 2^s.align.val.log2) {most : Nat}
     (below : ∀ s ∈ ss', local_ s → s.align.val ≤ most)
