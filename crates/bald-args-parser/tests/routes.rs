@@ -429,8 +429,28 @@ fn both_routes_read_joined_letters_alike() {
             words.insert(format!("-{}", &name[..end]));
         }
     }
-    for value in ["main", "_start", "_ZN3foo3barEv", "a.b", "a-b", "x=y", "", "-", "1", "elf_x86_64", "elf_i386"] {
-        words.extend(["e", "u", "m", "o", "h", "f", "P", "b", "F"].map(|letter| format!("-{letter}{value}")));
+    for value in [
+        "main",
+        "_start",
+        "_ZN3foo3barEv",
+        "a.b",
+        "a-b",
+        "x=y",
+        "",
+        "-",
+        "1",
+        "elf_x86_64",
+        "elf_i386",
+        "now",
+        "text",
+        "unique",
+        "max-page-size=0x1000",
+        "stack-size=1",
+        "=now",
+    ] {
+        words.extend(
+            ["e", "u", "m", "o", "h", "f", "P", "b", "F", "z", "y", "R"].map(|letter| format!("-{letter}{value}")),
+        );
     }
     let mut differ = Vec::new();
     for word in &words {

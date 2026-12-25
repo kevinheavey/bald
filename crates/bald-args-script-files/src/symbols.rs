@@ -12,6 +12,7 @@ pub fn r_is_just_symbols(root: Option<&Path>, path: &str, aux_hash: &mut u64) ->
 fn named<'words, 'arg>(words: &'words [&'arg str]) -> impl Iterator<Item = (usize, &'arg str)> + use<'words, 'arg> {
     words.iter().enumerate().filter_map(|(at, word)| match *word {
         "-R" | "-just-symbols" | "--just-symbols" => Some((at, *words.get(at + 1)?)),
+        _ if word.starts_with("-R") => Some((at, &word[2..])),
         _ => {
             let option = word.strip_prefix("--").or_else(|| word.strip_prefix('-'))?;
             Some((at, option.strip_prefix("just-symbols=")?))

@@ -17,7 +17,11 @@ use std::path::PathBuf;
 /// spelling with two dashes that the tables have.
 fn halves(arg: &str) -> Option<(&str, &str)> {
     if let Some(option) = short(arg) {
-        return Some((option, arg.strip_prefix(option)?));
+        let value = arg.strip_prefix(option)?;
+        return match double(option) {
+            Some(long) => Some((long, value)),
+            None => Some((option, value)),
+        };
     }
     let (name, value) = arg.split_once('=')?;
     if name.len() < 3 {
@@ -68,6 +72,8 @@ fn attached(name: &str) -> bool {
             | "-l"
             | "-e"
             | "-u"
+            | "-y"
+            | "-P"
     )
 }
 
@@ -137,6 +143,9 @@ fn glued<'arg>(
 ) -> bool {
     if option == "-m" {
         return machine::set(value, common, optimization);
+    }
+    if option == "-z" {
+        return keyword::set(value, link);
     }
     if choice::set(option, value, input, common, layout, link) {
         return true;
