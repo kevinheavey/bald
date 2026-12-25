@@ -1593,7 +1593,9 @@ private def compared (x : Image) (b : ByteArray) (freedom : Freedom) (ranks : Ar
   | .error e => throw e
   | .ok v =>
     let atoms := x.plan.atoms.zipIdx.foldl (fun m (a,i) => m.insert (a.file,a.data.index) i) {}
-    let rows := (List.range (count v b)).foldl (init := {}) fun (m : HashMap (List Nat) (List Nat)) i =>
+    -- The hash table of GNU ld says too few if the file defines no name, but relocations show the others.
+    let many := v.entries.foldl (init := count v b) fun n e => if e.row == 0 then n else max n (e.row+1)
+    let rows := (List.range many).foldl (init := {}) fun (m : HashMap (List Nat) (List Nat)) i =>
       match v.symbol b i with
       | some s => m.insert s.name (i::m.getD s.name [])
       | none => m

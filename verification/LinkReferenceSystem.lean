@@ -236,6 +236,12 @@ private def odd (lld : Bool) (files : List ByteArray) : Bool :=
   (names.any fun s => !LinkObjects.tlsBinding s || s.sect == 0 && !defined.contains s.name) ||
     !lld && infos.any fun f => f.symbols.any fun s => s.binding != 0 && s.sect != 0 && assigned.contains s.name
 
+/-- Whether a file has a table for stack traces, which the freestanding stages don't join, or a note outside memory with
+references, which they don't read. -/
+private def framed (b : ByteArray) : Bool := match SystemLink.ObjectFile.read "" b with
+  | .error _ => false
+  | .ok f => f.sections.any fun s => SystemLink.Traces.named s && s.size != 0 || s.kind == 7 && !s.alloc && !s.relocs.isEmpty
+
 /-- The names of the linker that the freestanding stages supply, except beside thread-local data. -/
 private def supplied (name : String) : Bool :=
   (LinkReference.Boundaries.names.map fun s => SystemLink.ofLetters s.name.bytes).contains name ||
@@ -276,7 +282,7 @@ def suits [Disk m] (j : Job) : m Bool := do
     if native.any fun b => foreign || Pic.usesGot b || StaticLower.needed [b] true then return true
     if others.any fun b => foreign || general b then return true
     all := all ++ native
-  return odd (j.options.flavor == some .lld) all || text.isNone && wanting all
+  return odd (j.options.flavor == some .lld) all || all.any framed || text.isNone && wanting all
 
 /-- The machine that `-m` or a script names, or else that of the first file. -/
 def target [Disk m] (src : ScriptSource.State) : m SystemLink.Machine := do
