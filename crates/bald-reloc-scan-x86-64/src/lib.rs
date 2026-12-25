@@ -337,7 +337,8 @@ impl X86<'_> {
         Ok(false)
     }
 
-    #[inline(always)]
+    /// Out of line, since inlined it makes the loop over all other relocations slower.
+    #[inline(never)]
     fn scan_tls_need(&self, s: Full<'_>, section: &X86Section<'_>, out: &mut Demands) -> Result<Option<usize>> {
         let relocation = s.rela;
         let obj = s.cx.obj;

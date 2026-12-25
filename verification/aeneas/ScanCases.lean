@@ -251,7 +251,7 @@ def ImportBarred := kinds (import_need options 96#u8 { reference 1#u32 with cx :
   0#u32 (text false) demands ⟨0#u32,0#u32⟩)
 /-- What a 32-bit distance to a library's data notes: a copy in the data of an executable, and an error in the code of a shared library -/
 def ImportFar := [kinds (import_need options 16#u8 { reference 2#u32 with cx := imported } 0#u32 (text true) demands ⟨0#u32,0#u32⟩),
-  kinds (import_need options 16#u8 { library with rtype := 2#u32 } 0#u32 (text false) demands ⟨0#u32,0#u32⟩)]
+  kinds (import_need options 16#u8 { library with rela := ⟨0#u64,2#u64,0#i64⟩, rtype := 2#u32 } 0#u32 (text false) demands ⟨0#u32,0#u32⟩)]
 /-- A file whose only symbol is an IFUNC of its own -/
 def resolver : bald_reloc_scan_loop.FileCx := { loaded with
   obj := { loaded.obj with e_machine := 62#u16, first_global := 1#usize, symbols := Slice.from [⟨0#u32,10#u8,0#u8,1#u16,0#u64,0#u64⟩] (by scalar_tac) } }

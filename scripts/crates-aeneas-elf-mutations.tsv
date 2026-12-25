@@ -745,7 +745,7 @@ ScanIfunc	reloc-scan-x86-64	reloc-ifunc-address:src/lib.rs	let called = !lld && 
 ScanInPlace	reloc-scan-x86-64	reloc-scan-loop:src/lib.rs	if alloc && !cx.common.lld && cx.common.pic && absolute	if alloc && !cx.common.lld && !cx.common.pic && absolute	some (0, 0)	some (1, 1)	IfuncNotes	ifunc_noted
 ImportZero	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	out.import(global, ImportKind::WeakCodeZero);	out.import(global, ImportKind::Direct);	some [0]	some [1]	ImportWeak	zero_need
 ImportBarred	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	} else if s.flags & GF_DYNAMIC != 0 && nocopy_object_word(s.cx.common, global) {	} else if s.flags & GF_DYNAMIC == 0 && nocopy_object_word(s.cx.common, global) {	some [5, 7]	some [5, 1]	ImportNeeds	library_need
-ImportFar	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	s.shared() && section.writable && s.rtype == R_X86_64_PC32	(s.shared() || section.writable) && s.rtype == R_X86_64_PC32	[some [1], none]	[some [1], some [5]]	ImportShared	loader_need
+ImportFar	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	cx.shared && section.writable && rela.rtype() == R_X86_64_PC32	(cx.shared || section.writable) && rela.rtype() == R_X86_64_PC32	[some [1], none]	[some [1], some [5]]	ImportShared	loader_need
 NamesAligned	layout-bin-merge-names	src/lib.rs	name.align = name.align.max(header.align);	name.align = header.align;	some ([4], [0, 0], [3], 6)	some ([1], [0, 0], [3], 6)	MergeNameRows	chunk_add
 GnuHeads	output-dyn-meta	src/lib.rs	first + k as u32	first + k as u32 + 1	some [5, 7]	some [6, 8]	GnuTable	filled
 GnuChains	output-dyn-meta	src/lib.rs	table[chain_off + (k - 1) * 4] |= 1;	table[chain_off + (k - 1) * 4] |= 0;	some [2, 5, 3]	some [2, 4, 3]	GnuTable	filled
