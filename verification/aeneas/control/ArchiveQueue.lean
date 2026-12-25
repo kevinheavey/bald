@@ -99,7 +99,7 @@ def claims : IO Unit := do
       (fun b => [(3,bit (b 0)),(6,bit (b 1))]) (fun b => Mir.prior (b 0) (b 1) shared)
       [(4,"const true",true),(7,"const false",false),(9,"::before",shared)]
       {} (if shared then [3,6] else [3])
-  require fn_scan [(0,".upgrade_common"),(1,"::multi"),(4,".member")]
+  require fn_scan [(0,".upgrade_common"),(1,"::multi"),(3,"::first_member")]
   for first in [false,true] do
     decisions "scan pick" fn_scan 2
       (fun b => [(0,bit (b 0)),(2,bit (b 1))]) (fun b => Mir.scan (b 0) (b 1) first)

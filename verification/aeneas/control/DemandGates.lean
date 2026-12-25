@@ -75,7 +75,7 @@ def scan : Option Expr := do
     (295,"_515",.use (.copy "(*_5).size_relocations" .bool)),
     (295,"_500",.call "bald_elf_replace::apply::apply"
       [.move "_501" .other,.move "_502" .other,.move "_503" .other,.move "_505" .other,
-       .move "_509" .other,.move "_511" .other,.move "_513" .other,.move "_515" .bool,.move "_516" .bool,.move "_517" .other])])
+       .move "_509" .other,.move "_511" .other,.move "_513" .other,.move "_515" .bool,.move "_516" .other,.move "_517" .other])])
   project bool_fn_planPatch checkFlag
 
 theorem scan_eq (flag x86 : Bool) :

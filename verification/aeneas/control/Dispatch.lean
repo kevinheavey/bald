@@ -13,19 +13,18 @@ private def someNone (pc : Nat) : Arms Event := (pc, [("Some", .some), ("*", .no
 
 open Control_bald_fast_relink in
 private def mode : IO Unit := do
-  require fn_missing [(0, "ErrorKind::NotFound")]
-  require fn_mode [(42, "::kind"), (43, "promoted_const"), (43, "::eq"), (78, "::is_err")]
+  require fn_mode [(64, "::is_err")]
   -- The is_err test and the discriminant read are of the same Result.
   check "fast mode" fn_mode Mir.mode
     [(32, "Option::None", .decline), (33, "::commit_null", .commitNull),
-     (40, "Option::Some", .success), (54, "Option::None", .decline),
-     (58, "Option::Some", .failure), (76, "::patch_output_beside", .patch),
-     (77, "::and_then", .publishOnOk), (80, "::discard", .discard),
-     (94, "::commit_patch", .commitPatch), (100, "Option::Some", .success),
-     (114, "Option::None", .decline)]
+     (40, "Option::Some", .success), (51, "Option::None", .decline),
+     (62, "::patch_output_beside", .patch),
+     (63, "::and_then", .publishOnOk), (66, "::discard", .discard),
+     (80, "::commit_patch", .commitPatch), (86, "Option::Some", .success),
+     (100, "Option::None", .decline)]
     [(0, [("Full", .full), ("Null", .nullLink), ("Patch", .patchLink)]),
-     result 34 .ok .err, yesNo 44 .missing .other, result 84 .ok .err]
-    { choices := [[(79, "true"), (84, "Err")], [(79, "false"), (84, "Ok")]] }
+     result 34 .ok .err, result 70 .ok .err]
+    { choices := [[(65, "true"), (70, "Err")], [(65, "false"), (70, "Ok")]] }
   require fn_publish [(1, "::settle_written")]
   check "publish" fn_publish Mir.publish [(2, "::publish", .publish), (3, "::map", .mapDirty)]
 

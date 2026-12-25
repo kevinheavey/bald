@@ -10,8 +10,8 @@ including a pool chosen after an earlier check declined.
 
 [The Lean replay](../verification/aeneas/control/Dispatch.lean)
 reads Aeneas programs for `bald-fast-relink`, `bald-elf-relink` and
-`bald-elf-driver`. It checks the promoted `NotFound` constant and
-the closures used for publication, completion and pool handoffs.
+`bald-elf-driver`. It checks the closures used for publication, completion and pool
+handoffs.
 [Digests](../verification/aeneas/control/control.sha256) cover each
 complete emitted program, including operand labels on normal paths.
 
@@ -37,7 +37,7 @@ The conclusions include the following cases.
 | Lazy patch fails | Request discard, recover the cache, decline. |
 | Replacement fails | Continue with the shared verdict. A successful replacement returns immediately. |
 | Full verdict | Decline, then recover the cache in ELF completion. |
-| Null commit fails | Decline on a missing output. Propagate other errors. |
+| Null commit fails | Decline: the output is gone, or belongs to another user, who alone can date it. |
 | Patch or its publication fails | Request discard, decline and recover. |
 | Patch and publication succeed | Commit the patch before completing the fast link. |
 | Required map missing or replay fails after shared success | Propagate an error. |

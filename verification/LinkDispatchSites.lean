@@ -11,28 +11,25 @@ structure Labels where
 def modeLabels : Labels := ⟨
   [(4, " = commit_null(", .commitNull),
    (12, "::Some(move _26)", .success),
-   (22, "::None", .decline),
-   (23, "::Some(move _44)", .failure),
-   (26, " = patch_output_beside(", .patch),
-   (27, "::and_then", .publishOnOk),
-   (30, "OutputTransaction::discard(", .discard),
-   (41, " = commit_patch(", .commitPatch),
-   (47, "::Some(move _85)", .success),
-   (53, "::None", .decline),
-   (80, "::None", .decline)],
+   (18, "::None", .decline),
+   (21, " = patch_output_beside(", .patch),
+   (22, "::and_then", .publishOnOk),
+   (25, "OutputTransaction::discard(", .discard),
+   (36, " = commit_patch(", .commitPatch),
+   (42, "::Some(move _78)", .success),
+   (48, "::None", .decline),
+   (75, "::None", .decline)],
   [(0, "0", .full),
    (0, "1", .nullLink),
    (0, "2", .patchLink),
    (5, "0", .ok),
    (5, "1", .err),
-   (14, "0", .other),
-   (14, "otherwise", .missing),
-   (32, "0", .ok),
-   (32, "1", .err)]⟩
+   (27, "0", .ok),
+   (27, "1", .err)]⟩
 
 def publishLabels : Labels := ⟨
-  [(0, "OutputTransaction::publish(", .publish),
-   (1, "::map::<", .mapDirty)],
+  [(2, "OutputTransaction::publish(", .publish),
+   (3, "::map::<", .mapDirty)],
   []⟩
 
 def completeLabels : Labels := ⟨

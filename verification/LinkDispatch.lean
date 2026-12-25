@@ -9,7 +9,7 @@ bytes left on disk. Pool setup can fail before the fast check is reached.
 namespace LinkDispatch
 
 inductive Verdict where
-  | full | nullOk | nullMissing | nullError | patchOk | patchError
+  | full | nullOk | nullFailed | patchOk | patchError
 
 inductive Attempt where
   | absent | ok | err
@@ -22,8 +22,7 @@ For patches the answer is the Result of patch.and_then(publish). -/
 def modeMatch : Verdict → Trace → Bool
   | .full, .full :: _ => true
   | .nullOk, .nullLink :: _ :: .ok :: _ => true
-  | .nullMissing, .nullLink :: _ :: .err :: .missing :: _ => true
-  | .nullError, .nullLink :: _ :: .err :: .other :: _ => true
+  | .nullFailed, .nullLink :: _ :: .err :: _ => true
   | .patchOk, .patchLink :: xs => xs.contains .ok
   | .patchError, .patchLink :: xs => xs.contains .err
   | _, _ => false
@@ -31,8 +30,7 @@ def modeMatch : Verdict → Trace → Bool
 def modeTrace : Verdict → Trace
   | .full => [.full, .decline]
   | .nullOk => [.nullLink, .commitNull, .ok, .success]
-  | .nullMissing => [.nullLink, .commitNull, .err, .missing, .decline]
-  | .nullError => [.nullLink, .commitNull, .err, .other, .failure]
+  | .nullFailed => [.nullLink, .commitNull, .err, .decline]
   | .patchOk => [.patchLink, .patch, .publishOnOk, .ok, .commitPatch, .success]
   | .patchError => [.patchLink, .patch, .publishOnOk, .discard, .err, .decline]
 
@@ -85,7 +83,7 @@ theorem complete_exact (l r : Attempt) (d : Bool) :
 
 /-- Filtering by service outcomes discards no unclassified paths. -/
 theorem covered :
-    (∀ w ∈ Mir.mode, ∃ v ∈ [Verdict.full, .nullOk, .nullMissing, .nullError, .patchOk, .patchError],
+    (∀ w ∈ Mir.mode, ∃ v ∈ [Verdict.full, .nullOk, .nullFailed, .patchOk, .patchError],
       modeMatch v w = true) ∧
     (∀ w ∈ Mir.post, ∃ m ∈ [MapResult.absent, .missing, .replayFailed, .replayed],
       mapMatch m w = true) ∧
@@ -110,8 +108,7 @@ def policy (l r : Attempt) (v : Verdict) (m : MapResult) : Event :=
   | .err, _ => .decline
   | .absent, _ =>
     match v with
-    | .full | .nullMissing | .patchError => .decline
-    | .nullError => .failure
+    | .full | .nullFailed | .patchError => .decline
     | .nullOk | .patchOk =>
       match m with
       | .absent | .replayed => .success

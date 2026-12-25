@@ -92,7 +92,7 @@ def subtract (t : Table) := writes t [
 /-- LLD's relaxed code counts from the block, unless the block needs more than
 a signed 32-bit immediate. -/
 def countOps (t : Table) := writes t [
-  (0,"_2",.use (.copy "(*_1.layout).35" .bool)),
+  (0,"_2",.use (.copy "(*_1.layout).36" .bool)),
   (1,"_3",.call "core::num::{i64}::wrapping_sub" [.move "_4" .i64,.move "_5" .i64]),
   (1,"_4",.use (.copy "_1.thread_pointer" .i64)),
   (1,"_5",.use (.copy "_1.dynamic_thread_pointer" .i64)),
@@ -103,7 +103,7 @@ def countOps (t : Table) := writes t [
 theorem flags : flag data_fn_shfAlloc = some 2 ∧ flag data_fn_shfTls = some 1024 ∧
     flag data_fn_execFlag = some 4 ∧ compareOps data_fn_includeFile ∧ layoutOps data_fn_layout ∧
     subtract data_fn_align ∧ writes data_fn_dtpBase [
-      (0,"_2",.use (.copy "(*_1.layout).22" .bool)),
+      (0,"_2",.use (.copy "(*_1.layout).23" .bool)),
       (5,"_6",.binary .and (.move "_7" .u64) (.read "bald_elf_types::SHF_EXECINSTR" .u64)),
       (5,"_5",.binary .ne (.move "_6" .u64) (.int .u64 0)),
       (6,"_0",.use (.copy "_1.thread_pointer" .i64)),
@@ -112,7 +112,7 @@ theorem flags : flag data_fn_shfAlloc = some 2 ∧ flag data_fn_shfTls = some 10
     writes data_fn_dtpOffset [
       (1,"_5",.call "bald_output_apply_x86_64::tls::dtp_base" [.move "_6" .other])] ∧
     writes data_fn_localOffset [
-      (2,"_7",.use (.copy "(*_1.layout).35" .bool)), (2,"_8",.use (.copy "_1.addend" .i64)),
+      (2,"_7",.use (.copy "(*_1.layout).36" .bool)), (2,"_8",.use (.copy "_1.addend" .i64)),
       (2,"_6",.call "bald_output_apply_x86_64::tls::tls_bias" [.move "_7" .bool,.move "_8" .i64])] ∧
     writes data_fn_applyTls [
       (2,"_0",.call "bald_output_apply_x86_64::tls::put_i32"
@@ -151,7 +151,7 @@ def main : IO Unit := do
       [(2,"::put_i32",4),(8,"::put_i32",4),(5,"::write64_at_off",8),(11,"::write64_at_off",8)] []
       {choices := [[(0,kind)]]}
   rejectChanges data_fn_counts Tls.countOps [
-    (0,"_2",.use (.copy "(*_1.layout).22" .bool)),
+    (0,"_2",.use (.copy "(*_1.layout).23" .bool)),
     (3,"_0",.binary .ge (.move "_3" .i64) (.move "_6" .i64))]
   rejectChanges data_fn_layout Tls.layoutOps [
     (33,"_36",.binary .ge (.move "_37" .u64) (.move "_38" .u64)),

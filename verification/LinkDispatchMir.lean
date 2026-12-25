@@ -5,7 +5,7 @@ inductive Event where
   | andThen | bootstrap | cached | classify | commitNull | commitPatch | complete
   | completed | decline | discard | err | expand | expanded | failure
   | fast | finish | full | hasLazy | hasReplace | implied | inner
-  | lazy | locate | mapDirty | mapFile | missing | mode | noLazy | noMap
+  | lazy | locate | mapDirty | mapFile | mode | noLazy | noMap
   | noReplace | none | nullLink | ok | other | patch | patchLink
   | precreated | prepare | propagate | publish | publishOnOk | recover | replace
   | replay | requireMap | scripts | singleStage | some | success | twoStage
@@ -65,8 +65,7 @@ def inner : List Trace :=
 
 def mode : List Trace :=
   [[.full, .decline],
-   [.nullLink, .commitNull, .err, .missing, .decline],
-   [.nullLink, .commitNull, .err, .other, .failure],
+   [.nullLink, .commitNull, .err, .decline],
    [.nullLink, .commitNull, .ok, .success],
    [.patchLink, .patch, .publishOnOk, .discard, .err, .decline],
    [.patchLink, .patch, .publishOnOk, .ok, .commitPatch, .success]]
