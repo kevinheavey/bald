@@ -417,156 +417,184 @@ impl Records<'_, '_> {
     /// A symbol of the linker, a script or an alias.
     #[inline(always)]
     fn linker(&self, gidx: GlobalId, g: &Global<'_>, script_resolver: Option<u64>) -> Fields {
-        let Self { files, resolution, layout, dynamic, script_metadata, sec_shndx, by_addr, image_end, .. } = *self;
-        let arch = layout.target.arch;
-        let outsecs = &layout.sections.outsecs;
-        let iplt = &layout.synthetic.iplt;
-        let tls_vaddr = layout.synthetic.tls.map_or(0, |tls| tls.vaddr);
-        let assigned = resolution.values.get(gidx);
+        let script = self.script(gidx);
+        let value = self.resolution.values.get(gidx).resolved_value();
+        let size = self.script_metadata.and_then(|metadata| metadata.get(&gidx)).map_or(0, |&(_, size)| size);
         (
-            (resolution
-            .rejected_symbols
-            .get(&gidx)
-            .map_or(STB_GLOBAL, |o| {
-                bald_script_rejected::binding(
-                    o,
-                    files,
-                    g.strong_reference().is_some()
-                        || resolution.undefined_assigned.binary_search(&gidx).is_err(),
-                )
-            })
-            << 4)
-            // Deferred aliases keep their target's type, as in .symtab.
-            | if let Some(&(kind, _)) = script_metadata.and_then(|metadata| metadata.get(&gidx)) {
-                // The address of an IFUNC that has a PLT entry is that entry's.
-                let entry = script_resolver.is_none() && iplt.slots.contains_key(&GotTarget::global(gidx));
-                if kind == STT_GNU_IFUNC && entry { STT_FUNC } else { kind }
-            } else if let Some(target) = resolution.aliased_layout_target(g.name())
-            {
-                match resolution.globals[target.index()].def {
-                    Definition::Dynamic { sym_type, .. } => sym_type,
-                    Definition::Section(_) | Definition::Common { .. } | Definition::LinkerDefined | Definition::Absolute { .. } | Definition::WeakUndef | Definition::DeferredUndef | Definition::DiscardedCommon { .. } => STT_OBJECT,
-                }
-            } else {
-                // A script assignment's, as in .symtab.
-                resolution.script_symbol(gidx).map_or(STT_NOTYPE, |s| {
-                    if s.sym_type == STT_GNU_IFUNC && script_resolver.is_none()
-                        && iplt.slots.contains_key(&GotTarget::global(gidx))
-                    {
-                        STT_FUNC
-                    } else {
-                        s.sym_type
-                    }
-                })
-            },
-            // Only synthesized markers take their section from their
-            // spelling. Explicit aliases and script assignments can
-            // use a marker-shaped name for an entirely different value.
-            match self.marker_sections.get(&gidx) {
-                Some(section) => {
-                    section
-                        .map(|section| sec_shndx[section])
-                        // Renamed on output (`data` in `.mbind.data`).
-                        .or_else(|| {
-                            let value = assigned.resolved_value();
-                            (value != 0).then(|| self.section_of_value(value)).flatten()
-                        })
-                        .unwrap_or(SHN_ABS)
-                }
-                // A script symbol whose value moves with the image (one
-                // assigned in an output section, or from an address)
-                // belongs to the section it falls in, so the loader
-                // relocates it; only a fixed value is absolute.
-                None if resolution.script_symbol(gidx).is_some_and(|s| s.sym_type == STT_GNU_IFUNC)
-                    && iplt.slots.contains_key(&GotTarget::global(gidx)) =>
-                {
-                    self.section_of_value(script_resolver.unwrap_or_else(|| assigned.resolved_value()))
-                        .unwrap_or(SHN_ABS)
-                }
-                None if dynamic.lld && g.name() == b"__global_pointer$" && resolution.script_symbol(gidx).is_none() => {
-                    outsecs.iter().position(|s| s.name.as_ref() == b".sdata").map_or(1, |index| sec_shndx[index])
-                }
-                None if !dynamic.lld
-                    && g.name() == b"__executable_start"
-                    && resolution.script_symbol(gidx).is_none()
-                    && resolution.absolute_assigned.binary_search(&gidx).is_err()
-                    && !resolution.is_defsym_alias(gidx) =>
-                {
-                    outsecs
-                        .iter()
-                        .enumerate()
-                        .filter(|&(i, section)| section.flags & SHF_ALLOC != 0 && sec_shndx[i] != 0)
-                        .min_by_key(|&(i, _)| sec_shndx[i])
-                        .map_or(SHN_ABS, |(i, _)| sec_shndx[i])
-                }
-                None if resolution.undefined_assigned.binary_search(&gidx).is_ok() => SHN_UNDEF,
-                // `--defsym g=v+8` moves with the image. GNU ld writes
-                // SHN_ABS, to which glibc doesn't add the load address.
-                // Any section will do for an address outside of all.
-                None if resolution.moving_absolute_assigned.binary_search(&gidx).is_ok()
-                    && resolution.absolute_assigned.binary_search(&gidx).is_err() =>
-                {
-                    let value = assigned.resolved_value();
-                    let below = by_addr.partition_point(|&(addr, _, _)| addr <= value);
-                    let nearest = by_addr[..below].last().or(by_addr.first()).map(|&(_, _, shndx)| shndx);
-                    self.section_of_value(value).or(nearest).unwrap_or(SHN_ABS)
-                }
-                // Layout has evaluated import aliases against COPY/PLT storage.
-                // Its owner supersedes the pre-layout expression classification.
-                None if let Some(&index) =
-                    resolution.script_sections.as_deref().and_then(|indices| indices.get(&gidx)) =>
-                {
-                    if index == bald_resolve_types::SCRIPT_ABSOLUTE {
-                        SHN_ABS
-                    } else {
-                        sec_shndx.get(index as usize).copied().filter(|&index| index != 0).unwrap_or(SHN_ABS)
-                    }
-                }
-                // Placed as in .symtab: absolute, or where ld.lld puts
-                // `f + 1` (in `f`'s section).
-                None if let Some(script) = resolution.script_symbol(gidx)
-                    && script.section != ScriptSection::Evaluated =>
-                {
-                    match script.section {
-                        ScriptSection::RelativeTo(base) => resolution
-                            .script_sections
-                            .as_deref()
-                            .and_then(|sections| sections.get(&gidx))
-                            .and_then(|&index| sec_shndx.get(index as usize).copied())
-                            .or_else(|| self.section_of_value(resolution.values.get(base).resolved_value()))
-                            .unwrap_or(SHN_ABS),
-                        ScriptSection::Evaluated | ScriptSection::Absolute => SHN_ABS,
-                    }
-                }
-                None if resolution.absolute_assigned.binary_search(&gidx).is_ok() => SHN_ABS,
-                None => resolution
-                    .script_sections
-                    .as_deref()
-                    .and_then(|indices| indices.get(&gidx))
-                    .and_then(|&index| match index {
-                        bald_resolve_types::SCRIPT_ABSOLUTE => Some(SHN_ABS),
-                        index => sec_shndx.get(index as usize).copied(),
-                    })
-                    .filter(|&index| index != 0)
-                    .or_else(|| {
-                        self.section_of_value(bald_layout_symbol_range::lookup_address(
-                            bald_layout_symbol_range::array_lookup_name(g.name(), outsecs),
-                            assigned.resolved_value(),
-                            image_end,
-                            arch,
-                            !dynamic.lld,
-                            resolution.script_symbol(gidx).is_none(),
-                        ))
-                    })
-                    .unwrap_or(SHN_ABS),
-            },
-            script_metadata.and_then(|metadata| metadata.get(&gidx)).map_or(0, |&(_, size)| size),
-            // A thread-local's value is its offset in the TLS segment.
-            match resolution.script_symbol(gidx) {
-                Some(script) if script.sym_type == STT_TLS => assigned.resolved_value().wrapping_sub(tls_vaddr),
-                _ => script_resolver.unwrap_or_else(|| assigned.resolved_value()),
-            },
+            (self.linker_binding(gidx, g) << 4) | self.linker_type(gidx, g, script, script_resolver),
+            self.linker_section(gidx, g, script, script_resolver.unwrap_or(value), value),
+            size,
+            self.linker_value(script, script_resolver, value),
         )
+    }
+
+    /// The type and the section of a symbol that a script assigns.
+    fn script(&self, gidx: GlobalId) -> Option<(u8, ScriptSection)> {
+        self.resolution.script_symbol(gidx).map(|script| (script.sym_type, script.section))
+    }
+
+    /// Whether the symbol has a PLT entry of its own as an IFUNC.
+    fn has_slot(&self, gidx: GlobalId) -> bool {
+        self.layout.synthetic.iplt.slots.contains_key(&GotTarget::global(gidx))
+    }
+
+    fn linker_binding(&self, gidx: GlobalId, g: &Global<'_>) -> u8 {
+        let Self { files, resolution, .. } = *self;
+        match resolution.rejected_symbols.get(&gidx) {
+            Some(rejected) => bald_script_rejected::binding(
+                rejected,
+                files,
+                g.strong_reference().is_some() || resolution.undefined_assigned.binary_search(&gidx).is_err(),
+            ),
+            None => STB_GLOBAL,
+        }
+    }
+
+    fn linker_type(
+        &self,
+        gidx: GlobalId,
+        g: &Global<'_>,
+        script: Option<(u8, ScriptSection)>,
+        script_resolver: Option<u64>,
+    ) -> u8 {
+        // Deferred aliases keep their target's type, as in .symtab.
+        let kind = if let Some(&(kind, _)) = self.script_metadata.and_then(|metadata| metadata.get(&gidx)) {
+            kind
+        } else if let Some(target) = self.resolution.aliased_layout_target(g.name()) {
+            return match self.resolution.globals[target.index()].def {
+                Definition::Dynamic { sym_type, .. } => sym_type,
+                Definition::Section(_)
+                | Definition::Common { .. }
+                | Definition::LinkerDefined
+                | Definition::Absolute { .. }
+                | Definition::WeakUndef
+                | Definition::DeferredUndef
+                | Definition::DiscardedCommon { .. } => STT_OBJECT,
+            };
+        } else {
+            // A script assignment's, as in .symtab.
+            script.map_or(STT_NOTYPE, |(kind, _)| kind)
+        };
+        // The address of an IFUNC that has a PLT entry is that entry's.
+        if kind == STT_GNU_IFUNC && script_resolver.is_none() && self.has_slot(gidx) { STT_FUNC } else { kind }
+    }
+
+    /// A thread-local's value is its offset in the TLS segment.
+    fn linker_value(&self, script: Option<(u8, ScriptSection)>, script_resolver: Option<u64>, value: u64) -> u64 {
+        if script.is_some_and(|(kind, _)| kind == STT_TLS) {
+            value.wrapping_sub(self.layout.synthetic.tls.map_or(0, |tls| tls.vaddr))
+        } else {
+            script_resolver.unwrap_or(value)
+        }
+    }
+
+    /// `resolver` is the address of an IFUNC's resolver, or the value if there is none.
+    fn linker_section(
+        &self,
+        gidx: GlobalId,
+        g: &Global<'_>,
+        script: Option<(u8, ScriptSection)>,
+        resolver: u64,
+        value: u64,
+    ) -> u16 {
+        let Self { resolution, dynamic, sec_shndx, .. } = *self;
+        // Only synthesized markers take their section from their
+        // spelling. Explicit aliases and script assignments can
+        // use a marker-shaped name for an entirely different value.
+        if let Some(&section) = self.marker_sections.get(&gidx) {
+            return match section {
+                Some(section) => sec_shndx[section],
+                // Renamed on output (`data` in `.mbind.data`).
+                None if value != 0 => self.section_of_value(value).unwrap_or(SHN_ABS),
+                None => SHN_ABS,
+            };
+        }
+        // A script symbol whose value moves with the image (one
+        // assigned in an output section, or from an address)
+        // belongs to the section it falls in, so the loader
+        // relocates it; only a fixed value is absolute.
+        if script.is_some_and(|(kind, _)| kind == STT_GNU_IFUNC) && self.has_slot(gidx) {
+            return self.section_of_value(resolver).unwrap_or(SHN_ABS);
+        }
+        if dynamic.lld && g.name() == b"__global_pointer$" && script.is_none() {
+            return self.global_pointer_section();
+        }
+        let absolute = resolution.absolute_assigned.binary_search(&gidx).is_ok();
+        if !dynamic.lld
+            && g.name() == b"__executable_start"
+            && script.is_none()
+            && !absolute
+            && !resolution.is_defsym_alias(gidx)
+        {
+            return self.first_section();
+        }
+        if resolution.undefined_assigned.binary_search(&gidx).is_ok() {
+            return SHN_UNDEF;
+        }
+        // `--defsym g=v+8` moves with the image. GNU ld writes
+        // SHN_ABS, to which glibc doesn't add the load address.
+        // Any section will do for an address outside of all.
+        if !absolute && resolution.moving_absolute_assigned.binary_search(&gidx).is_ok() {
+            return self.nearest_section(value);
+        }
+        // Layout has evaluated import aliases against COPY/PLT storage.
+        // Its owner supersedes the pre-layout expression classification.
+        if let Some(index) = self.script_section(gidx) {
+            return index;
+        }
+        // Placed as in .symtab: absolute, or where ld.lld puts
+        // `f + 1` (in `f`'s section).
+        match script {
+            Some((_, ScriptSection::RelativeTo(base))) => {
+                self.section_of_value(resolution.values.get(base).resolved_value()).unwrap_or(SHN_ABS)
+            }
+            Some((_, ScriptSection::Absolute)) => SHN_ABS,
+            Some((_, ScriptSection::Evaluated)) | None if absolute => SHN_ABS,
+            Some((_, ScriptSection::Evaluated)) | None => self.placed_section(g, script.is_none(), value),
+        }
+    }
+
+    fn global_pointer_section(&self) -> u16 {
+        let position = self.layout.sections.outsecs.iter().position(|s| s.name.as_ref() == b".sdata");
+        position.map_or(1, |index| self.sec_shndx[index])
+    }
+
+    fn first_section(&self) -> u16 {
+        let outsecs = &self.layout.sections.outsecs;
+        (outsecs.iter().enumerate())
+            .filter(|&(i, section)| section.flags & SHF_ALLOC != 0 && self.sec_shndx[i] != 0)
+            .min_by_key(|&(i, _)| self.sec_shndx[i])
+            .map_or(SHN_ABS, |(i, _)| self.sec_shndx[i])
+    }
+
+    /// The section of an address, or the last one before it, or the first one.
+    fn nearest_section(&self, value: u64) -> u16 {
+        let below = self.by_addr.partition_point(|&(addr, _, _)| addr <= value);
+        let nearest = self.by_addr[..below].last().or(self.by_addr.first()).map(|&(_, _, shndx)| shndx);
+        self.section_of_value(value).or(nearest).unwrap_or(SHN_ABS)
+    }
+
+    /// The section that layout chose for a script symbol.
+    fn script_section(&self, gidx: GlobalId) -> Option<u16> {
+        let &index = self.resolution.script_sections.as_deref()?.get(&gidx)?;
+        if index == bald_resolve_types::SCRIPT_ABSOLUTE {
+            return Some(SHN_ABS);
+        }
+        let index = self.sec_shndx.get(index as usize).copied().unwrap_or(0);
+        Some(if index == 0 { SHN_ABS } else { index })
+    }
+
+    fn placed_section(&self, g: &Global<'_>, unscripted: bool, value: u64) -> u16 {
+        let outsecs = &self.layout.sections.outsecs;
+        self.section_of_value(bald_layout_symbol_range::lookup_address(
+            bald_layout_symbol_range::array_lookup_name(g.name(), outsecs),
+            value,
+            self.image_end,
+            self.layout.target.arch,
+            !self.dynamic.lld,
+            unscripted,
+        ))
+        .unwrap_or(SHN_ABS)
     }
 
     #[inline(always)]
