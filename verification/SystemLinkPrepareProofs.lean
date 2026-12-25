@@ -341,11 +341,14 @@ theorem reserve_changed (names : List (String × Nat)) (sections : HashSet Strin
 
 theorem settle_changed (names : HashSet String) (g : Global) : Changed defs spare g (settle names g) := by
   unfold settle
-  repeat' split
-  all_goals first
-    | exact .refl g
-    | exact ⟨rfl,.inl ⟨rfl,rfl⟩,id,.inl⟩
-    | exact ⟨rfl,.inr (.inl ⟨_,rfl⟩),id,.inl⟩
+  split
+  · exact .refl g
+  split
+  · exact ⟨rfl,.inl ⟨rfl,rfl⟩,id,.inl⟩
+  · by_cases h : g.strong = true
+    · exact ⟨rfl,.inl ⟨by simp [h],rfl⟩,id,.inl⟩
+    · exact ⟨rfl,.inr (.inl ⟨false,by simp [h]⟩),id,.inl⟩
+  · exact .refl g
 
 theorem overwrite_changed (o : Options) (g : Global) : Changed defs spare g (overwrite o g) := by
   unfold overwrite

@@ -2439,6 +2439,12 @@ of the reference meet it in thousands of random links. No theorem about Bald use
 
 **Next**
 - `--defsym` for the name of a tentative definition, which the reference refuses. Compilers make none without `-fcommon`.
+- With `--as-needed`, the reference names a library that defines `n` of `--defsym x=n`. GNU ld and Bald leave it out if nothing else needs it.
+- In a program at a fixed address, GNU ld, LLD and Bald put zero into a word of data for an optional name that nothing in the link defines, but the file
+  can still ask the loader for that name for a GOT entry or a call. The claim refuses such a file if something needs the section with the word. Either it has
+  to allow what all three do, or Bald has to ask for the word, too.
+- Names that a script itself reads: the reference asks for them from the start, GNU ld where `-T` stands.
+- `Follows` for scripts with MEMORY, PHDRS, AT and fill patterns, and an example of it that the kernel checks.
 - A section with SHF_LINK_ORDER that defines a global name and leaves with its group: stream 81 will let Bald refuse such a link, and then
   the reference has to refuse it in the same push.
 - More random links with options that change the layout, and more kinds of real programs.
@@ -2458,6 +2464,8 @@ and `bald-section-class`:
   a script it joined them. Tests: `a_script_joins_the_tables_too`.
 - With `-u NAME`, which [needs an `--as-needed` library that defines the name](compatibility.md) on purpose, Bald passed over a library in front
   of the first object, and loaded other archive members than with an object that refers to the name. Tests: `a_request_acts_as_an_object_before_all_other_inputs_would`.
+- With a script that places `.dynamic`, `_DYNAMIC` had an address in a program without such a table, after `--as-needed` dropped its only library. Tests:
+  `a_static_program_has_no_dynamic_table_even_if_the_script_places_one`.
 
 ## Stream 130: proofs that survive edits
 

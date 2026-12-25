@@ -110,7 +110,8 @@ All conditions of `Means` hold too, except for what a script decides instead:
 | constructors | The loader finds all of them. The script decides the order |
 | sections | Constants can be writable if the script puts variables on the same page |
 | entry point | Without ENTRY, the program starts at `start` or the first code |
-| unwinding | With `--gc-sections`, only if the script keeps `.eh_frame`, and not if the program can write the records |
+| program headers | A program can have nothing to load |
+| unwinding | With `--gc-sections`, only if the script keeps `.eh_frame` |
 
 It leaves out MEMORY, PHDRS, AT, NOLOAD and OVERLAY (`Plain`), and fill patterns.
 

@@ -46,6 +46,12 @@ def shares (src : Scripted.Source) : List Step × List Member :=
   let (steps,left) := Scripted.shares (tableOf src c.link.source.files []) .x86 c.options.static all.toArray
   (Scripted.settled c.options.starts src steps,(left.map (·.name)).eraseDups.flatMap fun n => left.filter (·.name == n))
 
+/-- The command decides the order of these two. Sections that the file has besides the program are the last ones in the list, whatever their number. -/
+def earlier (i j : Nat) : Bool :=
+  let a := c.program.atoms[i]!
+  let b := c.program.atoms[j]!
+  if a.file == b.file then a.data.index < b.data.index else c.ordered i j
+
 /-- The order of these sections is that of the inputs, as far as the command decides it. If they are sorted, that counts for sections of one name. Sections
 that describe others (SHF_LINK_ORDER) follow the order of these. -/
 def inputOrder (sorted : Bool) (ms : List Member) : Bool :=
@@ -53,7 +59,7 @@ def inputOrder (sorted : Bool) (ms : List Member) : Bool :=
   let described := fun (i : Nat) => if (c.data i).flags &&& 0x80 == 0 then none else c.places.base[(c.program.atoms[i]!.file,(c.data i).link)]?
   inTurn (fun j i => match described j, described i with
     | some a, some b => a < b
-    | _, _ => (!sorted || (c.data i).name == (c.data j).name) && c.ordered j i) atoms
+    | _, _ => (!sorted || (c.data i).name == (c.data j).name) && c.earlier j i) atoms
 
 /-- One section behind another: at the next address that suits it. Behind something that the linker writes itself, it can be further away. -/
 def packed (sub : Option Nat) (w : Nat × Bool) (m : Member) : Option (Nat × Bool) := match c.fixed m with
@@ -63,19 +69,19 @@ def packed (sub : Option Nat) (w : Nat × Bool) (m : Member) : Option (Nat × Bo
     if a == next || w.2 && next ≤ a && a % sub.getD m.align == 0 then some (a+m.size,w.2) else none
 
 /-- Sections in a row, from `dot` to `stop`. With `open_`, there can be more than the inputs have. -/
-def rowed (sub : Option Nat) (open_ : Bool) (dot stop : Nat) (ms : List Member) : Bool :=
+def packedTo (sub : Option Nat) (open_ : Bool) (dot stop : Nat) (ms : List Member) : Bool :=
   (ms.foldlM (c.packed sub) (dot,open_)).any fun (last,more) => last == stop || more && last ≤ stop
 
 /-- What only the linker writes. A description can name it. -/
-def written : List String := reserved ++ [".plt.got",".iplt",".igot",".igot.plt",".rela.iplt",".rela.got",".rela.data",".rela.text",".rela.bss",".rela.init",".rela.ifunc",
+def linkerMade : List String := reserved ++ [".plt.got",".iplt",".igot",".igot.plt",".rela.iplt",".rela.got",".rela.data",".rela.text",".rela.bss",".rela.init",".rela.ifunc",
   ".note.gnu.build-id",".note.gnu.property",".eh_frame",".data.rel.ro"]
 
 /-- A name that the program or the loader reads has the value of the script. -/
-def named (name : String) (v : Nat) : Bool := (c.places.edge[name]?).all (· == v)
+def agrees (name : String) (v : Nat) : Bool := (c.places.edge[name]?).all (· == v)
 
 /-- The linker's own contents can be in this place. -/
 def opened : Item → Bool
-  | .select s => written.any fun n => s.patterns.any (Script.Pattern.test n)
+  | .select s => linkerMade.any fun n => s.patterns.any (Script.Pattern.test n)
   | _ => false
 
 /-- Run one statement inside of an output section. -/
@@ -83,7 +89,7 @@ def inside (x : Context) (sub : Option Nat) (e : Relr.Dynamic.Script.Env) (dots 
   | (_,.item (.assign a)) => do
     if a.provide && (e.symbols.lookup a.name).isSome then return (e,dots)
     let v ← value x e 1 a.value
-    guard (if a.name == "." then e.dot ≤ v.1 else c.named a.name v.1)
+    guard (if a.name == "." then e.dot ≤ v.1 else c.agrees a.name v.1)
     return (if a.name == "." then {e with dot := v.1} else define e a.name v,dots)
   | (_,.item (.check t _)) => do guard (← Scripted.holds x e 1 t); return (e,dots)
   | (_,.item (.bytes n t)) => do
@@ -91,7 +97,7 @@ def inside (x : Context) (sub : Option Nat) (e : Relr.Dynamic.Script.Env) (dots 
     guard ((c.number e.dot n).all (· == v.1 % 2^(8*n)))
     return ({e with dot := e.dot+n},dots)
   | (s,.members ms) => do
-    guard (c.rowed sub (opened s) e.dot (← dots.head?) ms && c.inputOrder (s matches .select {keys := _::_, ..}) ms)
+    guard (c.packedTo sub (opened s) e.dot (← dots.head?) ms && c.inputOrder (s matches .select {keys := _::_, ..}) ms)
     return ({e with dot := dots.headD 0},dots.drop 1)
   | _ => some (e,dots)
 
@@ -102,12 +108,12 @@ def output (x : Context) (e : Relr.Dynamic.Script.Env) (r : Room) (o : Scripted.
   let sub ← number o.subalign
   let ms := (parts.flatMap fun | .members ms => ms | _ => []) ++ r.more
   let least := (ms.filter fun m => (c.fixed m).isSome).foldl (fun n m => max n (sub.getD m.align)) ((← number o.align).getD 1)
-  let more := written.contains o.name || o.items.any opened || ms.any fun m => m.tls || (c.fixed m).isNone
+  let more := linkerMade.contains o.name || o.items.any opened || ms.any fun m => m.tls || (c.fixed m).isNone
   guard (r.align == least || more && least < r.align && r.align ≤ 4096 && 2^r.align.log2 == r.align)
   guard (r.addr == alignUp ((← number o.address).getD e.dot) r.align)
   let made := fun (stop : Nat) => (o.name,(⟨r.addr,r.addr,stop-r.addr,r.align⟩ : Relr.Dynamic.Script.Section))::e.sections
   let (w,_) ← ((o.items.zip parts).foldlM (init := ({e with dot := r.addr, body := some o.name, sections := made r.addr},r.dots)) fun (w,d) p => c.inside x sub w d p)
-  guard (c.rowed sub (written.contains o.name) w.dot r.stop r.more && c.inputOrder false r.more)
+  guard (c.packedTo sub (linkerMade.contains o.name) w.dot r.stop r.more && c.inputOrder false r.more)
   -- An empty section doesn't move what comes behind it, and neither does thread-local storage that has no memory.
   let dot := if r.stop == r.addr || ms.any (·.tls) && ms.all (·.zero) then e.dot else r.stop
   return {w with body := none, dot, sections := made r.stop}
@@ -121,7 +127,7 @@ def statement (x : Context) (e : Relr.Dynamic.Script.Env) (r : Room) : Step → 
       guard (e.dot ≤ r.addr && r.addr ≤ e.dot+2*x.page)
       return {e with dot := r.addr}
     let v ← value x e 1 a.value
-    guard (a.name == "." || c.named a.name v.1)
+    guard (a.name == "." || c.agrees a.name v.1)
     return if a.name == "." then {e with dot := v.1} else define e a.name v
   | .check t _ => do guard (← Scripted.holds x e 1 t); return e
   | .output o parts => c.output x e r o parts
@@ -156,14 +162,9 @@ whether a part of the data is protected after the start, and where the program s
 def conditionsWith (src : Scripted.Source) (w : Course) : List (String × Bool) :=
   let own := src.assignments.map (·.1.name)
   let bare : Case := {c with
-    places := {c.places with edge := c.places.edge.filter fun name _ => !own.contains name}
+    places := {c.places with edge := c.places.edge.filter fun name _ => !own.contains name &&
+      !(c.link.source.index[name]?).any fun k => c.place k matches .layout false}
     program := {c.program with options := {c.options with protect := false}}}
-  -- If the script puts constants beside variables, the program can write them.
-  let beside := c.program.atoms.map fun a =>
-    if (c.places.base[(a.file,a.data.index)]?).any (c.writable · a.data.size) then {a with data := {a.data with flags := a.data.flags ||| 1}} else a
-  -- Unwind records and exception tables that the program can write are left out here.
-  let mixed := c.program.atoms.any fun a => (Frames.named a.data || a.data.name.startsWith ".gcc_except_table") &&
-    ((c.view.segments.find? (·.kind == 0x6474e550)).any fun s => c.writable s.vaddr s.memsz || (c.places.base[(a.file,a.data.index)]?).any (c.writable · 1))
   let arrays_ := arrays.all fun (name,start,size) => match c.parts fun d => outputName d.name == "."++name, c.view.tags.lookup start, c.view.tags.lookup size with
     | some parts, some a, some n => c.fills parts a (a+n)
     | some parts, none, none => parts.isEmpty || c.view.tags.isEmpty
@@ -172,13 +173,14 @@ def conditionsWith (src : Scripted.Source) (w : Course) : List (String × Bool) 
     (w.final.sections.lookup ".text").all fun s => s.size == 0 || c.view.start == s.addr
   c.conditions.map (fun (n,v) => (n,match n with
     | "names of the linker" => bare.edges
-    | "sections" => {c with program := {c.program with atoms := beside}}.sections
     | "protection" => bare.guarded
     | "section ranges" => bare.ranges
+    -- With a script, a program can also have nothing to load.
+    | "program headers" => v || c.view.access.all (·.1.kind != 1)
     | "constructors" => arrays_
     | "entry point" => v && entry
     -- With --gc-sections, GNU ld only leaves unwind records in the file that the script keeps.
-    | "unwinding" => v || c.options.gc && !(tableOf src c.link.source.files []).keeps 0 ".eh_frame" || mixed
+    | "unwinding" => v || c.options.gc && !(tableOf src c.link.source.files []).keeps 0 ".eh_frame"
     -- A static PIE at a fixed address still applies its relocations itself.
     | "startup relocations" => v || c.options.kind == .pie && c.view.kind == 2
     | _ => v)) ++ [("script",c.obeys src w)]

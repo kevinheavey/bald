@@ -276,6 +276,10 @@ structure Choosing where
 
 namespace Choosing
 
+/-- A file so far wants this name from the same output, so no library can supply it. -/
+def sheltered (c : Choosing) (name : String) : Bool :=
+  c.files.any fun f => f.symbols.any fun s => s.location == .undefined && s.visibility != 0 && s.name == name
+
 /-- GNU ld keeps an --as-needed library when it defines a name that is
 strongly referenced at this point. A reference from another library
 counts only if that library does not name this dependency itself. -/
@@ -284,7 +288,7 @@ def wants (c : Choosing) : Candidate → Bool
   | .shared lib always s =>
     let named := c.libraries.any (·.needed.contains lib.soname)
     !c.libraries.any (·.soname == lib.soname) && (always ||
-      s.offers.any fun o => (c.table.find? o.name).any fun g => g.missing && (g.strict || !named))
+      s.offers.any fun o => (c.table.find? o.name).any fun g => g.missing && (g.strict || !named) && !c.sheltered o.name)
 
 /-- Take the table out, so that nothing else holds it and it can change in
 place. A copy for each file would make a large link quadratic. -/
@@ -468,7 +472,7 @@ has such a name. A weak one is null. -/
 def settle (names : HashSet String) (g : Global) : Global :=
   if !bound names g.name then g else match g.owner with
     | .undefined => {g with visibility := strict g.visibility 2}
-    | .shared .. => {g with owner := .layout false, visibility := strict g.visibility 2}
+    | .shared .. => {g with owner := if g.strong then g.owner else .layout false, visibility := strict g.visibility 2}
     | _ => g
 
 /-- The libraries among the inputs. -/

@@ -19,7 +19,15 @@ import tempfile
 from link_reference_tools import require
 from system_link_meaning import parts
 
-def gnu_fault(args, row):
+def weak_words(file):
+    """The optional names that nothing in the link defines, and those of them that the loader writes into data."""
+    names = subprocess.run(["readelf", "-W", "--dyn-syms", file], text=True, capture_output=True).stdout
+    asked = set(re.findall(r" WEAK +\S+ +UND (\S+)$", names, re.M))
+    rows = subprocess.run(["readelf", "-rW", file], text=True, capture_output=True).stdout
+    return asked, asked & set(re.findall(r" R_X86_64_64 +\S+ (\S+) \+", rows))
+
+
+def gnu_fault(args, row, script=""):
     """GNU ld 2.42 is wrong in these cases."""
     # It leaves thread offsets for the loader in a static PIE that exports the variables. No loader runs, and the startup code
     # of glibc computes them before it knows the thread block, so such a program crashes.
@@ -70,10 +78,20 @@ def gnu_fault(args, row):
         # With a script of the command, it leaves the tables for stack traces one after another, without a program header. It can leave out `.eh_frame_hdr`, and
         # relocations of type 0, which do nothing, stay in its tables. A hidden name of the script becomes a local dynamic symbol. It asks for `__tls_get_addr`
         # although nothing calls it any more, and exports an indirect function as an ordinary one. If the script puts something between its tables of
-        # relocations, DT_RELA can lead to the wrong place.
+        # relocations, DT_RELA and its relatives can lead to the wrong place.
+        # In a program at a fixed address, an indirect function has two addresses, as without a script.
+        if row in ("differs gnu: sections", "differs gnu: sections, startup relocations") and not {"-shared", "-pie"} & set(args):
+            return True
+        # That is so with `.rela.plt` in front.
+        places = [script.find(name) for name in (".rela.plt :", ".rela.dyn :")]
+        if row == "differs gnu: sections" and 0 <= places[0] < places[1]:
+            return True
+        # If a script leaves nothing to load, its file has no program headers.
+        if row == "unknown gnu: invalid ELF header":
+            return True
         kinds = {"stack traces", "unwinding", "written words", "hash tables", "dynamic symbols", "exports"}
         if row.startswith("differs gnu: ") and kinds & set(row.removeprefix("differs gnu: ").split(", ")) or re.match(
-                "unknown gnu: (overlapping relocations|a relocation for a symbol that the file does not have)$", row):
+                "unknown gnu: (overlapping relocations|unmapped dynamic table|a relocation for a symbol that the file does not have)$", row):
             return True
     # It keeps a PLT entry that nothing uses, whose name nothing in the link defines.
     return row.startswith("unknown gnu: nothing provides `__tls_get_addr'")
@@ -416,8 +434,22 @@ def check(job):
                 files.remove(label)
         # Such a file is right, but the proof about the short description does not cover it.
         rows = [re.sub("^differs (\\w+): unusual .*", r"means \1", row) for row in rows]
-        if any(gnu_fault(args, row) for row in rows):
-            rows = [row for row in rows if not gnu_fault(args, row)]
+        # In a program at a fixed address, GNU ld, LLD and Bald put zero into a word for an optional name that nothing in the link defines, although the loader gets asked for
+        # it elsewhere. The statement refuses that, and our linker asks for the word, too.
+        if not {"-shared", "-pie"} & set(args) and "own" in files:
+            words = weak_words(folder/"own")[1]
+            for label in {"gnu", "bald"} & set(files):
+                asked, written = weak_words(folder/label)
+                if words & asked - written:
+                    rows = [re.sub(f"^differs {label}: sections$", f"means {label}", row) for row in rows]
+        script = (folder/"layout.ld").read_text() if "-T" in args else ""
+        # GNU ld chooses the addresses before `.sframe` shrinks, so there is a gap behind it.
+        if "gnu" in files and any(behind := re.match(r"differs gnu: script \(section (\S+) ", row) for row in rows) and re.search(
+                r"\] \.sframe .*\n +\[ *\d+\] "+re.escape(behind[1])+" ", subprocess.run(["readelf", "-SW", folder/"gnu"], text=True, capture_output=True).stdout):
+            rows = [row for row in rows if not row.startswith("differs gnu: script ")]
+            files.remove("gnu")
+        if any(gnu_fault(args, row, script) for row in rows):
+            rows = [row for row in rows if not gnu_fault(args, row, script)]
             files.remove("gnu")
             accepted.append("(gnu wrong)")
         problems += [row for row in rows if not row.startswith("means")] if len(rows) == len(files) else [p.stderr.strip()[:200]]
@@ -425,9 +457,9 @@ def check(job):
             problems.append(f"Bald refuses: {errors['bald']}")
         # The same file is no run of another script.
         if "-T" in args and "bald" in accepted and not problems and seed % 4 == 0:
-            loaded = subprocess.run(["readelf", "-SW", "bald"], cwd=folder, text=True, capture_output=True).stdout
+            loaded = subprocess.run(["readelf", "-lSW", "bald"], cwd=folder, text=True, capture_output=True).stdout
             for what, text in altered((folder/"layout.ld").read_text()).items():
-                needed = {"address": [], "order": [" .dynamic ", " .data "], "gap": [" .text "]}[what]
+                needed = {"address": ["  LOAD  "], "order": [" .dynamic ", " .data "], "gap": [" .text "]}[what]
                 if all(name in loaded for name in needed):
                     (folder/"other.ld").write_text(text)
                     p = subprocess.run([tools["checker"], "bald", "--", *[{"layout.ld": "other.ld"}.get(a, a) for a in args]], cwd=folder, text=True, capture_output=True, timeout=60)

@@ -792,8 +792,6 @@ takes a section is an input to the theorems. Tests compare it.
 - In a PIE, `end + 4` is still an address and moves with the program. GNU ld
   makes it absolute outside of a section. `ABSOLUTE(...)` does not
   move. GNU ld adds the load address to a GOT entry for an absolute symbol.
-- Without `ENTRY`, the program starts at `_start`, not at the first
-  byte of `.text`.
 - Zero-filled memory joins the segment before it even if its load address
   differs. GNU ld starts a segment on the same page, and then Linux clears
   the data there.
@@ -977,10 +975,11 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
 - An archive member that initializes a tentative definition is loaded, as in GNU ld.
   With `--flavor ld.lld` the tentative definition stays.
 - `--defsym x=y` asks for `y` where the option stands, unless a file before it mentions `y`, as in GNU ld and Bald. So archives before it don't give a
-  member for `y`. With a placement script, `y` counts from the start. In a
+  member for `y`. In a
   group, the first round asks for `y` at the option's place, as in GNU ld. Bald counts it as if it stood in front of the group.
 - `--as-needed` keeps a library when it defines a name that is strongly
   referenced at that point, or initializes a tentative definition, as in GNU ld.
+  A reference to a hidden or protected name doesn't count, since no library can satisfy it.
 - If nothing defines `__tls_get_addr`, a program does without it. Its accesses to thread-local variables take the forms for
   its own variables or read an offset from the GOT, as the other linkers do in every program (`Lower.shed`).
 - GNU ld gives a program at a fixed address no loader if it needs no library, also if `--as-needed` drops all of them.

@@ -94,10 +94,10 @@ def pass (q : Request) (inputs : List Input) : Result Choosing := do
   let table ← s.chosen.table.need (roots.map fun name => ⟨name,0,true,true⟩)
   return (← pull fuel {s with chosen := {s.chosen with table}} roots).chosen
 
-/-- Whether an object has a strong reference that the library defines. -/
+/-- Whether an object has a strong reference that the library defines. A hidden or protected name has to come from the same output. -/
 def needed (r : Resolved) (lib : SharedFile) : Bool :=
   (r.libraries.findIdx? (·.soname == lib.soname)).any fun l =>
-    r.globals.any fun g => g.strong && match g.owner with
+    r.globals.any fun g => g.strong && g.visibility == 0 && match g.owner with
       | .shared n _ => n == l
       | _ => false
 

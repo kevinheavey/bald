@@ -74,7 +74,7 @@ def roomed (x : Context) (seen : Seen) (e : Relr.Dynamic.Script.Env) (stray : Op
     let made : Relr.Dynamic.Script.Section := ⟨addr,addr,0,align⟩
     let start := {e with dot := addr, body := some o.name, sections := (o.name,made)::e.sections}
     stops.findSome? fun stop => do
-    let ends := fun (e : Relr.Dynamic.Script.Env) => c.rowed sub (written.contains o.name) e.dot stop more
+    let ends := fun (e : Relr.Dynamic.Script.Env) => c.packedTo sub (linkerMade.contains o.name) e.dot stop more
     let dots ← c.counters x seen sub stop ends start (o.items.zip parts)
     let r : Room := {stray, addr, align, dots, more, stop}
     let _ ← c.output x e r o parts

@@ -162,9 +162,12 @@ def has (a : Nat) (code : List Nat) : Bool :=
 /-- The address that four bytes at the end of an instruction lead to. -/
 def leads (a : Nat) : Option Nat := (c.displacement a 4).map fun d => (((a+4 : Nat) : Int)+d) % 2^64 |>.toNat
 
-/-- A segment that the program can write has some of these bytes. -/
-def writable (a n : Nat) : Bool :=
+/-- A segment that the program can write has some of these bytes. A linker script can put constants and variables on one page, so nothing is said about it then. -/
+def writable (a n : Nat) : Bool := c.options.script.isNone &&
   c.view.access.any fun (s,f,_) => s.kind == 1 && f &&& 2 != 0 && s.vaddr < a+n && a < s.vaddr+s.memsz
+
+theorem writable_plain (plain : c.options.script = none) (a n : Nat) : c.writable a n =
+  c.view.access.any fun (s,f,_) => s.kind == 1 && f &&& 2 != 0 && s.vaddr < a+n && a < s.vaddr+s.memsz := by simp [writable,plain]
 
 /-- Nothing changes these bytes, and they have at least this access. -/
 def constant (a n flags : Nat) : Bool := c.view.allows flags a n && !c.writable a n && c.file.still a n

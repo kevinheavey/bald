@@ -103,7 +103,7 @@ theorem finish_files (q : Request) (r : Resolved) : (q.finish r).1.files = r.fil
   unfold Request.finish
   simp only [Id.run_bind]
   split
-  · simp only [Id.run_bind,Id.run_pure]
+  · simp only [Id.run_pure]
     split <;> exact script_files r _ _ _
   · rfl
 

@@ -281,7 +281,7 @@ theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀
   have requests : c.requests = true := (Bool.and_eq_true_iff.mp (cond (n := "dynamic symbols") (v := c.requests && c.versioned) (by simp [Case.conditions]))).1
   obtain ⟨alone,bytes⟩ := alone_of (c := c) found.opened loaded kind (cond (n := "pages") (by simp [Case.conditions])) headers_
     (cond (n := "startup relocations") (by simp [Case.conditions])) fillable requests
-    low counted movable def_.alone
+    low counted movable def_.alone (by rw [options_]; exact simple.script)
   have still := alone 0 fit_zero
   obtain ⟨calm,once_,tidy⟩ := usual_file still found.usual
   have checked : Checked c := {
