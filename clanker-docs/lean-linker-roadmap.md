@@ -351,8 +351,11 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
 - `settle_in_scan_order` takes the steps of `Replay`, compared by reading. The queue does give each reference its turn when the scan
   comes to its member ([ScanTurn](../verification/aeneas/ScanTurn.lean), with a model of `BinaryHeap`), if the table orders the
   archives as the command does (`Placed`). The steps `wait_for_next_visits` ([ScanWait](../verification/aeneas/ScanWait.lean)) and
-  `has_turn` ([ScanDrop](../verification/aeneas/ScanDrop.lean)) have proofs too, but not yet the loop that joins them, `serial_step` with
-  the names of a visit, or `wait_for_first_visits`. In particular, `GroupPasses::allows` skips no pass
+  `has_turn` ([ScanDrop](../verification/aeneas/ScanDrop.lean)) have proofs too, and so has what a loaded member's
+  definitions change ([ScanRecord](../verification/aeneas/ScanRecord.lean)): the names of the visit and of the archive, and the providers.
+  [ServeScan](../verification/aeneas/ServeScan.lean) proves that `serial_step` does this and queues what the member needs.
+  Not yet proved are the lists of definitions that it can use instead (`raise_and_record_listed`), COMMON symbols,
+  `wait_for_first_visits`, and the loop that joins them. In particular, `GroupPasses::allows` skips no pass
   over a group in which an open reference has its turn.
 - The ranks and archive starts in `ScanOrder` are the places of the inputs in the command (`Seated`), and the queue has no
   reference that a passed archive alone could serve, which `Asks` excludes (`Passed`).

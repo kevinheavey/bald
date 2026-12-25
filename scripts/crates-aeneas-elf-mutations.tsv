@@ -628,6 +628,8 @@ ScanTurns	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	last != p
 ScanLeast	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	arrived.min(waited)	arrived.max(waited)	some [3, 2, 4]	some [2, 3, 4]	ScanTies	peek_exact
 ScanDrops	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	(tie >> 32) as usize == target	(tie >> 32) as usize != target	some [1]	some [0, 2, 1]	ScanQueue	discard_exact
 ScanWaits	resolve-extract-pipeline	resolve-extract-drain:src/lib.rs	pending.push((visit, sweep), target, position);	pending.push((visit, sweep), position, target);	some [5, 4]	some [3, 2]	ScanWait	added_exact
+ScanSeen	resolve-extract-pipeline	resolve-lazy-buffers:src/seen.rs	*word |= bit;	*word = bit;	some ([true, true, true], [false, false])	some ([false, true, true], [false, false])	ScanNames	insert_exact
+ScanClear	resolve-extract-pipeline	resolve-lazy-buffers:src/seen.rs	words[index] = 0;	words[index] = 1;	some ([true, true, true], [false, false])	some ([true, true, true], [true, false])	ScanNames	clear_exact
 ScanPass	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	archive < from.archive	archive <= from.archive	some [(4, 1, 0), (4, 0, 0), (10, 0, 0)]	some [(4, 1, 0), (4, 1, 0), (10, 0, 0)]	ScanVisits	visit_exact
 ScanSweep	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	input < extracted	input > extracted	some [1, 0]	some [0, 1]	ScanVisits	sweep_exact
 Pending	resolve-bind-undefined	src/bind.rs	globals[index].rank == RANK_UNDEF	globals[index].rank != RANK_UNDEF	some [0]	some [3, 1]	UndefinedNames	pending_exact
