@@ -140,10 +140,10 @@ impl<'a> TopParser for Parser<'a> {
                 }
                 "GROUP" => {
                     let inputs = &mut acc.script.inputs;
-                    let group = inputs.iter().map(|input| input.group).max().unwrap_or(0);
-                    let start = inputs.len();
+                    let (start, last) = (inputs.len(), inputs.iter().map(|input| input.group).max());
+                    let group = last.unwrap_or(0).checked_add(1).ok_or("too many groups in a linker script")?;
                     self.file_group(inputs, false)?;
-                    inputs[start..].iter_mut().for_each(|input| input.group = group + 1);
+                    inputs[start..].iter_mut().for_each(|input| input.group = group);
                     acc.script.input_command_ends.resize(acc.script.inputs.len(), acc.commands.len());
                 }
                 "SEARCH_DIR" => {
