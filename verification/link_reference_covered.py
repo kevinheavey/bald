@@ -33,6 +33,9 @@ FREE = {
     "thread.c": "static _Thread_local int mine = 5;\n__attribute__((noinline)) static int work(int n) { return n ? 7 : mine; }\n" + START,
     "two.c": "extern int near; int work(int);\n" + START,
     "more.c": "int near = 2; __attribute__((noinline)) int work(int n) { return near+n; }\n",
+    "ends.c": "extern char _end[], __bss_start[]; extern int near; int work(int);\n"
+              "static long size(void) { return _end-__bss_start; }\n" + START.replace("work(3)", "work(3)+(int)size()"),
+    "spare.c": "int unused(int n) { return n; }\n",
     "free.rs": "#![no_std]\n#![no_main]\n#[panic_handler] fn stop(_: &core::panic::PanicInfo) -> ! { loop {} }\n"
                "#[no_mangle] pub extern \"C\" fn _start() -> ! { unsafe { core::arch::asm!(\"syscall\", in(\"rax\") 60, in(\"rdi\") 7) }; loop {} }\n",
 }
@@ -92,6 +95,11 @@ def commands():
                 for more in ([], ["-O2", "-ffunction-sections", "-Wl,--gc-sections"], ["-O1", "-g"], ["-fPIC"],
                              ["-Wl,--build-id=none", "-fno-asynchronous-unwind-tables"]):
                     yield "freestanding", mode, [cc, "-nostdlib", *flags, *more, *sources]
+            for more in ([], ["-O2", "-ffunction-sections", "-Wl,--gc-sections"], ["-Wl,--build-id=none"]) if not own else ():
+                for libraries in (["libfree.a"], ["libspare.a", "libfree.a"], ["libfree.a", "libspare.a"], ["libthin.a"], ["-Wl,--start-group", "libspare.a", "libfree.a", "-Wl,--end-group"],
+                                  ["-Wl,--whole-archive", "libfree.a", "-Wl,--no-whole-archive"], ["libfree.a", "spare.c"], ["libspare.a", "more.c"]):
+                    for source in ("two.c", "ends.c"):
+                        yield "freestanding, archives", mode, [cc, "-nostdlib", *flags, *more, source, *libraries]
     rust = ["rustc", "-Clinker-features=-lld"]
     for name, flags in {
         "default": [], "-no-pie": ["-Crelocation-model=static"], "-static": ["-Ctarget-feature=+crt-static", "-Crelocation-model=static"],
@@ -164,6 +172,10 @@ def main():
         (root/"go").mkdir()
         for name, text in {**HOSTED, **FREE, **LARGER}.items():
             (root/name).write_text(text)
+        for name, flags, sources in (("libfree.a", "rcs", ["more"]), ("libspare.a", "rcs", ["spare"]), ("libthin.a", "rcsT", ["more"])):
+            for source in sources:
+                subprocess.run(["gcc", "-c", f"{source}.c", "-o", f"{source}-in-{name}.o"], cwd=root, check=True)
+            subprocess.run(["ar", flags, name, *(f"{source}-in-{name}.o" for source in sources)], cwd=root, check=True)
         tools = root/"tools"
         tools.mkdir()
         real = shutil.which("ld.bfd")
