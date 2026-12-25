@@ -2448,6 +2448,9 @@ Their hypotheses name what is still to be joined: the linker's dynamic tables (1
     changes later).
   - Assumed of the drivers, as `Passed`: they hand on what these functions, `tls_layout_in`, `note_groups` and `note_segment` return, the special headers are for the sections that the claim names, a PIE or library starts
     at address zero, and there is room for the headers.
+  - These assumptions can hold together: [LayoutExample](../verification/aeneas/LayoutExample.lean) proves those about the sections, the options and the functions behind them for a small program (`applies`), and runs the
+    functions on it, where the others and all conditions of the claim come out true (`#guard`), with lazy binding and with `-z now`.
+  - Assumed of functions of Bald, without a theorem about them yet: `nonalloc_tie`, and the closure that gives `arrange` the ranks of notes, always return.
 - [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean)`.placed` has the parts about RELRO, the thread-local block and the LOADs, [LayoutUse](../verification/aeneas/LayoutUse.lean) the names that RELRO protects, and
   [LayoutImages](../verification/aeneas/LayoutImages.lean) the headers.
 - [LayoutEnds](../verification/aeneas/LayoutEnds.lean): the code of such an image is one run, whichever notes it has, and no data with bytes in the file follows `.bss`. The proofs about `_etext`, `_edata` and `__bss_start` assume this.
