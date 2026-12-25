@@ -4,7 +4,7 @@
 programs that a dynamic loader starts and to shared libraries, for x86-64. The description of the program's own sections stays the same:
 contents, access, constructors, unwinding. New are the names that another file can define.
 
-It reaches 1,501 lines of code and 484 of comments, static programs included.
+It reaches 1,516 lines of code and 488 of comments, static programs included.
 
 **It is tested, not proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. What is proved so far:
 
@@ -150,6 +150,8 @@ The parts `loader`, `options`, `languages`, `faults`, `bytes` and `random` of [s
 - **Other processes:** the same holds with a preloaded file that replaces functions and variables, and for a plugin that the program loads itself.
 - **Faults:** 45 kinds of damage are refused, at the placement of the good file. For each clause about the file, at least one damaged file is refused by it alone. The test checks that.
 - **Random bytes:** a program and a library are copied with one byte changed in what the loader reads. Each copy that the description accepts runs like the original, with late and with immediate binding.
+- **LLD's rules:** `part_lazy` judges 900 random commands by LLD's rules, and C++ programs and a library from `g++`. Each file that LLD 23, Bald in LLD mode and the Lean linker make is
+  right, or the test names the reason: a fault or limit in this document, or a missing weak name that the Lean linker leaves to the loader although no library is there.
 - **Random links:** 300 commands for GNU ld with small objects, libraries, versions, visibility, weak and COMMON names, archives and options that change exports. GNU ld links 141 of them. The description
   accepts 97 files, has no meaning for the options of 34, and refuses 10 because of the faults of GNU ld below.
 - **Real links, by hand:** the commands of the two surveys in [link_reference_covered.py](../verification/link_reference_covered.py), in C, C++, Rust and Go. With GNU ld, the description accepts 278 of
@@ -180,6 +182,13 @@ The description refuses these files, since a program can go wrong:
 - **GNU ld 2.42, `__tls_get_addr`.** It can stay in the symbol table as a name that the loader has to find, although nothing uses it any more.
 - **LLD 18, COMMON variables.** If an object has `int v;` in COMMON storage and a library has `v` with a value, LLD keeps the storage of the object. GNU ld, Bald and the Lean linker take the variable of
   the library, and so does the description.
+
+- **LLD 23, a loader without a dynamic section.** With `--dynamic-linker` but no library, LLD names the loader and writes no dynamic section. glibc's loader crashes with such a program.
+
+With LLD's rules the description also refuses some right files:
+
+- A name of `--defsym x=y` gets the visibility of `y` here, as in GNU ld. LLD and Bald in LLD mode leave it open.
+- If two sections with equal contents are never referred to, the checker can't tell them apart, and finds "overlapping sections". That can happen with GNU ld's rules too.
 
 Bald had one fault of this kind, which the survey found in static Rust programs: in GNU mode, two names of one indirect function could have different addresses at a fixed address, if code called one of them. All
 names have one address now. GNU ld and LLD still give them two if code computes the addresses without the GOT, or if data holds them, so the description refuses such files. The same holds if code takes the address of one name and the file exports another, and with GNU ld if code only calls it. (LLD then keeps the resolver's answer for both, which is right.) glibc doesn't start such a program if a library asks for the other one.
