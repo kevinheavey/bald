@@ -883,6 +883,16 @@ DASHES = [
 SHORTENED = ["-eh", "-embed", "-undef x", "-un", "-ex", "-hash"]
 
 
+def strangers(bench):
+    """The claims leave out some names because GNU ld refuses them. None can hide there."""
+    text = (ROOT/"verification/LinkReferenceEquivalence.lean").read_text()
+    names = re.findall(r'"([^"]+)"', text.split("def refusedByGnu", 1)[1].split("]", 1)[0])
+    require(len(names) > 20, names)
+    for name in names:
+        p = subprocess.run([bench.linkers["gnu"], f"--{name}", "small.o", "-o", "strange"], text=True, capture_output=True, timeout=30)
+        require(p.returncode != 0 and "unrecognized option" in p.stderr, (name, p.stderr))
+
+
 def dashes(bench):
     where = Path("dashes")
     where.mkdir()
@@ -922,7 +932,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, retained, copied, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, retained, copied, fixed, dashes, strangers))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

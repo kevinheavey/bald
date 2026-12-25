@@ -58,6 +58,18 @@ def RealizesRuntime (r : Request) (named : List Nat) (index : Bool) (b : ByteArr
   Runtime.link r = .ok b ∨
     ∃ x, Frames.Audit.prepare r = .ok x ∧ Nonempty (Frames.Audit.Pooled x b index named)
 
+/-- GNU ld for x86-64 refuses these, so no link that works with it has them, and the claims are about GNU mode.
+Bald and the reference take them for other linkers, most of them for LLVM's LTO. They are never proved or counted as such.
+[A test](system_link_options.py) (`strangers`) fails if GNU ld takes one. -/
+def refusedByGnu : List String :=
+  ["static-pie","no-pic-executable","no-fix-cortex-a53-843419","check-dynamic-relocations",
+   "no-check-dynamic-relocations","no-apply-dynamic-relocs","no-fork","perf",
+   "disable-verify","plugin-save-temps","opt-remarks-with-hotness","lto-O2","lto-CGO2","lto-debug-pass-manager",
+   "lto-pgo-warn-mismatch","no-lto-pgo-warn-mismatch","lto-whole-program-visibility","no-lto-whole-program-visibility",
+   "no-lto-validate-all-vtables-have-type-infos","lto-unique-basic-block-section-names",
+   "no-lto-unique-basic-block-section-names","lto-basic-block-address-map","no-lto-basic-block-address-map",
+   "lto-cs-profile-generate"]
+
 /-- The reference takes these options too, but Bald does not, or it checks
 the values that the reference ignores. Equivalence says nothing about them. -/
 def unshared : List String :=
@@ -68,13 +80,10 @@ def unshared : List String :=
     "threads","color-diagnostics","sort-common","demangle","save-temps",
     "optimize-layout","extend-branches","relax-gp","no-relax-gp","relax-fast","fix-cortex-a53-843419",
     "flavor","archive-mode","fortran-common","no-fortran-common","repair",
-    -- GNU ld for x86-64 (2.42, 2.44) refuses these. LLD accepts the last three, but the claim is about GNU mode.
-    "static-pie","no-pic-executable","no-fix-cortex-a53-843419","check-dynamic-relocations",
-    "no-check-dynamic-relocations","no-apply-dynamic-relocs",
     "package-metadata","Ttext","Tdata","Tbss","section-start","nmagic","omagic","error-execstack","error-rwx-segments",
     "trace","trace-symbol","cref","print-gc-sections","print-memory-usage","d","dc","dp","Ur",
     "unique","force-group-allocation","copy-dt-needed-entries","add-needed",
-    "retain-symbols-file","default-symver","version-exports-section","undefined-glob"]).map ("--" ++ ·) ++
+    "retain-symbols-file","default-symver","version-exports-section","undefined-glob"] ++ refusedByGnu).map ("--" ++ ·) ++
   -- Read-only data is then executable too, which the reference doesn't do yet.
   ["-z noseparate-code"] ++
   inertKeywordValues.map ("-z " ++ ·)
