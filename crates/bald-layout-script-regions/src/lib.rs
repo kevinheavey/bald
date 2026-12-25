@@ -487,16 +487,12 @@ fn default_hint(
     let description = |id: bald_layout_merge_types::OutputSectionId| {
         bald_layout_script_types::output_description(inputs.layout.sections, outputs.get(id.index())?)
     };
-    let before = |at| inputs.index.described_before(at, inputs.layout.order, |id| description(id).is_some());
-    let mut at = before(section);
-    while let Some((id, description)) = at.and_then(|id| Some((id, description(id)?))) {
-        let declared = declared_in(inputs, regions, description)?;
-        if declared.is_some() || !description.overwrite_orphan {
-            return Ok(declared);
-        }
-        at = before(id.index());
-    }
-    Ok(None)
+    // One that OVERWRITE_SECTIONS describes without a region hands on the one before it.
+    let hints = |id| {
+        description(id).is_some_and(|o| !o.overwrite_orphan || !matches!(declared_in(inputs, regions, o), Ok(None)))
+    };
+    let hint = inputs.index.described_before(section, inputs.layout.order, hints);
+    hint.and_then(description).map_or(Ok(None), |output| declared_in(inputs, regions, output))
 }
 
 /// Resolve an orphan using its pass anchor and current region cursor.
@@ -664,7 +660,7 @@ pub fn insert_entry(
     {
         return Ok(dot);
     }
-    let Some((insert, range)) = script.insert_groups().find(|(_, range)| range.start == command) else {
+    let Some((insert, range)) = bald_script_inserts::group_from(script, command) else {
         return Ok(dot);
     };
     let data_anchor = matches!(
@@ -702,11 +698,15 @@ pub fn insert_entry(
     let alone = data_anchor
         && (insert.after() || insert.anchor_bytes() != b".tdata")
         && script.commands()[range.clone()].iter().all(|c| c.output().is_none());
-    let Some(position) = order
-        .iter()
-        .position(|id| outputs[*id].script_index().is_some_and(|ci| range.contains(&ci)))
-        .or_else(|| alone.then(anchor).flatten())
-    else {
+    let places = inputs.index.command_places.get_or_init(|| {
+        let mut places: Vec<_> =
+            (order.iter().enumerate()).filter_map(|(at, id)| Some((outputs[*id].script_index()?, at))).collect();
+        places.sort_unstable();
+        places
+    });
+    let places = &places[places.partition_point(|&(ci, _)| ci < range.start)..];
+    let own = places.iter().take_while(|(ci, _)| *ci < range.end).map(|&(_, at)| at).min();
+    let Some(position) = own.or_else(|| alone.then(anchor).flatten()) else {
         return Ok(dot);
     };
     let previous = order[..position].iter().rev().map(|id| &outputs[*id]).find(|s| {

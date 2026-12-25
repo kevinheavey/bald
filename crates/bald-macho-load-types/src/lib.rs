@@ -27,6 +27,11 @@ impl<'a> ArchiveName<'a> {
     pub fn bytes(&self) -> &'a [u8] {
         self.bytes
     }
+
+    #[inline]
+    pub fn raw_hash(&self) -> u64 {
+        self.hash
+    }
 }
 
 impl<'a> From<macho_input::SymbolName<'a>> for ArchiveName<'a> {

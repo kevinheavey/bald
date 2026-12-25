@@ -145,12 +145,16 @@ pub fn record(par: &bald_par::Par, inputs: &Inputs<'_, '_>, observed: &[(&[u8], 
             push(target, u32::try_from(def.rva).map_or(Action::Unknown, Action::Pointer));
         }
     }
+    let mut ends = rustc_hash::FxHashMap::default();
+    // The names whose chains' roots are pushed, for each of the two actions:
+    // a name can follow one of unknown effect and itself be undefined.
+    let mut passed = rustc_hash::FxHashSet::default();
     for from in sources {
-        let action = aliases::action(inputs, from);
+        let action = aliases::action(inputs, from, &mut ends);
         push(from, action);
         if matches!(action, Action::Unknown | Action::Conditional) {
             let mut name = from;
-            for _ in 0..=p.alternate_by_source.len() + p.coff_weak_by_source.len() {
+            while passed.insert((name, matches!(action, Action::Unknown))) {
                 let Some(&next) = p.coff_weak_by_source.get(name).or_else(|| p.alternate_by_source.get(name)) else {
                     break;
                 };

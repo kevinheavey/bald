@@ -21,7 +21,7 @@ pub fn jump(name: &[u8]) -> bool {
 
 /// What says that a row goes. Each of the image's rows is kept, or goes, by
 /// itself: every core reads its share of a table of a million.
-pub struct Rows<'a, T, S> {
+pub struct Rows<'a, T, S, N> {
     pub strings: &'a [u8],
     /// The ranges that the patch lays out again.
     pub old: &'a Spans,
@@ -39,7 +39,7 @@ pub struct Rows<'a, T, S> {
     /// The data the patch moves: its names, with the address and room it had.
     pub moved: &'a [(Vec<u8>, u64, u64)],
     pub rebound: Option<&'a FxHashMap<&'a [u8], WeakBinding>>,
-    pub unimported: &'a [Vec<u8>],
+    pub unimported: &'a FxHashSet<&'a [u8]>,
     /// The image's sections of unwind records.
     pub frames: &'a [bool],
     pub riscv: bool,
@@ -47,6 +47,8 @@ pub struct Rows<'a, T, S> {
     pub thread_local: T,
     /// The section that has an address now.
     pub section_of: S,
+    /// The new number of a section of the image.
+    pub number: N,
 }
 
 /// Whether a RISC-V link gives the bound of a range this name, or the address its global pointer holds.
@@ -54,7 +56,7 @@ fn bound_of_riscv(name: &[u8]) -> bool {
     matches!(name, b"__DATA_BEGIN__" | b"__SDATA_BEGIN__" | b"__BSS_END__" | b"__global_pointer$")
 }
 
-impl<T: Fn(&Symbol) -> bool, S: Fn(u64) -> u32> Rows<'_, T, S> {
+impl<T: Fn(&Symbol) -> bool, S: Fn(u64) -> u32, N: Fn(u32) -> u32> Rows<'_, T, S, N> {
     #[inline]
     fn name(&self, symbol: &Symbol) -> &[u8] {
         string(self.strings, symbol.name).unwrap_or_default()
@@ -101,7 +103,7 @@ impl<T: Fn(&Symbol) -> bool, S: Fn(u64) -> u32> Rows<'_, T, S> {
         }
         let name = self.name(symbol);
         let name = &name[..name.iter().position(|&byte| byte == b'@').unwrap_or(name.len())];
-        self.unimported.iter().any(|goes| goes == name)
+        self.unimported.contains(name)
     }
 
     /// Whether a name that another input gave data the patch moves (a script's or `--defsym`'s alias) would be left behind.
@@ -121,6 +123,11 @@ impl<T: Fn(&Symbol) -> bool, S: Fn(u64) -> u32> Rows<'_, T, S> {
         !self.shared.is_empty() && self.left(symbol) || (touched || self.again(symbol)) && self.recorded(symbol)
     }
 
+    /// The row of what stays in its section, which can have another number now.
+    fn renumbered(&self, symbol: &Symbol) -> Symbol {
+        Symbol { shndx: (self.number)(symbol.shndx), ..*symbol }
+    }
+
     /// The row with the section it is in now.
     fn placed(&self, symbol: &Symbol, touched: bool) -> Symbol {
         // Padding after an output section can legitimately own symbols.
@@ -128,7 +135,7 @@ impl<T: Fn(&Symbol) -> bool, S: Fn(u64) -> u32> Rows<'_, T, S> {
         if touched || self.frames.get(symbol.shndx as usize) == Some(&true) {
             return Symbol { shndx: (self.section_of)(symbol.value), ..*symbol };
         }
-        *symbol
+        self.renumbered(symbol)
     }
 
     /// The row of a definition as it stays, if it does.
@@ -154,6 +161,6 @@ impl<T: Fn(&Symbol) -> bool, S: Fn(u64) -> u32> Rows<'_, T, S> {
             // What is absolute stays.
             symbol.shndx == 0 && (global && self.bound(symbol) || self.removed(symbol))
         };
-        Ok(if goes { None } else { Some(*symbol) })
+        Ok(if goes { None } else { Some(self.renumbered(symbol)) })
     }
 }

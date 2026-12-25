@@ -27,15 +27,16 @@ pub fn build(
 ) -> Result<Option<Vec<u8>>> {
     let datas = files.iter().map(std::fs::read).collect::<std::io::Result<Vec<_>>>()?;
     let files: Vec<_> = files.iter().cloned().zip(datas.iter().map(Vec::as_slice)).collect();
-    build_inputs(par, &files, objects, opts, machine, flags, cache, warnings)
+    build_inputs(par, &files, &|path| std::fs::read(path), objects, opts, machine, flags, cache, warnings)
 }
 
 /// [`build`] of `.res` inputs already read, each a path and its bytes: an
-/// archive member's path names no file.
+/// archive member's path names no file. `read` reads the `/MANIFESTINPUT` files.
 #[expect(clippy::too_many_arguments, reason = "the link's parallelism and the resource inputs and options")]
 pub fn build_inputs(
     par: &bald_par::Par,
     files: &[(PathBuf, &[u8])],
+    read: &dyn Fn(&std::path::Path) -> std::io::Result<Vec<u8>>,
     objects: &mut [CoffObject<'_>],
     opts: &PeArgs,
     machine: u16,
@@ -64,7 +65,7 @@ pub fn build_inputs(
     let id = opts.manifest_id.unwrap_or(if dll { 2 } else { 1 });
     let build_manifest = || -> Result<Vec<u8>> {
         let manifest = default_manifest(objects, opts)?.into_bytes();
-        if opts.manifest_inputs.is_empty() { Ok(manifest) } else { merge_manifests(&manifest, opts, cache) }
+        if opts.manifest_inputs.is_empty() { Ok(manifest) } else { merge_manifests(&manifest, read, opts, cache) }
     };
     if files.is_empty() && !merge {
         return Ok(Some(manifest_object(&build_manifest()?, id, machine, opts.timestamp, opts.lld_link)?));
@@ -156,6 +157,7 @@ pub fn build_inputs(
 /// merger nor loses its null-link and patch proofs.
 fn merge_manifests(
     generated: &[u8],
+    read: &dyn Fn(&std::path::Path) -> std::io::Result<Vec<u8>>,
     opts: &PeArgs,
     cache: bald_input_cache_state::CacheRecorder<'_>,
 ) -> Result<Vec<u8>> {
@@ -169,7 +171,7 @@ fn merge_manifests(
     let mut inputs = Vec::new();
     let mut documents = vec![generated.to_vec()];
     for input in &opts.manifest_inputs {
-        let bytes = std::fs::read(input).with_context(|| format!("cannot read manifest {}", input.display()))?;
+        let bytes = read(input).with_context(|| format!("cannot read manifest {}", input.display()))?;
         if !seen.insert(bytes.clone()) {
             continue;
         }

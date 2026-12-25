@@ -221,7 +221,7 @@ pub fn resume<'a>(
     objects.insert(at, object.clone());
     snapshot.objects.insert(snapshot.eager, object);
     snapshot.summaries.insert(snapshot.eager, symbols);
-    cache.aliases.sync(&snapshot.objects, &snapshot.summaries);
+    cache.aliases.sync(par, &snapshot.objects, &snapshot.summaries);
     cache.aliases.scan_alternates(par, &snapshot.objects, &snapshot.summaries)?;
     anyhow::ensure!(cache.aliases.alternates().is_empty(), "the auto-import object has no alternate names");
     snapshot.inputs += 1;

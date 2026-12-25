@@ -97,7 +97,8 @@ fn entry(row: &[u8; 32]) -> (u128, Resolved) {
     (key(row), resolved)
 }
 impl<'a> Names<'a> {
-    fn bytes(&self) -> &[u8] {
+    /// The names as `encode` writes them after their count.
+    pub fn bytes(&self) -> &[u8] {
         match &self.0 {
             Bytes::Owned(b) => b,
             Bytes::Borrowed(b) => b,

@@ -80,19 +80,19 @@ pub fn still_requested(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>], edite
     asked
 }
 
-/// Whether an object the link loaded, or a changed one, asks strongly for one
-/// of `given_up`, names of definitions that go and that the image did not have
-/// (it left them out, unused), and none ahead of every archive defines it. In a
-/// section the link collects too, such a reference extracts a member.
+/// The names of `given_up` that have the link load more members: names of definitions that go and that the image did
+/// not have (it left them out, unused), which an object the link loaded, or a changed one, asks strongly for. In a
+/// section the link collects too, such a reference extracts a member. `None` where what loads is not sure. (That one
+/// has a member that is loaded load sooner is `bald_elf_replace_demand_order`'s to see.)
 fn asked_afresh(
     par: &bald_par::Par,
     shelf: &Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
     mut given_up: FxHashSet<u64>,
-) -> bool {
+) -> Result<Option<FxHashSet<Vec<u8>>>, String> {
     let confirm = |name: &[u8]| bald_input_name::name_confirm(shelf.keys, name);
     if given_up.is_empty() {
-        return false;
+        return Ok(Some(FxHashSet::default()));
     }
     for c in changed {
         for (i, symbol) in c.object.symbols.iter().enumerate() {
@@ -102,7 +102,7 @@ fn asked_afresh(
         }
     }
     if given_up.is_empty() {
-        return false;
+        return Ok(Some(FxHashSet::default()));
     }
     let keys: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
@@ -122,18 +122,45 @@ fn asked_afresh(
     let unchanged = placed.values().filter(|o| !keys.contains(o.key.as_str())).flat_map(|o| crate::strong_requests(o));
     let named = unchanged.chain(changed.iter().flat_map(|c| crate::requests(&c.object))).map(confirm);
     asked.extend(named.filter(|hash| given_up.contains(hash)));
-    !asked.is_empty() && !asked.is_subset(&loose_definitions(shelf, &keys))
+    if !asked.is_empty() {
+        let loose = loose_definitions(shelf, &keys);
+        asked.retain(|hash| !loose.contains(hash));
+    }
+    if asked.is_empty() {
+        return Ok(Some(FxHashSet::default()));
+    }
+    let loads = bald_elf_replace_still_loaded::other::loads(par, shelf, &asked, &selected(par, shelf, changed).0)?;
+    // GNU ld loads a member only for what was asked for before it comes to the archive.
+    Ok(loads.filter(|names| names.is_empty() || shelf.context.lld()))
+}
+
+/// Leave out the names that no object asked strongly for, or does now: no member loaded for them. (Each object defines
+/// for itself the `DW.ref` names that it uses.)
+fn retain_asked(par: &bald_par::Par, shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>], names: &mut FxHashSet<u64>) {
+    if names.is_empty() {
+        return;
+    }
+    let confirm = |name: &[u8]| bald_input_name::name_confirm(shelf.keys, name);
+    let recorded: Vec<_> = shelf.loaded.index.iter().collect();
+    let sought = |m: &&bald_input_types::GsymMeta| names.contains(&m.c) && strong_reference(m);
+    let mut asked: FxHashSet<u64> =
+        par.iter(&recorded).flat_map_iter(|(_, entry)| entry.meta().iter().filter(sought).map(|m| m.c)).collect();
+    let placed = shelf.state.iter().flat_map(|s| &s.objects).flat_map(crate::strong_requests);
+    asked.extend(placed.chain(changed.iter().flat_map(|c| crate::requests(&c.object))).map(confirm));
+    names.retain(|name| asked.contains(name));
 }
 
 /// Body edits keep their existing proof. A name no longer demanded strongly,
 /// or newly defined, can remove a member; a new lazy provider can add one.
+/// Returns the names for which the link loads members that it did not, though
+/// nothing that it keeps may use them.
 pub fn transitions<'s>(
     par: &bald_par::Par,
     shelf: &'s Shelf<'_, '_, '_>,
     image: &Image<'_>,
     changed: &[Changed<'_>],
     tables: &std::cell::OnceCell<Tables<'s>>,
-) -> Result<(), String> {
+) -> Result<FxHashSet<Vec<u8>>, String> {
     if !shelf.context.lld() {
         bald_elf_replace_thin_index::covers(shelf, changed)?;
     }
@@ -274,9 +301,10 @@ pub fn transitions<'s>(
             );
         }
     }
-    if asked_afresh(par, shelf, changed, given_up) {
+    let Some(loading) = asked_afresh(par, shelf, changed, given_up)? else {
         return Err("a definition that goes may have kept out an archive member that defines its name too".into());
-    }
+    };
+    retain_asked(par, shelf, changed, &mut risky);
     // A round that lays out more of the unchanged objects asks what the
     // one before did: the names at risk are the changed objects', and an
     // unchanged one is in the tables whether it is laid out again or not.
@@ -338,11 +366,16 @@ pub fn transitions<'s>(
     // What asks for a name that another object has lost takes the first member that defines it now, too. (A copy beside
     // the ones there were has nothing more load.)
     wanted.extend(gained.into_iter().filter(|name| lost.contains(&hash(name))).map(<[u8]>::to_vec));
-    if loses && !lost.is_empty() && bald_elf_replace_still_loaded::next::defines(par, image, shelf, changed, &lost)? {
-        return Err("a name that goes is still asked for, and an unselected archive member defines it".into());
+    if loses {
+        let mut lost = lost.clone();
+        let loading: FxHashSet<u64> = loading.iter().map(|name| hash(name)).collect();
+        lost.retain(|name| !loading.contains(name));
+        if !lost.is_empty() && bald_elf_replace_still_loaded::next::defines(par, image, shelf, changed, &lost)? {
+            return Err("a name that goes is still asked for, and an unselected archive member defines it".into());
+        }
     }
     if wanted.is_empty() {
-        return Ok(());
+        return Ok(loading);
     }
     let names = &wanted;
     // A weak definition the image has stands while nothing else a link
@@ -391,10 +424,10 @@ pub fn transitions<'s>(
             "a new reference to a name an unselected archive member defines too needs command-line resolution".into()
         );
     }
-    if shelf.others.lazy_defines(par, &wanted)? {
+    if shelf.others.lazy_defines(par, &|name| wanted.contains(name))? {
         return Err("a new reference has an unloaded provider that needs command-line resolution".into());
     }
-    Ok(())
+    Ok(loading)
 }
 
 /// The members the link selected or a patch has placed since, by their stable keys, and its regular archives.

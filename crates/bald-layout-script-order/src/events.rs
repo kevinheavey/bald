@@ -55,15 +55,24 @@ pub fn events(
     // the output at `position`. GNU puts orphans after an assignment-only
     // group's plain assignments but before its first dot assignment.
     let mut insert_ends: Vec<(usize, usize, usize)> = Vec::new();
-    for (group, (insert, range)) in sections.insert_groups().enumerate() {
-        // An empty output keeps its place too: its flags follow its padding.
-        let last = order.iter().rposition(|section| {
+    // By command, the position after its last output.
+    let mut ends = Vec::new();
+    if sections.insert().is_some() {
+        ends.resize(commands.len(), 0);
+        for (position, section) in order.iter().enumerate() {
             let output = &outsecs[*section];
-            (output.flags & SHF_ALLOC != 0 || output.size == 0)
-                && output_command(output).is_some_and(|command| range.contains(&command))
-        });
-        if let Some(last) = last {
-            insert_ends.push((group, last + 1, usize::MAX));
+            // An empty output keeps its place too: its flags follow its padding.
+            if (output.flags & SHF_ALLOC != 0 || output.size == 0)
+                && let Some(command) = output_command(output)
+            {
+                ends[command] = position + 1;
+            }
+        }
+    }
+    let mut positions = Default::default();
+    for (group, (insert, range)) in sections.insert_groups().enumerate() {
+        if let Some(&end) = ends[range.clone()].iter().max().filter(|&&end| end != 0) {
+            insert_ends.push((group, end, usize::MAX));
             continue;
         }
         let ends = bald_layout_insert_contract::empty_group_ends(
@@ -73,9 +82,12 @@ pub fn events(
             order,
             (insert.anchor_bytes(), insert.after()),
             range,
+            &mut positions,
         );
         insert_ends.extend(ends.into_iter().flatten().map(|(position, end)| (group, position, end)));
     }
+    insert_ends.sort_by_key(|&(_, position, _)| position);
+    let mut insert_ends = insert_ends.into_iter().peekable();
     let mut events = Vec::new();
     let mut nonallocated: FxHashMap<_, _> = order
         .iter()
@@ -102,7 +114,11 @@ pub fn events(
             cursors[group] += 1;
         }
     };
-    let group_of = |command: usize| groups.iter().position(|range| range.contains(&command));
+    let group_of = |command: usize| {
+        let inserted = bald_script_inserts::groups_at(sections, command).next().map(|(group, ..)| group);
+        let others = groups.iter().enumerate().skip(sections.inserts.len());
+        inserted.or_else(|| { others }.find(|(_, range)| range.contains(&command)).map(|(group, _)| group))
+    };
     // Commands run where the sections around them say: an orphan anchored
     // between the image's first `. =` and a second one (see `order_keys`)
     // comes between them, as in ld.
@@ -112,7 +128,7 @@ pub fn events(
         run_to(&mut events, &mut cursors, group, usize::MAX);
     }
     for (position, &output) in order.iter().enumerate() {
-        for &(group, _, end) in insert_ends.iter().filter(|entry| entry.1 == position) {
+        while let Some((group, _, end)) = insert_ends.next_if(|entry| entry.1 == position) {
             run_to(&mut events, &mut cursors, group, end);
         }
         let section = &outsecs[output];

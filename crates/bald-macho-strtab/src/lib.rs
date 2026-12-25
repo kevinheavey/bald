@@ -1,292 +1,209 @@
+//! The rows of a Mach-O symbol table and the strings they name, written by
+//! every thread. A name is stored once, where its first row in table order
+//! needs it, so the table does not depend on how many threads wrote it.
 use anyhow::{Context, Result};
-use bald_error::implementation::integer_context as int_context;
-use hashbrown::HashTable;
+use bald_macho_names::NameTable;
+use bald_macho_symtab_events::{Event, Name};
+use bald_macho_types::Nlist64;
+use bald_par::Par;
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
+use rustc_hash::FxHashMap;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
-/// One offset per distinct name in the string table.
+/// Some consecutive events of the table, written by one thread.
 #[derive(Default)]
-struct InternedNames {
-    // The caller already computed the name hash; use it directly for routing
-    // and retain it beside the packed offset/length for table growth.
-    primary: HashTable<(u64, Location)>,
-    collisions: Vec<NameCollision>,
+pub struct Chunk<'data> {
+    events: Vec<Event<'data>>,
+    /// The events whose names the name table does not hold.
+    texts: Vec<u32>,
 }
 
-impl InternedNames {
-    fn reserve(&mut self, count: usize) {
-        self.primary.reserve(count, |&(hash, _)| hash);
+impl<'data> Chunk<'data> {
+    pub fn events(&self) -> &[Event<'data>] {
+        &self.events
+    }
+}
+
+/// Where each name's string goes: in the high half, the first chunk to name
+/// it, inverted, so that the greatest claim wins and zero is none; in the low
+/// half, one past its offset within that chunk's strings, or zero before it
+/// has one. An empty name never gets one.
+struct Place(AtomicU64);
+
+impl Place {
+    fn claimed(chunk: usize) -> u64 {
+        u64::from(!(chunk as u32)) << 32
     }
 
-    /// The offset of `name`, if interned; `bytes(offset, len)` reads a
-    /// candidate string.
+    /// The chunk that stores the string, and its offset there.
     #[inline]
-    fn find<'a>(&self, hash: u64, name: &[u8], bytes: impl Fn(usize, usize) -> &'a [u8]) -> Option<u32> {
-        let &(_, Location { offset, len }) = self.primary.find(hash, |&(stored, _)| stored == hash)?;
-        if bytes(offset as usize, len as usize) == name {
-            return Some(offset);
-        }
-        (self.collisions.iter())
-            .find(|collision| {
-                collision.hash == hash && bytes(collision.offset as usize, collision.len as usize) == name
-            })
-            .map(|collision| collision.offset)
-    }
-
-    #[inline]
-    fn insert(&mut self, hash: u64, offset: u32, len: u32) {
-        self.primary
-            .entry(hash, |&(stored, _)| stored == hash, |&(hash, _)| hash)
-            .and_modify(|_| self.collisions.push(NameCollision { hash, offset, len }))
-            .or_insert((hash, Location { offset, len }));
+    fn get(&self) -> Option<(usize, u32)> {
+        let word = self.0.load(Relaxed);
+        Some((!((word >> 32) as u32) as usize, (word as u32).checked_sub(1)?))
     }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Location {
-    offset: u32,
-    len: u32,
-}
+/// The chunk that stores each name of a name table.
+pub struct Claims(Vec<AtomicU64>);
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct NameCollision {
-    hash: u64,
-    offset: u32,
-    len: u32,
-}
-
-/// Committed strings and the index whose offsets address them.
-pub struct StringTable {
-    bytes: Vec<u8>,
-    names: InternedNames,
-}
-
-impl Default for StringTable {
-    fn default() -> Self {
-        Self { bytes: vec![0], names: InternedNames::default() }
-    }
-}
-
-impl StringTable {
-    pub fn reserve_names(&mut self, count: usize) {
-        self.names.reserve(count);
+impl Claims {
+    pub fn new(names: &NameTable<'_>) -> Self {
+        Self(bytemuck::allocation::zeroed_vec(names.len()))
     }
 
-    pub fn reserve_bytes(&mut self, bound: usize) {
-        if self.bytes.capacity() < bound {
-            self.bytes.reserve(bound - self.bytes.len());
-        }
-    }
-
-    pub fn into_bytes(self) -> Vec<u8> {
-        self.bytes
-    }
-
-    pub fn intern(&mut self, name: &[u8]) -> Result<u32> {
-        if name.is_empty() {
-            return Ok(0);
-        }
-        self.intern_hashed(name, bald_name_table::hash_bytes(name))
-    }
-
-    pub fn intern_hashed(&mut self, name: &[u8], hash: u64) -> Result<u32> {
-        if let Some(offset) = self.names.find(hash, name, |start, len| &self.bytes[start..start + len]) {
-            return Ok(offset);
-        }
-        let len = u32::try_from(name.len()).map_err(|e| int_context(e, "Mach-O symbol name exceeds 4 GiB"))?;
-        let offset = self.append(name)?;
-        self.names.insert(hash, offset, len);
-        Ok(offset)
-    }
-
-    /// Append without recording, used for the final import symbols.
-    pub fn append(&mut self, name: &[u8]) -> Result<u32> {
-        let strtab = &mut self.bytes;
-        let offset = u32::try_from(strtab.len()).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
-        let new_size = strtab
-            .len()
-            .checked_add(name.len())
-            .and_then(|size| size.checked_add(1))
-            .context("Mach-O string-table size overflows usize")?;
-        u32::try_from(new_size).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
-        strtab.extend_from_slice(name);
-        strtab.push(0);
-        Ok(offset)
-    }
-
-    /// Move the entire table into a batch. Cancellation drops both the
-    /// strings and the index, including any uncommitted offsets.
-    pub fn defer<'s>(self) -> Pending<'s> {
-        let committed = self.bytes.len();
-        Pending { table: self, batch: Batch { committed, end: committed, strings: Vec::new() } }
-    }
-}
-
-/// A batch can only commit to the table it started with.
-///
-/// ```compile_fail,E0061
-/// use bald_macho_strtab::{Pending, StringTable};
-/// fn foreign(par: &bald_par::Par, batch: Pending<'_>, other: StringTable) {
-///     batch.commit(par, other);
-/// }
-/// ```
-///
-/// ```compile_fail,E0382
-/// let table = bald_macho_strtab::StringTable::default();
-/// let batch = table.defer();
-/// drop(batch);
-/// let _ = table.into_bytes();
-/// ```
-pub struct Pending<'s> {
-    table: StringTable,
-    batch: Batch<'s>,
-}
-
-/// Strings `emit` has placed but not yet copied: their offsets run on from
-/// the committed table, in order, so a lookup is a binary search.
-struct Batch<'s> {
-    committed: usize,
-    end: usize,
-    strings: Vec<(u32, &'s [u8])>,
-}
-
-impl Batch<'_> {
-    fn bytes<'t>(&'t self, strtab: &'t [u8], offset: usize, len: usize) -> &'t [u8] {
-        if offset < self.committed {
-            return &strtab[offset..offset + len];
-        }
-        let index = self
-            .strings
-            .binary_search_by_key(&(offset as u32), |&(start, _)| start)
-            .expect("a pending offset names a pending string");
-        self.strings[index].1
-    }
-}
-
-impl<'s> Pending<'s> {
-    pub fn commit(mut self, par: &bald_par::Par) -> StringTable {
-        commit_pending(par, &mut self.table.bytes, self.batch);
-        self.table
-    }
-
-    /// Place the name after the pending ones, preserving insertion order.
-    #[inline]
-    pub fn intern<const RECORD: bool>(&mut self, name: &'s [u8], hash: u64) -> Result<u32> {
-        let StringTable { bytes: strtab, names } = &mut self.table;
-        let pending = &mut self.batch;
-        if let Some(offset) = names.find(hash, name, |start, len| pending.bytes(strtab, start, len)) {
-            return Ok(offset);
-        }
-        let offset = u32::try_from(pending.end).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
-        let name_len = u32::try_from(name.len()).map_err(|e| int_context(e, "Mach-O symbol name exceeds 4 GiB"))?;
-        let end = (pending.end).checked_add(name.len() + 1).context("Mach-O string-table size overflows usize")?;
-        u32::try_from(end).map_err(|e| int_context(e, "Mach-O string table exceeds 4 GiB"))?;
-        pending.end = end;
-        pending.strings.push((offset, name));
-        if RECORD {
-            names.insert(hash, offset, name_len);
-        }
-        Ok(offset)
-    }
-}
-
-// Small batches cost less to copy directly than to distribute across workers.
-const SERIAL_BYTES: usize = 16 << 10;
-
-/// Copy the pending strings, each NUL-terminated, onto the end of `strtab`
-/// on several threads: they are contiguous, and on a debug link they are
-/// most of a 76 MB table.
-fn commit_pending(par: &bald_par::Par, strtab: &mut Vec<u8>, pending: Batch<'_>) {
-    assert_eq!(strtab.len(), pending.committed, "pending strings must follow the committed prefix");
-    let added = pending.end - pending.committed;
-    if added <= SERIAL_BYTES || rayon::current_num_threads() == 1 {
-        strtab.reserve(added);
-        for &(_, bytes) in &pending.strings {
-            strtab.extend_from_slice(bytes);
-            strtab.push(0);
-        }
-    } else {
-        // Four writers: the table's pages are new, and more threads faulting
-        // them in at once contend in the kernel.
-        const WRITERS: usize = 4;
-        let chunks: Vec<_> = pending.strings.chunks(pending.strings.len().div_ceil(WRITERS).max(1)).collect();
-        let lens = chunks.iter().map(|chunk| {
-            let &(last, name) = chunk.last().unwrap();
-            (last - chunk[0].0) as usize + name.len() + 1
-        });
-        let Ok(_) = bald_fill_regions::append(par, strtab, lens, |index, mut out| {
-            for &(_, bytes) in chunks[index] {
-                out.extend_from_slice(bytes);
-                out.push(0);
+    /// Make `events` the table's chunk number `chunk`. Chunks may come in any
+    /// order.
+    pub fn chunk<'data>(&self, chunk: usize, events: Vec<Event<'data>>) -> Chunk<'data> {
+        let claimed = Place::claimed(chunk);
+        let mut texts = Vec::new();
+        for (index, event) in events.iter().enumerate() {
+            match event {
+                Event::Symbol { name: Name::Named(id), .. } | Event::Intern(Name::Named(id)) => {
+                    let place = &self.0[id.index()];
+                    if place.load(Relaxed) < claimed {
+                        place.fetch_max(claimed, Relaxed);
+                    }
+                }
+                // Function ends have empty names, which take no place.
+                Event::Symbol { name: Name::Bytes(b""), .. } | Event::Defined(..) => {}
+                Event::Symbol { .. } | Event::Intern(_) => texts.push(index as u32),
             }
-            Ok::<_, std::convert::Infallible>((out.finish(), ()))
-        });
+        }
+        Chunk { events, texts }
     }
-    assert_eq!(strtab.len(), pending.end);
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The names of a table and where their strings go.
+struct Strings<'a> {
+    names: &'a NameTable<'a>,
+    named: Vec<Place>,
+    /// Names from outside the name table.
+    texts: Vec<(Vec<u8>, Place)>,
+}
 
-    #[test]
-    fn location_keeps_both_fields_in_one_word() {
-        assert_eq!(std::mem::size_of::<(u64, Location)>(), 16);
-        let mut names = InternedNames::default();
-        names.insert(42, 0x8000_0001, 3);
-        assert_eq!(
-            names.find(42, b"abc", |offset, len| {
-                assert_eq!((offset, len), (0x8000_0001, 3));
-                b"abc"
-            }),
-            Some(0x8000_0001)
-        );
-    }
-
-    #[test]
-    fn rejected_insert_does_not_publish_a_name_or_move_the_pending_end() {
-        fn check<const RECORD: bool>() {
-            let mut table = StringTable::default();
-            assert_eq!(table.intern_hashed(b"x", 7).unwrap(), 1);
-            let mut batch = table.defer();
-            batch.batch.end = u32::MAX as usize;
-            for hash in [7, 42] {
-                assert!(batch.intern::<RECORD>(b"y", hash).is_err());
+impl Strings<'_> {
+    /// The name's place and bytes, but for an empty one without an ID.
+    #[inline]
+    fn get(&self, name: &Name<'_>) -> Option<(&Place, &[u8])> {
+        match name {
+            Name::Named(id) => Some((&self.named[id.index()], self.names.get(*id))),
+            Name::Text(text) => self.texts.get(*text as usize).map(|(bytes, place)| (place, bytes.as_slice())),
+            Name::Bytes(bytes) => {
+                debug_assert!(bytes.is_empty(), "a text has no number");
+                None
             }
-            assert_eq!(batch.batch.end, u32::MAX as usize);
-            assert!(batch.batch.strings.is_empty());
-            assert!(batch.table.names.collisions.is_empty());
-            assert_eq!(batch.table.names.primary.len(), 1);
+            Name::Owned(_) => unreachable!("every owned name has a number"),
         }
-        check::<true>();
-        check::<false>();
     }
 
-    #[test]
-    fn hits_do_not_grow_a_full_primary_table() {
-        let mut table = StringTable::default();
-        table.reserve_names(3);
-        let capacity = table.names.primary.capacity();
-        for i in 0..capacity {
-            table.intern_hashed(&[i as u8], i as u64).unwrap();
+    /// Give each name that `chunk` stores its offset there. Returns how many
+    /// rows and string bytes the chunk holds.
+    fn lay_out(&self, number: usize, chunk: &Chunk<'_>) -> Result<(usize, usize)> {
+        let claimed = Place::claimed(number);
+        let (mut rows, mut len) = (0, 0usize);
+        for event in &chunk.events {
+            let (Event::Symbol { name, .. } | Event::Intern(name)) = event else { continue };
+            rows += usize::from(matches!(event, Event::Symbol { .. }));
+            let Some((Place(place), bytes)) = self.get(name) else { continue };
+            // Only the chunk that stores the name writes its place.
+            if place.load(Relaxed) == claimed && !bytes.is_empty() {
+                let past = u32::try_from(len + 1).context(TOO_LONG)?;
+                place.store(claimed | u64::from(past), Relaxed);
+                len += bytes.len() + 1;
+            }
         }
-        for _ in 0..10 {
-            assert_eq!(table.intern_hashed(&[0], 0).unwrap(), 1);
-            let mut pending = table.defer();
-            assert_eq!(pending.intern::<true>(&[0], 0).unwrap(), 1);
-            table = bald_test_support_par::par(|par| pending.commit(par));
+        Ok((rows, len))
+    }
+}
+
+const TOO_LONG: &str = "Mach-O string table exceeds 4 GiB";
+
+/// Append a string that no earlier row shares.
+pub fn append(strtab: &mut Vec<u8>, name: &[u8]) -> Result<u32> {
+    let offset = u32::try_from(strtab.len()).context(TOO_LONG)?;
+    u32::try_from(strtab.len() + name.len() + 1).context(TOO_LONG)?;
+    strtab.extend_from_slice(name);
+    strtab.push(0);
+    Ok(offset)
+}
+
+/// The rows of `chunks`, which `claims` made, and their string table, with
+/// room for `more` rows and string bytes. Also returns the first row of each
+/// chunk.
+pub fn write(
+    par: &Par,
+    names: &NameTable<'_>,
+    Claims(claims): Claims,
+    mut chunks: Vec<Chunk<'_>>,
+    more: (usize, usize),
+) -> Result<(Vec<Nlist64>, Vec<u8>, Vec<usize>)> {
+    let texts = number_texts(&mut chunks);
+    let strings = Strings { names, named: claims.into_iter().map(Place).collect(), texts };
+    let sizes: Vec<(usize, usize)> =
+        par.iter(&chunks).enumerate().map(|(number, chunk)| strings.lay_out(number, chunk)).collect::<Result<_>>()?;
+    // The empty string is at offset zero.
+    let (mut row, mut offset) = (0, 1usize);
+    let mut starts = Vec::with_capacity(chunks.len());
+    let mut bases = Vec::with_capacity(chunks.len());
+    for &(rows, len) in &sizes {
+        starts.push(row);
+        bases.push(u32::try_from(offset).context(TOO_LONG)?);
+        row += rows;
+        offset += len;
+    }
+    u32::try_from(offset).context(TOO_LONG)?;
+    let (mut nlists, mut strtab) = (Vec::with_capacity(row + more.0), Vec::with_capacity(offset + more.1));
+    strtab.push(0);
+    bald_fill_regions::append_pair(
+        par,
+        (&mut nlists, &mut strtab),
+        sizes.iter().copied(),
+        |number, mut rows, mut bytes| {
+            let mut stored = 0;
+            for event in &chunks[number].events {
+                let (Event::Symbol { name, .. } | Event::Intern(name)) = event else { continue };
+                let stored_at = strings.get(name).and_then(|(place, name)| Some((place.get()?, name)));
+                let n_strx = stored_at.map_or(0, |((chunk, offset), name)| {
+                    // Strings are stored in the order their offsets were given.
+                    if chunk == number && offset == stored {
+                        bytes.extend_from_slice(name);
+                        bytes.push(0);
+                        stored += name.len() as u32 + 1;
+                    }
+                    bases[chunk] + offset
+                });
+                if let &Event::Symbol { n_type, n_sect, n_desc, n_value, .. } = event {
+                    rows.push(Nlist64 { n_strx, n_type, n_sect, n_desc, n_value });
+                }
+            }
+            (rows.finish(), bytes.finish())
+        },
+    );
+    par.into_iter(chunks).for_each(drop);
+    Ok((nlists, strtab, starts))
+}
+
+/// Number the distinct names from outside the name table, which are few.
+fn number_texts(chunks: &mut [Chunk<'_>]) -> Vec<(Vec<u8>, Place)> {
+    let mut numbers = FxHashMap::<Vec<u8>, u32>::default();
+    let mut places = Vec::new();
+    for (number, chunk) in chunks.iter_mut().enumerate() {
+        for &index in &chunk.texts {
+            let (Event::Symbol { name, .. } | Event::Intern(name)) = &mut chunk.events[index as usize] else {
+                unreachable!("a definition has no row")
+            };
+            let text = match std::mem::replace(name, Name::Text(0)) {
+                Name::Bytes(bytes) => bytes.to_vec(),
+                Name::Owned(text) => text,
+                Name::Named(_) | Name::Text(_) => unreachable!("not a text"),
+            };
+            *name = Name::Text(*numbers.entry(text).or_insert_with(|| {
+                places.push(Place(AtomicU64::new(Place::claimed(number))));
+                places.len() as u32 - 1
+            }));
         }
-        assert_eq!(table.names.primary.capacity(), capacity);
     }
-
-    #[test]
-    fn symbol_name_interning_handles_hash_collisions() {
-        let mut table = StringTable::default();
-
-        assert_eq!(table.intern_hashed(b"first", 7).unwrap(), 1);
-        assert_eq!(table.intern_hashed(b"second", 7).unwrap(), 7);
-        assert_eq!(table.intern_hashed(b"first", 7).unwrap(), 1);
-        assert_eq!(table.intern_hashed(b"second", 7).unwrap(), 7);
-        assert_eq!(table.into_bytes(), b"\0first\0second\0");
-    }
+    let mut texts: Vec<_> = numbers.into_iter().collect();
+    texts.sort_unstable_by_key(|&(_, number)| number);
+    texts.into_iter().map(|(text, _)| text).zip(places).collect()
 }

@@ -80,3 +80,17 @@ fn long_unresolved_chains_and_cycles_load_nothing() {
         assert!(loads(names + 1, (0..names).collect(), &alternates, &[]).is_empty());
     }
 }
+
+/// Each round can set only the last fallback not set yet, or only the one
+/// before the last one set.
+#[test]
+fn chains_against_the_order_of_their_names_are_followed_to_their_end() {
+    let names = 60_000;
+    let forward: Vec<_> = (0..names).map(|from| (from, from + 1)).collect();
+    assert_eq!(loads(names + 1, (0..names).collect(), &forward, &[names]), [names as u64]);
+    let backward: Vec<_> = (1..names).map(|from| (from, from - 1)).collect();
+    assert_eq!(loads(names, vec![names - 1], &backward, &[0]), [0]);
+    let apart: Vec<_> = (0..names).map(|from| (from, names + from)).collect();
+    let targets: Vec<_> = (names..2 * names).collect();
+    assert_eq!(loads(2 * names, (0..names).collect(), &apart, &targets).len(), names);
+}

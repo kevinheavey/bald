@@ -4,11 +4,12 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "21.0.0"
+version = "22.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-script-inserts.workspace = true
 bald-script-claim.workspace = true
 bald-par.workspace = true
 bald-gnu-section-policy.workspace = true

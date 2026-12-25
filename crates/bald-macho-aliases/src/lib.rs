@@ -138,3 +138,39 @@ pub fn kept(hidden: Vec<(String, String)>, aliases: &[(String, String)]) -> Vec<
     let kept: FxHashSet<&(String, String)> = aliases.iter().collect();
     hidden.into_iter().filter(|pair| kept.contains(pair)).collect()
 }
+
+/// The definitions of the names in `aliases`, the only ones selecting an
+/// alias asks for: whether each is weak, and its object's position from 1. A
+/// strong definition replaces a weak one; otherwise the first is kept.
+pub fn definitions<'link>(
+    par: &bald_par::Par,
+    aliases: &[(String, String)],
+    objects: &[bald_macho_input::MachoObject<'link>],
+) -> rustc_hash::FxHashMap<&'link [u8], (bool, usize)> {
+    use rayon::iter::ParallelIterator as _;
+    let named: rustc_hash::FxHashSet<u64> = (aliases.iter())
+        .flat_map(|(real, alias)| [real, alias])
+        .map(|name| bald_macho_input::SymbolName::new(name.as_bytes()).raw_hash())
+        .collect();
+    let found: Vec<Vec<(&[u8], bool)>> = (par.iter(objects))
+        .map(|object| {
+            (object.symbols.iter().enumerate())
+                .filter(|(_, symbol)| {
+                    !symbol.is_stab() && symbol.is_ext() && (symbol.is_defined_sect() || symbol.is_absolute())
+                })
+                .filter(|&(index, _)| named.contains(&object.symbol_hash(index)))
+                .map(|(_, symbol)| (object.sym_name(symbol), symbol.is_weak_def()))
+                .collect()
+        })
+        .collect();
+    let mut definitions = rustc_hash::FxHashMap::default();
+    for (position, names) in found.into_iter().enumerate() {
+        for (name, weak) in names {
+            let entry = definitions.entry(name).or_insert((weak, position + 1));
+            if entry.0 && !weak {
+                *entry = (weak, position + 1);
+            }
+        }
+    }
+    definitions
+}

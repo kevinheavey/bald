@@ -9,6 +9,7 @@
 use anyhow::{Context, Result, bail};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_parallel_write::image::ImageMut;
+use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
 use bald_macho_core::{Def, MachoPlacements, OutSec, Placement, SectionExtent};
@@ -176,13 +177,16 @@ struct Site {
     target: Target,
 }
 
-fn sites(object: &MachoObject, object_names: &ObjectNames, atom: AtomId) -> Vec<Site> {
-    let mut sites = Vec::new();
+fn sites<'a>(
+    object: &'a MachoObject,
+    object_names: &'a ObjectNames,
+    atom: AtomId,
+) -> impl Iterator<Item = Site> + use<'a> {
     let section = &object.sections[atom.section().index()];
-    for paired in paired_relocations(&section.relocs, object.cputype) {
+    paired_relocations(&section.relocs, object.cputype).filter_map(move |paired| {
         let (index, relocation, addend) = (paired.index, paired.reloc, paired.addend());
         if relocation.r_type() != ARM64_RELOC_BRANCH26 {
-            continue;
+            return None;
         }
         let index = index as u32;
         let symbol = SymbolId::from_raw(relocation.symbolnum());
@@ -193,9 +197,8 @@ fn sites(object: &MachoObject, object_names: &ObjectNames, atom: AtomId) -> Vec<
             Some(_) if relocation.is_extern() => Target::Local(atom.object(), symbol, addend),
             _ => Target::Unique(atom, index),
         };
-        sites.push(Site { relocation: index, offset: relocation.r_address as u64, target });
-    }
-    sites
+        Some(Site { relocation: index, offset: relocation.r_address as u64, target })
+    })
 }
 
 fn align_up(value: u64, alignment: u64) -> Result<u64> {
@@ -318,6 +321,7 @@ impl Planner {
     /// changed, so every branch is checked against the new addresses.
     pub fn extend(
         &mut self,
+        par: &bald_par::Par,
         inputs: Inputs<'_>,
         out_secs: &mut [OutSec],
         placements: &mut MachoPlacements,
@@ -361,42 +365,49 @@ impl Planner {
             self.bases = out_secs.iter().map(|s| s.addr).collect();
             self.watched_shift = self.max_shift;
             self.watched.clear();
+            let (rounds, thunks) = (self.rounds, &self.thunks);
             for section in out_secs.iter().filter(|s| !s.zerofill) {
-                for &(atom, offset) in &section.parts {
-                    let mut branches = sites(&objects[atom.object().index()], inputs.object_names, atom);
-                    branches.retain(|site| {
-                        self.rounds >= 8
-                            || self.thunks.sites.contains_key(&(atom, site.relocation))
-                            || destination(site.target, &inputs, &stubs, out_secs, placements)
-                                .is_none_or(|to| watched(section.addr + offset + site.offset, to))
-                    });
-                    if !branches.is_empty() {
-                        self.watched.push((atom, branches));
-                    }
-                }
+                let found = par.iter(&section.parts).with_min_len(256).filter_map(|&(atom, offset)| {
+                    let branches: Vec<_> = sites(&objects[atom.object().index()], inputs.object_names, atom)
+                        .filter(|site| {
+                            rounds >= 8
+                                || thunks.sites.contains_key(&(atom, site.relocation))
+                                || destination(site.target, &inputs, &stubs, out_secs, placements)
+                                    .is_none_or(|to| watched(section.addr + offset + site.offset, to))
+                        })
+                        .collect();
+                    (!branches.is_empty()).then_some((atom, branches))
+                });
+                par.extend(&mut self.watched, found);
             }
         }
         let mut by_section: Vec<Vec<_>> = (0..out_secs.len()).map(|_| Vec::new()).collect();
         let mut changed = false;
-        for &(atom, ref candidates) in &self.watched {
-            let pl = placements.get(atom).context("missing watched ARM64 branch placement")?;
-            let index = pl.out_sec.index();
-            let from = out_secs[index].addr + pl.offset;
-            let mut required = Vec::new();
-            for &site in candidates {
-                if !self.thunks.sites.contains_key(&(atom, site.relocation)) {
-                    if self.rounds < 8
-                        && destination(site.target, &inputs, &stubs, out_secs, placements)
-                            .is_some_and(|to| reaches(from + site.offset, to))
-                    {
-                        continue;
-                    }
-                    changed = true;
-                }
-                required.push(site);
-            }
-            if !required.is_empty() {
-                by_section[index].push((pl.offset, atom, required));
+        let (rounds, thunks) = (self.rounds, &self.thunks);
+        let checked: Vec<_> = (par.iter(&self.watched).with_min_len(256))
+            .map(|&(atom, ref candidates)| {
+                let pl = placements.get(atom).context("missing watched ARM64 branch placement")?;
+                let from = out_secs[pl.out_sec.index()].addr + pl.offset;
+                let mut added = false;
+                let required: Vec<_> = (candidates.iter().copied())
+                    .filter(|site| {
+                        if thunks.sites.contains_key(&(atom, site.relocation)) {
+                            return true;
+                        }
+                        let new = rounds >= 8
+                            || destination(site.target, &inputs, &stubs, out_secs, placements)
+                                .is_none_or(|to| !reaches(from + site.offset, to));
+                        added |= new;
+                        new
+                    })
+                    .collect();
+                Ok((pl.out_sec.index(), added, (pl.offset, atom, required)))
+            })
+            .collect::<Result<_>>()?;
+        for (index, added, part) in checked {
+            changed |= added;
+            if !part.2.is_empty() {
+                by_section[index].push(part);
             }
         }
         if !changed {
@@ -480,18 +491,16 @@ impl Planner {
             let moved = |offset| island_shift(&islands, offset);
             // Folded atoms share their representative's placement, so every
             // placement in the section moves, not just its parts.
-            for (object_index, object) in objects.iter().enumerate() {
-                for section in 0..object.sections.len() {
-                    let atom = AtomId::from_indices_unchecked(object_index, section);
-                    if let Some(mut placement) = placements.get(atom)
-                        && placement.out_sec == out_sec
-                    {
-                        self.moved.push((atom, placement));
-                        placement.offset += moved(placement.offset);
-                        placements.set(atom, Some(placement));
-                    }
-                }
-            }
+            let rows: Vec<_> = placements.entries.iter_mut().enumerate().collect();
+            let before = par.into_iter(rows).flat_map_iter(|(object, row)| {
+                row.iter_mut().enumerate().filter_map(move |(section, slot)| {
+                    let placement = slot.as_mut().filter(|placement| placement.out_sec == out_sec)?;
+                    let before = *placement;
+                    placement.offset += moved(placement.offset);
+                    Some((AtomId::from_indices_unchecked(object, section), before))
+                })
+            });
+            par.extend(&mut self.moved, before);
             let section = &mut out_secs[index];
             for (_, offset) in &mut section.parts {
                 *offset += moved(*offset);

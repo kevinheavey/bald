@@ -578,6 +578,56 @@ fn a_collected_definition_that_goes_lets_an_archive_member_in() {
     }
 }
 
+/// As above, for each kind of input that can define the name: an archive's
+/// member that the link loads anyway, but later, or one that it did not load,
+/// an object that is loaded when asked, and a library that is needed only
+/// then. Where none does, the edit is patched, and in an LLD link also where
+/// the member brings nothing that runs.
+#[test]
+fn a_collected_definition_that_goes_matters_if_another_input_has_the_name() {
+    let init = |name: &str| {
+        format!("#include <stdio.h>\n__attribute__((constructor)) static void loaded(void) {{ puts(\"{name}\"); }}\n")
+    };
+    let modes = ["-fuse-ld=bfd", "-fuse-ld=lld"];
+    for (mode, provider) in
+        modes.iter().flat_map(|mode| ["none", "member", "unloaded", "lazy", "library"].map(|p| (*mode, p)))
+    {
+        let dir = scratch(&format!("lostname{provider}"));
+        let object = |name: &str, source: &str| compile(&dir, name, source, &["-O1", "-fPIC", "-ffunction-sections"]);
+        let main = object(
+            "main",
+            "#include <stdio.h>\nint z(void), j(void);\nextern int n;\nint unused(void) { return n; }\n\
+             int main(void) { printf(\"%d %d\\n\", z(), j()); return 0; }\n",
+        );
+        let edited = object("z", "__attribute__((weak)) int n = 4;\nint z(void) { return 1; }\n");
+        let has = |name: &str| format!("int n = 9;\nint p(void) {{ return 3; }}\n{}", init(name));
+        let member = object("n", &if provider == "member" { has("n") } else { "int p(void) { return 3; }\n".into() });
+        let caller = object("j", &format!("int p(void);\nint j(void) {{ return p() + 1; }}\n{}", init("j")));
+        let archive = dir.join("libm.a");
+        let more = object("more", if provider == "unloaded" { "int n = 9;\n" } else { "int other = 9;\n" });
+        Command::new("ar").arg("rcsD").arg(&archive).args([&member, &caller, &more]).checked_output();
+        let (lazy, library) = (object("lazy", &has("lazy").replace("p(", "q(")), dir.join("libn.so"));
+        Command::new("gcc").args(["-shared", "-o"]).args([&library, &lazy]).arg("-Wl,-soname,libn.so").checked_output();
+        let around = match provider {
+            "lazy" => ["-Wl,--start-lib", lazy.to_str().unwrap(), "-Wl,--end-lib"],
+            "library" => ["-Wl,--as-needed", library.to_str().unwrap(), "-Wl,--no-as-needed"],
+            _ => ["-Wl,--as-needed"; 3],
+        };
+        let mut inputs = vec![main.as_path(), &edited, &archive];
+        inputs.extend(around.iter().map(Path::new));
+        let (exe, fresh) = (dir.join("out"), dir.join("cold"));
+        let flags = ["-pie", "-Wl,--gc-sections,-rpath,$ORIGIN", mode];
+        link(&dir, &flags, &inputs, &exe, true);
+        object("z", "int z(void) { return 2; }\n");
+        let log = link(&dir, &flags, &inputs, &exe, true);
+        link(&dir, &flags, &inputs, &fresh, false);
+        assert_eq!(run(&exe), run(&fresh), "{mode} {provider}: the relinked program differs\n{log}");
+        let patched = provider == "none" || (mode, provider) == ("-fuse-ld=lld", "unloaded");
+        assert!(!patched || log.contains("replace-link"), "{mode} {provider}: a full link\n{log}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
 /// Where the options let a reference stay undefined, a full link writes zero
 /// for a position-dependent executable's pointer to the name, and keeps the
 /// slot of a call or of a GOT load only while an object has one. The loader

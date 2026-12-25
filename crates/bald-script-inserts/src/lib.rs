@@ -121,18 +121,44 @@ fn insert_position(commands: &[&Command], insert: &bald_script_decls::Insert, ll
     Ok(commands.len())
 }
 
+/// The INSERT groups that hold `command`, in order, with their positions.
+pub fn groups_at(
+    sections: &Sections,
+    command: usize,
+) -> impl Iterator<Item = (usize, &bald_script_decls::Insert, std::ops::Range<usize>)> {
+    let range = sections.insert_index.moving(&sections.inserts, command);
+    groups_in(sections, range).filter(move |(_, _, commands)| commands.contains(&command))
+}
+
+/// The first INSERT group whose commands start at `command`.
+pub fn group_from(sections: &Sections, command: usize) -> Option<(&bald_script_decls::Insert, std::ops::Range<usize>)> {
+    let range = sections.insert_index.starting(&sections.inserts, command);
+    let (_, insert, commands) = groups_in(sections, range).find(|(_, _, commands)| commands.start == command)?;
+    Some((insert, commands))
+}
+
+fn groups_in(
+    sections: &Sections,
+    range: std::ops::Range<usize>,
+) -> impl Iterator<Item = (usize, &bald_script_decls::Insert, std::ops::Range<usize>)> {
+    let count = sections.commands().len();
+    range.clone().zip(&sections.inserts[range]).map(move |(index, insert)| {
+        let end = insert.commands.end.min(count);
+        (index, insert, insert.commands.start.min(end)..end)
+    })
+}
+
 /// A leading GNU INSERT assignment fixes the next description's address.
 /// Stop at the previous output or group boundary so it cannot leak to a
 /// neighboring INSERT group or turn the whole default script into a script layout.
 pub fn dot_owns_address(sections: &Sections, command: usize) -> bool {
     !sections.lld
-        && sections.insert_groups().any(|(_, group)| {
-            group.contains(&command)
-                && sections.commands()[group.start..command]
-                    .iter()
-                    .rev()
-                    .take_while(|command| !matches!(command, Command::Output(_)))
-                    .any(|command| matches!(command, Command::Assign(_)))
+        && groups_at(sections, command).any(|(_, _, group)| {
+            sections.commands()[group.start..command]
+                .iter()
+                .rev()
+                .take_while(|command| !matches!(command, Command::Output(_)))
+                .any(|command| matches!(command, Command::Assign(_)))
         })
 }
 
@@ -163,7 +189,7 @@ pub fn needs_address_reflow(sections: &Sections) -> bool {
 
 /// A replayed insertion-point address is a cursor hint, not an absolute segment base.
 pub fn relative_address(sections: &Sections, command: usize) -> bool {
-    !sections.command_owns_address(command) && sections.insert_groups().any(|(_, range)| range.contains(&command))
+    !sections.command_owns_address(command) && groups_at(sections, command).next().is_some()
 }
 
 /// Replay geometry-changing LLD overwrites against the built-in layout. The
@@ -177,6 +203,7 @@ pub fn overwrite_reflow(sections: &Sections, needs_reflow: impl FnOnce() -> bool
     let mut replay = sections.clone();
     replay.default_precedes = false;
     replay.inserts.push(bald_script_decls::Insert::after_last(0..replay.commands().len()));
+    replay.insert_index = Default::default();
     Some(replay)
 }
 

@@ -252,6 +252,8 @@ fn native_formats_exclude_webassembly() {
 
 /// The capabilities a format frontend needs for one link.
 pub struct LinkRequest<'arg, 'link, 'call> {
+    /// The expanded arguments, if they are those of this process.
+    pub command_line: Option<&'call [&'call str]>,
     pub input_context: &'call bald_input_load::InputContext<'link>,
     pub diagnostics: &'call bald_args_diagnostics::Diagnostics,
     pub output_transaction: &'call bald_output_io::OutputTransaction,

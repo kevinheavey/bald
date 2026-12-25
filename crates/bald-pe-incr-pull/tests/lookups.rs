@@ -3,7 +3,7 @@
 use bald_coff::CoffObject;
 use bald_input_cache_format::{Generation, PeRevision};
 use bald_pe_incr_model::{ObjectDetail, ObjectOrigin, ObjectState, OutputState, Pinned, Resolved, SectionState};
-use bald_pe_incr_pull::{fresh_owner, provide, pull_all};
+use bald_pe_incr_pull::{fresh_owner, given_up, provide, pull_all, vacated};
 use bald_pe_incr_state::state::{State, name_key};
 use rustc_hash::FxHashMap;
 use std::collections::BTreeSet;
@@ -330,4 +330,62 @@ fn a_long_chain_of_members_is_pulled() {
     let count = 20_000;
     let needs: Vec<Vec<usize>> = (0..count).map(|i| if i + 1 < count { vec![i + 1] } else { Vec::new() }).collect();
     assert_eq!(pulled(&needs, &(0..count).collect::<Vec<_>>()).len(), count);
+}
+
+/// The slots of names that objects gave up, against a search of every object for each name.
+#[test]
+fn given_up_names_find_the_first_slot_at_their_address() {
+    let mut random = Random(11);
+    let mut found = 0;
+    for _ in 0..200 {
+        let names: Vec<String> = (0..40).map(|i| format!("g{i}")).collect();
+        let count = 1 + random.below(4);
+        let mut owners = Vec::new();
+        let mut defines = Vec::new();
+        for i in 0..count {
+            let mut owner = fresh_owner(format!("{i}.obj"), [0; 16], ObjectOrigin::Loose);
+            let held: Vec<usize> = (0..names.len()).filter(|_| random.below(3) == 0).collect();
+            let mut sections: Vec<SectionState> = held
+                .iter()
+                .map(|&n| SectionState {
+                    key: format!(".bss{i}-{n}").into_bytes(),
+                    out: 0,
+                    off: slot(n).1,
+                    len: 4,
+                    capacity: 16 * random.below(5).min(1) as u64,
+                })
+                .collect();
+            sections.truncate(held.len() * 7 / 8);
+            random.shuffle(&mut sections);
+            let pinned = held.iter().map(|&n| Pinned {
+                key: name_key(names[n].as_bytes()),
+                rva: slot(n).0 + random.below(2) as u64,
+                thunk_room: 0,
+            });
+            let pinned = pinned.collect();
+            owner.detail = Some(ObjectDetail { sections, pinned, pdb_state: Vec::new() });
+            owners.push(owner);
+            let kept: Vec<String> = held.iter().filter(|_| random.below(4) == 0).map(|&n| names[n].clone()).collect();
+            defines.push(coff(&kept, &[]));
+        }
+        let state = state(owners, Vec::new(), Vec::new());
+        let mut objects: Vec<_> =
+            defines.iter().enumerate().map(|(i, body)| (i, CoffObject::parse("changed.obj", body).unwrap())).collect();
+        random.shuffle(&mut objects);
+        // What the names resolve to is not told, so none is movable.
+        let (plain, comdats, _) = bald_test_support_par::par(|par| given_up(par, &state, &objects));
+        assert!(comdats.is_empty());
+        let mut expected = Vec::new();
+        for (key, pin) in &plain {
+            let first = objects.iter().find_map(|(index, _)| {
+                let detail = state.objects[*index].detail.as_ref()?;
+                detail.pinned.iter().any(|p| p.key == *key).then_some(())?;
+                state.slot_of(detail, pin.rva)
+            });
+            expected.extend(first.map(|slot| (pin.rva, slot.out, slot.off, slot.capacity)));
+        }
+        assert_eq!(vacated(&state, &objects, &plain), expected);
+        found += expected.len();
+    }
+    assert!(found > 1000, "{found}");
 }

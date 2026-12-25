@@ -3,6 +3,7 @@
 //! units and address ranges emptied, so a debugger sees one description of
 //! each function.
 
+pub mod folded;
 mod jumps;
 pub mod rewrite;
 mod types;

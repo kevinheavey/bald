@@ -5,6 +5,8 @@ pub enum Name<'data> {
     Bytes(&'data [u8]),
     Owned(Vec<u8>),
     Named(NameId),
+    /// The number `bald-macho-strtab` gave a name of one of the first two kinds.
+    Text(u32),
 }
 
 pub enum Event<'data> {

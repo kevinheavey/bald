@@ -1,7 +1,18 @@
 use bald_args_pe_compat::ignored;
 
-const NAMES: [&str; 5] =
-    ["clrthreadattribute", "clrimagetype", "clrsupportlasterror", "clrunmanagedcodecheck", "winmd"];
+const NAMES: [&str; 11] = [
+    "clrthreadattribute",
+    "clrimagetype",
+    "clrsupportlasterror",
+    "clrunmanagedcodecheck",
+    "noassembly",
+    "assemblyresource",
+    "assemblylinkresource",
+    "assemblymodule",
+    "keyfile",
+    "keycontainer",
+    "winmd",
+];
 
 #[test]
 fn reviewed_forms_match_the_compatibility_handler() {

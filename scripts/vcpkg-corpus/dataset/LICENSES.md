@@ -10,7 +10,8 @@ For a port that vcpkg gives no licence for, `reviewed` has what was read to find
 
 ## Left out
 
-`left-out.csv.gz` has a row for each link, or for each unit, that was recorded and is not here:
+`left-out.csv.gz` has a row for each link, or for each unit, that is not here. A unit with 0 links was built, but its
+links were not recorded because of its licence:
 
 - Ports under the GPL, LGPL or MPL without another choice, and ports that name no licence and whose terms nobody has read for this:
 

@@ -1,3 +1,4 @@
+//! Mach-O section merging: which output section each atom goes to, and where.
 use anyhow::{Context, Result};
 use bald_macho_atoms::Folds;
 use bald_macho_core::{MachoPlacements, OutSec, Placement};
@@ -6,6 +7,8 @@ use bald_macho_input::{MachoObject, MachoSection};
 use bald_macho_live_state::LiveSections;
 use bald_symbol_pattern::bytes::BytePattern;
 use rustc_hash::FxHashMap;
+
+mod parallel;
 
 pub struct Plan {
     pub output: Vec<OutSec>,
@@ -25,6 +28,23 @@ pub fn merge(
 ) -> Result<Plan> {
     use rayon::prelude::*;
     let routing = bald_macho_section_renames::Routing::new(header)?;
+    let atoms = || objects.iter().map(|object| object.sections.len()).sum::<usize>();
+    if order_file.is_none_or(<[_]>::is_empty)
+        && !profiled
+        && !print_order
+        && rayon::current_num_threads() > 1
+        && atoms() >= MANY_ATOMS
+        && let Some(plan) = parallel::merge(
+            par,
+            objects,
+            (folds, offsets),
+            live,
+            (incremental, bounded),
+            (header.separate_cstring_literals, &routing),
+        )
+    {
+        return Ok(plan);
+    }
     let mut visit = bald_macho_order_file::order(order_file, objects);
     let placed = if profiled { bald_macho_call_graph_order::order(objects, folds, live, &mut visit)? } else { 0 };
     let symbol_order = print_order.then(|| symbol_order(objects, &visit.unpinned()[..placed]));
@@ -53,9 +73,7 @@ pub fn merge(
         let mut frames = 0u64;
         let mut code = Vec::new();
         for section in kept.iter().map(section_for) {
-            if section.in_segment(bald_macho_types::Segment::Text)
-                && section.is_section(bald_macho_types::SectionKind::EhFrame)
-            {
+            if is_frames(section) {
                 frames += section.size;
             }
             // Code takes the roomiest slots that keep it within a branch's reach.
@@ -63,11 +81,7 @@ pub fn merge(
                 code.push(section.size);
             }
         }
-        let arm64 = objects.first().is_some_and(|object| object.cputype == bald_macho_types::CPU_TYPE_ARM64);
-        bald_incremental_slots::IncrementalSlack {
-            frames: bald_macho_core::eh_frame_slack(frames),
-            code: bald_incremental_slots::incremental_code_level(&code, arm64),
-        }
+        slack(objects, frames, &code)
     } else {
         bald_incremental_slots::IncrementalSlack::default()
     };
@@ -133,15 +147,39 @@ pub fn merge(
             out.extent.allocated().checked_add(slot).context("merged Mach-O output section exceeds u64")?.into();
         placements.set(atom, Some(Placement { out_sec: OutputSectionId::from_usize_unchecked(index), offset }));
     }
+    place_folded(&mut placements, folds);
+    place_within(&mut placements, offsets);
+    Ok(Plan { output, placements, symbol_order })
+}
+
+/// Input sections from which threads repay starting them.
+const MANY_ATOMS: usize = 1 << 14;
+
+fn place_folded(placements: &mut MachoPlacements, folds: &Folds) {
     for (&atom, &representative) in folds {
         placements.set(atom, placements.get(representative));
     }
+}
+
+/// Move the atoms folded into the middle of their representatives.
+fn place_within(placements: &mut MachoPlacements, offsets: &[(AtomId, u64)]) {
     for &(atom, within) in offsets {
         if let Some(place) = placements.get(atom) {
             placements.set(atom, Some(Placement { offset: place.offset + within, ..place }));
         }
     }
-    Ok(Plan { output, placements, symbol_order })
+}
+
+fn is_frames(section: &MachoSection) -> bool {
+    section.in_segment(bald_macho_types::Segment::Text) && section.is_section(bald_macho_types::SectionKind::EhFrame)
+}
+
+fn slack(objects: &[MachoObject], frames: u64, code: &[u64]) -> bald_incremental_slots::IncrementalSlack {
+    let arm64 = objects.first().is_some_and(|object| object.cputype == bald_macho_types::CPU_TYPE_ARM64);
+    bald_incremental_slots::IncrementalSlack {
+        frames: bald_macho_core::eh_frame_slack(frames),
+        code: bald_incremental_slots::incremental_code_level(code, arm64),
+    }
 }
 
 /// ld64.lld's `--print-symbol-order`: the names defined in each atom the
@@ -172,13 +210,16 @@ fn symbol_order(objects: &[MachoObject], placed: &[AtomId]) -> Vec<u8> {
     text
 }
 
-fn should_skip(section: &MachoSection, folds: &Folds, live: Option<&LiveSections>, atom: AtomId) -> bool {
+/// Input the linker reads but does not copy.
+fn is_dropped(section: &MachoSection) -> bool {
     use bald_macho_types::Segment;
     (section.in_segment(Segment::Ld) || section.in_segment(Segment::Llvm) || section.in_segment(Segment::Dwarf))
         || section.is_section(bald_macho_types::SectionKind::CompactUnwind)
         || section.is_addrsig()
-        || folds.contains_key(&atom)
-        || live.is_some_and(|sections| sections.get(atom) != Some(true))
+}
+
+fn should_skip(section: &MachoSection, folds: &Folds, live: Option<&LiveSections>, atom: AtomId) -> bool {
+    is_dropped(section) || folds.contains_key(&atom) || live.is_some_and(|sections| sections.get(atom) != Some(true))
 }
 
 fn output_section(section: &MachoSection, (segment, name): (&str, &str)) -> OutSec {
