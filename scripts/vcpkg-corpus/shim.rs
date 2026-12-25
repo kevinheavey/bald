@@ -334,11 +334,13 @@ fn main() {
                 let side = log.join("c2");
                 let _ = fs::create_dir_all(&side);
                 let mut arguments = redirect(&words, &side, dll);
+                arguments.retain(|w| !option(w).is_some_and(|(n, _)| matches!(n.as_str(), "opt" | "incremental" | "ltcg")));
                 arguments.extend(["/ltcg:incremental".to_owned(), format!("/ltcgout:{}", side.join("c2.iobj").display())]);
                 let response = log.join("c2.rsp");
                 let text: String = arguments.iter().map(|w| quote(w) + "\r\n").collect();
                 let _ = fs::write(&response, text);
-                let _ = Command::new(&real).arg(format!("@{}", response.display())).stdin(Stdio::null()).stdout(Stdio::null()).status();
+                let printed = fs::File::create(log.join("c2.txt")).unwrap_or_else(|e| fail(&e.to_string()));
+                let _ = Command::new(&real).arg(format!("@{}", response.display())).stdin(Stdio::null()).stdout(printed).status();
             }
         }
     }

@@ -492,6 +492,8 @@ def compare_link(place, record, capture, work):
         if (made := place / "c2/c2.iobj").exists():
             for name in sorted(set(re.findall(r"`([^`]+)`", " ".join(said("bald"))))):
                 found.append(("C2's object", about, c2_object.around(made, name)))
+        elif (place / "c2.txt").exists():
+            found.append(("C2's object", f"{about}: link.exe did not keep it", said("c2")))
         return found
     if record["probe"]:
         return found
@@ -501,6 +503,9 @@ def compare_link(place, record, capture, work):
     name = Path(record["output"]).name
     linkers = ["link", "bald", *([] if refused else ["lld"])]
     seen = {who: read_output(place, who, name) for who in linkers}
+    if any(re.fullmatch(r"[-/]debug:fastlink", word, re.I) for word in record["arguments"]):
+        # The PDB of link.exe then only says where the objects are.
+        seen = {who: read and {k: v for k, v in read.items() if not k.startswith("debugger's")} for who, read in seen.items()}
     for who, read in seen.items():
         if read is None:
             found.append(("no output", f"{about}: {who}", [str(p) for p in (place / who).iterdir()]))
