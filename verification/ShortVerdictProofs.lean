@@ -140,7 +140,6 @@ theorem verdict_sound {files : Name → Option ByteArray} {words : List String} 
     have names := Bool.and_eq_true_iff.mp (require_ok.mp names)
     have libraries := require_ok.mp libraries
     have wanted := beq_iff_eq.mp names.1
-    have own : c.request.own = #[] := by unfold Request.own; rw [still]; rfl
     obtain ⟨failed,rest⟩ := List.append_eq_nil_iff.mp ok
     have rest := List.map_eq_nil_iff.mp rest
     · have fixed := require_ok.mp fixed
@@ -148,7 +147,6 @@ theorem verdict_sound {files : Name → Option ByteArray} {words : List String} 
         unfold Command.inputs
         rw [command]
         dsimp only [Option.bind_some]
-        rw [own]
         simp only [id,still,gnu,ite_true]
         rfl
       refine ⟨_,c.request,found,fun o mo => ?_,?_⟩
