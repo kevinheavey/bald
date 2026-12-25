@@ -2194,7 +2194,6 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
 - The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links. It rejects `build_load_segments`,
   `headers_apart` or `has_relro` ("Could not match the contexts"), `prepare` of `bald-layout-assign-sections` (types without `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign`
   (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of `bald-layout-assign-finish` in 6.
-- With `-z pack-relative-relocs`, that the parts of the first round are those of the next one besides the size of `.relr.dyn`, which [`driver_system`](claim-stages.md#the-driver) assumes.
 - Other layouts: `-z noseparate-code`, chosen addresses, LLD mode.
 
 **Done when** `LayoutClaim` is proved for the shipped code, for all kinds of output and the options that the claim covers.
