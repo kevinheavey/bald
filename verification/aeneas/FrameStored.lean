@@ -1,4 +1,4 @@
-import FrameSections
+import FrameComplete
 import FrameThreadPlaces
 import FrameHeaderReach
 import FrameClaims
@@ -12,12 +12,12 @@ namespace FrameStored
 variable {σ : Type} [Foreign σ] [Calls σ]
 variable {τ : Type} [_root_.bald_output_eh_record.Foreign τ] [_root_.bald_output_eh_record.Calls τ]
 
-/-- The writer calls two functions that are translated and proved in entries of their own. These are the same functions. `c` is the
-context of the records in the types of the other translation. -/
+/-- The writer calls two functions that are translated and proved in entries of their own. These are the same functions, apart from what they
+record for incremental links. `c` is the context of the records in the types of the other translation. -/
 structure Same (par : bald_par.Par) (here : bald_output_apply_eh.bald_output_eh_record.FragContext (σ := σ)) (c : _root_.bald_output_eh_record.FragContext (σ := τ)) : Prop where
-  records : ∀ {preserve old body rows slots}, bald_output_apply_eh.bald_output_eh_record.runs.write_records par here true preserve old = ok (.Ok (rows,slots),body) →
-    ∃ slots', _root_.bald_output_eh_record.runs.write_records par c true preserve old = ok (.Ok (rows,slots'),body)
-  header : ∀ {out r base frames table count}, bald_output_apply_eh.bald_eh_frame_hdr.write (σ := σ) false false par out base frames table count = ok (.Ok (),r) →
+  records : ∀ {preserve old body rows}, (∃ slots, bald_output_apply_eh.bald_output_eh_record.runs.write_records par here true preserve old = ok (.Ok (rows,slots),body)) ↔
+    ∃ slots, _root_.bald_output_eh_record.runs.write_records par c true preserve old = ok (.Ok (rows,slots),body)
+  header : ∀ {out r base frames table count}, bald_output_apply_eh.bald_eh_frame_hdr.write (σ := σ) false false par out base frames table count = ok (.Ok (),r) ↔
     _root_.bald_eh_frame_hdr.write false false par out base frames table count = ok (.Ok (),r)
   size : c.layout.eh.size = here.layout.eh.size
   base : c.layout.eh.base = here.layout.eh.base
@@ -25,26 +25,37 @@ structure Same (par : bald_par.Par) (here : bald_output_apply_eh.bald_output_eh_
 
 /-- What the writer asks of its sort by address, and of `Vec::dedup_by_key`: rows with different addresses all stay. -/
 structure Sorts (par : bald_par.Par) : Prop where
-  sort : ∀ {rows sorted : alloc.vec.Vec (Std.U64 × Std.U64)}, bald_bucket_sort.sort_by_position (σ := σ) (Pair.Insts.CoreCmpOrd core.cmp.OrdU64 core.cmp.OrdU64)
-      (BuiltinCopy (Std.U64 × Std.U64)) write_eh_frame.closure_5.Insts.CoreOpsFunctionFnTupleShared6PairU64U64U64 par rows () = ok sorted →
+  sort : ∀ rows : alloc.vec.Vec (Std.U64 × Std.U64), ∃ sorted, bald_bucket_sort.sort_by_position (σ := σ) (Pair.Insts.CoreCmpOrd core.cmp.OrdU64 core.cmp.OrdU64)
+      (BuiltinCopy (Std.U64 × Std.U64)) write_eh_frame.closure_5.Insts.CoreOpsFunctionFnTupleShared6PairU64U64U64 par rows () = ok sorted ∧
     sorted.val.Perm rows.val ∧ sorted.val.Pairwise fun x y => x.1.val ≤ y.1.val
-  first : ∀ {rows table : alloc.vec.Vec (Std.U64 × Std.U64)}, keep_first (σ := σ) rows = ok table → (rows.val.map (·.1.val)).Nodup → table = rows
+  first : ∀ rows : alloc.vec.Vec (Std.U64 × Std.U64), (rows.val.map (·.1.val)).Nodup → keep_first (σ := σ) rows = ok rows
 
 /-- The table has all rows, by address. -/
 theorem sorted {par : bald_par.Par} (sorts : Sorts (σ := σ) par) {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)} {rows table : alloc.vec.Vec (Std.U64 × Std.U64)}
     {is : List LinkObjects.Unwind.Row} (same : rows.val.map (fun t => (t.1.val,t.2.val)) = is.map fun r => (r.span.start,r.fde))
     (distinct : (is.map (·.span.start)).Nodup) (order : Sorted par layout rows table) : FrameImage.Sorted is table.val := by
   obtain ⟨mid,run,rest⟩ := order
-  obtain ⟨perm,by_⟩ := sorts.sort run
+  obtain ⟨mid',run',perm,by_⟩ := sorts.sort rows
+  obtain rfl : mid = mid' := by simpa using run.symm.trans run'
   have starts : rows.val.map (·.1.val) = is.map (·.span.start) := by
     have := congrArg (List.map Prod.fst) same
     simpa [List.map_map,Function.comp_def] using this
   have one : table = mid := by
     split at rest
-    · exact sorts.first rest (((perm.map _).nodup_iff).mpr (starts ▸ distinct))
+    · have := sorts.first mid (((perm.map _).nodup_iff).mpr (starts ▸ distinct))
+      simpa using rest.symm.trans this
     · exact rest.symm
   subst one
   exact ⟨same ▸ perm.map _,by_⟩
+
+/-- The sort and what follows it return such a table. -/
+theorem sorts_all {par : bald_par.Par} (sorts : Sorts (σ := σ) par) {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)} {rows : alloc.vec.Vec (Std.U64 × Std.U64)}
+    (distinct : (rows.val.map (·.1.val)).Nodup) : ∃ table, Sorted par layout rows table := by
+  obtain ⟨mid,run,perm,_⟩ := sorts.sort rows
+  refine ⟨mid,mid,run,?_⟩
+  split
+  · exact sorts.first mid (((perm.map _).nodup_iff).mpr distinct)
+  · rfl
 
 /-- A file as the bytes that the claims read. -/
 def IsFile (b : ByteArray) (l : List Std.U8) : Prop := ∀ (k : Nat) x, l[k]? = some x → Relr.Elf.bytes b k = x.val
@@ -53,32 +64,48 @@ private theorem after_four {x : Std.U64} (low : x.val+4 < 2^63) : (core.num.U64.
   rw [core.num.U64.wrapping_add_val_eq]
   exact Nat.mod_eq_of_lt (by scalar_tac)
 
+/-- One link: what layout has settled, and the records `ps` that the collector passed on. `c` and `frags` are the same in the types of the
+translation that proves `write_records`. -/
+structure Link (par : bald_par.Par) (cache : bald_input_cache_state.CacheRecorder (σ := σ)) (out : Image) (files : Slice (bald_input_types.ObjectFile (σ := σ)))
+    (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) (osec hdr : bald_layout_merge_types.OutputSection (σ := σ))
+    (c : _root_.bald_output_eh_record.FragContext (σ := τ)) (ps : List FrameImage.Piece) : Prop where
+  room : Room out layout osec hdr
+  /-- The link is not an incremental one. -/
+  alone : ∃ r, bald_input_cache_state.CacheRecorder.read cache = ok r ∧ bald_input_cache_state.incremental_enabled r = ok false
+  same : Same par { files, layout, osec, recording := false } c
+  sorts : Sorts (σ := σ) par
+  linked : FrameRender.Linked τ
+  shared : FrameThreads.Shared τ
+  fixed : FrameWriter.Static c
+  whole : FrameThreads.Whole c.layout.eh
+  wants : FrameWriteRun.collects c = true
+  places : c.layout.eh.frags.val.map (fun f => (f.out_off.val,f.len.val)) = (FrameImage.spots 0 ps).map (fun s => (s.1,s.2.size))
+  sources : ∀ (i off : Nat) f p, c.layout.eh.frags.val[i]? = some f → (FrameImage.spots 0 ps)[i]? = some (off,p) → FrameWriteRun.Source c f p
+  sum : layout.eh.size.val = (ps.map FrameImage.Piece.size).sum
+  first : layout.eh.base.val = 0
+  distinct : ((FrameImage.pieceRows osec.addr.val (FrameImage.spots 0 ps)).map (·.span.start)).Nodup
+  count : layout.eh.fde_count.val = (FrameImage.pieceRows osec.addr.val (FrameImage.spots 0 ps)).length
+  short : layout.eh.fde_count.val < 2^32
+  /-- Four zero bytes follow the records. -/
+  last : place osec+layout.eh.size.val+4 ≤ (bytes out).length
+  zero : ∀ i < 4, (bytes out)[place osec+layout.eh.size.val+i]? = some 0#u8
+  apart : place osec+layout.eh.size.val+4 ≤ place hdr ∨ place hdr+(12+8*layout.eh.fde_count.val) ≤ place osec
+  low : ∀ r ∈ FrameClaims.needed osec.addr.val hdr.addr.val ps, r.dest < 2^63 ∧ r.base < 2^63
+
 /-- **After `write_eh_frame`, the file has the records `ps`, and their index, sorted by address.** It returns an error if a distance in
 them does not fit. -/
 theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out image : Image}
     {files : Slice (bald_input_types.ObjectFile (σ := σ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
-    {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} (room : Room out layout osec hdr)
-    (alone : ∃ r, bald_input_cache_state.CacheRecorder.read cache = ok r ∧ bald_input_cache_state.incremental_enabled r = ok false)
-    {c : _root_.bald_output_eh_record.FragContext (σ := τ)} (same : Same par { files, layout, osec, recording := false } c)
-    (sorts : Sorts (σ := σ) par) (linked : FrameRender.Linked τ) (shared : FrameThreads.Shared τ) (fixed : FrameWriter.Static c)
-    (whole : FrameThreads.Whole c.layout.eh) (wants : FrameWriteRun.collects c = true)
-    {frags : alloc.vec.Vec _root_.bald_output_eh_record.bald_layout_script_types.Frag} (all : c.layout.eh.frags = frags) (ps : List FrameImage.Piece)
-    (places : frags.val.map (fun f => (f.out_off.val,f.len.val)) = (FrameImage.spots 0 ps).map (fun s => (s.1,s.2.size)))
-    (sources : ∀ (i off : Nat) f p, frags.val[i]? = some f → (FrameImage.spots 0 ps)[i]? = some (off,p) → FrameWriteRun.Source c f p)
-    (sum : layout.eh.size.val = (ps.map FrameImage.Piece.size).sum) (first : layout.eh.base.val = 0)
-    (distinct : ((FrameImage.pieceRows osec.addr.val (FrameImage.spots 0 ps)).map (·.span.start)).Nodup)
-    (count : layout.eh.fde_count.val = (FrameImage.pieceRows osec.addr.val (FrameImage.spots 0 ps)).length)
-    (last : place osec+layout.eh.size.val+4 ≤ (bytes out).length) (zero : ∀ i < 4, (bytes out)[place osec+layout.eh.size.val+i]? = some 0#u8)
-    (apart : place osec+layout.eh.size.val+4 ≤ place hdr ∨ place hdr+(12+8*layout.eh.fde_count.val) ≤ place osec)
-    {o e : _root_.bald_output_apply_types.bald_layout_merge_types.OutputSection} (isO : o.addr = osec.addr ∧ o.offset.val = place osec)
-    (isE : e.addr = hdr.addr ∧ e.offset.val = place hdr ∧ e.size.val = 12+8*layout.eh.fde_count.val)
-    (low : ∀ r ∈ FrameClaims.needed osec.addr.val hdr.addr.val ps, r.dest < 2^63 ∧ r.base < 2^63)
+    {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)} {ps : List FrameImage.Piece}
+    (link : Link par cache out files layout osec hdr c ps) {o e : _root_.bald_output_apply_types.bald_layout_merge_types.OutputSection}
+    (isO : o.addr = osec.addr ∧ o.offset.val = place osec) (isE : e.addr = hdr.addr ∧ e.offset.val = place hdr ∧ e.size.val = 12+8*layout.eh.fde_count.val)
     (ran : write_eh_frame par cache preserve out files layout = ok (.Ok (),image)) {b : ByteArray} (file : IsFile b (bytes image)) :
     FrameClaims.Stored o e ps b ∧ ∀ r ∈ FrameClaims.needed osec.addr.val hdr.addr.val ps, r.Fits := by
+  obtain ⟨room,alone,same,sorts,linked,shared,fixed,whole,wants,places,sources,sum,first,distinct,count,_,last,zero,apart,low⟩ := link
   obtain ⟨old,body,rows,table,slots,old',index,frames,n,len,wrote,order,frames_,n_,len',_,head,puts⟩ := FrameSections.placed room alone ran
-  obtain ⟨slots',wrote⟩ := same.records wrote
+  obtain ⟨slots',wrote⟩ := same.records.mp ⟨slots,wrote⟩
   have ctx : c.osec.addr.val+c.layout.eh.base.val = osec.addr.val := by rw [same.addr,same.base]; exact by simp [first]
-  obtain ⟨r,body',run,size,good⟩ := FrameThreadPlaces.threads_exact linked shared par fixed whole all ps places sources true preserve old
+  obtain ⟨r,body',run,size,_,good⟩ := FrameThreadPlaces.threads_exact linked shared par fixed whole rfl ps places sources true preserve old
     (len.trans sum) (by rw [same.size]; exact len.symm)
   have := wrote.symm.trans run
   simp only [ok.injEq,Prod.mk.injEq] at this
@@ -91,7 +118,7 @@ theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorde
     simp only [List.length_map] at this
     omega
   have table_ : table.deref.val = table.val := alloc.vec.Vec.from_val _ _
-  have head := same.header head
+  have head := same.header.mp head
   obtain ⟨back,near⟩ := FrameHeaderReach.reached (by rw [table_]; exact len') head
   obtain ⟨r,run',is⟩ := FrameHeader.written par old' hdr.addr frames table.deref n (by rw [table_]; exact len') back near
   obtain rfl : index = r := by simpa using head.symm.trans run'
@@ -150,5 +177,62 @@ theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorde
     rw [isE.2.1]
     exact file _ _ (inIndex i x hx)
 
+/-- **Nothing but a distance that is too large stops `write_eh_frame`.** -/
+theorem complete {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out : Image}
+    {files : Slice (bald_input_types.ObjectFile (σ := σ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
+    {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)} {ps : List FrameImage.Piece}
+    (link : Link par cache out files layout osec hdr c ps) (fits : ∀ r ∈ FrameClaims.needed osec.addr.val hdr.addr.val ps, r.Fits) :
+    ∃ image, write_eh_frame par cache preserve out files layout = ok (.Ok (),image) := by
+  obtain ⟨room,alone,same,sorts,linked,shared,fixed,whole,wants,places,sources,sum,first,distinct,count,short,_,_,_,low⟩ := link
+  have ctx : c.osec.addr.val+c.layout.eh.base.val = osec.addr.val := by rw [same.addr,same.base]; exact by simp [first]
+  have row (q) (hq : q ∈ FrameImage.pieceRows osec.addr.val (FrameImage.spots 0 ps)) (r)
+      (hr : r ∈ [(⟨q.span.start,q.fde+8⟩ : FrameClaims.Distance),⟨q.span.start,hdr.addr.val⟩,⟨q.fde,hdr.addr.val⟩]) : r.Fits :=
+    fits r (List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨q,hq,hr⟩))
+  refine FrameComplete.complete room alone fun old len => ?_
+  obtain ⟨r,body,run,_,far,good⟩ := FrameThreadPlaces.threads_exact linked shared par fixed whole rfl ps places sources true preserve old
+    (len.trans sum) (by rw [same.size]; exact len.symm)
+  cases r with
+  | Err e =>
+    obtain ⟨⟨off,p⟩,hs,no⟩ := far e rfl
+    refine absurd ?_ no
+    rw [ctx]
+    cases p with
+    | cie _ => trivial
+    | fde c origin live =>
+      have hq : (⟨live.span,osec.addr.val+off⟩ : LinkObjects.Unwind.Row) ∈ FrameImage.pieceRows osec.addr.val (FrameImage.spots 0 ps) := List.mem_filterMap.mpr ⟨_,hs,rfl⟩
+      have := row _ hq ⟨live.span.start,osec.addr.val+off+8⟩ List.mem_cons_self
+      exact this
+  | Ok v =>
+  obtain ⟨rows,slots'⟩ := v
+  obtain ⟨_,rowsAre,_⟩ := good _ _ rfl
+  rw [ctx] at rowsAre
+  have rowsAre := rowsAre rfl wants
+  obtain ⟨slots,wrote⟩ := same.records.mpr ⟨slots',run⟩
+  have starts : rows.val.map (·.1.val) = (FrameImage.pieceRows osec.addr.val (FrameImage.spots 0 ps)).map (·.span.start) := by
+    have := congrArg (List.map Prod.fst) rowsAre
+    simpa [List.map_map,Function.comp_def] using this
+  obtain ⟨table,made⟩ := sorts_all sorts (layout := layout) (rows := rows) (by rw [starts]; exact distinct)
+  have order := sorted sorts rowsAre distinct made
+  have many : table.val.length = layout.eh.fde_count.val := by
+    have := order.1.length_eq
+    simp only [List.length_map] at this
+    omega
+  have table_ : table.deref.val = table.val := alloc.vec.Vec.from_val _ _
+  refine ⟨rows,slots,body,wrote,table,made,many.le,by scalar_tac,fun old frames n size isFrames isN => ?_⟩
+  have isFrames : frames = osec.addr := UScalar.eq_of_val_eq (by omega)
+  have near {x y : Std.U64} (h : FrameClaims.Distance.Fits ⟨x.val,y.val⟩) : FrameHeader.Near x y := by
+    obtain ⟨v,h⟩ := h
+    exact (FrameHeader.agrees x y v h).1
+  obtain ⟨index,head,_⟩ := FrameHeader.written par old hdr.addr frames table.deref n (by rw [table_]; exact size)
+    (near (by
+      rw [after_four (x := hdr.addr) (low _ List.mem_cons_self).2,isFrames]
+      exact fits _ List.mem_cons_self)) fun t ht => by
+    rw [table_] at ht
+    obtain ⟨q,hq,is⟩ := List.mem_map.mp (order.1.mem_iff.mp (List.mem_map.mpr ⟨t,ht,rfl⟩))
+    simp only [Prod.mk.injEq] at is
+    exact ⟨near (by rw [← is.1]; exact row q hq _ (by simp)),near (by rw [← is.2]; exact row q hq _ (by simp))⟩
+  exact ⟨index,same.header.mpr head⟩
+
 #print axioms stored
+#print axioms complete
 end FrameStored

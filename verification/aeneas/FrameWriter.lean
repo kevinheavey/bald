@@ -269,7 +269,8 @@ theorem fde_exact (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} 
       ∀ (w : Renderer (σ := σ) false false E) (out : Slice Std.U8), Ready c frags collect w → out.val.length = raw.val.length →
         w.written.fdes.val.length < Std.Usize.max →
         ∃ q w' out', Renderer.Insts.Bald_eh_frame_runsRenderHalt.render w record out = ok (q,w',out') ∧ out'.val.length = raw.val.length ∧
-          (∀ e, q = .Err e → ∃ x, e = .Failed x) ∧ (q = .Ok () → Ready c frags collect w' ∧ out'.val = FrameFieldStore.made raw.val back symbol addend place ∧
+          (∀ e, q = .Err e → (∃ x, e = .Failed x) ∧ ¬∃ v, LinkReference.Frames.relative live.span.start (place.val+8) = .ok v) ∧
+          (q = .Ok () → Ready c frags collect w' ∧ out'.val = FrameFieldStore.made raw.val back symbol addend place ∧
             w'.written.fdes.val = w.written.fdes.val ++ row collect live.span.size start place ∧
             ∃ v, LinkReference.Frames.relative live.span.start (place.val+8) = .ok v) := by
   have isPlace := here.place
@@ -288,12 +289,14 @@ theorem fde_exact (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} 
       first ≤ one ∧ one-first < n.val ∧
       FrameFieldStore.Code (FrameRender.rows (Stores.Insts.Bald_eh_frame_runsStoresRelocateHalt (σ := σ) false E))
         (FrameRender.Cached (fields E c record frag s raw place r)) (0#usize : Std.Usize).val n.val (one-first)
-        (core.convert.num.FromU64U32.from frag.in_off) raw.len symbol place addend (fun e => ∃ x, e = .Failed x) := by
+        (core.convert.num.FromU64U32.from frag.in_off) raw.len symbol place addend
+        (fun e => (∃ x, e = .Failed x) ∧ ¬∃ v, LinkReference.Frames.relative live.span.start (place.val+8) = .ok v) := by
     intro w' r n first count isN same all
     have mine := (all one x known).mpr order
     refine ⟨mine.1,by omega,?_⟩
     refine FrameRender.stores linked (f := fields E c record frag s raw place r) ⟨fixed.arch,here.machine,rfl⟩ (fun i _ up => ?_)
       (by change 12 ≤ raw.val.length; omega) (by change raw.val.length+4 < 2^64; have := frag.len.hBounds; rw [len]; scalar_tac) (by change place.val+8 < 2^64; omega)
+      (fun _ _ p isP none_ e => ⟨⟨e,rfl⟩,FrameFieldStore.far none_ target isP⟩)
     have here_ : i.val < (FrameTake.held r).length := by omega
     have get : (FrameTake.held r)[i.val]? = some ((FrameTake.held r)[i.val]) := List.getElem?_eq_getElem here_
     refine ⟨_,(FrameTake.rows r).at_ i _ get,?_⟩
@@ -364,16 +367,17 @@ theorem cie_exact (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} 
       y.r_offset.val < frag.in_off.val+frag.len.val → y.rtype = ok 0#u32)
     (w : Renderer (σ := σ) false false E) (out : Slice Std.U8) (ready : Ready c frags collect w) (size : out.val.length = raw.val.length) :
     ∃ q w' out', Renderer.Insts.Bald_eh_frame_runsRenderHalt.render w record out = ok (q,w',out') ∧ out'.val.length = raw.val.length ∧
-      (∀ e, q = .Err e → ∃ x, e = .Failed x) ∧ (q = .Ok () → Ready c frags collect w' ∧ out'.val = raw.val ∧ w'.written = w.written) := by
+      (∀ e, q ≠ .Err e) ∧ (q = .Ok () → Ready c frags collect w' ∧ out'.val = raw.val ∧ w'.written = w.written) := by
   have plain : ∀ k, frag.kind = .Cie k → k = 0#u32 := fun k h => by rw [kind] at h; cases h; rfl
   have len : raw.val.length = frag.len.val := by
     rw [here.raw,List.length_take,List.length_drop]; have := here.inside; omega
   obtain ⟨w',r,cursor,n,first,ready',entered,written,good,count,isN,same,all,run⟩ := render_exact linked ready at_ here plain out
   have code : FrameFieldStore.Code (FrameRender.rows (Stores.Insts.Bald_eh_frame_runsStoresRelocateHalt (σ := σ) false E))
       (FrameRender.Cached (fields E c record frag s raw place r)) (0#usize : Std.Usize).val n.val n.val
-      (core.convert.num.FromU64U32.from frag.in_off) raw.len 0#u64 place 0#i64 (fun e => ∃ x, e = .Failed x) := by
+      (core.convert.num.FromU64U32.from frag.in_off) raw.len 0#u64 place 0#i64 (fun _ => False) := by
     refine FrameRender.stores linked (f := fields E c record frag s raw place r) ⟨fixed.arch,here.machine,rfl⟩ (fun i _ up => ?_)
       (by change 12 ≤ raw.val.length; omega) (by change raw.val.length+4 < 2^64; have := frag.len.hBounds; rw [len]; scalar_tac) (by change place.val+8 < 2^64; omega)
+      (fun _ lt => absurd lt (Nat.lt_irrefl _))
     have here_ : i.val < (FrameTake.held r).length := by omega
     have get : (FrameTake.held r)[i.val]? = some ((FrameTake.held r)[i.val]) := List.getElem?_eq_getElem here_
     refine ⟨_,(FrameTake.rows r).at_ i _ get,?_⟩

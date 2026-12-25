@@ -170,9 +170,11 @@ theorem store_exact {BE E : Bool} {f : Fields (σ := σ) BE E} (plain : Plain f)
 theorem stores (linked : Linked σ) {E : Bool} {f : Fields (σ := σ) false E} (plain : Plain f) {first last one : Nat} {symbol : Std.U64}
     {addend : Std.I64} (table : ∀ i : Std.Usize, first ≤ i.val → i.val < last → ∃ r, f.relas.at i = ok r ∧
       if i.val = one then Names f r symbol addend else r.rtype = ok 0#u32)
-    (long_ : 12 ≤ f.len.val) (room : f.len.val+4 < 2^64) (high : f.frag_addr.val+8 < 2^64) :
+    (long_ : 12 ≤ f.len.val) (room : f.len.val+4 < 2^64) (high : f.frag_addr.val+8 < 2^64)
+    {Bad : Halt → Prop} (refused : first ≤ one → one < last → ∀ place : Std.U64, place.val = f.frag_addr.val+8 →
+      _root_.bald_output_eh_reloc.EhReloc.store .Pc32 8#usize symbol addend place false = ok none → ∀ e, Bad (.Failed e)) :
     FrameFieldStore.Code (rows (Stores.Insts.Bald_eh_frame_runsStoresRelocateHalt (σ := σ) false E)) (Cached f) first last one
-      (core.convert.num.FromU64U32.from f.frag.in_off) f.len symbol f.frag_addr addend (fun e => ∃ x, e = .Failed x) := by
+      (core.convert.num.FromU64U32.from f.frag.in_off) f.len symbol f.frag_addr addend Bad := by
   intro i w out low from_ cached
   obtain ⟨r,at_,is⟩ := table i from_ low
   by_cases here : i.val = one
@@ -191,10 +193,14 @@ theorem stores (linked : Linked σ) {E : Bool} {f : Fields (σ := σ) false E} (
     obtain ⟨o,stored,_⟩ := FrameFieldStore.store_exact .Pc32 .signed true rfl 8#usize symbol addend
       (core.num.U64.wrapping_add f.frag_addr (UScalar.cast .U64 8#usize))
     rw [linked.store,stored] at run
+    have eight : (UScalar.cast .U64 8#usize : Std.U64).val = 8 := by simp
+    have isPlace : (core.num.U64.wrapping_add f.frag_addr (UScalar.cast .U64 8#usize)).val = f.frag_addr.val+8 := by
+      rw [core.num.U64.wrapping_add_val_eq,eight]
+      exact Nat.mod_eq_of_lt (by scalar_tac)
     cases o with
     | none =>
       obtain ⟨e,far⟩ := linked.far f.context.layout.arch f.obj r
-      refine ⟨.Err (.Failed e),w',?_,fun x h => ⟨e,by cases h; rfl⟩,fun s h => by cases h⟩
+      refine ⟨.Err (.Failed e),w',?_,fun x h => by cases h; exact refused (here ▸ from_) (here ▸ low) _ isPlace stored e,fun s h => by cases h⟩
       simp only [bind_ok,bind_tc_ok,Option.map_none,far] at run
       simp only [rows,run,bind_ok,outcome,uncurry_apply_pair]
     | some s' =>
@@ -204,10 +210,7 @@ theorem stores (linked : Linked σ) {E : Bool} {f : Fields (σ := σ) false E} (
       · cases h
         refine ⟨cached',?_⟩
         rw [ite_eq_left here,put_got]
-        refine ⟨r.r_offset,_,8#usize,s',by rw [is.at_,same],found,?_,stored,rfl⟩
-        have eight : (UScalar.cast .U64 8#usize : Std.U64).val = 8 := by simp
-        rw [core.num.U64.wrapping_add_val_eq,eight]
-        exact Nat.mod_eq_of_lt (by scalar_tac)
+        refine ⟨r.r_offset,_,8#usize,s',by rw [is.at_,same],found,isPlace,stored,rfl⟩
 
 #print axioms stores
 end FrameRender
