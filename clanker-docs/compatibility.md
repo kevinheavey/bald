@@ -528,7 +528,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   refuses the records. PowerPC and SPARC get neither, as their loaders want
   more than these words.
 - LLD's `--unique` keeps `.preinit_array`, `.init_array`, `.fini_array` and
-  `.ARM.exidx` whole. LLD 23 splits the arrays, and its programs crash.
+  `.ARM.exidx` whole. LLD 23 splits the arrays, and its programs crash. Bald
+  does too where one that a script describes may have no room for the rest,
+  or holds thread-local data.
 - IBT outputs get landing pads in the PLT with mold's layout.
 - `-z retpolineplt` (x86-64, i386) writes lld's retpoline PLT and retpoline
   IFUNC stubs; it outranks the IBT PLT, and `-z force-ibt`, `-z ibt` and
