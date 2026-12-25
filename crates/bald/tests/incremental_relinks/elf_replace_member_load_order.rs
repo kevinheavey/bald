@@ -1332,3 +1332,29 @@ fn a_name_that_defsym_defines_keeps_no_member() {
         ],
     );
 }
+
+/// A position-independent GNU link holds a hidden function's name as a local. With `--defsym` for that name, the name is
+/// the other function's all the same, whichever object an edit changes.
+#[test]
+fn a_hidden_function_that_defsym_replaces_stays_replaced() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let hidden = "__attribute__((weak, visibility(\"hidden\"))) int twin(int a) { return a + 100; }\n";
+    relinks_as_fresh(
+        "-fuse-ld=bfd",
+        (
+            &[
+                ("own.c", "int own(int a) { return 0; }\n"),
+                ("has.c", &format!("{hidden}int z(int a) {{ return a; }}\n")),
+                ("member.c", "int x(int a) { return a; }\n"),
+            ],
+            &[("libreg.a", &["member.o"])],
+            "",
+        ),
+        &["own.o", "main.o", "has.o", "libreg.a", "-Wl,--defsym=twin=own"],
+        &[
+            ("z(1) + twin(0) + x(0)", Some("1\n")),
+            ("z(2) + twin(0) + x(0)", Some("2\n")),
+            ("z(3) + twin(0) + twin(1) + x(0)", Some("3\n")),
+        ],
+    );
+}

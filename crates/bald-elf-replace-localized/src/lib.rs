@@ -9,8 +9,10 @@
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, span, string};
 use bald_elf_replace_filter::Wanted;
 use bald_elf_replace_image::{Image, Localized};
+use bald_elf_replace_object::Object;
 use bald_elf_replace_old::stable;
 use bald_elf_replace_state::State;
+use bald_elf_types::STB_LOCAL;
 use bald_input_cache_format::Loaded;
 use bald_input_name::NameHashKeys;
 use bald_input_types::SymbolId;
@@ -78,4 +80,31 @@ pub fn resolver<'a>(
         found.extend(recorded);
         found
     }))
+}
+
+/// Refuse if a changed object names what `--defsym` defines and the image holds as a local: the link's records tell
+/// only of an object's own definition of the name, which `--defsym` replaced.
+pub fn assigned<'o, 'a: 'o>(
+    par: &bald_par::Par,
+    image: &Image<'_>,
+    changed: impl Iterator<Item = &'o Object<'a>>,
+    assigned: &[Vec<u8>],
+) -> Result<(), String> {
+    if assigned.is_empty() {
+        return Ok(());
+    }
+    let assigned: FxHashSet<&[u8]> = assigned.iter().map(Vec::as_slice).collect();
+    let named = changed.flat_map(|object| {
+        let globals = object.symbols.iter().enumerate().filter(|(_, s)| s.binding() != STB_LOCAL);
+        globals.map(|(i, _)| object.symbol_name(i)).filter(|name| assigned.contains(name))
+    });
+    let named: FxHashSet<&[u8]> = named.collect();
+    let held = image.globals(par, &named);
+    let global = |name: &[u8]| held.get(name).copied().flatten().is_some_and(|symbol| symbol.binding() != STB_LOCAL);
+    match named.into_iter().find(|name| !global(name)) {
+        Some(name) => {
+            Err(format!("--defsym defines {}, which the image holds as a local", String::from_utf8_lossy(name)))
+        }
+        None => Ok(()),
+    }
 }

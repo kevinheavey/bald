@@ -750,6 +750,10 @@ fn place(
         if attempt.lld {
             bald_elf_replace_ctf::unchanged(&parsed.elf, loaded, changed)?;
         }
+        if attempt.localizes {
+            let objects = changed.iter().map(|c| &c.object);
+            bald_elf_replace_localized::assigned(par, &parsed, objects, &attempt.assigned)?;
+        }
         let replan = bald_elf_replace_replan::Slot::default();
         let names = 'plan: loop {
             let mut imports = imports.clone();
