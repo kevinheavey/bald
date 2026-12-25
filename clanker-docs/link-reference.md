@@ -1567,6 +1567,12 @@ does not supply these symbols.
 | `__bss_start` | Start of the first writable zero-fill tail, or the initialized end if none exists |
 | `end`, `_end` | Highest end of a nonempty load in memory |
 
+With `--flavor` the reference leaves out the names that the linker of that mode doesn't define
+([Lacking](../verification/LinkReferenceLacking.lean)): `__dso_handle` in GNU mode, and `__etext`, `__tdata_start` and
+`__GNU_EH_FRAME_HDR` in LLD mode. A weak use of one is zero, and a strong one is an error. LLD also makes `__bss_start` zero if
+`--gc-sections` leaves no `.bss`, so the reference refuses that name in LLD mode with `--gc-sections`.
+[A test](../verification/link_reference_modes.py) uses each name weakly and strongly in both modes. The claim about Bald is in GNU mode.
+
 Ends are exclusive. They include any padding inside a load. A trial
 link establishes the layout. The final pass publishes absolute symbols
 and checks that boundary values and the selected input slots are stable.
@@ -1585,8 +1591,8 @@ check that such a mismatch fails the audit.
 
 GCC and Clang can register a static object's destructor with
 `__cxa_atexit` using the address of `__dso_handle`. A regular object
-or an extracted archive member can supply the handle. Otherwise the
-reference and LLD supply a hidden symbol at the ELF header. This
+or an extracted archive member can supply the handle. Otherwise LLD, and the
+reference without `--flavor=ld.bfd`, supply a hidden symbol at the ELF header. This
 provides an image identity without allocating storage. GNU ld requires
 the startup object for a strong reference.
 
