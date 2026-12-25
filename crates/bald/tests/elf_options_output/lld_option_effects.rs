@@ -227,8 +227,17 @@ fn lld_unique_splits_startup_arrays_that_cannot_be_whole() {
         (".next : { QUAD(3) }", 1),
         (". = ALIGN(16); .next : { QUAD(3) }", 1),
         (". = DATA_SEGMENT_ALIGN(0x1000, 0x1000); .next : { QUAD(3) }", 1),
+        // Symbols and other sections can hold an address that stays or one that moves with the array.
+        ("base = 0x20008; . = base; .next : { QUAD(3) }", 2),
+        (".next end : { QUAD(3) }", 2),
+        (".next ADDR(.text) + 0x10008 : { QUAD(3) }", 2),
+        (". = ADDR(.init_array) + 8; .next : { QUAD(3) }", 2),
+        (". = SIZEOF(.text) + 0x20007; .next : { QUAD(3) }", 2),
+        ("behind = .; base = behind; .next base : { QUAD(3) }", 1),
+        (".next ADDR(.init_array) + SIZEOF(.init_array) : { QUAD(3) }", 1),
+        (".next : { QUAD(3) } .last ADDR(.next) + 8 : { QUAD(4) }", 1),
     ] {
-        let script = format!("SECTIONS {{ {text} .init_array 0x20000 : {{ *(.first) }} {next} }}");
+        let script = format!("SECTIONS {{ {text} .init_array 0x20000 : {{ *(.first) end = .; }} {next} }}");
         std::fs::write(dir.join("s.ld"), script).unwrap();
         linked(&dir, &["--unique", "-T", "s.ld", "a.o", "-o", "t"]);
         let names = section_names(&dir.join("t"));
