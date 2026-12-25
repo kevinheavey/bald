@@ -3,7 +3,7 @@ import CommandInputs
 import CommandLookup
 import LibraryReference
 import ScriptPlaces
-import ScriptWalk
+import ScriptReader
 import BaldStageNames
 
 /-! The files that one input of a command stands for: a file, or the files that a library script and the scripts among
@@ -67,8 +67,16 @@ structure Search (files : Files) (dirs : List String) : Type 1 where
 
 variable {files : Files} {dirs : List String}
 
-/-- A path has at most 4096 bytes on Linux, and the file is not larger than the memory. -/
-def Fits (files : Files) : Prop := ∀ p b, files.read p = some b → p.utf8ByteSize ≤ 4096 ∧ b.size ≤ Usize.max
+/-- The bytes of the largest library script that the theorems are about. Those of glibc have less than 300. -/
+def scriptBytes : Nat := 2^20
+
+/-- A path has at most 4096 bytes on Linux, and the file is not larger than the memory. No library script is larger than `scriptBytes`. -/
+structure Fits (files : Files) : Prop where
+  disk : ∀ p b, files.read p = some b → p.utf8ByteSize ≤ 4096 ∧ b.size ≤ Usize.max
+  scripts : ScriptWalk.Short files scriptBytes
+
+/-- More parts than all library scripts of a command can have, of which the reference reads at most 1000. -/
+def scriptParts : Nat := 1001 * (scriptBytes+1)
 
 /-- What Bald gives `bald_input_selection::find_from_here` for the name of an INCLUDE: its search directories, and a
 lookup that finds each file that is there. -/
@@ -185,31 +193,44 @@ theorem Includes.reaches (S : Includes files dirs) {n q : String}
   rw [S.takes here about,included_first h]
   rfl
 
-/-- What Bald's reader of library scripts gives `bald_library_script::gather`. `state` gives the directories that scripts added
-behind `start`, and the parts so far. -/
+/-- What the caller of Bald's reader of library scripts, `bald_library_script::parts::Reader`, does for it. `dirs` gives the directories that
+scripts added behind `start`. There is room for `scriptParts` directories and files. -/
 structure Scripts (files : Files) (base : String) (closed : Bool) (start : List String) : Type 1 where
-  {G N : Type}
-  reader : bald_library_script.Gather G N
-  state : G → List String × List ScriptLists.Shown
-  /-- It starts a script without parts. -/
-  fresh : ∀ more, ∃ g, state g = (more,[])
-  /-- It keeps a part, and the directory of a SEARCH_DIR. -/
-  takes : ∀ g src text item, ScriptWalk.spelled (view text item) → (∀ w, item ≠ .Include w) →
-    ∃ g', reader.take g src text item = ok (some (),g') ∧ state g' = ScriptWalk.after base closed (view text item) (state g)
+  {F : Type}
+  inst : bald_library_script.parts.Files F
+  dirs : F → List String
+  room : F → Nat
+  fresh : ∀ more : List String, more.length ≤ scriptParts → ∃ f, dirs f = more ∧ scriptParts ≤ room f
+  /-- It searches the directory of a SEARCH_DIR after the others. -/
+  adds : ∀ f (s : Str) p, alloc.string.String.Insts.CoreConvertFromShared0Str.from s = ok p → 0 < room f →
+    ∃ f', inst.add f s = ok f' ∧ dirs f' = dirs f ++ (if closed then [] else [rooted base p]) ∧ room f ≤ room f' + 1
   /-- For an INCLUDE it reads the file that `find_from_here` finds in the directories so far. -/
-  opens : ∀ g text w n, LibraryScript.spell (ScriptWords.bytes text w) = some n →
-    ∃ (S : Includes files (start ++ (state g).1)) (a : S.H) (f : S.G), S.here a = n ∧ S.about f = n ∧
-      ∀ q b, bald_input_selection.find_from_here S.into S.ask a S.places f = ok (some (S.found q)) → files.read q = some b → b.size ≤ Usize.max →
-        ∃ g' v s, reader.include g text w = ok (some (v,s),g') ∧ ScriptWords.raw v.val = b.data.toList ∧ state g' = state g
+  opens : ∀ f (s : Str) n, alloc.string.String.Insts.CoreConvertFromShared0Str.from s = ok n → 0 < room f →
+    ∃ (S : Includes files (start ++ dirs f)) (a : S.H) (g : S.G), S.here a = n ∧ S.about g = n ∧
+      ∀ q b, bald_input_selection.find_from_here S.into S.ask a S.places g = ok (some (S.found q)) → files.read q = some b → b.size ≤ Usize.max →
+        ∃ f' v, inst.open f s = ok (some v,f') ∧ ScriptWords.raw v.val = b.data.toList ∧ dirs f' = dirs f ∧ room f ≤ room f' + 1
+
+/-- Bald's reader for them. -/
+def Scripts.reader {base : String} {closed : Bool} {start : List String} (R : Scripts files base closed start) :
+    bald_library_script.Gather (bald_library_script.parts.Reader R.F) Std.Usize :=
+  bald_library_script.parts.Reader.Insts.Bald_library_scriptGatherUsize R.inst
+
+def Scripts.state {base : String} {closed : Bool} {start : List String} (R : Scripts files base closed start) :
+    bald_library_script.parts.Reader R.F → List String × ScriptReader.Made := ScriptReader.state R.dirs
+
+/-- How many more parts it takes. -/
+def Scripts.left {base : String} {closed : Bool} {start : List String} (R : Scripts files base closed start)
+    (r : bald_library_script.parts.Reader R.F) : Nat := min (R.room r.files) (ScriptReader.space r.parts r.included)
 
 theorem Scripts.keeps {base : String} {closed : Bool} {start : List String} (R : Scripts files base closed start) :
-    ScriptWalk.Keeps files base closed start R.reader R.state where
-  fresh := R.fresh
-  takes := R.takes
-  includes := by
-    intro g text w n q b called found read size
-    obtain ⟨S,a,f,here,about,reads⟩ := R.opens g text w n called
-    exact reads q b (S.reaches found here about) read size
+    ScriptWalk.Keeps files base closed start R.reader R.state ([],0) ScriptReader.join R.left scriptParts :=
+  ScriptReader.keeps {
+    fresh := R.fresh
+    adds := R.adds
+    opens := by
+      intro f s n q b called enough found read size
+      obtain ⟨S,a,g,here,about,reads⟩ := R.opens f s n called enough
+      exact reads q b (S.reaches found here about) read size } (by rw [U32.max_eq]; decide)
 
 /-- A search over a list. -/
 private def listed (files : Files) (dirs : List String) : Includes files dirs where
@@ -241,31 +262,37 @@ private def listed (files : Files) (dirs : List String) : Includes files dirs wh
   answers := fun g place => ⟨g,rfl,rfl⟩
 
 open Classical in
-/-- A reader can do all of this. -/
+/-- A caller can do all of this. -/
 theorem scripts_possible (files : Files) (base : String) (closed : Bool) (start : List String) : Nonempty (Scripts files base closed start) := by
   let first (more : List String) (n : String) := (n :: (start ++ more).map (· ++ "/" ++ n)).find? fun p => (files.read p).isSome
-  let wants (g : List String × List Shown) (text : Slice Std.U8) (w : bald_library_script.Word) (v : alloc.vec.Vec Std.U8) : Prop :=
-    ∃ n q b, LibraryScript.spell (ScriptWords.bytes text w) = some n ∧ first g.1 n = some q ∧ files.read q = some b ∧
+  let wants (g : List String) (s : Str) (v : alloc.vec.Vec Std.U8) : Prop :=
+    ∃ n q b, alloc.string.String.Insts.CoreConvertFromShared0Str.from s = ok n ∧ first g n = some q ∧ files.read q = some b ∧
       ScriptWords.raw v.val = b.data.toList
+  let named (s : Str) : String := if h : ∃ p, alloc.string.String.Insts.CoreConvertFromShared0Str.from s = ok p then h.choose else ""
+  have named_ {s : Str} {p : String} (h : alloc.string.String.Insts.CoreConvertFromShared0Str.from s = ok p) : named s = p := by
+    have there : ∃ p, alloc.string.String.Insts.CoreConvertFromShared0Str.from s = ok p := ⟨p,h⟩
+    simp only [named,dite_eq_left there]
+    have := there.choose_spec.symm.trans h
+    simpa using this
   refine ⟨{
-    G := List String × List Shown
-    N := Unit
-    reader := {
-      take := fun g _ text item => ok (some (),ScriptWalk.after base closed (view text item) g)
-      «include» := fun g text w => ok (if h : ∃ v, wants g text w v then some (h.choose,()) else none,g)}
-    state := id
-    fresh := fun more => ⟨(more,[]),rfl⟩
-    takes := fun g _ text item _ _ => ⟨_,rfl,rfl⟩
+    F := List String
+    inst := {
+      add := fun g s => ok (g ++ if closed then [] else [rooted base (named s)])
+      «open» := fun g s => ok (if h : ∃ v, wants g s v then some h.choose else none,g)}
+    dirs := id
+    room := fun _ => scriptParts
+    fresh := fun more _ => ⟨more,rfl,Nat.le_refl _⟩
+    adds := fun g s p called _ => ⟨_,rfl,by rw [named_ called]; rfl,by omega⟩
     opens := ?_}⟩
-  intro g text w n called
-  refine ⟨listed files (start ++ g.1),n,n,rfl,rfl,fun q b found read size => ?_⟩
-  rw [(listed files (start ++ g.1)).takes (n := n) rfl rfl] at found
-  have found : first g.1 n = some q := by
+  intro g s n called _
+  refine ⟨listed files (start ++ g),n,n,rfl,rfl,fun q b found read size => ?_⟩
+  rw [(listed files (start ++ g)).takes (n := n) rfl rfl] at found
+  have found : first g n = some q := by
     have same := found
     rw [ok.injEq] at same
-    change (first g.1 n).map id = some q at same
+    change (first g n).map id = some q at same
     rwa [Option.map_id_apply] at same
-  have h : ∃ v, wants g text w v := by
+  have h : ∃ v, wants g s v := by
     let bs : List Std.U8 := b.data.toList.map fun x => ⟨x.toBitVec⟩
     have len : bs.length = b.size := by simp only [bs,List.length_map,Array.length_toList]; rfl
     refine ⟨alloc.vec.Vec.from bs (by scalar_tac),n,q,b,called,found,read,?_⟩
@@ -274,13 +301,13 @@ theorem scripts_possible (files : Files) (base : String) (closed : Bool) (start 
     rw [List.map_map]
     exact (List.map_congr_left fun x _ => UInt8.ofNat_toNat).trans (List.map_id _)
   obtain ⟨m,p,c,called',found',read',same⟩ := h.choose_spec
-  rw [called] at called'
-  cases called'
+  have called' : n = m := by have := called.symm.trans called'; simpa using this
+  subst called'
   rw [found] at found'
   cases found'
   rw [read] at read'
   cases read'
-  exact ⟨g,h.choose,(),by change ok (dite _ _ _,g) = _; rw [dite_eq_left h],same,rfl⟩
+  exact ⟨g,h.choose,by change ok (dite _ _ _,g) = _; rw [dite_eq_left h],same,rfl,by omega⟩
 
 /-- Bald's search in a whole command. Scripts can add directories (`more`) behind those of the command (`start`). -/
 structure Searches (files : Files) : Type 1 where
@@ -392,7 +419,7 @@ theorem library_named {n : String} {static : Bool} {p : String}
 theorem library_small (fits : Fits files) {n : String} {static : Bool} {p : String}
     (h : (library (suits .x86) dirs n static : Snapshot String).run files = .ok p) : 6 + n.utf8ByteSize ≤ Usize.max := by
   obtain ⟨b,read,size⟩ := library_named h
-  have := (fits p b read).1
+  have := (fits.disk p b read).1
   scalar_tac
 
 /-! ## The relative names of a script -/
@@ -545,9 +572,10 @@ def Member (S : Searches files) (more : List String) (static : Bool) (p : String
 /-- The file is a script with this text. -/
 def Script (files : Files) (p text : String) : Prop := (libraryScript p : Snapshot _).run files = .ok (some text)
 
-/-- `bald_library_script::gather` leads Bald's reader from the directories `more` of scripts to these directories and parts. -/
-def Searches.Walks (S : Searches files) (more : List String) (text : Slice Std.U8) (mid : List String) (out : List ScriptLists.Shown) : Prop :=
-  ∀ g, S.scripts.state g = (more,[]) → ∃ g', bald_library_script.gather S.scripts.reader g text = ok (some (),g') ∧ S.scripts.state g' = (mid,out)
+/-- `bald_library_script::gather` leads Bald's reader from the directories `more` of scripts to these directories and files. -/
+def Searches.Walks (S : Searches files) (more : List String) (text : Slice Std.U8) (mid : List String) (out : ScriptReader.Made) : Prop :=
+  more.length ≤ scriptParts ∧ ∀ g, S.scripts.state g = (more,[],0) → scriptParts ≤ S.scripts.left g →
+    ∃ g', bald_library_script.gather S.scripts.reader g text = ok (some (),g') ∧ S.scripts.state g' = (mid,out)
 
 /-- The text of the script `p`. -/
 structure Reader (files : Files) (p : String) (text : Slice Std.U8) : Prop where
@@ -562,8 +590,8 @@ def At (S : Searches files) (static : Bool) : Nat → List String → String →
   | k+1,more,p,g,after => (∃ b, files.read p = some b ∧ (∀ t, ¬ Script files p t) ∧ g = .file ⟨p,b⟩ ∧ after = more) ∨
       ∃ text mid out gs, Reader files p text ∧ S.Walks more text mid out ∧
         Chain (fun more (m : Option LibraryScript.Name × Nat) g after => ∃ n q, m.1 = some n ∧ Member S more static p n q ∧ At S static k more q g after)
-          mid (marks 0 out) gs after ∧
-        g = .script p ((marks 0 out).map (·.2)) gs
+          mid out.1 gs after ∧
+        g = .script p (out.1.map (·.2)) gs
 
 /-- Bald opens these files for an input. It reads the names in a script with `bald_library_script::gather`. -/
 def Opened (S : Searches files) (more : List String) (i : bald_args_common.Input) (g : Got) (after : List String) : Prop :=
@@ -731,9 +759,9 @@ theorem At.unique {S : Searches files} {static : Bool} {j k : Nat} {more a b : L
   · obtain ⟨_,s⟩ := r'.script; exact (binary _ s).elim
   · obtain ⟨_,s⟩ := r.script; exact (binary' _ s).elim
   · obtain rfl := r.bytes.unique r'.bytes
-    obtain ⟨g,has⟩ := S.scripts.keeps.fresh more
-    obtain ⟨g₁,run,has₁⟩ := walks g has
-    obtain ⟨g₂,run',has₂⟩ := walks' g has
+    obtain ⟨g,has,enough⟩ := S.scripts.keeps.fresh more walks.1
+    obtain ⟨g₁,run,has₁⟩ := walks.2 g has enough
+    obtain ⟨g₂,run',has₂⟩ := walks'.2 g has enough
     have e := run.symm.trans run'
     simp only [ok.injEq,Prod.mk.injEq,true_and] at e
     subst e
@@ -825,9 +853,12 @@ theorem entered_file {whole : Bool} {f : Found} {flags : Flags} (read : files.re
 structure Usually (S : Searches files) (more : List String) (s : ScriptSource.State) : Prop where
   stands : Stands S.base S.closed (S.start ++ more) s
   wanted : s.wanted = .x86
+  /-- The scripts that were read can only name so many directories. -/
+  few : more.length ≤ s.scripts.size * (scriptBytes+1)
 
 theorem Usually.same {S : Searches files} {more : List String} {s t : ScriptSource.State} (h : Usually S more s) (same : Same s t) : Usually S more t :=
-  ⟨⟨same.1.trans h.stands.dirs,same.2.1.trans h.stands.root,same.2.2.2.2.2.trans h.stands.shut⟩,same.2.2.2.2.1.trans h.wanted⟩
+  ⟨⟨same.1.trans h.stands.dirs,same.2.1.trans h.stands.root,same.2.2.2.2.2.1.trans h.stands.shut⟩,same.2.2.2.2.1.trans h.wanted,
+    h.few.trans (Nat.mul_le_mul_right _ same.2.2.2.2.2.2)⟩
 
 /-- A file that is no script. -/
 theorem resolve_file {k : Nat} {s t : ScriptSource.State} {flags : Flags} {p : String} {xs : List Argument}
@@ -1125,21 +1156,33 @@ theorem right (fits : Fits files) (S : Searches files) (k : Nat) : Right S k := 
   · obtain ⟨src,script⟩ := script
     obtain ⟨b,read⟩ := script_reads script
     have same_text := script_text read script
-    obtain ⟨short,small⟩ := fits p b read
-    obtain ⟨ts,cs,m,out,words_,commands_,gathered,knowns,opened⟩ := ScriptResolve.resolved h u.wanted script
-    have kept_ : Kept s m := Kept.trans (t := {s with scripts := s.scripts.push p}) ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩ (ScriptResolve.gather_kept cs gathered)
+    obtain ⟨short,small⟩ := fits.disk p b read
+    obtain ⟨seats,ts,cs,m,out,words_,commands_,gathered,knowns,opened⟩ := ScriptResolve.resolved h u.wanted script
+    have kept_ : Kept s m := Kept.trans (t := {s with scripts := s.scripts.push p}) ⟨rfl,rfl,rfl,rfl,rfl,rfl,by simp⟩ (ScriptResolve.gather_kept cs gathered)
     obtain ⟨mid,n,stands,size_,few,gathers⟩ := ScriptGather.gathers (start := S.start) (more := more) cs (s := {s with scripts := s.scripts.push p})
       ⟨u.stands.dirs,u.stands.root,u.stands.shut⟩ gathered
     have known_ := gathers.all_known knowns
-    obtain ⟨text,items,bytes,run,views⟩ := ScriptGather.source_run (by rw [← same_text] at small; exact small) words_ commands_ known_
-    have walks : S.Walks more text mid (out.flatMap ScriptLists.saying) := fun g has =>
-      ScriptWalk.gather_run S.scripts.keeps (fun p b h => (fits p b h).2) gathers
-        (by unfold scriptFiles at few; omega) knowns run views has
+    obtain ⟨text,items,bytes,run,count_,views⟩ := ScriptGather.source_run (by rw [← same_text] at small; exact small) words_ commands_ known_
+    have brief := fits.scripts p src (by rw [read,same_text]) (by rw [words_]; rfl)
+    have sizes := fun p b h => (fits.disk p b h).2
+    simp only [Array.size_push] at size_
+    unfold scriptFiles at few seats
+    have room : (s.scripts.size + 1) * (scriptBytes+1) ≤ 1000 * (scriptBytes+1) := Nat.mul_le_mul_right _ (by omega)
+    have before : more.length ≤ scriptParts := by have := u.few; unfold scriptParts; rw [Nat.add_mul] at room; omega
+    have dirs_ : mid.length ≤ m.scripts.size * (scriptBytes+1) := by
+      have := ScriptWalk.few_dirs sizes fits.scripts gathers knowns
+      have same := congrArg List.length views
+      simp only [List.length_map] at same
+      have := u.few
+      rw [size_,Nat.add_mul,Nat.add_mul]
+      omega
+    have walks : S.Walks more text mid (ScriptWalk.all ScriptReader.join (out.flatMap ScriptLists.saying) ([],0)) :=
+      ⟨before,fun g has enough => ScriptWalk.gather_run S.scripts.keeps sizes fits.scripts gathers (by omega) knowns run (count_.trans brief) views has enough⟩
     have reader : Reader files p text :=
       ⟨(ScriptGather.text_bytes (n := p) (by scalar_tac)).imp fun _ h => h,⟨src,script⟩,⟨b,read,by rw [bytes,same_text]⟩⟩
     obtain ⟨same,gs,after,u',has,entered⟩ := opened_entered fits S deep (lists out) (gathers_some gathers (lists_some commands_)) 0
-      (⟨stands,kept_.2.2.2.2.1.trans u.wanted⟩ : Usually S mid m) opened
-    have numbers := ScriptGather.marks_same 0 out
+      (⟨stands,kept_.2.2.2.2.1.trans u.wanted,dirs_⟩ : Usually S mid m) opened
+    have numbers := (ScriptReader.all_marks (out.flatMap ScriptLists.saying) [] 0).trans ((List.nil_append _).trans (ScriptGather.marks_same 0 out))
     refine ⟨kept_.trans same,_,after,u',.inr ⟨text,mid,_,gs,reader,walks,?_,rfl⟩,?_⟩
     · rw [numbers]
       exact has.map _ fun more n g after ⟨q,member,o⟩ => ⟨n.1,q,rfl,member,o⟩
