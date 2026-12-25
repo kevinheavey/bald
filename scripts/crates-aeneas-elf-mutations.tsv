@@ -736,6 +736,7 @@ SeenCommon	resolve-shard-state	src/lib.rs	self.has_common |= shard.saw_common;	s
 OpenGlobals	resolve-shard-state	src/lib.rs	if global.rank == RANK_UNDEF {	if global.rank != RANK_UNDEF {	some [7, 9]	some [8]	ShardLists	undefined_exact
 StrongOnly	undefined-collect	src/candidates.rs	let strong = global.strong_ref().is_some();	let strong = global.strong_ref().is_none();	some [1]	some [2]	UndefinedCandidates	needed
 FoundUses	undefined-collect	src/lib.rs	if dead || in_dead_record(&records, relocation.r_offset) {	if !dead || in_dead_record(&records, relocation.r_offset) {	some [(1, 0, 24)]	some []	FoundReferences	uses_found
+JoinedUses	undefined-collect	src/lib.rs	locations.entry(global).or_default().push((file, section, offset), limit);	locations.entry(global).or_default().push((section, section, offset), limit);	some (some 1, 2, [1, 1])	some (some 1, 2, [2, 3])	JoinedReferences	joined
 SettledNames	resolve-assign	src/order.rs	if !wanted {	if wanted {	some [true, true, true, false]	some [false]	OrderedNames	settled
 ApplyDeferred	output-apply-x86-64-section	input-types:src/lib.rs	if flags & symbol_flags::DEFERRED != 0 { None }	if flags & symbol_flags::MERGE != 0 { None }	[some none, some (some 5)]	[some (some 5), some (some 5)]	ApplyDeferred	value_deferred
 VerdictLive	undefined-diagnose	src/verdict.rs	&& uses.live.is_none()	&& uses.live.is_some()	[some 1, some 3]	[some 3, some 1]	UndefinedVerdict	live_refused
