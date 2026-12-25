@@ -199,7 +199,7 @@ theorem Understood.left {s : Stages σ} {files args xs p} (u : Understood s file
     (won : ∃ file sec, file < p.files.length ∧ q.block.id = m.section file sec ∧ p.binding.dropped file sec = false)
     (own : ∀ r ∈ t.job.parts ++ t.tls, r.block.id = q.block.id → q = r) (out : q ∉ t.job.parts ++ t.tls) :
     q.size = 0 ∨ q.flags &&& 5 = 0 ∨ d.request.gc = true ∧ startup q.name q.flags = false := by
-  obtain ⟨_,opt,i,ps,start,offers,decoded,input,_,_,parts⟩ := chosen.world (own := p.binding.Own) (script u.asks)
+  obtain ⟨_,opt,i,ps,start,offers,decoded,input,_,_,parts⟩ := chosen.world (own := p.binding.Own) (script u.asks) u.owns
   obtain ⟨_,bound⟩ := u.bound opt i ps offers decoded
   rw [input] at shows_
   obtain ⟨k,b,f,s,st,selected,at_,read,here,strings,number_,called,flags,size,_⟩ := shows_
