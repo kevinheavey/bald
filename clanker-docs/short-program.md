@@ -47,6 +47,7 @@ The files of a command are selected like this:
 - A member is loaded if it defines a name that a loaded file, the entry point or `-u` needs and that nothing defines yet. A weak reference needs nothing.
   A member is also loaded for the ordinary definition of a variable that only has COMMON storage so far.
 - `--defsym` defines a name before all files. In front of the first file, the name that it stands for counts as needed, too. With `--wrap f`, files that only refer to `f` mean `__wrap_f`, and `__real_f` means `f`.
+  If `f` is an indirect function, `--defsym g=f` makes `g` one too, and both names have the same address.
 
 ### Names of the linker
 
@@ -75,7 +76,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 996 lines of code and 298 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 1,004 lines of code and 301 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## Checking one program
@@ -256,3 +257,7 @@ so far. Its manual, Bald, the Lean linker and this description all go on until n
 LLD 18 differs from GNU ld and Bald in two ways that the description refuses. It leaves `.ctors` where they are, so nothing runs them. And in
 the data of a program it stores `x@dtpoff` as a distance from the thread pointer, where the other linkers count from the start of the block. Compilers only
 use that in debug information.
+
+Both linkers make wrong static programs from `--defsym g=f` with an indirect function `f`, and the description refuses them. LLD 23 runs the start of the section that has the resolver of `f` as
+the resolver of `g`, so the program crashes unless the resolver is there. At a fixed address, GNU ld 2.42 gives the two names different addresses, so `g == f` is false. Its static PIEs and Bald's programs are right
+(part `old` of the test).
