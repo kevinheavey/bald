@@ -374,7 +374,7 @@ structure Agrees (c : Case) (base file : Nat) (d : SystemLink.Contribution) (r :
   /-- The size that the detailed description finds, which the field can hold. -/
   extent : r.code ∈ [32,33] → (size : Int) = extentOf c (c.link.key file r.symbol) ∧ 0 ≤ (size : Int)+r.addend ∧ (size : Int)+r.addend < 256^width
   /-- Only fields with an address or a distance select an entry of a mergeable section by the addend. -/
-  slot : r.code ∉ [1,2,10,11,12,13,14,15,24] → ∀ n, spot x t kind n = (t,n)
+  slot : r.code ∉ [1,2,10,11,12,13,14,15,24,25] → ∀ n, spot x t kind n = (t,n)
   /-- Code refers to a string or constant by a name of its own, since its distances count from the end of the instruction. -/
   named : r.code ∈ [2,13,15,24] → d.code = true → ∀ n, spot x t kind n = (t,n)
 
@@ -516,7 +516,9 @@ private theorem field_slot (w : Nat) (fit : CoreLink.Patch.Fit) : c.field base f
           if r.code == 41 then give ok (r.offset-2,6) else
           let prefix_ := if r.code == 42 then old 3/8*8+old 3/4%2 else old 3/8%2*8+old 3/64%2*16+old 3/4%2
           give (ok && r.offset ≥ 3 && new 3 == prefix_) (r.offset-3,7)
-        else give (quiet && c.points target k 0) (r.offset,w) := by
+        else
+          let calls := r.offset ≥ 2 && r.addend == -4 && old 2 == 0xff && [0x15,0x25].contains (old 1)
+          give (quiet && (c.points target k 0 || calls && c.runs target k)) (r.offset,w) := by
   unfold less
   simp only [Int.sub_zero]
   rfl
@@ -931,12 +933,54 @@ theorem leadsTo_jump {raw n : Nat} (read : c.number (base+r.offset) width = some
   simp only [leadsTo,read,List.mem_append,at_]
   exact .inl (.inl (.inr (by simp)))
 
+/-- What `Case.runs` says about a word: a resolver fills it, or it has the address of code that jumps to the choice. -/
+theorem runs_word (h : Fixed c first last) (s : Agrees x l c base file d r width t kind size) {site : Nat} (ok : c.runs site (c.link.key file r.symbol) = true) :
+    kind = 10 ∧ ((image c).memory.word site = some (.chosen (l.address x t)) ∨
+      ∃ a, (image c).memory.word site = some (.number a) ∧ l.Jumps x (image c).memory a (.chosen (l.address x t))) := by
+  unfold Case.runs at ok
+  obtain ⟨indirect,ok⟩ := Bool.and_eq_true_iff.mp ok
+  have ten : c.plan.kind (c.link.key file r.symbol) = 10 := by
+    unfold Case.indirect at indirect
+    simpa using (Bool.and_eq_true_iff.mp indirect).1
+  have sort_ := s.sort_.symm.trans ten
+  obtain ⟨g,n,off,place,is,_⟩ := s.indirect sort_
+  refine ⟨sort_,?_⟩
+  have filled : c.bound site (c.link.key file r.symbol) = true → (image c).memory.word site = some (.chosen (l.address x t)) := by
+    intro bound
+    obtain ⟨f,home⟩ := h.bound_home bound place
+    rw [(is f home).1]
+    exact h.bound_word bound place home
+  unfold View.word at ok
+  cases hit : c.view.sites[site]? with
+  | some e =>
+    obtain ⟨mem,_⟩ := c.file.read.listed hit
+    have request : c.view.machine.request e.code = some .indirect := by
+      rw [h.reads.machine,(h.resolves.each e mem).1]
+      rfl
+    simp only [hit,request] at ok
+    exact .inl (filled ok)
+  | none =>
+    simp only [hit] at ok
+    have word : c.view.machine.word = 8 := by rw [h.reads.machine]; rfl
+    rw [word] at ok
+    cases near : c.view.offset c.bytes site 8 with
+    | none =>
+      simp only [near,Option.map_none] at ok
+      exact .inl (filled ok)
+    | some p =>
+      have value : c.view.machine.format.address c.bytes p = num c.bytes p 8 := by rw [h.reads.machine]; exact usual_address _ _
+      simp only [near,Option.map_some,value,Bool.and_eq_true] at ok
+      obtain ⟨f,home⟩ := h.calls_home ok.2 place
+      rw [(is f home).1]
+      exact .inr ⟨_,fixed_word h.reads h.loads near (h.still ok.1.2),h.jumps ok.2 place home ten s.foreign⟩
+
 theorem slot_right (h : Fixed c first last) (s : Agrees x l c base file d r width t kind size) {fit : CoreLink.Patch.Fit} {range : Range} {ch : Case.Change} {gap : Nat}
     (mine : formula r.code = some (.slot,width,range)) (which : r.code ∈ [9,28,41,42,43,46,49]) (sort : width = 4 ∨ width = 8)
     (whole : r.code ∈ [9,41,42,43] → width = 4 ∧ r.offset+4 ≤ d.size ∧ Still c.view base d.size)
     (known : SystemLink.X86.rule r.code = some (.whole (.slotRelative .address) width fit)) (ordinary : Case.threadCode r.code = false)
     (ok : c.field base file d r (.whole (.slotRelative .address) width fit) = some ch) :
-    ch = (r.offset,width) ∧ Right x l c base r t kind size gap ∨ Replaced x l c base d r t kind size gap ch := by
+    ch = (r.offset,width) ∧ (Right x l c base r t kind size gap ∨ Runs x (image c) l t kind (Elf.bytes d.data) r.code r.offset r.addend (base+r.offset)) ∨
+      Replaced x l c base d r t kind size gap ch := by
   have all := s.slot (by simp only [List.mem_cons,List.not_mem_nil,or_false] at which; rcases which with e | e | e | e | e | e | e <;> simp [e])
   have whole_ := ok
   rw [field_slot] at ok
@@ -1133,12 +1177,19 @@ theorem slot_right (h : Fixed c first last) (s : Agrees x l c base file d r widt
     obtain ⟨yes,rfl⟩ := give_some.mp ok
     simp only [Bool.and_eq_true] at yes
     have here := h.number read (h.still yes.1)
-    refine ⟨rfl,?_⟩
-    unfold Right Means
-    rw [all]
-    simp only [mine]
     have site := slotAt_relative known ordinary read whole_
-    exact ⟨_,names_there here sort _,s.slotted h (fun n hn => leadsTo_word read hn) all yes.2,s.quiet _ site⟩
+    refine ⟨rfl,?_⟩
+    rcases Bool.or_eq_true_iff.mp yes.2 with points | call
+    · left
+      unfold Right Means
+      rw [all]
+      simp only [mine]
+      exact ⟨_,names_there here sort _,s.slotted h (fun n hn => leadsTo_word read hn) all points,s.quiet _ site⟩
+    · right
+      simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq,List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_true] at call
+      obtain ⟨⟨⟨⟨two,add⟩,op⟩,next⟩,runs_⟩ := call
+      obtain ⟨ten,word⟩ := runs_word h s runs_
+      exact ⟨ten,two,op,next,add,width,range,mine,_,names_there here sort _,s.quiet _ site,word⟩
 
 theorem size_right (h : Fixed c first last) (s : Agrees x l c base file d r width t kind size) {fit : CoreLink.Patch.Fit} {ch : Case.Change} {gap : Nat}
     (code : r.code = 32 ∧ width = 4 ∨ r.code = 33 ∧ width = 8)
@@ -1167,15 +1218,15 @@ theorem field_right (h : Fixed c first last) {rule : SystemLink.Rule} (known : S
     (s : Agrees x l c base file d r rule.width t kind size) {ch : Case.Change} {gap : Nat}
     (whole : r.code ∈ [9,41,42,43] → r.offset+4 ≤ d.size ∧ Still c.view base d.size)
     (ordinary : Case.threadCode r.code = false) (ok : c.field base file d r rule = some ch) :
-    (∃ f range, formula r.code = some (f,rule.width,range) ∧ ch = (r.offset,rule.width) ∧ Right x l c base r t kind size gap) ∨
+    (∃ f range, formula r.code = some (f,rule.width,range) ∧ ch = (r.offset,rule.width) ∧ (Right x l c base r t kind size gap ∨ Runs x (image c) l t kind (Elf.bytes d.data) r.code r.offset r.addend (base+r.offset))) ∨
       Replaced x l c base d r t kind size gap ch := by
   have plain : ∀ {f : Formula} {range : Range}, formula r.code = some (f,rule.width,range) → ch = (r.offset,rule.width) ∧ Right x l c base r t kind size gap →
-      (∃ f range, formula r.code = some (f,rule.width,range) ∧ ch = (r.offset,rule.width) ∧ Right x l c base r t kind size gap) ∨
-        Replaced x l c base d r t kind size gap ch := fun e ⟨a,b⟩ => .inl ⟨_,_,e,a,b⟩
+      (∃ f range, formula r.code = some (f,rule.width,range) ∧ ch = (r.offset,rule.width) ∧ (Right x l c base r t kind size gap ∨ Runs x (image c) l t kind (Elf.bytes d.data) r.code r.offset r.addend (base+r.offset))) ∨
+        Replaced x l c base d r t kind size gap ch := fun e ⟨a,b⟩ => .inl ⟨_,_,e,a,.inl b⟩
   have slots : ∀ {f : Formula} {range : Range}, formula r.code = some (f,rule.width,range) →
-      (ch = (r.offset,rule.width) ∧ Right x l c base r t kind size gap ∨ Replaced x l c base d r t kind size gap ch) →
-      (∃ f range, formula r.code = some (f,rule.width,range) ∧ ch = (r.offset,rule.width) ∧ Right x l c base r t kind size gap) ∨
-        Replaced x l c base d r t kind size gap ch := fun e o => o.elim (plain e) .inr
+      (ch = (r.offset,rule.width) ∧ (Right x l c base r t kind size gap ∨ Runs x (image c) l t kind (Elf.bytes d.data) r.code r.offset r.addend (base+r.offset)) ∨ Replaced x l c base d r t kind size gap ch) →
+      (∃ f range, formula r.code = some (f,rule.width,range) ∧ ch = (r.offset,rule.width) ∧ (Right x l c base r t kind size gap ∨ Runs x (image c) l t kind (Elf.bytes d.data) r.code r.offset r.addend (base+r.offset))) ∨
+        Replaced x l c base d r t kind size gap ch := fun e o => o.elim (fun ⟨a,b⟩ => .inl ⟨_,_,e,a,b⟩) .inr
   unfold SystemLink.X86.rule at known
   split at known <;> cases known
   all_goals (rename_i code)

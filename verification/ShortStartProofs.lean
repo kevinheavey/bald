@@ -86,12 +86,13 @@ theorem prefix_ascii {p n : String} (h : (ascii p).isPrefixOf (ascii n) = true) 
   exact List.prefix_append _ _
 
 /-- What the short description wants to keep, the detailed one does too. -/
-theorem stays_implicit {o : Object} {s : Nat} {d : SystemLink.Contribution} (k : Contents o s d) (ok : o.sections[s]!.stays = true) :
+theorem stays_implicit {o : Object} {s : Nat} {d : SystemLink.Contribution} (name : o.sections[s]!.name = ascii d.name) (kind : d.kind = o.sections[s]!.kind)
+    (flags : d.flags = o.sections[s]!.flags) (ok : o.sections[s]!.stays = true) :
     SystemLink.Live.implicit d = true := by
   unfold Section.stays at ok
-  rw [k.name] at ok
+  rw [name] at ok
   unfold SystemLink.Live.implicit
-  rw [k.kind,k.flags]
+  rw [kind,flags]
   simp only [Bool.or_eq_true,List.any_eq_true,List.mem_map] at ok
   rcases ok with (((retained | note) | early) | ⟨n,mem,same⟩) | ⟨_,⟨n,mem,rfl⟩,same⟩
   · simp [retained]
@@ -125,22 +126,21 @@ theorem stays_implicit {o : Object} {s : Nat} {d : SystemLink.Contribution} (k :
       · simp [e]
       · rw [show ".dtors"++"." = ".dtors." by decide] at e; simp [e]
 
-/-- Nothing is missing. Without `--gc-sections` that is a condition, since the detailed description lets a linker leave out what nothing refers to. -/
-theorem present (needed : c.required = true) {collect : Bool}
+/-- What the program needs without a reference to it is there. -/
+theorem present (needed : c.required = true)
     (all : ∀ o < x.size, ∀ s < x[o]!.sections.size, (x.at_ (o,s)).loaded = true → (x.at_ (o,s)).size ≠ 0 → dropped x o s = false →
-      (x.at_ (o,s)).replaced = false → ∃ i < c.program.atoms.size, c.program.atoms[i]!.file = o ∧ c.program.atoms[i]!.data.index = s ∧
-        Contents x[o]! s c.program.atoms[i]!.data)
-    (kept : ∀ q, (∃ base, c.places.base[q]? = some base) ∨ (x.at_ q).merges = true ∧ (x.at_ q).loaded = true ∧ dropped x q.1 q.2 = false → q.1 < x.size → q ∈ l.kept)
-    (whole : collect = false → ∀ a ∈ c.program.atoms, a.data.size ≠ 0 → Case.whole a.data = true → c.places.base.contains (a.file,a.data.index) = true) :
+      (x.at_ (o,s)).replaced = false → (x.at_ (o,s)).stays = true → ∃ i < c.program.atoms.size, c.program.atoms[i]!.file = o ∧ c.program.atoms[i]!.data.index = s ∧
+        Titled x[o]! s c.program.atoms[i]!.data)
+    (kept : ∀ q, (∃ base, c.places.base[q]? = some base) ∨ (x.at_ q).merges = true ∧ (x.at_ q).loaded = true ∧ dropped x q.1 q.2 = false → q.1 < x.size → q ∈ l.kept) :
     ∀ o < x.size, ∀ s < x[o]!.sections.size, let t := x.at_ (o,s)
       t.loaded = true → t.size ≠ 0 → dropped x o s = false → t.replaced = false → t.frames = false →
-        collect = false ∨ t.stays = true ∧ t.zeros = false → (o,s) ∈ l.kept := by
+        t.stays = true → t.zeros = false → (o,s) ∈ l.kept := by
   intro o lo s ls
   dsimp only
-  intro loaded some_ taken own frames why
+  intro loaded some_ taken own frames stays stored
   by_cases merges : (x.at_ (o,s)).merges = true
   · exact kept _ (.inr ⟨merges,loaded,taken⟩) lo
-  obtain ⟨i,lt,rfl,rfl,k⟩ := all o lo s ls loaded some_ taken own
+  obtain ⟨i,lt,rfl,rfl,k⟩ := all o lo s ls loaded some_ taken own stays
   have mem : c.program.atoms[i]! ∈ c.program.atoms := by rw [getElem!_pos _ i lt]; exact Array.getElem_mem lt
   have plain : Case.whole c.program.atoms[i]!.data = true := by
     unfold Case.whole Case.mergeable SystemLink.Frames.named
@@ -159,8 +159,6 @@ theorem present (needed : c.required = true) {collect : Bool}
     rw [one,two]
     rfl
   have there : c.places.base.contains (c.program.atoms[i]!.file,c.program.atoms[i]!.data.index) = true := by
-    rcases why with no | ⟨stays,stored⟩
-    · exact whole no _ mem (by rw [k.size]; exact some_) plain
     · unfold Case.required at needed
       dsimp only at needed
       have := Array.all_eq_true_iff_forall_mem.mp needed _ mem
@@ -170,7 +168,7 @@ theorem present (needed : c.required = true) {collect : Bool}
       · rw [k.zero] at this
         exact absurd (stored.symm.trans this) (by decide)
       · rw [plain] at this; cases this
-      · rw [stays_implicit k stays] at this; cases this
+      · rw [stays_implicit k.name k.kind k.flags stays] at this; cases this
       · exact this
   obtain ⟨base,at_⟩ := Option.isSome_iff_exists.mp (Std.HashMap.isSome_getElem?_eq_contains.trans there)
   exact kept _ (.inl ⟨base,at_⟩) lo
