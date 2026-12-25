@@ -182,6 +182,9 @@ pub enum EntryPoint {
     Script(Vec<u8>),
 }
 
+const DEFAULT_ENTRY: &str = "_start";
+const FALLBACK_ENTRY: &str = "start";
+
 impl EntryPoint {
     pub fn set_cli(&mut self, symbol: &str, lld: bool) {
         if lld && symbol.is_empty() {
@@ -209,16 +212,18 @@ impl EntryPoint {
 
     pub fn as_bytes(&self) -> &[u8] {
         match self {
+            Self::DriverDefault => DEFAULT_ENTRY.as_bytes(),
+            Self::ScriptFallback => FALLBACK_ENTRY.as_bytes(),
+            Self::CommandLine(name) => name.as_bytes(),
             Self::Script(name) => name,
-            Self::DriverDefault | Self::ScriptFallback | Self::CommandLine(_) => self.text().as_bytes(),
         }
     }
 
     /// PE and Mach-O accept text entry names. ELF uses the original bytes.
     pub fn text(&self) -> &str {
         match self {
-            Self::DriverDefault => "_start",
-            Self::ScriptFallback => "start",
+            Self::DriverDefault => DEFAULT_ENTRY,
+            Self::ScriptFallback => FALLBACK_ENTRY,
             Self::CommandLine(name) => name,
             Self::Script(name) => std::str::from_utf8(name).unwrap_or_default(),
         }
