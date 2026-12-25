@@ -420,6 +420,9 @@ class Build:
             result["suite"] = f"{len(sources)} source directories"
             return
         shared = "ON" if TRIPLETS[self.triplet][2] == "dynamic" else "OFF"
+        if shared == "ON" and about.get("static"):
+            result["suite"] = "only for static libraries"
+            return
         runtime = "MultiThreaded" + ("DLL" if TRIPLETS[self.triplet][1] == "dynamic" else "")
         env = {**environment(), "CTEST_OUTPUT_ON_FAILURE": "1"}
         env["PATH"] = f"{top / 'bin'};{self.installed('link') / 'bin'};{env['PATH']}"

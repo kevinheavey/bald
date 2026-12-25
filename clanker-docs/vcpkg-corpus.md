@@ -7,6 +7,7 @@ with Microsoft's compiler, with `link.exe` and with Bald, and compares the resul
 
 At vcpkg `5d4a3dc90c`, MSVC 14.44 and SDK 10.0.26100, in December 2026. All of these build and work alike with Bald,
 apart from the differences below; the test suites of `suites.toml` have the same results.
+OpenEXR's suite runs only for static libraries: with DLLs its tests hang, with `link.exe` too.
 
 | Triplet | Batches of `ports.toml` |
 | --- | --- |
