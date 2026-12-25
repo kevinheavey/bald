@@ -14847,13 +14847,15 @@ name = "bald-macho-strtab"
 version = "7.0.0"
 dependencies = [
  "anyhow",
- "bald-error",
  "bald-fill-regions",
- "bald-name-table",
+ "bald-macho-names",
+ "bald-macho-symtab-events",
+ "bald-macho-types",
  "bald-par",
  "bald-rayon",
  "bald-test-support-par",
- "hashbrown 0.15.5",
+ "bytemuck",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -15138,7 +15140,6 @@ version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
- "bald-execution",
  "bald-input-file-name",
  "bald-macho-aliases",
  "bald-macho-commands",
@@ -15152,7 +15153,6 @@ dependencies = [
  "bald-macho-symtab-events",
  "bald-macho-types",
  "bald-macho-write-inputs",
- "bald-name-table",
  "bald-par",
  "bald-rayon",
  "rustc-hash",

@@ -10,19 +10,17 @@ rust-version.workspace = true
 
 [dependencies]
 bald-fill-regions.workspace = true
-bald-error.workspace = true
+bald-macho-names.workspace = true
+bald-macho-symtab-events.workspace = true
+bald-macho-types.workspace = true
 anyhow.workspace = true
-bald-name-table.workspace = true
+bytemuck = { workspace = true, features = ["extern_crate_alloc", "zeroable_atomics"] }
 bald-par.workspace = true
 rayon.workspace = true
-hashbrown.workspace = true
+rustc-hash.workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true
 
 [lints]
 workspace = true
-
-[[bench]]
-name = "intern"
-harness = false
