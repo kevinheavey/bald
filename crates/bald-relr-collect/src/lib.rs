@@ -2,7 +2,7 @@
 //! RELR packs, shared by RELR sizing and writing.
 use anyhow::{Result, bail};
 use bald_elf_types::Arch;
-use bald_got_key::GotTarget;
+use bald_got_key::{GotEntry, GotTarget};
 use bald_got_types::AddressEntry;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSectionId, InputSymbolId, SectionRelocationId, SymbolId};
 use bald_layout_merge_types::OutputSection;
@@ -270,6 +270,49 @@ fn relr_got_site(
     }
     packable(target).then_some(base + offset)
 }
+/// What decides which slots with addresses in this file the table has. The writer of the ordinary records asks the same
+/// questions, for the slots that it leaves to the table (`got::Slots` in `bald-output-dyn-records`).
+struct GotSlots<'a, 'file> {
+    arch: Arch,
+    got: &'a bald_got_types::GotTable,
+    files: &'a [FileRef<'file>],
+    flags: &'a [u8],
+    iplt: &'a bald_iplt_table::IpltTable,
+    /// Names with a record of their own.
+    imports: &'a GlobalSet,
+    tags: &'a bald_aarch64_memtag::relocations::Tags,
+    resolution: &'a Resolution<'file>,
+}
+
+impl GotSlots<'_, '_> {
+    #[inline(always)]
+    fn site(&self, entry: GotEntry, place: (u64, u64)) -> Option<u64> {
+        relr_got_site(
+            self.got.address_slot(entry),
+            place,
+            |target| ifunc_got_resolver(self.arch, self.files, (self.flags, self.iplt), target),
+            |target| self.moves(target),
+        )
+    }
+
+    #[inline(always)]
+    fn moves(&self, target: GotTarget) -> bool {
+        match target {
+            GotTarget::Global(global) => {
+                self.flags[global.index()] & GF_BASE_REL != 0
+                    && !self.imports.contains(&global)
+                    && self.tags.global_size(self.files, self.resolution, global).is_none()
+            }
+            GotTarget::Local(file, symbol) => {
+                let input = &self.files[file.index()].symbols[symbol.index()];
+                !input.is_abs()
+                    && !input.is_undef()
+                    && self.tags.size(self.files, self.resolution, InputSymbolId::new(file, symbol)).is_none()
+            }
+        }
+    }
+}
+
 /// Sorted R_*_RELATIVE site addresses shared by RELR sizing and writing.
 fn relr_addresses(
     par: &bald_par::Par,
@@ -294,23 +337,19 @@ fn relr_addresses(
             (false, true, false) => relr_input_addresses::<true, true, true>(par, files, resolution, layout, tags)?,
         }
     };
-    // GOT address slots holding base-relative addresses (any PIC output).
-    let glob_dat = GlobalSet::from_slice(layout.glob_dat, layout.global_flags.len());
-    let resolver = |target| ifunc_got_resolver(layout.arch, files, (layout.global_flags, layout.iplt), target);
-    let packable = |target| match target {
-        GotTarget::Global(gidx) => {
-            layout.global_flags[gidx.index()] & GF_BASE_REL != 0
-                && !glob_dat.contains(&gidx)
-                && tags.global_size(files, resolution, gidx).is_none()
-        }
-        GotTarget::Local(f, sidx) => {
-            let sym = &files[f.index()].symbols[sidx.index()];
-            !sym.is_abs() && !sym.is_undef() && tags.size(files, resolution, InputSymbolId::new(f, sidx)).is_none()
-        }
+    let imports = GlobalSet::from_slice(layout.glob_dat, layout.global_flags.len());
+    let slots = GotSlots {
+        arch: layout.arch,
+        got: layout.got,
+        files,
+        flags: layout.global_flags,
+        iplt: layout.iplt,
+        imports: &imports,
+        tags,
+        resolution,
     };
-    for &(entry, goff) in &layout.got.entries {
-        let slot = layout.got.address_slot(entry);
-        if let Some(address) = relr_got_site(slot, (layout.got_addr, goff), resolver, packable) {
+    for &(entry, offset) in &layout.got.entries {
+        if let Some(address) = slots.site(entry, (layout.got_addr, offset)) {
             addrs.push(address);
         }
     }
