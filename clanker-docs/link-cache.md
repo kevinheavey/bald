@@ -158,11 +158,13 @@ changed functions takes 1.0% fewer instructions than before, one of 500 grown fu
 
 **Not proved yet:**
 
-- `Meant`: that `build_patch_file` only makes a plan that fits the new link: the place, size and bytes of each section, windows that cover all relocations, a
-  file that has the other bytes already, and the value of each moved field. [PlanServes](../verification/aeneas/PlanServes.lean) proves the rest of the way: if a plan is `Meant` for a
-  section and `validate_patch_plan` accepts it, the operation serves its piece (`section_serves`, `fields_serve`). It assumes that the
-  output sections that give their code room are among those that the writer fills with instructions. Hashes of section headers, names and windows are compared in
-  `build_patch_file`, so `Meant` will assume that they tell inputs apart. The theorem for a whole plan is missing too.
+- `Fits`: that `build_patch_file` only makes a plan that fits the new link: the place, size and bytes of each section, windows that cover all relocations, a
+  file that has the other bytes already, and the value of each moved field. The rest of the way is proved: if a plan `Fits` and `validate_patch_plan` accepts it,
+  the patched file is the one of a full link (`patch_exact` in [PlanWhole](../verification/aeneas/PlanWhole.lean)). It assumes that the output sections that
+  give their code room are among those that the writer fills with instructions. [An example](../verification/aeneas/PlanWholeExample.lean) with every
+  kind of section shows that all hypotheses can hold together. Hashes of section headers, names and windows are compared in `build_patch_file`, so `Fits`
+  will assume that they tell inputs apart.
+- Plans that repair code: `originals`, `repairs` and landing pads. `patch_exact` leaves them out (`Nothing`).
 - `Fills`: [CodeFill](../verification/aeneas/CodeFill.lean) proves the contents of the filling, but in the terms of its own catalog entry. The two are not joined.
 - The loop in `commit` runs the operations in order, or `parallel_windows` copies the windows at once. The build ID is
   hashed from the whole file or from the pieces that changed. Both are read, not proved. Landing pads (`CodeRewrites`) are left out.
