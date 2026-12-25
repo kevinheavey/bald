@@ -14675,8 +14675,10 @@ dependencies = [
  "bald-macho-ids",
  "bald-macho-input",
  "bald-macho-rel-support",
+ "bald-macho-section-name",
  "bald-macho-types",
  "gimli",
+ "rustc-hash",
 ]
 
 [[package]]
