@@ -13,6 +13,8 @@ debug/
 *.pdb
 **/mutants.out*/
 __pycache__/
+*.olean
+*.ilean
 /scripts/node_modules/
 
 # Materialized from the committed lossless PGO archive.
