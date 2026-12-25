@@ -215,6 +215,12 @@ def damages(data, program):
                 change(name, "<q", row[0]+16, row[4]+1)
             if row:
                 change(name+" place", "<Q", row[0], row[1]+8)
+        # A kind that glibc refuses, a name outside of the table, and none where one is needed.
+        row = next((r for r in rows if r[2] == 6), None)
+        if row and row[3]:
+            change("unknown kind of relocation", "<I", row[0]+8, 4)
+            change("name of a relocation outside of the table", "<I", row[0]+12, 100000)
+            change("relocation without a name", "<I", row[0]+12, 0)
         if not program and any(r[2] == 18 for r in rows) and 30 in tags:
             change("flag for fixed thread offsets", "<Q", tags[30][0]+8, tags[30][1] & ~0x10)
         relro = next((h for h in heads if h[1] == 0x6474e552), None)
@@ -233,6 +239,8 @@ def damages(data, program):
         change("jump slot", "<I", at+12, u("<I", data, at+12)[0]+1)
         if u("<I", data, at+8)[0] == 7:
             change("addend of a jump slot", "<q", at+16, 1)
+    if 20 in tags:
+        change("form of the relocations for the PLT", "<Q", tags[20][0]+8, 17)
     if 25 in tags and tags[27][1]:
         change("constructor count", "<Q", tags[27][0]+8, tags[27][1]-8)
     if 6 in tags and 0x6ffffef5 in tags:

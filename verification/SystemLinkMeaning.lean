@@ -398,6 +398,13 @@ def reaches (k : Key) (a : Nat) (addend : Int := 0) : Bool :=
     | .missing => true
     | _ => c.stands k a addend false
 
+/-- A call through this word runs an indirect function of this file, itself or through the PLT. A call doesn't see the address, so unlike `points` this
+doesn't ask that all words for the function hold the same one. -/
+def runs (site : Nat) (k : Key) : Bool := c.indirect k && match c.view.word c.bytes site with
+  | some (.moved a) => c.calls a k false
+  | some (.fixed a) => c.view.kind == 2 && c.file.still site 8 && c.calls a k false
+  | _ => c.bound site k
+
 /-! ## Relocations
 
 Each says which bytes of the section the linker can change, as an offset and a size, if what is
@@ -455,7 +462,8 @@ def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Optio
       if r.code == 41 then return ← when ok (r.offset-2,6)
       let prefix_ := if r.code == 42 then old 3/8*8+old 3/4%2 else old 3/8%2*8+old 3/64%2*16+old 3/4%2
       return ← when (ok && r.offset ≥ 3 && new 3 == prefix_) (r.offset-3,7)
-    when (quiet && c.points target k 0) own
+    let calls := r.offset ≥ 2 && r.addend == -4 && old 2 == 0xff && [0x15,0x25].contains (old 1)
+    when (quiet && (c.points target k 0 || calls && c.runs target k)) own
   | .tableRelative => when (quiet && c.places.edge["_GLOBAL_OFFSET_TABLE_"]? == some target) own
   | .fromTable | .branchFromTable | .slotOffset .address =>
     let to := (((← c.table : Nat) : Int)+there-r.addend) % 2^64 |>.toNat
@@ -852,9 +860,14 @@ def fillable : Bool := (c.view.tags.lookup 22).isSome || (c.view.tags.lookup 30)
 loader, the startup code goes through the whole table at once. -/
 def bindable : Bool :=
   (c.view.entries.all fun e => ![some .jump,some .slot,some .module].contains (c.view.machine.request e.code) || e.addend == 0) &&
+  (c.view.tags.lookup 20).all (· == 7) &&
   (!c.loaded || c.view.eager || match c.view.tags.lookup 23, c.view.tags.lookup 2 with
     | some table, some size => (List.range (size/24)).all fun i => (c.number (table+24*i+8) 4).any [7,36,37].contains
     | _, _ => true)
+
+/-- The loader knows each kind of relocation, finds the name in its table, and has a name if the kind needs one. Startup code of glibc skips empty relocations. -/
+def answerable : Bool := c.view.entries.all fun e =>
+  [0,1,5,6,7,8,16,17,18,33,36,37].contains e.code && (e.row == 0 || e.row < c.places.count) && (![1,5,6,7,33].contains e.code || e.row != 0)
 
 /-- The first DT_RELACOUNT relocations only add the load address. The loader does not look at their types. -/
 def counted : Bool := (c.view.tags.lookup 0x6ffffff9).all fun n => match c.view.tags.lookup 7, c.view.tags.lookup 8 with
@@ -1170,11 +1183,11 @@ def aliases : Bool := c.view.entries.all fun e => c.view.machine.request e.code 
         l.symbols.all fun u => !(u.defined && u.value == t.value && u.kind ≤ 1 && u.binding == 1) ||
           c.renamed u.name || c.link.source.shadowed i u || c.shows u.name s.value
 
-/-- The hash tables find exactly the defined names. A loader also looks for the names of other files here, so a table for no names has to be sound, too. -/
+/-- The hash tables find exactly the defined names, and those of functions in libraries to which a program gives an address (`publishes`). A loader also looks for the names of other files here, so a table for no names has to be sound, too. -/
 def hashed : Bool := c.view.tags.isEmpty || c.places.count == 0 || c.view.tags.lookup 11 == some 24 &&
   let symbols := (List.range c.places.count).map (c.view.symbol c.bytes)
   let names := symbols.map fun s => (s.map View.Symbol.name).getD []
-  let defined := symbols.zipIdx.filterMap fun (s,i) => if s.any View.Symbol.defined then some i else none
+  let defined := symbols.zipIdx.filterMap fun (s,i) => if s.any fun y => y.defined || y.value != 0 then some i else none
   defined.isEmpty && (c.view.tags.lookup 4).isNone && (c.view.tags.lookup 0x6ffffef5).isNone || match Dynamic.HashIndex.decodeCounted c.bytes c.view.segments c.view.tags c.places.count with
     | .ok tables => !tables.isEmpty && tables.all (·.valid names defined)
     | .error _ => false
@@ -1262,7 +1275,7 @@ def enters : Bool := match (c.link.source.index[c.options.entry.getD "_start"]?)
 def conditions : List (String × Bool) := [
   ("sections",c.sections),("addresses",c.listed),("overlaps",c.apart),("kept sections",c.required),
   ("entry point",c.enters),("constructors",c.startsAndStops),("startup routines",c.routines),("section ranges",c.ranges),
-  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable && c.bindable && c.counted),("GOT words",c.slots),("unwinding",c.unwinds),
+  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable && c.bindable && c.counted && c.answerable),("GOT words",c.slots),("unwinding",c.unwinds),
   ("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners && c.understood),("processor features",c.featured),("exports",c.exports),("dynamic symbols",c.requests && c.versioned),
   ("copied variables",c.aliases),("hash tables",c.hashed),("resolvers",c.resolvers),("protection",c.guarded),
   ("program headers",c.headers && c.stepped),("pages",c.pages)]
