@@ -36,8 +36,8 @@ structure Named (inputs : Inputs (σ := σ)) (os : List (Visit σ)) (i : LinkRes
 reference has two strong definitions of it. With the option, or if there are not
 two, its global has the definition that the reference picks. This holds in GNU and LLD mode. -/
 theorem shard_exact {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {on : Contents}
-    {shows : T → Nat → Option (Global (σ := σ))} {Inv : T → Option Nat → List Place → Prop} (laws : Lawful inst on shows Inv)
-    {inputs : Inputs (σ := σ)} (plain : Plain inputs on) (few : inputs.files.val.length ≤ 2^32)
+    {shows : T → Nat → Option (Global (σ := σ))} {Inv : T → Option Nat → List Place → Prop} {Does : Place → Global (σ := σ) → Global (σ := σ) → Prop}
+    (laws : LawfulFor Does inst on shows Inv) {inputs : Inputs (σ := σ)} (steady : Steady Does inputs on) (plain : Plain inputs on) (few : inputs.files.val.length ≤ 2^32)
     {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out) :
     ∃ ids, Heard hears r ids out.2.2.2 ∧ ∀ p ∈ places on inputs.files.val.length, ∀ i turn row k,
@@ -45,7 +45,7 @@ theorem shard_exact {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {o
         (nameAt on p ∈ ids ↔ inputs.policy.allow_multiple_def = false ∧ 2 ≤ (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length) ∧
         (inputs.policy.allow_multiple_def = true ∨ ¬2 ≤ (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length → ∃ g c, shows out.1 (nameAt on p) = some g ∧ Holds g c ∧
           Agree row (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (unmasked i) k c (LinkPlan.oracle i k)) := by
-  obtain ⟨ids,good,heard,_⟩ := walk_exact laws plain few inv empty ran
+  obtain ⟨ids,good,heard,_⟩ := walk_exact laws steady plain few inv empty ran
   refine ⟨ids,heard,fun p here i turn row k named => ?_⟩
   rcases good (nameAt on p) with ⟨none_,_⟩ | ⟨g,c,clash,has,holds,steps,report,_⟩
   · exact absurd rfl (none_ p here)
