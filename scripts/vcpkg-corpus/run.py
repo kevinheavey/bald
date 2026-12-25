@@ -214,7 +214,7 @@ class Build:
     def port(self, port):
         name = re.split(r"[\[:]", port)[0]
         result = {"port": port, "key": self.key, "problems": [], "notes": []}
-        bad = lambda kind, about, rows=(): result["problems"].append({"kind": kind, "about": str(about), "rows": list(rows)[:20]})
+        bad = lambda kind, about, rows=(): result["problems"].append({"kind": kind, "about": str(about), "rows": list(rows)[:60 if kind == "C2's object" else 20]})
         for mode in ("link", "bald"):
             code, seconds, log = self.vcpkg(mode, port)
             result[mode] = {"code": code, "seconds": seconds}

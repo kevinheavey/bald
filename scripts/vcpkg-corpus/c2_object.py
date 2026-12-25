@@ -58,12 +58,22 @@ def records(data, limit=6):
         at, limit = end+3 & ~3, limit-1
 
 
-def around(path, name, near=5, limit=80):
+def odd(row):
+    """Whether a debug section is not with the section that its first relocation names."""
+    about, first = re.search(r"COMDAT 5 with (\d+),", row), re.search(r"\(section (\d+)\)", row)
+    return row.split(", ")[1] == ".debug$S" and "holds 0xf1 0x1101" not in row and first is not None and (about is None or about[1] != first[1])
+
+
+def around(path, name, near=1, limit=80):
     rows = list(sections(Path(path).read_bytes()))
     word = re.compile(rf"(^|[ >]){re.escape(name)}([ ,]|$)")
     hits = [i for i, row in enumerate(rows) if word.search(row)]
-    shown = sorted({j for i in hits for j in range(max(0, i-near), min(len(rows), i+near+1))})
-    return [f"{len(rows)} sections, {len(hits)} with {name}", *(rows[j][:400] for j in shown[:limit])]
+    # First the debug sections, for whose sake this is asked.
+    hits.sort(key=lambda i: (not odd(rows[i]), ".debug$S" not in rows[i], i))
+    shown = list(dict.fromkeys(j for i in hits for j in range(max(0, i-near), min(len(rows), i+near+1))))
+    strange = [row for row in rows if odd(row)]
+    return [f"{len(rows)} sections, {len(hits)} with {name}", *(rows[j][:400] for j in shown[:12]),
+            f"{len(strange)} debug sections are about another section than theirs", *(row[:400] for row in strange[:limit])]
 
 
 if __name__ == "__main__":
