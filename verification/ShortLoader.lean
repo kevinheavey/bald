@@ -14,13 +14,16 @@ namespace Short
 def stored (b : ByteArray) (a : Nat) : Nat :=
   ((loads b).find? fun h => h.address ≤ a && a < h.address+h.stored).elim b.size fun h => h.offset+a-h.address
 
+/-- The number in `n` bytes at an address. -/
+def numberAt (b : ByteArray) (a n : Nat) : Nat := num b (stored b a) n
+
 /-- Text `i` of the table of names: DT_STRTAB. -/
 def string (b : ByteArray) (i : Nat) : Name := text b (stored b ((tag b 5).getD 0)+i)
 
-/-- The places of `count` records in the file, each with the distance to the next one in its 4 bytes at `next`. The last one has zero there. -/
-def chained (b : ByteArray) (next : Nat) : (count p : Nat) → List Nat
+/-- The addresses of `count` records, each with the distance to the next one in its 4 bytes at `next`. The last one has zero there. -/
+def chained (b : ByteArray) (next : Nat) : (count a : Nat) → List Nat
   | 0, _ => []
-  | count+1, p => p :: if num b (p+next) 4 = 0 then [] else chained b next count (p+num b (p+next) 4)
+  | count+1, a => a :: if numberAt b (a+next) 4 = 0 then [] else chained b next count (a+numberAt b (a+next) 4)
 
 /-- The loader compares versions by a hash of their names first. -/
 abbrev Version := Nat × Name
@@ -36,16 +39,17 @@ structure Tagged where
   deriving Repr
 
 /-- The records of a table of versions. The next tag has their number. -/
-def versionTable (b : ByteArray) (t next : Nat) : List Nat := (tag b t).elim [] fun a => chained b next ((tag b (t+1)).getD 0) (stored b a)
+def versionTable (b : ByteArray) (t next : Nat) : List Nat := (tag b t).elim [] fun a => chained b next ((tag b (t+1)).getD 0) a
 
 /-- The versions that one record of DT_VERNEED needs from its library. -/
-def neededBy (b : ByteArray) (p : Nat) : List Nat := chained b 12 (num b (p+2) 2) (p+num b (p+8) 4)
+def neededBy (b : ByteArray) (a : Nat) : List Nat := chained b 12 (numberAt b (a+2) 2) (a+numberAt b (a+8) 4)
 
 /-- The versions that the file needs (DT_VERNEED) and those that it defines (DT_VERDEF). -/
 def versions (b : ByteArray) : List Tagged :=
-  ((versionTable b 0x6ffffffe 12).flatMap fun p => (neededBy b p).map fun q =>
-    ⟨num b (q+6) 2 % 2^15,(num b q 4,string b (num b (q+8) 4)),some (string b (num b (p+4) 4)),num b (q+4) 2⟩) ++
-  (versionTable b 0x6ffffffc 16).map fun p => ⟨num b (p+4) 2 % 2^15,(num b (p+8) 4,string b (num b (p+num b (p+12) 4) 4)),none,num b (p+2) 2⟩
+  let word := numberAt b
+  ((versionTable b 0x6ffffffe 12).flatMap fun a => (neededBy b a).map fun q =>
+    ⟨word (q+6) 2 % 2^15,(word q 4,string b (word (q+8) 4)),some (string b (word (a+4) 4)),word (q+4) 2⟩) ++
+  (versionTable b 0x6ffffffc 16).map fun a => ⟨word (a+4) 2 % 2^15,(word (a+8) 4,string b (word (a+word (a+12) 4) 4)),none,word (a+2) 2⟩
 
 /-- A row of the dynamic symbol table: DT_SYMTAB with DT_VERSYM. -/
 structure NameRow where
@@ -66,7 +70,7 @@ structure NameRow where
 
 def nameRow (b : ByteArray) (i : Nat) : NameRow :=
   let p := stored b ((tag b 6).getD 0+24*i)
-  let v := (tag b 0x6ffffff0).elim 1 fun t => num b (stored b (t+2*i)) 2
+  let v := (tag b 0x6ffffff0).elim 1 fun t => numberAt b (t+2*i) 2
   let n := v % 2^15
   ⟨string b (num b p 4),byte b (p+4) / 16,byte b (p+4) % 16,byte b (p+5) % 4,num b (p+6) 2,num b (p+8) 8,num b (p+16) 8,n,2^15 ≤ v,
     if n < 2 then none else ((versions b).find? (·.number == n)).map (·.version)⟩
@@ -79,7 +83,7 @@ def gnuHash (n : Name) : Nat := n.foldl (fun h c => (33*h+c) % 2^32) 5381
 /-- The rows for a name in the table at `t` of the kind DT_HASH: the number of buckets, that of symbols, the first row of each bucket,
 and for each row the next one. -/
 def sysvRows (b : ByteArray) (t : Nat) (n : Name) : List Nat :=
-  let word := fun i => num b (stored b (t+4*i)) 4
+  let word := fun i => numberAt b (t+4*i) 4
   let rec walk : (fuel i : Nat) → List Nat
     | 0, _ => []
     | fuel+1, i => if i = 0 then [] else i :: walk fuel (word (2+word 0+i))
@@ -89,9 +93,9 @@ def sysvRows (b : ByteArray) (t : Nat) (n : Name) : List Nat :=
 words of 8 bytes, a shift, the filter, the first row of each bucket, and the hash of each row. The lowest bit of a hash ends a bucket. The filter
 has two bits for each name in the table. -/
 def gnuRows (b : ByteArray) (t : Nat) (n : Name) : List Nat :=
-  let word := fun a => num b (stored b a) 4
+  let word := fun a => numberAt b a 4
   let h := gnuHash n
-  let filter := num b (stored b (t+16+8*(h/64 &&& (word (t+8)-1)))) 8
+  let filter := numberAt b (t+16+8*(h/64 &&& (word (t+8)-1))) 8
   let buckets := t+16+8*word (t+8)
   let rec walk : (fuel i : Nat) → List Nat
     | 0, _ => []

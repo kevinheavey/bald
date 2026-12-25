@@ -243,7 +243,7 @@ def present (b : ByteArray) (a n : Nat) : Bool := n == 0 || (loads b).any fun h 
 /-- `Searchable`, with a flag for each row from which a search ends. -/
 def searchable (b : ByteArray) : Except String Unit := do
   for t in tag b 0x6ffffef5 do
-    let word := fun a => num b (stored b a) 4
+    let word := fun a => numberAt b a 4
     let (n,start,blooms) := (word t,word (t+4),word (t+8))
     let buckets := t+16+8*blooms
     test (0 < n && 0 < blooms && present b t (16+8*blooms+4*n)) "the head of a hash table"
@@ -258,7 +258,7 @@ def searchable (b : ByteArray) : Except String Unit := do
           return i
         test (present b (hash first) (4*(last-first+1))) "a bucket without an end"
   for t in tag b 4 do
-    let word := fun i => num b (stored b (t+4*i)) 4
+    let word := fun i => numberAt b (t+4*i) 4
     let (n,m) := (word 0,word 1)
     test (0 < n && present b t (4*(2+n+m)) && (List.range (n+m)).all fun i => word (2+i) < m) "the numbers in DT_HASH"
     let mut ends := (Array.replicate m false).modify 0 fun _ => true
@@ -322,10 +322,10 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
         test (v.flags &&& 2 == 2 || t.libraries.any fun (o,_) => o.needed == lib && (versions o.bytes).any fun w => w.library.isNone && w.version == v.version)
           s!"no version {show_ v.version.2} in {show_ lib}"),
    ("requests.records",
-      let last := fun (next : Nat) (ps : List Nat) => ps.getLast?.all fun p => num b (p+next) 4 == 0
+      let last := fun (next : Nat) (ps : List Nat) => ps.getLast?.all fun p => numberAt b (p+next) 4 == 0
       let needs := versionTable b 0x6ffffffe 12
       let defined := versionTable b 0x6ffffffc 16
-      test ((needs ++ defined).all (fun p => num b p 2 == 1) && last 12 needs && last 16 defined && needs.all fun p => last 12 (neededBy b p)) "more versions than their number says"),
+      test ((needs ++ defined).all (fun p => numberAt b p 2 == 1) && last 12 needs && last 16 defined && needs.all fun p => last 12 (neededBy b p)) "more versions than their number says"),
    ("requests.numbered",test (((versions b).map (·.number)).eraseDups.length == (versions b).length) "two versions with one number"),
    ("requests.numbered",test ((r.entries.map (·.symbol) ++ r.tables.flatMap fun u => u.toList.flatMap (·.2)).all fun i =>
       (r.row i).number < 2 || (r.row i).version.isSome) "a version without a name"),

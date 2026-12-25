@@ -614,8 +614,8 @@ theorem linked_symbol {moves : Bool} (k : Mappable moves b) (ok : View.read b .x
     have there2 := range_stored k r off2 (i := 0) (.inr rfl)
     simp only [Nat.add_zero] at there2
     refine ⟨num b q 2,same.1.symm,by simp [same.2.1],same.2.2.symm,?_,?_,by simp only [machine_read],?_⟩
-    · unfold nameRow; simp only [at_u,Option.elim,there2]
-    · unfold nameRow; simp only [at_u,Option.elim,there2]
+    · unfold nameRow numberAt; simp only [at_u,Option.elim,there2]
+    · unfold nameRow numberAt; simp only [at_u,Option.elim,there2]
     · simp only [machine_read,beq_iff_eq]
   · intro none_
     simp only [none_,Option.pure_def,Option.bind_some,Option.some.injEq] at at_

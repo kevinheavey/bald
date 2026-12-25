@@ -6,9 +6,15 @@ contents, access, constructors, unwinding. New are the names that another file c
 
 It reaches 1366 lines of code and 434 of comments, of which the static part has 982 and 289.
 
-**It is tested, not proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound.
-[ShortDynamicProofs](../verification/ShortDynamicProofs.lean) has a few first lemmas: references to other files leave the objects, sections and groups as they are, and
-the memory of a file at another address is that of the file, apart from the words that the loader fills.
+**It is tested, not proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. What is proved so far:
+
+- [ShortDynamicProofs](../verification/ShortDynamicProofs.lean): references to other files leave the objects, sections and groups as they are, and the memory of a file at
+  another address is that of the file, apart from the words that the loader fills.
+- [ShortReadProofs](../verification/ShortReadProofs.lean): both descriptions read the same tags, entries for the loader and rows of names from a file.
+- [ShortHashProofs](../verification/ShortHashProofs.lean): they find the same rows for each name in a table of the kind DT_GNU_HASH.
+
+Still open are DT_HASH and versions, what the loader writes into each word, and the step from there to `runs`.
+[short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
 
 ## The idea
 
@@ -115,7 +121,8 @@ The parts `loader`, `options`, `languages`, `faults`, `bytes` and `random` of [s
 other files define everything before it, and optional names are there or not.
 
 These tests found mistakes in the description itself. The comparison with real processes found one in the model: the C library of Ubuntu 24.04 has R_X86_64_JUMP_SLOT entries with an addend, which the model had added.
-The changed bytes found program headers at the wrong address, tables without an end, records of versions in another format, and copies that the loader skips.
+The changed bytes found program headers at the wrong address, tables without an end, records of versions in another format, copies that the loader skips,
+hash tables that lead out of memory, a first symbol that isn't local, and more first values than thread-local variables.
 
 ## Differences between linkers
 

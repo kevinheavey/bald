@@ -288,13 +288,13 @@ def Present (a n : Nat) : Prop := n = 0 ∨ ∃ h ∈ loads b, h.address ≤ a �
 /-- A search in a hash table stays in memory and ends, for any name. -/
 structure Searchable : Prop where
   /-- DT_GNU_HASH: each bucket is empty, or the last of its rows has a hash with the lowest bit. -/
-  gnu : ∀ t ∈ tag b 0x6ffffef5, let word := fun a => num b (stored b a) 4
+  gnu : ∀ t ∈ tag b 0x6ffffef5, let word := fun a => numberAt b a 4
     let buckets := t+16+8*word (t+8)
     let hash := fun i => buckets+4*word t+4*(i-word (t+4))
     0 < word t ∧ 0 < word (t+8) ∧ Present b t (16+8*word (t+8)+4*word t) ∧ ∀ k < word t, let first := word (buckets+4*k)
       first = 0 ∨ word (t+4) ≤ first ∧ ∃ last ≥ first, word (hash last) % 2 = 1 ∧ Present b (hash first) (4*(last-first+1))
   /-- DT_HASH: following the rows from any bucket leads to row 0. -/
-  sysv : ∀ t ∈ tag b 4, let word := fun i => num b (stored b (t+4*i)) 4
+  sysv : ∀ t ∈ tag b 4, let word := fun i => numberAt b (t+4*i) 4
     let next := fun i => word (2+word 0+i)
     0 < word 0 ∧ Present b t (4*(2+word 0+word 1)) ∧ (∀ i < word 0+word 1, word (2+i) < word 1) ∧ ∀ k < word 0, ∃ n, Nat.repeat next n (word (2+k)) = 0
 
@@ -391,7 +391,7 @@ structure Requests (unasked : List Name) (cleared : List (Nat × Nat × Nat)) : 
       (asked x c [] s.name = some (r.name,r.version) ∨ (offers x c s.name).map ((splitName s.name).1,·.1) = some (r.name,r.version)) ∧
       (r.bind = 2 ∨ (s.bind ≠ 2 ∨ s.name ∈ c.asked) ∧ ((supplied x s.name).isSome = true ∨ (ownDefinition x s.name).isSome = true ∨ c.shared = true ∧ "defs" ∉ c.settings))
   /-- The loader follows the records of versions until one has no next. That is the last one by their number too. The format of all records is number 1. -/
-  records : (∀ p ∈ versionTable b 0x6ffffffe 12 ++ versionTable b 0x6ffffffc 16, num b p 2 = 1) ∧ let last := fun (next : Nat) (ps : List Nat) => ∀ p ∈ ps.getLast?, num b (p+next) 4 = 0
+  records : (∀ p ∈ versionTable b 0x6ffffffe 12 ++ versionTable b 0x6ffffffc 16, numberAt b p 2 = 1) ∧ let last := fun (next : Nat) (ps : List Nat) => ∀ p ∈ ps.getLast?, numberAt b (p+next) 4 = 0
     last 12 (versionTable b 0x6ffffffe 12) ∧ last 16 (versionTable b 0x6ffffffc 16) ∧ ∀ p ∈ versionTable b 0x6ffffffe 12, last 12 (neededBy b p)
   /-- Each number of a version stands for one, and only for one. -/
   numbered : ((versions b).map (·.number)).Nodup ∧ ∀ i, (∃ e ∈ entries b, e.symbol = i) ∨ (∃ t ∈ tables b, ∃ n, i ∈ t n) → (nameRow b i).number < 2 ∨ (nameRow b i).version ≠ none
