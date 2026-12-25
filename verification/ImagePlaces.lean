@@ -225,6 +225,9 @@ def protected_ : Bool :=
 def described : Bool :=
   let (at_,size) := i.table
   (q.shared || i.loads.any fun (s,_) => s.offset ≤ at_ && at_+size ≤ s.offset+s.filesz) &&
+  -- glibc takes the load address of a program from the header for the headers.
+  (q.shared || i.headers.all (·.1.kind != 3) || i.headers.any (·.1.kind == 6)) &&
+  i.headers.all (fun (s,_) => ![2,3,4,6,0x6474e550,0x6474e553].contains s.kind || s.filesz == s.memsz) &&
   i.headers.all fun (s,_) => (s.kind != 6 || s.offset == at_ && s.filesz == size && i.loads.any fun (l,_) => stored l s.vaddr size at_) &&
     (s.kind != 0x6474e552 || i.loads.any fun (l,f,_) => f &&& 2 != 0 && l.vaddr ≤ s.vaddr && s.vaddr+s.memsz ≤ (l.vaddr+l.memsz+4095)/4096*4096) &&
     (![4,0x6474e552].contains s.kind || s.filesz == 0 || i.loads.any fun (l,_) => stored l s.vaddr s.filesz s.offset)
