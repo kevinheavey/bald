@@ -101,6 +101,12 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             .map(bald_coff_types::SymbolId::from_usize_unchecked);
         Ok(ids.map(|id| object.symbol_name_at(id)).collect())
     }
+    /// `bald_pe_lto_policy::definition` in the bitcode with summary `data`.
+    pub fn bitcode_definition(&self, data: &[u8], name: &[u8]) -> Option<(bool, bool)> {
+        let bitcode = &self.inputs[self.summaries.get(&(data.as_ptr() as usize))?].bitcode;
+        let metadata = bitcode.metadata(self.session.as_ref()?).ok().or_else(|| bitcode.minimized_metadata())?;
+        bald_pe_lto_policy::definition(&metadata.symbols, name)
+    }
     /// NOREF retains original undefineds that resolved to selected imports,
     /// even when codegen eliminated their last caller.
     pub fn directive_view_with_imports(
@@ -575,14 +581,9 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         if roots.filter.lld && !unresolved.allowed {
             let mut weak_undefined = rustc_hash::FxHashSet::default();
             for key in &self.selected {
-                weak_undefined.extend(
-                    self.inputs[key]
-                        .bitcode
-                        .metadata(self.session.as_ref().unwrap())?
-                        .symbols
-                        .iter()
-                        .filter_map(|(name, flags)| (flags & 0x700 == 0x500).then_some(name.as_slice())),
-                );
+                let symbols = &self.inputs[key].bitcode.metadata(self.session.as_ref().unwrap())?.symbols;
+                let weak = symbols.iter().filter(|(_, flags)| flags & 0x700 == 0x500);
+                weak_undefined.extend(weak.map(|(name, _)| name.as_slice()));
             }
             undefined = bald_pe_lto_policy::undefined_with_weak(
                 &objects.iter().map(Arc::as_ref).collect::<Vec<_>>(),

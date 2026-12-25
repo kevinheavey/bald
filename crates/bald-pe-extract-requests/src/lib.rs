@@ -15,12 +15,16 @@ type Member = (usize, u64);
 /// The `suspects` lld-link would report as duplicates (LLD #31950): the
 /// member and a command-line object (`eager`) both define the name, not
 /// both in COMDATs. link.exe, reading objects first, leaves the member out.
+/// `bitcode` tells of a definition in bitcode, whose summary does not,
+/// whether it is weak and whether it is in a COMDAT: lld-link replaces a weak
+/// one outside COMDATs.
 pub fn duplicates<'o, 'a: 'o>(
     par: &bald_par::Par,
     suspects: impl Iterator<Item = (Member, usize)>,
     (objects, summaries): (&[ParsedCoff<'a>], &[Arc<ArchiveSymbols>]),
     member: impl Fn(Member) -> Option<&'o ParsedCoff<'a>>,
     names: &ArchiveNames<'_>,
+    bitcode: impl Fn(&ParsedCoff<'a>, &[u8]) -> Option<(bool, bool)>,
 ) -> Vec<(Member, usize)> {
     let suspects: Vec<_> = suspects.collect();
     if suspects.is_empty() {
@@ -40,7 +44,11 @@ pub fn duplicates<'o, 'a: 'o>(
     }
     (suspects.into_iter())
         .filter(|&(loc, reason)| {
-            let plain = |object: &ParsedCoff<'_>| plain_definition(object, reason, names);
+            let plain = |object: &ParsedCoff<'a>| match names.name(reason).and_then(|name| bitcode(object, name)) {
+                Some((true, false)) => None,
+                Some((_, comdat)) => Some(!comdat),
+                None => plain_definition(object, reason, names),
+            };
             let Some(member) = member(loc).and_then(plain) else { return false };
             let definers = definers.get(&reason).into_iter().flatten();
             definers.filter_map(|&at| plain(&objects[at])).any(|object| object || member)

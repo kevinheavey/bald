@@ -481,6 +481,30 @@ fn thinlto_cache_reuses_objects_across_parallel_and_edited_links() {
     }
 }
 
+/// A weak definition in bitcode after a library does not keep out the member
+/// that a reference queued: lld-link lets the member's strong one replace it.
+/// Native objects, whose weak definitions are weak externals, do the same.
+#[test]
+fn a_later_weak_bitcode_definition_does_not_cancel_a_queued_member() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    let target = "x86_64-pc-windows-msvc";
+    let entry = cc(&t, "entry", "int choose(void); int entry(void){return choose();}", target, "-fno-lto");
+    let member = cc(&t, "member", "int choose(void){return 42;}", target, "-fno-lto");
+    let members = archive(&t, "members", &[&member], false);
+    for mode in ["-fno-lto", "-flto", "-flto=thin"] {
+        let weak = cc(&t, "weak", "__attribute__((weak)) int choose(void){return 7;}", target, mode);
+        for inputs in [[&entry, &members, &weak], [&members, &entry, &weak]] {
+            run(command(&t, &library, "x64").args(inputs));
+            assert_runs_42(&t.path("app.exe"));
+            let asm = disassemble(&t.path("app.exe"));
+            assert!(asm.contains("$0x2a"), "{mode}: {asm}");
+        }
+    }
+}
+
 /// A strong definition in one bitcode file and an inline copy in another are
 /// duplicates, as they are in native objects.
 #[test]
