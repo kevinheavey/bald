@@ -812,8 +812,10 @@ are about single functions. Stream 84 should remove the last of these:
   counts its fragments in 32 bits.
 
 **Assumptions about unwind records.** [FrameClaims](../verification/aeneas/FrameClaims.lean) proves `UnwindClaim` from
-`Supplied`. These are facts about Bald's own code, which stream 88 still
-has to prove. If the collector lost a record, the theorem would not show it:
+`Supplied`. These are facts about Bald's own code. Stream 88 has proved `sizes`, `Records`, `Stored`, `Writer` and `none` from
+smaller facts. Still assumed are `solid`, that the stages call `collect_with_policy` and `write_eh_frame` with what layout passed on
+(`Shipped`, `Passed`), what both read from the input files (`Read`, `Serves`, `Whole`), and `Shared`, `Same` and `Called` below.
+No theorem covers a link with an index in ordinary mode, PLT records in this stage, wide tables or incremental links:
 
 - `sizes`: the collector succeeds for inputs that the reference links. `FrameOrdinary.sizes` proves this for both modes, if the stage calls
   `collect_with_policy`, that reads sections which the reference takes (`Read`, `Taken`), and there are fewer than 2³² sections and records.
@@ -1361,7 +1363,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | 85 | Addresses, segments and symbol values | [Proved](aeneas.md): the LOADs and addresses of a default layout (`bald-layout-segments`, `bald-layout-builtin-step::plain`), also in the terms of `Addressed` (`LoadStage`); the values of symbols in copied and merged sections (`bald-layout-assign-symbols`), and of each kind of global (`bald-layout-assign-values`); the thread-local block (`TlsStage`). Left: the [open parts](#open-parts-of-stream-85) |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
 | 87 | Relocated section contents | **Finished.** [The theorem](link-reference.md#relocated-contents) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is in the assumption about the writer, since `run_fresh` and `JobWriter::run` write through raw pointers |
-| 88 | Unwind records and `.eh_frame_hdr` | `UnwindClaim` is proved from `Supplied` ([theorem](aeneas.md#small-crates-from-one-catalog)). `Records`, `Stored` and `Writer` are proved from what the stages read and how they call each other (`FrameJoined`, `FrameHeadless`, `FrameOrdinary`, `FrameBare`), and so is `sizes`. Left: [assumptions about Bald's own code](#stream-10-rust-equivalence), first what layout passes on (`Passed`) and what both read from the inputs (`Read`, `Serves`) |
+| 88 | Unwind records and `.eh_frame_hdr` | **Finished.** `UnwindClaim` is proved from `Supplied` ([theorem](aeneas.md#small-crates-from-one-catalog)), and `sizes`, `Records`, `Stored` and `Writer` from what the stages read and how they call each other (`FrameJoined`, `FrameHeadless`, `FrameOrdinary`, `FrameBare`). [What it assumes](#stream-10-rust-equivalence) is mainly what layout passes on (`Passed`) and what both stages read from the inputs (`Read`, `Serves`) |
 | 89 | Headers, symbol tables and the written file | **Finished.** [The theorem](aeneas.md#headers-of-an-ordinary-elf-file) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is `HeaderStage.leaves`: these writers change only `headerZone` and the end of the file |
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |
 
@@ -1621,7 +1623,7 @@ These parts have no proof about Rust yet:
   default for x86-64. `-z separate-code` and a larger `-z max-page-size` pack the file. Then `extent` has no proof for LOADs without file bytes.
 - **Fields of `Addressed` without a theorem.** `placed`.
 
-**Stream 88 so far.** [FrameClaims](../verification/aeneas/FrameClaims.lean) proves `UnwindClaim` from `Supplied`, the
+**Stream 88 is finished.** [FrameClaims](../verification/aeneas/FrameClaims.lean) proves `UnwindClaim` from `Supplied`, the
 [assumptions about unwind records](#stream-10-rust-equivalence). `sound` joins [FrameIndexed](../verification/aeneas/FrameIndexed.lean)
 (the reference finds one correct entry for each function), [FrameLoaded](../verification/aeneas/FrameLoaded.lean) (loads
 hold both sections, and the distances reach) and [FrameTouches](../verification/aeneas/FrameTouches.lean) (its part of
