@@ -483,7 +483,8 @@ pub fn plan(
     // a name its old one no longer defines, but that name changed hands.
     let had = competing.then(|| owner.clone());
     if competing {
-        bald_elf_replace_copies::elect(objects.iter().map(|p| p.0), &defines, &mut owner, options.order)?;
+        let there = |name: &[u8]| other(name).is_some();
+        bald_elf_replace_copies::elect(objects.iter().map(|p| p.0), &defines, &mut owner, &there, options.order)?;
     }
     for name in pinned.keys() {
         if !made.contains(name.as_slice()) && !options.unused.contains(name) {

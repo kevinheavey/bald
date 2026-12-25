@@ -137,31 +137,32 @@ fn loads(
             None => eager.get(&input.key).copied(),
         })
         .collect();
-    let mut definer: FxHashMap<u64, usize> = FxHashMap::default();
-    for (i, input) in inputs.iter().enumerate() {
-        for &name in &input.defines {
-            if definer.insert(name, i).is_some_and(|other| other != i) || edited.contains(input.key.as_str()) {
-                unsure.insert(name);
-            }
-        }
-    }
     unsure.extend(shelf.library_names(par, hash)?);
+    // Those of an edited input may be there or not, too.
+    let edits: Vec<bool> = inputs.iter().map(|input| edited.contains(input.key.as_str())).collect();
+    let definers = Definers::new(par, &inputs, |i, name| edits[i] || unsure.contains(&name));
+    // Which members each input surely has loaded, and when. (On every core: a Rust link asks for a million names.)
+    let member: Vec<bool> = inputs.iter().map(|input| archive_of(&input.key).is_some()).collect();
+    let loaded_by = |asker: usize| -> Vec<(usize, Loads)> {
+        let Some(from) = places[asker].filter(|_| !edits[asker]) else { return Vec::new() };
+        let found = inputs[asker].asks.iter().filter_map(|&name| {
+            let of = definers.only(name).filter(|&of| member[of])?;
+            match from.cmp(&places[of]?) {
+                std::cmp::Ordering::Less => Some((of, Loads::First)),
+                std::cmp::Ordering::Equal => Some((of, Loads::Within)),
+                std::cmp::Ordering::Greater => None,
+            }
+        });
+        let mut found: Vec<_> = found.collect();
+        found.sort_unstable();
+        found.dedup();
+        found
+    };
+    let loaded_by: Vec<Vec<(usize, Loads)>> = par.into_iter(0..inputs.len()).map(loaded_by).collect();
     let mut loads = vec![Loads::Unknown; inputs.len()];
-    let outright = |i: &usize| archive_of(&inputs[*i].key).is_none() && places[*i].is_some();
-    let mut next: Vec<usize> = (0..inputs.len()).filter(outright).collect();
+    let mut next: Vec<usize> = (0..inputs.len()).filter(|&i| !member[i] && places[i].is_some()).collect();
     while let Some(asker) = next.pop() {
-        if edited.contains(inputs[asker].key.as_str()) {
-            continue;
-        }
-        for name in inputs[asker].asks.iter().filter(|name| !unsure.contains(name)) {
-            let Some(&member) = definer.get(name) else { continue };
-            let Some((from, to)) = places[asker].zip(places[member]) else { continue };
-            let found = match from.cmp(&to) {
-                _ if archive_of(&inputs[member].key).is_none() => continue,
-                std::cmp::Ordering::Less => Loads::First,
-                std::cmp::Ordering::Equal => Loads::Within,
-                std::cmp::Ordering::Greater => continue,
-            };
+        for &(member, found) in &loaded_by[asker] {
             if loads[member] == Loads::Unknown {
                 next.push(member);
             }
@@ -171,6 +172,45 @@ fn loads(
     let members = inputs.into_iter().zip(places).zip(loads);
     let members = members.filter(|((input, _), _)| archive_of(&input.key).is_some());
     Ok(members.filter_map(|((input, place), loads)| Some((input.key, (place?, loads)))).collect())
+}
+
+/// Which input defines each name, by its hash, if surely only one does.
+struct Definers(Vec<FxHashMap<u64, Option<usize>>>);
+
+impl Definers {
+    const SHARDS: usize = 64;
+
+    fn shard(name: u64) -> usize {
+        (name >> 32) as usize % Self::SHARDS
+    }
+
+    /// `unsure`: whether what an input defines may not be there, or something else may define the name.
+    fn new(par: &bald_par::Par, inputs: &[Input], unsure: impl Fn(usize, u64) -> bool + Sync) -> Self {
+        // Each run of inputs sorts what it defines by shard, and then each shard is filled from all runs in order.
+        const RUN: usize = 256;
+        let runs: Vec<Vec<Vec<(u64, usize)>>> = (par.chunks(inputs, RUN).enumerate())
+            .map(|(run, inputs)| {
+                let mut shards = vec![Vec::new(); Self::SHARDS];
+                for (i, input) in inputs.iter().enumerate() {
+                    input.defines.iter().for_each(|&name| shards[Self::shard(name)].push((name, run * RUN + i)));
+                }
+                shards
+            })
+            .collect();
+        let fill = |shard: usize| {
+            let mut of: FxHashMap<u64, Option<usize>> = FxHashMap::default();
+            for &(name, input) in runs.iter().flat_map(|run| &run[shard]) {
+                let only = (!unsure(input, name)).then_some(input);
+                of.entry(name).and_modify(|known| *known = known.filter(|&known| Some(known) == only)).or_insert(only);
+            }
+            of
+        };
+        Self(par.into_iter(0..Self::SHARDS).map(fill).collect())
+    }
+
+    fn only(&self, name: u64) -> Option<usize> {
+        self.0[Self::shard(name)].get(&name).copied().flatten()
+    }
 }
 
 /// An input of the link: the hashes of the names that it asks for strongly, and of those that it defines.

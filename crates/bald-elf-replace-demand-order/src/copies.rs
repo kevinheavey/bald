@@ -123,26 +123,49 @@ impl<'a> Shifted<'a> {
             return Self { inputs, moving };
         }
         next.iter().for_each(|&i| moving[i] = true);
-        // Which inputs that are loaded when asked define each name: the first one, and for each more a link to the next.
-        let mut definers: FxHashMap<u64, usize> = FxHashMap::default();
-        let mut links: Vec<(usize, usize)> = Vec::new();
-        for (i, _) in inputs.iter().enumerate().filter(|(_, input)| input.asked) {
-            inputs[i].defines(|name, _| {
-                let link = links.len();
-                links.push((i, definers.insert(name.2, link).unwrap_or(usize::MAX)));
-                false
-            });
-        }
-        while let Some(input) = next.pop() {
-            inputs[input].asks(&mut |name| {
-                let mut at = definers.remove(&name); // Another ask for the name adds none.
-                while let Some(&(definer, more)) = at.and_then(|at| links.get(at)) {
-                    if !std::mem::replace(&mut moving[definer], true) {
-                        next.push(definer);
-                    }
-                    at = Some(more);
+        // Which inputs that are loaded when asked define each name, in shards, each sorted.
+        const SHARDS: u64 = 64;
+        let runs: Vec<Vec<Vec<(u64, usize)>>> = (par.chunks(&inputs, 256).enumerate())
+            .map(|(run, some)| {
+                let mut shards = vec![Vec::new(); SHARDS as usize];
+                for (i, input) in some.iter().enumerate().filter(|(_, input)| input.asked) {
+                    input.defines(|name, _| {
+                        shards[(name.2 % SHARDS) as usize].push((name.2, run * 256 + i));
+                        false
+                    });
                 }
-            });
+                shards
+            })
+            .collect();
+        // In each shard, where the inputs that define a name are among all of its.
+        type Shard = (Vec<(u64, usize)>, FxHashMap<u64, usize>);
+        let gather = |shard: usize| -> Shard {
+            let mut all: Vec<(u64, usize)> = runs.iter().flat_map(|run| &run[shard]).copied().collect();
+            all.sort_unstable();
+            let mut first: FxHashMap<u64, usize> = FxHashMap::default();
+            for (at, &(name, _)) in all.iter().enumerate() {
+                first.entry(name).or_insert(at);
+            }
+            (all, first)
+        };
+        let definers: Vec<Shard> = par.into_iter(0..SHARDS as usize).map(gather).collect();
+        // From those found last to those that they ask for, until none is new. An edit of a crate that much depends on
+        // reaches most members.
+        while !next.is_empty() {
+            let asks = |&input: &usize| {
+                let mut more: Vec<usize> = Vec::new();
+                inputs[input].asks(&mut |name| {
+                    let (all, first) = &definers[(name % SHARDS) as usize];
+                    let of = first.get(&name).map_or(&[][..], |&at| &all[at..]);
+                    let of = of.iter().take_while(|&&(other, _)| other == name).map(|&(_, definer)| definer);
+                    more.extend(of.filter(|&definer| !moving[definer]));
+                });
+                more.sort_unstable();
+                more.dedup();
+                more
+            };
+            let found: Vec<usize> = par.iter(&next).flat_map_iter(asks).collect();
+            next = found.into_iter().filter(|&definer| !std::mem::replace(&mut moving[definer], true)).collect();
         }
         Self { inputs, moving }
     }
@@ -204,7 +227,7 @@ pub(super) fn contested(
         held
     };
     let mut held: Vec<(Key, bool, usize)> = par.iter(inputs).enumerate().flat_map_iter(holds).collect();
-    held.sort_unstable();
+    par.sort_unstable(&mut held);
     // The one of several members that comes first can keep the others out, if something asks for the name.
     let lazily = |of: &&[(Key, bool, usize)]| {
         let settled = of.iter().any(|&(_, wins, i)| wins && !inputs[i].asked);

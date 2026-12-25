@@ -5582,6 +5582,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-types",
  "bald-par",
+ "bald-rayon",
  "rustc-hash",
 ]
 
