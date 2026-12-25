@@ -2045,14 +2045,19 @@ modules = { MergeEqual = ["same_sound", "group_equal_sound"] }
 
 [layout-bin-merge-finish]
 uses = ["layout-bin-merge-dedup"]
-roots = ["crate::lay_shards", "bald_layout_bin_merge_dedup::name_regions", "crate::place_name", "crate::place_names", "crate::names_of_outputs", "crate::bases_in", "crate::rebase", "crate::place_shards", "crate::rebase_table", "crate::rebase_tables", "crate::_::bases"]
-include = ["bald_arithmetic::_", "bald_layout_bin_merge_dedup::ShardDedup", "bald_layout_bin_merge_dedup::name_regions", "bald_layout_merge_types::OutputSection", "bald_address_domains::_", "bald_layout_merge_types::_::from_usize_unchecked", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_bin_merge_names::MergeNameId", "bald_layout_bin_merge_names::_::index", "bald_layout_bin_merge_names::_::from_usize_unchecked", "bald_layout_bin_merge_core::MergeInputId", "bald_layout_bin_merge_core::_::index", "bald_par::ParIteratorExt::for_each_par"]
+roots = ["crate::lay_shards", "bald_layout_bin_merge_dedup::name_regions", "crate::place_name", "crate::place_names", "crate::names_of_outputs", "crate::bases_in", "crate::rebase", "crate::place_shards", "crate::rebase_table", "crate::rebase_tables", "crate::_::bases", "crate::finish_merge_dedup"]
+include = ["bald_arithmetic::_", "bald_layout_bin_merge_dedup::ShardDedup", "bald_layout_bin_merge_dedup::name_regions", "bald_layout_merge_types::OutputSection", "bald_address_domains::_", "bald_layout_merge_types::_::from_usize_unchecked", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_bin_merge_names::MergeNameId", "bald_layout_bin_merge_names::_::index", "bald_layout_bin_merge_names::_::from_usize_unchecked", "bald_layout_bin_merge_core::MergeInputId", "bald_layout_bin_merge_core::_::index", "bald_par::ParIteratorExt::for_each_par", "bald_layout_bin_names::OrphanNaming", "bald_layout_bin_merge_dedup::FragTableId", "bald_layout_bin_merge_dedup::_::index", "bald_layout_bin_merge_names::MergeMetadata", "bald_input_types::InputSectionId", "bald_elf_types::_", "bald_layout_placement::merge::MergeRows", "bald_layout_placement::merge::_::from_assigned", "bald_layout_placement::Placement", "bald_layout_placement::PlacementTarget", "bald_layout_placement::_::MERGE", "bald_layout_placement::_::merge_map", "bald_layout_placement::_::checked_merge_map", "bald_layout_placement::_::output_section", "bald_layout_merge_types::MergeMapId", "bald_layout_merge_types::_::from_u32", "bald_layout_merge_types::_::eq", "bald_layout_section_init::append_tail", "bald_input_types::_::file", "bald_input_types::_::section", "bald_input_types::_::index", "bald_input_types::FileId", "bald_input_types::SectionId"]
+opaque = ["crate::rebased_tables", "crate::entry_size", "crate::follows_default", "crate::oversized", "crate::too_large", "crate::take_small_data", "crate::plan_writes", "crate::deferred_tables", "bald_input_types::ObjectFile"]
 parallel = true
+arbitrary = true
 cases = "ShardRegionsCases"
-modules = { Straight = [], ShardRegions = ["lay_shards_sound", "place_name_ends", "laid_apart", "rebase_ends"], ShardBases = ["names_ends", "bases_ends"], ShardNames = ["name_regions_ends", "place_names_ends"], ShardPlaces = ["place_shards_sound", "rebase_table_sound", "rebase_tables_sound"], MergeStageGrouped = ["shelves_of_routed", "power_divides"], MergeStageSections = ["pool_room"], MergeStageNames = ["names_of_placed", "rested_of_section", "rested_of_shelves", "finished_of_rebase", "rests_of_names"], MergeStageCut = ["tables_of_accepted", "eligible_of_accepted", "cut_of_scan"] }
+modules = { Straight = [], ShardRegions = ["lay_shards_sound", "place_name_ends", "laid_apart", "rebase_ends"], ShardBases = ["names_ends", "bases_ends"], ShardNames = ["name_regions_ends", "place_names_ends"], ShardPlaces = ["place_shards_sound", "rebase_table_sound", "rebase_tables_sound"], NameSections = ["name_sections_ends"], FinishSteps = ["input_sections_gives", "store_entry_sizes_gives"], ShardTails = ["place_names_behind", "place_shards_behind", "append_tails_gives"], FinishRows = ["finish_tables_gives", "closure_gives", "from_assigned_gives"], FinishWhole = ["finish_gives"], FinishSample = [], FinishWitness = ["look_finds", "holds", "applies"], MergeStageGrouped = ["shelves_of_routed", "power_divides"], MergeStageSections = ["pool_room"], MergeStageNames = ["names_of_placed", "rested_of_section", "rested_of_shelves", "finished_of_rebase", "rests_of_names"], MergeStageFinish = ["names_of_whole"], MergeStageCut = ["tables_of_accepted", "eligible_of_accepted", "cut_of_scan"] }
 
 [layout-bin-merge-finish.models]
+# It must be able to return, or nothing would follow from a theorem about it.
+"bald_layout_script_types.OutSecs.get_default_sec" = "arbitrary"
 "bald_layout_bin_merge_names.MergeNameId.Insts.CoreCloneClone.clone" = "fun x => ok x"
+"bald_layout_merge_types.OutputSectionId.Insts.CoreCloneClone.clone" = "fun x => ok x"
 # `name_regions` does not look at the writes.
 "bald_layout_merge_types.MergeWrite" = "Unit"
 # These parts of an output section are not read.
@@ -2060,6 +2065,20 @@ modules = { Straight = [], ShardRegions = ["lay_shards_sound", "place_name_ends"
 "bald_output_section_bits.ScriptInputPolicy" = "Unit"
 "bald_output_section_bits.BackendMetadata" = "Unit"
 "bald_output_section_bits.HostedInputs" = "Unit"
+# A table that the caller gives away is the caller's, so Aeneas can't follow it into `rebase_tables`.
+"rebased_tables" = "fun par tables sections deferred sec_out places => do let moved ← rebase_tables par tables.slice sections deferred sec_out places; ok (.from moved.val moved.property,fun tables => tables)"
+# The table and the output section of a merged input. An empty table is an error.
+"bald_layout_merge_types.FragMap" = "bald_layout_merge_types.OutputSectionId × Option (Slice bald_layout_merge_types.MergeFrag) × Bool"
+"bald_layout_merge_types.FragMap.new" = "fun _ out rows _ => do massert (rows.val ≠ []); ok (out,some rows,true)"
+"bald_layout_merge_types.FragMap.alias" = "fun _ out rows _ => do massert (rows.val ≠ []); ok (out,some rows,false)"
+# A table that is made on first use.
+"bald_layout_merge_types.FragMap.lazy" = "fun _ out _ _ owner => ok (out,none,owner)"
+"bald_layout_merge_types.LazyFrags" = "Unit"
+# Memory, errors, what the scan found and the recorded writes are only passed on.
+"bald_input_storage.LinkStorage" = "Unit"
+"anyhow.Error" = "Unit"
+"bald_layout_bin_merge_core.FragScan" = "Unit"
+"bald_layout_merge_types.MergeWritePlan" = "Unit"
 
 [resolve-load-order]
 uses = ["output-apply-types"]

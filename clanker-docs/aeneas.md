@@ -1763,7 +1763,6 @@ still need models.
 | Function | What blocked it | What to do |
 |---|---|---|
 | `write_eh_frame` (88, 127) | The structure above. Loops and shared branches while `out: &mut ImageMut<'_>`, a borrow inside a borrow, was lent. Opaque `ImageMut` and `SharedMut` | Three cuts, at the records, the search table and its 64-bit form, each with a plain `&mut [u8]` or `out` alone. Include both types |
-| `finish_merge_dedup` (84) | `into_iter()` over a vector of `&mut [T]`, then `zip` and `map` | A function of its own from `finish_table` on |
 | `classify` of `bald-layout-dyn-imports` (123), `hinted_chunks` (79) | `map_par`, whose closure belongs to the trait | Include `bald_par::ParIteratorExt::map_par` |
 | `diagnose_undefined` | An option of a borrow that two branches expand differently | Translates since e2526a50 |
 | `settle_in_scan_order` | `let DrainState { chosen, .. } = &mut state` makes borrows of borrows. Then `&mut Chosen<'link>` in a loop | Take `state` apart by value. A loop may pass on a parameter `chosen: &mut Chosen<'link>`, but not keep a reborrow of it in a variable that changes |
@@ -1818,6 +1817,9 @@ Calls into the standard library need an entry in the list `keeps_places` of that
 `tests/lean_control/moved_borrows.rs` has a function for each forbidden case, and all of them have to be rejected.
 `tests/lean_control/written_values.rs` runs functions that write through borrows and compares the result with the evaluated
 translation. Add each new form there.
+
+A function that is opaque might move the rows, so each of its callers fails with "Unreachable". Translate its body too, as for `append_tail` in
+`finish_merge_dedup`, or let it take the table by value.
 
 Still rejected: a function that makes the table itself, for example a local array of `&mut` slices or a `Vec` filled with them, and a
 closure that captures the table. For those, write through a private trait:
@@ -3409,6 +3411,13 @@ functions of nine crates together, since one table passes through all of them.
   are scheduled (`named_returns`). It assumes at least two shards, fewer than 2^64 / 96 fragments, and a scan that estimates every shard or none.
   They need limits on the number of fragments and on the end of a shard. Bald checks these once per link: `countable` refuses merged sections whose
   shards could count past 2^63, and the grouped route takes at most 128 MiB, except for blocks of a linker script, where it calls `countable` too. [MergeLimits](../verification/aeneas/MergeLimits.lean) derives the limits from that.
+- [FinishWhole](../verification/aeneas/FinishWhole.lean): `finish_merge_dedup` as a whole (`finish_gives`). Every merged name gets a section of its own with its name, alignment
+  and flags, its shards lie one after another there, and every input gets the section of its name and the rows of its table with the bases of their shards.
+  The steps are in [NameSections](../verification/aeneas/NameSections.lean), [FinishSteps](../verification/aeneas/FinishSteps.lean),
+  [ShardTails](../verification/aeneas/ShardTails.lean) and [FinishRows](../verification/aeneas/FinishRows.lean).
+  [FinishWitness](../verification/aeneas/FinishWitness.lean) shows that its assumptions hold for a small link.
+  Writing that example showed that `get_default_sec` had a model from `[models]` that always fails, so that nothing could meet the assumptions.
+  Look at the models that an entry shares before you assume that a function returns.
 - [MergeStageNames](../verification/aeneas/MergeStageNames.lean) puts the output names of a link together. `rests_of_names` gives the field `rests` of `Computed`
   for all tables of either route, if the shards and the output sections are as `Names` says. `names_of_placed` proves its other fields from `place_names`, which
   `finish_merge_dedup` calls for all names at once.

@@ -767,8 +767,19 @@ are about single functions. Stream 84 should remove the last of these:
   results in order. The model in `[layout-bin-merge-names.models]` does this one chunk after the other. It stands for the zipped `chunks_mut`,
   `enumerate`, `map` and `collect` in Rust, which Aeneas rejects because the slices hold borrows.
 - `dedup_frags` calls `merge_names` and then `dedup_named`, with its own sections in both, and `prescan_grouped` does the same with `scan`, `merge_names` and `dedup`.
-- `finish_merge_dedup` calls `place_shards` with these shards and its output sections, then `rebase_tables`
-  with the result, and later steps only make the sections larger. [names_of_placed and rests_of_names](../verification/aeneas/MergeStageNames.lean) prove the rest.
+- [finish_gives](../verification/aeneas/FinishWhole.lean) is about `finish_merge_dedup` as a whole, if it returns a result. It assumes:
+  - `get_sec` and `get_default_sec` return a section of the name that they are asked for, either one that is there or a new, empty one at the end
+    with a power of two as its alignment (`Finds`). `get_exact` in [OutputLookup](../verification/aeneas/OutputLookup.lean) proves this for both, in a
+    translation of its own and without a linker script. What is assumed is that the two translations mean the same function;
+  - `take_small_data` changes nothing. It returns at once unless the first file is for RISC-V;
+  - no table is left for later (`Handed.now`). Bald leaves the debug strings of a giant link for later, so such a link is not covered;
+  - `rebased_tables` is `rebase_tables` on a table that the caller gives away. Its model says so, and its body is that call;
+  - what `dedup_named` and `merge_names` return is as `Handed` says. It is not derived from their theorems yet. No section is GNU MBIND.
+
+  It says nothing about the writes that are recorded for the output (`plan_writes`), and nothing about where ordinary contents go that don't fit below 4 GiB
+  before the merged ones (`append_tail` moves their placements).
+  [FinishWitness](../verification/aeneas/FinishWitness.lean) has a small link that meets all of this. Later steps only make the sections larger, which
+  [names_of_whole](../verification/aeneas/MergeStageFinish.lean) takes as given.
 - On the grouped route, `room` returns as many records as it is asked for. In the parallel loop of `place_shards`
   - each of the 32 shards runs `Shard::place` once, and changes only its own shard besides the table (Rust checks this: each closure has one `&mut Shard`);
   - all of them write into one table through `SharedMut`, which Rust does not check. No two of these writes may meet: a fragment belongs to one shard, which writes only
@@ -1390,7 +1401,9 @@ One session has everything that is left. Bald never removes single fragments.
   and both routes. For the ordinary route, `section_rests`, `hashed_row`, `exact_row` and `rested_of_section` lead there from
   `merge_shard_sound`, and `exact_named` and `hashed_named` in [MergeNamedRows](../verification/aeneas/MergeNamedRows.lean) give the rows
   of every table that `dedup_named` makes. `fit_of_named` in [MergeNamesFit](../verification/aeneas/MergeNamesFit.lean) derives what it needs of the names from the result of `merge_names`.
-  What is left is `finish_merge_dedup`, of which the steps that matter here have proofs (see below).
+  `finish_gives` in [FinishWhole](../verification/aeneas/FinishWhole.lean) says what `finish_merge_dedup` leaves, and `names_of_whole` in
+  [MergeStageFinish](../verification/aeneas/MergeStageFinish.lean) makes the `Names` of `rests_of_names` from it. What is left is to derive its hypothesis `Handed` from the
+  theorems about `merge_names` and `dedup_named`, and the pools of the finished layout.
 - For `tables`, `tables_of_accepted` needs only that a row names a table of the list, and that the section has the flags of an accepted one. For
   `cut`, `cut_of_scan` in [MergeStageCut](../verification/aeneas/MergeStageCut.lean) leads from the scan of a section in Bald's file to
   the reference's part in its edited copy, if `is_mergeable` accepts the section and `stored` in `bald-input-types` reads it.
@@ -1399,10 +1412,9 @@ One session has everything that is left. Bald never removes single fragments.
   [SectionKept](../verification/aeneas/SectionKept.lean) proves the test for this. `loaded_kept` in [ContentsRefuse](../verification/aeneas/ContentsRefuse.lean) proves that `rewrite` makes no new contents for one. The serial loop of `parse_for_link` and its parallel path (`group_makes`) keep only what `rewrite` returns.
 - Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed`. `rested_of_shelves` gives `rests_of_names` the rows
   of the grouped route, for any number of batches, and `shelves_of_routed` gets the shards for it from `dedup_in_batches` or from `scan` and `dedup`. What is left
-  is in `prescan_grouped` and `finish_merge_dedup`, their callers. `prescan_grouped` translates, but a theorem about it needs `merge_names`, which has an entry of its own.
-- `finish_merge_dedup` is not translated as a whole. The steps that `Computed` needs have proofs in [ShardPlaces](../verification/aeneas/ShardPlaces.lean): how it numbers and
-  places the names (`place_shards_sound`), and that it moves every table that is not deferred by the bases of its own section (`rebase_tables_sound`). To translate the
-  whole, give everything from `finish_table` on a function of its own, since an iterator that owns `&mut` slices does not translate.
+  is in `prescan_grouped`, their caller. It translates, but a theorem about it needs `merge_names`, which has an entry of its own.
+- `finish_merge_dedup` returns: `finish_gives` only says what a result is like. Its steps up to the places of the shards and the tables return
+  (`name_sections_ends`, `place_shards_sound`, `rebase_tables_sound`).
 - For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` places the shards with the same `lay_shards` and `rebase` as the
   ordinary route, so `lay_shards_sound` and `rebase_ends` cover it. That it passes the shards on in order is read from the code.
 - [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks, and all shards of a link return with one array

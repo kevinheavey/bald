@@ -1,4 +1,4 @@
-import LayoutBinMergeFinish
+import FinishSample
 
 /-! Regions of four shards, one of them empty. -/
 open Aeneas Aeneas.Std Result bald_layout_bin_merge_finish
@@ -86,5 +86,10 @@ def TablesRebased : Option (List (List Nat)) :=
   match moved.match with
   | .ok tables => some (tables.val.map fun t : Slice bald_layout_merge_types.MergeFrag => t.val.map fun r : bald_layout_merge_types.MergeFrag => r.out_off.val)
   | _ => none
+
+/-- The whole of `finish_merge_dedup` for a small link. -/
+def WholeFinished := FinishSample.shown
+def InputsRouted := FinishSample.shown
+def NamesFound := FinishSample.shown
 
 end ShardRegionsCases

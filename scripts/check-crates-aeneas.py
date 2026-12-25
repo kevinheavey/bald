@@ -765,6 +765,9 @@ class Mode:
 
     def observe(self, cwd, crate, guards):
         text = (SRC / f"{crate['cases']}.lean").read_text()
+        # The crate's own modules are not compiled yet, so one that the cases import first becomes part of them.
+        for module in set(crate["modules"]) & set(imports(SRC / f"{crate['cases']}.lean")):
+            text = text.replace(f"import {module}\n", (SRC / f"{module}.lean").read_text())
         (cwd / "Observe.lean").write_text(f"{text}\nopen {crate['cases']}\n{guards}")
 
     def baseline(self, name, crate, rows, edited, pool):

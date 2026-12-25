@@ -3,12 +3,12 @@ use bald_par::ParIteratorExt;
 use rayon::prelude::*;
 
 use bald_arithmetic::align_up_pow2 as align_up;
-use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR};
+use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_MERGE, SHF_STRINGS};
 use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
-use bald_layout_bin_merge_core::MergeInputId;
+use bald_layout_bin_merge_core::{MergeInputId, ScanSec};
 use bald_layout_bin_merge_dedup::{PreDedupN, ShardDedup, expand_results, first_result, name_regions, ordered_starts};
-use bald_layout_bin_merge_names::MergeNameId;
+use bald_layout_bin_merge_names::{MergeMetadata, MergeNameId};
 use bald_layout_merge_types::{
     FragMap, LazyFrags, MergeFrag, MergeWritePlan, MergeWritePlanBuilder, OutputSection, OutputSectionId,
 };
@@ -158,8 +158,24 @@ fn rebase_tables<const SHARDS: usize>(
     });
 }
 
+/// `rebase_tables` for tables that the caller gives away.
+#[inline]
+fn rebased_tables<'link, const SHARDS: usize>(
+    par: &bald_par::Par,
+    mut tables: Vec<&'link mut [MergeFrag]>,
+    sections: &[MergeInputId],
+    deferred: &[bool],
+    sec_out: &[OutputSectionId],
+    places: &ShardPlaces<SHARDS>,
+) -> Vec<&'link mut [MergeFrag]> {
+    rebase_tables(par, &mut tables, sections, deferred, sec_out, places);
+    tables
+}
+
 /// Give the shards of every name their place in its output section, `osec_of`.
-/// The first section that gets too large, if there is one.
+/// The first section that gets too large, if there is one. A partial link has
+/// many sections, and the loops over them are faster in a function of their own.
+#[inline(never)]
 fn place_shards<const SHARDS: usize>(
     shards: &[ShardDedup<'_>],
     osec_of: &[OutputSectionId],
@@ -176,125 +192,147 @@ fn place_shards<const SHARDS: usize>(
     }
 }
 
-pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
-    par: &bald_par::Par,
-    pd: PreDedupN<'link, OFFSETS>,
-    context: MergeDedupContext<'_, '_, 'link>,
+/// The size of the entries of a section, and whether they are strings.
+type EntrySize = (u64, u64);
+
+/// Whether GNU ld's default script stays in force beside `script`.
+fn follows_default(script: Option<&bald_script_sections::Sections>) -> bool {
+    script.is_some_and(|script| (script.default_precedes || script.insert().is_some()) && !script.lld)
+}
+
+/// Give each name its output section, in first-occurrence (command-line) order.
+/// `by_default` asks for the sections of the default script.
+fn name_sections(
+    names: &[&[u8]],
+    metadata: &[MergeMetadata],
+    alignments: &[u64],
+    by_default: bool,
     outsecs: &mut OutSecs,
-    placements: &mut [&'link mut [Placement]],
-) -> Result<(MergeRows<'link>, bool, MergeWritePlan<'link>)> {
-    let MergeDedupContext { storage, naming, files, gc_sections, script, merge_inputs } = context;
-    const { assert!(OFFSETS == SHARDS + 1) }
-    // The fragment offsets are u32, and so bound each shard.
-    if gc_sections {
-        for shard in &pd.shards {
-            for (ni, &size) in shard.sizes.iter().enumerate() {
-                if size > u32::MAX as u64 {
-                    return Err(bald_error::unsupported(format!(
-                        "merged section {} is larger than 4 GiB",
-                        String::from_utf8_lossy(pd.names[ni])
-                    )));
-                }
-            }
-        }
-    }
-    let PreDedupN {
-        scanned,
-        names,
-        name_meta,
-        name_align,
-        sec_ni,
-        representatives,
-        mut frag_tables,
-        frag_table_of,
-        frag_table_sections,
-        results,
-        result_start,
-        deferred,
-        shards,
-        many_merge_frags,
-        compact_merge_radix,
-    } = pd;
-
-    // Intern the canonical output names in first-occurrence (command-line)
-    // order.
-    let mut osec_of: Vec<OutputSectionId> = Vec::with_capacity(names.len());
-    for (ni, &nm) in names.iter().enumerate() {
-        let meta = name_meta[ni];
-        let (fl, ty) = (meta.flags, meta.kind);
-        let idx = if meta.mbind == 0 {
-            if script.is_some_and(|s| (s.default_precedes || s.insert().is_some()) && !s.lld) {
-                outsecs.get_default_sec(nm, fl, ty)
-            } else {
-                outsecs.get_sec(nm, fl, ty)
-            }
+) -> Vec<OutputSectionId> {
+    // One check of the lengths instead of one for each name.
+    let (metadata, alignments) = (&metadata[..names.len()], &alignments[..names.len()]);
+    let mut sections = Vec::with_capacity(names.len());
+    for name in 0..names.len() {
+        let MergeMetadata { flags, kind, mbind } = metadata[name];
+        let id = if mbind != 0 {
+            bald_layout_mbind::merge_section(outsecs, names[name], flags, kind, mbind)
+        } else if by_default {
+            outsecs.get_default_sec(names[name], flags, kind)
         } else {
-            bald_layout_mbind::merge_section(outsecs, nm, fl, ty, meta.mbind)
+            outsecs.get_sec(names[name], flags, kind)
         };
-        outsecs.secs[idx].flags |= fl & (SHF_ALLOC | SHF_EXECINSTR);
-        outsecs.secs[idx].align = outsecs.secs[idx].align.max(name_align[ni]);
-        osec_of.push(idx);
+        let section = &mut outsecs.secs[id.index()];
+        section.flags |= flags & (SHF_ALLOC | SHF_EXECINSTR);
+        section.align = section.align.max(alignments[name]);
+        sections.push(id);
     }
-    let mut entry_sizes = vec![None; names.len()];
-    let sec_out: Vec<OutputSectionId> = sec_ni
-        .iter()
-        .zip(&merge_inputs)
-        .map(|(&name, input)| {
-            let id = osec_of[name.index()];
-            {
-                let sh = &files[input.file().index()].sections[input.section().index()];
-                let metadata = (sh.sh_entsize, sh.sh_flags & (bald_elf_types::SHF_MERGE | bald_elf_types::SHF_STRINGS));
-                let size = &mut entry_sizes[name.index()];
-                *size = Some(match *size {
-                    None => metadata,
-                    Some(old) if old == metadata => old,
-                    _ => (0, 0),
-                });
-            }
-            id
-        })
-        .collect();
-    for (id, size) in osec_of.iter().zip(entry_sizes) {
-        if let Some((size, flags)) = size {
-            let section = &mut outsecs.secs[*id];
-            section.entsize = if section.size == 0 { size } else { 0 };
-            section.flags &= !(bald_elf_types::SHF_MERGE | bald_elf_types::SHF_STRINGS);
-            if section.entsize != 0 {
-                section.flags |= flags;
-            }
+    sections
+}
+
+/// The output section of each merge input. `sizes` gets the entry size that
+/// all inputs of a name have, or zero if they differ.
+fn input_sections(
+    files: &[FileRef<'_>],
+    inputs: &[InputSectionId],
+    name_of: &[MergeNameId],
+    osec_of: &[OutputSectionId],
+    sizes: &mut [Option<EntrySize>],
+) -> Vec<OutputSectionId> {
+    let name_of = &name_of[..inputs.len()];
+    let mut sections = vec![OutputSectionId::from_usize_unchecked(0); inputs.len()];
+    for input in 0..inputs.len() {
+        let name = name_of[input].index();
+        let size = entry_size(files, inputs[input]);
+        let known = sizes[name];
+        sizes[name] = Some(match known {
+            Some(old) if old != size => (0, 0),
+            _ => size,
+        });
+        sections[input] = osec_of[name];
+    }
+    sections
+}
+
+#[inline]
+fn entry_size(files: &[FileRef<'_>], input: InputSectionId) -> EntrySize {
+    let section = &files[input.file().index()].sections[input.section().index()];
+    (section.sh_entsize, section.sh_flags & (SHF_MERGE | SHF_STRINGS))
+}
+
+/// A section whose contents are all of one entry size says so.
+fn store_entry_sizes(osec_of: &[OutputSectionId], sizes: &[Option<EntrySize>], sections: &mut [OutputSection]) {
+    for name in 0..osec_of.len() {
+        let known = sizes[name];
+        let Some((size, flags)) = known else {
+            continue;
+        };
+        let section = &mut sections[osec_of[name].index()];
+        section.entsize = if section.size == 0 { size } else { 0 };
+        section.flags &= !(SHF_MERGE | SHF_STRINGS);
+        if section.entsize != 0 {
+            section.flags |= flags;
         }
     }
-    let small_tail = (!naming.lld
-        && !naming.replacing_script
-        && files.first().is_some_and(|file| file.e_machine == bald_elf_types::EM_RISCV))
-    .then(|| osec_of.iter().copied().find(|&id| outsecs.secs[id].name.as_ref() == b".sdata"))
-    .flatten()
-    .filter(|&id| outsecs.secs[id].size > 0)
-    .map(|id| {
-        let section = &mut outsecs.secs[id];
-        let tail = (id, section.size, section.align);
-        section.size = 0;
-        tail
-    });
-    let noutsec = outsecs.secs.len();
+}
 
-    // Lay the shard regions end to end within each output section.
-    let mut behind = Vec::new();
-    let places = match place_shards::<SHARDS>(&shards, &osec_of, &mut outsecs.secs, &mut behind) {
-        Ok(places) => places,
-        Err(osec) => {
-            return Err(bald_error::unsupported(format!(
-                "merged output section {} is larger than 4 GiB",
-                String::from_utf8_lossy(&outsecs.secs[osec].name)
-            )));
-        }
-    };
+/// The first name with a shard that is too large for the offsets of fragments.
+fn oversized(shards: &[ShardDedup<'_>]) -> Option<usize> {
+    shards.iter().find_map(|shard| shard.sizes.iter().position(|&size| size > u32::MAX as u64))
+}
 
-    for (id, size, alignment) in small_tail.into_iter().chain(behind) {
-        bald_layout_section_init::append_tail(&mut outsecs.secs, placements, id, size, alignment);
+#[cold]
+fn too_large(what: &str, name: &[u8]) -> anyhow::Error {
+    bald_error::unsupported(format!("{what} {} is larger than 4 GiB", String::from_utf8_lossy(name)))
+}
+
+/// Take the ordinary contents out of the merged `.sdata` that GNU ld makes for
+/// RISC-V, to put them behind the merged ones: the section, their size and its
+/// alignment.
+fn take_small_data(
+    files: &[FileRef<'_>],
+    naming: bald_layout_bin_names::OrphanNaming,
+    osec_of: &[OutputSectionId],
+    sections: &mut [OutputSection],
+) -> Option<(OutputSectionId, u64, u64)> {
+    let riscv = files.first().is_some_and(|file| file.e_machine == bald_elf_types::EM_RISCV);
+    if !riscv || naming.lld || naming.replacing_script {
+        return None;
     }
-    // Preserve the workers' output-ordered streams for consecutive writes.
-    let mut merge_writes = MergeWritePlanBuilder::new(noutsec);
+    let id = osec_of.iter().copied().find(|id| sections[id.index()].name.as_ref() == b".sdata")?;
+    let section = &mut sections[id.index()];
+    if section.size == 0 {
+        return None;
+    }
+    let tail = (id, section.size, section.align);
+    section.size = 0;
+    Some(tail)
+}
+
+/// Put the contents of these sections, each with a size and an alignment,
+/// behind the merged ones.
+fn append_tails(
+    small_data: Option<(OutputSectionId, u64, u64)>,
+    behind: &[(OutputSectionId, u64, u64)],
+    sections: &mut [OutputSection],
+    placements: &mut [&mut [Placement]],
+) {
+    if let Some((id, size, alignment)) = small_data {
+        bald_layout_section_init::append_tail(sections, placements, id, size, alignment);
+    }
+    for &(id, size, alignment) in behind {
+        bald_layout_section_init::append_tail(sections, placements, id, size, alignment);
+    }
+}
+
+/// Preserve the workers' output-ordered streams for consecutive writes.
+fn plan_writes<'link, const SHARDS: usize>(
+    par: &bald_par::Par,
+    shards: Vec<ShardDedup<'link>>,
+    osec_of: &[OutputSectionId],
+    places: &ShardPlaces<SHARDS>,
+    sections: &[OutputSection],
+) -> Result<MergeWritePlan<'link>> {
+    let mut plan = MergeWritePlanBuilder::new(sections.len());
     let mut streams = Vec::new();
     for (sh, shard) in shards.into_iter().enumerate() {
         let Some(by_name) = shard.writes else {
@@ -306,38 +344,134 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
             }
             let outsec = osec_of[ni];
             let base = places.bases(outsec)[sh];
-            streams.push((outsec, writes, base, outsecs.secs[outsec].size));
+            streams.push((outsec, writes, base, sections[outsec.index()].size));
         }
     }
-    merge_writes.push_all_rebased(par, streams)?;
+    plan.push_all_rebased(par, streams)?;
+    Ok(plan.finish())
+}
+
+/// The tables of a giant link's debug strings, which are expanded from the
+/// results of the fragments on first use.
+struct DeferredTables<'a, 'link, const OFFSETS: usize> {
+    scanned: &'a [ScanSec<'link, OFFSETS>],
+    results: Vec<u32>,
+    result_start: &'a [usize],
+    deferred: &'a [bool],
+    /// The output section of each input.
+    sec_out: &'a [OutputSectionId],
+    compact_merge_radix: bool,
+}
+
+/// The rebased tables, some of which are left for later.
+fn deferred_tables<'link, const SHARDS: usize, const OFFSETS: usize>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    frag_tables: Vec<&'link mut [MergeFrag]>,
+    frag_table_sections: &[MergeInputId],
+    late: DeferredTables<'_, 'link, OFFSETS>,
+    places: &ShardPlaces<SHARDS>,
+) -> Vec<FinishedTable<'link>> {
+    let DeferredTables { scanned, results, result_start, deferred, sec_out, compact_merge_radix } = late;
+    let results: &'link [u32] = storage.retain(results);
+    let finish_table = |(table, (frags, &si)): (usize, (&'link mut [MergeFrag], &MergeInputId))| {
+        if deferred[table] {
+            let bases = places.bases(sec_out[si.index()]);
+            let scan = scanned[si.index()];
+            let results = &results[result_start[table]..result_start[table + 1]];
+            let first = first_result::<SHARDS, OFFSETS>(scan, results, bases);
+            let finish = move || (&*expand_results::<SHARDS, OFFSETS>(storage, scan, results, bases), None);
+            let lazy = LazyFrags::new(scan.frags.len(), first, finish).with_starts(move || {
+                ordered_starts::<SHARDS, OFFSETS>(storage, scan, results, bases, compact_merge_radix)
+            });
+            // SAFETY: the validated nonempty scan expands to scan.frags.len()
+            // fragments. Metadata teardown does not read input.
+            FinishedTable::Lazy(unsafe { storage.retain_borrowed(lazy) })
+        } else {
+            FinishedTable::Eager(frags)
+        }
+    };
+    // Only a giant link's deferred tables have per-table work to spread.
+    par.into_iter(frag_tables).zip(frag_table_sections).enumerate().map(finish_table).collect()
+}
+
+/// The rebased tables, which are all complete in an ordinary link.
+fn finish_tables<'link, const SHARDS: usize, const OFFSETS: usize>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    frag_tables: Vec<&'link mut [MergeFrag]>,
+    frag_table_sections: &[MergeInputId],
+    late: DeferredTables<'_, 'link, OFFSETS>,
+    places: &ShardPlaces<SHARDS>,
+) -> Vec<FinishedTable<'link>> {
+    if late.deferred.contains(&true) {
+        return deferred_tables(par, storage, frag_tables, frag_table_sections, late, places);
+    }
+    frag_tables.into_iter().map(|frags| FinishedTable::Eager(frags)).collect()
+}
+
+pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
+    par: &bald_par::Par,
+    pd: PreDedupN<'link, OFFSETS>,
+    context: MergeDedupContext<'_, '_, 'link>,
+    outsecs: &mut OutSecs,
+    placements: &mut [&'link mut [Placement]],
+) -> Result<(MergeRows<'link>, bool, MergeWritePlan<'link>)> {
+    let MergeDedupContext { storage, naming, files, gc_sections, script, merge_inputs } = context;
+    const { assert!(OFFSETS == SHARDS + 1) }
+    // The fragment offsets are u32, and so bound each shard.
+    let large = if gc_sections { oversized(&pd.shards) } else { None };
+    if let Some(name) = large {
+        return Err(too_large("merged section", pd.names[name]));
+    }
+    let PreDedupN {
+        scanned,
+        names,
+        name_meta,
+        name_align,
+        sec_ni,
+        representatives,
+        frag_tables,
+        frag_table_of,
+        frag_table_sections,
+        results,
+        result_start,
+        deferred,
+        shards,
+        many_merge_frags,
+        compact_merge_radix,
+    } = pd;
+
+    let osec_of = name_sections(&names, &name_meta, &name_align, follows_default(script), outsecs);
+    let mut entry_sizes = vec![None; names.len()];
+    let sec_out = input_sections(files, &merge_inputs, &sec_ni, &osec_of, &mut entry_sizes);
+    store_entry_sizes(&osec_of, &entry_sizes, &mut outsecs.secs);
+    let small_tail = take_small_data(files, naming, &osec_of, &mut outsecs.secs);
+
+    // Lay the shard regions end to end within each output section.
+    let mut behind = Vec::new();
+    let places = match place_shards::<SHARDS>(&shards, &osec_of, &mut outsecs.secs, &mut behind) {
+        Ok(places) => places,
+        Err(section) => return Err(too_large("merged output section", &outsecs.secs[section].name)),
+    };
+
+    append_tails(small_tail, &behind, &mut outsecs.secs, placements);
+    let merge_writes = plan_writes(par, shards, &osec_of, &places, &outsecs.secs)?;
 
     // Rebase each ordinary table's shard-local offsets in place. A giant
     // link's deferred (debug-string) tables are instead expanded from their
     // scan-order results on first use: relocation apply, in the parallel
     // write, rather than this barrier.
-    rebase_tables(par, &mut frag_tables, &frag_table_sections, &deferred, &sec_out, &places);
-    let results: Option<&'link [u32]> = (deferred.iter().any(|&d| d)).then(|| &storage.retain(results)[..]);
-    let finish_table = |(table, (frags, &si)): (usize, (&'link mut [MergeFrag], &MergeInputId))| {
-        let Some(results) = results.filter(|_| deferred[table]) else {
-            return FinishedTable::Eager(frags);
-        };
-        let bases = places.bases(sec_out[si.index()]);
-        let scan = scanned[si.index()];
-        let results = &results[result_start[table]..result_start[table + 1]];
-        let first = first_result::<SHARDS, OFFSETS>(scan, results, bases);
-        let finish = move || (&*expand_results::<SHARDS, OFFSETS>(storage, scan, results, bases), None);
-        let lazy = LazyFrags::new(scan.frags.len(), first, finish)
-            .with_starts(move || ordered_starts::<SHARDS, OFFSETS>(storage, scan, results, bases, compact_merge_radix));
-        // SAFETY: the validated nonempty scan expands to scan.frags.len()
-        // fragments. Metadata teardown does not read input.
-        FinishedTable::Lazy(unsafe { storage.retain_borrowed(lazy) })
+    let frag_tables = rebased_tables(par, frag_tables, &frag_table_sections, &deferred, &sec_out, &places);
+    let late = DeferredTables {
+        scanned: &scanned,
+        results,
+        result_start: &result_start,
+        deferred: &deferred,
+        sec_out: &sec_out,
+        compact_merge_radix,
     };
-    // Only a giant link's deferred tables have per-table work to spread.
-    let tables: Vec<FinishedTable<'link>> = if results.is_some() {
-        par.into_iter(frag_tables).zip(&frag_table_sections).enumerate().map(finish_table).collect()
-    } else {
-        frag_tables.into_iter().zip(&frag_table_sections).enumerate().map(finish_table).collect()
-    };
+    let tables = finish_tables::<SHARDS, OFFSETS>(par, storage, frag_tables, &frag_table_sections, late, &places);
 
     // Rebuild only GC-remapped names; wholly-live streams are already retained.
     assert_eq!(merge_inputs.len(), representatives.len());
@@ -351,7 +485,7 @@ pub fn finish_merge_dedup<'link, const SHARDS: usize, const OFFSETS: usize>(
             FinishedTable::Lazy(frags) => FragMap::lazy(storage, sec_out[si], frags, compact_merge_radix, owner),
         }
     });
-    Ok((merge, many_merge_frags, merge_writes.finish()))
+    Ok((merge, many_merge_frags, merge_writes))
 }
 
 #[cfg(test)]
