@@ -483,9 +483,11 @@ that chooses it writes the same file.
 function uses, outside of the group. The two files then differ only in what the relocations of such a section store, and there both lead to
 the same read-only bytes. That Bald only keeps copies like these two kinds is stream 95.
 
+[ReplacedExample](../verification/ReplacedExample.lean) has a small patch for which all assumptions of these theorems and of `claimed_free` hold at once.
+
 | Part | Says | Proved about the shipped Rust |
 | --- | --- | --- |
-| `Free` | Each new piece has free room at a suitable place | No two claims share a byte (`claimed_free` in [ReplacedRooms](../verification/ReplacedRooms.lean)). A section goes to an old place of its object or to the unused end of a segment, aligned ([Settled](../verification/aeneas/Settled.lean)). It stays at the address of its names only if all of it fits there and the segment allows what it needs ([StaysPut](../verification/aeneas/StaysPut.lean)). The patch's segments are above the image, and their areas follow each other ([AboveImage](../verification/aeneas/AboveImage.lean)). An old place is only used again if no global name is in it or at its end ([PlainPlaces](../verification/aeneas/PlainPlaces.lean)). Jumps at old addresses fit in the names' room, apart from each other and from what the patch placed before ([LeftJumps](../verification/aeneas/LeftJumps.lean)) |
+| `Free` | Each new piece has free room at a suitable place | No two claims share a byte (`claimed_free` in [ReplacedRooms](../verification/ReplacedRooms.lean)), and the loop over the sections of an object makes only such claims, one after the other. Each section that it lays out has an address, and all of its bytes there are claimed ([ObjectPlaces](../verification/aeneas/ObjectPlaces.lean)). A section goes to an old place of its object or to the unused end of a segment, aligned ([Settled](../verification/aeneas/Settled.lean)). It stays at the address of its names only if all of it fits there and the segment allows what it needs ([StaysPut](../verification/aeneas/StaysPut.lean)). The patch's segments are above the image, and their areas follow each other ([AboveImage](../verification/aeneas/AboveImage.lean)). An old place is only used again if no global name is in it or at its end ([PlainPlaces](../verification/aeneas/PlainPlaces.lean)). Jumps at old addresses fit in the names' room, apart from each other and from what the patch placed before ([LeftJumps](../verification/aeneas/LeftJumps.lean)) |
 | `Follows` | What stays reads no name that moved, so every row of a table that names a moved place is written again | In `.symtab`, the rows of a definition ([DefinitionRows](../verification/aeneas/DefinitionRows.lean)), the section that a row names ([Holder](../verification/aeneas/Holder.lean)), and that the other rows stay in order on any number of threads ([KeptRows](../verification/aeneas/KeptRows.lean)). When `.dynsym` is made again, each number that relocations use leads to the row that now has that symbol ([Renumbered](../verification/aeneas/Renumbered.lean)), and the new `.gnu.hash` finds every export by its hash ([HashTable](../verification/aeneas/HashTable.lean)). [The rows of `.rela.dyn`](relr-sparse.md) that a small edit changes in place. The unwind records and their search table ([EhMove, EhRows and FdeTable](aeneas.md)). A function that moves leaves a jump for each of its names, or the name is reported, so that its users are laid out again ([LeftJumps](../verification/aeneas/LeftJumps.lean)). For other sections this is stream 95 |
 | `Did` | The patch wrote the new pieces, cleared what they left, and wrote nothing else | Copies within the file ([CopyPlan](../verification/aeneas/CopyPlan.lean)) |
 
@@ -497,12 +499,15 @@ the same read-only bytes. That Bald only keeps copies like these two kinds is st
 - *The records of the cache and of the last patch* (`Land`): an old range without a global name in it is apart from every other old range, and
   the unused ends of the patch's segments are apart from all of them. Ranges with names can overlap: functions that moved together each
   record the rest of their old section as their room. A throwaway build that checked this found no exception in 397 re-placing links.
+  A section whose place means something, such as an array of initializers, goes back to that place without a check that it is free.
+  These places are assumed to be apart from each other and from all of the others (`Land.fixed`).
+- *The calls of the loop* (`Rests` in `ObjectPlaces`) do what the theorems about them say. Those are about the same Rust functions, but in separate
+  translations, so a reader compares the statements. A `LazyCell` gives what its function returns.
 
 **Not proved yet:**
 
-- That `lay_out` makes only the claims of `ReplacedRooms`, in order: Aeneas cannot join the borrows of its loop. It calls `stays` or
-  `settle` for each section, then claims the room of what `jumps` returns. These calls are read. So are the sections that go back to a place
-  in an ordered section, such as an array of initializers.
+- What is around the loop over the sections: that `lay_out` starts it with the records of the object, and that `plan` calls `lay_out` for one object after
+  the other. That the segment has the right permissions is proved for a section that stays, but not yet for one that goes to new room.
 - `Follows` for the choice of the old rows of `.symtab` that go, for `.rela.dyn` when all of it is written again, for the rebuilt
   versions and for the headers. Then `Did` for the writes as a whole.
 

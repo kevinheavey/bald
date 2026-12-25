@@ -3,11 +3,12 @@ import ReplacedLink
 /-! Why the places that a patch chooses are free (`ReplacedLink.Free`).
 
 A patch lays out the changed objects one after the other. Each section, and each jump that a moved function leaves, gets its
-bytes in one of four ways (`Claims`). The proofs about the shipped Rust say what each way promises. Here they give together
+bytes in one of a few ways (`Claims`). The proofs about the shipped Rust say what each way promises. Here they give together
 that no byte has two owners.
 
 What a patch can use is of two kinds. The objects that it lays out again leave their old ranges (`named` where the address of a
-global name is in it, `plain` otherwise), and its own segments have unused ends (`spare`). -/
+global name is in it, `plain` otherwise), and its own segments have unused ends (`spare`). A section whose place means something,
+such as an array of initializers, goes to that place (`fixed`). -/
 namespace ReplacedRooms
 
 /-- Addresses from `start` up to `stop`. -/
@@ -25,7 +26,8 @@ theorem Apart.within {a b c d : Span} (h : Apart b d) (x : Within a b) (y : With
 
 /-- What the objects leave, by object, and the segments' unused ends. **Assumed** of the records in the cache and in the state of the
 last patch: a range without a name in it is apart from every other range, and the unused ends are apart from all ranges and from each
-other. Ranges with names can overlap: functions that moved together each record the rest of their old section as their room. -/
+other. Ranges with names can overlap: functions that moved together each record the rest of their old section as their room. The
+fixed places, by object and section, are apart from each other and from all of these. -/
 structure Land where
   named : List Span
   plain : Nat → List Span
@@ -35,13 +37,18 @@ structure Land where
   between : ∀ k, ∀ a ∈ plain k, ∀ b ∈ named, Apart a b
   ends : spare.Pairwise Apart
   beyond : ∀ s ∈ spare, (∀ a ∈ named, Apart a s) ∧ ∀ k, ∀ a ∈ plain k, Apart a s
+  fixed : Nat → Nat → Option Span
+  alone : ∀ j i k n a b, fixed j i = some a → fixed k n = some b → j ≠ k ∨ i ≠ n → Apart a b
+  aside : ∀ k i a, fixed k i = some a → (∀ r ∈ named, Apart a r) ∧ (∀ j, ∀ r ∈ plain j, Apart a r) ∧ ∀ r ∈ spare, Apart a r
 
-/-- While object `k` is laid out: what was claimed, which old places of the object are left, and what is left of each segment. -/
+/-- While an object is laid out: what was claimed, which old places of the object are left, what is left of each segment, and up to
+which section the object has its fixed places. -/
 structure State where
   object : Nat
   claimed : List Span
   free : List Span
   unused : List Span
+  next : Nat
 
 /-- One claim, of the bytes `c`. -/
 inductive Claims (l : Land) : State → Span → State → Prop
@@ -56,17 +63,21 @@ inductive Claims (l : Land) : State → Span → State → Prop
   /-- The section goes to the unused end of a segment, which starts behind it then (`LinkAllocation.Extracted.appendExact`). -/
   | fresh (s c) (before after : List Span) (r) (is : s.unused = before ++ r :: after) (within : Within c r) (order : c.start ≤ c.stop) :
       Claims l s c { s with claimed := c :: s.claimed, unused := before ++ ⟨c.stop,r.stop⟩ :: after }
+  /-- The section has a place that means something (`ordered` in `bald-elf-replace-plan`). The sections come in order. -/
+  | fixed (s c i) (mine : l.fixed s.object i = some c) (order : s.next ≤ i) :
+      Claims l s c { s with claimed := c :: s.claimed, next := i + 1 }
 
 /-- The claims for one object after the other, from the first. -/
 inductive Lays (l : Land) : State → Prop
-  | start : Lays l ⟨0,[],l.plain 0,l.spare⟩
+  | start : Lays l ⟨0,[],l.plain 0,l.spare,0⟩
   | claim {s c t} (so : Lays l s) (one : Claims l s c t) : Lays l t
   /-- The next object has its own places (`bald_elf_replace_own::places` leaves out those with a name). -/
-  | next {s} (so : Lays l s) : Lays l { s with object := s.object + 1, free := l.plain (s.object + 1) }
+  | next {s} (so : Lays l s) : Lays l { s with object := s.object + 1, free := l.plain (s.object + 1), next := 0 }
 
 /-- Where a claim can be. -/
 def Home (l : Land) (s : State) (u : Span) : Prop :=
-  (∃ r ∈ l.named, Within u r) ∨ (∃ j ≤ s.object, ∃ r ∈ l.plain j, Within u r) ∨ (∃ r ∈ l.spare, Within u r)
+  (∃ r ∈ l.named, Within u r) ∨ (∃ j ≤ s.object, ∃ r ∈ l.plain j, Within u r) ∨ (∃ r ∈ l.spare, Within u r) ∨
+    ∃ j i, l.fixed j i = some u ∧ (j < s.object ∨ j = s.object ∧ i < s.next)
 
 structure Tidy (l : Land) (s : State) : Prop where
   apart : s.claimed.Pairwise Apart
@@ -139,7 +150,7 @@ theorem Claims.tidy {l : Land} {s t : State} {c : Span} (h : Tidy l s) (one : Cl
     refine ⟨List.pairwise_cons.mpr ⟨fun u hu => (h.unused r mem u hu).within within (within_refl u),h.apart⟩,?_,h.free,h.own,?_,?_,?_,?_⟩
     · intro u hu
       rcases List.mem_cons.mp hu with rfl | hu
-      · exact .inr (.inr ⟨q,hq,within.trans wq⟩)
+      · exact .inr (.inr (.inl ⟨q,hq,within.trans wq⟩))
       · exact h.home u hu
     · intro f hf u hu
       rcases List.mem_cons.mp hu with rfl | hu
@@ -165,6 +176,34 @@ theorem Claims.tidy {l : Land} {s t : State} {c : Span} (h : Tidy l s) (one : Cl
       · rcases there x hx with rfl | ⟨m,_⟩
         · exact (h.unused r mem u hu).within less (within_refl u)
         · exact h.unused x m u hu
+  | fixed i mine order =>
+    obtain ⟨names,plains,spares⟩ := l.aside _ _ _ mine
+    have ends : ∀ u ∈ s.claimed, Apart c u := by
+      intro u hu
+      rcases h.home u hu with ⟨r,hr,w⟩ | ⟨j,_,r,hr,w⟩ | ⟨r,hr,w⟩ | ⟨j,n,is,before⟩
+      · exact (names r hr).within (within_refl c) w
+      · exact (plains j r hr).within (within_refl c) w
+      · exact (spares r hr).within (within_refl c) w
+      · exact l.alone _ _ _ _ _ _ mine is (by omega)
+    refine ⟨List.pairwise_cons.mpr ⟨ends,h.apart⟩,?_,h.free,h.own,?_,h.ends,h.spare,?_⟩
+    · intro u hu
+      rcases List.mem_cons.mp hu with rfl | hu
+      · exact .inr (.inr (.inr ⟨s.object,i,mine,.inr ⟨rfl,Nat.lt_succ_self i⟩⟩))
+      · rcases h.home u hu with h | h | h | ⟨j,n,is,before⟩
+        · exact .inl h
+        · exact .inr (.inl h)
+        · exact .inr (.inr (.inl h))
+        · exact .inr (.inr (.inr ⟨j,n,is,by simp only; omega⟩))
+    · intro f hf u hu
+      rcases List.mem_cons.mp hu with rfl | hu
+      · obtain ⟨q,hq,wq⟩ := h.own f hf
+        exact ((plains _ q hq).within (within_refl u) wq).symm
+      · exact h.left f hf u hu
+    · intro x hx u hu
+      rcases List.mem_cons.mp hu with rfl | hu
+      · obtain ⟨q,hq,wq⟩ := h.spare x hx
+        exact ((spares q hq).within (within_refl u) wq).symm
+      · exact h.unused x hx u hu
 
 theorem Lays.tidy {l : Land} {s : State} (h : Lays l s) : Tidy l s := by
   induction h with
@@ -174,25 +213,29 @@ theorem Lays.tidy {l : Land} {s : State} (h : Lays l s) : Tidy l s := by
   | @next s _ ih =>
     refine ⟨ih.apart,?_,l.own _,fun f hf => ⟨f,hf,within_refl f⟩,?_,ih.ends,ih.spare,ih.unused⟩
     · intro u hu
-      rcases ih.home u hu with h | ⟨j,le,h⟩ | h
+      rcases ih.home u hu with h | ⟨j,le,h⟩ | h | ⟨j,n,is,before⟩
       · exact .inl h
       · exact .inr (.inl ⟨j,Nat.le_succ_of_le le,h⟩)
-      · exact .inr (.inr h)
+      · exact .inr (.inr (.inl h))
+      · exact .inr (.inr (.inr ⟨j,n,is,by simp only; omega⟩))
     · intro f hf u hu
-      rcases ih.home u hu with ⟨r,hr,w⟩ | ⟨j,le,r,hr,w⟩ | ⟨r,hr,w⟩
+      rcases ih.home u hu with ⟨r,hr,w⟩ | ⟨j,le,r,hr,w⟩ | ⟨r,hr,w⟩ | ⟨j,n,is,_⟩
       · exact (l.between _ f hf r hr).within (within_refl f) w
       · exact (l.others _ _ (by omega) f hf r hr).within (within_refl f) w
       · exact ((l.beyond r hr).2 _ f hf).within (within_refl f) w
+      · exact ((l.aside _ _ _ is).2.1 _ f hf).symm
 
 /-- **No byte has two owners.** What the patch claimed is apart, and it is apart from everything that is outside of the old
-ranges of the objects laid out and of the unused ends of the patch's segments, which is all that stays. -/
+ranges of the objects laid out, of the unused ends of the patch's segments and of the fixed places, which is all that stays. -/
 theorem claimed_free {l : Land} {s : State} (h : Lays l s) : s.claimed.Pairwise Apart ∧
-    ∀ x : Span, (∀ r ∈ l.named, Apart x r) → (∀ k, ∀ r ∈ l.plain k, Apart x r) → (∀ r ∈ l.spare, Apart x r) → ∀ u ∈ s.claimed, Apart x u := by
-  refine ⟨h.tidy.apart,fun x a b c u hu => ?_⟩
-  rcases h.tidy.home u hu with ⟨r,hr,w⟩ | ⟨j,_,r,hr,w⟩ | ⟨r,hr,w⟩
+    ∀ x : Span, (∀ r ∈ l.named, Apart x r) → (∀ k, ∀ r ∈ l.plain k, Apart x r) → (∀ r ∈ l.spare, Apart x r) →
+      (∀ k i r, l.fixed k i = some r → Apart x r) → ∀ u ∈ s.claimed, Apart x u := by
+  refine ⟨h.tidy.apart,fun x a b c d u hu => ?_⟩
+  rcases h.tidy.home u hu with ⟨r,hr,w⟩ | ⟨j,_,r,hr,w⟩ | ⟨r,hr,w⟩ | ⟨j,i,is,_⟩
   · exact (a r hr).within (within_refl x) w
   · exact (b j r hr).within (within_refl x) w
   · exact (c r hr).within (within_refl x) w
+  · exact d j i u is
 
 end ReplacedRooms
 

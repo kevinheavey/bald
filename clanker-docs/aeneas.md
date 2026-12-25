@@ -1181,6 +1181,10 @@ The suite replaced 379 Kani harnesses:
   [LeftJumps](../verification/aeneas/LeftJumps.lean): when a function moves, each of its names has a jump to its new place at its
   old address, or `jumps` reports the name, and its users are laid out again. The jumps fit in the room of their names and
   meet neither each other nor anything placed before.
+- [ObjectPlaces](../verification/aeneas/ObjectPlaces.lean): `place_all`, the loop that gives each section of a changed object its place.
+  Its claims are those of [ReplacedRooms](../verification/ReplacedRooms.lean), one after the other, and all bytes of each section that it
+  lays out are claimed (`place_all_known`). What `stays`, `settle` and `jumps` promise are its hypotheses (`Rests`), with the theorems
+  above that prove them.
 - [CopyOwners](../verification/aeneas/CopyOwners.lean): a patch finds the same strong owner of a name
   as the full link, or the same collision, for any definitions in any order. It compares with the rule
   that [LinkBindingRefines](../verification/aeneas/LinkBindingRefines.lean) proves of the full link's
