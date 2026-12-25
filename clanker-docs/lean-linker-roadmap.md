@@ -1915,7 +1915,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 
 ### Proposed streams
 
-120, 121, 122, 123, 125 and 129 have started. 124 is approved and starts when 120 has pushed the statement of its stage. The others
+120 to 125 and 129 have started. The others
 need a new session, which Kevin Heavey has to approve. "After" says what has to be there first.
 
 | Stream | Claim | Start with | After |
@@ -2253,7 +2253,7 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
 **Next**
 - The contents of a row of `.dynsym`: imported and defined symbols are proved on `claude/stream-124-records`. Aliases, linker and script symbols are not.
 - `GnuHashShape::new` gives what the proof of the GNU table assumes. The SysV hash table and the string table.
-- Read the version bytes back through `View.needs` and `View.defs`, then join the parts with `TablesClaim`.
+- Join the parts with `TablesClaim`. The version tables are ready for it (`SystemLinkVersionBytes`).
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 
 **For stream 129.** Three differences between the reference and Bald, where GNU ld 2.42 does what Bald does:

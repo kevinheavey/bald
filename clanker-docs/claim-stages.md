@@ -341,6 +341,8 @@ layout chose, and touches nothing else. `sound` holds for every later file with 
 [TablesStageProofs](../verification/TablesStageProofs.lean) proves `delivers`: `Says` gives all conditions that the join asks of 124 (`Delivers .tables`). `Given` lists what
 the other stages owe for it: the type of the file and `.interp`, constructors in order, exported values that are right, the names of each copied variable, and
 relocations that only use the symbols in `Rows`. `says_of_open` connects the two readings: if the claim can open the file, `LoadedTables.read` finds the same tables in it.
+[SystemLinkVersionBytes](../verification/SystemLinkVersionBytes.lean) proves for the two version tables that this reader finds exactly the versions
+in the bytes that [the proof about Bald's writer](../verification/aeneas/VersionTables.lean) gives.
 
 It asks for a few things that `Means` does not, because a program would not start or would crash:
 
