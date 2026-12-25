@@ -478,7 +478,7 @@ pub fn plan(
         pinned.remove(name);
     }
     let made: FxHashSet<&[u8]> = defines.iter().flatten().copied().collect();
-    let competing = options.gc && made.len() < defines.iter().map(FxHashSet::len).sum::<usize>();
+    let competing = made.len() < defines.iter().map(FxHashSet::len).sum::<usize>();
     // Which object had each name before: an election fills in the owner of
     // a name its old one no longer defines, but that name changed hands.
     let had = competing.then(|| owner.clone());
