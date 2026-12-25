@@ -40,10 +40,10 @@ fn lld_lto_default_mode_is_accepted() {
 
 /// lld spells `--lto-O` with two dashes only, so `-lto-O2` is `-l to-O2`,
 /// as `-lto-emit-asm` already is. Bald read it as an LTO level (it was
-/// fixed for ld64.lld only).
+/// fixed for ld64.lld only). GNU ld has no such option.
 #[test]
-fn lld_one_dash_lto_o_is_a_library() {
-    for program in ["ld.lld", "ld"] {
+fn one_dash_lto_o_is_a_library() {
+    for program in ["ld.lld", "ld", "ld.bfd"] {
         let args = parsed(program, &["a.o", "-lto-O2"]).unwrap();
         assert!(files(&args).contains(&"to-O2"), "{program}: {:?}", files(&args));
         let args = parsed(program, &["a.o", "-lto-Os"]).unwrap();
