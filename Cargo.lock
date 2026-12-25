@@ -19494,11 +19494,13 @@ dependencies = [
 name = "bald-pe-extract-fresh"
 version = "3.0.0"
 dependencies = [
+ "anyhow",
  "bald-archive-extract",
  "bald-par",
  "bald-pe-extract-types",
  "bald-rayon",
  "bald-test-support-par",
+ "rustc-hash",
 ]
 
 [[package]]
