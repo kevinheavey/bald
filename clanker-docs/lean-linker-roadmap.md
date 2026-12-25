@@ -2286,7 +2286,7 @@ and otherwise none (`all_linked` in [LinkedNames](../verification/aeneas/LinkedN
 `FirstDefinitions::get` found for the name (`real_linked` in [LinkLibraries](../verification/aeneas/LinkLibraries.lean)). `first_definition` finds the first library in its list whose symbols answer to
 the name (`first_answer` in [DsoFirst](../verification/aeneas/DsoFirst.lean)), if the parser has read each of them as `definition_ok` of stream 121 asks. The same
 holds for `FirstDefinitions::get`, which passes on all libraries with their places in the list (`first_library` in
-[FirstLibrary](../verification/aeneas/FirstLibrary.lean)). The index that Bald builds for very large links is not covered.
+[FirstLibrary](../verification/aeneas/FirstLibrary.lean)). The two are joined: [both linkers take a name from the same library](claim-stages.md#definitions-in-libraries) (`same_library`). The index that Bald builds from 2^21 questions on is not covered.
 
 After `--as-needed`, an import in GNU mode stays with its library if that one is left, and otherwise goes to the first one left that has the name. If those left are in the
 order of the list, that is the first of them that has it in both cases (`reselected` and `settled` in [RetainedLibrary](../verification/aeneas/RetainedLibrary.lean)). If a
@@ -2296,12 +2296,12 @@ group loads them in another order, `effective_dynamic` asks `first_definition` i
 
 | Condition | Translate | Rejected |
 | --- | --- | --- |
-| Definitions in libraries | `bind` in `bald-resolve-bind-undefined` (proved), `FirstDefinitions::get`, `first_definition` | `FirstDefinitions::new`, which builds an index for very large links |
+| Definitions in libraries | `bind` in `bald-resolve-bind-undefined` (proved), `FirstDefinitions::get`, `first_definition` | `FirstDefinitions::new`: with the pin e52ed488 only the loop that fills the index (`for &key in dso.defs.keys()` inside of a loop over libraries) |
 | Libraries kept with `--as-needed` | `apply_regular_event`, `regular_demand`, `selected_metadata`, `required` in `bald-dso-group-rescan` | `select_needed`, `walk_occurrences`, `collect_initial_demands`, `mark_available_dsos`, `loader_scope` |
 | Versions | `classify_versioned` and `indexed` in `bald-version-script` if the pattern matcher stays opaque, both functions of `bald-version-script-scope` | `classify_with`, the parser's `node`, `split_symver`, `fold_versions` |
 | Exports | `scan_exports`, `exported_spelling` | `scan_prepare`, `lookup_export`, `preemptible_export_general`, and `export_candidate_names`, which needs `Definitions::keys`. The next pin translates that |
 
-`FirstDefinitions::new`, `select_needed` and `fold_versions` were tried without the types of other crates, so part of their errors may come from that. The same holds for
+`select_needed` and `fold_versions` were tried without the types of other crates, so part of their errors may come from that. The same holds for
 `simple` in `bald-resolve-dso-commons`, about tentative storage that meets a library's definition. The rest of that crate has not been tried.
 
 **Where the claim is false today.** A library in the link defines a name that the linker can make itself. Bald does what GNU ld does. Proofs leave these links out until the changes land:
@@ -2310,8 +2310,8 @@ group loads them in another order, `effective_dynamic` asks `first_definition` i
 - SHF_LINK_ORDER sections whose owner lost its COMDAT group. Stream 129 has them, too.
 
 **Next**
-1. Join `real_linked`, `first_library` and `first_provider` of stream 121, which are about three translations: both linkers then take a name from the same library, if they have
-   the libraries in the same order.
+1. The index: rewrite the loop in `FirstDefinitions::new` so that Aeneas takes it, and prove from `keys_ok` that the index gives the first library with the name. Then `mentions.skip`
+   in `effective_dynamic`: no skipped library has the name.
 2. The visibility of a name after the walk over the objects.
 3. Version scripts: `classify_versioned`, then `classify_with`.
 4. Exports, then `--as-needed`.

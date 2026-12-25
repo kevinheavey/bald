@@ -116,6 +116,22 @@ def listOf {T : Type} : core.iter.traits.collect.IntoIterator (Slice T) T (core.
   iteratorInst := core.iter.traits.iterator.IteratorSliceIter T
   into_iter s := ok ⟨s,0⟩
 
+/-- The library supplies `f` with its first symbol, and it defines no versions. -/
+theorem sample_supplies {k : Slice Std.U8} (name_ : letters k.val = "f") : sampleFile.supplier {} (letters k.val) = some 0 ∧
+    ¬ ∃ v ∈ sampleFile.versions, letters k.val = v ∨ letters k.val = v ++ "@" ++ v := by
+  have free : letters k.val ∉ ({} : SystemLink.Outlook).supplied := by simp
+  refine ⟨?_,?_⟩
+  · have first := supplier_first {} sampleFile free
+    rw [firsts_get,name_] at first
+    have found : (sampleFile.symbols.toList.find? fun s => "f" ∈ answers s).isSome = true := by decide +kernel
+    have few : sampleFile.symbols.size = 1 := by decide +kernel
+    rw [← first,← name_] at found
+    obtain ⟨i,at_⟩ : ∃ i, sampleFile.supplier {} (letters k.val) = some i := Option.isSome_iff_exists.mp (by simpa using found)
+    have inside := List.mem_range.mp (List.mem_of_find?_eq_some at_)
+    rw [at_]; congr 1; omega
+  · have : sampleFile.versions = [] := by decide +kernel
+    rw [this]; simp
+
 /-- Bald finds `f` in the library, and its record is about the symbol that the reference has there. -/
 theorem sample_found (wide : System.Platform.numBits = 64) (different : Different) (par storage) :
     ∃ (u : SharedObject (σ := World)) (d fallback k : Slice Std.U8) (r : DsoSym), bytes d.val = sample ∧ letters k.val = "f" ∧
@@ -125,18 +141,7 @@ theorem sample_found (wide : System.Platform.numBits = 64) (different : Differen
   obtain ⟨k,name_⟩ := lettered (s := "f") ⟨by rw [show "f".length = 1 from rfl]; decide,by simp⟩
   have val : k.val = [102#u8] := letters_inj (name_.trans (by decide +kernel))
   have free : letters k.val ∉ ({} : SystemLink.Outlook).supplied := by simp
-  have supplied_ : sampleFile.supplier {} (letters k.val) = some 0 := by
-    have first := supplier_first {} sampleFile free
-    rw [firsts_get,name_] at first
-    have found : (sampleFile.symbols.toList.find? fun s => "f" ∈ answers s).isSome = true := by decide +kernel
-    have few : sampleFile.symbols.size = 1 := by decide +kernel
-    rw [← first,← name_] at found
-    obtain ⟨i,at_⟩ : ∃ i, sampleFile.supplier {} (letters k.val) = some i := Option.isSome_iff_exists.mp (by simpa using found)
-    have inside := List.mem_range.mp (List.mem_of_find?_eq_some at_)
-    rw [at_]; congr 1; omega
-  have none_ : ¬ ∃ v ∈ sampleFile.versions, letters k.val = v ∨ letters k.val = v ++ "@" ++ v := by
-    have : sampleFile.versions = [] := by decide +kernel
-    rw [this]; simp
+  obtain ⟨supplied_,none_⟩ := sample_supplies name_
   have ran := first_provider (σ := World) listOf (.from [(0,u)] (by simp; scalar_tac) : Slice (Nat × SharedObject (σ := World))) (it := ⟨_,0⟩) rfl
     (xs := [(0,u)]) (by have := IteratorStream.slice (.from [(0,u)] (by simp; scalar_tac) : Slice (Nat × SharedObject (σ := World))); rwa [Slice.from_val] at this)
     (files := [sampleFile]) (.cons looks .nil) (k := k) (by rw [val]; decide) (by rw [val]; decide) (hash := _) rfl free

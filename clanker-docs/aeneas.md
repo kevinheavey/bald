@@ -768,7 +768,7 @@ The suite replaced 379 Kani harnesses:
 - [LinkLibraries](../verification/aeneas/LinkLibraries.lean): that assumption holds for real links in GNU mode (`real_answers`). `Around::new` looks up each name with
   `FirstDefinitions::get`, one by one or in parallel (`new_exact`), nothing that Bald asks the link later changes what it found (`real_keeps`), and `provided`
   makes the import of it (`provided_exact`). So an ordinary name gets the library that `get` found for it (`real_linked`). `classify`, which passes the names on, does not translate.
-  [LinkWitness](../verification/aeneas/LinkWitness.lean) is a small link in which all assumptions of `real_linked` hold.
+  [LinkWitness](../verification/aeneas/LinkWitness.lean) is a small link in which all assumptions of `real_linked` hold, and those of `same_library` ([SameLibrary](../verification/aeneas/SameLibrary.lean)), which joins it with the search in the libraries.
 - [RetainedLibrary](../verification/aeneas/RetainedLibrary.lean): which library an import has after `--as-needed`, in GNU mode. `selected_metadata` keeps the library if it
   is still there, and otherwise takes the first one that is and has the name (`reselected`). If names were bound to the first library of the list, and those left are in
   the same order, the import gets the first of them that has the name (`settled`). What `first_definition` returns is an assumption here (`Searches`), which `first_exact` proves.

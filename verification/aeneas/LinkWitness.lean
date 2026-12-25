@@ -1,39 +1,53 @@
-import LinkLibraries
+import SameLibrary
+import DsoWitness
 
-/-! An example for `real_linked`, so that its assumptions can hold together: a dynamic program with one library and one undefined name, `x`, that the
-library has. Bald binds the name to it. -/
+/-! An example for `real_linked` and `same_library`, so that their assumptions can hold together: a dynamic program with one library and one undefined name, `f`,
+that the library has. The library is the small file of `DsoWitness`, as Bald's parser reads it, and the search is the translated one. Bald binds the name to it. -/
 open Aeneas Aeneas.Std Result ControlFlow
 namespace bald_resolve_bind_undefined
 universe v w
 open bald_resolve_types (Global)
+open SystemLink (Outlook)
+open _root_.bald_dynamic (Of letters doubled)
 namespace Example
 set_option maxRecDepth 8192
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 set_option linter.unusedSimpArgs false
 
-/-- A world in which each library has every name, as a function of one byte. A short name is its text, and nothing else returns. -/
+/-- A world in which the binder calls the translated search. The definitions of a library are that library in the other translation. A short name is its text,
+and nothing else returns. -/
 inductive World : Type
 
-instance kinds : Foreign World := ⟨Unit,Unit,Slice Std.U8,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+/-- The other world, in which the parser and the search run. -/
+abbrev Outer := _root_.bald_dynamic.World
 
-/-- What the library has. -/
-def symbol : bald_dso_definitions.DsoSym := ⟨0#u8,false,false,false,2#u8,false,1#u16,1#u64,0#u64,none⟩
+instance kinds : Foreign World := ⟨Lib Outer,Search Outer,Slice Std.U8,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 
-instance : Calls World := by
-  constructor <;> intros <;>
+/-- The search over these libraries. -/
+def searchOf (v : alloc.vec.Vec (bald_dynamic.SharedObject (σ := World))) : Search Outer :=
+  ⟨.from (v.val.map (·.defs)) (by rw [List.length_map]; exact v.property),none⟩
+
+/-- What the search returns, as the binder's translation writes it. -/
+noncomputable def asked (s : Search Outer) (n : Slice Std.U8) : Result (Option (Std.Usize × bald_dso_definitions.DsoSym)) := do
+  let o ← _root_.bald_dso_first_definition.FirstDefinitions.get s n
+  ok (o.map fun x => (x.1,record x.2))
+
+noncomputable instance : Calls World := by
+  constructor <;>
     first
-    | exact ok (some (0#usize,symbol))
-    | exact ok ‹Slice Std.U8›
-    | exact ok ()
-    | exact fail .panic
+    | exact fun _ v _ => ok (searchOf v)
+    | exact asked
+    | (intros; exact ok ‹Slice Std.U8›)
+    | (intros; exact ok ())
+    | (intros; exact fail .panic)
 
-def x : Slice Std.U8 := .from [120#u8] (by simp; scalar_tac)
+def x : Slice Std.U8 := .from [102#u8] (by simp; scalar_tac)
 
-/-- The command asks for `x` with `-u`, and no object defines it. -/
+/-- The command asks for `f` with `-u`, and no object defines it. -/
 def wanted : Global (σ := World) := ⟨x,1#u32,.WeakUndef,0#u8,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩
 
-def library : bald_dynamic.SharedObject (σ := World) where
+def library (u : Lib Outer) : bald_dynamic.SharedObject (σ := World) where
   dynsym_base := 0#usize
   rank := 0#u32
   grouped := false
@@ -43,7 +57,7 @@ def library : bald_dynamic.SharedObject (σ := World) where
   has_version_definitions := false
   «name» := ""
   soname := alloc.vec.Vec.new _
-  defs := ()
+  defs := u
   strong_undefs := alloc.vec.Vec.new _
   extraction_resolved := ⟨[]⟩
   needed := alloc.vec.Vec.new _
@@ -81,13 +95,13 @@ def rules : bind.Rules where
   phys_start_stop := false
   standard_symbols := true
 
-def input : Inputs (σ := World) where
+def input (u : Lib Outer) : Inputs (σ := World) where
   script_layout := none
   explicit_undefined := ⟨Unit,⟨⟨⟨fun _ _ => ok false⟩,fun _ _ => ok (false,())⟩,fun _ _ => ok false⟩,()⟩
   script_symbols := .from [] (by simp)
   files := .from [] (by simp)
   discarded := .from [] (by simp)
-  dsos := .from [library] (by simp; scalar_tac)
+  dsos := .from [library u] (by simp; scalar_tac)
   shared := false
   magic := false
   dynamic := true
@@ -100,7 +114,7 @@ def input : Inputs (σ := World) where
   phys_start_stop := false
   standard_symbols := true
 
-private theorem text : x.val = [120#u8] := Slice.from_val _ _
+private theorem text : x.val = [102#u8] := Slice.from_val _ _
 
 /-- No prefix of a name that a linker defines is in front of `x`. -/
 private theorem stripped {N : Std.Usize} (a : Array Std.U8 N) (long : 1 < N.val) :
@@ -136,11 +150,25 @@ private theorem no_image (s : around.Around (σ := World)) : bind.is_image_symbo
   simp [bind.is_image_symbol,rules,bald_elf_reserved_symbols.Policy.defines_image,bald_elf_reserved_symbols.Policy.defines,this]
 
 /-- What the link makes of the name. -/
-def linked : Global (σ := World) := {wanted with «def» := .Dynamic 1#u32 2#u8 1#u64 false}
+def linked (symbol : bald_dso_definitions.DsoSym) : Global (σ := World) := {wanted with «def» := .Dynamic 1#u32 (importType symbol) symbol.size false}
+
+/-- The search finds this definition of the name in the library. It is a function or a plain variable. -/
+structure Has (u : Lib Outer) (symbol : bald_dso_definitions.DsoSym) : Prop where
+  found : bald_dso_first_definition.FirstDefinitions.get (σ := World) (⟨.from [u] (by simp; scalar_tac),none⟩ : Search Outer) x = ok (some (0#usize,symbol))
+  plain : importType symbol ≠ bald_elf_types.STT_TLS
+
+variable {u : Lib Outer} {symbol : bald_dso_definitions.DsoSym}
+
+private theorem finds (h : Has u symbol) (v : alloc.vec.Vec (bald_dynamic.SharedObject (σ := World))) (whole : v.val = [library u]) :
+    bald_dso_first_definition.FirstDefinitions.get (σ := World) (searchOf v) x = ok (some (0#usize,symbol)) := by
+  rw [← h.found]
+  unfold searchOf
+  congr 2
+  simp [whole,library]
 
 private theorem is_linked : (.Dynamic ⟨BitVec.ofNat _ ((0#usize : Std.Usize).val+1)⟩ (importType symbol) symbol.size (decide (wanted.strong = 0#u32)) :
-    bald_resolve_types.Definition) = linked.def := by
-  simp [linked,importType,symbol,wanted,bald_elf_types.STT_GNU_IFUNC]
+    bald_resolve_types.Definition) = (linked symbol).def := by
+  simp [linked,wanted]
   rfl
 
 private def nothing : bald_resolve_shard_state.UndefinedClassification :=
@@ -149,8 +177,8 @@ private def nothing : bald_resolve_shard_state.UndefinedClassification :=
 private theorem then_ {α : Type v} {β : Type w} {m : Result α} {x : α} (h : m = ok x) (f : α → Result β) : Std.bind m f = f x := by
   rw [h]; simp
 
-private theorem bound_ (s : around.Around (σ := World)) (at_ index) (gave : real.provided s at_ wanted = ok (some linked.def,s)) :
-    ∃ out, bind.bind real rules s at_ index wanted nothing = ok (linked,out,s) := by
+private theorem bound_ (h : Has u symbol) (s : around.Around (σ := World)) (at_ index) (gave : real.provided s at_ wanted = ok (some (linked symbol).def,s)) :
+    ∃ out, bind.bind real rules s at_ index wanted nothing = ok ((linked symbol),out,s) := by
   have named : bald_resolve_types.Global.impl.name wanted = ok x := rfl
   have none_ : bind.bounds_section real rules s wanted = ok (false,wanted,s) := by
     simp [bind.bounds_section,named,no_marker]
@@ -158,10 +186,11 @@ private theorem bound_ (s : around.Around (σ := World)) (at_ index) (gave : rea
   have size : bind.measures_section real rules s x = ok (false,s) := by simp [bind.measures_section,rules,no_size]
   have spelled_ : bind.bounds_spelled real rules s x = ok (none,s) := by simp [bind.bounds_spelled,rules]
   obtain ⟨v,pushed,_⟩ := Straight.result (alloc.vec.Vec.push_spec nothing.strong_dynamic_references index (by simp [nothing]; scalar_tac))
-  have import_ : bind.import real rules s at_ index wanted nothing = ok (linked,{nothing with strong_dynamic_references := v},s) := by
+  have import_ : bind.import real rules s at_ index wanted nothing = ok ((linked symbol),{nothing with strong_dynamic_references := v},s) := by
     have reference : bald_resolve_types.Global.strong_ref wanted = ok (some .Forced) := rfl
-    have ordinary : bald_resolve_types.tls_mismatch wanted.tls (decide ((2#u8 : Std.U8) = bald_elf_types.STT_TLS)) = ok false := by
-      simp [bald_resolve_types.tls_mismatch,wanted,bald_elf_types.STT_TLS,lift]
+    have ordinary : bald_resolve_types.tls_mismatch wanted.tls (decide (importType symbol = bald_elf_types.STT_TLS)) = ok false := by
+      rw [decide_eq_false h.plain]
+      simp [bald_resolve_types.tls_mismatch,wanted,lift]
     unfold bind.import
     refine (then_ reference _).trans ?_
     dsimp only
@@ -198,23 +227,32 @@ private theorem bound_ (s : around.Around (σ := World)) (at_ index) (gave : rea
 def names : Slice (Slice Std.U8) := .from [x] (by simp; scalar_tac)
 
 /-- The link after it has looked them up. -/
-def link (ps : alloc.vec.Vec (Option (Std.Usize × bald_dso_definitions.DsoSym))) : around.Around (σ := World) :=
-  ⟨default,input,.from [] (by simp),none,none,ps,none,none⟩
+def link (u : Lib Outer) (ps : alloc.vec.Vec (Option (Std.Usize × bald_dso_definitions.DsoSym))) : around.Around (σ := World) :=
+  ⟨default,input u,.from [] (by simp),none,none,ps,none,none⟩
 
 private theorem step_ {α : Type v} {m : Result α} {f : α → Result (around.Around (σ := World))} (h : ∃ y, m = ok y)
-    (k : ∀ y, m = ok y → ∃ ps, f y = ok (link ps)) : ∃ ps, Std.bind m f = ok (link ps) := by
+    (k : ∀ y, m = ok y → ∃ ps, f y = ok (link u ps)) : ∃ ps, Std.bind m f = ok (link u ps) := by
   obtain ⟨y,is⟩ := h
   obtain ⟨ps,ran⟩ := k y is
   exact ⟨ps,(then_ is _).trans ran⟩
 
-private theorem made : ∃ ps, around.Around.new default input names (.from [] (by simp)) = ok (link ps) := by
+private theorem made (h : Has u symbol) : ∃ ps, around.Around.new default (input u) names (.from [] (by simp)) = ok (link u ps) := by
   unfold around.Around.new
   refine step_ ⟨_,rfl⟩ fun it start => ?_
   cases equal (show ok _ = ok it from start)
-  refine step_ ?_ fun v _ => ?_
-  · obtain ⟨w,run,_⟩ := (core.iter.traits.iterator.Iterator.Yields.ofSlice input.dsos 0).collect (by simp)
+  refine step_ ?_ fun v copied => ?_
+  · obtain ⟨w,run,_⟩ := (core.iter.traits.iterator.Iterator.Yields.ofSlice (input u).dsos 0).collect (by simp)
     exact ⟨w,run⟩
-  refine step_ ⟨_,rfl⟩ fun first _ => ?_
+  have whole : v.val = [library u] := by
+    obtain ⟨w,run,is⟩ := (core.iter.traits.iterator.Iterator.Yields.ofSlice (input u).dsos 0).collect (by simp)
+    cases equal (run.symm.trans copied)
+    simpa [input] using is
+  refine step_ ⟨_,rfl⟩ fun first new_ => ?_
+  cases equal (show ok (searchOf v) = ok first from new_)
+  have asks : ∀ n ∈ names.val, bald_dso_first_definition.FirstDefinitions.get (σ := World) (searchOf v) n = ok (some (0#usize,symbol)) := by
+    intro n mem
+    obtain rfl : n = x := by simpa [names] using mem
+    exact finds h v whole
   refine step_ ⟨_,rfl⟩ fun b none_ => ?_
   have filled : b = false := by
     cases equal (show ok _ = ok b from none_)
@@ -238,8 +276,8 @@ private theorem made : ∃ ps, around.Around.new default input names (.from [] (
     refine step_ ?_ fun ps _ => ⟨ps,rfl⟩
     obtain ⟨w,run,_⟩ := ParLaws.collect_ok (ParLaws.gives_map (inst := rayon.iter.len.MinLen.Insts.RayonIterParallelIterator
       (rayon.slice.Iter.Insts.RayonIterIndexedParallelIteratorSharedT (Slice Std.U8)))
-      around.Around.new.closure.Insts.CoreOpsFunctionFnTupleShared7Shared1SliceU8OptionPairUsizeShared2DsoSym first
-      (ParLaws.gives_iter default names) (ParLaws.each_pure _ (fun _ => some (0#usize,symbol)) names.val fun _ _ => rfl)) (by simp)
+      around.Around.new.closure.Insts.CoreOpsFunctionFnTupleShared7Shared1SliceU8OptionPairUsizeShared2DsoSym (searchOf v)
+      (ParLaws.gives_iter default names) (ParLaws.each_pure _ (fun _ => some (0#usize,symbol)) names.val asks)) (by simp)
     exact ⟨w,run⟩
   · refine step_ ⟨_,rfl⟩ fun p1 s1 => ?_
     cases equal (show ok _ = ok p1 from s1)
@@ -247,20 +285,23 @@ private theorem made : ∃ ps, around.Around.new default input names (.from [] (
     cases equal (show ok _ = ok p2 from s2)
     refine step_ ?_ fun ps _ => ⟨ps,rfl⟩
     obtain ⟨w,run,_⟩ := ((core.iter.traits.iterator.Iterator.Yields.ofSlice names 0).map
-      around.Around.new.closure.Insts.CoreOpsFunctionFnMutTupleShared7Shared1SliceU8OptionPairUsizeShared2DsoSym first
-      (fun _ => some (0#usize,symbol)) (fun n _ => (Straight.pass (x := some (0#usize,symbol)) rfl (fun o => ok (o,first))).trans rfl)).collect (by simp)
+      around.Around.new.closure.Insts.CoreOpsFunctionFnMutTupleShared7Shared1SliceU8OptionPairUsizeShared2DsoSym (searchOf v)
+      (fun _ => some (0#usize,symbol)) (fun n mem => (Straight.pass (x := some (0#usize,symbol)) (asks n (by simpa using mem)) (fun o => ok (o,searchOf v))).trans rfl)).collect (by simp)
     exact ⟨w,run⟩
 
-private theorem gave {ps} (made : around.Around.new default input names (.from [] (by simp)) = ok (link ps)) :
-    real.provided (link ps) 0#usize wanted = ok (some linked.def,link ps) := by
-  obtain ⟨_,has⟩ := new_exact made (found := fun _ => some (0#usize,symbol)) (fun _ _ _ _ _ _ => rfl) (fun no => by simp [input] at no)
+private theorem gave (h : Has u symbol) {ps} (made : around.Around.new default (input u) names (.from [] (by simp)) = ok (link u ps)) :
+    real.provided (link u ps) 0#usize wanted = ok (some (linked symbol).def,link u ps) := by
+  obtain ⟨_,has⟩ := new_exact made (found := fun _ => some (0#usize,symbol)) (fun v first whole new_ n mem => by
+    cases equal (show ok (searchOf v) = ok first from new_)
+    obtain rfl : n = x := by simpa [names] using mem
+    exact finds h v (by rw [whole]; simp [input])) (fun no => by simp [input] at no)
   have here_ := has 0 x (by simp [names])
-  show around.Around.Insts.Bald_resolve_bind_undefinedBindSurroundings.provided (link ps) 0#usize wanted = _
+  show around.Around.Insts.Bald_resolve_bind_undefinedBindSurroundings.provided (link u ps) 0#usize wanted = _
   unfold around.Around.Insts.Bald_resolve_bind_undefinedBindSurroundings.provided
   have read : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice (Option (Std.Usize × bald_dso_definitions.DsoSym)))
-      (alloc.vec.Vec.deref (link ps).providers) 0#usize = ok (some (some (0#usize,symbol))) := by
-    have : (link ps).providers.val[0]? = some (some (0#usize,symbol)) := by
-      cases at_ : (link ps).providers.val[0]? with
+      (alloc.vec.Vec.deref (link u ps).providers) 0#usize = ok (some (some (0#usize,symbol))) := by
+    have : (link u ps).providers.val[0]? = some (some (0#usize,symbol)) := by
+      cases at_ : (link u ps).providers.val[0]? with
       | none => rw [at_] at here_; cases here_
       | some o => rw [at_] at here_; exact congrArg some here_
     show ok _ = _
@@ -270,7 +311,7 @@ private theorem gave {ps} (made : around.Around.new default input names (.from [
   dsimp only
   refine (then_ (x := core.ops.control_flow.ControlFlow.Continue (0#usize,symbol)) rfl _).trans ?_
   dsimp only
-  refine (then_ (x := (false,link ps)) ?_ _).trans ?_
+  refine (then_ (x := (false,link u ps)) ?_ _).trans ?_
   · unfold around.Around.binds_weakly
     refine (then_ (x := some bald_resolve_types.StrongReference.Forced) rfl _).trans ?_
     simp [link,input,rules]
@@ -290,19 +331,21 @@ private theorem gave {ps} (made : around.Around.new default input names (.from [
          have room : (0 : Nat) < U32.rMax := by simp [U32.rMax]
          have wraps : Std.U32.wrapping_add 0#u32 1#u32 = 1#u32 := UScalar.eq_of_val_eq (by simp [U32.wrapping_add_val_eq,U32.size,U32.numBits])
          simp [massert,core.num.U32.MAX,run,room,lift,wraps])
-  have kind : symbol.import_type = ok 2#u8 := by simp [bald_dso_definitions.DsoSym.import_type,symbol,bald_elf_types.STT_GNU_IFUNC]
+  have kind : symbol.import_type = ok (importType symbol) := by
+    unfold bald_dso_definitions.DsoSym.import_type importType
+    split <;> simp [*]
   refine (then_ number _).trans ((then_ source _).trans ((then_ kind _).trans rfl))
 
 /-- `bind_all` with one name: one round of its loop. -/
-private theorem single {ps out} (one : bind.bind real rules (link ps) 0#usize 0#u32 wanted nothing = ok (linked,out,link ps)) :
-    bind.bind_all real rules (link ps) (.from [wanted] (by simp; scalar_tac)) (.from [0#usize] (by simp; scalar_tac)) nothing =
-      ok (.from [linked] (by simp; scalar_tac),out,link ps) := by
+private theorem single {ps out} (one : bind.bind real rules (link u ps) 0#usize 0#u32 wanted nothing = ok ((linked symbol),out,link u ps)) :
+    bind.bind_all real rules (link u ps) (.from [wanted] (by simp; scalar_tac)) (.from [0#usize] (by simp; scalar_tac)) nothing =
+      ok (.from [linked symbol] (by simp; scalar_tac),out,link u ps) := by
   let gs : Slice (Global (σ := World)) := .from [wanted] (by simp; scalar_tac)
   let ks : Slice Std.Usize := .from [0#usize] (by simp; scalar_tac)
   have number : bald_input_types.GlobalId.from_usize_unchecked 0#usize = ok 0#u32 := by
     have small : UScalar.cast .U32 (0#usize : Std.Usize) = 0#u32 := UScalar.eq_of_val_eq (by simp)
     simp [bald_input_types.GlobalId.from_usize_unchecked,lift,small,massert]
-  have round : bind.bind_at real rules (link ps) 0#usize 0#usize gs nothing = ok (.from [linked] (by simp; scalar_tac),out,link ps) := by
+  have round : bind.bind_at real rules (link u ps) 0#usize 0#usize gs nothing = ok (.from [linked symbol] (by simp; scalar_tac),out,link u ps) := by
     obtain ⟨⟨g,f⟩,run,is,back⟩ := Straight.result (Slice.index_mut_usize_spec gs 0#usize (by simp [gs]))
     have is : g = wanted := by rw [is]; simp [gs]
     unfold bind.bind_at
@@ -311,7 +354,7 @@ private theorem single {ps out} (one : bind.bind real rules (link ps) 0#usize 0#
     rw [is]
     refine (then_ one _).trans ?_
     simp only [uncurry]
-    have : f linked = .from [linked] (by simp; scalar_tac) := by
+    have : f (linked symbol) = .from [linked symbol] (by simp; scalar_tac) := by
       rw [back]
       exact Slice.ext _ _ (by simp [gs])
     rw [this]
@@ -319,9 +362,9 @@ private theorem single {ps out} (one : bind.bind real rules (link ps) 0#usize 0#
   obtain ⟨j,val,next⟩ := LoopRounds.number 0#usize (Slice.len ks) (by rw [len]; decide)
   have done_ := LoopRounds.noNumber j (Slice.len ks) (by rw [len,val]; decide)
   have read : Slice.index_usize ks 0#usize = ok 0#usize := by simp [Slice.index_usize,ks]
-  have whole : bind.bind_all_loop real ⟨0#usize,Slice.len ks⟩ rules (link ps) gs ks nothing.start_stop_defined nothing.strong_dynamic_references
+  have whole : bind.bind_all_loop real ⟨0#usize,Slice.len ks⟩ rules (link u ps) gs ks nothing.start_stop_defined nothing.strong_dynamic_references
       nothing.start_stop_renamed nothing.tls_candidates nothing.absolute_defined =
-      ok (link ps,.from [linked] (by simp; scalar_tac),out.start_stop_defined,out.strong_dynamic_references,out.start_stop_renamed,out.tls_candidates,
+      ok (link u ps,.from [linked symbol] (by simp; scalar_tac),out.start_stop_defined,out.strong_dynamic_references,out.start_stop_renamed,out.tls_candidates,
         out.absolute_defined) := by
     rw [bind.bind_all_loop,loop.eq_1]
     simp only [bind.bind_all_loop.body]
@@ -335,48 +378,112 @@ private theorem single {ps out} (one : bind.bind real rules (link ps) 0#usize 0#
     simp only [bind_ok,uncurry]
     rw [loop.eq_1]
     simp only [done_,bind_ok,uncurry]
-  show bind.bind_all real rules (link ps) gs ks nothing = _
+  show bind.bind_all real rules (link u ps) gs ks nothing = _
   unfold bind.bind_all
   exact (then_ whole _).trans rfl
 
 end Example
 open Example
 
-/-- **The assumptions of `real_linked` hold together.** In this link, `bind_all` returns, and `x` gets the first library's definition. -/
-theorem Example.real_linked_holds : ∃ a a' gs' out', around.Around.new default input names (.from [] (by simp)) = ok a ∧
-    bind.bind_all real rules a (.from [wanted] (by simp; scalar_tac)) (.from [0#usize] (by simp; scalar_tac)) nothing = ok (gs',out',a') ∧
-    ∃ g', gs'.val[0]? = some g' ∧ g'.def = linked.def := by
-  obtain ⟨ps,made_⟩ := made
-  obtain ⟨out,one⟩ := bound_ (link ps) 0#usize 0#u32 (gave made_)
+/-- The other translation of the library: its definitions are the whole library. -/
+def across (v : bald_dynamic.SharedObject (σ := World)) : Lib Outer := v.defs
+
+/-- The binder calls the translated search here. -/
+def searches : SameSearch across where
+  search s := s
+  made {_ v _ _} new_ := by
+    cases equal (show ok (searchOf v) = ok _ from new_)
+    exact ⟨Slice.from_val _ _,fun _ => rfl⟩
+  asked _ _ := rfl
+
+/-- **The assumptions of `same_library` hold together, and so do those of `real_linked`.** Bald's parser reads the small library, `bind_all` returns, and `f` gets the
+definition that the reference takes: the first symbol of that library. -/
+theorem Example.same_library_holds (wide : System.Platform.numBits = 64) (different : _root_.bald_dynamic.Different) (par storage) :
+    ∃ (u : Lib Outer) (b fallback : Slice Std.U8) (a a' : around.Around (σ := World)) (gs' : Slice (Global (σ := World))) (out' : bald_resolve_shard_state.UndefinedClassification) (g' : Global (σ := World)) (d : Found) (source : Std.U32),
+      LinkBytes.bytes b.val = _root_.bald_dynamic.sample ∧
+      _root_.bald_dynamic.SharedObject.parse_with_policy (σ := Outer) par storage "t" fallback b false false = ok (.Ok u) ∧
+      around.Around.new default (input u) names (.from [] (by simp)) = ok a ∧
+      bind.bind_all real rules a (.from [wanted] (by simp; scalar_tac)) (.from [0#usize] (by simp; scalar_tac)) nothing = ok (gs',out',a') ∧
+      gs'.val[0]? = some g' ∧ g'.def = .Dynamic source (importType (record d)) d.size false ∧ source.val = 1 ∧ Of u _root_.bald_dynamic.sampleFile d 0 := by
+  obtain ⟨u,b,fallback,is,parsed,_,looks⟩ := _root_.bald_dynamic.sample_read wide different par storage
+  have name_ : letters x.val = "f" := by rw [text]; decide +kernel
+  obtain ⟨supplies,bare⟩ := _root_.bald_dynamic.sample_supplies name_
+  have clean : 0#u8 ∉ x.val := by rw [text]; decide
+  have single_ : doubled x.val = none := by rw [text]; decide
+  have free : letters x.val ∉ ({} : Outlook).supplied := by simp
+  -- What the search finds.
+  let search : Search Outer := ⟨.from [u] (by simp; scalar_tac),none⟩
+  have libs : search.dsos.val = [u] := Slice.from_val _ _
+  have answers : ∃ o, u.definition x = ok o := by
+    rcases looks x clean single_ with ⟨h,_⟩ | ⟨d,_,_,_,h,_⟩ <;> exact ⟨_,h⟩
+  obtain ⟨out,run,_⟩ := search_returns search rfl x ⟨_,rfl⟩ (by rw [libs]; intro v mem; obtain rfl := List.mem_singleton.mp mem; exact answers)
+  have supplied := search_supplied search rfl (files := [_root_.bald_dynamic.sampleFile]) (by rw [libs]; exact .cons looks .nil) clean single_ ⟨_,rfl⟩ free run
+  have kinds : ∀ d : Found, Of u _root_.bald_dynamic.sampleFile d 0 → importType (record d) ≠ bald_elf_types.STT_TLS := by
+    rintro d ⟨_,_,_,_,_,_,same_⟩
+    have kind : _root_.bald_dynamic.sampleFile.symbols[0]!.kind = 1 := by decide +kernel
+    unfold SystemLink.Stages.LibrarySymbol.is _root_.bald_dynamic.recorded at same_
+    simp only [Bool.and_eq_true,beq_iff_eq,kind] at same_
+    have : d.sym_type = 1#u8 := UScalar.eq_of_val_eq (by have := same_; simp_all)
+    simp [importType,record,this,bald_elf_types.STT_GNU_IFUNC,bald_elf_types.STT_TLS]
+  obtain ⟨d,found_,of_⟩ : ∃ d, out = some (0#usize,d) ∧ Of u _root_.bald_dynamic.sampleFile d 0 := by
+    cases out with
+    | none => rw [supplied _ (by simp)] at supplies; cases supplies
+    | some y =>
+      obtain ⟨at_,d⟩ := y
+      obtain ⟨v,file,lib,there,_,what⟩ := supplied
+      rw [libs] at lib
+      match n : at_.val with
+      | m+1 => rw [n] at lib; cases lib
+      | 0 =>
+        rw [n] at lib there
+        obtain rfl := Option.some.inj lib
+        obtain rfl := Option.some.inj there
+        obtain rfl : at_ = 0#usize := UScalar.eq_of_val_eq n
+        rcases what with mark | ⟨s,own,of_⟩
+        · exact absurd mark.defined_ bare
+        · obtain rfl := Option.some.inj (own.symm.trans supplies)
+          exact ⟨d,rfl,of_⟩
+  have has : Has u (record d) := ⟨by
+    show asked search x = _
+    unfold asked
+    rw [run,found_]; exact Straight.pass rfl _,kinds d of_⟩
+  -- The link.
+  obtain ⟨ps,made_⟩ := made has
+  obtain ⟨more,one⟩ := bound_ has (link u ps) 0#usize 0#u32 (gave has made_)
   have ran := single one
-  have all := real_linked (names := names) ⟨rfl,rfl,rfl⟩ made_ rfl (found := fun _ => some (0#usize,symbol)) (fun _ _ _ _ _ _ => rfl)
-    (fun no => by simp [input] at no) (undefined := .from [0#usize] (by simp; scalar_tac)) (by simp) (gs := .from [wanted] (by simp; scalar_tac))
+  obtain ⟨g',now⟩ : ∃ g', (Slice.from [linked (record d)] (by simp; scalar_tac) : Slice (Global (σ := World))).val[0]? = some g' := ⟨linked (record d),by simp⟩
+  have named_ (n) (h : bald_resolve_types.Global.impl.name wanted = ok n) : n = x := (equal (show ok x = ok n from h)).symm
+  have first : (Slice.from [wanted] (by simp; scalar_tac) : Slice (Global (σ := World))).val[0]? = some wanted := by simp
+  have all := same_library searches (names := names) ⟨rfl,rfl,rfl⟩ rfl made_ rfl (by simp [names,input]) (files := [_root_.bald_dynamic.sampleFile])
+    (by simp only [input,Slice.from_val]; exact .cons looks .nil) (fun _ _ => ⟨_,rfl⟩)
+    (fun v mem n mem' => by
+      obtain rfl : v = library u := by simpa [input] using mem
+      obtain rfl : n = x := by simpa [names] using mem'
+      exact answers)
+    (undefined := .from [0#usize] (by simp; scalar_tac)) (by simp)
     (fun k i g n at_ here_ named => by
       have zero : k = 0 ∧ i = 0 := by
         rcases k with _ | k <;> simp at at_
         exact ⟨rfl,at_⟩
       obtain ⟨rfl,rfl⟩ := zero
-      have : g = wanted := by simpa using here_.symm
-      rw [this] at named
-      cases equal (show ok x = ok n from named)
-      simp [names]) ran
-  refine ⟨_,_,_,_,made_,ran,?_⟩
-  obtain ⟨size,each⟩ := all
-  have first : (Slice.from [wanted] (by simp; scalar_tac) : Slice (Global (σ := World))).val[0]? = some wanted := by simp
-  have ordinary : Ordinary wanted := by
-    intro n named
-    cases equal (show ok x = ok n from named)
-    rw [show NameBytes.bytes x = [120] by simp [NameBytes.bytes,text]]
-    decide
-  cases now : (Slice.from [linked] (by simp; scalar_tac) : Slice (Global (σ := World))).val[0]? with
-  | none => simp at now
-  | some g' =>
-    refine ⟨g',rfl,?_⟩
-    obtain ⟨n,h,named,asked,has,_⟩ := ((each 0 wanted g' first now).2 (by simp) ordinary).visible rfl
-    have := has _ rfl
-    rcases asked with rfl | ⟨no,_⟩
-    · rw [this]; exact is_linked
-    · cases no
+      obtain rfl : g = wanted := by simpa using here_.symm
+      rw [named_ n named]
+      simp [names]) ran first now (by simp) (fun n named => by
+        rw [named_ n named,show NameBytes.bytes x = [102] by simp [NameBytes.bytes,text]]
+        decide) rfl {}
+  obtain ⟨n,named,same_⟩ := all
+  obtain rfl := named_ n named
+  rcases same_ clean single_ free with ⟨no,_⟩ | ⟨k,v,file,d',source,lib,there,_,def_,place,what⟩
+  · rw [no _ (by simp)] at supplies; cases supplies
+  · match k with
+    | k+1 => cases there
+    | 0 =>
+      obtain rfl := Option.some.inj there
+      obtain rfl : v = library u := by simpa [input] using lib.symm
+      rcases what with mark | ⟨s,own,of_⟩
+      · exact absurd mark.defined_ bare
+      · obtain rfl := Option.some.inj (own.symm.trans supplies)
+        exact ⟨u,b,fallback,_,_,_,_,g',d',source,is,parsed,made_,ran,now,def_,place,of_⟩
 
-#print axioms Example.real_linked_holds
+#print axioms Example.same_library_holds
 end bald_resolve_bind_undefined
