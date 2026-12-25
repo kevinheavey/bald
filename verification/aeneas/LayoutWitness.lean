@@ -169,7 +169,7 @@ theorem aligned_ (s : OutputSection) (a : Std.U64) : Gives (s.set_generated_alig
     | exact ⟨_,Straight.shl b 6#i32 (by decide),trivial⟩
 
 /-- **`.got`**, for each table that has a word. -/
-theorem got_returns {out : OutSecs} [ForeignCalls σ] {n : Slice Std.U8} (is : n.val = [46#u8,103#u8,111#u8,116#u8]) (h : Fresh out n) (got : bald_got_types.GotTable) (word : got.entries.val ≠ []) (r : bald_resolve_types.Resolution) (x86 force : Bool) :
+theorem got_returns {out : OutSecs} [Calls σ] {n : Slice Std.U8} (is : n.val = [46#u8,103#u8,111#u8,116#u8]) (h : Fresh out n) (got : bald_got_types.GotTable) (word : got.entries.val ≠ []) (r : bald_resolve_types.Resolution) (x86 force : Bool) :
     Gives (configure_got_section out got r (true,x86) force) fun o => ∃ k, o.1 = some k ∧ k.val = out.secs.val.length := by
   unfold configure_got_section
   simp only [allocated,writable,bytes_,either_,bind_ok,ite_true]
@@ -244,7 +244,25 @@ inductive World : Type
 instance : Foreign World := by constructor <;> exact Unit
 /-- The variable of the library that the program copies: 8 bytes that it can change. -/
 def source : Source := ⟨0#u32,4096#u64,8#u64,8#u64,false,false,false,false⟩
-instance : ForeignCalls World := ⟨fun _ _ => ok (.Ok source),fun _ _ => ok none⟩
+/-- The example calls none of the other functions. -/
+instance : Calls World where
+  function0 _ _ _ _ := fail .undef
+  function1 _ _ := fail .undef
+  function2 _ _ := ok (.Ok source)
+  function3 _ _ := ok none
+  function4 _ := fail .undef
+  function5 _ _ _ _ _ := fail .undef
+  function6 _ _ _ _ _ _ := fail .undef
+  function7 _ := fail .undef
+  function8 _ _ := fail .undef
+  function9 _ _ _ := fail .undef
+  function10 _ _ _ _ := fail .undef
+  function11 _ _ _ _ _ := fail .undef
+  function12 _ := fail .undef
+  function13 _ _ _ := fail .undef
+  function14 _ := fail .undef
+  function15 _ _ := fail .undef
+  function16 := fail .undef
 
 /-- A file without sections. -/
 def nothing : OutSecs := ⟨false,alloc.vec.Vec.new _,[],⟨[]⟩⟩
