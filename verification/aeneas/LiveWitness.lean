@@ -33,7 +33,7 @@ theorem Linking.sorted (h : Linking x d raw us m b opt i ps) {file sym : Nat} {o
   obtain ⟨_,_,members,made⟩ := h.decoded.read
   obtain ⟨_,_,g,_,there,copy,chosen⟩ := h.file members made holds
   obtain ⟨_,at_,_⟩ := copy.moved.symbols sym _ (Array.getElem?_eq_getElem low)
-  exact (copy.moved.follows rfl).sorted ((Sources.selected_sorted (reading_plain d) made there chosen copy.read).1 _
+  exact (copy.moved.follows rfl).sorted (Nat.zero_lt_of_lt low) ((Sources.selected_sorted (reading_plain d) made there chosen copy.read).1 _
     (Array.getElem?_eq_some_iff.mp at_).choose)
 
 /-- A symbol leads only to sections with contents. -/
