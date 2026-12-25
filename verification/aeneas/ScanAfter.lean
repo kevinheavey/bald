@@ -19,15 +19,21 @@ variable {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option Member
   {lists : Lists (σ := σ)} {m : M} {rename : R} {definitions : Slice bald_resolve_extract_queue.ReadDefinition} {raise : Table → Member → Table → Prop}
 variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {pl : Nat → Place} {start reg : List Object}
 
-/-- No script is in use, no input in a group defines a name after its first provider, and no group needs a second pass. -/
-def Plain (c : Chosen (σ := σ)) : Prop := ScanScript.Plain c.map_walk ∧ c.group_shadows.entries = [] ∧ c.group_passes = .Inactive
+abbrev Tracking := bald_resolve_group_passes.tracking.GroupTracking (σ := σ)
+
+/-- No script is in use, and no input in a group defines a name after its first provider. `G` holds of the tracker of the passes. -/
+def Plain (G : Tracking (σ := σ) → Prop) (c : Chosen (σ := σ)) : Prop := ScanScript.Plain c.map_walk ∧ c.group_shadows.entries = [] ∧ G c.group_passes
+
+variable {G : Tracking (σ := σ) → Prop}
 
 /-- If one reference waits and its member is not loaded, then nothing waits after its turn. -/
 theorem after_turn {o : ScanOrder} {size : Nat → Nat} (placed : Placed o size pl) {t : Table} {s s' : State (σ := σ)} {x : Spot} {q : Entry} {j : Std.Usize}
     {v : Visit} {k : Std.U32} {i : Std.Usize} {b : Bool} (held : Held o s.scan.pending [x]) (here : s.queue.val[x.position]? = some q) (plain : q.upgrade_common = false)
-    (calm : Plain s.chosen) (target : q.target = ok j) (off : s.flags.val[j.val]? = some false)
+    (calm : Plain G s.chosen)
+    (over_ : ∀ {c c' : Chosen (σ := σ)} {p p'} {n : Std.U128}, G c.group_passes → bald_resolve_extract_drain.pass_over t c p n = ok (c',p') → G c'.group_passes)
+    (allow_ : ∀ {g g' b}, G g → bald_resolve_group_passes.tracking.GroupTracking.allows g x.visit = ok (b,g') → G g') (target : q.target = ok j) (off : s.flags.val[j.val]? = some false)
     (run : Turn members m definitions t s v k i b s') :
-    v = x.visit ∧ k = x.sweep ∧ i.val = x.position ∧ Held o s'.scan.pending [] ∧ s'.queue.val = s.queue.val ∧ Plain s'.chosen ∧
+    v = x.visit ∧ k = x.sweep ∧ i.val = x.position ∧ Held o s'.scan.pending [] ∧ s'.queue.val = s.queue.val ∧ Plain G s'.chosen ∧
       s'.head = s.head ∧ s'.causes = s.causes ∧ s'.flags = s.flags := by
   obtain ⟨⟨w,qs,qs',pop,e1,e2,has⟩,h1,h2,h3⟩ := run
   obtain ⟨y,rest,i',u,run,at_,split_,left_,_⟩ := (ScanTurn.turn_exact placed held).2 (by simp)
@@ -53,20 +59,21 @@ theorem after_turn {o : ScanOrder} {size : Nat → Nat} (placed : Placed o size 
   · obtain ⟨_,_,_,keep⟩ := kept
     exact (congrArg (fun c : Chosen (σ := σ) => c.group_shadows.entries) keep).trans calm.2.1
   · obtain ⟨_,_,_,_,_,over,allow,_⟩ := ScanDrop.turn_passes members (q := q) (by rw [e1,at_]; exact here) plain (scan := { s.scan with pending := u }) calm.1 has
-    rw [ScanDrop.inactive_over calm.2.2 over] at allow
-    exact (Prod.mk.inj (ok_inj (show ok (true,_) = ok (_,s'.chosen.group_passes) from allow))).2.symm
+    exact allow_ (over_ calm.2.2 over) allow
 
 /-- After member `j` is loaded, its open references are behind the others in the queue, and wait. -/
 theorem after_load (w : Inputs members lists m raise a us place) {t later : Table} {live : List Object} {o : Object}
     {s1 s' : State (σ := σ)} {v : Visit} {k : Std.U32} {i j : Std.Usize} {q : Entry} {admitted after noted : Chosen (σ := σ)} {causes' queue' flags' seen'}
-    {scan2 : Scan (σ := σ)} {q2 q3 : Slice Entry} (at_ : At a t live s1.flags) (at_j : a.member j.val = some o) (kind : q.upgrade_common = false) (calm : Plain s1.chosen)
+    {scan2 : Scan (σ := σ)} {q2 q3 : Slice Entry} (at_ : At a t live s1.flags) (at_j : a.member j.val = some o) (kind : q.upgrade_common = false) (calm : Plain G s1.chosen)
+    (extracts : ∀ {g g'} {row : Member}, G g → members.call m j = ok (some row) →
+      bald_resolve_group_passes.tracking.GroupTracking.extracted names g later (j,v) row.1 row.2.1 row.2.2 rename = ok g' → G g')
     (full : s1.head.val = s1.queue.val.length) (admits : Chosen.admits s1.chosen t q j = ok (true,admitted))
     (takes : ServeScan.Takes members names lists t later m rename true q j s1.queue s1.causes i s1.flags admitted s1.scan.defined (.Ok (some j)) after causes' queue' flags' seen')
     (raised : ∀ row, members.call m j = ok (some row) → raise t row later)
     (note : bald_resolve_extract_drain.note_extracted members names later after m rename { s1.scan with defined := seen' } v j = ok (noted,scan2))
     (e2 : q2.val = queue'.val) (moves : bald_resolve_extract_drain.wait_for_next_visits members later m (q2,flags') scan2 (v,k,i) (j,s1.head) = ok (q3,s'.scan))
     (e3 : s'.queue.val = q3.val) (chosen_ : s'.chosen = noted) (h4 : s'.flags = flags') :
-    ∃ (new : List Slot) (timed : List ScanWait.Row), At a later (live ++ [o]) s'.flags ∧ Plain s'.chosen ∧ Appended a later s'.flags (fun _ => none) j o (hard o) new ∧
+    ∃ (new : List Slot) (timed : List ScanWait.Row), At a later (live ++ [o]) s'.flags ∧ Plain G s'.chosen ∧ Appended a later s'.flags (fun _ => none) j o (hard o) new ∧
       List.Forall₂ (fun p r => ScanWait.moved members m a.base.order v k j p.entry = ok r) new timed ∧ s'.queue.val = s1.queue.val ++ timed.map Prod.fst ∧
       ScanWait.Queued (σ := σ) s'.flags s1.head.val s1.scan.pending timed s'.scan.pending := by
   rcases takes.what with ⟨none_,_⟩ | ⟨row,symbols,marks,noted0,cause,before,listed,archive,claim,res,recorded,note0,cause_,hl,archive_,_,raise_,rest⟩
@@ -93,13 +100,11 @@ theorem after_load (w : Inputs members lists m raise a us place) {t later : Tabl
   rw [tail,List.forall₂_map_left_iff,at'.order] at each
   subst h4
   refine ⟨new,timed,at',⟨by rw [chosen_]; exact hw,by rw [chosen_,hg]; exact track.2.1 ▸ calm.2.1,?_⟩,adds,each,by rw [e3,eq3,front],by rw [← pend]; exact queued⟩
-  have still : recorded.group_passes = .Inactive := track.2.2.trans calm.2.2
+  have still : G recorded.group_passes := by rw [track.2.2]; exact calm.2.2
   rw [chosen_]
-  rcases passes with ⟨_,e⟩ | ⟨_,_,e⟩
-  · exact e.trans still
-  · change bald_resolve_group_passes.tracking.GroupTracking.extracted names recorded.group_passes _ _ _ _ _ _ = _ at e
-    rw [still] at e
-    exact (ok_inj (show ok .Inactive = ok noted.group_passes from e)).symm
+  rcases passes with ⟨_,e⟩ | ⟨_,read_,e⟩
+  · rw [e]; exact still
+  · exact extracts still read_ e
 #print axioms after_turn
 #print axioms after_load
 end ScanAfter
