@@ -1477,7 +1477,8 @@ Own the merges of streams 10, 11 and 75 to 106, and the proof jobs of
 - **Roll `proofs` up into `main`** whenever it has something new and the last roll-up is done, several times an hour if it can be.
   This comes before your other work:
   1. Merge `origin/main` into `proofs`. Resolve conflicts, asking the stream if the right result isn't clear.
-  2. On the merged tree, run `scripts/check-before-commit.sh --quick`, build Bald, and run the tests of the crates that
+  2. On the merged tree, run `scripts/check-before-commit.sh --quick`, compile the plain Lean modules
+     (`scripts/check-reference-modules.py`, a minute after small changes), build Bald, and run the tests of the crates that
      either side changed. The slow proof suites don't hold up a roll-up: each stream has run its own, and a change from
      `main` that breaks a proof has already broken it there.
   3. Push the merge to `proofs`, then the same commit to `main`. Both are fast-forwards. If either has moved, merge what is new and
