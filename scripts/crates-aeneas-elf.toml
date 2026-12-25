@@ -1561,13 +1561,15 @@ fun m q => m.foldr (fun (k, v) rest => do
 # The imports of all files: how each is used, and in which order they come.
 [layout-import-flags]
 labels = true
-roots = ["crate::sparse_imports", "crate::bit"]
+parallel = true
+roots = ["crate::sparse_imports", "crate::bit", "crate::order::ranked", "crate::order::base_order"]
 include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_layout_dyn_select::_", "bald_reloc_scan::ScanResult"]
 opaque = ["bald_got_key::_::hash"]
 cases = "ImportListsCases"
-modules = { Straight = [], LoopRounds = [], FirstUses = [], ImportLists = ["listed", "used"] }
+modules = { Straight = [], LoopRounds = [], FirstUses = [], ImportLists = ["listed", "used"], MapLooks = [], PartialLoop = [], RankedOrder = ["refilled", "kept", "bases"] }
 
 [layout-import-flags.models]
+"Shared0Bool.Insts.CoreOpsBitNotBool.not" = "fun b => ok (!b)"
 "std.collections.hash.map.VacantEntry.insert" = "fun e v => ok (v, fun v => ⟨(e.key, v) :: e.entries, e.key⟩)"
 "std.collections.hash.map.OccupiedEntry.into_mut" = "fun e => match e.entries[e.place]? with | none => fail .panic | some (k, v) => ok (v, fun v => ⟨e.entries.set e.place (k, v), e.place⟩)"
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"

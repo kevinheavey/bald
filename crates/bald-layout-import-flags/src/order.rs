@@ -245,7 +245,12 @@ fn ranked(order: &mut [GlobalId], ranks: &[usize], defer: impl Fn(GlobalId) -> b
             _ => tail.push(id),
         }
     }
-    for (destination, id) in order.iter_mut().zip(ranked.into_iter().flatten().chain(tail).chain(deferred)) {
+    refill(order, ranked.into_iter().flatten().chain(tail).chain(deferred));
+}
+
+#[inline(always)]
+fn refill(order: &mut [GlobalId], ids: impl Iterator<Item = GlobalId>) {
+    for (destination, id) in order.iter_mut().zip(ids) {
         *destination = id;
     }
 }

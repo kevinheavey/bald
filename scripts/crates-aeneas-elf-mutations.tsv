@@ -876,6 +876,7 @@ GotThreadRecords	layout-dyn	layout-dyn-got:src/lib.rs	GotEntry::TlsIndex(target)
 LazyEntries	layout-dyn	layout-dyn-plt:src/lib.rs	section.size = 16 + plt_count * 16;	section.size = plt_count * 16;	some 48	some 32	PltSizes	plt_sections
 LoaderRecords	layout-dyn	layout-dyn-sections:src/lib.rs	plan.count * entry_size };	plan.count * (entry_size - 8) };	some 72	some 48	DynTables	relocation_tables
 ImportsTwice	layout-import-flags	src/lib.rs	entry.into_mut().set(bit(kind))	entry.into_mut().set(1)	some ([5, 3], [10])	some ([5, 3], [3])	ImportLists	listed
+RankedIds	layout-import-flags	src/order.rs	.flatten().chain(tail).chain(deferred)	.flatten().chain(deferred)	some ([2, 1, 0, 3])	some ([2, 1, 3, 2])	RankedOrder	kept
 SlotKinds	layout-dyn-imports	src/lib.rs	Ok(Slot::Plt { canonical: takes_address(candidate.flags, arch) })	Ok(Slot::Plt { canonical: candidate.flags.abs_ref() })	[some 2, some 3, some 4, some 5]	[some 2, some 2, some 4, some 5]	ImportKinds	classified
 SlotTables	layout-dyn-imports	src/lib.rs	    if address {	    if !address {	some ([7, 9], [7])	some ([7, 9], [9])	ImportEntries	enter
 RepeatsMixed	reloc-scan-loop	reloc-scan:src/lib.rs	    if items.len() > 8 {	    if items.len() > 10 {	some [5, 3, 4, 6]	some [5, 5, 3, 4, 3, 5, 6, 4, 3, 6]	ScanRepeats	dedup_same
