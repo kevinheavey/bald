@@ -109,11 +109,6 @@ structure Loads (outs outs' : Slice Step.Section) (order : Slice LoadBody.Id) (o
   /-- The addresses go from the end of the headers to `top`, which the sizes and the number of LOADs `n` limit. -/
   near : Near (ruled o bss) T order ss ss' n (UScalar.val (ty := .U64) o.base + UScalar.val (ty := .U64) o.headers) top
 
-/-- Each LOAD has pages of its own, and its part of the file is there. -/
-structure Alone (a : BaldStage.Addresses) : Prop where
-  pages : a.loads.Pairwise fun h k => Mir.up (h.segment.vaddr + h.segment.memsz) a.page ≤ k.segment.vaddr
-  extent : ∀ h ∈ a.loads, h.segment.filesz ≠ 0 → h.segment.offset + h.segment.filesz ≤ a.finish
-
 /-- The output sections are those of the order, apart from sections that are not loaded. Only offsets of sections without memory differ. -/
 structure Covers (order : Slice LoadBody.Id) (ss' : List Step.Section) (a : BaldStage.Addresses) : Prop where
   at_ : ∀ (k : Nat) o, a.outputs[k]? = some o → o.flags.val.testBit 1 → ∃ (i : Nat) (id : LoadBody.Id) (t : Step.Section), order.val[i]? = some id ∧ LoadBody.number id = k ∧
@@ -359,9 +354,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
   have L₀ := (laid a₀ segments ends ⟨paged.small,paged.divides,paged.valid⟩).1
   obtain ⟨down,-,close⟩ := down
   have sizes : size.val + base'.val = o.headers.val + o.base.val := sizes
-  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,?covers,⟨L.pages,L.extent⟩,L.runs,(laid a segments ends paged).2.1,
-    fun e => (laid a segments ends paged).2.2.1 (by show DefaultCalls.separate o.separate = _; rw [e]; rfl),fun ahead some_ => ?_,base'.val,down,close,?_⟩
-  case covers =>
+  have covers : Covers order ss' a := by
     refine ⟨fun k x f on => ?_,fun x mem on => ?_,fun t mem l => ?_⟩
     · obtain ⟨t,g⟩ : ∃ t, outs'.val[k]? = some t := by
         have lt := (List.getElem?_eq_some_iff.mp f).1
@@ -392,6 +385,12 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
         have lt := (List.getElem?_eq_some_iff.mp e).1
         exact ⟨_,List.getElem?_eq_getElem (by rw [same.1,List.length_map]; exact lt)⟩
       exact ⟨o,List.mem_of_getElem? f,(same.2 _ (staged t) o (by simp [e]) f).1⟩
+  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,covers,⟨L.pages,L.extent,fun o mem live => by
+      obtain ⟨t,m,-,-,e⟩ := covers.listed o mem live.1
+      have is := e live
+      rw [is] at live ⊢
+      exact L.wide (staged t) (List.mem_map_of_mem m) live.1 live.2.1 live.2.2⟩,L.runs,(laid a segments ends paged).2.1,
+    fun e => (laid a segments ends paged).2.2.1 (by show DefaultCalls.separate o.separate = _; rw [e]; rfl),fun ahead some_ => ?_,base'.val,down,close,?_⟩
   rotate_left
   · have both : ∀ x ∈ a.outputs, x.flags.val.testBit 1 → ∃ t ∈ ss', loaded t ∧ x = { staged t with offset := x.offset } := fun x mem on => by
       obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp mem

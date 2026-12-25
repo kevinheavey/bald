@@ -28,11 +28,6 @@ structure Written (l : bald_output_program_headers.ElfHeaderLayout) (a : BaldSta
   places : i.places = (a.outputs.map place).toArray
   finish : i.finish = a.finish
 
-/-- Each LOAD has pages of its own, and its part of the file is there. -/
-structure Alone (a : BaldStage.Addresses) : Prop where
-  pages : a.loads.Pairwise fun h k => Mir.up (h.segment.vaddr + h.segment.memsz) a.page ≤ k.segment.vaddr
-  extent : ∀ h ∈ a.loads, h.segment.filesz ≠ 0 → h.segment.offset + h.segment.filesz ≤ a.finish
-
 theorem Written.pos (W : Written l a rows i) : 0 < a.page := by
   obtain ⟨k,-,e⟩ := W.usual.align
   rw [W.page,e]; exact Nat.two_pow_pos k
@@ -132,6 +127,75 @@ theorem steps (W : Written l a rows i) (A : Alone a) (S : Sited before a) :
   obtain ⟨k,small,two⟩ := HeaderRows.step_power W.usual _ ms
   exact ⟨Nat.mod_eq_zero_of_dvd by_,⟨k,by omega,row.align.trans two⟩,same⟩
 
+/-- If the loader chooses the address, a LOAD has the alignment of each section in it. -/
+theorem wide (W : Written l a rows i) (A : Alone a) (S : Sited before a) (free : l.pie = true ∨ l.lld = true)
+    (zero : ∀ g ∈ a.segments, UScalar.val (ty := .U64) g.offset = 0 → g.vaddr.val = 0) :
+    ∀ (k : Nat) o o', before[k]? = some o → a.outputs[k]? = some o' → Takes o' → 0 < o'.size.val → ∀ x ∈ i.loads,
+      x.1.vaddr ≤ o'.addr.val → o'.addr.val + o'.size.val ≤ x.1.vaddr + x.1.memsz → max 1 o.align.val ≤ 4096 ∨ x.2.2 % max 1 o.align.val = 0 := by
+  intro k o o' f f' takes some_ x mx lo hi
+  right
+  obtain ⟨rs,is,all⟩ := loads W.shows_ W.kinds
+  rw [is] at mx
+  obtain ⟨r,mr,rfl⟩ := List.mem_map.mp mx
+  obtain ⟨j,lt,rfl⟩ := List.mem_iff_getElem.mp mr
+  have len := all.length_eq
+  have row := (List.forall₂_iff_get.mp all).2 j (by omega) lt
+  simp only [List.get_eq_getElem] at row
+  obtain ⟨g,mg,carries,power,most⟩ := A.wide o' (List.mem_of_getElem? f') ⟨takes.1,takes.2,some_⟩
+  have least := most.resolve_right fun h => h.2 (zero g mg h.1)
+  rw [W.segments] at mg
+  obtain ⟨s,ms,rfl⟩ := List.mem_map.mp mg
+  obtain ⟨m,hm,rfl⟩ := List.mem_iff_getElem.mp ms
+  -- The section lies in one LOAD only.
+  have low : l.segments.val[m].vaddr.val ≤ o'.addr.val := carries.start
+  have high : o'.addr.val + o'.size.val ≤ l.segments.val[m].vaddr.val + l.segments.val[m].memsz.val := by
+    by_cases z : o'.sh_type.val = 8
+    · exact (carries.zero z).2.1
+    · have : _ ≤ l.segments.val[m].vaddr.val + l.segments.val[m].filesz.val := (carries.stored z).1
+      have := (S.segments (a.program (segment l.segments.val[m])) (by unfold BaldStage.Addresses.loads; rw [W.segments]; exact List.mem_map_of_mem (List.mem_map_of_mem ms))).room
+      have : l.segments.val[m].filesz.val ≤ l.segments.val[m].memsz.val := this
+      omega
+  have lo : (rs[j]).p_vaddr.val ≤ o'.addr.val := lo
+  have hi : o'.addr.val + o'.size.val ≤ (rs[j]).p_vaddr.val + (rs[j]).p_memsz.val := hi
+  rw [row.vaddr] at lo hi
+  rw [row.memsz] at hi
+  have pages := A.pages
+  rw [show a.loads = l.segments.val.map fun s => a.program (segment s) by unfold BaldStage.Addresses.loads; rw [W.segments,List.map_map]; rfl,List.pairwise_map] at pages
+  have pages := List.pairwise_iff_getElem.mp pages
+  have up_ (n : Nat) := (Place.aligned n a.page W.pos).1
+  have same : m = j := by
+    rcases Nat.lt_trichotomy m j with o|e|o
+    · have : Mir.up (l.segments.val[m].vaddr.val + l.segments.val[m].memsz.val) a.page ≤ l.segments.val[j].vaddr.val := pages m j hm (by omega) o
+      have := up_ (l.segments.val[m].vaddr.val + l.segments.val[m].memsz.val)
+      omega
+    · exact e
+    · have : Mir.up (l.segments.val[j].vaddr.val + l.segments.val[j].memsz.val) a.page ≤ l.segments.val[m].vaddr.val := pages j m (by omega) hm o
+      have := up_ (l.segments.val[j].vaddr.val + l.segments.val[j].memsz.val)
+      omega
+  subst same
+  have big : l.load_align.val ≠ 1 := by
+    have := W.whole; rw [W.page] at this; intro e; rw [e] at this; exact absurd (Nat.le_of_dvd (by decide) this) (by decide)
+  have full : step l l.segments.val[m] = max l.load_align.val l.segments.val[m].align.val := by
+    unfold step
+    rw [ite_eq_right big,ite_eq_right]
+    rintro ⟨b,c,-⟩
+    rcases free with e|e
+    · rw [e] at c; cases c
+    · rw [e] at b; cases b
+  obtain ⟨n,-,two⟩ := HeaderRows.step_power W.usual _ ms
+  obtain ⟨n',e⟩ := LoadStage.two power
+  have more : o'.align.val ≤ l.segments.val[m].align.val := least
+  have on : o'.align.val ∣ step l l.segments.val[m] := by
+    rw [two,e]
+    refine Nat.pow_dvd_pow 2 ((Nat.pow_le_pow_iff_right (by decide : 1 < 2)).mp ?_)
+    rw [← two,← e,full]
+    exact Nat.le_trans more (Nat.le_max_right ..)
+  have div := (S.same.2 k o o' f f').2.2.2
+  rw [show max 1 o'.align.val = o'.align.val from Nat.max_eq_right (by rw [e]; exact Nat.two_pow_pos _)] at div
+  show (rs[m]).p_align.val % _ = 0
+  rw [row.align]
+  exact Nat.mod_eq_zero_of_dvd (div.trans on)
+
 /-- What is loaded before RELRO does not share its first page. -/
 theorem guarded (W : Written l a rows i) (fence : LayoutRows.Protected l a) {r} (there : l.relro = some r) : HeaderRows.Alone l r := by
   intro x mem on _ thread size below
@@ -170,9 +234,8 @@ structure Good (q : Setting) (uses : Nat → Use) (before : List Out.Section) (l
   fence : LayoutRows.Protected l a
   off : q.relro = false → l.relro = none
   covers : q.relro = true → Covered uses before a.outputs (range l)
-  /-- If the loader chooses the address, a segment has the alignment of each section in it. -/
-  wide : q.moves = true → ∀ (k : Nat) o o', before[k]? = some o → a.outputs[k]? = some o' → Takes o' → 0 < o'.size.val → ∀ x ∈ i.loads,
-    x.1.vaddr ≤ o'.addr.val → o'.addr.val + o'.size.val ≤ x.1.vaddr + x.1.memsz → max 1 o.align.val ≤ 4096 ∨ x.2.2 % max 1 o.align.val = 0
+  /-- The loader chooses the address of a PIE and of a library, which start at zero. -/
+  free : q.moves = true → (l.pie = true ∨ l.lld = true) ∧ ∀ g ∈ a.segments, UScalar.val (ty := .U64) g.offset = 0 → g.vaddr.val = 0
   notes : ∀ (k : Nat) o', a.outputs[k]? = some o' → Takes o' → 0 < o'.size.val → o'.sh_type.val = 7 → ∃ n ∈ l.note_segments.val,
     n.address.val ≤ o'.addr.val ∧ o'.addr.val + o'.size.val ≤ n.address.val + n.size.val
   leads : Leads l i lead
@@ -217,8 +280,9 @@ theorem good {q : Setting} {lead : List (Nat × Nat)} (W : Written l a rows i) (
   · exact modest S D
   · exact stacked W.shows_ W.kinds G.stack
   · exact paged S D W.whole W.pos G.alone.pages G.alone.extent
-  · exact stepped S D (steps W G.alone S) G.wide
+  · exact stepped S D (steps W G.alone S) fun m => wide W G.alone S (G.free m).1 (G.free m).2
   · exact single W.shows_ W.kinds
 
+#print axioms wide
 #print axioms good
 end LayoutImages

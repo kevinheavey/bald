@@ -85,6 +85,9 @@ structure Laid (before after : List Out.Section) (a : BaldStage.Addresses) (star
     o.addr.val % max 1 o.align.val = 0 ∧ o.addr.val + o.size.val < 2^47
   carried : ∀ o ∈ after, o.flags.val.testBit 1 → ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) → 0 < o.size.val →
     ∃ h ∈ a.loads, BaldStage.Carries o h
+  /-- The alignment of a LOAD covers its sections. Only the LOAD of the headers can start at a base that allows less. -/
+  wide : ∀ o ∈ after, o.flags.val.testBit 1 → ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) → 0 < o.size.val →
+    ∃ g ∈ a.segments, BaldStage.Carries o (a.program g) ∧ valid o.align.val ∧ (o.align.val ≤ g.align.val ∨ g.offset.val = 0 ∧ g.vaddr.val ≠ 0)
   apart : after.Pairwise fun o o' => o'.flags.val.testBit 1 → ¬(o.flags.val.testBit 10 ∧ o.sh_type.val = 8) →
     ¬(o'.flags.val.testBit 10 ∧ o'.sh_type.val = 8) → o.addr.val + o.size.val ≤ o'.addr.val
   files : ∀ o ∈ after, o.flags.val.testBit 1 → o.sh_type.val ≠ 8 → 0 < o.size.val →
@@ -811,7 +814,7 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
       (ss'.map staged).Pairwise R := by
     rw [List.pairwise_map,List.pairwise_iff_getElem]
     exact fun i j a b lt => h i j _ _ lt (List.getElem?_eq_getElem a) (List.getElem?_eq_getElem b)
-  refine ⟨⟨⟨by simp [len],?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩,fun h mem big => ?_,fun sep h mem => ?_,fun h mem => ?_⟩
+  refine ⟨⟨⟨by simp [len],?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩,fun h mem big => ?_,fun sep h mem => ?_,fun h mem => ?_⟩
   rotate_right
   · obtain ⟨h,seg,rfl⟩ := List.mem_map.mp mem
     replace seg : h ∈ v₂.val.map final := segs ▸ seg
@@ -960,6 +963,17 @@ theorem layout {F : Type} (inst : core.ops.function.Fn F Step.Section bald_layou
     obtain ⟨k,t,f,rfl⟩ := parts mem
     obtain ⟨g',x,b⟩ := stays f ((allocated_bit t).mpr l) ((overlay_bits t).mpr own) size
     exact ⟨_,List.mem_map_of_mem (segs ▸ List.mem_map_of_mem x),carries_header a b size⟩
+  · intro x mem l own size
+    obtain ⟨k,t,f,rfl⟩ := parts mem
+    have l := (allocated_bit t).mpr l
+    obtain ⟨n,g,g',at_,f',lo,hi⟩ := home f l
+    obtain ⟨x,b⟩ := stays_in f l ((overlay_bits t).mpr own) size at_ f' lo hi
+    obtain ⟨g₀,at₀,-,m,-⟩ := origin f'
+    obtain rfl := Option.some.inj (at_.symm.trans at₀)
+    exact ⟨_,segs ▸ List.mem_map_of_mem x,carries_header a b size,by
+      obtain ⟨s,q,-,-,-,e⟩ := kinds k t f
+      show valid t.align.val
+      rw [e]; exact u.aligns s (List.mem_of_getElem? q),m.wide k t lo hi f⟩
   · refine pairs _ fun i j s t lt f q l a b => ?_
     obtain ⟨x,y⟩ := both lt f q ((allocated_bit t).mpr l)
     exact (spread.ahead i j s t x y lt f q).1 ((overlay_bits s).mpr a) ((overlay_bits t).mpr b)

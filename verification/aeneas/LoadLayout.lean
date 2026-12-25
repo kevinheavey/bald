@@ -58,7 +58,8 @@ structure Closed (rules : plain.Rules) (widest : Nat) (w : plain.Within) (c c' :
   file : c'.offset = c.offset ∧ w.offset.val + g'.filesz.val = c.offset.val
   memory : w.address.val + g'.memsz.val = c'.address.val ∧
     c'.address.val = if w.relro = true then Mir.up c.address.val rules.pages.relro.val else c.address.val
-  align : (g'.align.val = widest ∧ w.address.val % widest = w.offset.val % widest) ∨ g'.align = rules.pages.load
+  align : (g'.align.val = widest ∧ w.address.val % widest = w.offset.val % widest) ∨
+    g'.align = rules.pages.load ∧ w.address.val % widest ≠ w.offset.val % widest
 
 theorem closed (g : Segment) (widest : Std.U64) (w : plain.Within) (c : plain.Cursor) (rules : plain.Rules) (fit : Fit rules)
     (hw : valid widest.val) (line : Line w c) (low : w.offset.val ≤ c.offset.val) :
@@ -68,7 +69,7 @@ theorem closed (g : Segment) (widest : Std.U64) (w : plain.Within) (c : plain.Cu
   have done_ (z : Std.U64) (le : c.address.val ≤ z.val)
       (is : z.val = if w.relro = true then Mir.up c.address.val rules.pages.relro.val else c.address.val) :
       ∃ k, z - w.address = ok k ∧ Std.U64.wrapping_sub z w.address = k ∧ ∀ a,
-        ((a.val = widest.val ∧ w.address.val % widest.val = w.offset.val % widest.val) ∨ a = rules.pages.load) →
+        ((a.val = widest.val ∧ w.address.val % widest.val = w.offset.val % widest.val) ∨ a = rules.pages.load ∧ w.address.val % widest.val ≠ w.offset.val % widest.val) →
         Closed rules widest.val w c { c with address := z } g
           { g with vaddr := w.address, paddr := w.address, offset := w.offset, filesz := n, memsz := k, align := a } := by
     have := line.1
@@ -81,6 +82,10 @@ theorem closed (g : Segment) (widest : Std.U64) (w : plain.Within) (c : plain.Cu
     have min := (skew_min w.offset.val w.address.val widest.val (valid_pos hw)).2.1
     rw [← this] at min
     exact min.symm
+  have differ (h : core.num.U64.wrapping_sub w.address w.offset &&& m ≠ 0#u64) : w.address.val % widest.val ≠ w.offset.val % widest.val := fun e => by
+    have := skew w.offset w.address
+    have least := (skew_min w.offset.val w.address.val widest.val (valid_pos hw)).2.2.2 w.offset.val (Nat.le_refl _) e.symm
+    exact h (UScalar.eq_of_val_eq (by show _ = 0; omega))
   unfold plain.close
   cases run : w.relro with
   | true =>
@@ -89,14 +94,14 @@ theorem closed (g : Segment) (widest : Std.U64) (w : plain.Within) (c : plain.Cu
       simp only [run,ite_true,up₁,bind_ok,uncurry_apply_pair,goes,sub₁,wrap₁,sub₂,wrap₂,sub,wrap,lift,bald_arithmetic.Pow2Alignment.get]
       by_cases h : core.num.U64.wrapping_sub w.address w.offset &&& m = 0#u64
       · exact ⟨_,_,_,by rw [ite_eq_left h],fun _ => fin_ _ (.inl ⟨rfl,agree h⟩)⟩
-      · exact ⟨_,_,_,by rw [ite_eq_right h],fun _ => fin_ _ (.inr rfl)⟩
+      · exact ⟨_,_,_,by rw [ite_eq_right h],fun _ => fin_ _ (.inr ⟨rfl,differ h⟩)⟩
     · exact ⟨none,g,c,by simp only [run,ite_true,up₁,bind_ok,uncurry_apply_pair,halts,quits],by simp⟩
   | false =>
     obtain ⟨k,sub₂,wrap₂,fin_⟩ := done_ c.address le_rfl (by rw [run]; rfl)
     simp only [run,Bool.false_eq_true,ite_false,bind_ok,uncurry_apply_pair,goes,sub₁,wrap₁,sub₂,wrap₂,sub,wrap,lift,bald_arithmetic.Pow2Alignment.get]
     by_cases h : core.num.U64.wrapping_sub w.address w.offset &&& m = 0#u64
     · exact ⟨_,_,_,by rw [ite_eq_left h],fun _ => fin_ _ (.inl ⟨rfl,agree h⟩)⟩
-    · exact ⟨_,_,_,by rw [ite_eq_right h],fun _ => fin_ _ (.inr rfl)⟩
+    · exact ⟨_,_,_,by rw [ite_eq_right h],fun _ => fin_ _ (.inr ⟨rfl,differ h⟩)⟩
 
 /-- A LOAD holds its sections, and a loader can map it. -/
 structure Mapped (rules : plain.Rules) (ss : List Section) (g g' : Segment) : Prop where
@@ -109,6 +114,8 @@ structure Mapped (rules : plain.Rules) (ss : List Section) (g g' : Segment) : Pr
     g'.vaddr.val ≤ s.addr.val ∧ fin s ≤ g'.vaddr.val + g'.memsz.val
   stored : ∀ i s, g.first.val ≤ i → i ≤ g.last.val → ss[i]? = some s → zero s = false →
     fin s ≤ g'.vaddr.val + g'.filesz.val ∧ pos s = g'.offset.val + (s.addr.val - g'.vaddr.val)
+  /-- Its alignment covers its sections. Only the LOAD of the headers can start at a base that allows less. -/
+  wide : ∀ i s, g.first.val ≤ i → i ≤ g.last.val → ss[i]? = some s → s.align.val ≤ g'.align.val ∨ g'.offset.val = 0 ∧ g'.vaddr.val ≠ 0
   /-- With separate loadable segments no LOAD starts inside a page. -/
   whole : rules.separate = .Loadable → g'.vaddr.val % rules.pages.load.val = 0
   /-- Zero-filled memory that only more of it follows lies past the file image. -/
@@ -242,10 +249,10 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
       obtain rfl := Option.some.inj (q.symm.trans q')
       rw [x.memory.2,on]
       exact up_mono (valid_pos fit.relro) (u (by rw [m.kinds.1]; exact z.1)).2
-  · refine ⟨?_,by omega,by rw [va]; omega,by rw [va,fa]; exact onPage,?_,?_,?_,?_,?_⟩
+  · refine ⟨?_,by omega,by rw [va]; omega,by rw [va,fa]; exact onPage,?_,?_,?_,fun i t a b h => ?_,?_,?_⟩
     · rw [x.same]
     · rw [va,fa]
-      rcases x.align with ⟨a,b⟩|a
+      rcases x.align with ⟨a,b⟩|⟨a,-⟩
       · rw [l₂.1,l₂.2.1] at b
         rw [a]; exact ⟨hw,b.symm⟩
       · rw [a]; exact ⟨fit.load,onPage⟩
@@ -265,6 +272,25 @@ theorem loaded {F : Type} (inst : core.ops.function.Fn F Section plain.Traits) (
       rw [va,fa]
       unfold fin at *
       omega
+    · obtain ⟨t₀,q,m,-⟩ := back ⟨a,by omega⟩ h
+      have least := most i t₀ a b q
+      rw [m.kinds.2.2]
+      rcases x.align with ⟨e,-⟩|⟨-,no⟩
+      · rw [e]; exact .inl least
+      rw [l₂.1,l₂.2.1] at no
+      right
+      rw [va,fa]
+      by_cases lead : previous = none ∧ rules.apart = false
+      · obtain ⟨-,z,-⟩ := start.headers lead.1 lead.2
+        have z : p.val = 0 := by rw [z]; rfl
+        exact ⟨z,fun e => no (by rw [z,e])⟩
+      · exfalso
+        by_cases far : rules.pages.load.val < W.val
+        · exact no ((start.fresh lead).2.2.2.2.2.2.1 far)
+        · have on := nests hw fit.load (by omega)
+          have := congrArg (· % W.val) onPage
+          simp only [Nat.mod_mod_of_dvd _ on] at this
+          exact no this.symm
     · intro sep
       rw [va]
       by_cases lead : previous = none ∧ rules.apart = false
@@ -358,7 +384,7 @@ theorem Mapped.keep {rules ss ss' g g'} (m : Mapped rules ss g g') (h : ∀ i, W
     Mapped rules ss' g g' :=
   ⟨m.same,m.room,m.low,m.page,m.align,fun i s a b f => m.memory i s a b (by rw [← h i ⟨a,by omega⟩]; exact f),
     fun i s a b f => m.stored i s a b (by rw [← h i ⟨a,by omega⟩]; exact f),
-    m.whole,
+    fun i s a b f => m.wide i s a b (by rw [← h i ⟨a,by omega⟩]; exact f),m.whole,
     fun i s a b f z o all_ => m.filled i s a b (by rw [← h i ⟨a,by omega⟩]; exact f) z o fun j t p q k =>
       all_ j t p q (by rw [h j ⟨by omega,by omega⟩]; exact k)⟩
 
