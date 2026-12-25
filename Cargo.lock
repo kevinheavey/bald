@@ -20478,6 +20478,7 @@ dependencies = [
  "bald-pe-incr-live-users",
  "bald-pe-incr-model",
  "bald-pe-incr-record-types",
+ "bald-pe-incr-refs",
  "bald-pe-incr-state",
  "bald-rayon",
  "rustc-hash",

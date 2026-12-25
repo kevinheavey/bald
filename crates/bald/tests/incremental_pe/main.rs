@@ -4,6 +4,7 @@ mod absolute_import;
 mod associations;
 mod auto_import;
 mod build_tool_times;
+mod collected_table_entries;
 mod comdat_selection_safety;
 mod common_archives;
 mod common_import;

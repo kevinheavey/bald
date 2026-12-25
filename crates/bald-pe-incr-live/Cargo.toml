@@ -19,6 +19,7 @@ bald-pe-incr-collected.workspace = true
 bald-pe-incr-live-users.workspace = true
 bald-pe-incr-model.workspace = true
 bald-pe-incr-record-types.workspace = true
+bald-pe-incr-refs.workspace = true
 bald-pe-incr-state.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true

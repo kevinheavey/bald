@@ -8,8 +8,10 @@
 //! edges of `bald_pe_section_gc`. Where it reaches a definition the image
 //! left out, the unchanged object that has it joins the patch. Sections of
 //! other objects that only the old contents reached stay: nothing can tell
-//! them from sections still in use, and they do no harm.
+//! them from sections still in use, and they do no harm, but for entries of
+//! tables (`tables`).
 pub mod record;
+mod tables;
 use bald_coff::CoffObject;
 use bald_coff_directive_option::DirectiveOption;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, Symbol};
@@ -278,7 +280,7 @@ pub fn reduce(
     if state.collected.is_none() {
         return Ok(Vec::new());
     }
-    let (reductions, rows) = {
+    let (reductions, rows, entries) = {
         let facts = objects.iter().map(|(_, object)| facts(object)).collect::<Result<Vec<_>, _>>()?;
         for ((index, object), facts) in objects.iter().zip(&facts) {
             // By the object as it is, as the full link numbered them.
@@ -316,7 +318,12 @@ pub fn reduce(
                 .collect::<Option<_>>()
                 .ok_or_else(|| "a collected definition has no recorded source".into());
         }
-        (walk.reductions()?, walk.rows()?)
+        tables::keep_their_users(walk.state, &walk.visited)?;
+        let entries: Vec<u32> = (walk.objects.iter().zip(&walk.facts))
+            .filter(|((_, object), facts)| tables::entry(object, &facts.roles, gnu_ld, |section| facts.live[section]))
+            .map(|((index, _), _)| *index as u32)
+            .collect();
+        (walk.reductions()?, walk.rows()?, entries)
     };
     if let Some(table) = &mut state.collected {
         for (key, row) in rows {
@@ -327,6 +334,7 @@ pub fn reduce(
                 .map(|symbol| (name_key(object.symbol_name(symbol)), *index as u32))
         });
         table.refer(|object| state.in_patch.contains(&(object as usize)), hidden);
+        table.enter(|object| state.in_patch.contains(&(object as usize)), entries);
     }
     for ((_, object), (sections, symbols)) in objects.iter_mut().zip(reductions) {
         if sections.is_empty() && symbols.is_empty() {
