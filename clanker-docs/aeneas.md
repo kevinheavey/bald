@@ -1285,6 +1285,10 @@ The suite replaced 379 Kani harnesses:
   hash bucket gives the stable order, for any symbols, runs and buckets (Kani checked four in two runs).
   The closure that stores a position is a parameter.
   [SortedExports](../verification/aeneas/SortedExports.lean) proves this for the whole of `bucket_order`.
+- [CompactNames](../verification/aeneas/CompactNames.lean): in a link with 2 to 64 dynamic symbols, `compact_symbol_names` lets names that are ends of
+  others share their bytes. Each offset still leads to its own name with its NUL, and the bytes before the names stay (`compacted`).
+  This is about `compact_ordered`, which does everything after the sort, for every order that has each name once. The sort is the standard library's.
+  [SharedSuffixes](../verification/aeneas/SharedSuffixes.lean) proves which names share.
 - [ExportTable](../verification/aeneas/ExportTable.lean): what `order` in `bald-layout-dyn-gnu-order` does to the dynamic symbols. The
   imports stay, and the exported symbols and copy aliases are moved to other rows, each to one. If the tables were in step before, they
   are after: the names, the versions and the row that the map gives each global belong to the symbol of that row, the aliases have
