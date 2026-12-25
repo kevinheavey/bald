@@ -1794,6 +1794,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
 - [FrameRelocated](../verification/aeneas/FrameRelocated.lean) says the same for a record with any number of relocations, such as one with a
   personality routine or an exception table. By `fields`, each field has the bytes of its relocation, and by `others`, every other byte
   stays. No two relocations may write the same byte.
+- [FrameTable](../verification/aeneas/FrameTable.lean): the table that `bald_eh_frame_hdr::write` returns has the form that
+  [UnwindRead](../verification/UnwindRead.lean) asks for, so the unwinder reads the same rows, in every kind of output.
 - [FrameRoom](../verification/aeneas/FrameRoom.lean) is about the room that the layout leaves for the search table in `.eh_frame_hdr`
   (`bald-layout-unwind`). By `table_size_exact`, a table for fewer than 2^32 functions gets exactly the bytes of its header and rows. By
   `settle_exact`, the number of functions that the layout settled on replaces that of the collector, and the table stays. Not proved: that `attach_eh_frame`,

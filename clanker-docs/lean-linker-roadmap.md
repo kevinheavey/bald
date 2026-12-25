@@ -2190,14 +2190,13 @@ prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are
 
 ## Stream 127: unwinding and startup
 
-Prove about Bald that its unwind records are correct: those in `.eh_frame`, their search table and the records of the PLT, for every
+Prove `UnwindClaim` of [stream 120](claim-stages.md#unwinding) about Bald: the records in `.eh_frame`, their search table and the records of the PLT, for every
 kind of x86-64 output. Then the table of resolvers that a static program runs. Stream 88 has static programs at a fixed address, `write_eh_frame` and links with
 65,536 or more records. Its theorems are reused and made more general.
 
-**Proved:** [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
+**Proved:** [how the claim finds the records](claim-stages.md#unwinding) that a file has, the search table that Bald writes (`FrameTable`), [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
 functions (`IpltSlots`), and what a record with any number of relocations holds (`FrameRelocated`). Bald collects from an input section
-exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), and both read the same encoding from a header (`CieAgrees`). The statement for the stage, `UnwindClaim`, and the proofs
-that use it come with stream 120.
+exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), and both read the same encoding from a header (`CieAgrees`).
 
 **What Aeneas says** about the functions behind the claim, on 2026-12-24:
 
