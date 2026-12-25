@@ -783,6 +783,8 @@ SeedFrom	resolve-extract-pipeline	resolve-extract-queue:src/lib.rs	blocked: lazy
 LateSplit	resolve-extract-pipeline	resolve-extract-drain:src/lib.rs	queue.truncate(kept);	queue.truncate(kept + 1);	some (2, 1)	some (2, 2)	LateRefs	split_exact
 SegmentWants	resolve-extract-pipeline	resolve-extract-speculate:src/lib.rs	!live[member]	live[member]	some ([(0, 1), (2, 3), (3, 1)], [0, 1, 0], [1, 3])	some ([(1, 2)], [0], [2])	SegmentWants	wants_exact
 SegmentPlaces	resolve-extract-pipeline	resolve-extract-speculate:src/lib.rs	slots.push(slot);	slots.push(wanted.len() - 1);	some ([(0, 1), (2, 3), (3, 1)], [0, 1, 0], [1, 3])	some ([(0, 1), (2, 3), (3, 1)], [0, 1, 1], [1, 3])	SegmentWants	wants_exact
+DropFirst	resolve-extract-pipeline	resolve-extract-speculate:src/lib.rs	definer > position	definer >= position	some [1, 0, 0]	some [1, 1, 0]	DropKept	dropped_exact
+AppendEmpty	resolve-extract-pipeline	parallel-write:src/lib.rs	!run.is_empty()	run.is_empty()	some [7, 1, 2, 3]	some [7]	AppendRuns	runs_exact
 ScanTurns	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	last != priority	last == priority	some [5, 1, 4]	some [1]	ScanQueue	pop_exact
 ScanLeast	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	arrived.min(waited)	arrived.max(waited)	some [3, 2, 4]	some [2, 3, 4]	ScanTies	peek_exact
 ScanDrops	resolve-extract-pipeline	resolve-extract-waiting:src/scan.rs	(tie >> 32) as usize == target	(tie >> 32) as usize != target	some [1]	some [0, 2, 1]	ScanQueue	discard_exact
