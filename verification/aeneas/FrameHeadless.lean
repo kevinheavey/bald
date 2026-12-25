@@ -237,7 +237,7 @@ variable {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d : Dema
   {sizes : List Nat} {o : Sections} {a : Addresses} {t : Target} {g : Plan}
 
 /-- **`Writer` for a link without an index, from what the collector returned.** `x.records` are the records of the functions that the link keeps. -/
-theorem writer {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x : Audit.Input} (job : t.job = x.job) (code : Audit.InCode x)
+theorem headless {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x : Audit.Input} (job : t.job = x.job) (code : Audit.InCode x)
     (unasked : d.index = false) (used : Equivalence.Unwinds d) {fr : Out} (loose : Loose o a fr) (solid : ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code)
     {par cache preserve inputs layout osec} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
     (ship : Shipped (σ := σ) s p o a fr par cache preserve inputs layout osec c)
@@ -285,13 +285,13 @@ theorem writer {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x
   all_goals exact absurd (unasked.symm.trans asked) Bool.false_ne_true
 
 /-- **`Writer` for a link in runtime mode without an index**, from the collector's records (`FrameJoined.collector`). -/
-theorem joined {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x : Audit.Input} (runtime : t.runtime = some x) (some_ : x.records ≠ [])
+theorem unindexed {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x : Audit.Input} (runtime : t.runtime = some x) (some_ : x.records ≠ [])
     (unasked : d.index = false) {fr : Out} (loose : Loose o a fr) (solid : ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code)
     {par cache preserve inputs layout osec} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
     (ship : Shipped (σ := σ) s p o a fr par cache preserve inputs layout osec c)
     {link parts id fs} (got : FrameShipped.Collected x (g.layout a t) layout c link parts id fs) : Nonempty (FrameClaims.Writer s d p o a t g) := by
   obtain ⟨job,code,_⟩ := FrameApart.linked placed.understood.asks placed.linked runtime placed.planned.knows.selects
-  refine writer placed job code unasked ?_ loose solid ship got
+  refine headless placed job code unasked ?_ loose solid ship got
   cases placed.planned.knows.selects with
   | ordinary => cases runtime
   | runtime _ ready => cases runtime; exact unwinds ready some_
@@ -319,8 +319,8 @@ theorem marked (unasked : d.index = false) (used : Equivalence.Unwinds d)
 
 #print axioms steps
 #print axioms marked
-#print axioms joined
-#print axioms writer
+#print axioms unindexed
+#print axioms headless
 #print axioms written
 #print axioms unwinds
 end FrameHeadless

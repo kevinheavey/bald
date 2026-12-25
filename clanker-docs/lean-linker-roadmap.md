@@ -785,10 +785,10 @@ has to prove. If the collector lost a record, the theorem would not show it:
   because the reference refuses overlaps within an input section.
 - `Writer`: the writer changes the image only through slices of its two sections. It succeeds exactly if all distances
   of 32 bits fit, and both ends of each lie in the program. `FrameJoined.joined` proves this, `Records` and `Stored` for a link with an
-  index and at least one live function, `FrameHeadless.joined` proves `Writer` for one without an index, such as the one of `gcc -static`,
-  and `FrameBare.writer` for one that has nothing to write. They assume that the stages call `collect_with_policy` and `write_eh_frame` as
+  index and at least one live function, `FrameHeadless.unindexed` proves `Writer` for one without an index, such as the one of `gcc -static`,
+  and `FrameBare.bare` for one that has nothing to write. They assume that the stages call `collect_with_policy` and `write_eh_frame` as
   `Shipped` says, that layout passes the collector's records on (`Passed`), and what both read from the input files (`Read`, `Serves`).
-  In ordinary mode, the reference only checks the records of the inputs and leaves them out. `FrameOrdinary.joined` proves `Writer` there. It
+  In ordinary mode, the reference only checks the records of the inputs and leaves them out. `FrameOrdinary.ordinary` proves `Writer` there. It
   assumes that the command asks for no index, since the reference always takes runtime mode for one. If the inputs have end marks but no live record,
   the output section gets four zeros. `FrameHeadless.marked` proves `Writer` for that, also only without an index.
 - `none`: if no function is live, the index is empty or missing, as the reference allows.
