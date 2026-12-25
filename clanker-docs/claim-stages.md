@@ -53,6 +53,39 @@ Left are its assumptions:
   (`Options.edited`) and refuses the link if it fails. The claims are about links that it accepts, so none of them assumes that an edit passes. That no right edit is refused is only tested (129).
 - Whoever numbers the slots shows that each lies in its table: the sizes in `LayoutInput.extras` and the addresses in `Spots` come from the same numbering.
 
+### Do the assumptions hold together?
+
+A theorem from assumptions that can't all hold says nothing, and planted faults don't show that. On 2026-12-25 this had happened to several proved theorems, one of which had been read for it. So this list only knows
+two answers. **Shown** needs both of these, and everything else is **not shown**, also what somebody has only read:
+
+- a witness: a Lean theorem about an example for which all assumptions hold, or a check that runs over real links, with the number that pass;
+- each assumption about a function of Bald is what the theorem about that very function says, with the same limits. An example made up for the purpose does not show this. An assumption that promised a result for any number of rows had one, while the
+  theorem about Bald's function needs fewer than 2^32.
+
+| Theorem | State | Witness and limits |
+| --- | --- | --- |
+| `join`, `driver_system` | not shown | A small real link for which `Correct`, `Faithful`, `Threads` and `Drives` hold at once is still missing. See the next list |
+| `LibraryClaim` (121) | not shown, since two assumptions are too strong | [DsoWitness](../verification/aeneas/DsoWitness.lean) has two libraries, one with `.gnu.hash`, that meet all conditions. The repair of the two assumptions is proved, but not landed |
+| Definitions in libraries (122) | not shown: a witness, but the second point isn't checked | [LinkWitness](../verification/aeneas/LinkWitness.lean) for `real_linked`, [FirstWitness](../verification/aeneas/FirstWitness.lean) for `first_library`, [RetainedWitness](../verification/aeneas/RetainedWitness.lean) for `settled` |
+| `Chosen.Claim` (122) | not shown | |
+| `Slots.Claim` (123) | not shown | |
+| `TablesClaim` (124) | not shown | [RowsWitness](../verification/aeneas/RowsWitness.lean) has a library for the theorems about rows of the symbol table. Hash and version tables, the order of the exports, tags, copied rows, names and the payload have none |
+| `LayoutClaim` (125) | not shown | |
+| `ContentsClaim` (126) | not shown | |
+| `UnwindClaim` (127) | not shown | `Listing.Tidy` is a premise that nobody has proved for Bald |
+| `Settings.Claim` (128) | not shown | |
+
+These have the forms that went wrong before, so they come first:
+
+- **"For every table, list or state that fits."** A stage can only meet such a claim if the condition for fitting has all that its functions need.
+  - `TablesClaim.complete` asks that `write` succeeds for all rooms that meet `Fits`. `Fits` bounds neither the addresses nor their alignment, so an address of 2^64 or more is among them.
+  - `Chose` holds for each `extra` and `kept` for which `Meanings.knows` holds. So `knows` has to settle both. If it leaves something open, the later stages owe their claims for sections that Bald did not keep.
+- **"Returns for all arguments."** `Slots.Claim.complete` and `Chosen.Claim.complete` have no bound for the size of the program, but Bald counts symbols and sections in 32 bits. `LayoutClaim.complete` has one (2^40 bytes).
+  In the join, `Excused` and `Meanings.on` can leave such programs out, but the claims of the stages have to say it, too.
+- **"Holds of each state that a relation reaches."** Of the assumptions of `driver_system`, `Threads` is of this kind: any order in which threads write. It only speaks of bytes that are written, and `Faithful.apart` keeps the threads apart.
+
+`Threads` stands for how the threads of Bald write one file. 84 has a model for threads that write one table (`SharedMut`), which counts as an assumption of the whole claim, too.
+
 ### Who owes which condition
 
 `owners` lists each condition of `Case.conditions` with one stage, and `every_condition` stops compiling if the lists differ. The owner is the last stage that the condition depends on,
@@ -146,6 +179,13 @@ The theorem speaks of `known`, which makes a `Library` from what the parser retu
 test runs, takes the names from `Definitions::keys`, about which nothing is proved. `Definitions` fills its records lazily through atomics and raw
 pointers, for which the proof has a model ([assumptions](lean-linker-roadmap.md#stream-121-shared-libraries-as-inputs)).
 Which libraries Bald keeps depends on the definitions of all inputs. `Resolved.loads` states it, and it belongs to the stage that selects files (122).
+
+### Definitions in libraries
+
+For ordinary names in GNU mode, a name that no object defines gets the library that Bald's search found (`real_linked` in [LinkLibraries](../verification/aeneas/LinkLibraries.lean)), and the search returns the first library in the list
+that has the name (`first_library` in [FirstLibrary](../verification/aeneas/FirstLibrary.lean)). After `--as-needed`, an import keeps its library if that one is left, and otherwise takes the first one left that has the name
+(`reselected`, `settled` in [RetainedLibrary](../verification/aeneas/RetainedLibrary.lean)). These theorems are about three translations and are not joined to each other or to `Chosen.Claim`. Not covered are LLD mode, the index for very large
+links, `classify`, and `effective_dynamic`, which passes the libraries on.
 
 Two of the 686 system libraries, `libpycrypto.so` and `libpyssl.so`, are outside of `sound`. They are `intact` and `tidy`, but fail `tables`: someone changed
 the names of their versions from `OPENSSL_3.0.0` to `OPENTCL_3.0.0` and so on after the link, and `.gnu.hash` still has the hashes of the old names. Of their symbols only
