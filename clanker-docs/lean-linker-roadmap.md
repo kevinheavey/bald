@@ -2509,7 +2509,9 @@ The same for one stub of an indirect function, if its word has the right relocat
 4. The hypotheses of `PltCalls.delivers`: the places of the sections (125), the dynamic section and the rows of the symbols (124), and that later writers leave the PLT alone.
 5. An example for the whole claim. [ContentsExample](../verification/aeneas/ContentsExample.lean) has one file with relocated code, a PLT entry, a word of the GOT and dynamic
    relocations. It meets what is assumed about each of these, but `ContentsClaim` itself has more conditions.
-6. Begun: `processor features`. `PropertyFold` has the merged bits, but not the reading of the notes or the note that Bald writes.
+6. The other conditions of 126. `LoaderRows` has `written words` and `resolvers`, once each relocation is in order. For `processor features`, `PropertyFold`
+   has the merged bits, but not the reading of the notes or the note that Bald writes. Not begun: `startup routines`, `names of the linker`, `startup relocations`, `GOT words`
+   and `protection`.
 
 ## Stream 127: unwinding and startup
 

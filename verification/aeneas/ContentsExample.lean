@@ -1,6 +1,7 @@
 import PltCallsWitness
 import GotWords
 import SectionMeans
+import LoaderRows
 
 /-! The file of `PltCallsWitness` also meets the assumptions about words of the GOT and about sections: its code calls `f` through the PLT and loads the address of `f` from the GOT. So
 one file has a PLT entry, a word of the GOT, relocations of the loader and relocated code, and meets what is assumed about all of them. -/
@@ -16,13 +17,16 @@ structure Reads (c : Case) : Prop where
   allows : c.view.allows 5 368 16 = true
   closed : c.writable 368 16 = false
   symbol : c.view.symbol c.bytes 1 = some ⟨[102],false,0,none,none⟩
+  opens : c.view.allows 2 0x1248 16 = true
+  tags : c.view.tags.lookup 20 = some 7 ∧ c.view.tags.lookup 0x6ffffff9 = none ∧ c.view.tags.lookup 23 = some 312 ∧ c.view.tags.lookup 2 = some 24
+  rows : c.near 312 24 = some 312
 
 theorem reads {f : File} (own : f.bytes = bytes) (all : facts f.view = true) : Reads (case f) := by
   unfold facts at all
   simp only [Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true'] at all
-  obtain ⟨⟨⟨⟨⟨⟨⟨_,symbol⟩,writes⟩,machine⟩,near⟩,allows⟩,closed⟩,entries⟩ := all
-  rw [← own] at symbol writes near
-  exact ⟨machine,entries,writes,near,allows,closed,symbol⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨_,rows⟩,_⟩,list⟩,size⟩,_⟩,_⟩,_⟩,symbol⟩,writes⟩,machine⟩,near⟩,allows⟩,closed⟩,entries⟩,opens⟩,kind⟩,count⟩ := all
+  rw [← own] at symbol writes near rows
+  exact ⟨machine,entries,writes,near,allows,closed,symbol,opens,⟨kind,count,list,size⟩,rows⟩
 
 /-- The loader finds `f` by the only symbol. -/
 theorem finds {f : File} (r : Reads (case f)) : (case f).finds 0 1 = true := by
@@ -104,16 +108,55 @@ theorem section_ {f : File} (opened : File.open bytes none = .ok f) (own : f.byt
     refine .inr (.inl ?_)
     rcases mem with rfl | rfl | rfl <;> decide
 
-/-- **There is such a file**: its section is right, its PLT entry calls `f`, and its word in the GOT has the address of `f`. -/
-theorem example_file : ∃ c : Case, File.open c.bytes none = .ok c.file ∧ c.holds 0 368 = true ∧ c.calls 0x160 0 false = true ∧ Stages.Spots.holds c .address 0 0x1250 = true := by
+/-- The table for the dynamic symbols has a row for `f`. -/
+def spots : Stages.Spots := {rows := [(0,1)]}
+
+/-- **The loader's relocations are in order**: `R_X86_64_GLOB_DAT` and `R_X86_64_JUMP_SLOT` for `f`. -/
+theorem loader {f : File} (own : f.bytes = bytes) (r : Reads (case f)) : (∀ e ∈ (case f).view.entries, LoaderRows.Proper (case f) spots e) ∧ LoaderRows.Tables (case f) := by
+  obtain ⟨kind,count,list,size⟩ := r.tags
+  have listed : 1 < (case f).places.count ∧ ∃ k, (k,1) ∈ spots.rows ∧ (case f).finds k 1 = true := ⟨Nat.lt_succ_self 1,0,List.mem_cons_self,finds r⟩
+  have opens (k : Nat) (le : k ≤ 8) : (case f).view.allows 2 (0x1248+k) 8 = true := by
+    have := r.opens
+    unfold View.allows at this ⊢
+    obtain ⟨x,mem,h⟩ := List.any_eq_true.mp this
+    refine List.any_eq_true.mpr ⟨x,mem,?_⟩
+    simp only [Bool.and_eq_true,beq_iff_eq,decide_eq_true_eq] at h ⊢
+    exact ⟨⟨h.1.1,by omega⟩,by omega⟩
+  have eight (e : Entry) (plain : Machine.x86.request e.code = some .slot ∨ Machine.x86.request e.code = some .jump) : (case f).view.written (case f).bytes e = 8 := by
+    unfold View.written
+    rw [r.machine]
+    rcases plain with h | h <;> rw [h] <;> rfl
+  refine ⟨fun e mem => ?_,⟨by rw [kind]; rfl,fun _ _ table size' one two i lt => ?_,fun n h => ?_⟩⟩
+  · rw [r.entries] at mem
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+    rcases mem with rfl | rfl
+    · exact ⟨by decide,by decide,fun _ => listed,fun _ => rfl,by rw [eight _ (.inl (by decide))]; exact opens 8 (by decide),nofun⟩
+    · exact ⟨by decide,by decide,fun _ => listed,fun _ => rfl,by rw [eight _ (.inr (by decide))]; exact opens 0 (by decide),nofun⟩
+  · cases list.symm.trans one
+    cases size.symm.trans two
+    obtain rfl : i = 0 := by omega
+    refine ⟨7,?_,by decide⟩
+    unfold Case.number
+    rw [show 312+24*0+8 = 312+8 from rfl,FileRows.near_part r.rows (k := 8) (m := 4) (by decide) (by decide),show (case f).bytes = bytes from own]
+    decide +kernel
+  · rw [count] at h; cases h
+
+/-- **There is such a file**: its section is right, its PLT entry calls `f`, its word in the GOT has the address of `f`, and the loader's relocations are in
+order. -/
+theorem example_file : ∃ c : Case, File.open c.bytes none = .ok c.file ∧ c.holds 0 368 = true ∧ c.calls 0x160 0 false = true ∧ Stages.Spots.holds c .address 0 0x1250 = true ∧
+    (c.fillable && c.bindable && c.counted && c.answerable) = true ∧ c.resolvers = true ∧ spots.Named c := by
   obtain ⟨f,opened,all⟩ := opens
   have own : f.bytes = bytes := by
     unfold File.open at opened
     split at opened <;> cases opened
     rfl
-  exact ⟨case f,by rw [show (case f).bytes = bytes from own]; exact opened,section_ opened own all,calls opened all,word (reads own all)⟩
+  have r := reads own all
+  obtain ⟨rows,tables⟩ := loader own r
+  exact ⟨case f,by rw [show (case f).bytes = bytes from own]; exact opened,section_ opened own all,calls opened all,word r,LoaderRows.written r.machine rows tables,
+    LoaderRows.resolvers r.machine rows,LoaderRows.named rows⟩
 
 #print axioms word
 #print axioms section_
+#print axioms loader
 #print axioms example_file
 end ContentsExample
