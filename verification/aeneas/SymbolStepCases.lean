@@ -5,17 +5,11 @@ open Aeneas Aeneas.Std Result bald_resolve_walk
 open bald_input_types (ObjectFile)
 namespace SymbolStepCases
 
-instance : Foreign Unit where
-  type0 := Unit
-  type1 := Unit
-  type2 := Unit
-  type3 := Unit
-  type4 := Unit
-  type5 := Unit
-  type6 := Unit
-  type7 := Unit
-  type8 := Unit
-  type9 := Unit
+instance : Foreign Unit := by
+  constructor
+  case function0 => exact fun _ _ => ok false
+  case function1 => exact fun _ => ok ()
+  all_goals exact Unit
 
 def list {α : Type} (xs : List α) (h : xs.length ≤ 100 := by decide) : Slice α := Slice.from xs (by scalar_tac)
 
@@ -113,5 +107,40 @@ def WholeShard : Option (Option (Nat × Option Nat) × List Nat) :=
       ⟨⟨alloc.vec.Vec.new _⟩,alloc.vec.Vec.new _,alloc.vec.Vec.new _,false⟩ []).match with
   | .ok (g,_,_,r) => some (g.map fun g => (g.rank.val,match g.def with | .Section s => some (let f : Std.U32 := s.file; f.val) | _ => none),r)
   | _ => none
+
+/-- A file with two global symbols, 4 and 5, whose name `hi` is in the string table. The first got the number 3. The second
+has key 2 of the archive table, which is the second marked one. The shard's names start at the global number 10. -/
+def here : region.Here := ⟨list [⟨4#u32,2#u32,(0x300000000#u64,id)⟩,⟨5#u32,0x80000002#u32,(0#u64,id)⟩],
+  list [(0#u32,fun _ => 13#u32),(0x80000002#u32,fun _ => 11#u32)],4#usize⟩
+def names : region.Names (σ := Unit) where
+  files := list [{ file 1#u32 (symbol 0x10#u8) with symbols := list (List.replicate 6 (symbol 0x10#u8)), strtab := list [0#u8,104#u8,105#u8] }]
+  per_file := list [(here.occurrences,Std.Array.make 17#usize ([0#u32,1#u32] ++ List.replicate 15 2#u32) (by simp))]
+  wrapped := list []
+  word_bases := list [10#u32]
+  word_bits := list [3#u64]
+  slots := list [(here.slots,here.first)]
+
+def got {α : Type} (r : Result α) : Option α := match r.match with | .ok x => some x | _ => none
+
+/-- The symbol, number and spelling of both. -/
+def ShardNumber := [0#usize,1#usize].map fun i => (got (names.number here 10#u32 i)).map fun o => (o.symbol.val,(show Std.U32 from o.id).val,o.wrapped)
+def ShardSlot := ShardNumber
+def ShardSpan := [0#usize,1#usize].map fun shard => (got (names.enter 0#usize shard ⟨Slice.new _,Slice.new _,0#usize⟩)).map fun r => (r.1.1.val,r.1.2.val)
+def ShardName := (got (names.name 0#usize here 0#usize)).map (·.val.map (·.val))
+def ShardExclude := got (names.excludes false 7#usize false)
+
+/-- Two uses of a new name: the second one finds the value of the first. Then all values. -/
+def FirstWrite : Option (Nat × Nat) := do
+  let make : core.ops.function.FnOnce Std.U8 Unit Std.U8 := ⟨fun x _ => ok x⟩
+  let (t,_) ← got (bald_resolve_shard_state.first_uses.FirstUses.new (list [none]))
+  let (a,back,ready) ← got (bald_resolve_shard_state.first_uses.get make t.cells t.ready 0#u32 7#u8)
+  let (b,_,_) ← got (bald_resolve_shard_state.first_uses.get make (back a) ready 0#u32 8#u8)
+  some (a.val,b.val)
+def FirstAll : Option (List Nat) := do
+  let make : core.ops.function.FnOnce Std.U8 Unit Std.U8 := ⟨fun x _ => ok x⟩
+  let (t,_) ← got (bald_resolve_shard_state.first_uses.FirstUses.new (list [none]))
+  let (a,back,ready) ← got (bald_resolve_shard_state.first_uses.get make t.cells t.ready 0#u32 7#u8)
+  let (all,_) ← got (bald_resolve_shard_state.first_uses.FirstUses.finish ⟨back a,ready⟩)
+  some (all.val.map (·.val))
 
 end SymbolStepCases

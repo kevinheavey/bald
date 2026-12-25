@@ -10,7 +10,7 @@ use bald_parallel_write::{atomic_u32s, prefetch_ahead};
 use bald_resolve_names::number::{Numbers, Symbols, number_names};
 use bald_resolve_names::scatter::{Row, Rows, count_shards, scatter};
 use bald_resolve_occ::{FileOccurrences, KEYED, Occ, OccName, WrappedOccurrence};
-use bald_resolve_shard_state::{LOCAL_MASK, ShardOut, UnrebasedPositionalHistory, undefined_globals};
+use bald_resolve_shard_state::{ShardOut, UnrebasedPositionalHistory, numbers_fit, undefined_globals};
 use bald_resolve_types::{
     Definition, Global, NSHARDS, RANK_UNDEF, Shard, ShardEntry, StrongReference, TLS_PLAIN_REFERENCE, TLS_REFERENCE,
     name_confirm, name_hash, shard_of_hash,
@@ -114,17 +114,7 @@ pub fn resolve_phase1<'link>(
     let sketches = sketches.as_ref();
     let key_of = |keys: Option<&[usize]>, row: usize, (hash, confirm, len): (u64, u64, usize)| -> u32 {
         let probe = || table.and_then(|table| table.entry(hash, confirm, len)).map_or(0, |entry| entry.key());
-        match occurrence_key(keys, row, len, seen, probe) {
-            Some((cell, key)) => {
-                // Test first: most names occur more than once, and a line
-                // only read stays shared between cores.
-                if cell.load(Ordering::Relaxed) == 0 {
-                    cell.store(1, Ordering::Relaxed);
-                }
-                key
-            }
-            None => 0,
-        }
+        mark_key(keys, row, len, seen, probe)
     };
     let collect_occurrences = |(file_idx, obj): (usize, &FileRef<'link>)| {
         let keys = file_keys.get(file_idx).copied().flatten();
@@ -372,10 +362,7 @@ fn resolve_mid_exclusions<'link, const EXCLUDE: bool>(
             ahead: prefetch_ahead(),
         };
         let unkeyed_count = number_names(&mut symbols, &mut ShardNames(&mut extra), files.len(), keyed_count);
-        assert!(
-            keyed_count as usize + unkeyed_count as usize <= LOCAL_MASK as usize + 1,
-            "too many global symbols in one resolution shard"
-        );
+        assert!(numbers_fit(keyed_count, unkeyed_count), "too many global symbols in one resolution shard");
         (keyed_count, unkeyed_count, extra)
     };
     let numbered: Vec<(u32, u32, Shard)> = if serial {
@@ -526,6 +513,20 @@ fn occurrence_key<'a, T>(
     assert!(key < KEYED as usize, "archive-name table key exceeds the slot encoding");
     let cell = seen.get(key.wrapping_sub(1))?;
     Some((cell, key as u32))
+}
+
+/// The key of a name, or 0 without one. Its byte in `seen` says that the name occurs.
+#[inline(always)]
+fn mark_key(keys: Option<&[usize]>, row: usize, len: usize, seen: &[AtomicU8], probe: impl FnOnce() -> usize) -> u32 {
+    let Some((cell, key)) = occurrence_key(keys, row, len, seen, probe) else {
+        return 0;
+    };
+    // Test first: most names occur more than once, and a line only read
+    // stays shared between cores.
+    if cell.load(Ordering::Relaxed) == 0 {
+        cell.store(1, Ordering::Relaxed);
+    }
+    key
 }
 
 #[inline(always)]
