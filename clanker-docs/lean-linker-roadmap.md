@@ -2416,7 +2416,7 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 2. The detailed description implies the short one (this stream).
 
 **Now:** [the short description](short-program.md) covers static x86-64 programs, also as PIEs, from the words of the command. It accepts files of
-GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 1,068 lines.
+GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 1,080 lines.
 It is proved that it reads objects and selects files as the Lean linker does ([details](short-program.md#what-is-proved)).
 For static programs, also as PIEs, it is proved that the detailed description implies it, from the choice of the files on
 ([Short.links](short-program.md#the-output-file)). The checker tests all conditions of the proof that are about a file or its inputs.
@@ -2425,7 +2425,7 @@ The proof found gaps in the detailed description, such as two copies of one stri
 [conditions](link-claim.md#what-a-file-has-to-mean) say more now, and for each addition the tests have a file that only it refuses.
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
-[Programs with a loader and shared libraries](short-dynamic.md) are described too, with a model of the dynamic loader. The whole reaches 1,501 lines. It is tested in the same way, with real processes,
+[Programs with a loader and shared libraries](short-dynamic.md) are described too, with a model of the dynamic loader. The whole reaches 1,516 lines. It is tested in the same way, with real processes,
 damaged files and random links. The proof that the detailed description implies it [has begun](short-dynamic.md): both read tables, entries, names, versions, version scripts, libraries and hash tables alike, what the
 loader writes into each word is proved, and so are the conditions on the loader's tables and much of what the file asks the loader for. It found a fault in Bald: names of one
 indirect function with different addresses, in static Rust programs. It also found [several in GNU ld and LLD](short-dynamic.md#differences-between-linkers).
@@ -2433,11 +2433,12 @@ indirect function with different addresses, in static Rust programs. It also fou
 **Next**, in this order:
 - **The command.** `asked_correct` leads from the program that a command asks for to the short description, if `agrees` holds for the command. The top theorem about Bald can ask for
   `agrees` next to `Covers`, which a program can test.
-- **Static programs.** The description has [LLD's rules for archives](short-program.md#in-plain-words) as a second mode (`--flavor ld.lld`). Add shared libraries to it, and prove
-  that the Lean linker selects the same files, as it does in random commands. Then `--icf`.
+- **Static programs.** The description has [LLD's rules for archives](short-program.md#in-plain-words) as a second mode (`--flavor ld.lld`). Prove
+  that the Lean linker selects the same files, as it does in random commands. By these rules it should leave a missing weak name at zero if there is no
+  library, as LLD and Bald do. Then `--icf`.
   Test the replacements for APX instructions, which need a newer assembler.
 - **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
-  Links with shared libraries by LLD's rules (`--flavor ld.lld`) aren't covered either.
+  By LLD's rules (`--flavor ld.lld`), `--wrap` with a library is missing, and a COMMON name that a library defines as a variable.
   Check the search for a placement and the clauses against more real programs.
 - **Proofs.** Prove that the detailed description implies the short one for the other kinds of output: programs with a loader and shared libraries. Next is the step from the names that the file asks for to the
   symbols of the objects, then the exported names as a whole, copies, and what all of this means in a process.
