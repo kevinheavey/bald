@@ -451,6 +451,7 @@ RES6	dynamic	dso-gnu-hash:src/lib.rs	self.syms[index].binding() != STB_WEAK	self
 HashChain	dynamic	dso-gnu-hash:src/lib.rs	if value | 1 == self.hash | 1 {	if value == self.hash {	some [some 1, some 2, some 3]	some [some 1, some 2, none]	HashedNames	chain_exact
 HashPrefix	dynamic	dso-gnu-hash:src/lib.rs	self.strtab.get(end) != Some(&0)	self.strtab.get(end).is_none()	some false	some true	HashedNames	named_exact
 HashFilter	dynamic	dso-gnu-hash:src/lib.rs	(1u64 << ((hash >> self.shift) % 64))	(1u64 << ((hash >> self.shift) % 1))	some false	some true	HashedNames	admits_exact
+HashRepeat	dynamic	dso-gnu-hash:src/lib.rs	&chain[at + 1..]	&chain[at + 2..]	some false	none	DsoDistinct	repeats_gives
 LAY2	layout-dyn-gnu-order	src/lib.rs	(start + offset) as u32	(start + (offset & !1)) as u32	some [(1, 2), (0, 3)]	some [(1, 2), (0, 2)]	ExportOrder	scatter_exact
 OrderCounts	layout-dyn-gnu-order	src/lib.rs	for &bucket in run {	for &bucket in &run[1..] {	some [1, 2]	some [0, 2]	ExportOrder	counts_exact
 OrderEnds	layout-dyn-gnu-order	src/lib.rs	next += count;	next = next.max(count);	some [2, 4]	some [2, 2]	ExportOrder	prefixes_exact
