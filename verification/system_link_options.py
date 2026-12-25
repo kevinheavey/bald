@@ -271,7 +271,7 @@ def binding(bench):
         bench.link("reference", Path("exports"), "gcc", "-pie", *own, f"-Wl,{option}")
         got = exports("exports") & {"visible_one", "visible_two", "hidden_three", "array"}
         require(got == expect, (option, got))
-    Path("names").write_text('{ extern "C++" { f; }; };')
+    Path("names").write_text('{ extern "D" { f; }; };')
     bench.link("reference", Path("bad"), "gcc", "-pie", *own, "-Wl,--dynamic-list=names", failure="unsupported version script language")
 
 
@@ -920,6 +920,61 @@ def exported(bench):
     run(reference, "-shared", *objects, "--version-exports-section=V1", "--default-symver", "-o", where/"bad", failure="not supported")
 
 
+# C++ code, and version scripts with extern "C++". The rows are compared with GNU ld. `list` is a dynamic list for a program.
+FOREIGN_CODE = """
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+namespace shapes {
+struct Shape { virtual ~Shape(); virtual std::string name() const; static int made; Shape(int, char *(*)(const int &)); bool operator<(const Shape &) const; operator bool(); };
+Shape::~Shape() {} std::string Shape::name() const { return "x"; } int Shape::made = 1; Shape::Shape(int, char *(*)(const int &)) {}
+bool Shape::operator<(const Shape &) const { return false; } Shape::operator bool() { return true; }
+template <class T, int... N> struct Box { static T kept; T get(T (&)[3], T Shape::*...); }; template <class T, int... N> T Box<T, N...>::kept{};
+template <class T, int... N> T Box<T, N...>::get(T (&a)[3], T Shape::*...) { return a[0]; } template struct Box<std::vector<int>, 1, -2>; template struct Box<unsigned long>;
+template <class... T> auto all(T &&...) -> decltype(sizeof...(T)) { return 0; } template unsigned long all<>(); template unsigned long all<int, std::unique_ptr<Shape>>(int &&, std::unique_ptr<Shape> &&);
+namespace { struct Inner { virtual ~Inner() {} }; } void *hidden() { static Inner i; static thread_local std::string s; auto f = [](int n) { return n; }; return f(3) ? (void *)&i : &s; } }
+__asm__(".globl __dso_handle\\n.hidden __dso_handle\\n__dso_handle = .");
+void plain(std::map<std::string, void (*)(shapes::Shape &, ...)>) {} void plain(int) {} extern "C" int c_name(int n) { return n; } int main() { return 0; }
+"""
+FOREIGN = [
+    'V1 { global: extern "C++" { shapes::*; }; local: *; };', 'V1 { global: extern "C++" { "plain(int)"; "vtable for shapes::Shape"; typeinfo*Shape; }; local: *; };',
+    'V1 { global: extern "C++" { shapes::Shape::*; }; }; V2 { global: extern "C++" { "shapes::Shape::name[abi:cxx11]() const"; }; local: extern "C++" { *; }; } V1;',
+    '{ global: extern "C++" { *Box*; main; c_name }; extern "C" { _ZN6shapes*made*; }; local: *; };', '{ global: extern "C++" { unsigned?long*; plain*; }; local: extern "C++" { shapes*; }; };',
+    'V1 { global: extern "C++" { shapes::Shape::?Shape*; plain; }; local: _ZN6shapes*; };', 'V1 { global: _Z5plaini; local: extern "C++" { "plain(int)"; }; }; V2 { global: extern "C++" { plain*; std::*; }; } V1;',
+    'list { extern "C++" { shapes::Shape::*; "typeinfo for shapes::Shape"; }; c_name; };',
+]
+
+
+def foreign(bench):
+    """Patterns in extern "C++" match the C++ spelling of a name."""
+    where = Path("foreign")
+    where.mkdir()
+    (where/"in.cc").write_text(FOREIGN_CODE)
+    run("g++", "-fPIC", "-ftls-model=global-dynamic", "-std=c++17", "-c", where/"in.cc", "-o", where/"in.o")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    linkers = [("gnu", bench.linkers["gnu"]), ("reference", bench.linkers["reference"]), ("bald", renamed)]
+    libraries = [run("g++", f"-print-file-name={n}").strip() for n in ("libstdc++.so", "libc.so.6", "ld-linux-x86-64.so.2", "libgcc_s.so.1")]
+    # A name of each kind for the tool that says what GNU ld compares.
+    names = sorted({r.split()[0] for r in run("nm", "--format=posix", where/"in.o").splitlines() if r.startswith("_Z")})
+    for n, script in enumerate(FOREIGN):
+        (where/"map").write_text(script.removeprefix("list "))
+        kind = ["-e", "main", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", f"--dynamic-list={where/'map'}"] if script.startswith("list") else ["-shared", f"--version-script={where/'map'}"]
+        found = {}
+        for who, linker in linkers:
+            run(linker, *kind, where/"in.o", *libraries, "-o", where/"out")
+            table = run("readelf", "-W", "--dyn-syms", where/"out")
+            found[who] = {row for row in re.findall(r"^ *\d+: \w+ +\d+ (\w+ +\w+ +\w+) +(\w+) (\S+)", table, re.M) if row[1] not in ("UND", "ABS")}
+            found[who] = {(kind, name) for kind, _, name in found[who]}
+        require(found["gnu"] == found["reference"] == found["bald"] and found["gnu"], (script, *(found["gnu"] ^ found[who] for who in ("reference", "bald"))))
+    require(len(names) > 40, names)
+    (where/"map").write_text('V1 { extern "C++" { "gone(int)"; "plain(int)"; }; };')
+    for who, linker in linkers:
+        run(linker, "-shared", where/"in.o", f"--version-script={where/'map'}", "--no-undefined-version", "-o", where/"bad", failure="gone(int)")
+    run(bench.linkers["reference"], "--flavor", "ld.lld", "-shared", where/"in.o", f"--version-script={where/'map'}", "-o", where/"bad", failure="in LLD's mode")
+
+
 # Inputs and options with --undefined-glob, and the names in the order of their addresses in LLD's mode and in GNU ld's, where Bald
 # has the option too. Without a second list, both are the same up to order.
 GLOBBED = [
@@ -1197,7 +1252,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, walked, threaded, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, noted, concealed, exported, globbed, forced, retained, copied, fixed, tuned, dashes, strangers))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, walked, threaded, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, noted, concealed, exported, foreign, globbed, forced, retained, copied, fixed, tuned, dashes, strangers))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 
