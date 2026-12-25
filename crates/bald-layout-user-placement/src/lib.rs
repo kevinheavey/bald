@@ -293,13 +293,30 @@ pub fn withhold_execution(
     if scripted || lld && magic != Magic::NMagic {
         return;
     }
-    for segment in segments.iter_mut().filter(|segment| segment.flags & PF_X != 0) {
-        let held = order[segment.first..=segment.last].iter().map(|&id| &sections[id]);
-        let flags = held.filter(|s| s.size != 0).fold(0, |flags, section| flags | section.perm_for(false));
-        if flags != 0 && flags & PF_X == 0 {
-            segment.flags = flags;
+    let mut index = 0;
+    while index < segments.len() {
+        if segments[index].flags & PF_X != 0 {
+            let flags = needed_permissions(segments[index].first, segments[index].last, sections, order);
+            if flags != 0 && flags & PF_X == 0 {
+                segments[index].flags = flags;
+            }
         }
+        index += 1;
     }
+}
+
+/// What the sections with contents between two places of the order ask of memory.
+fn needed_permissions(first: usize, last: usize, sections: &[OutputSection], order: &[OutputSectionId]) -> u32 {
+    let mut flags = 0;
+    let mut position = first;
+    while position <= last {
+        let section = &sections[order[position].index()];
+        if section.size != 0 {
+            flags |= section.perm_for(false);
+        }
+        position += 1;
+    }
+    flags
 }
 
 /// LLD puts its explicitly addressed sections first, after the headers at the

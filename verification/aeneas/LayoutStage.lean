@@ -42,6 +42,18 @@ theorem Numbered.at (n : Numbered outs outs' order ss ss') {k : Nat} (mem : k �
 
 variable {a : BaldStage.Addresses} {start : Nat}
 
+/-- Each LOAD has pages of its own, and its part of the file is there. -/
+structure Alone (a : BaldStage.Addresses) : Prop where
+  pages : a.loads.Pairwise fun h k => Relr.Dynamic.Place.Mir.up (h.segment.vaddr + h.segment.memsz) a.page ≤ k.segment.vaddr
+  extent : ∀ h ∈ a.loads, h.segment.filesz ≠ 0 → h.segment.offset + h.segment.filesz ≤ a.finish
+  /-- The headers are in a LOAD. -/
+  front : a.segments ≠ [] → ∃ g ∈ a.segments, g.offset.val = 0 ∧ a.headers ≤ g.filesz.val
+  /-- `.tbss` is aligned too. -/
+  level : ∀ o ∈ a.outputs, o.flags.val.testBit 1 → o.flags.val.testBit 10 ∧ o.sh_type.val = 8 → o.addr.val % max 1 o.align.val = 0
+  /-- Its alignment covers its sections. Only the LOAD of the headers can start at a base that allows less. -/
+  wide : ∀ o ∈ a.outputs, Lives o → ∃ g ∈ a.segments, BaldStage.Carries o (a.program g) ∧ Relr.Dynamic.Place.valid o.align.val ∧
+    (o.align.val ≤ g.align.val ∨ g.offset.val = 0 ∧ g.vaddr.val ≠ 0)
+
 /-- RELRO starts at `start`, which has this place in the file. The start lies in a LOAD, and nothing that is
 loaded before it shares its page. -/
 def Fence (a : BaldStage.Addresses) (start offset : Nat) : Prop :=

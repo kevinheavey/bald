@@ -603,10 +603,77 @@ theorem follows_run (s : OutputSection) (at_ : Place) (rodata earlier : Bool) :
     simp only [no,r_,Bool.false_eq_true,↓reduceIte,bind_ok,ite_self]
     cases at_ <;> exact ⟨false,rfl,by simp⟩
 
+/-- Read-only code of GNU ld's order. -/
+def Coded (s : OutputSection) : Prop :=
+  memory s ∧ s.flags &&& 1#u64 = 0#u64 ∧ s.flags &&& 4#u64 ≠ 0#u64 ∧ s.sh_type ≠ 8#u32 ∧ 20 ≤ s.rank.val ∧ s.rank.val ≤ 26
+
+/-- It lies before all code or behind it. -/
+def Sided (s : OutputSection) : Prop := s.rank.val ≤ 3 ∨ s.rank.val = 27 ∨ is_rodata s = ok true
+
+/-- Such notes follow all code. -/
+def Wide (at_ : Place) (rodata : Bool) : Prop := at_ = .ReadOnlyEnd ∨ at_ = .AfterRodata ∧ rodata = false
+
+theorem follows_sides (s : OutputSection) (at_ : Place) (rodata earlier : Bool) {b : Bool} (run : follows s at_ rodata earlier = ok b) :
+    (b = true → Sided s ∨ Wide at_ rodata) ∧ (Wide at_ rodata → Coded s → b = true) := by
+  obtain ⟨d,named⟩ := statement_total s.name
+  obtain ⟨r,isR,-⟩ := rodata_run s
+  have sided : r = true → Sided s := fun e => .inr (.inr (by rw [isR,e]))
+  have nobits : bald_elf_types.SHT_NOBITS = 8#u32 := by simp only [global_simps]
+  unfold follows at run
+  simp only [alloc_flag,write_flag,lift,bind_ok,named,isR,nobits] at run
+  have three : s.rank ≤ 3#u16 ↔ s.rank.val ≤ 3 := Iff.rfl
+  have border : s.rank < 27#u16 ↔ s.rank.val < 27 := Iff.rfl
+  have last_ : s.rank ≤ 29#u16 ↔ s.rank.val ≤ 29 := Iff.rfl
+  have own : s.rank = 27#u16 ↔ s.rank.val = 27 := ⟨fun e => by rw [e]; rfl,fun e => UScalar.eq_of_val_eq e⟩
+  simp only [three,border,last_,own] at run
+  by_cases m : s.flags &&& 2#u64 = 0#u64
+  · -- Without memory only a `.rodata` could be followed, and that has some.
+    have no : ¬Coded s := fun c => c.1 m
+    refine ⟨fun e => ?_,fun _ c => absurd c no⟩
+    subst e
+    cases at_ <;> cases rodata <;> cases r <;> simp [m,Wide] at run ⊢
+    exact sided rfl
+  by_cases w : s.flags &&& 1#u64 = 0#u64
+  swap
+  · have no : ¬Coded s := fun c => w c.2.1
+    refine ⟨fun e => ?_,fun _ c => absurd c no⟩
+    subst e
+    cases at_ <;> cases rodata <;> cases r <;> simp [m,w,Wide] at run ⊢ <;> first | exact sided rfl | exact .inl run
+  by_cases z : s.sh_type = 8#u32
+  · have no : ¬Coded s := fun c => c.2.2.2.1 z
+    refine ⟨fun e => ?_,fun _ c => absurd c no⟩
+    subst e
+    cases at_ <;> cases rodata <;> cases r <;> simp [m,w,z,Wide] at run ⊢ <;> first | exact sided rfl | exact .inl run
+  constructor
+  · intro e
+    subst e
+    cases at_ <;> cases rodata <;> cases r <;> simp [m,w,z,Wide] at run ⊢ <;>
+      first
+      | exact sided rfl
+      | exact .inl run
+      | (split at run
+         · split at run
+           · rename_i h; exact .inr (.inl h)
+           · simp at run
+         · simp at run)
+  · intro wide code
+    obtain ⟨-,-,-,-,low,high⟩ := code
+    rcases wide with rfl|⟨rfl,rfl⟩
+    · have : s.rank.val ≤ 29 := by omega
+      simpa [m,w,z,this] using run.symm
+    · have : s.rank.val < 27 := by omega
+      simpa [m,w,z,this] using run.symm
+
+/-- Notes at `n` don't split the code: all of it lies on one side. -/
+def Clear (secs : Slice OutputSection) (rest : List OutputSectionId) (n : Nat) : Prop :=
+  (∀ (k : Nat), n = k + 1 → ∃ i s, rest[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Sided s) ∨
+    ∀ (j : Nat) i s, n ≤ j → rest[j]? = some i → secs.val[i.val]? = some s → ¬Coded s
+
 /-- The notes go before everything, or directly after a section with memory. -/
 theorem position_exact (secs : Slice OutputSection) (rest : Slice OutputSectionId) (known : Known secs rest.val) (at_ : Place)
     (first : Std.Usize) (ranks : Slice Std.Usize) : ∃ n, position secs rest at_ first ranks = ok n ∧ n.val ≤ rest.val.length ∧
-      (at_ = .Front → n.val = 0) ∧ ∀ (k : Nat), n.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Settled s := by
+      (at_ = .Front → n.val = 0) ∧ (∀ (k : Nat), n.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Settled s) ∧
+      Clear secs rest.val n.val := by
   have iter : SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter rest = ok ⟨rest,0⟩ := rfl
   obtain ⟨rodata,one,_⟩ := walk (body := fun p => position_loop0.body secs p.1 p.2) rest (I := fun _ _ => True) (Q := fun _ => True)
     (fun i x xs st e _ => by
@@ -620,27 +687,44 @@ theorem position_exact (secs : Slice OutputSection) (rest : Slice OutputSectionI
   have len : (Slice.len rest).val = rest.val.length := by simp
   obtain ⟨n,two,is⟩ := count (body := fun p => position_loop1.body secs rest at_ first ranks rodata p.1 p.2) (Slice.len rest)
     (I := fun k n => n.val ≤ k ∧ k ≤ rest.val.length ∧
-      (at_ = .Front → n.val = 0) ∧ ∀ (k : Nat), n.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Settled s)
+      (at_ = .Front → n.val = 0) ∧ (∀ (k : Nat), n.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Settled s) ∧
+      (¬Wide at_ rodata → ∀ (k : Nat), n.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Sided s) ∧
+      (Wide at_ rodata → ∀ (j : Nat) i s, n.val ≤ j → j < k → rest.val[j]? = some i → secs.val[i.val]? = some s → ¬Coded s))
     (Q := fun n => n.val ≤ rest.val.length ∧
-      (at_ = .Front → n.val = 0) ∧ ∀ (k : Nat), n.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Settled s)
+      (at_ = .Front → n.val = 0) ∧ (∀ (k : Nat), n.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Settled s) ∧
+      Clear secs rest.val n.val)
     (fun a n st lt nv next inv => by
       rw [len] at lt
       have mem : rest.val[a.val] ∈ rest.val := List.getElem_mem _
       obtain ⟨j,s,isJ,seek,here⟩ := at_index secs rest.val[a.val] (known _ mem)
       obtain ⟨m,ranked⟩ := rank_total rest.val[a.val] ranks
       obtain ⟨b,test,yes⟩ := follows_run s at_ rodata (decide (m < first))
+      obtain ⟨sided,wide⟩ := follows_sides s at_ rodata (decide (m < first)) test
       unfold position_loop1.body
       simp only [next,fetch rest a lt,isJ,seek,ranked,test,bind_ok,uncurry]
       cases b with
-      | false => exact ⟨st,by simp only [Bool.false_eq_true,↓reduceIte],by omega,by omega,inv.2.2⟩
+      | false =>
+        refine ⟨st,by simp only [Bool.false_eq_true,↓reduceIte],by omega,by omega,inv.2.2.1,inv.2.2.2.1,inv.2.2.2.2.1,fun h j i t lo hi f g code => ?_⟩
+        rcases Nat.lt_or_eq_of_le (Nat.le_of_lt_succ hi) with o|rfl
+        · exact inv.2.2.2.2.2 h j i t lo o f g code
+        · rw [List.getElem?_eq_getElem lt] at f
+          obtain rfl := Option.some.inj f
+          rw [here] at g
+          obtain rfl := Option.some.inj g
+          exact absurd (wide h code) (by simp)
       | true =>
         obtain ⟨z,plus,wrap,zv⟩ := Straight.plusSize a 1#usize (by have := rest.property; scalar_tac)
         have zv : z.val = a.val + 1 := by rw [zv]; simp
-        refine ⟨z,by simp only [↓reduceIte,plus,wrap,lift,bind_ok],by omega,by omega,fun f => absurd f (yes rfl).2.1,fun k e => ?_⟩
-        obtain rfl : k = a.val := by omega
-        exact ⟨_,s,List.getElem?_eq_getElem lt,here,(yes rfl).1,(yes rfl).2.2⟩)
-    (fun a st next _ inv => ⟨st,by unfold position_loop1.body; simp only [next,bind_ok,uncurry],by omega,inv.2.2⟩)
-    0#usize 0#usize ⟨by simp,by simp,by simp,by simp⟩
+        refine ⟨z,by simp only [↓reduceIte,plus,wrap,lift,bind_ok],by omega,by omega,fun f => absurd f (yes rfl).2.1,fun k e => ?_,fun h k e => ?_,fun h j i t lo hi => by omega⟩
+        · obtain rfl : k = a.val := by omega
+          exact ⟨_,s,List.getElem?_eq_getElem lt,here,(yes rfl).1,(yes rfl).2.2⟩
+        · obtain rfl : k = a.val := by omega
+          exact ⟨_,s,List.getElem?_eq_getElem lt,here,(yes rfl).1,(sided rfl).resolve_right h⟩)
+    (fun a st next far inv => ⟨st,by unfold position_loop1.body; simp only [next,bind_ok,uncurry],by omega,inv.2.2.1,inv.2.2.2.1,by
+      by_cases h : Wide at_ rodata
+      · exact .inr fun j i s lo f g => inv.2.2.2.2.2 h j i s lo (by have := (List.getElem?_eq_some_iff.mp f).1; rw [len] at far; omega) f g
+      · exact .inl (inv.2.2.2.2.1 h)⟩)
+    0#usize 0#usize ⟨by simp,by simp,by simp,by simp,fun _ => by simp,fun _ j i s _ h => absurd h (Nat.not_lt_zero _)⟩
   refine ⟨n,?_,is⟩
   unfold position
   simp only [iter,bind_ok]
@@ -783,7 +867,7 @@ theorem place_exact {F : Type} (inst : core.ops.function.FnOnce F Unit (alloc.ve
       (Behind secs order.val → Calm secs order.val → Behind secs out.val) ∧
       -- The notes go to two places.
       ∃ a b c n m : List OutputSectionId, out.val = a ++ n ++ b ++ m ++ c ∧ a ++ b ++ c = order.val.filter (fun i => !moves secs i) ∧
-        ∀ i ∈ n ++ m, moves secs i = true ∧ i ∈ order.val := by
+        (∀ i ∈ n ++ m, moves secs i = true ∧ i ∈ order.val) ∧ Clear secs (a ++ b ++ c) a.length ∧ Clear secs (a ++ b ++ c) (a ++ b).length := by
   have dv : ∀ {α : Type} (v : alloc.vec.Vec α), (alloc.vec.Vec.deref v).val = v.val := fun v => by simp [alloc.vec.Vec.deref]
   obtain ⟨rest,notes,one,isRest,isNotes⟩ := split_exact secs order known
   obtain ⟨run,at_,script,two,perm,lead⟩ := plan_exact (alloc.vec.Vec.deref notes) shared
@@ -806,24 +890,26 @@ theorem place_exact {F : Type} (inst : core.ops.function.FnOnce F Unit (alloc.ve
     · exact ⟨_,rfl⟩
     · exact ranks
   obtain ⟨first,three⟩ := first_total (alloc.vec.Vec.deref run) (alloc.vec.Vec.deref numbers)
-  obtain ⟨n,four,ln,front,after⟩ := position_exact secs (alloc.vec.Vec.deref rest) (by rw [dv]; exact restKnown) at_ first
+  obtain ⟨n,four,ln,front,after,clear⟩ := position_exact secs (alloc.vec.Vec.deref rest) (by rw [dv]; exact restKnown) at_ first
     (alloc.vec.Vec.deref numbers)
-  rw [dv] at ln after
+  rw [dv] at ln after clear
   obtain ⟨e,five,le_,after'⟩ : ∃ e : Std.Usize, (if script.val = [] then ok n else
       position secs (alloc.vec.Vec.deref rest) .ReadOnlyEnd 0#usize (alloc.vec.Vec.deref numbers)) = ok e ∧ n.val ≤ e.val ∧ e.val ≤ rest.val.length ∧
-      ∀ (k : Nat), e.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Settled s := by
+      (∀ (k : Nat), e.val = k + 1 → ∃ i s, rest.val[k]? = some i ∧ secs.val[i.val]? = some s ∧ memory s ∧ Settled s) ∧ Clear secs rest.val e.val := by
     by_cases none_ : script.val = []
-    · exact ⟨n,by rw [ite_eq_left none_],Nat.le_refl _,ln,after⟩
-    · obtain ⟨e,go,l,_,a⟩ := position_exact secs (alloc.vec.Vec.deref rest) (by rw [dv]; exact restKnown) .ReadOnlyEnd 0#usize
+    · exact ⟨n,by rw [ite_eq_left none_],Nat.le_refl _,ln,after,clear⟩
+    · obtain ⟨e,go,l,_,a,c⟩ := position_exact secs (alloc.vec.Vec.deref rest) (by rw [dv]; exact restKnown) .ReadOnlyEnd 0#usize
         (alloc.vec.Vec.deref numbers)
-      rw [dv] at l a
-      exact ⟨e,by rw [ite_eq_right none_,go],by rw [front (lead none_)]; exact Nat.zero_le _,l,a⟩
-  obtain ⟨inside,after'⟩ := after'
+      rw [dv] at l a c
+      exact ⟨e,by rw [ite_eq_right none_,go],by rw [front (lead none_)]; exact Nat.zero_le _,l,a,c⟩
+  obtain ⟨inside,after',clear'⟩ := after'
   obtain ⟨out,six,is⟩ := splice_exact (alloc.vec.Vec.deref rest) n e (alloc.vec.Vec.deref run) (alloc.vec.Vec.deref script) le_
     (by rw [dv]; exact inside) (by rw [dv,dv,dv]; scalar_tac)
   rw [dv,dv,dv] at is
   have whole := cut rest.val le_
-  refine ⟨out,?_,?_,?_,?_,fun behind calm => ?_,_,_,_,_,_,is,by rw [← isRest]; exact whole,fun i m => ?_⟩
+  refine ⟨out,?_,?_,?_,?_,fun behind calm => ?_,_,_,_,_,_,is,by rw [← isRest]; exact whole,fun i m => ?_,
+    by rw [whole,show (rest.val.take n.val).length = n.val by rw [List.length_take]; omega]; exact clear,
+    by rw [whole,show (rest.val.take n.val ++ (rest.val.take e.val).drop n.val).length = e.val by simp only [List.length_append,List.length_take,List.length_drop]; omega]; exact clear'⟩
   rotate_right
   · rw [← List.map_append] at m
     obtain ⟨x,mx,rfl⟩ := List.mem_map.mp m
@@ -983,7 +1069,7 @@ theorem property_exact (secs : Slice OutputSection) (order : Slice OutputSection
   obtain ⟨b2,e2⟩ : Total (core.array.equality.SliceArray.eq core.cmp.PartialEqU8 u.name _) := equal_total u.name (Array.make 5#usize [46#u8,116#u8,101#u8,120#u8,116#u8])
   simp only [alloc.boxed.AsRefBox.as_ref,e1,e2,bind_ok]
   cases b1 <;> cases b2 <;> simp only [↓reduceIte,Bool.false_eq_true] <;> try exact same
-  obtain ⟨e,go,le,_,after⟩ := position_exact secs order known .ReadOnlyEnd 0#usize (Array.to_slice (Std.Array.empty Std.Usize))
+  obtain ⟨e,go,le,_,after,-⟩ := position_exact secs order known .ReadOnlyEnd 0#usize (Array.to_slice (Std.Array.empty Std.Usize))
   refine Exists.imp (fun out h => ⟨(Straight.pass go _).trans h.1,h.2⟩) (?_ : ∃ out, move_property_after_text_loop ⟨1#usize,e⟩ order = ok out ∧ _)
   by_cases some_ : 1 ≤ e.val
   · obtain ⟨out,run,ov⟩ := rotate order h (x :: t) is e le some_
