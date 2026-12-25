@@ -20,7 +20,8 @@ inductive World : Type
 
 local instance kinds : Foreign World := ⟨Unit,Slice Std.U8⟩
 
-def symbol : DsoSym := ⟨0#u8,false,false,false,2#u8,false,1#u16,1#u64,0#u64,none⟩
+/-- The absolute symbol that `DsoByHand` has, too. -/
+def symbol : DsoSym := ⟨0#u8,false,false,false,1#u8,false,0xfff1#u16,4#u64,7#u64,none⟩
 
 /-- What a library has for the name. -/
 def has (u : SharedObject (σ := World)) : Option DsoSym := if u.has_version_definitions then some symbol else none
@@ -53,9 +54,10 @@ noncomputable def search {K T I : Type} (into : core.iter.traits.collect.IntoIte
 
 noncomputable local instance calls : Calls World := ⟨fun into dsos _ => search into dsos,fun n => ok n⟩
 
-def x : Slice Std.U8 := .from [120#u8] (by simp; scalar_tac)
+/-- The name `f`. -/
+def x : Slice Std.U8 := .from [102#u8] (by simp; scalar_tac)
 
-private theorem searches (dsos : List (SharedObject (σ := World))) : Searches dsos x has := by
+theorem searches (dsos : List (SharedObject (σ := World))) : Searches dsos x has := by
   intro I inst it xs reads _
   have h : ∃ it' xs, (core.iter.traits.collect.IntoIterator.Blanket inst).into_iter it = ok it' ∧ IteratorStream.Reads inst.next it' xs := ⟨it,xs,rfl,reads⟩
   show search _ _ = _
@@ -109,8 +111,8 @@ private theorem below_ {n : Std.U32} (low : n.val ≤ 2) : n < core.num.U32.MAX 
 def libraries : Slice (SharedObject (σ := World)) := .from [library true,library false,library true] (by simp; scalar_tac)
 def left : Slice DsoId := .from [1#u32,2#u32] (by simp; scalar_tac)
 
-/-- An import of `x` from the first library. -/
-def wanted : Global (σ := World) := ⟨x,1#u32,.Dynamic 1#u32 2#u8 1#u64 false,0#u8,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩
+/-- An import of `f` from the first library. -/
+def wanted : Global (σ := World) := ⟨x,1#u32,.Dynamic 1#u32 1#u8 4#u64 false,0#u8,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩
 
 /-- The import is bound to the first library. -/
 private theorem own : bald_resolve_types.DynamicSource.dso 1#u32 = ok (some (0#u32 : Std.U32)) := by
@@ -172,7 +174,7 @@ theorem Example.settled_holds : ∃ out, selected_metadata libraries wanted left
       dsimp only
       exact step_ source (step_ kind ⟨_,rfl⟩)
   refine ⟨out,ran,?_⟩
-  have takes := settled inside (by rw [all]; decide) (show wanted.def = .Dynamic 1#u32 2#u8 1#u64 false from rfl) (show _ = ok x from rfl) (searches _)
+  have takes := settled inside (by rw [all]; decide) (show wanted.def = .Dynamic 1#u32 1#u8 4#u64 false from rfl) (show _ = ok x from rfl) (searches _)
     (by rw [rest]; simp [place])
     ⟨(0#u32 : Std.U32),library true,symbol,by simp [Bound,place],by simp [all,place],rfl,by simp [importType,symbol,bald_elf_types.STT_GNU_IFUNC],
       fun y less => absurd less (Nat.not_lt_zero _)⟩ ran
@@ -211,6 +213,22 @@ theorem Example.skipping_holds : selected_metadata libraries wanted (.from [2#u3
     cases is
     simp [Bound,place] at own
 
+/-- The second library, which Bald skips, hasn't the name. -/
+theorem Example.idle : Idle libraries x has (left.val.take (1#usize : Std.Usize).val) (left.val.drop (1#usize : Std.Usize).val) := by
+  have all : libraries.val = [library true,library false,library true] := Slice.from_val _ _
+  have rest : left.val = [1#u32,2#u32] := Slice.from_val _ _
+  refine ⟨?_,?_⟩
+  · intro id mem u at_
+    obtain rfl : id = (1#u32 : Std.U32) := by simpa [rest] using mem
+    rw [all] at at_
+    cases (Option.some.inj at_ : library false = u)
+    rfl
+  · intro _ id mem u at_
+    obtain rfl : id = (1#u32 : Std.U32) := by simpa [rest] using mem
+    rw [all] at at_
+    cases (Option.some.inj at_ : library false = u)
+    rfl
+
 /-- **The assumptions of `settles` hold together.** Bald skips the second library, which hasn't the name. The import was bound to the first one, which is gone,
 so it goes to the third. -/
 theorem Example.settles_holds : ∃ out, settled_metadata libraries wanted (left,false) 1#usize false = ok out ∧ Takes libraries.val has left.val out ∧
@@ -234,19 +252,9 @@ theorem Example.settles_holds : ∃ out, settled_metadata libraries wanted (left
     exact (Straight.pass cut _).trans ((Straight.pass ((Straight.pass own _).trans ((Straight.pass asked _).trans rfl)) _).trans rfl)
   refine ⟨out,run,?_,third⟩
   refine settles (by rw [all,rest]; intro id mem; rcases List.mem_pair.mp mem with rfl | rfl <;> decide) (by rw [all]; decide)
-    (show wanted.def = .Dynamic 1#u32 2#u8 1#u64 false from rfl) (show _ = ok x from rfl) (searches _) (by simp [rest]) ⟨?_,?_⟩ (fun _ => by rw [rest]; simp [place])
+    (show wanted.def = .Dynamic 1#u32 1#u8 4#u64 false from rfl) (show _ = ok x from rfl) (searches _) (by simp [rest]) Example.idle (fun _ => by rw [rest]; simp [place])
     ⟨(0#u32 : Std.U32),library true,symbol,by simp [Bound,place],by simp [all,place],rfl,by simp [importType,symbol,bald_elf_types.STT_GNU_IFUNC],
       fun y less => absurd less (Nat.not_lt_zero _)⟩ run
-  · intro id mem u at_
-    obtain rfl : id = (1#u32 : Std.U32) := by simpa [rest] using mem
-    rw [all] at at_
-    cases (Option.some.inj at_ : library false = u)
-    rfl
-  · intro _ id mem u at_
-    obtain rfl : id = (1#u32 : Std.U32) := by simpa [rest] using mem
-    rw [all] at at_
-    cases (Option.some.inj at_ : library false = u)
-    rfl
 
 #print axioms Example.settles_holds
 #print axioms Example.settled_holds
