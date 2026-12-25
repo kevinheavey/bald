@@ -36,7 +36,7 @@ theorem generated {s t : OutputSection} {a : Std.U64} (run : s.set_generated_ali
   exact ⟨rfl,rfl,rfl,rfl,rfl⟩
 
 /-- The size and then the alignment of a section that was found. -/
-private theorem sized {before mid : bald_layout_script_types.OutSecs} {n f ty k} (h : Found before mid n f ty k) {size a : Std.U64} {r1 r2 : OutputSection × (OutputSection → alloc.vec.Vec OutputSection)} {last : OutputSection}
+theorem sized {before mid : bald_layout_script_types.OutSecs} {n f ty k} (h : Found before mid n f ty k) {size a : Std.U64} {r1 r2 : OutputSection × (OutputSection → alloc.vec.Vec OutputSection)} {last : OutputSection}
     (one : alloc.vec.VecOutputSection.Insts.CoreOpsIndexIndexMutOutputSectionIdOutputSection.index_mut mid.secs k = ok r1)
     (two : alloc.vec.VecOutputSection.Insts.CoreOpsIndexIndexMutOutputSectionIdOutputSection.index_mut (r1.2 {r1.1 with size}) k = ok r2)
     (three : r2.1.set_generated_alignment a = ok last) : Table before {mid with secs := r2.2 last} n f ty k size a := by

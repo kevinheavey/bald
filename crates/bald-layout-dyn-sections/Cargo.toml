@@ -11,7 +11,6 @@ rust-version.workspace = true
 [dependencies]
 bald-iplt-table.workspace = true
 bald-script-claim.workspace = true
-bald-elf-abi.workspace = true
 anyhow.workspace = true
 bald-aarch64-pauth-got.workspace = true
 bald-android-relocs.workspace = true

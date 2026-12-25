@@ -1,5 +1,5 @@
 import LayoutDyn
-/-! A table of the GOT with thread-local words, `.plt` for IBT, and the room of a copy. -/
+/-! A table of the GOT with thread-local words, `.plt` for IBT, the room of a copy, and `.rela.dyn`. -/
 open Aeneas Aeneas.Std Result bald_layout_dyn bald_layout_dyn.bald_layout_dyn_plt bald_layout_dyn.bald_layout_dyn_got bald_layout_dyn.bald_layout_dyn_copies
 namespace GotSizesCases
 
@@ -27,5 +27,10 @@ def CopyShared : List (Option Nat) := [12#u64,4#u64].map fun size =>
   | .ok r => some r.size.val
   | _ => none
 
+/-- `.rela.dyn` for three relocations. -/
+def LoaderRecords : Option Nat :=
+  match (bald_layout_dyn_sections.configure_dynamic_relocations {append_descriptions := false,secs := alloc.vec.Vec.new _,by_name := [],by_command := ⟨[]⟩} ⟨3#u64,none,.X86_64,false,false⟩).match with
+  | .ok (_,out) => (out.secs.val[0]?).map (·.size.val)
+  | _ => none
 
 end GotSizesCases

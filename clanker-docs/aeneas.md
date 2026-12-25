@@ -570,7 +570,9 @@ The suite replaced 379 Kani harnesses:
     large enough for all names of its address, and the loader copies one object into it, which fills it (`one_record`). What a name stands for in its library
     (`copied_object`) is an assumption. [CopyPlaces](../verification/aeneas/CopyPlaces.lean): each room lies in its section, behind what the section had, and
     rooms do not overlap (`rooms`).
-  - [LayoutSeats](../verification/aeneas/LayoutSeats.lean): the sections of the last three modules are what the claim about the layout asks for these tables.
+  - [LayoutSeats](../verification/aeneas/LayoutSeats.lean): the sections of `GotSizes`, `PltSizes` and `CopyPlaces` are what the claim about the layout asks for these tables.
+    [DynTables](../verification/aeneas/DynTables.lean): `configure_symbol_tables`, `configure_version_sections` and `configure_dynamic_relocations` give their tables such sections on x86-64,
+    with the size that the number of symbols, versions and relocations needs. It leaves out Android's packed relocations.
 
   [AllPaths](../verification/aeneas/AllPaths.lean) has `Every` and the tactic `every_path` for functions with many ends, without a translation.
   [MapLooks](../verification/aeneas/MapLooks.lean) says what a hash map holds after an insertion or a removal.

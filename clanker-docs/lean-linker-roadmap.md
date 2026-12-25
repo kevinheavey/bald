@@ -2394,9 +2394,9 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
 - [LayoutEdges](../verification/aeneas/LayoutEdges.lean), from the theorems of 85b: `_etext`, `_edata`, `__bss_start` and `_end` are on the right side of every output section of an ordinary image.
 
 - [LayoutSeats](../verification/aeneas/LayoutSeats.lean), from the theorems of 123: `.got`, `.rela.plt`, `.plt`, `.plt.sec`, `.got.plt`, `.iplt`, `.igot` and `.rela.iplt` are rooms as the claim asks for these tables, if no
-  input has a section of the same name (`Makes.seats`). Copies lie in rooms of the right kind, behind the inputs and apart from each other (`copies`).
+  input has a section of the same name (`Makes.seats`). [DynTables](../verification/aeneas/DynTables.lean): so are `.dynsym`, `.dynstr`, `.hash`, `.gnu.hash`, the three version tables, `.rela.dyn` and `.relr.dyn`. Copies lie in rooms of the right kind, behind the inputs and apart from each other (`copies`).
 
-Their hypotheses name what is still to be joined: the linker's dynamic tables (124), the sections as `arrange` leaves them, and an image without large data.
+Their hypotheses name what is still to be joined: `.dynamic`, `.interp`, the notes and the unwind tables, the sections as `arrange` leaves them, and an image without large data.
 
 **In progress** (branch `claude/stream-125-proofs`, on top of stream 85's branch, to land after it):
 - `RelroRange`: where RELRO ends. It covers every section that it should protect, and ends on a page before the first one that stays writable.
@@ -2405,7 +2405,7 @@ Their hypotheses name what is still to be joined: the linker's dynamic tables (1
 
 **Next**
 - The hypotheses of these theorems for an ordinary link (`OrdinaryStage.placed`), once stage 85's branch has landed, and `.plt.got` and `.plt.sec` in the order.
-- The rooms of the dynamic tables, and the sections as `arrange` leaves them, for `LayoutContents` and `LayoutKinds`.
+- The rooms of `.dynamic`, `.interp`, the notes and the unwind tables, `.plt` with a TLS descriptor (`bald-tlsdesc` changes it later), and the sections as `arrange` leaves them, for `LayoutContents` and `LayoutKinds`.
 - The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It rejects
   `build_load_segments` of `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start` ("Could not match the contexts"), `prepare` of `bald-layout-assign-sections` (types without
   `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign` (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of

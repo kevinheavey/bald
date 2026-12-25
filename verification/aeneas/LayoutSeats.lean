@@ -157,12 +157,26 @@ def text (s : String) : List Std.U8 := s.toList.map fun c => ⟨BitVec.ofNat 8 c
 abbrev Told := SystemLink.Stages.Table × List Std.U8 × Nat × Nat
 def Row.told (r : Row) : Told := (r.kind,r.called,r.size.val,r.align.val)
 
-/-- What a step returns: its tables have sections of their own. -/
-def Makes (before after : OutSecs) (told : List Told) : Prop := ∃ rows : List Row, rows.map Row.told = told ∧ Chain before rows after ∧ ∀ r ∈ rows, r.Suits
+/-- What a step returns: its tables have the sections `ids` of their own. -/
+def Makes (before after : OutSecs) (told : List Told) (ids : List OutputSectionId) : Prop :=
+  ∃ rows : List Row, rows.map Row.told = told ∧ rows.map (·.id) = ids ∧ Chain before rows after ∧ ∀ r ∈ rows, r.Suits
+
+theorem Chain.append {a b c : OutSecs} {l k : List Row} (h : Chain a l b) (g : Chain b k c) : Chain a (l++k) c := by
+  induction h with
+  | nil => exact g
+  | cons label named table _ ih => exact .cons label named table (ih g)
+
+theorem Makes.nothing (out : OutSecs) : Makes out out [] [] := ⟨[],rfl,rfl,.nil _,by simp⟩
+
+/-- One step after the other. -/
+theorem Makes.append {a b c : OutSecs} {t u : List Told} {i j : List OutputSectionId} (h : Makes a b t i) (g : Makes b c u j) : Makes a c (t++u) (i++j) := by
+  obtain ⟨l,rfl,rfl,x,p⟩ := h
+  obtain ⟨k,rfl,rfl,y,q⟩ := g
+  exact ⟨l++k,List.map_append,List.map_append,x.append y,fun r m => (List.mem_append.mp m).elim (p r) (q r)⟩
 
 /-- A step leaves the sections of other names as they are. -/
-theorem Makes.stay {a b : OutSecs} {told : List Told} (h : Makes a b told) (k : Nat) (other : ∀ s, a.secs.val[k]? = some s → ∀ t ∈ told, s.name.val ≠ t.2.1) : Stays a b k := by
-  obtain ⟨rows,rfl,chain,-⟩ := h
+theorem Makes.stay {a b : OutSecs} {told : List Told} {ids : List OutputSectionId} (h : Makes a b told ids) (k : Nat) (other : ∀ s, a.secs.val[k]? = some s → ∀ t ∈ told, s.name.val ≠ t.2.1) : Stays a b k := by
+  obtain ⟨rows,rfl,-,chain,-⟩ := h
   exact chain.stay k fun s at_ r m => other s at_ _ (List.mem_map_of_mem m)
 
 /-- So do the copies with the sections that have none. -/
@@ -173,17 +187,16 @@ theorem copies_stay {scripted : Bool} {a b : OutSecs} {slots : List Slot} {ks : 
   exact ⟨t,there,(same other).1,(same other).2⟩
 
 /-- **The rooms of a step's tables.** -/
-theorem Makes.seats {q : Setting} {a b last : OutSecs} {told : List Told} (h : Makes a b told) (fresh : ∀ t ∈ told, Fresh a t.2.1) (differ : (told.map (·.2.1)).Nodup) :
-    ∃ ids : List OutputSectionId, ids.length = told.length ∧ (ids.map (·.val)).Nodup ∧ ∀ {rooms : Array LayoutRoom} {at_ : Nat → Nat}, (∀ i ∈ ids, Stays b last i.val) →
-      (∀ e ∈ told.zip ids, ∀ s, last.secs.val[e.2.val]? = some s → ∃ room, rooms[at_ e.2.val]? = some room ∧ Shown q e.1.1 room s) →
-      ∀ e ∈ told.zip ids, ∃ room, Seat q rooms ⟨e.1.1,e.1.2.2.1,e.1.2.2.2⟩ (at_ e.2.val) 0 room := by
-  obtain ⟨rows,rfl,chain,suits⟩ := h
+theorem Makes.seats {q : Setting} {a b last : OutSecs} {told : List Told} {ids : List OutputSectionId} (h : Makes a b told ids) (fresh : ∀ t ∈ told, Fresh a t.2.1)
+    (differ : (told.map (·.2.1)).Nodup) (stays : ∀ i ∈ ids, Stays b last i.val) {rooms : Array LayoutRoom} {at_ : Nat → Nat}
+    (shown : ∀ e ∈ told.zip ids, ∀ s, last.secs.val[e.2.val]? = some s → ∃ room, rooms[at_ e.2.val]? = some room ∧ Shown q e.1.1 room s) :
+    (∀ e ∈ told.zip ids, ∃ room, Seat q rooms ⟨e.1.1,e.1.2.2.1,e.1.2.2.2⟩ (at_ e.2.val) 0 room) ∧ ids.length = told.length ∧ (ids.map (·.val)).Nodup := by
+  obtain ⟨rows,rfl,rfl,chain,suits⟩ := h
   have fresh : ∀ r ∈ rows, Fresh a r.called := fun r m => fresh _ (List.mem_map_of_mem m)
   have differ : (rows.map (·.called)).Nodup := by rw [List.map_map] at differ; exact differ
   have has := chain.has fresh differ
   have pairs : (rows.map Row.told).zip (rows.map (·.id)) = rows.map fun r => (r.told,r.id) := by rw [List.zip_map']
-  refine ⟨rows.map (·.id),by simp,?_,fun {rooms at_} stays shown => ?_⟩
-  · rw [List.map_map]; exact List.pairwise_map.mpr (apart has differ)
+  refine ⟨?_,by simp,by rw [List.map_map]; exact List.pairwise_map.mpr (apart has differ)⟩
   rw [pairs] at shown ⊢
   intro e m
   obtain ⟨r,mr,rfl⟩ := List.mem_map.mp m
@@ -197,11 +210,16 @@ private theorem suited (t : SystemLink.Stages.Table) (f : Std.U64) (ok_ : (f.val
   simp only [Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true'] at ok_
   exact ⟨pos,ok_.1.1,ok_.1.2,bytes,ok_.2⟩
 
+/-- A step with one table. -/
+theorem single (t : SystemLink.Stages.Table) {before after : OutSecs} {label : Slice Std.U8} {f : Std.U64} {type_ : Std.U32} {k : OutputSectionId} {size a : Std.U64}
+    (h : Table before after label f type_ k size a) (ok_ : (f.val.testBit 2 == t.code && !f.val.testBit 10 && !t.note) = true) (pos : a.val ≠ 0)
+    (bytes : type_ ≠ bald_elf_types.SHT_NOBITS) : Makes before after [(t,label.val,size.val,a.val)] [k] :=
+  ⟨[⟨t,label.val,f,type_,k,size,a⟩],rfl,rfl,.cons label rfl h (.nil _),by simpa using suited t f ok_ pos bytes⟩
+
 /-- The words of the GOT. -/
 theorem got {before after : OutSecs} {dot : Slice Std.U8} {k : OutputSectionId} {size word : Std.U64} (name_ : dot.val = text ".got")
-    (h : Table before after dot 3#u64 bald_elf_types.SHT_PROGBITS k size word) (pos : word.val ≠ 0) : Makes before after [(.words,text ".got",size.val,word.val)] :=
-  ⟨[⟨.words,text ".got",3#u64,bald_elf_types.SHT_PROGBITS,k,size,word⟩],rfl,.cons dot name_ h (.nil _),by
-    simp only [List.mem_singleton,forall_eq]; exact suited _ _ (by decide) pos types.1⟩
+    (h : Table before after dot 3#u64 bald_elf_types.SHT_PROGBITS k size word) (pos : word.val ≠ 0) : Makes before after [(.words,text ".got",size.val,word.val)] [k] :=
+  name_ ▸ single .words h (by decide) pos types.1
 
 /-- The tables for `count` functions that the program calls and `records` relocations of the loader. -/
 def calls (count records : Nat) (entries retpoline now ibt : Bool) : List Told :=
@@ -210,17 +228,22 @@ def calls (count records : Nat) (entries retpoline now ibt : Bool) : List Told :
       [(.callCode,if ibt && !retpoline then text ".plt.sec" else text ".plt",(geometry retpoline now ibt).1+count*(geometry retpoline now ibt).2,16),(.callWords,text ".got.plt",(3+count)*8,8)]
     else []
 
+/-- The sections that `configure_plt_relocations` returns, in the order of `calls`. -/
+def callIds (l : PltLayout) : List OutputSectionId := l.relocations.toList ++ match l.sections with
+  | none => []
+  | some s => s.lazy.toList ++ [s.code,s.got]
+
 theorem plt {before after : OutSecs} {count records : Nat} {entries retpoline now ibt : Bool} {l : PltLayout} (h : PltTables before after count records entries retpoline now ibt l) :
-    Makes before after (calls count records entries retpoline now ibt) := by
-  obtain ⟨rela,k,x,one,rela_,-,x_,first,rest⟩ := h
+    Makes before after (calls count records entries retpoline now ibt) (callIds l) := by
+  obtain ⟨rela,k,x,one,rela_,k_,x_,first,rest⟩ := h
   let a : Row := ⟨.callRelocations,text ".rela.plt",2#u64,bald_elf_types.SHT_RELA,k,x,8#u64⟩
   have a_ : a.Suits := suited _ _ (by decide) (by decide) types.2
   cases entries with
   | false =>
-    obtain ⟨-,rfl⟩ := rest
-    exact ⟨[a],by simp [calls,Row.told,a,x_],.cons rela rela_ first (.nil _),by simpa using a_⟩
+    obtain ⟨none_,rfl⟩ := rest
+    exact ⟨[a],by simp [calls,Row.told,a,x_],by simp [callIds,k_,none_,a],.cons rela rela_ first (.nil _),by simpa using a_⟩
   | true =>
-    obtain ⟨s,two,three,code,table,y,z,-,-,shape,-,lazy_,code_,y_,second,table_,z_,third⟩ := rest
+    obtain ⟨s,two,three,code,table,y,z,s_,-,shape,-,lazy_,code_,y_,second,table_,z_,third⟩ := rest
     let b : Row := ⟨.callCode,code.val,6#u64,bald_elf_types.SHT_PROGBITS,s.code,y,16#u64⟩
     let c : Row := ⟨.callWords,text ".got.plt",3#u64,bald_elf_types.SHT_PROGBITS,s.got,z,8#u64⟩
     have b_ : b.Suits := suited _ _ (by decide) (by decide) types.1
@@ -231,17 +254,17 @@ theorem plt {before after : OutSecs} {count records : Nat} {entries retpoline no
     rw [shape1,shape2] at y_
     split at lazy_
     · rename_i split_
-      obtain ⟨label,j,w,label_,-,w_,zeroth⟩ := lazy_
+      obtain ⟨label,j,w,label_,j_,w_,zeroth⟩ := lazy_
       let d : Row := ⟨.lazyCode,text ".plt",6#u64,bald_elf_types.SHT_PROGBITS,j,w,16#u64⟩
       have d_ : d.Suits := suited _ _ (by decide) (by decide) types.1
       rw [ite_eq_left split_] at code_
-      refine ⟨[a,d,b,c],?_,.cons rela rela_ first (.cons label label_ zeroth (.cons code rfl second (.cons table table_ third (.nil _)))),?_⟩
+      refine ⟨[a,d,b,c],?_,by simp [callIds,k_,s_,j_,a,b,c,d],.cons rela rela_ first (.cons label label_ zeroth (.cons code rfl second (.cons table table_ third (.nil _)))),?_⟩
       · simp only [calls,split_,ite_true,List.map_cons,List.map_nil,Row.told,a,b,c,d,x_,w_,y_,z_,code_]; rfl
       · simpa using ⟨a_,d_,b_,c_⟩
     · rename_i split_
-      obtain ⟨-,rfl⟩ := lazy_
+      obtain ⟨j_,rfl⟩ := lazy_
       rw [ite_eq_right split_] at code_
-      refine ⟨[a,b,c],?_,.cons rela rela_ first (.cons code rfl second (.cons table table_ third (.nil _))),?_⟩
+      refine ⟨[a,b,c],?_,by simp [callIds,k_,s_,j_,a,b,c],.cons rela rela_ first (.cons code rfl second (.cons table table_ third (.nil _))),?_⟩
       · simp only [calls,split_,ite_true,ite_false,Bool.false_eq_true,List.map_cons,List.map_nil,Row.told,a,b,c,x_,y_,z_,code_]; rfl
       · simpa using ⟨a_,b_,c_⟩
 
@@ -250,7 +273,7 @@ def resolvers (n : Nat) (retpoline static : Bool) : List Told :=
   (.resolverCode,text ".iplt",n*16+(if retpoline then 32 else 0),16) :: (.resolverWords,text ".igot",n*8,8) :: if static then [(.startupRelocations,text ".rela.iplt",n*24,8)] else []
 
 theorem ifuncs {before after : OutSecs} {n : Nat} {retpoline static : Bool} {s : bald_layout_types.IfuncSections} (h : IfuncTables before after n retpoline static s) :
-    Makes before after (resolvers n retpoline static) := by
+    Makes before after (resolvers n retpoline static) ([s.iplt,s.igot] ++ s.rela_iplt.toList) := by
   obtain ⟨stubs,words,one,two,x,y,stubs_,words_,x_,y_,first,second,rest⟩ := h
   let a : Row := ⟨.resolverCode,text ".iplt",6#u64,bald_elf_types.SHT_PROGBITS,s.iplt,x,16#u64⟩
   let b : Row := ⟨.resolverWords,text ".igot",3#u64,bald_elf_types.SHT_PROGBITS,s.igot,y,8#u64⟩
@@ -258,13 +281,13 @@ theorem ifuncs {before after : OutSecs} {n : Nat} {retpoline static : Bool} {s :
   have b_ : b.Suits := suited _ _ (by decide) (by decide) types.1
   cases static with
   | false =>
-    obtain ⟨-,rfl⟩ := rest
-    exact ⟨[a,b],by simp only [resolvers,List.map_cons,List.map_nil,Row.told,a,b,x_,y_]; rfl,.cons stubs stubs_ first (.cons words words_ second (.nil _)),by simpa using ⟨a_,b_⟩⟩
+    obtain ⟨none_,rfl⟩ := rest
+    exact ⟨[a,b],by simp only [resolvers,List.map_cons,List.map_nil,Row.told,a,b,x_,y_]; rfl,by simp [none_,a,b],.cons stubs stubs_ first (.cons words words_ second (.nil _)),by simpa using ⟨a_,b_⟩⟩
   | true =>
-    obtain ⟨relocations,k,z,relocations_,-,z_,third⟩ := rest
+    obtain ⟨relocations,k,z,relocations_,k_,z_,third⟩ := rest
     let c : Row := ⟨.startupRelocations,text ".rela.iplt",2#u64,bald_elf_types.SHT_RELA,k,z,8#u64⟩
     have c_ : c.Suits := suited _ _ (by decide) (by decide) types.2
-    exact ⟨[a,b,c],by simp only [resolvers,List.map_cons,List.map_nil,Row.told,a,b,c,x_,y_,z_]; rfl,
+    exact ⟨[a,b,c],by simp only [resolvers,List.map_cons,List.map_nil,Row.told,a,b,c,x_,y_,z_]; rfl,by simp [k_,a,b,c],
       .cons stubs stubs_ first (.cons words words_ second (.cons relocations relocations_ third (.nil _))),by simpa using ⟨a_,b_,c_⟩⟩
 
 /-- The tables of one step have different names. -/

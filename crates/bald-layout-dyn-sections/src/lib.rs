@@ -1,6 +1,5 @@
 //! The synthetic sections of a dynamic link: its symbol, version and
 //! relocation tables, interpreter, init/fini and PLT relocation entries.
-use bald_elf_abi::layout::ElfClass;
 use bald_elf_types::{
     Arch, DF_TEXTREL, SHF_ALLOC, SHF_EXECINSTR, SHT_ANDROID_RELR, SHT_DYNSYM, SHT_GNU_HASH, SHT_GNU_VERDEF,
     SHT_GNU_VERNEED, SHT_GNU_VERSYM, SHT_HASH, SHT_REL, SHT_RELA, SHT_RELR, SHT_STRTAB,
@@ -101,7 +100,7 @@ pub fn configure_dynamic_sections(
     }
     let interp = configure_interpreter(outsecs, wanted && !discarded(), opts.interp);
     let symbols = configure_symbol_tables(&metadata, outsecs, nsym, opts);
-    let versions = configure_version_sections(&metadata, outsecs, nsym, class, lld);
+    let versions = configure_version_sections(&metadata, outsecs, nsym, opts.arch, lld);
     let loader = interp.is_some() || opts.shared;
     let tls_reloc_count = bald_layout_dyn_got::count_tls_relocations(
         got,
@@ -324,7 +323,7 @@ fn configure_version_sections(
     metadata: &DynamicMetadata,
     outsecs: &mut OutSecs,
     nsym: u64,
-    class: ElfClass,
+    arch: Arch,
     lld: bool,
 ) -> VersionSections {
     let symbol_versions = if !metadata.verneeds.is_empty() || !metadata.verdefs.is_empty() {
@@ -345,7 +344,7 @@ fn configure_version_sections(
         let section = &mut outsecs.secs[verdef];
         // ld.lld aligns the definitions to their 32-bit words; BFD gives
         // them the class's file alignment (8 bytes in ELF64).
-        let payload_alignment = if lld { 4 } else { class.word_size() };
+        let payload_alignment = if lld { 4 } else { arch.word_size() };
         section.size = size;
         section.set_generated_alignment(payload_alignment);
         Some(verdef)
@@ -356,7 +355,7 @@ fn configure_version_sections(
         let verneed = outsecs.get_sec(b".gnu.version_r", SHF_ALLOC, SHT_GNU_VERNEED);
         let size = metadata.verneeds.iter().map(|version| 16 + version.auxes.len() as u64 * 16).sum();
         let section = &mut outsecs.secs[verneed];
-        let payload_alignment = class.word_size();
+        let payload_alignment = arch.word_size();
         section.size = size;
         section.set_generated_alignment(payload_alignment);
         Some(verneed)
