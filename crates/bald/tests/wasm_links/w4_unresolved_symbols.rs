@@ -395,6 +395,21 @@ fn missing_export_follows_the_unresolved_symbol_policy() {
     }
 }
 
+/// Missing exports do not hide undefined symbols: as in wasm-ld, one link reports both, exports first.
+#[test]
+fn missing_exports_and_undefined_symbols_are_reported_together() {
+    let Some(t) = W::new() else { return };
+    let a = t.cc("missing_both", "int nope(int); int f(void) { return nope(1); }");
+    let out = t.path("both.wasm");
+    for linker in LINKERS {
+        let p = t.try_link(linker, std::slice::from_ref(&a), &["--export=f", "--export=absent"], &out);
+        assert!(!p.ok(), "{linker:?}");
+        let export = p.stderr.find("symbol exported via --export not found: absent");
+        let symbol = p.stderr.find("undefined symbol: nope");
+        assert!(export.is_some() && export < symbol, "{linker:?}: {}", p.stderr);
+    }
+}
+
 /// As in current wasm-ld, a function that code calls with two signatures and
 /// nothing defines is an error, weak or not, stubbed or imported, and whether
 /// or not the calls are live: it keeps a variant for each signature an object

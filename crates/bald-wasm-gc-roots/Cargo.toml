@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-wasm-features.workspace = true
 bald-error.workspace = true
 bald-wasm-options.workspace = true
+bald-wasm-output-kind.workspace = true
 bald-input-archive.workspace = true
 bald-wasm-binary.workspace = true
 bald-wasm-gc-types.workspace = true

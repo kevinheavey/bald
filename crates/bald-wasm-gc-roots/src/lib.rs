@@ -47,10 +47,25 @@ pub fn missing_dependencies(
     errors
 }
 
+/// The error of a link with missing `--export` names: them, then what stopped it `later`. wasm-ld too goes on to look
+/// for undefined symbols.
+#[cold]
+pub fn missing_exports(
+    opts: &bald_wasm_options::Options,
+    mut errors: Vec<String>,
+    later: Option<anyhow::Error>,
+) -> anyhow::Error {
+    errors.extend(later.iter().flat_map(|e| format!("{e:#}").lines().map(str::to_owned).collect::<Vec<_>>()));
+    let shown = bald_wasm_output_kind::limit_errors(errors.into_iter(), opts.diagnostics.error_limit);
+    bald_error::resolution(shown.collect::<Vec<_>>().join("\n"))
+}
+
+/// The roots, the output's features, and an error for each missing `--export`, which the caller reports with those
+/// it finds later ([`missing_exports`]).
 pub fn prepare<'ctx, 'a>(
     par: &bald_par::Par,
     input: LiveInputs<'ctx, 'a>,
-) -> Result<(Prepared<'ctx, 'a>, BTreeSet<String>)> {
+) -> Result<(Prepared<'ctx, 'a>, BTreeSet<String>, Vec<String>)> {
     let LiveInputs {
         mut active,
         archive_pool,
@@ -450,8 +465,10 @@ pub fn prepare<'ctx, 'a>(
             exports.insert(export, r);
         }
     }
-    let features =
-        bald_wasm_features::features::collect_after(opts, &objects[..synthetic_object], &active, export_errors)?;
+    let inputs = &objects[..synthetic_object];
+    let features = bald_wasm_features::features::collect(opts, inputs, &active).or_else(|_| {
+        bald_wasm_features::features::collect_after(opts, inputs, &active, std::mem::take(&mut export_errors))
+    })?;
     for name in opts.export_if_defined.iter().filter(|name| !suppressed_exports.contains(*name)) {
         if synthesized(name) {
             continue;
@@ -468,7 +485,8 @@ pub fn prepare<'ctx, 'a>(
         }
     }
     if !missing_stubs.is_empty() {
-        let errors = missing_dependencies(missing_stubs, stub_requirements, &objects);
+        export_errors.extend(missing_dependencies(missing_stubs, stub_requirements, &objects));
+        let errors = export_errors;
         return Err(bald_error::resolution(diagnostics.apply_error_limit(errors).join("\n")));
     }
     if opts.multithreaded() && opts.export_all {
@@ -561,5 +579,5 @@ pub fn prepare<'ctx, 'a>(
         diagnostics,
         timer,
     };
-    Ok((prepared, features))
+    Ok((prepared, features, export_errors))
 }

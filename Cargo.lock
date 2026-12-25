@@ -27148,6 +27148,7 @@ dependencies = [
  "bald-wasm-import-names",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-output-kind",
  "bald-wasm-reports",
  "bald-wasm-resolution",
  "bald-wasm-select",

@@ -106,9 +106,8 @@ All are fixed, with tests:
 - Swift's `swiftcall` function types were demangled wrongly.
 - LTO against a libunwind of another LLVM failed with an undefined symbol that nothing in the program names. The
   error now says where it comes from.
-
-Not fixed: when `--export` names nothing, Bald reports only that, and LLD also the undefined symbols
-(Emscripten's `test_nostdlib` looks for both). Both refuse the link.
+- When `--export` named nothing, that was the only error, and undefined symbols were not reported
+  (Emscripten's `test_nostdlib` looks for both).
 
 Not covered: OpenCV, Leptos, Emscripten's browser suites, wit-bindgen's C bindings, and running webp2 components.
 Yew and eframe programs were linked and validated, not run.

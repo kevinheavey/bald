@@ -412,7 +412,7 @@ fn link_impl<'a>(
         timer.phase("wasm-partial-link");
         return result;
     }
-    let (prepared, features) = bald_wasm_gc_roots::prepare(
+    let (prepared, features, missing) = bald_wasm_gc_roots::prepare(
         par,
         bald_wasm_gc_types::LiveInputs {
             active,
@@ -431,6 +431,10 @@ fn link_impl<'a>(
             stub_requirements: &stub_requirements,
         },
     )?;
+    let failed = |later| match missing.is_empty() {
+        true => later,
+        false => bald_wasm_gc_roots::missing_exports(opts, missing.clone(), Some(later)),
+    };
     let bald_wasm_gc_types::Live {
         mut selection,
         constructors,
@@ -443,7 +447,7 @@ fn link_impl<'a>(
         get_tls_base_type,
         types,
         void_type,
-    } = bald_wasm_gc_walk::walk(par, prepared)?;
+    } = bald_wasm_gc_walk::walk(par, prepared).map_err(failed)?;
     reports::garbage_collection(
         opts,
         selection.objects.view().objects(),
@@ -482,7 +486,11 @@ fn link_impl<'a>(
         stubs,
         constructors: &constructors,
         ir_references: &ir_references,
-    })?;
+    })
+    .map_err(failed)?;
+    if !missing.is_empty() {
+        return Err(bald_wasm_gc_roots::missing_exports(opts, missing, None));
+    }
     let bald_wasm_gc_types::SelectionState {
         linker_names,
         active: (),
