@@ -2323,13 +2323,13 @@ exactly the records that the Lean linker reads, for any headers and relocations 
 | `walk::records`, `collect_serial`, `retain_live_cies`, `fill`, `in_order`, `relocate`, `EhReloc::store`, `bald_eh_frame_hdr::write` and their helpers | Translated, with theorems of 88 |
 | `IpltTable::try_add` | Translated, with a theorem (`IpltSlots`) |
 | `x86_64_iplt_jump` and `disp32` | Translated since the first is a function of its own (same output), with theorems (`IpltJump`, `StubReach`) |
-| `Plan::hints` and the bytes of the PLT record (`describe`, `relocate`) | Translated, with theorems (`PltRecord`) |
+| `Plan::hints` and the bytes, place and table row of the PLT record (`describe`, `relocate`, `place`) | Translated, with theorems (`PltRecord`) |
 | `IpltTable::address_taken` (only i386 uses it) | Translated, no theorem |
 | `attach_eh_frame` | Translated since its steps are functions of their own. `FrameRoom` proves the size of the search table |
 | `Tracker` and `classify` in `bald-eh-frame-plan` | Translated since `observe` is split in two (no more instructions in C++ links), no theorem |
 | `parse_section`, `collect_with_policy`, `write_run` | Translated, with theorems of 88. Those about `write_run` hold for every kind of output |
 | `needed` in `bald-layout-settle` | "Mutable borrows inside shared borrows are not supported yet" |
-| `clear_header_tail`, `write` in `bald-plt-unwind` | "Unreachable", because they write through `ImageMut` |
+| `clear_header_tail`, `write_plan` in `bald-plt-unwind` | "Unreachable", because they write through `ImageMut`. The second only stores what `place` returns |
 | `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
 
 A zero word in the middle of an input `.eh_frame` hides the records after it from the unwinder. `ld.lld -r` writes such a file if `crtend.o` is not the last input. No

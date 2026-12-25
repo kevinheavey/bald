@@ -5,7 +5,7 @@ pub mod ppc64_stubs;
 pub mod x86;
 use anyhow::Result;
 use bald_elf_types::Arch;
-use bald_error::implementation::{integer_context as integer, missing};
+use bald_error::implementation::missing;
 use bald_input_types::FileRef;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_script_types::{EhFrames, FragKind};
@@ -160,16 +160,12 @@ fn write_plan(
     fdes: &mut Vec<(u64, u64)>,
     plan: &Plan,
 ) -> Result<()> {
-    let offset = eh.base.checked_add(plan.offset).ok_or_else(|| missing("PLT unwind offset overflows"))?;
-    let file = section.offset.checked_add(offset).ok_or_else(|| missing("PLT unwind file offset overflows"))?;
-    let at = usize::try_from(file).map_err(|error| integer(error, "PLT unwind file offset exceeds usize"))?;
-    let end = at.checked_add(usize::from(plan.len)).ok_or_else(|| missing("PLT unwind file range overflows"))?;
-    let bytes = out.get_mut(at..end).ok_or_else(|| missing("PLT unwind records exceed output"))?;
-    bytes.copy_from_slice(&plan.bytes[..usize::from(plan.len)]);
-    let pc = sections[plan.section].addr.wrapping_add(plan.code_offset);
-    let record = section.addr.checked_add(offset).ok_or_else(|| missing("PLT unwind address overflows"))?;
-    x86::relocate(bytes, plan, record, pc)?;
-    fdes.push((pc, section.addr + eh.base + plan.fde_offset()));
+    let code = sections[plan.section].addr;
+    let x86::Placed { at, bytes, row } = x86::place(plan, eh.base, section.offset.get(), section.addr, code)?;
+    let bytes = &bytes[..usize::from(plan.len)];
+    let end = at.checked_add(bytes.len()).ok_or_else(|| missing("PLT unwind file range overflows"))?;
+    out.get_mut(at..end).ok_or_else(|| missing("PLT unwind records exceed output"))?.copy_from_slice(bytes);
+    fdes.push(row);
     Ok(())
 }
 
