@@ -91,34 +91,33 @@ private theorem same_block (old : decodeWith reg arc opt .reference = .ok (i,ps,
 
 end
 
-theorem Resolves.reasons {r : Request} {c : Choice} {j : Job} (found : Resolves r c j) (gc : r.gc = true) (script : r.options.script = none)
-    (markers : r.options.markers = []) {ms i ps xs start} (members : r.members = .ok ms)
-    (made : decodeWith r.regular ms (c.request r).options .reference = .ok (i,ps,xs))
-    (entry : oracle i (key r.options.start.bytes) = some start) {x : Nat}
-    (reached : LinkResolve.Reach (Broken.rooted true (c.request r).options i ps start).roots
-      (edges (Broken.rooted true (c.request r).options i ps start) (oracle i)) x) :
-    Reason r.options (Broken.rooted true (c.request r).options i ps start) start (c.bounds.map SectionBounds.Binding.edge) x := by
-  obtain ⟨members₀,old,dynamic,names,membersm,mid,slotsm,bases,symbols,done,slots⟩ := found
+/-- What a choice reads: its files are those without its names, and none of them defines one of these names. -/
+theorem Resolves.fresh {r : Request} {c : Choice} {j : Job} (found : Resolves r c j) {ms i₀ ps₀ a₀} (members : r.members = .ok ms)
+    (old : decodeWith r.regular ms r.options .reference = .ok (i₀,ps₀,a₀)) : (∀ a ∈ c.added, oracle i₀ a.defn.key = none) ∧
+      ∀ {i ps xs}, decodeWith r.regular ms (c.request r).options .reference = .ok (i,ps,xs) →
+        (select i).map Object.fileSlot = (select i₀).map Object.fileSlot := by
+  obtain ⟨members₀,old',dynamic,names,membersm,mid,slotsm,bases,symbols,done,slots⟩ := found
   cases members.symm.trans members₀
   cases members.symm.trans membersm
-  rename_i i₀ ps₀ a₀ i₁ ps₁ a₁
+  cases old.symm.trans old'
   dsimp only at names
   obtain ⟨enabled,omitted⟩ := names
-  -- The job reads the files as `made` does.
-  have input : j.source.input = i := by
-    unfold decodedJob at done
-    obtain ⟨_,_,done⟩ := bind_read done
-    obtain ⟨ms',members',done⟩ := bind_read done
-    obtain ⟨_,_,done⟩ := bind_read done
-    obtain ⟨k,parsed,done⟩ := bind_read done
-    obtain ⟨_,_,done⟩ := bind_read done
-    cases done
-    cases members.symm.trans members'
-    obtain ⟨⟨i',ps',xs'⟩,new,pick⟩ := bind_read parsed
-    cases made.symm.trans new
-    exact (Targets.chosen pick).input
-  rw [input] at slots
-  -- No name that a choice adds had a definition.
+  refine ⟨fun a mem => ?_,fun {i ps xs} made => ?_⟩
+  rotate_left
+  · -- The job reads the files as `made` does.
+    have input : j.source.input = i := by
+      unfold decodedJob at done
+      obtain ⟨_,_,done⟩ := bind_read done
+      obtain ⟨ms',members',done⟩ := bind_read done
+      obtain ⟨_,_,done⟩ := bind_read done
+      obtain ⟨k,parsed,done⟩ := bind_read done
+      obtain ⟨_,_,done⟩ := bind_read done
+      cases done
+      cases members.symm.trans members'
+      obtain ⟨⟨i',ps',xs'⟩,new,pick⟩ := bind_read parsed
+      cases made.symm.trans new
+      exact (Targets.chosen pick).input
+    exact input ▸ slots
   have undefined {k : Nat} {d : Defn} (win : oracle i₀ k = some d) : ∀ a ∈ c.added, a.defn.key ≠ k := by
     have none_ {k' : Nat} (h : (lookup i₀ k').isNone = true) : k' ≠ k := by
       rintro rfl
@@ -131,8 +130,9 @@ theorem Resolves.reasons {r : Request} {c : Choice} {j : Job} (found : Resolves 
       exact none_ this.2
     have active {e : Edge} (h : e ∈ SectionBounds.active r i₀ ps₀ (SectionBounds.requests r.options i₀ ps₀)) : key e.name.bytes ≠ k := by
       unfold SectionBounds.active at h
-      simp only [gc,Bool.not_true,Bool.false_eq_true,ite_false] at h
-      exact request (List.mem_filter.mp h).1
+      split at h
+      · exact request h
+      · exact request (List.mem_filter.mp h).1
     have first : ∀ a ∈ (if c.dynamic then [WeakDynamic.zero] else []) ++
         (c.omitted.map SectionBounds.dormant ++ c.bounds.map SectionBounds.Binding.assignment), a.defn.key ≠ k := by
       intro a mem
@@ -175,6 +175,27 @@ theorem Resolves.reasons {r : Request} {c : Choice} {j : Job} (found : Resolves 
       (c.omitted.map SectionBounds.dormant ++ c.bounds.map SectionBounds.Binding.assignment))
       (by simp [Choice.sections,SectionBounds.supply,WeakDynamic.supply,List.append_assoc]) first,win] at gone
     cases gone
+  cases win : oracle i₀ a.defn.key with
+  | none => rfl
+  | some d => exact absurd rfl (undefined win a mem)
+
+theorem Resolves.reasons {r : Request} {c : Choice} {j : Job} (found : Resolves r c j) (gc : r.gc = true) (script : r.options.script = none)
+    (markers : r.options.markers = []) {ms i ps xs start} (members : r.members = .ok ms)
+    (made : decodeWith r.regular ms (c.request r).options .reference = .ok (i,ps,xs))
+    (entry : oracle i (key r.options.start.bytes) = some start) {x : Nat}
+    (reached : LinkResolve.Reach (Broken.rooted true (c.request r).options i ps start).roots
+      (edges (Broken.rooted true (c.request r).options i ps start) (oracle i)) x) :
+    Reason r.options (Broken.rooted true (c.request r).options i ps start) start (c.bounds.map SectionBounds.Binding.edge) x := by
+  have found' := found
+  obtain @⟨ms₀,i₀,ps₀,a₀,_,_,_,_,_,members₀,old,_,names,_,_,_,bases,_⟩ := found'
+  cases members.symm.trans members₀
+  dsimp only at names
+  have enabled := names.1
+  obtain ⟨none_,slots⟩ := found.fresh members old
+  have slots := slots made
+  have undefined {k : Nat} {d : Defn} (win : oracle i₀ k = some d) : ∀ a ∈ c.added, a.defn.key ≠ k := by
+    rintro a mem rfl
+    rw [none_ a mem] at win; cases win
   have same {k : Nat} {d : Defn} (win : oracle i₀ k = some d) : oracle i k = some d := by
     rw [Targets.same_found old made slots (c.definitions r) (undefined win)]
     exact win
@@ -309,6 +330,7 @@ theorem Resolves.hints {r : Request} {c : Choice} {j : Job} (found : Resolves r 
   refine List.mem_map.mpr ⟨a,List.mem_eraseDups.mpr (List.mem_flatMap.mpr ⟨x.marker,?_,ma⟩),rfl⟩
   exact List.mem_append_right _ (List.mem_append_right _ (List.mem_map_of_mem mx))
 
+#print axioms Resolves.fresh
 #print axioms Resolves.reasons
 #print axioms Resolves.hints
 #print axioms reasons
