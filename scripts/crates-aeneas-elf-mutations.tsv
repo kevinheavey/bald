@@ -43,6 +43,12 @@ Payloads	output-dyn-symbols	src/lib.rs	if !string_range.is_empty() {	if string_r
 PayloadRange	output-dyn-symbols	src/lib.rs	if end > output_len {	if end > output_len + 1 {	[some (20, 28), none]	[some (20, 28), some (20, 28)]	DynamicPayload	ranged
 ImportKind	output-dyn-entry	src/lib.rs	if sym_type == STT_GNU_IFUNC && shndx == SHN_UNDEF	if sym_type == STT_GNU_IFUNC && shndx != SHN_UNDEF	some 2	some 10	DynamicRows	imported
 ScriptThread	output-dyn-entry	src/lib.rs	if script.is_some_and(|(kind, _)| kind == STT_TLS) {	if script.is_some_and(|(kind, _)| kind != STT_TLS) {	some true	some false	LinkerRows	linked
+CopiedValue	output-dyn-entry	src/lib.rs	Some(&(address, shndx, _)) => (shndx, address, size),	Some(&(_, shndx, _)) => (shndx, assigned.resolved_value(), size),	some true	some false	CopiedRows	copied
+UndefinedValue	output-dyn-entry	src/lib.rs	undefined_type(sym_type, SHN_UNDEF), SHN_UNDEF, 0, 0)	undefined_type(sym_type, SHN_UNDEF), SHN_UNDEF, 0, 1)	some true	some false	CopiedRows	undefined
+LinkerKind	output-dyn-entry	src/lib.rs	script.map_or(STT_NOTYPE, |(kind, _)| kind)	script.map_or(STT_OBJECT, |(kind, _)| kind)	some true	some false	LinkerRows	type_is
+LinkerBinding	output-dyn-entry	src/lib.rs	None => STB_GLOBAL,	None => STB_WEAK,	some true	some false	LinkerRows	binding_is
+IndirectKind	output-dyn-entry	src/lib.rs	(info & 0xf0) | STT_FUNC	(info & 0xf0) | STT_OBJECT	some true	some false	IndirectRows	indirect
+WeakBinding	output-dyn-entry	resolve-types:src/lib.rs	(RANK_WEAK, STB_GLOBAL) => (STB_WEAK << 4)	(RANK_WEAK, STB_GLOBAL) => (STB_GLOBAL << 4)	some true	some false	RowConditions	defined_offers
 RaggedSparse	ragged-table	src/lib.rs	self.positions.sort_unstable();	let _ = count;	[(0, 0), (2, 0)]	[(2, 0), (0, 0)]	RaggedOrder	positions_in_order
 RaggedDense	ragged-table	src/lib.rs	marked.then_some((row, column))	marked.then_some((column, row))	[(0, 0), (0, 1), (2, 0), (2, 1)]	[(0, 0), (1, 0), (0, 2), (1, 2)]	RaggedOrder	positions_in_order
 INIT9	input-cache-io	src/read_candidate.rs	Ok(0) => return None	Ok(0) => return Some(data)	some none	some (some [7])	ExactRead	read_exact

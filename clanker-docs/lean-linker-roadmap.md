@@ -2588,7 +2588,7 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
 - **Joined with `TablesClaim`:** its conditions "needed versions" and "defined versions" (`WantedVersions`).
   For one row of `.dynsym`, what its bytes, its name and its version number must be for "exports", "copied variables" and "requests" ([SystemLinkSymbolRows](../verification/SystemLinkSymbolRows.lean)).
   Bald's rows are like this for symbols of libraries, copies and their other names, undefined, fixed and common symbols, and symbols that objects define, with the binding that Bald
-  gives them, and for symbols of the linker and indirect functions (`RowConditions`). Thread-local common symbols and symbols with a size or type from a script are still to come.
+  gives them, and for symbols of the linker and indirect functions (`RowConditions`).
   If every symbol meets its condition, then the conditions about all of them hold, also "other symbols" and "rows" (`SystemLinkSymbolRows.lists_right`, `others_right`). Which symbol gets which row, name
   and version number in one link (`SymbolPlaces`, `SymbolNames`, `SymbolVersions`) is still to be joined with this.
 

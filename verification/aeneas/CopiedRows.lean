@@ -134,15 +134,109 @@ theorem fixed (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStringOffset)
   obtain ⟨rfl,rfl,rfl,rfl⟩ := fields_
   rfl
 
-/-- The row of a common symbol. An ordinary one is in the section for them and has its address. A thread-local one has its offset in the block; nothing is said
-about its section. -/
+/-- The section is thread-local and holds the address. -/
+def Holds (s : bald_layout_merge_types.OutputSection (σ := σ)) (v : Std.U64) : Prop := s.flags &&& 1024#u64 ≠ 0#u64 ∧ s.addr.val ≤ v.val ∧ v.val < s.addr.val + s.size.val ∧ s.addr.val + s.size.val < 2^64
+
+theorem read_at {α : Type} {v : Slice α} {i : Std.Usize} : Gives (Slice.index_usize v i) fun x => v.val[i.val]? = some x := by
+  intro x ran
+  unfold Slice.index_usize at ran
+  split at ran
+  · simp at ran
+  · rename_i y at_
+    obtain rfl : y = x := by simpa using ran
+    simpa using at_
+
+/-- A search from the front that finds nothing has seen no item that the test takes. -/
+theorem unseen {T P : Type} (pred : core.ops.function.FnMut P T Bool) (s : Slice T) (p : P) (good : T → Prop) (same : ∀ x, Gives (pred.call_mut p x) fun b => b.2 = p)
+    (hit : ∀ x, good x → Gives (pred.call_mut p x) fun b => b.1 = true) :
+    Gives (core.slice.iter.IteratorSliceIter.position pred ⟨s,0⟩ p) fun r => r.1 = none → ∀ x ∈ s.val, ¬good x := by
+  unfold core.slice.iter.IteratorSliceIter.position core.iter.traits.iterator.Iterator.position.default
+  refine Gives.loops (fun x => x.1.slice = s ∧ x.2.1 = p ∧ ∀ (k : Nat) y, k < x.1.i → s.val[k]? = some y → ¬good y) ?_ ⟨rfl,rfl,fun k y lt => absurd lt (by simp)⟩
+  rintro ⟨it,q,n⟩ ⟨rfl,rfl,seen⟩
+  dsimp only at seen ⊢
+  unfold core.iter.traits.iterator.Iterator.positionStep
+  refine Gives.step fun ⟨o,it'⟩ got => ?_
+  obtain ⟨keeps,ends,more⟩ := PartialLoop.next_element _ got
+  dsimp only at keeps ends more
+  cases o with
+  | none =>
+    refine Gives.ret fun _ x mem => ?_
+    obtain ⟨k,at_⟩ := List.getElem?_of_mem mem
+    exact seen k x (Nat.lt_of_lt_of_le (List.getElem?_eq_some_iff.1 at_).1 (ends rfl).1) at_
+  | some a =>
+    obtain ⟨at_,next⟩ := more a rfl
+    refine Gives.step fun ⟨yes,q'⟩ ran => ?_
+    have q_ : q' = q := same a _ ran
+    cases yes with
+    | true => exact Gives.ret fun h => by cases h
+    | false =>
+      refine Gives.step fun _ _ => Gives.ret ⟨keeps,q_,fun k y lt at_k => ?_⟩
+      dsimp only at lt
+      by_cases old : k < it.i
+      · exact seen k y old at_k
+      · obtain rfl : k = it.i := by omega
+        obtain rfl := Option.some.inj (at_.symm.trans at_k)
+        intro g
+        have := hit a g _ ran
+        cases this
+
+/-- If a thread-local section holds the address, then the symbol gets the number of a section. -/
+theorem thread_section (r : Records (σ := σ)) (v : Std.U64) (some_ : ∃ s ∈ r.layout.sections.outsecs.val, Holds s v) :
+    Gives (do
+      let i1 ← core.slice.Slice.iter (alloc.vec.Vec.deref r.layout.sections.outsecs)
+      let (o,_) ← core.slice.iter.IteratorSliceIter.position Records.common.closure_1.Insts.CoreOpsFunctionFnMutTupleShared5OutputSectionBool i1 v
+      let o1 ← core.option.Option.map Records.common.closure_2.Insts.CoreOpsFunctionFnOnceTupleUsizeU16 o r.sec_shndx
+      ok (core.option.Option.unwrap_or o1 0#u16)) fun n => n ∈ r.sec_shndx.val := by
+  refine Gives.step fun i1 iter => Gives.step fun ⟨o,rest⟩ ran => Gives.step fun o1 mapped => Gives.ret ?_
+  obtain rfl : (⟨alloc.vec.Vec.deref r.layout.sections.outsecs,0⟩ : core.slice.iter.Iter _) = i1 := by simpa [core.slice.Slice.iter] using iter
+  cases o with
+  | some m =>
+    obtain ⟨n,read,mapped⟩ := PartialLoop.bound mapped
+    obtain rfl : some n = o1 := by simpa using mapped
+    exact List.mem_of_getElem? (read_at _ read)
+  | none =>
+    obtain ⟨s,mem,holds⟩ := some_
+    refine absurd holds (unseen _ _ v (Holds · v) (fun x => ?_) (fun x good => ?_) _ ran rfl s (by unfold alloc.vec.Vec.deref; rw [Slice.from_val]; exact mem))
+    · change Gives (Records.common.closure_1.Insts.CoreOpsFunctionFnMutTupleShared5OutputSectionBool.call_mut v x) _
+      unfold Records.common.closure_1.Insts.CoreOpsFunctionFnMutTupleShared5OutputSectionBool.call_mut
+      refine Gives.step fun _ _ => Gives.step fun _ _ => ?_
+      split
+      · refine Gives.step fun _ _ => ?_
+        split
+        · exact Gives.step fun _ _ => Gives.ret rfl
+        · exact Gives.ret rfl
+      · exact Gives.ret rfl
+    · obtain ⟨test,low,high,fits⟩ := good
+      change Gives (Records.common.closure_1.Insts.CoreOpsFunctionFnMutTupleShared5OutputSectionBool.call_mut v x) _
+      unfold Records.common.closure_1.Insts.CoreOpsFunctionFnMutTupleShared5OutputSectionBool.call_mut
+      refine Gives.step fun flag flag_ => Gives.step fun masked mask => ?_
+      have flag_ : flag = 1024#u64 := by
+        unfold bald_elf_types.SHF_TLS at flag_
+        have one : (1#u64 : Std.U64) <<< 10#i32 = ok 1024#u64 := (Straight.shl _ _ (by decide)).trans (congrArg ok (UScalar.eq_of_val_eq rfl))
+        have := one.symm.trans flag_
+        simp only [ok.injEq] at this
+        exact this.symm
+      subst flag_
+      obtain rfl : x.flags &&& 1024#u64 = masked := by simpa [lift] using mask
+      rw [ite_eq_left (by simpa using test)]
+      refine Gives.step fun a value_ => ?_
+      obtain rfl : v = a := by simpa [bald_input_types.SymbolValue.resolved_value] using value_
+      rw [ite_eq_left (by exact low)]
+      refine Gives.step fun z sum_ => Gives.ret ?_
+      obtain ⟨z',checked,wrapped,z_⟩ := Straight.plus64 x.addr x.size (by scalar_tac)
+      obtain rfl : z' = z := by simpa [checked,wrapped,lift] using sum_
+      exact decide_eq_true (by change v.val < z'.val; omega)
+
+/-- The row of a common symbol. An ordinary one is in the section for them and has its address. A thread-local one has its offset in the block, and the number
+of the thread-local section with its address. -/
 theorem common (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStringOffset) (g : Global) (plain : Plain r gidx)
     (at_ : r.resolution.globals.val[number gidx]? = some g) {size align} (def_ : g.def = .Common size align) :
     Gives (Records.entry r gidx off) fun s => ∀ sym, s = .Ok sym →
       ∃ kind index, Global.common_type g r.dynamic.lld = ok kind ∧
         (g.tls &&& bald_resolve_types.TLS_COMMON = 0#u8 → sym = ⟨off,bound false ||| kind,g.visibility,r.common_shndx,value r gidx,size⟩) ∧
         (g.tls &&& bald_resolve_types.TLS_COMMON ≠ 0#u8 →
-          sym = ⟨off,bound false ||| kind,g.visibility,index,core.num.U64.wrapping_sub (value r gidx) ((r.layout.synthetic.tls.map (·.vaddr)).getD 0#u64),size⟩) := by
+          sym = ⟨off,bound false ||| kind,g.visibility,index,core.num.U64.wrapping_sub (value r gidx) ((r.layout.synthetic.tls.map (·.vaddr)).getD 0#u64),size⟩ ∧
+            ((∃ s ∈ r.layout.sections.outsecs.val, Holds s (value r gidx)) → index ∈ r.sec_shndx.val)) := by
   refine Gives.imp (row off plain at_) fun s made sym eq => ?_
   obtain ⟨info,index,size',value',fields_,rfl⟩ := made sym eq
   unfold Records.fields at fields_
@@ -169,7 +263,8 @@ theorem common (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStringOffset
   · have yes' : (g.tls &&& bald_resolve_types.TLS_COMMON != 0#u8) = true := by simpa using yes
     simp only [yes',ite_true,bald_input_types.SymbolValue.resolved_value,bind_ok,bind_tc_ok,Result.ok.injEq,Prod.mk.injEq] at ran
     obtain ⟨rfl,rfl,rfl,rfl⟩ := ran
-    rfl
+    refine ⟨rfl,fun some_ => thread_section r _ some_ _ ?_⟩
+    simpa only [yes',ite_true] using found
 
 #print axioms common
 #print axioms aliased

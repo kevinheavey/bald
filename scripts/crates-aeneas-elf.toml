@@ -348,7 +348,7 @@ opaque = ["bald_resolve_types::_::aliased_layout_target", "bald_layout_ifunc_ali
 labels = true
 arbitrary = true
 cases = "DynamicRowsCases"
-modules = { Straight = [], PartialLoop = [], DynamicRows = ["imported", "placed", "defined"], CopiedRows = ["aliased", "copied", "undefined", "fixed", "common"], PlacedSection = ["section_at_in", "numbered"], LinkerRows = ["linked", "informed", "type_is", "kept"], IndirectRows = ["indirect", "resolver_at", "exports"], RowConditions = ["imported_asks", "undefined_asks", "copied_holds", "aliased_holds", "fixed_offers", "common_offers", "defined_offers", "linker_offers", "indirect_offers"], ScriptResolvers = ["script_is", "resolvers_is"], RowsWitness = ["variable_row", "function_row", "import_row", "linker_row", "no_resolver"], RowConditionsWitness = ["variable_offered", "linker_offered", "import_asked"] }
+modules = { Straight = [], PartialLoop = [], DynamicRows = ["imported", "placed", "defined"], CopiedRows = ["aliased", "copied", "undefined", "fixed", "common"], PlacedSection = ["section_at_in", "numbered"], LinkerRows = ["linked", "informed", "type_is", "binding_is", "kept"], IndirectRows = ["indirect", "resolver_at", "exports"], RowConditions = ["imported_asks", "undefined_asks", "copied_holds", "aliased_holds", "fixed_offers", "common_offers", "thread_common_offers", "defined_offers", "linker_offers", "indirect_offers"], ScriptResolvers = ["script_is", "resolvers_is"], DynamicRowsCases = [], RowsWitness = ["variable_row", "function_row", "import_row", "linker_row", "no_resolver"], RowConditionsWitness = ["variable_offered", "linker_offered", "import_asked"] }
 
 [output-dyn-entry.models]
 "anyhow.Error" = "Unit"

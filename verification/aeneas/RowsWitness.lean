@@ -1,5 +1,6 @@
 import ScriptResolvers
 import LinkerRows
+import DynamicRowsCases
 
 /-! A small library for the theorems about the rows of `.dynsym`, so that their assumptions can hold together. It has a variable of 8 bytes, an
 indirect function, a function of another library, and a symbol of the linker, all with one section at 4096. -/
@@ -7,63 +8,9 @@ open Aeneas Aeneas.Std Result
 open bald_output_dyn_entry
 open bald_resolve_types (Global)
 open PartialLoop (Gives)
+open DynamicRowsCases
 namespace RowsWitness
 set_option maxRecDepth 8192
-
-/-- A world in which addresses look up themselves and no symbol is an alias. -/
-inductive World : Type
-
-instance kinds : Foreign World := by constructor <;> first | exact Unit | exact fun _ => Unit
-
-instance : Calls World where
-  function0 _ := ok (.from [] (by simp))
-  function1 _ _ _ := ok none
-  function2 n := ok n
-  function3 _ value _ _ _ _ := ok value
-  function4 text _ := ok text
-  function5 _ _ := ok none
-  function6 _ _ _ := ok 1#u8
-
-/-- Nothing in every table. -/
-macro "blank" : tactic => `(tactic| repeat' first
-  | exact (none : Option _) | exact ([] : List _) | exact false | exact (0#u8) | exact (0#u16) | exact (0#u32) | exact (0#u64) | exact (0#usize) | exact ()
-  | exact (Slice.from [] (by simp)) | exact (alloc.vec.Vec.from [] (by simp)) | exact (⟨[]⟩ : std.collections.hash.map.HashMap _ _)
-  | exact (⟨[]⟩ : std.collections.hash.set.HashSet _) | constructor!)
-
-def base : Records (σ := World) := by blank
-def anyGlobal : Global (σ := World) := by blank
-def anyFile : bald_input_types.ObjectFile (σ := World) := by blank
-def anySection : bald_layout_merge_types.OutputSection (σ := World) := by blank
-
-/-- One item for a slice. -/
-macro "few" "[" xs:term,* "]" : term => `(Slice.from [$xs,*] (by simp; scalar_tac))
-macro "many" "[" xs:term,* "]" : term => `(alloc.vec.Vec.from [$xs,*] (by simp; scalar_tac))
-
-def variable_ : bald_elf_abi.Sym := ⟨0#u32,17#u8,0#u8,1#u16,0#u64,8#u64⟩
-def function : bald_elf_abi.Sym := ⟨0#u32,26#u8,0#u8,1#u16,16#u64,4#u64⟩
-
-def object : bald_input_types.ObjectFile (σ := World) := { anyFile with symbols := few [variable_,function] }
-def called : Global (σ := World) := { anyGlobal with «def» := .Section ⟨0#u32,1#u32⟩ }
-
-def record : Records (σ := World) := { base with
-  files := few [object]
-  resolution := { base.resolution with
-    globals := many [{ anyGlobal with «def» := .Section ⟨0#u32,0#u32⟩ },called,
-      { anyGlobal with «def» := .Dynamic 0#u32 2#u8 4#u64 false },{ anyGlobal with «def» := .LinkerDefined }]
-    values := many [4096#u64,4112#u64,0#u64,4096#u64] }
-  layout := { base.layout with
-    dynamic := { base.layout.dynamic with shared := true }
-    sections := { base.layout.sections with
-      placements := many [few [⟨0#u32,0#u64⟩,⟨4294967295#u32,0#u64⟩]]
-      outsecs := many [{ anySection with addr := 4096#u64, flags := 2#u64 }] } }
-  dynamic := { base.dynamic with dynstr := many [0#u8] }
-  sec_shndx := few [1#u16]
-  by_addr := few [(4096#u64,8192#u64,1#u16)] }
-
-def row (gidx : bald_input_types.GlobalId) : Option (List Nat) :=
-  match (Records.entry record gidx 0#u32).match with
-  | .ok (.Ok s) => some [s.st_name.val,s.st_info.val,s.st_other.val,s.st_shndx.val,s.st_value.val,s.st_size.val]
-  | _ => none
 
 -- Bald's code gives these four rows.
 #guard row 0#u32 = some [0,17,0,1,4096,8]

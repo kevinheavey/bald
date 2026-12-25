@@ -1116,7 +1116,8 @@ The suite replaced 379 Kani harnesses:
   symbol in `Wanted` has the values that layout and resolution gave it, and the strings and versions in the file are right. That a loader finds a copied variable follows from its row and
   its version number (`SystemLinkSymbolRows.visible_right`). For a symbol that an object defines,
   `binding` says which binding it has. An indirect function is exported with its resolver, or as an ordinary function at its PLT entry. For a symbol of the linker,
-  `LinkerRows.type_is` says which type it has. Thread-local common symbols and symbols with a size or type from a script are not covered yet.
+  `LinkerRows.type_is` and `binding_is` say which type and binding it has, also if a script gives it a type and size. A thread-local common symbol needs a thread-local section that holds its address.
+  Six mutants change what Bald writes, and for each the condition itself, evaluated on Bald's row, turns from true to false (`DynamicRowsCases`).
   [RowConditionsWitness](../verification/aeneas/RowConditionsWitness.lean) has files with the variable, the imported function and the linker's symbol of the next example.
 - [RowsWitness](../verification/aeneas/RowsWitness.lean): a small library that meets the assumptions of the theorems about rows, one after the other for a
   variable, an indirect function, an import and a symbol of the linker. Bald's translated code gives the four rows that one expects.

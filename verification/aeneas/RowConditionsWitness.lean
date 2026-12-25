@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result
 open bald_output_dyn_entry
 open PartialLoop (Gives)
 open RowConditions (Seat stored)
-open RowsWitness
+open RowsWitness DynamicRowsCases
 open SystemLink.Stages (LoadedTables Offer Asked)
 open SystemLink.SymbolRows (Row stored_exists Numbered)
 namespace RowConditionsWitness
@@ -75,8 +75,9 @@ theorem no_script : Records.script record 3#u32 = ok none := by
 
 theorem ordinary : Records.linker_binding record 3#u32 { anyGlobal with «def» := .LinkerDefined } = ok 1#u8 := by
   have empty : (alloc.vec.Vec.deref record.resolution.rejected_symbols).val = [] := Slice.from_val _ _
-  unfold Records.linker_binding bald_resolve_types.RejectedSymbols.get
-  simp [core.slice.Slice.first,empty,core.option.Option.and_then,bald_elf_types.STB_GLOBAL]
+  refine LinkerRows.binding_is record 3#u32 _ ?_
+  unfold bald_resolve_types.RejectedSymbols.get
+  simp [core.slice.Slice.first,empty,core.option.Option.and_then]
 
 /-- The symbol of the linker is exported without a type or size. -/
 theorem linker_offered : Gives (Records.entry record 3#u32 0#u32) fun x => ∀ sym, x = .Ok sym →
@@ -86,7 +87,7 @@ theorem linker_offered : Gives (Records.entry record 3#u32 0#u32) fun x => ∀ s
   obtain ⟨aliases,resolver,script,asked,script_,-,-,value_,-⟩ := LinkerRows.linked record 3#u32 0#u32 _ (plain _) rfl rfl x ran sym eq
   obtain rfl := just (no_script.symm.trans script_)
   let o : Offer := ⟨text,none,1,0,0,0,false,(LinkerRows.shown record 3#u32 none resolver).val,false,false⟩
-  refine ⟨t,o,rfl,rfl,RowConditions.linker_offers record 3#u32 0#u32 _ (plain _) rfl rfl rfl x ran sym eq o seat ?_ rfl ?_ rfl ?_⟩
+  refine ⟨t,o,rfl,rfl,RowConditions.linker_offers record 3#u32 0#u32 _ (plain _) rfl rfl x ran sym eq o seat ?_ rfl ?_ rfl ?_⟩
   · intro b b_
     obtain rfl := just (ordinary.symm.trans b_)
     exact ⟨rfl,by decide⟩
@@ -94,8 +95,8 @@ theorem linker_offered : Gives (Records.entry record 3#u32 0#u32) fun x => ∀ s
     obtain rfl := just (no_script.symm.trans script_')
     obtain ⟨-,rfl⟩ := Prod.mk.inj (just (asked.symm.trans asked'))
     refine ⟨fun k k_ => ?_,rfl,fun n place => ⟨fun zero => ?_,(fun h => by cases h),(fun h => by cases h)⟩⟩
-    · obtain ⟨_,-,is⟩ := LinkerRows.type_is record 3#u32 _ none resolver rfl (fun _ _ => rfl) k k_
-      obtain rfl : k = 0#u8 := by simpa using is
+    · obtain ⟨_,-,is⟩ := LinkerRows.type_is record 3#u32 _ none resolver (fun _ _ _ => rfl) k k_
+      obtain rfl : k = 0#u8 := by simpa [show LinkerRows.given record 3#u32 = none from rfl] using is
       exact ⟨rfl,by decide⟩
     · obtain ⟨i,found⟩ := PlacedSection.numbered record (by simp [record,Slice.from_val]) 3#u32 _ no_marker pointer none _ _ n place zero
       exact all_defined i found

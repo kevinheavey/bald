@@ -592,6 +592,12 @@ What it takes from other stages:
 | `needed`, `soname`, `paths`, `texts`, `now`, `origin`, `symbolic`, `flags1`, `lone`, `shared`, `pie` | Libraries, names and flags | 122 for `needed`, and 128 |
 | `settings`, `relative` | The tags for relocations, constructors, `.init`, `.fini` and the GOT, and how many relative relocations come first | 123, 125 and 126 |
 
+The proofs about Bald's rows (`RowConditions`) assume that `Wanted` has the values that Bald's layout and resolution gave each symbol. These stages owe that the values are the right ones:
+
+- which definition wins, and its binding, visibility, size and kind: 81, and 121 for symbols of libraries, their versions and whether a version is hidden,
+- addresses, thread-local offsets, sections, and where a copy lies: 85a and 125,
+- which variables get a copy, which functions a PLT entry as their address, and the resolver of an indirect function: 123.
+
 `limits` says what these have to keep to, such as names without a zero byte. The type of the file, `.interp`, and whether the loader can write where it has to
 belong to other stages.
 

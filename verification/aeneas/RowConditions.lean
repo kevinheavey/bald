@@ -259,6 +259,28 @@ theorem common_offers (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStrin
   change (bound false ||| kind).val = _
   rw [bound_val _ _ type_,kind_,binding]; rfl
 
+/-- A thread-local common symbol. Its address lies in a thread-local section of the output. -/
+theorem thread_common_offers (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStringOffset) (g : Global) (plain : Plain r gidx)
+    (at_ : r.resolution.globals.val[number gidx]? = some g) {size align} (def_ : g.def = .Common size align) (thread : g.tls &&& bald_resolve_types.TLS_COMMON ≠ 0#u8)
+    (sections : ∀ n ∈ r.sec_shndx.val, n ≠ 0#u16) (inside : ∃ s ∈ r.layout.sections.outsecs.val, CopiedRows.Holds s (value r gidx)) :
+    Gives (Records.entry r gidx off) fun s => ∀ sym, s = .Ok sym → ∀ o : Offer, Seat t rows names numbers i sym o.name → o.binding = 1 → o.kind = 6 →
+      o.visibility = g.visibility.val % 4 → o.size = size.val →
+      o.value = (core.num.U64.wrapping_sub (value r gidx) ((r.layout.synthetic.tls.map (·.vaddr)).getD 0#u64)).val → Numbered t numbers i o.tag → t.offers o i = true := by
+  refine Gives.imp (CopiedRows.common r gidx off g plain at_ def_) fun s made sym eq o seat binding kind seen size_ value numbered => ?_
+  obtain ⟨k,index,k_,-,made⟩ := made sym eq
+  obtain ⟨rfl,place⟩ := made thread
+  have six : k = 6#u8 := by
+    have tls : bald_elf_types.STT_TLS = 6#u8 := by simp only [global_simps]
+    unfold Global.common_type at k_
+    have yes : (g.tls &&& bald_resolve_types.TLS_COMMON != 0#u8) = true := by simpa using thread
+    simp only [lift,bind_ok,bind_tc_ok,yes,ite_true,tls,ok.injEq] at k_
+    exact k_.symm
+  subst six
+  refine offers_right seat.tables seat.row (small _) seat.each seat.later seat.name_ (by omega) ?_ seen.symm (.inl size_.symm) value.symm
+    (fun h => sections _ (place inside) (UScalar.eq_of_val_eq h)) (fun _ => .inl kind) (fun _ => .inl kind) numbered
+  change (bound false ||| 6#u8).val = _
+  rw [bound_val _ _ (by decide),kind,binding]; rfl
+
 /-- A symbol that an object of the link defines in a section of the output. It is no indirect function. -/
 theorem defined_offers (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStringOffset) (g : Global) (plain : Plain r gidx)
     (at_ : r.resolution.globals.val[number gidx]? = some g) {s : bald_input_types.InputSymbolId} (def_ : g.def = .Section s) {obj : bald_input_types.ObjectFile}
@@ -284,11 +306,11 @@ theorem defined_offers (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStri
   change sym.st_info.val = _
   rw [info_,binding_,kind_]
 
-/-- A symbol of the linker, or one that a script assigns. `LinkerRows.type_is` says which kind it has, and `LinkerRows.kept` that it has a section. -/
+/-- A symbol of the linker, or one that a script assigns. `LinkerRows.type_is` and `binding_is` say which kind and binding it has, and `LinkerRows.kept` that it has a section. -/
 theorem linker_offers (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStringOffset) (g : Global) (plain : Plain r gidx)
-    (at_ : r.resolution.globals.val[number gidx]? = some g) (def_ : g.def = .LinkerDefined) (unscripted : r.script_metadata = none) :
+    (at_ : r.resolution.globals.val[number gidx]? = some g) (def_ : g.def = .LinkerDefined) :
     Gives (Records.entry r gidx off) fun s => ∀ sym, s = .Ok sym → ∀ o : Offer, Seat t rows names numbers i sym o.name →
-      (∀ b, Records.linker_binding r gidx g = ok b → o.binding = b.val ∧ b.val < 16) → o.size = 0 →
+      (∀ b, Records.linker_binding r gidx g = ok b → o.binding = b.val ∧ b.val < 16) → o.size = (((LinkerRows.given r gidx).map (·.2)).getD 0#u64).val →
       (∀ aliases resolver script, Records.resolvers r gidx g = ok (aliases,resolver) → Records.script r gidx = ok script →
         (∀ k, Records.linker_type r gidx g script resolver = ok k → o.kind = k.val ∧ k.val < 16) ∧
         o.value = (LinkerRows.shown r gidx (script.map (·.1)) resolver).val ∧
@@ -305,7 +327,7 @@ theorem linker_offers (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStrin
   obtain ⟨binding_,high_⟩ := bindings b b_
   obtain ⟨some_,moves,fixed⟩ := places _ place
   refine offers_right seat.tables seat.row (small sym) seat.each seat.later seat.name_ (by omega) ?_ (by rw [seen,← other]; rfl)
-    (.inl (by rw [size_]; exact congrArg UScalar.val (none_ unscripted))) (by rw [value',← value_]; rfl)
+    (.inl (by rw [size_]; exact congrArg UScalar.val none_)) (by rw [value',← value_]; rfl)
     (fun h => some_ (UScalar.eq_of_val_eq h)) (fun m => (moves m).imp_right fun ne h => ne (UScalar.eq_of_val_eq h))
     (fun f => (fixed f).imp_right fun h => by change sym.st_shndx.val = 0xfff1; rw [h]; rfl) numbered
   change sym.st_info.val = _
@@ -381,6 +403,7 @@ theorem indirect_offers (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStr
 #print axioms fixed_offers
 #print axioms common_offers
 #print axioms defined_offers
+#print axioms thread_common_offers
 #print axioms linker_offers
 #print axioms indirect_offers
 end RowConditions
