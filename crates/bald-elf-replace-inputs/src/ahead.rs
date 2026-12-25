@@ -24,7 +24,12 @@ impl Asked {
 /// path, and not how. Of those, the ones that may be shared libraries are here too.
 static LIBRARIES: bald_par::Mutex<Vec<Asked>> = bald_par::Mutex::new(Vec::new());
 
-pub fn note(inputs: &[Input<'_>]) {
+/// The names that `--defsym` defines, told with them.
+static ASSIGNED: bald_par::Mutex<Vec<Vec<u8>>> = bald_par::Mutex::new(Vec::new());
+
+pub fn note(inputs: &[Input<'_>], assigned: &[Vec<u8>]) {
+    let assigned = assigned.to_vec();
+    ASSIGNED.with(move |names| *names = assigned);
     let named = inputs.iter().enumerate().filter_map(|(place, input)| {
         let name = match &input.kind {
             InputKind::Lib(name) => Ok(name.clone()),
@@ -83,7 +88,11 @@ impl Shelf<'_, '_, '_> {
         let counts = |path: &str| self.context.lld() || self.place(path).is_none_or(|at| at <= last);
         self.defined_by_libraries(par, counts, name_hash)
     }
-    /// The names, as `key` gives them, that any shared library of the link defines.
+    /// The names that `--defsym` defines, for which GNU ld may load no archive member. LLD does.
+    pub fn assigned(&self) -> Vec<Vec<u8>> {
+        if self.context.lld() { Vec::new() } else { ASSIGNED.with(|names| names.clone()) }
+    }
+    /// The names, as `key` gives them, that any shared library of the link defines, or `--defsym` if that counts.
     pub fn library_names<K: Eq + std::hash::Hash>(
         &self,
         par: &bald_par::Par,
@@ -98,6 +107,7 @@ impl Shelf<'_, '_, '_> {
         key: impl Fn(&[u8]) -> K,
     ) -> Result<FxHashSet<K>, String> {
         let mut settled = FxHashSet::default();
+        settled.extend(self.assigned().iter().map(|name| key(name)));
         for (path, data) in self.others.all(par)? {
             let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
             if data.get(16..18) != Some(&ET_DYN.to_le_bytes()[..]) || !counts(path) {

@@ -214,6 +214,7 @@ fn round(
     }
     let lengths = texts.keys().fold(0u64, |lengths, name| lengths | 1 << (name.len() % 64));
     let text = |name: &[u8]| (lengths >> (name.len() % 64) & 1 != 0).then(|| texts.get(name).copied()).flatten();
+    spoiled.extend(shelf.assigned().iter().filter_map(|name| text(name)));
     for path in archives(shelf) {
         let data = shelf.others.mapped(shelf.others.now(path)).1?;
         for (name, header) in bald_ar::gnu_symbols(data)? {

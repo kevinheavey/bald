@@ -332,6 +332,7 @@ Random edits of files in regular and thin archives, beside libraries and linker 
   the program on the library's.
 - An edit has a member load sooner that defines a name for which the link had loaded another member. One of the two definitions is strong, so the
   patch took the choice for settled. But a full link no longer loads the other member at all.
+- GNU ld loads no member for a name that `--defsym` defines. The patch kept one for it.
 
 Comparing `Patch` with the Rust, and [changed_copies.py](../verification/changed_copies.py), which makes random edits of files that share
 inline functions, found three more on 2026-12-25. Two of them are about three files with copies of `f`: `a`, `b` and the holder `z`, where the

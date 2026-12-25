@@ -39,16 +39,16 @@ pub fn loose_definitions(shelf: &Shelf<'_, '_, '_>, without: &FxHashSet<&str>) -
 /// (an archive, library or `--start-lib` group's): an object before it
 /// that asks for a name extracts the member that defines it under GNU ld's
 /// rules as well as LLD's. Told by the relink of its command line
-/// (`note_order`), 0 until then.
+/// (`note_order`), 0 until then. `assigned` are the names that `--defsym` defines.
 static FIRST_OTHER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-pub fn note_order(inputs: &[bald_args_common::Input<'_>]) {
+pub fn note_order(inputs: &[bald_args_common::Input<'_>], assigned: &[Vec<u8>]) {
     let object = |i: &bald_args_common::Input<'_>| {
         !i.lazy && matches!(&i.kind, bald_args_common::InputKind::File(p) if p.ends_with(".o"))
     };
     let first = inputs.iter().position(|i| !object(i)).unwrap_or(inputs.len());
     FIRST_OTHER.store(first, std::sync::atomic::Ordering::Relaxed);
-    bald_elf_replace_inputs::ahead::note(inputs);
+    bald_elf_replace_inputs::ahead::note(inputs, assigned);
     bald_elf_replace_places::note(inputs);
 }
 

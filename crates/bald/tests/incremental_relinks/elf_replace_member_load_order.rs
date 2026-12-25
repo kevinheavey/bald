@@ -1305,3 +1305,30 @@ fn a_strong_definition_that_comes_sooner_leaves_out_the_member_with_the_weak_one
         ],
     );
 }
+
+/// GNU ld loads no member for a name that `--defsym` defines ahead of what asks for it, so that does not keep one.
+#[test]
+fn a_name_that_defsym_defines_keeps_no_member() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    relinks_as_fresh(
+        "-fuse-ld=bfd",
+        (
+            &[
+                ("own.c", "int own(int a) { return 0; }\n"),
+                (
+                    "member.c",
+                    "int base(int a) { return a; }\nint x(int a) { return a; }\nint kept(void) { return 1; }\n",
+                ),
+                ("has.c", "__attribute__((weak)) int kept(void);\nint z(int a) { return kept ? a : -a; }\n"),
+            ],
+            &[("libreg.a", &["member.o"])],
+            "",
+        ),
+        &["own.o", "-Wl,--defsym=base=own", "main.o", "has.o", "libreg.a"],
+        &[
+            ("z(1) + base(1) + x(0)", Some("1\n")),
+            ("z(2) + base(1) + x(0)", Some("2\n")),
+            ("z(3) + base(1)", Some("-3\n")),
+        ],
+    );
+}
