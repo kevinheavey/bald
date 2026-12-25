@@ -25,8 +25,10 @@ It reaches 1,455 lines of code and 469 of comments, static programs included.
   for scripts of ASCII characters, in GNU mode.
 - [ShortOrdersProofs](../verification/ShortOrdersProofs.lean): all of `Orders` (`Loaded.orders`), apart from what `TidyFile` lists because the detailed description doesn't say it: only known tags, no
   DF_TEXTREL, the sizes of program headers, headers of unknown kinds, and at least one row of names. With a count of 0 rows, the detailed one says nothing about hash tables.
+- [ShortRequestsProofs](../verification/ShortRequestsProofs.lean): of `Requests`, the path of the loader, DT_NEEDED and the other strings of the dynamic section, the records of versions
+  (`records`, `packed`), PT_PHDR if there is one, and for each name that the loader looks for elsewhere, whether it insists on it and who can supply it (`Loaded.requested`).
 
-Still open are the names that the file asks for and exports, copies, and the step from there to `runs`.
+Still open are the step from these names to the symbols of the objects, the exported names as a whole, copies, and the step from there to `runs`.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 
@@ -35,9 +37,12 @@ The work on the proof shows where the detailed description is too weak. It accep
 - an empty DT_JMPREL with DT_PLTREL = DT_REL;
 - a name that the file asks for, if its row is local or has a visibility: glibc then takes the row itself and doesn't search;
 - a PT_TLS that is far larger than the thread-local sections;
-- an exported plain number whose row doesn't say SHN_ABS, in a file that moves: other files find it with the load address added.
+- an exported plain number whose row doesn't say SHN_ABS, in a file that moves: other files find it with the load address added;
+- a file without rows of names whose DT_GNU_HASH leads nowhere (only the statement, not the checker);
+- a version that no library has, if no entry uses it: glibc checks all of them when it starts the program;
+- a program that moves and has no PT_PHDR: glibc takes the load address from there.
 
-The detailed description refuses the first three now. The last two are still accepted, so the proofs have them as premises until
+The detailed description refuses the first three now. The others are still accepted, so the proofs have them as premises until
 [stream 120](lean-linker-roadmap.md) adds conditions for them.
 [short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
 
