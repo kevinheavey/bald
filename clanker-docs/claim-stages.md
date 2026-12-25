@@ -129,6 +129,37 @@ Still assumed:
 - `Brought`: an archive scan passes on the rows of the same file, and only flags change afterwards. That these rows have the right names is proved (`scan_supplies`).
 - The zlib and zstd decoders fail for no stream that the Lean linker expands to at most 4 GiB, and the functions of `Quiet*` return.
 
+### Which links Bald may refuse
+
+The claim says that Bald links what the Lean linker links. `Excused` in [LinkReferenceSystemEquivalence](../verification/LinkReferenceSystemEquivalence.lean) has the exceptions. It never
+allows another output: if Bald writes a file, that has to be right in these cases, too. Each case has the closest links that are *not* excused beside it, which Bald has to link.
+
+| Case | What is excused, and why | Close to it, but not excused |
+|---|---|---|
+| `damaged` | A chosen object has one of the 21 faults of [Malformed](../verification/LinkReferenceMalformed.lean). The Lean linker ignores faults in tables that it doesn't need. | The same object as an archive member that the link doesn't take. |
+| `narrow` | A loaded field of 8 or 16 bits refers to another section (`.word y-.`) or holds the distance to a fixed address. Linkers order sections differently, so one reaches the target and another not. | The same with 32 bits; a target in the field's own section; the value of an absolute symbol (`.word x` with `--defsym=x=5`) or of a weak one that nothing defines. |
+| `large` | The loaded sections have 1 GiB or more, counted with their alignment, and mergeable ones with that of each entry. 32-bit distances reach 2 GiB, and the rest is for what a linker adds. | A program with 1 MiB less. |
+| `mergeable` | With LLD's rules only: a mergeable section is writable, or its last string has no end. LLD refuses both, and so does Bald as LLD. | The same with GNU ld's rules; an empty section for strings. |
+| `outside` | A loaded field uses the symbol of a mergeable section for a place outside of it: `.quad .rodata.c+17` with 16 bytes. No entry is there. GNU ld says "access beyond end of merged section", goes on and uses the end. This includes `mov .rodata.c(%rip),%eax`, because its addend is -4. | The end itself (`+16`); any distance from another symbol (`g+100`), which means the entry at `g`; any distance in a section that isn't mergeable. |
+| `stray` | The same between sections that aren't loaded: `.long .debug_str+5` with one string of three letters. | The end; a distance from another symbol; a compressed `.debug_str`, whose size counts without compression. |
+| `many` | 2^31 or more sections, relocations and names together. Bald counts them, and what it makes for them, in 32 bits. | Anything that fits into 32 GiB of objects, since a relocation has 24 bytes, a name in the symbol table too, and a section 64. |
+| `copies` | The variables of all libraries together have 2^63 bytes or more, by what their symbol tables say. A copy of each would not fit into memory. | All libraries that aren't made for this. |
+| `twice` | With `--eh-frame-hdr`, two unwind records are for the same code, also in part. The search table can only lead to one. GNU ld refuses them, too. | Records that touch; one for no code at the start of another; two for the same code without `--eh-frame-hdr`. |
+
+`narrowUse_iff`, `openEnd_iff`, `outsideUse_iff` and `strayFile_iff` in [ExcusedLinks](../verification/ExcusedLinks.lean) prove that the cases can be decided as they stand.
+[excused_links.py](../verification/excused_links.py) runs 13 excused links and 20 close ones: the decision is as in the table, Bald links the close ones and refuses the others, except that it links those of `narrow`
+and `large`. `damaged` has a test of its own, and `many` and `copies` have none, because such inputs are too big to make or to read.
+
+What this showed on 2026-12-25:
+
+- The case `outside` was wrong. It started four bytes before the section, so `mov .rodata.c(%rip),%eax` was not excused, and the claim was false for it. On the other side it excused `g+100`, which Bald links.
+- `stray` was missing, so the claim was false for such debug information.
+- `mergeable` excused links in GNU mode that Bald has linked for a long time, and `narrow` excused the values of absolute symbols.
+- `large` is wider than Bald needs: it links programs with 2 GiB of `.bss`. A closer bound would have to say in which order a linker puts large data.
+- `twice` has no effect yet, because the Lean linker refuses these links as well. LLD links them, so LLD mode needs it.
+- **Open: a name that only debug information uses and that nothing defines.** `.section .debug_foo; .quad nothing` is an error for GNU ld and Bald, in a program and in a library with `-z defs`. The Lean linker links it
+  as LLD does, also in GNU mode. So the claim is false for it. The repair belongs into the Lean linker, not into `Excused`.
+
 ### Who owes which condition
 
 `owners` lists each condition of `Case.conditions` with one stage, and `every_condition` stops compiling if the lists differ. The owner is the last stage that the condition depends on,
@@ -626,7 +657,7 @@ It also held for Bald's files of 636 random links. Of more than 30,000 random ch
 
 These are open. A file that shows one is not a gap in the statement.
 
-- **Two unwind records for the same code.** With `--eh-frame-hdr`, GNU ld and Bald refuse them ("overlapping FDEs"), and LLD and the Lean linker link the file. `Excused.twice` allows it.
+- **Two unwind records for the same code.** With `--eh-frame-hdr`, GNU ld, Bald and the Lean linker refuse them ("overlapping FDEs"; the Lean linker calls it an internal error), and LLD links the file.
 - **Distances in data, in GNU ld 2.42.** A program with `.data; .long v-.` or `.quad v-.`, where a library has `v`, gets a dynamic R_X86_64_PC32 or PC64.
   glibc 2.39 doesn't start it ("causes overflow", "unexpected reloc type 0x18"). LLD, the Lean linker and Bald (since stream 86) make a copy of `v`, which works.
   Seeds from 1000000 on of `system_link_meaning_random.py` have such distances: in 1,500 links the files of Bald are right, and eight of GNU ld are not.
