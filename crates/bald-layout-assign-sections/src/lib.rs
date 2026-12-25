@@ -693,13 +693,17 @@ pub fn prepare<'link>(
     }
     let spare_program_headers = spare_program_headers + unused_phdrs;
     let headers_size = adjusted_phnum.map_or(headers_size, |count| ehdr_size(arch) + count * phdr_size(arch));
-    if implicit_execute_only && script.script_phdrs.is_none() {
-        bald_layout_segments::execute_only(&mut segments, headers_size);
-    }
     let phnum = adjusted_phnum.unwrap_or(phnum);
     validate_elf_program_header_count(phnum)?;
     let slack = opts.image.incremental.enabled() && opts.script.is_none();
-    let file_data_end = bald_layout_unloaded::add_room(slack, reserve, &mut outsecs, &order, file_data_end);
+    let file_data_end = bald_layout_section_overlap::make_room(
+        (implicit_execute_only && script.script_phdrs.is_none()).then_some(headers_size),
+        (slack, reserve),
+        &mut segments,
+        &mut outsecs,
+        &order,
+        file_data_end,
+    );
     if let Some(told) = opts.image.data_end {
         told(file_data_end);
     }
