@@ -1,17 +1,16 @@
 use anyhow::{Context, Result};
-use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use bald_elf_types::{VER_FLG_BASE, VER_NDX_GLOBAL, VER_NDX_LOCAL};
+use bald_elf_types::{VER_FLG_BASE, VER_NDX_GLOBAL};
 use bald_input_types::{DsoId, GlobalId};
 use bald_layout_dyn_select::EffectiveDynamic;
 use bald_layout_types::{CopyAlias, DynStringOffset, VerDef, VerNeed};
 use bald_resolve_types::Resolution;
 use bald_version_script::{ExportNodes, VersionScript};
 
-use crate::base::dynamic_metadata;
 use crate::needs::{self, validate_version_count};
-use crate::own::{Own, node_number};
+use crate::own::Own;
+use crate::symbols::Symbols;
 
 const VER_FLG_WEAK: u16 = 2;
 
@@ -19,20 +18,9 @@ pub struct Definitions {
     pub exports: Vec<GlobalId>,
     pub records: Vec<VerDef>,
     /// Each version-script node's version index.
-    node_versions: Vec<u16>,
+    pub(crate) node_versions: Vec<u16>,
     /// `.symver` bindings, which win over the script.
     pub explicit_versions: FxHashMap<GlobalId, u16>,
-}
-
-impl Definitions {
-    /// The version an export is defined under, given the export-to-node map
-    /// these definitions were built from.
-    fn version(&self, export_node: &ExportNodes, global: GlobalId) -> u16 {
-        match self.explicit_versions.get(&global) {
-            Some(&number) => number,
-            None => node_number(&self.node_versions, export_node.get(global.index())),
-        }
-    }
 }
 
 pub fn build_definitions(
@@ -226,35 +214,16 @@ pub fn build_requirements<'link>(
     if !inputs.lld {
         aliases.filter_providers(|dso| !(dsos[dso.index()].indirect || dsos[dso.index()].copied_dependency));
     }
-    // The version a dynamic symbol's providing DSO defines it under.
-    let provider_version = |global_index: GlobalId, metadata: Option<EffectiveDynamic>| {
-        let metadata = metadata?;
-        let dso = metadata.source.dso()?;
-        let provider = &dsos[dso.index()];
-        if !inputs.lld && (provider.indirect || provider.copied_dependency) {
-            return None;
-        }
-        provider
-            .definition(resolution.globals[global_index.index()].name())
-            .and_then(|symbol| symbol.version)
-            .map(|version| (dso, version))
+    // Found once and in parallel, since each one is a cold probe of a table.
+    let symbols = Symbols {
+        lld: inputs.lld,
+        dsos,
+        resolution,
+        effective,
+        definitions: inputs.definitions,
+        nodes: inputs.export_node,
     };
-    // Each symbol's provider (a cold DSO table probe) or export version,
-    // found once and in parallel.
-    let provided: Vec<Result<(DsoId, &'link [u8]), u16>> = {
-        par.iter(inputs.dynsyms)
-            .map(|&global_index| {
-                let metadata = dynamic_metadata(global_index, resolution, effective);
-                provider_version(global_index, metadata).ok_or_else(|| {
-                    if inputs.lld && metadata.is_some_and(|metadata| metadata.source.dso().is_none()) {
-                        VER_NDX_LOCAL
-                    } else {
-                        inputs.definitions.version(inputs.export_node, global_index)
-                    }
-                })
-            })
-            .collect()
-    };
+    let provided = symbols.versions(par, inputs.dynsyms);
     let named_definition_count =
         inputs.verdefs.iter().filter(|definition| definition.flags & VER_FLG_BASE == 0).count();
     // Verdef and verneed share one index space. Named definitions occupy the
