@@ -254,22 +254,9 @@ This uses the width of Rust `u64` and assumes that the offsets fit on
 the host. The proofs start from the decoded blob view. They do not
 establish the integrity of the entire cache.
 
-[The file builder](../verification/aeneas/LinkBuilderFile.lean)
-checks the control flow of `build_patch_file` through decoding,
-fingerprinting, the architecture, count, header, string, incremental
-layout and aggregate guards, iterator initialization and the return with no deferred work.
-[Each section](../verification/aeneas/LinkBuilderIteration.lean) takes
-the next window union and the indexed previous record. The proof checks
-the size cursor, both back edges, missing data exits, the mark in the
-patch bitmap and the arguments of the constructed operation. An
-unplaced change refreshes hashes without issuing an output.
-[Ten closures](../verification/aeneas/LinkBuilderCallbacks.lean)
-check both cache policies, the comparison and table arguments, and
-the filters, addresses and values of the hash notes. The two promoted
-comparison modes are checked against their Rust source expressions.
-These control checks use normal returns and standard iterator and
-collection behavior. The copy branch covers equal slots without
-deletions. Deferred work and resize have other branches.
+What `build_patch_file` plans is proved from its source, for every kind of section:
+see [what a plan holds](link-cache.md#what-a-plan-holds). The files that checked its
+compiled blocks were deleted on 2026-12-25.
 
 ### From changed files to publication
 
@@ -282,7 +269,8 @@ must either justify a skip from the old record and new fingerprint
 alone or supply a placed, unrelaxed ordinary section. In particular a
 matching output comparison still has to read the old mapping.
 
-[The audit](../verification/aeneas/LinkCandidateReplay.lean) checks that
+[The audit](../verification/aeneas/LinkCandidateReplay.lean), a model that nothing compares with
+the compiled builder, checks that
 these inputs reproduce the independent forecast's bodies. This includes
 the exact source bytes, windows, executable bits and hash comparisons.
 Success establishes the input encoding for the translated Rust functions

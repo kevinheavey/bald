@@ -1128,30 +1128,22 @@ patch_validation() (
     export LEAN_PATH="$PWD:$out/mutation:$out/windows:$out/fields:$out/comparisons:$out/reference:$libs"
     local crate thm
     patch_programs "$root" patch-validation.manifest bald-input-cache-patch
-    cp "$src"/LinkValidation*.lean "$src"/LinkBuilder{Section*,File*,Callback*,Iteration,Checks}.lean .
+    cp "$src"/LinkValidation*.lean .
     local modules=(Control_bald_input_cache_patch
-        LinkBuilderFileValues LinkBuilderFile LinkBuilderCallbackValues LinkBuilderCallbacks
-        LinkBuilderSectionValues LinkBuilderSectionCalls LinkBuilderIteration LinkBuilderChecks
         LinkValidationFiles LinkValidationAssembly LinkValidationPlan
         LinkValidationGapAssembly LinkValidationMixed LinkValidationPublication LinkValidationEnumeration)
     if grep -nE '(^|[[:space:]])(axiom|opaque|sorry|admit|native_decide)\b' "${modules[@]/%/.lean}"; then
         echo "Unexpected declaration in the patch validation proof" >&2
         exit 1
     fi
-    # The large graph has about a thousand blocks.
-    # Its kernel reductions need several GB each, so run those one at a time.
-    local heavy=(LinkBuilder{File,Callbacks,Iteration})
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
-        "${heavy[@]/#/--heavy=}" --flag=-DwarningAsError=true "${modules[@]}" | tee validation.log || renumber_hint --patch
+        --flag=-DwarningAsError=true "${modules[@]}" | tee validation.log || renumber_hint --patch
     for thm in Files.decoded selects assembled planned direct \
             Combined.coordinates Combined.selects Combined.assembled Combined.planned Combined.direct \
             Combined.enumerated; do
         grep -Fxq "'LinkPatch.Validation.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" validation.log
     done
-    for thm in File.decoded Callbacks.decoded Iteration.decoded; do
-        grep -Fxq "'LinkPatch.Builder.$thm' depends on axioms: [propext, Classical.choice, Quot.sound]" validation.log
-    done
-    echo "Checked Rust patch construction and trace-independent execution"
+    echo "Checked Rust patch outputs and trace-independent execution"
 )
 
 patch_candidates() (
@@ -1171,7 +1163,7 @@ patch_candidates() (
         --flag=-DwarningAsError=true "${modules[@]}" | tee candidates.log
     local thm
     for thm in viewed counted Row.skipped Row.admitted Row.chosen Row.selected Row.admittedAll \
-        checked fields windows callbacks decoded certified stores direct \
+        checked fields windows callbacks certified stores direct \
         Row.skipping Row.ready_eq Row.placement Row.faithful Row.selection Aligned.prepare_eq fromCache \
         Row.field Row.bounded Row.updated Row.quietNotes Row.notes Aligned.save_eq produced published \
         combined publishAll confirmed; do

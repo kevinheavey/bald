@@ -163,8 +163,8 @@ changed functions takes 1.0% fewer instructions than before, one of 500 grown fu
   the patched file is the one of a full link (`patch_exact` in [PlanWhole](../verification/aeneas/PlanWhole.lean)). It assumes that the output sections that
   give their code room are among those that the writer fills with instructions. [An example](../verification/aeneas/PlanWholeExample.lean) with every
   kind of section shows that all hypotheses can hold together. Hashes of section headers, names and windows are compared in `build_patch_file`, so `Fits`
-  will assume that they tell inputs apart. Its parts for a section with deletions are proved (`gap_copies_sound` in
-  [DeletedGaps](../verification/aeneas/DeletedGaps.lean)).
+  will assume that they tell inputs apart. What a plan holds is proved [below](#what-a-plan-holds), but not yet joined
+  with what a full link writes. For a section with deletions, `gap_copies_sound` ([DeletedGaps](../verification/aeneas/DeletedGaps.lean)) says which parts are copied.
 - Plans that repair code: `originals`, `repairs` and landing pads. `patch_exact` leaves them out (`Nothing`).
 - `Fills`: [CodeFill](../verification/aeneas/CodeFill.lean) proves the contents of the filling, but in the terms of its own catalog entry. The two are not joined.
 - The loop in `commit` runs the operations in order, or `parallel_windows` copies the windows at once. The build ID is
@@ -183,6 +183,45 @@ with a full link byte by byte. `ld` starts Bald in LLD mode, like `ld.lld`; only
   lays the object out again accepted both. It now leaves them to a full link.
 - In GNU mode a full link refuses unwind records whose ranges overlap. Neither patch noticed an edit that makes a range too long.
   Both now compare each longer or new range with the next row of the search table, and leave an overlap to a full link.
+
+### What a plan holds
+
+`build_patch_file` compares a changed input with the record of the last link and plans the patch. `build_sound` in
+[PlanBuild](../verification/aeneas/PlanBuild.lean) says what the plan holds if there is one. It is about the whole function, for any functions of other
+crates, with and without overflow checks, and assumes nothing else.
+
+- **Before any section:** the record is not empty, and the architecture, the number of sections, the hashes of headers and names, and the hash
+  over the sections that no patch may change are those of the record. Under `--incremental`, no code runs off the end of its section.
+- **Each section** ([PlanStep](../verification/aeneas/PlanStep.lean), [PlanLoop](../verification/aeneas/PlanLoop.lean)) is left alone only for a reason in `Alone`, left for later as a table, or
+  gets one part. A part of the same size ([PlanParts](../verification/aeneas/PlanParts.lean)) has the recorded place, the new bytes and the windows of the relocations, or the gaps that
+  `compare_output` or `gap_copies` gave. A resized one stays in its slot and moves its relocations as `prepare_with_body` says.
+- **Relocation tables** ([PlanTables](../verification/aeneas/PlanTables.lean)) that changed belong to a section that was resized, or to one that keeps its size, windows and place.
+- **Symbols** ([PlanSizes](../verification/aeneas/PlanSizes.lean)): each changed size is written to the entries that the symbol has, if they hold the old size and the section got new
+  bytes. The entry of an indirect function that names its stub keeps its zero.
+- **Unwind records** ([PlanFrames](../verification/aeneas/PlanFrames.lean)) kept their places in the input and their relocations. Each one in the output gets its new bytes, except for the
+  pointer to its CIE and what relocations write.
+- **For the cache:** the new hashes and sizes, each at its offset.
+
+The function was split by kind of section, so that Aeneas translates it. A patch of 2,000 changed functions takes 0.6 to 1.0% fewer instructions than
+before, one of 500 grown functions 0.5%, and others the same (callgrind, one thread).
+
+**Lost on 2026-12-25**, when these proofs replaced eight files that described the compiled blocks of the same function
+(`LinkBuilder{File,FileValues,Iteration,SectionCalls,SectionValues,Callbacks,CallbackValues,Checks}`):
+
+- *The compiled code.* The old files checked it for the plain copy of a section. The new proofs trust that Charon and Aeneas translate the source faithfully.
+- *`LinkCandidateReplay`* had three of the old checks as a precondition. Its model of the builder is not tied to Bald any more.
+
+The 37 guards of the old files were edits of compiled blocks that a check had to notice. Each point is now covered by a fault in the source that breaks a proof,
+or cannot be written in Rust:
+
+| Old guards | Now |
+| --- | --- |
+| Closures: comparison without a place, order of the tables, symbol table taken for the unwind section | `ComparedPlace`, `TableFrames`, `SymbolTable` |
+| Closures: value, condition and address of the hashes; policy of the aggregate hash | `SectionRenewed`, `WindowRenewed`, `WindowChange`, `WindowOffset`, `AggregateOnly` |
+| File: empty record, section count, names, aggregate hash, code that runs on (three guards), unwind records unasked | `EmptyRecord`, `SectionCount`, `NameHash`, `AggregateHash`, `OwnCode`, `OwnBytes`, `FramesAsked` |
+| Section: size cursor, index of the flags, recorded window hash, skipped section noted, window hash at the section's offset | `SizeCursor`, `FlagIndex`, `RecordedWindows`, `SkipNoted`, `WindowField` |
+| Section: another size copied, flag of the patched section (two guards), place, hash note, end of the loop | `KeptSlot`, `PatchNoted`, `KeptPlace`, `HashLost`, `EarlyEnd` |
+| A missing value that is used all the same (window, fingerprint, windows of the file, place, deletions), and values of another type (comparison's section and maps, window proofs, drifted sections, sizes and flags from hashes, deletions from windows) | Not possible: the types forbid them |
 
 ## What a patch does when names change
 

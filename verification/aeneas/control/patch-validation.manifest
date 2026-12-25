@@ -1,13 +1,2 @@
-input-cache-patch +build bald_input_cache_patch::build_patch_file
 input-cache-patch +outputs {bald_input_cache_patch::PatchFile*}::outputs
 input-cache-patch +output outputs::{impl * for *::outputs::{closure}*}::call_mut
-input-cache-patch +compare build_patch_file::{impl * for *::build_patch_file::{closure#2}*}::call_once
-input-cache-patch +table build_patch_file::{impl * for *::build_patch_file::{closure#3}*}::call_once
-input-cache-patch +policy build_patch_file::{impl * for *::build_patch_file::{closure}*}::call @== SectionCheck::Output
-input-cache-patch +aggregate build_patch_file::{impl * for *::build_patch_file::{closure#1}*}::call @== SectionCheck::Aggregate
-input-cache-patch +sectionChanged build_patch_file::{impl * for *::build_patch_file::{closure#4}*}::call_once
-input-cache-patch +sectionOff build_patch_file::{impl * for *::build_patch_file::{closure#5}*}::call_once
-input-cache-patch +windowChanged build_patch_file::{impl * for *::build_patch_file::{closure#6}*}::call_once
-input-cache-patch +windowOff build_patch_file::{impl * for *::build_patch_file::{closure#7}*}::call_once
-input-cache-patch +sectionNote build_patch_file::{impl * for *::build_patch_file::{closure#11}*}::call_once
-input-cache-patch +windowNote build_patch_file::{impl * for *::build_patch_file::{closure#12}*}::call_once
