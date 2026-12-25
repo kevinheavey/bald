@@ -299,6 +299,10 @@ pub trait OutputStream: Sync {
     /// Take `piece`: next, if it is `made` for this and would otherwise wait
     /// in memory, or once nothing such is left.
     fn write(&self, piece: OutputPiece, made: bool);
+    /// The output will be at least `size` bytes.
+    fn reserve(&self, size: u64) {
+        let _ = size;
+    }
 }
 
 /// Given how long the output is at most, runs its callback once with the

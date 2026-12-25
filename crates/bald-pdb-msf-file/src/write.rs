@@ -190,6 +190,14 @@ fn write(
         // Last: the free-page maps lie among the streams' pages, which the
         // parallel copies have faulted in by now. Before them, one thread took
         // 70 ms to fault the maps of Debug Clang's 1.1 GB PDB in 2 MiB folios.
+        // What was written before this to the file left them out: 6 ms more.
+        if parallel && !batches.is_empty() {
+            par.chunks_mut(out, block_size * block_size).with_max_len(1).for_each(|interval| {
+                if let Some(maps) = interval.get_mut(block_size..3 * block_size) {
+                    maps.fill(0);
+                }
+            });
+        }
         write_front(out, width.get(), next_block, encoded_directory_size, &directory_blocks);
         Ok(())
     })

@@ -237,7 +237,7 @@ fn select_relocation_imports(
     let leading: Vec<AtomicBool> =
         par.into_iter(0..externals.count()).with_min_len(1 << 14).map(|_| AtomicBool::new(ec)).collect();
     let shared = &*selection;
-    if gc && !ec {
+    if !ec {
         par.iter(&externals.undefined(par)).for_each(|&(id, object, symbol)| {
             let name = objects[object].symbol_name(&objects[object].symbols[symbol]);
             leading[id as usize].store(import_of(name, shared).is_some(), Relaxed);
@@ -256,6 +256,30 @@ fn select_relocation_imports(
             };
             let mut names = Vec::new();
             let mut seen = FxHashSet::default();
+            let index = object.symbol_index();
+            let leads = |at: u32| {
+                let id = externals.table_ids(object).map(|ids| ids[at as usize]).filter(|&id| id != u32::MAX);
+                let id = id.or_else(|| externals.id(object.symbol_name_of(at)));
+                id.is_none_or(|id| leading[id as usize].load(Relaxed))
+            };
+            let every_undefined_is_listed = !index.common && !index.undefined_locals;
+            if !gc && every_undefined_is_listed {
+                let mut undefined: Vec<u32> = index.undefined.iter().copied().filter(|&at| leads(at)).collect();
+                undefined.extend(&index.weaks);
+                undefined.sort_unstable();
+                for at in undefined {
+                    let symbol = &object.symbols[at as usize];
+                    let name = object.symbol_name(symbol);
+                    if symbol.section_number == IMAGE_SYM_UNDEFINED
+                        && !known(at as usize, name)
+                        && seen.insert(name)
+                        && !defined.contains_key(name)
+                    {
+                        names.push(name);
+                    }
+                }
+                return Ok(names);
+            }
             if !gc {
                 for (index, symbol) in object.symbols.iter().enumerate() {
                     let name = object.symbol_name(symbol);
@@ -272,19 +296,14 @@ fn select_relocation_imports(
             // Relocations repeat a symbol (debug fields name a few section
             // symbols thousands of times): look at each symbol once, and only
             // at those that can need an import, which few objects have.
-            let index = object.symbol_index();
             let mut left = usize::MAX;
             let mut visited = vec![false; object.symbols.len()];
-            if !index.common && !index.undefined_locals {
+            if every_undefined_is_listed {
                 visited.fill(true);
                 left = 0;
                 let referred = externals.referred.as_ref();
                 let named = |&&at: &&u32| referred.is_none_or(|referred| referred.has(object_index, at as usize));
-                let undefined = index.undefined.iter().filter(named).filter(|&&at| {
-                    let id = externals.table_ids(object).map(|ids| ids[at as usize]).filter(|&id| id != u32::MAX);
-                    let id = id.or_else(|| externals.id(object.symbol_name_of(at)));
-                    id.is_none_or(|id| leading[id as usize].load(Relaxed))
-                });
+                let undefined = index.undefined.iter().filter(named).filter(|&&at| leads(at));
                 for &at in undefined.chain(index.weaks.iter().filter(named)) {
                     let at = at as usize;
                     let symbol = &object.symbols[at];
