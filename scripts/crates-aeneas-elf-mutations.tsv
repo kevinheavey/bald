@@ -193,6 +193,8 @@ OrderZeros	layout-assign-section-order	src/lib.rs	section.name.as_ref() == b".da
 RouteHeaders	layout-assign-addresses	src/ordinary.rs	&& !inputs.headerless	&& inputs.headerless	[some [65536, 24], none]	[none, some [65536, 24]]	OrdinaryRoute	options_route
 RouteEnd	layout-assign-addresses	src/ordinary.rs	vaddr: placed.memory	vaddr: placed.file	some [20480, 12288]	some [12288, 12288]	OrdinaryRoute	addresses_route
 RouteTaken	layout-assign-addresses	src/ordinary.rs	if planned {	if !planned {	[true, false]	[false, true]	OrdinaryRoute	link_route
+NumberSegments	layout-segment-numbers	src/lib.rs	{ (first, end - 1) }	{ (first, end) }	[(0, 0), (1, 0), (1, 1)]	[(0, 1), (1, 0), (1, 2)]	SegmentNumbers	segments_kept
+NumberNotes	layout-segment-numbers	src/lib.rs	ends.push((order[first], order[last], align));	ends.push((order[last], order[first], align));	[(0, 0, 4), (0, 1, 8)]	[(0, 0, 4), (1, 0, 8)]	SegmentNumbers	notes_kept
 ValueStart	layout-assign-symbols	src/lib.rs	if start <= value {	if start < value {	some (7, 0)	some (40, 5)	SymbolValues	last_exact
 ValueInside	layout-assign-symbols	src/lib.rs	value - start));	value));	some (7, 1)	some (7, 6)	SymbolValues	last_exact
 PlacedOutput	output-apply-types	layout-placement:src/lib.rs	if self.0 > Self::MERGE.0	if self.0 >= Self::MERGE.0	[some none, some none, some (some 4294967292), some (some 0)]	[some none, some (some 4294967293), some (some 4294967292), some (some 0)]	BaldStageTables	output_exact

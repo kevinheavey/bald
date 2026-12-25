@@ -359,8 +359,7 @@ pub fn prepare<'link>(
         };
     let anchored = (opts.script, script_anchors.as_slice());
     let note_groups = bald_layout_note_groups::note_groups(&outsecs, &order, anchored, opts.section_start);
-    let note_runs: Vec<_> =
-        (note_groups.iter()).map(|&(first, last, align)| (order[first], order[last], align)).collect();
+    let note_ends = bald_layout_segment_numbers::note_ends(&note_groups, &order);
     let relro_phdr = !opts.image.headerless
         && relro_enabled
         && (replacing_script.is_some()
@@ -836,13 +835,10 @@ pub fn prepare<'link>(
         },
     );
     bald_layout_segment_numbers::renumber_segments(&mut segments, &numbered, &order);
-    let position = |id| order.iter().position(|&o| o == id);
     if arch.is_arm() {
         script.arm_exidx_spans = bald_arm_exidx::spans(files, &placements, &script_plans);
     }
-    let note_groups: Vec<_> = (note_runs.into_iter())
-        .filter_map(|(first, last, align)| Some((position(first)?, position(last)?, align)))
-        .collect();
+    let note_groups = bald_layout_segment_numbers::renumber_notes(&note_ends, &order);
     Ok(Prepared {
         layout: PreparedLayout {
             sections: SectionLayout {
