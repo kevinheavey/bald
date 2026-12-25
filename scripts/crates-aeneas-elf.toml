@@ -2322,10 +2322,10 @@ cases = "StubReachCases"
 modules = { Straight = [], StubReach = ["disp32_exact"] }
 
 [iplt-table]
-roots = ["crate::_::try_add", "crate::_::byte_offset"]
-include = ["bald_got_key::GotTarget", "bald_got_key::_::eq", "bald_input_types::GlobalId", "bald_input_types::SymbolId", "bald_input_types::FileId", "bald_input_types::_::eq"]
+roots = ["crate::_::try_add", "crate::_::byte_offset", "crate::_::slot", "crate::_::record"]
+include = ["bald_got_key::GotTarget", "bald_got_key::_::eq", "bald_input_types::GlobalId", "bald_input_types::SymbolId", "bald_input_types::FileId", "bald_input_types::_::eq", "bald_elf_abi::Rela"]
 cases = "IpltSlotsCases"
-modules = { Straight = [], IpltSlots = ["try_add_exact", "byte_offset_exact"] }
+modules = { Straight = [], IpltSlots = ["try_add_exact", "byte_offset_exact"], FileRows = [], IpltRecords = ["slot_exact", "record_exact", "runs"] }
 
 [iplt-table.models]
 

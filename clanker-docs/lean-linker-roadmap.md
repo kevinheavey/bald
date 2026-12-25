@@ -2546,7 +2546,8 @@ input section reaches its target, for every kind of x86-64 output.
 The same for one stub of an indirect function, if its word has the right relocation.
 
 **Next**
-1. The table of `R_X86_64_IRELATIVE` relocations, so that `PltCalls.stub` holds for each stub that Bald writes. `write_iplt` is not translated.
+1. That the file has the `R_X86_64_IRELATIVE` relocations. [IpltRecords](../verification/aeneas/IpltRecords.lean) proves that each is for the word of its stub and names the resolver. The loops that
+   write them (`write_iplt` in two crates) are not translated, and the list of resolvers belongs to 123.
 2. The words of the GOT and their relocations (`bald-output-dyn-relocs`), and packed relocations (`bald-elf-relr`). `GotWords` already says what each way of filling
    a word needs. It is proved what Bald decides for thread-local variables (`GotEntries`) and which addresses in the file get a relocation (`GotRecords`), but not that the
    writers put it into the file. `TlsRecords` has the relocations of thread-local entries.

@@ -6,6 +6,7 @@ output-dyn-relocs +ifunc bald_output_dyn_relocs::write_ifunc_records
 output-dyn-relocs +imports bald_output_dyn_relocs::write_imports_and_ifuncs
 output-dyn-relocs +copyRel write_imports_and_ifuncs::{impl * for *::{closure#2}<*>}::call
 output-dyn-relocs +iplt bald_output_dyn_relocs::write_iplt
+output-dyn-relocs +igot bald_output_dyn_relocs::igot
 output-plt +jump PltSymbols<*>}::jump_slot
 elf-arch-dynamic +x86 bald_elf_arch_dynamic::X86_64
 elf-arch-dynamic +copyCode bald_elf_arch_dynamic::r_copy

@@ -1,6 +1,7 @@
 //! The IFUNC canonical-address table (`.iplt`/`.igot`): one slot per
 //! IFUNC target that needs a canonical address.
 
+use bald_elf_abi::Rela;
 use bald_got_key::GotTarget;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::collections::hash_map::Entry;
@@ -14,6 +15,27 @@ impl IpltSlotId {
     #[inline]
     pub const fn byte_offset(self, entry_size: u64) -> u64 {
         self.get() as u64 * entry_size
+    }
+}
+
+/// `.igot`: one word for each stub, which jumps through it.
+#[derive(Clone, Copy)]
+pub struct Igot {
+    pub address: u64,
+    /// The size of a word, or of an ELFv1 descriptor, into which the loader copies the resolver's choice.
+    pub word: u64,
+}
+
+impl Igot {
+    #[inline]
+    pub fn slot(self, index: usize) -> u64 {
+        self.address + index as u64 * self.word
+    }
+
+    /// The relocation of type `kind` with which the loader fills a word with the resolver's choice.
+    #[inline]
+    pub fn record(self, index: usize, kind: u32, resolver: u64) -> Rela {
+        Rela { r_offset: self.slot(index), r_info: u64::from(kind), r_addend: resolver as i64 }
     }
 }
 
