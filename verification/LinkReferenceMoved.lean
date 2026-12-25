@@ -122,6 +122,7 @@ theorem object_moved {o : LinkFinish.Options} {name : String} {hide : Bool} {b :
     unfold LinkFinish.Options.edited at ran
     obtain ⟨c,_,ran⟩ := bind_read ran
     obtain ⟨_,ok,ran⟩ := bind_read ran
+    obtain ⟨_,_,ran⟩ := bind_read ran
     cases ran
     have ok := checked ok
     refine ⟨c,rfl,fun f g old read => ?_,fun g read => ?_⟩
@@ -210,6 +211,7 @@ theorem expand_moved {wrap old b x} {f h : FileInfo} (read : readInfoAs 8 1 b = 
   obtain ⟨_,_,ran⟩ := bind_read ran
   obtain ⟨_,ok,ran⟩ := bind_read ran
   obtain ⟨_,_,ran⟩ := bind_read ran
+  obtain ⟨_,_,ran⟩ := bind_read ran
   cases ran
   exact ⟨last,fun ⟨_,_,one⟩ => ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩⟩
 
@@ -241,6 +243,7 @@ theorem rewrite_moved {wrap old b spelt c} {f h g : FileInfo} (read : readInfoAs
   obtain ⟨_,_,ran⟩ := bind_read ran
   obtain ⟨_,_,ran⟩ := bind_read ran
   obtain ⟨_,ok,ran⟩ := bind_read ran
+  obtain ⟨_,_,ran⟩ := bind_read ran
   cases ran
   exact ⟨_,_,one.trans (moved_sound (checked ok) read last)⟩
 
@@ -391,6 +394,30 @@ def misled (b : ByteArray) (sect : Nat) : LinkObjects.ResultOf Bool := do
 
 -- Section 2 is .text and 7 is .debug_info.
 #guard ([2,7].map fun n => (misled sample n).toOption) = [some false,some true]
+
+/-- The other check sees a changed place, type or addend of a relocation in a loaded section. -/
+def altered (b : ByteArray) (sect byte : Nat) : LinkObjects.ResultOf Bool := do
+  let (_,new) ← prepare b
+  let g ← readInfoAs 8 1 new
+  let some r := g.sections.toList.find? fun r => r.relocations && r.info == sect | throw "no such table"
+  return keptRows b (new.set! (r.start+byte) (new.get! (r.start+byte) + 1))
+
+#guard (do let (_,new) ← prepare sample; return keptRows sample new : LinkObjects.ResultOf Bool).toOption = some true
+#guard [0,8,12,16].all fun byte => (altered sample 2 byte).toOption = some false
+
+/-- An object with one instruction in .init and no symbol table, like the crtn.o of glibc. -/
+def bare : ByteArray := unhex "
+7f454c4602010100000000000000000001003e00010000000000000000000000000000000000000058000000000000000000000040000000000040000300020090
+002e7368737472746162002e696e697400000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000
+000000000000000000000000000000000000000000000b000000010000000600000000000000000000000000000040000000000000000100000000000000000000
+0000000000010000000000000000000000000000000100000003000000000000000000000000000000000000004100000000000000110000000000000000000000
+0000000001000000000000000000000000000000"
+
+-- It gets a marker with -Map and with --emit-relocs.
+#guard [({map := some "map"} : LinkFinish.Options),{emitRelocs := true}].all fun o =>
+  match (o.object "crtn.o" false bare).run {} with
+  | .ok (some new,_) => moved bare new && keptRows bare new
+  | _ => false
 
 /-- With `--wrap=other`, whether the check holds and the new name of the reference to `other`. -/
 def wrappedOutcome (b : ByteArray) : LinkObjects.ResultOf (Bool × List Nat) := do
