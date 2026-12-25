@@ -49,8 +49,8 @@ where flattenAll : List Input → List Input
 def _root_.SystemLink.Candidate.summary : Candidate → CoreLink.Summary Claim
   | .object _ _ s | .shared _ _ s => s
 
-/-- Names that the file refers to. -/
-def mentions (x : Candidate) : List String := x.summary.demands.toList.map (·.name)
+/-- Names that the file needs. A weak reference takes no member, not even for a name that an earlier file needs, which has its turn later. -/
+def mentions (x : Candidate) : List String := (x.summary.demands.toList.filter (·.pulls)).map (·.name)
 
 /-- The member to load for a name: the first that offers it, if the name is
 missing and the member is not in the link yet. -/
@@ -79,12 +79,18 @@ def add (fuel : Nat) (s : State) (x : Candidate) : Result State := do
   let (offers,s) := s.release
   return {s with members := s.members.push x, offers := x.listed.foldl (init := offers) fun m name => m.insertIfNew name n}
 
+/-- What the command asks for before the first file. -/
+def _root_.SystemLink.Request.firstNeeds (q : Request) : List CoreLink.Demand := (q.wanted.filter q.early.contains).map fun name => ⟨name,0,true,true⟩
+
 def pass (q : Request) (inputs : List Input) : Result Choosing := do
   let roots := q.wanted
   let files := inputs.flatMap fun x => (x.pools q.supplied).flatten
   let fuel := 1 + roots.length + (files.map fun x => x.summary.demands.size).sum
-  let s ← files.foldlM (add fuel) {chosen := ← q.begin_}
-  -- Unlike GNU ld, look for the entry point after reading everything.
+  let chosen ← q.begin_
+  -- The names of `-u` count before the first file.
+  let table ← chosen.table.need q.firstNeeds
+  let s ← files.foldlM (add fuel) {chosen := {chosen with table}}
+  -- Unlike GNU ld, look for the entry point and the names behind `--defsym` after reading everything.
   let table ← s.chosen.table.need (roots.map fun name => ⟨name,0,true,true⟩)
   return (← pull fuel {s with chosen := {s.chosen with table}} roots).chosen
 

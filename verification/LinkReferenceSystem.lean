@@ -237,7 +237,7 @@ private def odd (lld : Bool) (files : List ByteArray) : Bool :=
     !lld && infos.any fun f => f.symbols.any fun s => s.binding != 0 && s.sect != 0 && assigned.contains s.name
 
 /-- Whether a static executable has the startup files or library of a
-real system among its inputs, or a script written for one. SystemLink handles
+real system among its inputs, or a script written for one, or archives with LLD's rules, which only SystemLink knows. SystemLink handles
 their indirect functions, unwind records and weak thread-local names, and the
 whole script language, and links with a GOT. Other static links keep the stages that know ROM
 overlays and every architecture, unless an option asks for what only SystemLink can do. -/
@@ -252,6 +252,8 @@ def suits [Disk m] (j : Job) : m Bool := do
   let mut all := []
   for (path,_) in ScriptSource.filesOf src.files do
     let files ← objects path
+    if CoreLink.Archive.recognizes (← Disk.read path) && j.options.flavor == some .lld &&
+      files.all fun b => (SystemLink.Machine.ofFile b).isSome then return true
     let (native,others) := files.partition fun b => SystemLink.Machine.ofFile b == some .x86
     if native.any fun b => foreign || Pic.usesGot b || StaticLower.needed [b] true then return true
     if others.any fun b => foreign || general b then return true
