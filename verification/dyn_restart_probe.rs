@@ -36,7 +36,6 @@ fn main() {
         for bits in 0u32..4096 {
             let bit = |k: u32| bits & (1 << k) != 0;
             let mut chosen = initial_choice(bit(0), bit(1));
-            chosen.restart_on_conflict |= chosen.lld_watch();
             if bit(2) {
                 chosen.contest();
             }
@@ -65,13 +64,10 @@ fn main() {
             }
             let ld_lld = bit(0);
             let selected = Selection { order: [usize::from(bit(7) && bit(10)), 0] };
-            // The engine's two replay conditions, spelled as in
-            // bald-resolve-extract's select_live_inputs. Aeneas checks that
-            // the compiled engine branches on exactly these
-            // (RestartGates.lldReplay_eq and gnuReplay_eq).
-            let retry = if ld_lld && chosen.lld_conflict() {
+            // The engine's two replay conditions. RestartCalls checks that it starts again exactly on these.
+            let retry = if chosen.replays_lld(ld_lld) {
                 2
-            } else if !ld_lld && !chosen.in_order() && (chosen.contested() || !selected.order.is_sorted()) {
+            } else if chosen.replays_gnu(ld_lld, || selected.order.is_sorted()) {
                 3
             } else {
                 0

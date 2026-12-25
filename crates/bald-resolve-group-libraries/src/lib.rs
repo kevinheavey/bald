@@ -135,6 +135,11 @@ impl Libraries {
         scan.as_mut()?.prepare_group_query(&before);
         Some(at_group_read(par, keys, &views, (library, &mut Default::default()), &before, scan))
     }
+    /// `library` is read from this pass of its group on.
+    #[inline(always)]
+    fn show(&mut self, library: usize, pass: u32) {
+        self.passes[library] = Some(pass);
+    }
     pub fn update<'link, T: ExtractionInput<'link>>(
         &mut self,
         par: &bald_par::Par,
@@ -229,7 +234,7 @@ impl Libraries {
                 let kept = at_group_read(par, keys, &views, (input, &mut settled), &before, scan);
                 (views[input].visible, views[input].pass) = (false, 0);
                 if kept {
-                    self.passes[input] = Some(pass);
+                    self.show(input, pass);
                     changed = true;
                     window = None;
                 }

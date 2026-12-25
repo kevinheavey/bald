@@ -3838,8 +3838,7 @@ as `gc_calls`, `dispatch_calls` and `transaction_calls`. To write a new view, le
   order, visits, sweeps and definition encoding. The control checks
   follow seed filtering, serial commits, worker claims and atomic
   publication to both the name and its optional plain alias.
-  [Restart checks](dyn-restart.md) recover eleven predicates from typed
-  Boolean branches and check the reset and retry sequence at seven sites.
+  [Restarts](dyn-restart.md) have functional proofs for each decision. RestartCalls finds the calls that start another attempt by name.
 * [LTO resolution](dyn-lto.md) proves the nineteen decisions between
   joins in `resolve_one` against the extracted Rust branches and ABI
   constants. The predicates and lookup results are inputs at each cut.

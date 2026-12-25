@@ -2,6 +2,7 @@
 pub mod conditional;
 mod filtered;
 pub mod libcalls;
+pub mod restarts;
 use bald_input_name::NameHashKeys;
 use bald_input_types::FileId;
 use bald_par::ParIteratorExt;
@@ -59,7 +60,8 @@ pub fn initial_choice<'link>(ld_lld: bool, compact: bool) -> Chosen<'link> {
     } else {
         DrainOrder::Speculative
     };
-    chosen.restart_on_conflict = compact && !lld_order;
+    // Watching for a conflict only makes sense if one stops the selection.
+    chosen.restart_on_conflict = (compact || ld_lld) && !lld_order;
     chosen
 }
 /// The queue holds at most a reference per archive member symbol. Reserve

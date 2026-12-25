@@ -976,6 +976,16 @@ where
 "std.collections.hash.map.Entry.or_insert_with" = "fun e f => match e with | .Vacant e => do let v ← coreopsfunctionFnOnceFTupleVInst.call_once f (); ok (v, fun v => .Occupied ⟨(e.key, v) :: e.entries, 0⟩) | .Occupied e => match e.entries[e.place]? with | none => fail .panic | some (k, v) => ok (v, fun v => .Occupied ⟨e.entries.set e.place (k, v), e.place⟩)"
 "P.Insts.CoreOpsFunctionFnOnceTupleNonZeroUsizeNonZeroUsizeInnerNameOrdinal.call_once" = "fun f x => f x"
 
+[resolve-extract-worklist]
+roots = ["crate::initial_choice", "crate::restarts::_::scans_first", "crate::restarts::_::compact", "crate::restarts::stops_early", "bald_resolve_extract_chosen::_::note_lld_pick", "bald_resolve_extract_chosen::_::note_lld_definitions", "bald_resolve_extract_chosen::_::needs_restart", "crate::restarts::ends", "crate::restarts::may_stand", "crate::restarts::replays_lld", "crate::restarts::replays_gnu", "crate::restarts::out_of_order", "bald_resolve_extract_chosen::forget_attempt"]
+include = ["bald_resolve_extract_chosen::_", "bald_resolve_extract_queue::defines", "bald_resolve_extract_queue::QueueEntry", "bald_resolve_lazy_table::Definition", "bald_resolve_lazy_table::EntryRef", "bald_resolve_lazy_table::_::eq", "bald_input_facts::member::LazySym", "bald_input_types::FileId"]
+arbitrary = true
+cases = "LldWatchCases"
+modules = { LldWatch = ["initial_exact", "scans_exact", "compact_exact", "stops_exact", "pick_exact", "definitions_exact", "restart_exact", "ends_exact", "may_stand_exact", "replays_lld_exact", "replays_gnu_exact", "out_of_order_exact", "forget_exact"] }
+
+[resolve-extract-worklist.models]
+"core.sync.atomic.AtomicBoolAlign1U8.get_mut" = "fun a => ok (a.1, fun v => (v, a.2))"
+
 [resolve-extract-pipeline]
 uses = ["resolve-scan-order", "resolve-lazy-shard"]
 arbitrary = true

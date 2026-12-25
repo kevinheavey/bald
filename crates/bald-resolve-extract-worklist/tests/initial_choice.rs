@@ -12,5 +12,5 @@ fn ordered_common_contests_do_not_cancel_as_needed_activation() {
     let wide = initial_choice(true, false);
     assert!(wide.lld_watch());
     assert!(!wide.lld_order());
-    assert!(!wide.restart_on_conflict);
+    assert!(wide.restart_on_conflict);
 }
