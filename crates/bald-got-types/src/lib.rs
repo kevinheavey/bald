@@ -3,6 +3,7 @@
 mod dense_tests;
 mod local;
 pub mod tls;
+pub mod words;
 use bald_elf_types::Arch;
 use bald_got_key::{AuthEntry, GotEntry, GotTarget};
 use bald_input_types::{FileId, GlobalId, SectionRelocationId};
