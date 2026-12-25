@@ -1,30 +1,12 @@
-import GlobalFlags
+import WordKinds
 /-! Which 64-bit words of the inputs the loader fills in an x86-64 output, and with what: an address by name, the answer of a resolver, or an address in this image. -/
 open Aeneas Aeneas.Std Result bald_reloc AllPaths
 set_option linter.unusedSimpArgs false
 namespace LoaderWords
-open GlobalFlags
+open GlobalFlags WordKinds
 open bald_input_types (GlobalId)
 open bald_got_key (GotTarget)
 variable {σ : Type} [Foreign σ]
-
-private theorem machine : bald_elf_types.EM_PPC64 = 21#u16 := by unfold bald_elf_types.EM_PPC64; rfl
-
-/-- The word of a constant that a script or an option gives. -/
-def Fixed (r : bald_resolve_types.Resolution) (g : GlobalId) : Prop := g ∈ r.absolute_assigned.val
-
-private theorem flag (f b : Std.U8) : (f &&& b != 0#u8) = true ↔ has f b := bne_iff_ne
-private theorem noflag (f b : Std.U8) : f &&& b = 0#u8 ↔ ¬has f b := by unfold has; exact not_not.symm
-theorem fixed_word_exact (r : bald_resolve_types.Resolution) (g : GlobalId)
-    (assigned : r.absolute_assigned.val.Pairwise fun a b => a.val < b.val) :
-    Every (fixed_word r g) fun b => b = true ↔ Fixed r g := by
-  have here := assigned_ r g assigned
-  unfold fixed_word
-  refine Every.step fun e he => Every.either (fun x => Every.value ?_) fun _ => Every.step fun i hi => fun q hq => ?_
-  · have none_ : r.absolute_assigned.val = [] := by simpa [alloc.vec.Vec.is_empty,x] using he
-    simp [Fixed,none_]
-  · rw [hi,bind_ok,hq,ok.injEq] at here
-    rw [here,decide_eq_true_iff]; rfl
 
 section
 variable [ForeignCalls σ]
@@ -46,85 +28,14 @@ theorem relative (r : bald_resolve_types.Resolution) (f : Std.U8) (iplt : Option
     (assigned : r.absolute_assigned.val.Pairwise fun a b => a.val < b.val) :
     Every (relative_global_word r (f,iplt) g (.X86_64,1#u32) (addend,answer)) fun b =>
       b = true ↔ has f 4#u8 ∧ (¬has f 1#u8 ∨ has f 8#u8) ∧ ¬Fixed r g ∧ ¬(has f 16#u8 ∧ ¬has f 1#u8 ∧ addend = 0#i64) := by
-  have fix := fixed_word_exact r g assigned
-  have takes : takes_answer .X86_64 iplt g (addend,answer) = ok (decide (addend = 0#i64)) := by
+  refine (relative_global r f iplt g .X86_64 1#u32 addend answer assigned).imp fun b h => h.trans ?_
+  have asks : Answered .X86_64 iplt (.Global g) addend answer ↔ addend = 0#i64 := by
     subst answer_
-    unfold takes_answer
-    by_cases z : addend = 0#i64 <;>
-      simp [z,bald_got_key.GotTarget.global,bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq,Discriminant.read_discriminant,bald_elf_types.Arch.read_discriminant]
-  have tail (four : has f 4#u8) (free : ¬(has f 16#u8 ∧ ¬has f 1#u8 ∧ addend = 0#i64)) : Every (do
-      let moves ← if f &&& 1#u8 = 0#u8 then
-          if f &&& 8#u8 = 0#u8 then ok true
-          else do
-            let b1 ← loader_type_site .X86_64 1#u32
-            ok (decide ¬b1 = true)
-        else
-          if (f &&& 8#u8 != 0#u8) = true then
-            if f &&& 8#u8 = 0#u8 then ok true
-            else do
-              let b1 ← loader_type_site .X86_64 1#u32
-              ok (decide ¬b1 = true)
-          else ok false
-      if moves = true then do
-        let b1 ← fixed_word r g
-        if b1 = true then got_address_site .X86_64 1#u32 else ok true
-      else got_address_site .X86_64 1#u32) fun b => b = true ↔ has f 4#u8 ∧ (¬has f 1#u8 ∨ has f 8#u8) ∧ ¬Fixed r g ∧ ¬(has f 16#u8 ∧ ¬has f 1#u8 ∧ addend = 0#i64) := by
-    rw [no_got]
-    refine Every.step fun m hm => ?_
-    simp only [address_site others,bind_ok] at hm
-    have m_ : m = true ↔ has f 4#u8 ∧ (¬has f 1#u8 ∨ has f 8#u8) := by
-      split at hm
-      · rename_i y
-        have y := (noflag _ _).1 y
-        split at hm <;> (rw [ok.injEq] at hm; subst hm; simp [four,y])
-      · rename_i y
-        have y := not_not.1 (mt (noflag _ _).2 y)
-        split at hm
-        · rename_i z
-          have z := (flag _ _).1 z
-          split at hm <;> (rw [ok.injEq] at hm; subst hm; simp [four,z])
-        · rename_i z
-          have z := mt (flag _ _).2 z
-          rw [ok.injEq] at hm; subst hm; simp [y,z]
-    refine Every.either (fun x => (Every.step fun b hb => Every.either (fun y => Every.value ?_) fun y => Every.value ?_)) fun x => Every.value ?_
-    · have := (fix b hb).1 y
-      simp only [Bool.false_eq_true,false_iff]
-      tauto
-    · have := mt (fix b hb).2 y
-      have := m_.1 x
-      simp only [true_iff]
-      tauto
-    · have := mt m_.2 x
-      simp only [Bool.false_eq_true,false_iff]
-      tauto
-  unfold relative_global_word
-  simp only [interposable,relaxable,base,dynamic,ifunc,bind_ok,uncurry,lift,Bool.false_eq_true,ite_false]
-  refine Every.either (fun x => ?_) fun x => ?_
-  · rw [no_got]
-    have x := (noflag _ _).1 x
-    exact Every.value (by simp [x])
-  have four := not_not.1 (mt (noflag _ _).2 x)
-  refine Every.step fun own ho => ?_
-  have own_ : own = (.X86_64,decide (has f 16#u8 ∧ ¬has f 1#u8)) := by
-    split at ho
-    · rename_i x
-      have x := (flag _ _).1 x
-      split at ho <;> rename_i y <;> (rw [ok.injEq] at ho; subst ho)
-      · have y := (noflag _ _).1 y
-        simp [x,y]
-      · have y := not_not.1 (mt (noflag _ _).2 y)
-        simp [y]
-    · rename_i x
-      have x := mt (flag _ _).2 x
-      rw [ok.injEq] at ho; subst ho
-      simp [x]
-  subst own_
-  refine Every.either (fun x => ?_) fun x => tail four (by simp only [decide_eq_true_eq] at x; tauto)
-  have x := of_decide_eq_true x
-  rw [takes]
-  refine Every.known rfl (Every.either (fun y => Every.value ?_) fun y => tail four (by simp only [decide_eq_true_eq] at y; tauto))
-  have y := of_decide_eq_true y
-  simp only [Bool.false_eq_true,false_iff]
+    simp only [Answered,reduceCtorEq,false_and,not_false_iff,true_and,decide_eq_true_eq]
+    tauto
+  have no_power : ¬Power2 .X86_64 := by simp [Power2]
+  rw [asks,no_got,address_site others]
+  simp only [no_power,false_and,or_false,ok.injEq,Bool.false_eq_true,false_or,implies_true,true_and]
   tauto
 
 end
@@ -132,62 +43,17 @@ end
 /-- The loader finds the definition of a word that names global `g`, or looks for it. -/
 theorem symbolic (obj : bald_input_types.ObjectFile) (preemptible : bald_layout_types.GlobalSet) (f : Std.U8) (g : GlobalId) (x86 : obj.e_machine ≠ 21#u16) :
     Every (named_word obj (preemptible,f) g) fun b => b = true ↔ has f 8#u8 ∨ has f 16#u8 ∧ has f 1#u8 ∨ bald_layout_types.GlobalSet.contains preemptible g = ok true := by
-  have two : f &&& (16#u8 ||| 1#u8) = 16#u8 ||| 1#u8 ↔ has f 16#u8 ∧ has f 1#u8 := by
-    have all : ∀ b : BitVec 8, decide (b &&& (16#8 ||| 1#8) = 16#8 ||| 1#8) = (decide (b &&& 16#8 ≠ 0) && decide (b &&& 1#8 ≠ 0)) := by decide
-    rw [known f 16#u8 _ rfl,known f 1#u8 _ rfl,← Bool.and_eq_true]
-    refine Iff.trans ⟨fun e => ?_,fun e => UScalar.eq_of_val_eq ?_⟩ (Bool.eq_iff_iff.1 (all f.bv))
-    · exact decide_eq_true (congrArg UScalar.bv e)
-    · exact congrArg BitVec.toNat (of_decide_eq_true e)
-  have own : Every (exported_ifunc obj f) fun b => b = true ↔ has f 16#u8 ∧ has f 1#u8 := by
-    unfold exported_ifunc
-    simp only [interposable,relaxable,ifunc,bind_ok,lift,machine,x86,ite_false]
-    refine Every.either (fun x => ?_) fun x => Every.value ?_
-    · have := two.1 x
-      split <;> exact Every.known rfl (Every.value (by simp [this]))
-    · have := mt two.2 x
-      simp only [Bool.false_eq_true,false_iff]; exact this
-  unfold named_word
-  simp only [dynamic,bind_ok,uncurry,lift]
-  refine Every.either (fun x => Every.value (by simp [(flag _ _).1 x])) fun x => Every.step fun b hb => Every.either (fun y => Every.value (by subst y; simp [hb])) fun y => ?_
-  refine own.imp fun r h => ?_
-  have x := mt (flag _ _).2 x
-  simp only [Bool.not_eq_true] at y
-  subst y
-  rw [h,hb]; simp [x]
+  refine (named obj preemptible f g).imp fun b h => h.trans ?_
+  have other : ¬Power2File obj := fun h => x86 h.1
+  simp only [other,and_false,not_false_iff,and_true]
 
 /-- The word gets the answer of a resolver of this image. -/
 theorem irelative (obj : bald_input_types.ObjectFile) (f : Std.U8) (iplt : Option bald_iplt_table.IpltTable) (g : GlobalId) (x86 : obj.e_machine ≠ 21#u16) :
     Every (irelative_global obj (f,iplt) g) fun o => (o = some (GotTarget.Global g) ∨ o = none) ∧
       (o = some (GotTarget.Global g) ↔ has f 16#u8 ∧ has f 4#u8 ∧ ¬has f 1#u8 ∧ canonical_ifunc iplt (GotTarget.Global g) = ok false) := by
-  unfold irelative_global
-  simp only [interposable,relaxable,base,ifunc,bind_ok,uncurry,lift,machine,x86,ite_false,bald_got_key.GotTarget.global]
-  refine Every.step fun own ho => ?_
-  have own_ : own = true ↔ has f 16#u8 ∧ has f 4#u8 ∧ ¬has f 1#u8 := by
-    split at ho
-    · rename_i x
-      have x := (flag _ _).1 x
-      split at ho
-      · rename_i y
-        have y := (flag _ _).1 y
-        split at ho <;> rename_i z <;> (rw [ok.injEq] at ho; subst ho)
-        · have z := (noflag _ _).1 z
-          simp [x,y,z]
-        · have z := not_not.1 (mt (noflag _ _).2 z)
-          simp [z]
-      · rename_i y
-        have y := mt (flag _ _).2 y
-        rw [ok.injEq] at ho; subst ho; simp [y]
-    · rename_i x
-      have x := mt (flag _ _).2 x
-      rw [ok.injEq] at ho; subst ho; simp [x]
-  refine Every.either (fun x => Every.step fun b hb => Every.either (fun y => Every.value ?_) fun y => Every.value ?_) fun x => Every.value ?_
-  · subst y; simp [hb]
-  · have := own_.1 x
-    simp only [Bool.not_eq_true] at y
-    subst y; simp [hb,this]
-  · have := mt own_.2 x
-    simp only [or_true,reduceCtorEq,false_iff,true_and]
-    tauto
+  refine (irelative_global_ obj f iplt g).imp fun o h => ⟨h.1,h.2.trans ?_⟩
+  have other : ¬Power2File obj := fun h => x86 h.1
+  simp only [other,false_and,or_false]
 
 private theorem writable : bald_elf_types.SHF_WRITE = ok 1#u64 := by unfold bald_elf_types.SHF_WRITE; rfl
 private theorem notext : bald_reloc_scan.GF_NOTEXT_WORD = ok 128#u8 := by unfold bald_reloc_scan.GF_NOTEXT_WORD; rfl
@@ -279,60 +145,8 @@ theorem filled [ForeignCalls σ] {files : Slice bald_input_types.ObjectFile} {r 
     generalize Moves files r g d = M,Own files r g d false = O,Fixed r g = F,(canonical_ifunc iplt (GotTarget.Global g) = ok false) = C,(addend = 0#i64) = A
     by_cases m : M <;> by_cases o : O <;> by_cases s : F <;> by_cases c : C <;> by_cases z : A <;> simp [m,o,s,c,z]
 
-/-- A symbol of a file that names global `g`, whose flags are `f`. -/
-structure Names (obj : bald_input_types.ObjectFile) (r : bald_resolve_types.Resolution) (flags : Slice Std.U8) (target : bald_input_types.InputSymbolId) (g : GlobalId) (f : Std.U8) : Prop where
-  symbol : target.sym.val < obj.symbols.val.length
-  global : file_global obj r target = ok (some g)
-  flags : flags.val[g.val]? = some f
-
-private theorem cast_val (x : Std.U32) : (UScalar.cast .Usize x : Std.Usize).val = x.val := by simp
-
-section
-variable {obj : bald_input_types.ObjectFile} {r : bald_resolve_types.Resolution} {flags : Slice Std.U8} {target : bald_input_types.InputSymbolId} {g : GlobalId} {f : Std.U8}
-
-private theorem Names.read (h : Names obj r flags target g f) : Slice.index_usize flags (UScalar.cast .Usize g) = ok f := by
-  unfold Slice.index_usize
-  rw [Slice.getElem?_Usize_eq,cast_val,h.flags]
-
-private theorem Names.inside (h : Names obj r flags target g f) : ¬ (UScalar.cast .Usize target.sym : Std.Usize) ≥ Slice.len obj.symbols := by
-  have := h.symbol
-  rw [ge_iff_le,UScalar.le_equiv,cast_val]
-  simp; omega
-
-private theorem Names.later (h : Names obj r flags target g f) : ¬ (UScalar.cast .Usize target.sym : Std.Usize) < obj.first_global := by
-  intro local_
-  have := h.global
-  unfold file_global at this
-  simp only [bald_input_types.SymbolId.index,bind_ok,local_,ite_true,ok.injEq] at this
-  cases this
-
-/-- `base_relative_site` for a 64-bit address of a global is the first of the steps in `filled`. -/
-theorem relative_site [ForeignCalls σ] (h : Names obj r flags target g f) (iplt : Option bald_iplt_table.IpltTable) (addend : Std.I64) (others : bald_reloc_scan.tp_word .X86_64 1#u32 = ok false) :
-    base_relative_site obj r (flags,iplt) target .X86_64 (1#u32,addend) = relative_global_word r (f,iplt) g (.X86_64,1#u32) (addend,decide (addend = 0#i64)) := by
-  unfold base_relative_site
-  simp only [bald_input_types.SymbolId.index,bind_ok,uncurry,h.inside,ite_false,others,Bool.false_eq_true,h.global,GlobalId.index,h.read]
-  have x86 : bald_elf_types.Arch.is_arm .X86_64 = ok false ∧ bald_elf_types.Arch.is_aarch64 .X86_64 = ok false ∧ bald_elf_types.Arch.is_riscv .X86_64 = ok false ∧
-      bald_elf_types.Arch.is_ppc64 .X86_64 = ok false := ⟨rfl,rfl,rfl,rfl⟩
-  by_cases z : addend = 0#i64 <;> simp [z,x86]
-
-/-- `symbolic_word_gidx` asks the second step, and the third if a word may stay open. -/
-theorem symbolic_site (h : Names obj r flags target g f) (preemptible : bald_layout_types.GlobalSet) (at_ : Std.Usize) {named weak : Bool} (h2 : named_word obj (preemptible,f) g = ok named)
-    (h3 : undefined_weak_word obj r at_ f g = ok weak) : symbolic_word_gidx obj r (preemptible,flags) at_ target true = ok (if named || weak then some g else none) := by
-  unfold symbolic_word_gidx
-  simp only [bald_input_types.SymbolId.index,bind_ok,uncurry,h.inside,h.later,ite_false,h.global,GlobalId.index,h.read,core.option.Try.branch,h2,h3]
-  cases named <;> cases weak <;> simp
-
-/-- `irelative_site` is the last step. -/
-theorem irelative_site_ (h : Names obj r flags target g f) (iplt : Option bald_iplt_table.IpltTable) : irelative_site obj r (flags,iplt) target = irelative_global obj (f,iplt) g := by
-  unfold irelative_site
-  simp only [bald_input_types.SymbolId.index,bind_ok,uncurry,h.inside,ite_false,h.global,GlobalId.index,h.read]
-end
-
 #print axioms filled
 #print axioms relative
 #print axioms symbolic
 #print axioms irelative
-#print axioms relative_site
-#print axioms symbolic_site
-#print axioms irelative_site_
 end LoaderWords

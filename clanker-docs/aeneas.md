@@ -557,6 +557,7 @@ The suite replaced 379 Kani harnesses:
     address moves with the image, and whether it is an IFUNC of this image.
     [LoaderWords](../verification/aeneas/LoaderWords.lean): a 64-bit address gets a record of the loader exactly if the loader chooses the definition or the
     address moves (`filled`). The three functions behind it are what the count of the records and their writer both call.
+    [WordKinds](../verification/aeneas/WordKinds.lean): the same three functions for every architecture and every type of relocation.
   - [CopyRooms](../verification/aeneas/CopyRooms.lean): copies of library variables share a room exactly if they are at one address in one library. A room is
     large enough for all names of its address, and the loader copies one object into it, which fills it (`one_record`). What a name stands for in its library
     (`copied_object`) is an assumption.

@@ -3,14 +3,5 @@ reloc +inputPackable bald_reloc::relr_input_packable
 reloc +route bald_reloc::relative_record
 reloc +routeX32 relative_record::{promoted_const}
 elf-types +wideRelative bald_elf_types::R_X86_64_RELATIVE64
-reloc +base bald_reloc::base_relative_site
-reloc +irel bald_reloc::irelative_site
-reloc +symbolicWord bald_reloc::symbolic_word_gidx
 output-dyn-relocs +pie bald_output_dyn_relocs::pie_file_relocations
 output-dyn-relocs +fixed bald_output_dyn_relocs::non_pie_file_symbolic
-reloc +v1 base_relative_site::{promoted_const}
-reloc-scan +moves bald_reloc_scan::GF_BASE_REL
-reloc-scan +dynamicBit bald_reloc_scan::GF_DYNAMIC
-reloc-scan +ifuncBit bald_reloc_scan::GF_IFUNC
-reloc-scan +noText bald_reloc_scan::GF_NOTEXT_WORD
-reloc-scan +relax bald_reloc_scan::GF_RELAXABLE

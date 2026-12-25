@@ -783,4 +783,5 @@ RepeatsMixed	reloc-scan-loop	reloc-scan:src/lib.rs	    if items.len() > 8 {	    
 RepeatsDense	reloc-scan-loop	reloc-scan:src/got_demands.rs	*word |= mask;	*word = mask;	some (true, [5, 3, 4, 6])	some (true, [5, 3, 4, 3, 5, 6, 4, 3, 6])	DenseRepeats	classified_same
 RepeatsRelaxed	reloc-scan-loop	reloc-scan:src/lib.rs	dedup(&mut self.relaxed_imports);	self.relaxed_imports.clear();	some [7]	some []	ScanLists	deduped_same
 WeakFlags	reloc	src/lib.rs	&& global.visibility() == 0	&& global.visibility() != 0	[some 1, some 32]	[some 32, some 1]	GlobalFlags	global_flags
+Answers	reloc	src/lib.rs	    resolver_word || addend == 0	    resolver_word && addend == 0	[some true, some false]	[some false, some false]	WordKinds	relative_global
 CopyShared	layout-dyn-copies	src/lib.rs	if size > self.size {	if size < self.size {	[some 12, some 8]	[some 8, some 4]	CopyRooms	assigned
