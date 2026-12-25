@@ -43,6 +43,11 @@ pub fn is_direct(machine: u16, kind: u32) -> bool {
                 | bald_elf_types::R_RISCV_64
         );
     }
+    if machine == bald_elf_types::EM_SPARCV9 {
+        // 32-bit words, DISP*, PC10/PC22 and their 64-bit pieces, and GOT-relative
+        // addresses; not branches, or loads of a GOT slot.
+        return matches!(kind, 3..=6 | 16 | 17 | 23 | 37..=39 | 46 | 80 | 81);
+    }
     if machine == bald_elf_types::EM_AARCH64 {
         // Direct ABS/PREL, ADR, MOVW and low-address fields; CALL26/JUMP26
         // alone keep the resolver's IFUNC symbol.
@@ -110,7 +115,9 @@ pub struct Reference {
 impl Reference {
     /// Whether the IFUNC needs a canonical stub, whose address this reference gets.
     pub fn needs_stub(&self) -> bool {
-        use bald_elf_types::{EM_AARCH64, EM_ARM, EM_PPC, EM_PPC64, EM_RISCV, EM_X86_64, R_X86_64_64, R_X86_64_PLT32};
+        use bald_elf_types::{
+            EM_AARCH64, EM_ARM, EM_PPC, EM_PPC64, EM_RISCV, EM_SPARCV9, EM_X86_64, R_X86_64_64, R_X86_64_PLT32,
+        };
         const R_PPC64_GOT_PCREL34: u32 = 133;
         let &Self { machine, abi, kind, lld, pic, absolute, writable } = self;
         // An address that code computes in a PIC image can only be the stub.
@@ -120,7 +127,7 @@ impl Reference {
             && match machine {
                 EM_ARM => lld || code,
                 EM_AARCH64 => lld || !pic || code,
-                EM_PPC => !lld && code,
+                EM_PPC | EM_SPARCV9 => !lld && code,
                 EM_PPC64 if abi == 2 => lld || code,
                 EM_PPC64 => !pic && !absolute,
                 _ => true,

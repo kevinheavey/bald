@@ -45,6 +45,9 @@ pub const PPC64LE: Target = Target {
 pub const S390X: Target =
     Target { gcc: "s390x-linux-gnu-gcc", cflags: &[], qemu: Some(("qemu-s390x-static", "/usr/s390x-linux-gnu")) };
 
+pub const SPARC64: Target =
+    Target { gcc: "sparc64-linux-gnu-gcc", cflags: &[], qemu: Some(("qemu-sparc64-static", "/usr/sparc64-linux-gnu")) };
+
 impl Target {
     pub fn usable(&self) -> bool {
         if !tools_available(&[self.gcc]) {

@@ -28,8 +28,12 @@ fn deleted_note(cache: &Path) -> PathBuf {
 /// first-link mark beside it. From then on a copy of the output is kept.
 ///
 /// An ELF link that no rustc drives keeps one as `bald_output_retain::apart`
-/// does, of an output of some size ([`LEAST`]) and while that is of use ([`copies`]). For it a deletion counts once some
-/// of the build's own objects are older than the last link: Libtool and Automake delete the output before every link, but after `make clean` all objects are new, and the next link may be the last.
+/// does, of an output of some size ([`LEAST`]) and while that is of use
+/// ([`copies`]). Libtool and Automake delete the output before every link. If
+/// all of the build's own inputs are newer than the last link too, it was a
+/// clean build: the next link may be the last, and whoever ran `make clean`
+/// expects a fresh output, not the larger one that patches left. So nothing
+/// is restored or kept then, and what was kept goes.
 ///
 /// `first_mark` names the mark that an output's first link leaves beside a cache.
 pub fn note(
@@ -62,17 +66,26 @@ pub fn note(
         return None;
     }
     let note = deleted_note(path);
-    if !note.exists() {
-        let written = |path: &Path| std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok();
-        let linked = written(path).max(written(&first_mark(path)))?;
-        if apart && !inputs().any(|input| builds_own(input, output) && written(input.as_ref()) <= Some(linked)) {
-            return None;
+    let noted = note.exists();
+    let written = |path: &Path| std::fs::metadata(path).and_then(|metadata| metadata.modified()).ok();
+    let linked = written(path).max(written(&first_mark(path)));
+    let old = |input: &str| written(input.as_ref()).is_some_and(|written| Some(written) <= linked);
+    if apart && !inputs().any(|input| builds_own(input, output) && old(input)) {
+        if noted {
+            let _ = std::fs::remove_file(note);
+            bald_output_retain::forget(path);
         }
-        std::fs::write(&note, []).ok()?;
-    }
-    if !apart {
         return None;
     }
+    if !noted {
+        linked?;
+        std::fs::write(&note, []).ok()?;
+    }
+    if apart { begin(cache, note, path) } else { None }
+}
+
+/// Have this link restore the copy and keep the next, unless it rests.
+fn begin(cache: CacheCommit<'_>, note: PathBuf, path: &Path) -> Option<Copies> {
     let rollback = cache.read().rollback()?;
     let digests = bald_input_cache_state::output_digests(cache.read())?;
     let copies = Copies::begin(note, path)?;

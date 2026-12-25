@@ -120,6 +120,18 @@ fn addresses_stay_addresses() {
         "in_sym",
         "in_sym + 0x2000",
         "in_diff",
+        // Lengths added to an address, which GNU ld inflates by another one.
+        ". + (outside - ADDR(.a))",
+        "(a_end - outside) + .",
+        ". + (outside - ADDR(.a)) * 2 + 4",
+        ". + MAX(outside - ADDR(.a), 4)",
+        ". - (0 - (outside - a_start))",
+        ". + (rel_sym - ADDR(.a))",
+        ". + in_diff",
+        "ADDR(.test) + in_diff",
+        // LLD refuses one alone: it lies behind `.`.
+        "outside - ADDR(.a)",
+        "outside - ADDR(.a) + 4",
         "SEGMENT_START(\"text-segment\", 0x20)",
         // Location symbols (GNU ld PR 32867).
         "outside",

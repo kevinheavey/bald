@@ -173,14 +173,14 @@ pub fn used_roots(
                 break;
             }
         }
+        let script = args.elf.script.script_sections.as_ref();
+        // Without SECTIONS, LLD defines a demanded `_end` or `etext`, and can export it.
+        let bounds = !args.elf.output_kind.is_relocatable() && script.is_none_or(|script| script.insert().is_some());
         roots.retain(|name| {
-            !unseen.contains(name.as_bytes())
-                || args
-                    .elf
-                    .script
-                    .script_sections
-                    .as_ref()
-                    .is_some_and(|s| s.effective_assignments().any(|a| a.provide && a.name == name.as_bytes()))
+            let name = name.as_bytes();
+            !unseen.contains(name)
+                || bounds && bald_resolve_types::STANDARD_LINKER_SYMBOLS.contains(&name)
+                || script.is_some_and(|s| s.effective_assignments().any(|a| a.provide && a.name == name))
         });
     }
     roots

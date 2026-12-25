@@ -48,6 +48,7 @@ fn commons_are_attributed_to_their_object() {
         arch: Arch::Arm64,
         objects: &objects,
         dylibs: &[],
+        import_ordinals: &Default::default(),
         out_secs: &out_secs,
         sec_order: &[OutputSectionId::from_usize_unchecked(0)],
         placements: &placements,

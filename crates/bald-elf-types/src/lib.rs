@@ -275,12 +275,11 @@ impl Arch {
         match self {
             Arch::X86 => 0x0804_8000,
             Arch::Riscv64 | Arch::Riscv64Be | Arch::Riscv32 | Arch::Riscv32Be => 0x1_0000,
-            Arch::Arm | Arch::ArmBe | Arch::Amdgpu => 0x1_0000,
+            Arch::Arm | Arch::ArmBe | Arch::Amdgpu | Arch::LoongArch32 => 0x1_0000,
             // GNU ld's s390x text-segment start.
             Arch::S390x => 0x100_0000,
-            // GNU ld's elf64loongarch and elf32loongarch text-segment starts.
+            // GNU ld's elf64loongarch text-segment start.
             Arch::LoongArch64 => 0x1_2000_0000,
-            Arch::LoongArch32 => 0x1_0000,
             Arch::Ppc64 | Arch::Ppc64Be | Arch::Ppc64V1 | Arch::Ppc32 => 0x1000_0000,
             Arch::Sparc64 => 0x10_0000,
             Arch::M68k => 0x8000_0000,
@@ -293,7 +292,8 @@ impl Arch {
         match self {
             Arch::X86_64 | Arch::X32 | Arch::X86 | Arch::S390x | Arch::Amdgpu => 0x1000,
             _ if self.is_riscv() => 0x1000,
-            Arch::Sparc64 | Arch::M68k => 0x2000,
+            Arch::M68k => 0x2000,
+            Arch::Sparc64 => 0x10_0000,
             _ => 0x1_0000,
         }
     }

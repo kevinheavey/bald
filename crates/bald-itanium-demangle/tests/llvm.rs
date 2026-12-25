@@ -52,6 +52,14 @@ fn llvm_special_names_and_template_spacing() {
         ("_Z1gu5myextIiES_", "g(myext(int), myext(int))"),
         ("_Z1hIJiiEEvu6__packIDpT_E", "void h<int, int>(__pack(int, int))"),
         ("_Z1fu8__int128", "f(__int128)"),
+        // A vendor qualifier, such as Swift's calling conventions, follows the type.
+        ("_Z1fPU9swiftcallFviE", "f(void (int) swiftcall*)"),
+        ("_Z1fRU9swiftcallFvPU19swift_async_context1AE", "f(void (A swift_async_context*) swiftcall&)"),
+        ("_Z1fU9swiftcallPFviE", "f(void (*)(int) swiftcall)"),
+        ("_Z1fPKU3extFviE", "f(void (int) ext const*)"),
+        ("_Z1fPU3extA3_i", "f(int [3] ext*)"),
+        ("_Z1fM1AU3extFviE", "f(void (int) ext A::*)"),
+        ("_Z1fPU3extKi", "f(int const ext*)"),
     ] {
         assert_eq!(bald_itanium_demangle::demangle_llvm(symbol.as_bytes()).as_deref(), Some(expected), "{symbol}");
     }

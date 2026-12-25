@@ -23,6 +23,15 @@ fn gnu_insert_needs_a_described_anchor() {
     // ld.lld inserts beside an orphan.
     let (linked, stderr) = link(&case, "ld.lld", &["-T", "s.ld"]);
     assert!(linked, "{stderr}");
+    // An INSERT without SECTIONS moves nothing, but keeps the default script.
+    for kind in ["-r", "-static"] {
+        case.write("s.ld", "INSERT AFTER .missing;\n");
+        let (linked, stderr) = link(&case, "ld", &[kind, "-T", "s.ld"]);
+        assert!(!linked && stderr.contains(".missing not found"), "{kind}: {stderr}");
+        case.write("s.ld", "INSERT AFTER .text;\n");
+        let (linked, stderr) = link(&case, "ld", &[kind, "-T", "s.ld"]);
+        assert!(linked, "{kind}: {stderr}");
+    }
     // The default script for -r also describes relocation sections.
     for anchor in [".data", ".rela.text", ".rela.data.rel.ro", ".rela.ifunc", ".rela.lbss", ".rela.plt"] {
         case.write("s.ld", &format!("SECTIONS {{ .x : {{ BYTE(1) }} }} INSERT AFTER {anchor};\n"));
@@ -36,7 +45,14 @@ fn gnu_reads_a_t_script_once() {
     let case = BinCase::assembled("a.o", SOURCE);
     case.write("x.ld", "x = 1;\n");
     case.write("y.ld", "y = 1;\n");
-    for options in [&["-T", "x.ld", "-T", "x.ld"][..], &["-T", "x.ld", "x.ld"], &["x.ld", "-T", "x.ld"]] {
+    case.write("include.ld", "INCLUDE x.ld\nz = 1;\n");
+    for options in [
+        &["-T", "x.ld", "-T", "x.ld"][..],
+        &["-T", "x.ld", "x.ld"],
+        &["x.ld", "-T", "x.ld"],
+        &["-T", "include.ld", "-T", "x.ld"],
+        &["-T", "x.ld", "-T", "include.ld"],
+    ] {
         let (linked, stderr) = link(&case, "ld", options);
         assert!(
             !linked && stderr.contains("linker script file 'x.ld' appears multiple times"),
@@ -45,7 +61,7 @@ fn gnu_reads_a_t_script_once() {
         let (linked, stderr) = link(&case, "ld.lld", options);
         assert!(linked, "ld.lld {options:?}: {stderr}");
     }
-    for options in [&["-T", "x.ld", "-T", "y.ld"][..], &["x.ld", "x.ld"]] {
+    for options in [&["-T", "x.ld", "-T", "y.ld"][..], &["x.ld", "x.ld"], &["-T", "include.ld", "x.ld"]] {
         let (linked, stderr) = link(&case, "ld", options);
         assert!(linked, "{options:?}: {stderr}");
     }
@@ -77,5 +93,58 @@ fn lld_warns_about_script_statements_without_effect() {
         assert!(linked && stderr.matches(warning).count() == 1, "{script}: {stderr}");
         let (linked, stderr) = link(&case, "ld", &["-T", "s.ld"]);
         assert!(linked && !stderr.contains(warning), "{script}: {stderr}");
+    }
+}
+
+#[test]
+fn gnu_needs_placed_sections_in_addresses() {
+    let case = BinCase::assembled("a.o", SOURCE);
+    let data = ".own 0x2000 : { *(.own) }";
+    for (header, name, message) in [
+        ("ADDR(.text) :", ".text", "forward reference address expression for section .text"),
+        ("ADDR(.own) :", ".text", "forward reference address expression for section .text"),
+        ("ADDR(.own) :", ".none", "forward reference address expression for section .none"),
+        (": SUBALIGN(LOADADDR(.own))", ".text", "nonconstant expression for subsection alignment"),
+        ("SIZEOF(.own) :", ".text", ""),
+        (": SUBALIGN(0 ? ADDR(.own) : 8)", ".text", ""),
+        (": SUBALIGN(ADDR(.own))", ".none", ""),
+    ] {
+        case.write("s.ld", &format!("SECTIONS {{ {name} {header} {{ *({name}) }} {data} }}\n"));
+        for kind in ["-r", "-static"] {
+            let (linked, stderr) = link(&case, "ld", &[kind, "-T", "s.ld"]);
+            assert_eq!(linked, message.is_empty(), "{name} {header} {kind}: {stderr}");
+            assert!(stderr.contains(message), "{name} {header} {kind}: {stderr}");
+        }
+    }
+    case.write(
+        "s.ld",
+        &format!("SECTIONS {{ {data} .text ADDR(.own) + 0x1000 : SUBALIGN(ADDR(.own)) {{ *(.text) }} }}\n"),
+    );
+    let (linked, stderr) = link(&case, "ld", &["-T", "s.ld"]);
+    assert!(linked, "{stderr}");
+}
+
+#[test]
+fn lld_evaluates_a_partial_links_load_addresses() {
+    let case = BinCase::assembled("a.o", SOURCE);
+    for (at, message) in [("nosuch", "nosuch"), ("1 / 0", "division by zero"), ("0x5000", "")] {
+        case.write("s.ld", &format!("SECTIONS {{ .text : AT({at}) {{ *(.text) }} }}\n"));
+        let (linked, stderr) = link(&case, "ld.lld", &["-r", "-T", "s.ld"]);
+        assert_eq!(linked, message.is_empty(), "{at}: {stderr}");
+        assert!(stderr.contains(message), "{at}: {stderr}");
+    }
+}
+
+#[test]
+fn lld_asserts_before_the_first_section_see_a_zero_dot() {
+    // LLD places orphans after a leading ASSERT, as after an assignment to `.`.
+    let case = BinCase::assembled("a.o", SOURCE);
+    for (condition, accepted) in [(". == 0", true), (". != 0", false)] {
+        case.write(
+            "s.ld",
+            &format!("ASSERT({condition}, \"dot\"); SECTIONS {{ . = 0x1000; .text : {{ *(.text) }} }}\n"),
+        );
+        let (linked, stderr) = link(&case, "ld.lld", &["-T", "s.ld"]);
+        assert_eq!(linked, accepted, "{condition}: {stderr}");
     }
 }

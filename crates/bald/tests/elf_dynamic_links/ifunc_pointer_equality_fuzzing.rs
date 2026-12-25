@@ -2,7 +2,7 @@
 
 use bald_test_support_base::elf_tools::m32_links;
 use bald_test_support_drivers::CheckedCommand;
-use bald_test_support_drivers::gcc::{AARCH64, ARM, I386, PPC32, PPC64LE, RISCV64, Target, X86_64, bald_bin};
+use bald_test_support_drivers::gcc::{AARCH64, ARM, I386, PPC32, PPC64LE, RISCV64, SPARC64, Target, X86_64, bald_bin};
 use bald_test_support_host_tools::skip_unless;
 
 /// A `-Bsymbolic-functions` library defining an exported IFUNC `f`, a data
@@ -370,7 +370,7 @@ struct IfuncAddresses {
     word: &'static str,
 }
 
-const IFUNC_ADDRESSES: [IfuncAddresses; 4] = [
+const IFUNC_ADDRESSES: [IfuncAddresses; 5] = [
     IfuncAddresses {
         arch: "AArch64",
         target: AARCH64,
@@ -407,6 +407,18 @@ const IFUNC_ADDRESSES: [IfuncAddresses; 4] = [
         got: "0: addis 2, 12, .TOC. - 0b@ha\naddi 2, 2, .TOC. - 0b@l\n.localentry SELF, . - 0b\n\
               addis 3, 2, NAME@got@ha\nld 3, NAME@got@l(3)\nblr",
         word: ".quad",
+    },
+    IfuncAddresses {
+        arch: "SPARC64",
+        target: SPARC64,
+        implementation: "retl\nadd %o0, 1, %o0",
+        direct: "rd %pc, %o1\nldsw [%o1 + 20], %o0\nadd %o1, 20, %o1\nretl\nadd %o0, %o1, %o0\n\
+                 .word NAME - .",
+        got: "rd %pc, %o1\nsethi %pc22(_GLOBAL_OFFSET_TABLE_ + 4), %o2\n\
+              or %o2, %pc10(_GLOBAL_OFFSET_TABLE_ + 8), %o2\nadd %o1, %o2, %o1\n\
+              sethi %gdop_hix22(NAME), %o3\nxor %o3, %gdop_lox10(NAME), %o3\nretl\n\
+              ldx [%o1 + %o3], %o0, %gdop(NAME)",
+        word: ".xword",
     },
 ];
 

@@ -87,3 +87,32 @@ fn mixed_archives_keep_native_members_force_loaded() {
         }
     }
 }
+
+/// ld64.lld loads the compiler's runtime in full too, and then finds
+/// duplicates; Apple's ld passes over it.
+#[test]
+fn all_load_and_objc_pass_over_the_compiler_runtime() {
+    let Some(t) = crate::support::macos11_fixture() else { return };
+    let user = t.asm("arm64", ".text\n.globl _helper,_f\n_helper: ret\n_f: bl _wanted\n ret\n");
+    let runtime = t.asm(
+        "arm64",
+        ".text\n.globl _helper,_OBJC_CLASS_$_Fixture\n_helper:\n_OBJC_CLASS_$_Fixture: ret\n\
+         .section __DATA,__objc_classlist,regular,no_dead_strip\n.quad _helper\n",
+    );
+    let wanted = t.asm("arm64", ".text\n.globl _wanted\n_wanted: ret\n");
+    for name in ["libclang_rt.osx.a", "clang_rt.osx.a", "mylibclang_rt.osx.a"] {
+        let archive = llvm_archive(&t.path(name), &[&runtime, &wanted]);
+        for mode in [&["-all_load"][..], &["-ObjC"]] {
+            let flags = [&["-dylib"], mode].concat();
+            if name.starts_with("my") {
+                t.link("arm64", false, &[&user, &archive], &flags, false);
+            } else {
+                let (image, _) = t.link_ok("arm64", false, &[&user, &archive], &flags);
+                assert!(image.has("_wanted"), "{name} {mode:?}");
+                assert!(!image.has("_OBJC_CLASS_$_Fixture"), "{name} {mode:?}");
+            }
+        }
+        let force = archive.to_str().unwrap();
+        t.link("arm64", false, &[&user], &["-dylib", "-force_load", force], false);
+    }
+}

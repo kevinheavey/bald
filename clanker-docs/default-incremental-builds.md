@@ -50,14 +50,13 @@ that keep the size of the changed code.
 | Go with cgo | None | Each link is in a new temporary directory |
 | Swift packages, debug and release | The program's own files | Public stored properties, see below |
 | Cargo, debug: programs, tests, cdylibs, build scripts' users, new files | Any size | |
-| Cargo, debug, for Windows (`*-msvc`, `*-windows-gnu`): programs | Any size | A few edits change which archive members are needed ([more](native-relinks.md#rust-debug-builds)) |
+| Cargo, debug, for Windows (`*-msvc`, `*-windows-gnu`): programs, tests, cdylibs | Any size | Adding or removing an export of a DLL links in full. A few edits change which archive members are needed ([more](native-relinks.md#rust-debug-builds)) |
 | Cargo, `debug = "line-tables-only"` | Any size | |
 | Cargo, release, also with `debug = true` | Same size, few | rustc passes `-O1` |
 | Cargo, a proc macro or build script itself | Few | Its metadata is in merged data |
 | `clang-cl`, `lld-link`: `/DEBUG`, `/DEBUG /INCREMENTAL` | Edits of bodies | A new function changes the object's symbols |
 | `clang-cl`: `/OPT:REF /OPT:ICF`, or no `/DEBUG` | None | As with Microsoft's linker |
-| MinGW, Clang with `-g`, GCC with `-g` and no `-O` | Any size | Not a new inline or template function, static object or import, or i386 frame ([list](pe-relink-histories.md)) |
-| MinGW, GCC with `-O2 -g` | None | GCC's `-O` still counts for PE: not measured |
+| MinGW, Clang or GCC, `-g`, also with `-O2` (RelWithDebInfo) | Any size | Not a new inline or template function, static object or import, or i386 frame ([list](pe-relink-histories.md)) |
 | MinGW without `-g` | None | No debug information, by design |
 | Mach-O, `-g` or `-O2 -g` | Any size | |
 | Mach-O, `-O2`, `-dead_strip` | Same size | |
@@ -161,7 +160,7 @@ few times and then built again, with the cache still there:
 | --- | --- |
 | New directory, or empty cache | Small |
 | `make clean` or a deleted build directory, so that all objects are new; also through ccache | Small |
-| The same, where the build deletes its output before each link (Automake, libtool) and was edited before | Large: the copy of the patched output comes back |
+| The same, where the build deletes its output before each link (Automake, libtool) and was edited before | Small: what [counts as a clean build](deleted-outputs.md#what-counts-as-a-clean-build) drops the copy. Large when first measured |
 | Only the output deleted, objects kept | Large |
 
 The first link of an output leaves no room only for ELF on Unix, and MinGW with DWARF. So the README advises

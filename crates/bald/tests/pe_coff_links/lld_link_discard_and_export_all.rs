@@ -59,6 +59,23 @@ fn discarded_comdat_has_no_leader() {
     fails(&f, Linker::Bald, &[&object, &user], &flags, "tbl");
 }
 
+/// The library's member, loaded whole, was read again for the function its
+/// discarded COMDAT leaves undefined: "duplicate symbol: kept".
+#[test]
+fn a_whole_library_is_not_searched_for_what_was_discarded_from_it() {
+    let Some(f) = Fixture::with_tools(&["llvm-ar"]) else { return };
+    let member = ".section .foo,\"xr\",one_only,gone\n.globl gone\ngone: ret\n.text\n.globl kept\nkept: ret\n";
+    let member = f.cc("member", member, Arch::X64);
+    let user = f.cc("user", ".globl mainCRTStartup\nmainCRTStartup: call gone\nret\n", Arch::X64);
+    let library = f.path("whole.lib");
+    f.tool("llvm-ar", &["rcs".as_ref(), library.as_os_str(), member.as_os_str()]);
+    let whole = format!("/wholearchive:{}", library.display());
+    let flags = [&CONSOLE[..], &["/discard-section:.foo", &whole]].concat();
+    let output = lld_link(&f, Linker::Bald, &[&user], &flags);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("undefined symbol `gone`") && !stderr.contains("duplicate"), "{stderr}");
+}
+
 #[test]
 fn plain_discard_keeps_the_undefined_global_policy() {
     let Some(f) = Fixture::with_tools(&[]) else { return };

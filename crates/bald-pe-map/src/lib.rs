@@ -16,7 +16,7 @@ use bald_pe_write_plan::NO_RVA;
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
@@ -26,24 +26,53 @@ const PAGE_SIZE: u64 = 4096;
 /// x86 COFF objects decorate C names with a leading `_`.
 const IMAGE_FILE_MACHINE_I386: u16 = 0x14c;
 
+/// The input files by name, and whether each is a thin archive, whose members
+/// are files of their own.
+struct Inputs(FxHashMap<String, bool>);
+
+impl Inputs {
+    fn new(paths: &[PathBuf], datas: &[&[u8]]) -> Self {
+        let inputs = paths.iter().zip(datas);
+        Self(
+            inputs
+                .map(|(path, data)| (bald_input_file_name::of_path(path).into_owned(), data.starts_with(b"!<thin>\n")))
+                .collect(),
+        )
+    }
+
+    /// `member` of an `archive(member)` object name, and whether the archive
+    /// is thin. A `/wholearchive` member is an input itself, beside its archive.
+    fn member<'n>(&self, name: &'n str) -> Option<(&'n str, bool)> {
+        let inner = name.strip_suffix(')')?;
+        let archives = inner.match_indices('(').map(|(at, _)| at);
+        archives.filter_map(|at| Some((&inner[at + 1..], *self.0.get(&name[..at])?))).next()
+    }
+}
+
 /// Each object's name as lld's map shows it: archive members by their member
-/// name, everything else as named on the command line.
-pub fn display_names(objects: &[CoffObject<'_>], paths: &[PathBuf]) -> Vec<String> {
-    let inputs: FxHashSet<String> = paths.iter().map(|p| bald_input_file_name::of_path(p).into_owned()).collect();
-    objects.iter().map(|object| member_name(&object.name, &inputs).unwrap_or(&object.name).to_owned()).collect()
+/// name, everything else as named on the command line. And whether the object
+/// is a thin archive's member.
+pub fn display_names(objects: &[CoffObject<'_>], paths: &[PathBuf], datas: &[&[u8]]) -> Vec<(String, bool)> {
+    let inputs = Inputs::new(paths, datas);
+    let name = |object: &CoffObject<'_>| {
+        let (name, thin) = inputs.member(&object.name).unwrap_or((&object.name, false));
+        (name.to_owned(), thin)
+    };
+    objects.iter().map(name).collect()
 }
 
 /// Each object's PDB module and object file names, as lld-link writes them:
 /// an archive member's module is the member and its object the absolute
-/// archive path; any other object is its absolute path for both. A relative
+/// archive path; any other object, a thin archive's member too, is its
+/// absolute path for both. A relative
 /// path is made absolute under `/PDBSOURCEPATH` (`source_base`) when given.
 pub fn pdb_names(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
-    paths: &[PathBuf],
+    (paths, datas): (&[PathBuf], &[&[u8]]),
     source_base: Option<&str>,
 ) -> Vec<(String, String)> {
-    let inputs: FxHashSet<String> = paths.iter().map(|p| bald_input_file_name::of_path(p).into_owned()).collect();
+    let inputs = Inputs::new(paths, datas);
     let absolute = |path: &str| match source_base {
         _ if matches!(
             bald_coff_types::SyntheticObject::of(path),
@@ -58,25 +87,18 @@ pub fn pdb_names(
     // In parallel, each thread making an archive's path absolute once:
     // serially, Chromium's 44,000 objects took ~30 ms.
     par.iter(objects)
-        .map_init(FxHashMap::<&str, String>::default, |archives, object| match member_name(&object.name, &inputs) {
-            Some(member) => {
+        .map_init(FxHashMap::<&str, String>::default, |archives, object| match inputs.member(&object.name) {
+            Some((member, false)) => {
                 let archive = &object.name[..object.name.len() - member.len() - 2];
                 let path = archives.entry(archive).or_insert_with(|| absolute(archive)).clone();
                 (member.to_owned(), path)
             }
-            None => {
-                let path = absolute(&object.name);
+            file => {
+                let path = absolute(file.map_or(&object.name, |(member, _)| member));
                 (path.clone(), path)
             }
         })
         .collect()
-}
-
-/// `member` of an `archive(member)` object name, given the input paths. A
-/// `/wholearchive` member is an input itself, beside its archive.
-fn member_name<'n>(name: &'n str, inputs: &FxHashSet<String>) -> Option<&'n str> {
-    let inner = name.strip_suffix(')')?;
-    inner.match_indices('(').map(|(at, _)| at).find(|&at| inputs.contains(&name[..at])).map(|at| &inner[at + 1..])
 }
 
 pub(crate) mod msvc;
@@ -128,7 +150,7 @@ struct Line<'a> {
 fn write<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    names: &[String],
+    names: &[(String, bool)],
     prepared: &Prepared<'_>,
     symbols: &Symbols<'_>,
     guard_cf: bool,
@@ -259,7 +281,7 @@ fn write<'a>(
             let row = &rows[row_at];
             let object = &objects[row.object];
             header(&mut text, section.rva + row.off, row.size, row.align);
-            let name = names.get(row.object).unwrap_or(&object.name);
+            let name = names.get(row.object).map_or(&object.name, |(name, _)| name);
             let _ = writeln!(text, "        {name}:({})", String::from_utf8_lossy(object.section_name_at(row.section)));
             while let Some((at, line)) = own.next_if(|(_, line)| line.row == row_at) {
                 header(&mut text, line.rva, 0, 0);
@@ -318,13 +340,13 @@ mod tests {
 
     #[test]
     fn archive_members_print_by_member_name() {
-        let inputs: FxHashSet<String> = ["a.obj", "dir(1)/lib.lib", "x(y).obj"].into_iter().map(String::from).collect();
-        assert_eq!(member_name("a.obj", &inputs), None);
-        assert_eq!(member_name("x(y).obj", &inputs), None);
-        assert_eq!(member_name("dir(1)/lib.lib(c(2).obj)", &inputs), Some("c(2).obj"));
-        assert_eq!(member_name("other.lib(c.obj)", &inputs), None);
-        let whole = ["w.lib(c.obj)", "w.lib"].into_iter().map(String::from).collect();
-        assert_eq!(member_name("w.lib(c.obj)", &whole), Some("c.obj"));
+        let inputs = |names: &[&str]| Inputs(names.iter().map(|name| ((*name).to_owned(), false)).collect());
+        let some = inputs(&["a.obj", "dir(1)/lib.lib", "x(y).obj"]);
+        assert_eq!(some.member("a.obj"), None);
+        assert_eq!(some.member("x(y).obj"), None);
+        assert_eq!(some.member("dir(1)/lib.lib(c(2).obj)"), Some(("c(2).obj", false)));
+        assert_eq!(some.member("other.lib(c.obj)"), None);
+        assert_eq!(inputs(&["w.lib(c.obj)", "w.lib"]).member("w.lib(c.obj)"), Some(("c.obj", false)));
     }
 
     #[test]

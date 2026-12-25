@@ -7,18 +7,27 @@ use bald_pe_driver_types::LinkRequest;
 use bald_pe_relink_artifact::{Proof, Update};
 use std::path::{Path, PathBuf};
 pub const PDB_KEPT: &str = ".pdb-output";
-/// Keep the image and PDB beside the cache, so a relink can patch them after
+/// The side outputs that Cargo deletes with the image, and what names their copies beside the cache.
+pub fn kept_sides(request: &LinkRequest<'_, '_>) -> Vec<(PathBuf, &'static str)> {
+    let options = &request.options;
+    [(&options.pdb, PDB_KEPT), (&options.out_implib, ".implib-output")]
+        .into_iter()
+        .filter_map(|(path, suffix)| Some((path.clone()?, suffix)))
+        .collect()
+}
+
+/// Keep the image and its `sides` beside the cache, so a relink can patch them after
 /// Cargo deletes them. Run once the outputs are in place. Windows keeps hard
 /// links, for nothing; elsewhere they are copies, so only an output that a
 /// link has found deleted gets them (`bald_output_deleted::keeps_copy`).
-pub fn retain_outputs(par: &bald_par::Par, output: &Path, pdb: Option<&Path>, cache: &Path) {
+pub fn retain_outputs(par: &bald_par::Par, output: &Path, sides: &[(PathBuf, &str)], cache: &Path) {
     if !cfg!(windows) && !bald_output_deleted::keeps_copy(cache) {
         return;
     }
     // Cargo hard-links the output as soon as the link is done.
     bald_output_retain::retain_through_links(par, output, cache);
-    if let Some(pdb) = pdb {
-        bald_output_retain::retain_side(par, pdb, cache, PDB_KEPT);
+    for (path, suffix) in sides {
+        bald_output_retain::retain_side(par, path, cache, suffix);
     }
 }
 
@@ -26,12 +35,12 @@ pub fn retain_outputs(par: &bald_par::Par, output: &Path, pdb: Option<&Path>, ca
 /// for it is no longer beside the cache, so one that changed nothing needs
 /// this too. The build need not wait for a copy.
 pub fn retain_relinked(par: &bald_par::Par, context: &InputContext<'_>, request: &LinkRequest<'_, '_>, cache: &Path) {
-    let (output, pdb) = (request.output(), request.options.pdb.as_deref());
+    let sides = kept_sides(request);
     if cfg!(windows) {
-        return retain_outputs(par, output, pdb, cache);
+        return retain_outputs(par, request.output(), &sides, cache);
     }
-    let (output, pdb, cache) = (output.to_path_buf(), pdb.map(Path::to_path_buf), cache.to_path_buf());
-    context.defer(move |par, _| retain_outputs(par, &output, pdb.as_deref(), &cache));
+    let (output, cache) = (request.output().to_path_buf(), cache.to_path_buf());
+    context.defer(move |par, _| retain_outputs(par, &output, &sides, &cache));
 }
 
 /// Everything a patch writes, prepared before any of it is.
@@ -235,19 +244,25 @@ pub fn commit(
         } else {
             Update::Image
         };
+        let digests = bald_input_cache_state::output_digests(c.cache.read());
+        if let Some(digests) = digests {
+            digests.settle_written(request.output_transaction.resolve(request.output()));
+        }
         let mut published = staged.publish(par)?;
         let mut valid = true;
         for (path, _) in &c.side_writes {
             valid &= published.rewrote(c.cache.read(), path);
         }
-        if let Some(digests) = bald_input_cache_state::output_digests(c.cache.read()) {
+        if let Some(digests) = digests {
             let dirty: Vec<_> = (c.writes.iter()).map(|(at, b)| *at..at + b.len()).collect();
             digests.note_patched(par, request.output(), &dirty);
         }
         // No fsync, as full links write without one: the next link proves the
         // outputs by identity and hash. Syncing flushed every page a recent
         // full link left dirty, over a second for a 1 GiB PDB.
-        bald_input_cache_io::touch_modified(request.output())?;
+        if !digests.is_some_and(|digests| digests.is_settled()) {
+            bald_input_cache_io::touch_modified(request.output())?;
+        }
         timer.phase("pe-patch-write");
         // Commit the new patch state before restoring the reusable cache header.
         valid &= c.saves.iter().all(|(path, bytes)| save_bytes(path, bytes).is_some());

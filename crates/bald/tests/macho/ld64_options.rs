@@ -974,8 +974,34 @@ fn sub_library_and_sub_umbrella_reexport_inputs() {
     let flags = [&base[..], &["-sub_umbrella", "Foo", "-sub_library", "libbar"]].concat();
     let both = ld64_link_ok(&t, "arm64", "b.dylib", &[&lib, &stub, &bar], &flags);
     assert_eq!(command_strings(&both, LC_REEXPORT_DYLIB), ["/F/Foo.framework/Foo", "/usr/lib/libbar.dylib"]);
-    let error = ld64_link_err(&t, &[&lib, &stub], &["-dylib", "-sub_library", "libnone"]);
+    let error = ld64_link_err(&t, &[&lib, &stub], &["-dylib", "-sub_library", "libnone", "-sub_umbrella", "None"]);
     assert!(error.contains("-sub_library libnone does not match a supplied dylib"), "{error}");
+    assert!(error.contains("-sub_umbrella None does not match a supplied dylib"), "{error}");
+}
+
+/// `-v` lists the directories searched that exist, `-syslibroot`'s copy of
+/// one before the host's: CMake reads them from `clang -v`.
+#[test]
+fn verbose_links_list_the_search_directories() {
+    let Some((t, stub)) = stub_libsystem() else {
+        return;
+    };
+    let object = t.cc("main.c", "int main(void) { return 0; }");
+    let root = t.path("root");
+    for dir in ["root/usr/lib", "root/L", "own", "fw"] {
+        std::fs::create_dir_all(t.path(dir)).unwrap();
+    }
+    let (own, fw) = (t.path("own"), t.path("fw"));
+    let [root, own, fw] = [&root, &own, &fw].map(|path| path.to_str().unwrap());
+    let flags = ["-v", "-syslibroot", root, "-L/L", "-L", own, "-F", fw];
+    let (_, output) = ld64_link(&t, "arm64", "a.out", &[&object, &stub], &flags);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    let expected =
+        format!("Library search paths:\n\t{root}/L\n\t{own}\n\t{root}/usr/lib\nFramework search paths:\n\t{fw}\n");
+    assert!(stderr.contains(&expected), "{stderr}");
+    let (_, output) = ld64_link(&t, "arm64", "a.out", &[&object, &stub], &flags[1..]);
+    assert!(!String::from_utf8_lossy(&output.stderr).contains("search paths"));
 }
 
 /// The segment and section names of every section, in order.

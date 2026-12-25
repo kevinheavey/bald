@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-input-cache-store.workspace = true
 bald-execution.workspace = true
 bald-par.workspace = true
 bald-build-id-ledger.workspace = true

@@ -24,7 +24,7 @@ def main():
         mapped = Path(directory).resolve() / "mapped"
         build_probe(HERE / "link_mapped_probe.rs", mapped,
                     {"bald_elf_replace_again", "bald_elf_replace_elf", "bald_elf_replace_state",
-                     "bald_output_io", "bald_par", "memmap2"})
+                     "bald_input_cache_state", "bald_output_io", "bald_par", "memmap2"})
         rows = subprocess.check_output([mapped, directory], text=True)
         subprocess.run(["lean", "-DwarningAsError=true", "--run", HERE / "LinkMappedReplay.lean"],
                        input=rows, text=True, check=True)

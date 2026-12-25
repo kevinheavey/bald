@@ -100,3 +100,54 @@ fn bounds_follow_the_section_order_not_the_addresses() {
     assert_eq!(value(dir, &args, "--defsym=x=_edata+0"), 0x400008);
     assert_eq!(value(dir, &args, "--defsym=x=_end+0"), 0x400010);
 }
+
+/// `-Tbss` moves `.bss` alone: `__bss_start` stays behind the data, and an
+/// expression saw the address of `.bss` instead.
+#[test]
+fn an_expression_sees_bss_start_behind_the_data_with_tbss() {
+    let dir = &scratch_dir();
+    std::fs::write(dir.join("a.s"), ".globl _start\n_start: nop\n.data\n.long 1\n.bss\n.space 16\n").unwrap();
+    Command::new("as").current_dir(dir).args(["a.s", "-o", "a.o"]).checked_output();
+    let args = ["-m", "elf_x86_64", "-Tbss=0x500000"];
+    let start = value(dir, &args, "--defsym=x=__bss_start");
+    assert_eq!(start, symbol(&dir.join("exe"), "_edata"));
+    assert_ne!(start, 0x500000);
+    for name in ["__bss_start", "_edata", "_end"] {
+        let expression = value(dir, &args, &format!("--defsym=x={name}+0"));
+        assert_eq!(expression, symbol(&dir.join("exe"), name), "{name}");
+    }
+}
+
+/// GNU ld's `_edata` and `__bss_start` where `.sbss` holds the only zeros:
+/// behind it on ppc64, whose script has `.sbss` ahead of `.data`, and at it
+/// elsewhere. A writable note ahead of the code is not the data's start.
+#[test]
+fn bounds_meet_small_zeros_without_data() {
+    let dir = &scratch_dir();
+    let exe = dir.join("exe");
+    for (assembler, emulation) in [
+        ("aarch64-linux-gnu-as", "aarch64linux"),
+        ("riscv64-linux-gnu-as", "elf64lriscv"),
+        ("s390x-linux-gnu-as", "elf64_s390"),
+        ("powerpc64le-linux-gnu-as", "elf64lppc"),
+    ] {
+        if Command::new(assembler).arg("--version").output().is_err() {
+            eprintln!("skipping: no {assembler}");
+            continue;
+        }
+        for note in ["", ".section .n,\"aw\",@note\n.long 0, 0, 0\n"] {
+            let source = format!(
+                ".globl _start\n_start: .long 0\n{note}.section .sbss,\"aw\",@nobits\n.globl zeros\nzeros: .space 8\n"
+            );
+            std::fs::write(dir.join("a.s"), source).unwrap();
+            Command::new(assembler).current_dir(dir).args(["a.s", "-o", "a.o"]).checked_output();
+            for name in ["_edata", "__bss_start"] {
+                let expression = value(dir, &["-m", emulation], &format!("--defsym=x={name}+0"));
+                let start = symbol(&exe, "zeros") + if emulation == "elf64lppc" { 8 } else { 0 };
+                assert_eq!(symbol(&exe, name), start, "{emulation} {name} {note}");
+                assert_eq!(expression, start, "{emulation} {name}+0 {note}");
+                assert!(start <= symbol(&exe, "_end"), "{emulation} {note}");
+            }
+        }
+    }
+}

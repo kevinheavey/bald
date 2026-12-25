@@ -127,7 +127,8 @@ fn precompiled_codeview_types_match_lld() {
             let changed_types = pdbutil(&["dump", "-types"], &pdb);
             assert!(changed_types.contains("0x0075"), "{changed_types}");
             t.cc("consumer.s", &consumer_source.replace("0x1000, 1, 42", "0x1000, 2, 42"));
-            let mismatch = run_err(&mut command);
+            // As lld-link (LNK4099): a warning, and no types from the consumer.
+            let mismatch = link_log(&mut command);
             assert!(mismatch.contains("PCH type count mismatch"), "{mismatch}");
             t.cc("consumer.s", consumer_source);
             t.cc("pch.s", provider_source);

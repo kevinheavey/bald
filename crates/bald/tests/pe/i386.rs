@@ -449,3 +449,24 @@ fn command_line_exports_and_entries_find_decorated_definitions() {
         assert_eq!(code, 42);
     }
 }
+
+/// An x64 link's `/base:0x140000000` reaches i386 links of the same project
+/// too: lld-link and GNU ld keep the low 32 bits, and bald says so.
+#[test]
+fn image_base_and_sizes_past_4_gib_lose_their_high_bits() {
+    let Some(t) = tools().then(P::new) else { return };
+    let object = t.cc_flags(TARGET, "wide.c", "int entry(void) { return 0; }", &[]);
+    let flags = ["/base:0x140000000", "/stack:0x100200000,0x100002000", "/heap:0x100300000", "/safeseh:no"];
+    let headers = |mut linker: Command, name: &str| {
+        let image = t.path(name);
+        linker.args(["/subsystem:console", "/nodefaultlib", "/entry:entry"]).args(flags).path_arg("/out", &image);
+        run(linker.arg(&object));
+        let headers = readobj(&["--file-headers"], &image);
+        let fields = ["ImageBase", "SizeOfStackReserve", "SizeOfStackCommit", "SizeOfHeapReserve"];
+        let field = |line: &&str| fields.iter().any(|field| line.trim().starts_with(field));
+        headers.lines().filter(field).map(str::to_owned).collect::<Vec<_>>()
+    };
+    let ours = headers(Command::new(env!("CARGO_BIN_EXE_bald")), "wide.exe");
+    assert_eq!(ours, headers(reference_lld(Flavor::LldLink), "theirs.exe"));
+    assert!(ours[0].ends_with("0x40000000"), "{ours:?}");
+}

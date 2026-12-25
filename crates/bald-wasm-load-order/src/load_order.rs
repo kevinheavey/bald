@@ -120,6 +120,11 @@ struct Replay<'x, const TRACE: bool> {
     progress: Vec<Parse>,
     /// The length of Order::contested once it lists the name, or 0.
     contested: Vec<u32>,
+    /// For each name, the first file whose parse is or was open while it had
+    /// a grouped definition of the name left to process. Empty until needed.
+    claimed: Vec<u32>,
+    /// How many of the outermost open parses `claimed` covers.
+    claims: usize,
     next_symbol_rank: usize,
     /// wasm-ld's variants of names in Input::variants.
     variants: std::collections::HashMap<usize, Variants>,
@@ -181,7 +186,7 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
                 None => self.input.symbols.get(*file),
                 Some(bitcode) => self.input.bitcode.get(bitcode),
             };
-            let Some(&Symbol { id, index, definition, weak }) = symbols.get(*next) else {
+            let Some(&Symbol { id, index, definition, weak, grouped }) = symbols.get(*next) else {
                 if TRACE {
                     self.order.trace.push(Trace::End(*file));
                 }
@@ -195,6 +200,7 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
                     stops.push((usize::MAX, self.order.list.0.len()));
                 }
                 self.stack.pop();
+                self.claims = self.claims.min(self.stack.len());
                 continue;
             };
             let position = *next as u32;
@@ -261,6 +267,10 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
                             self.order.contested[entry].1 = file;
                         }
                     }
+                } else if grouped && self.stack.len() > 1 && self.claimed_outside(id, file) {
+                    if !weak {
+                        self.reference(id);
+                    }
                 } else {
                     self.state[id] = Name::Defined(file as u32, weak);
                 }
@@ -268,6 +278,29 @@ impl<const TRACE: bool> Replay<'_, TRACE> {
                 self.reference(id as usize);
             }
         }
+    }
+
+    /// Whether a file whose parse waits for `file`'s has a grouped definition
+    /// of the name, still to be processed. wasm-ld gives a file its COMDAT
+    /// groups before it processes the symbols, so `file`'s copy is discarded
+    /// and only refers to the name.
+    fn claimed_outside(&mut self, id: usize, file: usize) -> bool {
+        self.claimed.resize(self.input.names, u32::MAX);
+        let waiting = self.stack.len() - 1;
+        for &(outer, next) in self.stack.get(self.claims..waiting).unwrap_or_default() {
+            let symbols = match outer.checked_sub(self.input.active.len()) {
+                None => self.input.symbols.get(outer),
+                Some(bitcode) => self.input.bitcode.get(bitcode),
+            };
+            for symbol in symbols.iter().skip(next).filter(|symbol| symbol.grouped) {
+                let claim = &mut self.claimed[symbol.id as usize];
+                if *claim == u32::MAX {
+                    *claim = outer as u32;
+                }
+            }
+        }
+        self.claims = self.claims.max(waiting);
+        ![u32::MAX, file as u32].contains(&self.claimed[id])
     }
 
     fn reference(&mut self, id: usize) {
@@ -353,6 +386,8 @@ fn order_impl<const TRACE: bool>(input: &Input<'_>) -> Order {
         stack: Vec::new(),
         progress: vec![Parse::Unplaced; objects],
         contested: vec![0; input.names],
+        claimed: Vec::new(),
+        claims: 0,
         next_symbol_rank: 0,
         variants: std::collections::HashMap::new(),
         met: std::collections::HashMap::new(),

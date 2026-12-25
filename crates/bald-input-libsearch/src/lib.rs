@@ -469,7 +469,7 @@ impl<'a> LibrarySearch<'a> {
             });
         cache::note_misses(context.cache_recorder(), &absent);
         let found = found.or_else(|| self.other_width(context)?.find(par, context, name, static_mode).ok());
-        found.ok_or_else(|| missing_library(context, name))
+        found.ok_or_else(|| missing_library(context, name, static_mode))
     }
 
     /// GNU ld takes an RV64 library in an RV32 link, and refuses only a
@@ -504,7 +504,7 @@ impl<'a> LibrarySearch<'a> {
                 search.candidate(par, context, index, file, &display_name, &mut absent).ok()
             });
         cache::note_misses(context.cache_recorder(), &absent);
-        found.ok_or_else(|| missing_library(context, &display_name))
+        found.ok_or_else(|| missing_library(context, &display_name, static_mode))
     }
 }
 
@@ -626,9 +626,13 @@ fn skips_incompatible(input_context: &InputContext<'_>) -> bool {
 
 /// An absent `-l` library, in each reference's words: a missing file, not
 /// a malformed input.
-fn missing_library(input_context: &InputContext<'_>, name: &str) -> anyhow::Error {
+fn missing_library(input_context: &InputContext<'_>, name: &str, static_mode: bool) -> anyhow::Error {
     let text = if input_context.lld() {
         format!("unable to find library -l{name}")
+    } else if static_mode {
+        format!(
+            "cannot find -l{name}: No such file or directory\nhave you installed the static version of the {name} library ?"
+        )
     } else {
         format!("cannot find -l{name}: No such file or directory")
     };

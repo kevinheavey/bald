@@ -53,6 +53,8 @@ Needs Apple silicon and about 100 GB. Everything is kept in `$BREW_CORPUS`
    `gdmf.apple.com`, `mesu.apple.com`, `devimages-cdn.apple.com` and
    `updates.cdn-apple.com` allowed and the system proxy set as in `build.sh`.
    Restart the guest afterwards, and check that `xcrun metal --version` works.
+   Formulae whose tools cannot use a proxy (Zig, Node's `fetch`) go into
+   `guest/direct.txt` with the hosts they need, which `allow.txt` must allow too.
 4. Download `https://formulae.brew.sh/api/formula.json`.
 
 ## Running

@@ -86,7 +86,7 @@ pub fn rebuild(
     let old_ranges = &mini.old_ranges;
     let changed_set: FxHashSet<usize> = mini.old.recorded().chain(&mini.removed).copied().collect();
     let changed = |object: usize| changed_set.contains(&object);
-    let freed = bald_macho_incr_symtab_stale::Freed::new(par, old_ranges, state, &changed);
+    let freed = bald_macho_incr_symtab_stale::Freed::new(par, old_ranges, state, &changed)?;
 
     let mapped = overlay.map();
     let map = mapped.as_deref().map(|map| &map[..]);

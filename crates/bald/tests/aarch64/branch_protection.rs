@@ -272,7 +272,10 @@ fn force_bti_and_reports_name_unmarked_inputs() {
         &[&plain, &so],
     );
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("plain.o: -z force-bti: missing GNU_PROPERTY_AARCH64_FEATURE_1_BTI"), "{stderr}");
+    assert!(
+        stderr.contains("plain.o: -z force-bti: file does not have GNU_PROPERTY_AARCH64_FEATURE_1_BTI property"),
+        "{stderr}"
+    );
     assert_eq!(features(&exe), BTI);
     assert_eq!(plt(&exe)[0], BTI_C);
 
@@ -288,7 +291,10 @@ fn force_bti_and_reports_name_unmarked_inputs() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&failed.stderr);
     assert!(!failed.status.success(), "{stderr}");
-    assert!(stderr.contains("plain.o: -z bti-report: missing GNU_PROPERTY_AARCH64_FEATURE_1_BTI"), "{stderr}");
+    assert!(
+        stderr.contains("plain.o: -z bti-report: file does not have GNU_PROPERTY_AARCH64_FEATURE_1_BTI property"),
+        "{stderr}"
+    );
 }
 
 #[test]
@@ -308,7 +314,7 @@ fn gcs_options_set_clear_and_report_the_bit() {
     // GCS needs no landing pads.
     assert_eq!(plt(&exe)[0], STP_X16_X30);
     // `-z gcs=always` implies `-z gcs-report=warning`, as in GNU ld and mold.
-    let missing = "plain.o: -z gcs-report: missing GNU_PROPERTY_AARCH64_FEATURE_1_GCS";
+    let missing = "plain.o: -z gcs: file does not have GNU_PROPERTY_AARCH64_FEATURE_1_GCS property";
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains(missing), "{stderr}");
     // GNU ld checks objects only under `-z gcs=always`: elsewhere the
@@ -327,7 +333,10 @@ fn gcs_options_set_clear_and_report_the_bit() {
         .unwrap();
     let stderr = String::from_utf8_lossy(&failed.stderr);
     assert!(!failed.status.success(), "{stderr}");
-    assert!(stderr.contains("-z gcs-report: missing GNU_PROPERTY_AARCH64_FEATURE_1_GCS"), "{stderr}");
+    assert!(
+        stderr.contains("-z gcs-report: file does not have GNU_PROPERTY_AARCH64_FEATURE_1_GCS property"),
+        "{stderr}"
+    );
     let bad = Command::new(bald_test_support_base::bald_bfd_executable())
         .args(["--no-fork", "-z", "bti-report=loud", "-o"])
         .arg(t.path("bad"))
@@ -347,7 +356,7 @@ fn gcs_report_dynamic_names_unmarked_libraries() {
     let unmarked = t.path("liby.so");
     bald_ok(&unmarked, &["-shared", "-soname", "liby.so"], &[&lib]);
     let stderr = |output: std::process::Output| String::from_utf8_lossy(&output.stderr).into_owned();
-    let missing = "liby.so: -z gcs-report-dynamic: missing GNU_PROPERTY_AARCH64_FEATURE_1_GCS";
+    let missing = "liby.so: -z gcs-report-dynamic: file does not have GNU_PROPERTY_AARCH64_FEATURE_1_GCS property";
 
     // Off by default, as in GNU ld.
     let exe = t.path("dynamic");
@@ -462,12 +471,15 @@ fn build_attributes_give_feature_bits() {
     assert!(!stderr.contains("force-bti"), "{stderr}");
     let (output, exe) = static_link("forced_plain", &["-z", "force-bti"], &[&start, &plain]);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("plain.o: -z force-bti: missing GNU_PROPERTY_AARCH64_FEATURE_1_BTI"), "{stderr}");
+    assert!(
+        stderr.contains("plain.o: -z force-bti: file does not have GNU_PROPERTY_AARCH64_FEATURE_1_BTI property"),
+        "{stderr}"
+    );
     assert!(!stderr.contains("_start.o"), "{stderr}");
     assert_eq!(features(&exe), BTI);
     let (output, _) = static_link("gcs_report", &["-z", "gcs=always"], &[&start, &bti]);
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("bti.o: -z gcs-report"), "{stderr}");
+    assert!(stderr.contains("bti.o: -z gcs:"), "{stderr}");
     assert!(!stderr.contains("_start.o"), "{stderr}");
 
     // A relocatable link gives the merged note, and merged attributes (as

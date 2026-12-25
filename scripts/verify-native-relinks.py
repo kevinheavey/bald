@@ -167,7 +167,9 @@ class Toolchain:
     def rust(self, program, arm, where, sources):
         flags = [f"-Clink-arg={a}" for a in self.driver(arm)]
         target = [f"--target={self.rust_target}"] if self.rust_target else []
-        return [*self.rustc, "--edition=2024", *target, "-Cdebuginfo=2" if self.debug else "-Cdebuginfo=0", "-Ccodegen-units=16",
+        # Few units, which most edits reshuffle, or rustc's many, as in Cargo's debug builds.
+        units = [] if program.cargo else ["-Ccodegen-units=16"]
+        return [*self.rustc, "--edition=2024", *target, "-Cdebuginfo=2" if self.debug else "-Cdebuginfo=0", *units,
                 "-Wlinker-messages", f"-Cincremental={where / 'rustc'}", *self.rust_linker(arm), *flags, sources / "main.rs", "-o",
                 where / self.exe]
 
@@ -353,11 +355,12 @@ class Msvc(Toolchain):
         # Step into each call, look around, and go on to the next one.
         script = [".lines -e", "l+t", "l+s", "sxd eh"]
         script += [f"bu `out!{file}:{line}`" for file, line, _ in stops]
-        for _, _, name in stops:
-            script += ["g", ".echo @@ stop", "k", "t", f".echo @@ step {name}", "k", "p", "p", ".echo @@ next", "k", "dv", "gu",
-                       ".echo @@ out", "k"]
         module = "shapes" if program.library else "out"
-        script += [f'.printf "@@ place {name} %x\\n", {module}!{name} - {module}' for _, _, name in stops]
+        for _, _, name in stops:
+            # The place is where the step arrived: a Rust function's name has its path too.
+            place = f'.printf "@@ place {name} %x\\n", @$ip - {module}'
+            script += ["g", ".echo @@ stop", "k", "t", place, f".echo @@ step {name}", "k", "p", "p", ".echo @@ next", "k", "dv", "gu",
+                       ".echo @@ out", "k"]
         script += [".echo @@ names", *(f"x {module}!{name}" for _, _, name in stops), "q", ""]
         (where / "debug.txt").write_text("\n".join(script))
         text = run([self.cdb(), "-y", where, "-srcpath", where.parent / "src", "-cf", where / "debug.txt", where / self.exe], where,
@@ -466,7 +469,24 @@ class Session:
         where = self.root / arm.name
         if self.program.language == "rust":
             env = self.toolchain.env(arm, where, self.toolchain.exe)
-            return [run(self.toolchain.rust(self.program, arm, where, self.sources), where, env).stdout]
+            exe, uplifted = where / self.toolchain.exe, where / "uplifted"
+            outputs = [exe, exe.with_suffix(".pdb")] if self.program.cargo else []
+            if self.program.cargo and arm.cached:
+                # Bald's defaults, which put the cache beside an output in a marked directory.
+                env.pop("BALD_CACHE")
+                env.pop("BALD_INCREMENTAL")
+                (where / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
+            for output in outputs:
+                try:
+                    output.unlink(missing_ok=True)
+                    (uplifted / output.name).unlink(missing_ok=True)
+                except PermissionError as error:
+                    raise Failure(f"cannot delete {output}: {error}") from error
+            text = run(self.toolchain.rust(self.program, arm, where, self.sources), where, env).stdout
+            uplifted.mkdir(exist_ok=True)
+            for output in filter(Path.exists, outputs):
+                os.link(output, uplifted / output.name)
+            return [text]
         inputs = sorted(self.objects.iterdir())
         library = [p for p in inputs if p.name.removesuffix(".o") in self.program.library]
         return self.toolchain.link(self.program, arm, where, [p for p in inputs if p not in library], library)

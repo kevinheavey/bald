@@ -7,8 +7,9 @@
 //! cost one branch.
 
 use bald_cache_output_identity::{CacheOutputIdentity, OUTPUT_DIGEST_LEN, OutputDigest};
+use bald_input_name::MetadataIdentity;
 use bald_output_digest::DigestPartial;
-use bald_par::{Once, Par};
+use bald_par::{Mutex, Once, Par};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -28,9 +29,29 @@ pub struct OutputDigests {
     verified: Once<(u64, Vec<DigestPartial>)>,
     /// File ranges a full link left unwritten, ascending: they read as zeros.
     unwritten: Once<Vec<(u64, u64)>>,
+    /// The output as this link finished it (see `settle_written`).
+    settled: Mutex<Option<MetadataIdentity>>,
 }
 
 impl OutputDigests {
+    /// Settle and note the finished output while it is at its working name,
+    /// `transaction.resolve(output)`, where no other link finds it. Once it is
+    /// published, another link of the same output may replace or rewrite it
+    /// before this one records its identity; `is_written` tells. Not where the
+    /// mtime moves at writeback, nor for an output written in place.
+    pub fn settle_written(&self, working: std::borrow::Cow<'_, Path>) {
+        let settled = crate::settle_staged(working);
+        self.settled.with(|noted| *noted = settled);
+    }
+    /// Whether `settle_written` noted the output, whose mtime is then final.
+    pub fn is_settled(&self) -> bool {
+        self.settled.with(|noted| noted.is_some())
+    }
+    /// Whether the published output is the one `settle_written` noted, if it did.
+    pub fn is_written(&self, published: MetadataIdentity) -> bool {
+        self.settled.with(|noted| noted.is_none_or(|written| written == published))
+    }
+
     /// Remember an already computed final content-hash ID; never request hashing.
     pub fn record_retained(&self, size: u64, at: u64, digest: [u8; OUTPUT_DIGEST_LEN]) {
         let _ = self.retained.set((size, OutputDigest::new(Some(at), digest)));

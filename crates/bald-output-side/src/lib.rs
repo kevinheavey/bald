@@ -109,10 +109,10 @@ impl SideOutputs {
         }
         bytes.is_empty().then_some(drifted)
     }
-    /// Whether these are `old`'s outputs but for `path`, now another file of
-    /// the same size and modification time.
-    pub fn copied(&self, old: &[u8], path: &Path) -> bool {
-        let recorded = || {
+    /// Whether these are `old`'s outputs but for `paths`, now other files of
+    /// the same sizes and modification times.
+    pub fn copied(&self, old: &[u8], paths: &[&Path]) -> bool {
+        let recorded = |path: &Path| {
             // The records before `path`'s have their recorded lengths, or
             // the prefix compared below differs.
             let mut at = b"BPEOUTSD".len();
@@ -127,7 +127,7 @@ impl SideOutputs {
             }
             None
         };
-        recorded() == Some(true) && self.matches_except(old, &[path])
+        paths.iter().all(|path| recorded(path) == Some(true)) && self.matches_except(old, paths)
     }
     /// Refresh a small replayed artifact only when the published bytes are
     /// exactly the payload written, with a stable identity across the read.
@@ -296,17 +296,29 @@ mod tests {
         };
         let copy = replace(b"bytes", time);
         assert_ne!(copy.proof(), recorded);
-        assert!(copy.copied(&recorded, &paths[1]));
-        assert!(!copy.copied(&recorded, &paths[0]));
-        assert!(!copy.copied(&recorded[..recorded.len() - 1], &paths[1]));
-        assert!(!replace(b"longer bytes", time).copied(&recorded, &paths[1]));
+        assert!(copy.copied(&recorded, &[&paths[1]]));
+        assert!(!copy.copied(&recorded, &[&paths[0]]));
+        assert!(!copy.copied(&recorded[..recorded.len() - 1], &[&paths[1]]));
+        assert!(!replace(b"longer bytes", time).copied(&recorded, &[&paths[1]]));
         let later = time + std::time::Duration::from_secs(1);
-        assert!(!replace(b"bytes", later).copied(&recorded, &paths[1]));
+        assert!(!replace(b"bytes", later).copied(&recorded, &[&paths[1]]));
         replace(b"bytes", time);
+        let both = paths.each_ref().map(std::path::PathBuf::as_path);
+        let first = std::fs::metadata(&paths[0]).unwrap().modified().unwrap();
+        let replace_first = |bytes: &[u8]| {
+            let copy = directory.path().join("copy");
+            std::fs::write(&copy, bytes).unwrap();
+            std::fs::File::options().write(true).open(&copy).unwrap().set_modified(first).unwrap();
+            std::fs::rename(&copy, &paths[0]).unwrap();
+            SideOutputs::read(&paths).unwrap()
+        };
+        assert!(replace_first(b"bytes").copied(&recorded, &both));
+        assert!(!replace_first(b"bytes").copied(&recorded, &[&paths[1]]));
+        assert!(!replace_first(b"longer").copied(&recorded, &both));
         std::fs::write(&paths[0], b"other").unwrap();
-        assert!(!SideOutputs::read(&paths).unwrap().copied(&recorded, &paths[1]));
+        assert!(!SideOutputs::read(&paths).unwrap().copied(&recorded, &[&paths[1]]));
         std::fs::remove_file(&paths[1]).unwrap();
-        assert!(!SideOutputs::read(&paths).unwrap().copied(&recorded, &paths[1]));
+        assert!(!SideOutputs::read(&paths).unwrap().copied(&recorded, &[&paths[1]]));
     }
     #[test]
     fn only_a_verified_older_output_is_given_a_new_time() {

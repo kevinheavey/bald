@@ -250,6 +250,14 @@ On 2026-12-24 it found these faults, now fixed:
   All that the unchanged member asks for was then asked for sooner too, and a member that the link had not loaded came first. The patch now links in
   full if a member asks for a name that such a member defines. glibc defines no name that its members ask for twice, libstdc++ 13.
 
+The checks for the order of members first refused most edits of Rust debug builds, which the [crate corpus](rust-corpus.md) showed. Two
+facts settle the common cases:
+
+- Every crate defines `__rustc_debug_gdb_scripts_section__` weakly. If an object ahead of every archive defines such a name after the edit,
+  no order of the members changes which definition the link keeps.
+- `libgcc_s.so` is a linker script that names `libgcc.a`. An archive that the command line does not name comes no sooner than the first input
+  that can be a script, so it does not count as ahead of the rlibs.
+
 ## What a patch leaves that moves or adds sections
 
 An edit that does not fit its old place is laid out again: the changed objects get other places in the image, or in segments that the

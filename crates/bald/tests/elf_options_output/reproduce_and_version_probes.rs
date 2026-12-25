@@ -266,3 +266,33 @@ fn macho_reproduce_rewrites_syslibroot_and_framework_paths() {
         show(&replay)
     );
 }
+
+/// `ld.lld --reproduce` archives the link even when a later option or script
+/// is wrong, which is when a bug report wants it.
+#[test]
+fn ld_lld_reproduces_a_command_line_it_refuses() {
+    skip_unless!(runs("cc", "--version") && runs("tar", "--version"), "skipping: cc or tar is missing");
+    let dir = &scratch_dir();
+    std::fs::write(dir.join("m.c"), "int main(void) { return 0; }\n").unwrap();
+    std::fs::write(dir.join("bad.ld"), "SECTIONS { .text : {\n").unwrap();
+    command_in("cc", dir).args(["-c", "m.c", "-o", "m.o"]).checked_output();
+    let ld_lld = bald_as(dir, "ld.lld");
+    for linker in [bald_test_support_lld::reference_lld_path(Flavor::LdLld), ld_lld] {
+        for (refused, script) in [("--bogus", false), ("-Tbad.ld", true), ("--hash-style=x", false)] {
+            let tar = dir.join("repro.tar");
+            let _ = std::fs::remove_file(&tar);
+            let out = run(command_in(&linker, dir).args(["m.o", "--reproduce=repro.tar", refused, "-o", "out"]));
+            let name = format!("{} {refused}", linker.display());
+            assert!(!out.status.success() && !dir.join("out").exists(), "{name}: {}", show(&out));
+            assert!(tar.is_file(), "{name}: no reproducer; {}", show(&out));
+            let listing = command_in("tar", dir).args(["-tf", "repro.tar"]).checked_output();
+            let listing = String::from_utf8_lossy(&listing.stdout).into_owned();
+            assert!(listing.contains("response.txt") && listing.contains("version.txt"), "{name}: {listing}");
+            assert_eq!(listing.contains("bad.ld"), script, "{name}: {listing}");
+        }
+    }
+    // The archive may not replace a file the command line names.
+    let object = std::fs::read(dir.join("m.o")).unwrap();
+    let out = run(command_in(bald_as(dir, "ld.lld"), dir).args(["m.o", "--reproduce=m.o", "--bogus"]));
+    assert!(!out.status.success() && std::fs::read(dir.join("m.o")).unwrap() == object, "{}", show(&out));
+}

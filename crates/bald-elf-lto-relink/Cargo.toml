@@ -10,6 +10,7 @@ rust-version.workspace = true
 
 [dependencies]
 bald-par.workspace = true
+bald-process-lifetime.workspace = true
 bald-lto-control.workspace = true
 bald-env.workspace = true
 bald-toolchain-proof.workspace = true
@@ -32,4 +33,3 @@ workspace = true
 [target.'cfg(unix)'.dependencies]
 bald-gcc-lto-discovery.workspace = true
 bald-input-probe.workspace = true
-bald-process-lifetime.workspace = true

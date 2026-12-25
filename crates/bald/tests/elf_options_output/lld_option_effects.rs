@@ -512,3 +512,26 @@ fn lld_loongarch_ie_rewrite_preserves_shared_library_accesses() {
         }
     }
 }
+
+/// `-Ttext` at LLD's default image base. LLD 23 maps `.text` over the program
+/// headers it put there, and static glibc, which finds its TLS block through
+/// them, crashes. Bald keeps the headers on a page of their own below it.
+#[test]
+fn text_at_the_image_base_leaves_the_program_headers_mapped() {
+    let target = bald_test_support_drivers::gcc::X86_64;
+    if !target.usable() {
+        return;
+    }
+    let dir = &scratch_dir();
+    std::fs::write(
+        dir.join("t.c"),
+        "#include <stdio.h>\n__thread int t = 7;\nint main(void) { printf(\"%d\\n\", t); return 0; }\n",
+    )
+    .unwrap();
+    let bin = bald_test_support_drivers::gcc::bald_bin(dir, &["ld.lld"]);
+    for text in ["0x200000", "0x200100", "0x201000"] {
+        let option = format!("-Wl,-Ttext={text}");
+        target.link(dir, &bin, &["-fuse-ld=lld", "-static", "-no-pie", &option, "t.c", "-o", "t"]);
+        assert_eq!(target.run(dir, "t"), "7\n", "{text}");
+    }
+}

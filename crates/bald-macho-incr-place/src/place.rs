@@ -704,8 +704,7 @@ pub fn prepare(
                     return None;
                 }
                 let fits = |addr: u64| atom.alignment_padding(addr) == 0;
-                let moved = gone.same((out as u32, key, size), fits);
-                moved
+                gone.same((out as u32, key, size), fits)
                     .or_else(|| {
                         let slots = free.get_mut(&(out as u32))?;
                         let first = slots.partition_point(|&(slot, _)| slot < size);
@@ -795,6 +794,7 @@ pub fn prepare(
                     pinned,
                     // The copy folded into its old self still lands here.
                     shared: reuse.is_some_and(|(changed, index)| old_atoms[changed][index].shared),
+                    end_label: bald_macho_incr_symtab_stale::has_end_label(object, atom_index, symbols),
                 },
             ));
         }

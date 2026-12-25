@@ -100,6 +100,10 @@ pub fn patched_identity(
     {
         return None;
     }
+    // Nor does it describe what another link has since written there.
+    if output_digests(cache.read()).is_some_and(|digests| !digests.is_written(stat.identity)) {
+        return None;
+    }
     let build_id_at = build_id.filter(|id| id.len as usize == OUTPUT_DIGEST_LEN).map(|id| id.output_offset);
     Some(seal(par, stat.cache_identity(), out, build_id_at, output_digests(cache.read())))
 }

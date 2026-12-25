@@ -50,6 +50,19 @@ fn strong_weak_common_and_undefined_winners() {
     );
 }
 #[test]
+fn a_strong_definition_clashes_with_a_comdat_of_its_name() {
+    let comdat = |leader, name| File { groups: vec![group(leader, 0)], symbols: vec![symbol(name, 2 | 16, 0, 0)] };
+    let strong = || file(vec![symbol(b"x", 0, 0, -1)]);
+    for files in [[strong(), comdat(b"x", b"x")], [comdat(b"x", b"x"), strong()]] {
+        let error = resolutions(&files, false, &[], &[], &[]).unwrap_err().to_string();
+        assert!(error.contains("duplicate LLVM symbol: x"), "{error}");
+        plan(Mode::NativePrevailing, &files, SymbolPolicy::default(), false, |_, _, _| {}).unwrap();
+    }
+    // A weak associate, and a weak definition outside any group, give way.
+    resolutions(&[strong(), comdat(b"leader", b"x")], false, &[], &[], &[]).unwrap();
+    resolutions(&[file(vec![symbol(b"x", 2 | 16, 0, -1)]), comdat(b"x", b"x")], false, &[], &[], &[]).unwrap();
+}
+#[test]
 fn force_multiple_warns_and_keeps_the_first_strong_definition() {
     let files =
         [file(vec![symbol(b"x", 0, 0, -1)]), file(vec![symbol(b"x", 0, 0, -1)]), file(vec![symbol(b"x", 0, 0, -1)])];

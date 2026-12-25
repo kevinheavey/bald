@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, ensure};
 use bald_arithmetic::checked_align_up;
 use bald_coff::CoffObject;
-use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
+use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_UNINITIALIZED_DATA};
 use bald_par::Par;
 use bald_pe_write_plan::OutSec;
 use bald_pe_write_prepare::{MergedSection, Prepared};
@@ -115,12 +115,7 @@ fn apply_impl<const BATCH: bool>(
             target.size = offset.checked_add(source_size).context("merged PE directory size overflows")?;
             target.align = target.align.max(source_align);
             target.has_raw |= source_raw;
-            if source_chars & IMAGE_SCN_CNT_CODE != 0 {
-                target.chars = (target.chars | IMAGE_SCN_CNT_CODE)
-                    & !(IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_CNT_UNINITIALIZED_DATA);
-            } else if target.has_raw && target.chars & IMAGE_SCN_CNT_CODE == 0 {
-                target.chars = (target.chars | IMAGE_SCN_CNT_INITIALIZED_DATA) & !IMAGE_SCN_CNT_UNINITIALIZED_DATA;
-            }
+            target.take_contents_of(source_chars);
             if !BATCH {
                 par.iter_mut(&mut prepared.placements).try_for_each(|placements| -> Result<()> {
                     for placement in
@@ -309,12 +304,7 @@ fn repack_native(
     target.initialized_size = Some(raw_end);
     target.has_raw |= raw_end != 0;
     target.align = target.align.max(source_align);
-    if source_chars & IMAGE_SCN_CNT_CODE != 0 {
-        target.chars =
-            (target.chars | IMAGE_SCN_CNT_CODE) & !(IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_CNT_UNINITIALIZED_DATA);
-    } else if target.has_raw && target.chars & IMAGE_SCN_CNT_CODE == 0 {
-        target.chars = (target.chars | IMAGE_SCN_CNT_INITIALIZED_DATA) & !IMAGE_SCN_CNT_UNINITIALIZED_DATA;
-    }
+    target.take_contents_of(source_chars);
     prepared.merged[source.index()] = Some(MergedSection { target: destination, offset: 0 });
     Ok(true)
 }

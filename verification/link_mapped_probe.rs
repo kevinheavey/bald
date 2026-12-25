@@ -52,7 +52,8 @@ fn trial(par: &Par, dir: &Path, direct: bool, parallel: bool, required: bool, bl
     // fixed and no other mapping or writer exists for its lifetime.
     let mut map = unsafe { memmap2::MmapMut::map_mut(&file).unwrap() };
     let mut copied = None;
-    let result = image.write_and_publish(par, &state, &cache, parallel, || {
+    let uncached = bald_input_cache_state::CacheHandles::new(None).commit();
+    let result = image.write_and_publish(par, &state, &cache, parallel, uncached, || {
         let result = writes.store_in(par, &mut map);
         copied = Some(result.is_ok());
         assert_eq!(path.try_exists().unwrap(), direct);

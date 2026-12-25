@@ -1,6 +1,6 @@
 #[cfg(unix)]
 use anyhow::Context as _;
-use anyhow::{Result, bail};
+use anyhow::{Result, bail, ensure};
 use bald_args_diagnostics::Diagnostics;
 use bald_args_macho::MachoArgs;
 use bald_macho_core::{Arch, DylibUse, OutputKind};
@@ -366,19 +366,21 @@ pub fn dylib_uses<'p>(
 /// finds them: the file named `<name>` plus `.dylib` or `.tbd` (a library),
 /// or `<name>` or `<name>.tbd` (a framework).
 fn sub_reexports<'p>(args: &MachoArgs, dylibs: impl Iterator<Item = &'p Path> + Clone) -> Result<Vec<PathBuf>> {
-    let mut found = Vec::new();
+    let (mut found, mut missing) = (Vec::new(), Vec::new());
     for (name, umbrella) in &args.sub_reexports {
         let extensions: &[&str] = if *umbrella { &["", ".tbd"] } else { &["", ".dylib", ".tbd"] };
         let path = dylibs.clone().find(|path| {
             let file = path.file_name().and_then(|f| f.to_str()).unwrap_or("");
             file.strip_prefix(name.as_str()).is_some_and(|rest| extensions.contains(&rest))
         });
-        let Some(path) = path else {
+        if let Some(path) = path {
+            found.push(path.to_path_buf());
+        } else {
             let option = if *umbrella { "-sub_umbrella" } else { "-sub_library" };
-            bail!("{option} {name} does not match a supplied dylib");
-        };
-        found.push(path.to_path_buf());
+            missing.push(format!("{option} {name} does not match a supplied dylib"));
+        }
     }
+    ensure!(missing.is_empty(), "{}", missing.join("\n"));
     Ok(found)
 }
 

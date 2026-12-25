@@ -206,17 +206,20 @@ fn many_edits_end_in_a_full_link_that_drops_old_debug_information() {
 }
 
 /// By default, an output's first link leaves no room and keeps no cache, and
-/// the next prepares patches.
+/// the next prepares patches. GCC's `-O` changes nothing (CMake's
+/// RelWithDebInfo), but with `-flto` no link leaves room.
 #[test]
 fn a_default_link_patches_from_the_third_on() {
     let Some(t) = P::with_extra_tools(&["clang", "llvm-dwarfdump", "llvm-nm"]) else { return };
     let (triple, emulation, prefix) = TARGETS[0];
     let compile = |name: &str, text: &str| t.cc_flags(triple, name, text, &["-O0", "-g"]);
     compile("start.c", START);
-    for driver in ["ld.lld", "ld.bfd"] {
+    let gcc = [None, Some("'-O2' '-g'")];
+    for (driver, options) in ["ld.lld", "ld.bfd"].into_iter().flat_map(|driver| gcc.map(|gcc| (driver, gcc))) {
         let home = t.path(&format!("home-{driver}"));
+        let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir(&home).unwrap();
-        let link = |flags: &[&str], out: &str| {
+        let run = |options: Option<&str>, flags: &[&str], out: &str| {
             let output = command_in(bald_executable(), t.path(""))
                 .args(["--flavor", driver, "-m", emulation, "--stats", "-e"])
                 .args([&format!("{prefix}start"), "-o", out, "start.obj", "edited.obj"])
@@ -224,15 +227,25 @@ fn a_default_link_patches_from_the_third_on() {
                 .env_remove("BALD_CACHE")
                 .env("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL", "1")
                 .env("BALD_INTERNAL_USER_CACHE", &home)
+                .env_remove("COLLECT_GCC_OPTIONS")
+                .envs(options.map(|options| ("COLLECT_GCC_OPTIONS", options)))
                 .output()
                 .unwrap();
             assert!(output.status.success(), "{}", stderr(&output));
             (stderr(&output).contains("patch-link: "), std::fs::metadata(t.path(out)).unwrap().len())
         };
+        let link = |flags: &[&str], out: &str| run(options, flags, out);
         let out = format!("default-{driver}.exe");
+        let _ = std::fs::remove_file(t.path(&out));
         compile("edited.c", &source(1));
         let plain = link(&["--no-incremental"], &format!("plain-{driver}.exe")).1;
         assert_eq!(link(&[], &out), (false, plain), "{driver}: the first link");
+        let read = |name: &str| std::fs::read(t.path(name)).unwrap();
+        assert!(read(&out) == read(&format!("plain-{driver}.exe")), "{driver}: the first link is not plain");
+        for _ in 0..2 {
+            let lto = format!("lto-{driver}.exe");
+            assert_eq!(run(Some("'-O2' '-g' '-flto'"), &[], &lto).1, plain, "{driver}: an LTO link leaves room");
+        }
         compile("edited.c", &source(2));
         let (patched, second) = link(&[], &out);
         assert!(!patched && second > plain && second < plain + (512 << 10), "{driver}: {second} after {plain}");

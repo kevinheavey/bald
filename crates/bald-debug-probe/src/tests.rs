@@ -91,6 +91,11 @@ fn startup_objects_are_recognised_by_name() {
         "clang_rt.crtbegin.o",
         "clang_rt.crtend-x86_64.o",
         "crtfastmath.o",
+        "crt1-command.o",
+        "crt1-reactor.o",
+        "crt1_proxy_main.o",
+        "crt1_reactor.o",
+        "crtbegin-mt.o",
     ] {
         assert!(startup_object(Path::new(name)), "{name}");
     }
@@ -224,12 +229,23 @@ fn gcc_lto_code_is_told_from_machine_code() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("a.c");
     std::fs::write(&source, "int value(int x) { return x + 1; }\n").unwrap();
-    for (name, flags, lto) in [
+    let kinds = [
         ("plain", &["-g"][..], false),
         ("slim", &["-g", "-flto"], true),
         ("fat", &["-g", "-flto", "-ffat-lto-objects"], true),
         ("bare", &["-flto"], true),
-    ] {
+    ];
+    for (name, flags, lto) in kinds {
+        let output = dir.path().join(format!("{name}.obj"));
+        let mut gcc = Command::new("x86_64-w64-mingw32-gcc");
+        let built = gcc.args(["-O2", "-c"]).args(flags).arg(&source).arg("-o").arg(&output).status();
+        if !built.is_ok_and(|status| status.success()) {
+            eprintln!("skipping: no MinGW GCC with LTO");
+            break;
+        }
+        assert_eq!(sample_gcc_lto([output.as_path()]), Some(lto), "MinGW {name}");
+    }
+    for (name, flags, lto) in kinds {
         let output = dir.path().join(format!("{name}.o"));
         let built = Command::new("gcc").args(["-O2", "-c"]).args(flags).arg(&source).arg("-o").arg(&output).status();
         // Apple's gcc is clang, whose LTO objects are bitcode.

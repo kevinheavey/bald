@@ -13,6 +13,7 @@ bald-undefined-diagnose.workspace = true
 bald-resolve-assign.workspace = true
 bald-memory-advice.workspace = true
 bald-layout-dyn-demand.workspace = true
+bald-layout-dyn-common.workspace = true
 bald-dso-selection-policy.workspace = true
 bald-resolve-dso-types.workspace = true
 bald-elf-lto-diagnostics.workspace = true

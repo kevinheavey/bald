@@ -85,6 +85,13 @@ the `cargo install` command for `bald-lto-build` itself. An explicit
 `--lto-library` remains the selected runtime; building its helper does not
 substitute another LLVM installation.
 
+Emscripten's SDK has no libLTO, and its clang is a snapshot of LLVM's
+development branch, such as LLVM 24 before its release. apt.llvm.org's
+snapshot packages of the same major version (`llvm-24-dev` and `clang-24`)
+supply both the runtime and what the helper is built from. Emscripten 7.0.5
+links with them, checked in full LTO and ThinLTO with C++ exceptions,
+`setjmp`, pthreads and wasm64.
+
 Automatic selection cannot make an older LLVM read newer or incompatible
 vendor bitcode. The packaged installations below carry both the runtime and
 its helper.

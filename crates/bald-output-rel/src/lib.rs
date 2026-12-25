@@ -93,14 +93,15 @@ fn layout_payload(
     }
     let mut offset = ehdr_size(arch);
     let word = arch.word_size();
-    let mut sections = Vec::with_capacity(plan.n_content);
-    for section in outsecs {
-        if section.is_nobits() {
-            sections.push(offset);
-        } else {
+    let mut sections = vec![0; plan.n_content];
+    for index in plan.file_order() {
+        let section = &outsecs[index];
+        if !section.is_nobits() {
             let align = bald_output_rel_compress::file_alignment(section.align, word, lld);
             offset = align_up(offset, align, "relocatable section")?;
-            sections.push(offset);
+        }
+        sections[index] = offset;
+        if !section.is_nobits() {
             offset = add(offset, section.size, "relocatable section layout")?;
         }
     }

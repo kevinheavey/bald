@@ -228,16 +228,20 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                         // Parse-order replay can make a currently discarded
                         // COMDAT prevail. Retain its definition in the replay
                         // catalog without letting it satisfy today's demands.
+                        let symbol = |id| {
+                            let symbol = bald_wasm_load_symbols::Symbol::new(id, si, true);
+                            symbol.with_weak(s.weak()).with_grouped(o.grouped(s))
+                        };
                         if o.discarded(s) {
                             let id = names.intern_input(s.name);
-                            file_ids.push(bald_wasm_load_symbols::Symbol::new(id, si, true).with_weak(s.weak()));
+                            file_ids.push(symbol(id));
                             continue;
                         }
                         let id = if let Some(provider_ids) = &mut provider_ids {
                             let id = provider_ids
                                 .next()
                                 .ok_or_else(|| anyhow::anyhow!("archive provider list is incomplete"))?;
-                            file_ids.push(bald_wasm_load_symbols::Symbol::new(id, si, true).with_weak(s.weak()));
+                            file_ids.push(symbol(id));
                             if retained_definitions.is_none() {
                                 continue;
                             }
@@ -252,7 +256,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                                     .first_unselected_provider(&id)
                                     .is_some_and(|member| lazy_positions[member] <= i);
                             }
-                            file_ids.push(bald_wasm_load_symbols::Symbol::new(id, si, true).with_weak(s.weak()));
+                            file_ids.push(symbol(id));
                             native.add_definitions([id])?;
                             needed.remove(&id);
                             id
@@ -787,7 +791,9 @@ fn replay(
                 }
                 None => continue,
             };
-            file_symbols.push(bald_wasm_load_symbols::Symbol::new(id, index, definition).with_weak(weak));
+            let grouped = definition && flags & bald_llvm_wasm_metadata::wasm_metadata::COMDAT != 0;
+            let symbol = bald_wasm_load_symbols::Symbol::new(id, index, definition);
+            file_symbols.push(symbol.with_weak(weak).with_grouped(grouped));
         }
     }
     let libraries: Vec<_> = (shared.1.iter())

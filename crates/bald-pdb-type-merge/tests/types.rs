@@ -161,14 +161,17 @@ fn precompiled_types_drop_a_stale_consumer_even_with_matching_filename_and_count
     assert!(merge(&[module(&consumer), provider], None).is_ok());
 }
 #[test]
-fn precompiled_types_drop_missing_and_reject_mismatched_and_malformed_providers() {
+fn precompiled_types_drop_missing_and_mismatched_and_reject_malformed_providers() {
     let provider = section(&[pointer(0x74), record(0x0014, &42u32.to_le_bytes())]);
     let consumer = section(&[precomp(1, 42, "pch.obj"), pointer(FIRST)]);
     let missing = merge(&[module(&consumer)], None).unwrap();
     assert_eq!(missing.unusable.len(), 1);
     assert!(missing.unusable[0].1.contains("no matching PCH object `pch.obj`"), "{:?}", missing.unusable);
     let wrong_count = section(&[precomp(2, 42, "pch.obj")]);
-    assert!(merge(&[module(&provider), module(&wrong_count)], None).is_err());
+    let mismatched = merge(&[module(&provider), module(&wrong_count)], None).unwrap();
+    assert_eq!(mismatched.unusable.len(), 1);
+    assert!(mismatched.unusable[0].1.contains("type count mismatch for `pch.obj`: expected 2, got 1"));
+    assert!(mismatched.maps[1].records.is_empty());
     assert!(merge(&[module(&provider), module(&provider), module(&consumer)], None).is_err());
     for records in [
         vec![record(0x0014, &[])],

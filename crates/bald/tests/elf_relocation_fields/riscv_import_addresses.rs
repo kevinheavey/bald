@@ -188,3 +188,44 @@ fn relative_words_point_at_the_copy_and_canonical_plt() {
         }
     }
 }
+
+/// An RV32 `.dword` that names an address in a position-independent image.
+/// glibc's configure turns static PIE off unless it becomes an
+/// `R_RISCV_RELATIVE`, as with GNU ld.
+#[test]
+fn rv32_eight_byte_words_are_relative_in_gnu_mode() {
+    let Some(t) = Fixture::new("riscv32") else {
+        return;
+    };
+    let object = t.compile(
+        "words",
+        ".text\n.globl _start\n_start: nop\n.data\n.globl words\nwords: .dword _start\n.dword local+4\nlocal: .word 7\n",
+    );
+    let image = t.dir.path().join("out.elf");
+    let link = |flags: &[&str]| {
+        let mut linker = bald_ld();
+        linker.args(["--flavor", "ld.bfd", "-m", "elf32lriscv", "-o"]).arg(&image).args(flags).arg(&object);
+        linker.output().unwrap()
+    };
+    for flags in [&["-static", "-pie", "--no-dynamic-linker"][..], &["-shared", "-Bsymbolic"]] {
+        let output = link(flags);
+        assert!(output.status.success(), "{flags:?}: {output:?}");
+        let (start, words) = (sym_addr(&image, "_start"), sym_addr(&image, "words"));
+        let relocs = readelf_stdout(&["-rW"], &image);
+        let mut rows: Vec<Vec<u64>> = relocs
+            .lines()
+            .filter(|line| line.contains("R_RISCV_"))
+            .map(|line| {
+                assert!(line.contains("R_RISCV_RELATIVE"), "{relocs}");
+                let fields: Vec<_> = line.split_whitespace().collect();
+                [fields[0], fields[3]].map(|field| u64::from_str_radix(field, 16).unwrap()).to_vec()
+            })
+            .collect();
+        rows.sort();
+        assert_eq!(rows, [[words, start], [words + 8, words + 20]], "{relocs}");
+        for high in [words + 4, words + 12] {
+            assert_eq!(read_at_va(&image, high, 4), [0; 4]);
+        }
+    }
+    assert!(!link(&["-shared"]).status.success(), "the loader cannot fill a word for `_start`");
+}

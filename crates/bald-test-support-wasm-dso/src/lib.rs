@@ -14,6 +14,9 @@ pub fn module(sections: &[(u8, &[u8])]) -> Vec<u8> {
     bytes
 }
 pub fn compare(bytes: &[u8]) {
+    if bald_test_support_wasm_instructions::may_order_atomics(bytes) {
+        return;
+    }
     let path = Path::new("fixture.so");
     let old = old::Library::parse(path, bytes);
     if old

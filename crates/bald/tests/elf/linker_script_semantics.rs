@@ -4188,8 +4188,9 @@ fn requested_android_notes_obey_discard_and_have_valid_partial_payloads() {
                     "backend note must not keep a duplicate header: {headers}"
                 );
                 let host = repeated_section_snapshots(&output, ".host");
-                if discard {
-                    assert!(host.is_empty());
+                // LLD 18 and 21 write no note for mode none, whatever else is asked.
+                if discard || mode == "none" {
+                    assert!(host.is_empty(), "{args:?} {mode} {discard}");
                 } else {
                     assert_eq!(host.len(), 1);
                     assert_eq!(host[0].0, "NOTE");

@@ -12,6 +12,7 @@ rust-version.workspace = true
 anyhow.workspace = true
 bald-args-elf.workspace = true
 bald-elf-types.workspace = true
+bald-layout-control.workspace = true
 bald-input-types.workspace = true
 bald-dynamic.workspace = true
 bald-script-fill-eval.workspace = true

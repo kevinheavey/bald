@@ -118,10 +118,9 @@ impl EarlyMap {
         self.mapping.faulted.load(Ordering::Relaxed)
     }
 
-    /// The views alone: an output keeps them until the process exits, and
-    /// must not stay open for writing (see `bald_output_windows_map::View`).
-    pub fn into_views(self) -> impl Send + use<> {
-        self.mapping
+    /// The views, for the output transaction to hold, and the file.
+    pub fn into_parts(self) -> (impl Send + use<>, std::fs::File) {
+        (self.mapping, self.file)
     }
 
     /// Unmap everything and return the file, whatever length it now has.

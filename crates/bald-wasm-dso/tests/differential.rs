@@ -188,3 +188,15 @@ fn interface_name_limit_and_trailing_bytes() {
         compare(&module(&[(id, &[0, 0])]));
     }
 }
+
+/// An initializer with an ordered atomic access, which the old parser misreads.
+#[test]
+fn atomic_orderings_are_left_out() {
+    for tail in [&[0xff, 0, 0x0b][..], &[1, 4, 0x0b], &[0x0b, 0x0b]] {
+        let access = [&[0xfe, 0x10, 0x22], tail].concat();
+        expression(&access);
+        for kind in 0..7 {
+            fuzz(&[&[kind], &access[..]].concat());
+        }
+    }
+}

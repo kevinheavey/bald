@@ -1418,14 +1418,18 @@ fn arm64ec_text_may_be_merged_into_another_section() {
     );
     let x64 = t.assemble("x64", "x86_64-windows", ".text\n.globl xf\nxf: ret\n");
     let library = arm64ec_imports(&t, 1);
-    let exe = t.path("merged.exe");
-    run(bald_msvc("#main", &exe)
-        .args(["/machine:arm64ec", "/merge:.text=.foo", "/include:xf"])
-        .args([&code, &x64, &helper, &library, &config]));
-    let map = readobj(&["--coff-load-config"], &exe);
-    let (foo, _) = pe_section(&exe, b".foo");
-    let map = map.split("CodeMap [").nth(1).unwrap().split(']').next().unwrap();
-    assert!(map.contains(&format!("0x{foo:X}")) && map.contains("ARM64EC") && map.contains("X64"), "{map}");
+    // Into `.data`, the image's sections also change places.
+    for into in [".foo", ".data"] {
+        let exe = t.path("merged.exe");
+        run(bald_msvc("#main", &exe)
+            .args(["/machine:arm64ec", "/include:xf"])
+            .arg(format!("/merge:.text={into}"))
+            .args([&code, &x64, &helper, &library, &config]));
+        let map = readobj(&["--coff-load-config"], &exe);
+        let (section, _) = pe_section(&exe, into.as_bytes());
+        let map = map.split("CodeMap [").nth(1).unwrap().split(']').next().unwrap();
+        assert!(map.contains(&format!("0x{section:X}")) && map.contains("ARM64EC") && map.contains("X64"), "{map}");
+    }
 }
 
 /// Nothing extends an `adr` (±1 MiB): an incremental layout must not put

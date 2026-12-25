@@ -89,7 +89,7 @@ pub fn patch<T>(
         build_id::refresh(id, &mut file, &mut writes, output_size)?;
     }
     let report = prepare_report(reframed.map.as_deref())?;
-    write_staged(par, &opts.module.output, file, &writes, output_size)?;
+    write_staged(par, cache, &opts.module.output, file, &writes, output_size)?;
     let dirty: Vec<_> = (writes.iter()).map(|(at, bytes)| *at as usize..*at as usize + bytes.len()).collect();
     bald_fast_relink_commit::commit_foreign(par, cache, changes, &dirty);
     snapshot.rename(changes.cache.rename.as_ref().map_or(&[][..], |rename| &rename.renamed[..]));
@@ -122,6 +122,7 @@ pub fn patch<T>(
 /// a fresh output.
 pub fn write_staged(
     par: &bald_par::Par,
+    cache: CacheCommit<'_>,
     path: &std::path::Path,
     file: std::fs::File,
     writes: &[(u64, Vec<u8>)],
@@ -139,10 +140,12 @@ pub fn write_staged(
     bald_output_patch_write::write_ranges(&file, writes.iter().map(|(at, bytes)| (*at, bytes.as_slice())), Some(size))
         .map_err(|_| String::from("the output cannot be written"))?;
     drop(file);
+    bald_input_cache_store::settle_written(cache, transaction.resolve(path));
     let committed =
         transaction.commit(par).map_err(|failure| format!("the output cannot be published: {}", failure.error))?;
+    // The commit of the cache touches an output that is not settled yet.
     bald_wasm_options::remove_superseded(committed);
-    bald_input_cache_io::touch_modified(path).map_err(|_| String::from("the output cannot be touched"))
+    Ok(())
 }
 
 /// What patching reads and accumulates: the old output, and the writes.
@@ -478,9 +481,17 @@ mod tests {
         // A descriptor that refuses writes fails the patch partway.
         let file = std::fs::File::open(&path).unwrap();
         let writes = vec![(5, b"new".to_vec())];
+        let disabled = bald_input_cache_state::CacheHandles::new(None).commit();
         // Staged, then refused at the first write.
         assert_eq!(
-            bald_test_support_par::par(|par| write_staged(par, &path, file, &writes, b"\0asm-new-bytes".len() as u64)),
+            bald_test_support_par::par(|par| write_staged(
+                par,
+                disabled,
+                &path,
+                file,
+                &writes,
+                b"\0asm-new-bytes".len() as u64
+            )),
             Err(String::from("the output cannot be written"))
         );
         // The output's storage was reused: no output, and no working file.
@@ -494,8 +505,11 @@ mod tests {
         let (path, _) = output("written");
         let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
         let writes = vec![(5, b"new".to_vec())];
-        bald_test_support_par::par(|par| write_staged(par, &path, file, &writes, b"\0asm-new-bytes".len() as u64))
-            .unwrap();
+        let disabled = bald_input_cache_state::CacheHandles::new(None).commit();
+        bald_test_support_par::par(|par| {
+            write_staged(par, disabled, &path, file, &writes, b"\0asm-new-bytes".len() as u64)
+        })
+        .unwrap();
         assert_eq!(std::fs::read(&path).unwrap(), b"\0asm-new-bytes");
         std::fs::remove_file(&path).unwrap();
     }

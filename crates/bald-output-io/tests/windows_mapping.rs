@@ -13,11 +13,32 @@ fn read_without_writers(path: &std::path::Path) -> Vec<u8> {
     bytes
 }
 
+/// The worker of a command-line link goes on after the build was released.
+#[test]
+fn a_committed_pdb_has_no_writer() {
+    bald_test_support_par::par(|par| {
+        let directory = tempfile::tempdir().unwrap();
+        let output = directory.path().join("output.pdb");
+        let transaction = OutputTransaction::default();
+        write_pdb_artifact(par, &output, 5 << 20, &transaction, &mut |out| {
+            out.fill(7);
+            Ok(())
+        })
+        .unwrap();
+        let _committed = transaction.commit(par).map_err(|failure| failure.error).unwrap();
+        assert_eq!(read_without_writers(&output), vec![7; 5 << 20]);
+        let modified = std::fs::metadata(&output).unwrap().modified().unwrap();
+        bald_output_unmap::run_after_release(true);
+        assert_eq!(read_without_writers(&output).len(), 5 << 20);
+        assert_eq!(std::fs::metadata(&output).unwrap().modified().unwrap(), modified);
+    });
+}
+
 #[test]
 fn mapped_artifacts_are_readable_and_rollback_preserves_hardlink_peer() {
     bald_test_support_par::par(|par| {
         // Rewrite outputs as a host process does: a command-line link leaves a
-        // committed view for its exit to unmap, which would hold the file here.
+        // view for the flush after the link, which would hold the file here.
         let _scope = bald_execution::Scope::enter(None).unwrap();
         let nonce = std::time::SystemTime::UNIX_EPOCH.elapsed().unwrap().as_nanos();
         let directory = std::env::temp_dir().join(format!("bald-pdb-map-{}-{nonce}", std::process::id()));

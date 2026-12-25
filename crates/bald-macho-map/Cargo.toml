@@ -20,6 +20,7 @@ bald-macho-core.workspace = true
 bald-macho-ids.workspace = true
 bald-macho-input.workspace = true
 bald-macho-names.workspace = true
+rustc-hash.workspace = true
 
 [lints]
 workspace = true

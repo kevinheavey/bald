@@ -180,6 +180,13 @@ pub fn plan(args: &LinkArgs<'_, '_>, positions: &[u32], end: usize) -> Plan {
             }
         }
     }
+    let mut source_orders = FxHashMap::<&[u8], usize>::default();
+    if !lld && !args.elf.dynamic.defsym_aliases.is_empty() {
+        for (index, (name, ..)) in args.elf.dynamic.extraction_definitions.iter().enumerate() {
+            source_orders.entry(name).or_insert(index);
+        }
+    }
+    let source_order = |name: &[u8]| source_orders.get(name).copied();
     for (name, target) in &args.elf.dynamic.defsym_aliases {
         let (position, scan_position) = if lld {
             (end, end)
@@ -193,7 +200,17 @@ pub fn plan(args: &LinkArgs<'_, '_>, positions: &[u32], end: usize) -> Plan {
         if !lld && name == target {
             self_reads.borrow_mut().insert(name.as_bytes().to_vec());
         }
-        plan.reads.push(Read { guard: None, name: target.as_str().into(), position, scan_position });
+        let read = Read { guard: None, name: target.as_str().into(), position, scan_position };
+        if !lld && name != target {
+            // Among the script's assignments in command-line order: only an
+            // earlier one can ask for the alias's name.
+            let place = source_order(name.as_bytes())
+                .and_then(|own| plan.provides.iter().position(|p| source_order(p.name.as_bytes()) > Some(own)))
+                .unwrap_or(plan.provides.len());
+            let reads = vec![read.clone()];
+            plan.provides.insert(place, Provide { position, name: name.as_str().into(), reads, unconditional: true });
+        }
+        plan.reads.push(read);
     }
     // Where the first PROVIDE of each name is.
     let mut provides = FxHashMap::default();

@@ -68,13 +68,22 @@ fn a_script_or_defsym_alias_stops_archive_extraction() {
     let main = gcc(&t, "main.c", "void f (void);\nvoid g (void) {}\nvoid _start (void) { f (); }\n");
     let plain = t.write("plain.t", "SECTIONS { .text : { *(.text) } .data : { *(.data) } }");
     let assigns = t.write("assigns.t", "f = g; SECTIONS { .text : { *(.text) } .data : { *(.data) } }");
-    let (plain, assigns) = (plain.to_str().unwrap(), assigns.to_str().unwrap());
+    let reads = t.write("reads.t", "x = f; SECTIONS { .text : { *(.text) } .data : { *(.data) } }");
+    let (plain, assigns, reads) = (plain.to_str().unwrap(), assigns.to_str().unwrap(), reads.to_str().unwrap());
     for (args, extracted) in [
         (&["--defsym=f=g"][..], false),
         (&["--defsym=f=g+0"], false),
         (&["-T", plain, "--defsym=f=g"], false),
         (&["-T", assigns], false),
         (&["-T", assigns, "-u", "f"], true),
+        (&["-u", "f", "--defsym=f=g"], true),
+        (&["--defsym=f=g", "-u", "f"], true),
+        (&["--defsym=x=f", "--defsym=f=g"], true),
+        (&["--defsym=f=g", "--defsym=x=f"], false),
+        (&["--defsym=x=f+0", "--defsym=f=g"], true),
+        (&["--defsym=f=g", "--defsym=x=f+0"], false),
+        (&["-T", reads, "--defsym=f=g"], true),
+        (&["--defsym=f=g", "-T", reads], false),
     ] {
         let exe = linked(t.path("a.out"), args, &[&main, &lib]);
         assert_eq!(nm(&[], &exe).contains("f_marker"), extracted, "{args:?}");
