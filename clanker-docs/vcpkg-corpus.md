@@ -76,3 +76,16 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
 - MSBuild follows the files that a tool uses with a DLL, which writes its lists as each process exits, and deletes them
   once the linker is done. Bald's worker still had one open, and CPython's build failed. A tracked link now
   has no worker. `probe:tracked` checks the lists.
+- CMake writes a .def file with a DLL's symbols, up to the first `@@`. For a precompiled header's
+  `__@@_PchSym_...` that leaves `__`, and only `link.exe` finds the symbol by it (simdjson). `link.exe` drops
+  a first `?` or `@` (or, on x86, `_`) and all from the next `@` on, and refuses a name that several
+  symbols then have. Bald, like LLD, knew few of these spellings on x64; now it tries them all, after LLD's. Test:
+  `msvc_exports_find_every_decoration_of_a_name` in
+  [`exports.rs`](../crates/bald/tests/pe/exports.rs); `probe:spellings` shows what `link.exe` takes. If a name
+  fits a C++ symbol and also `name@@8`, `link.exe` takes the latter, and Bald still the C++ one, like LLD.
+
+## Limits that remain
+
+- The copies of deleted outputs that let Bald patch after Cargo's deletion are hard links beside the
+  relink cache, in `%LOCALAPPDATA%`. For a project on another volume than that there are none, and each such link is a
+  full one. `probe:deleted` shows both cases.

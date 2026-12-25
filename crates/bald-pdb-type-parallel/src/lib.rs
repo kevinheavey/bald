@@ -11,6 +11,7 @@ use bald_binary_read::endian::{ByteOrder, Le};
 use bald_codeview_types::{FIRST, Index, Map, Merged, Records, Reference, ServerFacts, Space, TypeSink, u32_at};
 use bald_hash_groups::{Group, Groups};
 use bald_par::{Par, ParIteratorExt};
+use bald_parallel_write::prefetch_read;
 use bald_pdb_model::TypeSource;
 use bald_pdb_type_facts::ahead::Ready;
 use bald_pdb_type_facts::{Facts, Numbering, Scratch, Streams, normalized};
@@ -226,8 +227,7 @@ fn grouped(
         .map(|(at, source)| {
             let facts = source.facts;
             let mut records = vec![Index { space: Space::Type, value: 0 }; facts.records.len()];
-            for (rank, (group, _)) in groups.of(at, 0).enumerate() {
-                let index = indices.get(group);
+            for (rank, index) in indices.of(groups.of(at, 0).map(|(group, _)| group)).enumerate() {
                 let space = if index & ITEM != 0 { Space::Id } else { Space::Type };
                 records[facts.index(rank)] = Index { space, value: index & !ITEM };
             }
@@ -270,8 +270,14 @@ fn grouped(
                 let Parsed { facts, streams, .. } = parsed[*source];
                 let mut taken = Vec::with_capacity(if sink.is_some() { sizes[0].1 } else { 0 });
                 let mut written = [0; 2];
-                for first in firsts {
-                    let record = &facts.records[facts.index(first.rank as usize)];
+                for (position, first) in firsts.iter().enumerate() {
+                    // The first records lie apart, in an input not read since
+                    // it was hashed: fetch the next ones.
+                    let next = |ahead| firsts.get(position + ahead);
+                    let record_of = |first: &First| &facts.records[facts.index(first.rank as usize)];
+                    next(16).into_iter().for_each(|first| prefetch_read(record_of(first)));
+                    next(8).into_iter().for_each(|first| prefetch_read(streams.record(record_of(first))));
+                    let record = record_of(first);
                     let references = record.references(&facts.references);
                     remap_record(streams.record(record), references, &maps[*source], &mut scratch)?;
                     let space = usize::from(record.space() == Space::Id);

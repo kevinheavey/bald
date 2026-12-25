@@ -74,9 +74,59 @@ impl Fresh {
     }
 }
 
+/// Of the entries of `libraries`, read one after another, the first for each
+/// name that is `open` to a provider: its place among all of them, by the
+/// name's ID (below `count`), or `u32::MAX`. Nothing for few entries.
+pub fn first_entries<M: Sync>(
+    par: &bald_par::Par,
+    libraries: &[&[(usize, M)]],
+    count: usize,
+    open: impl Fn(usize) -> bool + Sync,
+) -> Option<Vec<u32>> {
+    const MIN_ENTRIES: usize = 1 << 17;
+    let entries: usize = libraries.iter().map(|entries| entries.len()).sum();
+    if rayon::current_num_threads() == 1 || entries < MIN_ENTRIES || u32::try_from(entries).is_err() {
+        return None;
+    }
+    let first: Vec<AtomicU32> = par.into_iter(0..count).map(|_| AtomicU32::new(u32::MAX)).collect();
+    let mut start = 0;
+    let mut jobs = Vec::new();
+    for entries in libraries.iter().flat_map(|entries| entries.chunks(1 << 12)) {
+        jobs.push((start, entries));
+        start += entries.len() as u32;
+    }
+    par.iter(&jobs).for_each(|&(start, entries)| {
+        for (at, &(id, _)) in (start..).zip(entries) {
+            if first[id].load(Relaxed) > at && open(id) {
+                first[id].fetch_min(at, Relaxed);
+            }
+        }
+    });
+    Some(par.into_iter(first).map(AtomicU32::into_inner).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_open_name_has_its_first_entry() {
+        let libraries: Vec<Vec<(usize, ())>> = (0..40)
+            .map(|library| (0..library * 300).map(|at| ((at * 7919 + library) % 50_000, ())).collect())
+            .collect();
+        let lists: Vec<_> = libraries.iter().map(Vec::as_slice).collect();
+        let open = |id: usize| !id.is_multiple_of(5);
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        let first = bald_test_support_par::install(&pool, |par| first_entries(par, &lists, 50_000, open)).unwrap();
+        let mut expected = vec![u32::MAX; 50_000];
+        for (at, &(id, ())) in libraries.iter().flatten().enumerate() {
+            if open(id) && expected[id] == u32::MAX {
+                expected[id] = at as u32;
+            }
+        }
+        assert!(first == expected);
+        assert!(bald_test_support_par::install(&pool, |par| first_entries(par, &lists[..3], 50_000, open)).is_none());
+    }
 
     #[test]
     fn each_object_adds_the_names_that_no_earlier_one_has() {

@@ -289,6 +289,60 @@ impl Selection {
 }
 
 impl Queue<'_> {
+    /// Read `libraries`, whose turns follow each other, by every worker, if
+    /// they are large and none has an ARM64EC function. Until the last one is
+    /// read, only these change what is provided, and the fetches wait.
+    fn read_libraries<'n>(
+        &mut self,
+        par: &bald_par::Par,
+        libraries: &[(usize, &LibraryIndex)],
+        name: &impl Fn(usize, usize) -> &'n [u8],
+    ) -> bool {
+        let selection = &mut self.selection;
+        let lists: Vec<&[(usize, Member)]> = libraries.iter().map(|(_, library)| &library.entries[..]).collect();
+        if libraries.iter().any(|(slot, library)| !library.pairs.is_empty() || *slot as u64 >= SPILLED >> OFFSET_BITS) {
+            return false;
+        }
+        let known = selection.lazy.len();
+        let fits = |&(id, (_, offset)): &(usize, Member)| id < known && offset < 1 << OFFSET_BITS;
+        if lists.iter().map(|list| list.len()).sum::<usize>() < 1 << 17
+            || !par.iter(&lists).all(|list| list.iter().all(fits))
+        {
+            return false;
+        }
+        let open = |id| !selection.state.is_defined(id) && !selection.provides(id);
+        let Some(first) = bald_pe_extract_fresh::first_entries(par, &lists, known, open) else { return false };
+        let starts: Vec<usize> =
+            (lists.iter()).scan(0, |end, list| Some(std::mem::replace(end, *end + list.len()))).collect();
+        let state = &selection.state;
+        // Each fetch's library, its entry there, and the name's ID.
+        let mut fetches: Vec<(usize, usize, usize)> = (par.iter_mut(&mut selection.lazy).zip(first).enumerate())
+            .filter(|(_, (_, first))| *first != u32::MAX)
+            .filter_map(|(id, (word, first))| {
+                let library = starts.partition_point(|&start| start <= first as usize) - 1;
+                let at = first as usize - starts[library];
+                let (slot, offset) = lists[library][at].1;
+                let settled = *word & SETTLED;
+                let fetched = settled == 0 && state.referenced_undefined(id);
+                *word = settled | ((slot as u64) << OFFSET_BITS) | offset | if fetched { SETTLED } else { 0 };
+                fetched.then_some((library, at, id))
+            })
+            .collect();
+        fetches.sort_unstable();
+        for fetches in fetches.chunk_by_mut(|a, b| a.0 == b.0) {
+            let (slot, library) = libraries[fetches[0].0];
+            if !library.positions.is_empty() {
+                let name = |at: usize| name(slot, library.positions[at]);
+                fetches.sort_by(|a, b| name(a.1).cmp(name(b.1)));
+            }
+            for &(_, at, id) in &*fetches {
+                selection.fetching.push(id);
+                self.tasks.push_back(Task::Member(library.entries[at].1, id));
+            }
+        }
+        true
+    }
+
     /// A reference to `id`: fetch its provider if a read library has one.
     fn reference(&mut self, id: usize) -> Result<()> {
         let selection = &mut self.selection;
@@ -650,7 +704,26 @@ pub fn walk_with_optional<'s, 'i, 'n, L: Into<Loaded>>(
     let (mut checkpoint, mut tried) = (None, false);
     // `point`: where a drain that may keep a checkpoint runs.
     let mut drain = |queue: &mut Queue<'s>, point: Option<&Point>| -> Result<()> {
+        // Libraries left of a run that is read one by one.
+        let mut single = 0usize;
         while let Some(task) = queue.tasks.pop_front() {
+            if single > 0 {
+                single -= 1;
+            } else if let Task::Library(slot) = task
+                && matches!(queue.tasks.front(), Some(Task::Library(_)))
+            {
+                let run = queue.tasks.iter().map_while(|task| match task {
+                    Task::Library(slot) => Some(*slot),
+                    Task::Object(..) | Task::Imports(_) | Task::Member(..) | Task::Loaded(..) => None,
+                });
+                let slots: Vec<usize> = std::iter::once(slot).chain(run).collect();
+                let libraries: Vec<_> = slots.iter().filter_map(|&slot| Some((slot, index(slot)?))).collect();
+                if queue.read_libraries(par, &libraries, &name) {
+                    queue.tasks.drain(..slots.len() - 1);
+                    continue;
+                }
+                single = slots.len() - 1;
+            }
             match task {
                 Task::Object(parsed, fresh) => queue.parse::<true>(parsed, fresh.as_ref())?,
                 Task::Imports(parsed) => queue.parse::<false>(parsed, None)?,

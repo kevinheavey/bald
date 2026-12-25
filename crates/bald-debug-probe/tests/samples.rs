@@ -1,4 +1,4 @@
-use super::{SAMPLE, object_debug_info, sample, sample_gcc_lto, sample_patchable, startup_object};
+use bald_debug_probe::{SAMPLE, object_debug_info, sample, sample_gcc_lto, sample_patchable, startup_object};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -150,7 +150,7 @@ fn many_sections_are_read_from_the_end() {
             eprintln!("skipping: {target}: no clang for it");
             continue;
         };
-        assert!(std::fs::metadata(&without).unwrap().len() > 2 * super::WHOLE_NAMES, "{target}");
+        assert!(std::fs::metadata(&without).unwrap().len() > 2 * (64 << 10), "{target}");
         assert_eq!(probe(&with), Some(true), "{target}");
         assert_eq!(probe(&without), Some(false), "{target}");
     }
@@ -258,6 +258,17 @@ fn gcc_lto_code_is_told_from_machine_code() {
     let made = dir.path().join("ccAbCdEf.ltrans0.ltrans.o");
     std::fs::copy(dir.path().join("plain.o"), &made).unwrap();
     assert_eq!(sample_gcc_lto([dir.path().join("plain.o").as_path(), &made]), Some(true));
+    // The first member of an archive answers for it, long names and all.
+    let plain = dir.path().join("plain.o");
+    for (name, lto) in [("plain", false), ("slim", true)] {
+        let (long, archive) =
+            (dir.path().join(format!("{name}-of-a-long-name.o")), dir.path().join(format!("{name}.a")));
+        std::fs::copy(dir.path().join(format!("{name}.o")), &long).unwrap();
+        let built = Command::new("gcc-ar").arg("rcs").arg(&archive).args([&long, &plain]).status();
+        assert!(built.unwrap().success());
+        assert_eq!(sample_gcc_lto([archive.as_path()]), Some(lto), "{name}");
+        assert_eq!(sample_gcc_lto([plain.as_path(), &archive]), Some(lto), "{name}");
+    }
     let text = dir.path().join("text.o");
     std::fs::write(&text, "no object").unwrap();
     assert_eq!(sample_gcc_lto([text.as_path()]), None);

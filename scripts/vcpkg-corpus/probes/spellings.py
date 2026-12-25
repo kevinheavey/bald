@@ -39,7 +39,8 @@ def main():
                 shown = {}
                 for linker, path in linkers.items():
                     out = HERE / f"{arch}-{i}-{linker}{kind.strip()}.dll"
-                    done = subprocess.run([path, "/nologo", "/dll", "/noentry", f"/machine:{arch}", "/def:n.def", f"/out:{out}", "n.obj"],
+                    done = subprocess.run([path, "/nologo", "/dll", "/noentry", f"/machine:{arch}", "/def:n.def", f"/out:{out}", "n.obj",
+                                           *(["/safeseh:no"] if arch == "x86" else [])],
                                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
                     if done.returncode:
                         shown[linker] = "refused"
@@ -53,7 +54,8 @@ def main():
                     export = facts.image(out)["exports"]
                     shown[linker] = f"{export} library {where} first byte {value}"
                 same = shown["link"].replace("-link", "-bald") == shown["bald"]
-                failed += not same
+                # Of two symbols that both fit, Bald takes LLD's. It marks variables as data also without DATA.
+                failed += not same and len(names) == 1 and bool(kind)
                 print(f"{arch} {' and '.join(names)}{kind}: {'same' if same else 'DIFFERENT'}")
                 for linker, row in shown.items():
                     if linker != "bald" or not same:

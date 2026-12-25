@@ -3,23 +3,23 @@
 //! symbols) intern in parallel while assigning exactly the IDs that serial
 //! interning in batch order would.
 
+mod index;
+
 use bald_parallel_write::{Exactly, runs};
+use index::{AHEAD, Key, SHARD_BITS, Shard, Slot, shard};
 use rayon::prelude::*;
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-const SHARD_BITS: u32 = 6;
 const SHARDS: usize = 1 << SHARD_BITS;
 /// Smaller batches are not worth routing through the shards in parallel.
 const PARALLEL_MIN: usize = 16 * 1024;
-/// Shards hold IDs only, in cache; names and hashes are kept by ID.
-type Shard = hashbrown::HashTable<u32>;
 /// A running batch's entry, by the batch position of its first occurrence.
 const PENDING_ID: u32 = 1 << 31;
-/// Keep the spelling and shard hash together from a miss to insertion.
+/// Keep the spelling and its hash together from a miss to insertion.
 struct Missing<'a> {
     name: Cow<'a, [u8]>,
-    hash: u64,
+    key: Key,
 }
 pub struct ArchiveNames<'a> {
     shards: Vec<Shard>,
@@ -35,14 +35,9 @@ impl Default for ArchiveNames<'_> {
     fn default() -> Self {
         static TABLES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         let table = TABLES.fetch_add(1, Ordering::Relaxed);
-        let shards = (0..SHARDS).map(|_| Shard::new()).collect();
+        let shards = (0..SHARDS).map(|_| Shard::default()).collect();
         Self { shards, names: Vec::new(), count: 0, import_names: Vec::new(), table, hashes: Vec::new() }
     }
-}
-/// hashbrown probes with a hash's low bits and tags with its top seven: pick
-/// the shard from a remix of every bit, leaving both their entropy.
-fn shard(hash: u64) -> usize {
-    (hash.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> (u64::BITS - SHARD_BITS)) as usize
 }
 impl bald_coff::SymbolNames for ArchiveNames<'_> {
     fn table(&self) -> u64 {
@@ -80,47 +75,59 @@ impl<'a> ArchiveNames<'a> {
     pub fn table(&self) -> u64 {
         self.table
     }
-    pub fn hash(name: &[u8]) -> u64 {
-        bald_name_table::hash_slice(name)
+    /// What names are looked up by.
+    pub fn key(name: &[u8]) -> Key {
+        index::key(name)
     }
     /// Every interned name with its ID, in no particular order.
     pub fn iter(&self) -> impl Iterator<Item = (usize, &[u8])> {
-        self.shards.iter().flat_map(|shard| shard.iter().map(|&id| (id as usize, &*self.names[id as usize])))
+        self.shards.iter().flat_map(|shard| shard.iter().map(|id| (id as usize, &*self.names[id as usize])))
     }
     /// [`Self::iter`], one shard at a time across threads.
     pub fn par_iter(&self, par: &bald_par::Par) -> impl rayon::iter::ParallelIterator<Item = (usize, &[u8])> {
         use rayon::iter::ParallelIterator as _;
         let names = &self.names;
-        par.iter(&self.shards).flat_map_iter(move |shard| shard.iter().map(|&id| (id as usize, &*names[id as usize])))
+        par.iter(&self.shards).flat_map_iter(move |shard| shard.iter().map(|id| (id as usize, &*names[id as usize])))
     }
     /// Import slot spellings, recorded as new names are inserted.
     pub fn import_names(&self) -> impl ExactSizeIterator<Item = (usize, &Cow<'a, [u8]>)> {
         self.import_names.iter().map(|(id, name)| (*id, name))
     }
     pub fn lookup(&self, name: &[u8]) -> Option<usize> {
-        self.lookup_hashed(name, Self::hash(name))
+        self.lookup_key(Self::key(name))
     }
-    pub fn lookup_hashed(&self, name: &[u8], hash: u64) -> Option<usize> {
-        let names = &self.names;
-        self.shards[shard(hash)].find(hash, |&id| *names[id as usize] == *name).map(|&id| id as usize)
+    pub fn lookup_key(&self, key: Key) -> Option<usize> {
+        self.shards[shard(key)].find(key).map(|id| id as usize)
+    }
+    /// Calls `found` with each of `keys`, in order, and its ID: a lookup is
+    /// mostly a wait for memory, which begins some names ahead.
+    pub fn lookup_each(&self, keys: &[Key], mut found: impl FnMut(usize, Option<usize>)) {
+        let fetch = |key: Key| self.shards[shard(key)].prefetch(key);
+        keys.iter().take(AHEAD).for_each(|&key| fetch(key));
+        for (at, &key) in keys.iter().enumerate() {
+            if let Some(&next) = keys.get(at + AHEAD) {
+                fetch(next);
+            }
+            found(at, self.lookup_key(key));
+        }
     }
     pub fn intern(&mut self, name: &[u8]) -> usize {
-        let hash = Self::hash(name);
-        self.lookup_hashed(name, hash)
-            .unwrap_or_else(|| self.insert_missing(Missing { name: Cow::Owned(name.to_vec()), hash }))
+        let key = Self::key(name);
+        self.lookup_key(key).unwrap_or_else(|| self.insert_missing(Missing { name: Cow::Owned(name.to_vec()), key }))
     }
     pub fn intern_owned(&mut self, name: Vec<u8>) -> usize {
         self.intern_cow(Cow::Owned(name))
     }
     pub fn intern_cow(&mut self, name: Cow<'a, [u8]>) -> usize {
-        let hash = Self::hash(&name);
-        self.intern_hashed(name, hash)
+        let key = Self::key(&name);
+        self.intern_keyed(name, key)
     }
-    pub fn intern_hashed(&mut self, name: Cow<'a, [u8]>, hash: u64) -> usize {
-        if let Some(id) = self.lookup_hashed(&name, hash) {
+    /// Intern `name`, whose key is `key`.
+    pub fn intern_keyed(&mut self, name: Cow<'a, [u8]>, key: Key) -> usize {
+        if let Some(id) = self.lookup_key(key) {
             return id;
         }
-        self.insert_missing(Missing { name, hash })
+        self.insert_missing(Missing { name, key })
     }
 
     /// Each `__imp_` name's bare spelling and slot, as `(public, slot)` pairs, given
@@ -137,13 +144,13 @@ impl<'a> ArchiveNames<'a> {
                     return (slot, Ok(bare));
                 }
                 let public = &name[6..];
-                let hash = Self::hash(public);
-                let id = self.lookup_hashed(public, hash).ok_or_else(|| Missing {
+                let key = Self::key(public);
+                let id = self.lookup_key(key).ok_or_else(|| Missing {
                     name: match name {
                         Cow::Borrowed(bytes) => Cow::Borrowed(&bytes[6..]),
                         Cow::Owned(_) => Cow::Owned(public.to_vec()),
                     },
-                    hash,
+                    key,
                 });
                 (slot, id)
             })
@@ -163,17 +170,16 @@ impl<'a> ArchiveNames<'a> {
     }
 
     #[inline]
-    fn insert_missing(&mut self, Missing { name, hash }: Missing<'a>) -> usize {
+    fn insert_missing(&mut self, Missing { name, key }: Missing<'a>) -> usize {
         let id = self.count;
         let stored = u32::try_from(id).ok().filter(|&id| id < PENDING_ID).expect("fewer than 2^31 symbol names");
         self.count += 1;
-        self.hashes.push(hash);
+        self.hashes.push(bald_name_table::hash_slice(&name));
         if name.starts_with(b"__imp_") {
             self.record_import_name(id, name.clone());
         }
         self.names.push(name);
-        let hashes = &self.hashes;
-        self.shards[shard(hash)].insert_unique(hash, stored, |&id| hashes[id as usize]);
+        self.shards[shard(key)].insert(key, stored);
         id
     }
 
@@ -192,62 +198,54 @@ impl<'a> ArchiveNames<'a> {
         }
         if rayon::current_num_threads() == 1 {
             // One worker: each shard reserved as below, then names in order.
-            let hashes: Vec<u64> = names.iter().map(|name| Self::hash(name)).collect();
+            let keys: Vec<Key> = names.iter().map(|name| Self::key(name)).collect();
             let mut counts = [0; SHARDS];
-            hashes.iter().for_each(|&hash| counts[shard(hash)] += 1);
+            keys.iter().for_each(|&key| counts[shard(key)] += 1);
             for (table, count) in self.shards.iter_mut().zip(counts) {
-                table.reserve(count, |&id| self.hashes[id as usize]);
+                table.reserve(count);
             }
-            return names.into_iter().zip(hashes).map(|(name, hash)| self.intern_hashed(name, hash)).collect();
+            return names.into_iter().zip(keys).map(|(name, key)| self.intern_keyed(name, key)).collect();
         }
         self.intern_all_parallel(par, names)
     }
 
     /// [`Self::intern_all`] of a large batch, across threads.
     fn intern_all_parallel(&mut self, par: &bald_par::Par, names: Vec<Cow<'a, [u8]>>) -> Vec<usize> {
-        let hashes: Vec<u64> = par.iter(&names).map(|name| Self::hash(name)).collect();
-        // Route batch positions to shards, keeping batch order in each shard.
+        // Route the names to shards, keeping batch order in each shard, and
+        // take their hashes by ID while their bytes are read.
         let chunk = names.len().div_ceil(rayon::current_num_threads() * 4);
-        let routed: Vec<Vec<Vec<u32>>> = par
-            .chunks(&hashes, chunk)
+        let (routed, hashes): (Vec<Vec<Vec<Slot>>>, Vec<Vec<u64>>) = par
+            .chunks(&names, chunk)
             .enumerate()
-            .map(|(index, hashes)| {
-                let mut routes = vec![Vec::new(); SHARDS];
-                for (offset, &hash) in hashes.iter().enumerate() {
-                    routes[shard(hash)].push((index * chunk + offset) as u32);
+            .map(|(index, names)| {
+                let room = names.len().div_ceil(SHARDS) * 5 / 4;
+                let mut routes: Vec<Vec<Slot>> = (0..SHARDS).map(|_| Vec::with_capacity(room)).collect();
+                let mut hashes = Vec::with_capacity(names.len());
+                for (offset, name) in names.iter().enumerate() {
+                    let key = Self::key(name);
+                    routes[shard(key)].push(Slot::new(key, PENDING_ID | (index * chunk + offset) as u32));
+                    hashes.push(bald_name_table::hash_slice(name));
                 }
-                routes
+                (routes, hashes)
             })
-            .collect();
+            .unzip();
         // Shards resolve names in batch order; a new one is tagged with its first batch position.
         let first: Vec<AtomicBool> = par.into_iter(0..names.len()).map(|_| AtomicBool::new(false)).collect();
-        let (stored_names, stored_hashes) = (&self.names, &self.hashes);
-        // A shard entry's name and hash, final or pending.
-        let name_of = |id: u32| {
-            if id & PENDING_ID != 0 { &*names[(id & !PENDING_ID) as usize] } else { &*stored_names[id as usize] }
-        };
-        let hash_of = |&id: &u32| {
-            if id & PENDING_ID != 0 { hashes[(id & !PENDING_ID) as usize] } else { stored_hashes[id as usize] }
-        };
         let resolved: Vec<Vec<(u32, u32)>> = par
             .iter_mut(&mut self.shards)
             .enumerate()
             .map(|(index, table)| {
-                let routed = || routed.iter().flat_map(|routes| &routes[index]);
-                let mut out = Vec::with_capacity(routed().count());
-                table.reserve(out.capacity(), hash_of);
-                for &position in routed() {
-                    let at = position as usize;
-                    let (hash, name) = (hashes[at], &names[at]);
-                    // One probe finds the name or the slot it goes in.
-                    let id = match table.entry(hash, |&id| name_of(id) == &**name, hash_of) {
-                        hashbrown::hash_table::Entry::Occupied(entry) => *entry.get(),
-                        hashbrown::hash_table::Entry::Vacant(slot) => {
-                            first[at].store(true, Ordering::Relaxed);
-                            *slot.insert(PENDING_ID | position).get()
+                let routed = || routed.iter().map(|routes| &routes[index]);
+                let mut out = Vec::with_capacity(routed().map(Vec::len).sum());
+                table.reserve(out.capacity());
+                for routed in routed() {
+                    table.enter_all(routed, |name, id, new| {
+                        let position = name.id & !PENDING_ID;
+                        if new {
+                            first[position as usize].store(true, Ordering::Relaxed);
                         }
-                    };
-                    out.push((position, id));
+                        out.push((position, id));
+                    });
                 }
                 out
             })
@@ -301,10 +299,13 @@ impl<'a> ArchiveNames<'a> {
         let run = |run: usize| before(run + 1) - before(run);
         let new = |at: usize| (first[at * chunk..]).iter().take(chunk).enumerate().filter(|(_, new)| **new);
         let runs = || par.into_iter(0..starts.len());
-        let new_hashes =
-            runs().map(|at| Exactly(new(at).map(move |(i, _)| at * chunk + i).map(|i| hashes[i]), run(at)));
+        let new_hashes = runs().map(|at| {
+            Exactly(new(at).map(move |(i, _)| at * chunk + i).map(|i| hashes[i / chunk][i % chunk]), run(at))
+        });
         let new_names =
             runs().map(|at| Exactly(new(at).map(move |(i, _)| at * chunk + i).map(|i| names[i].clone()), run(at)));
+        bald_parallel_write::reserve_to(par, &mut self.hashes, self.count + ends);
+        bald_parallel_write::reserve_to(par, &mut self.names, self.count + ends);
         par.extend(&mut self.hashes, runs::ordered(new_hashes, &before));
         par.extend(&mut self.names, runs::ordered(new_names, &before));
         self.count += ends;

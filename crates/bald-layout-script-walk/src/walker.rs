@@ -26,10 +26,10 @@ use bald_script_symbol_types::snapshots::{LoadRegion, LoadTracking, Overlay, Reg
 use rustc_hash::FxHashMap;
 use std::cell::RefCell;
 /// Whether `Settled::forget` is told of every change to a symbol or a placed
-/// section: only a script that lays the whole image out runs in order.
+/// section. For an INSERT script it is not told of symbols (`LayoutEnv::fixed`).
 fn settles(inputs: &PassInputs<'_>) -> bool {
     let sections = inputs.layout.sections;
-    !inputs.lld && inputs.assign_addresses && !sections.default_precedes && sections.insert().is_none()
+    !inputs.lld && !sections.default_precedes && (inputs.assign_addresses || sections.insert().is_some())
 }
 pub struct Walker<'pass, 'script, 'out, 'link> {
     outsecs: &'out mut [bald_layout_merge_types::OutputSection],
@@ -423,9 +423,12 @@ impl<'pass, 'script, 'out, 'link> Walker<'pass, 'script, 'out, 'link> {
         let (address, size) = (self.outsecs[section].addr, self.outsecs[section].size);
         self.dot = address;
         self.placed[section.index()] = true;
+        self.effects.loads.pause(true);
         self.replay_body(section)?;
         self.write_body_symbols(section, self.outsecs[section].script_index())?;
         self.place_lma::<false>(section, None, self.outsecs[section].align.max(1), None, (address, 0))?;
+        self.effects.loads.pause(!settles(self.inputs));
+        self.effects.loads.forget(&self.outsecs[section].name);
         self.loads.record(section, None, &self.outsecs[section]);
         if !bald_layout_script_output::cursor_tbss(&self.outsecs[section], self.inputs.lld) {
             self.dot = address + size;

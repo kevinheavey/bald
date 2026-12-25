@@ -1081,6 +1081,40 @@ fn explicit_i386_exports_find_decorated_common_targets() {
     assert!(readobj(&["--coff-imports"], &image).contains("common"));
 }
 
+/// link.exe finds a .def file's plain name in every kind of decorated symbol,
+/// unless several fit. CMake exports a precompiled header's symbol as `__`.
+#[test]
+fn msvc_exports_find_every_decoration_of_a_name() {
+    let Some(t) = P::with_tools() else { return };
+    let cases = [
+        (vec!["__@@_PchSym_@00@UkxsOlyq@4B2008FD98C1DD4"], "__", true),
+        (vec!["fast@@8"], "fast", true),
+        (vec!["?run@Task@@QEAAXXZ", "?run@@YAXXZ"], "run", true),
+        (vec!["?run@Task@@QEAAXXZ", "?run@Job@@QEAAXXZ"], "run", false),
+    ];
+    for (index, (symbols, name, found)) in cases.into_iter().enumerate() {
+        let data: String = symbols.iter().map(|s| format!("  .globl \"{s}\"\n\"{s}\": .byte 1\n")).collect();
+        let object = t.assemble(&format!("decorated{index}"), "x86_64-pc-windows-msvc", &format!("  .data\n{data}"));
+        let def = write_fixture(t.path(&format!("decorated{index}.def")), format!("EXPORTS\n  {name} DATA\n"));
+        let dll = t.path(&format!("decorated{index}.dll"));
+        let mut link = t.as_lld_link();
+        link.args(["/dll", "/noentry", "/nodefaultlib"]).path_arg("/def", &def).path_arg("/out", &dll).arg(&object);
+        if found {
+            run(&mut link);
+            assert!(readobj(&["--coff-exports"], &dll).contains(&format!("Name: {name}\n")));
+            if index == 0 {
+                // Undecorated by the loader, it would lose a `_`: the library has only `__`.
+                continue;
+            }
+            let library = std::fs::read(dll.with_extension("lib")).unwrap();
+            let import = format!("{}\0decorated{index}.dll\0", symbols[symbols.len() - 1]);
+            assert!(library.windows(import.len()).any(|bytes| bytes == import.as_bytes()), "{import}");
+        } else {
+            assert!(run_err(&mut link).contains("exported symbol `run` is undefined"));
+        }
+    }
+}
+
 /// lld-link (not MinGW) takes an i386 export name with an `@` as a symbol
 /// spelled out: `mul@8` names `mul@8`, not the stdcall `_mul@8`, so it is
 /// undefined.

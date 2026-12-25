@@ -58,6 +58,7 @@ Each script's `--help` (or docstring) has its options.
 | Mach-O scorecard | `scripts/bench-macho-captures.py --bald target/release/bald` | Fetches the captures; see [Mach-O captures](#mach-o-captures). |
 | Mach-O unwind workload | `scripts/generate-macho-unwind-corpus.py OUTPUT` | |
 | Captured-app corpus | `scripts/bench-captured-apps.py` | |
+| Recheck Bald on Gentoo's links | `scripts/gentoo-corpus/relink.py` | See [its guide](gentoo-corpus/README.md#recheck-with-a-new-bald). |
 | Complete application corpus | `scripts/bench-corpus.py` | |
 | Large C++ inputs | `scripts/prepare-large-cpp-corpus.py`, `scripts/bench-large-cpp.py` | See [BENCHMARKS.md](../clanker-docs/BENCHMARKS.md#large-c-corpus). |
 | Measure the Rust compiler link | `scripts/bench-rustc.py build\|replay\|save` | See [Rust compiler link](#rust-compiler-link). |

@@ -16,7 +16,9 @@ mod cell;
 mod records;
 use bald_dso_gnu_hash::Lookup;
 use bald_elf_abi::{Shdr, Sym};
-use bald_elf_types::{STB_WEAK, STT_COMMON, STT_FUNC, STT_GNU_IFUNC, STT_OBJECT, VER_NDX_GLOBAL, VERSYM_HIDDEN};
+use bald_elf_types::{
+    STB_WEAK, STT_COMMON, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE, STT_OBJECT, VER_NDX_GLOBAL, VERSYM_HIDDEN,
+};
 use bald_fill_regions::{Filled, Region};
 use bald_input_storage::LinkStorage;
 use bald_par::{Once, Par};
@@ -80,6 +82,14 @@ impl<'link> DsoSym<'link> {
     #[inline]
     pub fn variant_cc(self) -> bool {
         self.other & 0x80 != 0
+    }
+    /// Whether GNU ld takes a program's own definition of type `own` for this one, which has its name.
+    pub fn stands_for(self, own: u8) -> bool {
+        let function = |kind| matches!(kind, STT_FUNC | STT_GNU_IFUNC);
+        self.sym_type == own
+            || self.sym_type == STT_NOTYPE
+            || own == STT_NOTYPE
+            || function(self.sym_type) && function(own)
     }
     /// An absolute exported version-node marker has no allocated DSO section.
     pub fn is_absolute(self) -> bool {

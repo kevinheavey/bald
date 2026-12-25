@@ -107,9 +107,8 @@ pub(crate) fn prepare<'a>(
         .into_iter(parsed)
         .map(|Member { key, mut object, planned, thin, length }| {
             set_origin(&mut object, length, u32::try_from(key.location().0)?, None)?;
-            let symbols = planned.finish(&object, known.table(), |name, hash| {
-                known.lookup_hashed(name, hash).expect("its names were interned above")
-            });
+            let symbols = planned
+                .finish(&object, known.table(), |_, key| known.lookup_key(key).expect("its names were interned above"));
             if !symbols.weak_indices.is_empty() {
                 let weak = symbols.weak_indices.iter().map(|&index| id(object.symbol_name(&object.symbols[index])));
                 symbols.weak_ids.get_or_init(|| weak.collect());

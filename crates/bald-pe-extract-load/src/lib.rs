@@ -158,7 +158,7 @@ pub fn prepare<'a>(
     // In a first round that keeps only first providers, each is the first
     // place its name has in the archives: found in parallel.
     let fresh = ar_index.is_empty() && !*arm64ec && !lto.gnu_ld();
-    let mut providers = FirstProviders::new(ar_index, definer_ranks, names.symbol_count())?;
+    let mut providers = FirstProviders::new(par, ar_index, definer_ranks, names.symbol_count())?;
     if fresh {
         let slots: Vec<usize> =
             (parsed.iter().zip(&repeat_of)).filter(|(_, repeat)| repeat.is_none()).map(|((i, ..), _)| *i).collect();
@@ -351,10 +351,15 @@ struct FirstProviders<'a> {
 }
 
 impl<'a> FirstProviders<'a> {
-    fn new(members: &'a mut Vec<Option<(usize, u64)>>, ranks: &'a mut Vec<u32>, count: usize) -> Result<Self> {
+    fn new(
+        par: &bald_par::Par,
+        members: &'a mut Vec<Option<(usize, u64)>>,
+        ranks: &'a mut Vec<u32>,
+        count: usize,
+    ) -> Result<Self> {
         anyhow::ensure!(members.len() == ranks.len(), "PE archive provider ranks are inconsistent");
-        members.resize(members.len().max(count), None);
-        ranks.resize(members.len(), 0);
+        bald_parallel_write::grow_to(par, members, count, None);
+        bald_parallel_write::grow_to(par, ranks, members.len(), 0);
         Ok(Self { members, ranks })
     }
     /// The first place of each ID in `ids`, the concatenated indexes of
@@ -400,16 +405,18 @@ impl<'a> FirstProviders<'a> {
 
 #[test]
 fn first_provider_keeps_its_rank_across_restarts() {
-    let (mut members, mut ranks) = (Vec::new(), Vec::new());
-    let mut first = FirstProviders::new(&mut members, &mut ranks, 2).unwrap();
-    assert!(first.insert(1, (0, 8), 0));
-    let mut next = FirstProviders::new(&mut members, &mut ranks, 3).unwrap();
-    assert!(!next.insert(1, (3, 16), 4));
-    assert!(next.insert(2, (3, 32), usize::MAX));
-    assert_eq!(members, [None, Some((0, 8)), Some((3, 32))]);
-    assert_eq!(ranks, [0, 0, u32::MAX]);
-    ranks.pop();
-    assert!(FirstProviders::new(&mut members, &mut ranks, 3).is_err());
+    bald_test_support_par::par(|par| {
+        let (mut members, mut ranks) = (Vec::new(), Vec::new());
+        let mut first = FirstProviders::new(par, &mut members, &mut ranks, 2).unwrap();
+        assert!(first.insert(1, (0, 8), 0));
+        let mut next = FirstProviders::new(par, &mut members, &mut ranks, 3).unwrap();
+        assert!(!next.insert(1, (3, 16), 4));
+        assert!(next.insert(2, (3, 32), usize::MAX));
+        assert_eq!(members, [None, Some((0, 8)), Some((3, 32))]);
+        assert_eq!(ranks, [0, 0, u32::MAX]);
+        ranks.pop();
+        assert!(FirstProviders::new(par, &mut members, &mut ranks, 3).is_err());
+    });
 }
 
 #[test]
@@ -420,7 +427,7 @@ fn parallel_providers_are_those_of_serial_insertion() {
         let member = |archive: usize, rank: usize| (archive * 10, (archive * 100 + rank) as u64);
         for loaded in [vec![], vec![false, true, false, false, true]] {
             let (mut members, mut ranks) = (Vec::new(), Vec::new());
-            let mut serial = FirstProviders::new(&mut members, &mut ranks, 7).unwrap();
+            let mut serial = FirstProviders::new(par, &mut members, &mut ranks, 7).unwrap();
             for (archive, ids) in indexes.iter().enumerate() {
                 if loaded.get(archive) == Some(&true) {
                     continue;
@@ -431,7 +438,7 @@ fn parallel_providers_are_those_of_serial_insertion() {
             }
             let ids = indexes.concat();
             let (mut filled, mut filled_ranks) = (Vec::new(), Vec::new());
-            let mut parallel = FirstProviders::new(&mut filled, &mut filled_ranks, 7).unwrap();
+            let mut parallel = FirstProviders::new(par, &mut filled, &mut filled_ranks, 7).unwrap();
             parallel.fill(par, &ids, &[0, 0, 3, 3, 6, 9], &loaded, &member);
             assert_eq!((filled, filled_ranks), (members, ranks));
         }

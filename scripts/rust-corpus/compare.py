@@ -44,6 +44,21 @@ def view(path):
     return facts
 
 
+def discarded(path):
+    """The size of the largest discarded piece of code that `.debug_aranges` puts at address 0."""
+    elf = Elf(Path(path).read_bytes())
+    data = next((elf.data[s["offset"]:s["offset"]+s["size"]] for s in elf.sections if s["name"] == ".debug_aranges" and not s["flags"] & 0x800), b"")
+    largest = at = 0
+    while at+12 <= len(data):
+        length = struct.unpack_from("<I", data, at)[0]
+        # Pairs of 8-byte numbers follow a header of 12 bytes, at a multiple of 16.
+        for start, size in struct.iter_unpack("<QQ", data[at+16:at+4+length]):
+            if start == 0:
+                largest = max(largest, size)
+        at += 4+length
+    return largest
+
+
 def functions(path, count):
     """Some functions of a file, with an address in the middle of each: mostly the same ones for each linker.
 
