@@ -141,8 +141,8 @@ def readCompact (b : ByteArray) (addends : Bool) (shift : Nat) : (count p offset
     let (x,q) := sleb b (first % 2 == 1) q
     let (y,q) := sleb b (first / 2 % 2 == 1) q
     let (z,q) := sleb b (addends && first / 4 % 2 == 1) q
-    let symbol := (symbol+x).toNat
-    let kind := (kind+y).toNat
+    let symbol := ((symbol+x) % 2^32).toNat
+    let kind := ((kind+y) % 2^32).toNat
     let addend := signed ((addend+z) % 2^64).toNat
     ⟨offset*2^shift % 2^64,kind,symbol,addend⟩ :: readCompact b addends shift count q offset symbol kind addend
 

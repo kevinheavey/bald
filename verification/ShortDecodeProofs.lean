@@ -28,7 +28,7 @@ structure Decoded (b : ByteArray) (f : ObjectFile) (i : FileInfo) : Prop where
   sections : f.sections.size = i.sections.size ∧ ∀ (n : Nat), n < i.sections.size → ∃ s, (readSections b)[n]? = some s ∧ SameSection b n s f.sections[n]!
   count : f.symbols.size = i.symbols.size
   symbols : ∀ (n : Nat) z, i.symbols[n]? = some z → n ≠ 0 → let y := f.symbols[n]!
-    y.name = ofLetters z.name ∧ y.binding = z.binding ∧ y.kind = z.kind ∧ y.location = placed z.sect
+    y.name = ofLetters z.name ∧ y.binding = z.binding ∧ y.kind = z.kind ∧ y.location = placed z.sect ∧ y.value = z.value ∧ y.size = z.size
   /-- The first symbol has no place, whatever its row says. -/
   empty : ∀ z, i.symbols[0]? = some z → f.symbols[0]!.name = ofLetters z.name ∧ f.symbols[0]!.location = .undefined
   comdats : f.comdats = (i.sections.toList.filter fun s => s.kind == 17 && num b s.start 4 == 1).map fun s =>
@@ -127,7 +127,7 @@ theorem decoded {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b = .ok
   obtain ⟨count,rows⟩ := array_mapM_ok ys
   simp only [Array.size_range] at count
   have row_at : ∀ (n : Nat) z, i.symbols[n]? = some z → ∃ y, symbols[n]! = y ∧ y.name = ofLetters z.name ∧ y.binding = z.binding ∧ y.kind = z.kind ∧
-      y.location = if n = 0 then .undefined else placed z.sect := fun n z hz => by
+      (y.location = if n = 0 then .undefined else placed z.sect) ∧ y.value = z.value ∧ y.size = z.size := fun n z hz => by
     have lt := (Array.getElem?_eq_some_iff.mp hz).1
     obtain ⟨y,hy,read⟩ := rows n n (by simp [lt])
     rw [show i.symbols[n]! = z by rw [getElem!_def,hz]] at read
@@ -135,9 +135,10 @@ theorem decoded {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b = .ok
     obtain ⟨_,_,read⟩ := bind_ok.mp read
     obtain ⟨_,_,read⟩ := bind_ok.mp read
     obtain ⟨_,_,read⟩ := bind_ok.mp read
-    have final : ∀ {place : Location} {other value size low : Nat}, (pure (⟨ofLetters z.name,z.binding,z.kind,other,place,value,size,low⟩ : InputSymbol) : CoreLink.Result InputSymbol) = .ok y →
-        y.name = ofLetters z.name ∧ y.binding = z.binding ∧ y.kind = z.kind ∧ y.location = place := fun h => by cases h; exact ⟨rfl,rfl,rfl,rfl⟩
-    have ends : y.name = ofLetters z.name ∧ y.binding = z.binding ∧ y.kind = z.kind ∧ y.location = (if (n == 0) = true then .undefined else placed z.sect) := by
+    have final : ∀ {place : Location} {other low : Nat}, (pure (⟨ofLetters z.name,z.binding,z.kind,other,place,z.value,z.size,low⟩ : InputSymbol) : CoreLink.Result InputSymbol) = .ok y →
+        y.name = ofLetters z.name ∧ y.binding = z.binding ∧ y.kind = z.kind ∧ y.location = place ∧ y.value = z.value ∧ y.size = z.size := fun h => by cases h; exact ⟨rfl,rfl,rfl,rfl,rfl,rfl⟩
+    have ends : y.name = ofLetters z.name ∧ y.binding = z.binding ∧ y.kind = z.kind ∧ y.location = (if (n == 0) = true then .undefined else placed z.sect) ∧
+        y.value = z.value ∧ y.size = z.size := by
       dsimp only at read
       by_cases zero : (n == 0) = true
       all_goals
@@ -161,10 +162,10 @@ theorem decoded {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b = .ok
     fun {s g} hs hy hc h => ⟨i,t,info,by rw [hs]; exact ⟨size,parts⟩,by rw [hy]; exact count,
       fun n z hz ne => by
         obtain ⟨y,eq,a,b,c,d⟩ := row_at n z hz
-        rw [hy,eq]; exact ⟨a,b,c,by rw [d,ite_eq_right ne]⟩,
+        rw [hy,eq]; exact ⟨a,b,c,by rw [d.1,ite_eq_right ne],d.2⟩,
       fun z hz => by
         obtain ⟨y,eq,a,_,_,d⟩ := row_at 0 z hz
-        rw [hy,eq]; exact ⟨a,by rw [d,ite_eq_left rfl]⟩,
+        rw [hy,eq]; exact ⟨a,by rw [d.1,ite_eq_left rfl]⟩,
       by rw [hc,hs,hy]; exact h.1,by rw [hy,hs]; exact fun s m => h.2 s (Array.mem_toList_iff.mpr m)⟩
   split at ok
   · obtain ⟨_,_,ok⟩ := bind_ok.mp ok
@@ -215,9 +216,11 @@ theorem sect_inside {b : ByteArray} {i : FileInfo} (t : Tables b i) {n : Nat} {z
 /-- An object that the Lean linker accepts is the one that the short description reads from the same bytes. The conditions leave out
 damaged tables, symbol versions, and definitions in sections that no linker puts in its output. -/
 theorem decoded_same {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b = .ok f) (x86 : f.machine = .x86) (member : Bool)
-    (first : ∀ s, (readObject b member).symbols[0]? = some s → s.bind = 0)
+    (first : ∀ s, (readObject b member).symbols[0]? = some s → s.bind = 0 ∧ s.place = 0)
     (plain : ∀ (n : Nat), n < f.symbols.size → f.symbols[n]!.name.splitOn "@" = [f.symbols[n]!.name])
-    (stays : ∀ (n : Nat), n < f.symbols.size → f.symbols[n]!.binding ≠ 0 → ∀ k, f.symbols[n]!.location = .inside k → f.sections[k]!.flags &&& 0x80000000 = 0) :
+    (stays : ∀ (n : Nat), n < f.symbols.size → f.symbols[n]!.binding ≠ 0 → ∀ k, f.symbols[n]!.location = .inside k → f.sections[k]!.flags &&& 0x80000000 = 0)
+    (relocs : ∀ (n : Nat) (s : Section), (readSections b)[n]? = some s → s.loaded = true →
+      (readObject b member).relocs[n]! = f.sections[n]!.relocs.toList.map fun r => ⟨s.source r.offset,r.code,r.symbol,r.addend⟩) :
     SameObject (readObject b member) f := by
   obtain ⟨i,d⟩ := decoded ok x86
   obtain ⟨size,each⟩ := ours_symbols d.tables
@@ -230,11 +233,11 @@ theorem decoded_same {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b 
   have spelt : ∀ {n : Nat} {s : Symbol} {z}, (readSymbols b (readSections b))[n]? = some s → SameRow s z → letters (ofLetters z.name) = s.name := fun hs row => by
     rw [← row.name]
     exact CoreLink.letters_exact (name_small (Array.mem_of_getElem? hs))
-  refine ⟨by rw [d.count]; exact size.symm,fun s hs => ?_,x86,fun n s hs ne => ?_,?_,plain,stays⟩
+  refine ⟨by rw [d.count]; exact size.symm,fun s hs => ?_,x86,fun n s hs ne => ?_,?_,plain,stays,fun n s hs ne => ?_,?_,relocs⟩
   · obtain ⟨z,_,row⟩ := both 0 s hs
-    exact ⟨first s hs,row.same⟩
+    exact ⟨(first s hs).1,row.same,(first s hs).2⟩
   · obtain ⟨z,hz,row⟩ := both n s hs
-    obtain ⟨name,bind,kind,place⟩ := d.symbols n z hz ne
+    obtain ⟨name,bind,kind,place,_⟩ := d.symbols n z hz ne
     refine ⟨by rw [name]; exact spelt hs row,by rw [bind]; exact row.bind.symm,by rw [kind]; exact row.kind.symm,row.same,?_⟩
     rw [place]
     rcases row.place with ⟨c,a,p,small⟩ | ⟨a,sect⟩ | ⟨c,a,sect⟩
@@ -301,7 +304,7 @@ theorem decoded_same {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b 
         rw [signature,(d.empty z hz).2] at named
         simp only [none_] at named
         cases named
-      have loc := (d.symbols _ z hz ne).2.2.2
+      have loc := (d.symbols _ z hz ne).2.2.2.1
       unfold signature at named ⊢
       rcases row.place with ⟨c,a,p,small⟩ | ⟨a,sect⟩ | ⟨c,a,sect⟩
       · by_cases zero : z.sect = 0
@@ -323,5 +326,14 @@ theorem decoded_same {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b 
       split
       · rw [some_]; rfl
       · rfl
+  · obtain ⟨z,hz,row⟩ := both n s hs
+    obtain ⟨_,_,_,_,value,size⟩ := d.symbols n z hz ne
+    exact ⟨value.trans row.value.symm,size.trans row.size.symm⟩
+  · have many : i.sections.size = (readSections b).size := by rw [d.tables.sections]; simp
+    refine ⟨d.sections.1.trans many,fun n s hs => ?_⟩
+    have lt : n < (readSections b).size := (Array.getElem?_eq_some_iff.mp hs).1
+    obtain ⟨s',hs',same⟩ := d.sections.2 n (by omega)
+    cases hs.symm.trans hs'
+    exact same
 
 end Short
