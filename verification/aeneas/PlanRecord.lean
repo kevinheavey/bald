@@ -95,23 +95,35 @@ theorem step_fresh {cached : CachedPatch} {c chash time data output} {f : PatchF
     rw [built.parts]
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ mp))
 
-/-- Section `i` has the number `i`. -/
-def Numbered : Prop := ∀ i s, bald_input_types.SectionId.from_usize_unchecked (σ := σ) i = ok s → bald_input_types.SectionId.index s = ok i
+/-- `from_usize_unchecked` makes the section with the number that it is given. -/
+def Numbered (σ : Type) [Foreign σ] [Calls σ] : Prop :=
+  ∀ i s, bald_input_types.SectionId.index s = ok i → bald_input_types.SectionId.from_usize_unchecked (σ := σ) i = ok s
+
+private theorem index_of (numbered : Numbered σ) {i s} (low : i.val < 2^32) (h : bald_input_types.SectionId.from_usize_unchecked (σ := σ) i = ok s) :
+    bald_input_types.SectionId.index s = ok i := by
+  have e : bald_input_types.SectionId.index (UScalar.cast .U32 i) = ok i := by
+    unfold bald_input_types.SectionId.index
+    refine congrArg ok (UScalar.eq_of_val_eq ?_)
+    have a : (UScalar.cast .U32 i : Std.U32).val = i.val := by rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt low
+    change (UScalar.cast .Usize (UScalar.cast .U32 i : Std.U32)).val = i.val
+    rw [Std.U32.cast_Usize_val_eq,a]
+  rwa [ok_injective (h.symm.trans (numbered _ _ e))]
 
 /-- **The symbol table and the unwind section** leave their hashes current too, if they changed: the part for all symbols, or the one behind those of the records,
 renews them. -/
 theorem table_fresh {cached : CachedPatch} {c chash time data output} {f : PatchFile} {pb : Record} {fp : PlanBuild.Print}
     {bytes windows steps tables symbols frames} (built : PlanBuild.Built cached c chash time data output f pb fp bytes windows steps tables symbols frames)
-    (numbered : Numbered (σ := σ)) {k : Nat} {s : PlanLoop.Step} (at_ : steps[k]? = some s) (table : s.defers .Symbols ∨ s.defers .Frames) :
+    (numbered : Numbered σ) (few : fp.secs.val.length ≤ 2^32) {k : Nat} {s : PlanLoop.Step} (at_ : steps[k]? = some s) (table : s.defers .Symbols ∨ s.defers .Frames) :
     Fresh pb cached.patch_file_off (hashes f.secs.val) s := by
   have sound := built.sound k s at_
   obtain ⟨old,seen,kind,was,asked,good⟩ := sound.good
   have ms : s ∈ steps := List.mem_of_getElem? at_
+  have low : s.i.val < 2^32 := by have := (List.getElem?_eq_some_iff.mp sound.sec).1; rw [sound.i]; omega
   -- The table of the record is this section.
   have here {s' i sec} (is : some s' = some s.id) (index : bald_input_types.SectionId.index s' = ok i)
       (has : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice PlanParts.Fresh) fp.secs i = ok sec) : s' = s.id ∧ i = s.i ∧ sec = s.sec := by
     obtain rfl := Option.some.inj is
-    obtain rfl := ok_injective (index.symm.trans (numbered _ _ sound.named))
+    obtain rfl := ok_injective (index.symm.trans (index_of numbered low sound.named))
     have a := PartialLoop.got _ has
     rw [sound.i,sound.sec] at a
     exact ⟨rfl,rfl,(Option.some.inj a).symm⟩
@@ -130,6 +142,97 @@ theorem table_fresh {cached : CachedPatch} {c chash time data output} {f : Patch
       obtain ⟨rfl,rfl,rfl⟩ := here (place'.symm.trans place) index has
       exact from_part (by rw [built.parts]; simp) fields_ was' renews
     · exact absurd h (no s ms)
+
+/-- A write of the plan is for one of the two hashes of a section, and has the new one. -/
+def Known (pb : Record) (blob : Std.Usize) (steps : List PlanLoop.Step) (w : Std.Usize × Std.U64) : Prop :=
+  ∃ s ∈ steps, ∃ fields o, bald_input_cache_fingerprint.PatchBlobView.hash_field_offsets pb s.id = ok (some fields) ∧ w.1.val = (blob.val + o.val) % UScalar.size .Usize ∧
+    (fields.section = some o ∧ w.2 = s.sec.sechash ∨ fields.relocation_window = some o ∧ w.2 = s.sec.winhash)
+
+private theorem known {pb : Record} {blob : Std.Usize} {steps : List PlanLoop.Step} {s : PlanLoop.Step} (m : s ∈ steps) {fields hash_ windows_ part}
+    (has : bald_input_cache_fingerprint.PatchBlobView.hash_field_offsets pb s.id = ok (some fields)) (renews : PlanStep.Renews fields s.sec blob hash_ windows_ part) :
+    ∀ w ∈ hashes [part], Known pb blob steps w := by
+  intro w mw
+  simp only [hashes,List.flatMap_cons,List.flatMap_nil,List.append_nil,List.mem_append,Option.mem_toList] at mw
+  rcases mw with e | e
+  · have h := renews.hash
+    rw [e] at h
+    obtain ⟨value,o,is,at_⟩ := h
+    exact ⟨s,m,fields,o,has,at_,.inl ⟨is,value⟩⟩
+  · have h := renews.windows
+    rw [e] at h
+    obtain ⟨value,o,is,at_⟩ := h
+    exact ⟨s,m,fields,o,has,at_,.inr ⟨is,value⟩⟩
+
+/-- **A plan writes no other hashes** into the cache. -/
+theorem no_others {cached : CachedPatch} {c chash time data output} {f : PatchFile} {pb : Record} {fp : PlanBuild.Print}
+    {bytes windows steps tables symbols frames} (built : PlanBuild.Built cached c chash time data output f pb fp bytes windows steps tables symbols frames)
+    (numbered : Numbered σ) : ∀ w ∈ hashes f.secs.val, Known pb cached.patch_file_off steps w := by
+  -- The step of a section that a part names.
+  have step {i s sec} (named : bald_input_types.SectionId.from_usize_unchecked i = ok s) (has : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice PlanParts.Fresh) fp.secs i = ok sec) :
+      ∃ t ∈ steps, t.id = s ∧ t.sec = sec := by
+    have at_ := PartialLoop.got _ has
+    have lt := (List.getElem?_eq_some_iff.mp at_).1
+    have e : steps[i.val]? = some (steps[i.val]'(by rw [built.each]; exact lt)) := List.getElem?_eq_getElem _
+    have sound := built.sound _ _ e
+    refine ⟨_,List.mem_of_getElem? e,?_,Option.some.inj (sound.sec.symm.trans at_)⟩
+    have same : (steps[i.val]'(by rw [built.each]; exact lt)).i = i := UScalar.eq_of_val_eq sound.i
+    have n := sound.named
+    rw [same] at n
+    exact ok_injective (n.symm.trans named)
+  have all : ∀ part ∈ f.secs.val, ∀ w ∈ hashes [part], Known pb cached.patch_file_off steps w := by
+    intro part m
+    rw [built.parts] at m
+    simp only [List.mem_append] at m
+    rcases m with ((m | m) | m) | m
+    · obtain ⟨s,ms,m⟩ := List.mem_flatMap.mp m
+      obtain ⟨k,at_⟩ := List.mem_iff_getElem?.mp ms
+      obtain ⟨old,_,_,_,_,good⟩ := (built.sound k s at_).good
+      cases p : s.planned with
+      | Nothing => rw [p] at good; rw [good.1] at m; cases m
+      | Defer j => rw [p] at good; rw [good.1] at m; cases m
+      | Unplaced =>
+        rw [p] at good
+        obtain ⟨q,made,_,_,⟨fields,has,renews⟩,_⟩ := good
+        rw [made] at m; obtain rfl := List.mem_singleton.mp m
+        exact known ms has renews
+      | Kept =>
+        rw [p] at good
+        obtain ⟨q,_,_,_,_,made,_,_,_,_,_,⟨fields,has,renews⟩,_⟩ := good
+        rw [made] at m; obtain rfl := List.mem_singleton.mp m
+        exact known ms has renews
+      | Grown tail routes =>
+        rw [p] at good
+        obtain ⟨q,_,_,_,made,_,_,_,_,_,_,_,⟨fields,has,renews⟩,_⟩ := good
+        rw [made] at m; obtain rfl := List.mem_singleton.mp m
+        exact known ms has renews
+    · obtain ⟨i,_,_,s,sec,fields,named,at_,has,renews⟩ := (SymCommits.related built.tables.1).2 part m
+      obtain ⟨t,mt,rfl,rfl⟩ := step named at_
+      exact known mt has (renews 0#u64 0#u64)
+    · rcases built.symbols with ⟨_,_,_,b⟩ | ⟨_,none_⟩
+      · obtain ⟨s,i,sec,fields,_,_,part',_,_,_,index,at_,has,_,made,_,renews,_⟩ := b.part
+        rw [made] at m; obtain rfl := List.mem_singleton.mp m
+        obtain ⟨t,mt,rfl,rfl⟩ := step (numbered _ _ index) at_
+        exact known mt has renews
+      · rw [none_] at m; cases m
+    · rcases built.frames with ⟨_,b⟩ | ⟨_,none_⟩
+      · obtain ⟨s,i,_,sec,fields,_,_,_,records,last,_,index,_,_,_,at_,has,_,_,_,made,_,renews,_,each⟩ := b.parts
+        obtain ⟨t,mt,rfl,rfl⟩ := step (numbered _ _ index) at_
+        rw [made] at m
+        rcases List.mem_append.mp m with m | m
+        · obtain ⟨l,ml,m⟩ := List.mem_flatten.mp m
+          obtain ⟨k,atl⟩ := List.mem_iff_getElem?.mp ml
+          obtain ⟨_,old,_,_,_,_,one⟩ := each k l atl
+          split at one
+          · rw [one] at m; cases m
+          · obtain ⟨q,_,_,made,_,renews,_⟩ := one
+            rw [made] at m; obtain rfl := List.mem_singleton.mp m
+            exact known mt has renews
+        · obtain rfl := List.mem_singleton.mp m
+          exact known mt has renews
+      · rw [none_] at m; cases m
+  intro w mw
+  obtain ⟨part,m,h⟩ := List.mem_flatMap.mp mw
+  exact all part m w (List.mem_flatMap.mpr ⟨part,by simp,h⟩)
 
 /-- **A section that is left alone** has its old hash, if the cache has one, and in a section that is compared with the output the windows have theirs. Left out: sections
 without bytes in the file (the flag), and those whose hash is shared or that reach no output. -/
@@ -183,52 +286,124 @@ theorem size_current {cached : CachedPatch} {c chash time data output} {f : Patc
     rw [sizes]
     exact List.mem_append_left _ (List.mem_map.mpr ⟨s,List.mem_filter.mpr ⟨List.mem_of_getElem? at_,by simp [PlanLoop.Step.resized,p]⟩,rfl⟩)
 
-/-- **Symbol sizes.** If the symbol table changed, each symbol has its new size in the cache after the writes. The other writes for sizes are those of sections. -/
+/-- **Symbol sizes.** If the symbol table changed, each symbol has its new size in the cache after the writes. -/
 theorem symbols_current {cached : CachedPatch} {c chash time data output} {f : PatchFile} {pb : Record} {fp : PlanBuild.Print}
     {bytes windows steps tables symbols frames} (built : PlanBuild.Built cached c chash time data output f pb fp bytes windows steps tables symbols frames)
-    (changed : ∃ s ∈ steps, s.defers .Symbols) :
-    (∀ (k : Nat) old new, pb.sym_sizes.val[k]? = some old → fp.sym_sizes.val[k]? = some new →
-      old = new ∨ ∃ w ∈ f.symsize_commits.val, ∃ i : Std.Usize, i.val = k ∧ SymCommits.Puts pb cached.patch_file_off i new w) ∧
-    ∀ w ∈ f.symsize_commits.val, (∃ s ∈ steps, s.resized = true ∧ w = ⟨s.field,UScalar.cast .U32 s.sec.body.len⟩) ∨
-      ∃ i new, fp.sym_sizes.val[i.val]? = some new ∧ SymCommits.Puts pb cached.patch_file_off i new w := by
-  obtain ⟨_,more,_,_,sizes,⟨_,v,run,rfl⟩ | ⟨no,_⟩⟩ := built.sizes
-  · obtain ⟨all,others⟩ := SymCommits.commits_sound run
-    rw [sizes]
-    refine ⟨fun k old new was now => ?_,fun w m => ?_⟩
-    · rcases all k old new was now with h | ⟨w,m,h⟩
-      · exact .inl h
-      · exact .inr ⟨w,List.mem_append_right _ m,h⟩
-    · rcases List.mem_append.mp m with m | m
-      · obtain ⟨s,ms,rfl⟩ := List.mem_map.mp m
-        obtain ⟨ms,r⟩ := List.mem_filter.mp ms
-        exact .inl ⟨s,ms,r,rfl⟩
-      · obtain ⟨i,_,new,_,now,_,h⟩ := others w m
-        exact .inr ⟨i,new,now,h⟩
+    (changed : ∃ s ∈ steps, s.defers .Symbols) (k : Nat) (old new) (was : pb.sym_sizes.val[k]? = some old) (now : fp.sym_sizes.val[k]? = some new) :
+    old = new ∨ ∃ w ∈ f.symsize_commits.val, ∃ i : Std.Usize, i.val = k ∧ SymCommits.Puts pb cached.patch_file_off i new w := by
+  obtain ⟨_,_,_,_,sizes,⟨_,v,run,rfl⟩ | ⟨no,_⟩⟩ := built.sizes
+  · rw [sizes]
+    exact ((SymCommits.commits_sound run).1 k old new was now).imp id fun ⟨w,m,h⟩ => ⟨w,List.mem_append_right _ m,h⟩
   · obtain ⟨s,m,h⟩ := changed; exact absurd h (no s m)
 
-/-- **Relocation records of a section with a new size.** Its part has the new records and the place of the old ones in the cache, which take as many bytes. -/
-theorem records_current {cached : CachedPatch} {c chash time data output} {f : PatchFile} {pb : Record} {fp : PlanBuild.Print}
+/-- **A plan writes no other sizes**: each one is that of a section that is resized in the output, or that of a symbol. -/
+theorem no_other_sizes {cached : CachedPatch} {c chash time data output} {f : PatchFile} {pb : Record} {fp : PlanBuild.Print}
+    {bytes windows steps tables symbols frames} (built : PlanBuild.Built cached c chash time data output f pb fp bytes windows steps tables symbols frames) :
+    ∀ w ∈ f.symsize_commits.val, (∃ s ∈ steps, s.resized = true ∧ w = ⟨s.field,UScalar.cast .U32 s.sec.body.len⟩) ∨
+      ∃ i new, fp.sym_sizes.val[i.val]? = some new ∧ SymCommits.Puts pb cached.patch_file_off i new w := by
+  obtain ⟨_,_,_,_,sizes,more⟩ := built.sizes
+  rw [sizes]
+  intro w m
+  rcases List.mem_append.mp m with m | m
+  · obtain ⟨s,ms,rfl⟩ := List.mem_map.mp m
+    obtain ⟨ms,r⟩ := List.mem_filter.mp ms
+    exact .inl ⟨s,ms,r,rfl⟩
+  · rcases more with ⟨_,v,run,rfl⟩ | ⟨_,rfl⟩
+    · obtain ⟨i,_,new,_,now,_,h⟩ := (SymCommits.commits_sound run).2 w m
+      exact .inr ⟨i,new,now,h⟩
+    · cases m
+
+/-- The part has the relocation records of a section in the new input `data`, and the place of the old ones in the cache, which take as many bytes. -/
+def Records (pb : Record) (blob : Std.Usize) (data : Slice Std.U8) (s : PlanLoop.Step) (part : PatchSec) : Prop :=
+  ∃ o size slot transplants at_ copy old rela, part.output = some o ∧ o.mode = .Resize size slot transplants at_ copy ∧
+    bald_input_cache_fingerprint.PatchBlobView.relocation_snapshot pb s.id = ok (some old) ∧ at_.val = (blob.val + old.offset.val) % UScalar.size .Usize ∧
+    PlanParts.Table data s.sec.rela rela ∧ copy.val = rela.val ∧ rela.len = old.bytes.len
+
+private theorem grown_records {cached : CachedPatch} {c chash time data output} {f : PatchFile} {pb : Record} {fp : PlanBuild.Print}
     {bytes windows steps tables symbols frames} (built : PlanBuild.Built cached c chash time data output f pb fp bytes windows steps tables symbols frames)
-    {k : Nat} {s : PlanLoop.Step} (at_ : steps[k]? = some s) (sized : s.resized = true) :
-    ∃ part ∈ f.secs.val, ∃ o size slot transplants at_ copy old rela, part.output = some o ∧ o.mode = .Resize size slot transplants at_ copy ∧
-      bald_input_cache_fingerprint.PatchBlobView.relocation_snapshot pb s.id = ok (some old) ∧ at_.val = (cached.patch_file_off.val + old.offset.val) % UScalar.size .Usize ∧
-      PlanParts.Table bytes s.sec.rela rela ∧ copy.val = rela.val ∧ rela.len = old.bytes.len := by
+    {k : Nat} {s : PlanLoop.Step} (at_ : steps[k]? = some s) (sized : s.resized = true) : ∃ part, s.made = [part] ∧ Records pb cached.patch_file_off bytes s part := by
   obtain ⟨_,_,_,_,_,good⟩ := (built.sound k s at_).good
   cases p : s.planned with
   | Grown tail routes =>
     rw [p] at good
     obtain ⟨part,_,_,_,made,_,_,_,run,out,_⟩ := good
     obtain ⟨_,_,old,rela,_,_,_,_,copy,_,_,_,_,_,has,_,_,_,snap,is,_,placed,copied,len,table⟩ := PlanParts.grown_sound run
-    refine ⟨part,?_,_,_,_,_,snap,copy,old,rela,out,by rw [is],has,placed,table,copied,len⟩
-    rw [built.parts]
-    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨s,List.mem_of_getElem? at_,by rw [made]; simp⟩)))
+    exact ⟨part,made,_,_,_,_,snap,copy,old,rela,out,by rw [is],has,placed,table,copied,len⟩
   | _ => simp [PlanLoop.Step.resized,p] at sized
+
+/-- **Relocation records.** A section that is resized in the output has its new ones in the plan. -/
+theorem records_current {cached : CachedPatch} {c chash time data output} {f : PatchFile} {pb : Record} {fp : PlanBuild.Print}
+    {bytes windows steps tables symbols frames} (built : PlanBuild.Built cached c chash time data output f pb fp bytes windows steps tables symbols frames)
+    {k : Nat} {s : PlanLoop.Step} (at_ : steps[k]? = some s) (sized : s.resized = true) : ∃ part ∈ f.secs.val, Records pb cached.patch_file_off bytes s part := by
+  obtain ⟨part,made,h⟩ := grown_records built at_ sized
+  refine ⟨part,?_,h⟩
+  rw [built.parts]
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨s,List.mem_of_getElem? at_,by rw [made]; simp⟩)))
+
+/-- **A plan writes no other relocation records.** -/
+theorem no_other_records {cached : CachedPatch} {c chash time data output} {f : PatchFile} {pb : Record} {fp : PlanBuild.Print}
+    {bytes windows steps tables symbols frames} (built : PlanBuild.Built cached c chash time data output f pb fp bytes windows steps tables symbols frames)
+    {part : PatchSec} (m : part ∈ f.secs.val) {o size slot transplants at_ copy} (out : part.output = some o) (mode : o.mode = .Resize size slot transplants at_ copy) :
+    ∃ s ∈ steps, s.resized = true ∧ Records pb cached.patch_file_off bytes s part := by
+  rw [built.parts] at m
+  simp only [List.mem_append] at m
+  rcases m with ((m | m) | m) | m
+  · obtain ⟨s,ms,m⟩ := List.mem_flatMap.mp m
+    obtain ⟨k,at_'⟩ := List.mem_iff_getElem?.mp ms
+    by_cases r : s.resized = true
+    · obtain ⟨q,made,h⟩ := grown_records built at_' r
+      rw [made] at m; obtain rfl := List.mem_singleton.mp m
+      exact ⟨s,ms,r,h⟩
+    · obtain ⟨old,_,_,_,_,good⟩ := (built.sound k s at_').good
+      cases p : s.planned with
+      | Nothing => rw [p] at good; rw [good.1] at m; cases m
+      | Defer j => rw [p] at good; rw [good.1] at m; cases m
+      | Unplaced =>
+        rw [p] at good
+        obtain ⟨q,made,none_,_⟩ := good
+        rw [made] at m; obtain rfl := List.mem_singleton.mp m
+        rw [none_] at out; cases out
+      | Kept =>
+        rw [p] at good
+        obtain ⟨q,_,_,how,o',made,_,_,_,run,is,_⟩ := good
+        rw [made] at m; obtain rfl := List.mem_singleton.mp m
+        obtain rfl := Option.some.inj (is.symm.trans out)
+        obtain ⟨_,_,⟨_,_,e,_⟩ | ⟨_,_,_,_,_,_,_,e⟩⟩ := PlanParts.restored_sound run
+        · rw [e] at mode; cases how <;> simp [PlanParts.copied] at mode
+        · rw [e] at mode; cases mode
+      | Grown tail routes => simp [PlanLoop.Step.resized,p] at r
+  · rw [PlanTables.Refreshes.quiet built.tables.1 part m] at out; cases out
+  · rcases built.symbols with ⟨_,_,_,b⟩ | ⟨_,none_⟩
+    · obtain ⟨_,_,_,_,_,_,part',_,_,_,_,_,_,_,made,is,_⟩ := b.part
+      rw [made] at m; obtain rfl := List.mem_singleton.mp m
+      obtain rfl := Option.some.inj (is.symm.trans out)
+      cases mode
+    · rw [none_] at m; cases m
+  · rcases built.frames with ⟨_,b⟩ | ⟨_,none_⟩
+    · obtain ⟨_,_,_,_,_,_,_,_,records,last,_,_,_,_,_,_,_,_,_,_,made,none_,_,_,each⟩ := b.parts
+      rw [made] at m
+      rcases List.mem_append.mp m with m | m
+      · obtain ⟨l,ml,m⟩ := List.mem_flatten.mp m
+        obtain ⟨k,atl⟩ := List.mem_iff_getElem?.mp ml
+        obtain ⟨_,old,_,_,_,_,one⟩ := each k l atl
+        split at one
+        · rw [one] at m; cases m
+        · obtain ⟨q,_,_,made,is,_,_,_,_,window,_⟩ := one
+          rw [made] at m; obtain rfl := List.mem_singleton.mp m
+          obtain rfl := Option.some.inj (is.symm.trans out)
+          rw [window] at mode; cases mode
+      · obtain rfl := List.mem_singleton.mp m
+        rw [none_] at out; cases out
+    · rw [none_] at m; cases m
 
 #print axioms step_fresh
 #print axioms table_fresh
+#print axioms no_others
 #print axioms skipped_same
 #print axioms size_current
 #print axioms symbols_current
+#print axioms no_other_sizes
 #print axioms records_current
+#print axioms no_other_records
 
 end PlanRecord
