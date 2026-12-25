@@ -12,8 +12,8 @@ def spelling (s : Symbol) : ByteArray := ⟨(s.name.map Nat.toUInt8).toArray⟩
 def newName (names : List ByteArray) (s : Symbol) : ByteArray :=
   if s.binding == 0 || s.sect != 0 then spelling s else LinkEdit.wrapped names (spelling s)
 
-/-- Every global symbol has the name that `--wrap` gives it. Its visibility is not weaker than before, except that LLD forgets that of
-a renamed reference. -/
+/-- Every global symbol has the name that `--wrap` gives it. Its visibility is not weaker than before, except that LLD leaves that of
+a renamed reference with the old name. -/
 def Named (names : List ByteArray) (lld : Bool) (f g : FileInfo) (symbol : Nat → Nat) : Prop :=
   ∀ (i : Nat) (s : Symbol), f.symbols[i]? = some s → s.binding ≠ 0 → ∃ t, g.symbols[symbol i]? = some t ∧ spelling t = newName names s ∧
     (LinkEdit.strictness s.other ≤ LinkEdit.strictness t.other ∨ (lld = true ∧ newName names s ≠ spelling s))

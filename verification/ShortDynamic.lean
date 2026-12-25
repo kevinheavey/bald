@@ -37,7 +37,7 @@ the name by which programs ask for the library: that in DT_SONAME, or else that 
 def Object.opened (o : Object) : Object := if !o.shared then o else { o with
   sections := (tag o.bytes 14).elim o.sections (fun i => #[{ (default : Section) with name := string o.bytes i }])
   symbols := (o.rows.flatMap fun r =>
-    if r.defines then r.names.map fun n => { (default : Symbol) with name := n, bind := 2, kind := r.kind, place := 0xfff1 }
+    if r.defines then r.names.map fun n => { (default : Symbol) with name := n, bind := 2, kind := r.kind, place := 0xfff1, value := r.bind }
     else if r.place = 0 ∧ r.bind ≠ 0 then r.names.map fun n => { (default : Symbol) with name := n, bind := r.bind, kind := r.kind } else []).toArray }
 
 def Object.needed (o : Object) : Name := o.sections[0]!.name
@@ -52,13 +52,16 @@ def Symbol.plain (s : Symbol) : Symbol := match splitName s.name with
 /-- The files of the link that are not libraries. -/
 def plainObjects (x : Inputs) : Inputs := (x.filter (!·.shared)).map fun o => {o with symbols := o.symbols.map Symbol.plain}
 
+/-- The symbols of an object with the names that decide about visibility. For LLD those are the names in the file, also with `--wrap`. -/
+def Object.judged (o : Object) : Array Symbol := if o.lld then (readSymbols o.bytes o.sections).map Symbol.plain else o.symbols
+
 /-- The strictest visibility that any object asks for: STV_INTERNAL (1), STV_HIDDEN (2), STV_PROTECTED (3) and then STV_DEFAULT (0). A name of `--defsym` takes
 that of the other name too, but not by LLD's rules. -/
 def visibility (x : Inputs) (n : Name) : Nat :=
   let names := n :: (plainObjects x).toList.flatMap fun o => o.symbols.toList.filterMap fun s => if s.name = n ∧ !o.lld then s.same.map (·.1) else none
   (plainObjects x).foldl (fun v o =>
     let table := (o.sections.toList.find? (·.kind == 2)).elim 0 (·.offset)
-    o.symbols.toList.zipIdx.foldl (fun v (s,i) =>
+    o.judged.toList.zipIdx.foldl (fun v (s,i) =>
       let w := byte o.bytes (table+24*i+5) % 4
       if !names.contains s.name || s.bind == 0 || w == 0 then v else if v == 0 then w else min v w) v) 0
 
