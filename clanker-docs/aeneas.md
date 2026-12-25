@@ -1906,6 +1906,7 @@ One of them proves the whole crate as shipped. The others prove only the modules
 - `arbitrary = true` does this for every foreign type and function without a model, instead of a
   list. Use it for a large function of which a theorem describes only some results: a proof that
   [reads the run backwards](../verification/aeneas/ParseRun.lean) never has to look at the others.
+  An `impl_def` that depends on such an item gets binders for the parameters, as `impl_def` leaves out the variables of its section.
 - `[NAME.models]` replaces shared models for one entry. The value `"arbitrary"` removes one.
 - A mutation can edit another crate with `crate:path` in its `file` column.
 

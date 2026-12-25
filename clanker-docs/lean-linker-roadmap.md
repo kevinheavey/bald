@@ -2079,7 +2079,8 @@ Prove `LibraryClaim` of stream 120 about `SharedObject::parse_with_policy` in `b
 - `tables_trusted` and `several_workers`, which read the state of the process. A proof has to hold for both answers.
 - `property_features` and `any_variant_cc`, which matter only for other processors.
 - `Lookup::distinct`, which decides the order in which Bald walks the names.
-- `Definitions::keys`, which Aeneas rejects. The parser does not call it, and `sound` takes the names from the list that the parser stores.
+- `Iter::next`, which walks the definitions. Aeneas rejects its loop over an iterator behind `&mut self`. So `Definitions::keys` has a proof only for libraries
+  in which no name has two definitions, and `iter` and `values` have none.
 
 All proofs are about one translation, the catalog entry `dynamic`, with both settings of overflow checks.
 
@@ -2172,9 +2173,8 @@ It is not proved that the parser takes this table and not the map of names, whic
   if they hold whole records. The host is little-endian. For the needed versions, `Placed` also says that a cast at a multiple of 4 in the file succeeds.
 - `Returning`, only for `complete`: the calls outside of the translation return. [claim-stages.md](claim-stages.md#shared-libraries-as-inputs) lists them.
 
-**Next**
-1. `Definitions::keys` and `iter`, which stream 122 needs: for a library as parsed they give the stored names in order. The Aeneas fork translates
-   them on its branch `lean-fixes`, so this waits for the next pin. Bald needs no rewrite.
+**Proved** for `Definitions::keys` ([keys_ok](../verification/aeneas/DsoListedKeys.lean)), which stream 122 needs: for a library as the parser returns it, the
+names come in the order of the parser's list, if `Source::exact` says that no name has two definitions. `Read.rows` says what the list holds.
 
 ## Stream 123: slots
 
