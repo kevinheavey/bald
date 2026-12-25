@@ -1,5 +1,6 @@
 import GlobalValues
 import BaldStageSpots
+import LinkReferenceCommanded
 
 /-! What `resolve_general` gives each global, in the terms of stage 85. The two
 translations have types of their own for the same Rust enum. -/
@@ -43,6 +44,18 @@ structure Assigned (us : List (Parsed σ)) (b : Binding σ) (q : Sections) (a : 
     -- Before this step a COMMON symbol has the address of its row (`assign_values`).
     ∀ id k off, id.val = n.val → (id,k,off) ∈ q.commons → ∃ o, a.outputs[k]? = some o ∧ old.val = o.addr.val + off
 
+/-- The global of a symbol has a number. -/
+private theorem place_of {us : List (Parsed σ)} {b : Binding σ} {file sym g} (found : b.of us file sym = some g) :
+    ∃ n : Nat, b.globals[n]? = some g := by
+  unfold Binding.of at found
+  simp only [Option.bind_eq_bind,Option.bind_eq_some_iff] at found
+  obtain ⟨u,-,found⟩ := found
+  split at found
+  · cases found
+  · simp only [Option.bind_eq_some_iff] at found
+    obtain ⟨_,-,k,-,at_⟩ := found
+    exact ⟨_,at_⟩
+
 /-- `SymbolLayout::values` finds the value of a name by the number of its global, like `Binding.of` the global itself. -/
 theorem assigned {us : List (Parsed σ)} {b : Binding σ} {q : Sections} {swept : Nat → Bool} {gs : List (GlobalValues.Name τ)}
     {olds news : List bald_layout_assign_values.bald_input_types.SymbolValue} (arch : c.prep.arch = .X86_64)
@@ -53,15 +66,7 @@ theorem assigned {us : List (Parsed σ)} {b : Binding σ} {q : Sections} {swept 
     (commons : ∀ (n : Nat) old, olds[n]? = some old → ∀ id k off, id.val = n → (id,k,off) ∈ q.commons →
       ∃ o, a.outputs[k]? = some o ∧ old.val = o.addr.val + off) : Assigned us b q a c swept := by
   refine ⟨arch,fun file sym g found => ?_⟩
-  obtain ⟨n,at_⟩ : ∃ n : Nat, b.globals[n]? = some g := by
-    unfold Binding.of at found
-    simp only [Option.bind_eq_bind,Option.bind_eq_some_iff] at found
-    obtain ⟨u,-,found⟩ := found
-    split at found
-    · cases found
-    · simp only [Option.bind_eq_some_iff] at found
-      obtain ⟨_,-,k,-,at_⟩ := found
-      exact ⟨_,at_⟩
+  obtain ⟨n,at_⟩ := place_of found
   have lt := (List.getElem?_eq_some_iff.mp at_).1
   have lt' : n < gs.length := alike.length_eq ▸ lt
   obtain ⟨m,rfl⟩ : ∃ m : Std.Usize, m.val = n := ⟨UScalar.ofNatCore n (by scalar_tac),by simp⟩
@@ -167,6 +172,34 @@ structure Located (us : List (Parsed σ)) (b : Binding σ) (a : Addresses) (c : 
   /-- The program is the one whose own names have the values that Bald gives them. -/
   chosen : ∀ file sym s u def_, SameUse d raw m file sym s → b.of us file sym = some u → u.def = .LinkerDefined →
     oracle i (key s.name) = some def_ → a.values file sym = def_.value
+
+/-- The names that `opt` adds to those of the command line have the values that Bald gives them. The reference accepts any
+values that serve their purpose (`Named.Placed`), so it can end up with these. -/
+def Valued (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m : Match) (b : Binding σ) (a : Addresses)
+    (opt : LinkObjects.LinkOptions) : Prop :=
+  ∀ file sym s u, SameUse d raw m file sym s → b.of us file sym = some u → u.def = .LinkerDefined →
+    ∀ x ∈ opt.definitions, x.name.bytes = s.name → x.value = a.values file sym
+
+/-- **The field `chosen` of `Located`.** The reference has no other definition of a name that Bald defines itself: it takes
+the value of the option, as for `--defsym`. -/
+theorem chosen {opt i ps} (decoded : BaldStage.Decoded d opt i ps) (supplied : BaldStage.Supplied d b.Own opt)
+    (simple : ∀ o ∈ LinkResolve.select i, o.linkonce.entries = []) (once : (opt.definitions.map (·.name.bytes)).Nodup)
+    (names : Interned d raw us m b) (local_ : ∀ file sym s u, SameUse d raw m file sym s → b.of us file sym = some u → s.binding ≠ 0)
+    (valued : Valued d raw us m b a opt) :
+    ∀ file sym s u def_, SameUse d raw m file sym s → b.of us file sym = some u → u.def = .LinkerDefined →
+      oracle i (key s.name) = some def_ → a.values file sym = def_.value := by
+  intro file sym s u def_ use found made win
+  obtain ⟨ms,ys,-,read⟩ := decoded
+  obtain ⟨defs,hidden,rfl,-,own⟩ := supplied
+  obtain ⟨x,called,letters⟩ := names.spelt file sym s u use (local_ file sym s u use found) found
+  obtain ⟨n,here⟩ := place_of found
+  obtain ⟨y,mem,same⟩ := (own s.name).mp ⟨u,List.mem_of_getElem? here,made,x,called,letters.symm⟩
+  have all := List.mem_append_right d.request.options.definitions mem
+  have static : Targets.Static d.reading := by unfold Equivalence.Demand.reading; cases d.mode <;> simp [Targets.Static]
+  have := Targets.commanded static read simple all once (LinkObjects.external_key y.name.small y.name.named)
+  rw [same,win] at this
+  cases this
+  exact (valued file sym s u use found made y all same).symm
 
 /-- A COMMON symbol that the program uses lies in the row that Bald has for its name. -/
 theorem common_row {d : Demand} {sizes i ps} {q : Sections} {g : Plan} {us : List (Parsed σ)} (input : t.job.source.input = i)
@@ -278,6 +311,34 @@ theorem values {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw u
   value bound input selects decoded scanned arranged merged numbered inside names assigned located use global win
     (scanned.placed (BaldStage.sited selects) uses win) (live _ _ _ use global uses) gives
 
+/-- `finish` looks up the name of the entry (`lookup_idx`) and takes the final value of the global that it finds. If that global has a
+definition of its own, this is where the program starts (`FinishEntry.own` and `FinishEntry.started`). -/
+def Entered (b : Binding σ) (a : Addresses) (news : List bald_layout_assign_values.bald_input_types.SymbolValue) (spelling : List Nat) : Prop :=
+  ∃ (n : Nat) (g : bald_output_apply_types.bald_resolve_types.Global (σ := σ)) (v : bald_layout_assign_values.bald_input_types.SymbolValue),
+    b.globals[n]? = some g ∧ news[n]? = some v ∧
+    (∃ x, bald_output_apply_types.bald_resolve_types.Global.impl.name g = ok x ∧ x.val.map (·.val) = spelling) ∧
+    (g.def ≠ .WeakUndef → g.def ≠ .DeferredUndef → (∀ s t n w, g.def ≠ .Dynamic s t n w) → a.entry = v.val)
+
+/-- The program starts at the value of the entry symbol in any file that names it. An input section holds its definition. -/
+theorem taken {opt i ps} (bound : Bound d raw us m b opt i ps) (names : Interned d raw us m b)
+    {news : List bald_layout_assign_values.bald_input_types.SymbolValue} {spelling : List Nat} (entered : Entered b a news spelling)
+    (values : ∀ file sym (n : Nat) g v, b.of us file sym = some g → b.globals[n]? = some g → news[n]? = some v →
+      a.values file sym = v.val)
+    {file sym s} (use : SameUse d raw m file sym s) (global : s.binding ≠ 0) (named : s.name = spelling)
+    {def_} (win : oracle i (key s.name) = some def_) {p : Part} (mp : p ∈ ps) (own : p.block.id = def_.sectionId)
+    (kept : ¬Unplaced i ps def_) : a.entry = a.values file sym := by
+  obtain ⟨u,found,same⟩ := bound.names file sym s use global
+  rcases same with same | ⟨_,some_,lost⟩
+  case inr => exact absurd (Option.some.inj (some_.symm.trans win) ▸ lost) kept
+  obtain ⟨k,here⟩ := place_of found
+  obtain ⟨n,g,v,there,new,⟨x,called,letters⟩,start⟩ := entered
+  obtain ⟨y,called',letters'⟩ := names.spelt file sym s u use global found
+  obtain rfl := names.once _ _ _ _ _ _ there here called called' (by rw [letters,letters',named])
+  obtain rfl := Option.some.inj (there.symm.trans here)
+  rw [values file sym n g v found there new]
+  refine start (fun h => ?_) (fun h => ?_) fun _ _ _ _ h => ?_ <;>
+    (rw [h] at same; exact (same _ win).2 p mp own)
+
 /-- **The field `entry` of `Addressed`.** `finish` takes the value of the global that `resolution` has for the name of the
 entry, which some input file defines. The definition lies in code that is not merged. -/
 theorem entry {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us m b opt i ps) (input : t.job.source.input = i)
@@ -311,7 +372,9 @@ theorem entry {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us
 #print axioms common_row
 #print axioms missing
 #print axioms seen
+#print axioms chosen
 #print axioms value
 #print axioms values
+#print axioms taken
 #print axioms entry
 end GlobalStage
