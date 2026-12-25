@@ -3499,10 +3499,12 @@ functions of nine crates together, since one table passes through all of them.
   shards could count past 2^63, and the grouped route takes at most 128 MiB, except for blocks of a linker script, where it calls `countable` too. [MergeLimits](../verification/aeneas/MergeLimits.lean) derives the limits from that.
   [MergeBudget](../verification/aeneas/MergeBudget.lean) derives that the regions of a name in all shards need less than 3 · 2^62 bytes, with their
   alignments (`budgeted`): only a shard with a fragment has a region, so its alignment is paid for by that fragment.
-- [FinishWhole](../verification/aeneas/FinishWhole.lean): `finish_merge_dedup` as a whole (`finish_gives`). Every merged name gets a section of its own with its name, alignment
+- [FinishWhole](../verification/aeneas/FinishWhole.lean): `finish_merge_dedup` as a whole (`finish_ends`). It returns. Every merged name gets a section of its own with its name, alignment
   and flags, its shards lie one after another there, and every input gets the section of its name and the rows of its table with the bases of their shards.
   The steps are in [NameSections](../verification/aeneas/NameSections.lean), [FinishSteps](../verification/aeneas/FinishSteps.lean),
   [ShardTails](../verification/aeneas/ShardTails.lean) and [FinishRows](../verification/aeneas/FinishRows.lean).
+  [FinishReturns](../verification/aeneas/FinishReturns.lean) and [TailPlaces](../verification/aeneas/TailPlaces.lean) prove that they return. A placement
+  moves only if its section has contents that go behind the merged ones, and then once (`append_tails_moves`).
   [FinishWitness](../verification/aeneas/FinishWitness.lean) shows that its assumptions hold for a small link.
   Writing that example showed that `get_default_sec` had a model from `[models]` that always fails, so that nothing could meet the assumptions.
   Look at the models that an entry shares before you assume that a function returns.
