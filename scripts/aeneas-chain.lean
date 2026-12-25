@@ -21,7 +21,7 @@ use only declarations of the files that it imports.
 `#returns "Gen" #models "f"` after that is about the translations `Gen` with models of foreign functions. A model can say that
 its function always fails, for one that no proved call reaches. If one reaches it after all, then a theorem about the caller
 that assumes that it returns says nothing. This prints `never FILE:THEOREM FUNCTION MODEL` for each theorem of the files whose
-statement mentions a function that fails on every path because of a model.
+statement mentions a function that fails on every path because of a model, and `partly` for one that can reach such a model.
 -/
 
 open Lean Elab Command
@@ -162,6 +162,20 @@ partial def mentions (env : Environment) (translated : NameSet) (home : NameSet)
     | _ => pure ()
   return seen
 
+/-- The models with which one of these functions can fail, on some path. This also follows the instances and closures that it hands on. -/
+partial def reached (env : Environment) (translated stop : NameSet) (from_ : Name) : NameSet := Id.run do
+  let mut seen : NameSet := {}
+  let mut found : NameSet := {}
+  let mut todo := #[from_]
+  while !todo.isEmpty do
+    let n := todo.back!
+    todo := todo.pop
+    if seen.contains n || !translated.contains n then continue
+    seen := seen.insert n
+    if stop.contains n then found := found.insert n else
+      if let some value := (env.find? n).bind (·.value?) then todo := todo ++ value.getUsedConstants
+  return found
+
 /-- Print the theorems of `proofs` that mention a function of `translated` which never returns because of one of these models. -/
 def reportReturns (translated : Array Name) (proofs : Array (Name × Name)) (items : Array String) : MetaM Unit := do
   let env ← getEnv
@@ -176,12 +190,15 @@ def reportReturns (translated : Array Name) (proofs : Array (Name × Name)) (ite
     let (why, next) ← (never n).run known
     known := next
     if let some m := why then unless m.isAnonymous do bad := bad.insert n m
+  -- Nothing calls a hash function: the models of hash maps are lists.
+  let stop := NameSet.ofArray <| models.filter fun m => bad.contains m && !(m.toString.splitOn "Hash").length > 1 && !(m.toString.splitOn "Fmt").length > 1
   let home := NameSet.ofArray (proofs.map (·.1))
   for (n, file) in proofs do
     let some (.thmInfo t) := env.find? n | continue
     if n.isInternalDetail then continue
     for f in mentions env isTranslated home t.type do
       if let some m := bad.find? f then IO.println s!"never {file}:{privateToUserName n} {f} {m}"
+      else for m in reached env isTranslated stop f do IO.println s!"partly {file}:{privateToUserName n} {f} {m}"
 
 end Returns
 

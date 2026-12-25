@@ -863,6 +863,12 @@ class Mode:
             raise ValueError("\n".join(f"{theorem} is about {function}, which never returns, since the model of {model} always fails"
                                        for theorem, function, model in never)
                              + f"\nReplace the model for {name}, or give it the value \"arbitrary\"")
+        if self.tools.get("partly") and self.checks:
+            # Whether the hypotheses lead to such a model is for a reader to find out.
+            audited = {theorem for theorems in crate["modules"].values() for theorem in theorems}
+            for theorem, function, model in sorted(set(re.findall(r"^partly \S+:(\S+) (\S+) (\S+)$", report, re.M))):
+                if any(theorem == own or theorem.endswith(f".{own}") for own in audited):
+                    print(f"{name}: {theorem} is about {function}, which can reach the model of {model}", flush=True)
         for theorem, module, first, last in re.findall(r"^unused (\S+) (\S+) (\d+) (\d+)$", report, re.M):
             unused[theorem].setdefault(module, []).append((int(first), int(last)))
         # Lean breaks the line of a report about a long name.
@@ -1060,6 +1066,8 @@ def main():
                         help="only compile the modules of verification/ that the proofs of all catalogs import")
     parser.add_argument("--check", action="store_true", help="validate the catalogs (all without --format) and run no tools")
     parser.add_argument("--clean-only", action="store_true", help="skip the mutations")
+    parser.add_argument("--partly", action="store_true",
+                        help="also list the audited theorems about functions that can reach a model that always fails")
     parser.add_argument("--keep", type=Path, help="write translations to this new directory and keep them")
     parser.add_argument("--try", dest="attempt", action="store_true", help="only translate functions of one crate")
     parser.add_argument("--include", action="append", default=[], metavar="PATTERN",
@@ -1104,6 +1112,7 @@ def main():
     if unknown := set(args.crates) - set(catalogs[0][0]):
         parser.error(f"unknown crates {sorted(unknown)}")
     found = tools(args.fork)
+    found["partly"] = args.partly
     if args.compare:
         if len(catalogs) > 1:
             parser.error("--compare takes one catalog at a time")
