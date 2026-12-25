@@ -216,6 +216,7 @@ pub fn split(bytes: &mut [u8], ipdb: Option<&[u8]>, previous: Option<&[u8]>, own
     }
     let header =
         if bald_coff_archive::is_bigobj(bytes) { 56 } else { 20 + usize::from(obj.header.size_of_optional_header) };
+    let mut unknown = Vec::new();
     let units = match ipdb {
         // The previous database may be untouched if C2 reused all code.
         // A new data-only module can then lack an entry in that database.
@@ -223,16 +224,16 @@ pub fn split(bytes: &mut [u8], ipdb: Option<&[u8]>, previous: Option<&[u8]>, own
             Some(old) => copied_groups(&obj, db, old),
             None => groups(&obj, db),
         }
-        .or_else(|_| scopes::full_groups(&obj, owners))?,
+        .or_else(|_| scopes::full_groups(&obj, owners, &mut unknown))?,
         Some(db) => groups(&obj, db)?,
-        None => scopes::full_groups(&obj, owners)?,
+        None => scopes::full_groups(&obj, owners, &mut unknown)?,
     };
     // Keep cross-scope references intact until the PDB writer has both
     // the embedded records and the external compiler PDBs' type maps.
     let parts = units.iter().map(|sections| debug_object(&obj, sections)).collect::<Result<Vec<_>>>()?;
     // Preserve section numbers, including all original COMDAT associations.
     // The original streams must no longer reach the single-module collector.
-    for section in units.into_iter().flatten() {
+    for section in units.into_iter().flatten().chain(unknown) {
         let at = header + 40 * section;
         bytes[at..at + 8].copy_from_slice(ORIGINAL);
         let flags = u32_at(bytes, at + 36)?;
