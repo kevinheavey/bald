@@ -454,6 +454,20 @@ private theorem GcDriven.worded (h : GcDriven w raw us b words live) (l : Linkin
       simp only [List.map_cons,List.map_nil,List.mem_cons,List.not_mem_nil,or_false] at mw
       rcases mw with rfl | rfl <;> revert second <;> decide
 
+/-- The graph has the rows of the scan and the rings of the groups. -/
+theorem GcDriven.graphed (h : GcDriven w raw us b words live) (l : Linking x d raw us m b opt i ps) : Graphed τ raw us b w.graph := by
+  have few := h.few.1
+  have ringed : Ringed τ raw w.graph := by
+    intro file ring at_
+    have here : file.val < raw.length := by rw [← h.count.2]; exact (List.getElem?_eq_some_iff.mp at_).choose
+    obtain ⟨old,f,u,obj,holds,parsed,reads,_,twin,q⟩ := h.at l here
+    exact ⟨old,f,holds,obj,h.listed l holds parsed reads twin q,GcDriven.tidy l holds q,q.ring ring at_⟩
+  refine ⟨fun file inside => ?_,h.count.1,few,fun file old f t holds mt kind x mx y my => ringed.rings h.count.2 few holds mt kind mx my,
+    fun s t next => ringed.sibling next⟩
+  obtain ⟨old,f,u,obj,holds,parsed,reads,at_,twin,q⟩ := h.at l (by rw [← h.count.1]; exact inside)
+  obtain ⟨goes,rows,fin,prepared,bound,frames,_⟩ := q.scanned h.twins h.short
+  exact ⟨old,f,holds,obj,goes,rows,fin,h.tabled l holds parsed reads at_ twin q prepared bound frames⟩
+
 /-- **The tables of a link are as `Marking` says**, if the driver does what `GcDriven` lists. -/
 theorem GcDriven.marking (h : GcDriven w raw us b words live) (l : Linking x d raw us m b opt i ps) :
     ∃ roots edges, Marking raw us b words roots edges w.collectable live := by
@@ -480,12 +494,7 @@ theorem GcDriven.marking (h : GcDriven w raw us b words live) (l : Linking x d r
     have here : file.val < raw.length := by rw [← h.count.2]; exact (List.getElem?_eq_some_iff.mp at_).choose
     obtain ⟨old,f,u,obj,holds,parsed,reads,_,twin,q⟩ := h.at l here
     exact ⟨old,f,holds,obj,h.listed l holds parsed reads twin q,GcDriven.tidy l holds q,q.ring ring at_⟩
-  have graphed : Graphed τ raw us b w.graph := by
-    refine ⟨fun file inside => ?_,h.count.1,few,fun file old f t holds mt kind x mx y my => ringed.rings h.count.2 few holds mt kind mx my,
-      fun s t next => ringed.sibling next⟩
-    obtain ⟨old,f,u,obj,holds,parsed,reads,at_,twin,q⟩ := h.at l (by rw [← h.count.1]; exact inside)
-    obtain ⟨goes,rows,fin,prepared,bound,frames,_⟩ := q.scanned h.twins h.short
-    exact ⟨old,f,holds,obj,goes,rows,fin,h.tabled l holds parsed reads at_ twin q prepared bound frames⟩
+  have graphed := h.graphed l
   have scanned {s : Objects.Section} {bit : Nat} (within : 0x200082 &&& bit = bit) (on : s.flags &&& bit ≠ 0) : Edited.scanned s = true := by
     have both : s.flags &&& 0x200082 &&& bit = s.flags &&& bit := by rw [Nat.and_assoc,within]
     have : s.flags &&& 0x200082 ≠ 0 := fun zero => on (by rw [← both,zero]; simp)
@@ -614,6 +623,7 @@ theorem GcDrives.sound {s : Stages σ} (h : GcDrives τ υ s) {files args d x xs
     ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Live d us opt m live i ps :=
   live_sound h.marks files args d x xs raw m us b live asks readable read bind arguments extracted reading bound ran aside
 
+#print axioms GcDriven.graphed
 #print axioms GcDriven.marking
 #print axioms GcDrives.marks
 #print axioms GcDrives.sound

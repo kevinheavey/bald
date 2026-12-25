@@ -1279,5 +1279,219 @@ theorem driven : ∃ (ring : bald_gc_state.GroupRing), GcDriven (work ring) [obj
       simp [live]
       omega }
 
+/-! ## The link
+
+The Lean linker reads the object, and Bald's tables say the same. So the theorems about a link apply to it. -/
+
+open LinkResolve hiding Demand
+open LinkPlan
+set_option maxRecDepth 16384
+
+private def demand : Equivalence.Demand := ⟨.ordinary,{regular := [object], gc := true},false,[0]⟩
+
+private def decoded : Input × List Part × List LinkObjects.Absolute :=
+  match decodeWith [object] [] demand.request.options .reference with | .ok x => x | .error _ => ⟨⟨[],[],.gnu⟩,[],[]⟩
+
+private theorem decodes : decodeWith [object] [] demand.request.options .reference = .ok (decoded.1,decoded.2.1,decoded.2.2) := by
+  have good : (decodeWith [object] [] demand.request.options .reference).isOk = true := by decide +kernel
+  unfold decoded
+  split
+  · assumption
+  · rename_i h; rw [h] at good; cases good
+
+private theorem read_all : Decoded demand demand.request.options decoded.1 decoded.2.1 := ⟨⟨[],decoded.2.2,rfl,decodes⟩⟩
+private theorem start_wins : oracle decoded.1 (key start) = some ⟨key start,1,0,1,0,0,none⟩ := by decide +kernel
+private theorem keeps : discarded decoded.1 = [] := by decide +kernel
+
+private theorem selected_ : (select decoded.1).map LinkResolve.Object.fileSlot = [none,some 0] := by decide +kernel
+
+private def matched : Match := ⟨[0],none,fun _ s => s,fun _ s => s⟩
+private def settings : Settings := ⟨start,[],[],true,false,{},[]⟩
+
+private theorem still : (match (({} : LinkFinish.Options).object "" false object).run {} with | .ok (none,_) => true | _ => false) = true := by decide +kernel
+private theorem prepared_ : Equivalence.Prepared {} object object := by
+  have h := still
+  split at h
+  · rename_i t ran_; exact .edited (new := none) ran_
+  · cases h
+
+private theorem same_files : SameFiles settings demand [object] matched decoded.1 where
+  length := rfl
+  distinct := by decide
+  same files contents k b n at_ slot := by
+    obtain ⟨_,members,rfl⟩ := contents
+    cases members
+    match k with
+    | 0 =>
+      cases slot
+      cases at_
+      refine ⟨object,rfl,prepared_,fun f g rf rg => ?_⟩
+      cases rf.symm.trans rg
+      exact Edited.Moved.refl rf
+    | k + 1 => cases at_
+  small _ _ h := h
+  selected n := by
+    rw [show (select decoded.1).map LinkResolve.Object.fileSlot = [none,some 0] from selected_]; simp [matched]
+  ordered := by decide
+  note := rfl
+  identity _ _ _ no := nomatch no
+
+private theorem shndx (i : Std.Usize) (x : bald_output_apply_types.bald_elf_abi.Sym) (k : Std.U32) (at_ : parsed.file.symbols.val[i.val]? = some x)
+    (low : x.st_shndx.val ≠ 0xffff) (is : k.val = x.st_shndx.val) : parsed.file.sym_shndx i = ok k := by
+  have load : Slice.index_usize parsed.file.symbols i = ok x := by
+    unfold Slice.index_usize; rw [show parsed.file.symbols[i]? = some x from at_]
+  unfold bald_output_apply_types.bald_input_types.ObjectFile.sym_shndx
+  rw [load]
+  have far : ¬x.st_shndx = 65535#u16 := fun no => low (by rw [no]; rfl)
+  simp [bald_output_apply_types.bald_elf_types.SHN_XINDEX,far,lift]
+  exact UScalar.eq_of_val_eq (by rw [UScalar.cast_val_eq,is]; exact Nat.mod_eq_of_lt (by scalar_tac))
+
+private theorem expanded : StaticRelocations.expand object info = .ok (object,info) := by
+  have none_ : (info.sections.toList.filter StaticRelocations.encoded).isEmpty = true := by decide +kernel
+  unfold StaticRelocations.expand
+  simp only [none_,ite_true]
+  rfl
+
+private theorem places : rowOffsets info ⟨1,1,6,64,16,0,0,0⟩ = [112,136] ∧ rowOffsets info ⟨2,1,3,80,16,0,0,0⟩ = [] ∧ rowOffsets info ⟨3,1,2,96,16,0,0,0⟩ = [] := by
+  decide +kernel
+private theorem stored : number object 112 8 = 0 ∧ number object 120 8 = 4294967297 ∧ number object 128 8 = 0 ∧
+    number object 136 8 = 8 ∧ number object 144 8 = 8589934593 ∧ number object 152 8 = 0 := by decide +kernel
+private theorem same_rows : List.Forall₂ (SameRow object) (parsed.rows 1) [112,136] := by
+  obtain ⟨a,b,c,d,e,f⟩ := stored
+  exact .cons ⟨a.symm,b.symm,c.symm⟩ (.cons ⟨d.symm,e.symm,f.symm⟩ .nil)
+
+private theorem spelled (n : Nat) : BaldStage.text names n = (([0,97,0,98,0,99,0,95,115,116,97,114,116,0,0,0] : List Nat).drop n).takeWhile (· != 0) := by
+  unfold BaldStage.text names; rw [Slice.from_val,List.map_drop]; rfl
+
+private theorem reads_ : Reads parsed object info where
+  read := read
+  bytes := by
+    show ByteArray.mk ((data.val.map fun x => x.val.toUInt8).toArray) = object
+    unfold data
+    rw [Slice.from_val,List.map_map]
+    refine ByteArray.ext (Array.ext' ?_)
+    show (object.data.toList.map _).toArray.toList = _
+    refine (List.map_congr_left fun x _ => ?_).trans (List.map_id _)
+    exact UInt8.ofNat_toNat
+  sections := by
+    rw [infos]
+    unfold parsed
+    rw [Slice.from_val]
+    simp only [headers,List.forall₂_cons,List.forall₂_nil_left_iff,and_true]
+    and_intros <;> constructor <;> rfl
+  headers i h at_ := by
+    have all : parsed.file.sections.val = headers fun k f r => ⟨r.named,k,f,0#u64,r.start,r.size,r.link,r.info,r.align,r.stride⟩ := by
+      unfold parsed; rw [Slice.from_val]
+    have table_ : info.sections[Objects.sectionNames object]? = some ⟨6,3,0,232,16,0,0,0⟩ := by decide +kernel
+    have low : i < 7 := by rw [all] at at_; have := (List.getElem?_eq_some_iff.mp at_).choose; simpa [headers] using this
+    have facts : ∀ i < 7, number object (number object 40 8 + 64*i + 48) 8 = 1 ∧
+        (match Objects.nameAt object ⟨6,3,0,232,16,0,0,0⟩ (number object (number object 40 8 + 64*i) 4) with
+          | .ok n => some n | .error _ => none) = ([some [],some [97],some [98],some [99],some [],some [],some []] : List (Option (List Nat)))[i]?.join := by decide +kernel
+    obtain ⟨one,named⟩ := facts i low
+    refine ⟨fun a is _ => ?_,fun t tab kind n name_ => ?_⟩
+    · rw [is,one]
+      rw [all] at at_
+      rcases i with _ | _ | _ | _ | _ | _ | _ | i <;> first | (cases at_; rfl) | omega
+    · obtain rfl := Option.some.inj (table_.symm.trans tab)
+      rw [name_] at named
+      dsimp only at named
+      rw [all] at at_
+      refine (spelled _).trans ?_
+      rcases i with _ | _ | _ | _ | _ | _ | _ | i <;> first | (cases at_; cases named; decide) | omega
+  symbols := by
+    refine ⟨by simp [parsed]; rfl,fun i x s one two => ?_⟩
+    have all : parsed.file.symbols.val = [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,⟨0#u32,3#u8,0#u8,2#u16,0#u64,0#u64⟩,⟨7#u32,16#u8,0#u8,1#u16,0#u64,0#u64⟩] := by
+      unfold parsed; rw [Slice.from_val]
+    rw [all] at one
+    match i with
+    | 0 =>
+      cases one; cases two
+      exact ⟨(spelled _).trans (by decide),⟨0#usize,0#u32,rfl,shndx 0#usize _ _ (by rw [all]; rfl) (by decide) rfl,by decide⟩,rfl,rfl,rfl,rfl⟩
+    | 1 =>
+      cases one; cases two
+      exact ⟨(spelled _).trans (by decide),⟨1#usize,2#u32,rfl,shndx 1#usize _ _ (by rw [all]; rfl) (by decide) rfl,by decide⟩,rfl,rfl,rfl,rfl⟩
+    | 2 =>
+      cases one; cases two
+      exact ⟨(spelled _).trans (by decide),⟨2#usize,1#u32,rfl,shndx 2#usize _ _ (by rw [all]; rfl) (by decide) rfl,by decide⟩,rfl,rfl,rfl,rfl⟩
+    | i + 3 => cases one
+  globals _ i s at_ := by
+    have few : parsed.file.first_global.val = 2 := by simp [parsed]
+    rw [few]
+    match i with
+    | 0 => cases at_; decide
+    | 1 => cases at_; decide
+    | 2 => cases at_; decide
+    | i + 3 => cases at_
+  relocations c g made s ms loaded _ := by
+    have both := Prod.mk.inj (Except.ok.inj (expanded.symm.trans made))
+    rw [← both.1,← both.2]
+    rw [← both.2,infos] at ms
+    clear made both
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at ms
+    obtain ⟨one,two,three⟩ := places
+    rcases ms with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    · exact absurd rfl loaded
+    · rw [one]; exact same_rows
+    · rw [two]; exact .nil
+    · rw [three]; exact .nil
+    all_goals exact absurd rfl loaded
+
+/-- The symbols of the only file. -/
+private theorem used_ {f k : Nat} {s : Objects.Symbol} (use : SameUse demand [object] matched f k s) : f = 0 ∧ info.symbols[k]? = some s := by
+  obtain ⟨files,old,new,a,g,n,⟨ms,group,rfl⟩,raw,slot,at_,_,readg,_,row⟩ := use.intro
+  cases group
+  match f with
+  | 0 =>
+    simp only [matched,List.getElem?_cons_zero,Option.some.injEq] at slot
+    subst slot
+    simp only [demand,List.append_nil,List.getElem?_cons_zero,Option.some.injEq] at at_
+    subst at_
+    cases read.symm.trans readg
+    exact ⟨rfl,row⟩
+  | f + 1 => simp at raw
+
+private theorem linking : Linking settings demand [object] [parsed] matched bound demand.request.options decoded.1 decoded.2.1 where
+  same := same_files
+  reads := .cons (fun f is => by cases read.symm.trans is; exact reads_) .nil
+  unwrapped := rfl
+  decoded := read_all
+  bound := {
+    names := fun f k s use global_ => by
+      obtain ⟨rfl,at_⟩ := used_ use
+      obtain ⟨rfl,named⟩ := named_start k s at_ global_
+      refine ⟨_,rfl,.inl ⟨_,by rw [named]; exact start_wins,_,_,2#usize,1#u32,rfl,rfl,by simp only [parsed,Slice.from_val]; rfl,
+        shndx 2#usize ⟨7#u32,16#u8,0#u8,1#u16,0#u64,0#u64⟩ _ (by simp only [parsed,Slice.from_val]; rfl) (by decide) rfl,rfl,
+        .inl ⟨rfl,rfl⟩⟩⟩
+    undefined := fun _ g mem weak => by
+      obtain rfl := List.mem_singleton.mp mem
+      rcases weak with h | h <;> cases h
+    own := fun n is => by
+      obtain ⟨g,mem,def_,_⟩ := is
+      obtain rfl := List.mem_singleton.mp mem
+      cases def_
+    groups := fun f sec _ _ _ _ => by rw [keeps]; simp [bound] }
+
+/-- **`GcDriven.marking` applies to a link**: its assumptions hold together for this one. -/
+theorem marked : ∃ (ring : bald_gc_state.GroupRing) (roots : Set Place) (edges : Place → Place → Prop),
+    Marking [object] [parsed] bound [start] roots edges (work ring).collectable live := by
+  obtain ⟨ring,all⟩ := driven
+  exact ⟨ring,all.marking linking⟩
+
+/-- **`Graphed.uses` applies to it**: the drain follows the relocation of `a` to `b`. -/
+theorem follows : ∃ ring, Drained (graph ring) (0,1) (0,2) := by
+  obtain ⟨ring,all⟩ := driven
+  refine ⟨ring,(all.graphed linking).uses (q := ⟨4,4,0,112,48,5,1,24⟩) (s := ⟨1,1,6,64,16,0,0,0⟩) (sym := 1) held (by rw [infos]; simp) rfl (by rw [infos]; simp) rfl
+    (by decide) (by decide +kernel) ?_ (by rw [uses]; simp) (by decide) ?_ ?_ (by decide)⟩
+  · intro w is
+    rw [show Edited.called object info ⟨1,1,6,64,16,0,0,0⟩ = some [97] by decide +kernel] at is
+    cases is
+    unfold Equivalence.Traced
+    decide +kernel
+  · exact .own (us := [parsed]) (file := 0) (u := parsed) (v := 1#usize) (k := 2#u32) rfl (by simp [parsed]) (by simp only [parsed,Slice.from_val]; rfl) rfl
+      (shndx 1#usize ⟨0#u32,3#u8,0#u8,2#u16,0#u64,0#u64⟩ _ (by simp only [parsed,Slice.from_val]; rfl) (by decide) rfl)
+  · exact ⟨parsed,rfl,by simp [parsed,headers]⟩
+
 #print axioms driven
+#print axioms marked
+#print axioms follows
 end DrivenWitness
