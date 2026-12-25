@@ -232,6 +232,39 @@ fn split_larger(class: usize) -> usize {
     0
 }
 
+/// Give the pages of idle blocks from 64 KiB back to the system, but for the
+/// first of each, which links it to the next: for a phase that needs far
+/// less memory than those before it, or larger buffers than the region has.
+/// Reusing such a block then faults its pages in again.
+pub fn release_idle() {
+    #[cfg(target_os = "linux")]
+    {
+        let page = bald_memory_advice::pages::page_size();
+        if !page.is_power_of_two() {
+            return;
+        }
+        for class in class_of(64 << 10)..NCLASS {
+            SHARED_FREE[class - SHARED_FIRST].with(|head| {
+                let mut block = *head;
+                while block != 0 {
+                    let start = (block + size_of::<usize>()).next_multiple_of(page);
+                    let end = (block + bucket_size(class)) & !(page - 1);
+                    if start < end {
+                        // SAFETY: whole pages of a freed block, which only this
+                        // list, locked here, refers to. Nothing reads them
+                        // before the block's next owner writes them, and its
+                        // link is not among them.
+                        unsafe { libc::madvise(start as *mut _, end - start, libc::MADV_DONTNEED) };
+                    }
+                    // SAFETY: every entry is a freed region block with the
+                    // next one's address in its first word, as in pop_shared.
+                    block = unsafe { *(block as *const usize) };
+                }
+            });
+        }
+    }
+}
+
 #[inline]
 fn pop_recycled(class: usize) -> usize {
     #[cfg(windows)]
@@ -635,6 +668,26 @@ mod tests {
             let zeroed = Block::zeroed(&Bump, layout);
             assert!(zeroed.prefix(layout.size()).iter().all(|&b| b == 0));
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn idle_blocks_survive_the_release_of_their_pages() {
+        let layout = Layout::from_size_align(100 << 10, 16).unwrap();
+        let fill = |byte| {
+            let mut block = Block::new(&Bump, layout);
+            block.fill(byte);
+            block
+        };
+        let kept = fill(1);
+        drop([fill(2), fill(3), fill(4)]);
+        super::release_idle();
+        assert!(kept.prefix(layout.size()).iter().all(|&b| b == 1));
+        let mut again = [5, 6, 7, 8].map(fill);
+        for (block, byte) in again.iter_mut().zip(5..) {
+            assert!(block.prefix(layout.size()).iter().all(|&b| b == byte));
+        }
+        assert!(Block::zeroed(&Bump, layout).prefix(layout.size()).iter().all(|&b| b == 0));
     }
 
     #[cfg(windows)]

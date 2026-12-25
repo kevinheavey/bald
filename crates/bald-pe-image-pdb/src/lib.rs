@@ -105,6 +105,11 @@ impl PdbRecord<'_> {
         states
     }
 
+    /// Free what the PDB was written from, once nothing waits for that.
+    pub fn free_streams(&mut self) {
+        self.tables.streams.take();
+    }
+
     /// The use-count tables an incremental link keeps for re-placing patches.
     pub fn uses(&self, par: &bald_par::Par) -> bald_pdb_uses::uses::UseTables<Vec<u8>> {
         self.tables.uses(par)

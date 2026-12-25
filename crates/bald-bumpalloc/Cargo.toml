@@ -35,6 +35,9 @@ bald-memory-advice.workspace = true
 [target.'cfg(target_vendor = "apple")'.dependencies]
 bald-vm-objects.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+
 [dev-dependencies]
 bald-test-support-alloc.workspace = true
 

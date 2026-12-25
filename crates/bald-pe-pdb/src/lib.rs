@@ -120,6 +120,8 @@ pub struct Incremental<'a> {
     guid: [u8; 16],
     module_refs: Vec<Vec<u32>>,
     names_ascii: bool,
+    /// What the PDB was written from. Not taken, the exit frees it (`release`).
+    pub streams: std::mem::ManuallyDrop<Option<Box<dyn Send + Sync>>>,
 }
 
 impl Incremental<'_> {
@@ -672,7 +674,11 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
         phase("pe-pdb-stripped-msf");
     }
     drop(placed);
-    release((streams, installed, types, ids, module_streams));
+    let written = (streams, installed, types, ids, module_streams);
+    let mut streams = std::mem::ManuallyDrop::new(Some(Box::new(written) as Box<dyn Send + Sync>));
+    if bald_execution::embedded() {
+        streams.take();
+    }
     phase("pe-pdb-free-streams");
     let (maps, servers) = (merged.maps, merged.servers);
     let incremental = match recorded {
@@ -684,6 +690,7 @@ pub fn write_pdb_with_prepared_types_timed<'a>(
             guid,
             module_refs: indexes.module_refs,
             names_ascii: indexes.names_ascii,
+            streams,
         }),
         None => {
             release(maps);

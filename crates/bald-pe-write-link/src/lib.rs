@@ -839,6 +839,12 @@ where
     let tables = pdb.incremental.take();
     let recording: Recording<PendingRecord<'a>> = if defer {
         let pending = move |par: &bald_par::Par, opts: &PeOptions, imports: &[ShortImport], file: &[u8]| {
+            let mut tables = tables;
+            if let Some(tables) = &mut tables {
+                tables.free_streams();
+            }
+            // The link let go of more than this job needs.
+            bald_bumpalloc::release_idle();
             let states = tables.as_ref().map_or_else(Vec::new, |tables| tables.states(par));
             // Sent before this job runs, or by none.
             let inputs = bald_pe_write_record::record_inputs(
