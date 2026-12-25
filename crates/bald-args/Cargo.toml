@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-version-script.workspace = true
 bald-par.workspace = true
 bald-args-native.workspace = true
+bald-args-parse-c.workspace = true
 bald-args-parse-macho.workspace = true
 bald-args-build-id.workspace = true
 bald-error-core.workspace = true

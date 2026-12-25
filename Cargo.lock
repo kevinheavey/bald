@@ -311,6 +311,7 @@ dependencies = [
  "bald-args-lto",
  "bald-args-native",
  "bald-args-ordering-fragment",
+ "bald-args-parse-c",
  "bald-args-parse-macho",
  "bald-args-parser",
  "bald-args-pe",

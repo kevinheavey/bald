@@ -102,15 +102,19 @@ pub fn parse_options<'arg>(
     let read = bald_args_plain::words::start(&mut state, before, words);
     bald_args_parse_a::unresolved_action::settle_front(diagnostics, &mut state)?;
     note_resolution_files(&words[..read], &state.elf_link.args, &mut state.relink_ignored_args);
+    diagnostics.set_lld(lld);
+    state.common.cross_driver_options = driver == Driver::Native;
+    // `start` reads no option of another format and no script, so the rest has nothing to finish.
+    if driver == Driver::Gnu && read == words.len() && state.common.information.output_format.is_none() {
+        return Ok(ControlFlow::Continue(state));
+    }
     let mut rest = words[read..].iter().copied();
     let argv = &mut bald_args_spelling::JoinedValues::new(&mut rest, syntax);
-    diagnostics.set_lld(lld);
     state.common.llvm_grammar = driver.llvm();
     // The native driver follows LLD, which reads LLD_REPRODUCE.
     if driver.llvm() || driver == Driver::Native {
         state.common.args.reproduce = bald_env::get(bald_env::Var::LldReproduce).map(PathBuf::from);
     }
-    state.common.cross_driver_options = driver == Driver::Native;
     state.common.gold_or_mold =
         !pe_gnu && matches!(driver, Driver::Ld | Driver::Native) && bald_args_native::gold_or_mold(program);
     state.common.gold =
@@ -590,12 +594,6 @@ pub fn parse_options<'arg>(
         });
     }
     Ok(ControlFlow::Continue(state))
-}
-
-/// Order files are link inputs. Help and version requests never need them.
-pub fn finish_order_files(state: &mut ParseState<'_>) -> Result<()> {
-    bald_args_parse_c::optimization::finish_order(state)?;
-    bald_args_parse_macho::finish_order(&mut state.common, &mut state.macho)
 }
 
 /// An option word with non-UTF-8 bytes: joined `-L` takes them as a

@@ -322,7 +322,8 @@ start at `words::start`. Stream 90 should remove all of these except the last:
 
 - `parse_options` calls `words::start` with the whole line and with `ParseState::default()`, and says that the driver follows GNU
   ld (`First`). All words are UTF-8, and neither `BALD_INCREMENTAL` nor `--chroot` is set. After a line that this read
-  to its end, it changes nothing that the theorems use.
+  to its end, it returns the state at once, unless an option set `output_format`. Only `settle_front` runs in between. It passes on what the
+  options ask of the diagnostics and of the list of exports, and changes nothing that the theorems use.
 - `bald-response` gives `posix_words` the text of a response file up to its first zero byte, and keeps the words that it returns.
   [ResponseReference](../verification/aeneas/ResponseReference.lean) shows that `CoreLink.Command.splitGnu` reads the same words.
   `bald-response` also expands files inside it. Nothing in the environment adds options.

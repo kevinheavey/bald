@@ -322,7 +322,9 @@ fn parse_with_diagnostics_inner<'arg, I: Iterator<Item = &'arg str>>(
             }
             state.pe_size_errors.finish()?;
             state.last_wins.finish()?;
-            bald_args_parser::finish_order_files(&mut state)?;
+            // Order files are link inputs. Help and version requests never need them.
+            bald_args_parse_c::optimization::finish_order(&mut state)?;
+            bald_args_parse_macho::finish_order(&mut state.common, &mut state.macho)?;
             let search_dirs = state.common.print_version;
             let mut args = finish_parse(diagnostics, state, selected, incremental, rejected)?;
             args.macho.print_search_dirs = args.macho.ld64_syntax && search_dirs;
