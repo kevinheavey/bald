@@ -1,5 +1,5 @@
 use bald_elf_abi::Sym;
-use bald_elf_types::{Arch, PF_R, PF_X, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHN_ABS};
+use bald_elf_types::{Arch, PF_R, PF_X, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHN_ABS};
 use bald_input_types::{GlobalId, SectionId};
 use bald_iplt_table::IpltSlotId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
@@ -252,20 +252,7 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
     // `-Ttext` below the base or an "awx" section in the data must not move
     // them. Empty .data/.bss still mark the writable cursor: a startup
     // clearing [_edata, _end) must not start inside the read-only segment.
-    // A `.tbss` takes no room in the image.
-    let image: Vec<&OutputSection> = order
-        .iter()
-        .map(|section| &outsecs[*section])
-        .filter(|s| {
-            s.flags & SHF_ALLOC != 0
-                // Retained empty descriptions, including assignment-only
-                // markers after BSS, establish LLD's image cursor too.
-                && (s.size != 0 || lld && s.script_index().is_some())
-                && !(s.flags & SHF_TLS != 0 && s.is_nobits())
-                && (lld || s.rank != 99)
-                && !(!lld && script.is_some_and(|script| script.default_precedes) && s.script_index().is_some())
-        })
-        .collect();
+    let image = edges::placed(outsecs, order, lld, script.map(|script| script.default_precedes));
     let end_of = |s: &&OutputSection| s.addr + s.size;
     let mut image_end = image.last().map_or(vaddr, end_of);
     // The last initialized section, ahead of the trailing NOBITS run.
