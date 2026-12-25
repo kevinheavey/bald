@@ -1,6 +1,7 @@
 import LinkReferenceStripped
 import LinkReferenceNoteAudit
 import LinkReferenceEmpty
+import LinkReferenceLacking
 
 /-! Static linker-defined names. Search ordinary inputs first. Only
 unresolved names can become assignments, and their values are taken
@@ -76,8 +77,14 @@ def marker? (s : Symbol) : Option SectionMarker :=
   | .empty _ | .iplt _ => some ⟨s.name,[]⟩
   | _ => none
 
+/-- The linker of the mode defines the name. LLD gives `__bss_start` the value zero if --gc-sections removes all of `.bss`, which
+is only known later, so the reference doesn't supply it there. -/
+def supplies (r : Request) (s : Symbol) : Bool :=
+  !(lacking r.options.flavor).any (·.bytes == s.name.bytes) &&
+    !(r.options.flavor == some .lld && r.gc && s.kind matches .bssStart)
+
 def available (r : Request) (i : Input) (parts : List Part) :=
-  names ++ (ipltSymbols r ++ (EmptyArrays.candidates r i parts).map emptySymbol)
+  names.filter (supplies r) ++ (ipltSymbols r ++ (EmptyArrays.candidates r i parts).map emptySymbol)
 
 def missing (r : Request) (i : Input) (parts : List Part) :=
   let refs := (select i).flatMap Object.refs
