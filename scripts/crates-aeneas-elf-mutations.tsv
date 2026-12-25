@@ -373,6 +373,7 @@ RunStarts	layout-assign-symbols	src/lib.rs	next += if local { locals } else { pr
 EdgeCode	layout-symbol-range	src/edges.rs	if image[index].flags & SHF_EXECINSTR != 0 {	if image[index].flags & SHF_EXECINSTR == 0 {	some (some 2)	some (some 0)	ImageEnds	code_exact
 EdgeData	layout-symbol-range	src/edges.rs	!section.is_nobits() && !protected	!section.is_nobits() && (protected || !protected)	some (some 0)	some (some 1)	ImageEnds	data_exact
 EdgeEnd	layout-symbol-range	src/lib.rs	value.wrapping_add(mask) & !mask	value.wrapping_add(mask) | mask	some 16	some 23	ImageEnds	end_exact
+EdgeImage	layout-symbol-range	src/edges.rs	section.size != 0 && !vacant	section.size != 0 && (vacant || !vacant)	some [48, 0]	some [48, 16, 0]	ImageSections	image_exact
 EdgeStart	layout-symbol-range	src/edges.rs	if bss.addr == 0 {	if bss.addr != 0 {	some [16, 48, 64, 64]	some [16, 48, 0, 0]	ImageEnds	stocked_exact
 NamedEnds	layout-symbol-range	src/lib.rs	(section.addr, section.addr + section.size)	(section.addr, section.addr + 1)	[some (4096, 4120), some (7, 7), some (9, 9)]	[some (4096, 4097), some (7, 7), some (9, 9)]	NamedBounds	present
 LocalPlaced	layout-local-value	src/lib.rs	outsecs[section.index()].addr.wrapping_add(placement.offset)	outsecs[section.index()].addr	some 119	some 103	LocalValues	ordinary
