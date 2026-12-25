@@ -1068,7 +1068,8 @@ def incidental (row : Nat) (s : View.Symbol) : Bool :=
   let name := ofLetters s.name
   let place := ((c.view.tags.lookup 6).bind fun t => c.number (t+24*row+6) 2).getD 0
   let kind := ((c.view.attributes c.bytes row).map (·.1 % 16)).getD 0
-  (limits.contains name || name.startsWith "__start_" || name.startsWith "__stop_") && kind == 0 ||
+  -- GNU ld can give the first ones the type and size that the library has.
+  limits.contains name || (name.startsWith "__start_" || name.startsWith "__stop_") && kind == 0 ||
     c.view.own.any (·.2 == s.name) && place == 0xfff1 ||
     c.link.source.files.any fun f => f.symbols.any fun y => y.name == name && y.binding != 0 && match y.location with
       | .inside j => f.sections[j]!.flags &&& 2 == 0
