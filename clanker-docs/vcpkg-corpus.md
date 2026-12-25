@@ -68,8 +68,10 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
 - After a link with `/INCREMENTAL`, or a large one, Bald's worker process goes on to write its relink state. It
   still had a writable view of a PDB of 4 MiB or more. Until that is gone, Windows lets nobody open the file who
   lets nobody else write to it, even if no handle is left. CMake's `file(INSTALL)` of the PDB failed so (Boost, SDL2).
-  Bald now unmaps such views before it reports the link done. Test: `a_committed_pdb_has_no_writer` in
-  [`windows_mapping.rs`](../crates/bald-output-io/tests/windows_mapping.rs); `probe:after_link` measures real links.
+  Bald now unmaps such views before it reports the link done. The first fix unmapped them right after the report
+  instead, which only a large PDB showed: one of 115 MB could not be opened for another 12-24 ms under Wine.
+  Tests: `a_published_pdb_has_no_writer` in [`windows_mapping.rs`](../crates/bald-output-io/tests/windows_mapping.rs)
+  and `large_outputs_have_no_writer_when_the_link_returns`; `probe:after_link` measures real links.
 - The same worker set the time of the image anew, up to 0.3 s after the link was reported done, as if Windows
   moved times when it writes pages back (`probe:views` shows that NTFS does not). A file that the build made with
   the image meanwhile was then older than its input, and Ninja makes it again next time. The time is now settled

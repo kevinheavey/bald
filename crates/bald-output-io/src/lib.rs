@@ -254,7 +254,7 @@ impl OutputTransaction {
             }
         }
         let after_publish = self.state.with(|state| {
-            let TransactionState { touched, displaced, after_publish, .. } = state;
+            let TransactionState { touched, displaced, after_publish, mappings, .. } = state;
             for output in touched.iter_mut() {
                 if output.rollback == Rollback::PendingReport {
                     bail!("unfinished report {}", output.path.display());
@@ -278,6 +278,7 @@ impl OutputTransaction {
                     }
                 }
             }
+            mappings.publish();
             Ok(std::mem::take(after_publish))
         })?;
         if after_publish.is_empty() {
