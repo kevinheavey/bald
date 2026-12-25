@@ -123,26 +123,11 @@ fn unused(par: &bald_par::Par, inputs: &Inputs<'_, '_>, candidates: &[Candidate]
     {
         aliases.entry(to).or_default().push(from);
     }
-    // Each name an unowned candidate goes by, and the candidate's key.
-    let mut names: rustc_hash::FxHashMap<&[u8], u128> = rustc_hash::FxHashMap::default();
-    for candidate in candidates.iter().filter(|c| c.boundary != Boundary::OwnedEnd) {
+    let unowned = candidates.iter().filter(|c| c.boundary != Boundary::OwnedEnd).map(|candidate| {
         let object = &inputs.objects[candidate.owner as usize];
-        let name = object.symbol_name(&object.symbols[candidate.symbol as usize]);
-        names.insert(name, candidate.name);
-        if !aliases.contains_key(name) {
-            continue;
-        }
-        let mut seen = rustc_hash::FxHashSet::from_iter([name]);
-        let mut reached = vec![name];
-        while let Some(target) = reached.pop() {
-            for &from in aliases.get(target).into_iter().flatten() {
-                if seen.insert(from) {
-                    names.insert(from, candidate.name);
-                    reached.push(from);
-                }
-            }
-        }
-    }
+        (object.symbol_name(&object.symbols[candidate.symbol as usize]), candidate.name)
+    });
+    let names = last_reaching(unowned, &aliases);
     let mut unused: rustc_hash::FxHashSet<u128> = names.values().copied().collect();
     for (name, key) in &names {
         if (inputs.rooted)(name) {
@@ -168,6 +153,27 @@ fn unused(par: &bald_par::Par, inputs: &Inputs<'_, '_>, candidates: &[Candidate]
         unused.remove(&key);
     }
     unused
+}
+
+/// Each name an unowned candidate goes by, and the key of the last candidate
+/// that goes by it. From the last candidate on, a name already reached needs
+/// no second walk: a later candidate has it and all that leads to it.
+fn last_reaching<'n>(
+    candidates: impl DoubleEndedIterator<Item = (&'n [u8], u128)>,
+    aliases: &rustc_hash::FxHashMap<&'n [u8], Vec<&'n [u8]>>,
+) -> rustc_hash::FxHashMap<&'n [u8], u128> {
+    let mut names = rustc_hash::FxHashMap::default();
+    let mut reached = Vec::new();
+    for (name, key) in candidates.rev() {
+        reached.push(name);
+        while let Some(name) = reached.pop() {
+            if let std::collections::hash_map::Entry::Vacant(entry) = names.entry(name) {
+                entry.insert(key);
+                reached.extend(aliases.get(name).into_iter().flatten());
+            }
+        }
+    }
+    names
 }
 
 /// Only the initial recording can populate the immutable seed directory.
@@ -380,4 +386,60 @@ fn record(
         }
     }
     Seeds { added: added.into_iter().collect(), boundaries, sizes: sizes.into_iter().collect() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::last_reaching;
+    use rustc_hash::{FxHashMap, FxHashSet};
+
+    /// One walk per candidate, each overwriting what the ones before found.
+    fn by_candidate<'n>(
+        candidates: &[(&'n [u8], u128)],
+        aliases: &FxHashMap<&'n [u8], Vec<&'n [u8]>>,
+    ) -> FxHashMap<&'n [u8], u128> {
+        let mut names = FxHashMap::default();
+        for &(name, key) in candidates {
+            names.insert(name, key);
+            let mut seen = FxHashSet::from_iter([name]);
+            let mut reached = vec![name];
+            while let Some(target) = reached.pop() {
+                for &from in aliases.get(target).into_iter().flatten() {
+                    if seen.insert(from) {
+                        names.insert(from, key);
+                        reached.push(from);
+                    }
+                }
+            }
+        }
+        names
+    }
+
+    #[test]
+    fn the_last_candidate_an_alias_reaches_wins() {
+        let names: Vec<[u8; 1]> = (0..12).map(|i| [b'a' + i]).collect();
+        let mut state = 1u32;
+        let mut next = |n: usize| {
+            state = state.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (state >> 16) as usize % n
+        };
+        // Cycles, shared targets, and candidates named twice.
+        for _ in 0..2000 {
+            let mut aliases: FxHashMap<&[u8], Vec<&[u8]>> = FxHashMap::default();
+            for _ in 0..next(16) {
+                aliases.entry(&names[next(12)]).or_default().push(&names[next(12)]);
+            }
+            let candidates: Vec<(&[u8], u128)> = (0..next(8)).map(|i| (&names[next(12)][..], i as u128)).collect();
+            assert_eq!(last_reaching(candidates.iter().copied(), &aliases), by_candidate(&candidates, &aliases));
+        }
+    }
+
+    /// Minutes if each candidate walked the rest of the chain again.
+    #[test]
+    fn a_chain_of_aliased_candidates_is_walked_once() {
+        let names: Vec<[u8; 4]> = (0..200_000u32).map(u32::to_le_bytes).collect();
+        let aliases = names.windows(2).map(|pair| (&pair[0][..], vec![&pair[1][..]])).collect();
+        let candidates = names.iter().enumerate().map(|(i, name)| (&name[..], i as u128));
+        assert_eq!(last_reaching(candidates.clone(), &aliases), candidates.collect());
+    }
 }

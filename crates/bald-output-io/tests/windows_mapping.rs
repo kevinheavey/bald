@@ -67,14 +67,14 @@ fn mapped_artifacts_are_readable_and_rollback_preserves_hardlink_peer() {
         })
         .unwrap();
         transaction.publish(par).unwrap();
-        assert_eq!(read_without_writers(&output), bytes);
+        assert_eq!(std::fs::read(&output).unwrap(), bytes);
         assert_eq!(std::fs::read(&peer).unwrap(), b"previous pdb");
         transaction.rollback().unwrap();
         assert_eq!(std::fs::read(&output).unwrap(), b"previous pdb");
         let transaction = OutputTransaction::default();
         write_file(par, &output, &bytes, &transaction, OutputMode::Regular).unwrap();
         transaction.publish(par).unwrap();
-        assert_eq!(read_without_writers(&output), bytes);
+        assert_eq!(std::fs::read(&output).unwrap(), bytes);
         assert_eq!(std::fs::read(&peer).unwrap(), b"previous pdb");
         transaction.rollback().unwrap();
         assert_eq!(std::fs::read(&output).unwrap(), b"previous pdb");

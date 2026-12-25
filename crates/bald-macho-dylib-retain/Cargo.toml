@@ -10,7 +10,16 @@ rust-version.workspace = true
 
 [dependencies]
 bald-macho-dylib.workspace = true
+bald-macho-input.workspace = true
+bald-name-table.workspace = true
+bald-par.workspace = true
+bald-symbol-pattern.workspace = true
+hashbrown.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

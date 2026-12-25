@@ -10,6 +10,7 @@ use bald_error::InternalErrorExt as _;
 use bald_error::implementation::integer_context as int_context;
 use bald_got_key::GotTarget;
 use bald_input_types::{FileRef, GlobalId, InputSectionId, InputSymbolId, ObjectFile};
+use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::{DROPPED, EH_FRAME_SEC, MERGE_SEC, Placement};
 use bald_layout_types::{CopyAlias, DynStringOffset, DynamicMetadata, Layout};
 use bald_resolve_types::{Definition, Global, Resolution, ScriptSection};
@@ -33,6 +34,27 @@ pub struct Records<'a, 'link> {
     pub image_end: u64,
     pub copy_addresses: &'a FxHashMap<GlobalId, (u64, u16, bool)>,
     pub inspect_ifunc_aliases: bool,
+    pub marker_sections: &'a FxHashMap<GlobalId, Option<usize>>,
+}
+
+/// The first output section with the name that each start/stop marker bounds.
+pub fn marker_sections(resolution: &Resolution<'_>, outsecs: &[OutputSection]) -> FxHashMap<GlobalId, Option<usize>> {
+    let mut sections = FxHashMap::default();
+    if resolution.start_stop_defined.is_empty() {
+        return sections;
+    }
+    let mut named = FxHashMap::default();
+    for (index, section) in outsecs.iter().enumerate() {
+        named.entry(section.name.as_ref()).or_insert(index);
+    }
+    for &id in &resolution.start_stop_defined {
+        if let Some(suffix) = bald_resolve_types::start_stop_suffix(resolution.globals[id.index()].name())
+            && !resolution.is_defsym_alias(id)
+        {
+            sections.insert(id, named.get(resolution.start_stop_section(suffix)).copied());
+        }
+    }
+    sections
 }
 
 /// Which allocated output section an address falls in, as ld and lld
@@ -440,14 +462,9 @@ impl Records<'_, '_> {
             // Only synthesized markers take their section from their
             // spelling. Explicit aliases and script assignments can
             // use a marker-shaped name for an entirely different value.
-            match bald_resolve_types::start_stop_suffix(g.name())
-                .filter(|_| resolution.start_stop_defined.contains(&gidx) && !resolution.is_defsym_alias(gidx))
-            {
-                Some(suffix) => {
-                    let name = resolution.start_stop_section(suffix);
-                    outsecs
-                        .iter()
-                        .position(|section| section.name.as_ref() == name)
+            match self.marker_sections.get(&gidx) {
+                Some(section) => {
+                    section
                         .map(|section| sec_shndx[section])
                         // Renamed on output (`data` in `.mbind.data`).
                         .or_else(|| {

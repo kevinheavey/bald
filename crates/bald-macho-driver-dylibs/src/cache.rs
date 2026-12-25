@@ -90,6 +90,7 @@ pub(super) fn parse(par: &bald_par::Par, request: DylibRequest<'_, '_>) -> anyho
             early_reexports: None,
             previous_dylibs: rows.previous_dylibs,
             dependency_paths: Vec::new(),
+            shared: Vec::new(),
         });
     }
     let stable: Vec<&[u8]> = sources.into_iter().map(|s| context.storage().retain(s.into_owned()).as_slice()).collect();
@@ -113,6 +114,7 @@ pub(super) fn parse(par: &bald_par::Par, request: DylibRequest<'_, '_>) -> anyho
             early_reexports: None,
             previous_dylibs: rows.previous_dylibs,
             dependency_paths: result.dependency_paths,
+            shared: Vec::new(),
         });
     }
     Ok(result)

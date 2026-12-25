@@ -111,7 +111,7 @@ pub fn patch_path(cache: bald_input_cache_state::CacheRead<'_>) -> Option<PathBu
 /// full link writes neither when bigger: a stale one goes instead, since
 /// no patch could use it.
 pub const STATE_LIMIT: usize = 1 << 30;
-const SNAPSHOT_LIMIT: usize = 128 << 20;
+use bald_pe_incr_container::SNAPSHOT_LIMIT;
 
 /// Where the re-placing patch's state (`bald_pe_incr_state`) is kept.
 pub fn state_path(cache: bald_input_cache_state::CacheRead<'_>) -> Option<PathBuf> {
@@ -167,7 +167,8 @@ pub fn save_state(
     snapshot: Option<&[u8]>,
 ) -> Result<bool, String> {
     let churn = bald_input_cache_state::args_identity(context.cache_read()).map_or(0, |args| args.churn_args_hash());
-    if let Some(packed) = snapshot.and_then(|s| bald_pe_incr_container::pack(bytes, s, uses, churn))
+    if let Some(packed) =
+        snapshot.filter(|s| !s.is_empty()).and_then(|s| bald_pe_incr_container::pack(bytes, s, uses, churn))
         && let Some(path) = state_path(context.cache_read())
     {
         if save_bytes(&path, &packed).is_none() || save_check(context.cache_read(), &packed).is_none() {
@@ -222,10 +223,11 @@ fn churn_path(cache: bald_input_cache_state::CacheRead<'_>) -> Option<PathBuf> {
     named_path(cache, ".pe-churn")
 }
 
-/// Save a snapshot the patch can read back, or drop any older copy.
+/// Save a snapshot the patch can read back, or drop any older copy. One that
+/// passed the limit while it was recorded is empty.
 pub fn save_patch(context: &InputContext<'_>, bytes: &[u8]) {
     let Some(path) = patch_path(context.cache_read()) else { return };
-    if bytes.len() > SNAPSHOT_LIMIT {
+    if bytes.is_empty() || bytes.len() > SNAPSHOT_LIMIT {
         let _ = std::fs::remove_file(path);
     } else {
         let _ = save_bytes(&path, bytes);

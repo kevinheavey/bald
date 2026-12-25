@@ -137,12 +137,7 @@ pub fn positions(
         return overwrite::positions(sc, outsecs, fed, command_sections, lld, arch);
     }
     let commands = &sc.commands();
-    let script_names = |name: &[u8]| {
-        commands
-            .iter()
-            .enumerate()
-            .any(|(ci, c)| matches!(c, Command::Output(os) if os.name.as_bytes() == name) && !sc.dropped(ci))
-    };
+    let script_names = |name: &[u8]| sc.output_index(name).is_some();
     let mut orphans: Vec<_> = outsecs
         .iter()
         .enumerate()
@@ -185,10 +180,7 @@ pub fn positions(
                 .any(|item| matches!(item, SecCommand::Input(spec) if spec.rank == rank)))
         }),
         Some(bald_script_sections::Place::Discard) => None,
-        None => commands.iter().enumerate().position(|(index, command)| {
-            matches!(command, Command::Output(output) if output.name.as_bytes() == input.name.as_ref())
-                && !sc.dropped(index)
-        }),
+        None => sc.output_index(&input.name),
     };
     let metadata_types: Vec<_> = made()
         .filter(|input| input.name.as_ref() == b".note.gnu.property")

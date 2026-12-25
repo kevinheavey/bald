@@ -62,3 +62,58 @@ fn optional_alias_targets_require_actual_frontier_demand() {
         Some(vec![(b"values".to_vec(), b"__imp_values".to_vec())])
     );
 }
+
+/// Each `.refptr.X` stub becomes an alias of `__imp_X`, in section order, and
+/// every symbol that names it is undefined. Minutes if each stub searched the
+/// symbol table for its own.
+#[test]
+fn reference_pointers_become_aliases_of_their_slots() {
+    const N: usize = 60_000;
+    let (sections, relocs, symbols) = (56, 56 + N * 40, 56 + N * 50);
+    let mut bytes = vec![0; symbols];
+    let put = |bytes: &mut Vec<u8>, at: usize, value: u32| bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    let names: Vec<Vec<u8>> = (0..N).map(|i| format!("v{i}").into_bytes()).collect();
+    let mut strings = Vec::new();
+    // Symbols in descending order: stub i's is 2 * (N - 1 - i), then its target's.
+    for i in (0..N).rev() {
+        for (name, section) in [([b".refptr.", &names[i][..]].concat(), i as u32 + 1), (names[i].clone(), 0)] {
+            bytes.extend_from_slice(&[0; 4]);
+            bytes.extend_from_slice(&(4 + strings.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(&0u32.to_le_bytes());
+            bytes.extend_from_slice(&section.to_le_bytes());
+            bytes.extend_from_slice(&[0, 0, 2, 0]);
+            strings.extend_from_slice(&name);
+            strings.push(0);
+        }
+    }
+    bytes.extend_from_slice(&(4 + strings.len() as u32).to_le_bytes());
+    bytes.extend_from_slice(&strings);
+    for i in 0..N {
+        let header = sections + i * 40;
+        bytes[header..header + 6].copy_from_slice(b".rdata");
+        put(&mut bytes, header + 16, 8);
+        put(&mut bytes, header + 24, (relocs + i * 10) as u32);
+        bytes[header + 32] = 1;
+        put(&mut bytes, relocs + i * 10 + 4, 2 * (N - 1 - i) as u32 + 1);
+        bytes[relocs + i * 10 + 8] = 1;
+    }
+    bytes[2..6].copy_from_slice(&[0xff, 0xff, 2, 0]);
+    bytes[6..8].copy_from_slice(&IMAGE_FILE_MACHINE_AMD64.to_le_bytes());
+    bytes[12..28].copy_from_slice(b"\xc7\xa1\xba\xd1\xee\xba\xa9\x4b\xaf\x20\xfa\xf6\x6a\xa4\xdc\xb8");
+    put(&mut bytes, 44, N as u32);
+    put(&mut bytes, 48, symbols as u32);
+    put(&mut bytes, 52, 2 * N as u32);
+    let mut objects = [CoffObject::parse("stubs.obj", &bytes).unwrap()];
+    // Every third variable is not imported: its stub stays.
+    let imported: Vec<_> = names.iter().enumerate().filter(|(i, _)| i % 3 != 0).map(|(_, name)| name.clone()).collect();
+    let aliases =
+        bald_test_support_par::par(|par| bald_pe_auto_import_aliases::refptr_aliases(par, &mut objects, &imported));
+    let expected: Vec<_> =
+        imported.iter().map(|name| ([b".refptr.", &name[..]].concat(), [b"__imp_", &name[..]].concat())).collect();
+    assert!(aliases == expected);
+    for i in 0..N {
+        let stub = &objects[0].symbols[2 * (N - 1 - i)];
+        assert_eq!(stub.section_number, if i % 3 == 0 { i as i32 + 1 } else { 0 });
+        assert_eq!(objects[0].is_droppable_section(i), i % 3 != 0);
+    }
+}

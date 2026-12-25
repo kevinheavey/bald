@@ -42,7 +42,7 @@ pub struct Located {
     pub misses: Vec<PathBuf>,
     pub stub: PathBuf,
     pub identity: PathBuf,
-    pub parsed: Option<(MachoDylib, Vec<u8>)>,
+    pub parsed: Option<(Arc<MachoDylib>, Vec<u8>)>,
     /// The stub opened for mapping, when the input loader opens early.
     pub file: Option<std::fs::File>,
 }
@@ -53,7 +53,8 @@ pub struct External {
     pub result: ExternalStub,
 }
 
-type Table<T> = Mutex<FxHashMap<(Context, String), Arc<OnceLock<Option<Arc<T>>>>>>;
+type Slot<T> = Arc<OnceLock<Option<Arc<T>>>>;
+type Table<T> = Mutex<FxHashMap<(Context, String), Slot<T>>>;
 
 /// What an input stub's parse depends on: its path, the mapping of its
 /// bytes, which lives for the link, and the parse's mode.
@@ -81,7 +82,7 @@ pub struct Memo {
     located: Table<Located>,
     external: Table<External>,
     inputs: Mutex<FxHashMap<Input, MachoDylib>>,
-    stubs: Mutex<FxHashMap<Stub, Arc<OnceLock<Option<MachoDylib>>>>>,
+    stubs: Mutex<FxHashMap<Stub, Slot<MachoDylib>>>,
     walks: Mutex<FxHashMap<Input, Box<dyn std::any::Any + Send>>>,
 }
 
@@ -122,14 +123,18 @@ impl Memo {
     /// that finds the parse under way waits for it, so `parse` must not
     /// wait on this memo. A failed parse is not shared: each caller parses
     /// again and reports its own error.
-    pub fn stub<E: Send>(&self, stub: Stub, parse: impl Fn() -> Result<MachoDylib, E> + Sync) -> Result<MachoDylib, E> {
+    pub fn stub<E: Send>(
+        &self,
+        stub: Stub,
+        parse: impl Fn() -> Result<MachoDylib, E> + Sync,
+    ) -> Result<Arc<MachoDylib>, E> {
         let cell = self.stubs.with(|stubs| stubs.entry(stub).or_default().clone());
         let mut failed = None;
-        let parsed = cell.get_or_init(|| parse().map_err(|error| failed = Some(error)).ok());
+        let parsed = cell.get_or_init(|| parse().map(Arc::new).map_err(|error| failed = Some(error)).ok());
         match (parsed, failed) {
             (Some(parsed), _) => Ok(parsed.clone()),
             (None, Some(error)) => Err(error),
-            (None, None) => parse(),
+            (None, None) => parse().map(Arc::new),
         }
     }
 

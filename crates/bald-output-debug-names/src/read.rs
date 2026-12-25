@@ -154,6 +154,10 @@ pub(super) fn unit<'a>(out: &mut Index<'a>, reader: &mut Reader<'_>, strings: &'
                 break;
             }
             let abbrev = abbreviations.get(&code).context("unknown .debug_names abbreviation")?;
+            out.allowance = out
+                .allowance
+                .checked_sub(1 + abbrev.attrs.len())
+                .context("too many .debug_names entries: the entry lists of its names overlap")?;
             // The abbreviation determines the exact attribute count, including
             // the CU attribute supplied below for single-CU input indexes.
             let mut attrs = Vec::with_capacity(abbrev.attrs.len() + usize::from(abbrev.implicit_cu));

@@ -76,14 +76,14 @@ pub fn script_kept(
         .filter(|(_, c)| matches!(c, Command::Output(_) | Command::Discard(_)))
         .flat_map(|(_, c)| c.input_specs().filter(|spec| spec.keep))
         .collect();
-    let names = bald_script_claim::NameFilter::of(keeps.iter().copied());
+    let keeps = bald_script_claim::AnySpec::new(keeps);
     let keeps_section = |obj: &FileRef, shdr: &bald_elf_abi::Shdr| {
         let (file, name) = (obj.origin.source(obj.name), obj.section_name(shdr));
-        if !names.may_match(name) {
+        if !keeps.may_match(name) {
             return false;
         }
         matches!(sc.place(file, name, shdr.sh_flags), Some(Place::Into { keep: true, .. }))
-            || keeps.iter().any(|s| s.matches(file, name, shdr.sh_flags))
+            || keeps.matches(file, name, shdr.sh_flags)
     };
     par.iter(files)
         .enumerate()

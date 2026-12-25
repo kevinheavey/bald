@@ -7,6 +7,7 @@ use bald_coff_archive::ShortImport;
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_MEM_DISCARDABLE};
 use bald_input_cache_format::PeRevision;
 use bald_pe_guid::{GuidHash, GuidImports};
+use bald_pe_incr_container::Room;
 use bald_pe_incremental_debug as advanced;
 use bald_pe_incremental_proof::{DebugSlot, Slot, contribution_crcs, shape, write_slot};
 use bald_pe_write_plan::coff_content_digest;
@@ -99,6 +100,7 @@ pub fn archive_digest_of(archive: &bald_coff_archive::Archive<'_>) -> Option<[u8
     Some(hash(&proof).to_le_bytes())
 }
 
+/// The snapshot of a full link, or nothing when it is past the size a patch reads.
 #[expect(clippy::too_many_arguments)]
 pub fn record(
     par: &bald_par::Par,
@@ -143,33 +145,33 @@ pub fn record(
         out.extend_from_slice(digest);
     }
     put(&mut out, objects.len());
+    let room = Room::default();
     let records: Vec<Vec<u8>> = par
         .iter(objects)
         .enumerate()
         .map(|(oi, object)| {
-            let mut out = Vec::new();
-            record_object(
-                &mut out,
-                oi,
-                object,
-                prepared,
-                image,
-                protected,
-                debug_ranges,
-                inputs,
-                symbols,
-                imports_at,
-                options,
-                states,
-                crcs.get(oi).map_or(&[], Vec::as_slice),
-                digests.get(oi).copied(),
-            );
-            out
+            room.record(|out| {
+                record_object(
+                    out,
+                    oi,
+                    object,
+                    prepared,
+                    image,
+                    protected,
+                    debug_ranges,
+                    inputs,
+                    symbols,
+                    imports_at,
+                    options,
+                    states,
+                    crcs.get(oi).map_or(&[], Vec::as_slice),
+                    digests.get(oi).copied(),
+                );
+            })
         })
         .collect();
-    out.reserve(records.iter().map(Vec::len).sum::<usize>());
-    for record in records {
-        out.extend_from_slice(&record);
+    if !room.append(records, &mut out) {
+        return Vec::new();
     }
     put(&mut out, imports.len() * 7);
     for import in imports {

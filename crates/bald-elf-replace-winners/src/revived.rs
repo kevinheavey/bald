@@ -57,11 +57,12 @@ pub fn check(
             found.map(move |(name, at, strong, _)| (key, name, at, strong)).collect::<Vec<_>>()
         })
         .collect();
+    let order = crate::Order::new(par, shelf);
     let wins = |&&(key, _, at, strong): &&(&str, &[u8], usize, bool)| {
         let key = stable(key);
         !own.contains(key.as_str())
             && !newer.contains(key.as_str())
-            && (strong || crate::before(par, shelf, &changed[at].key, &key) != Some(true))
+            && (strong || order.before(&changed[at].key, &key) != Some(true))
     };
     others.iter().find(wins).map_or(Ok(()), |&(_, name, ..)| fail(name))
 }

@@ -150,8 +150,11 @@ impl PcRelPairs {
         }
         index
     }
-    fn lows_at(&self, offset: u64) -> impl Iterator<Item = u32> + '_ {
-        self.lows.get(offset).into_iter().chain(self.extras.get(&offset).into_iter().flatten().copied())
+    /// The low parts of the label at `offset`. Only the first of them when
+    /// asked again: a second high part there deletes its instruction twice,
+    /// which is an error, and listing all for each would be quadratic.
+    fn take_lows(&mut self, offset: u64) -> impl Iterator<Item = u32> {
+        self.lows.get(offset).into_iter().chain(self.extras.remove(&offset).into_iter().flatten())
     }
 }
 /// Rebase every low part of the high part at `offset`, unless one's own
@@ -184,7 +187,7 @@ pub fn collect_pcrel_rebases(
         {
             return false;
         }
-        rebase.extend(pairs.lows_at(offset).map(|low| (low, GP_REG)));
+        rebase.extend(pairs.take_lows(offset).map(|low| (low, GP_REG)));
     }
     rebase.len() > start
 }
@@ -220,14 +223,14 @@ mod tests {
         ];
         for _ in 0..relas.len() {
             relas.rotate_left(1);
-            let pairs = PcRelPairs::new(&Relocations::Full(&relas), (&symbols, &[]), 3);
-            let mut lows: Vec<_> = pairs.lows_at(8).collect();
+            let mut pairs = PcRelPairs::new(&Relocations::Full(&relas), (&symbols, &[]), 3);
+            let mut lows: Vec<_> = pairs.take_lows(8).collect();
             lows.sort_unstable();
             assert_eq!(lows, [24, 28]);
-            assert_eq!(pairs.lows_at(40).collect::<Vec<_>>(), [44]);
-            assert!(pairs.lows_at(0).next().is_none());
-            assert!(pairs.lows_at(9).next().is_none());
-            assert!(pairs.lows_at(41).next().is_none());
+            assert_eq!(pairs.take_lows(40).collect::<Vec<_>>(), [44]);
+            assert!(pairs.take_lows(0).next().is_none());
+            assert!(pairs.take_lows(9).next().is_none());
+            assert!(pairs.take_lows(41).next().is_none());
         }
     }
     #[test]
@@ -252,7 +255,7 @@ mod tests {
             relas.push(rela(labels[1].wrapping_add(4), R_RISCV_GOT_HI20, 0));
             for _ in 0..relas.len() {
                 relas.rotate_left(1);
-                let pairs = PcRelPairs::new(&Relocations::Full(&relas), (&symbols, &[]), 3);
+                let mut pairs = PcRelPairs::new(&Relocations::Full(&relas), (&symbols, &[]), 3);
                 if labels == [8, 24, 40, 56] {
                     assert!(matches!(&pairs.lows, LabelIndex::Dense(_)));
                 }
@@ -264,7 +267,7 @@ mod tests {
                         .filter(|r| !collision && pcrel_low_label(r, (&symbols, &[]), 3) == Some(query))
                         .map(|r| r.r_offset as u32)
                         .collect();
-                    let mut actual: Vec<_> = pairs.lows_at(query).collect();
+                    let mut actual: Vec<_> = pairs.take_lows(query).collect();
                     expected.sort_unstable();
                     actual.sort_unstable();
                     assert_eq!(actual, expected, "labels={labels:?}, query={query}");
@@ -317,7 +320,7 @@ mod tests {
                 }
                 relas.resize_with(length, || rela(40, R_RISCV_RELAX, 0));
                 let mut cache = None;
-                for _ in 0..2 {
+                for again in [false, true] {
                     let mut rebases = Vec::new();
                     assert_eq!(
                         collect_pcrel_rebases(
@@ -332,7 +335,12 @@ mod tests {
                         collision.is_none()
                     );
                     rebases.sort_unstable_by_key(|e| e.0);
-                    assert_eq!(rebases, if collision.is_some() { vec![] } else { vec![(16, GP_REG), (20, GP_REG)] });
+                    let expected: &[_] = match collision {
+                        Some(_) => &[],
+                        None if again && length == 9 => &[(16, GP_REG)],
+                        None => &[(16, GP_REG), (20, GP_REG)],
+                    };
+                    assert_eq!(rebases, expected);
                 }
             }
         }
@@ -362,5 +370,20 @@ mod tests {
                 assert_eq!((relaxed, rebases.len()), if reach == 4 { (true, 2) } else { (false, 0) });
             }
         }
+    }
+
+    #[test]
+    fn many_high_parts_at_one_offset_list_its_low_parts_once() {
+        const PARTS: u32 = 30_000;
+        let symbols = [symbol(3, 0)];
+        let highs = (0..PARTS).map(|_| rela(0, R_RISCV_PCREL_HI20, 0));
+        let relas: Vec<_> =
+            highs.chain((0..PARTS).map(|low| rela(8 + 4 * u64::from(low), R_RISCV_PCREL_LO12_I, 0))).collect();
+        let (mut cache, mut rebases) = (None, Vec::new());
+        for _ in 0..PARTS {
+            let relas = Relocations::Full(&relas);
+            assert!(collect_pcrel_rebases(&relas, (&symbols, &[]), 3, 0, &mut cache, &mut rebases, |_| true));
+        }
+        assert_eq!(rebases.len(), 2 * PARTS as usize - 1);
     }
 }

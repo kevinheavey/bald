@@ -10,12 +10,38 @@ pub struct Waiting {
     stubs: HashSet<String>,
     roots: HashSet<String>,
     seen: usize,
+    /// Names to look at next: a stub symbol not among them has no use yet.
+    changed: Vec<usize>,
+    inherited: Vec<String>,
+    lto_weak: usize,
+    /// Any name may have changed.
+    rescan: bool,
 }
 
 impl Waiting {
     pub fn new(stubs: &HashMap<String, Vec<String>>) -> Self {
         let waiting = stubs.iter().filter(|(_, dependencies)| !dependencies.is_empty());
-        Self { stubs: waiting.map(|(name, _)| name.clone()).collect(), roots: HashSet::new(), seen: 0 }
+        Self {
+            stubs: waiting.map(|(name, _)| name.clone()).collect(),
+            roots: HashSet::new(),
+            seen: 0,
+            changed: Vec::new(),
+            inherited: Vec::new(),
+            lto_weak: 0,
+            rescan: true,
+        }
+    }
+
+    /// Names that became needed or weakly referenced, or lost a provider.
+    pub fn note(&mut self, names: impl IntoIterator<Item = usize>) {
+        if !self.stubs.is_empty() {
+            self.changed.extend(names);
+        }
+    }
+
+    /// The names needed or defined were computed afresh.
+    pub fn rescan(&mut self) {
+        self.rescan = true;
     }
 }
 
@@ -45,16 +71,27 @@ pub fn activate(
     let undefined = |id: &usize, names: &Names<'_>| {
         !native.is_defined(*id) && !lto.has_extraction_definition(*id) && !shared.contains_key(names.get(*id))
     };
-    let mut used: Vec<usize> = if wrapped.is_empty() && waiting.stubs.len() < needed.len() {
+    let mut changed = std::mem::take(&mut waiting.changed);
+    changed.extend(waiting.inherited.drain(..).filter_map(|name| names.find(&name)));
+    if lto_weak.len() != waiting.lto_weak {
+        changed.extend(lto_weak);
+        waiting.lto_weak = lto_weak.len();
+    }
+    let is_used = |id: &usize, names: &Names<'_>| {
+        needed.contains(id) && pending(id) || (weak.contains(id) || lto_weak.contains(id)) && undefined(id, names)
+    };
+    let mut used: Vec<usize> = if wrapped.is_empty() && !waiting.rescan {
+        // Every call leaves no waiting name in use, so only these can be.
+        changed.retain(|id| is_used(id, names) && waiting.stubs.contains(names.get(*id)));
+        changed
+    } else if wrapped.is_empty() && waiting.stubs.len() < needed.len() {
         let ids = waiting.stubs.iter().filter_map(|name| names.find(name));
-        ids.filter(|id| {
-            needed.contains(id) && pending(id) || (weak.contains(id) || lto_weak.contains(id)) && undefined(id, names)
-        })
-        .collect()
+        ids.filter(|id| is_used(id, names)).collect()
     } else {
         let weak = weak.iter().chain(lto_weak).filter(|id| undefined(id, names));
         needed.iter().filter(|id| pending(id)).chain(weak).copied().collect()
     };
+    waiting.rescan = !wrapped.is_empty();
     let wrapped: HashSet<&str> = wrapped.iter().map(String::as_str).collect();
     while !used.is_empty() {
         let mut dependencies = Vec::new();
@@ -157,6 +194,7 @@ pub fn inherit(
         {
             if !dependencies.is_empty() {
                 waiting.stubs.insert(symbol.name.to_owned());
+                waiting.inherited.push(symbol.name.to_owned());
             }
             stubs.insert(symbol.name.to_owned(), dependencies);
         }

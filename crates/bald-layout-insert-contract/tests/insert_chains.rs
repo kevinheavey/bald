@@ -64,3 +64,18 @@ fn a_long_chain_of_anchors() {
         assert_eq!(inserted_position(&sc, Arch::X86_64, command, |_| None), expected);
     }
 }
+
+/// The anchor of one INSERT statement with many outputs is sought once.
+#[test]
+fn many_outputs_of_one_statement() {
+    const COUNT: usize = 100_000;
+    let output = |index: usize| {
+        Command::Output(Box::new(OutputSection { name: format!(".s{index}").into(), ..Default::default() }))
+    };
+    let inserts = vec![Insert::relative(0..COUNT, true, ".text".into()).unwrap()];
+    let sc = Sections::from_parsed((0..COUNT).map(output).collect(), vec![], inserts, vec![], vec![], vec![]);
+    let expected = Some((target_order(Arch::X86_64, Some(false), b".text", 0, 0), true));
+    for command in 0..COUNT {
+        assert_eq!(inserted_position(&sc, Arch::X86_64, command, |_| None), expected);
+    }
+}

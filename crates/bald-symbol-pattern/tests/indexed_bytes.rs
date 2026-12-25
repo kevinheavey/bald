@@ -67,3 +67,25 @@ fn many_wildcards_match_as_each_one_in_turn_would() {
     }
     assert!(matched.iter().all(|&count| count > 1000), "{matched:?}");
 }
+
+#[test]
+fn long_and_nested_runs_match_as_each_wildcard_would() {
+    // Each of these took the square of its size to index.
+    let numbered: Vec<_> = (0..200_000).map(|i| BytePattern::from(format!("_ma{i}*"))).collect();
+    let indexed = PatternSet::new(&numbered);
+    for (name, expected) in [("_ma", false), ("_max", false), ("_ma7", true), ("_ma31415926", true), ("x_ma7", false)] {
+        assert_eq!(indexed.matches(name.as_bytes()), expected, "{name}");
+    }
+    let mut repeated: Vec<_> = (0..40).map(|i| BytePattern::from(format!("_{i}_*"))).collect();
+    repeated.extend(["-".repeat(400_000) + "*", "-".repeat(300) + "a*"].map(BytePattern::from));
+    let indexed = PatternSet::new(&repeated);
+    for (dashes, end, expected) in [(399_999, "", false), (400_001, "b", true), (300, "ab", true), (300, "b", false)] {
+        let name = "-".repeat(dashes) + end;
+        assert_eq!(indexed.matches(name.as_bytes()), expected, "{dashes} {end}");
+    }
+    // Names of NUL bytes find no wildcard of the run that has none.
+    let few = PatternSet::new(&numbered[..101]);
+    for name in ["_ma0".to_owned(), "_ma".to_owned() + &"\0".repeat(200), "\0".repeat(200), "_ma100\0".to_owned()] {
+        assert_eq!(few.matches(name.as_bytes()), numbered[..101].iter().any(|p| p.matches(name.as_bytes())));
+    }
+}

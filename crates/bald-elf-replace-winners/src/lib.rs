@@ -18,24 +18,48 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::{Held, Shelf};
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::stable;
+use bald_elf_replace_spans::Spans;
 use bald_elf_types::{STB_GNU_UNIQUE, STB_LOCAL, STB_WEAK};
 use bald_input_cache_format::EntryView;
 use bald_input_types::GsymMeta;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::cell::RefCell;
 
 /// A name as the cache keeps it: its length and two hashes.
 type Key = (u32, u64, u64);
 
-/// Whether the object with key `a` comes before the one with key `b` in
-/// the link's order: the command line's, or where either has no place
-/// there (an archive's member), the order the full link recorded.
-pub fn before(par: &bald_par::Par, shelf: &Shelf<'_, '_, '_>, a: &str, b: &str) -> Option<bool> {
-    if let Some((a, b)) = shelf.order.get(a).zip(shelf.order.get(b)) {
-        return Some(a < b);
+/// The order of the link's objects.
+struct Order<'a, 'l, 'c, 'link> {
+    par: &'a bald_par::Par,
+    shelf: &'a Shelf<'l, 'c, 'link>,
+    /// The places the full link recorded, each read once: that decodes all
+    /// an object's record.
+    recorded: RefCell<FxHashMap<String, Option<u64>>>,
+}
+impl<'a, 'l, 'c, 'link> Order<'a, 'l, 'c, 'link> {
+    fn new(par: &'a bald_par::Par, shelf: &'a Shelf<'l, 'c, 'link>) -> Self {
+        Self { par, shelf, recorded: RefCell::default() }
     }
-    let recorded = |key: &str| bald_elf_replace_old::order(par, shelf.loaded, key);
-    recorded(a).zip(recorded(b)).map(|(a, b)| a < b)
+
+    /// Whether the object with key `a` comes before the one with key `b` in
+    /// the link's order: the command line's, or where either has no place
+    /// there (an archive's member), the order the full link recorded.
+    fn before(&self, a: &str, b: &str) -> Option<bool> {
+        if let Some((a, b)) = self.shelf.order.get(a).zip(self.shelf.order.get(b)) {
+            return Some(a < b);
+        }
+        self.recorded(a).zip(self.recorded(b)).map(|(a, b)| a < b)
+    }
+
+    fn recorded(&self, key: &str) -> Option<u64> {
+        if let Some(&place) = self.recorded.borrow().get(key) {
+            return place;
+        }
+        let place = bald_elf_replace_old::order(self.par, self.shelf.loaded, key);
+        self.recorded.borrow_mut().insert(key.to_owned(), place);
+        place
+    }
 }
 
 /// Whether the image's definition is a copy that input order chose, as far
@@ -75,15 +99,14 @@ pub fn settle<'a>(
     if asked.is_empty() {
         return Ok(false);
     }
-    unmasked(par, shelf, changed, &asked)?;
-    handed_over(par, shelf, changed, &asked)?;
-    let added = overtaken(par, image, shelf, changed, &asked, collects)?;
+    let order = Order::new(par, shelf);
+    unmasked(&order, changed, &asked)?;
+    handed_over(&order, changed, &asked)?;
+    let added = overtaken(image, (shelf, &order), changed, &asked, collects)?;
     // Each object's groups whose copy the image has from an unchanged object.
     let mut open: Vec<Open> = Vec::new();
     {
-        let here = bald_elf_replace_spans::Spans::new(
-            changed.iter().flat_map(|c| &c.old.ranges).map(|&(start, size, _)| (start, size)),
-        );
+        let here = Spans::new(changed.iter().flat_map(|c| &c.old.ranges).map(|&(start, size, _)| (start, size)));
         for &k in &asked {
             let c = &changed[k];
             let told = Told::of(&c.object);
@@ -103,7 +126,7 @@ pub fn settle<'a>(
         let old = &mut changed[k].old;
         (old.beaten, old.ahead, old.behind) = (Some(FxHashSet::default()), Vec::new(), Vec::new());
     }
-    nameless::settle(par, shelf, changed, &asked)?;
+    nameless::settle(&order, changed, &asked)?;
     // A copy that lost before lost to an earlier object's, and another
     // object takes a group over only by coming before the one that had it,
     // or as the first of those left. (Of a link that collects sections, the
@@ -125,21 +148,24 @@ pub fn settle<'a>(
     let names: Vec<(&[u8], u64)> = open.iter().map(|group| (group.names[0].as_slice(), group.at)).collect();
     let keys: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     let owners = owners(par, image, shelf, &names, &keys, collects);
+    // The unchanged objects with a copy ahead of the image's of each name.
+    let mut stood_for: FxHashMap<&[u8], Vec<&str>> = FxHashMap::default();
+    for object in shelf.state.iter().flat_map(|state| &state.objects) {
+        if !object.ahead.is_empty() && !asked.iter().any(|&k| changed[k].key == object.key) {
+            object.ahead.iter().for_each(|name| stood_for.entry(name).or_default().push(&object.key));
+        }
+    }
     // The owners that come after, each with the groups it would give up.
     let mut later: Vec<(String, Vec<Open>)> = Vec::new();
     for (group, owner) in open.into_iter().zip(owners) {
         let Some(owner) = owner else { continue };
         // An unchanged object ahead of the owner stands for it.
-        let ahead = shelf.state.iter().flat_map(|state| &state.objects).any(|object| {
-            object.ahead.contains(&group.names[0])
-                && !asked.iter().any(|&k| changed[k].key == object.key)
-                && before(par, shelf, &object.key, &changed[group.k].key) == Some(true)
-        });
-        if ahead {
+        let mut ahead = stood_for.get(group.names[0].as_slice()).into_iter().flatten();
+        if ahead.any(|key| order.before(key, &changed[group.k].key) == Some(true)) {
             beat(changed, group, None);
             continue;
         }
-        match before(par, shelf, &stable(&owner), &changed[group.k].key) {
+        match order.before(&stable(&owner), &changed[group.k].key) {
             Some(true) => beat(changed, group, None),
             Some(false) => match later.iter_mut().find(|(key, _)| *key == owner) {
                 Some((_, groups)) => groups.push(group),
@@ -154,8 +180,13 @@ pub fn settle<'a>(
             .ok_or("an object that holds a copy the edit replaces is unreadable")?;
         // Most often every object's copy is the same: the image's serves.
         let owner = Object::parse_in(par, data, &shelf.copies)?;
+        let there = same::Copies::of(&owner);
+        let mut here = FxHashMap::default();
         let differ: FxHashSet<Vec<u8>> = (groups.iter())
-            .filter(|group| !same::copy(par, &changed[group.k].object, &owner, &group.signature))
+            .filter(|group| {
+                let here = here.entry(group.k).or_insert_with(|| same::Copies::of(&changed[group.k].object));
+                !same::copy(par, here, &there, &group.signature)
+            })
             .map(|group| group.signature.clone())
             .collect();
         for group in groups {
@@ -178,58 +209,60 @@ pub fn settle<'a>(
 /// Fail if an edit takes away a copy that came before the image's
 /// (`Old::ahead`) while another object has one that lost to it alone: that
 /// may come before the image's too, and differ from it.
-fn unmasked(
-    par: &bald_par::Par,
-    shelf: &Shelf<'_, '_, '_>,
-    changed: &[Changed<'_>],
-    asked: &[usize],
-) -> Result<(), String> {
-    let Some(state) = shelf.state else { return Ok(()) };
+fn unmasked(order: &Order<'_, '_, '_, '_>, changed: &[Changed<'_>], asked: &[usize]) -> Result<(), String> {
+    let Some(state) = order.shelf.state else { return Ok(()) };
     for c in asked.iter().map(|&k| &changed[k]).filter(|c| !c.old.ahead.is_empty()) {
         let told = Told::of(&c.object);
         let has: FxHashSet<&[u8]> = told.iter().flat_map(|told| &told.0).map(|(name, ..)| *name).collect();
-        for name in c.old.ahead.iter().filter(|name| !has.contains(name.as_slice())) {
-            let lost = |object: &&bald_elf_replace_state::Object| {
-                object.key != c.key && object.spare.contains(name) && !object.ahead.contains(name)
-            };
-            let first = |object: &bald_elf_replace_state::Object| {
-                let mut behind = c.old.behind.iter().filter_map(|key| std::str::from_utf8(key).ok());
-                behind.any(|key| before(par, shelf, &object.key, key) != Some(false))
-            };
-            if state.objects.iter().filter(lost).any(first) {
-                let name = String::from_utf8_lossy(name);
-                return Err(format!("{name} goes from the first object that had it, and another may be next"));
+        let gone: FxHashSet<&[u8]> = c.old.ahead.iter().map(Vec::as_slice).filter(|name| !has.contains(name)).collect();
+        if gone.is_empty() {
+            continue;
+        }
+        // Those that lost in another object that may come first.
+        let mut next: FxHashSet<&[u8]> = FxHashSet::default();
+        for object in state.objects.iter().filter(|object| object.key != c.key) {
+            let lost = lost(object).filter(|name| gone.contains(name));
+            let mut lost = lost.peekable();
+            let mut behind = c.old.behind.iter().filter_map(|key| std::str::from_utf8(key).ok());
+            if lost.peek().is_some() && behind.any(|key| order.before(&object.key, key) != Some(false)) {
+                next.extend(lost);
             }
+        }
+        if let Some(name) = c.old.ahead.iter().find(|name| next.contains(name.as_slice())) {
+            let name = String::from_utf8_lossy(name);
+            return Err(format!("{name} goes from the first object that had it, and another may be next"));
         }
     }
     Ok(())
+}
+
+/// The names of `object`'s copies that lost to the image's, but for those
+/// that come before it.
+fn lost(object: &bald_elf_replace_state::Object) -> impl Iterator<Item = &[u8]> {
+    let ahead: FxHashSet<&[u8]> = object.ahead.iter().map(Vec::as_slice).collect();
+    object.spare.iter().map(Vec::as_slice).filter(move |name| !ahead.contains(name))
 }
 
 /// Fail if the object whose copy the image has for an earlier one's
 /// (`Old::ahead`) is edited along with another that has the group too: of
 /// the two the first would get the name, although the earlier one's copy is
 /// the link's, and that object's record would not say whom it stands before.
-fn handed_over(
-    par: &bald_par::Par,
-    shelf: &Shelf<'_, '_, '_>,
-    changed: &[Changed<'_>],
-    asked: &[usize],
-) -> Result<(), String> {
+fn handed_over(order: &Order<'_, '_, '_, '_>, changed: &[Changed<'_>], asked: &[usize]) -> Result<(), String> {
     let edited = |key: &[u8]| asked.iter().map(|&k| &changed[k]).find(|c| c.key.as_bytes() == key);
-    for object in shelf.state.iter().flat_map(|state| &state.objects).filter(|object| !object.ahead.is_empty()) {
+    let placed = order.shelf.state.iter().flat_map(|state| &state.objects);
+    for object in placed.filter(|object| !object.ahead.is_empty()) {
         let holders: Vec<&Changed<'_>> = object.behind.iter().filter_map(|key| edited(key)).collect();
         if holders.is_empty() || edited(object.key.as_bytes()).is_some() {
             continue;
         }
-        let stands = |name: &[u8]| {
-            object.ahead.iter().any(|ahead| ahead == name) && holders.iter().any(|c| c.old.globals.contains_key(name))
-        };
+        let ahead: FxHashSet<&[u8]> = object.ahead.iter().map(Vec::as_slice).collect();
+        let stands = |name: &[u8]| ahead.contains(name) && holders.iter().any(|c| c.old.globals.contains_key(name));
         for c in asked.iter().map(|&k| &changed[k]) {
             let told = Told::of(&c.object);
             let names = told.iter().flat_map(|told| &told.0).map(|(name, ..)| *name);
             let mut names = names.filter(|&name| !c.old.globals.contains_key(name) && stands(name));
             if let Some(name) = names.next()
-                && before(par, shelf, &object.key, &c.key) != Some(false)
+                && order.before(&object.key, &c.key) != Some(false)
             {
                 let name = String::from_utf8_lossy(name);
                 return Err(format!("{name} would go to an object after the first that has it"));
@@ -245,13 +278,13 @@ fn handed_over(
 /// (`Old::ahead`), or of a link that collects sections, one whose copy
 /// nothing used. Returns whether any object was given one.
 fn overtaken<'a>(
-    par: &bald_par::Par,
     image: &Image<'_>,
-    shelf: &'a Shelf<'_, '_, '_>,
+    (shelf, order): (&'a Shelf<'_, '_, '_>, &Order<'_, '_, '_, '_>),
     changed: &mut Vec<Changed<'a>>,
     asked: &[usize],
     collects: bool,
 ) -> Result<bool, String> {
+    let par = order.par;
     let mut own: Vec<(usize, Vec<u8>, Vec<u8>)> = Vec::new();
     for &k in asked {
         let c = &changed[k];
@@ -291,23 +324,42 @@ fn overtaken<'a>(
         let recorded = recorded.filter(|key| !laid_out.contains(key.as_str()) && !edited.contains(key.as_str()));
         having.entry(name).or_default().extend(recorded.take(1));
     }
-    let mut taken: Vec<(String, Vec<u8>)> = Vec::new();
-    for (k, signature, name) in &own {
+    // The first copies to compare with, by the object that has them: each is read once.
+    let mut firsts: Vec<(&String, Vec<usize>)> = Vec::new();
+    let mut place: FxHashMap<&String, usize> = FxHashMap::default();
+    for (n, (k, _, name)) in own.iter().enumerate() {
         let mut before_it: Option<&String> = None;
         for key in having.get(name.as_slice()).into_iter().flatten().filter(|key| !edited.contains(key.as_str())) {
-            if before_it.is_none_or(|first| before(par, shelf, key, first) == Some(true)) {
+            if before_it.is_none_or(|first| order.before(key, first) == Some(true)) {
                 before_it = Some(key);
             }
         }
-        let c = &changed[*k];
-        let Some(first) = before_it.filter(|first| before(par, shelf, first, &c.key) == Some(true)) else { continue };
+        let key = &changed[*k].key;
+        let Some(first) = before_it.filter(|first| order.before(first, key) == Some(true)) else { continue };
+        let at = *place.entry(first).or_insert_with(|| {
+            firsts.push((first, Vec::new()));
+            firsts.len() - 1
+        });
+        firsts[at].1.push(n);
+    }
+    let mut taken: Vec<(usize, String)> = Vec::new();
+    let mut here = FxHashMap::default();
+    for (first, groups) in firsts {
         let there = bald_elf_replace_drops::object(shelf, first).ok_or("an object with a first copy is unreadable")?;
-        if !same::copy(par, &c.object, &Object::parse_in(par, there, &shelf.copies)?, signature) {
-            taken.push((first.clone(), signature.clone()));
+        let there = Object::parse_in(par, there, &shelf.copies)?;
+        let there = same::Copies::of(&there);
+        for n in groups {
+            let (k, signature, _) = &own[n];
+            let here = here.entry(*k).or_insert_with(|| same::Copies::of(&changed[*k].object));
+            if !same::copy(par, here, &there, signature) {
+                taken.push((n, first.clone()));
+            }
         }
     }
+    taken.sort_unstable_by_key(|&(n, _)| n);
     let mut added = false;
-    for (key, signature) in taken {
+    for (n, key) in taken {
+        let signature = own[n].1.clone();
         if let Some(c) = changed.iter_mut().find(|c| c.key == key) {
             added |= c.old.takes.insert(signature);
             continue;
@@ -346,23 +398,20 @@ fn beat(changed: &mut [Changed<'_>], group: Open, behind: Option<&str>) {
 /// The names an object defined whose copies were another object's in the
 /// image: as a patch recorded them, or among all those the full link did.
 enum Lost<'s> {
-    Placed(&'s bald_elf_replace_state::Object),
+    Placed(FxHashSet<&'s [u8]>),
     Recorded(FxHashSet<Key>),
 }
 impl<'s> Lost<'s> {
     fn of(par: &bald_par::Par, shelf: &Shelf<'s, '_, '_>, key: &str) -> Self {
         if let Some(object) = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == key)) {
-            return Lost::Placed(object);
+            return Lost::Placed(lost(object).collect());
         }
         let entry = bald_elf_replace_old::recorded(par, shelf.loaded, key);
         Lost::Recorded(entry.into_iter().flat_map(|entry| entry.meta().iter()).filter(defines).map(key_of).collect())
     }
     fn holds(&self, shelf: &Shelf<'_, '_, '_>, name: &[u8]) -> bool {
         match self {
-            Lost::Placed(object) => {
-                let has = |names: &[Vec<u8>]| names.iter().any(|known| known == name);
-                has(&object.spare) && !has(&object.ahead)
-            }
+            Lost::Placed(names) => names.contains(name),
             Lost::Recorded(names) => names.contains(&bald_input_name::name_key(shelf.keys, name)),
         }
     }
@@ -406,17 +455,19 @@ fn owners(
     // that had the group then, or if that was collected, whose it is there.
     let placed: FxHashSet<&str> =
         shelf.state.iter().flat_map(|state| &state.objects).map(|object| object.key.as_str()).collect();
+    // What each object's record says of where its sections are, read once.
+    let mut placed_at: FxHashMap<&[u8], Spans> = FxHashMap::default();
     for (name, order) in definers(par, shelf, &wanted.keys().copied().collect()) {
         for &n in &wanted[name] {
             let first = if collects {
                 let offset = image.elf.offset_of(names[n].1);
-                let holds = |entry: &EntryView<'_>| {
-                    let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch());
-                    offset.zip(blob).is_some_and(|(at, blob)| {
-                        blob.jobs.values().any(|&(start, size)| start <= at && at < start + size.max(1))
-                    })
-                };
-                order.iter().find(|(_, _, entry)| holds(entry))
+                order.iter().find(|&&(_, key, entry)| {
+                    let spans = placed_at.entry(key).or_insert_with(|| {
+                        let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch());
+                        Spans::new(blob.iter().flat_map(|blob| blob.jobs.values()).map(|&(at, size)| (at, size.max(1))))
+                    });
+                    offset.is_some_and(|at| spans.contains(at))
+                })
             } else {
                 order.first()
             };
@@ -483,50 +534,79 @@ pub struct Heir {
     pub signature: Vec<u8>,
 }
 
-/// The [`Heir`] of `name` among the changed objects and `copies`, the
-/// unchanged ones of `held` that define it. `None` where the records do not
-/// tell, or a copy outside a COMDAT group competes.
-pub fn heir(
+/// The [`Heir`] of each of `names` among the changed objects and the copies
+/// given with it, the unchanged objects of `held` that define it. `None`
+/// where the records do not tell, or a copy outside a COMDAT group competes.
+pub fn heirs(
     par: &bald_par::Par,
     image: &Image<'_>,
     shelf: &Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
-    (held, copies): (&[Held<'_>], &[usize]),
-    name: &[u8],
-) -> Option<Heir> {
-    let kept = image.globals(par, &std::iter::once(name).collect()).remove(name).flatten();
-    if !kept.is_some_and(|symbol| copy(&symbol)) {
-        return None;
-    }
-    let mut first: Option<(String, bool, usize)> = None;
-    let here = changed.iter().enumerate().filter(|(_, c)| defined(&c.object, name).is_some());
-    let candidates = here
-        .map(|(k, c)| (c.key.clone(), true, k))
-        .chain(copies.iter().map(|&index| (stable(&held[index].key), false, index)));
-    for candidate in candidates {
-        first = Some(match first {
-            Some(first) if !before(par, shelf, &candidate.0, &first.0)? => first,
-            Some(_) | None => candidate,
-        });
-    }
-    let (_, is_changed, index) = first?;
-    let parsed;
-    let object = if is_changed {
-        &changed[index].object
-    } else {
-        parsed = Object::parse(par, held[index].data).ok()?;
-        &parsed
+    held: &[Held<'_>],
+    names: &[(&[u8], &[usize])],
+) -> Vec<Option<Heir>> {
+    let kept = image.globals(par, &names.iter().map(|&(name, _)| name).collect());
+    let copied = |name: &&[u8]| kept.get(*name).copied().flatten().is_some_and(|symbol| copy(&symbol));
+    let copied: FxHashSet<&[u8]> = names.iter().map(|&(name, _)| name).filter(copied).collect();
+    let here: Vec<FxHashMap<&[u8], usize>> = changed.iter().map(|c| defined(&c.object, &copied)).collect();
+    let order = Order::new(par, shelf);
+    let first = |&(name, copies): &(&[u8], &[usize])| {
+        let mut first: Option<(String, bool, usize)> = None;
+        let here = changed.iter().zip(&here).enumerate().filter(|(_, (_, defined))| defined.contains_key(name));
+        let candidates = here
+            .map(|(k, (c, _))| (c.key.clone(), true, k))
+            .chain(copies.iter().map(|&index| (stable(&held[index].key), false, index)));
+        for candidate in candidates.filter(|_| copied.contains(name)) {
+            first = Some(match first {
+                Some(first) if !order.before(&candidate.0, &first.0)? => first,
+                Some(_) | None => candidate,
+            });
+        }
+        first.map(|(_, changed, index)| (changed, index))
     };
-    let group = object.group_of.get(defined(object, name)?).copied().flatten()?;
-    let group = &object.groups[group];
-    group.comdat.then(|| Heir { changed: is_changed, index, signature: group.signature.to_vec() })
+    let heir =
+        |(changed, index): (bool, usize), object: &Object<'_>, defined: &FxHashMap<&[u8], usize>, name: &[u8]| {
+            let group = object.group_of.get(*defined.get(name)?).copied().flatten()?;
+            let group = &object.groups[group];
+            group.comdat.then(|| Heir { changed, index, signature: group.signature.to_vec() })
+        };
+    let mut heirs: Vec<Option<Heir>> = Vec::with_capacity(names.len());
+    // Those of each unchanged object, which is read once.
+    let mut unread: FxHashMap<usize, Vec<usize>> = FxHashMap::default();
+    for (n, name) in names.iter().enumerate() {
+        heirs.push(first(name).and_then(|(is_changed, index)| {
+            if !is_changed {
+                unread.entry(index).or_default().push(n);
+                return None;
+            }
+            heir((true, index), &changed[index].object, &here[index], name.0)
+        }));
+    }
+    for (index, of) in unread {
+        let Ok(object) = Object::parse(par, held[index].data) else { continue };
+        let defined = defined(&object, &of.iter().map(|&n| names[n].0).collect());
+        for n in of {
+            heirs[n] = heir((false, index), &object, &defined, names[n].0);
+        }
+    }
+    heirs
 }
 
-/// The section `object` defines the global `name` in.
-fn defined(object: &Object<'_>, name: &[u8]) -> Option<usize> {
-    let mut symbols = object.symbols.iter().enumerate();
-    let is = |(i, s): &(usize, &Symbol)| s.binding() != STB_LOCAL && s.in_section() && object.symbol_name(*i) == name;
-    symbols.find(is).map(|(_, symbol)| symbol.shndx as usize)
+/// The section `object` first defines each global of `names` in.
+fn defined<'n>(object: &Object<'_>, names: &FxHashSet<&'n [u8]>) -> FxHashMap<&'n [u8], usize> {
+    let mut defined = FxHashMap::default();
+    if names.is_empty() {
+        return defined;
+    }
+    for (i, symbol) in object.symbols.iter().enumerate() {
+        if symbol.binding() != STB_LOCAL
+            && symbol.in_section()
+            && let Some(&name) = names.get(object.symbol_name(i))
+        {
+            defined.entry(name).or_insert(symbol.shndx as usize);
+        }
+    }
+    defined
 }
 
 /// A non-COMDAT weak definition without a slot can hide another input's

@@ -3,7 +3,7 @@
 //! (`asan.module_ctor`), or that of an inline variable which clang puts
 //! outside the group (RISC-V's `.sbss`), where GCC's has the variable. The
 //! full link recorded every object's signatures, which tell who shares one.
-use super::{Key, before, key_of};
+use super::{Key, Order, key_of};
 use bald_elf_replace::Changed;
 use bald_elf_replace_copies::Told;
 use bald_elf_replace_inputs::Shelf;
@@ -37,12 +37,8 @@ struct Sharer {
 /// Mark each such group of the changed objects `asked` that an unchanged,
 /// earlier object has as lost (`Old::beaten`). Fail where the image's copy
 /// may be another's than the link keeps now.
-pub fn settle(
-    par: &bald_par::Par,
-    shelf: &Shelf<'_, '_, '_>,
-    changed: &mut [Changed<'_>],
-    asked: &[usize],
-) -> Result<(), String> {
+pub fn settle(order: &Order<'_, '_, '_, '_>, changed: &mut [Changed<'_>], asked: &[usize]) -> Result<(), String> {
+    let (par, shelf) = (order.par, order.shelf);
     let key = |name: &[u8]| name_key(shelf.keys, name);
     let nameless = |k: &usize| {
         let all = signatures(&changed[*k].object).into_iter();
@@ -71,7 +67,7 @@ pub fn settle(
     }
     let sharers = sharers(par, shelf, changed, (&wanted, &gone))?;
     for ((&k, has), (all, gone)) in asked.iter().zip(&has).zip(&had) {
-        let place = |sharer: &Sharer| before(par, shelf, &sharer.key, &changed[k].key).ok_or(UNKNOWN);
+        let place = |sharer: &Sharer| order.before(&sharer.key, &changed[k].key).ok_or(UNKNOWN);
         for gone in gone {
             // What it leaves was the image's copy, unless one came before.
             let shared = sharers.get(gone).map_or(&[][..], Vec::as_slice);

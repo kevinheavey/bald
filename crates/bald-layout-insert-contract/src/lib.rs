@@ -528,7 +528,7 @@ pub fn inserted_position(
 /// anchor no other command describes. `None` if a command there has no group
 /// or the chain is longer than the number of groups.
 fn insert_end(sc: &Sections, mut command: usize) -> Option<usize> {
-    if sc.inserts.len() > 8 {
+    if sc.inserts.len() > 8 || sc.commands().len() > 32 {
         return sc.insert_ends.get_or_init(|| insert_ends(sc)).get(command).copied().flatten();
     }
     for _ in sc.insert_groups() {

@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-coff-error-limit"
-version = "37.0.0"
+version = "38.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -775,7 +775,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-compat"
-version = "47.0.0"
+version = "48.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -1022,7 +1022,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-state"
-version = "48.0.0"
+version = "49.0.0"
 dependencies = [
  "anyhow",
  "bald-args-brackets",
@@ -1088,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-types"
-version = "45.0.0"
+version = "46.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-elf",
@@ -1133,7 +1133,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-args-z-loader"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-args-elf",
  "bald-args-spelling",
@@ -1143,7 +1143,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-z-switches"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-args-state",
 ]
@@ -1990,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "bald-debug-probe"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -4155,7 +4155,6 @@ dependencies = [
  "bald-elf-reserved-symbols",
  "bald-elf-types",
  "bald-input-fingerprint",
- "bald-input-name",
  "bald-par",
  "bald-rayon",
  "rustc-hash",
@@ -4243,6 +4242,7 @@ dependencies = [
  "bald-elf-replace",
  "bald-elf-replace-demand",
  "bald-elf-replace-elf",
+ "bald-elf-replace-filter",
  "bald-elf-replace-image",
  "bald-elf-replace-inputs",
  "bald-elf-replace-kept-loaded",
@@ -5403,6 +5403,7 @@ dependencies = [
  "bald-elf-replace-old",
  "bald-elf-types",
  "bald-input-cache-fingerprint",
+ "bald-input-name",
  "bald-par",
  "bald-rayon",
  "rustc-hash",
@@ -5450,7 +5451,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-zeroed"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "bald-elf-replace-room",
  "bald-input-cache-check",
@@ -10404,6 +10405,8 @@ dependencies = [
  "bald-elf-types",
  "bald-gnu-section-policy",
  "bald-input-origin",
+ "bald-input-parse",
+ "bald-input-storage",
  "bald-input-types",
  "bald-layout-default-names",
  "bald-layout-merge-types",
@@ -10413,9 +10416,12 @@ dependencies = [
  "bald-rayon",
  "bald-script-claim",
  "bald-script-linker-made",
+ "bald-script-parse",
  "bald-script-sections",
  "bald-test-support-output-section",
+ "bald-test-support-par",
  "rustc-hash",
+ "tempfile",
 ]
 
 [[package]]
@@ -10710,14 +10716,17 @@ dependencies = [
  "bald-layout-insert-contract",
  "bald-layout-merge-types",
  "bald-layout-placement",
+ "bald-layout-script-empty",
  "bald-layout-script-state",
  "bald-layout-script-types",
+ "bald-output-section-bits",
  "bald-script-decls",
  "bald-script-env",
  "bald-script-expr",
  "bald-script-inserts",
  "bald-script-sections",
  "bald-script-symbol-types",
+ "bald-test-support-output-section",
 ]
 
 [[package]]
@@ -10971,10 +10980,12 @@ dependencies = [
  "bald-layout-types",
  "bald-layout-user-placement",
  "bald-output-section-bits",
+ "bald-script-decls",
  "bald-script-empty-policy",
  "bald-script-expr",
  "bald-script-sections",
  "bald-test-support-output-section",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -12398,7 +12409,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-dependency-info"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -12551,14 +12562,11 @@ dependencies = [
  "bald-macho-tbd-cache",
  "bald-macho-tbd-syntax",
  "bald-macho-types",
- "bald-name-table",
  "bald-par",
  "bald-performance-policy",
  "bald-rayon",
  "bald-sha256",
  "bald-symbol-pattern",
- "bald-test-support-par",
- "hashbrown 0.15.5",
  "rustc-hash",
 ]
 
@@ -12758,6 +12766,13 @@ name = "bald-macho-dylib-retain"
 version = "7.0.0"
 dependencies = [
  "bald-macho-dylib",
+ "bald-macho-input",
+ "bald-name-table",
+ "bald-par",
+ "bald-rayon",
+ "bald-symbol-pattern",
+ "bald-test-support-par",
+ "hashbrown 0.15.5",
  "rustc-hash",
 ]
 
@@ -15255,7 +15270,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-aarch64-rare"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -16115,6 +16130,7 @@ dependencies = [
  "bald-got-key",
  "bald-input-types",
  "bald-layout-ifunc-aliases",
+ "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-symbol-range",
  "bald-layout-types",
@@ -16611,7 +16627,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-lease"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-output-policy",
  "libc",
@@ -16857,7 +16873,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-output-prepopulate"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -17320,7 +17336,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-split-map"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -20319,6 +20335,7 @@ dependencies = [
  "bald-coff",
  "bald-coff-types",
  "bald-par",
+ "bald-pe-comdat",
  "bald-pe-incr-model",
  "bald-pe-incr-ordered-state",
  "bald-pe-incr-refs",
@@ -21051,6 +21068,7 @@ dependencies = [
  "bald-pe-guid-policy",
  "bald-pe-image-layout",
  "bald-pe-incr-archive",
+ "bald-pe-incr-container",
  "bald-pe-incr-image",
  "bald-pe-incr-tables",
  "bald-pe-incremental-debug",
@@ -23575,7 +23593,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reproduce"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-args-macho",
@@ -23597,7 +23615,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reproduce-archive"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-output-prepopulate",
  "bald-par",
@@ -26260,7 +26278,7 @@ dependencies = [
 
 [[package]]
 name = "bald-timing"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-arena-counter",
@@ -26746,6 +26764,7 @@ dependencies = [
  "bald-wasm-names",
  "bald-wasm-object",
  "bald-wasm-options",
+ "bald-wasm-replay-variants",
  "bald-wasm-reports",
  "bald-wasm-resolution",
  "bald-wasm-select",

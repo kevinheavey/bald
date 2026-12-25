@@ -1,5 +1,6 @@
 use crate::{Binding, DefaultCursor};
 use bald_layout_script_state::{ObjSym, PassInputs};
+use bald_script_early::{DefaultPhase, Defined, FactKind};
 use bald_script_expr::{Assign, eval::SymbolSection};
 use rustc_hash::FxHashMap;
 /// Values established by the default script before appended assignments run.
@@ -55,6 +56,19 @@ impl DefaultCursor {
     }
 }
 
+/// The default bindings observed at one command, which are adjacent.
+pub(crate) fn defaults_of(facts: &[Defined], command: usize) -> impl Iterator<Item = (&Defined, DefaultPhase)> {
+    let first = facts.partition_point(|fact| fact.kind < FactKind::Default { command, phase: DefaultPhase::Before });
+    facts[first..].iter().map_while(move |fact| match fact.kind {
+        FactKind::Default { command: entry, phase } if entry == command => Some((fact, phase)),
+        FactKind::Defined
+        | FactKind::Reference
+        | FactKind::Provide
+        | FactKind::Assignment
+        | FactKind::Default { .. } => None,
+    })
+}
+
 /// Restore this source's default binding before any command expression runs.
 pub fn enter(
     cursor: Option<&DefaultCursor>,
@@ -64,7 +78,6 @@ pub fn enter(
     sections: &mut FxHashMap<Vec<u8>, SymbolSection>,
 ) {
     use bald_layout_script_state::Event;
-    use bald_script_early::{DefaultPhase, FactKind};
     let command = match event {
         Event::Command(command) | Event::Section { command: Some(command), .. } => command,
         Event::Section { .. } => return,
@@ -73,14 +86,8 @@ pub fn enter(
         return;
     };
     let script = inputs.layout.sections;
-    for fact in facts {
+    for (fact, phase) in defaults_of(facts, command) {
         if fact.assignment.is_some() {
-            continue;
-        }
-        let FactKind::Default { command: entry, phase } = fact.kind else {
-            continue;
-        };
-        if entry != command {
             continue;
         }
         let name = fact.name.as_slice();

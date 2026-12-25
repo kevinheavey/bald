@@ -28,6 +28,7 @@ bald-wasm-lto.workspace = true
 bald-wasm-names.workspace = true
 bald-wasm-object.workspace = true
 bald-wasm-options.workspace = true
+bald-wasm-replay-variants.workspace = true
 bald-wasm-reports.workspace = true
 bald-wasm-select.workspace = true
 anyhow.workspace = true

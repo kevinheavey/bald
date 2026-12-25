@@ -12,45 +12,83 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 /// Fail where a changed object named a variable the image holds a copy of
-/// and no longer reads it directly, and no unchanged object is known to
-/// (`others`). A link copies a shared library's variable into the image only
+/// and no longer reads it directly, and no unchanged object is known to. A link copies a shared library's variable into the image only
 /// while some object reads it without the GOT: without its last such read a
 /// full link imports the variable instead, and what the object read before
 /// the cache does not say.
 pub fn copies_still_read(
     par: &bald_par::Par,
     image: &Image<'_>,
+    shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
-    named: &dyn Fn(&str, &[u8]) -> bool,
-    others: &dyn Fn(&[u8]) -> bool,
 ) -> Result<(), String> {
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
-    for name in image.copied_names(par)? {
-        for c in changed.iter().filter(|c| c.old.present.is_none() && named(&c.key, name)) {
-            let reads = directly(par, image, machine, &c.object, name, &|_| true) || others(name);
-            if !reads {
-                let name = String::from_utf8_lossy(name);
-                return Err(format!("the last direct read of {name} may have gone, and its copy with it"));
-            }
-        }
+    let copied = image.copied_names(par)?;
+    let mut unsure: FxHashSet<&[u8]> = FxHashSet::default();
+    for c in changed.iter().filter(|c| c.old.present.is_none()) {
+        let named = previously_named(par, shelf, &c.key, &copied);
+        let read = directly(par, image, machine, &c.object, &named, &|_| true);
+        unsure.extend(named.difference(&read));
     }
-    Ok(())
+    let unsure: Vec<&[u8]> = copied.into_iter().filter(|name| unsure.contains(name)).collect();
+    match first_unread(par, image, machine, shelf, changed, &unsure) {
+        Some(name) => {
+            let name = String::from_utf8_lossy(name);
+            Err(format!("the last direct read of {name} may have gone, and its copy with it"))
+        }
+        None => Ok(()),
+    }
 }
 
-/// Whether a section of `object` that `kept` takes reads `name` directly.
-pub fn directly(
+/// Those of `names` the object `key` named in the cached link or as a patch
+/// placed it.
+fn previously_named<'n>(
+    par: &bald_par::Par,
+    shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>,
+    key: &str,
+    names: &[&'n [u8]],
+) -> FxHashSet<&'n [u8]> {
+    if names.is_empty() {
+        return FxHashSet::default();
+    }
+    if let Some(record) = shelf.state.and_then(|s| s.objects.iter().find(|o| o.key == key)) {
+        let names: FxHashSet<&[u8]> = names.iter().copied().collect();
+        let old = record.undefined.iter().chain(record.names.iter().map(|n| &n.name)).chain(&record.spare);
+        return old.filter_map(|old| names.get(old.as_slice()).copied()).collect();
+    }
+    let names: FxHashMap<_, &[u8]> =
+        names.iter().map(|name| (bald_input_name::name_key(shelf.keys, name), *name)).collect();
+    // `key` is the stable form, a codegen unit's session dropped.
+    let entry = bald_elf_replace_old::recorded(par, shelf.loaded, key);
+    let old = entry.into_iter().flat_map(|entry| entry.meta());
+    old.filter_map(|meta| names.get(&(meta.len, meta.h, meta.c)).copied()).collect()
+}
+
+/// Those of `names` that a section of `object` that `kept` takes reads directly.
+fn directly<'n>(
     par: &bald_par::Par,
     image: &Image<'_>,
     machine: bald_elf_replace_arch::Machine,
     object: &Object<'_>,
-    name: &[u8],
+    names: &FxHashSet<&'n [u8]>,
     kept: &dyn Fn(usize) -> bool,
-) -> bool {
-    (0..object.elf.sections.len()).filter(|&section| kept(section)).any(|section| {
+) -> FxHashSet<&'n [u8]> {
+    let mut read = FxHashSet::default();
+    if names.is_empty() {
+        return read;
+    }
+    let named = |i: usize| Some((i as u32, *names.get(object.symbol_name(i))?));
+    let symbols: FxHashMap<u32, &[u8]> = (0..object.symbols.len()).filter_map(named).collect();
+    for section in (0..object.elf.sections.len()).filter(|&section| kept(section)) {
+        if read.len() == symbols.len() {
+            break;
+        }
         let writable = object.elf.sections[section].flags & SHF_WRITE != 0;
-        (object.applied_relocations_of(par, section, image.tls_calls).iter())
-            .any(|rela| object.symbol_name(rela.sym as usize) == name && machine.reads_directly(rela.kind, !writable))
-    })
+        let relocations = object.applied_relocations_of(par, section, image.tls_calls);
+        let direct = relocations.iter().filter(|rela| machine.reads_directly(rela.kind, !writable));
+        read.extend(direct.filter_map(|rela| symbols.get(&rela.sym)));
+    }
+    read
 }
 
 /// Fail where a name the changed objects newly define is one the image
@@ -140,32 +178,38 @@ pub fn published(
     Ok(true)
 }
 
-/// Whether an unchanged object reads `name` directly, in a section the link
-/// kept: read one by one, in the link's order, up to the first that does.
-pub fn read_directly(
+/// The first of `names` that no unchanged object reads directly, in a section
+/// the link kept: for each, those that name it are read one by one, in the
+/// link's order, up to the first that does.
+fn first_unread<'n>(
     par: &bald_par::Par,
     image: &Image<'_>,
+    machine: bald_elf_replace_arch::Machine,
     shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
-    name: &[u8],
-) -> bool {
-    let Some(machine) = image.machine else { return false };
-    // One laid out again keeps the sections it had.
-    let again = |c: &Changed<'_>| {
-        let kept = |was: &FxHashMap<usize, u64>| {
-            directly(par, image, machine, &c.object, name, &|section| was.contains_key(&section))
-        };
-        c.old.was.as_ref().is_some_and(kept)
-    };
-    if changed.iter().any(again) {
-        return true;
+    names: &[&'n [u8]],
+) -> Option<&'n [u8]> {
+    if names.is_empty() {
+        return None;
     }
-    let tables = shelf.holding(par, &std::iter::once(name.to_vec()).collect());
-    let users = tables.users(par, &std::iter::once(name.to_vec()).collect()).unwrap_or_default();
-    users.into_iter().any(|(recorded, data)| {
-        let key = bald_elf_replace_old::stable(&recorded);
+    let mut left: FxHashSet<&[u8]> = names.iter().copied().collect();
+    // One laid out again keeps the sections it had.
+    for c in changed {
+        if let Some(was) = &c.old.was {
+            let read = directly(par, image, machine, &c.object, &left, &|section| was.contains_key(&section));
+            left.retain(|name| !read.contains(name));
+        }
+    }
+    if left.is_empty() {
+        return None;
+    }
+    let tables = shelf.holding(par, &left.iter().map(|name| name.to_vec()).collect());
+    // What each object read so far reads of the names, by its bytes' address.
+    let mut known: FxHashMap<usize, FxHashSet<&[u8]>> = FxHashMap::default();
+    let read_by = |recorded: &str, data: &[u8]| {
+        let key = bald_elf_replace_old::stable(recorded);
         if changed.iter().any(|c| c.key == key && c.old.present.is_none()) {
-            return false;
+            return FxHashSet::default();
         }
         let kept: FxHashSet<usize> = match shelf.state.and_then(|s| s.objects.iter().find(|o| o.key == key)) {
             Some(object) => match &object.present {
@@ -178,7 +222,18 @@ pub fn read_directly(
                 blob.iter().flat_map(|blob| blob.jobs.keys()).map(|input| input.index()).collect()
             }
         };
-        Object::parse(par, data)
-            .is_ok_and(|object| directly(par, image, machine, &object, name, &|section| kept.contains(&section)))
+        let object = Object::parse(par, data);
+        object.map_or_else(
+            |_| FxHashSet::default(),
+            |object| directly(par, image, machine, &object, &left, &|section| kept.contains(&section)),
+        )
+    };
+    names.iter().copied().filter(|name| left.contains(name)).find(|name| {
+        let one = std::iter::once(name.to_vec()).collect();
+        // An input unreadable for another name does not matter to this one.
+        let users = tables.users(par, &one).or_else(|| shelf.holding(par, &one).users(par, &one));
+        !users.into_iter().flatten().any(|(recorded, data)| {
+            known.entry(data.as_ptr() as usize).or_insert_with(|| read_by(&recorded, data)).contains(name)
+        })
     })
 }

@@ -145,3 +145,41 @@ fn accepts_type_unit_tables_and_preserves_compile_unit_entries() {
         assert_eq!(merge(&input, b"\0name\0", endian).unwrap(), merge(&original, b"\0name\0", endian).unwrap());
     }
 }
+
+/// One unit whose `names` all have the same list of `entries` entries.
+fn shared_list(names: u32, entries: usize) -> (Vec<u8>, Vec<u8>) {
+    let abbreviation = [1, 0x2e, 3, 0x0b, 0, 0, 0];
+    let mut bytes = vec![0; 4];
+    let words = |bytes: &mut Vec<u8>, words: &[u32]| {
+        for word in words {
+            bytes.extend_from_slice(&word.to_le_bytes());
+        }
+    };
+    let mut strings = Vec::new();
+    let mut offsets = Vec::new();
+    for name in 0..names {
+        offsets.push(strings.len() as u32);
+        strings.extend_from_slice(format!("n{name}\0").as_bytes());
+    }
+    // One CU, no hash table.
+    words(&mut bytes, &[5, 1, 0, 0, 0, names, abbreviation.len() as u32, 0, 0]);
+    words(&mut bytes, &offsets);
+    words(&mut bytes, &vec![0; names as usize]);
+    bytes.extend_from_slice(&abbreviation);
+    bytes.extend([1, 5].repeat(entries));
+    bytes.push(0);
+    let length = bytes.len() as u32 - 4;
+    bytes[..4].copy_from_slice(&length.to_le_bytes());
+    (bytes, strings)
+}
+
+#[test]
+fn names_that_share_a_long_entry_list_are_refused() {
+    let (names, strings) = shared_list(20, 100);
+    let merged = merge(&names, &strings, Endian::Little).unwrap();
+    assert!(merged.len() > 20 * 100 * 3);
+    // These would take 40 GB.
+    let (names, strings) = shared_list(40_000, 40_000);
+    let error = merge(&names, &strings, Endian::Little).unwrap_err();
+    assert!(error.to_string().contains("overlap"), "{error}");
+}

@@ -33,16 +33,11 @@ bald-macho-load-types.workspace = true
 bald-macho-dylib.workspace = true
 bald-input-load.workspace = true
 anyhow.workspace = true
-hashbrown.workspace = true
 rayon.workspace = true
-bald-name-table.workspace = true
 rustc-hash.workspace = true
 bald-macho-core.workspace = true
 bald-macho-input.workspace = true
 bald-performance-policy.workspace = true
-
-[dev-dependencies]
-bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

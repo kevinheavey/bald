@@ -5,6 +5,7 @@ use bald_args_diagnostics::Diagnostics;
 use bald_args_macho::MachoArgs;
 use bald_macho_core::{Arch, DylibUse, OutputKind};
 use bald_symbol_pattern::bytes::{BytePattern, PatternSet};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 /// Select order-file entries after input inference and `-arch` overrides settle.
@@ -37,8 +38,8 @@ pub fn commons<'a>(
     if treatment == bald_args_macho::Commons::IgnoreDylibs {
         return Ok(());
     }
-    let exports: std::collections::HashSet<_> = exports.collect();
-    let defined: std::collections::HashSet<Vec<u8>> = objects
+    let exports: HashSet<_> = exports.collect();
+    let defined: HashSet<Vec<u8>> = objects
         .iter()
         .flat_map(|o| {
             o.symbols
@@ -329,7 +330,7 @@ pub fn dylib_uses<'p>(
 ) -> Result<Vec<DylibUse>> {
     // -needed_*, -reexport_* and -upward_* name inputs; a dylib is each by
     // its path.
-    let named = |indices: &[usize]| -> Vec<&Path> {
+    let named = |indices: &[usize]| -> HashSet<&Path> {
         (indices.iter()).filter_map(|&index| paths.get(index).map(PathBuf::as_path)).collect()
     };
     let (needed, mut reexported, upward) =
@@ -340,15 +341,15 @@ pub fn dylib_uses<'p>(
     let dylib = matches!(kind, OutputKind::Dylib);
     let mut uses: Vec<DylibUse> = (dylibs.enumerate())
         .map(|(index, (path, weak))| {
-            let upward = upward.contains(&path);
+            let upward = upward.contains(path);
             if upward && !dylib {
                 diagnostics.warn(format_args!("ignoring upward dylib option for {}", path.display()));
             }
             DylibUse {
                 optional: false,
                 weak,
-                reexport: reexported.contains(&path),
-                needed: needed.contains(&path),
+                reexport: reexported.contains(path),
+                needed: needed.contains(path),
                 upward: upward && dylib,
                 autolinked: index >= explicit,
                 reexport_parent: None,
@@ -474,8 +475,30 @@ pub fn ensure_executable(path: &Path) -> Result<()> {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::ensure_executable;
+    use super::*;
     use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn dylibs_are_named_by_equal_paths() {
+        let inputs = 100_000;
+        let mut paths: Vec<PathBuf> = (0..inputs).map(|i| format!("lib/{i}.tbd").into()).collect();
+        // The same path as another input's, and one written another way.
+        paths.extend(["lib/7.tbd", "lib//./8.tbd"].map(PathBuf::from));
+        let args = MachoArgs {
+            reexport_inputs: (9..inputs).chain([inputs]).collect(),
+            needed_inputs: vec![inputs + 1, inputs + 9],
+            upward_inputs: vec![3],
+            ..Default::default()
+        };
+        let dylibs = paths[..inputs].iter().map(|path| (path.as_path(), false));
+        let uses =
+            dylib_uses(&Diagnostics::default(), &args, OutputKind::Dylib, &paths, dylibs, (inputs, &[])).unwrap();
+        for (index, usage) in uses.iter().enumerate() {
+            let expected = (index >= 9 || index == 7, index == 8, index == 3);
+            assert_eq!((usage.reexport, usage.needed, usage.upward), expected, "{index}");
+        }
+    }
+
     #[test]
     fn executable_repair_preserves_other_permission_bits() {
         let path = std::env::temp_dir().join(format!(

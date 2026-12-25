@@ -7,7 +7,13 @@ fn response(dir: &Path, read: &[&str], argv: &[&str]) -> Vec<String> {
 }
 
 fn response_for(dir: &Path, read: &[&str], argv: &[&str], elf: bool) -> Vec<String> {
-    response_mode(dir, read, argv, elf, argv.iter().any(|a| bald_response::names_lld_link_output(a.as_bytes())))
+    response_mode(
+        dir,
+        read,
+        argv,
+        elf,
+        argv.iter().any(|a| bald_driver_options::scan::names_lld_link_output(a.as_bytes())),
+    )
 }
 
 fn response_mode(dir: &Path, read: &[&str], argv: &[&str], elf: bool, pe: bool) -> Vec<String> {
