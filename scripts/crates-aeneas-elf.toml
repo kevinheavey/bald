@@ -742,7 +742,7 @@ cases = "SframeRetiredCases"
 modules = { Straight = [], LoopRounds = [], SframeRetired = ["retire_exact"] }
 
 [script-dot-offset]
-roots = ["crate::is_section_assert", "crate::resolver_place"]
+roots = ["crate::is_section_assert", "crate::place"]
 include = ["bald_script_expr::Expr", "bald_script_operators::_"]
 types = ["bald_script_name.Name"]
 cases = "SectionAssertCases"
