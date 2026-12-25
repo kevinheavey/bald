@@ -1017,10 +1017,11 @@ def manners : Bool :=
   c.view.tags.isEmpty || o.now == c.view.eager && (flags &&& 1 == 1) == o.origin &&
     bits.all (fun bit => (more &&& bit == bit) == (o.flags1 &&& bit == bit)) &&
     (c.shared || (more &&& 0x08000000 != 0) == (o.kind == .pie)) &&
-    -- Offsets from the thread pointer need a block at a fixed distance from it.
-    (!c.shared || flags &&& 0x10 != 0 || c.view.entries.all fun e => c.view.machine.request e.code != some .thread) &&
     -- A program is the first place where a loader looks for its names anyway.
     (!c.shared || ((c.view.tags.lookup 16).isSome || flags &&& 2 != 0) == (o.symbolic == .all && !o.exportData && o.patterns.isEmpty))
+
+/-- A library with offsets from the thread pointer says so (DF_STATIC_TLS): they need a block at a fixed distance from it. -/
+def anchored : Bool := !c.shared || (c.view.tags.lookup 30).getD 0 &&& 0x10 != 0 || c.view.entries.all fun e => c.view.machine.request e.code != some .thread
 
 /-- The features that a list of GNU properties at `p` names, up to `stop`. Each is a type, a size and a value. -/
 def properties (stop : Nat) : Nat → Nat → Option Nat
@@ -1276,7 +1277,7 @@ def conditions : List (String × Bool) := [
   ("sections",c.sections),("addresses",c.listed),("overlaps",c.apart),("kept sections",c.required),
   ("entry point",c.enters),("constructors",c.startsAndStops),("startup routines",c.routines),("section ranges",c.ranges),
   ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable && c.bindable && c.counted && c.answerable),("GOT words",c.slots),("unwinding",c.unwinds),
-  ("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners && c.understood),("processor features",c.featured),("exports",c.exports),("dynamic symbols",c.requests && c.versioned),
+  ("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners && c.understood && c.anchored),("processor features",c.featured),("exports",c.exports),("dynamic symbols",c.requests && c.versioned),
   ("copied variables",c.aliases),("hash tables",c.hashed),("resolvers",c.resolvers),("protection",c.guarded),
   ("program headers",c.headers && c.stepped),("pages",c.pages)]
 
