@@ -1609,7 +1609,8 @@ Aeneas cannot give Rayon a useful translation: its traits are recursive in a way
 rejects. For an entry with `parallel = true` the script removes the generated declarations of
 `bald_par`, `rayon` and `rayon_core`, and [ParModel](../verification/aeneas/ParModel.lean)
 defines the ones that proofs have needed. An operation without a model is an unknown name, which
-Lean reports.
+Lean reports. [ParMore](../verification/aeneas/ParMore.lean) has those that few entries need. Only
+their translations import it, so a change there leaves the proofs of the other entries alone.
 
 - A `Par` in the model is one way to run the work: where Rayon cuts the items, which candidate it
   sees first, and the same for the work nested in it. A theorem for every `Par` holds for every
@@ -1655,6 +1656,8 @@ the compiler. Proofs of these functions show how to use the model:
 | `join` | `join` in `bald-join` | [PhaseJoin](../verification/aeneas/PhaseJoin.lean) |
 | `install_in` | `on_drain_pool` in `bald-resolve-extract-speculate` | [DrainPool](../verification/aeneas/DrainPool.lean) |
 | `enumerate`, `filter_map`, `map`, `collect` and `install_in` | `speculate` in `bald-resolve-extract-speculate`, where a segment of references claims its members | [SpeculateRun](../verification/aeneas/SpeculateRun.lean) |
+| `flat_map_iter`, `fold`, `reduce` and `for_each` over pairs of lists | `drop_defined_earlier` in `bald-resolve-extract-speculate` | [DropDefined](../verification/aeneas/DropDefined.lean), [DropKept](../verification/aeneas/DropKept.lean) |
+| `install_in` and an append of ordered runs | `append_runs` in `bald-parallel-write` | [AppendRuns](../verification/aeneas/AppendRuns.lean) |
 | `scope` | `chase` in `bald-gc-closure` | [Chase](../verification/aeneas/Chase.lean), [Drain](../verification/aeneas/Drain.lean) |
 | Atomic bit set | `Live::mark`, `mark_from` and `get` in `bald-gc-state` | [LiveMark](../verification/aeneas/LiveMark.lean), [GcExpand](../verification/aeneas/GcExpand.lean) |
 
@@ -1662,7 +1665,8 @@ the compiler. Proofs of these functions show how to use the model:
 internal error of Aeneas (`SymbolicToPureValues.ml:603`). `for_each` works if the closure writes its result through a third iterator, as in
 `hinted_chunks`.
 
-The other sorts share the definitions of these two. `ParLaws` also has lemmas for `filter`,
+The other sorts share the definitions of these two. [ParFold](../verification/aeneas/ParFold.lean) has the lemmas for `flat_map_iter`, `fold` and
+`collect` into a set. `ParLaws` also has lemmas for `filter`,
 `filter_map`, `find_first` and `find_any`, which no translated function uses yet.
 `count`, `find_map_first`, `try_for_each`, `extend` and `windows` have a model but no lemma.
 
@@ -1686,7 +1690,7 @@ No theorem says that the shipped `drain_pre` takes the steps of `Drain`, because
 
 These have no model, since no proof has needed them:
 
-- `bridge`, `flat_map_iter`, `fold`, `map_init`, `chunk_by_mut` and the exact chunks.
+- `bridge`, `map_init`, `chunk_by_mut` and the exact chunks.
 - `join_context`, `broadcast`, `scope_fifo` and `spawn`. A job that outlives its caller has no
   result to state.
 - `yield_now` and `yield_local`, which run unrelated work.
