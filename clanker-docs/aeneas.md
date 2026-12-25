@@ -1395,7 +1395,8 @@ The suite replaced 379 Kani harnesses:
   section in the file, and the table fits both the section and the file.
 - [DynamicTags](../verification/aeneas/DynamicTags.lean): the dynamic section of a full link, for x86-64 and the command line of GNU ld.
   If `entries` succeeds, it returns exactly the tags that the layout asks for, in this order, and then zeros up to the size that the
-  layout gave the section. `lld` mode and other processors are not covered.
+  layout gave the section. `lld` mode and other processors are not covered. A loader knows all of these tags (`known`), if it knows the one of
+  `-z unique` (DT_GNU_FLAGS_1).
 - [SymbolRecords](../verification/aeneas/SymbolRecords.lean): which symbols fit an ELF32 record, and
   that reading one gives the symbol back.
   Together with `HashedNames` they replace the Kani proofs of a whole
