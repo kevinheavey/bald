@@ -28,9 +28,9 @@ def completions : List String :=
 
 def starts (n w : String) : Bool := n.toByteArray.data.toList.isPrefixOf w.toByteArray.data.toList
 
-/-- The words of the tables that start with one of `letters`. -/
+/-- The words of the tables that start with one of `glueing`. -/
 def letterWords : List String :=
-  ["-L","-l","-e","-u","-export-dynamic","-eh-frame-hdr","-emit-relocs","-enable-new-dtags","-end-group","-end-lib",
+  ["-y","-P","-z","-F","-R","-L","-l","-e","-u","-export-dynamic","-eh-frame-hdr","-emit-relocs","-enable-new-dtags","-end-group","-end-lib",
    "-error-execstack","-error-rwx-segments","-error-unresolved-symbols","-entry","-exclude-libs","-undefined","-unresolved-symbols"]
 
 /-- Bald leaves a word such as `-library`, `-lto-O2` or `-eh` to its handlers of long names. -/
@@ -79,6 +79,15 @@ inductive Spelled : List String → List String → Prop
   /-- A name such as `-undefined` is a long option with one dash. -/
   | short {w o x raw ws} : operands.lookup w = some o → w ∈ letters → x ≠ "" → clash w x = false → longName (w ++ x) = none →
       abbreviates (w ++ x) = false → Spelled raw ws → Spelled ((w ++ x)::raw) (w::x::ws)
+  /-- `-yNAME`, `-PNAME` and `-FNAME`. -/
+  | tight {w o x raw ws} : w ∈ ["-y","-P","-F"] → names.lookup ((aliases.lookup w).getD w) = some o → full o x = true → x ≠ "" → clash w x = false →
+      longName (w ++ x) = none → abbreviates (w ++ x) = false → Spelled raw ws → Spelled ((w ++ x)::raw) ((aliases.lookup w).getD w::x::ws)
+  /-- `-znow`. -/
+  | key {w k raw ws} : Keyword w k → w ≠ "" → clash "-z" w = false → longName ("-z" ++ w) = none → abbreviates ("-z" ++ w) = false →
+      Spelled raw ws → Spelled (("-z" ++ w)::raw) ("-z"::w::ws)
+  /-- `-R/lib`. -/
+  | folder {x raw ws} : x ≠ "" → clash "-R" x = false → longName ("-R" ++ x) = none → abbreviates ("-R" ++ x) = false →
+      Spelled raw ws → Spelled (("-R" ++ x)::raw) ("--just-symbols"::x::ws)
   /-- `-melf_x86_64`. -/
   | emulation {w target raw ws} : targets.lookup w = some target → Spelled raw ws → Spelled (("-m" ++ w)::raw) ("-m"::w::ws)
   /-- `-hash-style=gnu` for `--hash-style=gnu`. -/
@@ -119,6 +128,9 @@ theorem covered {raw ws : List String} (h : Spelled raw ws) : Covered ws := by
   | hint a _ ih => exact .hint a ih
   | long a _ _ ih => exact .value a ih
   | short a _ _ _ _ _ _ ih => exact .value a ih
+  | tight _ a f _ _ _ _ _ ih => exact .named a f ih
+  | key a _ _ _ _ _ ih => exact .keyword a ih
+  | folder _ _ _ _ _ ih => exact .runpath ih
   | emulation a _ ih => exact .machine a ih
   | package _ _ ih => exact .package ih
   | runpath _ _ ih => exact .runpath ih
@@ -365,11 +377,34 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
       read_attached (s := s) (n := n) (d := d) _ raw some_ letters other dash plain
         (none_ (by rw [← String.length_toList,letters]; rfl) some_) b k h c full
     simp only [CommandTables.letters,List.mem_cons,List.not_mem_nil,or_false] at a
-    obtain rfl | rfl | rfl | rfl := a
+    obtain rfl | rfl | rfl | rfl | rfl | rfl := a
+    rotate_right 2
+    · cases o
+    · cases o
     · exact at_once "library-path" 'L' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
     · exact at_once "library" 'l' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
     · exact at_once "entry" 'e' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
     · exact at_once "undefined" 'u' rfl (by decide) (by decide) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+  | @tight w o x raw _ m look _ some_ _ other full _ ih =>
+    intro s
+    obtain ⟨n,read⟩ := read_named (lookup_mem look)
+    refine Eq.trans ?_ (((read s _ _).trans (congrArg _ (funext ih))).trans (read s _ _).symm)
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at m
+    obtain rfl | rfl | rfl := m
+    · exact read_attached (n := "trace-symbol") (d := 'y') _ raw some_ rfl other (by decide) (by decide) (none_ (by decide +kernel) some_)
+        (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) full
+    · exact read_attached (n := "depaudit") (d := 'P') _ raw some_ rfl other (by decide) (by decide) (none_ (by decide +kernel) some_)
+        (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) full
+    · exact (read_attached (n := "filter") (d := 'F') _ raw some_ rfl other (by decide) (by decide) (none_ (by decide +kernel) some_)
+        (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) full).trans (read_double (d := "-F") (w := "--filter") rfl nofun)
+  | @key w _ raw _ a some_ _ other full _ ih =>
+    intro s
+    exact (read_attached (n := "z") (d := 'z') _ raw some_ rfl other (by decide) (by decide) (none_ (by decide +kernel) some_)
+      (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) full).trans (by rw [read_keyword a,read_keyword a,ih])
+  | @folder x raw _ some_ _ other full _ ih =>
+    intro s
+    exact (read_attached (n := "just-symbols") (d := 'R') _ raw some_ rfl other (by decide) (by decide) (none_ (by decide +kernel) some_)
+      (by decide +kernel) rfl (by decide +kernel) (by decide +kernel) full).trans (by rw [read_runpath (d := "-R") rfl,read_runpath rfl,funext ih])
   | emulation a _ ih =>
     intro s
     rw [read_emulation a]
@@ -484,10 +519,16 @@ def parts (w : String) : Option (String × String) :=
   | some n =>
     let x := String.ofList (w.toList.drop (n.length + 1))
     if (names.lookup n).all (full · x) then some (n,x) else none
-  | none => match letters.find? fun n => n.toList.isPrefixOf w.toList with
+  | none => match glueing.find? fun n => n.toList.isPrefixOf w.toList with
     | some n =>
       let x := String.ofList (w.toList.drop 2)
-      if x ≠ "" ∧ clash n x = false ∧ longName (n ++ x) = none ∧ abbreviates (n ++ x) = false then some (n,x) else none
+      if x ≠ "" ∧ clash n x = false ∧ longName (n ++ x) = none ∧ abbreviates (n ++ x) = false then
+        if n ∈ ["-y","-P","-F"] then
+          if (names.lookup ((aliases.lookup n).getD n)).any (full · x) then some ((aliases.lookup n).getD n,x) else none
+        else if n = "-z" then if (keywords.lookup x).isSome ∨ (sized x).isSome then some ("-z",x) else none
+        else if n = "-R" then some ("--just-symbols",x)
+        else some (n,x)
+      else none
     | none => none
 
 def hinted (w : String) : Bool := "-plugin-opt=".toList.isPrefixOf w.toList &&
@@ -620,17 +661,47 @@ theorem of_parts {w n x : String} {raw ws} (h : parts w = some (n,x)) (rest : Sp
       have named := List.mem_of_find?_eq_some found
       have front := List.find?_some found
       have e := of_prefix front
-      have all : ∀ n ∈ letters, (operands.lookup n).isSome ∧ n.length = 2 := by decide +kernel
-      obtain ⟨some_,two⟩ := all _ named
-      obtain ⟨o,look⟩ := Option.isSome_iff_exists.mp some_
+      have all : ∀ n ∈ glueing, n.length = 2 ∧ (n ∈ letters ∧ (operands.lookup n).isSome ∨ n ∈ ["-y","-P","-F"] ∨ n = "-z" ∨ n = "-R") := by decide +kernel
+      obtain ⟨two,sort⟩ := all _ named
       rw [two] at e
       simp only at h
       split at h
-      · rename_i free
-        cases h
-        conv => arg 1; rw [← e]
-        exact .short look named free.1 free.2.1 free.2.2.1 free.2.2.2 rest
+      swap
       · cases h
+      rename_i free
+      conv => arg 1; rw [← e]
+      split at h
+      · rename_i kind
+        split at h
+        · rename_i known
+          cases h
+          obtain ⟨o,look,fits⟩ := (Option.any_eq_true _ _).mp known
+          exact .tight kind look fits free.1 free.2.1 free.2.2.1 free.2.2.2 rest
+        · cases h
+      rename_i no
+      split at h
+      · rename_i is
+        subst is
+        split at h
+        · rename_i known
+          cases h
+          have : ∃ k, Keyword _ k := known.elim
+            (fun k => let ⟨_,e⟩ := Option.isSome_iff_exists.mp k; ⟨_,.listed (lookup_mem e)⟩)
+            fun k => let ⟨_,e⟩ := Option.isSome_iff_exists.mp k; ⟨_,of_sized e⟩
+          obtain ⟨k,known⟩ := this
+          exact .key known free.1 free.2.1 free.2.2.1 free.2.2.2 rest
+        · cases h
+      rename_i no'
+      split at h
+      · rename_i is
+        subst is
+        cases h
+        exact .folder free.1 free.2.1 free.2.2.1 free.2.2.2 rest
+      rename_i no''
+      cases h
+      obtain ⟨lies,some_⟩ := sort.resolve_right fun k => k.elim no fun k => k.elim no' no''
+      obtain ⟨o,look⟩ := Option.isSome_iff_exists.mp some_
+      exact .short look lies free.1 free.2.1 free.2.2.1 free.2.2.2 rest
     · cases h
 
 theorem of_spell : ∀ {raw ws : List String}, spell raw = some ws → Spelled raw ws
