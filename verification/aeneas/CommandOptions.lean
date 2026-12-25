@@ -125,7 +125,7 @@ structure Later (a : Str) : Prop where
   named : pick names a = none
 
 theorem choose_ok {s t : State} {k} (gnu : s.job.options.flavor = some .gnu) (e : s.choose k = .ok t) :
-    s.job.finish.relocatable = false ∧ t = s.kind k := by
+    s.job.finish.relocatable = false ∧ t = {s.kind k with shared := s.shared || k == .shared} := by
   unfold State.choose at e
   split at e
   · exact (invalid_not e).elim
@@ -134,12 +134,12 @@ theorem choose_ok {s t : State} {k} (gnu : s.job.options.flavor = some .gnu) (e 
     exact ⟨by simpa [gnu] using no,rfl⟩
 
 theorem select_ok {g : bald_args_output_mode.Gnu} {k : Kind} (h : Kinds k g) (whole : partly (.Gnu g) = false) :
-    (∃ x, bald_args_output_mode.Gnu.select g .Executable = ok (.Ok (),.Executable x)) ∧
-    (∃ x, bald_args_output_mode.Gnu.select g .Pie = ok (.Ok (),.Pie x)) ∧
+    bald_args_output_mode.Gnu.select g .Executable = ok (.Ok (),.Executable (CommandOptions.shared (.Gnu g))) ∧
+    bald_args_output_mode.Gnu.select g .Pie = ok (.Ok (),.Pie (CommandOptions.shared (.Gnu g))) ∧
     bald_args_output_mode.Gnu.select g .Shared = ok (.Ok (),.Shared) := by
   cases h with
   | relocatable => cases whole
-  | _ => simp [bald_args_output_mode.Gnu.select,bald_args_output_mode.Gnu.was_shared,bald_args_output_mode.Gnu.kind]
+  | _ => simp [CommandOptions.shared,bald_args_output_mode.Gnu.select,bald_args_output_mode.Gnu.was_shared,bald_args_output_mode.Gnu.kind]
 
 theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} (h : Carries s b) (r : Spare b k)
     (later : Later a) {m : bald_args_spelling.link_mode.LinkMode} (p : pick modes a = some m)
@@ -177,7 +177,7 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
     subst e1 e2
     rw [finish]
     simp only [finishing,common,one,two]
-  have same (q) : Inputs (s.kind q) input stack :=
+  have same (q) (c : Bool) : Inputs {s.kind q with shared := c} input stack :=
     ⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
       inputs.items⟩
   have first : (layout.static_mode || decide (input.inputs.length = 0)) = (s.leading || s.fresh) := by
@@ -221,10 +221,10 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
     cases macho; simp_all
   | Pie =>
     obtain ⟨one,rfl⟩ := choose_ok more.flavor e
-    obtain ⟨⟨x,ex⟩,⟨y,pie⟩,shared⟩ := select_ok kind (before.symm.trans one)
-    refine ⟨⟨input,stack,common (.Pie y),layout,link,dynamic,
+    obtain ⟨ex,pie,shared⟩ := select_ok kind (before.symm.trans one)
+    refine ⟨⟨input,stack,common (.Pie (CommandOptions.shared (.Gnu g))),layout,link,dynamic,
       {macho with pie := true},optimization⟩,start fun it j => ?_,
-      ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.pie y⟩,output,entry,dirs,forced,gc,header,finishes (before.symm.trans one) rfl rfl rfl,switches,loader,kept% more⟩,⟨room,r1,r2,r3,r5⟩⟩
+      ⟨same _ _,⟨ld64,out,packs⟩,⟨_,rfl,.pie _⟩,output,entry,dirs,forced,gc,header,finishes (before.symm.trans one) rfl rfl rfl,switches,loader,turned% more ((Bool.or_false _).trans more.left)⟩,⟨room,r1,r2,r3,r5⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
       core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,parse_setting,later.setting,parse_named,later.named,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,pie,
@@ -233,9 +233,9 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
       bald_args_output_mode.OutputMode.select]
   | Executable =>
     obtain ⟨one,rfl⟩ := choose_ok more.flavor e
-    obtain ⟨⟨x,ex⟩,⟨y,pie⟩,shared⟩ := select_ok kind (before.symm.trans one)
-    refine ⟨⟨input,stack,common (.Executable x),layout,link,dynamic,macho,optimization⟩,start fun it j => ?_,
-      ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.executable x⟩,output,entry,dirs,forced,gc,header,finishes (before.symm.trans one) rfl rfl rfl,switches,loader,kept% more⟩,⟨room,r1,r2,r3,r5⟩⟩
+    obtain ⟨ex,pie,shared⟩ := select_ok kind (before.symm.trans one)
+    refine ⟨⟨input,stack,common (.Executable (CommandOptions.shared (.Gnu g))),layout,link,dynamic,macho,optimization⟩,start fun it j => ?_,
+      ⟨same _ _,⟨ld64,out,packs⟩,⟨_,rfl,.executable _⟩,output,entry,dirs,forced,gc,header,finishes (before.symm.trans one) rfl rfl rfl,switches,loader,turned% more ((Bool.or_false _).trans more.left)⟩,⟨room,r1,r2,r3,r5⟩⟩
     simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
       core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,parse_setting,later.setting,parse_named,later.named,ld64,out,gnu]
     simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,ex,
@@ -246,9 +246,9 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
   | Shared dll =>
     cases dll
     · obtain ⟨one,rfl⟩ := choose_ok more.flavor e
-      obtain ⟨⟨x,ex⟩,⟨y,pie⟩,shared⟩ := select_ok kind (before.symm.trans one)
+      obtain ⟨ex,pie,shared⟩ := select_ok kind (before.symm.trans one)
       refine ⟨⟨input,stack,common .Shared,layout,link,dynamic,macho,optimization⟩,start fun it j => ?_,
-        ⟨same _,⟨ld64,out,packs⟩,⟨_,rfl,.shared⟩,output,entry,dirs,forced,gc,header,finishes (before.symm.trans one) rfl rfl rfl,switches,loader,kept% more⟩,⟨room,r1,r2,r3,r5⟩⟩
+        ⟨same _ _,⟨ld64,out,packs⟩,⟨_,rfl,.shared⟩,output,entry,dirs,forced,gc,header,finishes (before.symm.trans one) rfl rfl rfl,switches,loader,turned% more (Bool.or_true _)⟩,⟨room,r1,r2,r3,r5⟩⟩
       simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
         core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,parse_setting,later.setting,parse_named,later.named,ld64,out,gnu]
       simp [bald_args_plain.link_mode.route,bald_args_plain.link_mode.dispatch,parse_mode,p,common,shared,
@@ -259,9 +259,9 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
     · exact (plain.1 rfl).elim
   | Relocatable c =>
     cases c
-    · obtain ⟨g',step,rfl,kind⟩ : ∃ g', bald_args_output_mode.Gnu.select g .Relocatable = ok (.Ok (),g') ∧
+    · obtain ⟨g',step,rfl,kind,last'⟩ : ∃ g', bald_args_output_mode.Gnu.select g .Relocatable = ok (.Ok (),g') ∧
           t = {s.finishing ({· with relocatable := true}) with flags.static := true} ∧
-          partly (.Gnu g') = true ∧ Kinds s.job.kind g' := by
+          (partly (.Gnu g') = true ∧ Kinds s.job.kind g') ∧ CommandOptions.shared (.Gnu g') = CommandOptions.shared (.Gnu g) := by
         simp only [chosen,State.partly] at e
         split at e
         · exact (invalid_not e).elim
@@ -272,7 +272,7 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
           cases kind with
           | executable c | relocatable c =>
             exact ⟨.Relocatable c,by simp [bald_args_output_mode.Gnu.select,bald_args_output_mode.Gnu.was_shared,
-              bald_args_output_mode.Gnu.kind],rfl,rfl,.relocatable _⟩
+              bald_args_output_mode.Gnu.kind],rfl,⟨rfl,.relocatable _⟩,rfl⟩
       obtain ⟨last,kind⟩ := kind
       obtain ⟨layout',made,magic,is⟩ : ∃ layout', (if goldOrMold then ok layout else
           bald_args_values.magic_mode true true layout false) = ok layout' ∧
@@ -286,7 +286,7 @@ theorem took_mode {a : Str} {ws : List Str} {b : Bald σ} {s : State} {k : Nat} 
         {macho with static_executable := false},optimization⟩,start fun it j => ?_,
         ⟨⟨(quiet s.leading).argv,(quiet s.leading).settings,(quiet s.leading).plain,(quiet s.leading).saved,(quiet s.leading).coff,(quiet s.leading).lib,(quiet s.leading).matched,(quiet s.leading).depth,(quiet s.leading).items⟩,
           ⟨ld64,out,packs⟩,⟨g',rfl,kind⟩,output,entry,dirs,forced,by rw [is]; exact gc,by rw [is]; exact header,?_,switches,
-          by rw [is]; exact loader,by rw [is]; exact kept% more⟩,⟨room' _,r1,r2,r3,by rw [is]; exact r5⟩⟩
+          by rw [is]; exact loader,by rw [is]; exact turned% more (more.left.trans last'.symm)⟩,⟨room' _,r1,r2,r3,by rw [is]; exact r5⟩⟩
       · clear is
         simp only [bald_args_plain.step,parse_scope,later.scope,select_sections_eq,later.section_,leave_none later.removal,bind_ok,
           core.str.traits.PartialEqStr.eq,toStr_str,later.forced.1,later.forced.2.1,later.forced.2.2.1,later.forced.2.2.2,parse_setting,later.setting,parse_named,later.named,ld64,out,gnu]

@@ -69,7 +69,7 @@ theorem knows : ∀ r ∈ keywords, r.1 ≠ "nognustack" ∧ Knows r.1 r.2 := by
   refine ⟨⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,
     ⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,
     ⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,
-    ⟨by decide,rfl⟩,⟨by decide,rfl,rfl,rfl,trivial⟩,⟨by decide,rfl,rfl,rfl,trivial⟩,
+    ⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl⟩,⟨by decide,rfl,rfl,rfl,trivial⟩,⟨by decide,rfl,rfl,rfl,trivial⟩,
     ⟨by decide,rfl,rfl,rfl,trivial⟩,⟨by decide,rfl,trivial⟩,⟨by decide,rfl,rfl⟩,⟨by decide,rfl,rfl⟩,
     ⟨by decide,rfl,_,rfl,value⟩,⟨by decide,rfl,_,rfl,value⟩,⟨by decide,rfl,_,rfl,value⟩,
     ⟨by decide,rfl,_,rfl,value⟩,⟨by decide,rfl,_,rfl,value⟩,⟨by decide,rfl,_,rfl,value⟩,
@@ -152,7 +152,8 @@ theorem set_steps {w : String} {a : Str} (t : Text a w) (other : w ≠ "nognusta
 set_option maxHeartbeats 1000000 in
 /-- Bald takes a covered keyword that no target owns, and both programs then hold the same settings. -/
 theorem set_plain {w k} (m : (w,k) ∈ keywords) (plain : ∀ f, k ≠ .feature f) {a : Str} (t : Text a w) {s : State} {b : Bald σ}
-    (h : Carries s b) : ∃ z, bald_args_tables.keyword.known a b.link = ok (true,{b.link with z}) ∧
+    (h : Carries s b) (here : ∀ on, k = .switch .ExecutableStack on → s.job.stacked = true) :
+    ∃ z, bald_args_tables.keyword.known a b.link = ok (true,{b.link with z}) ∧
       Carries (told k s) {b with link := {b.link with z}} := by
   obtain ⟨other,knows⟩ := knows _ m
   have found := set_steps t other b.link
@@ -182,9 +183,17 @@ theorem set_plain {w k} (m : (w,k) ∈ keywords) (plain : ∀ f, k ≠ .feature 
       apply Exists.intro; constructor
       · simp only [Option.join_some,Switch.set,bind_ok]
         rfl
-      · exact carried% h ⟨now,relro,copies,by
-        simp [told,State.loading,State.link]⟩ (kept% old)
+      refine carried% h ⟨now,relro,copies,by simp [told,State.loading,State.link]⟩ ?_
+      more old
+      exact fun _ => here on rfl
     case RelativeRelocs =>
+      apply Exists.intro; constructor
+      · simp only [Option.join_some,Switch.set,bind_ok]
+        rfl
+      refine carried% h ⟨now,relro,copies,stack⟩ ?_
+      more old
+      cases on <;> rfl
+    case DynamicUndefinedWeak =>
       apply Exists.intro; constructor
       · simp only [Option.join_some,Switch.set,bind_ok]
         rfl
@@ -421,7 +430,7 @@ theorem set_stack {x : String} {n : Nat} (read : numeral x = .ok n) (top : n < 2
 
 /-- Bald takes a covered keyword, and both programs then hold the same settings. -/
 theorem known_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : State} {b : Bald σ} (h : Carries s b)
-    {j : Nat} (r : Spare b (j+1)) :
+    (here : ∀ on, k = .switch .ExecutableStack on → s.job.stacked = true) {j : Nat} (r : Spare b (j+1)) :
     ∃ link, bald_args_tables.keyword.known a b.link = ok (true,link) ∧ Carries (told k s) {b with link} ∧ Spare {b with link} j := by
   have less := r.less (Nat.le_succ j)
   have old := h.more
@@ -440,7 +449,7 @@ theorem known_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : Stat
     exact is.symm
   | listed m =>
   by_cases plain : ∀ f, k ≠ .feature f
-  · obtain ⟨z,made,same⟩ := set_plain m plain t h
+  · obtain ⟨z,made,same⟩ := set_plain m plain t h here
     exact ⟨_,made,same,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
   · simp only [ne_eq,not_forall,not_not] at plain
     obtain ⟨f,rfl⟩ := plain
@@ -460,12 +469,12 @@ theorem known_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : Stat
 /-- Bald takes a covered keyword, and both programs then hold the same settings. The words about text relocations also
 drop what an earlier `--warn-textrel` asked. -/
 theorem set_keyword {w k} (m : Keyword w k) {a : Str} (t : Text a w) {s : State} {b : Bald σ} (h : Carries s b)
-    {j : Nat} (r : Spare b (j+1)) :
+    (here : ∀ on, k = .switch .ExecutableStack on → s.job.stacked = true) {j : Nat} (r : Spare b (j+1)) :
     ∃ link, bald_args_tables.keyword.set a b.link = ok (true,link) ∧ Carries (told k s) {b with link} ∧ Spare {b with link} j := by
   have main (reports) : ∃ link, bald_args_tables.keyword.known a {b.link with reports} = ok (true,link) ∧
       Carries (told k s) {b with link} ∧ Spare {b with link} j := by
     have old := h.more
-    exact known_keyword (b := {b with link := {b.link with reports}}) m t (carried% h h.switches (kept% old))
+    exact known_keyword (b := {b with link := {b.link with reports}}) m t (carried% h h.switches (kept% old)) here
       ⟨r.inputs,r.dirs,r.forced,r.plugins,r.names⟩
   obtain ⟨on,eq⟩ : ∃ on : Bool, bald_args_tables.keyword.set a b.link = bald_args_tables.keyword.known a
       {b.link with reports := if on then {b.link.reports with text_relocations := none} else b.link.reports} := by

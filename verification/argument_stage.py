@@ -17,7 +17,9 @@ from link_reference_tools import driver_arguments, require, run
 
 NAMES = ["run", "other", "local1", "data", "_ZN1a1bEv", "x", "_start"]
 KINDS = [["-static"], ["-static", "-pie", "--no-dynamic-linker"], ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"],
-         ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"], ["-shared"]]
+         ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"], ["-shared"],
+         # Some rules of -shared stay.
+         ["-shared", "-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"], ["-shared", "-no-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"]]
 FILES = {
     "versions": "V1 { global: run; ot*; local: *; }; V2 { global: data; } V1;\n",
     "plain": "{ global: run; x; local: local*; };\n",
@@ -34,13 +36,13 @@ OPTIONS = [["-z", word] for word in Z] + [[word] for word in """
     --gc-sections --no-gc-sections --gc-keep-exported --hash-style=gnu --hash-style=sysv --hash-style=both --build-id --build-id=md5 --build-id=sha1
     --build-id=0x1234 --build-id=none --enable-new-dtags --disable-new-dtags --as-needed --no-as-needed --no-undefined --allow-shlib-undefined
     --no-allow-shlib-undefined --unresolved-symbols=ignore-all --unresolved-symbols=report-all --unresolved-symbols=ignore-in-object-files
-    --unresolved-symbols=ignore-in-shared-libs --warn-unresolved-symbols --error-unresolved-symbols --allow-multiple-definition --no-gnu-unique
+    --unresolved-symbols=ignore-in-shared-libs --fatal-warnings -w --warn-unresolved-symbols --error-unresolved-symbols --allow-multiple-definition --no-gnu-unique
     --gnu-unique --undefined-version --no-undefined-version --dynamic-list-data --version-script=versions --version-script=plain
     --version-script=all --dynamic-list=list --dynamic-list=other --export-dynamic-symbol=run --export-dynamic-symbol=da* --export-dynamic-symbol-list=list
     --defsym=x=16 --defsym=x=run --defsym=other=0x1000 --ignore-unresolved-symbol=x --require-defined=run -s -S -x -X -O1 --sort-common --no-relax --relax
     --image-base=0x600000 -init=run -fini=other -soname=own.so -rpath=/a -rpath=/b:/a -rpath-link=/c -h=own.so --audit=/audit.so --depaudit=/dep.so
     -f/aux.so -F/filter.so --no-ld-generated-unwind-info --no-keep-memory --warn-common --discard-none --no-demangle --nostdlib""".split()] + [
-    ["-u", "run"], ["-u", "x"], ["--undefined=other"], ["-e", "run"], ["--entry=run"], ["-e", "0x1000"], ["-soname", "a.so"], ["-h", "b.so"], ["-rpath", "/x:/y"],
+    ["-u", "run"], ["-u", "x"], ["--undefined=other"], ["-e", "run"], ["--entry=run"], ["-e", "0x1000"], ["-soname", "a.so"], ["-soname", "é.so"], ["-rpath", "/é:/x"], ["-u", "é"], ["--audit", "/é"], ["-h", "b.so"], ["-rpath", "/x:/y"],
     ["-rpath", "$ORIGIN"], ["--wrap", "run"], ["-Map", "map"], ["--exclude-libs", "ALL"], ["--exclude-libs", "liba.a"], ["--exclude-libs", "liba.a:libb.a"], ["--wrap", "x"], ["-I", "/loader"], ["--dynamic-linker=/other"], ["-Ttext=0x700000"],
     ["-m", "elf_x86_64"], ["-Bstatic"], ["-Bdynamic"], ["-P", "/dep.so"], ["-init", "other"], ["-fini", "run"], ["--dynamic-list", "list"]]
 

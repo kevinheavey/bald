@@ -8,7 +8,8 @@ The inputs are not part of this. Stream 90 compares them for all kinds of output
 namespace SystemLink.Stages
 open Std
 
-/-- The options of a command that decide what the output means. What a linker may choose anyway, such as `--sort-common`, is not here. -/
+/-- The options of a command that decide what the output means. What a linker may choose anyway, such as `--sort-common`, is not here.
+Names have one character for each byte, as `CoreLink.named` makes them. `loader`, `paths`, `tags`, `wraps` and `excluded` are the text of the command. -/
 structure Settings where
   kind : Output := .exec
   /-- The interpreter, if the command names one. -/
@@ -90,11 +91,6 @@ def alike [BEq α] (a b : List α) : Bool := a.all b.contains && b.all a.contain
 /-- What each name stands for in the end: the last definition counts. -/
 def last (l : List (String × α)) : List (String × α) := (l.map (·.1)).eraseDups.filterMap fun name => (l.reverse.lookup name).map (name,·)
 
-/-- Which names stay inside the file. Bald keeps `-Bsymbolic-functions` as the command has it, and only applies the rule later that a
-list of exported names then binds all others. -/
-def binds : Bool := s.binding == o.symbolic || !o.patterns.isEmpty &&
-  (s.binding == .functions && o.symbolic == .all || s.binding == .nonWeakFunctions && o.symbolic == .nonWeak)
-
 /-- The options are those of the Lean linker. It keeps the last two apart, because it applies them when it reads the inputs. Only a file can say what a stack is for if the command doesn't. -/
 def conditions : List (String × Bool) :=
   let shared := o.kind == .shared
@@ -103,16 +99,16 @@ def conditions : List (String × Bool) :=
   ("loader",o.interp.all fun path => s.loader.all (· == path)),
   ("soname",!shared || s.soname == o.soname),("entry",s.entry == if o.needsEntry then o.entry else none),
   ("init",s.init == o.init),("fini",s.fini == o.fini),("undefined",o.undefined.all s.undefined.contains && s.undefined.all fun n => o.undefined.contains n || !shared && n == o.entry.getD "_start" || shared && o.entry == some n),("required",alike s.required o.required),
-  ("paths",(if s.paths.isEmpty then [] else [LinkReference.System.together s.paths]) == o.runpaths),("new tags",s.newTags == o.newTags),
+  ("paths",(if s.paths.isEmpty then [] else [CoreLink.named (LinkReference.System.together s.paths)]) == o.runpaths),("new tags",s.newTags == o.newTags),
   ("now",s.now == o.now),("relro",s.relro == o.relro),("packed relocations",s.packed == o.relr),
   ("GNU hash table",s.gnuHash == o.gnuHash),("old hash table",s.sysvHash == o.sysvHash),("frame header",s.frameHeader == o.frameHeader),
   ("build ID",s.buildId == o.buildId),("section collection",s.gc == o.gc),("exports",shared || s.exportDynamic == o.exportDynamic),
-  ("kept exports",s.keepExported == o.keepExported),("binding",s.binds o),("exported data",s.exportData == o.exportData),
+  ("kept exports",s.keepExported == o.keepExported),("binding",s.binding == o.symbolic),("exported data",s.exportData == o.exportData),
   ("strict versions",s.strictVersions == o.versionsDefined),
   ("undefined names",s.checksObjects == if shared then o.defs else !o.tolerant),
   ("undefined names of libraries",s.checksLibraries == !o.loose.getD shared),
   ("stack for code",s.stackCode.all (· == o.execStack)),("page size",s.page == o.pageSize),("flags",s.flags1 == o.flags1),
-  ("origin",s.origin == o.origin),("tags",alike (LinkReference.System.auditors s.tags) o.tags),("stack size",s.stack == o.stack),
+  ("origin",s.origin == o.origin),("tags",alike ((LinkReference.System.auditors s.tags).map fun (n,x) => (n,CoreLink.named x)) o.tags),("stack size",s.stack == o.stack),
   ("processor features",(if s.ibt then 1 else 0)+(if s.shstk then 2 else 0) == o.forced &&& 3),("base",s.base == o.base),
   ("copies",s.copies == o.copies),("weak names",s.weakNull == o.weakNull),("retpolines",s.retpoline == o.retpoline),
   ("repeated definitions",s.multiple == o.multiple),("unique symbols",s.unique == o.unique),
@@ -130,14 +126,15 @@ structure Patterns : Prop where
   versions : ∀ name, s.version name = versionOf o name
   listed : ∀ name, s.listed name = SystemLink.listed o name
 
-/-- The Lean linker makes the options `own` and the settings for reading inputs `f` of this command. -/
+/-- The Lean linker makes the options `own` and the settings for reading inputs `f` of this command. The program is for x86-64: other machines
+have other pages, and without `-m` only the inputs say which machine it is. -/
 def Asked (files : CoreLink.Files) (args : List String) (own : Options) (f : LinkFinish.Options) : Prop :=
   ∃ j src o inputs, LinkReference.Equivalence.Hands files args j ∧ (LinkReference.System.opened j : CoreLink.Snapshot _).run files = .ok (src,o,inputs) ∧
-    LinkReference.System.informed j o inputs = .ok own ∧ j.finish = f
+    LinkReference.System.informed j o inputs = .ok own ∧ j.finish = f ∧ own.machine = .x86
 
 /-- What stream 128 proves about the parser. `Sized` says that the command fits into the memory of Bald's lists. -/
 structure Claim (read : CoreLink.Files → List String → Option Settings) (Sized : CoreLink.Files → List String → Prop) : Prop where
-  sound : ∀ files args own f s, Asked files args own f → read files args = some s → s.Agrees own f
+  sound : ∀ files args own f s, Sized files args → Asked files args own f → read files args = some s → s.Agrees own f
   complete : ∀ files args p, LinkReference.Equivalence.AsksSystem files args p → Sized files args → (read files args).isSome
 
 /-- The same about version scripts and lists, whose reader and patterns are a job of their own. -/

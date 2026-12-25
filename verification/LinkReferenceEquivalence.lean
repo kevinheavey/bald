@@ -62,7 +62,7 @@ def RealizesRuntime (r : Request) (named : List Nat) (index : Bool) (b : ByteArr
 the values that the reference ignores. Equivalence says nothing about them. -/
 def unshared : List String :=
   (inertValue.filter (!["plugin","plugin-opt"].contains ·) ++
-   ["no-pie-warning","no-stats","sort_common","w","detect-odr-violations","V","g",
+   ["no-pie-warning","no-stats","sort_common","detect-odr-violations","V","g",
     "enable-non-contiguous-regions-warnings","full-shutdown","call-graph-profile-sort",
     "bp-compression-sort-startup-functions","no-lto-","lto-validate-all-vtables-have-type-infos",
     "threads","color-diagnostics","sort-common","demangle","save-temps",

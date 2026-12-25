@@ -84,14 +84,13 @@ fn main() {
         }
     }
     // A dynamic list alone says which names stay open to other modules.
-    // So does any other list with -Bsymbolic-functions, unless data stays open.
-    let listed = dynamic.dynamic_list.is_some() && !dynamic.dynamic_data;
     let binding = match (dynamic.bsymbolic, dynamic.dynamic_list_symbolic) {
         (_, true) | (Bsymbolic::All, false) => "all",
         (Bsymbolic::Off, false) => "none",
-        (Bsymbolic::Functions, false) if listed => "all",
+        // If the command names what stays open, the flag for data is off, and all other names are bound.
+        (Bsymbolic::Functions, false) if !dynamic.dynamic_data => "all",
+        (Bsymbolic::NonWeakFunctions, false) if !dynamic.dynamic_data => "non-weak",
         (Bsymbolic::Functions, false) => "functions",
-        (Bsymbolic::NonWeakFunctions, false) if listed => "non-weak",
         (Bsymbolic::NonWeak, false) => "non-weak",
         (Bsymbolic::NonWeakFunctions, false) => "non-weak-functions",
     };
@@ -101,7 +100,9 @@ fn main() {
     let lists_data =
         dynamic.dynamic_list.as_ref().is_some_and(|list| list.matches(b"", true) && !list.matches(b"", false));
     let unresolved = linking.unresolved;
-    let fails = linking.undef_action == UndefAction::Fail;
+    // With `-w`, GNU ld hides errors, too, and the link goes on.
+    let fails = linking.undef_action == UndefAction::Fail
+        || linking.undef_action == UndefAction::Warn && common.fatal_warnings && !common.no_warnings;
     let checks_libraries =
         unresolved.checks_shlib_undefined(kind, linking.allow_shlib_undefined, linking.report_shlib_undefined);
     for (word, value) in [
@@ -125,7 +126,7 @@ fn main() {
         ("copies", !flags.no_copy_reloc),
         ("weak-null", flags.symbols.dynamic_undefined_weak == Some(false)),
         ("retpoline", flags.cet.retpoline_plt),
-        ("multiple", common.allow_multiple_def),
+        ("multiple", common.allow_multiple_def || common.no_warnings),
         ("unique", linking.gnu_unique),
     ] {
         say(word, &[if value { "1" } else { "0" }]);
