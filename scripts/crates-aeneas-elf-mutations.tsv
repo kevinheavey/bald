@@ -787,6 +787,7 @@ Selected	gc-start-stop	src/selection.rs	self.ring[slot] = ahead;	self.ring[slot]
 Selected.order	gc-start-stop	src/selection.rs	if !link_order &&	if link_order &&	some [1,7,10]	some [1,5,7,10]	SelectedSections	wanted_exact
 Selected.start	gc-start-stop	src/selection.rs	while section < AHEAD {	while section + 1 < AHEAD {	some [1,7,10]	some [1,10]	SelectedSections	start_exact
 Selected.length	gc-start-stop	src/selection.rs	&& lengths & length_bit(length) == 0	&& lengths & length_bit(length) != 0	some [1,7,10]	some []	SelectedSections	candidate_exact
+NumberedMarkers	gc-start-stop	src/lib.rs	if number == next {	if number != next {	some ([0,1,0],2)	some ([0,0,0],0)	MarkerTable	add_exact
 TerminatorEdges	gc-closure	gc-section-scan:src/lib.rs	rows[index].rela().r_offset < (offset + 4) as u64	rows[index].rela().r_offset <= (offset + 4) as u64	some [3,5]	some [3,5,2147483651]	FrameEdges	terminator_exact
 PinnedSection	gc-closure	gc-section-scan:src/lib.rs	(Walk::Rows, Relocations::Full(rows)) => scan_rows(obj, rows, sink),	(Walk::Rows, Relocations::Full(_)) => return Ok(None),	some [3000,2000,3,1003,2147483651]	some [3000,2000]	ScanSection	section_exact
 FrameSection	gc-closure	gc-section-scan:src/lib.rs	let relas = relas.in_offset_order(&mut reordered);	relas.in_offset_order(&mut reordered);	some [4002,3,1,2,1003]	some [3,1,2,1003]	ScanSection	section_exact
