@@ -118,7 +118,8 @@ open LinkObjects in
 has two strong ones. `BindObjects` has the statement for one name. -/
 theorem Files.winners (h : Files τ inputs on held lost_ slots note infos after symbols) (occurs : Occurs inputs on infos route sh)
     {T R : Type} {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {shows : T → Nat → Option (bald_resolve_types.Global (σ := σ))}
-    {Inv : T → Option Nat → List Place → Prop} (laws : Lawful inst on shows Inv) (plain : Plain inputs on)
+    {Inv : T → Option Nat → List Place → Prop} {Does : Place → bald_resolve_types.Global (σ := σ) → bald_resolve_types.Global (σ := σ) → Prop}
+    (laws : LawfulFor Does inst on shows Inv) (steady : Steady Does inputs on) (plain : Plain inputs on)
     {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out)
     {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {xs}
@@ -137,7 +138,7 @@ theorem Files.winners (h : Files τ inputs on held lost_ slots note infos after 
           Agree (rowOf slots after symbols) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (LinkResolve.unmasked i) (key n) c
             (LinkPlan.oracle i (key n))) := by
   subst files dropped
-  obtain ⟨ids,heard,all⟩ := Objects.winner (τ := τ) laws plain h.few inv empty ran static decoded selected single follows
+  obtain ⟨ids,heard,all⟩ := Objects.winner (τ := τ) laws steady plain h.few inv empty ran static decoded selected single follows
   refine ⟨ids,heard,fun p here n is full free => ?_⟩
   subst is
   obtain ⟨a,inside,mine⟩ := List.mem_flatMap.mp here
