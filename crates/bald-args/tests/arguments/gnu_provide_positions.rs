@@ -90,17 +90,13 @@ fn memory_events_and_incomplete_command_ranges_disable_uniform_positions() {
         } else {
             bald_input_script::CliScriptEvent::Script(end - usize::from(case == "incomplete"))
         };
-        let mut state = bald_args_state::ElfDynamicState::default();
         let mut order = bald_input_script::CliScriptOrder { events: vec![(1, event)], ..Default::default() };
         if case == "memory" {
             order.memory.push((0, Default::default()));
         }
-        state.cli_script_order = Some(Box::new(order));
-        bald_args_defsym_order::implicit::snapshot(&mut sections, &mut state);
-        assert!(
-            state.cli_script_order.as_ref().unwrap().original_sections.is_some(),
-            "{case} retains the original program"
-        );
+        let mut order = Some(Box::new(order));
+        bald_args_defsym_order::implicit::snapshot(&mut sections, &mut order, (&[], false));
+        assert!(order.unwrap().original_sections.is_some(), "{case} retains the original program");
     }
 }
 

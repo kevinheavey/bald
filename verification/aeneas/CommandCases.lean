@@ -20,10 +20,11 @@ instance : Foreign Unit where
   type11 := Unit
   type12 := Unit
   type13 := Unit
-  function0 := ok ()
+  function0 s := ok (.Ok (),s)
   function1 := ok ()
   function2 := ok ()
   function3 := ok ()
+  function4 := ok ()
 
 /-- Every part of the parser's state that `step` can change. -/
 structure Parser where
@@ -250,4 +251,54 @@ def begun : Option (Nat × Bool × Bool) :=
 
 def StartGnu := begun
 def StartMode := begun
+
+/-! ## The steps after the last word -/
+
+/-- Nothing comes from files, and the steps for other commands fail. -/
+def quiet : bald_args_finish.Rest (σ := Unit) Unit where
+  thumb _ _ := fail .panic
+  formats _ _ := fail .panic
+  lld _ _ := fail .panic
+  startup _ _ := fail .panic
+  bare_metal _ _ := fail .panic
+  scripts _ _ := fail .panic
+  arrange _ _ := fail .panic
+  output_format _ _ := fail .panic
+  script_entry _ _ := fail .panic
+  fragment _ _ := fail .panic
+  safe_thunks _ _ := fail .panic
+  mode_error _ _ _ := fail .panic
+  check _ _ := ok (.Ok (),())
+  check_words _ _ := ok (.Ok (),())
+  check_pages _ _ := ok (.Ok (),())
+  check_bundle _ _ := ok (.Ok (),())
+  check_inputs _ _ := ok (.Ok (),())
+  check_link _ _ := ok (.Ok (),())
+  style_error _ _ := fail .panic
+  incremental _ _ := ok (none,())
+  address _ _ := ok (false,())
+  replaces _ _ := ok (true,())
+  position _ _ := fail .panic
+  warnings _ _ _ v w m := ok (.Ok (),(),v,w,m)
+  definitions _ o _ := ok ((),o)
+  static_inputs _ v := ok (v,())
+  version_script _ _ _ := fail .panic
+  default_version _ _ _ _ := fail .panic
+  input_paths _ i _ _ _ := ok (i,())
+  outputs _ o _ _ _ _ := ok ((o,⟨none,none⟩),())
+  map_file _ m _ := ok (m,())
+  pe _ p _ _ _ _ := ok (.Ok (),(),p)
+  out_implib _ _ := ok (none,())
+
+/-- A step from the parser's first state, changed by `change`. -/
+def after {α : Type} (change : bald_args_state.ParseState (σ := Unit) → bald_args_state.ParseState (σ := Unit))
+    (run : bald_args_state.ParseState (σ := Unit) → Result α) : Option α :=
+  match (do run (change (← bald_args_state.ParseState.Insts.CoreDefaultDefault.default))).match with
+  | .ok p => some p
+  | _ => none
+
+def HeaderLost := (after (fun s => {s with elf_layout := {s.elf_layout with args := {s.elf_layout.args with eh_frame_hdr := true}}})
+  (bald_args_finish.frame_header quiet · ())).map fun p => p.1.elf_layout.args.eh_frame_hdr
+def ScriptAsked := (after id (bald_args_finish.define quiet · false ())).isSome
+def EntryKept := (after id (bald_args_finish.enter quiet · ⟨true,true,false⟩ ())).map fun p => p.1.elf_dynamic.args.undefined.val.length
 end CommandCases

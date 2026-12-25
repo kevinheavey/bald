@@ -1,0 +1,27 @@
+[package]
+name = "bald-args-finish"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-args-build-elf.workspace = true
+bald-args-build-id.workspace = true
+bald-args-common.workspace = true
+bald-args-elf.workspace = true
+bald-args-elf-formats.workspace = true
+bald-args-macho.workspace = true
+bald-args-pe.workspace = true
+bald-args-plain.workspace = true
+bald-args-state.workspace = true
+bald-input-script.workspace = true
+bald-script-sections.workspace = true
+bald-version-script.workspace = true
+
+[lints]
+workspace = true
