@@ -550,7 +550,7 @@ theorem object_run (layouts : Layouts σ) {par storage options} {nm : Str} {d : 
     (run : object_file (σ := σ) par storage nm d options = ok (.Ok (some a))) (ok : readInfoAs 8 1 (bytes d.val) = .ok f) :
     ∃ hs scan t, ObjectOf d hs scan t a ∧ RelocsOf par storage nm d scan t a ∧
       ∃ keys lookup o record ct, Metas keys t lookup options.prehashed_globals a.gsym_meta ∧
-        GroupsOf storage d scan t keys lookup a o record ct ∧ ∃ cache key, lookup_cache cache o.headers t key = .ok lookup := by
+        GroupsOf storage d scan t keys lookup a o record ct ∧ Asked options o.headers t lookup := by
   obtain ⟨head,chosen,inside⟩ := header_of ok
   have tables := LinkObjects.tables ok
   have start := head.start

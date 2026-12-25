@@ -488,7 +488,7 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   Bald keeps the groups that the reference reads, in their order, with their members, flag and signature hash, for a file under
   4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. If a relink cache or an archive scan supplies the rows, two things are assumed. `CacheHolds`: the cache returns
   what the parser would compute. It knows a file by its size and by hashes of its symbols and section names, so this cannot hold
-  for two files whose hashes agree by chance. `Scanned`: the rows that a member brings from
+  for two files whose hashes agree by chance. A link without a relink cache does not need this (`CacheHolds.keyless`). `Scanned`: the rows that a member brings from
   the scan of its archive come from a scan of the same symbols and names with the same keys, and only flags were changed afterwards. That such
   a scan gives each global [the length and hashes of its name](../verification/aeneas/ArchiveRows.lean) is proved, which gives `ScanHolds`. The code
   around the loop, `scan_native_symbols` in `bald-input-scan`, is not translated.
@@ -527,7 +527,7 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   parallel path, the table of new contents and the settings of the link. In the translation `with_context` keeps no message, so the code that
   writes messages is not covered. [ReturnsMembers](../verification/aeneas/ReturnsMembers.lean) proves it for the size
   estimate of section groups and the test for an object with a single function.
-  The last assumption is that a relink cache has a row for each global.
+  The last assumption is that a relink cache has a row for each global. A link without one does not need it (`keyless_rows`).
   [The list of reasons](../verification/LinkReferenceMalformed.lean) agrees with
   Bald on objects with one damaged field ([test](../verification/link_reference_malformed.py)). Only `huge` is untested, since it
   needs a file of 4 GiB. On 2026-12-23, 24,467 such files were also given to GNU ld and LLD. Both accept some that Bald refuses,
