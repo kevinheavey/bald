@@ -230,6 +230,7 @@ def Resolved.deserted (r : Resolved) (ignored : List String) : Option Global :=
 /-- What GNU ld refuses once files and sections are chosen. The loader only runs the .preinit_array of the program, and
 the libraries of a program have to find all names that they need. LLD allows both. -/
 def early (fate : Fate) (atoms : List Atom) : Result Unit := do
+  let _ ← ({options := fate.options, link := fate.link, atoms := atoms.toArray} : Plan).traces
   if fate.options.lazy && !fate.options.loose.getD (fate.options.kind == .shared) then
     if let some g := fate.link.source.deserted fate.options.ignored then throw s!"undefined reference to `{g.name}' in a library"
   if fate.options.kind != .shared && !fate.options.lazy then
