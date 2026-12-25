@@ -324,31 +324,14 @@ roots = ["crate::index_only::IndexOnly::request", "crate::index_only::IndexOnly:
 cases = "IndexListCases"
 modules = { IndexList = ["last_list_wins"] }
 
-[output-dyn-symbols]
-roots = ["crate::par_copy", "crate::fill_rows", "crate::write_symbol_payloads", "crate::validate_payload_range", "{impl crate::CopyTable for bald_par::Par}"]
-include = ["bald_layout_types::CopyAlias", "bald_layout_types::DynStringOffset", "bald_layout_types::CopyRelocationId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_elf_abi::_", "bald_elf_types::Arch", "bald_elf_types::_::is_32bit", "bald_elf_types::SHT_NOBITS", "bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_address_domains::_"]
-parallel = true
-arbitrary = true
-cases = "DynSymbolsCopyCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynSymbolsCopy = ["copied"], SymbolPlaces = ["placed"], DynamicPayload = ["slices", "parallel", "stored", "ranged"] }
-
-[output-dyn-symbols.models]
-"anyhow.Error" = "Unit"
-"anyhow.__private.format_err" = "fun _ => ok ()"
-"bald_error.implementation.integer_context" = "fun _ _ => ok ()"
-"bald_error.implementation.integer_context_message" = "fun _ _ => ok ()"
-"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
-"core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
-"U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 16 then .Ok (UScalar.ofNatCore x.val h) else .Err ())"
-
 [output-dyn-entry]
-roots = ["crate::alias_symbol", "crate::_::entry"]
+roots = ["crate::alias_symbol", "crate::_::entry", "crate::_::at"]
 include = ["bald_resolve_types::_", "bald_layout_types::_", "bald_elf_types::_", "bald_layout_placement::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::FragMap", "bald_layout_merge_types::_::index", "bald_input_types::_", "bald_got_key::_", "bald_iplt_table::IpltSlotId", "bald_iplt_table::_::index", "bald_elf_abi::_"]
 opaque = ["bald_resolve_types::_::aliased_layout_target", "bald_layout_ifunc_aliases::_::native_owner"]
 labels = true
 arbitrary = true
 cases = "DynamicRowsCases"
-modules = { Straight = [], PartialLoop = [], DynamicRows = ["imported", "placed", "defined"], CopiedRows = ["aliased", "copied", "undefined", "fixed", "common"], PlacedSection = ["section_at_in", "numbered"], LinkerRows = ["linked", "informed", "type_is", "binding_is", "kept"], IndirectRows = ["indirect", "resolver_at", "exports"], RowConditions = ["imported_asks", "undefined_asks", "copied_holds", "aliased_holds", "fixed_offers", "common_offers", "thread_common_offers", "defined_offers", "linker_offers", "indirect_offers"], ScriptResolvers = ["script_is", "resolvers_is"], DynamicRowsCases = [], RowsWitness = ["variable_row", "function_row", "import_row", "linker_row", "no_resolver"], RowConditionsWitness = ["variable_offered", "linker_offered", "import_asked"] }
+modules = { Straight = [], PartialLoop = [], DynamicRows = ["imported", "placed", "defined"], ListedSymbols = ["listed", "own_name"], CopiedRows = ["aliased", "copied", "undefined", "fixed", "common"], PlacedSection = ["section_at_in", "numbered"], LinkerRows = ["linked", "informed", "type_is", "binding_is", "kept"], IndirectRows = ["indirect", "resolver_at", "exports"], RowConditions = ["imported_asks", "undefined_asks", "copied_holds", "aliased_holds", "fixed_offers", "common_offers", "thread_common_offers", "defined_offers", "linker_offers", "indirect_offers"], ScriptResolvers = ["script_is", "resolvers_is"], DynamicRowsCases = [], RowsWitness = ["variable_row", "function_row", "import_row", "linker_row", "no_resolver"], RowConditionsWitness = ["variable_offered", "linker_offered", "import_asked"] }
 
 [output-dyn-entry.models]
 "anyhow.Error" = "Unit"
@@ -368,7 +351,7 @@ roots = ["crate::entries"]
 include = ["bald_layout_types::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_address_domains::_", "bald_input_types::_", "bald_elf_abi::_", "bald_elf_ppc32::_", "bald_elf_ppc64::_", "bald_aarch64_pauth::_", "bald_aarch64_encoding::_", "bald_android_relocs::_", "bald_tlsdesc_types::_", "bald_layout_placement::_", "bald_args_elf_formats::DT_AARCH64_MEMTAG"]
 labels = true
 cases = "DynamicTagsCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynamicTags = ["listed", "plain_bare", "known"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynamicTags = ["listed", "plain_bare", "known"], DirectoryBytes = ["directory_read"], ClaimedTags = ["tags_right", "strings_right"], ReadTags = ["once", "read_tags"], TagsWitness = ["told", "holds"] }
 
 [output-dyn-tags.models]
 "anyhow.Error" = "Unit"
@@ -385,7 +368,7 @@ include = ["bald_binary_read::_", "bald_elf_hash::_", "bald_layout_types::_", "b
 uses = ["elf-hash"]
 labels = true
 cases = "DynMetaCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], StubBytes = [], LeFields = [], GnuTable = ["filled"], RelrOctets = [], SectionStart = ["placed"], NameText = [], HashNames = ["named"], SysvTable = ["written"], SysvNames = ["asked"], VersionTables = ["symbols_written", "needs_sized", "needs_written", "definitions_sized", "definitions_written"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], StubBytes = [], LeFields = [], GnuTable = ["filled"], RelrOctets = [], SectionStart = ["placed"], NameText = [], HashNames = ["named"], SysvTable = ["written"], SysvNames = ["asked"], VersionTables = ["symbols_written", "needs_sized", "needs_written", "definitions_sized", "definitions_written"], ClaimedHashes = ["gnu_right", "sysv_right"] }
 
 [output-dyn-meta.models]
 "anyhow.Error" = "Unit"
@@ -810,7 +793,7 @@ opaque = ["crate::dynsym::insert_all"]
 labels = true
 arbitrary = true
 cases = "SymbolNamesCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], SymbolNames = ["added", "split", "symbols_named", "readable"], LookupNames = ["numbered", "joined", "inserted_names"], SymbolOrder = ["grouped", "sequence", "covered"], ParallelNames = ["run_filled", "cut", "places", "base", "many_named"], NamesWitness = ["two_named"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], SymbolNames = ["added", "split", "symbols_named", "readable"], LookupNames = ["numbered", "joined", "inserted_names"], SymbolOrder = ["grouped", "sequence", "covered"], ParallelNames = ["run_filled", "cut", "places", "base", "many_named"], SpelledNames = [], SpelledSymbols = ["few", "many"], NamesWitness = ["two_named"] }
 
 [layout-dyn-info.models]
 "alloc.rcs.arc.Arc" = "T"
@@ -848,7 +831,7 @@ uses = ["elf-hash"]
 arbitrary = true
 parallel = true
 cases = "LoaderNamesCases"
-modules = { Straight = [], LoopRounds = [], ParLaws = [], LoaderNames = ["grown_exact", "append_exact", "each_readable"], MapLooks = [], PartialLoop = [], VersionText = ["names_plain"], NumberedVersions = ["number"], OwnVersions = ["define", "nodes_numbered", "bound_right", "explicit_right", "node_right", "described"], LinkedVersions = ["aliases_numbered", "symbols_numbered"], GlibcFeatures = ["features_numbered", "features_right"], ListedNeeds = ["listed", "turned", "assigned"], NeedsWitness = ["numbered", "defined"], ProvidedVersions = ["offered", "version_right", "versions_right"], SymbolVersions = ["filtered", "required"], ParseRun = [], MapRun = [], DefinedVersions = ["nodes_described", "scripted", "missing", "undeclared_", "numbers_right", "definitions_right"], MarkedVersions = ["marked"], LoadedVersions = ["needs_loaded", "own_loaded", "explicit_tag", "node_tag"], WantedVersions = ["numbers_recorded", "needed_right", "defined_right", "read_right"], SymbolVersionsWitness = ["leads"], WantedVersionsWitness = ["holds"] }
+modules = { Straight = [], LoopRounds = [], ParLaws = [], LoaderNames = ["grown_exact", "append_exact", "each_readable"], MapLooks = [], PartialLoop = [], VersionText = ["names_plain"], NumberedVersions = ["number"], OwnVersions = ["define", "nodes_numbered", "bound_right", "explicit_right", "node_right", "described"], LinkedVersions = ["aliases_numbered", "symbols_numbered"], GlibcFeatures = ["features_numbered", "features_right"], ListedNeeds = ["listed", "turned", "assigned"], NeedsWitness = ["numbered", "defined"], ProvidedVersions = ["offered", "version_right", "versions_right"], SymbolVersions = ["filtered", "required"], ParseRun = [], MapRun = [], DefinedVersions = ["nodes_described", "scripted", "missing", "undeclared_", "numbers_right", "definitions_right"], MarkedVersions = ["marked"], LoaderText = [], LoadedVersions = ["needs_loaded", "own_loaded", "explicit_tag", "node_tag"], WantedVersions = ["numbers_recorded", "needed_right", "defined_right", "read_right"], SymbolNumbers = ["own_", "provided", "copied", "none_"], SymbolVersionsWitness = ["leads"], WantedVersionsWitness = ["holds"] }
 
 [layout-dyn-strings.models]
 "alloc.rcs.arc.Arc" = "T"
@@ -1077,7 +1060,7 @@ uses = ["elf-hash"]
 labels = true
 parallel = true
 cases = "ExportOrderCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], ExportOrder = ["slot_order", "slots_perm", "counts_exact", "prefixes_exact", "scatter_exact", "coarse_exact", "fine_exact", "stable"], SortedExports = ["sorted"], ExportRows = ["aliases_numbered", "permuted", "aliases_moved", "renumbered", "hashed", "bucketed"], ExportTable = ["ordered", "hash_of", "given_small"], MarkHot = [], MarkLow = [], MarkPeel = [], SharedSuffixes = ["named", "share_is"], CompactNames = ["compacted", "two_names"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], ExportOrder = ["slot_order", "slots_perm", "counts_exact", "prefixes_exact", "scatter_exact", "coarse_exact", "fine_exact", "stable"], SortedExports = ["sorted"], ExportRows = ["aliases_numbered", "permuted", "aliases_moved", "renumbered", "hashed", "bucketed"], ExportTable = ["ordered", "hash_of", "given_small"], SeatedSymbols = ["seated", "copy_seated", "all_from"], MarkHot = [], MarkLow = [], MarkPeel = [], SharedSuffixes = ["named", "share_is"], CompactNames = ["compacted", "two_names"] }
 
 [layout-dyn-gnu-order.models]
 "core.slice.Slice.copy_within" = """
@@ -1142,6 +1125,24 @@ where
       let dense ← Slice.update dense slot symbol
       go tail row (k + 1) entries dense"""
 
+
+[output-dyn-symbols]
+uses = ["layout-dyn-gnu-order", "output-dyn-entry"]
+roots = ["crate::par_copy", "crate::fill_rows", "crate::fill_runs", "crate::write_symbol_payloads", "crate::validate_payload_range", "{impl crate::CopyTable for bald_par::Par}"]
+include = ["bald_layout_types::CopyAlias", "bald_layout_types::DynStringOffset", "bald_layout_types::CopyRelocationId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_elf_abi::_", "bald_elf_types::Arch", "bald_elf_types::_::is_32bit", "bald_elf_types::SHT_NOBITS", "bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_address_domains::_"]
+parallel = true
+arbitrary = true
+cases = "DynSymbolsCopyCases"
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynSymbolsCopy = ["copied"], SymbolPlaces = ["placed"], SymbolTableRuns = ["table_filled"], WrittenSymbols = ["written"], WrittenWitness = ["ordered", "same", "reads", "sizes"], LoaderText = [], ClaimedSymbols = ["filed_stored", "name_read", "claimed"], ClaimedWitness = ["rowed", "claimed_holds"], SpelledNames = [], SeatedRows = ["names_read", "seat", "ordinary", "met"], DynamicPayload = ["slices", "parallel", "stored", "ranged"] }
+
+[output-dyn-symbols.models]
+"anyhow.Error" = "Unit"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+"bald_error.implementation.integer_context" = "fun _ _ => ok ()"
+"bald_error.implementation.integer_context_message" = "fun _ _ => ok ()"
+"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())"
+"U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 16 then .Ok (UScalar.ofNatCore x.val h) else .Err ())"
 
 [input-elf32]
 roots = ["crate::widened", "{impl core::convert::TryFrom for bald_elf_abi::Sym32}::try_from"]
