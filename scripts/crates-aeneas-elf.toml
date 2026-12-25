@@ -1298,10 +1298,12 @@ cases = "OrdinaryRouteCases"
 modules = { Straight = [], OrdinaryRoute = ["options_route", "addresses_route", "link_route"] }
 
 [layout-common-storage]
-roots = ["crate::pack_checked"]
-include = ["bald_arithmetic::_", "bald_input_types::GlobalId"]
+roots = ["crate::pack_checked", "crate::append_block"]
+include = ["bald_arithmetic::_", "bald_input_types::GlobalId", "bald_layout_merge_types::OutputSection", "bald_address_domains::_", "bald_output_section_bits::_"]
+types = ["bald_layout_merge_types.SectionOrigin"]
+models = { "anyhow.Error" = "Unit" }
 cases = "CommonPackCases"
-modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], CommonPack = ["pack_exact"] }
+modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], CommonPack = ["pack_exact"], CommonBlock = ["block_exact"] }
 
 [layout-bin-serial]
 seconds = 390

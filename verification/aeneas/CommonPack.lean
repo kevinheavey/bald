@@ -9,7 +9,7 @@ block that does not fit in 64 bits is refused. -/
 open Aeneas Aeneas.Std Result
 namespace CommonPack
 open bald_layout_common_storage
-open RunPacking (up Item pack Fits)
+open RunPacking (up Item Fits)
 open AlignUp
 -- Subtraction is checked or wraps, depending on the build.
 set_option linter.unusedSimpArgs false
@@ -40,7 +40,7 @@ private theorem aligned (a x : Std.U64) :
 structure Packed (start : Nat) (top : Std.U64) (xs : List Row) (r : Option (Std.U64 × Std.U64))
     (new : List (bald_input_types.GlobalId × Std.U64)) : Prop where
   fits : (∀ x ∈ xs, Power x.2.2) → Fits start (xs.map item) → ∃ stop max, r = some (stop,max) ∧
-    (new.map (·.2.val),stop.val) = pack start (xs.map item) ∧ new.map (·.1) = xs.map (·.1) ∧
+    (new.map (·.2.val),stop.val) = RunPacking.pack start (xs.map item) ∧ new.map (·.1) = xs.map (·.1) ∧
       max.val = (xs.map (·.2.2.val)).foldl Nat.max top.val
   fails : ¬((∀ x ∈ xs, Power x.2.2) ∧ Fits start (xs.map item)) → r = none
 
@@ -107,7 +107,7 @@ private theorem walk (s : Slice Row) : ∀ (xs : List Row) (i : Nat) (out : allo
             (by rw [zv]; exact f.2.2)
           refine ⟨last,max,rfl,?_,by simp [ids],?_⟩
           · rw [zv] at packed
-            simp only [List.map_cons,pack,item,← packed,ov]
+            simp only [List.map_cons,RunPacking.pack,item,← packed,ov]
           · rw [most]
             simp only [List.map_cons,List.foldl_cons]
             congr 1

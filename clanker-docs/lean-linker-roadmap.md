@@ -697,9 +697,11 @@ shows. It has a copy of the conditions, so change both together:
     pair the inputs themselves, and this is assumed.
   - 4,096 or more offsets of SHF_LINK_ORDER sections: the parallel loop with `rows[section.section().index()].offset = offset` in
     [lib.rs](../crates/bald-layout-bin-ordering/src/lib.rs) is assumed as a whole.
-- The COMMON symbols of a section are one block, and `s.commons` has the offsets that `pack_checked` gave them from the end of the
-  section on (`blocks`). [CommonRows](../verification/aeneas/CommonRows.lean) derives their places from it. The note for a build ID has
-  the place of its section.
+- The COMMON symbols of a section are one block, and `s.commons` has their offsets from the end of the section on (`blocks`).
+  [CommonBlock](../verification/aeneas/CommonBlock.lean) proves that `append_block` gives these offsets, ends the section behind the block and
+  raises its alignment (`block_exact`). Assumed: `allocate_block` only calls it in GNU mode, on the section that `common_output` returned.
+  Aeneas can't translate `allocate_block` because of its parameter `placements`. [CommonRows](../verification/aeneas/CommonRows.lean) derives
+  the places from the offsets. The note for a build ID has the place of its section.
 - The tables have rows for sections with contents and for COMMON symbols only (`Tidy`). `ArrangeClaims.numbered` derives from it that
   no two rows are about one section, which stage 85 needs (`Numbered`).
 - `Means`: the binners get the name, flags, type, size and alignment of each loaded section. `pack_section` does this in the parallel
