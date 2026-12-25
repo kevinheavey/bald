@@ -673,22 +673,19 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
                 let Some(index) = rel.symbol_index() else { continue };
                 let r = resolve(symbol_ref(oi, index));
                 let s = &objects[r.0].symbols[r.1];
-                // bald defines these functions itself, so like any local
-                // definition they need a GOT.func import only when a shared
-                // library exports them.
-                let synthetic = || {
-                    s.kind == 0
-                        && match s.name {
-                            "__wasm_call_ctors" => true,
-                            "__wasm_init_tls" => opts.multithreaded(),
-                            _ => false,
-                        }
-                };
+                // bald defines these functions itself. As in wasm-ld, the
+                // address of __wasm_init_tls is always the module's own:
+                // each thread runs every module's. __wasm_call_ctors is
+                // like any definition here, which a shared library exports
+                // and the loader may preempt.
+                let init_tls = s.kind == 0 && s.name == "__wasm_init_tls" && opts.multithreaded() && s.undefined();
+                let synthetic = init_tls || (s.kind == 0 && s.name == "__wasm_call_ctors");
                 let preempted = matches!(s.kind, 0 | 1)
                     && !s.absolute()
-                    && ((s.undefined() && !synthetic() && !hidden_undefined.contains(&r) && !hidden(s))
+                    && ((s.undefined() && !synthetic && !hidden_undefined.contains(&r) && !hidden(s))
                         || (opts.shared()
                             && !opts.symbolic
+                            && !init_tls
                             && !s.local()
                             && s.flags & 4 == 0
                             && !hidden(s)
