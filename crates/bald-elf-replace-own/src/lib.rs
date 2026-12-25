@@ -160,8 +160,10 @@ pub fn placeable(section: &Section, name: &[u8], unchanged: bool, told: bool) ->
 }
 
 /// The kinds of place a section may go to: a zero-filled one only to
-/// zero-filled places, and a `.bss` that has bytes to none.
-pub fn kinds(section: &Section, name: &[u8], zeroed: bool) -> &'static [usize] {
+/// zero-filled places, and a `.bss` that has bytes to none. What the loader
+/// protects once relocated goes among a patch's data, which stays writable,
+/// only if the image is not `guarded`: if it has no such room.
+pub fn kinds(section: &Section, name: &[u8], zeroed: bool, guarded: bool) -> &'static [usize] {
     if section.kind == SHT_NOBITS {
         if section.flags & (SHF_TLS | SHF_EXECINSTR) == 0 && section.flags & SHF_WRITE != 0 { &[ZEROED] } else { &[] }
     } else if zeroed {
@@ -171,7 +173,7 @@ pub fn kinds(section: &Section, name: &[u8], zeroed: bool) -> &'static [usize] {
     } else if section.flags & SHF_WRITE == 0 {
         &[CONSTANTS]
     } else if name.starts_with(b".data.rel.ro") {
-        &[RELOCATED, PATCHED]
+        if guarded { &[RELOCATED] } else { &[RELOCATED, PATCHED] }
     } else {
         &[DATA, PATCHED]
     }

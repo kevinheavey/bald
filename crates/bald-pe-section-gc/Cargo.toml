@@ -18,6 +18,7 @@ bald-pe-arm64ec-aliases.workspace = true
 bald-par.workspace = true
 bald-binary-read.workspace = true
 bald-pe-gnu-reach.workspace = true
+bald-script-claim.workspace = true
 bald-script-sections.workspace = true
 bstr.workspace = true
 bald-pe-auto-export.workspace = true

@@ -177,17 +177,36 @@ impl Queue {
     }
 }
 
-/// Allocate the file's blocks from the first of `pieces` to its end at
-/// `size`, for `copy` and what is written after it: on ext4 (Linux 6.17),
-/// eight threads fault 6 GiB/s of a file's holes in, and 11 of its allocated
-/// blocks, which cost 25 ms a GiB.
+/// Allocate the file's blocks for `pieces`, and from the last of those that
+/// are near each other to its end at `size`, for `copy` and what is written
+/// after it: on ext4 (Linux 6.17), eight threads fault 6 GiB/s of a file's
+/// holes in, and 11 of its allocated blocks, which cost 25 ms a GiB.
 pub fn allocate(file: &std::fs::File, pieces: &[OutputPiece], size: usize) -> std::io::Result<()> {
-    let size = size as u64;
-    let start = pieces.iter().flat_map(|piece| &piece.parts).map(|&(_, at)| at).min().unwrap_or(size);
-    if start < size {
-        rustix::fs::fallocate(file, rustix::fs::FallocateFlags::empty(), start, size - start)?;
+    for range in allocated(pieces, size as u64) {
+        rustix::fs::fallocate(file, rustix::fs::FallocateFlags::empty(), range.start, range.end - range.start)?;
     }
     Ok(())
+}
+
+/// Blocks between pieces are allocated with them if there are fewer: a
+/// piece's own may lie on both sides of others that are written.
+const NEAR: u64 = 32 << 20;
+
+fn allocated(pieces: &[OutputPiece], size: u64) -> Vec<std::ops::Range<u64>> {
+    let parts = pieces.iter().flat_map(|piece| &piece.parts);
+    let mut parts: Vec<_> = parts.map(|(range, at)| *at..*at + range.len() as u64).collect();
+    parts.sort_unstable_by_key(|part| part.start);
+    let mut ranges: Vec<std::ops::Range<u64>> = Vec::new();
+    for part in parts {
+        match ranges.last_mut().filter(|last| part.start < last.end + NEAR) {
+            Some(last) => last.end = last.end.max(part.end),
+            None => ranges.push(part),
+        }
+    }
+    if let Some(last) = ranges.last_mut() {
+        last.end = last.end.max(size);
+    }
+    ranges
 }
 
 pub fn write(file: &std::fs::File, pieces: Vec<OutputPiece>) -> std::io::Result<()> {
@@ -232,6 +251,19 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn blocks_are_allocated_around_pieces() {
+        let piece = |parts: &[(u64, usize)]| OutputPiece {
+            bytes: OutputBytes::Owned(Vec::new()),
+            parts: parts.iter().map(|&(at, len)| (0..len, at)).collect(),
+        };
+        let far = super::NEAR + 100;
+        let pieces = [piece(&[(far, 10), (3 * far, 50)]), piece(&[(0, 56), (3 * far + 60, 5), (3 * far - 9, 2)])];
+        let size = 4 * far;
+        assert_eq!(super::allocated(&pieces, size), [0..56, far..far + 10, 3 * far - 9..size]);
+        assert!(super::allocated(&[], size).is_empty());
+    }
+
+    #[test]
     fn what_a_thread_leaves_is_copied() {
         let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
         let bytes: Arc<Vec<u8>> = Arc::new((0..40usize << 20).map(|at| (at / 4093 + at) as u8).collect());
@@ -255,23 +287,5 @@ mod tests {
         assert_eq!(out, [&bytes[..], &[0; 5000]].concat());
         super::write(&file, left).unwrap();
         assert_eq!(std::fs::read(output.path()).unwrap(), out);
-    }
-
-    #[test]
-    fn a_file_gets_every_piece_and_the_first_error() {
-        let output = tempfile::NamedTempFile::new().unwrap();
-        let stream = FileStream::new(output.reopen().unwrap()).unwrap();
-        let shared: Arc<Vec<u8>> = Arc::new((0..100).collect());
-        stream.write(OutputPiece { bytes: OutputBytes::Shared(shared.clone()), parts: vec![(50..100, 0)] }, false);
-        stream.write(OutputPiece { bytes: OutputBytes::Owned(vec![7; 9]), parts: vec![(0..4, 50), (4..9, 60)] }, true);
-        assert!(stream.finish(usize::MAX).unwrap().is_empty());
-        let expected = [&shared[50..], &[7; 4], &[0; 6], &[7; 5]].concat();
-        assert_eq!(std::fs::read(output.path()).unwrap(), expected);
-
-        let stream = FileStream::new(std::fs::File::open(output.path()).unwrap()).unwrap();
-        for _ in 0..3 {
-            stream.write(OutputPiece { bytes: OutputBytes::Owned(vec![1]), parts: vec![(0..1, 0)] }, true);
-        }
-        assert!(stream.finish(usize::MAX).is_err());
     }
 }

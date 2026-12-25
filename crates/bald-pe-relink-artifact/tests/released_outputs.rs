@@ -50,6 +50,7 @@ fn request<'a>(
         defsym_aliases: &[],
         gnu_build_id: None,
         retain_symbols: None,
+        command_line: None,
         omagic: false,
     }
 }

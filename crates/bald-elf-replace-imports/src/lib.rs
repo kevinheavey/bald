@@ -134,7 +134,7 @@ pub fn owned(changed: &[Changed<'_>]) -> impl Fn(u64) -> bool {
 }
 
 /// Returns the imports a patch can take out
-/// (`bald_elf_replace_unbind::removable`, with those earlier patches `added`) that nothing refers to any more.
+/// (`bald_elf_replace_unbind::Removable`, with those earlier patches `added`) that nothing refers to any more.
 pub fn prove<'s>(
     par: &bald_par::Par,
     image: &Image<'_>,
@@ -162,6 +162,7 @@ pub fn prove<'s>(
     if imports.iter().any(|(name, import)| import.weak && strong_reference(&strong, name, spelled(name))) {
         return Err("an import gained a strong reference".into());
     }
+    let removable = bald_elf_replace_unbind::Removable::new(par, image, added);
     let mut weakened: Vec<Vec<u8>> = Vec::new();
     let candidates: FxHashSet<Vec<u8>> = imports
         .iter()
@@ -180,7 +181,7 @@ pub fn prove<'s>(
         // One a patch can take out goes if no reference is left at all,
         // which the next proof finds.
         weakened.extend(candidates.into_iter().filter(|name| !remains(name)));
-        if weakened.iter().any(|name| !bald_elf_replace_unbind::removable(par, image, added, name)) {
+        if weakened.iter().any(|name| !removable.has(name)) {
             return Err("an import lost its last strong reference".into());
         }
     }
@@ -240,15 +241,15 @@ pub fn prove<'s>(
             bald_elf_replace_drops::refers(par, shelf, &unchanged, name)
         };
         let lost = possibly_lost.into_iter().filter(|name| !uses(name) && !defined(name));
-        let (taken, kept): (Vec<_>, Vec<_>) =
-            lost.partition(|name| bald_elf_replace_unbind::removable(par, image, added, name));
+        let (taken, kept): (Vec<_>, Vec<_>) = lost.partition(|name| removable.has(name));
         if let Some(name) = kept.first() {
             return Err(format!("{} loses its last import reference", String::from_utf8_lossy(name)));
         }
         unimported = taken;
     }
     // A weak reference that remains would bind the import weakly.
-    if weakened.iter().any(|name| !unimported.contains(name)) {
+    let taken: FxHashSet<&Vec<u8>> = unimported.iter().collect();
+    if weakened.iter().any(|name| !taken.contains(name)) {
         return Err("an import lost its last strong reference".into());
     }
     Ok(unimported)

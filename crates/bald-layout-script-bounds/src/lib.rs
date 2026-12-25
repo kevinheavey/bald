@@ -451,9 +451,9 @@ pub fn for_script(
     }
     // Sections an INSERT puts behind `_edata`, or a positional script behind the default one.
     let behind = |output: &OutputSection| {
-        script.insert_groups().any(|(insert, range)| {
-            follows_edata(insert.anchor_bytes(), insert.after())
-                && output.script_index().is_some_and(|ci| range.contains(&ci))
+        output.script_index().is_some_and(|ci| {
+            bald_script_inserts::groups_at(script, ci)
+                .any(|(_, insert, _)| follows_edata(insert.anchor_bytes(), insert.after()))
         })
     };
     if original != Bound::FileBackedEnd || !allocated(outputs).any(|(_, output)| behind(output)) {

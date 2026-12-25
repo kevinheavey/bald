@@ -22,7 +22,7 @@ pub fn note_spare_name(spare: &Path, before: &OutputStat, after: &OutputStat) {
         return;
     }
     let fields = [was.inode, was.device, was.size, was.mtime_ns, before.change_ns, after.change_ns];
-    let _ = std::fs::write(spare_note(spare), fields.map(u64::to_le_bytes).concat());
+    let _ = crate::write_regular(&spare_note(spare), &fields.map(u64::to_le_bytes).concat());
 }
 
 /// Run `copy`, which remakes `kept`, the copy of `output` beside a relink

@@ -54,7 +54,7 @@ impl Program<'_> {
             .collect()
     }
 
-    /// What `image` says of its named units: their entries' attributes, lines and frames,
+    /// What `image` says of the units that compilers made: their entries' attributes, lines and frames,
     /// with addresses as distances from their function or variable.
     fn described(&self, image: &str) -> Vec<String> {
         let symbols = self.symbols(image);
@@ -67,8 +67,10 @@ impl Program<'_> {
             near.unwrap_or_else(|| text.to_owned())
         };
         let dump = |option: &str| run(Command::new("llvm-dwarfdump").arg(option).arg(self.t.path(image)));
+        // A patch names the units it empties `<gone>`, and a jump's `<jump>`.
+        let compiled = |unit: &str| unit.contains("DW_AT_name") && !unit.contains("DW_AT_name\t(\"<");
         let mut found = Vec::new();
-        for unit in dump("--debug-info").split("Compile Unit: ").filter(|unit| unit.contains("DW_AT_name")) {
+        for unit in dump("--debug-info").split("Compile Unit: ").filter(|unit| compiled(unit)) {
             for line in unit.lines().map(str::trim) {
                 if line.starts_with("DW_AT_name") {
                     found.push(line.to_owned());
@@ -85,7 +87,7 @@ impl Program<'_> {
         // An edit leaves its object's old table, which no unit names any more.
         let used: Vec<u64> = dump("--debug-info")
             .split("Compile Unit: ")
-            .filter(|unit| unit.contains("DW_AT_name"))
+            .filter(|unit| compiled(unit))
             .filter_map(|unit| Some(hex(unit.split_once("DW_AT_stmt_list\t(")?.1.split_once(')')?.0)))
             .collect();
         for table in dump("--debug-line").split("debug_line[").skip(1) {

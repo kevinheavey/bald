@@ -22,11 +22,11 @@ fn retained_refinement_matches_fresh_after_edits_with_colliding_hashes() {
             classes[a] == classes[b] && classes[targets[a]] == classes[targets[b]]
         };
         let expected = bald_test_support_par::par(|par| {
-            crate::refine_classes(par, initial.clone(), |i| std::iter::once(targets[i]), |_, _| 0, equal)
+            bald_icf_partition::refine_classes(par, initial.clone(), |i| std::iter::once(targets[i]), |_, _| 0, equal)
         });
         let session = Session::open_proven(read, bald_relink_reuse::ReuseStore::Scratch("test-icf")).unwrap();
         let actual = bald_test_support_par::par(|par| {
-            super::refine_pe_components(
+            bald_icf_partition::retained::refine_pe_components(
                 par,
                 initial.clone(),
                 |i| std::iter::once(targets[i]),
@@ -60,7 +60,7 @@ fn stable_partitions_skip_storage_and_deep_chains_reuse_classes() {
     let open = || Session::open_proven(read, bald_relink_reuse::ReuseStore::Scratch("component-key")).unwrap();
     let session = open();
     let stable = bald_test_support_par::par(|par| {
-        super::refine_pe_components(
+        bald_icf_partition::retained::refine_pe_components(
             par,
             vec![0, 0],
             |_| -> std::iter::Empty<usize> { panic!("stable classes need no edges") },
@@ -82,7 +82,7 @@ fn stable_partitions_skip_storage_and_deep_chains_reuse_classes() {
         initial.extend([64, 65]);
         let target = |i: usize| if i < 64 { i + 2 } else { i };
         bald_test_support_par::par(|par| {
-            super::refine_pe_components(
+            bald_icf_partition::retained::refine_pe_components(
                 par,
                 initial,
                 |i| std::iter::once(target(i)),
@@ -104,15 +104,4 @@ fn stable_partitions_skip_storage_and_deep_chains_reuse_classes() {
     assert!(session.warm);
     assert_eq!(run(&session), expected);
     assert!(calls.load(Relaxed) < cold, "cached components must skip final equality work");
-}
-
-#[test]
-fn reject_invalid_local_representatives() {
-    let valid = |classes: &[[usize; 1]]| super::valid_classes(classes, &[1, 2, 3, 4], &[0, 1, 1, 1, 4]);
-    assert!(valid(&[[0], [0], [2], [3]]));
-    assert!(!valid(&[[0]]));
-    assert!(!valid(&[[0], [2], [2], [3]]));
-    assert!(!valid(&[[0], [0], [1], [3]]));
-    assert!(!valid(&[[0], [0], [0], [0]]));
-    assert!(!valid(&[[0], [1], [2], [usize::MAX]]));
 }

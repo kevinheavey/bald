@@ -256,6 +256,8 @@ pub fn order(
             if group.patterns.is_some()
                 || matches!(group.kind, SortKind::ByInitPriority | SortKind::ByInitPriorityReverse)
             {
+                let active_names =
+                    || descriptors.iter().filter(|descriptor| descriptor.2).map(|descriptor| descriptor.0);
                 if !group.pattern_order
                     && let Some(spec) = &group.patterns
                 {
@@ -282,9 +284,11 @@ pub fn order(
                             .then_with(|| compare_sections(kind, (an, aa), (bn, ba)))
                             .then_with(|| alignment_tie(kind, source_a, source_b))
                         },
+                        |kind| is_total(kind, active_names()),
+                        |index| !descriptors[indices[index]].2,
                     );
                     indices = ordered.into_iter().map(|index| indices[index]).collect();
-                } else if group.pattern_order {
+                } else if group.pattern_order || is_total(group.kind, active_names()) {
                     indices.sort_by(compare);
                 } else {
                     tree_order(&mut indices, compare);
@@ -487,6 +491,23 @@ fn decimal(digits: &[u8]) -> Option<u64> {
 fn priority(value: u64, legacy: bool) -> Option<u32> {
     let value = if legacy { 65535u64.wrapping_sub(value) } else { value };
     if value <= i32::MAX as u64 { Some(value as u32) } else { None }
+}
+
+/// Whether [`compare_sections`] with this kind is a total order of these
+/// names. A name without a number compares by name with all others, so the
+/// numbers of the others have to rise with their names.
+pub fn is_total<'a>(kind: SortKind, names: impl Iterator<Item = &'a [u8]>) -> bool {
+    if !matches!(kind, SortKind::ByInitPriority | SortKind::ByInitPriorityReverse) {
+        return true;
+    }
+    let mut all = 0;
+    let mut numbered: Vec<_> =
+        names.inspect(|_| all += 1).filter_map(|name| Some((name, init_priority_of(name)?))).collect();
+    if numbered.len() == all {
+        return true;
+    }
+    numbered.sort_unstable();
+    numbered.is_sorted_by_key(|&(_, priority)| priority)
 }
 
 fn lld_priority(name: &[u8]) -> i64 {
@@ -779,6 +800,8 @@ pub fn sort_gnu_contributions<'link, T: Copy>(
                 .then_with(|| compare_sections(kind, (an, aa), (bn, ba)))
                 .then_with(|| alignment_tie(kind, source_a, source_b))
         },
+        |kind| is_total(kind, items.iter().map(|item| descriptor(item).1)),
+        |_| false,
     );
     let old = items.to_vec();
     for (to, from) in order.into_iter().enumerate() {

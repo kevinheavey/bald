@@ -116,6 +116,14 @@ pub fn others_busy() -> bool {
     sleep::others_busy_now()
 }
 
+/// Let idle workers of every pool in this process search for work as long as
+/// those of pools over 32 workers do before they sleep. For a process whose
+/// many short parallel phases follow each other closely, on a machine with
+/// idle CPUs: beside other work the searches take CPU time from it.
+pub fn set_patient_idle_search(patient: bool) {
+    sleep::set_patient_idle_search(patient);
+}
+
 /// Returns the maximum number of threads that Rayon supports in a single thread pool.
 ///
 /// If a higher thread count is requested by calling `ThreadPoolBuilder::num_threads` or by setting

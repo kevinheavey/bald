@@ -23,7 +23,9 @@ options = ["WITH_TESTS=ON"]
 options = ["tiff-tests=ON"]
 [openjpeg]
 options = ["BUILD_TESTING=ON"]
+# With DLLs almost every test waits forever, with link.exe too.
 [openexr]
+static = true
 options = ["BUILD_TESTING=ON"]
 skip = "oss_fuzz"
 [c-ares]

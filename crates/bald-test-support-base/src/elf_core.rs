@@ -1,19 +1,23 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// Run `command`, panicking with its stdout and stderr unless it succeeds. A spawn meeting ETXTBSY is
-/// retried: a program this process just wrote stays open in children other test threads forked.
-#[track_caller]
-pub fn output_ok(command: &mut Command, what: &str) -> Output {
-    let mut output = command.output();
+/// Run `command`. A spawn meeting ETXTBSY is retried: a program this process just wrote stays open in
+/// children other test threads forked.
+pub fn output_of(command: &mut Command) -> std::io::Result<Output> {
     for _ in 0..100 {
+        let output = command.output();
         if !output.as_ref().is_err_and(|e| e.kind() == std::io::ErrorKind::ExecutableFileBusy) {
-            break;
+            return output;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
-        output = command.output();
     }
-    let output = output.unwrap_or_else(|error| panic!("cannot run {what} ({command:?}): {error}"));
+    command.output()
+}
+
+/// Run `command` with [`output_of`], panicking with its stdout and stderr unless it succeeds.
+#[track_caller]
+pub fn output_ok(command: &mut Command, what: &str) -> Output {
+    let output = output_of(command).unwrap_or_else(|error| panic!("cannot run {what} ({command:?}): {error}"));
     assert!(
         output.status.success(),
         "{what} failed ({command:?}, {}):\n{}{}",

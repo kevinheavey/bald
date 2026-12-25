@@ -15,22 +15,24 @@ def Kind.index : Kind → Nat
 /-- `.data.rel.ro` -/
 def relro : List Std.U8 := [46#u8,100#u8,97#u8,116#u8,97#u8,46#u8,114#u8,101#u8,108#u8,46#u8,114#u8,111#u8]
 
-/-- `bits` are the section's flags: 1 to write it, 4 to run it, 1024 for one copy in each thread. -/
-def kinds (nobits zeroed : Bool) (bits : Std.U64) (called : List Std.U8) : List Kind :=
+/-- `bits` are the section's flags: 1 to write it, 4 to run it, 1024 for one copy in each thread. An image that
+is `guarded` has room for new data that the loader protects. -/
+def kinds (nobits zeroed guarded : Bool) (bits : Std.U64) (called : List Std.U8) : List Kind :=
   if nobits then (if bits &&& 1028#u64 = 0#u64 ∧ bits &&& 1#u64 ≠ 0#u64 then [.zeroed] else [])
   else if zeroed then []
   else if bits &&& 4#u64 ≠ 0#u64 then [.code]
   else if bits &&& 1#u64 = 0#u64 then [.constants]
-  else if relro.isPrefixOf called then [.relocated,.patched]
+  else if relro.isPrefixOf called then (if guarded then [.relocated] else [.relocated,.patched])
   else [.data,.patched]
 
 local macro "same% " : term => `(by simp [CODE,CONSTANTS,RELOCATED,DATA,PATCHED,ZEROED,Kind.index,Array.make,Std.Array.empty])
 
 /-- **The kinds of place for a section.** What has no bytes in the file goes only where the loader writes zeros. A `.bss` with
-bytes has no old place. -/
-theorem kinds_exact (c : bald_elf_replace_elf.Section) (called : Slice Std.U8) (zeroed : Bool) :
-    ∃ r, bald_elf_replace_own.kinds c called zeroed = ok r ∧
-      r.val.map (·.val) = (kinds (c.kind = 8#u32) zeroed c.flags called.val).map Kind.index := by
+bytes has no old place. What the loader protects once relocated takes a place among a patch's data, which stays writable, only if the
+image has no protected room for it. -/
+theorem kinds_exact (c : bald_elf_replace_elf.Section) (called : Slice Std.U8) (zeroed guarded : Bool) :
+    ∃ r, bald_elf_replace_own.kinds c called zeroed guarded = ok r ∧
+      r.val.map (·.val) = (kinds (c.kind = 8#u32) zeroed guarded c.flags called.val).map Kind.index := by
   have nobits : bald_elf_types.SHT_NOBITS = 8#u32 := by unfold bald_elf_types.SHT_NOBITS; rfl
   have tls : bald_elf_types.SHF_TLS = ok 1024#u64 := by unfold bald_elf_types.SHF_TLS; rfl
   have both : (1024#u64 ||| 4#u64 : Std.U64) = 1028#u64 := by decide
@@ -50,7 +52,7 @@ theorem kinds_exact (c : bald_elf_replace_elf.Section) (called : Slice Std.U8) (
       simp only [a,b,d,kinds,ite_true,ite_false,ne_eq,not_true_eq_false,not_false_eq_true,and_true,and_false,decide_true] <;>
       exact ⟨_,rfl,same%⟩
   · cases zeroed
-    · by_cases b : c.flags &&& 4#u64 = 0#u64 <;> by_cases d : c.flags &&& 1#u64 = 0#u64 <;> cases e : relro.isPrefixOf called.val <;>
+    · by_cases b : c.flags &&& 4#u64 = 0#u64 <;> by_cases d : c.flags &&& 1#u64 = 0#u64 <;> cases e : relro.isPrefixOf called.val <;> cases guarded <;>
         simp only [a,b,d,e,kinds,ite_true,ite_false,ne_eq,not_true_eq_false,not_false_eq_true,decide_false,Bool.false_eq_true] <;>
         first
         | exact ⟨_,rfl,same%⟩

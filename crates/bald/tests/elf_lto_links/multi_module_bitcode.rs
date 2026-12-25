@@ -402,6 +402,12 @@ fn metadata_only_requests_obey_eager_lazy_and_whole_archive_scope() {
     m.tool("as", &["native.s", "-o", "native.o"]);
     for linker in m.linkers() {
         for inputs in [&["meta.bc"][..], &["opaque-meta.bc"], &["--whole-archive", "meta.a"]] {
+            // GNU ld ignores such requests, so only the ld.lld links fail.
+            if linker == m.t.bald("ld.bfd") {
+                m.link(&linker, &[&["start.o", "native.o"], inputs].concat(), &["-static"], "ignored");
+                m.exits_42("ignored", &format!("{inputs:?}"));
+                continue;
+            }
             let args = [&["-static", "start.o", "native.o"], inputs, &["-o", "bad"]].concat();
             let stderr = m.fails(&linker, &args);
             assert!(stderr.contains("required_missing_dependency"), "{} {inputs:?}: {stderr}", linker.display());

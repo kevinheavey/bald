@@ -79,7 +79,7 @@ pub fn note(
     }
     if !noted {
         linked?;
-        std::fs::write(&note, []).ok()?;
+        bald_input_cache_io::write_regular(&note, &[]).ok()?;
     }
     if apart { begin(cache, note, path) } else { None }
 }

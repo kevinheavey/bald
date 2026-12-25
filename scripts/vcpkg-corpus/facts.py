@@ -275,7 +275,7 @@ def debugger(path, pdb):
         def one(symbol, _size, _context):
             s = symbol.contents
             name = ctypes.string_at(ctypes.addressof(s)+_Symbol.Name.offset).decode("latin-1")
-            if s.Tag == 5:
+            if s.Tag == 5 and s.Address > base:  # Else its code was discarded, which link.exe and LLD list at 0000:0000.
                 functions.add(f"{name} {s.Size} {line(s.Address)}")
             elif s.Tag == 10:
                 publics.add(name)
@@ -295,6 +295,13 @@ def debugger(path, pdb):
 # Differences that are choices, not promises: section names and the size of the
 # load configuration follow each linker's layout, the debug entries its build id.
 LAYOUT = {"bytes", "sections", "debug", "unwind rows", "checksum"}
+
+
+def without_own_names(seen):
+    """The facts without the names that each linker gives its own code and tables, such as __imp_load_f and __imp___load_f."""
+    own = re.compile("IMPORT_DESCRIPTOR|NULL_THUNK_DATA|^__volatile_metadata$|^__(hmod__|imp_load_|imp___load_|sz_|tailMerge_)").search
+    key = "debugger's publics"
+    return {**seen, key: [name for name in seen[key] if not own(name)]} if seen.get(key) else seen
 
 
 def settle(reference, other):
@@ -344,9 +351,6 @@ def settle(reference, other):
         # The others fold more equal handlers of x86's C++ exceptions. Too few would be a fault.
         reference["load configuration"] = {**ours, "safe handlers": theirs["safe handlers"]}
     if "debugger's publics" in reference:
-        reference["debugger's publics"] = [n for n in reference["debugger's publics"]
-                                           if not re.search("IMPORT_DESCRIPTOR|NULL_THUNK_DATA|^__volatile_metadata$"
-                                                            "|^__(hmod__|imp_load_|sz_|tailMerge_)", n)]
         # link.exe leaves out the C runtime's second names of a place: memcpy_$fo$, memcpy_avx_ermsb_Intel.
         have = set(reference["debugger's publics"])
         second = [n for n in other.get("debugger's publics") or [] if n not in have and re.search(r"_\$fo(_default)?\$$|^mem\w+_(Intel|amd)$", n)]
@@ -389,6 +393,12 @@ def rebuilt(seen):
     for what in ("imports", "delayed imports", "import library"):
         if seen.get(what):
             seen[what] = sorted(map(plain, seen[what]))
+    # Here LLD gives no third opinion, as it does on each link, so only whether there is a table counts.
+    if load := seen.get("load configuration"):
+        seen["load configuration"] = {k: bool(v) if k.startswith("guard ") else v for k, v in load.items()}
+    if seen.get("resources"):
+        # D-Bus writes the time of the build into its version resource, whose type is 16.
+        seen["resources"] = {k: v.split()[0] if k.startswith("16/") else v for k, v in seen["resources"].items()}
     if any(plain(name) != name for name in seen.get("exports", {})):
         seen["exports"] = sorted(f"{plain(name)} {where.split(' ', 1)[-1]}" for name, where in seen["exports"].items())
     return seen
@@ -396,6 +406,7 @@ def rebuilt(seen):
 
 def difference(reference, other, limit=8):
     """Each fact that differs, as `name: ...` lines."""
+    reference, other = without_own_names(reference), without_own_names(other)
     found, reference = [], settle(reference, other)
     for name in reference:
         a, b = reference[name], other.get(name)
@@ -409,5 +420,5 @@ def difference(reference, other, limit=8):
                 rows = [f"{len(a)} -> {len(b)} rows, of the same names"]
         else:
             rows = [f"{a!r} -> {b!r}"]
-        found.append({"what": name, "count": len(rows), "rows": [r[:300] for r in rows[:limit]]})
+        found.append({"what": name, "count": len(rows), "rows": [r[:300] for r in (rows if limit > len(rows) else rows[:limit])]})
     return found

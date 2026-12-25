@@ -659,6 +659,83 @@ fn a_function_that_moves_into_an_excluded_archive_is_exported_no_more() {
     }
 }
 
+/// Of a name that an object and a member of an excluded archive both define, GNU ld hides it unless it drops the member's
+/// definition with its COMDAT group, and LLD if it takes the member's. The definition that the image has can be the same
+/// after an edit that decides that.
+#[test]
+fn a_function_that_an_excluded_member_also_defines_is_exported_as_in_a_full_link() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.bfd");
+    bald_as(dir, "ld.lld");
+    compile(
+        dir,
+        "main.c",
+        "#define _GNU_SOURCE\n#include <dlfcn.h>\n#include <stdio.h>\nint own(void), kept(void);\n\
+         int main(void) { printf(\"%d %d\\n\", own() + kept(), dlsym(RTLD_DEFAULT, \"both\") != 0); }\n",
+    );
+    let both = |kind: &str| match kind {
+        "none" => String::new(),
+        "strong" => "__attribute__((section(\".text.both\"))) int both(int a) { return a; }\n".to_owned(),
+        "weak" => "__attribute__((weak, section(\".text.both\"))) int both(int a) { return a; }\n".to_owned(),
+        // An inline function of C++.
+        _ => "__asm__(\".section .text.both,\\\"axG\\\",%progbits,both,comdat; .weak both; .type both,%function; \
+              both: .long 0; .size both,.-both; .text\");\n"
+            .to_owned(),
+    };
+    let bin = format!("-B{}", dir.display());
+    let link = |(linker, collects): (&str, &str), out: &str, value: usize, more: &[&str]| {
+        let objects = ["main.o", "own.o", "libreg.a", "-ldl"];
+        let options = ["-pie", "-rdynamic", "-Wl,--exclude-libs=ALL", &bin, linker, collects];
+        let output = gcc(dir, &[&options[..], &objects, more, &["-o", out]].concat());
+        let stats = String::from_utf8_lossy(&output.stderr).into_owned();
+        assert!(output.status.success(), "{stats}");
+        let output = Command::new(dir.join(out)).output().unwrap();
+        let output = String::from_utf8(output.stdout).unwrap();
+        (output.strip_prefix(&format!("{value} ")).expect("the program's sum").trim() == "1", stats)
+    };
+    let place = |value: usize, (own, member): (&str, &str)| {
+        // (The size of the code changes as well.)
+        let sum = vec!["one"; value].join(" + ");
+        compile(dir, "own.c", &format!("int own(void) {{ volatile int one = 1; return {sum}; }}\n{}", both(own)));
+        compile(dir, "member.c", &format!("int kept(void) {{ return 0; }}\n{}", both(member)));
+        let _ = std::fs::remove_file(dir.join("libreg.a"));
+        let output = Command::new("ar").current_dir(dir).args(["rcs", "libreg.a", "member.o"]).status().unwrap();
+        assert!(output.success());
+    };
+    // Whether GNU ld and LLD export the function, before and after.
+    for (before, after, gnu, lld) in [
+        (("inline", "inline"), ("weak", "inline"), (true, false), (true, true)),
+        (("weak", "inline"), ("inline", "inline"), (false, true), (true, true)),
+        (("inline", "weak"), ("inline", "inline"), (false, true), (true, true)),
+        (("weak", "none"), ("weak", "weak"), (true, false), (true, true)),
+        (("weak", "weak"), ("weak", "none"), (false, true), (true, true)),
+        (("strong", "none"), ("strong", "weak"), (true, false), (true, true)),
+        (("strong", "weak"), ("strong", "none"), (false, true), (true, true)),
+        (("none", "inline"), ("inline", "inline"), (false, true), (false, true)),
+        (("none", "weak"), ("weak", "weak"), (false, false), (false, true)),
+        // The usual case: an inline function in both, and an edit of something else.
+        (("inline", "inline"), ("inline", "inline"), (true, true), (true, true)),
+    ] {
+        for (linker, exported) in [("-fuse-ld=bfd", gnu), ("-fuse-ld=lld", lld)] {
+            for collects in ["-Wl,--no-gc-sections", "-Wl,--gc-sections"] {
+                let edit = format!("{linker} {collects}: {before:?} to {after:?}");
+                let (with, out) = ((linker, collects), &linker[1..]);
+                place(1, before);
+                // (From a full link, whatever the edits before left.)
+                let _ = std::fs::remove_file(dir.join(out));
+                assert_eq!(link(with, out, 1, &["-Wl,--incremental"]).0, exported.0, "{edit}");
+                place(2, after);
+                assert_eq!(link(with, "fresh", 2, &[]).0, exported.1, "{edit}");
+                let (patched, stats) = link(with, out, 2, &["-Wl,--incremental,--stats"]);
+                assert_eq!(patched, exported.1, "{edit}\n{stats}");
+                assert!(before != after || stats.contains("replace-link"), "{edit}\n{stats}");
+            }
+        }
+    }
+}
+
 /// GNU ld refuses a hidden definition that a library asks for, unless it collects it. An edit that uses it first is
 /// refused as well.
 #[test]

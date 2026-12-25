@@ -65,26 +65,57 @@ pub fn empty(section: &[u8], bytes: &mut [u8], abbreviations: u32, width: Width)
     }
 }
 
-/// The abbreviation table an emptied unit uses. Both entries are a compile
-/// unit with no children: code 1 has one attribute (`DW_AT_lo_user`) whose
-/// block is the rest of the unit, and code 2 none, for a unit with no byte
-/// to spare. Zeros after the entry would be null entries that end no list
+/// The abbreviation table an emptied unit uses. Codes 1, 2 and 4 are a
+/// compile unit with no children. Code 1 has a name (`GONE`), as `abidw`
+/// aborts at a second unit without one, and then an attribute
+/// (`DW_AT_lo_user`) whose block is the rest of the unit. A unit too short
+/// for the name has code 4, with the block only, and one with no byte to
+/// spare code 2. Zeros after the entry would be null entries that end no list
 /// of children, which readelf warns of. Code 3 is a jump's unit (`jumps`):
-/// `DW_AT_stmt_list`, `DW_AT_low_pc` and, as a size, `DW_AT_high_pc`.
-pub const EMPTY_ABBREVIATIONS: [u8; 25] =
-    [1, 0x11, 0, 0x80, 0x40, 0x09, 0, 0, 2, 0x11, 0, 0, 0, 3, 0x11, 0, 0x10, 0x17, 0x11, 0x01, 0x12, 0x06, 0, 0, 0];
+/// `DW_AT_name`, `DW_AT_stmt_list`, `DW_AT_low_pc` and, as a size,
+/// `DW_AT_high_pc`.
+#[rustfmt::skip]
+pub const EMPTY_ABBREVIATIONS: [u8; 37] = [
+    1, 0x11, 0, 0x03, 0x08, 0x80, 0x40, 0x09, 0, 0,
+    2, 0x11, 0, 0, 0,
+    3, 0x11, 0, 0x03, 0x08, 0x10, 0x17, 0x11, 0x01, 0x12, 0x06, 0, 0,
+    4, 0x11, 0, 0x80, 0x40, 0x09, 0, 0,
+    0,
+];
+const GONE: &[u8] = b"<gone>\0";
 
-/// Fill `rest`, all of a unit past its entry's code, as one block: its
-/// length in LEB128, padded to five bytes where it takes more than one.
-fn empty_block(rest: &mut [u8]) {
-    rest.fill(0);
-    let short = rest.len() <= 0x80;
-    let digits = if short { 1 } else { 5 };
+/// Fill `entry`, all of a unit past its header, with one entry.
+fn empty_entry(entry: &mut [u8]) -> Result<(), String> {
+    let (code, rest) = entry.split_first_mut().ok_or("a unit is truncated")?;
+    if rest.is_empty() {
+        *code = 2;
+        return Ok(());
+    }
+    if rest.len() <= GONE.len() {
+        *code = 4;
+        return empty_block(rest);
+    }
+    *code = 1;
+    let (name, rest) = rest.split_at_mut(GONE.len());
+    name.copy_from_slice(GONE);
+    empty_block(rest)
+}
+
+/// Fill `rest` as one block: its length in LEB128, padded to four bytes
+/// where it takes more than one. `debugedit` takes any number of five for
+/// too large.
+fn empty_block(rest: &mut [u8]) -> Result<(), String> {
+    let digits = if rest.len() <= 0x80 { 1 } else { 4 };
     let mut length = rest.len() - digits;
+    if length >> (7 * digits) != 0 {
+        return Err("a debug information unit is too long to empty".into());
+    }
+    rest.fill(0);
     for (i, digit) in rest[..digits].iter_mut().enumerate() {
         *digit = (length & 0x7f) as u8 | if i + 1 < digits { 0x80 } else { 0 };
         length >>= 7;
     }
+    Ok(())
 }
 
 const DW_UT_COMPILE: u8 = 1;
@@ -152,12 +183,7 @@ pub fn empty_units(info: &mut [u8], abbreviations: u32) -> Result<(), String> {
             return Err("a unit is truncated".into());
         }
         Le::put_at::<u32>(unit, abbrev_at, abbreviations);
-        let (code, rest) = unit[entries..].split_first_mut().ok_or("a unit is truncated")?;
-        *code = if rest.is_empty() { 2 } else { 1 };
-        if !rest.is_empty() {
-            empty_block(rest);
-        }
-        Ok(())
+        empty_entry(&mut unit[entries..])
     })
 }
 
@@ -251,7 +277,7 @@ mod tests {
         // then entries.
         let mut info = vec![12, 0, 0, 0, 4, 0, 0, 0, 0, 0, 8, 5, 6, 7, 8, 9];
         empty_units(&mut info, 0x40).unwrap();
-        assert_eq!(info, [12, 0, 0, 0, 4, 0, 0x40, 0, 0, 0, 8, 1, 3, 0, 0, 0]);
+        assert_eq!(info, [12, 0, 0, 0, 4, 0, 0x40, 0, 0, 0, 8, 4, 3, 0, 0, 0]);
         // One with room for an entry's code only.
         let mut info = vec![8, 0, 0, 0, 4, 0, 0, 0, 0, 0, 8, 5];
         empty_units(&mut info, 0x40).unwrap();
@@ -264,8 +290,8 @@ mod tests {
         let mut info = vec![20, 0, 0, 0, 5, 0, 4, 8, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 9, 9, 9];
         let split_type = [&info[..6], &[6], &info[7..]].concat();
         empty_units(&mut info, 0x40).unwrap();
-        assert_eq!(info[..14], [20, 0, 0, 0, 5, 0, 1, 8, 0x40, 0, 0, 0, 1, 10]);
-        assert_eq!(info[14..], [0; 10]);
+        assert_eq!(info[..13], [20, 0, 0, 0, 5, 0, 1, 8, 0x40, 0, 0, 0, 1]);
+        assert_eq!(info[13..], *b"<gone>\0\x03\0\0\0");
         assert!(empty_units(&mut split_type.clone(), 0x40).is_err());
     }
 
@@ -273,10 +299,11 @@ mod tests {
     fn an_emptied_unit_is_one_block_to_its_end() {
         for size in [1usize, 2, 0x7f, 0x80, 0x81, 0x84, 0x85, 0x4000, 0x20_0000] {
             let mut rest = vec![0xff; size];
-            empty_block(&mut rest);
+            empty_block(&mut rest).unwrap();
             let digits = 1 + rest.iter().position(|byte| byte & 0x80 == 0).unwrap();
             let length = rest[..digits].iter().rev().fold(0, |n, &byte| n << 7 | usize::from(byte & 0x7f));
             assert_eq!(digits + length, size);
+            assert!(digits <= 4);
             assert!(rest[digits..].iter().all(|&byte| byte == 0));
         }
     }

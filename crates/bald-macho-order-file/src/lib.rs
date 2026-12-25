@@ -45,12 +45,17 @@ pub fn names_inputs(order: &[BytePattern]) -> bool {
     order.iter().any(|record| qualifier(record.as_bytes()).is_some())
 }
 
-pub fn order(order_file: Option<&[BytePattern]>, objects: &[MachoObject]) -> AtomOrder {
-    let files = objects.iter().any(|object| object.layout_order != 0).then(|| {
+/// The files in the order of placement, when that is not their own.
+pub fn files(objects: &[MachoObject]) -> Option<Vec<usize>> {
+    objects.iter().any(|object| object.layout_order != 0).then(|| {
         let mut files: Vec<_> = (0..objects.len()).collect();
         files.sort_by_key(|&index| (objects[index].layout_order, index));
         files
-    });
+    })
+}
+
+pub fn order(order_file: Option<&[BytePattern]>, objects: &[MachoObject]) -> AtomOrder {
+    let files = files(objects);
     let default = || {
         if let Some(files) = &files {
             return files

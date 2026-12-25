@@ -29,6 +29,54 @@ fn before_anchor(script: &Sections, outputs: &[OutputSection], anchor: i64) -> O
     region(described.filter(usable).last()?.1)
 }
 
+fn with_inputs(
+    script: &Sections,
+    outputs: &[OutputSection],
+    (order, anchors): (&[OutputSectionId], &[i64]),
+    run: impl FnOnce(&PassInputs<'_>),
+) {
+    let by_command = bald_layout_script_empty::headers::by_command(outputs);
+    let lld = script.lld;
+    let inputs = PassInputs {
+        index: Default::default(),
+        reserved_loads: 0,
+        empty_retention: Default::default(),
+        layout: ScriptLayoutInputs {
+            by_command: &by_command,
+            early_defined: None,
+            sections: script,
+            order,
+            script_dots: &[],
+            object_symbols: &Default::default(),
+            provided_symbols: &Default::default(),
+            base: 0,
+            page: 4096,
+            segments: SegmentRules {
+                separate_code: false,
+                lld: LldSegments::when(lld, false, None),
+                paging: Paging::Demand,
+            },
+            headerless: false,
+            load_headers: true,
+            always_made: &[],
+        },
+        plans: &[],
+        anchors,
+        dots: &Default::default(),
+        previous_sections: &Default::default(),
+        previous_relro_len: None,
+        previous_symbols: None,
+        headers_size: 64,
+        assign_addresses: true,
+        relocatable: false,
+        lld,
+        injected_tails: &[],
+        linker_made: &[],
+        check_sections: true,
+    };
+    run(&inputs);
+}
+
 #[test]
 fn orphans_continue_the_region_a_walk_over_the_script_finds() {
     let mut seed = 1u32;
@@ -92,50 +140,48 @@ fn orphans_continue_the_region_a_walk_over_the_script_finds() {
         }
         // Only the orphans, so that no OVERWRITE_SECTIONS output comes before one.
         let order: Vec<_> = (first..outputs.len()).map(OutputSectionId::from_usize_unchecked).collect();
-        let by_command = bald_layout_script_empty::headers::by_command(&outputs);
-        let lld = script.lld;
-        let inputs = PassInputs {
-            index: Default::default(),
-            reserved_loads: 0,
-            empty_retention: Default::default(),
-            layout: ScriptLayoutInputs {
-                by_command: &by_command,
-                early_defined: None,
-                sections: &script,
-                order: &order,
-                script_dots: &[],
-                object_symbols: &Default::default(),
-                provided_symbols: &Default::default(),
-                base: 0,
-                page: 4096,
-                segments: SegmentRules {
-                    separate_code: false,
-                    lld: LldSegments::when(lld, false, None),
-                    paging: Paging::Demand,
-                },
-                headerless: false,
-                load_headers: true,
-                always_made: &[],
-            },
-            plans: &[],
-            anchors: &anchors,
-            dots: &Default::default(),
-            previous_sections: &Default::default(),
-            previous_relro_len: None,
-            previous_symbols: None,
-            headers_size: 64,
-            assign_addresses: true,
-            relocatable: false,
-            lld,
-            injected_tails: &[],
-            linker_made: &[],
-            check_sections: true,
-        };
-        for (section, &anchor) in anchors.iter().enumerate().skip(first) {
-            let expected = before_anchor(&script, &outputs, anchor);
-            assert_eq!(orphan_in(&inputs, (&regions, &outputs), (section, None, None)).unwrap(), expected);
-            found += usize::from(expected.is_some());
-        }
+        with_inputs(&script, &outputs, (&order, &anchors), |inputs| {
+            for (section, &anchor) in anchors.iter().enumerate().skip(first) {
+                let expected = before_anchor(&script, &outputs, anchor);
+                assert_eq!(orphan_in(inputs, (&regions, &outputs), (section, None, None)).unwrap(), expected);
+                found += usize::from(expected.is_some());
+            }
+        });
     }
     assert!(found > 3_000);
+}
+
+/// ld.lld passes the region of a description on through the OVERWRITE_SECTIONS outputs behind it.
+#[test]
+fn overwritten_outputs_of_an_insert_script_hand_a_region_on() {
+    const COUNT: usize = 50_000;
+    let description = |index: usize| bald_script_sections::OutputSection {
+        name: ".x".into(),
+        region: [Some("ram".into()), None][usize::from(index % (COUNT / 4) != 1)].clone(),
+        overwrite_orphan: !index.is_multiple_of(COUNT / 2),
+        ..Default::default()
+    };
+    let commands = (0..COUNT).map(|index| Command::Output(Box::new(description(index)))).collect();
+    let insert = bald_script_decls::Insert::relative(0..1, true, ".text".into()).unwrap();
+    let mut script = Sections::from_parsed(commands, vec![], vec![insert], vec![], vec![], vec![]);
+    script.lld = true;
+    let output = |index: usize| {
+        let mut output = bald_test_support_output_section::section(b".x", SHF_ALLOC, SHT_PROGBITS, 0, 1, 0);
+        output.set_script_index(index);
+        output
+    };
+    let outputs: Vec<_> = (0..COUNT).map(output).collect();
+    let order: Vec<_> = (0..COUNT).map(OutputSectionId::from_usize_unchecked).collect();
+    let regions = [Region { name: "ram".into(), origin: 0, length: 1, cursor: 0 }];
+    with_inputs(&script, &outputs, (&order, &[]), |inputs| {
+        let mut hint = None;
+        for section in 0..COUNT {
+            assert_eq!(orphan_in(inputs, (&regions, &outputs), (section, None, None)).unwrap(), hint);
+            match section {
+                section if section % (COUNT / 4) == 1 => hint = Some(0),
+                section if section.is_multiple_of(COUNT / 2) => hint = None,
+                _ => {}
+            }
+        }
+    });
 }
