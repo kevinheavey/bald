@@ -38,15 +38,16 @@ pub type Now<'n> =
 
 /// Fail if a name the edit asks for no longer (`dropped`) is defined by a
 /// recorded input loaded when asked (`lazy`) that a full link may no
-/// longer load: none that stays loaded asks for one of its names. `imported`
-/// are the names that a shared library defines, or that the image imports.
+/// longer load: none that stays loaded asks for one of its names. `others`
+/// tells which of some names a shared library may define, or an input that
+/// the link did not load.
 pub fn dropped(
     par: &bald_par::Par,
     recorded: &[(&[u8], &EntryView<'_>)],
     dropped: &FxHashSet<Key>,
     lazy: &(dyn Fn(&[u8]) -> bool + Sync),
     (current, patched, stable): Now<'_>,
-    imported: impl FnOnce() -> Result<FxHashSet<Key>, String>,
+    others: impl FnOnce(&FxHashSet<Key>) -> Result<FxHashSet<Key>, String>,
 ) -> Result<(), String> {
     let keys = |entry: &EntryView<'_>, wanted: fn(u32) -> bool| -> Vec<Key> {
         entry.meta().iter().filter(|m| wanted(m.flags)).map(|m| (m.len, m.h, m.c)).collect()
@@ -74,7 +75,10 @@ pub fn dropped(
             Some(Input { key, lazy: path.ends_with(b")") || lazy(path), defines, asks })
         })
         .collect();
-    let kept = kept(&inputs, &imported()?);
+    let loaded_when_asked = inputs.iter().filter(|input| input.lazy).flat_map(|input| &input.defines);
+    let offered: FxHashSet<Key> = loaded_when_asked.copied().collect();
+    let asked = inputs.iter().flat_map(|input| &input.asks).filter(|name| offered.contains(name));
+    let kept = kept(&inputs, &others(&asked.copied().collect())?);
     let gone = |&(path, entry): &(&[u8], &EntryView<'_>)| {
         lazy(path) && drops(path, entry) && std::str::from_utf8(path).is_ok_and(|key| !kept.contains(key))
     };
@@ -99,9 +103,9 @@ pub struct Input<'a> {
 
 /// The lazy inputs among `inputs` that a full link still loads: every
 /// other input is loaded, and each loaded one's requests load the one
-/// input that alone defines what it asks for, unless a shared library may
-/// (`imported`).
-pub fn kept<'a>(inputs: &[Input<'a>], imported: &FxHashSet<Key>) -> FxHashSet<&'a str> {
+/// input that alone defines what it asks for, unless a shared library may,
+/// or an input that the link did not load (`others`).
+pub fn kept<'a>(inputs: &[Input<'a>], others: &FxHashSet<Key>) -> FxHashSet<&'a str> {
     let mut definers: FxHashMap<Key, Vec<usize>> = FxHashMap::default();
     for (at, input) in inputs.iter().enumerate() {
         for &name in &input.defines {
@@ -111,7 +115,7 @@ pub fn kept<'a>(inputs: &[Input<'a>], imported: &FxHashSet<Key>) -> FxHashSet<&'
     let mut loaded: Vec<bool> = inputs.iter().map(|input| !input.lazy).collect();
     let mut pending: Vec<usize> = (0..inputs.len()).filter(|&at| loaded[at]).collect();
     while let Some(at) = pending.pop() {
-        for name in inputs[at].asks.iter().filter(|name| !imported.contains(name)) {
+        for name in inputs[at].asks.iter().filter(|name| !others.contains(name)) {
             if let Some(&[only]) = definers.get(name).map(Vec::as_slice)
                 && !loaded[only]
             {

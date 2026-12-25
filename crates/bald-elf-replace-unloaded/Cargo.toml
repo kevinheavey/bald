@@ -13,6 +13,7 @@ bald-ar.workspace = true
 bald-elf-archive-patch.workspace = true
 bald-elf-replace.workspace = true
 bald-elf-replace-demand.workspace = true
+bald-elf-replace-elf.workspace = true
 bald-elf-replace-inputs.workspace = true
 bald-elf-replace-old.workspace = true
 bald-elf-replace-places.workspace = true

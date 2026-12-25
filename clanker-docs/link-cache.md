@@ -341,6 +341,8 @@ Random edits of files in regular and thin archives, beside libraries and linker 
   export as it was.
 - A shared library asks for a function that the link defines hidden. GNU ld refuses that, unless it collects the function. An edit used it, and
   the patch took it.
+- A thin archive's member had been loaded for a name that nothing asks for any more. Another member asks for a second name that it defines, and a
+  full link takes that from a member that the link had left out. The patch kept the first one.
 
 Comparing `Patch` with the Rust, and [changed_copies.py](../verification/changed_copies.py), which makes random edits of files that share
 inline functions, found three more on 2026-12-25. Two of them are about three files with copies of `f`: `a`, `b` and the holder `z`, where the

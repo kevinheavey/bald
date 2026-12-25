@@ -163,13 +163,13 @@ pub fn unchanged(
             .find(|o| o.key == k)
             .map(|o| bald_elf_replace_demand::strong_requests(o).map(key).collect())
     };
-    let imported = || -> Result<FxHashSet<Key>, String> {
-        let mut names = shelf.library_names(par, key)?;
+    let others = |wanted: &FxHashSet<Key>| -> Result<FxHashSet<Key>, String> {
+        let mut names = bald_elf_replace_unloaded::defining(par, (shelf, changed), wanted, key)?;
         names.extend(image.import_names(par).into_iter().map(key));
         Ok(names)
     };
     let paths: Vec<(&[u8], _)> = recorded.iter().map(|&(&path, entry)| (path, entry)).collect();
-    bald_elf_replace_kept_loaded::dropped(par, &paths, &dropped, &asked_for, (&current, &patched, &stable), imported)?;
+    bald_elf_replace_kept_loaded::dropped(par, &paths, &dropped, &asked_for, (&current, &patched, &stable), others)?;
     // An object a patch has placed is recorded as it was: what it defines
     // now is in the patches' own record, which does not say where. One the
     // command line names outright is loaded whatever asks for it.

@@ -5530,6 +5530,7 @@ dependencies = [
  "bald-elf-archive-patch",
  "bald-elf-replace",
  "bald-elf-replace-demand",
+ "bald-elf-replace-elf",
  "bald-elf-replace-inputs",
  "bald-elf-replace-old",
  "bald-elf-replace-places",

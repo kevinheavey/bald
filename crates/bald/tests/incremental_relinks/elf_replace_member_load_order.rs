@@ -1358,3 +1358,24 @@ fn a_hidden_function_that_defsym_replaces_stays_replaced() {
         ],
     );
 }
+
+/// A member asks for a name that an earlier member of the thin archive had been loaded with. Once nothing asks for that
+/// one before, GNU ld comes to a later member that defines the name, which it had left out.
+#[test]
+fn a_thin_archives_member_goes_when_one_that_was_left_out_can_come_first() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    relinks_as_fresh(
+        "-fuse-ld=bfd",
+        (
+            &[
+                ("first.c", "int base(int a) { return a + 100; }\nint x(int a) { return a; }\n"),
+                ("asks.c", "int base(int);\nint z(int a) { return base(a); }\n"),
+                ("last.c", "int base(int a) { return a + 200; }\n"),
+            ],
+            &[("libthin.a", &["first.o", "asks.o", "last.o"])],
+            "",
+        ),
+        &["main.o", "libthin.a"],
+        &[("z(1) + x(0)", Some("101\n")), ("z(2) + 3 * x(0)", Some("102\n")), ("z(3)", Some("203\n"))],
+    );
+}

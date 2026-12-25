@@ -6,7 +6,7 @@ use bald_elf_replace_demand::archive::{loose_definitions, selected};
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_old::stable;
 use bald_elf_replace_places::Scripts;
-use bald_elf_types::STB_LOCAL;
+use bald_elf_types::{SHN_UNDEF, SHT_SYMTAB, STB_LOCAL};
 use bald_input_name::name_confirm;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -22,6 +22,47 @@ pub enum Side {
 
 /// Passes on the names of one side.
 pub type Names<'n> = &'n dyn Fn(Side, &mut dyn FnMut(u64));
+
+/// Those of `wanted`, by the key of a name, that a shared library defines, or an input that the link did not load: an
+/// archive's member, or an object between `--start-lib` and `--end-lib`.
+pub fn defining<K: Copy + Eq + std::hash::Hash + Sync>(
+    par: &bald_par::Par,
+    (shelf, changed): (&Shelf<'_, '_, '_>, &[Changed<'_>]),
+    wanted: &FxHashSet<K>,
+    key: impl Fn(&[u8]) -> K + Copy + Sync,
+) -> Result<FxHashSet<K>, String> {
+    let mut found = shelf.library_names(par, key)?;
+    for (path, data) in shelf.others.loose_defining(par, &|name| wanted.contains(&key(name)))? {
+        let unreadable = || format!("{path} is unreadable");
+        let elf = data.and_then(bald_elf_replace_elf::Elf::parse).ok_or_else(unreadable)?;
+        let Some(table) = elf.sections.iter().position(|section| section.kind == SHT_SYMTAB) else { continue };
+        for symbol in elf.symbols(par, table).ok_or_else(unreadable)? {
+            if symbol.binding() != STB_LOCAL && symbol.shndx != u32::from(SHN_UNDEF) {
+                found.insert(key(elf.symbol_name(table, symbol).ok_or_else(unreadable)?));
+            }
+        }
+    }
+    let (selected, archives) = selected(par, shelf, changed);
+    for path in archives {
+        let data = shelf.others.mapped(shelf.others.now(path)).1.ok_or_else(|| format!("{path} is unreadable"))?;
+        if data.starts_with(bald_ar::THIN_MAGIC) {
+            continue;
+        }
+        let symbols = bald_ar::gnu_symbols(data).ok_or_else(|| format!("{path} has no readable index"))?;
+        let mut named = symbols.into_iter().filter(|(name, _)| wanted.contains(&key(name))).peekable();
+        if named.peek().is_none() {
+            continue;
+        }
+        let members = bald_elf_archive_patch::regular_members(data).ok_or("an archive is malformed")?;
+        // (A member's bytes follow its header.)
+        let header = |body: &[u8]| (body.as_ptr() as usize).wrapping_sub(data.as_ptr() as usize + 60);
+        let loaded = |name: &str| selected.contains(&stable(&format!("{path}({name})")));
+        let left = members.into_iter().filter(|(name, _)| !loaded(name)).map(|(_, body)| header(body));
+        let left: FxHashSet<usize> = left.collect();
+        found.extend(named.filter(|(_, header)| left.contains(header)).map(|(name, _)| key(name)));
+    }
+    Ok(found)
+}
 
 /// The names, with their hashes, for which a member that the link did not load can load now: one is enough in an LLD
 /// link. The member defines a name that is asked for, and that is asked for or defined sooner or later than it was
