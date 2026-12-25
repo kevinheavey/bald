@@ -71,7 +71,7 @@ theorem takes {f : RefFlags} {a : Arch} (h : a = .X86_64) : takes_address f a = 
   rw [abs_,(x86_ h).2.2.1]
   cases e : has f 16#u16 <;> simp [direct_,e]
 
-theorem canonical_serves {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)} (x86 : Program i) {g : bald_input_types.GlobalId} {f : RefFlags}
+theorem canonical_serves {par : bald_par.Par} {i : Inputs (σ := σ)} (x86 : Program i) {g : bald_input_types.GlobalId} {f : RefFlags}
     (address : has f 1#u16 = true) :
     Every (canonical_unless_protected (σ := σ) par i (g,f,false)) fun r => ∀ s, r = .Ok s → Serves f s := by
   unfold canonical_unless_protected
@@ -79,7 +79,7 @@ theorem canonical_serves {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)}
   every_path
   ends [address]
 
-theorem copy_serves {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)} {g : bald_input_types.GlobalId} {f : RefFlags} (address : has f 1#u16 = true) :
+theorem copy_serves {par : bald_par.Par} {i : Inputs (σ := σ)} {g : bald_input_types.GlobalId} {f : RefFlags} (address : has f 1#u16 = true) :
     Every (copy_unless_protected (σ := σ) par i g f) fun r => ∀ s, r = .Ok s → Serves f s := by
   unfold copy_unless_protected
   every_path
@@ -100,7 +100,7 @@ theorem via {c : ImportCandidate} {p : ImportPolicy (σ := σ)} (x86 : p.arch = 
     (run : classify_executable (σ := σ) c p = ok r) : Serves c.flags s :=
   classified x86 _ run _ (branch_ok go)
 
-theorem executable_serves {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)} (x86 : Program i) {g : bald_input_types.GlobalId} {k : Kind} {f : RefFlags} :
+theorem executable_serves {par : bald_par.Par} {i : Inputs (σ := σ)} (x86 : Program i) {g : bald_input_types.GlobalId} {k : Kind} {f : RefFlags} :
     Every (executable_slot (σ := σ) par i g k f false) fun r => ∀ s, r = .Ok s → Serves f s := by
   obtain ⟨h1,h2,h3,h4,h5,h6,h7,h8⟩ := x86_ x86.arch
   unfold executable_slot
@@ -128,7 +128,7 @@ theorem shared_serves {n : Slice Std.U8} {ty : Std.U8} {import_ : Bool} {f : Ref
     | (intro s e; cases e; done)
     | (rintro s ⟨⟩; simp)
 
-theorem slot_serves {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)} (x86 : i.policy.arch = .X86_64) (function : i.canonical_function_word = false)
+theorem slot_serves {par : bald_par.Par} {i : Inputs (σ := σ)} (x86 : i.policy.arch = .X86_64) (function : i.canonical_function_word = false)
     {g : bald_input_types.GlobalId} {k : Kind} {f : RefFlags} :
     Every (import_slot (σ := σ) par i g k f false) fun r => ∀ s, r = .Ok s →
       if i.policy.shared then (has f 1#u16 = true ∨ has f 8#u16 = true → s = .Plt false) else Serves f s := by
@@ -198,7 +198,7 @@ theorem library_flags_own {i : Inputs (σ := σ)} (x86 : i.policy.arch = .X86_64
       · exact .inl (by simpa using h2.symm)
   exact Every.either (fun _ => Every.value ⟨f2,two,.inr ⟨own,rfl⟩⟩) fun _ => Every.value ⟨f2,two,.inl rfl⟩
 
-theorem typed_reached {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)} (x86 : i.policy.arch = .X86_64) (function : i.canonical_function_word = false)
+theorem typed_reached {par : bald_par.Par} {i : Inputs (σ := σ)} (x86 : i.policy.arch = .X86_64) (function : i.canonical_function_word = false)
     {g : bald_input_types.GlobalId} {k : Kind} {f : RefFlags} :
     Every (typed_outcome (σ := σ) par i g f k) fun r => ∀ o, r = .Ok o →
       match o with
@@ -262,7 +262,7 @@ def Answers (i : Inputs (σ := σ)) (g : bald_input_types.GlobalId) (f : RefFlag
   | .Got => Missing i g ∧ has f 2#u16 = true ∧ (i.policy.shared = false → has f 1#u16 = false ∧ has f 8#u16 = false)
   | .Import got s | .Untyped got s => Reached i g f got s
 
-theorem provided_reached {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)} (x86 : i.policy.arch = .X86_64) (function : i.canonical_function_word = false)
+theorem provided_reached {par : bald_par.Par} {i : Inputs (σ := σ)} (x86 : i.policy.arch = .X86_64) (function : i.canonical_function_word = false)
     {g : bald_input_types.GlobalId} {f : RefFlags} :
     Every (provided_outcome (σ := σ) par i g f) fun r => ∀ o, r = .Ok o → Answers i g f o := by
   obtain ⟨_,family,_,_,_,_,x32,_⟩ := x86_ x86
@@ -319,7 +319,7 @@ theorem provided_reached {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)}
 def Settled (raw f : RefFlags) : Prop := f = raw ∨ has raw 128#u16 = true ∧ f = raw ||| 1#u16
 
 /-- The classification of one import on x86-64. -/
-theorem answered {par : bald_par.Par (σ := σ)} {i : Inputs (σ := σ)} (x86 : i.policy.arch = .X86_64) (function : i.canonical_function_word = false)
+theorem answered {par : bald_par.Par} {i : Inputs (σ := σ)} (x86 : i.policy.arch = .X86_64) (function : i.canonical_function_word = false)
     (ifunc : i.canonical_ifunc_word = false) {g : bald_input_types.GlobalId} {raw : RefFlags}
     (noted : bald_layout_dyn_select.ImportFlags.Insts.CoreOpsIndexIndexShared0GlobalIdRefFlags.index i.import_flags g = ok raw) :
     Every (outcome (σ := σ) par i g) fun r => ∀ o, r = .Ok o → ∃ f, Settled raw f ∧ Answers i g f o := by

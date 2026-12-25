@@ -2282,7 +2282,7 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 - The result of a file keeps every note of its scan, at its first use.
 - The table of the GOT has exactly the words that the files ask for, one slot for each, in order and without gaps or overlap.
 - An import has the bit of a use if and only if some file uses it so, and the slot that it gets serves all its uses. It enters the tables that its
-  slot needs.
+  slot needs. This is about the tables of the whole link, however the threads share the work (`tables`).
 - Each IFUNC that is used has a slot. In GNU mode, names with one resolver share it, also the name that only its file knows. In a program, all of them
   have the stub as their address, or none has. LLD mode joins the slots of such names in a step of its own (`share_places`), which isn't proved yet.
 - The flags of a global say what its definition is. A 64-bit address gets a record of the loader exactly if the loader chooses the definition or the
@@ -2293,13 +2293,14 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 
 **Not vacuous.** A small link meets all assumptions at once, and Bald's code returns for it, for the theorems about the sections of the GOT, the PLT and the
 IFUNCs, about rooms and records of copies and the records of thread-local words ([LayoutWitness](../verification/aeneas/LayoutWitness.lean)), the tables of imports
-([ImportWitness](../verification/aeneas/ImportWitness.lean)), the flags of a global ([FlagWitness](../verification/aeneas/FlagWitness.lean)), the
+([ImportWitness](../verification/aeneas/ImportWitness.lean), [AnswersWitness](../verification/aeneas/AnswersWitness.lean)), the flags of a global ([FlagWitness](../verification/aeneas/FlagWitness.lean)), the
 words that the loader fills ([FilledWitness](../verification/aeneas/FilledWitness.lean)) and the names of an IFUNC
 ([OriginWitness](../verification/aeneas/OriginWitness.lean)), and what a file adds to the GOT if it loads the address of an IFUNC
-([MergeWitness](../verification/aeneas/MergeWitness.lean)). `answered` has no such example yet.
+([MergeWitness](../verification/aeneas/MergeWitness.lean)).
 
 **Assumed**
-- `classify` maps `outcome` over the imports in parallel, and `collect` calls the functions above for each file in turn. Both are not translated yet.
+- `collect` calls the functions above for each file in turn. It isn't translated yet.
+- `classify` runs in parallel as rayon does in [ParModel](../verification/aeneas/ParModel.lean).
 - `Room`: the GOT is smaller than 2^64 bytes and has fewer than 2^32 - 1 words. A file's lists take at most half of the address space.
 - The flags of the globals cover all of them (`flagged` in `merged`). `canonicalize` clears the flag of an IFUNC whose stub is its address, and a copy or
   PLT entry sets the flag for a moving address (`Settled` in `LoaderWords`).
