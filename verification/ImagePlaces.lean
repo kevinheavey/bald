@@ -201,12 +201,12 @@ of the unwind records. -/
 def leading : List Nat := [2,3,0x6474e553,0x6474e550]
 
 /-- Each of these headers is there if its table is, and describes that. The loader only believes the note with the
-features if a second header has the same place and alignment. `lead` names the room of each such table. -/
+features if a header for notes with the same alignment contains it. `lead` names the room of each such table. -/
 def special (lead : List (Nat × Nat)) : Bool := leading.all fun kind =>
   match i.headers.filter (·.1.kind == kind), (lead.filter (·.1 == kind)).filterMap fun (_,k) => i.places[k]? with
   | [], places => places.all (·.size == 0)
   | [(s,_,align)], [p] => s.vaddr == p.addr && s.filesz == p.size && s.memsz == p.size && s.offset == p.offset &&
-      (kind != 0x6474e553 || align == 8 && i.headers.any fun (n,_,a) => n.kind == 4 && a == 8 && n.vaddr == s.vaddr && n.filesz == s.filesz)
+      (kind != 0x6474e553 || align == 8 && i.headers.any fun (n,_,a) => n.kind == 4 && a == 8 && n.vaddr ≤ s.vaddr && s.vaddr+s.filesz ≤ n.vaddr+n.filesz)
   | _, _ => false
 
 /-- The pages that become read-only. -/
