@@ -1021,6 +1021,8 @@ The suite replaced 379 Kani harnesses:
 - [IndirectRows](../verification/aeneas/IndirectRows.lean): the row of an indirect function that an object defines. Either it is an
   indirect function at the address of its resolver, or an ordinary function at the PLT entry that layout gave it, with size zero.
   Without a PLT entry as its address it is the first. The resolver is at the function's place in the output (`resolver_at`).
+- [RowsWitness](../verification/aeneas/RowsWitness.lean): a small library that meets the assumptions of the theorems about rows, one after the other for a
+  variable, an indirect function, an import and a symbol of the linker. Bald's translated code gives the four rows that one expects.
 - [PlacedSection](../verification/aeneas/PlacedSection.lean): `section_at` only gives section numbers from its table, and what follows for `linker_section`.
 - [DefinedTypes](../verification/aeneas/DefinedTypes.lean): `defined_types` collects the types of
   all globals that the files define, whatever the schedule of its [reduction](#parallel-code).
