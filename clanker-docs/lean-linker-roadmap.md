@@ -2099,6 +2099,7 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 - The flags of a global say what its definition is. A 64-bit address gets a record of the loader exactly if the loader chooses the definition or the
   address moves.
 - Names of one address in a library share one copy, which is large enough for all of them and gets one record.
+- `.got` and the sections for the PLT and for IFUNCs have the size of their tables, and making them changes no other section.
 
 **Assumed**
 - `classify` maps `outcome` over the imports in parallel, and `collect` calls the functions above for each file in turn. Both are not translated yet.
@@ -2106,10 +2107,11 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 - The flags of the globals cover all of them (`flagged` in `merged`). `canonicalize` clears the flag of an IFUNC whose stub is its address, and a copy or
   PLT entry sets the flag for a moving address (`Settled` in `LoaderWords`).
 - What a copied name stands for in its library (`copied_object`).
+- The output sections are complete before the tables: every bound name has a section of this name (`Names`), and no INSERT script adds descriptions.
 
 **Next**
 1. The rest of the table of IFUNCs (`canonicalize`, `mark_words`, `unify_origins`), and the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
-2. The sizes of the sections, and the step that puts the rooms of copies into sections.
+2. The step that puts the rooms of copies into sections, and that the tables of slots have as many entries as these sections have room for.
 3. `Slots.Claim` of stream 120, from these and the lemmas of stream 86.
 
 ## Stream 122: selection

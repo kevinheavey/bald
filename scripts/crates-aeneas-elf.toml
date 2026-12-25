@@ -1373,24 +1373,27 @@ modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], Loo
 "std.collections.hash.map.HashMap.reserve" = "fun m _ => ok m"
 "std.collections.hash.set.HashSet.is_empty" = "fun s => ok s.keys.isEmpty"
 
-# The section of the GOT, and how many thread-local records the loader gets for its words.
-[layout-dyn-got]
+# The sections of the GOT, the PLT and the IFUNCs, and how many thread-local records the loader gets for its words.
+[layout-dyn-plt]
 labels = true
-roots = ["crate::configure_got_section", "crate::count_tls_relocations"]
-include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_got_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_script_types::OutSecs", "bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_address_domains::_"]
-opaque = ["bald_got_key::_::hash", "bald_resolve_types::_::lookup", "bald_layout_script_types::_::get_payload_sec"]
+roots = ["crate::configure_plt_relocations", "bald_layout_dyn_got::configure_got_section", "bald_layout_dyn_got::count_tls_relocations", "bald_layout_dyn_got::configure_ifunc_sections"]
+include = ["bald_layout_dyn_got::_", "bald_layout_dyn_got::configure_got_section", "bald_layout_dyn_got::count_tls_relocations", "bald_layout_dyn_got::configure_ifunc_sections", "bald_x86_retpoline::plt_geometry", "bald_elf_arch_dynamic::_", "bald_elf_amdgpu::_", "bald_elf_sh4::_", "bald_elf_loongarch::_", "bald_elf_ppc64_abi::_", "bald_elf_ppc64::_", "bald_elf_sparc64_plt::_", "bald_elf_sparc64::_", "bald_elf_m68k::_", "bald_elf_ppc32::_", "bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_got_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_script_types::OutSecs", "bald_layout_script_types::NAMED_FLAGS", "bald_layout_script_types::_::get_payload_sec", "bald_layout_script_types::_::get_sec", "bald_layout_script_types::_::get_sec_for", "bald_layout_script_types::_::get_lld_sec", "bald_layout_script_types::_::add_lld_sec", "bald_layout_script_types::_::bound_or_added", "bald_layout_script_types::_::get_or_add", "bald_layout_script_types::_::orphan_class", "bald_layout_script_types::_::add_unique", "bald_layout_section_init::_", "bald_iplt_table::_", "bald_x86_retpoline::IPLT_THUNK_SIZE", "bald_gnu_section_policy::array_type", "bald_layout_merge_types::_", "bald_output_section_bits::_", "bald_address_domains::_"]
+opaque = ["bald_got_key::_::hash", "bald_resolve_types::_::lookup"]
 types = [
+    "bald_reloc_recovery_records.DirectSites",
     "bald_gc_edges.parent.ParentWord",
     "bald_input_name.NameHashKeys",
     "bald_input_storage.ArenaAlloc",
     "bald_resolve_names.KeyedNames",
     "bald_resolve_names.ShardEntry",
 ]
-functions = ["bald_resolve_types.Resolution.lookup", "bald_layout_script_types.OutSecs.get_payload_sec"]
+functions = ["bald_resolve_types.Resolution.lookup"]
 cases = "GotSizesCases"
-modules = { Straight = [], AllPaths = [], ParseRun = [], GotSizes = ["got_section", "thread_records"] }
+modules = { Straight = [], AllPaths = [], ParseRun = [], ParseLoops = [], PayloadSections = ["payload"], GotSizes = ["got_section", "ifunc_sections", "thread_records"], PltSizes = ["plt_sections"] }
 
-[layout-dyn-got.models]
+[layout-dyn-plt.models]
+"alloc.rcs.arc.Arc" = "T"
+"alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
 "bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"
 "bald_got_key.GotEntry.Insts.CoreHashHash.hash" = "fail"
 "Isize.Insts.CoreHashHash.hash" = "fail"

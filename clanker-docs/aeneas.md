@@ -546,8 +546,12 @@ The suite replaced 379 Kani harnesses:
     have one stub in GNU mode, and it is the address of all of them or of none (`one_function`).
   - [IfuncSlots](../verification/aeneas/IfuncSlots.lean): after `mark_stubs` and `share_stubs`, all names with one slot have the stub as their address, or none
     has. The names that code calls or whose address it computes have it (`one_address`). This is for GNU mode in programs at a fixed address.
-  - [GotSizes](../verification/aeneas/GotSizes.lean): `configure_got_section` gives `.got` the size and alignment that the table asks for and changes no other
-    section (`Sized`). `count_tls_relocations` counts one record for each thread-local word that the loader fills.
+  - [PayloadSections](../verification/aeneas/PayloadSections.lean): `get_payload_sec` finds or adds an output section with the name and changes no size or alignment.
+    This is for links without an INSERT script. `Table` says that one section got the size and alignment of a table and all others stay.
+    A new section has the type and the permissions that the caller asks for. An old one loses no flag.
+    [GotSizes](../verification/aeneas/GotSizes.lean) proves it for `.got` and, on x86-64, for the stubs, words and relocations of the IFUNCs.
+    `count_tls_relocations` counts one record for each thread-local word that the loader fills.
+    [PltSizes](../verification/aeneas/PltSizes.lean): the same on x86-64 for `.rela.plt`, `.plt`, `.plt.sec` and `.got.plt`, with IBT and with retpolines.
   - [ImportLists](../verification/aeneas/ImportLists.lean): `sparse_imports` sets the bit of a use if and only if some file notes it.
   - [ImportKinds](../verification/aeneas/ImportKinds.lean): on x86-64, the slot that `outcome` gives an import serves all of its uses (`answered`): a copy
     or a PLT entry that is the address for code that uses the address, a PLT entry for a call, and a word in the GOT for a load.
