@@ -75,9 +75,9 @@ def leader (l : ElfHeaderLayout) (kind : Nat) : Option Std.U32 :=
 structure Leads (l : ElfHeaderLayout) (i : LayoutImage) (lead : List (Nat × Nat)) : Prop where
   same : ∀ kind ∈ LayoutImage.leading, (lead.filter (·.1 == kind)).map (·.2) = (leader l kind).toList.map (·.val)
   seated : ∀ kind ∈ LayoutImage.leading, ∀ id, leader l kind = some id → ∀ x, l.outsecs.val[id.val]? = some x → i.places[id.val]? = some (place x)
-  /-- The processor features lie in a run of notes of their own. -/
+  /-- The processor features lie in a run of notes that are aligned like them. -/
   noted : ∀ id, l.gnu_property_sec = some id → ∀ x, l.outsecs.val[id.val]? = some x →
-    ∃ n ∈ l.note_segments.val, n.address = x.addr ∧ n.size = x.size ∧ n.align.val = 8
+    ∃ n ∈ l.note_segments.val, n.address.val ≤ x.addr.val ∧ x.addr.val + x.size.val ≤ n.address.val + n.size.val ∧ n.align.val = 8
 
 /-- Each table that somebody finds by its header has one with its place. -/
 theorem special (s : Shows i rows) (k : Kinds l rows) {lead : List (Nat × Nat)} (h : Leads l i lead) : i.special lead = true := by
@@ -128,7 +128,8 @@ theorem special (s : Shows i rows) (k : Kinds l rows) {lead : List (Nat × Nat)}
     refine List.any_eq_true.mpr ⟨shown (of 4 rows)[j],by
       have : shown (of 4 rows)[j] ∈ i.headers.filter (·.1.kind == 4) := by rw [of_kind s]; exact List.mem_map_of_mem mr
       exact (List.mem_filter.mp this).1,?_⟩
-    simp [shown,g0,g1,g2,g3,na,ns,al]
+    simp only [shown,g0,g1,g2,g3,al,a,b,c,beq_self_eq_true,Bool.true_and,Bool.and_eq_true,decide_eq_true_eq]
+    exact ⟨na,ns⟩
 
 /-- PT_TLS, and the pointer that a program computes from it. -/
 theorem thread (s : Shows i rows) (k : Kinds l rows) : i.headers.filter (·.1.kind == 7) = l.tls.toList.map fun t => shown (threadRow t) := by
