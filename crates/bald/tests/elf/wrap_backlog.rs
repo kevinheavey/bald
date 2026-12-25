@@ -250,3 +250,19 @@ fn gnu_wrap_preserves_versioned_shared_library_references() {
     let symbols = readelf_stdout(&["--dyn-syms", "-W"], &t.path("exe"));
     assert!(!symbols.contains("__wrap_target"), "{symbols}");
 }
+/// `m.o` defines `xf` and `__real_xf` and reads the latter: `xf` (1) for ld.lld, its own (2) for GNU ld.
+#[test]
+fn a_file_that_defines_the_real_name_reads_the_original_in_lld_mode() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "m.s",
+        ".text\n.globl _start\n_start: movq seen,%rax\nmovl (%rax),%edi\nmovl $60,%eax\nsyscall\n\
+         .data\n.globl xf\nxf: .long 1\n.globl __real_xf\n__real_xf: .long 2\n.balign 8\nseen: .quad __real_xf\n",
+    );
+    t.add_source("w.s", ".data\n.globl __wrap_xf\n__wrap_xf: .long 3\n");
+    for (lld, wrap, code) in [(true, true, 1), (false, true, 2), (true, false, 2)] {
+        let args: &[&str] = if wrap { &["m.o", "w.o", "--wrap=xf"] } else { &["m.o", "w.o"] };
+        link(&t, "exe", args, lld);
+        assert_eq!(Command::new(t.path("exe")).status().unwrap().code(), Some(code), "lld={lld}, wrap={wrap}");
+    }
+}
