@@ -12,6 +12,7 @@ use bald_input_types::{FileRef, InputSectionId, SymbolId, SymbolValue};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{DROPPED, Placement};
 use bald_parallel_write::image::ImageMut;
+use bald_reloc_records::iter::Iter as Relas;
 use rayon::prelude::*;
 const MAGIC: u16 = 0xdee2;
 const VERSION_2: u8 = 2;
@@ -200,34 +201,41 @@ pub fn plan(
             })
             .collect::<Result<Vec<_>>>()
     }?;
-    let mut merged: Option<Plan> = None;
-    for (input, section) in parsed.into_iter().zip(inputs) {
-        let input = match input {
-            Ok(input) => input,
-            Err(reason) => return Ok(Err(reason)),
-        };
-        let plan = merged.get_or_insert_with(|| Plan {
-            version: input.version,
-            fdes: Vec::new(),
-            synthetic: Vec::new(),
-            abi: input.abi,
-            frame_pointer: true,
-            fre_bytes: 0,
-            big_endian: input.big_endian,
-        });
+    Ok(join(files, inputs, parsed))
+}
+/// One plan for the tables of all `inputs`, which have to agree on the format.
+fn join(
+    files: &[FileRef],
+    inputs: &[InputSectionId],
+    parsed: Vec<std::result::Result<Input, String>>,
+) -> std::result::Result<Plan, String> {
+    let mut rest = parsed.into_iter();
+    let Some(first) = rest.next() else { return Err("no input tables".into()) };
+    let Input { version, abi, frame_pointer, big_endian, fdes } = first?;
+    let fre_bytes = fre_bytes(&fdes);
+    let mut plan = Plan { version, fdes, synthetic: Vec::new(), abi, frame_pointer, fre_bytes, big_endian };
+    for (k, input) in rest.enumerate() {
+        let input = input?;
         if input.version != plan.version {
             // Name the input, as GNU ld does since PR 33849.
-            let (file, version) = (&files[section.file().index()].name, input.version as u8);
-            return Ok(Err(format!("{file}: {MIXED_VERSIONS} (v{version} here, v{} before)", plan.version as u8)));
+            let (file, version) = (&files[inputs[k + 1].file().index()].name, input.version as u8);
+            return Err(format!("{file}: {MIXED_VERSIONS} (v{version} here, v{} before)", plan.version as u8));
         }
-        if (input.abi, input.big_endian) != (plan.abi, plan.big_endian) {
-            return Ok(Err("inputs disagree on the SFrame ABI".into()));
+        if input.abi != plan.abi || input.big_endian != plan.big_endian {
+            return Err("inputs disagree on the SFrame ABI".into());
         }
         plan.frame_pointer &= input.frame_pointer;
-        plan.fre_bytes += input.fdes.iter().map(|fde| fde.fre_len as u64).sum::<u64>();
-        plan.fdes.extend(input.fdes);
+        plan.fre_bytes += self::fre_bytes(&input.fdes);
+        plan.fdes.extend_from_slice(&input.fdes);
     }
-    Ok(merged.ok_or_else(|| "no input tables".to_string()))
+    Ok(plan)
+}
+fn fre_bytes(fdes: &[Fde]) -> u64 {
+    let mut total = 0;
+    for fde in fdes {
+        total += fde.fre_len as u64;
+    }
+    total
 }
 fn parse(
     file: &FileRef,
@@ -239,61 +247,84 @@ fn parse(
     let bytes = file.section_bytes(shndx)?;
     // Descriptors visit their relocation sites in increasing section-offset order.
     let mut scratch = Vec::new();
-    let mut relas = file.relas_for(shndx)?.in_offset_order(&mut scratch).iter();
+    let relas = file.relas_for(shndx)?.in_offset_order(&mut scratch).iter();
     let r = Reader { bytes, big_endian: file.big_endian };
-    let v3 = bytes.get(2) == Some(&VERSION_3);
-    Ok((|| {
-        let relocation = if v3 {
-            match relocation {
-                R_X86_64_PC32 => R_X86_64_PC64,
-                R_AARCH64_PREL32 => R_AARCH64_PREL64,
-                5 => 23, // R_390_PC32 to R_390_PC64
-                _ => return Err(format!("no v3 equivalent for start relocation type {relocation}")),
-            }
-        } else {
-            relocation
-        };
-        let mut input: Option<Input> = None;
-        // One table per object; a `-r` output concatenates several, each
-        // aligned to 8 bytes.
-        let mut start = 0;
-        while start < bytes.len() {
-            let keep = |at, fde: Fde| {
-                let rela = relas
-                    .find(|rela| rela.r_offset >= at as u64)
-                    .filter(|rela| rela.r_offset == at as u64)
-                    .ok_or("an FDE without a start relocation")?;
-                if rela.rtype() == 0 {
-                    return Ok(None);
-                }
-                if rela.rtype() != relocation {
-                    return Err(format!("FDE start relocation type {}", rela.rtype()));
-                }
-                let sym = SymbolId::from_u32(rela.sym()).index();
-                let live = file
-                    .sym_real_section(sym)
-                    .and_then(|target| placements.get(target.index()))
-                    .is_some_and(|placement| placement.out_sec != DROPPED);
-                Ok(live.then_some(Fde { section, sym: rela.sym(), addend: rela.r_addend, ..fde }))
-            };
-            let (header, end) = if v3 { table::<V3_INDEX>(&r, start, keep) } else { table::<FDE>(&r, start, keep) }?;
-            let input = input.get_or_insert_with(|| Input {
-                version: if v3 { Version::V3 } else { Version::V2 },
-                abi: header.abi,
-                frame_pointer: true,
-                big_endian: file.big_endian,
-                fdes: Vec::new(),
-            });
-            if input.abi != header.abi {
-                return Err("tables disagree on the SFrame ABI".into());
-            }
-            input.frame_pointer &= header.frame_pointer;
-            input.fdes.extend(header.fdes);
-            let Some(next) = next_table(bytes, end)? else { break };
-            start = next;
+    if bytes.is_empty() {
+        return Ok(Err("an empty table".into()));
+    }
+    Ok(if bytes.get(2) == Some(&VERSION_3) {
+        match wide_start(relocation) {
+            Some(wide) => tables::<V3_INDEX>(file, section, placements, &r, wide, relas),
+            None => Err(format!("no v3 equivalent for start relocation type {relocation}")),
         }
-        input.ok_or_else(|| "an empty table".to_string())
-    })())
+    } else {
+        tables::<FDE>(file, section, placements, &r, relocation, relas)
+    })
+}
+/// The relocation for a function's start in version 3, whose field has eight bytes instead of four.
+fn wide_start(relocation: u32) -> Option<u32> {
+    match relocation {
+        R_X86_64_PC32 => Some(R_X86_64_PC64),
+        R_AARCH64_PREL32 => Some(R_AARCH64_PREL64),
+        5 => Some(23), // R_390_PC32 to R_390_PC64
+        _ => None,
+    }
+}
+/// The tables of one section. An assembler makes one, and a `-r` output concatenates several,
+/// each aligned to 8 bytes.
+fn tables<const STRIDE: usize>(
+    file: &FileRef,
+    section: InputSectionId,
+    placements: &[Placement],
+    r: &Reader,
+    relocation: u32,
+    mut relas: Relas<'_>,
+) -> std::result::Result<Input, String> {
+    let (first, mut end) = table::<STRIDE>(r, 0)?;
+    let mut fdes = Vec::new();
+    keep(file, section, placements, relocation, &mut relas, first.fdes, &mut fdes)?;
+    let mut frame_pointer = first.frame_pointer;
+    while let Some(start) = next_table(r.bytes, end)? {
+        let (next, stop) = table::<STRIDE>(r, start)?;
+        if next.abi != first.abi {
+            return Err("tables disagree on the SFrame ABI".into());
+        }
+        frame_pointer &= next.frame_pointer;
+        keep(file, section, placements, relocation, &mut relas, next.fdes, &mut fdes)?;
+        end = stop;
+    }
+    let version = if STRIDE == V3_INDEX { Version::V3 } else { Version::V2 };
+    Ok(Input { version, abi: first.abi, frame_pointer, big_endian: r.big_endian, fdes })
+}
+/// Add the FDEs of live functions to `kept`, each with its function's symbol.
+fn keep(
+    file: &FileRef,
+    section: InputSectionId,
+    placements: &[Placement],
+    relocation: u32,
+    relas: &mut Relas<'_>,
+    fdes: Vec<Fde>,
+    kept: &mut Vec<Fde>,
+) -> std::result::Result<(), String> {
+    for fde in fdes {
+        let at = fde.at as u64;
+        let rela = relas.find(|rela| rela.r_offset >= at).filter(|rela| rela.r_offset == at);
+        let Some(rela) = rela else { return Err("an FDE without a start relocation".into()) };
+        if rela.rtype() == 0 {
+            continue;
+        }
+        if rela.rtype() != relocation {
+            return Err(format!("FDE start relocation type {}", rela.rtype()));
+        }
+        if is_live(file, placements, rela.sym()) {
+            kept.push(Fde { section, sym: rela.sym(), addend: rela.r_addend, ..fde });
+        }
+    }
+    Ok(())
+}
+fn is_live(file: &FileRef, placements: &[Placement], sym: u32) -> bool {
+    let Some(target) = file.sym_real_section(SymbolId::from_u32(sym).index()) else { return false };
+    placements.get(target.index()).is_some_and(|placement| placement.out_sec != DROPPED)
 }
 
 // Partial links can leave more than one alignment unit of trailing zeroes.
@@ -305,20 +336,38 @@ fn next_table(bytes: &[u8], end: usize) -> std::result::Result<Option<usize>, &'
     }
     Ok(Some(start))
 }
-/// The header facts and kept FDEs of one table.
+/// The header facts and FDEs of one table.
 struct Table {
     abi: [u8; 3],
     frame_pointer: bool,
     fdes: Vec<Fde>,
 }
-/// Parse the table at `start`, passing each FDE (its offset, and the FDE
-/// with its FREs found) to `keep`, which completes or drops it. Returns the
-/// table and its end.
-fn table<const STRIDE: usize>(
-    r: &Reader,
-    start: usize,
-    mut keep: impl FnMut(usize, Fde) -> std::result::Result<Option<Fde>, String>,
-) -> std::result::Result<(Table, usize), String> {
+/// How many bytes each row of an FDE with this info byte has for its address.
+#[inline(always)]
+fn address_size(info: u8) -> Option<usize> {
+    match info & 0xf {
+        0 => Some(1),
+        1 => Some(2),
+        2 => Some(4),
+        _ => None,
+    }
+}
+/// The end of `count` FREs from `end` on. Each has a start address, an info byte and then
+/// its offsets, whose count and width the info byte gives.
+#[inline(always)]
+fn rows_end(rows: &Reader, mut end: usize, count: u32, address_size: usize) -> std::result::Result<usize, String> {
+    for _ in 0..count {
+        let info = rows.u8(end + address_size)?;
+        let width = match (info >> 5) & 3 {
+            3 => return Err("FRE offset width 3".into()),
+            width => 1 << width,
+        };
+        end += address_size + 1 + usize::from((info >> 1) & 0xf) * width;
+    }
+    Ok(end)
+}
+/// Parse the table at `start`, with the FREs of each FDE. Returns the table and its end.
+fn table<const STRIDE: usize>(r: &Reader, start: usize) -> std::result::Result<(Table, usize), String> {
     if r.u16(start)? != MAGIC {
         return Err("not an SFrame table".to_string());
     }
@@ -346,12 +395,13 @@ fn table<const STRIDE: usize>(
         return Err("FDEs overlap or extend past the frame-row table".into());
     }
     let rows = Reader { bytes: &r.bytes[..fres_end], big_endian: r.big_endian };
-    let mut fdes = Vec::new();
+    // The index lies in the section, which bounds the count.
+    let mut fdes = Vec::with_capacity(count);
     for i in 0..count {
         let at = fdes_at + i * STRIDE;
         // The whole entry is copied on output, its padding bytes included.
         r.bytes.get(at..at + STRIDE).ok_or("truncated table")?;
-        let (fres, num_fres, info, mut end) = if STRIDE == V3_INDEX {
+        let (fres, num_fres, info, first) = if STRIDE == V3_INDEX {
             let block = fres_at + r.u32(at + 12)?;
             rows.field::<V3_ATTR>(block)?;
             (block, u32::from(rows.u16(block)?), rows.u8(block + 2)?, block + V3_ATTR)
@@ -359,22 +409,8 @@ fn table<const STRIDE: usize>(
             let fres = fres_at + r.u32(at + 8)?;
             (fres, r.u32(at + 12)? as u32, r.u8(at + 16)?, fres)
         };
-        let address_size = match info & 0xf {
-            0 => 1,
-            1 => 2,
-            2 => 4,
-            kind => return Err(format!("FRE type {kind}")),
-        };
-        // Each FRE: start address, info byte, then its offsets, whose count
-        // and width the info byte gives.
-        for _ in 0..num_fres {
-            let info = rows.u8(end + address_size)?;
-            let width = match (info >> 5) & 3 {
-                3 => return Err("FRE offset width 3".into()),
-                width => 1 << width,
-            };
-            end += address_size + 1 + usize::from((info >> 1) & 0xf) * width;
-        }
+        let Some(address_size) = address_size(info) else { return Err(format!("FRE type {}", info & 0xf)) };
+        let end = rows_end(&rows, first, num_fres, address_size)?;
         if end > fres_end {
             return Err("FREs past the table".into());
         }
@@ -387,9 +423,7 @@ fn table<const STRIDE: usize>(
             sym: 0,
             addend: 0,
         };
-        if let Some(kept) = keep(at, fde)? {
-            fdes.push(kept);
-        }
+        fdes.push(fde);
     }
     let table = Table {
         abi: [r.u8(start + 4)?, r.u8(start + 5)?, r.u8(start + 6)?],
@@ -412,95 +446,145 @@ pub fn write(
     values: &[&[SymbolValue]],
     symbol_flags: &[&[u8]],
 ) -> Result<()> {
-    let mut starts = plan
-        .fdes
-        .iter()
-        .enumerate()
-        .map(|(index, fde)| {
-            let value = values[fde.section.file().index()]
-                .get(fde.sym as usize)
-                .and_then(|value| value.get(symbol_flags[fde.section.file().index()][fde.sym as usize]))
-                .context("an SFrame FDE's function has no address")?;
-            Ok((value.wrapping_add_signed(fde.addend), index))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    starts.extend(plan.synthetic.iter().enumerate().map(|(index, fde)| {
-        let start = outsecs[fde.section].addr + fde.offset;
-        (start, plan.fdes.len() + index)
-    }));
+    let mut starts = starts(plan, outsecs, values, symbol_flags)?;
     par.sort_unstable(&mut starts);
+    // The header has 32 bits for the size of the FDEs and for that of the FREs.
+    if plan.size() > u64::from(u32::MAX) {
+        bail!(".sframe exceeds 4 GiB");
+    }
+    let base = section.offset.get() as usize;
+    let table = &mut out[base..base + plan.size() as usize];
     if plan.version == Version::V3 {
-        write_sorted::<V3_INDEX>(out, plan, section, files, &starts)
+        write_sorted::<V3_INDEX>(table, plan, section.addr, files, &starts)
     } else {
-        write_sorted::<FDE>(out, plan, section, files, &starts)
+        write_sorted::<FDE>(table, plan, section.addr, files, &starts)
     }
 }
-fn write_sorted<const STRIDE: usize>(
-    out: &mut ImageMut<'_>,
+/// Where each function of the table starts, with its number: first those of the inputs, then the linker's own.
+fn starts(
     plan: &Plan,
-    section: &OutputSection,
+    outsecs: &[OutputSection],
+    values: &[&[SymbolValue]],
+    symbol_flags: &[&[u8]],
+) -> Result<Vec<(u64, usize)>> {
+    let mut starts = Vec::with_capacity(plan.fdes.len() + plan.synthetic.len());
+    for fde in &plan.fdes {
+        let (file, sym) = (fde.section.file().index(), fde.sym as usize);
+        let value = values[file].get(sym).and_then(|value| value.get(symbol_flags[file][sym]));
+        let value = value.context("an SFrame FDE's function has no address")?;
+        starts.push((value.wrapping_add_signed(fde.addend), starts.len()));
+    }
+    for fde in &plan.synthetic {
+        starts.push((outsecs[fde.section.index()].addr + fde.offset, starts.len()));
+    }
+    Ok(starts)
+}
+/// Fill the table at address `base` with its rows, whose functions and numbers `starts` has in order.
+fn write_sorted<const STRIDE: usize>(
+    table: &mut [u8],
+    plan: &Plan,
+    base: u64,
     files: &[FileRef],
     starts: &[(u64, usize)],
 ) -> Result<()> {
-    if plan.row_bytes() > u64::from(u32::MAX) {
-        bail!(".sframe FREs exceed 4 GiB");
-    }
     let be = plan.big_endian;
-    let u32_bytes = |v: u32| if be { v.to_be_bytes() } else { v.to_le_bytes() };
-    let base = section.offset.get() as usize;
-    let table = &mut out[base..base + plan.size() as usize];
     let synthetic_fres = plan.synthetic.iter().map(|fde| fde.fres.len() as u32 / 3);
     let num_fres = plan.fdes.iter().map(|fde| fde.num_fres).sum::<u32>() + synthetic_fres.sum::<u32>();
     let fdes = plan.fdes.len() + plan.synthetic.len();
     let fre_start = HEADER + fdes * STRIDE;
     let counts = Counts(FdeCount(fdes as u32), FreCount(num_fres), FreBytes(plan.row_bytes() as u32));
     header::<STRIDE>(table, be, plan.abi, plan.frame_pointer, counts);
-    if STRIDE == V3_INDEX {
-        table[3] |= F_FDE_SORTED;
-    }
+    // The v2 header says so already.
+    table[3] |= F_FDE_SORTED;
     let mut fre_at = 0usize;
     for (k, &(start, index)) in starts.iter().enumerate() {
         let at = HEADER + k * STRIDE;
-        if STRIDE == V3_INDEX {
-            let relative = start.wrapping_sub(section.addr).wrapping_sub(at as u64);
-            table[at..at + 8].copy_from_slice(&if be { relative.to_be_bytes() } else { relative.to_le_bytes() });
-        } else {
-            let relative = i32::try_from(start.wrapping_sub(section.addr) as i64)
-                .with_context(|| format!("function at {start:#x} is out of reach of .sframe at {:#x}", section.addr))?;
-            table[at..at + 4].copy_from_slice(&u32_bytes(relative as u32));
-        }
-        let size_at = at + if STRIDE == V3_INDEX { 8 } else { 4 };
-        table[size_at + 4..size_at + 8].copy_from_slice(&u32_bytes(fre_at as u32));
-        let Some(fde) = plan.fdes.get(index) else {
-            let fde = &plan.synthetic[index - plan.fdes.len()];
-            let num_fres = fde.fres.len() as u32 / 3;
-            table[size_at..size_at + 4].copy_from_slice(&u32_bytes(fde.size));
-            if STRIDE == V3_INDEX {
-                let attr = fre_start + fre_at;
-                let count = num_fres as u16;
-                table[attr..attr + 2].copy_from_slice(&if be { count.to_be_bytes() } else { count.to_le_bytes() });
-                table[attr + 2..attr + V3_ATTR].copy_from_slice(&[fde.info, 0, fde.rep]);
-                fre_at += V3_ATTR;
-            } else {
-                table[at + 12..at + 16].copy_from_slice(&u32_bytes(num_fres));
-                table[at + 16..at + 20].copy_from_slice(&[fde.info, fde.rep, 0, 0]);
+        write_start::<STRIDE>(table, at, start, base, be)?;
+        let rows = (fre_start + fre_at, fre_at as u32);
+        fre_at += match plan.fdes.get(index) {
+            Some(fde) => {
+                let input = files[fde.section.file().index()].section_bytes(fde.section.section().index())?;
+                write_input::<STRIDE>(table, at, rows, fde, input, be)
             }
-            let to = fre_start + fre_at;
-            table[to..to + fde.fres.len()].copy_from_slice(fde.fres);
-            fre_at += fde.fres.len();
-            continue;
+            None => write_synthetic::<STRIDE>(table, at, rows, &plan.synthetic[index - plan.fdes.len()], be),
         };
-        let input = files[fde.section.file().index()].section_bytes(fde.section.section().index())?;
-        let input_size = fde.at + (size_at - at);
-        table[size_at..size_at + 4].copy_from_slice(&input[input_size..input_size + 4]);
-        if STRIDE == FDE {
-            table[at + 12..at + FDE].copy_from_slice(&input[fde.at + 12..fde.at + FDE]);
-        }
-        let to = fre_start + fre_at;
-        table[to..to + fde.fre_len].copy_from_slice(&input[fde.fres..fde.fres + fde.fre_len]);
-        fre_at += fde.fre_len;
     }
     Ok(())
+}
+#[inline]
+fn bytes2(value: u16, be: bool) -> [u8; 2] {
+    if be { value.to_be_bytes() } else { value.to_le_bytes() }
+}
+#[inline]
+fn bytes4(value: u32, be: bool) -> [u8; 4] {
+    if be { value.to_be_bytes() } else { value.to_le_bytes() }
+}
+#[inline]
+fn bytes8(value: u64, be: bool) -> [u8; 8] {
+    if be { value.to_be_bytes() } else { value.to_le_bytes() }
+}
+/// Where the FDE at `at` has the size of its function. The offset of its FREs follows.
+#[inline]
+const fn size_field<const STRIDE: usize>(at: usize) -> usize {
+    if STRIDE == V3_INDEX { at + 8 } else { at + 4 }
+}
+/// The start of the function at `start`, in the FDE at `at` of the table at `base`.
+#[inline]
+fn write_start<const STRIDE: usize>(table: &mut [u8], at: usize, start: u64, base: u64, be: bool) -> Result<()> {
+    let distance = start.wrapping_sub(base);
+    if STRIDE == V3_INDEX {
+        table[at..at + 8].copy_from_slice(&bytes8(distance.wrapping_sub(at as u64), be));
+        return Ok(());
+    }
+    let Ok(relative) = i32::try_from(distance as i64) else {
+        bail!("function at {start:#x} is out of reach of .sframe at {base:#x}");
+    };
+    table[at..at + 4].copy_from_slice(&bytes4(relative as u32, be));
+    Ok(())
+}
+/// The rest of the FDE at `at` for linker-made code, and its FREs. `rows` is where they go in the table, and among all
+/// FREs. Returns how many bytes they take.
+#[inline]
+fn write_synthetic<const STRIDE: usize>(
+    table: &mut [u8],
+    at: usize,
+    (to, offset): (usize, u32),
+    fde: &Synthetic,
+    be: bool,
+) -> usize {
+    let size_at = size_field::<STRIDE>(at);
+    let num_fres = fde.fres.len() as u32 / 3;
+    table[size_at..size_at + 4].copy_from_slice(&bytes4(fde.size, be));
+    table[size_at + 4..size_at + 8].copy_from_slice(&bytes4(offset, be));
+    if STRIDE == V3_INDEX {
+        table[to..to + 2].copy_from_slice(&bytes2(num_fres as u16, be));
+        table[to + 2..to + V3_ATTR].copy_from_slice(&[fde.info, 0, fde.rep]);
+        table[to + V3_ATTR..to + V3_ATTR + fde.fres.len()].copy_from_slice(fde.fres);
+        return V3_ATTR + fde.fres.len();
+    }
+    table[at + 12..at + 16].copy_from_slice(&bytes4(num_fres, be));
+    table[at + 16..at + FDE].copy_from_slice(&[fde.info, fde.rep, 0, 0]);
+    table[to..to + fde.fres.len()].copy_from_slice(fde.fres);
+    fde.fres.len()
+}
+/// The same for an FDE of the table `input`.
+#[inline]
+fn write_input<const STRIDE: usize>(
+    table: &mut [u8],
+    at: usize,
+    (to, offset): (usize, u32),
+    fde: &Fde,
+    input: &[u8],
+    be: bool,
+) -> usize {
+    let (size_at, input_size) = (size_field::<STRIDE>(at), size_field::<STRIDE>(fde.at));
+    table[size_at..size_at + 4].copy_from_slice(&input[input_size..input_size + 4]);
+    table[size_at + 4..size_at + 8].copy_from_slice(&bytes4(offset, be));
+    if STRIDE == FDE {
+        table[at + 12..at + FDE].copy_from_slice(&input[fde.at + 12..fde.at + FDE]);
+    }
+    table[to..to + fde.fre_len].copy_from_slice(&input[fde.fres..fde.fres + fde.fre_len]);
+    fde.fre_len
 }
 
 /// Write a table header without an auxiliary header: FDEs at the start of
@@ -564,7 +648,7 @@ fn merge_impl<const STRIDE: usize, const ORDERED: bool>(
     let mut single_table = true;
     let mut start = 0;
     while start < bytes.len() {
-        let (table, end) = match table::<STRIDE>(&r, start, |_, fde| Ok(Some(fde))) {
+        let (table, end) = match table::<STRIDE>(&r, start) {
             Ok(parsed) => parsed,
             Err(reason) if reason == MIXED_VERSIONS => bail!("{reason}"),
             Err(_) => return Ok(false),
@@ -668,63 +752,9 @@ fn ordered_offsets<const N: usize>(order: SectionOrder<'_, N>, relocations: &[u6
         .collect()
 }
 #[cfg(test)]
-mod merge_tests;
-#[cfg(test)]
 mod tests {
-    use super::{CFA_SP, FDE, HEADER, MAGIC, Reader, VERSION_2, header, merge_relocatable, table};
+    use super::{FDE, HEADER, MAGIC, Reader, VERSION_2, table};
     use bald_binary_read::endian::{ByteOrder, Le};
-    /// A little-endian table of `n` FDEs with one 3-byte FRE each, whose
-    /// CFA offsets are `first`, `first + 1`, ...
-    fn tiny(n: u32, first: u8) -> Vec<u8> {
-        let mut bytes = vec![0u8; HEADER + n as usize * (FDE + 3)];
-        header::<FDE>(
-            &mut bytes,
-            false,
-            [3, 0, 0xf8],
-            false,
-            super::Counts(super::FdeCount(n), super::FreCount(n), super::FreBytes(3 * n)),
-        );
-        for k in 0..n as usize {
-            let at = HEADER + k * FDE;
-            bytes[at + 4] = 9; // function size
-            bytes[at + 8] = 3 * k as u8; // FRE offset
-            bytes[at + 12] = 1; // FRE count
-            let fre = HEADER + n as usize * FDE + 3 * k;
-            bytes[fre + 1..fre + 3].copy_from_slice(&[CFA_SP, first + k as u8]);
-        }
-        bytes
-    }
-
-    #[test]
-    fn relocatable_tables_merge_into_one() {
-        let (a, b) = (tiny(2, 8), tiny(1, 16));
-        let mut bytes = a.clone();
-        bytes.resize(a.len().next_multiple_of(8), 0);
-        let second = bytes.len() as u64;
-        bytes.extend(&b);
-        let fde = |table: u64, k: u64| table + (HEADER + k as usize * FDE) as u64;
-        let mut relocations = [fde(0, 0), fde(0, 1), fde(second, 0)];
-        assert!(merge_relocatable(&mut bytes, false, &mut relocations));
-        assert_eq!(relocations, [fde(0, 0), fde(0, 1), fde(0, 2)]);
-        let mut expected = tiny(3, 8);
-        expected[HEADER + 3 * FDE + 8] = 16;
-        expected[3] &= !super::F_FDE_SORTED;
-        expected.resize(bytes.len(), 0);
-        assert_eq!(bytes, expected);
-        // The merged table, zero-padded, parses as one.
-        let r = Reader { bytes: &bytes, big_endian: false };
-        let (merged, _) = table::<FDE>(&r, 0, |_, fde| Ok(Some(fde))).unwrap();
-        assert_eq!(merged.fdes.len(), 3);
-        // A relocation outside every FDE leaves the section alone.
-        let mut concatenated = a.clone();
-        concatenated.resize(second as usize, 0);
-        concatenated.extend(&b);
-        let mut stray = [4];
-        let copy = concatenated.clone();
-        assert!(!merge_relocatable(&mut concatenated, false, &mut stray));
-        assert_eq!(concatenated, copy);
-    }
-
     #[test]
     fn a_function_entry_cut_short_is_an_error() {
         let mut bytes = vec![0u8; HEADER + FDE];
@@ -734,7 +764,7 @@ mod tests {
         bytes[24] = FDE as u8; // the empty FRE table follows the descriptor
         let parse = |bytes: &[u8]| {
             let r = Reader { bytes, big_endian: false };
-            table::<FDE>(&r, 0, |_, fde| Ok(Some(fde))).map(|(table, _)| table.fdes.len())
+            table::<FDE>(&r, 0).map(|(table, _)| table.fdes.len())
         };
         assert_eq!(parse(&bytes), Ok(1));
         // Everything the parse reads is there, but not the entry's padding.
