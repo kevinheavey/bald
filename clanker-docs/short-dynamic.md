@@ -59,10 +59,12 @@ The work on the proof shows where the detailed description is too weak. It accep
 - an address of a function that comes from an entry for calls (R_X86_64_JUMP_SLOT): glibc then skips the address that the program gives the function;
 - a name that the file asks for, if the number of its version has the mark for hidden ones: glibc ignores the mark, and the detailed description then sees no version;
 - an entry that nothing uses, if the loader can't find its name although the file insists on it: a library has the version, but not for this name; only an older, hidden version of the name
-  exists; or no file of the command has the name, and a library only needs it once it calls it.
+  exists; or no file of the command has the name, and a library only needs it once it calls it;
+- the row of an indirect function that a library binds to itself, if it has SHN_ABS: glibc then calls the resolver without the load address.
 
 The detailed description refuses all of these now. It also refused right files: one object has a weak reference to an old version `f@P1`, and another needs the default
-one of `f`. All linkers then write a weak row for `f@P1`, which it now accepts.
+one of `f`. All linkers then write a weak row for `f@P1`, which it now accepts. The same
+holds for a library that exports a constant in a section which linkers divide, as with `-fmerge-all-constants`.
 The part `faults` has files for each kind of unused entry that the clause `names` accepts, and glibc opens them.
 The short description accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
 with an address in the program, which a library that asks without a version doesn't find.
