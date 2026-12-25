@@ -119,6 +119,8 @@ pub fn assign_refined(
     if !arch.is_arm() {
         return assign(inputs, outsecs, plans, anchors, placements, extras, arch);
     }
+    let sizes = |outsecs: &[OutputSection]| outsecs.iter().map(|section| section.size).collect::<Vec<_>>();
+    let binned = sizes(outsecs);
     let assigned = assign(
         AssignInputs { object_symbols: std::mem::take(&mut inputs.object_symbols), ..inputs },
         outsecs,
@@ -128,9 +130,15 @@ pub fn assign_refined(
         extras,
         arch,
     )?;
+    let walked = sizes(outsecs);
     let policy = ((merge, inputs.lld), class_spills.stubs, deletions);
     if !bald_arm_exidx::refine(par, files, placements, outsecs, plans, policy) {
         return Ok(assigned);
+    }
+    // Another walk starts from binning's sizes: what a script adds to a section
+    // (`. = ALIGN(256)`) would pass for a tail the linker injected, and count twice.
+    for ((section, binned), walked) in outsecs.iter_mut().zip(binned).zip(walked) {
+        section.size = section.size.wrapping_sub(walked).wrapping_add(binned);
     }
     inputs.object_symbols = assigned.object_symbols;
     assign(inputs, outsecs, plans, anchors, placements, extras, arch)
