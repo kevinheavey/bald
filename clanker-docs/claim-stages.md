@@ -96,6 +96,8 @@ These have the forms that went wrong before, so they come first:
   `Broken.Contradicts`, the premise of `refuses` in the same claim: the linker's own names can be any, also ones that the inputs define. With `--gc-sections`, `_start := 0` keeps nothing, so `refuses` says nothing about a name that nothing defines.
   88 repairs both. `AsksSystem`, `Clashes` and the premises of the stage claims are free of it, and so are those of `LiveJoin`, `GcStage`, `CommandClaim` and `FrameClaims`, by reading (120, 130). `Sized.disk` is about every file on the disk, which does no harm.
 - **"For every `old` of any size."** Bald's slices hold less than 2^64 bytes, while a `ByteArray` has no limit. A claim that promises success for every file asks for too much, and an assumption that a result exists for each is false.
+  This was so in `CommandClaim.Driver` too (found by 90b on 2026-12-25): it promises a search for files of any size, while the search bounds files by the address space. So nothing meets it, and the theorems with a `Driver` as an assumption, `CommandClaim.claim` among them,
+  say nothing until its repair lands, which comes with a proof that a `Driver` exists.
 - **An example without the thing that it should show.** In a `Placement`, output section 0 stands for a dropped section, 1 for `.eh_frame` and 2 for merged ones. [FrameWitness](../verification/aeneas/FrameWitness.lean) has 0 for its code,
   so its link has no live function. Its theorem is true all the same. 88 is changing it.
 
