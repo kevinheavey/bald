@@ -580,7 +580,7 @@ theorem singleGroups_sound {b : ByteArray} {f : FileInfo} (h : singleGroups b f 
   · rfl
   · exact absurd rfl (apart j i hj hi lt n there n here)
 
-/-- No section is in two groups, and no relocation changes a table of the object. Compilers write neither. -/
+/-- No section is in two groups, and section GC meets only sections with contents. No compiler writes anything else. -/
 def tidy (b : ByteArray) (f : FileInfo) : Bool := singleGroups b f && LinkReference.Edited.steady f
 
 def declarationTable (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
@@ -589,7 +589,7 @@ def declarationTable (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo
   need (strings.kind == 3) "expected section name table"
   let groups ← (groupHeaders b f true).mapM (readGroup idx b f)
   let ordinary ← (groupHeaders b f false).mapM (readGroupAs 0 idx b f)
-  need (decide (f.symbols.size ≤ 2^32) && tidy b f) "symbol table too large, a section in two groups, or a relocated table"
+  need (decide (f.symbols.size ≤ 2^32) && tidy b f) "symbol table too large, a section in two groups, or a symbol or a loaded section that is a table"
   need (if f.table == 0 then mode != .certificate && f.symbols.isEmpty &&
       f.sections.toList.all symbolIndependent
     else mode == .certificate || f.symbols[0]?.any (nullEntry b f)) "malformed STN_UNDEF"

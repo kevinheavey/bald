@@ -18,11 +18,12 @@ inductive Leads (us : List (Parsed σ)) (b : Binding σ) (file sym : Nat) : Plac
 /-- A file as the reference reads it, before any edit. -/
 def Holds (raw : List ByteArray) (file : Nat) (b : ByteArray) (f : FileInfo) : Prop := raw[file]? = some b ∧ readInfoAs 8 1 b = .ok f
 
-/-- What the tables of section GC hold at least. The theorems about the functions that fill them say so. -/
+/-- What the tables of section GC hold at least. The theorems about the functions that fill them say so. A symbol without a definition leads to
+section 0, for which there is no edge. -/
 structure Follows (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (edges : Place → Place → Prop) : Prop where
   uses : ∀ file old f q s n, Holds raw file old f → q ∈ f.sections.toList → q.relocations = true → s ∈ f.sections.toList → q.info = s.index →
     s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false → (∀ w, Edited.called old f s = some w → ¬Equivalence.Traced w) →
-    ∀ sym ∈ Edited.symbolsOf old q, sym ≠ 0 → Leads us b file sym n → Real us n →
+    ∀ sym ∈ Edited.symbolsOf old q, sym ≠ 0 → Leads us b file sym n → Real us n → n.2 ≠ 0 →
       edges (file,s.index) n
   group : ∀ file old f t, Holds raw file old f → t ∈ f.sections.toList → t.kind = 17 → ∀ sec ∈ groupMembers old t, ∀ sec' ∈ groupMembers old t,
     Relation.ReflTransGen edges (file,sec) (file,sec')
@@ -100,6 +101,13 @@ structure PartHome (x : Settings) (d : Demand) (raw : List ByteArray) (us : List
   at_ : f.sections[s.index]? = some s
   index : s.index = n.2
   place : t.index = m.place n.1 s.index
+
+theorem PartHome.nonzero {n p idx old new f g} {u : Parsed σ} {s t} (seat : PartHome x d raw us m n p idx old new f g u s t) : n.2 ≠ 0 := by
+  have := seat.kept
+  unfold Edited.lasting at this
+  simp only [Bool.and_eq_true,bne_iff_ne] at this
+  rw [← seat.index]
+  exact this.1.1.1
 
 theorem reading_plain (d : Demand) : Targets.Static d.reading := by
   unfold Equivalence.Demand.reading
@@ -404,6 +412,9 @@ theorem Linking.followed (h : Linking x d raw us m b opt i ps) {edges : Place �
     (edge : (q.block.id,p.block.id) ∈ LinkPlan.edges (Broken.rooted gc opt i ps start) (winners i).find) {n : Place} (real : Real us n)
     (here : p.block.id = m.section n.1 n.2) : ∃ a, Real us a ∧ q.block.id = m.section a.1 a.2 ∧ Relation.ReflTransGen edges a n := by
   obtain ⟨ms,xs,members,made⟩ := h.decoded.read
+  have nonzero : n.2 ≠ 0 := by
+    obtain ⟨_,_,_,_,_,_,_,_,_,seat⟩ := h.seat members made mp real here
+    exact seat.nonzero
   have ids := (Targets.read (reading_plain d) made).ids
   have one {p q : Part} (mp : p ∈ ps) (mq : q ∈ ps) (same : p.block.id = q.block.id) : p = q :=
     (List.nodup_map_iff_inj_on (List.Nodup.of_map _ ids)).mp ids p mp q mq same
@@ -439,7 +450,7 @@ theorem Linking.followed (h : Linking x d raw us m b opt i ps) {edges : Place �
       rw [strings,Option.any_some,show 64*t.index = t.index*64 from Nat.mul_comm ..,called]
       exact seat.from_.unwind.symm.trans plain
     have := holds.uses a.1 old f r s n seat.copy.holds mr' rel seat.old info (by rw [← keep.1.1.1.2]; exact seat.from_.loaded)
-      (keep.1.2.symm.trans frame) (bare _ _ _ _ seat.copy.holds seat.old seat.kept (by rw [← keep.1.1.1.2]; exact seat.from_.loaded)) num mn left lead real
+      (keep.1.2.symm.trans frame) (bare _ _ _ _ seat.copy.holds seat.old seat.kept (by rw [← keep.1.1.1.2]; exact seat.from_.loaded)) num mn left lead real nonzero
     rw [show s.index = a.2 from seat.index] at this
     exact .single this
   rcases List.mem_append.mp edge with edge | edge
