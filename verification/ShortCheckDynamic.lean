@@ -60,15 +60,25 @@ def names (x : Inputs) (c : Request) : Names := Id.run do
     if r.defines then for n in r.names do supplied := supplied.insertIfNew n (i,r)
   let plain := bind (plainObjects x)
   let mut hidden : HashMap Name Unit := {}
+  -- With LLD's rules also the other names of `keeping`, except those with small variables.
+  let lld := c.lld == some true
+  let rules := if lld then (readRules c.script.toList).getD [] else []
+  let mut defined : HashMap Name Unit := {}
   for o in plain.x do
+    if lld then for s in o.symbols do
+      if s.bind == 0 || s.place == 0 then continue
+      let first := !defined.contains s.name
+      defined := defined.insert s.name ()
+      if first && s.bind == 2 || s.common && (rules.any (·.pattern == s.name) || (ruleFor rules s.name).any (·.hides)) then
+        hidden := hidden.insert s.name ()
     let table := (o.sections.toList.find? (·.kind == 2)).elim 0 (·.offset)
     for (s,i) in o.judged.zipIdx do
       let w := byte o.bytes (table+24*i+5) % 4
-      if s.bind != 0 && (w == 1 || w == 2) then hidden := hidden.insert s.name ()
+      if s.bind != 0 && (w == 1 || w == 2 || lld && w == 3) then hidden := hidden.insert s.name ()
   -- `yields`, for each name.
   let gives := fun (n : Name) => (plain.globals[n]?).any (·.1 == 2) && !hidden.contains n && (supplied[n]?).any fun (i,r) =>
     let b := libraries[i]!.1.bytes
-    !libraries[i]!.1.lld && r.bind == 1 && r.kind == 1 && stored b r.value < b.size
+    !(lld && r.size < (commonSize plain.x n).1) && r.bind == 1 && r.kind == 1 && stored b r.value < b.size
   let settled := fun (s : Symbol) => if s.bind != 0 && gives s.name then {s with place := 0} else s
   let own := bind (plain.x.map fun o => {o with symbols := o.symbols.map settled})
   let mut visible := {}
@@ -368,7 +378,7 @@ def presents (b : ByteArray) (kept : HashMap (Nat × Nat) Unit) (o i : Nat) (r :
   let s := y[o]!.symbols[i]!
   let u := s.target o
   let a := l.address y u
-  r.name == (splitName s.name).1 && some (r.version,r.hidden) == t.shown s.name && r.bind == s.bind && r.visibility == t.visibilities.getD s.name 0 &&
+  r.name == (splitName s.name).1 && some (r.version,r.hidden) == t.shown s.name && (r.bind == s.bind || t.c.lld == some true && t.c.wrapped.contains s.name) && r.visibility == t.visibilities.getD s.name 0 &&
   t.has l kept u && r.place != 0 && (num b 16 2 != 3 || r.kind == 6 || (r.place == 0xfff1) == (u matches .number _)) &&
   if s.kind == 6 || s.same.isSome && r.kind == 6 then r.kind == 6 && (s.same.isSome || r.size == s.size) && a == (template (headers b)).elim 0 (·.address)+r.value
   else if s.kind == 10 then match l.stub a with
