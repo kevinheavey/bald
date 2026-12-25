@@ -308,6 +308,26 @@ theorem stocked_exact {l : Image σ} (b : Option (OutputSection (σ := σ))) {re
       simp only [this,ite_true,bind_ok,uncurry_apply_pair]
       exact ⟨b.addr,vz,rfl,⟨fun _ => rfl,fun h => absurd h size⟩,.inl rfl⟩
 
+private theorem zeros (s : OutputSection (σ := σ)) : OutputSection.is_nobits s = ok (decide (s.sh_type = 8#u32)) := by
+  simp [OutputSection.is_nobits,bald_elf_types.SHT_NOBITS]
+
+/-- `prepare_globals` takes these ends from `proved`, unless the file stores a `.bss`. -/
+theorem proved_exact (general : Std.U64 × Std.U64 × Std.U64 × Std.U64) {l : Image σ} {b : Option (OutputSection (σ := σ))} {relro : Std.U64 × Std.U64} {e : edges.Ends}
+    (run : edges.stocked l b relro = ok (some e)) (filled : ∀ s, b = some s → s.size = 0#u64 ∨ s.sh_type = 8#u32) :
+    edges.proved general l b relro = ok (e.code,e.data,e.bss,e.image) := by
+  unfold edges.proved
+  cases b with
+  | none => simp [run]
+  | some s => rcases filled s rfl with h | h <;> simp [run,h,zeros]
+
+/-- Then the values of the general code stay. -/
+theorem proved_stored (general : Std.U64 × Std.U64 × Std.U64 × Std.U64) (l : Image σ) {s : OutputSection (σ := σ)} (relro : Std.U64 × Std.U64)
+    (size : s.size ≠ 0#u64) (kind : s.sh_type ≠ 8#u32) : edges.proved general l (some s) relro = ok general := by
+  unfold edges.proved
+  simp [size,kind,zeros]
+
+#print axioms proved_exact
+#print axioms proved_stored
 #print axioms code_exact
 #print axioms data_exact
 #print axioms end_exact
