@@ -66,22 +66,13 @@ def visibility (x : Inputs) (n : Name) : Nat :=
 def supplied (x : Inputs) (n : Name) : Option (Object × NameRow) :=
   (libraries x).findSome? fun o => (o.rows.find? fun r => r.defines && r.names.contains n).map (o,·)
 
-/-- The strongest definition of a name in the objects, as in `strength`. -/
-def strongest (x : Inputs) (n : Name) : Nat := (List.range x.size).foldl (fun k o => x[o]!.symbols.foldl (fun k s => if s.name = n then max k (strength x o s) else k) k) 0
-
 /-- COMMON storage gives way to a variable of a library that has initial values, unless the name is hidden. -/
 def yields (x : Inputs) (n : Name) : Bool :=
   strongest (plainObjects x) n == 2 && (visibility x n == 0 || visibility x n == 3) &&
     (supplied x n).any fun (o,r) => r.bind == 1 && r.kind == 1 && stored o.bytes r.value < o.bytes.size
 
-/-- The kind of thing that the objects define under a name. -/
-def kindOf (x : Inputs) (n : Name) : Option Nat := let y := plainObjects x
-  (List.range y.size).findSome? fun o => (y[o]!.symbols.find? fun s => s.name == n && strength y o s != 0 && strength y o s == strongest y n).map (·.kind)
-
-/-- A name that gives way is only a reference, and one that `--defsym` makes equal to an indirect function is an indirect function too. -/
-def Symbol.settled (x : Inputs) (s : Symbol) : Symbol :=
-  if s.bind ≠ 0 ∧ yields x s.name then {s with place := 0}
-  else if s.same.any (fun (n,plus) => plus == 0 && kindOf x n == some 10) then {s with kind := 10} else s
+/-- A name that gives way is only a reference. -/
+def Symbol.settled (x : Inputs) (s : Symbol) : Symbol := if s.bind ≠ 0 ∧ yields x s.name then {s with place := 0} else s
 
 /-- The files whose sections go into the output. -/
 def objects (x : Inputs) : Inputs := (plainObjects x).map fun o => {o with symbols := o.symbols.map (·.settled x)}
