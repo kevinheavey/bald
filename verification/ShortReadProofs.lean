@@ -24,19 +24,10 @@ theorem tagsIn_while (b : ByteArray) : ∀ (n p : Nat), tagsIn b n p = ((List.ra
       simp only [Function.comp,Nat.succ_eq_add_one]
       rw [show p+16*(i+1) = p+16+16*i by omega]
 
-private def section_ (m : SystemLink.Machine) (b : ByteArray) (s : Mapping.Segment) : SystemLink.Result Elf.Tags := do
-  let w := m.word
-  let all := (List.range (s.filesz/(2*w))).map fun i => (m.read b (s.offset+2*w*i) w,m.read b (s.offset+2*w*i+w) w)
-  let ts := all.takeWhile (·.1 != 0)
-  SystemLink.require (ts.length < all.length) "unterminated dynamic section"
-  let single := (ts.filter fun t => t.1 != 1 && t.1 != 0x7ffffffd).map (·.1)
-  SystemLink.require (single.eraseDups.length == single.length) "repeated dynamic tag"
-  return ts
-
-private theorem section_tags {b : ByteArray} {s : Mapping.Segment} {ts : Elf.Tags} (ok : section_ .x86 b s = .ok ts) :
+private theorem section_tags {b : ByteArray} {s : Mapping.Segment} {ts : Elf.Tags} (ok : View.directory .x86 b s = .ok ts) :
     ts = tagsIn b (s.filesz/16) s.offset ∧ ((ts.filter fun t => t.1 != 1 && t.1 != 0x7ffffffd).map (·.1)).eraseDups.length =
       ((ts.filter fun t => t.1 != 1 && t.1 != 0x7ffffffd).map (·.1)).length := by
-  unfold section_ at ok
+  unfold View.directory at ok
   obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   obtain ⟨_,one,ok⟩ := bind_ok.mp ok
   cases ok
@@ -54,51 +45,11 @@ private def rows_ (m : SystemLink.Machine) (b : ByteArray) (t : Option Elf.Table
     let (row,code) := m.format.info (m.format.address b (p+m.word))
     if code == 0 then none else some ⟨site,code,row,m.format.address b (p+2*m.word)⟩
 
-private def needs_ (b : ByteArray) (ss : List Mapping.Segment) (strings first count : Nat) : Except String (List (Nat × List Nat × List Nat) × List Nat) := do
-  let at_ := fun (p : Nat) => match Mapping.mapRange ss b.size p 16 with
-    | some n => (.ok n : Except String Nat)
-    | none => .error "unmapped version requirements"
-  let mut out := []
-  let mut weak := []
-  let mut p := first
-  for i in [:count] do
-    let n ← at_ p
-    SystemLink.require (SystemLink.Machine.read .x86 b n 2 == 1 && (i+1 == count || SystemLink.Machine.read .x86 b (n+12) 4 != 0)) "invalid version requirements"
-    let library := View.text b (strings+SystemLink.Machine.read .x86 b (n+4) 4)
-    let mut q := p+SystemLink.Machine.read .x86 b (n+8) 4
-    for _ in [:SystemLink.Machine.read .x86 b (n+2) 2] do
-      let m ← at_ q
-      let name := View.text b (strings+SystemLink.Machine.read .x86 b (m+8) 4)
-      SystemLink.require (SystemLink.Machine.read .x86 b m 4 == Dynamic.HashIndex.sysvHash name) "invalid version hash"
-      out := (SystemLink.Machine.read .x86 b (m+6) 2,library,name) :: out
-      if SystemLink.Machine.read .x86 b (m+4) 2 / 2 % 2 == 1 then weak := SystemLink.Machine.read .x86 b (m+6) 2 :: weak
-      q := q+SystemLink.Machine.read .x86 b (m+12) 4
-    p := p+SystemLink.Machine.read .x86 b (n+12) 4
-  return (out,weak)
-
-private def defs_ (b : ByteArray) (ss : List Mapping.Segment) (strings first count : Nat) : Except String (List (Nat × List Nat)) := do
-  let mut out := []
-  let mut p := first
-  for i in [:count] do
-    let some n := Mapping.mapRange ss b.size p 28 | throw "unmapped version definitions"
-    let name := View.text b (strings+SystemLink.Machine.read .x86 b (n+SystemLink.Machine.read .x86 b (n+12) 4) 4)
-    SystemLink.require (SystemLink.Machine.read .x86 b n 2 == 1 && SystemLink.Machine.read .x86 b (n+4) 2 == i+1 && (SystemLink.Machine.read .x86 b (n+2) 2 % 2 == 1) == (i == 0) &&
-      SystemLink.Machine.read .x86 b (n+8) 4 == Dynamic.HashIndex.sysvHash name) "invalid version definition"
-    if i != 0 then out := (i+1,name) :: out
-    p := p+SystemLink.Machine.read .x86 b (n+16) 4
-  return out
-
 /-- The table of DT_JMPREL. -/
 private inductive Jumps (b : ByteArray) (ss : List Mapping.Segment) (ts : Elf.Tags) : Option Elf.Table → Prop
   | none : ts.lookup 23 = none → ts.lookup 2 = none → ts.lookup 20 = none → Jumps b ss ts none
   | empty {kind} : (ts.lookup 23).isSome = true → ts.lookup 2 = some 0 → ts.lookup 20 = some kind → Jumps b ss ts none
   | some {p n off} : ts.lookup 23 = some p → ts.lookup 2 = some n → ts.lookup 20 = some 7 → Mapping.mapRange ss b.size p n = some off → Jumps b ss ts (some ⟨p,off,n⟩)
-
-/-- One of the two tables of versions. -/
-private inductive Versions (b : ByteArray) (ss : List Mapping.Segment) (ts : Elf.Tags) (tag : Nat) (read : Nat → Nat → Nat → Except String α) (empty : α) : α → Prop
-  | none : ts.lookup tag = none → ts.lookup (tag+1) = none → Versions b ss ts tag read empty empty
-  | some {p n s strings l} : ts.lookup tag = some p → ts.lookup (tag+1) = some n → ts.lookup 5 = some s → Mapping.mapRange ss b.size s 1 = some strings →
-    read strings p n = .ok l → Versions b ss ts tag read empty l
 
 private theorem mapped_rows {g : Nat → Option Nat} {h : Nat → Nat → SystemLink.Entry} {why : String} : ∀ {sites : List Nat} {acc out : List SystemLink.Entry},
     (forIn sites acc fun p s => match g p with
@@ -122,56 +73,11 @@ private theorem mapped_rows {g : Nat → Option Nat} {h : Nat → Nat → System
 private structure Steps (b : ByteArray) (w : View) (dyn : Mapping.Segment) : Prop where
   one : w.segments.filter (·.kind == 2) = [dyn]
   mapped : Mapping.mapRange w.segments b.size dyn.vaddr dyn.filesz = some dyn.offset
-  tags : section_ .x86 b dyn = .ok w.tags
+  tags : View.directory .x86 b dyn = .ok w.tags
   entries : ∃ packed sites firsts main jumps, Elf.table b w.segments w.tags 36 35 37 8 = .ok packed ∧ readIncremental (Elf.payload b packed) = some sites ∧
     (∀ p ∈ sites, (Mapping.mapRange w.segments b.size p 8).isSome = true) ∧
     firsts = (sites.map fun p => (⟨p,8,0,num b ((Mapping.mapRange w.segments b.size p 8).getD 0) 8⟩ : SystemLink.Entry)).reverse ∧
     Elf.table b w.segments w.tags 7 8 9 24 = .ok main ∧ Jumps b w.segments w.tags jumps ∧ w.entries = firsts ++ rows_ .x86 b main ++ rows_ .x86 b jumps
-  versions : Versions b w.segments w.tags 0x6ffffffe (needs_ b w.segments) ([],[]) (w.versions,w.optional)
-  own : Versions b w.segments w.tags 0x6ffffffc (defs_ b w.segments) [] w.own
-
-set_option hygiene false in
-/-- Both tables of versions, and the end of the reader. -/
-local macro "versions_tail" j:term : tactic => `(tactic| (
-  split at parsed
-  · rename_i _ v1 v2
-    obtain ⟨_,x,parsed⟩ := bind_ok.mp parsed; cases x
-    split at parsed
-    · rename_i _ o1 o2
-      obtain ⟨_,x,parsed⟩ := bind_ok.mp parsed; cases x
-      obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
-      cases parsed
-      exact finish $j rfl ⟨_,rfl⟩ rfl rfl (.none v1 v2) (.none o1 o2)
-    · rename_i o1 o2 o3
-      split at parsed
-      · rename_i o4
-        obtain ⟨_,x,parsed⟩ := bind_ok.mp parsed
-        obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
-        cases parsed
-        exact finish $j rfl ⟨_,rfl⟩ rfl rfl (.none v1 v2) (.some o1 o2 o3 o4 x)
-      · cases parsed
-    · cases parsed
-  · rename_i v1 v2 v3
-    split at parsed
-    · rename_i v4
-      obtain ⟨_,y,parsed⟩ := bind_ok.mp parsed
-      split at parsed
-      · rename_i _ o1 o2
-        obtain ⟨_,x,parsed⟩ := bind_ok.mp parsed; cases x
-        obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
-        cases parsed
-        exact finish $j rfl ⟨_,rfl⟩ rfl rfl (.some v1 v2 v3 v4 y) (.none o1 o2)
-      · rename_i o1 o2 o3
-        split at parsed
-        · rename_i o4
-          obtain ⟨_,x,parsed⟩ := bind_ok.mp parsed
-          obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
-          cases parsed
-          exact finish $j rfl ⟨_,rfl⟩ rfl rfl (.some v1 v2 v3 v4 y) (.some o1 o2 o3 o4 x)
-        · cases parsed
-      · cases parsed
-    · cases parsed
-  · cases parsed))
 
 attribute [local irreducible] Format.address Format.number in
 private theorem view_steps {b : ByteArray} {v : View} (ok : View.read b .x86 none = .ok v) : Reads b v ∧ ∃ dyn, Steps b v dyn := by
@@ -180,7 +86,7 @@ private theorem view_steps {b : ByteArray} {v : View} (ok : View.read b .x86 non
   clear ok
   split at last_ <;> cases last_
   suffices Reads b w ∧ ∃ dyn, Steps b w dyn from
-    ⟨⟨this.1.1,this.1.2,this.1.3,this.1.4,this.1.5,this.1.6,this.1.7,this.1.8⟩,this.2.imp fun _ s => ⟨s.1,s.2,s.3,s.4,s.5,s.6⟩⟩
+    ⟨⟨this.1.1,this.1.2,this.1.3,this.1.4,this.1.5,this.1.6,this.1.7,this.1.8⟩,this.2.imp fun _ s => ⟨s.1,s.2,s.3,s.4⟩⟩
   obtain ⟨_,head,parsed⟩ := bind_ok.mp parsed
   dsimp only at parsed
   obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
@@ -230,10 +136,10 @@ private theorem view_steps {b : ByteArray} {v : View} (ok : View.read b .x86 non
           (.x86,rs.map (fun h => ((⟨h.kind,h.offset,h.addr,h.filesz,h.memsz⟩ : Mapping.Segment),h.flags,h.align)),ss,
             SystemLink.Machine.read .x86 b 16 2,SystemLink.Machine.read .x86 b 24 8) →
           (∃ loader, w.interp = (ss.find? (·.kind == 3)).map loader) → w.tags = ts → w.entries = packedEntries ++ rows_ .x86 b main ++ rows_ .x86 b jumps →
-          Versions b ss ts 0x6ffffffe (needs_ b ss) ([],[]) (w.versions,w.optional) → Versions b ss ts 0x6ffffffc (defs_ b ss) [] w.own → Reads b w ∧ ∃ dyn, Steps b w dyn := by
-        intro w jumps j same loader tags entries versions own
+          Reads b w ∧ ∃ dyn, Steps b w dyn := by
+        intro w jumps j same loader tags entries
         have segs : w.segments = ss := by simp only [Prod.mk.injEq] at same; exact same.2.2.1
-        refine ⟨read same loader,dyn,by rw [segs]; exact one,by rw [segs]; simpa using checked at_,by rw [tags]; exact named,?_,by rw [segs,tags]; exact versions,by rw [segs,tags]; exact own⟩
+        refine ⟨read same loader,dyn,by rw [segs]; exact one,by rw [segs]; simpa using checked at_,by rw [tags]; exact named,?_⟩
         rw [segs,tags]
         obtain ⟨all,made⟩ := mapped_rows loop
         exact ⟨packed,sites,packedEntries,main,jumps,table,wire,all,made.trans (by simp only [List.append_nil,machine_read]; rfl),mains,j,entries⟩
@@ -241,10 +147,16 @@ private theorem view_steps {b : ByteArray} {v : View} (ok : View.read b .x86 non
       split at parsed
       · rename_i a1 a2 a3
         obtain ⟨_,x,parsed⟩ := bind_ok.mp parsed; cases x
-        versions_tail (Jumps.none a1 a2 a3)
+        obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
+        obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
+        cases parsed
+        exact finish (Jumps.none a1 a2 a3) rfl ⟨_,rfl⟩ rfl rfl
       · rename_i a1 a2 a3
         obtain ⟨_,x,parsed⟩ := bind_ok.mp parsed; cases x
-        versions_tail (Jumps.empty (by rw [a1]; rfl) a2 a3)
+        obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
+        obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
+        cases parsed
+        exact finish (Jumps.empty (by rw [a1]; rfl) a2 a3) rfl ⟨_,rfl⟩ rfl rfl
       · rename_i p n kind _ a1 a2 a3
         obtain ⟨_,seven,parsed⟩ := bind_ok.mp parsed
         have seven : kind = 7 := by simpa [SystemLink.Machine.inPlace,x86_format,Format.relocation] using checked seven
@@ -256,7 +168,10 @@ private theorem view_steps {b : ByteArray} {v : View} (ok : View.read b .x86 non
           obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
           dsimp only at parsed
           obtain ⟨_,x,parsed⟩ := bind_ok.mp parsed; cases x
-          versions_tail (Jumps.some a1 a2 a3 a4)
+          obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
+          obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
+          cases parsed
+          exact finish (Jumps.some a1 a2 a3 a4) rfl ⟨_,rfl⟩ rfl rfl
       · cases parsed
     · cases parsed
   · rename_i no; cases no
