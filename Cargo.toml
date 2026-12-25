@@ -176,7 +176,7 @@ bald-hash-groups = { version = "1.0.0", path = "crates/bald-hash-groups" }
 bald-hash-slots = { path = "crates/bald-hash-slots", version = "1.1.0" }
 bald-coff = { path = "crates/bald-coff", version = "12.0.0" }
 bald-coff-archive = { path = "crates/bald-coff-archive", version = "5.1.0" }
-bald-coff-directive-option = { path = "crates/bald-coff-directive-option", version = "3.2.0" }
+bald-coff-directive-option = { path = "crates/bald-coff-directive-option", version = "3.3.0" }
 bald-par-in-order = { path = "crates/bald-par-in-order", version = "1.0.0" }
 bald-pdb-msf-copy = { path = "crates/bald-pdb-msf-copy", version = "1.0.0" }
 bald-pdb-msf-file = { path = "crates/bald-pdb-msf-file", version = "2.0.0" }
@@ -1191,7 +1191,7 @@ bald-pe-extract-weak = { path = "crates/bald-pe-extract-weak", version = "20.0.0
 bald-pe-library-index = { path = "crates/bald-pe-library-index", version = "26.0.0" }
 bald-pe-frontend = { path = "crates/bald-pe-frontend", version = "1.0.0" }
 bald-pe-gnu-defaults = { path = "crates/bald-pe-gnu-defaults", version = "31.0.0" }
-bald-pe-gnu-directives = { path = "crates/bald-pe-gnu-directives", version = "27.0.0" }
+bald-pe-gnu-directives = { path = "crates/bald-pe-gnu-directives", version = "27.0.1" }
 bald-pe-gnu-reach = { path = "crates/bald-pe-gnu-reach", version = "7.0.0" }
 bald-pe-gnu-symbols = { path = "crates/bald-pe-gnu-symbols", version = "2.0.0" }
 bald-pe-guard-proof = { path = "crates/bald-pe-guard-proof", version = "1.0.0" }

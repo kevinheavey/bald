@@ -1822,7 +1822,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-directive-option"
-version = "3.2.0"
+version = "3.3.0"
 dependencies = [
  "bald-args-spelling",
 ]
@@ -19590,7 +19590,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-gnu-directives"
-version = "27.0.0"
+version = "27.0.1"
 dependencies = [
  "anyhow",
  "bald-args-spelling",

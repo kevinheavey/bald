@@ -182,8 +182,13 @@ pub fn common_alignment(value: &[u8]) -> Option<(&[u8], u64)> {
     aligned(&value[..comma], i32::try_from(log2).ok()?)
 }
 
-/// The same as GNU ld reads it, which skips a directive it cannot parse.
-pub fn gnu_common_alignment(value: &[u8]) -> Option<(&[u8], u64)> {
+/// Whether GNU ld, which skips a directive it cannot parse, takes the value.
+pub fn gnu_common_alignment(value: &[u8]) -> bool {
+    gnu_alignment(value).is_some()
+}
+
+/// The name and alignment as GNU ld reads them.
+fn gnu_alignment(value: &[u8]) -> Option<(&[u8], u64)> {
     let comma = value.iter().rposition(|&byte| byte == b',')?;
     let (log2, rest) = bald_args_spelling::numbers::strtoul(std::str::from_utf8(value[comma + 1..].trim_ascii()).ok()?);
     aligned(value[..comma].trim_ascii(), log2.filter(|_| rest.is_empty())? as i32)
@@ -192,7 +197,7 @@ pub fn gnu_common_alignment(value: &[u8]) -> Option<(&[u8], u64)> {
 /// The alignment a link that accepted the directive uses: each linker has
 /// already refused or passed over what it cannot parse itself.
 pub fn accepted_common_alignment(value: &[u8]) -> Option<(&[u8], u64)> {
-    common_alignment(value).or_else(|| gnu_common_alignment(value))
+    common_alignment(value).or_else(|| gnu_alignment(value))
 }
 
 fn aligned(name: &[u8], log2: i32) -> Option<(&[u8], u64)> {
@@ -240,8 +245,9 @@ mod tests {
             assert_eq!(super::common_alignment(value.as_bytes()), None, "{value}");
         }
         for (value, align) in [("x, 5", Some(32)), ("x,+5", Some(32)), ("x", None), ("x,y", None)] {
-            let read = super::gnu_common_alignment(value.as_bytes());
+            let read = super::gnu_alignment(value.as_bytes());
             assert_eq!(read, align.map(|align| (&b"x"[..], align)), "{value}");
+            assert_eq!(super::gnu_common_alignment(value.as_bytes()), align.is_some(), "{value}");
         }
     }
 }
