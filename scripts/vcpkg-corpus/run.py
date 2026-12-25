@@ -577,15 +577,18 @@ def compare_link(place, record, capture, work, closed):
 def judge(about, seen):
     """What differs between link.exe's facts and Bald's, and whether LLD agrees with Bald."""
     found, lld = [], seen.get("lld")
-    apart = {row["what"] for row in facts.difference(lld, seen["bald"])} if lld else set()
-    for row in facts.difference(seen["link"], seen["bald"]):
+    every = float("inf")
+    apart = {row["what"]: row["rows"] for row in facts.difference(lld, seen["bald"], every)} if lld else {}
+    for row in facts.difference(seen["link"], seen["bald"], every):
         what = row["what"]
         if what in facts.LAYOUT:
             continue
-        same = lld is not None and what not in apart
+        # Of a list, only the entries that link.exe and Bald do not share: LLD has those that Bald has, and no others.
+        listed = all(r[:2] in ("- ", "+ ") for r in row["rows"])
+        same = lld is not None and (what not in apart or listed and not {*row["rows"]} & {*apart[what]})
         third = ("LLD refused" if lld is None else "LLD's is as Bald's" if same else
                  "LLD's is as link.exe's" if lld.get(what) == seen["link"].get(what) else "LLD's differs from both")
-        found.append((f"{'note: as LLD: ' if same else ''}{what}", about, [f"{row['count']} differ; {third}", *row["rows"]]))
+        found.append((f"{'note: as LLD: ' if same else ''}{what}", about, [f"{row['count']} differ; {third}", *row["rows"][:8]]))
     return found
 
 

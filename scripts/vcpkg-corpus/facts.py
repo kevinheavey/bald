@@ -414,5 +414,5 @@ def difference(reference, other, limit=8):
                 rows = [f"{len(a)} -> {len(b)} rows, of the same names"]
         else:
             rows = [f"{a!r} -> {b!r}"]
-        found.append({"what": name, "count": len(rows), "rows": [r[:300] for r in rows[:limit]]})
+        found.append({"what": name, "count": len(rows), "rows": [r[:300] for r in (rows if limit > len(rows) else rows[:limit])]})
     return found
