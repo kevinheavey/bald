@@ -112,7 +112,12 @@ pub fn finish<'link>(
         Some(sc) => {
             Some(bald_layout_script_relocatable::assign(sc, &mut bin, &*resolution, files, arch, early_defined)?)
         }
-        None => None,
+        None => {
+            if !lld {
+                bald_layout_script_relocatable::group_by_kind(&mut bin);
+            }
+            None
+        }
     };
     bald_elf_partial_align::unwind_tails(par, files, &mut bin, &deletions)?;
     bald_elf_partial_align::addresses(&mut bin, &args.elf.layout.section_start, args.elf.linking.ld_lld);
