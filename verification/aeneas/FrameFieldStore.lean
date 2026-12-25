@@ -141,6 +141,21 @@ theorem reaches {symbol place v : Std.U64} {addend : Std.I64} (ran : EhReloc.Pc3
       simpa [expression,target,isPlace,Form.admit,this] using h.1))] at is
     cases is
 
+/-- A relocation is refused only if its distance does not fit. -/
+theorem far {symbol place : Std.U64} {addend : Std.I64} {at_ : Std.Usize} (ran : EhReloc.Pc32.store at_ symbol addend place false = ok none) {code from_ : Nat}
+    (target : (symbol.val : Int)+addend.val = code) (isPlace : place.val = from_) : ¬∃ w, LinkReference.Frames.relative code from_ = .ok w := by
+  rintro ⟨w,near⟩
+  obtain ⟨o,ran',is,_⟩ := store_exact .Pc32 .signed true rfl at_ symbol addend place
+  obtain rfl : none = o := by simpa using ran.symm.trans ran'
+  refine is.mp rfl ⟨?_,trivial⟩
+  have good : (-2147483648 ≤ (code : Int)-from_ && (code : Int)-from_ < 2147483648) = true := by
+    by_contra c
+    simp only [LinkReference.Frames.relative,Bool.eq_false_of_not_eq_true c] at near
+    cases near
+  have good : -2147483648 ≤ (code : Int)-from_ ∧ (code : Int)-from_ < 2147483648 := by simpa using good
+  have : signed64 ((code : Int)-from_) = (code : Int)-from_ := by unfold signed64 modulus; omega
+  simpa [expression,target,isPlace,Form.admit,this] using good
+
 theorem stored_exact (symbol fde : Std.U64) (addend : Std.I64) (at_ : Nat) (isFde : fde.val = at_) (room : at_+8 < 2^64) :
     ∃ (place : Std.U64) (o : Option Std.U64), place.val = at_+8 ∧ EhReloc.Pc32.value symbol addend place false = ok o ∧
       stored symbol addend fde = match o with | some v => UScalar.cast .U32 v | none => 0#u32 := by

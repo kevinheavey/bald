@@ -41,7 +41,7 @@ theorem once {s : InputFrames (σ := σ)} {frag : bald_layout_script_types.Frag}
 
 /-- `render` of record `i` leaves bytes for which `S` holds, and adds `new` to the rows of the table. `S` holds of at most one list. -/
 structure Shows (c : FragContext (σ := σ)) (frags : Slice bald_layout_script_types.Frag) (collect : Bool) (i len : Nat) (S : List Std.U8 → Prop)
-    (new : List (Std.U64 × Std.U64)) : Prop where
+    (new : List (Std.U64 × Std.U64)) (wrong : Prop := True) : Prop where
   once : ∀ a b, S a → S b → a = b
   size : ∀ a, S a → a.length = len
   some_ : 0 < len
@@ -49,13 +49,13 @@ structure Shows (c : FragContext (σ := σ)) (frags : Slice bald_layout_script_t
   render : ∀ (record : Std.Usize) (w : Renderer (σ := σ) false false false) (out : Slice Std.U8), record.val = i → Ready c frags collect w →
     out.val.length = len → w.written.fdes.val.length < Std.Usize.max →
     ∃ q w' out', Renderer.Insts.Bald_eh_frame_runsRenderHalt.render w record out = ok (q,w',out') ∧ out'.val.length = len ∧
-      (∀ e, q = .Err e → ∃ x, e = .Failed x) ∧
+      (∀ e, q = .Err e → (∃ x, e = .Failed x) ∧ wrong) ∧
       (q = .Ok () → Ready c frags collect w' ∧ S out'.val ∧ w'.written.fdes.val = w.written.fdes.val ++ new)
 
 /-- With the bytes that `S` allows. If there are none, any will do, since `render` fails. -/
 theorem Shows.gives {c : FragContext (σ := σ)} {frags : Slice bald_layout_script_types.Frag} {collect : Bool} {i len : Nat} {S : List Std.U8 → Prop}
-    {new : List (Std.U64 × Std.U64)} (h : Shows c frags collect i len S new) {bytes : List Std.U8} (size : bytes.length = len)
-    (mine : S bytes ∨ ∀ a, ¬S a) : Renders c frags collect i len bytes new := by
+    {new : List (Std.U64 × Std.U64)} {wrong : Prop} (h : Shows c frags collect i len S new wrong) {bytes : List Std.U8} (size : bytes.length = len)
+    (mine : S bytes ∨ ∀ a, ¬S a) : Renders c frags collect i len bytes new True wrong := by
   refine ⟨size,h.short,fun record w out is ready length room => ?_⟩
   obtain ⟨q,w',out',run,len',bad,good⟩ := h.render record w out is ready length room
   refine ⟨q,w',out',run,len',bad,fun yes => ?_⟩
@@ -67,17 +67,18 @@ theorem Shows.gives {c : FragContext (σ := σ)} {frags : Slice bald_layout_scri
 
 /-- **`write_run` leaves at each record's place bytes for which `S` holds**, and returns the rows of all records in order. Or it returns an error. -/
 theorem written (linked : FrameRender.Linked σ) (c : FragContext (σ := σ)) (alone : c.recording = false) (frags : Slice bald_layout_script_types.Frag) (clear : Bool)
-    (S : Nat → List Std.U8 → Prop) (new : Nat → List (Std.U64 × Std.U64)) (shows_ : ∀ (i : Nat) f, frags.val[i]? = some f → Shows c frags (collects c) i f.len.val (S i) (new i))
+    (S : Nat → List Std.U8 → Prop) (new : Nat → List (Std.U64 × Std.U64)) {wrong : Nat → Prop}
+    (shows_ : ∀ (i : Nat) f, frags.val[i]? = some f → Shows c frags (collects c) i f.len.val (S i) (new i) (wrong i))
     {size : Nat} (fits : FrameRuns.Fits size 0 (spans frags)) (base : Std.Usize) (out : Slice Std.U8)
     (start : ∀ (i : Nat) f, frags.val[i]? = some f → base.val ≤ f.out_off.val) (wide : base.val+out.val.length ≤ Std.Usize.max)
     (room : ∀ (i : Nat) f, frags.val[i]? = some f → f.out_off.val+f.len.val ≤ base.val+out.val.length) :
     ∃ r out', write_run (σ := σ) false clear false c frags 0#usize base out = ok (r,out') ∧ out'.val.length = out.val.length ∧
-      ∀ w, r = .Ok w → w.fdes.val = rowsOf new frags.val.length ∧
+      (∀ e, r = .Err e → ∃ i f, frags.val[i]? = some f ∧ wrong i) ∧ ∀ w, r = .Ok w → w.fdes.val = rowsOf new frags.val.length ∧
         ∀ (i : Nat) f, frags.val[i]? = some f → S i ((out'.val.drop (f.out_off.val-base.val)).take f.len.val) := by
   classical
   -- Bytes for every record: those that `S` allows, or `b`.
   let pick (b : Std.U8) (i : Nat) : List Std.U8 := if h : ∃ a, S i a then h.choose else List.replicate ((frags.val[i]?.map (·.len.val)).getD 0) b
-  have renders (b : Std.U8) : ∀ i f, frags.val[i]? = some f → Renders c frags (collects c) i f.len.val (pick b i) (new i) := by
+  have renders (b : Std.U8) : ∀ i f, frags.val[i]? = some f → Renders c frags (collects c) i f.len.val (pick b i) (new i) True (wrong i) := by
     intro i f h
     have s := shows_ i f h
     by_cases e : ∃ a, S i a
@@ -85,11 +86,11 @@ theorem written (linked : FrameRender.Linked σ) (c : FragContext (σ := σ)) (a
       exact s.gives (by rw [is]; exact s.size _ e.choose_spec) (.inl (by rw [is]; exact e.choose_spec))
     · have is : pick b i = List.replicate f.len.val b := by simp only [pick]; rw [dite_eq_right e,h]; rfl
       exact s.gives (by rw [is]; simp) (.inr fun a m => e ⟨a,m⟩)
-  obtain ⟨r,out',run,len',done_⟩ := run_exact linked c alone frags clear (pick 0#u8) new (renders 0#u8) fits base out (fun f h => start 0 f h) wide room
-  obtain ⟨r2,out2,run2,_,done2⟩ := run_exact linked c alone frags clear (pick 1#u8) new (renders 1#u8) fits base out (fun f h => start 0 f h) wide room
+  obtain ⟨r,out',run,len',far,done_⟩ := run_exact linked c alone frags clear (pick 0#u8) new (renders 0#u8) fits base out (fun f h => start 0 f h) wide room
+  obtain ⟨r2,out2,run2,_,_,done2⟩ := run_exact linked c alone frags clear (pick 1#u8) new (renders 1#u8) fits base out (fun f h => start 0 f h) wide room
   rw [run] at run2
   obtain ⟨rfl,rfl⟩ : r = r2 ∧ out' = out2 := by simpa using run2
-  refine ⟨r,out',run,len',fun w yes => ⟨(done_ w yes).1,fun i f h => ?_⟩⟩
+  refine ⟨r,out',run,len',far,fun w yes => ⟨(done_ w yes).1,fun i f h => ?_⟩⟩
   have lt := (List.getElem?_eq_some_iff.mp h).1
   have s := shows_ i f h
   have part (b : Std.U8) (left : FrameFill.Left (spans frags) (pick b) clear 0 frags.val.length base.val 0 out.val out'.val) (size : (pick b i).length = f.len.val) :
@@ -126,7 +127,7 @@ theorem cie_shows (linked : Stored σ) {c : FragContext (σ := σ)} (fixed : Sta
     rw [here.raw,List.length_take,List.length_drop]; have := here.inside; omega
   refine ⟨fun a b x y => List.ext_getElem? fun q => once x y q id,fun a x => x.length.trans size,some_,by simp,fun record w out is ready len _ => ?_⟩
   obtain ⟨q,w',out',run,len',bad,good⟩ := cie_written linked fixed (is ▸ at_) here kind (planned record) alone w out ready (len.trans size.symm)
-  exact ⟨q,w',out',run,len'.trans size,bad,fun h => by obtain ⟨a,b,d⟩ := good h; exact ⟨a,b,by rw [d]; simp⟩⟩
+  exact ⟨q,w',out',run,len'.trans size,fun e h => ⟨bad e h,trivial⟩,fun h => by obtain ⟨a,b,d⟩ := good h; exact ⟨a,b,by rw [d]; simp⟩⟩
 
 /-- An FDE for `written`. -/
 theorem fde_shows (linked : Stored σ) {c : FragContext (σ := σ)} (fixed : Static c) {frags : Slice bald_layout_script_types.Frag} {collect : Bool} {i : Nat}
@@ -151,7 +152,7 @@ theorem fde_shows (linked : Stored σ) {c : FragContext (σ := σ)} (fixed : Sta
     · exact once x.wrote y.wrote q h
   · obtain ⟨q,w',out',run,len',bad,good⟩ := fde_written linked fixed (is ▸ at_) here kind owner (planned record) alone behind isCie points room bytes_ (by omega) reads w out ready
       (len.trans full.symm) space
-    exact ⟨q,w',out',run,len'.trans full,bad,good⟩
+    exact ⟨q,w',out',run,len'.trans full,fun e h => ⟨bad e h,trivial⟩,good⟩
 
 #print axioms once
 #print axioms written

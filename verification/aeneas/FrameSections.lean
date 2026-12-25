@@ -8,12 +8,12 @@ open bald_output_apply_eh
 namespace FrameSections
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-private theorem unbind {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) :
+theorem unbind {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) :
     ∃ x, m = ok x ∧ f x = ok out := by
   cases m <;> simp_all
 
 /-- Without overflow checks, the translation lifts the wrapped result. -/
-private theorem pure_ {α : Type} (x : α) : lift x = ok x := rfl
+theorem pure_ {α : Type} (x : α) : lift x = ok x := rfl
 
 abbrev Image := bald_parallel_write.image.ImageMut
 /-- The bytes of the file. -/

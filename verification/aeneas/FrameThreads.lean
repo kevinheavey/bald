@@ -24,9 +24,10 @@ structure Shared (σ : Type) [Foreign σ] [Calls σ] : Prop where
       | .Err e => (.Err e,out))
 
 /-- A thread returned `y` for the run `r`: the rows of its records, whose bytes are in place. -/
-def Did (S : bald_layout_script_types.Frag → List Std.U8 → Prop) (new : bald_layout_script_types.Frag → List (Std.U64 × Std.U64)) (r : Run)
+def Did (S : bald_layout_script_types.Frag → List Std.U8 → Prop) (new : bald_layout_script_types.Frag → List (Std.U64 × Std.U64))
+    (wrong : bald_layout_script_types.Frag → Prop) (r : Run)
     (y : core.result.Result (WrittenRun (σ := σ)) anyhow.Error × Run) : Prop :=
-  y.2.bytes.val.length = r.bytes.val.length ∧ ∀ w, y.1 = .Ok w → w.fdes.val = r.frags.val.flatMap new ∧
+  y.2.bytes.val.length = r.bytes.val.length ∧ (∀ e, y.1 = .Err e → ∃ f ∈ r.frags.val, wrong f) ∧ ∀ w, y.1 = .Ok w → w.fdes.val = r.frags.val.flatMap new ∧
     ∀ f ∈ r.frags.val, S f ((y.2.bytes.val.drop (f.out_off.val-r.start.val)).take f.len.val)
 
 theorem rows_all (new : bald_layout_script_types.Frag → List (Std.U64 × Std.U64)) (l : List bald_layout_script_types.Frag) :
@@ -39,10 +40,10 @@ theorem rows_all (new : bald_layout_script_types.Frag → List (Std.U64 × Std.U
   simp [this]
 
 theorem mapped (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} (alone : c.recording = false) (whole : Whole c.layout.eh)
-    {S : bald_layout_script_types.Frag → List Std.U8 → Prop} {new : bald_layout_script_types.Frag → List (Std.U64 × Std.U64)} {size : Nat} {r : Run} (room : Room size r)
-    (small : size ≤ Std.Usize.max) (shows_ : ∀ (i : Nat) f, r.frags.val[i]? = some f → Shows c r.frags (collects c) i f.len.val (S f) (new f))
+    {S : bald_layout_script_types.Frag → List Std.U8 → Prop} {new : bald_layout_script_types.Frag → List (Std.U64 × Std.U64)} {wrong : bald_layout_script_types.Frag → Prop} {size : Nat} {r : Run} (room : Room size r)
+    (small : size ≤ Std.Usize.max) (shows_ : ∀ (i : Nat) f, r.frags.val[i]? = some f → Shows c r.frags (collects c) i f.len.val (S f) (new f) (wrong f))
     (clear : Bool) (out : Slice Std.U8) (len : out.val.length = r.bytes.val.length) :
-    ∃ q out', write_mapped false clear c r.frags r.start out = ok (q,out') ∧ Did S new r (q,{ r with bytes := out' }) := by
+    ∃ q out', write_mapped false clear c r.frags r.start out = ok (q,out') ∧ Did S new wrong r (q,{ r with bytes := out' }) := by
   have go : write_mapped false clear c r.frags r.start out = write_run false clear false c r.frags 0#usize r.start out := by
     unfold write_mapped
     cases h : c.layout.eh.header_proof with
@@ -51,10 +52,13 @@ theorem mapped (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} (al
       simp [core.option.Option.as_ref,core.option.Option.is_some_and,
         write_mapped.closure.Insts.CoreOpsFunctionFnOnceTupleShared6BoxHeaderProofBool.call_once,whole p h]
   have short := room.short
-  obtain ⟨q,out',run,size_,good⟩ := FrameWrittenRun.written linked c alone r.frags clear (fun i => match r.frags.val[i]? with | some f => S f | none => fun _ => False)
-    (fun i => (r.frags.val[i]?.map new).getD []) (fun i f h => by simpa only [h,Option.map_some,Option.getD_some] using shows_ i f h) room.fits r.start out
+  obtain ⟨q,out',run,size_,far,good⟩ := FrameWrittenRun.written linked c alone r.frags clear (fun i => match r.frags.val[i]? with | some f => S f | none => fun _ => False)
+    (fun i => (r.frags.val[i]?.map new).getD []) (wrong := fun i => ∀ f, r.frags.val[i]? = some f → wrong f)
+    (fun i f h => by simpa only [h,Option.map_some,Option.getD_some,Option.some.injEq,forall_eq'] using shows_ i f h) room.fits r.start out
     (fun i f h => (room.inside f (List.mem_of_getElem? h)).1) (by omega) (fun i f h => by have := (room.inside f (List.mem_of_getElem? h)).2; omega)
-  refine ⟨q,out',go.trans run,by simp only; omega,fun w yes => ?_⟩
+  refine ⟨q,out',go.trans run,by simp only; omega,fun e no => ?_,fun w yes => ?_⟩
+  · obtain ⟨i,f,h,w⟩ := far e no
+    exact ⟨f,List.mem_of_getElem? h,w f h⟩
   obtain ⟨rows,bytes⟩ := good w yes
   refine ⟨rows.trans (rows_all new _),fun f m => ?_⟩
   obtain ⟨i,h⟩ := List.getElem?_of_mem m
@@ -70,9 +74,9 @@ theorem residual {T E : Type} (e : E) :
 
 /-- One thread. -/
 theorem thread (linked : FrameRender.Linked σ) (shared : Shared σ) {c : FragContext (σ := σ)} (alone : c.recording = false) (whole : Whole c.layout.eh)
-    {S : bald_layout_script_types.Frag → List Std.U8 → Prop} {new : bald_layout_script_types.Frag → List (Std.U64 × Std.U64)} {size : Nat} {r : Run} (room : Room size r)
-    (small : size ≤ Std.Usize.max) (shows_ : ∀ (i : Nat) f, r.frags.val[i]? = some f → Shows c r.frags (collects c) i f.len.val (S f) (new f)) (compare : Bool) :
-    ∃ y, write_records.closure.Insts.CoreOpsFunctionFnTupleRunResultWrittenRunError.call (false,compare,c) r = ok y ∧ Did S new r y := by
+    {S : bald_layout_script_types.Frag → List Std.U8 → Prop} {new : bald_layout_script_types.Frag → List (Std.U64 × Std.U64)} {wrong : bald_layout_script_types.Frag → Prop} {size : Nat} {r : Run} (room : Room size r)
+    (small : size ≤ Std.Usize.max) (shows_ : ∀ (i : Nat) f, r.frags.val[i]? = some f → Shows c r.frags (collects c) i f.len.val (S f) (new f) (wrong f)) (compare : Bool) :
+    ∃ y, write_records.closure.Insts.CoreOpsFunctionFnTupleRunResultWrittenRunError.call (false,compare,c) r = ok y ∧ Did S new wrong r y := by
   have direct := mapped linked alone whole room small shows_
   unfold write_records.closure.Insts.CoreOpsFunctionFnTupleRunResultWrittenRunError.call
   cases compare with
@@ -104,7 +108,7 @@ theorem thread (linked : FrameRender.Linked σ) (shared : Shared σ) {c : FragCo
       | Err e =>
         simp only at run
         simp only [run,bind_ok,uncurry_apply_pair,core.result.Result.Insts.CoreOpsTry.branch,residual]
-        exact ⟨(.Err e,r),rfl,rfl,fun w h => by cases h⟩
+        exact ⟨(.Err e,r),rfl,rfl,fun e' _ => did.2.1 e rfl,fun w h => by cases h⟩
 
 /-- How many rows a thread returned. -/
 def count : core.result.Result (WrittenRun (σ := σ)) anyhow.Error → Nat
@@ -122,14 +126,14 @@ omit [Calls σ] in
 theorem rows_exact (header : Bool) : ∀ (l : List (core.result.Result (WrittenRun (σ := σ)) anyhow.Error)) (iter : alloc.vec.into_iter.IntoIter (core.result.Result (WrittenRun (σ := σ)) anyhow.Error))
     (rows : alloc.vec.Vec (Std.U64 × Std.U64)) (slots : alloc.vec.Vec (alloc.vec.Vec bald_input_cache_types.FdeOutputSlot)), iter.val = l →
     rows.val.length+(l.map count).sum ≤ Std.Usize.max →
-    ∃ r, write_records_loop0 iter false header rows slots = ok r ∧ ∀ rows' slots', r = .Ok (rows',slots') →
+    ∃ r, write_records_loop0 iter false header rows slots = ok r ∧ (∀ e, r = .Err e → .Err e ∈ l) ∧ ∀ rows' slots', r = .Ok (rows',slots') →
       ∃ ws : List (WrittenRun (σ := σ)), l = ws.map .Ok ∧ (header = true → rows'.val = rows.val ++ ws.flatMap (·.fdes.val))
   | [], iter, rows, slots, is, _ => by
     have next : alloc.vec.into_iter.IteratorIntoIter.next iter = ok (none,iter) := by
       unfold alloc.vec.into_iter.IteratorIntoIter.next; split
       · rfl
       · rename_i h; rw [is] at h; cases h
-    refine ⟨_,LoopRounds.last (x := (iter,rows,slots)) (by simp only [write_records_loop0.body,next,bind_ok,uncurry_apply_pair]; rfl),fun rows' slots' h => ⟨[],rfl,fun _ => ?_⟩⟩
+    refine ⟨_,LoopRounds.last (x := (iter,rows,slots)) (by simp only [write_records_loop0.body,next,bind_ok,uncurry_apply_pair]; rfl),(fun _ h => by cases h),fun rows' slots' h => ⟨[],rfl,fun _ => ?_⟩⟩
     cases h; simp
   | x :: l, iter, rows, slots, is, room => by
     obtain ⟨iter',next,is'⟩ : ∃ iter', alloc.vec.into_iter.IteratorIntoIter.next iter = ok (some x,iter') ∧ iter'.val = l := by
@@ -140,7 +144,7 @@ theorem rows_exact (header : Bool) : ∀ (l : List (core.result.Result (WrittenR
     cases x with
     | Err e =>
       refine ⟨.Err e,LoopRounds.last (x := (iter,rows,slots)) (by
-        simp only [write_records_loop0.body,next,bind_ok,uncurry_apply_pair,core.result.Result.Insts.CoreOpsTry.branch,residual,bind_ok]),fun _ _ h => by cases h⟩
+        simp only [write_records_loop0.body,next,bind_ok,uncurry_apply_pair,core.result.Result.Insts.CoreOpsTry.branch,residual,bind_ok]),(fun _ h => by cases h; simp),fun _ _ h => by cases h⟩
     | Ok w =>
       simp only [count] at room
       obtain ⟨rows1,more,isMore⟩ : ∃ rows1, (if header = true then alloc.vec.Vec.extend (core.iter.traits.collect.IntoIteratorVec (Std.U64 × Std.U64)) rows w.fdes else ok rows) = ok rows1 ∧
@@ -149,15 +153,15 @@ theorem rows_exact (header : Bool) : ∀ (l : List (core.result.Result (WrittenR
         · obtain ⟨u,run,is⟩ := extended rows w.fdes (by omega)
           exact ⟨u,run,fun _ => is,by rw [is,List.length_append]⟩
         · exact ⟨rows,rfl,fun h => by contradiction,by omega⟩
-      obtain ⟨r,run,good⟩ := rows_exact header l iter' rows1 slots is' (by omega)
+      obtain ⟨r,run,far,good⟩ := rows_exact header l iter' rows1 slots is' (by omega)
       refine ⟨r,(LoopRounds.more (x := (iter,rows,slots)) (y := (iter',rows1,slots)) (by
-        simp only [write_records_loop0.body,next,bind_ok,uncurry_apply_pair,core.result.Result.Insts.CoreOpsTry.branch,more,Bool.false_eq_true,ite_false])).trans run,fun rows' slots' h => ?_⟩
+        simp only [write_records_loop0.body,next,bind_ok,uncurry_apply_pair,core.result.Result.Insts.CoreOpsTry.branch,more,Bool.false_eq_true,ite_false])).trans run,(fun e h => List.mem_cons_of_mem _ (far e h)),fun rows' slots' h => ?_⟩
       obtain ⟨ws,all,rest⟩ := good rows' slots' h
       exact ⟨w :: ws,by rw [all]; rfl,fun h => by rw [rest h,isMore.1 h]; simp⟩
 
 omit [Calls σ] in
-theorem few {S : bald_layout_script_types.Frag → List Std.U8 → Prop} {new : bald_layout_script_types.Frag → List (Std.U64 × Std.U64)} :
-    ∀ {rs : List Run} {ys : List (core.result.Result (WrittenRun (σ := σ)) anyhow.Error × Run)}, List.Forall₂ (Did S new) rs ys →
+theorem few {S : bald_layout_script_types.Frag → List Std.U8 → Prop} {new : bald_layout_script_types.Frag → List (Std.U64 × Std.U64)}
+    {wrong : bald_layout_script_types.Frag → Prop} : ∀ {rs : List Run} {ys : List (core.result.Result (WrittenRun (σ := σ)) anyhow.Error × Run)}, List.Forall₂ (Did S new wrong) rs ys →
       (∀ f ∈ rs.flatMap (·.frags.val), (new f).length ≤ 1) → ((ys.map (·.1)).map count).sum ≤ (rs.flatMap (·.frags.val)).length
   | _, _, .nil, _ => by simp
   | r :: rs, y :: ys, .cons did rest, short => by
@@ -173,13 +177,13 @@ theorem few {S : bald_layout_script_types.Frag → List Std.U8 → Prop} {new : 
       cases e : y.1 with
       | Err _ => exact Nat.zero_le _
       | Ok w =>
-        rw [count,(did.2 w e).1]
+        rw [count,(did.2.2 w e).1]
         exact one _ fun f m => short f (by rw [List.flatMap_cons]; exact List.mem_append_left _ m)
     simp only [List.map_cons,List.sum_cons,List.flatMap_cons,List.length_append]; omega
 
 omit [Calls σ] in
-theorem gather {S : bald_layout_script_types.Frag → List Std.U8 → Prop} {new : bald_layout_script_types.Frag → List (Std.U64 × Std.U64)} :
-    ∀ {rs : List Run} {ys : List (core.result.Result (WrittenRun (σ := σ)) anyhow.Error × Run)}, List.Forall₂ (Did S new) rs ys →
+theorem gather {S : bald_layout_script_types.Frag → List Std.U8 → Prop} {new : bald_layout_script_types.Frag → List (Std.U64 × Std.U64)}
+    {wrong : bald_layout_script_types.Frag → Prop} : ∀ {rs : List Run} {ys : List (core.result.Result (WrittenRun (σ := σ)) anyhow.Error × Run)}, List.Forall₂ (Did S new wrong) rs ys →
       Same rs (ys.map (·.2)) ∧ ∀ ws : List (WrittenRun (σ := σ)), ys.map (·.1) = ws.map .Ok →
         ws.flatMap (·.fdes.val) = (rs.flatMap (·.frags.val)).flatMap new ∧ ∀ r ∈ rs, ∃ (k : Nat) (r' : Run), rs[k]? = some r ∧ (ys.map (·.2))[k]? = some r' ∧
           ∀ f ∈ r.frags.val, S f ((r'.bytes.val.drop (f.out_off.val-r.start.val)).take f.len.val)
@@ -193,7 +197,7 @@ theorem gather {S : bald_layout_script_types.Frag → List Std.U8 → Prop} {new
     | cons w ws =>
       simp only [List.map_cons,List.cons.injEq] at h
       obtain ⟨rows,each_⟩ := good ws h.2
-      obtain ⟨own,bytes⟩ := did.2 w h.1
+      obtain ⟨own,bytes⟩ := did.2.2 w h.1
       refine ⟨by simp only [List.flatMap_cons,List.flatMap_append,rows,own],fun q m => ?_⟩
       rcases List.mem_cons.mp m with rfl | m
       · exact ⟨0,y.2,rfl,rfl,bytes⟩
@@ -204,11 +208,12 @@ theorem gather {S : bald_layout_script_types.Frag → List Std.U8 → Prop} {new
 theorem records_exact (linked : FrameRender.Linked σ) (shared : Shared σ) (par : bald_par.Par) {c : FragContext (σ := σ)} (alone : c.recording = false)
     (arch : c.layout.arch = .X86_64) (whole : Whole c.layout.eh) {frags : alloc.vec.Vec bald_layout_script_types.Frag} (all : c.layout.eh.frags = frags)
     {S : bald_layout_script_types.Frag → List Std.U8 → Prop} {new : bald_layout_script_types.Frag → List (Std.U64 × Std.U64)}
-    (shows_ : ∀ (part : Slice bald_layout_script_types.Frag) (i : Nat) f, part.val[i]? = some f → f ∈ frags.val →
-      Shows c part (collects c) i f.len.val (S f) (new f))
+    {wrong : bald_layout_script_types.Frag → Prop} (shows_ : ∀ (part : Slice bald_layout_script_types.Frag) (i : Nat) f, part.val[i]? = some f → f ∈ frags.val →
+      Shows c part (collects c) i f.len.val (S f) (new f) (wrong f))
     (header preserve : Bool) (out : Slice Std.U8) (size : c.layout.eh.size.val = out.val.length)
     (fits : FrameRuns.Fits out.val.length 0 (spans frags.deref)) :
-    ∃ r out', write_records par c header preserve out = ok (r,out') ∧ out'.val.length = out.val.length ∧ ∀ rows slots, r = .Ok (rows,slots) →
+    ∃ r out', write_records par c header preserve out = ok (r,out') ∧ out'.val.length = out.val.length ∧
+      (∀ e, r = .Err e → ∃ f ∈ frags.val, wrong f) ∧ ∀ rows slots, r = .Ok (rows,slots) →
       (header = true → rows.val = frags.val.flatMap new) ∧ ∀ f ∈ frags.val, S f ((out'.val.drop f.out_off.val).take f.len.val) := by
   have big : bald_elf_types.Arch.big_endian c.layout.arch = ok false := by rw [arch]; simp [bald_elf_types.Arch.big_endian]
   have plain : Plain c.layout.eh frags.deref.val := fun f _ => shared.lengths _ _ whole
@@ -239,7 +244,7 @@ theorem records_exact (linked : FrameRender.Linked σ) (shared : Shared σ) (par
   rw [isFrags] at cover
   have mine : ∀ r ∈ runs.val, ∀ f ∈ r.frags.val, f ∈ frags.val := fun r m f h => by rw [← cover]; exact List.mem_flatMap.mpr ⟨r,m,h⟩
   obtain ⟨results,back',ys,gone,each_,isResults,isBack⟩ := ParLaws.collect_lent
-    (fn := write_records.closure.Insts.CoreOpsFunctionFnTupleRunResultWrittenRunError) par runs (false,k,c) (Did S new) fun r m =>
+    (fn := write_records.closure.Insts.CoreOpsFunctionFnTupleRunResultWrittenRunError) par runs (false,k,c) (Did S new wrong) fun r m =>
       thread linked shared alone whole (rooms r m) (by rw [lo]; exact out.property)
         (fun i f h => shows_ r.frags i f h (mine r m f (List.mem_of_getElem? h))) k
   obtain ⟨same,good⟩ := gather each_
@@ -249,17 +254,24 @@ theorem records_exact (linked : FrameRender.Linked σ) (shared : Shared σ) (par
   have bound := few each_ (by rw [cover]; exact short)
   rw [cover] at bound
   have none_yet (n : Std.Usize) : (alloc.vec.Vec.with_capacity (Std.U64 × Std.U64) n).val = [] := by simp [alloc.vec.Vec.with_capacity]
-  obtain ⟨r,loop_,rows_⟩ := rows_exact header _ results (alloc.vec.Vec.with_capacity (Std.U64 × Std.U64) (if header = true then c.layout.eh.fde_count else 0#usize)) (alloc.vec.Vec.new _)
+  obtain ⟨r,loop_,far,rows_⟩ := rows_exact header _ results (alloc.vec.Vec.with_capacity (Std.U64 × Std.U64) (if header = true then c.layout.eh.fde_count else 0#usize)) (alloc.vec.Vec.new _)
     isResults (by have := frags.property; rw [none_yet,List.length_nil,Nat.zero_add]; omega)
   have choice : (if header = true then ok c.layout.eh.fde_count else ok 0#usize) = ok (if header = true then c.layout.eh.fde_count else 0#usize) := by split <;> rfl
   obtain ⟨size_,joined⟩ := join back' (by rw [isBack]; exact same)
-  refine ⟨r,back back',?_,size_.trans lo,fun rows slots yes => ?_⟩
+  refine ⟨r,back back',?_,size_.trans lo,fun e no => ?_,fun rows slots yes => ?_⟩
   · unfold write_records
     simp only [all,linked.arc,bind_ok,hp,hd,hk,ho,big,cut_,uncurry_apply_pair,bald_par.Par.into_iter.lent,rayon.iter.ParallelIterator.map.lent,gone,choice,alone,
       Bool.false_eq_true,ite_false]
     refine (Aeneas.Std.bind_ok results _).trans ?_
     rw [loop_]
     exact Aeneas.Std.bind_ok _ _
+  · obtain ⟨y,my,is⟩ := List.mem_map.mp (far e no)
+    obtain ⟨j,hj⟩ := List.getElem?_of_mem my
+    obtain ⟨hj,is'⟩ := List.getElem?_eq_some_iff.mp hj
+    have did := (List.forall₂_iff_get.mp each_).2 j (by rw [each_.length_eq]; exact hj) hj
+    simp only [List.get_eq_getElem,is'] at did
+    obtain ⟨f,m,w⟩ := did.2.1 e is
+    exact ⟨f,mine _ (List.getElem_mem _) f m,w⟩
   · obtain ⟨ws,oks,table⟩ := rows_ rows slots yes
     obtain ⟨own,places⟩ := good ws oks
     refine ⟨fun h => by rw [table h,own,cover,none_yet,List.nil_append],fun f m => ?_⟩
