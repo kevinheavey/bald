@@ -311,7 +311,7 @@ modules = { Straight = [], PartialLoop = [], DynamicRows = ["imported", "placed"
 roots = ["crate::elf_hash", "crate::elf_hash_cstr", "crate::gnu_hash", "crate::gnu_hash_cstr", "crate::_::new", "crate::_::table_size"]
 labels = true
 cases = "ElfHashCases"
-modules = { Straight = [], LoopRounds = [], DynHashLoops = [], SysvHash = ["whole", "cstr"], DynHashGroups = ["plain"], DynHashRefines = ["string", "dimensions", "tableSize"] }
+modules = { Straight = [], LoopRounds = [], DynHashLoops = [], SysvHash = ["whole", "cstr"], DynHashGroups = ["plain"], DynHashRefines = ["string", "dimensions", "tableSize", "usable"] }
 
 [output-dyn-tags]
 roots = ["crate::entries"]
