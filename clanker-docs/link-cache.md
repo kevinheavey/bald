@@ -499,12 +499,27 @@ Files without `-ffunction-sections` have such code without any local name: all t
 and such files too, and showed:
 
 - A patch laid out a file again that had not changed, while the link had left the winner out. The losing code got the name, and the next edit that used the name called it.
-  In a program that was refused, in a library not.
+  In a program that was refused, in a library not. The release 1.1.0 [has this fault in programs too](#the-wrong-call-of-110).
 - A section stayed, with its imports, because another definition of a name there was in use.
 - With `--icf`, code that the link had left out counted as a user, since folded code has no place either.
 - A function counted as used if an older version of an edited file had named it.
-- That fault hid another one. A patch notes what the kept sections of a file use that it lays out. If nothing used a function then and an edit of another file uses it again,
-  the note does not say what it needs, and its import could go. `live_users` now asks which sections of such files are kept too.
+
+<a id="a-note-that-goes-out-of-date"></a>
+**A note that goes out of date.** For each file that it lays out, a patch notes what the kept sections use (`used` in the state). If nothing calls a function then, the
+note does not say what it needs. When an edit of another file calls it again, the file stays as it is, and so does its note. If the same edit takes away the last other use of
+an import that the function needs, the patch dropped the import. An ordinary program without `-ffunction-sections` then printed a wrong number, without an error. The note
+is still out of date in this case. `live_users` does not rely on it alone any more: it also asks whether the sections that name something else are kept.
+The test is `an_import_stays_for_a_function_that_is_used_again_after_its_file_was_noted`. The releases 1.0.0 and 1.1.0 linked such a program correctly.
+
+<a id="the-wrong-call-of-110"></a>
+**The wrong call of 1.1.0.** The release 1.1.0 can call the wrong function after a relink; 1.0.0 does not in the cases tried. The cases found need all of these:
+
+- C or C++ with `__attribute__((weak))` on a function that another file defines too, without `weak`.
+- The file with the weak one was compiled without `-ffunction-sections`, so that its functions share a section, and the program is linked with `--gc-sections`.
+- One edit takes away the last use of that file, a later one uses it again, and then one calls the function.
+
+Programs with debug information are relinked this way by default. `--no-incremental` avoids the fault, and so does `-ffunction-sections` in the cases tried. The test is
+`a_losing_definition_does_not_get_the_name_of_one_that_the_link_left_out`.
 
 The same test showed one more fault, without local names. The record of a full link tells a section by its index in its file. After an edit of the file, a patch still looked
 sections up there. If the index was a root in the old file, such as a note, a later patch kept an import that nothing used any more.
