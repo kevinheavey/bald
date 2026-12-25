@@ -406,7 +406,9 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
     (`inactive_skips` in [ScanDrop](../verification/aeneas/ScanDrop.lean)). `DensePasses` and `GrowingPasses`, for tables with several shards, have no proof.
   - Its list has the symbols of the named files in the order of the command (`Listed`). `eager::collect` makes the list and has no proof.
   - The rows of a member spell its names (`Spelled`), and no name comes from the command line alone, as with `-u`.
-  - No example has shown that these assumptions can hold together with the others.
+
+  All its assumptions hold together for the second example ([tracked_pair](../verification/aeneas/TrackedPair.lean)), whose files are in one group.
+  Its visits are all in a first pass, so it shows nothing about a group that is read again.
 - How many links of the survey meet all assumptions of `scan_loads` is not known. Tests that covered some of them, on 25 December 2026 in GNU mode,
   found these failures among the 66 links with a C library, which are those that run `settle_in_scan_order`:
   - In the six Rust links without a static C library, a group defines a name after its first provider (`group_shadows`). It is
