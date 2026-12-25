@@ -450,6 +450,7 @@ private def work (ring : bald_gc_state.GroupRing) : GcWork Unit Unit where
   pinned := []
   kept _ := False
   asked := [start]
+  look word := if word = start then some 0 else none
   defined := defined
   selected _ := []
   entry := [sec 1#u32]
@@ -686,23 +687,6 @@ private theorem shown {n : Place} {old f s name_} (shows : Shows [object] n old 
   have low := (loaded at_).mp shows.loaded
   exact ⟨zero,rfl,rfl,low.1,low.2,at_⟩
 
-private theorem worded : Worded [object] [parsed] bound [start] defined fun _ => [] where
-  finds file old f sym y n w hold row global mw _ leads _ _ := by
-    obtain ⟨zero,rfl,rfl⟩ := holds hold
-    obtain ⟨two,_⟩ := named_start sym y row global
-    obtain rfl := (leads_start zero two).mp leads
-    obtain rfl : w = start := by simpa using mw
-    exact ⟨sec 1#u32,by simp [defined],rfl⟩
-  found w _ t is := by
-    unfold defined at is
-    split at is
-    case isFalse => cases is
-    rename_i same
-    subst same
-    obtain rfl := Option.some.inj is
-    exact ⟨0,object,info,2,_,held,rfl,by decide,by decide +kernel,(leads_start rfl rfl).mpr rfl,object,info,⟨1,1,6,64,16,0,0,0⟩,held,by rw [infos]; simp,rfl,by decide⟩
-  picks _ _ _ mem := by cases mem
-
 private theorem started : Started (σ := Unit) resolution ⟨.new _,⟨[]⟩⟩ ⟨.new _,0#u64⟩ [object] [parsed] bound where
   numbered q k := by simp
   good := ⟨by simp [MarkerRefs.rowsOf],by simp [MarkerRefs.rowsOf]⟩
@@ -760,7 +744,47 @@ theorem driven : ∃ (ring : bald_gc_state.GroupRing), GcDriven (work ring) [obj
     plain := by simp [work,spelled]
     pinned := by simp [work]
     roots := by simp [work]
-    worded := worded
+    defined := fun word t => by
+      show defined word = some t ↔ _
+      unfold defined
+      constructor
+      · intro is
+        split at is
+        case isFalse => cases is
+        rename_i same
+        obtain rfl := Option.some.inj is
+        exact ⟨0,_,⟨0#u32,2#u32⟩,obj,by simp [work,same],rfl,rfl,rfl,rfl,(homes _ _).mpr (.inr ⟨rfl,rfl⟩)⟩
+      · rintro ⟨id,g,s,o,look,global,def_,there,file_,home⟩
+        have look : (if word = start then some 0 else none) = some id := look
+        split at look
+        case isFalse => cases look
+        rename_i same
+        obtain rfl := Option.some.inj look
+        obtain rfl := Option.some.inj global
+        obtain rfl : (⟨0#u32,2#u32⟩ : bald_output_apply_types.bald_input_types.InputSymbolId) = s := by simpa [bound] using def_
+        obtain ⟨_,rfl⟩ := sole there
+        rw [ite_eq_left same]
+        rcases (homes _ _).mp home with ⟨no,_⟩ | ⟨_,one⟩
+        · cases no
+        · exact congrArg some (spot_inj (Prod.ext file_.symm one.symm))
+    marked := fun _ _ mem => by simp [work] at mem
+    bound := fun file old f u sym y ids id hold here has row low number word mw _ => by
+      obtain ⟨rfl,rfl,rfl⟩ := holds hold
+      obtain rfl := Option.some.inj has
+      obtain rfl : word = start := by simpa using mw
+      have := List.mem_of_getElem? number
+      obtain rfl : id = 0#u32 := by simpa using this
+      simp [work]
+    defines := fun word _ id g s look global def_ => by
+      have look : (if word = start then some 0 else none) = some id := look
+      split at look
+      case isFalse => cases look
+      rename_i same
+      obtain rfl := Option.some.inj look
+      obtain rfl := Option.some.inj global
+      obtain rfl : (⟨0#u32,2#u32⟩ : bald_output_apply_types.bald_input_types.InputSymbolId) = s := by simpa [bound] using def_
+      exact ⟨object,info,parsed,_,0#u32,_,held,rfl,rfl,rfl,by simp [parsed],by simp [parsed],rfl,by rw [same]; decide +kernel⟩
+    spells := fun _ _ mem => by simp [work,resolution] at mem
     all := by simp [work]
     only_ := by simp [work]
     entry := by simp [work,rootsOf,defined]
