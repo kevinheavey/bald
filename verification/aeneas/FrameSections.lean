@@ -250,10 +250,10 @@ structure Room (out : Image) (layout : bald_output_apply_eh.bald_output_eh_recor
 
 /-- The rows as the table gets them. -/
 def Sorted (par : bald_par.Par) (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) (rows table : alloc.vec.Vec (Std.U64 × Std.U64)) : Prop :=
-  ∃ sorted, bald_bucket_sort.sort_by_position (σ := σ) (Pair.Insts.CoreCmpOrd core.cmp.OrdU64 core.cmp.OrdU64) (BuiltinCopy (Std.U64 × Std.U64))
+  ∃ sorted, bald_output_apply_eh.bald_bucket_sort.sort_by_position (σ := σ) (Pair.Insts.CoreCmpOrd core.cmp.OrdU64 core.cmp.OrdU64) (BuiltinCopy (Std.U64 × Std.U64))
       write_eh_frame.closure_5.Insts.CoreOpsFunctionFnTupleShared6PairU64U64U64 par rows () = ok sorted ∧
     match layout.eh.table with
-    | .Unique => keep_first (σ := σ) sorted = ok table
+    | .Unique => keep_first sorted = ok table
     | _ => sorted = table
 
 theorem no_plan {out : Image} {eh : bald_layout_script_types.EhFrames (σ := σ)} (alone : eh.generated = none) (o : bald_layout_merge_types.OutputSection (σ := σ))

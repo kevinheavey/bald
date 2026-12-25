@@ -898,3 +898,4 @@ FrameTargetPlain	output-eh-record	src/lib.rs	symbol.st_value, addend, 0)))	symbo
 FrameSectionsTail	output-apply-eh	src/lib.rs	        .fill(0);	        .fill(1);	some [(9, 8), (1, 8), (9, 8), (2, 20), (0, 8), (9, 12)]	some [(9, 8), (1, 8), (9, 8), (2, 20), (1, 8), (9, 12)]	FrameSections	tail
 FrameSectionsStart	output-apply-eh	src/lib.rs	usize::try_from(osec.offset + layout.eh.base)	usize::try_from(osec.offset)	some [(9, 8), (1, 8), (9, 8), (2, 20), (0, 8), (9, 12)]	some [(9, 6), (1, 8), (9, 10), (2, 20), (0, 8), (9, 12)]	FrameSections	placed
 FrameCompleteRoom	output-apply-eh	src/lib.rs	if layout.eh.base.saturating_add(layout.eh.size) > osec.size {	if layout.eh.base.saturating_add(layout.eh.size) >= osec.size {	some [(9, 8), (1, 8), (9, 8), (2, 20), (0, 8), (9, 12)]	none	FrameComplete	complete
+FrameKeepFirst	output-apply-eh	src/lib.rs	|row, last| row.0 == last.0	|row, last| row.1 == last.1	[(1, 1), (2, 2)]	[(1, 1), (1, 2)]	FrameStored	keeps
