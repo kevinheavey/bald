@@ -1739,6 +1739,18 @@ roots = ["crate::in_order", "crate::run", "crate::fill", "crate::relocs", "crate
 cases = "FrameRunsCases"
 modules = { Straight = [], LoopRounds = [], FrameRuns = ["in_order_exact", "run_exact", "apart"], FrameFill = ["fill_exact"], FrameRelocs = ["shares_exact", "in_order_passes"], FrameCursor = ["take_exact"], StubBytes = [], LeFields = [], FrameStores = ["relocate_exact", "fde_exact"], FrameRelocated = ["others", "fields"], FrameSpans = ["counts", "place_exact", "covers", "grows", "pushed", "apart_exact", "distinct"], FrameCies = ["owner_exact", "add_knows", "find_exact", "keeps_owner"], FrameCollect = [], FrameRetain = [], FrameRetained = ["retained"], FrameShared = ["accepted"], FrameLive = ["in_section", "keeps_exact", "answers_exact"], FrameParsed = ["records_exact"], FrameMixed = ["walked", "owned"], FrameMany = ["listed", "serial"], FrameSizes = ["ranged", "pointers_ok", "same_size", "at_first"], FrameFile = ["derives", "collects"], FrameReads = ["reads", "link_live"] }
 
+[eh-frame-live]
+uses = ["eh-frame-collect", "eh-frame-read", "eh-frame-pc-begin", "eh-frame-runs"]
+roots = ["crate::ranges", "crate::dead_ranges", "crate::dead_fde_ranges", "crate::collected_ranges", "crate::all_records_dead"]
+include = ["bald_eh_frame_read::Entry", "bald_eh_frame_read::Format", "bald_eh_frame_read::_::eq", "bald_reloc_records::_", "bald_elf_abi::_", "bald_binary_read::endian::Endian", "bald_input_types::ObjectFile"]
+arbitrary = true
+opaque = ["bald_reloc_records::_::sorted"]
+cases = "FrameDeadCases"
+modules = { FrameDead = ["at_exact", "ranges_exact"], FrameDeadUses = ["dead_exact", "collected_exact", "fde_ranges_exact", "all_dead"] }
+
+[eh-frame-live.models]
+"std.collections.hash.set.HashSetTSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
+
 [eh-frame]
 uses = ["eh-frame-collect", "eh-frame-read", "eh-frame-pc-begin", "eh-frame-runs"]
 roots = ["crate::collect_with_policy", "{impl bald_eh_frame_runs::live::Targets for crate::Source}", "{impl bald_eh_frame_runs::relocs::Offsets for crate::Source}", "{impl bald_eh_frame_collect::walk::Input for crate::Source}"]

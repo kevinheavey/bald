@@ -11,12 +11,10 @@ rust-version.workspace = true
 [dependencies]
 bald-binary-read.workspace = true
 bald-eh-frame-read.workspace = true
+bald-elf-abi.workspace = true
 bald-input-types.workspace = true
 bald-reloc-records.workspace = true
 rustc-hash.workspace = true
-
-[dev-dependencies]
-bald-elf-abi = { path = "../bald-elf-abi" }
 
 [lints]
 workspace = true

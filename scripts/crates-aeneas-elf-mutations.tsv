@@ -576,6 +576,9 @@ FramePcRange	eh-frame-pc-begin	src/lib.rs	let at = record + 8 + size;	let at = r
 FrameHeaderStart	eh-frame-hdr	src/lib.rs	address.wrapping_add(4)	address	[252, 15, 0, 0]	[0, 16, 0, 0]	FrameHeader	refers
 FrameHeaderCode	eh-frame-hdr	src/lib.rs	word::<WRAPS>(code.wrapping_sub(address))	word::<WRAPS>(record.wrapping_sub(address))	[0, 240, 255, 255]	[16, 16, 0, 0]	FrameHeader	written
 FrameHeaderStep	eh-frame-hdr	src/lib.rs	put::<BIG>(out, row * 8 + 4, fde)	put::<BIG>(out, row * 8, fde)	[64, 240, 255, 255, 0, 16, 0, 0]	[0, 16, 0, 0, 0, 0, 0, 0]	FrameHeader	written
+FrameDeadCie	eh-frame-live	src/lib.rs	!used.contains(&record.offset())	used.contains(&record.offset())	[(0, 8), (8, 24)]	[(8, 24)]	FrameDead	ranges_exact
+FrameDeadCode	eh-frame-live	src/lib.rs	|row| row.r_offset < offset)	|row| row.r_offset <= offset)	some 16	none	FrameDead	at_exact
+FrameDeadGap	eh-frame-live	src/lib.rs	if range.start != end {	if range.start < end {	some false	some true	FrameDeadUses	all_dead
 FrameRunOverlap	eh-frame-runs	src/lib.rs	if start < end {	if start + 1 < end {	some false	some true	FrameRuns	in_order_exact
 FrameRunOverrun	eh-frame-runs	src/lib.rs	end <= size	end <= size + 1	some false	some true	FrameRuns	in_order_exact
 FrameRunEnd	eh-frame-runs	src/lib.rs	end: offset + len	end: offset + len / 2	some (2, 0, 32)	some (2, 0, 28)	FrameRuns	run_exact
