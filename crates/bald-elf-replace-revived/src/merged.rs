@@ -18,6 +18,28 @@ fn key(meta: &GsymMeta) -> Key {
     (meta.len, meta.h, meta.c)
 }
 
+/// Whether what the image has of a name, at an address, is in a section that a patch or the link laid out for an object. A
+/// merged string is in none.
+fn laid_out(
+    image: &Image<'_>,
+    shelf: &Shelf<'_, '_, '_>,
+    entries: &[&bald_input_cache_format::EntryView<'_>],
+    (name, address, wanted): (&[u8], u64, &Key),
+) -> bool {
+    let patched = shelf.state.iter().flat_map(|state| &state.objects);
+    if patched.flat_map(|object| &object.names).any(|held| held.name == name && held.address.0 == address) {
+        return true;
+    }
+    let Some(at) = image.elf.offset_of(address) else { return false };
+    let defines = |entry: &&&bald_input_cache_format::EntryView<'_>| {
+        entry.meta().iter().any(|meta| meta.flags & 1 << 20 != 0 && key(meta) == *wanted)
+    };
+    entries.iter().filter(defines).any(|entry| {
+        let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch());
+        blob.is_some_and(|blob| blob.jobs.values().any(|&(start, size)| start <= at && at < start + size))
+    })
+}
+
 /// Fail if an edited object that a patch laid out before no longer has a weak string that the image may have from it.
 pub fn check(
     par: &bald_par::Par,
@@ -47,6 +69,10 @@ pub fn check(
             if symbol.binding() != STB_WEAK
                 || bald_elf_replace_merged::keeps_merged(par, c.object.elf.data, &name, &image.elf, symbol)
             {
+                continue;
+            }
+            // The link lays out most definitions (an inline function that another object has too) in a section of their own.
+            if laid_out(image, shelf, &entries, (&name, symbol.value, wanted)) {
                 continue;
             }
             // The image has the string of the first object that defines it.
