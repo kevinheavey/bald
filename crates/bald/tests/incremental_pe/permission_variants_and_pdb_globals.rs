@@ -186,6 +186,46 @@ fn incremental_pdbs_keep_one_global_record_per_variable() {
     assert!(globals.contains("Pair"), "{globals}");
 }
 
+/// An edit that calls another function of an unchanged object brings its module to the PDB again. The object's variable
+/// that nothing uses stays out of the image, and so its record out of the PDB, where it had the address 0000:0000.
+#[test]
+fn a_patched_pdb_leaves_out_the_variables_that_the_link_collected() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-pdbutil"], false) else { return };
+    let cache = t.path("cache").into_os_string();
+    let compile = |name: &str, text: &str| {
+        t.write(&format!("{name}.c"), text);
+        let options =
+            ["--target=x86_64-windows-msvc", "-O1", "-g", "-gcodeview", "-ffunction-sections", "-fdata-sections"];
+        t.tool("clang", &[&options[..], &["-c", &format!("{name}.c"), "-o", &format!("{name}.obj")]].concat());
+    };
+    compile(
+        "kept",
+        "int unused = 7, used = 8;\nint first(void) { return used; }\nint second(int x) { return x * 3; }\n",
+    );
+    let args = [
+        "/incremental",
+        "--stats",
+        "/entry:entry",
+        "/subsystem:console",
+        "/nodefaultlib",
+        "/debug",
+        "/opt:ref",
+        "/opt:noicf",
+        "edited.obj",
+        "kept.obj",
+    ];
+    for (value, patched) in [("first() + first()", false), ("first() + second(2)", true)] {
+        compile("edited", &format!("int first(void), second(int);\nint entry(void) {{ return {value}; }}\n"));
+        let log = stderr(&t, &[&args[..], &["/out:out.exe", "/pdb:out.pdb"]].concat(), &cache);
+        assert_eq!(log.contains("patch-link:"), patched, "{log}");
+        stderr(&t, &[&args[..], &["/out:fresh.exe", "/pdb:fresh.pdb"]].concat(), OsStr::new("0"));
+        for pdb in ["fresh.pdb", "out.pdb"] {
+            let globals = t.tool("llvm-pdbutil", &["dump", "-globals", pdb]);
+            assert!(globals.contains("`used`") && !globals.contains("`unused`"), "{pdb} of {value}: {globals}\n{log}");
+        }
+    }
+}
+
 /// A PDB lists a public for an `/alternatename` alias exactly while some
 /// object refers to the alias: an edit that adds the first reference adds
 /// the public and one that removes the last reference removes it, as in a

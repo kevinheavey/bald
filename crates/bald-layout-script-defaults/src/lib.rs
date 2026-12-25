@@ -45,7 +45,7 @@ impl DefaultCursor {
             .iter()
             .enumerate()
             .map(|(index, command)| {
-                if script.insert_groups().any(|(insert, range)| insert.anchor().is_some() && range.contains(&index)) {
+                if bald_script_inserts::groups_at(script, index).any(|(_, insert, _)| insert.anchor().is_some()) {
                     return EntryCommand::Insert;
                 }
                 match command {
@@ -363,6 +363,7 @@ fn absent_images(
     if !script.has_output_addresses() || missing.is_empty() {
         return replayed;
     }
+    let keys = Default::default();
     for (command, output) in script.commands().iter().enumerate().filter_map(|(index, command)| {
         command
             .output()
@@ -377,7 +378,7 @@ fn absent_images(
                 arch,
                 (command, address),
                 (page, !separate),
-                &mut replayed,
+                (&keys, &mut replayed),
             );
         }
     }
@@ -493,6 +494,6 @@ pub fn insert_bounds(
         arch,
         (command, dot),
         (inputs.layout.page, !inputs.layout.segments.separate_code),
-        values,
+        (&inputs.index.insert_keys, values),
     );
 }

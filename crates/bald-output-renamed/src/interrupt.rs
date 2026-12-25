@@ -1,7 +1,9 @@
 //! The signal handler cannot take the link's rollback mutex. Publish a snapshot under
 //! WorkingFileGuard so even an interrupt on return from rename sees it.
+use nix::sys::stat::{FchmodatFlags, Mode, fchmodat};
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicPtr, Ordering};
 
@@ -9,6 +11,8 @@ struct Undo {
     output: CString,
     previous: CString,
     stamp: libc::stat,
+    /// The mode the build gave the file, if the link changed that.
+    mode: Option<Mode>,
 }
 
 static UNDO: AtomicPtr<Undo> = AtomicPtr::new(std::ptr::null_mut());
@@ -18,11 +22,12 @@ fn stamp(path: &std::ffi::CStr) -> Option<libc::stat> {
     nix::sys::stat::lstat(path).ok()
 }
 
-pub(super) fn remember(output: &Path, previous: &Path) -> Option<u64> {
+pub(super) fn remember(output: &Path, previous: &Path, mode: Option<&std::fs::Permissions>) -> Option<u64> {
+    let mode = mode.map(|mode| Mode::from_bits_truncate(mode.mode() as libc::mode_t));
     let make = || {
         let output = CString::new(output.as_os_str().as_bytes()).ok()?;
         let previous = CString::new(previous.as_os_str().as_bytes()).ok()?;
-        Some(Undo { stamp: stamp(&output)?, output, previous })
+        Some(Undo { stamp: stamp(&output)?, output, previous, mode })
     };
     let _ = bald_output_stage::cleanup::ROLLBACK.set(restore);
     let undo = make();
@@ -49,8 +54,11 @@ fn restore(staged: Option<&std::ffi::CStr>) {
         && (staged.is_some() || (now.st_ctime == was.st_ctime && now.st_ctime_nsec == was.st_ctime_nsec))
         && now.st_mtime == was.st_mtime
         && now.st_mtime_nsec == was.st_mtime_nsec
+        && rename_new(path, &undo.previous)
+        && let Some(mode) = undo.mode
     {
-        rename_new(path, &undo.previous);
+        // Like the rename, a system call that allocates nothing.
+        let _ = fchmodat(nix::fcntl::AT_FDCWD, undo.previous.as_c_str(), mode, FchmodatFlags::FollowSymlink);
     }
 }
 

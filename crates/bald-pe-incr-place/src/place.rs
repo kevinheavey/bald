@@ -6,7 +6,7 @@ use bald_coff_types::{
     IMAGE_SCN_CNT_CODE, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SYM_CLASS_EXTERNAL, align_of_characteristics,
 };
 use bald_pe_comdat::Comdat;
-use bald_pe_incr_model::{ObjectDetail, Pinned, Resolved, SectionState, keys::keeps_copy};
+use bald_pe_incr_model::{ObjectDetail, Pinned, Resolved, SectionState, keys::keeps_copy, slots::furthest};
 use bald_pe_incr_state::state::State;
 use bald_pe_write_plan::NO_RVA;
 use rustc_hash::FxHashMap;
@@ -446,6 +446,12 @@ pub fn place(
             projected_rows.entry(row.key.as_slice()).or_insert(row);
         }
     }
+    // The old slots of names another object gave up, by address and output.
+    // (The first of several counts, so it is inserted last.)
+    let vacated = std::cell::LazyCell::new(|| {
+        let slots = state.vacated.iter().rev();
+        slots.map(|&(rva, out, off, capacity)| ((rva, out), (off, capacity))).collect::<FxHashMap<_, _>>()
+    });
     for si in 0..object.sections.len() {
         if keep[si] != Some(true) {
             continue;
@@ -505,15 +511,16 @@ pub fn place(
                     .is_some_and(|group| state.groups.binary_search_by(|g| g.as_slice().cmp(group)).is_ok()));
         // Data holding a name another object gave up keeps the name's
         // address in that object's old slot, if it fits there.
-        let adopted = request.pins.iter().find_map(|&(value, rva)| {
-            let &(_, _, slot_off, slot_capacity) = state.vacated.iter().find(|v| v.0 == rva && v.1 == out)?;
+        let pins = if code || fixed { &[] } else { request.pins };
+        let adopted = pins.iter().find_map(|&(value, rva)| {
+            let &(slot_off, slot_capacity) = vacated.get(&(rva, out))?;
             let off = rva.checked_sub(state.outputs[out as usize].rva)?.checked_sub(value)?;
             let fits = off >= slot_off
                 && off + size <= slot_off + slot_capacity
                 && (state.outputs[out as usize].rva + off).is_multiple_of(align);
             let capacity = slot_off + slot_capacity - off;
             let start = state.outputs[out as usize].rva + off;
-            (!code && !fixed && fits && request.clear(start, capacity) && request.in_file(off) && in_order(start))
+            (fits && request.clear(start, capacity) && request.in_file(off) && in_order(start))
                 .then_some((off, capacity))
         });
         let projected = projected_rows.get(keys[si].as_slice()).copied();
@@ -782,8 +789,9 @@ pub fn place(
     }
     // A COMDAT the object no longer provides stays where it is: another
     // object may share it. Anything else it stops defining links in full.
-    let slot_of = |rva: u64| state.slot_of(detail, rva);
+    let slots = state.slots(detail);
     let mut retained: Vec<SectionState> = Vec::new();
+    let mut stays: rustc_hash::FxHashSet<&SectionState> = Default::default();
     let mut kept_pins = Vec::new();
     let mut gone_names = Vec::new();
     for gone in detail.pinned.iter().filter(|p| !defined.contains(&p.key)) {
@@ -794,16 +802,16 @@ pub fn place(
         // Another object defines it now; its old address will be a jump
         // there, so the slot must not be reused.
         if state.moved.contains_key(&gone.key) {
-            if slot_of(gone.rva).is_some_and(|s| reused.contains(&s.key)) {
+            if slots.at(gone.rva).is_some_and(|s| reused.contains(&s.key)) {
                 return Err(
                     format!("{} reuses the place a name it gave up had, at {:#x}", object.name, gone.rva).into()
                 );
             }
             continue;
         }
-        match slot_of(gone.rva) {
+        match slots.at(gone.rva) {
             Some(s) if keeps_copy(&s.key, &state.stand_ins, gone.key) && !reused.contains(&s.key) => {
-                if !retained.contains(s) {
+                if stays.insert(s) {
                     retained.push(s.clone());
                 }
                 kept_pins.push(gone.clone());
@@ -837,9 +845,9 @@ pub fn place(
         let records = unwinds(start, start + retained[at].capacity).ok_or("the exception table is unreadable")?;
         for record in records {
             let Some(data) = record.data else { continue };
-            match slot_of(data) {
+            match slots.at(data) {
                 Some(s) if record.alone && !reused.contains(&s.key) => {
-                    if !retained.contains(s) {
+                    if stays.insert(s) {
                         retained.push(s.clone());
                     }
                 }
@@ -885,7 +893,7 @@ pub fn place(
 
     let mut freed = Vec::new();
     let mut old_ranges = Vec::new();
-    for s in detail.sections.iter().filter(|s| !retained.contains(s)) {
+    for s in detail.sections.iter().filter(|s| stays.is_empty() || !stays.contains(s)) {
         let output = &state.outputs[s.out as usize];
         old_ranges.push((output.rva + s.off, output.rva + s.off + s.capacity));
         if !reused.contains(&s.key) {
@@ -894,18 +902,15 @@ pub fn place(
         }
     }
     old_ranges.sort_unstable();
-    let freed_ranges: Vec<(u64, u64)> = freed
-        .iter()
-        .map(|&(out, off, capacity, _)| {
+    // A jump goes in a freed slot, or where an earlier patch left one.
+    let ends = std::cell::LazyCell::new(|| {
+        let freed = freed.iter().map(|&(out, off, capacity, _)| {
             let rva = state.outputs[out as usize].rva + off;
             (rva, rva + capacity)
-        })
-        .collect();
-    // A jump goes in a freed slot, or where an earlier patch left one.
-    let within = |ranges: &[(u64, u64)], old: u64| ranges.iter().any(|r| r.0 <= old && old < r.1);
-    if let Some(&(old, _)) = thunks.iter().find(|&&(old, _)| {
-        within(&old_ranges, old) && !freed_ranges.iter().any(|r| r.0 <= old && old + jump_len <= r.1)
-    }) {
+        });
+        (furthest(old_ranges.clone()), furthest(freed.collect()))
+    });
+    if let Some(&(old, _)) = thunks.iter().find(|&&(old, _)| old < (ends.0)(old) && (ends.1)(old) < old + jump_len) {
         return Err(format!("{} has no room for a jump at {old:#x}", object.name).into());
     }
     let mut outs = vec![None; object.sections.len()];

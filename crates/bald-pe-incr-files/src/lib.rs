@@ -1,5 +1,6 @@
 use bald_input_load::InputContext;
-use bald_output_side::{read_bounded, save_bytes};
+use bald_output_side::{read_bounded, save_bytes, save_with};
+use bald_pe_write_plan::StateBytes;
 use std::path::PathBuf;
 fn named_path(cache: bald_input_cache_state::CacheRead<'_>, suffix: &str) -> Option<PathBuf> {
     Some(bald_input_cache_io::side_file(cache.cache_path()?, suffix))
@@ -131,9 +132,9 @@ pub fn read_state(cache: bald_input_cache_state::CacheRead<'_>) -> Option<Vec<u8
     (check == bald_input_cache_check::blob_check(&bytes).to_le_bytes()).then_some(bytes)
 }
 
-/// Save the state's checksum for `bytes` as they are now on disk.
-fn save_check(cache: bald_input_cache_state::CacheRead<'_>, bytes: &[u8]) -> Option<()> {
-    save_bytes(&state_check_path(cache)?, &bald_input_cache_check::blob_check(bytes).to_le_bytes())
+/// Save the checksum of the state as it is now on disk.
+fn save_check(cache: bald_input_cache_state::CacheRead<'_>, check: u32) -> Option<()> {
+    save_bytes(&state_check_path(cache)?, &check.to_le_bytes())
 }
 
 /// Drop the re-placing state before a full link writes the image: should
@@ -162,16 +163,19 @@ pub fn uses_paths(cache: bald_input_cache_state::CacheRead<'_>) -> Option<[PathB
 /// Save a full link's re-placing state, or say why it could not be.
 pub fn save_state(
     context: &InputContext<'_>,
-    bytes: &[u8],
+    state: StateBytes,
     uses: Option<&[Vec<u8>; 2]>,
     snapshot: Option<&[u8]>,
 ) -> Result<bool, String> {
     let churn = bald_input_cache_state::args_identity(context.cache_read()).map_or(0, |args| args.churn_args_hash());
-    if let Some(packed) =
-        snapshot.filter(|s| !s.is_empty()).and_then(|s| bald_pe_incr_container::pack(bytes, s, uses, churn))
+    if let StateBytes::Whole(bytes) = &state
+        && let Some(packed) =
+            snapshot.filter(|s| !s.is_empty()).and_then(|s| bald_pe_incr_container::pack(bytes, s, uses, churn))
         && let Some(path) = state_path(context.cache_read())
     {
-        if save_bytes(&path, &packed).is_none() || save_check(context.cache_read(), &packed).is_none() {
+        if save_bytes(&path, &packed).is_none()
+            || save_check(context.cache_read(), bald_input_cache_check::blob_check(&packed)).is_none()
+        {
             forget_state(context);
             return Err("cannot publish packed incremental state".into());
         }
@@ -201,9 +205,24 @@ pub fn save_state(
         }
     }
     if let Some(path) = state_path(context.cache_read()) {
-        if bytes.len() > STATE_LIMIT {
+        let (mut len, mut check) = (0, bald_input_cache_check::BlobCheck::default());
+        let saved = save_with(&path, |file| {
+            let mut write = |piece: &[u8]| {
+                len += piece.len();
+                if len > STATE_LIMIT {
+                    return Err(std::io::ErrorKind::FileTooLarge.into());
+                }
+                check.write(piece);
+                std::io::Write::write_all(file, piece)
+            };
+            match state {
+                StateBytes::Whole(bytes) => write(&bytes),
+                StateBytes::Streamed(stream) => stream(&mut write),
+            }
+        });
+        if len > STATE_LIMIT {
             let _ = std::fs::remove_file(&path);
-        } else if save_bytes(&path, bytes).is_none() || save_check(context.cache_read(), bytes).is_none() {
+        } else if saved.is_none() || save_check(context.cache_read(), check.finish()).is_none() {
             let _ = std::fs::remove_file(&path);
             return Err(format!("cannot write the incremental link state {}", path.display()));
         }

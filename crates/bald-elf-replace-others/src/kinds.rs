@@ -90,12 +90,7 @@ pub(crate) fn write(cache: &Path, key: u64, kinds: &[Kind]) {
         bytes.extend(at.to_le_bytes());
         bytes.push(tag);
     }
-    let path = path(cache);
-    let mut temporary = path.as_os_str().to_owned();
-    temporary.push(".tmp");
-    if std::fs::write(&temporary, bytes).is_err() || std::fs::rename(&temporary, &path).is_err() {
-        let _ = std::fs::remove_file(&path);
-    }
+    bald_input_cache_io::write_side_record(&path(cache), bytes);
 }
 
 #[cfg(test)]

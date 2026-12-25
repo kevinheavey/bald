@@ -65,6 +65,7 @@ pub fn finish<'link>(
         whole_archives,
         response_paths,
         datas,
+        option_files,
         resource_paths,
         type_server_inputs,
         type_facts,
@@ -228,9 +229,14 @@ pub fn finish<'link>(
         let merged = pe_args.manifest_embed || objects.iter().any(bald_pe_resources_read::has_resources);
         relink_files::note_resources(input_context.cache_read(), &resource_paths, merged, (machine, dll, ld_lld));
     }
+    let read_option_file = |path: &std::path::Path| match option_files.get(path) {
+        Some(bytes) => Ok(bytes.to_vec()),
+        None => std::fs::read(path),
+    };
     let resource_data = resources::build_inputs(
         par,
         &resource_paths,
+        &read_option_file,
         &mut objects,
         pe_args,
         machine,
@@ -357,7 +363,7 @@ pub fn finish<'link>(
     let auto_import = pe_args.eager_auto_import() || !auto_import_names.is_empty();
     // As in lld-link, skip unreadable PDB inputs with a warning.
     let mut read_pdb_input = |path: &std::path::Path| {
-        std::fs::read(path)
+        read_option_file(path)
             .inspect_err(|_| warnings.push(format!("Cannot open input file: {}", path.display()).into()))
             .ok()
     };
@@ -436,7 +442,13 @@ pub fn finish<'link>(
             } else {
                 bald_driver_options::Driver::GnuPe
             };
-            lld_options::pdb_environment(pdb, pe_args.pdb_source_path.as_deref(), &common.inputs, driver)
+            lld_options::pdb_environment(
+                pdb,
+                pe_args.pdb_source_path.as_deref(),
+                &common.inputs,
+                request.command_line,
+                driver,
+            )
         }),
         pdb_source_path: pe_args.pdb_source_path.as_ref().map(|path| native_name(path).into_owned()),
         natvis: pe_args
@@ -490,7 +502,9 @@ pub fn finish<'link>(
         warn_long_section_names: pe_args.warn_long_sections(),
         mingw_section_names: ld_lld || pe_args.lld_mingw,
         short_section_names: pe_args.short_section_names,
-        dos_stub: pe_args.stub.as_deref().map(bald_pe_option_files::dos_stub).transpose()?,
+        dos_stub: (pe_args.stub.as_deref())
+            .map(|path| bald_pe_option_files::dos_stub(path, read_option_file(path)))
+            .transpose()?,
         print_symbol_order: pe_args.print_symbol_order.clone(),
         error_limit: (diagnostics.error_limit(), !lld || ld_lld || pe_args.lld_mingw),
         pdb_streams: pe_args
@@ -499,7 +513,7 @@ pub fn finish<'link>(
             .filter_map(|(name, path)| read_pdb_input(path).map(|bytes| (name.clone(), bytes)))
             .collect(),
         section_layout: match &pe_args.section_layout {
-            Some(path) => bald_pe_option_files::section_layout(path, &mut warnings)?,
+            Some(path) => bald_pe_option_files::section_layout(path, read_option_file(path), &mut warnings)?,
             None => Vec::new(),
         },
         keep_dwarf,
@@ -910,8 +924,8 @@ pub fn finish<'link>(
             let root = bald_input_cache_format::CodeRoot::pe_generation(generation);
             context.cache_recorder().record_code_root(root);
         }
-        let saved = state.as_ref().map(|s| {
-            relink_files::save_state(context, &s.bytes, s.uses.as_ref().map(|t| t.as_wire()), patch.as_deref())
+        let saved = state.map(|s| {
+            relink_files::save_state(context, s.bytes, s.uses.as_ref().map(|t| t.as_wire()), patch.as_deref())
         });
         if let (Some(bytes), None | Some(Ok(false) | Err(_))) = (&patch, saved) {
             relink_files::save_patch(context, bytes);

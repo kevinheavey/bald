@@ -1,5 +1,6 @@
 use anyhow::{Context, Result};
 use bald_error::implementation::{integer_context as int_context, integer_context_message as int_context_message};
+use bald_macho_output_early::Part;
 use std::path::Path;
 
 pub struct LinkeditLayout {
@@ -417,17 +418,42 @@ pub fn write_around_holes(
     file.write_all_at(&bytes[(at - offset) as usize..], at)
 }
 
-/// Write `write` of the file `gather` describes to `file`, gaps included,
+/// Copy the `pieces` of a file into `room`, its zeros from `start` on.
+#[cfg(target_os = "linux")]
+fn copy(par: &bald_par::Par, room: &mut [u8], start: usize, pieces: &[(usize, &[u8])]) {
+    use rayon::prelude::*;
+    const JOB: usize = 1 << 20;
+    par.chunks_mut(room, JOB).enumerate().for_each(|(job, room)| {
+        let range = start + job * JOB..start + job * JOB + room.len();
+        for &(offset, piece) in pieces {
+            let (from, to) = (offset.max(range.start), (offset + piece.len()).min(range.end));
+            if from < to {
+                room[from - range.start..to - range.start].copy_from_slice(&piece[from - offset..to - offset]);
+            }
+        }
+    });
+}
+
+/// Write `write` of the file `gather` describes to `part`, gaps included,
 /// while taking the `page_hashes` of `hash`.
 #[cfg(unix)]
 pub fn write_and_hash(
     par: &bald_par::Par,
-    file: &std::fs::File,
+    part: Part<'_>,
     pieces: &[(usize, &[u8])],
     write: std::ops::Range<usize>,
     hash: std::ops::Range<usize>,
 ) -> std::io::Result<Vec<[u8; 32]>> {
     use std::os::unix::fs::FileExt as _;
+    let file = match part {
+        Part::File(file) => file,
+        #[cfg(target_os = "linux")]
+        Part::Mapped(mut room) => {
+            let ((), hashes) =
+                par.join(|par| copy(par, &mut room, write.start, pieces), |par| page_hashes(par, pieces, hash));
+            return Ok(hashes);
+        }
+    };
     let (written, hashes) = par.join(
         |_| -> std::io::Result<()> {
             let mut at = write.start;
@@ -456,7 +482,7 @@ pub fn write_and_hash(
 #[cfg(not(unix))]
 pub fn write_and_hash(
     _: &bald_par::Par,
-    _: &std::fs::File,
+    _: Part<'_>,
     _: &[(usize, &[u8])],
     _: std::ops::Range<usize>,
     _: std::ops::Range<usize>,

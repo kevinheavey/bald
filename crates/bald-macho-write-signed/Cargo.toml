@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-output-io.workspace = true
+bald-macho-output-early.workspace = true
 anyhow.workspace = true
 bald-par.workspace = true
 bald-macho-link.workspace = true
@@ -19,8 +21,6 @@ bald-macho-linkedit.workspace = true
 bald-input-cache-io.workspace = true
 bald-output-stage.workspace = true
 
-[target.'cfg(not(unix))'.dependencies]
-bald-output-io.workspace = true
 
 [lints]
 workspace = true

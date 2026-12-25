@@ -1,5 +1,4 @@
-//! Exercise clone-style replay even on Linux, where retention normally keeps
-//! the same inode. No PE compiler, runner, SDK or reflink filesystem is needed.
+//! Clone-style replay, even on Linux, where retention normally keeps the same inode, and without a PE toolchain.
 use super::{Proof, Update, capture, encode, proof_path};
 use bald_args_common::{CommonArgs, EntryPoint};
 use bald_args_diagnostics::Diagnostics;
@@ -55,6 +54,7 @@ fn request<'a>(
         defsym_aliases: &[],
         gnu_build_id: None,
         retain_symbols: None,
+        command_line: None,
         omagic: false,
     }
 }

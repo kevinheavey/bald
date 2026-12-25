@@ -307,15 +307,21 @@ pub fn preserve_with_plan<'link: 'names, 'names, 'roots>(
         }
     }
     drop(libraries);
+    let public_commons = || -> FxHashSet<&[u8]> {
+        (claimed.iter().filter(|file| !file.probed() && !file.excluded))
+            .flat_map(|file| &file.symbols)
+            .filter(|symbol| symbol.kind == LDPK_COMMON && symbol.visibility == 0)
+            .map(|symbol| lookup_name(&symbol.name, false))
+            .collect()
+    };
+    let mut public = None;
+    let mut recorded = FxHashSet::default();
+    let mut bindings = Vec::new();
     // Shorten the forced roots to the COMMON roots borrowed from `claimed`.
     for name in forced.into_iter().map(|name| -> &[u8] { name }).chain(common_roots) {
         if native.defines(name, false)
             || native.local_references.contains(name)
-            || !claimed.iter().filter(|file| !file.probed() && !file.excluded).any(|file| {
-                file.symbols.iter().any(|symbol| {
-                    symbol.kind == LDPK_COMMON && symbol.visibility == 0 && lookup_name(&symbol.name, false) == name
-                })
-            })
+            || !public.get_or_insert_with(public_commons).contains(name)
         {
             continue;
         }
@@ -327,17 +333,26 @@ pub fn preserve_with_plan<'link: 'names, 'names, 'roots>(
                 continue;
             }
             dso.as_needed = false;
-            record_shared(par, native, dso);
+            if recorded.insert(physical) {
+                record_shared(par, native, dso);
+            }
             if let Some((&name, _)) = dso.defs.get_key_value(name) {
                 native.common_winners.insert(name, Winner::Dynamic);
             }
-            native.common_bindings.retain(|binding| binding.name != name);
-            native.common_bindings.push(CommonBinding {
-                name: name.to_vec(),
-                provider: CommonProvider::Dynamic { library: dso.name.clone() },
-            });
+            bindings.push((name, dso.name.clone()));
             break;
         }
+    }
+    if !bindings.is_empty() {
+        // The last binding of a name replaces the others.
+        let mut bound = FxHashSet::default();
+        bindings.reverse();
+        bindings.retain(|&(name, _)| bound.insert(name));
+        native.common_bindings.retain(|binding| !bound.contains(binding.name.as_slice()));
+        native.common_bindings.extend(bindings.into_iter().rev().map(|(name, library)| CommonBinding {
+            name: name.to_vec(),
+            provider: CommonProvider::Dynamic { library },
+        }));
     }
     if !inputs.pairs().any(|(input, physical)| physical > first && matches!(input, RawInput::Dso(_))) {
         return;

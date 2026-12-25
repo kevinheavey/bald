@@ -4,6 +4,7 @@
 //! archive asks for another name of the member, or a member that is surely loaded does. The cache's records say who asks,
 //! and the archives' tables who else defines the name.
 pub mod next;
+pub mod other;
 
 use bald_elf_replace::Changed;
 use bald_elf_replace_elf::Elf;

@@ -602,6 +602,34 @@ fn alignment_padding_does_not_count_as_image_contents() {
     std::fs::remove_file(&exe).unwrap();
 }
 
+/// A large image is built in the output file's own pages, on one thread on
+/// the heap: the files are the same, with the padding left as holes.
+#[test]
+fn a_large_image_is_the_same_for_any_number_of_threads() {
+    bald_test_support_host_tools::skip_unless!(have_arm64_clang(), "skipping: no arm64 Mach-O clang");
+    let t = Md::new();
+    let source = ".globl _main\n_main:\n adrp x0, _data@PAGE\n ret\n.section __TEXT,__big\n.fill 6000000, 8, 0x0123456789\n\
+                  .data\n.p2align 15\n.globl _data\n_data:\n.quad _main\n.fill 100000, 8, 7\n.subsections_via_symbols\n";
+    let object = t.cc_for("arm64-apple-macos11", "large.s", source);
+    let link = |out: &str, threads: &str| {
+        let sectalign = ["-sectalign", "__DATA", "__data", "0x4000000"];
+        let args = ["-arch", "arm64", "-static", "-e", "_main", "-no_uuid", threads, "--no-incremental"];
+        t.link_to_ok(out, &[&object], &[&args[..], &sectalign].concat())
+    };
+    let [one, many] = [link("large.1", "--threads=1"), link("large.8", "--threads=8")];
+    let bytes = std::fs::read(&one).unwrap();
+    assert!(bytes == std::fs::read(&many).unwrap(), "the images differ");
+    let pointer = read_at_vmaddr(&bytes, sym_addr(&one, "_data"), 8).unwrap();
+    assert_eq!(Le::read::<u64>(&pointer, 0), Some(sym_addr(&one, "_main")));
+    #[cfg(unix)]
+    for exe in [&one, &many] {
+        use std::os::unix::fs::MetadataExt as _;
+        let metadata = std::fs::metadata(exe).unwrap();
+        assert!(metadata.len() > 64 << 20, "{}", metadata.len());
+        assert!(metadata.blocks() * 512 < 56 << 20, "{} blocks", metadata.blocks());
+    }
+}
+
 /// -dead_strip keeps a personality routine that only a CIE in `__eh_frame`
 /// names. Written in assembly so the personality is defined in the link.
 #[test]

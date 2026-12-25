@@ -35,6 +35,7 @@ impl Projection {
         if script.lld || !relro {
             return projection;
         }
+        let orders = Default::default();
         for plan in plans {
             let section = &outputs[plan.out_sec];
             if section.script_index().is_some_and(|ci| !bald_script_inserts::relative_address(script, ci)) {
@@ -43,7 +44,7 @@ impl Projection {
             if plan.items.iter().all(ScriptItem::alignment_only) {
                 // These bodies begin at size zero, before replay can establish
                 // their allocation. Classify the statement, not that size.
-                let position = bald_layout_insert_contract::output_position(script, section, outputs, arch);
+                let position = bald_layout_insert_contract::output_position(script, section, outputs, arch, &orders);
                 if !bald_layout_insert_contract::relro_position(arch, now, position)
                     || section.flags & SHF_TLS != 0 && section.is_nobits()
                 {

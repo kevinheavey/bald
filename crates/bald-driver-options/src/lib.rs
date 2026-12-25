@@ -165,16 +165,15 @@ fn extension(driver: Driver, arg: &str) -> bool {
             )
 }
 
-/// link.exe options lld-link lacks, which the PE parser ignores: `/CLR...`,
-/// for CLR images only (LLD #35687), and `/WINMD:NO` (LLD #58445).
+/// link.exe options lld-link lacks, which the PE parser ignores: `/CLR...` and
+/// others, for CLR images only (LLD #35687), and `/WINMD:NO` (LLD #58445).
 fn link_exe_option(arg: &str) -> bool {
     let [0..=127, ..] = arg.as_bytes() else { return false };
     let option = arg.split_at(1).1;
     let (name, value) = option.split_once(':').unwrap_or((option, ""));
-    name.eq_ignore_ascii_case("clrthreadattribute")
-        || name.eq_ignore_ascii_case("clrimagetype")
-        || name.eq_ignore_ascii_case("clrsupportlasterror")
-        || name.eq_ignore_ascii_case("clrunmanagedcodecheck")
+    const CLR: &str = "clrthreadattribute clrimagetype clrsupportlasterror clrunmanagedcodecheck noassembly \
+                       assemblyresource assemblylinkresource assemblymodule keyfile keycontainer";
+    CLR.split(' ').any(|option| name.eq_ignore_ascii_case(option))
         || name.eq_ignore_ascii_case("winmd") && value.eq_ignore_ascii_case("no")
 }
 

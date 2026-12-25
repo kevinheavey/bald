@@ -473,12 +473,16 @@ impl State {
     pub fn retention(&mut self, order: &ScanOrder) -> Vec<(&[u8], usize, bool)> {
         self.process::<true>(order, Visit::default());
         let mut events = Vec::new();
+        let accepted = std::cell::LazyCell::new(|| {
+            let accepted = self.providers.iter().filter(|p| p.provide && p.accepted);
+            accepted.map(|p| p.key).collect::<FxHashSet<_>>()
+        });
         for (name, key) in &self.names {
             if let Some(&at) = self.active.get(key).filter(|_| !self.facts.get(key).is_some_and(|f| f.late_common)) {
                 events.push((name.as_slice(), at, true));
             }
             if let Some(at) = self.facts.get(key).and_then(|f| f.external_reference)
-                && self.providers.iter().any(|p| p.key == *key && p.provide && p.accepted)
+                && accepted.contains(key)
             {
                 events.push((name.as_slice(), at, false));
             }
