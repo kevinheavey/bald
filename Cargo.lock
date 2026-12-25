@@ -9325,6 +9325,7 @@ name = "bald-layout-dyn-copies"
 version = "14.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-arithmetic",
  "bald-binary-read",
  "bald-bumpalloc",

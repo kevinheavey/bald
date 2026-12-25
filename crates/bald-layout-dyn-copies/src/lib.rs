@@ -41,6 +41,7 @@ pub fn displaced_commons(copies: &[CopyRelocation], resolution: &Resolution) -> 
 /// or one of `aliases` (the address's other names), so the loader copies
 /// the whole of it, as GNU ld sizes its copy; the other names share the
 /// slot without a record. A displaced COMMON has a slot of its own.
+/// GNU mode warns of a name whose slot is empty, since LLD mode refuses it.
 pub fn allocate(
     (copies, aliases): (&mut [CopyRelocation], &mut [CopyAlias]),
     displaced: &FxHashSet<GlobalId>,
@@ -48,7 +49,7 @@ pub fn allocate(
     resolution: &Resolution,
     outsecs: &mut OutSecs,
     effective: &FxHashMap<GlobalId, EffectiveDynamic>,
-    lld: bool,
+    (lld, diagnostics): (bool, Option<&bald_args_diagnostics::Diagnostics>),
 ) -> Result<()> {
     let scripted_bss = !outsecs.by_command.is_empty();
     if scripted_bss
@@ -173,6 +174,9 @@ pub fn allocate(
     }
     for (index, (copy, &slot)) in copies.iter_mut().zip(&slot_of_copy).enumerate() {
         copy.address = addresses[slot];
+        if slots[slot].size == 0 && !lld {
+            warn_empty(copy.global, dsos, resolution, effective, diagnostics);
+        }
         copy.duplicate =
             slots[slot].zero_initialized || slots[slot].size == 0 || slots[slot].largest != Largest::Copy(index);
         // Slot/alias selection uses the provider's binding; only the emitted
@@ -185,6 +189,26 @@ pub fn allocate(
         }
     }
     Ok(())
+}
+
+/// GNU ld says nothing here, but the program and the library then read what happens to follow in `.bss`
+/// and not the library's value.
+#[cold]
+fn warn_empty(
+    global: GlobalId,
+    dsos: &[bald_dynamic::SharedObject],
+    resolution: &Resolution,
+    effective: &FxHashMap<GlobalId, EffectiveDynamic>,
+    diagnostics: Option<&bald_args_diagnostics::Diagnostics>,
+) {
+    let library = dynamic_metadata(global, resolution, effective).and_then(|m| dsos.get(m.source.dso()?.index()));
+    if let (Some(diagnostics), Some(library)) = (diagnostics, library) {
+        diagnostics.warn(format_args!(
+            "`{}' has no size in {}, so its value is not copied; set its size, or recompile with -fPIC",
+            String::from_utf8_lossy(resolution.globals[global.index()].name()),
+            library.name
+        ));
+    }
 }
 
 /// One library address's slot.
