@@ -32,9 +32,8 @@ pub fn dedup_comdats<'link, R: Send>(
     if files.iter().all(|o| o.comdat_groups.is_empty()) {
         let beside = beside(par);
         let masks = dedup_linkonce(par, storage, files, (0..files.len()).map(|_| None).collect(), lld);
-        let mut dropped = vec![None; files.len()];
-        let masks = drop_link_order_dependents(par, files, masks, &mut dropped);
-        return (Ok(Discards { masks, dropped_bytes: dropped }), beside);
+        let dropped = vec![None; files.len()];
+        return (Ok(followed_away(par, files, masks, dropped)), beside);
     }
 
     // Sharded by name route: a signature's occurrences all land in one shard
@@ -174,8 +173,19 @@ fn discards<'link>(
             *dropped = None;
         }
     }
-    let masks = drop_link_order_dependents(par, files, dedup_linkonce(par, storage, files, masks, lld), &mut dropped);
-    Ok(Discards { masks, dropped_bytes: dropped })
+    Ok(followed_away(par, files, dedup_linkonce(par, storage, files, masks, lld), dropped))
+}
+
+/// Drop what follows the lost sections, too.
+fn followed_away(
+    par: &Par,
+    files: &[FileRef<'_>],
+    masks: Vec<Option<Vec<bool>>>,
+    mut dropped: Vec<Option<u64>>,
+) -> Discards {
+    let (masks, followed) = drop_link_order_dependents(par, files, masks, &mut dropped);
+    let orphans = if followed.is_empty() { Vec::new() } else { orphans(files, &masks, followed) };
+    Discards { masks, dropped_bytes: dropped, orphans }
 }
 
 /// One file's mask, absent if it lost nothing, and the copied bytes that it
@@ -261,24 +271,69 @@ fn group_mask_accumulates_members_and_stops_on_error() {
 pub struct Discards {
     pub masks: Vec<Option<Vec<bool>>>,
     pub dropped_bytes: Vec<Option<u64>>,
+    /// Global symbols of sections that follow a lost one without being in its group: file and index.
+    pub orphans: Vec<(FileId, u32)>,
 }
 
 /// A link-order section outside the group it describes (GCC <= 10's
 /// `__patchable_function_entries`) goes with the losing copy, as in ld.
 /// Only files that lost a section pay for the header walk.
-/// Sections it newly drops add their copied bytes to `dropped`.
+/// Sections it newly drops add their copied bytes to `dropped`. Returns the
+/// files that have some, too.
 fn drop_link_order_dependents(
     par: &Par,
     files: &[FileRef<'_>],
     mut masks: Vec<Option<Vec<bool>>>,
     dropped: &mut [Option<u64>],
-) -> Vec<Option<Vec<bool>>> {
-    (par.iter_mut(&mut masks).zip(par.iter_mut(dropped)).zip(par.iter(files))).for_each(|((mask, dropped), obj)| {
-        if let Some(mask) = mask.as_mut().filter(|_| obj.may_have_link_order) {
-            drop_followers(obj.link_order_sections, obj.sections, obj.sec_class, mask, dropped);
+) -> (Vec<Option<Vec<bool>>>, Vec<usize>) {
+    let followed = bald_par::Mutex::new(Vec::new());
+    (par.iter_mut(&mut masks).zip(par.iter_mut(dropped)).zip(par.iter(files))).enumerate().for_each(
+        |(file, ((mask, dropped), obj))| {
+            if let Some(mask) = mask.as_mut().filter(|_| obj.may_have_link_order) {
+                let before = lost_followers(obj, mask);
+                drop_followers(obj.link_order_sections, obj.sections, obj.sec_class, mask, dropped);
+                if lost_followers(obj, mask) != before {
+                    followed.with(|files| files.push(file));
+                }
+            }
+        },
+    );
+    (masks, followed.into_inner())
+}
+
+/// How many link-order sections of the file are lost.
+fn lost_followers(obj: &FileRef<'_>, mask: &[bool]) -> usize {
+    if obj.link_order_sections.is_empty() {
+        mask.iter().filter(|&&lost| lost).count()
+    } else {
+        obj.link_order_sections.iter().filter(|&&section| mask[section as usize]).count()
+    }
+}
+
+/// The global symbols of these files in lost sections that no group and no
+/// linkonce rule dropped, so that they left with the section they follow.
+/// GNU ld and LLD keep such a definition, and refuse a link that needs it.
+#[cold]
+fn orphans(files: &[FileRef<'_>], masks: &[Option<Vec<bool>>], mut followed: Vec<usize>) -> Vec<(FileId, u32)> {
+    followed.sort_unstable();
+    let mut orphans = Vec::new();
+    for file in followed {
+        let (obj, Some(mask)) = (files[file], &masks[file]) else { continue };
+        let grouped: FxHashSet<usize> = (obj.comdat_groups.iter().filter(|group| group.comdat))
+            .flat_map(|group| group.members.iter().map(|member| member.index()))
+            .collect();
+        for symbol in obj.first_global..obj.symbols.len() {
+            let Some(section) = obj.sym_real_section(symbol).map(SectionId::index) else { continue };
+            if mask.get(section) == Some(&true)
+                && obj.sections[section].sh_flags & SHF_LINK_ORDER != 0
+                && !grouped.contains(&section)
+                && !obj.section_name(&obj.sections[section]).starts_with(b".gnu.linkonce.")
+            {
+                orphans.push((FileId::from_usize_unchecked(file), symbol as u32));
+            }
         }
-    });
-    masks
+    }
+    orphans
 }
 
 /// [`drop_link_order_dependents`] for one file. A follower can come before
