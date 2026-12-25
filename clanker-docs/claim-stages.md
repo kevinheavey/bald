@@ -68,10 +68,11 @@ The claims of 122 to 127 are not proved yet. For them, the question is whether B
 | Theorem | State | Witness and limits |
 | --- | --- | --- |
 | Freestanding static links: `driver_equivalent` in [BaldDriver](../verification/aeneas/BaldDriver.lean) | not shown | No single link for which all assumptions hold. **The claim says nothing about a link whose last input is an archive that the link needs**, such as `ld a.o lib.a`. The last condition of `Asks` in [LinkReferenceEquivalence](../verification/LinkReferenceEquivalence.lean) ranges over all lists of members, not only those of the archive. So a member that has nothing to do with the command can break it, and an evaluated example does. Stream 88 repairs the condition |
-| `join`, `driver_system` | not shown | A small real link for which `Correct`, `Faithful`, `Threads` and `Drives` hold at once is still missing. `Faithful.apart` asks for too much: that no two writers touch one byte for every layout, also for one in which sections overlap. Bald's writers can't meet that. 130 has the repair: only the layout of the link counts |
+| `join`, `driver_system` | not shown | A small real link for which `Correct`, `Faithful`, `Threads` and `Drives` hold at once is still missing. `Faithful.apart` used to ask that no two writers touch one byte for every layout, also for one in which sections overlap. Bald's writers can't meet that. Now only the layout of the link counts |
 | `Chosen.Claim` (122) | not shown | |
 | Live sections (82), `GcDrives.sound` | not shown | [GcDriven](../verification/aeneas/GcDriven.lean) is the open assumption: what the driver does between the proved functions of section GC. [driven](../verification/aeneas/GcDrivenWitness.lean) proves all of it for one small object, but that has no marker such as `__start_x`, no section group, no unwind record and no kept metadata. [LiveWitness](../verification/aeneas/LiveWitness.lean) shows that every link has tables as `live_sound` assumes (`Marking`), [MarkWitness](../verification/aeneas/MarkWitness.lean) has a small link for `marking_exact`, and [ScanWitness](../verification/aeneas/ScanWitness.lean) an object without `.eh_frame` for `parallel_exact`. `sections_stay` has no example. `Bound` is false for Bald if a link has a weak `__dso_handle` that nothing defines (81 is repairing that) |
 | `Settings.Claim` (128) | not shown | No single command, files included, for which all assumptions are proved. The test compares about 6,000 commands of Bald's own parser and finds no difference, and the full commands of Clang, GCC and rustc are proved to be ones that the proof handles |
+| `ParseClaim` (79) | not shown: a witness, but the second point fails | [ObjectWitness](../verification/aeneas/ObjectWitness.lean): all assumptions of `object_accepts` hold in a made-up world ([ObjectModel](../verification/aeneas/ObjectModel.lean)), and there Bald accepts an object of 744 bytes from GNU as. The assumptions about functions outside of the translation (`Quiet`, `QuietTables`, `QuietClasses`, `QuietContents`, `Blames`) were checked by reading the Rust, not by theorems about those functions. The example is only about `complete`, not about `sound` or `indexed`. It takes 64-bit addresses, different record types and one pointer with an address for granted |
 | `LibraryClaim` (121) | not shown: a witness, but the second point fails | [DsoWitness](../verification/aeneas/DsoWitness.lean) has two libraries, one with `.gnu.hash`, that meet all conditions. Three assumptions were stronger than what Bald's functions keep, and are repaired: `Records::get` past its last slot, `join_runs` without a symbol for each key, and `any_variant_cc` for any definitions, which now has a proof (`variant_gives`). 130 compared the assumptions with the Rust code, by reading. `join_runs`, `Records` and `MapCell` are assumed and tested. It is not proved that the parser takes the hash table and not its map of names |
 | Definitions in libraries (122) | not shown: a witness, but the second point isn't checked | [LinkWitness](../verification/aeneas/LinkWitness.lean) for `same_library`, from the bytes of a small library through Bald's parser, search and binder, [FirstWitness](../verification/aeneas/FirstWitness.lean) for `first_library`, [RetainedWitness](../verification/aeneas/RetainedWitness.lean) for `settled` |
 | `Slots.Claim` (123) | not shown | The test of the slots: 233 files of Bald have enough. Of the theorems for the claim, most have [an example](lean-linker-roadmap.md#stream-123-slots) for which all assumptions hold and Bald's code returns, but `answered`, `merged` and `thread_records` have none. 123 compared the contracts of all 184 theorems with Bald's functions, by reading. One was too strong and is repaired |
@@ -83,10 +84,10 @@ The claims of 122 to 127 are not proved yet. For them, the question is whether B
 These have the forms that went wrong before, so they come first:
 
 - **"For every table, list or state that fits."** A stage can only meet such a claim if the condition for fitting has all that its functions need.
-  - `TablesClaim.complete` asks that `write` succeeds for all rooms that meet `Fits`. `Fits` had no bound for addresses. 124 is adding one. The place of an empty table in the file has none yet, either.
-  - `ContentsClaim.complete` and `UnwindClaim.complete` asked the writers to succeed for every file, also an empty one. They are getting the condition that the file has room.
+  - `TablesClaim.complete` asks that `write` succeeds for all rooms that meet `Fits`. `Fits` had no bound for addresses, nor for the place of an empty table. Now each room lies within the file.
+  - `ContentsClaim.complete` and `UnwindClaim.complete` asked the writers to succeed for every file, also an empty one. Now the file has room and is smaller than 2^64 bytes.
   - `Chose` holds for each `extra` and `kept` for which `Meanings.knows` holds. So `knows` has to settle both, and whoever fills in `Meanings` has to see to it. If it leaves something open, the later stages owe their claims for sections that Bald did not keep.
-- **"Returns for all arguments."** `Slots.Claim.complete` and `Chosen.Claim.complete` have no bound for the size of the program, but Bald counts symbols and sections in 32 bits. `LayoutClaim.complete` has one for the bytes (2^40), and is getting one for the number of parts, since empty ones need no bytes.
+- **"Returns for all arguments."** `Slots.Claim.complete` and `Chosen.Claim.complete` have no bound for the size of the program, but Bald counts symbols and sections in 32 bits. `LayoutClaim.complete` has one for the bytes (2^40) and one for the number of parts and names (2^31), since empty ones need no bytes.
   In the join, `Excused` and `Meanings.on` can leave such programs out, but the claims of the stages have to say it, too.
 - **"Holds of each state that a relation reaches."** Of the assumptions of `driver_system`, `Threads` is of this kind: any order in which threads write. It only speaks of bytes that are written, and `Faithful.apart` keeps the threads apart. It holds for threads that write one after the other.
 - **"The condition holds for all choices"**, where the command makes only one of them. As the premise of a claim, this leaves out links that the claim should be about. 88 found it in the last condition of `Asks`, and 130 in
@@ -103,6 +104,26 @@ leaves the same table. This stays assumed, and Rust's memory model promises it: 
 interleaving, and after the join all their writes are visible. That the slots of the threads are separate is proved for each loop (`MergeGroups.places_apart`, `SortScatter.scatter_ok`).
 
 A quick look finds many of these: for each "for every layout, rooms or file", try the empty file, two things at one address, and a place behind the end.
+
+### Objects as inputs
+
+`ParseClaim` in [BaldStages](../verification/aeneas/BaldStages.lean) compares what Bald's parser returns with what `readInfoAs` of the Lean linker reads, for ELF64 objects for x86-64 in GNU mode (79). The parts are proved for `object_file`, not yet joined
+into one theorem about a `Stages`:
+
+- `sound`: the same sections, symbols and names (`object_file_reads`) and the same relocations of loaded sections (`object_file_relocations`, which needs `Unmarked`).
+- `indexed`: the length and hash of each global's name, and the section groups (`object_file_names`, `object_file_groups`), for files under 4 GiB.
+- `complete`: `object_file` accepts what the Lean linker reads and what isn't `Malformed` (`object_accepts`).
+
+[Malformed](../verification/LinkReferenceMalformed.lean) lists 21 kinds of objects that Bald may refuse although the Lean linker links them. `Excused.damaged` has them in the general claim. That Bald refuses each of them is only tested, for all but the size
+([link_reference_malformed.py](../verification/link_reference_malformed.py)). If it accepts one, the theorems about what it reads still hold, with two exceptions, which `Meanings.on` has to leave out: files of 4 GiB or more, and those with
+the padding bytes by which Bald knows the files that it converted.
+
+Still assumed:
+
+- rustc lays out the ELF records like the C structures (`Layouts`, `Ids`), and the relocation loop gets the rows that `relas_for` returns (`Beside`).
+- `CacheHolds`: a relink cache returns the rows of the same file. It finds a file by its size and hashes, so this can fail for two files whose hashes agree by chance. A link without a cache doesn't need it.
+- `Brought`: an archive scan passes on the rows of the same file, and only flags change afterwards. That these rows have the right names is proved (`scan_supplies`).
+- The zlib and zstd decoders fail for no stream that the Lean linker expands to at most 4 GiB, and the functions of `Quiet*` return.
 
 ### Who owes which condition
 
@@ -284,6 +305,7 @@ if the name that has its turn is defined (`Calm.open_`, or `Tracks` in `group_lo
 
 The proofs of 80 to 82 cover the search in archives, the competition of ordinary definitions and the collection of sections. Missing are definitions in libraries, tentative
 storage that meets one, versions, visibility and exports.
+The proof about the archive drains also leaves out links in which only the command line asks for a name, by `-u` or as the entry point, and an archive has it (`Command.quiet`).
 
 [The test](../verification/selection_stage.py) takes the choice from Bald's own reports: the files from `--trace`, the removed sections from
 `--print-gc-sections`, and the definition of a name from its address in the symbol table and the section that `-Map` has there. `--cref` is no help, because it ranks the definitions again
