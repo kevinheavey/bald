@@ -19,13 +19,7 @@ pub(super) fn merge_destinations<'a>(
     names: &mut rustc_hash::FxHashMap<&'a [u8], bald_pe_write_types::OutputSectionId>,
 ) {
     for object in objects {
-        for (option, argument) in object.directives() {
-            if !option.eq_ignore_ascii_case(b"merge") {
-                continue;
-            }
-            let Some(argument) = argument else {
-                continue;
-            };
+        for argument in object.directive_values(bald_coff_directive_option::DirectiveOption::Merge) {
             let Some(at) = argument.iter().position(|&b| b == b'=') else {
                 continue;
             };

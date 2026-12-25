@@ -5,6 +5,7 @@
 
 use anyhow::{Context as _, Result};
 use bald_output_io::OutputTransaction;
+use bald_pdb_model::OutputStream;
 use std::path::Path;
 
 /// Smaller PDBs fault in in a few milliseconds: not worth the helpers.
@@ -33,9 +34,9 @@ use crate::map::EarlyMap;
 enum Early {
     Mapped(EarlyMap),
     Plain(std::fs::File),
-    /// `lend` has the mapping: a hint meanwhile changes nothing.
+    /// A thread writes to it (see `crate::stream`): a hint changes nothing.
     #[cfg(target_os = "linux")]
-    Lent,
+    Streaming(std::fs::File, std::sync::Arc<crate::stream::FileStream>),
     /// Creating the file failed: `write` reports it as it would have.
     Failed,
 }
@@ -141,33 +142,46 @@ impl<'a> PdbOutput<'a> {
         let _ = (par, lower);
     }
 
-    /// Run `run` once, with the first `size` bytes of the PDB, which is at
-    /// least `known` long, or with nothing where no mapping is there for it.
-    /// `write` finds what it wrote there.
-    pub fn lend(&self, par: &bald_par::Par, known: usize, size: usize, run: &mut dyn FnMut(Option<&mut [u8]>)) {
+    /// Run `run` once, with the PDB's file for it to give streams to, which
+    /// `write` finds there; or with nothing where the file takes none before
+    /// the PDB is complete. The PDB is no larger than `size`.
+    pub fn stream(&self, par: &bald_par::Par, size: usize, run: &mut dyn FnMut(Option<&dyn OutputStream>)) {
         #[cfg(target_os = "linux")]
-        {
-            self.hint(par, known);
-            let taken = self.early.with(|early| match early.take() {
-                Some(Early::Mapped(map)) => {
-                    *early = Some(Early::Lent);
-                    Some(map)
-                }
-                other => {
-                    *early = other;
-                    None
-                }
-            });
-            if let Some(mut map) = taken {
-                // Past the mapping, the writer copies it all.
-                run(map.start(size).ok().flatten());
-                self.early.with(|early| *early = Some(Early::Mapped(map)));
-                return;
-            }
+        if let Some(stream) = self.begin_stream(par, size) {
+            return run(Some(&*stream));
         }
         #[cfg(not(target_os = "linux"))]
-        let _ = (par, known, size);
+        let _ = (par, size);
         run(None);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn begin_stream(&self, par: &bald_par::Par, size: usize) -> Option<std::sync::Arc<crate::stream::FileStream>> {
+        let begun = self.early.with(|early| match early {
+            None => Ok(()),
+            Some(Early::Streaming(_, stream)) => Err(Some(stream.clone())),
+            Some(_) => Err(None),
+        });
+        if let Err(begun) = begun {
+            return begun;
+        }
+        // Past the process's limit, writing to the file would end it.
+        let limit = rustix::process::getrlimit(rustix::process::Resource::Fsize).current;
+        if bald_execution::embedded() || limit.is_some_and(|limit| limit < size as u64) {
+            return None;
+        }
+        // Created outside the lock, as for a hint.
+        let Ok(file) = bald_output_io::create_artifact(par, self.path, self.transaction) else {
+            self.early.with(|early| *early = Some(Early::Failed));
+            return None;
+        };
+        let stream = file.try_clone().ok().and_then(crate::stream::FileStream::new).map(std::sync::Arc::new);
+        let early = match &stream {
+            Some(stream) => Early::Streaming(file, stream.clone()),
+            None => Early::Plain(file),
+        };
+        self.early.with(|slot| *slot = Some(early));
+        stream
     }
 
     #[cfg(windows)]
@@ -209,7 +223,16 @@ impl<'a> PdbOutput<'a> {
             let file = match early {
                 None | Some(Early::Failed) => None,
                 #[cfg(target_os = "linux")]
-                Some(Early::Lent) => unreachable!("`lend` returns the mapping before the PDB is written"),
+                Some(Early::Streaming(file, stream)) => {
+                    let stream = std::sync::Arc::into_inner(stream).expect("streams end before the PDB is written");
+                    let failed = || format!("cannot write PDB {}", self.path.display());
+                    stream.finish().with_context(failed)?;
+                    let mut map = EarlyMap::new(file).ok().with_context(failed)?;
+                    let bytes = map.finish(size).with_context(failed)?.with_context(failed)?;
+                    populate(bytes)?;
+                    self.transaction.hold_mapping(Box::new(map));
+                    return Ok(());
+                }
                 Some(Early::Plain(file)) => Some(file),
                 Some(Early::Mapped(mut map)) => {
                     map.stop_helpers();

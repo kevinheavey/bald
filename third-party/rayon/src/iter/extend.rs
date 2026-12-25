@@ -582,13 +582,46 @@ where
             None => {
                 // This works like `extend`, but `Vec::append` is more efficient.
                 let list = par_iter.drive_unindexed(ListVecConsumer);
-                self.reserve(list.iter().map(Vec::len).sum());
-                for mut other in list {
-                    self.append(&mut other);
-                }
+                append_all(self, list);
             }
         }
     }
+}
+
+/// Bald: appends every part of `list` to `vec`, in order: those of a large
+/// one by every thread, since its pages are new and its bytes in no cache.
+fn append_all<T: Send>(vec: &mut Vec<T>, list: LinkedList<Vec<T>>) {
+    const PARALLEL_BYTES: usize = 1 << 20;
+    let added: usize = list.iter().map(Vec::len).sum();
+    vec.reserve(added);
+    if added.saturating_mul(size_of::<T>()) < PARALLEL_BYTES || crate::current_num_threads() == 1 {
+        for mut part in list {
+            vec.append(&mut part);
+        }
+        return;
+    }
+    let start = vec.len();
+    let mut at = start;
+    let parts: Vec<(usize, Vec<T>)> = list
+        .into_iter()
+        .map(|part| {
+            let from = at;
+            at += part.len();
+            (from, part)
+        })
+        .collect();
+    let to = crate::SendPtr(vec.as_mut_ptr());
+    parts.into_par_iter().for_each(|(at, mut part)| {
+        // SAFETY: the parts go to disjoint ranges of the capacity reserved
+        // above, and a part whose elements were moved out has none left to
+        // drop. Nothing here panics.
+        unsafe {
+            std::ptr::copy_nonoverlapping(part.as_ptr(), to.get().add(at), part.len());
+            part.set_len(0);
+        }
+    });
+    // SAFETY: the parts, all of them copied, fill the added length.
+    unsafe { vec.set_len(start + added) };
 }
 
 /// Extends a vector with copied items from a parallel iterator.

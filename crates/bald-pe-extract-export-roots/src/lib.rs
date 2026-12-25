@@ -1,3 +1,7 @@
+#![forbid(unsafe_code)]
+
+//! The members and names that a PE link's exports reach during extraction.
+
 use anyhow::Result;
 use bald_archive_extract::{IdState, SymbolIds as _};
 use bald_pe_archive_names::ArchiveNames;
@@ -10,12 +14,12 @@ use std::{borrow::Cow, sync::Arc};
 type Member = (usize, u64);
 
 #[derive(Default)]
-pub(super) struct Ordered {
+pub struct Ordered {
     pub ordered: Vec<usize>,
     seen: FxHashSet<usize>,
 }
 impl Ordered {
-    pub(super) fn insert(&mut self, id: usize) -> bool {
+    pub fn insert(&mut self, id: usize) -> bool {
         if !self.seen.insert(id) {
             return false;
         }
@@ -24,7 +28,7 @@ impl Ordered {
     }
 }
 
-pub(super) struct Candidates<'a, 'data> {
+pub struct Candidates<'a, 'data> {
     pub names: &'a mut ArchiveNames<'data>,
     pub index: &'a [Option<(usize, u64)>],
     pub state: &'a mut IdState,
@@ -40,7 +44,7 @@ pub(super) struct Candidates<'a, 'data> {
 }
 
 /// An export's name and, unless a command-line input declares it, the member that does.
-pub(super) type Root<'a> = (usize, Cow<'a, [u8]>, Option<Member>);
+pub type Root<'a> = (usize, Cow<'a, [u8]>, Option<Member>);
 fn native(
     (root, target): (usize, &[u8]),
     options: ExportRoots<'_>,
@@ -85,7 +89,7 @@ fn native(
     if options.gnu { prefix } else { root }
 }
 
-pub(super) fn activate(
+pub fn activate(
     roots: &[Root<'_>],
     options: ExportRoots<'_>,
     candidates: Candidates<'_, '_>,
@@ -157,7 +161,7 @@ pub(super) fn activate(
 
 /// Resolve GNU export spellings before its input-event walk, so even an
 /// i386 decorated reference keeps the DEF file's original arrival position.
-pub(super) fn gnu(
+pub fn gnu(
     roots: &[Root<'_>],
     options: ExportRoots<'_>,
     names: &mut ArchiveNames<'_>,

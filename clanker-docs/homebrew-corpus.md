@@ -1,13 +1,14 @@
 # Homebrew corpus
 
 `scripts/brew-corpus` builds Homebrew formulae from source in isolated macOS
-guests (see its `README.md`). This records the 50-formula pilot of 2026-12-23.
+guests (see its `README.md`). This records the 50-formula pilot of 2026-12-23
+and a run of 291 formulae that followed.
 
 Guest: macOS 26.6.2, Apple clang 21, ld-1267, Command Line Tools without
 Xcode, arm64. Dependencies came from bottles, so only the named formula was
 linked by Bald in each guest.
 
-## Results
+## The pilot
 
 | Run | Linker whose output was used | Built and passed `brew test` |
 |---|---|---|
@@ -50,12 +51,54 @@ Not yet settled:
   `-sub_library` and `-sub_umbrella` that match nothing, `-interposable`, and
   `-make_mergeable`. No formula used them.
 
-## A larger run
+## The larger run
 
-The bald run of 50 took 1.7 hours, one guest at a time. The pilot found
-options that Bald refused, and no program that linked and then misbehaved. A
-run of about 300 formulae in `bald` mode, with `capture` only for the failures,
-would take one night. Choose formulae for what the pilot lacks: Swift and
-others that need Xcode (which needs a larger image), Haskell, D, large C++
-programs, and projects that call `ld` themselves. A sweep of all 7,500 is not
-justified unless that run still finds faults.
+On 2026-12-24 and 25, 291 formulae were built in `bald` mode: Bald's output
+was used, then `brew test` ran. They were chosen for what the pilot lacks:
+Swift and others that need Xcode, Haskell, OCaml, D, Zig, large C++ and Rust
+programs, link-time optimisation, and projects that call `ld` themselves. Two
+guests ran at once, with Xcode 26.1.1 and later 26.4.
+
+272 built and passed, with several Bald commits, because failures were
+rebuilt after each fix; those that had passed were not. Bald made about
+17,000 links besides configure probes.
+
+Three faults in Bald were found, all fixed:
+
+- `unar`: `install_name_tool` found too little room after the load commands.
+  Bald now leaves more header padding by default.
+- `open-mpi`: with `-flat_namespace`, a dylib's missing dependency ended the
+  link. Apple's `ld` goes on.
+- `herdr`: `-all_load` also loaded clang's runtime library, which clashed with
+  Zig's copy. Apple's `ld` passes over it (see `compatibility.md`).
+
+The other 19, none of them traced to Bald:
+
+| Formulae | Cause |
+|---|---|
+| `influxdb`, `gambit-scheme`, `graph-tool`, `librefang`, `agda` | still compiling after 90 minutes; linking took seconds in the first four |
+| `aider`, `haskell-stack`, `hopenpgp-tools`, `mycli` | broken by newer dependencies; `mycli` fails alike with Apple's `ld` |
+| `swiftly`, `baguette` | Swift 6.3.3 rejects the source, as does Xcode's older Swift |
+| `apfel` | uses an SDK newer than Xcode 26.4's |
+| `qrupdate`, `eccodes`, `lume`, `opencrabs`, `sing-box` | the source cannot be downloaded, or is not what the formula expects |
+| `multiqc` | not in the guest's copy of the formula list |
+| `curl-impersonate` | 9 of its 783 tests fail behind the guest's proxy |
+
+Only `mycli` was also built with Apple's `ld`. For the others the cause was
+read from the logs.
+
+Link times for the largest ThinLTO links, in seconds, measured once each with
+both linkers in the same guest while another guest was building:
+
+| Output | Apple's `ld` | Bald |
+|---|---|---|
+| `libz3.dylib` | 98 | 102 |
+| `z3` | 96 | 100 |
+| `cmake` | 124 | 97 |
+| `ccmake` | 111 | 93 |
+| `cpack` | 103 | 77 |
+| `ctest` | 94 | 36 |
+
+Most first failures came from the guest and not from the formula: hosts that
+the proxy refused, tools that cannot use a proxy (`guest/direct.txt`), and
+Metal tools that Homebrew's sandbox could not mount.

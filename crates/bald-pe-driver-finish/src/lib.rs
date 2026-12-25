@@ -12,6 +12,7 @@ use bald_pe_resources::resources;
 use bald_pe_write_link::{ImageDestination, link_timed};
 use bald_pe_write_plan::{ImagePart, PeOptions, SUBSYSTEM_CONSOLE};
 use bstr::BString;
+use rayon::iter::ParallelIterator as _;
 use std::io::Write as _;
 const MAX_DETAILED_LOOSE_OBJECTS: usize = 4096;
 pub fn finish<'link>(
@@ -105,9 +106,7 @@ pub fn finish<'link>(
             .extend(definition.excluded_symbols.iter().map(|name| bald_input_file_name::encode(name).into_owned()));
     }
     if lld {
-        for object in &mut objects {
-            object.discard_info_sections();
-        }
+        par.iter_mut(&mut objects).for_each(coff::CoffObject::discard_info_sections);
     }
     let output_name =
         name.file_name().map_or_else(|| BString::from("a.dll"), |name| BString::from(name.as_encoded_bytes()));
@@ -723,8 +722,8 @@ pub fn finish<'link>(
             }
         };
         let hint = |par: &bald_par::Par, lower| pdb.hint(par, lower);
-        let early = |par: &bald_par::Par, known, size, run: &mut dyn FnMut(Option<&mut [u8]>)| {
-            pdb.lend(par, known, size, run);
+        let early = |par: &bald_par::Par, size, run: &mut dyn FnMut(Option<&dyn bald_pdb_model::OutputStream>)| {
+            pdb.stream(par, size, run);
         };
         let mut write_stripped = pe_args.pdb_stripped.as_ref().map(|path| {
             move |size, populate: &mut dyn FnMut(&mut [u8]) -> Result<()>| {

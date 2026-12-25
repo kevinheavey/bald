@@ -1,6 +1,7 @@
 pub mod chains;
 pub mod names;
 pub mod prefixes;
+pub mod set;
 
 use std::borrow::Cow;
 

@@ -1529,13 +1529,20 @@ changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--
     `while let` loops and `for_each`. The sides can be slices and ranges, but not iterators with closures.
   - `iter.map(closure).collect()` into a vector if the closure changes captured variables that are used afterwards, or returns mutable borrows,
     such as the pieces that `split_at_mut` cuts from a slice.
+  - Closures that change captured variables, passed to functions that take `impl FnOnce` or `&mut dyn FnMut`, that pass `&mut f` on to an
+    `impl FnMut` parameter, or that give the closure `&mut` arguments. The fork inlines these calls, so the caller contains the function's code.
+    A recursive function, or one without a body in the translation, is not inlined.
+  - A closure that captures another closure which is also used later.
+  - Casts between characters and integers, and loops inside loops over an array of constant strings.
 
 [Why these keep the meaning](#why-changes-to-the-fork-keep-the-meaning) of the program is explained below.
 
 **Closures** can keep, receive and return borrows, including the tasks of a `bald-par` scope and
 allocations in an arena. The fork's
 [examples](https://github.com/kevinheavey/aeneas/blob/lean-fixes/tests/src/closure_borrows.rs)
-cover the supported shapes. Four limits remain:
+cover the supported shapes. A function of your own that takes `impl FnMut` or `&mut impl FnMut`
+gives the final state of the closure back if it only calls the closure, so the function can have its own theorem.
+Its callers may pass closures that change captured variables. Four limits remain:
 
 - A closure that returns a mutable borrow of its argument works with `Option::map` and
   `and_then`. With another generic function the generated Lean usually does not type-check.
@@ -1546,8 +1553,7 @@ cover the supported shapes. Four limits remain:
 - A function with `'a: 'b` which turns an `&'a mut` borrow into an `&'b mut` one is rejected.
   Use one lifetime.
 - A closure that changes what it captures works with `Option::map`, `Option::and_then` and
-  `bool::then`. With `is_some_and`, `is_none_or`, `map_or`, `filter`, `unwrap_or_else` or a
-  function of your own that takes `impl FnMut` or `&mut impl FnMut`, the generated Lean does not
+  `bool::then`. With `is_some_and`, `is_none_or`, `map_or`, `filter` or `unwrap_or_else`, the generated Lean does not
   type-check (mostly "expected a product type"). Write a `match`, or return the values and
   let the caller store them.
 
@@ -1601,7 +1607,6 @@ and leave Bald's faster code as it is.
 | A closure that only calls a method on a captured `&mut &mut T` | Argument parsers | Pass the value itself |
 | An associated type with a lifetime, if it has a trait bound (`type Routes<'a>: Lookup`) or its value holds a mutable borrow. Others translate, such as `RelocScan::Section` | `bald-veneer-routes`, `Backend` | A lifetime on the trait: `trait Backend<'a> { type Routes: Lookup; }` |
 | Recursion through a closure | `drain_pre::go` | A plain recursive function or a loop over chunks. Where the closure spawns parallel work, keep `go` opaque and prove one step |
-| `&mut dyn FnMut`, or a closure with a mutable capture passed to a generic function | `bald-code-addresses`, `riscv_captures`; `bin_core`, `fold_chunks` | A struct that owns the state, with a trait method that takes `&mut self` |
 | One lifetime for a `&mut` and for the borrows behind it, as in `rows: &'l mut [MaybeUninit<Row<'l>>]` ("Unreachable") | Tables that a function fills | Two lifetimes: `rows: &'t mut [MaybeUninit<Row<'l>>]` |
 | A foreign type with a lifetime, such as `ImageMut<'_>`, whose method returns `&mut` ("Unreachable" in every caller). Aeneas has to assume that a type without a definition stores `&'a mut` | `clear_header_tail` | Nothing: put the type, and the types of its fields, in `include`. Its methods can stay opaque |
 | Reading `self.b` while a value from a `match` still borrows `self.a` mutably ("Can not apply a projection to the ⊥ value") | `GotTable::add` | Read it before the `match`: `let b = self.b;` |
@@ -1703,6 +1708,9 @@ A test marked `known-failure` must still be rejected.
   can see this, as only iterators without side effects are split and only if nothing else than `next` uses them.
 - **`map` with `collect`** (`map_collect.rs`). `collect` calls the closure once for each item, in order, as the loop that replaces it does. The
   capacity of the vector can differ, which the translation does not show.
+- **Inlined calls with closures** (`closure_users.rs`). A call is replaced by the body of the function, with the closure as a variable of the caller. A `return` in
+  the body leaves a block around it. The closure has no other user during the call, so the parameter can be another name for it. For
+  `&mut dyn FnMut`, the type of the closure replaces the dynamic type. A call through the dynamic type would reach the same closure.
 - **Two mutable lifetimes next to nested shared borrows** (`mut_regions_with_shared.rs`), as in `par.iter_mut(a).zip(par.iter_mut(b)).zip(par.iter(files))`. Each
   lifetime has its own backward function, and this already worked without the nested borrows. Shared borrows give nothing back. Mutable borrows behind
   mutable ones are still rejected.

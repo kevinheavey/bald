@@ -6,7 +6,7 @@ about plain records and not about translated Rust, and is computed. A test runs 
 
 | Stage | Statement | Test | State |
 | --- | --- | --- | --- |
-| Shared libraries as inputs (121) | `LibraryClaim` in [LibraryStage](../verification/LibraryStage.lean) | [library_stage.py](../verification/library_stage.py) | Ready to prove |
+| Shared libraries as inputs (121) | `LibraryClaim` in [LibraryStage](../verification/LibraryStage.lean) | [library_stage.py](../verification/library_stage.py) | Proved |
 | Slots (123) | `Slots.Claim` in [SlotStage](../verification/SlotStage.lean) | [slot_stage.py](../verification/slot_stage.py) | Ready to prove |
 | Dynamic tables (124) | `TablesClaim` in [TablesStage](../verification/TablesStage.lean) | [tables_stage.py](../verification/tables_stage.py) | Ready to prove |
 | Layout (125) | `LayoutClaim` in [ImageStage](../verification/ImageStage.lean) | [image_stage.py](../verification/image_stage.py) | Ready to prove |
@@ -113,18 +113,32 @@ is read-only once loaded, and how it meets a tentative definition of the program
 
 - `sound`: what Bald reads agrees with the Lean linker, if the library is `intact` and its hash table finds its definitions. Bald looks names up through
   `.gnu.hash`, as the loader does. Two of 686 system libraries have version names that were changed later, so that their tables miss them.
-- `complete`: Bald reads what the Lean linker reads, if the tables have the form of the ELF specification (`tidy`).
+- `complete`: Bald reads what the Lean linker reads, if the tables have the form of the ELF specification (`tidy`). The path and the recorded name have to be
+  `Spelt`: each letter stands for a byte, and there are fewer than 2^32 of them. A Lean `String` could hold others, but no command or file can.
+
+Both are proved ([claim](../verification/aeneas/DsoComplete.lean)) for the parser as Bald ships it, in GNU mode. The end-to-end claim has to carry the
+assumption that every shared library of the command is `intact` and `tidy`: no linker writes others, unless they have 4 GiB or more.
+
+`complete` also has to know that the code outside of the translation returns, which is one structure, `Returning`:
+
+- `nul_len`, `concat`, `join_runs` and the copies and tables in the arena of the link return, if their results fit in memory. An empty map or set can be made, and `with_arena` returns if its function does.
+- Settings and numbers of the process can be read: `tables_trusted` and `several_workers`. So can the properties for other processors.
+- `bytemuck` casts bytes of the file to records if they are whole and start at a multiple of the record's alignment in the file. This includes that the file itself starts
+  at a multiple of 8 in memory.
+- `count` of a `Take` returns at most what it takes, `len` of a range is its length, and memchr's search for text returns.
 
 Two differences are no faults. Bald keeps the definition of a version (`LibrarySymbol.marker`), which is no symbol of the program. And it checks more of the tables.
 
-To prove it, wrap the translation of `SharedObject::parse_with_policy` in a function that returns a `Library`. `definitions` comes from
-`Definitions::keys` and `SharedObject::definition`, `grows` and `replaces` from `enlarges_common` and `displaces_common`, and `align` from `copy_alignment`, as in
-[show_library](../crates/bald-dynamic/examples/show_library.rs), which the test runs. `Definitions` fills its records lazily through atomics and raw
-pointers, so the lookup needs a model, like the index over merged fragments ([assumptions](lean-linker-roadmap.md#stream-10-rust-equivalence)).
+The theorem speaks of `known`, which makes a `Library` from what the parser returns. The names of the definitions are those that the parser lists, and each has the answers of
+`SharedObject::definition`, `enlarges_common`, `displaces_common` and `copy_alignment`. [show_library](../crates/bald-dynamic/examples/show_library.rs), which the
+test runs, takes the names from `Definitions::keys`, about which nothing is proved. `Definitions` fills its records lazily through atomics and raw
+pointers, for which the proof has a model ([assumptions](lean-linker-roadmap.md#stream-121-shared-libraries-as-inputs)).
 Which libraries Bald keeps depends on the definitions of all inputs. `Resolved.loads` states it, and it belongs to the stage that selects files (122).
 
-On 2026-12-24 it held for all 686 libraries of an Ubuntu 24.04 system and for 400 random ones. Of 9,000 copies with one changed bit in a table, those
-that both read and that are `intact` agree, and Bald refuses none that is `tidy`.
+`intact` and `tidy` list what a library must look like. On 2026-12-25, of the 686 libraries of an Ubuntu 24.04 system all met both, apart from two whose version names were changed later.
+So did 251 random ones. A library that breaks `intact` can be read differently: Bald reads a second dynamic section and joins two DT_RUNPATH, the reference
+takes the first of each. Bald stops at a needed version that is not at a multiple of 4, and the reference reads on. `ODD` in the test has a library with one odd field for each such case. Of 6,000 copies with one changed bit in a
+table, those that both read and that are `intact` agree, and Bald refuses none that is `tidy`.
 
 ## Slots
 
@@ -200,7 +214,7 @@ The statement asks for no address, no order of rooms and no choice of the refere
 - A copied variable that the program can write is not under RELRO. `Case.guarded` leaves copies out.
 - Rooms do not share bytes of the file, which the writers need.
 
-If an input stores bytes in `.bss`, no layout gives `_edata` and `__bss_start` a right value, neither here nor in `Means`, since GNU ld puts the stored bytes among the zeros.
+If an input stores bytes in `.bss`, `_edata` and `__bss_start` still stand before that room, as in GNU ld. `Means` also asks that all stored data comes before these names, which no layout can give then.
 In GNU mode `_edata` ends only the ordinary data, and large data follows `.bss`.
 
 Constants can be in a room that changes if a writable section of the same output name is there too, even an empty one (`drawn`). GNU ld, LLD and Bald agree on this.

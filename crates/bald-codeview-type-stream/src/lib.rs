@@ -49,11 +49,74 @@ pub fn stream(par: &bald_par::Par, records: Records, hash_stream: u16) -> Result
     stream_after(par, records, hash_stream, 0, &[])
 }
 
+/// The bytes before the records in a type stream.
+const HEADER: usize = 56;
+
+/// The header of a stream of `size` bytes with `count` records, whose hash
+/// stream is `hash_stream`, with `marks` bytes after the values.
+pub fn header(count: usize, size: usize, marks: usize, hash_stream: u16) -> Result<[u8; HEADER]> {
+    let mut out = [0; HEADER];
+    Le::put_at::<u32>(&mut out, 0, 20040203);
+    Le::put_at::<u32>(&mut out, 4, HEADER as u32);
+    Le::put_at::<u32>(&mut out, 8, FIRST);
+    Le::put_at::<u32>(&mut out, 12, FIRST.checked_add(u32::try_from(count)?).context("too many PDB types")?);
+    let size = u32::try_from(size - HEADER).map_err(|e| int_context(e, "PDB type stream exceeds 4 GiB"))?;
+    Le::put_at::<u32>(&mut out, 16, size);
+    Le::put_at::<u16>(&mut out, 20, hash_stream);
+    Le::put_at::<u16>(&mut out, 22, u16::MAX);
+    Le::put_at::<u32>(&mut out, 24, 4);
+    Le::put_at::<u32>(&mut out, 28, 0x3ffff);
+    let hash_size = u32::try_from(count.checked_mul(4).context("PDB type hash stream overflow")?)?;
+    Le::put_at::<u32>(&mut out, 36, hash_size);
+    Le::put_at::<u32>(&mut out, 40, hash_size);
+    Le::put_at::<u32>(&mut out, 44, u32::try_from(marks)?);
+    Le::put_at::<u32>(&mut out, 48, hash_size);
+    Ok(out)
+}
+
+/// The index and offset of each record, of those at `offsets` in a stream of
+/// `size` bytes, that starts or crosses an 8 KiB page, from number `kept`
+/// on. Found in parallel among millions (serially, 65 ms of Chromium's link).
+pub fn page_marks(par: &bald_par::Par, offsets: &[u32], size: usize, kept: usize) -> Result<Vec<u8>> {
+    let marks = par
+        .into_iter(kept..offsets.len())
+        .filter_map(|i| {
+            let page = |offset: usize| (offset - HEADER) / 8192;
+            let (start, end) = (offsets[i] as usize, offsets.get(i + 1).map_or(size, |&next| next as usize));
+            (i == 0 || page(start) != page(end)).then(|| u32::try_from(i).map(|i| (FIRST + i, (start - HEADER) as u32)))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut out = Vec::with_capacity(marks.len() * 8);
+    for (index, offset) in marks {
+        push32(&mut out, index);
+        push32(&mut out, offset);
+    }
+    Ok(out)
+}
+
+/// A digest of the records from number `first` on, which are `bytes`, at
+/// `offsets` in their stream. All records' is the sum of any parts', so it
+/// does not depend on which were made together.
+pub fn digest(first: usize, offsets: &[u32], bytes: &[u8]) -> u128 {
+    let Some(&base) = offsets.first() else { return 0 };
+    let ends = offsets[1..].iter().map(|&end| (end - base) as usize).chain([bytes.len()]);
+    let records = offsets.iter().map(|&start| (start - base) as usize).zip(ends);
+    records.zip(first as u64..).fold(0, |sum, ((start, end), number)| {
+        sum.wrapping_add(twox_hash::XxHash3_128::oneshot_with_seed(number, &bytes[start..end]))
+    })
+}
+
 /// A type stream, whole but for its hash stream's values.
 pub struct Stream {
     records: Records,
     /// The hash stream's index of the records, after the values.
     offsets: Vec<u8>,
+}
+
+impl AsRef<[u8]> for Stream {
+    fn as_ref(&self) -> &[u8] {
+        self.bytes()
+    }
 }
 
 impl Stream {
@@ -63,6 +126,23 @@ impl Stream {
 
     pub fn bytes(&self) -> &[u8] {
         &self.records.bytes
+    }
+
+    /// Name the hash stream.
+    pub fn set_hash_stream(&mut self, hash_stream: u16) {
+        let (at, word) = Self::hash_stream_word(hash_stream);
+        Le::put_at::<u32>(&mut self.records.bytes, at, word);
+    }
+
+    /// The word of the stream's bytes that names the hash stream, and its
+    /// offset.
+    pub fn hash_stream_word(hash_stream: u16) -> (usize, u32) {
+        // No stream has the hash values' extra ones.
+        (20, u32::from(hash_stream) | u32::from(u16::MAX) << 16)
+    }
+
+    pub fn records(&self) -> &Records {
+        &self.records
     }
 
     pub fn into_bytes(self) -> Vec<u8> {
@@ -78,38 +158,28 @@ impl Stream {
         old_offsets: &[u8],
     ) -> Result<Self> {
         let mut offsets = if kept == 0 { Vec::new() } else { old_offsets.to_vec() };
-        // The records that start or cross an 8 KiB page, found in parallel
-        // among millions (serially, 65 ms of Chromium's link).
-        let marks = par
-            .into_iter(kept..records.len())
-            .filter_map(|i| {
-                let offset = records.offsets[i] - 56;
-                let end = offset as usize + records.get(i).unwrap().len();
-                (i == 0 || offset as usize / 8192 != end / 8192).then(|| u32::try_from(i).map(|i| (FIRST + i, offset)))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        for (index, offset) in marks {
-            push32(&mut offsets, index);
-            push32(&mut offsets, offset);
-        }
-        let count = records.len();
-        let out = &mut records.bytes;
-        Le::put_at::<u32>(out, 0, 20040203);
-        Le::put_at::<u32>(out, 4, 56);
-        Le::put_at::<u32>(out, 8, FIRST);
-        Le::put_at::<u32>(out, 12, FIRST.checked_add(u32::try_from(count)?).context("too many PDB types")?);
-        let size = u32::try_from(out.len() - 56).map_err(|e| int_context(e, "PDB type stream exceeds 4 GiB"))?;
-        Le::put_at::<u32>(out, 16, size);
-        Le::put_at::<u16>(out, 20, hash_stream);
-        Le::put_at::<u16>(out, 22, u16::MAX);
-        Le::put_at::<u32>(out, 24, 4);
-        Le::put_at::<u32>(out, 28, 0x3ffff);
-        let hash_size = u32::try_from(count.checked_mul(4).context("PDB type hash stream overflow")?)?;
-        Le::put_at::<u32>(out, 36, hash_size);
-        Le::put_at::<u32>(out, 40, hash_size);
-        Le::put_at::<u32>(out, 44, u32::try_from(offsets.len())?);
-        Le::put_at::<u32>(out, 48, hash_size);
+        offsets.extend(page_marks(par, &records.offsets, records.bytes.len(), kept)?);
+        let header = header(records.len(), records.bytes.len(), offsets.len(), hash_stream)?;
+        records.bytes[..header.len()].copy_from_slice(&header);
         Ok(Self { records, offsets })
+    }
+
+    /// `digest` of all records.
+    pub fn digest(&self, par: &bald_par::Par) -> u128 {
+        const RUN: usize = 1 << 14;
+        let Records { bytes, offsets } = &self.records;
+        let sums: Vec<u128> = (par.chunks(offsets, RUN).enumerate())
+            .map(|(run, part)| {
+                let end = offsets.get((run + 1) * RUN).map_or(bytes.len(), |&end| end as usize);
+                digest(run * RUN, part, &bytes[part[0] as usize..end])
+            })
+            .collect();
+        sums.into_iter().fold(0, u128::wrapping_add)
+    }
+
+    /// The hash stream's index of its records.
+    pub fn marks(&self) -> &[u8] {
+        &self.offsets
     }
 
     /// The hash stream's bytes.

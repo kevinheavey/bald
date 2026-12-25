@@ -301,37 +301,44 @@ structure SharedFile where
   optional : Bool := false
   deriving Inhabited
 
-private def text (b : ByteArray) (table : Section) (at_ : Nat) : Result String := do
+def nameText (b : ByteArray) (table : Section) (at_ : Nat) : Result String := do
   return ofLetters (← nameAt b table at_)
 
-/-- Follow a chain of Verdef records and keep each index and first name. -/
-private def versionDefs (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (strings s : Section) : Result (List (Nat × String)) := do
-  let mut out := []
-  let mut p := s.start
-  for _ in [:s.info] do
-    require (p+20 ≤ s.start+s.size) "invalid version definitions"
+/-- Follow a chain of at most this many Verdef records from `p` on, and put the index and first name of each in front of `out`. -/
+def versionDefsFrom (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (strings : Section) (stop : Nat) :
+    Nat → Nat → List (Nat × String) → Result (List (Nat × String))
+  | 0, _, out => return out
+  | count+1, p, out => do
+    require (p+20 ≤ stop) "invalid version definitions"
     let aux := p + number b (p+12) 4
-    require (aux+8 ≤ s.start+s.size) "invalid version definitions"
-    out := (number b (p+4) 2 % 0x8000,← text b strings (number b aux 4)) :: out
+    require (aux+8 ≤ stop) "invalid version definitions"
+    let out := (number b (p+4) 2 % 0x8000,← nameText b strings (number b aux 4)) :: out
     -- The last record ends the chain, whatever the count says.
-    if number b (p+16) 4 == 0 then break
-    p := p + number b (p+16) 4
-  return out
+    if number b (p+16) 4 == 0 then return out else versionDefsFrom number b strings stop count (p + number b (p+16) 4) out
 
-private def versionNeeds (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (strings s : Section) : Result (List (Nat × String)) := do
-  let mut out := []
-  let mut p := s.start
-  for _ in [:s.info] do
-    require (p+16 ≤ s.start+s.size) "invalid version requirements"
-    let mut q := p + number b (p+8) 4
-    for _ in [:number b (p+2) 2] do
-      require (q+16 ≤ s.start+s.size) "invalid version requirements"
-      out := (number b (q+6) 2 % 0x8000,← text b strings (number b (q+8) 4)) :: out
-      if number b (q+12) 4 == 0 then break
-      q := q + number b (q+12) 4
-    if number b (p+12) 4 == 0 then break
-    p := p + number b (p+12) 4
-  return out
+def versionDefs (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (strings s : Section) : Result (List (Nat × String)) :=
+  versionDefsFrom number b strings (s.start+s.size) s.info s.start []
+
+/-- The same for the Vernaux records of one library. -/
+def versionAsksFrom (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (strings : Section) (stop : Nat) :
+    Nat → Nat → List (Nat × String) → Result (List (Nat × String))
+  | 0, _, out => return out
+  | count+1, q, out => do
+    require (q+16 ≤ stop) "invalid version requirements"
+    let out := (number b (q+6) 2 % 0x8000,← nameText b strings (number b (q+8) 4)) :: out
+    if number b (q+12) 4 == 0 then return out else versionAsksFrom number b strings stop count (q + number b (q+12) 4) out
+
+/-- The same for all Verneed records, one for each library. -/
+def versionNeedsFrom (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (strings : Section) (stop : Nat) :
+    Nat → Nat → List (Nat × String) → Result (List (Nat × String))
+  | 0, _, out => return out
+  | count+1, p, out => do
+    require (p+16 ≤ stop) "invalid version requirements"
+    let out ← versionAsksFrom number b strings stop (number b (p+2) 2) (p + number b (p+8) 4) out
+    if number b (p+12) 4 == 0 then return out else versionNeedsFrom number b strings stop count (p + number b (p+12) 4) out
+
+def versionNeeds (number : ByteArray → Nat → Nat → Nat) (b : ByteArray) (strings s : Section) : Result (List (Nat × String)) :=
+  versionNeedsFrom number b strings (s.start+s.size) s.info s.start []
 
 /-- The dynamic tags and their values, up to DT_NULL. -/
 def SharedFile.tags (m : Machine) (b : ByteArray) (dyn : Section) : List (Nat × Nat) :=
@@ -339,19 +346,39 @@ def SharedFile.tags (m : Machine) (b : ByteArray) (dyn : Section) : List (Nat ×
   ((List.range (dyn.size/(2*w))).map fun i => (m.read b (dyn.start+2*w*i) w,m.read b (dyn.start+2*w*i+w) w)).takeWhile (·.1 != 0)
 
 /-- The SONAME, the needed libraries and the search path for them. `name` is recorded for a library without
-a SONAME. DT_RUNPATH takes the place of DT_RPATH. -/
+a SONAME, or with an empty one. DT_RUNPATH takes the place of DT_RPATH. -/
 def SharedFile.identity (m : Machine) (name : String) (b : ByteArray) (f : FileInfo) : Result (String × List String × Option String) := do
   let some dyn := f.sections.toList.find? (·.kind == 6) | throw "missing dynamic section"
   let some strings := f.sections[dyn.link]? | throw "missing dynamic strings"
   require (dyn.start+dyn.size ≤ b.size) "truncated dynamic section"
   let tags := tags m b dyn
   require (tags.all fun t => t.1 != 0x6ffffffb || t.2 &&& 0x08000000 == 0) "expected a shared library, found an executable"
-  let needed ← (tags.filter (·.1 == 1)).mapM fun t => text b strings t.2
-  let path ← ((tags.find? (·.1 == 29)) <|> tags.find? (·.1 == 15)).mapM fun t => text b strings t.2
+  let needed ← (tags.filter (·.1 == 1)).mapM fun t => nameText b strings t.2
+  let path ← ((tags.find? (·.1 == 29)) <|> tags.find? (·.1 == 15)).mapM fun t => nameText b strings t.2
   let own ← match (tags.filter (·.1 == 14)).getLast? with
-    | some t => text b strings t.2
-    | none => .ok name
-  return (own,needed,path)
+    | some t => nameText b strings t.2
+    | none => .ok ""
+  return (if own.isEmpty then name else own,needed,path)
+
+/-- Symbol `i` with its version, or none if it is no symbol of the program. `versions` is the table of version indexes. -/
+def SharedFile.symbolAt (machine : Machine) (b : ByteArray) (f : FileInfo) (defs needs : List (Nat × String)) (versions : Option Section)
+    (i : Nat) : Result (Option SharedSymbol) := do
+  let s := f.symbols[i]!
+  if s.binding == 0 || machine == .sparc && s.kind == 13 then return none
+  let raw := (versions.map fun v => machine.read b (v.start+2*i) 2).getD 1
+  let idx := raw % 0x8000
+  let defined := s.sect != 0
+  -- Index zero is local and index one has no version.
+  if defined && idx == 0 then return none
+  let version := if idx ≤ 1 then none else (if defined then defs else needs).lookup idx
+  require (idx ≤ 1 || version.isSome || !defined) s!"unknown version of {ofLetters s.name}"
+  -- The definition of a version is not a symbol of the program.
+  if defined && s.sect == 0xfff1 && s.kind == 1 && s.size == 0 && version == some (ofLetters s.name) then return none
+  -- A section with alignment 0 asks for none.
+  let own := if s.sect < f.sections.size then max 1 (machine.format.sectionAlign b (machine.format.sections b + machine.format.section_*s.sect)) else 1
+  return some ⟨ofLetters s.name,version,raw ≥ 0x8000,s.binding,s.kind,s.other%4,
+    defined,s.sect == 0xfff1,s.value,s.size,s.sect == 0xfff2 || s.size != 0 && f.sections[s.sect]?.any (·.kind == 8),
+    Nat.gcd (Nat.gcd s.value own) (2^30)⟩
 
 /-- The symbols with their versions, and the versions that the library defines. -/
 def SharedFile.contents (machine : Machine) (b : ByteArray) (f : FileInfo) : Result (Array SharedSymbol × List String) := do
@@ -359,33 +386,12 @@ def SharedFile.contents (machine : Machine) (b : ByteArray) (f : FileInfo) : Res
   let find := fun kind => f.sections.toList.find? (·.kind == kind)
   let some dyn := find 6 | throw "missing dynamic section"
   let some strings := f.sections[dyn.link]? | throw "missing dynamic strings"
-  let defs ← match find 0x6ffffffd with
-    | some s => versionDefs number b strings s
-    | none => pure []
-  let needs ← match find 0x6ffffffe with
-    | some s => versionNeeds number b strings s
-    | none => pure []
+  let defs ← (find 0x6ffffffd).elim (pure []) (versionDefs number b strings)
+  let needs ← (find 0x6ffffffe).elim (pure []) (versionNeeds number b strings)
   let versions := find 0x6fffffff
-  if let some v := versions then
-    require (v.size == 2*f.symbols.size && v.start+v.size ≤ b.size) "invalid symbol versions"
-  let mut symbols := #[]
-  for i in [1:f.symbols.size] do
-    let s := f.symbols[i]!
-    if s.binding == 0 || machine == .sparc && s.kind == 13 then continue
-    let raw := (versions.map fun v => number b (v.start+2*i) 2).getD 1
-    let idx := raw % 0x8000
-    let defined := s.sect != 0
-    -- Index zero is local and index one has no version.
-    if defined && idx == 0 then continue
-    let version := if idx ≤ 1 then none else (if defined then defs else needs).lookup idx
-    require (idx ≤ 1 || version.isSome || !defined) s!"unknown version of {ofLetters s.name}"
-    -- The definition of a version is not a symbol of the program.
-    if defined && s.sect == 0xfff1 && s.kind == 1 && s.size == 0 && version == some (ofLetters s.name) then continue
-    let own := if s.sect < f.sections.size then machine.format.sectionAlign b (machine.format.sections b + machine.format.section_*s.sect) else 1
-    symbols := symbols.push ⟨ofLetters s.name,version,raw ≥ 0x8000,s.binding,s.kind,s.other%4,
-      defined,s.sect == 0xfff1,s.value,s.size,s.sect == 0xfff2 || s.size != 0 && f.sections[s.sect]?.any (·.kind == 8),
-      Nat.gcd (Nat.gcd s.value own) (2^30)⟩
-  return (symbols,defs.map (·.2))
+  require (versions.all fun v => v.size == 2*f.symbols.size && v.start+v.size ≤ b.size) "invalid symbol versions"
+  let symbols ← (List.range f.symbols.size).tail.filterMapM (symbolAt machine b f defs needs versions)
+  return (symbols.toArray,defs.map (·.2))
 
 /-- What the loader protects, from the program headers. -/
 def SharedFile.protected_ (machine : Machine) (b : ByteArray) : List (Nat × Nat) :=

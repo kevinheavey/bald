@@ -131,6 +131,7 @@ pub enum Resumed<'a> {
 /// Continue `snapshot`'s walk with the auto-import object `prepare` added
 /// as the last of `eager`, or hand `eager` back for a full walk.
 pub fn resume<'a>(
+    par: &bald_par::Par,
     mut snapshot: Box<Snapshot<'a>>,
     (paths, entry): (&[PathBuf], &str),
     mut eager: Vec<ParsedCoff<'a>>,
@@ -221,7 +222,7 @@ pub fn resume<'a>(
     snapshot.objects.insert(snapshot.eager, object);
     snapshot.summaries.insert(snapshot.eager, symbols);
     cache.aliases.sync(&snapshot.objects, &snapshot.summaries);
-    cache.aliases.scan_alternates(&snapshot.objects, &snapshot.summaries)?;
+    cache.aliases.scan_alternates(par, &snapshot.objects, &snapshot.summaries)?;
     anyhow::ensure!(cache.aliases.alternates().is_empty(), "the auto-import object has no alternate names");
     snapshot.inputs += 1;
     snapshot.eager += 1;

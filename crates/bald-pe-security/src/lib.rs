@@ -1,6 +1,7 @@
 use anyhow::{Context, Result, ensure};
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_REL_I386_REL32, IMAGE_SCN_MEM_EXECUTE, SymbolId};
+use bald_pe_guard_counts::Target;
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_incr_synthetic::{COUNT_NAMES, FLAGS_NAME, FLAGS_OWNED, Guard, Policies, TABLE_NAMES, mangle};
 use bald_pe_warning::{GuardField, LoadConfig, Warning};
@@ -10,12 +11,6 @@ use bald_pe_write_types::OutputSectionId;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 
-#[derive(Clone)]
-enum Target {
-    Input(usize, SymbolId, bool),
-    Named(Vec<u8>),
-    Delay(usize, u64),
-}
 struct Table {
     entries: Vec<Target>,
     out: Option<OutputSectionId>,
@@ -35,12 +30,12 @@ pub struct Security {
     pending: Vec<(Vec<u8>, u32)>,
     origins: [Option<(u32, u32, u32)>; 5],
 }
-mod counts;
 const SAFE_SEH: usize = 4;
 
 pub fn reserve(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
+    names: bald_coff::Names<'_>,
     prepared: &mut Prepared<'_>,
     opts: &PeOptions,
     ec_thunks: Option<usize>,
@@ -156,6 +151,7 @@ pub fn reserve(
         .collect();
     let mut instrumented = false;
     let mut cf_owners = Vec::new();
+    let mut groups: [Vec<Vec<Target>>; 5] = std::array::from_fn(|_| Vec::with_capacity(objects.len()));
     for (oi, scanned) in scanned.into_iter().enumerate() {
         let (cf, entries, warnings) = scanned?;
         prepared.warnings.extend(warnings);
@@ -163,9 +159,12 @@ pub fn reserve(
         if cf && opts.incremental && opts.incremental_record {
             cf_owners.push(oi as u32);
         }
-        for (table, entries) in tables.iter_mut().zip(entries) {
-            table.entries.extend(entries);
+        for (group, entries) in groups.iter_mut().zip(entries) {
+            group.push(entries);
         }
+    }
+    for (table, group) in tables.iter_mut().zip(groups) {
+        table.entries = bald_parallel_write::par_flatten(par, group);
     }
     // ARM64EC: the x64 export thunks are address-taken too, as lld-link
     // lists them, with their targets; `resolve` adds them, within the bound
@@ -206,7 +205,9 @@ pub fn reserve(
                 })
                 .collect())
         };
-        let counts = match counts::direct(par, objects, prepared, &tables, &imports) {
+        let entries = tables.each_ref().map(|table| &table.entries[..]);
+        let direct = bald_pe_guard_counts::direct(par, (objects, names), prepared, entries, &imports);
+        let counts = match direct {
             // Debug builds, as the tests run, prove the counts as the full resolver does.
             Some(counts) if cfg!(debug_assertions) => {
                 assert_eq!(counts, full()?, "direct CFG counts differ from the full resolver");

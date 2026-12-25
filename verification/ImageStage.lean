@@ -181,8 +181,8 @@ def known (name : String) (a : Nat) : Bool :=
   match name with
   | "_etext" | "etext" | "__etext" => solid.all fun (r,p) => !r.code || p.addr+p.size ≤ a
   | "_edata" | "edata" | "__bss_start" => solid.all fun (r,p) =>
-      -- Large data can follow the zeros, and GNU ld has no name for its end.
-      (r.change == .never || r.zero || r.thread || r.name == ".ldata" || p.addr+p.size ≤ a) && (r.name != ".bss" || a ≤ p.addr)
+      -- Large data can follow the zeros, and GNU ld has no name for its end. The names stand before `.bss` even if an input stores bytes there.
+      (r.change == .never || r.zero || r.thread || r.name == ".ldata" || r.name == ".bss" || p.addr+p.size ≤ a) && (r.name != ".bss" || a ≤ p.addr)
   | "_end" | "end" => solid.all fun (_,p) => p.addr+p.size ≤ a
   | "_GLOBAL_OFFSET_TABLE_" => (l.seat x [.callWords,.reserved]).all (·.addr == a)
   | "_DYNAMIC" => a == ((l.seat x [.dynamic]).map (·.addr)).getD 0

@@ -51,8 +51,8 @@ theorem apart (small : Bool) (i j : Nat) (lt : i < j) :
 theorem tls_index (f : Features) (n : Nat) (ok : policy f) (tls : f.tls) :
     let i := (beforeTls f n).length
     i < count f n ∧ (ordered f n)[i]? = some 7 ∧
-    i = bit (advertise f) + bit (interpreter f) + n +
-      (if f.lld then 0 else f.riscv + bit f.dynamic + f.notes) := by
+    i = bit (advertise f) + bit (interpreter f) + n + bit f.dynamic +
+      (if f.lld then 0 else f.riscv + f.notes) := by
   rw [← counted f n ok]
   refine ⟨?_,?_,?_⟩
   · simp [ordered,tls,opt,bit]

@@ -54,7 +54,8 @@ def main : List String → IO UInt32
       | .ok _, .error why => IO.println s!"reference {path}: {why}"
       | .ok l, .ok f =>
         match (l.parts f).filter (!·.2) with
-        | [] => IO.println s!"reads {path}"
+        -- `loose`: both read the same, but the claim does not cover the file.
+        | [] => IO.println s!"{if intact b f && tidy b then "reads" else "loose"} {path}"
         | failed =>
           if !intact b f then
             IO.println s!"broken {path}"

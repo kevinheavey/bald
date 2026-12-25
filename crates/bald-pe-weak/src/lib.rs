@@ -1,3 +1,4 @@
+mod distinct;
 pub mod duplicates;
 use anyhow::{Context, Result};
 use bald_coff::CoffObject;
@@ -178,10 +179,24 @@ impl<'a> Selection<'a> {
                     .collect()
             })
             .collect::<Result<_>>()?;
-        for alias in found.into_iter().flatten() {
+        self.insert_groups::<ORDERED>(par, objects, found, prefer_nonzero, imports);
+        Ok(())
+    }
+    /// [`Self::insert_imported`] for every object's aliases, in order.
+    pub fn insert_groups<const ORDERED: bool>(
+        &mut self,
+        par: &bald_par::Par,
+        objects: &'a [CoffObject<'a>],
+        groups: Vec<Vec<Alias<'a>>>,
+        prefer_nonzero: bool,
+        imports: &[bald_coff_archive::ShortImport],
+    ) {
+        // GNU ld's choice also depends on which object declares an alias.
+        let aliases =
+            if self.gnu_ld { groups.into_iter().flatten().collect() } else { distinct::distinct(par, objects, groups) };
+        for alias in aliases {
             self.insert_imported::<ORDERED>(objects, alias, prefer_nonzero, Some(imports));
         }
-        Ok(())
     }
     /// A loaded code import defines its thunk; a weak external is only an
     /// alias and cannot replace that definition, regardless of input order.

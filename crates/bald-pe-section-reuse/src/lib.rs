@@ -204,6 +204,9 @@ pub fn folds(
     objects: &[CoffObject<'_>],
     build: impl FnOnce() -> Folds,
 ) -> Folds {
+    if session.is_none() {
+        return build();
+    }
     Folds::new(bald_icf_partition::folds::reuse(
         session,
         key,

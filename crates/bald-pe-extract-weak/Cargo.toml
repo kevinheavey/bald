@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+rayon.workspace = true
+bald-par.workspace = true
 bald-pe-archive-names.workspace = true
 bald-pe-extract-types.workspace = true
 rustc-hash.workspace = true

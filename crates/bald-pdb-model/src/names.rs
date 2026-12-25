@@ -16,7 +16,12 @@ pub struct Entry {
 impl Entry {
     #[inline]
     pub fn new(wire_name: &[u8], offset: NonZeroU32) -> Self {
-        Self { hash: hash_string_v1(wire_name), offset }
+        Self::hashed(hash_string_v1(wire_name), offset)
+    }
+    /// The entry of a name whose `hash_string_v1` is `hash`.
+    #[inline]
+    pub fn hashed(hash: u32, offset: NonZeroU32) -> Self {
+        Self { hash, offset }
     }
 }
 

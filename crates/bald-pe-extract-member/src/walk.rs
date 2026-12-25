@@ -5,7 +5,7 @@
 //! to its checkpoint. Each conversion between them names every field, so a
 //! field added to one that is not carried through the others fails to
 //! compile.
-use bald_pe_extract_queue::{Checkpoint, Parsed};
+use bald_pe_extract_queue::{Checkpoint, Parsed, Stage};
 use bald_pe_extract_types::{ArchiveSymbols, MemberKey, ParsedCoff};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;
@@ -211,6 +211,9 @@ impl<'a> Loaded<'a> {
 pub struct Resume<'a> {
     pub checkpoint: Checkpoint,
     pub loaded: Loaded<'a>,
+    /// The walk's state after its first stage, which the checkpoint is past
+    /// or before: the libraries that may be new were not asked for by then.
+    pub stage: Option<Stage>,
 }
 
 impl<'a> Resume<'a> {
@@ -227,8 +230,8 @@ impl<'a> Resume<'a> {
         requesters: &[(usize, String)],
         kept: impl Fn(MemberKey) -> bool,
         entry: impl FnOnce(&ParsedCoff<'a>, &Arc<ArchiveSymbols>) -> Parsed,
-    ) -> Option<(Checkpoint, Arc<Parsed>)> {
-        let Resume { checkpoint, loaded } = *self;
+    ) -> Option<(Checkpoint, Arc<Parsed>, Option<Stage>)> {
+        let Resume { checkpoint, loaded, stage } = *self;
         let before = |by: &str| {
             let earlier = &loaded.objects[..loaded.objects.len().saturating_sub(1)];
             walk.objects.iter().chain(earlier).any(|object| object.name == by)
@@ -246,6 +249,7 @@ impl<'a> Resume<'a> {
         loaded.restore(walk);
         let entry = Arc::new(entry(&object, &symbols));
         walk.replay.insert(member, entry.clone());
-        Some((checkpoint, entry))
+        let stage = stage.filter(|_| checkpoint.is_late());
+        Some((checkpoint, entry, stage))
     }
 }

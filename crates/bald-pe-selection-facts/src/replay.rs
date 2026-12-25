@@ -308,10 +308,10 @@ pub fn member<'a>(
     let Some(Prepared { object, plan, ids, weak }) = prepare(recorded, link, key.location(), name, bytes)? else {
         return Ok(None);
     };
-    let ids = (plan.names.iter().enumerate())
+    let ids: Vec<usize> = (plan.names.iter().enumerate())
         .map(|(index, name)| ids.get(index).copied().flatten().unwrap_or_else(|| names.intern(name)))
         .collect();
-    let symbols = std::sync::Arc::new(bald_pe_extract_types::plan_symbols(plan, ids));
+    let symbols = std::sync::Arc::new(bald_pe_extract_types::plan_symbols(plan, &ids));
     if !weak.is_empty() {
         let _ = symbols.weak_ids.set(weak.iter().map(|&(name, id)| id.unwrap_or_else(|| names.intern(name))).collect());
     }

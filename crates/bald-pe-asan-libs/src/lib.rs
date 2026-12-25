@@ -111,8 +111,8 @@ impl Inference {
     }
 
     /// Note one directive of an object for `machine` (or of the command line).
-    pub fn observe(&mut self, option: &[u8], value: Option<&[u8]>, command_line: bool, machine: u16) {
-        if DirectiveOption::InferAsanLibs.is(option) {
+    pub fn observe(&mut self, option: DirectiveOption, value: Option<&[u8]>, command_line: bool, machine: u16) {
+        if option == DirectiveOption::InferAsanLibs {
             if value.is_some_and(|value| value.eq_ignore_ascii_case(b"no")) {
                 if command_line {
                     self.request = InferenceRequest::Disabled;
@@ -120,7 +120,7 @@ impl Inference {
             } else if self.request == InferenceRequest::Unrequested {
                 self.request = InferenceRequest::Requested(machine);
             }
-        } else if self.crt.is_none() && DirectiveOption::DefaultLib.is(option) {
+        } else if self.crt.is_none() && option == DirectiveOption::DefaultLib {
             self.crt = value.and_then(crt_kind);
         }
     }
@@ -153,11 +153,11 @@ impl Inference {
     pub fn has_default_requests<'a>(
         &self,
         loaded: &FxHashSet<Vec<u8>>,
-        mut directives: impl Iterator<Item = (&'a [u8], Option<&'a [u8]>)>,
+        mut directives: impl Iterator<Item = (DirectiveOption, Option<&'a [u8]>)>,
     ) -> bool {
         self.libraries(loaded).is_some_and(|libraries| {
             directives.any(|(option, value)| {
-                DirectiveOption::DefaultLib.is(option)
+                option == DirectiveOption::DefaultLib
                     && value.is_some_and(|name| libraries.iter().any(|library| library.spelling(name).is_some()))
             })
         })
@@ -194,7 +194,12 @@ mod tests {
     fn libraries(directives: &[(&str, Option<&str>, bool, u16)], loaded: &[&str]) -> Vec<String> {
         let mut inference = Inference::default();
         for &(option, value, command_line, machine) in directives {
-            inference.observe(option.as_bytes(), value.map(str::as_bytes), command_line, machine);
+            inference.observe(
+                DirectiveOption::of(option.as_bytes()).expect("an option"),
+                value.map(str::as_bytes),
+                command_line,
+                machine,
+            );
         }
         inference
             .libraries(&loaded.iter().map(|name| name.as_bytes().to_vec()).collect())
