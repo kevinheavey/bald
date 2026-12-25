@@ -53,4 +53,17 @@ def parts (script : Std.Str) : Option (Option (List String)) :=
 def GatherOrder := parts (toStr "INCLUDE x INPUT(b.o)")
 def GatherFiles := parts (toStr "INPUT(b.o) INCLUDE x")
 
+/-- What Bald's reader keeps of a script: the files with the numbers of their groups, and the directories. -/
+def kept (script : Std.Str) : Option (List (String × Nat) × List String) :=
+  let disk : parts.Files (List String) :=
+    ⟨fun g s => ok (g ++ [String.ofList (s.val.map (Char.ofNat ·.val))]),fun g _ => ok (none,g)⟩
+  match (do
+    let r ← parts.Reader.new disk []
+    gather (parts.Reader.Insts.Bald_library_scriptGatherUsize disk) r script).match with
+  | .ok (some _,r) => some (r.parts.files.val.map fun f => (f.name,f.group.val),r.files)
+  | _ => none
+
+def ReaderGroup := kept (toStr "GROUP(a.o) INPUT(b.o) GROUP(c.o)")
+def ReaderDir := kept (toStr "SEARCH_DIR(d) INPUT(b.o)")
+
 end LibraryScriptCases
