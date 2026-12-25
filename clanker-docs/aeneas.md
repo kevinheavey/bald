@@ -1190,6 +1190,9 @@ The suite replaced 379 Kani harnesses:
   keep its address. A row that stays has its old fields, but the section that has its address now. The patch is refused if another
   name, as from a script, stands for data that moves.
 - [RelaWhole](../verification/aeneas/RelaWhole.lean): the rows of `.rela.dyn` when a patch writes all of it again (`whole_exact`).
+- [RowVersions](../verification/aeneas/RowVersions.lean): when a patch makes `.dynsym` again, each symbol keeps its version (`keeps_version`), and
+  a name that the patch adds has the base version. [HeaderPlaces](../verification/aeneas/HeaderPlaces.lean): the section headers have the new
+  places of what the patch moved (`settle_exact`).
 - [CopyOwners](../verification/aeneas/CopyOwners.lean): a patch finds the same strong owner of a name
   as the full link, or the same collision, for any definitions in any order. It compares with the rule
   that [LinkBindingRefines](../verification/aeneas/LinkBindingRefines.lean) proves of the full link's

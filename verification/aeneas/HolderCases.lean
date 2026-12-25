@@ -21,4 +21,10 @@ def HolderNext := at_ 272#u64
 /-- The end of the data. -/
 def HolderEnd := at_ 288#u64
 
+/-- The address and the offset of the code after it moved from 0x100 to 0x300, at 7 in the file. -/
+def NewPlace : Option (List (Nat × Nat)) :=
+  match (settle (.from [part 256#u64 16#u64] (by simp; scalar_tac)) (.from [(0#usize,768#u64,7#u64,16#u64)] (by simp; scalar_tac))).match with
+  | .ok s => some (s.val.map fun s => (s.addr.val,s.offset.val))
+  | _ => none
+
 end HolderCases

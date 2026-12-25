@@ -192,11 +192,11 @@ modules = { Straight = [], PartialLoop = [], DefinitionRows = ["located", "rows_
 
 # The section that a row of the symbol table names.
 [elf-replace-headers]
-roots = ["crate::holder"]
+roots = ["crate::holder", "crate::settle"]
 include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_spans::cursor::_"]
 labels = true
 cases = "HolderCases"
-modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Holder = ["holder_exact"] }
+modules = { Straight = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], Holder = ["holder_exact"], HeaderPlaces = ["settle_exact"] }
 
 # The dynamic symbol table that a patch makes again: where a relocation finds its symbol, and the hash table.
 [elf-replace-dynsym]
