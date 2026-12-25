@@ -1162,6 +1162,24 @@ It includes `dc605b9f35`: by default a first Wasm link leaves no room for
 patches (-25%, and the output a third smaller), and the second one is a full
 link which does.
 
+The generated programs were counted again for `7ac82222b2`, after the third review
+on 25 December, against the same `0436a4e432` and with the same machine and options.
+The changes of ELF, Wasm and Mach-O links are within 2 points of those in the table
+above, and no edit that was patched before links in full. Cold PE and MinGW links
+of 300 objects take 14 and 17% more instructions than at `c54505df23`:
+
+| Link | Cold | First `--incremental` | Edit of a body |
+|---|---:|---:|---:|
+| PE MSVC style, 20 objects | 4.7 -> 5.0 (+4.4%) | 18.6 -> 18.4 (-1.2%) | 6.4 -> 6.5 (+2.1%) |
+| PE MSVC style, 300, `/debug` | 418.1 -> 450.3 (+7.7%) | 874.8 -> 961.2 (+9.9%) | 79.3 -> 74.5 (-6.1%) |
+| MinGW, 20 objects | 7.1 -> 8.2 (+15.4%) | 22.6 -> 25.4 (+12.4%) | 7.8 -> 7.6 (-2.3%) |
+| MinGW, 300, `-g` | 373.2 -> 412.5 (+10.5%) | 1,251 -> 1,366 (+9.3%) | 1,268 -> 94.6 (-92.5%) |
+
+That came before `f395376f90`, whose cold links count the same as now (within 0.1%).
+It was not bisected. Two commits in that range, `3dd0ee6ed5` and `f5c188157c`, may be
+the cause: they changed how PE links are planned, and report shorter times for large
+programs.
+
 What cost time, what was made faster and what stays is in
 [performance-notes.md](performance-notes.md#slowdowns-of-the-audits-of-23-to-25-december-4-core-cloud-vm-2026-12-25).
 Instruction counts do not show the cost of mappings, locks and idle threads.
