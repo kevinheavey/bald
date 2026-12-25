@@ -46,12 +46,13 @@ theorem sectionValue_ok (valid : map.Valid l) (h : Input x s key) (ord : Ordinar
   obtain ⟨lookup,notAbs⟩ := placement_ok (id := id) (ctx := LocalValue.layoutFor map l x.file x.obj)
     row field ord.positive (Nat.lt_trans ord.slot ord.inside) table
   rw [cell,Option.map_some] at lookup
-  have run := general rfl row notAbs live placed (del := ⟨⟨[]⟩,⟨[]⟩⟩) ⟨rfl,Nat.zero_le _⟩ (scalar sec)
+  obtain ⟨del,start,stays⟩ := nothing
+  have run := general rfl row notAbs live placed stays (scalar sec)
     (LocalValue.layoutFor map l x.file x.obj).merge
   refine ⟨core.num.U64.wrapping_add (core.num.U64.wrapping_add out.addr p.offset) s.value,?_,?_⟩
   · unfold sectionValue
     dsimp only
-    rw [lookup,bind_ok,Deletions.Insts.CoreDefaultDefault.default,bind_ok,run,bind_ok]
+    rw [lookup,bind_ok,start,bind_ok,run,bind_ok]
     rfl
   · have small := ord.small
     simp [Std.U64.size, Std.U64.numBits]
