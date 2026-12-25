@@ -253,6 +253,25 @@ pub fn bound_pe_huge_pages(par: &bald_par::Par, inputs: &[Input<'_>], known: Opt
     }
 }
 
+/// Back a one-shot Mach-O link's heap with huge pages if its inputs fill
+/// enough of them, and return their [`short_link_bytes`]. On the EPYC, Clang's link fell from 966 to
+/// 792 ms on one worker and from 156 to 130 on every CPU, and one of 6 MB of
+/// objects from 18.5 to 14.6 ms on one worker but not on four. Of 2 KB, it
+/// rose from 3.6 to 5.2 ms: zeroing the pages costs more than the faults.
+pub fn macho_huge_pages(inputs: &[Input], workers: Option<usize>) -> u64 {
+    let bytes = short_link_bytes(inputs);
+    let least = if workers == Some(1) { 4 << 20 } else { 16 << 20 };
+    if cfg!(target_os = "linux") && bytes >= least {
+        bald_memory_advice::allow_thp_for_link();
+        // As for PE. `short_link_bytes` stops counting at 256 MiB, but the
+        // allocator also stops taking huge pages when few are left.
+        bald_memory_advice::configure(bytes.saturating_mul(3));
+        bald_memory_advice::process_heap::advise();
+        bald_bumpalloc::prefer_huge_pages();
+    }
+    bytes
+}
+
 /// Whether the command inputs reach [`bald_jobserver::SHORT_LINK_BYTES`]. Of
 /// many inputs this prices every nth, at most 512: 8,000 took 9 ms.
 pub fn is_large_link(inputs: &[Input]) -> bool {

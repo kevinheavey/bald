@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-bumpalloc.workspace = true
 rayon.workspace = true
 bald-memory-advice.workspace = true
 bald-ar.workspace = true

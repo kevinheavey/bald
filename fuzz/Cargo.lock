@@ -1781,6 +1781,7 @@ version = "9.0.0"
 dependencies = [
  "bald-ar",
  "bald-args-common",
+ "bald-bumpalloc",
  "bald-execution",
  "bald-input-name",
  "bald-jobserver",

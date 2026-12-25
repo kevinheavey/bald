@@ -4165,6 +4165,17 @@ whole page while other workers can be waiting. Partly freed pages can split.
   were 5–20% faster with huge pages disabled. None of the tested phase
   windows or size thresholds kept that gain while recovering the 5–10%
   benefit on larger links.
+* **Mach-O by size (EPYC, 96 CPUs, Linux 6.8, 2026-12-25).** A threshold
+  does work there. Clang took 88,600 faults, Mold 7,100. With huge pages from
+  16 MiB of inputs (4 MiB on one worker, `bald_elf_estimate::macho_huge_pages`):
+
+  | Inputs | 1 thread | 4 threads | default |
+  | --- | ---: | ---: | ---: |
+  | One 2 KB object, always on | 3.6 → 5.2 ms | 3.9 → 5.2 ms | 3.9 → 5.1 ms |
+  | 6 MB of objects, always on | 18.5 → 14.6 ms | 11.7 → 11.4 ms | 12.1 → 13.3 ms |
+  | 29 MB of objects | 80 → 53 ms | 40 → 34 ms | 36 → 28 ms |
+  | Clang (215 MB) | 966 → 792 ms | 294 → 260 ms | 156 → 130 ms |
+  | Bald debug | 5,839 → 4,645 ms | 1,792 → 1,431 ms | 810 → 636 ms |
 * **Immediately filled buffers (a7cae29b80, i9, 2026-12-11).** The s390x
   CMake debug link transcoded 1.3 GB of objects. Huge pages saved 9% at
   eight workers and cost 3–6% at 16–24.

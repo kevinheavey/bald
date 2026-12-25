@@ -493,7 +493,7 @@ fn run(
         let sizes =
             estimate::placement_sizes_known(&parsed.common.inputs, full_input_bytes, input_estimate, pe, priced);
         if input_format == InputFormat::Macho && one_shot {
-            let bytes = || estimate::short_link_bytes(&parsed.common.inputs);
+            let bytes = estimate::macho_huge_pages(&parsed.common.inputs, workers);
             bald_jobserver::JobSlots::place_macho(automatic_width, sizes, bytes);
         } else {
             bald_jobserver::JobSlots::place(one_shot && automatic_width, sizes);
