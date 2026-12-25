@@ -1,8 +1,9 @@
 import SameLibrary
 import DsoWitness
+import DsoByHand
 
 /-! An example for `real_linked` and `same_library`, so that their assumptions can hold together: a dynamic program with one library and one undefined name, `f`,
-that the library has. The library is the small file of `DsoWitness`, as Bald's parser reads it, and the search is the translated one. Bald binds the name to it. -/
+that the library has. The library is the small file of `DsoWitness`, as `DsoByHand` writes it down or as Bald's parser reads it, and the search is the translated one. Bald binds the name to it. -/
 open Aeneas Aeneas.Std Result ControlFlow
 namespace bald_resolve_bind_undefined
 universe v w
@@ -405,16 +406,12 @@ def searches : SameSearch across where
   made {_ v _ _} new_ := ⟨others v,Slice.from_val _ _,new_⟩
   asked _ _ := rfl
 
-/-- **The assumptions of `same_library` hold together, and so do those of `real_linked`.** Bald's parser reads the small library, `bind_all` returns, and `f` gets the
-definition that the reference takes: the first symbol of that library. -/
-theorem Example.same_library_holds (wide : System.Platform.numBits = 64) (different : _root_.bald_dynamic.Different) (par storage) :
-    ∃ (u : Lib Outer) (b fallback : Slice Std.U8) (a a' : around.Around (σ := World)) (gs' : Slice (Global (σ := World))) (out' : bald_resolve_shard_state.UndefinedClassification) (g' : Global (σ := World)) (d : Found) (source : Std.U32),
-      LinkBytes.bytes b.val = _root_.bald_dynamic.sample ∧
-      _root_.bald_dynamic.SharedObject.parse_with_policy (σ := Outer) par storage "t" fallback b false false = ok (.Ok u) ∧
+/-- `bind_all` returns for a library that answers as the reference reads the sample file, and `f` gets the definition that the reference takes: the first symbol of that library. -/
+theorem Example.library_holds {u : Lib Outer} (looks : _root_.bald_dynamic.Looks u _root_.bald_dynamic.sampleFile) :
+    ∃ (a a' : around.Around (σ := World)) (gs' : Slice (Global (σ := World))) (out' : bald_resolve_shard_state.UndefinedClassification) (g' : Global (σ := World)) (d : Found) (source : Std.U32),
       around.Around.new default (input u) names (.from [] (by simp)) = ok a ∧
       bind.bind_all real rules a (.from [wanted] (by simp; scalar_tac)) (.from [0#usize] (by simp; scalar_tac)) nothing = ok (gs',out',a') ∧
       gs'.val[0]? = some g' ∧ g'.def = .Dynamic source (importType (record d)) d.size false ∧ source.val = 1 ∧ Of u _root_.bald_dynamic.sampleFile d 0 := by
-  obtain ⟨u,b,fallback,is,parsed,_,looks⟩ := _root_.bald_dynamic.sample_read wide different par storage
   have name_ : letters x.val = "f" := by rw [text]; decide +kernel
   obtain ⟨supplies,bare⟩ := _root_.bald_dynamic.sample_supplies name_
   have clean : 0#u8 ∉ x.val := by rw [text]; decide
@@ -494,7 +491,28 @@ theorem Example.same_library_holds (wide : System.Platform.numBits = 64) (differ
       rcases what with mark | ⟨s,own,of_⟩
       · exact absurd mark.defined_ bare
       · obtain rfl := Option.some.inj (own.symm.trans supplies)
-        exact ⟨u,b,fallback,_,_,_,_,g',d',source,is,parsed,made_,ran,now,def_,place,of_⟩
+        exact ⟨_,_,_,_,g',d',source,made_,ran,now,def_,place,of_⟩
 
+/-- **The assumptions of `same_library` hold together, and so do those of `real_linked`.** The library is the one that `DsoByHand` writes down. -/
+theorem Example.by_hand_holds : ∃ (a a' : around.Around (σ := World)) (gs' : Slice (Global (σ := World))) (out' : bald_resolve_shard_state.UndefinedClassification) (g' : Global (σ := World)) (d : Found) (source : Std.U32),
+    let u := _root_.bald_dynamic.ByHand.library [(_root_.bald_dynamic.ByHand.f,_root_.bald_dynamic.ByHand.symbol)]
+    around.Around.new default (input u) names (.from [] (by simp)) = ok a ∧
+    bind.bind_all real rules a (.from [wanted] (by simp; scalar_tac)) (.from [0#usize] (by simp; scalar_tac)) nothing = ok (gs',out',a') ∧
+    gs'.val[0]? = some g' ∧ g'.def = .Dynamic source (importType (record d)) d.size false ∧ source.val = 1 ∧ Of u _root_.bald_dynamic.sampleFile d 0 :=
+  Example.library_holds _root_.bald_dynamic.ByHand.looks
+
+/-- The same with the library as Bald's parser reads it, if types of equal size aren't confused. -/
+theorem Example.same_library_holds (wide : System.Platform.numBits = 64) (different : _root_.bald_dynamic.Different) (par storage) :
+    ∃ (u : Lib Outer) (b fallback : Slice Std.U8) (a a' : around.Around (σ := World)) (gs' : Slice (Global (σ := World))) (out' : bald_resolve_shard_state.UndefinedClassification) (g' : Global (σ := World)) (d : Found) (source : Std.U32),
+      LinkBytes.bytes b.val = _root_.bald_dynamic.sample ∧
+      _root_.bald_dynamic.SharedObject.parse_with_policy (σ := Outer) par storage "t" fallback b false false = ok (.Ok u) ∧
+      around.Around.new default (input u) names (.from [] (by simp)) = ok a ∧
+      bind.bind_all real rules a (.from [wanted] (by simp; scalar_tac)) (.from [0#usize] (by simp; scalar_tac)) nothing = ok (gs',out',a') ∧
+      gs'.val[0]? = some g' ∧ g'.def = .Dynamic source (importType (record d)) d.size false ∧ source.val = 1 ∧ Of u _root_.bald_dynamic.sampleFile d 0 := by
+  obtain ⟨u,b,fallback,is,parsed,_,looks⟩ := _root_.bald_dynamic.sample_read wide different par storage
+  obtain ⟨a,a',gs',out',g',d,source,rest⟩ := Example.library_holds looks
+  exact ⟨u,b,fallback,a,a',gs',out',g',d,source,is,parsed,rest⟩
+
+#print axioms Example.by_hand_holds
 #print axioms Example.same_library_holds
 end bald_resolve_bind_undefined
