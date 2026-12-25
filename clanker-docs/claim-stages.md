@@ -541,8 +541,10 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
   `plt_witness` in [FramePltWitness](../verification/aeneas/FramePltWitness.lean), the hypotheses of `owns` about the layout hold together for a program with both sections.
 - [FrameAdded](../verification/aeneas/FrameAdded.lean): `attach_one` changes nothing, or adds one plan at the end of the records and moves the end mark behind it (`attached`). It
   gives the plan the header of an input only if that has the bytes of `standard` and no relocations (`Picked`). By `booked` in
-  [FrameBooked](../verification/aeneas/FrameBooked.lean), the plans of several calls lie one behind the other, as `Plt.stack` asks. Not proved: that the bytes and relocations
-  that Bald reads there are those of the claim's input (`Plt.reuse`), and that each plan reaches its section once the layout has settled (`FramePlt.sited` needs the hints of the last round).
+  [FrameBooked](../verification/aeneas/FrameBooked.lean), the plans of several calls lie one behind the other, as `Plt.stack` asks. By `plt` in
+  [FrameReused](../verification/aeneas/FrameReused.lean), this gives all of `FrameRights.Plt`: the header is the usual one in the claim's input, too, if Bald reads the same bytes and
+  relocations there (`Sees`). Still assumed: that the layout carries the collector's fragments (`Carries`), that no record is rewritten for other addresses, and that each plan reaches
+  its section once the layout has settled (`FramePlt.sited` needs the hints of the last round).
 - [FrameComes](../verification/aeneas/FrameComes.lean): the walk through the input sections (`FrameAny.section_exact`) and the collector (`any_link`) give `Comes` for each record,
   with the header that its pointer names, and leave out the descriptions of no code. `Section` lists what this needs of an input section.
 - [FrameAll](../verification/aeneas/FrameAll.lean) puts all sections together (`lists`): the claim holds for all functions that `described` lists, if Bald keeps them (`Keeps`). By
