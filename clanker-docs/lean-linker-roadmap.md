@@ -770,7 +770,9 @@ are about single functions. Stream 84 should remove the last of these:
   - no shard reads the table, so it does not matter in which order they run, and Rayon's join makes all writes visible to what follows.
 
   The model (`bald_par.settled`) therefore returns any table and shards such that every shard's `place` returns the shard, and each row that it wrote is still in
-  its slot. It says nothing of slots that no shard wrote. The Rust test `shards_share_a_table` and the case `ShardPlaced` compare it with one run of four threads.
+  its slot. It says nothing of slots that no shard wrote. By `SharedWrites.settles` ([SharedWrites](../verification/aeneas/SharedWrites.lean)), every
+  interleaving of writes to separate slots leaves such a table, the same one each time, so this holds for the real one, too. It remains assumed that threads without conflicting
+  accesses behave like some interleaving, as Rust's memory model says. The Rust test `shards_share_a_table` and the case `ShardPlaced` compare it with one run of four threads.
 
 - A section of a linker script's block may have at most 2^32 - 2^27 bytes in `dedup_in_batches_sound`, because a group
   counts its fragments in 32 bits.

@@ -98,6 +98,10 @@ These have the forms that went wrong before, so they come first:
 
 `Threads` stands for how the threads of Bald write one file. 84 has a model for threads that write one table (`SharedMut`), which counts as an assumption of the whole claim, too. `Drives` assumes that memory and disk space suffice. The claim is about links without Bald's trace option for definitions (`quiet`), and assumes that `tables_trusted` doesn't change while Bald reads a library.
 
+For threads that write separate slots of one table, [SharedWrites](../verification/aeneas/SharedWrites.lean) proves what that model says (`settles`): every interleaving of their writes
+leaves the same table. This stays assumed, and Rust's memory model promises it: threads that never access one place at the same time, where one of them writes, behave like some
+interleaving, and after the join all their writes are visible. That the slots of the threads are separate is proved for each loop (`MergeGroups.places_apart`, `SortScatter.scatter_ok`).
+
 A quick look finds many of these: for each "for every layout, rooms or file", try the empty file, two things at one address, and a place behind the end.
 
 ### Who owes which condition

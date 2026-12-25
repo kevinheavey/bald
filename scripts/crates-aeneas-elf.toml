@@ -253,7 +253,7 @@ opaque = ["crate::place"]
 functions = ["rayon_core.current_num_threads"]
 parallel = true
 cases = "ScatterSlotsCases"
-modules = { Straight = [], LoopRounds = [], PairSort = [], ScatterSlots = ["slot_order", "slots_perm", "walk_exact", "prefixes_exact", "scatter_exact"], SortedLists = [], SortScatter = ["scatter_ok"], SortParallel = ["bucket_ok", "ranges_run"], SortDistribute = ["distribute_ok"], SortSerial = ["starts_run", "sorts_run"], SortedItems = ["sort_ok", "rows_sorted", "witness"] }
+modules = { Straight = [], LoopRounds = [], PairSort = [], ScatterSlots = ["slot_order", "slots_perm", "walk_exact", "prefixes_exact", "scatter_exact"], SortedLists = [], SortScatter = ["scatter_ok"], SortParallel = ["bucket_ok", "ranges_run"], SortDistribute = ["distribute_ok"], SortSerial = ["starts_run", "sorts_run"], SortedItems = ["sort_ok", "rows_sorted", "witness"], SharedWrites = ["settles", "in_turn", "fits", "settled_exact"] }
 
 [bucket-sort.models]
 "U16.Insts.CoreConvertTryFromUsizeTryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 16 then .Ok (UScalar.ofNatCore x.val h) else .Err ())"
