@@ -377,9 +377,9 @@ Of the two theorems that connect Bald's archive drains to the Lean linker, `memb
 5b482e8132: no link could meet its assumptions. Since then an example meets all of them, and one meets those of `scan_loads` (the scan in GNU ld's order).
 But until 25 December 2026 both asked for something of every table that fits the archives, and some of those tables lack it as soon as two archives
 have a name. That is so in every static C program, so neither theorem said anything about one (`Leads`, `writes` and `rows` before `leads_exact`).
-Now a [second example](../verification/aeneas/PairLoads.lean), with such a name, meets all assumptions of `scan_loads`. Both theorems still
-[assume something about Bald's own code](lean-linker-roadmap.md) that is not proved: `scan_loads` that `GroupPasses::allows` skips a pass only
-if the name that has its turn is defined (`Calm.open_`, or `Tracks` in `group_loads`), and `members_exact` what `drop_defined_earlier` and `append_runs` do (`Helps`).
+Now a [second example](../verification/aeneas/PairLoads.lean), with such a name, meets all assumptions of `scan_loads`. For the scan,
+[tracked_loads](lean-linker-roadmap.md) no longer assumes when `GroupPasses::allows` skips a pass. It assumes that `eager::collect` lists the symbols of the
+named files. `members_exact` still assumes what `drop_defined_earlier` and `append_runs` do (`Helps`).
 
 The proofs of 80 to 82 cover the search in archives, the competition of ordinary definitions and the collection of sections. Missing are definitions in libraries, tentative
 storage that meets one, versions, visibility and exports.
