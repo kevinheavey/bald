@@ -637,6 +637,7 @@ pub struct SyntheticOptions<'a> {
     pub ex_dll_characteristics: u32,
     /// The GUID is a hash of the PDB, written once that is known.
     pub guid_of_pdb: bool,
+    pub incremental: bool,
     /// `/BUILD-ID`: a CodeView record even without a PDB.
     pub build_id: BuildId,
     /// GNU ld's `.buildid` section for the debug directory.

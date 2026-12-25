@@ -98,6 +98,27 @@ impl PdbRecord<'_> {
     }
 }
 
+fn debug_patches(options: &bald_pe_write_plan::PeOptions) -> DebugPatches<'_> {
+    DebugPatches::resolve(
+        options.incremental,
+        options.incremental_record,
+        options.icf.enabled(),
+        options.incremental_inputs.as_ref(),
+    )
+}
+
+/// Whether modules' streams are built as their symbols are collected, for the
+/// file to take: not for incremental links, which record those, nor where
+/// modules' types may come from others or the PDB takes a compiler's place,
+/// whose identity depends on what became of its types.
+pub fn drafts_modules(objects: &[CoffObject<'_>], options: &bald_pe_write_plan::PeOptions) -> bool {
+    let patches = debug_patches(options);
+    !patches.enabled()
+        && patches.selected().is_none()
+        && options.replaced_server().is_none()
+        && !bald_pe_msvc_ltcg::Sources::any(objects)
+}
+
 #[expect(clippy::too_many_arguments)]
 pub fn pdb<'a>(
     par: &bald_par::Par,
@@ -122,12 +143,7 @@ pub fn pdb<'a>(
             crcs: Vec::new(),
         });
     };
-    let patches = DebugPatches::resolve(
-        options.incremental,
-        options.incremental_record,
-        options.icf.enabled(),
-        options.incremental_inputs.as_ref(),
-    );
+    let patches = debug_patches(options);
     let debug_target = |oi: usize, reloc: bald_coff_types::Reloc| {
         let object = &objects[oi];
         bald_pe_resolve_target::resolve_target(
@@ -239,10 +255,12 @@ pub fn pdb<'a>(
         );
         Ok((contributions, starts, synthetic))
     };
+    let drafted = drafts_modules(objects, options);
     // A module's stream is built as soon as its symbols are collected, from
     // the caches they are still in: but for incremental links, which record
     // those, and modules whose types may come from others.
-    let types = prepared_types.as_ref().filter(|_| !patches.enabled() && patches.selected().is_none() && !split);
+    let input_bytes: usize = pdb_objects.iter().map(|&index| objects[index].data.len()).sum();
+    let types = prepared_types.as_ref().filter(|_| drafted);
     // Source names are made absolute under /PDBSOURCEPATH or, as lld-link
     // does, in the directory it links in, where Windows-absolute ones stay
     // as written. Modules share most headers: each thread resolves a name
@@ -262,16 +280,12 @@ pub fn pdb<'a>(
         })
     });
     // Their objects, and the PDB's modules, by index.
-    let input_bytes: usize = pdb_objects.iter().map(|&index| objects[index].data.len()).sum();
     let mut found = None;
+    let mut import_publics = None;
     let mut collected = None;
-    let mut collect = |lent: Option<&mut [u8]>| {
-        let run = || -> Result<_> {
-            let layout = (options.pdb_page_size, options.guid_of_pdb());
-            let placer = match types {
-                Some(types) => types.placer(pdb_objects.len(), input_bytes, layout, lent)?,
-                None => None,
-            };
+    let mut collect = |out: Option<&dyn bald_pdb_model::OutputStream>| {
+        let mut run = |par: &bald_par::Par| -> Result<_> {
+            let placer = types.and_then(|types| types.placer(pdb_objects.len(), out));
             let draft = |par: &bald_par::Par, object: usize, module: &mut bald_pdb_model::Module<'a>| {
                 if let (Some(types), Ok(index)) = (types, pdb_objects.binary_search(&object)) {
                     types.draft(par, index, module, placer.as_ref());
@@ -279,6 +293,9 @@ pub fn pdb<'a>(
             };
             let modules = par.in_place_scope(|par, scope| {
                 scope.spawn(|par, _| found = Some(find(par)));
+                // Of every name the linker defines, on one worker: after the
+                // modules, all the others waited for it.
+                scope.spawn(|_, _| import_publics = Some(self::import_publics(objects, prepared, symbols, imports)));
                 collect_pdb_modules_and_scopes(
                     par,
                     objects,
@@ -301,12 +318,12 @@ pub fn pdb<'a>(
             })?;
             Ok((modules, placer.map(bald_pdb_msf_file::place::Placer::finish).transpose()?))
         };
-        collected = Some(run());
+        collected = Some(run(par));
     };
     match (types, writer.as_ref().map(|writers| writers.early)) {
-        // The modules take less than their objects do, and no PDB more than this.
-        (Some(types), Some(early)) => {
-            early(par, types.expected_bytes(input_bytes) / 2, input_bytes.min(16 << 30), &mut collect);
+        // A PDB takes less than its objects do.
+        (Some(_), Some(early)) => {
+            early(par, input_bytes, &mut collect);
         }
         _ => collect(None),
     }
@@ -352,7 +369,7 @@ pub fn pdb<'a>(
     }
     // Linker-defined publics include import slots/thunks and allocated
     // COMMONs, which have no ordinary input-section symbol record.
-    let import_publics = import_publics(objects, prepared, symbols, imports);
+    let import_publics = import_publics.expect("the scope waits for the linker's publics");
     let linker_publics: Vec<_> = import_publics
         .iter()
         .map(|(name, section, offset, function)| bald_pdb_model::PublicSymbol {

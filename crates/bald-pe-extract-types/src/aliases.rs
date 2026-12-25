@@ -3,7 +3,11 @@ use crate::{ArchiveSymbols, ParsedCoff};
 use anyhow::{Result, bail};
 use bald_coff_directive_option::DirectiveOption;
 use bald_pe_archive_names::ArchiveNames;
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use std::sync::Arc;
+
+/// An object, and the `/ALTERNATENAME` pair it declares.
+type Declared<'a> = (usize, Result<(&'a [u8], &'a [u8])>);
 
 type Name = Box<[u8]>;
 
@@ -30,6 +34,14 @@ pub struct ScannedAliases {
 
 fn key(object: &ParsedCoff<'_>) -> (usize, usize) {
     (object.data.as_ptr() as usize, object.data.len())
+}
+
+/// The two names of an `/ALTERNATENAME` `value` in `object`.
+fn alternate<'v>(object: &str, value: &'v [u8]) -> Result<(&'v [u8], &'v [u8])> {
+    match value.iter().position(|&byte| byte == b'=') {
+        Some(equal) if equal != 0 && equal + 1 != value.len() => Ok((&value[..equal], &value[equal + 1..])),
+        _ => bail!("{object}: /ALTERNATENAME has invalid argument `{}`", String::from_utf8_lossy(value)),
+    }
 }
 
 impl ScannedAliases {
@@ -70,19 +82,39 @@ impl ScannedAliases {
 
     /// Fold in the `/ALTERNATENAME`s of the objects not yet scanned, as
     /// `coff::alternate_names` reads them.
-    pub fn scan_alternates(&mut self, objects: &[ParsedCoff<'_>], summaries: &[Arc<ArchiveSymbols>]) -> Result<()> {
+    pub fn scan_alternates(
+        &mut self,
+        par: &bald_par::Par,
+        objects: &[ParsedCoff<'_>],
+        summaries: &[Arc<ArchiveSymbols>],
+    ) -> Result<()> {
+        const BLOCK: usize = 256;
         let start = self.alternates_after.len();
-        for (at, (object, symbols)) in objects.iter().zip(summaries).enumerate().skip(start) {
+        // Objects repeat the same few pairs: each block's are read in
+        // parallel, and only the first of them kept.
+        let rows: Vec<_> = objects.iter().zip(summaries).skip(start).collect();
+        let read: Vec<Vec<Declared<'_>>> = (par.chunks(&rows, BLOCK).enumerate())
+            .map(|(block, rows)| {
+                let mut seen = rustc_hash::FxHashSet::default();
+                let mut read = Vec::new();
+                for (at, (object, symbols)) in rows.iter().enumerate() {
+                    // The summary knows whether there are any: most objects have none.
+                    let declares = symbols.alternate_names.then_some(object).into_iter();
+                    for value in declares.flat_map(|object| object.directive_values(DirectiveOption::AlternateName)) {
+                        if seen.insert(value) {
+                            read.push((start + block * BLOCK + at, alternate(&object.name, value)));
+                        }
+                    }
+                }
+                read
+            })
+            .collect();
+        let mut read = read.into_iter().flatten().peekable();
+        for (at, (object, _)) in rows.into_iter().enumerate() {
+            let at = start + at;
             self.note(at, object);
-            for value in object.directive_values(DirectiveOption::AlternateName).filter(|_| symbols.alternate_names) {
-                let (from, to) = match value.iter().position(|&byte| byte == b'=') {
-                    Some(equal) if equal != 0 && equal + 1 != value.len() => (&value[..equal], &value[equal + 1..]),
-                    _ => bail!(
-                        "{}: /ALTERNATENAME has invalid argument `{}`",
-                        object.name,
-                        String::from_utf8_lossy(value)
-                    ),
-                };
+            while let Some((_, pair)) = read.next_if(|&(by, _)| by == at) {
+                let (from, to) = pair?;
                 match self.sources.get(from) {
                     Some(&previous) if *self.alternates[previous].1 != *to => bail!(
                         "conflicting /ALTERNATENAME for `{}`: `{}` and `{}`",

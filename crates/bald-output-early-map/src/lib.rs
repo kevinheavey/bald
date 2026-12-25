@@ -20,3 +20,5 @@ pub mod linux;
 #[cfg(windows)]
 pub mod map;
 pub mod pdb;
+#[cfg(target_os = "linux")]
+pub mod stream;

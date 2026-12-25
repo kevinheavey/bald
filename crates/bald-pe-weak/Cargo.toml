@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-names.workspace = true
+bald-parallel-write.workspace = true
 bald-pe-arm64ec-names.workspace = true
 bald-pe-warning.workspace = true
 bald-par.workspace = true

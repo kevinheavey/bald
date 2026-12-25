@@ -302,9 +302,14 @@ fn add_debug_section(
     output.has_raw = true;
     output.initialized_size = None;
     // Read whole for it, the objects took a large link 80 ms: most of what
-    // is in them is copies that the link drops.
-    let (hashed, object_digests) =
-        if opts.guid_of_pdb { Default::default() } else { codeview_guid_and_digests(par, objects, imports) };
+    // is in them is copies that the link drops. An image without a signed
+    // record has no GUID; an incremental link's record has the digests.
+    let signed = has_record && !unsigned_record;
+    let (hashed, object_digests) = if opts.guid_of_pdb || !signed && !opts.incremental {
+        Default::default()
+    } else {
+        codeview_guid_and_digests(par, objects, imports)
+    };
     let guid = opts.build_id.fixed_guid().unwrap_or(hashed);
     Ok(Some(DebugPlan {
         directory_size,

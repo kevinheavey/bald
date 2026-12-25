@@ -206,7 +206,9 @@ pub fn project(
     let mut reshaped = FxHashSet::default();
     for (oi, object) in objects {
         let roles = bald_pe_comdat::comdat_info(object).map_err(|e| e.to_string())?;
-        let keys = section_keys(par, object, &roles);
+        // As placed: those of before `bald_pe_incr_live::reduce`, whose
+        // discarded sections would be numbered among their namesakes.
+        let keys = state.section_keys.get(*oi, object.data, || section_keys(par, object, &roles));
         let detail = state.objects[*oi].detail.as_ref().ok_or("ordered source has no placement record")?;
         let old: FxHashMap<&[u8], &SectionState> = detail.sections.iter().map(|s| (s.key.as_slice(), s)).collect();
         let own: FxHashSet<_> = detail.pinned.iter().map(|p| p.key).collect();

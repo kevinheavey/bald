@@ -3,21 +3,22 @@ use archive_extract::SymbolIds as _;
 use bald_archive_extract as archive_extract;
 use bald_coff_archive as coff_archive;
 use bald_pe_extract_types::{MemberKey, direct_object_key};
+use rayon::iter::ParallelIterator as _;
 use std::borrow::Cow;
 use std::sync::Arc;
 
 use bald_pe_driver_lto::lto;
+use bald_pe_extract_export_roots as export_roots;
 use bald_pe_extract_scan::command_line;
+use bald_pe_extract_scan::providers as gnu;
 use bald_pe_extract_types::{
     ArchiveSymbols, ExportRoots, ExtractionCache, ParsedCoff, cached_archive_symbols, cached_archive_symbols_all,
 };
-mod export_roots;
-use bald_pe_extract_scan::providers as gnu;
 enum PreparedWalk<'a> {
     Gnu(&'a gnu::Providers, bald_pe_extract_scan::events::Reads),
     Lld {
         symbol_count: usize,
-        eager_parsed: Vec<bald_pe_extract_queue::Parsed>,
+        eager_parsed: &'a [bald_pe_extract_queue::Parsed],
         queue_defined: Vec<usize>,
         stage_two: Vec<usize>,
         lto_output: Vec<bool>,
@@ -161,7 +162,7 @@ pub fn extract<'a>(
     let weak_defined = if !exports.gnu {
         let inputs = bald_pe_extract_weak::WeakInputs::new(&objects, &summaries, &definition_slots, &slots)
             .ok_or_else(|| anyhow::anyhow!("inconsistent PE weak extraction inputs"))?;
-        inputs.definitions(ar_index, names)
+        inputs.definitions(par, ar_index, names)
     } else {
         Vec::new()
     };
@@ -213,18 +214,24 @@ pub fn extract<'a>(
         .collect();
     let spelling = |slot: usize| paths[slot].as_os_str().as_encoded_bytes().to_ascii_lowercase();
     let deferred: Vec<(usize, Vec<u8>)> = (deferred_libraries.iter()).map(|&slot| (slot, spelling(slot))).collect();
-    let read = bald_pe_extract_queue::ReadLibraries::new(archives.keys().map(|&slot| paths[slot].as_path()));
-    let parsed = |object: &ParsedCoff<'a>,
-                  symbols: &Arc<ArchiveSymbols>,
-                  names: &mut bald_pe_archive_names::ArchiveNames<'a>| {
+    let read = bald_pe_extract_requests::ReadLibraries::new(archives.keys().map(|&slot| paths[slot].as_path()));
+    // What an object's directives ask of libraries: those it queues, those it
+    // suppresses, and whether it names one not read yet.
+    let directives = |object: &ParsedCoff<'a>| {
         let own = queued_by(&object.name);
         let (libraries, suppresses) = match speller.filter(|_| object.name != "<command line>") {
             Some(spell) => {
                 let own: Vec<(usize, Vec<u8>)> = own.into_iter().map(|slot| (slot, spelling(slot))).collect();
-                bald_pe_extract_queue::deferred_directives(object, &own, &deferred, |name| spell(name))
+                bald_pe_extract_requests::deferred_directives(object, &own, &deferred, |name| spell(name))
             }
             None => (own, Vec::new()),
         };
+        (libraries, suppresses, !exports.gnu && read.named_by(object))
+    };
+    let entry_of = |object: &ParsedCoff<'a>,
+                    symbols: &Arc<ArchiveSymbols>,
+                    names: &mut bald_pe_archive_names::ArchiveNames<'a>,
+                    (libraries, suppresses, requests_unloaded): (Vec<usize>, Vec<usize>, bool)| {
         bald_pe_extract_queue::Parsed {
             symbols: symbols.clone(),
             libraries,
@@ -238,9 +245,14 @@ pub fn extract<'a>(
                         .then(|| names.intern(object.symbol_name_at(symbol)))
                 })
                 .collect(),
-            requests_unloaded: !exports.gnu && read.named_by(object),
+            requests_unloaded,
             suppresses,
         }
+    };
+    let parsed = |object: &ParsedCoff<'a>,
+                  symbols: &Arc<ArchiveSymbols>,
+                  names: &mut bald_pe_archive_names::ArchiveNames<'a>| {
+        entry_of(object, symbols, names, directives(object))
     };
     let mut replay = Default::default();
     let retained: Vec<_> = (retained_native_members.iter().zip(&summaries[eager_count..]))
@@ -309,7 +321,8 @@ pub fn extract<'a>(
         } else {
             Vec::new()
         };
-    // The command-line roots read only the names the eager objects reference.
+    // Only GNU's walk replays these. The command-line roots read only the
+    // names the eager objects reference.
     let initial_definers = gnu.as_ref().map(|g| {
         let mut definers = vec![None; ar_index.len()];
         for &id in summaries[..eager_count].iter().flat_map(|s| &s.undefined) {
@@ -321,19 +334,19 @@ pub fn extract<'a>(
         }
         definers
     });
-    let command_line_roots = command_line::roots(
-        command_line::Inputs {
-            summaries: &summaries[..eager_count],
-            slots: object_slots,
-            definition_slots: &definition_slots,
-            definers: initial_definers.as_deref().unwrap_or(ar_index),
-            ranks: definer_ranks,
-            archives,
-            symbol_count: names.symbol_count(),
-            by_name: !exports.gnu,
-        },
-        |id| keep_out.contains(&id),
-    );
+    let command_line_roots = initial_definers.as_deref().map_or_else(Vec::new, |definers| {
+        command_line::roots(
+            command_line::Inputs {
+                summaries: &summaries[..eager_count],
+                slots: object_slots,
+                definition_slots: &definition_slots,
+                definers,
+                ranks: definer_ranks,
+                symbol_count: names.symbol_count(),
+            },
+            |id| keep_out.contains(&id),
+        )
+    });
     // Members already considered for speculative parsing.
     let mut speculated: rustc_hash::FxHashSet<(usize, u64)> = Default::default();
     // Thin members are files of their own: read them ahead in parallel too,
@@ -349,6 +362,14 @@ pub fn extract<'a>(
     let mut loads =
         (gnu.is_some() && simple && pending_optional.is_none()).then(bald_pe_extract_resume::Loads::default);
     let (mut passes, mut end_state) = (0, None);
+    // A pass that adds export roots continues where the late roots start.
+    let mut stage = None;
+    // The command line's queue entries, with the delay-load helper they were
+    // made for and whether that is a late root: the same in every pass.
+    let mut eager_entries: Option<(Option<usize>, Vec<bald_pe_extract_queue::Parsed>, Option<usize>)> = None;
+    let may_add_roots = !exports.gnu
+        && (command_exports.as_ref().is_some_and(|roots| !roots.is_empty())
+            || summaries.iter().any(|symbols| symbols.exports));
     loop {
         passes += 1;
         if !runtime_checked
@@ -378,7 +399,7 @@ pub fn extract<'a>(
         // definitions and references. A malformed index can lie about
         // definitions, so it keeps the full restart.
         let previous = previous_state.take().filter(|state| state.can_extend());
-        let initial = if previous.is_some() { Vec::new() } else { summaries.clone() };
+        let initial = if previous.is_some() || !exports.gnu { Vec::new() } else { summaries.clone() };
         // GNU's walk replays the command line's queue, then the members
         // selected so far; continuation has nothing new to replay.
         let command_line = if initial.len() >= eager_count { &command_line_roots[..] } else { &[][..] };
@@ -414,21 +435,28 @@ pub fn extract<'a>(
             // lld-link roots the delay-load helper with the entry point, after
             // reading the inputs, not with the command line's /INCLUDEs.
             let helper = names.lookup(if exports.i386 { b"___delayLoadHelper2@8" } else { b"__delayLoadHelper2" });
-            let mut helper_root = None;
-            let eager_parsed: Vec<_> = (objects[..eager_count].iter().zip(&summaries[..eager_count]))
-                .map(|(object, symbols)| {
-                    let mut parsed = parsed(object, symbols, names);
-                    if object.name == "<command line>" {
-                        parsed.libraries.retain(|slot| !deferred_libraries.contains(slot));
-                    }
-                    if object.name == "<command line>" && helper.is_some_and(|h| symbols.undefined.contains(&h)) {
-                        let mut symbols = (**symbols).clone();
-                        symbols.undefined.retain(|&id| Some(id) != helper);
-                        (parsed.symbols, helper_root) = (Arc::new(symbols), helper);
-                    }
-                    parsed
-                })
-                .collect();
+            if eager_entries.as_ref().is_some_and(|(made_for, ..)| *made_for != helper) {
+                eager_entries = None;
+            }
+            let (_, eager_parsed, helper_root) = &*eager_entries.get_or_insert_with(|| {
+                let mut helper_root = None;
+                let asked: Vec<_> = par.iter(&objects[..eager_count]).map(directives).collect();
+                let entries: Vec<_> = (objects[..eager_count].iter().zip(&summaries[..eager_count]).zip(asked))
+                    .map(|((object, symbols), asked)| {
+                        let mut parsed = entry_of(object, symbols, names, asked);
+                        if object.name == "<command line>" {
+                            parsed.libraries.retain(|slot| !deferred_libraries.contains(slot));
+                        }
+                        if object.name == "<command line>" && helper.is_some_and(|h| symbols.undefined.contains(&h)) {
+                            let mut symbols = (**symbols).clone();
+                            symbols.undefined.retain(|&id| Some(id) != helper);
+                            (parsed.symbols, helper_root) = (Arc::new(symbols), helper);
+                        }
+                        parsed
+                    })
+                    .collect();
+                (helper, entries, helper_root)
+            });
             // LTO output defines what bitcode defined before its members were
             // chosen: one output's reference to a name another defines (a
             // regular LTO module's, to an inline function a ThinLTO module
@@ -455,7 +483,7 @@ pub fn extract<'a>(
                 .collect();
             // Fallbacks and optional names are no roots: the queue references
             // them itself, at lld-link's points.
-            let stage_two = eager.undefined.iter().copied().chain(helper_root).collect();
+            let stage_two = eager.undefined.iter().copied().chain(*helper_root).collect();
             PreparedWalk::Lld {
                 symbol_count: names.symbol_count(),
                 eager_parsed,
@@ -479,7 +507,7 @@ pub fn extract<'a>(
             replay: &mut replay,
         };
         // A test build walks a resumed round afresh too, from the state before it.
-        let mut before = (bald_env::test_hooks() && first).then(|| held.state());
+        let mut before = (bald_env::test_hooks() && !exports.gnu).then(|| held.state());
         let lld_from = (if first && matches!(resume, Checkpoint::Lld(_)) {
             match std::mem::take(resume) {
                 Checkpoint::Lld(saved) => Some(saved),
@@ -490,7 +518,10 @@ pub fn extract<'a>(
         })
         .and_then(|resume| {
             let kept = |loc: MemberKey| cached_objects.contains_key(&loc.object_key());
-            resume.resume(&mut held, requesters, kept, |object, symbols| parsed(object, symbols, names))
+            let (checkpoint, entry, kept_stage) =
+                resume.resume(&mut held, requesters, kept, |object, symbols| parsed(object, symbols, names))?;
+            stage = kept_stage;
+            Some((checkpoint, entry))
         });
         let recorded =
             recorded_members.as_deref().filter(|_| !exports.gnu && !lto.has_ir() && rewrite_member.is_none());
@@ -590,8 +621,11 @@ pub fn extract<'a>(
                     }
                     Ok(loaded.into_entry())
                 };
-                let shadow = (bald_env::test_hooks() && lld_from.is_some()).then(|| walk.clone());
-                let (outcome, checkpoint) = queue::walk_with_optional(walk, &optional, lookups, load, lld_from)?;
+                let shadow = (bald_env::test_hooks() && (lld_from.is_some() || stage.is_some())).then(|| walk.clone());
+                let (outcome, checkpoint) = {
+                    let stage = may_add_roots.then_some(&mut stage);
+                    queue::walk_with_optional(par, walk, &optional, lookups, load, lld_from, stage)?
+                };
                 if let (Some(walk), Some(before)) = (shadow, before.as_mut()) {
                     // The same selection and state as walking afresh, or the checkpoint missed state.
                     let mut fresh = before.walk();
@@ -600,7 +634,7 @@ pub fn extract<'a>(
                         Ok(bald_pe_extract_member::queue_load(par, &mut fresh, (&inputs, &mut caches), parsed, step)?
                             .into_entry())
                     };
-                    let (walked, _) = queue::walk_with_optional(walk, &optional, lookups, load, None)?;
+                    let (walked, _) = queue::walk_with_optional(par, walk, &optional, lookups, load, None, None)?;
                     let mut differs = held.differs(&fresh);
                     differs.extend(queue::outcome_differs(&outcome, &walked));
                     anyhow::ensure!(differs.is_empty(), "a resumed selection walk differs: {}", differs.join(", "));
@@ -609,7 +643,7 @@ pub fn extract<'a>(
                     *resume = checkpoint
                         .zip(taken)
                         .map(|(checkpoint, loaded)| {
-                            Box::new(bald_pe_extract_member::walk::Resume { checkpoint, loaded })
+                            Box::new(bald_pe_extract_member::walk::Resume { checkpoint, loaded, stage: None })
                         })
                         .map_or(Checkpoint::Empty, Checkpoint::Lld);
                 }
@@ -624,7 +658,8 @@ pub fn extract<'a>(
                 let eager = (&objects[..eager_count], &summaries[..eager_count]);
                 let suspects =
                     bald_pe_selection_facts::replay::parse_suspects(outcome.suspects, force_multiple, cached_objects)?;
-                for found in queue::duplicates(
+                for found in bald_pe_extract_requests::duplicates(
+                    par,
                     suspects.into_iter(),
                     eager,
                     |loc| cached_objects.get(&MemberKey::new(loc)?.object_key()),
@@ -679,7 +714,7 @@ pub fn extract<'a>(
         }
         // Each object's aliases are read once, across passes and rounds.
         aliases.sync(&objects, &summaries);
-        aliases.scan_alternates(&objects, &summaries)?;
+        aliases.scan_alternates(par, &objects, &summaries)?;
         if pending_optional.is_none() && aliases.alternates().is_empty() && (exports.gnu || export_roots.is_empty()) {
             end_state = Some(live_state);
             break;
@@ -759,6 +794,9 @@ pub fn extract<'a>(
         // aliases can legitimately omit their index spelling from definitions.
         live_state.add_definitions(archive_claims.iter().copied())?;
         previous_state = Some(live_state);
+    }
+    if let Checkpoint::Lld(saved) = resume {
+        saved.stage = stage;
     }
     let walked = (passes == 1 && !lto.has_ir() && loads.is_some()).then(|| objects.clone()).zip(end_state);
     if let Some(mut gnu) = gnu {

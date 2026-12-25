@@ -49,6 +49,8 @@ fn identity_pool() -> Option<rayon::ThreadPool> {
 /// What one compiler PDB an object's types name counts for in
 /// `background_pool`: the merge reads its types, not the object's.
 const TYPE_SERVER_BYTES: usize = 8 << 20;
+/// From this many bytes of types on, a PDB's file takes them as they are merged.
+const STREAMED_MIN: usize = 64 << 20;
 
 /// A pool of its own for a large type merge, which overlaps section planning:
 /// two thirds of this pool's width, below normal priority. In one shared
@@ -235,20 +237,43 @@ where
             // The PDB's size can be told roughly as soon as the merged records
             // exist, which is usually well before planning is done: its pages
             // can be faulted in during planning's narrow phases.
-            let size_hint = pdb_writer.as_ref().map(|writers| writers.size_hint);
+            // Or a file takes streams as they are made, which needs no pages.
+            let drafted = bald_pe_image_pdb::drafts_modules(objects, opts);
+            let early = pdb_writer.as_ref().map(|writers| writers.early);
+            let size_hint = pdb_writer
+                .as_ref()
+                .map(|writers| writers.size_hint)
+                .filter(|_| !(drafted && cfg!(target_os = "linux")));
+            let layout = bald_pe_pdb_prepared::Layout {
+                input_bytes,
+                page_size: opts.pdb_page_size,
+                guid_of_contents: opts.guid_of_pdb(),
+            };
             let merge = move |par: &bald_par::Par, sources: &[bald_pdb_model::TypeSource<'a>]| {
-                let types = bald_pe_pdb_prepared::prepare_types_with_servers(
-                    par,
-                    sources,
-                    opts.type_server_dir.as_deref(),
-                    &opts.type_server_inputs,
-                    opts.ifcs.as_deref(),
-                    &opts.type_facts,
-                );
-                if let (Some(hint), Ok(types)) = (size_hint, &types) {
-                    hint(par, types.bytes_ahead(input_bytes));
+                let prepare = |par: &bald_par::Par, out: Option<&dyn bald_pdb_model::OutputStream>| {
+                    bald_pe_pdb_prepared::prepare_types_with_servers(
+                        par,
+                        sources,
+                        opts.type_server_dir.as_deref(),
+                        &opts.type_server_inputs,
+                        opts.ifcs.as_deref(),
+                        &opts.type_facts,
+                        drafted.then_some((layout, out)),
+                    )
+                };
+                let bytes: usize = sources.iter().map(|source| source.types.len()).sum();
+                let types = match early.filter(|_| drafted && bytes >= STREAMED_MIN) {
+                    Some(early) => {
+                        let mut types = None;
+                        early(par, input_bytes, &mut |out| types = Some(prepare(par, out)));
+                        types.expect("an early output runs its callback")
+                    }
+                    None => prepare(par, None),
+                }?;
+                if let Some(hint) = size_hint {
+                    hint(par, types.bytes_ahead(layout));
                 }
-                types
+                Ok(types)
             };
             match background_pool(&type_sources) {
                 // Merged on, below normal priority, until the PDB needs the
@@ -281,7 +306,7 @@ where
     let export_thunks =
         ec.then(|| bald_pe_arm64ec::ExportThunks::find(objects, &prepared, opts.image.entry.as_bytes()));
     let redirected = export_thunks.as_ref().map(bald_pe_arm64ec::ExportThunks::guarded);
-    let mut security = security::reserve(par, objects, &mut prepared, opts, redirected)?;
+    let mut security = security::reserve(par, objects, names, &mut prepared, opts, redirected)?;
     // An ARM64EC image's `.rdata` holds, as lld-link's, its local imports,
     // then its code map, then its pseudo-relocations.
     let early_local = (ec
@@ -421,9 +446,8 @@ where
         &mut warnings,
     )?;
     if !prepared.merged.is_empty() {
-        for definition in symbols.definitions.values_mut() {
-            definition.out = prepared.canonical(definition.out);
-        }
+        let prepared = &prepared;
+        symbols.definitions.for_each_value(par, |definition| definition.out = prepared.canonical(definition.out));
     }
     phase("pe-symbols");
     let entry_definition = symbols.definitions.get(opts.image.entry.as_bytes());
@@ -469,7 +493,7 @@ where
     });
     let interiors = record.then(|| bald_pe_incr_refs::InteriorTargets::new(objects.len()));
     let data_crcs = (prepared.debug_plan.as_ref().is_some_and(|debug| debug.has_pdb()))
-        .then(|| bald_pe_data_crcs::DataCrcs::new(objects));
+        .then(|| bald_pe_data_crcs::DataCrcs::new(par, objects));
     let relocation_options = bald_pe_incr_refs::RelocationOptions {
         machine: opts.image.machine,
         mingw: opts.mingw_symbols(),

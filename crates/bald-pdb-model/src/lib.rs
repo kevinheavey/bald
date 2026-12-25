@@ -225,22 +225,26 @@ pub struct ModuleStream {
 
 /// A module's records for the global symbols: those that its stream has, and
 /// those that `ModuleStream::globals` has instead.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Scan {
     /// The names, and the records that are copied whole, of `selected`.
     pub bytes: Vec<u8>,
     pub selected: Vec<ScannedRecord>,
     /// By ranges of `globals`.
     pub scope_free: Vec<ScannedRecord>,
+    /// Those of the types and constants: of `scope_free`, then `selected`.
+    pub hashes: bald_hash_groups::List,
 }
 
+#[derive(Clone)]
 pub struct ScannedRecord {
-    pub hash: u64,
     /// Empty for a procedure, which is only referred to.
     pub record: std::ops::Range<u32>,
     pub name: std::ops::Range<u32>,
     pub offset: u32,
     pub kind: u16,
+    /// The name's bucket in a hash index, and whether it is ASCII.
+    pub bucket: (u16, bool),
 }
 
 /// A module's stream before the PDB's /names table is known: its references
@@ -266,10 +270,40 @@ pub type OutputWriter<'a> = dyn FnMut(usize, &mut dyn FnMut(&mut [u8]) -> Result
 /// an output can prepare that much before the writer runs.
 pub type SizeHint<'a> = dyn Fn(&bald_par::Par, usize) + Sync + 'a;
 
-/// Given how long the output is at least, and how much of it to lend, runs
-/// its callback once with that much of the output's start, whose bytes the
-/// later writer finds there; or with nothing where the output has none yet.
-pub type EarlyOutput<'a> = dyn Fn(&bald_par::Par, usize, usize, &mut dyn FnMut(Option<&mut [u8]>)) + Sync + 'a;
+/// Bytes that others than the output still read.
+pub type SharedBytes = std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>;
+
+/// Bytes that an output is to get, kept until it has them.
+pub enum OutputBytes {
+    Owned(Vec<u8>),
+    Shared(SharedBytes),
+}
+impl OutputBytes {
+    pub fn get(&self) -> &[u8] {
+        match self {
+            Self::Owned(bytes) => bytes,
+            Self::Shared(bytes) => (**bytes).as_ref(),
+        }
+    }
+}
+
+/// Parts of some bytes, each with where the output gets it.
+pub struct OutputPiece {
+    pub bytes: OutputBytes,
+    pub parts: Vec<(std::ops::Range<usize>, u64)>,
+}
+
+/// An output that takes pieces in any order while the rest is still made:
+/// the later writer finds them there.
+pub trait OutputStream: Sync {
+    /// Take `piece`: next, if it is `made` for this and would otherwise wait
+    /// in memory, or once nothing such is left.
+    fn write(&self, piece: OutputPiece, made: bool);
+}
+
+/// Given how long the output is at most, runs its callback once with the
+/// output; or with nothing where it takes no pieces.
+pub type EarlyOutput<'a> = dyn Fn(&bald_par::Par, usize, &mut dyn FnMut(Option<&dyn OutputStream>)) + Sync + 'a;
 
 pub struct OutputWriters<'a, 'writer> {
     pub size_hint: &'a SizeHint<'writer>,

@@ -1,8 +1,13 @@
 # Bald's private Rayon dependency
 
 This directory vendors Rayon 1.12.0 from crates.io under its upstream
-MIT/Apache-2.0 licenses. Rust sources are unchanged. `Cargo.toml.orig` records
-the upstream manifest.
+MIT/Apache-2.0 licenses. `Cargo.toml.orig` records the upstream manifest.
+
+One Rust source differs: a `Vec` collected from an iterator of unknown length
+copies its parts together on every thread once they reach 1 MiB
+(`append_all` in `src/iter/extend.rs`). Upstream copies them on the calling
+thread, which left every other one idle while it faulted in the new pages.
+
 The package description marks this private fork as unsupported for external use.
 Manifest lint settings silence unused-import and deprecation warnings from
 unchanged upstream code on newer Rust compilers.

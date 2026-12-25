@@ -259,7 +259,11 @@ fn load_objects<'link>(
         .full_path_rsp
         .as_ref()
         .map(|_| bald_pe_driver_types::response_inputs(&paths, &datas, modes.iter().map(|mode| mode.whole)));
+    let unchecked = !lld || implicit_ltcg || pe_args.msvc_c2;
+    let mut thin_checks =
+        bald_pe_thin_inputs::detect_thin_inputs(par, input_context, request, unchecked, &paths, &datas).into_iter();
     for ((path, data), mode) in paths.into_iter().zip(datas).zip(modes) {
+        let thin_check = thin_checks.next().unwrap_or(Ok(()));
         if pe_args.lld_link && data.starts_with(b"Microsoft C/C++ MSF 7.00") {
             if let Ok(guid) = bald_pdb_type_server::type_server::Server::read_guid(par, data) {
                 type_server_inputs.push((guid, path));
@@ -296,7 +300,7 @@ fn load_objects<'link>(
         } else {
             // GNU archive occurrences are distinct scan events.
             if lld && coff_archive::is_archive(data) {
-                msvc::detect_thin(input_context, request, implicit_ltcg || pe_args.msvc_c2, &path, data)?;
+                thin_check?;
                 let key = (data.as_ptr() as usize, data.len());
                 if let Some(&first) = seen_archives.get(&key) {
                     // `x.lib /WHOLEARCHIVE:x.lib` links x.lib whole.
@@ -590,7 +594,7 @@ fn load_objects<'link>(
     let mut includes = inputs::DefaultIncludes::new(&pe_args.include_optional, &pe_args.include_glob);
     let read_library = |path: &std::path::Path| {
         let data = mmap_input(par, input_context, path)?;
-        msvc::detect_thin(input_context, request, implicit_ltcg || ltcg.direct, path, data)?;
+        bald_pe_thin_inputs::detect_thin(input_context, request, implicit_ltcg || ltcg.direct, path, data)?;
         Ok(bald_pe_driver_paths::binary::library(pe_args.machine, data, input_context))
     };
     if pe_args.lld_link && !pe_args.lld_mingw {
@@ -919,20 +923,16 @@ fn load_objects<'link>(
         warnings.append(&mut comdats.strong.warnings);
     }
     let thin_paths = lto.into_thin_paths();
-    let mut objects: Vec<_> = selected_objects
-        .into_owned()
-        .map(|object| {
-            let mut object = object?;
-            if let Some(selected) =
-                comdats.native.get_mut(&(object.data.as_ptr() as usize)).and_then(|rows| rows.pop_front())
-            {
-                object.selected_comdats = selected;
-            }
-            comdats.strong.apply(&mut object)?;
-            comdats.weak.apply(&mut object);
-            Ok(object)
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let mut objects = selected_objects.into_owned(par)?;
+    for object in &mut objects {
+        if let Some(selected) =
+            comdats.native.get_mut(&(object.data.as_ptr() as usize)).and_then(|rows| rows.pop_front())
+        {
+            object.selected_comdats = selected;
+        }
+        comdats.strong.apply(object)?;
+        comdats.weak.apply(object);
+    }
     inputs::retain_optional_definitions(input_context, &mut objects, &imports, &roots)?;
     if !ltcg.required.is_empty() && !pe_args.force_unresolved && !request.noinhibit_exec {
         bald_pe_msvc_inputs::check_required(&ltcg.required, &objects, &imports)?;

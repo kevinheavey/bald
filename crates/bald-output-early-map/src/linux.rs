@@ -82,24 +82,6 @@ impl EarlyMap {
         Ok(())
     }
 
-    /// The file's first `len` bytes, for the caller to write while the
-    /// helpers go on; `None` if they pass the mapping's end or may not be.
-    pub fn start(&mut self, len: usize) -> std::io::Result<Option<&mut [u8]>> {
-        if len > SPAN {
-            return Ok(None);
-        }
-        // Past the process's limit, lengthening the file would end it.
-        let limit = rustix::process::getrlimit(rustix::process::Resource::Fsize).current;
-        if limit.is_some_and(|limit| limit < len as u64) {
-            return Ok(None);
-        }
-        self.lengthen(len)?;
-        // SAFETY: the file backs the mapping's first `len` bytes. The helpers
-        // only ask the kernel for its pages, which leaves their bytes alone,
-        // and this borrow of self is the only access to those.
-        Ok(Some(unsafe { std::slice::from_raw_parts_mut(self.map.as_mut_ptr(), len) }))
-    }
-
     /// The whole file, sized `size`, once the helpers have stopped; `None`
     /// if it is larger than the mapping.
     pub fn finish(&mut self, size: usize) -> std::io::Result<Option<&mut [u8]>> {
@@ -141,19 +123,6 @@ impl Drop for EarlyMap {
 #[cfg(test)]
 mod tests {
     use super::{CHUNK, EarlyMap};
-
-    #[test]
-    fn what_was_lent_survives_a_smaller_hint() {
-        let output = tempfile::NamedTempFile::new().unwrap();
-        let mut early = EarlyMap::new(output.reopen().unwrap()).unwrap();
-        let size = 2 * CHUNK + 100;
-        early.start(3 * CHUNK).unwrap().unwrap()[size - 1] = 7;
-        early.grow(size, 1).unwrap();
-        assert_eq!(early.start(size).unwrap().unwrap()[size - 1], 7);
-        assert_eq!(early.finish(size).unwrap().unwrap()[size - 1], 7);
-        drop(early);
-        assert_eq!(std::fs::read(output.path()).unwrap()[size - 1], 7);
-    }
 
     #[test]
     fn a_grown_file_ends_with_the_writers_bytes_at_any_final_size() {

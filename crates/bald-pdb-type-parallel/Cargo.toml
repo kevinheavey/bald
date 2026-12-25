@@ -9,17 +9,15 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bytemuck = { workspace = true, features = ["extern_crate_alloc", "zeroable_atomics"] }
+bald-hash-groups.workspace = true
 bald-par.workspace = true
 bald-binary-read.workspace = true
-bald-error.workspace = true
 bald-pdb-type-server.workspace = true
 bald-pdb-type-giant.workspace = true
 bald-codeview-types.workspace = true
 bald-pdb-type-facts.workspace = true
 bald-pdb-model.workspace = true
 anyhow.workspace = true
-hashbrown.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

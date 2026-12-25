@@ -485,8 +485,20 @@ impl Map {
     }
 }
 
+/// Takes a merge's types as they are made, which it then does not keep: a
+/// large link has gigabytes of them.
+pub trait TypeSink: Sync {
+    /// The types' and items' streams will have these sizes, with their
+    /// headers, and so many types. Whether to give the types to `take`.
+    fn begin(&self, sizes: [usize; 2], types: usize) -> anyhow::Result<bool>;
+    /// The types from number `first` on, `bytes` at offset `at` of their
+    /// stream; `offsets` has each one's in the stream.
+    fn take(&self, at: usize, first: usize, offsets: &[u32], bytes: Vec<u8>) -> anyhow::Result<()>;
+}
+
 pub struct Merged {
     pub maps: Vec<Map>,
+    /// Only the offsets, if a `TypeSink` took the rest.
     pub types: Records,
     pub ids: Records,
     /// Modules whose compiler PDB cannot be used, and why: they have no debug information.

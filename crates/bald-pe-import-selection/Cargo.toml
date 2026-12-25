@@ -1,0 +1,19 @@
+[package]
+name = "bald-pe-import-selection"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-coff-archive.workspace = true
+bald-pe-import.workspace = true
+bald-pe-names.workspace = true
+bstr.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

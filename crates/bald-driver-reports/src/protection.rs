@@ -118,8 +118,8 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
     // The fixed inputs and the ledger's, kept up to date across outputs:
     // the ledger only grows between them, by fewer paths than it holds
     // (Chromium's 24k, for each of three outputs).
-    let fixed: Inputs = declared.into_iter().chain(cached).collect();
-    let known = bald_par::Mutex::new((None, Inputs::default()));
+    let fixed: Vec<PathBuf> = declared.into_iter().chain(cached).collect();
+    let known = bald_par::Mutex::new((None, Vec::new()));
     OutputTransaction::default().with_artifact_check(Box::new(move |par, path, publishing| {
         if publishing && has_image && path == output {
             // Native personality rules govern the image's own input aliasing.
@@ -129,19 +129,24 @@ fn guarded_transaction(args: &Args<'_>, context: &InputContext<'_>, has_image: b
         let destination = if stdout { Path::new("/dev/stdout") } else { path };
         let Ok(identity) = bald_output_stage::followed_identity(destination) else { return Ok(()) };
         // Taken out of the lock while the inputs are checked in parallel: a
-        // check that overlaps this one finds none and restarts from `fixed`.
+        // check that overlaps this one finds none and reads them all again.
         let (mut cursor, mut inputs) = known.with(std::mem::take);
         let (restart, recorded) = ledger.paths_since(&mut cursor);
         if restart {
-            inputs.clone_from(&fixed);
+            inputs.clear();
         }
-        inputs.extend(recorded.iter().map(|input| bald_chroot::resolve(root.as_deref(), input).into_owned()));
+        if root.is_none() && inputs.is_empty() {
+            inputs = recorded;
+        } else {
+            inputs.extend(recorded.iter().map(|input| bald_chroot::resolve(root.as_deref(), input).into_owned()));
+        }
+        let every: Vec<&Path> = fixed.iter().chain(&inputs).map(PathBuf::as_path).collect();
         let compiler_pdb = || {
             pdb.as_deref() == Some(path)
                 && is_pdb(destination)
                 && !named.iter().any(|input| bald_output_stage::followed_identity(input).ok() == Some(identity))
         };
-        let checked = match conflicting_input(par, destination, identity, &inputs, &entries) {
+        let checked = match conflicting_input(par, destination, identity, &every, &entries) {
             Some(_) if compiler_pdb() => Ok(()),
             Some(input) => Err(bald_special_output::artifact_overwrites_input(path, input)),
             None => Ok(()),
@@ -157,14 +162,11 @@ fn is_pdb(path: &Path) -> bool {
         && start == *b"Microsoft C/C++ MSF 7.00"
 }
 
-/// Each input path once.
-type Inputs = rustc_hash::FxHashSet<PathBuf>;
-
 fn conflicting_input<'a>(
     par: &bald_par::Par,
     destination: &Path,
     identity: bald_output_stage::FileIdentity,
-    inputs: &'a Inputs,
+    inputs: &[&'a Path],
     entries: &Entries,
 ) -> Option<&'a Path> {
     let aliases = |input: &&Path| bald_output_stage::followed_identity(input).ok() == Some(identity);
@@ -175,7 +177,7 @@ fn conflicting_input<'a>(
     {
         return find_in_directories(par, inputs, name.as_encoded_bytes(), aliases, entries);
     }
-    inputs.iter().map(PathBuf::as_path).find(aliases)
+    inputs.iter().copied().find(aliases)
 }
 
 /// The on-disk name of `destination` when it is a regular file with one link.
@@ -247,19 +249,51 @@ fn ascii_name(path: &Path) -> Option<std::ffi::OsString> {
     path.file_name().filter(|name| name.as_encoded_bytes().is_ascii()).map(ToOwned::to_owned)
 }
 
+/// `inputs` by the directory they are in, each once, in parallel.
+fn by_directory<'a>(par: &bald_par::Par, inputs: &[&'a Path]) -> Vec<(&'a Path, Vec<&'a Path>)> {
+    use rayon::prelude::*;
+    const SHARDS: usize = 16;
+    let hash = |path: &Path| {
+        use std::hash::Hasher as _;
+        let mut hasher = rustc_hash::FxHasher::default();
+        hasher.write(path.as_os_str().as_encoded_bytes());
+        hasher.finish()
+    };
+    let chunks: Vec<[Vec<(&'a Path, &'a Path)>; SHARDS]> = (par.chunks(inputs, 1024))
+        .map(|inputs| {
+            let mut shards: [Vec<_>; SHARDS] = std::array::from_fn(|_| Vec::new());
+            for &input in inputs {
+                let parent = input.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+                shards[(hash(parent) >> 60) as usize % SHARDS].push((parent, input));
+            }
+            shards
+        })
+        .collect();
+    par.into_iter(0..SHARDS)
+        .flat_map_iter(|shard| {
+            // Spelled the same: equal paths of another spelling are checked again.
+            let mut directories = rustc_hash::FxHashMap::<&[u8], (&'a Path, Vec<&'a Path>)>::default();
+            let mut seen = rustc_hash::FxHashSet::default();
+            for &(parent, input) in chunks.iter().flat_map(|shards| &shards[shard]) {
+                if seen.insert(input.as_os_str().as_encoded_bytes()) {
+                    let key = parent.as_os_str().as_encoded_bytes();
+                    directories.entry(key).or_insert_with(|| (parent, Vec::new())).1.push(input);
+                }
+            }
+            directories.into_values()
+        })
+        .collect()
+}
+
 fn find_in_directories<'a>(
     par: &bald_par::Par,
-    inputs: &'a Inputs,
+    inputs: &[&'a Path],
     target_name: &[u8],
     aliases: impl Fn(&&Path) -> bool + Sync,
     entries: &Entries,
 ) -> Option<&'a Path> {
     use rayon::prelude::*;
-    let mut directories = rustc_hash::FxHashMap::<_, Vec<_>>::default();
-    for input in inputs {
-        let parent = input.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
-        directories.entry(parent).or_default().push(input.as_path());
-    }
+    let directories = by_directory(par, inputs);
     // Many directories are checked in parallel: each is listed, or its few
     // inputs' entries read (serially, most of 100 ms for Chromium's first
     // output). Any conflict fails the link.
@@ -288,7 +322,7 @@ fn find_in_directories<'a>(
     if directories.len() < 64 {
         return directories.into_iter().find_map(check);
     }
-    par.into_iter(directories.into_iter().collect::<Vec<_>>()).find_map_any(check)
+    par.into_iter(directories).find_map_any(check)
 }
 
 #[cfg(all(test, windows))]

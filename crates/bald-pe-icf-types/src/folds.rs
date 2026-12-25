@@ -16,7 +16,15 @@ impl Folds {
     pub fn new(rows: Vec<(InputSectionRef, InputSectionRef)>) -> Self {
         debug_assert!(rows.is_sorted_by(|a, b| a.0 < b.0));
         let objects = rows.last().map_or(0, |(removed, _)| removed.object().index() + 1);
-        let starts = (0..=objects).map(|at| rows.partition_point(|row| row.0.object().index() < at)).collect();
+        // One pass over the rows: searching them for each object misses the
+        // caches at every step.
+        let mut starts = Vec::with_capacity(objects + 1);
+        for (at, (removed, _)) in rows.iter().enumerate() {
+            while starts.len() <= removed.object().index() {
+                starts.push(at);
+            }
+        }
+        starts.push(rows.len());
         Self { rows, starts }
     }
     pub fn rows(&self) -> &[(InputSectionRef, InputSectionRef)] {

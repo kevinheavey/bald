@@ -1,0 +1,21 @@
+[package]
+name = "bald-pe-extract-requests"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-par.workspace = true
+bald-coff-directive-option.workspace = true
+bald-coff-types.workspace = true
+bald-pe-archive-names.workspace = true
+bald-pe-extract-types.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

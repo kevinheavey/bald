@@ -114,22 +114,62 @@ impl DirectiveOption {
     }
 
     /// The options `names` give, as [`DirectiveOption::mask`] bits; a
-    /// name that is no option sets the top bit. A run of one name, as
-    /// rustc writes its `-exclude-symbols`, is matched once.
+    /// name that is no option sets the top bit.
     pub fn mask_of<'n>(names: impl IntoIterator<Item = &'n [u8]>) -> u32 {
-        let (mut mask, mut previous) = (0, None);
-        for name in names {
-            if previous != Some(name) {
-                mask |= Self::of(name).map_or(1 << 31, Self::mask);
-                previous = Some(name);
+        Self::kinds_of(names).fold(0, |mask, kind| mask | kind.map_or(1 << 31, Self::mask))
+    }
+
+    /// The option each of `names` spells. A run of one name, as rustc
+    /// writes its `-exclude-symbols`, is matched once.
+    pub fn kinds_of<'n>(names: impl IntoIterator<Item = &'n [u8]>) -> impl Iterator<Item = Option<Self>> {
+        let mut previous = None;
+        names.into_iter().map(move |name| {
+            if let Some((_, kind)) = previous.filter(|&(previous, _)| previous == name) {
+                return kind;
             }
-        }
-        mask
+            let kind = Self::of(name);
+            previous = Some((name, kind));
+            kind
+        })
     }
 
     /// This option's bit in [`DirectiveOption::mask_of`].
     pub const fn mask(self) -> u32 {
         1 << self as u32
+    }
+}
+
+/// The option of each directive of a list, so that finding those of one
+/// option reads neither the list nor the names: a large link looks for some
+/// option in every object a dozen times.
+#[derive(Clone, Debug, Default)]
+pub struct DirectiveKinds {
+    mask: u32,
+    /// Each one's `DirectiveOption::ALL` position, or `NO_OPTION`.
+    kinds: Box<[u8]>,
+}
+
+const NO_OPTION: u8 = u8::MAX;
+
+impl DirectiveKinds {
+    pub fn of<'n>(names: impl IntoIterator<Item = &'n [u8]>) -> Self {
+        let mut mask = 0;
+        let kinds = DirectiveOption::kinds_of(names)
+            .map(|kind| {
+                mask |= kind.map_or(0, DirectiveOption::mask);
+                kind.map_or(NO_OPTION, |kind| kind as u8)
+            })
+            .collect();
+        Self { mask, kinds }
+    }
+
+    /// Where the list has any of `options` (their masks), in order.
+    pub fn positions(&self, options: u32) -> impl Iterator<Item = (usize, DirectiveOption)> + '_ {
+        let kinds = if self.mask & options != 0 { &self.kinds[..] } else { &[] };
+        kinds.iter().enumerate().filter_map(move |(at, &kind)| {
+            let option = *DirectiveOption::ALL.get(usize::from(kind))?;
+            (options & option.mask() != 0).then_some((at, option))
+        })
     }
 }
 
@@ -157,7 +197,19 @@ pub fn gnu_common_alignment(value: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::DirectiveOption;
+    use super::{DirectiveKinds, DirectiveOption};
+
+    #[test]
+    fn kinds_find_each_option_where_its_names_are() {
+        assert!(DirectiveOption::ALL.iter().enumerate().all(|(at, &option)| option as usize == at));
+        let names: [&[u8]; 6] = [b"INCLUDE", b"mystery", b"export", b"Export", b"", b"include"];
+        let kinds = DirectiveKinds::of(names);
+        let found = |options: u32| kinds.positions(options).map(|(at, option)| (at, option.name())).collect::<Vec<_>>();
+        let (include, export) = (DirectiveOption::Include.mask(), DirectiveOption::Export.mask());
+        assert_eq!(found(include), [(0, &b"include"[..]), (5, b"include")]);
+        assert_eq!(found(include | export).iter().map(|found| found.0).collect::<Vec<_>>(), [0, 2, 3, 5]);
+        assert!(found(DirectiveOption::Merge.mask()).is_empty());
+    }
 
     #[test]
     fn mask_of_reads_each_name_in_any_case_and_marks_unknown_ones() {

@@ -72,8 +72,10 @@ pub fn prepare<'a>(
             || !guard
                 && objects.iter().zip(layouts).all(|((i, object), layout)| {
                     let old = &state.objects[*i];
-                    state.symbol_shapes.get(*i) == Some(&bald_pe_incr_symbol_policy::symbol_shape(object))
-                        && geometry_fixed(par, old.detail.as_ref(), object, layout)
+                    state.symbol_shapes.get(*i) == Some(&bald_pe_incr_symbol_policy::symbol_shape(object)) && {
+                        let keys = state.section_keys.get(*i, object.data, || section_keys(par, object));
+                        geometry_fixed(&keys, old.detail.as_ref(), object, layout)
+                    }
                 }));
     if fixed && at != 0 {
         let count = u32_at(image, headers.optional - 8).ok_or("unreadable COFF symbol count")? as usize;
@@ -91,8 +93,14 @@ pub fn prepare<'a>(
     Ok(Plan::Rebuild(capture(state, headers, objects, image)?))
 }
 
+/// Used where placing the object noted none (a COMDAT it cannot read fails there).
+fn section_keys(par: &bald_par::Par, object: &CoffObject<'_>) -> Vec<Vec<u8>> {
+    let roles = bald_pe_comdat::comdat_info(object).unwrap_or_default();
+    bald_pe_incr_model::keys::section_keys(par, object, &roles)
+}
+
 fn geometry_fixed(
-    par: &bald_par::Par,
+    keys: &[Vec<u8>],
     old: Option<&bald_pe_incr_model::ObjectDetail>,
     object: &CoffObject<'_>,
     layout: &Layout,
@@ -100,10 +108,6 @@ fn geometry_fixed(
     let Some(old) = old else {
         return false;
     };
-    let Ok(roles) = bald_pe_comdat::comdat_info(object) else {
-        return false;
-    };
-    let keys = bald_pe_incr_model::keys::section_keys(par, object, &roles);
     let mut old_slot = bald_pe_incr_model::keys::first_by_key(&old.sections, |s| &s.key);
     let mut new_slot = bald_pe_incr_model::keys::first_by_key(&layout.detail.sections, |s| &s.key);
     let mut previous = usize::MAX;

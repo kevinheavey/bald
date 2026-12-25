@@ -111,3 +111,27 @@ fn collect_drop_on_unwind_zst() {
         test_collect_panic(should_panic);
     }
 }
+
+#[test]
+fn collect_large_parts_of_unknown_length() {
+    static LIVE: AtomicUsize = AtomicUsize::new(0);
+    struct Counted(u64);
+    impl Drop for Counted {
+        fn drop(&mut self) {
+            LIVE.fetch_sub(1, Ordering::Relaxed);
+        }
+    }
+    let count = 1_000_000;
+    let mut values: Vec<Counted> = vec![];
+    for round in 0..2 {
+        values.par_extend((0..count).into_par_iter().filter(|i| i % 3 != 1).map(|i| {
+            LIVE.fetch_add(1, Ordering::Relaxed);
+            Counted(i + round * count)
+        }));
+    }
+    let expected = (0..2 * count).filter(|i| i % count % 3 != 1);
+    assert!(values.iter().map(|value| value.0).eq(expected));
+    assert_eq!(LIVE.load(Ordering::Relaxed), values.len());
+    drop(values);
+    assert_eq!(LIVE.load(Ordering::Relaxed), 0);
+}
