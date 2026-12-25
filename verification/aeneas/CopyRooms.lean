@@ -8,7 +8,7 @@ open Aeneas Aeneas.Std Result ControlFlow bald_layout_dyn bald_layout_dyn.bald_l
 open core.iter.adapters.enumerate core.slice.iter ParseRun
 set_option linter.unusedSimpArgs false
 namespace CopyRooms
-variable {σ : Type} [Foreign σ] [ForeignCalls σ]
+variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- What decides the room of a copy: the address in the library, unless the copy shares its room with no name. -/
 abbrev Address := bald_input_types.DsoId × Std.U64 × Option Std.Usize

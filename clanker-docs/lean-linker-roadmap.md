@@ -2701,7 +2701,10 @@ Still to be joined: the notes, the unwind tables and an image without large data
 
 **Next**
 - The rest of `Passed`: that the special headers are for the sections that the claim names (`Leads`). [HeaderSections](../verification/aeneas/HeaderSections.lean)`.all` proves which sections of the finished
-  layout `bald_output_header_layout::of` hands to the header writer, for every link without a script. That the layout has the right ones, for example in `interp_phdr`, is for the drivers.
+  layout `bald_output_header_layout::of` hands to the header writer, for every link without a script. [DynDriver](../verification/aeneas/DynDriver.lean)`.named` proves for x86-64 links that
+  `configure_dynamic_sections` hands on the section `.interp`, generated or from inputs, and the loaded section `.dynamic`. It assumes that `append_descriptions` is off (only some linker
+  scripts turn it on) and that counts stay far below 2^32. [DynDriverExample](../verification/aeneas/DynDriverExample.lean) proves
+  these assumptions for a small PIE with a loader and one function of a library, and runs the function on it, which succeeds. What the later drivers make of them is still open.
   [LayoutLeads](../verification/aeneas/LayoutLeads.lean)`.leads` gets the rest of `Leads` from the places of the image and from `LayoutNotes.near`: a loaded note lies in a PT_NOTE with its alignment. `Passed`
   still assumes `Leads` itself.
 - The rooms of the notes and the unwind tables, `.plt` with a TLS descriptor (`bald-tlsdesc` changes it later), and that the steps between the binners and `arrange` only add to a section (`BinRooms.Later`).
