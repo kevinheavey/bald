@@ -235,6 +235,8 @@ LostChunk	input-parse	input-section-classify:src/lib.rs	classes.len().div_ceil(p
 TableEntry	input-parse	input-decompress:src/sections.rs	self.0.insert(index, value);	self.0.insert(index, (Contents::Ready(&[]), value.1));	some [5]	some []	ContentsRefuse	collected_from
 EagerDecoder	input-parse	input-decompress:src/lib.rs	sharded.map_or_else(|| self.decode(), Ok)	sharded.map_or_else(|| Err(literal("")), Ok)	false	true	ContentsRefuse	eager_fails
 ScannedName	input-parse	input-scan:src/rows.rs	[record[0], record[1], record[2], record[3]]	[record[1], record[0], record[2], record[3]]	some [2]	none	ArchiveRows	fill_hashed
+MarkedRow	input-parse	input-facts:src/member.rs	rows[index].flags |= flags & !GsymMeta::KIND_MASK;	rows[index].len |= flags & !GsymMeta::KIND_MASK;	some [3]	some [7]	NativeScan	add_flagged
+LinkedStrings	input-parse	elf64-view:src/lib.rs	self.record.u32_le::<40>()	self.record.u32_le::<44>()	some 5	some 9	NativeScan	scan_supplies
 LoadZeroTail	layout-segments	src/lib.rs	(!zero_filled || section.is_nobits())	(zero_filled || section.is_nobits())	some [(0, 1, 6), (2, 2, 6)]	some [(0, 2, 6)]	LoadGroups	grouped
 LoadWritable	layout-segments	src/lib.rs	rules.scriptless	!rules.scriptless	some [(0, 1, 7)]	some [(0, 0, 6), (1, 1, 7)]	LoadGroups	grouped
 LoadSeparate	layout-segments	src/lib.rs	!rules.rosegment	rules.rosegment	some [(0, 0, 4), (1, 1, 5)]	some [(0, 1, 5)]	LoadGroups	grouped

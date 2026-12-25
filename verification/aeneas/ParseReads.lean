@@ -226,7 +226,7 @@ structure Paired (d : Slice Std.U8) (f : FileInfo) (a : bald_input_types.ObjectF
   symbols : a.symbols.val = raw.map common
   first : a.first_global.val = st.info
   strings : ∃ s, f.sections[st.link]? = some s ∧ s.start + s.size ≤ d.val.length ∧
-    ((a.strtab.val = field d.val s.start s.size) ∨ s.size = 0)
+    ((a.strtab.val = field d.val s.start s.size ∧ Bounded a.strtab.val) ∨ s.size = 0 ∧ a.strtab.val = [0#u8])
   extended : ∀ t, extra = some t → raw.length ≤ a.shndx_ext.val.length ∧
     Table 4 (fun l x => x.val = unsigned l) d.val t.start a.shndx_ext.val
 
@@ -286,7 +286,7 @@ theorem paired {d : Slice Std.U8} {hs f scan t} {a : bald_input_types.ObjectFile
       rw [f1,f2,row1.start,row1.size] at fits which
       refine ⟨s1,get1,fits,?_⟩
       rw [o.strtab]
-      exact which.imp And.left And.left
+      exact which
     · rintro w rfl
       obtain ⟨only18,link⟩ := extra_of more
       have mem : w ∈ f.sections.toList.filter (·.kind == 18) := by rw [only18]; exact .head _
@@ -390,6 +390,7 @@ theorem symbol_read {d : Slice Std.U8} {f : FileInfo} {a : bald_input_types.Obje
   obtain ⟨st',strings,get',_,_,gets,_,srow,_⟩ := tables.symbol there
   cases table.symm.trans get'
   obtain ⟨strings',gets',extent,whole⟩ := pair.strings
+  replace whole := whole.imp And.left And.left
   cases gets.symm.trans gets'
   unfold LinkObjects.SymbolRow at srow
   dsimp only at srow

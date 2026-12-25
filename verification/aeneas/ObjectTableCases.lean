@@ -294,4 +294,13 @@ def ScannedName : Option (List Nat) :=
     | (.Ok _,out) => some (out.val.map (·.len.val))
     | (.Err _,_) => none
 
+/-- A note of the scan changes no length. -/
+def MarkedRow : Option (List Nat) :=
+  (value (bald_input_facts.member.ArchiveMetadata.add_flags (Array.make 1#usize [⟨3#u32,0#u32,0#u64,0#u64⟩]).to_slice 0#usize 4#u32)).map fun p =>
+    p.1.val.map (·.len.val)
+
+/-- The number of the section that holds the names. -/
+def LinkedStrings : Option Nat :=
+  (value (bald_elf64_view.SectionHeader.link ⟨⟨Array.make 64#usize ((List.range 64).map fun i => if i = 40 then 5#u8 else if i = 44 then 9#u8 else 0#u8)⟩⟩)).map (·.val)
+
 end ObjectTableCases
