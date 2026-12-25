@@ -155,4 +155,33 @@ theorem Loaded.defined_found (h : Loaded c moves) (ok : c.hashed = true) (tagged
   obtain ⟨_,_,low,all⟩ := rows t mt
   exact ⟨t,mt,(all _ _).mpr ⟨low i known,inside,rfl⟩⟩
 
+/-- An input insists on the name, as `Requests.names` has it. -/
+def InputInsists (x : Inputs) (r : Request) (n : Name) : Prop := n ∈ r.asked ∨ ∃ o ∈ objects x, ∃ s ∈ o.symbols, s.name = n ∧ s.bind ≠ 0 ∧ s.bind ≠ 2
+
+/-- A name for which the detailed description lets a file insist is one that the short one lets it insist on. `spelt` is the name in the inputs, with the
+version of the row or without. -/
+theorem insists_base {x : Inputs} {r : Request} {name : Name} (bare : 64 ∉ name) {v : Option Name} {n : Name} (spelt : n = name ∨ ∃ w ∈ v, n = versioned name w)
+    (insists : InputInsists x r n) : ∃ n, InputInsists x r n ∧ (splitName n).1 = name := by
+  refine ⟨n,insists,?_⟩
+  rcases spelt with rfl | ⟨w,_,rfl⟩
+  · exact (base_name bare []).1
+  · exact (base_name bare w).2
+
+/-- A late call that a library wants is `Idle`, unless a library has the name. -/
+theorem late_idle {x : Inputs} {r : Request} {b : ByteArray} {e : Fixup} (program : r.shared = false) (kind : e.kind = 7) (late : eager b = false)
+    (version : (nameRow b e.symbol).version = none) (value : (nameRow b e.symbol).value = 0) {libs : List SystemLink.SharedFile}
+    (same : Agree SharedAlike (libraries x) libs) {l : SystemLink.SharedFile} (ml : l ∈ libs) {y : SystemLink.SharedSymbol} (my : y ∈ l.symbols)
+    (open_ : y.defined = false) (firm : y.binding ≠ 2) {n : String} (wanted : y.wanted = n) (name : letters n = (nameRow b e.symbol).name) :
+    (supplied x (nameRow b e.symbol).name).isSome = true ∨ Idle x r b e := by
+  cases has : supplied x (nameRow b e.symbol).name with
+  | some _ => exact .inl rfl
+  | none =>
+    obtain ⟨o,mo,a⟩ := same.mem_right ml
+    obtain ⟨j,at_⟩ := Array.getElem?_of_mem my
+    have lt := (Array.getElem?_eq_some_iff.mp at_).1
+    have row : l.symbols[j]! = y := by rw [getElem!_pos _ j lt]; exact (Array.getElem?_eq_some_iff.mp at_).2
+    have asks := ((l.summary_exact {}).2 ⟨y.wanted,j,true,false⟩).mpr ⟨j,by simp [List.mem_range'_1,lt],by unfold SystemLink.SharedFile.Asks; rw [row]; exact ⟨open_,firm,rfl⟩⟩
+    obtain ⟨q,mq,place,global,strong,there⟩ := (library_asks a.same a.usual).mp ⟨_,asks,wanted⟩
+    exact .inr ⟨program,kind,late,version,value,has,o,mo,q,mq,place,global,strong,name ▸ there⟩
+
 end Short
