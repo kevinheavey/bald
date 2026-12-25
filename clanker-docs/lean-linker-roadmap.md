@@ -489,11 +489,17 @@ given. Stream 85 should prove the first three:
   nor unwind records, and the symbol is no IFUNC. `section_sym_value` then gives the address of the definition, which
   [SymbolStage](../verification/aeneas/SymbolStage.lean) proves from the tables of stages 83 and 84 (`whole_of_spots`,
   `entry_of_tables`) for the same function in another translation. `GlobalStage.seen` proves the rest. Stream 85.
-- `Located.chosen`: the reference can give its own names, such as `_end`, the values that Bald gives them. This needs
-  that those values serve their purpose (`Named.Serves`), which `ImageNames.serves` proves for right edges. Stream 85.
-- For `GlobalStage.entry`: some input file defines the entry symbol, in code that is not merged, and `finish` in
-  `bald-layout-assign-finish` looks up the global of that name with its final value (`taken`). [FinishEntry](../verification/aeneas/FinishEntry.lean)
-  proves, for every kind of output, that a defined entry then has this value. Stream 85.
+- `Valued`: the reference ends up with the values that Bald gives its own names, such as `_end`. `GlobalStage.chosen` derives
+  `Located.chosen` from it, if these names are the ones that the options add (`Supplied`, stream 81). The reference can end up with
+  any values that serve their purpose. `ImageNames.serves` and `NamedBounds.spans` prove this purpose for right edges and
+  sections. Left is that a choice of the reference (`Named.Resolves`) stays one with other values, and `Named.Placed` for all
+  names together. Stream 85.
+- For `GlobalStage.entry`: some input file defines the entry symbol, in code that is not merged. `GlobalStage.taken` proves
+  that the program starts at the value of this symbol, if `finish` in `bald-layout-assign-finish` finds a global of
+  that name and takes its final value when it has a definition (`Entered`). For the second part,
+  [FinishEntry](../verification/aeneas/FinishEntry.lean) proves for every kind of output that a defined entry has the value of its
+  global. Left are the call itself (stream 85), and that `Resolution::lookup_idx` returns a global of the name that it gets: this is
+  about the table of a shard, like `Lawful` (stream 81).
 
 [EdgeStage](../verification/aeneas/EdgeStage.lean) takes these as given for `_end`, `_edata`, `etext` and `__bss_start`:
 
@@ -507,7 +513,8 @@ given. Stream 85 should prove the first three:
   that an option chose, `prepare_globals` takes all of them from `edges::stocked` (through `edges::proved`), and `EdgeStage.stocked_split` derives `Split`
   from it. It takes as given that `prepare_globals` passes this function the sections of the image and `.bss`, and passes the end on to
   `end_value`; that the last initialized section is writable; and that `.bss`, if it has bytes, is the first
-  zero-filled section, and otherwise there is none (`Described`). So it leaves out a `.bss` with contents in the file. For an image without
+  zero-filled section, and otherwise there is none (`Described`). So it leaves out a `.bss` with contents in the file,
+  where `edges::proved` keeps the values of the general code and `_edata` lies before `.bss`. For an image without
   data `Split` stays an assumption about the call of `Cursor::empty` ([EmptyData](../verification/aeneas/EmptyData.lean)). Stream 85.
 - `Sits`: writable data lies in its output section (stage 83's `Arranged.fits`), and a zero-filled part goes only to a zero-filled section.
 - The values for the ELF header, which only names such as `__ehdr_start` need.

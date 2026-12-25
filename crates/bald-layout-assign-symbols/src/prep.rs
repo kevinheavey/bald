@@ -282,8 +282,8 @@ pub fn prepare_globals(request: GlobalPrepRequest<'_, '_>) -> GlobalPrep {
         })
     };
     let before_data1 = |s: &OutputSection| {
-        lld || inserted_at(s)
-            .is_none_or(|(position, after)| position < data1_statement || position == data1_statement && !after)
+        lld || (s.name.as_ref() != b".bss" || script.is_some_and(|s| s.insert().is_none()))
+            && inserted_at(s).is_none_or(|(at, after)| at < data1_statement || at == data1_statement && !after)
     };
     let file = edges::last_initialized(&image, (arch, lld), relro_range, before_data1).map(|index| &image[index]);
     let mut file_backed_end = file.map_or(empty_text_cursor.unwrap_or(base), end_of);

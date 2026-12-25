@@ -635,7 +635,7 @@ arbitrary = true
 cases = "GlobalValueCases"
 models = { "anyhow.Error" = "Unit", "core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())", "core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())" }
 uses = ["output-apply-types"]
-modules = { GlobalValues = ["common", "absolute", "gone", "weak", "defined", "linked"], GlobalStage = ["assigned", "commons_of", "common_row", "missing", "seen", "value", "values", "entry"] }
+modules = { GlobalValues = ["common", "absolute", "gone", "weak", "defined", "linked"], GlobalStage = ["assigned", "commons_of", "common_row", "missing", "seen", "chosen", "value", "values", "taken", "entry"] }
 
 [input-cache-index]
 roots = ["crate::collect_rows", "crate::fill_rows", "crate::index_row", "crate::replace"]
