@@ -1516,6 +1516,8 @@ These parts have no proof about Rust yet:
   [SegmentNumbers](../verification/aeneas/SegmentNumbers.lean) covers the new numbers that segments and notes get when empty sections leave the order.
   [Addressed](../verification/aeneas/Addressed.lean) proves that nothing changes sections and segments between the address stage and that step.
   [FinishPages](../verification/aeneas/FinishPages.lean) proves which page the headers state, and when that raises the alignment of segments.
+  [LayoutHanded](../verification/aeneas/LayoutHanded.lean) joins these three, and gives the assumptions of `LayoutOrdinary.claimed` about segments, the page,
+  the room for the headers and the groups of notes.
   Open: the drivers around them,
   `bald-layout-assign`, `bald-layout-assign-sections` and
   `bald-layout-assign-finish`. They have to carry the results of the proved functions into the finished `Layout` unchanged.
