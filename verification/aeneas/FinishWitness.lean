@@ -90,7 +90,7 @@ theorem holds : Handed (fun _ => True) 2#usize handed before 10 := by
   · simp only [handed,list_vec]; decide
   · simp only [handed,list_vec]; decide
   · simp only [handed,list_vec]
-    intro t table ht
+    intro _ t table ht
     obtain ⟨i0,r0,v0⟩ := index_input 1#u32 (by decide) (by decide)
     obtain ⟨i1,r1,v1⟩ := index_input 2#u32 (by decide) (by decide)
     match t with

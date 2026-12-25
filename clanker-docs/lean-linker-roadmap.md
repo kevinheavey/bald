@@ -774,7 +774,9 @@ are about single functions. Stream 84 should remove the last of these:
   - `take_small_data` changes nothing. It returns at once unless the first file is for RISC-V;
   - no table is left for later (`Handed.now`). Bald leaves the debug strings of a giant link for later, so such a link is not covered;
   - `rebased_tables` is `rebase_tables` on a table that the caller gives away. Its model says so, and its body is that call;
-  - what `dedup_named` and `merge_names` return is as `Handed` says. It is not derived from their theorems yet. No section is GNU MBIND.
+  - what `dedup_named` and `merge_names` return is as `Handed` says. `handed_of_deduped` in [MergeHanded](../verification/aeneas/MergeHanded.lean) derives this from
+    their theorems, except that the shards of a name have room in 63 bits (`fits`), which `countable` checks. The translations of the three functions have a
+    `PreDedupN` or `MergeNames` each, and `SameHanded` and `SameNames` say that these are the same. No section is GNU MBIND.
 
   It says nothing about the writes that are recorded for the output (`plan_writes`), and nothing about where ordinary contents go that don't fit below 4 GiB
   before the merged ones (`append_tail` moves their placements).
@@ -1402,8 +1404,9 @@ One session has everything that is left. Bald never removes single fragments.
   `merge_shard_sound`, and `exact_named` and `hashed_named` in [MergeNamedRows](../verification/aeneas/MergeNamedRows.lean) give the rows
   of every table that `dedup_named` makes. `fit_of_named` in [MergeNamesFit](../verification/aeneas/MergeNamesFit.lean) derives what it needs of the names from the result of `merge_names`.
   `finish_gives` in [FinishWhole](../verification/aeneas/FinishWhole.lean) says what `finish_merge_dedup` leaves, and `names_of_whole` in
-  [MergeStageFinish](../verification/aeneas/MergeStageFinish.lean) makes the `Names` of `rests_of_names` from it. What is left is to derive its hypothesis `Handed` from the
-  theorems about `merge_names` and `dedup_named`, and the pools of the finished layout.
+  [MergeStageFinish](../verification/aeneas/MergeStageFinish.lean) makes the `Names` of `rests_of_names` from it. `handed_of_deduped` in
+  [MergeHanded](../verification/aeneas/MergeHanded.lean) derives its hypothesis `Handed`. What is left is the room of the shards in 63 bits, the calls of the three functions one
+  after another, and the pools of the finished layout.
 - For `tables`, `tables_of_accepted` needs only that a row names a table of the list, and that the section has the flags of an accepted one. For
   `cut`, `cut_of_scan` in [MergeStageCut](../verification/aeneas/MergeStageCut.lean) leads from the scan of a section in Bald's file to
   the reference's part in its edited copy, if `is_mergeable` accepts the section and `stored` in `bald-input-types` reads it.

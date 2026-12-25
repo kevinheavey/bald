@@ -138,12 +138,14 @@ theorem shard_sound {SHARDS OFFSETS : Std.Usize} (caps : alloc.vec.Vec Std.Usize
   have aligns_ := filled aligns_
   have zero : ∀ top ∈ sizes0.val, top.val = 0 := by
     rw [sizes_]; intro top mem; rw [(List.mem_replicate.mp mem).2]; rfl
+  have ones : ∀ a ∈ aligns0.val, a = 1#u64 := by
+    rw [aligns_]; intro a mem; exact (List.mem_replicate.mp mem).2
   split
   · rename_i hashed
     simp only [lift,bind_ok]
     refine Gives.step fun r ran => ?_
     have kept := merge_shard_names _ _ _ _ _ _ r ran
-    have up := merge_shard_sound (hashed_real data.deref words.deref hashed2) sh _ cost ready (by rw [read_vec]; exact room) near _ _ zero _
+    have up := merge_shard_sound (hashed_real data.deref words.deref hashed2) sh _ cost ready (by rw [read_vec]; exact room) near _ _ zero ones _
       (fun v => ⟨rfl,rfl,rfl,fun t at_ => blank' t (List.mem_of_getElem? at_)⟩) r ran
     obtain ⟨s,a,m⟩ := r
     refine Gives.ret ⟨?_,?_,fun _ => ⟨m,?_⟩,fun no => ?_⟩
@@ -155,7 +157,7 @@ theorem shard_sound {SHARDS OFFSETS : Std.Usize} (caps : alloc.vec.Vec Std.Usize
     simp only [lift,bind_ok]
     refine Gives.step fun r ran => ?_
     have kept := merge_shard_names _ _ _ _ _ _ r ran
-    have up := merge_shard_sound (exact_real data.deref exact.deref) sh _ cost ready (by rw [read_vec]; exact room) near _ _ zero _
+    have up := merge_shard_sound (exact_real data.deref exact.deref) sh _ cost ready (by rw [read_vec]; exact room) near _ _ zero ones _
       (fun v => ⟨rfl,rfl,fun t at_ b o has => by
         rw [blank t (List.mem_of_getElem? at_)] at has
         obtain ⟨e,none_,_⟩ := has
