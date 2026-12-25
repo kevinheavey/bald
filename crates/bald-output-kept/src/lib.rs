@@ -1,8 +1,8 @@
 use bald_elf_replace_kept::Kept;
-use bald_elf_types::{SHF_ALLOC, is_gc_table};
+use bald_elf_types::{SHF_ALLOC, SHF_LINK_ORDER, is_gc_table};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_types::Layout;
-use bald_resolve_types::GcParents;
+use bald_resolve_types::{GcParents, Resolution};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
@@ -41,17 +41,32 @@ fn reach_uses_only_the_common_prefix_and_needs_a_terminal_base() {
     assert!(Reach::new(&parents, &[]).is_none());
 }
 
+/// How an input names where a section starts, where it ends or its size.
+const BOUNDS: [&[u8]; 6] = [b"__start_", b"__stop_", b"__phys_start_", b"__phys_stop_", b".startof.", b".sizeof."];
+
 fn chains_with_owners(
     par: &bald_par::Par,
     files: &[FileRef<'_>],
-    layout: &Layout<'_>,
+    (layout, resolution): (&Layout<'_>, &Resolution<'_>),
     Reach { parents, owners, count }: Reach<'_>,
 ) -> Option<Kept> {
     let sections = &layout.sections;
-    let tables: Vec<bool> = sections.outsecs.iter().map(|out| is_gc_table(out.flags, &out.name)).collect();
-    if !tables.contains(&true) {
+    let named: Vec<bool> = sections.outsecs.iter().map(|out| is_gc_table(out.flags, &out.name)).collect();
+    if !named.contains(&true) {
         return Some(Kept::default());
     }
+    // A section with a table's name is one only if something can walk it. Abseil puts functions in
+    // `malloc_hook`, and nothing asks where that starts: its members are kept, and dropped, as any code is.
+    // A script can give a program the bounds under any name.
+    let scripted = !resolution.script_symbols.is_empty()
+        || !resolution.start_stop_renamed.is_empty()
+        || !layout.script.script_writes.is_empty();
+    let walked = |out: &bald_layout_merge_types::OutputSection| {
+        scripted
+            || out.flags & SHF_LINK_ORDER != 0
+            || BOUNDS.iter().any(|prefix| resolution.lookup_idx(&[*prefix, &out.name].concat()).is_some())
+    };
+    let tables: Vec<bool> = sections.outsecs.iter().zip(&named).map(|(out, &named)| named && walked(out)).collect();
     let tables = tables.as_slice();
     let placed = |file: usize, section: usize| {
         let placement = sections.placements.get(file)?.get(section)?;
@@ -106,8 +121,8 @@ fn chains_with_owners(
             None => ranges.push((0..files[file].sections.len()).find_map(|section| range(file, section))?),
         }
     }
-    let tables = sections.outsecs.iter().zip(tables).filter(|(_, table)| **table).map(|(out, _)| out.addr).collect();
-    Some(Kept::new(ranges, owners, tables))
+    let starts = sections.outsecs.iter().zip(&named).filter(|(_, named)| **named).map(|(out, _)| out.addr).collect();
+    Some(Kept::new(ranges, owners, starts))
 }
 
 /// The `.symtab` entry a patch tells each file by: the first of its local
@@ -131,13 +146,13 @@ pub fn record_placements(
     par: &bald_par::Par,
     files: &[FileRef<'_>],
     layout: &Layout<'_>,
-    parents: Option<&GcParents>,
+    resolution: &Resolution<'_>,
     cache: &std::path::Path,
     generation: [u8; 16],
 ) {
     let owners = owners(files, layout);
-    let reach = parents.and_then(|p| Reach::new(p, &owners));
-    let kept = reach.and_then(|view| chains_with_owners(par, files, layout, view));
+    let reach = resolution.gc_parents.as_deref().and_then(|p| Reach::new(p, &owners));
+    let kept = reach.and_then(|view| chains_with_owners(par, files, (layout, resolution), view));
     let kept_empty = kept.as_ref() == Some(&Kept::default());
     if !kept_empty {
         Kept::write(kept.as_ref(), cache, generation);
