@@ -2324,7 +2324,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-eh-frame"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -4412,7 +4412,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-elf-replace-folds"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-input-cache-io",
@@ -5351,7 +5351,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-state"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-spans",
@@ -10703,7 +10703,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-input-order"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -10942,7 +10942,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-script-phdr-members"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "anyhow",
  "bald-elf-abi",
@@ -11379,7 +11379,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-types"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "bald-aarch64-auth-relr",
  "bald-aarch64-errata-types",
@@ -11433,7 +11433,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-unwind"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "anyhow",
  "bald-eh-frame-policy",
@@ -11946,7 +11946,7 @@ dependencies = [
 
 [[package]]
 name = "bald-llvm-lto-capi"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -18114,7 +18114,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-model"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
