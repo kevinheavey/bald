@@ -178,9 +178,9 @@ theorem used (now : Bool) : Uses now (options now) uses outs := by
 
 The rest of the assumptions are about what the functions return, so here they run. -/
 
-/-- GNU ld's script does not order sections without memory here. -/
+/-- The names in GNU ld's script do not matter here, as every section has memory. -/
 instance names_ : bald_layout_builtin_order.Foreign Unit where
-  function0 _ := ok 0#u8
+  function0 := ok (Array.make 94#usize (List.replicate 94 (Slice.new _)) (by simp))
 
 def link (now : Bool) : OrderCalls.Given.Rules := { lld := false, now, scripted := false, ppc64 := false, ppc32 := false, aarch64 := false }
 def ranks : core.ops.function.FnOnce Unit Unit (alloc.vec.Vec Std.Usize) := ⟨fun _ _ => ok (alloc.vec.Vec.new _)⟩
@@ -250,7 +250,7 @@ theorem applies (now : Bool) : ∃ T : Step.Section → bald_layout_builtin_step
             a.finish = finish.val → Paged a (UScalar.val (ty := .U64) (options now).pages.load) → a.headers ≤ (options now).headers.val →
             Passed q (options now) A.relro outs' final_ order.slice l a rows i lead → ∀ c ∈ i.parts q (LayoutPlaces.rooms uses (outs.val.map staged)) lead, c.2 = true) := by
   obtain ⟨T,-,tests⟩ := RelroTests.tests now
-  obtain ⟨order,outs',run,rest⟩ := claimed (σ := Unit) ⟨fun _ => ⟨_,rfl⟩⟩ (link := link now) ⟨rfl,rfl,rfl,rfl,rfl⟩ tests (ready now) ranks () ⟨_,rfl⟩ false (by exact (by decide : 4096 ∣ 4096)) (used now)
+  obtain ⟨order,outs',run,rest⟩ := claimed (σ := Unit) ⟨⟨_,rfl⟩⟩ (link := link now) ⟨rfl,rfl,rfl,rfl,rfl⟩ tests (ready now) ranks () ⟨_,rfl⟩ false (by exact (by decide : 4096 ∣ 4096)) (used now)
   refine ⟨T,order,outs',run,fun v g A outs₂ a b c d => ?_⟩
   obtain ⟨final_,finish,ss,out,-,-,all_⟩ := rest v g A outs₂ a b c d
   exact ⟨final_,finish,ss,out,all_⟩
