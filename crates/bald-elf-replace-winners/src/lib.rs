@@ -82,7 +82,7 @@ pub fn settle<'a>(
     }
     let order = Order::new(par, shelf);
     unmasked(&order, changed, &asked)?;
-    handed_over(&order, changed, &asked)?;
+    handed_over(&order, changed)?;
     let added = overtaken(image, (shelf, &order), changed, &asked, collects)?;
     // Each object's groups whose copy the image has from an unchanged object.
     let mut open: Vec<Open> = Vec::new();
@@ -245,11 +245,13 @@ fn lost(object: &bald_elf_replace_state::Object) -> impl Iterator<Item = &[u8]> 
 }
 
 /// Fail if the object whose copy the image has for an earlier one's
-/// (`Old::ahead`) is edited along with another that has the group too: of
-/// the two the first would get the name, although the earlier one's copy is
-/// the link's, and that object's record would not say whom it stands before.
-fn handed_over(order: &Order<'_, '_, '_, '_>, changed: &[Changed<'_>], asked: &[usize]) -> Result<(), String> {
-    let edited = |key: &[u8]| asked.iter().map(|&k| &changed[k]).find(|c| c.key.as_bytes() == key);
+/// (`Old::ahead`) is laid out again along with another that has the group
+/// too, also if a later round added that: of the two the first would get the
+/// name, although the earlier one's copy is the link's, and that object's
+/// record would not say whom it stands before.
+fn handed_over(order: &Order<'_, '_, '_, '_>, changed: &[Changed<'_>]) -> Result<(), String> {
+    let whole = || changed.iter().filter(|c| c.old.present.is_none());
+    let edited = |key: &[u8]| whole().find(|c| c.key.as_bytes() == key);
     let placed = order.shelf.state.iter().flat_map(|state| &state.objects);
     for object in placed.filter(|object| !object.ahead.is_empty()) {
         let holders: Vec<&Changed<'_>> = object.behind.iter().filter_map(|key| edited(key)).collect();
@@ -258,7 +260,7 @@ fn handed_over(order: &Order<'_, '_, '_, '_>, changed: &[Changed<'_>], asked: &[
         }
         let ahead: FxHashSet<&[u8]> = object.ahead.iter().map(Vec::as_slice).collect();
         let stands = |name: &[u8]| ahead.contains(name) && holders.iter().any(|c| c.old.globals.contains_key(name));
-        for c in asked.iter().map(|&k| &changed[k]) {
+        for c in whole() {
             let told = Told::of(&c.object);
             let names = told.iter().flat_map(|told| &told.0).map(|(name, ..)| *name);
             let mut names = names.filter(|&name| !c.old.globals.contains_key(name) && stands(name));

@@ -22,6 +22,8 @@ pub struct Names<'o> {
     /// Each object's, of its sections a full link keeps too: what
     /// another patch may take for a use.
     pub of: Vec<FxHashSet<&'o [u8]>>,
+    /// The global names that the objects define. A copy that lost defines none.
+    pub defined: FxHashSet<&'o [u8]>,
 }
 
 /// `unnamed` holds the global names the changed objects define that no
@@ -106,7 +108,7 @@ pub fn names<'o>(
         },
     )
     .unwrap_or_default();
-    let mut found = Names::default();
+    let mut found = Names { defined: definers.keys().copied().collect(), ..Names::default() };
     let mut unsure = FxHashSet::default();
     for (k, &(object, old)) in objects.iter().enumerate() {
         let mut all = FxHashSet::default();

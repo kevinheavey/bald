@@ -12,7 +12,8 @@
 //! kept section uses too, or one the image exports: there a full link
 //! keeps what the patch keeps.
 //! An object with records of the last two kinds is laid out again, which
-//! leaves out what it no longer keeps and the records with it.
+//! leaves out what it no longer keeps and the records with it. So is one
+//! where something that goes refers to a name: a later edit can use it again.
 use bald_elf_replace_elf::{Elf, Symbol};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
@@ -112,6 +113,7 @@ pub fn harmless(
     let mut loaded: Vec<(u64, u64, String)> = Vec::new();
     let mut gone: FxHashSet<Vec<u8>> = FxHashSet::default();
     let mut unimported = Names::new();
+    let mut refer: FxHashSet<String> = FxHashSet::default();
     while let Some(name) = pending.pop() {
         let untold = || format!("{} loses its last use, and what a full link drops with it is not told", lossy(&name));
         if !followed.insert(name.clone()) {
@@ -205,7 +207,13 @@ pub fn harmless(
             }
             // What they use that other objects or the loader define.
             let mut uses: FxHashSet<Vec<u8>> = FxHashSet::default();
-            for index in relocations(par, &elf, &sections) {
+            let named = relocations(par, &elf, &sections);
+            // Left in the image, they would be wrong for a later edit that uses them again: what they refer to can go or
+            // move without them.
+            if named.iter().any(|&sym| symbols.get(sym as usize).is_some_and(|symbol| symbol.binding() != STB_LOCAL)) {
+                refer.insert(path.to_owned());
+            }
+            for index in named {
                 let global = symbols.get(index as usize).filter(|symbol| symbol.binding() != STB_LOCAL);
                 let outside = global.filter(|symbol| symbol.shndx == u32::from(SHN_UNDEF));
                 uses.extend(outside.and_then(|symbol| elf.symbol_name(table, *symbol)).map(<[u8]>::to_vec));
@@ -254,7 +262,10 @@ pub fn harmless(
             return Err(untold());
         }
     }
-    let relay = loader_entries(image, loaded)?;
+    let mut relay = loader_entries(image, loaded)?;
+    refer.retain(|key| !relay.contains(key));
+    relay.extend(refer);
+    relay.sort_unstable();
     // What goes is laid out again without its names: none may be one a section that stays still uses.
     let still_used = || -> Result<Option<Vec<u8>>, String> {
         let stays = |key: &str, section: usize| !going.borrow().get(key).is_some_and(|going| going.contains(&section));
