@@ -16,14 +16,13 @@ inductive World : Type
 instance kinds : Foreign World := by constructor <;> first | exact Unit | exact fun _ => Unit
 
 instance : Calls World where
-  function0 _ _ h := ok h
-  function1 _ := ok (.from [] (by simp))
-  function2 _ _ _ := ok none
-  function3 n := ok n
-  function4 _ value _ _ _ _ := ok value
-  function5 text _ := ok text
-  function6 _ _ := ok none
-  function7 _ _ _ := ok 1#u8
+  function0 _ := ok (.from [] (by simp))
+  function1 _ _ _ := ok none
+  function2 n := ok n
+  function3 _ value _ _ _ _ := ok value
+  function4 text _ := ok text
+  function5 _ _ := ok none
+  function6 _ _ _ := ok 1#u8
 
 /-- Nothing in every table. -/
 macro "blank" : tactic => `(tactic| repeat' first

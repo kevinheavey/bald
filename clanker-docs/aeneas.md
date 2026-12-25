@@ -1387,7 +1387,7 @@ fork: the CLI proofs define it themselves. Negation without overflow checks is
 supported for Lean only.
 
 A generic closure cannot take a `&mut` argument: the translated call does not return what it left
-there, and Lean rejects the caller. After 4cd36cba, the fork inlines most of these calls. Otherwise, pass a small trait with a `&mut` method instead, as
+there, and Lean rejects the caller. Since the pin e52ed488, the fork inlines most of these calls. Otherwise, pass a small trait with a `&mut` method instead, as
 `bald-gc-unwind` does. A closure passed by value also loses what it changed, so take it by `&mut` if a
 theorem is about its calls.
 
@@ -1560,11 +1560,10 @@ loops, but not `dyn` or parallel iterators.
   - A `flat_map` closure that returns an iterator with another closure in it.
   - A field called `rec` or `mk`.
   - A closure that captures or returns borrows, as a `&dyn Fn`.
-- **On `lean-fixes`, for a pin after 4cd36cba:**
+- **Since the pin e52ed488:**
   - Two loops over `iter_mut()` in a row of which the second one can `break`, and a loop that leaves before it has used its second iterator.
   - `Option::into_iter().flatten()`, and `for_each_par` over a `&mut [&mut [T]]`.
-  - `HashMap::contains_key`. For `insert`, an entry needs a model of its own, as `fast-relink-cache` has. When the pin moves, delete the
-    model of `contains_key` from `elf-replace-churn`.
+  - `HashMap::contains_key`. For `insert`, an entry needs a model of its own, as `fast-relink-cache` has.
   - `chunks_mut` and `chunks_exact_mut`.
   - `zip` and `enumerate` over several iterators with mutable borrows, such as `jobs.chunks(n).zip(gaps.chunks_mut(n)).enumerate()`, in `for` loops,
     `while let` loops and `for_each`, also if the loop returns early. The sides can be slices and ranges, but not iterators with closures.
@@ -1583,6 +1582,21 @@ loops, but not `dyn` or parallel iterators.
   - `as_deref_mut` on an `Option<&mut T>` that the function owns, such as an optional output. An `&mut Option<&mut T>` parameter is still rejected.
   - `%` and `/` in an assignment whose index needs its own calculation, such as `c[c.len() - 1] = x % 7`.
   - Casts between characters and integers, and loops inside loops over an array of constant strings.
+- **On `lean-fixes`, for a later pin:**
+  - A structure of which only one branch moves a field out: `if a { v.extend(w.rows) } for s in w.slots { .. }`. Until then, take it apart first:
+    `let Written { rows, slots } = w;`.
+
+**Functions that waited for a fix** and what helped, tried with e52ed488. "Translates" means that Aeneas reports no error: the proofs may
+still need models.
+
+| Function | What blocked it | What to do |
+|---|---|---|
+| `write_eh_frame` (88, 127) | The structure above. Loops and shared branches while `out: &mut ImageMut<'_>`, a borrow inside a borrow, was lent. Opaque `ImageMut` and `SharedMut` | Three cuts, at the records, the search table and its 64-bit form, each with a plain `&mut [u8]` or `out` alone. Include both types |
+| `finish_merge_dedup` (84) | `into_iter()` over a vector of `&mut [T]`, then `zip` and `map` | A function of its own from `finish_table` on |
+| `classify` of `bald-layout-dyn-imports` (123), `hinted_chunks` (79) | `map_par`, whose closure belongs to the trait | Include `bald_par::ParIteratorExt::map_par` |
+| `diagnose_undefined` | An option of a borrow that two branches expand differently | Translates with `lean-fixes` |
+| `settle_in_scan_order` | `let DrainState { chosen, .. } = &mut state` makes borrows of borrows. Then `&mut Chosen<'link>` in a loop | Take `state` apart by value. The rest needs a fix in the fork |
+| `bin_impl` (83) | A structure with nested `&mut` for the closure `assign`, passed as `&mut dyn FnMut` | Open |
 
 [Why these keep the meaning](#why-changes-to-the-fork-keep-the-meaning) of the program is explained below.
 

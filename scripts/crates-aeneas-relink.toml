@@ -294,7 +294,6 @@ modules = { Straight = [], ParseRun = [], PartialLoop = [], MapRun = [], RelinkO
 "Shared0T.Insts.CoreBorrowBorrow.borrow" = "fun x => ok x"
 "std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default" = "ok ⟨[]⟩"
 "std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; ok (old, ⟨(k, v) :: m.entries⟩)"
-"std.collections.hash.map.HashMap.contains_key" = "fun m k => do let found ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 k m.entries; ok found.isSome"
 "std.collections.hash.map.HashMap.reserve" = "fun m _ => ok m"
 
 # The options, names and refusals that let a patch be tried.
