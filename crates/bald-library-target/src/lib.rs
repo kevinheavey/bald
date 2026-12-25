@@ -28,6 +28,25 @@ const ARCHIVE: &[u8] = b"!<arch>\n";
 const THIN: &[u8] = b"!<thin>\n";
 const COMMAND: &[u8] = b"OUTPUT_FORMAT";
 
+/// What the search finds at a path.
+pub enum Found<L> {
+    /// No file, or a directory.
+    Nothing,
+    /// A file with less than 20 bytes, or one that can't be read.
+    Unread,
+    /// A file and its first bytes.
+    File([u8; 20], L),
+}
+
+/// Whether the search ends at this path. It leaves a file that it can't read to a later stage, which reports it.
+pub fn takes<L: Library>(wanted: Machine, format: &[u8], alias: &[u8], found: &mut Found<L>) -> bool {
+    match found {
+        Found::Nothing => false,
+        Found::Unread => true,
+        Found::File(first, file) => suits(wanted, format, alias, first, file),
+    }
+}
+
 /// Whether the search takes the file whose first bytes these are. A file that
 /// a later stage refuses is taken. The output format has two names on SuperH.
 pub fn suits<L: Library>(wanted: Machine, format: &[u8], alias: &[u8], first: &[u8; 20], file: &mut L) -> bool {
