@@ -521,6 +521,7 @@ the other stages owe for it: the type of the file and `.interp`, constructors in
 relocations that only use the symbols in `Rows`. `says_of_open` connects the two readings: if the claim can open the file, `LoadedTables.read` finds the same tables in it.
 [SystemLinkVersionBytes](../verification/SystemLinkVersionBytes.lean) proves for the two version tables that this reader finds exactly the versions
 in the bytes that [the proof about Bald's writer](../verification/aeneas/VersionTables.lean) gives.
+[SystemLinkSymbolRows](../verification/SystemLinkSymbolRows.lean) says the same for one row of the symbols, and [WantedVersions](../verification/aeneas/WantedVersions.lean) proves the two conditions about versions.
 
 It asks for a few things that `Means` does not, because a program would not start or would crash:
 

@@ -2536,6 +2536,8 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
 - **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
   From the functions that choose the versions to what the reader finds under a symbol's number: `LoadedVersions`.
 - **Joined with `TablesClaim`:** its conditions "needed versions" and "defined versions" (`WantedVersions`).
+  For one row of `.dynsym`, what its bytes, its name and its version number must be for "exports", "copied variables" and "requests" ([SystemLinkSymbolRows](../verification/SystemLinkSymbolRows.lean)).
+  That Bald's rows are like this (`DynamicRows` and its neighbours) is still to be joined with it.
 
 **Next**
 - The remaining parts of `.dynsym`'s rows: the type of a linker's symbol, LLD's aliases of indirect functions, and `st_other` for PowerPC (`local_entry`, which is translated).
