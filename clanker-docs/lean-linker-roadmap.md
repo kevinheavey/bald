@@ -1383,6 +1383,13 @@ the reference plans the same. State new theorems about the scan like this, with 
 
 The code of the scan should not get slower to suit Aeneas, so the fork changes instead.
 
+**Stream 86, unfinished:** the branch `claude/86-held` holds `held_of`, `linked_scanned` and the new form of `Reads.relocations`, on top of the shared types of stream 75
+(`claude/stream-75-shared-types`). It lands after or with those.
+- Every changed module compiled with overflow checks, but one by one. Prove what `changed-proofs.py` names, about 30 ELF entries, in both modes. `reloc-scan-x86-64`, `input-parse` and `gc-edges` first.
+- Then `reports`: stream 81 proves that the global of such a name has rank 0 and a strong reference (`Whole.needed`), and `candidates_exact` in ShardLists has the list. `undefined-diagnose`
+  has to take the shared types first (`shared = true`), so that `Unmet` and `undefined_refused` are about the same object.
+- Then `Sent`, `Closed` and how the driver calls the scan for all files, which leads from `linked_scanned` to `Scans`.
+
 **Next**
 - A reference to a value that holds borrows cannot stay alive in a loop yet.
   [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
