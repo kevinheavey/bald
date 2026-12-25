@@ -37,6 +37,7 @@ private def header (r : Row) : Nat :=
     let find := fun (name : String) => (x.layout.at_[name]?).getD 0 + 1
     match r.source with
     | .none => 0
+    | .version => 0xfff1
     | .copy n => find (if (x.copyOffsets[n]!).1 then ".dynrelro" else ".dynbss")
     | .key k =>
       match x.plan.place k with

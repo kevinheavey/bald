@@ -228,11 +228,12 @@ theorem exported_program (program : o.kind ≠ .shared) (quiet : o.exportDynamic
       cases o.lazy <;>
         simp [Option.any_some,List.any_eq_true,HashSet.contains_iff_mem,mentioned_iff,or_and_right,exists_or,g]
 
-/-- The file defines exactly its exports and the copies of library data. -/
+/-- The file defines exactly its exports, the copies of library data and, in GNU mode, the names of versions. -/
 theorem published_exact (h : Facts x b v) :
     (∀ k ∈ exported x.plan.options x.plan.link, ∃ row, x.tables.rowOf[k]? = some row ∧ v.symbol b row = some (x.wantedSymbol k)) ∧
     ∀ row ∈ x.tables.rows.toList, row.defined = true →
-      (∃ k ∈ exported x.plan.options x.plan.link, row.source = .key k) ∨ ∃ i, i < x.plan.copies.size ∧ row.source = .copy i := by
+      (∃ k ∈ exported x.plan.options x.plan.link, row.source = .key k) ∨ (∃ i, i < x.plan.copies.size ∧ row.source = .copy i) ∨
+        x.plan.options.lazy = false ∧ row.source = .version := by
   refine ⟨fun k hk => ?_,fun row hr d => ?_⟩
   · obtain ⟨row,at_⟩ := Option.isSome_iff_exists.mp (h.exports.1 k hk)
     exact ⟨row,at_,h.symbols (k,row) (by simpa using at_)⟩
@@ -241,7 +242,8 @@ theorem published_exact (h : Facts x b v) :
     split at this
     · rename_i k e
       exact .inl ⟨k,by simpa [Image.exports] using this,e⟩
-    · rename_i i e; exact .inr ⟨i,by simpa using this,e⟩
+    · rename_i i e; exact .inr (.inl ⟨i,by simpa using this,e⟩)
+    · rename_i e; exact .inr (.inr ⟨by simpa using this,e⟩)
     · cases this
 
 end SystemLink

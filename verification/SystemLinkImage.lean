@@ -183,7 +183,7 @@ def sites : HashMap Nat Entry := (x.entries++x.jumps).foldl (fun m e => m.insert
 /-- The value of a dynamic symbol. -/
 def value (r : Row) : Nat :=
   match r.source with
-  | .none => 0
+  | .none | .version => 0
   | .key k =>
     if r.kind == 6 then x.defined k - x.layout.template
     else if r.defined && x.plan.dynamic k then x.defined k
