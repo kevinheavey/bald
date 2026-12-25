@@ -295,6 +295,8 @@ structure SharedSymbol where
   zeros : Bool := false
   /-- The alignment that its address and section give it, a power of two. -/
   align : Nat := 1
+  /-- For LLD mode: COMMON storage of the program gives way to it, as in Bald. -/
+  takes : Bool := false
   deriving Inhabited, Repr, DecidableEq
 
 /-- The name that an undefined symbol asks for. One with a version only wants that version. -/
@@ -400,7 +402,7 @@ def SharedFile.symbolAt (machine : Machine) (b : ByteArray) (f : FileInfo) (defs
   let own := if s.sect < f.sections.size then max 1 (machine.format.sectionAlign b (machine.format.sections b + machine.format.section_*s.sect)) else 1
   return some ⟨ofLetters s.name,version,raw ≥ 0x8000,s.binding,s.kind,s.other%4,
     defined,s.sect == 0xfff1,s.value,s.size,s.sect == 0xfff2 || s.size != 0 && f.sections[s.sect]?.any (·.kind == 8),
-    Nat.gcd (Nat.gcd s.value own) (2^30)⟩
+    Nat.gcd (Nat.gcd s.value own) (2^30),false⟩
 
 /-- The symbols with their versions, and the versions that the library defines. -/
 def SharedFile.contents (machine : Machine) (b : ByteArray) (f : FileInfo) : Result (Array SharedSymbol × List String) := do
