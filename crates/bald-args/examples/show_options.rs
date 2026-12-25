@@ -128,6 +128,7 @@ fn main() {
         ("retpoline", flags.cet.retpoline_plt),
         ("multiple", common.allow_multiple_def || common.no_warnings),
         ("unique", linking.gnu_unique),
+        ("lone", flags.gnu_flags_1 & 1 != 0),
     ] {
         say(word, &[if value { "1" } else { "0" }]);
     }

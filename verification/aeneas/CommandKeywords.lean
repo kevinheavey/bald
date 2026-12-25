@@ -11,6 +11,11 @@ variable {σ : Type} [Foreign σ]
 /-- Set bits of DT_FLAGS_1. -/
 def bits (n : Std.U64) (f : bald_args_elf.ZFlags) : bald_args_elf.ZFlags := {f with dt_flags_1 := f.dt_flags_1 ||| n}
 
+/-- Set or clear the bit of DT_GNU_FLAGS_1. -/
+def alone : Bool → bald_args_elf.ZFlags → bald_args_elf.ZFlags
+  | true => fun f => {f with gnu_flags_1 := f.gnu_flags_1 ||| 1#u64}
+  | false => fun f => {f with gnu_flags_1 := f.gnu_flags_1 &&& ~~~ 1#u64}
+
 /-- The words of `flag`. -/
 def marks : List (String × (bald_args_elf.ZFlags → bald_args_elf.ZFlags)) :=
   [("execstack-if-needed",fun f => {f with execstack_if_needed := true}),("nognustack",fun f => {f with nognustack := true}),
@@ -59,6 +64,7 @@ def Knows (w : String) : Word → Prop
   | .muldefs => switches.lookup w = none ∧ marks.lookup w = none ∧ features.lookup w = none ∧ w = "muldefs"
   | .feature f => switches.lookup w = none ∧ marks.lookup w = none ∧ features.lookup w = some f
   | .page _ | .stack _ => False
+  | .lone on => switches.lookup w = none ∧ marks.lookup w = some (alone on)
 
 /-- The bits of `bald-elf-types`. -/
 local macro "value" : term => `(by simp [bald_elf_types.DF_1_GLOBAL,bald_elf_types.DF_1_LOADFLTR,
@@ -76,7 +82,7 @@ theorem knows : ∀ r ∈ keywords, r.1 ≠ "nognustack" ∧ Knows r.1 r.2 := by
     ⟨by decide,rfl,_,rfl,value⟩,⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,
     ⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,
     ⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl,rfl⟩,
-    ⟨by decide,rfl,rfl,rfl⟩,nofun⟩
+    ⟨by decide,rfl,rfl,rfl⟩,⟨by decide,rfl,rfl⟩,⟨by decide,rfl,rfl⟩,nofun⟩
 
 /-- `Switch::set` never fails, and leaves the packing of relocations to its own option. -/
 theorem set_ok (s : Switch) (z : bald_args_state.ZOptions) (on : Bool) : ∃ z', Switch.set s z on = ok z' ∧
@@ -266,6 +272,23 @@ theorem set_plain {w k} (m : (w,k) ∈ keywords) (plain : ∀ f, k ≠ .feature 
     exact open_bits old.marks
   | feature f => exact (plain f rfl).elim
   | page _ | stack _ => exact knows.elim
+  | lone on =>
+    obtain ⟨k1,k2⟩ := knows
+    have gnu : (s.job.options.flavor == some .lld) = false := by rw [old.flavor]; rfl
+    have bit : b.link.z.flags.gnu_flags_1 = 0#u64 ∨ b.link.z.flags.gnu_flags_1 = 1#u64 := by
+      have := old.lone
+      split at this
+      · exact .inr (UScalar.eq_of_val_eq (by simpa using this))
+      · exact .inl (UScalar.eq_of_val_eq (by simpa using this))
+    have told_ : told (.lone on) s = s.loading ({· with lone := on}) := by simp [told,gnu]
+    rw [told_]
+    cases on
+    all_goals
+      apply Exists.intro; constructor
+      · rw [found,k1,k2]; rfl
+      refine carried% h ⟨now,relro,copies,stack⟩ ?_
+      more old
+      rcases bit with e | e <;> simp only [alone,e] <;> rfl
   | mark n =>
     obtain ⟨k1,c,k2,rfl⟩ := knows
     apply Exists.intro; constructor

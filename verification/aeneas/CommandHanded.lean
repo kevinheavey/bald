@@ -77,6 +77,7 @@ def told (a : bald_args_elf.LinkArgs (σ := σ)) (data : Bool) : Result Settings
     retpoline := a.elf.linking.z_flags.cet.retpoline_plt
     multiple := a.common.allow_multiple_def || a.common.no_warnings
     unique := a.elf.linking.gnu_unique
+    lone := a.elf.linking.z_flags.gnu_flags_1.val % 2 == 1
     values := a.elf.dynamic.defsyms.val.map fun d => (CoreLink.named d.1,(d.2.val : Int))
     aliases := a.elf.dynamic.defsym_aliases.val.map fun d => (CoreLink.named d.1,CoreLink.named d.2)
     ignored := a.elf.linking.ignore_unresolved.val.map CoreLink.named
