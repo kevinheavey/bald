@@ -104,6 +104,7 @@ pub fn transitions<'s>(
         })
         .collect();
     let (loose, still) = (std::cell::OnceCell::new(), std::cell::OnceCell::new());
+    let mut loses = false;
     // The names that a changed object defined and defines no more.
     let hash = |name: &[u8]| bald_input_name::name_confirm(shelf.keys, name);
     let lost = std::cell::LazyCell::new(|| {
@@ -150,10 +151,16 @@ pub fn transitions<'s>(
                 .flat_map(|entry| entry.meta().iter().filter(|m| m.flags & (1 << 20 | 256) != 0).map(|m| m.c))
                 .collect(),
         };
+        // How many names it defines that it had, to see whether it lost any without a look at each.
+        let mut stay = 0;
         for (i, symbol) in c.object.symbols.iter().enumerate() {
             let name = c.object.symbol_name(i);
-            if symbol.binding() != STB_LOCAL && symbol.in_section() && !c.old.globals.contains_key(name) {
+            let defined = symbol.binding() != STB_LOCAL && symbol.in_section();
+            if defined && c.old.globals.contains_key(name) {
+                stay += 1;
+            } else if defined {
                 let hash = bald_input_name::name_confirm(shelf.keys, name);
+                stay += usize::from(had.contains(&hash));
                 let behind = !ahead(&c.key);
                 if !had.contains(&hash)
                     && (!loose.get_or_init(|| loose_definitions(shelf)).contains(&hash)
@@ -166,6 +173,8 @@ pub fn transitions<'s>(
                 }
             }
         }
+        let had_names = placed.map_or(0, |old| old.names.len()) + had.len();
+        loses |= stay < had_names;
         // A member that defines a name no more can have been loaded for it.
         if c.key.ends_with(')') {
             let symbols = c.object.symbols.iter().enumerate();
@@ -267,6 +276,9 @@ pub fn transitions<'s>(
     // What asks for a name that another object has lost takes the first member that defines it now, too. (A copy beside
     // the ones there were has nothing more load.)
     wanted.extend(gained.into_iter().filter(|name| lost.contains(&hash(name))).map(<[u8]>::to_vec));
+    if loses && !lost.is_empty() && bald_elf_replace_still_loaded::next::defines(par, image, shelf, changed, &lost)? {
+        return Err("a name that goes is still asked for, and an unselected archive member defines it".into());
+    }
     if wanted.is_empty() {
         return Ok(());
     }

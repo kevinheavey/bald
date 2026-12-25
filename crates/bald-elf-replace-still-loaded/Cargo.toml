@@ -14,6 +14,7 @@ bald-par.workspace = true
 bald-elf-archive-patch.workspace = true
 bald-elf-replace.workspace = true
 bald-elf-replace-elf.workspace = true
+bald-elf-replace-image.workspace = true
 bald-elf-replace-inputs.workspace = true
 bald-elf-replace-old.workspace = true
 bald-elf-replace-state.workspace = true

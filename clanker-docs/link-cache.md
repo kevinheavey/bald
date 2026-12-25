@@ -279,6 +279,9 @@ On 2026-12-24 it found these faults, now fixed:
 - With `--icf`, a function was folded into one of an object that a patch had laid out again. When a function moved whose address the folded code
   takes, that code kept the old address, so two pointers to one function differed.
 
+- An object lost a definition that only collected code asks for. A full link then loads the archive member that defines the name, and what else the
+  member defines wins over a library's definition. The patch left the program on the library's.
+
 **A difference that stays.** Where GNU ld reports an undefined reference because the archive with the definition came too early, Bald in GNU mode
 loads the member, but only for a reference that is not collected. When an edit leaves such a reference unused, a full link does not load the
 member any more. A patch keeps it. GNU ld refuses the program before the edit, so no build that works with it has this case.

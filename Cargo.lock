@@ -5274,6 +5274,7 @@ dependencies = [
  "bald-elf-archive-patch",
  "bald-elf-replace",
  "bald-elf-replace-elf",
+ "bald-elf-replace-image",
  "bald-elf-replace-inputs",
  "bald-elf-replace-old",
  "bald-elf-replace-state",

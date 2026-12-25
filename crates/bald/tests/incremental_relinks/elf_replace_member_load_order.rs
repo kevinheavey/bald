@@ -993,3 +993,52 @@ fn a_copy_that_is_unwound_otherwise_does_not_stand_for_the_first() {
         assert_eq!(stats.contains("replace-link"), same, "{stats}");
     }
 }
+
+/// The program takes `value` from a library. An edit takes away the definition of `lost`, for which only a function that
+/// the link collects asks, or `main` too. The link then loads the member that defines it, whose `value` wins over the
+/// library's.
+#[test]
+fn a_member_that_loads_for_a_lost_name_wins_over_a_library() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    // Whether the program had `lost`, and whether `main` calls it.
+    for (linker, had, called) in ["-fuse-ld=bfd", "-O1"]
+        .into_iter()
+        .flat_map(|linker| [(linker, false, false), (linker, true, false), (linker, true, true)])
+    {
+        let temp = scratch(&["ld", "ld.bfd"]);
+        let dir = temp.path();
+        let compile = |name: &str, text: &str| {
+            std::fs::write(dir.join(name), text).unwrap();
+            checked(dir, "gcc", "0", &["-O1", "-fPIE", "-fno-inline", "-ffunction-sections", "-c", name]);
+        };
+        let call = if called { "lost()" } else { "7" };
+        compile(
+            "main.c",
+            &format!(
+                "#include <stdio.h>\nint value(void), other(void), lost(void);\nint unused(void) {{ return lost(); }}\n\
+                 int main(void) {{ printf(\"%d %d %d\\n\", value(), other(), {call}); return 0; }}\n"
+            ),
+        );
+        compile("m.c", "int lost(void) { return 2; }\nint value(void) { return 2; }\n");
+        checked(dir, "ar", "0", &["rcs", "libreg.a", "m.o"]);
+        std::fs::write(dir.join("shared.c"), "int value(void) { return 1; }\n").unwrap();
+        checked(dir, "gcc", "0", &["-shared", "-fPIC", "shared.c", "-Wl,-soname,libshared.so", "-o", "libshared.so"]);
+        let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+        let options = [path.as_str(), linker, "-pie", "-Wl,--gc-sections,--hash-style=gnu,-rpath,$ORIGIN"];
+        let link = |out: &str, cache: &str, extra: &str| {
+            let inputs = ["main.o", "a.o", "./libshared.so", "libreg.a", "-o", out, extra];
+            checked(dir, "gcc", cache, &[&options[..], &inputs].concat())
+        };
+        for (defines, value) in [(true, 3), (true, 4), (false, 5)] {
+            let lost = if defines { "int lost(void) { return 1; }\n" } else { "" };
+            let uses = if defines && had { "lost() - 1 + " } else { "" };
+            compile("a.c", &format!("{lost}int other(void) {{ return {uses}{value}; }}\n"));
+            let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+            link("fresh", "0", "-Wl,--no-fork");
+            let from = if defines { 1 } else { 2 };
+            let printed = format!("{from} {value} {}\n", if called { from } else { 7 });
+            assert_eq!(stdout_of(&dir.join("fresh")), printed, "the fresh link");
+            assert_eq!(stdout_of(&dir.join("prog")), printed, "{linker} {had} {called}\n{stats}");
+        }
+    }
+}

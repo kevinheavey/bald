@@ -3,6 +3,8 @@
 //! A full proof reads the symbol table of every object of the link. Most often the answer is near: an object ahead of the
 //! archive asks for another name of the member, or a member that is surely loaded does. The cache's records say who asks,
 //! and the archives' tables who else defines the name.
+pub mod next;
+
 use bald_elf_replace::Changed;
 use bald_elf_replace_elf::Elf;
 use bald_elf_replace_inputs::Shelf;
