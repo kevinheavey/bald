@@ -205,17 +205,24 @@ Which libraries Bald keeps depends on the definitions of all inputs. `Resolved.l
 object defines gets the definition that the Lean linker takes, the first symbol with the name in the first library that has it. If no library has it, the name stays open in both (`owner_open`,
 `owner_first`). The theorem joins three translations: how Bald binds names (`real_linked` in [LinkLibraries](../verification/aeneas/LinkLibraries.lean)), how it searches the libraries
 ([FirstLibrary](../verification/aeneas/FirstLibrary.lean)) and how it looks a name up in one of them ([DsoProvider](../verification/aeneas/DsoProvider.lean), from the claim about shared libraries). It assumes:
-- `SameSearch`: the binder calls the search that has a translation of its own, and `FirstDefinitions::new` keeps the list of libraries and builds no index below 2^21 questions, one for each name and library.
-  Aeneas translates `new` apart from the loop that fills the index.
+- `SameSearch`: the binder calls the search that has a translation of its own.
 - Both linkers have the same libraries in the same order, each as [the claim about shared libraries](#shared-libraries-as-inputs) says (`Looks`), and Bald's lookup of each name returns.
-- The name has no zero byte and no `@@`, the layout doesn't supply it, and the list of open names has no global twice.
+- No name has a zero byte, the name has no `@@`, the layout doesn't supply it, and the list of open names has no global twice.
 
-After `--as-needed`, the import stays with its library if that one is left, and otherwise goes to the first one left that has the name (`reselected`, `settled` in
-[RetainedLibrary](../verification/aeneas/RetainedLibrary.lean)). This is not joined with the rest. `settled` asks for the retained libraries in the order of the list, which isn't so if a group loaded them in another
-order. Its caller, `effective_dynamic`, also skips the first libraries of the list if Bald has the index or the table of typed references, which it builds from 2^24 names times references on, for example
-2,000 imports and 8,400 references. No theorem says yet that the skipped libraries don't have the name.
+From 2^21 questions on, one for each name and library, Bald builds an index of all names. It gives the same answers as the search without one (`index_same` in
+[IndexedSearch](../verification/aeneas/IndexedSearch.lean)), however the work is split among threads: each name leads to the first library that has it (`new_ok` in
+[IndexedNames](../verification/aeneas/IndexedNames.lean)). For this, a walk over the keys of a library has to meet the names in its list (`Walks`). That is proved for libraries in which no name has
+two definitions (`exact_walks`). For the others, Bald walks a `HashMap` through `Iter::next`, whose records are made with atomics and raw pointers, so there it is an assumption. The Rust test
+[index.rs](../crates/bald-dso-first-definition/tests/index.rs) compares both ways for such libraries.
 
-Not covered are LLD mode, the index, names with `@@`, and `classify`, which passes the names on. The join with `Chosen.Claim` is still to do.
+After `--as-needed`, the import goes to the first library that is left and has the name, in the order in which those libraries are loaded, also if a group loads them in another order than the one in which
+names were bound (`settles` in [SkippedLibraries](../verification/aeneas/SkippedLibraries.lean)). `effective_dynamic` skips the first libraries of the list if Bald has the index or the table of typed
+references, which it builds from 2^24 names times references on, for example 2,000 imports and 8,400 references. None of the skipped libraries has the name, and if no library has it, none of them says what
+type it expects (`skipped` in [MentionedLibraries](../verification/aeneas/MentionedLibraries.lean)). So skipping changes neither the library nor the type nor the size (`skipping`). As the reference reads those libraries, this is the first one that supplies the name, and the import's
+type and size are about the symbol that the reference takes (`kept_library` in [KeptLibraries](../verification/aeneas/KeptLibraries.lean)). `effective_dynamic` itself, which calls `settled_metadata` for each
+import in parallel, is not translated. That both linkers keep the same libraries is a condition of its own.
+
+Not covered are LLD mode, names with `@@`, and `classify`, which passes the names on. The join with `Chosen.Claim` is still to do.
 
 Two of the 686 system libraries, `libpycrypto.so` and `libpyssl.so`, are outside of `sound`. They are `intact` and `tidy`, but fail `tables`: someone changed
 the names of their versions from `OPENSSL_3.0.0` to `OPENTCL_3.0.0` and so on after the link, and `.gnu.hash` still has the hashes of the old names. Of their symbols only

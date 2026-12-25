@@ -10,7 +10,7 @@ namespace bald_dso_first_definition
 set_option maxHeartbeats 1000000
 
 /-- `copied` changes no element. -/
-private theorem copied_reads {I T : Type} (it : Iterator I T) (copy : core.marker.Copy T) {i : I} {xs : List T}
+theorem copied_reads {I T : Type} (it : Iterator I T) (copy : core.marker.Copy T) {i : I} {xs : List T}
     (reads : IteratorStream.Reads it.next i xs) : IteratorStream.Reads (IteratorCopied it copy).next ⟨i⟩ xs := by
   induction reads with
   | @nil i j stop => exact .nil (j := ⟨j⟩) (by simp [core.iter.adapters.copied.IteratorCopied.next,stop])
@@ -21,7 +21,7 @@ def Numbered {T : Type} (n : Nat) (xs : List T) (ys : List (Std.Usize × T)) : P
   ys.length = xs.length ∧ ∀ (i : Nat) y, ys[i]? = some y → y.1.val = n + i ∧ xs[i]? = some y.2
 
 /-- `enumerate` numbers the elements, as long as the numbers fit. -/
-private theorem enumerate_reads {I T : Type} (it : Iterator I T) {i : I} {xs : List T} (reads : IteratorStream.Reads it.next i xs) :
+theorem enumerate_reads {I T : Type} (it : Iterator I T) {i : I} {xs : List T} (reads : IteratorStream.Reads it.next i xs) :
     ∀ n : Std.Usize, n.val + xs.length ≤ Std.Usize.max →
       ∃ ys, Numbered n.val xs ys ∧ IteratorStream.Reads (IteratorEnumerate it).next ⟨i,n⟩ ys := by
   induction reads with
@@ -68,8 +68,27 @@ inductive Real (σ : Type) : Type
 
 variable {σ : Type} [_root_.bald_dynamic.Foreign σ] [_root_.bald_dynamic.Calls σ]
 
-instance : Foreign (Real σ) := ⟨_root_.bald_dynamic.bald_dso_definitions.DsoSym,_root_.bald_dynamic.SharedObject (σ := σ)⟩
-instance : Calls (Real σ) := ⟨fun into dsos text => _root_.bald_dynamic.first_definition into dsos text,fun u text => _root_.bald_dynamic.SharedObject.definition u text⟩
+/-- The number of threads: some value, about which nothing can be proved. -/
+noncomputable def threads : Result Std.Usize := Classical.choice ⟨ok 1#usize⟩
+
+instance : Foreign (Real σ) := ⟨_root_.bald_dynamic.bald_dso_definitions.DsoSym,_root_.bald_dynamic.bald_dso_definitions.Iter (σ := σ),_root_.bald_dynamic.DsoRef,_root_.bald_dynamic.SharedObject (σ := σ)⟩
+open _root_.bald_dynamic.bald_dso_definitions _root_.bald_dynamic.SharedObject in
+noncomputable instance : Calls (Real σ) where
+  function0 _ _ _ _ := ok ⟨[]⟩
+  function1 := Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedASharedLinkSliceU8SharedASharedLinkDsoSym.next
+  function2 := Definitions.keys.closure_2.closure.Insts.CoreOpsFunctionFnOnceTuplePairShared13Shared14SliceU8Shared15Shared16DsoSymShared18Shared19SliceU8.call_once
+  function3 := Definitions.keys.closure_2.closure.Insts.CoreOpsFunctionFnMutTuplePairShared13Shared14SliceU8Shared15Shared16DsoSymShared18Shared19SliceU8.call_mut
+  function4 into dsos text := _root_.bald_dynamic.first_definition into dsos text
+  function5 u := _root_.bald_dynamic.SharedObject.keys u
+  function6 u := _root_.bald_dynamic.SharedObject.key_count u
+  function7 u := typed_names u
+  function8 := typed_names.closure.Insts.CoreOpsFunctionFnOnceTupleShared1Shared2DsoRefBool.call_once
+  function9 := typed_names.closure.Insts.CoreOpsFunctionFnMutTupleShared1Shared2DsoRefBool.call_mut
+  function10 := typed_names.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared1DsoRefShared3SliceU8.call_once
+  function11 := typed_names.closure_1.Insts.CoreOpsFunctionFnMutTupleShared1DsoRefShared3SliceU8.call_mut
+  function12 u := reference_count u
+  function13 u text := definition u text
+  function14 := threads
 
 /-- What the search finds: no library if none answers to the name, and otherwise the first that does, with its place and with what Bald
 makes of the symbol. -/

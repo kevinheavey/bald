@@ -99,7 +99,7 @@ def LinkedName : Option (List Nat) :=
 def HiddenName := LinkedName
 
 /-- A library. Only that there is one matters. -/
-def library : bald_dynamic.SharedObject (σ := Unit) where
+def library : bald_resolve_bind_undefined.bald_dynamic.SharedObject (σ := Unit) where
   dynsym_base := 0#usize
   rank := 0#u32
   grouped := false

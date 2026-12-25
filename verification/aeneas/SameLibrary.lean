@@ -1,9 +1,10 @@
 import LinkLibraries
 import FirstLibrary
+import IndexedSearch
 import DsoProvider
 
 /-! Bald gives an undefined name the definition of the library from which the reference takes it. This joins three translations: how Bald binds names, how
-it searches the libraries for one, and how it looks a name up in one library. It is about GNU mode, and about links in which Bald builds no index of all names. -/
+it searches the libraries for one, and how it looks a name up in one library. It is about GNU mode. -/
 open Aeneas Aeneas.Std Result
 open SystemLink (SharedFile Outlook)
 namespace bald_resolve_bind_undefined
@@ -23,12 +24,11 @@ def record (d : Found) : bald_dso_definitions.DsoSym :=
 
 variable {τ : Type} [Foreign τ] [Calls τ] {σ : Type} [_root_.bald_dynamic.Foreign σ] [_root_.bald_dynamic.Calls σ]
 
-/-- The search that the binder calls is the one that has a translation of its own. `library` says which library of the one translation is which of the other.
-Aeneas can't translate `FirstDefinitions::new`: it keeps the list, and builds an index only from 2^21 questions on, one for each name and library. -/
+/-- The search that the binder calls is the one that has a translation of its own. `library` says which library of the one translation is which of the other. -/
 structure SameSearch (library : bald_dynamic.SharedObject (σ := τ) → Lib σ) where
   search : bald_dso_first_definition.FirstDefinitions (σ := τ) → Search σ
   made : ∀ {par v} {n : Std.Usize} {first}, bald_dso_first_definition.FirstDefinitions.new par v n = ok first →
-    (search first).dsos.val = v.val.map library ∧ (n.val * v.val.length < 2^21 → (search first).index = none)
+    ∃ w, w.val = v.val.map library ∧ _root_.bald_dso_first_definition.FirstDefinitions.new (σ := _root_.bald_dso_first_definition.Real σ) par w n = ok (search first)
   asked : ∀ first n, bald_dso_first_definition.FirstDefinitions.get first n = (do
     let o ← _root_.bald_dso_first_definition.FirstDefinitions.get (search first) n
     ok (o.map fun x => (x.1,record x.2)))
@@ -80,11 +80,13 @@ theorem search_supplied (f : Search σ) (plain : f.index = none) {files : List S
     exact ⟨x.2,file,number ▸ place.2,number ▸ there,number ▸ before,is⟩
 
 /-- **Both linkers take an undefined name from the same library.** In a real link in GNU mode, let `g` be a visible global with an ordinary name that no
-object defines, and let `files` be the libraries as the reference reads them. If one of them supplies the name, Bald binds it to the first that does. Otherwise it stays open. -/
-theorem same_library {library : bald_dynamic.SharedObject (σ := τ) → Lib σ} (joined : SameSearch library) {rules : bind.Rules} (usual : Usual rules)
+object defines, and let `files` be the libraries as the reference reads them. If one of them supplies the name, Bald binds it to the first that does. Otherwise it stays open.
+From 2^21 questions on, one for each name and library, Bald builds an index of all names. Only this needs `Indexable`. -/
+theorem same_library {content} (cells : _root_.bald_dynamic.bald_dso_definitions.Cells σ content) {library : bald_dynamic.SharedObject (σ := τ) → Lib σ} (joined : SameSearch library) {rules : bind.Rules} (usual : Usual rules)
     (gnu : rules.symbols.ld_lld = false) {par inputs} {names markers : Slice (Slice Std.U8)} {a a' : around.Around (σ := τ)}
     (made : around.Around.new par inputs names markers = ok a) (gnu' : inputs.symbols.ld_lld = false)
-    (plain : names.val.length * inputs.dsos.val.length < 2^21)
+    (few : inputs.dsos.val.length + 1 < 2^32) (proper : ∀ n ∈ names.val, 0#u8 ∉ n.val)
+    (large : 2^21 ≤ names.val.length * inputs.dsos.val.length → ∀ u ∈ inputs.dsos.val, _root_.bald_dso_first_definition.Indexable content (library u))
     {files : List SharedFile} (looks : List.Forall₂ (fun u file => Looks (library u) file) inputs.dsos.val files)
     (hashes : ∀ n ∈ names.val, ∃ h, _root_.bald_dynamic.bald_elf_hash.gnu_hash (σ := σ) n = ok h)
     (answers : ∀ u ∈ inputs.dsos.val, ∀ n ∈ names.val, ∃ o, (library u).definition n = ok o)
@@ -118,19 +120,20 @@ theorem same_library {library : bald_dynamic.SharedObject (σ := τ) → Lib σ}
   have count : (Slice.len names).val = names.val.length := by simp
   have all := real_linked usual made gnu' (found := fun n => (found n).map fun x => (x.1,record x.2))
     (fun v first whole new_ n mem => by
-      obtain ⟨same_,index⟩ := joined.made new_
-      have : joined.search first = f := by
-        cases s : joined.search first with
-        | mk dsos index_ =>
-          rw [s] at same_ index
-          have equal_ : dsos.val = f.dsos.val := by rw [libs,← whole]; exact same_
-          have one : dsos = f.dsos := by
-            have e := Slice.ext dsos.slice f.dsos.slice equal_
-            cases dsos
-            exact congrArg _ e
-          have two : index_ = none := index (by rw [count,whole]; exact plain)
-          rw [one,two]
-      rw [joined.asked,this,is_found n mem]
+      obtain ⟨w,same_,new_⟩ := joined.made new_
+      have one : w = f.dsos := by
+        have e := Slice.ext w.slice f.dsos.slice (by
+          show w.val = f.dsos.val
+          rw [libs,← whole]; exact same_)
+        cases w
+        exact congrArg _ e
+      have long : w.val.length = inputs.dsos.val.length := by rw [same_,List.length_map,whole]
+      have gets := (_root_.bald_dso_first_definition.index_same cells new_ (by omega) (fun size u at_ => by
+        rw [count,long] at size
+        rw [same_,whole] at at_
+        obtain ⟨v,there,rfl⟩ := List.mem_map.mp at_
+        exact large size v there) (proper n mem) (hashes n mem)).2
+      rw [joined.asked,gets,one,show (⟨f.dsos,none⟩ : Search σ) = f from rfl,is_found n mem]
       exact Straight.pass rfl _)
     (fun empty n mem => by
       obtain ⟨out,run,none_⟩ := total n mem
@@ -156,10 +159,7 @@ theorem same_library {library : bald_dynamic.SharedObject (σ := τ) → Lib σ}
     rw [libs,List.getElem?_map] at lib
     obtain ⟨v,own,rfl⟩ := Option.map_eq_some_iff.mp lib
     refine .inr ⟨k.val,v,file,d,_,own,there,before,has _ rfl,?_,is⟩
-    -- The place fits in 32 bits, since there are fewer questions than that.
     have inside := (List.getElem?_eq_some_iff.mp own).1
-    have some_ : 1 ≤ names.val.length := List.length_pos_of_mem mem
-    have : inputs.dsos.val.length ≤ names.val.length * inputs.dsos.val.length := Nat.le_mul_of_pos_left _ some_
     show (BitVec.ofNat 32 (k.val+1)).toNat = k.val+1
     rw [BitVec.toNat_ofNat]
     exact Nat.mod_eq_of_lt (by omega)
