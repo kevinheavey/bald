@@ -34,10 +34,10 @@ theorem entriesOf_append (lib : Bool) (xs ys : List Argument) :
 /-- Bald keeps this entry in the group with number `g`, or in none if that is 0. -/
 structure Is (g : Nat) (i : bald_args_common.Input) (e : Entry) : Prop where
   names : Names i.kind e.1
-  settings : e.2.1 = ⟨i.whole_archive,i.as_needed,i.link_static,false,false⟩
+  settings : e.2.1 = ⟨i.whole_archive,i.as_needed,i.link_static,false,i.copy_needed⟩
   lib : i.lazy = e.2.2
   group : i.group.val = g
-  plain : i.copy_needed = false ∧ i.binary = false ∧ i.weak = false ∧ i.script_applied = false
+  plain : i.binary = false ∧ i.weak = false ∧ i.script_applied = false
 
 /-- What a bracket can hold: at least one file, and no `--start-lib` list inside another bracket. -/
 inductive Solid : Argument → Prop
@@ -217,14 +217,13 @@ end items
 
 /-- The settings that `--push-state` saved. -/
 structure Saved (f : Flags) (b : bald_args_state.SavedInputState) : Prop where
-  settings : f = ⟨b.whole_archive,b.as_needed,b.link_static,false,false⟩
-  plain : b.copy_needed = false
+  settings : f = ⟨b.whole_archive,b.as_needed,b.link_static,false,b.copy_needed⟩
 
 structure Inputs (s : State) (i : bald_args_state.InputState) (stack : alloc.vec.Vec bald_args_state.SavedInputState) :
     Prop where
   argv : i.native_argv.active = false
-  settings : s.flags = ⟨i.whole_archive,i.as_needed,i.link_static,false,false⟩
-  plain : i.copy_needed = false ∧ i.binary_format = false
+  settings : s.flags = ⟨i.whole_archive,i.as_needed,i.link_static,false,i.copy_needed⟩
+  plain : i.binary_format = false
   saved : List.Forall₂ Saved s.saved stack.val.reverse
   coff : i.groups.coff_lazy = none
   lib : bald_args_brackets.Position.lazy i.groups.lld.position = ok s.lib
@@ -354,7 +353,7 @@ theorem input_is (h : Inputs s i stack) (direct : Bool) {kind : bald_args_common
   obtain ⟨g,eq,val⟩ := group
   have lazy := lazy i.groups.grouping
   simp only [bald_args_state.InputState.input,eq,bind_ok]
-  refine ⟨_,by rw [lazy,bind_ok],n,h.settings,rfl,val,h.plain.1,h.plain.2,rfl,rfl⟩
+  refine ⟨_,by rw [lazy,bind_ok],n,h.settings,rfl,val,h.plain,rfl,rfl⟩
 
 theorem outside (h : Inputs s i stack) (e : s.groups = []) : s.lib = false := by
   obtain ⟨d,_,deep⟩ := h.depth
@@ -555,7 +554,7 @@ theorem change (h : Inputs s i stack) {k : Nat} (room : Room i stack (k+1)) {o :
     refine ⟨i,stack',by simp [bald_args_state.scope.InputState.change_scope,bald_args_state.InputState.push_state,eq],
       ⟨h.argv,h.settings,h.plain,?_,h.coff,h.lib,h.matched,h.depth,h.items⟩,⟨less.inputs,?_,less.ordinal,less.depth⟩,rfl⟩
     · simp only [val,List.reverse_append,List.reverse_singleton,List.singleton_append]
-      exact .cons ⟨h.settings,h.plain.1⟩ h.saved
+      exact .cons ⟨h.settings⟩ h.saved
     · have := room.stack
       simp only [val,List.length_append,List.length_singleton]
       omega
@@ -575,7 +574,7 @@ theorem change (h : Inputs s i stack) {k : Nat} (room : Room i stack (k+1)) {o :
       let j := {i with as_needed := b.as_needed, copy_needed := b.copy_needed, whole_archive := b.whole_archive, link_static := b.link_static}
       refine ⟨j,stack',
         by simp [j,bald_args_state.scope.InputState.change_scope,bald_args_state.InputState.pop_state,eq],
-        ⟨h.argv,first.settings,⟨first.plain,h.plain.2⟩,by simpa [l2] using kept,h.coff,h.lib,h.matched,h.depth,h.items⟩,
+        ⟨h.argv,first.settings,h.plain,by simpa [l2] using kept,h.coff,h.lib,h.matched,h.depth,h.items⟩,
         ⟨less.inputs,?_,less.ordinal,less.depth⟩,rfl⟩
       have := room.stack
       simp only [val,List.length_append,List.length_singleton] at this

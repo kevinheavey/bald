@@ -96,7 +96,8 @@ def demands : List (String × Request) :=
   [("-w",.Quiet),("--no-warnings",.Quiet),("--fatal-warnings",.FatalWarnings true),("--no-fatal-warnings",.FatalWarnings false),
    ("--dynamic-list-data",.ListData),("--dynamic-list-cpp-new",.ListCppNew),("--dynamic-list-cpp-typeinfo",.ListCppTypeinfo),
    ("--gc-keep-exported",.KeepExported),("--no-nmagic",.WholePages true),("--no-omagic",.WholePages false),("--package-metadata",.NoPackage),
-   ("--error-execstack",.StackIsError),("--error-rwx-segments",.WritableCodeIsError)]
+   ("--error-execstack",.StackIsError),("--error-rwx-segments",.WritableCodeIsError),
+   ("--copy-dt-needed-entries",.AllLibraries),("--add-needed",.AllLibraries)]
 
 /-- The options of `Request::parse`. -/
 def requests : List (String × Request) := demands ++ hints.map fun r => (r.1,.Hint r.2)
@@ -200,8 +201,8 @@ theorem attached_eq (a : Str) : bald_args_plain.words.attached a = ok (pick (att
 
 /-- The long names that `double` finds behind one dash, for each of its tables. -/
 def firstSingles : List String :=
-  ["accept-unknown-input-arch","allow-multiple-definition","allow-shlib-undefined","as-needed","build-id",
-   "check-sections","check-uleb128","ctf-variables","ctors-in-init-array","debug-names","detach",
+  ["accept-unknown-input-arch","add-needed","allow-multiple-definition","allow-shlib-undefined","as-needed","build-id",
+   "check-sections","check-uleb128","copy-dt-needed-entries","ctf-variables","ctors-in-init-array","debug-names","detach",
    "disable-linker-version","disable-multiple-abs-defs","disable-new-dtags","discard-none","dynamic-list-cpp-new",
    "dynamic-list-cpp-typeinfo","dynamic-list-data","eh-frame-hdr","emit-relocs","enable-new-dtags","end-group",
    "end-lib","error-execstack","error-rwx-segments","error-unresolved-symbols","fat-lto-objects","fatal-warnings","force-exe-suffix","fork","fortran-common","gc-keep-exported","gc-sections",

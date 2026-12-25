@@ -260,10 +260,10 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "no-dynamic-linker" => flag ({· with dynamicLinker := false})
   | "as-needed" => flag ({· with flags.asNeeded := true})
   | "no-as-needed" => flag ({· with flags.asNeeded := false})
-  -- Nothing takes this back, except --pop-state: `System.copied` refuses --no-copy-dt-needed-entries after it.
   | "copy-dt-needed-entries" | "add-needed" => some fun s =>
-    if s.job.options.flavor == some .lld then invalid s!"LLD has no option --{name}"
+    if s.job.options.flavor == some .lld then invalid "LLD has no option --copy-dt-needed-entries"
     else pure {s with flags.copyNeeded := true}
+  | "no-copy-dt-needed-entries" | "no-add-needed" => flag ({· with flags.copyNeeded := false})
   | "whole-archive" => flag ({· with flags.whole := true})
   | "no-whole-archive" => flag ({· with flags.whole := false})
   | "push-state" => flag fun s => {s with saved := s.flags :: s.saved}
