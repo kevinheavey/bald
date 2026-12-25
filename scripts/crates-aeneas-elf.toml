@@ -924,7 +924,7 @@ modules = { IteratorStream = [], LeastKey = [], ProviderPick = ["pick_only", "pi
 [dynamic]
 # Nearly all of the time would go into `distinct`, which only decides the order of a walk.
 seconds = 1430
-roots = ["crate::_::parse_with_policy", "crate::_::definition", "crate::first_definition", "crate::_::displaces_common", "crate::_::enlarges_common", "crate::_::copy_alignment", "bald_dso_definitions::_::key_slice", "bald_dso_definitions::_::map", "bald_dso_definitions::_::keys"]
+roots = ["crate::_::parse_with_policy", "crate::_::definition", "crate::first_definition", "crate::_::displaces_common", "crate::_::enlarges_common", "crate::_::copy_alignment", "bald_dso_definitions::_::key_slice", "bald_dso_definitions::_::map", "crate::_::keys", "crate::_::key_count"]
 include = ["bald_dso_tables::_", "bald_dso_definitions::_", "bald_dso_gnu_hash::_", "bald_elf_abi::_", "bald_elf_types::_", "bald_elf_string_table::_", "bald_binary_read::_", "bald_input_name::c_str", "bald_error::implementation::message"]
 opaque = ["crate::property_features", "crate::several_workers", "bald_dso_definitions::join_runs", "bald_dso_gnu_hash::tables_trusted", "bald_dso_gnu_hash::_::distinct", "bald_dso_definitions::records::_", "bald_dso_definitions::cell::_", "bald_dso_definitions::_::next", "bald_dso_definitions::_::walk"]
 parallel = true
@@ -946,7 +946,7 @@ roots = ["crate::_::get", "crate::_::new"]
 parallel = true
 arbitrary = true
 cases = "FirstDefinitionCases"
-modules = { Straight = [], IteratorStream = [], FirstLibrary = ["asks", "first_library"], FirstWitness = ["Example.first_library_holds"] }
+modules = { Straight = [], IteratorStream = [], LoopRounds = [], FirstLibrary = ["asks", "first_library"], IndexedNames = ["new_ok", "key_ok"], IndexedSearch = ["same_get", "listed_answers", "exact_walks", "index_same"], FirstWitness = ["Example.first_library_holds"] }
 
 [layout-dyn-gnu-order]
 roots = ["crate::group_counts", "crate::prefix_groups", "crate::scatter_run", "crate::fine_order", "crate::order"]

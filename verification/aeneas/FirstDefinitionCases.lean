@@ -9,6 +9,8 @@ def value {α : Type} (r : Result α) : Option α := match r.match with | .ok a 
 
 instance shapes : Foreign Unit := ⟨Unit,Unit,Nat⟩
 
+set_option linter.unusedTactic false in
+set_option linter.unreachableTactic false in
 /-- Only the search returns. -/
 instance : Calls Unit := by
   constructor <;> first

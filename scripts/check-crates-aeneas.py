@@ -44,7 +44,7 @@ SRC = ROOT / "verification/aeneas"
 REFERENCE = ROOT / "verification"
 PROCESSES = 4
 # What parallel operations do, and lemmas about them, for entries with `parallel = true`.
-PARALLEL = ["ParModel", "ParLaws"]
+PARALLEL = ["ParModel", "ParSum", "ParLaws"]
 CHAIN = ROOT / "scripts/aeneas-chain.lean"
 FORMATS = ["pe", "macho", "wasm", "args", "elf", "relink"]
 FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module", "theorem"]
@@ -489,7 +489,8 @@ def bind_parallel(path):
     text = re.sub(r"(let \(\w+, \w+_back\) ←\s+)(bald_par\.Par\.into_iter|rayon\.iter\.ParallelIterator\.map)(?:\.default)?\s", r"\1\2.lent ", text)
     text = re.sub(r"(let \(\w+, \w+\) ←\s+rayon\.iter\.ParallelIterator\.collect)\.default(\s+\()"
                   r"rayon\.iter\.map\.Map\.Insts\.RayonIterParallelIterator\s", r"\1.lent\2bald_par.Lent.mk ", text)
-    path.write_text(text.replace("public import Aeneas\n", "public import Aeneas\npublic import ParModel\n", 1))
+    model = "ParSum" if "rayon.iter.ParallelIterator.sum" in text else "ParModel"
+    path.write_text(text.replace("public import Aeneas\n", f"public import Aeneas\npublic import {model}\n", 1))
 
 
 def locked(lock):

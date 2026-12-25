@@ -54,19 +54,18 @@ abbrev Walk (σ : Type) [Foreign σ] [Calls σ] := IteratorChain
     (IteratorMap bald_dso_definitions.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedASharedLinkSliceU8SharedASharedLinkDsoSym
       bald_dso_definitions.Definitions.keys.closure_2.closure.Insts.CoreOpsFunctionFnMutTuplePairShared13Shared14SliceU8Shared15Shared16DsoSymShared18Shared19SliceU8))
 
-/-- `names` says which names a walk over the keys of each library meets. -/
+/-- `names` says which names a walk over the keys of each library meets, in any order. -/
 def Walks (names : Library σ → List (Slice Std.U8)) (u : Library σ) : Prop :=
-  ∃ it, bald_dynamic.SharedObject.keys u = ok it ∧ (Walk σ).Yields it (names u)
+  ∃ it ks, bald_dynamic.SharedObject.keys u = ok it ∧ (Walk σ).Yields it ks ∧ ∀ q, q ∈ ks ↔ q ∈ names u
 
 open Classical in
 theorem add_keys_ok {names : Library σ → List (Slice Std.U8)} {u : Library σ} (walks : Walks names u) (m : Names) (i : Std.U32) :
     ∃ m', add_keys m u i = ok m' ∧ ∀ q, look m' q = (look m q).or (if q ∈ names u then some i else none) := by
-  obtain ⟨it,start,yields⟩ := walks
-  suffices all : ∀ m, ∃ m', add_keys_loop it m i = ok m' ∧ ∀ q, look m' q = (look m q).or (if q ∈ names u then some i else none) by
+  obtain ⟨it,ks,start,yields,same⟩ := walks
+  suffices all : ∀ m, ∃ m', add_keys_loop it m i = ok m' ∧ ∀ q, look m' q = (look m q).or (if q ∈ ks then some i else none) by
     obtain ⟨m',run,is⟩ := all m
-    exact ⟨m',by unfold add_keys; exact (Straight.pass start _).trans run,is⟩
-  clear start
-  generalize names u = ks at yields
+    exact ⟨m',by unfold add_keys; exact (Straight.pass start _).trans run,fun q => by rw [is]; congr 1; exact if_congr (same q) rfl rfl⟩
+  clear start same
   induction yields with
   | nil stop =>
     intro m
@@ -291,6 +290,33 @@ theorem key_ok (ms : Slice Names) (q : Slice Std.U8) : FirstDefinitions.key ms q
   cases ms.val.findSome? (look · q) <;> simp [core.option.Option.map,
     FirstDefinitions.key.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared3U32Usize.call_once]
 
+/-- Bald builds no index for fewer than 2^21 questions, one for each name and library. -/
+theorem small_new (par) (v : alloc.vec.Vec (Library σ)) (n : Std.Usize) (small : n.val * v.val.length < 2^21) :
+    FirstDefinitions.new par v n = ok ⟨v,none⟩ := by
+  have wide : 21 < UScalarTy.Usize.numBits := by
+    show 21 < System.Platform.numBits
+    rcases System.Platform.numBits_eq with h | h <;> rw [h] <;> decide
+  have least : ∃ i, MIN_PROBES = ok i ∧ i.val = 2^21 := by
+    unfold MIN_PROBES
+    refine ⟨_,Straight.shl 1#usize 21#i32 ⟨by decide,wide⟩,?_⟩
+    show ((1#usize : Std.Usize).bv <<< 21).toNat = 2^21
+    rw [BitVec.toNat_shiftLeft,show (1#usize : Std.Usize).bv.toNat = 1 from by simp,Nat.one_shiftLeft]
+    exact Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) wide)
+  obtain ⟨i,least,is⟩ := least
+  have few : ¬ Std.Usize.saturating_mul n (alloc.vec.Vec.len v) ≥ i := by
+    intro h
+    have h : i.val ≤ (Std.Usize.saturating_mul n (alloc.vec.Vec.len v)).val := h
+    have cap : (Std.Usize.saturating_mul n (alloc.vec.Vec.len v)).val ≤ n.val * (alloc.vec.Vec.len v).val := by
+      show (UScalar.saturating_mul n (alloc.vec.Vec.len v)).val ≤ _
+      rw [UScalar.saturating_mul_val_eq]; exact Nat.min_le_right _ _
+    rw [show (alloc.vec.Vec.len v).val = v.val.length by simp] at cap
+    omega
+  unfold FirstDefinitions.new
+  refine (Straight.pass (x := Std.Usize.saturating_mul n (alloc.vec.Vec.len v)) rfl _).trans ((Straight.pass least _).trans ?_)
+  rw [ite_eq_right few]
+  exact (Straight.pass (x := false) rfl _).trans ((Straight.pass (x := none) rfl _).trans rfl)
+
+#print axioms small_new
 #print axioms new_ok
 #print axioms key_ok
 #print axioms add_keys_ok

@@ -68,8 +68,21 @@ inductive Real (σ : Type) : Type
 
 variable {σ : Type} [_root_.bald_dynamic.Foreign σ] [_root_.bald_dynamic.Calls σ]
 
-instance : Foreign (Real σ) := ⟨_root_.bald_dynamic.bald_dso_definitions.DsoSym,_root_.bald_dynamic.SharedObject (σ := σ)⟩
-instance : Calls (Real σ) := ⟨fun into dsos text => _root_.bald_dynamic.first_definition into dsos text,fun u text => _root_.bald_dynamic.SharedObject.definition u text⟩
+/-- The number of threads. Nothing is known about it. -/
+opaque threads : Result Std.Usize
+
+instance : Foreign (Real σ) := ⟨_root_.bald_dynamic.bald_dso_definitions.DsoSym,_root_.bald_dynamic.bald_dso_definitions.Iter (σ := σ),_root_.bald_dynamic.SharedObject (σ := σ)⟩
+open _root_.bald_dynamic.bald_dso_definitions in
+instance : Calls (Real σ) where
+  function0 _ _ _ _ := ok ⟨[]⟩
+  function1 := Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedASharedLinkSliceU8SharedASharedLinkDsoSym.next
+  function2 := Definitions.keys.closure_2.closure.Insts.CoreOpsFunctionFnOnceTuplePairShared13Shared14SliceU8Shared15Shared16DsoSymShared18Shared19SliceU8.call_once
+  function3 := Definitions.keys.closure_2.closure.Insts.CoreOpsFunctionFnMutTuplePairShared13Shared14SliceU8Shared15Shared16DsoSymShared18Shared19SliceU8.call_mut
+  function4 into dsos text := _root_.bald_dynamic.first_definition into dsos text
+  function5 u := _root_.bald_dynamic.SharedObject.keys u
+  function6 u := _root_.bald_dynamic.SharedObject.key_count u
+  function7 u text := _root_.bald_dynamic.SharedObject.definition u text
+  function8 := threads
 
 /-- What the search finds: no library if none answers to the name, and otherwise the first that does, with its place and with what Bald
 makes of the symbol. -/
