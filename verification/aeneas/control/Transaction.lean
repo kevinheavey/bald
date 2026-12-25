@@ -45,7 +45,7 @@ private def completion : IO Unit := do
     ([(0, "::validate_recording", .validate), (5, "::write_side_reports", .reports),
       (24, "::write_dependency_file_for_link", .dependency), (47, "Result::Err", .failure),
       (61, "::publish", .publish), (134, "::notify_parent", .notify), (167, "Result::Ok", .success)] ++
-     [30, 72, 130, 171, 190, 205, 219].map (·, "::from_residual", .failure))
+     [30, 84, 142, 183, 202, 217, 231].map (·, "::from_residual", .failure))
     [branch 27 .dependencyOk .dependencyError, branch 64 .ok .err] {} [27, 64]
   verify "rollback" fn_rollback Mir.rollback
     [(0, "::rollback", .rollback), (3, "::report_boundary_error", .report)]

@@ -43,11 +43,11 @@ def late (t : Table) := writes t [
   (17,"_64",.use (.copy "_5.r_addend" .i64)),
   (17,"_63",.binary .ne (.move "_64" .i64) (.int .i64 0)),
   (22,"_68",.binary .eq (.move "_69" .u32) (.read "bald_elf_types::R_386_PC32" .u32)),
-  (25,"_75",.use (.copy "_5.r_offset" .u64)),
-  (30,"_81",.binary .eq (.move "_85" .u32) (.read "bald_elf_types::R_386_TLS_DESC" .u32)),
-  (31,"_81",.use (.bool false)),(33,"_87",.binary (.mul .panic) (size 4) (.copy "_80" .usize)),
-  (33,"_88",.binary (.add .panic) (.copy "_78" .usize) (.copy "_79" .usize)),
-  (33,"_92",.other "&_77"),(33,"_93",.other "&_5")]
+  (25,"_76",.use (.copy "_5.r_offset" .u64)),
+  (30,"_82",.binary .eq (.move "_86" .u32) (.read "bald_elf_types::R_386_TLS_DESC" .u32)),
+  (31,"_82",.use (.bool false)),(33,"_88",.binary (.mul .panic) (size 4) (.copy "_81" .usize)),
+  (33,"_89",.binary (.add .panic) (.copy "_79" .usize) (.copy "_80" .usize)),
+  (33,"_93",.other "&_78"),(33,"_94",.other "&_5")]
 
 def delayedWord (t : Table) := writes t [
   (0,"_6",.use (.copy "(*_1._0)" .usize)),(0,"_8",.use (.copy "(*_1._1).r_addend" .i64)),
@@ -92,7 +92,7 @@ def checkSink : IO Unit := do
       (24,arm (b 3) "Some" "*"),(26,arm (b 4) "Some" "*"),(28,Observe.bit (b 1))])
     (fun b => if (b 0 || b 1 && b 2) && b 3 then
       if b 4 then if b 1 then [25,30,33] else [25,31,33] else [25] else [])
-    [(25,"::addr_to_offset",25),(30,"R_386_TLS_DESC",30),(31,"const false",31),(33,"::with",33)]
+    [(25,"::offset",25),(30,"R_386_TLS_DESC",30),(31,"const false",31),(33,"::with",33)]
     {entry := 17} [17,20,22,24,26,28]
   require fn_mapped [(0,"::push")]
   require fn_applyAddends [(0,"::apply_noting")]
@@ -104,7 +104,7 @@ def checkSink : IO Unit := do
     [(7,"_0",.use (size 8)),(13,"_32",.construct "core::ops::range::RangeTo<usize>" none [size 12])]
   rejectChanges data_fn_writeRel cursor [(4,"_35",inc "_34" 8),(17,"_62",inc "(*_4)" 12),(46,"_21",inc "(*_4)" 8)]
   rejectChanges data_fn_writeRel late [(17,"_63",.binary .eq (.move "_64" .i64) (.int .i64 0)),
-    (33,"_87",.binary (.mul .panic) (size 8) (.copy "_80" .usize))]
+    (33,"_88",.binary (.mul .panic) (size 8) (.copy "_81" .usize))]
   rejectChanges data_fn_mapped delayedWord [(0,"_7",.cast .u64 (.move "_8" .i64))]
   rejectChanges data_fn_storeRel patch [(11,"_18",inc "_17" 8)]
   IO.println "REL and RELA dispatch, copy order, cursor and delayed stores checked"
