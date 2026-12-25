@@ -67,12 +67,12 @@ The claims of 122 to 127 are not proved yet. For them, the question is whether B
 
 | Theorem | State | Witness and limits |
 | --- | --- | --- |
-| `join`, `driver_system` | not shown | A small real link for which `Correct`, `Faithful`, `Threads` and `Drives` hold at once is still missing. See the next list |
+| `join`, `driver_system` | not shown | A small real link for which `Correct`, `Faithful`, `Threads` and `Drives` hold at once is still missing. `Faithful.apart` asks for too much: that no two writers touch one byte for every layout, also for one in which sections overlap. Bald's writers can't meet that. 130 has the repair: only the layout of the link counts |
 | `Chosen.Claim` (122) | not shown | |
 | `Settings.Claim` (128) | not shown | No single command, files included, for which all assumptions are proved. The test compares about 6,000 commands of Bald's own parser and finds no difference, and the full commands of Clang, GCC and rustc are proved to be ones that the proof handles |
 | `LibraryClaim` (121) | not shown, since two assumptions are too strong | [DsoWitness](../verification/aeneas/DsoWitness.lean) has two libraries, one with `.gnu.hash`, that meet all conditions. The repair of the two assumptions is proved, but not landed |
 | Definitions in libraries (122) | not shown: a witness, but the second point isn't checked | [LinkWitness](../verification/aeneas/LinkWitness.lean) for `real_linked`, [FirstWitness](../verification/aeneas/FirstWitness.lean) for `first_library`, [RetainedWitness](../verification/aeneas/RetainedWitness.lean) for `settled` |
-| `Slots.Claim` (123) | not shown | |
+| `Slots.Claim` (123) | not shown | The test of the slots: 233 files of Bald have enough. Of the theorems for the claim, most have an example for which all assumptions hold and Bald's code returns, but `answered`, `merged` and `thread_records` have none. 123 compared the contracts of all 184 theorems with Bald's functions, by reading. One was too strong and is repaired |
 | `LayoutClaim` (125) | not shown | |
 | `ContentsClaim` (126) | not shown | |
 | `TablesClaim` (124) | not shown | [RowsWitness](../verification/aeneas/RowsWitness.lean) has a library for the theorems about rows of the symbol table. Hash and version tables, the order of the exports, tags, copied rows, names and the payload have none |
@@ -82,12 +82,12 @@ These have the forms that went wrong before, so they come first:
 
 - **"For every table, list or state that fits."** A stage can only meet such a claim if the condition for fitting has all that its functions need.
   - `TablesClaim.complete` asks that `write` succeeds for all rooms that meet `Fits`. `Fits` bounds neither the addresses nor their alignment, so an address of 2^64 or more is among them.
-  - `Chose` holds for each `extra` and `kept` for which `Meanings.knows` holds. So `knows` has to settle both. If it leaves something open, the later stages owe their claims for sections that Bald did not keep.
+  - `Chose` holds for each `extra` and `kept` for which `Meanings.knows` holds. So `knows` has to settle both, and whoever fills in `Meanings` has to see to it. If it leaves something open, the later stages owe their claims for sections that Bald did not keep.
 - **"Returns for all arguments."** `Slots.Claim.complete` and `Chosen.Claim.complete` have no bound for the size of the program, but Bald counts symbols and sections in 32 bits. `LayoutClaim.complete` has one (2^40 bytes).
   In the join, `Excused` and `Meanings.on` can leave such programs out, but the claims of the stages have to say it, too.
-- **"Holds of each state that a relation reaches."** Of the assumptions of `driver_system`, `Threads` is of this kind: any order in which threads write. It only speaks of bytes that are written, and `Faithful.apart` keeps the threads apart.
+- **"Holds of each state that a relation reaches."** Of the assumptions of `driver_system`, `Threads` is of this kind: any order in which threads write. It only speaks of bytes that are written, and `Faithful.apart` keeps the threads apart. It holds for threads that write one after the other.
 
-`Threads` stands for how the threads of Bald write one file. 84 has a model for threads that write one table (`SharedMut`), which counts as an assumption of the whole claim, too.
+`Threads` stands for how the threads of Bald write one file. 84 has a model for threads that write one table (`SharedMut`), which counts as an assumption of the whole claim, too. `Drives` assumes that memory and disk space suffice.
 
 ### Who owes which condition
 
