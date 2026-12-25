@@ -5,7 +5,7 @@ import LinkReferenceCommanded
 /-! From the objects to the finished table, in the form in which stage 81 has to deliver it. -/
 open Aeneas Aeneas.Std Result
 namespace BindFinish
-open bald_resolve_walk (Holds Choice Agree Together Occurs Contents Inputs Place places nameAt symbolsOf rowOf spelling Visit)
+open bald_resolve_walk (Holds Choice Agree Leaves rest Together Occurs Contents Inputs Place places nameAt symbolsOf rowOf spelling Visit)
 open bald_resolve_assign (At Settled Three latest)
 open LinkObjects (key decodeWith ReadMode LinkOptions)
 open Relr.Elf.Objects (FileInfo)
@@ -50,26 +50,30 @@ variable {inputs : Inputs (σ := ρ)} {on : Contents} {us : List (BaldStage.Pars
 
 /-- **The finished global of a name that an object uses has the definition of the reference.** `h` and `c` are what the walk
 over the shard made of it (`Files.winners`), and `g` is the same global in the table that `settle` starts with. Left out are
-names that --defsym defines, and GNU ld's default bounds. A name stays undefined only if the reference has nothing for it. -/
+names that --defsym defines, and GNU ld's default bounds. If the program cannot contain that definition, Bald takes one of the
+rest. A name stays undefined only if the reference has nothing for it that the program can contain. -/
 theorem definition (t : Together inputs on us m held lost infos after) (occurs : Occurs inputs on infos route sh)
-    {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {ys}
+    {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {ys} {more : List Nat}
     (decoded : decodeWith reg arc opt mode = .ok (i,ps,ys)) {p : Place} (place : p ∈ places on inputs.files.val.length)
     {h : Walk.Global (σ := ρ)} {c : Choice} (holds : Holds h c)
-    (agree : Agree (rowOf m.slots after m.symbol) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (LinkResolve.unmasked i)
-      (key (spelling infos on p)) c (LinkPlan.oracle i (key (spelling infos on p))))
+    (agree : Agree (rowOf m.slots after m.symbol) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (rest i more)
+      (key (spelling infos on p)) c (LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p))))
+    (left : Leaves i ps more) (has : ∀ o ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p), o.live = true →
+      rowOf m.slots after m.symbol o ∈ rest i more ∧ (rowOf m.slots after m.symbol o).key = key (spelling infos on p))
     {may bounds xs shards gs shards' gs'} (s : Settled look spell may bounds xs shards gs shards' gs')
     {g : Assign.Global (σ := σ)} (here : At look shards gs (spelling infos on p) = some g) (same : Walked g.def h.def) (rank : g.rank = h.rank)
     (free : bounds = true → ¬ Three (spelling infos on p)) (undefined : latest xs (spelling infos on p) = none) :
-    ∃ g', At look shards' gs' (spelling infos on p) = some g' ∧ BaldStage.SameDefinition us m i ps (spelling infos on p) (last g'.def) ∧
-      (Missing g'.def → LinkPlan.oracle i (key (spelling infos on p)) = none) := by
-  have walk := t.definition occurs decoded place holds agree
+    ∃ g', At look shards' gs' (spelling infos on p) = some g' ∧
+      (BaldStage.SameDefinition us m i ps (spelling infos on p) (last g'.def) ∨ BaldStage.Passes us m i ps (spelling infos on p) (last g'.def)) ∧
+      (Missing g'.def → ∀ t, LinkPlan.oracle i (key (spelling infos on p)) = some t → BaldStage.Unplaced i ps t) := by
+  have walk := t.definition occurs decoded place holds agree left has
   obtain ⟨g',there⟩ := kept s here
   refine ⟨g',there,?_⟩
   by_cases zero : g.rank = 0#u8
   · -- No object defines the name, so the reference has nothing for it.
-    have none_ : LinkPlan.oracle i (key (spelling infos on p)) = none := by
+    have none_ : LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p)) = none := by
       have r := holds.empty.mp (rank.symm.trans zero)
-      generalize LinkPlan.oracle i (key (spelling infos on p)) = w at agree
+      generalize LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p)) = w at agree
       cases agree <;> first | rfl | (exfalso; simp at r)
     have open_ : ∀ x, At look shards gs (spelling infos on p) = some x → x.rank = 0#u8 := fun x f => by
       obtain rfl := Option.some.inj (here.symm.trans f); exact zero
@@ -87,8 +91,14 @@ theorem definition (t : Together inputs on us m held lost infos after) (occurs :
       · exact .inl e
       · exact .inr (.inl e)
       · exact .inr (.inr e)
-    refine ⟨?_,fun _ => none_⟩
-    rcases this with e | e | e <;> rw [e] <;> intro d some_ <;> rw [none_] at some_ <;> cases some_
+    refine ⟨?_,fun _ t win => left.missing none_ win⟩
+    cases win : LinkPlan.oracle i (key (spelling infos on p)) with
+    | none =>
+      left
+      rcases this with e | e | e <;> rw [e] <;> intro d some_ <;> rw [win] at some_ <;> cases some_
+    | some t =>
+      refine .inr ⟨t,win,left.missing none_ win,fun s is => ?_⟩
+      rcases this with e | e | e <;> rw [e] at is <;> cases is
   · obtain ⟨x,f,e,-⟩ := s.object _ g free undefined here zero
     obtain rfl := Option.some.inj (there.symm.trans f)
     rw [e]
@@ -96,7 +106,7 @@ theorem definition (t : Together inputs on us m held lost infos after) (occurs :
       have d := holds.1
       refine same.shown ?_
       rw [d]
-      generalize LinkPlan.oracle i (key (spelling infos on p)) = w at agree
+      generalize LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p)) = w at agree
       cases agree with
       | none => exact absurd (rank.trans (holds.empty.mpr rfl)) zero
       | weak | strong => exact .inl ⟨_,rfl⟩
@@ -104,9 +114,9 @@ theorem definition (t : Together inputs on us m held lost infos after) (occurs :
     refine ⟨by rw [shows]; exact walk,fun gone => ?_⟩
     have d := holds.1
     generalize g.def = a at same gone
-    generalize LinkPlan.oracle i (key (spelling infos on p)) = w at agree ⊢
+    generalize LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p)) = w at agree
     cases agree with
-    | none => rfl
+    | none => exact absurd (rank.trans (holds.empty.mpr rfl)) zero
     | weak | strong | common =>
       rw [d] at same
       cases same

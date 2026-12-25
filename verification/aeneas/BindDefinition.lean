@@ -93,13 +93,16 @@ private theorem section_ (h : Together inputs on us m held lost_ infos after) (o
     change (renewed (after a) (m.symbol a) i).sect + LinkIndex.stride * _ = m.section (BitVec.ofNat 32 a).toNat s.sect
     rw [ea,((one.renews at_).2.2.2.2 own).1,BaldStage.Match.section,List.getD_eq_getElem?_getD,slot]; rfl
 
-/-- The definition that a shard gives to a name is the one of the reference, as stage 81 has to state it. -/
-theorem Together.definition (h : Together inputs on us m held lost_ infos after) (occurs : Occurs inputs on infos route sh)
-    {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {xs}
+/-- The same if the winner stays. -/
+private theorem Together.definition_same (h : Together inputs on us m held lost_ infos after) (occurs : Occurs inputs on infos route sh)
+    {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {xs} {more : List Nat}
     (decoded : decodeWith reg arc opt mode = .ok (i,ps,xs)) {p : Place} (here : p ∈ places on inputs.files.val.length)
     {g : Global (σ := σ)} {c : Choice} (holds : Holds g c)
-    (agree : Agree (rowOf m.slots after m.symbol) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (LinkResolve.unmasked i)
-      (key (spelling infos on p)) c (LinkPlan.oracle i (key (spelling infos on p)))) :
+    (agree : Agree (rowOf m.slots after m.symbol) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (rest i more)
+      (key (spelling infos on p)) c (LinkPlan.oracle i (key (spelling infos on p))))
+    (shared : ∀ d ∈ LinkResolve.unmasked i, d.common.isSome = true → (!more.contains d.sectionId) = true)
+    (pends : (LinkReference.Selector.summary (rest i more) (key (spelling infos on p))).pending →
+      (LinkReference.Selector.summary (LinkResolve.unmasked i) (key (spelling infos on p))).pending) :
     BaldStage.SameDefinition us m i ps (spelling infos on p) (shown g.def) := by
   have def_ := holds.1
   have placed_ {o : Visit σ} (mem : o ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (plain : o.sym.st_shndx.val ≠ 0xfff2)
@@ -120,7 +123,12 @@ theorem Together.definition (h : Together inputs on us m held lost_ infos after)
     exact placed_ mem kind.1.2 win.symm
   | common open_ size align =>
     rw [def_]
-    obtain ⟨c,live,name_⟩ := LinkReference.Selector.allocation.mp open_
+    obtain ⟨sizes,aligns⟩ := LinkResolve.Visit.summary_kept shared (key (spelling infos on p))
+    change (LinkReference.Selector.summary (rest i more) _).size = _ at sizes
+    change (LinkReference.Selector.summary (rest i more) _).alignment = _ at aligns
+    rw [sizes] at size
+    rw [aligns] at align
+    obtain ⟨c,live,name_⟩ := LinkReference.Selector.allocation.mp (pends open_)
     obtain ⟨made,align_⟩ := LinkReference.Selector.storage live
     rw [name_] at made align_
     have part := LinkReference.Targets.common_parts decoded c live
@@ -130,6 +138,93 @@ theorem Together.definition (h : Together inputs on us m held lost_ infos after)
       rw [made]; rfl
     · change max 1 c.alignment = _
       rw [align_,align]
+
+/-- What Bald leaves out besides the sections that lost to other groups: exactly those that the program cannot contain. They hold no
+tentative definition. -/
+structure Leaves (i : LinkResolve.Input) (ps : List LinkObjects.Part) (more : List Nat) : Prop where
+  shared : ∀ d ∈ LinkResolve.unmasked i, d.common.isSome = true → more.contains d.sectionId = false
+  exact_ : ∀ d ∈ LinkResolve.unmasked i, more.contains d.sectionId = true ↔ BaldStage.Unplaced i ps d
+
+/-- Bald can leave out nothing else if the program can contain every definition. -/
+theorem Leaves.nothing {i : LinkResolve.Input} {ps : List LinkObjects.Part} (all : ∀ d ∈ LinkResolve.unmasked i, ¬BaldStage.Unplaced i ps d) : Leaves i ps [] :=
+  ⟨by simp,fun d m => by simp [all d m]⟩
+
+/-- If nothing is left for a name, the program cannot contain the reference's winner either. -/
+theorem Leaves.missing {i : LinkResolve.Input} {ps : List LinkObjects.Part} {more : List Nat} (left : Leaves i ps more) {k : Nat}
+    (none_ : LinkResolve.Visit.winnerOf (rest i more) k = none) {t} (win : LinkPlan.oracle i k = some t) : BaldStage.Unplaced i ps t := by
+  rcases LinkResolve.Visit.winner_kept (p := fun d => !more.contains d.sectionId) (fun d m c => by rw [left.shared d m c]; rfl) k with ⟨stays,_⟩ | ⟨x,win',mx,_,gone⟩
+  · have := stays.symm.trans none_
+    rw [← LinkResolve.Visit.oracle_of,win] at this; cases this
+  · obtain rfl := Option.some.inj ((show LinkPlan.oracle i k = some x from win').symm.trans win)
+    exact (left.exact_ _ mx).mp (by simpa using gone)
+
+/-- The reference has every definition of a name that Bald counts. -/
+theorem Together.has (h : Together inputs on us m held lost_ infos after) (occurs : Occurs inputs on infos route sh)
+    {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {xs} {more : List Nat}
+    (static : LinkReference.Targets.Static mode) (decoded : decodeWith reg arc opt mode = .ok (i,ps,xs)) (files : held = reg ++ arc)
+    (dropped : lost_ = LinkResolve.discarded i ++ more)
+    (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot ↔ n ∈ m.slots ∨ m.note = some n)
+    {p : Place} (here : p ∈ places on inputs.files.val.length) (named : external (key (spelling infos on p)) = true) {o : Visit σ}
+    (mem : o ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (live : o.live = true) :
+    rowOf m.slots after m.symbol o ∈ rest i more ∧ (rowOf m.slots after m.symbol o).key = key (spelling infos on p) := by
+  subst files dropped
+  exact (h.files.objects occurs here).name.has static decoded named selected mem live
+
+/-- The definition that a shard gives to a name is the one of the reference, as stage 81 has to state it. If the program cannot
+contain that one, Bald takes one of the rest. -/
+theorem Together.definition (h : Together inputs on us m held lost_ infos after) (occurs : Occurs inputs on infos route sh)
+    {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {xs} {more : List Nat}
+    (decoded : decodeWith reg arc opt mode = .ok (i,ps,xs)) {p : Place} (here : p ∈ places on inputs.files.val.length)
+    {g : Global (σ := σ)} {c : Choice} (holds : Holds g c)
+    (agree : Agree (rowOf m.slots after m.symbol) (symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (rest i more)
+      (key (spelling infos on p)) c (LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p))))
+    (left : Leaves i ps more) (has : ∀ o ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p), o.live = true →
+      rowOf m.slots after m.symbol o ∈ rest i more ∧ (rowOf m.slots after m.symbol o).key = key (spelling infos on p)) :
+    BaldStage.SameDefinition us m i ps (spelling infos on p) (shown g.def) ∨ BaldStage.Passes us m i ps (spelling infos on p) (shown g.def) := by
+  have shared : ∀ d ∈ LinkResolve.unmasked i, d.common.isSome = true → (!more.contains d.sectionId) = true := fun d m c => by
+    rw [left.shared d m c]; rfl
+  rcases LinkResolve.Visit.winner_kept shared (key (spelling infos on p)) with ⟨stays,pends⟩ | ⟨t,win,mt,_,gone⟩
+  · refine .inl ?_
+    change LinkResolve.Visit.winnerOf (rest i more) _ = LinkPlan.oracle i _ at stays
+    rw [stays] at agree
+    exact Together.definition_same h occurs decoded here holds agree shared pends
+  · refine .inr ⟨t,win,(left.exact_ t mt).mp (by simpa using gone),fun s shows => ?_⟩
+    have def_ := holds.1
+    rw [def_] at shows
+    have placed_ {o : Visit σ} {w} (is : c.def' = .Section o.source) (win' : LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p)) = some w)
+        (same : w = rowOf m.slots after m.symbol o) (mem : o ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p)) (live : o.live = true)
+        (plain : o.sym.st_shndx.val ≠ 0xfff2) : ∃ e, BaldStage.Remains i ps (spelling infos on p) e ∧ BaldStage.StandsFor us m s e ∧
+          ∀ e', BaldStage.Remains i ps (spelling infos on p) e' → e'.weak = false → e.weak = false := by
+      subst same
+      obtain ⟨mine,named⟩ := has o mem live
+      obtain ⟨u,x,v,k,hu,hx,hv,hk,value,sect,size⟩ := section_ h occurs here mem plain
+      have source {d : LinkResolve.Defn} (md : d ∈ LinkResolve.unmasked i) : ∃ o ∈ LinkResolve.select i, d ∈ o.defs :=
+        List.mem_flatMap.mp (List.mem_filter.mp md).1
+      obtain ⟨inside,kept⟩ := List.mem_filter.mp mine
+      rw [is] at shows
+      cases shows
+      refine ⟨_,⟨source inside,named,fun lost => ?_⟩,⟨u,x,v,k,hu,hx,hv,hk,value,.inl ⟨sect,size⟩⟩,?_⟩
+      · rw [(left.exact_ _ inside).mpr lost] at kept; cases kept
+      · rintro e' ⟨⟨o',mo',me'⟩,key',real⟩ strong_
+        have held : e' ∈ LinkResolve.unmasked i := List.mem_filter.mpr ⟨List.mem_flatMap.mpr ⟨o',mo',me'⟩,by
+          simp only [Bool.not_eq_true']
+          by_contra lost
+          exact real (.inl (.group (by simpa using lost)))⟩
+        have : e' ∈ rest i more := List.mem_filter.mpr ⟨held,by
+          cases c : more.contains e'.sectionId with
+          | false => rfl
+          | true => exact absurd ((left.exact_ _ held).mp c) real⟩
+        exact LinkResolve.Visit.winner_strong this key' strong_ win'
+    generalize win' : LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p)) = w at agree
+    cases agree with
+    | none => cases shows
+    | common => cases shows
+    | weak mem kind =>
+      simp only [Visit.weak,Bool.and_eq_true,bne_iff_ne] at kind
+      exact placed_ rfl win' rfl mem kind.1.1 kind.1.2
+    | strong mem kind =>
+      simp only [Visit.strong,Bool.and_eq_true,bne_iff_ne] at kind
+      exact placed_ rfl win' rfl mem kind.1.1 kind.1.2
 
 #print axioms Together.definition
 end bald_resolve_walk
