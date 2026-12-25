@@ -4222,6 +4222,7 @@ dependencies = [
  "bald-elf-replace-inputs-tables",
  "bald-elf-replace-object",
  "bald-elf-replace-old",
+ "bald-elf-replace-places",
  "bald-elf-replace-state",
  "bald-elf-types",
  "bald-fast-relink-plan",
@@ -4230,7 +4231,6 @@ dependencies = [
  "bald-input-types",
  "bald-par",
  "bald-rayon",
- "memchr",
  "rustc-hash",
 ]
 
@@ -4246,7 +4246,9 @@ dependencies = [
  "bald-elf-replace-image",
  "bald-elf-replace-inputs",
  "bald-elf-replace-kept-loaded",
+ "bald-elf-replace-object",
  "bald-elf-replace-old",
+ "bald-elf-replace-same-copies",
  "bald-elf-replace-state",
  "bald-elf-types",
  "bald-input-cache-fingerprint",
@@ -4782,6 +4784,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-places"
+version = "1.0.0"
+dependencies = [
+ "bald-args-common",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-old",
+ "bald-par",
+ "memchr",
+]
+
+[[package]]
 name = "bald-elf-replace-plan"
 version = "12.0.0"
 dependencies = [
@@ -5179,6 +5192,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-same-copies"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-elf",
+ "bald-elf-replace-object",
+ "bald-elf-types",
+ "bald-par",
+]
+
+[[package]]
 name = "bald-elf-replace-settle"
 version = "3.0.0"
 dependencies = [
@@ -5421,6 +5444,7 @@ dependencies = [
  "bald-elf-replace-moves",
  "bald-elf-replace-object",
  "bald-elf-replace-old",
+ "bald-elf-replace-same-copies",
  "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-types",

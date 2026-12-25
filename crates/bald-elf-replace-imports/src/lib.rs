@@ -636,6 +636,14 @@ impl Visibility {
         if !referred.is_empty() && named_still(par, &referred, keys, changed, shelf, (image, exports))? {
             return Err("a dropped undefined visibility needs a full link".into());
         }
+        // Nor does the image have a hidden definition that the link collected. It hid the copies of other objects,
+        // which a full link exports or keeps without it.
+        let there: FxHashSet<_> = names.iter().map(|name| hashes(name)).collect();
+        let mut masked: FxHashSet<_> = self.lost.iter().copied().filter(|lost| !there.contains(lost)).collect();
+        self.hidden_still(&mut masked, keys, changed, shelf);
+        if !masked.is_empty() && crate::named::defined_still(&masked, hashes, changed, shelf) {
+            return Err("a hidden definition goes, and another object's copy is seen without it".into());
+        }
         for c in changed {
             for (i, symbol) in c.object.symbols.iter().enumerate() {
                 if symbol.binding() != STB_LOCAL && matches!(symbol.visibility(), 1 | 2) {

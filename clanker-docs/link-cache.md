@@ -193,6 +193,13 @@ Bald with itself.
 - **`untouched`** follows from the second: only names that an edited, added or dropped file has can change their meaning.
 - **`dropped`**: a patch may clear a section if neither the recorded chain of references nor anything else keeps it.
 
+**Another copy of a group.** Several objects can have a copy of the same inline function or template in a COMDAT group. When an edit changes
+which archive member loads first, a patch may keep another copy than a full link would, if both are
+[the same](../crates/bald-elf-replace-same-copies/src/lib.rs): sections, bytes, sizes, alignment and what the relocations lead to, texts
+outside of the group included. If they differ, Bald links in full. C++ requires equal copies, but objects that are built with
+other flags or without `NDEBUG` have different ones. How the copies are unwound is not compared. The comparison costs none of the patches of the five
+[histories](elf-relink-histories.md#a-check-before-a-push).
+
 **More than a full link keeps** (`Spare`). A patch may leave a section that a full link would drop. That is on purpose: its file is not laid out again.
 Nothing may tell from outside, so the patch lays the file out again, or links in full, if the section has thread-local data or
 an unwind record, if the loader relocates a place in it, or if it is the last user of an import
@@ -249,14 +256,33 @@ On 2026-12-24 it found these faults, now fixed:
 - An edit made the link load an archive member sooner, by a new reference or because the member got a function that something already asked for.
   All that the unchanged member asks for was then asked for sooner too, and a member that the link had not loaded came first. The patch now links in
   full if a member asks for a name that such a member defines. glibc defines no name that its members ask for twice, libstdc++ 13.
+- ld.lld takes a name from a library behind the archive if nothing ahead of the library asked for it. The patch kept a member for such a name,
+  although a full link no longer loads it.
+- A hidden definition that the link had collected went. It had hidden another object's copy, which a full link then exports to a library.
+- A member got a function that was asked for before the one that had loaded it. Its constructor ran at the old place.
+- Two members define a name that is asked for. Whether the patch thought both needed depended on the order in which it looked at the names.
+  A name with two members to choose from now keeps neither.
+- A definition moved to a loaded member. Another one that was not loaded defines the name too, and a full link takes that one. The same
+  happened when the definition moved to an object behind the archive.
+- The link had collected all definitions of a name. An edit used it again, and the patch took the weak definition of the edited object, although
+  another object has a strong one. The same happened when the edit brought back an unchanged object's use of the name.
+- As the fault about a definition that moved to a loaded member, but only collected code asks for the name, or the object that lost it is ahead
+  of the archives. The other member then has to load all the same, with its initializers.
 
-The checks for the order of members first refused most edits of Rust debug builds, which the [crate corpus](rust-corpus.md) showed. Two
-facts settle the common cases:
+**A difference that stays.** Where GNU ld reports an undefined reference because the archive with the definition came too early, Bald in GNU mode
+loads the member, but only for a reference that is not collected. When an edit leaves such a reference unused, a full link does not load the
+member any more. A patch keeps it. GNU ld refuses the program before the edit, so no build that works with it has this case.
 
+**What the checks cost.** The first version of these checks turned most edits of Rust debug builds into full links, which the
+[crate corpus](rust-corpus.md) and [five histories](elf-relink-histories.md#a-check-before-a-push) showed. No test of a single edit did.
+So count the patches of the histories before a push that adds a refusal. What settles the common cases:
+
+- Only a member that can load at another time matters: one that defines a name for which the requests changed, or that such a member asks for.
 - Every crate defines `__rustc_debug_gdb_scripts_section__` weakly. If an object ahead of every archive defines such a name after the edit,
   no order of the members changes which definition the link keeps.
-- `libgcc_s.so` is a linker script that names `libgcc.a`. An archive that the command line does not name comes no sooner than the first input
-  that can be a script, so it does not count as ahead of the rlibs.
+- `core` asks for `__udivti3`, which `compiler_builtins` and `libgcc.a` both define. `libgcc_s.so` is a linker script that names
+  `libgcc.a`. An archive that the command line does not name comes no sooner than the first input that can be a script, so it does
+  not count as ahead of the rlibs.
 
 ## What a patch leaves that moves or adds sections
 

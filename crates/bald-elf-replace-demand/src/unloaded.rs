@@ -2,23 +2,36 @@
 //! asks for it that did not, or it defines a name that was asked for before. Then all that it asks for is asked for
 //! sooner or later too, and what defines those names may be another member.
 use crate::archive::{loose_definitions, selected};
-use crate::places::Scripts;
 use bald_elf_replace::Changed;
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_old::stable;
+use bald_elf_replace_places::Scripts;
 use bald_elf_types::STB_LOCAL;
 use bald_input_name::name_confirm;
 use rustc_hash::{FxHashMap, FxHashSet};
 
-/// Whether an input that is loaded when asked (`!named`) refers strongly to a name that a member defines which the link
-/// did not load, and nothing ahead of every archive. The link then loads that member if it comes to it before anything
-/// defines the name. LLD comes to the first member that has the name. GNU ld goes through the archives in turn, so not
-/// if a member that is loaded from an earlier archive defines it.
+/// Which names of the inputs that can load at another time, by the hash that the records have.
+#[derive(Clone, Copy)]
+pub enum Side {
+    /// Those that they ask for strongly.
+    Asks,
+    Defines,
+    /// Those that any input of the link asks for strongly.
+    AllAsks,
+}
+
+/// Passes on the names of one side.
+pub type Names<'n> = &'n dyn Fn(Side, &mut dyn FnMut(u64));
+
+/// Whether a member that the link did not load can load now. It defines a name that is asked for, and that is asked for
+/// or defined sooner or later than it was (`names`), and nothing ahead of every archive defines the name. The link then
+/// loads that member if it comes to it before anything defines the name. LLD comes to the first member that has the
+/// name. GNU ld goes through the archives in turn, so not if a member that is loaded from an earlier archive defines it.
 pub fn contended(
     par: &bald_par::Par,
     shelf: &Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],
-    named: &dyn Fn(&[u8]) -> bool,
+    names: Names<'_>,
 ) -> Result<bool, String> {
     let archives =
         shelf.loaded.index.iter().filter(|(_, entry)| entry.nsyms == 0 && entry.patch().starts_with(b"BELFAR"));
@@ -28,7 +41,8 @@ pub fn contended(
         .collect();
     // The members that the link loaded or a patch has placed since. The name of a codegen unit can differ from the one on
     // record, which takes longer to compare.
-    let recorded = shelf.loaded.index.keys().filter_map(|key| std::str::from_utf8(key).ok());
+    let members = shelf.loaded.index.keys().filter(|key| key.ends_with(b")"));
+    let recorded = members.filter_map(|key| std::str::from_utf8(key).ok());
     let placed = shelf.state.iter().flat_map(|state| &state.objects).map(|object| object.key.as_str());
     let edits = changed.iter().map(|c| c.key.as_str());
     let same: FxHashSet<(&str, &str)> = recorded.chain(placed).chain(edits).filter_map(split).collect();
@@ -67,26 +81,25 @@ pub fn contended(
     }
     let bits = unloaded.keys().fold(0u64, |bits, hash| bits | 1 << (hash % 64));
     let known = |hash: u64| bits >> (hash % 64) & 1 != 0 && unloaded.contains_key(&hash);
-    let mut wanted: FxHashSet<u64> = FxHashSet::default();
     let hash = |name: &[u8]| name_confirm(shelf.keys, name);
-    for c in changed.iter().filter(|c| !named(c.key.as_bytes())) {
-        wanted.extend(crate::requests(&c.object).map(hash).filter(|&hash| known(hash)));
-    }
-    let edited: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
-    let mut placed: FxHashSet<&str> = FxHashSet::default();
-    for object in shelf.state.iter().flat_map(|state| &state.objects) {
-        placed.insert(&object.key);
-        if !edited.contains(object.key.as_str()) && !named(object.key.as_bytes()) {
-            wanted.extend(crate::strong_requests(object).map(hash).filter(|&hash| known(hash)));
+    let mut wanted: FxHashSet<u64> = FxHashSet::default();
+    names(Side::Asks, &mut |hash| {
+        if known(hash) {
+            wanted.insert(hash);
         }
-    }
-    for (path, entry) in shelf.loaded.index.iter().filter(|(path, _)| !named(path)) {
-        let asks = entry.meta().iter().filter(|m| known(m.c) && crate::archive::strong_reference(m)).map(|m| m.c);
-        let mut asks = asks.peekable();
-        let same = |key: String| !edited.contains(key.as_str()) && !placed.contains(key.as_str());
-        if asks.peek().is_some() && std::str::from_utf8(path).map(stable).is_ok_and(same) {
-            wanted.extend(asks);
+    });
+    let mut offered: FxHashSet<u64> = FxHashSet::default();
+    names(Side::Defines, &mut |hash| {
+        if known(hash) && !wanted.contains(&hash) {
+            offered.insert(hash);
         }
+    });
+    if !offered.is_empty() {
+        names(Side::AllAsks, &mut |hash| {
+            if offered.contains(&hash) {
+                wanted.insert(hash);
+            }
+        });
     }
     if wanted.is_empty() {
         return Ok(false);
@@ -94,6 +107,9 @@ pub fn contended(
     let ahead = loose_definitions(shelf);
     wanted.retain(|hash| !ahead.contains(hash));
     if !shelf.context.lld() {
+        let edited: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
+        let objects = shelf.state.iter().flat_map(|state| &state.objects);
+        let placed: FxHashSet<&str> = objects.map(|object| object.key.as_str()).collect();
         let mut defined = |key: &str, names: &mut dyn Iterator<Item = u64>| {
             let mut names = names.filter(|hash| wanted.contains(hash)).peekable();
             if names.peek().is_none() {
