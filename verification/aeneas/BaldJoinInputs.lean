@@ -30,7 +30,8 @@ theorem parsed {d : Demand} {opt ms j} (members : archiveGroup d.request.regular
   exact ⟨i,ps,start,⟨ms,a,members,decoded⟩,found,rest⟩
 
 /-- Each selected program comes from one reading of the files. -/
-theorem Selects.world {d : Demand} {t : Target} {own} (plain : d.request.options.script = none) (h : Selects d t) :
+theorem Selects.world {d : Demand} {t : Target} {own} (plain : d.request.options.script = none) (h : Selects d t)
+    (owns : ∀ c j, d.mode = .ordinary → Named.Resolves d.request c j → Backed own c) :
     t.job.options.script = none ∧
     ∃ opt i ps start, Offers d own opt ∧ Decoded d opt i ps ∧ t.job.source.input = i ∧
       (winners i).find (key opt.start.bytes) = some start ∧ t.job.start = start ∧
@@ -49,7 +50,7 @@ theorem Selects.world {d : Demand} {t : Target} {own} (plain : d.request.options
     cases made
     obtain ⟨i,ps,start,decoded,win,begin_,input,opts,parts⟩ :=
       parsed (d := d) (opt := (c.request d.request).options) (reading ▸ members) (reading ▸ read)
-    refine ⟨?_,_,i,ps,start,.chosen mode found,decoded,input,win,begin_,?_⟩
+    refine ⟨?_,_,i,ps,start,.chosen mode found (owns c _ mode found),decoded,input,win,begin_,?_⟩
     · change j.options.script = none
       rw [opts]
       exact plain
@@ -106,7 +107,7 @@ theorem Selects.scanned {files args d t} (asks : Asks files args d) (h : Selects
 theorem Understood.knows {s : Stages σ} {files args d xs raw m p t}
     (u : Understood s files args d xs raw m p) (chosen : Selects d t) :
     Knows p.settings d raw p.files m p.binding p.live t := by
-  obtain ⟨_,opt,i,ps,start,offer,read,input,win,begin_,parts⟩ := chosen.world (own := p.binding.Own) (script u.asks)
+  obtain ⟨_,opt,i,ps,start,offer,read,input,win,begin_,parts⟩ := chosen.world (own := p.binding.Own) (script u.asks) u.owns
   obtain ⟨same,bound⟩ := u.bound opt i ps offer read
   exact ⟨chosen,opt,i,ps,offer,read,input,same,bound,u.live opt i ps offer read,start,win,begin_,fun p mp => (parts p).mp mp⟩
 
