@@ -152,10 +152,10 @@ def slim (f : LinkFinish.Options) (o : ObjectFile) : ObjectFile :=
 
 /-- Apply the options that change the names of an input. -/
 def edit (f : LinkFinish.Options) (o : Options) (name : String) (hide : Bool) (b : ByteArray) : Result ObjectFile := do
-  let changed ← if f.wrap.isEmpty && !hide then pure none else LinkFinish.Options.plain {f with wrapOwn := o.lazy} name hide b
+  let changed ← if f.wrap.isEmpty then pure none else LinkFinish.Options.plain {f with wrapOwn := o.lazy} name false b
   let b := changed.getD b
   let b ← if f.exports.isNone then pure b else (withoutExports · b) <$> ObjectFile.read name b
-  slim f <$> Resolved.plain o <$> ObjectFile.read name b
+  (fun x => {x with withheld := hide}) <$> slim f <$> Resolved.plain o <$> ObjectFile.read name b
 
 /-- The name that GNU ld looks for in place of this one with `--wrap`, for a library or for the target of `--defsym`.
 LLD changes only the references of objects. -/

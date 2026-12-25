@@ -124,30 +124,6 @@ def process (k : Nat) (files : List String) : IO Unit := do
     | _, _, some (.chosen f) => IO.println s!"chosen {a} {f}"
     | kind, _, _ => IO.println s!"nothing {a} {kind}"
 
-/-- All files that a command can name: those on it, libraries in its directories, and the files that scripts name. -/
-def gather (words : List String) : IO (Std.HashMap Name ByteArray) := do
-  let directories := ((words.filter (·.startsWith "-L")).map (·.drop 2 |>.toString)) ++ ((words.zip (words.drop 1)).filter (·.1 == "-L")).map (·.2)
-  let libraries := (words.filter (·.startsWith "-l")).flatMap fun w => directories.map fun d =>
-    let n := (w.drop 2).toString
-    if n.startsWith ":" then s!"{d}/{n.drop 1}" else s!"{d}/lib{n}."
-  let libraries := libraries.flatMap fun p => if p.endsWith "." then [p ++ "so",p ++ "a"] else [p]
-  let mut out := {}
-  let mut todo := libraries ++ words.filter (!·.startsWith "-") ++ (words.filter fun w => w.startsWith "--" && w.contains '=').map fun w =>
-    "=".intercalate ((w.splitOn "=").drop 1)
-  while true do
-    let path :: rest := todo | break
-    todo := rest
-    if out.contains (ascii path) || !(← System.FilePath.pathExists path) || (← System.FilePath.isDir path) then continue
-    let b ← IO.FS.readBinFile path
-    out := out.insert (ascii path) b
-    if slice b 0 8 == ascii "!<thin>\n" then
-      -- With this file system each file holds its own path.
-      let directory := ((ascii path).reverse.dropWhile (· != 47)).reverse
-      todo := (members (fun p => some ⟨(p.map Nat.toUInt8).toArray⟩) directory b).map (fun p => String.ofList (p.toList.map fun c => Char.ofNat c.toNat)) ++ todo
-    else if b.size < 10000 && (pool (fun _ => none) false [] b).isNone then todo := (scriptWords b).flatMap (fun w =>
-      if w.contains '/' then [w] else directories.map fun d => if w.startsWith "-l" then s!"{d}/lib{w.drop 2}.a" else s!"{d}/{w}") ++ todo
-  return out
-
 /-- `ENTRY`, with `,gc` for `--gc-sections` `,index` for `--eh-frame-hdr` and `,pie` for `-pie`. -/
 def request (s : String) : Request :=
   let words := s.splitOn ","

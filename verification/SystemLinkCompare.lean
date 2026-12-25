@@ -444,8 +444,10 @@ private def Context.resolver (c : Context) (site : Nat) : Option Nat := do
   let e ← c.v.sites[site]?
   if c.v.machine.request e.code == some .indirect then some e.addend else none
 
-/-- An indirect function of this file is known by the PLT entry that calls it. -/
-private def Context.indirect (c : Context) (k : Key) : Bool := c.x.plan.kind k == 10 && !c.x.plan.dynamic k
+/-- An indirect function of this file is known by the PLT entry that calls it. With an option such as `-Bsymbolic`, GNU ld leaves
+one that others see to the loader in some places and binds it to the file in others. -/
+private def Context.indirect (c : Context) (k : Key) : Bool :=
+  c.x.plan.kind k == 10 && (!c.x.plan.dynamic k || !(c.x.plan.options.symbolic matches .none))
 
 private def Context.enter (c : Context) (atom off a : Nat) (taken : Bool) : Step c :=
   let relay := (relayAt c.b c.still a).bind fun r => if h : r.start = a then some ⟨r,h⟩ else none
@@ -558,7 +560,9 @@ def Context.word (c : Context) (field site : Nat) (k : Key) (addend : Int) : Res
 def Context.branch (c : Context) (field a : Nat) (k : Key) (addend : Int := 0) : Result (Step c) := do
   match c.x.plan.place k with
   | .inside .. => if !c.x.plan.dynamic k then return ← c.direct k a addend false
-  | .missing => if !c.x.plan.dynamic k then return .settled
+  | .missing =>
+    -- Nothing asks the loader for the name, so the address is null everywhere, and the program does not take this branch.
+    if !c.x.plan.dynamic k || a == 0 && (c.rows.getD (c.x.wantedSymbol k).name []).isEmpty then return .settled
   | .absolute _ | .layout _ => return ← c.direct k a 0
   | .shared .. =>
     -- Code can also go to a variable of a library, which is where its copy is.
@@ -1296,7 +1300,11 @@ private def Context.seeds (c : Context) : Result (Array (Step c)) := do
     let size := number c.b (p+16) 8
     let relay := size != own.size && own.kind == 2 && (relayAt c.b c.still s.value).any (·.size == size)
     require (bytes c.b (p+4)/16 == own.binding) s!"different binding of {describe c k}"
-    require ((kind == own.kind || c.indirect k && kind == 10) && bytes c.b (p+5) % 4 == own.visibility % 4 && (size == own.size || relay || !plain && size == 0))
+    -- GNU ld exports a limit of the image like the variable of a library with the same name.
+    let named := (x.plan.place k matches .layout _) && limits.contains (ofLetters want.name) && x.plan.link.source.libraries.any fun l =>
+      l.symbols.any fun y => y.defined && y.name == ofLetters want.name && y.kind == kind && y.size == size
+    require (named && bytes c.b (p+5) % 4 == own.visibility % 4 ||
+        (kind == own.kind || c.indirect k && kind == 10) && bytes c.b (p+5) % 4 == own.visibility % 4 && (size == own.size || relay || !plain && size == 0))
       s!"different type or size of {describe c k}"
     if let .inside f n off := x.plan.place k then
       if let some i := c.atoms[(f,n)]? then

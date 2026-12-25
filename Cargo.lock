@@ -23965,6 +23965,7 @@ name = "bald-resolve-comdat"
 version = "18.0.0"
 dependencies = [
  "anyhow",
+ "bald-elf-abi",
  "bald-elf-types",
  "bald-input-storage",
  "bald-input-types",
@@ -23973,6 +23974,7 @@ dependencies = [
  "bald-rayon",
  "bald-resolve-load-order",
  "bald-resolve-types",
+ "bald-section-class",
  "hashbrown 0.15.5",
  "rustc-hash",
 ]

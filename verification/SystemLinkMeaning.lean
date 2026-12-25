@@ -31,6 +31,49 @@ def Selection.plan (p : Selection) : Plan := {options := p.options, link := p.li
 /-- A section by its file and index. -/
 abbrev Section := Nat × Nat
 
+/-! ## Sections that the program does not need
+
+With `--gc-sections` a linker can keep more than it has to. The file is then right if it is the program with these sections, too:
+all conditions below are about them as well, so they are complete, and all that they refer to is there. -/
+
+def Selection.sections (p : Selection) : HashSet Section := .ofArray (p.atoms.map fun a => (a.file,a.data.index))
+
+/-- The `x` of each `__start_x` or `__stop_x` that the program uses. It walks over all sections of these names. -/
+def Selection.enclosed (p : Selection) : HashSet String :=
+  p.atoms.foldl (init := {}) fun all a => a.data.relocs.foldl (init := all) fun all r =>
+    let k := p.link.key a.file r.symbol
+    match p.link.place k with
+    | .layout _ => (Live.Graph.bounds (p.link.name k)).elim all all.insert
+    | _ => all
+
+/-- The program would not notice this section of a chosen file, and only `--gc-sections` took it away: it is loaded, its COMDAT group did not lose, nobody
+runs or walks it for its name or type, and a section that describes another one is there with that one. -/
+def Selection.spare (p : Selection) (known extra : HashSet Section) (names : HashSet String) (s : Section) : Bool :=
+  (p.link.source.files[s.1]?).any fun file => (file.sections[s.2]?).any fun d =>
+    d.index == s.2 && Live.candidate p.link.source s.1 s.2 && !known.contains s && d.flags &&& 0x80000000 == 0 &&
+      !Live.implicit d && !Frames.named d && d.name != ".tm_clone_table" && !names.contains (outputName d.name) &&
+      (d.flags &&& 0x80 == 0 || known.contains (s.1,d.link) || extra.contains (s.1,d.link))
+
+/-- A file can have these sections besides the program. -/
+def Selection.allows (p : Selection) (extra : List Section) : Bool := extra.isEmpty ||
+  let all := HashSet.ofList extra
+  let known := p.sections
+  let names := p.enclosed
+  p.options.gc && all.size == extra.length && extra.all (p.spare known all names)
+
+/-- The program with more sections, and with all unwind records of its files: those for code that is not in the file say nothing. -/
+def Selection.grown (p : Selection) (extra : List Section) : Selection :=
+  let source := p.link.source
+  let atom := fun (s : Section) => {file := s.1, data := source.files[s.1]!.sections[s.2]! : Atom}
+  let known := p.sections
+  let frames := (List.range source.files.size).flatMap fun f => (List.range source.files[f]!.sections.size).filterMap fun n =>
+    if Frames.named source.files[f]!.sections[n]! && Live.candidate source f n && !known.contains (f,n) then some (f,n) else none
+  {p with atoms := p.atoms.map (fun a => if Frames.named a.data then atom (a.file,a.data.index) else a) ++ ((frames ++ extra).map atom).toArray}
+
+@[simp] theorem Selection.grown_options (p : Selection) (extra : List Section) : (p.grown extra).options = p.options := rfl
+
+@[simp] theorem Selection.grown_link (p : Selection) (extra : List Section) : (p.grown extra).link = p.link := rfl
+
 /-- What a linker chooses. -/
 structure Places where
   /-- The address of each section that the file has. -/
@@ -137,8 +180,9 @@ def loaded : Bool := c.shared || c.view.interp.isSome
 /-- The loader chooses the definition. Without one, a missing name stays missing. -/
 def dynamic (k : Key) : Bool := c.plan.dynamic k && (c.place k != .missing || c.loaded)
 
-/-- An indirect function of this file. Its resolver returns the address to use. -/
-def indirect (k : Key) : Bool := c.plan.kind k == 10 && !c.dynamic k
+/-- An indirect function that this file may bind to itself. Its resolver returns the address to use. With an option such as
+`-Bsymbolic`, a file can do so in some places and leave the function to the loader in others, as those of GNU ld do. -/
+def indirect (k : Key) : Bool := c.plan.kind k == 10 && (!c.dynamic k || !(c.options.symbolic matches .none))
 
 /-- An input section as the inputs have it. A linker can change instructions, but not other contents. -/
 def data (i : Nat) : Contribution :=
@@ -190,6 +234,14 @@ def entryStart (d : Contribution) (offset : Nat) : Nat :=
   let step := max d.stride 1
   (if d.flags &&& 0x20 == 0 then offset/step else stringStart d.data step (offset/step))*step
 
+/-- Linkers put sections of one name into one output section, which can be written as a whole if one of them can. That one is in the file, is empty,
+or is one that the program does not need: a linker can keep those, and the places don't show it. -/
+def joined (d : Contribution) : Bool :=
+  let known := HashSet.ofArray (c.program.atoms.map fun a => (a.file,a.data.index))
+  (List.range c.link.source.files.size).any fun f => c.link.source.files[f]!.sections.any fun s =>
+    s.alloc && s.writes && outputName s.name == outputName d.name &&
+      (s.size == 0 || c.places.base.contains (f,s.index) || !known.contains (f,s.index))
+
 /-- The image has the string or constant of the input that starts at `first` at address `a`, for good, and aligned like the
 section if it is there. -/
 def keeps (d : Contribution) (first a : Nat) : Bool := (do
@@ -197,7 +249,7 @@ def keeps (d : Contribution) (first a : Nat) : Bool := (do
   guard (first % d.align != 0 || a % d.align == 0)
   let size ← if d.flags &&& 0x20 == 0 then some step else stringSize d.data first step
   let p ← c.near a size
-  guard (if d.writes then c.view.allows 6 a size && c.file.still a size else c.constant a size 4)
+  guard (if d.writes then c.view.allows 6 a size && c.file.still a size else c.constant a size 4 || c.joined d && c.view.allows 4 a size && c.file.still a size)
   return (c.bytes.extract p (p+size)).data == (d.data.extract first (first+size)).data).getD false
 
 /-- Address `a` is `offset` in the input. All references to a string or constant lead to the same one. -/
@@ -287,7 +339,7 @@ def copied (l i a : Nat) : Bool :=
   let s := lib.symbols[i]!
   (c.view.sites[a]?).any fun e => c.view.machine.request e.code == some .copy &&
     let size := c.view.written c.bytes e
-    (c.view.symbol c.bytes e.row).any fun y => y.value == a && c.view.allows 6 a size &&
+    (c.view.symbol c.bytes e.row).any fun y => y.value == a && c.view.allows 6 a size && a % s.align == 0 &&
       -- It can ask by another name of the variable.
       (lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == y.name && t.size == size &&
         y.version == t.version.map fun v => (letters lib.soname,letters v)) &&
@@ -319,6 +371,9 @@ def stands (k : Key) (a : Nat) (addend : Int) (seen : Bool) : Bool :=
 /-- Both ends of a table that a program without a loader finds empty. -/
 def vacant (k : Key) : Bool := ["__rela_iplt_start","__rela_iplt_end"].contains (c.label k)
 
+/-- A program can settle that nothing defines an optional name, and store a null pointer. Then it does not ask the loader for the name elsewhere, either. -/
+def absent (k : Key) : Bool := !c.shared && c.view.entries.all fun e => !c.asks e.row k
+
 /-- After loading, the word at `site` is the address of the symbol plus the addend. -/
 def points (site : Nat) (k : Key) (addend : Int) : Bool :=
   let less := fun (n : Nat) => (((n : Int)-addend) % 2^64).toNat
@@ -328,7 +383,7 @@ def points (site : Nat) (k : Key) (addend : Int) : Bool :=
     | .missing | .absolute _ => false
     | _ => c.stands k (less n) addend true
   | some (.fixed n) => c.file.still site 8 && c.stands k (less n) addend true && match c.place k with
-    | .missing => less n == 0 && !c.dynamic k
+    | .missing => less n == 0 && (!c.dynamic k || c.absent k)
     | .absolute _ => true
     | .layout _ => c.view.kind == 2 || c.vacant k && less n == 0
     | _ => c.view.kind == 2
@@ -338,15 +393,23 @@ def points (site : Nat) (k : Key) (addend : Int) : Bool :=
 
 /-- Code that goes to `a` runs the function, itself or through the PLT. -/
 def reaches (k : Key) (a : Nat) (addend : Int := 0) : Bool :=
-  if c.dynamic k then c.calls a k false ||
-    -- Code can also go to a variable of a library, which is where the loader copies it.
-    addend == 0 && match c.place k with
-      | .shared l i => !c.plan.function k && c.copied l i a
+  if c.dynamic k then c.calls a k false || match c.place k with
+      -- Code can also go to a variable of a library, which is where the loader copies it.
+      | .shared l i => addend == 0 && !c.plan.function k && c.copied l i a
+      -- If the file never asks for an optional name, it is missing even if a library has it, and nothing calls it.
+      | .missing => a == 0 && !c.view.entries.any (c.asks ·.row k)
       | _ => false
   else match c.place k with
     -- The program has to test an optional function before it calls it.
     | .missing => true
     | _ => c.stands k a addend false
+
+/-- A call through this word runs an indirect function of this file, itself or through the PLT. A call doesn't see the address, so unlike `points` this
+doesn't ask that all words for the function hold the same one. -/
+def runs (site : Nat) (k : Key) : Bool := c.indirect k && match c.view.word c.bytes site with
+  | some (.moved a) => c.calls a k false
+  | some (.fixed a) => c.view.kind == 2 && c.file.still site 8 && c.calls a k false
+  | _ => c.bound site k
 
 /-! ## Relocations
 
@@ -405,7 +468,8 @@ def field (base file : Nat) (d : Contribution) (r : Reloc) (rule : Rule) : Optio
       if r.code == 41 then return ← when ok (r.offset-2,6)
       let prefix_ := if r.code == 42 then old 3/8*8+old 3/4%2 else old 3/8%2*8+old 3/64%2*16+old 3/4%2
       return ← when (ok && r.offset ≥ 3 && new 3 == prefix_) (r.offset-3,7)
-    when (quiet && c.points target k 0) own
+    let calls := r.offset ≥ 2 && r.addend == -4 && old 2 == 0xff && [0x15,0x25].contains (old 1)
+    when (quiet && (c.points target k 0 || calls && c.runs target k)) own
   | .tableRelative => when (quiet && c.places.edge["_GLOBAL_OFFSET_TABLE_"]? == some target) own
   | .fromTable | .branchFromTable | .slotOffset .address =>
     let to := (((← c.table : Nat) : Int)+there-r.addend) % 2^64 |>.toNat
@@ -620,7 +684,7 @@ def holds (i base : Nat) : Bool :=
   base % d.align == 0 && (d.size == 0 || c.noted d base && (!d.tls || c.threaded d base) &&
     (d.zero && d.tls || c.view.allows (4 ||| (if d.writes then 2 else 0) ||| if d.code then 1 else 0) base d.size) &&
     if d.zero then d.tls || c.view.zeros c.bytes base d.size && c.file.still base d.size else
-      (d.writes || !c.writable base d.size) &&
+      (d.writes || !c.writable base d.size || c.joined d) &&
       match c.changes base c.program.atoms[i]!.file d, c.near base d.size with
       | some changes, some p => c.copies d p changes &&
         (Compare.beside c.file.spans base d.size).all fun w => w.1+w.2 ≤ base || base+d.size ≤ w.1 ||
@@ -770,7 +834,8 @@ def edges : Bool := c.places.edge.toList.all fun (name,a) =>
     let d := c.data i
     d.size == 0 || !whole d || (!before d || base+d.size ≤ a) && (!after d || a ≤ base)
   let zeros := fun (d : Contribution) => d.writes && d.zero && !d.tls && outputName d.name == ".bss"
-  let stored := fun (d : Contribution) => d.writes && !d.zero && !d.tls
+  -- Linkers put large data (SHF_X86_64_LARGE) behind `.bss`.
+  let stored := fun (d : Contribution) => d.writes && !d.zero && !d.tls && d.flags &&& 0x10000000 == 0
   let none_ := fun (_ : Contribution) => false
   match name with
   | "_etext" | "etext" | "__etext" => bounds (·.code) none_
@@ -796,6 +861,24 @@ def applied : Bool := (c.places.startup.all fun (a,b) =>
 /-- Whoever applies the relocations can write there. -/
 def fillable : Bool := (c.view.tags.lookup 22).isSome || (c.view.tags.lookup 30).getD 0 &&& 4 != 0 ||
   c.view.entries.all fun e => c.view.allows 2 e.site (c.view.written c.bytes e)
+
+/-- Loaders differ in what they do with an addend here: musl adds it, and glibc does not. If they bind functions later, they only know three types in their table. Without a
+loader, the startup code goes through the whole table at once. -/
+def bindable : Bool :=
+  (c.view.entries.all fun e => ![some .jump,some .slot,some .module].contains (c.view.machine.request e.code) || e.addend == 0) &&
+  (c.view.tags.lookup 20).all (· == 7) &&
+  (!c.loaded || c.view.eager || match c.view.tags.lookup 23, c.view.tags.lookup 2 with
+    | some table, some size => (List.range (size/24)).all fun i => (c.number (table+24*i+8) 4).any [7,36,37].contains
+    | _, _ => true)
+
+/-- The loader knows each kind of relocation, finds the name in its table, and has a name if the kind needs one. Startup code of glibc skips empty relocations. -/
+def answerable : Bool := c.view.entries.all fun e =>
+  [0,1,5,6,7,8,16,17,18,33,36,37].contains e.code && (e.row == 0 || e.row < c.places.count) && (![1,5,6,7,33].contains e.code || e.row != 0)
+
+/-- The first DT_RELACOUNT relocations only add the load address. The loader does not look at their types. -/
+def counted : Bool := (c.view.tags.lookup 0x6ffffff9).all fun n => match c.view.tags.lookup 7, c.view.tags.lookup 8 with
+  | some table, some size => n ≤ size/24 && (List.range n).all fun i => c.number (table+24*i+8) 8 == some 8
+  | _, _ => n == 0
 
 /-- No word of the GOT that code or the PLT uses is also a variable of the program, which could change it. -/
 def slots : Bool :=
@@ -824,8 +907,8 @@ def slots : Bool :=
 
 /-! ## Unwinding -/
 
-/-- The bytes of a frame record or header at `at_` are those of the input, with its references. GNU ld removes padding, and
-linkers can add it. Then the instructions, which start at `first`, have to mean the same. -/
+/-- The bytes of a frame record or header at `at_` are those of the input, with its references. Linkers can add padding, which is
+zeros, or remove it. Then the instructions, which start at `first`, have to be whole. -/
 def recorded (i : Nat) (r : Frames.Record) (first at_ : Nat) : Bool := (do
   let d := c.data i
   let file := c.program.atoms[i]!.file
@@ -839,8 +922,8 @@ def recorded (i : Nat) (r : Frames.Record) (first at_ : Nat) : Bool := (do
   let same := fun q => Elf.bytes c.bytes (p+q) == Elf.bytes d.data (r.start+q)
   guard ((List.range (min size r.size-8)).all fun q => free (8+q) || same (8+q))
   if r.size ≤ size then return (List.range (size-r.size)).all fun q => Elf.bytes c.bytes (p+r.size+q) == 0
-  let ops := fun (b : ByteArray) (p n : Nat) => LinkReference.Frames.Cfa.decode ((List.range (n-first)).map fun q => Elf.bytes b (p+first+q))
-  return first ≤ size && (ops c.bytes p size).isSome && ops c.bytes p size == ops d.data r.start r.size).getD false
+  return first ≤ size && (List.range (r.size-size)).all (fun q => Elf.bytes d.data (r.start+size+q) == 0) &&
+    (LinkReference.Frames.Cfa.decode ((List.range (size-first)).map fun q => Elf.bytes c.bytes (p+first+q))).isSome).getD false
 
 /-- Where the instructions of a header start. -/
 def headerRules (b : ByteArray) (p : Nat) : Nat :=
@@ -850,10 +933,19 @@ def headerRules (b : ByteArray) (p : Nat) : Nat :=
   let q := if Elf.bytes b (p+8) == 1 then q+1 else (Frames.leb b q).2
   if text.isEmpty then q-p else let (size,next) := Frames.leb b q; next+size-p
 
+/-- The start of the code that the record at `at_` is for. Its header has the encoding. -/
+def subject (at_ : Nat) : Option Nat := do
+  let back ← c.number (at_+4) 4
+  guard (back ≤ at_+4)
+  let encoding ← (Frames.encoding c.bytes (← c.near (at_+4-back) 4)).toOption
+  (Frames.address c.bytes encoding (← c.near (at_+8) 8) (at_+8)).toOption
+
 /-- For each function that the file has, a search of the table finds the record of the inputs, with its personality
-routine and exception table. No other record starts in the function. Files before `from_` do not count. -/
+routine and exception table. No other record starts at the function or in it. Files before `from_` do not count. -/
 def frames (rows : Array Unwind.Row) (from_ : Nat := 0) : Bool := (do
-  guard (Unwind.sorted rows)
+  guard ((List.range (rows.size-1)).all fun i => rows[i]!.1 < rows[i+1]!.1)
+  -- That goes for the linker's own records, too.
+  guard (rows.all fun (code,at_) => c.subject at_ == some code)
   for i in [:c.program.atoms.size] do
     let a : Atom := c.program.atoms[i]!
     if !Frames.named a.data || a.file < from_ then continue
@@ -875,9 +967,10 @@ def frames (rows : Array Unwind.Row) (from_ : Nat := 0) : Bool := (do
       guard (rows.size != 0 && hit.1 == code && Compare.alone rows code size)
       let first ← (Frames.instructions a.data.data start encoding r.start).toOption
       guard (c.recorded i r first hit.2)
-      guard (c.recorded i header (headerRules a.data.data start) (hit.2+4-(← c.number (hit.2+4) 4)))
-      let q ← c.near (hit.2+8) 8
-      guard ((Frames.address c.bytes encoding q (hit.2+8)).toOption == some code)
+      -- The distance to the header, which itself has a zero there.
+      let back ← c.number (hit.2+4) 4
+      guard (back ≤ hit.2+4 && c.number (hit.2+4-back+4) 4 == some 0)
+      guard (c.recorded i header (headerRules a.data.data start) (hit.2+4-back))
   return true).getD false
 
 /-- The records from an address up to a zero word, by the address of their functions. No two are for the same code. -/
@@ -885,7 +978,9 @@ def listing (start : Nat) : Option (Array Unwind.Row) := do
   let room ← c.view.segments.findSome? fun s =>
     if s.kind == 1 && s.vaddr ≤ start && start < s.vaddr+s.filesz then some (s.vaddr+s.filesz-start) else none
   let p ← c.near start room
-  let _ ← Unwind.walk .x86 c.bytes room p
+  -- The end is in memory, too.
+  let stop ← Unwind.walk .x86 c.bytes room p
+  guard (stop+4 ≤ p+room)
   let rows := (((← (Frames.index c.bytes p start room).toOption).filter (·.size != 0)).toList.mergeSort fun s t => s.code ≤ t.code).toArray
   guard ((List.range (rows.size-1)).all fun i => rows[i]!.code+rows[i]!.size ≤ rows[i+1]!.code)
   return rows.map fun r => (r.code,r.record)
@@ -918,11 +1013,18 @@ def directory : Bool :=
   -- A command that names no loader gets one that exists. If there is nothing to load, a program at a fixed address needs none.
   (c.view.interp == o.interp.map text || o.interp == some nominalLoader && c.view.interp == some (text "/lib64/ld-linux-x86-64.so.2") ||
     c.view.interp.isNone && c.link.source.libraries.isEmpty && (o.kind == .exec || o.interp == some nominalLoader)) &&
+  -- A loader starts with the dynamic section of the file, and glibc's crashes without one.
+  (c.view.interp.isNone || !c.view.tags.isEmpty) &&
   -- Nothing reads the settings for a loader in a program that has none.
   (o.static && c.view.tags.isEmpty || c.link.source.loads (c.strings 1) &&
   c.strings 14 == o.soname.toList.map (fun s => some (letters s)) &&
   c.strings 15 == paths false && c.strings 29 == paths true &&
   o.tags.all fun (tag,s) => (c.strings tag).contains (some (letters s)))
+
+/-- What a loader knows of a program or library besides what the command asks for itself, such as DT_FILTER. The tags after the first ones are
+those of the hash table, of versions, of relocations, flags, and of the PLT for x86-64. -/
+def understood : Bool := c.view.tags.all fun (tag,_) => tag ≤ 37 || c.options.tags.any (·.1 == tag) ||
+  [0x6ffffef5,0x6ffffef6,0x6ffffef7,0x6ffffff0,0x6ffffff9,0x6ffffffa,0x6ffffffb,0x6ffffffc,0x6ffffffd,0x6ffffffe,0x6fffffff,0x70000000,0x70000001,0x70000003].contains tag
 
 /-- When functions are bound, and flags for the file as a whole. Nothing can unload or reopen a program, so two of
 them only count for a shared object. -/
@@ -934,8 +1036,11 @@ def manners : Bool :=
   c.view.tags.isEmpty || o.now == c.view.eager && (flags &&& 1 == 1) == o.origin &&
     bits.all (fun bit => (more &&& bit == bit) == (o.flags1 &&& bit == bit)) &&
     (c.shared || (more &&& 0x08000000 != 0) == (o.kind == .pie)) &&
-    ((c.view.tags.lookup 16).isSome || flags &&& 2 != 0) ==
-      (o.symbolic == .all && c.shared && !o.exportData && o.patterns.isEmpty)
+    -- A program is the first place where a loader looks for its names anyway.
+    (!c.shared || ((c.view.tags.lookup 16).isSome || flags &&& 2 != 0) == (o.symbolic == .all && !o.exportData && o.patterns.isEmpty))
+
+/-- A library with offsets from the thread pointer says so (DF_STATIC_TLS): they need a block at a fixed distance from it. -/
+def anchored : Bool := !c.shared || (c.view.tags.lookup 30).getD 0 &&& 0x10 != 0 || c.view.entries.all fun e => c.view.machine.request e.code != some .thread
 
 /-- The features that a list of GNU properties at `p` names, up to `stop`. Each is a type, a size and a value. -/
 def properties (stop : Nat) : Nat → Nat → Option Nat
@@ -981,8 +1086,10 @@ def exportsName (k : Key) (row : Nat) : Bool := (do
   if own && info%16 == 10 then
     let .inside g n off := c.place k | none
     return c.home (g,n) off == some s.value
-  guard (size == extent || own && size == 0)
-  guard (info%16 == kind || own && info%16 == 2)
+  -- GNU ld exports a limit of the image like the variable of a library with the same name.
+  let lent := (c.place k matches .layout _) && limits.contains name && c.link.source.libraries.any fun l =>
+    l.symbols.any fun y => y.defined && y.name == name && y.kind == info%16 && y.size == size
+  guard (lent || (size == extent || own && size == 0) && (info%16 == kind || own && info%16 == 2))
   -- The loader adds no load address to a symbol with SHN_ABS, unless it is thread-local. For `--defsym g=v+8`, GNU ld uses
   -- it although `v` moves.
   guard (c.view.kind == 2 || info%16 == 6 || (c.place k matches .absolute _) || (← c.view.tags.lookup 6 >>= fun t => c.number (t+24*row+6) 2) != 0xfff1)
@@ -1005,7 +1112,8 @@ def incidental (row : Nat) (s : View.Symbol) : Bool :=
   let name := ofLetters s.name
   let place := ((c.view.tags.lookup 6).bind fun t => c.number (t+24*row+6) 2).getD 0
   let kind := ((c.view.attributes c.bytes row).map (·.1 % 16)).getD 0
-  (["_edata","__bss_start","_end"].contains name || name.startsWith "__start_" || name.startsWith "__stop_") && kind == 0 ||
+  -- GNU ld can give the first ones the type and size that the library has.
+  limits.contains name || (name.startsWith "__start_" || name.startsWith "__stop_") && kind == 0 ||
     c.view.own.any (·.2 == s.name) && place == 0xfff1 ||
     c.link.source.files.any fun f => f.symbols.any fun y => y.name == name && y.binding != 0 && match y.location with
       | .inside j => f.sections[j]!.flags &&& 2 == 0
@@ -1057,6 +1165,29 @@ def requests : Bool :=
         optional != strong && (optional || c.shared || common || provided.contains (s.name,s.version))
     | _, _ => false
 
+/-- The addresses of exactly `n` records, each of which has the distance to the next one at `link`. The last one has 0 there, where a loader stops. -/
+def chain (link : Nat) : Nat → Nat → Option (List Nat)
+  | 0, _ => none
+  | 1, a => if c.number (a+link) 4 == some 0 then some [a] else none
+  | n+2, a => do
+    let step ← c.number (a+link) 4
+    guard (step != 0)
+    return a :: (← chain link (n+1) (a+step))
+
+/-- A loader goes through all records of versions, and through the names in each. The number of a name that the file asks for has a record. glibc refuses packed relocations
+if the file doesn't ask for the version of glibc that knows them. Symbol 0 is the empty one, which has to be local. -/
+def versioned : Bool :=
+  let records := fun (table count link names first last : Nat) => match c.view.tags.lookup table, c.view.tags.lookup count with
+    | none, none => true
+    | some a, some n => (c.chain link n a).any (·.all fun p => (do c.chain last (← c.number (p+names) 2) (p+(← c.number (p+first) 4))).isSome)
+    | _, _ => false
+  records 0x6ffffffe 0x6fffffff 12 2 8 12 && records 0x6ffffffc 0x6ffffffd 16 6 12 4 &&
+    (c.view.tags.lookup 0x6ffffff0).all (fun t => (List.range c.places.count).all fun row =>
+      (c.view.symbol c.bytes row).any (·.defined) || (c.number (t+2*row) 2).any fun v => v % 0x8000 ≤ 1 || (c.view.versions.lookup (v % 0x8000)).isSome) &&
+    ((c.view.tags.lookup 36).isNone || !(c.strings 1).contains (some (letters "libc.so.6")) ||
+      c.view.versions.any fun (_,library,v) => library == letters "libc.so.6" && v == letters "GLIBC_ABI_DT_RELR") &&
+    (c.places.count == 0 || (c.view.attributes c.bytes 0).any fun (info,_) => info/16 == 0)
+
 /-- Another definition of the link has the name. -/
 def renamed (name : String) : Bool := (c.link.source.index[name]?).any fun k => !(c.place k matches .shared ..)
 
@@ -1074,12 +1205,12 @@ def aliases : Bool := c.view.entries.all fun e => c.view.machine.request e.code 
         l.symbols.all fun u => !(u.defined && u.value == t.value && u.kind ≤ 1 && u.binding == 1) ||
           c.renamed u.name || c.link.source.shadowed i u || c.shows u.name s.value
 
-/-- The hash tables find exactly the defined names. -/
+/-- The hash tables find exactly the defined names, and those of functions in libraries to which a program gives an address (`publishes`). A loader also looks for the names of other files here, so a table for no names has to be sound, too. -/
 def hashed : Bool := c.view.tags.isEmpty || c.places.count == 0 || c.view.tags.lookup 11 == some 24 &&
   let symbols := (List.range c.places.count).map (c.view.symbol c.bytes)
   let names := symbols.map fun s => (s.map View.Symbol.name).getD []
-  let defined := symbols.zipIdx.filterMap fun (s,i) => if s.any View.Symbol.defined then some i else none
-  defined.isEmpty || match Dynamic.HashIndex.decodeCounted c.bytes c.view.segments c.view.tags c.places.count with
+  let defined := symbols.zipIdx.filterMap fun (s,i) => if s.any fun y => y.defined || y.value != 0 then some i else none
+  defined.isEmpty && (c.view.tags.lookup 4).isNone && (c.view.tags.lookup 0x6ffffef5).isNone || match Dynamic.HashIndex.decodeCounted c.bytes c.view.segments c.view.tags c.places.count with
     | .ok tables => !tables.isEmpty && tables.all (·.valid names defined)
     | .error _ => false
 
@@ -1118,6 +1249,9 @@ def guarded : Bool :=
     c.view.entries.all fun e => match c.view.machine.request e.code with
       | some .jump => if c.view.eager then !hard || closed e.site 8 else open_ e.site 8
       | some .slot => !hard || closed e.site 8
+      -- The program can write its copy, unless the library itself cannot.
+      | some .copy => open_ e.site (c.view.written c.bytes e) || (c.view.symbol c.bytes e.row).any fun y => c.link.source.libraries.any fun l =>
+        l.symbols.any fun t => t.defined && letters t.name == y.name && l.readonly.any fun (p,q) => p ≤ t.value && t.value < q
       | _ => true
 
 /-- An object says nothing about the stack. -/
@@ -1144,6 +1278,13 @@ def headers : Bool :=
     (s.kind != 0x6474e551 || (f &&& 1 == 1) == o.execStack || f &&& 1 == 1 && c.silent) &&
     (s.kind != 0x6474e552 || c.view.access.any fun (t,g,_) => t.kind == 1 && g &&& 2 != 0 && t.vaddr ≤ s.vaddr && s.vaddr+s.memsz ≤ (t.vaddr+t.memsz+4095)/4096*4096)
 
+/-- glibc refuses other alignments of loaded segments. If the image moves, it has to stay a multiple of what each section asks for. Memory can hold the
+thread-local storage. -/
+def stepped : Bool := c.view.access.all fun (s,_,align) =>
+  (s.kind != 1 || s.memsz == 0 || align % 4096 == 0 && 2^align.log2 == align && s.vaddr % align == s.offset % align &&
+    (c.view.kind == 2 || c.present.all fun (i,base) => (c.data i).align ≤ 4096 || base < s.vaddr || s.vaddr+s.memsz ≤ base || align % (c.data i).align == 0)) &&
+  (s.kind != 7 || s.memsz ≤ 2^47)
+
 /-- A program starts at its entry point. Without the symbol, GNU ld starts it at the first code. Some shared objects can be run, too. -/
 def enters : Bool := match (c.link.source.index[c.options.entry.getD "_start"]?).map fun k => (k,c.place k) with
   | none | some (_,.missing) => true
@@ -1156,33 +1297,34 @@ def enters : Bool := match (c.link.source.index[c.options.entry.getD "_start"]?)
 def conditions : List (String × Bool) := [
   ("sections",c.sections),("addresses",c.listed),("overlaps",c.apart),("kept sections",c.required),
   ("entry point",c.enters),("constructors",c.startsAndStops),("startup routines",c.routines),("section ranges",c.ranges),
-  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable),("GOT words",c.slots),("unwinding",c.unwinds),
-  ("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners),("processor features",c.featured),("exports",c.exports),("dynamic symbols",c.requests),
+  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable && c.bindable && c.counted && c.answerable),("GOT words",c.slots),("unwinding",c.unwinds),
+  ("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners && c.understood && c.anchored),("processor features",c.featured),("exports",c.exports),("dynamic symbols",c.requests && c.versioned),
   ("copied variables",c.aliases),("hash tables",c.hashed),("resolvers",c.resolvers),("protection",c.guarded),
-  ("program headers",c.headers),("pages",c.pages)]
+  ("program headers",c.headers && c.stepped),("pages",c.pages)]
 
 end Case
 
-/-- The file is the program, at some places. -/
-def Means (p : Selection) (b : ByteArray) : Prop :=
-  ∃ (w : Places) (f : File), f.bytes = b ∧ ∀ c ∈ Case.conditions ⟨p,w,f⟩, c.2 = true
+/-- The file is the program at some places, perhaps with sections of the inputs that the program does not need. These are right, too. -/
+def Means (p : Selection) (b : ByteArray) : Prop := ∃ (extra : List Section) (w : Places) (f : File),
+  p.allows extra = true ∧ File.open b w.startup = .ok f ∧ ∀ c ∈ Case.conditions ⟨p.grown extra,w,f⟩, c.2 = true
 
 /-- The conditions that fail at these places. -/
-def failures (p : Selection) (w : Places) (b : ByteArray) : Result (List String) := do
+def failures (p : Selection) (w : Places) (b : ByteArray) (extra : List Section := []) : Result (List String) := do
   let f ← File.open b w.startup
-  return ((Case.conditions ⟨p,w,f⟩).filter (!·.2)).map (·.1)
+  require (p.allows extra) "sections that do not belong to the program"
+  return ((Case.conditions ⟨p.grown extra,w,f⟩).filter (!·.2)).map (·.1)
 
 /-- No failure means that the file is right. So this check, which can get the places from anywhere, is sound. -/
-theorem means_of_failures {p : Selection} {w : Places} {b : ByteArray} (ok : failures p w b = .ok []) : Means p b := by
+theorem means_of_failures {p : Selection} {w : Places} {b : ByteArray} {extra : List Section} (ok : failures p w b extra = .ok []) : Means p b := by
   unfold failures at ok
   cases h : File.open b w.startup with
   | error => rw [h] at ok; cases ok
   | ok f =>
     rw [h] at ok
-    simp only [bind,Except.bind,pure,Except.pure,Except.ok.injEq,List.map_eq_nil_iff,List.filter_eq_nil_iff] at ok
-    refine ⟨w,f,?_,fun c hc => by simpa using ok c hc⟩
-    unfold File.open at h
-    split at h <;> cases h
-    rfl
+    cases allowed : p.allows extra with
+    | false => simp [allowed,require,bind,Except.bind] at ok
+    | true =>
+      simp only [allowed,require,bind,Except.bind,pure,Except.pure,ite_true,Except.ok.injEq,List.map_eq_nil_iff,List.filter_eq_nil_iff] at ok
+      exact ⟨extra,w,f,allowed,h,fun c hc => by simpa using ok c hc⟩
 
 end SystemLink.Meaning

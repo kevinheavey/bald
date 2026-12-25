@@ -89,41 +89,48 @@ structure Meanings (σ τ υ : Type) where
 def Linked (m : Meanings σ τ υ) (files : Files) (args : List String) (p : Selection) : Prop :=
   m.on files args ∧ AsksSystem files args p ∧ (reference files args).isSome
 
-/-- 122, with 121 and 128 before it. -/
+/-- Bald has chosen the program, with these sections more, and keeps those of `kept`. -/
+structure Chose (m : Meanings σ τ υ) (files : Files) (args : List String) (p : Selection) (extra : List Section) (kept : Section → Bool) (x : σ) : Prop where
+  linked : Linked m files args p
+  allowed : p.allows extra = true
+  knows : m.knows x (p.grown extra) kept
+
+/-- 122, with 121 and 128 before it. Under `--gc-sections`, Bald can keep more sections than the Lean linker. All later stages are about the program with them. -/
 structure SelectClaim (s : Pipeline σ τ υ) (m : Meanings σ τ υ) : Prop where
-  sound : ∀ files args p x, Linked m files args p → s.select files args = some x → ∃ kept, m.knows x p kept
+  sound : ∀ files args p x, Linked m files args p → s.select files args = some x →
+    ∃ extra kept, Chose m files args p extra kept x
   complete : ∀ files args p, Linked m files args p → (s.select files args).isSome ∨ Excused p
 
 /-- 123. -/
 structure ScanClaim (s : Pipeline σ τ υ) (m : Meanings σ τ υ) : Prop where
-  sound : ∀ files args p kept x t, Linked m files args p → m.knows x p kept → s.scan x = some t → (m.slots t).Enough p (m.changes x) kept
-  complete : ∀ files args p kept x, Linked m files args p → m.knows x p kept → (s.scan x).isSome ∨ Excused p
+  sound : ∀ files args p extra kept x t, Chose m files args p extra kept x → s.scan x = some t → (m.slots t).Enough (p.grown extra) (m.changes x) kept
+  complete : ∀ files args p extra kept x, Chose m files args p extra kept x → (s.scan x).isSome ∨ Excused p
 
 /-- Contradicting inputs are refused. Two definitions of a name belong to 122, and a name without one to 123. This is about the whole link, because Bald
 refuses a use of `__tls_get_addr` that nothing defines only when it writes the section. The Lean linker refuses these inputs, so no other claim is about them. -/
 def Refuses (s : Pipeline σ τ υ) (m : Meanings σ τ υ) : Prop := ∀ files args, m.on files args → Clashes files args → s.link files args = none
 
 /-- What is known when the layout is done: the start for 124, 126 and 127. -/
-structure Ready (s : Pipeline σ τ υ) (m : Meanings σ τ υ) (files : Files) (args : List String) (p : Selection) (kept : Section → Bool)
-    (x : σ) (t : τ) (l : υ) : Prop where
-  linked : Linked m files args p
-  knows : m.knows x p kept
+structure Ready (s : Pipeline σ τ υ) (m : Meanings σ τ υ) (files : Files) (args : List String) (p : Selection) (extra : List Section)
+    (kept : Section → Bool) (x : σ) (t : τ) (l : υ) : Prop where
+  chose : Chose m files args p extra kept x
   scanned : s.scan x = some t
-  enough : (m.slots t).Enough p (m.changes x) kept
+  enough : (m.slots t).Enough (p.grown extra) (m.changes x) kept
   placed : s.place x t = some l
 
 /-- A stage delivers its conditions about each file that the writers make at these places. The claims of 124 to 127 say this more precisely, for
 every file with their bytes in it. -/
-def Owes (s : Pipeline σ τ υ) (m : Meanings σ τ υ) (stage : Stage) : Prop := ∀ files args p kept x t l b (f : File),
-  Ready s m files args p kept x t l → s.write x t l = some b → f.bytes = b → File.open b (m.places t l).startup = .ok f → Delivers stage ⟨p,m.places t l,f⟩
+def Owes (s : Pipeline σ τ υ) (m : Meanings σ τ υ) (stage : Stage) : Prop := ∀ files args p extra kept x t l b (f : File),
+  Ready s m files args p extra kept x t l → s.write x t l = some b → f.bytes = b → File.open b (m.places t l).startup = .ok f →
+    Delivers stage ⟨p.grown extra,m.places t l,f⟩
 
 /-- The stages after the scan succeed, and the result can be read. -/
 structure Completes (s : Pipeline σ τ υ) (m : Meanings σ τ υ) : Prop where
-  place : ∀ files args p kept x t, Linked m files args p → m.knows x p kept → s.scan x = some t → (s.place x t).isSome ∨ Excused p
-  write : ∀ files args p kept x t l, Ready s m files args p kept x t l → (s.write x t l).isSome ∨ Excused p
+  place : ∀ files args p extra kept x t, Chose m files args p extra kept x → s.scan x = some t → (s.place x t).isSome ∨ Excused p
+  write : ∀ files args p extra kept x t l, Ready s m files args p extra kept x t l → (s.write x t l).isSome ∨ Excused p
   /-- Tags, segments and version tables have the form that a loader needs. -/
-  opens : ∀ files args p kept x t l b, Ready s m files args p kept x t l → s.write x t l = some b → ∃ f, File.open b (m.places t l).startup = .ok f
-  finish : ∀ files args p kept x t l b, Ready s m files args p kept x t l → s.write x t l = some b →
+  opens : ∀ files args p extra kept x t l b, Ready s m files args p extra kept x t l → s.write x t l = some b → ∃ f, File.open b (m.places t l).startup = .ok f
+  finish : ∀ files args p extra kept x t l b, Ready s m files args p extra kept x t l → s.write x t l = some b →
     ∃ c, s.finish x l b = some c ∧ LinkFinish.Extends b c
 
 /-- Every stream has proved its claim. -/
@@ -146,18 +153,18 @@ theorem join {s : Pipeline σ τ υ} {m : Meanings σ τ υ} (h : Correct s m) :
     rcases (h.select.complete files args p linked).symm with e | some_
     · exact .inr e
     obtain ⟨x,chosen⟩ := Option.isSome_iff_exists.mp some_
-    obtain ⟨kept,knows⟩ := h.select.sound files args p x linked chosen
-    rcases (h.scan.complete files args p kept x linked knows).symm with e | some_
+    obtain ⟨extra,kept,chose⟩ := h.select.sound files args p x linked chosen
+    rcases (h.scan.complete files args p extra kept x chose).symm with e | some_
     · exact .inr e
     obtain ⟨t,scanned⟩ := Option.isSome_iff_exists.mp some_
-    rcases (h.completes.place files args p kept x t linked knows scanned).symm with e | some_
+    rcases (h.completes.place files args p extra kept x t chose scanned).symm with e | some_
     · exact .inr e
     obtain ⟨l,placed⟩ := Option.isSome_iff_exists.mp some_
-    have ready : Ready s m files args p kept x t l := ⟨linked,knows,scanned,h.scan.sound files args p kept x t linked knows scanned,placed⟩
-    rcases (h.completes.write files args p kept x t l ready).symm with e | some_
+    have ready : Ready s m files args p extra kept x t l := ⟨chose,scanned,h.scan.sound files args p extra kept x t chose scanned,placed⟩
+    rcases (h.completes.write files args p extra kept x t l ready).symm with e | some_
     · exact .inr e
     obtain ⟨b,written⟩ := Option.isSome_iff_exists.mp some_
-    obtain ⟨c,finished,_⟩ := h.completes.finish files args p kept x t l b ready written
+    obtain ⟨c,finished,_⟩ := h.completes.finish files args p extra kept x t l b ready written
     exact .inl (by simp [Pipeline.link,chosen,scanned,placed,written,finished])
   refuses files args on clash := h.refuses files args on clash
   agrees files args p a b on asks left right := by
@@ -166,13 +173,13 @@ theorem join {s : Pipeline σ τ υ} {m : Meanings σ τ υ} (h : Correct s m) :
     unfold Pipeline.link at right
     simp only [Option.bind_eq_bind,Option.bind_eq_some_iff] at right
     obtain ⟨x,chosen,t,scanned,l,placed,own,written,finished⟩ := right
-    obtain ⟨kept,knows⟩ := h.select.sound files args p x linked chosen
-    have ready : Ready s m files args p kept x t l := ⟨linked,knows,scanned,h.scan.sound files args p kept x t linked knows scanned,placed⟩
-    obtain ⟨f,opened⟩ := h.completes.opens files args p kept x t l own ready written
-    obtain ⟨c,same,extends_⟩ := h.completes.finish files args p kept x t l own ready written
+    obtain ⟨extra,kept,chose⟩ := h.select.sound files args p x linked chosen
+    have ready : Ready s m files args p extra kept x t l := ⟨chose,scanned,h.scan.sound files args p extra kept x t chose scanned,placed⟩
+    obtain ⟨f,opened⟩ := h.completes.opens files args p extra kept x t l own ready written
+    obtain ⟨c,same,extends_⟩ := h.completes.finish files args p extra kept x t l own ready written
     cases finished.symm.trans same
     have bytes := File.open_bytes opened
-    exact ⟨own,extends_,m.places t l,f,bytes,delivered fun stage => h.owes stage files args p kept x t l own f ready written bytes opened⟩
+    exact ⟨own,extends_,extra,m.places t l,f,chose.allowed,opened,delivered fun stage => h.owes stage files args p extra kept x t l own f ready written bytes opened⟩
 
 #print axioms join
 end LinkReference.Equivalence

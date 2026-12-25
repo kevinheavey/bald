@@ -90,6 +90,11 @@ def alike [BEq α] (a b : List α) : Bool := a.all b.contains && b.all a.contain
 /-- What each name stands for in the end: the last definition counts. -/
 def last (l : List (String × α)) : List (String × α) := (l.map (·.1)).eraseDups.filterMap fun name => (l.reverse.lookup name).map (name,·)
 
+/-- Which names stay inside the file. Bald keeps `-Bsymbolic-functions` as the command has it, and only applies the rule later that a
+list of exported names then binds all others. -/
+def binds : Bool := s.binding == o.symbolic || !o.patterns.isEmpty &&
+  (s.binding == .functions && o.symbolic == .all || s.binding == .nonWeakFunctions && o.symbolic == .nonWeak)
+
 /-- The options are those of the Lean linker. It keeps the last two apart, because it applies them when it reads the inputs. Only a file can say what a stack is for if the command doesn't. -/
 def conditions : List (String × Bool) :=
   let shared := o.kind == .shared
@@ -102,7 +107,7 @@ def conditions : List (String × Bool) :=
   ("now",s.now == o.now),("relro",s.relro == o.relro),("packed relocations",s.packed == o.relr),
   ("GNU hash table",s.gnuHash == o.gnuHash),("old hash table",s.sysvHash == o.sysvHash),("frame header",s.frameHeader == o.frameHeader),
   ("build ID",s.buildId == o.buildId),("section collection",s.gc == o.gc),("exports",shared || s.exportDynamic == o.exportDynamic),
-  ("kept exports",s.keepExported == o.keepExported),("binding",s.binding == o.symbolic),("exported data",s.exportData == o.exportData),
+  ("kept exports",s.keepExported == o.keepExported),("binding",s.binds o),("exported data",s.exportData == o.exportData),
   ("strict versions",s.strictVersions == o.versionsDefined),
   ("undefined names",s.checksObjects == if shared then o.defs else !o.tolerant),
   ("undefined names of libraries",s.checksLibraries == !o.loose.getD shared),

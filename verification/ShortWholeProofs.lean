@@ -358,7 +358,7 @@ theorem protected_ (h : Fixed c first last) (p : Placed x l c origin) (pages : c
 /-! ## COMMON storage -/
 
 /-- COMMON storage is clear, aligned, and the program can write it but not run it. -/
-theorem storage (h : Fixed c first last) (p : Placed x l c origin) (sections : c.sections = true) (split : ∀ g ∈ loads c.bytes, g.flags &&& 3 ≠ 3) :
+theorem storage (h : Fixed c first last) (p : Placed x l c origin) (sections : c.sections = true) (split : ∀ g ∈ loads c.bytes, g.size ≠ 0 → g.flags &&& 3 ≠ 3) :
     ∀ n ∈ l.commons, l.common n % max 1 (commonSize x n).2 = 0 ∧ ∀ i < (commonSize x n).1,
       (image c).memory (l.common n+i) = some (.byte 0) ∧ (image c).access (l.common n+i) % 8 = 6 := by
   intro n mn
@@ -379,7 +379,7 @@ theorem storage (h : Fixed c first last) (p : Placed x l c origin) (sections : c
     obtain ⟨g,mem,flags,low,high⟩ := allows_header h.reads access
     have : (image c).access (l.common n+j) = g.flags := access_header h.loads mem (by omega) (by omega)
     rw [this]
-    have no := split g mem
+    have no := split g mem (by omega)
     have mask : ∀ m, 7 &&& m = m → g.flags &&& m = (g.flags % 8) &&& m := fun m eq => by
       rw [show g.flags % 8 = g.flags &&& 7 from (Nat.and_two_pow_sub_one_eq_mod g.flags 3).symm,Nat.and_assoc,eq]
     rw [mask _ (by decide)] at flags no

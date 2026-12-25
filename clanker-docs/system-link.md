@@ -959,6 +959,8 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
 - A hidden symbol that a library needs is an error, as in GNU ld. LLD links it, and so does `--flavor ld.lld`.
 - An indirect function that a program exports is published as its PLT entry, so
   every module sees one address. GNU ld gives it two in a PIE.
+- All names of one indirect function have the address of one PLT entry, so they compare equal. GNU ld and LLD give two names different
+  addresses in some programs at a fixed address.
 - For a name with a version, only the version script node of that version
   can make it local, as in GNU ld. LLD lets the version in the name win.
 - A program publishes a definition with a version if a library defines the name
@@ -982,9 +984,19 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   With `--flavor ld.lld` it does.
 - `_end`, `_edata` and `__bss_start` are the ends of the image even if an object or `--defsym` defines them, as in GNU ld.
   With `--flavor ld.lld` the definition stays.
+- [Names of the layout](../verification/SystemLinkResolve.lean) (`OutputForm.names`) win over a library that defines them too. `__start_x` and `__stop_x`
+  are then exported as protected, and `_end`, `etext` and the like as ordinary names. In a shared object of GNU ld, the names of the startup
+  tables and `__executable_start` are ordinary ones, which a library can define, and so is `__rela_iplt_start` in all that moves.
+  `__GNU_EH_FRAME_HDR` is always the linker's, as in Bald if there are unwind records.
 - A definition in a section that is not loaded counts, but no code can refer to it. One in a section with SHF_EXCLUDE does not count.
 - For GNU ld, `--dynamic-list-data` and `-Bsymbolic-functions` only look at the symbols that have a type for data, and thread-local
   names stay open to other modules if a dynamic list names others.
+- A section with `SHF_LINK_ORDER` that describes a section of a dropped COMDAT group leaves the link with it, as in Bald, and
+  so do its definitions. LLD refuses the link. GNU ld lets such a definition win, exports it with a meaningless address and
+  refuses references to it.
+- GNU ld leaves an exported indirect function of a shared object to other modules with any `-Bsymbolic` option or dynamic list, unless it is
+  protected. LLD does so for `-Bsymbolic-functions`.
+  GNU ld and Bald still bind its GOT word to the file itself if no code calls it through the PLT. The comparisons accept either.
 - `--flavor ld.lld` searches [in LLD's order](../verification/SystemLinkLazy.lean).
   An archive offers its members when it is read, and a strong reference before
   or after it takes one at once. A library stays if any object needs it. A test

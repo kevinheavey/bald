@@ -6,7 +6,7 @@ about plain records and not about translated Rust, and is computed. A test runs 
 
 | Stage | Statement | Test | State |
 | --- | --- | --- | --- |
-| Shared libraries as inputs (121) | `LibraryClaim` in [LibraryStage](../verification/LibraryStage.lean) | [library_stage.py](../verification/library_stage.py) | Proved |
+| Shared libraries as inputs (121) | `LibraryClaim` in [LibraryStage](../verification/LibraryStage.lean) | [library_stage.py](../verification/library_stage.py) | Repaired, not landed. The proof here assumes that `Records::get` works past its last slot, and `join_runs` without a symbol for each key, which isn't so |
 | Slots (123) | `Slots.Claim` in [SlotStage](../verification/SlotStage.lean) | [slot_stage.py](../verification/slot_stage.py) | Ready to prove |
 | Dynamic tables (124) | `TablesClaim` in [TablesStage](../verification/TablesStage.lean) | [tables_stage.py](../verification/tables_stage.py) | Ready to prove |
 | Layout (125) | `LayoutClaim` in [ImageStage](../verification/ImageStage.lean) | [image_stage.py](../verification/image_stage.py) | Ready to prove |
@@ -181,10 +181,13 @@ already open. That Bald opens the same files with the same options belongs to 12
 - The same exports. Some more are allowed, such as `_end` (`incidental`).
 - Which sections stay is Bald's choice. They only have to include what the loader runs, the definitions of the names above, and all that the kept
   sections and their unwind records refer to. A section `x` belongs to that if a kept section uses `__start_x`, and of `.tm_clone_table` all parts stay or none. `Fits.home` and `Fits.closed` say this in the form that the later stages need.
+- With `--gc-sections`, Bald can keep more sections than the Lean linker. `Chosen.Claim` then says that Bald keeps the program with some of the sections that `Selection.allows` permits, and that its choice
+  fits this larger program. All later stages are about that one (`Chose` in [ClaimStages](../verification/ClaimStages.lean)). In static programs with glibc, GNU ld 2.42 takes notes outside memory
+  (`.note.stapsdt`) as starting points and keeps all that they refer to. That explains 122 of 125 extra sections in a Rust program, and Bald keeps as many as GNU ld there.
 
 [SelectionOrder](../verification/SelectionOrder.lean) proves for the Lean linker's selection that each section comes once, in the order of the files and of their sections (`choose_distinct`,
 `choose_orderly`), if each input section has its place as its number (`Numbered`).
-[SectionNumbers](../verification/SectionNumbers.lean) proves this for every command and disk (`program_numbered`): the reader numbers sections so, and all steps up to the selection keep it.
+[SectionNumbers](../verification/SectionNumbers.lean) proves this for every command and disk (`program_numbered`): the reader numbers sections so, and all steps up to the selection keep it. So the order needs no assumption for a command (`program_distinct`, `program_orderly`).
 
 `Chosen.Claim` leaves out the links that `System.beyond` names, and those whose relocations the Lean linker refuses.
 
@@ -395,10 +398,11 @@ It also held for Bald's files of 636 random links. Of more than 30,000 random ch
 These are open. A file that shows one is not a gap in the statement.
 
 - **Two unwind records for the same code.** With `--eh-frame-hdr`, GNU ld and Bald refuse them ("overlapping FDEs"), and LLD and the Lean linker link the file. `Excused.twice` allows it.
-- **Distances in data, in Bald and GNU ld 2.42.** A program with `.data; .long v-.` or `.quad v-.`, where a library has `v`, gets a dynamic R_X86_64_PC32 or PC64 in GNU
-  mode. glibc 2.39 doesn't start it ("causes overflow", "unexpected reloc type 0x18"). LLD and the Lean linker make a copy of `v`, which works.
-  For a name that nothing defines (`--unresolved-symbols=ignore-all`), only Bald writes the relocation (seed 1000203).
-  Stream 86 changes this in Bald. Seeds from 1000000 on of `system_link_meaning_random.py` have such distances.
+- **Distances in data, in GNU ld 2.42.** A program with `.data; .long v-.` or `.quad v-.`, where a library has `v`, gets a dynamic R_X86_64_PC32 or PC64.
+  glibc 2.39 doesn't start it ("causes overflow", "unexpected reloc type 0x18"). LLD, the Lean linker and Bald (since stream 86) make a copy of `v`, which works.
+  Seeds from 1000000 on of `system_link_meaning_random.py` have such distances: in 1,500 links the files of Bald are right, and eight of GNU ld are not.
+- **A loader without a dynamic section, in LLD 23.1.5.** For `clang -nostdlib -no-pie -fuse-ld=lld` LLD names a loader and writes no dynamic section. The program crashes. GNU ld and Bald name no loader.
+- **Empty relocations for the PLT, in GNU ld 2.42.** A PIE of Clang's code for thread-local variables can have an R_X86_64_NONE there, and glibc doesn't start it ("unexpected PLT reloc type 0x00").
 - **A call of a missing weak function, in the comparison.** GNU ld and Bald write `call 0` for `if (m) m();` in code that is not position-independent. The search for the places of a file
   takes 0 for a PLT entry and gives up. `Means` allows the call, and 129 has the search.
 - **`--exclude-libs ALL`, in the Lean linker.** A weak definition of an object wins, and an archive has others of the same name. GNU ld and Bald export the

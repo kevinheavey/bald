@@ -87,3 +87,29 @@ fn live_link_order_record_cannot_lose_its_owner() {
         t.link_fails(&linker, &args, "discarded section");
     }
 }
+
+/// A section goes with a copy of a group that loses, if it follows a member
+/// (`SHF_LINK_ORDER`) or another follower, also if that one comes later in
+/// the file. LLD refuses such a link.
+#[test]
+fn followers_of_a_lost_member_go_in_any_order() {
+    // Clang wants the symbol of an owner before its follower.
+    let Some(t) = AsmLinks::ready(&["as"], true) else { return };
+    let member = ".section .text.g,\"axG\",@progbits,group,comdat\n.globl g\ng: .Lg: ret\n";
+    let first =
+        t.obj("first", &format!(".globl _start\n_start: call g\nmov $60,%eax\nxor %edi,%edi\nsyscall\n{member}"));
+    t.write(
+        "second.s",
+        &format!(
+            ".section .follows.last,\"ao\",@progbits,.Lnext\n.quad 1\n.section .follows.next,\"ao\",@progbits,.Lg\n.Lnext: .quad 2\n{member}"
+        ),
+    );
+    t.tool("as", &["second.s", "-o", "second.o"]);
+    for linker in [gnu_ld(), t.bald("ld.bfd")] {
+        t.checked(&linker, "out", &[&first, "second.o"]);
+        let image = Image::read(&t.path("out"));
+        for name in [".follows.last", ".follows.next"] {
+            assert!(!image.has(name), "{} kept {name}", linker.display());
+        }
+    }
+}

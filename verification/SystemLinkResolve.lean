@@ -104,14 +104,32 @@ def referenceName (name : String) : String :=
 TLS descriptor. -/
 def moduleBase := "_TLS_MODULE_BASE_"
 
-/-- Names given by the layout unless an object defines them. Shared
-libraries can export their own `_end`, which must not be used. -/
+/-- Names that the layout gives for some kind of output, unless an object defines them. -/
 def layoutNames : List String :=
   ["_GLOBAL_OFFSET_TABLE_", "_DYNAMIC", "__ehdr_start", "__executable_start",
    "_etext", "etext", "__etext", "_edata", "edata", "__bss_start", "_end", "end",
    "__preinit_array_start", "__preinit_array_end", "__init_array_start", "__init_array_end",
    "__fini_array_start", "__fini_array_end", "__GNU_EH_FRAME_HDR",
    "__rela_iplt_start", "__rela_iplt_end", "__rel_iplt_start", "__rel_iplt_end", moduleBase]
+
+/-- What the output is, as far as the names of the layout depend on it. -/
+structure OutputForm where
+  shared : Bool := false
+  pic : Bool := false
+  static : Bool := false
+  lld : Bool := false
+
+/-- The names that the layout gives, with the visibility that they have at least. Other modules see those with zero, as with
+GNU ld and LLD. Shared libraries can export their own `_end`, which must not be used. A shared object of GNU ld finds the names of
+the startup tables elsewhere, if at all. -/
+def OutputForm.names (f : OutputForm) : List (String × Nat) :=
+  ([moduleBase,"_GLOBAL_OFFSET_TABLE_","_DYNAMIC","__ehdr_start","__GNU_EH_FRAME_HDR"].map (·,2)) ++
+  (["_etext","etext","_edata","edata","__bss_start","_end","end"].map (·,0)) ++
+  (if f.lld || !f.shared then ["__preinit_array_start","__preinit_array_end","__init_array_start","__init_array_end",
+    "__fini_array_start","__fini_array_end"].map (·,2) else []) ++
+  (if f.static || !f.pic then ["__rela_iplt_start","__rela_iplt_end","__rel_iplt_start","__rel_iplt_end"].map (·,2) else []) ++
+  if f.lld then [("__executable_start",2),("__dso_handle",2)] else
+    ("__etext",0)::if f.shared then [] else [("__executable_start",0),("__tdata_start",2)]
 
 /-- The values that the ABI gives to a base register. -/
 def registerNames : Machine → List String
@@ -165,6 +183,9 @@ def Claim.join (multiple : Bool) : CoreLink.Join Claim := fun name old new =>
   | .shared .replaces, .common _ _ false => .ok (false,old)
   | _, .shared _ => .ok (false,old)
   | _, _ => .ok (true,new)
+
+/-- Limits of the image that linkers can export without being asked. GNU ld and Bald export most of them only if a library of the link defines the name. -/
+def limits : List String := ["_edata","__bss_start","_end","edata","end","etext","_etext","__etext","__executable_start"]
 
 /-- Whether a definition is not used, because its section lost to an earlier
 group of the same signature or never enters the output (SHF_EXCLUDE). A definition in a section that
@@ -360,18 +381,26 @@ def InputSymbol.notes (m : Machine) (file : ObjectFile) (dropped : HashSet Nat) 
     ⟨answers.headD s.name,undefined && s.binding != 2 || s.location == .common,true,false,m.variant s.other,s.visibility⟩ ::
       if file.loses dropped s then [] else (answers.drop 1).map fun name => {name, visibility := s.visibility}
 
-/-- GNU ld ignores the visibility of a strong definition that loses to an earlier one. -/
+/-- GNU ld ignores the visibility of a strong definition that loses to an earlier one, but not that of a copy whose group
+is dropped. -/
 def Choosing.overruled (c : Choosing) (f i : Nat) : Bool :=
   let s := c.files[f]!.symbols[i]!
   c.multiple && !c.strictest && s.binding == 1 && (s.location matches .inside _ | .absolute) &&
+    !c.files[f]!.loses c.dropped[f]! s &&
     match c.owner ((definedNames s.name).headD s.name) with
     | (.regular g j,false) => g != f || j != i
     | _ => false
 
-/-- What a symbol of a chosen object says. -/
+/-- What a symbol of a chosen object says. A definition that stays is hidden if --exclude-libs names its archive, for LLD only
+if it wins. -/
 def Choosing.mentions (c : Choosing) (f i : Nat) : List Note :=
-  let notes := c.files[f]!.symbols[i]!.notes c.machine c.files[f]! c.dropped[f]!
-  if c.overruled f i then notes.map fun n => {n with visibility := 0} else notes
+  let file := c.files[f]!
+  let s := file.symbols[i]!
+  let hidden := file.withheld && s.location != .undefined && !file.loses c.dropped[f]! s &&
+    (!c.strictest || ((c.owner ((definedNames s.name).headD s.name)).1 matches .common ..) ||
+      (c.owner ((definedNames s.name).headD s.name)).1 == .regular f i)
+  let seen := fun v => if c.overruled f i then 0 else if hidden then strict v 2 else v
+  (s.notes c.machine file c.dropped[f]!).map fun n => {n with visibility := seen n.visibility}
 
 /-- The names that a library cannot do without. -/
 def SharedFile.notes (l : SharedFile) : List Note :=
@@ -418,11 +447,18 @@ def _root_.SystemLink.Global.own (g : Global) : Bool :=
   | .regular .. | .common .. | .layout _ => true
   | _ => false
 
-/-- Turn a missing name into one that the layout supplies. -/
-def reserve (names : List String) (sections : HashSet String) (g : Global) : Global :=
-  let bound := fun (p : String) => (g.name.dropPrefix? p).any fun s => sections.contains s.toString
-  if g.owner == .undefined && (names.contains g.name || bound "__start_" || bound "__stop_") then
-    {g with owner := .layout true, visibility := strict g.visibility 2}
+/-- `__start_name` and `__stop_name`, for a section with this name. -/
+def bound (sections : HashSet String) (name : String) : Bool :=
+  ["__start_","__stop_"].any fun p => (name.dropPrefix? p).any fun s => sections.contains s.toString
+
+/-- Turn a missing name into one that the layout supplies. The ends of a section count even if a library defines such a name.
+Other modules can see them, but not replace them. -/
+def reserve (names : List (String × Nat)) (sections : HashSet String) (g : Global) : Global :=
+  if (g.owner matches .undefined | .shared ..) && bound sections g.name then
+    {g with owner := .layout true, visibility := strict g.visibility 3}
+  else if g.owner == .undefined then match names.lookup g.name with
+    | some v => {g with owner := .layout true, visibility := strict g.visibility v}
+    | none => g
   else g
 
 /-- The libraries among the inputs. -/
@@ -616,6 +652,8 @@ structure Request where
   multiple : Bool := false
   /-- Follow LLD where the linkers treat tentative definitions differently. -/
   lld : Bool := false
+  /-- The output, for the names that the layout gives. -/
+  form : OutputForm := {}
 
 namespace Request
 variable (q : Request)
@@ -631,11 +669,13 @@ theorem assigned_none (h : q.source = none) : q.assigned = [] := by simp [assign
 
 private def offers : List String := (q.assignments.filter (·.provide)).map (·.name)
 
-private def boundaries : List String :=
-  registerNames q.machine ++ if q.source.isSome then Resolved.scriptNames else layoutNames
+/-- The names that the layout gives, with their visibility. -/
+def boundaries : List (String × Nat) :=
+  let names := {q.form with lld := q.lld}.names
+  (registerNames q.machine).map (·,2) ++ if q.source.isSome then names.filter (Resolved.scriptNames.contains ·.1) else names
 
 /-- Names that no library supplies, because the layout gives them. -/
-def supplied : Outlook := ⟨HashSet.ofList (q.boundaries ++ q.assigned ++ q.offers),q.lld⟩
+def supplied : Outlook := ⟨HashSet.ofList (q.boundaries.map (·.1) ++ q.assigned ++ q.offers),q.lld⟩
 
 /-- Names to look for: those of the command, and those that a script reads. -/
 def wanted : List String :=
@@ -648,9 +688,17 @@ def begin_ : Result Choosing := do
     ⟨"linker script",(q.assigned.map fun n => ⟨n,0,.assigned⟩).toArray,#[]⟩
   return {machine := q.machine, table, multiple := q.multiple, strictest := q.lld, order := #[.script]}
 
+/-- Names of the layout that a library defines, as those of old linkers do. The output then has them too, although nothing
+refers to them. No library has `__executable_start`, which linkers only give to programs. -/
+def shadowed (r : Resolved) : List String :=
+  let open_ := (q.boundaries.filter fun (n,v) => v == 0 && n != "__executable_start").map (·.1)
+  r.libraries.toList.flatMap fun l => (l.symbols.toList.filter fun s => s.defined && !s.hidden &&
+    (s.name.startsWith "__start_" || s.name.startsWith "__stop_" || open_.contains s.name)).map (·.name)
+
 def collect (c : Choosing) : Resolved :=
   let r := q.assigned.foldl (fun r n => (r.intern c n id).1) (Resolved.collect c q.wanted)
-  r.longest.foldl (fun r n => (r.intern c n id).1) r
+  let r := r.longest.foldl (fun r n => (r.intern c n id).1) r
+  (q.shadowed r).foldl (fun r n => (r.intern c n id).1) r
 
 /-- Give the layout the names that are left, and find the PROVIDE
 assignments that are needed. -/

@@ -8,6 +8,7 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
 from pathlib import Path
+import re
 import shutil
 import struct
 import subprocess
@@ -15,14 +16,36 @@ import tempfile
 
 import system_link
 import system_link_languages
-from link_reference_tools import driver_arguments, require
+from link_reference_tools import driver_arguments, require, run
 
 MODES = {"dynamic": ["-no-pie"], "pie": ["-pie"], "static": ["-static"], "static-pie": ["-static-pie"], "shared": ["-shared"]}
 REFUSED = "all refuse"
 # GNU ld 2.42 gives an indirect function one address in the data of a PIE and another in its code, so the program sees a difference.
 # It also takes the PLT entry of a variable that code calls for the variable, so a load reads instructions.
-FAULTS = {("aimed-pie", "gnu"): "differs: sections", ("called-dynamic", "gnu"): "reference to `environ' differs"}
+FAULTS = {("aimed-pie", "gnu"): "differs: sections", ("called-dynamic", "gnu"): "differs: sections",
+          # LLD names a loader in a program without a dynamic section, and glibc's loader crashes on it.
+          ("free-dynamic", "lld"): "differs: dynamic section", ("constants-dynamic", "lld"): "differs: dynamic section"}
 CONSTANTS = "static const int table[] = {1, 2, 3, 4};\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(*(const int *volatile *)&(const int *){table+2})); __builtin_unreachable(); }\n"
+COPIED = """
+#include <unistd.h>
+extern char **environ;
+void _start(void) { char **volatile *place = &environ; *place = *place; _exit(!*place); }
+"""
+JOINED = ["""
+extern const long known; __asm__(".section .mixed,\\"a\\"\\n.balign 8\\n.globl known\\nknown: .quad 0x1122334455667788\\n.previous");
+void _start(void) { __asm__ volatile("syscall" :: "a"(60), "D"((int)*(const volatile long *)&known & 127)); __builtin_unreachable(); }
+""", """
+__asm__(".section .mixed,\\"aw\\"\\n.balign 8\\nother: .quad 5\\n.section .jcr,\\"aw\\"\\n.balign 8\\n.quad other\\n.previous");
+"""]
+LARGE = """
+extern char _edata[], __bss_start[], _end[]; int small = 5, zero;
+__attribute__((section(".ldata,\\"awl\\",@progbits#"))) int large = 7;
+__attribute__((section(".lbss,\\"awl\\",@nobits#"))) char distant[70000];
+char *volatile ends[3] = {_edata, __bss_start, _end};
+int main(void) { return large+small+zero+distant[3]+(ends[0] > ends[2]) != 12; }
+"""
+OFFERED = "static int one(void) { return 1; }\nstatic void *pick(void) { return one; }\nint offered(void) __attribute__((ifunc(\"pick\")));\nint main(void) { return 0; }\n"
+MISSING = "extern void missing(void) __attribute__((weak)); void (*volatile table[2])(void) = {missing, 0}; int main(void) { return table[0] != 0; }\n"
 FREE = "static int work(int n) { return n+4; }\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(work(3))); __builtin_unreachable(); }\n"
 
 
@@ -103,6 +126,18 @@ def cases():
     # In the large model, code counts from the GOT, and Clang's unwind records have distances of 8 bytes.
     for mode in ("dynamic", "pie"):
         yield f"large-{mode}", {"main.c": system_link.SORT, "work.c": system_link.WORK}, ["-mcmodel=large"], [*MODES[mode], "-lm", "-pthread"]
+    # The program has no variable besides its copy of one of the C library.
+    yield "copied-dynamic", {"copied.c": COPIED}, ["-O1", "-fno-pie", "-fcf-protection=none"], ["-no-pie", "-nostartfiles", "-Wl,-z,now"]
+    yield "fixed-shared", {"fixed.c": "__thread int near = 5; int read_near(void) { return near; }\n"}, ["-O1", "-fPIC", "-ftls-model=initial-exec"], ["-shared"]
+    # Two inputs have the same section, and only one of them writes there. Linkers make one section that is writable.
+    for mode in ("static", "pie"):
+        yield f"joined-{mode}", {"reads.c": JOINED[0], "writes.c": JOINED[1]}, ["-O1"], [*MODES[mode], "-nostdlib", "-Wl,--gc-sections"]
+    # Nothing defines the name. GNU ld and Bald store a null pointer, and LLD asks the loader.
+    yield "missing-pie", {"missing.c": MISSING}, ["-O1", "-fPIE"], ["-pie"]
+    # Linkers put large data behind the end of the other data, which has the names.
+    yield "large-data-pie", {"ends.c": LARGE}, ["-O1", "-fPIE", "-mcmodel=medium"], ["-pie"]
+    # Only other modules can use this indirect function.
+    yield "offered-pie", {"offered.c": OFFERED}, ["-O1", "-fPIE"], ["-pie", "-Wl,-E"]
     yield "twins-static", {"twins.c": TWINS}, ["-O1", "-fno-pie", "-fcf-protection=none", "-fno-asynchronous-unwind-tables"], ["-static", "-nostdlib"]
     yield "headers", {"headers.s": HEADERS}, [], ["-shared", "-nostdlib", "-Wl,--eh-frame-hdr"]
     yield "provider", {"provider.c": system_link.PROVIDER}, ["-fPIC"], ["-shared", "-Wl,-soname,libprovider.so"]
@@ -141,6 +176,15 @@ def damages(data, program):
             for at in range(h[3]+12, h[3]+h[6], 8):
                 if h[4]+u("<i", data, at)[0] == entry:
                     change("unwind table", "<I", at+4, u("<I", data, at+4)[0]+4)
+                    record = near(h[4]+u("<i", data, at+4)[0])
+                    change("shared unwind record", "<I", record+4-u("<I", data, record+4)[0]+4, 4)
+            # A row for the PLT, whose record comes from the linker.
+            table = [u("<IIQQQQIIQQ", data, u("<Q", data, 40)[0]+64*i) for i in range(u("<H", data, 60)[0])]
+            names = table[u("<H", data, 62)[0]][4]
+            plt = [s for s in table if data[names+s[0]:].startswith((b".plt", b".iplt"))]
+            for at in range(h[3]+12, h[3]+12+8*u("<I", data, h[3]+8)[0], 8):
+                if any(s[3] <= h[4]+u("<i", data, at)[0] < s[3]+s[5] for s in plt):
+                    change("unwind table for the PLT", "<I", at+4, u("<I", data, at+4)[0]+4)
         if h[1] == 3:
             change("interpreter", "B", h[3]+1, data[h[3]+1] ^ 1)
         if h[1] == 7 and h[7] > 8:
@@ -162,6 +206,7 @@ def damages(data, program):
         if b[4] % 4096 and a[4]+a[7] <= b[4]//4096*4096:
             change("two segments in a page", "<Q", a[0]+40, b[4]-a[4])
             break
+    change("alignment of a segment", "<Q", loads[0][0]+48, 8)
     tags = {}
     for h in heads:
         if h[1] == 2:
@@ -169,6 +214,21 @@ def damages(data, program):
                 tags.setdefault(u("<Q", data, at)[0], (at, u("<Q", data, at+8)[0]))
     if 1 in tags:
         change("needed library", "<Q", tags[1][0], 21)
+        # The loader calls no function of a filter, and glibc stops at it in a program.
+        change("a tag that nobody asked for", "<Q", tags[1][0], 0x7fffffff)
+    if thread:
+        change("thread-local storage that no memory holds", "<Q", thread[0]+40, 2**62)
+    # A loader stops at the last record of versions, and not after the number of them.
+    for table, count, link, name in ((0x6ffffffe, 0x6fffffff, 12, "needed"), (0x6ffffffc, 0x6ffffffd, 16, "defined")):
+        if table in tags:
+            at = near(tags[table][1])
+            for _ in range(tags[count][1]-1):
+                at += u("<I", data, at+link)[0]
+            change(f"no end of the {name} versions", "<I", at+link, 16)
+    if 6 in tags and 1 in tags:
+        change("a global symbol without a name", "B", near(tags[6][1])+4, 0x10)
+    if 0x6ffffff9 in tags:
+        change("count of relative relocations", "<Q", tags[0x6ffffff9][0]+8, tags[8][1]//24+1)
     if 7 in tags:
         first, size = near(tags[7][1]), tags[8][1]
         rows = [(at, *u("<QIIq", data, at)) for at in range(first, first+size, 24)]
@@ -178,6 +238,19 @@ def damages(data, program):
                 change(name, "<q", row[0]+16, row[4]+1)
             if row:
                 change(name+" place", "<Q", row[0], row[1]+8)
+        # A kind that glibc refuses, a name outside of the table, and none where one is needed.
+        row = next((r for r in rows if r[2] == 6), None)
+        if row and row[3]:
+            change("unknown kind of relocation", "<I", row[0]+8, 4)
+            change("name of a relocation outside of the table", "<I", row[0]+12, 100000)
+            change("relocation without a name", "<I", row[0]+12, 0)
+        if not program and any(r[2] == 18 for r in rows) and 30 in tags:
+            change("flag for fixed thread offsets", "<Q", tags[30][0]+8, tags[30][1] & ~0x10)
+        relro = next((h for h in heads if h[1] == 0x6474e552), None)
+        # A copy that the library cannot write may lie in the segment.
+        copy = next((r[1] for r in rows if r[2] == 5 and relro and r[1] >= relro[4]+relro[7]), None)
+        if copy:
+            change("RELRO over a copy", "<Q", relro[0]+40, copy//4096*4096+4096-relro[4])
     for at, size in ((7, 8), (23, 2)):
         if at in tags and size in tags:
             for row in range(near(tags[at][1]), near(tags[at][1])+tags[size][1], 24):
@@ -187,6 +260,10 @@ def damages(data, program):
     if 23 in tags and 1 in tags:
         at = near(tags[23][1])
         change("jump slot", "<I", at+12, u("<I", data, at+12)[0]+1)
+        if u("<I", data, at+8)[0] == 7:
+            change("addend of a jump slot", "<q", at+16, 1)
+    if 20 in tags:
+        change("form of the relocations for the PLT", "<Q", tags[20][0]+8, 17)
     if 25 in tags and tags[27][1]:
         change("constructor count", "<Q", tags[27][0]+8, tags[27][1]-8)
     if 6 in tags and 0x6ffffef5 in tags:
@@ -195,6 +272,12 @@ def damages(data, program):
         chain = at+16+8*bloom+4*buckets
         # The table can start with names that are not defined.
         last = max(u(f"<{buckets}I", data, at+16+8*bloom))
+        if not last:
+            # Nobody finds a name in this table, but the loader looks for those of other files here.
+            bad = bytearray(data)
+            struct.pack_into("<Q", bad, at+16, 2**64-1)
+            struct.pack_into("<I", bad, at+16+8*bloom, 0x10000000)
+            out["hash table without names"] = bytes(bad)
         own = next((i for i in range(first, last+1) if u("<H", data, table+24*i+6)[0] and u("<Q", data, table+24*i+16)[0]), None)
         if own:
             change("hash table", "<I", chain+4*(own-first), u("<I", data, chain+4*(own-first))[0] ^ 2)
@@ -206,6 +289,9 @@ def damages(data, program):
             for i in range(1, first):
                 if u("<H", data, versions+2*i)[0] > 1:
                     change("version", "<H", versions+2*i, 1)
+                    break
+                    # A name that the file asks for, with a number that has no record. glibc runs that here.
+                    change("number of a version", "<H", versions+2*i, 0x7ffe)
                     break
     return out
 
@@ -239,6 +325,9 @@ def aimed(data):
             stop += 4+u("<I", data, stop)[0]
         if text and stop+4 <= text[4]+text[5]:
             out["no end of the unwind records"] = data[:stop]+b"\xf0\xff\xff\x0f"+data[stop+4:]
+            # The symbol table starts with zeros, but it isn't in memory.
+            far = next(s[4] for s in table if s[1] == 2)
+            out["an end of the unwind records outside of memory"] = data[:stop]+struct.pack("<I", far-stop-4)+data[stop+4:]
 
     # A resolver can also fill a pointer of the program. No other code should jump through it.
     pointer = at["known"][0]
@@ -363,11 +452,12 @@ def link(job):
         for label, command in linkers.items():
             if label.startswith("lld") != lld:
                 continue
-            p = subprocess.run([*command, *args, "-o", folder/label], cwd=folder, text=True, capture_output=True)
+            p = subprocess.run([*command, *args, f"-Map={folder/label}.map", "-o", folder/label], cwd=folder, text=True, capture_output=True)
             if p.returncode:
                 out.append((name, compiler, label, "refused by the linker: "+p.stderr.strip().splitlines()[0][:150]))
             else:
                 files.append(folder/label)
+                (folder/f"{label}.parts").write_text(parts((folder/f"{label}.map").read_text(errors="replace")))
         flavor = ["--flavor=ld.lld"] if lld else []
 
         def check(*paths):
@@ -404,6 +494,109 @@ def link(job):
     return out
 
 
+def misplaced(checker, folder):
+    """A copied variable has the alignment that it has in its library. The library changes after the link, so the copy no longer fits."""
+    folder.mkdir()
+    for align in (8, 4096):
+        words = "".join(f".globl {n}\n.type {n},@object\n.size {n},8\n" for n in "vw")
+        note = '.section .note.GNU-stack,"",@progbits\n'
+        run("as", "-o", folder/f"{align}.o", source=f"{words}.data\n.balign {align}\n.zero 64\nv: .quad 7\nw: .quad 8\n{note}")
+        run("ld.bfd", "-shared", "-soname", "l.so", folder/f"{align}.o", "-o", folder/"l.so")
+        run("as", "-o", folder/"m.o", source=f".globl _start\n_start: movl $w,%eax\nmovl $v,%eax\nret\n{note}")
+        args = ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", folder/"m.o", folder/"l.so"]
+        run("ld.bfd", *args, "-o", folder/f"from{align}")
+    p = subprocess.run([checker, folder/"from8", folder/"from4096", "--", *args], text=True, capture_output=True)
+    return [row.split(" ")[0] for row in p.stdout.splitlines()] == ["differs", "means"]
+
+
+def limits(linkers, checker, folder):
+    """A library defines the names of the limits of the image. Linkers then export their own ones, which nobody relies on."""
+    folder.mkdir()
+    names = ("end", "edata", "etext", "_etext", "__etext", "__executable_start")
+    data = "".join(f".globl {n}\n.type {n},@object\n.size {n},4\n{n}: .long 1\n" for n in names)
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    run("as", "-o", folder/"l.o", source=f".globl f\nf: ret\n.data\n{data}{note}")
+    run("ld.bfd", "-shared", "-soname", "l.so", folder/"l.o", "-o", folder/"l.so")
+    run("as", "-o", folder/"m.o", source=f".globl _start\n_start: call f@PLT\nret\n{note}")
+    answers = {}
+    for kind in ([], ["-pie"], ["-shared"]):
+        args = [*kind, "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", folder/"m.o", folder/"l.so"]
+        for name, linker in linkers.items():
+            run(*linker, *args, "-o", folder/name)
+            p = subprocess.run([checker, folder/name, "--", *(["--flavor", "ld.lld"] if name.startswith("lld") else []), *args], text=True, capture_output=True)
+            answers[name, *kind] = (p.stdout+p.stderr).strip()
+    return {k: a for k, a in answers.items() if not a.startswith("means")}
+
+
+
+def parts(text):
+    """The input sections of a map of GNU ld, Bald or LLD as the checker reads them: file, name, address and size."""
+    if "Linker script and memory map" in text:
+        rows = re.findall(r"^ (\S+)\s+0x([0-9a-f]+)\s+0x([0-9a-f]+) (\S.*)$", text[text.index("Linker script and memory map"):], re.M)
+        rows = [(file, name, at, size) for name, at, size, file in rows]
+    else:
+        rows = re.findall(r"^\s*([0-9a-f]+)\s+[0-9a-f]+\s+([0-9a-f]+)\s+\d+\s+(\S.*):\(([^()]+)\)$", text, re.M)
+        rows = [(file, name, at, size) for at, size, file, name in rows]
+    return "".join(f"{file}\t{name}\t{int(at, 16)}\t{int(size, 16)}\n" for file, name, at, size in rows)
+
+
+SPARED = """.globl _start
+.section .text._start,"ax",@progbits
+_start: call used
+lea table(%rip),%rax
+ret
+.section .text.used,"ax",@progbits
+used: ret
+.section .data.table,"aw",@progbits
+table: .quad used
+.section .text.pick,"ax",@progbits
+.type pick,@gnu_indirect_function
+pick: lea target(%rip),%rax
+ret
+.section .text.target,"ax",@progbits
+target: call helper
+ret
+.section .text.helper,"ax",@progbits
+helper: lea word(%rip),%rax
+ret
+.section .data.word,"aw",@progbits
+word: .quad helper
+.section .text.asks,"ax",@progbits
+asks: call pick
+ret
+.section .note.GNU-stack,"",@progbits
+"""
+
+
+def spared(checker, folder):
+    """A file has sections that --gc-sections could remove, and the loader calls a function in one of them. They have to be right, with all that
+    they refer to. This links without the option and asks about the command with it."""
+    folder.mkdir()
+    run("as", "-o", folder/"m.o", source=SPARED)
+    args = ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", folder/"m.o"]
+    run("ld.bfd", *args, f"-Map={folder/'map'}", "-o", folder/"whole")
+    (folder/"whole.parts").write_text(parts((folder/"map").read_text()))
+    where = {name: int(at) for _, name, at, _ in (line.split("\t") for line in (folder/"whole.parts").read_text().splitlines())}
+    data = (folder/"whole").read_bytes()
+    phoff, = struct.unpack_from("<Q", data, 32)
+    heads = [struct.unpack_from("<IIQQQQQQ", data, phoff+56*i) for i in range(struct.unpack_from("<H", data, 56)[0])]
+    bad = []
+    # The resolver's reference, a call in what it returns, and a reference in the function that this calls.
+    for name, step in ((".text.pick", 3), (".text.target", 1), (".text.helper", 3)):
+        at = where[name]+step
+        out = bytearray(data)
+        out[next(at-h[3]+h[2] for h in heads if h[0] == 1 and h[3] <= at < h[3]+h[5])] ^= 1
+        (folder/f"bad{name}").write_bytes(out)
+        bad.append(folder/f"bad{name}")
+    ask = lambda *words: subprocess.run([checker, *words], text=True, capture_output=True).stdout
+    good = ask(folder/"whole", "--", "--gc-sections", *args)
+    worse = ask("--copies", folder/"whole", *bad, "--", "--gc-sections", *args).splitlines()
+    # Without a map the sections are not known, so nothing explains the resolver.
+    (folder/"whole.parts").unlink()
+    return good.startswith("means") and len(worse) == 3 and all(row.startswith("differs") for row in worse) and \
+        not ask(folder/"whole", "--", "--gc-sections", *args).startswith("means")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("checker", type=Path, help="the compiled SystemLinkMeaningMain")
@@ -424,6 +617,10 @@ def main():
                     known = FAULTS.get((name, label))
                     print(f"{name:18} {compiler:6} {label:9} {problem or 'means'}{' as known' if known else ''}", flush=True)
                     bad += not problem.endswith(known) if known else bool(problem) and problem != REFUSED
+        require(misplaced(checker, Path(root)/"misplaced"), "a copy with too little alignment is accepted")
+        require(spared(checker, Path(root)/"spared"), "sections that the program does not need")
+        wrong = limits(linkers, checker, Path(root)/"limits")
+        require(not wrong, f"limits of the image: {wrong}")
     require(not bad, f"{bad} problems")
 
 

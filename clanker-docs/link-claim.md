@@ -47,7 +47,7 @@ lines. On 2026-12-24:
 | The reference linker, which both include | 26,308 |
 | The conditions of the first half, without the reference linker as a program (`Asks`, `Demand`, `Meets`) | 23,370 |
 | The same for the second half (`AsksSystem`, `Clashes`, `Shows`, `Excused`) | 9,911 |
-| `Means` alone | 2,349 |
+| `Means` alone | 2,354 |
 | `Meets` alone | 6,761 |
 
 So the general half says more and takes less than half as much reading. Almost all of the rest of the reference counts for
@@ -55,29 +55,37 @@ one word, "succeeds". The first half needs more because `Asks` names the finishe
 
 ## What a file has to mean
 
+With `--gc-sections`, a file can also contain unused sections of the inputs, and these are right, too (`Selection.allows`, `Selection.grown`). They are only sections that the option took away: no constructors, notes
+or tables that somebody walks over, and nothing between a `__start_x` and `__stop_x` that the program uses. A file has to name such a section only if something in it is needed, for example a function that the loader calls.
+Code that nothing reaches is not checked.
+
 `Means` lists 26 conditions with a name for each, and the [checker](#checking-a-file) prints the names of those that fail. In short:
 
-- **Contents.** Each section that is in the file has one address, its alignment, its access and its bytes. No two overlap. Each relocated
+- **Contents.** Each section that is in the file has one address, its alignment, its access and its bytes. Constants can be writable if a section of the same name is, since linkers join the two. No two overlap. Each relocated
   field leads to the definition that the command selects, directly or through a GOT word, PLT entry or copied variable. Changed
   instructions (GOT and thread-local accesses) must be one of the known forms. All references to one string or constant lead to the same copy, and
   all that see the address of an indirect function get the same one. No variable of the program is also a word of the GOT.
+  A program can settle that nothing defines an optional (weak) name and store a null pointer, but then nothing else in it asks the loader for that name.
 - **Which sections.** Everything that a needed section refers to is needed. So are the entry point, exports, constructors, startup code, notes
   and `SHF_GNU_RETAIN` sections. A linker can keep more than that, so the statement needs no exact set of live sections.
 - **Tables that code walks.** Constructors in order, `.init` and `.fini`, `__start_x` to `__stop_x`, and the tables of GCC's startup files.
 - **The kernel.** No two segments share a page, none is both writable and executable, and the other headers lie where they say. A program has its
   headers in memory, where startup code can find them from `__ehdr_start`.
-- **The loader.** Interpreter, needed libraries in order, soname, search paths, flags, exported symbols with versions, sizes and
+- **The loader.** Interpreter (and then a dynamic section), needed libraries in order, soname, search paths, flags, exported symbols with versions, sizes and
   visibility, requested symbols, hash tables, relocations and RELRO.
   The loader or startup code can write each word that it fills in. A static program at a fixed address only has relocations for resolvers.
+  The tables of versions end where a loader stops, each number of a version has a record, symbol 0 is local, the first DT_RELACOUNT relocations are relative ones, and there is no tag that neither the claim nor the
+  command knows. glibc 2.39 crashes or stops at files that break one of these rules, except perhaps for a number without a record.
 - **Unwinding.** A search of `.eh_frame_hdr` finds for each function its own record from the input, with its personality routine and
   exception table. The list of records that the startup code of a static program registers is right too, since the unwinder looks there first.
+  Every other row of the table leads to a record for the code that it names.
 
 ## What it does not say
 
-- Unwind records for PLT code, section headers and debug information. The last two have [a checker](link-debug-check.md) of their own.
+- The rules in unwind records for PLT code, section headers and debug information. The last two have [a checker](link-debug-check.md) of their own.
 - That a linker merges equal strings, or how much it relaxes.
 - Links with `--icf`, a placement script or another machine, and LLD mode. The system stages take them, and the comparison checks them.
-- What stands in `System.beyond`, three kinds of links that real commands hardly have. [The roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
+- What stands in `System.beyond`, four kinds of links that real commands hardly have. [The roadmap](lean-linker-roadmap.md#stream-129-the-limits-of-the-reference)
   explains each of them.
 
 ## What is assumed
@@ -114,7 +122,10 @@ python3 link_reference_covered.py "$LEAN_PATH/LinkReferenceCoveredMain"
 
 The checker prints `means`, `differs` with the conditions that fail, or `unknown` if it finds no places for the sections. The search for places is
 [SystemLinkCompare](system-link.md#comparing-other-linkers). It need not be trusted, since `Means` only asks whether places exist
-(`means_of_failures`). `outside`, with exit status 3, means that `System.beyond` leaves the link out.
+(`means_of_failures`). It can be stricter than the statement. If it finds no places at which the file is right, the checker takes those of the linker's own map from `FILE.parts`, if there is one
+([SystemLinkMeaningMap](../verification/SystemLinkMeaningMap.lean), `parts` in [the test](../verification/system_link_meaning.py)).
+`differs` with `unusual` means that the file is right, but breaks a [condition](../verification/ShortConditions.lean) of the proof about the
+[short description](short-program.md#the-output-file). No file here does. `outside`, with exit status 3, means that `System.beyond` leaves the link out.
 
 Results on 2026-12-24:
 
@@ -125,18 +136,23 @@ Results on 2026-12-24:
   record in `.eh_frame_hdr`, relocation, RELRO segment, another copy of a string, or a variable in place of a GOT word. The statement refuses all of them at
   the places of the good file, so not only the search does. For these, no other condition refuses the file: writable constants, a relocation that writes to
   read-only memory, a relocation that the startup code doesn't know, a PLT entry that ends in data or jumps through a variable of the program, program headers
-  that aren't where startup code looks for them, and no end of the registered unwind records. All but the first crash when they run.
+  that aren't where startup code looks for them, no end of the registered unwind records or one outside of memory, and a row of `.eh_frame_hdr` that leads from
+  PLT code to a wrong place. All but the first and the last crash when they run, and the last only matters to code that unwinds from a PLT entry. The same
+  holds for these, which were not all run: a variable that the program can write under RELRO, a copied variable with less alignment than in its library,
+  a LOAD segment whose stated alignment glibc refuses, a library with fixed thread offsets that doesn't say so, and an addend for a jump slot,
+  which musl adds and glibc ignores.
 - **Random flips**: 200 single bits in each of 15 files, compared with the older [comparison](system-link.md#comparing-other-linkers). Where they
-  differ, the statement refuses a relocation without a symbol that names one, and accepts damage to unwind records of PLT code and to section headers.
+  differ, the statement refuses a relocation without a symbol that names one, and accepts damage to the rules in unwind records of PLT code and to section headers.
 - **Random links** of objects, archives and libraries with a few names, in all kinds, half of them with less common options such as `--wrap`, `--defsym`,
   `--dynamic-list`, `--gc-keep-exported` and linker scripts like that of glibc. Each file of the reference and of Bald is right. A tenth of the
   links that the reference accepts are outside. The others were refused by all or by the reference, almost always for an undefined or repeated name.
-- **GNU ld 2.42 is wrong in five cases**, which the test knows. In each one the files of Bald and the reference are right:
+- **GNU ld 2.42 is wrong in six cases**, which the test knows. In each one the files of Bald and the reference are right:
   - With `-static-pie --export-dynamic`, it leaves thread offsets for a loader that does not run. A small C program linked that way crashes.
   - `--defsym g=v+8` in a shared object exports `g` with SHN_ABS, so the loader doesn't add the load address, and a data word
     that names `g` has no relocation. Programs that use `g` crash.
   - With `--gc-sections`, it doesn't export a tentative definition if a library before it has the name too.
   - It can keep a PLT entry for `__tls_get_addr` that nothing uses, and the program then needs a definition.
+  - With late binding, it can leave an empty relocation in the table for the PLT. glibc doesn't start the program ("unexpected PLT reloc type 0x00"). Seeds 73 and 614 have one.
   - In a PIE, an indirect function of the program has one address in data and another in code. A program that compares the two sees a difference.
 
 Checking its own file takes a third of the reference's time for a static C program, and about a sixth for a static C++ program or a Rust `dylib` with the

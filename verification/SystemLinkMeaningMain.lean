@@ -1,10 +1,12 @@
-import SystemLinkMeaningFind
+import SystemLinkMeaningMap
+import ShortConditions
 import LinkReferenceCommand
 import LinkReferenceUnfold
 import LinkReferenceSystemLimits
 
 /-! Check that a file means what `Meaning.Means` says about a linker command. The arguments are files, `--` and those of the
-linker. `own` stands for our own link. The exit status is 0 if all files are right, and 3 if the claim is not about the command.
+linker. `own` stands for our own link. `FILE.parts` beside a file can have its linker's map, with a line for each input section: the file, the name, the
+address and the size. The exit status is 0 if all files are right, and 3 if the claim is not about the command.
 
 `--copies` before a good file and damaged copies checks the copies at the places of the good one.
 `--flips SEED COUNT` before one file changes single bits of its loaded part and headers. For each change it asks the
@@ -12,21 +14,40 @@ statement, at the places of the good file, and the comparison. It prints the cha
 namespace SystemLink.Meaning
 open LinkReference LinkReference.Command
 
+/-- The places in a file, and the sections that it has besides the program. The search comes first. If the file does not mean
+the program there, `FILE.parts` can have the sections of the linker's map. -/
+def locate (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : String) (b : ByteArray) : IO (Result (Places × List Section)) := do
+  let searched : Result Places := do return found (← Compare.run (Compare.unloaded x b) b freedom) p
+  if let .ok w := searched then if let .ok [] := failures p w b then return .ok (w,[])
+  let parts := path ++ ".parts"
+  if !(← System.FilePath.pathExists parts) then return searched.map (·,[])
+  let parts := Parts.read (← IO.FS.readFile parts)
+  let known := p.sections
+  let names := p.enclosed
+  let more := p.more parts
+  let all := Std.HashSet.ofList more
+  let extra := if p.options.gc then more.filter (p.spare known all names) else []
+  return do return (← ofMap (p.grown extra) b parts,extra)
+
+/-- The conditions that fail. If there are none, also those under which the short description follows. -/
+def failuresOr (p : Selection) (w : Places) (b : ByteArray) (extra : List Section := []) : Result (List String) := do
+  let failed ← failures p w b extra
+  if !failed.isEmpty then return failed
+  return (Case.unusual ⟨p.grown extra,w,← File.open b w.startup⟩).map ("unusual "++·)
+
 def judge (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : String) : IO (Result (List String)) := do
   if path == "own" then
     return do
       let b ← x.emit
-      failures p (ofLayout x p (← View.read b x.machine x.startup) b) b
+      failuresOr p (ofLayout x p (← View.read b x.machine x.startup) b) b
   let b ← IO.FS.readBinFile path
-  let y := Compare.unloaded x b
-  return do failures p (found (← Compare.run y b freedom) p) b
+  return (← locate x p freedom path b) >>= fun (w,extra) => failuresOr p w b extra
 
 /-- Copies of one file with some damage, at the places of that file, so that the statement itself has to refuse them. -/
 def judgeCopies (x : Image) (p : Selection) (freedom : Compare.Freedom) (good : String) (paths : List String) : IO (List (String × Result (List String))) := do
-  let b ← IO.FS.readBinFile good
-  match Compare.run (Compare.unloaded x b) b freedom with
+  match ← locate x p freedom good (← IO.FS.readBinFile good) with
   | .error e => return paths.map (·,.error e)
-  | .ok a => paths.mapM fun (path : String) => return (path,failures p (found a p) (← IO.FS.readBinFile path))
+  | .ok (w,extra) => paths.mapM fun (path : String) => return (path,failures p w (← IO.FS.readBinFile path) extra)
 
 /-- A linear congruential generator is random enough here. -/
 def next (seed : Nat) : Nat := (seed*6364136223846793005+1442695040888963407) % 2^64

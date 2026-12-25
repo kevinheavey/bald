@@ -29,11 +29,23 @@ def gnu_fault(args, row):
     if "--gc-sections" in args and row.startswith("unknown gnu: missing or ambiguous export"):
         return True
     # An alias with an offset has SHN_ABS, so the loader does not add the load address, and a word that names it has no
-    # relocation (Bald's test `exports_of_moving_and_static_programs`).
-    if any(a.startswith("moved=") for a in args) and re.match("differs gnu: exports$|unknown gnu: .*missing relocation for `moved'", row):
+    # relocation (Bald's test `exports_of_moving_and_static_programs`). An alias of a hidden name can be a local symbol there.
+    if any(a.startswith("moved=") for a in args) and re.match(
+            "differs gnu: exports$|unknown gnu: (.*missing relocation for `moved'|invalid symbol hash table$)", row):
+        return True
+    # An indirect function that a library before the object also defines becomes an ordinary one, with the address of its resolver.
+    # One that a version script hides can be a local row between the dynamic symbols.
+    if re.match("unknown gnu: (different type or size of `n|invalid PLT entry$|invalid symbol hash table$)", row):
+        return True
+    # A call of a wrapped name that a version script lists goes to address zero.
+    if {"--wrap", "--version-script"} <= set(args) and row.startswith("unknown gnu: two addresses for") and row.endswith("0x0"):
         return True
     # For a name that an option lets it leave undefined, it can compute an address that moves with the image.
     if "--unresolved-symbols=ignore-all" in args and re.match("(differs|unknown) gnu:", row):
+        return True
+    # With late binding, it can leave empty relocations in the table for the PLT. glibc does not start such a program:
+    # "unexpected PLT reloc type 0x00".
+    if "now" not in args and row == "differs gnu: written words":
         return True
     # It keeps a PLT entry that nothing uses, whose name nothing in the link defines.
     return row == "unknown gnu: nothing provides `__tls_get_addr'"
@@ -58,6 +70,13 @@ def module(rng, unit, names):
             out.append(f".section .text.{name},\"ax\",@progbits\n.type {name},@function\n{name}: endbr64\nmov ${mark},%eax\nret\n.size {name},.-{name}")
         elif kind == "comdat":
             out.append(f".section .text.{name},\"axG\",@progbits,{name},comdat\n.type {name},@function\n{name}: endbr64\nmov ${mark},%eax\nret\n.size {name},.-{name}")
+        elif kind == "indirect":
+            # Two names, which have to compare equal.
+            twin = name+"b"
+            out.append(f"{binding} {twin}\n" + (f"{look} {twin}\n" if look else "") + f""".section .text.{name},"ax",@progbits
+                .type {name},@gnu_indirect_function\n.type {twin},@gnu_indirect_function
+                .Lown{name}: mov ${mark},%eax\nret
+                {name}: {twin}: endbr64\nlea .Lown{name}(%rip),%rax\nret\n.size {name},.-{name}\n.size {twin},.-{twin}""")
         elif kind == "data":
             out.append(f".data\n.balign 8\n.type {name},@object\n.size {name},8\n{name}: .quad {mark}")
         elif kind == "bss":
@@ -74,16 +93,18 @@ def module(rng, unit, names):
         kind = names[name]
         if name not in defined and rng.random() < 0.3:
             out.append(f".weak {name}")
+        if kind == "indirect" and rng.random() < 0.5:
+            name += "b"
         if kind == "thread":
             out.append(rng.choice([
                 f"movq {name}@gottpoff(%rip),%rax\nmovl %fs:(%rax),%eax",
                 f".byte 0x66\nleaq {name}@tlsgd(%rip),%rdi\n.value 0x6666\nrex64\ncall __tls_get_addr@PLT"]))
-        elif kind in ("function", "comdat"):
+        elif kind in ("function", "comdat", "indirect"):
             out.append(rng.choice([f"call {name}@PLT", f"movq {name}@GOTPCREL(%rip),%rax", f"call *{name}@GOTPCREL(%rip)"]))
         else:
             out.append(f"movq {name}@GOTPCREL(%rip),%rax")
         if kind != "thread" and rng.random() < 0.4:
-            out.append(f".section .data.rel,\"aw\"\n.balign 8\n.quad {name}+{rng.choice([0, 0, 4])}\n.text")
+            out.append(f".section .data.rel,\"aw\"\n.balign 8\n.quad {name}+{0 if kind == "indirect" else rng.choice([0, 0, 4])}\n.text")
     if rng.random() < 0.1:
         out.append(".weak moved\n.section .data.rel,\"aw\"\n.balign 8\n.quad moved\n.text")
     out.append(f"addq $8,%rsp\nret\n.size run{unit},.-run{unit}\n.section .rodata.str1.1,\"aMS\",@progbits,1\n.string \"{rng.choice(['one', 'two', 'three'])}\"")
@@ -146,11 +167,13 @@ def distances(seed, unit, names):
     return f".section .data.far,\"awR\"\n.balign 8\n.quad {rng.getrandbits(62)}\n{words}"
 
 
-def scenario(seed, folder):
-    """The arguments for one random link."""
+def scenario(seed, folder, indirect=False):
+    """The arguments for one random link, perhaps with indirect functions."""
     rng = random.Random(seed)
-    names = {f"n{i}": rng.choice(KINDS) for i in range(rng.randint(2, 5))}
+    names = {f"n{i}": rng.choice([*KINDS, "indirect"] if indirect else KINDS) for i in range(rng.randint(2, 5))}
     start = ".globl _start\n_start: endbr64\n"
+    # Startup code finds the relocations of a static program at a fixed address by these names.
+    ends = ".weak __rela_iplt_start,__rela_iplt_end\nmov $__rela_iplt_start,%edi\nmov $__rela_iplt_end,%esi\n"
     units = []
 
     def compile_(text):
@@ -177,7 +200,7 @@ def scenario(seed, folder):
     mode = rng.choice([["-shared"], ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"], ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"],
                        ["-static"], ["-static", "-pie", "--no-dynamic-linker"]])
     if mode[0] != "-shared":
-        inputs.insert(0, compile_(start+"".join(f".weak {name}\ncall {name}@PLT\n" if rng.random() < 0.3 else f"call {name}@PLT\n" for name in used)
+        inputs.insert(0, compile_(start+(ends if mode == ["-static"] else "")+"".join(f".weak {name}\ncall {name}@PLT\n" if rng.random() < 0.3 else f"call {name}@PLT\n" for name in used)
                                   + "ret\n.section .note.GNU-stack,\"\",@progbits\n"))
     if "-static" in mode:
         inputs = [i for i in inputs if not i.endswith(".so")]
@@ -197,7 +220,7 @@ def unusual(rng, names, folder, mode):
     (folder/"versions").write_text(rng.choice(["{ global: %s; run*; local: *; };\n", "V1 { global: %s; };\n", "{ local: %s; };\n"]) % name)
     (folder/"list").write_text("{ %s; };\n" % name)
     every = [["-z", "defs"], ["--allow-multiple-definition"], ["--unresolved-symbols=ignore-all"], ["-Bsymbolic-functions"], ["-u", name],
-             ["--defsym", f"extra={name}"], ["--defsym", "n9=0x1234"], ["--defsym", f"moved={name}+4"], ["--exclude-libs", "ALL"], ["--version-script", "versions"],
+             ["--defsym", f"extra={name}"], ["--defsym", "n9=0x1234"], ["--defsym", "n8=0" if names[name] == "indirect" else f"moved={name}+4"], ["--exclude-libs", "ALL"], ["--version-script", "versions"],
              ["--dynamic-list", "list"], [f"--export-dynamic-symbol={name}"], ["-z", "nocopyreloc"], ["-rpath", "/a:/b"], ["--hash-style=both"],
              ["-e", "run0"], ["-z", "pack-relative-relocs"], ["--wrap", name], ["-z", "noexecstack"], ["-init", "run0"], ["-z", "nodelete"],
              ["--no-allow-shlib-undefined"], ["-z", "origin"], ["--gc-sections", "--gc-keep-exported"], ["-z", "separate-code"]]
@@ -224,7 +247,7 @@ def check(job):
     seed, tools, root = job
     folder = root/str(seed)
     folder.mkdir()
-    args = scenario(seed, folder)
+    args = scenario(seed, folder, indirect=True)
     accepted, errors = [], {}
     for label, command in {"gnu": [tools["gnu"]], "bald": [tools["bald"], "--flavor", "ld.bfd"], "own": [tools["own"]]}.items():
         p = subprocess.run([*command, *args, "-o", label], cwd=folder, text=True, capture_output=True, timeout=60)
@@ -246,6 +269,8 @@ def check(job):
         problems += [row for row in rows if not row.startswith("means")] if len(rows) == len(files) else [p.stderr.strip()[:200]]
         if "bald" in errors and accepted != ["outside"]:
             problems.append(f"Bald refuses: {errors['bald']}")
+    elif errors["own"].endswith(": startup relocations") and not {"-shared", "-pie"} & set(args):
+        pass  # Nothing calls the resolvers, neither a loader nor the program.
     elif "does not mean" in errors["own"] or "internal error" in errors["own"]:
         problems.append(errors["own"])
     shutil.rmtree(folder)

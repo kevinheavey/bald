@@ -143,6 +143,14 @@ def check (args : List String) : IO UInt32 := do
     IO.println s!"outside: {why}"
     return 3
   let (c,unread) := r.chosen p
+  -- Bald keeps more under `--gc-sections`, and that has to fit, too.
+  let extra := c.extra p
+  if !p.allows extra then
+    let known := p.sections
+    let odd := extra.filter (!p.spare known (.ofList extra) p.enclosed ·)
+    IO.println s!"extra: {", ".intercalate ((odd.take 4).map fun s => let f := p.link.source.files[s.1]!; s!"{f.path}:{f.sections[s.2]!.name}")}"
+    return 1
+  let p := p.grown extra
   let used := (HashSet.ofList (c.used p)).toList
   let open_ := (used.filter fun k => unread.contains (p.link.name k)).map p.link.name
   if !decide (c.Fits p) then
@@ -153,7 +161,7 @@ def check (args : List String) : IO UInt32 := do
   if let x :: _ := missed then
     IO.println s!"missed {missed.length} of {bad.length}, first a {x.1}"
     return 1
-  IO.println s!"fits: {used.length} names, {open_.length} not shown, {bad.length} changes; {" ".intercalate (open_.take 8)}"
+  IO.println s!"fits: {used.length} names, {open_.length} not shown, {bad.length} changes, {extra.length} more sections; {" ".intercalate (open_.take 8)}"
   return 0
 
 end SystemLink.Stages
