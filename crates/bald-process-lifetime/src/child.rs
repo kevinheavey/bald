@@ -49,7 +49,7 @@ impl Exit {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use std::process::{Command, Stdio};
+    use std::process::Command;
 
     fn end(process: &str) {
         assert!(Command::new("kill").arg(process.trim()).status().unwrap().success());
@@ -67,6 +67,7 @@ mod tests {
     #[test]
     fn what_an_ended_process_wrote_comes_before_its_end() {
         use std::io::BufRead as _;
+        use std::process::Stdio;
         let script = "sleep 600 & echo $!; echo last";
         let mut child = Command::new("sh").args(["-c", script]).stdout(Stdio::piped()).spawn().unwrap();
         let exit = super::Exit::of(child.id()).unwrap();

@@ -95,8 +95,6 @@ theorem view_reads {b : ByteArray} {first last : Nat} {v : View} (ok : View.read
       cases direct
       obtain ⟨_,none_,parsed⟩ := bind_ok.mp parsed
       cases none_
-      obtain ⟨_,none_,parsed⟩ := bind_ok.mp parsed
-      cases none_
       obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed
       cases parsed
       refine ⟨read rfl ⟨_,rfl⟩,rfl,no_dynamic,by simpa [SystemLink.Machine.relocation,SystemLink.Machine.inPlace,x86_format,Format.relocation] using checked shape,.inl ⟨by simpa using empty,rfl⟩⟩
@@ -116,8 +114,6 @@ theorem view_reads {b : ByteArray} {first last : Nat} {v : View} (ok : View.read
         cases main
         obtain ⟨_,direct,parsed⟩ := bind_ok.mp parsed
         cases direct
-        obtain ⟨_,none_,parsed⟩ := bind_ok.mp parsed
-        cases none_
         obtain ⟨_,none_,parsed⟩ := bind_ok.mp parsed
         cases none_
         obtain ⟨_,_,parsed⟩ := bind_ok.mp parsed

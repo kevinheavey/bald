@@ -53,6 +53,30 @@ pub fn default_statement_metadata(
     )
 }
 
+/// The part of `image` past its code. A writable section ahead of the code (a
+/// note) does not start GNU ld's data segment.
+pub fn past_code<'a, 'b>(
+    image: &'a [&'b bald_layout_merge_types::OutputSection],
+) -> &'a [&'b bald_layout_merge_types::OutputSection] {
+    const KINDS: u64 = bald_elf_types::SHF_EXECINSTR | bald_elf_types::SHF_WRITE;
+    let code = image.iter().rposition(|s| s.flags & KINDS == bald_elf_types::SHF_EXECINSTR);
+    &image[code.unwrap_or(0)..]
+}
+
+/// ppc64's default script has `.sbss` ahead of `.data`, so `_edata` and
+/// `__bss_start` follow its zeros when no file contents do.
+pub fn small_zeros_end<'a>(
+    arch: bald_elf_types::Arch,
+    image: impl IntoIterator<Item = &'a bald_layout_merge_types::OutputSection>,
+) -> Option<u64> {
+    if !arch.is_ppc64() {
+        return None;
+    }
+    let mut image = image.into_iter().skip_while(|s| !s.is_nobits() || s.name.as_ref() != b".sbss");
+    let small = image.next()?;
+    image.all(|s| s.is_nobits()).then_some(small.addr + small.size)
+}
+
 /// Existing numeric fallback for symbols without typed ownership.
 #[inline]
 pub fn section_of_value(by_addr: &[(u64, u64, u32)], value: u64) -> Option<u32> {

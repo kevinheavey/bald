@@ -117,7 +117,7 @@ pub fn candidates<'a, 'link: 'a, T: ExtractionInput<'link>>(
     files: &'a [T],
     lazy: &LazyTable,
     plugin_libraries: bool,
-    values: &[bald_resolve_extract_types::expressions::Provide],
+    (values, requested): (&[bald_resolve_extract_types::expressions::Provide], &[bald_script_name::Name]),
 ) -> (Vec<usize>, Vec<&'a SharedObject<'link>>, bool) {
     let names = bald_resolve_extract_types::demand::script_names(values);
     let mut libraries = Vec::new();
@@ -153,6 +153,7 @@ pub fn candidates<'a, 'link: 'a, T: ExtractionInput<'link>>(
         };
         let candidate = dso.as_needed
             && (common
+                || requested.iter().any(|name| dso.definition(name.as_bytes()).is_some())
                 || names.iter().any(|name| dso.definition(name).is_some())
                 || dso.refs.iter().any(|reference| {
                     !reference.versioned

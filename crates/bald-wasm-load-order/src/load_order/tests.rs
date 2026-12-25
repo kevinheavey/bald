@@ -254,6 +254,53 @@ fn signature_miss_extracts_a_provider_without_a_pending_reference() {
 }
 
 #[test]
+fn a_waiting_parse_claims_its_groups() {
+    // Main needs name 0 from member 1, which needs 1 from member 2, which
+    // needs 2. Main and member 1 also define 2, and member 0 offers it first.
+    // Grouped, member 1's copy is discarded while main waits for it.
+    for (grouped, weak, extracted) in
+        [(true, true, &[1, 2, 0][..]), (true, false, &[1, 0, 2]), (false, true, &[1, 2]), (false, false, &[1, 2])]
+    {
+        let copy = || Symbol::new(2, 1, true).with_weak(weak).with_grouped(grouped);
+        let mut symbols = Symbols::default();
+        let mut main = symbols.start(0);
+        main.push(Symbol::new(0, 0, false));
+        main.push(copy());
+        let mut first = symbols.start(1);
+        first.push(Symbol::new(0, 0, true));
+        first.push(copy());
+        first.push(Symbol::new(1, 2, false));
+        let mut second = symbols.start(2);
+        second.push(Symbol::new(1, 0, true));
+        second.push(Symbol::new(2, 1, false));
+        symbols.start(3).push(Symbol::new(2, 0, true).with_weak(true));
+        let replay = order(&Input {
+            trace: false,
+            eager: 1,
+            positions: &[0, 0, 0],
+            definitions: &[&[2], &[0, 2], &[1]],
+            provider: &|id| [Some(1), Some(2), Some(0)][id],
+            members: &[Some(3), Some(1), Some(2)],
+            symbols: &symbols,
+            bitcode: &Symbols::default(),
+            bitcode_positions: &[],
+            met: &[],
+            met_names: &std::collections::HashSet::new(),
+            bitcode_members: &[None; 3],
+            selected_for: &[Some(2), Some(0), Some(1)],
+            roots: &[],
+            generated: &[],
+            active: &[true; 4],
+            names: 3,
+            libraries: &[],
+            variants: &[],
+        });
+        let order: Vec<_> = replay.extractions.iter().filter_map(|&(member, by)| by.and(Some(member))).collect();
+        assert_eq!(order, extracted, "{grouped} {weak}");
+    }
+}
+
+#[test]
 fn a_long_offer_chooses_one_trigger_and_then_extracts_earlier_providers() {
     const LAST: usize = 256;
     const FIRST_NEEDED: usize = 2 * LAST;

@@ -1,43 +1,21 @@
 use bald_error::implementation::{integer_context as int_context, integer_context_message as int_context_message};
-use bald_got_key::GotTarget;
 use bald_parallel_write::image::ImageMut;
 use std::ops::Range;
 
 use anyhow::{Context, Result, bail};
 use bald_elf_abi::{Sym, Sym32};
-use bald_elf_types::{
-    Arch, SHF_ALLOC, SHF_TLS, SHN_ABS, SHN_UNDEF, STB_GLOBAL, STB_WEAK, STT_FUNC, STT_GNU_IFUNC, STT_NOTYPE,
-    STT_OBJECT, STT_TLS, plain_binding,
-};
+use bald_elf_types::{Arch, SHF_ALLOC, SHF_TLS, STB_GLOBAL};
 use bald_error::InternalErrorExt as _;
 use bald_input_cache_state as cache;
 use bald_input_cache_types::SymbolSlot;
-use bald_input_types::{DynamicSymbolId, FileRef, GlobalId, InputSectionId, InputSymbolId, ObjectFile};
+use bald_input_types::{DynamicSymbolId, FileRef, InputSymbolId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
-use bald_layout_placement::DROPPED;
-use bald_layout_placement::EH_FRAME_SEC;
-use bald_layout_placement::MERGE_SEC;
-use bald_layout_types::{CopyAlias, DynInfo, DynStringOffset, DynamicMetadata, Layout};
+use bald_layout_types::{CopyAlias, DynInfo, Layout};
+use bald_output_dyn_entry::{Records, alias_symbol, section_at, validate_name_offset};
 use bald_par::Par;
-use bald_resolve_types::{Definition, Resolution, ScriptSection};
+use bald_resolve_types::Resolution;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
-
-/// Where an IFUNC's resolver is: its definition's address in the output,
-/// after any relaxation before it in its section.
-fn ifunc_resolver(layout: &Layout<'_>, obj: &ObjectFile, r: InputSymbolId, sym: &Sym) -> u64 {
-    let Some(section) = obj.sym_real_section(r.sym.index()) else {
-        return 0;
-    };
-    let value = layout.relocations.deletions.remap(InputSectionId::new(r.file, section), sym.st_value.into()).get();
-    layout
-        .sections
-        .placements
-        .get(r.file.index())
-        .and_then(|placements| placements.get(section.index()))
-        .filter(|p| p.out_sec.output_section().is_some())
-        .map_or(0, |p| layout.sections.outsecs[p.out_sec.output_index()].addr + p.offset + value)
-}
 
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn write_symbols<'link>(
@@ -55,7 +33,6 @@ pub fn write_symbols<'link>(
     let outsecs = &layout.sections.outsecs;
     let shared = layout.dynamic.shared;
     let pic = shared || layout.image.pie;
-    let tls_vaddr = layout.synthetic.tls.map_or(0, |tls| tls.vaddr);
     let iplt = &layout.synthetic.iplt;
     let script_metadata = bald_script_rejected::metadata::redefined(files, resolution, dynamic.lld);
     let output_ranges = validate_output_ranges(out.len(), layout, info, interp_path.len())?;
@@ -66,10 +43,6 @@ pub fn write_symbols<'link>(
     let sec_shndx: Vec<u16> =
         sec_indices.into_iter().map(|index| bald_layout_placement::symbol_section(index).0).collect();
     let common_shndx = layout.sections.common_sec.map(|sec| sec_shndx[sec.index()]).unwrap_or(0);
-    // Which allocated output section an address falls in, as ld and lld
-    // place a script symbol: inside one first, then the one ending there
-    // (`_end` after `.bss`), then one starting there. TLS sections hold
-    // offsets, not places.
     let mut by_addr: Vec<(u64, u64, u16)> = (layout.sections.order.iter())
         .map(|&section| (&outsecs[section], sec_shndx[section.index()]))
         .filter(|(o, _)| o.flags & SHF_ALLOC != 0 && o.flags & SHF_TLS == 0)
@@ -84,14 +57,6 @@ pub fn write_symbols<'link>(
         .find(|s| s.flags & SHF_ALLOC != 0 && s.flags & SHF_TLS == 0 && s.size != 0)
         .map_or(0, |s| s.addr + s.size);
     by_addr.sort_unstable();
-    let section_of_value = |value: u64| -> Option<u16> {
-        let below = &by_addr[..by_addr.partition_point(|&(addr, _, _)| addr <= value)];
-        (below.iter().rev())
-            .find(|&&(addr, end, _)| addr <= value && value < end)
-            .or_else(|| (below.iter().rev()).find(|&&(addr, end, _)| end == value && addr < end))
-            .or_else(|| below.last().filter(|&&(addr, _, _)| addr == value))
-            .map(|&(_, _, shndx)| shndx)
-    };
     // COPY relocations are keyed by global, while dynsyms use GNU-hash order.
     // Avoid rescanning all copies for each imported symbol. Reverse insertion
     // retains the first copy's address if a caller supplies a repeated global.
@@ -99,7 +64,7 @@ pub fn write_symbols<'link>(
         .copies
         .iter()
         .rev()
-        .map(|copy| (copy.global, (copy.address, section_of_value(copy.address).unwrap_or(0), copy.weak)))
+        .map(|copy| (copy.global, (copy.address, section_at(&by_addr, copy.address).unwrap_or(0), copy.weak)))
         .collect();
     // Incremental recording: every dynsym entry defined by a regular object
     // symbol gets an (input sym -> dynsym entry) slot.
@@ -121,413 +86,18 @@ pub fn write_symbols<'link>(
         && pic
         && !iplt.slots.is_empty()
         && (!resolution.defsym_aliases.is_empty() || !resolution.script_symbols.is_empty());
-    // One entry, and the input symbol that defines it when an object does.
-    let entry = |gidx: GlobalId, name_off: DynStringOffset| -> Result<(Sym, Option<InputSymbolId>)> {
-        validate_name_offset(name_off, dynamic.dynstr.len())?;
-        let g = resolution
-            .globals
-            .get(gidx.index())
-            .internal_context("internal error: dynamic symbol references missing global")?;
-        let assigned = resolution.values.get(gidx);
-        // LLD copies an alias's export metadata after choosing the native
-        // target's canonical address. An alias-only demand cannot change it.
-        let alias_owner = (inspect_ifunc_aliases
-            && match g.def {
-                Definition::Section(origin) => {
-                    files[origin.file.index()].symbols[origin.sym.index()].sym_type() == STT_GNU_IFUNC
-                }
-                Definition::LinkerDefined => {
-                    resolution.script_symbol(gidx).is_some_and(|symbol| symbol.sym_type == STT_GNU_IFUNC)
-                }
-                Definition::Common { .. }
-                | Definition::DiscardedCommon { .. }
-                | Definition::Absolute { .. }
-                | Definition::WeakUndef
-                | Definition::DeferredUndef
-                | Definition::Dynamic { .. } => false,
-            })
-        .then(|| bald_layout_ifunc_aliases::lld::native_owner(files, resolution, gidx))
-        .flatten();
-        let alias_resolver = alias_owner.map(|owner| {
-            !iplt.slots.contains_key(&GotTarget::global(owner))
-                || exports_ifunc_resolver(
-                    layout,
-                    dynamic.lld,
-                    resolution.globals[owner.index()].visibility(),
-                    iplt.canonical.contains(&GotTarget::global(owner)),
-                )
-        });
-        let script_resolver = ((pic || !dynamic.lld)
-            && (alias_owner.is_some()
-                || iplt.resolver_words.contains(&GotTarget::global(gidx))
-                || arch.is_x86_family()
-                || !dynamic.lld && (arch.is_aarch64() || arch.is_riscv()))
-            && matches!(g.def, Definition::LinkerDefined)
-            && alias_resolver.unwrap_or_else(|| !iplt.canonical.contains(&GotTarget::global(gidx))))
-        .then(|| {
-            iplt.slots
-                .get(&GotTarget::global(gidx))
-                .and_then(|slot| layout.synthetic.iplt_resolvers.get(slot.index()))
-                .copied()
-        })
-        .flatten();
-        let mut defined = None;
-        let (mut st_info, shndx, mut size, value) = match g.def {
-            Definition::Dynamic { sym_type: resolved_type, size, weak, .. } => {
-                let (sym_type, size) =
-                    dynamic.dynsym_undef_overrides.get(&gidx).copied().unwrap_or((u16::from(resolved_type), size));
-                let sym_type = sym_type as u8;
-                let copy = copy_addresses.get(&gidx);
-                let plt = dynamic.plt_map.contains_key(&gidx);
-                let (shndx, value, size) = match copy {
-                    Some(&(address, shndx, _)) => (shndx, address, size),
-                    // A canonical PLT address is published only for imports
-                    // whose address is taken in a dynamic executable.
-                    None if plt && !shared && dynamic.canonical_plts.contains(&gidx) => {
-                        (SHN_UNDEF, assigned.resolved_value(), 0)
-                    }
-                    None => (SHN_UNDEF, 0, 0),
-                };
-                // IFUNC is a property of a definition (GNU ld PR 10426).
-                let sym_type = undefined_type(sym_type, shndx);
-                let weak = if !dynamic.lld
-                    && let Some(&(_, _, weak)) = copy
-                {
-                    weak
-                } else {
-                    weak
-                };
-                let bind = if g.lost_copy == bald_resolve_types::LostCopy::Unique && layout.dynamic.gnu_unique {
-                    bald_elf_types::STB_GNU_UNIQUE
-                } else if weak {
-                    STB_WEAK
-                } else {
-                    STB_GLOBAL
-                };
-                ((bind << 4) | sym_type, shndx, size, value)
-            }
-            Definition::Section(r) => {
-                let file_index = r.file.index();
-                let obj = files
-                    .get(file_index)
-                    .internal_context("internal error: dynamic symbol references missing input file")?;
-                let sym = obj
-                    .symbols
-                    .get(r.sym.index())
-                    .internal_context("internal error: dynamic symbol references missing input symbol")?;
-                // The size shrinks with the bytes relaxation deleted inside
-                // the symbol, as in `.symtab` (GNU ld shrinks both).
-                let mut size = sym.st_size;
-                let mut shndx = if sym.is_abs() {
-                    SHN_ABS
-                } else {
-                    let section = obj
-                        .sym_real_section(r.sym.index())
-                        .internal_context("internal error: dynamic symbol definition has no input section")?;
-                    size = layout.relocations.deletions.remap_size(
-                        InputSectionId::new(r.file, section),
-                        sym.st_value,
-                        sym.st_size,
-                    );
-                    let p = layout
-                        .sections
-                        .placements
-                        .get(file_index)
-                        .and_then(|placements| placements.get(section.index()))
-                        .internal_context("internal error: dynamic symbol references missing placement")?;
-                    if p.out_sec == DROPPED {
-                        SHN_ABS
-                    } else if p.out_sec == EH_FRAME_SEC {
-                        layout
-                            .synthetic
-                            .eh_sec
-                            .and_then(|section| sec_shndx.get(section.index()).copied())
-                            .internal_context("internal error: unwind dynamic symbol has no output section")?
-                    } else if p.out_sec == MERGE_SEC {
-                        let merge_index = usize::try_from(p.offset)
-                            .map_err(|error| int_context(error, "merge-fragment index exceeds address space"))?;
-                        let fm =
-                            layout.sections.merge.get(merge_index).internal_context(
-                                "internal error: dynamic symbol references missing merge fragments",
-                            )?;
-                        *sec_shndx
-                            .get(fm.outsec.index())
-                            .internal_context("internal error: merge fragments reference missing output section")?
-                    } else {
-                        *sec_shndx.get(p.out_sec.output_index()).internal_context(
-                            "internal error: dynamic symbol placement references missing output section",
-                        )?
-                    }
-                };
-                let resolver = (sym.sym_type() == STT_GNU_IFUNC).then(|| ifunc_resolver(layout, obj, r, sym));
-                // Resolver-routed GOT references load their result from an IRELATIVE
-                // slot. Export its resolver too, so aliases and other modules
-                // obtain the same function address.
-                let pic_ifunc = resolver.is_some()
-                    && (iplt.resolver_words.contains(&GotTarget::global(gidx))
-                        || alias_resolver.unwrap_or_else(|| {
-                            exports_ifunc_resolver(
-                                layout,
-                                dynamic.lld,
-                                g.visibility(),
-                                iplt.canonical.contains(&GotTarget::global(gidx)),
-                            )
-                        }));
-                let value = if let Some(resolver) = resolver.filter(|_| pic_ifunc) {
-                    resolver
-                } else if sym.sym_type() == STT_TLS && sym.is_abs() {
-                    // An absolute TLS value is already a module-relative offset.
-                    assigned.resolved_value()
-                } else if sym.sym_type() == STT_TLS {
-                    // TLS offsets are ELF-width modular differences, including
-                    // unusual STT_TLS definitions outside a TLS input section.
-                    assigned.resolved_value().wrapping_sub(tls_vaddr)
-                } else {
-                    assigned.resolved_value()
-                };
-                let mut info = g.defined_info(plain_binding(sym.st_info, layout.dynamic.gnu_unique));
-                if !dynamic.lld
-                    && let Some(&(kind, original_size)) = dynamic.dynsym_undef_overrides.get(&gidx)
-                {
-                    info = (info & 0xf0) | kind as u8;
-                    if sym.st_size == 0 {
-                        size = original_size;
-                    }
-                }
-                // An IFUNC this module binds itself exports the address its
-                // own references use — its `.iplt` stub, which another
-                // module calls as a function. ELFv1
-                // exports the original resolver descriptor: copying an .igot
-                // descriptor during eager binding would copy unfilled words.
-                if resolver.is_some_and(|resolver| value != resolver) {
-                    info = (info & 0xf0) | STT_FUNC;
-                    size = 0;
-                    shndx = section_of_value(value).unwrap_or(shndx);
-                }
-                // An alias is its own GLOBAL, zero-sized symbol. Inheriting
-                // UNIQUE would coalesce unrelated RTLD_LOCAL plugin groups.
-                if resolution.is_defsym_alias(gidx) {
-                    size = 0;
-                    info = (STB_GLOBAL << 4) | (info & 0xf);
-                } else if recording {
-                    // Fixed-size aliases must not own their target's repairs.
-                    defined = Some(r);
-                }
-                (info, shndx, size, value)
-            }
-            Definition::Common { size, .. } => {
-                let tls = g.tls & bald_resolve_types::TLS_COMMON != 0;
-                let section = if tls {
-                    outsecs
-                        .iter()
-                        .position(|s| {
-                            s.flags & bald_elf_types::SHF_TLS != 0
-                                && assigned.resolved_value() >= s.addr
-                                && assigned.resolved_value() < s.addr + s.size
-                        })
-                        .map(|i| sec_shndx[i])
-                        .unwrap_or(0)
-                } else {
-                    common_shndx
-                };
-                (
-                    (STB_GLOBAL << 4) | g.common_type(dynamic.lld),
-                    section,
-                    size,
-                    assigned.resolved_value().wrapping_sub(if tls { tls_vaddr } else { 0 }),
-                )
-            }
-            Definition::LinkerDefined => (
-                (resolution
-                    .rejected_symbols
-                    .get(&gidx)
-                    .map_or(STB_GLOBAL, |o| {
-                        bald_script_rejected::binding(
-                            o,
-                            files,
-                            g.strong_reference().is_some()
-                                || resolution.undefined_assigned.binary_search(&gidx).is_err(),
-                        )
-                    })
-                    << 4)
-                    // Deferred aliases keep their target's type, as in .symtab.
-                    | if let Some(&(kind, _)) = script_metadata.as_deref().and_then(|metadata| metadata.get(&gidx)) {
-                        // The address of an IFUNC that has a PLT entry is that entry's.
-                        let entry = script_resolver.is_none() && iplt.slots.contains_key(&GotTarget::global(gidx));
-                        if kind == STT_GNU_IFUNC && entry { STT_FUNC } else { kind }
-                    } else if let Some(target) = resolution.aliased_layout_target(g.name())
-                    {
-                        match resolution.globals[target.index()].def {
-                            Definition::Dynamic { sym_type, .. } => sym_type,
-                            Definition::Section(_) | Definition::Common { .. } | Definition::LinkerDefined | Definition::Absolute { .. } | Definition::WeakUndef | Definition::DeferredUndef | Definition::DiscardedCommon { .. } => STT_OBJECT,
-                        }
-                    } else {
-                        // A script assignment's, as in .symtab.
-                        resolution.script_symbol(gidx).map_or(STT_NOTYPE, |s| {
-                            if s.sym_type == STT_GNU_IFUNC && script_resolver.is_none()
-                                && iplt.slots.contains_key(&GotTarget::global(gidx))
-                            {
-                                STT_FUNC
-                            } else {
-                                s.sym_type
-                            }
-                        })
-                    },
-                // Only synthesized markers take their section from their
-                // spelling. Explicit aliases and script assignments can
-                // use a marker-shaped name for an entirely different value.
-                match bald_resolve_types::start_stop_suffix(g.name())
-                    .filter(|_| resolution.start_stop_defined.contains(&gidx) && !resolution.is_defsym_alias(gidx))
-                {
-                    Some(suffix) => {
-                        let name = resolution.start_stop_section(suffix);
-                        outsecs
-                            .iter()
-                            .position(|section| section.name.as_ref() == name)
-                            .map(|section| sec_shndx[section])
-                            // Renamed on output (`data` in `.mbind.data`).
-                            .or_else(|| {
-                                let value = assigned.resolved_value();
-                                (value != 0).then(|| section_of_value(value)).flatten()
-                            })
-                            .unwrap_or(SHN_ABS)
-                    }
-                    // A script symbol whose value moves with the image (one
-                    // assigned in an output section, or from an address)
-                    // belongs to the section it falls in, so the loader
-                    // relocates it; only a fixed value is absolute.
-                    None if resolution.script_symbol(gidx).is_some_and(|s| s.sym_type == STT_GNU_IFUNC)
-                        && iplt.slots.contains_key(&GotTarget::global(gidx)) =>
-                    {
-                        section_of_value(script_resolver.unwrap_or_else(|| assigned.resolved_value()))
-                            .unwrap_or(SHN_ABS)
-                    }
-                    None if dynamic.lld
-                        && g.name() == b"__global_pointer$"
-                        && resolution.script_symbol(gidx).is_none() =>
-                    {
-                        outsecs.iter().position(|s| s.name.as_ref() == b".sdata").map_or(1, |index| sec_shndx[index])
-                    }
-                    None if !dynamic.lld
-                        && g.name() == b"__executable_start"
-                        && resolution.script_symbol(gidx).is_none()
-                        && resolution.absolute_assigned.binary_search(&gidx).is_err()
-                        && !resolution.is_defsym_alias(gidx) =>
-                    {
-                        outsecs
-                            .iter()
-                            .enumerate()
-                            .filter(|&(i, section)| section.flags & SHF_ALLOC != 0 && sec_shndx[i] != 0)
-                            .min_by_key(|&(i, _)| sec_shndx[i])
-                            .map_or(SHN_ABS, |(i, _)| sec_shndx[i])
-                    }
-                    None if resolution.undefined_assigned.binary_search(&gidx).is_ok() => SHN_UNDEF,
-                    // `--defsym g=v+8` moves with the image. GNU ld writes
-                    // SHN_ABS, to which glibc doesn't add the load address.
-                    // Any section will do for an address outside of all.
-                    None if resolution.moving_absolute_assigned.binary_search(&gidx).is_ok()
-                        && resolution.absolute_assigned.binary_search(&gidx).is_err() =>
-                    {
-                        let value = assigned.resolved_value();
-                        let below = by_addr.partition_point(|&(addr, _, _)| addr <= value);
-                        let nearest = by_addr[..below].last().or(by_addr.first()).map(|&(_, _, shndx)| shndx);
-                        section_of_value(value).or(nearest).unwrap_or(SHN_ABS)
-                    }
-                    // Layout has evaluated import aliases against COPY/PLT storage.
-                    // Its owner supersedes the pre-layout expression classification.
-                    None if let Some(&index) =
-                        resolution.script_sections.as_deref().and_then(|indices| indices.get(&gidx)) =>
-                    {
-                        if index == bald_resolve_types::SCRIPT_ABSOLUTE {
-                            SHN_ABS
-                        } else {
-                            sec_shndx.get(index as usize).copied().filter(|&index| index != 0).unwrap_or(SHN_ABS)
-                        }
-                    }
-                    // Placed as in .symtab: absolute, or where ld.lld puts
-                    // `f + 1` (in `f`'s section).
-                    None if let Some(script) = resolution.script_symbol(gidx)
-                        && script.section != ScriptSection::Evaluated =>
-                    {
-                        match script.section {
-                            ScriptSection::RelativeTo(base) => resolution
-                                .script_sections
-                                .as_deref()
-                                .and_then(|sections| sections.get(&gidx))
-                                .and_then(|&index| sec_shndx.get(index as usize).copied())
-                                .or_else(|| section_of_value(resolution.values.get(base).resolved_value()))
-                                .unwrap_or(SHN_ABS),
-                            ScriptSection::Evaluated | ScriptSection::Absolute => SHN_ABS,
-                        }
-                    }
-                    None if resolution.absolute_assigned.binary_search(&gidx).is_ok() => SHN_ABS,
-                    None => resolution
-                        .script_sections
-                        .as_deref()
-                        .and_then(|indices| indices.get(&gidx))
-                        .and_then(|&index| match index {
-                            bald_resolve_types::SCRIPT_ABSOLUTE => Some(SHN_ABS),
-                            index => sec_shndx.get(index as usize).copied(),
-                        })
-                        .filter(|&index| index != 0)
-                        .or_else(|| {
-                            section_of_value(bald_layout_symbol_range::lookup_address(
-                                bald_layout_symbol_range::array_lookup_name(g.name(), outsecs),
-                                assigned.resolved_value(),
-                                image_end,
-                                arch,
-                                !dynamic.lld,
-                                resolution.script_symbol(gidx).is_none(),
-                            ))
-                        })
-                        .unwrap_or(SHN_ABS),
-                },
-                script_metadata.as_deref().and_then(|metadata| metadata.get(&gidx)).map_or(0, |&(_, size)| size),
-                // A thread-local's value is its offset in the TLS segment.
-                match resolution.script_symbol(gidx) {
-                    Some(script) if script.sym_type == STT_TLS => assigned.resolved_value().wrapping_sub(tls_vaddr),
-                    _ => script_resolver.unwrap_or_else(|| assigned.resolved_value()),
-                },
-            ),
-            Definition::DiscardedCommon { size } => ((STB_GLOBAL << 4) | STT_OBJECT, SHN_ABS, size, 0),
-            Definition::Absolute { value, size, sym_type, .. } => ((STB_GLOBAL << 4) | sym_type, SHN_ABS, size, value),
-            Definition::WeakUndef | Definition::DeferredUndef => {
-                // Preserve the original GLOBAL binding for a naked strong
-                // undefined symbol; genuine weak imports remain WEAK.
-                let bind = if g.strong_reference().is_some() { STB_GLOBAL } else { STB_WEAK };
-                let sym_type = dynamic
-                    .dynsym_undef_overrides
-                    .get(&gidx)
-                    .map(|metadata| metadata.0 as u8)
-                    .unwrap_or_else(|| g.unresolved_type());
-                ((bind << 4) | undefined_type(sym_type, SHN_UNDEF), SHN_UNDEF, 0, 0)
-            }
-        };
-        if !dynamic.lld
-            && let Some(Definition::Dynamic { sym_type, size: original_size, .. }) =
-                resolution.original_script_defs.get(&gidx)
-        {
-            // `foo = 1` keeps the library's type, `foo = f` takes `f`'s.
-            if st_info & 0xf == STT_NOTYPE {
-                st_info |= sym_type;
-            }
-            size = *original_size;
-        }
-        // Resolution already merged declaration visibility at the winner.
-        // ppc64 also publishes where the definition's local entry point is.
-        let mut st_other = g.visibility();
-        if arch.variant_cc().is_some() && g.variant_cc {
-            st_other |= 0x80;
-        }
-        if matches!(arch, Arch::Ppc64 | Arch::Ppc64Be) && !iplt.canonical.contains(&GotTarget::global(gidx)) {
-            st_other |= if let Definition::Section(r) = g.def {
-                files[r.file.index()].symbols[r.sym.index()].st_other & 0xe0
-            } else {
-                dynamic.dynsym_undef_overrides.get(&gidx).map_or(0, |&(attributes, _)| (attributes >> 8) as u8)
-            };
-        }
-        let sym = Sym { st_name: name_off.get(), st_info, st_other, st_shndx: shndx, st_value: value, st_size: size };
-        Ok((sym, defined))
+    let records = Records {
+        files,
+        resolution,
+        layout,
+        dynamic,
+        script_metadata: script_metadata.as_deref(),
+        sec_shndx: &sec_shndx,
+        common_shndx,
+        by_addr: &by_addr,
+        image_end,
+        copy_addresses: &copy_addresses,
+        inspect_ifunc_aliases,
     };
     // Fill runs of the table in parallel. The hashed exports are ordered by
     // .gnu.hash bucket, so consecutive entries reach unrelated globals and
@@ -548,8 +118,9 @@ pub fn write_symbols<'link>(
                 aliases,
                 |alias| alias_symbol(alias, dynamic, &copy_addresses),
                 |global, index| {
-                    let (sym, defined) = entry(dynamic.dynsyms[global], dynamic.dynsym_name_offs[global])?;
-                    if recording && let Some(defined) = defined {
+                    let symbol = dynamic.dynsyms[global];
+                    let sym = records.entry(symbol, dynamic.dynsym_name_offs[global])?;
+                    if recording && let Some(defined) = records.owner(symbol) {
                         slots.push((defined, DynamicSymbolId::from_usize_unchecked(index)));
                     }
                     Ok(sym)
@@ -675,28 +246,6 @@ fn par_copy(par: &Par, destination: &mut [u8], source: &[u8]) {
     (par.chunks_mut(destination, CHUNK)).zip(par.chunks(source, CHUNK)).for_each(|(to, from)| to.copy_from_slice(from));
 }
 
-/// A DSO-side alias of a copy-relocated symbol, exported at the copy.
-fn alias_symbol(
-    alias: &CopyAlias,
-    dynamic: &DynamicMetadata,
-    copies: &FxHashMap<GlobalId, (u64, u16, bool)>,
-) -> Result<Sym> {
-    validate_name_offset(alias.name, dynamic.dynstr.len())?;
-    let copy = dynamic
-        .copies
-        .get(alias.copy.index())
-        .internal_context("internal error: dynamic-symbol alias references missing copy")?;
-    let (copy_value, shndx, _) = copies[&copy.global];
-    Ok(Sym {
-        st_name: alias.name.get(),
-        st_info: (if alias.weak { STB_WEAK } else { STB_GLOBAL } << 4) | alias.sym_type,
-        st_other: 0,
-        st_shndx: shndx,
-        st_value: copy_value,
-        st_size: alias.size,
-    })
-}
-
 struct SymbolOutputRanges {
     symbol_count: usize,
     interp: Option<Range<usize>>,
@@ -771,39 +320,6 @@ fn validate_payload_range(
     Ok(start..end)
 }
 
-fn exports_ifunc_resolver(layout: &Layout<'_>, lld: bool, visibility: u8, canonical: bool) -> bool {
-    let arch = layout.target.arch;
-    let pic = layout.dynamic.shared || layout.image.pie;
-    // A PIC image's PC-relative IFUNC address is its stub (PR 34256), which
-    // its words hold too: export that. ELFv1 exports descriptors.
-    if pic && canonical && arch != Arch::Ppc64V1 {
-        return false;
-    }
-    arch == Arch::X86_64 && !canonical
-        // A protected IFUNC binds locally (GNU ld PR 33260): export the
-        // address the library's own words use. s390x and LoongArch words
-        // name the `.iplt` stub, so those export it as a function.
-        || !lld
-            && layout.dynamic.shared
-            && visibility == 3
-            && !matches!(arch, Arch::S390x | Arch::LoongArch64 | Arch::LoongArch32)
-        || arch == Arch::Ppc64V1
-        || (!lld || !canonical)
-            && (pic || (arch.is_aarch64() || arch.is_riscv()) && !canonical)
-            && (arch.is_x86_family()
-                || arch.is_arm()
-                || arch.is_ppc64()
-                || arch.is_aarch64()
-                || arch.is_riscv())
-}
-
-fn validate_name_offset(offset: DynStringOffset, dynstr_len: usize) -> Result<()> {
-    if offset.index() >= dynstr_len {
-        return Err(bald_error::internal("internal error: dynamic-symbol name extends past .dynstr"));
-    }
-    Ok(())
-}
-
 /// This arm owns generated bytes; ordinary input-only .interp contents stay intact.
 pub fn write_static_interpreter(out: &mut ImageMut<'_>, section: &OutputSection, path: &str) -> Result<()> {
     let required =
@@ -823,11 +339,4 @@ pub fn write_static_interpreter(out: &mut ImageMut<'_>, section: &OutputSection,
     bytes[..path.len()].copy_from_slice(path.as_bytes());
     bytes[path.len()] = 0;
     Ok(())
-}
-
-/// An undefined symbol is a function, never an IFUNC: IFUNC is a property of
-/// a definition, which the loader finds elsewhere (GNU ld PR 10426).
-#[inline(always)]
-pub fn undefined_type(sym_type: u8, shndx: u16) -> u8 {
-    if sym_type == STT_GNU_IFUNC && shndx == SHN_UNDEF { STT_FUNC } else { sym_type }
 }

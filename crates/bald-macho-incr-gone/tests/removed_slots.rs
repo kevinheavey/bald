@@ -12,6 +12,7 @@ fn claims_belong_to_their_atoms_and_share_one_bitmap() {
         section_attrs: 0,
         pinned: false,
         shared: false,
+        end_label: false,
     };
     let rows = |offset| {
         vec![

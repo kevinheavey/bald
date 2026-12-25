@@ -25,3 +25,6 @@ tempfile.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-output-policy.workspace = true
 libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+bald-output-windows-map.workspace = true

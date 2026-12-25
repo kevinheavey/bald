@@ -42,6 +42,7 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
 ) -> Result<(Selection, Vec<usize>)> {
     let provisional = values.is_some();
     let values = values.unwrap_or_else(|| roots.expressions.map_or(&[], |plan| plan.provides.as_slice()));
+    let fresh_scan = || DemandScan::requesting(par, storage.name_hash().keys(), roots.requested());
     let expanded = expressions::prepare(files, roots.undefined, roots.expressions, |plan| {
         let mut reading = roots;
         reading.expressions = Some(plan);
@@ -53,7 +54,7 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
                     files,
                     libraries,
                     live,
-                    &mut None,
+                    &mut fresh_scan(),
                 )
             });
             selection.live
@@ -65,7 +66,7 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
     let mut live = eager_inputs(files);
     if live.iter().all(|is_live| *is_live) && roots.expressions.is_none_or(|p| p.externs.is_empty()) {
         if provisional && !roots.ld_lld {
-            held::retain_libraries(par, name_hash_keys, files, values, &mut live, &mut None);
+            held::retain_libraries(par, name_hash_keys, files, values, &mut live, &mut fresh_scan());
         }
         return Ok((Selection::eager(live), Vec::new()));
     }
@@ -123,7 +124,7 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
         &lazy,
         &wrap_rename,
         lto.library_rescan.is_some(),
-        values,
+        (values, roots.requested()),
     );
     let common_names = bald_resolve_extract_shadows::common_names::potential(name_hash_keys, files, &lazy);
     let mut file_seeds = collect_eager_seeds(
@@ -194,7 +195,6 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
         scan.absorb(hits, &live, !group_libraries.passes.is_empty());
     }
     held::rooted_ir_libraries(par, (name_hash_keys, files, Some(&lazy)), roots, &[], &live, &mut scan);
-    DemandScan::force_archive_roots(&mut scan, files, undefined, forced, (name_hash_keys, &lazy));
     let mut shadows = dso_shadows(
         name_hash_keys,
         &lazy,
@@ -676,7 +676,9 @@ where
         held::defer_unneeded(par, name_hash_keys, files, live, &mut scan, &mut held);
     }
     let mut conditional = if !chosen.lld_order() && shadows.has_conditional() {
-        bald_resolve_extract_worklist::conditional::References::new(files, file_seeds, shadows, lazy)
+        bald_resolve_extract_worklist::conditional::References::new(files, file_seeds, shadows, lazy, || {
+            scan.as_ref()?.requests(par, name_hash_keys)
+        })
     } else {
         None
     };

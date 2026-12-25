@@ -147,3 +147,20 @@ fn gnu_import_libraries_need_an_entry_function() {
     fails(&t, "ld.bfd", &["--cmse-implib", &library], "no symbol found for import library");
     assert!(link(&t, "ld.lld", &["--cmse-implib", &library]).0);
 }
+
+#[test]
+fn gnu_explains_missing_static_libraries_and_overridden_strips() {
+    let Some(t) = start() else { return };
+    let hint = "have you installed the static version of the absent library ?";
+    for options in [&["-Bstatic", "-labsent"][..], &["-static", "-labsent"]] {
+        fails(&t, "ld.bfd", options, hint);
+    }
+    let (_, stderr) = link(&t, "ld.bfd", &["-labsent"]);
+    assert!(stderr.contains("cannot find -labsent") && !stderr.contains(hint), "{stderr}");
+
+    let list = t.path("keep");
+    std::fs::write(&list, "_start\n").unwrap();
+    let list = format!("--retain-symbols-file={}", list.display());
+    warns(&t, "ld.bfd", &["-s", &list], "--retain-symbols-file' overrides `-s' and `-S'");
+    quiet(&t, "ld.bfd", &[&list, "-s"]);
+}

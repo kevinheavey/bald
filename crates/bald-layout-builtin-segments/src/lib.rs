@@ -337,8 +337,9 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
             }
             if !headers_taken && headers_apart && placed[seg_idx].is_none() {
                 headers_taken = true;
-                *vaddr = pages.wrapping_align_up(*vaddr);
-                *off = pages.wrapping_align_up(*off);
+                let headers = if control.ld_lld { separate } else { SeparateCode::Loadable };
+                (*vaddr, *off) = user_placement::next_segment_start(headers, PF_R, flags, *vaddr, *off, page)
+                    .ok_or_else(|| missing("LOAD segment address overflows"))?;
             }
             if seg_idx == 0 && rotation.is_some_and(|(_, restore)| restore) {
                 *vaddr = initial_vaddr;

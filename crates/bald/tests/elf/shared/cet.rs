@@ -77,8 +77,8 @@ void _start(void) { exit(5); }
     let (_, output) = t.link(&["-z", "cet-report=warning"]);
     let warning = assert_success(&output);
     assert!(
-        warning.contains("missing GNU_PROPERTY_X86_FEATURE_1_IBT")
-            && warning.contains("missing GNU_PROPERTY_X86_FEATURE_1_SHSTK"),
+        warning.contains("file does not have GNU_PROPERTY_X86_FEATURE_1_IBT property")
+            && warning.contains("file does not have GNU_PROPERTY_X86_FEATURE_1_SHSTK property"),
         "{warning}"
     );
     let (_, output) = t.link(&["-z", "cet-report=error"]);

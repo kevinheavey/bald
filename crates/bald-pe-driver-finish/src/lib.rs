@@ -303,6 +303,22 @@ pub fn finish<'link>(
             (&mut heap_reserve, &mut heap_commit),
         );
     }
+    if i386 {
+        // Flags shared with an x64 link, such as `--image-base=0x140000000`.
+        for (name, value) in [
+            ("image base", image_base.as_mut()),
+            ("stack reserve", Some(&mut stack_reserve)),
+            ("stack commit", Some(&mut stack_commit)),
+            ("heap reserve", Some(&mut heap_reserve)),
+            ("heap commit", Some(&mut heap_commit)),
+        ] {
+            if let Some(value) = value.filter(|value| **value > u64::from(u32::MAX)) {
+                let kept = *value & u64::from(u32::MAX);
+                warnings.push(format!("{name} {value:#x} does not fit a 32-bit image: using {kept:#x}").into());
+                *value = kept;
+            }
+        }
+    }
     // What patches record of the archives is worked out alongside the link,
     // which receives it when it records its state.
     // The stripped companion is regenerated on a changed link. Exact null
@@ -526,10 +542,10 @@ pub fn finish<'link>(
         icf,
         verbose: lld && input_context.verbose(),
         map_names: (request.print_map || !lld_map_files.is_empty() || !msvc_map_files.is_empty())
-            .then(|| bald_pe_map::display_names(&objects, &paths)),
+            .then(|| bald_pe_map::display_names(&objects, &paths, &datas)),
         pdb_names: pe_args.pdb.is_some().then(|| {
             let base = pe_args.pdb_source_path.as_ref().map(|path| native_name(path));
-            bald_pe_map::pdb_names(par, &objects, &paths, base.as_deref())
+            bald_pe_map::pdb_names(par, &objects, (&paths, &datas), base.as_deref())
         }),
         no_map_demangle: pe_args.no_demangle || !diagnostics.demangles(),
         lld_map: request.print_map || !lld_map_files.is_empty(),
@@ -538,7 +554,6 @@ pub fn finish<'link>(
         ..Default::default()
     };
     if let Some(image_base) = image_base {
-        ensure!(!i386 || image_base <= u64::from(u32::MAX), "image base {image_base:#x} does not fit a 32-bit image");
         let first_section = image_base.checked_add(u64::from(pe_args.header.section_alignment));
         if first_section.is_none() && !pe_args.lld_link && !ld_lld {
             warnings.push("section below image base".into());
@@ -865,7 +880,7 @@ pub fn finish<'link>(
         }
     };
     let retained = (input_context.cache_read().cache_path())
-        .map(|cache| (output.to_path_buf(), pe_args.pdb.clone(), cache.to_path_buf()));
+        .map(|cache| (output.to_path_buf(), bald_pe_driver_relink_commit::kept_sides(request), cache.to_path_buf()));
     let delay_load = &opts.delay_load;
     let late_archives = late_archive_sender
         .filter(|_| matches!(pending, Recording::Deferred(_)))
@@ -903,11 +918,9 @@ pub fn finish<'link>(
             relink_files::save_patch(context, bytes);
         }
         if patch.is_some()
-            && let Some((output, pdb, cache)) = retained
+            && let Some((output, sides, cache)) = retained
         {
-            context.defer(move |par, _| {
-                bald_pe_driver_relink_commit::retain_outputs(par, &output, pdb.as_deref(), &cache)
-            });
+            context.defer(move |par, _| bald_pe_driver_relink_commit::retain_outputs(par, &output, &sides, &cache));
         }
     });
     timer.phase("pe-write");

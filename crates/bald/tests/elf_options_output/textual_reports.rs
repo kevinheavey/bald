@@ -416,3 +416,99 @@ fn gnu_tls_only_static_link_spends_no_memory_on_got_plt() {
     let ram = usage.lines().find(|line| line.trim_start().starts_with("RAM:")).unwrap_or_default();
     assert!(ram.contains(" 20 B"), "RAM usage should be 20 B as in GNU ld:\n{usage}");
 }
+
+/// GNU ld carries on past a refused but complete layout to its dependency
+/// rule: a failed `ASSERT`, a full region, overlapping sections. An error that
+/// stops the layout leaves no rule.
+#[test]
+fn a_refused_layout_still_writes_the_gnu_dependency_rule() {
+    skip_unless!(available("as"), "skipping: no as");
+    let case = Case::new();
+    case.assemble("a", ".globl _start\n_start: ret\n.data\n.long 1\n");
+    let scripts = [
+        ("SECTIONS { .text : { *(.text) } } ASSERT(0, \"no\")\n", true),
+        (
+            "MEMORY { r : ORIGIN = 0x1000, LENGTH = 2 } SECTIONS { .text : { *(.text) } >r .data : { *(.data) } >r }\n",
+            true,
+        ),
+        ("SECTIONS { .text 0x1000 : { *(.text) } .data 0x1000 : { *(.data) } }\n", true),
+        ("SECTIONS { .data : { *(.data) . = 1; } }\n", false),
+    ];
+    for linker in [bald_test_support_host_tools::gnu_ld(), case.dir.join("ld")] {
+        for (script, rule) in &scripts {
+            case.write("s.ld", script);
+            let _ = std::fs::remove_file(case.dir.join("out.d"));
+            let out = command_in(&linker, &case.dir)
+                .args(["-T", "s.ld", "a.o", "-o", "out", "--dependency-file=out.d"])
+                .output()
+                .unwrap();
+            let name = format!("{} {script}{}", linker.display(), String::from_utf8_lossy(&out.stderr));
+            assert!(!out.status.success(), "{name}");
+            let text = std::fs::read_to_string(case.dir.join("out.d")).unwrap_or_default();
+            assert_eq!(
+                text.starts_with("out:") && text.contains("a.o") && text.contains("s.ld"),
+                *rule,
+                "{name}{text}"
+            );
+        }
+    }
+}
+
+/// ld64.lld's map lists a stub under the dylib it calls into, and the pointer
+/// the stub loads as the linker's own.
+#[test]
+fn macho_map_attributes_stubs_to_their_dylib() {
+    skip_unless!(available("clang"), "skipping: no clang");
+    let case = Case::new();
+    let common = ["-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-dylib"];
+    for (name, text) in
+        [("l", ".globl _l\n_l: ret\n"), ("k", ".globl _k\n_k: ret\n"), ("u", ".globl _u\n_u: b _k\n b _l\n")]
+    {
+        case.write(&format!("{name}.s"), text);
+        let (source, object) = (format!("{name}.s"), format!("{name}.o"));
+        command_in("clang", &case.dir)
+            .args(["-target", "arm64-apple-macos13", "-c", &source, "-o", &object])
+            .checked_output();
+    }
+    let link = |args: &[&str]| {
+        command_in(bald_bfd_executable(), &case.dir)
+            .args(["-flavor", "darwin"])
+            .args(common)
+            .args(args)
+            .checked_output();
+    };
+    link(&["l.o", "-install_name", "l.dylib", "-o", "l.dylib"]);
+    link(&["k.o", "-install_name", "k.dylib", "-o", "k.dylib"]);
+    link(&["u.o", "k.dylib", "l.dylib", "-o", "u.dylib", "-map", "u.map"]);
+    let map = case.read("u.map");
+    let owners = |symbol: &str| -> Vec<&str> {
+        let rows = map.lines().filter(|line| line.ends_with(symbol));
+        rows.map(|line| &line[line.find('[').unwrap()..=line.find(']').unwrap()]).collect()
+    };
+    let listed = |file: &str| map.lines().find(|line| line.ends_with(file)).unwrap().split(']').next().unwrap();
+    assert_eq!(owners(" _k")[0], format!("{}]", listed("k.dylib")), "{map}");
+    assert_eq!(owners(" _l")[0], format!("{}]", listed("l.dylib")), "{map}");
+}
+
+/// ld64.lld writes `-dependency_info` for a link its inputs fail, so Xcode
+/// knows which files to watch.
+#[test]
+fn a_failed_macho_link_still_writes_its_dependency_info() {
+    skip_unless!(available("clang"), "skipping: no clang");
+    let case = Case::new();
+    case.write("u.s", ".globl _u\n_u: b _missing\n");
+    command_in("clang", &case.dir).args(["-target", "arm64-apple-macos13", "-c", "u.s", "-o", "u.o"]).checked_output();
+    for input in ["u.o", "nosuch.o"] {
+        let _ = std::fs::remove_file(case.dir.join("dep"));
+        let out = command_in(bald_bfd_executable(), &case.dir)
+            .args(["-flavor", "darwin", "-arch", "arm64", "-platform_version", "macos", "13.0", "13.0", "-dylib"])
+            .args(["u.o", input, "-o", "out.dylib", "-dependency_info", "dep"])
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let ledger = std::fs::read(case.dir.join("dep")).unwrap_or_else(|error| panic!("{input}: no ledger: {error}"));
+        let records: Vec<_> = ledger.split(|&byte| byte == 0).collect();
+        assert!(records.iter().any(|record| record.starts_with(b"\x10") && record.ends_with(b"u.o")), "{ledger:?}");
+        assert!(records.contains(&&b"\x40out.dylib"[..]), "{ledger:?}");
+    }
+}

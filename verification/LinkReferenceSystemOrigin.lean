@@ -190,17 +190,31 @@ private theorem package_bare {m : SystemLink.Machine} {text : ByteArray} {f : Ob
   simp only [List.mem_toArray,List.mem_cons,List.not_mem_nil,or_false] at hc
   rcases hc with rfl | rfl <;> rfl
 
-/-- The inputs of a planned image, unless identical code folding has rewritten them. The linker itself only adds an
-object without relocations, for --package-metadata. -/
-theorem plan_inputs {j : Command.Job} {disk : Files} {x : SystemLink.Image} {stage : LinkFinish.Stage} {notes : Command.Notes}
-    (ok : (plan j : Snapshot _).run disk = .ok (x,stage,notes)) (whole : j.finish.icf = none) :
-    ∃ o own inputs, SystemLink.prepare own inputs = .ok x ∧
-      ∀ f ∈ inputs.flatMap Input.objects, Opened disk ⟨j.finish,o⟩ f ∨ ∀ c ∈ f.sections, c.relocs = #[] := by
-  unfold plan at ok
-  obtain ⟨_,_,ok⟩ := snap_ok.mp ok
-  obtain ⟨⟨_,chosen,_⟩,first,ok⟩ := snap_ok.mp ok
-  unfold System.opened at first
-  obtain ⟨⟨src,text⟩,_,first⟩ := snap_ok.mp first
+/-- The libraries behind others have no objects. -/
+theorem copied_bare {j : Command.Job} {paths : List String} {o : SystemLink.Options} {inputs xs : List Input} {more : List SystemLink.SharedFile}
+    (ok : copied j paths o inputs more = .ok xs) {x : Input} (mem : x ∈ xs) {f : ObjectFile} : f ∉ x.objects := by
+  intro hf
+  unfold copied at ok
+  split at ok
+  · cases ok
+    obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
+    cases hf
+  · obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+    obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+    cases ok
+    obtain ⟨_,_,same⟩ := List.mem_filterMap.mp mem
+    split at same
+    · cases same; cases hf
+    · split at same <;> cases same
+      cases hf
+
+/-- The objects among the inputs of a command come from the disk. The linker itself only adds the object with the note
+about the package, for --package-metadata. -/
+theorem opened_inputs {j : Command.Job} {disk : Files} {src : ScriptSource.State} {o : SystemLink.Options} {inputs : List Input}
+    (ok : (System.opened j : Snapshot _).run disk = .ok (src,o,inputs)) :
+    ∀ f ∈ inputs.flatMap Input.objects, Opened disk ⟨j.finish,o⟩ f ∨ ∃ m text, f ∈ (package m text).objects := by
+  unfold System.opened at ok
+  obtain ⟨⟨src,text⟩,_,first⟩ := snap_ok.mp ok
   obtain ⟨m,_,first⟩ := snap_ok.mp first
   obtain ⟨o,_,first⟩ := snap_ok.mp first
   obtain ⟨inputs,opened,first⟩ := snap_ok.mp first
@@ -210,35 +224,47 @@ theorem plan_inputs {j : Command.Job} {disk : Files} {x : SystemLink.Image} {sta
     cases (show (Except.error _ : CoreLink.Result _) = Except.ok _ from failed)
   · simp only [none_,Bool.false_eq_true,ite_false] at first
     obtain ⟨more,_,first⟩ := snap_ok.mp first
+    obtain ⟨_,libs,first⟩ := snap_ok.mp first
     cases Except.ok.inj first
-    have ok := lift_ok.mp ok
-    simp only [whole] at ok
-    obtain ⟨⟨_,_⟩,same,ok⟩ := CoreLink.bind_ok.mp ok
-    cases same
-    obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
-    obtain ⟨y,made,ok⟩ := CoreLink.bind_ok.mp ok
-    obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
-    have : y = x := by
-      dsimp only at ok
-      split at ok
-      all_goals
-        obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
-        cases ok; rfl
-    subst this
-    refine ⟨chosen,_,_,made,fun f hf => ?_⟩
+    intro f hf
     rcases List.mem_append.mp (List.flatMap_append ▸ hf) with hf | hf
     case inr =>
       obtain ⟨_,mem,hf⟩ := List.mem_flatMap.mp hf
-      obtain ⟨_,_,rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp mem)
-      exact .inr (package_bare hf)
+      obtain ⟨text,_,rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp mem)
+      exact .inr ⟨_,text,hf⟩
     -- The libraries behind others have no objects.
     refine .inl (inputs_opened opened f ?_)
     rw [go_objects]
+    rw [SystemLink.Input.placeAll_objects] at hf
     rcases List.mem_append.mp (List.flatMap_append ▸ hf) with hf | hf
-    · rwa [SystemLink.Input.placeAll_objects] at hf
+    · exact hf
     · obtain ⟨_,mem,hf⟩ := List.mem_flatMap.mp hf
-      obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
-      cases hf
+      exact (copied_bare (lift_ok.mp libs) mem hf).elim
+
+/-- The inputs of a planned image, unless identical code folding has rewritten them. The linker itself only adds an
+object without relocations, for --package-metadata. -/
+theorem plan_inputs {j : Command.Job} {disk : Files} {x : SystemLink.Image} {stage : LinkFinish.Stage} {notes : Command.Notes}
+    (ok : (plan j : Snapshot _).run disk = .ok (x,stage,notes)) (whole : j.finish.icf = none) :
+    ∃ o own inputs, SystemLink.prepare own inputs = .ok x ∧
+      ∀ f ∈ inputs.flatMap Input.objects, Opened disk ⟨j.finish,o⟩ f ∨ ∀ c ∈ f.sections, c.relocs = #[] := by
+  unfold plan at ok
+  obtain ⟨_,_,ok⟩ := snap_ok.mp ok
+  obtain ⟨⟨_,chosen,_⟩,first,ok⟩ := snap_ok.mp ok
+  have ok := lift_ok.mp ok
+  simp only [whole] at ok
+  obtain ⟨⟨_,_⟩,same,ok⟩ := CoreLink.bind_ok.mp ok
+  cases same
+  obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨y,made,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+  have : y = x := by
+    dsimp only at ok
+    split at ok
+    all_goals
+      obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+      cases ok; rfl
+  subst this
+  exact ⟨chosen,_,_,made,fun f hf => (opened_inputs first f hf).imp_right fun ⟨_,_,mem⟩ => package_bare mem⟩
 
 /-- A relocation of a section as the disk has it: a row of a relocation table in an object. -/
 structure Relocation (disk : Files) (r : Reader) (q : SystemLink.Reloc) where

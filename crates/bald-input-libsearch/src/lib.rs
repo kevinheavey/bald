@@ -16,7 +16,7 @@ use anyhow::Result;
 use bald_args_common::{Input, InputKind};
 use bald_input_cache_state as cache;
 use bald_input_load::InputContext;
-use bald_input_selection::ScriptPlace;
+use bald_input_selection::{Directory, ScriptPlace};
 use bald_par::Once;
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
@@ -438,15 +438,16 @@ impl<'a> LibrarySearch<'a> {
         self.probe_compatible(par, input_context, path, name)
     }
 
-    /// Every directory to search in order: the given ones, then the default ones.
+    /// Every directory to search in order.
     fn places<'s>(&'s self, context: &'s InputContext<'_>) -> impl Iterator<Item = (&'s LibrarySearch<'s>, usize)> {
-        let own = (0..self.first).map(move |index| (self, index));
-        own.chain(
-            std::iter::once_with(move || self.defaults(context))
-                .flatten()
-                .flat_map(|search| (0..search.dirs.len()).map(move |index| (search, index))),
-        )
-        .chain((self.first..self.dirs.len()).map(move |index| (self, index)))
+        let defaults = move || self.defaults(context);
+        (0..).map_while(move |index| {
+            let usual = || defaults().map_or(0, |search| search.dirs.len());
+            match bald_input_selection::directory(index, self.first, self.dirs.len(), usual)? {
+                Directory::Given(at) => Some((self, at)),
+                Directory::Usual(at) => defaults().map(|search| (search, at)),
+            }
+        })
     }
 
     /// Resolve `-l<name>` in GNU order: per directory, `lib<name>.so` then
@@ -468,7 +469,7 @@ impl<'a> LibrarySearch<'a> {
             });
         cache::note_misses(context.cache_recorder(), &absent);
         let found = found.or_else(|| self.other_width(context)?.find(par, context, name, static_mode).ok());
-        found.ok_or_else(|| missing_library(context, name))
+        found.ok_or_else(|| missing_library(context, name, static_mode))
     }
 
     /// GNU ld takes an RV64 library in an RV32 link, and refuses only a
@@ -503,7 +504,7 @@ impl<'a> LibrarySearch<'a> {
                 search.candidate(par, context, index, file, &display_name, &mut absent).ok()
             });
         cache::note_misses(context.cache_recorder(), &absent);
-        found.ok_or_else(|| missing_library(context, &display_name))
+        found.ok_or_else(|| missing_library(context, &display_name, static_mode))
     }
 }
 
@@ -565,12 +566,9 @@ impl bald_library_target::Library for Probe<'_, '_> {
 }
 
 impl LibrarySearch<'_> {
-    /// Explicit paths precede lazy GNU defaults, including for script INPUTs. Those of scripts come after them.
-    pub fn all_dirs(&self, context: &InputContext<'_>) -> impl Iterator<Item = &PathBuf> {
-        self.dirs[..self.first]
-            .iter()
-            .chain(std::iter::once_with(move || self.defaults(context)).flatten().flat_map(|search| search.dirs.iter()))
-            .chain(&self.dirs[self.first..])
+    /// The directories in the order of the search, also for the names in scripts.
+    pub fn all_dirs<'s>(&'s self, context: &'s InputContext<'_>) -> impl Iterator<Item = &'s PathBuf> {
+        self.places(context).map(|(search, index)| &search.dirs[index])
     }
 
     /// Probe a candidate for a script's `INPUT`/`GROUP` name: GNU ld skips
@@ -628,9 +626,13 @@ fn skips_incompatible(input_context: &InputContext<'_>) -> bool {
 
 /// An absent `-l` library, in each reference's words: a missing file, not
 /// a malformed input.
-fn missing_library(input_context: &InputContext<'_>, name: &str) -> anyhow::Error {
+fn missing_library(input_context: &InputContext<'_>, name: &str, static_mode: bool) -> anyhow::Error {
     let text = if input_context.lld() {
         format!("unable to find library -l{name}")
+    } else if static_mode {
+        format!(
+            "cannot find -l{name}: No such file or directory\nhave you installed the static version of the {name} library ?"
+        )
     } else {
         format!("cannot find -l{name}: No such file or directory")
     };

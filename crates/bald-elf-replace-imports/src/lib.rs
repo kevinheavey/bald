@@ -627,9 +627,11 @@ impl Visibility {
             }
         }
         // A name the image does not define was undefined, or defined in a
-        // section the link dropped. The view of it that goes changes
-        // nothing while nothing names it still: what does would bind as
-        // it is seen without the view.
+        // section the link dropped. The view of it that goes, of either,
+        // changes nothing while nothing names it still: what does would
+        // bind as it is seen without the view, and be exported if defined.
+        let found: FxHashSet<_> = names.iter().map(|name| hashes(name)).collect();
+        referred.extend(self.lost.iter().filter(|lost| !found.contains(lost)));
         self.hidden_still(&mut referred, keys, changed, shelf);
         if !referred.is_empty() && named_still(par, &referred, keys, changed, shelf, (image, exports))? {
             return Err("a dropped undefined visibility needs a full link".into());

@@ -108,25 +108,21 @@ pub fn scan(bytes: &[u8]) -> Result<Vec<Operand>> {
                 13 => operand(&mut r, Kind::Element, &output)?,
                 _ => {}
             },
-            0xfe if matches!(r.read_var_u32()?, 0..=2 | 0x10..=0x4e) => {
-                ensure!(r.read_var_u32()? & 32 == 0, OrderedAccess);
-            }
             _ => {}
         }
         ensure!(expected == checked.get(), "unsupported type-bearing instruction in GC object");
     }
     Ok(output.into_inner())
 }
-/// An atomic access with a memory ordering, which the pinned parser reads as
-/// the offset. A dedicated scanner test covers these.
-#[derive(Debug)]
-struct OrderedAccess;
-impl std::fmt::Display for OrderedAccess {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("atomic access with a memory ordering")
-    }
+/// Whether `bytes` may hold an atomic access with a memory ordering, whose
+/// ordering the pinned parser reads as the start of the offset, so that it can
+/// refuse the instruction or lose its place. Dedicated scanner tests cover these.
+pub fn may_order_atomics(bytes: &[u8]) -> bool {
+    (0..bytes.len()).filter(|&at| bytes[at] == 0xfe).any(|at| {
+        let mut r = wasmparser::BinaryReader::new(&bytes[at + 1..], 0);
+        matches!(r.read_var_u32(), Ok(0..=2 | 0x10..=0x4e)) && r.read_var_u32().is_ok_and(|flags| flags & 32 != 0)
+    })
 }
-impl std::error::Error for OrderedAccess {}
 /// The pinned parser predates FP16 and relaxed SIMD's
 /// `f32x4.relaxed_dot_bf16x8_add_f32` (0xfd 0x114). Dedicated scanner tests
 /// cover those instructions and their immediates, and `atomic.fence acqrel`.
@@ -140,10 +136,10 @@ pub fn unsupported_by_pinned_parser(error: &wasmparser::BinaryReaderError) -> bo
 }
 
 pub fn compare(bytes: &[u8]) {
-    let old = scan(bytes);
-    if old.as_ref().is_err_and(|error| error.is::<OrderedAccess>()) {
+    if may_order_atomics(bytes) {
         return;
     }
+    let old = scan(bytes);
     if old
         .as_ref()
         .err()

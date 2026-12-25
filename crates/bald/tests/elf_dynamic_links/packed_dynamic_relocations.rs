@@ -650,3 +650,34 @@ fn relr_rewrite_checks_the_cursor_of_the_linked_image() {
         }
     }
 }
+
+/// An input section called `.relr.dyn` keeps its own bytes beside the linker's
+/// table. The two shared one section, whose size counted only the table: a
+/// small input was overwritten, a larger one ended in an internal error.
+#[test]
+fn an_input_named_relr_dyn_does_not_share_the_packed_table() {
+    let target = bald_test_support_drivers::gcc::X86_64;
+    if !target.usable() {
+        return;
+    }
+    let dir = &scratch_dir();
+    let bin = bald_test_support_drivers::gcc::bald_bin(dir, &["ld.bfd", "ld.lld"]);
+    for (count, sum) in [(1, 1), (100, 5050)] {
+        let source = format!(
+            "#include <stdio.h>\n\
+             __asm__(\".section .relr.dyn,\\\"a\\\",@progbits\\n.balign 8\\nmine:\\n\"\n\
+             \".set i, 1\\n.rept {count}\\n.quad i\\n.set i, i + 1\\n.endr\\n.text\\n\");\n\
+             extern const long mine[] __attribute__((visibility(\"hidden\")));\n\
+             static int x = 3;\nint *p = &x;\n\
+             int main(void) {{ long sum = 0; for (int i = 0; i < {count}; i++) sum += mine[i];\n\
+             printf(\"%ld %d\\n\", sum, *p); return 0; }}\n"
+        );
+        std::fs::write(dir.join("m.c"), source).unwrap();
+        for linker in ["-fuse-ld=bfd", "-fuse-ld=lld"] {
+            target.link(dir, &bin, &[linker, "-O1", "-fPIE", "-pie", "-Wl,-z,pack-relative-relocs", "m.c", "-o", "m"]);
+            assert_eq!(target.run(dir, "m"), format!("{sum} 3\n"), "{linker}");
+            let types = section_types(&dir.join("m"));
+            assert!(types.contains(&(".relr.dyn".into(), "RELR".into())), "{linker}: {types:?}");
+        }
+    }
+}

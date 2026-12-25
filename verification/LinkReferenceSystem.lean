@@ -37,6 +37,15 @@ private def scripts [Disk m] (l : Command.Loading) (lld : Bool) :
     patterns := patterns ++ s.rules.map (·.pattern)
   return (versions,patterns)
 
+/-- For --default-symver: the script gives this version to every name that has none and is not local. -/
+def defaulted (s : SystemLink.VersionScript) (version : String) : SystemLink.VersionScript :=
+  let v := SystemLink.letters version
+  let rules := s.rules.map fun r => if r.version.isEmpty && !r.hidden then {r with version := v} else r
+  {s with
+    active := true
+    nodes := ⟨v,[],false⟩ :: s.nodes
+    rules := if rules.any (·.star) then rules else rules ++ [⟨v,false,.glob [.star]⟩]}
+
 /-- GNU ld joins the lists of several options, but leaves out one that stands in the earlier ones as a whole. -/
 def together (lists : List String) : String :=
   let add := fun (all next : List String) =>
@@ -68,8 +77,8 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
   if text.isNone && j.options.orphanPolicy.any (· != .place) then
     Disk.fail s!"--orphan-handling is not supported for {j.kind.describe}"
   let shared := j.kind == .shared
-  -- LLD writes such a program, but the loader cannot find its headers.
-  if l.magic != .demand && !shared && l.interpreter.isSome && j.options.flavor != some .lld then
+  -- LLD writes such a program, but it has no PT_INTERP, or the loader can't find its headers, so it crashes.
+  if l.magic != .demand && !shared && l.interpreter.isSome then
     Disk.fail "-n and -N do not load the program headers, which a dynamic program needs"
   if !shared && l.tags.any (·.1 ≥ 0x70000000) then Disk.fail "-f and -F need -shared"
   if l.base.isSome && ![.executable,.dynamic].contains j.kind then
@@ -77,6 +86,9 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
   if l.base.isSome && text.isSome then Disk.fail "--image-base is not supported with a script, which sets the addresses"
   let bit := fun (b : Bool) (n : Nat) => if b then n else 0
   let (versions,patterns) ← scripts l (j.options.flavor == some .lld)
+  let versions := if j.given.contains "--default-symver" then
+      defaulted versions (SystemLink.named (l.soname.getD (((j.output.splitOn "/").getLast?).getD "")))
+    else versions
   let listed := l.listed || l.lists.any (·.2)
   let out := l.output
   let name := fun (s : LinkObjects.SymbolName) => SystemLink.ofLetters s.bytes
@@ -119,10 +131,13 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     erratum := l.erratum843419
     exportDynamic := l.exportDynamic
     keepExported := l.keepExported
-    -- A dynamic list binds all names that it leaves out, with any of the -Bsymbolic options.
+    -- A dynamic list binds all names that it leaves out, with any of the -Bsymbolic options. In GNU ld, the names of
+    -- --export-dynamic-symbol are such a list if one of these options is given.
     symbolic := if listed then .all else match l.binding with
       | .ordinary => .none
-      | .functions => if l.strongOnly then .nonWeakFunctions else .functions
+      | .functions =>
+        if j.options.flavor != some .lld && !(l.exports.isEmpty && l.lists.isEmpty) then (if l.strongOnly then .nonWeak else .all)
+        else if l.strongOnly then .nonWeakFunctions else .functions
       | .all => if l.strongOnly then .nonWeak else .all
     -- A shared library can leave names to other modules, without making them weak.
     defs := l.noUndefined && !(l.missing.ignore || l.missing.report)
@@ -246,10 +261,33 @@ def target [Disk m] (src : ScriptSource.State) : m SystemLink.Machine := do
       if let some m := SystemLink.Machine.ofFile b then return m
   return .x86
 
+/-- The libraries of the command after --copy-dt-needed-entries. -/
+def copying (j : Job) (src : ScriptSource.State) : List String :=
+  if ["--copy-dt-needed-entries","--add-needed"].any j.given.contains then
+    (ScriptSource.filesOf src.files).filterMap fun (path,mode) => if mode.copyNeeded then some path else none
+  else []
+
+/-- The inputs for the libraries that a program loads through others. If a library of `paths` that the program needs leads to one of them,
+it acts as if the command ended with it after --as-needed. -/
+def copied (j : Job) (paths : List String) (o : Options) (inputs : List Input) (more : List SystemLink.SharedFile) :
+    CoreLink.Result (List Input) := do
+  if paths.isEmpty then return more.map .behind
+  let start := j.given.dropWhile (!["--copy-dt-needed-entries","--add-needed"].contains ·)
+  CoreLink.require (!["--no-copy-dt-needed-entries","--no-add-needed"].any start.contains)
+    "--no-copy-dt-needed-entries is not supported after --copy-dt-needed-entries, use --push-state and --pop-state"
+  let all := more.map Input.behind
+  let r ← SystemLink.select {o with tolerant := true} ((Input.placeAll 0 inputs).2 ++ all)
+  let named := {r with libraries := r.libraries.filter (paths.contains ·.path)}
+  let found := (named.indirect all).map (·.soname)
+  -- Other libraries may leave names open, as without the option.
+  let quiet := o.alone || o.loose.getD (o.kind == .shared)
+  return more.filterMap fun lib =>
+    if found.contains lib.soname then some (.shared lib true) else if quiet then none else some (.behind lib)
+
 /-- The libraries that a program loads through others. GNU ld looks for them, unless a library can have undefined names.
 LLD does not. -/
 def behind [Disk m] (j : Job) (src : ScriptSource.State) (o : Options) (inputs : List Input) : m (List SystemLink.SharedFile) := do
-  if o.lazy || o.alone || o.loose.getD (o.kind == .shared) then return []
+  if (o.lazy || o.alone || o.loose.getD (o.kind == .shared)) && (copying j src).isEmpty then return []
   -- A script can add directories after those of the command.
   Needed.libraries {
     machine := o.machine, sysroot := j.sysroot, links := j.loading.nearby, runs := j.loading.rpaths
@@ -305,7 +343,8 @@ def opened [Disk m] (j : Job) : m (ScriptSource.State × Options × List Input) 
   let inputs ← openInputs ⟨j.finish,o⟩ src.files
   if inputs.isEmpty then Disk.fail ("no input files\n" ++ Command.usage)
   let more ← behind j src o inputs
-  return (src,o,(Input.placeAll 0 inputs).2 ++ more.map .behind ++ (j.finish.package.map (package o.machine)).toList)
+  let more ← Disk.lift (copied j (copying j src) o inputs more)
+  return (src,o,(Input.placeAll 0 (inputs ++ more)).2 ++ (j.finish.package.map (package o.machine)).toList)
 
 /-- The options that depend on the inputs. GNU ld makes the stack executable for an object that asks. -/
 def informed (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result Options := do
@@ -351,6 +390,6 @@ def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command
     let warnings := warnings ++ if o.orphans == .warn then x.orphans else []
     return (x,SystemLink.Finish.stage j.finish x,described j x {
       warnings, report, named := named inputs x.plan.link
-      files := src.scripts.toList ++ ScriptSource.pathsOf src.files ++ inputs.filterMap fun | .behind l => some l.path | _ => none})
+      files := src.scripts.toList ++ ScriptSource.pathsOf src.files ++ inputs.filterMap fun | .behind l | .shared l _ => some l.path | _ => none})
 
 end LinkReference.System

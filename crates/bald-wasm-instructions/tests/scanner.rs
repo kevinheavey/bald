@@ -141,3 +141,14 @@ fn atomic_orderings_preserve_following_relocation_operands() {
     }
     assert!(scan(&[0, 0xfe, 3, 2], |_| Ok(())).is_err());
 }
+
+/// The pinned parser takes an ordering for the start of the offset. It must not
+/// count against the scanner that the parser then refuses the instruction.
+#[test]
+fn comparison_leaves_out_atomic_orderings() {
+    for tail in [&[0xff, 0, 0x0b][..], &[0x80, 0x80, 0x80, 0x80, 0x80, 0, 0x0b], &[1, 0x80, 0x0b], &[1]] {
+        for flags in [&[0x22][..], &[0x62, 1], &[0xa2, 0]] {
+            support::compare(&[&[0, 0xfe, 0x10], flags, tail].concat());
+        }
+    }
+}

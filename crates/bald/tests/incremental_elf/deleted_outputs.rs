@@ -184,6 +184,37 @@ fn a_clean_rebuild_prepares_no_cache() {
     assert!(!build.copy().exists() && !build.entry().join("out.bald-cache").exists());
 }
 
+/// `make clean && make` after edits: the patched output, which is larger, does not come back.
+#[test]
+fn a_clean_rebuild_after_edits_starts_afresh() {
+    let Some(mut build) = Build::new() else { return };
+    let entry = std::fs::read_to_string(build.t.path("entry.s")).unwrap();
+    build.delete_once();
+    build.edit(3);
+    build.delete();
+    assert!(patched(&build.link(3)));
+    let large = std::fs::metadata(build.t.path("out")).unwrap().len();
+    for status in [3, 4] {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        build.delete();
+        build.t.compile("entry.s", &entry, &["-g"]);
+        build.edit(status);
+        let log = build.link(status.into());
+        assert!(log.contains("deferred (its last output was moved or changed)"), "{log}");
+        assert!(!build.copy().exists());
+        let out = std::fs::read(build.t.path("out")).unwrap();
+        assert!((out.len() as u64) < large);
+        build.link_with(&["--cache=0", "--no-incremental"], status.into());
+        assert!(std::fs::read(build.t.path("out")).unwrap() == out, "not what a clean link writes");
+    }
+    // Edits then go on as after any first link.
+    for status in 5..8 {
+        build.edit(status);
+        build.delete();
+        assert_eq!(patched(&build.link(status.into())), status != 5);
+    }
+}
+
 /// An optimized link leaves no room, so only edits that keep every size are
 /// patched. Where none is, the copies stop, and are tried again later.
 #[test]

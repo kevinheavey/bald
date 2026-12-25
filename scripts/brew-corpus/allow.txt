@@ -6,6 +6,7 @@ raw.githubusercontent.com
 # GitHub release and archive downloads
 github.com
 codeload.github.com
+api.github.com
 objects.githubusercontent.com
 release-assets.githubusercontent.com
 # GNU and SourceForge redirect to mirrors
@@ -42,9 +43,26 @@ code.dlang.org
 gitlab.com
 # Toolchains and models that tests download
 dl.google.com
+nodejs.org
+www.google.com
+quay.io
+.quay.io
+package.elm-lang.org
+registry.opentofu.org
+fonts.googleapis.com
+fonts.gstatic.com
+repo.maven.apache.org
+repo1.maven.org
+# Cyberduck's Maven repository
+s3-eu-west-1.amazonaws.com
+lib.haxe.org
+haxelib-files.haxe.org
 static.rust-lang.org
 deps.files.ghostty.org
 codeberg.org
+gitlab.freedesktop.org
+# Where gitlab.freedesktop.org stores its packages
+fsn1.your-objectstorage.com
 itunes.apple.com
 mise-versions.jdx.dev
 huggingface.co

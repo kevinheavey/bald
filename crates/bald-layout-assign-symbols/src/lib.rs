@@ -3,14 +3,13 @@
 pub mod prep;
 
 use anyhow::Result;
-use rayon::prelude::*;
-
 use bald_elf_abi::Sym;
 use bald_input_types::{InputSectionId, InputSymbolId, ObjectFile, SectionId};
 use bald_layout_merge_types::{FragMap, MergeFrag, OutputSection};
 use bald_layout_placement::{DROPPED, Deletions, EH_FRAME_SEC, MERGE_SEC, Placement};
 use bald_parallel_write::{prefetch_ahead, runs};
 use bald_resolve_types::Global;
+use rayon::prelude::*;
 
 pub type NamedSymbol<'link> = (Sym, &'link [u8]);
 pub type CachedSymbolOrigin = Option<InputSymbolId>;

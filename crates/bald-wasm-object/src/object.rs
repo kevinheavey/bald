@@ -156,6 +156,8 @@ pub struct Chunk<'a> {
     pub retain: bool,
     // Range in the owning object's immutable relocation array.
     pub relocs: std::ops::Range<usize>,
+    /// In a COMDAT group (set with `discarded`).
+    pub grouped: bool,
     pub discarded: bool,
     pub tls: bool,
 }
@@ -168,6 +170,7 @@ impl<'a> Chunk<'a> {
             alignment_and_flags: ChunkMeta::default(),
             retain: false,
             relocs: 0..0,
+            grouped: false,
             discarded: false,
             tls: false,
         }
@@ -463,19 +466,27 @@ impl<'a> Object<'a> {
         Some(self.exports[*names.get(&function)?].0.as_str())
     }
 
-    pub fn discarded(&self, s: &Symbol) -> bool {
-        if self.comdats.is_empty() {
-            return false;
-        }
-        if s.undefined() || s.common() || s.absolute() {
-            return false;
+    /// The definition of a symbol that a COMDAT group could hold; not a tag's.
+    fn groupable(&self, s: &Symbol) -> Option<&Chunk<'a>> {
+        if self.comdats.is_empty() || s.undefined() || s.common() || s.absolute() {
+            return None;
         }
         match s.kind {
-            0 => self.code[s.index as usize - self.imports.len()].discarded,
-            1 => self.data[s.index as usize].discarded,
-            2 => self.defined_globals[s.index as usize - self.globals.len()].discarded,
-            4 => self.discarded_tags[s.index as usize - self.tag_imports.len()],
-            _ => false,
+            0 => Some(&self.code[s.index as usize - self.imports.len()]),
+            1 => Some(&self.data[s.index as usize]),
+            2 => Some(&self.defined_globals[s.index as usize - self.globals.len()]),
+            _ => None,
+        }
+    }
+    pub fn grouped(&self, s: &Symbol) -> bool {
+        self.groupable(s).is_some_and(|chunk| chunk.grouped)
+    }
+    pub fn discarded(&self, s: &Symbol) -> bool {
+        match s.kind {
+            4 if !self.comdats.is_empty() && !s.undefined() => {
+                self.discarded_tags[s.index as usize - self.tag_imports.len()]
+            }
+            _ => self.groupable(s).is_some_and(|chunk| chunk.discarded),
         }
     }
 

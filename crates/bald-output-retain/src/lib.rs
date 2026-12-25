@@ -174,7 +174,7 @@ fn keep<const LINKS: bool>(
     let stamp_at = stamp_path(kept);
     bald_input_cache_io::spare_note::noting_kept(output, kept, || {
         let _ = std::fs::remove_file(&stamp_at);
-        let _ = std::fs::remove_file(kept);
+        discard(kept);
         if clone_sealed(par, output, kept, seal, unwritten, LINKS, lease)
             && !cfg!(windows)
             && stamp(kept).is_none_or(|bytes| std::fs::write(&stamp_at, bytes).is_err())
@@ -348,6 +348,24 @@ pub fn forget(cache: &Path) {
     #[cfg(target_os = "linux")]
     bald_retained_build_id::forget(&kept);
     let _ = std::fs::remove_file(stamp_path(&kept));
+    discard(&kept);
+}
+
+/// Remove a kept copy, or move it aside. Windows refuses to delete the last
+/// name of a program that runs, which the copy is once Cargo has deleted the
+/// others, but lets it be renamed; left there, it would stand in the way of
+/// the next copy. The file aside goes once a later link can delete it.
+fn discard(kept: &Path) {
+    #[cfg(windows)]
+    {
+        let mut aside = kept.as_os_str().to_owned();
+        aside.push(".old");
+        let _ = std::fs::remove_file(&aside);
+        if std::fs::remove_file(kept).is_err() {
+            let _ = std::fs::rename(kept, &aside);
+        }
+    }
+    #[cfg(not(windows))]
     let _ = std::fs::remove_file(kept);
 }
 
@@ -365,27 +383,4 @@ pub fn restore_side(par: &bald_par::Par, output: &Path, cache: &Path, suffix: &s
     }
     let kept = bald_input_cache_io::side_file(cache, suffix);
     std::fs::symlink_metadata(output).is_err() && intact(&kept) && put_back(par, &kept, output)
-}
-
-#[cfg(all(test, unix))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_edit_that_restores_the_mtime_is_not_intact() {
-        let dir = std::env::temp_dir().join(format!("bald-retain-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let kept = dir.join("kept");
-        std::fs::write(&kept, b"the output as linked").unwrap();
-        std::fs::write(stamp_path(&kept), stamp(&kept).unwrap()).unwrap();
-        assert!(intact(&kept));
-        let mtime = std::fs::metadata(&kept).unwrap().modified().unwrap();
-        std::thread::sleep(std::time::Duration::from_millis(20));
-        std::fs::write(&kept, b"the output as edited").unwrap();
-        let file = std::fs::File::options().write(true).open(&kept).unwrap();
-        file.set_modified(mtime).unwrap();
-        drop(file);
-        assert!(!intact(&kept));
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
 }

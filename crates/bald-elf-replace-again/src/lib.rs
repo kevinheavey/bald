@@ -67,6 +67,7 @@ impl<'a> ProvisionalImage<'a> {
         state: &State,
         cache_path: &std::path::Path,
         parallel: bool,
+        cache: CacheCommit<'_>,
         write: impl FnOnce() -> std::io::Result<()>,
     ) -> Result<Option<bald_elf_replace_state::Saved>, String> {
         let (written, staged) = if parallel {
@@ -78,6 +79,7 @@ impl<'a> ProvisionalImage<'a> {
             (write(), state.stage_image(cache_path))
         };
         let required = state.selected_members.is_some();
+        bald_input_cache_store::settle_written(cache, self.transaction.resolve(self.output));
         if written.is_err() || (required && staged.is_none()) || self.transaction.publish(par).is_err() {
             state.publish_stage(cache_path, false);
             return Err("the patched output or its state could not be written".into());
@@ -259,7 +261,7 @@ impl Plan<'_> {
         for &(at, hash) in &self.hashes {
             state.objects[at].hash = hash;
         }
-        let saved = provisional.write_and_publish(par, &state, cache_path, parallel, write)?;
+        let saved = provisional.write_and_publish(par, &state, cache_path, parallel, cache, write)?;
         timer.phase("replace-write");
         bald_fast_relink_commit::commit_foreign_state(
             par,

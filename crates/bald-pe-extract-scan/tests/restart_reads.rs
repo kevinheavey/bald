@@ -45,6 +45,7 @@ fn a_restart_times_an_earlier_pass_member_at_its_archive() {
         &Symbols::default(),
         &[],
         &[],
+        &[],
     )
     .unwrap();
     let member = providers.load_event(2, Some(arrival)).unwrap();

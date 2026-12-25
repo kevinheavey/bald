@@ -9,6 +9,7 @@
 //! changed object comes first now, the object whose copy the image has is
 //! laid out again without it, and the name keeps its address.
 mod nameless;
+pub mod revived;
 mod same;
 use bald_elf_replace::Changed;
 use bald_elf_replace_copies::Told;

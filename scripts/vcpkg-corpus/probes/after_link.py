@@ -1,7 +1,8 @@
 """How long after a link its outputs cannot be read by one who lets nobody write.
 
 CMake's file(INSTALL) opens them so, right after the link. Bald's worker process
-goes on after the link is reported done, to write its relink state."""
+goes on after the link is reported done, to write its relink state. Nor may it
+move their times then, which build systems compare."""
 import ctypes
 import os
 import subprocess
@@ -15,6 +16,9 @@ UNIT = "#include <windows.h>\n#include <iostream>\n#include <regex>\n#include <f
        "int unit{0}(int x) {{ std::map<int, std::regex> m; m[x] = std::regex(\"a{0}\");\n" \
        "  std::cout << std::filesystem::current_path(); return (int)m.size() + {0} + EXTRA; }}\n"
 UNITS = 12
+# Enough names for a PDB of more than 4 MiB, which Bald writes through a view.
+MANY = "".join("struct S{1}_{0} { int first_{1}; double second_{1}; }; int many{0}_{1}() { S{1}_{0} s{}; return s.first_{1}; }\n"
+               .replace("{1}", str(i)) for i in range(2500))
 
 
 def opens(path, share):
@@ -32,9 +36,13 @@ def opens(path, share):
 
 def watch(outputs, seconds=6):
     """For each output, the errors seen and when the last one was, in milliseconds."""
-    start, seen = time.perf_counter(), {}
+    start, seen, times = time.perf_counter(), {}, {}
     while (now := time.perf_counter()-start) < seconds:
         for path in outputs:
+            info = path.stat()
+            if times.setdefault(path, info.st_mtime_ns) != info.st_mtime_ns:
+                seen[path.name, f"its time moved by {(info.st_mtime_ns-times[path])/1e6:.1f} ms, links {info.st_nlink}", len(seen)] = [1, 1000*now, 1000*now]
+                times[path] = info.st_mtime_ns
             for who, share in (("nobody writes", READ), ("or some do", READ | WRITE), ("or delete", READ | DELETE)):
                 if error := opens(path, share):
                     row = seen.setdefault((path.name, who, error), [0, 0.0, 0.0])
@@ -49,7 +57,7 @@ def main():
     linkers = {"link": os.environ["REAL_LINK"], "lld": os.environ["LLD"], "bald": os.environ["BALD"]}
     names = [f"u{i}" for i in range(UNITS)]
     for i, name in enumerate(names):
-        Path(f"{name}.cpp").write_text(UNIT.format(i))
+        Path(f"{name}.cpp").write_text(UNIT.format(i)+MANY.replace("{0}", str(i)))
     Path("main.cpp").write_text("".join(f"int unit{i}(int);\n" for i in range(UNITS)) +
                                 "int main() { return 0" + "".join(f" + unit{i}(1)" for i in range(UNITS)) + "; }\n")
     build = ["cl", "/nologo", "/c", "/Z7", "/Od", "/EHsc", "/MD", "/std:c++20", "/MP"]
@@ -69,12 +77,12 @@ def main():
             took = time.perf_counter()-start
             times = [p.stat().st_mtime_ns for p in outputs]
             rows = watch(outputs)
-            changed = [p.name for p, t in zip(outputs, times) if p.stat().st_mtime_ns != t]
+            changed = [f"{p.name} by {(p.stat().st_mtime_ns-t)/1e6:.1f} ms" for p, t in zip(outputs, times) if p.stat().st_mtime_ns != t]
             print(f"{name}, {step}: {done.returncode} in {1000*took:.0f} ms, PDB of {outputs[1].stat().st_size >> 10} KiB,",
                   f"times that changed afterwards: {changed}")
             for row in [*done.stdout.decode(errors="replace").splitlines()[:5], *rows]:
                 print(f"    {row}")
-            failed += name == "bald" and any("nobody writes" in row for row in rows)
+            failed += name == "bald" and bool(rows or changed)
     return failed
 
 

@@ -219,7 +219,7 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   -- LinkReferenceReport finds these among the given options, and the layout stage the next.
   | "trace" | "cref" | "print-gc-sections" | "print-memory-usage" => flag id
   -- Only GNU ld has these. The layout stage reads them from the list of given options.
-  | "error-execstack" | "error-rwx-segments" => some fun s =>
+  | "error-execstack" | "error-rwx-segments" | "default-symver" => some fun s =>
     if s.job.options.flavor == some .lld then invalid s!"LLD has no option --{name}" else pure s
   -- Both also search only for archives. In LLD, -N wins over -n in any order.
   | "nmagic" => flag fun s => {s.packed (if s.job.loading.magic == .omagic && s.job.options.flavor == some .lld then .omagic else .nmagic) with
@@ -230,6 +230,10 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "no-dynamic-linker" => flag ({· with dynamicLinker := false})
   | "as-needed" => flag ({· with flags.asNeeded := true})
   | "no-as-needed" => flag ({· with flags.asNeeded := false})
+  -- Nothing takes this back, except --pop-state: `System.copied` refuses --no-copy-dt-needed-entries after it.
+  | "copy-dt-needed-entries" | "add-needed" => some fun s =>
+    if s.job.options.flavor == some .lld then invalid s!"LLD has no option --{name}"
+    else pure {s with flags.copyNeeded := true}
   | "whole-archive" => flag ({· with flags.whole := true})
   | "no-whole-archive" => flag ({· with flags.whole := false})
   | "push-state" => flag fun s => {s with saved := s.flags :: s.saved}
@@ -302,6 +306,16 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "gnu-unique" => flag (·.loading ({· with unique := true}))
   | "no-gnu-unique" => flag (·.loading ({· with unique := false}))
   | "relocatable" => some State.partly
+  -- These change only -r. LLD ignores -d and lacks the other two.
+  | "d" => flag fun s => s.finishing ({· with commons := s.job.options.flavor != some .lld})
+  | "dc" | "dp" => some fun s =>
+    if s.job.options.flavor == some .lld then invalid s!"LLD has no option -{name}"
+    else pure (s.finishing ({· with commons := true}))
+  | "Ur" => some fun s => if s.job.options.flavor == some .lld then invalid "LLD has no option -Ur" else s.partly
+  | "force-group-allocation" => flag (·.finishing ({· with dissolve := true}))
+  -- LLD has no script for -r that would name any section.
+  | "unique" => flag fun s => s.finishing fun o =>
+    if s.job.options.flavor == some .lld then {o with apart := ["*"]} else {o with orphans := true}
   | "strip-all" => flag (·.finishing ({· with strip := .all}))
   | "strip-debug" => flag (·.finishing ({· with strip := .debug}))
   | "discard-all" => flag (·.finishing ({· with discard := .all}))
@@ -321,12 +335,12 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | _ => if inert.contains name then flag id else none
 
 /-- Options whose argument is present only after "=". -/
-def optionalValue := ["build-id","icf","package-metadata","threads","color-diagnostics","sort-common","demangle","save-temps",
+def optionalValue := ["unique","build-id","icf","package-metadata","threads","color-diagnostics","sort-common","demangle","save-temps",
   "call-graph-profile-sort"]
 
 /-- Options with an argument, given as the next word or after "=". -/
 def valued (name : String) : Option (State → String → ResultOf State) :=
-  if inertValue.contains name || optionalValue.contains name && !["build-id","icf","package-metadata"].contains name then some fun s _ => pure s else
+  if inertValue.contains name || optionalValue.contains name && !["unique","build-id","icf","package-metadata"].contains name then some fun s _ => pure s else
   match name with
   | "output" => some fun s x => pure (s.link ({· with output := x}))
   | "repair" => some fun s x => pure {s with repair := some x}
@@ -470,7 +484,13 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     | "all" => return s.finishing ({· with icf := some true})
     | _ => invalid "expected none, safe or all for --icf"
   | "keep-unique" => some fun s x => pure (s.finishing fun o => {o with keepUnique := o.keepUnique ++ [LinkEdit.ascii x]})
+  | "retain-symbols-file" => some fun s x =>
+    if s.job.options.flavor == some .lld then invalid "--retain-symbols-file is not supported in LLD's mode, where it hides names from the loader"
+    else pure (s.finishing ({· with retain := some x}))
   | "trace-symbol" => some fun s x => pure (s.link fun j => {j with traced := j.traced ++ [x]})
+  | "unique" => some fun s x =>
+    if s.job.options.flavor == some .lld then invalid "in LLD, --unique takes no pattern"
+    else pure (s.finishing fun o => {o with apart := o.apart ++ [x]})
   | "dependency-file" => some fun s x => pure (s.link ({· with dependencies := some x}))
   | _ => none
 
@@ -483,7 +503,7 @@ def shortNullary : List (String × String) :=
   [("-E","export-dynamic"),("-(","start-group"),("-)","end-group"),("-s","strip-all"),
    ("-S","strip-debug"),("-x","discard-all"),("-X","discard-locals"),
    ("-r","relocatable"),("-t","trace"),("-n","nmagic"),("-N","omagic"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
-   ("-w","w"),("-V","V"),("-g","g")]
+   ("-d","d"),("-w","w"),("-V","V"),("-g","g")]
 
 /-- Names that need two dashes. With one, GNU ld reads -f ormat, -A rchitecture and -m ap-whole-files. -/
 def twoDashes := ["format","architecture","map-whole-files"]

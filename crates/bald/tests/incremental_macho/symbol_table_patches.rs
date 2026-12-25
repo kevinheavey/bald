@@ -88,7 +88,8 @@ fn patches_replace_labels_at_the_end_of_changed_atoms() {
         link(&t, &refs(&inputs(&a)), false);
         let a = changed("2, 3");
         let log = link(&t, &refs(&inputs(&a)), false);
-        assert!(log.contains("patch-link:"), "{log}");
+        // Where the neighbour starts, nothing tells whose local `_lend` is.
+        assert_eq!(log.contains("patch-link:"), changed_last, "{log}");
         link(&t, &refs(&inputs(&a)), true);
         let (patched, fresh) = (symbols(&t, "out"), symbols(&t, "fresh/out"));
         let values = |symbols: &[Symbol], name: &str| -> Vec<u64> {
@@ -97,20 +98,53 @@ fn patches_replace_labels_at_the_end_of_changed_atoms() {
                 .map(|s| s.n_value)
                 .collect()
         };
-        // A local where an unchanged atom starts is taken as the neighbour's
-        // label, so `_lend` is checked only where nothing follows it.
-        let names: &[&str] = if changed_last {
-            &["_gend", "_lend", "_dstart", "_bstart", "_bl"]
-        } else {
-            &["_gend", "_dstart", "_bstart", "_bl"]
-        };
-        for name in names {
+        for name in ["_gend", "_lend", "_dstart", "_bstart", "_bl"] {
             let (patched, fresh) = (values(&patched, name), values(&fresh, name));
             assert_eq!((patched.len(), fresh.len()), (1, 1), "{changed_last} {name}: {patched:x?} {fresh:x?}");
         }
         let gend = values(&patched, "_gend")[0];
         let dstart = values(&patched, "_dstart")[0];
         assert_eq!(gend, dstart + 16, "{changed_last}");
+    }
+}
+
+/// Each patch of an object kept the local label at the end of its old code,
+/// where the next object's starts, beside the one it wrote; and one after an
+/// unchanged object went with the changed object that starts there. The same
+/// for a label in an empty section.
+#[test]
+fn patches_neither_keep_nor_drop_local_labels_between_objects() {
+    bald_test_support_host_tools::skip_unless!(have_tools());
+    let code = |name: &str, value: &str, tail: &str| {
+        format!(".text\n.globl {name}\n.p2align 2\n{name}: mov w0, #{value}\n ret\n{tail}.subsections_via_symbols\n")
+    };
+    let empty = ".section __DATA,__foo\n_empty:\n";
+    for (first, second, patched) in [
+        (["_aend:\n", "_aend:\n", ""], [""; 3], false),
+        ([""; 3], ["", "", "_bend:\n"], true),
+        (["_aend:\n"; 3], ["", "_bend:\n", ""], false),
+        ([empty, empty, ""], [""; 3], false),
+        ([""; 3], ["_blocal: nop\n", "_blocal: nop\n", ""], true),
+    ] {
+        let t = Md::new();
+        std::fs::create_dir(t.path("fresh")).unwrap();
+        for step in 0..3 {
+            let object = |name: &str, tail: &str, edited: bool| {
+                let value = if edited { step.to_string() } else { "9".to_owned() };
+                t.cc_for("arm64-apple-macos11", &format!("{name}.s"), &code(&format!("_f{name}"), &value, tail))
+            };
+            let edits_first = first != [first[0]; 3] || second == [second[0]; 3];
+            let inputs = [object("a", first[step], edits_first), object("b", second[step], !edits_first)];
+            let log = link(&t, &refs(&inputs), false);
+            assert!(step == 0 || !patched || log.contains("patch-link:"), "{first:?} {second:?} {step}: {log}");
+            link(&t, &refs(&inputs), true);
+            let names = |path| {
+                let mut names: Vec<_> = symbols(&t, path).into_iter().map(|symbol| symbol.name).collect();
+                names.sort_unstable();
+                names
+            };
+            assert_eq!(names("out"), names("fresh/out"), "{first:?} {second:?} {step}: {log}");
+        }
     }
 }
 

@@ -51,8 +51,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - ELF `--dependency-file` can still produce a Make rule after a failed
   link. Both modes report ordinary unresolved references, late relocation
   errors and fatal warnings after layout. Missing inputs leave a previous
-  rule alone. GNU mode also reports duplicate definitions and architecture
-  mismatches, and lists incompatible libraries opened during a successful
+  rule alone. GNU mode also reports duplicate definitions, architecture
+  mismatches and a complete layout that it refuses (`ASSERT`, a full region,
+  overlaps), and lists incompatible libraries opened during a successful
   `-l` search. LLD mode reports unresolved hidden references and missing
   `--defsym` targets. The failure paths protect inputs and the image from
   being overwritten by the rule. See [publication and recovery](link-transaction.md)
@@ -186,6 +187,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   `.eh_frame`, as GNU ld does (crtend.o's ends the table of a program that
   registers its frames). With a `-T` script or a section sort, which may
   place that input before others, it drops them all.
+- `-r` in GNU mode without a script groups the output sections by kind, as GNU
+  ld's default script does: notes, code, read-only data, TLS, data, zeroes,
+  then what is not loaded. Within a kind they keep input order. Loaders of
+  relocatable files rely on it. LLD mode keeps input order throughout, as LLD.
 - `--gc-sections` keeps a `__patchable_function_entries` section that has
   no SHF_LINK_ORDER (GCC 9), with a warning, rather than collecting it
   silently; GNU ld refuses the link (PR 25490).
@@ -232,6 +237,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   For a variable named in writable data GNU ld leaves the field to the loader, and LLD does so for 64 bits, but these programs do not
   start: the library is too far away for 32 bits, and the loader does not know the type for 64. Where no copy is possible
   (`-z nocopyreloc`, a protected variable) and for an undefined weak symbol in a PIE, Bald reports an error.
+- Deliberate difference: GNU mode warns if a program uses a library's variable directly and the library gives it no size, as an
+  assembler label can. The program gets an empty place for it, as with GNU ld, so the program and the library both miss the
+  library's value. GNU ld says nothing. LLD refuses the link.
 - Local-exec TLS against a shared library's thread-local is refused on every
   target, as by lld; run as ld.lld, `--noinhibit-exec` only warns. A shared
   library's own local-exec access is refused with a message naming both
@@ -420,8 +428,12 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   the library uses another definition of `foo@V`, or the program does not
   start if there is none.
   (`elf_dynamic_links/lld_exports_that_change_programs.rs`.)
-- Known gap: LLD 23 exports `_end` with `-E -u _end`. Bald's LLD mode does
-  not, so `dlsym` finds no `_end` there. Neither exports it with `-E` alone.
+- In both modes `-u _end` (or another image bound, such as `etext`) defines
+  the name, and `-E` then exports it. With `-E` alone GNU mode exports `_end`,
+  `_edata` and `__bss_start`, as GNU ld does; LLD mode exports none.
+- In GNU mode a GOT reference to a library's weak `environ` imports that name
+  alone. GNU ld also lists the strong alias `__environ` as undefined. Nothing
+  refers to that entry. With a copy relocation all the aliases are exported.
 - An executable's writable pointer to a library object is a symbolic dynamic
   relocation, not a copy; code reaching an object directly still copies it.
 - Deliberate difference: after `--defsym g=v+8`, or `g = v + 8` in a script, `g` moves with a PIE
@@ -454,7 +466,12 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - `-u SYM` (EXTERN, `--require-defined`, and GNU mode's entry symbol with
   them) is a reference: an `--as-needed` library defining SYM is needed in
   both personalities, as in GNU ld after PR 32816 (GNU ld 2.44 and LLD 23
-  drop it), unless an object defines SYM (in GNU mode, an earlier one). No
+  drop it), unless an object defines SYM (in GNU mode, an earlier one). In
+  GNU mode the link then selects the same libraries and archive members as
+  GNU ld does with an object that refers to SYM in front of all inputs. So a
+  later archive's definition of SYM is not extracted, where GNU ld through
+  2.45 drops the library and extracts it. With LTO inputs Bald keeps the
+  library and extracts it too, as those releases do. No
   `.dynsym` import is added for it in LLD mode. Under `--wrap=SYM` with a
   defined `__wrap_SYM` the wrapper answers it instead.
   Known gap: without `--gc-sections`, LLD 23 also keeps an `--as-needed`
@@ -592,6 +609,10 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - In GNU mode an assignment ahead of every input (`f = g;` or `--defsym=f=g`)
   keeps archive members from being extracted for `f`, unless `-u`, `EXTERN`,
   the entry or an earlier expression asked for it, as in GNU ld.
+- Deliberate difference from GNU ld: `PROVIDE(foo = 1)` never replaces an
+  object's `foo`. GNU ld 2.44 does that if `--defsym=x=foo` comes before the `-T`
+  script. `--defsym=x=end` equals `end`; GNU ld reads `end` before the data
+  segment gets its final address, so that `x` is up to a page away from it.
 - Under `-r` in LLD mode a script may merge a COMDAT group's member with other
   sections, as in lld. Bald then writes no such group and makes its symbols
   weak; lld (22) leaves the merged section in the group, so the next link can
@@ -609,6 +630,11 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   section's before it) and so its place may differ from LLD's. LLD also makes
   an empty `.gnu.sgstubs` of every ARM link, so orphans can land after that
   description there and before it here.
+- In GNU mode an `INSERT` script that describes `.data`, `.bss` or `.text` again
+  (such as `.data (NOLOAD) : { ... } INSERT AFTER .bss;`) leaves the other
+  sections of that kind where the default script has them. GNU ld moves them
+  along with the new description. That stores the zeros of `.bss` in the file if
+  loaded data follows it, or puts writable data in the page of the code.
 - Where an `ONLY_IF_RO` or `ONLY_IF_RW` fails, LLD puts an orphan with the
   description's name in its place and sorts every description after it as if it
   were an orphan. Bald keeps the script's order, with the orphan by its kind.
@@ -616,7 +642,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   its start, as in GNU ld and gold (`. = 0x3000;` in `.data 0x2000` ends at
   0x5000), including under `ld`, `ld.gold` and `bald`. As `ld.lld`, a number
   at or past `.` is an address, as in LLD (0x3000). LLD refuses one behind
-  `.`; Bald reads that as an offset.
+  `.`; Bald reads that as an offset. A length added to an address
+  (`. += mark - ADDR(.text)`) is only a length under every name, although GNU
+  ld may add a section's address to it once more.
 - `.tbss` takes no room in a `MEMORY` region, as in GNU ld, so the next
   section can share its address. LLD (23.1.5) moves the region past it, though
   not the location counter without regions (LLD #80336). A bare-metal script
@@ -1024,7 +1052,7 @@ A GCC driver tells of its own `-O1` and above, `-Os` or `-Ofast` in
 first links left room then, which made packages larger. Now the same rule
 holds for such a link, except that it also leaves none
 
-- for PE output (MinGW's optimized builds were not measured) and Mach-O, and on hosts other than Unix, where
+- for Mach-O, for MinGW with `-S` or `--pdb`, and for ELF on hosts other than Unix, where
   first links leave room,
 - with the cache turned off, as nothing would use the room,
 - with LTO, whose level only `lto-wrapper` gets: `-flto`, or objects with GCC's
@@ -1211,6 +1239,9 @@ RELRO region is left out if it shares a page with other sections. A LOAD that
 becomes writable and executable is warned of: a page of distance avoids it, or
 a smaller `-z max-page-size` (AArch64's default is 64 KiB). Sections that
 overlap are refused, as are bytes placed over the ELF and program headers.
+LLD 23 maps `.text` over the headers with `-Ttext=0x200000`, its default image
+base, and static glibc programs then crash. Bald's LLD mode moves the headers a
+page down, unless `--image-base` is given.
 
 Slots and the room for patches may not fit a linker script's memory regions,
 assertions and addresses, nor those of `-Ttext`, `-Tdata`, `--section-start`
@@ -1251,10 +1282,12 @@ In LLD mode Bald uses the GCC driver's `liblto_plugin` for GCC IR. This
 includes final links where every GCC LTO input is a fat object
 (`-ffat-lto-objects`), even in archives. GCC's `-fno-lto` omits the
 plugin and links the machine code instead. A relocatable link with only
-fat objects keeps the native code and IR. Slim objects have no machine
-code, so without a usable driver plugin Bald asks
-`gcc -print-file-name=liblto_plugin.so`. The driver's plugin comes first
-because the `gcc` on PATH may differ from the compiler that wrote the IR.
+fat objects keeps the native code and IR, and one without the driver's
+plugin (`ld.lld -r`) keeps the IR of slim objects too, as LLD does. In a
+final link slim objects have no machine code, so without a usable driver
+plugin Bald asks `gcc -print-file-name=liblto_plugin.so`. The driver's
+plugin comes first because the `gcc` on PATH may differ from the compiler
+that wrote the IR.
 
 Bald uses the driver's `COLLECT_LTO_WRAPPER`, which honours `-B`, or the
 wrapper beside the plugin. It ignores collect2's `lto-wrapper`,
@@ -1332,6 +1365,9 @@ IR input that no plugin claims. Plugins are never ignored silently:
   and a `__real_foo` reference to `foo`, as native references do.
 - In GNU mode a member of a discarded IR group that no kept input defines is
   answered `UNDEF`, as in GNU ld, and GCC then keeps that copy.
+- With `--wrap=foo`, a bitcode call to a `foo` that is only weakly defined,
+  and no `__wrap_foo` outside of archives, is an undefined symbol. LLD 23
+  links it, as both do for native objects, and the call jumps to address 0.
 - With `--wrap=foo`, an IR `__wrap_foo` that nothing references (no
   reference to `foo`, and in GNU mode none to `__real_foo`, which stands in
   for builtins such as `malloc` GCC's IR does not list) is reported IR-only,
@@ -1468,6 +1504,11 @@ prefix and takes three bytes when replaced by a NOP.
 - `-r` objects follow ld64 -r (sorted `LC_DYSYMTAB`, weak_def_can_be_hidden
   preserved, losing weak copies dropped, `-x` renames locals).
 - `-ld_classic` and `-ld_new` are ignored.
+- `-all_load` and `-ObjC` pass over an archive whose file name starts with
+  `libclang_rt` or `clang_rt`, as in Apple's ld (ld-1230); `-force_load` still
+  loads it. clang adds its runtime to every link, and LLD, which loads all of
+  it, reports duplicate symbols if an input holds another copy (Zig's in
+  Homebrew's `herdr`).
 - `-no_weak_imports` and `-no_inits` refuse with ld64's messages.
 - Mach-O `-O` takes any spelling, because Apple clang 21 forwards its own
   `-O` argument (`-Os`, `-Oz`, `-Ofast`). As in ld-1267, every level except
@@ -1837,6 +1878,12 @@ prefix and takes three bytes when replaced by a NOP.
 - In GNU mode the first default of a weak name wins, as in GNU ld, except
   between LTO's own outputs: there an optional reference in one ThinLTO module
   does not hide the default another module defines, as in full LTO.
+- In lld-link and MinGW LLD mode, two ThinLTO modules that both refer weakly
+  to a name nothing defines fail with "duplicate symbol", as in LLD 18 and 23.
+  The native objects LLVM makes of them fail in both linkers too: each defines
+  the name's default. Full LTO links them.
+- In full LTO, `dllimport` is lost when another module refers to the name
+  without it first, so a data import can be undefined. LLD fails the same way.
 - An archive with a symbol index is read as lld-link reads it: a member is
   read only when a link extracts it, and is named `lib.a(member.o)` in
   diagnostics, maps and PDB modules even when other members share its name.
@@ -2195,8 +2242,10 @@ See [AMDGPU validation and performance](amdgpu.md) for reproduction steps.
 **riscv32** (`-m elf32lriscv`, `elf32lriscv_ilp32f`, `elf32lriscv_ilp32`)
 supports everything riscv64 does, with mold's RV32 differences:
 
-- `R_RISCV_32` is the pointer relocation; `R_RISCV_64` in allocated sections
-  is refused.
+- `R_RISCV_32` is the pointer relocation. A position-independent image refuses
+  `R_RISCV_64` in allocated sections against an address that moves, as LLD
+  does. GNU mode gives it an `R_RISCV_RELATIVE` for the low half, as GNU ld
+  does and glibc's configure expects, unless the loader binds the symbol.
 - Calls and tail calls within 2 KiB become `c.jal` (RV32 only) and `c.j`, as
   in GNU ld and LLD. GNU ld's relaxation to `c.lui` is not done on either; it
   only affects size.
@@ -2411,6 +2460,11 @@ mold's `arch-ppc64v1.cc` and GNU ld.
   local-dynamic offsets to another module's TLS are diagnosed.
 - A non-PIE SPARC executable uses a canonical PLT for an imported IFUNC even
   from writable data, so an addend applies to the function, not its resolver.
+- For words that need the load address in an unusual form, PowerPC and SPARC
+  shared libraries name `.bald.load_bias`, a symbol of value 0, in `.dynsym`,
+  where GNU ld names its sections' local symbols. It is hidden, so no other
+  module binds to it and `dlsym` does not find it. It is no local symbol, as
+  those come first in the table and would renumber the others.
 
 ## s390x ELF (big-endian)
 
@@ -2430,6 +2484,9 @@ mold's `arch-ppc64v1.cc` and GNU ld.
   LGFI or LLILF); GNU ld writes zero regardless of addend. `larl f@PLT` and
   `brasl f@PLT` are rewritten too when `f` has no PLT entry: the distance to
   zero wraps in an image above 4 GiB, and a static PIE moves.
+- **`-msmall-exec`.** Its calls reach 64 KiB. Bald reports one that is too far
+  (`R_390_PLT16DBL ... out of range`) in both modes. GNU ld 2.44 links it and the
+  program jumps to a wrong address; a static glibc program is too large already.
 - **PLT/GOT.** mold's 48-byte PLT0 and 16-byte entries. `.got` has three
   reserved words with `_DYNAMIC` first; a PIE's `.got[0]` gets a RELATIVE
   record as in GNU ld (lld leaves it link-time).
@@ -2546,10 +2603,12 @@ Bald follows wasm-ld 23; older releases are not a target. Notable behaviour:
 - `-r --shared` and `-r --unresolved-symbols=import-dynamic` write
   relocatable output with `dylink.0`.
 - The stack comes first in memory unless `--no-stack-first`.
-- A link is incremental unless `-O2` and above, `--lto-O1` and above or
-  `--strip-all` is given, or `--no-incremental`, and otherwise only if its
-  objects have debug information (clang passes wasm-ld no `-O`); an
-  incremental link keeps a cache beside its output.
+- A link is incremental unless `-O2` and above, `--lto-O1` and above,
+  `--strip-debug` or `--strip-all` is given, or `--no-incremental`, and
+  otherwise only if its objects have debug information (clang passes wasm-ld
+  no `-O`); an incremental link keeps [a cache](#incremental-layout). Emscripten
+  asks for `--strip-debug` unless its own link command has `-g`, also for
+  objects compiled with it.
 - `--export` naming no definition is an error unless undefined symbols are
   allowed. `--export-all` exports what wasm-ld defines; a PIC `__tls_base` is
   set at startup where wasm-ld 23 miscomputes it (see the [parity

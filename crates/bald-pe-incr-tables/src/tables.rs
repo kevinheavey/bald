@@ -37,7 +37,8 @@ pub fn rebuild_relocs(
 ) -> Option<Vec<u8>> {
     let mut sites: Vec<_> =
         old.iter().copied().filter(|&(rva, _)| !in_ranges(removed, rva)).chain(added.iter().copied()).collect();
-    sites.sort_unstable();
+    // The old sites are in order, and the added ones nearly: a stable sort merges such runs.
+    sites.sort();
     sites.dedup();
     bald_pe_write_reloc::build_reloc(par, &sites).ok()
 }

@@ -14,7 +14,7 @@ theorem object_accepts [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
     (full : ∀ {cache hs t key r c}, lookup_cache (σ := σ) cache hs t key = ok r → r.tables = some c →
       (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
-    (restores : Restores σ) (blames : Blames σ d) (chunked : Chunked σ)
+    (restores : Restores σ) (blames : Blames σ) (chunked : Chunked σ)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (sound : ¬Malformed (bytes d.val) f) :
     ∃ o, object_file (σ := σ) par storage nm d options = ok (.Ok o) := by
   have short : d.val.length < 4294967295 := by

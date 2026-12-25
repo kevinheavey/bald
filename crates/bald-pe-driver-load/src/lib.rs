@@ -453,15 +453,15 @@ fn load_objects<'link>(
         };
         command_directives.push(DirectiveOption::Include.spell_str(&root));
     }
-    let mut whole_directives = Vec::new();
-    if !request.gc_sections {
-        for import in &whole_imports {
-            whole_directives.push(DirectiveOption::Include.spell([b"__imp_", &import.name[..]].concat()));
-            if import.import_type == coff_archive::IMPORT_TYPE_CODE {
-                whole_directives.push(DirectiveOption::Include.spell(&import.name));
-            }
+    // Kept, but no references: those would load what earlier libraries define.
+    let mut whole_roots = Vec::new();
+    for import in whole_imports.iter().filter(|_| !request.gc_sections) {
+        whole_roots.push([b"__imp_", &import.name[..]].concat());
+        if import.import_type == coff_archive::IMPORT_TYPE_CODE {
+            whole_roots.push(import.name.to_vec());
         }
     }
+    let mut optional_directives = Vec::new();
     append_definition_directives(&mut command_directives, module_definition.as_ref());
     let mut late_includes = Vec::new();
     if !pe_args.delay_load.is_empty() && !ltcg.direct {
@@ -469,7 +469,7 @@ fn load_objects<'link>(
         command_directives.push(DirectiveOption::Include.spell_str(helper));
     }
     let script_requests = request.script_requests(&implicit_assignments, gnu);
-    let (optional_start, imported_directives) = (command_directives.len(), whole_directives.len());
+    let optional_start = command_directives.len();
     for (name, object) in inputs::driver_optional_includes(
         par,
         (lld, pe_args.auto_import.unwrap_or(true)),
@@ -481,13 +481,14 @@ fn load_objects<'link>(
         if lld && !object {
             late_includes.push(name);
         } else {
-            whole_directives.push(DirectiveOption::Include.spell(&name));
+            optional_directives.push(DirectiveOption::Include.spell(&name));
         }
     }
     command_directives.extend(require_defined.iter().map(|name| DirectiveOption::Include.spell_str(name)));
     bald_pe_command_symbols::append_alias_directives(&mut command_directives, defsym_aliases, gnu);
     let source_input_count = paths.len();
-    if !command_directives.is_empty() || !whole_directives.is_empty() || !defsyms.is_empty() {
+    let has_directives = !command_directives.is_empty() || !optional_directives.is_empty() || !whole_roots.is_empty();
+    if has_directives || !defsyms.is_empty() {
         let object_machine = pe_args.machine.or_else(|| {
             datas
                 .iter()
@@ -512,15 +513,14 @@ fn load_objects<'link>(
                 .or(machine)
                 .unwrap_or(IMAGE_FILE_MACHINE_AMD64)
         };
-        if !command_directives.is_empty() || !whole_directives.is_empty() {
+        if has_directives {
             let data = directives::object_bytes(
                 machine,
                 command_directives[..optional_start]
                     .iter()
                     .map(String::as_bytes)
-                    .chain(whole_directives[imported_directives..].iter().map(Vec::as_slice))
-                    .chain(command_directives[optional_start..].iter().map(String::as_bytes))
-                    .chain(whole_directives[..imported_directives].iter().map(Vec::as_slice)),
+                    .chain(optional_directives.iter().map(Vec::as_slice))
+                    .chain(command_directives[optional_start..].iter().map(String::as_bytes)),
             )?;
             paths.insert(0, bald_coff_types::SyntheticObject::CommandLine.name().into());
             datas.insert(0, input_context.storage().retain(data).as_slice());
@@ -574,7 +574,7 @@ fn load_objects<'link>(
     extraction_cache.rewrite_member = rewrite_member;
     extraction_cache.arm64ec = pe_args.machine == Some(bald_coff_types::IMAGE_FILE_MACHINE_ARM64EC);
     extraction_cache.eager_imports = whole_imports.clone();
-    extraction_cache.optional_gc_roots.extend(ltcg.optional.iter().cloned());
+    extraction_cache.optional_gc_roots.extend(ltcg.optional.iter().cloned().chain(whole_roots));
     late_includes.extend(ltcg.optional);
     extraction_cache.optional_roots = late_includes;
     extraction_cache.script_defined = request.script_definitions(&implicit_assignments, gnu);

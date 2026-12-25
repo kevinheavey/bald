@@ -298,6 +298,14 @@ impl<'t, 'a> Printer<'t, 'a> {
                 self.modifier(id, None);
             }
             Kind::Reference | Kind::RvalueReference => self.reference(id),
+            // LLVM writes the whole type before a vendor qualifier, and what
+            // points to it after, also for a function or array.
+            Kind::VendorTypeQual if self.llvm => {
+                let hold = self.modifiers.take();
+                self.comp(node.left);
+                self.modifiers = hold;
+                self.print_mod(id);
+            }
             Kind::VendorTypeQual
             | Kind::Pointer
             | Kind::Complex

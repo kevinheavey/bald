@@ -41,12 +41,7 @@ impl<'pass, 'link> Generation<'pass, 'link> {
         };
         // Only the settled image's ASSERTs count.
         if let Some(message) = &self.layout.script.assertion_failure {
-            return Err(bald_error::message_bytes(
-                bald_error_core::ErrorKind::InvalidInvocation,
-                "linker script assertion failed: ",
-                message,
-            )
-            .into_anyhow());
+            return Err(bald_error::settled_layout("linker script assertion failed: ", message));
         }
         self.layout.relocations.relr = words;
         Ok(true)

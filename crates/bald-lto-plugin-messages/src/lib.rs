@@ -1,12 +1,15 @@
 //! What Bald makes of an LTO plugin's diagnostics before reporting them.
 #![forbid(unsafe_code)]
 
+pub mod cached;
+
 // Only a dedicated worker (one link per process) installs this collector.
 // LLVM can report diagnostics on its backend threads, which cannot reach
 // the calling thread's plugin context. Local plugins still print directly.
 static WARNINGS: bald_par::Mutex<Option<Vec<String>>> = bald_par::Mutex::new(None);
 
 pub fn warn(text: String) {
+    cached::note(&text);
     if let Some(text) = WARNINGS.with(|slot| {
         if let Some(warnings) = slot {
             warnings.push(text);
@@ -55,6 +58,7 @@ impl Drop for WorkerWarnings {
 
 /// Report an error the plugin does not expect to continue after.
 pub fn fatal(text: &str) -> ! {
+    cached::forget();
     // The message may come from one of several plugin threads. Holding the
     // lock keeps another's from ending the process before these are printed.
     #[cfg(unix)]

@@ -246,6 +246,12 @@ fn local_imports_through_aliases_and_commons_match_lld() {
         ("referenced", &format!("  call x\n{alias}")[..], Ok("y (defined in")),
         ("weak", "  .globl y\ny: ret\n  .weak x\n  .set x, y\n", Ok("y (defined in")),
         ("common", "  .comm x,8,3\n", Ok("x (defined in")),
+        ("itself", "  .weak x\n  .set x, __imp_x\n", Err("x")),
+        (
+            "alternate_itself",
+            "  call x\n  .section .drectve,\"yn\"\n  .ascii \" /alternatename:x=__imp_x\"\n",
+            Err("x"),
+        ),
     ] {
         let source = write_fixture(
             t.path(&format!("local_{name}.s")),

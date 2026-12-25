@@ -18,6 +18,19 @@ pub fn message_bytes(kind: ErrorKind, prefix: &str, message: &[u8]) -> Error {
     bytes::message_bytes(kind, prefix, message)
 }
 
+/// The refusal of an otherwise complete layout, as opposed to an error that
+/// stops it: GNU ld still writes its dependency rule after one.
+#[cold]
+pub fn settled_layout(prefix: &str, message: &[u8]) -> anyhow::Error {
+    bytes::settled_layout(prefix, message)
+}
+
+/// Whether `error` came from [`settled_layout`].
+#[cold]
+pub fn refused_settled_layout(error: &Error) -> bool {
+    bytes::refused_settled_layout(error)
+}
+
 /// A structured failure produced inside a subsystem before it crosses a
 /// public operation boundary.
 ///

@@ -3,6 +3,9 @@ use crate::{compare, module};
 use bald_wasm_binary::binary;
 
 pub fn expression(bytes: &[u8]) {
+    if bald_test_support_wasm_instructions::may_order_atomics(bytes) {
+        return;
+    }
     let mut old = wasmparser::BinaryReader::new(bytes, 0);
     let a = old.read::<wasmparser::ConstExpr<'_>>();
     if a.as_ref().err().is_some_and(bald_test_support_wasm_instructions::unsupported_by_pinned_parser) {

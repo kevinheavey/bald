@@ -266,6 +266,9 @@ pub struct MachoArgs {
     pub arch_errors_fatal: bool,
     pub warn_dylib_install_name: bool,
     pub print_dylib_search: bool,
+    /// `-v`: list the directories searched, which CMake reads from the
+    /// compiler driver's verbose output.
+    pub print_search_dirs: bool,
     /// `-export_dynamic`: an executable's globals are dead-strip and LTO
     /// roots, as a dylib's are.
     pub export_dynamic: bool,

@@ -196,7 +196,8 @@ fn elf_s390x() {
     elf_cross("s390x-linux-gnu-", &["-Wl,--compress-debug-sections=zstd"]);
 }
 
-/// MinGW: a C++ executable and a DLL with its import library.
+/// MinGW: a C++ executable in both layouts, and a DLL with its import library.
+/// The default layout follows from whether there is a cache.
 #[test]
 fn pe_mingw() {
     let (gcc, gxx) = ("x86_64-w64-mingw32-gcc", "x86_64-w64-mingw32-g++");
@@ -212,9 +213,13 @@ fn pe_mingw() {
         dir,
         gxx,
         &objects,
-        &[("app.exe", &["-Wl,--gc-sections"]), ("det.dll", &["-shared", &implib_flag])],
+        &[
+            ("app.exe", &["-Wl,--gc-sections,--incremental"]),
+            ("plain.exe", &["-Wl,--gc-sections,--no-incremental"]),
+            ("det.dll", &["-shared", "-Wl,--incremental", &implib_flag]),
+        ],
     );
-    links[1].extra.push(implib);
+    links[2].extra.push(implib);
     run_all(&links, &mode);
 }
 

@@ -154,3 +154,57 @@ fn lld_pads_x86_64_code_with_traps() {
     let warm = std::fs::read(t.path("out")).unwrap();
     assert!(warm == t.link_to_ok(&lld, "out", &["--incremental", &grow], false), "warm output differs from fresh");
 }
+
+#[test]
+fn script_page_constants_are_the_targets() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], false) else { return };
+    t.write(
+        "pages.ld",
+        "SECTIONS { max = CONSTANT(MAXPAGESIZE); common = CONSTANT(COMMONPAGESIZE); .text : { *(.text) } }\n",
+    );
+    for (target, max, common) in [("sparc64-linux-gnu", 0x10_0000, 0x2000), ("loongarch64-linux-gnu", 0x1_0000, 0x4000)]
+    {
+        let obj = t.obj_for("pages", target, &[], ".text\n.globl _start\n_start: nop\n");
+        for linker in t.lld_pair(Flavor::LdLld).into_iter().chain([t.bald("ld.bfd")]) {
+            t.link_ok(&linker, &["-T", "pages.ld", &obj]);
+            let symbols = t.readelf("-sW");
+            for (name, value) in [("max", max), ("common", common)] {
+                let line = symbols.lines().find(|line| line.ends_with(&format!(" {name}"))).unwrap();
+                let read = u64::from_str_radix(line.split_whitespace().nth(1).unwrap(), 16).unwrap();
+                assert_eq!(read, value, "{target} {name}: {}", linker.display());
+            }
+            // An option still sets it.
+            t.link_ok(&linker, &["-T", "pages.ld", "-z", "common-page-size=0x1000", &obj]);
+            assert!(t.readelf("-sW").lines().any(|line| line.ends_with(" common") && line.contains("00001000 ")));
+        }
+    }
+}
+
+#[test]
+fn sparc64_segments_are_aligned_to_its_largest_page() {
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], false) else { return };
+    let obj = t.obj_for("pages", "sparc64-linux-gnu", &[], ".text\n.globl _start\n_start: nop\n.data\n.quad 1\n");
+    for linker in t.lld_pair(Flavor::LdLld).into_iter().chain([t.bald("ld.bfd")]) {
+        t.link_ok(&linker, &[&obj]);
+        let headers = t.readelf("-lW");
+        let loads: Vec<&str> = headers.lines().filter(|line| line.trim_start().starts_with("LOAD")).collect();
+        assert!(!loads.is_empty() && loads.iter().all(|line| line.ends_with(" 0x100000")), "{headers}");
+        // The file holds no page-sized gaps.
+        assert!(std::fs::metadata(t.path("out")).unwrap().len() < 0x1_0000, "{}", linker.display());
+    }
+}
+
+#[test]
+fn bare_metal_emulations_map_headers_for_a_dynamic_link() {
+    // GNU ld's `aarch64elf` leaves the headers out of a static image only: a
+    // program that uses a shared library needs its PT_PHDR.
+    let Some(t) = AsmLinks::ready(&["clang", "readelf"], false) else { return };
+    let library = t.obj_for("lib", "aarch64-linux-gnu", &[], ".text\n.globl f\n.type f,%function\nf: ret\n");
+    let main = t.obj_for("main", "aarch64-linux-gnu", &[], ".text\n.globl _start\n_start: bl f\n");
+    let bald = t.bald("ld.bfd");
+    t.link_ok(&bald, &["-shared", "-soname", "libf.so", &library]);
+    std::fs::rename(t.path("out"), t.path("libf.so")).unwrap();
+    t.link_ok(&bald, &["-m", "aarch64elf", &main, "libf.so"]);
+    let headers = t.readelf("-lW");
+    assert!(headers.lines().any(|line| line.trim_start().starts_with("PHDR")), "{headers}");
+}

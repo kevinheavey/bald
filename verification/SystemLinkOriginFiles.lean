@@ -123,7 +123,7 @@ private theorem flatten_go : ∀ xs : List Input, (Lazy.flatten.flattenAll xs).f
   | x::xs => by simp only [Lazy.flatten.flattenAll,Input.objects.go,List.flatMap_append]; rw [flatten_objects x,flatten_go xs]
 end
 
-private theorem searched_objects {o : Options} {inputs files : List Input} (h : Searched o inputs files) :
+theorem searched_objects {o : Options} {inputs files : List Input} (h : Searched o inputs files) :
     files.flatMap Input.objects ⊆ (supplied o inputs).flatMap Input.objects := by
   unfold Searched at h
   split at h
@@ -190,7 +190,7 @@ theorem Resolved.assign_come {m : Machine} {gs : List ObjectFile} {r t : Resolve
     · exact base.push (by intro c hc; cases Array.mem_singleton.mp hc; rfl)
   exact house.named
 
-private theorem fold_keeps {α β : Type} {f : β → α → Result β} {I : β → Prop} (step : ∀ b x c, I b → f b x = .ok c → I c)
+theorem fold_keeps {α β : Type} {f : β → α → Result β} {I : β → Prop} (step : ∀ b x c, I b → f b x = .ok c → I c)
     {xs : List α} {b c : β} (start : I b) (ok : xs.foldlM f b = .ok c) : I c := by
   induction xs generalizing b with
   | nil => cases ok; exact start

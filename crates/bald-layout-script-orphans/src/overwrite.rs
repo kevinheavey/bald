@@ -278,7 +278,10 @@ fn plan(
             Entry::Orphan(_) | Entry::Empty(_) => true,
         })
         .map_or(0, |at| {
-            at + usize::from(matches!(list[at], Entry::Command(ci) if matches!(&sc.commands()[ci], Command::Assign(_))))
+            // LLD reads an ASSERT as an assignment to `.`.
+            at + usize::from(matches!(list[at], Entry::Command(ci)
+                if matches!(&sc.commands()[ci], Command::Assign(_))
+                    || lld && matches!(&sc.commands()[ci], Command::Assert(..))))
         });
     let must_after = !sc.phdrs().is_empty() || !sc.regions().is_empty();
     let mut next = 0;

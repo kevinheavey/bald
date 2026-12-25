@@ -104,7 +104,13 @@ impl Plan {
                 }
                 p
             };
-            ensure!(provider.count == count, "{}: PCH type count mismatch for `{path}`", source.name);
+            if provider.count != count {
+                plan.unusable.insert(
+                    index,
+                    format!("PCH type count mismatch for `{path}`: expected {count}, got {}", provider.count),
+                );
+                continue;
+            }
             plan.imports.insert(index, (provider, import.len()));
         }
         Ok(plan)

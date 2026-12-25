@@ -26,14 +26,13 @@ private def probe (ds : List Lib) (lines : Array String) : IO Nat := do
       let file := if bit 6 then [] else [0,0,if bit 4 then 6 else 1]
       let ord : Dso.Order := ⟨file,if bit 7 then [] else [if bit 5 then 5 else 1]⟩
       let archive := archiveDemand ord libs x (bit 1) k
-      let regular := (request (bit 0) (bit 3) libs x k).2
-      let sched := scheduled libs [x,x] (bit 0) (fun _ => bit 3) (fun _ => k)
+      let regular := request (bit 0) (bit 3) libs x k
       let ok := fun n => satisfies (if bit 7 then ds else []) n (bit 6 && n == header)
         (if n == lost then .missing else k)
       let missing := (report ok false [x,lost,x,header]).2
       let text := String.join (missing.map fun n => if n == x then "1" else if n == lost then "2" else "3")
       let found := answered ord [x,x] (bit 0) (fun _ => bit 3) (fun _ => k)
-      let expected := s!"{yn archive} {yn regular} {sched.length} {found.map Prod.fst} {text}"
+      let expected := s!"{yn archive} {yn regular} {found.map Prod.fst} {text}"
       unless lines[count]? == some expected do
         throw (IO.userError s!"policy {count} {repr k} {b}: {lines[count]?} vs {expected}")
       count := count+1

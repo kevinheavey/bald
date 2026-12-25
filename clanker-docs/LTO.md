@@ -46,3 +46,18 @@ to be within PC-relative reach, since it can be absolute.
 
 See the [Mach-O and PE LTO compatibility notes](compatibility.md#llvm-lto-mach-o-and-pe)
 and the [WebAssembly LTO guide](../crates/bald-wasm/LTO.md) for backend selection.
+
+## Warnings of cached ThinLTO modules
+
+A module that LLVM's ThinLTO cache answers for is not compiled, so it does not
+warn again: with `--fatal-warnings`, a link failed once and then passed. LLD
+has this flaw with `--thinlto-cache-dir`. Bald takes a module that warned out
+of the cache after the link, so that it is compiled, and warns, each time. The
+helper knows which module warned. LLVM's gold plugin does not say: there the
+entries that this link added go, unless the warning names a function, which
+tells whose they are.
+
+Two cases stay. libLTO's C API, used when no helper matches, prints warnings
+itself, so Bald cannot count them, for `--fatal-warnings` or for the cache.
+GCC 15's `-flto-incremental`, which `--incremental` links use, keeps its own
+cache and prints its warnings itself too.

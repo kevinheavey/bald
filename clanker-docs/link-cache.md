@@ -123,10 +123,43 @@ proves what one operation does, for files and operations of any size.
 | `patched`, `inspect_sound`, `operation_exact`, `operations_exact` | all | GNU and LLD | all |
 | `Fills`, which the last two take as a hypothesis | all | GNU only | x86-64 and x32 only |
 
+### What the check of a plan accepts
+
+`validate_patch_plan` runs before the output is opened for writing. [PlanFiles](../verification/aeneas/PlanFiles.lean) proves about the
+shipped function, for plans of any size (`plan_sound`): if it accepts a plan,
+
+- the result has the operations of every section of every file, once and in order, between the original code before them, and the metadata, the repairs
+  and the landing pads after them;
+- each section has the operation that `Planned` describes ([PlanSections](../verification/aeneas/PlanSections.lean)): its place, its slot, the
+  bytes of its input, windows in order and inside of it, and one field for each relocation that moved;
+- no two of the claimed ranges share a byte ([PlanApart](../verification/aeneas/PlanApart.lean)), and no change to code touches the build ID;
+- a slot that is larger than its section lies in an output section that gives its code room.
+
+**Taken as given:**
+
+- The functions that read tables of the output: `slotted_ranges` (which sections give room), `patched_exec_ranges`, and
+  `metadata_section`. They may return anything, and the theorem says what was made of their answers.
+- `code_writes` and `repair_writes`, as a whole. [RepairRows](../verification/aeneas/RepairRows.lean) proves the checks inside of them. The
+  theorem assumes that no range that `repair_writes` claims ends before it starts.
+- `check_pending` and `loader::check`: that they accepted the plan.
+- What `project_pc` computes for a distance.
+
+The function was split for the translation. It also looks up an input's bytes once per file now and not once per section. A patch of 2,000
+changed functions takes 1.0% fewer instructions than before, one of 500 grown functions 0.5%, and others the same (callgrind, one thread).
+
+**Lost on 2026-12-24**, when these proofs replaced ten files that described the compiled blocks of the same function
+(`LinkValidation{Ranges,Window,Gap,Driver}` with their values and checks). The user accepted both:
+
+- *Good plans get through.* The old proofs said for whole windows, gaps and plans that a good one is accepted. The new ones say so for most of the
+  single checks, such as bounds, windows, gaps and overlap, but not for a whole section or plan. A check that refuses too much costs a full link. It cannot leave a
+  wrong file.
+- *The model in `LinkCandidate*`.* These older proofs use a copy of the check that is written by hand in Lean (`Validation.validate`). Nothing
+  compares it with the compiled code any more. They still hold, but say less about Bald.
+
 **Not proved yet:**
 
-- `Serves`: that `build_patch_file` and `validate_patch_plan` only accept a plan in which each piece has the operation that it needs, or
-  none if the old file has its bytes. Hashes of section headers, names and windows are compared here, so this will assume that they tell inputs apart.
+- `Serves`: that each piece has the operation that it needs, or none if the old file has its bytes. `plan_sound` gives what the check accepts. The step from
+  there, and all of `build_patch_file`, are missing. Hashes of section headers, names and windows are compared here, so this will assume that they tell inputs apart.
 - `Fills`: [CodeFill](../verification/aeneas/CodeFill.lean) proves the contents of the filling, but in the terms of its own catalog entry. The two are not joined.
 - The loop in `commit` runs the operations in order, or `parallel_windows` copies the windows at once. The build ID is
   hashed from the whole file or from the pieces that changed. Both are read, not proved. Landing pads (`CodeRewrites`) are left out.
@@ -216,6 +249,14 @@ On 2026-12-24 it found these faults, now fixed:
 - An edit made the link load an archive member sooner, by a new reference or because the member got a function that something already asked for.
   All that the unchanged member asks for was then asked for sooner too, and a member that the link had not loaded came first. The patch now links in
   full if a member asks for a name that such a member defines. glibc defines no name that its members ask for twice, libstdc++ 13.
+
+The checks for the order of members first refused most edits of Rust debug builds, which the [crate corpus](rust-corpus.md) showed. Two
+facts settle the common cases:
+
+- Every crate defines `__rustc_debug_gdb_scripts_section__` weakly. If an object ahead of every archive defines such a name after the edit,
+  no order of the members changes which definition the link keeps.
+- `libgcc_s.so` is a linker script that names `libgcc.a`. An archive that the command line does not name comes no sooner than the first input
+  that can be a script, so it does not count as ahead of the rlibs.
 
 ## What a patch leaves that moves or adds sections
 

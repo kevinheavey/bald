@@ -16,7 +16,7 @@ CASES = {
 }
 
 
-def run(*command):
+def run(command):
     done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=300)
     return done.returncode, [r for r in done.stdout.decode(errors="replace").splitlines() if r.strip()]
 
@@ -29,11 +29,11 @@ def main():
     text = '#pragma section(".order", read)\n__declspec(allocate(".order")) extern const char {0}[] = "<{1}>";\n#pragma comment(linker, "/include:{0}")\n'
     for i, name in enumerate([*NAMES, "l1", "l2", "libs/far1"]):
         Path("x.c").write_text(text.format(f"name{i}", name))
-        code, out = run("cl", "/nologo", "/c", "x.c", f"/Fo{name}.obj")
+        code, out = run(["cl", "/nologo", "/c", "x.c", f"/Fo{name}.obj"])
         if code:
             print(*out, sep="\n")
         if name.split("/")[-1].startswith(("l", "far")):
-            run("lib", "/nologo", f"/out:{name}.lib", f"{name}.obj")
+            run(["lib", "/nologo", f"/out:{name}.lib", f"{name}.obj"])
             Path(f"{name}.obj").unlink()
     Path("x.c").unlink()
     Path("x.obj").unlink(missing_ok=True)

@@ -40,7 +40,15 @@ step builddeps brew install --only-dependencies --build-from-source "$formula" |
 step fetch brew fetch --build-from-source "$formula" || finish
 # After the downloads: Homebrew's own curl may use this formula.
 brew list --formula "$formula" >/dev/null 2>&1 && step uninstall brew uninstall --ignore-dependencies "$formula"
+direct=$(sed -n "s/^$formula //p" /opt/corpus/direct.txt)
+if [ -n "$direct" ]; then
+    # shellcheck disable=SC2086
+    sudo "$(xcrun -f python3)" -I /opt/corpus/direct.py $direct >"$work/logs/direct.log" 2>&1 </dev/null &
+    sleep 2
+    unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY
+fi
 echo "$mode" >/opt/corpus/mode
 step build brew install --build-from-source --verbose "$formula" || finish
+[ -n "$direct" ] && . /opt/corpus/env.sh
 step test brew test --verbose "$formula"
 finish

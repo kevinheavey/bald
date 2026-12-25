@@ -5,6 +5,17 @@ use bald_macho_core::Arch;
 use bald_macho_types as macho;
 use std::path::{Path, PathBuf};
 
+/// Whether `-all_load` and `-ObjC` pass over the archive at `path`. As in
+/// Apple's ld, they do for the compiler's own runtime, known by its file
+/// name: clang adds it to every link, and its members would clash with
+/// another copy of the runtime, such as Zig's. `-force_load` still loads it.
+pub fn is_compiler_runtime(path: &Path) -> bool {
+    path.file_name().is_some_and(|name| {
+        let name = name.as_encoded_bytes();
+        name.starts_with(b"libclang_rt") || name.starts_with(b"clang_rt")
+    })
+}
+
 /// Where the toolchain's `libLTO.dylib` lives, when the driver did not say.
 ///
 /// The compatibility `-lto_library` argument is ignored. An explicit

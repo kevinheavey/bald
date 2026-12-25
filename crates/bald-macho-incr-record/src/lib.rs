@@ -102,6 +102,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
                 section_attrs: atom.flags & !bald_macho_types::SECTION_TYPE,
                 pinned: defines_external(object, &by_atom[atom_index]) || shared[flag(id)],
                 shared: shared[flag(id)],
+                end_label: bald_macho_incr_symtab_stale::has_end_label(object, atom_index, &by_atom[atom_index]),
             });
         }
         let mut seen = FxHashSet::default();

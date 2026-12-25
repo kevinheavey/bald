@@ -14,7 +14,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// one, as rustc's moving a generic instance between codegen units makes,
 /// extracts or drops no member.
 pub(crate) fn loose_definitions(shelf: &Shelf<'_, '_, '_>) -> FxHashSet<u64> {
-    let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
+    let first = first_other();
     let ahead = |key: &str| shelf.order.get(key).is_some_and(|&at| at < first);
     let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
         (shelf.state.iter().flat_map(|s| &s.objects)).map(|o| (o.key.as_str(), o)).collect();
@@ -41,6 +41,10 @@ pub(crate) fn loose_definitions(shelf: &Shelf<'_, '_, '_>) -> FxHashSet<u64> {
 /// rules as well as LLD's. Told by the relink of its command line
 /// (`note_order`), 0 until then.
 static FIRST_OTHER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+/// Where the link's first input that is not an object read outright is, as `note` was told.
+pub fn first_other() -> usize {
+    FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed)
+}
 
 pub fn note_order(inputs: &[bald_args_common::Input<'_>]) {
     let object = |i: &bald_args_common::Input<'_>| {
@@ -56,7 +60,7 @@ pub fn note_order(inputs: &[bald_args_common::Input<'_>]) {
 /// name hashes: a changed object's from what it is now, an unchanged one's
 /// from its record (a patch's, else the cache's).
 fn still_requested(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>]) -> FxHashSet<u64> {
-    let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
+    let first = first_other();
     let ahead = |key: &str| shelf.order.get(key).is_some_and(|&at| at < first);
     let keys: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
@@ -148,7 +152,7 @@ pub fn transitions<'s>(
         // from an object ahead of every archive as the dropped one was: one
         // on the command line before the first, or a codegen unit rustc
         // stopped making (none follows an archive, `bald_elf_replace_churn`).
-        let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
+        let first = first_other();
         let ahead = match shelf.order.get(&c.key) {
             Some(&at) => at < first,
             None => c.key.ends_with(".rcgu.o") && !c.key.ends_with(')'),

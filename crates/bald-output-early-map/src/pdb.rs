@@ -218,8 +218,8 @@ impl<'a> PdbOutput<'a> {
                         populate(bytes)?;
                         #[cfg(windows)]
                         {
-                            bald_output_unmap::flush_after_release(bytes);
-                            self.transaction.hold_mapping(Box::new(map.into_views()));
+                            let (views, file) = map.into_parts();
+                            self.transaction.hold_written_view(file, views);
                         }
                         #[cfg(not(windows))]
                         self.transaction.hold_mapping(Box::new(map));

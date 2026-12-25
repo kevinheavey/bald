@@ -50,7 +50,7 @@ def Tells (data : Slice Std.U8) (c : Contribution) (pic : Bool) (keeps : Std.U32
   match r.cie with
   | none => ∃ a b h key, part = .cie a b h key ∧ a.val = r.start ∧ b.val = r.start+r.size ∧ Header data pic r.start h ∧
       ∃ rs, List.Forall₂ Names r.relocs.toList rs ∧ Is a.val b.val rs key
-  | some at_ => ∃ a b h k, part = .fde a b h k ∧ a.val = r.start ∧ b.val = r.start+r.size ∧ Header data pic at_ h ∧
+  | some at_ => ∃ a b o h k, part = .fde a b o h k ∧ a.val = r.start ∧ b.val = r.start+r.size ∧ o.val = at_ ∧ Header data pic at_ h ∧
       ∃ x s, r.subject = .ok x ∧ s.val = x.symbol ∧ (k = true → keeps s = true) ∧
         (keeps s = true → (∃ enc size, SystemLink.Frames.encoding c.data at_ = .ok enc ∧ SystemLink.Frames.extent c.data enc (r.start+8) = .ok size ∧ size ≠ 0) → k = true)
 
@@ -398,7 +398,7 @@ theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
             · simp [header] at none_
             · exact .inr ⟨x,a,b,none_⟩)
         (fun r there => subjects r (List.mem_cons_of_mem _ there))
-      refine ⟨.fde start stop m.2 k :: ps,res,.fde stepped (by simp only; omega) (off := m.1) (by simp only; omega) there (by simp only; omega) (by simp only; omega)
+      refine ⟨.fde start stop m.1 m.2 k :: ps,res,.fde stepped (by simp only; omega) (off := m.1) (by simp only; omega) there (by simp only; omega) (by simp only; omega)
         inside_ fetch verdict_ walk_,by simp; omega,?_⟩
       cases res with
       | none => trivial
@@ -407,7 +407,7 @@ theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
         unfold Tells
         simp only [names_]
         rw [← at_is]
-        exact ⟨start,stop,m.2,k,rfl,rfl,by omega,(known m there).2,x,s,subject,s_is,yes,no⟩
+        exact ⟨start,stop,m.1,m.2,k,rfl,rfl,by omega,rfl,(known m there).2,x,s,subject,s_is,yes,no⟩
 
 theorem count {m : SystemLink.Machine} : ∀ {pos next : Nat} {rs : List Record}, Split c m pos next rs → rs = [] ∨ pos+8*rs.length ≤ c.data.size := by
   intro pos next rs s
@@ -428,7 +428,7 @@ theorem collects (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) 
     (seen : FrameParse.Takes watch ctx (FrameParsed.Shown relas) Held) (o : O) (held : Held 0 o) (found : Found) :
     ∃ res o' found', walk.records (σ := Shipped) inst watch input ctx o ⟨false,false,glob⟩ p found = ok (res,o',found') ∧
       ((∃ err, res = .Err err) ∨ ∃ (w : walk.Walked K) (ps : List (FrameMixed.Part K)), res = .Ok (some w) ∧
-        List.Forall₂ (Tells data c p.pic (FrameLive.stays here there fixed glob.val p.lld) Is) rs.toList ps ∧
+        List.Forall₂ (Tells data c p.pic (FrameLive.stays here there fixed glob.val p.lld) Is) rs.toList ps ∧ FrameMixed.Owned [] ps ∧
         w.rows.val ≤ relas.length ∧ FrameMixed.Marks (ps.any FrameMixed.Part.relative) found found' ∧ Held (ps.map FrameMixed.Part.seen).sum o' ∧
         FrameMixed.Left (ps.any FrameMixed.Part.gone) (ps.flatMap FrameMixed.Part.out) (ps.flatMap FrameMixed.Part.keys) w.records.val w.keys.val) := by
   obtain ⟨split,named⟩ := SystemLink.Frames.split read
@@ -469,7 +469,7 @@ theorem collects (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) 
     | none => exact .inl gives
     | some lr =>
       obtain ⟨w',ok_,rows,marks,held',left⟩ := gives
-      exact .inr ⟨w',ps,ok_,all.2,by rw [rows]; exact all.1.1,marks,by simpa using held',by simpa using left⟩
+      exact .inr ⟨w',ps,ok_,all.2,FrameMixed.owned rest [] rfl (by simp),by rw [rows]; exact all.1.1,marks,by simpa using held',by simpa using left⟩
 
 #print axioms derives
 #print axioms collects

@@ -481,6 +481,28 @@ fn thinlto_cache_reuses_objects_across_parallel_and_edited_links() {
     }
 }
 
+/// A strong definition in one bitcode file and an inline copy in another are
+/// duplicates, as they are in native objects.
+#[test]
+fn a_strong_definition_beside_a_bitcode_comdat_is_a_duplicate() {
+    let Some(library) = library() else {
+        return;
+    };
+    let t = P::new();
+    for (target, machine) in [("x86_64-pc-windows-msvc", "x64"), ("i686-pc-windows-msvc", "x86")] {
+        let entry = cc(&t, "entry", "extern int choose; int entry(void){return choose;}", target, "-fno-lto");
+        for mode in ["-flto", "-flto=thin"] {
+            let strong = cc(&t, "strong", "int choose = 7;", target, mode);
+            let comdat = cc(&t, "comdat", "__declspec(selectany) int choose = 11;", target, mode);
+            for inputs in [[&entry, &strong, &comdat], [&entry, &comdat, &strong]] {
+                let error = run_err(command(&t, &library, machine).args(inputs));
+                assert!(error.contains("duplicate LLVM symbol") && error.contains("choose"), "{error}");
+                run(command(&t, &library, machine).arg("/force:multiple").args(inputs));
+            }
+        }
+    }
+}
+
 #[test]
 fn mixed_lto_comdat_order_and_duplicate_strong_definitions_are_preserved() {
     let Some(library) = library() else {

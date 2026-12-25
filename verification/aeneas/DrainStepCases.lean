@@ -277,6 +277,82 @@ def Sweeps : Option (List Nat) :=
     | _ => none
   [1#usize,3#usize].mapM next
 
+/-- Foreign items that find nothing. -/
+@[instance_reducible] def quiet : Calls Unit := by constructor <;> intros <;> first | exact ok none | exact ok () | exact ok false | exact ok ⟨0#u32⟩ | exact fail .undef
+
+/-- What a prepared list of a strong definition, one of a name with several providers and a common one writes down. -/
+def Listed : Option (List (Nat × Bool)) :=
+  letI := quiet
+  let write : bald_resolve_extract_symbols.Record Unit (List (Nat × Bool)) Unit :=
+    ⟨fun _ a b e k => ok (a ++ [(e.ordinal.inner.val.val,k matches .Real)],b)⟩
+  let of := fun (n : Std.Usize) (h : n.val ≠ 0) => (References.entry n false false h).entry
+  match (bald_resolve_extract_symbols.raise_and_record_listed (σ := Unit) write References.table
+      (Slice.from [(of 4#usize (by decide),.Real),(of 5#usize (by decide),.Real),(of 6#usize (by decide),.Common)] (by scalar_tac)) () [] ()).match with
+  | .ok (a,_) => some a
+  | _ => none
+
+def claims : bald_resolve_extract_chosen.Chosen (σ := Unit) where
+  shared_commons := ()
+  reasons := none
+  causal_only := false
+  triggers := none
+  read_at := 0#usize
+  library_passes := References.words [] (by scalar_tac)
+  drawing := References.words [] (by scalar_tac)
+  followed := References.words [] (by scalar_tac)
+  released_late := false
+  missed_late := false
+  released_needed := false
+  load_at := References.words [] (by scalar_tac)
+  restart_on_conflict := false
+  map_walk := ()
+  group_passes := ()
+  weak_definers := ⟨[]⟩
+  weak_pairs := References.words [] (by scalar_tac)
+  weak_order := ⟨[]⟩
+  providers := ⟨[]⟩
+  contested := (false,id)
+  order := .Speculative
+  lld_frontiers := none
+  lld_omit_member_causes := false
+  lld_picks := ⟨[]⟩
+  lld_conflict := (false,id)
+  last_lld_load := none
+  lld_shadowed := ⟨[]⟩
+  walked := ⟨[]⟩
+  drains := 0#u32
+  seeds := 0#usize
+  redefined := References.words [] (by scalar_tac)
+  unproved := ⟨References.words [] (by scalar_tac)⟩
+  sweeps := ⟨[]⟩
+  group_shadows := ⟨[]⟩
+  visit := ⟨0#u32,0#u32,0#u32⟩
+  strong_definers := ⟨[]⟩
+
+/-- The references after the first, to inputs 3 and 1. -/
+def First : Option (List Nat) :=
+  letI := quiet
+  let asks (n : Std.U32) (h : n.val ≠ 0 := by decide) := { References.entry 4#usize false false with member := some (Providers.member n h) }
+  shown do
+    let w ← Waiting.Insts.CoreDefaultDefault.default
+    let scan ← bald_resolve_extract_drain.wait_for_first_visits (σ := Unit) Providers.table claims
+      (Slice.from [asks 2#u32,asks 4#u32,asks 2#u32] (by scalar_tac)) (Slice.from [] (by scalar_tac)) (Slice.from [true,false,false,false] (by scalar_tac))
+      ⟨w,(),none,⟨0#u32,0#u32,0#u32⟩,.Sparse ⟨[]⟩⟩ 1#usize
+    all 3 scan.pending
+
+/-- A member whose list has only its second row, which is a reference. -/
+def Rows : Option Nat :=
+  letI := quiet
+  let spelt : Slice Std.U8 := Slice.from [] (by scalar_tac)
+  let names : core.ops.function.Fn Unit (Slice Std.U8) (Option (Slice Std.U8)) := ⟨⟨⟨fun _ _ => ok none⟩,fun f _ => ok (none,f)⟩,fun _ _ => ok none⟩
+  match (bald_resolve_extract_walks.append (σ := Unit) false names none (some (Slice.from [1#u32] (by scalar_tac)))
+      { Providers.table with slots := { Providers.table.slots with states := References.words [References.pair 0#u8,References.pair 0#u8] (by scalar_tac) } } claims
+      (Slice.from [.Def spelt,.StrongUndef spelt] (by scalar_tac),Slice.from [] (by scalar_tac),
+        Slice.from [none,some Providers.alone] (by scalar_tac)) ((),false) 0#usize (Slice.from [true,false,false,false] (by scalar_tac))
+      (References.words [] (by scalar_tac),References.words [] (by scalar_tac))).match with
+  | .ok (_,_,queue) => some queue.val.length
+  | _ => none
+
 end Queue
 
 abbrev PickFirst := Providers.PickFirst
@@ -306,5 +382,8 @@ abbrev ScanSeen := Queue.Seen
 abbrev ScanClear := Queue.Seen
 abbrev ScanPass := Queue.Next
 abbrev ScanSweep := Queue.Sweeps
+abbrev ScanList := Queue.Listed
+abbrev ScanFirstly := Queue.First
+abbrev ScanPlace := Queue.Rows
 
 end DrainStepCases

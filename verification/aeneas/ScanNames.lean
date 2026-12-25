@@ -277,7 +277,47 @@ theorem clear_exact {d d' : DefinitionSet} (fine : Fine d) (run : d.clear = ok d
     obtain ⟨w,hw,bit⟩ := h
     rw [empty _ w hw] at bit
     simp at bit
+set_option linter.unusedTactic false in
+/-- A new set has no names. -/
+theorem new_exact {b : Std.Usize} {p : Bool} {d : DefinitionSet} (run : DefinitionSet.new b p = ok d) : Fine d ∧ ∀ n, ¬Has d n := by
+  have sparse : Fine (.Sparse ⟨[]⟩) ∧ ∀ n, ¬Has (.Sparse ⟨[]⟩) n := ⟨trivial,fun n ⟨_,h,_⟩ => by cases h⟩
+  unfold DefinitionSet.new at run
+  -- The assertion is only there with overflow checks.
+  try obtain ⟨_,_,run⟩ := bound run
+  try obtain ⟨_,_,run⟩ := bound run
+  cases p with
+  | false =>
+    obtain ⟨hs,h,run⟩ := bound run
+    cases ok_inj h
+    cases ok_inj run
+    exact sparse
+  | true =>
+    simp only [ite_true] at run
+    obtain ⟨_,_,run⟩ := bound run
+    obtain ⟨_,_,run⟩ := bound run
+    obtain ⟨inside,_,run⟩ := bound run
+    cases inside with
+    | false =>
+      obtain ⟨hs,h,run⟩ := bound run
+      cases ok_inj h
+      cases ok_inj run
+      exact sparse
+    | true =>
+      simp only [ite_true] at run
+      obtain ⟨size,_,run⟩ := bound run
+      obtain ⟨v,h,run⟩ := bound run
+      cases ok_inj run
+      obtain ⟨v',h',val,_⟩ := Straight.result (alloc.vec.from_elem_global_spec core.clone.CloneU64 0#u64 size rfl)
+      cases ok_inj (h'.symm.trans h)
+      have zero : ∀ (n : Nat) (w : Std.U64), v.val[n]? = some w → w.val = 0 := fun n w at_ => by
+        rw [val] at at_
+        rw [(List.mem_replicate.mp (List.mem_of_getElem? at_)).2]; rfl
+      refine ⟨fun n w at_ ne => (ne (zero n w at_)).elim,fun n ⟨w,at_,bit⟩ => ?_⟩
+      rw [zero _ w at_] at bit
+      simp at bit
+
 #print axioms contains_exact
 #print axioms insert_exact
 #print axioms clear_exact
+#print axioms new_exact
 end ScanNames

@@ -19,8 +19,9 @@
 //! address inside a section, as in ld.lld, not as a number that gets the
 //! section's start added a second time. Plus or minus a number it stays an
 //! address; a number or location less it is a length, so gold PR 13163's
-//! `. = RESERVE_TOP - RESERVE_START;` stays an offset; any other operator
-//! reads it as a number.
+//! `. = RESERVE_TOP - RESERVE_START;` stays an offset. Its distance to an
+//! address in a section is a length too where it is added to an address
+//! (`. += END - ADDR(.a);`). Any other operator reads it as a number.
 //!
 //! Only the number-or-address decision is GNU's here: the LLD evaluator
 //! still computes the value, which for a number is the same in both.
@@ -41,6 +42,10 @@ enum Base {
     /// A location symbol read inside a section: an address, unlike GNU ld
     /// (PR 32867; see `bald-script-locations`).
     Location,
+    /// The length from a location symbol to another address, or back. It is a
+    /// number to an address it is added to. Alone it stays an address: GNU ld
+    /// takes it as an offset only after it adds the section's start.
+    Distance,
 }
 
 /// Whether `e`, assigned to `.`, is a section's `ASSERT(..)`, which the
@@ -149,6 +154,10 @@ impl<'a> Bases<'a> {
     /// Operands from two different sections are both made absolute; a
     /// number takes the other operand's section.
     fn unify(l: Base, r: Base) -> (Base, Base) {
+        let address = |base: &Base| matches!(base, Base::Absolute | Base::Section(_));
+        let length = |base, other: &Base| if base == Base::Distance && address(other) { Base::Number } else { base };
+        let l = length(l, &r);
+        let r = length(r, &l);
         if l == r {
             (l, r)
         } else if l != Base::Number && r != Base::Number {
@@ -166,10 +175,19 @@ impl<'a> Bases<'a> {
     fn binary(&self, op: BinOp, l: Base, r: Base, scope: Option<&SectionRef>) -> Base {
         // A location plus or minus a number is an address; less a location it
         // is a length; any other use reads it as a number, as GNU ld does.
+        // Adding two addresses makes sense only if one is really a length, as
+        // `len = . - ADDR(.a)` of another section is in GNU ld's reading.
         let (l, r) = match (op, l, r) {
-            (BinOp::Add, Base::Location, Base::Number)
-            | (BinOp::Add, Base::Number, Base::Location)
-            | (BinOp::Sub, Base::Location, Base::Number) => return Base::Absolute,
+            (BinOp::Add, Base::Location, Base::Number | Base::Distance)
+            | (BinOp::Add, Base::Number | Base::Distance, Base::Location)
+            | (BinOp::Sub, Base::Location, Base::Number | Base::Distance)
+            | (
+                BinOp::Add,
+                Base::Absolute | Base::Section(_) | Base::Location,
+                Base::Absolute | Base::Section(_) | Base::Location,
+            ) => return Base::Absolute,
+            (BinOp::Sub, Base::Location, Base::Absolute | Base::Section(_))
+            | (BinOp::Sub, Base::Absolute | Base::Section(_), Base::Location) => return Base::Distance,
             (BinOp::Sub, Base::Number | Base::Location, Base::Location) => return Base::Number,
             (_, l, r) => Self::unify(Self::located(l), Self::located(r)),
         };
@@ -247,7 +265,7 @@ impl<'a> Bases<'a> {
                 self.depth -= 1;
                 match base? {
                     Base::Section(section) => Some(section),
-                    Base::Number => at,
+                    Base::Number | Base::Distance => at,
                     Base::Absolute | Base::Location => None,
                 }
             }

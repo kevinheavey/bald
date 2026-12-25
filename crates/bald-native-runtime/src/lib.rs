@@ -102,6 +102,8 @@ fn run(
                 |probe| backend.wasm(par, argv, invocation, probe),
                 |banner| {
                     bald_driver_reports::print_version_banner(banner);
+                    let command = bald_driver_reports::CommandLine { program, frontend, argv };
+                    bald_driver_reports::unparsed::reproduce(par, &diagnostics, command);
                     let error = match rejected {
                         Some(inputs) if inputs.applies_to(par, target) => {
                             backend.rejected_elf_inputs(par, inputs, &diagnostics, error)
@@ -935,10 +937,7 @@ fn run(
     } else if linked.as_ref().is_err_and(|failure| bald_cache_path_policy::conflict::is(failure.error())) {
         failure_cleanup.preserve_cache();
     }
-    linked.map_err(|failure| match lld_hint {
-        true => failure.with_note(LLD_HINT),
-        false => failure,
-    })
+    linked.map_err(|failure| if lld_hint { failure.with_note(LLD_HINT) } else { failure })
 }
 /// The note a failed GNU-style link with ld.lld's options gives.
 const LLD_HINT: &str = "this command line looks written for ld.lld; run bald through a \

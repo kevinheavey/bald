@@ -196,7 +196,7 @@ def damages(text):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("checker", type=Path, help="the compiled ImageStageMain")
-    parser.add_argument("bald", type=Path, help="bald-elf, built with --features test-hooks")
+    parser.add_argument("bald", type=Path, help="bald-elf, built with -p bald-elf-header-symbols --features bald-elf-header-symbols/layout-dump")
     parser.add_argument("--only", nargs="+", default=[""], help="start of the names of the cases to run")
     parser.add_argument("--random", type=int, default=150)
     parser.add_argument("--damaged", type=int, default=60, help="how many layouts to damage")

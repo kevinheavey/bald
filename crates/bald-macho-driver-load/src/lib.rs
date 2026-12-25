@@ -7,7 +7,9 @@ use bald_llvm_lto::native::NativeInput;
 use bald_macho_core::Arch;
 use bald_macho_driver_archive::{extract_archive_members_in, load_archive};
 use bald_macho_driver_lto::run_lto;
-use bald_macho_driver_paths::{Search, find_framework, find_lib, macho_target_cputype, note_absent_reroots};
+use bald_macho_driver_paths::{
+    Search, find_framework, find_lib, is_compiler_runtime, macho_target_cputype, note_absent_reroots,
+};
 use bald_macho_fat::is_fat;
 use bald_macho_input as macho_input;
 use bald_macho_load_types::{
@@ -49,7 +51,7 @@ pub fn load<'link>(
                 continue;
             }
         };
-        let whole = input.whole_archive || request.options.all_load;
+        let whole = input.whole_archive || (request.options.all_load && !is_compiler_runtime(&path));
         paths.push((path, whole, input.weak, input.lazy));
     }
     let target = macho_target_cputype(request.options.arch, &paths);
@@ -544,6 +546,7 @@ fn load_resolved_inputs<'link>(
         par,
         par.iter(paths).enumerate().map_par(|par, (index, (path, whole, weak, lazy))| {
             let held = diagnostics.held();
+            let objc_load = objc_load && !is_compiler_runtime(path);
             let archive = if repeats.get(index) == Some(&true) {
                 ArchiveLoad::Repeated
             } else {

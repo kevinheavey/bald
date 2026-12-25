@@ -154,8 +154,8 @@ def dispatch : IO Unit := do
       [(45,"const 3u64",3),(51,"const 1u64",1),(56,"const 0u64",0),(61,"const 1u64",1),
        (62,"::got_reserved",Scan.Mir.reserved a)]
       {entry := 41,stop := [64]}
-      (match a with | .Arm => [41,44] | .LoongArch32 => [47,50] | .Aarch64 => [53,55]
-        | .M68k => [60] | _ => [])
+      (match a with
+        | .Arm => [41,44] | .LoongArch32 => [47,50] | .Aarch64 => [53,55] | .M68k => [60] | _ => [])
 
 -- A consumed call records the section and relocation offset independently
 -- of whether the same global is also retained as a dynamic import.

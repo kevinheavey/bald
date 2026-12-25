@@ -6,7 +6,11 @@ import LinkMutationVerified
 validating an enumeration of the actual candidate inputs. The recorded
 completion describes the unique effect of that queue for each allowed
 worker sort. The queue is compared with a forecast issued from the
-predecessor before the native replay. -/
+predecessor before the native replay.
+
+The validator here is the model of LinkValidationPlan and
+LinkValidationMixed. It is not tied to the compiled code any more: what
+the shipped `validate_patch_plan` accepts is proved in PlanFiles. -/
 namespace LinkPatch.Builder
 open Aeneas Aeneas.Std Result Admission Relr Relr.Store Relr.Elf Partition
 open Mutation Mutation.Route LinkObjects LinkPlan LinkReference

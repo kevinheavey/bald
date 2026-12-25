@@ -1,26 +1,24 @@
-import LinkValidationRanges
 import LinkValidationFiles
-import LinkValidationWindow
-import LinkValidationDriver
 import LinkValidationAssembly
 import LinkMutationVerified
 
 /-! Refine a successful, window-only forecast into the validator and
 commit path. Files can be grouped and enumerated arbitrarily. No plan,
-diagnostic log or final image from an observed relink is an input. -/
+diagnostic log or final image from an observed relink is an input.
+
+`validate` is a model written by hand. Of the compiled code, only
+`PatchFile::outputs` is checked against it (`projection`). What the shipped
+`validate_patch_plan` accepts is proved in PlanFiles, about the Rust itself,
+and nothing checks that this model agrees with it. -/
 namespace LinkPatch.Validation
 open Aeneas Aeneas.Std Result Admission Relr Relr.Store Relr.Elf Partition
 open Mutation Mutation.Route
 
 def projection : Option Unit := do
-  Bounds.ready Bounds.ending Bounds.bound Bounds.output Bounds.slot
   Files.ready Files.outputs Files.field
-  Window.ready Window.program
-  Driver.ready Driver.program Driver.key Driver.overlap
 
 theorem decoded : projection = some () := by
-  rw [projection,Bounds.decoded,Files.decoded,Window.decoded,Driver.decoded]
-  rfl
+  rw [projection,Files.decoded]
 
 def validate (graph : Option Unit) (size : Nat) (groups : List (List Input)) (sort : List Copy → List Copy) :
     Result (Option (List Copy)) :=
