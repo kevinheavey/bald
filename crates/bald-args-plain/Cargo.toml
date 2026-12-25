@@ -20,6 +20,7 @@ bald-args-spelling.workspace = true
 bald-args-state.workspace = true
 bald-args-tables.workspace = true
 bald-args-words.workspace = true
+bald-args-z-words.workspace = true
 bald-args-threads.workspace = true
 bald-args-values.workspace = true
 bald-input-script.workspace = true

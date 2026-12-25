@@ -321,7 +321,7 @@ fn z_option(diagnostics: &bald_args_diagnostics::Diagnostics, value: &str, state
         }
         return Ok(());
     }
-    if !lld && bald_args_tables::keyword::set(value, link) {
+    if !lld && bald_args_z_words::set(value, link) {
         // GNU ld's one text-relocation policy: `-z text`/`-z notext` replace an earlier `--warn-textrel`.
         if !state.common.gold_or_mold && matches!(value, "text" | "notext" | "textoff") {
             state.diagnostics.args.warn_textrel = None;
