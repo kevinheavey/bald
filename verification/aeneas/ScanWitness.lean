@@ -715,7 +715,7 @@ theorem takes_turn (w : Waiting) (q : Slice SeedNeeds.Entry) (eq : q.val = [ask]
 theorem wants : ∃ i : Std.Usize, i.val = 2 ∧ ask.wanted (table 0#u8 0#u8) (flags false false) = ok (some i) := by
   have entry_ : archives.entry 1 = some ask.entry := rfl
   obtain ⟨res, run, some_, none_⟩ := DrainChoice.wanted_exact (e := ask) (live := [user]) (d := ⟨user, ⟨1, false⟩, false⟩) (m := mem 3#u32)
-    (starts_at.bytes 1 ask entry_) rfl rfl rfl rfl rfl (flags false false) (by simp [flags, number, mem])
+    (starts_at.bytes 1 ask entry_) rfl rfl rfl (.inl rfl) rfl (flags false false) (by simp [flags, number, mem])
   rcases some_ with rfl | ⟨i, rfl, ei⟩
   · have := none_.mp rfl
     rcases this with (h | ⟨h | h, -⟩) | h

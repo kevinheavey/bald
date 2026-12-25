@@ -129,7 +129,7 @@ theorem seed : Seed archives [] [user] causes.val 0 slot where
   open_ := by
     rintro ⟨o, ho, x, hx, -⟩
     simp at ho; subst ho; cases hx
-  made := ⟨0#usize, 0#u32, spelt, one, by simp [archives, slot], by simp [archives, slot], asked, by simp [causes, vec], rfl⟩
+  made := ⟨0#usize, 0#u32, spelt, one, false, _, by simp [archives, slot], by simp [archives, slot], asked, rfl, .inl rfl, by simp [causes, vec], rfl⟩
   kept := fun h => by cases h
 
 /-- **The assumptions of `scan_loads` hold together for a name that two archives have**, and for a member that asks for a name. It

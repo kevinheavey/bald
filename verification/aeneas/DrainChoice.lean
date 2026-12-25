@@ -43,7 +43,7 @@ theorem unmet_exact {F : Type} (inst : core.ops.function.FnOnce F Unit Bool) (hi
 /-- An ordinary reference loads its provider exactly if it is not settled
 and the provider is not loaded. -/
 theorem wanted_exact {t : Table} {e : Entry} {live : List Object} {d : Demand} (records : Records t e live d.ref.key)
-    (plain : t.default_guards.entries = []) (ordinary : d.upgrade = false) (kind : e.upgrade_common = false) (visible : e.local = false)
+    (plain : t.default_guards.entries = []) (ordinary : d.upgrade = false) (kind : e.upgrade_common = false) (visible : e.local = false ∨ SeedNeeds.Unshared t e.entry)
     {m : MemberReference.Member} (target : e.member = some m) (loaded : Slice Bool) (inside : number m < loaded.val.length) :
     ∃ res, e.wanted t loaded = ok res ∧ (res = none ∨ ∃ i, res = some i ∧ i.val = number m) ∧
       (res = none ↔ (e.blocked = true ∨ ((e.after_provider = true ∨ e.expression = true) ∧ Served live d)) ∨
@@ -77,7 +77,7 @@ if a loaded file serves it. The first assumption says that a loaded provider
 serves the demand, the second that no other file in an archive does. This is
 the choice of a `Queued` run of the reference. -/
 theorem choice_exact {t : Table} {e : Entry} {live : List Object} {d : Demand} (records : Records t e live d.ref.key)
-    (plain : t.default_guards.entries = []) (ordinary : d.upgrade = false) (kind : e.upgrade_common = false) (visible : e.local = false)
+    (plain : t.default_guards.entries = []) (ordinary : d.upgrade = false) (kind : e.upgrade_common = false) (visible : e.local = false ∨ SeedNeeds.Unshared t e.entry)
     (free : e.blocked = false) {m : MemberReference.Member} (target : e.member = some m) (loaded : Slice Bool)
     (inside : number m < loaded.val.length) (serves : loaded.val[number m]? = some true → Served live d)
     (sole : Served live d → loaded.val[number m]? = some true) :

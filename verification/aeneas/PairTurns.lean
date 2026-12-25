@@ -70,7 +70,7 @@ theorem raises : raise (table 0#u8 0#u8) (row one [two]) (table 3#u8 0#u8) ∧ r
 theorem wants {t : LazyTable} {live : List Object} {fl : Slice Bool} (at_ : At archives t live fl) (q : SeedNeeds.Entry) (d : Demand) (m : MemberIndex) (j : Std.Usize)
     (entry_ : archives.entry d.ref.key = some q.entry) (ordinary : d.upgrade = false) (kind : q.upgrade_common = false) (visible : q.local = false) (mine : q.member = some m) (ej : j.val = number m)
     (open_ : q.blocked = false ∧ q.after_provider = false ∧ q.expression = false) (off : fl.val[j.val]? = some false) : q.wanted t fl = ok (some j) := by
-  obtain ⟨res, run, some_, none_⟩ := DrainChoice.wanted_exact (at_.bytes _ q entry_) at_.plain ordinary kind visible mine fl
+  obtain ⟨res, run, some_, none_⟩ := DrainChoice.wanted_exact (at_.bytes _ q entry_) at_.plain ordinary kind (.inl visible) mine fl
     (by rw [← ej]; exact (List.getElem?_eq_some_iff.mp off).1)
   rcases some_ with rfl | ⟨i, rfl, ei⟩
   · rcases none_.mp rfl with (h | ⟨h | h, -⟩) | h

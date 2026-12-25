@@ -478,11 +478,15 @@ structure Stands (a : Archives) (start : List Object) (place : Object → Place)
   plain : s.demand.upgrade = false
   entry : a.entry s.demand.ref.key = some s.entry.entry
   kind : s.entry.upgrade_common = false
-  visible : s.entry.local = false
+  /-- If the file hides the reference, no shared library defines the name. -/
+  visible : s.entry.local = false ∨ SeedNeeds.Unshared a.base s.entry.entry
   waits : s.entry.blocked = false ∧ s.entry.expression = false
   provider : ∃ m, s.entry.member = some m ∧ a.member (number m) = some (chosen a s.user s.demand)
   late : s.entry.after_provider = true → s.entry.in_group = false →
     s.user ∉ start ∧ (place (chosen a s.user s.demand)).unit < (place s.user).unit
+
+theorem Stands.seen {a : Archives} {start : List Object} {place : Object → Place} {s : Slot} (st : Stands a start place s) {t : Table} (b : Built a t) :
+    s.entry.local = false ∨ SeedNeeds.Unshared t s.entry.entry := st.visible.imp_right (b.shared _ _ st.entry).mp
 
 noncomputable def Slot.wait (a : Archives) (s : Slot) : LinkResolve.Wait := ⟨s.user,s.demand,chosen a s.user s.demand⟩
 
@@ -539,7 +543,7 @@ theorem appends_exact {t : Table} {live : List Object} {flags : Slice Bool} {own
       · obtain ⟨x,row,key⟩ := offer
         refine ⟨.queued open_ ⟨p,(s.members p).mpr ⟨_,place_⟩,.inl (by decide),x,row,⟨key,.inl plain⟩,.inl plain⟩,fun q' mem => ?_⟩
         cases List.mem_singleton.mp mem
-        refine ⟨.inr ⟨i,file⟩,plain,by rw [e,new.entry],new.ordinary,new.visible,⟨new.waits.1,new.waits.2.2⟩,⟨m,new.member,?_⟩,fun h => ?_⟩
+        refine ⟨.inr ⟨i,file⟩,plain,by rw [e,new.entry],new.ordinary,.inl new.visible,⟨new.waits.1,new.waits.2.2⟩,⟨m,new.member,?_⟩,fun h => ?_⟩
         · rw [chose]; exact place_
         · rw [new.waits.2.1] at h; cases h
 
@@ -567,7 +571,7 @@ theorem run_exact (s : Seated a us place) (once : Once a) (base : Built a a.base
       (res = none → chosen a q.user q.demand ∈ live ∨ (q.entry.after_provider = true ∧ Served live q.demand)) ∧
       ∀ i, res = some i → ∀ o, a.member i.val = some o → o = chosen a q.user q.demand ∧ o ∉ live := by
     obtain ⟨m,hm,place_⟩ := st.provider
-    obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (at_.bytes _ q.entry st.entry) at_.plain st.plain st.kind st.visible hm flags (at_.inside _ _ place_)
+    obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (at_.bytes _ q.entry st.entry) at_.plain st.plain st.kind (st.seen at_.toBuilt) hm flags (at_.inside _ _ place_)
     refine ⟨res,run,fun none_ => ?_,fun i some_ o ho => ?_⟩
     · rcases why.mp none_ with (h | ⟨h | h,served⟩) | h
       · rw [st.waits.1] at h; cases h

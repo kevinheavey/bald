@@ -529,7 +529,7 @@ theorem load_step (w : Inputs members lists m raise a us place) (seat : Placing 
   cases Option.some.inj (hn.symm.trans hn')
   rw [ho] at member_
   -- The provider is the wanted member, and is not loaded yet.
-  obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (now.at_.bytes _ q.entry mine.entry) now.at_.plain mine.plain mine.kind mine.visible hn s1.flags (now.at_.inside _ _ member_)
+  obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (now.at_.bytes _ q.entry mine.entry) now.at_.plain mine.plain mine.kind (mine.seen now.at_.toBuilt) hn s1.flags (now.at_.inside _ _ member_)
   cases ok_inj (run.symm.trans wants)
   obtain ⟨j',ej,num⟩ := shape.resolve_left (by simp)
   cases ej
@@ -824,7 +824,7 @@ theorem round_local (w : Inputs members lists m raise a us place) (seat : Placin
     have gone : chosen a q.user q.demand ∈ live ∨ Served live q.demand := ?_
     · exact ⟨live,l',now',⟨[],by simp,by simp⟩,.inl ⟨rfl,.first perm (gone.elim (fun g => ⟨_,g,mine.gives⟩) fun ⟨y,my,d,md,ed,_⟩ => ⟨y,my,d,md,ed⟩),_,_,turn,rfl⟩,fun result h => drop_first perm first gone h⟩
     obtain ⟨n,hn,mem⟩ := mine.provider
-    obtain ⟨res,run,_,why⟩ := DrainChoice.wanted_exact (now'.at_.bytes _ q.entry mine.entry) now'.at_.plain mine.plain mine.kind mine.visible hn s'.flags (now'.at_.inside _ _ mem)
+    obtain ⟨res,run,_,why⟩ := DrainChoice.wanted_exact (now'.at_.bytes _ q.entry mine.entry) now'.at_.plain mine.plain mine.kind (mine.seen now'.at_.toBuilt) hn s'.flags (now'.at_.inside _ _ mem)
     cases ok_inj (run.symm.trans want)
     rcases why.mp rfl with (h | ⟨_,h⟩) | h
     · rw [mine.waits.1] at h; cases h
@@ -877,7 +877,7 @@ theorem round_local (w : Inputs members lists m raise a us place) (seat : Placin
       exact (w.seated.members _).mpr ⟨_,mem⟩
     have at' : At a t' (live ++ [chosen a q.user q.demand]) s'.flags := by
       obtain ⟨n,hn,mem⟩ := mine.provider
-      obtain ⟨res,run,shape,_⟩ := DrainChoice.wanted_exact (now'.at_.bytes _ q.entry mine.entry) now'.at_.plain mine.plain mine.kind mine.visible hn s1.flags (now'.at_.inside _ _ mem)
+      obtain ⟨res,run,shape,_⟩ := DrainChoice.wanted_exact (now'.at_.bytes _ q.entry mine.entry) now'.at_.plain mine.plain mine.kind (mine.seen now'.at_.toBuilt) hn s1.flags (now'.at_.inside _ _ mem)
       cases ok_inj (run.symm.trans want)
       obtain ⟨j',ej,num⟩ := shape.resolve_left (by simp)
       cases ej

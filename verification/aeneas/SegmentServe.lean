@@ -78,7 +78,7 @@ theorem new_ready (s : Seated a us place) (once : Once a) (base : Built a a.base
 theorem wanted_slot {t : Table} {live : List Object} {flags : Slice Bool} (at_ : At a t live flags) {q : Slot} (st : Stands a start place q) {i : Std.Usize}
     (want : q.entry.wanted t flags = ok (some i)) : a.member i.val = some (chosen a q.user q.demand) := by
   obtain ⟨m,hm,place_⟩ := st.provider
-  obtain ⟨res,run,shape,_⟩ := DrainChoice.wanted_exact (at_.bytes _ q.entry st.entry) at_.plain st.plain st.kind st.visible hm flags (at_.inside _ _ place_)
+  obtain ⟨res,run,shape,_⟩ := DrainChoice.wanted_exact (at_.bytes _ q.entry st.entry) at_.plain st.plain st.kind (st.seen at_.toBuilt) hm flags (at_.inside _ _ place_)
   cases ok_inj (run.symm.trans want)
   obtain ⟨j,e,num⟩ := shape.resolve_left (by simp)
   cases e
@@ -184,7 +184,7 @@ theorem flag_none {t : Table} {live : List Object} {flags : Slice Bool} (at_ : A
     (member : s.entry.member = some k) (on : flags.val[number k]? = some true) : s.entry.wanted t flags = ok none := by
   obtain ⟨m,hm,place_⟩ := st.provider
   cases Option.some.inj (member.symm.trans hm)
-  obtain ⟨res,run,_,why⟩ := DrainChoice.wanted_exact (at_.bytes _ s.entry st.entry) at_.plain st.plain st.kind st.visible member flags (at_.inside _ _ place_)
+  obtain ⟨res,run,_,why⟩ := DrainChoice.wanted_exact (at_.bytes _ s.entry st.entry) at_.plain st.plain st.kind (st.seen at_.toBuilt) member flags (at_.inside _ _ place_)
   rw [run,why.2 (.inr on)]
 
 theorem flag_some {t : Table} {live : List Object} {flags : Slice Bool} (at_ : At a t live flags) {s : Slot} (st : Stands a start place s) {k} {i : Std.Usize}
@@ -192,7 +192,7 @@ theorem flag_some {t : Table} {live : List Object} {flags : Slice Bool} (at_ : A
     s.entry.wanted t flags = ok (some i) := by
   obtain ⟨m,hm,place_⟩ := st.provider
   cases Option.some.inj (member.symm.trans hm)
-  obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (at_.bytes _ s.entry st.entry) at_.plain st.plain st.kind st.visible member flags (at_.inside _ _ place_)
+  obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (at_.bytes _ s.entry st.entry) at_.plain st.plain st.kind (st.seen at_.toBuilt) member flags (at_.inside _ _ place_)
   rcases shape with none_ | ⟨j,e,nj⟩
   · rcases why.1 none_ with (h | ⟨h | h,_⟩) | h
     · rw [st.waits.1] at h; cases h
@@ -207,7 +207,7 @@ theorem stays_none {t t' : Table} {live live' : List Object} {flags flags' : Sli
     (st : Stands a start place s) (early : s.entry.after_provider = false) (more : ∀ n : Nat, flags.val[n]? = some true → flags'.val[n]? = some true)
     (gone : s.entry.wanted t flags = ok none) : s.entry.wanted t' flags' = ok none := by
   obtain ⟨m,hm,place_⟩ := st.provider
-  obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (at_.bytes _ s.entry st.entry) at_.plain st.plain st.kind st.visible hm flags (at_.inside _ _ place_)
+  obtain ⟨res,run,shape,why⟩ := DrainChoice.wanted_exact (at_.bytes _ s.entry st.entry) at_.plain st.plain st.kind (st.seen at_.toBuilt) hm flags (at_.inside _ _ place_)
   cases ok_inj (run.symm.trans gone)
   rcases why.1 rfl with (h | ⟨h | h,_⟩) | h
   · rw [st.waits.1] at h; cases h
