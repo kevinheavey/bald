@@ -198,7 +198,7 @@ theorem exportsName_of {k : Key} {row : Nat} {o : Offer} {entered : Bool} (is : 
       simp only [worth,threadLocal,at_,thread,home?,whole,Bool.false_eq_true,ite_false] at worth_
       simp only [at_,worth_,value,pure,Option.getD_some,beq_self_eq_true]
     rename_i plain
-    refine step size_ (step ?_ (known hp' (step ?_ ?_)))
+    refine step (Bool.or_eq_true_iff.mpr (.inr (Bool.and_eq_true_iff.mpr ⟨size_,?_⟩))) (known hp' (step ?_ ?_))
     · cases entered with
       | true => simp [kind,own rfl]
       | false => simp [kind]
