@@ -121,7 +121,7 @@ private def replacement : IO Unit := do
     (fun b => (if b 0 then ["attempt"] else []) ++ if b 0 && b 1 then ["accept"] else ["undo"])
     [(21, "::in_place", "attempt"), (25, "::used", "accept"), (157, "::truncate", "undo")]
     { entry := 19, stop := [25, 157] } [19, 24]
-  require fn_update [(293, "::resolvers_last"), (303, "::new"), (324, "::prefix")]
+  require fn_update [(283, "elf_replace_rela::whole"), (289, "::new"), (310, "::prefix")]
   -- The stages of a full link's sorter, for the image's own symbols.
   require fn_stage [(5, ".kind"), (5, "== const 1044u32"), (7, ".kind"), (7, ".relative"),
     (9, ".irelative"), (13, "!= const 0u32"), (14, "::defines_ifunc")]
