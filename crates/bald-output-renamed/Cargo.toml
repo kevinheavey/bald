@@ -15,12 +15,12 @@ bald-input-cache-io.workspace = true
 bald-input-name.workspace = true
 
 [target.'cfg(unix)'.dependencies]
+bald-output-stage.workspace = true
 libc.workspace = true
 nix = { workspace = true, features = ["fs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-output-policy.workspace = true
-bald-output-stage.workspace = true
 
 [target.'cfg(all(target_os = "linux", not(any(target_env = "gnu", target_arch = "x86"))))'.dependencies]
 rustix = { workspace = true, features = ["fs"] }
