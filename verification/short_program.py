@@ -259,9 +259,9 @@ class Test:
         assert len(out) == len(paths), out
         return ["" if line.startswith("correct ") else line for line in out]
 
-    def words(self, *command):
-        """The words that a compiler driver passes to its linker."""
-        return driver_arguments(*command, cwd=self.directory)
+    def words(self, *command, linker="ld.bfd"):
+        """The name of a linker, which says whose rules hold, and the words that a compiler driver passes to it."""
+        return linker, *driver_arguments(*command, cwd=self.directory)
 
     def link(self, name, linker, *command):
         """Link with a compiler driver. The Lean linker has no --trace."""
@@ -617,19 +617,19 @@ def part_lld(test, d):
         (d / "as-lld" / "ld").chmod(0o755)
     for name, command, status in (("which", ["gcc", "-static", str(d / "which1.a"), "asks.o", str(d / "which2.a")], 1), ("cxx-lld", ["g++", "-static", "main.o"], 0),
                                   ("cxx-lld-gc", ["g++", "-static-pie", "-Wl,--gc-sections", "main.o"], 0)):
-        words = test.words(*command)
+        words, others = test.words(*command, linker="ld.lld"), test.words(*command)
         for linker in ("bfd", "lld", "bald", "as-lld"):
             if not (d / linker).exists():
                 continue
             path, _ = test.link(name, linker, *command)
             ahead = linker in ("lld", "as-lld")
             assert run(path, ok=False).returncode == (status if ahead or name != "which" else 2), path
-            p = run(test.main, "--command", path, "--flavor", "ld.lld", *words, cwd=d, ok=False)
+            p = run(test.main, "--command", path, *words, cwd=d, ok=False)
             # In C++, GNU ld can happen to find the same files.
             assert not ahead or p.returncode == 0, p.stdout
             if name == "which":
                 assert ahead or p.returncode, p.stdout
-                assert (run(test.main, "--command", path, *words, cwd=d, ok=False).returncode != 0) == ahead, path
+                assert (run(test.main, "--command", path, *others, cwd=d, ok=False).returncode != 0) == ahead, path
             print("  "+p.stdout.splitlines()[-1][:200])
     # LLD loads `three` first, although `two` stands before it: `one` only refers to it weakly. So the copy of `three` counts.
     copy = '.section .text.f,"axG",@progbits,f,comdat\n.weak f\nf: mov ${0}, %edi\nret\n.text\n.globl {1}\n{1}: ret\n'
@@ -643,7 +643,7 @@ def part_lld(test, d):
         if (d / linker).exists():
             run(d / linker / "ld", "copies.a", "starts.o", "-o", f"copies.{linker}", cwd=d)
             assert run(d / f"copies.{linker}", ok=False).returncode == 3, linker
-            print("  "+run(test.main, "--command", f"copies.{linker}", "--flavor", "ld.lld", "copies.a", "starts.o", cwd=d).stdout.splitlines()[-1])
+            print("  "+run(test.main, "--command", f"copies.{linker}", "bald", "copies.a", "starts.o", cwd=d).stdout.splitlines()[-1])
 
 
 def part_table(test, d):
@@ -704,7 +704,7 @@ def part_select(test, d):
             words = ["-e", rng.choice(names), *words]
         p = run(test.directory / "bfd" / "ld", "-static", *words, "--trace", "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
         theirs = re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)
-        ours = re.findall(rf"mark_(o{turn}_\d)", run(test.main, "--files", *words, cwd=d).stdout)
+        ours = re.findall(rf"mark_(o{turn}_\d)", run(test.main, "--files", "ld.bfd", *words, cwd=d).stdout)
         if ours != theirs and "--start-group" in words:
             # GNU ld only searches a group again if a new undefined name appeared, so it can miss the definition of a COMMON variable.
             i, j = words.index("--start-group"), words.index("--end-group")
@@ -717,11 +717,11 @@ def part_select(test, d):
             more = [*words, *["--defsym", f"x={rng.choice(names)}+4"]*(newer and rng.random() < 0.2)]
             p = run(test.directory / "lld" / "ld", "-static", *more, "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
             theirs = re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)
-            ours = re.findall(rf"mark_(o{turn}_\d)", run(test.main, "--files", "--flavor", "ld.lld", *more, cwd=d).stdout)
+            ours = re.findall(rf"mark_(o{turn}_\d)", run(test.main, "--files", "ld", "--flavor", "ld.lld", *more, cwd=d).stdout)
             assert ours == theirs, (more, ours, theirs, p.stderr)
         if test.agree:
             # `asked_correct` needs that the Lean linker reads the command alike. The names here can be missing, and some have two definitions.
-            answer = run(test.agree, "-static", *words, "-o", "out", cwd=d, ok=False).stdout
+            answer = run(test.agree, "ld.bfd", "-static", *words, "-o", "out", cwd=d, ok=False).stdout
             assert answer == "alike\n" or answer.startswith("unknown") and ("undefined reference" in answer or "multiple definition" in answer), (words, answer)
             alike += answer == "alike\n"
     assert early <= 3, early
@@ -777,7 +777,7 @@ def part_proved(test, d):
     late[24:32] = struct.pack("<Q", struct.unpack_from("<Q", late, 24)[0]+4)
     (d / "late").write_bytes(late)
     for words, status, answer in (("--driver", *command, "good"), 0, "correct "), (("--driver", *command, "late"), 2, "no answer late: no places found: "), \
-            (("--driver", "gcc", "-static-pie", "first.o", "second.o", "-o", "good"), 2, "no answer "), (("-static", "absent.o", "-o", "good"), 2, "no answer "):
+            (("--driver", "gcc", "-static-pie", "first.o", "second.o", "-o", "good"), 2, "no answer "), ((*test.words(*command, "good"),), 0, "correct "), (("ld.bfd", "-static", "absent.o", "-o", "good"), 2, "no answer "), (("ld", *test.words(*command, "good")[1:]), 2, "no answer "):
         p = run(script, "--checker", test.proved, *words, cwd=d, ok=False)
         assert p.returncode == status and p.stdout.startswith(answer) and p.stdout.count("\n") == 1, (words, p.returncode, p.stdout)
 
