@@ -110,6 +110,20 @@ theorem section_ {f : File} (opened : File.open bytes none = .ok f) (own : f.byt
     refine .inr (.inl ?_)
     rcases mem with rfl | rfl | rfl <;> decide
 
+/-- **The assumptions of `FieldsWritten.field_written` about the file hold for its call**, with the addresses, the bytes and the place of `FieldsExample.call_written`. -/
+theorem call_meant {f : File} (opened : File.open bytes none = .ok f) (own : f.bytes = bytes) (all : facts f.view = true) :
+    FieldMeans.Meant (case f) 0x170 0 PltCallsWitness.code {offset := 1, code := 4, symbol := 1, addend := -4} ⟨0x160,0x160,0,fun _ => 0,0,0,0,0⟩ (.whole .branch 4 .signed) ∧
+      (case f).near 0x171 4 = some 369 ∧ (List.range 4).map (fun i => Relr.Elf.bytes (case f).bytes (369+i)) = [0xeb,0xff,0xff,0xff] ∧ (case f).file.still 0x171 4 = true := by
+  have r := reads own all
+  refine ⟨⟨by decide,?_⟩,FileRows.near_part r.near (k := 1) (m := 4) (by decide) (by decide),by rw [show (case f).bytes = bytes from own]; decide +kernel,quiet (k := 1) (n := 4) r (by decide)⟩
+  have dynamic : (case f).dynamic 0 = true := by
+    unfold Case.dynamic
+    rw [show (case f).plan.dynamic 0 = true from bound_.1,show ((case f).place 0 != .missing) = true from bound_.2]
+    rfl
+  change (case f).reaches 0 0x160 0 = true
+  unfold Case.reaches
+  simp only [dynamic,ite_true,calls opened all,Bool.true_or]
+
 /-- One word of the GOT and one PLT entry, both for `f`, which has a row in the table for the dynamic symbols. -/
 def spots : Stages.Spots := {words := [((.address,0),0x1250)], calls := [(0,0x160)], rows := [(0,1)]}
 
@@ -257,6 +271,7 @@ theorem example_file : ∃ c : Case, File.open c.bytes none = .ok c.file ∧ spo
 
 #print axioms word
 #print axioms section_
+#print axioms call_meant
 #print axioms loader
 #print axioms all_conditions
 #print axioms example_file
