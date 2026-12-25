@@ -2287,7 +2287,7 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 2. The detailed description implies the short one (this stream).
 
 **Now:** [the short description](short-program.md) covers static x86-64 programs, also as PIEs, from the words of the command. It accepts files of
-GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 1,004 lines.
+GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 1,025 lines.
 It is proved that it reads objects and selects files as the Lean linker does ([details](short-program.md#what-is-proved)).
 For static programs, also as PIEs, it is proved that the detailed description implies it, from the choice of the files on
 ([Short.links](short-program.md#the-output-file)). The checker tests all conditions of the proof that are about a file or its inputs.
@@ -2296,7 +2296,7 @@ The proof found gaps in the detailed description, such as two copies of one stri
 [conditions](link-claim.md#what-a-file-has-to-mean) say more now, and for each addition the tests have a file that only it refuses.
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
-[Programs with a loader and shared libraries](short-dynamic.md) are described too, with a model of the dynamic loader. The whole reaches 1,413 lines. It is tested in the same way, with real processes,
+[Programs with a loader and shared libraries](short-dynamic.md) are described too, with a model of the dynamic loader. The whole reaches 1,434 lines. It is tested in the same way, with real processes,
 damaged files and random links. The proof that the detailed description implies it [has begun](short-dynamic.md): both read tables, entries, names, versions and hash tables alike, and what the
 loader writes into each word is proved. It found a fault in Bald: names of one
 indirect function with different addresses, in static Rust programs. It also found [several in GNU ld and LLD](short-dynamic.md#differences-between-linkers).
@@ -2304,7 +2304,9 @@ indirect function with different addresses, in static Rust programs. It also fou
 **Next**, in this order:
 - **The command.** `asked_correct` leads from the program that a command asks for to the short description, if `agrees` holds for the command. The top theorem about Bald can ask for
   `agrees` next to `Covers`, which a program can test.
-- **Static programs.** Add LLD's rule for searching archives as a second mode, chosen as Bald chooses its LLD mode. Then `--icf`.
+- **Static programs.** The description has [LLD's rules for archives](short-program.md#in-plain-words) as a second mode (`--flavor ld.lld`). Add `--wrap` and shared libraries to it, and prove
+  that the Lean linker selects the same files. Two of its rules differ from LLD's so far: it looks for the names of `-u` only at the end, and a weak reference in a loaded member can load
+  another member too early. Also, programs without a loader follow GNU ld's rules there, even with `--flavor ld.lld`. Then `--icf`.
   Test the replacements for APX instructions, which need a newer assembler.
 - **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
   Check the search for a placement and the clauses against more real programs.
