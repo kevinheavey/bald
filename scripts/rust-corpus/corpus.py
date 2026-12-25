@@ -286,7 +286,7 @@ def main():
     one = command("publish", publish, "write the store's units to a dataset's directory; new objects go to new packs", False)
     one.add_argument("directory", type=Path)
     one.add_argument("--base-sources", action="store_true", help="write the sources of the base system's packages instead, for a dataset of their own")
-    one.add_argument("--upload", action="store_true", help=f"then add the files to {dataset.FOLDER}/ in the dataset on Hugging Face and pin its new revision")
+    one.add_argument("--upload", action="store_true", help=f"then add the files to {dataset.CORPUS.folder}/ in the dataset on Hugging Face and pin its new revision")
     one.set_defaults(crate=[], mode=None, shard="1/1")
     one = command("export", lambda options: store.export(options.file), "write what replays need to a tar archive", False)
     one.add_argument("file", type=Path)
