@@ -382,6 +382,8 @@ def SharedFile.symbolAt (machine : Machine) (b : ByteArray) (f : FileInfo) (defs
   let raw := (versions.map fun v => machine.read b (v.start+2*i) 2).getD 1
   let idx := raw % 0x8000
   let defined := s.sect != 0
+  -- GNU ld can list `__start_x` of a library as hidden. The loader passes over such a definition.
+  if defined && (s.other%4 == 1 || s.other%4 == 2) then return none
   -- Index zero is local and index one has no version.
   if defined && idx == 0 then return none
   let version := if idx ≤ 1 then none else (if defined then defs else needs).lookup idx
