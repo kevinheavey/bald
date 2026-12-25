@@ -195,6 +195,15 @@ def TableTarget : Bool :=
   | .ok (none,_) => true
   | _ => false
 
+/-- The hashes that are written for the table of a section that was written anew, with their places. The table's own are 2 and 1. -/
+def tableHashes : Option (List (Option (Nat × Nat) × Option (Nat × Nat))) :=
+  match (relocation_parts ({ placed with winhash := vec [0#u64] },moved,bytes 12) (vec [0#usize]) (.from [true] (room _ (by simp))) 100#usize true
+      (vec [],vec []) (vec [],vec [])).match with
+  | .ok (some _,_,_,_,parts) => some (parts.val.map fun m => (m.section_hash.map fun h => (h.offset.val,h.value.val),m.window_hash.map fun h => (h.offset.val,h.value.val)))
+  | _ => none
+def TableHash : Bool := tableHashes == some [(some (103,2),some (105,1))]
+def TableWindows : Bool := tableHashes == some [(some (103,2),some (105,1))]
+
 def field (entry : Std.U64) : Option (Option Nat) :=
   match (size_field (.from (List.replicate 48 0#u8) (by rw [List.length_replicate]; scalar_tac)) entry 0#u8 0#u64).match with
   | .ok (some f) => some (f.map (·.val))

@@ -116,7 +116,7 @@ structure Built (cached : CachedPatch) (c : PatchCandidate) (chash : Std.U64) (t
   parts : file.secs.val = steps.flatMap (·.made) ++ tables ++ symbols ++ frames
   each : steps.length = fp.secs.val.length
   sound : ∀ (k : Nat) s, steps[k]? = some s → s.Sound pb fp bytes output windows.val cached.patch_file_off cached.incremental k
-  tables : (∀ m ∈ tables, m.output = none) ∧ ∃ resized : Slice Bool, resized.val = steps.map (·.resized) ∧
+  tables : List.Forall₂ (PlanTables.Refreshes pb fp cached.patch_file_off) ((steps.filter fun s => s.defers .Relocations).map (·.i)) tables ∧ ∃ resized : Slice Bool, resized.val = steps.map (·.resized) ∧
     ∀ s ∈ steps, s.defers .Relocations → PlanTables.Settled pb fp bytes resized cached.incremental s.i
   symbols : ((∃ s ∈ steps, s.defers .Symbols) ∧ ∃ patched : Slice Bool, patched.val = steps.map (·.patched) ∧
       Symbols pb fp bytes output patched cached.patch_file_off symbols) ∨ (∀ s ∈ steps, ¬ s.defers .Symbols) ∧ symbols = []
@@ -171,7 +171,7 @@ theorem build_sound {cached : CachedPatch} {c : PatchCandidate} {data : bald_inp
     · simp [core.option.FromResidual.from_residual] at run
     -- The end, for each way to have symbols and unwind records.
     obtain ⟨steps,len,sums,⟨first,e1st,placed⟩,sound⟩ := PlanLoop.sections_sound epl
-    obtain ⟨⟨tables,more,_,quiet⟩,settled⟩ := PlanTables.relocation_parts_sound et
+    obtain ⟨⟨tables,more,renewed⟩,settled⟩ := PlanTables.relocation_parts_sound et
     have deref {T : Type} (v : alloc.vec.Vec T) : v.deref.val = v.val := Slice.from_val _ _
     have ends {symbols frames : List PatchSec} {more_ : List SymbolSizeCommit} (parts : file.secs.val = secs.val ++ symbols ++ frames) 
         (same : file.data = data ∧ file.input_size = UScalar.cast .U64 bytes.len ∧ file.branches_changed = (fp.branch_hash != pb.branch_hash) ∧
@@ -188,7 +188,7 @@ theorem build_sound {cached : CachedPatch} {c : PatchCandidate} {data : bald_inp
         by rw [same.2.1]; simp,same.2.2.1,by rw [same.2.2.2.1]; exact sums.tails,
         ⟨first,more_,e1st,placed,by rw [sizes.1,sums.sizes],
           sizes.2.imp (fun h => ⟨sums.symbols.mp h.1,h.2⟩) (fun h => ⟨fun s m d => h.1 (sums.symbols.mpr ⟨s,m,d⟩),h.2⟩)⟩,same.2.2.2.2,?_,len,sound,
-        ⟨quiet,plan.resized.deref,?_,fun s m d => settled _ ?_⟩,?_,?_⟩
+        ⟨sums.relocations ▸ renewed,plan.resized.deref,?_,fun s m d => settled _ ?_⟩,?_,?_⟩
       · rw [ef]; cases fp; dsimp only at there; rw [there]
       · rw [parts,more,sums.parts]
       · rw [deref,sums.resized]; simp
