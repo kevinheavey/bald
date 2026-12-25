@@ -187,8 +187,8 @@ fn link_inner<'scope, 'link: 'scope>(
         && !macho_args.no_pie
         && common.trace == 0
         && !macho_args.why_load
-        // Without -dead_strip, -why_live reports nothing: a full link only
-        // warns that it is ignored, which a retained link replays.
+        // Without -dead_strip or LTO, -why_live only gets a warning, which a
+        // retained link replays. An LTO link that reports is not retained.
         && (macho_args.why_live.is_empty() || !macho_args.dead_strip)
     {
         // An attempt counts from here (`Record::refused_as`).
@@ -444,6 +444,8 @@ fn link_inner<'scope, 'link: 'scope>(
     let dead_strip = macho_args.dead_strip || !relocatable && loaded.as_ref().is_ok_and(used_lto);
     if !macho_args.why_live.is_empty() && !dead_strip {
         diagnostics.warn(format_args!("-why_live has no effect without -dead_strip, ignoring"));
+    } else if !macho_args.why_live.is_empty() {
+        bald_input_cache_state::veto_null(input_context.cache_recorder()); // The next link reports too.
     }
     let LoadedInputs {
         loader_exports,
