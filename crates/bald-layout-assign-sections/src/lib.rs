@@ -714,12 +714,10 @@ pub fn prepare<'link>(
     if !opts.lld && opts.script.is_none() && requested_image_base != base {
         script_syms.insert(b"__executable_start".to_vec(), requested_image_base);
     }
-    let unmapped_phdr = script.script_phdrs.is_none()
-        && phdr_counted
-        && phdr
-        && (interp_phdr.is_none() || opts.lld && opts.script.is_some())
-        && header_segment(&segments, ehdr_size(arch), headers_size).is_none();
-    let (phdr, phnum) = (phdr && !unmapped_phdr, phnum - u64::from(unmapped_phdr));
+    let optional =
+        script.script_phdrs.is_none() && phdr_counted && (interp_phdr.is_none() || opts.lld && opts.script.is_some());
+    let (phdr, phnum) =
+        bald_layout_section_overlap::header_table(&segments, (ehdr_size(arch), headers_size), (phdr, !optional), phnum);
     if let Some(physical) = opts.image.control.physical_image_base {
         user_placement::apply_physical_image_base(physical, page, &mut segments, &mut outsecs);
     }
