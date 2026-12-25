@@ -565,7 +565,7 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   programs read, in GNU mode. For a loaded section, `relas_for` returns the rows of the one table that names it, in the
   order of the file. [ReaderSlots](../verification/aeneas/ReaderSlots.lean) follows the reader over the headers: no second table takes a slot,
   and only tables of sections that are not loaded are left for later. [ReaderRows](../verification/aeneas/ReaderRows.lean) compares the
-  rows, and [ExpandKeeps](../verification/aeneas/ExpandKeeps.lean) shows that the reference changes no other section when it expands CREL.
+  rows with those of the file's own tables. The reference expands CREL only in its edited copy of the file.
   The CREL decoders are part of the parser's translation. [CrelTables](../verification/aeneas/CrelTables.lean): the parser keeps the
   records that the reference decodes, and their largest symbol, as [compact](../verification/aeneas/CrelCompact.lean) or
   [full](../verification/aeneas/CrelRows.lean) rows. [CrelAddends](../verification/aeneas/CrelAddends.lean): if a table has no addends, it

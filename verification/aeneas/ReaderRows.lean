@@ -1,8 +1,8 @@
 import ReaderSlots
 import CrelAddends
-import ExpandKeeps
+import ParseReference
 import BaldStage
-import LinkCrelProofs
+import LinkPreparedRows
 
 /-! The rows of a loaded section are the ones that the reference reads. -/
 open Aeneas Aeneas.Std Result ControlFlow ParseRun
@@ -241,45 +241,42 @@ theorem records_read {b : ByteArray} {f : FileInfo} {t : Section} {rs} (h : reco
       split at h <;> simpa [pure_bind] using h
     exact each_same (fun x y h => by obtain ⟨_,_,h⟩ := bind_read h; exact h) h
 
-/-- A row of the table that the reference wrote. -/
-theorem same_row {c : ByteArray} {p : Nat} {x r} (h : Same x r) (at_ : LinkReference.StaticRelocations.row c p = r) : SameRow c x p := by
-  subst at_
-  refine ⟨h.offset,?_,h.addend⟩
-  rw [h.info,number_halves]
-  simp only [LinkReference.StaticRelocations.row,Nat.add_assoc,Nat.reduceAdd]
+/-- The record as the reference decodes it. -/
+def as_record (x : Rela) : Record := ⟨x.r_offset.val,x.r_info.val / 2^32,x.r_info.val % 2^32,x.r_addend.bv.toNat⟩
 
-/-- The records that the reference wrote for a table. -/
-theorem written_rows {c : ByteArray} {u : Section} {l rs} (kind : u.kind = 4) (size : u.size = rs.length*24)
-    (rows : ∀ r i, (r,i) ∈ rs.zipIdx → LinkReference.StaticRelocations.row c (u.start+24*i) = r)
-    (h : List.Forall₂ Same l rs) : List.Forall₂ (SameRow c) l (LinkObjects.offsetsOf [u]) := by
-  simp only [LinkObjects.offsetsOf,List.flatMap_cons,List.flatMap_nil,kind,beq_self_eq_true,ite_true,List.append_nil]
-  rw [List.forall₂_iff_get] at h ⊢
-  refine ⟨by simp [size,h.1],fun k l1 l2 => ?_⟩
-  have lt : k < rs.length := h.1 ▸ l1
-  have here := h.2 k l1 lt
-  simp only [List.get_eq_getElem,List.getElem_map,List.getElem_range] at here ⊢
-  rw [Nat.mul_comm k 24]
-  exact same_row here (rows _ k (List.mem_zipIdx_iff_getElem?.mpr (by simp [List.getElem?_eq_getElem lt])))
+theorem as_record_row {b : ByteArray} {x : Rela} {p : Nat} (h : SameRow b x p) : as_record x = LinkReference.StaticRelocations.row b p := by
+  obtain ⟨o,i,a⟩ := h
+  have low := (Relr.Elf.Metadata.number_octets b (p+8) 4).1
+  have two := number_halves b (p+8)
+  have high : number b (p+8) 8 / 2^32 = number b (p+8+4) 4 := by omega
+  have rest : number b (p+8) 8 % 2^32 = number b (p+8) 4 := by omega
+  simp only [as_record,LinkReference.StaticRelocations.row,o,i,a,high,rest,Nat.add_assoc,Nat.reduceAdd]
 
-/-- A loaded section of the new file is one of the old file. -/
-theorem own_section {b c : ByteArray} {f g : FileInfo} {s : Section} (read : Relr.Elf.Objects.readInfoAs 8 1 b = .ok f)
-    (expanded : StaticRelocations.expand b f = .ok (c,g)) (mem : s ∈ g.sections.toList) (loaded : s.flags &&& 2 ≠ 0) :
-    f.sections[s.index]? = some s := by
-  obtain ⟨_,again,size,_⟩ := expand_same read expanded
-  obtain ⟨k,here⟩ := List.mem_iff_getElem?.mp mem
-  rw [Array.getElem?_toList] at here
-  have index : s.index = k := ((LinkObjects.tables again).2.2.1 _ _ here).2.1
-  obtain ⟨o,there⟩ : ∃ o, f.sections[k]? = some o :=
-    ⟨_,Array.getElem?_eq_getElem (size ▸ (Array.getElem?_eq_some_iff.mp here).1)⟩
-  cases e : encoded o with
-  | false => rw [index,there]; exact (expand_other read expanded there e).symm.trans here
-  | true =>
-    obtain ⟨rs,u,made,b,_,_,_,flags,_⟩ := expand_checked expanded o (Array.mem_toList_iff.mpr (Array.mem_of_getElem? there)) e
-    rw [((LinkObjects.tables read).2.2.1 _ _ there).2.1,here] at b
-    cases b
-    obtain ⟨_,_,_,free,_⟩ := records_read made
-    rw [flags] at loaded
-    exact (loaded free).elim
+theorem as_record_same {l : List Rela} {rs : List Record} (h : List.Forall₂ Same l rs) (small : ∀ r ∈ rs, r.code < 2^32) : l.map as_record = rs := by
+  induction h with
+  | nil => rfl
+  | @cons x r l rs one _ ih =>
+    rw [List.map_cons,ih fun r mem => small r (List.mem_cons_of_mem _ mem)]
+    have := small r List.mem_cons_self
+    have high : (r.symbol * 2^32 + r.code) / 2^32 = r.symbol := by omega
+    have low : (r.symbol * 2^32 + r.code) % 2^32 = r.code := by omega
+    simp only [as_record,one.offset,one.info,one.addend,high,low]
+
+/-- An addend from the section changes no type. -/
+private theorem codes {b : ByteArray} {s : Section} : ∀ {rs0 rs : List Record},
+    rs0.mapM (fun r => do return {r with addend := ← implicitWord b s r}) = (.ok rs : LinkObjects.ResultOf (List Record)) → (∀ r ∈ rs0, r.code < 2^32) → ∀ r ∈ rs, r.code < 2^32
+  | [],rs,h,_ => by cases h; simp
+  | x::l,rs,h,small => by
+    rw [List.mapM_cons] at h
+    obtain ⟨y,one,h⟩ := LinkObjects.bind_read h
+    obtain ⟨ys,rest,h⟩ := LinkObjects.bind_read h
+    cases h
+    obtain ⟨_,_,one⟩ := LinkObjects.bind_read one
+    cases one
+    intro r mem
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact small x List.mem_cons_self
+    · exact codes rest (fun r m => small r (List.mem_cons_of_mem _ m)) r mem
 
 theorem loaded_of {x : Shdr} {s : Section} (head : Head x s) (loaded : s.flags &&& 2 ≠ 0) : Loaded x := by
   intro zero
@@ -287,110 +284,88 @@ theorem loaded_of {x : Shdr} {s : Section} (head : Head x s) (loaded : s.flags &
   simp [head.flags] at this
   exact loaded this
 
-/-- **The rows of a loaded section.** The section may not be compressed, because the reference refuses that. -/
+/-- **The rows of a loaded section** are those of the file's own tables. The section may not be compressed, because the reference refuses that. -/
 theorem relocations_match (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {q : Inputs (σ := σ)} {relas rows}
-    {f g : FileInfo} {c : ByteArray} {s : Section} {i : Std.Usize}
+    {f : FileInfo} {s : Section} {i : Std.Usize}
     (native : ∀ x, q.data.val[14]? = some x → x ≠ 2#u8) (wide : Wide q.data) (machine : q.machine = 62#u16)
     (tables_ : Tables q relas)
     (heads : ∀ (i : Nat) x, q.sections.val[i]? = some x → ∃ s, f.sections[i]? = some s ∧ s.index = i ∧ Head x s)
     (len : q.sections.val.length = f.sections.size)
     (read : Relr.Elf.Objects.readInfoAs 8 1 (LinkBytes.bytes q.data.val) = .ok f)
-    (expanded : StaticRelocations.expand (LinkBytes.bytes q.data.val) f = .ok (c,g))
-    (mem : s ∈ g.sections.toList) (loaded : s.flags &&& 2 ≠ 0) (plain : s.flags &&& 0x800 = 0) (at_ : i.val = s.index)
-    (h : bald_input_relocations.RelaTables.get relas i = ok rows) :
-    ∃ l, Listed rows l ∧ List.Forall₂ (SameRow c) l (LinkObjects.rowOffsets g s) := by
-  obtain ⟨_,again,size,_⟩ := expand_same read expanded
+    (mem : s ∈ f.sections.toList) (loaded : s.flags &&& 2 ≠ 0) (plain : s.flags &&& 0x800 = 0) (at_ : i.val = s.index)
+    (h : bald_input_relocations.RelaTables.get relas i = ok rows) {rs} (is_ : LinkReference.Edited.rowsFor (LinkBytes.bytes q.data.val) f s = some rs) :
+    ∃ l, Listed rows l ∧ l.map as_record = rs := by
   have raws := LinkObjects.tables read
-  have news := LinkObjects.tables again
-  -- Each section of the new file comes from one with the same number.
-  have back : ∀ (k : Nat) u, g.sections[k]? = some u → ∃ x o, q.sections.val[k]? = some x ∧ f.sections[k]? = some o ∧ Head x o ∧
-      ((encoded o = false ∧ u = o) ∨ (encoded o = true ∧ ∃ rs, records (LinkBytes.bytes q.data.val) f o = .ok rs ∧
-        u.kind = 4 ∧ u.info = o.info ∧ u.flags = o.flags ∧ u.size = rs.length*24 ∧
-        ∀ r i, (r,i) ∈ rs.zipIdx → LinkReference.StaticRelocations.row c (u.start+24*i) = r)) := by
-    intro k u here
-    have lt := (Array.getElem?_eq_some_iff.mp here).1
-    have lt' : k < q.sections.val.length := by omega
-    obtain ⟨o,there,index,head⟩ := heads k _ (List.getElem?_eq_getElem lt')
-    refine ⟨_,o,List.getElem?_eq_getElem lt',there,head,?_⟩
-    cases e : encoded o with
-    | false => exact .inl ⟨rfl,Option.some.inj (here.symm.trans (expand_other read expanded there e))⟩
-    | true =>
-      obtain ⟨rs,u',a,b,k4,_,i4,f4,_,s4,_,r4⟩ := expand_checked expanded o (Array.mem_toList_iff.mpr (Array.mem_of_getElem? there)) e
-      rw [index,here] at b
-      cases b
-      exact .inr ⟨rfl,rs,a,k4,i4,f4,s4,r4⟩
-  obtain ⟨k,here⟩ := List.mem_iff_getElem?.mp mem
-  rw [Array.getElem?_toList] at here
-  have index : s.index = k := (news.2.2.1 _ _ here).2.1
-  obtain ⟨x,o,hx,own,head,_⟩ := back k s here
-  have own_ := own_section read expanded mem loaded
-  rw [index,own] at own_
-  cases own_
+  have back : ∀ (k : Nat) o, f.sections[k]? = some o → ∃ x, q.sections.val[k]? = some x ∧ Head x o := by
+    intro k o here
+    have lt : k < q.sections.val.length := by rw [len]; exact (Array.getElem?_eq_some_iff.mp here).1
+    obtain ⟨o',there,_,head⟩ := heads k _ (List.getElem?_eq_getElem lt)
+    cases here.symm.trans there
+    exact ⟨_,List.getElem?_eq_getElem lt,head⟩
+  obtain ⟨k,own⟩ := List.mem_iff_getElem?.mp mem
+  rw [Array.getElem?_toList] at own
+  have index : s.index = k := (raws.2.2.1 _ _ own).2.1
+  obtain ⟨x,hx,head⟩ := back k s own
   have target : Loaded x := loaded_of head loaded
   have inside : i.val < q.sections.val.length := by
     rw [at_,index]; exact (List.getElem?_eq_some_iff.mp hx).1
-  -- Both files have the same tables of relocations.
-  have named : ∀ (k : Nat) u, g.sections[k]? = some u → u.relocations = true → u.info = s.index →
+  have named : ∀ (k : Nat) o, f.sections[k]? = some o → o.relocations = true → o.info = s.index →
       ∃ x, q.sections.val[k]? = some x ∧ IsTable x ∧ x.sh_info.val = i.val := by
-    intro k u here rel aims
-    obtain ⟨x,o,hx,_,head,⟨_,rfl⟩ | ⟨e,_,_,_,info,_⟩⟩ := back k u here
-    · refine ⟨x,hx,?_,by rw [head.info,aims,at_]⟩
-      unfold IsTable
-      rw [head.kind]
-      simp only [Section.relocations,Bool.or_eq_true,beq_iff_eq,crelKind] at rel
-      omega
-    · refine ⟨x,hx,?_,by rw [head.info,← info,aims,at_]⟩
-      unfold IsTable
-      rw [head.kind]
-      simp only [encoded,Bool.or_eq_true,beq_iff_eq,crelKind] at e
-      omega
-  unfold LinkObjects.rowOffsets LinkObjects.tablesFor
+    intro k o here rel aims
+    obtain ⟨x,hx,head⟩ := back k o here
+    refine ⟨x,hx,?_,by rw [head.info,aims,at_]⟩
+    unfold IsTable
+    rw [head.kind]
+    simp only [Section.relocations,Bool.or_eq_true,beq_iff_eq,crelKind] at rel
+    omega
+  unfold LinkReference.Edited.rowsFor LinkObjects.tablesFor at is_
   rcases tables_ i inside rows h with ⟨rfl,none_⟩ | ⟨j,y,hy,is,dest,one,t,head_,target_,gives⟩
   · refine ⟨[],by simp [Listed,Std.Array.empty],?_⟩
-    rw [List.filter_eq_nil_iff.mpr ?_]
-    · exact .nil
+    rw [List.filter_eq_nil_iff.mpr ?_] at is_
+    · exact Option.some.inj is_
     intro u mem yes
     simp only [Bool.and_eq_true,beq_iff_eq] at yes
     obtain ⟨k,here⟩ := List.mem_iff_getElem?.mp mem
     rw [Array.getElem?_toList] at here
     obtain ⟨x,hx,is,dest⟩ := named k u here yes.2 yes.1
     exact none_ k x hx is dest
-  · have lt : j < g.sections.size := by rw [size,← len]; exact (List.getElem?_eq_some_iff.mp hy).1
-    have hu := Array.getElem?_eq_getElem lt
-    generalize g.sections[j] = u at hu
-    obtain ⟨y',o,hy',ho,heady,from_⟩ := back j u hu
+  · have lt : j < f.sections.size := by rw [← len]; exact (List.getElem?_eq_some_iff.mp hy).1
+    have ho := Array.getElem?_eq_getElem lt
+    generalize f.sections[j] = o at ho
+    obtain ⟨y',hy',heady⟩ := back j o ho
     cases hy.symm.trans hy'
-    have single : (g.sections.toList.filter fun t => t.info == s.index && t.relocations) = [u] := by
-      refine one_left (j := j) (by rw [Array.getElem?_toList]; exact hu) ?_ fun k v hv yes => ?_
+    have single : (f.sections.toList.filter fun t => t.info == s.index && t.relocations) = [o] := by
+      refine one_left (j := j) (by rw [Array.getElem?_toList]; exact ho) ?_ fun k v hv yes => ?_
       · unfold IsTable at is
         rw [heady.kind] at is
         rw [heady.info] at dest
         simp only [Bool.and_eq_true,beq_iff_eq,Section.relocations,Bool.or_eq_true,crelKind]
-        rcases from_ with ⟨_,rfl⟩ | ⟨_,_,_,kind,info,_⟩
-        · exact ⟨by omega,by omega⟩
-        · exact ⟨by omega,by omega⟩
+        exact ⟨by omega,by omega⟩
       · simp only [Bool.and_eq_true,beq_iff_eq] at yes
         rw [Array.getElem?_toList] at hv
         obtain ⟨x,hx,is,dest⟩ := named k v hv yes.2 yes.1
         exact one k x hx is dest
-    rw [single]
+    rw [single] at is_
+    replace is_ : LinkReference.Edited.rowsIn (LinkBytes.bytes q.data.val) f o = some rs := by
+      cases e : LinkReference.Edited.rowsIn (LinkBytes.bytes q.data.val) f o with
+      | none => rw [List.mapM_cons,e] at is_; cases is_
+      | some r => rw [List.mapM_cons,e] at is_; simpa using is_
+    unfold LinkReference.Edited.rowsIn at is_
     cases (at_.trans index ▸ hx : q.sections.val[i.val]? = some x).symm.trans target_
     rcases gives target with ⟨kind,records_⟩ | ⟨no4,no9,scanned,f1,l1,r1,run⟩
     · rw [head_] at kind records_
       obtain ⟨l,listed,count,_,each⟩ := records_rows layout records_
       have kind : o.kind = 4 := heady.kind ▸ kind
-      obtain ⟨_,rfl⟩ := from_.resolve_right fun ⟨e,_⟩ => by simp [encoded,kind,crelKind] at e
-      refine ⟨l,listed,?_⟩
-      simp only [LinkObjects.offsetsOf,List.flatMap_cons,List.flatMap_nil,kind,beq_self_eq_true,ite_true,List.append_nil]
-      rw [List.forall₂_iff_get]
-      refine ⟨by simp [count,heady.size],fun k l1 l2 => ?_⟩
+      simp only [kind,beq_self_eq_true,ite_true] at is_
+      split at is_
+      case isFalse => cases is_
+      cases is_
+      refine ⟨l,listed,List.ext_getElem (by simp [count,heady.size]) fun k l1 l2 => ?_⟩
+      have l1 : k < l.length := by simpa using l1
       have row := each k _ (List.getElem?_eq_getElem l1)
-      have room : k*24 + 24 ≤ u.size := by rw [count,heady.size] at l1; omega
-      rw [heady.start] at row
-      simp only [List.get_eq_getElem,List.getElem_map,List.getElem_range]
-      have keep {p n : Nat} (low : u.start ≤ p) (high : p + n ≤ u.start + u.size) := expand_bytes read expanded ho ⟨by omega,by omega⟩ low high
-      exact ⟨row.1.trans (keep (by omega) (by omega)).symm,row.2.1.trans (keep (by omega) (by omega)).symm,
-        row.2.2.trans (keep (by omega) (by omega)).symm⟩
+      rw [heady.start,Nat.mul_comm] at row
+      simp only [List.getElem_map,List.getElem_range]
+      exact as_record_row row
     · obtain ⟨bytes,crel,cut,parsed,forms⟩ := crel_table_gives wide scanned run
       rw [head_] at no4 no9 cut
       obtain ⟨_,whole⟩ := slice64_ok cut
@@ -399,7 +374,11 @@ theorem relocations_match (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPod
         · exact (no4 e).elim
         · exact heady.kind ▸ e
         · exact (no9 e).elim
-      obtain ⟨_,rs,made,four,_,_,wide_,rows_⟩ := from_.resolve_left fun ⟨e,_⟩ => by simp [encoded,kind] at e
+      have made : records (LinkBytes.bytes q.data.val) f o = .ok rs := by
+        rw [ite_eq_right (by simp [kind,crelKind])] at is_
+        cases e : records (LinkBytes.bytes q.data.val) f o with
+        | error e' => rw [e] at is_; cases is_
+        | ok r => rw [e] at is_; cases is_; rfl
       obtain ⟨s',table,named_,_,decoded_,hold,find,nobits⟩ := records_read made
       rw [show o.info = k by rw [← heady.info,dest,at_,index],own] at named_
       cases named_
@@ -413,7 +392,7 @@ theorem relocations_match (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPod
       · obtain ⟨t,same_,yes,-,l,listed,each⟩ := retained_ok parsed kept
         cases decoded_.symm.trans same_
         cases hold (yes.trans (explicit_of form))
-        exact ⟨l,listed,written_rows four wide_ rows_ each⟩
+        exact ⟨l,listed,as_record_same each fun r mem => (bare same_ r mem).2⟩
       · rw [machine] at kept
         obtain ⟨t,same_,no,each⟩ := decode_ok parsed raw
         cases decoded_.symm.trans same_
@@ -426,7 +405,7 @@ theorem relocations_match (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPod
           rw [at_,e] at one
           simp [Stub.unsigned] at one
         obtain ⟨l,rfl,each⟩ := addends_ok head.kind head.flags head.start head.size plain nobits native little each (fun r mem => ⟨(bare same_ r mem).1 no,(bare same_ r mem).2⟩) kept rs (find no plain)
-        exact ⟨l.val,rfl,written_rows four wide_ rows_ each⟩
+        exact ⟨l.val,rfl,as_record_same each (codes (find no plain) fun r mem => (bare same_ r mem).2)⟩
 
 #print axioms relocations_match
 

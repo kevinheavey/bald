@@ -254,13 +254,13 @@ theorem Held.heard {x : X86} {cx : FileCx} {rows : Nat → Relocations} {text : 
   · have := safe r mr
     exact ⟨size ▸ this.inside,fun c => size ▸ this.call c⟩
 
-/-- Where the sections of the file go. Bald leaves out (0) or places apart what does not count: unwind records (1), merged data (2), and what no linker copies. -/
-structure Sent (x : X86) (cx : FileCx) (places : ScanTargets) (rows : Nat → Relocations) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) (i : Std.Usize) : Prop where
+/-- Where the sections of the file go. `many` counts the relocations that the scan reads for each. Bald leaves out (0) or places apart what does not count: unwind records (1), merged data (2), and what no linker copies. -/
+structure Sent (x : X86) (cx : FileCx) (places : ScanTargets) (many : Nat → Nat) (b : ByteArray) (f : Relr.Elf.Objects.FileInfo) (i : Std.Usize) : Prop where
   place : ∃ place, ScanTargets.get places i = ok (some place) ∧
-    (place = 1#u32 → ∀ a, ∃ b, bald_reloc_scan_eh_x86_64.scan cx i a x.placements = ok (.Ok (),b) ∧ Within (Static.count (rows i.val)) a b) ∧
+    (place = 1#u32 → ∀ a, ∃ b, bald_reloc_scan_eh_x86_64.scan cx i a x.placements = ok (.Ok (),b) ∧ Within (many i.val) a b) ∧
     (place ≠ 0#u32 → place ≠ 1#u32 → place ≠ 2#u32 → ∃ index flags, PlacementTarget.output_index place = ok index ∧ cx.common.section_flags.val[index.val]? = some flags)
-  counts : ∀ s, f.sections[i.val]? = some s → s.flags &&& 2 ≠ 0 → LinkReference.Edited.Counts b f s ∧ s.kind ≠ 0 ∧ s.flags &&& 0x800 = 0 ∨ Static.count (rows i.val) = 0
-  filled : ∀ s, f.sections[i.val]? = some s → s.size ≠ 0 ∨ Static.count (rows i.val) = 0
+  counts : ∀ s, f.sections[i.val]? = some s → s.flags &&& 2 ≠ 0 → LinkReference.Edited.Counts b f s ∧ s.kind ≠ 0 ∧ s.flags &&& 0x800 = 0 ∨ many i.val = 0
+  filled : ∀ s, f.sections[i.val]? = some s → s.size ≠ 0 ∨ many i.val = 0
 
 /-- **Bald's scan of a file ends without an error** if the relocations that count can be scanned (`Served`, which `Linking.scannable` proves for
 every file of a link). For a static link at fixed addresses without IFUNCs. -/
@@ -271,7 +271,7 @@ theorem file_scanned (x : X86) (first_ : x.options.initial_exec = none) (symbols
     {good : Nat → Prop} (easy : ∀ n, good n → n ∈ plain) (served : ∀ s ∈ f.sections.toList, LinkReference.Edited.Counts b f s → LinkReference.Edited.Served good b f s)
     (places : ScanTargets) (first last : Std.Usize) (all : core.ops.range.Range Std.Usize)
     (indices : ScanTargets.indices places = ok all) (range : first.val ≤ last.val ∧ last.val ≤ all.end.val)
-    (few : last.val ≤ f.sections.size ∧ f.sections.size ≤ 2^32) (sent : ∀ i : Std.Usize, i.val < last.val → Sent x cx places rows b f i)
+    (few : last.val ≤ f.sections.size ∧ f.sections.size ≤ 2^32) (sent : ∀ i : Std.Usize, i.val < last.val → Sent x cx places (fun i => Static.count (rows i)) b f i)
     (out : demands.Demands) (space : out.absolute.val.length + total rows last.val ≤ Std.Usize.max)
     (space' : noted out + total rows last.val ≤ Std.Usize.max) :
     ∃ d, scan_sections (target (σ := σ)) x cx places ⟨first,last⟩ out = ok (.Ok (),x,d) ∧ d.got = out.got := by
