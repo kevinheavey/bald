@@ -370,8 +370,19 @@ def optionalValue := ["unique","build-id","icf","package-metadata","threads","co
 
 /-- Options with an argument, given as the next word or after "=". -/
 def valued (name : String) : Option (State → String → ResultOf State) :=
-  if inertValue.contains name || optionalValue.contains name && !["unique","build-id","icf","package-metadata","sort-common"].contains name then some fun s _ => pure s else
+  if inertValue.contains name || optionalValue.contains name && !["unique","build-id","icf","package-metadata","sort-common","demangle"].contains name then some fun s _ => pure s else
   match name with
+  -- These tune GNU ld, which still reads the numbers. A word after -G that is no number makes it stand for -shared, which is not supported.
+  | "gpsize" | "max-cache-size" => some fun s x => do
+    let _ ← numeral x
+    return s
+  | "hash-size" => some fun s x => do
+    if (← numeral x) == 0 then invalid "--hash-size needs a number other than 0"
+    return s
+  | "flto-partition" => some fun s _ => pure s
+  | "demangle" => some fun s x => do
+    unless ["none","auto","gnu-v3","java","gnat","dlang","rust"].contains x do invalid s!"unknown demangling style {x}"
+    return s
   | "output" => some fun s x => pure (s.link ({· with output := x}))
   | "repair" => some fun s x => pure {s with repair := some x}
   | "entry" => some fun s x => do
