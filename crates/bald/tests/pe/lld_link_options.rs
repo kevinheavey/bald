@@ -1688,6 +1688,24 @@ fn large_outputs_have_no_writer_when_the_link_returns() {
     assert!(fs::metadata(&outputs[3]).unwrap().len() >= 200 << 20);
 }
 
+/// The mappings of ELF libraries and -r outputs outlived the release of the
+/// build too: under Wine, 9 of 20 and 20 of 20 could not be opened at once.
+#[cfg(windows)]
+#[test]
+fn large_elf_outputs_have_no_writer_when_the_link_returns() {
+    let Some(t) = fixture(&[]) else { return };
+    let source = "__attribute__((section(\".data\"))) char large[120 << 20] = {1};\n";
+    let object = t.cc_flags("x86_64-linux-gnu", "large.c", source, &[]);
+    for kind in ["-r", "-shared"] {
+        let output = t.path(&format!("large{kind}"));
+        for _ in 0..6 {
+            let mut command = std::process::Command::new(bald_test_support_base::bald_bfd_executable());
+            assert_ok(&command.args([kind, "-o"]).arg(&output).arg(&object).output().unwrap());
+            assert_opens_without_writers(std::slice::from_ref(&output));
+        }
+    }
+}
+
 /// link.exe still reads the older ICF,N of ICF=N: Tcl's build uses it.
 #[test]
 fn icf_takes_an_iteration_count_in_both_spellings() {

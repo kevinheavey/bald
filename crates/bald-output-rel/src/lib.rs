@@ -832,13 +832,13 @@ pub fn write<'link>(
         output.report();
     }
     let forked = bald_input_cache_io::output_digest::forked();
-    if compress.is_none() && forked && !cfg!(target_os = "macos") {
+    if compress.is_none() && forked && !cfg!(any(target_os = "macos", windows)) {
         // The build waits for this link no longer than its release, and the
         // process's exit unmaps the view faster. Without a fork the link must
         // let go of the output itself: the kernel can count it as open for a
         // while after the exit, and the next link then cannot patch it. On
         // macOS the unmap moves the output's times, so it must precede their
-        // record.
+        // record. On Windows the build could not open the output until then.
         std::mem::forget((output, plan));
     } else if let Some(image) = compress
         .map(|scheme| {
