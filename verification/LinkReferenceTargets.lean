@@ -1481,12 +1481,12 @@ all that decides whether a field has a target. -/
 def blank (j : Job) (parts : List Part) : Layout :=
   parts.map (fun p => ⟨p.block.id,0,0⟩) ++ j.absoluteBases
 
-/-- The reference reads the inputs in some way, and no field in them needs an unwind record. -/
-def Unread (r : Request) : Prop :=
-  ∀ ms rm i ps xs, decodeWith r.regular ms r.options rm = .ok (i,ps,xs) → Equivalence.Unread i ps
+/-- No field needs an unwind record, in the files of the request and the members of its archives. -/
+def Unread (r : Request) (mode : ReadMode) : Prop :=
+  ∀ ms i ps xs, archiveGroup r.regular.length r.archives mode = .ok ms → decodeWith r.regular ms r.options mode = .ok (i,ps,xs) → Equivalence.Unread i ps
 
 /-- An ordinary link, for any values of the names that the linker defines. -/
-theorem ordinary {r c j} (found : Named.Resolves r c j) (unread : Unread r) :
+theorem ordinary {r c j} (found : Named.Resolves r c j) (unread : Unread r .reference) :
     Sound j.source.input ∧
       covers (Named.unframed j).source (blank (Named.unframed j) (Named.unframed j).parts) (oracle j.source.input) = true := by
   obtain ⟨members,old,_,_,_,_,_,_,_,made,slots⟩ := found
@@ -1504,13 +1504,13 @@ theorem ordinary {r c j} (found : Named.Resolves r c j) (unread : Unread r) :
   refine ⟨pick.sound,?_⟩
   have apart := apart_of old new (fun a h => by
       simp [Named.Choice.request,Named.supply,Named.Choice.sections,SectionBounds.supply,WeakDynamic.supply,h])
-    slots (unread _ _ _ _ _ old) (qs := j.parts) fun q h => ⟨pick.parts.subset h,pick.objects q h⟩
+    slots (unread _ _ _ _ members old) (qs := j.parts) fun q h => ⟨pick.parts.subset h,pick.objects q h⟩
   have := covered (read (.inl rfl) new) pick apart (t := Named.unframed j) (qs := (Named.unframed j).parts)
     (rs := (Named.unframed j).parts) pick.input rfl (congrArg _ pick.options) pick.absolute (fun _ h => h) (.refl _)
   rwa [show (Named.unframed j).source.input = i' from pick.input] at this
 
 /-- A link with thread-local storage or unwind records. -/
-theorem runtime {r x} (found : Frames.Audit.prepare r = .ok x) (plain : r.options.script = none) (unread : Unread r) :
+theorem runtime {r x} (found : Frames.Audit.prepare r = .ok x) (plain : r.options.script = none) (unread : Unread r .runtime) :
     Sound x.job.source.input ∧
       covers {x.job.source with blocks := (x.job.parts ++ x.tls).map Part.block, gc := false}
         (blank x.job (x.job.parts ++ x.tls)) (oracle x.job.source.input) = true ∧
@@ -1534,7 +1534,7 @@ theorem runtime {r x} (found : Frames.Audit.prepare r = .ok x) (plain : r.option
   have pick := chosen pick
   have made := read (.inr rfl) decoded
   have apart : Apart i j.parts := fun p h code a site d key q h' unwind =>
-    unread _ _ _ _ _ decoded p (pick.parts.subset h) code a site d key q (pick.parts.subset h') unwind
+    unread _ _ _ _ members decoded p (pick.parts.subset h) code a site d key q (pick.parts.subset h') unwind
   have mine : x.job.source.input = i ∧ x.job.options.definitions = r.options.definitions ∧ x.job.absolute = xs ∧
       (x.job.parts ++ x.tls).Perm (j.parts.filter (!·.block.unwind)) := by
     obtain ⟨_,_,found⟩ := bind_read found
