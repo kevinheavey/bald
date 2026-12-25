@@ -43,6 +43,8 @@ structure GcWork (τ υ : Type) [bald_gc_closure.Foreign τ] [bald_gc_start_stop
   pinned : List GcSection
   kept : GcSection → Prop
   asked : List (List Nat)
+  /-- The number of the global with a name, from `Resolution::lookup_idx`. -/
+  look : List Nat → Option Nat
   defined : List Nat → Option GcSection
   selected : List Nat → List GcSection
   entry : List GcSection
@@ -124,7 +126,25 @@ structure GcDriven (w : GcWork τ υ) (raw : List ByteArray) (us : List (Parsed 
   roots : ∀ t ∈ w.pinned, ∀ old f s called word header, Holds raw t.file.val old f → s ∈ f.sections.toList → s.index = t.section.val →
     Edited.called old f s = some called → Tests word header s called → ∃ alloc,
       (w.kept t ↔ b.dropped (spot t).1 (spot t).2 ≠ true ∧ bald_section_class.pin_is_root word header alloc false false false = .ok true)
-  worded : Worded raw us b words w.defined w.selected
+  /-- The lookups of `NamedSections`: the section that the definition of a global names, and what the marker of a global selects. -/
+  defined : ∀ word t, w.defined word = some t ↔ ∃ (id : Nat) (g : bald_resolve_types.Global (σ := σ)) (s : bald_input_types.InputSymbolId) (obj : GcFile τ),
+    w.look word = some id ∧ b.globals[id]? = some g ∧ g.def = .Section s ∧ w.objs[s.file.val]? = some obj ∧ t.file.val = s.file.val ∧
+      SymbolEdge.homeOf obj s.sym.val = some t.section.val
+  marked : ∀ word, ∀ t ∈ w.selected word, ∃ id k T, w.look word = some id ∧ MarkerRefs.lookup (MarkerRefs.rowsOf w.markers) id = some k ∧
+    w.targets[k]? = some T ∧ t ∈ T
+  /-- The table of names has the global that the files' symbols of this name are bound to. A defined global has the name and the number of the symbol
+  that defines it. -/
+  bound : ∀ file old f u sym y ids (id : bald_input_types.GlobalId), Holds raw file old f → us[file]? = some u → b.files[file]? = some ids →
+    f.symbols[sym]? = some y → u.file.first_global.val ≤ sym → ids[sym - u.file.first_global.val]? = some id →
+    ∀ word ∈ words, Edited.Renames word y.name → w.look word = some id.val
+  defines : ∀ word ∈ words ++ ["_init","_fini"].map LinkReserved.ascii, ∀ id g s, w.look word = some id → b.globals[id]? = some g → g.def = .Section s →
+    ∃ old f u ids, ∃ (gi : bald_input_types.GlobalId) (y : Objects.Symbol), Holds raw s.file.val old f ∧ us[s.file.val]? = some u ∧ b.files[s.file.val]? = some ids ∧
+      f.symbols[s.sym.val]? = some y ∧ u.file.first_global.val ≤ s.sym.val ∧ ids[s.sym.val - u.file.first_global.val]? = some gi ∧ gi.val = id ∧
+      Edited.base y.name = Edited.base word
+  /-- A marker that the table finds for a word has this name. -/
+  spells : ∀ word, ∀ gi ∈ w.resolution.start_stop_defined.val, ∀ g text, w.look word = some (Aeneas.Std.UScalar.val (ty := .U32) gi) →
+    w.resolution.globals.val[Aeneas.Std.UScalar.val (ty := .U32) gi]? = some g →
+      bald_gc_start_stop.bald_resolve_types.Global.impl.name g = .ok text → DefinedMarker.bytes text = word
   all : ∀ x ∈ words, x ∈ w.asked
   only_ : ∀ x ∈ w.asked, x ∈ words ++ ["_init","_fini"].map LinkReserved.ascii
   entry : ∀ s ∈ w.entry, s ∈ rootsOf w.defined w.selected w.asked
@@ -313,6 +333,103 @@ private theorem GcDriven.pins (h : GcDriven w raw us b words live) (l : Linking 
     obtain ⟨old,f,s,n,_,holds,ms,index,lasts,named,_⟩ := known mem
     exact ⟨old,f,s,_,holds,ms,index,lasts,named⟩
 
+/-- What the lookups of the command's words answer, as `Worded` wants it. `picked` says what a marker selects. -/
+private theorem GcDriven.worded (h : GcDriven w raw us b words live) (l : Linking x d raw us m b opt i ps)
+    (picked : ∀ (k : Nat) (x : List Nat) (T : List GcSection), (spelled w.names)[k]? = some x → w.targets[k]? = some T → ∀ t ∈ T,
+      ∃ old f s, Shows raw (spot t) old f s x ∧ Edited.lasting s = true) : Worded raw us b words w.defined w.selected := by
+  have few := h.few.1
+  have at_ {file : Nat} {old : ByteArray} {f : FileInfo} (holds : Holds raw file old f) : ∃ (fi : GcFileId) (u : Parsed σ) (obj : GcFile τ), fi.val = file ∧
+      us[fi.val]? = some u ∧ Reads u old f ∧ w.objs[fi.val]? = some obj ∧ Twin u.file obj ∧ GcFileDriven w us b fi old f obj := by
+    have here := (List.getElem?_eq_some_iff.mp holds.1).choose
+    obtain ⟨fi,rfl⟩ := fileWith (k := file) (by omega)
+    obtain ⟨old',f',u,obj,holds',parsed,reads,at_,twin,q⟩ := h.at l here
+    obtain ⟨rfl,rfl⟩ := holds.same holds'
+    exact ⟨fi,u,obj,rfl,parsed,reads,at_,twin,q⟩
+  refine ⟨?_,?_,?_⟩
+  · intro file old f sym y n word holds row global mw spelled_ leads real some_
+    obtain ⟨fi,u,obj,rfl,parsed,reads,here,twin,q⟩ := at_ holds
+    have low := (Array.getElem?_eq_some_iff.mp row).choose
+    have after : u.file.first_global.val ≤ sym := by
+      have := reads.globals (l.sorted holds low) sym y row
+      omega
+    obtain ⟨goes,_,_,_,bound_,_⟩ := q.scan
+    obtain ⟨e,t,way,go,is⟩ := h.twins.found bound_ (by rw [l.reads.length_eq]; exact few) here h.few.2 (by
+      have := congrArg List.length twin.symbols
+      simp only [List.length_map] at this
+      rw [← this,reads.symbols.1]; exact low) leads real some_
+    have inside : ¬obj.symbols.val.length ≤ sym := by
+      intro far
+      unfold SymbolEdge.target at way
+      rw [ite_eq_left far] at way
+      cases way
+    unfold SymbolEdge.target at way
+    rw [ite_eq_right inside,ite_eq_left (by rw [← twin.first]; exact after)] at way
+    obtain rfl := Option.some.inj way
+    unfold Word at go
+    rw [ite_eq_left (by omega),Nat.add_sub_cancel_left] at go
+    obtain ⟨g,s,obj',of_,def_,there,file_,home⟩ := (bound_ sym t).mp go
+    unfold Binding.of at of_
+    simp only [parsed,Option.bind_eq_bind,Option.bind_some] at of_
+    rw [ite_eq_right (by omega)] at of_
+    obtain ⟨ids,has,of_⟩ := Option.bind_eq_some_iff.mp of_
+    obtain ⟨id,number,of_⟩ := Option.bind_eq_some_iff.mp of_
+    exact ⟨t,(h.defined word t).mpr ⟨id.val,g,s,obj',h.bound _ old f u sym y ids id holds parsed has row after number word mw spelled_,of_,def_,there,file_,home⟩,is⟩
+  · intro word mw t found
+    obtain ⟨id,g,s,obj,look,global,def_,there,file_,home⟩ := (h.defined word t).mp found
+    obtain ⟨old,f,u,ids,gi,y,holds,parsed,has,row,after,number,rfl,named⟩ := h.defines word mw id g s look global def_
+    obtain ⟨fi,u',obj',eq,parsed',reads,here,twin,q⟩ := at_ holds
+    have tf : fi = t.file := Aeneas.Std.UScalar.eq_of_val_eq (eq.trans file_.symm)
+    subst tf
+    rw [eq] at parsed' here
+    obtain rfl := Option.some.inj (parsed.symm.trans parsed')
+    obtain rfl := Option.some.inj (there.symm.trans here)
+    have low := (Array.getElem?_eq_some_iff.mp row).choose
+    obtain ⟨goes,_,_,_,bound_,_⟩ := q.scan
+    have of_ : b.of us t.file.val s.sym.val = some g := by
+      unfold Binding.of
+      rw [eq]
+      simp only [parsed,has,Option.bind_eq_bind,Option.bind_some]
+      rw [ite_eq_right (by omega),number]
+      exact global
+    have go : goes s.sym.val = some t := (bound_ _ t).mpr ⟨g,s,obj,of_,def_,there,file_,home⟩
+    have way : SymbolEdge.target obj s.sym.val = some (2^31 + s.sym.val) := by
+      have count := congrArg List.length twin.symbols
+      simp only [List.length_map,reads.symbols.1] at count
+      unfold SymbolEdge.target
+      rw [ite_eq_right (by omega),ite_eq_left (by rw [← twin.first]; exact after)]
+    obtain ⟨leads,solid⟩ := h.leads l (file := t.file) (by rw [eq]; exact here) q bound_ way (t := t) (by
+      unfold Word
+      rw [ite_eq_left (by omega),Nat.add_sub_cancel_left]
+      exact go)
+    exact ⟨t.file.val,old,f,s.sym.val,y,by rw [eq]; exact holds,row,(by
+      have := reads.globals (l.sorted holds low) s.sym.val y row
+      omega),named,leads,solid⟩
+  · intro word mw t mem
+    obtain ⟨id,k,T,look,mark,targets,mt⟩ := h.marked word t mem
+    obtain ⟨rows,listed,same⟩ := h.started.listed
+    obtain ⟨p,mp,rfl,rfl⟩ := (same id k).mp ((lookup_mem h.started.good).mp mark)
+    obtain ⟨inside,sec,marks,name_⟩ := listed.1 p.1 p.2 mp
+    obtain ⟨old,f,s,shows,lasts⟩ := picked _ sec T name_ targets t mt
+    have family := h.started.ordinary p.1 inside sec marks
+    obtain ⟨g,text,_,global,_,_,named,selects,_⟩ := marks
+    have word_ := h.spells word p.1 inside g text look global named
+    obtain ⟨stop,is⟩ : ∃ stop, word = SectionBounds.spelling sec stop := by
+      rw [← word_]
+      rcases selects.2 with is | is
+      · exact ⟨false,by rw [is,SectionBounds.spelling,family]; rfl⟩
+      · exact ⟨true,by rw [is,SectionBounds.spelling,family]; rfl⟩
+    refine ⟨old,f,s,sec,stop,shows,lasts,?_⟩
+    rw [← is]
+    rcases List.mem_append.mp mw with mw | mw
+    · exact mw
+    · -- `_init` and `_fini` are no markers.
+      exfalso
+      have second : word[1]? = some 95 := by
+        rw [← word_]
+        rcases selects.2 with is | is <;> rw [is] <;> rfl
+      simp only [List.map_cons,List.map_nil,List.mem_cons,List.not_mem_nil,or_false] at mw
+      rcases mw with rfl | rfl <;> revert second <;> decide
+
 /-- **The tables of a link are as `Marking` says**, if the driver does what `GcDriven` lists. -/
 theorem GcDriven.marking (h : GcDriven w raw us b words live) (l : Linking x d raw us m b opt i ps) :
     ∃ roots edges, Marking raw us b words roots edges w.collectable live := by
@@ -417,8 +534,9 @@ theorem GcDriven.marking (h : GcDriven w raw us b words live) (l : Linking x d r
     have := Edge.use holds mp rel (by rw [← Array.getElem?_toList] at there; exact List.mem_of_getElem? there) lasts
       (by rw [info,si_,index]) followed plain used some_ row (.defined leads solid)
     rwa [index] at this
+  have worded := h.worded l picked
   have waits := waits_exact few orders solid h.silent metadata refers h.marker
-  refine graphed.rooted fixed waits h.marks rfl h.entry (h.pins l) h.worded h.all h.only_ rfl ?_ h.collects
+  refine graphed.rooted fixed waits h.marks rfl h.entry (h.pins l) worded h.all h.only_ rfl ?_ h.collects
   -- The sweep.
   refine ⟨?_,fun n none_ => (h.live n.1 n.2).mpr fun both => none_ both.1⟩
   rintro n ⟨old,f,s,called,shows,_⟩

@@ -38,7 +38,7 @@ structure Started (r : bald_gc_start_stop.bald_resolve_types.Resolution (σ := �
     (∃ n old' f' s', Shows raw n old' f' s' x ∧ b.dropped n.1 n.2 ≠ true) →
       ∃ gi ∈ r.start_stop_defined.val, Aeneas.Std.UScalar.val (ty := .U32) gi = id.val ∧ DefinedMarker.Marks r gi x
 
-private theorem lookup_mem {m : Markers} (good : MarkerRefs.Good m) {g k : Nat} : MarkerRefs.lookup (MarkerRefs.rowsOf m) g = some k ↔ (g,k) ∈ MarkerRefs.rowsOf m := by
+theorem lookup_mem {m : Markers} (good : MarkerRefs.Good m) {g k : Nat} : MarkerRefs.lookup (MarkerRefs.rowsOf m) g = some k ↔ (g,k) ∈ MarkerRefs.rowsOf m := by
   have rising := good.rising
   generalize MarkerRefs.rowsOf m = rows at rising
   unfold MarkerRefs.lookup
