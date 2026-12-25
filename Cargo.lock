@@ -10393,6 +10393,7 @@ dependencies = [
  "bald-elf-types",
  "bald-got-key",
  "bald-got-types",
+ "bald-input-name",
  "bald-input-types",
  "bald-iplt-table",
  "bald-par",
@@ -10400,6 +10401,8 @@ dependencies = [
  "bald-reloc-scan",
  "bald-resolve-types",
  "bald-test-support-par",
+ "bald-test-support-relink-rng",
+ "bald-test-support-resolution",
  "rustc-hash",
 ]
 
@@ -16917,6 +16920,7 @@ dependencies = [
  "bald-input-cache-state",
  "bald-input-cache-types",
  "bald-input-types",
+ "bald-layout-ifunc-aliases",
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-segments",

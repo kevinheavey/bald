@@ -20,6 +20,9 @@ bald-reloc-scan.workspace = true
 rustc-hash.workspace = true
 rayon.workspace = true
 [dev-dependencies]
+bald-input-name.workspace = true
 bald-test-support-par.workspace = true
+bald-test-support-relink-rng = { path = "../bald-test-support-relink-rng" }
+bald-test-support-resolution = { path = "../bald-test-support-resolution" }
 [lints]
 workspace = true

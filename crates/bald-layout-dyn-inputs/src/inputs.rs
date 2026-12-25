@@ -96,6 +96,7 @@ pub fn collect(
     let descriptor_direct = !pic && scan_options.arch == bald_elf_types::Arch::Ppc64V1;
     let separate_direct = !pic && (!lld && scan_options.arch.is_x86_64() || descriptor_direct);
     let has_ifuncs = files.iter().any(|file| file.symbol_features.has_ifunc());
+    let origins = bald_layout_ifunc_aliases::origins::Origins::new(resolution, has_ifuncs);
     let mut largest_got: &[bald_got_key::GotEntry] = &[];
     let mut largest_deferred = false;
     for scan in &per_file_got {
@@ -130,18 +131,12 @@ pub fn collect(
             }
         }
         if !scan.ifunc_targets.is_empty()
-            && !bald_layout_ifunc_aliases::add_targets(
-                &mut iplt,
-                &mut ifunc_places,
-                (files, resolution),
-                &scan.ifunc_targets,
-                lld,
-            )
+            && !origins.add_targets(&mut iplt, &mut ifunc_places, files, &scan.ifunc_targets, lld)
         {
             return Err(bald_error::unsupported("too many IPLT slots"));
         }
     }
-    bald_layout_ifunc_aliases::exported::mark_words(files, resolution, &ifunc_exports, &mut iplt);
+    bald_layout_ifunc_aliases::exported::mark_words(files, &origins, &ifunc_exports, &mut iplt);
     if largest_got.len() >= 64 {
         if largest_deferred {
             got.reserve_deferred_global_addresses(largest_got, resolution.globals.len());
@@ -197,22 +192,27 @@ pub fn collect(
         bald_layout_import_flags::order::iplt(&mut iplt, ranks);
     }
     if lld {
-        bald_layout_ifunc_aliases::lld::unify(resolution, &mut iplt);
+        bald_layout_ifunc_aliases::lld::unify(resolution, &origins, &mut iplt);
     }
     if arch.is_x86_64() && (lld || !shared) && !iplt.canonical.is_empty() {
         // LLD gives each name a stub of its own, so that `&f != &alias`.
         let mut canonical = std::mem::take(&mut iplt.canonical);
         let mut places = Vec::new();
         if lld || !dsos.is_empty() {
-            places = bald_layout_ifunc_aliases::sorted_places(&iplt, (files, resolution), &canonical);
+            places = bald_layout_ifunc_aliases::sorted_places(&iplt, (files, &origins), &canonical);
         }
-        if lld && bald_layout_ifunc_aliases::lld::share_places(files, resolution, &mut iplt, &places) {
-            places = bald_layout_ifunc_aliases::sorted_places(&iplt, (files, resolution), &canonical);
+        if lld && bald_layout_ifunc_aliases::lld::share_places(files, &origins, &mut iplt, &places) {
+            places = bald_layout_ifunc_aliases::sorted_places(&iplt, (files, &origins), &canonical);
         }
         if !shared {
             // The loader resolves the names that a shared library exports.
             if !dsos.is_empty() {
-                bald_layout_ifunc_aliases::add_unused_names(&mut iplt, (files, resolution), &places, &mut canonical);
+                bald_layout_ifunc_aliases::add_unused_names(
+                    &mut iplt,
+                    (files, resolution, &origins),
+                    &places,
+                    &mut canonical,
+                );
             }
             share_marked_stubs(&iplt, &per_file_got, &mut canonical);
             bald_layout_ifunc_aliases::make_ordinary(&canonical, &mut global_flags);
@@ -229,8 +229,13 @@ pub fn collect(
     }
     if separate_direct {
         if !descriptor_direct && !direct_ifuncs.is_empty() {
-            let places = bald_layout_ifunc_aliases::sorted_places(&iplt, (files, resolution), &direct_ifuncs);
-            bald_layout_ifunc_aliases::add_unused_names(&mut iplt, (files, resolution), &places, &mut direct_ifuncs);
+            let places = bald_layout_ifunc_aliases::sorted_places(&iplt, (files, &origins), &direct_ifuncs);
+            bald_layout_ifunc_aliases::add_unused_names(
+                &mut iplt,
+                (files, resolution, &origins),
+                &places,
+                &mut direct_ifuncs,
+            );
             share_marked_stubs(&iplt, &per_file_got, &mut direct_ifuncs);
         }
         bald_layout_ifunc_aliases::retain_direct(&mut iplt, direct_ifuncs);

@@ -1,5 +1,6 @@
 //! LLD evaluates linker-defined aliases after choosing native IFUNC addresses.
 use super::ResolverPlace;
+use super::origins::Origins;
 use bald_got_key::GotTarget;
 use bald_input_types::{FileRef, GlobalId, InputSymbolId};
 use bald_iplt_table::{IpltSlotId, IpltTable};
@@ -20,29 +21,21 @@ pub(crate) fn origin(resolution: &Resolution<'_>, mut id: GlobalId) -> Option<In
 
 /// The input symbol that defines a name, or else the name that it is an alias of.
 #[inline]
-fn definition(resolution: &Resolution<'_>, id: GlobalId) -> Result<InputSymbolId, Option<GlobalId>> {
+pub(crate) fn definition(resolution: &Resolution<'_>, id: GlobalId) -> Result<InputSymbolId, Option<GlobalId>> {
     match resolution.globals[id.index()].def.section() {
         Some(origin) => Ok(origin),
         None => Err(resolution.script_symbol(id).and_then(|symbol| symbol.alias)),
     }
 }
 
-/// The native spelling whose metadata a linker-defined alias inherits.
-pub fn native_owner(files: &[FileRef<'_>], resolution: &Resolution<'_>, id: GlobalId) -> Option<GlobalId> {
-    let origin = origin(resolution, id)?;
-    let index = origin.sym.index().checked_sub(files[origin.file.index()].first_global)?;
-    let owner = *resolution.file_globals[origin.file.index()].get(index)?;
-    (owner != id).then_some(owner)
-}
-
 /// Compact after driver-specific ranking, so every alias retains its
 /// representative's final slot. Native aliases remain distinct input symbols.
-pub fn unify(resolution: &Resolution<'_>, iplt: &mut IpltTable) {
+pub fn unify(resolution: &Resolution<'_>, origins: &Origins<'_, '_>, iplt: &mut IpltTable) {
     if iplt.keys.len() < 2 || resolution.defsym_aliases.is_empty() && resolution.script_symbols.is_empty() {
         return;
     }
     unify_origins(iplt, |target| match target {
-        GotTarget::Global(id) => origin(resolution, id),
+        GotTarget::Global(id) => origins.origin(id),
         GotTarget::Local(file, sym) => Some(InputSymbolId::new(file, sym)),
     });
 }
@@ -51,7 +44,7 @@ pub fn unify(resolution: &Resolution<'_>, iplt: &mut IpltTable) {
 /// those names, sorted. Other IFUNCs keep a stub for each name, as in LLD. Returns whether slots changed.
 pub fn share_places(
     files: &[FileRef<'_>],
-    resolution: &Resolution<'_>,
+    origins: &Origins<'_, '_>,
     iplt: &mut IpltTable,
     places: &[(ResolverPlace, IpltSlotId)],
 ) -> bool {
@@ -59,10 +52,10 @@ pub fn share_places(
     let used = first.0.0..=last.0.0;
     let place = |target| {
         let file = match target {
-            GotTarget::Global(id) => origin(resolution, id)?.file,
+            GotTarget::Global(id) => origins.origin(id)?.file,
             GotTarget::Local(file, _) => file,
         };
-        if used.contains(&file) { super::resolver_place(files, resolution, target) } else { None }
+        if used.contains(&file) { origins.place(files, target) } else { None }
     };
     let several = iplt.keys.iter().enumerate().any(|(slot, &target)| {
         place(target).and_then(|place| super::slot_at(places, place)).is_some_and(|other| other.index() != slot)
