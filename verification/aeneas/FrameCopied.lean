@@ -54,6 +54,9 @@ structure Leads (c : Case) (i : Nat) (s : SystemLink.Reloc) (kind : bald_output_
   means : Means s.code kind
   value : (symbol : Int)+s.addend = (value.val : Int)+addend.val
   small : symbol < 2^64
+  /-- In a file that can move, an address leads to a number or a missing name, and a distance to anything else. -/
+  fits : if kind matches .Unsigned32 then (c.view.kind == 2 || c.immobile (c.link.key c.program.atoms[i]!.file s.symbol)) = true
+    else c.immobile (c.link.key c.program.atoms[i]!.file s.symbol) = false
   stands : c.stands (c.link.key c.program.atoms[i]!.file s.symbol) symbol s.addend
     (kind matches .Unsigned32 || c.plan.kind (c.link.key c.program.atoms[i]!.file s.symbol) != 3) = true
 
@@ -84,11 +87,12 @@ theorem copied {c : Case} {i a p : Nat} {r : SystemLink.Frames.Record} {s : Inpu
     have field := region.number at_.val 4 (by omega)
     have value_ := leads.value
     have stands := leads.stands
+    have fits := leads.fits
     rcases leads.means.known with ⟨code,rfl⟩ | ⟨code,rfl⟩
     on_goal 2 =>
       cases isForm
       refine SystemLink.Stages.fine_address code (place := a+at_.val) (raw := Stub.unsigned ((out.drop at_.val).take 4)) (symbol := symbol) (by omega) field
-        (region.still _ _ (by omega)) ?_ leads.small stands
+        (region.still _ _ (by omega)) ?_ leads.small fits stands
       rw [bits]
       simp only [Form.admit,modulus,expression,Bool.false_eq_true,ite_false,Int.sub_zero,decide_eq_true_eq] at admits
       have is : Form.unsigned.bits (expression false value addend (spotAt place at_)) = (((value.val : Int)+addend.val) % 4294967296).toNat := by
@@ -97,7 +101,7 @@ theorem copied {c : Case} {i a p : Nat} {r : SystemLink.Frames.Record} {s : Inpu
       omega
     cases isForm
     refine SystemLink.Stages.fine_distance code (place := a+at_.val) (raw := Stub.unsigned ((out.drop at_.val).take 4)) (symbol := symbol) ?_ field
-      (region.still _ _ (by omega)) ?_ leads.small stands
+      (region.still _ _ (by omega)) ?_ leads.small fits stands
     · omega
     · rw [bits]
       simp only [Form.admit,signed64,modulus,expression,ite_true,spot,decide_eq_true_eq] at admits
