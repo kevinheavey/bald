@@ -36,6 +36,22 @@ def ChunkFolded : Option Nat :=
   | .ok s => some s.sh_type.val
   | _ => none
 
+/-- The types of `.ctors` in `.init_array` and of `.dtors` in `.fini_array`. -/
+def FoldedCtors : List (Option Nat) :=
+  let key (a b c d : Std.U8) : Slice Std.U8 := .from [46#u8,a,b,c,d,95#u8,97#u8,114#u8,114#u8,97#u8,121#u8] (by simp; scalar_tac)
+  let ctors : Slice Std.U8 := .from [46#u8,99#u8,116#u8,111#u8,114#u8,115#u8] (by simp; scalar_tac)
+  let dtors : Slice Std.U8 := .from [46#u8,100#u8,116#u8,111#u8,114#u8,115#u8] (by simp; scalar_tac)
+  [(key 105#u8 110#u8 105#u8 116#u8,ctors),(key 102#u8 105#u8 110#u8 105#u8,dtors)].map fun (key,input) =>
+    match (bald_layout_bin_names.FoldedSection.classify (T2 := Unit) ⟨fun _ _ => ok input⟩ key () 1#u32 true).match with
+    | .ok s => some s.sh_type.val
+    | _ => none
+
+/-- The type of a run of notes that an array joins in LLD mode. -/
+def FilledType : Option Nat :=
+  match ((look true).fill (chunk 1 7#u32) 0#usize ⟨⟨text 1,14#u32⟩,none,2#u64,2#u64,1#u64,4#u64⟩).match with
+  | .ok (_,c) => some c.sh_type.val
+  | _ => none
+
 /-- An offset past 4 GiB, written to the class table and read back. -/
 def ClassHigh : Option (Nat × Nat) :=
   match (do let p ← PackedClass.new (.Normal 7#u32 6442450945#u64); p.get).match with

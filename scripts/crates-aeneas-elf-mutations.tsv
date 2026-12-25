@@ -568,6 +568,8 @@ NameOrder	layout-default-names	src/lib.rs	section_prefix(name, &OUTPUT.data_rel_
 NameKind	layout-default-names	src/lib.rs	b"tb" => Some(Collected::Tbss)	b"tb" => Some(Collected::Tdata)	[".tbss", ".text", ".gnu.linkonce.q.x"]	[".tdata", ".text", ".gnu.linkonce.q.x"]	OutputNames	collector_exact
 StubName	layout-default-names	src/lib.rs	if name == b".stub" {	if name == b".stuc" {	[".text", ".stub.x", ".gnu_extab", "none"]	[".stub", ".stub.x", ".gnu_extab", "none"]	GnuNames	gnu_exact
 LegacyList	layout-bin-names	src/lib.rs	if name[1] == b'c' {	if name[1] == b'd' {	[".init_array", ".fini_array", ".text", ".data"]	[".fini_array", ".init_array", ".text", ".data"]	OrphanNames	orphan_exact
+FoldedCtors	layout-bin-chunks	layout-bin-names:src/lib.rs	b".init_array" => (b".ctors"	b".init_array" => (b".dtors"	[some 14, some 15]	[some 1, some 15]	FoldedNames	folded_exact
+FilledType	layout-bin-chunks	src/lookup.rs	self.merge_type(chunk, input.section);	let _ = input.section;	some 1	some 7	RunTypes	fill_type
 ClassHigh	layout-bin-chunks	src/lib.rs	high: (rel >> 32) as u32	high: 0	some (7, 6442450945)	some (7, 2147483649)	ClassWords	read_back
 KeyRule	layout-bin-chunks	src/lookup.rs	u64::from(spec.get()) + 1)	u64::from(spec.get()))	[some 0, some 1]	[some 0, some 0]	ChunkKeys	keys_exact
 KeyClass	layout-bin-chunks	src/lookup.rs	(u64::from(class) << 32)	(u64::from(class) << 31)	[some 4294967296, some 2147483648]	[some 2147483648, some 2147483648]	ChunkKeys	keys_exact
