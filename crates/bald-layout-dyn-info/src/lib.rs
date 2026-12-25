@@ -1,6 +1,5 @@
 use bald_error::implementation::{integer_context, missing};
 mod dynsym;
-mod registers;
 use anyhow::Result;
 use bald_input_types::{DynamicSymbolId, FileRef, GlobalId};
 use bald_layout_dyn_select::DynamicSelection;
@@ -303,7 +302,14 @@ pub fn build_dyn_info(par: &bald_par::Par, request: DynInfoRequest<'_>) -> Resul
             (options.lld, options.diagnostics),
         )?;
         let sparc_registers = if options.arch == bald_elf_types::Arch::Sparc64 {
-            registers::build(files, resolution, &mut symbols, copy_aliases.len(), dsos, &retained_dsos)?
+            let symbols = bald_layout_dyn_registers::Symbols {
+                dynsyms: &symbols.dynsyms,
+                name_offsets: &symbols.name_offsets,
+                map: &symbols.map,
+                dynstr: &mut symbols.dynstr,
+                hashes: symbols.hashes.as_mut(),
+            };
+            bald_layout_dyn_registers::build(files, resolution, symbols, copy_aliases.len(), dsos, &retained_dsos)?
         } else {
             Vec::new()
         };

@@ -9524,6 +9524,7 @@ dependencies = [
  "bald-layout-dyn-copies",
  "bald-layout-dyn-gnu-order",
  "bald-layout-dyn-imports",
+ "bald-layout-dyn-registers",
  "bald-layout-dyn-select",
  "bald-layout-dyn-strings",
  "bald-layout-import-flags",
@@ -9671,6 +9672,21 @@ dependencies = [
  "bald-par",
  "bald-resolve-types",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-layout-dyn-registers"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-elf",
+ "bald-dynamic",
+ "bald-elf-abi",
+ "bald-error",
+ "bald-input-types",
+ "bald-layout-dyn-common",
+ "bald-layout-types",
+ "bald-resolve-types",
 ]
 
 [[package]]
