@@ -223,33 +223,30 @@ pub fn unchanged(
     let placed_now = |object: &bald_elf_replace_state::Object| {
         !named(object.key.as_bytes()) && object.names.iter().any(|name| differing.contains(&key(&name.name)))
     };
-    let shifts = !differing.is_empty()
-        && (state.iter().flat_map(|state| &state.objects).any(placed_now)
-            || par.iter(&recorded).any(|&(path, entry)| defines(entry) && !named(path)))
-        || !redefined.is_empty()
-            && (current.values().any(|c| c.asks.iter().any(asked))
-                || state
-                    .iter()
-                    .flat_map(|state| &state.objects)
-                    .any(|object| bald_elf_replace_demand::strong_requests(object).any(|name| asked(&key(name))))
-                || par.iter(&recorded).any(|&(_, entry)| {
-                    let strong = |m: &&GsymMeta| m.flags & (1 << 19 | 1 << 20 | GsymMeta::REPLACE_FULL_LINK) == 0;
-                    entry.meta().iter().filter(strong).any(|m| asked(&(m.len, m.h, m.c)))
-                }));
+    let strong = |m: &&GsymMeta| m.flags & (1 << 19 | 1 << 20 | GsymMeta::REPLACE_FULL_LINK) == 0;
+    // An input can load sooner or later because of what it defines now, with all that it asks for.
+    let moves = !redefined.is_empty()
+        && (current.values().any(|c| c.asks.iter().any(asked))
+            || (state.iter().flat_map(|state| &state.objects))
+                .any(|object| bald_elf_replace_demand::strong_requests(object).any(|name| asked(&key(name))))
+            || (par.iter(&recorded))
+                .any(|&(_, entry)| entry.meta().iter().filter(strong).any(|m| asked(&(m.len, m.h, m.c)))));
+    let shifts = moves
+        || !differing.is_empty()
+            && (state.iter().flat_map(|state| &state.objects).any(placed_now)
+                || par.iter(&recorded).any(|&(path, entry)| defines(entry) && !named(path)));
     if shifts {
-        let mut contested = copies::contested(par, &recorded, named);
-        if !contested.is_empty() {
-            // Debug builds of Rust crates each define `__rustc_debug_gdb_scripts_section__`, the program's own objects too.
-            copies::drop_defined_ahead(shelf, changed, &mut contested);
-        }
-        if !contested.is_empty() {
+        let names = differing.union(&redefined).copied().collect();
+        let shifted = copies::Shifted::find(par, &recorded, (shelf, changed), (&current, names), eager);
+        let ahead = |path: &str| bald_elf_replace_demand::archive::ahead(eager, &stable(path));
+        if copies::contested(par, &shifted, (shelf, changed), ahead)? {
             return Err("the edit may change which of several weak definitions the link loads first".into());
         }
+        if bald_elf_replace_demand::unloaded::contended(par, shelf, changed, &shifted.names())? {
+            return Err("the edit may change when the link asks for what a member defines that it did not load".into());
+        }
     }
-    if shifts && bald_elf_replace_demand::unloaded::contended(par, shelf, changed, &named)? {
-        return Err("the edit may change when the link asks for what a member defines that it did not load".into());
-    }
-    if differing.is_empty() || ordered.is_empty() {
+    if ordered.is_empty() || differing.is_empty() && !moves {
         return Ok(());
     }
     // An input whose record does not say where it is may be anywhere.
@@ -262,6 +259,28 @@ pub fn unchanged(
         })
     };
     const ORDERED: &str = "the edit changes what it asks of an input whose place in the link orders its initializers";
+    // (Archives and libraries have records, too, but no place.)
+    let object = |path: &[u8], entry: &bald_input_cache_format::EntryView<'_>| {
+        path.ends_with(b")") || bald_input_cache_fingerprint::decode_patch_blob(entry.patch()).is_some()
+    };
+    if moves {
+        let ordered: Vec<&str> = (par.iter(&recorded))
+            .filter(|&&(path, entry)| object(path, entry) && placed_in_order(entry))
+            .filter_map(|&(path, _)| std::str::from_utf8(path).ok())
+            .collect();
+        let has = |object: &bald_elf_replace_object::Object<'_>| {
+            object.elf.sections.iter().enumerate().any(|(i, section)| by_place(object.section_name(i), section))
+        };
+        let gained = changed.iter().filter(|c| has(&c.object)).map(|c| c.key.as_str());
+        let patched = state.iter().flat_map(|state| &state.objects);
+        let patched = patched.filter(|object| object.ranges.iter().any(in_table)).map(|object| object.key.as_str());
+        if may_move(shelf, &ordered, gained.chain(patched), eager) {
+            return Err(ORDERED.into());
+        }
+    }
+    if differing.is_empty() {
+        return Ok(());
+    }
     // An edited input that a patch gave its first initializer: its record,
     // the full link's, has none.
     let gained = |object: &&bald_elf_replace_state::Object| {
@@ -371,6 +390,26 @@ pub fn unchanged(
         }
     }
     Ok(())
+}
+
+/// Whether one of the inputs with a part in an ordered section can change places with another: of those that are loaded
+/// when asked, there are several, or an object with such a part comes behind the archive of the only one. `ordered` are
+/// recorded with one, and `more` have got one from this edit or an earlier patch.
+fn may_move<'k>(
+    shelf: &Shelf<'_, '_, '_>,
+    ordered: &[&str],
+    more: impl Iterator<Item = &'k str>,
+    eager: &FxHashMap<String, usize>,
+) -> bool {
+    let keys: FxHashSet<String> = ordered.iter().map(|path| stable(path)).chain(more.map(str::to_owned)).collect();
+    let (outright, asked): (Vec<&String>, Vec<&String>) = keys.iter().partition(|key| eager.contains_key(*key));
+    let [only] = asked[..] else { return !asked.is_empty() };
+    let Some(at) = archive_of(only).and_then(|archive| shelf.place(archive)) else { return true };
+    // An object without a global name has no record. The last one of the C library has no initializers.
+    let behind = |key: &String| eager.get(key).is_some_and(|&there| there > at);
+    let recorded = |key: &String| shelf.loaded.index.contains_key(key.as_bytes());
+    let unknown = |key: &&String| behind(key) && key.ends_with(".o") && !key.ends_with("/crtn.o") && !recorded(key);
+    outright.into_iter().any(behind) || eager.keys().any(|key| unknown(&key))
 }
 
 /// The archive of a member's cache key, `archive(member)`.

@@ -11,8 +11,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// An object's contributions to debug sections: section, offset in it, size.
 pub type Contributions = Vec<(Vec<u8>, u64, u64)>;
 
-/// Room a moved debug section has to grow, past three quarters of its size.
-const SLACK: u64 = 1 << 18;
+/// Room a moved debug section has to grow, past three quarters of its size:
+/// its size again, from the first to the second of these.
+const SLACK: (u64, u64) = (1 << 14, 1 << 18);
 /// How far patches grow a debug section, past three times what the full link
 /// made it. What they replace stays in the file until a full link leaves it
 /// out: 80 edits of 16 `g++ -g` objects made 8 MiB of output 367.
@@ -330,7 +331,8 @@ pub fn rewrite(
             continue;
         }
         // Each patch appends whole contributions: room for many, as a hole.
-        let (offset, moved) = state.make_room(output.name, output.size, output.size / 2 + SLACK);
+        let (offset, moved) =
+            state.make_room(output.name, output.size, output.size / 2 + output.size.clamp(SLACK.0, SLACK.1));
         if !existed && let Some(region) = state.regions.last_mut() {
             (region.origin, region.origin_size) = output.from;
         }

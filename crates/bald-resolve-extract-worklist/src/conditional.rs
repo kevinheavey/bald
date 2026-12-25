@@ -28,11 +28,12 @@ impl<'link, 'table> References<'link, 'table> {
     #[cold]
     #[inline(never)]
     pub fn new<T: ExtractionInput<'link>>(
+        (par, keys): (&bald_par::Par, &NameHashKeys),
         files: &[T],
         seeds: &[FileSeed<'link, 'table>],
         shadows: &DsoShadows,
         lazy: &LazyTable,
-        scan: impl FnOnce() -> Option<DemandScan>,
+        scan: &Option<DemandScan>,
     ) -> Option<Box<Self>> {
         let mut result = Self::default();
         // No new input or symbol walk on static and unconditional-DSO links.
@@ -66,7 +67,12 @@ impl<'link, 'table> References<'link, 'table> {
         }
         result.libraries.sort_unstable();
         result.libraries.dedup();
-        (!result.pending.is_empty()).then(|| Box::new(Self { scan: scan(), ..result }))
+        if result.pending.is_empty() {
+            return None;
+        }
+        // The queries of these references heed `-u` too.
+        result.scan = scan.as_ref().and_then(|scan| scan.requests(par, keys));
+        Some(Box::new(result))
     }
 
     pub fn script_events(&mut self, keys: &NameHashKeys, events: &[(&[u8], usize, bool)]) {

@@ -115,7 +115,7 @@ vector_table: .space 16
             &mut plans,
             &mut placements,
             0,
-            Policy { script: Some(&script), ordered_orphans: true, tails: true, writes: false, apart: &[] },
+            Policy { script: Some(&script), ordered_orphans: true, tails: true, writes: false, used: None, apart: &[] },
         )
     })
     .unwrap();

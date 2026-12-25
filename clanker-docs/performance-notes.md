@@ -7120,6 +7120,28 @@ Paired series, median time of a re-placed link, old and new:
 rust-analyzer 100 and 70 ms, typst 161 and 132, ruff 38 and 29, LLVM `opt`
 94 and 95. Links in full are level.
 
+### Sections with a table's name that nothing walks (2026-12-25)
+
+No edit of Zed was patched: its small ones stopped at "a changed object
+keeps a table's member in the image". The table was `malloc_hook`, 562
+bytes of Abseil's code. An identifier for a name makes a section one a
+program can walk between `__start_` and `__stop_`, but no input of Zed
+names either. The full link now records chains only for the tables whose
+bounds something in the link names (or a script, or `SHF_LINK_ORDER`,
+gives); the members of others are kept and dropped as any section is. An
+edit that starts to name the bounds was refused already.
+
+The five of Zed's 25 commits that met this, old and new: 934 and 408 ms,
+1,019 and 593 (both re-placed; `replace-scan` is most of it), 915 and 934
+(resting), 882 and 1,053, 990 and 1,173 (refused later, for what weak
+definitions reach). All 25: 24.3 and 23.4 s, against 21.9 s with
+`--no-incremental`.
+
+`runtime_relink_tables` compares relinked programs with cold links. Its
+first version passed with every table taken for plain code: the entries
+were in one object, so none could go alone. With an object each, that
+mistake prints a list of 123 where a cold link has 13.
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'

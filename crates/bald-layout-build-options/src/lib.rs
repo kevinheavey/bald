@@ -129,6 +129,16 @@ pub fn bin_finish_options<'opts>(opts: &'opts Options<'opts>) -> bald_layout_bin
         force_common: opts.script.force_common,
         orphan_handling: opts.script.orphan_handling,
         script_tails: !opts.dynamic.lld_exports || opts.target.tail_merge_strings,
+        // LLD collects the strings of every link. Finding them takes another
+        // pass over the relocations, so only an image for a device, whose
+        // script gives the sizes of its memories, pays for it. An
+        // incremental link keeps them for the edits that may use them.
+        gc_strings: opts.dynamic.lld_exports
+            && opts.sections.gc_sections
+            && !opts.sections.emit_relocs
+            && !opts.image.relocatable
+            && opts.sections.temporaries != bald_args_common::Temporaries::All
+            && opts.script.sections.is_some_and(|script| script.insert().is_none() && !script.regions().is_empty()),
         script_apart: &[],
         sort_common: opts.script.sort_common,
         package_metadata: opts.image.package_metadata,

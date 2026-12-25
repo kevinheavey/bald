@@ -354,6 +354,7 @@ ScanGroup	resolve-scan-order	src/lib.rs	if input >= referrer || self.start[input
 ScanLater	resolve-scan-order	src/lib.rs	} else if rank > from {	} else if rank < from {	[some (0, 0), some (2, 1), some (2, 2), some (2, 3), some (2, 4)]	[some (0, 0), some (3, 1), some (3, 2), some (3, 3), some (3, 4)]	ScanReach	key_order
 ScanPassed	resolve-scan-order	src/lib.rs	!self.lld && self.rank[provider] < self.rank[referrer]	!self.lld && self.rank[provider] <= self.rank[referrer]	some (true, false)	some (true, true)	ScanReach	backward_exact
 ScanBlocks	resolve-scan-order	src/lib.rs	self.skip_backward && !self.lld && self.common_backward(provider, referrer)	!self.lld && self.common_backward(provider, referrer)	some false	some true	ScanReach	blocks_never
+ScanFirsts	resolve-scan-order	src/lib.rs	(Some(this), Some(last)) if this == last	(Some(this), Some(last)) if this.1 == last.1	some [0, 0, 2, 3, 4, 5]	some [0, 0, 0, 3, 4, 5]	ScanStarts	starts_exact
 PickFirst	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	.min_by_key(|member| self.order.key(member.index(), referrer))	.min_by_key(|member| self.order.key(member.index(), referrer * 0))	[some 1, some 2, some 3]	[some 1, some 1, some 1]	ProviderPick	pick_first
 PickOnly	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	return self.slots.metadata(entry.ordinal.index()).real_member;	return Some(self.slots.metadata(entry.ordinal.index()).any_member);	(some 3, some none)	(some 3, some (some 3))	ProviderPick	pick_only
 PickUpgrade	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	self.pick_among(entry, referrer, |provider| provider.strong)	self.pick_among(entry, referrer, |provider| provider.strong.or(Some(provider.member)))	[some (some 2), some (some 2), some (some 3)]	[some (some 1), some (some 1), some (some 3)]	ProviderPick	pick_upgrade
@@ -593,6 +594,9 @@ FramePcRange	eh-frame-pc-begin	src/lib.rs	let at = record + 8 + size;	let at = r
 FrameHeaderStart	eh-frame-hdr	src/lib.rs	address.wrapping_add(4)	address	[252, 15, 0, 0]	[0, 16, 0, 0]	FrameHeader	refers
 FrameHeaderCode	eh-frame-hdr	src/lib.rs	word::<WRAPS>(code.wrapping_sub(address))	word::<WRAPS>(record.wrapping_sub(address))	[0, 240, 255, 255]	[16, 16, 0, 0]	FrameHeader	written
 FrameHeaderStep	eh-frame-hdr	src/lib.rs	put::<BIG>(out, row * 8 + 4, fde)	put::<BIG>(out, row * 8, fde)	[64, 240, 255, 255, 0, 16, 0, 0]	[0, 16, 0, 0, 0, 0, 0, 0]	FrameHeader	written
+FrameDeadCie	eh-frame-live	src/lib.rs	!used.contains(&record.offset())	used.contains(&record.offset())	[(0, 8), (8, 24)]	[(8, 24)]	FrameDead	ranges_exact
+FrameDeadCode	eh-frame-live	src/lib.rs	|row| row.r_offset < offset)	|row| row.r_offset <= offset)	some 16	none	FrameDead	at_exact
+FrameDeadGap	eh-frame-live	src/lib.rs	if range.start != end {	if range.start < end {	some false	some true	FrameDeadUses	all_dead
 FrameRunOverlap	eh-frame-runs	src/lib.rs	if start < end {	if start + 1 < end {	some false	some true	FrameRuns	in_order_exact
 FrameRunOverrun	eh-frame-runs	src/lib.rs	end <= size	end <= size + 1	some false	some true	FrameRuns	in_order_exact
 FrameRunEnd	eh-frame-runs	src/lib.rs	end: offset + len	end: offset + len / 2	some (2, 0, 32)	some (2, 0, 28)	FrameRuns	run_exact
@@ -807,3 +811,4 @@ SlotTables	layout-dyn-imports	src/lib.rs	    if address {	    if !address {	some
 RepeatsMixed	reloc-scan-loop	reloc-scan:src/lib.rs	    if items.len() > 8 {	    if items.len() > 10 {	some [5, 3, 4, 6]	some [5, 5, 3, 4, 3, 5, 6, 4, 3, 6]	ScanRepeats	dedup_same
 RepeatsDense	reloc-scan-loop	reloc-scan:src/got_demands.rs	*word |= mask;	*word = mask;	some (true, [5, 3, 4, 6])	some (true, [5, 3, 4, 3, 5, 6, 4, 3, 6])	DenseRepeats	classified_same
 RepeatsRelaxed	reloc-scan-loop	reloc-scan:src/lib.rs	dedup(&mut self.relaxed_imports);	self.relaxed_imports.clear();	some [7]	some []	ScanLists	deduped_same
+NumberedLibraries	dso-first-definition	src/lib.rs	_ => first_definition(self.dsos.iter().copied().enumerate(), name)	_ => first_definition(self.dsos.iter().copied().enumerate().map(|(at, dso)| (at + 1, dso)), name)	some 0	some 1	FirstLibrary	asks

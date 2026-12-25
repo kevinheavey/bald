@@ -291,6 +291,8 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
 - [UnwindRead](../verification/UnwindRead.lean): the unwinder reads the rows from the bytes of the table (`unwind_tabled`).
 - [UnwindWalk](../verification/UnwindWalk.lean) and [UnwindRegistered](../verification/UnwindRegistered.lean): the records that the startup file of a static
   program registers are found, whatever their order (`registered_of_follows`).
+- [UnwindWritten](../verification/UnwindWritten.lean): the claim finds the record of a function where the linker put it (`written_of_copied`), if the record and its
+  header are copies of those of the inputs and their references lead to the right places (`Copied`). By `fine_distance`, a field with the distance to a symbol does.
 - [UnwindDelivers](../verification/UnwindDelivers.lean): the condition `unwinding` of `Means` follows from `Lists` (`delivers_of_lists`), if only kept
   sections have an address. So the claim does not ask for it.
 

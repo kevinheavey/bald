@@ -3,6 +3,7 @@
 //! its own thread, and hash shards deduplicate independently. Entries keep
 //! ld's insertion order: the order their first copies occur in.
 
+use bald_input_types::InputSectionId;
 use hashbrown::HashTable;
 use rayon::prelude::{IndexedParallelIterator, ParallelIterator};
 use std::hash::Hasher as _;
@@ -36,6 +37,45 @@ pub struct Segment<'link> {
 pub struct Found<'link> {
     pub entries: Vec<Distinct<'link>>,
     pub segments: Vec<Segment<'link>>,
+}
+
+/// The number of an entry that nothing uses.
+pub const UNUSED: u32 = u32::MAX;
+
+impl Found<'_> {
+    /// Drop the entries of which no copy is in use. `used` has the ascending
+    /// offsets in use in each input; every copy of one that has none is.
+    pub fn keep_used(&mut self, used: &[&[(InputSectionId, u64)]]) {
+        let mut live = vec![false; self.entries.len()];
+        for segment in &self.segments {
+            let offsets = used[segment.input];
+            let mut next = offsets.partition_point(|&(_, offset)| offset < segment.start as u64);
+            // An offset at the input's end, a label there, is its last entry's.
+            let last = segment.end == segment.data.len();
+            for (index, (&(at, len), &entry)) in segment.copies.iter().zip(&segment.entries).enumerate() {
+                let end = u64::from(at) + u64::from(len);
+                let before = next;
+                while offsets.get(next).is_some_and(|&(_, offset)| offset < end) {
+                    next += 1;
+                }
+                let rest = last && index + 1 == segment.copies.len() && next < offsets.len();
+                live[entry as usize] |= offsets.is_empty() || next != before || rest;
+            }
+        }
+        let mut count = 0;
+        let numbers: Vec<u32> = live
+            .iter()
+            .map(|&live| {
+                count += u32::from(live);
+                if live { count - 1 } else { UNUSED }
+            })
+            .collect();
+        let mut live = live.into_iter();
+        self.entries.retain(|_| live.next() == Some(true));
+        for entry in self.segments.iter_mut().flat_map(|segment| &mut segment.entries) {
+            *entry = numbers[*entry as usize];
+        }
+    }
 }
 
 pub fn find<'link>(

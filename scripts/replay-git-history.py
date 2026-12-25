@@ -184,8 +184,9 @@ def link():
             flavor = "ld.lld" if name == "ld.lld" else "ld.bfd"
             problems += compare(Path(output), clean, flavor, again[:-2], checker, unchecked)
     said = [line for line in live.stderr.splitlines() if re.search("re-place|(null|patch|replace)-link: |declined|strategy", line)]
+    sizes = [(at.st_size, at.st_blocks*512) for at in (os.stat(path) for path in (output, clean) if live.returncode == 0)]
     with open(Path(log)/"links.jsonl", "a") as file:
-        file.write(json.dumps(dict(step=os.environ["REPLAY_STEP"], output=output, same=same, route=said, problems=problems, unchecked=unchecked))+"\n")
+        file.write(json.dumps(dict(step=os.environ["REPLAY_STEP"], output=output, same=same, sizes=sizes, route=said, problems=problems, unchecked=unchecked))+"\n")
     if problems:
         bad = Path(log)/"bad"/f"{os.environ['REPLAY_STEP']}-{Path(output).name}-{os.getpid()}"
         bad.mkdir(parents=True)
@@ -274,6 +275,9 @@ def main():
     links = [json.loads(line) for line in (log/"links.jsonl").open()] if (log/"links.jsonl").exists() else []
     for kind, count in Counter(route(link["route"]) for link in links).most_common():
         print(f"{count:6} {kind}")
+    for i, what in enumerate(("through the cache", "clean")):
+        long, stored = (sum(link["sizes"][i][k] for link in links if link["sizes"]) for k in (0, 1))
+        print(f"{long/1e6:9.1f} MB of files {what}, {stored/1e6:.1f} MB on the disk, for all links together")
     for why, count in Counter(link["unchecked"][0] for link in links if link["unchecked"]).items():
         print(f"{count:6} not compared by the checker, which refuses the clean file too: {why.splitlines()[0]}")
     wrong = [link for link in links if link["problems"]]

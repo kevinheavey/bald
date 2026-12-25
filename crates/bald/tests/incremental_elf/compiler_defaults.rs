@@ -179,3 +179,97 @@ fn optimized_gcc_links_leave_room_only_where_a_relink_uses_it() {
     // `collect2` runs the linker twice here, so even the first build is the output's second link.
     assert!(!relinked("fat", &["-O2", "-g", "-fno-use-linker-plugin", "fat.o"]));
 }
+
+/// The file's length, and what it takes on the disk.
+fn sizes(t: &TestDir, name: &str) -> (u64, u64) {
+    use std::os::unix::fs::MetadataExt as _;
+    let data = std::fs::metadata(t.path(name)).unwrap();
+    (data.len(), data.blocks() * 512)
+}
+
+/// These builds give every object an initializer with a priority.
+#[test]
+fn builds_with_sanitizers_or_coverage_are_patched() {
+    let shared: &[&[&str]] = &[&["-fsanitize=thread"], &["--coverage"], &["-fsanitize=undefined"]];
+    for (compiler, more) in [("gcc", &["-fsanitize=address"][..]), ("clang", &["-fsanitize=memory"])] {
+        for flags in shared.iter().copied().chain([more]) {
+            // A sanitizer's runtime library need not be there, nor run here.
+            let t = TestDir::new();
+            let probe = t.write("probe.c", "int main(void) { return 0; }\n");
+            let built = tool_runs(compiler)
+                && Command::new(compiler).args(flags).arg(probe).arg("-o").arg(t.path("probe")).output().is_ok_and(
+                    |output| {
+                        output.status.success()
+                            && Command::new(t.path("probe"))
+                                .current_dir(t.dir.path())
+                                .output()
+                                .is_ok_and(|run| run.status.success())
+                    },
+                );
+            if built {
+                patches(compiler, &[&["-g", "-O1"], flags].concat());
+            } else {
+                eprintln!("skipping: {compiler} {flags:?}");
+            }
+        }
+    }
+}
+
+/// Clang's AddressSanitizer and source-based coverage give each object a definition that no patch places again.
+#[test]
+fn builds_that_no_patch_can_place_again_leave_no_room() {
+    if !tool_runs("clang") {
+        eprintln!("skipping: no clang");
+        return;
+    }
+    let source = "#include <stdio.h>\nint data[4]; int main(void) { printf(\"%d\\n\", data[1]); return 0; }\n";
+    for flags in [
+        &["-g"][..],
+        &["-g", "-fcommon"],
+        &["-g", "-fprofile-instr-generate", "-fcoverage-mapping"],
+        &["-g", "-fsanitize=address"],
+    ] {
+        let t = TestDir::new();
+        let source = t.write("main.c", source);
+        output_ok(Command::new("clang").current_dir(t.dir.path()).arg("-c").args(flags).arg(source), "compile");
+        // The runtime library may not be there. What the linker writes does not depend on it.
+        let args: Vec<_> = flags.iter().copied().filter(|flag| !flag.starts_with("-fsan")).chain(["main.o"]).collect();
+        let args = [&args[..], &["-Wl,--unresolved-symbols=ignore-all"]].concat();
+        for _ in 0..2 {
+            link(&t, "clang", "app", &args);
+        }
+        link(&t, "clang", "small", &[&args[..], &["-Wl,--no-incremental"]].concat());
+        let (app, small) = (sizes(&t, "app").0, sizes(&t, "small").0);
+        assert_eq!(app > small, flags.len() == 1, "{flags:?}: {app} {small}");
+    }
+}
+
+/// A small program gets little room, and many edits are patched in it.
+#[test]
+fn the_room_for_patches_is_in_proportion_to_a_small_program() {
+    if !tool_runs("clang") {
+        eprintln!("skipping: no clang");
+        return;
+    }
+    let t = TestDir::new();
+    let compile = |name: &str, source: &str| {
+        let source = t.write(name, source);
+        output_ok(Command::new("clang").current_dir(t.dir.path()).args(["-c", "-g"]).arg(source), "compile");
+    };
+    compile("main.c", MAIN);
+    compile("other.c", "int other(int x) { return x - 1; }\n");
+    let args = ["-g", "main.o", "edited.o", "other.o"];
+    for round in 0..16 {
+        compile("edited.c", &edited(1 + round * 5 % 23));
+        let log = link(&t, "clang", "app", &args);
+        link(&t, "clang", "fresh", &args);
+        runs_alike(&t, &log);
+        let (length, stored) = sizes(&t, "app");
+        // It used to be a megabyte with the room, and five after a patch.
+        let (most, on_disk) = if round < 2 { (200 << 10, 200 << 10) } else { (1536 << 10, 512 << 10) };
+        assert!(length <= most && stored <= on_disk, "{round}: {length} {stored}");
+        if round >= 2 {
+            assert!(log.contains("bald: replace-link") || log.contains("bald: patch-link"), "{round}: {log}");
+        }
+    }
+}

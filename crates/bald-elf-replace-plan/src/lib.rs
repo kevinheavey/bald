@@ -37,9 +37,6 @@ pub struct Old {
     pub zeroed: bool,
     /// Zero-filled TLS ranges in the template, possibly sharing other sections' addresses.
     pub tls: Vec<(u64, u64)>,
-    /// Where it has entries in an initializer array that a priority, or a
-    /// section name the cache does not show, may have ordered.
-    pub prioritized: Vec<u64>,
     /// Its thread-local sections' shape (`bald_input_fingerprint::tls_shape`)
     /// and its accesses through the loader (`bald_elf_replace_tls::uses`), as recorded.
     pub tls_shape: Option<u64>,
@@ -80,7 +77,7 @@ impl Old {
 /// Where a changed object's initializer sections of `kind` go (`bald_elf_replace_own::array_slots`).
 type Kept<'a> = (&'a dyn Fn(usize) -> bool, bool);
 fn slots(image: &Image<'_>, object: &Object<'_>, old: &Old, kind: u32, kept: Kept<'_>) -> Vec<(u64, usize)> {
-    bald_elf_replace_own::array_slots(&image.elf, object, (old.replaced(), &old.prioritized), kind, kept)
+    bald_elf_replace_own::array_slots(&image.elf, object, (old.replaced(), image.priorities.as_deref()), kind, kept)
 }
 /// The ranges a patch rewrites of `objects`; with `code`, only code.
 pub fn replaced<const CODE: bool>(objects: &[(&Object<'_>, &Old)]) -> Spans {
@@ -536,9 +533,10 @@ pub fn plan(
         )?);
     }
     let lives = liveness(par, objects, discarded_sections, &definitions, options, image)?;
-    let owners = objects.iter().zip(&lives).map(|(&(object, old), (live, _))| {
-        arrays::Owner::new(object, (old.replaced(), &old.prioritized), [&old.was, &old.present], live)
-    });
+    let owners = objects
+        .iter()
+        .zip(&lives)
+        .map(|(&(object, old), (live, _))| arrays::Owner::new(object, old.replaced(), [&old.was, &old.present], live));
     plan.arrays = arrays::relay(par, image, owners.collect(), initializers)?;
     let mut reused = bald_elf_replace_spans::Taken::default();
     if let Some(order) = &options.template {

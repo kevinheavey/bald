@@ -9,8 +9,8 @@
 //! changed object comes first now, the object whose copy the image has is
 //! laid out again without it, and the name keeps its address.
 mod nameless;
+mod plain;
 pub mod revived;
-mod same;
 use bald_elf_replace::Changed;
 use bald_elf_replace_copies::Told;
 use bald_elf_replace_elf::Symbol;
@@ -18,6 +18,7 @@ use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::{Held, Shelf};
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::stable;
+use bald_elf_replace_same_copies as same;
 use bald_elf_types::{STB_GNU_UNIQUE, STB_LOCAL, STB_WEAK};
 use bald_input_cache_format::EntryView;
 use bald_input_types::GsymMeta;
@@ -72,6 +73,9 @@ pub fn settle<'a>(
             old.present.is_none() && old.was.is_none() && old.beaten.is_none()
         })
         .collect();
+    if collects && (!asked.is_empty() || changed.iter().any(|c| c.old.present.is_some())) {
+        plain::settle(par, image, shelf, changed)?;
+    }
     if asked.is_empty() {
         return Ok(false);
     }

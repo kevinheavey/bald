@@ -28,6 +28,7 @@ bald-layout-bin-merge-grouped.workspace = true
 bald-layout-merge-types.workspace = true
 bald-layout-placement.workspace = true
 bald-layout-script-types.workspace = true
+bald-layout-string-gc.workspace = true
 bald-script-sections.workspace = true
 
 [dev-dependencies]

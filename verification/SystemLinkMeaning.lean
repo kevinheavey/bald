@@ -828,9 +828,10 @@ def recorded (i : Nat) (r : Frames.Record) (first at_ : Nat) : Bool := (do
   let size := 4+(← c.number at_ 4)
   guard (c.constant at_ size 4 && 8 ≤ size)
   let p ← c.near at_ size
-  let changes ← r.relocs.toList.mapM fun s =>
-    c.field (at_-r.start) file {d with flags := d.flags &&& (0xffffffff-4)} s =<< X86.rule s.code
-  let free := fun q => changes.any fun (x,n) => x ≤ r.start+q && r.start+q < x+n
+  -- The record can be at a lower address than its offset in the inputs, so positions count from its start.
+  let own := {d with flags := d.flags &&& (0xffffffff-4), data := d.data.extract r.start (r.start+r.size)}
+  let changes ← r.relocs.toList.mapM fun (s : Reloc) => c.field at_ file own {s with offset := s.offset-r.start} =<< X86.rule s.code
+  let free := fun q => changes.any fun (x,n) => x ≤ q && q < x+n
   let same := fun q => Elf.bytes c.bytes (p+q) == Elf.bytes d.data (r.start+q)
   guard ((List.range (min size r.size-8)).all fun q => free (8+q) || same (8+q))
   if r.size ≤ size then return (List.range (size-r.size)).all fun q => Elf.bytes c.bytes (p+r.size+q) == 0

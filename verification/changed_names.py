@@ -4,7 +4,8 @@ ChangedNames.lean says what a patch must keep: every name means what it means to
 inputs, the same sections stay, and each reference that anything can follow leads to the same definition.
 The programs here report that themselves. Each function and each table has its file, name and version in
 it, and prints which one each of its references reached. Stale addresses thus show in the output. The
-symbols, imports, versions and libraries of both files are compared too.
+symbols, imports, versions and libraries of both files are compared too. A patch may keep another copy of a
+COMDAT group than a full link if both are the same: in half of the programs all copies are, and have no file in them.
 
 `patched_link.py` makes the edits that keep every name. The seeds are fixed, so a failure repeats.
 """
@@ -26,6 +27,7 @@ typedef const char *id;
 #define GROUP(name) __attribute__((weak, section(".text." #name ",\\"axG\\",@progbits," #name ",comdat#")))
 extern void reached(id from, int at, id to, const void *address);
 extern void visit(void *const *table);
+extern int HIDDEN entered(id me);
 """
 RUNTIME = """
 static long call(long n, long a, long b, long c) {
@@ -45,6 +47,11 @@ void reached(id from, int at, id to, const void *address) {
     else if (i < count && seen[i].address != address) put(" at another address");
   }
   put("\\n");
+}
+int entered(id me) {
+  static id names[256]; static int known;
+  for (int i = 0; i < known; i++) if (names[i] == me) return 1;
+  names[known++] = me; return 0;
 }
 /* A table: its identity, a mark for a visit, the kind of each entry, then the entries. */
 void visit(void *const *table) {
@@ -90,6 +97,7 @@ class Definition:
     version: int = 0
     room: int = 0
     uses: tuple = ()
+    shared: bool = False  # Whether all copies of its group are the same code.
 
 
 @dataclass
@@ -133,7 +141,7 @@ def source(file, kinds):
         return f"{guard}{{ id (*volatile p)(int) = {u.name}; reached({me}, {k}, p(1), (void *)p); }}"
 
     for d in own.values():
-        name = f"{file.path}:{d.name}:{d.version}"
+        name = f"{'group' if d.shared else file.path}:{d.name}:{d.version}"
         if d.table:
             how = "".join("t" if kinds[u.name] else "f" for u in d.uses)
             section = f'__attribute__((weak, section(".data.{d.name},\\"awG\\",@progbits,{d.name},comdat#"))) ' if d.binding == "group" else ""
@@ -144,6 +152,11 @@ def source(file, kinds):
         binding = {"weak": "__attribute__((weak)) ", "static": "static ", "group": f"GROUP({d.name}) "}.get(d.binding, "")
         body = "".join(f"\n  {follow(u, 'me', k)}" for k, u in enumerate(d.uses))
         room = f'\n  __asm__ volatile(".skip {d.room*16}, 0x90");' if d.room else ""
+        if d.shared:
+            # It has no variable of its own, which would be outside of the group.
+            out.append(f'{binding}{views(d)}__attribute__((noinline, noclone)) id {d.name}(int go) {{\n  id me = "{name}"; __asm__ volatile("");\n'
+                       f'  if (!go || entered(me)) return me;{room}{body}\n  return me;\n}}')
+            continue
         out.append(f'{binding}{views(d)}__attribute__((noinline, noclone)) id {d.name}(int go) {{\n  static const char me[] = "{name}"; '
                    f'static char been;\n  __asm__ volatile("");\n  if (!go || been) return me;\n  been = 1;{room}{body}\n  return me;\n}}')
     if file.initializer:
@@ -175,6 +188,22 @@ class Program:
         for p in ("x/n.o", "b.o"):
             if r.random() < .15:
                 self.files[p].initializer = (self.reference(),)
+        # In half of the programs, the copies of a group are the same code, as C++ requires. A patch may keep any then.
+        self.copies = {} if random.Random(r.getstate()[1][0]).random() < .5 else None
+
+    def share(self):
+        """Give the copies of each group the code of the one that changed: that of a header changes in all its users."""
+        for name in self.names if self.copies is not None else ():
+            files = {p: f for p, f in self.files.items() if name in f.definitions}
+            for p, f in files.items():
+                f.definitions[name] = replace(f.definitions[name], shared=p[0] not in "12" and f.definitions[name].binding == "group")
+            files = list(files.values())
+            copies = [f.definitions[name] for f in files if f.definitions[name].shared]
+            if copies:
+                self.copies[name] = next((d for d in copies if d != self.copies.get(name)), copies[0])
+                for f in files:
+                    if f.definitions[name].shared:
+                        f.definitions[name] = self.copies[name]
 
     def reference(self):
         name = self.r.choice(self.names)
@@ -356,6 +385,7 @@ class Session:
 
     def build(self):
         before = dict(self.compiled)
+        self.program.share()
         for path, file in self.program.files.items():
             self.compile(path, source(file, self.program.kinds), file.optimize)
         fresh = {p for p in self.compiled if self.compiled[p] != before.get(p)}

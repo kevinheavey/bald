@@ -46,14 +46,25 @@ impl History {
         self.link(expected);
     }
 
+    /// [`Self::link`], by whichever route.
+    #[track_caller]
+    fn unrouted(&mut self) {
+        self.link_by(|log| log);
+    }
+
     /// The patched program runs what a full link's runs, in its order.
     #[track_caller]
     fn link(&mut self, expected: &str) {
+        self.link_by(|log| expect_route(log, expected));
+    }
+
+    #[track_caller]
+    fn link_by(&mut self, route: impl Fn(String) -> String) {
         let link = |image: &str| {
             let mut command = pie_command(&self.t, image, &self.extra, &self.inputs);
             checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0"))
         };
-        let log = expect_route(link("out"), expected);
+        let log = route(link("out"));
         link("fresh");
         let (out, fresh) = (self.t.path("out"), self.t.path("fresh"));
         assert_eq!(stdout(&out, &[]), stdout(&fresh, &[]), "{log}");
@@ -189,4 +200,74 @@ fn a_named_entry_in_the_room_after_the_array_is_the_sections() {
         int d(void) { return (dlsym(RTLD_DEFAULT, \"first\") == (void *)first)\n\
         + (dlsym(RTLD_DEFAULT, \"named\") == (void *)named); }\n";
     h.step("d", named, "replace");
+}
+
+/// Constructors and destructors with a priority each (0 for none), which print it and `version`.
+fn ranked(name: &str, priorities: &[u32], version: usize) -> String {
+    let mut source = String::from("#include <stdio.h>\n");
+    for (i, &priority) in priorities.iter().enumerate() {
+        let rank = if priority == 0 { String::new() } else { format!("({priority})") };
+        for kind in ["constructor", "destructor"] {
+            source += &format!(
+                "__attribute__(({kind}{rank})) static void {kind}{i}(void) \
+                 {{ puts(\"{kind} {name}{i} {priority} {version}\"); }}\n"
+            );
+        }
+    }
+    source + &format!("int {name}(void) {{ return {version}; }}\n")
+}
+
+/// Every object of a build with coverage or a sanitizer of GCC's has an initializer with a priority. It stays
+/// among the others as long as the object has one of that name.
+#[test]
+fn an_initializer_keeps_its_priority_and_its_place() {
+    for extra in [&[][..], &["-Wl,-z,pack-relative-relocs,-z,now"]] {
+        let Some(mut h) = history(extra) else { return };
+        h.t.pie("a.c", &ranked("a", &[200], 1));
+        h.t.pie("b.c", &ranked("b", &[101, 200, 0], 1));
+        h.t.pie("c.c", &ranked("c", &[0, 200, 101], 1));
+        h.link("full");
+        // The code grows, and no entry's place changes: in the object of all, and then in others.
+        h.step("b", &ranked("b", &[101, 200, 0], 1000), "replace");
+        h.step("c", &ranked("c", &[0, 200, 101], 100_000), "replace");
+        // The sections may come in another order: each takes the place of its name.
+        h.step("c", &ranked("c", &[200, 0, 101], 1_000_000), "replace");
+        // Those without a priority come and go beside them.
+        h.step("a", &ranked("a", &[200, 0, 0], 2), "replace");
+        h.step("b", &ranked("b", &[101, 200], 3000), "replace");
+        h.step("b", &ranked("b", &[0, 101, 200], 40_000), "replace");
+        h.step("a", &ranked("a", &[200], 5000), "replace");
+        // Another priority, one more or one less is a full link's to order.
+        h.step("a", &ranked("a", &[201], 60_000), "full");
+        h.step("a", &ranked("a", &[201], 7), "replace");
+        h.step("a", &ranked("a", &[0], 8000), "full");
+        h.step("a", &ranked("a", &[0, 200], 90_000), "full");
+        h.step("b", &ranked("b", &[0, 101, 200, 200], 10), "full");
+        // Two of one name stay in the object's order.
+        h.step("b", &ranked("b", &[0, 101, 200, 200], 11_000), "replace");
+    }
+}
+
+/// What a patch says of priorities is the full link's record, wherever patches have moved the entries. Without
+/// that record no entry is taken for one without a priority.
+#[test]
+fn a_lost_priority_is_noticed_after_patches() {
+    for forget in [false, true] {
+        let Some(mut h) = history(&[]) else { return };
+        h.t.pie("a.c", &ranked("a", &[200], 1));
+        h.t.pie("d.c", &ranked("d", &[150], 1));
+        h.link("full");
+        h.step("a", &ranked("a", &[200, 0], 1000), "replace");
+        h.step("b", &unit("b", 2, 2, 2), "replace");
+        if forget {
+            let mut records = std::fs::read_dir(h.t.dir.path()).unwrap().map(|entry| entry.unwrap().path());
+            let record = records.find(|path| path.to_string_lossy().ends_with(".elf-zeroed")).unwrap();
+            std::fs::remove_file(record).unwrap();
+        }
+        // They run with the rest now, by whichever route.
+        h.t.pie("a.c", &ranked("a", &[0, 0], 20_000));
+        h.unrouted();
+        h.t.pie("d.c", &ranked("d", &[0], 30_000));
+        h.unrouted();
+    }
 }

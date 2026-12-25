@@ -1,5 +1,6 @@
 use bald_binary_read::endian::Endian;
-use bald_eh_frame_read::{Entry, Format};
+use bald_eh_frame_read::{Entry, Format, Record};
+use bald_elf_abi::Rela;
 use bald_input_types::ObjectFile;
 use bald_reloc_records::Relocations;
 use rustc_hash::FxHashSet;
@@ -73,14 +74,8 @@ fn ranges(
     let mut cies = FxHashSet::default();
     let mut used = FxHashSet::default();
     let mut dead = Vec::new();
-    let mut sorted;
-    let relas = if relas.is_sorted_by_key(|row| row.r_offset) {
-        *relas
-    } else {
-        sorted = relas.to_vec();
-        sorted.sort_by_key(|row| row.r_offset);
-        Relocations::Full(&sorted)
-    };
+    let mut sorted = Vec::new();
+    let relas = relas.in_offset_order(&mut sorted);
     for entry in bald_eh_frame_read::records(bytes, if big { Endian::Big } else { Endian::Little }) {
         let Ok(entry) = entry else { return Vec::new() };
         let Entry::Record(record) = entry else { break };
@@ -98,15 +93,23 @@ fn ranges(
         if !cies.contains(&owner) || record.body().len() < 4 {
             return Vec::new();
         }
-        let field = (record.id_offset() + 4) as u64;
-        let at = relas.partition_point(|row| row.r_offset < field);
-        let found = relas.get(at).filter(|row| row.r_offset == field);
-        if found.is_some_and(|row| discarded(row.sym() as usize, row.rtype() == 0)) {
+        if at(relas, (record.id_offset() + 4) as u64).is_some_and(|row| discarded(row.sym() as usize, row.rtype() == 0))
+        {
             dead.push(record.offset() as u64..record.end() as u64);
         } else {
             used.insert(owner);
         }
     }
+    with_unused_cies(records, &used, dead)
+}
+
+/// The first relocation at `offset`, among rows in order.
+fn at(relas: Relocations<'_>, offset: u64) -> Option<Rela> {
+    relas.get(relas.partition_point(|row| row.r_offset < offset)).filter(|row| row.r_offset == offset)
+}
+
+/// Adds the CIEs that no live FDE uses to the dead FDEs, if there are any.
+fn with_unused_cies(records: Vec<Record<'_>>, used: &FxHashSet<usize>, mut dead: Vec<Range<u64>>) -> Vec<Range<u64>> {
     if dead.is_empty() {
         return dead;
     }

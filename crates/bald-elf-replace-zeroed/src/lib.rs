@@ -26,6 +26,39 @@ pub type Placed = (u32, u32, u64, u64);
 /// template in memory have the same addresses.
 pub const THREAD_LOCAL: u32 = 1 << 31;
 
+/// The owner of the entries that say which initializers have a priority:
+/// (0, address, [`priority`]), whichever object each is of.
+pub const PRIORITIES: u32 = u32::MAX;
+
+/// A priority's name that [`priority`] cannot tell from others.
+pub const UNTOLD: u64 = u64::MAX;
+
+/// What the name of an initializer section adds to that of the array
+/// `plain` it goes in, `.00099` of `.init_array.00099`: 0 for nothing, and
+/// for up to seven bytes a number that no other name has.
+pub fn priority(name: &[u8], plain: &[u8]) -> u64 {
+    let Some(added) = name.strip_prefix(plain).filter(|added| added.len() < 8 && !added.contains(&0)) else {
+        return UNTOLD;
+    };
+    let mut bytes = [0; 8];
+    bytes[..added.len()].copy_from_slice(added);
+    u64::from_le_bytes(bytes)
+}
+
+#[test]
+fn a_priority_is_told_by_its_whole_name() {
+    let of = |name: &str| priority(name.as_bytes(), b".init_array");
+    assert_eq!(of(".init_array"), 0);
+    let names = [".init_array.1", ".init_array.00099", ".init_array.00100", ".init_array.0", ".init_array.first"];
+    for (i, a) in names.iter().enumerate() {
+        assert!(of(a) != 0 && of(a) != UNTOLD);
+        assert!(names[..i].iter().all(|b| of(a) != of(b)));
+    }
+    for name in [".init_array.initially", ".ctors.00099", ".init_array.1\0", ""] {
+        assert_eq!(of(name), UNTOLD);
+    }
+}
+
 fn path(cache: &Path) -> PathBuf {
     bald_input_cache_io::side_file(cache, ".elf-zeroed")
 }

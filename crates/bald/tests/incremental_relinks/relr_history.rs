@@ -227,8 +227,14 @@ fn relative_loader_view_after_edits() {
                 let out = if fresh { "fresh" } else { "out" };
                 let stats = checked(cmd.args(["-o", out]));
                 if !fresh && step != 0 {
-                    if packed && step == 1 {
-                        assert!(stats.contains("a relative relocation needs the packed table"), "{stats}");
+                    if step == 1 {
+                        // More relocations than so small a program is given room for, or the first packed ones.
+                        let reason = if packed {
+                            "a relative relocation needs the packed table"
+                        } else {
+                            "the moved .rela.dyn is full"
+                        };
+                        assert!(stats.contains(reason), "{stats}");
                         assert!(!stats.contains("replace-link:"), "{stats}");
                     } else {
                         assert!(stats.contains("replace-link:"), "{step} {shapes:?} packed={packed}: {stats}");

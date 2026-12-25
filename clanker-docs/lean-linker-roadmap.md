@@ -370,7 +370,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   [ScanFirst](../verification/aeneas/ScanFirst.lean) covers `wait_for_first_visits`. Not yet proved are COMMON symbols,
   and that `GroupPasses::allows` skips no pass
   over a group in which an open reference has its turn.
-- The ranks and archive starts in `ScanOrder` are the places of the inputs in the command (`Seated`), and the queue has no
+- The inputs lie in the order of the command, with their ranks and archive names (`Laid`), from which
+  [ScanSeat](../verification/aeneas/ScanSeat.lean) gets the places (`Seated`, `Placed`). The queue has no
   reference that a passed archive alone could serve, which `Asks` excludes (`Passed`).
 
 **Assumptions about the driver.** [The theorem](aeneas.md#the-elf-driver) covers the order of the calls and the values that
@@ -1195,6 +1196,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | Stream | Goal | Work | Done when |
 | --- | --- | --- | --- |
 | 75 Closures in Aeneas | Translate closures that keep or receive borrows | **Finished.** [What works and four limits](aeneas.md#rust-that-aeneas-rejects). If you change the fork, push to `lean-fixes`, [check Bald](aeneas.md#rust-that-aeneas-rejects) and move the pin | `drain_pre::go` apart from its recursion, `group` and `record_and_dedup` have no error about closures that hold borrows |
+| 75 (second part) The Aeneas fork | Translate what other streams report, in two sessions. One: writes through `&mut [&mut [T]]`, closures that capture `&mut` (83) and small gaps. Two: `ParIteratorExt`, joins of values with nested shared borrows, `Vec::push` of `&mut` slices, and what 84, 86, 93, 94 and 121 to 125 report | [What works and what doesn't](aeneas.md#rust-that-aeneas-rejects). Push fixes to `lean-fixes` with a test each, then [check Bald](aeneas.md#rust-that-aeneas-rejects) and move the pin | The functions that these streams reported translate, or their documents say how to do without |
 | 76 Other gaps in Aeneas | The other causes, and memory use | **Finished.** [What the fork fixes and what to rewrite](aeneas.md#rust-that-aeneas-rejects). The pin includes the fixes | Every row is fixed or has a recommended rewrite |
 | 77 Parallel code | Parallel work gives the sequential result | **Finished.** [A model of `bald-par`](aeneas.md#parallel-code) and [what it assumes](#stream-10-rust-equivalence). Add an operation to the model when a proof first needs it | A translated caller of each operation has a proof, and stream 10 lists the assumptions |
 | 78 Stage statements | One Lean statement for each stage below | **Finished.** [The claims and the join](link-reference.md#the-stages-of-bald) | Streams 79 to 90 each have a statement, and the join is proved from them |
@@ -1487,7 +1489,7 @@ any ELF output where the code is shared, not only for freestanding static progra
 | 92 | The cache reads back as it was written, and a damaged or stale one is refused | **Finished.** [What a link gets from a cache](cache-wire.md#what-a-link-gets-from-a-cache): the store makes an `Image` (`store_fills`, `sealed_image`), which opens whole (`written_opens`). Any other bytes are refused or give the same values, unless a checksum of 32 bits fits by chance (`opened`, `damaged`). Assumed are the parallel copy, the memory map and `bytemuck` |
 | 93 | Edits that keep the layout give the bytes of a full link at that layout | [Stated for every kind of output, and proved for the operations that a patch runs](link-cache.md#what-a-patch-in-place-leaves). `patched`, `operations_exact` and `inspect_sound` hold for every kind of output, both modes and all targets, if `Fills` holds for the filler. That is proved for x86-64 in GNU mode only. [What `validate_patch_plan` accepts](link-cache.md#what-the-check-of-a-plan-accepts) is proved for the whole function (`plan_sound`). Next: the step from there to `Serves`, and `build_patch_file`, which Aeneas rejects as it is |
 | 94 | Moved and added sections get free room, and every table that names them follows | [Stated for every kind of output and tested](link-cache.md#what-a-patch-leaves-that-moves-or-adds-sections) (`replaced`). Proved: no two claims share a byte (`claimed_free`), and what the ways to place a section promise. In the symbol table, the kept rows stay in order and each row names its section. In a new `.dynsym`, relocations keep their symbols, and `.gnu.hash` finds every export. The patch's segments are above the image. Next: which rows go, the versions, the headers, and `Did` as a whole. Aeneas rejects the loop of `lay_out` |
-| 95 | Changed definitions and live sections reach every object that needs repair | [Stated for every kind of output](link-cache.md#what-a-patch-does-when-names-change), and `right` and `dropped` are proved from what a patch checks. Eighteen faults are fixed, most of them found by random edits. Proved about the Rust: `Reach::holds`, `Reach::holds_rescued`, how they read the record, and the search for a lost chain. Next: which copy of a name wins (`bald-elf-replace-winners`), which has to be split first, then what `settle` tells the search (`Covers`) |
+| 95 | Changed definitions and live sections reach every object that needs repair | [Stated for every kind of output](link-cache.md#what-a-patch-does-when-names-change), and `right` and `dropped` are proved from what a patch checks. Twenty faults are fixed, most of them found by random edits, and [the histories of five projects](elf-relink-histories.md#a-check-before-a-push) show that ordinary edits are still patched. Proved about the Rust: `Reach::holds`, `Reach::holds_rescued`, how they read the record, and the search for a lost chain. Next: which copy of a name wins (`bald-elf-replace-winners`), which has to be split first, then what `settle` tells the search (`Covers`) |
 
 ## Streams 96 to 106: move Kani proofs to Lean
 
@@ -2135,8 +2137,9 @@ answers to it (`Request.Chooses.provider` in [SystemLinkProviderProofs](../verif
 
 **Proved** about Bald, for every kind of x86-64 output: an ordinary name that no object defines gets the definition that the libraries offer if it has default visibility,
 and otherwise none (`all_linked` in [LinkedNames](../verification/aeneas/LinkedNames.lean)). `first_definition` finds the first library in its list whose symbols answer to
-the name (`first_answer` in [DsoFirst](../verification/aeneas/DsoFirst.lean)), if the parser has read each of them as `definition_ok` of stream 121 asks. The index that Bald
-builds for very large links is not covered.
+the name (`first_answer` in [DsoFirst](../verification/aeneas/DsoFirst.lean)), if the parser has read each of them as `definition_ok` of stream 121 asks. The same
+holds for `FirstDefinitions::get`, which passes on all libraries with their places in the list (`first_library` in
+[FirstLibrary](../verification/aeneas/FirstLibrary.lean)). The index that Bald builds for very large links is not covered.
 
 **What Aeneas says** about Bald's functions for libraries, versions and exports, on 2026-12-25 with the pin 6cd9c977. Lean has not checked these translations yet.
 
@@ -2156,8 +2159,8 @@ builds for very large links is not covered.
 - SHF_LINK_ORDER sections whose owner lost its COMDAT group. Stream 129 has them, too.
 
 **Next**
-1. Join the theorems: `provided` and `FirstDefinitions::get` ask `first_definition`, the libraries come in the same order in both linkers, and `first_ok` of stream 121 says
-   that `answer` is the Lean linker's first symbol. Both linkers then take the same one.
+1. Join the theorems: `provided` returns what `FirstDefinitions::get` found, and the libraries come in the same order in both linkers. Stream 121 proves that
+   `first_definition` finds the Lean linker's library. Both linkers then take the same one.
 2. The visibility of a name after the walk over the objects.
 3. Version scripts: `classify_versioned`, then `classify_with`.
 4. Exports, then `--as-needed`.

@@ -29,11 +29,11 @@ pub struct Input<'a> {
 }
 
 pub fn stable(key: &str) -> String {
-    match key.strip_suffix(')').and_then(|head| head.split_once('(')) {
-        Some((archive, member)) => {
-            format!("{}({})", bald_input_name::stable_input_name(archive), bald_rustc_unit_name::unit_name(member))
-        }
+    let member = key.strip_suffix(')').and_then(|head| head.split_once('('));
+    match member.map(|(path, unit)| (bald_input_name::stable_input_name(path), bald_rustc_unit_name::unit_name(unit))) {
         None => bald_input_name::stable_input_name(key).into_owned(),
+        Some((std::borrow::Cow::Borrowed(_), std::borrow::Cow::Borrowed(_))) => key.to_owned(),
+        Some((archive, member)) => format!("{archive}({member})"),
     }
 }
 
@@ -256,17 +256,6 @@ pub fn from_cache(
             Some((_, now)) => now.ok_or("an initializer the cache recorded is no longer in the image")?,
             None => section.addr + (offset - section.offset),
         };
-        // An initializer array's entries run in its sections' order, which
-        // a priority in a section's name changes: `.init_array.00200`.
-        let plain = match section.kind {
-            bald_elf_types::SHT_INIT_ARRAY | bald_elf_types::SHT_FINI_ARRAY => Some(11),
-            bald_elf_types::SHT_PREINIT_ARRAY => Some(14),
-            _ => None,
-        };
-        let named = entry.seclens().get(input.index()).and_then(|length| length.get());
-        if plain.is_some() && named != plain {
-            old.prioritized.push(address);
-        }
         present.insert(input.index(), address);
         // What other sections were folded into is theirs too: it stays.
         if folds.is_some_and(|folds| folds.holds(offset, size)) {
