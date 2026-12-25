@@ -197,7 +197,8 @@ fn load_linker_script(path: &str, state: &mut LinkerScriptState<'_, '_>, binary:
         let found = if chroot(root, name).exists() {
             Some(name.to_path_buf())
         } else {
-            dirs.iter().chain(parsed_dirs.borrow().iter()).map(|d| d.join(name)).find(|p| chroot(root, p).exists())
+            let below = |dir: &PathBuf| bald_input_selection::elf_candidate_path(dir, name.as_os_str());
+            dirs.iter().chain(parsed_dirs.borrow().iter()).map(below).find(|p| chroot(root, p).exists())
         };
         let mapped = found.as_deref().and_then(|p| state.file_remap.and_then(|r| r(p, usize::MAX)));
         let found = mapped.or(found).unwrap_or_else(|| PathBuf::from(name));

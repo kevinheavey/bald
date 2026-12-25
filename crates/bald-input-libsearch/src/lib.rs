@@ -580,7 +580,11 @@ impl LibrarySearch<'_> {
             let candidate = match place {
                 ScriptPlace::Near(never) => match never {},
                 ScriptPlace::Here(name) => name.to_path_buf(),
-                ScriptPlace::Below(dir) => dir.join(name),
+                // Both linkers also look below the directories for a missing absolute name.
+                ScriptPlace::Below(dir) if context.lld() => {
+                    bald_input_selection::elf_candidate_path(&dir, name.as_os_str())
+                }
+                ScriptPlace::Below(dir) => gnu_candidate_path(&dir, name.as_os_str()),
             };
             probe(context, candidate).ok()
         })

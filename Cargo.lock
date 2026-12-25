@@ -939,6 +939,7 @@ dependencies = [
  "bald-error-core",
  "bald-input-name",
  "bald-input-script",
+ "bald-input-selection",
  "bald-layout-control",
  "bald-native-argv",
  "bald-script",

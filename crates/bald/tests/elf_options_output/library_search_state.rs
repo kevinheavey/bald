@@ -320,6 +320,29 @@ fn script_search_dirs_come_last_and_stay() {
     }
 }
 
+/// Both references also look below the search directories for an absolute INCLUDE name that does not exist.
+#[test]
+fn an_absolute_include_is_searched_for() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-ar"], true) else { return };
+    let main = start(&t, true);
+    archive(&t, "libfoo.a", 42);
+    let name = "/bald-absent-directory/names.ld";
+    std::fs::create_dir_all(t.path("scripts/bald-absent-directory")).unwrap();
+    std::fs::write(t.path(&format!("scripts{name}")), "INPUT(libfoo.a)\n").unwrap();
+    t.write("include.ld", &format!("INCLUDE {name}\n"));
+    for mode in ["bald", "ld.lld"] {
+        for args in [&[main.as_str(), "include.ld"][..], &[main.as_str(), "-T", "include.ld"]] {
+            reference(&t, mode, args, false);
+            compare(&t, mode, args, false);
+            let args = [&["-Lscripts"][..], args].concat();
+            reference(&t, mode, &args, true);
+            compare(&t, mode, &args, true);
+            // A script given with -T that has no sections places the program at address 0.
+            assert!(args.contains(&"-T") || t.exit_code("out") == Some(42), "{mode} {args:?}");
+        }
+    }
+}
+
 /// The name of a `-L` directory below the sysroot need not be UTF-8.
 #[test]
 fn sysroot_prefixes_keep_the_bytes_of_a_directory() {
