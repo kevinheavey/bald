@@ -6,7 +6,7 @@ namespace ObjectPlacesCases
 
 /-- Every foreign type is a range here: a `Taken` is the last range that it got. -/
 abbrev Range := Std.U64 × Std.U64
-instance : Foreign Range := by constructor <;> exact Range
+instance : Foreign Range := by constructor <;> first | exact Range | exact fun _ => Range
 /-- Questions are answered with yes, `stays` gives the address 100, and `push` keeps the new range. -/
 instance : Calls Range := by
   constructor <;> intros <;>
@@ -18,7 +18,7 @@ private instance {α : Type} : Inhabited (alloc.vec.Vec α) := ⟨.from [] (by s
 
 /-- A site with nothing in it. -/
 private def empty : Site (σ := Range) := by
-  repeat' first | exact none | exact default | exact ⟨[]⟩ | exact ⟨Unit,⟨⟨⟨fun _ _ => ok none⟩,fun _ _ => ok (none,())⟩,fun _ _ => ok none⟩,()⟩ | constructor
+  repeat' first | exact none | exact default | exact ⟨[]⟩ | exact ⟨Unit,⟨⟨⟨fun _ _ => ok none⟩,fun _ _ => ok (none,())⟩,fun _ _ => ok none⟩,()⟩ | constructor!
 
 def KeptWhole : Option Nat :=
   let c : bald_elf_replace_elf.Section := ⟨0#u32,1#u32,0#u64,0#u64,0#u64,8#u64,0#u32,0#u32,4#u64,0#u64⟩
