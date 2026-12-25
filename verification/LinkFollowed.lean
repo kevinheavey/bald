@@ -60,6 +60,8 @@ structure Followed (b new : ByteArray) (f g : FileInfo) (place symbol : Nat → 
   /-- A section keeps its name, and the section that it belongs to by SHF_LINK_ORDER. -/
   sections : ∀ s ∈ f.sections.toList, lasting s = true → ∀ t, g.sections[place s.index]? = some t → called new g t = called b f s ∧
     (s.flags &&& 0x80 ≠ 0 → t.link = place s.link)
+  /-- It still belongs to one if it did before. -/
+  owners : ∀ s ∈ f.sections.toList, lasting s = true → s.flags &&& 0x80 ≠ 0 → s.link ≠ 0 → ∀ t, g.sections[place s.index]? = some t → t.link ≠ 0
   /-- No member of a group becomes a section with contents. -/
   members : ∀ s ∈ f.sections.toList, lasting s = true → s.kind = 17 → ∀ t, g.sections[place s.index]? = some t → ∀ j < s.size/4 - 1,
     Has g (number new (t.start+4+j*4) 4) → Has f (number b (s.start+4+j*4) 4)
@@ -104,7 +106,7 @@ def followsBy (place symbol : Nat → Nat) (b new : ByteArray) (f g : FileInfo) 
       threaded t == threaded s && (!has g t.sect || has f s.sect)) &&
     within now (usesIn b f place symbol fun _ _ => false) && within (usesIn b f place symbol brief) now &&
     f.sections.toList.all fun s => !lasting s || (g.sections[place s.index]?).all fun t =>
-      called new g t == called b f s && (s.flags &&& 0x80 == 0 || t.link == place s.link) &&
+      called new g t == called b f s && (s.flags &&& 0x80 == 0 || t.link == place s.link && (s.link == 0 || t.link != 0)) &&
       (s.kind != 17 || (List.range (s.size/4 - 1)).all fun j => !has g (number new (t.start+4+j*4) 4) || has f (number b (s.start+4+j*4) 4))
 
 theorem followsBy_sound {place symbol : Nat → Nat} {b new : ByteArray} {f g : FileInfo} (ok : followsBy place symbol b new f g = true) :
@@ -119,8 +121,8 @@ theorem followsBy_sound {place symbol : Nat → Nat} {b new : ByteArray} {f g : 
       Bool.not_eq_true',has_iff] at this
     exact this
   refine ⟨null,fun some_ h => by simpa [h,show f.symbols.isEmpty = false by simpa [Array.isEmpty_iff_size_eq_zero] using Nat.ne_of_gt some_] using sorted,fun h => by simpa [h] using tidy,fun i s t at_ there => ?_,fun t mt at_ n mn some_ few => ?_,fun q mq aq m mm some_ s here => ?_,
-    fun s ms ls t at_ => ⟨(each s ms ls t at_).1.1,fun some_ => (each s ms ls t at_).1.2.resolve_left some_⟩,
-    fun s ms ls kind t at_ j lt h => ?_⟩
+    fun s ms ls t at_ => ⟨(each s ms ls t at_).1.1,fun some_ => ((each s ms ls t at_).1.2.resolve_left some_).1⟩,
+    fun s ms ls flag some_ t at_ => ((each s ms ls t at_).1.2.resolve_left flag).2.resolve_left some_,fun s ms ls kind t at_ j lt h => ?_⟩
   · have := List.all_eq_true.mp symbols i (List.mem_range.mpr (Array.getElem?_eq_some_iff.mp at_).1)
     rw [at_,Option.all_some,there,Option.all_some,Bool.and_eq_true] at this
     refine ⟨by simpa using this.1,fun h => has_iff.mp ?_⟩
