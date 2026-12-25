@@ -372,3 +372,27 @@ fn collected_comdat_references_resolve_to_collected_definitions() {
         assert!(output.status.success(), "{inputs:?}: {}", stderr(&output));
     }
 }
+
+/// Two definitions of a name are duplicates even if `--gc-sections` drops
+/// both, as in GNU ld and ld.lld.
+#[test]
+fn collected_definitions_are_still_duplicates() {
+    let Some(t) = P::requiring(&[], "LLVM PE tools unavailable") else { return };
+    let target = "x86_64-w64-windows-gnu";
+    let unused = ".section .data.unused,\"dw\"\n.globl twice\ntwice: .long 1\n";
+    let first = t.cc_target(target, "first.s", &format!(".text\n.globl entry\nentry: ret\n{unused}"));
+    let second = t.cc_target(target, "second.s", unused);
+    let image = t.path("app.exe");
+    let link = |mut command: Command| {
+        command.args(["-e", "entry", "--gc-sections", "-o"]).arg(&image).args([&first, &second]);
+        command
+    };
+    if let Some(ld) = reference_mingw_ld() {
+        let error = run_err(&mut link(Command::new(ld)));
+        assert!(error.contains("multiple definition of `twice'"), "{error}");
+    }
+    let error = run_err(&mut link(bald("entry", &image)));
+    assert!(error.contains("duplicate symbol `twice`"), "{error}");
+    assert_eq!(error.matches("defined at").count(), 2, "{error}");
+    run(link(bald("entry", &image)).arg("--allow-multiple-definition"));
+}

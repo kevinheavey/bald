@@ -15,6 +15,7 @@ use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 
 pub struct Symbols<'a> {
     pub absolutes: FxHashMap<&'a [u8], u64>,
@@ -160,6 +161,11 @@ pub fn resolve_with_synthetics<'a>(
     };
     let collect_publics =
         !allow_multiple_definition && prepared.debug_plan.as_ref().is_some_and(|debug| debug.has_pdb());
+    let dead = if gathered.is_some() || allow_multiple_definition {
+        FxHashMap::default()
+    } else {
+        first_collected(pending.iter().map(|events| &events.others))
+    };
     // Before which of each object's other events its first duplicate
     // definition comes, if it has one, and its public symbols.
     let duplicates: Vec<(Option<usize>, Vec<usize>)> = par
@@ -178,8 +184,8 @@ pub fn resolve_with_synthetics<'a>(
             };
             let input = (inputs.iter().position(|input| first(input) != input.value.source()))
                 .map(|at| others.partition_point(|&(before, _)| before <= at));
-            let collected = others.iter().position(|(_, event)| match event {
-                Definition::Collected(name) => definitions.contains_key(name),
+            let collected = others.iter().enumerate().position(|(at, (_, event))| match event {
+                Definition::Collected(name) => definitions.contains_key(name) || dead[name] != (index, at),
                 Definition::Absolute(..) | Definition::Section(_) | Definition::Alias(_) | Definition::Error(_) => {
                     false
                 }
@@ -447,6 +453,22 @@ fn source(objects: &[CoffObject<'_>], first: &Def) -> (usize, Option<Site>) {
     (object, definition(&objects[object].symbols[symbol]))
 }
 
+/// Where each name's first definition that a link collected is: its object,
+/// and which of that object's events. Two are duplicates as two live ones are.
+fn first_collected<'e, 'a: 'e>(
+    others: impl Iterator<Item = &'e Vec<(usize, Definition<'a>)>>,
+) -> FxHashMap<&'a [u8], (usize, usize)> {
+    let mut first = FxHashMap::default();
+    for (index, others) in others.enumerate() {
+        for (at, (_, event)) in others.iter().enumerate() {
+            if let Definition::Collected(name) = event {
+                first.entry(*name).or_insert((index, at));
+            }
+        }
+    }
+    first
+}
+
 /// The place where `object` defines `name`.
 fn named(object: &CoffObject<'_>, name: &[u8]) -> Option<Site> {
     (object.symbols.iter())
@@ -467,8 +489,7 @@ struct Gathered<'g, 'a> {
 impl<'g, 'a> Gathered<'g, 'a> {
     /// `None` where the symbols must be read again: a later step dropped
     /// sections, the link has no name table or allows several definitions, or
-    /// a name has more than one, which a definition that /OPT:REF collected
-    /// counts as.
+    /// a name has more than one, counting those that collection dropped.
     fn of(
         par: &bald_par::Par,
         objects: &'a [CoffObject<'a>],
@@ -476,6 +497,11 @@ impl<'g, 'a> Gathered<'g, 'a> {
         prepared: &'g Prepared<'a>,
     ) -> Option<Self> {
         let externals = &prepared.externals;
+        let collects = par.iter(&externals.objects).any(|object| !object.collected.is_empty());
+        let words = if collects { externals.count().div_ceil(64) } else { 0 };
+        let dead: Vec<AtomicU64> = (0..words).map(|_| AtomicU64::new(0)).collect();
+        // Whether a definition of the name with `id` was collected before.
+        let again = |id: u32| dead[id as usize / 64].fetch_or(1 << (id % 64), Relaxed) >> (id % 64) & 1 != 0;
         let usable = externals.objects.len() == objects.len()
             && prepared.names.is_some()
             && options.script_sections.is_none()
@@ -484,7 +510,7 @@ impl<'g, 'a> Gathered<'g, 'a> {
             && externals.repeated().is_empty()
             && !par
                 .iter(&externals.objects)
-                .any(|object| object.collected.iter().any(|&(_, id)| externals.first(id).is_some()));
+                .any(|object| object.collected.iter().any(|&(_, id)| externals.first(id).is_some() || again(id)));
         usable.then_some(Self { objects, prepared })
     }
 
@@ -571,6 +597,7 @@ fn every_duplicate<'a>(
         }
     }
     let locations = Locations::new(objects, prepared.spelling);
+    let dead = first_collected(events.iter().map(|events| &events.others));
     let limit = options.error_limit.0;
     let mut messages = Vec::new();
     for (index, Events { inputs, others, .. }) in events.iter().enumerate() {
@@ -579,8 +606,8 @@ fn every_duplicate<'a>(
             .filter_map(|(at, input)| Some((at, input.name, input.value.source()?)))
             .filter(|(_, name, source)| first[name] != *source)
             .map(|(at, name, (_, symbol))| ((at, true), name, definition(&object.symbols[symbol])));
-        let collected = others.iter().filter_map(|(before, event)| match event {
-            Definition::Collected(name) if first.contains_key(name) => {
+        let collected = others.iter().enumerate().filter_map(|(at, (before, event))| match event {
+            Definition::Collected(name) if first.contains_key(name) || dead[name] != (index, at) => {
                 Some(((*before, false), *name, named(object, name)))
             }
             Definition::Collected(_)
@@ -592,8 +619,10 @@ fn every_duplicate<'a>(
         let mut found: Vec<_> = later.chain(collected).collect();
         found.sort_by_key(|&(at, ..)| at);
         for (_, name, site) in found {
-            let (earlier, symbol) = first[name];
-            let earlier = (earlier, definition(&objects[earlier].symbols[symbol]));
+            let earlier = match first.get(name) {
+                Some(&(earlier, symbol)) => (earlier, definition(&objects[earlier].symbols[symbol])),
+                None => (dead[name].0, named(&objects[dead[name].0], name)),
+            };
             messages.push(locations.duplicate(name, [earlier, (index, site)]));
             // One past the limit, so that the error still says there are more.
             if limit != 0 && messages.len() > limit {
