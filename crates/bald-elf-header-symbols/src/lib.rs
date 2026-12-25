@@ -17,6 +17,23 @@ pub fn compute<'link>(
     pre: Option<bald_layout_bin_types::PreLayout<'link>>,
     args: &LinkArgs<'_, '_>,
 ) -> Result<Layout<'link>> {
+    let layout = compute_any(par, diagnostics, cache, inputs, resolution, pre, args)?;
+    if let Some(path) = bald_env::layout_dump() {
+        bald_layout_dump::write(par, &path, (inputs.files, inputs.dsos), resolution, &layout)?;
+    }
+    Ok(layout)
+}
+
+#[inline]
+fn compute_any<'link>(
+    par: &bald_par::Par,
+    diagnostics: &bald_args_diagnostics::Diagnostics,
+    cache: bald_input_cache_state::CacheRecorder<'link>,
+    inputs: LayoutInputs<'_, '_, 'link>,
+    resolution: &mut Resolution<'link>,
+    pre: Option<bald_layout_bin_types::PreLayout<'link>>,
+    args: &LinkArgs<'_, '_>,
+) -> Result<Layout<'link>> {
     if args.elf.linking.ld_lld
         || (!inputs.options.image.headerless
             && inputs.options.script.sections.is_none()

@@ -3272,6 +3272,7 @@ dependencies = [
  "bald-args-diagnostics",
  "bald-args-elf",
  "bald-dso-selection-policy",
+ "bald-env",
  "bald-error-core",
  "bald-input-cache-state",
  "bald-input-types",
@@ -3279,6 +3280,7 @@ dependencies = [
  "bald-layout-bin-names",
  "bald-layout-bin-types",
  "bald-layout-control",
+ "bald-layout-dump",
  "bald-layout-options",
  "bald-layout-placement",
  "bald-layout-types",
@@ -9165,6 +9167,24 @@ dependencies = [
  "bald-script-parse",
  "bald-script-sections",
  "rustc-hash",
+]
+
+[[package]]
+name = "bald-layout-dump"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-dynamic",
+ "bald-elf-abi",
+ "bald-input-types",
+ "bald-layout-merge-types",
+ "bald-layout-placement",
+ "bald-layout-types",
+ "bald-output-header-layout",
+ "bald-output-program-headers",
+ "bald-par",
+ "bald-resolve-types",
+ "bytemuck",
 ]
 
 [[package]]

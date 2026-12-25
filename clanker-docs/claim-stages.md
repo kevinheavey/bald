@@ -9,7 +9,7 @@ about plain records and not about translated Rust, and is computed. A test runs 
 | Shared libraries as inputs (121) | `LibraryClaim` in [LibraryStage](../verification/LibraryStage.lean) | [library_stage.py](../verification/library_stage.py) | Ready to prove |
 | Slots (123) | `Slots.Claim` in [SlotStage](../verification/SlotStage.lean) | [slot_stage.py](../verification/slot_stage.py) | Ready to prove |
 | Dynamic tables (124) | Written by stream 124 | | |
-| Layout (125) | Written by stream 125 | | |
+| Layout (125) | `LayoutClaim` in [ImageStage](../verification/ImageStage.lean) | [image_stage.py](../verification/image_stage.py) | Ready to prove |
 | Contents (126) | `ContentsClaim` in [ContentsStage](../verification/ContentsStage.lean) | [contents_stage.py](../verification/contents_stage.py) | Ready to prove |
 | Selection (122) | `Chosen.Claim` in [SelectionStage](../verification/SelectionStage.lean) | [selection_stage.py](../verification/selection_stage.py) | Ready to prove |
 | Unwinding (127) | `UnwindClaim` in [UnwindStage](../verification/UnwindStage.lean) | [unwind_stage.py](../verification/unwind_stage.py) | Ready to prove |
@@ -170,6 +170,66 @@ storage that meets one, versions, visibility and exports.
 instead of asking the resolver. On 2026-12-24, 386 links of Bald fitted: C and C++ programs in every kind of output, also with `libc.a`, and random links. They use 37,399 names. For 1,571 of
 them the file does not show the definition, mostly because nothing defines them. For these the test takes the Lean linker's choice, so it says nothing about them. It noticed each of 5,408 changes of one definition, export, file or section.
 The reports name a section only by its name, so if a file has several of the same name and not all are gone, the test counts them as kept.
+
+## Layout
+
+`LayoutClaim` is about a function from a `LayoutInput` to a `LayoutResult`, for every kind of output. It gets the setting (library or program, whether the image moves, RELRO,
+eager binding, stack), the input sections, the slots and tables that the linker adds, and the names of the linker that somebody uses. A slot or table is an `Extra`: which one it is, its size and its alignment.
+123 supplies the sizes of `words`, `callWords`, `callCode`, `resolverWords`, `resolverCode`, `copy` and so on, and 124 those of the dynamic tables. What follows from the kind
+is part of the statement: who writes there and when (`Table.change`), and which program header leads there (`Table.header`).
+
+The result has output sections (`LayoutRoom`), the places of the contents in them, the places of the rooms in memory and in the file, the program headers, the thread pointer, and the values of the names.
+`LayoutResult.conditions` names what has to be right:
+
+- **Contents of the rooms**: everything has a place of its own, with its alignment, in a room with the right access. Constructors, `.init` and `.fini`, sections with `__start_x`,
+  and the tables of GCC's startup files are in order, and without gaps where somebody walks them.
+- **Places of the rooms**: alignment, access, bytes in the file or zeros from the loader, no overlap in memory or in the file, and nothing writable among constants.
+- **What the loader reads**: segments in order with pages of their own, the table of the program headers, PT_TLS with the thread pointer, notes, stack, RELRO, and a header for each table that needs one.
+- **Names of the linker**: `_etext`, `_edata`, `_end`, `__start_x`, `_DYNAMIC` and the others have the places that programs expect.
+
+`Change` says when contents can change: `never`, `early` (RELRO protects them), `always` (it must not) or `free` (both are fine). The three words before lazily bound slots are `free` in a room that is `always`.
+The statement asks for no address, no order of rooms and no choice of the reference. It is stricter than `Means` in these points:
+
+- The alignment that a LOAD states has to be a page or more, and offset and address have to agree modulo it, because glibc refuses other libraries. If the image moves, it has to cover the alignment of each room.
+  `Means` says nothing about this field.
+- A copied variable that the program can write is not under RELRO. `Case.guarded` leaves copies out.
+- Rooms do not share bytes of the file, which the writers need.
+
+Constants can be in a room that changes if a writable section of the same output name is there too, even an empty one (`drawn`). GNU ld, LLD and Bald agree on this.
+
+**What it leaves to others.** Merged constants and unwind records have no `Piece`: 84 and 127 say where an entry is in its room (`LayoutRoom.pool`). The values of ordinary symbols and the entry point follow from the places of the pieces
+(85b). 122 says which sections are kept, 89 that the file has these headers, and 126 that gaps in `.init` hold NOPs.
+
+**What follows from it.** `LayoutInput.of` makes the input from a `Selection`, the kept sections, the slots and tables, and `Laid` says how `Places` come from the result.
+Then the statement gives every condition that 125 owes, and more:
+
+- [ImageStageProofs](../verification/ImageStageProofs.lean): `pages`, `program headers` (`headers`), and that a loader can map the file (`readable`, for `File.open`), if the file has the layout's headers (`Shown`, from 89).
+- [ImageStageJoin](../verification/ImageStageJoin.lean): `addresses`, `overlaps`, `kept sections` (`keeps`), `section_ranges`, `startup_tables` and `entry_point`.
+- [ImageStageFewer](../verification/ImageStageFewer.lean): Bald can keep a section that the program does not need, for example `.stapsdt.base` for the notes of debuggers, as GNU ld does.
+  Data with a name that a library dropped by `--as-needed` defines too is another example.
+  A layout that is right for these sections too is right for the program alone (`fewer`), if nothing looks for them by name.
+
+Their hypotheses name what other streams have to supply:
+
+- 122 (`Chosen.lost` of 120): the roots are kept, and so are all parts of a table that somebody walks.
+- [SelectionOrder](../verification/SelectionOrder.lean) proves that the sections of a `Selection` are in order (`orderly`), and that none is there twice (`distinct`). `--wrap` and `--exclude-libs` give the sections other numbers in the reference than in the user's file.
+  The loaded ones keep their order, which the test uses.
+- 84 (`Asked`): merged parts have places in the order of the table, the first one at its start (`merged`). A room with merged constants has a part with constants (`pools`). No section with `SHF_LINK_ORDER` describes
+  a merged one (`plain`).
+- 85b (`entry_point`): the entry address is the address of the section of the entry symbol plus the symbol's offset there.
+
+**The test.** A build with `--features bald-env/test-hooks` writes the finished layout of a link to the file that `BALD_INTERNAL_TEST_LAYOUT_DUMP` names. Shipped builds don't have this.
+The test compares it with the inputs and the options, for the programs of the tests about whole links, two with alignments and data of all kinds, and random links, in GNU and LLD mode and with options such as `-z separate-code`,
+`-z noseparate-code`, `-z norelro`, `-z now`, `-z max-page-size`, `-z rodynamic`, `-z pack-relative-relocs` and `--no-rosegment`. The sizes of rooms without inputs are Bald's own, so `sizes` only
+means something in a proof, and tentative definitions are not listed. On 2026-12-25, 837 layouts were right, and each of 3,545 copies with one change broke exactly the condition that is about it.
+The test also compares the input sections of each layout with those that the reference selects, and checks the hypotheses about 120 and 122 on them:
+734 of 837 layouts have a counterpart there, the reference refuses the options of 102, and one random link in LLD mode differs in
+a known way (`KNOWN` in the test).
+The test found two faults in GNU mode, which are fixed: a read-only section without contents drew `.note.ABI-tag` and `_edata` behind `.bss`, and in a program without any data `_end` lay before the last slots of a
+lazily bound `.got.plt`.
+
+To prove it, stream 85's `OrdinaryStage.placed` is the start: it covers the order and the addresses of an ordinary GNU link for any image base. What is proved beyond that, and what is
+missing, is in the section of [stream 125](lean-linker-roadmap.md#stream-125-layout-for-all-kinds).
 
 ## Contents
 

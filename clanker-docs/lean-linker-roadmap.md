@@ -136,11 +136,12 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. [120](#proposed-streams) and [129](#proposed-streams) follow it now |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
 | [120](#stream-120-stages-for-all-kinds) | One statement for each stage of the links that stream 118 added, tested on what Bald returns | Now |
+| [125](#stream-125-layout-for-all-kinds) | Bald lays out every kind of x86-64 output as the claim asks | Now |
 | [129](#stream-129-the-limits-of-the-reference) | Remove the limits of the reference, so that the claim covers more links | Now |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
 | [121](#stream-121-shared-libraries-as-inputs) | Prove that Bald reads shared libraries as the claim says | Now |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Now |
-| [124](#proposed-streams), [125](#proposed-streams) | Prove Bald's dynamic tables, and the layout of every kind of output | Approved. Each starts when 120 has pushed its statement |
+| [124](#proposed-streams) | Prove Bald's dynamic tables | Approved. It starts when 120 has pushed its statement |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -1894,7 +1895,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 
 ### Proposed streams
 
-120, 121, 123 and 129 have started. 124 and 125 are approved and start when 120 has pushed the statement of their stage. The others
+120, 121, 123, 125 and 129 have started. 124 is approved and starts when 120 has pushed the statement of its stage. The others
 need a new session, which Kevin Heavey has to approve. "After" says what has to be there first.
 
 | Stream | Claim | Start with | After |
@@ -2172,6 +2173,29 @@ search table. Bald in LLD mode [refuses the file](compatibility.md), as LLD 23 d
 3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
 4. The functions in the table above, first with rewrites that cost nothing.
 5. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.
+
+## Stream 125: layout for all kinds
+
+Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim`](claim-stages.md#layout) says.
+
+**Done.** The statement, tested on Bald's layouts of all kinds with the usual options. It gives all conditions of the claim that this stream owes, under
+[hypotheses about other stages](claim-stages.md#layout), which are tested on the same links. The tests found two faults of Bald, which are fixed.
+`ImagePacking` has the steps from places in a room, one after the other, to these conditions.
+
+**In progress** (branch `claude/stream-125-proofs`, on top of stream 85's branch, to land after it). Proved about the shipped code, for programs, PIEs and shared libraries:
+- `HeaderKinds.headers`: the exact program headers, in GNU and LLD mode.
+- `RelroRange`: where RELRO ends. It covers every section that it should protect, and ends on a page before the first one that stays writable.
+- `LayoutHeaders` and `LayoutPlaces`: 16 of the 17 conditions about places and headers follow from what stage 85 says of a layout (`Sited`) and from the two results above.
+
+**Next**
+- The last condition, the thread-local block, also for libraries. Then the hypotheses of `LayoutPlaces` for an ordinary link (`OrdinaryStage.placed`), and `.plt.got` and `.plt.sec` in the order.
+- The contents of the rooms (`LayoutRooms`), from stream 83's binners, and the names of the linker, from stream 85b.
+- The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links. It rejects `build_load_segments`,
+  `headers_apart` or `has_relro` ("Could not match the contexts"), `prepare` of `bald-layout-assign-sections` (types without `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign`
+  (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of `bald-layout-assign-finish` in 6.
+- Other layouts: `-z noseparate-code`, chosen addresses, LLD mode.
+
+**Done when** `LayoutClaim` is proved for the shipped code, for all kinds of output and the options that the claim covers.
 
 ## Not planned
 
