@@ -16,6 +16,7 @@ from pathlib import Path, PurePosixPath
 import re
 import tarfile
 import time
+import tomllib
 import urllib.error
 import urllib.request
 import zipfile
@@ -72,6 +73,31 @@ def licence_is_free(expression):
         return False
 
 
+# Ports that name no licence, whose terms someone has read.
+REVIEWED = tomllib.loads(Path(__file__).with_name("licences.toml").read_text(encoding="utf-8"))
+
+
+def reviewed(port, version, copyright=None, features=()):
+    """The entry of licences.toml, if it holds for this version, these features and this installed copyright file (its bytes)."""
+    entry = REVIEWED.get(port)
+    if not entry or entry["version"] != version or not set(features) <= set(entry["features"]):
+        return None
+    return entry if copyright is None or hashlib.sha256(copyright).hexdigest() == entry["copyright"] else None
+
+
+def version_of(manifest):
+    version = next(manifest[k] for k in ("version", "version-semver", "version-date", "version-string") if k in manifest)
+    return f"{version}#{manifest['port-version']}" if manifest.get("port-version") else version
+
+
+BUILT_FROM = re.compile(rb"[\\/]buildtrees[\\/]+([a-z0-9-]+)[\\/]", re.I)
+
+
+def built_from(data):
+    """The ports whose build directories an object or a library names. An import library names none."""
+    return {name.decode().lower() for name in set(BUILT_FROM.findall(data))}
+
+
 # Portfiles
 
 TOKEN = re.compile(r'\s+|#\[(?P<c>=*)\[.*?\](?P=c)\]|#[^\n]*|\[(?P<e>=*)\[\n?(?P<raw>.*?)\](?P=e)\]|"(?P<text>(?:[^"\\]|\\.)*)"|'
@@ -87,6 +113,8 @@ MORE = {
     "bullet3": ["<0>/AUTHORS.txt"],
     "liblzma": ["<0>/COPYING.0BSD"],
     "libjpeg-turbo": ["<0>/README.ijg"],
+    "opencv4": ["<0>/COPYRIGHT", "<0>/modules/core/3rdparty/SoftFloat/COPYING.txt", "<0>/modules/features2d/3rdparty/mscr/chi_table_LICENSE.txt",
+                "<0>/modules/features2d/src/kaze/LICENSE.KAZE", "<0>/modules/features2d/src/kaze/LICENSE.AKAZE"],
     "pcre2": ["<0>/LICENCE.md", "<1>/LICENSE"],
 }
 GIFLIB = ("Copyright (C) Eric S. Raymond <esr@thyrsus.com>\n(C) Copyright 1989 Gershon Elber\n"
@@ -277,8 +305,9 @@ def about(tree, port):
     own = {features[f]["license"] for f in portfile.features if (features[f].get("license") if f in features else None)}
     if licence and own:
         licence = " AND ".join(part if re.fullmatch(r"\S+", part) else f"({part})" for part in [licence, *sorted(own)])
-    revision = manifest.get("port-version", 0)
-    return {"version": f"{portfile.version}#{revision}" if revision else portfile.version, "license": licence,
+    version = version_of(manifest)
+    entry = None if licence else reviewed(portfile.name, version)
+    return {"version": version, "license": entry["license"] if entry else licence, **({"reviewed": entry["read"]} if entry else {}),
             "homepage": manifest.get("homepage"), "sources": portfile.sources, "problems": portfile.problems}
 
 

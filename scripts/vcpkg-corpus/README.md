@@ -58,7 +58,10 @@ gh workflow run vcpkg-corpus.yml -f ports='["pilot"]' -f previous=RUN -f replay=
 ```
 
 Microsoft's libraries are never kept, as artifacts are public. The machine that replays has
-its own. Nor are objects of ports under the GPL, LGPL or MPL, or of ports that name no licence. `ports` and `triplets` must be those of the earlier run.
+its own. Nor are objects of ports under the GPL, LGPL or MPL, or of ports that name no licence, also when
+another port links them as a static library. For ports whose `vcpkg.json` has `"license": null`, `licences.toml` lists
+those whose terms someone has read. An entry counts only for one version, the listed features and the SHA-256 of the
+installed copyright file; otherwise the run's notes say what it found instead. `ports` and `triplets` must be those of the earlier run.
 
 ## The dataset
 

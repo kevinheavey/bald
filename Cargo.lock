@@ -1629,7 +1629,7 @@ dependencies = [
 
 [[package]]
 name = "bald-cache-path-policy"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -5012,7 +5012,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-reach"
-version = "23.0.0"
+version = "23.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-elf-replace-eh",
@@ -7852,7 +7852,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-selection"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "bald-args-spelling",
 ]
@@ -17837,7 +17837,7 @@ dependencies = [
 
 [[package]]
 name = "bald-parallel-reads"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-par",
  "tempfile",
