@@ -551,7 +551,8 @@ def refuses(checker, folder, args, name, bad):
 
 
 def details(linkers, checker, folder):
-    """Two mistakes that need a link of their own: a version that no library has, in a record that no relocation uses, and a plain number that looks like an address."""
+    """Mistakes that need a link of their own: a version that no library has, in a record that no relocation uses, an address for an optional function that
+    nothing defines, a plain number that looks like an address, and a version of its own for a name that a library asks for."""
     folder.mkdir()
     note = '.section .note.GNU-stack,"",@progbits\n'
     run("as", "-o", folder/"l.o", source=f".globl foo,bar\n.type foo,@function\n.type bar,@function\nfoo: ret\nbar: ret\n{note}")
@@ -570,6 +571,14 @@ def details(linkers, checker, folder):
         struct.pack_into("<I", data, data.index(struct.pack("<I", 0x592)), 0x593)
         if not refuses(checker, folder, args, f"version-{who}", data):
             wrong.append((who, "version"))
+        # The address of an optional function that nothing defines. The program would call it.
+        run("as", "-o", folder/"o.o", source=f".weak optional\n.globl _start\n_start: movq $optional,%rax\ntest %rax,%rax\nje 1f\ncall *%rax\n1: call foo@PLT\nret\n{note}")
+        args = ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", folder/"o.o", folder/"l.so"]
+        run(*linkers[who], *args, "-o", folder/f"optional-{who}")
+        data = bytearray((folder/f"optional-{who}").read_bytes())
+        struct.pack_into("<I", data, data.index(b"\x48\xc7\xc0\0\0\0\0")+3, 0x1234)
+        if not refuses(checker, folder, args, f"optional-{who}", data):
+            wrong.append((who, "optional"))
         args = ["-shared", "--defsym", "five=5", folder/"l.o"]
         run(*linkers[who], *args, "-o", folder/f"number-{who}")
         data = bytearray((folder/f"number-{who}").read_bytes())
@@ -577,6 +586,18 @@ def details(linkers, checker, folder):
         struct.pack_into("<H", data, at, 1)
         if not refuses(checker, folder, args, f"number-{who}", data):
             wrong.append((who, "number"))
+        # A name that the library asks for gets the library's own version, so the loader looks for the name with that version.
+        run("as", "-o", folder/"p.o", source=f".globl foo\nfoo: jmp plain@PLT\n{note}")
+        args = ["-shared", "-z", "undefs", "--version-script", folder/"map", folder/"p.o"]
+        run(*linkers[who], *args, "-o", folder/f"own-{who}")
+        data = bytearray((folder/f"own-{who}").read_bytes())
+        shown = subprocess.run(["readelf", "-SW", "--dyn-syms", folder/f"own-{who}"], text=True, capture_output=True, check=True).stdout
+        row = int(re.search(r"^ *(\d+): .* UND plain$", shown, re.M)[1])
+        at = int(re.search(r" \.gnu\.version +VERSYM +\w+ (\w+)", shown)[1], 16)+2*row
+        assert data[at:at+2] == b"\1\0"
+        data[at] = 2
+        if not refuses(checker, folder, args, f"own-{who}", data):
+            wrong.append((who, "own version"))
     return wrong
 
 
