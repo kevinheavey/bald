@@ -1,0 +1,119 @@
+import PltCallsWitness
+import GotWords
+import SectionMeans
+
+/-! The file of `PltCallsWitness` also meets the assumptions about words of the GOT and about sections: its code calls `f` through the PLT and loads the address of `f` from the GOT. So
+one file has a PLT entry, a word of the GOT, relocations of the loader and relocated code, and meets what is assumed about all of them. -/
+open SystemLink SystemLink.Meaning PltCallsWitness
+namespace ContentsExample
+
+/-- What the proofs below read from the file. -/
+structure Reads (c : Case) : Prop where
+  machine : c.view.machine = .x86
+  entries : c.view.entries = [⟨0x1250,6,1,0⟩,⟨0x1248,7,1,0⟩]
+  writes : c.view.writes c.bytes = [(0x1250,8),(0x1248,8),(0x1238,16)]
+  near : c.near 368 16 = some 368
+  allows : c.view.allows 5 368 16 = true
+  closed : c.writable 368 16 = false
+  symbol : c.view.symbol c.bytes 1 = some ⟨[102],false,0,none,none⟩
+
+theorem reads {f : File} (own : f.bytes = bytes) (all : facts f.view = true) : Reads (case f) := by
+  unfold facts at all
+  simp only [Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true'] at all
+  obtain ⟨⟨⟨⟨⟨⟨⟨_,symbol⟩,writes⟩,machine⟩,near⟩,allows⟩,closed⟩,entries⟩ := all
+  rw [← own] at symbol writes near
+  exact ⟨machine,entries,writes,near,allows,closed,symbol⟩
+
+/-- The loader finds `f` by the only symbol. -/
+theorem finds {f : File} (r : Reads (case f)) : (case f).finds 0 1 = true := by
+  unfold Case.finds Case.asks Case.dynamic
+  rw [show (case f).view.symbol (case f).bytes 1 = _ from r.symbol,Option.any_some,show (case f).label 0 = "f" from rfl,PltCallsWitness.plain,show (case f).version 0 = none from version,
+    show (case f).plan.dynamic 0 = true from bound_.1,show ((case f).place 0 != .missing) = true from bound_.2]
+  simp only [show letters "f" = [102] from by decide +kernel]
+  rfl
+
+/-- **The word at 0x1250 has the address of `f`** once the file is loaded. -/
+theorem word {f : File} (r : Reads (case f)) : Stages.Spots.holds (case f) .address 0 0x1250 = true := by
+  refine GotWords.address_found (row := 1) (addend := 0) r.machine ?_ (finds r)
+  have mem : (⟨0x1250,6,1,0⟩ : Entry) ∈ (case f).view.entries := by rw [r.entries]; exact List.mem_cons_self
+  refine GotWords.listed r.machine mem fun x mem _ => ?_
+  rw [r.entries] at mem
+  simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+  rcases mem with rfl | rfl <;> decide
+
+/-- Numbers in the code. -/
+theorem numbers {f : File} (own : f.bytes = bytes) (r : Reads (case f)) : (case f).number 369 4 = some 0xffffffeb ∧ (case f).number 376 4 = some 0x10d4 ∧ (case f).number 374 1 = some 0x8b := by
+  have at_ (k n : Nat) (some_ : 0 < n) (fits : k+n ≤ 16) := FileRows.near_part r.near some_ fits
+  unfold Case.number
+  rw [show 369 = 368+1 from rfl,at_ 1 4 (by decide) (by decide),show 376 = 368+8 from rfl,at_ 8 4 (by decide) (by decide),show 374 = 368+6 from rfl,at_ 6 1 (by decide) (by decide),
+    show (case f).bytes = bytes from own]
+  decide +kernel
+
+theorem quiet {f : File} (r : Reads (case f)) {k n : Nat} (fits : k+n ≤ 16) : (case f).file.still (368+k) n = true := by
+  unfold File.still
+  rw [show (case f).file.view.writes (case f).file.bytes = _ from r.writes]
+  simp only [List.all_cons,List.all_nil,Bool.and_true,Bool.and_eq_true,Bool.or_eq_true,decide_eq_true_eq]
+  omega
+
+/-- **The section is right**: both instructions reach `f`, and nothing else has changed. -/
+theorem section_ {f : File} (opened : File.open bytes none = .ok f) (own : f.bytes = bytes) (all : facts f.view = true) : (case f).holds 0 368 = true := by
+  have r := reads own all
+  obtain ⟨n1,n2,n3⟩ := numbers own r
+  have is : (case f).data 0 = PltCallsWitness.code := by
+    change (if _ then _ else if _ then PltCallsWitness.code else PltCallsWitness.code) = _
+    split
+    · rfl
+    · split <;> rfl
+  have key : (case f).link.key 0 1 = 0 := rfl
+  refine SectionMeans.holds (p := 368) (start := none) (keeps := fun _ => true) (joins := fun _ => false) (what := fun n => if n = 0 then (1,4) else (8,4)) ?_ ?_ (fun _ => rfl) ?_
+    (fun _ _ => rfl) ?_ ?_
+  all_goals simp only [is]
+  · exact ⟨rfl,rfl,r.near,rfl,nofun,r.allows,.inr (.inl r.closed)⟩
+  · intro n lt mark
+    have : n = 0 ∨ n = 1 := by have : n < 2 := lt; omega
+    rcases this with rfl | rfl <;> cases mark
+  · intro n lt _
+    have : n = 0 ∨ n = 1 := by have : n < 2 := lt; omega
+    rcases this with rfl | rfl
+    · refine ⟨rfl,.whole .branch 4 .signed,rfl,?_⟩
+      refine FieldMeans.branch (S := 0x160) (y := -21) (by decide) (by decide) (by decide) (by decide) (by decide) ⟨?_,quiet (k := 1) (n := 4) r (by decide)⟩ ?_
+      · exact n1
+      · have dynamic : (case f).dynamic 0 = true := by
+          unfold Case.dynamic
+          rw [show (case f).plan.dynamic 0 = true from bound_.1,show ((case f).place 0 != .missing) = true from bound_.2]
+          rfl
+        change (case f).reaches 0 0x160 0 = true
+        unfold Case.reaches
+        simp only [dynamic,ite_true,calls opened all,Bool.true_or]
+    · refine ⟨rfl,.whole (.slotRelative .address) 4 .signed,rfl,?_⟩
+      refine FieldMeans.slot (S := 0x1250) (y := 0x10d4) (by decide) (by decide) (by decide) (by decide) ⟨?_,quiet (k := 8) (n := 4) r (by decide)⟩ (fun _ => ?_) ?_
+      · exact n2
+      · exact n3
+      · exact word r
+  · rw [show (case f).bytes = bytes from own]
+    intro q lt
+    have lt : q < 16 := lt
+    by_cases one : 1 ≤ q ∧ q < 5
+    · exact .inl ⟨(1,4),by decide,one⟩
+    by_cases two : 8 ≤ q ∧ q < 12
+    · exact .inl ⟨(8,4),by decide,two⟩
+    · exact .inr ((by decide +kernel : ∀ q < 16, ¬(1 ≤ q ∧ q < 5) → ¬(8 ≤ q ∧ q < 12) → Relr.Elf.bytes bytes (368+q) = Relr.Elf.bytes PltCallsWitness.code.data q) q lt one two)
+  · intro w mem
+    rw [r.writes] at mem
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at mem
+    refine .inr (.inl ?_)
+    rcases mem with rfl | rfl | rfl <;> decide
+
+/-- **There is such a file**: its section is right, its PLT entry calls `f`, and its word in the GOT has the address of `f`. -/
+theorem example_file : ∃ c : Case, File.open c.bytes none = .ok c.file ∧ c.holds 0 368 = true ∧ c.calls 0x160 0 false = true ∧ Stages.Spots.holds c .address 0 0x1250 = true := by
+  obtain ⟨f,opened,all⟩ := opens
+  have own : f.bytes = bytes := by
+    unfold File.open at opened
+    split at opened <;> cases opened
+    rfl
+  exact ⟨case f,by rw [show (case f).bytes = bytes from own]; exact opened,section_ opened own all,calls opened all,word (reads own all)⟩
+
+#print axioms word
+#print axioms section_
+#print axioms example_file
+end ContentsExample
