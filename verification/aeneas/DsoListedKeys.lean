@@ -90,7 +90,86 @@ theorem keys_ok {content} (cells : Cells σ content) {d : Definitions (σ := σ)
     have := first.chain second
     rwa [List.append_nil] at this
 
+/-! # The keys of a library in which a name has two definitions
+
+`keys` walks the map then. -/
+
+/-- **What the proofs assume of a `HashMap`**: a walk meets each entry once, in some order. -/
+def EachEntry (σ : Type) [Foreign σ] [Calls σ] : Prop := ∀ m : Map, ∃ it l, std.collections.hash.map.HashMap.iter (σ := σ) m = ok it ∧
+  IteratorStream.Reads (std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.next (σ := σ)) it l ∧ l.Perm m.entries
+
+/-- The names of a library's walk over its map are those of the map. -/
+private theorem map_yields {it} {l : List (Slice Std.U8 × DsoSym)}
+    (reads : IteratorStream.Reads (std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.next (σ := σ)) it l) :
+    (Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedASharedLinkSliceU8SharedASharedLinkDsoSym (σ := σ)).Yields (.Map it) l := by
+  induction reads with
+  | nil stop => exact .nil ((Straight.pass stop _).trans rfl)
+  | cons step _ ih => exact .cons ((Straight.pass step _).trans rfl) ih
+
+/-- A name has a value in the map if it is one of the keys, and only then. -/
+private theorem bound_some (plain : Nat) (record : Nat → DsoSym) (key : Slice Std.U8) (rows : List (Slice Std.U8 × Std.U32)) :
+    ∀ at_ c, (bound plain record key at_ rows c).isSome ↔ c.isSome ∨ key ∈ rows.map (·.1) := by
+  induction rows with
+  | nil => intro at_ c; simp [bound]
+  | cons r rows ih =>
+    intro at_ c
+    obtain ⟨k,i⟩ := r
+    rw [bound,ih]
+    by_cases h : key = k <;> simp [h]
+
+private theorem look_some (m : Map) (key : Slice Std.U8) : (look m key).isSome ↔ key ∈ m.entries.map (·.1) := by
+  classical
+  unfold look
+  rw [Option.isSome_map,List.find?_isSome,List.mem_map]
+  constructor
+  · rintro ⟨e,mem,is⟩; exact ⟨e,mem,(by simpa using is : key = e.1).symm⟩
+  · rintro ⟨e,mem,rfl⟩; exact ⟨e,mem,by simp⟩
+
+open Definitions.keys in
+/-- **A library in which a name has two definitions still shows the names that the parser listed**, each once and in some order. -/
+theorem map_keys {content} (cells : Cells σ content) (entries : EachEntry σ) {d : Definitions (σ := σ)} {s : Source (σ := σ)} (parsed : Parsed content d s)
+    (twice : Source.impl.exact s = ok false) : ∃ it ks, d.keys = ok it ∧ (walk σ).Yields it ks ∧ ∀ q, q ∈ ks ↔ q ∈ s.list.keys.val := by
+  classical
+  have count : s.lookup.syms.val.length ≤ Std.Usize.max := by scalar_tac
+  have each (i : Nat) : ∃ r, i < s.lookup.syms.val.length → ∀ u : Std.Usize, u.val = i → s.record u = ok r := by
+    by_cases h : i < s.lookup.syms.val.length
+    · obtain ⟨r,run,_⟩ := filled_ok cells s parsed.made (Usize.ofNatCore i (by scalar_tac)) h
+      exact ⟨r,fun _ u is => by rw [← run]; congr 1; exact UScalar.eq_of_val_eq is⟩
+    · exact ⟨⟨0#u8,false,false,false,0#u8,false,0#u16,0#u64,0#u64,none⟩,fun x => absurd x h⟩
+  choose record are using each
+  have length : (Slice.len s.lookup.syms).val = s.lookup.syms.val.length := by simp
+  obtain ⟨m,run,looks⟩ := bind_all_ok Source.build_map.closure.Insts.CoreOpsFunctionFnTupleUsizeShared1DsoSym s record s.list
+    (Slice.len s.lookup.syms) parsed.listed.paired (by rw [length]; exact parsed.small) (fun i mem => are i.val (parsed.listed.inside i mem) _ (by simp)) cells
+  have build : s.build_map = ok m := (Straight.pass (show bald_dso_gnu_hash.Lookup.symbols s.lookup = ok s.lookup.syms from rfl) _).trans run
+  have mapped := map_of cells parsed.source (fun m' h => ParseRun.same ((parsed.cell m' h).symm.trans build)) build
+  have names (q : Slice Std.U8) : q ∈ m.entries.map (·.1) ↔ q ∈ s.list.keys.val := by
+    have : s.list.rows.map (·.1) = s.list.keys.val := List.map_fst_zip (Nat.le_of_eq parsed.listed.paired.symm)
+    rw [← look_some,looks,bound_some,this]; simp
+  obtain ⟨it,l,start,yields,perm⟩ := entries m
+  have reach : d.exact = ok none := by
+    unfold Definitions.exact
+    simp only [parsed.source,core.option.Option.as_deref,cells.shared,Std.bind_ok,core.option.Option.filter,
+      Definitions.exact.closure.Insts.CoreOpsFunctionFnOnceTupleShared3Shared1SourceBool.call_once,twice]
+    simp
+  have walked : d.walk none = ok (.Map it) := by
+    unfold Definitions.walk
+    exact (Straight.pass reach _).trans ((Straight.pass mapped _).trans ((Straight.pass start _).trans rfl))
+  refine ⟨⟨some ⟨some ⟨none⟩,none⟩,⟨some ⟨some ⟨.Map it,()⟩⟩,none⟩⟩,l.map (·.1),?_,?_,fun q => ?_⟩
+  · unfold Definitions.keys
+    simp only [reach,core.option.Option.filter,Std.bind_ok,core.option.Option.map,core.option.Option.is_none,core.bool.Bool.then,
+      closure_2.Insts.CoreOpsFunctionFnOnceTupleMapIterclosure.call_once,walked]
+    simp [core.option.IntoIter.into_iter,core.iter.traits.iterator.Iterator.flatten.default,core.iter.traits.iterator.Iterator.chain.default,
+      core.iter.traits.iterator.Iterator.map.default]
+  · have first := held_yields (it := IteratorSliceIter (Slice Std.U8)) (o := none) (xs := []) (fun j is => by cases is) (fun _ => rfl)
+    have second := held_yields (it := IteratorMap Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedASharedLinkSliceU8SharedASharedLinkDsoSym
+          closure_2.closure.Insts.CoreOpsFunctionFnMutTuplePairShared13Shared14SliceU8Shared15Shared16DsoSymShared18Shared19SliceU8) (o := some ⟨.Map it,()⟩) (xs := l.map (·.1))
+      (fun j is => by cases is; exact (map_yields yields).map closure_2.closure.Insts.CoreOpsFunctionFnMutTuplePairShared13Shared14SliceU8Shared15Shared16DsoSymShared18Shared19SliceU8 () (·.1) fun _ _ => rfl) (fun h => by cases h)
+    have := first.chain second
+    rwa [List.nil_append] at this
+  · rw [← names q]; exact (perm.map (·.1)).mem_iff
+
 #print axioms keys_ok
+#print axioms map_keys
 end bald_dso_definitions
 
 variable {σ : Type} [Foreign σ] [Calls σ]
