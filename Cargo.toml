@@ -349,7 +349,7 @@ bald-elf-replace-index = { path = "crates/bald-elf-replace-index", version = "4.
 bald-elf-replace-inputs = { path = "crates/bald-elf-replace-inputs", version = "2.0.0" }
 bald-elf-replace-kept = { path = "crates/bald-elf-replace-kept", version = "3.0.0" }
 bald-elf-replace-places = { path = "crates/bald-elf-replace-places", version = "1.0.0" }
-bald-elf-replace-plan-definitions = { path = "crates/bald-elf-replace-plan-definitions", version = "10.0.0" }
+bald-elf-replace-plan-definitions = { path = "crates/bald-elf-replace-plan-definitions", version = "10.1.0" }
 bald-elf-replace-population = { path = "crates/bald-elf-replace-population", version = "1.0.0" }
 bald-elf-replace-resolve-kept = { path = "crates/bald-elf-replace-resolve-kept", version = "7.0.0" }
 bald-elf-replace-routes = { path = "crates/bald-elf-replace-routes", version = "5.0.0" }
@@ -534,7 +534,7 @@ bald-input-cache-fingerprint = { path = "crates/bald-input-cache-fingerprint", v
 bald-input-cache-format = { path = "crates/bald-input-cache-format", version = "32.0.0" }
 bald-input-cache-index = { path = "crates/bald-input-cache-index", version = "2.1.0" }
 bald-input-cache-image = { path = "crates/bald-input-cache-image", version = "2.0.0" }
-bald-input-cache-io = { path = "crates/bald-input-cache-io", version = "30.0.0" }
+bald-input-cache-io = { path = "crates/bald-input-cache-io", version = "31.0.0" }
 bald-input-cache-lookup = { path = "crates/bald-input-cache-lookup", version = "8.0.0" }
 bald-input-cache-manifest = { path = "crates/bald-input-cache-manifest", version = "12.0.0" }
 bald-input-cache-merge-scan = { path = "crates/bald-input-cache-merge-scan", version = "23.0.0" }
@@ -613,7 +613,7 @@ bald-layout-assign-finish = { path = "crates/bald-layout-assign-finish", version
 bald-layout-assign-link-order = { path = "crates/bald-layout-assign-link-order", version = "1.0.0" }
 bald-layout-assign-locals = { path = "crates/bald-layout-assign-locals", version = "4.0.0" }
 bald-layout-assign-records = { path = "crates/bald-layout-assign-records", version = "3.0.0" }
-bald-layout-assign-reloc-globals = { path = "crates/bald-layout-assign-reloc-globals", version = "15.0.0" }
+bald-layout-assign-reloc-globals = { path = "crates/bald-layout-assign-reloc-globals", version = "16.0.0" }
 bald-layout-assign-relocs = { path = "crates/bald-layout-assign-relocs", version = "9.0.0" }
 bald-layout-assign-section-order = { path = "crates/bald-layout-assign-section-order", version = "6.0.0" }
 bald-layout-assign-sections = { path = "crates/bald-layout-assign-sections", version = "1.0.0" }
@@ -1096,7 +1096,7 @@ bald-output-rel-tables = { path = "crates/bald-output-rel-tables", version = "1.
 bald-output-reloc-order = { path = "crates/bald-output-reloc-order", version = "5.1.0" }
 bald-output-reservation = { path = "crates/bald-output-reservation", version = "4.0.0" }
 bald-output-rename = { path = "crates/bald-output-rename", version = "1.2.0" }
-bald-output-renamed = { path = "crates/bald-output-renamed", version = "20.0.0" }
+bald-output-renamed = { path = "crates/bald-output-renamed", version = "21.0.0" }
 bald-output-retain = { path = "crates/bald-output-retain", version = "10.0.0" }
 bald-output-retain-sparse = { path = "crates/bald-output-retain-sparse", version = "9.0.1" }
 bald-output-section-bits = { path = "crates/bald-output-section-bits", version = "3.0.0" }
