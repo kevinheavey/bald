@@ -70,34 +70,36 @@ theorem Reserved.runs {n page w w' c c'} (h : Reserved n page w w' c c') (run : 
 theorem reserved (n : Std.U64) (w : plain.Within) (c : plain.Cursor) (rules : plain.Rules)
     (h : valid rules.pages.relro.val) :
     ∃ r w' c', plain.reserve n w c rules = ok (r,w',c') ∧
-      ∀ e, r = some e → Reserved n.val rules.pages.relro.val w w' c c' ∧ (e = true → n.val ≠ 0) := by
+      ∀ e, r = some e → Reserved n.val rules.pages.relro.val w w' c c' ∧
+        e = (n.val != 0 && (c.relro_start.isNone || w.relro && decide (c.relro_end = c.address))) := by
   unfold plain.reserve
   by_cases z : n = 0#u64
   · subst z
     simp only [ite_true]
-    refine ⟨_,_,_,rfl,fun _ e => ⟨⟨⟨rfl,rfl⟩,fun _ => ⟨rfl,rfl⟩,⟨le_rfl,rfl⟩,fun no => absurd rfl no⟩,fun y => by cases e; cases y⟩⟩
+    refine ⟨_,_,_,rfl,fun _ e => ⟨⟨⟨rfl,rfl⟩,fun _ => ⟨rfl,rfl⟩,⟨le_rfl,rfl⟩,fun no => absurd rfl no⟩,by cases e; rfl⟩⟩
   have some_ : n.val ≠ 0 := fun e => z (UScalar.eq_of_val_eq e)
   obtain ⟨r,a,o,run,spec⟩ := lazy_got_boundary rules.pages c.address c.offset n h
   simp only [z,ite_false]
   obtain ⟨e,choice⟩ : ∃ e, (if core.option.Option.is_none c.relro_start = true then ok (w,true) else do
       let b1 : Bool ← if w.relro = true then ok (decide (c.relro_end = c.address)) else ok false
-      ok (w,b1) : Result (plain.Within × Bool)) = ok (w,e) := by
-    split
-    · exact ⟨_,rfl⟩
-    · split <;> simp only [bind_ok] <;> exact ⟨_,rfl⟩
+      ok (w,b1) : Result (plain.Within × Bool)) = ok (w,e) ∧
+      e = (c.relro_start.isNone || w.relro && decide (c.relro_end = c.address)) := by
+    cases c.relro_start <;> cases w.relro <;> simp [core.option.Option.is_none]
+  obtain ⟨choice,is⟩ := choice
   simp only [choice,bind_ok,run,uncurry_apply_pair]
   cases r with
   | Err m =>
     exact ⟨none,w,{ c with address := a, offset := o },by simp [core.result.Result.ok,halts,quits],by simp⟩
   | Ok u =>
     refine ⟨some e,{ w with relro := false },{ c with address := a, offset := o },
-      by simp [core.result.Result.ok,goes],fun _ _ => ?_⟩
+      by simp [core.result.Result.ok,goes],fun _ same => ?_⟩
     split at spec
     · simp at spec
     split at spec
     · simp at spec
     obtain ⟨-,stop,low,-,line⟩ := spec
-    exact ⟨⟨⟨rfl,rfl⟩,fun e => absurd e some_,⟨low,line⟩,fun _ => ⟨rfl,stop⟩⟩,fun _ => some_⟩
+    exact ⟨⟨⟨rfl,rfl⟩,fun e => absurd e some_,⟨low,line⟩,fun _ => ⟨rfl,stop⟩⟩,by
+      obtain rfl := Option.some.inj same; rw [← is]; simp [some_]⟩
 
 theorem past (s : Section) (x : Std.U64) (h : valid s.align.val) :
     ∃ r, plain.past_tbss s x = ok r ∧ ∀ v, r = some v → x.val ≤ v.val ∧ (overlay s = false → v = x) ∧
@@ -152,6 +154,22 @@ theorem Began.join {P Q R : Section → Prop} {w w' : plain.Within} {c c' c'' : 
 def toll (rules : plain.Rules) (traits : plain.Traits) (run : Bool) : Nat :=
   if traits.lazy = true ∨ (run = true ∧ (rules.relro && traits.relro) = false) then rules.pages.relro.val else 0
 
+/-- Where the RELRO range ends, once it has a start: at the cursor while its run goes on, and on a page before the cursor then. -/
+def Ending (rules : plain.Rules) (run : Bool) (c : plain.Cursor) : Prop :=
+  c.relro_start ≠ none → if run = true then c.relro_end = c.address else Mir.up c.relro_end.val rules.pages.relro.val ≤ c.address.val
+
+/-- How a section moves the end of the RELRO range. -/
+structure Stopped (rules : plain.Rules) (traits : plain.Traits) (s s' : Section) (w w' : plain.Within) (c c' : plain.Cursor) : Prop where
+  ending : Ending rules w'.relro c'
+  grows : c.relro_start ≠ none → c.relro_end.val ≤ c'.relro_end.val ∧ (w.relro = false → c'.relro_end = c.relro_end)
+  covers : lives s → (rules.relro && traits.relro) = true → c'.relro_end.val = s'.addr.val + s'.size.val
+  wakes : w.relro = false → w'.relro = true → lives s ∧ (rules.relro && traits.relro) = true
+  shuts : w.relro = true → w'.relro = false → overlay s = false ∧ (rules.relro && traits.relro) = false
+  /-- What stays writable lies past the range, except for the header of a lazy GOT. -/
+  leaves : overlay s = false → (rules.relro && traits.relro) = false → c'.relro_start ≠ none →
+    ∃ n ≤ s'.size.val, (n = 0 ∨ traits.lazy = true ∧ n = rules.lazy.val) ∧ Mir.up c'.relro_end.val rules.pages.relro.val ≤ s'.addr.val + n
+  opens : c.relro_start = none → ∀ a, c'.relro_start = some a → a.val ≤ c'.relro_end.val
+
 /-- Where a section goes. -/
 structure Put (rules : plain.Rules) (bss : Bool) (traits : plain.Traits) (s s' : Section) (w w' : plain.Within)
     (c c' : plain.Cursor) : Prop where
@@ -185,6 +203,10 @@ structure Put (rules : plain.Rules) (bss : Bool) (traits : plain.Traits) (s s' :
   /-- `.tbss` sections follow each other from a cursor of their own. -/
   hangs : (overlay s = false → w'.tbss = w.tbss) ∧ (overlay s = true → w'.tbss.map UScalar.val = some (s'.addr.val + s'.size.val) ∧
     s'.addr.val = Mir.up ((w.tbss.map UScalar.val).getD c.address.val) s.align.val)
+  /-- This needs one run of sections that RELRO protects, and no lazy GOT among them. -/
+  stops : (w.relro = true → c.relro_start ≠ none) → Ending rules w.relro c →
+    ((rules.relro && traits.relro) = true → bss = false ∧ (traits.lazy = true → rules.lazy.val = 0)) →
+    (c.relro_start ≠ none → w.relro = false → lives s → (rules.relro && traits.relro) = false) → Stopped rules traits s s' w w' c c'
 
 theorem began (over relro prev near : Bool) (from_ next : Option Std.U64) (size addr : Std.U64) (run : prev = true → from_ ≠ none)
     (is : next.map UScalar.val = if over = true then from_.map UScalar.val else
@@ -215,8 +237,49 @@ theorem began (over relro prev near : Bool) (from_ next : Option Std.U64) (size 
     · rintro h rfl
       cases over <;> cases relro <;> by_cases z : size.val = 0 <;> simp [Mir.extend,Mir.nextRun,z] at is h
 
+theorem up_up {x p : Nat} (h : 0 < p) : Mir.up (Mir.up x p) p = Mir.up x p :=
+  Nat.le_antisymm ((aligned _ p h).2.2 _ le_rfl (aligned x p h).2.1) (aligned _ p h).1
+
 theorem up_mono {x y p : Nat} (h : 0 < p) (le : x ≤ y) : Mir.up x p ≤ Mir.up y p :=
   (aligned x p h).2.2 _ (le_trans le (aligned y p h).1) (aligned y p h).2.1
+
+/-- What `place_label` does to the end of the range, for a section with memory in the image. -/
+theorem ended {c : Config} {s : State} {x : Place.Input} (ok : checked c s x) (tls : ¬x.tb = true)
+    (free : extra c s x = 0) (before : s.prev = true → s.first ≠ none)
+    (from_ : s.first ≠ none → if s.prev = true then s.stop = s.v else Mir.up s.stop c.page ≤ s.v)
+    (once : s.first ≠ none → s.prev = false → x.size ≠ 0 → x.relro = false) :
+    (if grows c s x then some (s.first.getD (addr c s x)) else s.first) ≠ none →
+      (if run s x = true then (if grows c s x then addr c s x + x.size else stopped c s x) = addr c s x + x.size
+        else Mir.up (if grows c s x then addr c s x + x.size else stopped c s x) c.page ≤ addr c s x) ∧
+      (s.first ≠ none → s.stop ≤ (if grows c s x then addr c s x + x.size else stopped c s x) ∧
+        (s.prev = false → (if grows c s x then addr c s x + x.size else stopped c s x) = s.stop)) ∧
+      (x.relro = true → x.size ≠ 0 → (if grows c s x then addr c s x + x.size else stopped c s x) = addr c s x + x.size) := by
+  have after := startsAfter ok (Bool.eq_false_iff.mpr tls)
+  have page : 0 < c.page := by simp only [checked,Bool.and_eq_true] at ok; exact valid_pos ok.1.1.1.2
+  have low := (firstAligned ok).1
+  rw [ite_eq_right tls] at low
+  have lift_ := (aligned s.v c.page page).1
+  have again := up_up (x := s.v) page
+  clear ok
+  generalize addr c s x = a at *
+  have live : (x.live = true) = (x.size ≠ 0) := by simp [Place.Input.live]
+  cases first : s.first <;> cases prev : s.prev <;> cases relro : x.relro <;> by_cases z : x.size = 0 <;>
+    simp_all [grows,stopped,initial,run,Place.Input.live,Mir.extend,Mir.nextRun,Mir.exitRun,Mir.contiguous] <;>
+    omega
+
+/-- The header of a lazy GOT ends on a boundary. -/
+theorem boundary {a n align page : Nat} (ha : valid align) (hp : valid page) (whole : n % align = 0) (stop : (a + n) % page = 0) :
+    (Mir.up a align + n) % page = 0 := by
+  have up_ := aligned a align (valid_pos ha)
+  by_cases le : align ≤ page
+  · have : (a + n) % align = 0 := Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (nests ha hp le) (Nat.dvd_of_mod_eq_zero stop))
+    have on : a % align = 0 := by
+      have := (Nat.dvd_add_iff_left (Nat.dvd_of_mod_eq_zero whole)).mpr (Nat.dvd_of_mod_eq_zero this)
+      exact Nat.mod_eq_zero_of_dvd this
+    rw [show Mir.up a align = a from Nat.le_antisymm (up_.2.2 _ le_rfl on) up_.1]
+    exact stop
+  · exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (nests hp ha (by omega))
+      (Nat.dvd_add (Nat.dvd_of_mod_eq_zero up_.2.1) (Nat.dvd_of_mod_eq_zero whole)))
 
 theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within) (c : plain.Cursor) (rules : plain.Rules)
     (fit : Fit rules) (align : valid s.align.val) (line : Line w c) (real : traits.lazy = true → zero s = false) :
@@ -363,6 +426,48 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
     rw [holds_]
     rw [grown_] at first_
     exact began _ _ _ _ _ _ k _ run₁ first_
+  have edge : overlay s = false → (w₁.relro = true → c₁.relro_start ≠ none) → Ending rules w₁.relro c₁ →
+      (c₁.relro_start ≠ none → w₁.relro = false → k.val ≠ 0 → (rules.relro && traits.relro) = false) →
+      (t.relro_start ≠ none →
+        (if t.previous_relro = true then t.relro_end.val = t.address.val
+          else Mir.up t.relro_end.val rules.pages.relro.val ≤ t.section.addr.val) ∧
+        (c₁.relro_start ≠ none → c₁.relro_end.val ≤ t.relro_end.val ∧ (w₁.relro = false → t.relro_end.val = c₁.relro_end.val)) ∧
+        ((rules.relro && traits.relro) = true → k.val ≠ 0 → t.relro_end.val = t.address.val)) := by
+    intro own before from_ once
+    have tls : ¬(input g false).tb = true := by rw [bits.1,own]; simp
+    have some_ (o : Option Std.U64) : o.map UScalar.val ≠ none ↔ o ≠ none := by cases o <;> simp
+    have m := ended yes tls free (by subst step; intro h; exact (some_ _).mpr (before h))
+      (by subst step; intro h; have := from_ ((some_ _).mp h); revert this; simp only [cursors,config]
+          cases w₁.relro
+          · simp
+          · simpa using fun e => congrArg UScalar.val e) (by subst step; exact fun h => once ((some_ _).mp h))
+    rw [advance_run rfl tls] at next
+    have f₁ := congrArg State.first next
+    have f₂ := congrArg State.stop next
+    have f₃ := congrArg State.prev next
+    have f₄ := congrArg State.v next
+    simp only at f₁ f₂ f₃ f₄
+    have va : t.section.addr.val = addr (config g) (cursors g) (input g false) := va
+    rw [← f₁,← f₂,← f₃,← f₄,← va] at m
+    intro h
+    have := m ((some_ _).mpr h)
+    subst step
+    exact ⟨this.1,fun h => this.2.1 ((some_ _).mpr h),this.2.2⟩
+  have place_ : overlay s = false → w₁.relro = false → t.section.addr.val = Mir.up c₁.address.val s.align.val := by
+    intro own off
+    have tls : ¬(input g false).tb = true := by rw [bits.1,own]; simp
+    have va : t.section.addr.val = addr (config g) (cursors g) (input g false) := va
+    rw [va,addr,ite_eq_right tls,initial,free]
+    subst step
+    simp [cursors,input,Mir.exitRun,off]
+  have flat_ : overlay s = true → t.relro_start = c₁.relro_start ∧ t.relro_end = c₁.relro_end ∧ t.address = c₁.address := by
+    intro over
+    rw [advance_tls rfl (bits.1.trans over)] at next
+    have f₁ := congrArg State.first next
+    have f₂ := congrArg State.stop next
+    have f₃ := congrArg State.v next
+    subst step
+    exact ⟨Option.map_injective (fun _ _ => UScalar.eq_of_val_eq) f₁,UScalar.eq_of_val_eq f₂,UScalar.eq_of_val_eq f₃⟩
   clear first_ grown_
   have hung : t.tbss_cursor.map UScalar.val = if overlay s = true then some (t.section.addr.val + k.val) else w₁.tbss.map UScalar.val := by
     have f : t.tbss_cursor.map UScalar.val = _ := congrArg State.tls next
@@ -401,19 +506,23 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
   | some v =>
   obtain ⟨beyond,still,over⟩ := far v rfl
   simp only [goes,bind_ok]
-  obtain ⟨q,guarded⟩ : ∃ q, (if t.previous_relro = true then if t.relro_end = t.address then ok v else ok t.relro_end
-      else ok t.relro_end : Result Std.U64) = ok q := by
-    split
-    · split <;> exact ⟨_,rfl⟩
-    · exact ⟨_,rfl⟩
+  obtain ⟨q,guarded,qv⟩ : ∃ q, (if t.previous_relro = true then if t.relro_end = t.address then ok v else ok t.relro_end
+      else ok t.relro_end : Result Std.U64) = ok q ∧ q = if t.previous_relro = true ∧ t.relro_end = t.address then v else t.relro_end := by
+    by_cases a : t.previous_relro = true <;> by_cases b : t.relro_end = t.address <;> simp [a,b]
   have small : n.val ≤ k.val := by rcases nv with z|⟨-,-,le,-⟩ <;> omega
-  obtain ⟨h,add,wrap,-⟩ := Straight.plus64 t.section.addr n (by have := safeEnd; unfold bound at this; rw [Std.U64.max_eq]; omega)
+  obtain ⟨h,add,wrap,hv⟩ := Straight.plus64 t.section.addr n (by have := safeEnd; unfold bound at this; rw [Std.U64.max_eq]; omega)
   simp only [guarded,bind_ok,add,wrap,lift]
   have result (start : Option Std.U64) (stop : Std.U64) (ranges : (w.relro = true → c.relro_start ≠ none) →
       (∀ a, c.relro_start = some a → start = some a) ∧
         (c.relro_start = none → ∀ a, start = some a → overlay s = false ∧ 0 < k.val ∧ a = t.section.addr ∧
           Guarded rules traits) ∧
-        (t.previous_relro = true → start ≠ none)) :
+        (t.previous_relro = true → start ≠ none))
+      (stops : (w.relro = true → c.relro_start ≠ none) → Ending rules w.relro c →
+        ((rules.relro && traits.relro) = true → bss = false ∧ (traits.lazy = true → rules.lazy.val = 0)) →
+        (c.relro_start ≠ none → w.relro = false → lives s → (rules.relro && traits.relro) = false) →
+        Stopped rules traits s t.section w
+          { address := w.address, offset := w.offset, relro := t.previous_relro, wrote := t.wrote_writable, tbss := t.tbss_cursor }
+          c { address := v, offset := t.offset, relro_start := start, relro_end := stop }) :
       Put rules bss traits s t.section w
         { address := w.address, offset := w.offset, relro := t.previous_relro, wrote := t.wrote_writable, tbss := t.tbss_cursor }
         c { address := v, offset := t.offset, relro_start := start, relro_end := stop } := by
@@ -427,7 +536,7 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
       rcases nv with z|⟨a,b,-⟩
       · exact .inl z
       · exact .inr ⟨a,b⟩
-    refine ⟨?_,?_,?_,⟨rfl,rfl,?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩ <;> try simp only [size]
+    refine ⟨?_,?_,?_,⟨rfl,rfl,?_⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,stops⟩ <;> try simp only [size]
     · exact same
     · exact ⟨grown,exact_⟩
     · exact ⟨safeAlign,safeEnd⟩
@@ -538,25 +647,207 @@ theorem put (s : Section) (bss : Bool) (traits : plain.Traits) (w : plain.Within
           · have := real a; simp [overlay,this] at own
         obtain ⟨rfl,rfl⟩ := on.idle z
         exact ⟨by simpa [own] using hung,hold_ own⟩
+  have over_ (own : overlay s = true) : n.val = 0 ∧ t.previous_relro = w₁.relro := by
+    refine ⟨?_,by rw [holds_,own]; rfl⟩
+    rcases nv with z|⟨a,-⟩
+    · exact z
+    · simp [overlay,real a] at own
+  have idle (z : n.val = 0) := on.idle z
+  have page := valid_pos fit.relro
+  have size : t.section.size = k := by rw [same]
   cases e
-  · exact ⟨_,_,_,_,rfl,fun _ => result _ _ fun before =>
-      ⟨(start_ before).1,fun x y z => by obtain ⟨a,b,d,e⟩ := (start_ before).2.1 x y z; exact ⟨a,b,d,.inl e⟩,(start_ before).2.2⟩⟩
-  · refine ⟨_,_,_,_,rfl,fun _ => result _ _ fun before => ?_⟩
-    obtain ⟨a,b,-⟩ := start_ before
-    have some_ := extends_ rfl
+  · refine ⟨_,_,_,_,rfl,fun _ => result _ _ (fun before =>
+      ⟨(start_ before).1,fun x y z => by obtain ⟨a,b,d,e⟩ := (start_ before).2.1 x y z; exact ⟨a,b,d,.inl e⟩,(start_ before).2.2⟩)
+      fun before from_ alone once => ?_⟩
+    cases own : overlay s with
+    | true =>
+      obtain ⟨z,pr⟩ := over_ own
+      obtain ⟨rfl,rfl⟩ := idle z
+      obtain ⟨f₁,f₂,f₃⟩ := flat_ own
+      rw [f₂,f₃,pr] at qv
+      rw [f₃] at beyond
+      refine ⟨?_,?_,fun live => absurd live.1 (by simp [own]),fun a b => (by simp only at b; rw [pr,a] at b; cases b),fun a b => ?_,fun a => (by rw [own] at a; cases a),
+        fun n a e => by have := ((start_ before).2.1 n a e).1; rw [own] at this; cases this⟩
+      · intro h
+        have := from_ (by rw [← f₁]; exact h)
+        simp only [pr]
+        cases run : w₁.relro with
+        | true => rw [run] at this; simp only [ite_true] at this ⊢; rw [qv,ite_eq_left ⟨run,this⟩]
+        | false =>
+          rw [run] at this; simp only [Bool.false_eq_true,ite_false] at this ⊢
+          rw [qv,ite_eq_right (by simp [run])]; exact le_trans this beyond
+      · intro h
+        have := from_ h
+        refine ⟨?_,fun off => by simp only; rw [qv,ite_eq_right (by simp [off])]⟩
+        simp only [qv]
+        split
+        · rename_i a; rw [a.2]; exact beyond
+        · exact le_rfl
+      · simp only at b; rw [pr,a] at b; cases b
+    | false =>
+      have is : v = t.address := still own
+      have qe : q = t.relro_end := by
+        rw [qv]; split
+        · rename_i a; exact is.trans a.2.symm
+        · rfl
+      rw [qe,is]
+      have ends_ := endV trivial own
+      -- Without a header that extends the range, the cursor is where it was, or the range ended before.
+      have back : Ending rules w₁.relro c₁ ∧ (c.relro_start ≠ none → w₁.relro = false → w.relro = false) := by
+        by_cases z : n.val = 0
+        · obtain ⟨rfl,rfl⟩ := idle z; exact ⟨from_,fun _ h => h⟩
+        · have off := (on.boundary z).1
+          have start₁ : c₁.relro_start = c.relro_start := by rw [on.same.2]
+          have stop₁ : c₁.relro_end = c.relro_end := by rw [on.same.2]
+          have far (h : c.relro_start ≠ none) : w.relro = false ∧ Mir.up c.relro_end.val rules.pages.relro.val ≤ c.address.val := by
+            have := from_ h
+            cases run : w.relro with
+            | false => rw [run] at this; exact ⟨rfl,by simpa using this⟩
+            | true =>
+              rw [run] at this; simp only [ite_true] at this
+              simp [z,run,this] at extends_
+          refine ⟨fun h => ?_,fun h _ => (far h).1⟩
+          rw [start₁] at h
+          rw [off,stop₁]
+          simp only [Bool.false_eq_true,ite_false]
+          exact le_trans (far h).2 on.moved.1
+      have start₁ : c₁.relro_start = c.relro_start := by rw [on.same.2]
+      have stop₁ : c₁.relro_end = c.relro_end := by rw [on.same.2]
+      have once₁ : c₁.relro_start ≠ none → w₁.relro = false → k.val ≠ 0 → (rules.relro && traits.relro) = false := by
+        intro h off live
+        cases is : rules.relro && traits.relro with
+        | false => rfl
+        | true =>
+          rw [start₁] at h
+          have := exact_ (alone is).1
+          rw [← is]
+          exact once h (back.2 h off) ⟨own,by rw [← this]; omega⟩
+      have far := edge own (fun h => by rw [start₁]; exact before (on.runs h)) back.1 once₁
+      refine ⟨?_,?_,?_,?_,?_,?_,?_⟩
+      · intro h
+        have := (far h).1
+        simp only at h ⊢
+        split
+        · rename_i run; rw [ite_eq_left run] at this; exact UScalar.eq_of_val_eq this
+        · rename_i run; rw [ite_eq_right run] at this; omega
+      · intro h
+        have h₁ : c₁.relro_start ≠ none := by rw [start₁]; exact h
+        have some_ : t.relro_start ≠ none := by
+          cases a : c.relro_start with
+          | none => exact absurd a h
+          | some a' => rw [(start_ before).1 a' a]; simp
+        have := (far some_).2.1 h₁
+        rw [stop₁] at this
+        refine ⟨this.1,fun off => UScalar.eq_of_val_eq (this.2 ?_)⟩
+        cases run : w₁.relro with
+        | false => rfl
+        | true => rw [on.runs run] at off; cases off
+      · intro live is
+        have live' : 0 < k.val := by have := live.2; omega
+        have run : t.previous_relro = true := by
+          rw [holds_,own,is]; simp [Mir.nextRun]; omega
+        have := (far ((start_ before).2.2 run)).2.2 is (by omega)
+        simp only [size]; rw [this]; exact ends_
+      · intro a b
+        have off : w₁.relro = false := by
+          cases run : w₁.relro with
+          | false => rfl
+          | true => rw [on.runs run] at a; cases a
+        simp only at b
+        rw [holds_,own,off] at b
+        have both : (rules.relro && traits.relro) = true ∧ k.val ≠ 0 := by
+          cases is : rules.relro && traits.relro <;> by_cases z : k.val = 0 <;> simp [Mir.nextRun,is,z] at b ⊢
+        have := exact_ (alone both.1).1
+        exact ⟨⟨own,by rw [← this]; omega⟩,both.1⟩
+      · intro a b
+        refine ⟨own,?_⟩
+        cases is : rules.relro && traits.relro with
+        | false => rfl
+        | true =>
+          have z : n.val = 0 := by
+            rcases nv with z|⟨a,rfl,-⟩
+            · exact z
+            · exact (alone is).2 a
+          obtain ⟨rfl,rfl⟩ := idle z
+          simp only at b
+          rw [holds_,own,is,a] at b
+          simp [Mir.nextRun] at b
+      · intro _ is h
+        have := (far h).1
+        rw [holds_,own,is] at this
+        exact ⟨0,Nat.zero_le _,.inl rfl,by simpa [Mir.nextRun] using this⟩
+      · intro none_ a e
+        obtain ⟨-,live,rfl,is⟩ := (start_ before).2.1 none_ a e
+        have run : t.previous_relro = true := by
+          rw [holds_,own,is]; simp [Mir.nextRun]; omega
+        have := (far ((start_ before).2.2 run)).2.2 is (by omega)
+        simp only [this]; omega
+  · have facts : n.val ≠ 0 ∧ (c.relro_start.isNone || w.relro && decide (c.relro_end = c.address)) = true := by
+      have := extends_.symm
+      rw [Bool.and_eq_true] at this
+      exact ⟨by simpa using this.1,this.2⟩
+    obtain ⟨some_,joins⟩ := facts
     have eager : traits.lazy = true := by
       rcases nv with z|⟨z,-⟩
       · exact absurd z some_
       · exact z
     have own : overlay s = false := by simp [overlay,real eager]
-    refine ⟨fun x h => by rw [a x h]; rfl,fun h x y => ⟨own,by omega,?_,.inr eager⟩,by simp⟩
-    cases f : t.relro_start with
-    | none => rw [f] at y; simpa [core.option.Option.unwrap_or] using y.symm
-    | some z =>
-      rw [f] at y
-      have := (b h z f).2.2.1
-      subst this
-      simpa [core.option.Option.unwrap_or] using y.symm
+    refine ⟨_,_,_,_,rfl,fun _ => result _ _ (fun before => ?_) fun before from_ alone once => ?_⟩
+    · obtain ⟨a,b,-⟩ := start_ before
+      refine ⟨fun x h => by rw [a x h]; rfl,fun h x y => ⟨own,by omega,?_,.inr eager⟩,by simp⟩
+      cases f : t.relro_start with
+      | none => rw [f] at y; simpa [core.option.Option.unwrap_or] using y.symm
+      | some z =>
+        rw [f] at y
+        have := (b h z f).2.2.1
+        subst this
+        simpa [core.option.Option.unwrap_or] using y.symm
+    · have is : v = t.address := still own
+      have ends_ := endV trivial own
+      have start₁ : c₁.relro_start = c.relro_start := by rw [on.same.2]
+      have stop₁ : c₁.relro_end = c.relro_end := by rw [on.same.2]
+      have off := (on.boundary some_).1
+      have not_ : (rules.relro && traits.relro) = false := by
+        cases is : rules.relro && traits.relro with
+        | false => rfl
+        | true =>
+          rcases nv with z|⟨-,rfl,-⟩
+          · exact absurd z some_
+          · exact absurd ((alone is).2 eager) some_
+      have closed_ : t.previous_relro = false := by rw [holds_,own,not_]; rfl
+      -- The range would be at the cursor, or it starts here.
+      have spot_ : t.section.addr.val = Mir.up c₁.address.val s.align.val := by
+        exact place_ own off
+      have even : n.val % s.align.val = 0 := by
+        rcases nv with z|⟨-,-,-,a⟩
+        · exact absurd z some_
+        · exact a
+      have onto : Mir.up h.val rules.pages.relro.val = h.val := by
+        have := boundary align fit.relro even (by rw [(on.boundary some_).2]; exact (aligned _ _ page).2.1 : (c₁.address.val + n.val) % rules.pages.relro.val = 0)
+        rw [← spot_,← hv] at this
+        exact Nat.le_antisymm ((aligned _ _ page).2.2 _ le_rfl this) (aligned _ _ page).1
+      have a := safeStart own
+      refine ⟨fun _ => ?_,fun h' => ?_,fun _ b => (by rw [not_] at b; cases b),fun _ b => (by simp only at b; rw [closed_] at b; cases b),fun _ _ => ⟨own,not_⟩,fun _ _ _ => ?_,fun h' x y => ?_⟩
+      · simp only [closed_,Bool.false_eq_true,ite_false,onto,is]; omega
+      · have := from_ h'
+        have none_ : c.relro_start.isNone = false := by cases x : c.relro_start; exact absurd x h'; rfl
+        rw [none_,Bool.false_or,Bool.and_eq_true,decide_eq_true_eq] at joins
+        refine ⟨?_,fun z => by rw [joins.1] at z; cases z⟩
+        simp only [joins.2]
+        have := on.moved.1; omega
+      · exact ⟨n.val,by rw [size]; exact small,.inr ⟨eager,by
+          rcases nv with z|⟨-,rfl,-⟩
+          · exact absurd z some_
+          · rfl⟩,by simp only [onto]; omega⟩
+      · have : x = t.section.addr := by
+          cases f : t.relro_start with
+          | none => rw [f] at y; simpa [core.option.Option.unwrap_or] using y.symm
+          | some z =>
+            rw [f] at y
+            have := ((start_ before).2.1 h' z f).2.2.1
+            subst this
+            simpa [core.option.Option.unwrap_or] using y.symm
+        rw [this]; simp only; omega
 
 #print axioms put
 

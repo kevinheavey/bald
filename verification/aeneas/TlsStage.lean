@@ -110,6 +110,63 @@ theorem moved_shape (scanned : Scanned t) (merged : Merged s m b t g) {x : Frame
 def Kept (a : Addresses) (r : Option bald_layout_segments.bald_layout_types.TlsInfo) : Prop :=
   a.block = r.map fun h => ⟨h.vaddr.val,h.paddr.val,h.offset.val,h.filesz.val,h.memsz.val,h.align.val⟩
 
+/-- **`tls_layout_in` gives the header of the thread-local block** and the thread pointer of a program, for sections without a script. -/
+theorem header {lld : Bool} {page : Std.U64} {outs : Slice Seg} (outputs : a.outputs = outs.val.map out)
+    {r : Option bald_layout_segments.bald_layout_types.TlsInfo × Std.U64} {members : Slice Std.Usize} (unscripted : members.val = [])
+    (run : bald_layout_segments.tls_layout_in outs .X86_64 page (lld,members) = ok r) (plain : Plain lld (a.outputs.map view))
+    (power : ∀ s ∈ a.outputs.map view, Holds s → s.align = 2^s.align.log2) (low : ∀ s ∈ a.outputs.map view, Holds s → s.addr + s.size + s.align ≤ 2^47) :
+    r.1.map (fun h => ⟨h.vaddr.val,h.paddr.val,h.offset.val,h.filesz.val,h.memsz.val,h.align.val⟩) = Mir.layout false (a.outputs.map view) ∧
+      ∀ t, Mir.layout false (a.outputs.map view) = some t → r.2.val = Mir.threadPointer t := by
+  have views : outs.val.map Extracted.view = a.outputs.map view := by
+    rw [outputs,List.map_map]
+    exact List.map_congr_left fun s _ => (view_out s).symm
+  have ok_ := Extracted.segment outs lld members page (fun s mem => by
+    have mem : s ∈ Mir.selectedFrom Extracted.view lld [] 0 outs.val := by
+      simpa only [Extracted.selectedSections,Extracted.indices,unscripted,List.map_nil] using mem
+    have back : ∀ (i : Nat) (xs : List Seg), s ∈ Mir.selectedFrom Extracted.view lld [] i xs →
+        s ∈ xs ∧ Mir.chosen lld (Extracted.view s) = true := by
+      intro i xs
+      induction xs generalizing i with
+      | nil => simp [Mir.selectedFrom]
+      | cons y ys ih =>
+        unfold Mir.selectedFrom
+        dsimp only
+        split
+        · rename_i yes
+          intro mem
+          rcases List.mem_cons.mp mem with rfl|mem
+          · exact ⟨by simp,by simpa [Mir.includeAt] using yes⟩
+          · exact ⟨List.mem_cons_of_mem _ (ih _ mem).1,(ih _ mem).2⟩
+        · intro mem
+          exact ⟨List.mem_cons_of_mem _ (ih _ mem).1,(ih _ mem).2⟩
+    obtain ⟨here,yes⟩ := back 0 _ mem
+    have mv : Extracted.view s ∈ a.outputs.map view := views ▸ List.mem_map_of_mem here
+    have holds : Holds (Extracted.view s) := by
+      obtain ⟨flag,size⟩ := (selection lld _).1.mp yes
+      refine ⟨flag,fun zero => ?_⟩
+      rcases size with no|⟨l,inputs⟩
+      · exact no zero
+      · rw [plain l _ mv flag zero] at inputs
+        cases inputs
+    have low := low _ mv holds
+    have two := power _ mv holds
+    refine ⟨?_,.inr ?_⟩
+    · unfold Extracted.fits
+      have low : s.addr.val + s.size.val + s.align.val ≤ 2^47 := low
+      have top : Std.U64.max = 2^64 - 1 := by simp [Std.U64.max,Std.U64.numBits]
+      rw [top]
+      omega
+    · exact ⟨s.align.val.log2,two⟩)
+  rw [run] at ok_
+  have ok_ : Extracted.project r = Extracted.outcome (Mir.layoutIn lld [] (outs.val.map Extracted.view)) := by
+    simpa only [WP.spec_ok,Extracted.indices,unscripted,List.map_nil] using ok_
+  rw [Mir.ordinary] at ok_
+  have first := congrArg Prod.fst ok_
+  have second := congrArg Prod.snd ok_
+  simp only [Extracted.project,Extracted.outcome] at first second
+  rw [← either plain,← views]
+  exact ⟨first,fun t is => by rw [second,is]; rfl⟩
+
 /-- The field `template` of `Addressed`: the block that Bald computes serves every
 thread-local part of the program. -/
 theorem template (scanned : Scanned t) (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
@@ -126,55 +183,9 @@ theorem template (scanned : Scanned t) (arranged : Arranged d sizes s m b t g) (
     ∀ x, t.runtime = some x → ∀ f, Table a f → a.finish ≤ f.size → f.size ≤ Relr.Mapping.limit →
       Serves f (Frames.Audit.initial x g.stored) (g.layout a t) a.block := by
   intro x own f table size small
-  have views : outs.val.map Extracted.view = a.outputs.map view := by
-    rw [outputs,List.map_map]
-    exact List.map_congr_left fun s _ => (view_out s).symm
   -- The header of the shipped function.
   have header : a.block = Mir.layout false (a.outputs.map view) := by
-    have ok_ := Extracted.segment outs lld members page (fun s mem => by
-      have mem : s ∈ Mir.selectedFrom Extracted.view lld [] 0 outs.val := by
-        simpa only [Extracted.selectedSections,Extracted.indices,unscripted,List.map_nil] using mem
-      have back : ∀ (i : Nat) (xs : List Seg), s ∈ Mir.selectedFrom Extracted.view lld [] i xs →
-          s ∈ xs ∧ Mir.chosen lld (Extracted.view s) = true := by
-        intro i xs
-        induction xs generalizing i with
-        | nil => simp [Mir.selectedFrom]
-        | cons y ys ih =>
-          unfold Mir.selectedFrom
-          dsimp only
-          split
-          · rename_i yes
-            intro mem
-            rcases List.mem_cons.mp mem with rfl|mem
-            · exact ⟨by simp,by simpa [Mir.includeAt] using yes⟩
-            · exact ⟨List.mem_cons_of_mem _ (ih _ mem).1,(ih _ mem).2⟩
-          · intro mem
-            exact ⟨List.mem_cons_of_mem _ (ih _ mem).1,(ih _ mem).2⟩
-      obtain ⟨here,yes⟩ := back 0 _ mem
-      have mv : Extracted.view s ∈ a.outputs.map view := views ▸ List.mem_map_of_mem here
-      have holds : Holds (Extracted.view s) := by
-        obtain ⟨flag,size⟩ := (selection lld _).1.mp yes
-        refine ⟨flag,fun zero => ?_⟩
-        rcases size with no|⟨l,inputs⟩
-        · exact no zero
-        · rw [plain l _ mv flag zero] at inputs
-          cases inputs
-      have low := lanes.low _ mv holds _ mv holds
-      have two := lanes.power _ mv holds
-      refine ⟨?_,.inr ?_⟩
-      · unfold Extracted.fits
-        have low : s.addr.val + s.size.val + s.align.val ≤ 2^47 := low
-        have top : Std.U64.max = 2^64 - 1 := by simp [Std.U64.max,Std.U64.numBits]
-        rw [top]
-        omega
-      · exact ⟨s.align.val.log2,two⟩)
-    rw [run] at ok_
-    have ok_ : Extracted.project r = Extracted.outcome (Mir.layoutIn lld [] (outs.val.map Extracted.view)) := by
-      simpa only [WP.spec_ok,Extracted.indices,unscripted,List.map_nil] using ok_
-    have first := congrArg Prod.fst ok_
-    simp only [Extracted.project,Extracted.outcome,Mir.ordinary] at first
-    rw [kept,← either plain,← views]
-    exact first
+    rw [kept]; exact (header outputs unscripted run plain lanes.power fun s m h => lanes.low s m h s m h).1
   obtain ⟨e,tls,shape⟩ := moved_shape scanned merged own
   -- The place of each part.
   let place : Part → Mir.Section × Nat := fun p =>
@@ -274,6 +285,7 @@ theorem template (scanned : Scanned t) (arranged : Arranged d sizes s m b t g) (
       simp only [place]
       omega
 
+#print axioms header
 #print axioms template
 
 end TlsStage

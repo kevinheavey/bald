@@ -223,7 +223,7 @@ pub fn assign_addresses<'link>(
                     || name == ".rodata"
                         && !real_rodata
                         && (!gnu_default
-                            || !bald_layout_segments::empty_rodata_start_ignored(
+                            || !bald_layout_builtin_segments::empty_rodata_start_ignored(
                                 &layout.sections.outsecs,
                                 &layout.sections.order,
                                 (target.arch, image.magic, image.headerless),

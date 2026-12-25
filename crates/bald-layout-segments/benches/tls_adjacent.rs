@@ -1,7 +1,7 @@
 //! Complete read-only TLS adjacency validation, including result destruction.
 use bald_elf_types::{SHF_ALLOC, SHF_TLS, SHF_WRITE, SHT_NOBITS, SHT_PROGBITS};
 use bald_layout_merge_types::OutputSectionId;
-use bald_layout_segments::validate_tls_adjacent;
+use bald_layout_segments::validate_tls_adjacent_in;
 use bald_test_support_output_section::section;
 use std::{hint::black_box, time::Instant};
 
@@ -85,7 +85,7 @@ fn main() {
     if shuffle {
         order.sort_unstable_by_key(|id| (id.index() as u64).wrapping_mul(0x9e3779b97f4a7c15));
     }
-    let initial = validate_tls_adjacent(&sections, &order);
+    let initial = validate_tls_adjacent_in(&sections, &order, false, None);
     let message = initial.as_ref().err().map(|e| format!("{e:#}")).unwrap_or_default();
     if let Some(path) = std::env::var_os("BALD_TLS_CAPTURE") {
         std::fs::write(path, &message).unwrap();
@@ -93,7 +93,7 @@ fn main() {
     let fingerprint = message.bytes().fold(0u64, |h, b| h.wrapping_mul(31).wrapping_add(u64::from(b)));
     let start = Instant::now();
     for _ in 0..iterations {
-        drop(black_box(validate_tls_adjacent(black_box(&sections), black_box(&order))));
+        drop(black_box(validate_tls_adjacent_in(black_box(&sections), black_box(&order), false, None)));
     }
     let ns = start.elapsed().as_nanos();
     println!(

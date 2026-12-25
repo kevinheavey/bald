@@ -13,6 +13,7 @@ bald-par.workspace = true
 bald-dynamic.workspace = true
 bald-layout-debug-unwrap.workspace = true
 bald-layout-user-placement.workspace = true
+bald-layout-builtin-segments.workspace = true
 bald-args-elf.workspace = true
 bald-layout-control.workspace = true
 bald-layout-assign-link-order.workspace = true
