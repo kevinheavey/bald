@@ -4,11 +4,14 @@ use anyhow::{Result, bail};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
+use bald_elf_abi::Shdr;
+use bald_elf_types::SHF_LINK_ORDER;
 use bald_input_storage::{ArenaAlloc, LinkStorage, par_collect_ok};
 use bald_input_types::{COMDAT_BYTES_UNKNOWN, ComdatGroup, ComdatGroupId, FileId, FileRef, SectionId};
 use bald_par::Par;
 use bald_parallel_write::{prefetch_ahead, prefetch_read};
 use bald_resolve_types::{NSHARDS, same_name};
+use bald_section_class::SectionClass;
 
 /// COMDAT group deduplication: for each GRP_COMDAT signature, the first file
 /// in link order owns the group; other files' members are discarded. Runs
@@ -271,25 +274,53 @@ fn drop_link_order_dependents(
     dropped: &mut [Option<u64>],
 ) -> Vec<Option<Vec<bool>>> {
     (par.iter_mut(&mut masks).zip(par.iter_mut(dropped)).zip(par.iter(files))).for_each(|((mask, dropped), obj)| {
-        let Some(mask) = mask.as_mut().filter(|_| obj.may_have_link_order) else {
-            return;
-        };
-        // Parse listed the link-order sections; synthetic objects list none.
-        let listed = obj.link_order_sections.iter().map(|&si| si as usize);
-        let all = obj.link_order_sections.is_empty().then_some(0..obj.sections.len()).into_iter().flatten();
-        for si in listed.chain(all) {
-            let shdr = &obj.sections[si];
-            if shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0
-                && mask.get(shdr.sh_link as usize).is_some_and(|&lost| lost)
-            {
-                if !mask[si] && obj.sec_class.get(si).is_some_and(|class| class.copied()) {
-                    *dropped = dropped.map(|d| d + shdr.sh_size);
-                }
-                mask[si] = true;
-            }
+        if let Some(mask) = mask.as_mut().filter(|_| obj.may_have_link_order) {
+            drop_followers(obj.link_order_sections, obj.sections, obj.sec_class, mask, dropped);
         }
     });
     masks
+}
+
+/// [`drop_link_order_dependents`] for one file. A follower can come before
+/// the section it follows, and that one can follow another, so look again
+/// after a pass that dropped some.
+fn drop_followers(
+    listed: &[u32],
+    sections: &[Shdr],
+    classes: &[SectionClass],
+    mask: &mut [bool],
+    dropped: &mut Option<u64>,
+) {
+    // Parse listed the link-order sections; synthetic objects list none.
+    let count = if listed.is_empty() { sections.len() } else { listed.len() };
+    let mut again = true;
+    while again {
+        again = false;
+        for at in 0..count {
+            let si = if listed.is_empty() { at } else { listed[at] as usize };
+            if follows_lost(&sections[si], mask, si) {
+                if let Some(bytes) = dropped {
+                    *bytes += copied_bytes(&sections[si], classes, si);
+                }
+                mask[si] = true;
+                again = true;
+            }
+        }
+    }
+}
+
+/// Whether section `si` is still kept and follows one that is lost. It
+/// follows none if its `sh_link` is zero.
+#[inline]
+fn follows_lost(header: &Shdr, mask: &[bool], si: usize) -> bool {
+    let owner = header.sh_link as usize;
+    header.sh_flags & SHF_LINK_ORDER != 0 && owner != 0 && !mask[si] && owner < mask.len() && mask[owner]
+}
+
+/// The bytes of section `si` if the linker would copy them.
+#[inline]
+fn copied_bytes(header: &Shdr, classes: &[SectionClass], si: usize) -> u64 {
+    if si < classes.len() && classes[si].copied() { header.sh_size } else { 0 }
 }
 
 /// Groups ahead of the shard walk whose descriptors are fetched.

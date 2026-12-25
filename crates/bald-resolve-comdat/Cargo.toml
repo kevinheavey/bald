@@ -15,11 +15,13 @@ bald-par.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 hashbrown.workspace = true
+bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
 bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-parallel-write.workspace = true
 bald-resolve-types.workspace = true
+bald-section-class.workspace = true
 
 [lints]
 workspace = true
