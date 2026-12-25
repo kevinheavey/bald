@@ -784,7 +784,7 @@ roots = ["crate::required::visit_missing", "crate::required::satisfied", "crate:
 include = ["bald_resolve_types::_", "bald_input_types::_", "bald_elf_types::_", "bald_dso_definitions::DsoSym", "bald_dso_definitions::_::import_type", "bald_dynamic::SharedObject", "bald_dynamic::DsoRef", "bald_dynamic::DsoRefKind", "bald_dynamic::_::eq"]
 arbitrary = true
 cases = "RequiredNamesCases"
-modules = { LoopRounds = [], RequiredNames = ["reports", "provided"], Straight = [], IteratorStream = [], FindMap = [], ParseRun = [], RetainedLibrary = ["reselected", "settled"], SkippedLibraries = ["search_exact", "choose_same", "skipping", "choose_takes", "settles", "settles_open"], RetainedWitness = ["Example.settled_holds", "Example.skipping_holds"] }
+modules = { LoopRounds = [], RequiredNames = ["reports", "provided"], Straight = [], IteratorStream = [], FindMap = [], ParseRun = [], RetainedLibrary = ["reselected", "settled"], SkippedLibraries = ["search_exact", "choose_same", "skipping", "choose_takes", "settles", "settles_open"], RetainedWitness = ["Example.settled_holds", "Example.settles_holds", "Example.skipping_holds"] }
 
 [layout-dyn-info]
 roots = ["crate::dynsym::name_symbols", "crate::dynsym::insert_participating", "crate::dynsym::import_groups", "crate::dynsym::symbol_order", "crate::dynsym::base_name", "crate::dynsym::name_in_parallel"]
