@@ -2619,7 +2619,7 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
   `bald_output_program_headers`, satisfies all 17 conditions of the claim about places and headers, for programs, PIEs and shared libraries.
   - Assumed of the inputs: `Ready` (for example valid alignments, and one `.got.plt`), `Plain` (what RELRO protects has bytes in the file, apart from `.tbss`), `Threaded`, and `Uses` (names like `.ctors` are not for data that
     changes later).
-  - Assumed of the drivers, as `Passed`: they hand on what these functions, `tls_layout_in`, `note_groups` and `note_segment` return, the special headers are for the sections that the claim names, a PIE or library starts
+  - Assumed of the drivers, as `Passed`: they hand on what these functions, `tls_layout_in`, `note_groups` and `note_segment` return, the special headers are for the sections that the claim names, a program with a loader has PT_PHDR, a PIE or library starts
     at address zero, and there is room for the headers.
   - The driver's own function gives the same LOADs: [LoadBuild](../verification/aeneas/LoadBuild.lean) proves that `build_load_segments` returns those of `default_segments` for ordinary links.
   - These assumptions can hold together: [LayoutExample](../verification/aeneas/LayoutExample.lean) proves those about the sections, the options and the functions behind them for a small program (`applies`), and runs the
