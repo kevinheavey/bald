@@ -118,6 +118,84 @@ theorem listed (s : InputSectionId) {ps : List (FrameMixed.Part K)} {rs : List R
   · obtain ⟨live,picks,rfl⟩ := left
     simpa [FrameCies.survivors] using numbered s live ps [] rs own picks
 
+/-- The part of section `s` that the collector's record `i` is. A frame description has the key of the CIE that its pointer names. -/
+def From (s : InputSectionId) (ps : List (FrameMixed.Part K)) (i : Item K) : Prop :=
+  i.file = s ∧ if isFde i.record then ∃ a b o c a' b', FrameMixed.Part.fde a b o c true ∈ ps ∧ FrameMixed.Part.cie a' b' c i.key ∈ ps ∧ UScalar.cast .U32 a' = o ∧
+      i.record.in_off = UScalar.cast .U32 a ∧ i.record.len.val = (b.val-a.val) % 2^32 ∧ i.record.pc_enc = c.encoding
+    else ∃ a b c, FrameMixed.Part.cie a b c i.key ∈ ps ∧ i.record.in_off = UScalar.cast .U32 a ∧ i.record.len.val = (b.val-a.val) % 2^32 ∧ i.record.pc_enc = c.encoding ∧
+      i.record.kind = if c.relative then .RelativeCie else .Cie
+
+theorem sources (s : InputSectionId) (live : Nat → Bool) (whole : List (FrameMixed.Part K)) : ∀ (ps : List (FrameMixed.Part K)) (met : List (Std.U32 × CachedCie × K))
+    (rs' : List Rec) its, Owned met ps → Picks live (ps.flatMap FrameMixed.Part.out) rs' → (∀ p ∈ ps, p ∈ whole) →
+    (∀ m ∈ met, ∃ a b, FrameMixed.Part.cie a b m.2.1 m.2.2 ∈ whole ∧ UScalar.cast .U32 a = m.1) →
+    items s (FrameCies.survivors live 0 (met.map (·.2.2))) rs' (FrameCies.survivors live met.length (ps.flatMap FrameMixed.Part.keys)) = some its → ∀ i ∈ its, From s whole i
+  | [], _, _, _, _, picks, _, _, run => by
+    cases picks
+    simp only [items,Option.some.injEq] at run
+    subst run; simp
+  | .cie a b c k :: ps, met, rs', its, own, picks, inside, known, run => by
+    obtain ⟨number,_,own⟩ := own
+    have here := inside _ List.mem_cons_self
+    have ih (rs' : List Rec) its (picks : Picks live (ps.flatMap FrameMixed.Part.out) rs') := sources s live whole ps (met ++ [(UScalar.cast .U32 a,c,k)]) rs' its own picks
+      (fun p m => inside p (List.mem_cons_of_mem _ m)) fun m there => (List.mem_append.mp there).elim (known m) fun h => by
+        rw [List.mem_singleton.mp h]; exact ⟨a,b,here,rfl⟩
+    simp only [List.map_append,List.map_cons,List.map_nil,survivors_snoc,List.length_map,Nat.zero_add,List.length_append,List.length_singleton] at ih
+    simp only [List.flatMap_cons,FrameMixed.Part.out,FrameMixed.Part.keys,List.singleton_append,FrameCies.survivors] at picks run
+    have num : (FrameParse.record a b c.key c.encoding (if c.relative then .RelativeCie else .Cie)).payload.val = met.length := number
+    cases picks with
+    | drop _ dead picks =>
+      rw [num] at dead
+      rw [dead] at run
+      exact ih _ _ picks (by rw [dead]; simpa using run)
+    | @keep _ r' _ _ yes same _ picks =>
+      rw [num] at yes
+      rw [yes] at run
+      have cie : isFde r' = false := by unfold isFde; rw [same.2.2.2]; unfold FrameParse.record; cases c.relative <;> rfl
+      simp only [items,cie,Bool.false_eq_true,ite_false,ite_true] at run
+      obtain ⟨more,ran,rfl⟩ := Option.map_eq_some_iff.mp run
+      intro i m
+      rcases List.mem_cons.mp m with rfl | m
+      · refine ⟨rfl,?_⟩
+        simp only [cie,Bool.false_eq_true,ite_false]
+        exact ⟨a,b,c,here,same.1,by rw [same.2.1]; rfl,same.2.2.1,same.2.2.2⟩
+      · exact ih _ _ picks (by rw [yes]; exact ran) i m
+  | .fde a b o c stays :: ps, met, rs', its, own, picks, inside, known, run => by
+    obtain ⟨⟨k,here⟩,own⟩ := own
+    have there := inside _ List.mem_cons_self
+    have rest := fun p m => inside p (List.mem_cons_of_mem _ m)
+    cases stays with
+    | false => exact sources s live whole ps met rs' its own (by simpa [FrameMixed.Part.out] using picks) rest known (by simpa [FrameMixed.Part.keys] using run)
+    | true =>
+      simp only [List.flatMap_cons,FrameMixed.Part.out,FrameMixed.Part.keys,ite_true,List.singleton_append,List.nil_append] at picks run
+      cases picks with
+      | drop no _ _ => simp [FrameParse.record,isFde] at no
+      | @keep _ r' _ rs' yes same number picks =>
+        have fde : isFde r' = true := by unfold isFde; rw [same.2.2.2]; rfl
+        have key : (FrameCies.survivors live 0 (met.map (·.2.2)))[r'.payload.val]? = some k := by
+          rw [number]
+          exact FrameCies.survives live _ 0 _ _ (by rw [List.getElem?_map]; exact congrArg (Option.map (·.2.2)) here) (by rw [Nat.zero_add]; exact yes)
+        simp only [items,fde,ite_true,key] at run
+        obtain ⟨more,ran,rfl⟩ := Option.map_eq_some_iff.mp run
+        intro i m
+        rcases List.mem_cons.mp m with rfl | m
+        · refine ⟨rfl,?_⟩
+          simp only [fde,ite_true]
+          obtain ⟨a',b',cie,at_⟩ := known _ (List.mem_of_getElem? here)
+          exact ⟨a,b,o,c,a',b',there,cie,at_,same.1,by rw [same.2.1]; rfl,same.2.2.1⟩
+        · exact sources s live whole ps met rs' more own picks rest known ran i m
+
+/-- **Each record comes from its section.** -/
+theorem picked (s : InputSectionId) {ps : List (FrameMixed.Part K)} {rs : List Rec} {ks : List K} {its} (own : Owned [] ps)
+    (left : Left (ps.any FrameMixed.Part.gone) (ps.flatMap FrameMixed.Part.out) (ps.flatMap FrameMixed.Part.keys) rs ks) (run : items s [] rs ks = some its) :
+    ∀ i ∈ its, From s ps i := by
+  unfold Left at left
+  split at left
+  · obtain ⟨rfl,rfl⟩ := left
+    simp only [items,Option.some.injEq] at run
+    subst run; simp
+  · obtain ⟨live,picks,rfl⟩ := left
+    exact sources s live ps ps [] rs its own picks (fun _ m => m) (by simp) (by simpa [FrameCies.survivors] using run)
+
 /-- What the walk gave of a section. -/
 def Gives (x : InputSectionId × List (FrameMixed.Part K)) (p : InputSectionId × alloc.vec.Vec Rec × alloc.vec.Vec K) : Prop :=
   p.1 = x.1 ∧ Owned [] x.2 ∧ Left (x.2.any FrameMixed.Part.gone) (x.2.flatMap FrameMixed.Part.out) (x.2.flatMap FrameMixed.Part.keys) p.2.1.val p.2.2.val
@@ -126,18 +204,22 @@ def Gives (x : InputSectionId × List (FrameMixed.Part K)) (p : InputSectionId �
 def all (xs : List (InputSectionId × List (FrameMixed.Part K))) : List (InputSectionId × Live K) := xs.flatMap fun x => (lives [] x.2).map (x.1,·)
 
 theorem linked : ∀ {xs : List (InputSectionId × List (FrameMixed.Part K))} {ps : List (InputSectionId × alloc.vec.Vec Rec × alloc.vec.Vec K)},
-    List.Forall₂ Gives xs ps → ∃ its, link ps = some its ∧ List.Forall₂ (fun (x : InputSectionId × Live K) i => Has x.1 x.2 i) (all xs) (its.filter fun i => isFde i.record)
-  | _, _, .nil => ⟨[],rfl,.nil⟩
+    List.Forall₂ Gives xs ps → ∃ its, link ps = some its ∧ List.Forall₂ (fun (x : InputSectionId × Live K) i => Has x.1 x.2 i) (all xs) (its.filter fun i => isFde i.record) ∧
+      ∀ i ∈ its, ∃ x ∈ xs, From x.1 x.2 i
+  | _, _, .nil => ⟨[],rfl,.nil,by simp⟩
   | _, _, .cons (a := x) (b := (s,rs,ks)) one more => by
-    obtain ⟨its,run,are⟩ := linked more
+    obtain ⟨its,run,are,from_⟩ := linked more
     obtain ⟨file,own,left⟩ := one
     simp only at file left
     subst file
     obtain ⟨mine,run',are'⟩ := listed x.1 own left
-    refine ⟨mine ++ its,by simp [link,run,run'],?_⟩
-    rw [List.filter_append]
-    refine List.rel_append ?_ are
-    exact List.forall₂_map_left_iff.mpr are'
+    refine ⟨mine ++ its,by simp [link,run,run'],?_,fun i m => ?_⟩
+    · rw [List.filter_append]
+      refine List.rel_append ?_ are
+      exact List.forall₂_map_left_iff.mpr are'
+    · rcases List.mem_append.mp m with m | m
+      · exact ⟨x,List.mem_cons_self,picked x.1 own left run' i m⟩
+      · exact (from_ i m).imp fun _ h => ⟨List.mem_cons_of_mem _ h.1,h.2⟩
 
 /-- **A small link keeps every FDE that the walk leaves, and no other**, in the order of the inputs. Each comes after a CIE with the key of its own one, and
 the records lie one after another. This holds for sections with any CIEs. -/
@@ -146,10 +228,10 @@ theorem serial [DecidableEq K] (eq : core.cmp.Eq K) (hash : core.hash.Hash K) (s
     (xs : List (InputSectionId × List (FrameMixed.Part K))) (gives : List.Forall₂ Gives xs (ids.val.zip parsed.val)) (few : FrameGather.count parsed.val < 2^32)
     (small : FrameGather.total parsed.val+4 < 2^64) :
     ∃ eh out, collect_serial eq hash ids parsed = ok (.Ok eh) ∧ FrameGather.Collected eh out ∧ FrameGather.Linked out ∧
-      List.Forall₂ (fun (x : InputSectionId × Live K) i => Has x.1 x.2 i) (all xs) (FrameGather.fdes out) := by
-  obtain ⟨its,run,are⟩ := linked gives
+      List.Forall₂ (fun (x : InputSectionId × Live K) i => Has x.1 x.2 i) (all xs) (FrameGather.fdes out) ∧ ∀ e ∈ out, ∃ x ∈ xs, From x.1 x.2 e.1 := by
+  obtain ⟨its,run,are,from_⟩ := linked gives
   obtain ⟨eh,out,made,good,whole⟩ := FrameGather.collected eq hash same ids parsed long its run few small
-  exact ⟨eh,out,made,good,whole.linked,by rw [whole.fdes]; exact are⟩
+  exact ⟨eh,out,made,good,whole.linked,by rw [whole.fdes]; exact are,fun e m => from_ e.1 ((whole.from_ e m).resolve_left (by simp))⟩
 
 /-- Each CIE that the walk leaves has its key. -/
 theorem rowed (live : Nat → Bool) : ∀ (ps : List (FrameMixed.Part K)) (met : List (Std.U32 × CachedCie × K)) (rs' : List Rec) (n : Nat),
@@ -236,12 +318,13 @@ theorem parallel [DecidableEq K] (eq : core.cmp.Eq K) (hash : core.hash.Hash K) 
     (xs : List (InputSectionId × List (FrameMixed.Part K))) (gives : List.Forall₂ Gives xs (ids.val.zip parsed.val)) (few : FrameGather.count parsed.val < 2^32)
     (small : FrameGather.total parsed.val+4 < 2^64) (room : parsed.val.length < Std.Usize.max) :
     ∃ eh out, bald_eh_frame_collect.parallel.collect_parallel eq hash par ids parsed = ok (.Ok eh) ∧ FrameGather.Collected eh out ∧ FrameGather.Linked out ∧
-      List.Forall₂ (fun (x : InputSectionId × Live K) i => Has x.1 x.2 i) (all xs) (FrameGather.fdes out) := by
-  obtain ⟨its,run,are⟩ := linked gives
+      List.Forall₂ (fun (x : InputSectionId × Live K) i => Has x.1 x.2 i) (all xs) (FrameGather.fdes out) ∧ ∀ e ∈ out, ∃ x ∈ xs, From x.1 x.2 e.1 := by
+  obtain ⟨its,run,are,from_⟩ := linked gives
   obtain ⟨eh,out,made,good,whole⟩ := FrameParallel.gathered eq hash same par ids parsed long its run (all_keyed long gives) few small room
-  exact ⟨eh,out,made,good,whole.linked,by rw [whole.fdes]; exact are⟩
+  exact ⟨eh,out,made,good,whole.linked,by rw [whole.fdes]; exact are,fun e m => from_ e.1 ((whole.from_ e m).resolve_left (by simp))⟩
 
 #print axioms listed
+#print axioms picked
 #print axioms parallel
 #print axioms serial
 end FrameMany

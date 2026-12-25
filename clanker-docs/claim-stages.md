@@ -403,8 +403,16 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
 - [FrameRights](../verification/aeneas/FrameRights.lean) goes from the collector's result (`FrameAnyLink.any_link`) to the same claim (`lists`). `rights` gets `Known.Right` for all fragments
   if each comes from a record of an input section (`Comes`), of which Bald's writer has the same bytes and relocations (`FrameOwn.Read`). Only the relocations of the kept records have to lead
   somewhere (`Reaches`), not those of dropped functions. The encoding of code addresses is `DW_EH_PE_pcrel | DW_EH_PE_sdata4`, as the usual compilers write it, and no relocation is in the size (`Usual`).
-  By `FrameSaid.twins`, headers with one key are equal, if each target of the collector stands for one symbol of the claim. Still assumed: `Comes`, which the walk through the
-  sections says for the most part (`FrameAny.section_exact`), and that the layout passes the collector's result on (`Placed`).
+  By `FrameSaid.twins`, headers with one key are equal, if each target of the collector stands for one symbol of the claim. Still assumed: that the layout passes the
+  collector's result on (`Placed`).
+- [FrameComes](../verification/aeneas/FrameComes.lean): the walk through the input sections (`FrameAny.section_exact`) and the collector (`any_link`) give `Comes` for each record,
+  with the header that its pointer names, and leave out the descriptions of no code. `Section` lists what this needs of an input section.
+- [FrameAll](../verification/aeneas/FrameAll.lean) puts all sections together (`lists`): the claim holds for all functions that `described` lists, if Bald keeps them (`Keeps`). By
+  [UnwindDescribes](../verification/UnwindDescribes.lean) and `FrameKept.kept`, each of them has its record in the collector's result. Still assumed: that no two of the functions share
+  an address, and what `Placed` and `Mapped` say about the layout.
+  By `witness` in [FrameRightsWitness](../verification/aeneas/FrameRightsWitness.lean), all of this holds together for a link of one object with one function, and so do `Placed` and
+  `Mapped` for its finished file. There is no witness yet for a run of `write_eh_frame` (`FrameBody.Given`). The claim is about the whole input sections, with the records of dropped
+  functions (`Selection.grown`), so both linkers read the same bytes.
 - [PltWritten](../verification/PltWritten.lean): code that jumps through a word, perhaps behind `endbr64`, is an entry of the PLT for the claim (`entry_exact`), and a word
   that the loader fills at the first call is ready if it leads to code that names its relocation and goes to the start of the PLT (`lazily_exact`). These are the forms that Bald
   writes to `.plt`, `.plt.sec` and `.iplt` on x86-64 (`PltWriter.called_exact`, `PltWriter.waits` and `IpltJump.entered`).

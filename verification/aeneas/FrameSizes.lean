@@ -247,15 +247,16 @@ theorem between_cons {row next : Nat} {r : bald_elf_abi.Rela} (here : relas[row]
   unfold between
   rw [List.drop_eq_getElem_cons low,show next-row = (next-(row+1))+1 by omega,List.take_succ_cons]
 
-/-- A loop over the rows ends. -/
+/-- A loop over the rows ends. It only says yes for a row between `a` and `b`. -/
 theorem relocated_ends (rows : ∀ (i : Std.Usize) r, relas[i.val]? = some r → inst.rela input i = ok r) (last : Std.Usize) (a b : Std.U64)
-    (upto : last.val ≤ relas.length) : ∀ (n : Nat) (row : Std.Usize), last.val-row.val = n → ∃ v, walk.relocated inst input row last a b = ok v := by
+    (upto : last.val ≤ relas.length) : ∀ (n : Nat) (row : Std.Usize), last.val-row.val = n → ∃ v, walk.relocated inst input row last a b = ok v ∧
+      (v = true → ∃ r ∈ between relas row.val last.val, a.val ≤ r.r_offset.val ∧ r.r_offset.val < b.val) := by
   intro n
   induction n with
   | zero =>
     intro row left
     have : ¬row < last := by rw [UScalar.lt_equiv]; omega
-    exact ⟨false,LoopRounds.last (by simp only [walk.relocated_loop.body,this,ite_false])⟩
+    exact ⟨false,LoopRounds.last (by simp only [walk.relocated_loop.body,this,ite_false]),by simp⟩
   | succ n ih =>
     intro row left
     have less : row < last := by rw [UScalar.lt_equiv]; omega
@@ -263,18 +264,62 @@ theorem relocated_ends (rows : ∀ (i : Std.Usize) r, relas[i.val]? = some r →
     have here := rows row _ (List.getElem?_eq_getElem (by omega))
     obtain ⟨next,plus,wrap,is⟩ := Straight.plusSize row 1#usize (by have := last.hBounds; simp at this ⊢; scalar_tac)
     have is : next.val = row.val+1 := is
-    obtain ⟨v,rest⟩ := ih next (by omega)
+    obtain ⟨v,rest,found⟩ := ih next (by omega)
+    have cut := between_cons (next := last.val) (List.getElem?_eq_getElem (show row.val < relas.length by omega)) (by omega)
+    rw [← is] at cut
     have pure_ {α : Type} (x : α) : lift x = ok x := rfl
     have both := And.intro (And.intro plus wrap) @pure_
-    have go (h : walk.relocated_loop.body inst input last a b row = ok (.cont next)) : ∃ v, walk.relocated inst input row last a b = ok v :=
-      ⟨v,(LoopRounds.more h).trans rest⟩
+    have go (h : walk.relocated_loop.body inst input last a b row = ok (.cont next)) : ∃ v, walk.relocated inst input row last a b = ok v ∧
+        (v = true → ∃ r ∈ between relas row.val last.val, a.val ≤ r.r_offset.val ∧ r.r_offset.val < b.val) :=
+      ⟨v,(LoopRounds.more h).trans rest,fun yes => by obtain ⟨r,m,x⟩ := found yes; exact ⟨r,by rw [cut]; exact List.mem_cons_of_mem _ m,x⟩⟩
     by_cases one : k = 0#u32
     · exact go (by simp only [walk.relocated_loop.body,less,ite_true,ite_false,here,bind_ok,kind,bne_iff_ne,ne_eq,one,not_true_eq_false,both])
     · by_cases two : (relas[row.val]'(by omega)).r_offset ≥ a
       · by_cases three : (relas[row.val]'(by omega)).r_offset < b
-        · exact ⟨true,LoopRounds.last (by simp only [walk.relocated_loop.body,less,ite_true,here,bind_ok,kind,bne_iff_ne,ne_eq,one,not_false_eq_true,two,three])⟩
+        · exact ⟨true,LoopRounds.last (by simp only [walk.relocated_loop.body,less,ite_true,here,bind_ok,kind,bne_iff_ne,ne_eq,one,not_false_eq_true,two,three]),
+          fun _ => ⟨_,by rw [cut]; exact List.mem_cons_self,two,three⟩⟩
         · exact go (by simp only [walk.relocated_loop.body,less,ite_true,ite_false,here,bind_ok,kind,bne_iff_ne,ne_eq,one,not_false_eq_true,two,three,both])
       · exact go (by simp only [walk.relocated_loop.body,less,ite_true,ite_false,here,bind_ok,kind,bne_iff_ne,ne_eq,one,not_false_eq_true,two,both])
+
+/-- In the usual encoding, a placeholder has a relocation for the size. -/
+theorem placeholder_usual (rows : ∀ (i : Std.Usize) r, relas[i.val]? = some r → inst.rela input i = ok r) (pos row last : Std.Usize)
+    (upto : last.val ≤ relas.length) (room : pos.val+24 ≤ Std.Usize.max) : ∃ v, walk.placeholder inst input pos 0x1b#u8 false row last = ok v ∧
+      (v = true → ∃ r ∈ between relas row.val last.val, pos.val+12 ≤ r.r_offset.val ∧ r.r_offset.val < pos.val+16) := by
+  obtain ⟨a,plus₁,wrap₁,is₁⟩ := Straight.plusSize pos 8#usize (by change _+8 ≤ _; omega)
+  change a.val = pos.val+8 at is₁
+  obtain ⟨b,plus₂,wrap₂,is₂⟩ := Straight.plusSize a 4#usize (by change _+4 ≤ _; omega)
+  change b.val = a.val+4 at is₂
+  obtain ⟨d,plus₃,wrap₃,is₃⟩ := Straight.plusSize b 4#usize (by change _+4 ≤ _; omega)
+  change d.val = b.val+4 at is₃
+  obtain ⟨v,run,found⟩ := relocated_ends rows last (UScalar.cast .U64 b) (UScalar.cast .U64 d) upto _ row rfl
+  have wide (x : Std.Usize) : (UScalar.cast .U64 x : Std.U64).val = x.val := by
+    rw [UScalar.cast_val_eq]; 
+    refine Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le x.hBounds (Nat.pow_le_pow_right (by decide) ?_))
+    simp only [UScalarTy.numBits]; have := System.Platform.numBits_eq; omega
+  have pure_ {α : Type} (x : α) : lift x = ok x := rfl
+  have both := And.intro (And.intro plus₁ wrap₁) (And.intro (And.intro plus₂ wrap₂) (And.intro (And.intro plus₃ wrap₃) @pure_))
+  refine ⟨v,?_,fun yes => ?_⟩
+  · unfold walk.placeholder
+    exact step (a := 0x1b#u8 &&& 15#u8) rfl (step (a := 4#usize) (by rw [show (0x1b#u8 &&& 15#u8 : Std.U8) = 11#u8 from by decide]; rfl) (by simp only [both,bind_ok,run]))
+  · obtain ⟨r,m,x,y⟩ := found yes
+    rw [wide] at x y
+    exact ⟨r,m,by omega,by omega⟩
+
+/-- **A description of no code goes**, unless its size has a relocation. -/
+theorem empty_usual {data : Slice Std.U8} (rows : ∀ (i : Std.Usize) r, relas[i.val]? = some r → inst.rela input i = ok r) (pos row last : Std.Usize)
+    (upto : last.val ≤ relas.length) (room : pos.val+24 ≤ Std.Usize.max) (fit : pos.val+16 ≤ data.val.length)
+    (zero : SystemLink.Frames.extent (LinkBytes.bytes data.val) 0x1b (pos.val+8) = .ok 0) {v : Option Std.U64}
+    (extent : _root_.bald_eh_frame_pc_begin.range_extent data pos 0x1b#u8 false false = ok v) (ran : walk.empty inst input v pos 0x1b#u8 false row last = ok false) :
+    ∃ r ∈ between relas row.val last.val, pos.val+12 ≤ r.r_offset.val ∧ r.r_offset.val < pos.val+16 := by
+  obtain ⟨w,run,is⟩ := FramePc.covers data pos 0x1b#u8 0 4 zero rfl (by omega)
+  rw [extent] at run
+  simp only [ok.injEq] at run
+  subst run
+  obtain rfl : w = 0#u64 := UScalar.eq_of_val_eq (by simpa using is)
+  obtain ⟨b,ends,found⟩ := placeholder_usual (inst := inst) (input := input) rows pos row last upto room
+  have same : core.option.PartialEqOption.eq core.cmp.PartialEqU64 (some 0#u64) (some 0#u64) = ok true := by simp [core.option.PartialEqOption.eq]
+  simp only [walk.empty,same,bind_ok,ite_true,ends,ok.injEq] at ran
+  exact found (by simpa using ran)
 
 theorem placeholder_ends (rows : ∀ (i : Std.Usize) r, relas[i.val]? = some r → inst.rela input i = ok r) (pos row last : Std.Usize) (enc : Std.U8)
     (upto : last.val ≤ relas.length) (room : pos.val+24 ≤ Std.Usize.max) : ∃ v, walk.placeholder inst input pos enc false row last = ok v := by
@@ -286,7 +331,7 @@ theorem placeholder_ends (rows : ∀ (i : Std.Usize) r, relas[i.val]? = some r �
       walk.relocated inst input row last (UScalar.cast .U64 b) (UScalar.cast .U64 d) = ok v := by
     obtain ⟨b,plus₂,wrap₂,is₂⟩ := Straight.plusSize a w (by omega)
     obtain ⟨d,plus₃,wrap₃,is₃⟩ := Straight.plusSize b w (by omega)
-    obtain ⟨v,run⟩ := relocated_ends rows last (UScalar.cast .U64 b) (UScalar.cast .U64 d) upto _ row rfl
+    obtain ⟨v,run,_⟩ := relocated_ends rows last (UScalar.cast .U64 b) (UScalar.cast .U64 d) upto _ row rfl
     exact ⟨b,d,v,⟨plus₂,wrap₂⟩,⟨plus₃,wrap₃⟩,run⟩
   have pure_ {α : Type} (x : α) : lift x = ok x := rfl
   have both := And.intro (And.intro plus₁ wrap₁) @pure_
