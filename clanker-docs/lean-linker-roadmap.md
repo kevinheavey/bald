@@ -2434,6 +2434,9 @@ about each function. What it says about the PLT is not checked, only that it is 
   the reference has to refuse it in the same push.
 - `-pie` with a script that starts at another address than zero. GNU ld and Bald then write a file of type EXEC, and the reference one of type DYN.
 - More random links with options that change the layout, and more kinds of real programs.
+- In 3,000 further random links (seeds from 100,000, 3,100,000 and 4,100,000 on), all files of Bald and of the reference are right. The checker has no
+  answer for two files of GNU ld: one doesn't export `_edata`, which an `--as-needed` library that it dropped defines, too (3100386), and one has an
+  empty entry in its PLT (3100724).
 
 ### Faults in Bald that this stream found
 
