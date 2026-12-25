@@ -147,7 +147,7 @@ PatchRecords	input-cache-fingerprint	src/lib.rs	Some((here as u32,	Some((here as
 PatchSparse	input-cache-fingerprint	src/lib.rs	relocated += usize::from(section.relocated);	relocated += usize::from(section.pad);	some (some ([21, 0], [22, 0]))	some none	PatchCounts	counted
 PatchPlaces	input-cache-fingerprint	src/lib.rs	sparse.hashed.checked_mul(8)?	sparse.hashed.checked_mul(16)?	some (some ([21, 0], [22, 0]))	some none	PatchLayout	layout_placed
 PatchProofs	input-cache-fingerprint	input-window-proof:src/lib.rs	Some((&blob[..start], Self { entries }))	Some((&blob[..footer], Self { entries }))	some (some (232, 64))	some none	PatchSplit	split_suffix
-PlaceHash	input-cache-fingerprint	src/lib.rs	self.winhash_off + (slot	self.sechash_off + (slot	true	false	RecordPlaces	hash_places
+PlaceHash	input-cache-fingerprint	src/lib.rs	self.winhash_off + (slot	self.winhash_off + word + (slot	true	false	RecordPlaces	hash_places
 PlaceSymbol	input-cache-fingerprint	src/lib.rs	self.sym_size_off + symbol.index()	self.sym_size_off + 1 + symbol.index()	true	false	RecordPlaces	symbol_place
 PlaceRecord	input-cache-fingerprint	src/lib.rs	Some(PatchBlobSpan { offset, bytes })	Some(PatchBlobSpan { offset: bytes.len(), bytes })	true	false	RecordPlaces	record_place
 CommitHash	fast-relink-commit	src/lib.rs	&patch_file.new_chash.to_le_bytes()	&patch_file.input_size.to_le_bytes()	true	false	CommitFields	fields_written
