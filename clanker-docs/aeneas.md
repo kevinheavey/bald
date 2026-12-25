@@ -2089,7 +2089,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
 - [FrameWritten](../verification/aeneas/FrameWritten.lean) says what `render` writes for records with any number of relocations, such as those of C++ functions with
   an exception table, in every kind of output. By `cie_exact` and `fde_exact`, a record has its input's bytes, each field has the value that the Lean linker gives
   it, an FDE has the distance to its CIE, and the table gets the address of its code. By `written` ([FrameWrittenRun](../verification/aeneas/FrameWrittenRun.lean)),
-  `write_run` leaves each of them at its place, or returns an error. By `reads_code`, the Lean linker reads that address back in the encoding of
+  `write_run` leaves each of them at its place, or returns an error. By `witness` ([FrameWrittenWitness](../verification/aeneas/FrameWrittenWitness.lean)), all hypotheses
+  of `written` hold together for a header and a frame description. By `reads_code`, the Lean linker reads that address back in the encoding of
   all usual compilers. The step for one relocation is in [FrameFields](../verification/aeneas/FrameFields.lean), for all relocation types that x86-64 has there except
   `R_X86_64_PC16` and `R_X86_64_GOTPCREL`. By `copied` ([FrameCopied](../verification/aeneas/FrameCopied.lean)), such a record is a copy of the input's in the
   sense of [the claim](claim-stages.md#unwinding), if all its references are distances of 32 bits. By `listed` ([FrameListed](../verification/aeneas/FrameListed.lean)), the claim finds the record of

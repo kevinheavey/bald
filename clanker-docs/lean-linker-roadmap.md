@@ -2312,7 +2312,8 @@ kind of x86-64 output. Then the table of resolvers that a static program runs. S
 
 **Proved:** [how the claim finds the records](claim-stages.md#unwinding) that a file has, the search table that Bald writes (`FrameTable`), [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
 functions (`IpltSlots`), that their stubs jump through them (`IpltJump`), the PLT with its words and relocations (`PltWriter`), and what Bald writes for a record with any number of relocations (`FrameWritten`). Bald collects from an input section
-exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), a small link keeps exactly those whose code it keeps, each with its own header (`FrameMany.serial`), as does `collect_with_policy` for links of any size (`FrameAnyLink.any_link`), both read the same encoding from a header (`CieAgrees`), and Bald reads every header that the Lean linker accepts (`CieAccepts`).
+exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), a small link keeps exactly those whose code it keeps, each with its own header (`FrameMany.serial`), as does `collect_with_policy` for links of any size (`FrameAnyLink.any_link`), both read the same encoding from a header (`CieAgrees`), and Bald reads every header that the Lean linker accepts (`CieAccepts`). [FrameWitness](../verification/aeneas/FrameWitness.lean) and
+[FrameWrittenWitness](../verification/aeneas/FrameWrittenWitness.lean) show with a small link that the hypotheses of `any_link` and `written` hold together.
 
 **What Aeneas says** about the functions behind the claim, on 2026-12-24:
 
