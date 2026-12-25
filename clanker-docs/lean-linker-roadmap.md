@@ -2249,11 +2249,14 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   - The two version tables (`.gnu.version_r`, `.gnu.version_d`), and the list of tags in the dynamic section for x86-64.
   - Layout sorts the exports by bucket and moves their names, versions and rows with them.
   - Each symbol gets the row of `.dynsym` that layout gave it (`SymbolPlaces.placed`).
+  - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
+  - The SysV hash table: a loader finds every symbol through it.
+- **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
 
 **Next**
-- The contents of a row of `.dynsym`: imported and defined symbols are proved on `claude/stream-124-records`. Aliases, linker and script symbols are not.
-- `GnuHashShape::new` gives what the proof of the GNU table assumes. The SysV hash table and the string table.
-- Join the parts with `TablesClaim`. The version tables are ready for it (`SystemLinkVersionBytes`).
+- The remaining rows of `.dynsym`: symbols of the linker and of scripts, common symbols and indirect functions.
+- The string table and the bytes of the rows (`write_symbol_payloads`).
+- Join the parts with `TablesClaim`.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 
 **For stream 129.** Three differences between the reference and Bald, where GNU ld 2.42 does what Bald does:
