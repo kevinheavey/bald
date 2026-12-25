@@ -10,31 +10,20 @@ set_option linter.unusedSimpArgs false
 
 inductive Toy | mk
 
-instance : Foreign Toy where
+instance : Foreign Toy := { SharedTypes.units with
   type0 := Unit
   type1 := Unit
   type2 := Unit
   type3 := Unit
   type4 := Unit
   type5 := Unit
-  type6 := Unit
-  type7 := Unit
-  type8 := Unit
-  type9 := Unit
-  type10 := Unit
-  type11 := Unit
-  type12 := Unit
-  type13 := Unit
-  type14 := Unit
-  type15 := Unit
-  type16 := Unit
-  type17 := Std.U32
+  type6 := Std.U32 }
 
 def some_ {T : Type} (l : List T) (h : l.length ≤ 16 := by decide) : Slice T := Slice.from l (by scalar_tac)
 
 def code : Slice Std.U8 := some_ [0x66#u8,0x48#u8,0x8d#u8,0x3d#u8,0#u8,0#u8,0#u8,0#u8,0x66#u8,0x66#u8,0x48#u8,0xe8#u8,0#u8,0#u8,0#u8,0#u8]
-def variable_ : Slice Std.U8 := some_ [120#u8]
-def resolver_ : Slice Std.U8 := some_ [95#u8,95#u8,116#u8,108#u8,115#u8,95#u8,103#u8,101#u8,116#u8,95#u8,97#u8,100#u8,100#u8,114#u8]
+/-- The names `x` and `__tls_get_addr` -/
+def strings : Slice Std.U8 := Slice.from [0#u8,120#u8,0#u8,95#u8,95#u8,116#u8,108#u8,115#u8,95#u8,103#u8,101#u8,116#u8,95#u8,97#u8,100#u8,100#u8,114#u8] (by simp; scalar_tac)
 
 /-- R_X86_64_TLSGD against symbol 1, and R_X86_64_PLT32 against symbol 2 -/
 def first : bald_elf_abi.Rela := ⟨4#u64,4294967315#u64,(-4)#i64⟩
@@ -52,41 +41,41 @@ instance : Calls Toy where
   function6 := fun _ _ => fail .panic
   function7 := fun _ => fail .panic
   function8 := fun _ => fail .panic
-  function9 := fun _ _ _ _ _ => fail .panic
-  function10 := fun _ _ _ _ _ => fail .panic
-  function11 := fun _ _ => fail .panic
-  function12 := fun _ _ _ _ _ _ _ _ => fail .panic
-  function13 := fun _ _ => ok (.Ok code)
-  function14 := fun _ _ _ => fail .panic
-  function15 := fail .panic
-  function16 := fail .panic
-  function17 := fail .panic
+  function9 := fun _ e _ => ok e
+  function10 := fun _ _ _ r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())
+  function11 := fun _ _ _ _ _ => fail .panic
+  function12 := fun _ _ _ _ _ => fail .panic
+  function13 := fun _ _ => fail .panic
+  function14 := fun _ _ _ _ _ _ _ _ => fail .panic
+  function15 := fun _ _ => fail .panic
+  function16 := fun _ _ => fail .panic
+  function17 := fun _ _ _ => fail .panic
   function18 := fail .panic
-  function19 := fun _ _ e => ok (.Err e)
-  function20 := fun _ => ok "type"
-  function21 := fun _ => ok ()
-  function22 := fun e _ => ok e
-  function23 := fun _ n => ok (if n = 1#u32 then variable_ else if n = 2#u32 then resolver_ else Slice.new _)
-  function24 := fun _ => fail .panic
-  function25 := fun _ => fail .panic
-  function26 := fun _ i => ok (rows i.val)
-  function27 := fun _ _ => fail .panic
-  function28 := fun _ => ok ⟨0#usize,3#usize⟩
-  -- The code goes to the first output section, and nothing else is copied.
-  function29 := fun _ i => ok (some (if i = 1#usize then 4294967295#u32 else 0#u32))
-  function30 := fun _ _ => ok false
-  function31 := fun _ _ _ _ _ => ok ()
-  function32 := fun _ _ _ _ => ok ()
-  function33 := fun _ _ => fail .panic
-  function34 := fun _ _ => ok ()
-  function35 := fun _ _ _ _ => fail .panic
-  function36 := fun _ => fail .panic
-  function37 := fun _ _ _ _ _ _ _ _ => fail .panic
-  function38 := fun _ _ _ _ _ _ => fail .panic
-  function39 := fun _ _ => ok ()
-  function40 := fun _ _ => ok (.Err ())
-  function41 := fun _ _ => ok ()
-  function42 := fun _ => ok (.Ok ())
+  function19 := fail .panic
+  function20 := fail .panic
+  function21 := fail .panic
+  function22 := fun _ _ e => ok (.Err e)
+  function23 := fun _ => ok "type"
+  function24 := fun _ => ok ()
+  function25 := fun e _ => ok e
+  function26 := fun _ => fail .panic
+  function27 := fun _ => fail .panic
+  function28 := fun _ _ => fail .panic
+  function29 := fun _ => ok ⟨0#usize,3#usize⟩
+  function30 := fun _ i => ok (some (if i = 1#usize then 4294967295#u32 else 0#u32))
+  function31 := fun _ _ => ok false
+  function32 := fun _ _ _ _ _ => ok ()
+  function33 := fun _ _ _ _ => ok ()
+  function34 := fun _ _ => fail .panic
+  function35 := fun _ _ => ok ()
+  function36 := fun _ _ _ _ => fail .panic
+  function37 := fun _ => fail .panic
+  function38 := fun _ _ _ _ _ _ _ _ => fail .panic
+  function39 := fun _ _ _ _ _ _ => fail .panic
+  function40 := fun _ _ => ok ()
+  function41 := fun _ _ => ok (.Err ())
+  function42 := fun _ _ => ok ()
+  function43 := fun _ => ok (.Ok ())
 
 /-- An empty value of a field that no case reads. -/
 macro "nothing" : tactic => `(tactic| first
@@ -104,13 +93,17 @@ macro "nothing" : tactic => `(tactic| first
 
 deriving instance Inhabited for bald_resolve_types.ProvideActivation
 deriving instance Inhabited for bald_resolve_types.LostCopy
+deriving instance Inhabited for bald_input_origin.Origin
 
 def header (kind : Std.U32) (flags size : Std.U64) : bald_elf_abi.Shdr := ⟨0#u32,kind,flags,0#u64,0#u64,size,0#u32,0#u32,0#u64,0#u64⟩
 
 def object : bald_input_types.ObjectFile (σ := Toy) := by
   constructor
-  case symbols => exact some_ [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,⟨1#u32,22#u8,0#u8,0#u16,0#u64,0#u64⟩,⟨2#u32,16#u8,0#u8,0#u16,0#u64,0#u64⟩]
+  case symbols => exact some_ [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,⟨1#u32,22#u8,0#u8,0#u16,0#u64,0#u64⟩,⟨3#u32,16#u8,0#u8,0#u16,0#u64,0#u64⟩]
   case sections => exact some_ [header 0#u32 0#u64 0#u64,header 1#u32 6#u64 16#u64,header 4#u32 0#u64 48#u64]
+  case data => exact code
+  case strtab => exact strings
+  case relas => exact ⟨some_ [0#u32,1#u32],some_ [.Full table],false⟩
   all_goals nothing
 
 def names : bald_resolve_types.Resolution (σ := Toy) := by
@@ -132,6 +125,45 @@ def file : FileCx (σ := Toy) := by
   all_goals nothing
 
 def demands_ : demands.Demands := by constructor <;> nothing
+
+theorem no_table (i : Std.Usize) (h : object.relas.slots.val[i.val]? = some 0#u32 ∨ object.relas.slots.val[i.val]? = none) (other : i.val ≠ 1) :
+    bald_input_relocations.RelaTables.get object.relas i = ok (rows i.val) := by
+  have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U32) object.relas.slots i = ok object.relas.slots.val[i.val]? := rfl
+  unfold bald_input_relocations.RelaTables.get rows
+  rw [get]
+  rcases h with h | h <;> simp only [h,bind_ok,lift,ite_eq_right other] <;> rfl
+
+theorem one_table : bald_input_relocations.RelaTables.get object.relas 1#usize = ok (rows 1) := by
+  have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U32) object.relas.slots 1#usize = ok (some 1#u32) := rfl
+  have wide : (UScalar.cast .Usize 1#u32 : Std.Usize) = 1#usize := UScalar.eq_of_val_eq (by simp)
+  have less : (1#usize - 1#usize : Result Std.Usize) = ok 0#usize := by
+    obtain ⟨z,run,_,is⟩ := Straight.minusSize 1#usize 1#usize (Nat.le_refl _)
+    rw [run,show z = 0#usize from UScalar.eq_of_val_eq (by rw [is]; rfl)]
+  unfold bald_input_relocations.RelaTables.get
+  rw [get]
+  simp only [bind_ok,lift,wide,less]
+  rfl
+
+theorem section_code : bald_input_types.ObjectFile.section_bytes object 1#usize = ok (.Ok code) := by
+  have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_elf_abi.Shdr) object.sections 1#usize = ok (some (header 1#u32 6#u64 16#u64)) := rfl
+  have raw : object.decompressed = none := rfl
+  have start : (UScalar.cast .Usize 0#u64 : Std.Usize) = 0#usize := UScalar.eq_of_val_eq (by simp)
+  have width : (UScalar.cast .Usize 16#u64 : Std.Usize).val = 16 := by
+    rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by have := System.Platform.numBits_eq; rcases this with h | h <;> simp [h,UScalarTy.numBits])
+  obtain ⟨e,sum,is⟩ : ∃ e : Std.Usize, 0#usize + (UScalar.cast .Usize 16#u64 : Std.Usize) = ok e ∧ e.val = 16 := by
+    obtain ⟨z,run,_,is⟩ := Straight.plusSize 0#usize (UScalar.cast .Usize 16#u64) (by rw [width]; scalar_tac)
+    exact ⟨z,run,by rw [is,width]; rfl⟩
+  obtain ⟨t,run,same⟩ := cut code 0#usize e (by rw [is]; decide) (by rw [is]; decide)
+  have : t = code := by
+    have : nats t = nats code := by rw [same,is]; rfl
+    exact Slice.ext _ _ (List.map_injective_iff.mpr (fun _ _ => UScalar.eq_of_val_eq) this)
+  unfold bald_input_types.ObjectFile.section_bytes bald_input_types.stored
+  simp only [raw,get,bind_ok,header,lift,start,sum]
+  rw [show object.data = code from rfl,run,this]
+  split
+  · rename_i no; exact absurd no (by decide)
+  · rename_i no; exact absurd no (by decide)
+  · simp only [bind_ok,Bool.false_eq_true,ite_false]
 
 /-! ## The same file as the reference sees it -/
 
@@ -158,9 +190,8 @@ theorem shows : Shows ⟨held,info,⟨1,1,6,0,16,0,0,0⟩⟩ (nats code) where
 
 theorem read_rows : LinkReference.Edited.rowsFor held info ⟨1,1,6,0,16,0,0,0⟩ = some [row first,row second] := by decide +kernel
 
-theorem relas (i : Std.Usize) : bald_input_types.ObjectFile.relas_for object i = ok (.Ok (rows i.val)) := by
+theorem relas (i : Std.Usize) (table_ : bald_input_relocations.RelaTables.get object.relas i = ok (rows i.val)) : bald_input_types.ObjectFile.relas_for object i = ok (.Ok (rows i.val)) := by
   have none_ : core.slice.Slice.is_empty object.lazy_relas = ok true := rfl
-  have table_ : bald_input_relocations.RelaTables.get object.relas i = ok (rows i.val) := rfl
   unfold bald_input_types.ObjectFile.relas_for bald_input_types.ObjectFile.lazy_relas_for
   simp only [none_,table_,ite_true,bind_ok]
 
@@ -188,13 +219,17 @@ theorem read_code (x : X86 (σ := Toy)) : X86.Insts.Bald_reloc_scan_loopRelocSca
     unfold Relocations.is_empty
     have : Relocations.len (.Full table) = ok 2#usize := rfl
     simp only [this,bind_ok]; rfl
-  have held_ : bald_input_types.ObjectFile.section_bytes file.obj 1#usize = ok (.Ok code) := rfl
+  have held_ : bald_input_types.ObjectFile.section_bytes file.obj 1#usize = ok (.Ok code) := section_code
   have head : Slice.index_usize file.obj.sections 1#usize = ok (header 1#u32 6#u64 16#u64) := rfl
   have runs : bald_elf_types.SHF_EXECINSTR = ok 4#u64 := by simp only [bald_elf_types.SHF_EXECINSTR]; rw [Straight.shl _ _ (by decide)]; rfl
   have writes : bald_elf_types.SHF_WRITE = ok 1#u64 := by simp only [bald_elf_types.SHF_WRITE]; rw [Straight.shl _ _ (by decide)]; rfl
   unfold X86.Insts.Bald_reloc_scan_loopRelocScanU8.section
   simp only [full,held_,head,runs,writes,lift,bind_ok,Bool.false_eq_true,ite_false,core.result.Result.Insts.CoreOpsTry.branch]
   rfl
+
+theorem spelled (y : bald_elf_abi.Sym) (l : List Nat) (is : ((nats strings).drop y.st_name.val).takeWhile (· != 0) = l) :
+    bald_input_types.ObjectFile.sym_name object y = ok (name_exact strings y.st_name).choose ∧ nats (name_exact strings y.st_name).choose = l :=
+  ⟨(name_exact strings y.st_name).choose_spec.1,(name_exact strings y.st_name).choose_spec.2.trans is⟩
 
 theorem holds {x : X86 (σ := Toy)} : Held x file rows text held info where
   sections i lt := by
@@ -207,16 +242,16 @@ theorem holds {x : X86 (σ := Toy)} : Held x file rows text held info where
       · exact .inr (.inr (UScalar.eq_of_val_eq h))
     have room (n : Nat) (few : n ≤ 16) : n + 32 ≤ Std.Usize.max := by scalar_tac
     rcases cases_ with rfl | rfl | rfl
-    · refine ⟨_,_,rfl,rfl,rfl,rfl,rfl,relas _,bare x _ rfl rfl,room _ (by decide),by decide,fun no => absurd rfl no,fun rs is => ?_⟩
+    · refine ⟨_,_,rfl,rfl,rfl,rfl,rfl,relas _ (no_table _ (.inl rfl) (by decide)),bare x _ rfl rfl,room _ (by decide),by decide,fun no => absurd rfl no,fun rs is => ?_⟩
       obtain rfl : [] = rs := Option.some.inj ((by decide +kernel : _ = _).trans is)
       exact ⟨rfl,fun k r get => by have := got get; cases this⟩
-    · refine ⟨_,_,rfl,rfl,rfl,rfl,rfl,relas _,read_code x,room _ (by decide),by decide,fun _ => shows,fun rs is => ?_⟩
+    · refine ⟨_,_,rfl,rfl,rfl,rfl,rfl,relas _ one_table,read_code x,room _ (by decide),by decide,fun _ => shows,fun rs is => ?_⟩
       obtain rfl := Option.some.inj (is.symm.trans read_rows)
       refine ⟨rfl,fun k r get => ?_⟩
       have at_ : table.val[k.val]? = some r := got get
       change ([first,second].map row)[k.val]? = _
       rw [List.getElem?_map,show ([first,second] : List _)[k.val]? = some r from at_]; rfl
-    · refine ⟨_,_,rfl,rfl,rfl,rfl,rfl,relas _,bare x _ rfl rfl,room _ (by decide),by decide,fun no => absurd rfl no,fun rs is => ?_⟩
+    · refine ⟨_,_,rfl,rfl,rfl,rfl,rfl,relas _ (no_table _ (.inr rfl) (by decide)),bare x _ rfl rfl,room _ (by decide),by decide,fun no => absurd rfl no,fun rs is => ?_⟩
       obtain rfl : [] = rs := Option.some.inj ((by decide +kernel : _ = _).trans is)
       exact ⟨rfl,fun k r get => by have := got get; cases this⟩
   symbols n s at_ := by
@@ -224,9 +259,9 @@ theorem holds {x : X86 (σ := Toy)} : Held x file rows text held info where
       have : n < 3 := (Array.getElem?_eq_some_iff.mp at_).choose
       omega
     rcases this with rfl | rfl | rfl <;> cases at_
-    · exact ⟨_,_,rfl,fun no => absurd no (by decide),fun _ => rfl,rfl,rfl⟩
-    · exact ⟨_,_,rfl,fun _ => by decide,fun _ => rfl,rfl,rfl⟩
-    · exact ⟨_,_,rfl,fun no => absurd no (by decide),fun _ => rfl,rfl,rfl⟩
+    · exact ⟨_,_,rfl,fun no => absurd no (by decide),fun _ => rfl,spelled _ _ (by decide +kernel)⟩
+    · exact ⟨_,_,rfl,fun _ => by decide,fun _ => rfl,spelled _ _ (by decide +kernel)⟩
+    · exact ⟨_,_,rfl,fun no => absurd no (by decide),fun _ => rfl,spelled _ _ (by decide +kernel)⟩
 
 theorem served : LinkReference.Edited.Served (· ∈ plain) held info ⟨1,1,6,0,16,0,0,0⟩ := by
   refine ⟨_,read_rows,?_,fun r mr => ?_⟩

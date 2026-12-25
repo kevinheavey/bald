@@ -76,6 +76,7 @@ private theorem not_calls {l : List Nat} {x : LinkCrel.Record} (h : x.code ∈ p
   · constructor <;> (intro e; rw [e] at h; revert h; decide)
   all_goals rw [h]; decide
 
+omit [Calls σ] in
 /-- An access that the reference changes together with the call in the next row. -/
 theorem pair_heard {v : View} {l : List Nat} {obj : bald_input_types.ObjectFile} (h : Shows v l) {x y : LinkReference.TlsLower.Row} {c : Change}
     (made : LinkReference.TlsLower.pair none v x y = some c)
@@ -95,6 +96,44 @@ theorem pair_heard {v : View} {l : List Nat} {obj : bald_input_types.ObjectFile}
     simp only [decide_eq_true_eq]
     exact ⟨Nat.le_trans (ld_back form) (before_length ..),fits⟩
 
+private theorem first (l : List Std.U8) : (l.take (l.findIdx fun b => decide (b.val = 0))).map (·.val) = (l.map (·.val)).takeWhile (· != 0) := by
+  induction l with
+  | nil => rfl
+  | cons a l ih =>
+    by_cases z : a.val = 0
+    · simp [List.findIdx_cons,z]
+    · have : (a.val != 0) = true := by simpa using z
+      rw [List.map_cons,List.takeWhile_cons,ite_eq_left this,← ih,List.findIdx_cons]
+      simp only [z,decide_false]; rfl
+
+omit [Foreign σ] [Calls σ] in
+/-- A name is what stands in the table up to the first zero, or up to the end. -/
+theorem name_exact (table : Slice Std.U8) (at_ : Std.U32) : ∃ s, bald_input_name.c_str table at_ = ok s ∧ nats s = ((nats table).drop at_.val).takeWhile (· != 0) := by
+  have wide : (UScalar.cast .Usize at_).val = at_.val := by simp
+  unfold bald_input_name.c_str
+  simp only [lift,bind_ok]
+  split
+  · rename_i h
+    have h : table.val.length ≤ at_.val := by
+      have : (Slice.len table).val ≤ (UScalar.cast .Usize at_).val := h
+      rw [wide] at this; simpa [Slice.length] using this
+    refine ⟨_,rfl,?_⟩
+    rw [List.drop_eq_nil_of_le (by rw [size]; exact h)]
+    simp [nats,Array.to_slice,Std.Array.empty]
+  · rename_i h
+    have h : at_.val < table.val.length := by
+      have : ¬ (Slice.len table).val ≤ (UScalar.cast .Usize at_).val := h
+      rw [wide] at this; simpa [Slice.length] using this
+    have le : (UScalar.cast .Usize at_).val ≤ table.length := by rw [wide]; exact Nat.le_of_lt h
+    simp only [core.slice.index.Slice.index,core.slice.index.SliceIndexRangeFromUsizeSlice.index,le,ite_true,bind_ok,bald_input_name.nul_len]
+    generalize e : table.drop (UScalar.cast .Usize at_) = rest
+    have val : rest.val = table.val.drop at_.val := by rw [← e,← wide]; simp
+    have bound : rest.val.findIdx (fun b => decide (b.val = 0)) ≤ rest.val.length := List.findIdx_le_length
+    simp only [core.slice.index.SliceIndexRangeToUsizeSlice.index,Usize.ofNatCore_val_eq,Slice.length,bound,ite_true]
+    refine ⟨_,rfl,?_⟩
+    rw [show (nats table).drop at_.val = rest.val.map (·.val) by rw [val,nats,List.map_drop],← first]
+    simp [nats,List.slice]
+
 /-- What the reference takes and what Bald reads about the section fit together. `own` is the condition of Bald that a relocation of a thread-local
 access names a thread-local symbol. -/
 structure Matches (cx : FileCx) (text : X86Section) (rows : Relocations) (v : View) (rs : List LinkCrel.Record) : Prop where
@@ -105,6 +144,7 @@ structure Matches (cx : FileCx) (text : X86Section) (rows : Relocations) (v : Vi
   own : ∀ r ∈ rs, r.code ∈ alone → ∀ n : Std.Usize, n.val = r.symbol → Local cx.obj n
   inside : ∀ r ∈ rs, r.offset ≤ text.bytes.val.length ∧ (r.code = 19 ∨ r.code = 20 → r.offset + 4 ≤ text.bytes.val.length)
 
+omit [Calls σ] in
 /-- **What the reference takes after it made the thread-local accesses shorter, Bald's scan takes as it is.** -/
 theorem heard_of_handled {cx : FileCx} {text : X86Section} {rows : Relocations} {v : View} {rs : List LinkCrel.Record} (same : Matches cx text rows v rs)
     {good : Nat → Prop} (easy : ∀ n, good n → n ∈ plain) (all : Handled none v good (rs.map (LinkReference.TlsLower.Row.mk 0))) : Heard cx text rows 0 := by

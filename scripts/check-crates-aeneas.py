@@ -20,6 +20,10 @@ functions. The script only translates them and lists what Aeneas rejects:
 
   scripts/check-crates-aeneas.py --try --keep out ~/aeneas gc-closure crate::drain_pre
 
+With --share TYPE, the script runs no Lean either. It writes that Rust type (such as
+bald_elf_abi.Sym), as the given CRATEs have it in Lean, to verification/aeneas/SharedTypes.lean,
+and brings the types that are already there up to date.
+
 With --compare REV, the script runs no Lean. It names the crates whose translation is not
 the one of the commit REV. changed-proofs.py lists the crates for which that is worth a run.
 """
@@ -46,6 +50,8 @@ REFERENCE = ROOT / "verification"
 PROCESSES = 4
 # What parallel operations do, and lemmas about them, for entries with `parallel = true`.
 PARALLEL = ["ParModel", "ParSum", "ParLaws"]
+# Types that entries with `shared = true` take from here, so that they are the same types in Lean.
+TYPES = "SharedTypes"
 CHAIN = ROOT / "scripts/aeneas-chain.lean"
 FORMATS = ["pe", "macho", "wasm", "args", "elf", "relink"]
 FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module", "theorem"]
@@ -73,12 +79,12 @@ def catalog(form):
             raise ValueError(f"{name} uses a crate without an earlier entry")
         # The proofs of a used crate import those of the crates it uses itself.
         crate["uses"] = list(dict.fromkeys(deep for used in crate["uses"] for deep in [*crates[used]["uses"], used]))
-        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed", "seconds"} != {"roots", "cases", "modules"}:
+        if set(crate) - {"include", "exclude", "types", "functions", "uses", "models", "parallel", "opaque", "labels", "arbitrary", "zeroed", "seconds", "shared"} != {"roots", "cases", "modules"}:
             raise ValueError(f"unexpected keys for {name}")
         if not any(row["crate"] == name for row in rows):
             raise ValueError(f"no mutation for {name}")
         there = {module for other in crate["uses"] for module in crates[other]["modules"]} | {
-            generated_name(other) for other in [name, *crate["uses"]]} | {*PARALLEL}
+            generated_name(other) for other in [name, *crate["uses"]]} | {*PARALLEL, TYPES}
         # The report about the axioms finds a theorem by its name alone.
         if repeated := [theorem for theorem, times in Counter(sum(crate["modules"].values(), [])).items() if times > 1]:
             raise ValueError(f"{name} has several theorems named {', '.join(repeated)}")
@@ -245,6 +251,143 @@ def reads_code(module, generated, known):
     return known[module]
 
 
+def split_blocks(text):
+    """The text up to the namespace, its declarations with their comments, and the end."""
+    start, end = re.search(r"^namespace .*\n", text, re.M).end(), text.rindex("\nend ")
+    return text[:start], re.split(r"\n(?=/-- )", text[start:end]), text[end:]
+
+
+def declaration(block):
+    """The kind and name of a declaration, and its text without comments and line breaks."""
+    code = " ".join(re.sub(r"/-.*?-/", "", block, flags=re.S).split())
+    found = re.match(r"(?:@\[.*?\] ?)*(axiom|def|abbrev|structure|inductive|impl_def) ([\w.«»']+)", code)
+    return (*found.groups(), code) if found else ("", "", code)
+
+
+class SharedTypes:
+    """What SharedTypes.lean declares. Aeneas wrote its structures, enumerations and newtypes. The class `Foreign` there has
+    the types without a definition, and functions about them. An entry takes from it all that it would declare itself."""
+
+    def __init__(self, root=ROOT):
+        self.path = root / f"verification/aeneas/{TYPES}.lean"
+        if not self.path.exists():
+            raise ValueError(f"there is no {TYPES}.lean")
+        self.head, _, self.body = self.path.read_text().partition("\nvariable {σ : Type} [Foreign σ]\n")
+        self.declared, self.foreign = {}, {}
+        for block in self.body.split("\n\n"):
+            kind, name, code = declaration(block)
+            if not name:
+                continue
+            if foreign := re.search(r"^(?:@\[.*?\] ?)*(?:abbrev|def) \S+(.*?) := Foreign\.\w+$", code):
+                self.foreign[name] = foreign[1].removeprefix(" :").strip()
+            self.declared[name] = code
+        self.words = {name: set(re.findall(r"[\w«»'][\w.«»']*", code)) & set(self.declared) - {name}
+                      for name, code in self.declared.items()}
+
+    def needs(self, names):
+        """These declarations and those that they name."""
+        found, todo = set(), list(names)
+        while todo:
+            if (name := todo.pop()) not in found:
+                found.add(name)
+                todo += self.words[name]
+        return found
+
+    def text(self, names):
+        """What an entry that takes these names reads from the file."""
+        return "\n".join([self.head, *(self.declared[name] for name in sorted(self.needs(names)))])
+
+    def renew(self, paths, added):
+        """Take the declarations here, and `added`, from these translations, so that each follows those that it names."""
+        found = {}
+        for path in paths:
+            for block in split_blocks(path.read_text())[1]:
+                kind, name, code = declaration(block)
+                if name in {*self.declared, *added} - set(self.foreign) and kind != "axiom":
+                    if found.setdefault(name, (code, block))[0] != code:
+                        raise ValueError(f"{name} in {path.name} differs from another translation")
+        if absent := set(added) - set(found):
+            raise ValueError(f"no translation defines {sorted(absent)}")
+        blocks = {name: block for block in self.body.split("\n\n") if (name := declaration(block)[1])}
+        blocks |= {name: re.sub(r"/-.*?-/\n?", "", block, flags=re.S).strip() for name, (_, block) in found.items()}
+        order = []
+
+        def place(name):
+            if name in blocks and name not in order:
+                words = re.findall(r"[\w«»'][\w.«»']*", blocks[name])
+                for other in words:
+                    if other != name:
+                        place(other)
+                order.append(name)
+        for name in list(blocks):
+            place(name)
+        self.path.write_text("\n\n".join([f"{self.head}\nvariable {{σ : Type}} [Foreign σ]", *(blocks[name] for name in order),
+                                          f"end {TYPES}\n"]))
+
+    def bound(self):
+        """The declarations that depend on the class of foreign types."""
+        return {name for name in self.declared if self.needs([name]) & set(self.foreign)}
+
+    def aliases(self, names):
+        """The names under which proofs know these declarations: with constructors, fields and what Lean derives."""
+        found = []
+        for name in names:
+            code = self.declared[name]
+            found.append(name)
+            kind, _, _ = declaration(code)
+            if kind == "structure":
+                body = code.partition(" where ")[2]
+                found += [f"{name}.{part}" for part in ["mk", "mk.inj", "mk.injEq", "casesOn", "rec", *re.findall(r"([\w«»']+) :(?!=)", body)]]
+            elif kind == "inductive":
+                found += [f"{name}.casesOn", f"{name}.rec"]
+                for part, rest in re.findall(r"\| ([\w«»']+) ([^|]*)", code.partition(" where ")[2]):
+                    found += [f"{name}.{part}"] + [f"{name}.{part}.inj", f"{name}.{part}.injEq"] * (":" in rest and not re.fullmatch(rf": {re.escape(name)}\s*", rest))
+        return found
+
+    def take(self, path, models):
+        """Remove the shared declarations from a translation. Each must be the text that Aeneas just wrote, and a foreign type
+        may have no definition or model here, so that every entry means the same by it. Return the names."""
+        head, blocks, end = split_blocks(path.read_text())
+        kept, taken = [], set()
+        for block in blocks:
+            kind, name, code = declaration(block)
+            if name not in self.declared:
+                kept.append(block)
+                continue
+            if name in self.foreign:
+                signature = re.search(rf"axiom {re.escape(name)}(.*)$", code)
+                if name in models:
+                    raise ValueError(f"{path.name} has a model of {name}, which is arbitrary in {TYPES}.lean")
+                if not signature:
+                    raise ValueError(f"{path.name} defines {name}, which is arbitrary in {TYPES}.lean")
+                if (signature := signature[1].strip().removeprefix(":").strip()) != (self.foreign[name] or "Type"):
+                    raise ValueError(f"{name} has the type {signature} in {path.name}, but {self.foreign[name]} in {TYPES}.lean")
+            elif kind == "axiom":
+                raise ValueError(f"{path.name} leaves {name} without a definition, but {TYPES}.lean has one: include it")
+            elif code != self.declared[name]:
+                raise ValueError(f"{name} differs from {TYPES}.lean in {path.name}. Translate the shared types again.\n"
+                                 f"{TYPES}.lean: {self.declared[name]}\n{path.name}: {code}")
+            taken.add(name)
+        # A type can only be the same if all that it consists of is.
+        if absent := self.needs(taken) - taken:
+            raise ValueError(f"{path.name} takes types from {TYPES}.lean, but not {sorted(absent)}, which they need")
+        head = head.replace("public import Aeneas\n", f"public import Aeneas\npublic import {TYPES}\n", 1)
+        listed = " ".join(self.aliases(name for name in self.declared if name in taken))
+        # `x.f` looks for the function next to the type of `x`.
+        own, functions = re.search(r"^namespace (\S+)$", head, re.M)[1], {}
+        for block in kept:
+            kind, name, _ = declaration(block)
+            owner, _, function = name.rpartition(".")
+            if owner in taken and kind in {"def", "axiom"}:
+                # Some are words of Lean, such as `at`.
+                functions.setdefault(owner, []).append(f"«{function.strip('«»')}»")
+        end = f"{end.rstrip()}\n" + "".join(
+            f"\nnamespace {TYPES}.{owner}\nexport {own}.{owner} ({' '.join(names)})\nend {TYPES}.{owner}\n"
+            for owner, names in functions.items())
+        path.write_text(f"{head}export {TYPES} ({listed})\n" + "\n".join(kept) + end)
+        return taken
+
+
 def late_calls(text, types, functions):
     """Give foreign functions a class of their own, before their first use, if
     their signatures name translated types. Those follow the class for foreign types."""
@@ -272,9 +415,12 @@ def late_calls(text, types, functions):
             f"variable [ForeignCalls σ]\n\n{bodies}{text[at:]}")
 
 
-def bind_foreign(path, types, functions):
+def bind_foreign(path, types, functions, shared=False):
     """Make undeclared foreign types and functions arbitrary parameters of the translation."""
     if not types and not functions:
+        if shared:
+            head, blocks, end = split_blocks(path.read_text())
+            path.write_text(head + f"export {TYPES} (Foreign)\nvariable {{σ : Type}} [Foreign σ]\n" + "\n".join(blocks) + end)
         return
     text = path.read_text()
     fields = []
@@ -301,7 +447,8 @@ def bind_foreign(path, types, functions):
                               or f"\ndef {name} :{match[1].rstrip()} :=\n  Foreign.function{i}\n", text)
         if count != 1:
             raise ValueError(f"expected one undeclared function {name} in {path.name}")
-    parameters = ("class Foreign (model : outParam Type) where\n" + "".join(fields)
+    base = f" extends {TYPES}.Foreign model" if shared else ""
+    parameters = (f"class Foreign (model : outParam Type){base} where\n" + "".join(fields)
                   + "variable {σ : Type} [Foreign σ]\n")
     if types:
         start = re.search(r"^namespace .*\n", text, re.M).end()
@@ -319,9 +466,10 @@ def without_unused(signature):
     return signature
 
 
-def bind_rest(path, models):
+def bind_rest(path, models, outer=frozenset()):
     """Make every foreign item without a model an arbitrary parameter. The types that the
-    signatures name move to the front, so one class can hold all of the functions."""
+    signatures name move to the front, so one class can hold all of the functions. `outer` has
+    the shared declarations that depend on foreign types."""
     text = path.read_text()
     start = re.search(r"^namespace .*\n", text, re.M).end()
     blocks = re.split(r"\n(?=/-- )", text[start:text.rindex("\nend ")])
@@ -362,12 +510,13 @@ def bind_rest(path, models):
     for i, (name, field, is_type) in fields.items():
         blocks[i] = (f"abbrev {name} := Foreign.{field}\n" if is_type
                      else f"def {name} := @Calls.{field} σ _ _\n")
-    foreign = ("class Foreign (model : outParam Type) where\n" + "".join(types)
+    base = f" extends {TYPES}.Foreign model" if outer else ""
+    foreign = (f"class Foreign (model : outParam Type){base} where\n" + "".join(types)
                + "variable {σ : Type} [Foreign σ]\n")
     calls = ("class Calls (model : outParam Type) [Foreign model] where\n" + "".join(functions)
              + "variable [Calls σ]\n")
     # `impl_def` leaves out the section's variables, so one that uses them binds its own.
-    bound = {name for name, _, _ in fields.values()}
+    bound = {name for name, _, _ in fields.values()} | outer
     for i, block in enumerate(blocks):
         found = re.search(r"^(def|abbrev|structure|inductive|impl_def)\s+([\w.«»']+)", block, re.M)
         # The name of a field is not a use.
@@ -375,7 +524,8 @@ def bind_rest(path, models):
             bound.add(found[2])
             if found[1] == "impl_def":
                 blocks[i] = block[:found.end()] + " {σ : Type} [Foreign σ] [Calls σ]" + block[found.end():]
-    order = ([foreign] + [blocks[i] for i in sorted(front)] + [calls]
+    aliases, blocks[0] = re.match(r"((?:export .*\n)*)(.*)", blocks[0], re.S).groups()
+    order = ([aliases + foreign] + [blocks[i] for i in sorted(front)] + [calls]
              + [block for i, block in enumerate(blocks) if i not in front])
     path.write_text(text[:start] + "\n".join(order) + end)
 
@@ -587,6 +737,8 @@ class Mode:
         root = self.root = root or ROOT
         # The code of each translated crate, once its proofs are checked.
         self.shared, self.clean = shared or Shared(out), {}
+        # What each entry with `shared = true` takes from SharedTypes.lean.
+        self.taken = {}
         self.out = out / ("checked" if checks else "unchecked")
         # Catalogs that run in turn share a tree and what Cargo compiled from it.
         home = (home or out) / self.out.name
@@ -677,22 +829,33 @@ class Mode:
         start = next(i for i, word in enumerate(words) if "=" not in word.partition("/")[0])
         self.commands[name] = dict(word.split("=", 1) for word in words[:start]), words[start + 2:]
 
-    def translate(self, name, crate, cwd):
+    def generate(self, name, crate, cwd):
+        """Run Aeneas. Return the file that it wrote."""
         stem = name.replace("-", "_")
         self.run(cwd, self.tools["aeneas"], "-backend", "lean", "-all-computable", "-no-progress-bar",
                  "-sequential", "-abort-on-error", "-strict-joins", "-filter-trait-methods", "-dest", ".", f"{stem}.llbc")
-        module = generated_name(name)
         # Aeneas leaves a short axiom on the line of its attribute.
-        path = cwd / f"{module}.lean"
+        path = cwd / f"{generated_name(name)}.lean"
         path.write_text(re.sub(r"^(@\[.*\]) axiom ", r"\1\naxiom ", path.read_text(), flags=re.M))
+        return path
+
+    def translate(self, name, crate, cwd):
+        path, module = self.generate(name, crate, cwd), generated_name(name)
         if crate.get("parallel"):
             bind_parallel(cwd / f"{module}.lean")
         bind_image(cwd / f"{module}.lean")
         if crate.get("zeroed"):
             bind_zeroed(cwd / f"{module}.lean", crate["zeroed"])
-        bind_foreign(cwd / f"{module}.lean", crate.get("types", []), crate.get("functions", []))
+        types, functions, outer = crate.get("types", []), crate.get("functions", []), set()
+        if crate.get("shared"):
+            shared = SharedTypes(self.root)
+            taken = shared.take(path, crate["models"])
+            self.taken[name] = shared.text(taken)
+            types, functions = ([item for item in items if item not in taken] for items in (types, functions))
+            outer = shared.bound() & taken
+        bind_foreign(path, types, functions, bool(crate.get("shared")) and not crate.get("arbitrary"))
         if crate.get("arbitrary"):
-            bind_rest(cwd / f"{module}.lean", crate["models"])
+            bind_rest(path, crate["models"], frozenset(outer))
         if crate.get("models"):
             bind_models(cwd / f"{module}.lean", crate["models"],
                         [item.removeprefix("crate::").replace("::", ".") for item in crate.get("opaque", [])])
@@ -964,7 +1127,8 @@ def compare(found, home, crates, names, rev):
     def code(mode, name):
         cwd = mode.out / name
         # No theorem depends on the comments, which name the lines of the source.
-        return re.sub(r"/-.*?-/", "", mode.translate(name, crates[name], cwd)[0], flags=re.S).split()
+        text = mode.translate(name, crates[name], cwd)[0]
+        return re.sub(r"/-.*?-/", "", mode.taken.get(name, "") + text, flags=re.S).split()
 
     def attempt(step, *args):
         try:
@@ -996,6 +1160,8 @@ def compare(found, home, crates, names, rev):
             print(f"{name}: could not be translated at {rev}")
         elif new != before:
             print(f"{name}: changed")
+        elif used := [other for other in crates[name]["uses"] if other in differ]:
+            print(f"{name}: same, but its proofs read those of {', '.join(used)}")
         else:
             print(f"{name}: same")
             continue
@@ -1049,6 +1215,8 @@ def main():
     parser.add_argument("--include", action="append", default=[], metavar="PATTERN",
                         help="with --try, also translate the bodies of these items of other crates")
     parser.add_argument("--compare", metavar="REV", help="only translate, and name the crates whose translation differs from the one of REV")
+    parser.add_argument("--share", action="append", metavar="TYPE",
+                        help=f"only translate, and write this type to {TYPES}.lean; repeat it for more. The types there are brought up to date")
     parser.add_argument("--labels", action="store_true",
                         help="with --try, share the code after nested conditions instead of copying it")
     parser.add_argument("--opaque", action="append", default=[], metavar="PATTERN",
@@ -1096,6 +1264,15 @@ def main():
         if differ:
             print(f"\nProve these again: {' '.join(differ)}")
         sys.exit(bool(differ))
+    if args.share:
+        if len(catalogs) > 1 or not args.crates:
+            parser.error("--share needs the crates of one catalog that have the type")
+        with tempfile.TemporaryDirectory() as temp:
+            mode = Mode(True, found, Path(temp), Path(temp))
+            for name in args.crates:
+                mode.extract(name, catalogs[0][0][name], mode.out / name)
+            SharedTypes().renew([mode.generate(name, catalogs[0][0][name], mode.out / name) for name in args.crates], args.share)
+        return
     parts = [0] * args.shard[1] if args.shard else []
 
     def run_all(home):
@@ -1120,8 +1297,9 @@ def main():
         shared = Shared(out, crates)
         if args.keep:
             shared.compiled = set(crates)
-        if any(crate.get("parallel") for crate in selected.values()):
-            Mode(True, found, out / "parallel", reference, shared, home).prove(out, {"uses": []}, PARALLEL)
+        first = PARALLEL * any(crate.get("parallel") for crate in selected.values())
+        if first := first + [TYPES] * any(crate.get("shared") for crate in selected.values()):
+            Mode(True, found, out / "parallel", reference, shared, home).prove(out, {"uses": []}, first)
 
         def check(checks, workers):
             mode, proofs, edits = Mode(checks, found, out, reference, shared, home), [], []

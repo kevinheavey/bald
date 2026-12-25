@@ -6,26 +6,15 @@ open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald
 namespace ScanCases
 set_option linter.unusedVariables false
 
-instance : Foreign Unit where
+instance : Foreign Unit := { SharedTypes.units with
   type0 := Unit
   type1 := Unit
   type2 := Unit
   type3 := Unit
   type4 := Unit
   type5 := Unit
-  type6 := Unit
-  type7 := Unit
-  type8 := Unit
-  type9 := Unit
-  type10 := Unit
-  type11 := Unit
-  type12 := Unit
-  type13 := Unit
-  type14 := Unit
-  type15 := Unit
-  type16 := Unit
   -- A file has one section, and this is its place.
-  type17 := Std.U32
+  type6 := Std.U32 }
 /-- A 64-bit word with an absolute address -/
 def word : bald_elf_abi.Rela := ⟨0#u64,1#u64,0#i64⟩
 
@@ -42,40 +31,41 @@ instance : Calls Unit where
   function6 := fun _ _ => fail .panic
   function7 := fun _ => fail .panic
   function8 := fun _ => fail .panic
-  function9 := fun _ _ _ _ _ => fail .panic
-  function10 := fun _ _ _ _ _ => fail .panic
-  function11 := fun _ _ => fail .panic
-  function12 := fun _ _ _ _ _ _ _ _ => fail .panic
-  function13 := fun _ _ => ok (.Ok (Array.to_slice (Array.repeat 8#usize 0#u8)))
-  function14 := fun _ _ _ => fail .panic
-  function15 := fail .panic
-  function16 := fail .panic
-  function17 := fail .panic
+  function9 := fun _ e _ => ok e
+  function10 := fun _ _ _ r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())
+  function11 := fun _ _ _ _ _ => fail .panic
+  function12 := fun _ _ _ _ _ => fail .panic
+  function13 := fun _ _ => fail .panic
+  function14 := fun _ _ _ _ _ _ _ _ => fail .panic
+  function15 := fun _ _ => fail .panic
+  function16 := fun _ _ => fail .panic
+  function17 := fun _ _ _ => fail .panic
   function18 := fail .panic
-  function19 := fun _ _ e => ok (.Err e)
-  function20 := fun _ => ok "type"
-  function21 := fun _ => ok ()
-  function22 := fun e _ => ok e
-  function23 := fun s _ => ok s
-  function24 := fun _ => fail .panic
-  function25 := fun _ => fail .panic
-  function26 := fun _ _ => ok (.Full (Slice.from [word,load] (by simp; scalar_tac)))
-  function27 := fun _ _ => fail .panic
-  function28 := fun _ => ok ⟨0#usize,1#usize⟩
-  function29 := fun place _ => ok (some place)
-  function30 := fun _ _ => ok false
-  function31 := fun _ _ _ _ _ => ok ()
-  function32 := fun _ _ _ _ => ok ()
-  function33 := fun _ _ => fail .panic
-  function34 := fun _ _ => ok ()
-  function35 := fun _ _ _ _ => fail .panic
-  function36 := fun _ => fail .panic
-  function37 := fun _ _ _ _ _ _ _ _ => fail .panic
-  function38 := fun _ _ _ _ _ _ => fail .panic
-  function39 := fun _ _ => ok ()
-  function40 := fun _ _ => ok (.Err ())
-  function41 := fun _ _ => ok ()
-  function42 := fun _ => ok (.Ok ())
+  function19 := fail .panic
+  function20 := fail .panic
+  function21 := fail .panic
+  function22 := fun _ _ e => ok (.Err e)
+  function23 := fun _ => ok "type"
+  function24 := fun _ => ok ()
+  function25 := fun e _ => ok e
+  function26 := fun _ => fail .panic
+  function27 := fun _ => fail .panic
+  function28 := fun _ _ => fail .panic
+  function29 := fun _ => ok ⟨0#usize,1#usize⟩
+  function30 := fun place _ => ok (some place)
+  function31 := fun _ _ => ok false
+  function32 := fun _ _ _ _ _ => ok ()
+  function33 := fun _ _ _ _ => ok ()
+  function34 := fun _ _ => fail .panic
+  function35 := fun _ _ => ok ()
+  function36 := fun _ _ _ _ => fail .panic
+  function37 := fun _ => fail .panic
+  function38 := fun _ _ _ _ _ _ _ _ => fail .panic
+  function39 := fun _ _ _ _ _ _ => fail .panic
+  function40 := fun _ _ => ok ()
+  function41 := fun _ _ => ok (.Err ())
+  function42 := fun _ _ => ok ()
+  function43 := fun _ => ok (.Ok ())
 
 /-- An empty value of a field that no case reads. -/
 macro "nothing" : tactic => `(tactic| first
@@ -93,6 +83,8 @@ macro "nothing" : tactic => `(tactic| first
 
 deriving instance Inhabited for bald_resolve_types.ProvideActivation
 deriving instance Inhabited for bald_resolve_types.LostCopy
+deriving instance Inhabited for bald_input_origin.Origin
+instance : Inhabited bald_input_relocations.RelaTables := ⟨Slice.new _,Slice.new _,false⟩
 
 def bytes (l : List Std.U8) (h : l.length ≤ Usize.max := by scalar_tac) : Slice Std.U8 := Slice.from l h
 
@@ -154,7 +146,10 @@ def ScanAfter := match (bald_reloc_scan_loop.scan_relocations false X86.Insts.Ba
 def visited (place : bald_layout_placement.ScanTargets) (output input : Std.U64) : Option (Bool × Nat) :=
   let cx := { file with
     common := { common with section_flags := Slice.from [output] (by simp; scalar_tac) }
-    obj := { object with sections := Slice.from [⟨0#u32,1#u32,input,0#u64,0#u64,8#u64,0#u32,0#u32,0#u64,0#u64⟩] (by simp; scalar_tac) } }
+    obj := { object with
+      sections := Slice.from [⟨0#u32,1#u32,input,0#u64,0#u64,8#u64,0#u32,0#u32,0#u64,0#u64⟩] (by simp; scalar_tac)
+      data := Array.to_slice (Array.repeat 8#usize 0#u8)
+      relas := ⟨Slice.from [1#u32] (by simp; scalar_tac),Slice.from [.Full (Slice.from [word,load] (by simp; scalar_tac))] (by simp; scalar_tac),false⟩ } }
   match (bald_reloc_scan_loop.scan_sections X86.Insts.Bald_reloc_scan_loopRelocScanU8 { linker with placements := place } cx place ⟨0#usize,1#usize⟩ demands).match with
   | .ok (.Ok _,_,d) => some (!d.got.val.isEmpty,d.absolute.val.length)
   | _ => none
