@@ -94,10 +94,10 @@ private theorem offset (start : Std.U64) (n : Std.Usize) (fit : start.val + n.va
 abbrev Piece := Std.U64 × Slice Std.U8
 def plainly (p : Piece) : AnyOrder.W Std.U8 := (p.1.val,p.2.val)
 
-/-- `ps` is the write `w`, cut every 2 MiB. -/
-private def Pieces (w : Write) (ps : List Piece) : Prop :=
-  (∀ p ∈ ps, ∃ k, k * 2^21 < w.2.val.length ∧ plainly p = (w.1.val + k * 2^21,(w.2.val.drop (k * 2^21)).take (2^21))) ∧
-    ∀ k, k * 2^21 < w.2.val.length → ∃ p ∈ ps, plainly p = (w.1.val + k * 2^21,(w.2.val.drop (k * 2^21)).take (2^21))
+/-- `ps` is the write `w`, cut every `size` bytes. -/
+private def Pieces (size : Nat) (w : Write) (ps : List Piece) : Prop :=
+  (∀ p ∈ ps, ∃ k, k * size < w.2.val.length ∧ plainly p = (w.1.val + k * size,(w.2.val.drop (k * size)).take size)) ∧
+    ∀ k, k * size < w.2.val.length → ∃ p ∈ ps, plainly p = (w.1.val + k * size,(w.2.val.drop (k * size)).take size)
 
 private theorem collected {α I : Type} {it : Iterator I α} {i : I} {xs : List α} (yields : it.Yields i xs) :
     Gives (Iterator.collect.default it (core.iter.traits.collect.FromIteratorVec α) i) fun v => v.val = xs := by
@@ -112,7 +112,7 @@ private theorem collected {α I : Type} {it : Iterator I α} {i : I} {xs : List 
 /-- The vector that `pieces` returns holds the pieces of each marked write. -/
 private theorem pieces_cut (writes : Slice Write) (marks : Slice Bool) (same : marks.val.length = writes.val.length)
     (few : ∀ w ∈ writes.val, w.1.val + w.2.val.length ≤ Std.Usize.max) : Gives (pieces writes marks) fun out =>
-      ∃ pss, List.Forall₂ Pieces (((writes.val.zip marks.val).filter (·.2)).map (·.1)) pss ∧ out.val = pss.flatten := by
+      ∃ size, 0 < size ∧ ∃ pss, List.Forall₂ (Pieces size) (((writes.val.zip marks.val).filter (·.2)).map (·.1)) pss ∧ out.val = pss.flatten := by
   have both := zipped (Iterator.Yields.ofSlice writes 0) (Iterator.Yields.ofSlice marks 0) (by simp [same])
   have kept := both.filter pieces.closure.Insts.CoreOpsFunctionFnMutTupleShared3PairShared1PairU64VecU8Shared2BoolBool () (·.2) fun _ _ => rfl
   have alone := kept.map pieces.closure_1.Insts.CoreOpsFunctionFnMutTuplePairShared1PairU64VecU8Shared2BoolShared3PairU64VecU8 () (·.1) fun _ _ => rfl
@@ -120,7 +120,7 @@ private theorem pieces_cut (writes : Slice Write) (marks : Slice Bool) (same : m
   obtain ⟨pss,are,flat⟩ := YieldLoop.flatMap
     (into := core.iter.traits.collect.IntoIterator.Blanket (IteratorMap (IteratorEnumerate (IteratorChunks Std.U8))
       pieces.closure_2.closure.Insts.CoreOpsFunctionFnMutTuplePairUsizeShared6SliceU8PairU64Shared7SliceU8))
-    (fn := pieces.closure_2.Insts.CoreOpsFunctionFnMutTupleShared1PairU64VecU8MapEnumerateChunks2U8closure) Pieces () alone (by
+    (fn := pieces.closure_2.Insts.CoreOpsFunctionFnMutTupleShared1PairU64VecU8MapEnumerateChunks2U8closure) (Pieces (2^21)) () alone (by
       intro w m
       obtain ⟨v,n,rfl⟩ := List.mem_map.mp m
       have fit := few v.1 (List.of_mem_zip (List.mem_filter.mp n).1).1
@@ -180,7 +180,7 @@ private theorem pieces_cut (writes : Slice Write) (marks : Slice Bool) (same : m
   obtain rfl := YieldLoop.same_value (show ok _ = _ from e)
   refine Gives.step fun i e => ?_
   obtain rfl := YieldLoop.same_value (show ok _ = _ from e)
-  exact (collected flat).imp fun out is => ⟨pss,are,is⟩
+  exact (collected flat).imp fun out is => ⟨2^21,by decide,pss,are,is⟩
 
 /-- What any order of a patch's stores leaves behind. `cut` are the pieces in the order in which the cores store them. -/
 def stored (image : List Std.U8) (writes : List Write) (marks : List Bool) (cut : List Piece) : List Std.U8 :=
@@ -196,7 +196,7 @@ theorem stored_exact (image : List Std.U8) (writes : Slice Write) (length : Std.
   obtain ⟨size,fits,apart⟩ := known marks eq
   have view : (alloc.vec.Vec.deref marks).val = marks.val := by rw [alloc.vec.Vec.deref,Slice.from_val]
   have top : length.val ≤ Std.Usize.max := by scalar_tac
-  refine (pieces_cut writes (alloc.vec.Vec.deref marks) (by rw [view,size]) fun w m => Nat.le_trans (fits w m) top).imp fun out ⟨pss,are,flat⟩ cut perm => ?_
+  refine (pieces_cut writes (alloc.vec.Vec.deref marks) (by rw [view,size]) fun w m => Nat.le_trans (fits w m) top).imp fun out ⟨size_,some_,pss,are,flat⟩ cut perm => ?_
   rw [view] at are
   have zip : (writes.val.map plain).zip marks.val = (writes.val.zip marks.val).map fun v => (plain v.1,v.2) := by
     rw [List.zip_map_left]; rfl
@@ -204,7 +204,7 @@ theorem stored_exact (image : List Std.U8) (writes : Slice Write) (length : Std.
       ((writes.val.zip marks.val).filter (b ·.2)).map (plain ·.1) := by
     rw [zip,List.filter_map,List.map_map]; rfl
   -- Each piece lies in one marked write, and each byte of a marked write is in one of its pieces.
-  have whose : ∀ p ∈ cut, ∃ w ∈ ((writes.val.zip marks.val).filter (·.2)).map (·.1), ∃ ps, Pieces w ps ∧ p ∈ ps := by
+  have whose : ∀ p ∈ cut, ∃ w ∈ ((writes.val.zip marks.val).filter (·.2)).map (·.1), ∃ ps, Pieces size_ w ps ∧ p ∈ ps := by
     intro p m
     have m := perm.mem_iff.mp m
     rw [flat] at m
@@ -212,7 +212,7 @@ theorem stored_exact (image : List Std.U8) (writes : Slice Write) (length : Std.
     obtain ⟨k,lt,rfl⟩ := List.getElem_of_mem mps
     have h := List.forall₂_iff_get.mp are
     exact ⟨_,List.getElem_mem (h.1 ▸ lt),_,h.2 k (h.1 ▸ lt) lt,m⟩
-  have theirs : ∀ w ∈ ((writes.val.zip marks.val).filter (·.2)).map (·.1), ∃ ps, Pieces w ps ∧ ∀ p ∈ ps, p ∈ cut := by
+  have theirs : ∀ w ∈ ((writes.val.zip marks.val).filter (·.2)).map (·.1), ∃ ps, Pieces size_ w ps ∧ ∀ p ∈ ps, p ∈ cut := by
     intro w m
     obtain ⟨k,lt,rfl⟩ := List.getElem_of_mem m
     have h := List.forall₂_iff_get.mp are
@@ -251,9 +251,9 @@ theorem stored_exact (image : List Std.U8) (writes : Slice Write) (length : Std.
       obtain ⟨v,mv,rfl⟩ := List.mem_map.mp m
       obtain ⟨ps,h,sub⟩ := theirs v.1 (List.mem_map_of_mem mv)
       simp only [Covers,plain] at c
-      have div := Nat.div_add_mod (i - v.1.1.val) (2^21)
-      have rem := Nat.mod_lt (i - v.1.1.val) (show 0 < 2^21 by decide)
-      obtain ⟨p,m,eq⟩ := h.2 ((i - v.1.1.val) / 2^21) (by omega)
+      have div := Nat.div_add_mod' (i - v.1.1.val) (size_)
+      have rem := Nat.mod_lt (i - v.1.1.val) some_
+      obtain ⟨p,m,eq⟩ := h.2 ((i - v.1.1.val) / size_) (by omega)
       refine ⟨plainly p,List.mem_map_of_mem (sub p m),?_⟩
       rw [eq]
       simp only [Covers,List.length_take,List.length_drop]
