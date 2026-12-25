@@ -3,7 +3,7 @@ use bald_macho_name_map::NameMap;
 use bald_par::Par;
 use rayon::prelude::*;
 
-use bald_macho_core::{Def, is_temporary_name};
+use bald_macho_core::Def;
 use bald_macho_ids::{AtomId, InputSectionId, InputSymbolId, ObjectId, SymbolId};
 use bald_macho_input::MachoObject;
 use bald_macho_types::{
@@ -180,7 +180,7 @@ fn debug_object<'data>(
             {
                 events.push(symbol(Name::Named(input.object_names.get(id)), N_GSYM, allocated.section, *addr));
             }
-        } else if sym.is_defined_sect() && !is_temporary_name(object.sym_name(sym)) {
+        } else if sym.is_defined_sect() && !object.is_temporary(sym) {
             symbols.push((object.sym_sect[index], sym.n_value, id.symbol()));
         }
     }
@@ -259,13 +259,14 @@ pub(crate) fn local_symbols<'data>(
         if symbol.is_stab() || !(symbol.is_defined_sect() || symbol.is_absolute()) {
             continue;
         }
-        let name = object.sym_name(symbol);
+        // Not read unless a list asks: names are mostly out of cache.
+        let name = || object.sym_name(symbol);
         let hidden = symbol.is_ext() && is_hidden(input, object_id, symbol_index);
-        if (symbol.is_ext() && !hidden && (unfiltered || is_exported(input, name))) || is_temporary_name(name) {
+        if (symbol.is_ext() && !hidden && (unfiltered || is_exported(input, name()))) || object.is_temporary(symbol) {
             continue;
         }
         if let Some((keep, patterns)) = &input.policy.local
-            && patterns.matches(name) != *keep
+            && patterns.matches(name()) != *keep
         {
             continue;
         }

@@ -93,7 +93,7 @@ pub fn record(uuid: [u8; 16], source: &PatchSource<'_>) -> Option<IncrState> {
                 if source.folds.get(&id).is_some_and(|kept| kept.object() != id.object())
                     && by_atom[atom_index].iter().any(|&symbol| {
                         let symbol = &object.symbols[symbol];
-                        !symbol.is_ext() && !bald_macho_core::is_temporary_name(object.sym_name(symbol))
+                        !symbol.is_ext() && !object.is_temporary(symbol)
                     })
                 {
                     atoms.push(AtomState {

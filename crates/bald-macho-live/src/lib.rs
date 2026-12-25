@@ -253,6 +253,7 @@ fn drain<'scope>(
     scope: bald_par::Scope<'_, 'scope>,
     mut stack: Vec<AtomId>,
     expand: &'scope (impl Fn(AtomId, &mut Vec<AtomId>) + Sync),
+    prefetch: &'scope (impl Fn(AtomId, bool) + Sync),
 ) {
     const BATCH: usize = 64;
     let parallel = rayon::current_num_threads() > 1;
@@ -260,9 +261,16 @@ fn drain<'scope>(
     loop {
         while parallel && stack.len() >= 2 * BATCH {
             let half = stack.split_off(stack.len() / 2);
-            scope.spawn(move |_, scope| drain(scope, half, expand));
+            scope.spawn(move |_, scope| drain(scope, half, expand, prefetch));
         }
         let Some(atom) = stack.pop() else { return };
+        // Of the atoms next in turn, bring in one's section, and the
+        // relocations of one whose section was.
+        for (at, relocations) in [(4, false), (2, true)] {
+            if let Some(next) = stack.len().checked_sub(at) {
+                prefetch(stack[next], relocations);
+            }
+        }
         dependencies.clear();
         expand(atom, &mut dependencies);
         stack.extend_from_slice(&dependencies);
@@ -313,6 +321,14 @@ fn reachable(
         });
         dependencies.retain(&claim);
     };
+    let prefetch = |atom: AtomId, relocations: bool| {
+        let section = &objects[atom.object().index()].sections[atom.section().index()];
+        if !relocations {
+            bald_parallel_write::prefetch_read(section);
+        } else if let Some(first) = section.relocs.first() {
+            bald_parallel_write::prefetch_read(first);
+        }
+    };
     let mut frontier: Vec<AtomId> = roots.into_iter().filter(|root| claim(root)).collect();
     // A live_support atom lives only once it refers to something live, as
     // ld64 decides: retry the unreached ones until none joins.
@@ -350,7 +366,7 @@ fn reachable(
                 };
             }
         } else if !frontier.is_empty() {
-            par.scope(|_, scope| drain(scope, frontier, &expand));
+            par.scope(|_, scope| drain(scope, frontier, &expand, &prefetch));
         }
         support.retain(|atom| !is_marked(atom));
         let live_imports: FxHashSet<_> = if support.is_empty() || support_imports.is_empty() {

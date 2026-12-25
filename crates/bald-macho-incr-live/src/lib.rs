@@ -58,9 +58,7 @@ pub fn atom_key(object: &MachoObject, atom: usize, rank: usize, symbols: &[usize
     // The assembler's temporary labels (`ltmp3`, `Lfunc_end2`) are
     // renumbered by any edit before them, so they name nothing.
     let named = (symbols.iter()).map(|&index| &object.symbols[index]).find(|symbol| {
-        symbol.n_value == section.addr
-            && !object.sym_name(symbol).starts_with(b"l")
-            && !object.sym_name(symbol).starts_with(b"L")
+        symbol.n_value == section.addr && object.name_start(symbol) != b'l' && object.name_start(symbol) != b'L'
     });
     if let Some(symbol) = named {
         return key(object.sym_name(symbol));

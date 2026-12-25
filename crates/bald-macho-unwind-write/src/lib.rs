@@ -465,6 +465,7 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
     let mut entries: Vec<UnwindEntry> = Vec::new();
     let mut end_off = 0u32;
     let mut pointer_symbol = obj.pointer_symbols();
+    let mut next_fde = 0;
     for sec in &obj.sections {
         if !sec.is_section(bald_macho_types::SectionKind::CompactUnwind) {
             continue;
@@ -552,10 +553,14 @@ pub fn object_entries(inputs: &UnwindInfoInputs<'_>, oi: usize) -> Result<(Vec<U
             if encoding & UNWIND_MODE_MASK == dwarf_mode(arch) {
                 let function_address =
                     func_off.checked_add(base).context("Mach-O compact-unwind function address overflows u64")?;
-                let found = fde_at
-                    .binary_search_by_key(&function_address, |fde| fde.address)
-                    .ok()
-                    .map(|index| fde_at[index].offset);
+                // An object's functions and their FDEs are mostly in the same
+                // order, and far apart in the search.
+                let found = match fde_at.get(next_fde) {
+                    Some(fde) if fde.address == function_address => Some(next_fde),
+                    _ => fde_at.binary_search_by_key(&function_address, |fde| fde.address).ok(),
+                };
+                next_fde = found.map_or(next_fde, |index| index + 1);
+                let found = found.map(|index| fde_at[index].offset);
                 let Some(o) = found else {
                     bail!(
                         "{}: no __eh_frame FDE for DWARF compact-unwind function at {:#x}",

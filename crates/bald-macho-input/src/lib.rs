@@ -9,9 +9,9 @@ use bald_error_core::ErrorKind;
 use bald_macho_ids::{InputSectionId, SymbolId};
 use bald_macho_read::{array_bounds, command_iter, is_macho, read_at, validate_string_table};
 use bald_macho_types::{
-    ARM_RELOC_PAIR, ARM64_RELOC_ADDEND, CPU_TYPE_ARM, CPU_TYPE_ARM64, DysymtabCommand, LC_DYSYMTAB,
-    LC_LINKER_OPTIMIZATION_HINT, LC_LINKER_OPTION, LC_SEGMENT, LC_SEGMENT_64, LC_SYMTAB, MH_MAGIC, MH_OBJECT, N_ABS,
-    N_INDR, N_PBUD, N_SECT, N_UNDF, Nlist64, RelocationInfo, S_ATTR_PURE_INSTRUCTIONS, SECTION_TYPE, SymtabCommand,
+    CPU_TYPE_ARM, DysymtabCommand, LC_DYSYMTAB, LC_LINKER_OPTIMIZATION_HINT, LC_LINKER_OPTION, LC_SEGMENT,
+    LC_SEGMENT_64, LC_SYMTAB, MH_MAGIC, MH_OBJECT, N_ABS, N_INDR, N_PBUD, N_SECT, N_UNDF, Nlist64, RelocationInfo,
+    S_ATTR_PURE_INSTRUCTIONS, SECTION_TYPE, SymtabCommand,
 };
 
 use bald_macho_section_name::SectionName;
@@ -20,7 +20,7 @@ pub mod archive;
 use bald_macho_read::hints::MachoLoh;
 use bald_macho_references::{Holder, References};
 
-use bald_macho_read::relocations::{is_arm_pair_lead, relocation_write_width, validate_relocation_pair};
+use bald_macho_read::relocations;
 
 pub struct MachoSection {
     pub segname: SectionName,
@@ -223,10 +223,13 @@ pub struct MachoObject<'link> {
     pub references: Box<References>,
     /// Allows ordinary links to skip the object-alias scan entirely.
     pub has_indirect_symbols: bool,
-    sym_name_lens: Vec<u32>,
+    sym_name_lens: Box<[u32]>,
+    /// The first byte of each name, or zero: many passes ask only whether a
+    /// symbol is a label, and its name is mostly out of cache.
+    sym_name_starts: Box<[u8]>,
     /// Computed with name lengths during parsing, reused before input symbol
     /// names are rewritten. Parallel to the original symbol table.
-    sym_name_hashes: Vec<u64>,
+    sym_name_hashes: Box<[u64]>,
     /// Arguments from this object's `LC_LINKER_OPTION` commands, one Vec per
     /// command (`["-lswiftCore"]`, or `["-framework", "IOKit"]`).
     ///
@@ -271,11 +274,54 @@ impl<'link> MachoObject<'link> {
 
     /// Borrow the input, leaving the object free for concurrent atom splitting.
     pub fn symbol_names(&self) -> Vec<SymbolName<'link>> {
-        self.symbols.iter().map(|sym| self.sym_name_hashed(sym)).collect()
+        self.symbol_name_iter().collect()
+    }
+
+    pub fn symbol_name_iter(&self) -> impl Iterator<Item = SymbolName<'link>> + '_ {
+        self.symbols.iter().map(|sym| self.sym_name_hashed(sym))
+    }
+
+    /// Fetch the start of the name of the symbol at `index`, if there is
+    /// one, into the cache, for a loop about to read it.
+    #[inline]
+    pub fn prefetch_name(&self, index: usize) {
+        let name = self.symbols.get(index).and_then(|symbol| self.data.get(self.strtab_off + symbol.n_strx as usize..));
+        if let Some(name) = name {
+            prefetch_text(name);
+        }
     }
 }
 
 impl<'link> MachoObject<'link> {
+    /// Read the relocations of the debug information, which parsing leaves
+    /// out as only a `-r` output needs them: they are a third of a Rust
+    /// debug build's. No section may have been split yet.
+    pub fn read_debug_relocations(&mut self) -> Result<()> {
+        let header = bald_macho_read::read_header(self.data)?;
+        let is32 = header.magic == MH_MAGIC;
+        let (symbols, count) = (self.symbols.len() as u32, self.sections.len() as u32);
+        let mut index = 0;
+        for (_, command, bytes) in command_iter(self.data, &header)? {
+            if command.cmd != if is32 { LC_SEGMENT } else { LC_SEGMENT_64 } {
+                continue;
+            }
+            for section in bald_macho_read::section_headers(bytes, is32)? {
+                let section = section?;
+                if relocations::is_dwarf(&section) && section.nreloc != 0 {
+                    let (relocs, values) = relocations::read(&self.name, self.data, &section, is32)?;
+                    let target = &mut self.sections[index];
+                    target.relocs = relocs;
+                    if !values.is_empty() {
+                        target.extras_mut().reloc_values = values;
+                    }
+                    relocations::validate(&self.name, self.cputype, &target.relocs, target.size, (symbols, count))?;
+                }
+                index += 1;
+            }
+        }
+        Ok(())
+    }
+
     /// Legacy x86 objects may spell a simulator's device platform. That
     /// compatibility is within one OS family, never across Apple OSes.
     pub fn validate_platform(&self, expected: u32) -> Result<()> {
@@ -384,6 +430,22 @@ impl<'link> MachoObject<'link> {
             Some(&hash) => SymbolName { bytes, hash },
             None => SymbolName::new(bytes),
         }
+    }
+
+    /// The first byte of `sym`'s name, or zero for an empty one.
+    #[inline]
+    pub fn name_start(&self, sym: &Nlist64) -> u8 {
+        match self.parsed_index(sym).and_then(|index| self.sym_name_starts.get(index)) {
+            Some(&start) => start,
+            None => self.sym_name(sym).first().copied().unwrap_or(0),
+        }
+    }
+
+    /// Whether `sym` has no name but an assembler's temporary one, which
+    /// output symbol tables leave out.
+    #[inline]
+    pub fn is_temporary(&self, sym: &Nlist64) -> bool {
+        matches!(self.name_start(sym), 0 | b'L' | b'l')
     }
 
     pub fn sym_name(&self, sym: &Nlist64) -> &'link [u8] {
@@ -527,8 +589,7 @@ fn parse_bytes_impl<'a>(name: &str, data: &'a [u8]) -> Result<MachoObject<'a>> {
     let mut indirect_table: Option<(u32, u32)> = None;
 
     let commands = command_iter(data, &hdr)?;
-    for (off, lc, command) in commands {
-        let cmdsize = command.len();
+    for (_, lc, command) in commands {
         match lc.cmd {
             bald_macho_types::LC_BUILD_VERSION => {
                 let version: bald_macho_types::BuildVersionCommand = read_at(command, 0, "LC_BUILD_VERSION")?;
@@ -554,15 +615,11 @@ fn parse_bytes_impl<'a>(name: &str, data: &'a [u8]) -> Result<MachoObject<'a>> {
             LC_SEGMENT_64 | LC_SEGMENT if (lc.cmd == LC_SEGMENT_64) != is32 => {
                 for section in bald_macho_read::section_headers(command, is32)? {
                     let sc = section?;
-                    let nreloc = sc.nreloc as usize;
-                    let ro = sc.reloff as usize;
-                    array_bounds::<8>(data, ro, nreloc, "relocations")?;
-                    let mut relocs = Vec::with_capacity(nreloc);
-                    for k in 0..nreloc {
-                        relocs.push(read_at::<RelocationInfo>(data, ro + k * 8, "relocation")?);
-                    }
-                    let reloc_values =
-                        if is32 { bald_macho_read::relocations::normalize_arm(&mut relocs, name)? } else { Vec::new() };
+                    let (relocs, reloc_values) = if relocations::is_dwarf(&sc) {
+                        Default::default()
+                    } else {
+                        relocations::read(name, data, &sc, is32)?
+                    };
                     // A non-zerofill section's bytes must lie within the file so
                     // section_bytes() can slice them without a bounds check.
                     let zerofill = bald_macho_types::is_zerofill_type(sc.flags);
@@ -616,31 +673,7 @@ fn parse_bytes_impl<'a>(name: &str, data: &'a [u8]) -> Result<MachoObject<'a>> {
                 }
             }
             LC_LINKER_OPTION => {
-                // count, then that many NUL-terminated strings, padded to
-                // cmdsize. Bounds come from cmdsize, which was checked above.
-                let n = read_at::<u32>(command, 8, "LC_LINKER_OPTION count")? as usize;
-                if n > 64 {
-                    bail!("{name}: LC_LINKER_OPTION contains too many arguments ({n})");
-                }
-                let mut p = off + 12;
-                let end = off + cmdsize;
-                let mut args = Vec::with_capacity(n.min(16));
-                for _ in 0..n {
-                    if p >= end {
-                        bail!("{name}: truncated LC_LINKER_OPTION arguments");
-                    }
-                    let rest = &data[p..end];
-                    let len = rest
-                        .iter()
-                        .position(|&byte| byte == 0)
-                        .with_context(|| format!("{name}: unterminated LC_LINKER_OPTION argument"))?;
-                    args.push(
-                        std::str::from_utf8(&rest[..len])
-                            .with_context(|| format!("{name}: LC_LINKER_OPTION argument is not UTF-8"))?
-                            .to_owned(),
-                    );
-                    p += len + 1;
-                }
+                let args = bald_macho_read::linker_option(name, command)?;
                 if !args.is_empty() {
                     linker_options.push(args);
                 }
@@ -773,75 +806,41 @@ fn parse_bytes_impl<'a>(name: &str, data: &'a [u8]) -> Result<MachoObject<'a>> {
             }
         }
     }
-    let is_arm64 = hdr.cputype == CPU_TYPE_ARM64;
-    let is_arm32 = hdr.cputype == CPU_TYPE_ARM;
     let mut references = References::new(hdr.cputype, symbols.len(), sections.len());
     for sec in &sections {
         if sec.is_zerofill() && !sec.relocs.is_empty() {
             bail!("{name}: zerofill section cannot contain relocations");
         }
-        for (index, r) in sec.relocs.iter().enumerate() {
-            validate_relocation_pair(name, hdr.cputype, &sec.relocs, index)?;
-            if is_arm32 && r.r_type() == ARM_RELOC_PAIR {
-                let follows_lead = index > 0 && is_arm_pair_lead(sec.relocs[index - 1].r_type());
-                if !follows_lead {
-                    bail!("{name}: invalid paired relocation at index {index}");
-                }
-                continue;
-            }
-            // Prove the complete field here. Relocation application can then
-            // use direct fixed-width loads and stores without repeating a
-            // bounds branch in the hot loop.
-            let Some(field_start) = u64::try_from(r.r_address).ok() else {
-                bail!("{name}: relocation address {:#x} outside its section", r.r_address);
-            };
-            let width = relocation_write_width(hdr.cputype, *r)
-                .with_context(|| format!("{name}: invalid relocation at {:#x}", r.r_address))?;
-            if field_start.checked_add(width).is_none_or(|field_end| field_end > sec.size) {
-                bail!("{name}: relocation field at {:#x} exceeds its section", r.r_address);
-            }
-            // A normalized scattered entry (and every PAIR) names no symbol
-            // or section in its symbolnum: the address rides in reloc_values.
-            // It carries ARM_NORMALIZED_SCATTERED; symbol field 0 without it
-            // is R_ABS, resolved from the field content at apply time.
-            let arm_scattered = is_arm32
-                && !r.is_extern()
-                && r.symbolnum() & bald_macho_types::ARM_NORMALIZED_SCATTERED != 0
-                && matches!(r.r_type(), 0..=3 | 5..=9);
-            let arm_abs = is_arm32 && !r.is_extern() && r.symbolnum() == 0 && matches!(r.r_type(), 0..=3 | 5..=9);
-            if r.is_extern() {
-                if r.symbolnum() >= nsyms {
-                    bail!("{name}: relocation symbol index {} out of range", r.symbolnum());
-                }
-            } else if is_arm64 && r.r_type() == ARM64_RELOC_ADDEND {
-                // A PSEUDO-relocation: its r_symbolnum field is a 24-bit
-                // addend for the following relocation, not a symbol or section
-                // index, so the range check below does not apply to it.
-            } else if arm_scattered || arm_abs {
-                // Resolved from its reloc_values address (scattered) or its
-                // field content (R_ABS) at apply time.
-            } else if r.symbolnum() == 0 || r.symbolnum() > nsects {
-                bail!("{name}: relocation section index {} out of range", r.symbolnum());
-            }
-        }
+        relocations::validate(name, hdr.cputype, &sec.relocs, sec.size, (nsyms, nsects))?;
         references.note(Holder::of(&sec.segname, &sec.sectname), &sec.relocs);
     }
 
     let strtab_end = strtab_off + strtab_len;
-    let (sym_name_lens, sym_name_hashes) = symbols
+    let mut sym_name_lens = Vec::with_capacity(symbols.len());
+    let mut sym_name_starts = Vec::with_capacity(symbols.len());
+    let sym_name_hashes = symbols
         .iter()
-        .map(|sym| {
+        .enumerate()
+        .map(|(index, sym)| {
+            // The names come in another order than the symbols.
+            if let Some(name) = symbols.get(index + 8).and_then(|next| data.get(strtab_off + next.n_strx as usize..)) {
+                prefetch_text(name);
+            }
             let base = strtab_off + sym.n_strx as usize;
             if sym.n_strx == 0 || base >= strtab_end {
-                return (0, bald_name_table::hash_bytes(b""));
+                sym_name_lens.push(0);
+                sym_name_starts.push(0);
+                return bald_name_table::hash_bytes(b"");
             }
             let rest = &data[base..strtab_end];
             // LC_SYMTAB's strsize is u32, so every position in its validated
             // string-table slice is representable without another check.
             let len = memchr::memchr(0, rest).unwrap();
-            (len as u32, bald_name_table::hash_bytes(&rest[..len]))
+            sym_name_lens.push(len as u32);
+            sym_name_starts.push(rest[0]);
+            bald_name_table::hash_bytes(&rest[..len])
         })
-        .unzip();
+        .collect();
 
     Ok(MachoObject {
         copy_hashes: None,
@@ -868,9 +867,18 @@ fn parse_bytes_impl<'a>(name: &str, data: &'a [u8]) -> Result<MachoObject<'a>> {
         lto_generated: false,
         lto_mtime: 0,
         lto_weak_losers: None,
-        sym_name_lens,
+        sym_name_lens: sym_name_lens.into(),
+        sym_name_starts: sym_name_starts.into(),
         sym_name_hashes,
         strtab_off,
         strtab_len,
     })
+}
+
+/// Bring the first two cache lines of a name into the cache: a mangled one
+/// is mostly longer than one.
+#[inline]
+fn prefetch_text(text: &[u8]) {
+    bald_parallel_write::prefetch_read(text);
+    bald_parallel_write::prefetch_read(text.get(64..).unwrap_or(text));
 }

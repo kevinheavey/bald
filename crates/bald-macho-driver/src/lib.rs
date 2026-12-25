@@ -544,6 +544,9 @@ fn link_inner<'scope, 'link: 'scope>(
         if explicit_dylibs > 0 {
             diagnostics.warn(format_args!("-r ignores dynamic libraries on the command line"));
         }
+        for object in &mut objects {
+            object.read_debug_relocations()?;
+        }
         bald_macho_rel::hide_unexported(
             &mut objects,
             macho_args.exported_symbols.as_deref(),

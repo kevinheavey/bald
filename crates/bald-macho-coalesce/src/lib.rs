@@ -74,7 +74,7 @@ fn coalesced_row(
                 chosen.object().index() != object_index || object.sym_sect[chosen.symbol().index()].index() != atom
             })
         };
-        let label = !symbol.is_ext() && object.sym_name(symbol).starts_with(b"l") && !weak_anchor(index);
+        let label = !symbol.is_ext() && object.name_start(symbol) == b'l' && !weak_anchor(index);
         if unchosen || !label {
             slot.note(unchosen);
         }
@@ -297,7 +297,7 @@ pub fn weak_folds(par: &Par, objects: &[MachoObject], names: &NameTable, object_
                 if !symbol.is_ext()
                     && symbol.is_defined_sect()
                     && !symbol.is_stab()
-                    && !object.sym_name(symbol).starts_with(b"l")
+                    && object.name_start(symbol) != b'l'
                 {
                     let section = object.sym_sect[si].index();
                     if weak.get(section) == Some(&true) && object.sections[section].addr == symbol.n_value {

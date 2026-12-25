@@ -257,7 +257,7 @@ fn defined_symbols(
             let kind = if symbol.is_weak_def() {
                 // A weak copy is hidden if private extern or auto-hidden.
                 let auto = symbol.n_desc & N_WEAK_REF != 0
-                    || (object.sym_name(symbol).starts_with(b"l")
+                    || (object.name_start(symbol) == b'l'
                         && symbol.n_desc & bald_macho_types::REFERENCED_DYNAMICALLY == 0);
                 WEAK | if symbol.is_private_ext() {
                     PRIVATE
@@ -331,7 +331,7 @@ fn ignored_label(object: &MachoObject<'_>, index: usize) -> bool {
     {
         return false;
     }
-    matches!(object.sym_name(&object.symbols[index]).first(), Some(b'l' | b'L'))
+    matches!(object.name_start(&object.symbols[index]), b'l' | b'L')
 }
 
 fn common_symbols(

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-parallel-write.workspace = true
 bald-macho-atom-lookup.workspace = true
 bald-macho-aliases.workspace = true
 rustc-hash.workspace = true

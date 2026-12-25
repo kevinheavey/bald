@@ -258,9 +258,7 @@ impl<'a> Freed<'a> {
 pub fn has_end_label(object: &MachoObject<'_>, atom: usize, symbols: &[usize]) -> bool {
     let atom = &object.sections[atom];
     symbols.iter().map(|&index| &object.symbols[index]).any(|symbol| {
-        symbol.n_value == atom.addr + atom.size
-            && symbol.n_type & (N_EXT | N_PEXT) == 0
-            && !bald_macho_core::is_temporary_name(object.sym_name(symbol))
+        symbol.n_value == atom.addr + atom.size && symbol.n_type & (N_EXT | N_PEXT) == 0 && !object.is_temporary(symbol)
     })
 }
 

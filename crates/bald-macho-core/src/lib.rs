@@ -958,12 +958,6 @@ pub fn checked_align_up(value: u64, alignment: u64, what: &str) -> Result<u64> {
         .with_context(|| format!("Mach-O {what} overflows while aligning"))
 }
 
-/// Mach-O temporary/local-assembly spellings omitted from the output nlist.
-#[inline]
-pub fn is_temporary_name(name: &[u8]) -> bool {
-    name.is_empty() || name.starts_with(b"L") || name.starts_with(b"l")
-}
-
 #[inline]
 pub fn validate_id_capacities(
     objects: usize,

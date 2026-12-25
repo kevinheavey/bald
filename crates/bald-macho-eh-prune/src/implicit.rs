@@ -248,12 +248,41 @@ impl std::fmt::Display for Malformed {
     }
 }
 
+/// The fields that have a relocation. Records are read in order, so the
+/// next field asked for is mostly just past the last.
+struct Fields {
+    addresses: Vec<i32>,
+    /// How many are before the last field asked for.
+    before: std::cell::Cell<usize>,
+}
+
+impl Fields {
+    fn new(relocs: &[RelocationInfo]) -> Self {
+        // Assemblers write them by descending address.
+        let mut addresses: Vec<i32> = relocs.iter().rev().map(|r| r.r_address).collect();
+        if !addresses.is_sorted() {
+            addresses.sort_unstable();
+        }
+        Self { addresses, before: 0.into() }
+    }
+
+    fn contains(&self, address: i32) -> bool {
+        let mut at = self.before.get();
+        if at.checked_sub(1).is_some_and(|last| self.addresses[last] >= address) {
+            at = self.addresses.partition_point(|&field| field < address);
+        }
+        at += self.addresses[at..].iter().take_while(|&&field| field < address).count();
+        self.before.set(at);
+        self.addresses.get(at) == Some(&address)
+    }
+}
+
 /// What the FDEs of section `index` leave implicit.
 fn implicit_pairs(object: &MachoObject, index: usize) -> Implicit {
     let section = &object.sections[index];
     let bytes = object.section_bytes(section);
     let subtractor = subtractor(object.cputype);
-    let relocated: FxHashSet<i32> = section.relocs.iter().map(|r| r.r_address).collect();
+    let relocated = Fields::new(&section.relocs);
     // Where an in-object address lies: (start, end, section ordinal).
     let mut ranges: Vec<(u64, u64, Ordinal)> = (object.sections.iter().enumerate())
         .filter(|&(i, s)| i != index && s.size > 0)
@@ -278,7 +307,7 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> Implicit {
         let Ok(address) = i32::try_from(at) else {
             return None;
         };
-        if relocated.contains(&address) {
+        if relocated.contains(address) {
             return None;
         }
         let value = match field {
@@ -315,7 +344,7 @@ fn implicit_pairs(object: &MachoObject, index: usize) -> Implicit {
                 break;
             }
         };
-        relocated_cie |= relocated.contains(&(record.id_offset() as i32));
+        relocated_cie |= relocated.contains(record.id_offset() as i32);
         if record.is_cie() {
             if let Some(&version) = record.body().first().filter(|version| !matches!(version, 1 | 3)) {
                 malformed.get_or_insert(Malformed::CieVersion(record.offset(), version));

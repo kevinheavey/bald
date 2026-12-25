@@ -95,7 +95,8 @@ pub fn is_rust_name(name: &[u8]) -> bool {
     if !name.starts_with(b"_ZN") {
         return false;
     }
-    let end = name.windows(6).position(|part| part == b".llvm.").unwrap_or(name.len());
+    let mut dots = memchr::memchr_iter(b'.', name);
+    let end = dots.find(|&dot| name[dot..].starts_with(b".llvm.")).unwrap_or(name.len());
     let Some((_, [b'1', b'7', b'h', hash @ .., b'E'])) = name[..end].split_last_chunk::<20>() else { return false };
     hash.iter().all(|digit| matches!(digit, b'0'..=b'9' | b'a'..=b'f'))
 }
@@ -115,6 +116,7 @@ fn collect_exports<'a>(
         .enumerate()
         .flat_map_iter(|(object_index, object)| {
             (object.symbols.iter().enumerate()).filter_map(move |(symbol_index, symbol)| {
+                object.prefetch_name(symbol_index + 8);
                 if symbol.is_stab() || !symbol.is_ext() || (symbol.is_private_ext() && !symbol.is_weak_def()) {
                     return None;
                 }

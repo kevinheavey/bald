@@ -359,7 +359,7 @@ fn build_function_starts(
                 // starts no function; a patch may place it in the reserve.
                 if sections[placement.out_sec.index()].flags & S_ATTR_PURE_INSTRUCTIONS == 0
                     || input_section.size == 0
-                    || object.sym_name(symbol).starts_with(b"L")
+                    || object.name_start(symbol) == b'L'
                 {
                     return None;
                 }

@@ -63,7 +63,7 @@ impl<'link> Ahead<'link> {
         let started = std::thread::Builder::new().spawn_scoped(scope, move || {
             // The link may have failed and dropped the receiver.
             let _ = send.send(if !shared {
-                Started::Done(intern(&symbol_names))
+                Started::Done(intern_copied(&symbol_names))
             } else if wide {
                 Started::Unnumbered(insert_shared(&symbol_names))
             } else {
@@ -82,8 +82,14 @@ impl<'link> Ahead<'link> {
         split: impl FnOnce(&bald_par::Par, &mut [MachoObject<'link>]) -> T + Send,
     ) -> (Interned<'link>, T) {
         let Some(ahead) = self.0 else {
+            if rayon::current_num_threads() == 1 {
+                // Nothing changes the objects meanwhile: read them in place.
+                let symbols = objects.iter().map(|object| object.symbols.len()).sum();
+                let names = objects.iter().map(MachoObject::symbol_name_iter);
+                return (intern(symbols, names), split(par, objects));
+            }
             let symbol_names = symbol_names(par, objects);
-            return par.join(|_| intern(&symbol_names), |par| split(par, objects));
+            return par.join(|_| intern_copied(&symbol_names), |par| split(par, objects));
         };
         let done = split(par, objects);
         // Its thread stops without sending only by panicking.
@@ -141,16 +147,24 @@ fn insert_shared<'link>(symbol_names: &[Vec<SymbolName<'link>>]) -> Unnumbered<'
     Unnumbered { shared, starts, kept }
 }
 
-fn intern<'link>(symbol_names: &[Vec<SymbolName<'link>>]) -> Interned<'link> {
+fn intern_copied<'link>(symbol_names: &[Vec<SymbolName<'link>>]) -> Interned<'link> {
     let symbols = symbol_names.iter().map(Vec::len).sum();
+    intern(symbols, symbol_names.iter().map(|names| names.iter().copied()))
+}
+
+/// Intern the names of each object, `symbols` in all.
+fn intern<'link>(
+    symbols: usize,
+    objects: impl ExactSizeIterator<Item = impl Iterator<Item = SymbolName<'link>>>,
+) -> Interned<'link> {
     // Most symbols repeat a name: half the count bounds a large link's
     // distinct names without regrowing.
     let mut names = NameTable::with_capacity(symbols / 2);
-    let mut object_names = ObjectNamesBuilder::with_capacity(symbol_names.len(), symbols);
+    let mut object_names = ObjectNamesBuilder::with_capacity(objects.len(), symbols);
     let mut boundary_names = Vec::new();
-    for object in symbol_names {
+    for object in objects {
         let mut row = object_names.start_object();
-        for &symbol in object {
+        for symbol in object {
             let id = names.intern_hashed_unchecked(symbol);
             let name = symbol.bytes();
             row.push(id);

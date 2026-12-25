@@ -158,7 +158,7 @@ fn unobservable_atoms(
         };
         if !symbol.is_ext() {
             // Assembler-local labels (`ltmp0`, `l_...`) name nothing.
-            if !obj.sym_name(symbol).starts_with(b"l") {
+            if obj.name_start(symbol) != b'l' {
                 slot.note(true);
                 reached[atom] = true;
             }

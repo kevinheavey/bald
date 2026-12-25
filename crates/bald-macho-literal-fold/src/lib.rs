@@ -145,7 +145,7 @@ fn named_numbers(object: &MachoObject<'_>) -> Vec<usize> {
         .map(|(symbol, section)| (symbol, section.index()))
         .filter(|&(symbol, section)| {
             object.sections.get(section).is_some_and(is_number)
-                && (symbol.is_ext() || !matches!(object.sym_name(symbol).first(), Some(b'l' | b'L')))
+                && (symbol.is_ext() || !matches!(object.name_start(symbol), b'l' | b'L'))
         })
         .map(|(_, section)| section)
         .collect();

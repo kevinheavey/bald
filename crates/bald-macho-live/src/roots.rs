@@ -69,11 +69,7 @@ pub(crate) fn collect(
                     let losing = symbol.is_ext()
                         && symbol.is_weak_def()
                         && definitions.get(name).is_some_and(|selected| !selected.contains(&atom));
-                    if losing
-                        || symbol.is_ext()
-                        || !object.sym_name(symbol).starts_with(b"l")
-                        || weak_anchor(symbol_index)
-                    {
+                    if losing || symbol.is_ext() || object.name_start(symbol) != b'l' || weak_anchor(symbol_index) {
                         owner.note(losing);
                     }
                 }
@@ -219,7 +215,7 @@ pub fn other_name_in_atoms<'o>(
             // An `l` label at the atom's start is an alias of the copy; one
             // inside names more, which the full link keeps if reached.
             let label = !symbol.is_ext()
-                && object.sym_name(symbol).starts_with(b"l")
+                && object.name_start(symbol) == b'l'
                 && !weak_anchor(index)
                 && object.sections.get(object.sym_sect[index].index()).is_some_and(|s| s.addr == symbol.n_value);
             (!symbol.is_stab()

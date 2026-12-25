@@ -355,7 +355,7 @@ impl Narrow<'_> {
             true => {
                 let exported =
                     symbol.is_ext() && !symbol.is_private_ext() && !(weak && symbol.n_desc & N_WEAK_REF != 0);
-                weak || !(exported || (!symbol.is_ext() && obj.sym_name(symbol).starts_with(b"l")))
+                weak || !(exported || (!symbol.is_ext() && obj.name_start(symbol) == b'l'))
             }
         }
     }
@@ -754,7 +754,7 @@ fn weak_function_cuts(
         }
         // Local code labels can sit inside a function. In data, they also
         // name standalone constants after a weak definition.
-        if sec.is_code() && !sym.is_ext() && obj.sym_name(sym).starts_with(b"l") {
+        if sec.is_code() && !sym.is_ext() && obj.name_start(sym) == b'l' {
             continue;
         }
         starts[si].push((sym.n_value - sec.addr, narrow.wants(obj, sym), sym.is_ext()));
