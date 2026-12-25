@@ -92,7 +92,7 @@ dependencies = [
 
 [[package]]
 name = "bald-archive-extract"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "bald-archive-providers",
@@ -1239,7 +1239,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff"
-version = "11.1.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -1258,7 +1258,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-archive"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -1299,7 +1299,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-index"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-coff-types",
@@ -4831,7 +4831,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -4849,7 +4849,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-pe-definition-types"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "bald-pe-export-request",
  "bstr",
@@ -4857,7 +4857,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-export-request"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",

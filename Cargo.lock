@@ -243,7 +243,7 @@ dependencies = [
 
 [[package]]
 name = "bald-archive-extract"
-version = "1.6.0"
+version = "1.7.0"
 dependencies = [
  "anyhow",
  "bald-archive-providers",
@@ -1779,7 +1779,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff"
-version = "11.1.0"
+version = "12.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -1799,7 +1799,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-archive"
-version = "5.0.0"
+version = "5.1.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -1859,7 +1859,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-index"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-coff-types",
@@ -18255,7 +18255,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-archive-names"
-version = "3.0.0"
+version = "3.1.0"
 dependencies = [
  "bald-coff",
  "bald-name-table",
@@ -18299,7 +18299,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-arm64ec-aliases"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-types",
@@ -18343,7 +18343,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-arm64ec-imports"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-types",
@@ -18411,7 +18411,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-auto-import-aliases"
-version = "23.0.0"
+version = "24.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -18486,7 +18486,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-comdat"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
@@ -18499,7 +18499,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-comdat-select"
-version = "15.0.0"
+version = "16.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -18518,7 +18518,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-command-symbols"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -18554,7 +18554,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-data-crcs"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "bald-coff",
  "bald-par",
@@ -18605,7 +18605,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -18623,7 +18623,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-pe-definition-types"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "bald-pe-export-request",
  "bstr",
@@ -18710,7 +18710,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-directives"
-version = "32.0.0"
+version = "33.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -18880,7 +18880,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-lld-options"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -18981,7 +18981,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-driver-lto-roots"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
@@ -19232,7 +19232,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-export-request"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -19262,7 +19262,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-export-roots"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19337,7 +19337,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-queue"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19357,7 +19357,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-requests"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
@@ -19370,7 +19370,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-resume"
-version = "24.0.0"
+version = "25.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19399,7 +19399,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-scan"
-version = "37.0.0"
+version = "38.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19450,7 +19450,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "36.0.0"
+version = "37.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19478,7 +19478,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-weak"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "bald-par",
  "bald-pe-archive-names",
@@ -19528,7 +19528,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-gnu-defaults"
-version = "30.0.0"
+version = "31.0.0"
 dependencies = [
  "anyhow",
  "bald-args-pe",
@@ -19541,7 +19541,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-gnu-directives"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -19935,7 +19935,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-import-selection"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-coff-archive",
  "bald-pe-import",
@@ -20278,7 +20278,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-export-state"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-cache-codec",
  "bald-coff",
@@ -21320,7 +21320,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-input-policy"
-version = "24.0.0"
+version = "25.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
@@ -21350,7 +21350,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-library-index"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "bald-coff-archive",
  "bald-par",
@@ -21409,7 +21409,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-locations"
-version = "5.0.0"
+version = "6.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
@@ -21423,7 +21423,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-lto-policy"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
@@ -21508,7 +21508,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-msvc-inputs"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-ar",
@@ -21524,7 +21524,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-msvc-ltcg"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-codeview-types",
@@ -21538,7 +21538,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-names"
-version = "11.1.0"
+version = "12.0.0"
 dependencies = [
  "bald-coff",
  "bald-demangle",
@@ -21553,7 +21553,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-option-files"
-version = "24.0.0"
+version = "25.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
@@ -21566,7 +21566,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-option-warnings"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-args-pe",
  "bald-coff",
@@ -21896,7 +21896,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-resources-read"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -22230,7 +22230,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-symbol-plan"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-directive-option",
@@ -22295,7 +22295,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-verbose"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-coff",
  "bald-coff-archive",
@@ -22315,7 +22315,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-weak"
-version = "14.1.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -22703,7 +22703,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-write-validate"
-version = "8.0.0"
+version = "9.0.0"
 dependencies = [
  "anyhow",
  "bald-coff",
