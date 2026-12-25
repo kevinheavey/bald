@@ -423,7 +423,7 @@ def stackless [Disk m] (name : ByteArray → String) : List ByteArray → m Unit
 /-- `-r` writes an object. -/
 def join [Disk m] (job : Command.Job) : m (Target × Notes) := do
   let (files,name,notes) ← job.members
-  stackless name (if job.strict "execstack" && !job.stacked then files else [])
+  stackless name (if job.reports.strictStack && !job.stacked then files else [])
   -- LLD leaves the note to the final link.
   let o := if job.options.flavor == some .lld then {job.finish with package := none} else job.finish
   return (.object (← Disk.lift (LinkRelocatable.run o name files)),notes)

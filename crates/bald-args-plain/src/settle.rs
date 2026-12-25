@@ -1,5 +1,5 @@
-//! What the parser does, after the words that `bald-args-plain` reads, with
-//! the requests that they left.
+//! What the parser does, after the words that `words::read` reads, with the
+//! requests that they left.
 use bald_args_exports::{Definition, Export, Source};
 use bald_args_state::ElfDynamicState;
 use bald_args_values::store_number;

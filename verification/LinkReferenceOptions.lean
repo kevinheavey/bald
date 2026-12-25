@@ -102,6 +102,7 @@ def State.output' (s : State) (f : Dynamic.OutputOptions → Dynamic.OutputOptio
   s.loading fun l => {l with output := f l.output}
 def State.loader (s : State) (f : Dynamic.LoaderFlags → Dynamic.LoaderFlags) :=
   s.output' fun o => {o with loader := f o.loader}
+def State.reports (s : State) (f : Reports → Reports) := s.link fun j => {j with reports := f j.reports}
 def State.finishing (s : State) (f : LinkFinish.Options → LinkFinish.Options) :=
   s.link fun j => {j with finish := f j.finish}
 /-- Set bits of DT_FLAGS_1. -/
@@ -226,10 +227,26 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   | "static" | "Bstatic" | "dn" | "non_shared" =>
     flag fun s => {s with flags.static := true, leading := s.leading || s.fresh}
   | "Bdynamic" | "dy" | "call_shared" => flag ({· with flags.static := false})
-  -- LinkReferenceReport finds these among the given options, and the layout stage the next.
-  | "trace" | "cref" | "print-gc-sections" | "print-memory-usage" => flag id
-  -- Only GNU ld has these. The layout stage reads them from the list of given options.
-  | "error-execstack" | "error-rwx-segments" | "default-symver" => some fun s =>
+  | "trace" => flag (·.reports fun r => {r with trace := r.trace + 1})
+  | "print-gc-sections" => flag (·.reports ({· with collected := true}))
+  | "no-print-gc-sections" => flag (·.reports ({· with collected := false}))
+  | "print-memory-usage" => flag (·.reports ({· with memory := true}))
+  | "no-error-execstack" => flag (·.reports ({· with stackError := false}))
+  | "warn-execstack" | "warn-execstack-objects" => flag (·.reports ({· with stackWarning := true}))
+  | "no-warn-execstack" => flag (·.reports ({· with stackWarning := false}))
+  | "no-error-rwx-segments" => flag (·.reports ({· with codeError := false}))
+  | "warn-rwx-segments" => flag (·.reports ({· with codeWarning := true}))
+  | "no-warn-rwx-segments" => flag (·.reports ({· with codeWarning := false}))
+  -- LinkReferenceReport finds this among the given options.
+  | "cref" => flag id
+  -- Only GNU ld has these. The layout stage reads the last from the list of given options.
+  | "error-execstack" => some fun s =>
+    if s.job.options.flavor == some .lld then invalid "LLD has no option --error-execstack"
+    else pure (s.reports ({· with stackError := true}))
+  | "error-rwx-segments" => some fun s =>
+    if s.job.options.flavor == some .lld then invalid "LLD has no option --error-rwx-segments"
+    else pure (s.reports ({· with codeError := true}))
+  | "default-symver" => some fun s =>
     if s.job.options.flavor == some .lld then invalid s!"LLD has no option --{name}" else pure s
   | "noinhibit-exec" => flag (·.missing ({· with force := true}))
   | "noinhibit_exec" => some fun s =>
