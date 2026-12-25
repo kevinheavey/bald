@@ -57,5 +57,6 @@ def FrameSectionsTail : Option (List (Nat × Nat)) :=
   | .ok (.Ok (),out) => some (runs (out.bytes.ptr.val.map (·.val)))
   | _ => none
 def FrameSectionsStart : Option (List (Nat × Nat)) := FrameSectionsTail
+def FrameCompleteRoom : Option (List (Nat × Nat)) := FrameSectionsTail
 
 end FrameSectionsCases
