@@ -199,7 +199,7 @@ theorem input_serves {cached : CachedPatch} {c : PatchCandidate} {chash time dat
       obtain ⟨s,at_,rfl⟩ := List.getElem?_map .. ▸ e |> Option.map_eq_some_iff.mp
       exact step_serves file own called (built.sound k s at_) (known k s at_)
     rwa [List.length_map,← List.flatMap_def] at this
-  have second := Serves.nothing file output built.tables.1
+  have second := Serves.nothing file output (PlanTables.Refreshes.quiet built.tables.1)
   have third : Serves file output symbols (sizesOf size symbols) := by
     rcases built.symbols with ⟨_,patched,_,h⟩ | ⟨_,rfl⟩
     · obtain ⟨part,o,writes,rfl,out,mode,covers⟩ := PlanSymbols.sizes_fit file others.sizes h
