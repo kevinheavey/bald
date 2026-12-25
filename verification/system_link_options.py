@@ -851,6 +851,12 @@ def concealed(bench):
         for linker in linkers:
             p = subprocess.run([*linker, "--unresolved-symbols=ignore-all", where/"in.o", "-o", where/"out"], capture_output=True, text=True)
             require((p.returncode == 0) == fine, (look, linker, p.stderr))
+    # A static program has no dynamic section, so nothing defines this name.
+    for look, fine in ((".globl _DYNAMIC", False), (".hidden _DYNAMIC", False), (".weak _DYNAMIC", True), (".hidden _DYNAMIC\n.weak _DYNAMIC", True)):
+        run("as", "-o", where/"in.o", source=f".globl _start\n_start: .cfi_startproc\nret\n.cfi_endproc\n{look}\n.data\n.quad _DYNAMIC\n{note}")
+        for linker in linkers:
+            p = subprocess.run([*linker, "-static", "--eh-frame-hdr", where/"in.o", "-o", where/"out"], capture_output=True, text=True)
+            require((p.returncode == 0) == fine, (look, linker, p.stderr))
     # GNU ld lists the limits of `hooks` as hidden.
     limits = "__start_hooks, __stop_hooks"
     run("as", "-o", where/"lib.o", source=f'.section hooks,"aw",@progbits\n.quad 7\n.hidden {limits}\n.data\n.quad {limits}\n{note}')
