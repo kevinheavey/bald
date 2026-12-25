@@ -88,6 +88,7 @@ def asked (b : Bald σ) : Settings where
   ignored := b.link.args.ignore_unresolved.val.map CoreLink.named
   wraps := b.dynamic.args.wrap.val
   excluded := b.dynamic.args.exclude_libs.val
+  order := sorted b.layout.args.section_order
 
 /-! ## Lists -/
 
@@ -411,7 +412,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
   have old := h.more
   have loose := loose_eq old.flavor
   obtain ⟨m,made⟩ := opened_made (by rw [job]; exact named) (by rw [job]; simp only [CommandPlain.finished,h.finish,finishing])
-    (by rw [job]; simp only [loose]; exact plain.2.2.2.2.1) (by rw [job]; simp only [loose]; exact plain.2.2.2.2.2) opened
+    (by rw [job]; simp only [loose]; exact plain.2.2.2.1) (by rw [job]; simp only [loose]; exact plain.2.2.2.2) opened
   obtain ⟨versions,patterns,rfl⟩ := settings_made (by rw [job]; exact old.flavor) whole.2 whole.1 made
   obtain rfl : m = .x86 := x86
   have stacked : b.link.z.execstack.isSome = true → j.stacked = true := fun is => by
@@ -423,7 +424,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
   clear opened informed made
   unfold Settings.Agrees Settings.conditions
   simp only [List.forall_mem_cons,loose]
-  refine ⟨?kind,?loader,?soname,?entry,?init,?fini,?undefined,?required,?paths,?tags',?now,?relro,?packed,?gnuHash,?sysvHash,?header,?identity,?gc,?exports,?visible,?binding,?data,?strict,?objects,?libraries,?stack,?page,?flags,?origin,?tags,?size,?features,?base,?copies,?weak,?calls,?multiple,?unique,?lone,?values,?aliases,?ignored,?wraps,?excluded,nofun⟩
+  refine ⟨?kind,?loader,?soname,?entry,?init,?fini,?undefined,?required,?paths,?tags',?now,?relro,?packed,?gnuHash,?sysvHash,?header,?identity,?gc,?exports,?visible,?binding,?data,?strict,?objects,?libraries,?stack,?page,?flags,?origin,?tags,?size,?features,?base,?copies,?weak,?calls,?multiple,?unique,?lone,?values,?aliases,?ignored,?wraps,?excluded,?order,nofun⟩
   case kind =>
     rcases kinds h with ⟨_,a,_,k⟩ | ⟨_,a,_,⟨k,_⟩ | k⟩ | ⟨_,a,_,k | ⟨k,_⟩⟩ <;> rw [a,k] <;> rfl
   case loader =>
@@ -543,7 +544,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
   case base => simp only [asked,old.base,beq_self_eq_true]
   case copies => simp only [asked,h.switches.2.2.1,Bool.not_not,beq_self_eq_true]
   case weak => simp only [asked,old.weak,beq_self_eq_true]
-  case calls => simp only [asked,old.retpoline,plain.2.2.2.1,beq_self_eq_true]
+  case calls => simp only [asked,old.retpoline,beq_self_eq_true]
   case multiple =>
     simp only [asked,old.multiple,old.quiet]
     cases b.common.args.no_warnings <;> cases t.job.loading.multiple <;> rfl
@@ -588,6 +589,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
       · rename_i no; exact absurd x.isValidUTF8 no
     rw [this,List.map_id]
     exact alike_refl _
+  case order => simp only [asked,old.sections,beq_self_eq_true]
   case excluded => simp only [asked,CommandPlain.finished,h.finish,finishing]; exact alike_refl _
 
 end same
