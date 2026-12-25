@@ -94,9 +94,9 @@ pub struct Options<'a> {
 pub struct LoadedWords {
     /// It packs relative relocations (`-z pack-relative-relocs`).
     pub packs_relative: bool,
-    /// They hold what the loader writes there too (`--apply-dynamic-relocs`),
-    /// which is the default except on RISC-V.
-    pub applied: bool,
+    /// Whether they are to hold what the loader writes there too
+    /// (`--apply-dynamic-relocs`), which is the default except on RISC-V.
+    pub applied: Option<bool>,
 }
 pub type Kept<'a> = &'a dyn Fn(&[(&Object<'_>, &Old)], &bald_elf_replace_plan::Plan) -> Result<(), Refused>;
 /// Whether the image's export of a name stands without the changed objects.

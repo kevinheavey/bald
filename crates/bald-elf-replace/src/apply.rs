@@ -50,13 +50,16 @@ pub fn dynamic(machine: Machine, address: u64, value: Dynamic) -> Rela {
 /// value that the relocation gives. The loader takes the addend from its own
 /// table, but some programs that load an image themselves add to the word.
 fn left(machine: Machine, lld: bool, words: crate::LoadedWords, value: Dynamic, address: u64) -> Option<u64> {
+    // A packed relocation has its addend only there.
+    let packed = words.packs_relative && matches!(value, Dynamic::Relative(_));
+    if !packed && !words.applied.unwrap_or(machine != Machine::Riscv64) {
+        return Some(0);
+    }
     match (machine, value) {
         (Machine::X86_64, Dynamic::Symbolic(..)) if !lld => Some(0),
-        (Machine::Aarch64, Dynamic::Symbolic(_, addend)) if !lld => Some(address.wrapping_add_signed(addend)),
-        (Machine::Riscv64, _) if words.applied => None,
-        (Machine::Riscv64, Dynamic::Symbolic(..)) => Some(0),
-        // A packed relocation has its addend only there.
-        (Machine::Riscv64, Dynamic::Relative(_)) if !words.packs_relative => Some(0),
+        (Machine::Aarch64 | Machine::Riscv64, Dynamic::Symbolic(_, addend)) if !lld => {
+            Some(address.wrapping_add_signed(addend))
+        }
         _ => None,
     }
 }

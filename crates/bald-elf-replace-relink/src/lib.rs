@@ -330,7 +330,7 @@ fn attempt<'cmd>(
         output,
         loaded_words: bald_elf_replace::LoadedWords {
             packs_relative: elf.layout.pack_relative_relocs,
-            applied: elf.layout.content.apply_dynamic_relocs == Some(true),
+            applied: elf.layout.content.apply_dynamic_relocs,
         },
         icf: args.common.icf,
         code: CodeTransformations {
