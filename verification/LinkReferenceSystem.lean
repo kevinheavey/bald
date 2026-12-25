@@ -465,7 +465,13 @@ def gathered [Disk m] (j : Job) (src : ScriptSource.State) (o : Options) : m (Li
     let (chosen,used) ← Disk.lift (SystemLink.Lazy.wrapped (SystemLink.request o) (j.finish.wrap.map CoreLink.spell) plain)
     let inputs ← openInputs ⟨{j.finish with wrap := j.finish.wrap.filter (used.contains <| CoreLink.spell ·)},o⟩ src.files
     return SystemLink.Lazy.picked chosen inputs
-  asking j o (← openInputs ⟨j.finish,o⟩ src.files)
+  let inputs ← openInputs ⟨j.finish,o⟩ src.files
+  if o.lazy && inputs.any SystemLink.Lazy.libraries && inputs.any SystemLink.Lazy.offers then
+    -- LLD keeps a member that only a library asked for, even if it leaves out this library in the end. A weak reference of an object also counts more
+    -- than a strong one of a library.
+    let (chosen,_) ← Disk.lift (SystemLink.Lazy.wrapped (SystemLink.request o) [] inputs)
+    return SystemLink.Lazy.picked chosen inputs
+  asking j o inputs
 
 /-- Stage 1: the script files and other inputs of a job, with its settings. The libraries behind others come last,
 and then the note about the package. -/
