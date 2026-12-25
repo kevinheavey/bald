@@ -331,9 +331,12 @@ fn allocate_commons<'a>(
             script.commands()[command].output().is_some()
                 && sections.script_outputs.get(command).is_some_and(Option::is_none)
         };
+        let homes = bald_script_claim::CommonHomes::new(script, &gone);
+        let mut known = FxHashMap::default();
         let home = |&(name, ..): &bald_pe_common_chunks::Chunk<'_>| {
-            let object = &objects[owners.get(name)?.1];
-            bald_script_claim::Claim::common_home_without(script, object.origin.source(&object.name), &gone)
+            let owner = owners.get(name)?.1;
+            let object = &objects[owner];
+            *known.entry(owner).or_insert_with(|| homes.of(object.origin.source(&object.name)))
         };
         let homes: Vec<_> = commons.iter().map(home).collect();
         let mut kept = homes.iter().map(|home| !matches!(home, Some(Place::Discard)));

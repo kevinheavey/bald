@@ -37,9 +37,35 @@ fn longest(value: &[u8]) -> Option<Vec<ExportRequest>> {
 
 #[test]
 fn recovery_keeps_the_longest_part_that_parses() {
-    const PARTS: [&[u8]; 24] = [
-        b" ", b" ", b" ", b"\t", b"=", b"=", b"==", b",", b",", b"@", b"@3", b"@70000", b"@1@2", b"foo", b"bar", b"a",
-        b"DATA", b"NONAME", b"\"", b"'", b"\"x y\"", b".", b";", b"\xff+",
+    const PARTS: [&[u8]; 28] = [
+        b" ",
+        b" ",
+        b" ",
+        b"\t",
+        b"=",
+        b"=",
+        b"==",
+        b",",
+        b",",
+        b"@",
+        b"@3",
+        b"@70000",
+        b"@1@2",
+        b"foo",
+        b"bar",
+        b"a",
+        b"DATA",
+        b"NONAME",
+        b"\"",
+        b"'",
+        b"\"x y\"",
+        b".",
+        b";",
+        b"\xff+",
+        b"x.y",
+        b" . ",
+        b". ",
+        b"'x'.'y z'",
     ];
     let mut state = 7u64;
     let mut random = |below: usize| {
@@ -58,8 +84,10 @@ fn recovery_keeps_the_longest_part_that_parses() {
 
 #[test]
 fn an_error_before_many_tokens_is_not_met_once_for_each() {
-    for tail in ["a ", "= ", ", ", "' "] {
-        let value = format!("foo = = {}", tail.repeat(100_000));
+    for (error, tail) in
+        [("= =", "a "), ("= =", "= "), ("= =", ", "), ("= =", "' "), ("= , x.y", "a "), ("= , x .y", "'a'.b ")]
+    {
+        let value = format!("foo {error} {}", tail.repeat(100_000));
         let requests = exported(value.as_bytes()).unwrap();
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].table_name(), b"foo".as_slice());

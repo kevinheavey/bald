@@ -135,7 +135,7 @@ impl<'a> Shifted<'a> {
         }
         while let Some(input) = next.pop() {
             inputs[input].asks(&mut |name| {
-                let mut at = definers.get(&name).copied();
+                let mut at = definers.remove(&name); // Another ask for the name adds none.
                 while let Some(&(definer, more)) = at.and_then(|at| links.get(at)) {
                     if !std::mem::replace(&mut moving[definer], true) {
                         next.push(definer);

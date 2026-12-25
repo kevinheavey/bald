@@ -60,6 +60,8 @@ pub struct Selection<'a> {
     auto_imports_loaded: bool,
     /// Loaded code imports, and whether each comes from a direct DLL.
     imports: std::cell::OnceCell<FxHashMap<Vec<u8>, bool>>,
+    /// Those of direct DLLs that something needs by its plain name.
+    strong: std::cell::OnceCell<FxHashSet<&'a [u8]>>,
 }
 impl<'a> Selection<'a> {
     /// Strict lld-link weak aliases replace an earlier conflicting fallback,
@@ -192,10 +194,43 @@ impl<'a> Selection<'a> {
         imports: &[bald_coff_archive::ShortImport],
     ) {
         // GNU ld's choice also depends on which object declares an alias.
-        let aliases =
-            if self.gnu_ld { groups.into_iter().flatten().collect() } else { distinct::distinct(par, objects, groups) };
-        for alias in aliases {
-            self.insert_imported::<ORDERED>(objects, alias, prefer_nonzero, Some(imports));
+        if self.gnu_ld {
+            for alias in groups.into_iter().flatten() {
+                self.insert_imported::<ORDERED>(objects, alias, prefer_nonzero, Some(imports));
+            }
+            return;
+        }
+        use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
+        let aliases = distinct::distinct(par, objects, groups);
+        // Most names have one alias, of a public symbol, and no import: that
+        // it is the choice needs no more than finding this out, which reads
+        // memory all over, by every worker.
+        let fresh = self.names.is_empty();
+        let code = self.imports.get_or_init(|| code_imports(imports));
+        let plain: Vec<bool> = (par.iter(&aliases).with_min_len(256))
+            .map(|(alias, several)| {
+                let target = &objects[alias.object].symbols[alias.target.index()];
+                fresh
+                    && !several
+                    && alias.search != IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
+                    && target.storage_class == IMAGE_SYM_CLASS_EXTERNAL
+                    && !code.contains_key(alias.name)
+            })
+            .collect();
+        // Growing would hash each name again, anywhere in memory.
+        self.names.reserve(aliases.len());
+        if ORDERED {
+            self.ordered.reserve(aliases.len());
+        }
+        for ((alias, _), plain) in aliases.into_iter().zip(plain) {
+            if plain {
+                self.names.insert(alias.name, alias.fallback);
+                if ORDERED {
+                    self.ordered.push((alias.name, alias.fallback));
+                }
+            } else {
+                self.insert_imported::<ORDERED>(objects, alias, prefer_nonzero, Some(imports));
+            }
         }
     }
     /// A loaded code import defines its thunk; a weak external is only an
@@ -237,19 +272,13 @@ impl<'a> Selection<'a> {
             }
         }
         if let Some(imports) = imports {
-            let code = self.imports.get_or_init(|| {
-                imports
-                    .iter()
-                    .filter(|import| import.import_type == bald_coff_archive::IMPORT_TYPE_CODE)
-                    .map(|import| (import.name.to_vec(), import.direct_dll))
-                    .collect()
-            });
-            if code
-                .get(alias.name)
-                .is_some_and(|&direct| !(self.gnu_ld && direct) || strongly_referenced(objects, alias.name))
-                || (self.msvc
-                    && alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
-                    && alias.name.strip_prefix(b"__imp_").is_some_and(|base| code.contains_key(base)))
+            let code = self.imports.get_or_init(|| code_imports(imports));
+            if code.get(alias.name).is_some_and(|&direct| {
+                !(self.gnu_ld && direct)
+                    || self.strong.get_or_init(|| strongly_referenced(objects, code)).contains(alias.name)
+            }) || (self.msvc
+                && alias.search == IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY
+                && alias.name.strip_prefix(b"__imp_").is_some_and(|base| code.contains_key(base)))
             {
                 return;
             }
@@ -362,6 +391,11 @@ impl<'a> Selection<'a> {
     }
 }
 
+fn code_imports(imports: &[bald_coff_archive::ShortImport]) -> FxHashMap<Vec<u8>, bool> {
+    let code = imports.iter().filter(|import| import.import_type == bald_coff_archive::IMPORT_TYPE_CODE);
+    code.map(|import| (import.name.to_vec(), import.direct_dll)).collect()
+}
+
 // Only public absolute-zero fallbacks whose aliases are replaced need this
 // index. Regular/common definitions override absolutes; the first absolute
 // wins when /FORCE:MULTIPLE permits conflicting values.
@@ -402,17 +436,19 @@ fn import_precedence<'a>(imports: impl Iterator<Item = (&'a [u8], usize)> + Clon
     }
 }
 
-/// Whether an object or an `/INCLUDE` directive needs `name` itself.
-fn strongly_referenced(objects: &[CoffObject<'_>], name: &[u8]) -> bool {
-    objects.iter().any(|object| {
-        object.symbols.iter().any(|symbol| {
-            symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-                && symbol.section_number == 0
-                && object.symbol_name(symbol) == name
-        }) || object
-            .directive_values(bald_coff_directive_option::DirectiveOption::Include)
-            .any(|included| included == name)
-    })
+/// The `imports` of direct DLLs that an object or an `/INCLUDE` directive needs
+/// by their plain names.
+#[cold]
+fn strongly_referenced<'a>(objects: &'a [CoffObject<'a>], imports: &FxHashMap<Vec<u8>, bool>) -> FxHashSet<&'a [u8]> {
+    let mut names = FxHashSet::default();
+    for object in objects {
+        let undefined = (object.symbols.iter())
+            .filter(|symbol| symbol.storage_class == IMAGE_SYM_CLASS_EXTERNAL && symbol.section_number == 0)
+            .map(|symbol| object.symbol_name(symbol));
+        let included = object.directive_values(bald_coff_directive_option::DirectiveOption::Include);
+        names.extend(undefined.chain(included).filter(|&name| imports.get(name) == Some(&true)));
+    }
+    names
 }
 
 #[cfg(test)]

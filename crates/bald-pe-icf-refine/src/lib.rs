@@ -1,5 +1,6 @@
+use bald_pe_icf_types::Node;
+use bald_pe_icf_types::edges::Edges;
 use bald_pe_icf_types::folds::Folds;
-use bald_pe_icf_types::{Node, Target};
 use bald_pe_write_types::InputSectionRef;
 use rayon::prelude::*;
 use rustc_hash::FxHasher;
@@ -8,46 +9,27 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[expect(clippy::too_many_arguments, reason = "the link's parallelism and the candidates' refinement inputs")]
 pub fn fold_reusing(
     par: &bald_par::Par,
-    (nodes, children): (&[Node], &[(u32, Target<'_>)]),
-    targets: &[Target<'_>],
-    classes: Vec<u32>,
+    nodes: &[Node],
+    digests: &[u128],
+    edges: &Edges,
+    mut classes: Vec<u32>,
     uniform_alignment: bool,
     alignment: impl Fn(InputSectionRef) -> u64 + Sync,
     phase: &mut dyn FnMut(&str),
     reuse: Option<&bald_relink_reuse::Session>,
 ) -> Folds {
-    let children = |node: usize| {
-        let range = &nodes[node].children;
-        children[range.start as usize..range.end as usize].iter().map(|(_, child)| child)
-    };
-    let all = |node: usize| targets[nodes[node].targets.clone()].iter().chain(children(node));
-    // Every round compares these again, in 24 bytes a target. Compared once
-    // here, they leave the rounds only the candidates, in four.
-    let mut classes = classes;
+    // What does not change between rounds is compared once.
     bald_icf_partition::split_classes(
         par,
         &mut classes,
         |i, classes| {
             let mut h = FxHasher::default();
             classes[i].hash(&mut h);
-            nodes[i].children.len().hash(&mut h);
-            for target in all(i) {
-                target.fixed().hash(&mut h);
-            }
+            digests[i].hash(&mut h);
             h.finish()
         },
-        |a, b, _| {
-            nodes[a].targets.len() == nodes[b].targets.len()
-                && nodes[a].children.len() == nodes[b].children.len()
-                && all(a).map(|target| target.fixed()).eq(all(b).map(|target| target.fixed()))
-        },
+        |a, b, _| digests[a] == digests[b],
     );
-    let edges = Edges::new(par, nodes.len(), |node| {
-        all(node).filter_map(|target| match target {
-            Target::Candidate(node, _) => Some(*node),
-            Target::Section(..) | Target::Absolute(_) | Target::Name(_) => None,
-        })
-    });
     let mut classes = bald_icf_partition::retained::refine_pe_components(
         par,
         classes,
@@ -69,37 +51,6 @@ pub fn fold_reusing(
     );
     phase("pe-icf-refine");
     Folds::new(folded(par, nodes, &mut classes, uniform_alignment, alignment))
-}
-
-/// The candidates each node names, in order, in blocks of nodes.
-struct Edges(Vec<Block>);
-struct Block {
-    /// Where each node's edges end.
-    ends: Vec<u32>,
-    nodes: Vec<u32>,
-}
-impl Edges {
-    const NODES: usize = 1024;
-    fn new<I: Iterator<Item = u32>>(par: &bald_par::Par, count: usize, of: impl Fn(usize) -> I + Sync) -> Self {
-        let block = |block: usize| {
-            let first = block * Self::NODES;
-            let mut nodes = Vec::new();
-            let ends = (first..count.min(first + Self::NODES))
-                .map(|node| {
-                    nodes.extend(of(node));
-                    u32::try_from(nodes.len()).expect("too many PE ICF relocations")
-                })
-                .collect();
-            Block { ends, nodes }
-        };
-        Self(par.into_iter(0..count.div_ceil(Self::NODES)).map(block).collect())
-    }
-    #[inline]
-    fn of(&self, node: usize) -> &[u32] {
-        let (block, at) = (&self.0[node / Self::NODES], node % Self::NODES);
-        let start = if at == 0 { 0 } else { block.ends[at - 1] as usize };
-        &block.nodes[start..block.ends[at] as usize]
-    }
 }
 
 /// Each folded node's input and the input it folds into.
@@ -133,22 +84,4 @@ fn folded(
             (node.input != representative).then_some((node.input, representative))
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Edges;
-
-    #[test]
-    fn edges_keep_their_nodes_across_blocks() {
-        bald_test_support_par::par(|par| {
-            for count in [0, 1, 1023, 1024, 1025, 5000] {
-                let of = |node: usize| (0..node % 4).map(move |at| (node * 7 + at) as u32);
-                let edges = Edges::new(par, count, of);
-                for node in 0..count {
-                    assert!(edges.of(node).iter().copied().eq(of(node)), "{node} of {count}");
-                }
-            }
-        });
-    }
 }

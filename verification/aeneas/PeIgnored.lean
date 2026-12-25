@@ -8,11 +8,12 @@ variable {σ : Type} [Foreign σ]
 
 def bare : List Str := [toStr "ignoreidl",toStr "ltcg",toStr "assemblydebug",toStr "throwingnew",toStr "editandcontinue",
   toStr "fastfail",toStr "kernel",toStr "pdbcompress",toStr "emitpogophaseinfo",toStr "nocoffgrpinfo",toStr "noexp",
-  toStr "novcfeature",toStr "clrunmanagedcodecheck"]
+  toStr "novcfeature",toStr "clrunmanagedcodecheck",toStr "noassembly"]
 
 def joined : List Str := [toStr "errorreport",toStr "idlout",toStr "ilk",toStr "ltcg",toStr "assemblydebug",toStr "maxilksize",
   toStr "tlbid",toStr "tlbout",toStr "guardsym",toStr "clrthreadattribute",toStr "clrimagetype",toStr "clrsupportlasterror",
-  toStr "clrunmanagedcodecheck"]
+  toStr "clrunmanagedcodecheck",toStr "assemblyresource",toStr "assemblylinkresource",toStr "assemblymodule",
+  toStr "keyfile",toStr "keycontainer"]
 
 /-- An empty value is still a value. `/winmd` is ignored only if it asks for no file, with `no` in any case. -/
 def expected (word : Str) : Option Str → Bool

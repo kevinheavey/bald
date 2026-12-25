@@ -329,12 +329,16 @@ const ORPHANED: Duration = Duration::from_secs(24 * 60 * 60);
 fn sweep(links: &Path, keep: &Path, now: SystemTime) {
     let stamp = links.join(".swept");
     let swept = std::fs::metadata(&stamp).and_then(|metadata| metadata.modified());
-    if swept.is_ok_and(|swept| now.duration_since(swept).is_ok_and(|age| age < SWEEP_INTERVAL)) {
+    // Either way round: `now` can be behind the clock of a network file system.
+    let apart = |swept| now.duration_since(swept).unwrap_or_else(|ahead| ahead.duration());
+    if swept.is_ok_and(|swept| apart(swept) < SWEEP_INTERVAL) {
         return;
     }
-    if std::fs::write(&stamp, b"").is_err() {
+    let Ok(file) = std::fs::File::create(&stamp) else {
         return;
-    }
+    };
+    // This process's time, which the next link compares with its own.
+    let _ = file.set_modified(now);
     let Ok(entries) = std::fs::read_dir(links) else {
         return;
     };
@@ -596,6 +600,14 @@ mod tests {
         // The first sweep wrote its stamp after `now` was read.
         sweep(&links, &new, now + Duration::from_secs(60));
         assert!(again.exists());
+        // Nor when the link's clock is far behind the file system's.
+        let behind = now - 300 * day;
+        sweep(&links, &new, behind);
+        let again = entry("again", &root.join("gone"), 1, 302 * day);
+        sweep(&links, &new, behind);
+        assert!(again.exists());
+        sweep(&links, &new, now);
+        assert!(!again.exists());
         std::fs::remove_dir_all(root).unwrap();
     }
 

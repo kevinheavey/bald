@@ -85,6 +85,49 @@ fn a_renamed_output_rewritten_in_place_with_its_time_restored_is_not_patched() {
     assert_eq!(status(&dir.join("app")), Some(66), "{log}");
 }
 
+/// A link in full makes `app.tmp` anew, whatever mode the build has given
+/// `app`: so does one that starts from `app`, copied back or moved back.
+#[test]
+fn a_renamed_output_gets_the_mode_of_a_new_one() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o7777;
+    for (size, relocatable) in [(16, false), (8 << 20, false), (16, true)] {
+        let dir = &bald_test_support_drivers::scratch_dir();
+        sources(dir);
+        x86_64_asm(
+            dir,
+            "pad",
+            &format!(".data\n.globl pad\npad: .zero {size}\n.section .note.GNU-stack,\"\",@progbits\n"),
+        );
+        let objects = ["entry.o", "v.o", "w.o", "pad.o", "-r"];
+        let objects = &objects[..if relocatable { 5 } else { 4 }];
+        link(dir, objects);
+        let new = mode(&dir.join("app.tmp"));
+        rename(dir);
+        link(dir, objects);
+        rename(dir);
+        for (chosen, edited) in [(0o444, false), (0o444, true), (0o640, false), (0o700, true)] {
+            std::fs::set_permissions(dir.join("app"), std::fs::Permissions::from_mode(chosen)).unwrap();
+            if edited && !relocatable {
+                value(dir, "v", if chosen == 0o444 { 12 } else { 13 });
+            }
+            let log = link(dir, objects);
+            assert_eq!(log.contains("null-link:"), !edited || relocatable, "{log}");
+            assert!(relocatable || log.contains("-link:"), "{log}");
+            assert_eq!(mode(&dir.join("app.tmp")), new, "{size} {chosen:o} {log}");
+            rename(dir);
+        }
+        if relocatable {
+            continue;
+        }
+        // One that fails leaves the build's file its mode.
+        std::fs::set_permissions(dir.join("app"), std::fs::Permissions::from_mode(0o500)).unwrap();
+        x86_64_asm(dir, "w", ".text\n.globl w\nw: jmp missing\n.section .note.GNU-stack,\"\",@progbits\n");
+        assert!(!command(dir, objects).output().unwrap().status.success());
+        assert_eq!(mode(&dir.join("app")), 0o500);
+    }
+}
+
 #[track_caller]
 fn interrupted_relink(trace_args: &[&str], expected_rename: &str) {
     if !Command::new("strace").arg("-V").output().is_ok_and(|o| o.status.success()) {
@@ -100,6 +143,7 @@ fn interrupted_relink(trace_args: &[&str], expected_rename: &str) {
     }
     assert!(default_cache_dir(&dir.join("app.tmp")).join("app.tmp.bald-cache").exists());
     let before = std::fs::read(dir.join("app")).unwrap();
+    std::fs::set_permissions(dir.join("app"), std::os::unix::fs::PermissionsExt::from_mode(0o710)).unwrap();
     value(dir, "v", 44);
     let link = command(dir, &objects);
     let traced = Command::new("strace")
@@ -124,6 +168,8 @@ fn interrupted_relink(trace_args: &[&str], expected_rename: &str) {
     assert!(!traced.status.success(), "{trace}\n{stderr}");
     assert!(dir.join("app").exists(), "the interrupted link left no `app`:\n{trace}\n{stderr}");
     assert_eq!(std::fs::read(dir.join("app")).unwrap(), before);
+    let mode = std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(dir.join("app")).unwrap().permissions());
+    assert_eq!(mode & 0o7777, 0o710);
 }
 
 /// A link interrupted by SIGINT or SIGTERM leaves the build's files as they

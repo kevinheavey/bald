@@ -17,7 +17,7 @@ bald-output-io.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 bald-execution.workspace = true
 bald-large-folio-output.workspace = true
-memmap2.workspace = true
+bald-output-growing-map.workspace = true
 rayon.workspace = true
 rustix = { workspace = true, features = ["process", "fs"] }
 

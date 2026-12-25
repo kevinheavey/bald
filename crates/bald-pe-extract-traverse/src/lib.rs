@@ -716,7 +716,7 @@ pub fn extract<'a>(
             }
         }
         // Each object's aliases are read once, across passes and rounds.
-        aliases.sync(&objects, &summaries);
+        aliases.sync(par, &objects, &summaries);
         aliases.scan_alternates(par, &objects, &summaries)?;
         if pending_optional.is_none() && aliases.alternates().is_empty() && (exports.gnu || export_roots.is_empty()) {
             end_state = Some(live_state);
@@ -727,7 +727,7 @@ pub fn extract<'a>(
         // that are genuinely referenced and still undefined. A COFF weak
         // external already carries its own auxiliary fallback and takes
         // precedence over a directive alias for the same public name.
-        aliases.scan_weak(&objects, &summaries, names);
+        aliases.scan_weak(par, &objects, &summaries, names);
         let coff_weak = aliases.weak();
         let mut alternate_names = aliases.alternates();
         if !exports.gnu {
@@ -818,8 +818,9 @@ pub fn extract<'a>(
         cache.stage_one = Some((early, Vec::new()));
         let mut taken: Vec<Option<ParsedCoff<'a>>> = objects.into_iter().map(Some).collect();
         objects = kept.into_iter().filter_map(|i| taken[i].take()).collect();
-        let selected: rustc_hash::FxHashSet<_> = selection.into_iter().collect();
         let eager = eager_imports.len();
+        let selected: rustc_hash::FxHashSet<_> =
+            if imports.len() > eager { selection.into_iter().collect() } else { Default::default() };
         let mut index = 0;
         imports.retain(|import| {
             index += 1;

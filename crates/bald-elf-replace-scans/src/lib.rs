@@ -82,37 +82,78 @@ pub fn settled(
             definers.entry(name).or_default().push(i);
         }
     }
-    let asking = |names: &[u64]| -> Vec<usize> {
-        let asks = |i: &usize| inputs[*i].asks.iter().any(|name| names.contains(name));
-        (0..inputs.len()).filter(asks).collect()
-    };
-    // How often the index of the archive at `path` has `name`.
-    let listed = |path: &str, name: &[u8]| {
-        let mut archives = shelf.loaded.index.keys().filter_map(|key| std::str::from_utf8(key).ok());
-        let data =
-            archives.find(|key| stable(key) == path).and_then(|key| shelf.others.mapped(shelf.others.now(key)).1);
-        data.and_then(bald_ar::gnu_symbols).map(|symbols| symbols.into_iter().filter(|(has, _)| *has == name).count())
-    };
-    contested.iter().all(|&(hash, name)| {
-        let providers = definers.get(&hash).map_or(&[][..], Vec::as_slice);
-        let Some(takes) = providers.iter().map(|&i| inputs[i].archive.as_deref()).collect::<Option<Vec<&str>>>() else {
-            return false;
-        };
-        // A member that the link left out of such an archive could be the first there.
-        let whole = |path: &&str| listed(path, name) == Some(takes.iter().filter(|other| *other == path).count());
-        if takes.is_empty() || !takes.iter().all(whole) {
-            return false;
+    // The archives that each name comes from, sorted, one for each member that defines it.
+    let mut taken: FxHashMap<u64, Vec<&str>> = FxHashMap::default();
+    for (hash, _) in contested {
+        let providers = definers.get(hash).map_or(&[][..], Vec::as_slice);
+        let takes = providers.iter().map(|&i| inputs[i].archive.as_deref()).collect::<Option<Vec<&str>>>();
+        let Some(mut takes) = takes.filter(|takes| !takes.is_empty()) else { return false };
+        takes.sort_unstable();
+        taken.insert(*hash, takes);
+    }
+    let mut archives: FxHashMap<&str, Option<&str>> = taken.values().flatten().map(|&path| (path, None)).collect();
+    for key in shelf.loaded.index.keys().filter_map(|key| std::str::from_utf8(key).ok()) {
+        if let Some(found @ None) = archives.get_mut(stable(key).as_str()) {
+            *found = Some(key);
         }
-        asking(&[hash]).into_iter().all(|user| {
+    }
+    // How often the index of each of them has each contested name.
+    let names: FxHashSet<&[u8]> = contested.iter().map(|&(_, name)| name).collect();
+    let mut listed: FxHashMap<(&str, &[u8]), usize> = FxHashMap::default();
+    for (path, key) in archives {
+        let data = key.and_then(|key| shelf.others.mapped(shelf.others.now(key)).1);
+        let Some(symbols) = data.and_then(bald_ar::gnu_symbols) else { return false };
+        for (name, _) in symbols.filter(|(name, _)| names.contains(name)) {
+            *listed.entry((path, name)).or_default() += 1;
+        }
+    }
+    // A member that the link left out of such an archive could be the first there.
+    let whole = |(hash, name): &(u64, &[u8])| {
+        taken[hash].chunk_by(|a, b| a == b).all(|same| listed.get(&(same[0], *name)) == Some(&same.len()))
+    };
+    if !contested.iter().all(whole) {
+        return false;
+    }
+    // The inputs that ask for each of `names`.
+    let asking = |names: &FxHashSet<u64>| {
+        let mut users: FxHashMap<u64, Vec<usize>> = FxHashMap::default();
+        for (i, input) in inputs.iter().enumerate() {
+            for &name in input.asks.iter().filter(|name| names.contains(name)) {
+                users.entry(name).or_default().push(i);
+            }
+        }
+        users
+    };
+    // Those that ask for a name and are not in an archive that it comes from must be alone in what they define.
+    let mut outside: FxHashMap<usize, Vec<u64>> = FxHashMap::default();
+    for (hash, users) in asking(&taken.keys().copied().collect()) {
+        for user in users {
             let Some(archive) = inputs[user].archive.as_deref() else { return false };
-            let alone = |name: &u64| definers.get(name).is_some_and(|all| all.as_slice() == [user]);
-            let ready = |loader: usize| {
-                let within = inputs[loader].archive.as_deref().filter(|path| takes.contains(path));
-                within.is_some_and(|path| needs(&inputs, &definers, loader, path, hash))
-            };
-            takes.contains(&archive)
-                || inputs[user].defines.iter().all(alone)
-                    && asking(&inputs[user].defines).into_iter().filter(|&loader| loader != user).all(ready)
+            if taken[&hash].binary_search(&archive).is_err() {
+                outside.entry(user).or_default().push(hash);
+            }
+        }
+    }
+    let alone = |user: usize| {
+        let mut defines = inputs[user].defines.iter();
+        defines.all(|name| definers.get(name).is_some_and(|all| all.as_slice() == [user]))
+    };
+    if !outside.keys().all(|&user| alone(user)) {
+        return false;
+    }
+    if outside.is_empty() {
+        return true;
+    }
+    let loaders = asking(&outside.keys().flat_map(|&user| &inputs[user].defines).copied().collect());
+    outside.iter().all(|(&user, hashes)| {
+        let defines = inputs[user].defines.iter();
+        let asked: FxHashSet<usize> =
+            defines.filter_map(|name| loaders.get(name)).flatten().copied().filter(|&loader| loader != user).collect();
+        asked.into_iter().all(|loader| {
+            let Some(path) = inputs[loader].archive.as_deref() else { return false };
+            hashes
+                .iter()
+                .all(|hash| taken[hash].binary_search(&path).is_ok() && needs(&inputs, &definers, loader, path, *hash))
         })
     })
 }

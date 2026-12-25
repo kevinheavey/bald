@@ -110,6 +110,7 @@ mod par_either;
 mod compile_fail;
 
 pub use rayon_core::others_busy;
+pub use rayon_core::set_patient_idle_search;
 pub use rayon_core::FnContext;
 pub use rayon_core::ThreadBuilder;
 pub use rayon_core::ThreadPool;

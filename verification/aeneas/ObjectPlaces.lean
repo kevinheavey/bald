@@ -580,8 +580,8 @@ theorem place_known {held : H} {land : Land} (R : Rests once inst held land) (pa
         fun _ h => List.mem_cons_of_mem _ h,else_ live3 addr verify3,known_ here addr (by simp) (.inl dvd)⟩
   | false =>
   obtain ⟨rfl,rfl⟩ := third
-  refine Gives.step fun i2 _ => Gives.step fun i3 _ => Gives.step fun i4 _ => Gives.step fun i5 _ => Gives.step fun ⟨area,back⟩ of_ =>
-    Gives.step fun kinds _ => Gives.step fun ⟨o,put⟩ forced => Gives.step fun ⟨r,o1,area1,taken4⟩ settle => Gives.step fun cf b => ?_
+  refine Gives.step fun room _ => Gives.step fun kinds _ => Gives.step fun i2 _ => Gives.step fun i3 _ => Gives.step fun i4 _ =>
+    Gives.step fun i5 _ => Gives.step fun ⟨area,back⟩ of_ => Gives.step fun ⟨o,put⟩ forced => Gives.step fun ⟨r,o1,area1,taken4⟩ settle => Gives.step fun cf b => ?_
   obtain ⟨valid,before,after,unused,back_⟩ := of_known _ _ _ _ now.valid _ of_
   obtain ⟨free,put_⟩ := R.lazy now.free _ forced
   cases r with

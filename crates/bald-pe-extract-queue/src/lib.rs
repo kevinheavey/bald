@@ -22,7 +22,10 @@
 use anyhow::Result;
 use bald_archive_extract::{Frontier, IdState};
 use bald_coff_directive_option::DirectiveOption;
-use bald_pe_extract_fresh::Fresh;
+use bald_pe_extract_fresh::{
+    Fresh,
+    rounds::{Alternate, FallbackRound, Rounds},
+};
 use bald_pe_extract_types::{ArchiveSymbols, ParsedCoff};
 use bald_pe_library_index::LibraryIndex;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
@@ -41,17 +44,6 @@ const SPILLED: u64 = 1 << 62;
 const NONE: u64 = SETTLED - 1;
 /// Below `SPILLED`, a provider is its slot above its offset's bits.
 const OFFSET_BITS: u32 = 43;
-
-/// An `/ALTERNATENAME` pair: a name's spelling, the name and its fallback.
-pub type Alternate = (Arc<[u8]>, usize, usize);
-
-/// `declared` in lld-link's order (a map by source name): its targets'
-/// members load and initialize in it.
-fn sorted(declared: &[Alternate]) -> Vec<Alternate> {
-    let mut sorted = declared.to_vec();
-    sorted.sort_by(|a, b| a.0.cmp(&b.0));
-    sorted
-}
 
 /// An object's symbols, the libraries it queues and fallbacks it declares.
 #[derive(Clone, Default)]
@@ -203,7 +195,7 @@ struct Selection {
 impl Selection {
     /// `self.clone()`, whose tables of every name take every worker: their
     /// pages are new, and a large link has millions of names.
-    fn copy(&self, par: &bald_par::Par) -> Self {
+    fn copy(&self, par: &bald_par::Par, names: usize) -> Self {
         let Self { state, lazy, by_command_line, .. } = self;
         let small = Self {
             state: IdState::default(),
@@ -224,9 +216,14 @@ impl Selection {
             anti_dependencies: self.anti_dependencies.clone(),
             ec_functions: self.ec_functions.clone(),
         };
-        let lazy = par.iter(lazy).with_min_len(1 << 14).copied().collect();
-        let by_command_line = par.iter(by_command_line).with_min_len(1 << 16).copied().collect();
-        Self { state: state.copy(par), lazy, by_command_line, ..small }
+        // Copied to where they have room for `names`, and settled for those.
+        let mut settled = Vec::with_capacity(names.max(lazy.len()));
+        par.extend(&mut settled, par.iter(lazy).with_min_len(1 << 14).copied());
+        bald_parallel_write::grow_to(par, &mut settled, names, NONE);
+        let mut listed = Vec::with_capacity(names.max(by_command_line.len()));
+        par.extend(&mut listed, par.iter(by_command_line).with_min_len(1 << 16).copied());
+        bald_parallel_write::grow_to(par, &mut listed, names, false);
+        Self { state: state.copy(par), lazy: settled, by_command_line: listed, ..small }
     }
 
     fn grow(&mut self, id: usize) {
@@ -281,6 +278,12 @@ impl Selection {
         pair != usize::MAX
             && (self.state.is_defined(pair)
                 || self.provider(pair).is_some_and(|(library, _)| library != slot || self.settled(pair)))
+    }
+
+    /// Start a fallback round, and return whether the last one's fallbacks
+    /// alone matter to it. An ARM64EC name's reference is also another's.
+    fn begin(&self, rounds: &mut Rounds) -> bool {
+        rounds.begin(self.exports.is_empty() && self.ec_functions.is_empty(), &self.declared)
     }
 
     fn alternate_target(&self, id: usize) -> bool {
@@ -438,18 +441,6 @@ pub struct Outcome {
     pub stage_one: usize,
 }
 
-#[derive(Clone, Copy)]
-struct FallbackRound {
-    discovered: bool,
-    pending: bool,
-}
-
-impl FallbackRound {
-    fn settled(self) -> bool {
-        !self.discovered && !self.pending
-    }
-}
-
 /// A walk after its first stage, before the late roots: a later pass over the
 /// same inputs that only adds roots continues here. The queue is empty then.
 #[derive(Clone)]
@@ -594,7 +585,7 @@ impl Queue<'_> {
             member,
             tasks,
             libraries,
-            selection: selection.copy(par),
+            selection: selection.copy(par, 0),
         })
     }
 
@@ -694,10 +685,7 @@ pub fn walk_with_optional<'s, 'i, 'n, L: Into<Loaded>>(
     });
     let continued = from.is_some();
     if let Some(kept) = from {
-        let names = queue.selection.lazy.len();
-        queue.selection = kept.selection.copy(par);
-        queue.selection.lazy.resize(names.max(queue.selection.lazy.len()), NONE);
-        queue.selection.by_command_line.resize(names.max(queue.selection.by_command_line.len()), false);
+        queue.selection = kept.selection.copy(par, queue.selection.lazy.len());
     } else {
         queue.selection.state.add_definitions(defined)?;
     }
@@ -848,7 +836,7 @@ pub fn walk_with_optional<'s, 'i, 'n, L: Into<Loaded>>(
     if !continued && !matches!(resumed, Some(Point::Fallback { .. })) {
         drain(&mut queue, Some(&Point::Deferred))?;
         if let Some(stage) = stage {
-            *stage = Some(Stage { inputs: inputs.clone(), selection: queue.selection.copy(par) });
+            *stage = Some(Stage { inputs: inputs.clone(), selection: queue.selection.copy(par, 0) });
         }
     }
     // Fallbacks are set before the queue runs again, each round.
@@ -862,10 +850,11 @@ pub fn walk_with_optional<'s, 'i, 'n, L: Into<Loaded>>(
         }
     };
     let mut first_round = true;
+    let mut rounds = Rounds::default();
     loop {
         let progress = match round.take() {
             Some(flags) => flags,
-            None => fallback_round(&mut queue, &mut aliased, (fallbacks, optional))?,
+            None => fallback_round(&mut queue, &mut aliased, (fallbacks, optional), &mut rounds)?,
         };
         let point = first_round.then(|| Point::Fallback { stage_one, aliased: aliased.clone(), round: progress });
         drain(&mut queue, point.as_ref())?;
@@ -876,14 +865,17 @@ pub fn walk_with_optional<'s, 'i, 'n, L: Into<Loaded>>(
     }
     // Then, where lld-link would leave a name undefined (LLD #159669), follow
     // a chain of fallbacks to one that resolves, as link.exe does.
+    let mut rounds = Rounds::default();
+    let (mut fallback, mut resolves) = (FxHashMap::default(), FxHashMap::default());
     loop {
         if !fallbacks {
             break;
         }
-        let declared = sorted(&queue.selection.declared);
-        let fallback: FxHashMap<usize, usize> = declared.iter().rev().map(|&(_, from, to)| (from, to)).collect();
-        // Whether each name followed this round leads to one that resolves.
-        let mut resolves = FxHashMap::default();
+        if !queue.selection.begin(&mut rounds) {
+            fallback = rounds.declared.iter().rev().map(|&(_, from, to)| (from, to)).collect();
+            // Whether each name followed leads to one that resolves.
+            resolves.clear();
+        }
         let mut target = |queue: &Queue<'_>, name: usize| {
             bald_pe_names::chains::end(&mut resolves, name, false, |name| {
                 if queue.selection.alternate_target(name) {
@@ -892,20 +884,22 @@ pub fn walk_with_optional<'s, 'i, 'n, L: Into<Loaded>>(
                 fallback.get(&name).copied().ok_or(false)
             })
         };
-        let mut new = false;
-        for &(_, from, to) in &declared {
-            if queue.selection.state.referenced_undefined(from) && !aliased.contains(&from) && target(&queue, to) {
+        let new = rounds.next(|from, to| {
+            let set =
+                queue.selection.state.referenced_undefined(from) && !aliased.contains(&from) && target(&queue, to);
+            if set {
                 aliased.insert(from);
                 queue.selection.settle(from);
                 queue.reference(to)?;
-                new = true;
             }
-        }
+            Ok(set)
+        })?;
         if !new && queue.selection.exports.is_empty() {
             break;
         }
         reference_exports(&mut queue)?;
         reference_optional(&mut queue, optional)?;
+        rounds.quiet = queue.tasks.is_empty();
         drain(&mut queue, None)?;
     }
     let Selection { order, state, mut missed, suspects, optional, .. } = queue.selection;
@@ -922,31 +916,40 @@ fn fallback_round(
     queue: &mut Queue<'_>,
     aliased: &mut FxHashSet<usize>,
     (fallbacks, optional): (bool, &[usize]),
+    rounds: &mut Rounds,
 ) -> Result<FallbackRound> {
+    queue.selection.begin(rounds);
     reference_exports(queue)?;
-    let mut new = false;
-    for (_, from, to) in sorted(&queue.selection.declared) {
+    // The names of the queued fetches, and how many tasks were read for them.
+    let (mut fetching, mut read) = (FxHashSet::default(), 0);
+    let new = rounds.next(|from, to| {
         if !fallbacks || !queue.selection.state.referenced_undefined(from) || aliased.contains(&from) {
-            continue;
+            return Ok(false);
         }
         // A library read before the reference is about to define the name.
-        if queue.tasks.iter().any(|task| matches!(task, Task::Member(_, id) if *id == from)) {
-            continue;
+        fetching.extend(queue.tasks.range(read..).filter_map(|task| match task {
+            Task::Member(_, id) => Some(*id),
+            Task::Object(..) | Task::Imports(_) | Task::Library(_) | Task::Loaded(..) => None,
+        }));
+        read = queue.tasks.len();
+        if fetching.contains(&from) {
+            return Ok(false);
         }
         // Only to a fallback defined, available from a library read or
         // itself aliased (lld-link's resolveAlternateNames); later rounds
         // try the others again.
         queue.selection.grow(to);
         if !(queue.selection.alternate_target(to) || aliased.contains(&to)) {
-            continue;
+            return Ok(false);
         }
         aliased.insert(from);
         queue.selection.settle(from);
         queue.reference(to)?;
-        new = true;
-    }
+        Ok(true)
+    })?;
     reference_optional(queue, optional)?;
-    Ok(FallbackRound { discovered: new, pending: !queue.tasks.is_empty() })
+    rounds.quiet = queue.tasks.is_empty();
+    Ok(FallbackRound { discovered: new, pending: !rounds.quiet })
 }
 
 fn reference_exports(queue: &mut Queue<'_>) -> Result<()> {
@@ -983,14 +986,4 @@ pub fn outcome_differs(a: &Outcome, b: &Outcome) -> Vec<&'static str> {
     .into_iter()
     .filter_map(|(what, differs)| differs.then_some(what))
     .collect()
-}
-
-#[test]
-fn fallback_round_exhausts_both_sources_of_progress() {
-    for discovered in [false, true] {
-        for pending in [false, true] {
-            let round = FallbackRound { discovered, pending };
-            assert_eq!(round.settled(), (discovered, pending) == (false, false));
-        }
-    }
 }

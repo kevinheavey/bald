@@ -1,6 +1,7 @@
 """Run a crate's recorded links with any linker, and compare what comes of them with the reference linker's."""
 
 from collections import Counter
+import errno
 import json
 import os
 from pathlib import Path
@@ -85,7 +86,11 @@ def run_jobs(work, binds, jobs, parallel, settle=False):
     done = work/"out/done.json"
     if code != 0 or done.is_symlink() or not done.exists():
         raise RuntimeError(f"the sandbox stopped with {code}: {text[-2000:]}")
-    return {one["id"]: one for one in json.loads(done.read_text())}
+    outcomes = {one["id"]: one for one in json.loads(done.read_text())}
+    # A link that a full disk stopped says nothing about the linker.
+    if any("out" in job and outcomes[job["id"]]["code"] != 0 and os.strerror(errno.ENOSPC) in outcomes[job["id"]]["text"] for job in jobs):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+    return outcomes
 
 
 def link_jobs(unit, linker, numbers, place="/out/{number}", extra=(), env=()):

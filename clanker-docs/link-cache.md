@@ -398,6 +398,9 @@ Random edits of files in regular and thin archives, beside libraries and linker 
   An edited caller got the object's own function.
 - A function moves into an archive that `--exclude-libs` names, or out of it. A full link exports it from one of the two only. The patch left the
   export as it was.
+- An object and a member of such an archive both define a function, and an edit adds, removes or weakens one of the two. GNU ld hides the name
+  if a definition from the archive is left, even one that lost, unless it is in a dropped copy of a COMDAT group. LLD hides it if it takes the
+  archive's. The image had the same definition as before, and the patch left the export as it was.
 - A shared library asks for a function that the link defines hidden. GNU ld refuses that, unless it collects the function. An edit used it, and
   the patch took it.
 - A thin archive's member had been loaded for a name that nothing asks for any more. Another member asks for a second name that it defines, and a
@@ -425,6 +428,9 @@ other random edits with `--icf=all` found the rest. All but the third give a wro
 - A patch had added a weak function that the link had collected. For a later edit, the search asked where the *full link* had put it, and
   took it for a copy that lost. Imports of it were dropped while it still used them. This needs no `--icf`.
 - A full link keeps the sections of a COMDAT group together. The search did not know that, and dropped an import of such a section.
+- LLD marks a folded copy dead in the debug information of its own object, and only the object of the kept copy describes the code. An edit that took
+  the kept copy left the code to the others, and debuggers found no source for it. The patch now asks for a full link then
+  (`bald_elf_replace_debug::folded`).
 - `f` and `g` were folded since `f` calls `a`, `g` calls `b`, and these were the same. When `a` changed, the patch wrote the call to the new `a` into the
   bytes that both use. It now gives `f` a place of its own, as it did before if the bytes were those of `g`.
 - A changed function was no longer folded, a later edit dropped it, and one after that used it again. The patch then found it in the record of what the full

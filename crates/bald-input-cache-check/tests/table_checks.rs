@@ -1,4 +1,4 @@
-use bald_input_cache_check::{blob_check, names_check, table_check};
+use bald_input_cache_check::{BlobCheck, blob_check, names_check, table_check};
 
 #[test]
 fn table_checks_are_ordered_rotations_of_the_parts() {
@@ -17,6 +17,18 @@ fn table_checks_are_ordered_rotations_of_the_parts() {
             let names = names_check([a, b, c]);
             assert_eq!(names, chain(0, &[a, b, c]));
             assert_eq!(table_check(names, common, [d, e]), chain(names ^ common, &[d, e]));
+        }
+    }
+}
+
+#[test]
+fn a_region_checked_in_pieces_has_its_own_check() {
+    let bytes: Vec<u8> = (0..5000u32).map(|i| ((i * 37) >> 3) as u8).collect();
+    for len in [0, 1, 16, 240, 241, 1024, 5000] {
+        for piece in [1, 7, 256, 5000] {
+            let mut check = BlobCheck::default();
+            bytes[..len].chunks(piece).for_each(|piece| check.write(piece));
+            assert_eq!(check.finish(), blob_check(&bytes[..len]));
         }
     }
 }

@@ -15,6 +15,7 @@ bald-parallel-write.workspace = true
 bald-symbol-order.workspace = true
 bald-dynamic.workspace = true
 bald-script-sections.workspace = true
+bald-script-sort-kind.workspace = true
 bald-layout-default-names.workspace = true
 bald-layout-script-input-order.workspace = true
 bald-layout-script-order.workspace = true

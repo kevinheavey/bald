@@ -1,0 +1,26 @@
+[package]
+name = "bald-elf-replace-settled-order"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bald-elf-replace.workspace = true
+bald-elf-replace-demand.workspace = true
+bald-elf-replace-inputs.workspace = true
+bald-elf-replace-old.workspace = true
+bald-elf-replace-places.workspace = true
+bald-elf-replace-still-loaded.workspace = true
+bald-elf-types.workspace = true
+bald-input-name.workspace = true
+bald-input-types.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[lints]
+workspace = true

@@ -156,9 +156,11 @@ pub fn has_properties(text: &str) -> bool {
     } else {
         0
     };
+    // Only blanks are read back: a line can hold many candidates.
+    let trim = |line: &str| line.trim_end_matches([' ', '\t', '\x0c']).len();
     let header_tag = |at: usize| {
-        text[at..].starts_with("!tapi-tbd")
-            && text[..at].rsplit(['\n', '\r']).next().is_some_and(|prefix| prefix.trim_ascii() == "---")
+        let starts = |line: &str| matches!(line[..trim(line)].bytes().last(), None | Some(b'\n' | b'\r'));
+        text[at..].starts_with("!tapi-tbd") && text[..trim(&text[..at])].strip_suffix("---").is_some_and(starts)
     };
     // Only a candidate that is not a document tag can answer true; the
     // lexical state matters for nothing else. Multi-document SDK stubs have

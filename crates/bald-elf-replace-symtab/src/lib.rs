@@ -271,6 +271,8 @@ pub fn rewrite(
     let frames: Vec<bool> =
         (0..image.elf.sections.len()).map(|i| image.elf.section_name(i) == Some(b".eh_frame".as_slice())).collect();
     let section_of = headers::section_of(image, state);
+    let number = headers::numbers(image, state);
+    let unimported: rustc_hash::FxHashSet<&[u8]> = bindings.unimported.iter().map(Vec::as_slice).collect();
     let rows = bald_elf_replace_symtab_rows::Rows {
         strings,
         old: &replaced_spans,
@@ -282,11 +284,12 @@ pub fn rewrite(
         defined: &plan.defined,
         moved: &plan.moved,
         rebound: bindings.rebound,
-        unimported: bindings.unimported,
+        unimported: &unimported,
         frames: &frames,
         riscv: image.elf.header.machine == bald_elf_types::EM_RISCV,
         thread_local,
         section_of: &section_of,
+        number: &number,
     };
     let keep = |symbol: &Symbol, global: bool| rows.keep(symbol, global);
     let spare: usize = objects.iter().map(|(object, _)| object.symbols.len()).sum();

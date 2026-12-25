@@ -949,7 +949,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   upstream test suites compare (`BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL=0`).
 - Accepted limit: a patch puts the code and data that outgrew their places in
   a loaded area at the end of the file, after the debug sections, with
-  `.bald.text`, `.bald.rodata` and `.bald.data` headers after the others.
+  `.bald.text`, `.bald.rodata` and `.bald.data` headers after those of the
+  other loaded sections: `strip` numbers the sections it keeps again, but not
+  in `.dynsym`, so no loaded section may come after one it removes.
   `dwz` 0.15 refuses such a file ("Allocatable section in x after
   non-allocatable ones"), since it moves only what follows the last loaded
   section. Packages are linked once or with `--no-incremental`, which

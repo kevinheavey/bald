@@ -57,3 +57,50 @@ fn replace_describes_a_section_it_adds_to_an_unchanged_object() {
         assert_eq!(line_of(dir, "out", name), fresh, "{name} after:\n{stats}");
     }
 }
+
+/// LLD describes folded code once, in the object whose copy is kept. An edit that takes that copy away leaves the code
+/// to the functions folded into it, whose unchanged object calls them dead: only a full link can describe them.
+#[test]
+fn folded_code_stays_described_when_an_edit_takes_the_copy_that_was_kept() {
+    bald_test_support_host_tools::skip_unless!(
+        available("gcc") && available("llvm-nm") && available("llvm-addr2line"),
+        "skipping: gcc or LLVM tools not available"
+    );
+    let kept = "int kept(int x) {\n  return x * 77 + 5;\n}\n";
+    let [other, longer] = ["x + 1", "x * 6 + 1"].map(|value| format!("int other(int x) {{\n  return {value};\n}}\n"));
+    let whole = format!("{kept}{other}");
+    let grown = format!("{kept}{longer}");
+    let changed = whole.replace("77", "78");
+    for version in ["-gdwarf-4", "-gdwarf-5"] {
+        // Whether each edit is patched, too.
+        let removed = [(&whole, false), (&grown, true), (&other, false)];
+        let replaced = [(&whole, false), (&changed, false)];
+        for edits in [&removed[..], &replaced] {
+            let temp = scratch(&["ld.lld"]);
+            let dir = temp.path();
+            let compile = |file: &str, text: &str| {
+                write(dir, file, text);
+                checked(dir, "gcc", "0", &["-O1", version, "-ffunction-sections", "-c", file]);
+            };
+            compile("entry.c", &ENTRY.replace("CALLS", "f2(1)"));
+            compile("calls.c", "int f1(int), other(int);\nint f2(int x) {\n  return f1(x) + other(x);\n}\n");
+            compile("twin.c", "int f1(int x) {\n  return x * 77 + 5;\n}\n");
+            let link = |out: &str, cache: &str| {
+                let options = ["--incremental", "--no-fork", "--stats", "-e", "_start", "--icf=all", "-o", out];
+                checked(dir, "./ld.lld", cache, &[&options[..], &["entry.o", "calls.o", "edited.o", "twin.o"]].concat())
+            };
+            let cache = dir.join("cache");
+            for &(text, patched) in edits {
+                compile("edited.c", text);
+                let stats = link("out", cache.to_str().unwrap());
+                link("fresh", "0");
+                for name in ["f1", "other"] {
+                    let fresh = line_of(dir, "fresh", name);
+                    assert!(fresh.contains(".c:"), "{version}: {name} is at {fresh} in a full link");
+                    assert_eq!(line_of(dir, "out", name), fresh, "{version}: {name} after {text}\n{stats}");
+                }
+                assert_eq!(stats.contains("replace-link:"), patched, "{version} {text}\n{stats}");
+            }
+        }
+    }
+}

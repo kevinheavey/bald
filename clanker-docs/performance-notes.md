@@ -10828,9 +10828,10 @@ right after one of Mold's starts at lower clocks (442 ms of Godot's, not 424).
 
 Hours later the same builds of Bald were 4% slower and Mold's times had not
 moved: 457 ms against 571 (1.25) for Godot, 936 against 1,215 (1.30) for Debug
-Clang, 3,933 against 5,094 (1.30) for Chromium. The page cache had fragmented
-the free memory by then (8 GB of 75 in blocks of 2 MiB), and Godot's link took
-147,000 page faults, not 55,000. That this is the cause is not proven.
+Clang, 3,933 against 5,094 (1.30) for Chromium. What differs is not known:
+Godot's link took 147,000 page faults then, not 55,000, as free memory was
+fragmented, but lifting the bound on huge pages (40,000 faults, not 193,000)
+changed nothing.
 
 - Without `/opt:ref`, import planning looks at each object's undefined symbols,
   which are listed, not at all symbols: 7 ms of Debug Clang, not 25.
@@ -10850,6 +10851,39 @@ the free memory by then (8 GB of 75 in blocks of 2 MiB), and Godot's link took
   - a budget for huge pages of a quarter to all of the input's size;
   - not reading, for ICF, the contents of sections that are alone with their
     flags, sizes and relocation count: few are.
+
+### Ninth round: identical-code folding (2026-12-25)
+
+Mold's `/perf` showed one part of Godot's link where it was ahead: folding, 41
+ms to 71. Medians of interleaved rounds, before and after:
+
+| | Godot | Chromium, `/debug:none` |
+| --- | --- | --- |
+| Whose addresses matter | 14 to 8 ms | 58 to 29 ms |
+| Relocations, targets, edges | 20 to 14 ms | 122 to 66 ms |
+| Refinement | 13 to 9 ms | 77 to 55 ms |
+| The link | 441 to 414 ms | 1,780 to 1,640 ms |
+
+- **One pass reads a candidate's relocations**, once its contents are known to
+  have equals: a 128-bit digest takes each one's place, type and target, and a
+  list the candidates among the targets, which alone change between rounds.
+  Before, three passes read the relocations and three the 24 bytes kept of each
+  target. Contents are still compared; the digests are trusted.
+- **Rounds find the classes to compare again by going through the edges**, ten
+  times at most, before they build the reverse graph: Chromium settles in nine
+  rounds, whose graph took 42 of 76 ms. ELF and Mach-O links share this.
+- Address significance needs the names of a section only if it has several or if
+  the section's own mark matters: not those of COMDAT copies that lost, nor
+  with `/opt:icf` those of code.
+- A module's debug relocations are read once, to apply them and to find those
+  of what the image leaves out.
+- `vec![0; n]` of a table for all sections or names has one thread fault its
+  pages in: 8 ms for 24 MB. `par.into_iter(0..n)` fills it by every worker.
+- Freeing tens of thousands of small tables by every worker is slower than by
+  one (9 ms, not 6), as they share the allocator's lists. A one-shot link now
+  leaves its plan to the process's end.
+- No gain: a module's symbol subsections in one buffer instead of an allocation
+  each. Those come from memory still in the cache; the buffer grows into new.
 
 ## Slowdowns of the audits of 23 to 25 December (4-core cloud VM, 2026-12-25)
 

@@ -24,6 +24,11 @@ pub struct JobSlots {
 /// pool's thread starts cost more than gating its workers saves.
 pub const SHORT_LINK_BYTES: u64 = 256 << 20;
 
+/// Input bytes from which a Mach-O link alone on the machine gains from more
+/// than one cache domain ([`JobSlots::place_macho`]).
+#[cfg(target_os = "linux")]
+const MACHO_DOMAIN_BYTES: u64 = 100 << 20;
+
 /// Inputs the estimate samples before it stops.
 const SAMPLED_INPUTS: usize = 64;
 
@@ -273,6 +278,33 @@ impl JobSlots {
         }
         if let Some(cores) = bald_cache_placement::confine_to_local_cache() {
             bald_execution::cap_workers(cores);
+        }
+    }
+
+    /// [`Self::place`] for a one-shot Mach-O link, whose inputs' total size
+    /// `bytes` tells. Mach-O links work more per input byte than ELF links
+    /// (folding, hashing, thunks), in many short parallel phases. Alone on
+    /// 96 CPUs, Clang (215 MB of inputs) linked in 168 ms on every domain,
+    /// 253 on one; ripgrep (98 MB) as fast on one. And workers that search
+    /// longer before they sleep linked Typst on 16 workers in 77 ms, not 94.
+    /// Beside other links both cost time: 16 of rust-analyzer's at once took
+    /// 320 ms, not 254.
+    pub fn place_macho(automatic: bool, sizes: (Option<u64>, Option<u64>, usize), bytes: impl FnOnce() -> u64) {
+        #[cfg(target_os = "linux")]
+        {
+            // Before looking for others, so that links that start together
+            // see each other.
+            bald_exiting::register_linking();
+            let one_domain = automatic && is_short(sizes) && bytes() < MACHO_DOMAIN_BYTES;
+            if one_domain || bald_exiting::other_links() != 0 || !load::mostly_idle() {
+                return Self::place(automatic, sizes);
+            }
+            rayon::set_patient_idle_search(true);
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let _ = bytes;
+            Self::place(automatic, sizes);
         }
     }
 

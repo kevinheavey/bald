@@ -1,11 +1,23 @@
 //! Join GNU's separately quoted dotted identifiers before the borrowed lexer.
 pub fn normalize(data: &[u8]) -> Vec<u8> {
+    normalize_until(data, usize::MAX).0
+}
+
+/// How much of `data` decides the first `len` bytes of [`normalize`]'s
+/// result: they are the same for every part of `data` at least that long.
+pub fn source_len(data: &[u8], len: usize) -> usize {
+    normalize_until(data, len).1
+}
+
+/// Normalize whole identifiers until there are `limit` bytes, and return how
+/// far that read.
+fn normalize_until(data: &[u8], limit: usize) -> (Vec<u8>, usize) {
     let mut out = Vec::with_capacity(data.len());
     let mut at = 0;
-    while at < data.len() {
+    while at < data.len() && out.len() < limit {
         if data[at] == b';' {
             let start = at;
-            while at < data.len() && data[at] != b'\n' {
+            while at < data.len() && data[at] != b'\n' && at - start < limit - out.len() {
                 at += 1;
             }
             out.extend_from_slice(&data[start..at]);
@@ -30,7 +42,7 @@ pub fn normalize(data: &[u8]) -> Vec<u8> {
                 }
                 if at == data.len() {
                     out.extend_from_slice(&data[start..]);
-                    return out;
+                    return (out, data.len());
                 }
                 parts.push(&data[content..at]);
                 quoted = true;
@@ -83,5 +95,5 @@ pub fn normalize(data: &[u8]) -> Vec<u8> {
             at += 1;
         }
     }
-    out
+    (out, at)
 }

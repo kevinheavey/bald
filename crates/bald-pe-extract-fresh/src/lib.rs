@@ -8,6 +8,7 @@
 //! once. A large link's objects mostly repeat names, millions of times, so
 //! what each adds is found in parallel, before its turn in the walk.
 
+pub mod rounds;
 use bald_archive_extract::Frontier;
 use bald_pe_extract_types::ArchiveSymbols;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};

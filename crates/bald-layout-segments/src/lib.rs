@@ -4,6 +4,7 @@ use bald_address_domains::{FileOffset, Lma};
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_elf_types::{Arch, PF_R, PF_W, PF_X, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS};
 use bald_layout_builtin_segments::empty_rodata_start_ignored;
+use bald_layout_insert_contract::output_position;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Segment, TCB_SIZE_AARCH64};
 use bald_layout_types::TlsInfo;
@@ -95,6 +96,7 @@ fn placed_segments(
         && !execute_only
         && order.iter().any(|&i| outsecs[i].size != 0 && outsecs[i].perm_for(true) == (PF_R | PF_X));
     let mut segment_perm = PF_R;
+    let orders = Default::default();
     for (pos, &i) in order.iter().enumerate() {
         // Non-alloc sections (a strict suffix, by rank) join no segment.
         if outsecs[i].flags & SHF_ALLOC == 0
@@ -118,7 +120,7 @@ fn placed_segments(
             perm |= PF_W;
         }
         let grouping_perm = gnu_insert.filter(|_| outsecs[i].script_index().is_some()).map_or(perm, |script| {
-            let (rank, after) = bald_layout_insert_contract::output_position(script, &outsecs[i], outsecs, arch);
+            let (rank, after) = output_position(script, &outsecs[i], outsecs, arch, &orders);
             if bald_layout_insert_contract::empty_load_permissions(script, &outsecs[i]) {
                 perm = 0;
             }
@@ -164,9 +166,7 @@ fn placed_segments(
                     && (outsecs[i].script_index().is_some() || prev.script_index().is_some())
                     && (prev.addr + prev.size.saturating_sub(1)) / page.max(1) == outsecs[i].addr / page.max(1)
                     && gnu_insert.is_some_and(|script| {
-                        let rank = |s: &OutputSection| {
-                            bald_layout_insert_contract::output_position(script, s, outsecs, arch).0
-                        };
+                        let rank = |s: &OutputSection| output_position(script, s, outsecs, arch, &orders).0;
                         !(rank(prev) < bald_layout_insert_contract::DATA_START_ORDER
                             && rank(&outsecs[i]) >= bald_layout_insert_contract::DATA_START_ORDER)
                     }))

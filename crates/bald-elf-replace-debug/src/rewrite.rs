@@ -74,7 +74,7 @@ fn output<'n>(
 /// Whether a patch describes the object laid out as `laid` afresh: one it
 /// lays out again, and an unchanged object it adds sections to, whose old
 /// units describe those as the full link dropped them (at no address).
-fn described(old: &Old, laid: &bald_elf_replace_plan::Laid) -> bool {
+pub(crate) fn described(old: &Old, laid: &bald_elf_replace_plan::Laid) -> bool {
     old.present.is_none() || laid.live.iter().any(|&live| live)
 }
 
