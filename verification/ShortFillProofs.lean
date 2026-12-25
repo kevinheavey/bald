@@ -10,7 +10,7 @@ variable {b : ByteArray} {v : View} {moves : Bool} {m : Module} {find : Need →
 
 /-! ## What the loader writes -/
 
-private theorem request_known (code : Nat) : SystemLink.Machine.x86.request code =
+theorem request_known (code : Nat) : SystemLink.Machine.x86.request code =
     if code = 1 then some .pointer else if code = 5 then some .copy else if code = 6 then some .slot else if code = 7 then some .jump else
     if code = 8 then some .relative else if code = 16 then some .module else if code = 17 then some .block else if code = 18 then some .thread else
     if code = 36 then some .descriptor else if code = 37 then some .indirect else none := by
