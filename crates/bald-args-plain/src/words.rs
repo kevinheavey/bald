@@ -60,6 +60,7 @@ fn attached(name: &str) -> bool {
             | "--soname"
             | "-soname"
             | "--dependency-file"
+            | "--trace-symbol"
             | "--architecture"
             | "-Map"
             | "--Map"

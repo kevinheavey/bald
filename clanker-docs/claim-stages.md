@@ -482,11 +482,11 @@ What the version script and the dynamic lists say about a name has a claim of it
 
 The first claim is proved for the commands whose words stream 90 covers, without `-n`, `-N`, `-Ttext`, `-Tdata` and `-Tbss` (`Paged`), for which the Lean linker uses a script: [CommandAsked](../verification/aeneas/CommandAsked.lean) has the function and the theorem. It is about the state of
 the parser when it has read the last word. [CommandHanded](../verification/aeneas/CommandHanded.lean) follows it into `LinkArgs`, which the later stages read: `told` reads them as the
-test below does, and `told_agrees` says the same about `told`. It assumes what `finish_parse` does in between (`Passed`), because that function isn't translated. What `--trace`, `--print-gc-sections`, `--print-memory-usage`, `--error-execstack` and `--error-rwx-segments`
+test below does, and `told_agrees` says the same about `told`. It assumes what `finish_parse` does in between (`Passed`), because that function isn't translated. What `--trace`, `--trace-symbol`, `--cref`, `--print-gc-sections`, `--print-memory-usage`, `--error-execstack` and `--error-rwx-segments`
 ask for is in `Reported` ([CommandState](../verification/aeneas/CommandState.lean)). It is about the parser's state too, before `settle_reports` puts it into `LinkArgs`. `PatternClaim` is open.
 
-Bald takes 459 option names in GNU mode (measured on 2026-12-25 with GNU ld 2.42, Bald and the Lean linker, one link for each name and value). 255 are covered.
-The claims leave out a command with one of the other 204. Of these, Bald and the Lean linker read `--package-metadata`, `--copy-dt-needed-entries`, `--add-needed`, `-n`, `-N`,
+Bald takes 459 option names in GNU mode (measured on 2026-12-25 with GNU ld 2.42, Bald and the Lean linker, one link for each name and value). 258 are covered.
+The claims leave out a command with one of the other 201. Of these, Bald and the Lean linker read `--package-metadata`, `--copy-dt-needed-entries`, `--add-needed`, `-n`, `-N`,
 `--nmagic`, `--omagic`, `-Ttext`, `-Tdata` and `-Tbss` alike, which `Carries` states ([CommandState](../verification/aeneas/CommandState.lean)):
 
 | Reason | Names | Of these, GNU ld takes |
@@ -494,7 +494,7 @@ The claims leave out a command with one of the other 204. Of these, Bald and the
 | The Lean linker refuses them: for Arm or PowerPC, for LLVM's LTO, reports, or only in Bald and LLD | 113 | `EB` `Tldata-segment` `Trodata-segment` `dll` `dll-verbose` `enable-linker-version` `export` `fuse-ld` `help` `no-define-common` `out-implib` `print-output-format` `print-sysroot` `qmagic` `remap-inputs` `remap-inputs-file` `target-help` |
 | GNU ld refuses them, or they are for LLVM (24 of them are `refusedByGnu` in [LinkReferenceEquivalence](../verification/LinkReferenceEquivalence.lean), and a test tries those with GNU ld) | 55 | none |
 | Sections at chosen addresses, or without pages | 9 | **`Ttext`** **`Tdata`** `Tbss` `section-start` **`n`** `nmagic` **`N`** `omagic` **`T`** |
-| Print something | 5 | `cref` `y` `trace-symbol` `V` `version` |
+| Print something | 2 | `V` `version` |
 | Only for `-r`, or change which symbols or libraries stay | 12 | `Ur` `d` `dc` `dp` `unique` `force-group-allocation` `add-needed` **`copy-dt-needed-entries`** `default-symver` `retain-symbols-file` `spare-dynamic-tags` `version-exports-section` |
 | Bald checks the value and the Lean linker does not, or the other way round | 7 | `demangle` `G` `gpsize` `g` `hash-size` `max-cache-size` `flto-partition` |
 | Write the output in spite of errors | 2 | `noinhibit-exec` `noinhibit_exec` |

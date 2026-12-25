@@ -106,7 +106,7 @@ fn settle_reports(asked: Reports, reports: &mut bald_args_elf::DiagnosticsArgs) 
     reports.gdb_index = asked.gdb_index.unwrap_or(reports.gdb_index);
     reports.debug_names = asked.debug_names.unwrap_or(reports.debug_names);
     reports.no_warn_search_mismatch |= asked.hide_skipped_libraries;
-    reports.cref &= !asked.no_cross_reference;
+    reports.cref = asked.cross_reference.unwrap_or(reports.cref);
     reports.warn_textrel = asked.text_relocations.or(reports.warn_textrel);
 }
 
@@ -143,7 +143,9 @@ impl Files for Named<'_> {
 
 /// Pass on what the words that `front` read ask of the diagnostics and of the list of exports.
 pub fn settle_front(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> anyhow::Result<()> {
-    let asked = state.elf_link.reports;
+    let mut asked = std::mem::take(&mut state.elf_link.reports);
+    // Other handlers can add more names.
+    state.elf_link.reports.traced = std::mem::take(&mut asked.traced);
     // A later `-w` does not take these back. GNU ld acts on both without a word, so they are never fatal.
     if asked.section_align {
         diagnostics.warn(format_args!("{SECTION_ALIGN}"));
