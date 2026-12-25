@@ -283,12 +283,12 @@ pub fn from_cache(
     // out: the fold record tells an object by where its locals start.
     let locals = blob.sym_slots.iter().filter(|(input, _)| input.index() < entry.first_global as usize);
     let owner = locals.map(|(_, slot)| slot.index()).min().and_then(|first| u32::try_from(first).ok());
-    let own: FxHashMap<bald_elf_replace_folds::Key, &bald_elf_replace_folds::Named> =
+    let own_folded: FxHashMap<bald_elf_replace_folds::Key, &bald_elf_replace_folds::Named> =
         (folds.zip(owner).into_iter()).flat_map(|(folds, owner)| folds.of(owner)).map(|n| (n.key, n)).collect();
     // The record keeps hashes of their names, which the object as it is
     // now spells out: `places` is each one's section here, and its address.
     let mut places: Vec<(usize, u64)> = Vec::new();
-    if !own.is_empty() {
+    if !own_folded.is_empty() {
         let parsed;
         let object = match unchanged {
             Some(object) => object,
@@ -300,7 +300,7 @@ pub fn from_cache(
         for (i, symbol) in object.symbols.iter().enumerate() {
             let name = object.symbol_name(i);
             let global = symbol.binding() != bald_elf_types::STB_LOCAL && symbol.in_section();
-            let Some(named) = own.get(&bald_elf_replace_folds::key(name)).filter(|_| global) else {
+            let Some(named) = own_folded.get(&bald_elf_replace_folds::key(name)).filter(|_| global) else {
                 continue;
             };
             let (function, weak) = (named.info & 0xf == STT_FUNC, named.info >> 4 == bald_elf_types::STB_WEAK);
@@ -311,7 +311,7 @@ pub fn from_cache(
             places.push((symbol.shndx as usize, named.address.wrapping_sub(symbol.value)));
         }
         // One it no longer defines cannot be named, to see what still uses it.
-        if old.globals.len() != own.len() {
+        if old.globals.len() != own_folded.len() {
             return Err("a changed object no longer defines a name the link folded".into());
         }
     }
@@ -330,8 +330,12 @@ pub fn from_cache(
             let section = symbol.shndx as usize;
             let output = image
                 .addressed(Symbol::read(symtab, slot.index() * SYMBOL_SIZE).ok_or("a symbol slot is out of range")?);
-            // A section the link folded is where its symbols are.
+            // A section the link folded is where its symbols are. (Its globals are told above: an entry can be for
+            // another object's copy.)
             if folded(slot.index()) && symbol.kind() != STT_SECTION {
+                if symbol.binding() != bald_elf_types::STB_LOCAL {
+                    continue;
+                }
                 old.folded.insert(section, output.value.wrapping_sub(symbol.value));
                 present.insert(section, output.value.wrapping_sub(symbol.value));
                 continue;
@@ -417,7 +421,14 @@ pub fn from_cache(
             }
             continue;
         }
-        let shared = held.is_some() || folded(slot.index());
+        // Where another object's copy won, and the link folded that, the address can be in this one's sections.
+        let mine = || match owner {
+            Some(_) => own_folded.contains_key(&bald_elf_replace_folds::key(name)),
+            None => folds.and_then(|folds| folds.named(name)).is_some_and(|named| named.owner == u32::MAX),
+        };
+        let folded = folded(slot.index());
+        let (own, held) = if folded && !mine() { (None, None) } else { (own, held) };
+        let shared = held.is_some() || folded && mine();
         // `GsymMeta::replace_flags` marks a weak section definition.
         let meta = (input.index().checked_sub(entry.first_global as usize)).and_then(|at| entry.meta().get(at));
         let Some((start, size)) = own.or(held).or(shared.then_some((symbol.value, 0))) else {

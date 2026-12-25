@@ -16,6 +16,7 @@
 use bald_elf_replace_elf::{Elf, Symbol};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
+use bald_elf_replace_references::Target;
 use bald_elf_types::{
     PT_LOAD, SHF_ALLOC, SHF_TLS, SHN_UNDEF, SHT_CREL, SHT_NOBITS, SHT_RELA, SHT_SYMTAB, STB_GLOBAL, STB_LOCAL,
 };
@@ -23,7 +24,7 @@ use bald_input_name::{name_bytes_hash, name_confirm};
 use rustc_hash::FxHashSet;
 
 mod checked {
-    use super::{FxHashSet, Image, Symbol, loaded_at};
+    use super::{FxHashSet, Symbol};
 
     pub(super) struct UnreferencedSection(usize);
     impl UnreferencedSection {
@@ -49,15 +50,9 @@ mod checked {
         name: &'a [u8],
     }
     impl<'a> PrevailingWeak<'a> {
-        pub(super) fn check(
-            image: &Image<'_>,
-            offset: u64,
-            s: &Symbol,
-            name: &'a [u8],
-            winner: &Symbol,
-        ) -> Option<Self> {
-            (loaded_at(image, offset)?.checked_add(s.value)? == winner.value)
-                .then_some(Self { section: s.shndx as usize, name })
+        /// Whether the name is this symbol's, whose section is at `address`.
+        pub(super) fn check(address: u64, s: &Symbol, name: &'a [u8], winner: &Symbol) -> Option<Self> {
+            (address.checked_add(s.value)? == winner.value).then_some(Self { section: s.shndx as usize, name })
         }
         pub(super) fn register(self, defines: &mut rustc_hash::FxHashMap<usize, Vec<Vec<u8>>>) {
             defines.entry(self.section).or_default().push(self.name.to_vec());
@@ -335,7 +330,9 @@ pub fn refers(par: &bald_par::Par, shelf: &Shelf<'_, '_, '_>, users: &[(String, 
         };
         let entry = shelf.loaded.index.get(path.as_bytes())?;
         let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch())?;
+        // (One that the link folded into another has no place, but its uses count.)
         let kept = |section: usize| match present {
+            _ if shelf.folded => true,
             Some(present) => present.iter().any(|&(index, _)| index as usize == section),
             None => blob.jobs.keys().any(|job| job.index() == section),
         };
@@ -452,8 +449,9 @@ fn unused_of(
 /// definitions at their prevailing address, of names `wanted` takes:
 /// telling one costs a look through the image's symbols), the loaded sections that
 /// refer to each, and those that refer to each global name: also to one
-/// that the object defines, since another object's copy may have won
-/// (unwind records aside, which go with their code).
+/// that the object defines, since another object's copy may have won. An
+/// unwind record refers for the function that it describes, and a section
+/// of a group for the next one.
 pub struct Facts {
     pub defines: rustc_hash::FxHashMap<usize, Vec<Vec<u8>>>,
     pub referred: rustc_hash::FxHashMap<usize, Vec<usize>>,
@@ -489,12 +487,31 @@ impl Facts {
             let winners = image.globals(par, &weak.iter().map(|&(_, name)| name).collect());
             let entry = bald_elf_replace_old::recorded(par, shelf.loaded, key)?;
             let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch())?;
+            let owner = bald_elf_replace_old::order_of(entry).and_then(|order| u32::try_from(order).ok());
+            // One in a section that the link folded into another has no place, but the link's record of its folds has it.
+            let folded =
+                |name| image.folds.as_deref()?.named(name).filter(|named| Some(named.owner) == owner).map(|_| ());
+            // Where the image has a section now: a patch may have added it.
+            let stable = bald_elf_replace_old::stable(key);
+            let record = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == stable));
+            // (What an object laid out again shares with others stays where the link put it.)
+            let place = |section: usize| {
+                record.and_then(|object| object.place(section)).or_else(|| {
+                    let (_, &(offset, _)) = blob.jobs.iter().find(|(job, _)| job.index() == section)?;
+                    loaded_at(image, offset)
+                })
+            };
             for (s, name) in weak {
                 let section = s.shndx as usize;
+                let again = record.filter(|object| object.present.is_none());
+                if folded(name).is_some() || again.is_some_and(|object| object.names.iter().any(|n| n.name == name)) {
+                    defines.entry(section).or_default().push(name.to_vec());
+                    continue;
+                }
                 let Some(winner) = winners.get(name) else { continue };
                 let winner = winner.as_ref()?;
-                if let Some((_, &(offset, _))) = blob.jobs.iter().find(|(job, _)| job.index() == section)
-                    && let Some(definition) = PrevailingWeak::check(image, offset, s, name, winner)
+                if let Some(address) = place(section)
+                    && let Some(definition) = PrevailingWeak::check(address, s, name, winner)
                 {
                     definition.register(&mut defines);
                 }
@@ -507,6 +524,18 @@ impl Facts {
             matches!(section.kind, bald_elf_types::SHT_RELA | bald_elf_types::SHT_CREL)
                 && from.is_some_and(|from| from.flags & bald_elf_types::SHF_ALLOC != 0)
         });
+        // A full link keeps the sections of a group together.
+        for (i, _) in elf.sections.iter().enumerate().filter(|(_, section)| section.kind == bald_elf_types::SHT_GROUP) {
+            let members =
+                elf.bytes(i)?.as_chunks::<4>().0.iter().skip(1).map(|word| u32::from_le_bytes(*word) as usize);
+            let loaded = |&at: &usize| elf.sections.get(at).is_some_and(|section| section.flags & SHF_ALLOC != 0);
+            let members: Vec<usize> = members.filter(loaded).collect();
+            if members.len() > 1 {
+                bald_elf_replace_references::group(&members, &mut |from, to| {
+                    referred.entry(to).or_default().push(from)
+                });
+            }
+        }
         let mut naming: rustc_hash::FxHashMap<Vec<u8>, Vec<usize>> = rustc_hash::FxHashMap::default();
         for i in relocations {
             let from = elf.sections[i].info as usize;
@@ -514,28 +543,33 @@ impl Facts {
             if elf.section_name(from) == Some(&b".eh_frame"[..]) {
                 let at = |sym: u32| symbols.get(sym as usize).filter(|s| s.in_section()).map(|s| s.shndx as usize);
                 for (function, named) in bald_elf_replace_eh::users::of(elf.bytes(from)?, &elf.relas(par, i)?, at)? {
-                    for to in named.into_iter().filter_map(at).filter(|&to| to != function) {
-                        referred.entry(to).or_default().push(function);
+                    for sym in named {
+                        if let Some(to) = at(sym).filter(|&to| to != function) {
+                            referred.entry(to).or_default().push(function);
+                        }
+                        // (Most often the personality routine, which only this can keep.)
+                        if let Some(symbol) = symbols.get(sym as usize).filter(|s| s.binding() != STB_LOCAL) {
+                            let users = naming.entry(elf.symbol_name(table, *symbol)?.to_vec()).or_default();
+                            if users.last() != Some(&function) {
+                                users.push(function);
+                            }
+                        }
                     }
                 }
                 continue;
             }
-            for rela in elf.relas(par, i)? {
-                let Some(symbol) = symbols.get(rela.sym as usize) else { continue };
-                if symbol.in_section() {
-                    let to = symbol.shndx as usize;
-                    if to == from {
-                        continue;
-                    }
-                    referred.entry(to).or_default().push(from);
-                }
-                if symbol.binding() != STB_LOCAL {
-                    let users = naming.entry(elf.symbol_name(table, *symbol)?.to_vec()).or_default();
-                    if !users.contains(&from) {
-                        users.push(from);
+            bald_elf_replace_references::of(from, &elf.relas(par, i)?, &symbols, &mut |target| {
+                match target {
+                    Target::Section(to) => referred.entry(to).or_default().push(from),
+                    Target::Name(index) => {
+                        let users = naming.entry(elf.symbol_name(table, symbols[index])?.to_vec()).or_default();
+                        if !users.contains(&from) {
+                            users.push(from);
+                        }
                     }
                 }
-            }
+                Some(())
+            })?;
         }
         Some(Self { defines, referred, naming })
     }

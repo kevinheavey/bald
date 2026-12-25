@@ -58,7 +58,12 @@ impl Shelf<'_, '_, '_> {
                 let unchanged = files.iter().filter(|file| !changed.contains(*file));
                 let tables =
                     self.tables_of(par, &self.read(par, unchanged.map(|file| ((*file).to_owned(), false)).collect()));
-                live.extend(tables.live_references(par, names, skip, (self.state, self.loaded, Some(kept)))?);
+                live.extend(tables.live_references(
+                    par,
+                    names,
+                    skip,
+                    (self.state, self.loaded, Some((kept, self.folded))),
+                )?);
                 read.extend(files);
                 most *= 4;
             }

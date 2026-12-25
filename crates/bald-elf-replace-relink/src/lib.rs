@@ -503,7 +503,13 @@ fn place(
     capacity::check(par, &parsed, state.as_ref(), &attempt.changes, attempt.gc.enabled())?;
     // What identical code folding put where, which the image does not show.
     parsed.folds = if attempt.icf != IcfArg::None {
-        bald_elf_replace_folds::Folds::read(par, cache_path, &loaded.generation)?.map(std::sync::Arc::new)
+        let mut folds = bald_elf_replace_folds::Folds::read(par, cache_path, &loaded.generation)?;
+        if let (Some(folds), Some(state)) = (&mut folds, &state) {
+            let again = state.objects.iter().filter(|object| object.present.is_none());
+            let owner = |key| bald_elf_replace_old::order(par, loaded, key).and_then(|order| u32::try_from(order).ok());
+            folds.retain_unchanged(&again.map(|object| owner(&object.key).unwrap_or(u32::MAX)).collect());
+        }
+        folds.map(std::sync::Arc::new)
     } else {
         None
     };
@@ -512,7 +518,9 @@ fn place(
     if parsed.elf.header.machine != bald_elf_types::EM_X86_64 && parsed.elf.find(b".debug_names").is_some() {
         return Err("a merged debug index moved the symbol table's entries".into());
     }
-    let shelf = Shelf::new(loaded, &attempt.changes, state.as_ref(), keys, context, parsed.elf.header.machine, &eager);
+    let mut shelf =
+        Shelf::new(loaded, &attempt.changes, state.as_ref(), keys, context, parsed.elf.header.machine, &eager);
+    shelf.folded = parsed.folds.is_some();
     let tables = std::cell::OnceCell::new();
     let ordinary = attempt.gc == GcMode::Ordinary
         && eager.len() == attempt.inputs.len()

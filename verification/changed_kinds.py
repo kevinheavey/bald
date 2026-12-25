@@ -83,7 +83,7 @@ class Program:
         self.kind, self.mode = choice(["-pie", "-pie", "-no-pie", "-static", "-shared"]), choice(["bfd", "lld"])
         self.archive, self.commons = likely(.3), likely(.1)
         self.options = ["--gc-sections"] * likely(.5) + ["-E"] * likely(.2) + ["-z", "now"] * likely(.2)
-        self.options += ["--icf=all"] * (self.mode == "lld" and likely(.1)) + ["-Bsymbolic"] * (self.kind == "-shared" and likely(.3))
+        self.options += ["--icf=all"] * likely(.2) + ["-Bsymbolic"] * (self.kind == "-shared" and likely(.3))
         self.code = {"-shared": "-fPIC", "-pie": "-fPIE"}.get(self.kind, "-fno-pic")
         self.library = {} if self.kind == "-static" else {i: self.random.randint(1, 99) for i in range(NAMES) if likely(.35)}
         (directory / f"ld.{self.mode}").symlink_to(linker.resolve())

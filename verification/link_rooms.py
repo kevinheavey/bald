@@ -68,7 +68,8 @@ def instrument(crate: str, source: str) -> str:
         source = source.replace(CALL, OBSERVED)
         for route, anchor, address in (
             ("folded", "if let Some(&at) = old.folded.get(&i).filter(|_| !unfolded(i)) {", "at"),
-            ("held", "if let Some(at) = relaid.or(was.filter(|&at| arrayed || object.ordered(i) || named || held(at))) {", "at"),
+            ("held", "if let Some(at) = was.filter(held).filter(|_| !unfolded(i)) {", "at"),
+            ("ordered", "if let Some(at) = relaid.or(was.filter(|_| arrayed || object.ordered(i) || named)) {", "at"),
             ("shared", "if consistent && !unfolded(i) && section.kind != SHT_NOBITS {", "base"),
             ("pin", "if !shared && let Some(base) = stays().filter(protected) {", "base"),
         ):

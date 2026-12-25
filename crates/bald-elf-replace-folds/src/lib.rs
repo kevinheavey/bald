@@ -8,6 +8,7 @@
 //! records the representatives' places and the folded sections' symbols.
 
 use bald_binary_read::endian::{ByteOrder, Le};
+use rustc_hash::FxHashSet;
 use std::path::{Path, PathBuf};
 
 const MAGIC: &[u8; 8] = b"BALDFOLD";
@@ -85,6 +86,12 @@ impl Folds {
     /// `owner` defines in folded sections.
     pub fn of(&self, owner: u32) -> impl Iterator<Item = &Named> {
         self.names.iter().filter(move |named| named.owner == owner && owner != u32::MAX)
+    }
+
+    /// Forget the names of the objects of `again`, each told as in [`Named`]: a patch has laid them out again, and says
+    /// where their names are. Of an object without local symbols nothing tells which one it is.
+    pub fn retain_unchanged(&mut self, again: &FxHashSet<u32>) {
+        self.names.retain(|named| !again.contains(&named.owner));
     }
 
     /// Whether the extent takes part in a fold: it overlaps one that

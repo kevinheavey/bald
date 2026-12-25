@@ -24,6 +24,7 @@ mod elf_replace_indirect;
 mod elf_replace_last_import;
 mod elf_replace_loader_facts;
 mod elf_replace_loader_view;
+mod elf_replace_lost_chains;
 mod elf_replace_member_load_order;
 mod elf_replace_overridden_debug;
 mod elf_replace_refused_edits;

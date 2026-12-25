@@ -791,8 +791,6 @@ fn lay_out(
     let owns = bald_elf_replace_spans::holding(old.ranges.iter().map(|&(at, size, _)| (at, size)));
     let load_align = image.elf.load_align();
     let mut verify = Vec::new();
-    // Those written again whose unwind records stay the image's.
-    let mut recorded = Vec::new();
     let mut moved = vec![false; sections];
     let mut left: FxHashSet<(usize, u64)> = FxHashSet::default();
     // Where the names are that move with what they name.
@@ -844,15 +842,17 @@ fn lay_out(
             bald_elf_types::SHT_INIT_ARRAY | bald_elf_types::SHT_FINI_ARRAY | bald_elf_types::SHT_PREINIT_ARRAY
         );
         let was = old.was.as_ref().and_then(|was| was.get(&i)).copied();
-        // So does a section others were folded into: the bytes are theirs.
-        let held = |at: u64| old.held.iter().any(|&(start, size)| start <= at && at - start < size.max(1));
+        // So does a section others were folded into, while the bytes there are what each of them is.
+        let held = |at: &u64| old.held.iter().any(|&(start, size)| start <= *at && at - start < size.max(1));
+        if let Some(at) = was.filter(held).filter(|_| !unfolded(i)) {
+            address[i] = Some(at);
+            verify.push(i);
+            continue;
+        }
         let named = identifier || bald_elf_replace_elf::custom::is_custom(name, section.flags);
         let relaid = arrays::placed(&plan.arrays, k, i);
-        if let Some(at) = relaid.or(was.filter(|&at| arrayed || object.ordered(i) || named || held(at))) {
+        if let Some(at) = relaid.or(was.filter(|_| arrayed || object.ordered(i) || named)) {
             address[i] = Some(at);
-            if held(at) {
-                recorded.push(i);
-            }
             reused.push((at, section.size));
             continue;
         }
@@ -970,19 +970,19 @@ fn lay_out(
         if let Some((old_address, room)) = entry.retired {
             plan.moved.push((name.clone(), old_address, room));
         }
-        let (address, room, shared) = (entry.address, entry.room, entry.shared);
+        // (Also one whose name lost its pin, while the section stays where others are.)
+        let (address, room, shared) = (entry.address, entry.room, entry.shared || verify.contains(&section));
         names.insert(name, Pinned { address, room, function, size, weak, visibility: Some(visibility), shared });
     }
     plan.defined.push(names);
     // Their unwind records are the image's already.
-    recorded.extend(&verify);
-    let eh = match eh_section.filter(|_| !recorded.is_empty() && eh.is_some()) {
+    let eh = match eh_section.filter(|_| !verify.is_empty() && eh.is_some()) {
         Some(index) => Some({
             bald_elf_replace_live::select(
                 par,
                 object,
                 index,
-                &|section| live[section] && !recorded.contains(&section),
+                &|section| live[section] && !verify.contains(&section),
                 image.pie,
             )
         }?),

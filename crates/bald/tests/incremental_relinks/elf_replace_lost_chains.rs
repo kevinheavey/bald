@@ -1,0 +1,254 @@
+//! What keeps a section after an edit took away the reference that kept it.
+#![cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use crate::support::{checked, scratch, stdout_of};
+use bald_test_support_base::elf_tools::available;
+use bald_test_support_host_tools::skip_unless;
+use std::process::Command;
+
+/// Only the unwind record of `passes` refers to its personality routine once `main` does not, and only that calls
+/// `helper`. A patch sees that both stay, and an exception still passes. If the object of `passes` has no local symbol,
+/// nothing tells whether the link kept it, and the link runs in full.
+#[test]
+fn what_an_unwind_record_refers_to_stays() {
+    skip_unless!(available("g++"), "skipping: g++ not available");
+    for (linker, file) in [("bfd", ".file \"passes.c\"\n"), ("lld", ".file \"passes.c\"\n"), ("bfd", ""), ("lld", "")] {
+        let temp = scratch(&["ld.bfd", "ld.lld"]);
+        let dir = temp.path();
+        let compile = |name: &str, text: &str| {
+            std::fs::write(dir.join(name), text).unwrap();
+            let options = ["-O1", "-fPIE", "-ffunction-sections", "-fdata-sections", "-c", name];
+            checked(dir, if name.ends_with(".c") { "gcc" } else { "g++" }, "0", &options);
+        };
+        compile(
+            "passes.s",
+            &format!(
+                "{file}.section .text.passes,\"ax\",@progbits\n.globl passes\n.type passes,@function\npasses:\n\
+                 .cfi_startproc\n.cfi_personality 0x1b,routine\nsub $8,%rsp\n.cfi_def_cfa_offset 16\ncall throws@PLT\n\
+                 add $8,%rsp\n.cfi_def_cfa_offset 8\nret\n.cfi_endproc\n.section .note.GNU-stack,\"\",@progbits\n"
+            ),
+        );
+        // (8 is `_URC_CONTINUE_UNWIND`.)
+        compile("routine.c", "int helper(int);\nint routine(void) { return helper(8); }\n");
+        compile("helper.c", "int helper(int x) { __asm__ volatile(\"nop\"); return x; }\n");
+        compile(
+            "catches.cc",
+            "extern \"C\" int passes();\nvoid throws() __asm__(\"throws\");\nvoid throws() { throw 5; }\n\
+             extern \"C\" int catches() { try { return passes(); } catch (int x) { return x; } }\n",
+        );
+        let main = |uses: &str, end: &str| {
+            let (before, inside) = uses.split_once('|').unwrap_or_default();
+            format!(
+                "#include <stdio.h>\nint catches(void), routine(void), helper(int);\n{before}\n\
+                 int main(void) {{ {inside} printf(\"%d{end}\\n\", catches()); return 0; }}\n"
+            )
+        };
+        let uses = "int (*volatile p)(void) = routine;|if (!p) helper(3);";
+        let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+        let linker = format!("-fuse-ld={linker}");
+        let link = |out: &str, cache: &str, more: &str| {
+            let inputs = ["main.o", "catches.o", "passes.o", "routine.o", "helper.o", "-o", out, more];
+            checked(dir, "g++", cache, &[&[path.as_str(), &linker, "-pie"], &inputs[..]].concat())
+        };
+        for (at, (uses, end)) in [(uses, ""), (uses, "."), ("", "."), ("", "..")].into_iter().enumerate() {
+            compile("main.c", &main(uses, end));
+            let stats = link("prog", cache.to_str().unwrap(), "-Wl,--gc-sections,--no-fork,--incremental,--stats");
+            link("fresh", "0", "-Wl,--gc-sections,--no-fork");
+            assert_eq!(stdout_of(&dir.join("fresh")), format!("5{end}\n"));
+            assert_eq!(stdout_of(&dir.join("prog")), format!("5{end}\n"), "{at} with {linker}\n{stats}");
+            let patched = at != 0 && (at != 2 || !file.is_empty());
+            assert_eq!(stats.contains("replace-link"), patched, "{at} with {linker} {file}\n{stats}");
+        }
+    }
+}
+
+/// `main` was what kept `first`, and `second`, which `also` calls, is in the same section group. A full link keeps the
+/// sections of a group together, so that the image still imports what only `first` calls.
+#[test]
+fn a_section_stays_with_the_others_of_its_group() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    for linker in ["bfd", "lld"] {
+        let temp = scratch(&["ld.bfd", "ld.lld"]);
+        let dir = temp.path();
+        let compile = |name: &str, text: &str| {
+            std::fs::write(dir.join(name), text).unwrap();
+            checked(dir, "gcc", "0", &["-O1", "-fPIE", "-ffunction-sections", "-fdata-sections", "-c", name]);
+        };
+        let function = |name: &str, body: &str| {
+            format!(
+                ".section .text.{name},\"axG\",@progbits,both,comdat\n.globl {name}\n.type {name},@function\n\
+                 {name}: {body}\n"
+            )
+        };
+        let note = ".section .note.GNU-stack,\"\",@progbits\n";
+        let text = [&function("first", "jmp strverscmp@PLT"), &function("second", "mov $4,%eax\nret"), note].concat();
+        compile("group.s", &format!(".file \"group.c\"\n{text}"));
+        compile("calls.c", "int first(const char *, const char *);\nint calls(void) { return first(\"1\", \"2\"); }\n");
+        compile("also.c", "int second(void);\nint also(void) { return second(); }\n");
+        let main = |uses: &str, end: &str| {
+            format!(
+                "#define _GNU_SOURCE\n#include <stdio.h>\n#include <string.h>\nint also(void), calls(void);\n\
+                 int main(int count, char **words) {{\n{uses}\nprintf(\"%d{end}\\n\", also()); return 0; }}\n"
+            )
+        };
+        let uses = "if (count > 5) printf(\"%d %d\", strverscmp(words[0], words[1]), calls());";
+        let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+        let linker = format!("-fuse-ld={linker}");
+        let link = |out: &str, cache: &str, more: &str| {
+            let inputs = ["main.o", "calls.o", "also.o", "group.o", "-o", out, more];
+            checked(dir, "gcc", cache, &[&[path.as_str(), &linker, "-pie"], &inputs[..]].concat())
+        };
+        for (at, (uses, end)) in [(uses, ""), (uses, "."), ("", "."), ("", "..")].into_iter().enumerate() {
+            compile("main.c", &main(uses, end));
+            let stats = link("prog", cache.to_str().unwrap(), "-Wl,--gc-sections,--no-fork,--incremental,--stats");
+            link("fresh", "0", "-Wl,--gc-sections,--no-fork");
+            for out in ["prog", "fresh"] {
+                assert_eq!(stdout_of(&dir.join(out)), format!("4{end}\n"), "{at} with {linker}\n{stats}");
+                let names = Command::new("nm").current_dir(dir).args(["-D", out]).output().unwrap();
+                let names = String::from_utf8(names.stdout).unwrap();
+                assert!(names.contains("strverscmp"), "{out} {at} with {linker}\n{stats}\n{names}");
+            }
+            assert_eq!(stats.contains("replace-link"), at != 0, "{at} with {linker}\n{stats}");
+        }
+    }
+}
+
+/// Links `main.c` with the objects of `files` after each of `edits`, an edit being the new text of some files, and
+/// compares what the program prints with what a full link's does. Returns the reports of the links.
+fn histories(linker: &str, options: &[&str], order: &[&str], edits: &[&[(&str, &str)]]) -> Vec<String> {
+    let temp = scratch(&["ld.bfd", "ld.lld"]);
+    let dir = temp.path();
+    let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+    let linker = format!("-fuse-ld={linker}");
+    let link = |out: &str, cache: &str, more: &[&str]| {
+        let fixed = [path.as_str(), &linker, "-pie", "-Wl,--gc-sections,--no-fork", "-o", out];
+        checked(dir, "gcc", cache, &[&fixed[..], order, options, more].concat())
+    };
+    let step = |edit: &&[(&str, &str)]| {
+        for (name, text) in *edit {
+            std::fs::write(
+                dir.join(name),
+                format!("#define _GNU_SOURCE\n#include <stdio.h>\n#include <string.h>\n{text}"),
+            )
+            .unwrap();
+            let compile = ["-O1", "-fPIE", "-fno-builtin", "-ffunction-sections", "-fdata-sections", "-c", name];
+            checked(dir, "gcc", "0", &compile);
+        }
+        let stats = link("prog", cache.to_str().unwrap(), &["-Wl,--incremental,--stats"]);
+        link("fresh", "0", &[]);
+        assert_eq!(
+            stdout_of(&dir.join("prog")),
+            stdout_of(&dir.join("fresh")),
+            "{linker} {options:?} {order:?}\n{stats}"
+        );
+        stats
+    };
+    edits.iter().map(step).collect()
+}
+
+const COMPARES: &str = "(void) { return strverscmp(\"a\", \"a\") + 5; }\n";
+/// `main` of the tests below, with its own use of `strverscmp` and with `calls` or without.
+fn main_text(uses: bool) -> String {
+    let uses = if uses { "if (count > 5) printf(\"%d %d\", strverscmp(words[0], words[1]), calls());" } else { "" };
+    format!(
+        "int calls(void), also(void);\nint main(int count, char **words) {{ {uses} printf(\"%d\\n\", also()); return 0; }}\n"
+    )
+}
+
+/// The link folded `kept` into `goes`, or the other way round, and an edit takes the last use of `goes`. The code there
+/// is still that of `kept`, so that what it calls stays bound.
+#[test]
+fn a_function_folded_into_an_unused_one_keeps_its_imports() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    for linker in ["bfd", "lld"] {
+        for weak in ["", "__attribute__((weak)) "] {
+            for (first, second) in [("kept.o", "goes.o"), ("goes.o", "kept.o")] {
+                let (kept, goes) = (format!("{weak}int kept{COMPARES}"), format!("{weak}int goes{COMPARES}"));
+                let start = [
+                    ("main.c", &main_text(true)[..]),
+                    ("calls.c", "int kept(void), goes(void);\nint calls(void) { return kept() * goes(); }\n"),
+                    ("also.c", "int kept(void);\nint also(void) { return kept(); }\n"),
+                    ("kept.c", &kept),
+                    ("goes.c", &goes),
+                ];
+                let order = ["main.o", "calls.o", "also.o", first, second];
+                let edits: &[&[_]] = &[&start, &[("main.c", &main_text(false))]];
+                let stats = histories(linker, &["-Wl,--icf=all"], &order, edits);
+                assert!(stats[1].contains("replace-link") || stats[1].contains("re-place declined"), "{}", stats[1]);
+            }
+        }
+    }
+}
+
+/// A patch adds a weak function that the link had dropped. When `main` stops using what that one calls, the search has
+/// to know the function by its new place.
+#[test]
+fn a_weak_function_that_a_patch_added_keeps_its_imports() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    for linker in ["bfd", "lld"] {
+        let start = [
+            ("main.c", &main_text(true)[..]),
+            ("calls.c", "int calls(void) { return 1; }\n"),
+            ("also.c", "int also(void) { return 2; }\n"),
+            ("added.c", &format!("__attribute__((weak)) int added{COMPARES}")),
+        ];
+        let order = ["main.o", "calls.o", "also.o", "added.o"];
+        let uses = ("also.c", "int added(void);\nint also(void) { return added(); }\n");
+        let stats = histories(linker, &[], &order, &[&start, &[uses], &[("main.c", &main_text(false))]]);
+        for stats in &stats[1..] {
+            assert!(stats.contains("replace-link"), "{linker}\n{stats}");
+        }
+    }
+}
+
+/// The link folds `first` into `second`, or the other way round, since `one` and `two` are the same. When `one` changes,
+/// the call in the shared bytes would be right for one of them only.
+#[test]
+fn functions_that_differ_after_an_edit_do_not_stay_folded() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let returns = |name: &str, value: i32| format!("int {name}(void) {{ return {value}; }}\n");
+    let calls =
+        |name: &str, callee: &str| format!("int {callee}(void);\nint {name}(void) {{ return {callee}() + 1; }}\n");
+    for linker in ["bfd", "lld"] {
+        for objects in [["first.o", "second.o"], ["second.o", "first.o"]] {
+            let start = [
+                (
+                    "main.c",
+                    "int first(void), second(void);\n\
+                     int main(void) { printf(\"%d %d\\n\", first(), second()); return 0; }\n",
+                ),
+                ("first.c", &calls("first", "one")[..]),
+                ("second.c", &calls("second", "two")),
+                ("one.c", &returns("one", 3)),
+                ("two.c", &returns("two", 3)),
+            ];
+            for changed in ["one", "two"] {
+                let file = format!("{changed}.c");
+                let edits: [&[_]; 3] = [&start, &[(&file, &returns(changed, 4))], &[(&file, &returns(changed, 5))]];
+                histories(linker, &["-Wl,--icf=all"], &["main.o", objects[0], objects[1], "one.o", "two.o"], &edits);
+            }
+        }
+    }
+}
+
+/// The link folded `calls` into `also`. A patch lays the changed `calls` out on its own, the next one drops it, and the
+/// third needs it again: by then the record of the folds says nothing of it any more.
+#[test]
+fn a_function_that_is_no_longer_folded_is_not_found_there() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    for linker in ["bfd", "lld"] {
+        for order in [["calls.o", "also.o"], ["also.o", "calls.o"]] {
+            let main = |uses: &str| {
+                format!("int calls(void), also(void);\nint main(void) {{ printf(\"%d\\n\", {uses}); return 0; }}\n")
+            };
+            let both = main("calls() * 10 + also()");
+            let start = [
+                ("main.c", &both[..]),
+                ("calls.c", "int calls(void) { return 2; }\n"),
+                ("also.c", "int also(void) { return 2; }\n"),
+            ];
+            let (changed, without) = (("calls.c", "int calls(void) { return 3; }\n"), main("also()"));
+            let edits: [&[_]; 4] = [&start, &[changed], &[("main.c", &without)], &[("main.c", &both)]];
+            histories(linker, &["-Wl,--icf=all"], &["main.o", order[0], order[1]], &edits);
+        }
+    }
+}

@@ -101,6 +101,16 @@ pub struct Object {
     pub placed: Vec<(u32, u64)>,
 }
 
+impl Object {
+    /// Where the image has a section of the object, by its index.
+    pub fn place(&self, section: usize) -> Option<u64> {
+        match &self.present {
+            Some(present) => present.iter().find(|place| place.0 == section as u64).map(|place| place.1),
+            None => self.placed.iter().find(|place| place.0 as usize == section).map(|place| place.1),
+        }
+    }
+}
+
 /// Retain reference order and the weak subset in one input-symbol walk.
 pub fn undefined_names<'a>(names: impl Iterator<Item = (&'a [u8], bool)>) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
     let (mut all, mut weak) = (Vec::new(), Vec::new());

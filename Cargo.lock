@@ -4301,6 +4301,7 @@ dependencies = [
  "bald-elf-replace-inputs",
  "bald-elf-replace-inputs-tables",
  "bald-elf-replace-old",
+ "bald-elf-replace-references",
  "bald-elf-replace-relr",
  "bald-elf-types",
  "bald-input-cache-fingerprint",
@@ -4416,6 +4417,7 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "memmap2",
+ "rustc-hash",
  "tempfile",
 ]
 
@@ -5030,6 +5032,14 @@ dependencies = [
  "bald-input-cache-types",
  "bald-input-fingerprint",
  "bald-input-types",
+]
+
+[[package]]
+name = "bald-elf-replace-references"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-elf",
+ "bald-elf-types",
 ]
 
 [[package]]

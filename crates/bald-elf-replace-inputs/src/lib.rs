@@ -93,6 +93,8 @@ pub struct Shelf<'l, 'c, 'link> {
     pub recorded: bald_par::RaceOnce<AllRecordedKeys<'l, 'l>>,
     /// For what names them in debug information.
     pub moved: std::cell::RefCell<Moved>,
+    /// The full link folded identical sections: the image has no place for those it folded, though it keeps them.
+    pub folded: bool,
 }
 /// What says whether an input's record is one to read the input for.
 type Keep<'a> = dyn Fn(&str, &bald_input_cache_format::EntryView<'_>) -> bool + Sync + 'a;
@@ -110,8 +112,8 @@ impl<'l, 'c, 'link> Shelf<'l, 'c, 'link> {
     ) -> Self {
         let others = Others::new(loaded, changes, context, machine, order);
         let (maps, copies, recorded) = (OnceCell::new(), Default::default(), bald_par::RaceOnce::new());
-        let moved = Default::default();
-        Self { loaded, changes, state, keys, context, order, maps, others, copies, recorded, moved }
+        let (moved, folded) = (Default::default(), false);
+        Self { loaded, changes, state, keys, context, order, maps, others, copies, recorded, moved, folded }
     }
     /// Whether an input of the cached link may name one of `names`, other
     /// than to define it in a section (bit 20 of a record), by the cache's

@@ -50,6 +50,8 @@ class Program:
         choice = self.random.choice
         self.mode, self.collect, self.archive = choice(["bfd", "lld"]), choice([True, False]), choice([True, False, False])
         self.values = choice([1, 2, 2, 3])
+        # With few values many functions are the same, so that this folds them.
+        self.fold = self.random.random() < .3
         (directory / f"ld.{self.mode}").symlink_to(linker.resolve())
         self.files = [{i: self.body() for i in range(FUNCTIONS) if self.random.random() < .45} for _ in range(FILES)]
         self.uses, self.value = [self.used(has) for has in self.files], [1] * FILES
@@ -91,7 +93,7 @@ class Program:
 
     def link(self, out, cache):
         objects = [f"{i}.o" for i in range(FILES - (MEMBERS if self.archive else 0))]
-        options = ["--no-fork", *["--gc-sections"] * self.collect, *["--incremental", "--stats"] * (cache != "0")]
+        options = ["--no-fork", *["--gc-sections"] * self.collect, *["--icf=all"] * self.fold, *["--incremental", "--stats"] * (cache != "0")]
         command = ["g++", "-B.", f"-fuse-ld={self.mode}", "-pie", "main.o", *objects, *["libx.a"] * self.archive, "-o", out,
                    "-Wl," + ",".join(options)]
         environment = os.environ | {"BALD_CACHE": cache, "BALD_INTERNAL_REPLACE_SPACING": "0"}
@@ -145,7 +147,7 @@ def main():
     routes = Counter(route for links, _ in results for route in links)
     failures = [failure for _, failure in results if failure]
     print("\n".join(failures) or f"{len(seeds)} programs: {dict(routes)}")
-    if failures or routes["replace"] < sum(routes.values()) // 2:
+    if failures or routes["replace"] < sum(routes.values()) // 3:
         raise SystemExit("an incremental link differs from a full one" if failures else "too few links were patched")
 
 

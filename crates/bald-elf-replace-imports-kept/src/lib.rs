@@ -7,6 +7,7 @@ use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_state::Object;
 use bald_elf_types::{SHN_UNDEF, STB_LOCAL};
 use bald_input_name::{name_bytes_hash, name_confirm};
+use bald_input_types::SectionId;
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
@@ -59,7 +60,7 @@ type Key = (u32, u64, u64);
 /// The names the sections the image keeps of `c` referred to before the
 /// edit: what an earlier patch recorded of the sections it laid out, and
 /// for an object as the full link had it, the relocation records the cache
-/// keeps of each section the link placed. `None` where neither says.
+/// keeps of each section the link kept. `None` where neither says.
 fn before(
     par: &bald_par::Par,
     shelf: &Shelf<'_, '_, '_>,
@@ -73,7 +74,10 @@ fn before(
     }
     let entry = bald_elf_replace_old::recorded(par, shelf.loaded, &c.key)?;
     let blob = bald_input_cache_fingerprint::decode_patch_blob(entry.patch()).filter(|blob| blob.incremental)?;
-    for &section in blob.jobs.keys() {
+    // One that the link folded into another has no place, so that all sections count then.
+    let all = (0..).map(SectionId::from_u32).take_while(|&section| blob.relocation_snapshot(section).is_some());
+    let sections: Vec<_> = if shelf.folded { all.collect() } else { blob.jobs.keys().copied().collect() };
+    for section in sections {
         for record in blob.relocation_snapshot(section)?.bytes.as_chunks::<24>().0 {
             let symbol = u32::from_le_bytes([record[12], record[13], record[14], record[15]]) as usize;
             let meta = symbol.checked_sub(entry.first_global as usize).and_then(|global| entry.meta().get(global));
@@ -387,12 +391,22 @@ pub fn settle(
             })
         };
         let changed = |other: u32| moved.contains(&other);
+        // An unchanged object without a local symbol has no owner, so that no chain tells whether its sections are kept.
+        let ownerless = std::cell::Cell::new(false);
+        let recorded = |key: &str| {
+            let owner = recorded(key);
+            if owner == u32::MAX {
+                let again = records.get(bald_elf_replace_old::stable(key).as_str());
+                ownerless.set(ownerless.get() || again.is_none_or(|record| record.present.is_some()));
+            }
+            owner
+        };
         let mut seen = FxHashSet::default();
         let mut inputs = rescue::Inputs {
             facts: &mut facts,
             load: |key: &str| bald_elf_replace_drops::Facts::of(par, shelf, key, image, &|name| wanted(key, name)),
         };
-        rescue::walk(
+        let kept = rescue::walk(
             (key.as_str(), owner, section),
             &mut inputs,
             &rescue::Questions {
@@ -403,7 +417,8 @@ pub fn settle(
             },
             |owner, at| seen.insert((owner, at)),
         )
-        .unwrap_or_else(|_| unknown())
+        .unwrap_or_else(|_| unknown());
+        kept || ownerless.get() && unknown()
     };
     let held = |key: &str, section: usize| {
         let owner = *owners.borrow_mut().entry(key.to_owned()).or_insert_with(|| recorded(key));

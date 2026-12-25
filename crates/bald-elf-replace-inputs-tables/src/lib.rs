@@ -182,15 +182,17 @@ impl<'t> Tables<'t> {
     /// Refine the added-definition proof by the unchanged input's live
     /// sections: a discarded function's undefined symbols never bound. A
     /// replaced object records no sections, so its names count as used;
-    /// `strict` instead takes a section's reference to the object's own name.
+    /// `strict` instead takes a section's reference to the object's own name,
+    /// and where the link folded sections (`folded`), asks also of those
+    /// without a place in the image.
     pub fn live_references(
         &self,
         par: &bald_par::Par,
         names: &FxHashSet<Vec<u8>>,
         skip: &FxHashSet<usize>,
-        (state, cache, kept): (Option<&bald_elf_replace_state::State>, &Loaded<'_>, Option<&Kept<'_>>),
+        (state, cache, kept): (Option<&bald_elf_replace_state::State>, &Loaded<'_>, Option<(&Kept<'_>, bool)>),
     ) -> Option<FxHashSet<Vec<u8>>> {
-        let strict = kept.is_some();
+        let (strict, folded) = (kept.is_some(), kept.is_some_and(|(_, folded)| folded));
         // The index, if made, tells soon which names are used at all; without it the pass below finds that out too.
         let candidates = if strict || self.lookup.get().is_none() {
             self.incomplete.is_none().then(|| names.clone())?
@@ -250,6 +252,9 @@ impl<'t> Tables<'t> {
                     blob.jobs.keys().map(|i| i.index()).collect()
                 }
             };
+            // (An object that a patch laid out again shares no bytes.)
+            let folded = folded && state.is_none_or(|object| object.present.is_some());
+            let live = |section: usize| folded || live.contains(&section);
             let mut sections = Vec::new();
             for (i, section) in elf.sections.iter().enumerate().filter(|(_, s)| matches!(s.kind, SHT_RELA | SHT_CREL)) {
                 let target = section.info as usize;
@@ -265,11 +270,11 @@ impl<'t> Tables<'t> {
                     {
                         let named =
                             |sym| symbols.get(&sym).filter(|(_, own)| *own != Some(function)).map(|&(name, _)| name);
-                        if live.contains(&function) {
+                        if live(function) {
                             sections.push((function, names.into_iter().filter_map(named).collect()));
                         }
                     }
-                } else if live.contains(&target) && loaded {
+                } else if live(target) && loaded {
                     let named =
                         |sym: u32| symbols.get(&sym).filter(|(_, own)| *own != Some(target)).map(|&(name, _)| name);
                     sections
@@ -284,7 +289,7 @@ impl<'t> Tables<'t> {
             used.extend(whole.into_iter().map(<[u8]>::to_vec));
             for (target, names) in sections {
                 let key = table.member.recorded.as_ref()?;
-                if !names.is_empty() && kept.is_none_or(|kept| kept(key, target)) {
+                if !names.is_empty() && kept.is_none_or(|(kept, _)| kept(key, target)) {
                     used.extend(names.into_iter().map(<[u8]>::to_vec));
                 }
             }
