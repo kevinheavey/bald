@@ -108,6 +108,13 @@ impl<'a> Definitions<'a> {
         }
     }
 
+    /// Forget the sections that define `name`.
+    fn override_section(&mut self, name: &'a [u8]) {
+        if self.names.contains_key(name) {
+            self.names.insert(name, Definition::Common);
+        }
+    }
+
     fn section(&self, definition: &Definition) -> Option<InputSectionRef> {
         self.candidates(definition).iter().find_map(|definition| definition.section())
     }
@@ -288,6 +295,24 @@ pub fn retain_reachable<'a>(
         };
         if options.gnu_ld && options.script_sections.is_none_or(assigned) {
             definitions.names.remove(name);
+        }
+    }
+    if options.gnu_ld {
+        // What `--defsym` or a script assigns, no input defines. An
+        // expression that reads the name may still mean the input's value.
+        if let Some(script) = options.script_sections {
+            let read = script.refs(|read, names| read.extraction_refs(names, true));
+            let read: FxHashSet<&[u8]> = read.into_iter().collect();
+            for assign in script.effective_assignments().filter(|a| !a.provide) {
+                if !read.contains(assign.name.as_bytes()) {
+                    definitions.override_section(assign.name.as_bytes());
+                }
+            }
+        }
+        if let Some(command) = objects.first().filter(|o| bald_coff_types::SyntheticObject::Defsym.is(&o.name)) {
+            for external in command.externals().iter().filter(|external| external.section_number == -1) {
+                definitions.override_section(command.symbol_name_of(external.index));
+            }
         }
     }
     let mut alternate: FxHashMap<_, _> = alternate_list.into_iter().collect();

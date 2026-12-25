@@ -1,7 +1,8 @@
 use bald_test_support_drivers::write_fixture;
 use bald_test_support_lld::{Flavor, reference_lld};
 use bald_test_support_pe::pe::{
-    P, PeCommand, assert_windows_exit, bald, bald_msvc, lld_link, readobj, reference_mingw_ld, run, run_err, stderr,
+    P, PeCommand, assert_windows_exit, bald, bald_msvc, contains_bytes, lld_link, readobj, reference_mingw_ld, run,
+    run_err, stderr,
 };
 use std::{fs, path::Path, process::Command};
 
@@ -395,4 +396,43 @@ fn collected_definitions_are_still_duplicates() {
     assert!(error.contains("duplicate symbol `twice`"), "{error}");
     assert_eq!(error.matches("defined at").count(), 2, "{error}");
     run(link(bald("entry", &image)).arg("--allow-multiple-definition"));
+}
+
+/// `--defsym` and a script's assignment replace an input's definition, whose
+/// section `--gc-sections` then collects with what only it refers to, unless
+/// the assigned value is made of the input's own. As in GNU ld.
+#[test]
+fn an_overridden_definition_does_not_keep_its_section() {
+    let Some(t) = P::requiring(&[], "LLVM PE tools unavailable") else { return };
+    let target = "x86_64-w64-windows-gnu";
+    let user = t.cc_target(target, "user.s", ".text\n.globl entry\nentry: ret\n.quad subject\n");
+    let definition = ".section .data.subject,\"dw\"\n.globl subject\nsubject: .ascii \"[overridden]\"\n.quad missing\n";
+    let definer = t.cc_target(target, "definer.s", definition);
+    let scripted = |name: &str, assignment: &str| {
+        let path = t.path(name);
+        let script = "SECTIONS { .text : { *(.text) } .data : { *(.data*) } .reloc : { *(.reloc) } }";
+        fs::write(&path, format!("{script}\n{assignment}\n")).unwrap();
+        format!("-T{}", path.display())
+    };
+    let image = t.path("app.exe");
+    for (option, overrides) in [
+        ("--defsym=subject=0x140001010".to_owned(), true),
+        (scripted("override.ld", "subject = 0x140001010;"), true),
+        (scripted("provide.ld", "PROVIDE(subject = 0x140001010);"), false),
+        (scripted("guarded.ld", "subject = DEFINED(subject) ? subject : 0x140001010;"), false),
+    ] {
+        let link = |mut command: Command| {
+            command.args(["-e", "entry", "--gc-sections", &option, "-o"]).arg(&image).args([&user, &definer]);
+            command
+        };
+        let commands = [reference_mingw_ld().map(Command::new), Some(bald("entry", &image))];
+        for mut command in commands.into_iter().flatten().map(link) {
+            if overrides {
+                run(&mut command);
+                assert!(!contains_bytes(&fs::read(&image).unwrap(), b"[overridden]"), "{option}");
+            } else {
+                assert!(run_err(&mut command).contains("missing"), "{option}");
+            }
+        }
+    }
 }

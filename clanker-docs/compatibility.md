@@ -2004,6 +2004,8 @@ prefix and takes three bytes when replaced by a NOP.
   last assignment to a name winning; other expressions are refused. Either
   replaces every definition of `name`, for the defining object's own
   references too (its debug info still describes the original).
+  `--gc-sections` then collects the replaced definition's section, as GNU
+  ld does.
 - `/LLDMAP` (and GNU `-Map`) writes lld's map; `/MAP` writes link.exe's
   format (`/MAPINFO:EXPORTS`). Addresses are bald's: it keeps `.idata`,
   `.edata` and `.bss` in sections of their own.
