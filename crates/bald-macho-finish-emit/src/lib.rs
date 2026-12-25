@@ -234,6 +234,7 @@ pub fn emit(
 ) -> Result<EmitOutput> {
     let weak_exports = input.symbols.weak_exports;
     let mut image = std::mem::replace(&mut input.image.output, ImageBytes::Heap(Vec::new()));
+    #[cfg(unix)]
     let in_file = image.in_file();
     let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
     let split = (input.config.arch.header_size() as usize + input.layout.sizeofcmds as usize)

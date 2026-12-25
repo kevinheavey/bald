@@ -103,6 +103,7 @@ pub fn write_signed(
     if let Some(patch) = patch.filter(|_| signature.unsigned()) {
         *patch = hashes;
     }
+    let bald_macho_output_early::ImageBytes::Heap(mut image) = image;
     image.extend_from_slice(&linkedit);
     write_file(par, path, &image, transaction, OutputMode::Executable)?;
     Ok(uuid)
