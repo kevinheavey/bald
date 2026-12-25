@@ -73,11 +73,11 @@ theorem input_sections_gives (files : Slice (bald_input_types.ObjectFile (σ := 
       exact ⟨n',o',h1,h2,by rw [List.getElem?_set_ne (by omega)]; exact h3⟩
     · exact ⟨n,o,n_,o_,List.getElem?_set_self (by omega)⟩
 
-private theorem merge_flag : bald_elf_types.SHF_MERGE = ok 16#u64 := by
+theorem merge_flag : bald_elf_types.SHF_MERGE = ok 16#u64 := by
   unfold bald_elf_types.SHF_MERGE
   rw [Straight.shl _ 4#i32 (by decide)]; rfl
 
-private theorem strings_flag : bald_elf_types.SHF_STRINGS = ok 32#u64 := by
+theorem strings_flag : bald_elf_types.SHF_STRINGS = ok 32#u64 := by
   unfold bald_elf_types.SHF_STRINGS
   rw [Straight.shl _ 5#i32 (by decide)]; rfl
 

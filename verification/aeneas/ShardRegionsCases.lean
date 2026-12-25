@@ -92,4 +92,11 @@ def WholeFinished := FinishSample.shown
 def InputsRouted := FinishSample.shown
 def NamesFound := FinishSample.shown
 
+/-- Ten bytes of the first section go behind the 26 merged ones. The placements are in the first section, in the second and in none. -/
+def TailMoved : Option (List Nat × List (List Nat)) :=
+  match (append_tails none (FinishSample.slice [(0#u32,10#u64,4#u64)]) (FinishSample.slice [FinishSample.section_ FinishSample.r 26#u64 2#u64,FinishSample.section_ FinishSample.s 6#u64 2#u64])
+      (FinishSample.slice [FinishSample.slice [⟨4294967295#u32,3#u64⟩,⟨4294967294#u32,4#u64⟩,⟨2#u32,1#u64⟩]])).match with
+  | .ok (sections,placements) => some (sections.val.map fun s : bald_layout_merge_types.OutputSection => s.size.val,placements.val.map fun f : Slice bald_layout_placement.Placement => f.val.map fun p => p.offset.val)
+  | _ => none
+
 end ShardRegionsCases
