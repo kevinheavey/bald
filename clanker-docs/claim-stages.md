@@ -487,13 +487,14 @@ change what a linker may choose anyway.
 
 What the version script and the dynamic lists say about a name has a claim of its own, `PatternClaim`: it needs the reader of these scripts and the matching of patterns, and nothing else does.
 
-The first claim is proved for the commands whose words stream 90 covers: [CommandAsked](../verification/aeneas/CommandAsked.lean) has the function and the theorem. It is about the state of
+The first claim is proved for the commands whose words stream 90 covers, without `-n`, `-N`, `-Ttext`, `-Tdata` and `-Tbss` (`Paged`), for which the Lean linker uses a script: [CommandAsked](../verification/aeneas/CommandAsked.lean) has the function and the theorem. It is about the state of
 the parser when it has read the last word. [CommandHanded](../verification/aeneas/CommandHanded.lean) follows it into `LinkArgs`, which the later stages read: `told` reads them as the
 test below does, and `told_agrees` says the same about `told`. It assumes what `finish_parse` does in between (`Passed`), because that function isn't translated. What `--trace`, `--print-gc-sections`, `--print-memory-usage`, `--error-execstack` and `--error-rwx-segments`
 ask for is in `Reported` ([CommandState](../verification/aeneas/CommandState.lean)). It is about the parser's state too, before `settle_reports` puts it into `LinkArgs`. `PatternClaim` is open.
 
 Bald takes 459 option names in GNU mode (measured on 2026-12-25 with GNU ld 2.42, Bald and the Lean linker, one link for each name and value). 255 are covered.
-The claims leave out a command with one of the other 204, but Bald and the Lean linker also read `--package-metadata` and `--copy-dt-needed-entries` alike:
+The claims leave out a command with one of the other 204. Of these, Bald and the Lean linker read `--package-metadata`, `--copy-dt-needed-entries`, `--add-needed`, `-n`, `-N`,
+`--nmagic`, `--omagic`, `-Ttext`, `-Tdata` and `-Tbss` alike, which `Carries` states ([CommandState](../verification/aeneas/CommandState.lean)):
 
 | Reason | Names | Of these, GNU ld takes |
 | --- | --- | --- |

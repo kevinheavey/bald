@@ -95,7 +95,8 @@ theorem parse_hint (a : Str) : Hint.parse a = ok (pick hints a) := by
 def demands : List (String × Request) :=
   [("-w",.Quiet),("--no-warnings",.Quiet),("--fatal-warnings",.FatalWarnings true),("--no-fatal-warnings",.FatalWarnings false),
    ("--dynamic-list-data",.ListData),("--dynamic-list-cpp-new",.ListCppNew),("--dynamic-list-cpp-typeinfo",.ListCppTypeinfo),
-   ("--gc-keep-exported",.KeepExported),("--no-nmagic",.WholePages true),("--no-omagic",.WholePages false),("--package-metadata",.NoPackage),
+   ("--gc-keep-exported",.KeepExported),("-n",.Pages false true),("--nmagic",.Pages false true),("-N",.Pages true true),
+   ("--omagic",.Pages true true),("--no-nmagic",.Pages false false),("--no-omagic",.Pages true false),("--package-metadata",.NoPackage),
    ("--error-execstack",.StackIsError),("--error-rwx-segments",.WritableCodeIsError),
    ("--copy-dt-needed-entries",.AllLibraries),("--add-needed",.AllLibraries)]
 
@@ -329,32 +330,47 @@ theorem of_choice {w x : String} {c} (h : choice w x = some c) :
     exact ⟨other,Option.bind_eq_some_iff.mp h⟩
 
 /-- The options of `Choice::parse` that take an address. -/
-def bases : List String := ["--image-base","-Ttext-segment"]
+def bases : List String := ["--image-base","-Ttext-segment","-Ttext","-Tdata","-Tbss"]
 
-theorem parse_choice (a x : Str) : Choice.parse a x = if a = str "--image-base" ∨ a = str "-Ttext-segment" then do
+/-- What such an option asks for. -/
+def placing (a : Str) : Option (Std.U64 → Choice) :=
+  if a = str "--image-base" ∨ a = str "-Ttext-segment" then some .Base else if a = str "-Ttext" then some .Text
+  else if a = str "-Tdata" then some .Data else if a = str "-Tbss" then some .Bss else none
+
+theorem parse_choice (a x : Str) : Choice.parse a x = match placing a with
+    | some f => do
       let v ← bald_args_words.number.address x
-      ok (v.map .Base)
-    else ok ((pick choices a).bind (pick · x)) := by
-  by_cases base : a = str "--image-base" ∨ a = str "-Ttext-segment"
-  · rw [ite_eq_left base]
-    have both : (a = str "--image-base") = True ∨ (a = str "--image-base") = False ∧ (a = str "-Ttext-segment") = True := by
-      by_cases one : a = str "--image-base"
-      · exact .inl (eq_true one)
-      · exact .inr ⟨eq_false one,eq_true (base.resolve_left one)⟩
-    unfold Choice.parse
-    simp only [core.str.traits.PartialEqStr.eq,bind_ok,toStr_str,decide_eq_true_eq]
-    rcases both with one | ⟨one,two⟩
-    · simp only [one,↓reduceIte]
-      congr 1
-      funext v
-      cases v <;> simp [core.option.Try.branch]
-    · simp only [one,two,↓reduceIte]
-      congr 1
-      funext v
-      cases v <;> simp [core.option.Try.branch]
-  rw [ite_eq_right base]
-  obtain ⟨n1,n2⟩ := not_or.mp base
-  simp only [n1,n2,↓reduceIte,Choice.parse,choice.folding,choice.compression,bald_args_build_id.styled,
+      ok (v.map f)
+    | none => ok ((pick choices a).bind (pick · x)) := by
+  unfold placing Choice.parse
+  simp only [core.str.traits.PartialEqStr.eq,bind_ok,toStr_str,decide_eq_true_eq]
+  by_cases one : a = str "--image-base"
+  · simp only [eq_true one,↓reduceIte,true_or]
+    congr 1
+    funext v
+    cases v <;> simp [core.option.Try.branch]
+  by_cases two : a = str "-Ttext-segment"
+  · simp only [eq_false one,eq_true two,↓reduceIte,or_true]
+    congr 1
+    funext v
+    cases v <;> simp [core.option.Try.branch]
+  simp only [one,two,↓reduceIte,or_self]
+  by_cases three : a = str "-Ttext"
+  · simp only [eq_true three,↓reduceIte]
+    congr 1
+    funext v
+    cases v <;> simp [core.option.Try.branch]
+  by_cases four : a = str "-Tdata"
+  · simp only [eq_false three,eq_true four,↓reduceIte]
+    congr 1
+    funext v
+    cases v <;> simp [core.option.Try.branch]
+  by_cases five : a = str "-Tbss"
+  · simp only [eq_false three,eq_false four,eq_true five,↓reduceIte]
+    congr 1
+    funext v
+    cases v <;> simp [core.option.Try.branch]
+  simp only [three,four,five,↓reduceIte,choice.folding,choice.compression,bald_args_build_id.styled,
     bald_args_words.keyword.relative,bald_args_words.keyword.descending,
     bald_args_values.hash_style,bald_args_values.orphans,bald_args_values.unresolved,
     core.str.traits.PartialEqStr.eq,bind_ok,choices,pick,decide_eq_true_eq,toStr_str,

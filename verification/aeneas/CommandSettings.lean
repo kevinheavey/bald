@@ -186,6 +186,9 @@ def chose : Choice → State → LinkObjects.ResultOf State
   | .Commons .None, _ => invalid "no word asks for this"
   | .Commons _, s => pure s
   | .Base address, s => pure (s.loading ({· with base := some address.val}))
+  | .Text address, s => pure (s.loading fun l => {l with starts := (".text",address.val)::l.starts})
+  | .Data address, s => pure (s.loading fun l => {l with starts := (".data",address.val)::l.starts})
+  | .Bss address, s => pure (s.loading fun l => {l with starts := (".bss",address.val)::l.starts})
 
 /-- An option with its value after `=`. -/
 local macro "equal " raw:term ", " n:term ", " x:term : tactic => `(tactic| exact ⟨$n,fun _ _ =>
@@ -235,22 +238,30 @@ theorem read_choice {w x : String} {c} (h : choice w x = some c) :
     · equal "sort-common=descending", "sort-common", "descending"
     · equal "sort-common=ascending", "sort-common", "ascending"
 
-/-- What the reference does for the options in `bases`. LLD's flavor reads a decimal number. -/
+/-- What the reference does for the options in `bases`. LLD's flavor reads a decimal number after `--image-base`. -/
 def based (w : String) (s : State) (x : String) : LinkObjects.ResultOf State := do
-  let base ← if w == "--image-base" && s.job.options.flavor == some .lld then numeral x else hexadecimal x
-  return s.loading ({· with base := some base})
+  let address ← if w == "--image-base" && s.job.options.flavor == some .lld then numeral x else hexadecimal x
+  return s.loading fun l =>
+    if w = "-Ttext" then {l with starts := (".text",address)::l.starts} else if w = "-Tdata" then {l with starts := (".data",address)::l.starts}
+    else if w = "-Tbss" then {l with starts := (".bss",address)::l.starts} else {l with base := some address}
 
-theorem based_gnu {w x : String} {s : State} {n : Nat} (gnu : s.job.options.flavor = some .gnu) (read : hexadecimal x = .ok n) :
-    based w s x = .ok (s.loading ({· with base := some n})) := by
+/-- What such an option asks for. -/
+def placement (w : String) (n : Std.U64) : Choice :=
+  if w = "-Ttext" then .Text n else if w = "-Tdata" then .Data n else if w = "-Tbss" then .Bss n else .Base n
+
+theorem based_gnu {w x : String} {s : State} {n : Nat} {base : Std.U64} (h : w ∈ bases) (gnu : s.job.options.flavor = some .gnu)
+    (read : hexadecimal x = .ok n) (is : base.val = n) : based w s x = chose (placement w base) s := by
   have other : (some LinkObjects.Flavor.gnu == some LinkObjects.Flavor.lld) = false := rfl
   simp only [based,gnu,other,Bool.and_false,Bool.false_eq_true,↓reduceIte,read]
-  rfl
+  subst is
+  simp only [bases,List.mem_cons,List.not_mem_nil,or_false] at h
+  obtain rfl | rfl | rfl | rfl | rfl := h <;> simp only [placement,String.reduceEq,↓reduceIte] <;> rfl
 
 theorem read_base {w : String} (h : w ∈ bases) : ∃ n, ∀ (s : State) (x : String) (rest : List String),
     parse s (w::x::rest) = based w (noted s n) x >>= (parse · rest) ∧
     parse s ((w ++ "=" ++ x)::rest) = based w (noted s n) x >>= (parse · rest) := by
   simp only [bases,List.mem_cons,List.not_mem_nil,or_false] at h
-  obtain rfl | rfl := h
+  obtain rfl | rfl | rfl | rfl | rfl := h
   · refine ⟨"image-base",fun s x rest => ?_⟩
     have one : parse s ("--image-base"::x::rest) = based "--image-base" (noted s "image-base") x >>= (parse · rest) :=
       (read_valued (n := "image-base") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl).trans rfl
@@ -260,6 +271,21 @@ theorem read_base {w : String} (h : w ∈ bases) : ∃ n, ∀ (s : State) (x : S
     have one : parse s ("-Ttext-segment"::x::rest) = based "-Ttext-segment" (noted s "Ttext-segment") x >>= (parse · rest) :=
       (read_valued (n := "Ttext-segment") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl).trans rfl
     exact ⟨one,(read_dash (n := "Ttext-segment") _ _ rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)).trans one⟩
+  · refine ⟨"Ttext",fun s x rest => ?_⟩
+    have one : parse s ("-Ttext"::x::rest) = based "-Ttext" (noted s "Ttext") x >>= (parse · rest) :=
+      (read_valued (n := "Ttext") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl).trans rfl
+    exact ⟨one,(read_dash (n := "Ttext") _ _ rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)).trans one⟩
+  · refine ⟨"Tdata",fun s x rest => ?_⟩
+    have one : parse s ("-Tdata"::x::rest) = based "-Tdata" (noted s "Tdata") x >>= (parse · rest) :=
+      (read_valued (n := "Tdata") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl).trans rfl
+    exact ⟨one,(read_dash (n := "Tdata") _ _ rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)).trans one⟩
+  · refine ⟨"Tbss",fun s x rest => ?_⟩
+    have one : parse s ("-Tbss"::x::rest) = based "-Tbss" (noted s "Tbss") x >>= (parse · rest) :=
+      (read_valued (n := "Tbss") _ _ (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl).trans rfl
+    exact ⟨one,(read_dash (n := "Tbss") _ _ rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl
       (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)).trans one⟩
 
 #print axioms read_choice
