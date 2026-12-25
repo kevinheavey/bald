@@ -188,6 +188,30 @@ theorem addresses_route (i : AddressInputs (σ := σ)) (o : bald_layout_default_
     simp [core.result.Result.Insts.CoreOpsTry.branch,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame,core.convert.FromSame.from] at h
 
+/-- **Which links get the layout, and that they keep its results.** The driver passes on the vectors, and `route` leaves them empty. Other links go
+on with everything as it was. -/
+theorem link_route (i : AddressInputs (σ := σ)) (planned : Bool) (outs : Slice (Section σ)) (segments : alloc.vec.Vec Segment)
+    (writes : alloc.vec.Vec (bald_layout_script_types.ScriptWrite (σ := σ))) (arch : i.arch = .X86_64) :
+    (planned = true ∨ ¬ Plain i (alloc.vec.Vec.deref segments) → ordinary.route i planned outs segments writes = ok (none,outs,segments,writes)) ∧
+    (planned = false → Plain i (alloc.vec.Vec.deref segments) → ∀ o r outs',
+      bald_layout_default_addresses.options (link i) outs = ok (some o) → ordinary.addresses i o outs segments writes = ok (r,outs') →
+      ∃ s w, ordinary.route i planned outs segments writes = ok (some r,outs',s,w)) := by
+  have at_ := options_route i (alloc.vec.Vec.deref segments) outs arch
+  constructor
+  · intro h
+    unfold ordinary.route
+    cases planned with
+    | true => rfl
+    | false =>
+      have h : ¬ Plain i (alloc.vec.Vec.deref segments) := h.resolve_left (by decide)
+      rw [ite_eq_right h] at at_
+      simp [at_,core.option.Try.branch,core.option.FromResidual.from_residual]
+  · rintro rfl plain o r outs' some_ run
+    rw [ite_eq_left plain,some_] at at_
+    unfold ordinary.route core.mem.take
+    simp [at_,core.option.Try.branch,alloc.vec.Vec.Insts.CoreDefaultDefault,alloc.vec.Vec.Insts.CoreDefaultDefault.default,run]
+
+#print axioms link_route
 #print axioms options_route
 #print axioms addresses_route
 end OrdinaryRoute

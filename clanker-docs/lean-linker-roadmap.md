@@ -1482,8 +1482,9 @@ These parts have no proof about Rust yet:
   calls for PT_NOTE. `OrdinaryOptions` proves for which sections and page sizes a link gets these paths, and `OrdinaryStage.ready` what its
   options then satisfy. [OrdinaryRoute](../verification/aeneas/OrdinaryRoute.lean) proves which options lead a link to
   the address stage (`Plain`), what it learns of them (`link`), and that its addresses arrive in `AssignedAddresses`.
-  [OrdinaryOrder](../verification/aeneas/OrdinaryOrder.lean) does the same for the order stage and its rank rules. Open: that `assign_addresses`
-  and `order_sections` take these routes first (Charon needs more than 8 GB for the whole of `assign_addresses`), and the drivers around them,
+  [OrdinaryOrder](../verification/aeneas/OrdinaryOrder.lean) does the same for the whole of `order_sections` and its rank rules. `assign_addresses` first calls `ordinary::route`
+  and returns what it gives (`link_route`). Only this one call is not translated, as Charon needs more than 8 GB for the whole function.
+  Open: the drivers around them,
   `bald-layout-assign`, `bald-layout-assign-sections` and
   `bald-layout-assign-finish`. They have to carry the results of the proved functions into the finished `Layout` unchanged.
   From there `HeaderHandover` covers the way to the header writer.

@@ -74,6 +74,10 @@ pub fn assign_addresses(
     mut script_data: Vec<ScriptDataSite>,
     mut script_fills: Vec<ScriptWrite>,
 ) -> Result<AssignedAddresses> {
+    if let Some(addresses) = ordinary::route(&inputs, script_plan.is_some(), outsecs, &mut segments, &mut script_fills)
+    {
+        return addresses;
+    }
     let overwrite = inputs.script.and_then(|script| {
         bald_script_inserts::overwrite_reflow(script, || insert::reflow_needed(script, inputs.script_plans, outsecs))
     });
@@ -88,11 +92,6 @@ pub fn assign_addresses(
         && (!script.phdrs().is_empty() || insert::reflow_needed(script, inputs.script_plans, outsecs))
     {
         return insert::assign(inputs, script, outsecs, placements, segments, script_data, script_fills);
-    }
-    if script_plan.is_none()
-        && let Some(options) = ordinary::options(&inputs, &segments, outsecs)
-    {
-        return ordinary::addresses(&inputs, &options, outsecs, segments, script_fills);
     }
     let AddressInputs {
         diagnostics,

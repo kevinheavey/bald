@@ -10,8 +10,23 @@ use bald_layout_merge_types::OutputSection;
 use bald_layout_placement::Segment;
 use bald_layout_script_types::ScriptWrite;
 
+/// The addresses of a link that the default layout is for. A `planned` link has a script that placed its sections.
+pub fn route(
+    inputs: &AddressInputs<'_, '_, '_>,
+    planned: bool,
+    outsecs: &mut [OutputSection],
+    segments: &mut Vec<Segment>,
+    script_writes: &mut Vec<ScriptWrite>,
+) -> Option<Result<AssignedAddresses>> {
+    if planned {
+        return None;
+    }
+    let options = options(inputs, segments, outsecs)?;
+    Some(addresses(inputs, &options, outsecs, std::mem::take(segments), std::mem::take(script_writes)))
+}
+
 /// What the default layout needs to know, if it is the one for this link.
-pub fn options(inputs: &AddressInputs<'_, '_, '_>, segments: &[Segment], outsecs: &[OutputSection]) -> Option<Options> {
+fn options(inputs: &AddressInputs<'_, '_, '_>, segments: &[Segment], outsecs: &[OutputSection]) -> Option<Options> {
     let &AddressInputs { control, arch, page, now, relro_enabled, .. } = inputs;
     let ordinary = inputs.script.is_none()
         && inputs.section_start.is_empty()
@@ -41,7 +56,7 @@ pub fn options(inputs: &AddressInputs<'_, '_, '_>, segments: &[Segment], outsecs
     bald_layout_default_addresses::options(&link, outsecs)
 }
 
-pub fn addresses(
+fn addresses(
     inputs: &AddressInputs<'_, '_, '_>,
     options: &Options,
     outsecs: &mut [OutputSection],
