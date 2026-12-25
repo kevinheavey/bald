@@ -2,7 +2,7 @@ import LinkArchiveCommand
 
 /-! The reference finds the archive and its member, and keeps this link in its freestanding stages. -/
 namespace LinkArchive
-open LinkReference LinkObjects LinkPlan Relr.Elf CoreLink
+open LinkReference LinkObjects LinkPlan Relr.Elf CoreLink LinkEvaluate
 set_option maxRecDepth 100000
 set_option maxHeartbeats 0
 set_option cbv.maxSteps 100000000
@@ -10,13 +10,6 @@ reach objects odd framed wanting unsupported general from LinkReferenceSystem in
 
 def st (r : ResultOf (ScriptSource.State × Option String)) : ScriptSource.State := match r with | .ok s => s.1 | .error _ => {}
 computed src : ScriptSource.State := st ((j1.read : Snapshot _).run files)
-/-- The answer of a step, hidden from the unifier. -/
-@[irreducible] def go {α : Type} (x : Snapshot α) (s : Files) : ResultOf α := x.run s
-theorem go_is {α : Type} (x : Snapshot α) (s : Files) : go x s = x.run s := by unfold go; rfl
-theorem go_bind {α β : Type} (x : Snapshot α) (f : α → Snapshot β) (s : Files) : go (x >>= f) s = (go x s).bind fun v => go (f v) s := by simp only [go_is]; rfl
-theorem go_pure {α : Type} (x : α) (s : Files) : go (pure x) s = .ok x := by rw [go_is]; rfl
-theorem go_lift {α : Type} (x : ResultOf α) (s : Files) : go (Disk.lift x) s = x := by rw [go_is]; cases x <;> rfl
-theorem ok_bind {α β : Type} (x : α) (f : α → ResultOf β) : (Except.ok x : ResultOf α).bind f = f x := (rfl)
 theorem go_sources : go j1.read files = .ok (src,none) := by rw [go_is]; kernel_rfl
 open Archive in
 theorem steps_next {thin : Bool} {b : ByteArray} {names p out s} (h : step thin b names p = .ok s) (here : p < b.size) (on : p < s.next) :
