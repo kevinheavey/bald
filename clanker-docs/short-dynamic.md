@@ -20,7 +20,8 @@ It reaches 1,455 lines of code and 469 of comments, static programs included.
 - [ShortLateProofs](../verification/ShortLateProofs.lean): each slot for a late call has the code that the short description asks for, so the loader can fill it in (`Late`).
 
 - [ShortVersionProofs](../verification/ShortVersionProofs.lean): both descriptions read the same versions from the records of DT_VERNEED and DT_VERDEF, and find the same version for a row.
-- [ShortExportProofs](../verification/ShortExportProofs.lean): what the row of an exported name says: name, version, binding, visibility, kind, size, and where it leads.
+- [ShortExportProofs](../verification/ShortExportProofs.lean): what the row of an exported name says: name, version, binding, visibility, kind, size, and where it leads. GNU ld can give
+  a limit of the image such as `end` the type and size of a variable of a library (`Lent`).
 - [ShortScriptProofs](../verification/ShortScriptProofs.lean): both descriptions read the same words and rules from a version script, and give a definition with a plain name the same version. This is
   for scripts of ASCII characters, in GNU mode.
 - [ShortOrdersProofs](../verification/ShortOrdersProofs.lean): all of `Orders` (`Loaded.orders`), apart from what `TidyFile` lists because the detailed description doesn't say it: only known tags, no
@@ -42,11 +43,15 @@ The work on the proof shows where the detailed description is too weak. It accep
 - an exported plain number whose row doesn't say SHN_ABS, in a file that moves: other files find it with the load address added;
 - a file without rows of names whose DT_GNU_HASH leads nowhere (only the statement, not the checker);
 - a version that no library has, if no entry uses it: glibc checks all of them when it starts the program;
-- a program that moves and has no PT_PHDR: glibc takes the load address from there.
+- a program that moves and has no PT_PHDR: glibc takes the load address from there;
+- any address in code for an optional name that nothing defines, in a program with a loader;
+- the row of a copied variable, or of a function with an address in the program, that is local, hidden or of an unknown binding: glibc skips it, so the library uses its own.
 
 The detailed description refuses the first three now. The others are still accepted, so the proofs have them as premises until
 [stream 120](lean-linker-roadmap.md) adds conditions for them.
 [short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
+Some of these are no gaps: the short checker also compares sections that nothing refers to, which both texts let a linker leave out. The short text is stricter
+where two versions have one number, or where the unwind record of the PLT is too long.
 
 ## The idea
 
