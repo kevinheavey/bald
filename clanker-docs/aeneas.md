@@ -728,7 +728,8 @@ The suite replaced 379 Kani harnesses:
   [LinkReferenceGroupRows](../verification/LinkReferenceGroupRows.lean) says which groups the reference reads (`group_rows`).
   [BindEdits](../verification/aeneas/BindEdits.lean): its edits keep these groups, except for the numbers of relocation tables.
   [BindDiscards](../verification/aeneas/BindDiscards.lean) joins this for all objects of a link (`discards_exact`), with the
-  [order of loading](link-comdat.md#from-rust-to-lean).
+  [order of loading](link-comdat.md#from-rust-to-lean). [BindLost](../verification/aeneas/BindLost.lean) states it as
+  `Bound.groups` needs it, for every section that is a part of the reference (`groups_exact`).
 - [BindDefinition](../verification/aeneas/BindDefinition.lean): the definition that the walk gives a name is the
   `SameDefinition` that stage 81 has to deliver, with its value, section and size, or the storage of a COMMON symbol
   (`Together.definition`). The steps after the walk are the subject of OrderedNames.
@@ -787,7 +788,8 @@ The suite replaced 379 Kani harnesses:
   symbol has the symbol's name and the definition of the reference (`symbol`), and no other global has that name (`once`).
   [BindNames](../verification/aeneas/BindNames.lean) says this in the types of the later stages (`Whole.names`), as `Bound.names` and
   `Interned` ask. `Whole` lists what it takes from the other parts and what is assumed. If Bald leaves a name undefined, the
-  reference has no definition of it (`Whole.undefined`), also if only the command uses the name.
+  reference has no definition of it (`Whole.undefined`), also if only the command uses the name. With `groups_exact` this
+  gives `Bound` (`Whole.claimed`).
 - [NumberedNames](../verification/aeneas/NumberedNames.lean): a shard numbers its names without a key in the order of their
   first symbols, behind the names with a key and without gaps. Two of its symbols then get one number exactly if their
   names have the same hash and length (`Counted.same_number`). If names with a key keep to their own numbers, two symbols

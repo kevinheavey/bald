@@ -43,9 +43,9 @@ variable {x : Settings} {d : Demand} {raw : List ByteArray} {us : List (Parsed �
 
 theorem Linking.kept_group (h : Linking x d raw us m b opt i ps) {p : Part} (mem : p ∈ ps) (whole : ¬Lost i ps p.block.id) {n : Place}
     (real : Real us n) (here : p.block.id = m.section n.1 n.2) : b.dropped n.1 n.2 ≠ true := by
-  obtain ⟨u,parsed,_⟩ := real
+  obtain ⟨u,parsed,inside⟩ := real
   intro gone
-  exact whole (here ▸ (h.bound.groups n.1 n.2 (List.getElem?_eq_some_iff.mp parsed).choose ⟨p,mem,here⟩).2 gone)
+  exact whole (here ▸ (h.bound.groups n.1 n.2 u parsed inside ⟨p,mem,here⟩).2 gone)
 
 theorem PartHome.keeps {n p idx old new f g} {u : Parsed σ} {s t} (seat : PartHome x d raw us m n p idx old new f g u s t) :
     g.sections[m.place n.1 s.index]? = some t ∧ Edited.keeps old new f g s t = true := by
