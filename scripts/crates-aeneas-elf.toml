@@ -994,6 +994,16 @@ cases = "DefaultAddressCases"
 uses = ["layout-segments", "output-apply-types", "layout-unloaded", "layout-builtin-step", "layout-script-order", "layout-builtin-order", "layout-gnu-notes", "layout-default-order", "layout-symbol-range", "layout-linker-names"]
 modules = { Straight = [], LoopRun = [], DefaultCalls = [], DefaultStage = ["assigned"], LoopRounds = [], OrdinaryOptions = ["options_exact"], OrdinaryStage = ["placed", "ready"] }
 
+[layout-assign-addresses]
+roots = ["crate::ordinary::options", "crate::ordinary::addresses"]
+include = ["bald_args_elf::_", "bald_elf_types::_", "bald_layout_control::_"]
+# What a link that these two functions serve does not read.
+opaque = ["bald_resolve_types::Resolution", "bald_layout_script_types::ScriptSecPlan", "bald_layout_script_types::ScriptDot", "bald_layout_script_state::ObjSym"]
+# `bald_layout_default_addresses` has a proof of its own.
+arbitrary = true
+cases = "OrdinaryRouteCases"
+modules = { Straight = [], OrdinaryRoute = ["options_route", "addresses_route"] }
+
 [layout-common-storage]
 roots = ["crate::pack_checked"]
 include = ["bald_arithmetic::_", "bald_input_types::GlobalId"]
