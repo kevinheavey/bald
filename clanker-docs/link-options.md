@@ -38,6 +38,8 @@ Dynamic section: `h` `soname` `rpath` `R` `just-symbols` `enable-new-dtags` `dis
 
 Checks of GNU ld: `error-execstack` `error-rwx-segments`
 
+Output in spite of errors: `noinhibit-exec` `noinhibit_exec`
+
 [Reports](link-output.md#reports): `t` `trace` `y` `trace-symbol` `cref` `print-gc-sections` `print-memory-usage`
 
 As in GNU ld, `-R` and `--just-symbols` with a directory, or with a name that does not exist, are like `-rpath`. With a file
@@ -87,6 +89,9 @@ Details that differ from GNU ld or LLD:
   as in GNU ld. An empty VERSION only selects the names. `-r` ignores the option. LLD lacks it. With `--default-symver` it is an error.
 - `--undefined-glob=PATTERN` loads the archive members that define a matching name, as `-u` does for one name. GNU ld lacks it, but Bald
   takes it in GNU ld's mode too. In LLD's mode, `--gc-sections` can still remove what it loaded, and a library with a matching name is needed.
+- `--noinhibit-exec` writes the output in spite of undefined names, which are zero, and of several definitions, of which the first counts.
+  It reports each undefined name, but only the first name with several definitions. Relocations that overflow stay errors, unlike in GNU ld, LLD and Bald, and with
+  `-r` the option changes nothing. In LLD's mode, `--fatal-warnings` undoes it. Only GNU ld has the spelling `--noinhibit_exec`.
 - `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
 - With `--unresolved-symbols=ignore-all` and similar options, the address of a missing name is zero,
   unless the loader is asked for it. The loader then has to find it.
@@ -182,8 +187,6 @@ Reports about the link: `print-map-discarded` `print-map-locals` `print-output-f
 `time-trace-file` `time-trace-granularity` `help` `help-all` `help-hidden` `target-help`
 
 Errors on request: `error-handling-script` `assert`
-
-Output in spite of errors: `noinhibit-exec` `noinhibit_exec`
 
 Extra files, notes and copies of the inputs: `reproduce` `repro` `chroot` `remap-inputs` `remap-inputs-file`
 `separate-debug-file` `enable-linker-version` `out-implib` `in-implib` `cmse-implib`

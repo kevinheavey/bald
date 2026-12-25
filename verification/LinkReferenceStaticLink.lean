@@ -395,7 +395,7 @@ unless it was named. `pick` can choose the members in place of the usual search.
 def _root_.LinkReference.Command.Job.members [Disk m] (job : Command.Job)
     (pick : Option (LinkOptions → List (Sequence.Tree Sequence.Item) → ResultOf (List ByteArray)) := none) :
     m (List ByteArray × (ByteArray → String) × Notes) := do
-  Disk.lift (job.refuse (Command.loaderSettings.filter (!["--unique","--package-metadata","--version-exports-section","--error-execstack","--error-rwx-segments"].contains ·)))
+  Disk.lift (job.refuse (Command.loaderSettings.filter (!["--unique","--package-metadata","--version-exports-section","--noinhibit-exec","--noinhibit_exec","--error-execstack","--error-rwx-segments"].contains ·)))
   let (src,source) ← job.read
   if source.isSome then Disk.fail "linker scripts are unsupported with -r"
   if job.kind != .executable then Disk.fail "-r and -static-pie may not be used together"

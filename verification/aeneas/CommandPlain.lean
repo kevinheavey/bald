@@ -8,12 +8,13 @@ namespace CommandPlain
 def tagKinds : List Nat := [0x6ffffefc,0x6ffffefb,0x7fffffff,0x7ffffffd]
 
 /-- Only an entry option changes the start, and only `-z max-page-size` the page. No covered option moves sections
-or changes the calls through the PLT. -/
+or changes the calls through the PLT, and none is `--noinhibit-exec`. -/
 def Plain (s : State) : Prop :=
   (s.job.explicitEntry = false → s.job.options.start = defaults.job.options.start) ∧
   (s.job.given.contains "-z max-page-size" = false → s.job.loading.pageSize = 4096) ∧
   (∀ t ∈ s.job.loading.tags, t.1 ∈ tagKinds) ∧
-  s.job.loading.retpoline = false ∧ s.job.loading.magic = .demand ∧ s.job.loading.starts = [] ∧ s.job.loading.globs = []
+  s.job.loading.retpoline = false ∧ s.job.loading.magic = .demand ∧ s.job.loading.starts = [] ∧ s.job.loading.globs = [] ∧
+  s.job.loading.missing.force = false
 
 /-- More words change nothing here. -/
 theorem plain_given {s : State} (h : Plain s) (more : List String) : Plain (s.link fun j => {j with given := j.given ++ more}) := by
@@ -286,7 +287,7 @@ theorem plain {ws : List String} (covered : Covered ws) : ∀ {s t : State}, par
   | plugin _ ih => intro s t e h; rw [read_plugin] at e; exact ih e (note h _)
   | hint _ _ ih => intro s t e h; rw [read_hint] at e; exact ih e (note h _)
 
-theorem start_plain : Plain defaults := ⟨fun _ => rfl,fun _ => rfl,nofun,rfl,rfl,rfl,rfl⟩
+theorem start_plain : Plain defaults := ⟨fun _ => rfl,fun _ => rfl,nofun,rfl,rfl,rfl,rfl,rfl⟩
 
 /-- The kind of output after the last step. An executable for which the command names a dynamic linker uses it,
 unless the command has `-static`. A PIE without one relocates itself. -/
