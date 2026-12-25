@@ -330,7 +330,7 @@ theorem known_reads {content : cell.MapCell (σ := σ) → Option Map} {d fallba
     refine ⟨read.source,read.listed (by rw [← read.syms]; exact first),by rw [read.syms]; omega,fun m is => ?_,plain.ended,fun g is => ?_⟩
     · rw [read.empty] at is; cases is
     · obtain ⟨no,from_⟩ := read.hash g is
-      obtain ⟨_,_,_,reads⟩ := read.found.hash g from_
+      obtain ⟨_,_,_,_,_,_,_,_,_,_,_,reads⟩ := read.found.hash g from_
       exact ⟨(table_ok assumed.words assumed.wides (by rw [count]; omega) big reads).1,no,tables s read.source g is⟩
   obtain ⟨record,tells,gets⟩ := definition_ok assumed.cells u s parsed
   obtain ⟨_,defines⟩ := comes.defines

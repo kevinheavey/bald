@@ -278,7 +278,7 @@ theorem sections_accepts (host : Host σ) (calls : FileCalls σ) (arena : Arena 
 /-- What the tables of a tidy library look like to Bald. -/
 structure Good (l : Library (σ := σ)) : Prop where
   symbols : ∀ x ∈ l.sections.val, x.sh_type.val = 11 → Symbols_ l.data.val l.sections.val (l.versym.map Slice.len) x ∧
-    ∀ t : Tables, Found (σ := σ) l.data.val l.sections.val x (l.versym.map Slice.len) t →
+    ∀ t : Tables, Found (σ := σ) l.data.val l.ehdr l.sections.val x (l.versym.map Slice.len) t →
       ∀ i (h : i < t.syms.val.length), 1 ≤ i → Readable (σ := σ) ⟨l,t.syms,t.strtab,UScalar.cast .Usize x.sh_info⟩ i t.syms.val[i]
   dynamic : ∀ x ∈ l.sections.val, x.sh_type.val = 6 → Dynamic_ l.data.val l.sections.val x
   inside : ∀ h ∈ l.sections.val, h.sh_type.val ≠ 8 → h.sh_offset.val + h.sh_size.val ≤ l.data.val.length

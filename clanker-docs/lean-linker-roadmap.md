@@ -1491,7 +1491,7 @@ any ELF output where the code is shared, not only for freestanding static progra
 | 92 | The cache reads back as it was written, and a damaged or stale one is refused | **Finished.** [What a link gets from a cache](cache-wire.md#what-a-link-gets-from-a-cache): the store makes an `Image` (`store_fills`, `sealed_image`), which opens whole (`written_opens`). Any other bytes are refused or give the same values, unless a checksum of 32 bits fits by chance (`opened`, `damaged`). Assumed are the parallel copy, the memory map and `bytemuck` |
 | 93 | Edits that keep the layout give the bytes of a full link at that layout | [Stated for every kind of output, and proved for the operations that a patch runs](link-cache.md#what-a-patch-in-place-leaves). `patched`, `operations_exact` and `inspect_sound` hold for every kind of output, both modes and all targets, if `Fills` holds for the filler. That is proved for x86-64 in GNU mode only. [What `validate_patch_plan` accepts](link-cache.md#what-the-check-of-a-plan-accepts) is proved for the whole function (`plan_sound`). If the plan fits the new link, an accepted patch leaves the file of a full link (`patch_exact`), but for plans that also repair code. Next: that `build_patch_file` makes such plans. It has to be split by section first |
 | 94 | Moved and added sections get free room, and every table that names them follows | [Stated for every kind of output and tested](link-cache.md#what-a-patch-leaves-that-moves-or-adds-sections) (`replaced`). Proved: no two claims share a byte (`claimed_free`), and what the ways to place a section promise. In the symbol table, the kept rows stay in order and each row names its section. In a new `.dynsym`, relocations keep their symbols, and `.gnu.hash` finds every export. The patch's segments are above the image. A function that moves leaves a jump for each of its names, or the name is reported. Next: which rows go, the versions, the headers, and `Did` as a whole. Aeneas rejects the loop of `lay_out` |
-| 95 | Changed definitions and live sections reach every object that needs repair | [Stated for every kind of output](link-cache.md#what-a-patch-does-when-names-change), and `right` and `dropped` are proved from what a patch checks. Twenty-six faults are fixed, most of them found by random edits, and [the histories of five projects](elf-relink-histories.md#a-check-before-a-push) show that ordinary edits are still patched. Proved about the Rust: `Reach::holds`, `Reach::holds_rescued`, how they read the record, and the search for a lost chain. Next: which copy of a name wins (`bald-elf-replace-winners`), which has to be split first, then what `settle` tells the search (`Covers`) |
+| 95 | Changed definitions and live sections reach every object that needs repair | [Stated for every kind of output](link-cache.md#what-a-patch-does-when-names-change), and `right` and `dropped` are proved from what a patch checks. Twenty-nine faults are fixed, most of them found by random edits, and [the histories of five projects](elf-relink-histories.md#a-check-before-a-push) show that ordinary edits are still patched. Proved about the Rust: `Reach::holds`, `Reach::holds_rescued`, how they read the record, the search for a lost chain, and which of several files comes first. [FirstCopy](../verification/FirstCopy.lean) proves that a program has the copy of an inline function that a full link keeps, or an equal one, from a list of what Bald does. Next: what `settle` tells the search (`Covers`) |
 
 ## Streams 96 to 106: move Kani proofs to Lean
 
@@ -2096,8 +2096,9 @@ of the translation do there what the assumptions say. It needs a computer with 6
 latter for two structures of the same size, such as the file header and a section header.
 
 **None of the theorems is empty.** [DsoWitness](../verification/aeneas/DsoWitness.lean) has a library of 392 bytes with one symbol. It is `intact` and `tidy`, the reference reads it, and in that world
-Bald's parser accepts it, both read the same (`sample_read`), and `first_definition` finds the symbol (`sample_found`). It has no `.gnu.hash`, so it doesn't show that the assumption
-`Covers` about a hash table can hold. The test shows that for real libraries.
+Bald's parser accepts it, both read the same (`sample_read`), and `first_definition` finds the symbol (`sample_found`). A second library of 488 bytes also has a `.gnu.hash`
+section. Whatever table the parser reads from it leads to its definition, in every world with the GNU hash (`tabled_covers`), and both linkers read the same from it (`tabled_read`).
+It is not proved that the parser takes this table and not the map of names, which is always allowed.
 
 **Assumed**
 - `Cells`, for code that fills memory behind a shared reference: `Records::get` returns what its closure makes, a cell holds a map or none, and
@@ -2312,7 +2313,8 @@ kind of x86-64 output. Then the table of resolvers that a static program runs. S
 
 **Proved:** [how the claim finds the records](claim-stages.md#unwinding) that a file has, the search table that Bald writes (`FrameTable`), [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
 functions (`IpltSlots`), that their stubs jump through them (`IpltJump`), the PLT with its words and relocations (`PltWriter`), and what Bald writes for a record with any number of relocations (`FrameWritten`). Bald collects from an input section
-exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), a small link keeps exactly those whose code it keeps, each with its own header (`FrameMany.serial`), as does `collect_with_policy` for links of any size (`FrameAnyLink.any_link`), both read the same encoding from a header (`CieAgrees`), and Bald reads every header that the Lean linker accepts (`CieAccepts`).
+exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), a small link keeps exactly those whose code it keeps, each with its own header (`FrameMany.serial`), as does `collect_with_policy` for links of any size (`FrameAnyLink.any_link`), both read the same encoding from a header (`CieAgrees`), and Bald reads every header that the Lean linker accepts (`CieAccepts`). [FrameWitness](../verification/aeneas/FrameWitness.lean) and
+[FrameWrittenWitness](../verification/aeneas/FrameWrittenWitness.lean) show with a small link that the hypotheses of `any_link` and `written` hold together.
 
 **What Aeneas says** about the functions behind the claim, on 2026-12-24:
 
@@ -2355,13 +2357,15 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   - Layout sorts the exports by bucket and moves their names, versions and rows with them.
   - Each symbol gets the row of `.dynsym` that layout gave it (`SymbolPlaces.placed`).
   - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, common and undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
+    Symbols of the linker and of scripts have the value from layout and are defined, unless a script leaves them undefined (`LinkerRows`).
+    An indirect function has the address of its resolver, or is an ordinary function at its PLT entry (`IndirectRows`, `ScriptResolvers`).
   - The rows, the strings and the path of the loader get to their places in the file, and no other byte changes (`DynamicPayload`).
   - The SysV hash table: a loader finds every symbol through it.
   - The names of the symbols in small links, and the order of the symbols: the hash tables cover every one with an address (`SymbolNames`, `LookupNames`, `SymbolOrder`).
 - **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
 
 **Next**
-- The remaining rows of `.dynsym`: symbols of the linker and of scripts and indirect functions.
+- The remaining parts of `.dynsym`'s rows: the type of a linker's symbol, LLD's aliases of indirect functions, and `st_other` for PowerPC (`local_entry`, which is translated).
 - The names in the string table: `name_symbols` and `insert_participating` are proved (`SymbolNames`, `LookupNames`), and the texts for the loader are (`LoaderNames`). Open are `build_large` and
   `compact_symbol_names`.
 - Join the parts with `TablesClaim`.

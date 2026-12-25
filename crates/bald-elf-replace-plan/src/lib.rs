@@ -352,11 +352,18 @@ pub fn plan(
     let elsewhere = |k: usize, group: usize| {
         told[k][group].goes((objects[k].0, group), &objects[k].1.globals, &objects[k].1.beaten, other)
     };
+    // Whether one of those has a copy ahead of the object's. (One that is
+    // ahead itself has lost, too, while the image's equal copy stands for it.)
+    let behind = |ObjectIndex(k): ObjectIndex, group: usize| {
+        let (object, old) = objects[k];
+        old.beaten.as_ref().is_some_and(|beaten| beaten.contains(object.groups[group].signature))
+            && !told[k][group].0.iter().any(|(name, ..)| old.ahead.iter().any(|ahead| ahead == name))
+    };
     let edited = |&(_, (_, old)): &(usize, &(&Object<'_>, &Old))| old.was.is_none() && old.present.is_none();
     let edited = objects.iter().enumerate().filter(edited).map(|(k, (object, _))| (ObjectIndex(k), *object));
     bald_elf_replace_copies::first_copies(
         edited,
-        &|k, group| elsewhere(k.0, group),
+        (&|k, group| elsewhere(k.0, group), &behind),
         (options.order, options.recorded_order),
         &mut kept_groups,
     )?;
@@ -526,7 +533,7 @@ pub fn plan(
             &pinned,
             &elsewhere,
             &mut claimed,
-            (&image_globals, &imports),
+            (&image_globals, &imports, &image.pinned),
             (&in_old, (image, &address)),
         )?);
     }
@@ -945,6 +952,13 @@ fn lay_out(
         let Some(base) = address.get(section).copied().flatten() else {
             continue;
         };
+        // The jump to a function that an unchanged object keeps stays its own.
+        let here = |section: usize| old.present.as_ref().is_some_and(|present| present.contains_key(&section));
+        if let Some(&jump) = image.pinned.get(&name).filter(|jump| jump.1 == base + value && here(section))
+            && !plan.thunks.contains(&jump)
+        {
+            plan.thunks.push(jump);
+        }
         // Pinned names keep their address; new and moved ones follow their section.
         let pin = pinned.get(&name);
         // What is left at a shared address is the other sections'.

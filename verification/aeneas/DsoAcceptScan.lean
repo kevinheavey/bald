@@ -467,7 +467,7 @@ theorem read_symbols_accepts (host : Host σ) (joins : Joins σ) (concats : Conc
     {x : bald_elf_abi.Shdr} (table : Symbols_ l.data.val l.sections.val (l.versym.map Slice.len) x)
     (hashes : ∀ h ∈ l.sections.val, h.sh_type.val = 0x6ffffff6 → h.sh_offset.val + h.sh_size.val ≤ l.data.val.length)
     (needs : ∃ names, parse_verneed (σ := σ) l.data l.sections = ok names)
-    (read : ∀ (t : Tables), Found (σ := σ) l.data.val l.sections.val x (l.versym.map Slice.len) t →
+    (read : ∀ (t : Tables), Found (σ := σ) l.data.val l.ehdr l.sections.val x (l.versym.map Slice.len) t →
       ∀ i (h : i < t.syms.val.length), 1 ≤ i → Readable (σ := σ) ⟨l,t.syms,t.strtab,UScalar.cast .Usize x.sh_info⟩ i t.syms.val[i])
     (par) {symbols : Symbols (σ := σ)} (few : Few symbols) {refs : alloc.vec.Vec DsoRef} (short : refs.val.length ≤ 2^61) :
     ∃ symbols' refs', l.read_symbols (σ := σ) par x symbols refs = ok (.Ok (),symbols',refs') ∧ refs'.val.length ≤ refs.val.length + 2^28 := by

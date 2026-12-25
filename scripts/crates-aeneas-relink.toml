@@ -72,6 +72,12 @@ roots = ["crate::code::stub", "crate::code::thunk"]
 cases = "ArmPatchCases"
 modules = { StubBytes = [], LeFields = [], CodeRun = [], ArmRun = [], MessageText = [], WordBytes = [], ArmPatchCode = ["thunk_jumps", "stub_calls"] }
 
+# Which copy of a COMDAT group a patch keeps (FirstCopy).
+[elf-replace-first-copy]
+roots = ["crate::first", "crate::any_before"]
+cases = "FirstCopyCases"
+modules = { LoopRounds = [], FirstOf = ["first_exact", "any_exact"] }
+
 [elf-replace-reach]
 include = ["bald_elf_replace_elf::_", "bald_elf_types::_", "bald_gc_edges::walk::Stack", "bald_gc_edges::parent::_", "bald_binary_read::_"]
 roots = ["crate::archive::select", "crate::input::edge", "crate::archive::ordered::Definition::with", "crate::Reach::holds", "crate::Reach::holds_rescued"]

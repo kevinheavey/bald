@@ -15,8 +15,12 @@ pub struct Definitions {
     pub pinned_in: Vec<Vec<(u64, Pinned)>>,
     pub defined: FxHashMap<Vec<u8>, Provided>,
 }
-pub type ImageNames<'m> =
-    (&'m FxHashMap<Vec<u8>, bald_elf_replace_elf::Symbol>, &'m FxHashMap<Vec<u8>, bald_elf_replace_image::Import>);
+pub type ImageNames<'m> = (
+    &'m FxHashMap<Vec<u8>, bald_elf_replace_elf::Symbol>,
+    &'m FxHashMap<Vec<u8>, bald_elf_replace_image::Import>,
+    // The functions that patches moved: where the jump is and where it goes.
+    &'m FxHashMap<Vec<u8>, (u64, u64)>,
+);
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 pub fn definitions_of<'o>(
     par: &bald_par::Par,
@@ -25,7 +29,7 @@ pub fn definitions_of<'o>(
     pinned: &FxHashMap<Vec<u8>, Pinned>,
     elsewhere: &dyn Fn(&[u8]) -> Incumbent,
     claimed: &mut FxHashSet<&'o [u8]>,
-    (image_globals, imports): ImageNames<'_>,
+    (image_globals, imports, jumps): ImageNames<'_>,
     (in_old, (image, address)): (&dyn Fn(u64) -> bool, Resolution<'_, '_>),
 ) -> Result<Definitions, Refused> {
     let mut pinned_in: Vec<Vec<(u64, Pinned)>> = vec![Vec::new(); object.elf.sections.len()];
@@ -45,7 +49,8 @@ pub fn definitions_of<'o>(
         // Unchanged objects keep the image's existing definitions.
         if let Some(&base) = present.and_then(|p| p.get(&section)) {
             let at = base.wrapping_add(symbol.value);
-            if image_globals.get(name).is_none_or(|g| g.value == at) && claimed.insert(name) {
+            let own = |value: u64| value == at || jumps.get(name) == Some(&(value, at));
+            if image_globals.get(name).is_none_or(|g| own(g.value)) && claimed.insert(name) {
                 defined.insert(
                     name.to_vec(),
                     (

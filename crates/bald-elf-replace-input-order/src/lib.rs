@@ -18,12 +18,25 @@ impl<'a, 'l, 'c, 'link> Order<'a, 'l, 'c, 'link> {
 
     /// Whether the object with key `a` comes before the one with key `b` in
     /// the link's order: the command line's, or where either has no place
-    /// there (an archive's member), the order the full link recorded.
+    /// there (an archive's member), the order the full link recorded. A
+    /// member that a patch loaded has neither: it comes after the objects
+    /// that the command line names before its archive.
     pub fn before(&self, a: &str, b: &str) -> Option<bool> {
-        if let Some((a, b)) = self.shelf.order.get(a).zip(self.shelf.order.get(b)) {
+        if a == b {
+            return Some(false);
+        }
+        let given = |key: &str| self.shelf.order.get(key).copied();
+        if let Some((a, b)) = given(a).zip(given(b)) {
             return Some(a < b);
         }
-        self.recorded(a).zip(self.recorded(b)).map(|(a, b)| a < b)
+        if let Some((a, b)) = self.recorded(a).zip(self.recorded(b)) {
+            return Some(a < b);
+        }
+        let ahead = |object: &str, member: &str| {
+            let (archive, _) = member.strip_suffix(')')?.split_once('(')?;
+            given(object).zip(self.shelf.place(archive)).filter(|(object, archive)| object < archive)
+        };
+        ahead(a, b).map(|_| true).or_else(|| ahead(b, a).map(|_| false))
     }
 
     fn recorded(&self, key: &str) -> Option<u64> {

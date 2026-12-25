@@ -207,6 +207,12 @@ with the personality routine and the exception tables: a copy built with `-fno-a
 exception passes it. The comparison costs none of the patches of the five
 [histories](elf-relink-histories.md#a-check-before-a-push).
 
+A file with such an equal copy can also come *before* the one whose copy the program has, the holder. A patch then leaves the program as it
+is, and notes that the file is ahead. [FirstCopy](../verification/FirstCopy.lean) says what these notes promise (`Noted`) and lists what Bald
+does for a group when files change (`Patch`). `noted_right`: the program has the copy that a full link keeps, or an equal one. `patched`: the
+notes are right again after a patch. `Patch` was read off `bald-elf-replace-winners` and `first_copies`. Only the two questions
+about the order of files are proved about the Rust. If nothing tells the order, Bald links in full.
+
 **More than a full link keeps** (`Spare`). A patch may leave a section that a full link would drop. That is on purpose: its file is not laid out again.
 Nothing may tell from outside, so the patch lays the file out again, or links in full, if the section has thread-local data or
 an unwind record, if the loader relocates a place in it, or if it is the last user of an import
@@ -224,6 +230,7 @@ an unwind record, if the loader relocates a place in it, or if it is the last us
 | [ReachRows](../verification/aeneas/ReachRows.lean), [ArchiveSelect](../verification/aeneas/ArchiveSelect.lean) | `edge`, `select`, `Definition::with` | The references of a section, the archive members to load, and the winner of two definitions, for static programs with ordinary sections |
 | [ArchiveEdits](../verification/aeneas/ArchiveEdits.lean), [SelectedMembers](../verification/aeneas/SelectedMembers.lean) | `Change::between`, `weak_change`, `SelectedOwner` | Which members come and go, and which weak references they change |
 | [CopyOwners](../verification/aeneas/CopyOwners.lean) | `select_owner`, `Pinned::publish` | The owner of a name among changed objects, and when a function gives up its old address |
+| [FirstOf](../verification/aeneas/FirstOf.lean) | `first`, `any_before` | Which of some files comes first in the link, and whether one of them comes before a certain one. The answer is an error if nothing tells |
 | [LinkTarget](../verification/aeneas/LinkTarget.lean), [LinkTargetImports](../verification/aeneas/LinkTargetImports.lean) | `Bindings::target` | Where a reference in a changed object leads, given what the edit and the image define: the edit's definition first, then the image's, then an import |
 
 **Not proved:** that `complete`, `missing`, `harmless`, `settle` and `resolve` check what `Checked` lists (of `resolve`, only the choice of the target is proved). For `dropped`, the closures in
@@ -291,6 +298,15 @@ On 2026-12-24 it found these faults, now fixed:
 
 - An edit added a weak reference to a name that `-u` lists and nothing defines. `-u` makes that an error, as a strong reference does. The patch
   reported none.
+
+Comparing `Patch` with the Rust, and [changed_copies.py](../verification/changed_copies.py), which makes random edits of files that share
+inline functions, found three more on 2026-12-25. Two of them are about three files with copies of `f`: `a`, `b` and the holder `z`, where the
+copy of `a` is equal to that of `z`. An edit gives `b` another `f`:
+
+- The edit also gave `b` another copy of a function `g` of `z`. `z` was laid out again, and `b` got `f` as well as `g`. But `a` is before `b`.
+- The same happened when `z` was laid out again because a name moved to it from an edited file.
+- A function that moved leaves a jump at its old address. When the file that has it got one more name from an edited file, the patch forgot that
+  the function is there. A later patch wrote over the jump, and calls through it crashed.
 
 **A difference that stays.** Where GNU ld reports an undefined reference because the archive with the definition came too early, Bald in GNU mode
 loads the member, but only for a reference that is not collected. When an edit leaves such a reference unused, a full link does not load the
