@@ -569,6 +569,14 @@ int one(int) __attribute__((ifunc("choose"))); extern int other(int) __attribute
     links.compile("both.o", "both.c", "-fPIC")
     for option in ("now", "lazy"):
         links.make(f"both-{option}", "gcc", "-shared", "both.o", f"-Wl,-z,{option}")
+    # Comments of both kinds in a version script. One hides a part.
+    (d / "comments.map").write_text("V1 { global: again* /* x */; /*/ local: * ; */ };\n#c { use; };\n#V3 { one; };\nV2 { global: **; local: *; } V1 # older\n;\n")
+    links.make("comments", "gcc", "-shared", "-Wl,--defsym=again=one,--version-script=comments.map", "names.o", "word.o")
+    # GNU ld and Bald refuse a part in which what is local comes first.
+    (d / "order.map").write_text("{ local: *; global: use; };\n")
+    path, words = links.make("ordered", "gcc", "-shared", "word.o", "names.o")["bfd"]
+    p = run(test.main, "--command", path, *words, "--version-script=order.map", cwd=d, ok=False)
+    assert p.returncode and "without a meaning" in p.stdout+p.stderr, (p.stdout, p.stderr)
     # A command with something that the description has no words for is right for no file.
     path, words = links.make("again", "gcc", "small.o")["bfd"]
     (d / "strange.map").write_text('{ extern "C++" { f*; }; };\n')

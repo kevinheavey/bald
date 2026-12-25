@@ -3,7 +3,7 @@ import ShortDynamicProofs
 import ShortReadProofs
 import ShortHashProofs
 import ShortLateProofs
-import ShortExportProofs
+import ShortScriptProofs
 import ShortDecodeProofs
 import ShortAgreeProofs
 import Lean.Elab.Command
