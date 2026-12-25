@@ -309,6 +309,8 @@ impl<'a> ArchiveNames<'a> {
         par.extend(&mut self.hashes, runs::ordered(new_hashes, &before));
         par.extend(&mut self.names, runs::ordered(new_names, &before));
         self.count += ends;
+        // Many millions of names, each of which may own its bytes.
+        par.into_iter(names).for_each(drop);
         par.into_iter(ids).map(AtomicUsize::into_inner).collect()
     }
 }

@@ -4,6 +4,7 @@ use bald_pe_archive_names::ArchiveNames;
 use bald_pe_extract_types::{ArchiveSymbols, DefinitionSlots, ParsedCoff};
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
 /// Two passes over the same objects. Generated references can arrive later
 /// than definitions, but both passes must cover all the objects.
@@ -49,24 +50,20 @@ impl<'r, 'a> WeakInputs<'r, 'a> {
         names: &mut ArchiveNames<'_>,
     ) -> Vec<usize> {
         intern_weak(par, self.objects, self.summaries, names);
-        let rows = self.objects.iter().zip(self.summaries);
-        // Each weak name's earliest command-line position.
-        let mut first_weak: rustc_hash::FxHashMap<usize, usize> = Default::default();
-        for ((_, symbols), &slot) in rows.clone().zip(self.definitions) {
-            if symbols.weak_indices.is_empty() {
-                continue;
-            }
-            let ids = symbols.weak_ids.get().expect("interned above");
-            for &id in ids {
-                first_weak.entry(id).and_modify(|first| *first = (*first).min(slot)).or_insert(slot);
-            }
-        }
-        if first_weak.is_empty() {
+        if self.summaries.iter().all(|symbols| symbols.weak_indices.is_empty()) {
             return Vec::new();
         }
-        // Almost no reference is to a weak name.
-        let mut weak = vec![false; names.symbol_count()];
-        first_weak.keys().for_each(|&id| weak[id] = true);
+        // Each name's earliest command-line position as a weak one, by ID.
+        const NEVER: usize = usize::MAX;
+        let first_weak: Vec<AtomicUsize> =
+            par.into_iter(0..names.symbol_count()).map(|_| AtomicUsize::new(NEVER)).collect();
+        par.iter(self.summaries).zip(self.definitions).for_each(|(symbols, &slot)| {
+            if !symbols.weak_indices.is_empty() {
+                for &id in symbols.weak_ids.get().expect("interned above") {
+                    first_weak[id].fetch_min(slot, Relaxed);
+                }
+            }
+        });
         let earlier: Vec<Vec<usize>> = (par.iter(self.objects).zip(self.summaries).zip(self.references))
             .map(|((object, symbols), &slot)| {
                 // Members committed before codegen loaded after the command line;
@@ -77,19 +74,18 @@ impl<'r, 'a> WeakInputs<'r, 'a> {
                     return Vec::new();
                 }
                 let queued = |id: &usize| {
-                    let first = if weak[*id] { first_weak.get(id) } else { None };
-                    let archive = |&weak: &usize| {
-                        definers.get(*id).copied().flatten().is_some_and(|(archive, _)| slot.max(archive) < weak)
-                    };
-                    first.is_some_and(archive)
+                    // Almost no reference is to a weak name.
+                    let weak = first_weak[*id].load(Relaxed);
+                    weak != NEVER
+                        && definers.get(*id).copied().flatten().is_some_and(|(archive, _)| slot.max(archive) < weak)
                 };
                 symbols.undefined.iter().copied().filter(queued).collect()
             })
             .collect();
         for id in earlier.into_iter().flatten() {
-            first_weak.remove(&id);
+            first_weak[id].store(NEVER, Relaxed);
         }
-        first_weak.into_keys().collect()
+        par.iter(&first_weak).enumerate().filter(|(_, first)| first.load(Relaxed) != NEVER).map(|(id, _)| id).collect()
     }
 }
 
@@ -113,11 +109,15 @@ pub fn intern_weak(
         })
         .map(|(at, _)| at)
         .collect();
-    for (object, symbols) in rest.into_iter().map(|at| (&objects[at], &summaries[at])) {
-        symbols.weak_ids.get_or_init(|| {
-            (symbols.weak_indices.iter())
-                .map(|&index| names.intern(object.symbol_name(&object.symbols[index])))
-                .collect()
-        });
+    let batch = (rest.iter()).flat_map(|&at| {
+        let object = &objects[at];
+        let name = |&index: &usize| std::borrow::Cow::Owned(object.symbol_name(&object.symbols[index]).to_vec());
+        summaries[at].weak_indices.iter().map(name)
+    });
+    let ids = names.intern_all(par, batch.collect());
+    let mut ids = &ids[..];
+    for symbols in rest.into_iter().map(|at| &summaries[at]) {
+        let own = ids.split_off(..symbols.weak_indices.len()).expect("each name has its ID");
+        symbols.weak_ids.get_or_init(|| own.to_vec());
     }
 }

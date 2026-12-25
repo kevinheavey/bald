@@ -1340,6 +1340,7 @@ bald-pe-script-synthetic = { path = "crates/bald-pe-script-synthetic", version =
 bald-pe-section-discovery = { path = "crates/bald-pe-section-discovery", version = "5.0.0" }
 bald-pe-section-gc = { path = "crates/bald-pe-section-gc", version = "5.0.0" }
 bald-pe-section-icf = { path = "crates/bald-pe-section-icf", version = "4.0.0" }
+bald-pe-section-offsets = { path = "crates/bald-pe-section-offsets", version = "1.0.0" }
 bald-pe-section-order = { path = "crates/bald-pe-section-order", version = "6.0.0" }
 bald-pe-section-placement = { path = "crates/bald-pe-section-placement", version = "5.0.0" }
 bald-pe-section-plan = { path = "crates/bald-pe-section-plan", version = "8.0.0" }

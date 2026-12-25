@@ -18775,6 +18775,8 @@ dependencies = [
  "bald-pe-incr-selection",
  "bald-pe-relink-artifact",
  "bald-pool",
+ "bald-pool-policy",
+ "bald-pool-topology",
  "bald-rayon",
  "bald-timing",
 ]
@@ -22085,6 +22087,7 @@ dependencies = [
  "bald-pe-auto-export",
  "bald-pe-comdat",
  "bald-pe-export-request",
+ "bald-pe-externals",
  "bald-pe-gnu-reach",
  "bald-pe-names",
  "bald-pe-weak",
@@ -22124,6 +22127,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-section-offsets"
+version = "1.0.0"
+dependencies = [
+ "bald-arithmetic",
+ "bald-par",
+ "bald-pe-write-plan",
+ "bald-pe-write-types",
+ "bald-rayon",
+ "bald-test-support-par",
+]
+
+[[package]]
 name = "bald-pe-section-order"
 version = "6.0.0"
 dependencies = [
@@ -22153,7 +22168,6 @@ name = "bald-pe-section-placement"
 version = "5.0.0"
 dependencies = [
  "anyhow",
- "bald-arithmetic",
  "bald-binary-read",
  "bald-coff",
  "bald-coff-directive-option",
@@ -22166,6 +22180,7 @@ dependencies = [
  "bald-pe-externals",
  "bald-pe-icf-types",
  "bald-pe-placements",
+ "bald-pe-section-offsets",
  "bald-pe-section-plan",
  "bald-pe-traditional-import",
  "bald-pe-warning",

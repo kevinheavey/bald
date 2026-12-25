@@ -51,6 +51,8 @@ impl PeRoute {
     /// CPUs, 8 workers instead of 12 made SQLite's MSVC link (11 MB, three
     /// objects) 3% faster, zstd's (10 MB, 56 objects) 15%.
     pub const SMALL_INPUT_BYTES: u64 = 64 << 20;
+    /// The least selected bytes that every core finishes.
+    pub const EVERY_CORE_BYTES: u64 = 4 << 30;
 
     pub fn for_capacity(inputs: usize, capacity: usize) -> Option<Self> {
         ((1..=128).contains(&inputs) && capacity > 8).then_some(Self { bootstrap_workers: 8, full_workers: capacity })
@@ -73,6 +75,17 @@ impl PeRoute {
     pub fn large_for_capacity(capacity: usize) -> Option<Self> {
         let workers = capacity.min(16);
         (capacity > 8).then_some(Self { bootstrap_workers: workers, full_workers: workers })
+    }
+
+    /// The route of a large link that writes no PDB, on a host with efficiency
+    /// cores: those are left idle by the 16 workers, as no types merge beside
+    /// them. An i9-14900K (32 CPUs) did what follows archive selection for
+    /// Chromium's 459 MB DLL in 950 ms on 28 workers, not 1,050; loading and
+    /// selection, which wait for the kernel and for each other, took 540 ms, not
+    /// 380, on any width above 16. Smaller links gain nothing (Debug Clang) or
+    /// lose a tenth (Godot, 0.25 s): see [`Self::EVERY_CORE_BYTES`].
+    pub fn finishing_on_every_core(self, capacity: usize) -> Self {
+        Self { full_workers: self.full_workers.max(capacity - capacity / 8), ..self }
     }
 
     /// Conservative Linux cold-link admission; larger or unknown inputs keep
@@ -566,6 +579,16 @@ mod tests {
             let route = super::PeRoute::large_for_capacity(capacity).unwrap();
             assert_eq!((route.finish_workers(0), route.finish_workers(u64::MAX)), (workers, workers));
         }
+    }
+
+    #[test]
+    fn every_core_finishes_only_when_asked() {
+        let route = super::PeRoute::large_for_capacity(32).unwrap();
+        let wide = route.finishing_on_every_core(32);
+        assert_eq!((wide.bootstrap_workers, wide.finish_workers(8 << 30)), (16, 28));
+        assert_eq!(route.finish_workers(8 << 30), 16);
+        // Never fewer than without them.
+        assert_eq!(route.finishing_on_every_core(12).finish_workers(8 << 30), 16);
     }
 
     #[test]
