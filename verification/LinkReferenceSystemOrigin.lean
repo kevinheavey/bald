@@ -272,6 +272,10 @@ theorem gathered_objects {j : Command.Job} {disk : Files} {src : ScriptSource.St
     exact ⟨_,files,⟨_,fun n hn => (List.mem_filter.mp hn).1,rfl⟩,opened,picked_objects _ _⟩
   obtain ⟨files,opened,ok⟩ := snap_ok.mp ok
   refine ⟨_,files,⟨j.finish.wrap,fun _ h => h,rfl⟩,opened,?_⟩
+  split at ok
+  · obtain ⟨_,_,ok⟩ := snap_ok.mp ok
+    cases ok
+    exact picked_objects _ _
   suffices same : inputs.flatMap Input.objects = files.flatMap Input.objects from fun f hf => same ▸ hf
   unfold asking at ok
   split at ok

@@ -147,18 +147,45 @@ def wrap (fuel : Nat) : State × List String → String → Result (State × Lis
   let s ← if s.knows ("__real_" ++ name) then ask fuel s name (s.weak name) else pure s
   return (← ask fuel s ("__real_" ++ name) false,used ++ [name])
 
-/-- The objects that LLD loads for a link with `--wrap`, by their places among all objects of the inputs, and the names that it wraps. -/
+/-- Which names have a strong reference, for archives that are read later, and which of them an object or the command refers to. The strong reference
+of a library gives way to a weak one of an object. -/
+abbrev Waits := HashMap String (Bool × Bool)
+
+def Waits.refer (w : Waits) (object : Bool) (s : CoreLink.Summary Claim) : Waits :=
+  s.demands.foldl (init := w) fun w d => w.insert d.name <| match w[d.name]? with
+    | none => (d.pulls,object)
+    | some (strong,own) => if !object then (strong,own) else (own && strong || d.pulls,true)
+
+/-- Read the next file. A member of an archive is loaded at once for a name that waits. -/
+def arrive (q : Request) (fuel : Nat) : State × Waits → Candidate → Result (State × Waits) := fun (s,w) x => do
+  let enters := match x with
+    | .object _ always _ => always || x.listed.any fun name => ((s.chosen.table.find? name).bind (·.chosen)).isNone && (w[name]?).any (·.1)
+    | .shared .. => s.chosen.wants x
+  if !enters then
+    if x matches .shared .. then return (s,w)
+    let n := s.members.size
+    return ({s with members := s.members.push x, offers := x.listed.foldl (init := s.offers) fun m name => m.insertIfNew name n},w)
+  let before := s.chosen.order.size
+  let s ← pull fuel (← s.load x) (mentions x)
+  let w := (s.chosen.order.extract before s.chosen.order.size).foldl (init := w) fun w f => match f with
+    | .object i => w.refer true (s.chosen.files[i]!.summary {})
+    | .shared i => w.refer false (s.chosen.libraries[i]!.summary q.supplied)
+    | .script => w
+  return (s,w)
+
+/-- The objects that LLD loads for a link with `--wrap` or with libraries, by their places among all objects of the inputs, and the names that it wraps. -/
 def wrapped (q : Request) (wraps : List String) (inputs : List Input) : Result (List Nat × List String) := do
   let q := {q with multiple := true}
   let tagged := (inputs.flatMap flatten).foldl (init := ((#[] : Array Candidate),0)) fun (out,n) x =>
     (x.pools q.supplied).flatten.foldl (init := (out,n)) fun (out,n) c => match c with
       | .object f always s => (out.push (.object {f with path := toString n} always s),n+1)
-      | c => (out.push c,n)
+      -- Each library takes part here, also one that is left out in the end.
+      | .shared lib _ s => (out.push (.shared lib true s),n)
   let files := tagged.1.toList
   let fuel := 1 + q.wanted.length + 3*wraps.length + (files.map fun x => x.summary.demands.size).sum
   let chosen ← q.begin_
   let table ← chosen.table.need q.firstNeeds
-  let s ← files.foldlM (add fuel) {chosen := {chosen with table}}
+  let (s,_) ← files.foldlM (arrive q fuel) ({chosen := {chosen with table}},HashMap.ofList (q.early.map (·,(true,true))))
   let table ← s.chosen.table.need (q.wanted.map fun name => ⟨name,0,true,true⟩)
   let s ← pull fuel {s with chosen := {s.chosen with table}} q.wanted
   let (s,used) ← wraps.eraseDups.foldlM (wrap fuel) (s,[])
@@ -170,6 +197,12 @@ def single : Input → List Input
   | .object f => [.object f]
   | .archive members _ => members.toList.map fun f => .archive #[f] true
   | _ => []
+
+/-- There is a library. -/
+def libraries (x : Input) : Bool := (flatten x).any (· matches .shared ..)
+
+/-- There is an archive that isn't linked as a whole. -/
+def offers (x : Input) : Bool := (flatten x).any (· matches .archive _ false)
 
 /-- The chosen objects in LLD's order, and the libraries. -/
 def picked (chosen : List Nat) (inputs : List Input) : List Input :=
