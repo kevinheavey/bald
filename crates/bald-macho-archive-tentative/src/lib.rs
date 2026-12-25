@@ -10,6 +10,9 @@ mod follow;
 type Extract<'f, 'link> = dyn FnMut(&mut Vec<macho_input::MachoObject<'link>>, Vec<ArchiveMember<'link>>) -> Result<Vec<ArchiveMember<'link>>>
     + 'f;
 
+/// The rounds that are all that real libraries need.
+pub const ROUNDS: usize = 8;
+
 /// Once undefined names are resolved, ld64 searches each archive once more
 /// for every name still only a common: the archive's first member defining
 /// it is loaded when that definition is data, not code or another common,
@@ -17,21 +20,21 @@ type Extract<'f, 'link> = dyn FnMut(&mut Vec<macho_input::MachoObject<'link>>, V
 /// Returns the members still not loaded.
 ///
 /// `order` is the place of each input on the command line, if `extract` goes
-/// by it. `fixed` is whether what `extract` loads for a name does not depend
-/// on the positions of the members left.
+/// by it. `wait` is the rounds, each a pass over the link, before the members
+/// are indexed: [`ROUNDS`], but in tests.
 pub fn load_overrides<'link>(
     par: &bald_par::Par,
     objects: &mut Vec<macho_input::MachoObject<'link>>,
     mut remaining: Vec<ArchiveMember<'link>>,
-    (order, fixed): (Option<&follow::Order>, bool),
+    (order, mut wait): (Option<&follow::Order>, usize),
     extract: &mut Extract<'_, 'link>,
 ) -> Result<Vec<ArchiveMember<'link>>> {
     // A few rounds are all that real libraries need. After that many, index
     // the members, to follow a long chain without a pass over the link for
     // each of its links.
-    let (mut rounds, mut wait) = (0, 8);
+    let mut rounds = 0;
     loop {
-        if fixed && rounds == wait {
+        if rounds == wait {
             rounds = 0;
             let chosen = follow::chain(objects, &remaining, order)?;
             if chosen.len() < wait {

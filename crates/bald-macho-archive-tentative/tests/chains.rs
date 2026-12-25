@@ -1,4 +1,4 @@
-use bald_macho_archive_tentative::load_overrides;
+use bald_macho_archive_tentative::{ROUNDS, load_overrides};
 use bald_macho_driver_archive::extract_archive_members_in;
 use bald_macho_input::parse_bytes;
 use bald_macho_load_types::ArchiveMember;
@@ -52,8 +52,8 @@ fn object(symbols: &[(String, Kind)]) -> Vec<u8> {
 type Loaded = (Vec<(String, u32)>, Vec<String>);
 
 /// Load what `objects[0]` needs of the other objects, named after their
-/// archives. `fixed` allows the index of the members.
-fn load(inputs: &[(String, Vec<u8>)], lazy: bool, interleaved: bool, fixed: bool) -> Loaded {
+/// archives, indexing the members after `wait` rounds.
+fn load(inputs: &[(String, Vec<u8>)], lazy: bool, interleaved: bool, wait: usize) -> Loaded {
     let (main, archives) = inputs.split_first().unwrap();
     let mut objects = vec![parse_bytes(main.0.clone(), &main.1).unwrap()];
     let members = archives.iter().map(|(name, bytes)| match lazy {
@@ -68,7 +68,7 @@ fn load(inputs: &[(String, Vec<u8>)], lazy: bool, interleaved: bool, fixed: bool
             extract_archive_members_in(par, objects, members, false, false, &[], (None, order))
         };
         let remaining = extract(&mut objects, members.collect())?;
-        load_overrides(par, &mut objects, remaining, (order, fixed), &mut extract)
+        load_overrides(par, &mut objects, remaining, (order, wait), &mut extract)
     })
     .unwrap();
     let objects = objects.iter().map(|object| (object.name.clone(), object.layout_order)).collect();
@@ -114,8 +114,10 @@ fn indexed_rounds_load_what_whole_rounds_do() {
         }
         for lazy in [false, true] {
             for interleaved in [false, true] {
-                let whole = load(&inputs, lazy, interleaved, false);
-                assert_eq!(load(&inputs, lazy, interleaved, true), whole, "case {case}");
+                let whole = load(&inputs, lazy, interleaved, usize::MAX);
+                for wait in [1, 2, ROUNDS] {
+                    assert_eq!(load(&inputs, lazy, interleaved, wait), whole, "case {case}");
+                }
                 long += usize::from(whole.0.len() > 20);
             }
         }
@@ -131,7 +133,7 @@ fn a_long_chain_loads_every_member() {
         let symbols = [(format!("_c{link}"), Kind::Data), (format!("_c{}", link + 1), Kind::Common)];
         inputs.push((format!("lib.a(m{link}.o)"), object(&symbols)));
     }
-    let (objects, remaining) = load(&inputs, false, false, true);
+    let (objects, remaining) = load(&inputs, false, false, ROUNDS);
     assert!(remaining.is_empty());
     assert!(objects.iter().map(|(name, _)| name).eq(inputs.iter().map(|(name, _)| name)));
 }
