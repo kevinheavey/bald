@@ -168,7 +168,7 @@ theorem set_setting (o : Setting) {s : State} {b : Bald σ} (h : Carries s b) :
   | ReportFolds on =>
     exact ⟨_,_,_,_,_,_,rfl,settled% h (by simp only [applied,State.finishing,State.link,finish]; rfl) h.loader (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
   | NoDynamicLinker =>
-    exact ⟨_,_,_,_,_,_,go rfl rfl,settled% h h.finish ⟨h.loader.1,rfl⟩ (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    exact ⟨_,_,_,_,_,_,go rfl rfl,settled% h h.finish ⟨h.loader.1,h.loader.2.1,rfl⟩ (kept% old),fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
 
   | Group =>
     obtain ⟨u,made,same⟩ := mode_set b.link.z.unresolved (s.mark 0x4) (m := .ReportAll) nofun

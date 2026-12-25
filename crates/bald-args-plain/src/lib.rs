@@ -92,6 +92,7 @@ pub fn step<'arg>(
         };
         layout.args.dynamic_linker = path.into();
         layout.args.dynamic_linker_given = true;
+        layout.args.dynamic_linker_long = true;
         return Ok(Step::Handled);
     }
     if let Some(setting) = Setting::parse(arg) {

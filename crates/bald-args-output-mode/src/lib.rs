@@ -3,12 +3,13 @@
 use bald_args_elf::OutputKind;
 
 /// GNU's leading static switch also selects static executable output, unless
-/// a shared output or explicit interpreter policy selects dynamic output.
+/// a shared output or a long option about the interpreter selects dynamic output.
+/// `-I` names the interpreter without that.
 pub fn static_output(args: &bald_args_elf::LinkArgs<'_, '_>) -> bool {
     args.elf.linking.static_mode
         && !args.elf.linking.ld_lld
         && !args.common.shared
-        && !args.elf.layout.dynamic_linker_given
+        && !args.elf.layout.dynamic_linker_long
         && !args.elf.layout.dynamic_linker.is_empty()
 }
 

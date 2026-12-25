@@ -429,7 +429,7 @@ theorem agrees (h : Carries t b) (plain : CommandPlain.Plain t) {j : Job} {more 
     all_goals try rfl
     all_goals
       rw [l] at given
-      obtain ⟨is,same⟩ := given
+      obtain ⟨is,_,same⟩ := given
       cases i : t.job.loading.interpreter with
       | none => rw [i] at is; simp only [asked,is]; simp
       | some x => rw [i] at is; simp only [asked,is,same x i]; simp

@@ -1093,11 +1093,13 @@ def copied(bench):
 
 
 # Options before the program and a shared library, and whether that library may join. A -static before
-# every input forbids it, unless the output is -shared or the command says which loader to name.
+# every input forbids it, unless the output is -shared or a long option says which loader to name.
 FIXED = [
     ("-pie", True), ("-static -pie -Bdynamic", False), ("-Bstatic -Bdynamic -pie", False), ("-static -Bdynamic", False),
     ("--dynamic-linker=/x -static -pie -Bdynamic", True), ("-static -pie -dynamic-linker /x -Bdynamic", True),
     ("-static -shared -Bdynamic", True), ("-static --no-dynamic-linker --dynamic-linker=/x -pie -Bdynamic", True),
+    ("-static -I /x -pie -Bdynamic", False), ("-I/x -static -Bdynamic", False), ("-static -I /x --no-dynamic-linker -Bdynamic", True),
+    ("-static --no-dynamic-linker -I /x -Bdynamic", False), ("-static -dynamic-linker /x -I /y -Bdynamic", True),
 ]
 
 
