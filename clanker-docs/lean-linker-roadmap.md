@@ -816,7 +816,7 @@ has to prove. If the collector lost a record, the theorem would not show it:
   of 32 bits fit, and both ends of each lie in the program. `FrameJoined.joined` proves this, `Records` and `Stored` for a link with an
   index and at least one live function, `FrameHeadless.unindexed` proves `Writer` for one without an index, such as the one of `gcc -static`,
   and `FrameBare.bare` for one that has nothing to write. They assume that the stages call `collect_with_policy` and `write_eh_frame` as
-  `Shipped` says, that layout passes the collector's records on (`Passed`), and what both read from the input files (`Read`, `Serves`).
+  `Shipped` says, that layout passes the collector's records on (`Passed`; `FrameAttach.keeps` proves it for `attach_eh_frame`), and what both read from the input files (`Read`, `Serves`).
   In ordinary mode, the reference only checks the records of the inputs and leaves them out. `FrameOrdinary.ordinary` proves `Writer` there. It
   assumes that the command asks for no index, since the reference always takes runtime mode for one. If the inputs have end marks but no live record,
   the output section gets four zeros. `FrameHeadless.marked` proves `Writer` for that, also only without an index.
@@ -2537,7 +2537,7 @@ exactly the records that the Lean linker reads, for any headers and relocations 
 | `x86_64_iplt_jump` and `disp32` | Translated since the first is a function of its own (same output), with theorems (`IpltJump`, `StubReach`) |
 | `Plan::hints` and the bytes, place and table row of the PLT record (`describe`, `relocate`, `place`) | Translated, with theorems (`PltRecord`) |
 | `IpltTable::address_taken` (only i386 uses it) | Translated, no theorem |
-| `attach_eh_frame` | Translated since its steps are functions of their own. `FrameRoom` proves the size of the search table |
+| `attach_eh_frame` | Translated, with theorems: it keeps the records and gives both sections their sizes (`FrameAttach`, `FrameRoom`) |
 | `Tracker` and `classify` in `bald-eh-frame-plan` | Translated since `observe` is split in two (no more instructions in C++ links), no theorem |
 | `parse_section`, `collect_with_policy`, `write_run` | Translated, with theorems of 88. Those about `write_run` hold for every kind of output |
 | `needed` in `bald-layout-settle` | "Mutable borrows inside shared borrows are not supported yet" |

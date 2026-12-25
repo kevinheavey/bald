@@ -2251,8 +2251,11 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   [UnwindRead](../verification/UnwindRead.lean) asks for, so the unwinder reads the same rows, in every kind of output.
 - [FrameRoom](../verification/aeneas/FrameRoom.lean) is about the room that the layout leaves for the search table in `.eh_frame_hdr`
   (`bald-layout-unwind`). By `table_size_exact`, a table for fewer than 2^32 functions gets exactly the bytes of its header and rows. By
-  `settle_exact`, the number of functions that the layout settled on replaces that of the collector, and the table stays. Not proved: that `attach_eh_frame`,
-  which translates, stores this size.
+  `settle_exact`, the number of functions that the layout settled on replaces that of the collector, and the table stays.
+- [FrameAttach](../verification/aeneas/FrameAttach.lean) is about the function that makes this room, `attach_eh_frame`. By `keeps`, it changes the unwind records only
+  as `settle` does, so the fragments and their size are those of the collector. By `room`, `.eh_frame` gets the size of the records and `.eh_frame_hdr` that of the
+  search table, and without `.eh_frame` there are no records. `room` assumes that `OutSecs::get_default_sec` returns a section with the requested name and
+  keeps the names and sizes of the others (`Adds`), which follows from `OutputLookup.get_exact` in links without a linker script.
 - [PltRecord](../verification/aeneas/PltRecord.lean) is about the record that Bald adds for its own x86-64 PLT (`bald-plt-unwind`). By `described`, its bytes are the
   header of GNU as, unless an input has that one, the distance to the header and the instructions for this kind of PLT. By `decoded`, these are the instructions of
   [SystemLinkPltFrames](../verification/SystemLinkPltFrames.lean), which find the caller from everywhere in the PLT. By `relocated`, the record gets the distance

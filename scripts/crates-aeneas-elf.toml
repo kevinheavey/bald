@@ -2245,10 +2245,12 @@ modules = { Straight = [], StubBytes = [], LeFields = [], PltRecord = ["describe
 "I32.Insts.CoreConvertTryFromU64TryFromIntError.try_from" = "fun x => ok (if h : x.val < 2 ^ 31 then .Ok (IScalar.ofIntCore x.val ⟨by simp, by simpa using h⟩) else .Err ())"
 
 [layout-unwind]
-roots = ["crate::settle", "crate::table_size"]
-include = ["bald_layout_script_types::EhFrames", "bald_eh_frame_policy::Table", "bald_eh_frame_policy::Input", "bald_eh_frame_policy::_::eq", "bald_eh_frame_rewrite::Record", "bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_layout_merge_types::OutputSectionId", "bald_layout_script_types::EhFrameFragmentId"]
+roots = ["crate::settle", "crate::table_size", "crate::attach_eh_frame"]
+include = ["bald_layout_script_types::EhFrames", "bald_eh_frame_policy::Table", "bald_eh_frame_policy::Input", "bald_eh_frame_policy::_::eq", "bald_eh_frame_rewrite::Record", "bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_layout_script_types::EhFrameFragmentId", "bald_layout_script_types::_::get_default_sec", "bald_arithmetic::_", "bald_elf_types::_", "bald_layout_merge_types::_", "bald_layout_placement::PlacementTarget", "bald_layout_placement::Placement", "bald_address_domains::_", "bald_output_section_bits::_", "bald_layout_placement::EH_FRAME_SEC", "bald_layout_script_types::OutSecs", "bald_layout_script_types::_::get_or_add", "bald_layout_script_types::_::bound_or_added", "bald_layout_script_types::_::add_unique", "bald_layout_script_types::NAMED_FLAGS", "bald_layout_section_init::_", "bald_gnu_section_policy::array_type"]
+arbitrary = true
+opaque = ["crate::names_table", "bald_resolve_types::Resolution"]
 cases = "FrameRoomCases"
-modules = { Straight = [], FrameRoom = ["table_size_exact", "settle_exact"] }
+modules = { Straight = [], FrameRoom = ["table_size_exact", "settle_exact"], FrameAttach = ["keeps", "room"] }
 
 [layout-unwind.models]
 "alloc.rcs.arc.Arc" = "T"
