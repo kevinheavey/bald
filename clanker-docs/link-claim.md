@@ -121,11 +121,17 @@ statement, apart from `Passed`. [The program](../verification/LinkReferenceCover
 | `gcc`, `clang` and `rustc`, small, all kinds of output, also with archives at the end | 760 of 760 | |
 | `--larger`: programs that use much of the libraries of C, C++, Rust and Go | 127 of 127 | |
 | `--dynamic`: programs and shared libraries with the options of six distributions, CMake, Meson, libtool and Cargo, and one option at a time | 674 of 720 | 23 C++ names in a version script, 4 LLD's rules, 19 an option or a combination that the claim leaves out |
-| x86-64 products of 31 packages of Ubuntu 24.04, built from source by hand | 1,146 of 1,178 | 24 `--sort-section` (busybox), 4 C++ names in a version script (lua5.4), 4 `-r` (busybox) |
-| Their configure checks | 2,356 of 2,356 | |
+| x86-64 products of 36 packages of Ubuntu 24.04, built from source by hand | 1,850 of 1,882 | 24 `--sort-section` (busybox), 4 C++ names in a version script (lua5.4), 4 `-r` (busybox) |
+| Their configure checks | 5,211 of 5,211 | |
 
-28 of the packages were built as a whole, and `coreutils`, `fmtlib` and `python3.12` in part. Only three of them used LTO, as Ubuntu does. The largest packages, such as `perl`, `git` and
-`binutils`, are missing. Another 189 links are for i386, which the claim isn't about.
+The packages were built with a stand-in for the linker that asked about each link and then ran GNU ld:
+- **As a whole, with LTO as Ubuntu has it:** `bzip2`, `busybox`, `coreutils`, `expat`, `file`, `fmtlib`, `hello`, `lua5.4`, `sqlite3`, `xz-utils`, `zlib`.
+- **As a whole, without LTO:** `bash`, `capnproto`, `curl`, `git`, `gmp`, `googletest`, `htop`, `jq`, `less`, `leveldb`, `libjsoncpp`, `libpng1.6`, `libxml2`, `ncurses`,
+  `ninja-build`, `openssl`, `pcre2`, `perl`, `re2`, `readline`, `snappy`, `tinyxml2`, `tmux`.
+- **In part, without LTO:** `binutils` and `python3.12`, which took too long.
+
+Another 215 links are for 32-bit programs, which the claim isn't about. `busybox` and `lua5.4` were also built with the Lean linker in the place of GNU ld, without LTO. `busybox` runs, and
+Debian's check of the symbols of `lua5.4` passes.
 
 The checks run the first and the third. They fail for a link that is outside for a new reason, and if fewer than all, or than 90%, are covered. `KNOWN` in the script lists the reasons
 that we know, in the order in which removing them would help:
