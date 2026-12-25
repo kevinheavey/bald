@@ -836,8 +836,12 @@ fn a_collected_weak_definition_loses_to_anothers_when_an_edit_uses_it() {
     let earlier = "__attribute__((weak)) int pick(void) { return 3; }\n";
     let base = "int base(void) { return 100; }\n";
     let nothing = "int unrelated;\n";
+    let other = grouped.replace("return 1", "return 4").replace("user", "other");
+    let same = grouped.replace("user", "other");
     // What comes first, the object with the weak definition, the archive's member, and the edited program's output.
     let cases = [
+        (&*other, grouped, base, "140\n", false),
+        (&same, grouped, base, "110\n", true),
         (nothing, weak, strong, "120\n", false),
         (nothing, grouped, strong, "120\n", false),
         (earlier, weak, base, "130\n", false),
