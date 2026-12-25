@@ -36,7 +36,7 @@ theorem elf_same (b : ByteArray) : SystemLink.isElf b = (slice b 0 4 == [127,69,
 
 /-- **An archive.** The short rules find the same objects in it, if the Lean linker reads it and its members. Members that aren't ELF files don't count. -/
 theorem archive_same {b : ByteArray} {es : List CoreLink.Archive.Entry} (ok : CoreLink.Archive.read b = .ok es) (regular : CoreLink.Archive.isRegular b = true) (plain : Plain b)
-    {fs : List ObjectFile} (each : Choosing.Pairs (fun d f => (∃ path, ObjectFile.read path d = .ok f) ∧ Ordinary d true f) ((es.filterMap (·.data)).filter SystemLink.isElf) fs)
+    [Tag] {fs : List ObjectFile} (each : Choosing.Pairs (fun d f => (∃ path, ObjectFile.read path d = .ok f) ∧ Ordinary d true f ∧ Tag.tag (readObject d true) f) ((es.filterMap (·.data)).filter SystemLink.isElf) fs)
     (files : Name → Option ByteArray) (directory : Name) (whole : Bool) :
     SameInput [((members files directory b).filter fun m => slice m 0 4 == [127,69,76,70]).map fun m => (readObject m true,whole)] (.archive fs.toArray whole) := by
   rw [members_same ok regular plain,← funext elf_same]
@@ -46,7 +46,7 @@ theorem archive_same {b : ByteArray} {es : List CoreLink.Archive.Entry} (ok : Co
   induction each with
   | nil => exact .nil
   | cons one _ ih =>
-    obtain ⟨⟨path,read⟩,tidy⟩ := one
-    exact .cons ⟨rfl,read_same read tidy⟩ ih
+    obtain ⟨⟨path,read⟩,tidy,tag⟩ := one
+    exact .cons ⟨rfl,read_same read tidy,tag⟩ ih
 
 end Short

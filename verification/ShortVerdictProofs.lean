@@ -9,6 +9,9 @@ open SystemLink (ObjectFile Input Options Choosing)
 open SystemLink.Meaning
 open CoreLink (Result require bind_ok require_ok)
 
+/-- Nothing else has to be known about the objects here. -/
+local instance : Tag := ⟨fun _ _ => True⟩
+
 theorem pairs_of {α β : Type} {f : α → Result β} {r : α → β → Prop} : ∀ {xs : List α} {ys : List β}, (∀ x ∈ xs, ∀ y, f x = .ok y → r x y) → xs.mapM f = .ok ys → Choosing.Pairs r xs ys
   | [], ys, _, ok => by cases ok; exact .nil
   | x :: xs, ys, each, ok => by
@@ -54,7 +57,7 @@ theorem archive_sound {p : Pool} {i : Input} (ok : archive p = .ok i) : SameInpu
   have one := List.all_eq_true.mp (require_ok.mp one)
   refine .archive ?_
   rw [List.toList_toArray]
-  exact pairs_of (fun m hm f read => ⟨beq_iff_eq.mp (one m hm),object_sound read⟩) all
+  exact pairs_of (fun m hm f read => ⟨beq_iff_eq.mp (one m hm),object_sound read,trivial⟩) all
 
 theorem group_sound : ∀ {g : Group} {is : List Input}, g.mapM archive = .ok is → Items g is
   | [], is, ok => by cases ok; exact .nil
@@ -128,7 +131,9 @@ theorem verdict_sound {files : Name → Option ByteArray} {words : List String} 
     obtain ⟨is,read,ok⟩ := bind_ok.mp ok
     obtain ⟨y,planned,ok⟩ := bind_ok.mp ok
     obtain ⟨a,search,ok⟩ := bind_ok.mp ok
+    obtain ⟨_,_,_,_,settled_,trimmed,one,two,three⟩ := prepare_plain planned
     obtain ⟨f,opened,ok⟩ := bind_ok.mp ok
+    obtain ⟨_,fixed,ok⟩ := bind_ok.mp ok
     replace ok := Except.ok.inj ok
     have still := Bool.and_eq_true_iff.mp (require_ok.mp still)
     have names := Bool.and_eq_true_iff.mp (require_ok.mp names)
@@ -136,9 +141,8 @@ theorem verdict_sound {files : Name → Option ByteArray} {words : List String} 
     have wanted := beq_iff_eq.mp names.1
     have own : c.request.own = #[] := by unfold Request.own; rw [still.2]; rfl
     obtain ⟨failed,rest⟩ := List.append_eq_nil_iff.mp ok
-    split at rest
-    · rename_i fixed
-      have fixed := Bool.and_eq_true_iff.mp fixed
+    have rest := List.map_eq_nil_iff.mp rest
+    · have fixed := Bool.and_eq_true_iff.mp (require_ok.mp fixed)
       have found : Command.inputs files words = some (select #[] c.request.names (c.items.map (·.map (·.map fun m => (c.request.wrap m.1,m.2)))),c.request) := by
         unfold Command.inputs
         rw [command]
@@ -148,7 +152,7 @@ theorem verdict_sound {files : Name → Option ByteArray} {words : List String} 
       refine ⟨_,c.request,found,fun o mo => ?_,?_⟩
       · refine select_from (P := fun o => num o.bytes 16 2 ≠ 3) _ (fun g hg p hp m hm => ?_) (by simp) o mo
         simpa using List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp libraries g hg) p hp) m hm
-      · refine links (o := options c.request) ⟨rfl,rfl,rfl,rfl,⟨rfl,rfl⟩,rfl,rfl⟩ (fun n => ?_) (inputs_sound read) planned ⟨rfl,rfl,rfl⟩ (fun f _ lt _ => ?_) (extra := [])
+      · refine links (o := options c.request) ⟨rfl,rfl,rfl,rfl,⟨rfl,rfl⟩,rfl,rfl⟩ (fun n => ?_) (inputs_sound read) settled_ trimmed ⟨one,two,three⟩ (fun f _ lt _ _ => ?_) (extra := [])
           ⟨rfl,opened,fun t mt => ?_,rest,beq_iff_eq.mp fixed.1,by simpa using fixed.2⟩ ⟨by simpa using still.1,fun h => h,beq_iff_eq.mp names.2,rfl,rfl⟩
         · rw [← wanted,List.mem_map]
           constructor
@@ -160,7 +164,6 @@ theorem verdict_sound {files : Name → Option ByteArray} {words : List String} 
         · have := List.map_eq_nil_iff.mp failed
           have := List.filter_eq_nil_iff.mp this t mt
           simpa using this
-    · cases rest
   · cases ok
 
 end Short.Verdict
