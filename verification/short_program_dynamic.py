@@ -455,6 +455,7 @@ def packed_damage(path):
     while d.text(struct.unpack_from("<I", b, q+8)[0]) != "GLIBC_ABI_DT_RELR":
         q += struct.unpack_from("<I", b, q+12)[0]
     yield "a version that no library has", d.change(d.number(q, 7, "<I"))
+    yield "two versions with one number", d.change((q+6, b[other+6:other+8]))
     yield "packed relocations that glibc doesn't accept", d.change((q, b[other:other+4]), (q+8, b[other+8:other+12]))
 
 

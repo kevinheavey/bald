@@ -326,6 +326,7 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
       let needs := versionTable b 0x6ffffffe 12
       let defined := versionTable b 0x6ffffffc 16
       test ((needs ++ defined).all (fun p => num b p 2 == 1) && last 12 needs && last 16 defined && needs.all fun p => last 12 (neededBy b p)) "more versions than their number says"),
+   ("requests.numbered",test (((versions b).map (·.number)).eraseDups.length == (versions b).length) "two versions with one number"),
    ("requests.numbered",test ((r.entries.map (·.symbol) ++ r.tables.flatMap fun u => u.toList.flatMap (·.2)).all fun i =>
       (r.row i).number < 2 || (r.row i).version.isSome) "a version without a name"),
    ("requests.packed",

@@ -393,8 +393,8 @@ structure Requests (unasked : List Name) (cleared : List (Nat × Nat × Nat)) : 
   /-- The loader follows the records of versions until one has no next. That is the last one by their number too. The format of all records is number 1. -/
   records : (∀ p ∈ versionTable b 0x6ffffffe 12 ++ versionTable b 0x6ffffffc 16, num b p 2 = 1) ∧ let last := fun (next : Nat) (ps : List Nat) => ∀ p ∈ ps.getLast?, num b (p+next) 4 = 0
     last 12 (versionTable b 0x6ffffffe 12) ∧ last 16 (versionTable b 0x6ffffffc 16) ∧ ∀ p ∈ versionTable b 0x6ffffffe 12, last 12 (neededBy b p)
-  /-- Each number of a version stands for one. -/
-  numbered : ∀ i, (∃ e ∈ entries b, e.symbol = i) ∨ (∃ t ∈ tables b, ∃ n, i ∈ t n) → (nameRow b i).number < 2 ∨ (nameRow b i).version ≠ none
+  /-- Each number of a version stands for one, and only for one. -/
+  numbered : ((versions b).map (·.number)).Nodup ∧ ∀ i, (∃ e ∈ entries b, e.symbol = i) ∨ (∃ t ∈ tables b, ∃ n, i ∈ t n) → (nameRow b i).number < 2 ∨ (nameRow b i).version ≠ none
   /-- glibc only accepts DT_RELR (36) from a file that asks its C library for a version of this name. -/
   packed : (tag b 36).isSome = true → ∀ v ∈ versions b, v.library = some (ascii "libc.so.6") →
     ∃ w ∈ versions b, w.library = v.library ∧ w.version.2 = ascii "GLIBC_ABI_DT_RELR"

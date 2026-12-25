@@ -292,32 +292,34 @@ theorem linked_tag (ok : View.read b .x86 none = .ok v) (t : Nat) : v.tags.looku
 
 /-! ## Words in memory -/
 
+/-- Only one segment has an address. -/
+theorem covers_only {moves : Bool} (k : Mappable moves b) {h : Header} (mem : h ∈ loads b) {a : Nat} (here : h.covers a = true) :
+    (loads b).find? (·.covers a) = some h := by
+  have only : ∀ {hs : List Header}, hs.Pairwise (fun g h => up page (g.address+g.size) ≤ h.address/page*page ∨
+      up page (h.address+h.size) ≤ g.address/page*page) → h ∈ hs → hs.find? (·.covers a) = some h := by
+    intro hs apart mem
+    induction hs with
+    | nil => cases mem
+    | cons g hs ih =>
+      obtain ⟨first,rest⟩ := List.pairwise_cons.mp apart
+      rcases List.mem_cons.mp mem with rfl | mem
+      · simp [here]
+      · have no : g.covers a = false := by
+          rw [Bool.eq_false_iff]
+          intro yes
+          have := first h mem
+          rw [covers_iff] at yes here
+          omega
+        rw [List.find?_cons,no]
+        exact ih rest mem
+  exact only k.apart mem
+
 /-- A range that the reader finds in the file is in memory there. -/
 theorem range_mapped {moves : Bool} (k : Mappable moves b) (r : Reads b v) {a n p : Nat} (at_ : Mapping.mapRange v.segments b.size a n = some p) {i : Nat} (lt : i < n) :
     mapped b (a+i) = some (byte b (p+i)) := by
   obtain ⟨h,mem,low,some_,high,le,rfl⟩ := offset_header r at_
-  have cover : h.covers (a+i) = true := covers_inside (by omega) (by omega)
-  have first : (loads b).find? (·.covers (a+i)) = some h := by
-    have only : ∀ {hs : List Header}, hs.Pairwise (fun g h => up page (g.address+g.size) ≤ h.address/page*page ∨
-        up page (h.address+h.size) ≤ g.address/page*page) → h ∈ hs → hs.find? (·.covers (a+i)) = some h := by
-      intro hs apart mem
-      induction hs with
-      | nil => cases mem
-      | cons g hs ih =>
-        obtain ⟨first,rest⟩ := List.pairwise_cons.mp apart
-        rcases List.mem_cons.mp mem with rfl | mem
-        · simp [cover]
-        · have no : g.covers (a+i) = false := by
-            rw [Bool.eq_false_iff]
-            intro yes
-            have := first h mem
-            rw [covers_iff] at yes cover
-            omega
-          rw [List.find?_cons,no]
-          exact ih rest mem
-    exact only k.apart mem
   unfold mapped
-  rw [first,Option.map_some,ite_eq_left (by omega)]
+  rw [covers_only k mem (covers_inside (by omega) (by omega)),Option.map_some,ite_eq_left (by omega)]
   congr 2
   omega
 
@@ -515,5 +517,113 @@ theorem linked_entries {moves : Bool} (k : Mappable moves b) (ok : View.read b .
       simp only [x,y,Option.elim,Option.getD_some]
       rw [rows_records k r at_]
 
+/-! ## Names and symbols -/
+
+private theorem text_loop (b : ByteArray) : ∀ (n p : Nat) (out : List Nat),
+    (forIn (m := Id) (List.range' p n) out fun i out => if (Elf.bytes b i == 0) = true then .done out else .yield (Elf.bytes b i :: out)) = (textIn b n p).reverse ++ out
+  | 0, p, out => rfl
+  | n+1, p, out => by
+    rw [List.range'_succ,List.forIn_cons,textIn]
+    have same := byte_eq b p
+    by_cases zero : byte b p = 0
+    · simp only [same,zero,beq_self_eq_true,ite_true]; rfl
+    · have rest := text_loop b n (p+1) (byte b p :: out)
+      have no : (byte b p == 0) = false := by simpa using zero
+      simp only [same,no,Bool.false_eq_true,zero,ite_false,List.reverse_cons,List.append_assoc,List.singleton_append]
+      exact rest
+
+/-- Both readers find the same text at a place in the file. -/
+theorem view_text (b : ByteArray) (p : Nat) : View.text b p = text b p := by
+  unfold View.text text
+  simp only [Std.Legacy.Range.forIn_eq_forIn_range',Std.Legacy.Range.size]
+  have loop := text_loop b (b.size-p) p []
+  rw [List.append_nil] at loop
+  have back := congrArg List.reverse loop
+  rw [List.reverse_reverse] at back
+  rw [← back,show (b.size-p+1-1)/1 = b.size-p by omega]
+  rfl
+
+/-- Where the reader finds a range is where `stored` says. -/
+theorem range_stored {moves : Bool} (k : Mappable moves b) (r : Reads b v) {a n p : Nat} (at_ : Mapping.mapRange v.segments b.size a n = some p) {i : Nat}
+    (lt : i < n ∨ i = 0) : stored b (a+i) = p+i := by
+  obtain ⟨h,mem,low,some_,high,le,rfl⟩ := offset_header r at_
+  have here : a+i < h.address+h.stored := by omega
+  have one := covers_only k mem (covers_inside (h := h) (a := a+i) (by omega) (by omega))
+  unfold stored
+  cases found : (loads b).find? fun h => decide (h.address ≤ a+i) && decide (a+i < h.address+h.stored) with
+  | none =>
+    have := List.find?_eq_none.mp found h mem
+    simp only [Bool.and_eq_true,decide_eq_true_eq] at this
+    omega
+  | some g =>
+    have at_g := List.find?_some found
+    simp only [Bool.and_eq_true,decide_eq_true_eq] at at_g
+    have g_mem := List.mem_of_find?_eq_some found
+    have := covers_only k g_mem (covers_inside (h := g) (a := a+i) (by omega) (by have := (k.fits g g_mem).2.1; omega))
+    rw [one] at this
+    obtain rfl := Option.some.inj this
+    show h.offset+(a+i)-h.address = _
+    omega
+
+theorem linked_string {moves : Bool} (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) {i : Nat} {n : List Nat} (at_ : v.string b i = some n) : n = string b i := by
+  have r := (view_steps ok).1
+  unfold View.string at at_
+  simp only [linked_tag ok,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,Option.some.injEq] at at_
+  obtain ⟨a,tag5,base,off,rfl⟩ := at_
+  have := range_stored k r off (i := 0) (.inr rfl)
+  simp only [Nat.add_zero] at this
+  rw [view_text]
+  unfold string
+  rw [tag5,Option.getD_some,this]
+
+/-- A row of the table of names, as both read it. `w` is the word of DT_VERSYM for it. -/
+structure ReadRow (b : ByteArray) (v : View) (s : View.Symbol) (n : NameRow) (w : Nat) : Prop where
+  name : s.name = n.name
+  defined : s.defined = true ↔ n.place ≠ 0
+  value : s.value = n.value
+  number : n.number = w % 2^15
+  hidden : n.hidden = decide (2^15 ≤ w)
+  version : s.version = v.versions.lookup w
+  tag : s.tag = if w = 0x8001 then some ([],true) else (v.own.lookup (w % 2^15)).map (·,decide (2^15 ≤ w))
+
+theorem linked_symbol {moves : Bool} (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) {i : Nat} {s : View.Symbol} (at_ : v.symbol b i = some s) :
+    ((tag b 0x6ffffff0).isSome = true → ∃ w, ReadRow b v s (nameRow b i) w) ∧
+    (tag b 0x6ffffff0 = none → s.name = (nameRow b i).name ∧ (s.defined = true ↔ (nameRow b i).place ≠ 0) ∧ s.value = (nameRow b i).value ∧ (nameRow b i).number = 1 ∧
+      (nameRow b i).hidden = false ∧ s.version = v.versions.lookup 0) := by
+  have r := (view_steps ok).1
+  unfold View.symbol at at_
+  simp only [r.machine,linked_tag ok,Option.bind_eq_bind,Option.bind_eq_some_iff] at at_
+  obtain ⟨t,tag6,p,off,name,named,at_⟩ := at_
+  have off : Mapping.mapRange v.segments b.size (t+24*i) 24 = some p := off
+  have there := range_stored k r off (i := 0) (.inr rfl)
+  simp only [Nat.add_zero] at there
+  have fields : SystemLink.Machine.x86.format.readSymbol b p = (num b p 4,num b (p+4) 1,num b (p+5) 1,num b (p+6) 2,num b (p+8) 8,num b (p+16) 8) := readSymbol_parts b p
+  rw [fields] at named at_
+  dsimp only at named at_
+  have name_ := linked_string k ok named
+  have same : (nameRow b i).name = name ∧ (nameRow b i).place = num b (p+6) 2 ∧ (nameRow b i).value = num b (p+8) 8 := by
+    unfold nameRow
+    simp only [tag6,Option.getD_some,there]
+    exact ⟨name_.symm,trivial,trivial⟩
+  constructor
+  · intro versioned
+    obtain ⟨u,at_u⟩ := Option.isSome_iff_exists.mp versioned
+    simp only [at_u,Option.bind_eq_some_iff,Option.map_eq_some_iff,Option.pure_def,Option.some.injEq] at at_
+    obtain ⟨w,⟨q,off2,rfl⟩,rfl⟩ := at_
+    have off2 : Mapping.mapRange v.segments b.size (u+2*i) 2 = some q := off2
+    have there2 := range_stored k r off2 (i := 0) (.inr rfl)
+    simp only [Nat.add_zero] at there2
+    refine ⟨num b q 2,same.1.symm,by simp [same.2.1],same.2.2.symm,?_,?_,by simp only [machine_read],?_⟩
+    · unfold nameRow; simp only [at_u,Option.elim,there2]
+    · unfold nameRow; simp only [at_u,Option.elim,there2]
+    · simp only [machine_read,beq_iff_eq]
+  · intro none_
+    simp only [none_,Option.pure_def,Option.bind_some,Option.some.injEq] at at_
+    subst at_
+    refine ⟨same.1.symm,by simp [same.2.1],same.2.2.symm,?_,?_,rfl⟩
+    · unfold nameRow; simp [none_]
+    · unfold nameRow; simp [none_]
+
 #print axioms linked_entries
+#print axioms linked_symbol
 end Short
