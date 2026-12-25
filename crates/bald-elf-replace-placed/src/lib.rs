@@ -30,6 +30,7 @@ impl Room {
 
 /// Put `bytes` at `address`: in the room that holds it, or else where the
 /// image has the address in its file (`offset_of`).
+#[inline]
 pub fn put(
     rooms: &mut [Room],
     offset_of: impl Fn(u64) -> Result<u64, String>,

@@ -898,6 +898,7 @@ fn place_all<F: FnOnce() -> bald_elf_replace_spans::Own>(
     Ok(())
 }
 /// The object's old places without a name.
+#[inline]
 fn unnamed(elf: &bald_elf_replace_elf::Elf<'_>, old: &Old) -> bald_elf_replace_spans::Own {
     bald_elf_replace_own::places(elf, old.replaced(), old.globals.values().map(|pin| pin.address))
 }
