@@ -1064,6 +1064,8 @@ GotStorePair	output-content-tables	src/got.rs	[number(module, 0), number(place, 
 GotStoreMissing	output-content-tables	src/got.rs	return Ok(Variable::Missing)	return Ok(Variable::Own(0))	some [0, -1]	some [18446744073709539264, -1]	GotStores	offset
 GotStoreNegated	output-content-tables	src/got.rs	[Some(value.wrapping_neg()), None]	[Some(value), None]	some [48, -1]	some [18446744073709551568, -1]	GotStores	negated
 GotStoreBlock	output-content-tables	src/got.rs	let [_, place] = self.module.index	let [place, _] = self.module.index	some [16, -1]	some [1, -1]	GotStores	block
+PackedNamed	relr-collect	src/lib.rs	&& !self.imports.contains(&global)	&& self.imports.contains(&global)	some 0	some 4112	PackedSlots	chosen
+PackedFixed	relr-collect	src/lib.rs	self.flags[global.index()] & GF_BASE_REL != 0	self.flags[global.index()] & GF_BASE_REL == 0	some 0	some 4112	PackedSlots	chosen
 GotRecordPacked	output-dyn-records	src/got.rs	if packed {	if !packed {	some 0	some 4096	GotRecords	recorded
 GotRecordImport	output-dyn-records	src/got.rs	self.imports.contains(&global) ||	self.imports.contains(&global) &&	some 0	some 4096	GotRecords	recorded
 GotRecordFixed	output-dyn-records	src/got.rs	bald_reloc_scan::GF_BASE_REL == 0	bald_reloc_scan::GF_BASE_REL != 0	some 0	some 4096	GotRecords	recorded
