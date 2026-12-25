@@ -32,7 +32,7 @@ theorem stack (h : Fixed c first last) (heads : c.headers = true)
   left
   unfold Case.headers at heads
   simp only [Bool.and_eq_true] at heads
-  have there := (Bool.or_eq_true_iff.mp heads.1.2).resolve_left quiet
+  have there := (Bool.or_eq_true_iff.mp heads.1.1.2).resolve_left quiet
   rw [h.reads.access,List.any_map,List.any_eq_true] at there
   obtain ⟨g,mem,is⟩ := there
   have is : g.kind = 0x6474e551 := by simpa [Header.segment] using is
