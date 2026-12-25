@@ -1,3 +1,6 @@
+//! Trim the exports of parsed libraries to the names a link can use.
+pub mod imported;
+
 use bald_macho_dylib::MachoDylib;
 use rustc_hash::FxHashSet;
 

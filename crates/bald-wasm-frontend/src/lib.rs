@@ -49,7 +49,7 @@ pub fn run_impl(
     opts.record_patch = relink::records_patches(&opts);
     opts.input_trace = (opts.trace || !opts.trace_symbols.is_empty()).then(|| std::sync::Arc::new(Default::default()));
     let recording = process && opts.record_patch && opts.module.output.as_os_str() != "-";
-    let mut lock = recording.then(|| recording_lock(&opts.module.output)).flatten();
+    let mut lock = recording.then(|| bald_wasm_cache_policy::recording_lock(&opts.module.output)).flatten();
     let early =
         process && bald_subprocess::early_exit_worth(&opts.module.output, opts.inputs.iter().map(|(p, _)| p.as_path()));
     let done = ((recording || early) && !opts.no_fork && !bald_env::isolated::active())
@@ -65,21 +65,4 @@ pub fn run_impl(
         trace.flush();
     }
     result.with_kind(ErrorKind::InvalidInput).map_err(Into::into)
-}
-
-/// Wait until no other link of `output` is recording its cache, then hold
-/// the lock. Going on without it is safe, and only loses that link's cache:
-/// what each link records is published whole. A forked child inherits it and
-/// keeps it until it exits (or execs the LTO plugin host, which takes it
-/// again); the waiting parent drops its copy so that host does not wait for
-/// its own parent.
-/// It is in the directory of the output's default cache, made if missing:
-/// nothing beside the output.
-fn recording_lock(output: &std::path::Path) -> Option<std::fs::File> {
-    let directory = bald_default_cache::default_cache_directory(output)?;
-    let mut name = output.file_name()?.to_owned();
-    name.push(".bald-cache");
-    bald_default_cache::prepare_cache_directory(&directory.join(&name), output);
-    name.push(".lock");
-    bald_teardown_marker::open_lock(&directory.join(name))
 }

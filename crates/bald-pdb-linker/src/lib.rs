@@ -113,15 +113,31 @@ pub fn symbols(machine: u16, environment: &Environment<'_>, image: &[u8], groups
     out.extend_from_slice(&command[..command_len]);
     out.extend_from_slice(&[0, 0]);
     finish_symbol_record(&mut out, record)?;
+    let names = by_number(environment.sections, |&(number, _)| number);
+    let groups = by_number(groups, |group| group.section);
     for section in sections(image)? {
-        let whole = |(number, name): &&(u16, &[u8])| *number == section.number && name.starts_with(&section.name);
-        let name = environment.sections.iter().find(whole).map_or(&section.name[..], |(_, name)| name);
+        let whole = |(_, name): &&(u16, &[u8])| name.starts_with(&section.name);
+        let name = of(&names, section.number, |&(number, _)| number).find(whole);
+        let name = name.map_or(&section.name[..], |(_, name)| name);
         section_record(&mut out, section.number, section.rva, section.length, section.characteristics, name)?;
-        for group in groups.iter().filter(|g| g.section == section.number) {
+        for group in of(&groups, section.number, |group| group.section) {
             group_record(&mut out, group)?;
         }
     }
     Ok(out)
+}
+
+/// `rows` by section number, each section's in their order.
+fn by_number<T>(rows: &[T], number: impl Fn(&T) -> u16) -> Vec<&T> {
+    let mut rows: Vec<&T> = rows.iter().collect();
+    rows.sort_by_key(|row| number(row));
+    rows
+}
+
+/// Section `wanted`'s among `by_number`'s rows.
+fn of<'a, T>(rows: &[&'a T], wanted: u16, number: impl Fn(&T) -> u16) -> impl Iterator<Item = &'a T> {
+    let start = rows.partition_point(|row| number(row) < wanted);
+    rows[start..].iter().copied().take_while(move |row| number(row) == wanted)
 }
 
 /// S_SECTION, 4 KiB aligned as lld writes it.
@@ -307,6 +323,37 @@ mod tests {
     #[test]
     fn command_lines_quote_as_lld_does() {
         assert_eq!(command_line(&["/out:a b.exe", "x\"y", "c.obj"]), "\"/out:a b.exe\" \"x\"\"y\" c.obj");
+    }
+
+    /// Each section's record has its first whole name, and its groups follow
+    /// in their order, however those are listed.
+    #[test]
+    fn sections_take_their_names_and_groups_by_number() {
+        let mut image = vec![0; 0x40 + 24 + 3 * 40];
+        image[0x3c] = 0x40;
+        image[0x46] = 3;
+        for (i, name) in [b".longnam", b".text\0\0\0", b".data\0\0\0"].into_iter().enumerate() {
+            image[0x58 + i * 40..][..8].copy_from_slice(name);
+        }
+        let names: [(u16, &[u8]); 5] =
+            [(3, b".data1"), (1, b".other"), (1, b".longname1"), (1, b".longname2"), (4, b".none")];
+        let environment = Environment { cwd: "", exe: "", pdb: "", command: "", sections: &names };
+        let group =
+            |section, name: &[u8]| CoffGroup { size: 1, characteristics: 0, offset: 0, section, name: name.to_vec() };
+        let groups = [group(2, b"b"), group(1, b"x"), group(4, b"n"), group(2, b"a"), group(1, b"w")];
+        let bytes = symbols(0x8664, &environment, &image, &groups).unwrap();
+        let (mut at, mut found) = (0, Vec::new());
+        while at < bytes.len() {
+            let len = usize::from(u16::from_le_bytes([bytes[at], bytes[at + 1]])) + 2;
+            let name = match bytes[at + 2] {
+                0x36 => 20,
+                0x37 => 18,
+                _ => len,
+            };
+            found.extend(bytes[at + name..at + len].split(|&b| b == 0).next().filter(|n| !n.is_empty()));
+            at += len;
+        }
+        assert_eq!(found, [&b".longname1"[..], b"x", b"w", b".text", b"b", b"a", b".data1"]);
     }
 
     #[test]

@@ -69,9 +69,9 @@ def static_link(ref):
     return Path(ref).with_name("LinkReferenceLinker"), "-static"
 
 
-def driver_arguments(*driver):
+def driver_arguments(*driver, cwd=None):
     """The arguments that a compiler driver passes to its linker."""
-    p = subprocess.run([*driver, "-###"], text=True, capture_output=True)
+    p = subprocess.run([*driver, "-###"], cwd=cwd, text=True, capture_output=True)
     require(p.returncode == 0, (driver, p.stderr))
     # GCC escapes characters such as $ and ? even inside its quotes.
     rows = [shlex.split(re.sub(r'\\([^\\"])', r"\1", row)) for row in p.stderr.splitlines() if row.startswith((" ", '"', "/"))]

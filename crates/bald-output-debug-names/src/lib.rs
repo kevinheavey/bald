@@ -35,12 +35,21 @@ struct Index<'a> {
     names: Vec<Name<'a>>,
     entries: Vec<Entry>,
     by_name: FxHashMap<&'a [u8], usize>,
+    /// How many more entries and attributes the names may have.
+    allowance: usize,
 }
+
+/// A name has its own entries, whose attributes take a byte each except one
+/// flag, so a section has at most twice as many of both as bytes. Lists that
+/// names share can have the square of that, and are refused only well past
+/// what is ordinary.
+const SHARED_ALLOWANCE: usize = 1 << 20;
 
 /// One merged DWARF32 index, in the target byte order. As in LLD, DWARF64
 /// indexes are refused; type-unit entries are skipped with a warning.
 pub fn merge(names: &[u8], strings: &[u8], endian: Endian) -> Result<Vec<u8>> {
-    let mut index = Index::default();
+    let allowance = names.len().saturating_mul(2).saturating_add(SHARED_ALLOWANCE);
+    let mut index = Index { allowance, ..Index::default() };
     let mut position = 0;
     let mut count = 0;
     while position < names.len() {

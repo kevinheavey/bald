@@ -95,3 +95,19 @@ fn auto_import_capabilities_survive_raw_and_packed_state_publication() {
         assert_eq!(recorded_pseudo(&packed), None);
     }
 }
+
+#[test]
+fn records_past_the_snapshot_limit_are_not_made() {
+    use bald_pe_incr_container::{Room, SNAPSHOT_LIMIT};
+    let room = Room::default();
+    let half = |out: &mut Vec<u8>| out.resize(SNAPSHOT_LIMIT / 2, 1);
+    assert_eq!(room.record(half).len(), SNAPSHOT_LIMIT / 2);
+    assert_eq!(room.record(half).len(), SNAPSHOT_LIMIT / 2);
+    let mut snapshot = vec![1];
+    assert!(room.append(vec![vec![2, 3], vec![], vec![4]], &mut snapshot));
+    assert_eq!(snapshot, [1, 2, 3, 4]);
+    assert_eq!(room.record(|out| out.push(1)), []);
+    assert!(!room.append(vec![vec![5]], &mut snapshot));
+    assert_eq!(snapshot, [1, 2, 3, 4]);
+    assert_eq!(room.record(|_| unreachable!()), []);
+}

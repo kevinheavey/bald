@@ -57,9 +57,9 @@ pub fn ahead(order: &FxHashMap<String, usize>, key: &str) -> bool {
 }
 
 /// The names this link's loose objects ask for strongly, as the cache's
-/// name hashes: a changed object's from what it is now, an unchanged one's
-/// from its record (a patch's, else the cache's).
-fn still_requested(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>]) -> FxHashSet<u64> {
+/// name hashes: those of `edited` from what they are now, one's not in
+/// `changed` from its record (a patch's, else the cache's).
+pub fn still_requested(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>], edited: &[Changed<'_>]) -> FxHashSet<u64> {
     let ahead = |key: &str| ahead(shelf.order, key);
     let keys: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
@@ -74,7 +74,7 @@ fn still_requested(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>]) -> FxHash
     let unchanged = placed.values().filter(|o| !keys.contains(o.key.as_str()) && ahead(&o.key));
     let named = unchanged
         .flat_map(|o| crate::strong_requests(o))
-        .chain(changed.iter().filter(|c| ahead(&c.key)).flat_map(|c| crate::requests(&c.object)));
+        .chain(edited.iter().filter(|c| ahead(&c.key)).flat_map(|c| crate::requests(&c.object)));
     asked.extend(named.map(|name| bald_input_name::name_confirm(shelf.keys, name)));
     asked
 }
@@ -185,7 +185,7 @@ pub fn transitions<'s>(
             Some(&at) => at < first,
             None => c.key.ends_with(".rcgu.o") && !c.key.ends_with(')'),
         };
-        let asked = |hash: &u64| ahead && still.get_or_init(|| still_requested(shelf, changed)).contains(hash);
+        let asked = |hash: &u64| ahead && still.get_or_init(|| still_requested(shelf, changed, changed)).contains(hash);
         if let Some(old) = placed {
             risky.extend(
                 crate::strong_requests(old)

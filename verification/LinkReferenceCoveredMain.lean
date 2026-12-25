@@ -88,7 +88,8 @@ def survey (args : List String) : IO (String × List String) := do
     | .static (.image (.regular r mode)) => do
       let d : Demand := ⟨mode,r,false,[]⟩
       let more ← Disk.lift (about r d.reading)
-      pure ((if r.options.script.isSome then ["script"] else []) ++ more)
+      pure ((if r.options.script.isSome then ["script"] else []) ++
+        (if r.options.markers.isEmpty then [] else ["Asks.markers"]) ++ more)
     | _ => pure ["stages"]
   return (route j p,known ++ rest)
 

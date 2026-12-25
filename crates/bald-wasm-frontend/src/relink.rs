@@ -8,25 +8,10 @@ use bald_input_cache_state::{CacheCommit, CacheSession};
 use bald_input_load::InputContext;
 use bald_input_name::MetadataIdentity;
 use bald_input_storage::LinkStorage;
+use bald_wasm_cache_policy::caching;
 use bald_wasm_incr_state::stamp::OutputStamp;
 use bald_wasm_options::Options;
 use std::io::Write as _;
-
-/// Whether this link keeps a relink cache: under `--incremental`, or when
-/// `--cache` or `BALD_CACHE` names one. Recording costs a full link several
-/// percent and leaves files beside the output, which a one-off link has no
-/// use for.
-fn caching(opts: &Options) -> Option<bald_env::CacheMode> {
-    // WebAssembly links take no `--chroot`. A special output (a FIFO or
-    // device) is written through and cannot be reopened to prove or patch.
-    let mode = bald_env::cache(opts.cache.as_deref(), bald_special_output::is_special(&opts.module.output));
-    let wanted = match mode {
-        bald_env::CacheMode::Disabled => false,
-        bald_env::CacheMode::Default => opts.incremental,
-        bald_env::CacheMode::Path(_) => true,
-    };
-    (wanted && !opts.lto_adapter.index_only.enabled()).then_some(mode)
-}
 
 /// The session that keys this link's cache by its command line and the
 /// linker binary, or `None` when caching is off.

@@ -14,7 +14,7 @@ inductive Bounds (d : Demand) : LinkOptions → List SectionBounds.Edge → Prop
 
 /-- Section `n` has SHF_LINK_ORDER and describes section `o`. -/
 def Describes (raw : List ByteArray) (n o : Place) : Prop :=
-  ∃ old f s, Unedited raw n.1 old f ∧ s ∈ f.sections.toList ∧ s.index = n.2 ∧ s.flags &&& 0x80 ≠ 0 ∧ o = (n.1,s.link) ∧ Solid raw o
+  ∃ old f s, Holds raw n.1 old f ∧ s ∈ f.sections.toList ∧ s.index = n.2 ∧ s.flags &&& 0x80 ≠ 0 ∧ o = (n.1,s.link) ∧ Solid raw o
 
 /-- An ordinary loaded section. -/
 def Loaded (raw : List ByteArray) (n : Place) : Prop := ∃ old f s called, Shows raw n old f s called ∧ Edited.unwinds old f s = false
@@ -83,8 +83,7 @@ theorem lone_of_read {opt : LinkOptions} {i : Input} {ps : List Part} (h : Decod
 theorem live_of_bald {roots : Set Place} {edges : Place → Place → Prop} {collectable : Place → Prop} {live : Nat → Nat → Bool}
     (gc : d.request.gc = true) (script : d.request.options.script = none) (markers : d.request.options.markers = [])
     (worlds : ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Linking x d raw us m b opt i ps)
-    (firm : ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Firm d raw us m b i ps)
-    (bare : ∀ a old f s, Unedited raw a old f → s ∈ f.sections.toList → Edited.lasting s = true → s.flags &&& 2 ≠ 0 → ∀ n, Edited.called old f s = some n → ¬Equivalence.Traced n)
+    (bare : ∀ a old f s, Holds raw a old f → s ∈ f.sections.toList → Edited.lasting s = true → s.flags &&& 2 ≠ 0 → ∀ n, Edited.called old f s = some n → ¬Equivalence.Traced n)
     (asked : ∀ opt es, Bounds d opt es → ∀ e ∈ es, e.forced opt = false)
     (tables : Marking raw us b (Spared.words d.request.options) roots edges collectable live) :
     ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Live d us opt m live i ps := by
@@ -139,7 +138,7 @@ theorem live_of_bald {roots : Set Place} {edges : Place → Place → Prop} {col
       · cases me
       exact h.bounded (worlds _ _ _ .plain first) starts mq mp plain whole chosen (stems e me) use inside bare real here
   · intro start found ms' members' p mp code n real here marked
-    exact h.extra (firm opt i ps offer decoded) (fun n root => words ▸ tables.origin n root) tables.edge members' _ mp real here marked
+    exact h.extra (fun n root => words ▸ tables.origin n root) tables.edge members' _ mp real here marked
   · obtain ⟨_,_,_,_,_,_,_,_,_,seat⟩ := h.seat members made mp real here
     exact ⟨_,_,_,_,seat.shows.1,seat.unread code⟩
   · intro p mp n o owner real here
@@ -180,11 +179,10 @@ def Marks (s : Stages σ) : Prop :=
       if d.request.gc then ∃ roots edges collectable, Marking raw us b (Spared.words d.request.options) roots edges collectable live
       else Swept (Loaded raw) (fun n => b.dropped n.1 n.2 = true) us live
 
-/-- What stage 81 does not say yet, and the links that the proof leaves out: those with `--wrap`, and with `-u` for a name like `__start_x`. -/
+/-- The links that the proof leaves out: those with `--wrap`, and with `-u` for a name like `__start_x`. -/
 structure Aside (files : CoreLink.Files) (args : List String) (d : Demand) (x : Settings) (raw : List ByteArray) (us : List (Parsed σ)) (m : Match)
     (b : Binding σ) : Prop where
   unwrapped : x.finish.wrap = []
-  firm : ∀ opt i ps, Offers d b.Own opt → Decoded d opt i ps → Firm d raw us m b i ps
   asked : ∀ opt es, Bounds d opt es → ∀ e ∈ es, e.forced opt = false
 
 /-- No input has a table for stack traces, since the claim leaves such links out. -/
@@ -192,7 +190,7 @@ theorem Linking.untraced {opt : LinkOptions} {i : Input} {ps : List Part} (h : L
     (members : archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms)
     (made : decodeWith d.request.regular ms opt d.reading = .ok (i,ps,xs))
     (none_ : ∀ y, Equivalence.Contributes (d.request.regular ++ ms) i y → ¬Equivalence.Traced y.name)
-    {a : Nat} {old : ByteArray} {f : Relr.Elf.Objects.FileInfo} {s : Relr.Elf.Objects.Section} (holds : Unedited raw a old f) (ms_ : s ∈ f.sections.toList)
+    {a : Nat} {old : ByteArray} {f : Relr.Elf.Objects.FileInfo} {s : Relr.Elf.Objects.Section} (holds : Holds raw a old f) (ms_ : s ∈ f.sections.toList)
     (ls : Edited.lasting s = true) (loaded : s.flags &&& 2 ≠ 0) {n : List Nat} (named : Edited.called old f s = some n) : ¬Equivalence.Traced n := by
   obtain ⟨idx,new,g,u,there,c,chosen⟩ := h.file members made holds
   obtain ⟨t,mt,_,_,_,flags,_,_,called⟩ := c.new ms_ ls
@@ -234,7 +232,7 @@ theorem live_sound {s : Stages σ} (marks : Marks s) : ∀ files args d x xs raw
     cases asks with
     | intro _ _ _ _ _ _ _ _ _ _ script markers rest =>
       have traces := (rest ms _ _ _ _ made').2.1.traces
-      exact live_of_bald gc script markers worlds aside.firm (fun a old f s holds ms_ ls loaded n named =>
+      exact live_of_bald gc script markers worlds (fun a old f s holds ms_ ls loaded n named =>
         h.untraced members made' traces holds ms_ ls loaded named) aside.asked tables
 
 #print axioms live_of_bald

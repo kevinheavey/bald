@@ -597,6 +597,7 @@ fn parse_with(
     let release = link.strip != output::link::Strip::None
         || opts.module.optimize >= 2
         || opts.lto_optimization.is_some_and(|level| level > 0);
+    opts.incremental_requested = explicit_incremental == Some(true);
     opts.incremental = explicit_incremental.unwrap_or_else(|| {
         default_incremental
             && !release

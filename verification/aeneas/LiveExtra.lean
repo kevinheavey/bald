@@ -9,7 +9,7 @@ variable {σ : Type} [Foreign σ]
 
 /-- The section exists in its file, and it is no table of relocations, symbols or names. -/
 def Solid (raw : List ByteArray) (n : Place) : Prop :=
-  ∃ old f s, Unedited raw n.1 old f ∧ s ∈ f.sections.toList ∧ s.index = n.2 ∧ Edited.lasting s = true
+  ∃ old f s, Holds raw n.1 old f ∧ s ∈ f.sections.toList ∧ s.index = n.2 ∧ Edited.lasting s = true
 
 /-- A symbol of Bald's file leads to this section, or selects it, as `__start_x` does. -/
 inductive Refers (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (file sym : Nat) (y : Objects.Symbol) (n : Place) : Prop
@@ -19,41 +19,36 @@ inductive Refers (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ)
 
 /-- What an edge of Bald's tables comes from. -/
 inductive Edge (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) : Place → Place → Prop
-  | use {file old f q s sym y n} : Unedited raw file old f → q ∈ f.sections.toList → q.relocations = true → s ∈ f.sections.toList →
+  | use {file old f q s sym y n} : Holds raw file old f → q ∈ f.sections.toList → q.relocations = true → s ∈ f.sections.toList →
       Edited.lasting s = true → q.info = s.index → Edited.followed old f s = true → Edited.unwinds old f s = false → sym ∈ Edited.symbolsOf old q →
       sym ≠ 0 → f.symbols[sym]? = some y → Refers raw us b file sym y n → Edge raw us b (file,s.index) n
-  | group {file old f t x y} : Unedited raw file old f → t ∈ f.sections.toList → t.kind = 17 → x ∈ groupMembers old t →
+  | group {file old f t x y} : Holds raw file old f → t ∈ f.sections.toList → t.kind = 17 → x ∈ groupMembers old t →
       y ∈ groupMembers old t → Edge raw us b (file,x) (file,y)
-  | ordered {file old f s} : Unedited raw file old f → s ∈ f.sections.toList → Edited.lasting s = true → s.flags &&& 0x80 ≠ 0 →
+  | ordered {file old f s} : Holds raw file old f → s ∈ f.sections.toList → Edited.lasting s = true → s.flags &&& 0x80 ≠ 0 →
       Solid raw (file,s.link) → Edge raw us b (file,s.link) (file,s.index)
 
 /-- Why Bald starts at a section. `words` are the names that the command asks for. -/
 inductive Origin (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (words : List (List Nat)) (n : Place) : Prop
-  | word {w file old f sym y} : w ∈ words ++ ["_init","_fini"].map LinkReserved.ascii → Unedited raw file old f → f.symbols[sym]? = some y →
+  | word {w file old f sym y} : w ∈ words ++ ["_init","_fini"].map LinkReserved.ascii → Holds raw file old f → f.symbols[sym]? = some y →
       y.binding ≠ 0 → Edited.base y.name = Edited.base w → Refers raw us b file sym y n → Origin raw us b words n
   | asked {old f s called stop} : Shows raw n old f s called → Edited.lasting s = true → SectionBounds.spelling called stop ∈ words →
       Origin raw us b words n
-  | named {old f s called} : Unedited raw n.1 old f → s ∈ f.sections.toList → s.index = n.2 → Edited.lasting s = true →
+  | named {old f s called} : Holds raw n.1 old f → s ∈ f.sections.toList → s.index = n.2 → Edited.lasting s = true →
       Edited.called old f s = some called → Spared.keepName called = true → Origin raw us b words n
-  | retained {old f s} : Unedited raw n.1 old f → s ∈ f.sections.toList → s.index = n.2 → Edited.lasting s = true →
+  | retained {old f s} : Holds raw n.1 old f → s ∈ f.sections.toList → s.index = n.2 → Edited.lasting s = true →
       (s.flags &&& 0x200000 ≠ 0 ∨ s.kind = 7 ∧ s.flags &&& 0x200 = 0) → Origin raw us b words n
 
 variable {x : Settings} {d : Demand} {raw : List ByteArray} {us : List (Parsed σ)} {m : Match} {b : Binding σ} {opt : LinkOptions}
   {i : Input} {ps : List Part}
 
-/-- A global that Bald takes from a file has the same definition in the reference, also if the program does not contain it. -/
-def Firm (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m : Match) (b : Binding σ) (i : Input) (ps : List Part) : Prop :=
-  ∀ file sym s g r, SameUse d raw m file sym s → s.binding ≠ 0 → b.of us file sym = some g → g.def = .Section r →
-    SameDefinition us m i ps s.name (.Section r)
-
-theorem Unedited.same {file old old' f f'} (one : Unedited raw file old f) (two : Unedited raw file old' f') : old = old' ∧ f = f' := by
+theorem Holds.same {file old old' f f'} (one : Holds raw file old f) (two : Holds raw file old' f') : old = old' ∧ f = f' := by
   obtain rfl := Option.some.inj (one.1.symm.trans two.1)
   exact ⟨rfl,Except.ok.inj (one.2.symm.trans two.2)⟩
 
 /-- A file of Bald in the copy that the reference reads. -/
 theorem Linking.file (h : Linking x d raw us m b opt i ps) {ms : List ByteArray} {xs : List Absolute}
     (members : archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms)
-    (made : decodeWith d.request.regular ms opt d.reading = .ok (i,ps,xs)) {file : Nat} {old : ByteArray} {f : FileInfo} (here : Unedited raw file old f) :
+    (made : decodeWith d.request.regular ms opt d.reading = .ok (i,ps,xs)) {file : Nat} {old : ByteArray} {f : FileInfo} (here : Holds raw file old f) :
     ∃ idx new g u, (d.request.regular ++ ms)[idx]? = some new ∧ Copy x d raw us m file idx old new f g u ∧
       some idx ∈ (select i).map Object.fileSlot := by
   have len := h.reads.length_eq
@@ -98,13 +93,13 @@ theorem Copy.still {file idx old new f g} {u : Parsed σ} (c : Copy x d raw us m
     exact .inr ⟨r,mr,ar.1,by rw [eq,info],mn,left⟩
 
 /-- What a symbol of Bald's file stands for is what the symbol of the copy stands for. -/
-theorem Linking.means (h : Linking x d raw us m b opt i ps) (firm : Firm d raw us m b i ps) {ms : List ByteArray} {xs : List Absolute}
+theorem Linking.means (h : Linking x d raw us m b opt i ps) {ms : List ByteArray} {xs : List Absolute}
     (members : archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms)
     (made : decodeWith d.request.regular ms opt d.reading = .ok (i,ps,xs)) {file idx old new f g} {u : Parsed σ}
     (c : Copy x d raw us m file idx old new f g u) (there : (d.request.regular ++ ms)[idx]? = some new)
     (chosen : some idx ∈ (select i).map Object.fileSlot) {sym : Nat} {y : Objects.Symbol} (row : f.symbols[sym]? = some y) {n : Place}
     (stands : Refers raw us b file sym y n) : ∃ z, g.symbols[m.symbol file sym]? = some z ∧ Edited.threaded z = Edited.threaded y ∧
-      Spared.Means (d.request.regular ++ ms) i idx z (m.section n.1 n.2) := by
+      Spared.Means (d.request.regular ++ ms) i ps idx z (m.section n.1 n.2) := by
   obtain ⟨z,at_,cases_⟩ := c.moved.symbols sym y row
   have thread := ((c.moved.follows rfl).symbols sym y z row at_).1
   refine ⟨z,at_,thread,?_⟩
@@ -138,7 +133,7 @@ theorem Linking.means (h : Linking x d raw us m b opt i ps) (firm : Firm d raw u
       split at eq
       · unfold LinkIndex.inputCommon at eq; omega
       · exact eq.symm
-    have := Spared.Means.here (files := d.request.regular ++ ms) (i := i) (slot := idx) (sym := z) (binding.trans loc)
+    have := Spared.Means.here (files := d.request.regular ++ ms) (i := i) (ps := ps) (slot := idx) (sym := z) (binding.trans loc)
     rw [sect (.inr (.inr ⟨s',by
       obtain ⟨rfl,rfl⟩ := holds'.same c.holds
       rw [home,← is']; exact ⟨few.2.1,rfl,ls'⟩⟩)),home] at this
@@ -154,22 +149,31 @@ theorem Linking.means (h : Linking x d raw us m b opt i ps) (firm : Firm d raw u
       unfold Binding.of at bound
       rw [c.parsed] at bound
       simp [low] at bound
-    have := firm file sym z g₀ r ⟨_,old,new,f,g,idx,⟨ms,members,rfl⟩,c.holds.1,c.slot,there,c.holds.2,c.read,
-      (Array.getElem?_eq_some_iff.mp row).choose,at_⟩ loud bound def_
-    obtain ⟨e,u₂,x₂,v₂,k₂,win,parsed',row',is₂,ran',_,where_⟩ := this
-    obtain rfl := Option.some.inj (parsed.symm.trans parsed')
-    obtain rfl := Option.some.inj (x_.symm.trans row')
-    obtain rfl : v = v₂ := Aeneas.Std.UScalar.eq_of_val_eq (v_.trans is₂.symm)
-    obtain rfl : k = k₂ := by simpa using ran.symm.trans ran'
-    dsimp only at is'
-    rcases where_ with ⟨eq,_⟩ | ⟨abs,_⟩
-    · have := Spared.Means.global (files := d.request.regular ++ ms) (slot := idx) loud win
-      rwa [eq] at this
-    · unfold inputAbs at abs; omega
+    have use : SameUse d raw m file sym z := ⟨_,old,new,f,g,idx,⟨ms,members,rfl⟩,c.holds.1,c.slot,there,c.holds.2,c.read,
+      (Array.getElem?_eq_some_iff.mp row).choose,at_⟩
+    obtain ⟨g',bound',named⟩ := h.bound.names file sym z use loud
+    obtain rfl := Option.some.inj (bound.symm.trans bound')
+    rw [def_] at named
+    -- Whichever definition the symbol of Bald stands for, its section is this one.
+    have home {e : Defn} (stands : StandsFor us m r e) : e.sectionId = m.section r.file.val (index x' k.val) := by
+      obtain ⟨u₂,x₂,v₂,k₂,parsed',row',is₂,ran',_,where_⟩ := stands
+      obtain rfl := Option.some.inj (parsed.symm.trans parsed')
+      obtain rfl := Option.some.inj (x_.symm.trans row')
+      obtain rfl : v = v₂ := Aeneas.Std.UScalar.eq_of_val_eq (v_.trans is₂.symm)
+      obtain rfl : k = k₂ := by simpa using ran.symm.trans ran'
+      rcases where_ with ⟨eq,_⟩ | ⟨abs,_⟩
+      · exact eq
+      · dsimp only at is'; unfold inputAbs at abs; omega
+    rcases named with ⟨e,win,stands⟩ | ⟨t,win,lost,rest⟩
+    · have := Spared.Means.global (files := d.request.regular ++ ms) (ps := ps) (slot := idx) loud win
+      rwa [home stands] at this
+    · obtain ⟨e,⟨⟨o,mo,me⟩,same,remains⟩,stands,_⟩ := rest r rfl
+      have := Spared.Means.passed (files := d.request.regular ++ ms) (slot := idx) loud win lost mo me same remains
+      rwa [home stands] at this
 
 /-- Bald's section is one that GNU ld keeps, or it is a table that belongs to the same group as one. -/
 def Held (raw : List ByteArray) (m : Match) (keeps : Nat → Prop) (n : Place) : Prop :=
-  ∃ c, Solid raw (n.1,c) ∧ keeps (m.section n.1 c) ∧ (c = n.2 ∨ ¬Solid raw n ∧ ∃ old f t, Unedited raw n.1 old f ∧ t ∈ f.sections.toList ∧
+  ∃ c, Solid raw (n.1,c) ∧ keeps (m.section n.1 c) ∧ (c = n.2 ∨ ¬Solid raw n ∧ ∃ old f t, Holds raw n.1 old f ∧ t ∈ f.sections.toList ∧
     t.kind = 17 ∧ c ∈ groupMembers old t ∧ n.2 ∈ groupMembers old t)
 
 theorem Held.solid {keeps : Nat → Prop} {n : Place} (h : Held raw m keeps n) (solid : Solid raw n) : keeps (m.section n.1 n.2) := by
@@ -186,16 +190,16 @@ theorem Refers.solid {file sym y n} (h : Refers raw us b file sym y n) : Solid r
   | bound _ shows ls _ => exact ⟨_,_,_,shows.holds,shows.here,shows.index,ls⟩
 
 /-- Bald keeps only what GNU ld keeps. -/
-theorem Linking.extra (h : Linking x d raw us m b opt i ps) (firm : Firm d raw us m b i ps)
+theorem Linking.extra (h : Linking x d raw us m b opt i ps)
     {roots : Set Place} {edges : Place → Place → Prop} (starts : ∀ n ∈ roots, Origin raw us b (Spared.words opt) n)
     (from_ : ∀ a n, edges a n → Edge raw us b a n) {ms : List ByteArray}
     (members : archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms) (live : List Part) {p : Part} (mem : p ∈ ps)
     {n : Place} (real : Real us n) (here : p.block.id = m.section n.1 n.2) (marked : Marked roots edges n) :
-    Spared.Keeps (d.request.regular ++ ms) i (Spared.words opt) live p.block.id := by
+    Spared.Keeps (d.request.regular ++ ms) i ps (Spared.words opt) live p.block.id := by
   obtain ⟨ms',xs,members',made⟩ := h.decoded.read
   cases members.symm.trans members'
   obtain ⟨r,root,path⟩ := marked
-  let keeps := Spared.Keeps (d.request.regular ++ ms) i (Spared.words opt) live
+  let keeps := Spared.Keeps (d.request.regular ++ ms) i ps (Spared.words opt) live
   have all : ∀ n, Relation.ReflTransGen edges r n → Held raw m keeps n := by
     intro n path
     induction path with
@@ -203,7 +207,7 @@ theorem Linking.extra (h : Linking x d raw us m b opt i ps) (firm : Firm d raw u
       cases starts r root with
       | @word w file old f sym y mw holds row global spelled stands =>
         obtain ⟨idx,new,g,u,there,c,chosen⟩ := h.file members made holds
-        obtain ⟨z,at_,_,means⟩ := h.means firm members made c there chosen row stands
+        obtain ⟨z,at_,_,means⟩ := h.means members made c there chosen row stands
         obtain ⟨z',at',info,_⟩ := c.moved.symbol_home c.holds.2 row
         cases at_.symm.trans at'
         exact .of stands.solid (.root (.word mw there c.read at_ (by unfold Objects.Symbol.binding at global ⊢; rwa [info])
@@ -228,7 +232,7 @@ theorem Linking.extra (h : Linking x d raw us m b opt i ps) (firm : Firm d raw u
       | @use file old f q s sym y _ holds mq rel ms_ ls info on frame mn some_ row stands =>
         have kept := ih.solid ⟨old,f,s,holds,ms_,rfl,ls⟩
         obtain ⟨idx,new,g,u,there,c,chosen⟩ := h.file members made holds
-        obtain ⟨z,at_,thread,means⟩ := h.means firm members made c there chosen row stands
+        obtain ⟨z,at_,thread,means⟩ := h.means members made c there chosen row stands
         obtain ⟨t,mt,_,index,is,flags,kind,frame',called⟩ := c.new ms_ ls
         rw [show m.section (file,s.index).1 (file,s.index).2 = _ from is] at kept
         rcases c.still mq rel ms_ ls info on mn some_ row with ⟨thread',code⟩ | ⟨r,mr,rel',eq,mn',left⟩

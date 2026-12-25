@@ -204,7 +204,7 @@ pub fn write(
     let cs_generate = std::cell::OnceCell::new();
     let mut coff_output_named = false;
     for (arg, values) in heads.clone() {
-        coff_output_named |= pe && bald_response::names_lld_link_output(arg.as_bytes());
+        coff_output_named |= pe && bald_driver_options::scan::names_lld_link_output(arg.as_bytes());
         if arg == "-filelist"
             && let Some(spec) = values.first()
         {
@@ -363,7 +363,7 @@ pub fn write(
                 format!("{flag}={name}")
             } else if let Some(value) = arg.strip_prefix("-o")
                 && !value.is_empty()
-                && !(pe && bald_response::names_lld_link_output(arg.as_bytes()))
+                && !(pe && bald_driver_options::scan::names_lld_link_output(arg.as_bytes()))
             {
                 // A joined `-o/dir/out`, as the ELF parser reads it.
                 let path = native.operand(value).map_err(anyhow::Error::msg)?;

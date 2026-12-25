@@ -105,3 +105,16 @@ fn lld_refuses_an_insert_beside_nothing() {
         assert!(error.contains(&format!("unable to INSERT .mine {side}: section not found")), "{error}");
     }
 }
+
+/// A description beside the linker-made section of its own name, which moves
+/// with it, is an error as in LLD.
+#[test]
+fn an_lld_insert_beside_its_own_linker_made_section() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source("a.s", SOURCE);
+    let script = "SECTIONS { .dynamic : { *(.dynamic) *(.more) } /DISCARD/ : { *(.dynamic) } } INSERT AFTER .dynamic;";
+    let script = t.write("s.ld", script);
+    let (_, output) = t.link(&["-flavor", "ld.lld", "-pie", "-T", script.to_str().unwrap()]);
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && error.contains("the group's own section .dynamic"), "{error}");
+}

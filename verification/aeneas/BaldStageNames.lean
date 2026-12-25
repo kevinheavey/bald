@@ -57,28 +57,20 @@ inductive Offers (d : Demand) (own : List Nat → Prop) : LinkOptions → Prop
   | chosen {c j} : d.mode = .ordinary → Named.Resolves d.request c j → Offers d own (c.request d.request).options
   | supplied {opt} : Supplied d own opt → Offers d own opt
 
-/-- The section with this ID belongs to a group that lost, or it is an
-associated section (SHF_LINK_ORDER) of one that Bald drops. The reference
-has no list of the second kind. It refuses the link if live code needs one. -/
-inductive Lost (i : Input) (ps : List Part) : Nat → Prop
-  | group {id} : id ∈ discarded i → Lost i ps id
-  | follower {p id} : p ∈ ps → p.block.linkOrder = some id → Lost i ps id → Lost i ps p.block.id
+export LinkReference.Spared (Lost Unplaced)
 
-/-- The reference counts this definition, although the program cannot
-contain it: its section is lost, or the linker leaves it out (SHF_EXCLUDE). -/
-def Unplaced (i : Input) (ps : List Part) (t : Defn) : Prop :=
-  Lost i ps t.sectionId ∨
-    (t.sectionId % LinkIndex.stride < 2^32 ∧ t.sectionId ≠ 0 ∧ ∀ p ∈ ps, p.block.id ≠ t.sectionId)
+/-- The symbol `s` of a file of Bald is the definition `t` of the reference: it has the same value, section and size. -/
+def StandsFor (us : List (Parsed σ)) (m : Match) (s : bald_input_types.InputSymbolId) (t : Defn) : Prop :=
+  ∃ u x v k, us[s.file.val]? = some u ∧ u.file.symbols.val[s.sym.val]? = some x ∧ v.val = s.sym.val ∧ u.file.sym_shndx v = .ok k ∧
+    t.value = x.st_value.val ∧
+    ((t.sectionId = m.section s.file.val (index x k.val) ∧ t.size = x.st_size.val) ∨
+      -- Bald accepts two absolute definitions with one value. The reference refuses them.
+      (index x k.val = inputAbs ∧ t.sectionId % LinkIndex.stride = inputAbs))
 
 /-- The definition that Bald binds a name to is the winner of the reference. -/
 def SameDefinition (us : List (Parsed σ)) (m : Match) (i : Input) (ps : List Part) (n : List Nat) :
     bald_resolve_types.Definition → Prop
-  | .Section s => ∃ t u x v k, oracle i (key n) = some t ∧ us[s.file.val]? = some u ∧
-      u.file.symbols.val[s.sym.val]? = some x ∧ v.val = s.sym.val ∧ u.file.sym_shndx v = .ok k ∧
-      t.value = x.st_value.val ∧
-      ((t.sectionId = m.section s.file.val (index x k.val) ∧ t.size = x.st_size.val) ∨
-        -- Bald accepts two absolute definitions with one value. The reference refuses them.
-        (index x k.val = inputAbs ∧ t.sectionId % LinkIndex.stride = inputAbs))
+  | .Section s => ∃ t, oracle i (key n) = some t ∧ StandsFor us m s t
   | .Common size align => ∃ t, oracle i (key n) = some t ∧ t.value = 0 ∧ t.size = size.val ∧
       -- The reference allocated it.
       t.sectionId = LinkIndex.inputCommon + LinkIndex.stride * key n ∧
@@ -93,6 +85,10 @@ def SameDefinition (us : List (Parsed σ)) (m : Match) (i : Input) (ps : List Pa
   | .WeakUndef | .DeferredUndef | .Dynamic .. | .DiscardedCommon _ => ∀ t, oracle i (key n) = some t →
       t.value = 0 ∧ ∀ p ∈ ps, p.block.id ≠ t.sectionId
 
+/-- A definition of the name in an object of the reference, which the program can contain. -/
+def Remains (i : Input) (ps : List Part) (n : List Nat) (e : Defn) : Prop :=
+  (∃ o ∈ LinkResolve.select i, e ∈ o.defs) ∧ e.key = key n ∧ ¬Unplaced i ps e
+
 /-- The global of a symbol. Local symbols have none. -/
 def Binding.of (b : Binding σ) (us : List (Parsed σ)) (file sym : Nat) : Option (bald_resolve_types.Global (σ := σ)) := do
   let u ← us[file]?
@@ -104,14 +100,19 @@ def Binding.of (b : Binding σ) (us : List (Parsed σ)) (file sym : Nat) : Optio
 def Binding.Own (b : Binding σ) (n : List Nat) : Prop :=
   ∃ g ∈ b.globals, g.def = .LinkerDefined ∧ ∃ s, bald_resolve_types.Global.impl.name g = .ok s ∧ n = s.val.map (·.val)
 
+/-- The program cannot contain the winner of the reference, for example because its section is excluded. Bald ignores such
+definitions. If it takes another one from a file, that is one of the rest, and a strong one if the rest has any. -/
+def Passes (us : List (Parsed σ)) (m : Match) (i : Input) (ps : List Part) (n : List Nat) (def_ : bald_resolve_types.Definition) : Prop :=
+  ∃ t, oracle i (key n) = some t ∧ Unplaced i ps t ∧ ∀ s, def_ = .Section s →
+    ∃ e, Remains i ps n e ∧ StandsFor us m s e ∧ ∀ e', Remains i ps n e' → e'.weak = false → e.weak = false
+
 /-- Stage 81. Every name has the same winner in both programs, and the
 same COMDAT groups lose. A name that Bald leaves undefined has no winner
 once the linker's own names are fixed. -/
 structure Bound (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m : Match) (b : Binding σ)
     (opt : LinkOptions) (i : Input) (ps : List Part) : Prop where
   names : ∀ file sym s, SameUse d raw m file sym s → s.binding ≠ 0 →
-    ∃ g, b.of us file sym = some g ∧ (SameDefinition us m i ps s.name g.def ∨
-      ∃ t, oracle i (key s.name) = some t ∧ Unplaced i ps t)
+    ∃ g, b.of us file sym = some g ∧ (SameDefinition us m i ps s.name g.def ∨ Passes us m i ps s.name g.def)
   undefined : Supplied d b.Own opt → ∀ g ∈ b.globals, (g.def = .WeakUndef ∨ g.def = .DeferredUndef) →
     ∀ s, bald_resolve_types.Global.impl.name g = .ok s →
       ∀ t, oracle i (key (s.val.map (·.val))) = some t → Unplaced i ps t
@@ -153,7 +154,7 @@ structure Live (d : Demand) (us : List (Parsed σ)) (opt : LinkOptions) (m : Mat
     ∀ ms, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms →
       ∀ p ∈ ps, p.block.unwind = false → ∀ file sec u, us[file]? = some u → sec < u.file.sections.val.length →
         p.block.id = m.section file sec → live file sec = true →
-          Spared.Keeps (d.request.regular ++ ms) i (Spared.words opt) (alive d.request.gc opt i ps start) p.block.id
+          Spared.Keeps (d.request.regular ++ ms) i ps (Spared.words opt) (alive d.request.gc opt i ps start) p.block.id
 
 /-! ## The selected program -/
 

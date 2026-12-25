@@ -38,9 +38,9 @@ theorem stub_exact (abi : Std.U32) (kind : Std.U32) (lld pic writes : Bool) :
     bald_reloc_ifunc_address.Reference.needs_stub ⟨62#u16,abi,kind,lld,pic,decide (kind.val = 1),writes⟩ = ok (stubbed lld pic writes kind.val) := by
   have is_ : bald_reloc_ifunc_address.is_direct 62#u16 kind = ok (decide (kind.val ∈ direct)) := by
     unfold bald_reloc_ifunc_address.is_direct
-    simp only [bald_elf_types.EM_ARM,bald_elf_types.EM_PPC64,bald_elf_types.EM_PPC,bald_elf_types.EM_386,bald_elf_types.EM_RISCV,bald_elf_types.EM_AARCH64,bald_elf_types.EM_X86_64,
+    simp only [bald_elf_types.EM_ARM,bald_elf_types.EM_PPC64,bald_elf_types.EM_PPC,bald_elf_types.EM_386,bald_elf_types.EM_RISCV,bald_elf_types.EM_SPARCV9,bald_elf_types.EM_AARCH64,bald_elf_types.EM_X86_64,
       show ¬(62#u16 : Std.U16) = 40#u16 by decide,show ¬(62#u16 : Std.U16) = 21#u16 by decide,show ¬(62#u16 : Std.U16) = 20#u16 by decide,show ¬(62#u16 : Std.U16) = 3#u16 by decide,
-      show ¬(62#u16 : Std.U16) = 243#u16 by decide,show ¬(62#u16 : Std.U16) = 183#u16 by decide,ite_false,ite_true]
+      show ¬(62#u16 : Std.U16) = 243#u16 by decide,show ¬(62#u16 : Std.U16) = 43#u16 by decide,show ¬(62#u16 : Std.U16) = 183#u16 by decide,ite_false,ite_true]
     split
     all_goals first
       | rfl

@@ -31,6 +31,7 @@ pub fn check(
     }
     let hashed: FxHashMap<u64, &(&[u8], usize, bool)> =
         absent.iter().map(|&of| (bald_input_name::name_confirm(shelf.keys, of.0), of)).collect();
+    let order = crate::Order::new(par, shelf);
     let own: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     let fail = |name: &[u8]| {
         let name = String::from_utf8_lossy(name);
@@ -46,7 +47,7 @@ pub fn check(
         newer.insert(&object.key);
         // Its record does not say which of these are weak.
         let spare: FxHashSet<&[u8]> = object.spare.iter().map(Vec::as_slice).collect();
-        let first = |at: usize| crate::before(par, shelf, &changed[at].key, &object.key) == Some(true);
+        let first = |at: usize| order.before(&changed[at].key, &object.key) == Some(true);
         let harmless = |name, at, group| group && (first(at) || same(&object.key, name, at));
         let lost = absent.iter().find(|&&&(name, at, group)| spare.contains(name) && !harmless(name, at, group));
         if let Some((name, ..)) = lost {
@@ -73,14 +74,14 @@ pub fn check(
         if own.contains(key.as_str()) || newer.contains(key.as_str()) {
             continue;
         }
-        if !strong && crate::before(par, shelf, &changed[at].key, &key) == Some(true) {
+        if !strong && order.before(&changed[at].key, &key) == Some(true) {
             continue;
         }
         if strong || !group {
             return fail(name);
         }
         let earliest = first.entry(name).or_insert((path, at));
-        match crate::before(par, shelf, &stable(earliest.0), &key) {
+        match order.before(&stable(earliest.0), &key) {
             _ if earliest.0 == path => {}
             Some(true) => {}
             Some(false) => earliest.0 = path,

@@ -76,7 +76,9 @@ Library inputs (other `dylink.0` modules) require `--shared` or `--pie`.
 
 Under `--incremental`, or when `BALD_CACHE` names a cache file, a link
 records the files it read and the `-l` candidates it passed over in
-`<output>.bald-cache.d/<name>.bald-cache` (or the named file); `BALD_CACHE=0` turns it off. Other
+`<output>.bald-cache.d/<name>.bald-cache` (or the named file); `BALD_CACHE=0` turns it off. A link of objects with
+debug information does so by default (not with `-O2`, `--lto-O1`, `--strip-debug` or above) once it finds its output as
+the last link left it. Other
 links keep no cache. When the next link has the same command line and linker
 binary and none of those changed, the output is left as it is, or changed
 function bodies and data payloads are patched into it in place. Links that

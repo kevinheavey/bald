@@ -5,7 +5,7 @@ use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHT_REL, SHT_RELA, SHT_RISC
 use bald_error::implementation::message;
 use bald_layout_merge_types::OutputSection;
 use bald_script_claim::Claim;
-use bald_script_sections::{Command, Sections};
+use bald_script_sections::Sections;
 
 #[derive(Clone, Copy)]
 pub struct Options {
@@ -17,10 +17,7 @@ pub struct Options {
     pub relocatable: bool,
 }
 fn named(sc: &Sections, name: &[u8]) -> bool {
-    sc.commands()
-        .iter()
-        .enumerate()
-        .any(|(ci, cmd)| matches!(cmd, Command::Output(os) if os.name.as_bytes() == name) && !sc.dropped(ci))
+    sc.output_index(name).is_some()
         || sc.claim_linker_made(name).is_some()
         || matches!(
             name,
