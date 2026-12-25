@@ -1473,10 +1473,9 @@ One session has everything that is left. Bald never removes single fragments.
 
 **Stream 90, now:** for [the common options](aeneas.md#command-lines-of-an-ordinary-elf-link), Bald and the
 reference read the same inputs, directories, output and options from a line of any length, and open the same
-files, also through library scripts such as glibc's `libm.a`. `CommandClaim.claim` states this as `ArgumentsClaim` with one extra
-condition, `Handled`. The stream is finished when `Handled` holds for every command of `Asks`,
-and when Bald's own driver keeps `CommandClaim.Driver`, which the claims assume. `CommandAsked.options_claim` says the same about the
-options of all kinds of x86-64 output (`Settings.Claim`), also for the commands of `Handled`.
+files, also through library scripts such as glibc's `libm.a`. `CommandComplete.arguments_claim` proves this as `ArgumentsClaim` for the parser.
+The stream is finished when Bald's own driver keeps `CommandClaim.Driver`, which the claims assume. `CommandComplete.settings_claim` says the same about the
+options of all kinds of x86-64 output (`Settings.Claim`).
 
 Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **90b** has the other options of `LinkReferenceOptions`.
@@ -1486,16 +1485,13 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   move its choice of files into pure functions.
 - Cover the rest of the options. Of 459 names that Bald accepts for ELF in GNU mode on x86-64, 265 are proved.
   [A table](claim-stages.md#arguments) has the other 194, which are outside the claim, and says which of these matter. LLD mode is not covered.
-  `--compress-debug-sections=zstd` is outside as well (`foreignSettings`), and `--defsym` with another symbol, which the static plan of the reference refuses. Left are:
-  - the theorem that every command of `Asks` is one of `Handled`. All long names, with one dash or two, and all short options are covered, with their
-    value in the same word or the next, but `-T`. Left are keywords of `-z` that Bald only warns about, or ignores. The reference refuses `-eh`,
-    which GNU ld and Bald complete to `--eh-frame-hdr`. `system_link_options.py` (`dashes`) compares the
-    linkers on this and on long names with one dash;
+  `--compress-debug-sections=zstd` is outside as well (`foreignSettings`), and `--defsym` with another symbol, which the static plan of the reference refuses. The reference refuses `-eh`,
+  which GNU ld and Bald complete to `--eh-frame-hdr`. `system_link_options.py` (`dashes`) compares the linkers on this and on long names with one dash. Left is:
   - in `settle_front`, what it does with the diagnostics, and what reading a version script or a list of names does. Its
     loop is proved (`CommandSettle`). `-z undefs` and `--unresolved-symbols` do not need it: `words::read` stores them.
 
   `bald_args_tables` has the tables. The first word that `bald_args_plain::words` does not know sends the rest of the line to
-  handlers without proofs, so each new option makes `Handled` hold for more commands.
+  handlers without proofs, so an option that leaves `unshared` needs a row there.
 - The order for what is left of 90b, agreed on 2026-12-25:
   1. `-z common-page-size=N`, where GNU ld and Bald place sections by the size and the reference ignores it, so the layout streams have to say what
      the claim should be;
