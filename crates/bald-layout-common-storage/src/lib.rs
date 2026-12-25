@@ -562,6 +562,18 @@ pub fn overflow() -> anyhow::Error {
     anyhow::anyhow!("COMMON symbols overflow the 64-bit address space")
 }
 
+/// Put the COMMON symbols at the end of their output section.
+fn append_block(
+    commons: &[Common],
+    output: &mut bald_layout_merge_types::OutputSection,
+    offsets: &mut Vec<(GlobalId, u64)>,
+) -> Result<()> {
+    let (end, align) = pack(commons, output.size, offsets)?;
+    output.size = end;
+    output.align = output.align.max(align);
+    Ok(())
+}
+
 /// Allocate the default COMMON block; LLD puts it before ordinary BSS inputs.
 pub fn allocate_block(
     par: &bald_par::Par,
@@ -574,9 +586,7 @@ pub fn allocate_block(
     let (output, section) = output;
     let input_align = output.align;
     let input_size = if first { std::mem::take(&mut output.size) } else { 0 };
-    let (end, align) = pack(commons, output.size, offsets)?;
-    output.size = end;
-    output.align = output.align.max(align);
+    append_block(commons, output, offsets)?;
     if input_size != 0 {
         let shift = bald_arithmetic::checked_align_up_pow2(output.size, input_align).ok_or_else(overflow)?;
         output.size = shift.checked_add(input_size).ok_or_else(overflow)?;
