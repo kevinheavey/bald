@@ -5255,6 +5255,7 @@ dependencies = [
  "bald-native-argv",
  "bald-response-bytes",
  "bald-wildcards",
+ "memchr",
 ]
 
 [[package]]

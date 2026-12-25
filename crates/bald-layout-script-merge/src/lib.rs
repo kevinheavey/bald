@@ -16,6 +16,7 @@ use bald_layout_bin_merge_finish::lay_shards;
 use bald_layout_merge_types::{MergeFrag, MergeMapId, MergeWrite, MergeWritePlan, OutputSection, OutputSectionId};
 use bald_layout_placement::Placement;
 use bald_layout_script_types::{ScriptItem, ScriptMergeBlock, ScriptSecPlan};
+use bald_layout_string_gc::Used;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use std::cmp::Ordering;
@@ -70,6 +71,8 @@ pub struct Policy<'a> {
     /// Whether [`finish`] adds the blocks' writes to a plan; otherwise the
     /// fragments' owners write them.
     pub writes: bool,
+    /// What the link uses, where it drops the entries that it does not.
+    pub used: Option<&'a Used>,
     /// Output sections whose inputs stay apart, as [`TooFar`] asked.
     pub apart: &'a [OutputSectionId],
 }
@@ -116,7 +119,7 @@ fn plan_in<'link>(
     first_map: usize,
     policy: Policy<'_>,
 ) -> Result<Vec<PendingBlock<'link>>> {
-    let Policy { script, ordered_orphans, tails, writes, apart } = policy;
+    let Policy { script, ordered_orphans, tails, writes, used, apart } = policy;
     let mut blocks = Vec::new();
     let Some(script) = script else {
         return Ok(blocks);
@@ -171,7 +174,7 @@ fn plan_in<'link>(
                 gone[other] = true;
                 compact = true;
             }
-            let block = merge(par, storage, files, plan.out_sec, &class, (tails, writes))?;
+            let block = merge(par, storage, files, plan.out_sec, &class, used, (tails, writes))?;
             for &(_, section, _) in &class.members {
                 let placement = placements
                     .get_mut(section.file().index())
@@ -336,11 +339,13 @@ fn merge<'link>(
     files: &[FileRef<'link>],
     out_sec: OutputSectionId,
     class: &Class<'link>,
+    used: Option<&Used>,
     (tails, keep_writes): (bool, bool),
 ) -> Result<PendingBlock<'link>> {
     let Class { ref members, entsize, align, strings, .. } = *class;
     if strings
         && !tails
+        && used.is_none()
         && align == 1
         && members.iter().map(|(.., data)| data.len()).sum::<usize>() >= GROUPED
         && let Some(block) = merge_grouped(par, storage, files, out_sec, members, keep_writes)?
@@ -350,7 +355,10 @@ fn merge<'link>(
     // ld pads the block as the inputs were padded, if every one was.
     let padded = members.iter().all(|&(_, _, data)| (data.len() as u64).is_multiple_of(align));
     let inputs: Vec<&'link [u8]> = members.iter().map(|&(_, _, data)| data).collect();
-    let found = dedup::find(par, &inputs, entsize, align, strings);
+    let mut found = dedup::find(par, &inputs, entsize, align, strings);
+    if let Some(used) = used {
+        found.keep_used(&members.iter().map(|&(_, section, _)| used.of(section)).collect::<Vec<_>>());
+    }
     let firsts: Vec<usize> = found.entries.iter().map(|d| d.first).collect();
     let mut entries: Vec<Entry<'link>> =
         found.entries.into_iter().map(|d| Entry { bytes: d.bytes, align: d.align, offset: 0, tail_of: None }).collect();
@@ -395,6 +403,11 @@ fn merge<'link>(
     par.into_iter(pieces).for_each(|(segment, piece)| {
         let copies = segment.copies.iter().zip(&segment.entries).enumerate();
         for ((i, (&(in_off, len), &entry)), frag) in copies.zip(piece.iter_mut()) {
+            if entry == dedup::UNUSED {
+                // Only what is not loaded can refer to it: to the block's start.
+                *frag = MergeFrag { in_off, out_off: 0, len, owned: false, shard: 0 };
+                continue;
+            }
             let entry = entry as usize;
             *frag = MergeFrag {
                 in_off,

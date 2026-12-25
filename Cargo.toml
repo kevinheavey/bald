@@ -729,6 +729,7 @@ bald-layout-segments = { path = "crates/bald-layout-segments", version = "13.0.0
 bald-layout-sequence = { path = "crates/bald-layout-sequence", version = "12.0.0" }
 bald-layout-settle = { path = "crates/bald-layout-settle", version = "2.0.0" }
 bald-layout-shape = { path = "crates/bald-layout-shape", version = "1.0.0" }
+bald-layout-string-gc = { path = "crates/bald-layout-string-gc", version = "1.0.0" }
 bald-layout-symbol-range = { path = "crates/bald-layout-symbol-range", version = "5.0.0" }
 bald-layout-address-dependence = { path = "crates/bald-layout-address-dependence", version = "1.0.0" }
 bald-layout-shared-pages = { path = "crates/bald-layout-shared-pages", version = "7.0.0" }

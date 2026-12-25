@@ -60,6 +60,7 @@ mod lld_lit_aarch64_plt32_and_page_fields;
 mod lld_lit_arm_unwind_and_pc_relative;
 mod lld_ppc64_abi_zero_opd_refused;
 mod lld_static_got_and_dynamic_pc64;
+mod lld_unused_strings;
 mod loongarch64_abi_checks;
 mod loongarch_and_riscv32_codegen;
 mod loongarch_branch_forms;
