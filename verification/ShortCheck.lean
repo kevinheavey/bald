@@ -94,7 +94,12 @@ def inputs (files : Name → Option ByteArray) (words : List String) (opened : O
     let r := c.request
     let items := c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))
     let start : Picked := {needs := HashMap.ofList (r.names.map (·,()))}
-    ((items.foldl Picked.settle (r.own.foldl Picked.add start)).x,r)
+    let x := (items.foldl Picked.settle (r.own.foldl Picked.add start)).x
+    if r.defined.isEmpty then (x,r) else
+    let g := bind x
+    let kind := fun (n : Name) => (g.globals[n]?).map fun (_,o,i) => x[o]!.symbols[i]!.kind
+    let same := fun (s : Symbol) => if s.same.any (fun (n,plus) => plus == 0 && kind n == some 10) then {s with kind := 10} else s
+    (x.map fun o => {o with symbols := o.symbols.map same},r)
 
 /-- All files that a command can name: those on it, libraries in its directories, and the files that scripts name. -/
 def gather (words : List String) : IO (Std.HashMap Name ByteArray) := do
