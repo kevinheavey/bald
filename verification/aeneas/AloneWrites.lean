@@ -8,6 +8,8 @@ open PartialLoop (Gives)
 open AnyOrder (Apart Covers)
 namespace AloneWrites
 set_option linter.unusedSimpArgs false
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
 
 abbrev Write := Std.U64 × alloc.vec.Vec Std.U8
 /-- A write as numbers. -/
@@ -128,9 +130,6 @@ theorem got_slice {α : Type} {v : Slice α} {i : Std.Usize} : Gives (Slice.inde
     have : y = x := by simpa using ran
     simpa [this] using eq
 
-theorem sum_exact {x y : Std.U64} (small : x.val + y.val < 2^64) : Gives (x + y : Result _) fun z => z.val = x.val + y.val := fun _ ran =>
-  PartialLoop.Sum.val (.inl ran) small
-
 /-- **Alone.** If the sweep returns marks, every write is within the file, and one with a mark meets no other write. -/
 theorem alone_exact (writes : Slice Write) (length : Std.Usize) : Gives (alone writes length) fun r => ∀ al, r = some al →
     al.val.length = writes.val.length ∧ (∀ w ∈ writes.val, w.1.val + w.2.val.length ≤ length.val) ∧
@@ -228,7 +227,9 @@ theorem alone_exact (writes : Slice Write) (length : Std.Usize) : Gives (alone w
         rw [← this,UScalar.cast_val_eq,sizes]
         exact Nat.mod_eq_of_lt (by have : UScalarTy.U64.numBits = 64 := rfl; rw [this]; omega)
       refine Gives.step fun stop sum => ?_
-      have sum : stop.val = w.1.val + w.2.val.length := by rw [← wide]; exact sum_exact (by omega) _ sum
+      have sum : stop.val = w.1.val + w.2.val.length := by
+        rw [← wide]
+        exact PartialLoop.Sum.val (by first | exact .inl sum | exact .inr (by simpa [lift] using sum)) (by omega)
       have order' := List.pairwise_append.mp (whole.symm ▸ order)
       have later : ∀ p ∈ before, ∀ v, writes.val[p.2.val]? = some v → v.1.val ≤ w.1.val := by
         intro p m v h
