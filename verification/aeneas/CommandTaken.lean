@@ -1270,7 +1270,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     rw [read_file _ file] at e
     obtain ⟨x,v,made,pushed,inputs,room⟩ := push_ok' h.inputs r.inputs true (.file text file)
     have same : Carries (s.add w) {b with input := {b.input with inputs := v}} :=
-      moved_carries h ⟨_,by rw [State.add,addInput_eq]; exact ⟨rfl,rfl,rfl,rfl⟩⟩ inputs rfl
+      moved_carries h ⟨_,by rw [State.add,addInput_eq]; exact ⟨rfl,rfl,rfl,rfl,rfl⟩⟩ inputs rfl
     obtain ⟨b',run,rest⟩ := ih texts e same ⟨room,(r.less (Nat.le_succ _)).dirs,(r.less (Nat.le_succ _)).forced,(r.less (Nat.le_succ _)).plugins,
       (r.less (Nat.le_succ _)).names⟩
     refine ⟨b',reads_one (word_file (i := {b.input with inputs := v}) (file_word text file) ?_) run,rest⟩
