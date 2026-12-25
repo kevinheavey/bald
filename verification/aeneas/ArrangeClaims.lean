@@ -130,6 +130,7 @@ theorem Ran.delivered {x : BaldStage.Settings} {us : List (BaldStage.Parsed σ)}
   meets := R.kept.gathered (R.known knows contents)
   alone a ma la mt := R.kept.alone separate (R.shown files contents) (R.known knows contents) knows.selects.kinds ma la mt
   threads := knows.selects.kinds.1
+  lodges p c o at_ := R.kept.lodged separate (R.shown files contents) (R.known knows contents) c at_
   tables := TableRows.tables R.small (fun k => (R.rows k).elim (fun h => TableRows.rows_binned R.kept h.1 h.2) id) fun p _ q n mq me es => R.rest _ q n mq me es
   arrays := fun numbers p mp some_ q mq same first => by
     obtain ⟨_,i,ps,_,decoded,_,files,_⟩ := knows.world
