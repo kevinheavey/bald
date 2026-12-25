@@ -73,7 +73,7 @@ def hints : List (String × Hint) :=
    ("--no-warn-rwx-segments",.WarnWritableCode false),("--no-error-rwx-segments",.WritableCodeIsNoError),
    ("--gdb-index",.IndexForGdb true),("--no-gdb-index",.IndexForGdb false),("--debug-names",.IndexNames true),
    ("--no-debug-names",.IndexNames false),("--no-warn-search-mismatch",.HideSkippedLibraries),
-   ("--no-cref",.NoCrossReference),("--warn-textrel",.WarnTextRelocations true true),
+   ("--cref",.CrossReference true),("--no-cref",.CrossReference false),("--warn-textrel",.WarnTextRelocations true true),
    ("--warn-shared-textrel",.WarnTextRelocations true false),("--no-warn-textrel",.WarnTextRelocations false false),
    ("--no-warn-shared-textrel",.WarnTextRelocations false false),("--warn-backrefs",.WarnBackwardReferences true),
    ("--no-warn-backrefs",.WarnBackwardReferences false),("--no-demangle",.MangledNames),
@@ -150,7 +150,7 @@ def names : List (String × Named) :=
    ("--ignore-unresolved-symbol",.Overlooked),("--require-defined",.Required),("--keep-unique",.Unfolded),
    ("--wrap",.Wrapped),("-soname",.SharedName),("--soname",.SharedName),("-h",.SharedName),
    ("--dependency-file",.Dependencies),("-Map",.Map),("--Map",.Map),
-   ("-A",.Architecture),("--architecture",.Architecture)]
+   ("-y",.Traced),("--trace-symbol",.Traced),("-A",.Architecture),("--architecture",.Architecture)]
 
 theorem parse_named (a : Str) : Named.parse a = ok (pick names a) := by
   simp only [Named.parse,core.str.traits.PartialEqStr.eq,bind_ok,
@@ -188,7 +188,7 @@ def joining : List String :=
   ["--output","--library","--library-path","--entry","--dynamic-linker","-dynamic-linker","--undefined","--rpath","-rpath",
    "--rpath-link","-rpath-link","--init","-init","--fini","-fini","--audit","--depaudit",
    "--filter","--auxiliary","--sysroot","--ignore-unresolved-symbol","--require-defined",
-   "--keep-unique","--wrap","--soname","-soname","--dependency-file","--architecture","-Map","--Map"]
+   "--keep-unique","--wrap","--soname","-soname","--dependency-file","--trace-symbol","--architecture","-Map","--Map"]
 
 /-- The letters of `step` that can have their value in the same word. -/
 def letters : List String := ["-L","-l","-e","-u"]
@@ -203,7 +203,7 @@ theorem attached_eq (a : Str) : bald_args_plain.words.attached a = ok (pick (att
 /-- The long names that `double` finds behind one dash, for each of its tables. -/
 def firstSingles : List String :=
   ["accept-unknown-input-arch","add-needed","allow-multiple-definition","allow-shlib-undefined","as-needed","build-id",
-   "check-sections","check-uleb128","copy-dt-needed-entries","ctf-variables","ctors-in-init-array","debug-names","detach",
+   "check-sections","check-uleb128","copy-dt-needed-entries","cref","ctf-variables","ctors-in-init-array","debug-names","detach",
    "disable-linker-version","disable-multiple-abs-defs","disable-new-dtags","discard-none","dynamic-list-cpp-new",
    "dynamic-list-cpp-typeinfo","dynamic-list-data","eh-frame-hdr","emit-relocs","enable-new-dtags","end-group",
    "end-lib","error-execstack","error-rwx-segments","error-unresolved-symbols","fat-lto-objects","fatal-warnings","force-exe-suffix","fork","fortran-common","gc-keep-exported","gc-sections",
@@ -236,7 +236,7 @@ def lastSingles : List String :=
 def valuedSingles : List String :=
   ["audit","auxiliary","compress-debug-sections","defsym","depaudit","dependency-file","dynamic-list","entry",
    "exclude-libs","filter","hash-style","ignore-unresolved-symbol","image-base","keep-unique","orphan-handling",
-   "pack-dyn-relocs","require-defined","sysroot","undefined","unresolved-symbols","version-script","wrap"]
+   "pack-dyn-relocs","require-defined","sysroot","trace-symbol","undefined","unresolved-symbols","version-script","wrap"]
 
 def singles : List String := firstSingles ++ negativeSingles ++ lastSingles ++ valuedSingles
 

@@ -142,8 +142,9 @@ structure Loading where
 structure Reports where
   /-- How often `--trace` came. -/
   trace : Nat := 0
-  /-- `--print-gc-sections` and `--print-memory-usage`. -/
+  /-- `--print-gc-sections`, `--cref` and `--print-memory-usage`. -/
   collected : Bool := false
+  cross : Bool := false
   memory : Bool := false
   /-- `--error-execstack` and `--error-rwx-segments`, and whether the warnings they turn into errors are on. -/
   stackError : Bool := false

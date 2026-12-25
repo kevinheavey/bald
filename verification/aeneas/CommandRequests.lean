@@ -15,6 +15,7 @@ def hinted : Hint → State → State
   | .ListCollected, s => s.reports ({· with collected := true})
   | .HideCollected, s => s.reports ({· with collected := false})
   | .ListMemory, s => s.reports ({· with memory := true})
+  | .CrossReference on, s => s.reports ({· with cross := on})
   | .WarnStack, s | .WarnStackObjects, s => s.reports ({· with stackWarning := true})
   | .AllowStack, s => s.reports ({· with stackWarning := false})
   | .StackIsNoError, s => s.reports ({· with stackError := false})
@@ -82,7 +83,7 @@ local macro "long " n:term : tactic => `(tactic| exact ⟨$n,fun _ _ => read_swi
 set_option maxHeartbeats 4000000 in
 theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String), parse s (r.1::rest) = parse (hinted r.2 (noted s n)) rest := by
   simp only [hints,List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
-  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
+  refine ⟨?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · long "Qy"
   · long "flto"
   · long "no-android-memtag-note"
@@ -171,6 +172,7 @@ theorem read_hint : ∀ r ∈ hints, ∃ n, ∀ (s : State) (rest : List String)
   · long "debug-names"
   · long "no-debug-names"
   · long "no-warn-search-mismatch"
+  · long "cref"
   · long "no-cref"
   · long "warn-textrel"
   · long "warn-shared-textrel"
@@ -377,15 +379,20 @@ theorem set_hint (x : Hint) {s : State} {b : Bald σ} (h : Carries s b) :
   case ListCollected | HideCollected | ListMemory | WarnStack | WarnStackObjects | AllowStack | StackIsNoError | WritableCodeIsNoError =>
     refine ⟨_,_,_,_,_,rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
     more old
-    obtain ⟨r1,r2,r3,r4,r5,r6,r7⟩ := old.reports
-    refine ⟨?_,?_,?_,?_,?_,?_,?_⟩ <;> first | rfl | assumption
+    obtain ⟨r1,r2,r3,rc,r4,r5,r6,r7⟩ := old.reports
+    refine ⟨?_,?_,?_,?_,?_,?_,?_,?_⟩ <;> first | rfl | assumption
+  case CrossReference on =>
+    refine ⟨_,_,_,_,_,rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
+    more old
+    obtain ⟨r1,r2,r3,rc,r4,r5,r6,r7⟩ := old.reports
+    exact ⟨r1,r2,r3,rfl,r4,r5,r6,r7⟩
   case WarnWritableCode on =>
     cases on
     all_goals
       refine ⟨_,_,_,_,_,rfl,carried% h h.switches ?_,fun _ r => room r ⟨r.inputs.inputs,r.inputs.stack,r.inputs.ordinal,r.inputs.depth⟩ rfl rfl ⟨rfl,rfl⟩ rfl⟩
       more old
-      obtain ⟨r1,r2,r3,r4,r5,r6,r7⟩ := old.reports
-      exact ⟨r1,r2,r3,r4,r5,r6,rfl⟩
+      obtain ⟨r1,r2,r3,rc,r4,r5,r6,r7⟩ := old.reports
+      exact ⟨r1,r2,r3,rc,r4,r5,r6,rfl⟩
   case OwnLibraries =>
     exact ⟨_,_,_,_,_,rfl,Carries.mk
       ⟨h.inputs.argv,by simp [hinted,h.inputs.settings],h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,
@@ -512,7 +519,7 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
   | StackIsError =>
     refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
     more old
-    exact ⟨old.reports.1,old.reports.2.1,old.reports.2.2.1,rfl,old.reports.2.2.2.2⟩
+    exact ⟨old.reports.1,old.reports.2.1,old.reports.2.2.1,old.reports.2.2.2.1,rfl,old.reports.2.2.2.2.2⟩
   | AllLibraries =>
     exact ⟨_,_,_,_,_,_,rfl,Carries.mk
       ⟨h.inputs.argv,by simp [answered,h.inputs.settings],h.inputs.plain,h.inputs.saved,h.inputs.coff,h.inputs.lib,
@@ -522,7 +529,7 @@ theorem set_request (o : Request) {s : State} {b : Bald σ} {k : Nat} (h : Carri
   | WritableCodeIsError =>
     refine ⟨_,_,_,_,_,_,rfl,carried% h h.switches ?_,⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩⟩
     more old
-    exact ⟨old.reports.1,old.reports.2.1,old.reports.2.2.1,old.reports.2.2.2.1,old.reports.2.2.2.2.1,rfl,old.reports.2.2.2.2.2.2⟩
+    exact ⟨old.reports.1,old.reports.2.1,old.reports.2.2.1,old.reports.2.2.2.1,old.reports.2.2.2.2.1,old.reports.2.2.2.2.2.1,rfl,old.reports.2.2.2.2.2.2.2⟩
   | Pages omagic on => exact set_pages omagic on h less
   | Hint x =>
     obtain ⟨input,common,layout,link,optimization,made,same,room⟩ := set_hint x h
