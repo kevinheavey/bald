@@ -1,5 +1,6 @@
 //! Retain the input-reading phase of an ELF LLD invocation rejected during parsing.
-use bald_args_state::{ParseState, PrintRequest};
+use bald_args_macho::MachoArgs;
+use bald_args_state::{ElfLinkState, InputState, ParseState, PrintRequest};
 use bald_args_values::expand_sysroot_path;
 use bald_input_format::InputFormat;
 use bald_script_text::lld_directory;
@@ -28,7 +29,8 @@ impl<'arg> RejectedElfInputs<'arg> {
         }
         bald_args_startup::prepend(state);
         bald_args_common::finish_library_search(&mut state.input.inputs, state.common.mode.relocatable());
-        normalize_input_paths(state);
+        let lld = state.common.mode.lld();
+        normalize_input_paths(&mut state.input, &state.elf_link, &state.macho, lld);
     }
 
     #[cold]
@@ -76,22 +78,22 @@ pub fn format_to_check<'a>(state: &'a ParseState<'_>, pe_gnu: bool) -> Option<&'
     })
 }
 
-pub fn normalize_input_paths(state: &mut ParseState<'_>) {
+pub fn normalize_input_paths(input: &mut InputState<'_>, link: &ElfLinkState, macho: &MachoArgs, lld: bool) {
     // Resolve explicit SDK inputs before format detection opens them.
     // Both ordinary paths and -force_load use the same positional input.
-    if !state.macho.syslibroot.is_empty() {
+    if !macho.syslibroot.is_empty() {
         use bald_args_common::InputKind;
-        for input in &mut state.input.inputs {
-            let path = match &input.kind {
+        for file in &mut input.inputs {
+            let path = match &file.kind {
                 InputKind::File(file) => std::path::Path::new(file.as_ref()),
                 InputKind::NativeFile(file) => file.as_path(),
                 InputKind::ScriptFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => continue,
             };
             if path.extension().is_none_or(|ext| ext != "o")
                 && let Ok(relative) = path.strip_prefix("/")
-                && let Some(found) = state.macho.syslibroot.iter().map(|root| root.join(relative)).find(|p| p.exists())
+                && let Some(found) = macho.syslibroot.iter().map(|root| root.join(relative)).find(|p| p.exists())
             {
-                input.kind = match found.into_os_string().into_string() {
+                file.kind = match found.into_os_string().into_string() {
                     Ok(text) => InputKind::File(text.into()),
                     Err(native) => InputKind::NativeFile(native.into()),
                 };
@@ -99,19 +101,19 @@ pub fn normalize_input_paths(state: &mut ParseState<'_>) {
         }
     }
     // `=` and `$SYSROOT` are ELF sysroot prefixes; ld64 takes the path as written.
-    if state.macho.ld64_syntax {
+    if macho.ld64_syntax {
         return;
     }
-    if !state.common.mode.lld() {
-        bald_args_script::expand_sysroot_inputs(&mut state.input.inputs, state.elf_link.args.sysroot.as_deref());
+    if !lld {
+        bald_args_script::expand_sysroot_inputs(&mut input.inputs, link.args.sysroot.as_deref());
     }
-    for directory in &mut state.input.lib_dirs {
-        if state.common.mode.lld() {
-            if let Some(path) = lld_directory(directory, state.elf_link.args.sysroot.as_deref()) {
+    for directory in &mut input.lib_dirs {
+        if lld {
+            if let Some(path) = lld_directory(directory, link.args.sysroot.as_deref()) {
                 *directory = path;
             }
         } else {
-            *directory = expand_sysroot_path(directory, state.elf_link.args.sysroot.as_deref());
+            *directory = expand_sysroot_path(directory, link.args.sysroot.as_deref());
         }
     }
 }

@@ -297,18 +297,19 @@ version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-errata-types",
- "bald-args-build-elf",
  "bald-args-build-id",
  "bald-args-common",
  "bald-args-defsym-order",
  "bald-args-diagnostics",
  "bald-args-elf",
  "bald-args-elf-formats",
+ "bald-args-finish",
  "bald-args-gnu-defaults",
  "bald-args-implicit-directives",
  "bald-args-incremental",
  "bald-args-last-wins",
  "bald-args-lto",
+ "bald-args-macho",
  "bald-args-native",
  "bald-args-ordering-fragment",
  "bald-args-parse-c",
@@ -319,7 +320,6 @@ dependencies = [
  "bald-args-pe-defaults",
  "bald-args-pe-gnu",
  "bald-args-pe-options",
- "bald-args-plain",
  "bald-args-remap",
  "bald-args-script",
  "bald-args-spelling",
@@ -473,6 +473,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-args-finish"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-args-build-elf",
+ "bald-args-build-id",
+ "bald-args-common",
+ "bald-args-elf",
+ "bald-args-elf-formats",
+ "bald-args-macho",
+ "bald-args-pe",
+ "bald-args-plain",
+ "bald-args-state",
+ "bald-input-script",
+ "bald-script-sections",
+ "bald-version-script",
+]
+
+[[package]]
 name = "bald-args-gnu-clusters"
 version = "3.0.0"
 dependencies = [
@@ -562,6 +581,7 @@ dependencies = [
  "anyhow",
  "bald-args-common",
  "bald-args-elf",
+ "bald-args-macho",
  "bald-args-script",
  "bald-args-spelling",
  "bald-args-startup",

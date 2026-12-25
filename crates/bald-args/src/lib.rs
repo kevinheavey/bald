@@ -1,25 +1,22 @@
 mod info;
+mod steps;
 
 use anyhow::{Result, bail};
-use bald_args_build_elf::{ElfBuildStates, build_elf_args};
 use bald_args_diagnostics::Diagnostics;
-use bald_args_elf::{OrphanHandling, SectionOrder};
+use bald_args_elf::SectionOrder;
 use bald_args_native::information::{LinkParse, short_version};
-use bald_args_native::rejected::{RejectedElfInputs, normalize_input_paths};
+use bald_args_native::rejected::RejectedElfInputs;
 use bald_args_parse_macho::dylib_versions::Target;
 use bald_args_pe_options::slash;
-use bald_args_plain::finish::{common_args, require_entry};
 use bald_args_spelling::{names_ld_bfd, names_lld_link_or_ld64};
-use bald_args_state::{InputState, ParseState, PrintRequest};
+use bald_args_state::{ParseState, PrintRequest};
 use bald_args_types::Args;
 use bald_args_values::print_text;
 use bald_driver_options::{Driver, scan};
 use bald_error::ResultExt as _;
-use bald_error::implementation::anyhow_context as context_error_literal;
 use bald_error_core::ErrorKind;
 use bald_input_format::InputFormat;
 use std::ops::ControlFlow;
-use std::path::PathBuf;
 pub type ParseOutcome<'arg> = ControlFlow<String, Args<'arg>>;
 pub fn parse<'arg, I: Iterator<Item = &'arg str>>(
     par: &bald_par::Par,
@@ -418,384 +415,19 @@ fn check_lld_globs(diagnostics: &Diagnostics, state: &ParseState<'_>) -> Result<
     Ok(())
 }
 
-struct FinalizedOptions {
-    build_id: Option<bald_args_elf::BuildId>,
-    separate_debug_file: Option<PathBuf>,
-    time_trace: Option<PathBuf>,
-}
-
-fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Result<FinalizedOptions> {
-    state.diagnostics.args.print_map = state.common.print_map;
-    state.diagnostics.args.trace_symbols = std::mem::take(&mut state.elf_link.reports.traced);
-    bald_args_lto::validate_elf(state)?;
-    if state.common.mode.lld() || state.pe.lld_link {
-        check_lld_globs(diagnostics, state)?;
-    }
-    let selection = std::mem::take(&mut state.elf_layout.build_id);
-    let ignored_style = matches!(selection, bald_args_build_id::Selection::IgnoredStyle);
-    let build_id = selection.resolve()?;
-    bald_args_startup::prepend(state);
-    if !state.common.args.output_explicit
-        && let Some(output) = state.script.output_from_script.take()
-    {
-        state.common.args.output = output;
-        state.common.args.output_explicit = true;
-    }
-    if state.common.generic_ppc
-        && !state.common.mode.lld()
-        && !state.common.mode.shared()
-        && !state.common.mode.pie()
-        && !state.common.mode.relocatable()
-    {
-        state.common.args.image_base.get_or_insert(0x0180_0000);
-    }
-    // GNU's bare-metal emulation defaults (TARGET2 as REL32, ...) are not LLD's.
-    state.optimization.args.arm.bare_metal &= !state.common.mode.lld();
-    if !state.common.mode.lld()
-        && !state.common.mode.relocatable()
-        && state.optimization.args.arm.bare_metal
-        && state.script.script_sections.is_none()
-    {
-        state.elf_link.z.relro = false;
-        if !state.elf_layout.args.section_start.iter().any(|(name, _)| name == ".stack") {
-            state.elf_layout.args.section_start.push((".stack".into(), 0x80000));
-        }
-        state.elf_dynamic.args.defsyms.push(("_stack".into(), 0x80000));
-    }
-    // Event endpoints still name the source command program. INSERT can prune
-    // duplicate PROVIDEs, so preserve that program before applying its ranges.
-    bald_args_defsym_order::implicit::snapshot(&mut state.script.script_sections, &mut state.elf_dynamic);
-    if let Some(sections) = state.script.script_sections.as_mut()
-        && sections.pending_inserts
-    {
-        bald_script_inserts::apply(sections)?;
-        sections.pending_inserts = false;
-    }
-    let dynamic = &mut state.elf_dynamic;
-    let ordered_defsyms_only = bald_args_script::ordered_defsym_assignments(
-        &mut state.script.script_sections,
-        dynamic,
-        state.common.mode.relocatable(),
-        state.common.mode.lld(),
-    )?;
-    state.script.defsyms_only = bald_args_script::add_defsym_assignments(
-        &mut state.script.script_sections,
-        &dynamic.defsym_exprs,
-        &mut dynamic.args.defsyms,
-        &mut dynamic.args.defsym_aliases,
-        state.common.mode.relocatable(),
-        state.common.mode.lld(),
-    )? || ordered_defsyms_only;
-    if state.common.mode.lld() {
-        state.script.defsyms_only |= promote_wrapped_definitions(
-            &mut state.script.script_sections,
-            &mut dynamic.args.defsyms,
-            &mut dynamic.args.defsym_aliases,
-            &dynamic.args.wrap,
-        );
-    }
-    let mut sections = state.script.script_sections.as_mut();
-    if let Some(script) = sections.as_deref_mut() {
-        script.lld = state.common.mode.lld();
-    }
-    if state.common.mode.lld() {
-        bald_script_wrap::roots::original_reads(
-            sections.as_deref(),
-            &dynamic.args.defsym_aliases,
-            &dynamic.args.wrap,
-            &mut dynamic.args.wrap_script_reads,
-        );
-        bald_script_wrap::rename_value_names(&mut dynamic.args.defsyms, &dynamic.args.wrap);
-        bald_script_wrap::rename_assignments(
-            sections.as_deref_mut(),
-            &mut dynamic.args.defsym_aliases,
-            &dynamic.args.wrap,
-        );
-    }
-    bald_script_wrap::rename_references(sections, &mut dynamic.args.defsym_aliases, &dynamic.args.wrap);
-    bald_args_script::apply_address_overrides(state);
-    if ignored_style {
-        diagnostics.warn(format_args!("unrecognized --build-id style ignored"));
-    }
-    // GNU ld checks only the final map destination, after -w and --fatal-warnings.
-    if state.common.empty_map_file && !state.common.print_map && !state.common.mode.lld() && !state.common.llvm_grammar
-    {
-        diagnostics.warn(format_args!("no file/directory name provided for map output; ignored"));
-    }
-    for value in state.elf_link.ignored_z.drain(..) {
-        if state.common.args.fatal_warnings && !diagnostics.silenced() {
-            return Err(bald_error::invalid_invocation(format!("unsupported option: -z {value}")));
-        }
-        diagnostics.warn(format_args!("-z {value} ignored"));
-    }
-    (state.script.warnings.drain(..)).for_each(|w| diagnostics.warn(format_args!("{w}")));
-    (state.optimization.args.memtag).settle(|w| diagnostics.warn(format_args!("{w}")));
-    match (state.elf_link.args.orphan_handling, state.script.script_sections.as_mut()) {
-        (OrphanHandling::Place, _) => {}
-        (OrphanHandling::Discard, Some(sections)) if sections.insert().is_none() => {
-            sections.set_discard_orphans();
-        }
-        _ => {}
-    }
-    bald_args_script::load_script_named_files(state)?;
-    if !state.common.mode.lld()
-        && let (Some(common), Some(maximum)) = (state.elf_link.z.flags.common_page_size, state.elf_link.z.max_page_size)
-        && common > maximum
-    {
-        bail!("common page size ({common:#x}) > maximum page size ({maximum:#x})");
-    }
-    if let (order @ (SectionOrder::SortByName | SectionOrder::SortByAlignment), Some(sections)) =
-        (&state.elf_layout.args.section_order, state.script.script_sections.as_mut())
-    {
-        bald_script_sort_section::apply(sections, *order == SectionOrder::SortByAlignment);
-    }
-    if state.common.mode.lld() && state.elf_link.args.orphan_handling == OrphanHandling::Discard {
-        bail!("unknown --orphan-handling mode: discard");
-    }
-    state.finish_output_format()?;
-    if state.optimization.args.oformat.is_some() {
-        if !state.common.mode.lld() {
-            state.elf_layout.args.gc_sections = false;
-        }
-        // A raw image has no loader: -pie and -shared cannot apply (gold PR
-        // 21518), so keep the requested address origin while suppressing
-        // ELF-only tables such as .interp and .dynamic.
-        if state.common.mode.shared() || state.common.mode.pie() {
-            state.common.args.image_base.get_or_insert(0);
-        }
-        state.common.mode.suppress_dynamic();
-        state.elf_layout.static_mode = true;
-        state.elf_layout.args.dynamic_linker.clear();
-        state.elf_layout.args.dynamic_linker_given = false;
-        state.elf_layout.args.eh_frame_hdr = false;
-    }
-    if !state.common.mode.lld()
-        && state.optimization.args.oformat.is_none()
-        && let Some(format) = &state.common.information.output_format
-    {
-        // GNU's CLI target replaces the script target for every ELF link.
-        state.script.script_targets.clear();
-        state.script.script_targets.push(format.clone());
-    }
-    bald_args_common::finish_library_search(&mut state.input.inputs, state.common.mode.relocatable());
-    // A replacing script controls .eh_frame_hdr placement, as in GNU ld.
-    if !state.elf_layout.eh_frame_hdr_explicit
-        && (state.optimization.args.oformat.is_some()
-            || state.script.script_sections.as_ref().is_some_and(|sc| sc.insert().is_none()))
-    {
-        state.elf_layout.args.eh_frame_hdr = false;
-    }
-    if state.common.icf == bald_args_state::IcfRequest::SafeThunks {
-        if state.macho.arch.is_some_and(|arch| !arch.is_arm64()) {
-            bail!("--icf=safe_thunks is only supported on arm64 targets");
-        }
-        state.macho.warnings.push("--icf=safe_thunks uses safe ICF without address-taken thunks".into());
-    }
-    if state.macho.platform.variant.is_some() && !state.common.mode.shared() && !state.macho.bundle {
-        bail!("zippered output requires -dylib or -bundle");
-    }
-    if state.macho.bundle_loader.is_some() && !state.macho.bundle {
-        bail!("-bundle_loader can only be used with MachO bundle output");
-    }
-    state.take_script_entry();
-    if !state.elf_dynamic.version_text.is_empty() {
-        state.elf_dynamic.args.version_script = Some(
-            bald_args_implicit_directives::version_files(
-                std::mem::take(&mut state.elf_dynamic.version_text),
-                state.common.mode.lld(),
-            )
-            .map_err(|e| context_error_literal(e, "version script"))?,
-        );
-    }
-    if state.elf_link.default_symver {
-        let output = &state.common.args.output;
-        let name = state.common.args.soname.clone().unwrap_or_else(|| {
-            let base = output.file_name().unwrap_or(output.as_os_str());
-            base.to_string_lossy().into_owned()
-        });
-        let script = state
-            .elf_dynamic
-            .args
-            .version_script
-            .take()
-            .unwrap_or_else(|| bald_version_script::VersionScript::empty(state.common.mode.lld()));
-        state.elf_dynamic.args.version_script = Some(script.with_default_version(&name));
-    }
-    if !bald_args_native::has_link_inputs(state) {
-        bail!("no input files");
-    }
-    if state.elf_link.args.no_define_common && !state.common.mode.shared() {
-        bail!("--no-define-common may not be used without -shared");
-    }
-    normalize_input_paths(state);
-    let root = state.common.args.chroot.clone();
-    // Resolve the logical trace name first so explicit and derived names
-    // pass through the same output-path rebase exactly once.
-    let mut time_trace = std::mem::take(&mut state.common.time_trace).into_trace(&state.common.args.output);
-    bald_chroot::rebase(root.as_deref(), &mut state.common.args.output);
-    if let bald_args_common::GcReport::File(path) = &mut state.elf_link.args.gc_report {
-        bald_chroot::rebase(root.as_deref(), path);
-    }
-    for path in
-        [&mut state.common.args.map_file, &mut state.common.args.dependency_file, &mut time_trace].into_iter().flatten()
-    {
-        bald_chroot::rebase(root.as_deref(), path);
-    }
-    let image = &state.common.args.output;
-    if state.common.repro && state.common.args.reproduce.is_none() {
-        state.common.args.reproduce = Some(bald_args_common::side_output::beside(image, ".repro.tar"));
-    }
-    let separate_debug_file = std::mem::take(&mut state.diagnostics.separate_debug_file)
-        .into_debug(image, |path| bald_chroot::rebase(root.as_deref(), path));
-    Ok(FinalizedOptions { build_id, separate_debug_file, time_trace })
-}
-
 fn finish_parse<'arg>(
     diagnostics: &Diagnostics,
-    mut state: ParseState<'arg>,
+    state: ParseState<'arg>,
     driver: bald_args_pe_gnu::ParserDriver,
     incremental: bald_args_incremental::Hints,
     rejected: Option<&mut Option<RejectedElfInputs<'arg>>>,
 ) -> Result<Args<'arg>> {
-    let pe_gnu = driver.is_pe();
-    // GNU ld's ARM emulation applies --thumb-entry last, over -e and ENTRY.
-    if let Some(symbol) = state.common.args.thumb_entry.as_deref() {
-        let entry = &mut state.common.args.entry;
-        if entry.explicit() && entry.text() != symbol {
-            diagnostics.warn(format_args!("'--thumb-entry {symbol}' is overriding '-e {}'", entry.text()));
-        }
-        entry.set_explicit(symbol);
-    }
-    if state.macho.ld64_syntax && state.diagnostics.args.save_temps {
-        bail!("option -save-temps is not supported by bald: Mach-O LTO keeps no intermediate files");
-    }
-    if state.macho.ld64_syntax
-        && let Some(option) = state.macho.balanced_order.refused()
-    {
-        bail!("option {option} is not supported by bald: sections are not ordered by balanced partitioning");
-    }
-    if state.macho.ld64_syntax
-        && let Some((option, why)) = state.macho.negatable_refusals.refused()
-    {
-        bail!("option {option} is not supported by bald: {why}");
-    }
-    let warn = |warning: &str| diagnostics.warn(format_args!("{warning}"));
-    bald_args_pe_compat::mingw_guard(&mut state.pe, |warning| {
-        diagnostics.mingw_driver_warning(format_args!("{warning}"));
-    });
-    let bp = &state.optimization.args.balanced_order;
-    if (bp.startup || bp.startup_compression) && bp.traces.is_none() {
-        bail!("startup section ordering requires --irpgo-profile");
-    }
-    if bp.enabled() && !state.optimization.args.call_graph_order.is_empty() {
-        bail!("balanced section ordering is incompatible with --call-graph-ordering-file");
-    }
-    // GNU ld's lexsup.c refuses the pair too.
-    if state.elf_link.z.no_section_headers && state.common.mode.relocatable() {
-        bail!("-r and -z nosectionheader may not be used together");
-    }
-    if state.common.mode.lld() && state.elf_link.z.no_section_headers {
-        state.common.args.strip_all = true;
-        state.diagnostics.args.gdb_index = false;
-    }
-    // The kept records would name symbols the stripped table no longer has.
-    if state.common.mode.lld()
-        && state.optimization.args.emit_relocs
-        && state.common.args.strip_all
-        && !state.common.mode.relocatable()
-    {
-        bail!("--strip-all and --emit-relocs may not be used together");
-    }
-    if state.common.mode.relocatable()
-        && (state.common.mode.pie() || state.common.mode.shared())
-        && bald_args_native::is_elf_lld(&state, pe_gnu)
-        && bald_args_native::has_link_inputs(&state)
-        && let Err(error) = bald_args_native::elf_output::resolve(&state, pe_gnu)
-    {
-        RejectedElfInputs::mode_error(rejected, state, pe_gnu);
-        return Err(error);
-    }
-    if pe_gnu && !state.common.mode.lld() && !state.pe.lld_link {
-        bald_args_native::elf_output::check_gnu_filtees(&state).map_err(bald_error::invalid_invocation)?;
-        if state.optimization.args.big_endian == Some(true) {
-            warn("could not find any targets that match endianness requirement");
-        }
-    }
-    let left_shared_mode = state.common.mode.saw_shared() && !state.common.mode.shared();
-    let plain_first = if pe_gnu || state.pe.lld_link {
-        let stripped = state.common.args.strip_debug || state.common.args.strip_all;
-        !state.pe.lld_link && state.pe.pdb.is_none() && !stripped
-    } else {
-        cfg!(unix) && !state.macho.ld64_syntax
-    };
-    let patchable = incremental.patchable.filter(|_| !pe_gnu);
-    let hints = bald_args_incremental::Hints { plain_first, patchable, ..incremental };
-    bald_args_incremental::finish(&mut state, hints);
-    let FinalizedOptions { build_id, separate_debug_file, time_trace } = finalize_state(diagnostics, &mut state)?;
-    state.finish_map_file();
-    if !state.common.mode.lld() && !pe_gnu && !state.pe.lld_link && !state.macho.ld64_syntax {
-        let entry = &state.common.args.entry;
-        let address = entry.explicit() && bald_args_elf_formats::gnu_entry_address(entry.text()).is_some();
-        let replaced = state.script.script_sections.as_ref().is_some_and(|sc| sc.insert().is_none());
-        require_entry(&state.common, &mut state.elf_dynamic, address, replaced);
-    }
-    let no_standard_libraries = state.common.information.no_standard_libraries;
-    let standard_library_dirs = !no_standard_libraries && !state.common.mode.lld() && !pe_gnu;
-    let output_kind = bald_args_native::elf_output::resolve(&state, pe_gnu)?;
-    let ParseState {
-        relink_ignored_args,
-        input,
-        common,
-        elf_layout,
-        elf_link,
-        elf_dynamic,
-        diagnostics,
-        macho,
-        script,
-        mut pe,
-        mut optimization,
-        input_stack: _,
-        pe_size_errors: _,
-        last_wins: _,
-        pe_entry: _,
-        coff_limit_error: _,
-    } = state;
-    optimization.opt_level = Some(macho.optimize);
-    let InputState { inputs, lib_dirs, as_needed, link_static, groups, lld_options, .. } = input;
-
-    let allow_multiple_def = elf_link.z.multiple_definitions.allowed();
-    // LLD's MinGW driver passes it on as -force:multiple, which warns.
-    pe.force_multiple |= allow_multiple_def && matches!(driver, bald_args_pe_gnu::ParserDriver::Mingw);
-    let lld = common.mode.lld();
-    let aux_hash = common.aux_hash;
-    let (icf, threads) = (common.icf.mode(), common.threads.workers());
-    let (files, names) = ((inputs, lib_dirs), (common.args.output.clone(), time_trace));
-    let common = common_args(common.args, &common.mode, &elf_link.z, files, names, icf, threads);
-    let (plugins, llvm_options) = ((elf_link.args.plugin.as_deref(), &elf_link.args.plugins[..]), &common.llvm_options);
-    let plugin_opts = &elf_link.args.plugin_opts;
-    bald_args_pe_compat::mingw_lto(plugins, pe_gnu, plugin_opts, llvm_options, (&mut pe, warn))?;
-    pe.excluded_libraries = elf_dynamic.args.exclude_libs.clone();
-    pe.no_call_graph_profile_sort = !optimization.args.call_graph_profile_sort.enabled();
-    pe.call_graph_order = optimization.args.call_graph_order.clone();
-    pe.call_graph_order_file = optimization.args.call_graph_order_file;
-    let mut elf = build_elf_args(
-        ElfBuildStates { lld, build_id, elf_layout, elf_link, elf_dynamic, diagnostics, script, optimization },
-        (output_kind, left_shared_mode),
-        separate_debug_file,
-        aux_hash,
-        (standard_library_dirs, no_standard_libraries),
-        link_static,
-        as_needed,
-    )?;
-    bald_args_ordering_fragment::apply(&mut elf)?;
-    elf.linking.lld_bracket_error = groups.lld_error();
-    elf.linking.lld_options = lld_options;
-    if elf.linking.in_implib.is_some() && !elf.linking.cmse_implib {
-        bail!("--in-implib may not be used without --cmse-implib");
-    }
-    if elf.linking.cmse_implib || !elf.linking.ld_lld {
-        elf.linking.out_implib = pe.out_implib.clone();
-    }
+    let elf = !driver.is_pe() && !state.pe.lld_link && !state.macho.ld64_syntax;
+    let gnu = elf && driver.grammar() == Driver::Gnu;
+    let steps = &mut steps::Steps { diagnostics, driver, incremental, rejected };
+    let grammar = bald_args_finish::Grammar { gnu, elf, pe: driver.is_pe() };
+    let bald_args_finish::Finished { relink_ignored_args, common, macho, pe, elf } =
+        bald_args_finish::finish(state, grammar, steps)?;
     Ok(Args { driver, relink_ignored_args, common, macho, pe, elf })
 }
 

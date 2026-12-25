@@ -355,6 +355,9 @@ StartGnu	args	args-plain:src/words.rs	if before.gnu {	if before.lld {	some (1, t
 StartMode	args	args-plain:src/words.rs	set_lld(before.lld,	set_lld(before.gnu,	some (1, true, true)	some (1, true, false)	BaldStageCommand	readied
 EntryJoined	args	args-plain:src/finish.rs	if address ||	if !address ||	some [[95, 115, 116, 97, 114, 116]]	some []	CommandFinish	entry_added
 MultipleHanded	args	args-plain:src/finish.rs	allow_multiple_def: z.multiple_definitions.allowed()	allow_multiple_def: !z.multiple_definitions.allowed()	some true	some false	CommandFinish	finished_agrees
+HeaderLost	args	args-finish:src/lib.rs	if state.optimization.args.oformat.is_some() || replaced(state, rest) {	if state.optimization.args.oformat.is_none() || replaced(state, rest) {	some true	some false	CommandSteps	frame_header_same
+ScriptAsked	args	args-finish:src/lib.rs	|| !state.elf_dynamic.defsym_order.is_empty()	|| state.elf_dynamic.defsym_order.is_empty()	true	false	CommandSteps	define_view
+EntryKept	args	args-finish:src/lib.rs	if !grammar.elf || state.common.mode.lld() {	if grammar.elf || state.common.mode.lld() {	some 1	some 0	CommandSteps	enter_run
 ProviderCount	archive-providers	src/lib.rs	counts.iter().all(|&count| count <= 1)	counts.iter().all(|&count| count <= 2)	some (some [[some 1], [some 0, some 2]])	some (some [[some 1], [some 2]])	ProviderLists	group_exact
 ProviderDomain	archive-providers	src/lib.rs	if id >= counts.len() {	if id > counts.len() {	some none	none	ProviderLists	group_exact
 ProviderOutside	archive-providers	src/lib.rs	if id >= providers.len() {	if id > providers.len() {	some (1, [none, some 0])	none	ProviderLists	unique_exact
