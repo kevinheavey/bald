@@ -147,7 +147,7 @@ abbrev symbol (d : DynamicSymbolId) : Nat := UScalar.val (ty := .U32) d
 
 /-- The name of a global as resolution has it, without a version. -/
 def Base (globals : Slice bald_resolve_types.Global) (g : GlobalId) (text : List Std.U8) : Prop :=
-  ∃ global whole, globals.val[UScalar.val (ty := .U32) g]? = some global ∧ bald_resolve_types.Global.name (σ := σ) global = ok whole ∧
+  ∃ global whole, globals.val[UScalar.val (ty := .U32) g]? = some global ∧ bald_resolve_types.Global.impl.name (σ := σ) global = ok whole ∧
     text = whole.val.takeWhile (· ≠ 64#u8)
 
 /-- The symbols that have their names after some turns. -/

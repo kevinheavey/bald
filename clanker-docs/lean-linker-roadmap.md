@@ -2478,7 +2478,7 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
 **Next**
 - The remaining parts of `.dynsym`'s rows: the type of a linker's symbol, LLD's aliases of indirect functions, and `st_other` for PowerPC (`local_entry`, which is translated).
 - The names in the string table: `name_symbols` and `insert_participating` are proved (`SymbolNames`, `LookupNames`), and the texts for the loader are (`LoaderNames`). In links with few symbols, names that
-  share bytes stay readable (`CompactNames`). Open is `build_large`.
+  share bytes stay readable (`CompactNames`). In links with many, `name_in_parallel` gives the same table (`ParallelNames`). Open is LLD's order.
 - Join the parts with `TablesClaim`.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 
