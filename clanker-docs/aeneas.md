@@ -1517,6 +1517,9 @@ loops, but not `dyn` or parallel iterators.
     `impl FnMut` parameter, or that give the closure `&mut` arguments. The fork inlines these calls, so the caller contains the function's code.
     A recursive function, or one without a body in the translation, is not inlined.
   - A closure that captures another closure which is also used later.
+  - A structure with `&mut` fields that implements a trait, passed as `&mut S` to a function that is generic over the trait, such as `Writers` for `Sink`
+    in `bald-gc-pre`. The methods may write through the fields, but not replace a borrow in them. The trait must not have parent traits.
+  - `as_deref_mut` on an `Option<&mut T>` that the function owns, such as an optional output. An `&mut Option<&mut T>` parameter is still rejected.
   - Casts between characters and integers, and loops inside loops over an array of constant strings.
 
 [Why these keep the meaning](#why-changes-to-the-fork-keep-the-meaning) of the program is explained below.
@@ -1616,7 +1619,7 @@ and leave Bald's faster code as it is.
 | A `match` arm that calls a method on an element of a slice ("Nested borrows") | `resolve_symbol` in `bald-resolve-walk` | A helper function |
 | An `if` that stores a borrowed value in a struct behind `&mut`, with code after it ("Nested borrows") | `Cache::resolve` in `bald-output-apply-merge` | Return from each branch |
 | `let Some(x) = rows[i] else`: the value is read by one index and its content by another ("Not allowed to expand enumerations") | `multi_names_at` in `bald-resolve-extract-chosen` | `let Some(&Some(x)) = rows.get(i) else` |
-| A trait implementor that holds `&mut` borrows (ill-typed) | The recorder in `bald-resolve-extract-drain` | Pass what it changes as arguments of the method |
+| A trait implementor that replaces a `&mut` borrow in one of its fields (ill-typed). Without that it works with `lean-fixes` | The recorder in `bald-resolve-extract-drain` | Pass what it changes as arguments of the method |
 | A tuple parameter with both `&mut` and `&` borrows of one lifetime | `serial_step` | Separate parameters |
 | A loop that passes on `&mut` to a struct of borrows and also changes what its fields borrow | `drain_with_threshold` | Pass the struct by value and build it from the same borrows each time. Give a shared borrow in it a lifetime of its own |
 
@@ -1707,6 +1710,9 @@ A test marked `known-failure` must still be rejected.
 - **Inlined calls with closures** (`closure_users.rs`). A call is replaced by the body of the function, with the closure as a variable of the caller. A `return` in
   the body leaves a block around it. The closure has no other user during the call, so the parameter can be another name for it. For
   `&mut dyn FnMut`, the type of the closure replaces the dynamic type. A call through the dynamic type would reach the same closure.
+- **Structures behind a trait** (`kept_borrows.rs`, `replaced_borrows.rs`). A generic function can only change the structure with the methods of the trait. The fork checks
+  that no method puts another borrow into a field, also not through a function that it calls. So at the end each field still holds the borrow
+  from the beginning, and the values behind them are those in the final state. If the check fails, Lean rejects the result as before.
 - **Two mutable lifetimes next to nested shared borrows** (`mut_regions_with_shared.rs`), as in `par.iter_mut(a).zip(par.iter_mut(b)).zip(par.iter(files))`. Each
   lifetime has its own backward function, and this already worked without the nested borrows. Shared borrows give nothing back. Mutable borrows behind
   mutable ones are still rejected.
