@@ -55,6 +55,10 @@ one word, "succeeds". The first half needs more because `Asks` names the finishe
 
 ## What a file has to mean
 
+With `--gc-sections`, a file can also contain unused sections of the inputs, and these are right, too (`Selection.allows`, `Selection.grown`). They are only sections that the option took away: no constructors, notes
+or tables that somebody walks over, and nothing between a `__start_x` and `__stop_x` that the program uses. A file has to name such a section only if something in it is needed, for example a function that the loader calls.
+Code that nothing reaches is not checked.
+
 `Means` lists 26 conditions with a name for each, and the [checker](#checking-a-file) prints the names of those that fail. In short:
 
 - **Contents.** Each section that is in the file has one address, its alignment, its access and its bytes. Constants can be writable if a section of the same name is, since linkers join the two. No two overlap. Each relocated
@@ -66,7 +70,7 @@ one word, "succeeds". The first half needs more because `Asks` names the finishe
 - **Tables that code walks.** Constructors in order, `.init` and `.fini`, `__start_x` to `__stop_x`, and the tables of GCC's startup files.
 - **The kernel.** No two segments share a page, none is both writable and executable, and the other headers lie where they say. A program has its
   headers in memory, where startup code can find them from `__ehdr_start`.
-- **The loader.** Interpreter, needed libraries in order, soname, search paths, flags, exported symbols with versions, sizes and
+- **The loader.** Interpreter (and then a dynamic section), needed libraries in order, soname, search paths, flags, exported symbols with versions, sizes and
   visibility, requested symbols, hash tables, relocations and RELRO.
   The loader or startup code can write each word that it fills in. A static program at a fixed address only has relocations for resolvers.
 - **Unwinding.** A search of `.eh_frame_hdr` finds for each function its own record from the input, with its personality routine and
@@ -114,7 +118,8 @@ python3 link_reference_covered.py "$LEAN_PATH/LinkReferenceCoveredMain"
 
 The checker prints `means`, `differs` with the conditions that fail, or `unknown` if it finds no places for the sections. The search for places is
 [SystemLinkCompare](system-link.md#comparing-other-linkers). It need not be trusted, since `Means` only asks whether places exist
-(`means_of_failures`). `outside`, with exit status 3, means that `System.beyond` leaves the link out.
+(`means_of_failures`). It can be stricter than the statement. If it finds no places at which the file is right, the checker takes those of the linker's own map from `FILE.parts`, if there is one
+([SystemLinkMeaningMap](../verification/SystemLinkMeaningMap.lean), `parts` in [the test](../verification/system_link_meaning.py)). `outside`, with exit status 3, means that `System.beyond` leaves the link out.
 
 Results on 2026-12-24:
 
