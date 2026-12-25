@@ -118,7 +118,9 @@ structure Built (cached : CachedPatch) (c : PatchCandidate) (chash : Std.U64) (t
   each : steps.length = fp.secs.val.length
   sound : ∀ (k : Nat) s, steps[k]? = some s → s.Sound pb fp bytes output windows.val cached.patch_file_off cached.incremental k
   tables : List.Forall₂ (PlanTables.Refreshes pb fp cached.patch_file_off) ((steps.filter fun s => s.defers .Relocations).map (·.i)) tables ∧ ∃ resized : Slice Bool, resized.val = steps.map (·.resized) ∧
-    ∀ s ∈ steps, s.defers .Relocations → PlanTables.Settled pb fp bytes resized cached.incremental s.i
+    -- The words that go into the cache for relocations that name another symbol.
+    ∃ words, PlanRoutes.seen file.additional_checks.val = words.flatten ∧
+      List.Forall₂ (PlanTables.Settled pb fp bytes cached.patch_file_off resized cached.incremental) ((steps.filter fun s => s.defers .Relocations).map (·.i)) words
   symbols : ((∃ s ∈ steps, s.defers .Symbols) ∧ ∃ patched : Slice Bool, patched.val = steps.map (·.patched) ∧
       Symbols pb fp bytes output patched cached.patch_file_off symbols) ∨ (∀ s ∈ steps, ¬ s.defers .Symbols) ∧ symbols = []
   frames : ((∃ s ∈ steps, s.defers .Frames) ∧ PlanFrames.Unwound pb fp bytes cached.patch_file_off frames) ∨
@@ -172,12 +174,13 @@ theorem build_sound {cached : CachedPatch} {c : PatchCandidate} {data : bald_inp
     · simp [core.option.FromResidual.from_residual] at run
     -- The end, for each way to have symbols and unwind records.
     obtain ⟨steps,len,sums,⟨first,e1st,placed⟩,sound⟩ := PlanLoop.sections_sound epl
-    obtain ⟨⟨tables,more,renewed⟩,settled⟩ := PlanTables.relocation_parts_sound et
+    obtain ⟨⟨tables,more,renewed⟩,words,said,settled⟩ := PlanTables.relocation_parts_sound et
     have deref {T : Type} (v : alloc.vec.Vec T) : v.deref.val = v.val := Slice.from_val _ _
     have ends {symbols frames : List PatchSec} {more_ : List SymbolSizeCommit} (parts : file.secs.val = secs.val ++ symbols ++ frames) 
         (same : file.data = data ∧ file.input_size = UScalar.cast .U64 bytes.len ∧ file.branches_changed = (fp.branch_hash != pb.branch_hash) ∧
           file.protected_tails = plan.protected_tails ∧ file.note = c.fields ∧ file.entry_mtime_off = cached.entry_mtime_off ∧ file.new_chash = chash ∧
           file.verified_time = time ∧ file.member_drifts = none ∧ file.key_renames.val = [])
+        (checks : file.additional_checks = c1)
         (sizes : file.symsize_commits.val = plan.sizes.val ++ more_ ∧
           (plan.symbols = true ∧ (∃ v, secs_symsize_commits cached.patch_file_off pb {fp with patch_windows := none} = ok (some v) ∧ v.val = more_) ∨
             ¬ plan.symbols = true ∧ more_ = []))
@@ -189,11 +192,10 @@ theorem build_sound {cached : CachedPatch} {c : PatchCandidate} {data : bald_inp
         by rw [same.2.1]; simp,same.2.2.1,by rw [same.2.2.2.1]; exact sums.tails,
         ⟨first,more_,e1st,placed,by rw [sizes.1,sums.sizes],
           sizes.2.imp (fun h => ⟨sums.symbols.mp h.1,h.2⟩) (fun h => ⟨fun s m d => h.1 (sums.symbols.mpr ⟨s,m,d⟩),h.2⟩)⟩,same.2.2.2.2,?_,len,sound,
-        ⟨sums.relocations ▸ renewed,plan.resized.deref,?_,fun s m d => settled _ ?_⟩,?_,?_⟩
+        ⟨sums.relocations ▸ renewed,plan.resized.deref,?_,words,by rw [checks,said]; simp [PlanRoutes.seen],sums.relocations ▸ settled⟩,?_,?_⟩
       · rw [ef]; cases fp; dsimp only at there; rw [there]
       · rw [parts,more,sums.parts]
       · rw [deref,sums.resized]; simp
-      · rw [sums.relocations]; exact List.mem_map_of_mem (List.mem_filter.mpr ⟨m,by simpa using d⟩)
       · refine one.imp (fun h => ⟨sums.symbols.mp h.1,_,by rw [deref,sums.patched]; simp,h.2⟩) (fun h => ⟨fun s m d => h.1 (sums.symbols.mpr ⟨s,m,d⟩),h.2⟩)
       · refine two.imp (fun h => ⟨sums.frames.mp h.1,h.2⟩) (fun h => ⟨fun s m d => h.1 (sums.frames.mpr ⟨s,m,d⟩),h.2⟩)
     split at run
@@ -225,10 +227,10 @@ theorem build_sound {cached : CachedPatch} {c : PatchCandidate} {data : bald_inp
         obtain rfl := Option.some.inj (ok_injective run)
       all_goals
         first
-          | exact ends (by rw [sum2,sum1]) ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩ ⟨ex,.inl ⟨by assumption,_,wrote,rfl⟩⟩ (.inl ⟨by assumption,is⟩) (.inl ⟨frames_,is'⟩)
-          | exact ends (symbols := []) (by rw [sum2]; simp) ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩ ⟨(List.append_nil _).symm,.inr ⟨by assumption,rfl⟩⟩ (.inr ⟨by assumption,rfl⟩) (.inl ⟨frames_,is'⟩)
-          | exact ends (frames := []) (by rw [sum1]; simp) ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩ ⟨ex,.inl ⟨by assumption,_,wrote,rfl⟩⟩ (.inl ⟨by assumption,is⟩) (.inr ⟨frames_,rfl⟩)
-          | exact ends (symbols := []) (frames := []) (by simp) ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩ ⟨(List.append_nil _).symm,.inr ⟨by assumption,rfl⟩⟩ (.inr ⟨by assumption,rfl⟩) (.inr ⟨frames_,rfl⟩)
+          | exact ends (by rw [sum2,sum1]) ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩ rfl ⟨ex,.inl ⟨by assumption,_,wrote,rfl⟩⟩ (.inl ⟨by assumption,is⟩) (.inl ⟨frames_,is'⟩)
+          | exact ends (symbols := []) (by rw [sum2]; simp) ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩ rfl ⟨(List.append_nil _).symm,.inr ⟨by assumption,rfl⟩⟩ (.inr ⟨by assumption,rfl⟩) (.inl ⟨frames_,is'⟩)
+          | exact ends (frames := []) (by rw [sum1]; simp) ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩ rfl ⟨ex,.inl ⟨by assumption,_,wrote,rfl⟩⟩ (.inl ⟨by assumption,is⟩) (.inr ⟨frames_,rfl⟩)
+          | exact ends (symbols := []) (frames := []) (by simp) ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩ rfl ⟨(List.append_nil _).symm,.inr ⟨by assumption,rfl⟩⟩ (.inr ⟨by assumption,rfl⟩) (.inr ⟨frames_,rfl⟩)
 
 #print axioms symbol_part_sound
 #print axioms compared_exact

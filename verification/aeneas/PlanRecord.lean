@@ -263,6 +263,32 @@ theorem skipped_same {pb : Record} {fp : PlanBuild.Print} {bytes output windows 
     refine ⟨fun h => ?_,fun _ w h => by rw [windows_ h,windowed.2],fun _ w h => by rw [size_ h]; exact windowed.1.symm⟩
     rw [← check,e] at h; cases h
 
+/-- **The windows of a section that is left alone while its table of relocations changed** have the recorded hash. For a table that did not change this is a matter of
+hashes: the windows are made from the table. -/
+theorem skipped_windows {cached : CachedPatch} {c chash time data output} {f : PatchFile} {pb : Record} {fp : PlanBuild.Print}
+    {bytes windows steps tables symbols frames} (built : PlanBuild.Built cached c chash time data output f pb fp bytes windows steps tables symbols frames)
+    (numbered : Numbered σ) {k : Nat} {s : PlanLoop.Step} (at_ : steps[k]? = some s) (alone : s.planned = .Nothing) (few : fp.secs.val.length ≤ 2^32)
+    {j : Nat} {t : PlanLoop.Step} (table : steps[j]? = some t) (changed : t.defers .Relocations)
+    (of : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option Id)) fp.rela_target t.i = ok (some s.id)) :
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) pb.winhash s.i = ok s.sec.winhash := by
+  have sound := built.sound k s at_
+  obtain ⟨resized,are,words,_,settled⟩ := built.tables.2
+  have m : t.i ∈ (steps.filter fun s => s.defers .Relocations).map (·.i) :=
+    List.mem_map_of_mem (List.mem_filter.mpr ⟨List.mem_of_getElem? table,by simpa using changed⟩)
+  obtain ⟨ws,_,s',i,target,index,how⟩ := member settled m
+  obtain rfl := Option.some.inj (ok_injective (of.symm.trans target))
+  have low : s.i.val < 2^32 := by have := (List.getElem?_eq_some_iff.mp sound.sec).1; rw [sound.i]; omega
+  obtain rfl := ok_injective (index.symm.trans (index_of numbered low sound.named))
+  rcases how with ⟨big,_⟩ | again
+  · -- It was not resized.
+    have no : resized.val[s.i.val]? = some false := by
+      rw [are,sound.i,List.getElem?_map,at_]; simp [PlanLoop.Step.resized,alone]
+    simp [Slice.index_usize,no] at big
+  · obtain ⟨_,sec,_,_,has,_,_,same,_⟩ := again.parts
+    have a := PartialLoop.got _ has
+    rw [sound.i,sound.sec] at a
+    rw [Option.some.inj a]; exact same
+
 /-- **Sizes.** A section that gets a new size in the output has it written to the field that `Placed` gives for it. Any other one with bytes in the output kept the recorded size.
 For a section without a place in the output, the size may stay the old one. -/
 theorem size_current {cached : CachedPatch} {c chash time data output} {f : PatchFile} {pb : Record} {fp : PlanBuild.Print}
@@ -400,6 +426,7 @@ theorem no_other_records {cached : CachedPatch} {c chash time data output} {f : 
 #print axioms table_fresh
 #print axioms no_others
 #print axioms skipped_same
+#print axioms skipped_windows
 #print axioms size_current
 #print axioms symbols_current
 #print axioms no_other_sizes
