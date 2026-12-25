@@ -514,6 +514,13 @@ def Means (gap : Nat) (t : Target) (symbolKind size kind : Nat) (addend : Int) (
     | .descriptor => absent x t = true ∨ ∃ q ∈ m.names p n addend, g.described q = some a
     | .descriptorCall => True
 
+/-- `call *x@GOTPCREL(%rip)` and the same jump don't see what the word holds. It can also be another place that runs the function
+which a resolver chose. `old` are the bytes of the section, and `offset` is the place of the field there. -/
+def Runs (t : Target) (symbolKind : Nat) (old : Nat → Nat) (kind offset : Nat) (addend : Int) (p : Nat) : Prop :=
+  symbolKind = 10 ∧ 2 ≤ offset ∧ old (offset-2) = 0xff ∧ (old (offset-1) = 0x15 ∨ old (offset-1) = 0x25) ∧ addend = -4 ∧
+    ∃ n range, formula kind = some (.slot,n,range) ∧ ∃ q ∈ g.memory.names p n addend, l.Quiet x q ∧
+      (g.memory.word q = some (.chosen (l.address x t)) ∨ ∃ a, g.memory.word q = some (.number a) ∧ l.Jumps x g.memory a (.chosen (l.address x t)))
+
 /-- Older names of constructors and destructors. Their priorities count down. -/
 def older (name : Name) : Option Name :=
   if name = ascii ".init_array" then some (ascii ".ctors") else if name = ascii ".fini_array" then some (ascii ".dtors") else none
@@ -573,13 +580,16 @@ def Row (name : List Nat) (runs : Bool) (stop : Nat) : Prop :=
 def Section.cleared (s : Section) : Bool :=
   s.name == ascii ".bss" || (ascii ".bss.").isPrefixOf s.name && !(ascii ".bss.rel.ro").isPrefixOf s.name
 
+/-- Large data (SHF_X86_64_LARGE), which linkers put behind the other data. -/
+def Section.large (s : Section) : Bool := s.flags &&& 0x10000000 != 0
+
 /-- An address serves the purpose of a name that the linker defines. Linkers differ in the exact values. -/
 def Serves (a : Option Nat) : Purpose → Prop
   | .header => let heads := num g.file 32 8
     ∃ p ∈ a, ∀ i, i < 64 ∨ heads ≤ i ∧ i < heads+56*num g.file 56 2 → g.memory (p+i) = some (.byte (byte g.file i))
   | .codeEnd => ∃ p ∈ a, ∀ q ∈ l.kept, (x.at_ q).code = true → (x.at_ q).size ≠ 0 → l.start q+(x.at_ q).size ≤ p
   | .dataEnd => ∃ p ∈ a, (∀ q ∈ l.kept, let s := x.at_ q
-      s.writes = true → s.threads = false → s.size ≠ 0 → if s.zeros then s.cleared = true → p ≤ l.start q else l.start q+s.size ≤ p) ∧
+      s.writes = true → s.threads = false → s.size ≠ 0 → if s.zeros then s.cleared = true → p ≤ l.start q else s.large = false → l.start q+s.size ≤ p) ∧
     ∀ n ∈ l.commons, (commonSize x n).1 ≠ 0 → p ≤ l.common n
   | .end_ => ∃ p ∈ a, ∀ d ∈ l.data x, d.1+d.2.1 ≤ p
   | .table => True
@@ -631,7 +641,7 @@ def Linked (o s n : Nat) (r : Reloc) : Prop :=
   ∃ t kind size, Refers x o r.symbol t kind ∧ Sized x o r.symbol size ∧ l.Has x g (spot x t kind r.addend).1 ∧
     let means := fun k p addend => let u := spot x t kind addend; Means x g l (l.gap o s) u.1 kind size k u.2 p
     match l.changed o s n with
-    | none => means r.kind (l.place o s r.offset) r.addend
+    | none => means r.kind (l.place o s r.offset) r.addend ∨ Runs x g l t kind (x[o]!.byteAt s) r.kind r.offset r.addend (l.place o s r.offset)
     | some _ => ∃ c ∈ l.change x o s n, let a := l.place o s (r.offset-c.back)
         c.back ≤ r.offset ∧
         (∀ i < c.code.length, (∀ f ∈ c.field, i < f.1 ∨ f.1+4 ≤ i) → g.memory (a+i) = some (.byte (c.code[i]!))) ∧
@@ -660,25 +670,30 @@ def Stream (m : Memory) : (a : Nat) → List Nat → Prop
   | a, [] => m.number a 4 = some 0
   | a, p :: ps => p = a ∧ ∃ n ∈ m.number a 4, n ≠ 0 ∧ Stream m (a+4+n) ps
 
-/-- The code of a record in memory, as compilers and linkers write it today: a distance of 4 bytes, then the size. -/
+/-- The code of a record in memory: its first address and its size. They have 4 or 8 bytes, and the address is a distance. The last
+byte of the data in the shared record says which. Letters, a zero and three numbers of a byte come before the length of that data. -/
 def Memory.code (m : Memory) (p : Nat) : Option (Nat × Nat) := do
-  return (← m.names (p+8) 4 0,← m.number (p+12) 4)
+  let shared := p+4-(← m.number (p+4) 4)
+  let letters ← (List.range 8).find? fun i => m.number (shared+9+i) 1 == some 0
+  let data := shared+13+letters
+  let form ← m.number (data+(← m.number data 1)) 1
+  let n ← if form = 0x1b then some 4 else if form = 0x1c then some 8 else none
+  return (← m.names (p+8) n 0,← m.number (p+8+n) n)
 
 /-- With these records, an unwinder finds the right one wherever it stops in a function of the inputs from file `first` on.
-Any other records are for other code. -/
-def Unwinds (first : Nat) (records : List Nat) : Prop :=
+In a list it takes one whose code contains the address. In a sorted table it takes the last one that starts before it. -/
+def Unwinds (sorted : Bool) (first : Nat) (records : List Nat) : Prop :=
   ∀ q, first ≤ q.1 → q.1 < x.size → q.2 < x[q.1]!.sections.size → dropped x q.1 q.2 = false → ∀ f ∈ (x.at_ q).records x[q.1]!, ∀ code size,
     l.covers x q.1 q.2 f code size → size ≠ 0 → let p := l.place q.1 q.2 f.start
       q ∈ l.kept ∧ l.omits q.1 q.2 f.start = false ∧ p ∈ records ∧
       ∀ r ∈ records, r = p ∨ g.memory.number (r+4) 4 = some 0 ∨
-        ∃ c ∈ g.memory.code r, c.1+c.2 ≤ code ∨ code+size ≤ c.1
+        ∃ c ∈ g.memory.code r, code+size ≤ c.1 ∨ if sorted then c.1 < code else c.1+c.2 ≤ code ∨ c.2 = 0
 
 /-- The table for `--eh-frame-hdr`: the version and encodings, the start of the records, their number, and rows with the
-distances from the table to some code and to its record. The rows are sorted, so that an unwinder can search them. -/
+distances from the table to some code and to its record. The rows are sorted by their code. -/
 def Indexed (m : Memory) (a : Nat) (records : List Nat) : Prop :=
   m.number a 4 = some 0x3b031b01 ∧ m.number (a+8) 4 = some records.length ∧
-  let row := fun i => (m.number (a+12+8*i) 4).map fun d => (d+2^31) % 2^32
-  (∀ i, i+1 < records.length → ∃ c ∈ row i, ∃ d ∈ row (i+1), c < d) ∧
+  (records.map m.code).Pairwise (fun c d => ∃ x ∈ c, ∃ y ∈ d, x.1 < y.1) ∧
   ∀ r ∈ records.zipIdx, ∃ d ∈ m.number (a+12+8*r.2) 4, ∃ e ∈ m.number (a+16+8*r.2) 4, ∃ c ∈ m.code r.1,
     c.1 = (a+d+if d < 2^31 then 0 else 2^64-2^32) % 2^64 ∧ r.1 = (a+e+if e < 2^31 then 0 else 2^64-2^32) % 2^64
 
@@ -692,6 +707,12 @@ def Section.stays (s : Section) : Bool :=
 
 /-- Linkers make notes of their own for these. -/
 def Section.replaced (s : Section) : Bool := [".note.gnu.property",".note.gnu.build-id"].any (ascii · == s.name)
+
+/-- The first part of a name, such as `data` for `.data.rel`. Linkers put sections whose names start alike together. -/
+def Section.stem (s : Section) : List Nat := (s.name.drop 1).takeWhile (· != 46)
+
+/-- Some input has a section that starts alike and that the program writes. Then all of them can be writable. -/
+def Joins (s : Section) : Prop := ∃ o ∈ x, ∃ t ∈ o.sections, t.loaded = true ∧ t.writes = true ∧ t.stem = s.stem
 
 /-- Data that nothing writes once the program runs. -/
 def Section.settled (s : Section) : Bool :=
@@ -717,10 +738,10 @@ structure Program (c : Request) : Prop where
   cleared : ∀ n ∈ l.commons, ∀ i < (commonSize x n).1, g.memory (l.common n+i) = some (.byte 0)
   /-- Every reference leads to its definition. -/
   linked : ∀ q ∈ l.kept, ∀ r ∈ x[q.1]!.relocs[q.2]!.zipIdx, l.omits q.1 q.2 r.1.offset = true ∨ Linked x g l q.1 q.2 r.2 r.1
-  /-- The program can write its writable data and run its code, and it can't write anything else except zeros. -/
+  /-- The program can write its writable data and run its code, and it can't write anything else except zeros and what is joined with such data. -/
   allowed : (∀ q ∈ l.kept, let s := x.at_ q
       ¬(s.threads ∧ s.zeros) → ∀ i < s.size, l.omits q.1 q.2 i = false → let f := g.access (l.place q.1 q.2 i)
-        f &&& 4 = 4 ∧ (s.writes = true → f &&& 2 = 2) ∧ (f &&& 2 = 2 → s.writes = true ∨ s.zeros = true) ∧ (s.code = true → f &&& 1 = 1) ∧
+        f &&& 4 = 4 ∧ (s.writes = true → f &&& 2 = 2) ∧ (f &&& 2 = 2 → s.writes = true ∨ s.zeros = true ∨ Joins x s) ∧ (s.code = true → f &&& 1 = 1) ∧
           (s.writes = true → f &&& 1 = 0)) ∧
     ∀ n ∈ l.commons, ∀ i < (commonSize x n).1, g.access (l.common n+i) % 8 = 6
   /-- After startup the C library protects these pages, so nothing else that is writable is there. -/
@@ -752,10 +773,10 @@ structure Program (c : Request) : Prop where
   filled : l.choices.Pairwise fun c d => c.site+8 ≤ d.site ∨ d.site+8 ≤ c.site
   /-- A second address of an indirect function works like the function. -/
   stubs : ∀ f, ∀ a ∈ l.stub f, l.Jumps x g.memory a (.chosen f)
-  /-- Nothing is missing, except for what a command with `--gc-sections` leaves out. -/
+  /-- What the program needs without a reference to it is there. Other sections can be missing if nothing in the program refers to them. -/
   present : ∀ o < x.size, ∀ s < x[o]!.sections.size, let t := x.at_ (o,s)
     t.loaded = true → t.size ≠ 0 → dropped x o s = false → t.replaced = false → t.frames = false →
-      c.collect = false ∨ t.stays = true ∧ t.zeros = false → (o,s) ∈ l.kept
+      t.stays = true → t.zeros = false → (o,s) ∈ l.kept
   /-- An unwind record that isn't left out can lose or get padding at its end, which is zeros. Its length says so, and the
   record of a function has the distance back to the shared record that its file gives it. -/
   recorded : ∀ q ∈ l.kept, ∀ f ∈ (x.at_ q).records x[q.1]!, l.omits q.1 q.2 f.start = false →
@@ -767,9 +788,9 @@ structure Program (c : Request) : Prop where
       ∀ c ∈ f.shared, l.omits q.1 q.2 c = false ∧ g.memory.holds (p+4) 4 .unsigned ((p+4 : Int)-l.place q.1 q.2 c)
   /-- Startup code of the compiler gives the unwinder the records from a place in `.eh_frame` on. The files before it have none there. -/
   registered : ∀ q ∈ l.kept, ∀ r ∈ x[q.1]!.relocs[q.2]!, ∀ o s i kind, Refers x q.1 r.symbol (.inside o s i) kind →
-    (x.at_ (o,s)).frames = true → ∃ records, Stream g.memory (l.place o s i) records ∧ Unwinds x g l o records
-  /-- The unwinder finds the table through its program header. Without any record there is no need for one. -/
-  indexed : c.index = true → (∃ o ∈ x, ∃ s ∈ o.sections, s.records o ≠ []) → ∃ h ∈ g.headers, h.kind = 0x6474e550 ∧ ∃ records, Indexed g.memory h.address records ∧ Unwinds x g l 0 records
+    (x.at_ (o,s)).frames = true → ∃ records, Stream g.memory (l.place o s i) records ∧ Unwinds x g l false o records
+  /-- The unwinder finds the table through its program header, if there is something to find. -/
+  indexed : c.index = true → Unwinds x g l true 0 [] ∨ ∃ h ∈ g.headers, h.kind = 0x6474e550 ∧ ∃ records, Indexed g.memory h.address records ∧ Unwinds x g l true 0 records
   /-- The stack holds no code, unless some file asks for that or doesn't say. -/
   stack : (∃ h ∈ g.headers, h.kind = 0x6474e551 ∧ h.flags % 2 = 0) ∨
     ∃ o < x.size, ∀ s < x[o]!.sections.size, (x.at_ (o,s)).name = ascii ".note.GNU-stack" → (x.at_ (o,s)).code = true
