@@ -4,16 +4,22 @@
 use crate::support::{archive, compile, link, setup_with_ar};
 use bald_test_support_drivers::{CheckedCommand, write_fixture};
 use bald_test_support_wasm_objects::gc_links::archive_bytes;
-use std::path::{Path, PathBuf};
+use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use std::process::Command;
 
 /// Link in `dir` with inputs named relative to it, expecting failure.
 fn refused(dir: &Path, args: &[&str], inputs: &[&PathBuf]) -> String {
     let inputs: Vec<_> = inputs.iter().map(|path| (*path).clone()).collect();
     let output = link(false, args, &inputs, &dir.join("out.wasm"));
-    let stderr = String::from_utf8_lossy(&output.stderr).replace(&format!("{}/", dir.display()), "");
+    let stderr = String::from_utf8_lossy(&output.stderr).replace(&format!("{}{MAIN_SEPARATOR}", dir.display()), "");
     assert_eq!(output.status.code(), Some(1), "{stderr}");
     stderr
+}
+
+/// The system's text for `error`, without the number that Rust adds.
+fn reason(error: std::io::Error) -> String {
+    let text = error.to_string();
+    text.split(" (os error").next().unwrap().to_owned()
 }
 
 #[track_caller]
@@ -27,11 +33,14 @@ fn assert_mentions(stderr: &str, texts: &[&str]) {
 fn an_unwritable_output_names_itself_and_not_a_temporary_file() {
     let Some(t) = setup_with_ar() else { return };
     let object = compile(t.path(), "start", "void _start(void) {}", &[]);
-    let output = link(false, &[], &[object], &t.path().join("missing/out.wasm"));
-    let stderr = String::from_utf8_lossy(&output.stderr).replace(&*t.path().to_string_lossy(), "DIR");
+    let out = t.path().join("missing/out.wasm");
+    let output = link(false, &[], &[object], &out);
+    let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
-    assert_mentions(&stderr, &["cannot create output file DIR/missing/out.wasm: No such file or directory"]);
-    assert!(!stderr.contains(".tmp"), "{stderr}");
+    let reason = reason(std::fs::File::create(&out).unwrap_err());
+    assert_mentions(&stderr, &[&format!("cannot create output file {}: {reason}", out.display())]);
+    let rest = stderr.replace(&*out.to_string_lossy(), "");
+    assert!(!rest.contains(".tmp"), "{stderr}");
 }
 
 /// The trace is written last, and its failure named nothing.
@@ -193,9 +202,11 @@ fn every_missing_input_is_reported_up_to_the_limit() {
     let dir = t.path();
     let start = compile(dir, "start", "void _start(void) {}", &[]);
     let (a, b) = (dir.join("a.o"), dir.join("b.o"));
+    let missing = reason(std::fs::File::open(&a).unwrap_err());
+    let [no_a, no_b] = ["a.o", "b.o"].map(|name| format!("cannot open {name}: {missing}"));
     let inputs = [&a, &start, &b];
     let stderr = refused(dir, &[], &inputs);
-    assert_mentions(&stderr, &["cannot open a.o: No such file", "cannot open b.o: No such file"]);
+    assert_mentions(&stderr, &[&no_a, &no_b]);
     assert_eq!(stderr.matches("cannot open").count(), 2, "{stderr}");
     let stderr = refused(dir, &["--error-limit=1"], &inputs);
     assert_mentions(&stderr, &["cannot open a.o", "too many errors emitted"]);
@@ -206,7 +217,7 @@ fn every_missing_input_is_reported_up_to_the_limit() {
     let (one, two) = (PathBuf::from("-lone"), PathBuf::from("-ltwo"));
     let mixed = [&a, &start, &one, &b, &two];
     let stderr = refused(dir, &[], &mixed);
-    let places = ["cannot open a.o: No such file", "find library one", "cannot open b.o: No such file", "library two"]
+    let places = [&*no_a, "find library one", &no_b, "library two"]
         .map(|text| stderr.find(text).unwrap_or_else(|| panic!("no {text:?} in:\n{stderr}")));
     assert!(places.is_sorted(), "{stderr}");
     let stderr = refused(dir, &["--error-limit=2"], &mixed);
