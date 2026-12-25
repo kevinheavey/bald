@@ -461,7 +461,7 @@ def chosen : Chosen where
   load_at := vec []
   restart_on_conflict := false
   map_walk := ⟨none, none, (), (), 0#usize, (), some ⟨[]⟩, none⟩
-  group_passes := ()
+  group_passes := .Inactive
   weak_definers := ⟨[]⟩
   weak_pairs := vec []
   weak_order := ⟨[]⟩
@@ -656,10 +656,10 @@ theorem takes_turn (w : Waiting) (q : Slice SeedNeeds.Entry) (eq : q.val = [ask]
   obtain ⟨k, packs, -⟩ := ScanQueue.sweep_exact first_visit 0#u32
   have over : bald_resolve_extract_drain.pass_over (table 0#u8 0#u8) chosen (scan w).passed k = ok (chosen, ()) := by
     unfold bald_resolve_extract_drain.pass_over
-    refine (Straight.pass (x := (chosen.map_walk, (), ())) ?_ _).trans rfl
+    refine (Straight.pass (x := (chosen.map_walk, chosen.group_passes, ())) ?_ _).trans rfl
     unfold bald_resolve_extract_drain.pass_over_loop
     rw [unroll_loop]
-    refine (Straight.pass (x := ControlFlow.done (chosen.map_walk, (), ())) ?_ _).trans rfl
+    refine (Straight.pass (x := ControlFlow.done (chosen.map_walk, chosen.group_passes, ())) ?_ _).trans rfl
     unfold bald_resolve_extract_drain.pass_over_loop.body
     exact (Straight.pass (x := none) rfl _).trans rfl
   have no : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_resolve_extract_queue.ReadDefinition) defs 0#usize = ok none := by
@@ -686,7 +686,7 @@ theorem takes_turn (w : Waiting) (q : Slice SeedNeeds.Entry) (eq : q.val = [ask]
   refine (Straight.pass packs _).trans ?_
   refine (Straight.pass over _).trans ?_
   refine (Straight.pass (x := (false, chosen.map_walk)) rfl _).trans ?_
-  refine (Straight.pass (x := (true, ())) rfl _).trans ?_
+  refine (Straight.pass (x := (true, chosen.group_passes)) rfl _).trans ?_
   refine (Straight.pass (x := ask) (by simp [Slice.index_usize, eq]) _).trans ?_
   refine (Straight.pass (x := target) target_ _).trans ?_
   refine (Straight.pass (x := false) (by simp [Slice.index_usize, flags, et]) _).trans ?_
@@ -924,10 +924,10 @@ theorem notes (w : Waiting) (i : Std.Usize) (ei : i.val = 2) :
     rw [alloc.vec.Vec.index_slice_index]; simp [alloc.vec.Vec.index_usize, order, vec, ei]
   have a : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.start i = ok 1#u32 := by
     rw [alloc.vec.Vec.index_slice_index]; simp [alloc.vec.Vec.index_usize, order, vec, ei]
-  obtain ⟨back, mutable, walk⟩ : ∃ back, bald_resolve_extract_chosen.Chosen.visits_mut turned = ok (some (alloc.vec.Vec.deref_mut (vec [(⟨4#u32, 0#u32, 0#u32⟩ : Visit), ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 1#u32⟩])).1, back) ∧
-      (back (some s)).map_walk = chosen.map_walk := by
+  obtain ⟨back, mutable, walk, idle⟩ : ∃ back, bald_resolve_extract_chosen.Chosen.visits_mut turned = ok (some (alloc.vec.Vec.deref_mut (vec [(⟨4#u32, 0#u32, 0#u32⟩ : Visit), ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 1#u32⟩])).1, back) ∧
+      (back (some s)).map_walk = chosen.map_walk ∧ (back (some s)).group_passes = .Inactive := by
     refine ⟨fun o => { turned with order := .Scan ((alloc.vec.Vec.deref_mut (vec [(⟨4#u32, 0#u32, 0#u32⟩ : Visit), ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 1#u32⟩])).2
-      (match o with | some s2 => s2 | _ => (alloc.vec.Vec.deref_mut (vec [(⟨4#u32, 0#u32, 0#u32⟩ : Visit), ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 1#u32⟩])).1)) }, ?_, rfl⟩
+      (match o with | some s2 => s2 | _ => (alloc.vec.Vec.deref_mut (vec [(⟨4#u32, 0#u32, 0#u32⟩ : Visit), ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 1#u32⟩])).1)) }, ?_, rfl, rfl⟩
     unfold bald_resolve_extract_chosen.Chosen.visits_mut
     exact (Straight.pass (x := alloc.vec.Vec.deref_mut (vec [(⟨4#u32, 0#u32, 0#u32⟩ : Visit), ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 1#u32⟩])) rfl _).trans rfl
   have equal : bald_resolve_extract_pipeline.bald_resolve_scan_order.Visit.Insts.CoreCmpPartialOrdVisit.partial_cmp first_visit ⟨4#u32, 0#u32, 1#u32⟩ = ok (some Ordering.eq) := by
@@ -951,7 +951,7 @@ theorem notes (w : Waiting) (i : Std.Usize) (ei : i.val = 2) :
       refine (Straight.pass (x := ()) rfl _).trans ?_
       refine (Straight.pass (x := 0#u32) rfl _).trans ?_
       exact (Straight.pass (x := ()) rfl _).trans rfl
-    exact (Straight.pass (x := ()) rfl _).trans rfl
+    exact (Straight.pass (x := .Inactive) (by rw [idle]; rfl) _).trans rfl
 
 /-- The loaded member asked for nothing, so nothing new waits. -/
 theorem nothing_new (w : Waiting) (q : Slice SeedNeeds.Entry) (eq : q.val = [ask]) (i : Std.Usize) (fl : Slice Bool) :
