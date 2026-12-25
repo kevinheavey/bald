@@ -297,11 +297,110 @@ def assumptions (ours : Name → Bool) (type : Expr) : MetaM (String × Array St
     let result := (result.getAppFn.constName?.map privateToUserName).getD .anonymous
     return (if count == 0 then if inner then "inner" else "closed" else "open",found.toList.eraseDups.toArray,result.toString)
 
+/-- How many arguments of a theorem supply its hypotheses: all up to the last proposition. -/
+def supplied (c : Name) : MetaM Nat := do
+  let some info := (← getEnv).find? c | return 0
+  forallTelescope info.type fun xs _ => do
+    let mut last := 0
+    for h : i in [0:xs.size] do if ← isProp (← inferType xs[i]) then last := i + 1
+    return last
+
+/-- How many hypotheses each constant needs, those to look for, whether an expression has one of these, the expressions seen below which
+last variable, and the constants found. -/
+structure Applied where
+  needs : NameMap Nat := {}
+  wanted : NameSet := {}
+  has : Std.HashMap Expr Bool := {}
+  seen : Std.HashSet (Option FVarId × Expr) := {}
+  names : NameSet := {}
+
+abbrev AppliedM := StateRefT Applied MetaM
+
+partial def Applied.mentions (e : Expr) : AppliedM Bool := do
+  match e with
+  | .const c _ => return (← get).wanted.contains c
+  | .app .. | .lam .. | .forallE .. | .letE .. | .mdata .. | .proj .. =>
+    if let some known := (← get).has[e]? then return known
+    let found ← match e with
+      | .app f a => mentions f <||> mentions a
+      | .lam _ t b _ | .forallE _ t b _ => mentions t <||> mentions b
+      | .letE _ t v b _ => mentions t <||> mentions v <||> mentions b
+      | .mdata _ b | .proj _ _ b => mentions b
+      | _ => pure false
+    modify fun s => { s with has := s.has.insert e found }
+    return found
+  | _ => return false
+
+/-- Find the constants to which a proof hands all hypotheses, none of which rests on something that the proof itself assumes, as `h` in
+`fun h => ...`. `vars` are the variables around `e`, each with whether it is such an assumption. The theorem's own hypotheses are not, and
+neither is what the proof takes apart, as in `obtain ⟨x,h⟩ := there`, or has shown, as with `have`, unless that rests on an assumption. -/
+partial def applied (vars : Array (Expr × Bool)) (e : Expr) : AppliedM Unit := do
+  unless ← Applied.mentions e do return
+  let place := (if e.hasLooseBVars then vars.back?.map (·.1.fvarId!) else none,e)
+  if (← get).seen.contains place then return
+  modify fun s => { s with seen := s.seen.insert place }
+  let rests (e : Expr) : Bool := e.hasLooseBVars && (List.range vars.size).any fun i => vars[vars.size-1-i]!.2 && e.hasLooseBVar i
+  let take (c : Name) (args : Array Expr) : AppliedM Unit := do
+    let s ← get
+    if s.wanted.contains c && !s.names.contains c && (s.needs.find? c).getD 0 ≤ args.size && !args.any rests then
+      modify fun s => { s with names := s.names.insert c }
+  -- Go below binders. Something supplies the first `values.length`, and all of them if `taken` says whether that rests on an assumption.
+  let rec under (vars : Array (Expr × Bool)) (e : Expr) (values : List Bool) (taken : Option Bool) : AppliedM Unit := do
+    match e with
+    | .lam x t b i =>
+      let t := t.instantiateRev (vars.map (·.1))
+      withLocalDecl x i t fun y => do
+        let rest ← match values.head? <|> taken with
+          | some rest => pure rest
+          | none => if i == .instImplicit then pure false else isProp t
+        under (vars.push (y,rest)) b values.tail taken
+    | .mdata _ e => under vars e values taken
+    | _ => applied vars e
+  match e with
+  | .lam .. => under vars e [] none
+  | .letE x t v b _ =>
+    applied vars v
+    let all := vars.map (·.1)
+    withLetDecl x (t.instantiateRev all) (v.instantiateRev all) fun y => applied (vars.push (y,rests v)) b
+  | .mdata _ e | .proj _ _ e => applied vars e
+  | .const c _ => take c #[]
+  | .app .. =>
+    let args := e.getAppArgs
+    let f := e.getAppFn
+    if f.isLambda then
+      args.forM (applied vars)
+      return ← under vars f (args.toList.map rests) none
+    let mut single : Option Nat := none
+    if let .const c _ := f then
+      take c args
+      if let some m ← getMatcherInfo? c then
+        if m.numAlts == 1 then single := some m.getFirstAltPos
+      else if c.isStr && ["casesOn","rec","recOn"].contains c.getString! then
+        if let some (.inductInfo i) := (← getEnv).find? c.getPrefix then
+          if i.ctors.length == 1 && !i.isRec then
+            single := some (i.numParams + 1 + (if c.getString! == "rec" then 0 else i.numIndices + 1))
+      else if c == `Exists.elim then single := some 4
+    else applied vars f
+    for h : k in [0:args.size] do
+      if single == some k then under vars args[k] [] (some ((args.eraseIdx! k).any rests)) else applied vars args[k]
+  | _ => return
+
+/-- The constants among `used` that need no hypotheses, or that this theorem or definition hands all of them. -/
+def appliedBy (info : ConstantInfo) (used : Array Name) (needs : NameMap Nat) : MetaM (Array Name × NameMap Nat) := do
+  let mut needs := needs
+  for c in used do unless needs.contains c do needs := needs.insert c (← supplied c)
+  let wanted := used.filter fun c => (needs.find? c).getD 0 > 0
+  let some value := info.value? (allowOpaque := true) | return (used,needs)
+  let ((),found) ← (forallBoundedTelescope info.type info.type.getNumHeadForalls fun xs _ => do
+    applied #[] (value.beta xs) : AppliedM Unit).run { needs, wanted := NameSet.ofArray wanted }
+  return (used.filter fun c => (needs.find? c).getD 0 == 0 || found.names.contains c,needs)
+
 /-- One line for each theorem and definition of the proofs, for the graph of what rests on what: its name and file, `closed` or `open`
 for a theorem and `def` otherwise, the constants of the proofs that its proof or value uses, what it assumes and the predicate that it proves. -/
 def writeGraph (home : NameMap Name) (own : Array (Name × Name)) (path : String) : MetaM Unit := do
   let env ← getEnv
   let mut lines := #[]
+  let mut needs : NameMap Nat := {}
   -- The modules of this repository have simple names, unlike nearly all of the libraries.
   let source? (m : Name) : Option Name := home.find? m <|> do
     let module := env.header.moduleNames[(← env.getModuleIdxFor? m)]!
@@ -314,9 +413,11 @@ def writeGraph (home : NameMap Name) (own : Array (Name × Name)) (path : String
       | _ => continue
     let value := ((info.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]
     let used := value.filter fun m => m != n && (source? m).isSome
+    let (direct,known) ← appliedBy info used needs
+    needs := known
     lines := lines.push <| "\t".intercalate [(privateToUserName n).toString,file.toString,kind,
       " ".intercalate (used.toList.map fun m => s!"{(source? m).getD .anonymous}:{privateToUserName m}"),
-      " ".intercalate why.toList,result]
+      " ".intercalate why.toList,result," ".intercalate (direct.toList.map fun m => s!"{(source? m).getD .anonymous}:{privateToUserName m}")]
   IO.FS.writeFile path ("\n".intercalate lines.toList ++ "\n")
 
 end Returns
@@ -385,6 +486,7 @@ def elabCheckFiles : CommandElab := fun stx => do
       if let some i := env.getModuleIdx? name then translated := translated ++ env.header.moduleData[i]!.constNames
     let proofs := own.filter fun (_, file) => !generated.contains file
     liftTermElabM <| reportReturns translated proofs (strings stx[3][3])
-  if let some path := stx[4][1].isStrLit? then liftTermElabM <| writeGraph home own path
+  if let some path := stx[4][1].isStrLit? then
+    liftTermElabM <| withTheReader Core.Context ({· with maxHeartbeats := 0}) <| writeGraph home own path
 
 end
