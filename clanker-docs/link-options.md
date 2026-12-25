@@ -77,8 +77,8 @@ Details that differ from GNU ld or LLD:
 - `--unique` and `--unique=PATTERN` [keep sections apart](link-output.md#relocatable-output) with `-r`, and are errors in a final link.
   `--force-group-allocation` changes nothing there. `-Ur` is `-r`, as in GNU ld for ELF. LLD has neither `-Ur` nor patterns.
 - After `--copy-dt-needed-entries` or `--add-needed`, a library that the program needs also offers the libraries behind it, as if they came
-  last after `--as-needed`. LLD has neither. `--no-copy-dt-needed-entries` after it is an error, so use `--push-state` and `--pop-state`. If a
-  library before the option already needs the same library, GNU ld doesn't offer it, contrary to its manual. Bald and the reference do.
+  last after `--as-needed`. This counts for the libraries up to `--no-copy-dt-needed-entries`. LLD has neither. If a library before the option already
+  needs the same library, GNU ld doesn't offer it, contrary to its manual. Bald and the reference do.
 - `--retain-symbols-file` names the only symbols that `.symtab` keeps, and `-r` also keeps those that a relocation needs. Of it, `-s` and `-S`,
   the last one counts. A second one is an error, as in GNU ld. It is also an error with `--emit-relocs`, and in LLD's mode, where it hides
   names from the loader. Unlike GNU ld, neither Bald nor the reference keeps the names of source files with it.

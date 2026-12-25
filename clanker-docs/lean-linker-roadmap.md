@@ -2085,7 +2085,6 @@ name, and with `-r` marked `.exports` for removal by the next link. All are fixe
 - We print no warning about a writable and executable segment or an executable stack, so `--fatal-warnings` does not refuse them, unlike in GNU ld.
 - A freestanding static program whose object asks for an executable stack is an error, unless the command has an option such as `-z execstack`. GNU ld links it.
 - LLD 22 refuses an object that asks for an executable stack without `-z execstack`. In its mode we give the program an ordinary stack.
-- `--no-copy-dt-needed-entries` after `--copy-dt-needed-entries` is an error. Without the other option it has no effect, which the claims use.
 - With `OVERLAY` in a script, or with options such as `--relax-gp`, these options are errors, except `-t`, `-y` and `--cref`.
 
 ## Stream 118: the claim for every ELF output

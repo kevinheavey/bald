@@ -8,7 +8,7 @@ def inert : List String := [
    -- The output format, and layout defaults which hold in any case.
    "no-pie-warning", "no-stats", "EL", "check-sections", "no-check-sections",
    "no-rosegment", "rosegment", "xosegment", "no-xosegment", "no-strip-discarded", "strip-discarded",
-   "ctors-in-init-array", "text-reorder", "no-text-reorder", "no-copy-dt-needed-entries", "no-add-needed",
+   "ctors-in-init-array", "text-reorder", "no-text-reorder",
    "no-ld-generated-unwind-info", "ld-generated-unwind-info", "disable-linker-version", "no-gdb-index",
    "no-debug-names", "no-android-memtag-note", "no-apply-dynamic-relocs", "no-execute-only", "incremental",
    "no-incremental", "sort_common", "sort-common", "traditional-format", "force-exe-suffix", "Qy",
