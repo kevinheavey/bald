@@ -69,6 +69,8 @@ structure Missing where
   fatal : Bool := false
   /-- Print no messages, so that none becomes an error. -/
   quiet : Bool := false
+  /-- `--noinhibit-exec`: write the output in spite of undefined names and several definitions, and print messages for them. -/
+  force : Bool := false
 
 structure Loading where
   /-- Keep a certain sequence of AArch64 instructions away from the end of
@@ -220,6 +222,10 @@ def Job.stacked (j : Job) : Bool := j.given.any ["-z execstack","-z noexecstack"
 /-- How a job notes `--strip-all` with `--emit-relocs`. -/
 def namelessRecords := "--strip-all with --emit-relocs"
 
+/-- Whether `--noinhibit-exec` counts. In LLD, `--fatal-warnings` undoes it. -/
+def Job.forced (j : Job) : Bool :=
+  j.loading.missing.force && !(j.options.flavor == some .lld && j.loading.missing.fatal && !j.loading.missing.quiet)
+
 /-- Settings that no stage here can follow. A comparison with the file of another linker can. -/
 def foreignSettings := ["--unique","--compress-debug-sections=zstd","-z retpolineplt",namelessRecords]
 
@@ -232,7 +238,7 @@ def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data",
   "-z undefs","-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
   "-z muldefs","-z dynamic-undefined-weak","-z nodynamic-undefined-weak","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419","--package-metadata",
   "--Ttext","--Tdata","--Tbss","--section-start","--nmagic","--omagic",
-  "--version-exports-section","--undefined-glob","--error-execstack","--error-rwx-segments","--print-gc-sections","--print-memory-usage"] ++ foreignSettings
+  "--version-exports-section","--undefined-glob","--noinhibit-exec","--noinhibit_exec","--error-execstack","--error-rwx-segments","--print-gc-sections","--print-memory-usage"] ++ foreignSettings
 
 /-- Settings of the finishing stage that the older dynamic command, which
 writes no symbol table, would have to ignore. -/

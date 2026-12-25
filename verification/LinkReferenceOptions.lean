@@ -229,6 +229,9 @@ def nullary (name : String) : Option (State → ResultOf State) :=
   -- Only GNU ld has these. The layout stage reads them from the list of given options.
   | "error-execstack" | "error-rwx-segments" | "default-symver" => some fun s =>
     if s.job.options.flavor == some .lld then invalid s!"LLD has no option --{name}" else pure s
+  | "noinhibit-exec" => flag (·.missing ({· with force := true}))
+  | "noinhibit_exec" => some fun s =>
+    if s.job.options.flavor == some .lld then invalid "LLD has no option --noinhibit_exec" else pure (s.missing ({· with force := true}))
   -- Both also search only for archives. In LLD, -N wins over -n in any order.
   | "nmagic" => flag fun s => {s.packed (if s.job.loading.magic == .omagic && s.job.options.flavor == some .lld then .omagic else .nmagic) with
       flags.static := true}
@@ -600,7 +603,7 @@ def parse (s : State) : List String → ResultOf State
 def Loading.open (l : Loading) : Loading :=
   {l with openLibraries := l.openLibraries.or (some true), missing := {l.missing with ignore := l.missing.ignore || !l.noUndefined}}
 
-/-- In GNU ld, -w also hides errors, and the link goes on. Of several definitions the first one stays, and undefined names are zero.
+/-- In GNU ld, -w also hides errors, and the link goes on, as with --noinhibit-exec. Of several definitions the first one stays, and undefined names are zero.
 Other errors that it hides are still errors here. -/
 def Loading.hushed (l : Loading) : Loading := {l with multiple := true, missing := {l.missing with report := true}}
 

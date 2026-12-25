@@ -1387,7 +1387,6 @@ therefore a judgement about projects' own flags and distributions, not a count.
 
 | Options | Who uses them | Stage it touches |
 | --- | --- | --- |
-| `--noinhibit-exec` | Few, in debugging | An output in spite of errors, which the claim has no place for |
 | `--reproduce`, `--time-trace`, `--why-live`, `--why-extract`, `--print-archive-stats`, `--dependent-libraries` | Users of LLD | Reports only, except the last |
 
 The other names are for other machines (Arm, PowerPC), for LTO with LLVM, for Android, or only Bald and LLD have them.
@@ -1929,7 +1928,7 @@ The most common options are done. In GNU ld's and in LLD's mode, the reference t
 - [`--error-rwx-segments` and `--error-execstack`](link-options.md#supported), which only GNU ld has,
 - [the reports](link-output.md#reports) `-t`, `-y`, `--cref`, `--print-gc-sections` and `--print-memory-usage`,
 - [`-d`, `-dc`, `-dp`, `-Ur`, `--unique` and `--force-group-allocation`](link-output.md#relocatable-output), for `-r`, and
-- [`--copy-dt-needed-entries`, `--add-needed`, `--retain-symbols-file`, `--default-symver`, `--version-exports-section` and `--undefined-glob`](link-options.md#supported).
+- [`--copy-dt-needed-entries`, `--add-needed`, `--retain-symbols-file`, `--default-symver`, `--version-exports-section`, `--undefined-glob` and `--noinhibit-exec`](link-options.md#supported).
 
 `unshared` in [LinkReferenceEquivalence](../verification/LinkReferenceEquivalence.lean) leaves all of them out of the claims. The tests are
 `system_link_options.py`, `system_link_placed.py`, `system_link_reports.py` and `link_relocatable.py`. They compare the files and texts with those of GNU ld, LLD and Bald.

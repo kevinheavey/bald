@@ -368,11 +368,22 @@ def pulling (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result Op
     if seen.contains n then (out,seen) else (out.push n,seen.insert n)).1.toList
   return if o.lazy then {o with pulled := names} else {o with undefined := o.undefined ++ names}
 
+/-- For --noinhibit-exec: undefined names and several definitions are no errors. -/
+def yielding (j : Job) : Job :=
+  if j.forced then {j with loading := j.loading.hushed} else j
+
+/-- What --noinhibit-exec has to report: the first name with several definitions. -/
+def clash (j : Job) (o : Options) (inputs : List Input) : List String :=
+  if !j.forced || j.loading.multiple then [] else
+    match SystemLink.select {o with multiple := false} inputs with
+    | .ok _ => []
+    | .error e => [e]
+
 /-- Stage 1: the script files and other inputs of a job, with its settings. The libraries behind others come last,
 and then the note about the package. -/
 def opened [Disk m] (j : Job) : m (ScriptSource.State × Options × List Input) := do
   let (src,text) ← j.read
-  let o ← settings j (← target src) text
+  let o ← settings (yielding j) (← target src) text
   let inputs ← openInputs ⟨j.finish,o⟩ src.files
   if inputs.isEmpty then Disk.fail ("no input files\n" ++ Command.usage)
   let more ← behind j src o inputs
@@ -420,7 +431,7 @@ def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command
     let x ← SystemLink.prepare own inputs
     let _ ← strictly j (own.execStack && !o.execStack) x
     let missing ← if o.report then (·.overlooked) <$> SystemLink.select o inputs else pure []
-    let warnings := missing.map fun name => s!"undefined reference to `{name}'"
+    let warnings := clash j o inputs ++ missing.map fun name => s!"undefined reference to `{name}'"
     let warnings := warnings ++ if o.orphans == .warn then x.orphans else []
     return (x,SystemLink.Finish.stage j.finish x,described j x {
       warnings, report, named := named inputs x.plan.link

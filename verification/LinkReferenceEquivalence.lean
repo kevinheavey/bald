@@ -83,7 +83,8 @@ def unshared : List String :=
     "package-metadata","Ttext","Tdata","Tbss","section-start","nmagic","omagic","error-execstack","error-rwx-segments",
     "trace","trace-symbol","cref","print-gc-sections","print-memory-usage","d","dc","dp","Ur",
     "unique","force-group-allocation","copy-dt-needed-entries","add-needed",
-    "retain-symbols-file","default-symver","version-exports-section","undefined-glob"] ++ refusedByGnu).map ("--" ++ ·) ++
+    "retain-symbols-file","default-symver","version-exports-section","undefined-glob",
+    "noinhibit-exec","noinhibit_exec"] ++ refusedByGnu).map ("--" ++ ·) ++
   -- Read-only data is then executable too, which the reference doesn't do yet.
   ["-z noseparate-code"] ++
   inertKeywordValues.map ("-z " ++ ·)
