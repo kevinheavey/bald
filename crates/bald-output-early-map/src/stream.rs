@@ -18,6 +18,9 @@ struct State {
     made: VecDeque<OutputPiece>,
     kept: VecDeque<OutputPiece>,
     closed: bool,
+    /// Blocks are to be allocated up to there, and are.
+    reserve: u64,
+    reserved: u64,
     /// Once closed, that much or more is not written.
     leave: usize,
     failed: Option<std::io::Error>,
@@ -25,11 +28,31 @@ struct State {
 
 impl Default for State {
     fn default() -> Self {
-        Self { made: VecDeque::new(), kept: VecDeque::new(), closed: false, leave: usize::MAX, failed: None }
+        Self {
+            made: VecDeque::new(),
+            kept: VecDeque::new(),
+            closed: false,
+            reserve: 0,
+            reserved: 0,
+            leave: usize::MAX,
+            failed: None,
+        }
     }
 }
 
 impl State {
+    /// What to allocate now, before the first piece left is written: what is
+    /// written has its blocks, or gets them with its pages.
+    fn take_unallocated(&mut self) -> Option<(u64, u64)> {
+        if self.reserve <= self.reserved {
+            return None;
+        }
+        let left = self.made.iter().chain(&self.kept);
+        let from = left.flat_map(|piece| &piece.parts).map(|&(_, at)| at).min()?.max(self.reserved);
+        self.reserved = self.reserve;
+        (from < self.reserved).then_some((from, self.reserved))
+    }
+
     /// Whether to leave the rest, with `begun` bytes of a piece.
     fn leaves(&self, begun: usize) -> bool {
         let size = |piece: &OutputPiece| piece.parts.iter().map(|(range, _)| range.len()).sum::<usize>();
@@ -87,6 +110,10 @@ impl OutputStream for FileStream {
         self.queue.state.with(|state| if made { &mut state.made } else { &mut state.kept }.push_back(piece));
         self.queue.changed.notify_one();
     }
+
+    fn reserve(&self, size: u64) {
+        self.queue.state.with(|state| state.reserve = state.reserve.max(size));
+    }
 }
 
 impl Drop for FileStream {
@@ -112,9 +139,19 @@ impl Queue {
                     if state.leaves(0) {
                         return None;
                     }
-                    state.made.pop_front().or_else(|| state.kept.pop_front())
+                    let wanted = state.take_unallocated();
+                    state.made.pop_front().or_else(|| state.kept.pop_front()).map(|piece| (piece, wanted))
                 },
             );
+            let next = next.map(|(piece, wanted)| {
+                // It only saves time: writing allocates what is left.
+                if let Some((from, to)) = wanted
+                    && bald_large_folio_output::large_folios(file)
+                {
+                    let _ = rustix::fs::fallocate(file, rustix::fs::FallocateFlags::KEEP_SIZE, from, to - from);
+                }
+                piece
+            });
             let Some(OutputPiece { bytes, mut parts }) = next else { return };
             parts.reverse();
             let mut left: usize = parts.iter().map(|(range, _)| range.len()).sum();
@@ -163,7 +200,7 @@ pub fn write(file: &std::fs::File, pieces: Vec<OutputPiece>) -> std::io::Result<
 }
 
 /// Written at a time: what finishing may have to wait for.
-const STEP: usize = 8 << 20;
+const STEP: usize = 2 << 20;
 
 /// What one job writes of the file: a large folio.
 const JOB: usize = 2 << 20;
@@ -208,6 +245,8 @@ mod tests {
             let parts = vec![(from + 99..to, from as u64 + 99), (from..from + 99, from as u64)];
             stream.write(OutputPiece { bytes: OutputBytes::Shared(bytes.clone()), parts }, from % 2 == 0);
         }
+        stream.reserve(size as u64);
+        stream.write(OutputPiece { bytes: OutputBytes::Owned(vec![0; 9]), parts: vec![(0..9, size as u64 - 9)] }, true);
         let left = stream.finish(1).unwrap();
         file.set_len(size as u64).unwrap();
         let mut out = std::fs::read(output.path()).unwrap();

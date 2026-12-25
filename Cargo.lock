@@ -19931,6 +19931,7 @@ dependencies = [
  "bald-error",
  "bald-input-file-name",
  "bald-par",
+ "bald-parallel-write",
  "bald-pdb-linker",
  "bald-pdb-model",
  "bald-pdb-msf-file",

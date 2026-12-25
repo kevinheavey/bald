@@ -225,10 +225,7 @@ pub fn pdb<'a>(
                 Some(start)
             })
             .collect();
-        let mut contributions = Vec::with_capacity(grouped.iter().map(Vec::len).sum());
-        for group in grouped {
-            contributions.extend(group);
-        }
+        let contributions = bald_parallel_write::par_flatten(par, grouped);
         let library = |path: &str| match &options.pdb_source_path {
             Some(base) => source_path(base, path),
             None => bald_pe_write_types::pdb_working_path(path),

@@ -132,6 +132,9 @@ impl<'o> Placer<'o> {
         if let Some(error) = state.failed {
             return Err(error);
         }
+        if let Some(out) = self.out {
+            out.reserve(u64::from(state.block) * self.block_size as u64);
+        }
         let (mut blocks, mut digests, mut streams) = (Vec::new(), Vec::new(), Vec::new());
         for row in self.rows {
             let row = row.into_inner().context("a PDB module has no stream")?;

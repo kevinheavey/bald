@@ -10815,6 +10815,34 @@ planning after it and 110 to write; Bald 125, 370, 300 and 150.
   hashed one by one. Left: the walk's hash sets (35 ms), and weak aliases taken
   in order three times (12 ms each).
 
+### Eighth round (2026-12-25)
+
+Medians, with a pause of 1.5 s before each link of either linker: a link
+right after one of Mold's starts at lower clocks (442 ms of Godot's, not 424).
+
+| Workload | Before | After | Mold 3.1.0 | Ratio |
+| --- | --- | --- | --- | --- |
+| Debug Clang | 926 ms | 887 ms | 1,208 ms | 1.36 |
+| Godot | 443 ms | 437 ms | 575 ms | 1.32 |
+| Chromium | 3,950 ms | 3,946 ms | 5,167 ms | 1.31 |
+
+- Without `/opt:ref`, import planning looks at each object's undefined symbols,
+  which are listed, not at all symbols: 7 ms of Debug Clang, not 25.
+- The PDB's blocks are allocated by the thread that writes it once its modules
+  have their places, its free-page maps are faulted in by every worker, and the
+  linker's contributions are put together by every worker: 5 to 15 ms.
+- No gain, each measured on these three:
+  - more than 16 workers after selection where there is a PDB: 20 took 1% and
+    28 took 7% longer on Debug Clang, as image copy and type merge slow down;
+  - copying streams to the PDB's mapping as they are made, its pages faulted
+    in ahead by 2 to 8 threads: the end of the link got 30 ms shorter, and the
+    image phase as much longer;
+  - allocating a guess of the PDB's size before anything is written;
+  - a copy of the leader's symbol in each COMDAT definition: 20 ms longer, as
+    parsing writes more;
+  - tables in place of matching each symbol record's kind;
+  - a budget for huge pages of a quarter to all of the input's size.
+
 ## Slowdowns of the audits of 23 to 25 December (4-core cloud VM, 2026-12-25)
 
 [BENCHMARKS.md](BENCHMARKS.md#before-and-after-the-audits-of-23-to-25-december-2026)
