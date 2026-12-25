@@ -102,7 +102,7 @@ private theorem part_named {idx b mode f md s p} (known : Targets.Static mode) (
 
 /-- **A selected part is a section of a selected file, or a COMMON symbol.** -/
 theorem Decoded.known (decoded : Decoded d opt i ps) {gc : Bool} {start : Defn} {p : Part} (mp : p ∈ alive gc opt i ps start) :
-    (p.flags &&& 5 = 1 ∧ Named.usual p.name = 1 ∧ p.name ∈ [".bss",".lbss"].map LinkReserved.ascii ∧ p.block.object.fileSlot = none) ∨
+    (p.flags &&& 5 = 1 ∧ Named.usual p.name = 1 ∧ p.name ∈ [".bss",".lbss"].map LinkReserved.ascii ∧ p.block.object.fileSlot = none ∧ p.flags &&& 0x400 = 0) ∨
       ((p.note = true → LinkNote.family p.name = true) ∧ p.flags &&& 0x80000000 = 0 ∧ p.block.object.fileSlot ≠ none) ∧ ∀ files, Contents d files → ∃ x, Contributes files i x ∧ SectionOf x p := by
   obtain ⟨ms,a,members,read⟩ := decoded.read
   obtain ⟨units,loaded,more⟩ := bind_read read
@@ -162,8 +162,9 @@ theorem Decoded.known (decoded : Decoded d opt i ps) {gc : Bool} {start : Defn} 
   · left
     obtain ⟨c,_,rfl⟩ := List.mem_map.mp common
     have all : ∀ l : Bool, (if l then 0x10000003 else 3) &&& 5 = 1 ∧ Named.usual ((if l then ".lbss" else ".bss").toList.map Char.toNat) = 1 ∧
-        (if l then ".lbss" else ".bss").toList.map Char.toNat ∈ [".bss",".lbss"].map LinkReserved.ascii := by decide +kernel
-    exact ⟨(all c.large).1,(all c.large).2.1,(all c.large).2.2,rfl⟩
+        (if l then ".lbss" else ".bss").toList.map Char.toNat ∈ [".bss",".lbss"].map LinkReserved.ascii ∧
+        (if l then 0x10000003 else 3) &&& 0x400 = 0 := by decide +kernel
+    exact ⟨(all c.large).1,(all c.large).2.1,(all c.large).2.2.1,rfl,(all c.large).2.2.2⟩
 end BaldStage
 
 namespace BinDelivers
@@ -228,7 +229,7 @@ variable {σ : Type} [bald_output_apply_types.Foreign σ] {d : BaldStage.Demand}
 
 /-- What is known of an input that the reference selects. -/
 def Known (files : List ByteArray) (i : LinkResolve.Input) (p : Part) : Prop :=
-  (p.flags &&& 5 = 1 ∧ Named.usual p.name = 1 ∧ p.name ∈ [".bss",".lbss"].map LinkReserved.ascii ∧ p.block.object.fileSlot = none) ∨
+  (p.flags &&& 5 = 1 ∧ Named.usual p.name = 1 ∧ p.name ∈ [".bss",".lbss"].map LinkReserved.ascii ∧ p.block.object.fileSlot = none ∧ p.flags &&& 0x400 = 0) ∨
     ((p.note = true → LinkNote.family p.name = true) ∧ p.flags &&& 0x80000000 = 0 ∧ p.block.object.fileSlot ≠ none) ∧ ∃ x, Contributes files i x ∧ SectionOf x p
 
 theorem Known.fair (sep : Separate gc files i) {p : Part} : Known files i p → Fair p
@@ -419,6 +420,51 @@ theorem Kept.alone (D : Kept d sizes s m b t out last all meant mine tail) (sep 
     rw [same,no] at yes
     cases yes
 
+/-- **An output section takes memory, and is thread-local exactly if its parts are.** -/
+theorem Kept.lodged (D : Kept d sizes s m b t out last all meant mine tail) (sep : Separate gc files i)
+    (stored : ∀ a ∈ all, Loaded a → ∃ x, Contributes files i x ∧ SectionOf x (meant a)) (parts : ∀ p ∈ t.job.parts, Known files i p)
+    {p : Part} (c : Copied s m t p) {o : Out} (at_ : s.outputs[out p.block.id]? = some o) : BaldStage.Lodges o p := by
+  by_cases here : ∃ a ∈ all, Loaded a ∧ meant a = p
+  case neg =>
+    obtain ⟨o',at',_,_,_,lodges⟩ := D.added p c fun a ma la eq => here ⟨a,ma,la,eq⟩
+    rw [at_] at at'; cases at'; exact lodges
+  obtain ⟨a,ma,la,rfl⟩ := here
+  obtain ⟨o',at',made⟩ := D.made a ma la
+  rw [at_] at at'; cases at'
+  obtain ⟨u,sec,_⟩ := made.kept
+  have means : ∀ c' ∈ all, c'.2.1 = a.2.1 → BinRows.Means c'.1 (meant c') := fun c' mc eq => D.means c' mc (D.level a ma c' mc eq la)
+  have marks := made.marks u sec
+  obtain ⟨x,hx,like⟩ := stored a ma la
+  have tls (f : Nat) : isTls f = f.testBit 10 := by
+    unfold isTls
+    rw [show (0x400 : Nat) = 2^10 from rfl,Nat.and_two_pow]
+    cases f.testBit 10 <;> simp
+  have eq_bit {f g : Nat} (h : f &&& 0x400 = g &&& 0x400) : f.testBit 10 = g.testBit 10 := by rw [← tls,← tls]; unfold isTls; rw [h]
+  constructor
+  · refine (marks 1 (.inl rfl)).mpr (.inl ((BinRows.asks D.laid means sec (by decide)).mpr ⟨a,ma,rfl,?_⟩))
+    have h := congrArg (·.testBit 1) (D.means a ma la).plain.1
+    rw [Nat.testBit_and,show Nat.testBit 2 1 = true by decide,Bool.and_true] at h
+    exact h
+  rw [tls,tls,Bool.eq_iff_iff]
+  refine (marks 10 (.inr rfl)).trans ⟨?_,fun yes => .inl ((BinRows.asks D.laid means sec (by decide)).mpr ⟨a,ma,rfl,yes⟩)⟩
+  rintro (yes | ⟨q,mq,_,⟨c',mc,lc,home,near⟩,yes⟩)
+  · obtain ⟨c',mc,home,yes⟩ := (BinRows.asks D.laid means sec (by decide)).mp yes
+    have lc := D.level a ma c' mc home la
+    obtain ⟨y,hy,like'⟩ := stored c' mc lc
+    have together := (BinRows.meets D.laid mc ma (D.means c' mc lc) (D.means a ma la)).mp home
+    unfold Named.together at together
+    simp only [Bool.and_eq_true,beq_iff_eq] at together
+    have same := sep.threads x y hx hy (by unfold Contribution.output; rw [like.called,like'.called]; exact together.1)
+    rw [like.flags,like'.flags] at same
+    rw [eq_bit same]; exact yes
+  · have near : out q.block.id = out (meant a).block.id := near.symm.trans ((D.numbers c' mc a ma lc la).mpr home)
+    have named := D.named parts ma la mq near
+    rcases parts q mq with ⟨_,_,_,_,none_⟩ | ⟨_,y,hy,like'⟩
+    · rw [← tls] at yes; unfold isTls at yes; rw [none_] at yes; cases yes
+    · have same := sep.threads x y hx hy (by unfold Contribution.output; rw [like.called,like'.called]; exact named.symm)
+      rw [like.flags,like'.flags] at same
+      rw [eq_bit same]; exact yes
+
 /-- `.init` and `.fini` hold only sections of that name. -/
 theorem routine_name {n l : List Nat} (h : Named.outputName l = n) (mn : n ∈ [".init",".fini"].map LinkReserved.ascii) : l = n := by
   unfold Named.outputName at h
@@ -498,6 +544,7 @@ theorem Kept.routine (D : Kept d sizes s m b t out last all meant mine tail) (se
 
 #print axioms Kept.gathered
 #print axioms Kept.alone
+#print axioms Kept.lodged
 #print axioms Kept.routine
 #print axioms BaldStage.Decoded.known
 #print axioms BaldStage.Understood.separate

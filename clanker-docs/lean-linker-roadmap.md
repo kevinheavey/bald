@@ -576,10 +576,10 @@ given. Stream 85 should prove the first three:
   ([EmptyData](../verification/aeneas/EmptyData.lean)). Stream 85.
 - `Sits` and `Rests` follow from stages 83 and 84 for an ordinary link ([EdgeParts](../verification/aeneas/EdgeParts.lean)).
   Its `spots` also gives the fields `aligned`, `carried` and `apart` of `Addressed`. Both use `Fits.memory`: the output section of
-  a part takes memory, and is thread-local only if the part is. Stage 83 still assumes this of Bald's binners (`BinDelivers.Kept.lodges`),
-  and stage 84 of the section of a merged name (`Names.output`). Bald and LLD refuse a link that mixes thread-local data with other data in
-  one output section, and GNU ld takes it. The claim leaves such links out (`Separate.threads` and `Separate.commons`), so Bald may refuse them. Stream 83
-  can derive `lodges` from these two.
+  a part takes memory, and is thread-local only if the part is. `Kept.lodged` in [SharedSections](../verification/aeneas/SharedSections.lean)
+  proves this for the sections of Bald's binners, and stage 84 still assumes it of the section of a merged name (`Names.output`). Bald and LLD refuse
+  a link that mixes thread-local data with other data in one output section, and GNU ld takes it. The claim leaves such links out
+  (`Separate.threads` and `Separate.commons`), so Bald may refuse them.
 - The values for the ELF header, which only names such as `__ehdr_start` need.
 
 [A test](../crates/bald/tests/elf_default_layouts/edges_like_the_proof_assumes.rs) computes `Usual` and `Split` for static,
@@ -713,7 +713,8 @@ shows. It has a copy of the conditions, so change both together:
   empty `.bss`. `example_runs` gives `Ran` for every program that the reference can select for this link, and `example_holds` derives Bald's layout from it. The
   example has no command (`Asks`, `Linked`), no constructors, merged sections or unwind records, and nobody ran Bald's `arrange` in Lean for it.
 - LLD mode is open for the whole stage: `ArrangeClaims` is about GNU mode.
-- Merged sections and the note for a build ID go to the output section where GNU ld puts them (`others`, `near`, `added`).
+- Merged sections and the note for a build ID go to the output section where GNU ld puts them (`others`, `near`, `added`). A section of the binners gets
+  `SHF_ALLOC` or `SHF_TLS` later only from such a part (`Made.marks`). One without inputs of the binners has both as its part has them (`added`).
 - COMMON symbols go to the output section called `.bss` (`commons`). This is `common_output` in
   [lib.rs](../crates/bald-layout-bin/src/lib.rs), which calls the proved `get_or_add`. [SharedSections](../verification/aeneas/SharedSections.lean) derives from it that
   they meet the inputs that GNU ld puts there. That this section is writable and has room for them is assumed (`added`).

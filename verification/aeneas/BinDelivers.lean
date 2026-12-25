@@ -80,6 +80,9 @@ structure Made (last : OutSecs) (all : List Place) (meant : Place → Part) (t :
     /- Parts that the binners did not store add their permissions. -/
     ∀ i, i = 0 ∨ i = 2 → (o.flags.val.testBit i = true ↔ s.flags.val.testBit i = true ∨
       ∃ q ∈ t.job.parts, (∀ a ∈ all, Loaded a → meant a ≠ q) ∧ (∃ a ∈ all, Loaded a ∧ a.2.1 = k ∧ out (meant a).block.id = out q.block.id) ∧ q.flags.testBit i = true)
+  /-- They also add that it takes memory, or is thread-local. -/
+  marks : ∀ s, last.secs.val[k]? = some s → ∀ i, i = 1 ∨ i = 10 → (o.flags.val.testBit i = true ↔ s.flags.val.testBit i = true ∨
+      ∃ q ∈ t.job.parts, (∀ a ∈ all, Loaded a → meant a ≠ q) ∧ (∃ a ∈ all, Loaded a ∧ a.2.1 = k ∧ out (meant a).block.id = out q.block.id) ∧ q.flags.testBit i = true)
 
 /-- What the steps after binning keep, except for the order of the inputs. -/
 structure Kept (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : Binding σ) (t : Target) (out : Nat → Nat)
@@ -103,9 +106,7 @@ structure Kept (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (b : B
   /-- The sections of what later steps add. COMMON symbols go to `.bss`. -/
   added : ∀ p, Copied s m t p → (∀ a ∈ all, Loaded a → meant a ≠ p) → ∃ o, s.outputs[out p.block.id]? = some o ∧
     Granted t (fun q => out q.block.id = out p.block.id) o.flags.val ∧ (o.sh_type.val = 8 → p.zeroFill = true) ∧
-      (p.zeroFill = true → o.sh_type.val ≠ 8 → Named.mixed p.name = true)
-  /-- Bald adds the flags of the inputs, and refuses thread-local data next to other data. -/
-  lodges : ∀ p, Copied s m t p → ∀ o, s.outputs[out p.block.id]? = some o → BaldStage.Lodges o p
+      (p.zeroFill = true → o.sh_type.val ≠ 8 → Named.mixed p.name = true) ∧ BaldStage.Lodges o p
   /-- Nothing is said about symbols of the large code model. -/
   small : ∀ p ∈ t.job.parts, Common p → p.name ≠ LinkReserved.ascii ".lbss"
   /-- COMMON symbols go to the output section called `.bss`, which `get_or_add` finds or adds after the binners. -/
@@ -144,6 +145,8 @@ structure Delivered (d : Demand) (sizes : List Nat) (s : Sections) (m : Match) (
   meets : ∀ p ∈ t.job.parts, ∀ q ∈ t.job.parts, out q.block.id = out p.block.id ↔ Named.together p q = true
   alone : ∀ a ∈ all, Loaded a → meant a ∈ t.tls → ∀ p ∈ t.job.parts, out p.block.id ≠ out (meant a).block.id
   threads : ∀ p ∈ t.tls, LinkObjects.isTls p.flags = true
+  /-- An output section takes memory, and is thread-local if its parts are. -/
+  lodges : ∀ p, Copied s m t p → ∀ o, s.outputs[out p.block.id]? = some o → BaldStage.Lodges o p
   tables : ∀ p, Copied s m t p → ∀ n, (BaldStage.cargo p,n) ∈ slotted (pieces meant (mine (out p.block.id)) (tail (out p.block.id))) → ∀ es,
     Spot s m b t.job.source.input es p.block.id (out p.block.id,n)
   arrays : (∀ p ∈ t.job.parts, Order.numbered p.name = true) → ∀ p ∈ t.job.parts, (LinkArrays.family p.name).isSome →
@@ -216,7 +219,7 @@ theorem rows_of_delivered (D : Delivered d sizes s m b t out last all meant mine
             · exact .inr ⟨q,mq,fun c' mc lc eq => stored ⟨c',mc,lc,eq⟩,⟨a,ma,la,rfl,near'.symm⟩,yes⟩
           · exact usual p mp near live i low yes
       · exact .inr same
-    · obtain ⟨o,at_,granted,zero,mixed⟩ := D.added p c fun a ma la eq => stored ⟨a,ma,la,eq⟩
+    · obtain ⟨o,at_,granted,zero,mixed,_⟩ := D.added p c fun a ma la eq => stored ⟨a,ma,la,eq⟩
       exact ⟨o,at_,(D.room _ o at_).1,aligned at_,granted,fun mt live => D.lanes _ mt c live o at_,fun h _ => zero h,mixed,D.lodges _ c o at_⟩
   meets := D.meets
   tables := D.tables

@@ -339,17 +339,21 @@ theorem kept (sel : Selects demand t) : Kept demand [] sections match_ binding t
       · exact .inl (stored p (inside p c.1) common)
     made := fun a ma la => by
       obtain ⟨o,here,s,there,align,kind,flags⟩ := binned_at a ma
-      refine ⟨o,by rw [homes a ma]; exact here,by rw [homes a ma]; exact .refl _,s,there,align,kind,fun i low => ⟨fun yes => .inl (flags ▸ yes),fun h => ?_⟩⟩
-      rcases h with yes | ⟨q,mq,no,at_,yes⟩
-      · exact flags ▸ yes
-      · obtain rfl := unbinned (inner mq) no
-        obtain ⟨c,mc,_,same,near⟩ := at_
-        rw [homes c mc,outs.2.2.2.2.2.1,same] at near
-        rw [near] at there
-        cases there
-        rw [flags]
-        rw [p5.2.2.1] at yes
-        exact yes
+      -- The COMMON symbol adds no flag that `.bss` doesn't have.
+      have adds {i : Nat} (h : s.flags.val.testBit i = true ∨ ∃ q ∈ t.job.parts, (∀ a ∈ all, Loaded a → meant a ≠ q) ∧
+          (∃ c ∈ all, Loaded c ∧ c.2.1 = a.2.1 ∧ out (meant c).block.id = out q.block.id) ∧ q.flags.testBit i = true) : o.flags.val.testBit i = true := by
+        rcases h with yes | ⟨q,mq,no,⟨c,mc,_,same,near⟩,yes⟩
+        · exact flags ▸ yes
+        · obtain rfl := unbinned (inner mq) no
+          rw [homes c mc,outs.2.2.2.2.2.1,same] at near
+          rw [near] at there
+          cases there
+          rw [flags]
+          rw [p5.2.2.1] at yes
+          exact yes
+      refine ⟨o,by rw [homes a ma]; exact here,by rw [homes a ma]; exact .refl _,⟨s,there,align,kind,fun i _ => ⟨fun yes => .inl (flags ▸ yes),adds⟩⟩,fun s' there' i _ => ?_⟩
+      obtain rfl := Option.some.inj (there.symm.trans there')
+      exact ⟨fun yes => .inl (flags ▸ yes),adds⟩
     members := fun k a ma => by
       obtain ⟨mem,eq⟩ := in_all ma; subst eq
       exact ⟨mem,all_loaded a mem,homes a mem⟩
@@ -379,7 +383,9 @@ theorem kept (sel : Selects demand t) : Kept demand [] sections match_ binding t
       | k + 3 => rw [h3]; exact .nil
     added := fun p c no => by
       obtain rfl := unbinned (inside p c.1) no
-      refine ⟨_,by rw [outs.2.2.2.2.2.1]; rfl,.inr fun q mq near live => ?_,fun _ => p5.2.2.2.2.2.1,fun _ h => absurd rfl h⟩
+      refine ⟨_,by rw [outs.2.2.2.2.2.1]; rfl,.inr fun q mq near live => ?_,fun _ => p5.2.2.2.2.2.1,fun _ h => absurd rfl h,?_⟩
+      rotate_left
+      · unfold BaldStage.Lodges; rw [p5.2.2.1]; decide +kernel
       rw [outs.2.2.2.2.2.1] at near
       obtain ⟨o0,o1,o2,o3,o4,_,_⟩ := outs
       rcases parted (inner mq) with rfl | rfl | rfl | rfl | rfl | rfl
@@ -389,15 +395,6 @@ theorem kept (sel : Selects demand t) : Kept demand [] sections match_ binding t
       · rw [o3] at near; cases near
       · rw [o4] at near; cases near
       · unfold partPermissions; rw [p5.2.2.1]; rfl
-    lodges := fun p c o at_ => by
-      obtain ⟨o0,o1,o2,o3,o4,o5,_⟩ := outs
-      rcases parted (inside p c.1) with rfl | rfl | rfl | rfl | rfl | rfl
-      · rw [o0] at at_; cases at_; unfold BaldStage.Lodges; rw [p0.2.2.1]; decide +kernel
-      · rw [o1] at at_; cases at_; unfold BaldStage.Lodges; rw [p1.2.2.1]; decide +kernel
-      · rw [o2] at at_; cases at_; unfold BaldStage.Lodges; rw [p2.2.2.1]; decide +kernel
-      · rw [o3] at at_; cases at_; unfold BaldStage.Lodges; rw [p3.2.2.1]; decide +kernel
-      · rw [o4] at at_; cases at_; unfold BaldStage.Lodges; rw [p4.2.2.1]; decide +kernel
-      · rw [o5] at at_; cases at_; unfold BaldStage.Lodges; rw [p5.2.2.1]; decide +kernel
     small := fun p mp c => by rw [common_only p (inner mp) c,p5.2.1]; decide
     commons := fun p mp c a ma _ => by
       obtain rfl := common_only p (inner mp) c
