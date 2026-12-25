@@ -10,7 +10,7 @@ variable {c : Case} {first last : Nat} {x : Inputs} {common : Nat × Nat → Opt
 
 /-- What the request says is what the detailed description reads from the command, and what it asks of the inputs is the same for both. -/
 structure Requested (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) (r : Request) : Prop where
-  members : ∀ i < c.program.atoms.size, common (from_ c i) = none → c.program.named.contains c.program.atoms[i]!.file = !x[(from_ c i).1]!.member
+  members : ∀ i < c.program.atoms.size, common (from_ c i) = none → x[(from_ c i).1]!.member = false → c.program.named.contains c.program.atoms[i]!.file = true
   index : r.index = true → c.options.frameHeader = true
   entry : r.entry = ascii (c.options.entry.getD "_start")
   begins : ∀ (n : String) k g m off, c.link.source.index[n]? = some k → c.place k = .inside g m off →

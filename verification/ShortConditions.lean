@@ -304,7 +304,7 @@ def ordinary : List (String × Bool) := [("tidy",c.tidy),("list",c.lists.all c.l
 def alone : List (String × Bool) := [("startup",c.started),("addresses",c.low),("libraries",c.link.source.libraries.isEmpty),("entry",c.entered),("references",c.referring),("records",c.recording),("replaced code",c.replacing),("resolvers",c.requested),("indirect functions",c.entries),("names",c.titled),
   ("constants",c.flat),("types",c.typed),("complete",c.complete),("tables",c.lined),("ends of tables",c.paired),("untouched",c.untouched),("marked",c.marked)]
 
-/-- The conditions that the file or its inputs break. -/
-def unusual : List String := ((c.ordinary ++ if c.loaded || c.view.kind != 2 then [] else c.alone).filter (!·.2)).map (·.1)
+/-- The conditions that the file or its inputs break. The theorem is not about commands that allow missing names. -/
+def unusual : List String := ((c.ordinary ++ if c.loaded || c.view.kind != 2 || c.options.tolerant || !c.options.ignored.isEmpty then [] else c.alone).filter (!·.2)).map (·.1)
 
 end SystemLink.Meaning.Case
