@@ -1,5 +1,6 @@
 //! The script of a library such as glibc's `libm.a`, read without the general parser.
-use bald_library_script::{ARCH, FORMAT, Gather, Item, Word, gather};
+use bald_library_script::parts::{Files, Format, Parts, Reader};
+use bald_library_script::{ARCH, FORMAT, gather};
 use bald_script_types::{IncludeLoader, OutputFormat, OutputFormatEvent, Script, ScriptInput};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,22 +14,36 @@ pub fn parse(
     found: Option<&std::cell::RefCell<Vec<PathBuf>>>,
 ) -> Option<Script> {
     let known = found.map_or(0, |found| found.borrow().len());
-    let mut reader = Reader { script: Script::default(), load, found, groups: 0 };
+    let mut reader = Reader::new(Disk { load, found, names: Vec::new() });
     if gather(&mut reader, data).is_none() {
         if let Some(found) = found {
             found.borrow_mut().truncate(known);
         }
         return None;
     }
-    reader.script.input_command_ends = vec![0; reader.script.inputs.len()];
-    Some(reader.script)
+    Some(script(reader.parts, &reader.files.names))
 }
 
-struct Reader<'a> {
-    script: Script,
+struct Disk<'a> {
     load: Option<&'a IncludeLoader<'a>>,
     found: Option<&'a std::cell::RefCell<Vec<PathBuf>>>,
-    groups: u32,
+    /// The names of the files that INCLUDE opened.
+    names: Vec<Arc<Path>>,
+}
+
+impl Files for Disk<'_> {
+    fn add(&mut self, dir: &str) {
+        if let Some(found) = self.found {
+            found.borrow_mut().push(dir.into());
+        }
+    }
+
+    fn open(&mut self, name: &str) -> Option<Vec<u8>> {
+        let name = Arc::from(Path::new(name));
+        let text = self.load?(&name).ok()?;
+        self.names.push(name);
+        Some(text)
+    }
 }
 
 const FORMAT_NAME: &str = ascii(FORMAT);
@@ -41,58 +56,39 @@ const fn ascii(name: &'static [u8]) -> &'static str {
     }
 }
 
-#[inline]
-fn spell(text: &[u8], word: Word) -> Option<&str> {
-    std::str::from_utf8(&text[word.start..word.end]).ok()
-}
-
-impl Gather for Reader<'_> {
-    type Source = Arc<Path>;
-
-    fn take(&mut self, include: Option<&Arc<Path>>, text: &[u8], item: Item) -> Option<()> {
-        let script = &mut self.script;
-        match item {
-            Item::Group => self.groups = self.groups.checked_add(1)?,
-            Item::File(entry) => script.inputs.push(ScriptInput {
-                path: spell(text, entry.name)?.into(),
-                quoted: entry.quoted,
-                include: include.cloned(),
-                as_needed: entry.as_needed,
-                group: if entry.grouped { self.groups } else { 0 },
+/// The parts as the general parser hands them on.
+fn script(parts: Parts, includes: &[Arc<Path>]) -> Script {
+    let count = parts.files.len();
+    let mut script = Script {
+        inputs: (parts.files.into_iter())
+            .map(|file| ScriptInput {
+                path: file.name.into(),
+                quoted: file.quoted,
+                include: file.include.map(|number| includes[number].clone()),
+                as_needed: file.as_needed,
+                group: file.group,
                 binary: false,
-                search_dirs: script.search_dirs.len(),
-            }),
-            Item::Format(others) => {
-                let mut names = vec![FORMAT_NAME.into()];
-                let mut constraint = FORMAT_NAME.to_owned();
-                if let Some((big, little)) = others {
-                    let (big, little) = (spell(text, big)?, spell(text, little)?);
-                    if big != FORMAT_NAME || little != FORMAT_NAME {
-                        constraint = [FORMAT_NAME, big, little].join(",");
-                    }
-                    names.push(big.into());
-                    names.push(little.into());
-                }
-                script.target_constraints.push(constraint);
-                let before_input = script.inputs.len();
-                script.output_formats.push(OutputFormatEvent { before_input, format: OutputFormat { names } });
+                search_dirs: file.dirs,
+            })
+            .collect(),
+        input_command_ends: vec![0; count],
+        search_dirs: parts.dirs.into_iter().map(PathBuf::from).collect(),
+        output_arch: parts.arch.then(|| ARCH_NAME.to_owned()),
+        input_target: parts.target.then_some(false),
+        ..Default::default()
+    };
+    for Format { files, others } in parts.formats {
+        let mut names = vec![FORMAT_NAME.into()];
+        let mut constraint = FORMAT_NAME.to_owned();
+        if let Some((big, little)) = others {
+            if big != FORMAT_NAME || little != FORMAT_NAME {
+                constraint = [FORMAT_NAME, &big, &little].join(",");
             }
-            Item::Arch => script.output_arch = Some(ARCH_NAME.to_owned()),
-            Item::Target => script.input_target = Some(false),
-            Item::Dir(dir) => {
-                let dir = PathBuf::from(spell(text, dir)?);
-                if let Some(found) = self.found {
-                    found.borrow_mut().push(dir.clone());
-                }
-                script.search_dirs.push(dir);
-            }
-            Item::Include(_) => {}
+            names.push(big.into());
+            names.push(little.into());
         }
-        Some(())
+        script.target_constraints.push(constraint);
+        script.output_formats.push(OutputFormatEvent { before_input: files, format: OutputFormat { names } });
     }
-
-    fn include(&mut self, text: &[u8], name: Word) -> Option<(Vec<u8>, Arc<Path>)> {
-        let name = Arc::from(Path::new(spell(text, name)?));
-        Some((self.load?(&name).ok()?, name))
-    }
+    script
 }
