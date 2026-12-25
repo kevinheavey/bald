@@ -8,7 +8,7 @@ open bald_args_tables.settings (Setting)
 open bald_args_tables.named (Named)
 open bald_args_tables (choice.folding choice.compression)
 open bald_args_tables.choice (Choice)
-open bald_args_tables.feature (Feature)
+open bald_args_z_words.feature (Feature)
 open bald_args_tables.request (Request)
 open bald_args_tables.hint (Hint)
 namespace CommandTables

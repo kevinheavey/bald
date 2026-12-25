@@ -657,6 +657,7 @@ dependencies = [
  "bald-args-tables",
  "bald-args-targets",
  "bald-args-values",
+ "bald-args-z-words",
  "bald-driver-options",
  "bald-elf-types",
  "bald-error",
@@ -910,6 +911,7 @@ dependencies = [
  "bald-args-threads",
  "bald-args-values",
  "bald-args-words",
+ "bald-args-z-words",
  "bald-input-script",
  "bald-native-argv",
  "bald-version-script",
@@ -1073,15 +1075,11 @@ dependencies = [
  "bald-args-elf-formats",
  "bald-args-exports",
  "bald-args-state",
- "bald-args-targets",
  "bald-args-unresolved",
  "bald-args-values",
  "bald-args-words",
- "bald-args-z-loader",
- "bald-args-z-switches",
  "bald-call-graph-types",
  "bald-elf-types",
- "bald-layout-control",
 ]
 
 [[package]]
@@ -1156,6 +1154,18 @@ name = "bald-args-z-switches"
 version = "16.0.0"
 dependencies = [
  "bald-args-state",
+]
+
+[[package]]
+name = "bald-args-z-words"
+version = "1.0.0"
+dependencies = [
+ "bald-args-state",
+ "bald-args-targets",
+ "bald-args-words",
+ "bald-args-z-loader",
+ "bald-args-z-switches",
+ "bald-layout-control",
 ]
 
 [[package]]
