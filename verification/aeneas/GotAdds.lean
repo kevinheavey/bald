@@ -152,12 +152,26 @@ theorem size_exact (k : GotEntry) (word : Std.U64) (room : word.val*2 < 2^64) :
   rcases k with (_|_)|_|(_|_)|_|_|_|_|_|_|_|_|_ <;> simp only [bald_got_key.GotEntry.size,twice,twice',lift,bytes] <;>
     first | exact ⟨_,rfl,rfl⟩ | exact ⟨_,rfl,vn⟩
 
+/-- How many global names the dense index covers. -/
+def span : Option local.Addresses → Option Nat
+  | some (.Global slots) => some slots.val.length
+  | _ => none
+
+theorem put_span (a : local.Addresses) (i : Nat) (w : Std.U64) : span (some (put a i w)) = span (some a) := by
+  cases a <;> simp [span,put]
+
 /-- The parts of the table that a new entry leaves as they are. -/
 structure Kept (t u : GotTable) : Prop where
   word : u.word = t.word
   base : u.ppc32_base = t.ppc32_base
   relaxable : u.no_relaxable_addresses = t.no_relaxable_addresses
   addends : u.addends = t.addends
+  span : span u.global_addr = span t.global_addr
+
+theorem Kept.rfl (t : GotTable) : Kept t t := ⟨_root_.rfl,_root_.rfl,_root_.rfl,_root_.rfl,_root_.rfl⟩
+
+theorem Kept.trans {t u v : GotTable} (a : Kept t u) (b : Kept u v) : Kept t v :=
+  ⟨b.word.trans a.word,b.base.trans a.base,b.relaxable.trans a.relaxable,b.addends.trans a.addends,b.span.trans a.span⟩
 
 /-- One step of a function, and what is left with its result. -/
 theorem step {α β : Type} {m : Result α} {f : α → Result β} {Q : β → Prop} (P : α → Prop) (first : ∃ a, m = ok a ∧ P a)
@@ -184,6 +198,12 @@ def seated (t : GotTable) (k : GotEntry) (w : Std.U64) : Option local.Addresses 
   match t.global_addr.bind fun a => (seat a k).map (a,·) with
   | some (a,i) => (some (put a i w),t.offsets)
   | none => (t.global_addr,⟨(k,w) :: t.offsets.entries⟩)
+
+theorem seated_span (t : GotTable) (k : GotEntry) (w : Std.U64) : span (seated t k w).1 = span t.global_addr := by
+  unfold seated
+  cases t.global_addr with
+  | none => rfl
+  | some a => cases s : seat a k <;> simp [s,put_span]
 
 /-- The number of signed entries, which AArch64 lists a second time. -/
 def signs (t : GotTable) : Nat := (t.authenticated.map (·.val.length)).getD 0
@@ -349,7 +369,7 @@ theorem add_exact (t : GotTable) (k : GotEntry) (word_ : t.word.val*2 < 2^64) (f
       refine step (fun x => signs {t with authenticated := x} ≤ signs t+1) ?_ fun x few => ?_
       rotate_left
       · refine ⟨{t with offsets := hm,global_addr := g,entries := v,size := total,tlsdesc_count := i,authenticated := x},by
-          simp only [sized,bind_ok,sum,sum',lift],⟨⟨rfl,rfl,rfl,rfl⟩,by
+          simp only [sized,bind_ok,sum,sum',lift],⟨⟨rfl,rfl,rfl,rfl,by rw [← seated_span t k t.size,← fresh no]⟩,by
           simp only [vv,List.length_append,List.length_singleton]; simp only [no,ite_true] at count; omega,by
           simp only [vv,List.length_append,List.length_singleton]; simp only [signs] at few ⊢; omega,fun h => absurd no h,fun _ => ⟨vv,?_,fresh no⟩⟩⟩
         rw [← vn]; exact vt
@@ -360,7 +380,7 @@ theorem add_exact (t : GotTable) (k : GotEntry) (word_ : t.word.val*2 < 2^64) (f
     · have : ins = false := by simp [new,no]
       subst this
       simp only [uncurry,Bool.false_eq_true,ite_false]
-      exact ⟨_,rfl,⟨⟨rfl,rfl,rfl,rfl⟩,by simpa [no] using count,Nat.le_refl _,fun h => ⟨rfl,rfl,(old h).1,(old h).2⟩,fun h => absurd h no⟩⟩
+      exact ⟨_,rfl,⟨⟨rfl,rfl,rfl,rfl,by rw [(old no).1]⟩,by simpa [no] using count,Nat.le_refl _,fun h => ⟨rfl,rfl,(old h).1,(old h).2⟩,fun h => absurd h no⟩⟩
 
 /-- After a new key, a lookup finds it at the old end of the table, and all others where they were. -/
 theorem found_new {t u : GotTable} {k : GotEntry} {w : Std.U64} (h : (u.global_addr,u.offsets) = seated t k w) (some_ : w ≠ vacant) (j : GotEntry) :
