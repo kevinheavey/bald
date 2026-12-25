@@ -46,13 +46,14 @@ open Publish
 #guard (patch (mode.edit 76 "_66" (.other "&(*_5)"))).isNone
 -- Change publication's transaction, the returned dirty argument,
 -- the error test, the discard path, digest input, or cache plan.
-#guard (forward (publish.edit 0 "_5" (.other "&(*_1._1)")) preserve).isNone
+#guard (forward (publish.edit 0 "_8" (.other "&(*_1._3)")) preserve).isNone
+#guard (forward (publish.edit 2 "_10" (.other "&(*_1._3)")) preserve).isNone
 #guard (forward publish (preserve.edit 0 "_0" (.use (.move "_3" .other)))).isNone
-#guard (patch (mode.redirect 79 (branch "_82" 83 80))).isNone
-#guard (patch (mode.edit 80 "_86" (.other "&(*_5)"))).isNone
+#guard (patch (mode.redirect 79 (branch "_84" 83 80))).isNone
+#guard (patch (mode.edit 80 "_88" (.other "&(*_5)"))).isNone
 #guard (rejected (mode.redirect 111 (.jump 116))).isNone
-#guard (digests (mode.edit 88 "_99" (.other "&_61"))).isNone
-#guard (accepted (mode.edit 94 "_111" (.other "&_2"))).isNone
+#guard (digests (mode.edit 88 "_101" (.other "&_61"))).isNone
+#guard (accepted (mode.edit 94 "_113" (.other "&_2"))).isNone
 
 end
 end LinkPatch.Mutation

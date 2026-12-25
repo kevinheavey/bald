@@ -90,6 +90,7 @@ pub fn expand_whole_archives<'a>(
     let mut out_datas = Vec::with_capacity(datas.len());
     let mut lazy = Vec::with_capacity(paths.len());
     let mut whole_imports = Vec::new();
+    let mut loaded = rustc_hash::FxHashMap::default();
     for ((path, data), mode) in paths.drain(..).zip(datas.drain(..)).zip(modes) {
         if mode.whole && coff_archive::is_archive(data) {
             let archive = coff_archive::Archive::parse(par, data)
@@ -146,6 +147,7 @@ pub fn expand_whole_archives<'a>(
             }
             // The archive itself, under no name: all it has is loaded.
             origins.insert(path.clone(), 0);
+            loaded.insert(path.clone(), data.as_ptr());
         }
         if mode.group != 0 {
             groups.insert(out_paths.len(), mode.group);
@@ -153,6 +155,15 @@ pub fn expand_whole_archives<'a>(
         out_paths.push(path);
         out_datas.push(data);
         lazy.push(mode.lazy);
+    }
+    // `/LTCG` splits a library that has `/GL` members in two of the same name:
+    // the members C2 chose, loaded whole, and the other native ones to search.
+    if !loaded.is_empty() {
+        for (path, data) in out_paths.iter().zip(&out_datas) {
+            if loaded.get(path).is_some_and(|&whole| whole != data.as_ptr()) {
+                origins.remove(path);
+            }
+        }
     }
     *paths = out_paths;
     *datas = out_datas;

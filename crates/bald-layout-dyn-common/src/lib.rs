@@ -31,13 +31,7 @@ fn quick_tag(name: &[u8]) -> u64 {
 /// .dynsym / .gnu.hash and what a version-script pattern matches; the version
 /// drives the .gnu.version (versym) index.
 pub fn split_symver(name: &[u8]) -> (&[u8], Option<(&[u8], bool)>) {
-    // Tiny names and an immediate marker are cheaper than a dispatched search.
-    let marker = if name.len() <= 4 || name.first() == Some(&b'@') {
-        name.iter().position(|&b| b == b'@')
-    } else {
-        bald_byte_search::find(b'@', name)
-    };
-    match marker {
+    match version_marker(name) {
         Some(at) => {
             let base = &name[..at];
             let rest = &name[at + 1..];
@@ -47,6 +41,17 @@ pub fn split_symver(name: &[u8]) -> (&[u8], Option<(&[u8], bool)>) {
             }
         }
         None => (name, None),
+    }
+}
+
+/// Where the version of a name starts, with its `@`.
+#[inline]
+fn version_marker(name: &[u8]) -> Option<usize> {
+    // Tiny names and an immediate marker are cheaper than a dispatched search.
+    if name.len() <= 4 || name.first() == Some(&b'@') {
+        name.iter().position(|&b| b == b'@')
+    } else {
+        bald_byte_search::find(b'@', name)
     }
 }
 /// Whether this name is a synthetic lookup key rather than an exportable alias.

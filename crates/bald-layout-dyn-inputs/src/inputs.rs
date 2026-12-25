@@ -208,6 +208,9 @@ pub fn collect(
         }
     }
     if separate_direct {
+        if !descriptor_direct && !direct_ifuncs.is_empty() {
+            bald_layout_ifunc_aliases::add_unused_names(&mut iplt, (files, resolution), &mut direct_ifuncs);
+        }
         if !descriptor_direct && !direct_ifuncs.is_empty() && iplt.slots.len() != iplt.keys.len() {
             let mut stubs = vec![false; iplt.keys.len()];
             for scan in &per_file_got {

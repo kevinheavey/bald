@@ -51,10 +51,29 @@ private def show_ (p : Selection) (x : Atom × Nat) : String :=
   let r := (Slots.source p x.1).relocs[x.2]!
   s!"{p.link.source.files[x.1.file]!.path}:{x.1.data.name}+{r.offset} type {r.code} to {p.link.name (p.link.key x.1.file r.symbol)}"
 
+/-- The addresses of the sections by the linker's map: lines with a file, the name of a section and an address, in the order of the map. The search only finds
+the sections that the program can reach, and this also gives the others. If a file has several sections with one name, the map has to list all of them. -/
+private def mapped (p : Selection) (text : String) : HashMap Section Nat := Id.run do
+  let mut parts : HashMap (String × String) (List Nat) := {}
+  for line in text.splitOn "\n" do
+    if let [file,name,at_] := line.splitOn "\t" then parts := parts.insert (file,name) (at_.toNat! :: parts.getD (file,name) [])
+  let mut sections : HashMap (String × String) (List Section) := {}
+  for a in p.atoms do
+    let k := (p.link.source.files[a.file]!.path,a.data.name)
+    sections := sections.insert k ((a.file,a.data.index) :: sections.getD k [])
+  let mut out := {}
+  for (k,here) in sections do
+    let at_ := parts.getD k []
+    let here := here.eraseDups.mergeSort fun a b => a.2 ≥ b.2
+    if at_.length == here.length then for (s,a) in here.zip at_ do out := out.insert s a
+  return out
+
 /-- How many slots are there, how many are needed, and what lacks one. -/
-private def judge (x : SystemLink.Image) (p : Selection) (b : ByteArray) : SystemLink.Result (Nat × Nat × List String) := do
+private def judge (x : SystemLink.Image) (p : Selection) (b : ByteArray) (map : String) : SystemLink.Result (Nat × Nat × Nat × List String) := do
   let a ← Compare.run (Compare.unloaded x b) b ⟨none,false⟩
   let w := found a p
+  let extra := (mapped p map).filter fun s _ => !w.base.contains s
+  let w := {w with base := extra.fold (init := w.base) fun all s a => all.insert s a}
   let f ← File.open b w.startup
   let c : Case := ⟨p,w,f⟩
   let rows := match LinkFinish.Image.read b with | .ok i => i.rows.toList | .error _ => []
@@ -65,7 +84,7 @@ private def judge (x : SystemLink.Image) (p : Selection) (b : ByteArray) : Syste
   let changes := fun s n => known.contains (s,n)
   let poorer := s.words.toList.map (fun k => {s with words := s.words.erase k}) ++ s.calls.toList.map (fun k => {s with calls := s.calls.erase k}) ++
     s.fixed.toList.map (fun k => {s with fixed := s.fixed.erase k}) ++ (s.filled.toList.take 40).map fun k => {s with filled := s.filled.erase k}
-  return (poorer.length,(poorer.filter fun t => !(Slots.lacking p t changes kept).isEmpty).length,(Slots.lacking p s changes kept).map (show_ p))
+  return (extra.size,poorer.length,(poorer.filter fun t => !(Slots.lacking p t changes kept).isEmpty).length,(Slots.lacking p s changes kept).map (show_ p))
 
 def check (args : List String) : IO UInt32 := do
   let (files,rest) := args.span (· != "--")
@@ -74,9 +93,9 @@ def check (args : List String) : IO UInt32 := do
   let p := Selection.ofPlan x.plan notes.named
   let mut bad := 0
   for path in files do
-    match judge x p (← IO.FS.readBinFile path) with
-    | .ok (all,used,[]) => IO.println s!"enough {path}: {all} slots, {used} needed"
-    | .ok (_,_,missing) => IO.println s!"lacks {path}: {missing.length}, first {", ".intercalate (missing.take 4)}"; bad := 1
+    match judge x p (← IO.FS.readBinFile path) (← IO.FS.readFile s!"{path}.parts") with
+    | .ok (extra,all,used,[]) => IO.println s!"enough {path}: {all} slots, {used} needed, {extra} unreached"
+    | .ok (_,_,_,missing) => IO.println s!"lacks {path}: {missing.length}, first {", ".intercalate (missing.take 4)}"; bad := 1
     | .error e => IO.println s!"unknown {path}: {e.replace "\n" " "}"; bad := 1
   return bad
 

@@ -355,7 +355,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   - [All 66 links with a C library](link-resolve.md#which-code-chooses-the-archive-members) of the survey end in
     `settle_in_scan_order` in GNU mode, and in `onepass::decide` in LLD mode. `speculate` decided none.
 - [scan_loads](../verification/aeneas/ScanStart.lean) proves that `settle_in_scan_order` loads the reference's members, in the same
-  order, for links without COMMON symbols and without a name in two members of one archive. It starts with the open references of the
+  order, for links without COMMON symbols. Members of one archive can have the same name: a reference then goes to the next one behind the
+  member that makes it ([moved_exact](../verification/aeneas/ScanTwins.lean)). It starts with the open references of the
   named files (`Seed`). The loop and its start are the translated Rust (`scan_run`), and each round is a step of `Replay`
   ([ScanReplay](../verification/aeneas/ScanReplay.lean)). The translation shows the table as the same value in every round, because its
   bytes are atomics, so `scan_loads` is about rounds between which the table changes (`Rounds`). It assumes that there is no linker
@@ -485,8 +486,8 @@ given. Stream 85 should prove the first three:
   [A control check](../verification/aeneas/control/GlobalRecordInputs.lean) covers this loop, but no theorem joins the two.
   `SymbolLayout::values` then finds a value by the number of the global. Before the loop, `prepare_globals` gives each COMMON symbol
   in the table `commons` the address of its place. Stream 85.
-- `Live`: section GC sweeps no global that a field or the entry uses. It holds because the definition of such a name lies in a section
-  that is kept. Stage 82 should prove it about `gc_dead_globals`.
+- `Live`: section GC sweeps no global that a field or the entry uses. `Linking.unswept_uses` in
+  [LiveGlobals](../verification/aeneas/LiveGlobals.lean) proves it for static links, from the claim of stage 82 and `SweepsGlobals`.
 - `Interned`: no two globals share a name, and each symbol of a file has the global of its name. Stream 81.
 - `Numbered`: section numbers fit in 32 bits, no two sections with contents share a new number (`Moved.own`), and the
   reference defines no name of `commons` in an input section. Stream 83.
@@ -497,11 +498,15 @@ given. Stream 85 should prove the first three:
   nor unwind records, and the symbol is no IFUNC. `section_sym_value` then gives the address of the definition, which
   [SymbolStage](../verification/aeneas/SymbolStage.lean) proves from the tables of stages 83 and 84 (`whole_of_spots`,
   `entry_of_tables`) for the same function in another translation. `GlobalStage.seen` proves the rest. Stream 85.
-- `Valued`: the reference ends up with the values that Bald gives its own names, such as `_end`. `GlobalStage.chosen` derives
-  `Located.chosen` from it, if these names are the ones that the options add (`Supplied`, stream 81). The reference can end up with
-  any values that serve their purpose. `ImageNames.serves` and `NamedBounds.spans` prove this purpose for right edges and
-  sections. Left is that a choice of the reference (`Named.Resolves`) stays one with other values, and `Named.Placed` for all
-  names together. Stream 85.
+- `Located.chosen`: a name that Bald defines itself, such as `_end`, has Bald's value in the reference too. `GlobalStage.chosen` derives it
+  if each such name that the reference defines comes from its options. The reference chooses these names before the
+  layout gives them values. [LinkReferenceNamedValues](../verification/LinkReferenceNamedValues.lean) proves that any other values
+  lead to a choice with the same sections (`Named.Resolves.revalue`), and `values_exist` and `valued` give it those of Bald.
+  All of this is about names in use. If only dead code names `__start_x`, the reference makes it zero, and Bald the address of the
+  section x. `values_exist` assumes that no name in use is both one of Bald's own and either in `--defsym` or one that the
+  reference makes zero. GNU mode has `_end`, `_edata` and `__bss_start` as its own names even with `--defsym`, which `Unassigned` leaves out.
+  Left is `Named.Placed`: that the values serve their purpose, for all names together. `ImageNames.serves` and `NamedBounds.spans`
+  prove this for right edges and sections. Stream 85.
 - For `GlobalStage.entry`: some input file defines the entry symbol, in code that is not merged. `GlobalStage.taken` proves
   that the program starts at the value of this symbol, if `finish` in `bald-layout-assign-finish` finds a global of
   that name and takes its final value when it has a definition (`Entered`). For the second part,
@@ -2202,8 +2207,9 @@ It found gaps in the detailed description, such as two copies of one string or s
 [conditions](link-claim.md#what-a-file-has-to-mean) say more now, and for each addition the tests have a file that only it refuses.
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
-[Programs with a loader and shared libraries](short-dynamic.md) are described too, with a model of the dynamic loader. The whole reaches 1366 lines. It is tested in the same way, with real processes,
-damaged files and random links. It is not proved. It found a fault in Bald: names of one
+[Programs with a loader and shared libraries](short-dynamic.md) are described too, with a model of the dynamic loader. The whole reaches 1396 lines. It is tested in the same way, with real processes,
+damaged files and random links. The proof that the detailed description implies it [has begun](short-dynamic.md): both read tables, entries, names, versions and hash tables alike, and what the
+loader writes into each word is proved. It found a fault in Bald: names of one
 indirect function with different addresses, in static Rust programs. It also found [several in GNU ld and LLD](short-dynamic.md#differences-between-linkers).
 
 **Next**, in this order:
@@ -2347,13 +2353,15 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   - The two version tables (`.gnu.version_r`, `.gnu.version_d`), and the list of tags in the dynamic section for x86-64.
   - Layout sorts the exports by bucket and moves their names, versions and rows with them.
   - Each symbol gets the row of `.dynsym` that layout gave it (`SymbolPlaces.placed`).
-  - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
+  - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, common and undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
+  - The rows, the strings and the path of the loader get to their places in the file, and no other byte changes (`DynamicPayload`).
   - The SysV hash table: a loader finds every symbol through it.
 - **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
 
 **Next**
-- The remaining rows of `.dynsym`: symbols of the linker and of scripts, common symbols and indirect functions.
-- The string table and the bytes of the rows (`write_symbol_payloads`).
+- The remaining rows of `.dynsym`: symbols of the linker and of scripts and indirect functions.
+- The names in the string table: `name_symbols` is proved for small links (`SymbolNames`), and the texts for the loader are (`LoaderNames`). Open are `build_large`, `insert_participating` and
+  `compact_symbol_names`.
 - Join the parts with `TablesClaim`.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 

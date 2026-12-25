@@ -31,6 +31,25 @@ theorem placed_exact (b : Built o rank arch) (laid : Laid o.rank.val.length rank
     rw [b.starts i hi,b.starts j hj] at start
     exact (starts_shelves laid hi hj same).2.2 start
 
+private theorem starts_up {α : Type} (rank : Nat → Nat) (arch : Nat → Option α) (i : Nat) : ∀ k, startsOf rank arch i ≤ startsOf rank arch (i + k)
+  | 0 => Nat.le_refl _
+  | k + 1 => by
+    have := starts_up rank arch i k
+    have := starts_le rank arch (i + k)
+    rw [← Nat.add_assoc,startsOf]
+    split <;> omega
+
+/-- The members of an archive have numbers in a row. -/
+theorem archive_rows (b : Built o rank arch) {i n j : Nat} (h1 : i ≤ n) (h2 : n ≤ j) (hj : j < o.rank.val.length) (same : ScanVisits.startOf o i = ScanVisits.startOf o j) :
+    ScanVisits.startOf o n = ScanVisits.startOf o i := by
+  rw [b.starts i (by omega),b.starts j hj] at same
+  rw [b.starts i (by omega),b.starts n (by omega)]
+  have up1 := starts_up rank arch i (n - i)
+  have up2 := starts_up rank arch n (j - n)
+  rw [show i + (n - i) = n by omega] at up1
+  rw [show n + (j - n) = j by omega] at up2
+  omega
+
 /-- The same for the files at these places. -/
 theorem seated_exact {a : Archives} {us : List (List Shelf)} {place : Object → Place} (b : Built a.base.order rank arch) (laid : Laid a.base.order.rank.val.length rank arch pl)
     (members : ∀ o, Lazy us o ↔ ∃ i, a.member i = some o) (within : ∀ i o, a.file i = some o → i < a.base.order.rank.val.length)
@@ -51,6 +70,12 @@ theorem seated_exact {a : Archives} {us : List (List Shelf)} {place : Object →
   index := fun i j p q hp hq => by
     rw [← file i p hp,← file j q hq]
     exact laid.order i j (within i p hp) (within j q hq)
+  within := fun i j p q hp hq same => by
+    rw [← file i p hp,← file j q hq]
+    have same : ScanVisits.startOf a.base.order i = ScanVisits.startOf a.base.order j := same
+    rw [b.starts i (within i p hp),b.starts j (within j q hq)] at same
+    rw [← (laid.start i (within i p hp)).1,← (laid.start j (within j q hq)).1,same]
 #print axioms placed_exact
+#print axioms archive_rows
 #print axioms seated_exact
 end ScanSeat

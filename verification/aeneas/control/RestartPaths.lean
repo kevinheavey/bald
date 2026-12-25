@@ -117,8 +117,8 @@ private def call? (t : Table) (pc : Nat) (callee : String) : Option (String × L
   return item
 
 /-- Each triple gives the reset, order selection and extract blocks. -/
-def retries := [(398,400,422),(467,468,474),(498,499,506),(588,589,595),
-  (607,608,615),(709,710,716),(779,799,805),(916,917,924)]
+def retries := [(399,401,423),(468,469,475),(499,500,507),(589,590,596),
+  (608,609,616),(710,711,717),(780,800,806),(917,918,925)]
 
 def fresh (t : Table) := retries.all fun (reset,_,drain) => Id.run do
   let some (_, [_,_,_,.move count .usize]) :=
@@ -134,7 +134,7 @@ def replay : IO Unit := do
   check "GNU order" fn_selectLiveInputs25Ref [[1]]
     [(5,"::in_scan_order_seeded",1),(29,"::in_scan_order_seeded",1)]
   for (reset,order,drain) in retries do
-    let mode := if order == 400 then "::LldDepthFirst" else "::{closure#25}"
+    let mode := if order == 401 then "::LldDepthFirst" else "::{closure#25}"
     check s!"retry at bb{reset}" fn_select [[0,1,2,3]]
       [(reset,"::forget_attempt",0),(order,mode,1),(drain-2,"::eager_inputs",2),(drain,"::engine::extract",3)]
       [] {entry := reset,stop := [drain+1]}

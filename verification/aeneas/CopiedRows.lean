@@ -134,6 +134,44 @@ theorem fixed (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStringOffset)
   obtain ⟨rfl,rfl,rfl,rfl⟩ := fields_
   rfl
 
+/-- The row of a common symbol. An ordinary one is in the section for them and has its address. A thread-local one has its offset in the block; nothing is said
+about its section. -/
+theorem common (r : Records (σ := σ)) (gidx : GlobalId) (off : DynStringOffset) (g : Global) (plain : Plain r gidx)
+    (at_ : r.resolution.globals.val[number gidx]? = some g) {size align} (def_ : g.def = .Common size align) :
+    Gives (Records.entry r gidx off) fun s => ∀ sym, s = .Ok sym →
+      ∃ kind index, Global.common_type g r.dynamic.lld = ok kind ∧
+        (g.tls &&& bald_resolve_types.TLS_COMMON = 0#u8 → sym = ⟨off,bound false ||| kind,g.visibility,r.common_shndx,value r gidx,size⟩) ∧
+        (g.tls &&& bald_resolve_types.TLS_COMMON ≠ 0#u8 →
+          sym = ⟨off,bound false ||| kind,g.visibility,index,core.num.U64.wrapping_sub (value r gidx) ((r.layout.synthetic.tls.map (·.vaddr)).getD 0#u64),size⟩) := by
+  refine Gives.imp (row off plain at_) fun s made sym eq => ?_
+  obtain ⟨info,index,size',value',fields_,rfl⟩ := made sym eq
+  unfold Records.fields at fields_
+  obtain ⟨⟨_,_⟩,_,fields_⟩ := PartialLoop.bound fields_
+  simp only [def_,uncurry] at fields_
+  obtain ⟨val,ran,fields_⟩ := PartialLoop.bound fields_
+  obtain rfl : val = (info,index,size',value') := by simpa using fields_
+  unfold Records.common at ran
+  have tls : core.option.Option.map_or Records.common.closure.Insts.CoreOpsFunctionFnOnceTupleTlsInfoU64 r.layout.synthetic.tls 0#u64 () =
+      ok ((r.layout.synthetic.tls.map (·.vaddr)).getD 0#u64) := by
+    cases r.layout.synthetic.tls <;> rfl
+  simp only [tls,DynamicRows.value_is,lift,bind_ok,bind_tc_ok] at ran
+  obtain ⟨place,found,ran⟩ := PartialLoop.bound ran
+  simp only [bald_elf_types.STB_GLOBAL,DynamicRows.high1,DynamicRows.high1',bind_ok,bind_tc_ok] at ran
+  obtain ⟨kind,kind_,ran⟩ := PartialLoop.bound ran
+  refine ⟨kind,index,kind_,fun no => ?_,fun yes => ?_⟩
+  · simp only [no,bne_self_eq_false,Bool.false_eq_true,ite_false,bald_input_types.SymbolValue.resolved_value,bind_ok,bind_tc_ok] at found ran
+    obtain rfl : r.common_shndx = place := by simpa using found
+    have zero : core.num.U64.wrapping_sub (value r gidx) 0#u64 = value r gidx := by
+      apply UScalar.eq_of_val_eq; simp [core.num.U64.wrapping_sub]
+    simp only [zero,Result.ok.injEq,Prod.mk.injEq] at ran
+    obtain ⟨rfl,rfl,rfl,rfl⟩ := ran
+    rfl
+  · have yes' : (g.tls &&& bald_resolve_types.TLS_COMMON != 0#u8) = true := by simpa using yes
+    simp only [yes',ite_true,bald_input_types.SymbolValue.resolved_value,bind_ok,bind_tc_ok,Result.ok.injEq,Prod.mk.injEq] at ran
+    obtain ⟨rfl,rfl,rfl,rfl⟩ := ran
+    rfl
+
+#print axioms common
 #print axioms aliased
 #print axioms copied
 #print axioms undefined

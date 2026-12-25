@@ -261,6 +261,25 @@ def expect : HashMap (Nat × Nat) Nat := Id.run do
       if let some a := known[y.name]? then out := out.insert (o,y.place) (a-y.value)
   return out
 
+/-- The word that a jump goes through, with its place. -/
+def through (a : Nat) : Option (Nat × Word) := do
+  let a := if m.number a 4 == some 0xfa1e0ff3 then a+4 else a
+  let a := if m.number a 1 == some 0xf2 then a+1 else a
+  guard (m.number a 2 == some 0x25ff)
+  let q ← m.names (a+2) 4 (-4)
+  return (q,← m.word q)
+
+/-- The indirect function behind a jump. -/
+def follow (a : Nat) : Option Nat := do
+  let (_,.chosen f) ← through m a | none
+  return f
+
+/-- The indirect function whose choice a word of data holds, or whose jump it points to. -/
+def pointer (a : Nat) (addend : Int) : Option Nat := do
+  match ← m.word a with
+  | .chosen f => if addend = 0 then return f else none
+  | .number v => follow m (((v : Int)-addend) % 2^64).toNat
+
 /-- If the section is at `a`, its simple fields lead to the places that are known already, or to
 contents that fit, as far as `depth` allows. -/
 def agrees (zeros : Bool) (z : State) : (depth : Nat) → (o s a : Nat) → Bool
@@ -268,6 +287,7 @@ def agrees (zeros : Bool) (z : State) : (depth : Nat) → (o s a : Nat) → Bool
   g.x[o]!.relocs[s]!.all fun r =>
     match g.refers o r.symbol, formula r.kind with
     | some (.inside p t i,kind), some (f,n,_) =>
+      if kind == 10 && f == Formula.plain && n == 8 then (pointer m (a+r.offset) r.addend).any fun h => (z.places[(p,t,0)]? <|> z.expected[(p,t)]?).all (·+i == h) else
       if kind == 10 || (g.x.at_ (p,t)).merges || !([Formula.plain,.relative,.call].contains f) then true else
         match m.number (a+r.offset) n with
         | none => false
@@ -289,6 +309,7 @@ def agrees (zeros : Bool) (z : State) : (depth : Nat) → (o s a : Nat) → Bool
         | _ => none
       let holds := fun (v : Nat) => m.number (a+r.offset) n == some (((v : Int)+r.addend-(if f == Formula.plain then 0 else a+r.offset : Nat)) % 256^n).toNat
       -- With `zeros`, the address of an optional name of another file can also be zero.
+      if kind == 10 && f == Formula.plain && n == 8 then (pointer m (a+r.offset) r.addend).any fun h => known.all (· == h) else
       kind == 10 || (f != Formula.plain && f != .relative) || known.all holds || zeros && (t matches .number _) && holds 0
     | _, _ => true
 
@@ -316,19 +337,6 @@ def placeRow (name : List Nat) (a : Nat) : Solve Unit := do
     out := q :: out
     left := left.erase q
   modify fun z => {z with rows := z.rows.insert name out.reverse, firsts := z.firsts.insert name a}
-
-/-- The word that a jump goes through, with its place. -/
-def through (a : Nat) : Option (Nat × Word) := do
-  let a := if m.number a 4 == some 0xfa1e0ff3 then a+4 else a
-  let a := if m.number a 1 == some 0xf2 then a+1 else a
-  guard (m.number a 2 == some 0x25ff)
-  let q ← m.names (a+2) 4 (-4)
-  return (q,← m.word q)
-
-/-- The indirect function behind a jump. -/
-def follow (a : Nat) : Option Nat := do
-  let (_,.chosen f) ← through m a | none
-  return f
 
 /-- A reference to this target gives this address. -/
 def meet (t : Target) (kind : Nat) (w : Word) (call : Bool) : Solve Unit := do

@@ -8,7 +8,7 @@ use bald_input_types::{DynamicSymbolId, GlobalId};
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_types::{DynStringOffset, DynamicSymbolHash, DynsymMap};
 use bald_output_dyn_meta::{HashLayout, VersionLayout, write_hash_tables, write_version_tables};
-use bald_output_dyn_symbols::write_symbol_payloads;
+use bald_output_dyn_symbols::{Sequential, write_symbol_payloads};
 use bald_parallel_write::image::ImageMut;
 use bald_test_support_output_section::section;
 
@@ -144,7 +144,7 @@ fn round_trip<'a>(
             None,
             (dynstr.clone(), strings),
             (dynsym.clone(), symbols),
-            <[u8]>::copy_from_slice,
+            &Sequential,
         )
         .is_ok()
     );
@@ -205,7 +205,7 @@ fn symbol_and_string_payloads_match_the_abi() {
             let mut image = [0x77; 33];
             let (names, rows) = ((3..7, &strings[..]), (8..32, &[input][..]));
             let out = &mut ImageMut::new(&mut image);
-            write_symbol_payloads(out, Arch::X86_64, None, names, rows, <[u8]>::copy_from_slice).unwrap();
+            write_symbol_payloads(out, Arch::X86_64, None, names, rows, &Sequential).unwrap();
             assert_eq!(image[..], [&[0x77; 3][..], &strings, &[0x77], &abi, &[0x77]].concat());
 
             let small = Sym { st_value: input.st_value >> 32, st_size: input.st_size >> 32, ..input };

@@ -378,6 +378,28 @@ def Rows : Option Nat :=
   | .ok (_,_,queue) => some queue.val.length
   | _ => none
 
+/-- Which member of an archive of three has the name behind the first. Only the last does. -/
+def Behind : Option (Option Nat) :=
+  letI := quiet
+  let spelt : Slice Std.U8 := Slice.from [] (by scalar_tac)
+  let e := References.entry 4#usize false false
+  let order : ScanOrder := { Providers.order with
+    rank := Providers.words [2#u32,4#u32,4#u32,4#u32], start := Providers.words [0#u32,1#u32,1#u32,1#u32] }
+  let row (i : Std.Usize) := (Slice.from [bald_input_facts.member.LazySym.Def spelt] (by scalar_tac),Slice.from [] (by scalar_tac),
+    Slice.from [if i.val = 2 then none else some e.entry] (by simp only [List.length_singleton]; scalar_tac))
+  let members : core.ops.function.Fn Unit Std.Usize (Option (Slice bald_input_facts.member.LazySym × Slice bald_input_facts.member.GsymMeta × Slice (Option bald_resolve_lazy_table.EntryRef))) :=
+    ⟨⟨⟨fun _ i => ok (some (row i))⟩,fun f i => ok (some (row i),f)⟩,fun _ i => ok (some (row i))⟩
+  match (bald_resolve_extract_chosen.later_provider members () order e 1#usize).match with
+  | .ok r => some (r.map (·.val))
+  | _ => none
+
+/-- The index of input 3. -/
+def Index : Option (Option Nat) :=
+  letI := quiet
+  match (bald_resolve_lazy_providers.MemberIndex.new 3#usize).match with
+  | .ok r => some (r.map fun m => m.inner.val.val - 1)
+  | _ => none
+
 end Queue
 
 abbrev PickFirst := Providers.PickFirst
@@ -414,5 +436,7 @@ abbrev ScriptOpens := Queue.Script
 abbrev ScriptHolds := Queue.Script
 abbrev ShadowNone := Queue.Shadow
 abbrev PickLate := Queue.Pick
+abbrev LaterNext := Queue.Behind
+abbrev MemberNew := Queue.Index
 
 end DrainStepCases

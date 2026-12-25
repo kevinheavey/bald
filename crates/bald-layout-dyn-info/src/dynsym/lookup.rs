@@ -16,7 +16,7 @@ use bald_layout_dyn_gnu_order::{DynsymTables, order};
 use bald_layout_merge_types::OutputSectionId;
 use bald_layout_types::{DynStringOffset, VerDef};
 use bald_output_dyn_meta::{HashLayout, VersionLayout, write_hash_tables, write_version_tables};
-use bald_output_dyn_symbols::write_symbol_payloads;
+use bald_output_dyn_symbols::{Sequential, write_symbol_payloads};
 use bald_par::Par;
 use bald_resolve_types::{Definition, Global};
 use bald_test_support_output_section::section;
@@ -148,8 +148,7 @@ fn image(par: &Par, mask: u8) -> Vec<u64> {
     let arch = Arch::X86_64;
     assert_eq!(symbols.dynstr.len(), 23);
     let out = &mut bald_parallel_write::image::ImageMut::new(bytes);
-    write_symbol_payloads(out, arch, None, (520..543, &symbols.dynstr), (552..768, &rows), <[u8]>::copy_from_slice)
-        .unwrap();
+    write_symbol_payloads(out, arch, None, (520..543, &symbols.dynstr), (552..768, &rows), &Sequential).unwrap();
     write_version_tables(
         out,
         VersionLayout {

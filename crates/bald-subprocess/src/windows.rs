@@ -85,7 +85,19 @@ pub fn early_exit(output: &Path, worth: bool) -> Option<NotifyPipe> {
         unsafe { bald_env::remove(bald_env::Var::InternalEarlyExitWorker) };
         return worker(value.to_str()?, output);
     }
-    if worth { first(output) } else { None }
+    if worth && !tracked() { first(output) } else { None }
+}
+
+/// Whether MSBuild follows which files this process and its children use.
+/// Its DLL writes a process's lists as that process exits, and MSBuild reads
+/// and deletes them once this one has: a worker's would come too late.
+fn tracked() -> bool {
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::core::w;
+    [w!("FileTracker64.dll"), w!("FileTracker32.dll"), w!("FileTrackerA4.dll")]
+        .into_iter()
+        // SAFETY: a query of the loaded modules by a constant name.
+        .any(|name| !unsafe { GetModuleHandleW(name) }.is_null())
 }
 
 fn worker(value: &str, output: &Path) -> Option<NotifyPipe> {

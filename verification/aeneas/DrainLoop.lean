@@ -149,7 +149,7 @@ theorem steps_exact (w : World (σ := σ) members m raise a us place) {V : Table
       have inside : s.head.val + 1 ≤ s.queue.val.length := (List.getElem?_eq_some_iff.1 here).1
       have size : queue'.val.length - s.queue.val.length = new.length := by rw [all]; simp
       rw [size] at after ih
-      have readys := new_ready (start := start) w.seated w.base w.plain at' member (fun _ h => h) adds
+      have readys := new_ready (start := start) w.seated w.once w.base w.plain at' member (fun _ h => h) adds
       obtain ⟨live',end_,end1,end2,at2,known2,drain⟩ := ih (slots := more ++ new) after over (by show h.val ≤ queue'.val.length; rw [all,next,List.length_append]; omega) at' known' (by
         refine ⟨?_,?_,?_,?_⟩
         · show _ = queue'.val.length

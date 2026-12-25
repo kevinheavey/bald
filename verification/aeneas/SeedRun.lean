@@ -15,11 +15,12 @@ open ProviderPick (number)
 /-- What a file's strong reference puts into the list. It notes whether the file comes after the provider, and whether the scan comes back to it. -/
 theorem reference_exact {a : Archives} {us : List (List Shelf)} {place : Object → Place} (s : Seated a us place) (b : Built a a.base)
     {start : List Object} {p : Object} {d : Demand} (plain : d.upgrade = false) {e : DrainRun.Name} {i : Std.Usize}
-    (entry : a.entry d.ref.key = some e) (here : a.file i.val = some p) (out : p ∉ start) :
+    (entry : a.entry d.ref.key = some e) (here : a.file i.val = some p) (out : p ∉ start)
+    (alone : ∀ m o, a.base.pick e i = ok m → a.member (number m) = some o → chosen a p d = o) :
     ∃ q, bald_resolve_extract_queue.QueueEntry.reference_from a.base e i = ok q ∧ q.local = false ∧ Stands a start place ⟨p,d,q⟩ ∧
       ((place (chosen a p d)).Lt (place p) → q.after_provider = true) ∧ ((q.after_provider = true → q.in_group = true) → (place p).unit ≤ (place (chosen a p d)).unit) := by
   obtain ⟨m,o,pick,place_,_,_⟩ := b.pick s entry here
-  have chose := DrainRun.chosen_eq s here entry pick place_
+  have chose := alone m o pick place_
   obtain ⟨j,index,ej⟩ := ProviderPick.index_exact m
   have open_ : a.base.order.blocks j i = ok false := by
     unfold bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.blocks
@@ -89,13 +90,13 @@ theorem kept_exact {a : Archives} {t : Table} {start reg : List Object} {place :
 
 /-- From the named files to the loaded members, if no name is contested. -/
 theorem link_exact {a : Archives} {us : List (List Shelf)} {place : Object → Place} {start reg xs linked : List Object}
-    (c : Command a start us reg xs place) (s : Seated a us place) (base : Built a a.base) {t : Table} {flags : Slice Bool} (at_ : At a t reg flags)
+    (c : Command a start us reg xs place) (s : Seated a us place) (once : DrainRun.Once a) (base : Built a a.base) {t : Table} {flags : Slice Bool} (at_ : At a t reg flags)
     {qs ks : List Slot} (seeds : ∀ q ∈ qs, Stands a start place q ∧ q.user ∈ reg ∧ q.demand ∈ demands .gnu [q.user] ∧ q.demand.ref.weak = false)
     (every : ∀ p ∈ reg, ∀ d ∈ demands .gnu [p], d.ref.weak = false → a.entry d.ref.key ≠ none → ∃ q ∈ qs, q.user = p ∧ q.demand = d)
     (kept : Kept t qs ks) {own : Owners} (empty : ∀ k, own k = none) (run : Drain a start reg ks own (reg ++ xs))
     (reference : Links start us linked) (o : Object) : o ∈ linked ↔ o ∈ reg ++ xs := by
   have exact_ := kept_exact at_ kept fun q m => (seeds q m).1
-  refine DrainRun.drain_exact c s base empty run (fun q m => ?_) (fun p mp d ask hard open_ known => ?_) reference o
+  refine DrainRun.drain_exact c s once base empty run (fun q m => ?_) (fun p mp d ask hard open_ known => ?_) reference o
   · obtain ⟨mem,open_⟩ := (exact_ q).mp m
     obtain ⟨h1,h2,h3,h4⟩ := seeds q mem
     exact ⟨h1,h2,h3,h4,open_⟩
