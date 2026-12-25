@@ -355,7 +355,9 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   puts their slots into one row and joins their lists. The parts have proofs about their Rust, in `bald-resolve-lazy-shard`: a definition
   ([NameShard](../verification/aeneas/NameShard.lean)), what a member adds from its rows or its routes
   ([NameMember](../verification/aeneas/NameMember.lean)), and the joined lists ([NameLists](../verification/aeneas/NameLists.lean)). Open are
-  `Routes::new`, the lookup of a name (`LazyTable::entry`) and `add_default_version_aliases`. `Made` also assumes that two names never have
+  `Routes::new` and `add_default_version_aliases`. `LazyTable::entry` finds the entry of a name in such a table
+  ([TableLookup](../verification/aeneas/TableLookup.lean)), if the hash of the name leads to its shard and its bit is in the filter (`Looks`).
+  Nothing proves yet that `build_table` and `Routes` agree on that. `Made` also assumes that two names never have
   the same hash and length.
 - `bald-resolve-extract-seed-inputs` lists every strong reference and tentative definition of the named files (`Seed`).
 - `speculate` marks every member of a segment as loaded before it reads their references. So it never queues a reference to a member
@@ -404,8 +406,13 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   the notes off until a group is read again. It assumes:
   - Bald uses this tracker (`Mode::All`), as all 30 links do that ask one, of the 280 in the survey. Without a tracker `Calm.open_` holds anyway
     (`inactive_skips` in [ScanDrop](../verification/aeneas/ScanDrop.lean)). `DensePasses` and `GrowingPasses`, for tables with several shards, have no proof.
-  - Its list has the symbols of the named files in the order of the command (`Listed`). `eager::collect` makes the list and has no proof.
-  - The rows of a member spell its names (`Spelled`), and no name comes from the command line alone, as with `-u`.
+  - Its list has the symbols of the named files in the order of the command (`Listed`). `eager::collect` makes such a list, on one thread and on several
+    ([EagerTells](../verification/aeneas/EagerTells.lean)), if the global symbols of each named file say what its object in the reference needs and
+    defines (`Speaks`). It assumes that all inputs are objects and archive members, and no hash keys, which Bald does not pass for this tracker.
+    `par_flatten`, which joins the lists of several threads, is a definition in Lean and not the Rust.
+  - The rows of a member spell its names (`Spelled`).
+  - A name that the tracker has from the command line alone has a definition in a named file or in no member (`Settled`). Every executable has one: the
+    entry point. Until 25 December 2026 `tracked_loads` allowed none, so it said nothing about any executable, which `scripts/scan-assumptions.py` showed.
 
   All its assumptions hold together for the second example ([tracked_pair](../verification/aeneas/TrackedPair.lean)), whose files are in one group.
   Its visits are all in a first pass, so it shows nothing about a group that is read again.
@@ -426,7 +433,7 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   It does the same with the prepared lists of [definitions](../verification/aeneas/ScanListed.lean) and
   [references](../verification/aeneas/ScanAppend.lean), but no proof covers `MemberLists`, which makes them.
   [ScanFirst](../verification/aeneas/ScanFirst.lean) covers `wait_for_first_visits`. Not yet proved are COMMON symbols,
-  and that `eager::collect`, `DensePasses` and `GrowingPasses` do what `tracked_loads` needs.
+  and that `DensePasses` and `GrowingPasses` do what `tracked_loads` needs.
 - The inputs lie in the order of the command, with their ranks and archive names (`Laid`), from which
   [ScanSeat](../verification/aeneas/ScanSeat.lean) gets the places (`Seated`, `Placed`). The queue has no
   reference that a passed archive alone could serve, which `Asks` excludes (`Passed`).

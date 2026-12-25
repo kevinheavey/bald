@@ -497,6 +497,32 @@ def Appended : Option (List Nat) :=
   | .ok v => some (v.val.map (·.val))
   | _ => none
 
+/-- The entry of a name whose hash leads to the second of two shards. -/
+def Found : Option (Option Nat) :=
+  let shards : List (List bald_resolve_extract_pipeline.bald_resolve_lazy_shard.LazyEntry) := [[],[⟨7#u64,(References.entry 4#usize false false).entry.ordinal,1#u32⟩]]
+  match (bald_resolve_lazy_table.LazyTable.entry { References.table with
+      shards := References.words shards (by simp only [shards,List.length_cons,List.length_nil]; scalar_tac), shard_mask := 1#usize,
+      bloom := References.words [1#u64] (by scalar_tac) } 1#u64 7#u64 1#usize).match with
+  | .ok e => some (e.map (·.ordinal.inner.val.val))
+  | _ => none
+
+/-- Whether the tracker takes a strong and a weak undefined symbol of an object for a strong reference. -/
+def Heard : Option (Bool × Bool) :=
+  let told (info : Std.U8) : Result Bool := do
+    let kind ← bald_resolve_group_growing.eager.object_event ⟨0#u32,info,0#u8,0#u16,0#u64,0#u64⟩
+    ok (match kind with | .StrongReference => true | _ => false)
+  match (do ok (← told 0x10#u8,← told 0x20#u8)).match with
+  | .ok r => some r
+  | _ => none
+
+/-- How many events the tracker gets for one reference if it asks for every name. -/
+def Noted : Option Nat :=
+  let same : core.ops.function.Fn Unit (Slice Std.U8) (Option (Slice Std.U8)) := ⟨⟨⟨fun _ _ => ok none⟩,fun f _ => ok (none,f)⟩,fun _ _ => ok none⟩
+  let every : core.ops.function.Fn Unit bald_resolve_group_growing.EagerName Bool := ⟨⟨⟨fun _ _ => ok true⟩,fun f _ => ok (true,f)⟩,fun _ _ => ok true⟩
+  match (bald_resolve_group_growing.eager.add_event same every text .StrongReference none first (none,(),()) (alloc.vec.Vec.new _)).match with
+  | .ok v => some v.val.length
+  | _ => none
+
 end Queue
 
 abbrev PickFirst := Providers.PickFirst
@@ -541,6 +567,9 @@ abbrev PickLeads := Queue.Leading
 abbrev SkipNear := Queue.Near
 abbrev DropFirst := Queue.Dropped
 abbrev AppendEmpty := Queue.Appended
+abbrev LookShard := Queue.Found
+abbrev EagerWeak := Queue.Heard
+abbrev EagerKeep := Queue.Noted
 abbrev WitnessRound := Queue.Cause
 abbrev WitnessDrain := Queue.Cause
 abbrev TurnSkipped := Queue.Skipped
