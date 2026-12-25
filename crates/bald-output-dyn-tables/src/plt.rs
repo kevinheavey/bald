@@ -4,6 +4,7 @@ mod nobits;
 mod split_ibt;
 mod tlsdesc;
 use anyhow::Result;
+use bald_elf_abi::{Elf32RangeError, Rela32};
 use bald_elf_types::Arch;
 use bald_input_types::GlobalId;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
@@ -256,11 +257,10 @@ fn write_payloads(
                 write_plt_arm(out, symbols, plt, got_plt, rela_plt, big, long)?;
             }
         }
-        Arch::X86_64 => {
-            // `split_ibt` writes the form for IBT.
-            write_elf64(out, symbols, [plt, got_plt, rela_plt], None, dynamic_addr, layout.mark_plt);
+        // `split_ibt` writes the form for IBT.
+        Arch::X86_64 | Arch::X32 => {
+            write_x86_64(out, arch, symbols, streams, None, dynamic_addr, layout.mark_plt)?;
         }
-        Arch::X32 => write_x32(out, symbols, streams, dynamic_addr, layout.mark_plt)?,
     }
     Ok(())
 }
@@ -325,10 +325,34 @@ impl x86_64::Image for File<'_, '_> {
     fn put_words(&mut self, place: usize, words: [u64; 3]) {
         self.0[place..place + 24].copy_from_slice(bytemuck::bytes_of(&words.map(u64::to_le)));
     }
+    #[inline(always)]
+    fn put_halves(&mut self, place: usize, words: [u32; 3]) {
+        self.0[place..place + 12].copy_from_slice(bytemuck::bytes_of(&words.map(u32::to_le)));
+    }
 }
 
-/// The PLT of an ELF64 image whose sections are all in the file. `bound` is `.plt.sec`.
-fn write_elf64(
+/// The PLT of x86-64 or x32, whose sections are all in the file. `bound` is `.plt.sec`.
+fn write_x86_64(
+    out: &mut ImageMut<'_>,
+    arch: Arch,
+    symbols: PltSymbols<'_>,
+    streams: [&OutputSection; 3],
+    bound: Option<&OutputSection>,
+    dynamic: u64,
+    mark: bool,
+) -> Result<()> {
+    if arch == Arch::X32 {
+        narrow(symbols, streams, bound, mark)?;
+        write_sized::<true>(out, symbols, streams, bound, dynamic, mark);
+    } else {
+        write_sized::<false>(out, symbols, streams, bound, dynamic, mark);
+    }
+    Ok(())
+}
+
+/// The relocations have the size of ELF32 if `NARROW`. A result would take a register from the loop.
+#[inline(never)]
+fn write_sized<const NARROW: bool>(
     out: &mut ImageMut<'_>,
     symbols: PltSymbols<'_>,
     [plt, got_plt, rela_plt]: [&OutputSection; 3],
@@ -346,33 +370,25 @@ fn write_elf64(
         dynamic,
         mark,
     };
-    x86_64::write(&mut File(out), plt, symbols.symbols.len(), |index| {
+    x86_64::write::<_, _, NARROW>(&mut File(out), plt, symbols.symbols.len(), |index| {
         symbols.dynsym_map.index(symbols.symbols[index]).get()
     });
 }
 
-/// x32's PLT is that of x86-64, also with words of 8 bytes. Its relocations are smaller.
-fn write_x32(
-    out: &mut ImageMut<'_>,
+/// Whether the numbers of all relocations fit in those of ELF32.
+fn narrow(
     symbols: PltSymbols<'_>,
-    [plt, got_plt, rela_plt]: [&OutputSection; 3],
-    dynamic_addr: u64,
-    mark_plt: bool,
-) -> Result<()> {
-    let mut at = rela_plt.offset.get() as usize;
-    Le::put_at::<u64>(out, got_plt.offset.get() as usize, dynamic_addr);
-    let start = plt.offset.get() as usize;
-    out[start..start + 16].copy_from_slice(&x86_64::header(plt.addr, got_plt.addr));
+    [plt, got_plt, _]: [&OutputSection; 3],
+    bound: Option<&OutputSection>,
+    mark: bool,
+) -> Result<(), Elf32RangeError> {
+    // The jump of the first entry.
+    let jump = bound.map_or(plt.addr + 16, |bound| bound.addr + 4);
     for (index, &global) in symbols.symbols.iter().enumerate() {
         let index = index as u64;
-        let entry = plt.addr + 16 + index * 16;
-        let slot = got_plt.addr + (3 + index) * 8;
-        let place = (plt.offset + (16 + index * 16)).get() as usize;
-        out[place..place + 16].copy_from_slice(&x86_64::entry(plt.addr, entry, slot, index as u32));
-        Le::put_at::<u64>(out, (got_plt.offset + (3 + index) * 8).get() as usize, entry + 6);
-        let addend = if mark_plt { entry as i64 } else { 0 };
-        let relocation = symbols.jump_slot(Arch::X32, global, slot, addend);
-        put_reloc(out, Arch::X32, None, &mut at, relocation)?;
+        let addend = if mark { jump + index * 16 } else { 0 };
+        let relocation = symbols.jump_slot(Arch::X32, global, got_plt.addr + (3 + index) * 8, addend as i64);
+        Rela32::try_from(&relocation)?;
     }
     Ok(())
 }

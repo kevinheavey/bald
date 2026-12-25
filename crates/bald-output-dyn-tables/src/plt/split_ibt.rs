@@ -17,9 +17,9 @@ pub(super) fn write(
     dynamic_addr: u64,
 ) -> Result<()> {
     let wide = arch.is_x86_64();
-    if arch == Arch::X86_64 && [bound, lazy, got, rel].iter().all(|section| !section.is_nobits()) {
-        write_x86_64(out, [bound, lazy, got, rel], layout, dynamic_addr);
-        return Ok(());
+    if wide && [bound, lazy, got, rel].iter().all(|section| !section.is_nobits()) {
+        let symbols = PltSymbols { symbols: layout.symbols, dynsym_map: layout.dynsym_map };
+        return super::write_x86_64(out, arch, symbols, [lazy, got, rel], Some(bound), dynamic_addr, layout.mark_plt);
     }
     let word = arch.got_entry_size();
     let endbr = [0xf3, 0x0f, 0x1e, if wide { 0xfa } else { 0xfb }];
@@ -82,15 +82,4 @@ pub(super) fn write(
         }
     }
     Ok(())
-}
-
-/// The ordinary ELF64 streams are fully backed.
-fn write_x86_64(
-    out: &mut ImageMut<'_>,
-    [bound, lazy, got, rel]: [&OutputSection; 4],
-    layout: PltLayout<'_>,
-    dynamic_addr: u64,
-) {
-    let symbols = PltSymbols { symbols: layout.symbols, dynsym_map: layout.dynsym_map };
-    super::write_elf64(out, symbols, [lazy, got, rel], Some(bound), dynamic_addr, layout.mark_plt);
 }

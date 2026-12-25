@@ -66,7 +66,7 @@ theorem beside_ok (host : Host σ) (defined_ : DefinedLayouts σ) (half : Casts 
   have secs := sections_same comes.headers theirs
   obtain ⟨h',one',rows⟩ := symbols_same comes.headers theirs
   obtain rfl : h' = h := by rw [one] at one'; exact (List.cons.inj one').1.symm
-  obtain ⟨size,rows⟩ := rows _ _ read.found
+  obtain ⟨size,rows⟩ := rows _ _ _ read.found
   obtain ⟨dyn,table,defs,needs,isDyn,linked,isDefs,isNeeds,marks,each,are,all_⟩ := SharedFile.contents_ok contents
   have num (b : ByteArray) (p n : Nat) : Machine.read .x86 b p n = number b p n := Relr.Elf.Format.number_little {} b p n rfl
   have reader : Machine.read .x86 = number := funext fun b => funext fun p => funext fun n => num b p n

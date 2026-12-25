@@ -18,7 +18,8 @@ through the loader's resolver word.
 By `contract` and `contract_starts`, these are the bytes, words and relocations of [DynPltX86Mir](../verification/DynPltX86Mir.lean).
 [Production layout](../crates/bald-layout-dyn-plt/src/lib.rs) selects
 split IBT for x86 with landing pads. Its two sections have different
-base addresses. x32 has a loop of its own around the same header and entries, which is only tested.
+base addresses. x32 has the same writer, with relocations of 12 bytes. Bald first tests that all numbers fit in them
+(`narrow` in `bald-output-dyn-tables`, which is not translated).
 
 ## Theorems
 
@@ -66,7 +67,7 @@ python3 scripts/check-crates-aeneas.py --format elf /path/to/aeneas x86-retpolin
 python3 verification/dyn_plt_x86_native.py --linker target/debug/bald-elf
 ```
 
-The first command checks the proofs and four mutations of the writer. The second uses
+The first command checks the proofs and five mutations of the writer. The second uses
 the GNU flavor of Bald to build 16 DSOs with 1, 2, 29 and 257 imported
 functions in all four mark and IBT combinations. The driver obtains
 symbol indices by name, checks section sizes and dynamic tags, and

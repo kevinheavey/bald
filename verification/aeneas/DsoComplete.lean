@@ -449,7 +449,7 @@ theorem good_ok (host : Host σ) (defined_ : DefinedLayouts σ) (half : Casts σ
       rw [theirs.one] at mem'
       rw [k,← List.mem_singleton.mp mem']; rfl
     refine ⟨⟨h1,h2,h3,room,h4,fun n hn => (count n hn).trans total,u,hu,strings'⟩,fun tb found => ?_⟩
-    obtain ⟨size,rows⟩ := rows _ _ found
+    obtain ⟨size,rows⟩ := rows _ _ _ found
     intro j inside some_
     have row := rows j inside
     have at_j : j ∈ (List.range f.symbols.size).tail := by

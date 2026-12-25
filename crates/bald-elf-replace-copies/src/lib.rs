@@ -320,16 +320,21 @@ impl<'a> Told<'a> {
 /// An object's place in the link, where it is known.
 pub type Place<'p, T> = &'p dyn Fn(ObjectIndex) -> Option<T>;
 
+/// Tells something of a COMDAT group of an object, by its index there.
+pub type OfGroup<'p> = &'p dyn Fn(ObjectIndex, usize) -> bool;
+
 /// Give each COMDAT group the `edited` objects have to the first of them and
 /// of the owner `kept_groups` has for it. The order they are listed in is
 /// not the link's: an archive member has no command-line place, and the full
 /// link's order, as the cache records it, tells two copies apart then.
 /// Keeping a copy without knowing it is the earliest would keep one a full
 /// link drops. A group an object the patch leaves alone holds (`elsewhere`)
-/// has none: every copy here is dropped, whatever their order.
+/// has none: every copy here is dropped, whatever their order. A copy that
+/// is `behind` one of such an object, equal to the owner's, leaves the group
+/// to the owner, though it comes before that.
 pub fn first_copies<'o, 'a: 'o>(
     edited: impl Iterator<Item = (ObjectIndex, &'o Object<'a>)>,
-    elsewhere: &dyn Fn(ObjectIndex, usize) -> bool,
+    (elsewhere, behind): (OfGroup<'_>, OfGroup<'_>),
     (order, recorded): (Place<'_, LinkOrder>, Place<'_, u64>),
     kept_groups: &mut FxHashMap<&'a [u8], ObjectIndex>,
 ) -> Result<(), &'static str> {
@@ -339,7 +344,7 @@ pub fn first_copies<'o, 'a: 'o>(
                 continue;
             }
             let owner = kept_groups.entry(group.signature).or_insert(here);
-            if *owner == here {
+            if *owner == here || behind(here, at) {
                 continue;
             }
             let earlier = match order(here).zip(order(*owner)) {

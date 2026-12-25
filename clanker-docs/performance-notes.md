@@ -7072,28 +7072,31 @@ Tried on Helix and not kept:
   fifth of the page faults, but ruff 93 ms against 87 and rust-analyzer 218
   against 203 (forced fallbacks).
 
-### Thirteen programs (Ryzen 9 7950X3D, 2026-12-24)
+### Thirteen programs (Ryzen 9 7950X3D, 95152fea41, 2026-12-25)
 
 Default links against `--no-incremental --cache=0` over real commits, Cargo
 projects at Cargo's output paths. Every arm's check output agreed at every
-step. "Served" links did not link in full.
+step. "Served" links did not link in full; the last two columns are their
+medians, and those of the full links at the same steps.
 
-| program | links | default | full | served |
-|---|---:|---:|---:|---:|
-| ruff | 100 | 3.94 s | 8.28 s | 79 |
-| typst | 26 | 5.67 s | 7.63 s | 13 |
-| rust-analyzer | 100 | 15.87 s | 19.60 s | 53 |
-| ripgrep | 90 | 2.58 s | 2.74 s | 60 |
-| Wild | 60 | 9.21 s | 9.52 s | 8 |
-| curl (C) | 73 | 0.76 s | 0.76 s | 60 |
-| uv | 48 | 10.42 s | 10.22 s | 15 |
-| Helix | 60 | 9.83 s | 9.63 s | 15 |
-| Nushell | 56 | 24.31 s | 23.62 s | 7 |
-| Zed | 25 | 22.79 s | 21.37 s | 0 |
-| llama.cpp (C++) | 60 | 4.04 s | 3.72 s | 1 |
-| CMake (C++) | 53 | 4.29 s | 3.75 s | 8 |
-| LLVM `opt` (C++), before the fix below | 40 | 14.99 s | 13.32 s | 0 |
-| LLVM `opt`, after | 40 | 5.29 s | 13.41 s | 36 |
+| program | links | default | full | | Wild | served | default | full |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| LLVM `opt` (C++) | 40 | 6.00 s | 13.19 s | -55% | 19.83 s | 35 | 98 ms | 325 ms |
+| ruff | 100 | 4.02 s | 8.19 s | -51% | 11.28 s | 78 | 14 ms | 82 ms |
+| typst | 91 | 20.93 s | 26.94 s | -22% | 51.29 s | 46 | 135 ms | 296 ms |
+| rust-analyzer | 100 | 16.27 s | 19.38 s | -16% | 28.14 s | 49 | 72 ms | 193 ms |
+| ripgrep | 90 | 2.66 s | 2.79 s | -5% | 4.73 s | 60 | 26 ms | 31 ms |
+| Wild | 60 | 9.04 s | 9.48 s | -5% | 16.60 s | 8 | 61 ms | 159 ms |
+| Helix | 60 | 9.71 s | 9.62 s | +1% | 14.85 s | 15 | 98 ms | 162 ms |
+| curl (C) | 73 | 0.78 s | 0.77 s | +1% | 0.95 s | 62 | 10 ms | 11 ms |
+| Nushell | 56 | 23.99 s | 23.56 s | +2% | 37.89 s | 7 | 141 ms | 416 ms |
+| uv | 48 | 11.09 s | 10.54 s | +5% | 12.28 s | 13 | 148 ms | 214 ms |
+| Zed | 25 | 23.04 s | 21.34 s | +8% | 24.68 s | 2 | 480 ms | 836 ms |
+| llama.cpp (C++) | 60 | 4.14 s | 3.70 s | +12% | 5.08 s | 2 | 26 ms | 61 ms |
+| CMake (C++) | 53 | 4.35 s | 3.79 s | +15% | 5.03 s | 8 | 90 ms | 72 ms |
+
+At 4bb7a21a56, before the change below, LLVM's default links took 14.97 s
+and none was served.
 
 **LLVM's weak pointer.** `abi-breaking.h` gives nearly every object a weak
 hidden `VerifyEnableABIBreakingChecks`, a pointer to a flag. Every attempt

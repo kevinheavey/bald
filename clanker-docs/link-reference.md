@@ -350,7 +350,8 @@ versions were wrong, and the same cases can come up in the proofs:
   copies them like data. With section GC, the reference, GNU ld 2.42 and GNU ld 2.44 drop such a table. Bald and a snapshot of GNU ld 2.47.50 (December 2026) keep the entries
   of live functions. Bald also reads sections such as `.eh_frame.x` as unwind records. The claims are not about links with either (`Separate.traces`).
   This exclusion should go one day, since a toolchain can turn these tables on by default (`as --gsframe`).
-* The reference refuses a section in two groups, and unwind records in a group or with a follower. No object of glibc or libstdc++ has any.
+* The reference refuses a section in two groups, unwind records in a group or with a follower, and relocations that change a loaded table of relocations,
+  symbols or names. No object of glibc or libstdc++ has any.
 * `ArrangeClaim.entries` asked for `Merged` even if a field uses an address outside of a merged section, such as `.quad .rodata.str1.1+100` with
   8 bytes of strings. No plan with divided sections gives it a meaning. The reference and GNU ld link this, GNU ld with a message. Bald
   refuses it, but only when it applies relocations. These links are now a case of their own (`Strays`, `ArrangeClaim.strays`).
@@ -402,6 +403,8 @@ These functions of Bald have a theorem, for any input:
 | `scan_sections` | [sections_exact](../verification/aeneas/FileScan.lean) | The scan of a file's sections gives each section a row with its edges and adds the rest to tables of the file, for a sink that keeps what it is told (`Files`) |
 | `rank_and_renumber_inner` and the drain, for a file | [edges_lead, ordinary_row](../verification/aeneas/GraphEdges.lean) | The drain follows exactly the edges that the scan noted, if `prepare_gc` hands on the tables. Those of an ordinary section are the edges of its relocations |
 | `scan_chunk` | [chunk_exact](../verification/aeneas/ChunkTables.lean), [sections_sim](../verification/aeneas/SinkSimulation.lean) | The chunk of a parallel scan holds what `sections_exact` says of its sections. Two sinks that stay related under every call stay related under the scan |
+| `Writers` | [file_exact](../verification/aeneas/WriterTables.lean) | A serial scan that starts with empty tables fills them with what `sections_exact` says |
+| `replay` | [replay_exact](../verification/aeneas/ReplayTables.lean), [parallel_exact](../verification/aeneas/ReplayScan.lean) | `replay` appends what a chunk holds to the tables. So chunks of ranges that follow each other leave the same tables as a serial scan of all sections |
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
 | `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
@@ -418,6 +421,7 @@ These functions of Bald have a theorem, for any input:
 | `follow_group`, `follow_shared`, `waiting_records` | [follow_group_exact, follow_shared_exact, waiting_exact, finish_exact](../verification/aeneas/ChaseSteps.lean) | One step over the records of a group marks what its live functions keep alive. The table of the chase has each record whose function is not live, so the end of `fixpoint` follows every edge |
 | `mark_late`, the end of `finish_marks` | [mark_late_exact, least_reached](../verification/aeneas/LateMarks.lean) | The last marking gives the least set that holds the marked sections and the late roots, is closed under the edges, and holds what kept metadata names. That is what they reach, if each kept metadata section names its targets like edges |
 | `mark_roots` | [mark_roots_exact](../verification/aeneas/RootMarks.lean) | The pinned sections that `Pins::is_root` accepts and the late roots are marked, no others, and each new one is on the worklist |
+| `metadata_targets`, for each section in `kept_metadata_targets` | [metadata_exact](../verification/aeneas/MetadataTargets.lean) | Kept metadata names the section of each symbol that its relocations use, unless the link drops that section, and nothing else. That `mark_named` marks these, and which sections count as metadata, is by reading |
 | `Threads::follow_groups`, `drain_pre` | [groups_went, drain_went](../verification/aeneas/GroupThreads.lean) | A model of the threads, not the shipped code: in any interleaving they give what `Together` assumes, also if a load misses new marks |
 | `Activation` | [answers_live, answers_mark, answers_expand](../verification/aeneas/SharedMarks.lean) | The atomic marks answer as the fixpoint's theorems assume, in a memory that holds exactly the marks so far |
 | `finish_marks`, the marking in `gc_finish`, after that of `gc_early` and `gc_drain` | [marking_exact](../verification/aeneas/MarkOrder.lean) | The marks at the end are the least set that holds the early and the late roots, is closed under the edges, and holds what kept metadata names. The calls before `finish_marks` are written out by hand in `marking`: three lists of roots, a drain and the fixpoint. [GcCalls](aeneas.md#the-calls-of-section-gc) checks that Bald makes these calls in this order, also where the driver starts early |
@@ -435,15 +439,14 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* That `Writers` in `bald-gc-pre` keeps what it is told, as `Chunk` does. The next pin of [our Aeneas fork](aeneas.md#rust-that-aeneas-rejects)
-  translates it, `replay` and its implementation of `Sink`.
-  Also that `replay` joins the chunks of a parallel scan, and that these chunks cover all sections in order.
+* That the chunks of a parallel scan cover all sections in order, which is by reading.
   [GcCalls](aeneas.md#the-calls-of-section-gc) checks that a serial scan gets all sections, and that `file_pre`, `assemble` and
   `prepare_gc` hand on the tables of each file. `Under` in `section_exact`: that the reader of `.eh_frame` goes forward.
 * That `follow_groups` and `drain_pre` start threads that take the steps of these models, that an atomic operation keeps the
   mark that it sets, and that the parallel sort of the waiting records sorts them. Aeneas does not show them, so they are
   [listed](lean-linker-roadmap.md#stream-10-rust-equivalence) as assumptions.
-* That `LateMarks::mark_named` marks what kept metadata names, and that `Pins::is_root` asks what its theorem assumes.
+* That `LateMarks::mark_named` marks what `metadata_targets` finds in each kept section that is neither loaded, a note nor debug information,
+  and that `Pins::is_root` asks what its theorem assumes.
 * `marking` leaves out scripts whose aliases redirect edges (`alias_edges`). [A harness](dyn-gc.md) compares their marks with
   the reference on 20 links.
 * The driver can start marking before all names are bound (`Faithful.overlap` in
@@ -452,6 +455,11 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
   [resumed_exact](../verification/aeneas/LiveTables.lean) that the late roots can then be added afterwards. Still to show is
   that the later steps change neither. The driver does not mark early where it knows that they would: see
   `overlap_gc`, `versions_bind_no_sections` and `defined_in_section` in `bald-elf-finish-resolution`.
+  For a link without shared libraries, scripts and versions, [sections_stay](../verification/aeneas/BindEarly.lean) proves it for the globals:
+  each keeps its number and the symbol that defines it in a section, if no section defines a name of `--defsym` or one of GNU ld's bounds.
+  By reading: the driver never marks early with `--defsym`, and otherwise asks this of the bounds (`defines_no_bounds`). Two steps can give
+  a file's symbol another global. `fold_versions` needs a versioned name, and `redirect_wrapped_definitions` needs `--wrap` in LLD mode, for which the
+  driver never marks early.
 * The step from the theorems in this table to `Marking`. [Graphed.rooted](../verification/aeneas/GcRoots.lean) gives it from the least set that
   `marking_exact` describes and these facts. Each has a theorem above about the function that fills the table, but nothing yet
   joins them, since the parsed files are different types in the proofs about Bald's functions and in the claims:
@@ -469,7 +477,8 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
     command leads to the section of the global that the files' symbols of this name are bound to (`Worded`). No unwind record adds a root.
   * That the driver hands the masks of `sweep_file` to `drop_followers`. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
     what the sweep drops of the loaded sections: what has no mark, what lost its group, and what describes one of these (`Dead`).
-  * No relocation changes a table of relocations, symbols or names (`Fixed`). The reference refuses such an object, but no theorem says so yet.
+  * No relocation changes a table of relocations, symbols or names (`Fixed`). [Linking.fixed](../verification/aeneas/LiveExtra.lean) proves it, since the
+    reference refuses such an object.
 * What `Aside` lists. `-u` names no `__start_x`, since stage 81 says nothing about names of the
   command. And there is no `--wrap`, for which `Moved` says less.
 

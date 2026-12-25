@@ -45,6 +45,7 @@ pub trait Image {
     fn put<const N: usize>(&mut self, place: usize, bytes: [u8; N]);
     /// The words in little-endian order, one after another.
     fn put_words(&mut self, place: usize, words: [u64; 3]);
+    fn put_halves(&mut self, place: usize, words: [u32; 3]);
 }
 
 /// Where a section is in memory and in the file.
@@ -68,23 +69,23 @@ pub struct Plt {
 }
 
 /// `R_X86_64_JUMP_SLOT`
-const JUMP_SLOT: u64 = 7;
+const JUMP_SLOT: u32 = 7;
 
-/// Write the PLT of an ELF64 image, with its words of `.got.plt` and its relocations. `symbols` gives the number of each
-/// entry's dynamic symbol.
+/// Write the PLT, with its words of `.got.plt` and its relocations. `symbols` gives the number of each entry's dynamic
+/// symbol. x32 is `NARROW`: all numbers have to fit in its relocations of 12 bytes.
 #[inline]
-pub fn write<I: Image, S: Fn(usize) -> u32>(out: &mut I, plt: Plt, count: usize, symbols: S) {
+pub fn write<I: Image, S: Fn(usize) -> u32, const NARROW: bool>(out: &mut I, plt: Plt, count: usize, symbols: S) {
     out.put(plt.got.offset, plt.dynamic.to_le_bytes());
     out.put(plt.code.offset, header(plt.code.address, plt.got.address));
     match plt.bound {
-        None => entries::<I, S, false>(out, plt, plt.code, count, symbols),
-        Some(bound) => entries::<I, S, true>(out, plt, bound, count, symbols),
+        None => entries::<I, S, false, NARROW>(out, plt, plt.code, count, symbols),
+        Some(bound) => entries::<I, S, true, NARROW>(out, plt, bound, count, symbols),
     }
 }
 
 /// Write all entries. With IBT, `section` is `.plt.sec`.
 #[inline(always)]
-fn entries<I: Image, S: Fn(usize) -> u32, const IBT: bool>(
+fn entries<I: Image, S: Fn(usize) -> u32, const IBT: bool, const NARROW: bool>(
     out: &mut I,
     plt: Plt,
     section: Section,
@@ -109,6 +110,12 @@ fn entries<I: Image, S: Fn(usize) -> u32, const IBT: bool>(
         };
         out.put(got.offset + (3 + index) * 8, first.to_le_bytes());
         let addend = if plt.mark { jump } else { 0 };
-        out.put_words(relocations.offset + index * 24, [slot, u64::from(symbols(index)) << 32 | JUMP_SLOT, addend]);
+        if NARROW {
+            let place = relocations.offset + index * 12;
+            out.put_halves(place, [slot as u32, symbols(index) << 8 | JUMP_SLOT, addend as u32]);
+        } else {
+            let place = relocations.offset + index * 24;
+            out.put_words(place, [slot, u64::from(symbols(index)) << 32 | u64::from(JUMP_SLOT), addend]);
+        }
     }
 }

@@ -19,7 +19,7 @@ structure Holds (c : Chunk) (x : List (Set Nat) × Findings) : Prop where
   pins : x.2.pins = members (c.pinned.val.map (·.val))
   words : x.2.words = c.fdes.val.map (·.val)
 
-private theorem added (l : List Nat) (n : Nat) : members (l ++ [n]) = insert n (members l) := by ext m; simp [or_comm]
+theorem added (l : List Nat) (n : Nat) : members (l ++ [n]) = insert n (members l) := by ext m; simp [or_comm]
 
 private theorem narrow (n : Std.Usize) : (UScalar.cast .U32 n : Std.U32).val = n.val % 2^32 := UScalar.cast_val_eq ..
 
@@ -30,6 +30,16 @@ private theorem push_sim {A : Type} {v : alloc.vec.Vec A} {x : A} {f : alloc.vec
   intro z ran
   obtain ⟨w,one,two⟩ := PartialLoop.bound ran
   exact ⟨y,rfl,ok_injective two ▸ h w (PartialLoop.pushed w one)⟩
+
+theorem extended_words {v w : alloc.vec.Vec Std.U32} {ws : Slice Std.U32}
+    (one : alloc.vec.Vec.extend_from_slice core.clone.CloneU32 v ws = ok w) : w.val = v.val ++ ws.val := by
+  by_cases room : v.val.length + ws.val.length ≤ Std.Usize.max
+  · obtain ⟨w',ran',is⟩ := Straight.result (alloc.vec.Vec.extend_from_slice_spec core.clone.CloneU32 v ws (fun _ _ => rfl) room)
+    rw [one] at ran'
+    exact ok_injective ran' ▸ is
+  · unfold alloc.vec.Vec.extend_from_slice at one
+    rw [dite_eq_right room] at one
+    simp at one
 
 theorem chunk_sinks : Sinks Chunk.Insts.Bald_gc_section_scanSink tables Holds where
   begin_ c x here := by
@@ -113,14 +123,7 @@ theorem chunk_sinks : Sinks Chunk.Insts.Bald_gc_section_scanSink tables Holds wh
     intro z ran
     obtain ⟨w,one,two⟩ := PartialLoop.bound ran
     refine ⟨_,rfl,ok_injective two ▸ ⟨cuts,h1,h2,h3,?_⟩⟩
-    have grown : w.val = c.fdes.val ++ ws.val := by
-      by_cases room : c.fdes.val.length + ws.val.length ≤ Std.Usize.max
-      · obtain ⟨w',ran',is⟩ := Straight.result (alloc.vec.Vec.extend_from_slice_spec core.clone.CloneU32 c.fdes ws (fun _ _ => rfl) room)
-        rw [one] at ran'
-        exact ok_injective ran' ▸ is
-      · unfold alloc.vec.Vec.extend_from_slice at one
-        rw [dite_eq_right room] at one
-        simp at one
+    have grown := extended_words one
     dsimp only at h4 ⊢
     rw [grown,List.map_append,← h4]
   personality c x n here := by

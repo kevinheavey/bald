@@ -45,13 +45,13 @@ def merged (t : Table) (pic : Bool) (got i : Nat) : Option (List Int) := do
   entryWords bytes ops fields
 
 def separate (t : Table) (pic : Bool) (got i plt : Nat) : Option (List Int) := do
-  let bytes ← indirect t 65 "_212" (← run t [] [(if pic then 63 else 64,[213])])
-  let ops ← opcodes t 85 90 271 287
-  let fields ← wordsAt t [("(*_8).addr",plt),("(*_9).addr",got),("_150",i),("_37",4)]
-    [(53,[153,152,156,157,155,159,160,158,161,154,169,172,173,171,174,175,170,176,168]),
-     if pic then (70,[224,225,223,226,227,216]) else (71,[216]),
-     (73,[234,233]),(86,[283]),(88,[284]),(89,[286,282,281]),(91,[299,301,302,300,298]),
-     (92,[297])] [233,281,297]
+  let bytes ← indirect t 63 "_214" (← run t [] [(if pic then 61 else 62,[215])])
+  let ops ← opcodes t 83 88 273 289
+  let fields ← wordsAt t [("(*_8).addr",plt),("(*_9).addr",got),("_152",i),("_39",4)]
+    [(51,[155,154,158,159,157,161,162,160,163,156,171,174,175,173,176,177,172,178,170]),
+     if pic then (68,[226,227,225,228,229,218]) else (69,[218]),
+     (71,[236,235]),(84,[285]),(86,[286]),(87,[288,284,283]),(89,[301,303,304,302,300]),
+     (90,[299])] [235,283,299]
   entryWords bytes ops fields
 
 private def edge (t : Table) (entry : Nat) (e : Observe.Math.Env) (i opcode : Nat) :
@@ -92,9 +92,9 @@ def check : IO Unit := do
   decisions "merged IBT" fn_i386Ibt 1 (fun b => [(32,bit (b 0)),(36,bit (b 0))])
     (fun b => if b 0 then 0xa3 else 0x25)
     [(33,"163u8",0xa3),(34,"37u8",0x25)] {entry := 32,stop := [39]} [32]
-  decisions "split IBT" fn_splitWrite 1 (fun b => [(62,bit (b 0))])
+  decisions "split IBT" fn_splitWrite 1 (fun b => [(60,bit (b 0))])
     (fun b => if b 0 then 0xa3 else 0x25)
-    [(63,"163u8",0xa3),(64,"37u8",0x25)] {entry := 62,stop := [65]} [62]
+    [(61,"163u8",0xa3),(62,"37u8",0x25)] {entry := 60,stop := [63]} [60]
   decisions "retpoline load" fn_ret 1 (fun b => [(2,bit (b 0))])
     (fun b => if b 0 then 7 else 6)
     [(6,"7usize",7),(8,"6usize",6)] {entry := 2,stop := [9]} [2]

@@ -104,5 +104,4 @@ x86-retpoline +ret bald_x86_retpoline::write_i386_entry
 x86-retpoline +jump write_i386_entry::{promoted_const}
 output-dyn-tables splitSlotOnce split_ibt::write::{impl * for *::{closure}<*>}::call_once
 output-dyn-tables +payloadA split_ibt::write::{promoted_const#1}
-output-dyn-tables +payloadB write::{promoted_const#2}
 output-dyn-tables +payloadC split_ibt::write::{promoted_const}

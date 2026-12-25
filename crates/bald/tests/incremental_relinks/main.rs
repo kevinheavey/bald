@@ -17,6 +17,7 @@ mod elf_relink_fuzzing;
 mod elf_replace_admitted_edits;
 mod elf_replace_discarded;
 mod elf_replace_exhaustive_harness;
+mod elf_replace_first_copy;
 mod elf_replace_gc_survivors;
 mod elf_replace_icf_safe;
 mod elf_replace_indirect;

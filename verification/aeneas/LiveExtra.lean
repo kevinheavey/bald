@@ -57,6 +57,24 @@ theorem Linking.file (h : Linking x d raw us m b opt i ps) {ms : List ByteArray}
   obtain ⟨rfl,rfl⟩ := here.same copy.holds
   exact ⟨idx,new,g,u,there,copy,(h.same.selected idx).mpr (.inl (List.mem_of_getElem? copy.slot))⟩
 
+/-- No file of Bald has a section in two groups or relocations that change a table, since the reference refuses the copy otherwise. -/
+theorem Linking.tidy (h : Linking x d raw us m b opt i ps) {ms : List ByteArray} {xs : List Absolute}
+    (members : archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms)
+    (made : decodeWith d.request.regular ms opt d.reading = .ok (i,ps,xs)) {file : Nat} {old : ByteArray} {f : FileInfo} (here : Holds raw file old f) :
+    singleGroups old f = true ∧ Edited.steady f = true := by
+  obtain ⟨_,_,_,_,there,c,chosen⟩ := h.file members made here
+  exact (Bool.and_eq_true _ _).mp ((c.moved.follows rfl).tidy (Sources.selected_sorted (reading_plain d) made there chosen c.read).2)
+
+/-- No relocation changes a table of relocations, symbols or names, if section GC follows it. -/
+def Fixed (raw : List ByteArray) : Prop :=
+  ∀ file old f, Holds raw file old f → ∀ q ∈ f.sections.toList, q.relocations = true → ∀ s ∈ f.sections.toList, q.info = s.index →
+    Edited.scanned s = true → Edited.lasting s = true
+
+theorem Linking.fixed (h : Linking x d raw us m b opt i ps) : Fixed raw := by
+  intro file old f holds q mq rel s ms info on
+  obtain ⟨_,_,members,made⟩ := h.decoded.read
+  exact Edited.steady_sound (h.tidy members made holds).2 mq rel (by rw [info]; exact (numbered holds.2 ms).2.1) info.symm on
+
 /-- A section of Bald's file in that copy. -/
 theorem Copy.new {file idx old new f g} {u : Parsed σ} (c : Copy x d raw us m file idx old new f g u) {s : Objects.Section}
     (ms : s ∈ f.sections.toList) (ls : Edited.lasting s = true) : ∃ t ∈ g.sections.toList, g.sections[m.place file s.index]? = some t ∧
@@ -246,8 +264,8 @@ theorem Linking.extra (h : Linking x d raw us m b opt i ps)
           · exact ⟨_,solid,kept,mx⟩
           · obtain ⟨rfl,rfl⟩ := holds.same holds'
             obtain ⟨_,_,_,_,there,c,chosen⟩ := h.file members made holds
-            have single := (c.moved.follows rfl).single (Sources.selected_sorted (reading_plain d) made there chosen c.read).2
-            obtain rfl := singleGroups_sound single mt mt' kind kind' mx mx'
+            have single := h.tidy members made holds
+            obtain rfl := singleGroups_sound single.1 mt mt' kind kind' mx mx'
             exact ⟨e,solid,kept,me⟩
         by_cases target : Solid raw (file,y)
         case neg => exact ⟨e,solid,kept,.inr ⟨target,old,f,t,holds,mt,kind,me,my⟩⟩
@@ -299,5 +317,6 @@ theorem Linking.extra (h : Linking x d raw us m b opt i ps)
   rw [here]
   exact (all n path).solid ⟨old,f,s,seat.copy.holds,seat.old,seat.index,seat.kept⟩
 
+#print axioms Linking.fixed
 #print axioms Linking.extra
 end BaldStage

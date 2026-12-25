@@ -127,8 +127,8 @@ assumption that every shared library of the command is `intact` and `tidy`: no l
   at a multiple of 8 in memory.
 - `count` of a `Take` returns at most what it takes, `len` of a range is its length, and memchr's search for text returns.
 
-The assumptions hold together in one world ([DsoModel](../verification/aeneas/DsoModel.lean)). There, a library of 392 bytes meets every condition of `sound` and `complete`, and Bald reads it as
-the claim says ([DsoWitness](../verification/aeneas/DsoWitness.lean)). So the claim is not empty.
+The assumptions hold together in one world ([DsoModel](../verification/aeneas/DsoModel.lean)). There, two libraries of 392 and 488 bytes meet every condition of `sound` and `complete`, and Bald reads them as
+the claim says ([DsoWitness](../verification/aeneas/DsoWitness.lean)). The second one has a `.gnu.hash` table. So the claim is not empty.
 
 Two differences are no faults. Bald keeps the definition of a version (`LibrarySymbol.marker`), which is no symbol of the program. And it checks more of the tables.
 
