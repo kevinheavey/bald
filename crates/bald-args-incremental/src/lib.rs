@@ -34,6 +34,10 @@ pub struct Hints {
     /// Whether they hold GCC's LTO code (`bald_debug_probe::sample_gcc_lto`),
     /// asked of an optimized link with debug information.
     pub gcc_lto: Option<DebugProbe>,
+    /// Whether an edit of one of them can be patched at all
+    /// (`bald_debug_probe::sample_patchable`), asked of an ELF link with
+    /// debug information.
+    pub patchable: Option<DebugProbe>,
 }
 
 /// A native link's [`Hints`]: `BALD_INCREMENTAL`, the test switch, a GCC
@@ -54,6 +58,7 @@ pub fn hints() -> Hints {
         ),
         debug_info: Some(|paths| bald_debug_probe::sample(paths.iter().copied())),
         gcc_lto: Some(|paths| bald_debug_probe::sample_gcc_lto(paths.iter().copied())),
+        patchable: Some(|paths| bald_debug_probe::sample_patchable(paths.iter().copied())),
     }
 }
 
@@ -87,6 +92,7 @@ impl Default for Hints {
             cargo_target: CargoTarget::Other,
             debug_info: None,
             gcc_lto: None,
+            patchable: None,
         }
     }
 }
@@ -113,6 +119,10 @@ impl Default for Hints {
 /// room (Mach-O, ELF on hosts other than Unix, MinGW without DWARF in the
 /// image), with the cache turned off, where nothing uses the room, and with LTO. Without `allowed`, the default is off everywhere.
 ///
+/// Room is also no use where each object read has a definition that no patch
+/// can place again: such edits link in full, unless each section keeps its
+/// size, which takes no room.
+///
 /// A Mach-O executable that Cargo links as a test, bench or build script
 /// keeps the relink cache but not the layout. Cargo rebuilds such outputs
 /// mostly when a dependency changes, and on macOS (a 10-core M4 rebuilding
@@ -129,6 +139,7 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
         cargo_target,
         debug_info,
         gcc_lto,
+        patchable,
     } = hints;
     if state.elf_link.args.incremental_requested {
         return;
@@ -169,7 +180,8 @@ pub fn finish(state: &mut ParseState<'_>, hints: Hints) {
         } else {
             debug != Some(false)
         };
-        state.elf_link.args.incremental = incremental;
+        let patchable = patchable.filter(|_| incremental && !state.macho.ld64_syntax);
+        state.elf_link.args.incremental = incremental && patchable.and_then(ask) != Some(false);
     }
 }
 

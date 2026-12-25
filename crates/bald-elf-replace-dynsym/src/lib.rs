@@ -15,7 +15,7 @@ use bald_elf_replace_unbind::GONE;
 use bald_elf_types::{DT_GNU_HASH, DT_STRSZ, DT_STRTAB, DT_SYMTAB, DT_VERSYM, SHN_UNDEF};
 use rustc_hash::{FxHashMap, FxHashSet};
 
-mod arena;
+pub mod arena;
 mod hash;
 pub mod imports;
 use imports::NewImport;

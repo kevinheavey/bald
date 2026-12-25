@@ -4059,6 +4059,7 @@ dependencies = [
  "bald-elf-replace-object",
  "bald-elf-replace-own",
  "bald-elf-replace-relr",
+ "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-replace-state-words",
  "bald-elf-types",
@@ -4765,6 +4766,7 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-object",
  "bald-elf-replace-spans",
+ "bald-elf-replace-zeroed",
  "bald-elf-types",
 ]
 
@@ -4992,6 +4994,7 @@ dependencies = [
  "bald-elf-replace",
  "bald-elf-replace-admit",
  "bald-elf-replace-again",
+ "bald-elf-replace-arrays",
  "bald-elf-replace-budget",
  "bald-elf-replace-capacity",
  "bald-elf-replace-churn",

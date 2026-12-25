@@ -716,7 +716,9 @@ fn finish_parse<'arg>(
     } else {
         cfg!(unix) && !state.macho.ld64_syntax
     };
-    bald_args_incremental::finish(&mut state, bald_args_incremental::Hints { plain_first, ..incremental });
+    let patchable = incremental.patchable.filter(|_| !pe_gnu);
+    let hints = bald_args_incremental::Hints { plain_first, patchable, ..incremental };
+    bald_args_incremental::finish(&mut state, hints);
     let FinalizedOptions { build_id, separate_debug_file, time_trace } = finalize_state(diagnostics, &mut state)?;
     state.finish_map_file();
     // GNU lang_end adds an undefined entry except for -r and implicit -shared entries.

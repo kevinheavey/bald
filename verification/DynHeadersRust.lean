@@ -8,7 +8,7 @@ def ehdr (small : Bool) : Nat := if small then 52 else 64
 def phdr (small : Bool) : Nat := if small then 32 else 56
 def shdr (small : Bool) : Nat := if small then 40 else 64
 def sym (small : Bool) : Nat := if small then 16 else 24
-def room (size : Nat) := size / 2 + 65536
+def room (size : Nat) := size / 2 + max 4096 (min size 65536)
 
 structure Features where
   lld : Bool

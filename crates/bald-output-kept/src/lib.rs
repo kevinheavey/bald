@@ -226,5 +226,30 @@ fn zeroed_placements(
         let headers = headers.map(|(section, header)| (section, section as u32 | tag(header.sh_flags)));
         headers.filter_map(placed).collect::<Vec<_>>()
     };
+    let mut placed: Vec<_> = par.iter(files).enumerate().flat_map_iter(of).collect();
+    placed.extend(priorities(par, files, layout));
+    placed
+}
+
+/// Each initializer that is ordered by more than its object's place, and by what.
+fn priorities(par: &bald_par::Par, files: &[FileRef<'_>], layout: &Layout<'_>) -> Vec<bald_elf_replace_zeroed::Placed> {
+    use bald_elf_types::{SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_PREINIT_ARRAY};
+    let sections = &layout.sections;
+    let ordered = |kind: u32| matches!(kind, SHT_INIT_ARRAY | SHT_FINI_ARRAY | SHT_PREINIT_ARRAY);
+    let arrays: Vec<bool> = sections.outsecs.iter().map(|out| ordered(out.sh_type)).collect();
+    if !arrays.contains(&true) {
+        return Vec::new();
+    }
+    let of = |(file, object): (usize, &FileRef<'_>)| {
+        let entry = |section: usize| {
+            let place = sections.placements.get(file)?.get(section)?;
+            let out = place.out_sec.output_section()?.index();
+            let named = arrays[out] && object.section_geometry(section).0 != 0;
+            let out = named.then(|| &sections.outsecs[out])?;
+            let priority = bald_elf_replace_zeroed::priority(object.section_name_at(section), &out.name);
+            (priority != 0).then_some((bald_elf_replace_zeroed::PRIORITIES, 0, out.addr + place.offset, priority))
+        };
+        (0..object.sections.len()).filter_map(entry).collect::<Vec<_>>()
+    };
     par.iter(files).enumerate().flat_map_iter(of).collect()
 }
