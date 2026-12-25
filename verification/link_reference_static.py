@@ -94,7 +94,8 @@ def visibility(ref, producers):
     weak = assemble("vis-weak", ".weak answer; .hidden answer; answer: mov $1,%eax; ret")
     strong = assemble("vis-strong", ".global answer; .protected answer; answer: mov $39,%eax; ret")
     for case, defs in [("weak-first", [weak, strong]), ("strong-first", [strong, weak])]:
-        inputs = ["--gc-sections", "--defsym=extra=3", main, *defs]
+        # The last definition of a name counts.
+        inputs = ["--gc-sections", "--defsym=extra=30", main, "--defsym=extra=3", *defs]
         for tool, path in images(ref, producers, case, inputs, 42):
             blob = path.read_bytes()
             for name in ["answer", "total", "extra"]:

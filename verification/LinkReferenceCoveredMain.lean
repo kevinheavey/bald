@@ -53,7 +53,7 @@ private def about (r : Request) (mode : ReadMode) : ResultOf (List String) := do
     some_ ((SectionBounds.requests r.options i ps).any fun e => ps.any fun p => e.ids.contains p.block.id && p.flags &&& 16 != 0) "Unpooled" ++
     some_ (defs.any fun x => x.weak && defs.any fun y => y.key == x.key && y.common.isSome &&
       defs.any fun z => z.key == x.key && !z.weak && z.common.isNone) "Overtaken" ++
-    some_ (defs.any (assigned.contains ·.key) || !(r.options.definitions.map (·.name.bytes)).Nodup) "Unassigned"
+    some_ (defs.any (assigned.contains ·.key)) "Unassigned"
 
 /-- The stages that take a link. -/
 private def route (j : Command.Job) (p : Planned) : String :=
