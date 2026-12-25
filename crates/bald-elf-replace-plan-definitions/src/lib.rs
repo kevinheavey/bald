@@ -65,11 +65,12 @@ pub fn definitions_of<'o>(
             continue;
         }
         let name = object.symbol_name(i);
-        // Unchanged objects keep the image's existing definitions.
+        // Unchanged objects keep the image's existing definitions. One that the image does not name lost to another
+        // object's, even if the link collected that.
         if let Some(&base) = present.and_then(|p| p.get(&section)) {
             let at = base.wrapping_add(symbol.value);
             let own = |value: u64| value == at || jumps.get(name) == Some(&(value, at));
-            if image_globals.get(name).is_none_or(|g| own(g.value)) && claimed.insert(name) {
+            if image_globals.get(name).is_some_and(|g| own(g.value)) && claimed.insert(name) {
                 defined.insert(name.to_vec(), Provided::new(section, symbol));
             }
             continue;
