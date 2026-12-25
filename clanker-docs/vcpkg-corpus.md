@@ -16,7 +16,8 @@ OpenEXR's suite runs only for static libraries: with DLLs its tests hang, with `
 | `x86-dynamic` | `pilot`, `images`, `network` |
 | `x64-static`, `arm64-dynamic` | `pilot`, `images`, `network` |
 
-abseil, protobuf, re2, snappy and tbb do not build as `x64-ltcg` with `link.exe` either.
+abseil, libffi, protobuf, re2, snappy and tbb do not build as `x64-ltcg` with `link.exe` either.
+For most links of `x64-ltcg` there is no third opinion, as LLD does not read `/GL` objects.
 
 ## Differences that are not faults
 
