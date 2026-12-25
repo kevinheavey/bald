@@ -46,7 +46,7 @@ def patch(source):
 
 def observer(root):
     sources = {}
-    for crate, observe in ((MOVES, observe_rounds), ("bald-elf-replace-plan", layout),
+    for crate, observe in ((MOVES, observe_rounds), ("bald-elf-replace-plan-definitions", layout),
                            ("bald-elf-replace", patch)):
         src = shutil.copytree(ROOT / "crates" / crate / "src", root / crate)
         sources[crate] = src
