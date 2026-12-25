@@ -19764,7 +19764,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-requests"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
@@ -21843,7 +21843,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-lto-policy"
-version = "15.0.0"
+version = "15.1.0"
 dependencies = [
  "anyhow",
  "bald-coff",

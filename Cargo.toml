@@ -181,7 +181,7 @@ bald-par-in-order = { path = "crates/bald-par-in-order", version = "1.0.0" }
 bald-pdb-msf-copy = { path = "crates/bald-pdb-msf-copy", version = "1.0.0" }
 bald-pdb-msf-file = { path = "crates/bald-pdb-msf-file", version = "2.0.0" }
 bald-pe-extract-export-roots = { version = "5.0.0", path = "crates/bald-pe-extract-export-roots" }
-bald-pe-extract-requests = { version = "4.0.0", path = "crates/bald-pe-extract-requests" }
+bald-pe-extract-requests = { version = "5.0.0", path = "crates/bald-pe-extract-requests" }
 bald-pe-externals = { path = "crates/bald-pe-externals", version = "1.0.0" }
 bald-pe-extract-fresh = { path = "crates/bald-pe-extract-fresh", version = "3.0.0" }
 bald-pe-gnu-import-order = { path = "crates/bald-pe-gnu-import-order", version = "1.0.0" }
@@ -1322,7 +1322,7 @@ bald-pe-incremental-proof = { path = "crates/bald-pe-incremental-proof", version
 bald-pe-input-policy = { path = "crates/bald-pe-input-policy", version = "26.0.0" }
 bald-pe-local-imports = { path = "crates/bald-pe-local-imports", version = "2.0.0" }
 bald-pe-local-rvas = { path = "crates/bald-pe-local-rvas", version = "1.0.0" }
-bald-pe-lto-policy = { path = "crates/bald-pe-lto-policy", version = "15.0.0" }
+bald-pe-lto-policy = { path = "crates/bald-pe-lto-policy", version = "15.1.0" }
 bald-pe-lto-selection = { path = "crates/bald-pe-lto-selection", version = "11.0.0" }
 bald-pe-lto-support = { path = "crates/bald-pe-lto-support", version = "14.0.0" }
 bald-pe-map = { path = "crates/bald-pe-map", version = "2.0.0" }
