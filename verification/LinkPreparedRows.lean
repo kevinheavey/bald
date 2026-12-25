@@ -126,31 +126,201 @@ theorem handled_plain {gap : Option Nat} {v : View} {good : Nat → Prop} {xs : 
   | nil => exact .nil
   | cons x xs ih => exact .plain (all x List.mem_cons_self) (ih fun y m => all y (List.mem_cons_of_mem _ m))
 
-/-- The rows of a table before the TLS stage, if they have good types after it. -/
-theorem lower_undone {b out : ByteArray} {f g : FileInfo} {gap : Option Nat} (ok : lower b f gap = .ok (out,g)) {t s : Section}
+/-- The accesses that a linker changes on their own and whose symbol it needs. -/
+def alone : List Nat := [22,34,44,45,50]
+
+/-- What the reader checks of a relocation after the TLS stage. -/
+structure Fine (v : View) (r : Record) : Prop where
+  code : r.code ∉ 19 :: 20 :: alone
+  inside : r.offset ≤ v.text.size
+  thread : r.code = 23 ∨ r.code = 18 → v.file.symbols[r.symbol]?.any (·.kind == 6) = true
+
+/-- What this says about the relocation before. The symbol is thread-local, or has a name and no definition here. -/
+structure Safe (v : View) (r : Record) : Prop where
+  inside : r.offset ≤ v.text.size
+  call : r.code = 19 ∨ r.code = 20 → r.offset + 4 ≤ v.text.size
+  thread : r.code ∈ alone → v.file.symbols[r.symbol]?.any (fun s => s.kind == 6 || s.sect == 0 && !s.name.isEmpty) = true
+
+theorem fine_safe {v : View} {r : Record} (h : Fine v r) : Safe v r :=
+  ⟨h.inside,fun c => absurd (by rcases c with c | c <;> simp [c]) h.code,fun c => absurd (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ c)) h.code⟩
+
+private theorem moved_field {f : Form} : (∀ {l}, ieForm l = some f → f.imm.isSome) ∧ (∀ {l}, descForm l = some f → f.imm.isSome) ∧
+    (∀ {o l}, apxForm o l = some f → f.imm.isSome) ∧ ∀ {l}, evexForm l = some f → f.imm.isSome := by
+  refine ⟨fun {l} h => ?_,fun {l} h => ?_,fun {o l} h => ?_,fun {l} h => ?_⟩
+  · unfold ieForm at h
+    split at h
+    · simp only [bind,Option.bind_eq_some_iff,pure] at h
+      obtain ⟨_,_,_,_,h⟩ := h
+      split at h
+      · cases h; rfl
+      simp only [Option.bind_eq_some_iff] at h
+      obtain ⟨_,_,h⟩ := h
+      split at h <;> cases h <;> rfl
+    · cases h
+  · unfold descForm at h
+    split at h
+    · simp only [bind,Option.bind_eq_some_iff,pure] at h
+      obtain ⟨_,_,_,_,h⟩ := h; cases h; rfl
+    · cases h
+  · unfold apxForm at h
+    split at h
+    · simp only [bind,Option.bind_eq_some_iff,pure] at h
+      obtain ⟨_,_,_,_,h⟩ := h; cases h; rfl
+    · cases h
+  · unfold evexForm at h
+    split at h
+    · simp only [bind,Option.bind_eq_some_iff,pure] at h
+      obtain ⟨_,_,_,_,h⟩ := h; cases h; rfl
+    · cases h
+
+private theorem symbol_named {v : View} {r : Record} {n : List Nat} (some_ : n ≠ []) (h : v.symbol r n = true) :
+    v.file.symbols[r.symbol]?.any (fun s => s.kind == 6 || s.sect == 0 && !s.name.isEmpty) = true := by
+  unfold View.symbol at h
+  rw [Option.any_eq_true] at h ⊢
+  obtain ⟨s,at_,h⟩ := h
+  simp only [Bool.and_eq_true,beq_iff_eq] at h
+  refine ⟨s,at_,?_⟩
+  rw [h.1,h.2]
+  cases n with
+  | nil => exact absurd rfl some_
+  | cons => simp
+
+private theorem single_safe {v : View} {x : Row} {c : Change} (made : single none v x = some c) (fine : ∀ r ∈ c.rows, Fine v r.record) : Safe v x.record := by
+  have needs := single_needs made
+  have thread : x.record.code ∈ alone → v.file.symbols[x.record.symbol]?.any (fun s => s.kind == 6 || s.sect == 0 && !s.name.isEmpty) = true := by
+    intro code
+    unfold single at made
+    dsimp only at made
+    split at made
+    · rename_i e; rw [e] at code; exact absurd code (by decide)
+    · rename_i e; rw [e] at code; exact absurd code (by decide)
+    · rename_i e; rw [e] at code; exact absurd code (by decide)
+    · simp only [bind,Option.bind_eq_some_iff,Functor.map,Option.map_eq_some_iff] at made
+      obtain ⟨_,_,f,form,rfl⟩ := made
+      have field : f.imm.isSome := by
+        split at form
+        · exact moved_field.1 form
+        · exact moved_field.2.1 form
+        · exact moved_field.2.2.1 form
+        · exact moved_field.2.2.1 form
+        · exact moved_field.2.2.2 form
+        · cases form
+      obtain ⟨i,is⟩ := Option.isSome_iff_exists.mp field
+      rw [is] at fine
+      dsimp only at fine
+      split at fine
+      · rename_i base; exact symbol_named (by decide) base
+      · have := (fine _ List.mem_cons_self).thread (.inl rfl)
+        change v.file.symbols[x.record.symbol]?.any (·.kind == 6) = true at this
+        rw [Option.any_eq_true] at this ⊢
+        obtain ⟨s,at_,h⟩ := this
+        exact ⟨s,at_,by rw [h]; rfl⟩
+  rcases needs with e | e | ⟨e,bytes⟩ | ⟨_,fits,forms⟩
+  · have : c.rows = [{x with record := {x.record with code := 23}}] := by
+      unfold single at made
+      dsimp only at made
+      rw [e] at made
+      simp only [bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at made
+      obtain ⟨_,_,rfl⟩ := made; rfl
+    rw [this] at fine
+    exact ⟨(fine _ List.mem_cons_self).inside,fun no => by omega,thread⟩
+  · have : c.rows = [{x with record := {x.record with code := 18}}] := by
+      unfold single at made
+      dsimp only at made
+      rw [e] at made
+      simp only [bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at made
+      obtain ⟨_,_,rfl⟩ := made; rfl
+    rw [this] at fine
+    exact ⟨(fine _ List.mem_cons_self).inside,fun no => by omega,thread⟩
+  · refine ⟨?_,fun no => by omega,thread⟩
+    unfold View.read at bytes
+    split at bytes
+    · omega
+    · cases bytes
+  · exact ⟨by omega,fun no => by omega,thread⟩
+
+private theorem pair_safe {v : View} {x y : Row} {c : Change} (made : pair none v x y = some c) : Safe v x.record ∧ Safe v y.record := by
+  obtain ⟨f,c',form,at_,code,_,_,fits⟩ := pair_needs made
+  have long : x.record.offset + c'.delta + 4 ≤ v.text.size := by
+    have : f.code.length = f.back + c'.delta + (if c' = largeCallee then 13 else 4) := by
+      rcases form with ⟨_,form⟩ | ⟨_,form⟩
+      · rcases Option.or_eq_some_iff.mp form with form | ⟨_,form⟩ <;> exact gd_length form
+      · exact ld_length form
+    split at this <;> omega
+  have callee : y.record.code ∉ 19 :: 20 :: alone := by
+    have : c'.codes = [2,4] ∨ c'.codes = [9,41] ∨ c'.codes = [31] := by
+      have gd {b a} (h : gdForm b a = some (f,c')) : c'.codes = [2,4] ∨ c'.codes = [9,41] ∨ c'.codes = [31] := by
+        unfold gdForm at h
+        dsimp only at h
+        repeat' split at h
+        all_goals first | (cases h; first | exact .inl rfl | exact .inr (.inl rfl) | exact .inr (.inr rfl)) | cases h
+      rcases form with ⟨_,form⟩ | ⟨_,form⟩
+      · rcases Option.or_eq_some_iff.mp form with form | ⟨_,form⟩ <;> exact gd form
+      · unfold ldForm at form
+        repeat' split at form
+        all_goals first | (cases form; first | exact .inl rfl | exact .inr (.inl rfl) | exact .inr (.inr rfl)) | cases form
+    intro no
+    rcases this with h | h | h <;> rw [h] at code <;> revert no <;> simp only [List.mem_cons,List.not_mem_nil,or_false] at code <;>
+      first | (rcases code with e | e <;> rw [e] <;> decide) | (rw [code]; decide)
+  refine ⟨⟨by omega,fun _ => by omega,fun no => ?_⟩,⟨by omega,fun no => absurd (by rcases no with e | e <;> simp [e]) callee,
+    fun no => absurd (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ no)) callee⟩⟩
+  rcases form with ⟨e,_⟩ | ⟨e,_⟩ <;> rw [e] at no <;> exact absurd no (by decide)
+
+/-- **What the reader checks after the TLS stage also bounds the rows before it.** -/
+theorem safe_rows {v : View} : ∀ {rs : List Row}, (∀ r ∈ rewritten none v rs, Fine v r.record) → ∀ x ∈ rs, Safe v x.record
+  | x::y::rest,all => by
+    unfold rewritten at all
+    cases p : TlsLower.pair none v x y with
+    | some c =>
+      rw [p] at all
+      intro r mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact (pair_safe p).1
+      rcases List.mem_cons.mp mem with rfl | mem
+      · exact (pair_safe p).2
+      · exact safe_rows (fun r m => all r (List.mem_append_right _ m)) r mem
+    | none =>
+      rw [p] at all
+      intro r mem
+      rcases List.mem_cons.mp mem with rfl | mem
+      · cases s : single none v r with
+        | some c => rw [s] at all; exact single_safe s fun q m => all q (List.mem_append_left _ m)
+        | none => rw [s] at all; exact fine_safe (all r (List.mem_append_left _ (by simp)))
+      · exact safe_rows (rs := y::rest) (fun r m => all r (List.mem_append_right _ m)) r mem
+  | [x],all => by
+    intro r mem
+    obtain rfl := List.mem_singleton.mp mem
+    cases s : single none v r with
+    | some c => simp only [rewritten,s] at all; exact single_safe s all
+    | none => exact fine_safe (all r (by simp [rewritten,s]))
+  | [],_ => fun _ no => nomatch no
+
+/-- The rows of a table before the TLS stage, if they are good after it. -/
+theorem lower_undone {b out : ByteArray} {f g : FileInfo} (ok : lower b f none = .ok (out,g)) {t s : Section}
     (mt : t ∈ f.sections.toList) (kind : t.kind = 4) (stride : t.stride = 24) (fits : t.start+t.size ≤ b.size)
     (target : f.sections[t.info]? = some s) (loaded : s.flags &&& 2 ≠ 0) {good : Nat → Prop}
-    (all : ∀ i < t.size/24, good (StaticRelocations.row out (t.start+24*i)).code) : Handled gap ⟨b,f,s⟩ good (rowsAt b t) := by
+    (all : ∀ i < t.size/24, good (StaticRelocations.row out (t.start+24*i)).code ∧ Fine ⟨b,f,s⟩ (StaticRelocations.row out (t.start+24*i))) :
+    Handled none ⟨b,f,s⟩ good (rowsAt b t) ∧ ∀ x ∈ rowsAt b t, Safe ⟨b,f,s⟩ x.record := by
   have rows := lower_rows ok mt kind stride fits target loaded
-  have places : ∀ r ∈ results b f gap t s, ∃ i < t.size/24, r.pos = t.start+24*i := by
+  have places : ∀ r ∈ results b f none t s, ∃ i < t.size/24, r.pos = t.start+24*i := by
     intro r mem
     have : r.pos ∈ (rowsAt b t).map Row.pos := by
       unfold results at mem
       split at mem
-      · rw [← rewritten_places gap ⟨b,f,s⟩]; exact List.mem_map_of_mem mem
+      · rw [← rewritten_places none ⟨b,f,s⟩]; exact List.mem_map_of_mem mem
       · exact List.mem_map_of_mem mem
     simp only [rowsAt,List.map_map,List.mem_map,List.mem_range,Function.comp_apply] at this
     obtain ⟨i,lt,eq⟩ := this
     exact ⟨i,lt,eq.symm⟩
-  have good_ : ∀ r ∈ results b f gap t s, good r.record.code := by
+  have good_ : ∀ r ∈ results b f none t s, good r.record.code ∧ Fine ⟨b,f,s⟩ r.record := by
     intro r mem
     obtain ⟨i,lt,eq⟩ := places r mem
     rw [← rows r mem,eq]
     exact all i lt
   unfold results at good_
   split at good_
-  · exact handled good_
-  · exact handled_plain good_
+  · exact ⟨handled fun r m => (good_ r m).1,safe_rows fun r m => (good_ r m).2⟩
+  · exact ⟨handled_plain fun r m => (good_ r m).1,fun r m => fine_safe (good_ r m).2⟩
 
 end LinkReference.TlsLower
 
@@ -235,7 +405,7 @@ theorem Step.place {b new : ByteArray} {f g : FileInfo} {place symbol : Nat → 
 
 /-- The relocations of this section can be scanned. -/
 def Served (good : Nat → Prop) (b : ByteArray) (f : FileInfo) (s : Section) : Prop :=
-  ∃ rs, rowsFor b f s = some rs ∧ TlsLower.Handled none ⟨b,f,s⟩ good (rs.map (TlsLower.Row.mk 0))
+  ∃ rs, rowsFor b f s = some rs ∧ TlsLower.Handled none ⟨b,f,s⟩ good (rs.map (TlsLower.Row.mk 0)) ∧ ∀ r ∈ rs, TlsLower.Safe ⟨b,f,s⟩ r
 
 theorem Step.rowsFor {b new : ByteArray} {f g : FileInfo} {place symbol : Nat → Nat} (step : Step b new f g place symbol) (old : readInfoAs 8 1 b = .ok f)
     {s t : Section} (ms : s ∈ f.sections.toList) (on : patched b f s = true) (at_ : g.sections[place s.index]? = some t) :
@@ -254,9 +424,25 @@ theorem Step.back {b new : ByteArray} {f g : FileInfo} {place symbol : Nat → N
     (next : readInfoAs 8 1 new = .ok g) {good : Nat → Prop} {s t : Section} (ms : s ∈ f.sections.toList) (on : patched b f s = true)
     (at_ : g.sections[place s.index]? = some t) (served : Served good new g t) : Served good b f s := by
   obtain ⟨rs,one,two,inside⟩ := step.rowsFor old ms on at_
-  obtain ⟨_,there,all⟩ := served
+  obtain ⟨_,there,all,safe⟩ := served
   obtain rfl := Option.some.inj (two.symm.trans there)
-  refine ⟨rs,one,TlsLower.handled_alike ?_ (renamed symbol) all (by simp [Function.comp_def]) fun q mq => ?_⟩
+  have size : t.size = s.size := by
+    obtain ⟨t',at',size,_⟩ := step.rows.code s ms on
+    rwa [Option.some.inj (at_.symm.trans at')]
+  refine ⟨rs,one,TlsLower.handled_alike ?_ (renamed symbol) all (by simp [Function.comp_def]) fun q mq => ?_,fun r mr => ?_⟩
+  rotate_right
+  · have after := safe _ (List.mem_map_of_mem mr)
+    refine ⟨size ▸ after.inside,fun c => size ▸ after.call c,fun c => ?_⟩
+    have thread := after.thread c
+    have few := inside r mr
+    obtain ⟨y,row,name,stays⟩ := step.names _ _ (Array.getElem?_eq_getElem few)
+    obtain ⟨y',row',info,_⟩ := step.moved.symbol_home old (Array.getElem?_eq_getElem few)
+    obtain rfl := Option.some.inj (row.symm.trans row')
+    simp only [renamed,row,Option.any_some,Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true',List.isEmpty_eq_false_iff] at thread
+    simp only [Array.getElem?_eq_getElem few,Option.any_some,Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq,Bool.not_eq_true',List.isEmpty_eq_false_iff]
+    refine thread.imp (fun h => ?_) fun h => ⟨(stays h.1).resolve_right fun none_ => h.2 (name.trans none_),fun none_ => h.2 (name.trans none_)⟩
+    unfold Objects.Symbol.kind at h ⊢
+    rw [← info]; exact h
   · obtain ⟨t',at',eq,on'⟩ := step.place ms on
     obtain rfl := Option.some.inj (at_.symm.trans at')
     obtain ⟨t',at',size,same⟩ := step.rows.code s ms on
@@ -332,12 +518,13 @@ theorem expand_step {b : ByteArray} {f : FileInfo} {x : ByteArray × FileInfo} (
   rw [Bool.and_eq_true] at rows
   exact .inr ⟨_,_,steps old last (checked ok) rows.1 rows.2⟩
 
-/-- The reader takes only tables of this form, and each row has a good type. -/
+/-- The reader takes only tables of this form, and each row has a good type and passes its checks. -/
 def Formed (good : Nat → Prop) (b : ByteArray) (f : FileInfo) (s : Section) : Prop :=
-  ∀ t ∈ tablesFor f s, t.kind = 4 ∧ t.stride = 24 ∧ ∀ i < t.size/24, good (StaticRelocations.row b (t.start+24*i)).code
+  ∀ t ∈ tablesFor f s, t.kind = 4 ∧ t.stride = 24 ∧ ∀ i < t.size/24, good (StaticRelocations.row b (t.start+24*i)).code ∧
+    TlsLower.Fine ⟨b,f,s⟩ (StaticRelocations.row b (t.start+24*i))
 
 private theorem formed_rows {good : Nat → Prop} {b : ByteArray} {f : FileInfo} {s : Section} (formed : Formed good b f s) :
-    ∃ rs, rowsFor b f s = some rs ∧ ∀ r ∈ rs, good r.code := by
+    ∃ rs, rowsFor b f s = some rs ∧ ∀ r ∈ rs, good r.code ∧ TlsLower.Fine ⟨b,f,s⟩ r := by
   unfold rowsFor
   unfold Formed at formed
   generalize tablesFor f s = l at formed ⊢
@@ -391,9 +578,9 @@ private theorem Step.all {b new : ByteArray} {f g : FileInfo} {place symbol : Na
 
 private theorem formed_served {good : Nat → Prop} {b : ByteArray} {f : FileInfo} {s : Section} (formed : Formed good b f s) : Served good b f s := by
   obtain ⟨rs,at_,all⟩ := formed_rows formed
-  refine ⟨rs,at_,TlsLower.handled_plain fun x mx => ?_⟩
+  refine ⟨rs,at_,TlsLower.handled_plain fun x mx => ?_,fun r mr => TlsLower.fine_safe (all r mr).2⟩
   obtain ⟨r,mr,rfl⟩ := List.mem_map.mp mx
-  exact all r mr
+  exact (all r mr).1
 
 /-- The renaming of versioned symbols. -/
 private theorem rewrite_back {vs : List StaticVersion.Alias} {b : ByteArray} {f : FileInfo} {out : ByteArray} (old : readInfoAs 8 1 b = .ok f)
@@ -426,9 +613,20 @@ private theorem rewrite_back {vs : List StaticVersion.Alias} {b : ByteArray} {f 
   rw [there,eq,same s ms c.patched] at this
   have eq' := Option.some.inj this
   have own := relocated_for one (at_mem old ms) c.patched
-  have codes : ∀ r ∈ rowsAt xs s.index, good r.code := fun r mr => by
-    have := all (renamed _ r) (by rw [eq']; exact List.mem_map_of_mem mr)
-    exact this
+  have size : t.size = s.size := by
+    obtain ⟨t',at',size,_⟩ := kept.code s ms c.patched
+    rwa [Option.some.inj (at_.symm.trans at')]
+  have codes : ∀ r ∈ rowsAt xs s.index, good r.code ∧ TlsLower.Fine ⟨b,f,s⟩ r := fun r mr => by
+    have after := all (renamed _ r) (by rw [eq']; exact List.mem_map_of_mem mr)
+    refine ⟨after.1,after.2.code,size ▸ after.2.inside,fun c => ?_⟩
+    have thread := after.2.thread c
+    have few := relocated_inside one _ r mr
+    obtain ⟨y,row,info,_⟩ := m.symbol_home old (Array.getElem?_eq_getElem few)
+    have row : g'.symbols[symbolIn f g' r.symbol]? = some y := row
+    simp only [renamed,row,Option.any_some,beq_iff_eq] at thread
+    simp only [Array.getElem?_eq_getElem few,Option.any_some,beq_iff_eq]
+    unfold Objects.Symbol.kind at thread ⊢
+    rw [← info]; exact thread
   intro w mw
   obtain ⟨mw',info⟩ := List.mem_filter.mp mw
   simp only [Bool.and_eq_true,beq_iff_eq] at info
@@ -520,11 +718,11 @@ private theorem lower_back {b : ByteArray} {f : FileInfo} {x : ByteArray × File
     (ran : TlsLower.lower b f = .ok x) {good : Nat → Prop} (formed : ∀ t ∈ x.2.sections.toList, Counts x.1 x.2 t → Formed good x.1 x.2 t) :
     readInfoAs 8 1 x.1 = .ok x.2 ∧ ∀ s ∈ f.sections.toList, Counts b f s → Served good b f s := by
   obtain ⟨out,g⟩ := x
-  have facts : readInfoAs 8 1 out = .ok g ∧ g.sections = f.sections ∧ ∀ s ∈ f.sections.toList, Counts b f s → Counts out g s := by
+  have facts : readInfoAs 8 1 out = .ok g ∧ g.sections = f.sections ∧ g.symbols = f.symbols ∧ ∀ s ∈ f.sections.toList, Counts b f s → Counts out g s := by
     have whole := ran
     unfold TlsLower.lower at ran
     split at ran
-    · cases ran; exact ⟨old,rfl,fun _ _ c => c⟩
+    · cases ran; exact ⟨old,rfl,rfl,fun _ _ c => c⟩
     obtain ⟨_,_,ran⟩ := bind_read ran
     split at ran
     · obtain ⟨g',last,ran⟩ := bind_read ran
@@ -540,7 +738,12 @@ private theorem lower_back {b : ByteArray} {f : FileInfo} {x : ByteArray × File
         apply Array.toList_inj.mp
         refine (List.map_inj_right fun x y h => ?_).mp this
         cases x; cases y; simpa using h
-      refine ⟨last,eq,fun s ms c => ?_⟩
+      have marks : g.symbols = f.symbols := by
+        have := same.2
+        apply Array.toList_inj.mp
+        refine (List.map_inj_right fun x y h => ?_).mp this
+        cases x; cases y; simpa using h
+      refine ⟨last,eq,marks,fun s ms c => ?_⟩
       have m := moved_sound (checked ok) old last
       obtain ⟨t,at_,place,c'⟩ := moved_counts m ms c
       have place : t.index = placeIn (numbers f g) s.index := place
@@ -558,7 +761,7 @@ private theorem lower_back {b : ByteArray} {f : FileInfo} {x : ByteArray × File
       obtain rfl := Option.some.inj at_
       exact c'
     · cases ran
-  obtain ⟨last,eq,counts⟩ := facts
+  obtain ⟨last,eq,marks,counts⟩ := facts
   refine ⟨last,fun s ms c => ?_⟩
   have formed := formed s (by rw [show (out,g).2.sections = f.sections from eq]; exact ms) (counts s ms c)
   have tables : tablesFor g s = tablesFor f s := by unfold tablesFor; rw [eq]
@@ -571,21 +774,25 @@ private theorem lower_back {b : ByteArray} {f : FileInfo} {x : ByteArray × File
     simp only [Bool.and_eq_true,beq_iff_eq] at h
     exact ⟨m,h.1⟩
   suffices h : ∃ rs : List Record, (do return (← (tablesFor f s).mapM (rowsIn b f)).flatten : Option _) = some rs ∧
-      ∃ qs : List TlsLower.Row, qs.map TlsLower.Row.record = rs ∧ TlsLower.Handled none ⟨b,f,s⟩ good qs by
-    obtain ⟨rs,at_,qs,rfl,all⟩ := h
-    exact ⟨_,at_,TlsLower.handled_alike ⟨fun _ _ => rfl,rfl⟩ id all (by simp [Function.comp_def]) fun _ _ => ⟨rfl,rfl,rfl,id⟩⟩
+      ∃ qs : List TlsLower.Row, qs.map TlsLower.Row.record = rs ∧ TlsLower.Handled none ⟨b,f,s⟩ good qs ∧ ∀ q ∈ qs, TlsLower.Safe ⟨b,f,s⟩ q.record by
+    obtain ⟨rs,at_,qs,rfl,all,safe⟩ := h
+    refine ⟨_,at_,TlsLower.handled_alike ⟨fun _ _ => rfl,rfl⟩ id all (by simp [Function.comp_def]) fun _ _ => ⟨rfl,rfl,rfl,id⟩,fun r mr => ?_⟩
+    obtain ⟨q,mq,rfl⟩ := List.mem_map.mp mr
+    exact safe q mq
   generalize tablesFor f s = l at formed sub
   induction l with
-  | nil => exact ⟨[],rfl,[],rfl,.nil⟩
+  | nil => exact ⟨[],rfl,[],rfl,.nil,fun _ no => nomatch no⟩
   | cons t l ih =>
     obtain ⟨kind,stride,all⟩ := formed t List.mem_cons_self
     obtain ⟨mt,info⟩ := sub t List.mem_cons_self
-    obtain ⟨rs,rest,qs,eq',more⟩ := ih (fun u m => formed u (List.mem_cons_of_mem _ m)) fun u m => sub u (List.mem_cons_of_mem _ m)
+    obtain ⟨rs,rest,qs,eq',more,rest_safe⟩ := ih (fun u m => formed u (List.mem_cons_of_mem _ m)) fun u m => sub u (List.mem_cons_of_mem _ m)
     have fits := (read_shape old).2 t mt (fun zero => by rw [read_null old mt zero] at kind; cases kind) (by rw [kind]; decide)
-    have one := TlsLower.lower_undone ran mt kind stride fits (by rw [info]; exact at_mem old ms) loaded all
+    have one := TlsLower.lower_undone ran mt kind stride fits (by rw [info]; exact at_mem old ms) loaded fun i lt => by
+      obtain ⟨good_,fine⟩ := all i lt
+      exact ⟨good_,fine.code,fine.inside,by simpa only [marks] using fine.thread⟩
     simp only [bind,Option.bind_eq_some_iff,pure,Option.some.injEq] at rest
     obtain ⟨xs,at_,rfl⟩ := rest
-    exact ⟨_,by simp [rowsIn,kind,stride,at_]; rfl,TlsLower.rowsAt b t ++ qs,by simp [TlsLower.rowsAt,eq',Function.comp_def],TlsLower.handled_append one more⟩
+    exact ⟨_,by simp [rowsIn,kind,stride,at_]; rfl,TlsLower.rowsAt b t ++ qs,by simp [TlsLower.rowsAt,eq',Function.comp_def],TlsLower.handled_append one.1 more,fun q mq => (List.mem_append.mp mq).elim (one.2 q) (rest_safe q)⟩
 
 /-- **If the reference reads the relocations of the prepared file, those of the file itself are ordinary or belong to thread-local accesses
 that get shorter.** Without `--wrap`. -/
@@ -620,3 +827,61 @@ theorem prepared_served {o : LinkFinish.Options} (plain : o.wrap.isEmpty = true)
 
 #print axioms prepared_served
 end LinkReference.Edited
+
+namespace LinkReference.TlsLower
+open LinkObjects LinkCrel Relr.Elf Relr.Elf.Objects
+
+private theorem plain_code {code k} (ok : kindOf code = .ok k) : code ∉ 18 :: 23 :: 19 :: 20 :: alone := by
+  unfold kindOf at ok
+  split at ok <;> first | decide | (simp [throw,throwThe,MonadExceptOf.throw] at ok)
+
+private theorem row_fine {idx b f s id p r} (ok : readRow .reference idx b f s id p = .ok r) : Fine ⟨b,f,s⟩ (StaticRelocations.row b p) := by
+  unfold readRow at ok
+  dsimp only at ok
+  split at ok
+  case h_2 => cases ok
+  obtain ⟨kind,known,ok⟩ := bind_read ok
+  obtain ⟨_,fits,_⟩ := bind_read ok
+  have fits : number b p 8 + kind.form.width ≤ s.size := by simpa using checked fits
+  have code := plain_code known
+  simp only [List.mem_cons,not_or] at code
+  exact ⟨by simpa only [StaticRelocations.row,List.mem_cons,not_or] using code.2.2,Nat.le_trans (Nat.le_add_right _ _) fits,
+    fun c => c.elim (fun c => absurd c code.2.1) fun c => absurd c code.1⟩
+
+/-- What the reader checks of a row that it does not skip. -/
+theorem reader_fine {mode idx b f s id r} (known : mode = .reference ∨ mode = .runtime) (full : s.kind ≠ 8)
+    (ok : sitesOf mode idx b f s id = .ok r) : ∀ p ∈ activeRows b s (rowOffsets f s), Fine ⟨b,f,s⟩ (StaticRelocations.row b p) := by
+  unfold sitesOf readSites at ok
+  split at ok
+  · rename_i zero; exact absurd (by simpa using zero) full
+  obtain ⟨_,_,rest⟩ := bind_read ok
+  obtain ⟨rows,read,_⟩ := bind_read rest
+  intro p mp
+  rcases known with rfl | rfl
+  · obtain ⟨_,_,row⟩ := read_all read p mp
+    exact row_fine row
+  · obtain ⟨_,_,row⟩ := read_all read p mp
+    dsimp only at row
+    unfold runtimeRow at row
+    dsimp only at row
+    split at row
+    case h_2 => cases row
+    rename_i sym found
+    obtain ⟨_,_,row⟩ := bind_read row
+    split at row
+    · obtain ⟨_,_,row⟩ := bind_read row
+      exact row_fine row
+    · rename_i tls
+      obtain ⟨_,thread,row⟩ := bind_read row
+      obtain ⟨_,_,row⟩ := bind_read row
+      obtain ⟨_,fits,_⟩ := bind_read row
+      have fits := checked fits
+      simp only [decide_eq_true_eq] at fits
+      have code : number b (p+8) 4 = 23 ∨ number b (p+8) 4 = 18 := by
+        simp only [Bool.and_eq_true,bne_iff_ne] at tls; omega
+      refine ⟨by simp only [StaticRelocations.row]; rcases code with c | c <;> rw [c] <;> decide,Nat.le_trans (Nat.le_add_right _ _) fits,fun _ => ?_⟩
+      simp only [StaticRelocations.row,found,Option.any_some]
+      exact checked thread
+
+#print axioms reader_fine
+end LinkReference.TlsLower

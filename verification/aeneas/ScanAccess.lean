@@ -8,6 +8,9 @@ namespace Scan.Static
 open Scan.Forms
 variable {σ : Type} [Foreign σ] [Calls σ]
 
+/-- The accesses that Bald takes on their own and whose symbol has to be thread-local. -/
+def alone : List Nat := [22,34,44,45,50]
+
 /-- The reference rewrites the access at this row alone. -/
 def Single (l : List Nat) (x : LinkCrel.Record) : Prop :=
   x.code = 35 ∧ (l.drop x.offset).take 2 = [0xff,0x10] ∨ x.addend = minusFour ∧ x.offset + 4 ≤ l.length ∧
@@ -20,7 +23,8 @@ def Local (obj : bald_input_types.ObjectFile) (n : Std.Usize) : Prop := ∀ s, o
   s.st_info &&& 15#u8 = 6#u8 ∨ s.st_shndx = 0#u16 ∨ ∃ k h, bald_input_types.ObjectFile.sym_real_section obj n = ok (some k) ∧
     obj.sections.val[k.val]? = some h ∧ h.sh_flags &&& 1024#u64 ≠ 0#u64
 
-theorem thread_local (s : Full) (own : Local s.cx.obj s.si) : require_tls_symbol s = ok (.Ok ()) := by
+/-- Bald looks at the symbol of no R_X86_64_TLSDESC_CALL. -/
+theorem thread_local (s : Full) (own : s.rtype.val ≠ 35 → Local s.cx.obj s.si) : require_tls_symbol s = ok (.Ok ()) := by
   unfold require_tls_symbol
   have found : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice bald_elf_abi.Sym) s.cx.obj.symbols s.si =
       ok s.cx.obj.symbols.val[s.si.val]? := rfl
@@ -30,6 +34,9 @@ theorem thread_local (s : Full) (own : Local s.cx.obj s.si) : require_tls_symbol
   split
   swap
   · rfl
+  rename_i call
+  replace own := own fun no => by
+    exact bne_iff_ne.mp call (UScalar.eq_of_val_eq (by rw [no]; simp only [bald_elf_types.R_X86_64_TLSDESC_CALL]; rfl))
   rw [found]
   simp only [bind_ok,bind_tc_ok]
   cases is : s.cx.obj.symbols.val[s.si.val]? with
@@ -73,7 +80,7 @@ theorem four (r : bald_elf_abi.Rela) (h : (row r).addend = minusFour) : r.r_adde
 /-- In a static link Bald records no demand for an access that the reference rewrites. -/
 theorem access (self : X86) (first_ : self.options.initial_exec = none) (s : Full) (text : X86Section)
     (out : bald_reloc_scan_loop.demands.Demands) (shared : s.cx.shared = false) (wide : s.cx.obj.elf32 = false)
-    (even : s.flags.val % 2 = 0) (same : s.rtype.val = (row s.rela).code) (own : Local s.cx.obj s.si)
+    (even : s.flags.val % 2 = 0) (same : s.rtype.val = (row s.rela).code) (own : s.rtype.val ≠ 35 → Local s.cx.obj s.si)
     (inside : (row s.rela).offset ≤ text.bytes.val.length) (room : text.bytes.val.length + 32 ≤ Std.Usize.max)
     (single : Single (nats text.bytes) (row s.rela)) :
     X86.record_got_need self s text out = ok (.Ok 0#usize,out) := by
