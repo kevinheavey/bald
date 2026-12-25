@@ -17,7 +17,7 @@ shards make it so, but are not translated. -/
 structure Joined (spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := σ) → List Nat)
     (read : bald_resolve_walk.bald_global_name.ShortBytes (σ := ρ) → List Nat) (base : Nat → Nat) (shown : Nat → Nat → Option (Walk.Global (σ := ρ)))
     (gs : List (Assign.Global (σ := σ))) : Prop where
-  placed : ∀ s n h, shown s n = some h → ∃ g, gs[base s + n]? = some g ∧ Walked g.def h.def ∧ g.rank = h.rank ∧ spell g.name = read h.name
+  placed : ∀ s n h, shown s n = some h → ∃ g, gs[base s + n]? = some g ∧ Walked g.def h.def ∧ g.rank = h.rank ∧ spell g.name = read h.name ∧ (h.strong ≠ 0#u32 → g.strong ≠ 0#u32)
   all : ∀ i g, gs[i]? = some g → ∃ s n h, i = base s + n ∧ shown s n = some h
 
 /-- Then no input defined a name as the linker does. -/
@@ -41,15 +41,15 @@ theorem spelt {read base} {shown : Nat → Nat → Option (Walk.Global (σ := ρ
     (called : Called on (fun p x => read x = spelling infos on p) (shown sh) (places on inputs.files.val.length))
     (s : Settled look spell may must bounds xs shards gs shards' gs') {p : Place} (place : p ∈ places on inputs.files.val.length)
     {h : Walk.Global (σ := ρ)} (here : shown sh (nameAt on p) = some h) :
-    (∃ g, At look shards gs (spelling infos on p) = some g ∧ Walked g.def h.def ∧ g.rank = h.rank) ∧
+    (∃ g, At look shards gs (spelling infos on p) = some g ∧ Walked g.def h.def ∧ g.rank = h.rank ∧ (h.strong ≠ 0#u32 → g.strong ≠ 0#u32)) ∧
       ∃ g', gs'[base sh + nameAt on p]? = some g' ∧ spell g'.name = spelling infos on p ∧ At look shards' gs' (spelling infos on p) = some g' := by
-  obtain ⟨g,at_,same,rank,name_⟩ := joined.placed _ _ _ here
+  obtain ⟨g,at_,same,rank,name_,strong⟩ := joined.placed _ _ _ here
   obtain ⟨q,mem,number,bytes⟩ := called _ _ here
   have spelled : spell g.name = spelling infos on p := by rw [name_,bytes]; exact (occurs.numbers q mem p place).mp number
   have found := (tabled (spelling infos on p) (base sh + nameAt on p)).mpr ⟨g,at_,spelled⟩
   have still := s.numbers _ _ found
   obtain ⟨g',at',spelled'⟩ := (s.tabled _ _).mp still
-  exact ⟨⟨g,by unfold At; rw [found]; exact at_,same,rank⟩,g',at',spelled',by unfold At; rw [still]; exact at'⟩
+  exact ⟨⟨g,by unfold At; rw [found]; exact at_,same,rank,strong⟩,g',at',spelled',by unfold At; rw [still]; exact at'⟩
 
 variable {us : List (BaldStage.Parsed α)} {m : BaldStage.Match} {held : List ByteArray} {lost : List Nat} {after : Nat → FileInfo}
 
@@ -72,36 +72,45 @@ theorem symbol {read base} {shown : Nat → Nat → Option (Walk.Global (σ := �
       rowOf m.slots after m.symbol o ∈ rest i more ∧ (rowOf m.slots after m.symbol o).key = key (spelling infos on p))
     (given : ∀ v, latest xs (spelling infos on p) = some v → ∃ a ∈ opt.definitions, a.name.bytes = spelling infos on p ∧ a.value = v.val)
     (own : bounds = true → Three (spelling infos on p) →
-      (∃ a ∈ opt.definitions, a.name.bytes = spelling infos on p) ∨ LinkPlan.oracle i (key (spelling infos on p)) = none) :
+      (∃ a ∈ opt.definitions, a.name.bytes = spelling infos on p) ∨ LinkPlan.oracle i (key (spelling infos on p)) = none)
+    (stays : inputs.policy.lld_duplicates = false → ∀ n g g', (bounds = true → ¬ Three n) → latest xs n = none → At look shards gs n = some g →
+      g.strong ≠ 0#u32 → At look shards' gs' n = some g' → g'.strong ≠ 0#u32)
+    (wants : ∀ o ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p), o.wants → h.strong ≠ 0#u32) :
     ∃ g', gs'[base sh + nameAt on p]? = some g' ∧ spell g'.name = spelling infos on p ∧
       (BaldStage.SameDefinition us m i ps (spelling infos on p) (last g'.def) ∨ BaldStage.Passes us m i ps (spelling infos on p) (last g'.def)) ∧
       (Missing g'.def → ∀ t, LinkPlan.oracle i (key (spelling infos on p)) = some t → BaldStage.Unplaced i ps t) ∧
       (LinkPlan.oracle i (key (spelling infos on p)) = none → must (spelling infos on p) → last g'.def = .LinkerDefined) ∧
-      (last g'.def = .LinkerDefined → Three (spelling infos on p) ∨ LinkReference.Steady.Vacant i ps (spelling infos on p)) := by
-  obtain ⟨⟨g,start_,same,rank⟩,g',at_,name_,there⟩ := spelt joined occurs tabled called s place here
+      (last g'.def = .LinkerDefined → Three (spelling infos on p) ∨ LinkReference.Steady.Vacant i ps (spelling infos on p)) ∧
+      (Missing g'.def → g'.rank = 0#u8 ∧ (inputs.policy.lld_duplicates = false →
+        (∃ o ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p), o.wants) → g'.strong ≠ 0#u32)) := by
+  obtain ⟨⟨g,start_,same,rank,strong⟩,g',at_,name_,there⟩ := spelt joined occurs tabled called s place here
   refine ⟨g',at_,name_,?_⟩
   have pick {x : Assign.Global (σ := σ)} (e : At look shards' gs' (spelling infos on p) = some x)
       (d : (BaldStage.SameDefinition us m i ps (spelling infos on p) (last x.def) ∨ BaldStage.Passes us m i ps (spelling infos on p) (last x.def)))
       (n : Missing x.def → ∀ t, LinkPlan.oracle i (key (spelling infos on p)) = some t → BaldStage.Unplaced i ps t)
       (l : LinkPlan.oracle i (key (spelling infos on p)) = none → must (spelling infos on p) → last x.def = .LinkerDefined)
-      (o : last x.def = .LinkerDefined → Three (spelling infos on p) ∨ LinkReference.Steady.Vacant i ps (spelling infos on p)) :
+      (o : last x.def = .LinkerDefined → Three (spelling infos on p) ∨ LinkReference.Steady.Vacant i ps (spelling infos on p))
+      (r : Missing x.def → x.rank = 0#u8 ∧ (inputs.policy.lld_duplicates = false →
+        (∃ o ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p), o.wants) → x.strong ≠ 0#u32)) :
       (BaldStage.SameDefinition us m i ps (spelling infos on p) (last g'.def) ∨ BaldStage.Passes us m i ps (spelling infos on p) (last g'.def)) ∧
         (Missing g'.def → ∀ t, LinkPlan.oracle i (key (spelling infos on p)) = some t → BaldStage.Unplaced i ps t) ∧
         (LinkPlan.oracle i (key (spelling infos on p)) = none → must (spelling infos on p) → last g'.def = .LinkerDefined) ∧
-        (last g'.def = .LinkerDefined → Three (spelling infos on p) ∨ LinkReference.Steady.Vacant i ps (spelling infos on p)) := by
-    obtain rfl := Option.some.inj (there.symm.trans e); exact ⟨d,n,l,o⟩
+        (last g'.def = .LinkerDefined → Three (spelling infos on p) ∨ LinkReference.Steady.Vacant i ps (spelling infos on p)) ∧
+        (Missing g'.def → g'.rank = 0#u8 ∧ (inputs.policy.lld_duplicates = false →
+        (∃ o ∈ symbolsOf inputs on (places on inputs.files.val.length) (nameAt on p), o.wants) → g'.strong ≠ 0#u32)) := by
+    obtain rfl := Option.some.inj (there.symm.trans e); exact ⟨d,n,l,o,r⟩
   by_cases three : bounds = true ∧ Three (spelling infos on p)
   · obtain ⟨rfl,three⟩ := three
     obtain ⟨x,e,d,n⟩ := bound (us := us) (m := m) static_ decoded simple single s three (own rfl three)
-    exact pick e (.inl d) (fun h => by simp [Missing,n] at h) (fun _ _ => n) fun _ => .inl three
+    exact pick e (.inl d) (fun h => by simp [Missing,n] at h) (fun _ _ => n) (fun _ => .inl three) fun h => by simp [Missing,n] at h
   · have free : bounds = true → ¬ Three (spelling infos on p) := fun a b => three ⟨a,b⟩
     cases v : latest xs (spelling infos on p) with
     | some v' =>
       obtain ⟨x,e,d,n,has_,other⟩ := defsym (us := us) (m := m) static_ decoded simple single s free v (given _ v)
-      exact pick e (.inl d) (fun h => absurd h n) (fun h => absurd h has_) fun h => absurd h other
+      exact pick e (.inl d) (fun h => absurd h n) (fun h => absurd h has_) (fun h => absurd h other) fun h => absurd h n
     | none =>
-      obtain ⟨x,e,d,n,l,o⟩ := definition t occurs decoded place holds (agree v free) left has s start_ same rank free v
-      exact pick e d n l fun h => .inr (o h)
+      obtain ⟨x,e,d,n,l,o,zero⟩ := definition t occurs decoded place holds (agree v free) left has s start_ same rank free v
+      exact pick e d n l (fun h => .inr (o h)) fun h => ⟨zero h,fun gnu ⟨w,mw,want⟩ => stays gnu _ g x free v start_ (strong (wants w mw want)) e⟩
 
 #print axioms Joined.merged
 #print axioms spelt

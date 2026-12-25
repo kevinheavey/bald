@@ -68,7 +68,7 @@ theorem definition (t : Together inputs on us m held lost infos after) (occurs :
       (BaldStage.SameDefinition us m i ps (spelling infos on p) (last g'.def) ∨ BaldStage.Passes us m i ps (spelling infos on p) (last g'.def)) ∧
       (Missing g'.def → ∀ t, LinkPlan.oracle i (key (spelling infos on p)) = some t → BaldStage.Unplaced i ps t) ∧
       (LinkPlan.oracle i (key (spelling infos on p)) = none → must (spelling infos on p) → last g'.def = .LinkerDefined) ∧
-      (last g'.def = .LinkerDefined → LinkReference.Steady.Vacant i ps (spelling infos on p)) := by
+      (last g'.def = .LinkerDefined → LinkReference.Steady.Vacant i ps (spelling infos on p)) ∧ (Missing g'.def → g'.rank = 0#u8) := by
   have walk := t.definition occurs decoded place holds agree left has
   obtain ⟨g',there⟩ := kept s here
   refine ⟨g',there,?_⟩
@@ -87,14 +87,14 @@ theorem definition (t : Together inputs on us m held lost infos after) (occurs :
       generalize g.def = e at same
       rw [d] at same
       cases same; rfl
-    obtain ⟨-,def_⟩ := s.rest _ g' free undefined open_ there
+    obtain ⟨rank_,def_⟩ := s.rest _ g' free undefined open_ there
     have : g'.def = .WeakUndef ∨ g'.def = .LinkerDefined ∨ g'.def = .DeferredUndef := by
       rcases def_ with ⟨x,f,e⟩ | e | ⟨e,-⟩ | e
       · obtain rfl := Option.some.inj (here.symm.trans f); exact .inl (e.trans empty)
       · exact .inl e
       · exact .inr (.inl e)
       · exact .inr (.inr e)
-    refine ⟨?_,fun _ t win => left.missing none_ win,fun _ sure => by rw [s.sure _ g' free undefined open_ there sure]; rfl,fun _ => left.vacant none_⟩
+    refine ⟨?_,fun _ t win => left.missing none_ win,fun _ sure => by rw [s.sure _ g' free undefined open_ there sure]; rfl,fun _ => left.vacant none_,fun _ => rank_⟩
     cases win : LinkPlan.oracle i (key (spelling infos on p)) with
     | none =>
       left
@@ -115,21 +115,21 @@ theorem definition (t : Together inputs on us m held lost infos after) (occurs :
       | weak | strong => exact .inl ⟨_,rfl⟩
       | common => exact .inr ⟨_,_,rfl⟩
     have made : last g.def ≠ .LinkerDefined := by rw [shows]; unfold bald_resolve_walk.shown; split <;> simp
-    refine ⟨by rw [shows]; exact walk,fun gone => ?_,fun nothing => ?_,fun own => absurd own made⟩
-    rotate_left
+    have solid : ¬Missing g.def := fun gone => by
+      have d := holds.1
+      generalize g.def = a at same gone
+      generalize LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p)) = w at agree
+      cases agree with
+      | none => exact absurd (rank.trans (holds.empty.mpr rfl)) zero
+      | weak | strong | common =>
+        rw [d] at same
+        cases same
+        simp [Missing,last] at gone
+    refine ⟨by rw [shows]; exact walk,fun gone => absurd gone solid,fun nothing => ?_,fun own => absurd own made,fun gone => absurd gone solid⟩
     · have none_ := left.unnamed nothing
       rw [none_] at agree
       cases agree
       exact absurd (rank.trans (holds.empty.mpr rfl)) zero
-    have d := holds.1
-    generalize g.def = a at same gone
-    generalize LinkResolve.Visit.winnerOf (rest i more) (key (spelling infos on p)) = w at agree
-    cases agree with
-    | none => exact absurd (rank.trans (holds.empty.mpr rfl)) zero
-    | weak | strong | common =>
-      rw [d] at same
-      cases same
-      simp [Missing,last] at gone
 
 /-- What the reference takes for a name of the command line: a constant outside of all parts. -/
 private theorem constant {reg arc : List ByteArray} {opt : LinkOptions} {mode : ReadMode} {i : LinkResolve.Input} {ps : List LinkObjects.Part} {ys}

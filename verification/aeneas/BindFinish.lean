@@ -6,7 +6,7 @@ import MarkedNames
 them. `Alike` relates the globals of two translations. The theorems assume that two translations of one Rust value are alike. -/
 open Aeneas Aeneas.Std Result
 namespace BindFinish
-open bald_resolve_bind_undefined (Sure Marked Static Becomes Kept Open Reserved)
+open bald_resolve_bind_undefined (Sure Marked Static Becomes Kept Open Reserved Loose)
 open bald_resolve_assign (Left Binds Settled)
 set_option linter.unusedSectionVars false
 
@@ -53,7 +53,8 @@ def Listed (spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := σ) �
 
 /-- The step `bind` of `resolve_finish` lets `bind_all` handle the names that nothing defines, out of a list without
 repetitions. The names that Bald surely defines are all on it: the fixed ones, and
-in GNU mode the bounds `__start_X` and `__stop_X` (`marks`) of sections that it finds. Before that it only stores uses of lost definitions, unless names have versions or LLD wraps names. -/
+in GNU mode the bounds `__start_X` and `__stop_X` (`marks`) of sections that it finds. Before that it only stores uses of lost definitions, unless names have versions or LLD wraps names.
+So a strong reference that a name has stays. -/
 def Handled {O S : Type} (inst : bald_resolve_assign.order.Others (σ := σ) O) (inner : bald_resolve_bind_undefined.bind.Surroundings (σ := τ) S)
     (rules : bald_resolve_bind_undefined.bind.Rules) (marks : List Nat → Prop) (spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := σ) → List Nat) : Prop :=
   ∀ {s sh gs v r}, inst.bind s sh gs v = ok r → r.1 = sh ∧ ∃ (hs hs' : Slice (Undef.Global (σ := τ)))
@@ -63,14 +64,16 @@ def Handled {O S : Type} (inst : bald_resolve_assign.order.Others (σ := σ) O) 
       Sure rules (NameBytes.bytes n) ∨ marks (NameBytes.bytes n) → h.version_alias = false ∧ i ∈ candidates.val.map fun c => (show Std.U32 from c).val) ∧
     (∀ n, marks (NameBytes.bytes n) → rules.symbols.ld_lld = false ∧ Marked inner t n) ∧
     bald_resolve_bind_undefined.bind.pending hs candidates = ok undefined ∧
-    bald_resolve_bind_undefined.bind.bind_all inner rules t hs (alloc.vec.Vec.deref undefined) out = ok (hs',out',t')
+    bald_resolve_bind_undefined.bind.bind_all inner rules t hs (alloc.vec.Vec.deref undefined) out = ok (hs',out',t') ∧
+    (∀ (i : Nat) (g : Assign.Global (σ := σ)) h, gs.val[i]? = some g → hs.val[i]? = some h → g.strong ≠ 0#u32 → h.strong ≠ 0#u32) ∧
+    ∀ (i : Nat) (g : Assign.Global (σ := σ)) h, r.2.1.val[i]? = some g → hs'.val[i]? = some h → h.strong ≠ 0#u32 → g.strong ≠ 0#u32
 
 /-- **`bind_all` does what the order of the steps needs.** The names that it lets the linker define are reserved ones. -/
 theorem binds {O S : Type} {inst : bald_resolve_assign.order.Others (σ := σ) O} {inner : bald_resolve_bind_undefined.bind.Surroundings (σ := τ) S}
     {rules : bald_resolve_bind_undefined.bind.Rules} {marks : List Nat → Prop} {spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := σ) → List Nat}
     (static_ : Static inner rules) (handled : Handled inst inner rules marks spell) : Binds inst spell Reserved (fun n => Sure rules n ∨ marks n) := by
   intro s sh gs v r ran
-  obtain ⟨table,hs,hs',candidates,undefined,t,t',out,out',before,after,once,listed,finds,pending,all⟩ := handled ran
+  obtain ⟨table,hs,hs',candidates,undefined,t,t',out,out',before,after,once,listed,finds,pending,all,-⟩ := handled ran
   have list := bald_resolve_bind_undefined.pending_exact pending
   have plain : (alloc.vec.Vec.deref undefined).val = undefined.val := by simp [alloc.vec.Vec.deref]
   have few : ((alloc.vec.Vec.deref undefined).val.map (·.val)).Nodup := by rw [plain,list]; exact once.filter _
@@ -139,6 +142,29 @@ theorem binds {O S : Type} {inst : bald_resolve_assign.order.Others (σ := σ) O
       obtain ⟨plain_,mem⟩ := listed i _ n' a1 z named (bytes_.symm ▸ must)
       exact absurd (List.mem_filter.mpr ⟨mem,by rw [Open,a1]; simp [z,plain_]⟩) pend⟩
 
+/-- **`bind_all` forgets no strong reference**, unless an option makes undefined names weak. In LLD mode it can. -/
+theorem keeps {O S : Type} {inst : bald_resolve_assign.order.Others (σ := σ) O} {inner : bald_resolve_bind_undefined.bind.Surroundings (σ := τ) S}
+    {rules : bald_resolve_bind_undefined.bind.Rules} {marks : List Nat → Prop} {spell : bald_resolve_assign.bald_global_name.ShortBytes (σ := σ) → List Nat}
+    (static_ : Static inner rules) (handled : Handled inst inner rules marks spell) (tight : ¬Loose rules) : bald_resolve_assign.Keeps inst := by
+  intro s sh gs v r ran i g g' here there needs
+  obtain ⟨_,hs,hs',candidates,undefined,t,t',out,out',before,after,once,_,_,pending,all,start,stop⟩ := handled ran
+  have list := bald_resolve_bind_undefined.pending_exact pending
+  have plain : (alloc.vec.Vec.deref undefined).val = undefined.val := by simp [alloc.vec.Vec.deref]
+  have few : ((alloc.vec.Vec.deref undefined).val.map (·.val)).Nodup := by rw [plain,list]; exact once.filter _
+  have done_ := bald_resolve_bind_undefined.all_exact static_ (undefined := alloc.vec.Vec.deref undefined) few all
+  have i1 : i < hs.val.length := by rw [← before.1]; exact (List.getElem?_eq_some_iff.mp here).1
+  have i2 : i < hs'.val.length := by rw [done_.1]; exact i1
+  have a1 := List.getElem?_eq_getElem i1
+  have a2 := List.getElem?_eq_getElem i2
+  refine stop i _ _ there a2 ?_
+  have old := start i _ _ here a1 needs
+  have step := done_.2 i _ _ a1 a2
+  split at step
+  · rcases step.2.1.strong with same | ⟨_,loose⟩
+    · rw [same]; exact old
+    · exact absurd loose tight
+  · rw [step]; exact old
+
 /-- One definition in the translations of `bald-resolve-assign` and `bald-resolve-walk`. -/
 inductive Walked : Assign.Definition → Walk.Definition → Prop
   | placed {s t} : s.file = t.file → s.sym = t.sym → Walked (.Section s) (.Section t)
@@ -187,12 +213,15 @@ theorem finished {O S : Type} {inst : bald_resolve_assign.order.Others (σ := σ
     (ran : bald_resolve_assign.order.settle inst arena shards gs values keys plan s = ok r) :
     Settled look spell Reserved (fun n => Sure rules n ∨ marks n) plan.bounds (bald_resolve_assign.rows plan.numbers.val) shards gs.val r.2.1 r.2.2.1.val ∧
       (∀ (i : Nat) (g : Assign.Global (σ := σ)), r.2.2.1.val[i]? = some g → g.def = .LinkerDefined → LinkReserved.ordinary (spell g.name) = false) ∧
-      ∀ n ∈ plan.forced.val.map bald_resolve_assign.written, ∃ g, bald_resolve_assign.At look r.2.1 r.2.2.1.val n = some g := by
-  obtain ⟨s,forced⟩ := bald_resolve_assign.settled finds idle (binds static_ handled) few tabled ran
-  exact ⟨s,fun i g here made => s.reserved (inputs merged) (fun _ m => m) here made,forced⟩
+      (∀ n ∈ plan.forced.val.map bald_resolve_assign.written, ∃ g, bald_resolve_assign.At look r.2.1 r.2.2.1.val n = some g) ∧
+      (¬Loose rules → ∀ n g g', (plan.bounds = true → ¬ bald_resolve_assign.Three n) → bald_resolve_assign.latest (bald_resolve_assign.rows plan.numbers.val) n = none →
+        bald_resolve_assign.At look shards gs.val n = some g → g.strong ≠ 0#u32 → bald_resolve_assign.At look r.2.1 r.2.2.1.val n = some g' → g'.strong ≠ 0#u32) := by
+  obtain ⟨s,forced,stays⟩ := bald_resolve_assign.settled finds idle (binds static_ handled) few tabled ran
+  exact ⟨s,fun i g here made => s.reserved (inputs merged) (fun _ m => m) here made,forced,fun tight => stays (keeps static_ handled tight)⟩
 end Finished
 
 #print axioms binds
+#print axioms keeps
 #print axioms inputs
 #print axioms once
 #print axioms finished

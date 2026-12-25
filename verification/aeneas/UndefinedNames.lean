@@ -294,14 +294,17 @@ inductive Becomes (g : Global (σ := σ)) : Definition → Prop
   /-- TLS relaxation should remove every use of this name, `__tls_get_addr`. -/
   | deferred : Becomes g .DeferredUndef
 
+/-- Bald forgets a strong reference only for `--unresolved-symbols` with weak names, and in LLD mode if the name lost a weak definition. -/
+def Loose (rules : bind.Rules) : Prop := rules.symbols.ld_lld = true ∨ rules.symbols.weak_unresolved = true
+
 /-- Only the reference and the visibility differ. -/
-structure Kept (g g' : Global (σ := σ)) : Prop where
+structure Kept (rules : bind.Rules) (g g' : Global (σ := σ)) : Prop where
   same : g'.name = g.name ∧ g'.rank = g.rank ∧ g'.version_alias = g.version_alias ∧ g'.lost_copy = g.lost_copy
-  strong : g'.strong = g.strong ∨ g'.strong = 0#u32
+  strong : g'.strong = g.strong ∨ g'.strong = 0#u32 ∧ Loose rules
 
-private theorem Kept.refl (g : Global (σ := σ)) : Kept g g := ⟨⟨rfl,rfl,rfl,rfl⟩,.inl rfl⟩
+private theorem Kept.refl (g : Global (σ := σ)) : Kept rules g g := ⟨⟨rfl,rfl,rfl,rfl⟩,.inl rfl⟩
 
-theorem Kept.trans {a b c : Global (σ := σ)} (h : Kept a b) (k : Kept b c) : Kept a c := by
+theorem Kept.trans {a b c : Global (σ := σ)} (h : Kept rules a b) (k : Kept rules b c) : Kept rules a c := by
   obtain ⟨⟨a1,a2,a3,a4⟩,a5⟩ := h
   obtain ⟨⟨b1,b2,b3,b4⟩,b5⟩ := k
   refine ⟨⟨b1.trans a1,b2.trans a2,b3.trans a3,b4.trans a4⟩,?_⟩
@@ -338,7 +341,7 @@ theorem image {S : Type u} {inst : bind.Surroundings (σ := σ) S} {s s' : S} {n
 
 private theorem bounds {s s' : S} {g g' : Global (σ := σ)} {b : Bool}
     (ran : bind.bounds_section inst rules s g = ok (b,g',s')) :
-    Kept g g' ∧ g'.def = g.def ∧ (b = true → ∃ n, bald_resolve_types.Global.impl.name g = ok n ∧ Reserved (bytes n)) := by
+    Kept rules g g' ∧ g'.def = g.def ∧ (b = true → ∃ n, bald_resolve_types.Global.impl.name g = ok n ∧ Reserved (bytes n)) := by
   obtain ⟨n,named,ran⟩ := bound ran
   obtain ⟨o,target,ran⟩ := bound ran
   cases o with
@@ -352,16 +355,16 @@ private theorem bounds {s s' : S} {g g' : Global (σ := σ)} {b : Bool}
 
 private theorem imported {s s' : S} {at_ : Std.Usize} {index} {g g' : Global (σ := σ)} {out out'} (static_ : Static inst rules)
     (ran : bind.import inst rules s at_ index g out = ok (g',out',s')) :
-    Kept g g' ∧ (g'.def = g.def ∨ g'.def = .DeferredUndef) := by
+    Kept rules g g' ∧ (g'.def = g.def ∨ g'.def = .DeferredUndef) := by
   obtain ⟨o,_,ran⟩ := bound ran
   simp only [static_.shared,static_.relocatable,Bool.false_eq_true,ite_false] at ran
-  have cleared {h : Global (σ := σ)} (e : bald_resolve_types.Global.set_strong_ref g none = ok h) :
-      Kept g h ∧ (h.def = g.def ∨ h.def = .DeferredUndef) := by
-    cases same e; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inr rfl⟩,.inl rfl⟩
+  have cleared {h : Global (σ := σ)} (e : bald_resolve_types.Global.set_strong_ref g none = ok h) (weak : rules.symbols.weak_unresolved = true) :
+      Kept rules g h ∧ (h.def = g.def ∨ h.def = .DeferredUndef) := by
+    cases same e; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inr ⟨rfl,.inr weak⟩⟩,.inl rfl⟩
   walk ran
   all_goals first
     | (have none_ := static_.alone _ _ _ _ _ (by assumption); cases none_; done)
-    | (cases same ran; exact cleared (by assumption))
+    | (cases same ran; exact cleared (by assumption) (by assumption))
     | (cases same ran; exact ⟨.refl g,.inl rfl⟩)
     | (cases same ran; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inl rfl⟩,.inr rfl⟩)
 
@@ -400,7 +403,7 @@ theorem sized {S : Type u} {inst : bind.Surroundings (σ := σ) S} {s s' : S} {n
 
 private theorem drawn {g g' : Global (σ := σ)} {n} (named : bald_resolve_types.Global.impl.name g = ok n)
     (other : bytes n ≠ LinkReserved.ascii "_SDA_BASE_") (ran : bind.define_image_symbol rules g = ok g') :
-    Kept g g' ∧ g'.def = .LinkerDefined := by
+    Kept rules g g' ∧ g'.def = .LinkerDefined := by
   unfold bind.define_image_symbol at ran
   split at ran
   · obtain ⟨m,again,ran⟩ := bound ran
@@ -416,12 +419,12 @@ private theorem drawn {g g' : Global (σ := σ)} {n} (named : bald_resolve_types
     all_goals cases same ran; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inl rfl⟩,rfl⟩
 
 private theorem bounded {g g' : Global (σ := σ)} (ran : bind.define_bound rules g = ok g') :
-    Kept g g' ∧ g'.def = .LinkerDefined := by
+    Kept rules g g' ∧ g'.def = .LinkerDefined := by
   unfold bind.define_bound at ran
   walk ran
   all_goals cases same ran; exact ⟨⟨⟨rfl,rfl,rfl,rfl⟩,.inl rfl⟩,rfl⟩
 
-private theorem name_same {g h : Global (σ := σ)} (k : Kept g h) :
+private theorem name_same {g h : Global (σ := σ)} (k : Kept rules g h) :
     bald_resolve_types.Global.impl.name h = bald_resolve_types.Global.impl.name g := by
   simp only [bald_resolve_types.Global.impl.name,k.same.1]
 
@@ -444,22 +447,22 @@ private theorem sure_image (static_ : Static inst rules) {s : S} {n : Slice Std.
 /-- In a static x86-64 link, a name that nothing defines stays undefined, is left to TLS
 relaxation, or is defined by Bald. Then the reference lets a linker define it too. The names of `Sure` are always defined. -/
 theorem bind_exact (static_ : Static inst rules) {s s' : S} {at_ : Std.Usize} {index} {g g' : Global (σ := σ)} {out out'}
-    (ran : bind.bind inst rules s at_ index g out = ok (g',out',s')) : Becomes g g'.def ∧ Kept g g' ∧
+    (ran : bind.bind inst rules s at_ index g out = ok (g',out',s')) : Becomes g g'.def ∧ Kept rules g g' ∧
       ∀ n, bald_resolve_types.Global.impl.name g = ok n → Sure rules (bytes n) → g'.def = .LinkerDefined := by
   obtain ⟨t,start_,ran⟩ := bound ran
-  obtain ⟨h,kept,def_,rfl⟩ : ∃ h : Global (σ := σ), Kept g h ∧ h.def = g.def ∧
+  obtain ⟨h,kept,def_,rfl⟩ : ∃ h : Global (σ := σ), Kept rules g h ∧ h.def = g.def ∧
       t = (h.name,h.strong,h.def,h.rank,h.undef_type,h.visibility,h.tls,h.lost_copy,h.version_alias,h.variant_cc,h.unique) := by
     walk start_
     all_goals first
       | exact ⟨g,.refl g,rfl,(same start_).symm⟩
-      | exact ⟨{g with strong := 0#u32},⟨⟨rfl,rfl,rfl,rfl⟩,.inr rfl⟩,rfl,by
+      | exact ⟨{g with strong := 0#u32},⟨⟨rfl,rfl,rfl,rfl⟩,.inr ⟨rfl,.inl (by assumption)⟩⟩,rfl,by
           rename_i cleared; cases same cleared; exact (same start_).symm⟩
   simp only [uncurry] at ran
   change (bald_resolve_types.Global.impl.name h >>= _) = _ at ran
   obtain ⟨n,named,ran⟩ := bound ran
   have own := (name_same kept).symm.trans named
-  have made {g'} (r : Reserved (bytes n)) (k : Kept h g') (d : g'.def = .LinkerDefined) :
-      Becomes g g'.def ∧ Kept g g' ∧ ∀ n, bald_resolve_types.Global.impl.name g = ok n → Sure rules (bytes n) → g'.def = .LinkerDefined :=
+  have made {g'} (r : Reserved (bytes n)) (k : Kept rules h g') (d : g'.def = .LinkerDefined) :
+      Becomes g g'.def ∧ Kept rules g g' ∧ ∀ n, bald_resolve_types.Global.impl.name g = ok n → Sure rules (bytes n) → g'.def = .LinkerDefined :=
     ⟨d ▸ .made own r,kept.trans k,fun _ _ _ => d⟩
   obtain ⟨⟨b,s1⟩,first_,ran⟩ := bound ran
   simp only [uncurry] at ran
@@ -527,7 +530,7 @@ theorem bind_exact (static_ : Static inst rules) {s s' : S} {at_ : Std.Usize} {i
 /-- Each name of the list has had one step. Bald gives distinct numbers, so none has two. -/
 def Bound (rules : bind.Rules) (before after : List (Global (σ := σ))) (done : List Nat) : Prop :=
   after.length = before.length ∧ ∀ (i : Nat) g g', before[i]? = some g → after[i]? = some g' →
-    if i ∈ done then Becomes g g'.def ∧ Kept g g' ∧ ∀ n, bald_resolve_types.Global.impl.name g = ok n → Sure rules (bytes n) → g'.def = .LinkerDefined
+    if i ∈ done then Becomes g g'.def ∧ Kept rules g g' ∧ ∀ n, bald_resolve_types.Global.impl.name g = ok n → Sure rules (bytes n) → g'.def = .LinkerDefined
     else g' = g
 
 private theorem at_exact (static_ : Static inst rules) {s s' : S} {at_ i : Std.Usize}
