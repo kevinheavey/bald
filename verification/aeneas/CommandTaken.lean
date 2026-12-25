@@ -356,7 +356,7 @@ theorem word_machine {x : Str} {b : Bald σ} {common optimization}
     Bool.false_eq_true,↓reduceIte,bind_ok,made]
   rfl
 
-theorem word_keyword {x : Str} {b : Bald σ} {link} (made : bald_args_tables.keyword.set x b.link = ok (true,link)) :
+theorem word_keyword {x : Str} {b : Bald σ} {link} (made : bald_args_z_words.set x b.link = ok (true,link)) :
     reading (lit "-z") (some x) b = ok (packed 2#usize {b with link}) := by
   have r1 : lit "-z" ≠ lit "-" := by decide +kernel
   have r2 : ([45#u8] : List Std.U8).isPrefixOf (lit "-z").val = true := by decide +kernel
@@ -892,7 +892,7 @@ theorem glued_target {x : Str} {b : Bald σ} {common optimization}
   simp only [gluing,glued,core.str.traits.PartialEqStr.eq,toStr_str,lits.2.2.1,decide_true,↓reduceIte,bind_ok,made]
   rfl
 
-theorem glued_key {x : Str} {b : Bald σ} {link} (made : bald_args_tables.keyword.set x b.link = ok (true,link)) :
+theorem glued_key {x : Str} {b : Bald σ} {link} (made : bald_args_z_words.set x b.link = ok (true,link)) :
     gluing (lit "-z") x b = ok (stuck {b with link}) := by
   have ne : lit "-z" ≠ lit "-m" := by decide +kernel
   simp only [gluing,glued,core.str.traits.PartialEqStr.eq,toStr_str,lits.2.1,lits.2.2.1,ne,decide_true,decide_false,Bool.false_eq_true,

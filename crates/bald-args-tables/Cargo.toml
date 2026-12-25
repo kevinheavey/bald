@@ -15,15 +15,11 @@ bald-args-elf-formats.workspace = true
 bald-args-elf.workspace = true
 bald-args-exports.workspace = true
 bald-args-state.workspace = true
-bald-args-targets.workspace = true
 bald-args-unresolved.workspace = true
 bald-args-values.workspace = true
 bald-args-words.workspace = true
-bald-args-z-loader.workspace = true
-bald-args-z-switches.workspace = true
 bald-call-graph-types.workspace = true
 bald-elf-types.workspace = true
-bald-layout-control.workspace = true
 
 [lints]
 workspace = true
