@@ -91,6 +91,13 @@ theorem image_exact {outsecs : Slice (OutputSection (σ := σ))} {order : Slice 
   obtain ⟨v,go,is⟩ := walk outsecs order picked 0#usize (alloc.vec.Vec.new _) (by simpa using picks) (Nat.zero_le _) (by simp)
   exact ⟨v,go,by simpa using is⟩
 
+/-- Without a script, a link in GNU mode takes this list. -/
+theorem placed_exact [Calls σ] {outsecs : Slice (OutputSection (σ := σ))} {order : Slice OutputSectionId} {picked : List (OutputSection (σ := σ))}
+    (picks : Picks outsecs.val order.val picked) :
+    ∃ v, edges.placed outsecs order false none = ok v ∧ v.val = picked.filter counted := by
+  obtain ⟨v,run,is⟩ := image_exact picks
+  exact ⟨v,(by simp [edges.placed] : _ = edges.image outsecs order).trans run,is⟩
+
 private theorem bit (x m : Std.U64) (k : Nat) (h : m.val = 2^k) : (x &&& m != 0#u64) = x.val.testBit k := by
   have e : (x &&& m).val = x.val &&& 2^k := by rw [UScalar.val_and,h]
   rw [Bool.eq_iff_iff,bne_iff_ne,ne_eq,UScalar.eq_equiv,e,Nat.and_two_pow]
@@ -133,6 +140,7 @@ theorem rows {β : Type} {R : OutputSection (σ := σ) → β → Prop} {picked 
         obtain ⟨x,m,h⟩ := from_ p mem
         exact ⟨x,List.mem_cons_of_mem _ m,h⟩
 
+#print axioms placed_exact
 #print axioms image_exact
 #print axioms rows
 end ImageSections
