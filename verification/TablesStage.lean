@@ -253,8 +253,9 @@ def Wanted.parts (w : Wanted) (r : Rows) (t : LoadedTables) : List (String × Bo
    -- The number of each name has a record, and only a name that the file defines can have one of the file's own versions. glibc refuses packed relocations if the file doesn't ask for the version of glibc that knows them.
    ("records of versions",t.linked 0x6ffffffe 0x6fffffff 12 2 8 12 && t.linked 0x6ffffffc 0x6ffffffd 16 6 12 4 &&
       (t.tag 0x6ffffff0).all (fun a => (List.range r.count).all fun row =>
-        (t.number (a+2*row) 2).any fun v => v % 0x8000 ≤ 1 || (t.view.versions.lookup (v % 0x8000)).isSome ||
-          (t.view.own.lookup (v % 0x8000)).isSome && (t.symbol row).any (·.defined)) &&
+        (t.number (a+2*row) 2).any fun v =>
+          let defined := (t.symbol row).any (·.defined)
+          v % 0x8000 ≤ 1 || (t.view.versions.lookup (v % 0x8000)).isSome && (v < 0x8000 || defined) || (t.view.own.lookup (v % 0x8000)).isSome && defined) &&
       ((t.tag 36).isNone || !(t.strings 1).contains (some (letters "libc.so.6")) ||
         t.view.versions.any fun (_,library,v) => library == letters "libc.so.6" && v == letters "GLIBC_ABI_DT_RELR") &&
       -- Symbol 0 is the empty one, which has to be local.
