@@ -50,8 +50,8 @@ theorem decoded (h : candidate k = some s) :
   exact ⟨good,rfl,rfl,exactKey⟩
 
 theorem missing (h : s ∈ find opt i ps es) :
-    opt.script = none ∧ sectionIdentifier s.secName ∧
-    s.name.bytes = spelling s.secName s.stop ∧ s.ids = [] ∧
+    opt.script = none ∧ (sectionIdentifier s.secName ∧
+    s.name.bytes = spelling s.secName s.stop ∨ s.name ∈ lacking opt.flavor) ∧ s.ids = [] ∧
     lookup i (key s.name.bytes) = none ∧
     (∀ p ∈ surviving i ps opt, LinkArrays.canonical p.name ≠ s.secName) ∧
     ⟨key s.name.bytes,true⟩ ∈ (select i).flatMap Object.refs ∧
@@ -63,12 +63,18 @@ theorem missing (h : s ∈ find opt i ps es) :
   rename_i ordinary
   obtain ⟨possible,ok⟩ := List.mem_filter.mp h
   obtain ⟨n,used,c⟩ := List.mem_filterMap.mp possible
-  obtain ⟨id,spell,ids,equal⟩ := decoded c
+  have ids : s.ids = [] := (either_ids c).elim id fun c => (decoded c).2.2.1
+  obtain ⟨name,equal⟩ : (sectionIdentifier s.secName ∧ s.name.bytes = spelling s.secName s.stop ∨ s.name ∈ lacking opt.flavor) ∧
+      key s.name.bytes = n := by
+    rcases either c with c | ⟨same,mem⟩
+    · obtain ⟨id,spell,_,equal⟩ := decoded c
+      exact ⟨.inl ⟨id,spell⟩,equal⟩
+    · exact ⟨.inr mem,same⟩
   obtain ⟨r,m,rfl⟩ := List.mem_map.mp (List.mem_eraseDups.mp used)
   obtain ⟨mem,weak⟩ := List.mem_filter.mp m
   simp only [eligible,Bool.and_eq_true,Option.isNone_iff_eq_none,Bool.not_eq_true',
     List.any_eq_false,beq_iff_eq] at ok
-  refine ⟨by simpa using ordinary,id,spell,ids,ok.1.1.1,ok.1.1.2,?_,ok.2,ok.1.2⟩
+  refine ⟨by simpa using ordinary,name,ids,ok.1.1.1,ok.1.1.2,?_,ok.2,ok.1.2⟩
   rw [equal,← weak]
   exact mem
 
