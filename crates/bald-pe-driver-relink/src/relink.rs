@@ -477,11 +477,11 @@ fn patch(
         par.into_iter(candidates)
             .map_par(|par, (note, name, path, id, entry)| {
                 let read = entry.map_or_else(|| bald_pe_relink_input::read(par, path, id, BUDGET), Ok);
-                (note, name, id, read)
+                (note, name, path, id, read)
             })
             .collect()
     };
-    for (note, name, id, read) in candidates {
+    for (note, name, path, id, read) in candidates {
         let (data, time, digest) = read?;
         let size = data.as_ref().len() as u64;
         repairs.push((note.size_field_offset, size.to_le_bytes().to_vec()));
@@ -489,7 +489,14 @@ fn patch(
         repairs.push((note_stamp_field_offset(note.mtime_field_offset), time.stamp.to_le_bytes().to_vec()));
         repairs.push((note.content_hash_field_offset, digest.to_le_bytes().to_vec()));
         // An unknown hash (an unhashed large input) proves nothing.
-        if digest == bald_input_fingerprint::UNKNOWN_CONTENT_HASH || digest != note.content_hash {
+        if digest == bald_input_fingerprint::UNKNOWN_CONTENT_HASH
+            || digest != note.content_hash
+                && !bald_pe_relink_input::only_names_its_directory(
+                    data.as_ref(),
+                    (note.path, path),
+                    (note.size, note.content_hash),
+                )
+        {
             facts.insert(name.to_string(), (id, time, digest));
             changed.insert(name.into_owned(), data);
         }

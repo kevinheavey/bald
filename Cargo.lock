@@ -22202,6 +22202,7 @@ dependencies = [
  "bald-pe-incr-files",
  "bald-pe-resources",
  "bald-rayon",
+ "memchr",
  "memmap2",
 ]
 
