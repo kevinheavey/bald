@@ -165,6 +165,16 @@ changed functions takes 1.0% fewer instructions than before, one of 500 grown fu
 - The loop in `commit` runs the operations in order, or `parallel_windows` copies the windows at once. The build ID is
   hashed from the whole file or from the pieces that changed. Both are read, not proved. Landing pads (`CodeRewrites`) are left out.
 
+**The record after a patch** is tested by [patched_record.py](../verification/patched_record.py): random edits in a row, and after each patch every value of the
+patch records is compared with the record of a full link of the same inputs. It tests x86-64, and not the other parts of a cache entry. On 2026-12-25,
+500 programs with 50 edits each gave 5,650 records to compare, and a planner that forgot some hashes was caught. These values differ, and mislead no later patch:
+
+- the size of a section without bytes in the output, such as one that `--gc-sections` drops. Its hash is renewed, but `note_section` writes a size only for a section that is resized
+  in the output. A later patch sees a change where there is none, or is refused;
+- the window hash of a group member that is not in the output. Such a section is always skipped;
+- `branch_hash`. A patch that changes it is refused if the link follows branches, and nothing else reads it;
+- in `jobs`, the size that the full link gave a section. A later patch only asks for its slot.
+
 **Tested** by [patched_link.py](../verification/patched_link.py), in CI with fixed seeds, with random edits of bytes, sizes, relocations, symbols and unwind records in real objects, linked as static, static-PIE,
 PIE, fixed-address, shared and `-r` outputs. On 2026-12-24 about 1,800 patched files in LLD mode and 900 in GNU mode were compared
 with a full link byte by byte. `ld` starts Bald in LLD mode, like `ld.lld`; only `ld.bfd` is GNU mode. Found:
@@ -195,6 +205,7 @@ that a full link of the new inputs writes at the old layout, but for its build I
 - *The layout is the old one* (`Keeps`), and no byte belongs to two pieces (`Apart`).
 - *The record describes the old link, and the old file is that link's* (`Recalls` in [PlanMeant](../verification/aeneas/PlanMeant.lean), `Holds`): the place and size of each section,
   and which sections have bytes in the output (`Section`). Stream 92 proves that a cache reads back as it was written.
+  **After a patch, the record is the one that the patch left**, and that it describes the new link is not proved yet, only tested (see above). So the theorem holds for the first patch after a full link.
 - *Equal hashes mean equal contents* (`same_windows`, `same_bytes`, `aggregate`).
 - *Relocations write only in the windows that the fingerprint found* (`covers`), and leave the same if the windows and the layout are the same. In a section that is
   resized, each writes the address of its target or the distance to it, the targets stay, and each byte that is written belongs to a planned move (`resized`).

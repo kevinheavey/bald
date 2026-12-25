@@ -633,6 +633,7 @@ check_static_images() (
     python3 verification/link_partial.py --linker "$linker"
     python3 verification/link_retained_history.py --linker "$linker"
     python3 verification/patched_link.py --linker "$linker"
+    python3 verification/patched_record.py --linker "$linker"
     python3 verification/replaced_link.py --linker "$linker" --jobs 2
     python3 verification/link_transaction.py --linker "$linker"
     python3 verification/link_thin_history.py "$out/LinkReferenceMain" --linker "$linker"
