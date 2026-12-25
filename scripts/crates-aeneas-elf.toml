@@ -304,8 +304,8 @@ modules = { Straight = [], LoopRounds = [], PartialLoop = [], DynSymbolsCopy = [
 
 [output-dyn-entry]
 roots = ["crate::alias_symbol", "crate::_::entry"]
-include = ["bald_resolve_types::_", "bald_layout_types::_", "bald_elf_types::_", "bald_layout_placement::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::FragMap", "bald_layout_merge_types::_::index", "bald_input_types::_", "bald_got_key::_", "bald_elf_abi::_"]
-opaque = ["crate::_::resolvers", "crate::_::local_entry", "bald_resolve_types::_::aliased_layout_target"]
+include = ["bald_resolve_types::_", "bald_layout_types::_", "bald_elf_types::_", "bald_layout_placement::_", "bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::FragMap", "bald_layout_merge_types::_::index", "bald_input_types::_", "bald_got_key::_", "bald_iplt_table::IpltSlotId", "bald_iplt_table::_::index", "bald_elf_abi::_"]
+opaque = ["bald_resolve_types::_::aliased_layout_target", "bald_layout_ifunc_aliases::_::native_owner"]
 labels = true
 arbitrary = true
 cases = "DynamicRowsCases"

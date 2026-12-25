@@ -149,63 +149,82 @@ impl Records<'_, '_> {
         if self.layout.synthetic.iplt.canonical.contains(&GotTarget::global(gidx)) {
             return 0;
         }
-        if let Definition::Section(r) = g.def {
-            self.files[r.file.index()].symbols[r.sym.index()].st_other & 0xe0
-        } else {
-            self.dynamic.dynsym_undef_overrides.get(&gidx).map_or(0, |&(attributes, _)| (attributes >> 8) as u8)
-        }
+        let Definition::Section(r) = g.def else {
+            return self
+                .dynamic
+                .dynsym_undef_overrides
+                .get(&gidx)
+                .map_or(0, |&(attributes, _)| (attributes >> 8) as u8);
+        };
+        self.files[r.file.index()].symbols[r.sym.index()].st_other & 0xe0
     }
 
     /// Whether an alias of an IFUNC exports the resolver, and the resolver behind a symbol of the linker.
     #[inline(always)]
     fn resolvers(&self, gidx: GlobalId, g: &Global<'_>) -> (Option<bool>, Option<u64>) {
-        let Self { files, resolution, layout, dynamic, inspect_ifunc_aliases, .. } = *self;
+        let alias_resolver = self.alias_owner(gidx, g).map(|owner| self.exports_owner(owner));
+        (alias_resolver, self.script_resolver(gidx, g, alias_resolver))
+    }
+
+    /// The native IFUNC whose alias this symbol is.
+    // LLD copies an alias's export metadata after choosing the native
+    // target's canonical address. An alias-only demand cannot change it.
+    #[inline(always)]
+    fn alias_owner(&self, gidx: GlobalId, g: &Global<'_>) -> Option<GlobalId> {
+        if !self.inspect_ifunc_aliases || !self.is_ifunc(gidx, g) {
+            return None;
+        }
+        bald_layout_ifunc_aliases::lld::native_owner(self.files, self.resolution, gidx)
+    }
+
+    #[inline(always)]
+    fn is_ifunc(&self, gidx: GlobalId, g: &Global<'_>) -> bool {
+        match g.def {
+            Definition::Section(origin) => {
+                self.files[origin.file.index()].symbols[origin.sym.index()].sym_type() == STT_GNU_IFUNC
+            }
+            Definition::LinkerDefined => {
+                self.resolution.script_symbol(gidx).is_some_and(|symbol| symbol.sym_type == STT_GNU_IFUNC)
+            }
+            Definition::Common { .. }
+            | Definition::DiscardedCommon { .. }
+            | Definition::Absolute { .. }
+            | Definition::WeakUndef
+            | Definition::DeferredUndef
+            | Definition::Dynamic { .. } => false,
+        }
+    }
+
+    fn exports_owner(&self, owner: GlobalId) -> bool {
+        !self.has_slot(owner)
+            || exports_ifunc_resolver(
+                self.layout,
+                self.dynamic.lld,
+                self.resolution.globals[owner.index()].visibility(),
+                self.layout.synthetic.iplt.canonical.contains(&GotTarget::global(owner)),
+            )
+    }
+
+    #[inline(always)]
+    fn script_resolver(&self, gidx: GlobalId, g: &Global<'_>, alias_resolver: Option<bool>) -> Option<u64> {
+        if !matches!(g.def, Definition::LinkerDefined) {
+            return None;
+        }
+        let Self { layout, dynamic, .. } = *self;
         let arch = layout.target.arch;
-        let pic = layout.dynamic.shared || layout.image.pie;
         let iplt = &layout.synthetic.iplt;
-        // LLD copies an alias's export metadata after choosing the native
-        // target's canonical address. An alias-only demand cannot change it.
-        let alias_owner = (inspect_ifunc_aliases
-            && match g.def {
-                Definition::Section(origin) => {
-                    files[origin.file.index()].symbols[origin.sym.index()].sym_type() == STT_GNU_IFUNC
-                }
-                Definition::LinkerDefined => {
-                    resolution.script_symbol(gidx).is_some_and(|symbol| symbol.sym_type == STT_GNU_IFUNC)
-                }
-                Definition::Common { .. }
-                | Definition::DiscardedCommon { .. }
-                | Definition::Absolute { .. }
-                | Definition::WeakUndef
-                | Definition::DeferredUndef
-                | Definition::Dynamic { .. } => false,
-            })
-        .then(|| bald_layout_ifunc_aliases::lld::native_owner(files, resolution, gidx))
-        .flatten();
-        let alias_resolver = alias_owner.map(|owner| {
-            !iplt.slots.contains_key(&GotTarget::global(owner))
-                || exports_ifunc_resolver(
-                    layout,
-                    dynamic.lld,
-                    resolution.globals[owner.index()].visibility(),
-                    iplt.canonical.contains(&GotTarget::global(owner)),
-                )
-        });
-        let script_resolver = ((pic || !dynamic.lld)
-            && (alias_owner.is_some()
-                || iplt.resolver_words.contains(&GotTarget::global(gidx))
-                || arch.is_x86_family()
-                || !dynamic.lld && (arch.is_aarch64() || arch.is_riscv()))
-            && matches!(g.def, Definition::LinkerDefined)
-            && alias_resolver.unwrap_or_else(|| !iplt.canonical.contains(&GotTarget::global(gidx))))
-        .then(|| {
-            iplt.slots
-                .get(&GotTarget::global(gidx))
-                .and_then(|slot| layout.synthetic.iplt_resolvers.get(slot.index()))
-                .copied()
-        })
-        .flatten();
-        (alias_resolver, script_resolver)
+        if dynamic.lld && !layout.dynamic.shared && !layout.image.pie {
+            return None;
+        }
+        let called = alias_resolver.is_some()
+            || iplt.resolver_words.contains(&GotTarget::global(gidx))
+            || arch.is_x86_family()
+            || !dynamic.lld && (arch.is_aarch64() || arch.is_riscv());
+        if !called || !alias_resolver.unwrap_or_else(|| !iplt.canonical.contains(&GotTarget::global(gidx))) {
+            return None;
+        }
+        let slot = iplt.slots.get(&GotTarget::global(gidx))?;
+        layout.synthetic.iplt_resolvers.get(slot.index()).copied()
     }
 
     /// A symbol that a shared library defines.
