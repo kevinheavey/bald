@@ -9,6 +9,15 @@ pub fn relative(format: &str) -> Option<bool> {
     }
 }
 
+/// The value of `--demangle`: whether names stay as they are. All other styles are the same to Bald.
+pub fn mangled(style: &str) -> Option<bool> {
+    match style {
+        "none" => Some(true),
+        "auto" | "gnu-v3" | "java" | "gnat" | "dlang" | "rust" => Some(false),
+        _ => None,
+    }
+}
+
 /// The value of `--sort-common`: whether the largest alignment comes first.
 pub fn descending(direction: &str) -> Option<bool> {
     match direction {

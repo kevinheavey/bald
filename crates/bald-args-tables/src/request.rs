@@ -120,6 +120,10 @@ pub fn valued(option: &str, value: &str, input: &InputState<'_>, dynamic: &mut E
         "--exclude-libs" if single(value) => dynamic.args.exclude_libs.push(value.into()),
         "--format" if ordinary(value) => dynamic.exports.push(Export::InputFormat(input.inputs.len())),
         "--oformat" if ordinary(value) => dynamic.exports.push(Export::OutputFormat(value.into())),
+        // These only tune GNU ld. The other handlers report what is no number.
+        "--gpsize" | "--max-cache-size" if number(value).is_some() => {}
+        "--hash-size" if number(value).is_some_and(|size| size != 0) => {}
+        "--flto-partition" => {}
         "--defsym" => return define(value, input, dynamic),
         _ => return false,
     }

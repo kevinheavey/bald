@@ -1416,8 +1416,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
   move its choice of files into pure functions.
-- Cover the rest of the options. Of 459 names that Bald accepts for ELF in GNU mode on x86-64, 258 are proved.
-  [A table](claim-stages.md#arguments) has the other 201, which are outside the claim, and says which of these matter. LLD mode is not covered. Left are:
+- Cover the rest of the options. Of 459 names that Bald accepts for ELF in GNU mode on x86-64, 265 are proved.
+  [A table](claim-stages.md#arguments) has the other 194, which are outside the claim, and says which of these matter. LLD mode is not covered. Left are:
   - some values: `--defsym` with a symbol or an expression, `--exclude-libs` with a list, `--build-id=uuid`, an empty `-soname`,
     `i386:x86-64` and `elf` for `--format` and `--oformat`, `-z start-stop-visibility=hidden` and `-plugin-opt=jobs=N`;
   - an interpreter named by `-I PATH`: after a leading `-static`, GNU ld still refuses shared libraries then, but not with
