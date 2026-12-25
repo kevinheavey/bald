@@ -1048,8 +1048,11 @@ The suite replaced 379 Kani harnesses:
 - [Addressed](../verification/aeneas/Addressed.lean): the two functions that get the sections and segments to change after the address stage,
   `make_room` and `check_sections`, leave those of an ordinary x86-64 link as they are (`room_kept`, `check_kept`).
   `header_table` drops an optional PT_PHDR exactly if no segment maps the program headers, and counts one header fewer (`table_mapped`).
+  A link in GNU mode with a loader keeps its PT_PHDR (`loader_kept`), and `LayoutHanded.told` says so in the terms of the two drivers.
 - [FinishPages](../verification/aeneas/FinishPages.lean): the page that the headers of an x86-64 link state, which is 4096 if the link does not name
   one (`stated_page`). The step changes no segment unless `-z common-page-size` made the pages larger than that.
+- [Interpreter](../verification/aeneas/Interpreter.lean): without a script, PT_INTERP describes a loaded section with bytes: the one that Bald made for the
+  name of the loader, else the one that the inputs call `.interp`. An empty section or one that isn't loaded gets no header (`loaded`).
 - [LayoutHanded](../verification/aeneas/LayoutHanded.lean): what an ordinary x86-64 link hands from the address stage to the writer of the headers, in the
   terms of `LayoutOrdinary.claimed`. The segments and the page stay the same (`segments_on`, `paged`), there is room for the headers (`room`), and
   the notes keep their places (`notes_on`). It joins SegmentNumbers, Addressed and FinishPages. That `prepare` and `finish` call these functions one after the
