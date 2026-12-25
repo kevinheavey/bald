@@ -816,9 +816,10 @@ class Mode:
             # A few proofs fail next to files that they do not import, or need them compiled.
             # Edits are only judged in one process if that accepts the crate as shipped.
             code, found = self.together(cwd, crate, files, unused)
-        # The first error that a file on its own does not have.
-        alone = code and next(iter(re.findall(r"^(?!Chain\.lean).*\.lean:.*\berror: .*$", found, re.M)),
-                                  f"no error, but Lean ended with {code}")
+        # The first error that a file on its own does not have. `Chain.lean` reports a missing import.
+        errors = re.findall(r"^.*\.lean:.*\berror(?:\(\S+\))?: .*$", found, re.M)
+        errors.sort(key=lambda line: line.startswith("Chain.lean"))
+        alone = code and next(iter(errors), f"no error, but Lean ended with {code}")
         if code or compiled:
             # The proofs of another crate import these modules, or the user keeps them.
             code, separate = self.apart(cwd, crate, files)
