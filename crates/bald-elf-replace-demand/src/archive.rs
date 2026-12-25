@@ -56,12 +56,16 @@ pub fn note_order(inputs: &[bald_args_common::Input<'_>]) {
     crate::places::note(inputs);
 }
 
+/// Whether the command line has the object `key` ahead of every archive and library.
+pub fn ahead_of_archives(shelf: &Shelf<'_, '_, '_>, key: &str) -> bool {
+    shelf.order.get(key).is_some_and(|&at| at < first_other())
+}
+
 /// The names this link's loose objects ask for strongly, as the cache's
-/// name hashes: a changed object's from what it is now, an unchanged one's
-/// from its record (a patch's, else the cache's).
-fn still_requested(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>]) -> FxHashSet<u64> {
-    let first = first_other();
-    let ahead = |key: &str| shelf.order.get(key).is_some_and(|&at| at < first);
+/// name hashes: those of `edited` from what they are now, one's not in
+/// `changed` from its record (a patch's, else the cache's).
+pub fn still_requested(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>], edited: &[Changed<'_>]) -> FxHashSet<u64> {
+    let ahead = |key: &str| ahead_of_archives(shelf, key);
     let keys: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
         (shelf.state.iter().flat_map(|s| &s.objects)).map(|o| (o.key.as_str(), o)).collect();
@@ -75,7 +79,7 @@ fn still_requested(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>]) -> FxHash
     let unchanged = placed.values().filter(|o| !keys.contains(o.key.as_str()) && ahead(&o.key));
     let named = unchanged
         .flat_map(|o| crate::strong_requests(o))
-        .chain(changed.iter().filter(|c| ahead(&c.key)).flat_map(|c| crate::requests(&c.object)));
+        .chain(edited.iter().filter(|c| ahead(&c.key)).flat_map(|c| crate::requests(&c.object)));
     asked.extend(named.map(|name| bald_input_name::name_confirm(shelf.keys, name)));
     asked
 }
@@ -157,7 +161,7 @@ pub fn transitions<'s>(
             Some(&at) => at < first,
             None => c.key.ends_with(".rcgu.o") && !c.key.ends_with(')'),
         };
-        let asked = |hash: &u64| ahead && still.get_or_init(|| still_requested(shelf, changed)).contains(hash);
+        let asked = |hash: &u64| ahead && still.get_or_init(|| still_requested(shelf, changed, changed)).contains(hash);
         if let Some(old) = placed {
             risky.extend(
                 crate::strong_requests(old)
