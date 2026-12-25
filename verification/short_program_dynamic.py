@@ -453,6 +453,11 @@ def packed_damage(path):
         q += struct.unpack_from("<I", b, q+12)[0]
     yield "a version that no library has", d.change(d.number(q, 7, "<I"))
     yield "two versions with one number", d.change((q+6, b[other+6:other+8]))
+    # The second record: the first one is what the others share.
+    table = next(h for h in headers(b) if h[1] == 0x6474e550)[3]
+    first = table+4+struct.unpack_from("<i", b, table+4)[0]
+    second = first+4+struct.unpack_from("<I", b, first)[0]
+    yield "an unwind record of a gigabyte", d.change(d.number(second+3, b[second+3] ^ 0x40, "<B"))
     yield "packed relocations that glibc doesn't accept", d.change((q, b[other:other+4]), (q+8, b[other+8:other+12]))
 
 
