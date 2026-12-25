@@ -49,6 +49,14 @@ The files of a command are selected like this:
 - `--defsym` defines a name before all files. In front of the first file, the name that it stands for counts as needed, too. With `--wrap f`, files that only refer to `f` mean `__wrap_f`, and `__real_f` means `f`.
   If `f` is an indirect function, `--defsym g=f` makes `g` one too, and both names have the same address.
 
+That is GNU ld's way. With `--flavor ld.lld` in front, as for Bald, LLD's holds:
+
+- The members of an archive are remembered where it stands, and of several with one name only the first counts. A file that needs a name loads
+  the member at once, also from an archive before it, and then the members that this one needs, one after the other. Groups make no difference.
+- The names of `-u` count from the start. Those of the entry point and of `--defsym` load members after all files.
+
+Without `--flavor`, the description takes GNU ld's rules, like the Lean linker. Bald itself takes LLD's, unless it runs as `ld.bfd`. So the words for a program of plain `bald` need `--flavor ld.lld`.
+
 ### Names of the linker
 
 A program can use some names that no input defines. The linker chooses their values, and linkers differ. These are right:
@@ -76,7 +84,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 1,004 lines of code and 301 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 1,025 lines of code and 306 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## Checking one program
@@ -102,8 +110,8 @@ says what a correct program is.
 
 ## What was tested
 
-[short_program.py](../verification/short_program.py) uses GNU ld, LLD, Bald in GNU mode and the Lean linker. LLD searches archives by
-another rule, so its files are checked for the objects that its `--trace` names. The others are checked for the words that `gcc` passes to the linker.
+[short_program.py](../verification/short_program.py) uses GNU ld, LLD, Bald in GNU mode and the Lean linker. Most parts check LLD's files
+for the objects that its `--trace` names, and those of the others for the words that `gcc` passes to the linker. Part `lld` checks the files of LLD and of Bald in LLD mode for these words, by LLD's rules.
 
 - All four make files that the description accepts: a C program with glibc, with and without `--gc-sections`, a C++
   program with exceptions and thread-local strings, with and without a search table, and a small one without libraries. Also a
@@ -114,7 +122,7 @@ another rule, so its files are checked for the objects that its `--trace` names.
   that the startup code reads. The checker tries two load addresses, while the description speaks about all of them.
 - `part_proved`: the checker with a proof accepts static programs of all four linkers, also as PIEs, and none of 32 kinds of damaged copies.
 - 150 random commands with archives, thin archives, groups, weak and COMMON definitions and COMDAT groups select the same files in the same
-  order as GNU ld.
+  order as GNU ld, and by LLD's rules the same as LLD 18 and 23. Only for `--defsym` LLD 18 has another order.
 - 16 faults in the C program and 8 in the unwind information of the C++ program are each refused at the true placement, so some clause
   fails. The test prints which one.
 - In the small program, a change to any byte of a section breaks a clause at the true placement, and a change to
@@ -249,7 +257,7 @@ It says nothing about these, so nothing is guaranteed for them:
 - what is cut from the end of an unwind record, beyond that it is zeros
 
 Files that need these don't meet the description yet, even if they are right: linker scripts with more than `GROUP` and `INPUT`, `--icf`,
-and LLD's order of searching archives. [Another part](short-dynamic.md) covers dynamic programs and shared libraries.
+and `--wrap` or shared libraries by LLD's rules. The proof about a whole command covers GNU ld's rules only. [Another part](short-dynamic.md) covers dynamic programs and shared libraries.
 
 GNU ld searches a group again only if a new undefined name appeared. So it can miss a member with the ordinary definition of a variable that has only COMMON storage
 so far. Its manual, Bald, the Lean linker and this description all go on until nothing is loaded any more.

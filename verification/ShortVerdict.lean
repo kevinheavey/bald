@@ -43,7 +43,7 @@ def verdict (files : Name → Option ByteArray) (words : List String) (b : ByteA
   let r := c.request
   let gs := c.items.map (·.map (·.map fun m => (r.wrap m.1,m.2)))
   let o := options r (words.contains "now")
-  require r.defined.isEmpty "names of the command"
+  require (r.defined.isEmpty && !r.lld) "names of the command, or LLD's rules"
   require ((SystemLink.request o).wanted.map SystemLink.letters == r.names && r.entry == ascii (o.entry.getD "_start")) "other names"
   require (gs.all fun g => g.all fun p => p.all fun m => num m.1.bytes 16 2 != 3) "a library"
   let y ← SystemLink.prepare o (← inputs gs)
