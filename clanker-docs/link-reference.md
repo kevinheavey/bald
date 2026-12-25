@@ -473,9 +473,14 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
   By reading: the driver never marks early with `--defsym`, and otherwise asks this of the bounds (`defines_no_bounds`). Two steps can give
   a file's symbol another global. `fold_versions` needs a versioned name, and `redirect_wrapped_definitions` needs `--wrap` in LLD mode, for which the
   driver never marks early.
-* The step from the theorems in this table to `Marking`. [Graphed.rooted](../verification/aeneas/GcRoots.lean) gives it from the least set that
-  `marking_exact` describes and these facts. Each has a theorem above about the function that fills the table, but nothing yet
-  joins them, since the parsed files are different types in the proofs about Bald's functions and in the claims:
+* What the driver does between these functions. [GcDrives.sound](../verification/aeneas/GcDriven.lean) proves claim 82 for the links that `Aside`
+  doesn't leave out, if the driver does what `GcDriven` lists. This is one list for a whole link: which files, tables, groups and roots the
+  functions get, and that the marks are the least set that `marking_exact` describes. [driven](../verification/aeneas/GcDrivenWitness.lean) proves
+  the whole list for one object of 696 bytes with three loaded sections, so its parts fit together. That example has no marker, group, unwind record or
+  kept metadata, and doesn't show that the reference links the object.
+  `GcDriven` leaves out some odd links: those where a marker selects a section with `SHF_EXCLUDE`, where a loaded section
+  with `SHF_LINK_ORDER` describes one that isn't loaded (the reference refuses this only for a section with contents), or where a symbol
+  has `SHN_XINDEX` and 0 as its extended number. The theorems that `GcDriven.marking` joins:
   * `Graphed`: the graph has the rows that the scan left for each file, the parsed files say what the bytes say (`Agrees`; for the
     relocations of loaded sections [Reads.uses](../verification/aeneas/GcRows.lean) has it from stage 79, and for the sections that GC reads and
     those named `.eh_frame` or `.sframe` [Classed.readable and Classed.facts](../verification/aeneas/ClassStage.lean), if the parser notes each
