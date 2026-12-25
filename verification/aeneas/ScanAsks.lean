@@ -34,9 +34,9 @@ theorem appends_then {t : Table} {live : List Object} {flags : Slice Bool} {own 
     exact at_.missing _ e j ⟨y,hj,x,row,hit.1⟩
   | some n =>
     rw [e] at run
-    obtain ⟨F,inst,hidden,b,test,rest⟩ := run
+    obtain ⟨F,inst,hidden,b,own_,test,rest⟩ := run
     let q : Entry := ⟨n,none,⟨⟨1#u32,by scalar_tac⟩⟩,false,false,false,false,false,false,false,false⟩
-    obtain ⟨b',test',why⟩ := DrainChoice.unmet_exact inst hidden (at_.bytes _ q e) plain
+    obtain ⟨b',test',why⟩ := DrainChoice.unmet_exact inst hidden (at_.bytes _ q e) plain own_
     cases ok_same (test'.symm.trans test)
     obtain ⟨m,p,n',c,pick,place_,there,chose,⟨p',hp',x,row,key⟩,_,which,_⟩ := at_.leads s e file
     cases Option.some.inj (hp'.symm.trans place_)
@@ -47,11 +47,11 @@ theorem appends_then {t : Table} {live : List Object} {flags : Slice Bool} {own 
       exact ⟨[],.defined (by by_contra h; cases why.mpr h),by simp,by simp⟩
     | true =>
       rw [ite_eq_left rfl] at rest
-      obtain ⟨l,r,made,rfl⟩ := rest
+      obtain ⟨r,made,rfl⟩ := rest
       have open_ := why.mp rfl
       have some_ : ∃ y, Lazy us y ∧ Offers .gnu d y := ⟨p,(s.members p).mpr ⟨_,place_⟩,.inl (by decide),x,row,⟨key,.inl plain⟩,.inl plain⟩
       have one := Then.queued (t := wide a start reg us place) (now := now) open_ some_ (up open_ some_)
-      obtain ⟨r',made',shape⟩ := MemberReference.queued flags l pick (at_.inside _ p place_) fun j ej => by
+      obtain ⟨r',made',shape⟩ := MemberReference.queued flags false pick (at_.inside _ p place_) fun j ej => by
         rw [at_.order]
         refine MemberReference.blocks_near (by have := at_.ready.gnu; rwa [at_.order] at this) ((s.back at_.toBuilt (by rw [ej]; exact at_.sub _ _ place_) file).trans (congrArg ok (decide_eq_false fun far => ?_)))
         -- The scan still comes to the archive of an open reference.
@@ -68,7 +68,7 @@ theorem appends_then {t : Table} {live : List Object} {flags : Slice Bool} {own 
       · refine ⟨_,one,.refl _,fun q' m' => ?_⟩
         cases List.mem_singleton.mp m'
         rw [at_.steady _ _ _ _ e file] at pick
-        exact ⟨⟨rfl,plain,by rw [e,new.entry],new.ordinary,⟨new.waits.1,new.waits.2.2⟩,new.waits.2.1,m,new.member,by rw [new.entry]; exact pick⟩,rfl,open_⟩
+        exact ⟨⟨rfl,plain,by rw [e,new.entry],new.ordinary,new.visible,⟨new.waits.1,new.waits.2.2⟩,new.waits.2.1,m,new.member,by rw [new.entry]; exact pick⟩,rfl,open_⟩
 
 /-- All names of the member. -/
 theorem appended_then {t : Table} {live : List Object} {flags : Slice Bool} {own : Owners} (s : Seated a us place)
