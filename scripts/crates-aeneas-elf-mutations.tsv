@@ -193,6 +193,7 @@ OrderZeros	layout-assign-section-order	src/lib.rs	section.name.as_ref() == b".da
 RouteHeaders	layout-assign-addresses	src/ordinary.rs	&& !inputs.headerless	&& inputs.headerless	[some [65536, 24], none]	[none, some [65536, 24]]	OrdinaryRoute	options_route
 RouteEnd	layout-assign-addresses	src/ordinary.rs	vaddr: placed.memory	vaddr: placed.file	some [20480, 12288]	some [12288, 12288]	OrdinaryRoute	addresses_route
 RouteTaken	layout-assign-addresses	src/ordinary.rs	if planned {	if !planned {	[true, false]	[false, true]	OrdinaryRoute	link_route
+NumberDrops	layout-segment-numbers	src/lib.rs	.size != 0 ||	.size == 0 ||	[3, 2, 0]	[1, 2]	SegmentNumbers	emptied
 NumberSegments	layout-segment-numbers	src/lib.rs	{ (first, end - 1) }	{ (first, end) }	[(0, 0), (1, 0), (1, 1)]	[(0, 1), (1, 0), (1, 2)]	SegmentNumbers	segments_kept
 NumberNotes	layout-segment-numbers	src/lib.rs	ends.push((order[first], order[last], align));	ends.push((order[last], order[first], align));	[(0, 0, 4), (0, 1, 8)]	[(0, 0, 4), (1, 0, 8)]	SegmentNumbers	notes_kept
 AddressedRoom	layout-section-overlap	src/lib.rs	if slack || unwind {	if !slack || unwind {	[7]	[9]	Addressed	room_kept

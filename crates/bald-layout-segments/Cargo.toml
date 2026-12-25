@@ -14,6 +14,7 @@ bald-script-empty-policy.workspace = true
 bald-address-domains.workspace = true
 bald-output-section-bits.workspace = true
 bald-layout-script-types.workspace = true
+bald-layout-segment-numbers.workspace = true
 bald-elf-m68k.workspace = true
 bald-elf-ppc64.workspace = true
 bald-layout-placement.workspace = true

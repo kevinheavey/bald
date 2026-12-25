@@ -1,6 +1,11 @@
 //! The places of the sections that segments and groups of notes hold, once empty sections have left the order.
-use bald_layout_merge_types::OutputSectionId;
+use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Segment;
+
+/// Take the empty sections out of `order` that `kept` does not keep.
+pub fn drop_empty(outsecs: &[OutputSection], order: &mut Vec<OutputSectionId>, kept: impl Fn(OutputSectionId) -> bool) {
+    order.retain(|&id| outsecs[id.index()].size != 0 || kept(id));
+}
 
 /// Give the segments' first and last section positions in `order`, which is `before` without some sections. A segment
 /// that lost all of its sections has none (`first > last`).

@@ -1225,10 +1225,10 @@ cases = "AddressedCases"
 modules = { Straight = [], Addressed = ["room_kept", "check_kept"] }
 
 [layout-segment-numbers]
-roots = ["crate::renumber_segments", "crate::note_ends", "crate::renumber_notes"]
-include = ["bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_placement::Segment", "bald_id::_"]
+roots = ["crate::drop_empty", "crate::renumber_segments", "crate::note_ends", "crate::renumber_notes"]
+include = ["bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::HostedInputs", "bald_layout_merge_types::SectionOrigin", "bald_layout_placement::Segment", "bald_output_section_bits::_", "bald_address_domains::_", "bald_id::_"]
 cases = "SegmentNumberCases"
-modules = { Straight = [], LoopRun = [], SegmentNumbers = ["segments_kept", "notes_kept"] }
+modules = { Straight = [], LoopRun = [], SegmentNumbers = ["emptied", "segments_kept", "notes_kept"] }
 
 [layout-assign-addresses]
 roots = ["crate::ordinary::route"]
