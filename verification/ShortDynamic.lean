@@ -98,13 +98,33 @@ structure Rule where
   pattern : Name
   deriving Repr
 
-/-- The lines of one part. Other patterns, as in `extern "C++"`, have no meaning here. -/
+/-- The text without comments. Each `/* ... */` becomes a blank, and so does the rest of a line behind `#`. -/
+def uncommented : List Char → List Char
+  | [] => []
+  | '/' :: '*' :: cs => ' ' :: inside cs
+  | '#' :: cs => ' ' :: line cs
+  | c :: cs => c :: uncommented cs
+where
+  inside : List Char → List Char
+    | [] => []
+    | '*' :: '/' :: cs => uncommented cs
+    | _ :: cs => inside cs
+  line : List Char → List Char
+    | [] => []
+    | '\n' :: cs => uncommented cs
+    | _ :: cs => line cs
+
+/-- The words of a version script. They end at blanks, and each of the four signs is a word of its own. -/
+def versionWords (cs : List Char) : List String :=
+  ((cs.foldr (fun c ws => if c.isWhitespace then [] :: ws else if "{}:;".toList.contains c then [] :: [c] :: ws else (c :: ws.headD []) :: ws.tail) [[]]).filter (!·.isEmpty)).map String.ofList
+
+/-- The lines of one part, where what is `local` comes last. Other patterns, as in `extern "C++"`, have no meaning here. -/
 def rulesIn (version : Name) : (hides : Bool) → List String → Option (List Rule)
   | _, [] => some []
-  | _, "global" :: ":" :: ws => rulesIn version false ws
+  | hides, "global" :: ":" :: ws => if hides then none else rulesIn version false ws
   | _, "local" :: ":" :: ws => rulesIn version true ws
   | hides, ";" :: ws => rulesIn version hides ws
-  | hides, w :: ws => if w == "extern" || w.toList.any ("\"[\\#:{".toList.contains ·) then none else (rulesIn version hides ws).map (⟨version,hides,ascii w⟩ :: ·)
+  | hides, w :: ws => if ["extern",":","{"].contains w then none else (rulesIn version hides ws).map (⟨version,hides,ascii w⟩ :: ·)
 
 /-- `VERSION { global: NAME; local: NAME; } OLDER;`, once for each version. No loader reads which version is older. -/
 def rules : (fuel : Nat) → List String → Option (List Rule)
@@ -120,7 +140,11 @@ def rules : (fuel : Nat) → List String → Option (List Rule)
     | _ => none
 
 def readRules (files : List ByteArray) : Option (List Rule) :=
-  (files.mapM fun b => let ws := scriptWords b ["{","}",";",":"]; rules ws.length ws).map List.flatten
+  (files.mapM fun b =>
+    let text := uncommented ((slice b 0 b.size).map Char.ofNat)
+    let ws := versionWords text
+    -- Quotes, sets of characters and escapes have no meaning here.
+    if text.any ("\"[\\/".toList.contains ·) then none else rules ws.length ws).map List.flatten
 
 def fits : Name → Name → Bool
   | [], n => n.isEmpty
