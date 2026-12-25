@@ -3630,7 +3630,7 @@ do for a covered line.
   link gets a search table for unwind records that nobody asked for. `options` is the claim's `SameOptions`,
   for a command after its response files are expanded. `archives` covers a `-static` before every input: where Bald
   then refuses shared libraries, even after `-Bdynamic`, the reference does too. Only `-shared`, `--dynamic-linker`
-  or `--no-dynamic-linker` lifts that.
+  or `--no-dynamic-linker` lifts that, but not `-I`.
 - [CommandPlain](../verification/aeneas/CommandPlain.lean): only an entry option changes the start.
   `finish_job` says what the reference settles after the last word.
 - [CommandSpelled](../verification/aeneas/CommandSpelled.lean): the reference reads `-L/usr/lib` and `--output=x`
