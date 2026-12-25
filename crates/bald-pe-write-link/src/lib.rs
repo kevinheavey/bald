@@ -868,6 +868,8 @@ where
             (&patches, &states, &crcs),
         );
         let state = state.map(|bytes| RecordedState { bytes, uses: tables.as_ref().map(|tables| tables.uses(par)) });
+        // Tens of thousands of small tables: the process's end frees them sooner.
+        let _planned = bald_process_lifetime::LinkLifetime::new(prepared, !bald_execution::embedded());
         Recording::Ready(Recorded { incremental, state })
     };
     phase("pe-incremental-record");

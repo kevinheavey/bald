@@ -15,6 +15,20 @@ impl<T> RaggedTable<T> {
         RaggedTable { starts: self.starts, entries: self.entries.into_iter().map(transform).collect() }
     }
 
+    /// Rows of `lengths` over `entries`, which the caller may have filled on
+    /// several threads.
+    pub fn from_entries(lengths: impl IntoIterator<Item = usize>, entries: Vec<T>) -> Self {
+        let mut total = 0;
+        let starts: Box<[usize]> = std::iter::once(0)
+            .chain(lengths.into_iter().map(|length| {
+                total += length;
+                total
+            }))
+            .collect();
+        assert_eq!(starts.last(), Some(&entries.len()), "the rows cover the entries");
+        Self { starts, entries }
+    }
+
     pub fn from_fn(lengths: impl IntoIterator<Item = usize>, mut create: impl FnMut(usize, usize) -> T) -> Self {
         // Collect the prefix offsets directly, without retaining another
         // allocation of lengths. Consume all lengths before creating entries.

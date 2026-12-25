@@ -15,6 +15,7 @@ use bald_layout_merge_types::{LinkOrderTarget, OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
 use bald_layout_script_types::{OutSecs, ScriptItem, ScriptOrderGroup, ScriptSecPlan};
 use bald_resolve_types::Resolution;
+use bald_script_sort_kind::SortKind;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 pub fn sort_init_priority(
@@ -125,7 +126,24 @@ fn sort_inits(
         }
         return;
     }
-    sort_gnu_inits(sort_names, contribs, |a, b| input_name(files, a).cmp(input_name(files, b)));
+    let names = |a, b| input_name(files, a).cmp(input_name(files, b));
+    // GNU ld's tree is slow if the inputs come in order. It decides only if
+    // the numbers do not rise with the names.
+    let default = |priority| priority == InitPriority::GNU_DEFAULT;
+    if contribs.iter().any(|&(_, priority)| priority.gnu_compare(priority).is_none())
+        && bald_layout_script_input_order::is_total(
+            SortKind::ByInitPriority,
+            contribs.iter().filter(|&&(_, priority)| !default(priority)).map(|&(id, _)| input_name(files, id)),
+        )
+    {
+        contribs.sort_by(|&(a, pa), &(b, pb)| {
+            let by_name = sort_names || !default(pa) || !default(pb);
+            let order = default(pa).cmp(&default(pb));
+            order.then_with(|| if by_name { names(a, b) } else { std::cmp::Ordering::Equal }).then_with(|| a.cmp(&b))
+        });
+        return;
+    }
+    sort_gnu_inits(sort_names, contribs, names);
 }
 pub fn sort_small_data(
     files: &[FileRef],
@@ -755,7 +773,7 @@ fn place_ranked(
 }
 /// An all-input group can be ordered in place. In a mixed group, keep
 /// assignments, alignment and synthetic items at their original positions.
-fn reorder_inputs(items: &mut [ScriptItem], order: impl FnOnce(&mut [ScriptItem])) {
+pub fn reorder_inputs(items: &mut [ScriptItem], order: impl FnOnce(&mut [ScriptItem])) {
     if items.iter().all(|item| matches!(item, ScriptItem::Input { .. })) {
         order(items);
     } else {
@@ -763,7 +781,8 @@ fn reorder_inputs(items: &mut [ScriptItem], order: impl FnOnce(&mut [ScriptItem]
     }
 }
 
-fn reorder_matching(
+/// Order the included inputs among the positions that they have.
+pub fn reorder_matching(
     items: &mut [ScriptItem],
     include: impl Fn(InputSectionId) -> bool,
     order: impl FnOnce(&mut [ScriptItem]),
@@ -866,50 +885,4 @@ pub fn shuffle_before_ordering(
         }
     }
     Ok(early)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{InputSectionId, ScriptItem, reorder_inputs, reorder_matching};
-
-    #[test]
-    fn ordering_changes_only_selected_inputs_in_a_script_group() {
-        for mask in 0u32..256 {
-            let mut items: Vec<_> = (0..8)
-                .map(|i| {
-                    if mask & (1 << i) == 0 {
-                        ScriptItem::Align(1 << i)
-                    } else {
-                        ScriptItem::Input {
-                            section: InputSectionId::from_u32(0, i),
-                            align: 1,
-                            advance: u64::from(i),
-                            sh_type: 1,
-                            merge: false,
-                            scripted: true,
-                        }
-                    }
-                })
-                .collect();
-            let mut ids: Vec<_> = (0..8).filter(|i| mask & (1 << i) != 0).rev().collect();
-            reorder_inputs(&mut items, <[_]>::reverse);
-            let mut even = ids.iter().rev().copied().filter(|id| id % 2 == 0).collect::<Vec<_>>().into_iter();
-            for id in &mut ids {
-                if *id % 2 == 0 {
-                    *id = even.next().unwrap();
-                }
-            }
-            reorder_matching(&mut items, |id| id.section().index().is_multiple_of(2), <[_]>::reverse);
-            let mut ids = ids.into_iter();
-            for (at, item) in items.iter().enumerate() {
-                if mask & (1 << at) == 0 {
-                    assert!(matches!(item, ScriptItem::Align(align) if *align == 1 << at));
-                } else {
-                    let Some(index) = ids.next() else { panic!("missing input") };
-                    assert!(matches!(item, ScriptItem::Input { section, advance, .. }
-                        if section.section().index() == index && *advance == index as u64));
-                }
-            }
-        }
-    }
 }

@@ -1,4 +1,5 @@
 use bald_layout_insert_contract as insert;
+use bald_layout_insert_order as insert_order;
 pub mod inputs;
 pub mod unwind;
 use bald_elf_abi::Phdr;
@@ -262,16 +263,8 @@ pub fn insert_order(
     outsecs: &[OutputSection],
     order: &mut Vec<OutputSectionId>,
 ) -> anyhow::Result<()> {
-    let group_order = insert::group_order(sc, arch)?;
+    let group_order = insert_order::group_order(sc, arch)?;
     let groups: Vec<_> = if group_order.len() > 1 { sc.insert_groups().collect() } else { Vec::new() };
-    // The last allocated section the script does not own: no INSERT moves it.
-    let unowned = std::cell::OnceCell::new();
-    let last_unowned = |order: &[OutputSectionId]| {
-        *unowned.get_or_init(|| {
-            let is_unowned = |output: &OutputSection| output.flags & SHF_ALLOC != 0 && !sc.describes(&output.name);
-            order.iter().copied().rfind(|section| is_unowned(&outsecs[*section]))
-        })
-    };
     // LLD keeps OVERWRITE_SECTIONS at the built-in place of their name.
     let lead = |ci: usize| !(sc.lld && matches!(&sc.commands()[ci], Command::Output(o) if o.overwrite_orphan));
     let trailing = sc.insert_trailing();
@@ -279,6 +272,19 @@ pub fn insert_order(
         order.iter().partition(|&&s| outsecs[s].script_index().is_some_and(|ci| trailing.contains(&ci) && lead(ci)));
     leading.extend(rest);
     *order = leading;
+    if group_order.is_empty() {
+        return Ok(());
+    }
+    // The last allocated section the script does not own: no INSERT moves it.
+    let unowned = std::cell::LazyCell::new(|| {
+        let is_unowned = |output: &OutputSection| output.flags & SHF_ALLOC != 0 && !sc.describes(&output.name);
+        order.iter().copied().rfind(|section| is_unowned(&outsecs[*section]))
+    });
+    let mut sequence = insert_order::sequence::Sequence::new(outsecs, order, group_order.len());
+    let mut anchor_ends = Default::default();
+    let now = (!sc.lld).then_some(sc.z.now && !sc.z.norelro);
+    // Where the groups go whose anchor has no section.
+    let mut missing = rustc_hash::FxHashMap::default();
     for &group in group_order.iter() {
         let (ins, commands) =
             if groups.is_empty() { sc.insert_groups().next().unwrap() } else { groups[group].clone() };
@@ -290,9 +296,14 @@ pub fn insert_order(
             // not its place in the default statement list.
             continue;
         }
-        let (anchor, after) = insert::effective_anchor(sc, &commands, ins.anchor_bytes(), ins.after(), |ci| {
-            order.iter().any(|section| outsecs[*section].script_index() == Some(ci))
-        });
+        let (anchor, after) = insert_order::effective_anchor(
+            sc,
+            &commands,
+            ins.anchor_bytes(),
+            ins.after(),
+            |ci| sequence.describes(ci),
+            &mut anchor_ends,
+        );
         // An orphan's section is not a statement GNU's INSERT can find.
         if !sc.lld {
             insert::require_statement(sc, arch, anchor)?;
@@ -317,72 +328,56 @@ pub fn insert_order(
             return Err(bald_error::implementation::literal(".got.plt not found for insert"));
         }
         let statement_rank = insert::anchor_order::<SHT_PROGBITS>(
-            (arch, (!sc.lld).then_some(sc.z.now && !sc.z.norelro)),
+            (arch, now),
             anchor,
             after,
-            order
-                .iter()
-                .find(|id| outsecs[**id].name.as_ref() == anchor)
-                .map_or_else(|| flags_from_name(anchor), |id| outsecs[*id].flags),
+            sequence.first_named(anchor).map_or_else(|| flags_from_name(anchor), |id| outsecs[id].flags),
         );
-        let (anchor, after) = if sc.lld
-            && insert::lld_synthetic(arch, anchor)
-            && !order.iter().any(|id| outsecs[*id].name.as_ref() == anchor)
+        let (anchor, after) = if sc.lld && insert::lld_synthetic(arch, anchor) && !sequence.any_named(anchor, |_| true)
         {
             let (name, flags, kind) = insert::lld_synthetic_header(anchor, sc.z.now);
             let rank = section_rank(name, flags, kind);
             // With read-only data first (`-z noseparate-code`), the data ahead
             // of the code precedes an executable synthetic section as well.
-            let code = (flags & SHF_EXECINSTR != 0)
-                .then(|| order.iter().position(|id| outsecs[*id].flags & SHF_EXECINSTR != 0))
-                .flatten();
-            order
-                .iter()
-                .enumerate()
-                .find_map(|(at, id)| {
-                    let output = &outsecs[*id];
-                    (output.script_index().is_none()
+            let is_code = |id: OutputSectionId| outsecs[id].flags & SHF_EXECINSTR != 0;
+            *missing.entry((anchor, true)).or_insert_with(|| {
+                let mut ahead = flags & SHF_EXECINSTR != 0 && sequence.iter().any(is_code);
+                let found = sequence.iter().find(|&id| {
+                    ahead &= !is_code(id);
+                    let output = &outsecs[id];
+                    output.script_index().is_none()
                         && insert::synthetic_precedes(anchor, rank, output.flags, output.rank)
-                        && !code.is_some_and(|code| at < code && output.flags & SHF_WRITE == 0))
-                    .then_some((output.name.as_ref(), false))
-                })
-                .unwrap_or((b"", true))
+                        && !(ahead && output.flags & SHF_WRITE == 0)
+                });
+                found.map_or((b"".as_slice(), true), |id| (outsecs[id].name.as_ref(), false))
+            })
         } else {
             (anchor, after)
         };
         let (anchor, after) = if !sc.lld
             && insert::default_anchor(arch, anchor)
-            && !order.iter().any(|id| {
-                let output = &outsecs[*id];
-                output.name.as_ref() == anchor
-                    && (!insert::duplicate_unwind(anchor)
-                        || insert::default_order(&output.name, output.flags, output.sh_type) == statement_rank)
+            && !sequence.any_named(anchor, |output| {
+                !insert::duplicate_unwind(anchor)
+                    || insert::default_order(&output.name, output.flags, output.sh_type) == statement_rank
             }) {
-            let rank = statement_rank;
-            order
-                .iter()
-                .find_map(|id| {
-                    let output = &outsecs[*id];
-                    (output.script_index().is_none()
-                        && insert::bounds::follows_statement(
-                            output,
-                            arch,
-                            (!sc.lld).then_some(sc.z.now && !sc.z.norelro),
-                            anchor,
-                            rank,
-                            after,
-                        ))
-                    .then_some((output.name.as_ref(), false))
-                })
-                .unwrap_or((b"", true))
+            // GNU's INSERT moves only the script's sections, and these are not.
+            let next = |rank| {
+                let found = sequence.iter().find(|&id| {
+                    let output = &outsecs[id];
+                    output.script_index().is_none()
+                        && insert::bounds::follows_statement(output, arch, now, anchor, rank, after)
+                });
+                found.map_or((b"".as_slice(), true), |id| (outsecs[id].name.as_ref(), false))
+            };
+            if sequence.any_named(anchor, |_| true) {
+                next(statement_rank)
+            } else {
+                *missing.entry((anchor, after)).or_insert_with(|| next(statement_rank))
+            }
         } else {
             (anchor, after)
         };
-        let unowned = if anchor.is_empty() { last_unowned(order) } else { None };
-        let is_anchor = |section: &OutputSectionId| {
-            if anchor.is_empty() { Some(*section) == unowned } else { outsecs[*section].name.as_ref() == anchor }
-        };
-        let Some(at) = order.iter().rposition(is_anchor) else {
+        let Some(at) = (if anchor.is_empty() { *unowned } else { sequence.last_named(anchor) }) else {
             insert::validate(sc, arch, anchor, commands.clone())?;
             if !anchor.is_empty() && !insert::permits_absent(sc, arch, anchor) && !insert::moves_nothing(sc, commands) {
                 return Err(bald_error::implementation::message(format!(
@@ -405,7 +400,8 @@ pub fn insert_order(
         };
         // A default-script anchor may also be owned by this group. Replace its
         // position with the whole group in script order, for BEFORE and AFTER.
-        let own_anchor = moves(order[at]).then(|| order[..at].iter().filter(|section| !moves(**section)).count());
+        let own_anchor = moves(at)
+            .then(|| sequence.iter().take_while(|&section| section != at).filter(|&section| !moves(section)).count());
         if own_anchor.is_some() {
             insert::validate(sc, arch, anchor, commands.clone())?;
         }
@@ -413,37 +409,44 @@ pub fn insert_order(
         for command in commands
             .filter(|&index| matches!(&sc.commands()[index], Command::Output(output) if !output.ordering_fragment))
         {
-            if let Some(p) = order.iter().position(|section| outsecs[*section].script_index() == Some(command)) {
-                moved.push(order.remove(p));
+            if let Some(section) = sequence.first_of(command) {
+                sequence.remove(section);
+                moved.push(section);
             }
             if let (true, Command::Output(output)) = (sc.lld, &sc.commands()[command])
-                && let Some(p) = order.iter().position(|&s| outsecs[s].linker_made(output.name.as_bytes()))
+                && let Some(section) = sequence.linker_made(output.name.as_bytes())
             {
-                moved.push(order.remove(p));
+                sequence.remove(section);
+                moved.push(section);
+                missing.clear();
             }
         }
-        // The anchor may have shifted while the script's own sections came out.
-        let mut at = own_anchor
-            .unwrap_or_else(|| order.iter().rposition(is_anchor).map(|p| if after { p + 1 } else { p }).unwrap_or(at));
+        if sc.lld && moved.iter().any(|&section| outsecs[section].flags & SHF_EXECINSTR != 0) {
+            missing.clear();
+        }
+        let mut place = match own_anchor {
+            Some(0) => sequence.start(),
+            Some(count) => sequence.iter().nth(count - 1).map_or(sequence.start(), |section| section.index()),
+            None if after => at.index(),
+            None => sequence.before(at.index()),
+        };
         // GNU attaches same-statement orphans before an AFTER fragment.
         // Keep the physical order consistent with the default cursor queries.
         if !sc.lld && after && own_anchor.is_none() && insert::default_anchor(arch, anchor) {
-            while order.get(at).is_some_and(|section| {
-                let output = &outsecs[*section];
+            while let Some(section) = sequence.after(place).filter(|&section| {
+                let output = &outsecs[section];
                 output.script_index().is_none()
-                    && insert::bounds::belongs_to_statement(
-                        output,
-                        arch,
-                        (!sc.lld).then_some(sc.z.now && !sc.z.norelro),
-                        anchor,
-                        statement_rank,
-                    )
+                    && insert::bounds::belongs_to_statement(output, arch, now, anchor, statement_rank)
             }) {
-                at += 1;
+                place = section.index();
             }
         }
-        order.splice(at..at, moved);
+        for section in moved {
+            sequence.insert_after(place, section);
+            place = section.index();
+        }
     }
+    *order = sequence.iter().collect();
     Ok(())
 }
 

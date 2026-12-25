@@ -167,3 +167,42 @@ fn lld_trace_symbol_goes_to_standard_output() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+/// The relink cache notes the files that options name. The link then opened
+/// them again, and waited for ever for the writer of a named FIFO.
+#[test]
+fn fifos_named_by_options_are_read_once() {
+    skip_unless!(have_llvm_mc());
+    let temporary = tempfile::tempdir().unwrap();
+    let dir = temporary.path();
+    assemble(dir, "x86_64-pc-windows-msvc", "c.obj", ".globl main\nmain: ret\n");
+    let wasm = ".functype gone () -> ()\n.globl _start\n.type _start,@function\n_start:\n.functype _start () -> ()\n";
+    assemble(dir, "wasm32", "w.o", &format!("{wasm}call gone\nend_function\n"));
+    let fifo = dir.join("fifo");
+    assert!(Command::new("mkfifo").arg(&fifo).status().unwrap().success(), "mkfifo");
+    let manifest = "<assembly xmlns=\"urn:schemas-microsoft-com:asm.v1\" manifestVersion=\"1.0\"/>";
+    let pe = ["c.obj", "/entry:main", "/subsystem:console", "/debug", "/out:x.exe"];
+    for (driver, option, text, args) in [
+        ("lld-link", "/pdbstream:x=fifo", "stream", &pe[..]),
+        ("lld-link", "/natvis:fifo", "<AutoVisualizer/>", &pe),
+        ("lld-link", "/manifestinput:fifo", manifest, &[&pe[..], &["/manifest:embed"]].concat()),
+        ("lld-link", "@fifo", "/opt:ref", &pe),
+        ("wasm-ld", "--allow-undefined-file=fifo", "gone\n", &["w.o", "-o", "x.wasm"]),
+    ] {
+        // The later links of an output record more.
+        for link in 0..5 {
+            let writer = fifo.clone();
+            std::thread::spawn(move || {
+                if let Ok(mut file) = std::fs::OpenOptions::new().write(true).open(&writer) {
+                    let _ = file.write_all(text.as_bytes());
+                }
+            });
+            let mut command = command_in(bald_as(dir, driver), dir);
+            command.env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL").arg(option).args(args);
+            assert_linked(&format!("{driver} {option}, link {link}"), run_with_stdin(&mut command, &[]));
+        }
+        if option.starts_with("/pdbstream") {
+            assert!(std::fs::read(dir.join("x.pdb")).unwrap().windows(6).any(|bytes| bytes == b"stream"));
+        }
+    }
+}

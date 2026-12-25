@@ -4,8 +4,10 @@
 import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
+import csv
 import gzip
 import hashlib
+import io
 import json
 import os
 from functools import lru_cache
@@ -88,6 +90,11 @@ def captured():
             tests[triplet, port] += 1
         else:
             found[triplet, port][int(place.parent.name), place].append((path.stem, link))
+    # A job whose script failed does not say which tools it had, so nothing can be compared with its links.
+    nameless = {place for runs in found.values() for _, place in runs if not tools_of(place)}
+    for place in sorted(nameless):
+        print(f"{place} is not used: it has no results that name its tools")
+    found = {unit: usable for unit, runs in found.items() if (usable := {key: links for key, links in runs.items() if key[1] not in nameless})}
     best = {}
     for unit, runs in found.items():
         run, place = max(runs, key=lambda key: (sum(link["complete"] for _, link in runs[key]), key[0], key[1].name))
@@ -95,12 +102,13 @@ def captured():
     return best, {unit: count for unit, count in tests.items() if unit not in found}
 
 
+@lru_cache(None)
 def tools_of(place):
-    """The tools that a capture was made with, from the results of the same job."""
+    """The tools that a capture was made with, from the results of the same job, or None."""
     for path in place.with_name(place.name.replace("-links-", "-results-")).glob("*.json"):
         if key := json.loads(path.read_text(encoding="utf-8")).get("key"):
             return {name: key[name] for name in ("vcpkg", "toolset", "sdk", "lld")}
-    raise SystemExit(f"{place} has no results that name its tools")
+    return None
 
 
 def machine_of(triplet):
@@ -217,6 +225,11 @@ def chosen(tree, triplets=()):
     ports_of = lru_cache(None)(lambda path: licences.built_from(path.read_bytes()))
     for (triplet, port), count in sorted(tests.items()):
         left_out.append((triplet, port, count, "links nothing but CMake's test of the compiler"))
+    # The capture itself leaves out ports that must stay out, so only their results tell of them.
+    built = {("-".join(path.parent.name.split("-")[3:5]), re.sub(r"\[.*", "", path.stem)) for path in (ROOT/"captures").glob("*/vcpkg-corpus-results-*/*.json")}
+    for triplet, port in sorted(built-set(best)):
+        if (tree/"ports"/port/"vcpkg.json").exists() and not licences.licence_is_free(name := licences.about(tree, port)["license"]):
+            left_out.append((triplet, port, 0, f"licence: {name or 'none named'}"))
     for (triplet, port), (run, capture, links) in sorted(best.items()):
         if triplets and triplet not in triplets:
             continue
@@ -290,14 +303,25 @@ def publish(place):
     old, sums = CORPUS.before(place)
     tree = vcpkg_tree()
     kept, wanted, left_out = chosen(tree)
-    if missing := sorted(set(old_units(place))-{(unit["triplet"], unit["port"]) for unit in kept.values()}):
-        # Their captures have expired: they stay as the revision before has them.
-        source = CORPUS.source(place if (place/"SHA256SUMS").exists() else None)
-        for row in json_lines(next(source.tables("units.jsonl.gz"))):
-            if (row["triplet"], row["port"]) in missing:
-                records = {}
-                CORPUS.fetch(source, [old[row["record"]]], records)
-                kept[row["triplet"], row["port"]] = json.loads(records[row["record"]])
+    # A unit stays as the revision before has it, unless there is a capture here that adds something: another build
+    # of the same has other objects, which would only make the dataset larger. Captures also expire.
+    same, before = {}, old_tables(place, "units.jsonl.gz", "left-out.csv.gz")
+    for row in json_lines(before[0]):
+        now = kept.get((row["triplet"], row["port"]))
+        if not now or now["version"] == row["version"] and len(now["links"]) <= row["links"] and now.get("static") == row.get("static"):
+            same[row["triplet"], row["port"]] = row["record"]
+    if same:
+        source, records = CORPUS.source(place if (place/"SHA256SUMS").exists() else None), {}
+        CORPUS.fetch(source, [old[record] for record in same.values()], records)
+        kept |= {unit: json.loads(records[record]) for unit, record in same.items()}
+    # What was left out stays listed, too.
+    head, *rows = left_out
+    earlier = [tuple(row.values()) for row in csv.DictReader(io.StringIO(before[1]))]
+    rows = [row for row in rows if row[2] != 0 or row[:2] not in {row[:2] for row in earlier}]
+    now = {row[:2] for row in rows} | set(kept)
+    left_out = [head, *sorted([tuple(map(str, row)) for row in rows if row[:2] not in same]+[row for row in earlier if row[:2] in same or row[:2] not in now])]
+    needed = {sha for unit in kept.values() for link in unit["links"] for sha in link["files"].values()}
+    wanted = {sha: path for sha, path in wanted.items() if sha in needed}
     store_files({sha: path for sha, path in wanted.items() if sha not in old})
     packs = Packs(CORPUS, place, old, level=12)
     rows, links = [], []
@@ -335,11 +359,11 @@ def json_lines(text):
     return map(json.loads, text.splitlines())
 
 
-def old_units(place):
+def old_tables(place, *names):
+    """The texts of tables of the revision before, which are empty if there is none."""
     if not (place/"SHA256SUMS").exists() and not CORPUS.pin.exists():
-        return []
-    source = CORPUS.source(place if (place/"SHA256SUMS").exists() else None)
-    return [(row["triplet"], row["port"]) for row in json_lines(next(source.tables("units.jsonl.gz")))]
+        return [""]*len(names)
+    return list(CORPUS.source(place if (place/"SHA256SUMS").exists() else None).tables(*names))
 
 
 # Fetching

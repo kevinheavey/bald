@@ -94,11 +94,13 @@ pub fn dll_characteristics(pe_args: &PeArgs, dll: bool, ld_lld: bool) -> u16 {
 
 /// lld-link's `* Linker *` environment block: the working directory (or
 /// `/PDBSOURCEPATH`), the program and PDB paths made absolute under it as
-/// pdbMakeAbsolute() makes them, and the options, quoted.
+/// pdbMakeAbsolute() makes them, and the options, quoted. `arguments` are the
+/// expanded ones, if they are known.
 pub fn pdb_environment(
     pdb: &std::path::Path,
     source_path: Option<&std::path::Path>,
     inputs: &[bald_args_common::Input<'_>],
+    arguments: Option<&[&str]>,
     driver: bald_driver_options::Driver,
 ) -> [String; 4] {
     let cwd =
@@ -118,22 +120,24 @@ pub fn pdb_environment(
                 .iter()
                 .any(|control| arg.strip_prefix(control).is_some_and(|rest| rest.is_empty() || rest.starts_with('=')))
     };
-    let command = bald_response::Arguments::load()
-        .map(|arguments| {
-            let mut plugin_value = false;
-            let args = arguments.iter().filter(|arg| {
-                if std::mem::take(&mut plugin_value) {
-                    return false;
-                }
-                if matches!(*arg, "-plugin" | "--plugin" | "-plugin-opt" | "--plugin-opt") {
-                    plugin_value = true;
-                    return false;
-                }
-                !["-plugin=", "--plugin=", "-plugin-opt=", "--plugin-opt="].iter().any(|prefix| arg.starts_with(prefix))
-            });
-            bald_pe_write_types::pdb_command_line(args, option, driver)
-        })
-        .unwrap_or_default();
+    let line = |arguments: &mut dyn Iterator<Item = &str>| {
+        let mut plugin_value = false;
+        let args = arguments.filter(|arg| {
+            if std::mem::take(&mut plugin_value) {
+                return false;
+            }
+            if matches!(*arg, "-plugin" | "--plugin" | "-plugin-opt" | "--plugin-opt") {
+                plugin_value = true;
+                return false;
+            }
+            !["-plugin=", "--plugin=", "-plugin-opt=", "--plugin-opt="].iter().any(|prefix| arg.starts_with(prefix))
+        });
+        bald_pe_write_types::pdb_command_line(args, option, driver)
+    };
+    let command = match arguments {
+        Some(arguments) => line(&mut arguments.iter().copied()),
+        None => bald_response::Arguments::load().map(|all| line(&mut all.iter())).unwrap_or_default(),
+    };
     [
         base.clone(),
         bald_pe_write_types::pdb_absolute_path(&base, &exe),

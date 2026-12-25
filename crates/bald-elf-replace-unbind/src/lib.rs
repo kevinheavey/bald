@@ -4,28 +4,61 @@ use bald_elf_replace_elf::{RELA_SIZE, Rela, Symbol, Writes};
 use bald_elf_replace_image::Image;
 use bald_elf_types::{DT_RELA, SHF_ALLOC, SHN_UNDEF, SHT_RELA, STB_GLOBAL};
 use bald_par::Par;
+use rustc_hash::{FxHashMap, FxHashSet};
+use std::cell::{Cell, OnceCell};
 
 /// An index for an entry the patch removed.
 pub const GONE: u32 = u32::MAX;
 
-/// Whether a patch can take the import `name` out of the image, once
-/// nothing refers to it: an earlier patch added it (`added`), or the
-/// loader binds it only through entries a patch can write. It lays out
-/// `.rela.dyn` again. An entry elsewhere has its place told to the
-/// procedure linkage table, so it stays, and binds another import
-/// ([`relocations`]): only a lazily bound slot's may.
-pub fn removable(par: &Par, image: &Image<'_>, added: &[Vec<u8>], name: &[u8]) -> bool {
-    let unbinds = || {
+/// Whether a patch can take an import out of the image, once nothing
+/// refers to it: an earlier patch added it (`added`), or the loader binds
+/// it only through entries a patch can write. It lays out `.rela.dyn`
+/// again. An entry elsewhere has its place told to the procedure linkage
+/// table, so it stays, and binds another import ([`relocations`]): only a
+/// lazily bound slot's may.
+pub struct Removable<'a, 'i> {
+    par: &'a Par,
+    image: &'a Image<'i>,
+    added: &'a [Vec<u8>],
+    /// How many names were looked for alone.
+    asked: Cell<u32>,
+    /// The names of `added`, and those of the image that can go.
+    all: OnceCell<[FxHashSet<&'a [u8]>; 2]>,
+}
+
+impl<'a, 'i: 'a> Removable<'a, 'i> {
+    pub fn new(par: &'a Par, image: &'a Image<'i>, added: &'a [Vec<u8>]) -> Self {
+        Self { par, image, added, asked: Cell::new(0), all: OnceCell::new() }
+    }
+
+    pub fn has(&self, name: &[u8]) -> bool {
+        // Most edits ask for a few names or none: less work than a set of all.
+        if self.asked.get() < 8 {
+            self.asked.set(self.asked.get() + 1);
+            return self.added.iter().any(|import| import == name) || self.unbound(|other| other == name).is_some();
+        }
+        let sets = || [self.added.iter().map(Vec::as_slice).collect(), self.unbound(|_| true).unwrap_or_default()];
+        self.all.get_or_init(sets).iter().any(|names| names.contains(name))
+    }
+
+    /// The `wanted` imports that the loader binds only through entries a patch can write, if any.
+    fn unbound(&self, wanted: impl Fn(&[u8]) -> bool) -> Option<FxHashSet<&'a [u8]>> {
+        let image = self.image;
         let table = image.dynsym?;
-        let symbols = image.elf.symbols(par, table)?;
-        let named = |&(_, symbol): &(usize, &Symbol)| {
-            symbol.shndx == u32::from(SHN_UNDEF) && image.elf.symbol_name(table, *symbol) == Some(name)
-        };
-        let mut found = symbols.iter().enumerate().skip(1).filter(named);
-        // Another version of the name is another symbol, and one with an
-        // address is what the program's pointers to it are.
-        let (index, symbol) = found.next().filter(|_| found.next().is_none())?;
-        if symbol.value != 0 || symbol.other != 0 {
+        let mut found: FxHashMap<&[u8], Option<u32>> = FxHashMap::default();
+        for (index, symbol) in image.elf.symbols(self.par, table)?.iter().enumerate().skip(1) {
+            if symbol.shndx == u32::from(SHN_UNDEF)
+                && let Some(name) = image.elf.symbol_name(table, *symbol)
+                && wanted(name)
+            {
+                // Another version of the name is another symbol, and one with an
+                // address is what the program's pointers to it are.
+                let plain = symbol.value == 0 && symbol.other == 0;
+                found.entry(name).and_modify(|only| *only = None).or_insert(plain.then_some(index as u32));
+            }
+        }
+        let mut free: FxHashSet<u32> = found.values().copied().flatten().collect();
+        if free.is_empty() {
             return None;
         }
         let rewritten = image.dynamic.as_ref()?.get(DT_RELA as u64).map(|(_, at)| at);
@@ -41,14 +74,14 @@ pub fn removable(par: &Par, image: &Image<'_>, added: &[Vec<u8>], name: &[u8]) -
             let bytes = image.elf.bytes(i)?;
             for at in (0..bytes.len() / RELA_SIZE).map(|n| n * RELA_SIZE) {
                 let rela = Rela::read(bytes, at)?;
-                if rela.sym as usize == index && rela.kind != lazy {
-                    return None;
+                if rela.kind != lazy {
+                    free.remove(&rela.sym);
                 }
             }
         }
-        Some(())
-    };
-    added.iter().any(|import| import == name) || unbinds().is_some()
+        found.retain(|_, index| index.is_some_and(|index| free.contains(&index)));
+        (!found.is_empty()).then(|| found.into_keys().collect())
+    }
 }
 
 /// `sym` as `index` renumbers it.
@@ -60,7 +93,7 @@ pub fn renumbered(index: &[u32], sym: u32) -> Result<u32, String> {
 }
 
 /// Renumber the symbols of the dynamic relocations that stay where they
-/// are; the patch rewrites `.rela.dyn` itself. The procedure linkage table
+/// are; the patch rewrites `.rela.dyn` itself. `gone` is sorted. The procedure linkage table
 /// tells the loader an entry by its place, so that of an import that is
 /// `gone` stays, though no code calls through its slot any more. It then
 /// binds an import the slots of the same table bind already, which the
@@ -83,7 +116,7 @@ pub fn relocations(
         }
         let bytes = image.elf.bytes(i).ok_or("a dynamic relocation table is malformed")?;
         let rows = || (0..bytes.len() / RELA_SIZE).map(|n| n * RELA_SIZE);
-        let goes = |rela: &Rela| Some(rela.kind) == lazy && gone.contains(&rela.sym);
+        let goes = |rela: &Rela| Some(rela.kind) == lazy && gone.binary_search(&rela.sym).is_ok();
         // One the loader must find in any case, called in the plain way.
         let stays = |rela: &Rela| {
             let symbol = symbols.get(rela.sym as usize);

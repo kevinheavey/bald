@@ -343,3 +343,23 @@ fn lld_rela_uses_fixed_records_and_the_selected_symtab() {
         }
     })
 }
+
+#[test]
+fn a_view_of_one_section_has_relocations_only_there() {
+    let storage = LinkStorage::new();
+    let row = Rela { r_offset: 8, r_info: 1, r_addend: 2 };
+    for section in (0..70).chain([(1 << 16) - 1, 1 << 16]) {
+        let view = bald_input_relocations::RelaTables::section(&storage, section, &[row]);
+        assert_eq!(view.get(section).len(), 1);
+        assert!((0..2 * section + 8).all(|other| other == section || view.get(other).is_empty()), "{section}");
+    }
+    // As one object with many sections takes, for each of them.
+    for section in 1..200_000 {
+        assert!(view_is_alone(&storage, section, row));
+    }
+}
+
+fn view_is_alone(storage: &LinkStorage, section: usize, row: Rela) -> bool {
+    let view = bald_input_relocations::RelaTables::section(storage, section, &[row]);
+    view.get(section - 1).is_empty() && view.get(section).len() == 1 && view.get(section + 1).is_empty()
+}

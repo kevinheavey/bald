@@ -149,10 +149,11 @@ pub fn given_up(
                 return Vec::new();
             };
             let defined = defined_keys(par, object);
+            let slots = state.slots(detail);
             (detail.pinned.iter())
                 .filter(|pin| !defined.contains(&pin.key))
                 .map(|pin| {
-                    let slot = state.slot_of(detail, pin.rva);
+                    let slot = slots.at(pin.rva);
                     (
                         slot.is_some_and(|s| bald_pe_incr_model::keys::shared(&s.key)),
                         state.movable(pin.key),
@@ -210,18 +211,23 @@ pub fn vacated(
     objects: &[(usize, CoffObject<'_>)],
     given_up: &FxHashMap<u128, Pinned>,
 ) -> Vec<(u64, u32, u64, u64)> {
-    let mut out = Vec::new();
-    for (key, pin) in given_up {
-        let slot = objects.iter().find_map(|(index, _)| {
-            let detail = state.objects[*index].detail.as_ref()?;
-            detail.pinned.iter().any(|p| p.key == *key).then_some(())?;
-            state.slot_of(detail, pin.rva)
-        });
-        if let Some(s) = slot {
-            out.push((pin.rva, s.out, s.off, s.capacity));
+    // The first of the objects that had each name, and a slot at its address.
+    let mut found = FxHashMap::default();
+    for detail in objects.iter().filter_map(|(index, _)| state.objects[*index].detail.as_ref()) {
+        if found.len() == given_up.len() {
+            break;
+        }
+        let slots = state.slots(detail);
+        for key in detail.pinned.iter().map(|pin| pin.key) {
+            if let Some(pin) = given_up.get(&key)
+                && !found.contains_key(&key)
+                && let Some(s) = slots.at(pin.rva)
+            {
+                found.insert(key, (pin.rva, s.out, s.off, s.capacity));
+            }
         }
     }
-    out
+    given_up.keys().filter_map(|key| found.get(key).copied()).collect()
 }
 
 pub(crate) fn defined_keys(par: &bald_par::Par, object: &CoffObject<'_>) -> FxHashSet<u128> {

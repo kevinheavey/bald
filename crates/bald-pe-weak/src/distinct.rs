@@ -19,6 +19,9 @@ struct First<'a> {
 /// Fewer aliases than this are quicker to go through than to sort out.
 const FEW: usize = 4096;
 
+/// Whether an alias is one of several of its name that [`distinct`] left.
+pub(crate) type Several = bool;
+
 /// `groups`' aliases in order, but of each name whose aliases are all the
 /// same only the first. A choice among aliases by order, strength or
 /// anti-dependency comes out alike, since repeating one changes none of them.
@@ -26,10 +29,10 @@ pub(crate) fn distinct<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
     groups: Vec<Vec<Alias<'a>>>,
-) -> Vec<Alias<'a>> {
+) -> Vec<(Alias<'a>, Several)> {
     let count: usize = groups.iter().map(Vec::len).sum();
     if count < FEW || u32::try_from(count).is_err() {
-        return groups.into_iter().flatten().collect();
+        return groups.into_iter().flatten().map(|alias| (alias, true)).collect();
     }
     let aliases = bald_parallel_write::par_flatten(par, groups);
     let public = |alias: &Alias<'_>| {
@@ -49,7 +52,10 @@ pub(crate) fn distinct<'a>(
         first.same &= next.same && first.search == next.search && first.fallback == next.fallback;
     });
     (par.iter(&aliases).enumerate())
-        .filter(|(at, alias)| firsts.get(alias.name).is_none_or(|first| !first.same || first.at as usize == *at))
-        .map(|(_, alias)| *alias)
+        .filter_map(|(at, alias)| {
+            let first = firsts.get(alias.name);
+            let several = first.is_none_or(|first| !first.same);
+            (several || first.is_some_and(|first| first.at as usize == at)).then_some((*alias, several))
+        })
         .collect()
 }

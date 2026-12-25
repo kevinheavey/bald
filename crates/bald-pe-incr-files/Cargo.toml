@@ -17,6 +17,7 @@ bald-input-load.workspace = true
 bald-output-side.workspace = true
 bald-pe-relink-artifact.workspace = true
 bald-pe-relink-warnings.workspace = true
+bald-pe-write-plan.workspace = true
 rustc-hash.workspace = true
 
 [lints]

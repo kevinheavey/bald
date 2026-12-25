@@ -6,6 +6,7 @@ use bald_script_linker_made::default_input;
 use bald_script_sections::{Command, InputSpec, OutputSection, Place, Sections};
 use bald_script_sort_kind::SortKind;
 use bald_script_spec_index::{SpecAt, SpecIndex, SpecIndexBuilder, name_bit, pattern_bits};
+use bald_symbol_pattern::Pattern;
 
 const SHF_WRITE: u64 = 0x1;
 
@@ -33,9 +34,6 @@ pub trait Claim {
     fn common_home(&self, file: Source<'_>) -> Option<Place<'_>> {
         self.common_place_for(Some(file)).or_else(|| self.common_place())
     }
-    /// The same when the link itself knows which output descriptions, by
-    /// command index, are not there.
-    fn common_home_without(&self, file: Source<'_>, gone: &dyn Fn(usize) -> bool) -> Option<Place<'_>>;
 }
 
 impl Claim for Sections {
@@ -80,58 +78,92 @@ impl Claim for Sections {
         (!met.is_empty()).then_some(met)
     }
     fn common_place_for(&self, file: Option<Source<'_>>) -> Option<Place<'_>> {
-        common_place_without(self, file, &|ci| self.dropped(ci))
-    }
-    fn common_home_without(&self, file: Source<'_>, gone: &dyn Fn(usize) -> bool) -> Option<Place<'_>> {
-        common_place_without(self, Some(file), gone).or_else(|| common_place_without(self, None, gone))
+        common_place(self, &common_takers(self, &|ci| self.dropped(ci)), file)
     }
 }
 
-fn common_place_without<'s>(
-    script: &'s Sections,
-    file: Option<Source<'_>>,
-    gone: &dyn Fn(usize) -> bool,
-) -> Option<Place<'s>> {
+/// A description that common symbols can go to.
+#[derive(Clone, Copy)]
+struct CommonTaker<'s> {
+    spec: &'s InputSpec,
+    place: Place<'s>,
+    ordinary: bool,
+    /// It takes them only if no other description takes those of all files.
+    leftover: bool,
+}
+
+/// Those of a script without the output descriptions, by command index, that
+/// are `gone`.
+fn common_takers<'s>(script: &'s Sections, gone: &dyn Fn(usize) -> bool) -> Vec<CommonTaker<'s>> {
     if !script.claim_state().has_common || script.default_precedes && !script.common_before_default {
-        return None;
+        return Vec::new();
     }
-    // GNU ld puts commons that no pattern takes with the first pattern
-    // spelled `COMMON`, whatever flags that one asks for.
-    let leftover = || {
-        file.is_none()
-            && !script.lld
-            && !script.commands().iter().enumerate().any(|(ci, command)| {
-                !gone(ci)
-                    && command.input_specs().any(|spec| {
-                        spec.common && spec.file.is_any() && spec.exclude.is_empty() && spec.matches_flags(0)
-                    })
-            })
-    };
-    let leftover = &leftover;
-    let candidates = script.commands().iter().enumerate().flat_map(|(ci, command)| {
-        command.input_specs().filter_map(move |spec| {
-            if !spec.common || !file.map_or_else(|| spec.takes_other_commons(), |file| spec.matches_common_file(file)) {
-                return None;
-            }
-            let place = match command {
-                Command::Discard(_) => Place::Discard,
-                Command::Output(output)
-                    if !gone(ci)
-                        && (spec.matches_flags(script.common_flags()) || spec.common_default && leftover()) =>
-                {
-                    Place::Into { name: output.name.as_bytes(), rank: spec.rank, sort: SortKind::None, keep: spec.keep }
+    let takers = script.commands().iter().enumerate().flat_map(|(ci, command)| {
+        command.input_specs().filter(|spec| spec.common).filter_map(move |spec| {
+            let (place, leftover) = match command {
+                Command::Discard(_) => (Place::Discard, false),
+                Command::Output(output) if !gone(ci) => {
+                    let taken = spec.matches_flags(script.common_flags());
+                    if !taken && !spec.common_default {
+                        return None;
+                    }
+                    let name = output.name.as_bytes();
+                    (Place::Into { name, rank: spec.rank, sort: SortKind::None, keep: spec.keep }, !taken)
                 }
                 Command::Assign(_) | Command::Output(_) | Command::Assert(..) => return None,
             };
-            Some((!command.output().is_some_and(|output| output.overwrite), spec.rank, place))
+            let ordinary = !command.output().is_some_and(|output| output.overwrite);
+            Some(CommonTaker { spec, place, ordinary, leftover })
         })
     });
+    takers.collect()
+}
+
+/// Where the commons of `file` go, or with none those of files no description names.
+fn common_place<'s>(script: &'s Sections, takers: &[CommonTaker<'s>], file: Option<Source<'_>>) -> Option<Place<'s>> {
+    // GNU ld puts commons that no pattern takes with the first pattern
+    // spelled `COMMON`, whatever flags that one asks for.
+    let mut leftover = None;
+    let mut is_leftover = || {
+        file.is_none()
+            && !script.lld
+            && *leftover.get_or_insert_with(|| {
+                !takers.iter().any(|CommonTaker { spec, .. }| {
+                    spec.file.is_any() && spec.exclude.is_empty() && spec.matches_flags(0)
+                })
+            })
+    };
+    let candidates = takers.iter().filter(|taker| {
+        file.map_or_else(|| taker.spec.takes_other_commons(), |file| taker.spec.matches_common_file(file))
+            && (!taker.leftover || is_leftover())
+    });
     if script.classes.is_some() || script.match_source_order {
-        candidates.min_by_key(|&(ordinary, rank, _)| (ordinary, rank))
+        candidates.min_by_key(|taker| (taker.ordinary, taker.spec.rank))
     } else {
-        candidates.min_by_key(|&(ordinary, ..)| ordinary)
+        candidates.min_by_key(|taker| taker.ordinary)
     }
-    .map(|(.., place)| place)
+    .map(|taker| taker.place)
+}
+
+/// [`Claim::common_home`] for many files, when the link itself knows which
+/// output descriptions, by command index, are not there.
+pub struct CommonHomes<'s> {
+    script: &'s Sections,
+    takers: Vec<CommonTaker<'s>>,
+    /// Those of files no description names.
+    others: Option<Place<'s>>,
+}
+
+impl<'s> CommonHomes<'s> {
+    pub fn new(script: &'s Sections, gone: &dyn Fn(usize) -> bool) -> Self {
+        let takers = common_takers(script, gone);
+        let others = common_place(script, &takers, None);
+        Self { script, takers, others }
+    }
+
+    pub fn of(&self, file: Source<'_>) -> Option<Place<'s>> {
+        common_place(self.script, &self.takers, Some(file)).or(self.others)
+    }
 }
 
 /// Names some input specs could match, from the first bytes of each pattern.
@@ -327,19 +359,6 @@ fn claim_from<'s, const FILE_SENSITIVE: bool>(
         let Some((spec, os)) = spec_at(script, at) else {
             continue;
         };
-        if let Some(os) = os.filter(|os| os.ordering_fragment) {
-            let original =
-                bald_layout_default_names::output_name(bald_layout_default_names::gnu_extra_output_name(section));
-            let target = os.name.as_bytes();
-            let fallback = os.body.last().and_then(|item| item.input()).is_some_and(|last| last.rank == spec.rank);
-            if (fallback && original != target)
-                || (!fallback
-                    && bald_gnu_default_order::default_order(target, flags, 0)
-                        > bald_gnu_default_order::default_order(original, flags, 0))
-            {
-                continue;
-            }
-        }
         // Until the link decides the description as a whole, each
         // section answers for itself.
         if let Some(os) = os
@@ -358,6 +377,9 @@ fn claim_from<'s, const FILE_SENSITIVE: bool>(
         } else {
             spec.matches_flags(flags) && spec.sections().iter().any(|pattern| pattern.matches(section))
         } {
+            if os.is_some_and(|os| os.ordering_fragment && !fragment_takes(os, spec, section, flags)) {
+                continue;
+            }
             return Some(match os {
                 None => Place::Discard,
                 Some(os) => Place::Into { name: os.name.as_bytes(), rank: spec.rank, sort: spec.sort, keep: spec.keep },
@@ -365,6 +387,23 @@ fn claim_from<'s, const FILE_SENSITIVE: bool>(
         }
     }
     None
+}
+
+/// Whether an ordering fragment's output takes a section that its spec matches.
+fn fragment_takes(os: &OutputSection, spec: &InputSpec, section: &[u8], flags: u64) -> bool {
+    use bald_gnu_default_order::default_order;
+    use bald_layout_default_names::{gnu_extra_output_name, output_name};
+    let original = output_name(gnu_extra_output_name(section));
+    let target = os.name.as_bytes();
+    if is_fallback(os, spec) {
+        return original == target;
+    }
+    default_order(target, flags, 0) <= default_order(original, flags, 0)
+}
+
+/// Whether it is the spec that follows a fragment's own, for the rest of the output's sections.
+fn is_fallback(os: &OutputSection, spec: &InputSpec) -> bool {
+    os.body.last().and_then(|item| item.input()).is_some_and(|last| last.rank == spec.rank)
 }
 
 /// The input spec a candidate names, and its output section description
@@ -391,6 +430,7 @@ fn build_index(commands: &[Command], source_order: bool) -> SpecIndex {
     let classes = commands.iter().filter_map(Command::output).any(|output| output.class_reference);
     let mut index = SpecIndexBuilder::default();
     let mut unconditional = rustc_hash::FxHashSet::default();
+    let mut wildcards = rustc_hash::FxHashMap::default();
     for (ci, cmd) in commands.iter().enumerate() {
         let output = cmd.output();
         let overwrite = output.is_some_and(|os| os.overwrite);
@@ -402,7 +442,27 @@ fn build_index(commands: &[Command], source_order: bool) -> SpecIndex {
             // lld tries OVERWRITE_SECTIONS descriptions first, in the order
             // written there, wherever the ones they replace stood.
             let priority = if classes || source_order || overwrite { spec.rank.index() } else { ci };
-            index.add(SpecAt { ordinary: !overwrite, priority, cmd_index: ci as u32, item_index }, spec.sections());
+            let at = SpecAt { ordinary: !overwrite, priority, cmd_index: ci as u32, item_index };
+            // The first of two that accept the same sections claims them. A
+            // generated script can repeat a wildcard in all its descriptions.
+            let fragment = output.is_some_and(|os| os.ordering_fragment);
+            if classes
+                || output.is_some_and(|os| os.only_if_write.is_some() || fragment && is_fallback(os, spec))
+                || spec.file_sensitive()
+            {
+                index.add(at, spec.sections());
+                continue;
+            }
+            for pattern in spec.sections() {
+                if !matches!(pattern, Pattern::Exact(_) | Pattern::Raw(_)) {
+                    let kind = std::mem::discriminant(pattern);
+                    let key = (kind, pattern.text(), spec.want_flags, spec.reject_flags, fragment.then_some(ci));
+                    if *wildcards.entry(key).or_insert(at) < at {
+                        continue;
+                    }
+                }
+                index.add(at, std::slice::from_ref(pattern));
+            }
         }
     }
     index.finish()

@@ -109,6 +109,7 @@ fn coalesced_row(
 ) -> Vec<bool> {
     // Marked: named only by unchosen weak copies.
     let mut state = vec![Naming::Unnamed; object.sections.len()];
+    let weak_anchor = object.lto_weak_anchors();
     for (index, symbol) in object.symbols.iter().enumerate() {
         if symbol.is_stab() || !symbol.is_defined_sect() {
             continue;
@@ -125,7 +126,7 @@ fn coalesced_row(
                 .flatten()
                 .is_some_and(|(chosen, _)| chosen != AtomId::from_indices_unchecked(object_index, atom))
         };
-        let label = !symbol.is_ext() && object.sym_name(symbol).starts_with(b"l") && !object.is_lto_weak_anchor(index);
+        let label = !symbol.is_ext() && object.sym_name(symbol).starts_with(b"l") && !weak_anchor(index);
         if unchosen || !label {
             slot.note(unchosen);
         }

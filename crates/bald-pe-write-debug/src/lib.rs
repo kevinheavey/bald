@@ -6,7 +6,9 @@ use bald_binary_read::{read_u16_le, read_u32_le};
 use bald_coff::CoffObject;
 #[cfg(test)]
 use bald_coff_types::IMAGE_FILE_MACHINE_AMD64;
-use bald_coff_types::{CodeViewTypeSections, IMAGE_SCN_CNT_CODE, IMAGE_SYM_CLASS_EXTERNAL};
+use bald_coff_types::{
+    CodeViewTypeSections, IMAGE_SCN_CNT_CODE, IMAGE_SCN_LNK_REMOVE, IMAGE_SYM_CLASS_EXTERNAL, section_family,
+};
 use bald_error::implementation::integer_context as int_context;
 use bald_pdb_model::{C13Patch, Module, PublicSymbol};
 use bald_pdb_source_names::{Interner, SourceId};
@@ -180,10 +182,9 @@ fn collect_pdb_module<'a>(
         parsed_comdats = comdat_info(origin)?;
         &parsed_comdats
     };
-    let has_discarded_code_or_data = object_placements
-        .iter()
-        .enumerate()
-        .any(|(index, placement)| placement.dropped() && !origin.is_droppable_section(index));
+    let has_discarded_code_or_data = object_placements.iter().enumerate().any(|(index, placement)| {
+        placement.dropped() && !(origin.is_droppable_section(index) && is_metadata(origin, index))
+    });
     // Function-level .debug$S contributions share the object's string table;
     // a FILESTATIC/DEFRANGE record need not be in the section defining it.
     let mut strings = &[][..];
@@ -214,16 +215,16 @@ fn collect_pdb_module<'a>(
         if owner != section_index && object_placements[owner].dropped() {
             continue;
         }
-        let dead = if has_discarded_code_or_data {
-            gc::dead_relocations(origin, section_index, object_placements)?
-        } else {
-            Vec::new()
-        };
         debug.clear();
         debug.extend_from_slice(object.section_data(section));
         // lld-link ends the link too: there is no room for the signature.
         anyhow::ensure!(fpo || !(1..4).contains(&debug.len()), "{}: the section is too short: .debug$S", object.name);
-        relocate_debug_section(origin, section_index, &mut debug, origin_index, context)?;
+        // The relocations of what the image leaves out.
+        let mut dead = Vec::new();
+        let gone = has_discarded_code_or_data.then_some(&mut dead);
+        relocate_debug_section(origin, section_index, &mut debug, origin_index, context, gone)?;
+        dead.sort_unstable();
+        dead.dedup();
         if fpo {
             // x86 FPO_DATA records, their RVAs relocated, go to the old FPO
             // stream as lld-link copies them; those of discarded code do not.
@@ -268,6 +269,14 @@ fn collect_pdb_module<'a>(
     }
     module.types = types.selected();
     Ok(module)
+}
+
+/// Whether a droppable section never is in the image. A patch marks the code and data it leaves out as droppable, too.
+fn is_metadata(object: &CoffObject<'_>, section: usize) -> bool {
+    let name = object.section_name_at(section);
+    object.sections[section].characteristics & IMAGE_SCN_LNK_REMOVE != 0
+        || section_family::is_codeview(name)
+        || section_family::is_dwarf(name)
 }
 
 fn c13_strings(debug: &[u8]) -> Result<Option<&[u8]>> {

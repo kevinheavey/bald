@@ -707,8 +707,15 @@ pub struct Recorded {
     pub incremental: Option<Vec<u8>>,
     pub state: Option<RecordedState>,
 }
+/// Writes a state piece by piece to what it is given.
+pub type StateWriter = Box<dyn FnOnce(&mut dyn FnMut(&[u8]) -> std::io::Result<()>) -> std::io::Result<()> + Send>;
+pub enum StateBytes {
+    Whole(Vec<u8>),
+    /// A large state is encoded as it is written, not held twice.
+    Streamed(StateWriter),
+}
 pub struct RecordedState {
-    pub bytes: Vec<u8>,
+    pub bytes: StateBytes,
     pub uses: Option<bald_pdb_uses::uses::UseTables<Vec<u8>>>,
 }
 

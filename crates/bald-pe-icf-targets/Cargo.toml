@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+twox-hash.workspace = true
 bald-par.workspace = true
 bald-parallel-write.workspace = true
 bald-coff.workspace = true

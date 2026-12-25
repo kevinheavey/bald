@@ -108,7 +108,7 @@ fn states_round_trip() {
     assert_eq!(State::decode(&empty.encode()), Some(empty.clone()));
     empty.objects[0].gnu_calls = None;
     assert_eq!(State::decode(&empty.encode()), Some(empty));
-    assert_eq!(State::decode(b"BALDERPX"), None);
+    assert_eq!(State::decode(b"BALDERPY"), None);
 }
 
 #[test]

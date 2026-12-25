@@ -5,10 +5,10 @@ use std::borrow::Cow;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// Raw state version shared by the encoder and its optional PE32 container.
-pub const STATE_MAGIC: &[u8; 8] = b"BPEINCSX";
-pub const PSEUDO_STATE_MAGIC: &[u8; 8] = b"BPEINCPW";
-pub const ORDERED_STATE_MAGIC: &[u8; 8] = b"BPEINCOW";
-pub const ORDERED_PSEUDO_STATE_MAGIC: &[u8; 8] = b"BPEINCOT";
+pub const STATE_MAGIC: &[u8; 8] = b"BPEINCSY";
+pub const PSEUDO_STATE_MAGIC: &[u8; 8] = b"BPEINCPX";
+pub const ORDERED_STATE_MAGIC: &[u8; 8] = b"BPEINCOX";
+pub const ORDERED_PSEUDO_STATE_MAGIC: &[u8; 8] = b"BPEINCOU";
 pub fn has_order(bytes: &[u8]) -> bool {
     matches!(bytes.get(..8), Some(magic) if magic == ORDERED_STATE_MAGIC || magic == ORDERED_PSEUDO_STATE_MAGIC)
 }
@@ -40,12 +40,17 @@ impl Room {
         self.0.load(Ordering::Relaxed) > SNAPSHOT_LIMIT
     }
 
+    /// Count `len` bytes which the records are known to take.
+    pub fn add(&self, len: usize) {
+        self.0.fetch_add(len, Ordering::Relaxed);
+    }
+
     /// What `write` writes, or nothing once the room is full.
     pub fn record(&self, write: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
         let mut record = Vec::new();
         if !self.is_full() {
             write(&mut record);
-            self.0.fetch_add(record.len(), Ordering::Relaxed);
+            self.add(record.len());
         }
         if self.is_full() { Vec::new() } else { record }
     }
