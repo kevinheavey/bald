@@ -369,5 +369,20 @@ theorem compacted (bytes : alloc.vec.Vec Std.U8) (offsets : Slice DynStringOffse
     rw [table_,List.take_take,Nat.min_eq_left m.above]
     exact m.front
 
+/-- An example, so that the assumptions can hold together: the names `ab` and `b`. The catalog runs it too (`JoinedNames`). -/
+theorem two_names : Gives (suffixes.compact_ordered (.from [97#u8,98#u8,0#u8,98#u8,0#u8] (by simp; scalar_tac)) (.from [0#u32,3#u32] (by simp; scalar_tac))
+    (.from [0#u8,1#u8] (by simp; scalar_tac))) fun r => Holds r.1.val r.2.val 0 [97#u8,98#u8,0#u8] ∧ Holds r.1.val r.2.val 1 [98#u8,0#u8] := by
+  refine Gives.imp (compacted _ _ _ (by simp) (by simp) (by simp) ?_) fun r h => ⟨?_,?_⟩
+  · intro i o at_i
+    simp only [Slice.from_val] at at_i ⊢
+    match i, at_i with
+    | 0, h => obtain rfl : 0#u32 = o := by simpa using h
+              simp [stop]
+    | 1, h => obtain rfl : 3#u32 = o := by simpa using h
+              simp [stop]
+  · simpa [text,stop] using h.2.2.2 0 (by simp)
+  · simpa [text,stop] using h.2.2.2 1 (by simp)
+
 #print axioms compacted
+#print axioms two_names
 end CompactNames
