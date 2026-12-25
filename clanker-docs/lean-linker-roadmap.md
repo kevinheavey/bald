@@ -2185,14 +2185,16 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
 **In progress** (branch `claude/stream-125-proofs`, on top of stream 85's branch, to land after it). Proved about the shipped code, for programs, PIEs and shared libraries:
 - `HeaderKinds.headers`: the exact program headers, in GNU and LLD mode.
 - `RelroRange`: where RELRO ends. It covers every section that it should protect, and ends on a page before the first one that stays writable.
-- `LayoutHeaders` and `LayoutPlaces`: 16 of the 17 conditions about places and headers follow from what stage 85 says of a layout (`Sited`) and from the two results above.
+- `LayoutHeaders`, `LayoutPlaces` and `LayoutThread`: all 17 conditions about places and headers follow from what stage 85 says of a layout (`Sited`), from the two results above and from hypotheses about
+  single sections. The thread-local block needs three: its sections lie in one LOAD, zeros come last, and the first one has the alignment of all.
 
 **Next**
-- The last condition, the thread-local block, also for libraries. Then the hypotheses of `LayoutPlaces` for an ordinary link (`OrdinaryStage.placed`), and `.plt.got` and `.plt.sec` in the order.
+- The hypotheses of these theorems for an ordinary link (`OrdinaryStage.placed`), once stage 85's branch has landed, and `.plt.got` and `.plt.sec` in the order.
 - The contents of the rooms (`LayoutRooms`), from stream 83's binners, and the names of the linker, from stream 85b.
 - The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links. It rejects `build_load_segments`,
   `headers_apart` or `has_relro` ("Could not match the contexts"), `prepare` of `bald-layout-assign-sections` (types without `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign`
   (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of `bald-layout-assign-finish` in 6.
+- With `-z pack-relative-relocs`, that the parts of the first round are those of the next one besides the size of `.relr.dyn`, which [`driver_system`](claim-stages.md#the-driver) assumes.
 - Other layouts: `-z noseparate-code`, chosen addresses, LLD mode.
 
 **Done when** `LayoutClaim` is proved for the shipped code, for all kinds of output and the options that the claim covers.
