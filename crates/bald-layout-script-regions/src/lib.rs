@@ -729,6 +729,16 @@ pub fn insert_entry(
     if !transition {
         return Ok(dot);
     }
+    let page = inputs.layout.page;
+    let offset = if data_anchor && previous.is_some_and(|s| s.flags & bald_elf_types::SHF_EXECINSTR == 0) {
+        address & (page - 1)
+    } else {
+        0
+    };
+    let start = address
+        .checked_next_multiple_of(page)
+        .and_then(|value| value.checked_add(offset))
+        .ok_or_else(|| bald_error::invalid_invocation("INSERT default alignment overflows the address space"))?;
     // RELRO moves DATA_SEGMENT_ALIGN's base to the first writable section.
     let first = || {
         order[position..].iter().map(|id| &outputs[*id]).find(|s| {
@@ -741,19 +751,12 @@ pub fn insert_entry(
         && !script.z.norelro
         && let Some(first) = first()
     {
-        return Ok(first.addr);
+        // The group ends where that section starts, or each round would move both.
+        let steps = script.commands()[range].iter().flat_map(|command| command.assignments());
+        let advance = steps.fold(0, |sum: u64, step| sum.saturating_add(step.dot_step()));
+        return Ok(if advance == 0 { first.addr } else { first.addr.saturating_sub(advance).max(start) });
     }
-    let page = inputs.layout.page;
-    let offset = if data_anchor && previous.is_some_and(|s| s.flags & bald_elf_types::SHF_EXECINSTR == 0) {
-        address & (page - 1)
-    } else {
-        0
-    };
-    address
-        .checked_add(page - 1)
-        .map(|value| value & !(page - 1))
-        .and_then(|value| value.checked_add(offset))
-        .ok_or_else(|| bald_error::invalid_invocation("INSERT default alignment overflows the address space"))
+    Ok(start)
 }
 
 /// Replayed GNU INSERT statements may advance the next builtin description.
@@ -782,8 +785,7 @@ fn resume_default(
             && output.addr / page > previous.addr / page
         {
             return dot
-                .checked_add(page - 1)
-                .map(|v| v & !(page - 1))
+                .checked_next_multiple_of(page)
                 .and_then(|v| v.checked_add(dot & (page - 1)))
                 .ok_or_else(|| bald_error::invalid_invocation("INSERT default alignment overflows the address space"));
         }
