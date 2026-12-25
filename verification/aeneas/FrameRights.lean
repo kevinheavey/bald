@@ -1,7 +1,7 @@
 import FrameDrawn
 import FrameOwn
 
-/-! All fragments that the collector passes on are what `FrameTaken.lists` asks for, if each comes from a record of the inputs as `Comes` says. -/
+/-! All fragments that the collector passes on are what `FrameTaken.taken_lists` asks for, if each comes from a record of the inputs as `Comes` says. -/
 open Aeneas Aeneas.Std Result
 open bald_output_eh_record
 open SystemLink.Meaning (Case)
@@ -278,7 +278,7 @@ variable {ρ : Type} [bald_output_apply_eh.Foreign ρ] [bald_output_apply_eh.Cal
 
 /-- **From the collector to the claim about unwind data**: `made` and `linked` are what Bald's collector returns, whatever the sizes of the link. If each of its records
 comes from the inputs as `Comes` says, and each kept function has one, the claim holds for the file after `write_eh_frame`. -/
-theorem lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := ρ)} {preserve : Bool} {out_ image : FrameSections.Image}
+theorem rights_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := ρ)} {preserve : Bool} {out_ image : FrameSections.Image}
     {files : Slice (bald_output_apply_eh.bald_input_types.ObjectFile (σ := ρ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := ρ)}
     {osec hdr : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := ρ)}
     (given : FrameBody.Given par cache out_ files layout osec hdr c) (stored : FrameFields.Stored τ) (fixed : FrameWriter.Static c) (collect : FrameWriteRun.collects c = true)
@@ -318,7 +318,7 @@ theorem lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cach
   have records := Known.records (p := 0) collect (by rw [carried]; exact right)
   rw [carried] at records
   have codes := FrameFilled.rows_of records
-  refine FrameTaken.lists given stored fixed collect (by rw [carried]; exact right) (by rw [carried,counted made comes tells]; exact sizes.2.symm) short ⟨by omega,low.2,?_⟩ ran file mapped
+  refine FrameTaken.taken_lists given stored fixed collect (by rw [carried]; exact right) (by rw [carried,counted made comes tells]; exact sizes.2.symm) short ⟨by omega,low.2,?_⟩ ran file mapped
     (by rw [carried]; exact lined) (by rw [carried]; exact sizes.1.trans length) (by rw [carried]) disjoint list ?_ starts
   · intro r m
     rw [carried] at m
@@ -348,5 +348,5 @@ end
 
 #print axioms rights
 #print axioms counted
-#print axioms lists
+#print axioms rights_lists
 end FrameRights

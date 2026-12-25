@@ -83,6 +83,7 @@ theorem any_link (linked : FrameOutput.Linked σ) (nothing : bald_eh_frame.bald_
     ∃ eh by_ out, collect_with_policy (σ := σ) par d files resolution placements p = ok (.Ok eh) ∧ FrameGather.Collected (σ := FrameParsed.Shipped) by_ out ∧ FrameGather.Linked out ∧
       List.Forall₂ (fun (x : _root_.bald_eh_frame_collect.bald_input_types.InputSectionId × FrameMany.Live CieKey) i => FrameMany.Has x.1 x.2 i)
         (FrameMany.all ((sections.val.map ident).zip xs)) (FrameGather.fdes out) ∧
+      (∀ e ∈ out, ∃ x ∈ (sections.val.map ident).zip xs, FrameMany.From x.1 x.2 e.1) ∧
       eh.frags.val = by_.frags.val.map frag ∧ FrameOutput.Sized (σ := σ) files sections.val by_.size eh.size ∧ (eh.table ≠ .Omit → eh.fde_count = by_.fde_count) := by
   obtain ⟨zs,ys,parsed,keys_,gives,sum,told⟩ := lists finds
   obtain ⟨header,last,begins,joins⟩ := FramePlan.planned ends ys told (by omega)
@@ -109,24 +110,25 @@ theorem any_link (linked : FrameOutput.Linked σ) (nothing : bald_eh_frame.bald_
   have small : FrameGather.total given.val+4 < 2^64 := by have := bytes_few given.val; omega
   have here : sections.deref.val = sections.val := by simp [alloc.vec.Vec.deref]
   have whole : given.deref.val = given.val := by rw [alloc.vec.Vec.deref,Slice.from_val]
-  obtain ⟨eh,by_,out,run,made,chain,all_,a,b,c⟩ : ∃ eh by_ out, FrameOutput.collector σ par (ys.map (·.1.val.length)).sum sections.deref kept = ok (.Ok eh) ∧
+  obtain ⟨eh,by_,out,run,made,chain,all_,from_,a,b,c⟩ : ∃ eh by_ out, FrameOutput.collector σ par (ys.map (·.1.val.length)).sum sections.deref kept = ok (.Ok eh) ∧
       FrameGather.Collected (σ := FrameParsed.Shipped) by_ out ∧ FrameGather.Linked out ∧
       List.Forall₂ (fun (x : _root_.bald_eh_frame_collect.bald_input_types.InputSectionId × FrameMany.Live CieKey) i => FrameMany.Has x.1 x.2 i)
-        (FrameMany.all ((sections.val.map ident).zip xs)) (FrameGather.fdes out) ∧ Same eh by_ := by
+        (FrameMany.all ((sections.val.map ident).zip xs)) (FrameGather.fdes out) ∧
+      (∀ e ∈ out, ∃ x ∈ (sections.val.map ident).zip xs, FrameMany.From x.1 x.2 e.1) ∧ Same eh by_ := by
     unfold FrameOutput.collector
     split
-    · obtain ⟨by_,out,run,made,chain,all_⟩ := FrameMany.parallel (σ := FrameParsed.Shipped) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash key_same par ids given.deref
+    · obtain ⟨by_,out,run,made,chain,all_,from_⟩ := FrameMany.parallel (σ := FrameParsed.Shipped) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash key_same par ids given.deref
         (by rw [whole]; exact long) _ (by rw [whole]; exact gives) (by rw [whole]; exact few_) (by rw [whole]; exact small) (by rw [whole,g,← len]; exact room)
       obtain ⟨eh,run,same⟩ := parallel par sections.deref ids kept.deref given.deref by_ (by rw [i,here])
         (by rw [whole,g,alloc.vec.Vec.deref,Slice.from_val,k]) run
-      exact ⟨eh,by_,out,run,made,chain,all_,same⟩
-    · obtain ⟨by_,out,run,made,chain,all_⟩ := FrameMany.serial (σ := FrameParsed.Shipped) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash key_same ids given
+      exact ⟨eh,by_,out,run,made,chain,all_,from_,same⟩
+    · obtain ⟨by_,out,run,made,chain,all_,from_⟩ := FrameMany.serial (σ := FrameParsed.Shipped) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash key_same ids given
         long _ gives few_ small
       obtain ⟨eh,run,same⟩ := serial sections.deref ids kept given by_ (by rw [i,here]) (by rw [k,g]) run
-      exact ⟨eh,by_,out,run,made,chain,all_,same⟩
+      exact ⟨eh,by_,out,run,made,chain,all_,from_,same⟩
   obtain ⟨eh',all,a',b',c'⟩ := FrameOutput.collected linked nothing par d files resolution placements p inputs there parsed begins joins (by omega)
     kept (by rw [k,keys_]) run
-  exact ⟨eh',by_,out,all,made,chain,all_,by rw [a',a],b ▸ b',fun h => (c' h).trans c⟩
+  exact ⟨eh',by_,out,all,made,chain,all_,from_,by rw [a',a],b ▸ b',fun h => (c' h).trans c⟩
 
 /-- Bald reads all headers of a section that the Lean linker accepts. -/
 theorem readable {c : SystemLink.Contribution} {data : Slice Std.U8} (is : c.data = LinkBytes.bytes data.val) {all : Array SystemLink.Frames.Record}

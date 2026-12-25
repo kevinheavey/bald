@@ -120,7 +120,7 @@ variable {τ : Type} [_root_.bald_output_eh_record.Foreign τ] [_root_.bald_outp
 
 /-- **After `write_eh_frame`, the condition of the claim holds**, if each record is what the claim calls it (`Record`). `list` says at which addresses the
 records of the inputs are, and `has` that they are among those of the section. -/
-theorem lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out image : FrameSections.Image}
+theorem filled_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out image : FrameSections.Image}
     {files : Slice (bald_output_apply_eh.bald_input_types.ObjectFile (σ := σ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
     {osec hdr : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
     (given : FrameBody.Given par cache out files layout osec hdr c) {S : Frag → List Std.U8 → Prop} {new : Frag → Rows} {wrong : Frag → Prop}
@@ -134,7 +134,7 @@ theorem lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cach
     (has : ∀ x ∈ ds.zip l, ∃ code, Listing.codeOf cs x.1 = some code ∧ ⟨code,x.1.size,x.2⟩ ∈ spans xs)
     (starts : cs.options.static = true → ∀ x ∈ cs.present, SystemLink.Frames.named (cs.data x.1) = true →
       Starts cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) xs (ds.zip l) x.1 x.2) : l.Lists cs ds := by
-  obtain ⟨body,table,size,holds,each,zeros,perm,strict,tabled,_,_⟩ := FrameBody.written given asked low ran
+  obtain ⟨body,table,size,holds,each,zeros,perm,strict,tabled,_,_⟩ := FrameBody.body_written given asked low ran
   have region : Region cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) body :=
     ⟨fun k m le => mapped.near k m (by omega),fun k m le => mapped.still k m (by omega),
       fun k lt => file _ _ (holds k _ (List.getElem?_eq_getElem lt)),by rw [size]; exact mapped.fixed⟩
@@ -159,7 +159,7 @@ theorem lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cach
   exact tabled _ file
 end
 
-#print axioms lists
+#print axioms filled_lists
 #print axioms filled
 #print axioms table_ordered
 end FrameFilled

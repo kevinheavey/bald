@@ -285,7 +285,7 @@ variable {ρ : Type} [bald_output_apply_eh.Foreign ρ] [bald_output_apply_eh.Cal
 
 /-- **After `write_eh_frame`, the claim about unwind data holds for the file**, if each fragment that the collector passes on is a header or a description of the
 inputs (`Known.Right`), they lie one after another with an end mark behind the last, and each kept function has one (`Found`). -/
-theorem lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := ρ)} {preserve : Bool} {out image : FrameSections.Image}
+theorem taken_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := ρ)} {preserve : Bool} {out image : FrameSections.Image}
     {files : Slice (bald_output_apply_eh.bald_input_types.ObjectFile (σ := ρ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := ρ)}
     {osec hdr : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := ρ)} {c : FragContext (σ := σ)}
     (given : FrameBody.Given par cache out files layout osec hdr c) (linked : Stored σ) (fixed : Static c) (collect : collects c = true)
@@ -309,7 +309,7 @@ theorem lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cach
       exact (records.imp fun f x r => r.size).flip
     exact List.forall₂_eq_eq_eq ▸ this
   have codes := FrameFilled.rows_of records
-  refine FrameFilled.lists (S := fun f => (info f).shape f) (new := fun f => (info f).rows) (wrong := fun _ => True) given
+  refine FrameFilled.filled_lists (S := fun f => (info f).shape f) (new := fun f => (info f).rows) (wrong := fun _ => True) given
     ⟨fun part i f at_ mem => Known.shows_ linked fixed collect (right f mem) at_,?_,?_,count,short⟩ low ran file mapped records lined (by rw [total_]; exact length) disjoint list
     (fun parts x m => by obtain ⟨f,y,this⟩ := found x m; exact this.written_ right parts)
     (fun x m => by obtain ⟨f,y,this⟩ := found x m; exact ⟨_,this.code,are ▸ this.has⟩) starts
@@ -334,5 +334,5 @@ end
 #print axioms Known.records
 #print axioms Found.written_
 #print axioms Found.has
-#print axioms lists
+#print axioms taken_lists
 end FrameTaken

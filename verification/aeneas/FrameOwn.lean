@@ -275,7 +275,7 @@ theorem entry {cs : Case} {c : FragContext (σ := σ)} {base i j : Nat} {s : Inp
   have size_ : SystemLink.Frames.extent (cs.data i).data 0x1b (r.start+8) = .ok (Stub.unsigned ((d.raw.val.drop 12).take 4)) := by
     rw [Taken.word d_ 12 (by omega)]; rfl
   have fact := SystemLink.Frames.sizes records h memH
-  refine ⟨d,back,start,Stub.unsigned ((d.raw.val.drop 12).take 4),symbol,is,⟨d_,FrameTwins.header twin own,⟨cie,_,kind,rfl,named⟩,by omega,fun z hz => ?_,distance,rfl,⟨by omega,long_⟩,?_,
+  refine ⟨d,back,start,Stub.unsigned ((d.raw.val.drop 12).take 4),symbol,is,⟨d_,FrameTwins.twin_header twin own,⟨cie,_,kind,rfl,named⟩,by omega,fun z hz => ?_,distance,rfl,⟨by omega,long_⟩,?_,
     SystemLink.Frames.headers records h memH none_,fact.2,usual.calm,usual.encodes,?_,size_⟩,size_,?_,leads.stands⟩
   · obtain rfl : z = cv := UScalar.eq_of_val_eq (hz.trans isC.symm)
     exact points

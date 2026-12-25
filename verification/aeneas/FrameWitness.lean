@@ -196,7 +196,7 @@ theorem table : FrameSource.Table (.Full rows) [row] := FrameSource.full_table r
 theorem sound : FrameAny.Sound (σ := Modeled) ⟨files,names,placements,at_.file,object,placed,data,.Full rows⟩ reads [row] (· = 32) (fun _ => 1) (fun _ => none) (fun _ => false) := by
   obtain ⟨n1,n2,n3⟩ := numbers
   refine ⟨table,by decide,?_,?_,?_,?_,?_⟩
-  · exact .cons ⟨n3.symm,n1.symm,by change row.r_info.val%2^32 ≠ 0; omega⟩ .nil
+  · exact .cons ⟨n3.symm,n1.symm,by change row.r_info.val%2^32 ≠ 0; omega,by change 2 = row.r_info.val%2^32; omega,by decide⟩ .nil
   · intro r m; cases List.mem_singleton.mp m; rw [n3]; scalar_tac
   · intro r m; cases List.mem_singleton.mp m
     intro n is
@@ -222,6 +222,24 @@ theorem tracked : FrameSection.Tracks (σ := Modeled) FrameTrack.Counts files na
   · intro r m; cases List.mem_singleton.mp m; rw [n1]; exact ⟨named,by decide⟩
   · intro r m; cases List.mem_singleton.mp m; rw [n1]; decide
 
+/-- What the walk finds in the section. -/
+theorem walked : ∃ ps, List.Forall₂ (FrameFile.Tells data reads gnu.pic (FrameLive.stays (FrameAny.here ⟨files,names,placements,at_.file,object,placed,data,.Full rows⟩ fun _ => 1)
+      (fun _ => none) (fun _ => false) object.first_global.val false) (FrameAny.Is ⟨files,names,placements,at_.file,object,placed,data,.Full rows⟩)) found.toList ps ∧
+    FrameAnyLink.Finds (σ := Modeled) FrameTrack.Counts true files names placements gnu at_ ps := by
+  have subjects : ∀ r ∈ found, r.cie.isSome → (∃ x, r.subject = .ok x) ∧ r.start+8 = 32 := by
+    have all : (found.toList.all fun r => !r.cie.isSome || (match r.subject with | .ok _ => true | .error _ => false) && r.start+8 == 32) = true := by decide +kernel
+    intro r m some_
+    have := List.all_eq_true.mp all r (Array.mem_toList_iff.mpr m)
+    simp only [some_,Bool.not_true,Bool.false_or,Bool.and_eq_true,beq_iff_eq] at this
+    refine ⟨?_,this.2⟩
+    cases h : r.subject with
+    | ok x => exact ⟨x,rfl⟩
+    | error _ => simp [h] at this
+  have stays : ∀ r ∈ found, r.cie = none → ∀ h, FrameFile.Header data gnu.pic r.start h → h.relative = false := by
+    rintro r _ _ h ⟨_,raw,_,_,_,is⟩
+    exact congrArg Prod.snd is
+  exact FrameAnyLink.any_finds section_linked read rfl rfl sound rfl (by simp [data]) records subjects true gnu rfl (fun _ => tracked) stays
+
 /-- **All hypotheses of `any_link` hold for this link**, those about the other crates included. Its one input section has a header and a frame description. -/
 theorem witness (par : bald_par.Par) : ∃ (sections : alloc.vec.Vec InputSectionId) (xs : List FrameAnyLink.Parts) (eh : bald_layout_script_types.EhFrames),
     sections.val = [at_] ∧ List.Forall₂ (FrameAnyLink.Finds (σ := Modeled) FrameTrack.Counts true files names placements gnu) sections.val xs ∧
@@ -238,19 +256,7 @@ theorem witness (par : bald_par.Par) : ∃ (sections : alloc.vec.Vec InputSectio
     obtain rfl : f = 0#u32 := UScalar.eq_of_val_eq a
     obtain rfl : s = 2#u32 := UScalar.eq_of_val_eq b
     rfl
-  have subjects : ∀ r ∈ found, r.cie.isSome → (∃ x, r.subject = .ok x) ∧ r.start+8 = 32 := by
-    have all : (found.toList.all fun r => !r.cie.isSome || (match r.subject with | .ok _ => true | .error _ => false) && r.start+8 == 32) = true := by decide +kernel
-    intro r m some_
-    have := List.all_eq_true.mp all r (Array.mem_toList_iff.mpr m)
-    simp only [some_,Bool.not_true,Bool.false_or,Bool.and_eq_true,beq_iff_eq] at this
-    refine ⟨?_,this.2⟩
-    cases h : r.subject with
-    | ok x => exact ⟨x,rfl⟩
-    | error _ => simp [h] at this
-  have stays : ∀ r ∈ found, r.cie = none → ∀ h, FrameFile.Header data gnu.pic r.start h → h.relative = false := by
-    rintro r _ _ h ⟨_,raw,_,_,_,is⟩
-    exact congrArg Prod.snd is
-  obtain ⟨ps,tells,finds⟩ := FrameAnyLink.any_finds section_linked read rfl rfl sound rfl (by simp [data]) records subjects true gnu rfl (fun _ => tracked) stays
+  obtain ⟨ps,tells,finds⟩ := walked
   have all : List.Forall₂ (FrameAnyLink.Finds (σ := Modeled) FrameTrack.Counts true files names placements gnu) sections.val [ps] := by
     rw [one]; exact .cons finds .nil
   have there : ∀ s ∈ sections.val, FrameOutput.There (σ := Modeled) files s := by

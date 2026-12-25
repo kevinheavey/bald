@@ -69,9 +69,9 @@ theorem taken {cs : Case} {c : FragContext (σ := σ)} {base i j : Nat} {f : Fra
   fixed := own.fixed
 
 /-- **A header is also that of an input with an equal one.** -/
-theorem header {cs : Case} {c : FragContext (σ := σ)} {base i j : Nat} {f : Frag} {r t : SystemLink.Frames.Record} {d : Data σ} (w : Twin cs i r j t)
+theorem twin_header {cs : Case} {c : FragContext (σ := σ)} {base i j : Nat} {f : Frag} {r t : SystemLink.Frames.Record} {d : Data σ} (w : Twin cs i r j t)
     (own : Header cs c base j f t d) : Header cs c base i f r d :=
   ⟨taken w own.toTaken,own.kind,own.zero⟩
 
-#print axioms header
+#print axioms twin_header
 end FrameTwins

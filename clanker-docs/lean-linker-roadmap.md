@@ -2501,8 +2501,9 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
 [refuses the file](compatibility.md), and so does Bald in LLD mode.
 
 **Next**
-1. [FrameRights](../verification/aeneas/FrameRights.lean) proves `Lists` for the file after `write_eh_frame` from the collector's result. Prove `Comes` for its records: for descriptions from
-   `FrameFile.Tells` and `FrameMany.Has`. For headers, `any_link` has to say from which record each of them comes.
+1. [FrameAll](../verification/aeneas/FrameAll.lean) proves `Lists` for the file after `write_eh_frame` from what `any_link` and the walk through the input sections give. Prove what it
+   still assumes about the layout (`Placed`, `Mapped`, functions that share no address), and that Bald keeps the functions that the claim lists (`Keeps`). Add a run of `write_eh_frame`
+   to the witness ([FrameRightsWitness](../verification/aeneas/FrameRightsWitness.lean)).
 2. The same with Bald's own record for the PLT behind them (`PltRecord.placed`).
 3. The functions in the table above, first with rewrites that cost nothing.
 4. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.

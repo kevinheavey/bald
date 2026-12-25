@@ -19,7 +19,7 @@ variable {I K : Type} {inst : walk.Input I K} {input : I} {data : Slice Std.U8} 
 
 /-- Both linkers have the same relocation. -/
 def Names (x : Reloc) (r : bald_elf_abi.Rela) : Prop :=
-  x.offset = r.r_offset.val ∧ x.symbol = r.r_info.val/2^32 ∧ r.r_info.val%2^32 ≠ 0
+  x.offset = r.r_offset.val ∧ x.symbol = r.r_info.val/2^32 ∧ r.r_info.val%2^32 ≠ 0 ∧ x.code = r.r_info.val%2^32 ∧ x.addend = r.r_addend.val
 
 /-- What the walk asks about the section, and what the link answers. `code` has the offsets where a frame description stores the address of its
 code. `Is a b rs k` says that the key `k` is that of the header from `a` to `b` with the relocations `rs`. -/
@@ -52,7 +52,9 @@ def Tells (data : Slice Std.U8) (c : Contribution) (pic : Bool) (keeps : Std.U32
       ∃ rs, List.Forall₂ Names r.relocs.toList rs ∧ Is a.val b.val rs key
   | some at_ => ∃ a b o h k, part = .fde a b o h k ∧ a.val = r.start ∧ b.val = r.start+r.size ∧ o.val = at_ ∧ Header data pic at_ h ∧
       ∃ x s, r.subject = .ok x ∧ s.val = x.symbol ∧ (k = true → keeps s = true) ∧
-        (keeps s = true → (∃ enc size, SystemLink.Frames.encoding c.data at_ = .ok enc ∧ SystemLink.Frames.extent c.data enc (r.start+8) = .ok size ∧ size ≠ 0) → k = true)
+        (keeps s = true → (∃ enc size, SystemLink.Frames.encoding c.data at_ = .ok enc ∧ SystemLink.Frames.extent c.data enc (r.start+8) = .ok size ∧ size ≠ 0) → k = true) ∧
+        (k = true → r.start+16 ≤ c.data.size → SystemLink.Frames.encoding c.data at_ = .ok 0x1b → SystemLink.Frames.extent c.data 0x1b (r.start+8) = .ok 0 →
+          ∃ z ∈ r.relocs, r.start+12 ≤ z.offset ∧ z.offset < r.start+16)
 
 theorem starts {m : SystemLink.Machine} : ∀ {pos next : Nat} {rs : List Record}, Split c m pos next rs → ∀ x ∈ rs, pos ≤ x.start := by
   intro pos next rs s
@@ -159,6 +161,27 @@ theorem header_agrees (is : c.data = LinkBytes.bytes data.val) {pic : Bool} {o :
     have := FrameSizes.same_size pic raw _ p size (by rw [raw_,same]; exact b)
     rwa [← conv] at this
 
+/-- The usual encoding of code addresses. -/
+theorem usual_encoding {data : Slice Std.U8} {pic : Bool} {o : Nat} {h : CachedCie} (read : Header data pic o h)
+    (enc : SystemLink.Frames.encoding (LinkBytes.bytes data.val) o = .ok 0x1b) : h.encoding = 0x1b#u8 ∧ h.relative = false := by
+  obtain ⟨b,raw,n,bytes,run,is⟩ := read
+  obtain ⟨out,ran,gives⟩ := CieRead.encoding_exact b 8#usize .All
+  rw [run] at ran
+  simp only [ok.injEq] at ran
+  subst ran
+  cases got : CieRead.cie false (8#usize : Std.Usize).val (CieRead.first .All) b.val with
+  | error f => rw [got] at gives; exact gives.elim
+  | ok x =>
+    obtain ⟨found,flag⟩ := x
+    rw [got] at gives
+    rw [bytes] at got
+    have same : found.fde.val = 0x1b := CieAgrees.agree got enc
+    have raw_ : raw = found.fde := gives
+    obtain rfl : raw = 0x1b#u8 := UScalar.eq_of_val_eq (by rw [raw_]; exact same)
+    have conv : FrameSizes.converted pic 0x1b#u8 = (0x1b#u8,false) := by cases pic <;> decide
+    rw [conv] at is
+    exact ⟨congrArg Prod.fst is,congrArg Prod.snd is⟩
+
 /-- What the walk finds out about the frame description from `start` to `stop`. -/
 theorem verdict (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (small : data.val.length < 2^32-16)
     (asks : Asks inst input data c relas here there fixed glob code Is) {start stop row next : Std.Usize} {relocs : Array Reloc} {h : CachedCie} {o : Nat}
@@ -170,7 +193,9 @@ theorem verdict (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
       FrameLive.Right (FrameLive.stays here there fixed glob.val p.lld) live' ∧ s.val = x.symbol ∧
       (k = true → FrameLive.stays here there fixed glob.val p.lld s = true) ∧
       (FrameLive.stays here there fixed glob.val p.lld s = true → (∃ enc size, SystemLink.Frames.encoding c.data o = .ok enc ∧
-        SystemLink.Frames.extent c.data enc (start.val+8) = .ok size ∧ size ≠ 0) → k = true) := by
+        SystemLink.Frames.extent c.data enc (start.val+8) = .ok size ∧ size ≠ 0) → k = true) ∧
+      (k = true → h.encoding = 0x1b#u8 → SystemLink.Frames.extent c.data 0x1b (start.val+8) = .ok 0 → start.val+16 ≤ data.val.length →
+        ∃ z ∈ relocs, start.val+12 ≤ z.offset ∧ z.offset < start.val+16) := by
   have mx := data.property
   obtain ⟨len,_⟩ := forall_get asks.names
   simp only [Array.length_toList] at len
@@ -192,7 +217,7 @@ theorem verdict (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
     exact congrArg ok found
   obtain ⟨s,sym,sis⟩ := FrameParsed.sym_exact r
   obtain ⟨kd,kind,kis⟩ := FrameParsed.kind_exact r
-  have typed : ¬kd = 0#u32 := fun h => names.2.2 (by rw [← kis,h]; rfl)
+  have typed : ¬kd = 0#u32 := fun h => names.2.2.1 (by rw [← kis,h]; rfl)
   -- the size of the code
   obtain ⟨v,extent_,zero⟩ := FrameSizes.ranged data start h.encoding (by scalar_tac)
   have extent : walk.extent (σ := Shipped) data start h.encoding ⟨false,false,glob⟩ p = ok v := by
@@ -214,9 +239,8 @@ theorem verdict (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
   obtain ⟨gone,empty,because⟩ := empty
   cases gone with
   | true =>
-    refine ⟨false,live,s,.empty extent empty,right,by rw [sis,names.2.1],by simp,fun _ full => ?_⟩
-    obtain ⟨enc,size,a,b,some_⟩ := full
-    exact absurd (zero size (header_agrees is read a b) (because rfl)) some_
+    refine ⟨false,live,s,.empty extent empty,right,by rw [sis,names.2.1],by simp,fun _ => ?_,by simp⟩
+    rintro ⟨enc,size,a,b,some_⟩; exact absurd (zero size (header_agrees is read a b) (because rfl)) some_
   | false =>
     obtain ⟨live',keeps,right'⟩ := FrameLive.last_exact (inst := targets inst.bald_eh_frame_runsliveTargetsInst) (t := input) glob p.lld live right s
       (asks.symbols r member coded s sis)
@@ -236,8 +260,17 @@ theorem verdict (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
             rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by scalar_tac)
           exact asks.empty r member coded s sis (by rw [← cast]; exact low)
         · exact ⟨false,rfl⟩
-    exact ⟨_,live',s,.target extent empty fis at_ stays code ⟨by change field.val < _; omega,⟨by change row.val ≤ next.val; omega,by change next.val ≤ _; omega⟩,
-      r,member,rfl⟩,right',by rw [sis,names.2.1],id,fun k _ => k⟩
+    refine ⟨_,live',s,.target extent empty fis at_ stays code ⟨by change field.val < _; omega,⟨by change row.val ≤ next.val; omega,by change next.val ≤ _; omega⟩,
+      r,member,rfl⟩,right',by rw [sis,names.2.1],id,fun k _ => k,fun _ usual none_ fit => ?_⟩
+    rw [usual] at extent_ empty
+    rw [is] at none_
+    obtain ⟨z,m,low_,high_⟩ := FrameSizes.empty_usual (inst := inst) (input := input) (relas := relas) (data := data) asks.rela start row next (by omega) (by scalar_tac) fit none_ extent_ empty
+    obtain ⟨n,lt,rfl⟩ := List.mem_iff_getElem.mp m
+    have lt' := cut.length_eq ▸ lt
+    have same := ((List.forall₂_iff_get.mp cut).2 n lt' lt).1
+    change (((c.relocs.toList.drop row.val).take (next.val-row.val))[n]'lt').offset = ((FrameSizes.between relas row.val next.val)[n]'lt).r_offset.val at same
+    have mem : ((c.relocs.toList.drop row.val).take (next.val-row.val))[n] ∈ relocs.toList := by rw [listed]; exact List.getElem_mem lt'
+    exact ⟨_,Array.mem_toList_iff.mp mem,by omega,by omega⟩
 
 /-- The relocations behind the records are in order for both. -/
 theorem same_order (names : List.Forall₂ Names c.relocs.toList relas) : ∀ (n low next : Nat), c.relocs.size-next = n → ordered c low next = true →
@@ -392,7 +425,7 @@ theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
         · rcases List.mem_cons.mp a with rfl | a
           · simp [header] at none_
           · have := starts rest y a; omega
-      obtain ⟨k,live',s,verdict_,right',s_is,yes,no⟩ := verdict (inst := inst) gnu is small asks (start := start) (stop := stop) (row := row) (next := next') (h := m.2) (o := m.1.val) (known m there).2 (by omega) (by omega)
+      obtain ⟨k,live',s,verdict_,right',s_is,yes,no,full⟩ := verdict (inst := inst) gnu is small asks (start := start) (stop := stop) (row := row) (next := next') (h := m.2) (o := m.1.val) (known m there).2 (by omega) (by omega)
         (by rw [xe]; exact rows) found coded right
       obtain ⟨ps,res,walk_,short_,all⟩ := ih stop next' live' met (by omega) rfl right' (by omega)
         (fun m there => by have := known m there; exact ⟨by omega,this.2⟩)
@@ -412,7 +445,11 @@ theorem derives (gnu : p.lld = false) (is : c.data = LinkBytes.bytes data.val) (
         unfold Tells
         simp only [names_]
         rw [← at_is]
-        exact ⟨start,stop,m.1,m.2,k,rfl,rfl,by omega,rfl,(known m there).2,x,s,subject,s_is,yes,no⟩
+        exact ⟨start,stop,m.1,m.2,k,rfl,rfl,by omega,rfl,(known m there).2,x,s,subject,s_is,yes,no,fun stays fit enc none_ => by
+          have e := (usual_encoding (known m there).2 (by rw [← is]; exact enc)).1
+          have size : c.data.size = data.val.length := by rw [is]; simp
+          have := full stays e none_ (by omega)
+          exact this⟩
 
 theorem count {m : SystemLink.Machine} : ∀ {pos next : Nat} {rs : List Record}, Split c m pos next rs → rs = [] ∨ pos+8*rs.length ≤ c.data.size := by
   intro pos next rs s

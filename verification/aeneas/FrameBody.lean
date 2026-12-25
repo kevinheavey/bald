@@ -57,7 +57,7 @@ structure Asked (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (�
   short : layout.eh.fde_count.val < 2^32
 
 /-- **The section and its table after `write_eh_frame`.** The bytes of the file outside both stay. -/
-theorem written {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out image : Image}
+theorem body_written {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out image : Image}
     {files : Slice (bald_input_types.ObjectFile (σ := σ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
     {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
     (given : Given par cache out files layout osec hdr c) {S : Frag → List Std.U8 → Prop} {new : Frag → Rows} {wrong : Frag → Prop} (asked : Asked layout c S new wrong)
@@ -126,5 +126,5 @@ theorem written {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecord
     have same_ : FrameTable.rows table.deref = numbers table.val := by unfold FrameTable.rows numbers; rw [table_]
     rwa [same_] at this
 
-#print axioms written
+#print axioms body_written
 end FrameBody
