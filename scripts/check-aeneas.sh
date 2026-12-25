@@ -8,12 +8,7 @@ if (( $# != 1 )) && [[ $# != 2 || ( ${2-} != --cli && ${2-} != --control && ${2-
 fi
 root=$(cd "$(dirname "$0")/.." && pwd)
 fork=$(cd "$1" && pwd)
-pin=e2526a50bfb7599a6656d06652c525b0edf908c9
-if [[ $(git -C "$fork" rev-parse HEAD) != "$pin" ||
-      $(git -C "$fork/charon" rev-parse HEAD) != "$(tail -1 "$fork/charon-pin")" ]]; then
-    echo "Expected kevinheavey/aeneas at $pin and its pinned Charon" >&2
-    exit 1
-fi
+"$root/scripts/check-aeneas-build.sh" "$fork"
 cd "$fork/backends/lean"
 unset LEAN_PATH
 "$root/scripts/check-lean-version.sh" "$PWD/lean-toolchain"
