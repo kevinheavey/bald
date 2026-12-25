@@ -88,6 +88,9 @@ def DiscardLast := seen [toStr "-x",toStr "--discard-none"] fun p =>
   (p.common.args.discard_locals,p.common.args.temporaries matches .All)
 def LoaderNamed := seen [toStr "-dynamic-linker",word] fun p =>
   (p.layout.args.dynamic_linker_given,text p.layout.args.dynamic_linker)
+/-- A short name leaves `-static` alone. -/
+def LoaderShort := seen [toStr "-I",word] fun p =>
+  (p.layout.args.dynamic_linker_long,text p.layout.args.dynamic_linker)
 def IdentityOff := seen [toStr "--build-id",toStr "--no-build-id"] (·.layout.build_id matches .Disabled)
 /-- What `-z` with this keyword makes of the first settings, with `now` on. -/
 def keyed (word : Std.Str) : Option (Bool × Bool × Bool) :=

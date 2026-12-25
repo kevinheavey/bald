@@ -284,7 +284,8 @@ StaticShared	args	args-output-mode:src/lib.rs	&& !args.common.shared	&& args.com
 IdentityOff	args	args-plain:src/lib.rs	layout.build_id.apply(BuildId::Disable, false)	layout.build_id.apply(BuildId::DefaultStyle, false)	some true	some false	CommandOptions	took_section
 KeywordLast	args	args-z-switches:src/lib.rs	"lazy" => (Self::Now, false)	"lazy" => (Self::Now, true)	some (false, true, false)	some (true, true, false)	CommandState	parse_switch
 RelroOff	args	args-z-switches:src/lib.rs	z.relro = on;	z.relro |= on;	some (true, false, true)	some (true, true, true)	CommandKeywords	set_keyword
-LoaderNamed	args	args-plain:src/lib.rs	layout.args.dynamic_linker_given = true;	layout.args.dynamic_linker_given = arg.is_empty();	some (true, [99])	some (false, [99])	CommandOptions	took_loader
+LoaderNamed	args	args-plain:src/lib.rs	layout.args.dynamic_linker_long = true;	layout.args.dynamic_linker_long = true; layout.args.dynamic_linker_given = arg.is_empty();	some (true, [99])	some (false, [99])	CommandOptions	took_loader
+LoaderShort	args	args-plain:src/lib.rs	matches!(arg, "-dynamic-linker" | "--dynamic-linker")	matches!(arg, "-dynamic-linker" | "--dynamic-linker" | "-I")	some (false, [99])	some (true, [99])	CommandOptions	took_short
 StackKeyword	args	args-z-switches:src/lib.rs	z.execstack = Some(on);	z.execstack = z.execstack.or(Some(on));	some false	some true	CommandKeywords	set_keyword
 LineMachine	args	args-tables:src/machine.rs	"elf_x86_64" => (Arch::X86_64, false)	"elf_x86_64" => (Arch::X32, false)	some (3, true, 1)	some (3, false, 1)	CommandTables	parse_target
 LineCount	args	args-plain:src/words.rs	left.value.is_none()	left.value.is_some()	some (2, false, 1)	some (2, false, 0)	CommandTaken	word_alone
