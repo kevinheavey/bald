@@ -747,6 +747,8 @@ PltRecordBack	plt-unwind	src/x86.rs	offset.checked_add(fde as u64 + 4)?	offset.c
 PltRecordPush	plt-unwind	src/x86.rs	{ 31 } else { 15 }	{ 31 } else { 31 }	[15, 11, 119, 8, 128, 0, 63, 26, 59]	[15, 11, 119, 8, 128, 0, 79, 26, 59]	PltRecord	described
 PltRecordRow	plt-unwind	src/x86.rs	(pc, record + u64::from(plan.fde))	(pc, record)	[1344, 4096, 8280]	[1344, 4096, 8256]	PltRecord	placed
 FrameRoomRows	layout-unwind	src/lib.rs	{ 4 + width } else { 8 + width	{ 4 + width } else { 4 + width	[36, 64, 8]	[32, 60, 8]	FrameRoom	table_size_exact
+FrameAttachSizes	layout-unwind	src/lib.rs	osec.size = table_size(eh);	osec.size = eh.size;	[96, 36]	[96, 96]	FrameAttach	room
+FrameAttachRecords	layout-unwind	src/lib.rs	settle(eh, count);	settle(eh, count); eh.size = 4;	96	4	FrameAttach	keeps
 IpltJumpNear	x86-retpoline	src/lib.rs	if endbr { 10 } else { 6 }	if endbr { 10 } else { 5 }	[255, 37, 2, 32, 0, 0, 144, 144]	[255, 37, 3, 32, 0, 0, 144, 144]	IpltJump	jump_exact
 IpltJumpBack	x86-retpoline	src/lib.rs	0x1e, 0xfa, 0xff, 0x25	0x1e, 0xfb, 0xff, 0x25	[243, 15, 30, 250, 255, 37, 246, 223, 255, 255, 144]	[243, 15, 30, 251, 255, 37, 246, 223, 255, 255, 144]	IpltJump	jump_exact
 PltEntryBack	x86-retpoline	src/plt.rs	at.wrapping_add(16)	at.wrapping_add(15)	[(288, [233, 208, 255, 255, 255])]	[(288, [233, 209, 255, 255, 255])]	PltWriter	entry_exact
