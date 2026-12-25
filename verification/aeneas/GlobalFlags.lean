@@ -144,13 +144,13 @@ private theorem more (f : Std.U8) : (has (f ||| 1#u8) 8#u8 ↔ has f 8#u8) ∧ (
   obtain ⟨a,b,c,d⟩ := all f.bv
   exact ⟨(known _ _ _ a).trans (known _ _ _ rfl).symm,(known _ _ _ b).trans (known _ _ _ rfl).symm,(known _ _ _ c).trans (known _ _ _ rfl).symm,(known _ _ _ d).2 rfl⟩
 
-/-- The same, before the flag for the loader. -/
+/-- The same, before the flag of a preemptible name. -/
 private structure Part (files : Slice bald_input_types.ObjectFile) (r : bald_resolve_types.Resolution) (policy : WeakPolicy) (id : GlobalId) (g : bald_resolve_types.Global) (preempt : Bool)
     (f : Std.U8) : Prop where
   library : has f 8#u8 ↔ Library g
   moves : has f 4#u8 ↔ Moves files r id g
   own : has f 16#u8 ↔ Own files r id g preempt
-  left : has f 1#u8 ↔ Open policy g preempt
+  left : has f 1#u8 ↔ Library g ∨ Open policy g preempt
 
 /-- Of a number that is known, each flag is known. -/
 macro "flags" : tactic => `(tactic| (refine ⟨known _ _ _ rfl |>.trans ?_,known _ _ _ rfl |>.trans ?_,known _ _ _ rfl |>.trans ?_,known _ _ _ rfl |>.trans ?_⟩))
@@ -175,11 +175,10 @@ private theorem of_section (o : bald_input_types.InputSymbolId) (d : g.def = .Se
     Every (section_flags files r id o (decide (preempt = true → g.visibility = 3#u8))) (Part files r policy id g preempt) := by
   unfold section_flags
   simp only [relaxable,base,ifunc]
-  refine Every.step fun a ha => Every.step fun i hi => Every.step fun s hs => Every.either (fun x => ?_) fun x => ?_
+  refine Every.step fun i hi => Every.step fun s hs => Every.either (fun x => ?_) fun x => ?_
   · subst x
     have sw : (do let i ← GlobalId.index id; swept r i) = ok true := by rw [hi,bind_ok]; exact hs
-    refine Every.known rfl (Every.value ?_)
-    split at ha <;> (rw [ok.injEq] at ha; subst ha) <;> flags <;> simp [Library,Moves,Own,Open,d,sw]
+    refine Every.either (fun _ => Every.known rfl (Every.known rfl (Every.value ?_))) fun _ => Every.value ?_ <;> flags <;> simp [Library,Moves,Own,Open,d,sw]
   · have sw : (do let i ← GlobalId.index id; swept r i) = ok false := by rw [hi,bind_ok,hs]; simpa using x
     refine Every.step fun i1 h1 => Every.step fun i2 h2 => Every.step fun file hf => Every.step fun sym hsym => Every.step fun b hb => ?_
     have here : Symbol files o sym := by
@@ -188,22 +187,13 @@ private theorem of_section (o : bald_input_types.InputSymbolId) (d : g.def = .Se
       exact ⟨file,by simpa using got hf,by simpa using got hsym⟩
     have only_ (P : bald_elf_abi.Sym → Prop) : (∃ s, Symbol files o s ∧ P s) ↔ P sym := ⟨fun ⟨s,x,y⟩ => here.unique x ▸ y,fun x => ⟨sym,here,x⟩⟩
     have abs : b = decide (sym.st_shndx = bald_elf_abi.SHN_ABS) := by simpa [bald_elf_abi.Sym.is_abs] using hb.symm
-    refine Every.step fun mv hm => Every.step fun fn hfn => Every.known rfl (Every.value ?_)
+    refine Every.step fun mv hm => ?_
     obtain ⟨ty,kind⟩ : ∃ ty, bald_elf_abi.Sym.sym_type sym = ok ty := ⟨_,rfl⟩
-    have vals : fn = 0#u8 ∧ ¬((preempt = true → g.visibility = 3#u8) ∧ ty = 10#u8) ∨ fn = 16#u8 ∧ (preempt = true → g.visibility = 3#u8) ∧ ty = 10#u8 := by
-      rw [← ten]
-      split at hfn
-      · rename_i own
-        rw [kind,bind_ok] at hfn
-        have own := of_decide_eq_true own
-        split at hfn <;> (rw [ok.injEq] at hfn; subst hfn)
-        · rename_i y; exact .inr ⟨rfl,own,y⟩
-        · rename_i y; exact .inl ⟨rfl,fun z => y z.2⟩
-      · rename_i own
-        rw [ok.injEq] at hfn; subst hfn
-        exact .inl ⟨rfl,fun z => own (decide_eq_true z.1)⟩
-    rcases vals with ⟨rfl,own⟩ | ⟨rfl,own⟩ <;>
-    split at ha <;> split at hm <;> (rw [ok.injEq] at ha hm; subst ha hm) <;> flags <;> simp_all [Library,Moves,Own,Open]
+    rw [kind,ten]
+    refine Every.either (fun own => Every.known rfl (Every.either (fun fn => Every.known rfl (Every.known rfl (Every.known rfl (Every.value ?_))))
+      fun fn => Every.known rfl (Every.value ?_))) fun own => Every.value ?_ <;>
+    split at hm <;> (rw [ok.injEq] at hm; subst hm) <;> flags <;> simp_all [Library,Moves,Own,Open]
+    all_goals exact fun p => own.resolve_left (by simp [p])
 
 theorem member (v : alloc.vec.Vec GlobalId) (sorted : v.val.Pairwise fun a b => a.val < b.val) {r} (run : core.slice.Slice.binary_search bald_input_types.GlobalId.Insts.CoreCmpOrd (alloc.vec.Vec.deref v) id = ok r) :
     core.result.Result.is_ok r = ok (decide (id ∈ v.val)) ∧ core.result.Result.is_err r = ok (!decide (id ∈ v.val)) := by
@@ -313,14 +303,11 @@ theorem global_flags (policy : FlagPolicy) (id : GlobalId) (g : bald_resolve_typ
   obtain ⟨files,r,policy,immediates⟩ := policy
   dsimp only at moving assigned weak_ ⊢
   have last (f : Std.U8) (h : Part files r policy id g preempt f) : Every (do
-      let i ← lift (f &&& 8#u8)
-      if i != 0#u8 then ok (f ||| 1#u8) else if preempt then ok (f ||| 1#u8) else ok f) (Says files r policy id g preempt) := by
+      if preempt then ok (f ||| 1#u8) else ok f) (Says files r policy id g preempt) := by
     obtain ⟨a,b,c,d⟩ := more f
-    have dyn : (f &&& 8#u8 != 0#u8) = true ↔ Library g := by rw [bne_iff_ne]; exact h.library
-    refine Every.known rfl (Every.either (fun x => Every.value ?_) fun x => Every.either (fun y => Every.value ?_) fun y => Every.value ?_)
-    · exact ⟨a.trans h.library,b.trans h.moves,c.trans h.own,by simp [d,dyn.1 x]⟩
+    refine Every.either (fun y => Every.value ?_) fun y => Every.value ?_
     · exact ⟨a.trans h.library,b.trans h.moves,c.trans h.own,by simp [d,y]⟩
-    · exact ⟨h.library,h.moves,h.own,h.left.trans (by simp [y,mt dyn.2 x])⟩
+    · exact ⟨h.library,h.moves,h.own,h.left.trans (by simp [y])⟩
   unfold global_flags_of definition_flags
   simp only [interposable,relaxable,base,dynamic,bind_ok,uncurry]
   refine Every.step fun f run => ?_
