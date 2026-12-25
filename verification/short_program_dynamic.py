@@ -1050,17 +1050,46 @@ def part_faults(test, d):
     refuse(test, links.make("unique", "gcc", "-shared", "other.o", "-Wl,-z,nounique,-z,unique", linkers=single), unique, alone)
     links.make("shared-again", "gcc", "-shared", "other.o", "-Wl,-z,unique,-z,nounique", linkers=single)
     # Entries that nothing uses, from an object that the checked command doesn't have. glibc looks for their names all the same.
-    (d / "leftover.c").write_text("""extern int aligned __attribute__((weak)), gone __attribute__((weak));
-      __attribute__((visibility("hidden"))) int *left[] = {&aligned, &gone};\n""")
+    (d / "uses.c").write_text("int f(void), plain(int); int uses(void) { return f() + plain(0); }\n")
+    (d / "uses.map").write_text("Q1 { global: uses; local: *; };\n")
+    (d / "leftover.c").write_text("""extern int aligned __attribute__((weak)), gone __attribute__((weak)), f_old(void); __asm__(".symver f_old,f@P1");
+      __attribute__((visibility("hidden"))) void *left[] = {&aligned, &gone, f_old};\n""")
+    (d / "open.c").write_text("""#include <dlfcn.h>\n#include <stdio.h>\nint main(int n, char **v) { void *p = dlopen(v[1], RTLD_NOW); int (*f)(void) = p ? (int (*)(void))dlsym(p, "uses") : 0;
+      if (!f) puts(dlerror()); return f ? f() : 1; }\n""")
+    run("gcc", "open.c", "-o", "open", cwd=d)
+    links.compile("uses.o", "uses.c", "-fPIC")
     links.compile("leftover.o", "leftover.c", "-fPIC")
+    strong = lambda x, i: (x.symbol(i)+4, bytes([0x10 | x.b[x.symbol(i)+4] & 15]))
+    def harmless(path):
+        x = Dynamic(path)
+        yield "optional names, and an older version of one that it insists on", x.b
+        yield "a name that only the command insists on", x.change(strong(x, x.names.index("aligned")))
+        if "Q1" in x.names:
+            yield "the name of its own version", x.change(x.number(x.entry(1, "gone")[0]+12, x.names.index("Q1"), "<I"))
     def leftover(path):
         x = Dynamic(path)
-        aligned, gone = (x.symbol(x.names.index(n)) for n in ("aligned", "gone"))
-        strong = lambda p: (p+4, bytes([0x10 | x.b[p+4] & 15]))
-        yield "a version that the library has for other names", x.change(strong(aligned), (aligned, x.b[x.symbol(x.names.index("plain")):][:4]))
-        yield "a name that only the file insists on", x.change(strong(gone))
-    made = links.make("leftover", "gcc", "-shared", "other.o", "leftover.o", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"])
-    refuse(test, {k: (path, [w for w in words if w != "leftover.o"]) for k, (path, words) in made.items()}, leftover, alone)
+        aligned = x.names.index("aligned")
+        yield "a version that the library has for other names", x.change(strong(x, aligned), (x.symbol(aligned), x.b[x.symbol(x.names.index("plain")):][:4]))
+        yield "a name that only the file insists on", x.change(strong(x, x.names.index("gone")))
+    made = links.make("leftover", "gcc", "-shared", "uses.o", "leftover.o", "-Wl,-u,aligned,--version-script=uses.map",
+                      each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider", f"-Wl,-rpath,{d / f'lib-{k}'}"])
+    made = {k: (path, [w for w in words if w != "leftover.o"]) for k, (path, words) in made.items()}
+    for linker, (path, words) in made.items():
+        for name, b in harmless(path):
+            copy = d / f"harmless.{linker}"
+            copy.write_bytes(b)
+            p = run(test.main, "--like", f"{path},{copy}", *words, cwd=d, ok=False)
+            assert p.returncode == 0, (linker, name, p.stdout, p.stderr)
+            # f gives 2 and plain 3.
+            p = run(d / "open", copy, ok=False)
+            assert p.returncode == 5, (linker, name, p.stdout)
+            print(f"  {path.name} with {name}: runs")
+    refuse(test, made, leftover, alone)
+    # glibc doesn't open those.
+    for linker, (path, _) in made.items():
+        for name, b in leftover(path):
+            (d / f"harmless.{linker}").write_bytes(b)
+            assert run(d / "open", d / f"harmless.{linker}", ok=False).returncode == 1, (linker, name)
     print("refused by one clause alone:", ", ".join(sorted(alone)))
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 

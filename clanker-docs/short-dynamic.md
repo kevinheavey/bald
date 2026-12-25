@@ -58,7 +58,9 @@ The work on the proof shows where the detailed description is too weak. It accep
 - an entry that nothing uses, if the loader can't find its name although the file insists on it: a library has the version, but not for this name; only an older, hidden version of the name
   exists; or no file of the command has the name, and a library only needs it once it calls it.
 
-The detailed description refuses all but the last two now. The short one accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
+The detailed description refuses all but the last two now. In one case it refuses right files, too: one object has a weak reference to an old
+version `f@P1`, and another needs the default one of `f`. All linkers then write a weak row for `f@P1`, and the detailed description asks for a strong one.
+The part `faults` has files for each kind of unused entry that the clause `names` accepts, and glibc opens them. The short one accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
 with an address in the program, which a library that asks without a version doesn't find.
 [short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
 Some of these are no gaps: the short checker also compares sections that nothing refers to, which both texts let a linker leave out. The short text is stricter
