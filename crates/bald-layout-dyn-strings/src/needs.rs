@@ -89,10 +89,10 @@ pub(crate) fn validate_version_count(next_index: usize) -> Result<()> {
     Ok(())
 }
 
-fn append_checked(dynstr: &mut Vec<u8>, text: &[u8]) -> Result<DynStringOffset> {
+pub(crate) fn append_checked(dynstr: &mut Vec<u8>, text: &[u8]) -> Result<DynStringOffset> {
     anyhow::ensure!(
         text.len() < u32::MAX as usize && dynstr.len() < u32::MAX as usize - text.len(),
-        "version requirement string table exceeds 4 GiB"
+        "version string table exceeds 4 GiB"
     );
     Ok(append_string(dynstr, text))
 }

@@ -845,14 +845,22 @@ fun _ both lens f => loop (fun (q : T2 × Std.Usize × alloc.vec.Vec A × alloc.
 "bald_parallel_write.prefetch_read" = "fun _ => ok ()"
 
 [layout-dyn-strings]
-roots = ["crate::base::append_each", "crate::base::grown", "crate::needs::assign", "{impl crate::needs::Name for _}", "crate::own::_::define_file", "crate::own::_::define_all", "crate::own::_::define_nodes", "crate::own::_::describe", "crate::own::_::explicit", "crate::own::node_number", "crate::needs::features"]
-include = ["bald_layout_types::_", "bald_dynamic::SharedObject", "bald_input_types::_", "bald_resolve_types::Global", "bald_resolve_types::_::strong_ref", "bald_resolve_types::_::FILE_BASE", "bald_resolve_types::StrongReference", "bald_elf_types::VER_NDX_LOCAL", "bald_elf_types::VER_NDX_GLOBAL", "bald_elf_types::VER_FLG_BASE", "bald_elf_types::VERSYM_HIDDEN", "bald_elf_hash::elf_hash"]
+roots = ["crate::base::append_each", "crate::base::grown", "crate::needs::assign", "{impl crate::needs::Name for _}", "crate::own::_::define_file", "crate::own::_::define_nodes", "crate::own::_::describe", "crate::own::_::explicit", "crate::own::node_number", "crate::needs::features", "crate::symbols::_::versions", "crate::versions::build_requirements", "crate::versions::build_definitions"]
+include = ["bald_layout_types::_", "bald_dynamic::SharedObject", "bald_input_types::_", "bald_resolve_types::Global", "bald_resolve_types::_::strong_ref", "bald_resolve_types::_::FILE_BASE", "bald_resolve_types::StrongReference", "bald_elf_types::VER_NDX_LOCAL", "bald_elf_types::VER_NDX_GLOBAL", "bald_elf_types::VER_FLG_BASE", "bald_elf_types::VERSYM_HIDDEN", "bald_elf_hash::elf_hash", "bald_resolve_types::_", "bald_layout_dyn_select::EffectiveDynamic", "bald_version_script::_::get", "bald_version_script::_::NONE", "bald_version_script::ExportNodes", "bald_version_script::VersionNode", "bald_version_script::VersionScript", "bald_version_script::_::nodes", "bald_version_script::_::has_named_version", "bald_version_script::_::default_node", "bald_version_script::_::lld", "bald_dso_definitions::DsoSym"]
 arbitrary = true
 parallel = true
 cases = "LoaderNamesCases"
-modules = { Straight = [], LoopRounds = [], LoaderNames = ["grown_exact", "append_exact", "each_readable"], MapLooks = [], PartialLoop = [], VersionText = ["names_plain"], OwnVersions = ["nodes_numbered", "all_defined", "bound_right", "explicit_right", "node_right", "described"], NumberedVersions = ["number"], LinkedVersions = ["aliases_numbered", "symbols_numbered"], GlibcFeatures = ["features_numbered", "features_right"], ListedNeeds = ["listed", "turned", "assigned"], NeedsWitness = ["numbered", "defined"] }
+modules = { Straight = [], LoopRounds = [], ParLaws = [], LoaderNames = ["grown_exact", "append_exact", "each_readable"], MapLooks = [], PartialLoop = [], VersionText = ["names_plain"], NumberedVersions = ["number"], OwnVersions = ["nodes_numbered", "bound_right", "explicit_right", "node_right", "described"], LinkedVersions = ["aliases_numbered", "symbols_numbered"], GlibcFeatures = ["features_numbered", "features_right"], ListedNeeds = ["listed", "turned", "assigned"], NeedsWitness = ["numbered", "defined"], ProvidedVersions = ["offered", "version_right", "versions_right"], SymbolVersions = ["filtered", "required"], ParseRun = [], MapRun = [], DefinedVersions = ["nodes_described", "scripted", "missing", "undeclared_", "numbers_right", "definitions_right"], SymbolVersionsWitness = ["leads"] }
 
 [layout-dyn-strings.models]
+"alloc.rcs.arc.Arc" = "T"
+"alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
+"bstr.bstring.BString" = "alloc.vec.Vec Std.U8"
+"bstr.bstring.BString.Insts.CoreOpsDerefDerefVecU8.deref" = "fun x => ok x"
+# A map gives its entries in an unknown order.
+"std.collections.hash.map.Iter" = "List (K × V)"
+"SharedAHashMap.Insts.CoreIterTraitsCollectIntoIteratorPairSharedAKSharedAVIter.into_iter" = "fun m => ok (core.slice.Slice.ties m.entries).val"
+"std.collections.hash.map.Iter.Insts.CoreIterTraitsIteratorIteratorPairSharedAKSharedAV.next" = "fun h => ok (h.head?, h.tail)"
 # A key has one entry, which `insert` replaces.
 "std.collections.hash.map.HashMap.insert" = "fun m k v => do let old ← std.collections.hash.map.search (core.borrow.Borrow.Blanket K) corecmpEqInst k m.entries; let es ← m.entries.foldrM (fun (e : K × V) (es : List (K × V)) => do let b ← corecmpEqInst.partialEqInst.eq k e.1; ok (if b then es else e :: es)) []; ok (old, ⟨(k, v) :: es⟩)"
 "alloc.vec.Vec.as_slice" = "fun v => ok (alloc.vec.Vec.deref v)"

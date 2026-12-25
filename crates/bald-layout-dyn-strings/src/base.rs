@@ -17,8 +17,7 @@ pub fn validate_dynstr_growth(current: usize, lengths: impl IntoIterator<Item = 
     Ok(())
 }
 
-/// The size of a table of `current` bytes after appending texts of these
-/// lengths, each with its NUL.
+/// The size of a table of `current` bytes after appending texts of these lengths, each with its NUL.
 fn grown(current: usize, lengths: impl IntoIterator<Item = usize>) -> Option<usize> {
     let mut total = current;
     for length in lengths {

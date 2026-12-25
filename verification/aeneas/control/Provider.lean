@@ -4,17 +4,16 @@ import DynSelectMir
 import Control_bald_dso_selection_policy
 import Control_bald_layout_dyn_common
 import Control_bald_layout_dyn_loader
-import Control_bald_layout_dyn_strings
 import Control_bald_dso_definitions
 import Control_bald_dynamic
 import Control_bald_elf_types
 
-/-! Check provider order, reference fallback and version filtering on the
+/-! Check provider order and reference fallback on the
 compiled paths. Membership, equality and iterator results are parameters. -/
 open Observe Aeneas.Control.Data Relr.Dynamic.Select
 open Control_bald_dso_selection_policy Control_bald_dso_definitions
 open Control_bald_layout_dyn_common Control_bald_layout_dyn_loader
-open Control_bald_layout_dyn_strings Control_bald_dynamic Control_bald_elf_types
+open Control_bald_dynamic Control_bald_elf_types
 namespace Provider
 set_option maxRecDepth 8192
 set_option maxHeartbeats 2500000
@@ -53,9 +52,7 @@ theorem predicates :
     separator data_fn_defaultVersion0Mut &&
     tests data_fn_selectProvider && hasType data_fn_typed &&
     writes data_fn_sttNoType [(0,"_0",.use (.int .u8 0))] &&
-    writes data_fn_refs [(0,"_4",.use (.copy "(*(*_1)._0)" .bool)),(0,"_0",.not (.move "_4" .bool))] &&
-    writes data_fn_versionFilter [(6,"_21",.use (.copy "(*(*_1)._1)" .bool)),
-      (7,"_22",.use (.copy "(*_18).18" .bool)),(8,"_23",.use (.copy "(*_18).21" .bool))] := by
+    writes data_fn_refs [(0,"_4",.use (.copy "(*(*_1)._0)" .bool)),(0,"_0",.not (.move "_4" .bool))] := by
   decide +kernel
 
 def providers : IO Unit := do
@@ -125,15 +122,10 @@ def fallback : IO Unit := do
         (if eq && ty != 0 then [1] else [])
   rejectChanges data_fn_typed hasType [
     (0,"_0",.binary .eq (.move "_4" .u8) (.read "bald_elf_types::STT_NOTYPE" .u8))]
-  require fn_versionFilter [(13,"::definition"),(14,"::and_then"),(15,"::map")]
-  decisions "require version" fn_versionFilter 3
-    (fun b => [(6,bit (b 0)),(7,bit (b 1)),(8,bit (b 2))])
-    (fun b => Mir.version (b 0) (b 1) (b 2))
-    [(9,"None",false),(10,"::index",true)] {entry := 6} [6,7,8]
 
 end Provider
 
 def main : IO Unit := do
   Provider.providers
   Provider.fallback
-  IO.println "Checked retained providers, fallback references, import types and version requirements."
+  IO.println "Checked retained providers, fallback references and import types."

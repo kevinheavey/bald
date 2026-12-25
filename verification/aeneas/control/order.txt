@@ -47,7 +47,6 @@ layout-dyn-common +identities groups::identities
 layout-dyn-common identities0Mut identities::{impl * for *::{closure}<*>}::call_mut
 layout-dyn-loader +retained bald_layout_dyn_loader::retained_direct
 layout-dyn-loader retainedDirect0Mut retained_direct::{impl * for *::{closure}<*>}::call_mut
-layout-dyn-strings +versionFilter build_requirements::{impl * for *::{closure#1}<*>}::call
 dso-definitions +importType DsoSym<*>}::import_type
 dynamic +defaultVersion SharedObject<*>}::default_version
 dynamic +separator default_version::{closure}::{promoted_const}

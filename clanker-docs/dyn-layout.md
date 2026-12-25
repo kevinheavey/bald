@@ -46,5 +46,6 @@ The Rust probes in `versions.rs` check GNU and LLD assignment and 4,096 historie
 every prefix. Among other things they check that a record stays weak while all its uses are, which the theorems leave open.
 Run the [focused suite](dyn-group.md) for the native probes.
 
-Not proved: that each symbol comes with the version of the right library, and that `build_definitions` passes
-on the nodes of the script and the versions of `.symver`.
+[SymbolVersions](../verification/aeneas/SymbolVersions.lean) is about all of `build_requirements`: each symbol comes with the version
+that its own library gives it. [DefinedVersions](../verification/aeneas/DefinedVersions.lean) is about all of `build_definitions`: the nodes of the script
+and the symbols that `.symver` binds lead to records with the right names. Not proved: which own versions are weak.

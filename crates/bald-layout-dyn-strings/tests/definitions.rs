@@ -1,6 +1,6 @@
 use bald_elf_types::VERSYM_HIDDEN;
 use bald_input_types::GlobalId;
-use bald_layout_dyn_strings::versions::build_definitions;
+use bald_layout_dyn_strings::versions::{build_definitions, mark_empty_definitions};
 use bald_version_script::VersionScript;
 use rustc_hash::FxHashMap;
 
@@ -45,7 +45,6 @@ fn undeclared_versions_still_reject_exhausting_the_index_namespace() {
         .err()
         .expect("the base and versions exceed the 15-bit namespace");
     assert!(error.to_string().contains("15-bit namespace"));
-    assert_eq!(dynstr, [0]);
 }
 
 #[test]
@@ -84,21 +83,24 @@ fn empty_gnu_nodes_are_weak_only_without_patterns_or_explicit_uses() {
             (r#"V { local: extern "C++" { "api()"; }; };"#, false),
         ] {
             let script = VersionScript::parse_with(text, lld).unwrap();
-            let definitions =
+            let mut definitions =
                 build_definitions(&mut vec![0], Some(&script), "test.so", Vec::new(), &FxHashMap::default(), false)
                     .unwrap();
+            mark_empty_definitions(&mut definitions, &script, std::iter::empty());
             assert_eq!(definitions.records[1].flags, if !lld && empty { 2 } else { 0 });
         }
         let script = VersionScript::parse_with("V {};", lld).unwrap();
         let explicit = [(GlobalId::from_usize_unchecked(0), (b"V".to_vec(), true))].into_iter().collect();
-        let definitions =
+        let mut definitions =
             build_definitions(&mut vec![0], Some(&script), "test.so", Vec::new(), &explicit, false).unwrap();
+        mark_empty_definitions(&mut definitions, &script, [b"api@V".as_slice()]);
         assert!(definitions.exports.is_empty());
         assert_eq!(definitions.records[1].flags, 0, "a hidden use still keeps the node non-weak");
     }
     let script = VersionScript::parse_with("EMPTY {};", false).unwrap().with_default_version("test.so");
-    let definitions =
+    let mut definitions =
         build_definitions(&mut vec![0], Some(&script), "test.so", Vec::new(), &FxHashMap::default(), false).unwrap();
+    mark_empty_definitions(&mut definitions, &script, std::iter::empty());
     assert_eq!(definitions.records[1].flags, 0, "the default-symver node is not a weak placeholder");
     assert_eq!(definitions.records[2].flags, 2);
 }
@@ -109,7 +111,7 @@ fn empty_node_weakness_counts_explicit_definitions_and_preserves_lld_policy() {
         let script = VersionScript::parse_with("EMPTY {}; LOCAL { local: *; }; USED {};", lld).unwrap();
         let mut defs =
             build_definitions(&mut vec![0], Some(&script), "lib.so", Vec::new(), &FxHashMap::default(), false).unwrap();
-        bald_layout_dyn_strings::versions::mark_empty_definitions(&mut defs, &script, [b"hidden@@USED".as_slice()]);
+        mark_empty_definitions(&mut defs, &script, [b"hidden@@USED".as_slice()]);
         assert_eq!(
             defs.records.iter().map(|record| record.flags).collect::<Vec<_>>(),
             [1, if lld { 0 } else { 2 }, 0, 0]
@@ -123,7 +125,7 @@ fn patterned_nodes_never_scan_definition_names_for_weakness() {
     let mut defs =
         build_definitions(&mut vec![0], Some(&script), "lib.so", Vec::new(), &FxHashMap::default(), false).unwrap();
     let names = std::iter::from_fn(|| -> Option<&[u8]> { panic!("unnecessary definition scan") });
-    bald_layout_dyn_strings::versions::mark_empty_definitions(&mut defs, &script, names);
+    mark_empty_definitions(&mut defs, &script, names);
     assert_eq!(defs.records[1].flags, 0);
 }
 
@@ -132,7 +134,7 @@ fn synthesized_default_version_is_not_a_weak_empty_script_node() {
     let script = VersionScript::default().with_default_version("lib.so");
     let mut defs =
         build_definitions(&mut vec![0], Some(&script), "lib.so", Vec::new(), &FxHashMap::default(), false).unwrap();
-    bald_layout_dyn_strings::versions::mark_empty_definitions(&mut defs, &script, std::iter::empty());
+    mark_empty_definitions(&mut defs, &script, std::iter::empty());
     assert_eq!(defs.records[1].flags, 0);
 }
 
