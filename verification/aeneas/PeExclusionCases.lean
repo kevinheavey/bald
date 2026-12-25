@@ -6,7 +6,7 @@ namespace PeExclusionCases
 
 /-- The lengths of the first name and of what follows it. -/
 def first (lld : Bool) (list : Str) : Option (Option (Nat × Nat)) :=
-  match (do let seps ← exclusion_separators lld; next_exclusion list seps).match with
+  match (do let seps ← exclusion_separators lld; bald_args_words.list.next_name list seps).match with
   | .ok r => some (r.map fun (a,b) => ((Slice.val a).length,(Slice.val b).length))
   | _ => none
 

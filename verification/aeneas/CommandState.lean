@@ -69,7 +69,7 @@ def hashed : bald_args_elf_formats.BuildIdHash → Option LinkFinish.BuildId
 /-- The build ID that Bald writes. -/
 def identity : bald_args_build_id.Selection → Option LinkFinish.BuildId
   | .Selected (.Hash h) => hashed h
-  | .Selected (.Uuid _) => some .uuid
+  | .Selected (.Uuid _) | .Random => some .uuid
   | .Selected (.Hex b) => some (.bytes ⟨(b.val.map (·.val.toUInt8)).toArray⟩)
   | .Disabled | .IgnoredStyle | .Invalid _ => none
 
@@ -446,18 +446,18 @@ def lengths (b : Bald σ) : List Nat :=
    b.dynamic.args.depaudit.val.length,b.dynamic.args.filter.val.length,b.dynamic.args.auxiliary.val.length,
    b.link.args.ignore_unresolved.val.length,b.dynamic.args.require_defined.val.length,
    b.layout.args.keep_unique.val.length,b.dynamic.args.wrap.val.length,b.link.args.target_options.val.length,
-   b.dynamic.exports.val.length,b.dynamic.args.exclude_libs.val.length,b.link.reports.traced.val.length]
+   b.dynamic.exports.val.length,b.link.reports.kept_names.val.length,b.link.reports.traced.val.length]
 
-/-- Room for `k` more words. -/
-structure Spare (b : Bald σ) (k : Nat) : Prop where
+/-- Room for `k` more words, and for `m` more names in lists of archives. -/
+structure Spare (b : Bald σ) (k m : Nat) : Prop where
   inputs : Room b.input b.stack k
   dirs : b.input.lib_dirs.val.length + k ≤ U32.max
   forced : b.dynamic.args.undefined.val.length + k ≤ U32.max
   plugins : b.link.args.plugins.val.length + k ≤ U32.max ∧ b.link.args.plugin_opts.val.length + k ≤ U32.max
-  names : ∀ n ∈ lengths b, n + k ≤ U32.max
+  names : (∀ n ∈ lengths b, n + k ≤ U32.max) ∧ b.dynamic.args.exclude_libs.val.length + m ≤ Usize.max
 
-theorem Spare.less {b : Bald σ} {k n : Nat} (h : Spare b k) (le : n ≤ k) : Spare b n := by
-  refine ⟨⟨?_,?_,?_,fun d gnu => ?_⟩,?_,?_,?_,fun m l => ?_⟩
+theorem Spare.less {b : Bald σ} {k n m : Nat} (h : Spare b k m) (le : n ≤ k) : Spare b n m := by
+  refine ⟨⟨?_,?_,?_,fun d gnu => ?_⟩,?_,?_,?_,fun m l => ?_,h.names.2⟩
   · have := h.inputs.inputs; omega
   · have := h.inputs.stack; omega
   · have := h.inputs.ordinal; omega
@@ -465,7 +465,10 @@ theorem Spare.less {b : Bald σ} {k n : Nat} (h : Spare b k) (le : n ≤ k) : Sp
   · have := h.dirs; omega
   · have := h.forced; omega
   · have := h.plugins; omega
-  · have := h.names m l; omega
+  · have := h.names.1 m l; omega
+
+theorem Spare.fewer {b : Bald σ} {k n m : Nat} (h : Spare b k m) (le : n ≤ m) : Spare b k n :=
+  ⟨h.inputs,h.dirs,h.forced,h.plugins,h.names.1,by have := h.names.2; omega⟩
 
 inductive Section | collect (on : Bool) | index (on : Bool) | identity (on : Bool)
 

@@ -79,7 +79,7 @@ theorem link : ∃ x, bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.defa
     x.args.target_options.val = [] ∧ x.z.flags.symbols.dynamic_undefined_weak = none ∧ x.args.gc_keep_exported = false ∧
     x.z.flags.execstack_if_needed = false ∧ x.unresolved_diagnostics.keep_output = false ∧ x.z.flags.gnu_flags_1.val = 0 ∧
     x.args.gc_report = .Disabled ∧ x.reports.stack_error = none ∧ x.reports.stack = none ∧ x.reports.writable_code_error = none ∧
-    x.reports.writable_code = none ∧ x.reports.cross_reference = none ∧ x.reports.traced.val = [] := by
+    x.reports.writable_code = none ∧ x.reports.cross_reference = none ∧ x.reports.traced.val = [] ∧ x.reports.kept_names.val = [] := by
   simp [bald_args_state.ElfLinkState.Insts.CoreDefaultDefault.default,bald_args_exports.Reports.Insts.CoreDefaultDefault.default,
     bald_args_elf.LinkingArgs.Insts.CoreDefaultDefault.default,
     bald_args_unresolved.DiagnosticPolicy.Insts.CoreDefaultDefault.default,

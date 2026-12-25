@@ -1,8 +1,8 @@
 //! Options whose value is one of a few words, or an address.
-use bald_args_build_id::{Selection, styled};
+use bald_args_build_id::{Selection, Style, styled};
 use bald_args_common::IcfArg;
 use bald_args_elf::{BuildId, DebugCompress, HashStyle, OrphanHandling, SortCommon, Unresolved};
-use bald_args_elf_formats::{BuildIdHash, relocation_packing::PackingFormat};
+use bald_args_elf_formats::relocation_packing::PackingFormat;
 use bald_args_state::{CommonState, ElfLayoutState, ElfLinkState, IcfRequest, InputState};
 use bald_args_words::number::address;
 use bald_args_words::{identity, keyword};
@@ -12,7 +12,7 @@ pub enum Choice {
     Hash(HashStyle),
     Orphans(OrphanHandling),
     Undefined(Unresolved),
-    Identity(Option<BuildIdHash>),
+    Identity(Style),
     Compression(DebugCompress),
     /// The address of an executable that cannot move.
     Base(u64),
@@ -82,8 +82,9 @@ impl Choice {
             Self::Hash(style) => layout.args.hash_style = style,
             Self::Orphans(policy) => link.args.orphan_handling = policy,
             Self::Undefined(mode) => link.z.unresolved.set_mode(mode),
-            Self::Identity(None) => layout.build_id = Selection::Disabled,
-            Self::Identity(Some(hash)) => layout.build_id = Selection::Selected(BuildId::Hash(hash)),
+            Self::Identity(Style::Off) => layout.build_id = Selection::Disabled,
+            Self::Identity(Style::Random) => layout.build_id = Selection::Random,
+            Self::Identity(Style::Hash(hash)) => layout.build_id = Selection::Selected(BuildId::Hash(hash)),
             Self::Base(address) => common.args.image_base = Some(address),
             // `settle_front` puts them into the list for all sections.
             Self::Text(address) => layout.args.control.short_segment_starts[0] = Some(address),

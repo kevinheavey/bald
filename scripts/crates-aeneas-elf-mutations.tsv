@@ -313,7 +313,7 @@ KeepSet	args	args-tables:src/request.rs	link.args.gc_keep_exported = true	link.a
 PagesRow	args	args-tables:src/request.rs	"--no-omagic" => Self::Pages { omagic: true, on: false }	"--no-omagic" => Self::KeepExported	some (2, false, true)	some (2, false, false)	CommandTables	parse_request
 KeywordUndefined	args	args-z-words:src/lib.rs	z.unresolved.set_undefs()	z.unresolved.set_defs()	some (2, false, true)	some (2, false, false)	CommandKeywords	set_keyword
 LoaderMark	args	args-z-loader:src/lib.rs	"nodump" => flags.dt_flags_1 |= DF_1_NODUMP	"nodump" => flags.dt_flags_1 |= DF_1_NODUMP | 1	some (2, false, 4096)	some (2, false, 4097)	CommandKeywords	flag_eq
-ChoiceRow	args	args-build-id:src/lib.rs	"md5" => Some(BuildIdHash::Md5)	"md5" => Some(BuildIdHash::Sha1)	some (1, false, true)	some (1, false, false)	CommandTables	parse_choice
+ChoiceRow	args	args-build-id:src/lib.rs	"md5" => Style::Hash(BuildIdHash::Md5)	"md5" => Style::Hash(BuildIdHash::Sha1)	some (1, false, true)	some (1, false, false)	CommandTables	parse_choice
 ChoiceSet	args	args-tables:src/choice.rs	if on { PackingFormat::Relr } else { PackingFormat::None }	if on { PackingFormat::None } else { PackingFormat::Relr }	some (2, false, true)	some (2, false, false)	CommandNamed	set_choice
 ChooseNext	args	args-plain:src/words.rs	!matches!(arg, "--build-id" | "--icf" |	!matches!(arg, "--build-id" |	some (0, false, false)	some (2, false, true)	CommandTaken	choose_none
 MapLast	args	args-tables:src/named.rs	common.print_map = false;	common.print_map &= true;	some false	some true	CommandNamed	set_named
@@ -332,7 +332,11 @@ ErrorSet	args	args-tables:src/request.rs	link.reports.stack_error = Some(true)	l
 DataPlaced	args	args-tables:src/choice.rs	"-Tdata" => Self::Data(address(value)?)	"-Tdata" => Self::Bss(address(value)?)	some (1, false, [none, some 4096, none])	some (1, false, [none, none, some 4096])	CommandTables	parse_choice
 CompactStatic	args	args-tables:src/request.rs	if on {	if !on {	some (1, false, true)	some (1, false, false)	CommandRequests	set_request
 NumberSettled	args	args-values:src/lib.rs	state.args.defsyms.push((name, value));	state.args.defsyms.push((name, value & 1));	some [("c", 6), ("d", 7)]	some [("c", 0), ("d", 1)]	CommandSettle	stored
-ArchiveKept	args	args-tables:src/request.rs	dynamic.args.exclude_libs.push(value.into())	dynamic.exports.push(Export::Pattern(value.into()))	some (2, false, 1, 0)	some (2, false, 0, 1)	CommandRequests	set_asked
+ArchiveKept	args	args-tables:src/request.rs	exclude(value, &mut dynamic.args.exclude_libs)	exclude(value, &mut Vec::new())	some (2, false, 1)	some (2, false, 0)	CommandRequests	set_asked
+ArchiveList	args	args-words:src/list.rs	&[',', ':']	&[',', ';']	some (2, false, 3)	some (2, false, 2)	CommandRequests	excluded_names
+SonameKept	args	args-tables:src/named.rs	link.reports.kept_names.push(common.args.fatal_warnings);	link.reports.kept_names.push(common.args.fatal_warnings); common.args.soname = None;	some (2, false, true, [false])	some (2, false, false, [false])	CommandNamed	set_named
+MarkersHidden	args	args-z-words:src/feature.rs	start_stop_visibility = Some(2)	start_stop_visibility = Some(1)	some (2, false, some 2)	some (2, false, some 1)	CommandKeywords	set_keyword
+IdentityRandom	args	args-build-id:src/lib.rs	"uuid" => Style::Random	"uuid" => Style::Off	some (1, false, true)	some (1, false, false)	CommandTables	parse_choice
 VersionsKept	args	args-tables:src/request.rs	Export::Versions(Source {	Export::List(Source {	some (2, false, [[99]])	some (2, false, [[]])	CommandRequests	set_asked
 NumberDefined	args	args-tables:src/request.rs	name: name.into(), value,	name: name.into(), value: value & 1,	some (1, false, [([99], 6)])	some (1, false, [([99], 0)])	CommandRequests	set_defined
 IdentityBytes	args	args-words:src/identity.rs	bytes.push(high | low)	bytes.push(high & low)	some (1, false, [28])	some (1, false, [0])	CommandIdentity	bytes_ok
