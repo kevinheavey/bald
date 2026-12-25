@@ -606,16 +606,19 @@ def random_object(rng, name, names):
 
 def part_select(test, d):
     """Random commands load the same files in the same order as GNU ld, whose trace names them."""
-    rng, compared, members = random.Random(5), 0, 0
+    rng, compared, members, early = random.Random(5), 0, 0, 0
     names = [f"n{i}" for i in range(9)]
     (d / "start.s").write_text(".globl _start\n_start: .long n0, n1\n")
     run("gcc", "-c", "start.s", cwd=d)
+    # The entry symbol loads a member, too. A file for other tools counts for nothing.
+    (d / "notes").write_text("text")
+    run("ar", "rc", "start.a", "notes", "start.o", cwd=d)
     for turn in range(150):
         objects = [f"o{turn}_{i}" for i in range(9)]
         for o in objects:
             (d / f"{o}.s").write_text(random_object(rng, o, names))
         run("gcc", "-c", *(f"{o}.s" for o in objects), cwd=d)
-        words, left = ["start.o"], objects[:]
+        words, left = [rng.choice(["start.o", "start.o", "start.a"])], objects[:]
         while left:
             n = rng.randint(1, 4)
             some, left = left[:n], left[n:]
@@ -630,12 +633,21 @@ def part_select(test, d):
             words = [*words[:i], "--start-group", *words[i:j], "--end-group", *words[j:]]
         if rng.random() < 0.2:
             words = ["-u", rng.choice(names), *words]
+        if rng.random() < 0.2:
+            words = ["-e", rng.choice(names), *words]
         p = run(test.directory / "bfd" / "ld", "-static", *words, "--trace", "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
         theirs = re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)
         ours = re.findall(rf"mark_(o{turn}_\d)", run(test.main, "--files", *words, cwd=d).stdout)
+        if ours != theirs and "--start-group" in words:
+            # GNU ld only searches a group again if a new undefined name appeared, so it can miss the definition of a COMMON variable.
+            i, j = words.index("--start-group"), words.index("--end-group")
+            p = run(test.directory / "bfd" / "ld", "-static", *words[:j+1], *words[i:], "--trace", "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
+            theirs = list(dict.fromkeys(re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)))
+            early += 1
         assert ours == theirs, (words, ours, theirs, p.stderr)
         compared, members = compared+1, members+len(theirs)
-    print(f"  {compared} random commands select the same {members} files in the same order as GNU ld")
+    assert early <= 3, early
+    print(f"  {compared} random commands select the same {members} files in the same order as GNU ld, {early} of them only if it searches a group twice")
 
 
 def part_threads(test, d):
@@ -651,7 +663,31 @@ def part_threads(test, d):
     test.linkers = linkers
 
 
-PARTS = {"select": part_select, "c": part_c, "gc": part_gc, "old": part_old, "threads": part_threads, "pie": part_pie, "bare": part_bare, "cxx": part_cxx, "table": part_table}
+def part_proved(test, d):
+    """The checker with a proof reads the command by itself. It accepts each program, and none with a fault."""
+    if test.proved is None:
+        return print("  skipped without --proved")
+    for name, command, status, damage in (
+            ("c", ["gcc", "-static", "first.o", "second.o"], 224, damaged), ("gc", ["gcc", "-static", "-Wl,--gc-sections", "first.o", "second.o"], 224, None),
+            ("table", ["g++", "-static", "-Wl,--eh-frame-hdr", "main.o"], 0, unwinding), ("bare", ["gcc", "-static", "-nostdlib", "-Wl,--build-id=none", "bare.o"], 40, None)):
+        words = test.words(*command)
+        for linker in test.linkers:
+            # LLD takes the members of libstdc++ in another order.
+            if (name, linker) == ("table", "lld"):
+                continue
+            path, _ = test.link(f"proved-{name}", linker, *command)
+            assert run(path, ok=False).returncode == status, path
+            paths = [path]
+            for fault, b in damage(path) if damage else ():
+                paths.append(d / f"{path.name}-{fault}")
+                paths[-1].write_bytes(b)
+            good, *bad = run(test.proved, ",".join(map(str, paths)), *words, cwd=d, ok=False).stdout.splitlines()
+            assert good == f"correct {path}", good
+            assert len(bad) == len(paths)-1 and not any(line.startswith("correct ") for line in bad), bad
+            print(f"  {path.name}: accepted, and {len(bad)} copies with a fault are not")
+
+
+PARTS = {"select": part_select, "c": part_c, "gc": part_gc, "old": part_old, "threads": part_threads, "pie": part_pie, "bare": part_bare, "cxx": part_cxx, "table": part_table, "proved": part_proved}
 
 
 def main():
@@ -661,6 +697,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("main", type=Path)
     parser.add_argument("--linker", action="append", required=True, metavar="NAME=PATH")
+    parser.add_argument("--proved", type=Path, help="the compiled ShortVerdictMain")
     parser.add_argument("--part", action="append", choices=parts, help="run only this part")
     args = parser.parse_args()
     linkers = dict(x.split("=", 1) for x in args.linker)
@@ -672,7 +709,9 @@ def main():
             flags = ["-O1", "-fcommon", "-ffunction-sections", "-c"]
             run("gcc", *flags, "first.c", "second.c", "bare.s", cwd=d)
             run("g++", *flags, "main.cc", cwd=d)
-            parts[part](Test(args.main.resolve(), linkers, d), d)
+            test = Test(args.main.resolve(), linkers, d)
+            test.proved = args.proved and args.proved.resolve()
+            parts[part](test, d)
             print(f"{part}: right for {', '.join(linkers)}", flush=True)
 
 

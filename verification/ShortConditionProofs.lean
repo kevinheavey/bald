@@ -244,11 +244,11 @@ theorem tidy_spec (ok : c.tidy = true) {i' s : Nat} {o : Object} (hi : i' < c.pr
     | zero => exact next i hj
     | succ n ih => exact Nat.lt_trans (ih (by omega)) (next (i+n+1) hj)
 
-theorem usual_all (ok : c.unusual = []) : (∀ p ∈ c.ordinary, p.2 = true) ∧ (c.loaded = false → c.view.kind = 2 → ∀ p ∈ c.alone, p.2 = true) := by
+theorem usual_all (ok : c.unusual = []) : (∀ p ∈ c.ordinary, p.2 = true) ∧ (c.loaded = false → c.view.kind = 2 → c.options.tolerant = false ∧ c.options.ignored = [] → ∀ p ∈ c.alone, p.2 = true) := by
   unfold Case.unusual at ok
   rw [List.map_eq_nil_iff,List.filter_eq_nil_iff] at ok
-  refine ⟨fun p mem => by simpa using ok p (List.mem_append_left _ mem),fun loaded kind p mem => ?_⟩
-  simpa using ok p (List.mem_append_right _ (by rw [loaded,kind]; exact mem))
+  refine ⟨fun p mem => by simpa using ok p (List.mem_append_left _ mem),fun loaded kind strict p mem => ?_⟩
+  simpa using ok p (List.mem_append_right _ (by rw [loaded,kind,strict.1,strict.2]; exact mem))
 
 /-- A file without unusual unwind records. -/
 theorem usual_file (h : Fixed c first last) (ok : c.unusual = []) : Calm c ∧ Once c ∧ c.tidy = true := by

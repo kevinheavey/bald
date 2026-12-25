@@ -160,7 +160,7 @@ structure Passed (p : Selection) (b : ByteArray) (extra : List SystemLink.Meanin
 theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀ n : String, SystemLink.letters n ∈ asked ↔ n ∈ (SystemLink.request o).wanted) {gs : List Group}
     {inputs : List SystemLink.Input} (same : Choosing.Pairs SameInput gs inputs) {y : SystemLink.Image} (ok : SystemLink.prepare o inputs = .ok y)
     {p : Selection} (plan : p.options = y.plan.options ∧ p.link = y.plan.link ∧ p.atoms = y.plan.atoms)
-    (named : ∀ f < (select #[] asked gs).size, p.named.contains f = !(select #[] asked gs)[f]!.member)
+    (named : ∀ f < (select #[] asked gs).size, f < p.link.source.files.size → (select #[] asked gs)[f]!.member = false → p.named.contains f = true)
     {b : ByteArray} {extra : List SystemLink.Meaning.Section} {w : Places} {f : File} (found : Passed p b extra w f)
     {r : Request} (ask : Agreed o r) : Links (select #[] asked gs) b r := by
   obtain ⟨fate,index_,settled_,options,link⟩ := prepare_plain ok fun fate index h => by
@@ -190,7 +190,7 @@ theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀
   obtain ⟨kind,loaded⟩ := found.fixed
   obtain ⟨usual,alone_⟩ := usual_all found.usual
   have usual : ∀ t ∈ c.ordinary, t.2 = true := usual
-  have alone_ := alone_ loaded kind
+  have alone_ := alone_ loaded kind (by rw [options_]; exact simple.strict)
   have rest : ∀ {n : String} {v : Bool}, (n,v) ∈ c.alone → v = true := fun mem => alone_ _ mem
   have titled : c.titled = true := rest (n := "names") (by simp [Case.alone])
   have typed : c.typed = true := rest (n := "types") (by simp [Case.alone])
@@ -305,7 +305,7 @@ theorem links {o : Options} (simple : Simple o) {asked : List Name} (names : ∀
     untouched := rest (n := "untouched") (by simp [Case.alone])
     marked := rest (n := "marked") (by simp [Case.alone]) }
   have requested : Requested x c (storageOf c.link x.size) r := {
-    members := fun i hi own => named _ (src.own i hi own).1
+    members := fun i hi own => named _ (src.own i hi own).1 (Nat.lt_of_lt_of_le (src.own i hi own).1 small)
     index := fun e => by rw [options_]; exact ask.index e
     entry := by rw [options_]; exact ask.entry
     asks := fun e => by rw [options_] at e; exact absurd e (by rw [ask.stack]; exact Bool.false_ne_true)
