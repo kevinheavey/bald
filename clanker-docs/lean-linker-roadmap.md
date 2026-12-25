@@ -2436,8 +2436,7 @@ indirect function with different addresses, in static Rust programs. It also fou
 - **The command.** `asked_correct` leads from the program that a command asks for to the short description, if `agrees` holds for the command. The top theorem about Bald can ask for
   `agrees` next to `Covers`, which a program can test.
 - **Static programs.** The description has [LLD's rules for archives](short-program.md#in-plain-words) as a second mode (`--flavor ld.lld`). Prove
-  that the Lean linker selects the same files, as it does in random commands. By these rules it should leave a missing weak name at zero if there is no
-  library, as LLD and Bald do. Then `--icf`.
+  that the Lean linker selects the same files, as it does in random commands. Then `--icf`.
   Test the replacements for APX instructions, which need a newer assembler.
 - **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
   By LLD's rules (`--flavor ld.lld`), `--wrap` with a library is missing, and a COMMON name that a library defines as a variable.
