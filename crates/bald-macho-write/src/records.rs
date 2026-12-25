@@ -15,17 +15,23 @@ use crate::{is_exported, output_section_number};
 use bald_macho_write_inputs::View;
 use rustc_hash::FxHashMap;
 
+use bald_macho_strtab::{Chunk, Claims};
 use bald_macho_symtab_events::{Event, Name, symbol};
 
+/// One stage's chunks of the symbol table, one for each object, numbered from
+/// `first` on.
 pub(crate) fn per_object<'data, S: Send>(
     par: &Par,
     input: &View<'_, 'data>,
+    (claims, first): (&Claims, usize),
     init: impl Fn() -> S + Sync + Send,
     events: impl Fn(&mut S, ObjectId, &'data MachoObject<'data>) -> Result<Vec<Event<'data>>> + Sync + Send,
-) -> Result<Vec<Vec<Event<'data>>>> {
+) -> Result<Vec<Chunk<'data>>> {
     par.iter(input.objects)
         .enumerate()
-        .map_init(init, |state, (index, object)| events(state, ObjectId::from_usize_unchecked(index), object))
+        .map_init(init, |state, (index, object)| {
+            Ok(claims.chunk(first + index, events(state, ObjectId::from_usize_unchecked(index), object)?))
+        })
         .collect()
 }
 

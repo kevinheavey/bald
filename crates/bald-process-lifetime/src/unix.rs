@@ -55,6 +55,11 @@ pub fn end_by(signal: libc::c_int) {
         exit_now(1);
     }
     reraise(signal);
+    // The first process of a container (a pid namespace) does not die of its
+    // own signals. Any other takes this one on leaving the handler.
+    if nix::unistd::getpid().as_raw() == 1 {
+        exit_now(128 + signal);
+    }
 }
 
 /// Wait in a signal handler for other threads to be `done`, which normally
@@ -133,6 +138,34 @@ pub fn report_file_size_limit() {
 
 #[cfg(test)]
 mod tests {
+    /// The kernel discards the signals a pid namespace's first process sends itself.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_signal_ends_the_first_process_of_a_pid_namespace() {
+        use std::os::unix::process::ExitStatusExt as _;
+        const CHILD: &str = "BALD_TEST_ENDED_BY_SIGNAL";
+        if std::env::var_os(CHILD).is_some() {
+            super::end_by(nix::libc::SIGTERM);
+            unreachable!("the signal did not end the process");
+        }
+        let run = |mut command: std::process::Command| {
+            let test = "unix::tests::a_signal_ends_the_first_process_of_a_pid_namespace";
+            command.env(CHILD, "1").args(["--exact", test]).output().unwrap().status
+        };
+        let program = std::env::current_exe().unwrap();
+        assert_eq!(run(std::process::Command::new(&program)).signal(), Some(nix::libc::SIGTERM));
+        let unshare = || {
+            let mut unshare = std::process::Command::new("unshare");
+            unshare.args(["--user", "--pid", "--fork"]);
+            unshare
+        };
+        if unshare().arg("true").output().is_ok_and(|output| output.status.success()) {
+            let mut command = unshare();
+            command.arg(&program);
+            assert_eq!(run(command).code(), Some(128 + nix::libc::SIGTERM));
+        }
+    }
+
     /// Several of a plugin's threads can fail at once. The first to end the
     /// process must finish removing the directories.
     #[test]

@@ -74,7 +74,7 @@ fn section_secrel_and_image_relative_fields_share_effective_target_coordinates()
             Le::put_at(&mut fields, 0, 7u32);
             Le::put_at(&mut fields, 4, 2u16);
             fields[6..].copy_from_slice(&7u32.to_le_bytes());
-            relocate(&object, 0, &mut fields, 0, &context).unwrap();
+            relocate(&object, 0, &mut fields, 0, &context, None).unwrap();
             let mapped = !target.absolute() && target.rva >= 0x3000;
             assert_eq!(word(&fields, 0), if mapped { (target.rva - 0x3000) as u32 + 7 } else { 7 });
             assert_eq!(Le::get_at::<u16>(&fields, 4), if mapped { 5 } else { 6 });
@@ -123,7 +123,7 @@ fn merged_source_secrel_counts_from_its_destination() {
     };
     let mut fields = [0u8; 10];
     Le::put_at(&mut fields, 0, 7u32);
-    relocate(&object, 0, &mut fields, 0, &context).unwrap();
+    relocate(&object, 0, &mut fields, 0, &context, None).unwrap();
     assert_eq!(word(&fields, 0), 0x90 + 7);
     assert_eq!(Le::get_at::<u16>(&fields, 4), 3);
 }

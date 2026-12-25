@@ -356,6 +356,7 @@ fn apply(o: &CoffObject<'_>, si: usize, c: &Context, previous: Option<&Bindings>
     }
     Some(bytes)
 }
+/// What [`Context::encode`] records of an object, or nothing if it cannot be patched.
 #[expect(clippy::too_many_arguments)]
 pub fn record(
     oi: usize,
@@ -367,32 +368,17 @@ pub fn record(
     image: &[u8],
     protected: Option<usize>,
     state: &[u8],
-) -> Option<Vec<u8>> {
+) -> Option<Context> {
     let has_pdb = p.debug_plan.as_ref().is_some_and(|p| p.has_pdb());
     if has_pdb && state.is_empty() {
         return None;
     }
-    let outputs = p
-        .outsecs
-        .iter()
-        .map(|s| OutSec {
-            number: s.number,
-            name: s.name.clone(),
-            chars: s.chars,
-            align: s.align,
-            size: s.size,
-            rva: s.rva,
-            file_off: s.file_off,
-            has_raw: s.has_raw,
-            initialized_size: s.initialized_size,
-        })
-        .collect();
     let locals = symbols.local_rvas.object(oi, o, &p.placements[oi])?;
     let mut c = Context {
-        sections: Vec::new(),
-        outputs,
+        sections: Vec::with_capacity(o.sections.len()),
+        outputs: p.outsecs.clone(),
         locals: (0..locals.len()).map(|index| locals.get(index).unwrap_or(bald_pe_write_plan::NO_RVA)).collect(),
-        defs: Vec::new(),
+        defs: Vec::with_capacity(o.symbols.len()),
         publics: Vec::new(),
         code_publics: opts.gnu_symbols,
         image_base: opts.image.base,
@@ -438,7 +424,7 @@ pub fn record(
         let debug = has_pdb && !sensitive && matches!(name, b".debug$S" | b".debug$T" | b".debug$P" | b".debug$H");
         let len = sh.size_of_raw_data as usize;
         let capacity = if editable && !is(name, b".pdata") { plan::incremental_slot(o, si) as usize } else { len };
-        let mut relocs = Vec::new();
+        let mut relocs = Vec::with_capacity(if editable { o.relocs(si).len() } else { 0 });
         if editable {
             for r in o.relocs(si) {
                 let symbol = o.symbols.get(r.symbol.index())?;
@@ -556,84 +542,102 @@ pub fn record(
     for (section, proof) in c.sections.iter_mut().zip(sections) {
         section.proof = proof;
     }
-    Some(encode(&c, state))
+    Some(c)
 }
 fn encode(c: &Context, state: &[u8]) -> Vec<u8> {
-    let mut out = b"PDBGCTXT".to_vec();
-    out.extend_from_slice(&c.proof);
-    put(&mut out, c.image_base as usize);
-    blob(&mut out, state);
-    blob(&mut out, c.source_path.as_bytes());
-    put(&mut out, c.outputs.len());
-    for s in &c.outputs {
-        blob(&mut out, &s.name);
-        for v in [
-            s.chars as usize,
-            s.align as usize,
-            s.size as usize,
-            s.rva as usize,
-            s.file_off as usize,
-            usize::from(s.has_raw),
-            s.initialized_size.map_or(usize::MAX, |size| size as usize),
-            usize::from(s.number()),
-        ] {
-            put(&mut out, v);
-        }
+    let mut out = Vec::new();
+    c.encode(state, &mut out);
+    out
+}
+impl Context {
+    /// How much `encode` writes.
+    pub fn encoded_len(&self, state: &[u8]) -> usize {
+        let outputs: usize = self.outputs.iter().map(|s| 72 + s.name.len()).sum();
+        let section = |s: &Section| 112 + s.chunks.len() * 24 + s.relocs.len() * 56 + s.protected.len() * 16;
+        let sections: usize = self.sections.iter().map(section).sum();
+        let symbols = self.locals.len() * 24 + self.publics.len() * 8;
+        88 + state.len() + self.source_path.len() + outputs + symbols + sections
     }
-    put(&mut out, c.locals.len());
-    for (&local, def) in c.locals.iter().zip(&c.defs) {
-        put(&mut out, local as usize);
-        put(&mut out, def.map_or(usize::MAX, |d| d.0 as usize));
-        put(&mut out, def.map_or(usize::MAX, |d| d.1.index()));
-    }
-    put(&mut out, c.publics.len());
-    for &i in &c.publics {
-        put(&mut out, i);
-    }
-    put(&mut out, usize::from(c.code_publics));
-    put(&mut out, c.sections.len());
-    for s in &c.sections {
-        for n in [
-            s.placement.out.index(),
-            s.placement.off as usize,
-            usize::from(s.placement.dropped()),
-            usize::from(s.placement.folded) | usize::from(s.placement.local_only) << 1,
-            s.len,
-            s.capacity,
-            usize::from(s.editable),
-            usize::from(s.debug),
-            s.fill as usize,
-            s.chunks.len(),
-        ] {
-            put(&mut out, n);
-        }
-        for &(a, b, n) in &s.chunks {
-            put(&mut out, a);
-            put(&mut out, b);
-            put(&mut out, n);
-        }
-        put(&mut out, s.relocs.len());
-        for r in &s.relocs {
-            for n in [
-                r.symbol,
-                usize::from(r.call),
-                r.kind as usize,
-                usize::from(r.absolute),
-                r.rva as usize,
-                r.place.offset().map_or(usize::MAX, |n| n as usize),
-                r.place.number().map_or(usize::MAX, usize::from),
+    pub fn encode(&self, state: &[u8], out: &mut Vec<u8>) {
+        let len = self.encoded_len(state);
+        out.reserve(len);
+        let end = out.len() + len;
+        out.extend_from_slice(b"PDBGCTXT");
+        out.extend_from_slice(&self.proof);
+        put(out, self.image_base as usize);
+        blob(out, state);
+        blob(out, self.source_path.as_bytes());
+        put(out, self.outputs.len());
+        for s in &self.outputs {
+            blob(out, &s.name);
+            for v in [
+                s.chars as usize,
+                s.align as usize,
+                s.size as usize,
+                s.rva as usize,
+                s.file_off as usize,
+                usize::from(s.has_raw),
+                s.initialized_size.map_or(usize::MAX, |size| size as usize),
+                usize::from(s.number()),
             ] {
-                put(&mut out, n);
+                put(out, v);
             }
         }
-        put(&mut out, s.protected.len());
-        for &(a, b) in &s.protected {
-            put(&mut out, a);
-            put(&mut out, b);
+        put(out, self.locals.len());
+        for (&local, def) in self.locals.iter().zip(&self.defs) {
+            put(out, local as usize);
+            put(out, def.map_or(usize::MAX, |d| d.0 as usize));
+            put(out, def.map_or(usize::MAX, |d| d.1.index()));
         }
-        out.extend_from_slice(&s.proof);
+        put(out, self.publics.len());
+        for &i in &self.publics {
+            put(out, i);
+        }
+        put(out, usize::from(self.code_publics));
+        put(out, self.sections.len());
+        for s in &self.sections {
+            for n in [
+                s.placement.out.index(),
+                s.placement.off as usize,
+                usize::from(s.placement.dropped()),
+                usize::from(s.placement.folded) | usize::from(s.placement.local_only) << 1,
+                s.len,
+                s.capacity,
+                usize::from(s.editable),
+                usize::from(s.debug),
+                s.fill as usize,
+                s.chunks.len(),
+            ] {
+                put(out, n);
+            }
+            for &(a, b, n) in &s.chunks {
+                put(out, a);
+                put(out, b);
+                put(out, n);
+            }
+            put(out, s.relocs.len());
+            for r in &s.relocs {
+                for n in [
+                    r.symbol,
+                    usize::from(r.call),
+                    r.kind as usize,
+                    usize::from(r.absolute),
+                    r.rva as usize,
+                    r.place.offset().map_or(usize::MAX, |n| n as usize),
+                    r.place.number().map_or(usize::MAX, usize::from),
+                ] {
+                    put(out, n);
+                }
+            }
+            put(out, s.protected.len());
+            for &(a, b) in &s.protected {
+                put(out, a);
+                put(out, b);
+            }
+            out.extend_from_slice(&s.proof);
+        }
+        debug_assert_eq!(out.len(), end);
     }
-    out
 }
 // Keep the type state borrowed until a change needs to outlive the snapshot.
 fn decode(bytes: &[u8]) -> Option<(Context, &[u8])> {

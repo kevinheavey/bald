@@ -1,7 +1,7 @@
 use bald_error::implementation::integer_context as int_context;
 use bald_macho_link_synthetics::common::Definition as CommonDefinition;
 mod atoms;
-mod sections;
+use bald_macho_section_merge as sections;
 use bald_macho_symbol_plan as symbols;
 
 use anyhow::{Context, Result};

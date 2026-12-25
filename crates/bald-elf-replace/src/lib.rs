@@ -421,6 +421,11 @@ pub fn patch(
         unimported,
     };
     let symbols = bald_elf_replace_symtab::rewrite(par, image, &state, &objects, &plan, &bindings)?;
+    // (GNU links describe folded sections, too.)
+    if options.lld {
+        let keys: Vec<&str> = keys().collect();
+        bald_elf_replace_debug::folded::check(image, &state, &objects, &keys, &plan, &symbols.symtab)?;
+    }
     let old_globals = objects.iter().flat_map(|(_, old)| old.globals.keys().map(Vec::as_slice));
     let retired = old_globals.chain(loads.unexported.iter().map(Vec::as_slice)).collect();
     let (defined, newly) = loads.widen(&symbols.defined, exports)?;

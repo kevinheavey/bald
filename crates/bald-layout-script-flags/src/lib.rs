@@ -229,10 +229,11 @@ pub fn discards_needed_got(script: Option<&Sections>, entries: bool) -> bool {
 /// INSERT data-only descriptions take their own INSERT's anchor allocation/write
 /// policy: `Some` only for the first output description of an LLD INSERT group.
 pub fn insert_flags(script: &Sections, sections: &[OutputSection], command: usize) -> Option<u64> {
-    let first = |range: &std::ops::Range<usize>| {
-        range.contains(&command) && !script.commands()[range.start..command].iter().any(|c| c.output().is_some())
-    };
-    let (insert, _) = script.insert_groups().filter(|_| script.lld).find(|(_, range)| first(range))?;
+    if !script.lld {
+        return None;
+    }
+    let first = |start: usize| !script.commands()[start..command].iter().any(|c| c.output().is_some());
+    let (_, insert, _) = bald_script_inserts::groups_at(script, command).find(|(_, _, range)| first(range.start))?;
     Some(
         sections
             .iter()

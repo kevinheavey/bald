@@ -40,6 +40,11 @@ pub fn statement(objects: &[CoffObject<'_>], inputs: &mut [(usize, usize)], spec
                 )
             })
         },
+        |kind| {
+            let names = inputs.iter().map(|&(oi, si)| objects[oi].section_name_at(si));
+            bald_layout_script_input_order::is_total(kind, names)
+        },
+        |_| false,
     );
     let old = inputs.to_vec();
     for (to, from) in order.into_iter().enumerate() {

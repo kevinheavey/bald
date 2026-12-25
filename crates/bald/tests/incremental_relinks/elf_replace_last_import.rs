@@ -178,6 +178,33 @@ fn a_librarys_last_import_takes_the_library_with_it() {
     assert!(stats.contains("the last import a shared library was linked for goes"), "{stats}");
 }
 
+/// The object that called a function defines it weakly too, and that copy lost. Once the call goes, a full link collects
+/// the other object's function, and with it the last reference to a library.
+#[test]
+fn a_library_goes_with_a_function_that_won_over_the_edited_objects_own() {
+    skip_unless!(available("gcc") && available("readelf"), "skipping: gcc or readelf not available");
+    let temp = gnu_dir();
+    let dir = temp.path();
+    bald_as(dir, "ld.lld");
+    let flags = ["-fPIE", "-pie", "-fno-builtin", "-ffunction-sections", "-Wl,--gc-sections,--as-needed", "-lm"];
+    let flags = [&flags[..], &["-fuse-ld=lld"]].concat();
+    let session = Session { dir, driver: "gcc", flags: &flags, objects: &["main.o", "value.o", "other.o"] };
+    let other = "double cbrt(double);\nint root(int x) { return (int)cbrt(x); }\nint other(int x) { return x; }\n";
+    for (name, text) in [("main.c", MAIN), ("other.c", other)] {
+        std::fs::write(dir.join(name), text).unwrap();
+        let output = Command::new("gcc").current_dir(dir).args(["-O1", "-c", name]).args(&flags).status().unwrap();
+        assert!(output.success());
+    }
+    for (value, expected) in [("root(27) + other(x)", "6\n"), ("root(64) + other(x)", "7\n"), ("other(x) + 2", "5\n")] {
+        let text = format!(
+            "int root(int), other(int);\n__attribute__((weak)) int root(int x) {{ return x; }}\n\
+             int value(int x) {{ return {value}; }}\n"
+        );
+        let stats = session.step("value.c", &text, expected);
+        assert_eq!(asked(&dir.join("out")), asked(&dir.join("fresh")), "{value}\n{stats}");
+    }
+}
+
 /// A definition that the image exports is kept without a use in the link. That holds too after a patch laid its
 /// object out again, which ends the recorded chain from a root to it. A patch used to clear such a function when the
 /// last code that called it in the link went, and the library then called into padding.

@@ -34,7 +34,8 @@ pub fn definitions(
     // Conflicting defaults first: hardly any link has one, and only for one do
     // strong definitions matter.
     let mut conflicts: Vec<(usize, &[u8])> = Vec::new();
-    for Alias { name, object: oi, target, search, .. } in weak {
+    // A name with one alias has nothing to conflict with.
+    for (Alias { name, object: oi, target, search, .. }, _) in weak.into_iter().filter(|&(_, several)| several) {
         if !msvc && search == bald_coff_types::IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY {
             continue;
         }

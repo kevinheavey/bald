@@ -5,7 +5,10 @@ use bald_coff_archive::ShortImport;
 use bald_pe_image_layout::symbols;
 use bald_pe_incremental::incremental;
 use bald_pe_security as security;
-use bald_pe_write_plan::PeOptions;
+use bald_pe_write_plan::{PeOptions, StateBytes};
+
+/// States of about this size or more are encoded only as they are written.
+const STREAMED: usize = 16 << 20;
 
 /// The archives' record, the objects' digests and the re-placing state.
 pub type Inputs = (bald_pe_write_plan::ArchiveRecord, Option<bald_pe_incr_state::state::State<'static>>, Vec<[u8; 16]>);
@@ -96,7 +99,7 @@ pub fn snapshot<'a>(
     (prepared, symbols, import_addresses): Link<'_, 'a>,
     (file, protected, pseudo_state): (&[u8], Option<usize>, Option<Vec<u8>>),
     (patches, states, crcs): PdbRecords<'_>,
-) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+) -> (Option<Vec<u8>>, Option<StateBytes>) {
     // A section-backed private weak source gained native admission above.
     // If its election/placement forest cannot publish, retain the previous
     // full-link behavior rather than introducing an unproved in-slot snapshot.
@@ -152,7 +155,11 @@ pub fn snapshot<'a>(
                         )
                     });
                     bald_pe_incr_record::add_pdb_states(&mut state, states);
-                    state.encode()
+                    if state.names.bytes().len() + bald_pe_incr_model::tail_hint(&state.objects) < STREAMED {
+                        StateBytes::Whole(state.encode())
+                    } else {
+                        StateBytes::Streamed(Box::new(move |write| state.stream(write)))
+                    }
                 })
             },
         )

@@ -2,6 +2,7 @@
 //! is that object's copy (`bald_pe_incr_pull::provide::stand_ins`).
 use bald_coff::CoffObject;
 use bald_coff_types::Symbol;
+use bald_pe_incr_model::slots::Slots;
 use bald_pe_incr_state::state::{State, name_key};
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -9,7 +10,14 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// defines, relocated where the image has it: the same bytes, and each relocation field
 /// naming what the object's names resolve to. A relocation to anything
 /// but a name or the copy itself cannot be told, and counts as different.
-pub fn same_copy(state: &State, output: &[u8], object: &CoffObject<'_>, symbol: &Symbol, key: u128) -> bool {
+/// `slots` keeps those of the old owners for the next copy.
+pub fn same_copy<'a>(
+    (state, slots): (&'a State, &mut FxHashMap<usize, Slots<'a>>),
+    output: &[u8],
+    object: &CoffObject<'_>,
+    symbol: &Symbol,
+    key: u128,
+) -> bool {
     use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_WEAK_EXTERNAL};
     use bald_pe_incr_model::Resolved;
     let Some(si) = (symbol.section_number as usize).checked_sub(1) else { return false };
@@ -20,7 +28,8 @@ pub fn same_copy(state: &State, output: &[u8], object: &CoffObject<'_>, symbol: 
     // The image's copy: the section the old owner laid out there, as long.
     let slot = state.owner_of(start).and_then(|owner| {
         let detail = state.objects[owner].detail.as_ref()?;
-        state.slot_of(detail, start).filter(|s| state.outputs[s.out as usize].rva + s.off == start)
+        let slots = slots.entry(owner).or_insert_with(|| state.slots(detail));
+        slots.at(start).filter(|s| state.outputs[s.out as usize].rva + s.off == start)
     });
     if slot.is_none_or(|slot| slot.len != size) {
         return false;

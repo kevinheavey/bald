@@ -177,7 +177,7 @@ fn keep<const LINKS: bool>(
         discard(kept);
         if clone_sealed(par, output, kept, seal, unwritten, LINKS, lease)
             && !cfg!(windows)
-            && stamp(kept).is_none_or(|bytes| std::fs::write(&stamp_at, bytes).is_err())
+            && stamp(kept).is_none_or(|bytes| bald_input_cache_io::write_regular(&stamp_at, &bytes).is_err())
         {
             let _ = std::fs::remove_file(kept);
         }

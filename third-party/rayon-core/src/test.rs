@@ -211,6 +211,20 @@ fn short_idle_search_preserves_nested_work_and_wakeup() {
 }
 
 #[test]
+fn patient_idle_search_preserves_nested_work_and_wakeup() {
+    let pool = ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+    for round in 0..16 {
+        crate::set_patient_idle_search(round % 4 != 3);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        let result = pool.install(|| {
+            crate::join(|| crate::join(|| round + 1, || round + 2), || crate::join(|| round + 3, || round + 4))
+        });
+        assert_eq!(result, ((round + 1, round + 2), (round + 3, round + 4)));
+    }
+    crate::set_patient_idle_search(false);
+}
+
+#[test]
 fn empty_queue_hint_preserves_nested_work_and_wakeup() {
     for current in [false, true] {
         let builder = ThreadPoolBuilder::new().num_threads(4).skip_empty_stealers(true);

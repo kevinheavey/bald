@@ -1,11 +1,20 @@
-import LinkReferenceEntityImage
+import LinkReferenceReread
 import LinkReferenceRuntime
 
 /-! Inputs that no linker may accept: a name with two definitions, or live
 code that uses a name nobody defines. The reference also refuses some
 programs that others link, for example without an entry point. -/
-namespace LinkReference.Broken
+namespace LinkReference
 open LinkObjects LinkPlan LinkResolve Relr.Elf
+
+/-- The section with this ID belongs to a group that lost, or it is an
+associated section (SHF_LINK_ORDER) of one that Bald drops. The reference
+has no list of the second kind. It refuses the link if live code needs one. -/
+inductive Spared.Lost (i : Input) (ps : List Part) : Nat → Prop
+  | group {id} : id ∈ discarded i → Spared.Lost i ps id
+  | follower {p id} : p ∈ ps → p.block.linkOrder = some id → Spared.Lost i ps id → Spared.Lost i ps p.block.id
+
+namespace Broken
 
 /-- Names that a linker can define itself. C reserves the leading underscore.
 GNU ld also defines .startof.X and .sizeof.X for an output section X. -/
@@ -15,10 +24,16 @@ def Reserved (n : SymbolName) : Prop :=
 
 instance (n) : Decidable (Reserved n) := by unfold Reserved; infer_instance
 
+/-- No section that the program can contain defines the name, as the command alone reads the files. A linker keeps such a definition
+and never puts its own in place of it. If the section is lost, Bald can define the name itself. -/
+def Free (reg arc : List ByteArray) (opt : LinkOptions) (mode : ReadMode) (n : SymbolName) : Prop :=
+  ∀ i ps a, decodeWith reg arc opt mode = .ok (i,ps,a) → ∀ t, oracle i (key n.bytes) = some t →
+    Spared.Lost i ps t.sectionId ∨ ∀ p ∈ ps, p.block.id ≠ t.sectionId
+
 /-- The same command, once the linker has defined some of these names. -/
-def Adds (old new : LinkOptions) : Prop :=
+def Adds (free : SymbolName → Prop) (old new : LinkOptions) : Prop :=
   ∃ defs markers hidden, new = {old with definitions := old.definitions ++ defs, markers, hidden} ∧
-    ∀ a ∈ defs, Reserved a.name
+    ∀ a ∈ defs, Reserved a.name ∧ free a.name
 
 def rooted (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) (start : Defn) : Source :=
   let base : Source := ⟨i,ps.map Part.block,opt.roots i start,gc,opt.excluded i ps⟩
@@ -48,7 +63,7 @@ def Missing (gc : Bool) (opt : LinkOptions) (i : Input) (ps : List Part) : Prop 
 /-- The files that a command selects, once the linker has defined some
 names of its own. -/
 def Reads (mode : ReadMode) (r : Request) (opt : LinkOptions) (i : Input) (ps : List Part) : Prop :=
-  Adds r.options opt ∧ ∃ ms a, archiveGroup r.regular.length r.archives mode = .ok ms ∧
+  ∃ ms a, archiveGroup r.regular.length r.archives mode = .ok ms ∧ Adds (Free r.regular ms r.options mode) r.options opt ∧
     decodeWith r.regular ms opt mode = .ok (i,ps,a)
 
 /-- Reading succeeds, and no choice of the linker's own names helps. The
@@ -78,12 +93,12 @@ private theorem selected {gc opt mode i ps a j} (ok : selectParts gc opt mode i 
     have bound := List.all_eq_true.mp each.2 a site
     simp [use,none,strong] at bound
 
-theorem parsed {mode r opt ms j} (adds : Adds r.options opt)
+theorem parsed {mode r opt ms j} (adds : Adds (Free r.regular ms r.options mode) r.options opt)
     (members : archiveGroup r.regular.length r.archives mode = .ok ms)
     (ok : parseWith r.regular ms r.gc opt mode = .ok j) : ¬Contradicts mode r := by
   intro bad
   obtain ⟨⟨i,ps,a⟩,decoded,ok⟩ := bind_read ok
-  have read : Reads mode r opt i ps := ⟨adds,ms,a,members,decoded⟩
+  have read : Reads mode r opt i ps := ⟨ms,a,members,adds,decoded⟩
   exact selected ok (bad.2.imp (· opt i ps read) (· opt i ps read))
 
 theorem runtime {r b} (ok : Runtime.link r = .ok b) : ¬Contradicts .runtime r := by
@@ -98,7 +113,18 @@ theorem runtime {r b} (ok : Runtime.link r = .ok b) : ¬Contradicts .runtime r :
   obtain ⟨j,made,_⟩ := bind_read read
   exact parsed ⟨[],r.options.markers,r.options.hidden,by simp,by simp⟩ members made
 
-private theorem prepared {r opt j} (adds : Adds r.options opt)
+/-- The files that the command selects do not define the name. -/
+private def Gone (r : Request) (n : SymbolName) : Prop :=
+  ∀ ms i ps a, r.members = .ok ms → decodeWith r.regular ms r.options .reference = .ok (i,ps,a) → lookup i (key n.bytes) = none
+
+private theorem gone {r : Request} {ms i ps a} {n : SymbolName} (members : r.members = .ok ms)
+    (read : decodeWith r.regular ms r.options .reference = .ok (i,ps,a)) (none_ : lookup i (key n.bytes) = none) : Gone r n := by
+  intro ms' i' ps' a' members' read'
+  cases members.symm.trans members'
+  cases read.symm.trans read'
+  exact none_
+
+private theorem prepared {r opt j} (adds : Adds (Gone r) r.options opt)
     (ok : prepare {r with options := opt} = .ok j) : ¬Contradicts .reference r := by
   obtain ⟨j,decoded,_⟩ := bind_read ok
   unfold decodedJob at decoded
@@ -106,7 +132,11 @@ private theorem prepared {r opt j} (adds : Adds r.options opt)
   obtain ⟨ms,members,decoded⟩ := bind_read decoded
   obtain ⟨_,_,decoded⟩ := bind_read decoded
   obtain ⟨j,made,_⟩ := bind_read decoded
-  exact parsed adds members made
+  obtain ⟨defs,markers,hidden,eq,names⟩ := adds
+  refine parsed ⟨defs,markers,hidden,eq,fun a mem => ⟨(names a mem).1,?_⟩⟩ members made
+  intro i ps a' read t win
+  rw [← lookup_oracle,(names a mem).2 ms i ps a' members read] at win
+  cases win
 
 private theorem dunder {xs : List Nat} (h : xs.head? = some 95) (ys : List Nat) :
     (xs ++ ys).head? = some 95 := by
@@ -164,8 +194,10 @@ private theorem absent_reserved {r : Request} {j : LinkObjects.Job} {s} (h : Sec
   obtain ⟨k,_,made⟩ := List.mem_filterMap.mp (List.mem_filter.mp found).1
   exact .inl (candidate_name made)
 
-private theorem resolvable {r base p loadMap} (adds : Adds r.options base.options)
-    (same : base = {r with options := base.options}) (ok : Boundaries.resolveWith base loadMap = .ok p) :
+private theorem resolvable {r base p loadMap} (adds : Adds (Gone r) r.options base.options)
+    (same : base = {r with options := base.options})
+    (slots : p.supplied ≠ [] → ∀ ms i ps a, r.members = .ok ms → decodeWith r.regular ms r.options .reference = .ok (i,ps,a) →
+      (select p.job.source.input).map Object.fileSlot = (select i).map Object.fileSlot) (ok : Boundaries.resolveWith base loadMap = .ok p) :
     ¬Contradicts .reference r := by
   obtain ⟨ps,made,claims⟩ := Boundaries.resolvedWith ok
   obtain ⟨defs,markers,hidden,eq,names⟩ := adds
@@ -183,30 +215,68 @@ private theorem resolvable {r base p loadMap} (adds : Adds r.options base.option
     rcases List.mem_append.mp mem with old | new
     · exact names a old
     · obtain ⟨s,here,rfl⟩ := List.mem_map.mp new
-      obtain ⟨_,_,_,_,_,_,_,avail,_⟩ := (claims s here).1
-      exact available_reserved avail
+      obtain ⟨ms,i₁,ps₁,a₁,members,read,slots₁,avail,none_,_⟩ := (claims s here).1
+      refine ⟨available_reserved avail,?_⟩
+      intro ms' i₀ ps₀ a₀ members₀ read₀
+      rw [same] at members read
+      cases members₀.symm.trans members
+      change lookup i₀ (key s.name.bytes) = none
+      cases win : oracle i₀ (key s.name.bytes) with
+      | none => rw [lookup_oracle,win]
+      | some t =>
+        -- The names that the linker defined before do not hide it.
+        have found := Targets.same_found read₀ read (slots₁.symm.trans (slots (List.ne_nil_of_mem here) _ _ _ _ members₀ read₀))
+            (congrArg LinkOptions.definitions eq) fun a mem same => by
+          have := (names a mem).2 _ _ _ _ members₀ read₀
+          rw [show key a.name.bytes = _ from same,lookup_oracle,win] at this
+          cases this
+        rw [lookup_oracle,found,win] at none_
+        cases none_
 
 theorem ordinary {r b} (ok : Entities.link r = .ok b) : ¬Contradicts .reference r := by
   obtain ⟨j,found,_⟩ := bind_read ok
   rcases (Entities.resolved found).2 with ⟨p,made,_⟩ | ⟨p,made,_⟩
-  · exact resolvable ⟨[],r.options.markers,r.options.hidden,by simp,by simp⟩ rfl made
-  · obtain ⟨_,resolved,ignored,_,absent,_,bound⟩ := SectionBounds.provided made
+  · refine resolvable ⟨[],r.options.markers,r.options.hidden,by simp,by simp⟩ rfl ?_ made
+    intro some_ ms i ps a members read
+    obtain ⟨_,_,claims⟩ := Boundaries.resolvedWith made
+    obtain ⟨s,here⟩ := List.exists_mem_of_ne_nil _ some_
+    obtain ⟨_,_,_,_,members',read',slots,_⟩ := (claims s here).1
+    cases members.symm.trans members'
+    cases read.symm.trans read'
+    exact slots
+  · obtain ⟨_,resolved,ignored,_,absent,⟨ms,i,ps,xs,members,read,slots,dynamic,_⟩,bound⟩ := SectionBounds.provided made
+    have edge {j e} (h : SectionBounds.Unresolved r j e) : Reserved e.name ∧ Gone r e.name := by
+      refine ⟨edge_reserved h,?_⟩
+      obtain ⟨_,_,_,_,members,read,_,_,_,_,none_,_⟩ := h
+      exact gone members read none_
     refine resolvable ⟨(if p.weakDynamic then [WeakDynamic.zero] else []) ++
       (p.omitted.map SectionBounds.dormant ++ p.supplied.map SectionBounds.Binding.assignment),
-      r.options.markers ++ p.supplied.map SectionBounds.Binding.marker,r.options.hidden,?_,?_⟩ rfl resolved
+      r.options.markers ++ p.supplied.map SectionBounds.Binding.marker,r.options.hidden,?_,?_⟩ rfl ?_ resolved
     · simp only [SectionBounds.supply,WeakDynamic.supply,List.append_assoc]
     · intro a mem
       rcases List.mem_append.mp mem with dyn | mem
       · split at dyn
-        · cases List.mem_singleton.mp dyn
-          exact .inl (by decide)
+        · rename_i on
+          cases List.mem_singleton.mp dyn
+          exact ⟨.inl (by decide),gone members read (WeakDynamic.eligible (dynamic ▸ on)).2.2.1⟩
         · cases dyn
-      rcases List.mem_append.mp mem with gone | given
-      · obtain ⟨e,here,rfl⟩ := List.mem_map.mp gone
-        rcases List.mem_append.mp here with dead | none
-        · exact edge_reserved (ignored e dead)
-        · exact absent_reserved (absent e none)
+      rcases List.mem_append.mp mem with away | given
+      · obtain ⟨e,here,rfl⟩ := List.mem_map.mp away
+        rcases List.mem_append.mp here with dead | none_
+        · exact edge (ignored e dead)
+        · refine ⟨absent_reserved (absent e none_),?_⟩
+          obtain ⟨_,_,_,_,members,read,_,found⟩ := absent e none_
+          unfold SectionBounds.Absent.find at found
+          split at found
+          · cases found
+          have free := (List.mem_filter.mp found).2
+          simp only [SectionBounds.Absent.eligible,Bool.and_eq_true,Option.isNone_iff_eq_none] at free
+          exact gone members read free.1.1.1
       · obtain ⟨x,here,rfl⟩ := List.mem_map.mp given
-        exact edge_reserved (bound x here).1
+        exact edge (bound x here).1
+    · intro _ ms' i' ps' a' members' read'
+      cases members.symm.trans members'
+      cases read.symm.trans read'
+      exact slots
 
 end LinkReference.Broken

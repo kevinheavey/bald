@@ -23,6 +23,8 @@ use bald_cache_codec::{Cursor, write_blob, write_u64, write_usize};
 use bald_coff_types::subsection::{Namespace, SubsectionName};
 use bald_coff_types::{IMAGE_SCN_CNT_CODE, IMAGE_SCN_LNK_COMDAT, section_family::is_pdata};
 use rustc_hash::FxHashMap;
+use std::collections::BTreeMap;
+use std::ops::Bound::{Excluded, Unbounded};
 
 /// An object's sections of one suffix: (object, start, end).
 pub type Span = (u32, u64, u64);
@@ -31,38 +33,33 @@ pub type Span = (u32, u64, u64);
 /// sections of it lie, as offsets.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Run {
-    pub out: u32,
-    pub namespace: Vec<u8>,
-    pub suffix: Vec<u8>,
-    /// (object, start, end), by object.
-    pub spans: Vec<Span>,
-    /// The first start and the last end of `spans`, if any.
-    bounds: Option<(u64, u64)>,
+    /// (object, start, end), by object: one at least.
+    spans: Vec<Span>,
+    /// The first start and the last end of `spans`.
+    bounds: (u64, u64),
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Runs(Vec<Run>);
 impl Run {
-    fn new(out: u32, name: SubsectionName<'_>, spans: Vec<Span>) -> Self {
-        Self::from_parts(out, name.namespace().bytes(), name.suffix().bytes(), spans)
-    }
-
-    fn from_parts(out: u32, namespace: &[u8], suffix: &[u8], spans: Vec<Span>) -> Self {
-        let mut run = Run { out, namespace: namespace.to_vec(), suffix: suffix.to_vec(), spans, bounds: None };
-        run.bound();
-        run
-    }
-
-    fn bound(&mut self) {
-        self.bounds = self.spans.iter().fold(None, |bounds, &(_, start, end)| {
-            Some(bounds.map_or((start, end), |(lo, hi): (u64, u64)| (lo.min(start), hi.max(end))))
-        });
-    }
-
-    fn order(&self) -> (u32, &[u8], &[u8]) {
-        (self.out, &self.namespace, &self.suffix)
+    /// Nothing, if there are no spans.
+    fn new(spans: Vec<Span>) -> Option<Self> {
+        let bounds = spans.iter().map(|&(_, start, end)| (start, end));
+        let bounds = bounds.reduce(|(lo, hi), (start, end)| (lo.min(start), hi.max(end)))?;
+        Some(Self { spans, bounds })
     }
 }
+
+/// The runs of a namespace in an output section, by suffix. They lie in that
+/// order, but for those of `compiler_code` among themselves.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Group {
+    out: u32,
+    namespace: Vec<u8>,
+    runs: BTreeMap<Vec<u8>, Run>,
+}
+
+/// Sorted by output section and namespace.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Runs(Vec<Group>);
 
 /// The namespace and suffix of a contribution whose order a patch keeps.
 pub fn ordered(name: &[u8], characteristics: u32) -> Option<SubsectionName<'_>> {
@@ -99,14 +96,15 @@ impl<'a> Grouped<'a> {
         Some(Self { out, dollar, name })
     }
 
-    fn run(self, spans: Vec<Span>) -> Run {
+    /// The namespace and the suffix.
+    fn split(&self) -> (&'a [u8], &'a [u8]) {
         // A COFF string table is limited to 32 bits. Preserve support for
         // larger caller-provided slices by resuming at the saturated offset.
         let mut at = self.dollar as usize;
         if self.dollar == u32::MAX {
             at += self.name[at..].iter().position(|&b| b == b'$').expect("grouped name");
         }
-        Run::from_parts(self.out, &self.name[..at], &self.name[at + 1..], spans)
+        (&self.name[..at], &self.name[at + 1..])
     }
 }
 
@@ -134,20 +132,25 @@ impl<'a> Recorder<'a> {
     /// The runs, sorted. A namespace the full link did not lay out in
     /// suffix order (an order file, a script) gets none: no constraint.
     pub fn runs(self) -> Runs {
-        let mut runs: Vec<Run> = (self.0.into_iter())
-            .map(|(grouped, mut spans)| {
+        let mut runs: Vec<_> = (self.0.into_iter())
+            .filter_map(|(grouped, mut spans)| {
                 spans.sort_unstable();
-                grouped.run(spans)
+                let (namespace, suffix) = grouped.split();
+                Some(((grouped.out, namespace, suffix), Run::new(spans)?))
             })
             .collect();
-        runs.sort_unstable_by(|a, b| a.order().cmp(&b.order()));
-        let mut kept = Vec::with_capacity(runs.len());
-        for group in runs.chunk_by(|a, b| (a.out, &a.namespace) == (b.out, &b.namespace)) {
-            if group.windows(2).all(|pair| pair[0].bounds.zip(pair[1].bounds).is_none_or(|(a, b)| a.1 <= b.0)) {
-                kept.extend_from_slice(group);
+        runs.sort_unstable_by_key(|(order, _)| *order);
+        let mut groups = Vec::new();
+        for group in runs.chunk_by_mut(|(a, _), (b, _)| (a.0, a.1) == (b.0, b.1)) {
+            if group.windows(2).all(|pair| pair[0].1.bounds.1 <= pair[1].1.bounds.0) {
+                let (out, namespace, _) = group[0].0;
+                let runs = group.iter_mut().map(|((_, _, suffix), run)| {
+                    (suffix.to_vec(), Run { spans: std::mem::take(&mut run.spans), bounds: run.bounds })
+                });
+                groups.push(Group { out, namespace: namespace.to_vec(), runs: runs.collect() });
             }
         }
-        Runs(kept)
+        Runs(groups)
     }
 }
 
@@ -164,12 +167,16 @@ fn widen(spans: &mut Vec<Span>, owner: u32, start: u64, end: u64) {
 }
 
 /// Set aside the spans of the objects a patch lays out again.
-pub fn begin(Runs(runs): &mut Runs, in_patch: impl Fn(u32) -> bool) {
-    for run in runs {
-        if run.spans.iter().any(|s| in_patch(s.0)) {
+pub fn begin(Runs(groups): &mut Runs, in_patch: impl Fn(u32) -> bool) {
+    for group in groups {
+        group.runs.retain(|_, run| {
+            if !run.spans.iter().any(|s| in_patch(s.0)) {
+                return true;
+            }
             run.spans.retain(|s| !in_patch(s.0));
-            run.bound();
-        }
+            let left = Run::new(std::mem::take(&mut run.spans));
+            left.map(|left| *run = left).is_some()
+        });
     }
 }
 
@@ -182,12 +189,9 @@ fn order_error(name: &[u8], namespace: &[u8]) -> String {
     )
 }
 
-/// The runs of `namespace` in output `out`: where they start in `runs`,
-/// and how many there are.
-fn group(runs: &[Run], out: u32, namespace: Namespace<'_>) -> (usize, usize) {
-    let namespace = namespace.bytes();
-    let first = runs.partition_point(|r| (r.out, r.namespace.as_slice()) < (out, namespace));
-    (first, runs[first..].iter().take_while(|r| r.out == out && r.namespace == namespace).count())
+/// Where the runs of `namespace` in output `out` are in `groups`, or go.
+fn find(groups: &[Group], out: u32, namespace: Namespace<'_>) -> Result<usize, usize> {
+    groups.binary_search_by(|g| (g.out, g.namespace.as_slice()).cmp(&(out, namespace.bytes())))
 }
 
 /// Whether `cl.exe` puts code of one kind in `.text$suffix`: functions,
@@ -199,27 +203,44 @@ fn compiler_code(namespace: &[u8], suffix: &[u8]) -> bool {
 
 /// Whether `[start, end)` in output `out` is between the runs of the lower
 /// and the higher suffixes of `namespace`.
-fn between(runs: &[Run], out: u32, name: SubsectionName<'_>, start: u64, end: u64) -> bool {
+fn between(groups: &[Group], out: u32, name: SubsectionName<'_>, start: u64, end: u64) -> bool {
     let namespace = name.namespace();
     let suffix = name.suffix().bytes();
-    let (first, count) = group(runs, out, namespace);
-    let compiled = |suffix| compiler_code(namespace.bytes(), suffix);
+    let Ok(at) = find(groups, out, namespace) else { return true };
+    let runs = &groups[at].runs;
+    let compiled = |suffix: &[u8]| compiler_code(namespace.bytes(), suffix);
     let free = compiled(suffix);
-    let group = || runs[first..first + count].iter().filter(|r| !(free && compiled(&r.suffix)));
-    let below = group().filter(|r| r.suffix.as_slice() < suffix).filter_map(|r| r.bounds).map(|b| b.1).max();
-    let above = group().filter(|r| r.suffix.as_slice() > suffix).filter_map(|r| r.bounds).map(|b| b.0).min();
-    below.is_none_or(|below| start >= below) && above.is_none_or(|above| end <= above)
+    // The nearest run that is not compiled code's lies past all beyond it.
+    for (other, run) in runs.range::<[u8], _>((Unbounded, Excluded(suffix))).rev() {
+        let passes = compiled(other);
+        if !(free && passes) && start < run.bounds.1 {
+            return false;
+        }
+        if !passes {
+            break;
+        }
+    }
+    for (other, run) in runs.range::<[u8], _>((Excluded(suffix), Unbounded)) {
+        let passes = compiled(other);
+        if !(free && passes) && end > run.bounds.0 {
+            return false;
+        }
+        if !passes {
+            break;
+        }
+    }
+    true
 }
 
 /// Whether section `name` may take `[start, start + size)` in output `out`.
-pub fn fits(Runs(runs): &Runs, out: u32, (name, characteristics): (&[u8], u32), start: u64, size: u64) -> bool {
-    ordered(name, characteristics).is_none_or(|ordered| between(runs, out, ordered, start, start + size))
+pub fn fits(Runs(groups): &Runs, out: u32, (name, characteristics): (&[u8], u32), start: u64, size: u64) -> bool {
+    ordered(name, characteristics).is_none_or(|ordered| between(groups, out, ordered, start, start + size))
 }
 
 /// Check a patch's placement of object `owner`'s section `name` at
 /// `[start, end)` in output `out` against the runs, and add it to its run.
 pub fn place(
-    Runs(runs): &mut Runs,
+    Runs(groups): &mut Runs,
     owner: u32,
     out: u32,
     (name, characteristics): (&[u8], u32),
@@ -231,42 +252,44 @@ pub fn place(
     };
     let namespace = parts.namespace();
     let suffix = parts.suffix().bytes();
-    if !between(runs, out, parts, start, end) {
+    if !between(groups, out, parts, start, end) {
         return Err(order_error(name, namespace.bytes()));
     }
-    let (first, count) = group(runs, out, namespace);
-    let group = &runs[first..first + count];
-    let at = match group.iter().position(|r| r.suffix == suffix) {
-        Some(at) => first + at,
-        None => {
-            let at = first + group.iter().take_while(|r| r.suffix.as_slice() < suffix).count();
-            runs.insert(at, Run::new(out, parts, Vec::new()));
-            at
-        }
-    };
-    let run = &mut runs[at];
-    widen(&mut run.spans, owner, start, end);
-    run.bounds = Some(run.bounds.map_or((start, end), |(lo, hi)| (lo.min(start), hi.max(end))));
+    let at = find(groups, out, namespace).unwrap_or_else(|at| {
+        groups.insert(at, Group { out, namespace: namespace.bytes().to_vec(), runs: BTreeMap::new() });
+        at
+    });
+    let runs = &mut groups[at].runs;
+    if let Some(run) = runs.get_mut(suffix) {
+        widen(&mut run.spans, owner, start, end);
+        run.bounds = (run.bounds.0.min(start), run.bounds.1.max(end));
+    } else {
+        runs.insert(suffix.to_vec(), Run { spans: vec![(owner, start, end)], bounds: (start, end) });
+    }
     Ok(())
 }
 
-pub fn put(out: &mut Vec<u8>, Runs(runs): &Runs) {
-    write_usize(out, runs.len());
-    for run in runs {
-        write_usize(out, run.out as usize);
-        write_blob(out, &run.namespace);
-        write_blob(out, &run.suffix);
-        write_usize(out, run.spans.len());
-        for &(owner, start, end) in &run.spans {
-            write_usize(out, owner as usize);
-            write_u64(out, start);
-            write_u64(out, end);
+pub fn put(out: &mut Vec<u8>, Runs(groups): &Runs) {
+    write_usize(out, groups.iter().map(|group| group.runs.len()).sum());
+    for group in groups {
+        for (suffix, run) in &group.runs {
+            write_usize(out, group.out as usize);
+            write_blob(out, &group.namespace);
+            write_blob(out, suffix);
+            write_usize(out, run.spans.len());
+            for &(owner, start, end) in &run.spans {
+                write_usize(out, owner as usize);
+                write_u64(out, start);
+                write_u64(out, end);
+            }
         }
     }
 }
 
 pub fn read(c: &mut Cursor<'_>) -> Option<Runs> {
-    let mut runs = Vec::new();
+    let mut groups: Vec<Group> = Vec::new();
+    // Those of the last group so far, for a map to be made of at once.
+    let mut runs: Vec<(Vec<u8>, Run)> = Vec::new();
     for _ in 0..c.count::<4>()? {
         let out = u32::try_from(c.num()?).ok()?;
         let (namespace, suffix) = (c.blob()?, c.blob()?);
@@ -278,13 +301,26 @@ pub fn read(c: &mut Cursor<'_>) -> Option<Runs> {
             }
             spans.push(span);
         }
-        let run = Run::from_parts(out, namespace, suffix, spans);
-        if runs.last().is_some_and(|old: &Run| old.order() > run.order()) {
-            return None;
+        match groups.last_mut() {
+            Some(last) if (last.out, last.namespace.as_slice()) == (out, namespace) => {
+                if runs.last().is_some_and(|(old, _)| old.as_slice() >= suffix) {
+                    return None;
+                }
+            }
+            Some(last) if (last.out, last.namespace.as_slice()) > (out, namespace) => return None,
+            last => {
+                if let Some(last) = last {
+                    last.runs = std::mem::take(&mut runs).into_iter().collect();
+                }
+                groups.push(Group { out, namespace: namespace.to_vec(), runs: BTreeMap::new() });
+            }
         }
-        runs.push(run);
+        runs.extend(Run::new(spans).map(|run| (suffix.to_vec(), run)));
     }
-    Some(Runs(runs))
+    if let Some(last) = groups.last_mut() {
+        last.runs = runs.into_iter().collect();
+    }
+    Some(Runs(groups))
 }
 
 #[cfg(test)]
@@ -316,8 +352,8 @@ mod tests {
         for name in [b".reg$".as_slice(), b"$", b"$$a", b".reg$x$y"] {
             let key = super::Grouped::new(4, name, DATA).unwrap();
             assert_eq!(hasher.hash_one(&key), hasher.hash_one((4u32, name)));
-            let expected = super::Run::new(4, super::ordered(name, DATA).unwrap(), vec![]);
-            assert_eq!(key.run(vec![]), expected);
+            let parts = super::ordered(name, DATA).unwrap();
+            assert_eq!(key.split(), (parts.namespace().bytes(), parts.suffix().bytes()));
         }
     }
 
@@ -328,8 +364,8 @@ mod tests {
         recorder.note(1, 1, b".reg$x$a", DATA, 8, 8);
         recorder.note(2, 1, b".reg$y", DATA, 32, 8);
         let mut runs = recorder.runs();
-        assert_eq!(runs.0.len(), 2);
-        assert_eq!(runs.0[0].spans.len(), 2);
+        assert_eq!(runs.0[0].runs.len(), 2);
+        assert_eq!(runs.0[0].runs[b"x$a".as_slice()].spans.len(), 2);
         assert!(place(&mut runs, 3, 1, (b".reg$x$z", DATA), 40, 48).is_err());
         place(&mut runs, 3, 1, (b".reg$x$z", DATA), 16, 24).unwrap();
         assert!(super::ordered(b".pdata$x$y", DATA).is_none());
@@ -357,7 +393,7 @@ mod tests {
     #[test]
     fn a_placement_between_its_neighbours_joins_its_run() {
         let mut runs = recorded();
-        assert_eq!(runs.0.len(), 3, "COMDAT code has no run");
+        assert_eq!((runs.0.len(), runs.0[0].runs.len()), (1, 3), "COMDAT code has no run");
         begin(&mut runs, |owner| owner == 2);
         place(&mut runs, 2, 1, (b".data$rm", DATA), 16, 24).unwrap();
         assert!(place(&mut runs, 2, 1, (b".data$rm", DATA), 40, 48).is_err(), "after the end marker");
@@ -409,5 +445,113 @@ mod tests {
         recorder.note(0, 1, b".data$b", DATA, 0, 8);
         recorder.note(1, 1, b".data$a", DATA, 8, 8);
         assert!(recorder.runs().0.is_empty());
+    }
+
+    /// Every run of the namespace looked at for each placement.
+    #[derive(Default)]
+    struct Simple(Vec<(u32, &'static str, Vec<super::Span>)>);
+
+    impl Simple {
+        fn fits(&self, out: u32, name: &'static str, start: u64, end: u64) -> bool {
+            let split = |name: &'static str| name.split_once('$').unwrap();
+            let compiled = |(namespace, suffix): (&str, &str)| {
+                namespace == ".text" && matches!(suffix.split('$').next(), Some("mn" | "x" | "di" | "yd"))
+            };
+            let (own, free) = (split(name), compiled(split(name)));
+            self.0.iter().filter(|run| run.0 == out && split(run.1).0 == own.0).all(|run| {
+                let other = split(run.1);
+                free && compiled(other)
+                    || run.2.iter().all(|&(_, from, to)| match other.1.cmp(own.1) {
+                        std::cmp::Ordering::Less => to <= start,
+                        std::cmp::Ordering::Equal => true,
+                        std::cmp::Ordering::Greater => end <= from,
+                    })
+            })
+        }
+
+        fn note(&mut self, owner: u32, out: u32, name: &'static str, start: u64, end: u64) {
+            match self.0.iter_mut().find(|run| (run.0, run.1) == (out, name)) {
+                Some(run) => super::widen(&mut run.2, owner, start, end),
+                None => self.0.push((out, name, vec![(owner, start, end)])),
+            }
+        }
+    }
+
+    #[test]
+    fn placements_agree_with_a_look_at_every_run() {
+        const CODE: u32 = 0x6000_0020;
+        const NAMES: [&str; 16] = [
+            ".text$",
+            ".text$a",
+            ".text$di",
+            ".text$m",
+            ".text$mn",
+            ".text$mn$0",
+            ".text$mn$1",
+            ".text$n",
+            ".text$w",
+            ".text$x",
+            ".text$x$a",
+            ".text$y",
+            ".text$yd",
+            ".text$z",
+            ".data$mn",
+            ".data$x",
+        ];
+        let mut seed = 1u64;
+        let mut random = |limit: u64| {
+            seed = seed.wrapping_mul(0x5851_f42d_4c95_7f2d).wrapping_add(0x1405_7b7e_f767_814f);
+            (seed >> 33) % limit
+        };
+        let (mut fitted, mut refused) = (0, 0);
+        for _ in 0..300 {
+            // A full link in the order of the suffixes, with room between some.
+            let (mut recorder, mut simple, mut at) = (Recorder::default(), Simple::default(), 100);
+            for name in NAMES {
+                for owner in 0..random(4) as u32 {
+                    let len = random(3);
+                    recorder.note(owner, 0, name.as_bytes(), CODE, at, len);
+                    simple.note(owner, 0, name, at, at + len);
+                    at += len + random(2) * random(40);
+                }
+            }
+            let mut runs = recorder.runs();
+            for _ in 0..4 {
+                let changed = random(16) as u32;
+                begin(&mut runs, |owner| changed >> owner & 1 != 0);
+                simple.0.iter_mut().for_each(|run| run.2.retain(|span| changed >> span.0 & 1 == 0));
+                for _ in 0..30 {
+                    let (owner, out, name) = (random(4) as u32, u32::from(random(9) == 0), NAMES[random(16) as usize]);
+                    let (start, len) = (random(at + 60), random(4));
+                    let fits = simple.fits(out, name, start, start + len);
+                    assert_eq!(super::fits(&runs, out, (name.as_bytes(), CODE), start, len), fits);
+                    assert_eq!(place(&mut runs, owner, out, (name.as_bytes(), CODE), start, start + len).is_ok(), fits);
+                    if fits {
+                        simple.note(owner, out, name, start, start + len);
+                    }
+                    *if fits { &mut fitted } else { &mut refused } += 1;
+                }
+                let mut bytes = Vec::new();
+                super::put(&mut bytes, &runs);
+                runs = read(&mut bald_cache_codec::Cursor::new(&bytes)).unwrap();
+            }
+        }
+        assert!(fitted > 5000 && refused > 5000, "{fitted} {refused}");
+    }
+
+    /// A suffix for each function, as MinGW GCC names them. A look at every one for each takes minutes.
+    #[test]
+    fn many_suffixes_are_laid_out_again() {
+        let names: Vec<String> = (0..100_001).map(|i| format!(".data${i:06}")).collect();
+        let mut recorder = Recorder::default();
+        for (i, name) in names.iter().enumerate() {
+            recorder.note(u32::from(i % 2 == 0), 0, name.as_bytes(), DATA, i as u64 * 8, 8);
+        }
+        let mut runs = recorder.runs();
+        begin(&mut runs, |owner| owner == 0);
+        for (i, name) in names.iter().enumerate().filter(|(i, _)| i % 2 != 0) {
+            assert!(!super::fits(&runs, 0, (name.as_bytes(), DATA), i as u64 * 8 + 1, 8));
+            place(&mut runs, 0, 0, (name.as_bytes(), DATA), i as u64 * 8, i as u64 * 8 + 8).unwrap();
+        }
     }
 }

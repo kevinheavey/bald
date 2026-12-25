@@ -3650,10 +3650,12 @@ fn gnu_gc_patches_rust_units_with_new_excluded_symbols() {
         let entry = unit("app.1entry.1234567", "int used(void);int _start(void){return used()+2;}", "_start");
         let used = unit("app.2used.1234567", "int used(void){return 40;}", "used");
         let shared: &[&str] = &["-shared", "--export-all-symbols"];
-        // Copies are kept once a link has seen its output deleted.
-        for context in ["the first link", "the second link"] {
-            assert_full(&link("app.exe", &[&entry, &used], &[]), context);
-            assert_full(&link("all.dll", &[&entry, &used], shared), context);
+        for (output, flags) in [("app.exe", &[][..]), ("all.dll", shared)] {
+            assert_full(&link(output, &[&entry, &used], flags), "the first link");
+            // Windows keeps a hard link of every output. Elsewhere a copy is
+            // kept once a link has seen its output deleted.
+            let second = link(output, &[&entry, &used], flags);
+            assert_eq!(null(&second), cfg!(windows), "{}", stderr(&second));
         }
 
         unit("app.2used.1234567", "int more(void){return 3;}int used(void){return 40+more();}", "used more");

@@ -91,28 +91,12 @@ pub fn extract_archive_members_in<'link>(
             // dense IDs, in first-definition order; a common symbol counts, as it
             // satisfies a reference just as a section definition does. Each ID's
             // definer is the first member defining it.
-            let definitions = member_symbols.iter().map(|symbols| symbols.defined.len()).sum();
-            let mut ids: FxHashMap<ArchiveName<'_>, usize> =
-                FxHashMap::with_capacity_and_hasher(definitions, Default::default());
-            let mut names = Vec::with_capacity(definitions);
-            let mut definers = Vec::with_capacity(definitions);
-            let member_defined: Vec<Vec<usize>> = (member_symbols.iter().enumerate())
-                .map(|(member, symbols)| {
-                    (symbols.defined.iter())
-                        .map(|&name| {
-                            *ids.entry(name).or_insert_with(|| {
-                                names.push(name);
-                                definers.push(member);
-                                names.len() - 1
-                            })
-                        })
-                        .collect()
-                })
-                .collect();
+            let mut numbers = bald_macho_archive_numbers::Numbers::new(par, &member_symbols)?;
+            let member_defined = std::mem::take(&mut numbers.defined);
             // Every other reference is looked up in parallel. A name with no ID
             // could never select a member, and dropping it from the queue keeps
             // the relative order of the rest, so the selection is unchanged.
-            let id_of = |name: &ArchiveName<'_>| ids.get(name).copied();
+            let id_of = |name: &ArchiveName<'_>| numbers.id(name);
             let dispatcher = id_of(&ArchiveName::new(b"_objc_msgSend"));
             // Only archives offering the dispatcher need this synthetic-demand
             // policy. Explicit selector definitions retain ordinary resolution.
@@ -161,10 +145,12 @@ pub fn extract_archive_members_in<'link>(
             if orders.is_none() {
                 roots.extend(object_ids.iter().flat_map(|(_, undefined)| undefined.iter().copied()));
             }
-            (names, definers, member_ids, object_ids, roots)
+            let bald_macho_archive_numbers::Numbers { names, definers, .. } = numbers;
+            anyhow::Ok((names, definers, member_ids, object_ids, roots))
         };
-        let ((names, mut definers, mut member_ids, object_ids, roots), prepared) =
+        let (numbered, prepared) =
             par.join(number, |par| shadow.as_ref().map_or(Ok(()), |shadow| (shadow.prepare)(par)));
+        let (names, mut definers, mut member_ids, object_ids, roots) = numbered?;
         prepared?;
         // A name whose first definer comes after a dylib exporting it is
         // the dylib's: no member is loaded for it.

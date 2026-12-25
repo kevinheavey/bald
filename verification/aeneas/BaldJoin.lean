@@ -10,7 +10,7 @@ open LinkResolve hiding Demand
 variable {σ : Type} [Foreign σ] {s : Stages σ}
 
 theorem readable (ok : ParseClaim s) {raw : List (ByteArray × bald_input_origin.Origin)} {us} (ran : raw.mapM s.parse = some us)
-    (plain : ∀ b ∈ raw.map Prod.fst, Unmarked b) :
+    (plain : ∀ b ∈ raw.map Prod.fst, Unmarked b ∧ b.size < 2^32) :
     SameReading us (raw.map Prod.fst) ∧ Tabled s.look us (raw.map Prod.fst) ∧ us.map (·.file.origin) = raw.map Prod.snd := by
   induction raw generalizing us with
   | nil =>
@@ -19,9 +19,9 @@ theorem readable (ok : ParseClaim s) {raw : List (ByteArray × bald_input_origin
   | cons b bs ih =>
     simp only [List.mapM_cons,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,Option.some.injEq] at ran
     obtain ⟨u,head,vs,tail,rfl⟩ := ran
-    have rest : ∀ b ∈ bs.map Prod.fst, Unmarked b := fun b mem => plain b (List.mem_cons_of_mem _ mem)
-    exact ⟨.cons (fun f read => ok.sound _ _ f (plain _ (by simp)) head read) (ih tail rest).1,
-      .cons (fun f read => ok.indexed _ _ f head read) (ih tail rest).2.1,
+    have rest : ∀ b ∈ bs.map Prod.fst, Unmarked b ∧ b.size < 2^32 := fun b mem => plain b (List.mem_cons_of_mem _ mem)
+    exact ⟨.cons (fun f read => ok.sound _ _ f (plain _ (by simp)).1 head read) (ih tail rest).1,
+      .cons (fun f read => ok.indexed _ _ f (plain _ (by simp)).2 head read) (ih tail rest).2.1,
       by simp only [List.map_cons,ok.origin _ _ head,(ih tail rest).2.2]⟩
 
 /-- The inputs mean the same to both linkers. -/
@@ -122,7 +122,7 @@ theorem Planned.plain {files args d xs raw m p sizes o t g} (u : Understood s fi
 theorem written (ok : Correct s) {files args d xs raw m p sizes o a t g out}
     (h : Placed s files args d xs raw m p sizes o a t g) (ran : s.write p o a = some out) :
     ∃ own, LinkFinish.Extends own out ∧ Finished d m o a t g own := by
-  obtain ⟨n,extent,room_⟩ := ok.headers.extent files args d xs raw m p sizes o a t g h
+  obtain ⟨n,extent,room_,_⟩ := ok.headers.extent files args d xs raw m p sizes o a t g h
   simp only [Stages.write,Option.bind_eq_bind,Option.bind_eq_some_iff,extent,Option.some.injEq,exists_eq_left'] at ran
   obtain ⟨b1,first,b2,second,b3,third,last⟩ := ran
   have one := ok.apply.sound files args d xs raw m p sizes o a t g _ b1 h (by rwa [zeros_size]) first
@@ -248,14 +248,14 @@ theorem join (ok : Correct s) : LinkReference.Equivalence.EquivalentIf s.Clear s
       (ok.assign.complete files args d xs raw m p n sizes o u linked scan unwind arrange)
     rcases assigned ok u linked scan unwind arrange assign with ⟨t,g,placed⟩ | bad
     case inr => exact .inr (.inr (.inl bad.1))
-    obtain ⟨k,extent,room_⟩ := ok.headers.extent files args d xs raw m p sizes o a t g placed
+    obtain ⟨k,extent,room_,most⟩ := ok.headers.extent files args d xs raw m p sizes o a t g placed
     have room0 : a.finish ≤ (zeros k).size := by rwa [zeros_size]
-    rcases ok.apply.complete files args d xs raw m p sizes o a t g (zeros k) placed room0 with some_ | far
+    rcases ok.apply.complete files args d xs raw m p sizes o a t g (zeros k) placed room0 (by rwa [zeros_size]) with some_ | far
     case inr => exact .inr (.inl (crowded placed (.inl far)))
     obtain ⟨b1,first⟩ := Option.isSome_iff_exists.mp some_
     have one := ok.apply.sound files args d xs raw m p sizes o a t g _ b1 placed room0 first
     have size1 : b1.size = k := one.touches.1.trans (zeros_size k)
-    rcases ok.unwind.complete files args d xs raw m p sizes o a t g b1 placed (size1 ▸ room_) with some_ | wide
+    rcases ok.unwind.complete files args d xs raw m p sizes o a t g b1 placed (size1 ▸ room_) (size1 ▸ most) with some_ | wide
     case inr => exact .inr (.inl (crowded placed (.inr wide)))
     obtain ⟨b2,second⟩ := Option.isSome_iff_exists.mp some_
     have two := ok.unwind.sound files args d xs raw m p sizes o a t g b1 b2 placed (size1 ▸ room_) (fresh_frames placed.addressed room_ one) second
@@ -272,10 +272,11 @@ theorem join (ok : Correct s) : LinkReference.Equivalence.EquivalentIf s.Clear s
       obtain ⟨p,ran,_⟩ := out
       obtain ⟨⟨i,ps,read⟩,bad⟩ := bad
       obtain ⟨xs,raw,m,u,opt,j,qs,supplied,decoded,single⟩ := understood ok clear asks ⟨i,ps,.plain read⟩ ran
+      have reads := decoded.reads supplied fun i₀ ps₀ read₀ => (u.bound _ i₀ ps₀ .plain read₀).2.own
       rcases bad with twice | missing
-      · exact (single (twice opt j qs (decoded.reads supplied))).elim
+      · exact (single (twice opt j qs reads)).elim
       · exact (ok.scan.refuses files args d xs raw m p u linked opt j qs supplied decoded
-          (missing opt j qs (decoded.reads supplied))).elim
+          (missing opt j qs reads)).elim
   agrees files args d a b clear asks left right := by
     refine ⟨LinkReference.Equivalence.reference_meets asks left,?_⟩
     have linked : Linked files args := by simp [Linked,left]
