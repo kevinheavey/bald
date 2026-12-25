@@ -28,7 +28,7 @@ def rowsOf (o : Object) : Array NameRow :=
 def opened (o : Object) : Object := if !o.shared then o else { o with
   sections := (tag o.bytes 14).elim o.sections (fun i => #[{ (default : Section) with name := string o.bytes i }])
   symbols := (rowsOf o).flatMap fun r =>
-    if r.defines then (r.names.map fun n => { (default : Symbol) with name := n, bind := 2, kind := r.kind, place := 0xfff1 }).toArray
+    if r.defines then (r.names.map fun n => { (default : Symbol) with name := n, bind := 2, kind := r.kind, place := 0xfff1, value := r.bind }).toArray
     else if r.place = 0 ∧ r.bind ≠ 0 then (r.names.map fun n => { (default : Symbol) with name := n, bind := r.bind, kind := r.kind }).toArray else #[] }
 
 /-- What the inputs say about names, computed once. -/
@@ -62,9 +62,9 @@ def names (x : Inputs) (c : Request) : Names := Id.run do
   let mut hidden : HashMap Name Unit := {}
   for o in plain.x do
     let table := (o.sections.toList.find? (·.kind == 2)).elim 0 (·.offset)
-    for i in [:o.symbols.size] do
+    for (s,i) in o.judged.zipIdx do
       let w := byte o.bytes (table+24*i+5) % 4
-      if o.symbols[i]!.bind != 0 && (w == 1 || w == 2) then hidden := hidden.insert o.symbols[i]!.name ()
+      if s.bind != 0 && (w == 1 || w == 2) then hidden := hidden.insert s.name ()
   -- `yields`, for each name.
   let gives := fun (n : Name) => (plain.globals[n]?).any (·.1 == 2) && !hidden.contains n && (supplied[n]?).any fun (i,r) =>
     let b := libraries[i]!.1.bytes
@@ -75,13 +75,12 @@ def names (x : Inputs) (c : Request) : Names := Id.run do
   let mut strong := {}
   for o in own.x do
     let table := (o.sections.toList.find? (·.kind == 2)).elim 0 (·.offset)
-    for i in [:o.symbols.size] do
-      let s := o.symbols[i]!
+    for (s,i) in o.judged.zipIdx do
       if s.bind == 0 then continue
       let w := byte o.bytes (table+24*i+5) % 4
       let v := visible.getD s.name 0
       visible := visible.insert s.name (if w == 0 then v else if v == 0 then w else min v w)
-      strong := strong.insert s.name (strong.getD s.name false || s.bind != 2)
+    for s in o.symbols do if s.bind != 0 then strong := strong.insert s.name (strong.getD s.name false || s.bind != 2)
   for o in own.x do for s in o.symbols do
     if let some (other,_) := if o.lld then none else s.same then
       let v := visible.getD s.name 0
