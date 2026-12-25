@@ -259,7 +259,7 @@ private def wanting (files : List ByteArray) : Bool :=
     | .ok f => f.sections.any fun c => c.alloc && c.tls
   names.any fun s =>
     let name := SystemLink.ofLetters s.name
-    s.sect == 0 && !defined.contains s.name && !["_GLOBAL_OFFSET_TABLE_","_DYNAMIC"].contains name &&
+    s.sect == 0 && !defined.contains s.name && name != "_GLOBAL_OFFSET_TABLE_" &&
       if supplied name then threads else name.startsWith "_"
 
 /-- Whether a static executable has the startup files or library of a
