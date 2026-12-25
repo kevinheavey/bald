@@ -2412,6 +2412,10 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   relocation of its own or by the packed table, which counts on the stored number. Two crates write the numbers and the relocations, and they agree on who fills which word. By `example_filled` in
   [GotFilledExample](../verification/aeneas/GotFilledExample.lean), this holds for a small shared library. Assumed: the file has the numbers (`Put`) and the relocations (`Listed`), and both crates
   find the same variable (`Meant`) and module (`Same`). For the packed table: the loader reads it from the file, and it has the word (`Packed`). Entries with an addend are left out, because on x86-64 the claim has no slot for them.
+- [PackedSlots](../verification/aeneas/PackedSlots.lean) is about the words of the GOT that Bald puts into the packed table of relocations (`GotSlots::site` in `bald-relr-collect`), on x86-64.
+  By `partition`, each word whose address moves with the file has either an ordinary relocation (`GotRecords`) or a place in the table. By `example_partition` in
+  [PackedSlotsExample](../verification/aeneas/PackedSlotsExample.lean), its assumptions hold for one word. Assumed: both crates know the same about the target. Not translated: the loops over the entries.
+  That the encoded table gives back the same places is `ordinaryLoader` in [RelrLoader](../verification/aeneas/RelrLoader.lean).
 - [GotRecords](../verification/aeneas/GotRecords.lean) is about words of the GOT with addresses in the file on x86-64 (`got::Slots::recorded` in `bald-output-dyn-records`). By `recorded`, a
   word gets a relocation of its own exactly if its target's address moves with the file, no relocation by name sets the word and it is not in the packed table; the addend is the target's
   address. By `moved`, the word then holds what the claim asks for (`Spots.holds`), if the file has this relocation or the packed table has the word. Not shown: that the scan sets the
