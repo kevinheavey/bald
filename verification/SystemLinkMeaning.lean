@@ -392,7 +392,8 @@ def absent (k : Key) : Bool := !c.shared && c.view.entries.all fun e => !c.asks 
 def points (site : Nat) (k : Key) (addend : Int) : Bool :=
   let less := fun (n : Nat) => (((n : Int)-addend) % 2^64).toNat
   match c.view.word c.bytes site with
-  | some (.found row a) => a == (addend % 2^64).toNat && c.finds k row
+  -- For an entry of the PLT, glibc passes over the address that a program gives to a library's function, so the library would see another one.
+  | some (.found row a) => a == (addend % 2^64).toNat && c.finds k row && (c.view.sites[site]?).all (c.view.machine.request ·.code != some .jump)
   | some (.moved n) => !c.immobile k && match c.place k with
     | .missing | .absolute _ => false
     | _ => c.stands k (less n) addend true
