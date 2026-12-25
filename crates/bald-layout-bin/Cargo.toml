@@ -53,6 +53,7 @@ bald-layout-bin-names.workspace = true
 bald-layout-bin-order.workspace = true
 bald-layout-bin-script.workspace = true
 bald-layout-script-merge.workspace = true
+bald-layout-string-gc.workspace = true
 bald-layout-bin-types.workspace = true
 bald-layout-bin-hosted.workspace = true
 bald-layout-types.workspace = true

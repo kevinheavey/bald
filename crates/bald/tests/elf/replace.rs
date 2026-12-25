@@ -823,7 +823,7 @@ fn exhausted_relr_room_discards_the_patch_before_publication() {
     // inode. Any addend writes leaked to the old file remain visible.
     let mut previous = std::fs::File::open(&image).unwrap();
     let before = std::fs::read(&image).unwrap();
-    t.object("table.s", &table(9000));
+    t.object("table.s", &table(2000));
     let log = link(&t, "out");
     assert!(log.contains("the packed relocations' room is full"), "{log}");
     assert_eq!(route(&log), "full", "{log}");
@@ -834,7 +834,7 @@ fn exhausted_relr_room_discards_the_patch_before_publication() {
     assert!(before == after, "a refused patch changed the old image");
     link(&t, "fresh");
     assert!(std::fs::read(&image).unwrap() == std::fs::read(t.path("fresh")).unwrap());
-    assert_eq!(stdout(&image, &[]), "9000\n");
+    assert_eq!(stdout(&image, &[]), "2000\n");
     expect_route(link(&t, "out"), "null");
 }
 

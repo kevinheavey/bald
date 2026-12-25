@@ -55,6 +55,17 @@ pub fn script_keep_roots(
     files: &[FileRef],
     sc: &bald_script_sections::Sections,
 ) -> Vec<InputSectionId> {
+    script_kept(par, files, sc, |_| true)
+}
+
+/// The [`script_keep_roots`] among the sections that `asked` is true of.
+pub fn script_kept(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    sc: &bald_script_sections::Sections,
+    asked: impl Fn(&bald_elf_abi::Shdr) -> bool + Sync,
+) -> Vec<InputSectionId> {
+    let asked = &asked;
     use bald_script_sections::{Command, Place};
     if !sc.has_keep() {
         return Vec::new();
@@ -78,11 +89,12 @@ pub fn script_keep_roots(
         .enumerate()
         .flat_map_iter(|(fi, obj)| {
             obj.sections.iter().enumerate().filter_map(move |(si, shdr)| {
-                ((shdr.sh_flags & SHF_ALLOC != 0
-                    || !sc.lld
-                        && obj.name_flags.gc_metadata()
-                        && obj.sec_class[si].named()
-                        && obj.name_flags.gc_metadata_section(obj.section_name(shdr), shdr.sh_type))
+                (asked(shdr)
+                    && (shdr.sh_flags & SHF_ALLOC != 0
+                        || !sc.lld
+                            && obj.name_flags.gc_metadata()
+                            && obj.sec_class[si].named()
+                            && obj.name_flags.gc_metadata_section(obj.section_name(shdr), shdr.sh_type))
                     && !(sc.lld && shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
                     && keeps_section(obj, shdr))
                 .then_some(InputSectionId::from_usize_unchecked(fi, si))

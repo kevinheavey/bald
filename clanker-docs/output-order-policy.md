@@ -70,7 +70,34 @@ mode included; nothing here needs to grant it first (see
      rule exists;
    - merged-string pool order;
    - section sizes LLD would shrink that bald leaves padded, such as unused
-     trailing `.eh_frame_hdr` rows, or merge strings `--gc-sections` keeps.
+     trailing `.eh_frame_hdr` rows, or merge strings `--gc-sections` keeps in
+     a link without memory regions ([below](#strings-that-only-dropped-code-used)).
+
+## Strings that only dropped code used
+
+`--gc-sections` keeps or drops an input section whole. An object's strings
+share one `.rodata.str1.1`, so one string in use keeps them all. GNU ld does
+the same. LLD drops each entry of a mergeable section that no live relocation
+names. Bald does that in LLD mode if a linker script replaces the default one
+and has a `MEMORY` command with a region.
+
+That is the condition because it says what the size is worth. A script gives
+the sizes of a device's memories, and 1 to 5 KB of unused strings can be what
+does not fit. To find the strings in use, Bald reads the relocations of the
+live sections once more. That adds 2 % to the instructions of a Zephyr shell's
+link (140 million). A large hosted link has far more relocations to read, and
+there the strings do not matter. Such links keep them and never run this code
+(`bald-layout-string-gc`). A kernel's script, which has no `MEMORY`, counts as
+hosted.
+
+Where Bald keeps more than LLD:
+
+- A section that `KEEP`, SHF_GNU_RETAIN or a C identifier as its name keeps
+  stays whole. LLD keeps only its first entry, and those that relocations name.
+- A symbol keeps its entry unless it is a `.L` temporary or a mapping symbol
+  (`$d`), as a script, `--defsym` or a debugger may use it.
+- `--incremental`, `--emit-relocs` and `--discard-none` keep all strings: a
+  later edit, a kept relocation or a kept temporary could name one.
 
 ## Current choices
 

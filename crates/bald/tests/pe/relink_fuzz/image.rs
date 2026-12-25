@@ -463,7 +463,8 @@ fn sections(object: &[u8]) -> Option<Vec<Input>> {
 /// what a patch no longer needs: import thunks, slots and rows of the exception
 /// table. In a link that leaves unused code out (`collects`), it may also keep
 /// code and data that only an earlier link used. Nothing that `scratch` holds
-/// refers to those, as its parts name what they refer to. No list that the
+/// refers to those, as its parts name what they refer to. A thread-local among
+/// them only makes the template larger. No list that the
 /// start-up code walks may keep such an entry.
 pub(crate) fn same_meaning(live: &Image, scratch: &Image, inputs: &mut Inputs, collects: bool) -> Result<(), String> {
     let show = |live: &str, scratch: &str| format!("\n  live    {live}\n  scratch {scratch}");
@@ -473,7 +474,7 @@ pub(crate) fn same_meaning(live: &Image, scratch: &Image, inputs: &mut Inputs, c
         let mut wanted = b.iter().peekable();
         a.retain(|part| {
             while wanted.next_if(|want| *want < part).is_some() {}
-            wanted.next_if(|want| *want == part).is_some() || part.contains(".CRT") || part.contains(".tls")
+            wanted.next_if(|want| *want == part).is_some() || part.contains(".CRT")
         });
     }
     if a != b {

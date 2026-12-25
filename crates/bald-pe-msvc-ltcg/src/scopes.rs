@@ -156,7 +156,12 @@ pub(super) fn full_groups(obj: &CoffObject<'_>, sections: &[u8]) -> Result<Vec<V
             let target = usize::try_from(symbol.section_number)?;
             ensure!(target != 0 && target <= obj.sections.len(), "invalid C2 debug owner");
             let index = u32_at(sections, 4 * target)? as usize;
-            ensure!(index != 0 && index <= units.len(), "unknown C2 section owner");
+            ensure!(
+                index != 0 && index <= units.len(),
+                "C2 does not say which object `{}` is from (section {target}, storage class {})",
+                String::from_utf8_lossy(obj.symbol_name(symbol)),
+                symbol.storage_class
+            );
             units[index - 1].push(section);
         }
         return Ok(units);

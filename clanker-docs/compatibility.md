@@ -1062,6 +1062,16 @@ holds for such a link, except that it also leaves none
   LTO code among the first eight, which GCC compiles without that option too, or
 - if no object could be read to look for debug information.
 
+No default link leaves room, whatever the driver, if each of the first eight objects defines a global symbol as COMMON
+or in a section that is not loaded, as those of Clang's ASan and source-based coverage do. No patch can place such an
+object again (`sample_patchable` in bald-debug-probe).
+
+The room is in proportion to the program, so that a small one stays small. After a section that no segment loads the
+link leaves half its size and as much again, at least 4 and at most 64 KiB (`room` in bald-layout-unloaded). The areas
+that the first patch adds at the end of the file take four times what they serve, within bounds, or the share that a
+large program gets, whichever is more (bald-elf-replace-first). `.eh_frame` gets most, as each patch adds the records of
+every object it places and frees none.
+
 So a program built with `-O2 -g` is linked incrementally. CMake does the same with Microsoft's linker: it passes
 `/INCREMENTAL` for Debug and RelWithDebInfo, and `/INCREMENTAL:NO` for Release and MinSizeRel. For anything that is
 shipped, pass `--no-incremental` (a [clean build](default-incremental-builds.md#clean-builds) is not always enough), or set

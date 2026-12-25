@@ -210,7 +210,7 @@ fn start_section<S: Sink>(obj: &ObjectFile<'_>, si: usize, sink: &mut S) -> Walk
         return Walk::Frames;
     }
     // Merge sections are swept whole, like any section; a
-    // live one keeps all its strings (no fragment GC).
+    // live one keeps all its strings (but see `bald-layout-string-gc`).
     if class.alloc() {
         sink.collectable(si);
     }

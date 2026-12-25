@@ -76,8 +76,14 @@ A patch of a link that removes unused code (`bald-pe-incr-live`) works like this
 - What only the old contents of the changed objects used stays in the image if it belongs to an unchanged object.
   Nothing refers to it, and it is in no list that the start-up code walks, as those are always kept. It costs
   room until the next full link.
+- The fallback of a weak name that changed code uses stays or returns even if another object defines the name
+  strongly, as the records do not say how strong that definition is. A thread-local one adds its bytes to each
+  thread's block, unused.
 - Likewise an import stays while any code in the changed objects still names it, reached or not. A DLL that only
   such code uses is therefore still loaded, where a full link would leave it out.
+- A variable whose section changes to one the image lacks links in full, and so does one that needs other
+  permissions than its section has. Until 12-25 the first such edit of an archive member after a full link left the
+  variable where it was, writable though its new section was read-only.
 - A name that the records do not explain links in full. So does a definition that goes while unused code still names it,
   as a full link reports an undefined symbol even there.
 

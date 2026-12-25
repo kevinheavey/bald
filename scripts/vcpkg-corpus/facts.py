@@ -300,10 +300,10 @@ def settle(reference, other):
     reference = dict(reference)
     # Only an incremental link of link.exe keeps the imports in a section of their own.
     incremental = ".idata" in reference.get("sections", {})
-    if incremental and "thread-local" in reference and "thread-local" in other:
-        # An incremental link leaves room between thread-locals.
+    if "thread-local" in reference and "thread-local" in other:
+        # The order of thread-locals moves their padding, and an incremental link leaves room between them.
         size, callbacks = reference["thread-local"]
-        if size > other["thread-local"][0]:
+        if 0 < size-other["thread-local"][0] < (float("inf") if incremental else 16):
             reference["thread-local"] = [other["thread-local"][0], callbacks]
     if "import library" in reference:
         # link.exe's library imports by number what a .def file numbers. By name is as good.
@@ -332,6 +332,9 @@ def settle(reference, other):
         reference["system version"] = [6, 0]
         reference["subsystem"] = [reference["subsystem"][0], 6, 0]
     ours, theirs = reference.get("load configuration") or {}, other.get("load configuration") or {}
+    if theirs and not ours and ".text" not in reference.get("sections", {".text": 0}):
+        # Bald and LLD take the C runtime's even for a DLL without code.
+        reference["load configuration"] = ours = theirs
     if 0 < ours.get("safe handlers", 0) < theirs.get("safe handlers", 0):
         # The others fold more equal handlers of x86's C++ exceptions. Too few would be a fault.
         reference["load configuration"] = {**ours, "safe handlers": theirs["safe handlers"]}
@@ -346,7 +349,14 @@ def settle(reference, other):
     if "debugger's backtrace" in reference:
         # Exports of an incremental image are jumps, which have no lines.
         theirs = other.get("debugger's backtrace") or {}
-        reference["debugger's backtrace"] = {k: theirs.get(k, v) if v == "?" else v for k, v in reference["debugger's backtrace"].items()}
+        # And each linker keeps the lines of another of the equal functions that it folds together.
+        sizes = {}
+        for row in (*reference.get("debugger's functions", ()), *other.get("debugger's functions", ())):
+            _, size, line = row.rsplit(" ", 2)
+            sizes.setdefault(line, set()).add(size)
+        reference["debugger's backtrace"] = {
+            k: theirs.get(k, v) if v == "?" or sizes.get(v, set()) & sizes.get(theirs.get(k), set()) else v
+            for k, v in reference["debugger's backtrace"].items()}
     if "debugger's functions" in reference and "debugger's functions" in other:
         # Of equal functions folded together, overloads say, each linker keeps the lines of another,
         # and of the C runtime's functions that do nothing another copy.
