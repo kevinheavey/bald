@@ -398,7 +398,7 @@ theorem took_loader {a x : Str} {w : String} {ws : List Str} {b : Bald σ} (n1 :
     (n2 : pick sections a = none) (n4 : pick removals a = none)
     (p : pick operands a = some .loader) (text : Text x w) :
     Took a (x::ws) b ws {b with layout := {b.layout with
-      args := {b.layout.args with dynamic_linker := w, dynamic_linker_given := true}}} := by
+      args := {b.layout.args with dynamic_linker := w, dynamic_linker_given := true, dynamic_linker_long := true}}} := by
   intro I it j reads
   obtain ⟨j',step,rest⟩ := reads_next reads
   refine ⟨j',rest,?_⟩
@@ -422,9 +422,9 @@ theorem took_loader {a x : Str} {w : String} {ws : List Str} {b : Bald σ} (n1 :
     Option.isSome_none,Option.map_none,Option.getD_none]
   have done : (alloc.string.String.Insts.CoreConvertFromShared0Str.from x >>= fun w =>
       ok (core.result.Result.Ok (E := bald_args_plain.Refusal) bald_args_plain.Step.Handled,b.input,b.common,j',b.stack,
-        ({b.layout with args := {b.layout.args with dynamic_linker := w, dynamic_linker_given := true}} :
+        ({b.layout with args := {b.layout.args with dynamic_linker := w, dynamic_linker_given := true, dynamic_linker_long := true}} :
           bald_args_state.ElfLayoutState (σ := σ)),b.link,b.dynamic,b.macho,b.optimization)) = ok (.Ok .Handled,b.input,b.common,j',b.stack,
-        {b.layout with args := {b.layout.args with dynamic_linker := w, dynamic_linker_given := true}},
+        {b.layout with args := {b.layout.args with dynamic_linker := w, dynamic_linker_given := true, dynamic_linker_long := true}},
         b.link,b.dynamic,b.macho,b.optimization) := by rw [made]; exact bind_ok _ _
   refine Eq.trans ?_ done
   rcases is with is | ⟨no,is⟩
@@ -570,7 +570,7 @@ theorem took_value {a x : Str} {w : String} {ws : List Str} {b : Bald σ} {s t :
     exact ⟨_,took_loader n1 n2 n4 p text,
       ⟨⟨inputs.argv,inputs.settings,inputs.plain,inputs.saved,inputs.coff,inputs.lib,inputs.matched,inputs.depth,
         inputs.items⟩,⟨ld64,out,packs⟩,⟨g,mode,kind⟩,output,entry,dirs,forced,gc,header,finish,switches,
-        ⟨rfl,by simp only [State.loading,State.link,↓reduceIte]; rintro _ ⟨⟩; rfl⟩,kept% more⟩,
+        ⟨rfl,rfl,by simp only [State.loading,State.link,↓reduceIte]; rintro _ ⟨⟩; rfl⟩,kept% more⟩,
       ⟨less,by simp only; omega,by simp only; omega,by simp only; omega,r4⟩⟩
 
 /-- A word that no table has changes nothing. -/
