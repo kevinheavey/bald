@@ -72,7 +72,10 @@ def rewrite (vs : List Alias) (b : ByteArray) (f : FileInfo) : ResultOf ByteArra
     (f.symbols.toList.zip actual.symbols.toList).all (fun (x,y) => sameRow vs x y) &&
     f.sections.toList.all (unchanged f b result)) "changed versioned symbol metadata"
   need (Edited.moved b result) "changing a versioned name changed a section"
-  need (Edited.sameRows id id b result f actual) "changing a versioned name changed relocations"
+  need (Edited.sameRows (Edited.placeIn (Edited.numbers f actual)) (Edited.symbolIn f actual) b result f actual &&
+    f.sections.toList.all fun s => !s.relocations || (actual.sections[s.index]?).any fun t => t.kind == s.kind && t.info == s.info && t.stride == s.stride &&
+      Edited.placeIn (Edited.numbers f actual) s.info == s.info)
+    "changing a versioned name changed relocations"
   return result
 
 end LinkReference.StaticVersion
