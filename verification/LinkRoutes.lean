@@ -545,8 +545,9 @@ structure Faithful : Prop where
     raw.mapM c.parse = some us → c.comdat x us = some d → c.globals x us = some s → c.edges x us = some e →
     c.overlaps x us (c.winners x us d s) = true → c.bind x us d (c.winners x us d s) = some b →
     c.finishMarks x us d b (c.drain us (c.markEarly x us d (c.winners x us d s) e)) = c.collect x us d b e
-  /-- No two of these write one byte. -/
-  apart : ∀ p o a one two three four five, Stage.inputs c files args = some p →
+  /-- No two of these write one byte of the layout that the driver ends with. Nothing is asked about other addresses, at which two sections
+  may well overlap. -/
+  apart : ∀ p o a one two three four five, Stage.inputs c files args = some p → Stage.arrange c p = some o → Stage.assign c p = some a →
     c.contents p.settings p.files p.binding o a = some one → c.dynamic p.settings p.files p.binding o a = some two →
     c.unwind p.settings p.files p.binding o a = some three → c.tables p.settings p.files p.binding o a = some four →
     c.headers p.settings p.files p.binding o a = some five → Apart [one.inputs,two,three,one.notes,four,five]
@@ -1014,7 +1015,32 @@ theorem final_eq {A : Type} (f : T.Settings → List T.Object → T.Binding → 
   simp [Ideal.final,h0,h1,h2,frames_eq hp,addresses_eq hp]
 omit hp
 
+/-- If the driver has settled on a layout, the stages use it as well. -/
+theorem settled_last {h : T.Hints} (e : Ideal.settled c files args h = some ()) :
+    (∃ p, Stage.inputs c files args = some p) ∧ ∀ p, Stage.inputs c files args = some p → Stage.Round c p h → Stage.Last c p h := by
+  simp only [Ideal.settled,Option.bind_eq_bind,Option.bind_eq_some_iff] at e
+  obtain ⟨⟨x,xs⟩,h0,us,h1,b,h2,a,h3,e⟩ := e
+  split at e
+  case isFalse => cases e
+  case isTrue last =>
+    constructor
+    · simp only [Ideal.addresses,Ideal.frames,Ideal.shape,Ideal.placed,Ideal.bin,Option.bind_eq_bind,Option.bind_eq_some_iff] at h3
+      obtain ⟨_,_,_,_,_,_,_,⟨_,_,_,_,_,_,_,⟨_,_,_,_,_,_,_,⟨_,_,_,_,_,_,o,⟨_,_,_,_,_,_,l,h4,_⟩,_⟩,_⟩,_⟩,_⟩ := h3
+      exact ⟨_,program h0 h1 h2 h4⟩
+    · intro p hp round
+      obtain ⟨rfl,rfl,rfl⟩ := parts h0 h1 h2 hp
+      refine ⟨round,fun a' some_ => ?_⟩
+      rw [← addresses_eq hp,h3] at some_
+      cases some_
+      exact Option.isNone_iff_eq_none.mp last
+
+theorem begun_ {h : T.Hints} {n : Nat} (e : Ideal.size c files args h = some n) : Ideal.settled c files args h = some () := by
+  cases k : Ideal.settled c files args h with
+  | none => simp [Ideal.size,k] at e
+  | some u => rfl
+
 theorem mixed {mix : Nat → List Stores → ByteArray} {h : T.Hints} (faith : Faithful c files args) (threads_ : Threads mix)
+    (rounds : ∀ p, Stage.inputs c files args = some p → Stage.Round c p h) (done : Ideal.settled c files args h = some ())
     {one : Content} {two three four five : Stores} {n : Nat}
     (f1 : Ideal.final c files args h c.contents = some one) (f2 : Ideal.final c files args h c.dynamic = some two)
     (f3 : Ideal.final c files args h c.unwind = some three) (f4 : Ideal.final c files args h c.tables = some four)
@@ -1036,12 +1062,8 @@ theorem mixed {mix : Nat → List Stores → ByteArray} {h : T.Hints} (faith : F
     | none => simp [o,a] at f1
     | some a' =>
       simp only [o,a,Option.bind_eq_bind,Option.bind_some] at f1 f2 f3 f4 f5
-      exact faith.apart p _ _ _ _ _ _ _ hp f1 f2 f3 f4 f5
-
-theorem begun_ {h : T.Hints} {n : Nat} (e : Ideal.size c files args h = some n) : Ideal.settled c files args h = some () := by
-  cases k : Ideal.settled c files args h with
-  | none => simp [Ideal.size,k] at e
-  | some u => rfl
+      have eq : Stage.last c p = h := last_eq ((settled_last done).2 p hp (rounds p hp))
+      exact faith.apart p _ _ _ _ _ _ _ hp (by simp [Stage.arrange,eq,o]) (by simp [Stage.assign,eq,a]) f1 f2 f3 f4 f5
 
 theorem taken {u o} (h : Ideal.checked c files args = some u) (k : Ideal.binEarly c files args = some o) :
     Ideal.bin c files args = some o := by
@@ -1168,7 +1190,7 @@ theorem act_agrees (faith : Faithful c files args) (threads_ : Threads mix) (ok 
     have f3 : final c files args s.hints c.unwind = some three := b.unwind _ w3
     have f4 : final c files args s.hints c.tables = some four := b.tables _ w4
     have f5 : final c files args s.hints c.headers = some five := b.headers _ w5
-    rw [mixed faith threads_ f1 f2 f3 f4 f5] at h
+    rw [mixed faith threads_ round (begun_ e1) f1 f2 f3 f4 f5] at h
     refine ⟨{ b with out := .set (by simp [Ideal.state,Ideal.out,e0,e1,f1,f2,f3,f4,f5,h]) },round,fun none_ => ?_⟩
     rw [(begun none_).1] at h1
     cases h1
@@ -1386,7 +1408,7 @@ theorem act_fails (faith : Faithful c files args) (threads_ : Threads mix) (ok :
     have f3 : final c files args s.hints c.unwind = some three := b.unwind _ w3
     have f4 : final c files args s.hints c.tables = some four := b.tables _ w4
     have f5 : final c files args s.hints c.headers = some five := b.headers _ w5
-    rw [mixed faith threads_ f1 f2 f3 f4 f5] at h
+    rw [mixed faith threads_ round (begun_ e1) f1 f2 f3 f4 f5] at h
     exact ⟨begun_ e1,by simpa [Ideal.out,e0,e1,f1,f2,f3,f4,f5] using h⟩
   case select =>
     obtain ⟨x,xs,h0,h⟩ := run
@@ -1571,25 +1593,6 @@ theorem link_last {p : Program T} {h : T.Hints} (hp : Stage.inputs c files args 
           cases c.contents p.settings p.files p.binding (c.sections o) a <;>
           cases c.dynamic p.settings p.files p.binding (c.sections o) a <;>
           cases c.unwind p.settings p.files p.binding (c.sections o) a <;> rfl
-
-/-- If the driver has settled on a layout, the stages use it as well. -/
-theorem settled_last {h : T.Hints} (e : Ideal.settled c files args h = some ()) :
-    (∃ p, Stage.inputs c files args = some p) ∧ ∀ p, Stage.inputs c files args = some p → Stage.Round c p h → Stage.Last c p h := by
-  simp only [Ideal.settled,Option.bind_eq_bind,Option.bind_eq_some_iff] at e
-  obtain ⟨⟨x,xs⟩,h0,us,h1,b,h2,a,h3,e⟩ := e
-  split at e
-  case isFalse => cases e
-  case isTrue last =>
-    constructor
-    · simp only [Ideal.addresses,Ideal.frames,Ideal.shape,Ideal.placed,Ideal.bin,Option.bind_eq_bind,Option.bind_eq_some_iff] at h3
-      obtain ⟨_,_,_,_,_,_,_,⟨_,_,_,_,_,_,_,⟨_,_,_,_,_,_,_,⟨_,_,_,_,_,_,o,⟨_,_,_,_,_,_,l,h4,_⟩,_⟩,_⟩,_⟩,_⟩ := h3
-      exact ⟨_,program h0 h1 h2 h4⟩
-    · intro p hp round
-      obtain ⟨rfl,rfl,rfl⟩ := parts h0 h1 h2 hp
-      refine ⟨round,fun a' some_ => ?_⟩
-      rw [← addresses_eq hp,h3] at some_
-      cases some_
-      exact Option.isNone_iff_eq_none.mp last
 
 theorem link_out {h : T.Hints} (round : ∀ p, Stage.inputs c files args = some p → Stage.Round c p h)
     (e : Ideal.settled c files args h = some ()) (checked : ∃ u, Ideal.checked c files args = some u) :
