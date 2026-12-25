@@ -575,6 +575,7 @@ The suite replaced 379 Kani harnesses:
     or a PLT entry that is the address for code that uses the address, a PLT entry for a call, and a word in the GOT for a load.
     Names that nothing defines and protected definitions of the library itself are separate cases.
     [ImportEntries](../verification/aeneas/ImportEntries.lean): `assemble` enters each import in the tables that its slot needs, in order.
+    [ImportAnswers](../verification/aeneas/ImportAnswers.lean) joins the two for `classify`, which finds the slots in parallel (`tables`).
   - [GlobalFlags](../verification/aeneas/GlobalFlags.lean): what the flags of a global say, from its definition: whether the loader chooses it, whether its
     address moves with the image, and whether it is an IFUNC of this image.
     [LoaderWords](../verification/aeneas/LoaderWords.lean): a 64-bit address gets a record of the loader exactly if the loader chooses the definition or the

@@ -1661,8 +1661,9 @@ modules = { Straight = [], LoopRounds = [], FirstUses = [], ImportLists = ["list
 # How each import is reached: a word in the GOT, a PLT entry, a copy, or only the loader.
 [layout-dyn-imports]
 labels = true
-roots = ["crate::outcome", "crate::assemble"]
-include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_dyn_select::_", "bald_layout_dyn_strings::base::dynamic_metadata", "bald_dso_definitions::DsoSym", "bald_dynamic::SharedObject", "bald_elf_abi::Sym", "bald_elf_abi::_::sym_type"]
+parallel = true
+roots = ["crate::outcome", "crate::assemble", "crate::classify"]
+include = ["bald_par::ParIteratorExt::map_par", "bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_layout_dyn_select::_", "bald_layout_dyn_strings::base::dynamic_metadata", "bald_dso_definitions::DsoSym", "bald_dynamic::SharedObject", "bald_elf_abi::Sym", "bald_elf_abi::_::sym_type"]
 opaque = ["bald_layout_types::_::from_indices", "bald_layout_types::_::default", "crate::protected_symbol", "crate::refuse_protected_text_word", "crate::referenced"]
 types = [
     "bald_args_diagnostics.Diagnostics",
@@ -1683,9 +1684,9 @@ types = [
     "bald_section_class.features.SectionFeatures",
     "bald_resolve_names.KeyedNames",
     "bald_resolve_names.ShardEntry",
-    "bald_par.Par",
 ]
 functions = [
+    "bald_dso_aliases.StrongAliases.Insts.CoreDefaultDefault.default",
     "bald_dynamic.SharedObject.definition",
     "bald_layout_types.GlobalSet.Insts.CoreDefaultDefault.default",
     "bald_layout_types.GlobalSet.from_indices",
@@ -1695,7 +1696,7 @@ functions = [
     "referenced",
 ]
 cases = "ImportEntriesCases"
-modules = { Straight = [], AllPaths = [], LoopRounds = [], ImportKinds = ["classified", "answered"], ImportEntries = ["enter", "assembled", "one_address"], ImportWitness = ["assembled_holds"] }
+modules = { Straight = [], AllPaths = [], LoopRounds = [], ImportKinds = ["classified", "answered"], ImportEntries = ["enter", "assembled", "one_address"], ImportWitness = ["assembled_holds"], ImportAnswers = ["tables"], AnswersWitness = ["tables_hold"] }
 
 [layout-dyn-imports.models]
 # The bytes of a name.
