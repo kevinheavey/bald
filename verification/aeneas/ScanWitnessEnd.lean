@@ -69,8 +69,9 @@ theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members nam
     · rw [hard_other] at md; cases md
     · rw [hard_giver] at md; cases md
   open_ := by
-    rintro t s live w v k i _ _ _ ⟨k, c', passed, g, _, _, allow⟩
-    exact Bool.noConfusion (Prod.mk.inj (AppendRows.ok_inj (show ok (true, ()) = ok (false, g) from allow))).1
+    rintro t s live w v k i (⟨rfl, rfl⟩ | ⟨no, _⟩) _ pop skips
+    · exact (ScanDrop.inactive_skips rfl skips).elim
+    · exact (empty_pop no pop).elim
   step := by
     rintro t s t' s' (⟨rfl, rfl⟩ | ⟨no, _⟩) round
     · refine .inr ?_
