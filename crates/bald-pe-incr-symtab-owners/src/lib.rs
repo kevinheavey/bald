@@ -4,9 +4,24 @@
 
 use bald_coff::CoffObject;
 use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_LABEL, IMAGE_SYM_CLASS_STATIC};
+use bald_pe_incr_model::Resolved;
 use bald_pe_incr_state::state::{State, name_key};
 use bald_pe_incr_tables::headers::Headers;
 use rustc_hash::{FxHashMap, FxHashSet};
+
+/// Whether the output `section` holds a name besides `bounds`, its own. With no
+/// contribution of an object, that is a common variable. An output merged into
+/// another one holds none.
+pub fn holds_common(state: &State, section: &[u8], bounds: [u128; 2]) -> bool {
+    let out = state.outputs.iter().position(|o| o.name == section);
+    let there = |key: u128, resolved: Resolved| {
+        matches!(resolved, Resolved::Defined { out: at, .. } if Some(at as usize) == out) && !bounds.contains(&key)
+    };
+    let now = |key: u128| state.resolve_key(key).is_some_and(|resolved| there(key, resolved));
+    !state.merges.iter().any(|(name, _)| name == section)
+        && (state.names.iter().any(|(key, resolved)| there(key, resolved) && now(key))
+            || state.added.to_vec().iter().any(|row| there(row.key, row.resolved())))
+}
 
 /// The contributions of the image before the patch: (start, end, object).
 pub fn old_owners(state: &State) -> Vec<(u64, u64, usize)> {

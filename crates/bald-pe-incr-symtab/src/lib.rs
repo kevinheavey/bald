@@ -9,7 +9,7 @@ use bald_pe_incr_model::Resolved;
 use bald_pe_incr_place::place::Layout;
 use bald_pe_incr_state::state::{State, name_key};
 use bald_pe_incr_symtab_owners::{
-    Labels, locate, locate_definition, old_owner, old_owners, referred, starting_locals, starts,
+    Labels, holds_common, locate, locate_definition, old_owner, old_owners, referred, starting_locals, starts,
 };
 use bald_pe_incr_tables::headers::Headers;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -371,6 +371,8 @@ fn retire_bounds_present(
         .flat_map(|o| o.detail.iter().flat_map(|d| d.pinned.iter().map(|p| p.key)))
         .chain(layouts.iter().flat_map(|l| l.detail.pinned.iter().map(|p| p.key)))
         .collect();
+    // Commons take room that no object's contributions list.
+    let common = std::cell::OnceCell::new();
     for (section, start, end) in bounds() {
         if !state.outputs.iter().enumerate().any(|(i, o)| o.name == section && live.contains(&(i as u32))) {
             for name in [start, end] {
@@ -378,7 +380,13 @@ fn retire_bounds_present(
                 let source = source_defined(state, flags, identities, key);
                 let absolute =
                     state.names.search(key).is_ok_and(|i| matches!(state.names.at(i).1, Resolved::Absolute(_)));
-                if state.resolve(name).is_none() || source || absolute || pinned.contains(&key) {
+                if state.resolve(name).is_none()
+                    || source
+                    || absolute
+                    || pinned.contains(&key)
+                    || section == b".bss"
+                        && *common.get_or_init(|| holds_common(state, section, [start, end].map(name_key)))
+                {
                     continue;
                 }
                 let now_referred = objects.iter().any(|(_, object)| {
