@@ -225,6 +225,7 @@ that a full link of the new inputs writes at the old layout, but for its build I
 - *The layout is the old one* (`Keeps`), and no byte belongs to two pieces (`Apart`).
 - *The record describes the old link, and the old file is that link's* (`Recalls` in [PlanMeant](../verification/aeneas/PlanMeant.lean), `Holds`): the place and size of each section,
   and which sections have bytes in the output (`Section`). Stream 92 proves that a cache reads back as it was written.
+  This is about the patch record of an input. It says nothing of `Object.used` in the notes that `replace` patches keep, which can go out of date (see "A note that goes out of date" below).
   **After a patch, the record is the one that the patch left**, and that it describes the new link is not proved yet, only tested (see above). So the theorem holds for the first patch after a full link.
 - *Equal hashes mean equal contents* (`same_windows`, `same_bytes`, `aggregate`).
 - *Relocations write only in the windows that the fingerprint found* (`covers`), and leave the same if the windows and the layout are the same. In a section that is
