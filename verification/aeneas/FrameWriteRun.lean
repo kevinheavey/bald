@@ -42,14 +42,14 @@ theorem clear_exact (s : Slice Std.U8) : ∃ s', Renderer.Insts.Bald_eh_frame_ru
 
 /-- What record `i` becomes: `render` gives it these bytes and adds `new` to the rows of the table. -/
 structure Renders (c : FragContext (σ := σ)) (frags : Slice bald_layout_script_types.Frag) (collect : Bool) (i len : Nat) (bytes : List Std.U8)
-    (new : List (Std.U64 × Std.U64)) : Prop where
+    (new : List (Std.U64 × Std.U64)) (fact : Prop := True) : Prop where
   size : bytes.length = len
   short : new.length ≤ 1
   render : ∀ (record : Std.Usize) (w : Renderer (σ := σ) false false false) (out : Slice Std.U8), record.val = i → Ready c frags collect w →
     out.val.length = len → w.written.fdes.val.length < Std.Usize.max →
     ∃ q w' out', Renderer.Insts.Bald_eh_frame_runsRenderHalt.render w record out = ok (q,w',out') ∧ out'.val.length = len ∧
       (∀ e, q = .Err e → ∃ x, e = .Failed x) ∧
-      (q = .Ok () → Ready c frags collect w' ∧ out'.val = bytes ∧ w'.written.fdes.val = w.written.fdes.val ++ new)
+      (q = .Ok () → Ready c frags collect w' ∧ out'.val = bytes ∧ w'.written.fdes.val = w.written.fdes.val ++ new ∧ fact)
 
 def spans (frags : Slice bald_layout_script_types.Frag) : FrameRuns.Spans := frags.val.map fun f => (f.out_off,core.convert.num.FromU64U32.from f.len)
 
@@ -92,7 +92,7 @@ theorem run_exact (linked : FrameRender.Linked σ) (c : FragContext (σ := σ)) 
     have many := frags.property
     obtain ⟨q,w',s',run,len',bad,good⟩ := render i w s rfl ready (by rw [size,wide_]) (by rw [rows]; scalar_tac)
     refine ⟨q,w',s',run,by rw [len',size,wide_],bad,fun h => ?_⟩
-    obtain ⟨ready',is,rows'⟩ := good h
+    obtain ⟨ready',is,rows',_⟩ := good h
     refine ⟨is,ready',by rw [rows',rows,rows_next],?_⟩
     rw [rows_next,List.length_append]; omega
   obtain ⟨r,w',out',run,len',kind,_,good⟩ := FrameFill.fill_exact lists size fits clear 0#usize (Slice.len frags) base w0 out writes (by simp)
@@ -121,7 +121,7 @@ inductive Source (c : FragContext (σ := σ)) (frag : bald_layout_script_types.F
         y.r_offset.val < frag.in_off.val+frag.len.val → y.rtype = ok 0#u32)
       (target : (symbol.val : Int)+addend.val = live.span.start) (after_ : g.out_off.val ≤ frag.out_off.val)
       (room : place.val+8 < 18446744073709551616) (short : frag.out_off.val+4 < 4294967296)
-      (reach : ∃ v, LinkReference.Frames.relative live.span.start (place.val+8) = .ok v) {start cieAddr : Std.U64}
+      (low : live.span.start < 2^63 ∧ place.val+8 < 2^63) {start cieAddr : Std.U64}
       (isStart : start.val = live.span.start) (some_ : live.span.size ≠ 0)
       (isCie : cieAddr.val = c.osec.addr.val+c.layout.eh.base.val+g.out_off.val) {back : Std.U32}
       (points : _root_.bald_output_eh_reloc.cie_pointer place cieAddr = ok (some back)) (bytes : List Nat) :
@@ -133,11 +133,16 @@ def Holds (frames off : Nat) (p : FrameImage.Piece) (a : List Std.U8) : Prop :=
   | .cie c => a.map (·.val) = c
   | .fde _ origin r => FrameImage.Wrote frames origin off r a
 
+/-- A signed 32-bit distance leads from the record at `off` to its code. -/
+def Reaches (frames off : Nat) : FrameImage.Piece → Prop
+  | .cie _ => True
+  | .fde _ _ r => ∃ v, LinkReference.Frames.relative r.span.start (frames+off+8) = .ok v
+
 /-- Each record has the same bytes and rows in every run that it can be part of. -/
 theorem renders_any (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} (fixed : FrameWriter.Static c) {collect : Bool}
     {frag : bald_layout_script_types.Frag} {p : FrameImage.Piece} (source : Source c frag p) :
     p.size = frag.len.val ∧ 0 < frag.len.val ∧ ∃ bytes new, (∀ (frags : Slice bald_layout_script_types.Frag) (i : Nat), frags.val[i]? = some frag →
-        Renders c frags collect i frag.len.val bytes new) ∧
+        Renders c frags collect i frag.len.val bytes new (Reaches (c.osec.addr.val+c.layout.eh.base.val) frag.out_off.val p)) ∧
       Holds (c.osec.addr.val+c.layout.eh.base.val) frag.out_off.val p bytes ∧
       (collect = true → new.map (fun t => (t.1.val,t.2.val)) =
         (p.row (c.osec.addr.val+c.layout.eh.base.val) frag.out_off.val).toList.map fun r => (r.span.start,r.fde)) := by
@@ -149,11 +154,11 @@ theorem renders_any (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)
     refine ⟨by simpa [FrameImage.Piece.size] using size,by omega,raw.val,[],fun frags i at_ => ⟨size,by simp,?_⟩,rfl,fun _ => rfl⟩
     intro record w out is ready len _
     obtain ⟨q,w',out',run,len',bad,good⟩ := FrameWriter.cie_exact linked fixed (is ▸ at_) here kind long_ room quiet w out ready (len.trans size.symm)
-    exact ⟨q,w',out',run,len'.trans size,bad,fun h => by obtain ⟨a,b,c⟩ := good h; exact ⟨a,b,by rw [c]; simp⟩⟩
-  | @fde s raw place here cie kind g owner live reads one x known symbol addend names quiet target after_ room short reach start cieAddr isStart some_ isCie back points bytes =>
+    exact ⟨q,w',out',run,len'.trans size,bad,fun h => by obtain ⟨a,b,c⟩ := good h; exact ⟨a,b,by rw [c]; simp,trivial⟩⟩
+  | @fde s raw place here cie kind g owner live reads one x known symbol addend names quiet target after_ room short low start cieAddr isStart some_ isCie back points bytes =>
     have size := sized here
     have code (frags : Slice bald_layout_script_types.Frag) (record : Std.Usize) (at_ : frags.val[record.val]? = some frag) := FrameWriter.fde_exact linked fixed
-      (frags := frags) (collect := collect) at_ here kind owner reads known (names record) quiet target after_ room short reach isStart isCie points
+      (frags := frags) (collect := collect) at_ here kind owner reads known (names record) quiet target after_ room short low isStart isCie points
     have wrote := (code (.from [frag] (by simp; scalar_tac)) 0#usize (by simp)).1
     have long_ := reads.length
     have made : (FrameFieldStore.made raw.val back symbol addend place).length = frag.len.val := by
@@ -164,7 +169,7 @@ theorem renders_any (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)
     · unfold FrameWriter.row; split <;> simp
     · intro record w out is ready len room
       obtain ⟨q,w',out',run,len',bad,good⟩ := (code frags record (is ▸ at_)).2 w out ready (len.trans size.symm) room
-      exact ⟨q,w',out',run,len'.trans size,bad,good⟩
+      exact ⟨q,w',out',run,len'.trans size,bad,by simpa only [Reaches,here.place] using good⟩
     · intro c
       have := here.place
       simp only [FrameWriter.row,c,some_,ne_eq,not_false_eq_true,and_self,ite_true,FrameImage.Piece.row,Option.toList_some,List.map_cons,List.map_nil,isStart,this]
@@ -177,7 +182,10 @@ theorem renders (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} (f
       (collect = true → new.map (fun t => (t.1.val,t.2.val)) =
         (p.row (c.osec.addr.val+c.layout.eh.base.val) frag.out_off.val).toList.map fun r => (r.span.start,r.fde)) := by
   obtain ⟨size,_,bytes,new,any,holds,row⟩ := renders_any linked fixed (collect := collect) source
-  exact ⟨size,bytes,new,any frags i at_,holds,row⟩
+  obtain ⟨a,b,run⟩ := any frags i at_
+  refine ⟨size,bytes,new,⟨a,b,fun record w out is ready len room => ?_⟩,holds,row⟩
+  obtain ⟨q,w',out',ran,len',bad,good⟩ := run record w out is ready len room
+  exact ⟨q,w',out',ran,len',bad,fun h => ⟨(good h).1,(good h).2.1,(good h).2.2.1,trivial⟩⟩
 
 /-- Bytes that hold every record at its offset are the image of them all. -/
 theorem gathered (frames : Nat) (out : List Std.U8) : ∀ (ps : List FrameImage.Piece) (at_ : Nat), out.length = at_+(ps.map FrameImage.Piece.size).sum →

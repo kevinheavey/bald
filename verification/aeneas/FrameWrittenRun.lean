@@ -60,7 +60,7 @@ theorem Shows.gives {c : FragContext (σ := σ)} {frags : Slice bald_layout_scri
   obtain ⟨q,w',out',run,len',bad,good⟩ := h.render record w out is ready length room
   refine ⟨q,w',out',run,len',bad,fun yes => ?_⟩
   obtain ⟨a,b,d⟩ := good yes
-  refine ⟨a,?_,d⟩
+  refine ⟨a,?_,d,trivial⟩
   rcases mine with m | none_
   · exact h.once _ _ b m
   · exact absurd b (none_ _)

@@ -22,6 +22,20 @@ theorem near_word {x base : Std.U64} {v : Std.U32} (h : word false (core.num.U64
   rw [dite_eq_right far] at h
   simp [core.result.Result.ok,core.option.Option.map] at h
 
+/-- Then the reference stores that distance too, unless it is so large that it wraps. -/
+theorem near_fits {x base : Std.U64} (h : Near x base) (low : x.val < 2^63 ∧ base.val < 2^63) :
+    ∃ v, LinkReference.Frames.relative x.val base.val = .ok v := by
+  have is : (core.num.U64.wrapping_sub x base).bv.toInt = (x.val : Int)-base.val := by
+    have e : (core.num.U64.wrapping_sub x base).bv = x.bv-base.bv := rfl
+    have a : x.bv.toNat = x.val := rfl
+    have b : base.bv.toNat = base.val := rfl
+    rw [e,BitVec.toInt_eq_toNat_cond,BitVec.toNat_sub,a,b]
+    split <;> omega
+  unfold Near at h
+  rw [is] at h
+  have good : (-2147483648 ≤ (x.val : Int)-base.val && (x.val : Int)-base.val < 2147483648) = true := by simp; omega
+  exact ⟨_,by simp only [LinkReference.Frames.relative,good]; rfl⟩
+
 /-- One run of rows. -/
 theorem run_near (out : Slice Std.U8) (table : Slice (Std.U64 × Std.U64)) (base : Std.U64) :
     Gives (rows false false out table base) fun r => r.1 = .Ok () → ∀ t ∈ table.val, Near t.1 base ∧ Near t.2 base := by
@@ -124,5 +138,6 @@ theorem reached {par : Par} {out r : Slice Std.U8} {base frames : Std.U64} {tabl
     exact parts q hq t ht
   · simp at one
 
+#print axioms near_fits
 #print axioms reached
 end FrameHeaderReach

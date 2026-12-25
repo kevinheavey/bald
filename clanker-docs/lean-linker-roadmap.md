@@ -752,6 +752,7 @@ has to prove. If the collector lost a record, the theorem would not show it:
 - `Records`: with an index, it passes on one FDE for each live function, each after its CIE, in a form that
   the reference accepts. The layout reserves exactly the room for the records and their index, below 4 GiB.
 - `Stored`: the image gets what the translated functions return, the records and then the header for the sorted table.
+  [FrameStored](../verification/aeneas/FrameStored.lean) proves this for `write_eh_frame`, under the assumptions below.
 - `solid`: no function with an unwind record is in a mergeable section that Bald divides. Compilers make no such sections.
   With this, [FrameApart](../verification/aeneas/FrameApart.lean) proves that no two functions overlap at Bald's addresses,
   because the reference refuses overlaps within an input section.
@@ -764,14 +765,19 @@ These say more about single steps:
 - `ObjectFile` gives the collector the bytes and relocations of each input section (`Read` in
   [FrameCollected](../verification/aeneas/FrameCollected.lean)). Then `collect_with_policy` is proved to return the reference's live
   records.
-- `write_eh_frame` cuts the kept records into runs, gives each its bytes of `.eh_frame`, and passes it to `write_run`, which
-  [is proved](aeneas.md#small-crates-from-one-catalog), as is that the runs join. Then it sorts the rows of all runs and gives
-  them to `bald_eh_frame_hdr::write`. For the relocation of its code address, `EhLayout::section_target` gives each FDE the address of its
+- `FrameStored.stored` follows `write_eh_frame` to the bytes of the file, on any number of threads and without an incremental
+  link. It takes from the layout that both sections have room in the file and don't overlap (`Room`), and that the four bytes after the
+  records are zero already. Each translation has its own copy of the functions it calls, so `Same` says that
+  the copies of `write_records` and `bald_eh_frame_hdr::write` do the same.
+- `Shared` in [FrameThreads](../verification/aeneas/FrameThreads.lean) is about three functions that have no translation: the number of
+  threads, the length of a record (`output_len`), and `materialize`, which gives a thread its bytes.
+- For the relocation of its code address, `EhLayout::section_target` gives each FDE the address of its
   code, and `SymbolValue::get` knows that symbol (`Source` in [FrameWriteRun](../verification/aeneas/FrameWriteRun.lean)).
 - The only relocation of an FDE is that of its code address, and each CIE in the output has the bytes of the reference's one.
   The static reference refuses inputs with exception tables (LSDA and personality pointers), so the claim does not cover them.
 - `sort_by_position` in `bald-bucket-sort` leaves a sorted permutation of the rows. It scatters
   into uninitialized memory. [ScatterSlots](../verification/aeneas/ScatterSlots.lean) proves the slots.
+  `Vec::dedup_by_key` keeps rows with different addresses. Both are `Sorts` in `FrameStored`.
 - No live FDE has an empty range. The reference refuses such inputs ([FrameInputs](../verification/aeneas/FrameInputs.lean)),
   and Bald leaves those FDEs out of the header.
 
@@ -1278,7 +1284,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | 85 | Addresses, segments and symbol values | [Proved](aeneas.md): the LOADs and addresses of a default layout (`bald-layout-segments`, `bald-layout-builtin-step::plain`), also in the terms of `Addressed` (`LoadStage`); the values of symbols in copied and merged sections (`bald-layout-assign-symbols`), and of each kind of global (`bald-layout-assign-values`); the thread-local block (`TlsStage`). Left: the [open parts](#open-parts-of-stream-85) |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
 | 87 | Relocated section contents | **Finished.** [The theorem](link-reference.md#relocated-contents) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is in the assumption about the writer, since `run_fresh` and `JobWriter::run` write through raw pointers |
-| 88 | Unwind records and `.eh_frame_hdr` | `UnwindClaim` is proved from `Supplied` ([theorem](aeneas.md#small-crates-from-one-catalog)). Left: [assumptions about Bald's own code](#stream-10-rust-equivalence), first `Records`, then `sizes`, `Stored` and `Writer` |
+| 88 | Unwind records and `.eh_frame_hdr` | `UnwindClaim` is proved from `Supplied` ([theorem](aeneas.md#small-crates-from-one-catalog)). Left: [assumptions about Bald's own code](#stream-10-rust-equivalence), first `Records`, then `sizes` and `Writer`. `Stored` is proved for `write_eh_frame` |
 | 89 | Headers, symbol tables and the written file | **Finished.** [The theorem](aeneas.md#headers-of-an-ordinary-elf-file) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is `HeaderStage.leaves`: these writers change only `headerZone` and the end of the file |
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |
 
@@ -1525,8 +1531,10 @@ What Aeneas says about the functions behind these assumptions, with the pin `3f1
   because Aeneas cannot join branches in a closure that hold borrowed results. `whole_section` crashes Aeneas
   ("ty_regions shouldn't be called on erased or body regions"). GNU ld alone reaches it, for a section that it cannot parse.
 - `write_run` translates, and `FrameWriteRun.placed_exact` proves it. Its cold paths return plain values from free functions,
-  since Aeneas cannot join borrows, and this also keeps the hot loop's values in registers. `write_eh_frame` does not translate. One
-  reason is its loop that splits the section among threads, which pushes `&mut` slices to a `Vec`.
+  since Aeneas cannot join borrows, and this also keeps the hot loop's values in registers.
+- `write_eh_frame` translates since its steps are functions of their own. `write_records` splits the section among threads, and
+  `FrameThreadPlaces.threads_exact` proves it. `FrameSections.placed` proves the rest, and `FrameStored.stored` joins both with the claim.
+  The checker models the pointer in `ImageMut` as the bytes behind it. PLT records, a wide table and incremental links have no theorem.
 - `sort_by_position`: mixed groups of types and traits.
 
 ### Parts of an incremental link
@@ -2422,7 +2430,9 @@ exactly the records that the Lean linker reads, for any headers and relocations 
 | `Tracker` and `classify` in `bald-eh-frame-plan` | Translated since `observe` is split in two (no more instructions in C++ links), no theorem |
 | `parse_section`, `collect_with_policy`, `write_run` | Translated, with theorems of 88. Those about `write_run` hold for every kind of output |
 | `needed` in `bald-layout-settle` | "Mutable borrows inside shared borrows are not supported yet" |
-| `clear_header_tail`, `write_plan` in `bald-plt-unwind` | "Unreachable", because they write through `ImageMut`. The second only stores what `place` returns |
+| `write_eh_frame`, `write_records`, `clear_header_tail` | Translated, with theorems of 88 for links without PLT records (`FrameStored`) |
+| `write` in `bald-plt-unwind` | Translated, with a theorem only for links without PLT records (`FrameSections.no_plan`) |
+| `write_plan` in `bald-plt-unwind` | "Unreachable", because it writes through `ImageMut`. It only stores what `place` returns |
 | `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
 
 A zero word in the middle of an input `.eh_frame` hides the records after it from the unwinder. `ld.lld -r` writes such a file if `crtend.o` is not the last input. No
@@ -2430,7 +2440,7 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
 [refuses the file](compatibility.md), and so does Bald in LLD mode.
 
 **Next**
-1. `write_eh_frame` (88) with `FrameWrittenRun.written` in place of `placed_exact`. The records that `written` describes are those that `UnwindClaim` asks for
+1. `FrameThreads.records_exact` (88) proves `write_records` for records as `FrameWrittenRun.written` describes them. Show that the records which `written` describes are those that `UnwindClaim` asks for
    (`FrameLists.laid`, `lists_of_filled`).
 2. Join with 88: the collector and the writer give `Filled`, `Header` and `Starts` (`UnwindLaid`), so that `Lists` holds.
 3. The functions in the table above, first with rewrites that cost nothing.

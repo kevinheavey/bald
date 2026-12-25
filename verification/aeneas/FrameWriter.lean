@@ -260,7 +260,7 @@ theorem fde_exact (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} 
       y.r_offset.val < frag.in_off.val+frag.len.val → y.rtype = ok 0#u32)
     (target : (symbol.val : Int)+addend.val = live.span.start) (after_ : g.out_off.val ≤ frag.out_off.val)
     (room : place.val+8 < 18446744073709551616) (short : frag.out_off.val+4 < 4294967296)
-    (reach : ∃ v, LinkReference.Frames.relative live.span.start (place.val+8) = .ok v) {start cieAddr : Std.U64}
+    (low : live.span.start < 2^63 ∧ place.val+8 < 2^63) {start cieAddr : Std.U64}
     (isStart : start.val = live.span.start)
     (isCie : cieAddr.val = c.osec.addr.val+c.layout.eh.base.val+g.out_off.val) {back : Std.U32}
     (points : _root_.bald_output_eh_reloc.cie_pointer place cieAddr = ok (some back)) :
@@ -270,7 +270,8 @@ theorem fde_exact (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} 
         w.written.fdes.val.length < Std.Usize.max →
         ∃ q w' out', Renderer.Insts.Bald_eh_frame_runsRenderHalt.render w record out = ok (q,w',out') ∧ out'.val.length = raw.val.length ∧
           (∀ e, q = .Err e → ∃ x, e = .Failed x) ∧ (q = .Ok () → Ready c frags collect w' ∧ out'.val = FrameFieldStore.made raw.val back symbol addend place ∧
-            w'.written.fdes.val = w.written.fdes.val ++ row collect live.span.size start place) := by
+            w'.written.fdes.val = w.written.fdes.val ++ row collect live.span.size start place ∧
+            ∃ v, LinkReference.Frames.relative live.span.start (place.val+8) = .ok v) := by
   have isPlace := here.place
   have plain : ∀ k, frag.kind = .Cie k → k = 0#u32 := fun k h => by rw [kind] at h; cases h
   have len : raw.val.length = frag.len.val := by
@@ -323,7 +324,9 @@ theorem fde_exact (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} 
     cases q with
     | Err e => exact ⟨_,_,_,rfl,size',bad,fun h => by cases h⟩
     | Ok u =>
-      obtain ⟨inv,done_,link_,isDone⟩ := held rfl
+      obtain ⟨inv,done_,link_,isDone,reach⟩ := held rfl
+      rw [← isPlace] at reach
+      have reach := reach low
       have madeLen : (FrameFieldStore.made raw.val back symbol addend place).length = raw.val.length := by
         have one_ := LeFields.bytes_length back
         have two := LeFields.bytes_length (FrameFieldStore.stored symbol addend place)
@@ -344,7 +347,7 @@ theorem fde_exact (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} 
       have gave : after frag s c place r w' v.last_kind cursor out' =
           ok (.Ok (),{ w' with written := { w'.written with fdes := fdes }, cursor := cursor, last_kind := v.last_kind },done_) := by
         simp only [after,kind,finish,bind_ok,uncurry_apply_pair]
-      refine ⟨_,_,_,gave,by rw [isDone,madeLen],(fun _ h => by cases h),fun _ => ⟨⟨ready'.context,ready'.frags,ready'.collect,fun t h => ?_,?_⟩,isDone,?_⟩⟩
+      refine ⟨_,_,_,gave,by rw [isDone,madeLen],(fun _ h => by cases h),fun _ => ⟨⟨ready'.context,ready'.frags,ready'.collect,fun t h => ?_,?_⟩,isDone,?_,reach⟩⟩
       · rw [entered] at h
         obtain rfl := Option.some.inj h
         exact ⟨here.opened,good⟩
