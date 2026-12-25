@@ -102,6 +102,8 @@ structure Command where
   /-- What has been read so far. While a group is open, `outer` has what stands before it. -/
   items : List Group := []
   outer : Option (List Group) := none
+  /-- The names that `--defsym` refers to, each with the number of groups before it. -/
+  asks : List (Nat × Name) := []
 
 /-- Options that don't change what a program is, alone and with a value behind them. -/
 def ignored : List String :=
@@ -205,9 +207,9 @@ def Request.switch (r : Request) : String → Option Request
   | "no-undefined" => some {r with settings := r.settings ++ ["defs"]}
   | _ => none
 
-/-- `--defsym`. Before all files, the other name also counts as referred to. -/
-def Command.define (c : Command) (d : Name × Option Name × Int) : Command :=
-  {c with request := {c.request with defined := c.request.defined ++ [d], asked := c.request.asked ++ if c.items.isEmpty && c.outer.isNone then d.2.1.toList else []}}
+/-- `--defsym`. Inside a group it has no meaning here. -/
+def Command.define (c : Command) (d : Name × Option Name × Int) : Option Command :=
+  if c.outer.isSome then none else some {c with request := {c.request with defined := c.request.defined ++ [d]}, asks := c.asks ++ d.2.1.toList.map (c.items.length,·)}
 
 /-- Read the words from left to right. An option that isn't here has no meaning in this description. -/
 def Command.read (files : Name → Option ByteArray) (c : Command) : List String → Option Command
@@ -226,7 +228,7 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
     if ignored.contains w || ignoredPrefixes.any (w.startsWith ·) then c.read files ws
     else if let some r := joined.or (if w.startsWith "-" then c.request.switch name else none) then set r
     else if w.startsWith "--defsym=" then
-      (definition (w.drop 9).toString).bind fun d => (c.define d).read files ws
+      (definition (w.drop 9).toString).bind fun d => (c.define d).bind (·.read files ws)
     else if w.startsWith "--wrap=" then set {c.request with wrapped := c.request.wrapped ++ [ascii (w.drop 7).toString]}
     else match w with
       | "-static" | "-Bstatic" | "-non_shared" | "-dn" => Command.read files {c with static := true} ws
@@ -258,7 +260,7 @@ def Command.read (files : Name → Option ByteArray) (c : Command) : List String
             else if w == "--flavor" then if v == "ld.lld" || v == "ld.bfd" then set {c.request with lld := some (v == "ld.lld")} else none
             else if w == "-L" then Command.read files {c with directories := c.directories ++ [ascii v]} ws
             else if w == "-e" || w == "--entry" then set {c.request with entry := ascii v}
-            else if w == "--defsym" then (definition v).bind fun d => (c.define d).read files ws
+            else if w == "--defsym" then (definition v).bind fun d => (c.define d).bind (·.read files ws)
             else if w == "--wrap" then set {c.request with wrapped := c.request.wrapped ++ [ascii v]}
             else if w == "-u" || w == "--undefined" then set {c.request with asked := c.request.asked ++ [ascii v]}
             else none
@@ -344,9 +346,10 @@ def selectAhead (asked late : List Name) (files : Pool) : Inputs :=
     else (x,left ++ [(m.1,false)])) (#[],[])
   (fetch n s late).1
 
-/-- The names that the command itself defines, as a file before all others. -/
+/-- The names that the command itself defines, as a file before all others. It doesn't ask for a stack with code. -/
 def Request.own (r : Request) : Inputs :=
   if r.defined.isEmpty then #[] else #[{ (default : Object) with
+    sections := #[{ (default : Section) with name := ascii ".note.GNU-stack" }]
     symbols := (r.defined.map fun (name,other,plus) => ({ (default : Symbol) with
       name, bind := 1, place := 0xfff1, value := (plus % 2^64).toNat, same := other.map (·,plus) } : Symbol)).toArray }]
 
@@ -375,6 +378,15 @@ def aliased (x : Inputs) : Inputs :=
   let same := fun (s : Symbol) => if s.same.any (fun (n,plus) => plus == 0 && kindOf x n == some 10) then {s with kind := 10} else s
   x.map fun o => {o with symbols := o.symbols.map same}
 
+/-- The files of a command with `--defsym`. If no file before mentions the name that it refers to, the name counts as needed from there on, as if a file
+that only needs this name stood there. -/
+def Command.selectAsked (c : Command) (items : List Group) : Inputs :=
+  let needing := fun (n : Name) => ({ (default : Object) with symbols := #[{ (default : Symbol) with name := n, bind := 1 }] } : Object)
+  let new := fun (x : Inputs) (n : Name) => !x.any (·.symbols.any fun s => s.name == n && s.bind != 0)
+  let own := c.request.own
+  own ++ (items.zipIdx.foldl (fun x (g,i) =>
+    settle c.request.names (x ++ ((c.asks.filter fun a => a.1 == i && new x a.2).map (needing ·.2)).toArray) g) own).filter (·.bytes.size != 0)
+
 /-- The files and the request of a command. `opened` can add what `library` leaves out. With LLD's rules, `--wrap` and shared libraries aren't covered yet. -/
 def Command.inputs (files : Name → Option ByteArray) (words : List String) (opened : Object → Object := id) : Option (Inputs × Request) :=
   (Command.of files words).bind fun c =>
@@ -384,7 +396,7 @@ def Command.inputs (files : Name → Option ByteArray) (words : List String) (op
       if !r.wrapped.isEmpty || all.any fun m => num m.1.bytes 16 2 == 3 then none else
       some (aliased (r.own ++ selectAhead r.asked (r.entry :: r.defined.filterMap (·.2.1)) all),r)
     else
-    let x := select r.own r.names (c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2))))
-    some (if r.defined.isEmpty then x else aliased x,r)
+    let items := c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))
+    some (if r.defined.isEmpty then select #[] r.names items else aliased (c.selectAsked items),r)
 
 end Short

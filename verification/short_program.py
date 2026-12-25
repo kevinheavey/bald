@@ -702,13 +702,21 @@ def part_select(test, d):
             words = ["-u", rng.choice(names), *words]
         if rng.random() < 0.2:
             words = ["-e", rng.choice(names), *words]
+        # The other name counts as needed from this place on. Inside a group this has no meaning here.
+        defines = rng.random() < 0.25
+        if defines:
+            i = words.index("--start-group") if "--start-group" in words else len(words)
+            words.insert(rng.randint(2*("-u" in words)+2*("-e" in words), i), f"--defsym=y={rng.choice(names)}+4")
         p = run(test.directory / "bfd" / "ld", "-static", *words, "--trace", "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
         theirs = re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)
         ours = re.findall(rf"mark_(o{turn}_\d)", run(test.main, "--files", "ld.bfd", *words, cwd=d).stdout)
-        if ours != theirs and "--start-group" in words:
-            # GNU ld only searches a group again if a new undefined name appeared, so it can miss the definition of a COMMON variable.
-            i, j = words.index("--start-group"), words.index("--end-group")
-            p = run(test.directory / "bfd" / "ld", "-static", *words[:j+1], *words[i:], "--trace", "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
+        if ours != theirs:
+            # GNU ld only searches an archive or group again if a new undefined name appeared, so it can miss the definition of a COMMON variable.
+            twice = [w for word in words for w in ([word]*2 if word.endswith(".a") else [word])]
+            if "--start-group" in twice:
+                i, j = twice.index("--start-group"), twice.index("--end-group")
+                twice = [*twice[:j+1], *twice[i:]]
+            p = run(test.directory / "bfd" / "ld", "-static", *twice, "--trace", "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
             theirs = list(dict.fromkeys(re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)))
             early += 1
         assert ours == theirs, (words, ours, theirs, p.stderr)
@@ -719,15 +727,15 @@ def part_select(test, d):
             theirs = re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)
             ours = re.findall(rf"mark_(o{turn}_\d)", run(test.main, "--files", "ld", "--flavor", "ld.lld", *more, cwd=d).stdout)
             assert ours == theirs, (more, ours, theirs, p.stderr)
-        if test.agree:
+        if test.agree and not defines:
             # `asked_correct` needs that the Lean linker reads the command alike. The names here can be missing, and some have two definitions.
             answer = run(test.agree, "ld.bfd", "-static", *words, "-o", "out", cwd=d, ok=False).stdout
             assert answer == "alike\n" or answer.startswith("unknown") and ("undefined reference" in answer or "multiple definition" in answer), (words, answer)
             alike += answer == "alike\n"
     assert early <= 3, early
-    print(f"  {compared} random commands select the same {members} files in the same order as GNU ld, {early} of them only if it searches a group twice")
+    print(f"  {compared} random commands select the same {members} files in the same order as GNU ld, {early} of them only if it searches an archive or group twice")
     if test.agree:
-        print(f"  the Lean linker reads {alike} of them alike, and refuses the others")
+        print(f"  the Lean linker reads {alike} of them alike, and doesn't answer for the others")
 
 
 def part_threads(test, d):
