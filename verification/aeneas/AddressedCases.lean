@@ -44,4 +44,18 @@ def AddressedHeaders : List (Option (Bool × Nat)) := [0x200#u64,0x100#u64].map 
   | .ok (kept,count) => some (kept,count.val)
   | _ => none
 
+/-- No LOAD maps the headers. A link in GNU mode needs its PT_PHDR if it has a loader. -/
+def AddressedLoader : List (Option (Bool × Nat)) := [true,false].map fun loader =>
+  match (do
+    let phdr ← bald_layout_segments.headers.has_phdr_header loader false .Normal false
+    header_table (.from [] (by scalar_tac)) (64#u64,0x120#u64) (phdr,loader) 4#u64).match with
+  | .ok (kept,count) => some (kept,count.val)
+  | _ => none
+
+/-- A PT_PHDR that the program needs stays, though no LOAD maps the headers. -/
+def AddressedNeeded : Option (Bool × Nat) :=
+  match (header_table (.from [] (by scalar_tac)) (64#u64,0x120#u64) (true,true) 4#u64).match with
+  | .ok (kept,count) => some (kept,count.val)
+  | _ => none
+
 end AddressedCases
