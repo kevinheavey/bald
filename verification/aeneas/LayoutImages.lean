@@ -225,10 +225,11 @@ theorem relro (W : Written l a rows i) (fence : LayoutRows.Protected l a) :
 /-- What the kernel and the startup code find through the headers. -/
 theorem settled {q : Setting} (W : Written l a rows i) (fence : LayoutRows.Protected l a)
     (own : q.shared = false → ∃ s ∈ l.segments.val, s.offset.val ≤ 64 ∧ 64 + 56 * l.phnum.val ≤ s.offset.val + s.filesz.val)
+    (told : q.shared = false → HeaderKinds.interpreter l ≠ none → l.phdr = true)
     (notes : ∀ n ∈ l.note_segments.val, n.size.val ≠ 0 → Loads l n.address.val n.offset.val n.size.val)
     (lodged : ∀ r, l.relro = some r → ∃ g ∈ a.segments, g.flags.val &&& 2 ≠ 0 ∧ g.vaddr.val ≤ r.addr.val ∧
       r.addr.val < g.vaddr.val + g.memsz.val ∧ r.addr.val + r.size.val ≤ g.vaddr.val + g.memsz.val) : Settled q l := by
-  refine ⟨own,notes,fun r there => ⟨guarded W fence there,?_,fun s ms low high => ?_⟩⟩
+  refine ⟨own,told,notes,fun r there => ⟨guarded W fence there,?_,fun s ms low high => ?_⟩⟩
   · obtain ⟨g,mg,f,lo,hi,stop⟩ := lodged r there
     rw [W.segments] at mg
     obtain ⟨s,ms,rfl⟩ := List.mem_map.mp mg
@@ -269,6 +270,8 @@ structure Good (q : Setting) (uses : Nat → Use) (before : List Out.Section) (l
   stack : ∀ code, q.stack = some code → l.gnu_stack.isSome ∧ l.stack_exec = code
   /-- A program finds its headers in memory. -/
   table : q.shared = false → ∃ s ∈ l.segments.val, s.offset.val ≤ 64 ∧ 64 + 56 * l.phnum.val ≤ s.offset.val + s.filesz.val
+  /-- A program with a loader has a header for the headers. -/
+  told : q.shared = false → HeaderKinds.interpreter l ≠ none → l.phdr = true
   stored : ∀ n ∈ l.note_segments.val, n.size.val ≠ 0 → Loads l n.address.val n.offset.val n.size.val
   lodged : ∀ r, l.relro = some r → ∃ g ∈ a.segments, g.flags.val &&& 2 ≠ 0 ∧ g.vaddr.val ≤ r.addr.val ∧
     r.addr.val < g.vaddr.val + g.memsz.val ∧ r.addr.val + r.size.val ≤ g.vaddr.val + g.memsz.val
@@ -307,7 +310,7 @@ theorem good {q : Setting} {lead : List (Nat × Nat)} (W : Written l a rows i) (
   · exact noted S D notes
   · exact special W.shows_ W.kinds G.leads
   · exact protected_ S D (range l) (relro W G.fence) (fun no => by rw [range,G.off no]; rfl) G.covers
-  · exact described W.shows_ W.kinds G.size (settled W G.fence G.table G.stored G.lodged)
+  · exact described W.shows_ W.kinds G.size (settled W G.fence G.table G.told G.stored G.lodged)
   · exact modest S D
   · exact stacked W.shows_ W.kinds G.stack
   · exact paged S D W.whole W.pos G.alone.pages G.alone.extent
