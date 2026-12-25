@@ -10941,5 +10941,9 @@ that object's numbers together, and a number a symbol names stays apart.
 function, and most lose to another object's and are left out of the image.
 Now that the winners are known first, only they are candidates: on clang-21
 `macho-icf` went from 83.0 to 59.5 ms (medians of 41 in a VM), with the
-same output. A CPU profile then puts folding at about 35 of a link's 460
-CPU ms, and the kernel at 169.
+same output. A CPU profile then puts folding at about 35 CPU ms.
+
+In that profile `__psynch_cvwait` leads with about 140 of 450 ms. It is
+worker threads falling asleep and waking for lack of work, not a cost to
+remove by itself: what is left to gain on this link is in phases that keep
+few threads busy. File reads and writes were under 10 ms.
