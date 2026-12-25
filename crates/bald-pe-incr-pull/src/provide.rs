@@ -119,9 +119,10 @@ pub fn stand_ins<'a>(
         let mut release = FxHashSet::default();
         for (index, keys) in &defined {
             let Some(detail) = &state.objects[*index].detail else { continue };
+            let slots = state.slots(detail);
             for pin in &detail.pinned {
                 if !keys.contains(&pin.key)
-                    && state.slot_of(detail, pin.rva).is_some_and(|s| bald_pe_incr_model::keys::shared(&s.key))
+                    && slots.at(pin.rva).is_some_and(|s| bald_pe_incr_model::keys::shared(&s.key))
                     && state.movable(pin.key)
                     && other_copy(pin.key)
                 {
@@ -303,6 +304,7 @@ fn check_copies(
     }
     let mut providers: Vec<usize> = keys.keys().copied().collect();
     providers.sort_unstable();
+    let mut slots = FxHashMap::default();
     let _ = visit(par, state, &providers, &mut |index, object| {
         let mut firsts = FxHashSet::default();
         let lone = OnceCell::new();
@@ -310,7 +312,7 @@ fn check_copies(
             let (entry, symbol) = ((key, index as u32), &object.symbols[at]);
             if firsts.insert(key)
                 && copies.contains(&entry)
-                && same_copy(state, output, object, symbol, key)
+                && same_copy((state, &mut slots), output, object, symbol, key)
                 && lone.get_or_init(|| alone(object, &keys[&index])).contains(&key)
             {
                 copies.remove(&entry);

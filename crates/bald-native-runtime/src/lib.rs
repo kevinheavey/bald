@@ -487,7 +487,12 @@ fn run(
         let pe = cfg!(windows) && input_format == InputFormat::Coff && one_shot && automatic_width;
         let sizes =
             estimate::placement_sizes_known(&parsed.common.inputs, full_input_bytes, input_estimate, pe, priced);
-        bald_jobserver::JobSlots::place(one_shot && automatic_width, sizes);
+        if input_format == InputFormat::Macho && one_shot {
+            let bytes = || estimate::short_link_bytes(&parsed.common.inputs);
+            bald_jobserver::JobSlots::place_macho(automatic_width, sizes, bytes);
+        } else {
+            bald_jobserver::JobSlots::place(one_shot && automatic_width, sizes);
+        }
         let output = &parsed.common.output;
         if allow_automatic_route && one_shot && parsed.elf.output_kind.is_shared() && parsed.elf.layout.gc_sections {
             parsed.common.threads = pool::fresh_hybrid_gc_shared_workers(count, full_input_bytes, output);
@@ -744,6 +749,7 @@ fn run(
             backend.link(
                 par,
                 LinkRequest {
+                    command_line: one_shot.then_some(argv),
                     input_context: &input_context,
                     diagnostics: &diagnostics,
                     output_transaction: &output_transaction,

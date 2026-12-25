@@ -227,52 +227,69 @@ pub fn any(data: &[u8]) -> bool {
         return false;
     }
     let headers = view.section_table_bytes().as_chunks::<64>().0;
-    headers.iter().enumerate().any(|(index, header)| {
+    let zcmp = std::cell::LazyCell::new(|| has_zcmp(data, headers));
+    // The code in doubt, and one more than its place there for each such section.
+    let mut doubts: Vec<Doubt> = Vec::new();
+    let mut places: Vec<u32> = Vec::new();
+    for (index, header) in headers.iter().enumerate() {
         let flags = wide(header, 8).unwrap_or(0);
         if kind(header) != SHT_PROGBITS || flags & (SHF_ALLOC | SHF_EXECINSTR) != SHF_ALLOC | SHF_EXECINSTR {
-            return false;
+            continue;
         }
         // The pieces of `.init` and `.fini` all run on; no layout parts them.
         let name = word(header, 0).map_or(0, u32::from_le_bytes) as usize;
         let name = view.section_name_table().get(name..).unwrap_or_default();
         if name.starts_with(b".init\0") || name.starts_with(b".fini\0") {
-            return false;
-        }
-        let Some(code) = contents(data, header) else { return false };
-        let flow = flow(view.machine(), code);
-        !code.is_empty()
-            && flow != Flow::Stops
-            && !(view.machine() == EM_RISCV && pops(code) && has_zcmp(data, headers))
-            && !ends(data, headers, index, code.len() as u64, flow).unwrap_or(false)
-    })
-}
-
-/// Whether symbols show that code of `size` in section `index` does not run
-/// on: its last bytes are data, or a function that ends there ends in a call.
-fn ends(data: &[u8], headers: &[[u8; 64]], index: usize, size: u64, flow: Flow) -> Option<bool> {
-    let table = headers.iter().find(|header| kind(header) == SHT_SYMTAB)?;
-    let names = contents(data, headers.get(u32::from_le_bytes(word(table, 40)?) as usize)?)?;
-    let mut mapped = (0, false);
-    for symbol in contents(data, table)?.as_chunks::<24>().0 {
-        if usize::from(u16::from_le_bytes([symbol[6], symbol[7]])) != index {
             continue;
         }
+        let Some(code) = contents(data, header) else { continue };
+        let flow = flow(view.machine(), code);
+        if !code.is_empty() && flow != Flow::Stops && !(view.machine() == EM_RISCV && pops(code) && *zcmp) {
+            if places.is_empty() {
+                places = vec![0; headers.len()];
+            }
+            doubts.push(Doubt { size: code.len() as u64, calls: flow == Flow::Calls, mapped: (0, false) });
+            places[index] = doubts.len() as u32;
+        }
+    }
+    !doubts.is_empty() && !end(data, headers, doubts, places).unwrap_or(false)
+}
+
+/// A section whose last instruction does not stop.
+struct Doubt {
+    size: u64,
+    calls: bool,
+    /// The last mapping symbol, and whether it starts data.
+    mapped: (u64, bool),
+}
+
+/// Whether symbols show of all `doubts` that they do not run on: their last
+/// bytes are data, or a function that ends there ends in a call. `places` has
+/// one more than the place in `doubts` for each such section.
+fn end(data: &[u8], headers: &[[u8; 64]], mut doubts: Vec<Doubt>, mut places: Vec<u32>) -> Option<bool> {
+    let table = headers.iter().find(|header| kind(header) == SHT_SYMTAB)?;
+    let names = contents(data, headers.get(u32::from_le_bytes(word(table, 40)?) as usize)?)?;
+    for symbol in contents(data, table)?.as_chunks::<24>().0 {
+        let Some(place) = places.get_mut(usize::from(u16::from_le_bytes([symbol[6], symbol[7]]))) else { continue };
+        let Some(at) = (*place as usize).checked_sub(1) else { continue };
+        let doubt = &mut doubts[at];
         let (value, length) = (wide(symbol, 8)?, wide(symbol, 16)?);
         let kind = symbol[4] & 0xf;
         if matches!(kind, STT_FUNC | STT_GNU_IFUNC) {
-            if flow == Flow::Calls && length != 0 && value.checked_add(length)? >= size {
-                return Some(true);
+            if doubt.calls && length != 0 && value.checked_add(length)? >= doubt.size {
+                doubt.mapped.1 = true;
+                *place = 0;
             }
-        } else if kind == STT_NOTYPE && value >= mapped.0 {
+        } else if kind == STT_NOTYPE && value >= doubt.mapped.0 {
             // `$x` and `$d` start code and data, by the ABI's mapping symbols.
             match word(names, u32::from_le_bytes(word(symbol, 0)?) as usize) {
-                Some([b'$', b'd']) => mapped = (value, true),
-                Some([b'$', b'x']) => mapped = (value, false),
+                Some([b'$', b'd']) => doubt.mapped = (value, true),
+                Some([b'$', b'x']) => doubt.mapped = (value, false),
                 _ => {}
             }
         }
     }
-    Some(mapped.1)
+    Some(doubts.iter().all(|doubt| doubt.mapped.1))
 }
 
 #[cfg(test)]

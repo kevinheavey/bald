@@ -13,6 +13,10 @@ pub struct PassIndex {
     /// Whether an `OVERWRITE_SECTIONS` description names a region.
     pub overwrite_regions: OnceCell<bool>,
     described: OnceCell<Vec<Option<OutputSectionId>>>,
+    /// For the assignments after each INSERT group's last location-counter command.
+    pub insert_keys: OnceCell<bald_layout_insert_contract::bounds::ReplayKeys>,
+    /// The outputs' commands, with the outputs' positions in the layout order.
+    pub command_places: OnceCell<Vec<(usize, usize)>>,
 }
 impl PassIndex {
     /// Whether the empty `section` is stripped, as `ask` first said: each

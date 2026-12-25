@@ -31,16 +31,18 @@ const FILE: &[u8] = b"<jump>\0";
 /// A DWARF 4 compile unit for the `size` bytes at `address`, whose line
 /// table is at `lines`.
 pub fn unit(address: u64, size: u8, abbreviations: u32, lines: u32, width: Width) -> Vec<u8> {
-    let mut unit = vec![0; 20 + width.bytes()];
+    let after = 12 + FILE.len();
+    let mut unit = vec![0; after + 8 + width.bytes()];
     let length = unit.len() as u32 - 4;
     Le::put_at::<u32>(&mut unit, 0, length);
     unit[4] = 4;
     Le::put_at::<u32>(&mut unit, 6, abbreviations);
     unit[10] = width.bytes() as u8;
     unit[11] = CODE;
-    Le::put_at::<u32>(&mut unit, 12, lines);
-    unit[16..16 + width.bytes()].copy_from_slice(&address.to_le_bytes()[..width.bytes()]);
-    Le::put_at::<u32>(&mut unit, 16 + width.bytes(), u32::from(size));
+    unit[12..after].copy_from_slice(FILE);
+    Le::put_at::<u32>(&mut unit, after, lines);
+    unit[after + 4..after + 4 + width.bytes()].copy_from_slice(&address.to_le_bytes()[..width.bytes()]);
+    Le::put_at::<u32>(&mut unit, after + 4 + width.bytes(), u32::from(size));
     unit
 }
 
@@ -71,7 +73,7 @@ pub fn lines(address: u64, size: u8, width: Width) -> Vec<u8> {
 
 #[test]
 fn records_hold_their_own_lengths() {
-    for (width, end) in [(Width::Four, 20), (Width::Eight, 24)] {
+    for (width, end) in [(Width::Four, 27), (Width::Eight, 31)] {
         let table = lines(0x1234, 9, width);
         assert_eq!(table.len(), lines(0, 5, width).len());
         assert_eq!(usize::from(table[0]) + 4, table.len());
@@ -79,6 +81,6 @@ fn records_hold_their_own_lengths() {
         assert_eq!(table[program..program + 5], [0, 1 + width.bytes() as u8, 2, 0x34, 0x12]);
         let unit = unit(0x1234, 9, 0x40, 0x50, width);
         assert_eq!(usize::from(unit[0]) + 4, unit.len());
-        assert_eq!((unit[6], unit[11], unit[12], unit[16], unit[end]), (0x40, CODE, 0x50, 0x34, 9));
+        assert_eq!((unit[6], unit[11], unit[19], unit[23], unit[end]), (0x40, CODE, 0x50, 0x34, 9));
     }
 }

@@ -1,5 +1,6 @@
 //! A link that exports by policy (`--export-dynamic`, a dynamic list): the
 //! names a patch's objects newly define that the image would export.
+mod definers;
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_symtab::Hidden;
@@ -45,10 +46,12 @@ fn excluded(key: &str, lld: bool, libraries: &[String], eager: Eager<'_>) -> boo
 }
 
 /// Refuse if a function or variable moves between an archive that `--exclude-libs` names and another input: a full link
-/// exports it from one of them only.
-pub fn crossing(
-    image: &Image<'_>,
+/// exports it from one of them only. Refuse as well if another definition of a name decides whether it is hidden, and an
+/// edit changes that ([`definers`]).
+pub fn check(
+    (par, image, shelf): (&bald_par::Par, &Image<'_>, &bald_elf_replace_inputs::Shelf<'_, '_, '_>),
     changed: &[Changed<'_>],
+    policy: &Option<Arc<Policy>>,
     (lld, libraries, eager): (bool, &[String], Eager<'_>),
 ) -> Result<(), String> {
     if libraries.is_empty() || image.dynsym.is_none() {
@@ -80,7 +83,10 @@ pub fn crossing(
         Some((name, _)) => {
             Err(format!("--exclude-libs hides {} in one of the inputs it moves between", String::from_utf8_lossy(name)))
         }
-        None => Ok(()),
+        None => {
+            let excluded = |key: &str| self::excluded(key, lld, libraries, eager);
+            definers::check((par, image, shelf), changed, policy.as_deref(), (lld, &excluded))
+        }
     }
 }
 

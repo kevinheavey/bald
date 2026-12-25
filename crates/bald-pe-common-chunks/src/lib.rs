@@ -16,6 +16,7 @@ pub fn collect<'a>(
 ) -> anyhow::Result<Vec<Chunk<'a>>> {
     // Only names some object makes COMMON matter.
     let common: FxHashSet<u32> = (objects.iter().zip(&externals.objects))
+        .filter(|(object, _)| object.symbol_index().common)
         .flat_map(|(object, found)| {
             let common = |at: u32| object.symbols[at as usize].common_size().is_some();
             found.others.iter().filter(move |&&(at, _)| common(at)).map(|&(_, id)| id)
