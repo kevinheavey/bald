@@ -4219,7 +4219,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-debug"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-dwarf-read",
@@ -14844,7 +14844,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-strtab"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-fill-regions",
@@ -14921,7 +14921,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-symtab-events"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-macho-names",
  "bald-macho-types",
