@@ -244,18 +244,14 @@ theorem holds {x : X86 (σ := Toy)} : Held x file rows text held info where
       · exact .inr (.inr (UScalar.eq_of_val_eq h))
     have room (n : Nat) (few : n ≤ 16) : n + 32 ≤ Std.Usize.max := by scalar_tac
     rcases cases_ with rfl | rfl | rfl
-    · refine ⟨_,_,rfl,rfl,rfl,rfl,rfl,relas _ (no_table _ (.inl rfl) (by decide)),bare x _ rfl rfl,room _ (by decide),by decide,fun no => absurd rfl no,fun rs is => ?_⟩
-      obtain rfl : [] = rs := Option.some.inj ((by decide +kernel : _ = _).trans is)
-      exact ⟨rfl,fun k r get => by have := got get; cases this⟩
-    · refine ⟨_,_,rfl,rfl,rfl,rfl,rfl,relas _ one_table,read_code x,room _ (by decide),by decide,fun _ => shows,fun rs is => ?_⟩
+    · exact ⟨_,_,rfl,rfl,rfl,rfl,rfl,room _ (by decide),by decide,fun no => absurd rfl no⟩
+    · refine ⟨_,_,rfl,rfl,rfl,rfl,rfl,room _ (by decide),by decide,fun _ => ⟨relas _ one_table,read_code x,fun _ _ _ => shows,fun _ rs is => ?_⟩⟩
       obtain rfl := Option.some.inj (is.symm.trans read_rows)
       refine ⟨rfl,fun k r get => ?_⟩
       have at_ : table.val[k.val]? = some r := got get
       change ([first,second].map row)[k.val]? = _
       rw [List.getElem?_map,show ([first,second] : List _)[k.val]? = some r from at_]; rfl
-    · refine ⟨_,_,rfl,rfl,rfl,rfl,rfl,relas _ (no_table _ (.inr rfl) (by decide)),bare x _ rfl rfl,room _ (by decide),by decide,fun no => absurd rfl no,fun rs is => ?_⟩
-      obtain rfl : [] = rs := Option.some.inj ((by decide +kernel : _ = _).trans is)
-      exact ⟨rfl,fun k r get => by have := got get; cases this⟩
+    · exact ⟨_,_,rfl,rfl,rfl,rfl,rfl,room _ (by decide),by decide,fun no => absurd rfl no⟩
   symbols n s at_ := by
     have : n = 0 ∨ n = 1 ∨ n = 2 := by
       have : n < 3 := (Array.getElem?_eq_some_iff.mp at_).choose
@@ -313,7 +309,7 @@ theorem example_scans : ∃ (x : X86 (σ := Toy)) (d : demands.Demands), scan_se
         apply UScalar.eq_of_val_eq
         rw [UScalar.cast_val_eq,show (~~~(4294967295#u32 : Std.U32)) = 0#u32 by decide]
         exact Nat.zero_mod _
-      · cases at_; exact counts
+      · cases at_; exact ⟨counts,by decide,by decide⟩
       · cases at_; decide
     · exact ⟨⟨0#u32,rfl,fun no => absurd no (by decide),fun no => absurd rfl no⟩,fun _ _ _ => .inr rfl,fun _ _ => .inr rfl⟩
 
