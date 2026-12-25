@@ -5086,6 +5086,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-rela"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-elf",
+ "bald-elf-replace-unbind",
+]
+
+[[package]]
 name = "bald-elf-replace-relay"
 version = "1.0.0"
 dependencies = [
@@ -5478,6 +5486,7 @@ dependencies = [
  "bald-elf-replace-image",
  "bald-elf-replace-object",
  "bald-elf-replace-plan",
+ "bald-elf-replace-rela",
  "bald-elf-replace-relr",
  "bald-elf-replace-spans",
  "bald-elf-replace-stage",

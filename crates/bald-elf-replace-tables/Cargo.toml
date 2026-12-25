@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-replace-rela.workspace = true
 bald-elf-replace-arch.workspace = true
 bald-elf-replace-arrays.workspace = true
 bald-elf-replace-dynsym.workspace = true

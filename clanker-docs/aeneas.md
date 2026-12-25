@@ -1185,6 +1185,11 @@ The suite replaced 379 Kani harnesses:
   Its claims are those of [ReplacedRooms](../verification/ReplacedRooms.lean), one after the other, and all bytes of each section that it
   lays out are claimed (`place_all_known`). What `stays`, `settle` and `jumps` promise are its hypotheses (`Rests`), with the theorems
   above that prove them.
+- [RowsThatStay](../verification/aeneas/RowsThatStay.lean): which of the image's symbols stay in the table when a patch lays objects out again
+  (`keep_exact`). A definition goes if its address is laid out again and one of those objects had its name, or if sections folded with it
+  keep its address. A row that stays has its old fields, but the section that has its address now. The patch is refused if another
+  name, as from a script, stands for data that moves.
+- [RelaWhole](../verification/aeneas/RelaWhole.lean): the rows of `.rela.dyn` when a patch writes all of it again (`whole_exact`).
 - [CopyOwners](../verification/aeneas/CopyOwners.lean): a patch finds the same strong owner of a name
   as the full link, or the same collision, for any definitions in any order. It compares with the rule
   that [LinkBindingRefines](../verification/aeneas/LinkBindingRefines.lean) proves of the full link's

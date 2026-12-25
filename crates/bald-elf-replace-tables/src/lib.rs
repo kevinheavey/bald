@@ -220,22 +220,16 @@ fn rela_dyn(
             && symbols.get(r.sym as usize).is_some_and(|symbol| r.sym != 0 && symbol.shndx != 0)
             && !plan.thread_slots.contains(&r.offset)
     };
-    let kept = |r: &Rela| !in_old(r.offset) && !unimported(r.sym) && !unread(r);
-    let mut records: Vec<Rela> = current.into_iter().filter(kept).collect();
-    bald_elf_replace_tls::retell(image, &plan.thread_own, &mut records, writes)?;
-    records.extend_from_slice(&new);
-    // The records name the image's own symbols until the renumbering below.
-    resolvers_last(image, &mut records);
-    // Each names its symbol where the patch put it: an export among the
-    // others again, an import the patch adds after the image's.
-    // A slot that bound an export the patch removes goes with it: nothing
-    // refers to the name any more.
-    let removed =
-        |sym: u32| renumbered.and_then(|index| index.get(sym as usize).copied()) == Some(bald_elf_replace_unbind::GONE);
-    records.retain(|record| !removed(record.sym));
-    for record in records.iter_mut().filter(|_| renumbered.is_some()) {
-        record.sym = bald_elf_replace_unbind::renumbered(renumbered.unwrap_or_default(), record.sym)?;
-    }
+    let gone = |r: &Rela| in_old(r.offset) || unimported(r.sym) || unread(r);
+    let retell = |mut records: Vec<Rela>| {
+        bald_elf_replace_tls::retell(image, &plan.thread_own, &mut records, writes)?;
+        Ok(records)
+    };
+    let last = |mut records: Vec<Rela>| {
+        resolvers_last(image, &mut records);
+        records
+    };
+    let mut records = bald_elf_replace_rela::whole(current, gone, retell, &new, last, renumbered)?;
     let ordered = Ordered::new(&mut records, kinds.relative);
     let bytes = encode(par, ordered.records);
     let size = bytes.len() as u64;

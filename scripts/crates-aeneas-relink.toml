@@ -148,6 +148,14 @@ modules = { Straight = [], IteratorStream = [], ScanOn = [], ParseRun = [], Part
 "alloc.vec.Vec.Insts.CoreBorrowBorrowSlice.borrow" = "fun v => ok (alloc.vec.Vec.deref v)"
 "std.collections.hash.map.HashMap.contains_key" = "fun m k => do let o ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 k m.entries; ok o.isSome"
 
+# The dynamic relocations when a patch writes all of them again.
+[elf-replace-rela]
+roots = ["crate::whole"]
+include = ["bald_elf_types::_", "bald_elf_replace_elf::Rela", "bald_elf_replace_elf::_::clone", "bald_elf_replace_unbind::renumbered", "bald_elf_replace_unbind::GONE"]
+arbitrary = true
+cases = "RelaWholeCases"
+modules = { Straight = [], IteratorStream = [], ParseRun = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], RelaWhole = ["whole_exact"] }
+
 [elf-replace-copies]
 roots = ["crate::select_owner", "crate::entry::Pinned::publish"]
 cases = "CopyOwnersCases"
