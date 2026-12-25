@@ -222,7 +222,7 @@ Supported: `now` `lazy` `relro` `norelro` `defs` `undefs` `muldefs` `execstack` 
 `max-page-size` `pack-relative-relocs` `nopack-relative-relocs` `nocopyreloc` `origin` `global` `globalaudit`
 `dynamic-undefined-weak` `nodynamic-undefined-weak`
 `initfirst` `interpose` `loadfltr` `nodefaultlib` `nodelete` `nodlopen` `nodump` `ibt` `force-ibt` `shstk`
-`unique` `nounique` (in LLD's mode without effect, as in LLD)
+`unique` `nounique`
 
 Accepted without effect, because the output already behaves that way or only its layout would change:
 `separate-code` `noseparate-code` `separate-loadable-segments` `common-page-size` `ibtplt` `text` `notext`
@@ -231,11 +231,11 @@ Accepted without effect, because the output already behaves that way or only its
 `noextern-protected-data` `nostart-stop-gc` `nomemory-seal` `cet-report` `lam-report`
 `lam-u48-report` `lam-u57-report`
 
-A text relocation is an error with either setting. Outside of `--flavor ld.lld`, `force-ibt` has no effect, as in GNU ld.
+A text relocation is an error with either setting. Outside of `--flavor ld.lld`, `force-ibt` has no effect, as in GNU ld. With `--flavor ld.lld`, `unique` and `nounique` have none, as in LLD.
 
 Out of scope: `rel` `retpolineplt` `mark-plt` `call-nop` `noreloc-overflow` `nosectionheader` `nognustack`
 `execstack-if-needed` `start-stop-gc`
-`start-stop-visibility` `common` `nocommon` `unique` `nounique` `unique-symbol` `x86-64-baseline` `x86-64-v2`
+`start-stop-visibility` `common` `nocommon` `unique-symbol` `x86-64-baseline` `x86-64-v2`
 `x86-64-v3` `x86-64-v4` `rewrite-endbr` `lam-u48` `lam-u57` `memory-seal` `rodynamic` `indirect-extern-access`
 `noindirect-extern-access` `execute-only` `force-bti` `pac-plt` `gcs`
 `gcs-report` `gcs-report-dynamic` `bti-report` `dead-reloc-in-nonalloc` `memtag-mode`
