@@ -50,8 +50,7 @@ pub fn equivalent(
         match (left, right) {
             (RefinementTarget::Candidate(x, ox), RefinementTarget::Candidate(y, oy))
                 if ox == oy && classes[*x] == classes[*y] => {}
-            (RefinementTarget::Local(x, ox), RefinementTarget::Local(y, oy))
-                if a.object() == b.object() && x == y && ox == oy => {}
+            (RefinementTarget::Local(x, ox), RefinementTarget::Local(y, oy)) if x == y && ox == oy => {}
             (RefinementTarget::Name(x), RefinementTarget::Name(y)) if x == y => {}
             (RefinementTarget::Slot(x), RefinementTarget::Slot(y)) if x == y => {}
             (RefinementTarget::Constant(x), RefinementTarget::Constant(y)) if x == y => {}

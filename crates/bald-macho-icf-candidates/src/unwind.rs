@@ -164,14 +164,13 @@ pub(crate) fn scan<const SCREENED: bool>(
     if records.as_slice().is_empty() {
         return ObjectUnwind { plain, exceptions: UnwindRecords::Empty };
     }
-    ObjectUnwind { plain, exceptions: finish_tables(object, oi, names, ids, records, boundaries) }
+    ObjectUnwind { plain, exceptions: finish_tables(object, oi, names, records, boundaries) }
 }
 
 fn finish_tables(
     object: &MachoObject,
     oi: ObjectId,
     names: super::Bindings<'_>,
-    ids: &[u32],
     records: InlineRecords<UnwindRecord<ScannedTable>>,
     mut boundaries: InlineRecords<(usize, u64)>,
 ) -> UnwindRecords {
@@ -212,13 +211,12 @@ fn finish_tables(
                     && let Some(RefinementTarget::Name(personality)) = table_target(
                         object,
                         oi,
-                        names,
-                        ids,
+                        names.by_name(),
                         &RelocationInfo { r_address: 0, r_info: symbol.get() | (1 << 27) },
                     )
                     && let Some(r) = range.relocations(object).next()
                     && let Some(RefinementTarget::Name(exception)) =
-                        super::target_of(object, oi, names, ids, r, Some(&object.sections[range.section().index()]))
+                        super::target_of(object, oi, names, r, Some(&object.sections[range.section().index()]))
                 {
                     ExceptionTable::Inline { words, names: [personality, exception] }
                 } else {
@@ -318,7 +316,6 @@ pub(crate) fn append(
     object: &MachoObject,
     oi: ObjectId,
     names: super::Bindings<'_>,
-    ids: &[u32],
     record: &UnwindRecord,
     index: u32,
     targets: &mut Vec<RefinementTarget>,
@@ -331,13 +328,13 @@ pub(crate) fn append(
         record
             .personality()
             .and_then(|symbol| {
-                table_target(object, oi, names, ids, &RelocationInfo { r_address: 0, r_info: symbol.get() | (1 << 27) })
+                table_target(object, oi, names, &RelocationInfo { r_address: 0, r_info: symbol.get() | (1 << 27) })
             })
             .unwrap_or(RefinementTarget::Constant(u64::MAX)),
     );
     if let ExceptionTable::Borrowed { range, .. } = &record.lsda {
         targets.extend(range.relocations(object).map(|r| {
-            super::target_of(object, oi, names, ids, r, Some(&object.sections[range.section().index()]))
+            super::target_of(object, oi, names, r, Some(&object.sections[range.section().index()]))
                 .unwrap_or(RefinementTarget::Missing)
         }));
     }
@@ -347,8 +344,7 @@ fn table_target(
     object: &MachoObject,
     oi: ObjectId,
     names: super::Bindings<'_>,
-    ids: &[u32],
     relocation: &RelocationInfo,
 ) -> Option<RefinementTarget> {
-    super::target_of(object, oi, names, ids, relocation, None)
+    super::target_of(object, oi, names, relocation, None)
 }

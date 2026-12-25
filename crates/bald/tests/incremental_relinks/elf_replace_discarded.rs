@@ -308,3 +308,33 @@ fn a_definition_is_exported_once_a_dropped_hidden_one_goes() {
     assert!(exported("fresh"));
     assert!(exported("out"), "{stats}");
 }
+
+/// An unchanged object takes `dead` over from an edited one, so the patch lays it out whole again. It has a weak copy of
+/// `value` that the link discarded, like the strong one of another object. The edit uses the name: the strong one wins.
+#[test]
+fn a_discarded_weak_copy_does_not_come_back_before_a_strong_one() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    for flags in [["-fPIE", "-pie"], ["-fno-pie", "-static"]] {
+        let temp = gnu_dir();
+        let dir = temp.path();
+        let flags = [&flags[..], &["-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections"]].concat();
+        let objects = ["main.o", "weak.o", "strong.o"];
+        let session = Session { dir, driver: "gcc", flags: &flags, objects: &objects };
+        let weak =
+            "__attribute__((weak)) int value = 34;\nint near(int x) { return x; }\nint dead(void) { return 1; }\n";
+        std::fs::write(dir.join("weak.c"), weak).unwrap();
+        std::fs::write(dir.join("strong.c"), "int value = 24;\n").unwrap();
+        session.run("0", &[&["-O1", "-c", "weak.c", "strong.c"][..], &flags].concat());
+        let main = |sum: &str| {
+            format!(
+                "#include <stdio.h>\nextern int value;\nint near(int);\n\
+                 __attribute__((weak)) int dead(void) {{ return 2; }}\n\
+                 int main(void) {{ printf(\"%d\\n\", {sum}); return 0; }}\n"
+            )
+        };
+        session.step("main.c", &main("near(1)"), "1\n");
+        session.step("main.c", &main("near(1) + value"), "25\n");
+        session.step("main.c", &main("near(2)"), "2\n");
+        session.step("main.c", &main("near(2) + value"), "26\n");
+    }
+}

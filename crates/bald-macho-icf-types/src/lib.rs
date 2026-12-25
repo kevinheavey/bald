@@ -1,4 +1,4 @@
-use bald_macho_ids::{InputSectionId, InputSymbolId};
+use bald_macho_ids::{AtomId, InputSymbolId};
 use bald_macho_names::NameId;
 
 pub mod equality;
@@ -34,7 +34,8 @@ pub fn hash_bytes(x: u64, b: &[u8]) -> u64 {
 /// What a relocation points at, as an identity comparable across objects.
 pub enum RefinementTarget {
     Candidate(usize, u64),
-    Local(InputSectionId, u64),
+    /// An atom that is not a candidate, or the one it folds onto.
+    Local(AtomId, u64),
     Name(NameId),
     /// An object-local GOT slot, whose address differs even for aliases.
     Slot(InputSymbolId),

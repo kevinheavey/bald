@@ -75,6 +75,13 @@ impl UserTraversal {
     }
 }
 
+/// The names that have groups.
+pub fn names(bytes: &[u8]) -> impl Iterator<Item = u32> + '_ {
+    let count = if bytes.starts_with(MAGIC) { read_u32_le(bytes, 8).unwrap_or(0) as usize } else { 0 };
+    let rows = bytes.get(12..).unwrap_or_default().as_chunks::<ROW>().0;
+    rows.iter().take(count).filter_map(|row| read_u32_le(row, 0))
+}
+
 /// Stop at the first rejected user without decoding the rest. Only a
 /// complete walk certifies root status. Missing or invalid data returns None.
 pub fn each_user(
@@ -165,6 +172,8 @@ fn num(rest: &mut &[u8]) -> Option<u32> {
 #[test]
 fn traversal_distinguishes_a_rejected_user_from_bad_bytes() {
     let bytes = encode(vec![(2, true, vec![1, 3])]);
+    assert_eq!(names(&bytes).collect::<Vec<_>>(), [2]);
+    assert_eq!(names(&[]).count(), 0);
     assert_eq!(each_user(&bytes, 2, 4, |_| false), Some(UserTraversal::Stopped));
     assert_eq!(each_user(&bytes, 2, 4, |_| true), Some(UserTraversal::Complete { rooted: true }));
     assert_eq!(each_user(&bytes, 2, 3, |_| true), None);

@@ -113,11 +113,23 @@ fn rebind(
 /// Drop the changed objects' names for constants merged with other objects'
 /// and for empty sections: no range tells whose they are. Another object can
 /// name the same address alike, so each name goes once for each object that
-/// had it.
-fn retire_outside(strings: &[u8], locals: &mut Vec<Symbol>, objects: &[(&Object<'_>, &Old)]) {
+/// had it. In a section that stays folded into another's it keeps its entry,
+/// as the patch lays nothing out there.
+fn retire_outside(strings: &[u8], locals: &mut Vec<Symbol>, objects: &[(&Object<'_>, &Old)], plan: &Plan) {
     let mut outside: rustc_hash::FxHashMap<u64, Vec<&[u8]>> = rustc_hash::FxHashMap::default();
     for (name, address) in objects.iter().flat_map(|(_, old)| &old.outside) {
         outside.entry(*address).or_default().push(name);
+    }
+    for ((object, _), laid) in objects.iter().zip(&plan.objects).filter(|(_, laid)| !laid.verify.is_empty()) {
+        for (i, symbol) in object.symbols.iter().enumerate().filter(|(_, symbol)| symbol.binding() == STB_LOCAL) {
+            let section = symbol.shndx as usize;
+            let base = laid.address.get(section).copied().flatten().filter(|_| laid.verify.contains(&section));
+            if let Some(names) = base.and_then(|base| outside.get_mut(&(base + symbol.value)))
+                && let Some(at) = names.iter().position(|name| *name == object.symbol_name(i))
+            {
+                names.swap_remove(at);
+            }
+        }
     }
     if outside.is_empty() {
         return;
@@ -171,12 +183,14 @@ pub fn rewrite(
     // range of its object's. An unchanged object laid out again names it
     // there once more, and the name it had would be a second: that one
     // goes. (Not the name of a changed object's, which the patch lays out
-    // elsewhere or not at all: its entry there is the only one.)
+    // elsewhere or not at all: its entry there is the only one. Nor a
+    // local's, which other objects can have there too: `retire_outside`.)
     let mut again: rustc_hash::FxHashSet<(&[u8], u64)> = rustc_hash::FxHashSet::default();
     for (k, (object, old)) in objects.iter().enumerate().filter(|(_, (_, old))| !old.held.is_empty()) {
         let laid = &plan.objects[k];
         let held = |at: u64| old.held.iter().any(|&(start, size)| start <= at && at - start < size.max(1));
-        for (i, symbol) in object.symbols.iter().enumerate().filter(|(_, symbol)| symbol.in_section()) {
+        let global = |symbol: &Symbol| symbol.in_section() && symbol.binding() != STB_LOCAL;
+        for (i, symbol) in object.symbols.iter().enumerate().filter(|(_, symbol)| global(symbol)) {
             let section = symbol.shndx as usize;
             let base = laid.address.get(section).copied().flatten().filter(|_| laid.live[section]);
             if let Some(at) = base.map(|base| base + symbol.value).filter(|&at| held(at)) {
@@ -335,7 +349,7 @@ pub fn rewrite(
     let kept = |symbols: &[Symbol], global: bool| retained::retained(par, symbols, global, spare, &keep);
     let (were_local, were_global) = old.split_at(first_global.max(1).min(old.len()));
     let mut locals = kept(were_local.get(1..).unwrap_or_default(), false)?;
-    retire_outside(strings, &mut locals, objects);
+    retire_outside(strings, &mut locals, objects, plan);
     let mut globals = kept(were_global, true)?;
     rebind(strings, &mut locals, &mut globals, bindings.called)?;
     let (mut defined, mut jumps) = (Vec::new(), Vec::new());

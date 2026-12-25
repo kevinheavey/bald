@@ -141,7 +141,9 @@ impl<'a> Reach<'a> {
         let live = |at: usize, section: usize| self.live[at].get(section) == Some(&true);
         let mut revived = Vec::new();
         for (&name, definers) in &self.definers {
-            let back = definers.iter().filter(|&&(at, section)| changed[at].old.present.is_some() && live(at, section));
+            // One that is laid out whole again, for a definition of it that loses now, gets back what it had lost too.
+            let unchanged = |at: usize| changed[at].old.present.is_some() || changed[at].old.was.is_some();
+            let back = definers.iter().filter(|&&(at, section)| unchanged(at) && live(at, section));
             if !self.strong.contains(name) {
                 revived.extend(back.map(|&(at, section)| (name, at, changed[at].object.group_of[section].is_some())));
             }

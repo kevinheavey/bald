@@ -10902,3 +10902,48 @@ What is worth keeping in mind:
   (`2542b146c3`).
 - Small PE links with `/debug` and Zstandard +3%, by `aa10fbbc1a`, which makes
   links of large programs 5 to 34% shorter.
+
+## Mold 3.1 on Mach-O (December 25, 2026)
+
+Mold 3.1.0 has beta support for Apple targets. Links captured from clang-21
+and lld (release, arm64), 21 interleaved rounds in a VM, medians:
+
+| Link | Apple ld | Bald | Mold |
+| --- | --- | --- | --- |
+| clang-21 | 0.31 s, 565 MB | 0.18 s, 596 MB | 0.16 s, 508 MB |
+| lld | 0.23 s, 338 MB | 0.15 s, 352 MB | 0.13 s, 308 MB |
+
+Per round, Bald takes 1.12 and 1.24 times Mold's wall time. The machine was
+busy, so single ratios are noisy. Folding is the largest difference: Bald's
+`macho-icf` took 83 ms on clang-21, where Mold's address scan, literal
+merging and folding took about 32 ms. Rust debug links are level, and so
+is an LTO link, where LLVM takes nearly all the time.
+
+**What the comparison found in Bald's output.** clang-21 was 1.9 MB larger
+than ld64's and Mold's. Functions that ld64 folds stayed apart because
+Bald compared what they refer to too narrowly:
+
+- a call of a weak definition by name, although nothing outside the image
+  could replace a hidden one. References now compare by the definition that
+  wins (`bald_macho_coalesce::winners`), unless a copy of it is exported.
+- a load of a literal by its object. Literals fold first now, and compare
+  by the copy that stays.
+- `__literal4`, `__literal8` and `__literal16` were not merged at all:
+  clang-21 had 33,589 8-byte numbers, 866 of them distinct.
+
+clang-21 is now 109.62 MB (before 111.50, ld64 109.65) and its `__text`
+65.07 MB (ld64 65.10); lld 65.73 MB (before 67.04, ld64 65.82). The time
+is unchanged within noise. An address in data that may be the end of one
+number rather than the start of the next (a section-relative pointer) keeps
+that object's numbers together, and a number a symbol names stays apart.
+
+**Losing weak copies are not folded.** Folding took in every copy of a weak
+function, and most lose to another object's and are left out of the image.
+Now that the winners are known first, only they are candidates: on clang-21
+`macho-icf` went from 83.0 to 59.5 ms (medians of 41 in a VM), with the
+same output. A CPU profile then puts folding at about 35 CPU ms.
+
+In that profile `__psynch_cvwait` leads with about 140 of 450 ms. It is
+worker threads falling asleep and waking for lack of work, not a cost to
+remove by itself: what is left to gain on this link is in phases that keep
+few threads busy. File reads and writes were under 10 ms.

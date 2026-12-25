@@ -614,6 +614,28 @@ fn import_pdbs() -> Option<(P, PathBuf, PathBuf)> {
     Some((t, bald, lld))
 }
 
+/// Microsoft's STL calls `__std_init_once_complete` through a second name of
+/// `InitOnceComplete`'s import. The PDB names that place twice (OpenEXR).
+#[test]
+fn pdb_publics_name_aliases_of_imports() {
+    let Some(t) = fixture(&["llvm-pdbutil", "llvm-dlltool"]) else { return };
+    let source = "__declspec(dllimport) int second(void);int jump(void);\
+        __pragma(comment(linker,\"/alternatename:__imp_second=__imp_Tick\"))\
+        __pragma(comment(linker,\"/alternatename:jump=Tick\"))\
+        __pragma(comment(linker,\"/alternatename:unused=__imp_Tick\"))\
+        int entry(void){return second()+jump();}\n";
+    fs::write(t.path("a.c"), source).unwrap();
+    compile_codeview(&t, &["-O1", "-c", "a.c"]);
+    let Some(library) = t.import_lib("kernel32", &["Tick"]) else { return };
+    let names = |command, dir| {
+        let pdb = entry_pdb(&t, command, dir, &[], &[Path::new("a.o"), &library]);
+        publics(&pdb)
+    };
+    let bald = names(t.as_lld_link(), "bld");
+    assert_eq!(bald.len(), 5, "{bald:?}");
+    assert_eq!(bald, names(reference_lld(Flavor::LldLink), "lld"));
+}
+
 /// `line` without what differs between the linkers' layouts: module
 /// indices, addresses and stream numbers.
 fn layout_free(line: &str) -> String {

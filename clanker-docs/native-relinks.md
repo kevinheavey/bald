@@ -94,7 +94,8 @@ A patch of a link that removes unused code (`bald-pe-incr-live`) works like this
   Nothing refers to it, and it costs room until the next full link. The exception is a COMDAT that brings an entry of a
   list that a program walks, such as a `.CRT$XCU` initializer associated with it: the entry takes effect by being
   there. While an unchanged object has one that no `/INCLUDE` keeps, an edit that stops using a definition of an
-  unchanged object links in full.
+  unchanged object links in full. A `$`-suffixed `.rdata` or `.data` section counts as an entry too, unless the
+  suffix is the name of its COMDAT or one that MSVC gives type information.
 - The fallback of a weak name that changed code uses stays or returns even if another object defines the name
   strongly, as the records do not say how strong that definition is. A thread-local one adds its bytes to each
   thread's block, unused.

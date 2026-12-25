@@ -1,3 +1,5 @@
+pub mod winners;
+
 use bald_macho_atom_lookup::AtomLookup;
 use bald_macho_atoms::Folds;
 

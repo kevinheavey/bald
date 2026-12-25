@@ -284,24 +284,51 @@ fn capture(
 }
 
 /// New GNU sections acquire their linker-script bounds as well as storage.
-/// Existing definitions (including input overrides) keep their bindings.
-pub fn refresh_bounds(state: &mut State) {
+/// The end of a section that changed its size (`.tls`) moves with it. Input
+/// overrides keep their bindings.
+pub fn refresh_bounds(state: &mut State) -> Result<(), String> {
     if state.symtab_policy.first().copied().unwrap_or(0) & 8 == 0 {
-        return;
+        return Ok(());
     }
+    let policy = bald_pe_incr_symbol_policy::decode(&state.symtab_policy)?;
     let mut added = Vec::new();
+    // Whether an object that patches laid out defines the name.
+    let pinned =
+        |key| state.objects.iter().filter_map(|o| o.detail.as_ref()).any(|d| d.pinned.iter().any(|p| p.key == key));
     for (section, start, end) in bounds() {
         if let Some((out, output)) = state.outputs.iter().enumerate().find(|(_, o)| o.name == section && o.rva != 0) {
             for (name, rva) in [(start, output.rva), (end, output.rva + output.size)] {
-                if state.resolve(name).is_none() {
-                    added.push((name_key(name), Resolved::Defined { rva, out: out as u32 }));
+                let (key, now) = (name_key(name), Resolved::Defined { rva, out: out as u32 });
+                let old = state.resolve(name);
+                if old.is_none() {
+                    added.push((key, now));
+                } else if old != Some(now) && !source_defined(state, policy.flags, &policy.linker, key) && !pinned(key)
+                {
+                    if !state.movable(key) {
+                        let name = String::from_utf8_lossy(name);
+                        return Err(format!("`{name}`, which other objects refer to, moved with its section's end"));
+                    }
+                    added.push((key, now));
                 }
             }
         }
     }
+    drop(policy);
     for (key, resolved) in added {
         state.add(key, resolved);
     }
+    Ok(())
+}
+/// Whether an input defines the bound `key` in the linker's place.
+fn source_defined(state: &State, flags: u8, linker: &FxHashSet<u128>, key: u128) -> bool {
+    if flags & 1 == 0 {
+        return linker.contains(&key);
+    }
+    !linker.contains(&key)
+        && state
+            .names
+            .search(key)
+            .is_ok_and(|at| matches!(state.names.at(at).1, Resolved::Defined { .. } | Resolved::Absolute(_)))
 }
 /// Prove retirement against the recorded users and this patch's references.
 #[inline(always)]
@@ -348,14 +375,7 @@ fn retire_bounds_present(
         if !state.outputs.iter().enumerate().any(|(i, o)| o.name == section && live.contains(&(i as u32))) {
             for name in [start, end] {
                 let key = name_key(name);
-                let source = if flags & 1 != 0 {
-                    !identities.contains(&key)
-                        && state.names.search(key).is_ok_and(|i| {
-                            matches!(state.names.at(i).1, Resolved::Defined { .. } | Resolved::Absolute(_))
-                        })
-                } else {
-                    identities.contains(&key)
-                };
+                let source = source_defined(state, flags, identities, key);
                 let absolute =
                     state.names.search(key).is_ok_and(|i| matches!(state.names.at(i).1, Resolved::Absolute(_)));
                 if state.resolve(name).is_none() || source || absolute || pinned.contains(&key) {

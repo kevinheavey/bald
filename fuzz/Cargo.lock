@@ -1047,7 +1047,7 @@ dependencies = [
 
 [[package]]
 name = "bald-bucket-sort"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "bald-par",
  "bald-parallel-write",
@@ -5445,7 +5445,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-expr"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "bald-error",
  "bald-error-core",

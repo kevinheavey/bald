@@ -191,6 +191,8 @@ fn list_inputs(real: &Path, words: &[String], dll: bool, log: &Path, top: &Path)
     let inside = top.display().to_string().to_lowercase() + "\\";
     fs::create_dir_all(log.join("inputs")).ok()?;
     for path in named {
+        // `/verbose:lib` says a relative path as the command line has it.
+        let path = std::path::absolute(&path).ok()?.display().to_string();
         if !seen.insert(path.to_lowercase()) {
             continue;
         }

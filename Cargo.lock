@@ -1474,7 +1474,7 @@ dependencies = [
 
 [[package]]
 name = "bald-bucket-sort"
-version = "5.1.0"
+version = "5.2.0"
 dependencies = [
  "bald-par",
  "bald-parallel-write",
@@ -4616,7 +4616,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-kept-loaded"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "bald-input-cache-format",
  "bald-input-types",
@@ -12547,7 +12547,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-atoms"
-version = "10.0.0"
+version = "10.1.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-ids",
@@ -13292,10 +13292,11 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-icf-candidates"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-atoms",
+ "bald-macho-coalesce",
  "bald-macho-icf-taken",
  "bald-macho-icf-types",
  "bald-macho-ids",
@@ -20301,6 +20302,7 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-incr-roots",
  "bald-pe-incr-state",
+ "bald-pe-incr-symbol-policy",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -20332,7 +20334,7 @@ version = "1.2.0"
 
 [[package]]
 name = "bald-pe-incr-dependencies"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-binary-read",
 ]
@@ -20533,6 +20535,7 @@ dependencies = [
  "bald-pe-comdat",
  "bald-pe-gnu-reach",
  "bald-pe-incr-collected",
+ "bald-pe-incr-dependencies",
  "bald-pe-incr-live-users",
  "bald-pe-incr-model",
  "bald-pe-incr-record-types",
@@ -25457,7 +25460,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-expr"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "bald-error",
  "bald-error-core",

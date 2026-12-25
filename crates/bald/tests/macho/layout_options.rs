@@ -1009,6 +1009,99 @@ fn deduplication_keeps_functions_whose_addresses_are_taken_apart() {
     }
 }
 
+/// Callers fold when what they refer to does: weak functions the image
+/// binds for good compare by the definition that wins, and literals by
+/// the copy that stays. Each kept its callers apart, by name or by object.
+#[test]
+fn deduplication_compares_what_references_reach() {
+    let Some((t, sdk)) = link_fixture() else { return };
+    let hidden = ".weak_def_can_be_hidden";
+    // Object `n` defines a caller of its own weak callee, and a load of its
+    // own copy of a number.
+    let object = |n: u32, binding: &str, value: u32| {
+        t.cc(
+            &format!("part{n}.S"),
+            &format!(
+                ".text\n.globl _callee{n}\n{binding} _callee{n}\n.p2align 2\n_callee{n}:\nmov w0, #{value}\nret\n\
+                 .globl _caller{n}\n.private_extern _caller{n}\n.p2align 2\n_caller{n}:\nnop\nb _callee{n}\n\
+                 .globl _load{n}\n.private_extern _load{n}\n.p2align 2\n_load{n}:\n\
+                 adrp x8, lnumber{n}@PAGE\nldr d0, [x8, lnumber{n}@PAGEOFF]\nret\n\
+                 .section __TEXT,__literal8,8byte_literals\n.p2align 3\nlnumber{n}:\n.quad 0x3ff8000000000000\n\
+                 .subsections_via_symbols\n"
+            ),
+        )
+    };
+    let main = t.cc(
+        "main.c",
+        "int caller1(void), caller2(void); double load1(void), load2(void);\n\
+         int main(void){ return caller1() * 10 + caller2() + (load1() + load2() == 3.0 ? 0 : 100); }",
+    );
+    let strong = t.cc(
+        "strong.S",
+        ".text\n.globl _callee2\n.private_extern _callee2\n.p2align 2\n_callee2:\nmov w0, #7\nret\n\
+         .subsections_via_symbols\n",
+    );
+    let empty = t.cc("empty.S", ".subsections_via_symbols\n");
+    for (binding, values, last, exit, folded) in [
+        (hidden, [3, 3], &empty, 33, true),
+        (hidden, [3, 4], &empty, 34, false),
+        // The strong definition wins over the copy that looks the same.
+        (hidden, [3, 3], &strong, 37, false),
+        // Another image may replace an exported one.
+        (".weak_definition", [3, 3], &empty, 33, false),
+    ] {
+        let parts = [object(1, binding, values[0]), object(2, binding, values[1])];
+        for strip in [&["-O2"][..], &["-O2", "-dead_strip"]] {
+            let exe = t.link_ok(&[&main, &parts[0], &parts[1], last], &sdk.with(strip));
+            check_exit(&exe, exit);
+            let same = |a: &str, b: &str| sym_addr(&exe, a) == sym_addr(&exe, b);
+            assert_eq!(same("_caller1", "_caller2"), folded, "{binding} {values:?} {strip:?}");
+            assert!(same("_load1", "_load2"), "loads of one number: {binding} {strip:?}");
+        }
+    }
+}
+
+/// Equal 4, 8 and 16-byte literals of different objects are one, as with
+/// ld64. One that a symbol names keeps an address of its own.
+#[test]
+fn equal_numbers_of_different_objects_are_merged() {
+    let Some((t, sdk)) = link_fixture() else { return };
+    let object = |n: u32| {
+        t.cc(
+            &format!("numbers{n}.S"),
+            &format!(
+                ".text\n.globl _sum{n}\n.p2align 2\n_sum{n}:\n\
+                 adrp x8, lfour{n}@PAGE\nldr w0, [x8, lfour{n}@PAGEOFF]\n\
+                 adrp x8, leight{n}@PAGE\nldr x1, [x8, leight{n}@PAGEOFF]\n\
+                 adrp x8, lsixteen{n}@PAGE\nldr q0, [x8, lsixteen{n}@PAGEOFF]\n\
+                 mov x2, v0.d[1]\nadd x0, x0, x1\nadd x0, x0, x2\n\
+                 adrp x8, lown{n}@PAGE\nldr x1, [x8, lown{n}@PAGEOFF]\nadd x0, x0, x1\nret\n\
+                 .section __TEXT,__literal4,4byte_literals\n.p2align 2\nlfour{n}:\n.long 1\n\
+                 .section __TEXT,__literal8,8byte_literals\n.p2align 3\nleight{n}:\n.quad 2\n\
+                 lown{n}:\n.quad {own}\n.globl _named{n}\n_named{n}:\n.quad 2\n\
+                 .section __TEXT,__literal16,16byte_literals\n.p2align 4\nlsixteen{n}:\n.quad 0, 4\n\
+                 .subsections_via_symbols\n",
+                own = n * 8
+            ),
+        )
+    };
+    let main = t.cc(
+        "main.c",
+        "long sum1(void), sum2(void); extern long named1, named2; long *volatile a = &named1, *volatile b = &named2;\n\
+         int main(void){ return a != b && *a == 2 && *b == 2 ? (int)(sum1() + sum2()) : 0; }",
+    );
+    let numbers = [object(1), object(2)];
+    for flags in [&[][..], &["-O2"], &["-O2", "-dead_strip"]] {
+        let exe = t.link_ok(&[&main, &numbers[0], &numbers[1]], &sdk.with(flags));
+        check_exit(&exe, 7 + 8 + 7 + 16);
+        let size = |name: &str| section_size(&exe, name);
+        assert_eq!(size("__literal4"), 4, "{flags:?}");
+        assert_eq!(size("__literal16"), 16, "{flags:?}");
+        // One 2 for the loads, one for each name, and each object's own.
+        assert_eq!(size("__literal8"), 40, "{flags:?}");
+    }
+}
+
 /// Assembly defining weak functions `(name, hidden, value)` returning `value`.
 fn weak_functions(functions: &[(&str, bool, u32)]) -> String {
     let mut source = String::from("    .section __TEXT,__text,regular,pure_instructions\n");

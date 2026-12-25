@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_macho_atoms::Folds;
+use bald_macho_atoms::{Folds, number_size};
 use bald_macho_ids::AtomId;
 use bald_macho_input::{MachoObject, MachoSection};
 use rustc_hash::FxHashMap;
@@ -11,7 +11,7 @@ use std::collections::hash_map::Entry;
 /// denotes a byte of that whole fragment, rather than a separate suffix.
 /// Folding is independent of code ICF: S_CSTRING_LITERALS permits sharing.
 pub fn fold_literals(par: &bald_par::Par, objects: &[MachoObject<'_>]) -> Folds {
-    fold_impl(par, objects, true, std::convert::identity, None)
+    fold_impl(par, objects, true, std::convert::identity, None, false)
 }
 
 /// Output literal namespace used by ld64's default and explicit separate mode.
@@ -57,17 +57,21 @@ pub fn name_targets(object: &MachoObject<'_>, section: &MachoSection, key: &mut 
 ///
 /// With `candidates`, per object, only those atoms may fold: the others
 /// are known to have bytes no other atom has.
+///
+/// With `numbers`, 4, 8 and 16-byte literals fold too, as in ld64. One a
+/// symbol names keeps its place, and one with a relocation is no number.
 pub fn fold_literals_routed<'a>(
     par: &bald_par::Par,
     objects: &'a [MachoObject<'_>],
     separate: bool,
     routing: &'a bald_macho_section_renames::Routing<'_>,
     candidates: Option<&[Vec<u32>]>,
+    numbers: bool,
 ) -> Folds {
     if routing.active() {
-        fold_impl(par, objects, separate, |(segment, section)| routing.input(segment, section), candidates)
+        fold_impl(par, objects, separate, |(segment, section)| routing.input(segment, section), candidates, numbers)
     } else {
-        fold_impl(par, objects, separate, std::convert::identity, candidates)
+        fold_impl(par, objects, separate, std::convert::identity, candidates, numbers)
     }
 }
 
@@ -77,20 +81,27 @@ fn fold_impl<'a>(
     separate: bool,
     route: impl Fn((&'a str, &'a str)) -> (&'a str, &'a str) + Copy + Send + Sync,
     candidates: Option<&[Vec<u32>]>,
+    numbers: bool,
 ) -> Folds {
     use rayon::prelude::*;
     use std::hash::{Hash as _, Hasher as _};
-    let namespace =
-        move |section: &'a MachoSection| route(literal_names(&section.segname, &section.sectname, separate));
-    // Each C string atom by the hash of its output namespace and bytes, in
+    let namespace = move |section: &'a MachoSection| {
+        let names = (section.segname.as_str(), section.sectname.as_str());
+        route(if section.sect_type() == 0x2 { literal_names(names.0, names.1, separate) } else { names })
+    };
+    // Each literal atom by the hash of its output namespace and bytes, in
     // parallel. Sorted by hash then position, each group of equal bytes
     // keeps its first atom, which a serial pass in object order would.
     let mut keyed: Vec<(u64, u32, u32)> = (par.iter(objects).enumerate())
         .flat_map_iter(|(oi, obj)| {
             let all = candidates.is_none().then_some(0..obj.sections.len() as u32).into_iter().flatten();
             let some = candidates.and_then(|candidates| candidates.get(oi)).into_iter().flatten().copied();
+            let named = if numbers { named_numbers(obj) } else { Vec::new() };
             (all.chain(some).map(|si| (si as usize, &obj.sections[si as usize])))
-                .filter(|(_, section)| section.sect_type() == 0x2 && section.size != 0)
+                .filter(move |&(si, section)| {
+                    section.sect_type() == 0x2 && section.size != 0
+                        || numbers && is_number(section) && named.binary_search(&si).is_err()
+                })
                 .map(move |(si, section)| {
                     let mut hasher = rustc_hash::FxHasher::default();
                     namespace(section).hash(&mut hasher);
@@ -116,6 +127,30 @@ fn fold_impl<'a>(
         fold_cfstrings(objects, &mut folds);
     }
     folds
+}
+
+/// Whether an atom is one number, and nothing else.
+fn is_number(section: &MachoSection) -> bool {
+    number_size(section.sect_type()) == Some(section.size) && section.relocs.is_empty()
+}
+
+/// The numbers of `object`, in order, that a symbol other than an assembler
+/// label names.
+fn named_numbers(object: &MachoObject<'_>) -> Vec<usize> {
+    if !object.sections.iter().any(is_number) {
+        return Vec::new();
+    }
+    let mut named: Vec<usize> = (object.symbols.iter().zip(&object.sym_sect))
+        .filter(|(symbol, _)| symbol.is_defined_sect() && !symbol.is_stab())
+        .map(|(symbol, section)| (symbol, section.index()))
+        .filter(|&(symbol, section)| {
+            object.sections.get(section).is_some_and(is_number)
+                && (symbol.is_ext() || !matches!(object.sym_name(symbol).first(), Some(b'l' | b'L')))
+        })
+        .map(|(_, section)| section)
+        .collect();
+    named.sort_unstable();
+    named
 }
 
 // Most hash groups have just one distinct literal. Stream the folds directly

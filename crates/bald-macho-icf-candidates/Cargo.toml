@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "7.0.0"
+version = "8.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -12,6 +12,7 @@ rust-version.workspace = true
 bald-binary-read.workspace = true
 bald-macho-types.workspace = true
 bald-macho-atoms.workspace = true
+bald-macho-coalesce.workspace = true
 bald-macho-icf-taken.workspace = true
 bald-macho-icf-types.workspace = true
 bald-macho-ids.workspace = true

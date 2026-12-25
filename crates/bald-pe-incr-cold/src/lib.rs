@@ -21,8 +21,15 @@ pub struct NameIndex {
 }
 
 impl NameIndex {
-    pub fn new(par: &bald_par::Par, state: &State) -> Self {
+    pub fn new(par: &bald_par::Par, state: &State) -> Result<Self, String> {
         use rayon::prelude::*;
+        // A bound the linker defined (`___crt_xd_start__`) can lie where an
+        // object's table entry starts, but no edit of the object takes it away.
+        let policy = bald_pe_incr_symbol_policy::decode(&state.symtab_policy)?;
+        let bound = |index| {
+            let key = state.names.at(index).0;
+            policy.flags & 1 != 0 && policy.linker.contains(&key) && !state.added.contains(key) && state.movable(key)
+        };
         let defined: Vec<(u64, usize, Option<u32>)> = par
             .into_iter(0..state.names.len())
             .filter_map(|index| match state.names.at(index).1 {
@@ -36,9 +43,10 @@ impl NameIndex {
                 by_owner.entry(owner).or_default().push(index);
             }
         }
-        let mut by_rva: Vec<(u64, usize)> = defined.into_iter().map(|(rva, index, _)| (rva, index)).collect();
+        let mut by_rva: Vec<(u64, usize)> =
+            defined.into_iter().filter(|&(_, index, _)| !bound(index)).map(|(rva, index, _)| (rva, index)).collect();
         par.sort_unstable(&mut by_rva);
-        Self { by_owner, by_rva }
+        Ok(Self { by_owner, by_rva })
     }
 }
 

@@ -13,7 +13,7 @@ apart from the differences below; the test suites of `suites.toml` have the same
 | `x64-dynamic` | all but `large`; of that, ffmpeg and opencv4 |
 | `x64-ltcg` | `pilot`, `images`, `network`; of `cxx`, those that `link.exe` can link |
 | `x86-dynamic` | `pilot`, `images`, `network` |
-| `x64-static`, `arm64-dynamic` | `pilot` |
+| `x64-static`, `arm64-dynamic` | `pilot`, `images`, `network` |
 
 abseil, protobuf, re2, snappy and tbb do not build as `x64-ltcg` with `link.exe` either.
 
@@ -32,6 +32,7 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   that have no line numbers.
 - The PDB of `link.exe` has public names for import descriptors and delayed imports, which nothing looks up, and
   for `__volatile_metadata`, a table that lets ARM64 Windows run x64 code faster. Bald and LLD do not make it.
+- The PDBs of the others list functions whose code was discarded, at address 0 (`_InterlockedAdd` on ARM64). Bald's do not.
 - Equal functions from different source files are folded into one, and a debugger then shows the
   file of the one that the linker kept.
 - A DLL without code, such as `python3.dll`, has a load configuration only if Bald or LLD made it.
@@ -109,6 +110,10 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
   debug record, and `C2` says only in its own `.ipdb` whose it is. Bald refused the link. Its PDB now leaves out
   such data; functions without a known file are still refused. Test: `static_data_without_a_known_file_has_no_debug_record`
   in [`owners.rs`](../crates/bald-pe-msvc-ltcg/tests/owners.rs).
+- Microsoft's STL gives imports second names: `/ALTERNATENAME:__imp___std_init_once_complete=__imp_InitOnceComplete`.
+  Bald's PDB lacked such names, which both other linkers' have (OpenEXR on ARM64). Now full links and patches
+  write them. Test: `pdb_publics_name_aliases_of_imports` in
+  [`lld_link_options.rs`](../crates/bald/tests/pe/lld_link_options.rs).
 
 ## Limits that remain
 

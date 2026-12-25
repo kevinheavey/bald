@@ -266,7 +266,10 @@ pub fn publics(state: &State<'_>, objects: &[(usize, CoffObject<'_>)]) -> Public
             if view.aliases().get(name_key(name)).is_some_and(|alias| {
                 alias.source == alias.base && alias.owned
                     || alias.source != alias.base
-                        && matches!(state.resolve_key(alias.base), Some(Resolved::Defined { .. }))
+                        && matches!(
+                            state.resolve_key(alias.base),
+                            Some(Resolved::Defined { .. } | Resolved::Address(_))
+                        )
             }) {
                 names.insert(name.to_vec());
             }

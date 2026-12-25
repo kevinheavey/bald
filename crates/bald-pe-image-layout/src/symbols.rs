@@ -382,12 +382,12 @@ pub fn resolve_with_synthetics<'a>(
                 symbols.alias_publics.push(name);
             }
         }
-        symbols.alias_publics.retain(|name| {
-            symbols
-                .definitions
-                .get(name)
-                .and_then(|d| d.source())
-                .is_some_and(|(oi, si)| objects[oi].symbol_name(&objects[oi].symbols[si]) != *name)
+        // One of an import has no definition, as its slot and jump have none.
+        symbols.alias_publics.retain(|name| match symbols.definitions.get(name) {
+            Some(definition) => {
+                (definition.source()).is_some_and(|(oi, si)| objects[oi].symbol_name(&objects[oi].symbols[si]) != *name)
+            }
+            None => !symbols.absolutes.contains_key(name),
         });
         symbols.alias_publics.sort_unstable();
         symbols.alias_publics.dedup();

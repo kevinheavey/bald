@@ -12,7 +12,7 @@ fn data(image: &[u8]) -> Vec<u8> {
 }
 
 /// GNU ld leaves a symbolic word of x86-64 at zero, and either linker's RISC-V output has no addends in place. LLD
-/// leaves the addend elsewhere, and in RISC-V's too if asked. A patch wrote the addend for all of them.
+/// leaves the addend elsewhere, and in RISC-V's too if asked. Either leaves zero if asked for no addends.
 #[test]
 fn a_patch_leaves_the_words_of_a_full_link() {
     let source = |size: usize| {
@@ -24,7 +24,10 @@ fn a_patch_leaves_the_words_of_a_full_link() {
         )
     };
     for target in ["x86_64-linux-gnu", "aarch64-linux-gnu", "riscv64-linux-gnu"] {
-        for (flavor, option) in [("ld.bfd", None), ("ld.lld", None), ("ld.lld", Some("--apply-dynamic-relocs"))] {
+        let options = [None, Some("--apply-dynamic-relocs"), Some("--no-apply-dynamic-relocs")];
+        for (flavor, option) in
+            ["ld.bfd", "ld.lld"].into_iter().flat_map(|flavor| options.map(|option| (flavor, option)))
+        {
             let directory = fixture();
             let dir = directory.path();
             let flags = ["-target", target, "-O1", "-fPIC", "-ffunction-sections", "-fno-inline"];

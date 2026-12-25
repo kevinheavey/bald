@@ -275,7 +275,7 @@ fn once<'d, D: AsRef<[u8]>>(
     bald_pe_incr_root_patch::private::prepare(par, &mut state, &objects)?;
     let mut cold_given_up = Vec::new();
     let mut retired = rustc_hash::FxHashSet::default();
-    let names = (!cold.is_empty()).then(|| cold::NameIndex::new(par, &state));
+    let names = (!cold.is_empty()).then(|| cold::NameIndex::new(par, &state)).transpose()?;
     for (index, object) in &objects {
         if state.objects[*index].detail.is_none()
             && let Some(names) = &names
@@ -426,7 +426,7 @@ fn once<'d, D: AsRef<[u8]>>(
         bald_pe_incr_metadata::template::prepare(par, &mut state, headers, &objects, &mut image)?
     };
     let headers = tls_headers.as_ref().unwrap_or(headers);
-    bald_pe_incr_symtab::refresh_bounds(&mut state);
+    bald_pe_incr_symtab::refresh_bounds(&mut state)?;
     let tables = Tables {
         cache: source.cache,
         weak,
