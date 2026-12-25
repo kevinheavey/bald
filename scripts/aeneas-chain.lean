@@ -200,9 +200,41 @@ def reportReturns (translated : Array Name) (proofs : Array (Name × Name)) (ite
       if let some m := bad.find? f then IO.println s!"never {file}:{privateToUserName n} {f} {m}"
       else for m in reached env isTranslated stop f do IO.println s!"partly {file}:{privateToUserName n} {f} {m}"
 
+def libraries : List Name := [`Init,`Std,`Lean,`Mathlib,`Batteries,`Aeneas,`Aesop,`Qq]
+
+/-- What the size of a pointer decides. -/
+def platforms : List Name := [`System.Platform.numBits,`Aeneas.Std.Usize.max,`Aeneas.Std.Usize.numBits,`Aeneas.Std.UScalar.max]
+
+/-- One line for each theorem and definition of the proofs, for the graph of what rests on what: its name and file, whether it is
+`closed` (a theorem without hypotheses), `open` or a `def`, and the constants of the proofs that its proof or value uses. -/
+def writeGraph (home : NameMap Name) (own : Array (Name × Name)) (path : String) : MetaM Unit := do
+  let env ← getEnv
+  let mut lines := #[]
+  for (n, file) in own do
+    let some info := env.find? n | continue
+    let kind ← match info with
+      | .thmInfo t => forallTelescope t.type fun xs _ => do
+          let assumed ← xs.anyM fun x => do
+            let type ← inferType x
+            -- Assuming that the platform has 64 bits is no hypothesis: nothing proves or refutes it.
+            let platform := !type.hasFVar && type.getUsedConstants.any (platforms.contains ·)
+            return (← x.fvarId!.getBinderInfo) != .instImplicit && !platform && (← isProp type)
+          return if assumed then "open" else "closed"
+      | .defnInfo _ | .opaqueInfo _ => pure "def"
+      | _ => continue
+    let value := ((info.value? (allowOpaque := true)).map (·.getUsedConstants)).getD #[]
+    -- The modules of this repository have simple names, unlike nearly all of the libraries.
+    let source? (m : Name) : Option Name := home.find? m <|> do
+      let module := env.header.moduleNames[(← env.getModuleIdxFor? m)]!
+      if module.isAtomic && !libraries.contains module then some module else none
+    let used := value.filter fun m => m != n && (source? m).isSome
+    lines := lines.push <| "\t".intercalate [(privateToUserName n).toString,file.toString,kind,
+      " ".intercalate (used.toList.map fun m => s!"{(source? m).getD .anonymous}:{privateToUserName m}")]
+  IO.FS.writeFile path ("\n".intercalate lines.toList ++ "\n")
+
 end Returns
 
-syntax (name := checkFiles) "#check_files " str+ (" #unused " str*)? (" #returns " str+ " #models " str+)? : command
+syntax (name := checkFiles) "#check_files " str+ (" #unused " str*)? (" #returns " str+ " #models " str+)? (" #graph " str)? : command
 
 @[command_elab checkFiles]
 def elabCheckFiles : CommandElab := fun stx => do
@@ -266,5 +298,6 @@ def elabCheckFiles : CommandElab := fun stx => do
       if let some i := env.getModuleIdx? name then translated := translated ++ env.header.moduleData[i]!.constNames
     let proofs := own.filter fun (_, file) => !generated.contains file
     liftTermElabM <| reportReturns translated proofs (strings stx[3][3])
+  if let some path := stx[4][1].isStrLit? then liftTermElabM <| writeGraph home own path
 
 end
