@@ -569,6 +569,8 @@ The suite replaced 379 Kani harnesses:
     `count_tls_relocations` counts one record for each thread-local word that the loader fills.
     [PltSizes](../verification/aeneas/PltSizes.lean): the same on x86-64 for `.rela.plt`, `.plt`, `.plt.sec` and `.got.plt`, with IBT and with retpolines.
   - [ImportLists](../verification/aeneas/ImportLists.lean): `sparse_imports` sets the bit of a use if and only if some file notes it.
+  - [RankedOrder](../verification/aeneas/RankedOrder.lean): LLD's order of the dynamic symbols has every symbol once, if no two have the same rank (`kept`).
+    The base version of a name (`name@`) goes where a loader finds it first (`bases`).
   - [ImportKinds](../verification/aeneas/ImportKinds.lean): on x86-64, the slot that `outcome` gives an import serves all of its uses (`answered`): a copy
     or a PLT entry that is the address for code that uses the address, a PLT entry for a call, and a word in the GOT for a load.
     Names that nothing defines and protected definitions of the library itself are separate cases.
