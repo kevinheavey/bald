@@ -552,7 +552,7 @@ private theorem part_same {v : Name} {rest tail after : List String} {es : List 
 theorem same_rules {text : String} {s : VersionScript} {rs : List Rule} (ok : VersionScript.parse text false = .ok s)
     (plain : ∀ c ∈ uncommented text.toList, c ≠ '\"' ∧ c ≠ '[' ∧ c ≠ '\\' ∧ c.toNat < 128)
     (ok2 : let ws := versionWords (uncommented text.toList); rules ws.length ws = some rs) : s.rules = rs.map ruleOf ∧ s.active = true ∧ s.lld = false := by
-  unfold VersionScript.parse at ok
+  unfold VersionScript.parse VersionScript.ofTokens at ok
   simp only [Std.Legacy.Range.forIn_eq_forIn_range',Std.Legacy.Range.size,Nat.sub_zero,Nat.add_sub_cancel,Nat.div_one] at ok
   obtain ⟨ts,words,ok⟩ := bind_ok.mp ok
   have words := same_words words fun c mem => ⟨(plain c mem).1,(plain c mem).2.2.1⟩
@@ -757,13 +757,13 @@ private theorem rule_matches {r : Rule} (small : ∀ c ∈ r.pattern, c < 128) {
   dsimp only
   split
   · rw [Bool.eq_iff_iff]
-    unfold VersionPattern.test VersionPattern.chars
+    unfold VersionPattern.test VersionPattern.testWith VersionPattern.chars
     dsimp only
     rw [Relr.Dynamic.Script.Glob.accept_iff]
     exact language_fits _ _ small fun c mem => (plainly c mem).2.2
   · rename_i plain
     rw [Bool.eq_iff_iff]
-    unfold VersionPattern.test
+    unfold VersionPattern.test VersionPattern.testWith
     dsimp only
     rw [beq_iff_eq,fits_plain]
     intro c mem
@@ -783,6 +783,8 @@ private theorem rule_exact {r : Rule} {n : Name} (plainly : PlainName n) (fit : 
       intro c mem
       simp only [List.any_eq_true,Bool.or_eq_true,beq_iff_eq,not_exists,not_and,not_or] at plain
       exact plain c mem
+  · rename_i same
+    split at same <;> cases same
   · rename_i as same
     split at same
     · rename_i signs
@@ -794,9 +796,12 @@ private theorem rule_exact {r : Rule} {n : Name} (plainly : PlainName n) (fit : 
       simp only [Bool.or_eq_true,beq_iff_eq] at sign
       omega
     · cases same
+  · rename_i same
+    split at same <;> cases same
 
 private theorem rule_star {r : Rule} : (ruleOf r).star = (r.pattern == [42]) := by
-  unfold VersionRule.star ruleOf patternOf
+  rw [VersionRule.star_eq (by unfold ruleOf patternOf; dsimp only; split <;> rfl)]
+  unfold ruleOf patternOf
   rw [Bool.eq_iff_iff,beq_iff_eq,beq_iff_eq]
   dsimp only
   constructor
@@ -963,7 +968,7 @@ theorem tagged_same {c : Request} {b : ByteArray} {text : String} {s : VersionSc
     dsimp only
     rw [whole,List.drop_length]
   unfold tagged VersionScript.select
-  rw [script,rules,lld,split]
+  rw [VersionScript.about_eq,script,rules,lld,split]
   dsimp only [Option.toList]
   rw [ok2,choose_same small plainly]
   dsimp only [Option.getD]
