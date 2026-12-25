@@ -1022,9 +1022,9 @@ def directory : Bool :=
   o.tags.all fun (tag,s) => (c.strings tag).contains (some (letters s)))
 
 /-- What a loader knows of a program or library besides what the command asks for itself, such as DT_FILTER. The tags after the first ones are
-those of the hash table, of versions, of relocations, flags, and of the PLT for x86-64. -/
-def understood : Bool := c.view.tags.all fun (tag,_) => tag ≤ 37 || c.options.tags.any (·.1 == tag) ||
-  [0x6ffffef5,0x6ffffef6,0x6ffffef7,0x6ffffff0,0x6ffffff9,0x6ffffffa,0x6ffffffb,0x6ffffffc,0x6ffffffd,0x6ffffffe,0x6fffffff,0x70000000,0x70000001,0x70000003].contains tag
+those of the hash table, of versions, of relocations, flags, and of the PLT for x86-64. DT_GNU_FLAGS_1 is there for `-z unique`. -/
+def understood : Bool := (c.view.tags.isEmpty || (c.view.tags.lookup 0x6ffffdf4).getD 0 == if c.options.lone then 1 else 0) && c.view.tags.all fun (tag,_) =>
+  tag ≤ 37 || c.options.tags.any (·.1 == tag) || [0x6ffffdf4,0x6ffffef5,0x6ffffef6,0x6ffffef7,0x6ffffff0,0x6ffffff9,0x6ffffffa,0x6ffffffb,0x6ffffffc,0x6ffffffd,0x6ffffffe,0x6fffffff,0x70000000,0x70000001,0x70000003].contains tag
 
 /-- When functions are bound, and flags for the file as a whole. Nothing can unload or reopen a program, so two of
 them only count for a shared object. -/

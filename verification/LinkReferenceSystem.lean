@@ -151,6 +151,7 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     pageSize := if j.given.contains "-z max-page-size" then l.pageSize else machine.pageSize
     flags1 := l.flags ||| bit out.loader.origin 0x80 ||| bit out.loader.noDelete 0x8 ||| bit out.loader.noOpen 0x40
     origin := out.loader.origin
+    lone := l.lone
     tags := (auditors l.tags).map fun (n,s) => (n,SystemLink.named s)
     stack := l.stack, forced := l.properties, base := l.base, starts := l.starts
     copies := l.copies, weakNull := l.weakNull, retpoline := l.retpoline, multiple := l.multiple, unique := l.unique

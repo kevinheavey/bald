@@ -126,6 +126,8 @@ structure Loading where
   copies : Bool := true
   /-- A weak name that nothing defines is null, instead of left to the loader. -/
   weakNull : Bool := false
+  /-- `-z unique`: `dlmopen` uses the copy of the library that is there. -/
+  lone : Bool := false
   /-- PLT entries return to their target, so that the processor cannot mispredict it. -/
   retpoline : Bool := false
   /-- Keep the first of several definitions. -/
