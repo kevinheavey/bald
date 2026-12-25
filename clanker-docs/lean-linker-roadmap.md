@@ -395,13 +395,18 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
 - For `scan_loads` there is a [second example](../verification/aeneas/PairLoads.lean), with what every static C program has: a name that two
   archives have, and a member that asks for a name. The translated loop makes two rounds. `members_exact` has no such example yet, and no
   example has a late reference.
-- Each of the two theorems rests on a statement about Bald's own code that is not proved:
-  - `scan_loads` on `Calm.open_`: if `GroupPasses::allows` skips the pass in which a reference has its turn, then a loaded file defines the name.
-    [`group_loads`](../verification/aeneas/GroupLoads.lean) proves this from `Tracks`, which says what `allows` and `extracted` note: the named files
-    up to the visit, and each loaded member. That the Rust does what `Tracks` says is not proved for any of the four trackers behind `GroupTracking`,
-    and no example has shown that `Tracks` can be met.
-  - `members_exact` on `Helps`: `drop_defined_earlier` drops only references that the loaded members serve, and `append_runs` appends
-    what a loop over the runs would.
+- [tracked_loads](../verification/aeneas/GroupLinks.lean) says the same as `scan_loads` without `Calm.open_`, which had said that `GroupPasses::allows`
+  skips the pass of a reference only if a loaded file defines the name. It follows from what `GroupPasses` notes: the named files up to the
+  visit, and each loaded member (`Tracks`, [group_loads](../verification/aeneas/GroupLoads.lean)), and
+  [GroupTells](../verification/aeneas/GroupTells.lean) proves that for the translated `allows` and `extracted`, also when they put
+  the notes off until a group is read again. It assumes:
+  - Bald uses this tracker (`Mode::All`), as all 30 links do that ask one, of the 280 in the survey. Without a tracker `Calm.open_` holds anyway
+    (`inactive_skips` in [ScanDrop](../verification/aeneas/ScanDrop.lean)). `DensePasses` and `GrowingPasses`, for tables with several shards, have no proof.
+  - Its list has the symbols of the named files in the order of the command (`Listed`). `eager::collect` makes the list and has no proof.
+  - The rows of a member spell its names (`Spelled`), and no name comes from the command line alone, as with `-u`.
+  - No example has shown that these assumptions can hold together with the others.
+- `members_exact` rests on a statement about Bald's own code that is not proved (`Helps`): `drop_defined_earlier` drops only references that
+  the loaded members serve, and `append_runs` appends what a loop over the runs would.
 - How many links of the survey meet all assumptions of `scan_loads` is not known. Tests that covered some of them, on 25 December 2026 in GNU mode,
   found these failures among the 66 links with a C library, which are those that run `settle_in_scan_order`:
   - In the six Rust links without a static C library, a group defines a name after its first provider (`group_shadows`). It is
@@ -419,7 +424,7 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   It does the same with the prepared lists of [definitions](../verification/aeneas/ScanListed.lean) and
   [references](../verification/aeneas/ScanAppend.lean), but no proof covers `MemberLists`, which makes them.
   [ScanFirst](../verification/aeneas/ScanFirst.lean) covers `wait_for_first_visits`. Not yet proved are COMMON symbols,
-  and that the trackers behind `GroupTracking` note what `Tracks` says.
+  and that `eager::collect`, `DensePasses` and `GrowingPasses` do what `tracked_loads` needs.
 - The inputs lie in the order of the command, with their ranks and archive names (`Laid`), from which
   [ScanSeat](../verification/aeneas/ScanSeat.lean) gets the places (`Seated`, `Placed`). The queue has no
   reference that a passed archive alone could serve, which `Asks` excludes (`Passed`).
