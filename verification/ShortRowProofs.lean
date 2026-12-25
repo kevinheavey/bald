@@ -128,8 +128,8 @@ structure Same (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) : P
   /-- Both read the same number behind the name of a constructor. -/
   number : ∀ i < c.program.atoms.size, common (from_ c i) = none → ∀ name ∈ [".init_array",".fini_array",".preinit_array"],
     member x (ascii name) (from_ c i) = true → SystemLink.priority c.program.atoms[i]!.data.name = priority (ascii name) (x.at_ (from_ c i)).name
-  /-- The order that the command decides is the same. -/
-  named : ∀ i < c.program.atoms.size, common (from_ c i) = none → (c.program.named.contains c.program.atoms[i]!.file = !x[(from_ c i).1]!.member)
+  /-- The files that the command names itself have a fixed order. -/
+  named : ∀ i < c.program.atoms.size, common (from_ c i) = none → x[(from_ c i).1]!.member = false → c.program.named.contains c.program.atoms[i]!.file = true
 
 /-- A row of all sections with some name. `keep` is the choice of the detailed description, and `name` that of the short one. -/
 theorem row_of {common : Nat × Nat → Option Name} (ad : Addressed x l c common) (same : Same x c common) {g : Image}
@@ -346,7 +346,7 @@ theorem ordered_of {common : Nat × Nat → Option Name} (same : Same x c common
   · have ne : (c.program.atoms[i]!.file == c.program.atoms[j]!.file) = false := by rw [beq_eq_false_iff_ne]; exact Nat.ne_of_lt lt
     rw [ne]
     simp only [Bool.false_eq_true,ite_false,Bool.and_eq_true,decide_eq_true_eq]
-    exact ⟨⟨lt,by rw [same.named i li ni,mi]; rfl⟩,by rw [same.named j lj nj,mj]; rfl⟩
+    exact ⟨⟨lt,same.named i li ni mi⟩,same.named j lj nj mj⟩
   · rw [ite_eq_left (beq_iff_eq.mpr eq)]
     exact decide_eq_true (same.order i li j lj eq lt ti tj)
 
