@@ -71,9 +71,7 @@ def instrument(crate: str, source: str) -> str:
             ("held", "if let Some(at) = was.filter(held).filter(|_| !unfolded(site, i)) {", "at"),
             ("ordered", "if let Some(at) = relaid.or(was.filter(|_| arrayed || object.ordered(i) || named)) {", "at"),
             ("shared", "done.verify.push(i);", "base"),
-            ("pin", "identity::protection(object, i, base, elf) {
-        return false;
-    }", "base"),
+            ("pin", "identity::protection(object, i, base, elf) {\n        return false;\n    }", "base"),
         ):
             if source.count(anchor) != 1:
                 raise ValueError(f"unexpected {route} decision in {crate}")
