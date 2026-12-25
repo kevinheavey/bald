@@ -359,7 +359,11 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   ([TableLookup](../verification/aeneas/TableLookup.lean)), if the hash of the name leads to its shard and its bit is in the filter (`Looks`).
   Nothing proves yet that `build_table` and `Routes` agree on that. `Made` also assumes that two names never have
   the same hash and length.
-- `bald-resolve-extract-seed-inputs` lists every strong reference and tentative definition of the named files (`Seed`).
+- The queue starts with the strong references and tentative definitions of the named files (`Seed`). `collect_object_seed` lists those references of
+  one object to names in the archives, in the order of its symbols, on one thread and in chunks on several
+  ([SeedCollect](../verification/aeneas/SeedCollect.lean)). It assumes that the object has no COMMON symbol, that its metadata has the hashes of its
+  names, that 2^15 more symbols would still fit into a `usize` (without overflow checks the end of the last chunk could wrap otherwise), and no
+  `--wrap`. Nothing is proved yet about shared libraries there, or about `queue_file_seeds`, which puts the lists of all files into the queue.
 - `speculate` marks every member of a segment as loaded before it reads their references. So it never queues a reference to a member
   that comes later in the segment, which the serial drain queues and then skips.
   [SegmentServe](../verification/aeneas/SegmentServe.lean) proves that a segment still loads what the serial steps load, and
