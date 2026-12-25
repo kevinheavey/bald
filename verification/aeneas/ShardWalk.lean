@@ -1,4 +1,4 @@
-import SymbolWalk
+import SymbolWanted
 
 /-! The loop over all symbols of a shard. Each name's global takes exactly the
 steps of the symbols with that name, in the order of the walk. The loop is
@@ -83,6 +83,9 @@ def places (on : Contents) (files : Nat) : List Place :=
 /-- A GNU unique definition. -/
 def Visit.unique (o : Visit σ) : Bool := o.strong && o.sym.st_info.val / 16 == 10
 
+/-- The file needs the name from another one. -/
+def Visit.wants (o : Visit σ) : Prop := o.sym.st_shndx.val = 0 ∧ o.sym.st_info.val / 16 ≠ 2
+
 /-- LLD picks the first of the weak and the GNU unique definitions of a name. Here a unique definition counts as a strong one, so
 no weak definition can have its name, and --allow-multiple-definition is left out for it. -/
 def Plain (inputs : Inputs (σ := σ)) (on : Contents) : Prop :=
@@ -90,13 +93,14 @@ def Plain (inputs : Inputs (σ := σ)) (on : Contents) : Prop :=
     inputs.policy.allow_multiple_def = false ∧ ∀ p ∈ symbolsOf inputs on (places on inputs.files.val.length) n, p.weak = false
 
 /-- After these places every global is what the steps of its symbols make of it.
-A second strong definition is reported unless --allow-multiple-definition was given. -/
+A second strong definition is reported unless --allow-multiple-definition was given. A name that a file needs has a strong reference. -/
 def Settles (inputs : Inputs (σ := σ)) (on : Contents) (shown : Nat → Option (Global (σ := σ))) (done : List Place)
     (ids : List Nat) (n : Nat) : Prop :=
   ((∀ p ∈ done, nameAt on p ≠ n) ∧ shown n = none ∧ n ∉ ids) ∨
     ∃ g c clash, shown n = some g ∧ Holds g c ∧ Steps inputs.files inputs.policy.allow_multiple_def (symbolsOf inputs on done n) c clash ∧
       ((clash && !inputs.policy.allow_multiple_def) = true ↔ n ∈ ids) ∧
-      (g.unique = 1#u8 → inputs.policy.lld_duplicates = true ∧ ∃ o ∈ symbolsOf inputs on done n, o.unique = true)
+      (g.unique = 1#u8 → inputs.policy.lld_duplicates = true ∧ ∃ o ∈ symbolsOf inputs on done n, o.unique = true) ∧
+      ∀ o ∈ symbolsOf inputs on done n, o.wants → g.strong ≠ 0#u32
 
 private theorem walk_bound {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) :
     ∃ x, m = ok x ∧ f x = ok out := by
@@ -205,15 +209,16 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
   -- What the global was before this symbol.
   have before : ∃ c clash, Holds g c ∧ Steps inputs.files inputs.policy.allow_multiple_def (symbolsOf inputs on done id) c clash ∧ 
       ((clash && !inputs.policy.allow_multiple_def) = true ↔ id ∈ ids) ∧
-      (g.unique = 1#u8 → inputs.policy.lld_duplicates = true ∧ ∃ o ∈ symbolsOf inputs on done id, o.unique = true) := by
-    rcases good id with ⟨none_,empty,quiet⟩ | ⟨g',c,clash,has,h,walk,report,marks⟩
-    · refine ⟨start,false,?_,?_,by simp [quiet],?_⟩
+      (g.unique = 1#u8 → inputs.policy.lld_duplicates = true ∧ ∃ o ∈ symbolsOf inputs on done id, o.unique = true) ∧
+      ∀ o ∈ symbolsOf inputs on done id, o.wants → g.strong ≠ 0#u32 := by
+    rcases good id with ⟨none_,empty,quiet⟩ | ⟨g',c,clash,has,h,walk,report,marks,wants⟩
+    · have nobody : symbolsOf inputs on done id = [] := by
+        rw [symbolsOf,List.filter_eq_nil_iff.mpr (fun p m => by simpa using none_ p m)]; rfl
+      refine ⟨start,false,?_,?_,by simp [quiet],?_,by rw [nobody]; simp⟩
       · rcases start_ with some_ | ⟨_,fresh⟩
         · rw [empty] at some_; cases some_
         · exact fresh
-      · have : symbolsOf inputs on done id = [] := by
-          rw [symbolsOf,List.filter_eq_nil_iff.mpr (fun p m => by simpa using none_ p m)]; rfl
-        rw [this]; exact .nil
+      · rw [nobody]; exact .nil
       · rcases start_ with some_ | ⟨_,fresh⟩
         · rw [empty] at some_; cases some_
         · intro u
@@ -221,9 +226,9 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
           · rw [none_] at u; cases u
           · simp [start] at r
     · rcases start_ with some_ | ⟨none_,_⟩
-      · rw [has] at some_; cases some_; exact ⟨c,clash,h,walk,report,marks⟩
+      · rw [has] at some_; cases some_; exact ⟨c,clash,h,walk,report,marks,wants⟩
       · rw [has] at none_; cases none_
-  obtain ⟨c,clash,holds,walk,report,marks⟩ := before
+  obtain ⟨c,clash,holds,walk,report,marks,wants⟩ := before
   have seen {x : bald_elf_abi.Sym} (readx : file.symbols.val[o.symbol.val]? = some x) :
       row inputs on (f.val,a.val) = some ⟨⟨(⟨BitVec.ofNat 32 f.val⟩ : Std.U32),(⟨BitVec.ofNat 32 o.symbol.val⟩ : Std.U32)⟩,
         file,x,lost file (maskOf inputs f.val) excludes o.symbol.val⟩ := by
@@ -270,13 +275,21 @@ private theorem visit_exact {inst : Table (σ := σ) T} {hears : Report (σ := �
     · obtain ⟨l,y,m,u⟩ := marks u
       exact ⟨l,y,List.mem_append_left _ m,u⟩
     · exact ⟨l,_,List.mem_append_right _ (List.mem_singleton.mpr rfl),by simp [Visit.unique,Visit.strong,Visit.live,present,ordinary,live,ten]⟩
+  have wants' : ∀ o ∈ symbolsOf inputs on (done ++ [(f.val,a.val)]) id, o.wants → g1.strong ≠ 0#u32 := by
+    obtain ⟨y,at_,on_,new_⟩ := symbol_needs step
+    obtain rfl := Option.some.inj (readx.symm.trans at_)
+    intro v m need
+    rw [grown] at m
+    rcases List.mem_append.mp m with m | m
+    · exact on_ (wants v m need)
+    · obtain rfl := List.mem_singleton.mp m; exact new_ need.1 need.2
   have finish (ids' : List Nat) (mine : ((clash || second) && !inputs.policy.allow_multiple_def) = true ↔ id ∈ ids') (others : ∀ n, n ≠ id → (n ∈ ids' ↔ n ∈ ids)) :
       ∀ n, Settles inputs on (shows (back g1)) (done ++ [(f.val,a.val)]) ids' n := by
     intro n
     rw [(after g1 keeps related).2]
     by_cases e : n = id
     · subst e
-      exact .inr ⟨g1,next,_,by simp,holds',more,mine,marks'⟩
+      exact .inr ⟨g1,next,_,by simp,holds',more,mine,marks',wants'⟩
     · have still : symbolsOf inputs on (done ++ [(f.val,a.val)]) n = symbolsOf inputs on done n := by
         have : ¬ id = n := fun h => e h.symm
         simp [symbolsOf,List.filter_append,named,this]
