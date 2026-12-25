@@ -27,6 +27,8 @@ It reaches 1,455 lines of code and 469 of comments, static programs included.
   DF_TEXTREL, the sizes of program headers, headers of unknown kinds, and at least one row of names. With a count of 0 rows, the detailed one says nothing about hash tables.
 - [ShortRequestsProofs](../verification/ShortRequestsProofs.lean): of `Requests`, the path of the loader, DT_NEEDED and the other strings of the dynamic section, the records of versions
   (`records`, `packed`), PT_PHDR if there is one, and for each name that the loader looks for elsewhere, whether it insists on it and who can supply it (`Loaded.requested`).
+- [ShortLibraryProofs](../verification/ShortLibraryProofs.lean): both descriptions read the same names and versions from a library of the link (`library_same`). The Lean linker goes by the section
+  headers and the short description by the dynamic section, so `Directed` says that these agree.
 
 Still open are the step from these names to the symbols of the objects, the exported names as a whole, copies, and the step from there to `runs`.
 
