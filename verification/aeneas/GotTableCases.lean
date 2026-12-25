@@ -60,6 +60,22 @@ where
     | .Global g => g.val
     | _ => 0
 
+private def target (n : Nat) : bald_got_key.GotTarget := .Global (global n)
+private def number : bald_got_key.GotTarget → Nat
+  | .Global g => g.val
+  | _ => 0
+
+/-- What a file notes that uses this IFUNC. `taken` says whether its code computes the address. -/
+private def notes (n : Nat) (taken : Bool) : bald_reloc_scan.ScanResult :=
+  ⟨none,.new _,none,false,false,false,.from [target n] (by simp; scalar_tac),if taken then some (.from [target n] (by simp; scalar_tac)) else none,.new _,.new _,false,false,0#u8,false,false,.new _,none⟩
+
+/-- Three files, each with a name of its own. The first two are one IFUNC, and only the second file computes an address. -/
+def LinkShares : Option (List Nat) :=
+  match (stubs.share_marked ⟨⟨[(target 1,0#u32),(target 2,0#u32),(target 3,1#u32)]⟩,.from [target 1,target 3] (by simp; scalar_tac),⟨[]⟩,⟨[]⟩⟩
+      (.from [notes 1 false,notes 2 true,notes 3 false] (by simp; scalar_tac)) ⟨[target 2]⟩).match with
+  | .ok c => some (c.keys.map number)
+  | _ => none
+
 /-- What the case does not look into. -/
 private instance nothing : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
 
@@ -77,5 +93,13 @@ where
     ⟨empty,empty,empty,(),.from [entry (.Section ⟨4#u32,7#u32⟩),entry .LinkerDefined,entry .WeakUndef] (by simp; scalar_tac),empty,empty,⟨empty,none⟩,
       empty,empty,empty,empty,false,false,empty,0#usize,empty,empty,empty,empty,empty,
       .from [⟨false,global 1,0#u8,.Evaluated,some (global 0)⟩] (by simp; scalar_tac),empty,empty,.Resolved,⟨[]⟩,none,⟨[]⟩,⟨[]⟩,none,none,empty,empty,none,none,empty⟩
+
+/-- Two files in LLD mode with an IFUNC each, and only the code of the first computes the address: the names with a stub, those whose address is their stub, and
+the flags of the names. The first name is no IFUNC for others any more. -/
+def LinkGathers : Option (List Nat × List Nat × List Nat) :=
+  match (stubs.gather (.from [notes 1 true,notes 2 false] (by simp; scalar_tac)) (.from [] (by simp),IfuncOrigins.resolution) ⟨true,false,false,false⟩
+      (.from [0#u8,16#u8,16#u8] (by simp; scalar_tac)) ⟨⟨[]⟩,.new _,⟨[]⟩,⟨[]⟩⟩ ⟨[]⟩).match with
+  | .ok (some _,flags,t,_) => some (t.keys.val.map number,t.canonical.keys.map number,flags.val.map (·.val))
+  | _ => none
 
 end GotTableCases
