@@ -34,18 +34,18 @@ theorem bytes_of {files : Slice (bald_input_types.ObjectFile (σ := σ))} {ids :
 theorem place_batches_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par) (storage : bald_input_storage.LinkStorage)
     (files : Slice (bald_input_types.ObjectFile (σ := σ))) (ids : Slice bald_input_types.InputSectionId) (inputs : Inputs) (shards : Slice Shard)
     (scans : Nat → List FragStage) (size : Nat → Nat) (m : Merging files ids inputs scans size) {most : Nat} (limit : ∀ al ∈ inputs.align.val, al.val ≤ most)
-    (all : Bounded (bytesFrom size 0 ids.val.length) (bytesFrom size 0 ids.val.length) most) (fresh_ : Shelved inputs scans [] [] shards.val 0 0) :
+    (all : Bounded (bytesFrom size 0 ids.val.length) (bytesFrom size 0 ids.val.length) most) {names : Nat} (fresh_ : Shelved inputs scans [] [] shards.val 0 0 names) :
     Gives (place_batches par storage files ids inputs shards) fun r => ∀ tables, r.1 = .Ok (some tables) →
-      ∃ batches, Shelved inputs scans batches tables.val r.2.val ids.val.length (bytesFrom size 0 ids.val.length * (1 + most)) := by
+      ∃ batches, Shelved inputs scans batches tables.val r.2.val ids.val.length (bytesFrom size 0 ids.val.length * (1 + most)) names := by
   have room : bytesFrom size 0 ids.val.length ≤ Std.Usize.max := by have := all.few; omega
   have len : (Slice.len ids).val = ids.val.length := by simp
   unfold place_batches place_batches_loop
   refine Gives.loops (fun x : (alloc.vec.Vec (Slice MergeFrag) → alloc.vec.Vec (Slice MergeFrag)) × Slice Shard × alloc.vec.Vec (Slice MergeFrag) ×
       alloc.vec.Vec (alloc.vec.Vec Rec) × Std.Usize => x.2.2.2.2.val ≤ ids.val.length ∧
-      ∃ batches, Shelved inputs scans batches x.2.2.1.val x.2.1.val x.2.2.2.2.val (bytesFrom size 0 x.2.2.2.2.val * (1 + most))) ?_
+      ∃ batches, Shelved inputs scans batches x.2.2.1.val x.2.1.val x.2.2.2.2.val (bytesFrom size 0 x.2.2.2.2.val * (1 + most)) names) ?_
     ⟨Nat.zero_le _,[],by
       have : bytesFrom size 0 0 * (1 + most) = 0 := by simp [bytesFrom]
-      show Shelved inputs scans [] _ shards.val 0 (bytesFrom size 0 0 * (1 + most))
+      show Shelved inputs scans [] _ shards.val 0 (bytesFrom size 0 0 * (1 + most)) names
       rw [this]
       simpa [alloc.vec.Vec.with_capacity] using fresh_⟩
   rintro ⟨back,shards,tables,spare,start⟩ ⟨within,batches,old⟩
@@ -182,7 +182,7 @@ theorem table_new (n : Std.Usize) : Gives (Table.with_capacity n) fun t => Among
 /-- A new shard has no entries. -/
 theorem shard_new (capacity : Slice Std.Usize) (keep : Bool) :
     Gives (Shard.new capacity keep) fun s => (∀ sh, Stocked [] sh (fun _ => []) s.tables.val s.out.sizes.val s.out.aligns.val) ∧
-      ∀ sz ∈ s.out.sizes.val, sz.val ≤ 0 := by
+      (∀ sz ∈ s.out.sizes.val, sz.val ≤ 0) ∧ ∀ own, Steady capacity.val.length own s.out.sizes.val s.out.aligns.val := by
   unfold Shard.new
   simp only [core.slice.Slice.iter,core.iter.traits.iterator.Iterator.map.default,bind_ok]
   refine Gives.step fun tables made_ => ?_
@@ -205,23 +205,32 @@ theorem shard_new (capacity : Slice Std.Usize) (keep : Bool) :
     intro sz ms
     rw [sizes_] at ms
     rw [(List.mem_replicate.mp ms).2]; rfl
-  refine ⟨fun sh => stocked_new ?_ none_ (fun a ma => ?_) (by simpa using empty),fun sz ms => Nat.le_of_eq (none_ sz ms)⟩
+  refine ⟨fun sh => stocked_new ?_ none_ (fun a ma => ?_) (by simpa using empty),fun sz ms => Nat.le_of_eq (none_ sz ms),fun own => ⟨by rw [sizes_]; simp,by rw [aligns_]; simp,fun a ma => ?_⟩⟩
   · rw [sizes_]; simpa using size
   · rw [aligns_] at ma
     rw [(List.mem_replicate.mp ma).2]; rfl
+  · rw [aligns_] at ma
+    exact .inl (List.mem_replicate.mp ma).2
 
 /-- Every section has a table, whose rows are what 32 shards made of the batches. -/
-structure Routed (inputs : Inputs) (scans : Nat → List FragStage) (n : Nat) (tables : List (Slice MergeFrag)) (outs : List ShardOut) : Prop where
+structure Routed (inputs : Inputs) (scans : Nat → List FragStage) (n top names : Nat) (tables : List (Slice MergeFrag)) (outs : List ShardOut) : Prop where
   many : tables.length = n
   count : outs.length = 32
   batches : ∃ batches, (∀ (sh : Nat) (out : ShardOut), outs[sh]? = some out → ∃ kept tabs, Stocked batches sh kept tabs out.sizes.val out.aligns.val) ∧
     ∀ i, i < n → HasRows inputs scans batches tables i
+  /-- The ends of a name in all shards have room together. -/
+  budget : ∃ budget : Nat → Nat, ((List.range 32).map budget).sum ≤ top ∧ ∀ (sh : Nat) (out : ShardOut), outs[sh]? = some out → ∀ sz ∈ out.sizes.val, sz.val ≤ budget sh
+  steady : ∀ out ∈ outs, Steady names inputs.align.val out.sizes.val out.aligns.val
 
 theorem shards_new {inputs : Inputs} {scans : Nat → List FragStage} {capacity : Slice Std.Usize} {keep : Bool} {shards : List Shard} (many : shards.length = SHARDS.val)
-    (news : ∀ i : Std.Usize, i.val < SHARDS.val → ∃ y, shards[i.val]? = some y ∧ Shard.new capacity keep = ok y) : Shelved inputs scans [] [] shards 0 0 := by
+    (news : ∀ i : Std.Usize, i.val < SHARDS.val → ∃ y, shards[i.val]? = some y ∧ Shard.new capacity keep = ok y) : Shelved inputs scans [] [] shards 0 0 capacity.val.length := by
   have thirty : SHARDS.val = 32 := by simp [SHARDS]
   rw [thirty] at many news
-  refine ⟨rfl,many,fun sh shard at_ => ?_,fun i no => absurd no (Nat.not_lt_zero i)⟩
+  have each (sh : Nat) (shard : Shard) (at_ : shards[sh]? = some shard) := (show _ from ?_ : (∀ s, Stocked [] s (fun _ => []) shard.tables.val shard.out.sizes.val shard.out.aligns.val) ∧
+      (∀ sz ∈ shard.out.sizes.val, sz.val ≤ 0) ∧ ∀ own, Steady capacity.val.length own shard.out.sizes.val shard.out.aligns.val)
+  · refine ⟨rfl,many,fun sh shard at_ => ⟨⟨_,(each sh shard at_).1 sh⟩,(each sh shard at_).2.1⟩,fun i no => absurd no (Nat.not_lt_zero i),⟨fun _ => 0,by simp,fun sh shard at_ => (each sh shard at_).2.1⟩,fun shard ms => ?_⟩
+    obtain ⟨sh,at_⟩ := List.mem_iff_getElem?.mp ms
+    exact (each sh shard at_).2.2 _
   have small_ : sh < 32 := by
     have := (List.getElem?_eq_some_iff.mp at_).1
     rw [many] at this
@@ -231,23 +240,31 @@ theorem shards_new {inputs : Inputs} {scans : Nat → List FragStage} {capacity 
   have hy : shards[sh]? = some y := hy
   rw [at_] at hy
   cases hy
-  obtain ⟨a,b⟩ := shard_new capacity keep _ ran
-  exact ⟨⟨_,a sh⟩,b⟩
+  exact shard_new capacity keep _ ran
 
-theorem Shelved.routed {inputs : Inputs} {scans : Nat → List FragStage} {batches : List Batch} {tables : List (Slice MergeFrag)} {shards : List Shard} {n top : Nat}
-    (h : Shelved inputs scans batches tables shards n top) {outs : List ShardOut} (are : outs = shards.map (·.out)) : Routed inputs scans n tables outs := by
-  refine ⟨h.many,by rw [are,List.length_map]; exact h.count,batches,fun sh out at_ => ?_,h.covers⟩
-  rw [are,List.getElem?_map] at at_
-  obtain ⟨shard,hs,rfl⟩ := Option.map_eq_some_iff.mp at_
-  obtain ⟨⟨kept,stocked⟩,_⟩ := h.each sh shard hs
-  exact ⟨kept,_,stocked⟩
+theorem Shelved.routed {inputs : Inputs} {scans : Nat → List FragStage} {batches : List Batch} {tables : List (Slice MergeFrag)} {shards : List Shard} {n top names : Nat}
+    (h : Shelved inputs scans batches tables shards n top names) {outs : List ShardOut} (are : outs = shards.map (·.out)) : Routed inputs scans n top names tables outs := by
+  refine ⟨h.many,by rw [are,List.length_map]; exact h.count,⟨batches,fun sh out at_ => ?_,h.covers⟩,?_,fun out mo => ?_⟩
+  · rw [are,List.getElem?_map] at at_
+    obtain ⟨shard,hs,rfl⟩ := Option.map_eq_some_iff.mp at_
+    obtain ⟨⟨kept,stocked⟩,_⟩ := h.each sh shard hs
+    exact ⟨kept,_,stocked⟩
+  · obtain ⟨budget,sum_,below⟩ := h.budget
+    refine ⟨budget,sum_,fun sh out at_ => ?_⟩
+    rw [are,List.getElem?_map] at at_
+    obtain ⟨shard,hs,rfl⟩ := Option.map_eq_some_iff.mp at_
+    exact below sh shard hs
+  · rw [are] at mo
+    obtain ⟨shard,ms,rfl⟩ := List.mem_map.mp mo
+    exact h.steady shard ms
 
 /-- The route of a linker script's block, for any number of batches. -/
 theorem dedup_in_batches_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par) (storage : bald_input_storage.LinkStorage)
     (files : Slice (bald_input_types.ObjectFile (σ := σ))) (ids : Slice bald_input_types.InputSectionId) (inputs : Inputs) (capacity : Slice Std.Usize) (keep : Bool)
     (scans : Nat → List FragStage) (size : Nat → Nat) (m : Merging files ids inputs scans size) (room : bytesFrom size 0 ids.val.length ≤ Std.Usize.max) :
     Gives (dedup_in_batches par storage files ids inputs capacity keep) fun r => ∀ tables outs, r = .Ok (some (tables,outs)) →
-      Routed inputs scans ids.val.length tables.val outs.val := by
+      ∃ most, Routed inputs scans ids.val.length (bytesFrom size 0 ids.val.length * (1 + most)) capacity.val.length tables.val outs.val ∧
+        Bounded (bytesFrom size 0 ids.val.length) (bytesFrom size 0 ids.val.length) most := by
   unfold dedup_in_batches
   simp only [core.slice.Slice.iter,core.iter.traits.iterator.Iterator.copied.default,core.iter.traits.iterator.Iterator.map.default,bind_ok]
   refine Gives.step fun bytes bytes_ => ?_
@@ -287,7 +304,7 @@ theorem dedup_in_batches_sound (hashable : Hashable (σ := σ)) (par : bald_par.
       rw [UScalar.cast_val_eq]
       exact Nat.mod_eq_of_lt (small_word bytes)
     rw [cast,total] at bounded
-    have fresh_ : Shelved inputs scans [] [] shards.val 0 0 := shards_new many news
+    have fresh_ : Shelved inputs scans [] [] shards.val 0 0 capacity.val.length := shards_new many news
     simp only [alloc.vec.Vec.deref_mut,uncurry]
     refine Gives.step fun placed ran => ?_
     obtain ⟨r,shards1⟩ := placed
@@ -317,7 +334,7 @@ theorem dedup_in_batches_sound (hashable : Hashable (σ := σ)) (par : bald_par.
         simp only [run,bind_ok]
         refine Gives.ret fun tables' outs' eq => ?_
         cases eq
-        exact h.routed outs_
+        exact ⟨_,h.routed outs_,bounded⟩
 
 /-- The route of an ordinary large link: one batch, of less than 2^27 bytes. -/
 theorem dedup_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par) (storage : bald_input_storage.LinkStorage)
@@ -325,7 +342,7 @@ theorem dedup_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par) (stora
     (scans : Nat → List FragStage) (size : Nat → Nat) (m : Merging files ids inputs scans size) (few : bytesFrom size 0 ids.val.length < 2^27)
     (low : ∀ al ∈ inputs.align.val, al.val < 2^32) :
     Gives (scan par files ids) fun r => ∀ grouped, r = .Ok (some grouped) → Gives (dedup par storage grouped inputs capacity keep) fun r =>
-      Routed inputs scans ids.val.length r.1.val r.2.val := by
+      Routed inputs scans ids.val.length (2^27 * (1 + 2^32)) capacity.val.length r.1.val r.2.val := by
   have top : 2^32 - 1 ≤ Std.Usize.max := by scalar_tac
   unfold scan
   refine Gives.step fun p ran => Gives.ret fun grouped eq => ?_
@@ -339,7 +356,7 @@ theorem dedup_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par) (stora
   obtain rfl := result_same mapped
   refine Gives.step fun shards made_ => ?_
   obtain ⟨many,news⟩ := range_collected dedup.closure.Insts.CoreOpsFunctionFnTupleUsizeShard (capacity,keep) par SHARDS made_
-  have fresh_ : Shelved inputs scans [] [] shards.val 0 0 := shards_new many news
+  have fresh_ : Shelved inputs scans [] [] shards.val 0 0 capacity.val.length := shards_new many news
   obtain ⟨n,run,wraps,_⟩ := Straight.minusSize (alloc.vec.Vec.len grouped.frag_start) 1#usize (by
     have := sums.1
     have one : (1#usize : Std.Usize).val = 1 := rfl
@@ -365,7 +382,10 @@ theorem dedup_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par) (stora
   refine Gives.step fun _ mapped => ?_
   obtain rfl := result_same mapped
   simp only [run,bind_ok]
-  exact Gives.ret (h.routed outs_)
+  have routed := h.routed outs_
+  obtain ⟨budget,sum_,below⟩ := routed.budget
+  have room : bytesFrom size 0 ids.val.length * (1 + 2^32) ≤ 2^27 * (1 + 2^32) := by omega
+  exact Gives.ret ⟨routed.many,routed.count,routed.batches,⟨budget,sum_.trans room,below⟩,routed.steady⟩
 
 #print axioms place_batches_sound
 #print axioms dedup_in_batches_sound

@@ -294,6 +294,22 @@ fn prescan_grouped<'link>(
     };
     let n = merge_inputs.len();
     let representatives: Vec<MergeInputId> = MergeInputId::range(n).collect();
+    let fragments: Vec<usize> = (0..n).map(|si| grouped.fragments(si)).collect();
+    let names = merge_names(par, storage, files, merge_inputs, naming, &representatives, &fragments)?;
+    Ok(dedup_grouped(par, storage, &grouped, names, representatives).map(PreDedup::Large))
+}
+
+/// The rest of `prescan_grouped`, once the inputs have their names.
+/// `representatives` has every input. `None` where the per-section route does
+/// not identify fragments by hash.
+fn dedup_grouped<'link>(
+    par: &bald_par::Par,
+    storage: &'link LinkStorage,
+    grouped: &bald_layout_bin_merge_grouped::Grouped,
+    names: MergeNames<'link>,
+    representatives: Vec<MergeInputId>,
+) -> Option<PreDedupN<'link, LARGE_MERGE_OFFSETS>> {
+    let n = representatives.len();
     let MergeNames {
         sec_align,
         merge_data,
@@ -304,16 +320,14 @@ fn prescan_grouped<'link>(
         name_alloc: _,
         representative_bytes,
         sec_ni,
-    } = {
-        let fragments: Vec<usize> = (0..n).map(|si| grouped.fragments(si)).collect();
-        merge_names(par, storage, files, merge_inputs, naming, &representatives, &fragments)?
-    };
+    } = names;
     let representative_frags: usize = representative_frags_by_name.iter().sum();
     let many_merge_frags = representative_frags >= 65_536;
     let unique_heavy = many_merge_frags && representative_bytes >= representative_frags as u64 * 96;
     // Exactly where the per-section route identifies fragments by hash.
+    let policy = bald_performance_policy::merge::PRODUCTION;
     if !policy.long_compare(representative_frags, false) {
-        return Ok(None);
+        return None;
     }
     let shards = LARGE_MERGE_SHARDS;
     let capacity: Vec<usize> = representative_frags_by_name
@@ -325,9 +339,9 @@ fn prescan_grouped<'link>(
     let name_index: Vec<u32> = sec_ni.iter().map(|name| name.index() as u32).collect();
     let inputs = bald_layout_bin_merge_grouped::Inputs { name: &name_index, align: &sec_align, data: &merge_data };
     let (frag_tables, outs) =
-        bald_layout_bin_merge_grouped::dedup(par, storage, &grouped, inputs, &capacity, many_merge_frags);
+        bald_layout_bin_merge_grouped::dedup(par, storage, grouped, inputs, &capacity, many_merge_frags);
     static NO_OFFSETS: [u32; LARGE_MERGE_OFFSETS] = [0; LARGE_MERGE_OFFSETS];
-    Ok(Some(PreDedup::Large(PreDedupN {
+    Some(PreDedupN {
         scanned: vec![ScanSec { frags: &[], offsets: &NO_OFFSETS, order: &[], long: &[] }; n],
         names,
         name_meta,
@@ -346,7 +360,7 @@ fn prescan_grouped<'link>(
             .collect(),
         many_merge_frags,
         compact_merge_radix: policy.compact_radix(representative_frags),
-    })))
+    })
 }
 
 /// Hand the pass's scan tables to the warm-relink cache in ONE batch, then

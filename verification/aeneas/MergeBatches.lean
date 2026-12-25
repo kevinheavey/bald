@@ -33,7 +33,7 @@ theorem writer_stores (final : List MergeFrag) :
 theorem place_sound (shard : Shard) (sh : Std.Usize) (small_ : sh.val < 32) (grouped : Grouped) (inputs : Inputs) (final : List MergeFrag)
     (records : List (List Rec)) (sorted : List.Forall₂ Sorted records grouped.groups.val) (good : ∀ r ∈ records.flatten, Placeable inputs grouped.frag_start.val r)
     (old_ : Nat → List (Owned Hashes)) (held : Held old_ shard.tables.val shard.out.sizes.val shard.out.aligns.val) (B : Nat) (bounded : B < 2^63)
-    (spent : ∀ sz ∈ shard.out.sizes.val, sz.val + (records.flatten.map (cost inputs)).sum ≤ B) :
+    (spent : ∀ sz ∈ shard.out.sizes.val, sz.val + ((shardRecs sh.val records.flatten).map (cost inputs)).sum ≤ B) :
     Gives (Shard.place shard sh grouped inputs (writerOf final)) fun s =>
       (∃ current, Shelf inputs grouped.frag_start.val final sh.val B (fun r => r ∈ records.flatten ∧ shardOfRec r = sh.val) 0
         old_ s.tables.val s.out.sizes.val s.out.aligns.val current) ∧ Grown shard.out.sizes.val s.out.sizes.val ∧ Grown shard.out.aligns.val s.out.aligns.val := by
