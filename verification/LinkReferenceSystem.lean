@@ -462,7 +462,7 @@ def gathered [Disk m] (j : Job) (src : ScriptSource.State) (o : Options) : m (Li
   if o.lazy && !j.finish.wrap.isEmpty then
     -- LLD chooses the files before `--wrap` changes their names.
     let plain ← openInputs ⟨{j.finish with wrap := []},o⟩ src.files
-    let (chosen,used) ← Disk.lift (SystemLink.Lazy.wrapped (SystemLink.request o) (j.finish.wrap.map CoreLink.spell) plain)
+    let (chosen,used) ← Disk.lift do SystemLink.Lazy.wrapped (SystemLink.request (← pulling j o plain)) (j.finish.wrap.map CoreLink.spell) plain
     let wrap := j.finish.wrap.filter fun n => (used.lookup (CoreLink.spell n)).isSome
     let wrapBinds := used.map fun (n,strong) => (SystemLink.Finish.raw ("__wrap_" ++ n),strong)
     let inputs ← openInputs ⟨{j.finish with wrap, wrapBinds},o⟩ src.files
@@ -471,7 +471,7 @@ def gathered [Disk m] (j : Job) (src : ScriptSource.State) (o : Options) : m (Li
   if o.lazy && inputs.any SystemLink.Lazy.libraries then
     -- LLD keeps a member that only a library asked for, even if it leaves out this library in the end. A weak reference of an object also counts more
     -- than a strong one of a library.
-    let (chosen,_) ← Disk.lift (SystemLink.Lazy.wrapped (SystemLink.request o) [] inputs)
+    let (chosen,_) ← Disk.lift do SystemLink.Lazy.wrapped (SystemLink.request (← pulling j o inputs)) [] inputs
     return SystemLink.Lazy.marked o.versions (SystemLink.Lazy.picked chosen inputs)
   asking j o inputs
 

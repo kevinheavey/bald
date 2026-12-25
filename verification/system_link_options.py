@@ -1018,6 +1018,7 @@ GLOBBED = [
     ("main ab.a cd.a", "p_a p_[bd]", "p_a p_b helper p_d", None), ("main ab.a cd.a", "p_[^b]", "p_a helper p_d", None),
     ("main ab.a cd.a", "p_z", "", None), ("main ab.a cd.a", "p_a --gc-sections", "", "p_a"), ("main weak ab.a", "p_a", "p_a", None),
     ("main weak ab.a", "", "", None), ("main ab.a libs.so", "p_a", "p_a", None),
+    ("main ab.a cd.a", "p_a --wrap=other", "p_a", None),
 ]
 
 
