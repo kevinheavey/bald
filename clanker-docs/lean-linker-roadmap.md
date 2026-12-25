@@ -1515,6 +1515,7 @@ These parts have no proof about Rust yet:
   and returns what it gives (`link_route`). Only this one call is not translated, as Charon needs more than 8 GB for the whole function.
   [SegmentNumbers](../verification/aeneas/SegmentNumbers.lean) covers the new numbers that segments and notes get when empty sections leave the order.
   [Addressed](../verification/aeneas/Addressed.lean) proves that nothing changes sections and segments between the address stage and that step.
+  [FinishPages](../verification/aeneas/FinishPages.lean) proves which page the headers state, and when that raises the alignment of segments.
   Open: the drivers around them,
   `bald-layout-assign`, `bald-layout-assign-sections` and
   `bald-layout-assign-finish`. They have to carry the results of the proved functions into the finished `Layout` unchanged.
