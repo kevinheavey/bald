@@ -62,7 +62,7 @@ if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkGuardDynamicReplay --exe LinkHistoryClientsReplay
         --exe LinkReferenceLinker --exe LinkReferenceCompare --exe SystemLinkRunMain --exe SystemLinkUnwindMain --exe SystemLinkCompareDebugMain --exe SystemLinkThreadMain --exe LinkReferenceCaptureMain --exe ShortMain --exe ShortVerdictMain --exe ShortAgreeMain
-        --exe LinkReferenceSystemGraphMain --exe SystemLinkMeaningMain --exe LibraryStageMain --exe TablesStageMain --exe SlotStageMain --exe ImageStageMain --exe ContentsStageMain --exe SelectionStageMain --exe UnwindStageMain --exe ArgumentStageMain --exe LinkReferenceCoveredMain
+        --exe LinkReferenceSystemGraphMain --exe SystemLinkMeaningMain --exe LibraryStageMain --exe TablesStageMain --exe SlotStageMain --exe ImageStageMain --exe ContentsStageMain --exe SelectionStageMain --exe UnwindStageMain --exe ArgumentStageMain --exe LinkReferenceCoveredMain --exe CppDemangleMain
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
@@ -240,6 +240,7 @@ check_dynamic_programs() {
     python3 verification/link_libc_rust_archives.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/system_link_options.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_placed.py "$out/LinkReferenceLinker" --bald "$linker"
+    python3 verification/cpp_demangle.py "$out/CppDemangleMain"
     python3 verification/system_link_reports.py "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/link_libc_virtual.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     python3 verification/link_dynamic_tls_properties.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
