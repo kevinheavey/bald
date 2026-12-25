@@ -116,7 +116,7 @@ def pickAhead (asked late : List Name) (files : Array Candidate) : Inputs := Id.
   return p.x
 
 def inputs (files : Name → Option ByteArray) (words : List String) (opened : Object → Object := id) : Option (Inputs × Request) :=
-  (Command.read files {} words).bind fun c =>
+  (Command.of files words).bind fun c =>
     let r := c.request
     let all := c.items.flatten.flatten
     let aliased := fun (x : Inputs) => if r.defined.isEmpty then x else
@@ -124,7 +124,7 @@ def inputs (files : Name → Option ByteArray) (words : List String) (opened : O
       let kind := fun (n : Name) => (g.globals[n]?).map fun (_,o,i) => x[o]!.symbols[i]!.kind
       let same := fun (s : Symbol) => if s.same.any (fun (n,plus) => plus == 0 && kind n == some 10) then {s with kind := 10} else s
       x.map fun o => {o with symbols := o.symbols.map same}
-    if r.lld then
+    if r.lld = some true then
       if !r.wrapped.isEmpty || all.any fun m => num m.1.bytes 16 2 == 3 then none else
       some (aliased (r.own ++ pickAhead r.asked (r.entry :: r.defined.filterMap (·.2.1)) all.toArray),r)
     else

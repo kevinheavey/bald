@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Check that a linked program is right for the command that made it.
 
-    scripts/check-linked-program.py WORD...              # the words of a linker, such as -static -o prog crt1.o main.o ...
+    scripts/check-linked-program.py LINKER WORD...       # a linker's command, such as ld.bfd -static -o prog crt1.o main.o ...
     scripts/check-linked-program.py --driver gcc -static main.o -o prog
 
-The program is the file after -o. With --driver, the compiler driver says which words it passes to its linker. Nothing is linked: the program and
-its inputs have to be there. The answer is one line, and the exit status says the same:
+The program is the file after -o. The name of the linker says whose rules hold: those of GNU ld for `ld.bfd`, and those of LLD for `ld.lld` and
+`bald`. A plain `ld` can be either, so it needs `--flavor ld.bfd` or `--flavor ld.lld`. With --driver, the compiler driver says which words it passes to
+which linker. Nothing is linked: the program and its inputs have to be there. The answer is one line, and the exit status says the same:
 
     correct    0  The program is correct. `verdict_sound` in verification/ShortVerdictProofs.lean proves that this answer is right.
     wrong      1  The program breaks the detailed description, and the line says which conditions. The checker can be stricter than the
@@ -18,6 +19,7 @@ needs Lean and takes a while. --checker PATH uses a ShortVerdictMain that is bui
 """
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -41,6 +43,18 @@ def built():
     return out / "ShortVerdictMain"
 
 
+def linker_of(driver):
+    """The name of the linker that a compiler driver calls."""
+    chosen = [w.split("=", 1)[1] for w in driver if w.startswith("-fuse-ld=")]
+    if chosen:
+        return {"bfd": "ld.bfd", "lld": "ld.lld"}.get(chosen[-1], chosen[-1])
+    folders = [w for w in driver if w.startswith("-B")]
+    path = subprocess.run([driver[0], *folders, "-print-prog-name=ld"], text=True, capture_output=True).stdout.strip()
+    name = os.path.basename(os.path.realpath(shutil.which(path) or path))
+    # Its name can start with the target, as in x86_64-linux-gnu-ld.bfd.
+    return next((x for x in ("ld.bfd", "ld.lld") if name == x or name.endswith("-"+x)), name)
+
+
 def main():
     # The options of this script come first. All that follows belongs to the linker, also what starts with a dash.
     words, given, driver = sys.argv[1:], None, False
@@ -53,7 +67,7 @@ def main():
         print(__doc__.strip())
         return 0 if words else 2
     try:
-        words = driver_arguments(*words) if driver else words
+        words = [linker_of(words), *driver_arguments(*words)] if driver else words
     except (AssertionError, OSError) as e:
         print(f"no answer: the driver does not say what it links: {e}")
         return 2
