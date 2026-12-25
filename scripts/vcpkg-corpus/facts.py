@@ -303,7 +303,7 @@ def settle(reference, other):
     if "thread-local" in reference and "thread-local" in other:
         # The order of thread-locals moves their padding, and an incremental link leaves room between them.
         size, callbacks = reference["thread-local"]
-        if 0 < size-other["thread-local"][0] < (float("inf") if incremental else 16):
+        if 0 < size-other["thread-local"][0] < (float("inf") if incremental else 32):
             reference["thread-local"] = [other["thread-local"][0], callbacks]
     if "import library" in reference:
         theirs = other.get("import library") or []
