@@ -65,6 +65,7 @@ structure Flagged (c : Case) (w : Wanted) : Prop where
   pie : w.pie = (c.options.kind == .pie)
   symbolic : w.symbolic = (c.options.symbolic == .all && c.shared && !c.options.exportData && c.options.patterns.isEmpty)
   flags1 : w.flags1 = c.options.flags1
+  lone : w.lone = c.options.lone
 
 /-- The condition `loader flags`. -/
 theorem manners_of (says : w.Says r c.tables) (asked : Flagged c w) : c.manners = true := by
@@ -576,6 +577,25 @@ theorem settings_of (says : w.Says r c.tables) : ∀ n ∈ Stages.foreign, c.vie
   simp only [Bool.and_eq_true,List.all_eq_true,beq_iff_eq] at h
   exact h.1
 
+private theorem chain_same (link : Nat) : ∀ n a, Stages.chain c.tables.number link n a = c.chain link n a
+  | 0, _ => rfl
+  | 1, _ => rfl
+  | n+2, a => by simp only [Stages.chain,chain,chain_same link (n+1)]; rfl
+
+/-- The part of the condition `dynamic symbols` about versions. -/
+theorem versioned_of (says : w.Says r c.tables) (count : r.count = c.places.count) : c.versioned = true := by
+  have h := part says 18 rfl
+  simp only [LoadedTables.linked,chain_same,count] at h
+  exact h
+
+/-- The part of the condition `loader flags` about tags. -/
+theorem understood_of (says : w.Says r c.tables) (asked : Names c w) (flags : Flagged c w) : c.understood = true := by
+  have h := part says 17 rfl
+  simp only [asked.texts,flags.lone,List.any_map,Bool.and_eq_true] at h
+  unfold understood
+  rw [Bool.and_eq_true,Bool.or_eq_true]
+  exact ⟨.inr h.1,h.2⟩
+
 /-- What stream 124 needs from the others to deliver its conditions. -/
 structure Given (c : Case) (w : Wanted) (r : Rows) : Prop where
   count : r.count = c.places.count
@@ -586,9 +606,6 @@ structure Given (c : Case) (w : Wanted) (r : Rows) : Prop where
   exports : Exported c w r
   moved : Moved c w r
   requests : Requested c w r
-  /-- Open for 124: where the chains of versions end, that each number has a record, that symbol 0 is local, and that there is no other tag. -/
-  versioned : c.versioned = true
-  understood : c.understood = true
   /-- 123 knows whether the loader fills in offsets from the thread pointer. -/
   anchored : c.anchored = true
   /-- 125 puts constructors and destructors in order, and gives the places and sizes of their lists. -/
@@ -606,9 +623,9 @@ theorem delivers (says : w.Says r c.tables) (given : Given c w r) : Delivers Sta
     | exact given.constructors (settings_of says)
     | exact given.loader.trans (named_of says given.names)
     | exact spelled_of says
-    | (dsimp only; rw [manners_of says given.flags,given.understood,given.anchored]; rfl)
+    | (dsimp only; rw [manners_of says given.flags,understood_of says given.names given.flags,given.anchored]; rfl)
     | exact exports_of says given.exports
-    | (dsimp only; rw [requests_of says given.count given.requests,given.versioned]; rfl)
+    | (dsimp only; rw [requests_of says given.count given.requests,versioned_of says given.count]; rfl)
     | exact aliases_of says given.count given.moved
     | exact hashed_of says given.count
 
