@@ -63,16 +63,12 @@ theorem out_ (files : Slice (ObjectFile (σ := σ))) (placements : Slice (Slice 
     rw [e7,ok.injEq] at k; subst k
     exact l
 
-/-- **`excluded::retain` leaves out exactly the sites that name something in a section with SHF_EXCLUDE that the output doesn't have.** -/
-theorem excluded (files : Slice (ObjectFile (σ := σ))) (placements : Slice (Slice Placement)) (f : FileId) (res : bald_resolve_types.Resolution (σ := σ)) (lld : Bool)
-    (sites : alloc.vec.Vec SectionRelocationId) :
-    Every (bald_reloc_recovery.excluded.retain files placements f res lld sites) fun r => r.1 = .Ok () →
-      ∃ i o, FileId.index f = ok i ∧ Slice.index_usize files i = ok o ∧ Leaves o (Excluded files placements f res lld o) sites.val r.2.val := by
-  unfold bald_reloc_recovery.excluded.retain
-  refine Every.step fun i e1 => Every.step fun o e2 => Every.step fun (r,left,_) run => Every.value fun fine => ⟨i,o,e1,e2,?_⟩
-  refine leaves (fun n => ?_) _ run fine
-  unfold bald_reloc_recovery.excluded.retain.closure.Insts.CoreOpsFunctionFnMutTupleUsizeBool
-  dsimp only
+omit [ForeignCalls σ] in
+/-- What the test says of a symbol. -/
+theorem excludes (files : Slice (ObjectFile (σ := σ))) (placements : Slice (Slice Placement)) (f : FileId) (res : bald_resolve_types.Resolution (σ := σ)) (lld : Bool) (o : ObjectFile (σ := σ)) (n : Std.Usize) :
+    Every (bald_reloc_recovery.excluded.retain.closure.Insts.CoreOpsFunctionFnMutTupleUsizeBool.call_mut (o,res,f,lld,files,placements) n) fun r =>
+      r.2 = (o,res,f,lld,files,placements) ∧ (r.1 = false ↔ Excluded files placements f res lld o n) := by
+  obtain ⟨i,e1⟩ : ∃ i, FileId.index f = ok i := ⟨_,rfl⟩
   unfold bald_reloc_recovery.excluded.retain.closure.Insts.CoreOpsFunctionFnMutTupleUsizeBool.call_mut
   refine Every.either (fun x => Every.value ⟨rfl,⟨fun no => (by cases no),fun h => absurd h.1 (by scalar_tac)⟩⟩) (fun x => ?_)
   refine Every.known e1 (Every.step fun row e3 => Every.step fun m e4 => Every.step fun id e5 => Every.step fun j e6 => Every.step fun g e7 => ?_)
@@ -145,5 +141,14 @@ theorem excluded (files : Slice (ObjectFile (σ := σ))) (placements : Slice (Sl
         · refine Every.known (x := none) (by simp [bald_resolve_types.DynamicSource.Insts.CoreCmpPartialEqDynamicSource.eq,u]) ?_
           exact quiet (other (.inr (.inr u)))
   | _ => exact Every.known rfl (quiet (none_ (by simp [d]) (.inr (by simp [d]))))
+
+/-- **`excluded::retain` leaves out exactly the sites that name something in a section with SHF_EXCLUDE that the output doesn't have.** -/
+theorem excluded (files : Slice (ObjectFile (σ := σ))) (placements : Slice (Slice Placement)) (f : FileId) (res : bald_resolve_types.Resolution (σ := σ)) (lld : Bool)
+    (sites : alloc.vec.Vec SectionRelocationId) :
+    Every (bald_reloc_recovery.excluded.retain files placements f res lld sites) fun r => r.1 = .Ok () →
+      ∃ i o, FileId.index f = ok i ∧ Slice.index_usize files i = ok o ∧ Leaves o (Excluded files placements f res lld o) sites.val r.2.val := by
+  unfold bald_reloc_recovery.excluded.retain
+  refine Every.step fun i e1 => Every.step fun o e2 => Every.step fun (r,left,_) run => Every.value fun fine => ⟨i,o,e1,e2,?_⟩
+  exact leaves (fun n => excludes files placements f res lld o n) _ run fine
 #print axioms excluded
 end DroppedSites
