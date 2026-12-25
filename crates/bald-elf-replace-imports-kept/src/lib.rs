@@ -62,7 +62,12 @@ fn before(
 ) -> Option<FxHashSet<Key>> {
     let record = shelf.state.and_then(|state| state.objects.iter().find(|object| object.key == c.key));
     let mut keys: FxHashSet<Key> = record.iter().flat_map(|record| &record.used).map(|name| key(name)).collect();
-    if record.is_some_and(|record| record.present.is_none()) {
+    if let Some(record) = record.filter(|record| record.present.is_none()) {
+        // A function that nothing used then can be in use since, if a later patch laid out another object. (Each patch
+        // moves the records of its objects to the end.)
+        if shelf.state.and_then(|state| state.objects.last()).is_some_and(|last| last.key != c.key) {
+            keys.extend(record.undefined.iter().map(|name| key(name)));
+        }
         return Some(keys);
     }
     let entry = bald_elf_replace_old::recorded(par, shelf.loaded, &c.key)?;
@@ -316,6 +321,13 @@ pub fn settle(
         };
         record.map_or_else(order, |record| Some(record.owner)).unwrap_or(u32::MAX)
     };
+    // A section that the full link left out is not in the image, unless a patch laid sections of its object out since then
+    // or does now.
+    let laid: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).chain(records.keys().copied()).collect();
+    let collected = |key: &str, owner: u32, section: usize| {
+        reach.is_some_and(|reach| !reach.kept(owner, section))
+            && !laid.contains(bald_elf_replace_old::stable(key).as_str())
+    };
     let noted = std::cell::RefCell::new(Vec::new());
     // The record tells a section by its index in the object that the full link had. An object that an edit changed since
     // then can have another section there.
@@ -396,7 +408,16 @@ pub fn settle(
         // The unchanged objects that name each global name, read once a walk needs them.
         let naming = || {
             naming.get_or_init(|| {
-                naming::Naming::new(par, shelf, &|path| keys.contains(bald_elf_replace_old::stable(path).as_str()))
+                // (What an object names now that a patch laid out, its record says.)
+                naming::Naming::new(par, shelf, &|path| {
+                    let path = bald_elf_replace_old::stable(path);
+                    if keys.contains(path.as_str()) {
+                        return Some(Vec::new());
+                    }
+                    let object = records.get(path.as_str()).filter(|object| object.present.is_none())?;
+                    let defined = object.names.iter().map(|name| &name.name).chain(&object.spare);
+                    Some(object.undefined.iter().chain(defined).map(|name| name_key(name)).collect())
+                })
             })
         };
         // A weak definition counts where the walk can follow its name: to a use, or to another object.
@@ -419,7 +440,10 @@ pub fn settle(
         let mut seen = FxHashSet::default();
         let mut inputs = rescue::Inputs {
             facts: &mut facts,
-            load: |key: &str| bald_elf_replace_drops::Facts::of(par, shelf, key, image, &|name| wanted(key, name)),
+            load: |key: &str| {
+                let there = |section: usize| !collected(key, recorded(key), section);
+                bald_elf_replace_drops::Facts::of(par, shelf, key, image, &|name| wanted(key, name), &there)
+            },
         };
         let kept = rescue::walk(
             (key.as_str(), owner, section),
@@ -444,6 +468,10 @@ pub fn settle(
         let Some(reach) = reach.filter(|_| owner != u32::MAX) else { return unknown() };
         if renumbered(owner) {
             return rescued(owner, section);
+        }
+        // With folded sections, one without a place is asked of too.
+        if collected(key, owner, section) {
+            return false;
         }
         reach.holds_rescued(owner, section, (&changed, &rescued), &mut noted.borrow_mut())
     };
@@ -480,7 +508,10 @@ pub fn settle(
         // What stays in the image although nothing uses it may be used again after a later edit. It must not lack an
         // import then.
         let there = |key: &str, section: usize| {
-            let kept = || reach.is_none_or(|reach| reach.kept(recorded(key), section));
+            let kept = || {
+                let again = records.contains_key(bald_elf_replace_old::stable(key).as_str());
+                again || reach.is_none_or(|reach| reach.kept(recorded(key), section))
+            };
             !relay.0.iter().any(|again| again == key) && (!shelf.folded || kept())
         };
         let users = (&skip, &keys, &there as &bald_elf_replace_inputs_tables::Kept<'_>);

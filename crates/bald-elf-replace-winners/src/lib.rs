@@ -74,7 +74,8 @@ pub fn settle<'a>(
             old.present.is_none() && old.was.is_none() && old.beaten.is_none()
         })
         .collect();
-    if collects && (!asked.is_empty() || changed.iter().any(|c| c.old.present.is_some())) {
+    let unchanged = |c: &Changed<'_>| c.old.present.is_some() || c.old.was.is_some();
+    if collects && (!asked.is_empty() || changed.iter().any(unchanged)) {
         plain::settle(par, image, shelf, changed)?;
     }
     if asked.is_empty() {

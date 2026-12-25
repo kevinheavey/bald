@@ -17,21 +17,22 @@ fn shard(key: &Key) -> usize {
 }
 
 impl<'a> Naming<'a> {
-    /// All but the inputs that `skipped` tells.
+    /// `known` has the names of an input for which the records of the link do not count.
     pub(super) fn new(
         par: &bald_par::Par,
         shelf: &'a Shelf<'_, '_, '_>,
-        skipped: &(dyn Fn(&str) -> bool + Sync),
+        known: &(dyn Fn(&str) -> Option<Vec<Key>> + Sync),
     ) -> Self {
         let entries: Vec<_> = shelf.loaded.index.iter().collect();
         let runs: Vec<Vec<Vec<(Key, &'a str)>>> = (par.chunks(&entries, 256))
             .map(|entries| {
                 let mut shards = vec![Vec::new(); SHARDS];
                 for &(path, entry) in entries {
-                    let Some(path) = std::str::from_utf8(path).ok().filter(|path| !skipped(path)) else { continue };
-                    for meta in entry.meta() {
-                        let key = (meta.len, meta.h, meta.c);
-                        shards[shard(&key)].push((key, path));
+                    let Ok(path) = std::str::from_utf8(path) else { continue };
+                    let mut name = |key: Key| shards[shard(&key)].push((key, path));
+                    match known(path) {
+                        Some(names) => names.into_iter().for_each(&mut name),
+                        None => entry.meta().iter().for_each(|meta| name((meta.len, meta.h, meta.c))),
                     }
                 }
                 shards
