@@ -54,7 +54,7 @@ theorem sizes (h : Loaded c moves) (ok : c.hashed = true) (named : c.places.coun
   simp only [List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq] at units ⊢
   refine ⟨units.1,?_,fun n mem => (seven n mem).elim id fun zero => kind zero n mem,units.2⟩
   unfold Case.hashed at ok
-  simp only [linked_tag h.read,Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq,named,or_false] at ok
+  simp only [linked_tag h.read,Bool.or_eq_true,Bool.and_eq_true,beq_iff_eq,named,or_false,false_and] at ok
   rcases ok with none_ | ⟨ok,_⟩
   · intro v mem
     rw [← linked_tag h.read,show c.view.tags = [] from List.isEmpty_iff.mp none_] at mem
@@ -164,7 +164,7 @@ private theorem hashes (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) (h 
   unfold Case.hashed at ok
   have tagged : c.view.tags.isEmpty = false := by rw [(linked_tags h.read).1]; simpa using tagged
   have named : (c.places.count == 0) = false := by have := some_.1; simp; omega
-  simp only [tagged,named,Bool.false_or,Bool.and_eq_true] at ok
+  simp only [tagged,named,Bool.false_and,Bool.false_or,Bool.and_eq_true] at ok
   have listed : ∀ i, Known c i → i ∈ ((List.range c.places.count).map (c.view.symbol c.bytes)).zipIdx.filterMap fun (s,i) => if s.any (fun y => y.defined || y.value != 0) then some i else none := by
     intro i some_
     refine List.mem_filterMap.mpr ⟨(c.view.symbol c.bytes i,i),?_,by simp only [some_.2,ite_true]⟩
