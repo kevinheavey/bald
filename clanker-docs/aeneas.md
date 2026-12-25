@@ -767,7 +767,9 @@ The suite replaced 379 Kani harnesses:
 - [BoundOptions](../verification/aeneas/BoundOptions.lean): if stage 81's claim (`Bound`) holds for the options of the request, it
   holds for all others that the reference can end up with (`Bound.offers`). These only add names of the linker itself. Each must be
   one that Bald defines too, or have the value zero and no definition in an input. The added names must not change which archive
-  members are linked, or their order. `Named.Resolves` says so for `chosen`; for `supplied` it is an assumption.
+  members are linked, or their order. `Named.Resolves` says so for `chosen`. For `supplied` it follows from what Bald does: it defines a name
+  itself only if the program can contain no definition of it (`Whole.vacant`), and `Asks` leaves out links whose archive members have
+  such a name (`supplied` in [LinkReferenceSteady](../verification/LinkReferenceSteady.lean)).
 - [BindDefinition](../verification/aeneas/BindDefinition.lean): the definition that the walk gives a name is the
   `SameDefinition` that stage 81 has to deliver, with its value, section and size, or the storage of a COMMON symbol
   (`Together.definition`). The steps after the walk are the subject of OrderedNames.
