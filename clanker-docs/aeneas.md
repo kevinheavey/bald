@@ -602,6 +602,7 @@ The suite replaced 379 Kani harnesses:
     [DynTables](../verification/aeneas/DynTables.lean): `configure_symbol_tables`, `configure_version_sections` and `configure_dynamic_relocations` give their tables such sections on x86-64,
     with the size that the number of symbols, versions and relocations needs. It leaves out Android's packed relocations.
     `configure_interpreter` and `configure_dynamic_table` do the same for `.interp` and `.dynamic`.
+    [DynTablesWitness](../verification/aeneas/DynTablesWitness.lean) has a small program for which all of these functions return, one after the other, and gives the tables that they make.
 
   [AllPaths](../verification/aeneas/AllPaths.lean) has `Every` and the tactic `every_path` for functions with many ends, without a translation.
   [MapLooks](../verification/aeneas/MapLooks.lean) says what a hash map holds after an insertion or a removal.
