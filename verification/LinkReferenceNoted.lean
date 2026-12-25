@@ -14,7 +14,8 @@ private theorem snapshot_bind {α β : Type} {x : Snapshot α} {f : α → Snaps
 /-- What the checks say about a static request. -/
 private theorem prepared_checks {files : Files} {j : Command.Job} {p : Planned} (run : (j.prepare : Snapshot Planned).run files = .ok p)
     {r : Request} {mode} (image : p.image = .static (.image (.regular r mode))) :
-    StaticLink.Target.noted j.finish (.image (.regular r mode)) = .ok () ∧ j.machine.all (· == 62) = true := by
+    StaticLink.Target.noted j.finish (.image (.regular r mode)) = .ok () ∧ j.machine.all (· == 62) = true ∧
+      (r.options.definitions.map (·.name.bytes)).Nodup := by
   have direct : ∀ {q : Planned}, (System.plan j >>= fun (x,stage,notes) => pure ⟨.system x,stage,notes⟩ : Snapshot Planned).run files = .ok q →
       q.image ≠ .static (.image (.regular r mode)) := fun h e => by
     obtain ⟨_,_,h⟩ := snapshot_bind h
@@ -49,11 +50,13 @@ private theorem prepared_checks {files : Files} {j : Command.Job} {p : Planned} 
         | ok u =>
           refine ⟨rfl,?_⟩
           rw [first] at same
-          change Relr.Elf.need (j.machine.all (· == 62)) _ = _ at same
-          unfold Relr.Elf.need at same
-          split at same
-          · assumption
-          · cases same
+          change (Relr.Elf.need (j.machine.all (· == 62)) _ >>= fun _ => Relr.Elf.need (decide _) _) = _ at same
+          obtain ⟨_,machine,once⟩ := LinkEdit.bind_read same
+          unfold Relr.Elf.need at machine once
+          split at machine <;> cases machine
+          split at once <;> cases once
+          rename_i one two
+          exact ⟨one,of_decide_eq_true two⟩
       · cases checked
   all_goals exact (direct run image).elim
 
@@ -76,10 +79,15 @@ theorem noted {files : Files} {j : Command.Job} {p : Planned} (run : (j.prepare 
       exact ⟨front,b,e,by simpa [last] using h.2⟩
   · cases ok
 
+/-- The last --defsym of a name counts, so each name has one value. -/
+theorem defined_once {files : Files} {j : Command.Job} {p : Planned} (run : (j.prepare : Snapshot Planned).run files = .ok p)
+    {r : Request} {mode} (image : p.image = .static (.image (.regular r mode))) : (r.options.definitions.map (·.name.bytes)).Nodup :=
+  (prepared_checks run image).2.2
+
 /-- The claims are about x86-64. -/
 theorem native {files : Files} {j : Command.Job} {p : Planned} (run : (j.prepare : Snapshot Planned).run files = .ok p)
     {r : Request} {mode} (image : p.image = .static (.image (.regular r mode))) : j.wanted = .x86 := by
-  have only := (prepared_checks run image).2
+  have only := (prepared_checks run image).2.1
   unfold Job.wanted
   cases m : j.machine with
   | none => rfl
@@ -120,4 +128,11 @@ theorem Asks.note {files : Files} {args : List String} {d : Demand} (asks : Asks
 
 #print axioms noted
 #print axioms Asks.note
+
+theorem Asks.once {files : Files} {args : List String} {d : Demand} (asks : Asks files args d) :
+    (d.request.options.definitions.map (·.name.bytes)).Nodup := by
+  obtain ⟨_,_,_,_,_,_,_,_,run,image,_⟩ := asks
+  exact defined_once run image
+
+#print axioms Asks.once
 end LinkReference.Equivalence
