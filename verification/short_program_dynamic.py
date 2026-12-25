@@ -337,6 +337,8 @@ def program_damage(path):
     """Copies of the program at a fixed address with one fault each."""
     d = Dynamic(path)
     b = d.b
+    version = position(d.b, d.tag(0x6ffffff0))+2*d.names.index("aligned")+1
+    yield "a hidden version for a copied variable", d.change((version, bytes([d.b[version] ^ 0x80])))
     yield "another machine", d.change((18, b"\x03"))
     end = len(b)+-len(b) % 4096
     table, count = struct.unpack_from("<Q", b, 32)[0], struct.unpack_from("<H", b, 56)[0]
@@ -467,6 +469,8 @@ def address_damage(path):
     taken = position(d.b, d.row(d.names.index("taken"))[4])
     taken += 4*(d.b[taken:taken+4] == b"\xf3\x0f\x1e\xfa")
     assert d.b[taken:taken+2] == b"\xff\x25"
+    version = position(d.b, d.tag(0x6ffffff0))+2*d.names.index("taken")+1
+    yield "a hidden version for a function with an address", d.change((version, bytes([d.b[version] ^ 0x80])))
     yield "an address that runs another function", d.change(d.number(taken+2, struct.unpack_from("<i", d.b, taken+2)[0]+8, "<i"))
 
 
@@ -511,7 +515,7 @@ def part_loader(test, d):
 # What is about the file. The others are about the command, or about the choices that the search makes.
 CLAUSES = set("""fits visible orders.known orders.unnamed orders.plain orders.apart orders.writable orders.counted orders.sizes orders.understood orders.inside orders.searchable orders.headers orders.directory
 requests.loader requests.located requests.needed requests.named requests.names requests.versions requests.records requests.numbered requests.packed requests.symbolic requests.eager requests.flags requests.threads requests.unique
-starts.functions starts.rows exports.alike exports.complete exports.honest copied late runs.program runs.addresses""".split())
+starts.functions starts.rows exports.alike exports.complete exports.honest exports.hidden copied late runs.program runs.addresses""".split())
 
 
 def part_options(test, d):
