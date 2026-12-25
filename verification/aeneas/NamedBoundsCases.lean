@@ -88,4 +88,16 @@ def EdgeStart : Option (List Nat) :=
   | .ok (some e) => some [e.code.val,e.data.val,e.bss.val,e.image.val]
   | _ => none
 
+/-- The same image. For a `.bss` with bytes in the file the given values stay, and otherwise the code ends at 16. -/
+def EdgeTaken : List (Option Nat) := [1#u32,8#u32].map fun kind =>
+  match (edges.proved (0#u64,0#u64,0#u64,0#u64) (image [(6#u64,1#u32,0#u64),(3#u64,1#u32,32#u64)]) (some (item (3#u64,kind,48#u64))) (0#u64,0#u64)).match with
+  | .ok e => some e.1.val
+  | _ => none
+
+/-- The list of a link without a script. -/
+def EdgePlaced : Option (List Nat) :=
+  match (edges.placed (image [(2#u64,1#u32,0#u64),(3#u64,8#u32,48#u64)]) (Slice.from [1#u32,0#u32] (by scalar_tac)) false none).match with
+  | .ok v => some (v.val.map (·.addr.val))
+  | _ => none
+
 end NamedBoundsCases
