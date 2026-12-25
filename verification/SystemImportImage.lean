@@ -1,0 +1,12 @@
+import SystemImportPlan
+
+/-! The layout. -/
+namespace SystemImport
+open LinkReference LinkObjects LinkPlan Relr.Elf CoreLink LinkEvaluate LinkReference.Equivalence
+set_option maxRecDepth 100000
+set_option maxHeartbeats 0
+set_option cbv.maxSteps 100000000
+evaluated tabled : ResultOf SystemLink.Tables := SystemLink.tables plan
+evaluated built : ResultOf SystemLink.Image := SystemLink.Image.build plan
+noncomputable def imageOf : ResultOf SystemLink.Image → Option SystemLink.Image | .ok p => some p | .error _ => none
+end SystemImport
