@@ -388,6 +388,34 @@ theorem inflate_bound {size : Nat} {out : ByteArray} (h : inflate b size = .ok o
         simp at cost
         omega
 
+/-- The stream expands to as many bytes as it should. -/
+theorem inflate_size {size : Nat} {out : ByteArray} (h : inflate b size = .ok out) : out.size = size := by
+  unfold inflate at h
+  cases head : need _ "unsupported zlib header" with
+  | error e => rw [head] at h; cases h
+  | ok u =>
+    rw [head] at h
+    change (blocks b size ⟨2,0,0⟩ >>= _) = _ at h
+    cases run : blocks b size ⟨2,0,0⟩ with
+    | error e => rw [run] at h; cases h
+    | ok p =>
+      obtain ⟨o,s⟩ := p
+      rw [run] at h
+      change (need _ "wrong decompressed size" >>= _) = _ at h
+      cases same_ : need (o.size == size && decide (s.pos-(s.count/8).toNat+4 ≤ b.size)) "wrong decompressed size" with
+      | error e => rw [same_] at h; cases h
+      | ok u =>
+        rw [same_] at h
+        change (need _ "wrong Adler-32 checksum" >>= _) = _ at h
+        cases sum : need _ "wrong Adler-32 checksum" with
+        | error e => rw [sum] at h; cases h
+        | ok u =>
+          rw [sum] at h
+          cases h
+          refine Decidable.byContradiction fun no => ?_
+          simp [need,no] at same_
+
 #print axioms inflate_bound
+#print axioms inflate_size
 
 end LinkZlib

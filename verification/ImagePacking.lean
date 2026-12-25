@@ -396,6 +396,29 @@ theorem seated_of {q : Setting} {es : List (Extra × Nat × Nat)} (all : ∀ e �
     | none => exact .inl rfl
     | some _ => exact .inr (s.whole (by rw [h]; rfl))
 
+/-- What the binners, the sort of constructors and the linker's own sections give, for the contents of all rooms. -/
+structure Stored (q : Setting) (rooms : Array LayoutRoom) (ps : List Piece) (es : List (Extra × Nat × Nat)) (mine : Nat → List Piece) : Prop where
+  packed : Packed rooms ps mine
+  toned : ∀ p ∈ ps, p.size ≠ 0 → ∃ r, rooms[p.room]? = some r ∧ Toned ps p r
+  seats : ∀ e ∈ es, ∃ r, Seat q rooms e.1 e.2.1 e.2.2 r
+  /-- Each slot or table has a room for itself. -/
+  own : ∀ e ∈ es, ∀ p ∈ ps, p.room ≠ e.2.1
+  one : es.Pairwise fun d e => d.2.1 ≠ e.2.1
+  sorted : ∀ name ∈ [".preinit_array",".init_array",".fini_array"],
+    Kept rooms ps name fun k r => Chain 0 (mine k) r.size ∧ calm 0 (mine k) ∧ (mine k).Pairwise fun p q => p.size ≠ 0 → q.size ≠ 0 → sooner q p = false
+  startup : ∀ name ∈ [".init",".fini"], Kept rooms ps name fun k _ => (mine k).Pairwise fun p q => p.size ≠ 0 → q.size ≠ 0 → ordered q p = false
+  tables : ∀ name ∈ [".tm_clone_table",".ctors",".dtors",".jcr"],
+    (∀ p ∈ ps, p.name ≠ name) ∨ ∃ k before after, (∃ r, rooms[k]? = some r) ∧ mine k = before ++ (ps.filter (·.name == name) ++ after)
+
+/-- **The contents of the rooms** are right. -/
+theorem Stored.parts {q : Setting} {es : List (Extra × Nat × Nat)} (h : Stored q rooms ps es mine) : ∀ c ∈ LayoutRooms.parts q rooms ps es, c.2 = true := by
+  unfold LayoutRooms.parts
+  simp only [List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
+  exact ⟨h.packed.fits,alike_of h.toned,seated_of h.seats,h.packed.separate h.own h.one,h.packed.constructors h.sorted,h.packed.routines h.startup,
+    h.packed.walked h.tables⟩
+
+#print axioms Stored.parts
+
 end SystemLink.Stages.LayoutRooms
 
 namespace SystemLink.Stages.LayoutResult

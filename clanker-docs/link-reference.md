@@ -254,7 +254,7 @@ mixes the stages. [The driver](aeneas.md#the-elf-driver) gives the same result o
 [Part of 90](aeneas.md#command-lines-of-an-ordinary-elf-link) is proved: `CommandClaim.claim` is the claim for commands with common options.
 89 [is proved](aeneas.md#headers-of-an-ordinary-elf-file) from facts about the layout.
 Of 79, [object_file_relocations](../verification/aeneas/ReaderFile.lean) proves `Reads` for Bald's parser,
-with [assumptions about CREL](#reading-objects).
+with [an assumption about converted images](#reading-objects).
 For 86, the scan of one section's relocations [is proved](aeneas.md#small-crates-from-one-catalog).
 
 Most claims have a `sound` half and a `complete` half, which says that the stage succeeds if
@@ -478,17 +478,18 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   order of the file. [ReaderSlots](../verification/aeneas/ReaderSlots.lean) follows the reader over the headers: no second table takes a slot,
   and only tables of sections that are not loaded are left for later. [ReaderRows](../verification/aeneas/ReaderRows.lean) compares the
   rows, and [ExpandKeeps](../verification/aeneas/ExpandKeeps.lean) shows that the reference changes no other section when it expands CREL.
-  `Decoders` lists what is assumed of the CREL decoders, which the parser's translation leaves out. `explicit`: `retained` gives the
-  records of the table. Its two decoders are proved ([rows](../verification/aeneas/CrelRows.lean),
-  [compact rows](../verification/aeneas/CrelCompact.lean)), but `retained` itself is not. `implicit`: `addends` reads the addends from
-  the section as `implicitWord` does. Nothing is proved of this.
+  The CREL decoders are part of the parser's translation. [CrelTables](../verification/aeneas/CrelTables.lean): the parser keeps the
+  records that the reference decodes, and their largest symbol, as [compact](../verification/aeneas/CrelCompact.lean) or
+  [full](../verification/aeneas/CrelRows.lean) rows. [CrelAddends](../verification/aeneas/CrelAddends.lean): if a table has no addends, it
+  reads them from the section as `implicitWord` does.
 * `indexed`: the rows of the global names [are proved](../verification/aeneas/ObjectNames.lean). So are the section groups: [object_file_groups](../verification/aeneas/GroupTables.lean) says that
   Bald keeps the groups that the reference reads, in their order, with their members, flag and signature hash, for a file under
   4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. If a relink cache or an archive scan supplies the rows, two things are assumed. `CacheHolds`: the cache returns
   what the parser would compute. It knows a file by its size and by hashes of its symbols and section names, so this cannot hold
-  for two files whose hashes agree by chance. `ScanHolds`: the scan of an archive hashes the names of the globals. Its
-  `scan_native_symbols` in `bald-input-scan` does not translate: it passes a closure over borrows to `ArchiveMetadata::scan`,
-  takes apart a `SectionHeader` whose value is unknown, and uses the constant `MemberSymbols::EMPTY`, which holds borrows.
+  for two files whose hashes agree by chance. `Scanned`: the rows that a member brings from
+  the scan of its archive come from a scan of the same symbols and names with the same keys, and only flags were changed afterwards. That such
+  a scan gives each global [the length and hashes of its name](../verification/aeneas/ArchiveRows.lean) is proved, which gives `ScanHolds`. The code
+  around the loop, `scan_native_symbols` in `bald-input-scan`, is not translated.
 * `origin` holds by the definition of the stage. The parser returns an empty origin, and its callers store the
   rank and the order of loading that `extract` gives.
 * `complete` allows a file to be malformed. [object_accepts](../verification/aeneas/ObjectParses.lean): in GNU mode, `object_file`
@@ -496,23 +497,27 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   [object_refuses](../verification/aeneas/ObjectErrors.lean): an error means that the object is in the list. This covers the
   header, the walk over the sections, the symbols, the relocations, the compressed sections, the groups, slim LTO objects and `classify_object`.
   [ReaderErrors](../verification/aeneas/ReaderErrors.lean) collects the reasons of the relocation reader, and
-  [ReaderRefuses](../verification/aeneas/ReaderRefuses.lean) finds each in the list. Of the functions behind it, `Blames` assumes: a check
-  of the rows fails only for a row behind the section or with a symbol that does not exist, and a CREL decoder only for a table that the
-  reference refuses too. `Texts` assumes that `nul_len` finds the first zero byte.
+  [ReaderRefuses](../verification/aeneas/ReaderRefuses.lean) finds each in the list. `Blames` has what it
+  assumes. A cast to records fails only if the number of bytes is wrong. If a CREL table without addends applies to a compressed
+  section, the decoder returns as many bytes as the header says, and fails only for a stream that the reference refuses too. The
+  rest is proved: the CREL decoders refuse only [tables](../verification/aeneas/CrelReturns.lean) and
+  [addends](../verification/aeneas/CrelWords.lean) that the reference refuses, and [the check of the rows](../verification/aeneas/RowCheck.lean)
+  fails only for a row behind the section or with a symbol that does not exist. `Texts` assumes that `nul_len` finds the first zero byte.
   [ContentsRefuse](../verification/aeneas/ContentsRefuse.lean) proves it for `parse_for_link`, which decompresses sections. `Restores` has what it
   assumes: the zlib decoder fails only for a stream that the reference cannot expand to at most 4 GiB either, the check of streams that are kept
   for later finds one of these, and the parallel path for large files fails for a reason of the serial one. Bald also refuses a size
   that a stream cannot reach. That the reference reaches no such size [is proved](../verification/LinkZlibBound.lean). [ClassRefuses](../verification/aeneas/ClassRefuses.lean): `classify_object` fails only for a link order past the
   table. `Chunked` assumes the same of `classify_chunks`, which does it in parallel for objects with many sections.
   [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB the parser does not panic and its loops end.
-  Functions that are not translated are assumed to return too. `Quiet` lists 22 facts about them, for all arguments or for a name
+  Functions that are not translated are assumed to return too. `Quiet` lists 26 facts about them, for all arguments or for a name
   inside the table; this was checked by reading them. They are about reading flags and caches of the link, name hashes, the `@`
-  search, one error message, the zero-byte search, sizes of types and casts of slices. Slices have no address in the
+  search, one error message, the zero-byte search, one decoder of compressed sections, turning a slice for big-endian addends, the walk over the rows of a table and the search for a table with a bad row, sizes of types and
+  casts of slices. Slices have no address in the
   translation, so `cast` also assumes that the parser has aligned the bytes, which `aligned_copy` does. The conversion from
   ELF32, the search for PowerPC TOC relocations and the checks for files of 4 GiB are not called for these files.
   [ReturnsRelocations](../verification/aeneas/ReturnsRelocations.lean) proves it for the relocation reader. `QuietTables` has what
-  it needs: the CREL decoders return, with at most a row for each byte of a table that `CrelTable::parse` accepts, and so do
-  the checks of the offsets and symbols in a table.
+  it needs besides: the decoder for tables converted from ELF32 returns, with at most a row for each byte, and so do the size of a
+  record, one setting of the link, a test for a second symbol table and the constructor of a slot.
   [ClassReturns](../verification/aeneas/ClassReturns.lean) proves it for `classify_object`. `QuietClasses` assumes it of `classify_chunks`,
   of the choice of the size of a chunk, of the search for string tables of stabs and of the function that guesses the output section.
   [ContentsReturns](../verification/aeneas/ContentsReturns.lean) proves it for `parse_for_link`. `QuietContents` assumes it of the decoder, the

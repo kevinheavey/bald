@@ -46,7 +46,7 @@ structure Linked (σ : Type) [Foreign σ] [Calls σ] : Prop where
 
 /-- What is asked of the plan of a GNU link's header, which Aeneas does not translate. While `parse_section` reads one section, the plan
 starts, and it takes each FDE that the walk shows it. `Held n t` says what is known about the plan `t` after `n` FDEs. -/
-structure Tracks (Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop) (files : Slice bald_input_types.ObjectFile)
+structure Tracks (Held : Nat → bald_eh_frame_plan.Tracker → Prop) (files : Slice bald_input_types.ObjectFile)
     (resolution : bald_resolve_types.Resolution) (placements : Slice (Slice bald_layout_placement.Placement)) (at_ : bald_input_types.InputSectionId)
     (data : Slice Std.U8) (p : bald_eh_frame.bald_eh_frame_policy.Policy) (relas : bald_reloc_records.Relocations) (rs : List bald_elf_abi.Rela) : Prop where
   fresh : ∃ t, Box.Insts.CoreDefaultDefault.default (σ := σ) bald_eh_frame_plan.Tracker.Insts.CoreDefaultDefault = ok t ∧ Held 0 t
@@ -102,7 +102,7 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
     {placed : Slice bald_layout_placement.Placement} {data : Slice Std.U8} {relas : bald_reloc_records.Relocations}
     (reads : Reads (σ := σ) files placements at_ obj placed data relas) {rs : List bald_elf_abi.Rela} (table : FrameSource.Table relas rs)
     (HEADER : Bool) (p : bald_eh_frame.bald_eh_frame_policy.Policy) (before : bald_eh_frame.bald_eh_frame_collect.Found)
-    {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} (tracks : HEADER = true → Tracks Held files resolution placements at_ data p relas rs)
+    {Held : Nat → bald_eh_frame_plan.Tracker → Prop} (tracks : HEADER = true → Tracks Held files resolution placements at_ data p relas rs)
     {P : _root_.bald_eh_frame_collect.walk.Walked CieKey → Nat → Prop}
     (walk : ∀ {O C : Type} (watch : bald_eh_frame.bald_eh_frame_collect.walk.Observer O C) (c : C) (Good : Nat → O → Prop),
       FrameParse.Takes (observer watch) c (FrameParsed.Shown (rs.map FrameSource.row)) Good → ∀ o : O, Good 0 o → ∃ w o' after n, _root_.bald_eh_frame_collect.walk.records (σ := FrameParsed.Shipped) (FrameSource.input (Source.Insts.Bald_eh_frame_collectWalkInputCieKey (σ := σ)))
@@ -146,7 +146,7 @@ theorem parse_exact (linked : Linked σ) {files : Slice bald_input_types.ObjectF
     (locals : ∀ i sym, f.symbols[i]? = some sym → sym.info = 3 → i < obj.first_global.val ∧ FrameSource.drops placed.val (home i) = dropped sym.sect)
     (rows : List.Forall₂ (FrameParsed.Row (LinkBytes.bytes file)) (rs.map FrameSource.row) ps)
     (valid : LinkObjects.Cfi.valid (LinkBytes.bytes file) f s ps = true) (HEADER : Bool) (p : bald_eh_frame.bald_eh_frame_policy.Policy)
-    {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} (tracks : HEADER = true → Tracks Held files resolution placements at_ data p relas rs) :
+    {Held : Nat → bald_eh_frame_plan.Tracker → Prop} (tracks : HEADER = true → Tracks Held files resolution placements at_ data p relas rs) :
     ∃ recs keys after proof is, parse_section (σ := σ) HEADER files resolution placements at_ obj p = ok (.Ok (records recs,keys,after,proof)) ∧
       FrameParsed.Told (LinkBytes.bytes file) f s dropped 24 ps is ∧
       (if HEADER then ∃ t, proof = some t ∧ Held (FrameParse.kept ⟨0#u32,27#u8,false⟩ is).length t else proof = none) ∧ Clear ⟨false,false,false,false,false⟩ after ∧

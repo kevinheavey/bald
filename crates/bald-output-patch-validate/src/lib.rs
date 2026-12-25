@@ -63,8 +63,14 @@ fn slotted_ranges(map: &[u8]) -> Result<Vec<Range<usize>>> {
 }
 /// A patch that writes or fills a section's slot past its size must stay inside a slotted output section: elsewhere no slot was laid out, and the
 /// bytes there are a neighbour's.
-fn check_slot(slotted: &[Range<usize>], slot: &Range<usize>) -> Result<()> {
-    if slotted.iter().any(|range| range.start <= slot.start && slot.end <= range.end) {
+///
+/// `slotted` keeps the ranges once they are read, which few patches need.
+fn check_slot(map: &[u8], slotted: &mut Option<Vec<Range<usize>>>, slot: ValidatedRange) -> Result<()> {
+    let ranges = match slotted {
+        Some(ranges) => ranges,
+        None => slotted.insert(slotted_ranges(map)?),
+    };
+    if ranges.iter().any(|range| range.start <= slot.start && slot.end <= range.end) {
         Ok(())
     } else {
         anyhow::bail!("a patched section's slot lies outside the code sections given slots")
@@ -233,223 +239,102 @@ pub fn validate_patch_plan<'a>(
     map: &[u8],
     plan: &'a bald_input_cache_patch::PatchPlan,
 ) -> Result<ValidatedPatchPlan<'a>> {
-    use bald_input_cache_patch::PatchMode;
-
     check_pending(plan)?;
     loader::check(map, plan)?;
     let mut destinations = Vec::<Range<usize>>::new();
     let originals = code_writes(map, &plan.originals)?;
     let repairs = repair_writes(map, &plan.repairs, &mut destinations)?;
-    let sites: Vec<_> = plan
-        .code_rewrites
-        .iter()
-        .flat_map(|rewrite| {
-            rewrite.sites().iter().map(|&(offset, _)| bald_input_cache_patch::FieldWrite {
-                target: bald_input_cache_patch::FieldTarget::Section,
-                output_offset: offset,
-                width: 4,
-                value: 0,
-            })
-        })
-        .collect();
-    let post_writes = if !plan.code_rewrites.is_empty() {
-        let (arch, executable) = patched_exec_ranges(map)?;
-        let writes = validate_writes::<true>(map, &sites, false, &executable)?;
-        for rewrite in &plan.code_rewrites {
-            anyhow::ensure!(
-                matches!(
-                    (rewrite.kind(), arch),
-                    (bald_code_rewrite::Kind::X64, Arch::X86_64)
-                        | (bald_code_rewrite::Kind::Arm64, Arch::Aarch64 | Arch::Aarch64Be)
-                ),
-                "landing-pad architecture mismatch"
-            );
-        }
-        writes
-    } else {
-        Vec::new()
-    };
-    let mut operations: Vec<_> = originals.0.iter().cloned().map(ValidatedPatchOperation::FieldWrite).collect();
-    // Read only when some section is patched past its size.
-    let mut slotted: Option<Vec<Range<usize>>> = None;
-    let mut check_slot = |slot: Range<usize>| -> Result<()> {
-        if slotted.is_none() {
-            slotted = Some(slotted_ranges(map)?);
-        }
-        check_slot(slotted.as_deref().unwrap_or_default(), &slot)
-    };
-    for patch_file in &plan.files {
-        for section in patch_file.outputs() {
-            match &section.mode {
-                PatchMode::Window { windows, zero_to } => {
-                    let Some(output) = section_output(section.out_off, section.size, map.len())? else {
-                        continue;
-                    };
-                    let input_end =
-                        checked_end(section.src_off, output.len(), patch_file.data.len(), "patch input range")?;
-                    let slot = section_slot(output, *zero_to, map.len())?;
-                    if slot.end > output.end {
-                        check_slot(slot.as_range())?;
-                    }
-                    if !slot.is_empty() {
-                        destinations.push(slot.as_range());
-                    }
-                    let mut previous_end = 0usize;
-                    for window in windows.view().iter() {
-                        if window.start < previous_end || window.end < window.start || window.end > output.len() {
-                            anyhow::bail!("patch relocation windows overlap or exceed their section");
-                        }
-                        previous_end = window.end;
-                    }
-                    operations.push(ValidatedPatchOperation::Window(ValidatedWindowPatch {
-                        output,
-                        input: &patch_file.data[section.src_off..input_end],
-                        windows: windows.view(),
-                        slot,
-                    }));
-                }
-                PatchMode::Gaps { copies, zero_to } => {
-                    let Some(output) = section_output(section.out_off, section.size, map.len())? else {
-                        continue;
-                    };
-                    let slot = section_slot(output, *zero_to, map.len())?;
-                    if slot.end > output.end {
-                        check_slot(slot.as_range())?;
-                    }
-                    if !slot.is_empty() {
-                        destinations.push(slot.as_range());
-                    }
-                    let (mut previous_input, mut previous_output) = (0usize, 0usize);
-                    let mut validated_copies = Vec::with_capacity(copies.len());
-                    for copy in copies {
-                        let len = copy
-                            .input_end
-                            .checked_sub(copy.input_start)
-                            .context("patch gap copy has a reversed input range")?;
-                        let copy_end = checked_end(copy.output_start, len, output.len(), "gap copy")?;
-                        if copy.input_start < previous_input || copy.output_start < previous_output {
-                            anyhow::bail!("patch gap copies overlap or are out of order");
-                        }
-                        (previous_input, previous_output) = (copy.input_end, copy_end);
-                        let input_start = section
-                            .src_off
-                            .checked_add(copy.input_start)
-                            .context("patch gap input offset overflows")?;
-                        let input_end = checked_end(input_start, len, patch_file.data.len(), "gap input")?;
-                        validated_copies.push(ValidatedCopy {
-                            output: ValidatedRange {
-                                start: output.start + copy.output_start,
-                                end: output.start + copy_end,
-                            },
-                            input: &patch_file.data[input_start..input_end],
-                        });
-                    }
-                    operations.push(ValidatedPatchOperation::Gaps(ValidatedGapsPatch {
-                        output,
-                        copies: validated_copies,
-                        slot,
-                    }));
-                }
-                PatchMode::FieldWrites { writes } => {
-                    for write in writes {
-                        let field = field_repair(write, map.len())?;
-                        destinations.push(field.output().as_range());
-                        operations.push(ValidatedPatchOperation::FieldWrite(field));
-                    }
-                }
-                PatchMode::Resize { new_size, slot, transplants, .. } => {
-                    let Some(output_offset) = section.out_off else {
-                        continue;
-                    };
-                    let output_offset = usize::try_from(output_offset)
-                        .map_err(|error| int_context(error, "patch output offset exceeds address space"))?;
-                    let old_size = usize::try_from(section.size)
-                        .map_err(|error| int_context(error, "old patch section size exceeds address space"))?;
-                    let new_size = usize::try_from(*new_size)
-                        .map_err(|error| int_context(error, "new patch section size exceeds address space"))?;
-                    let slot = usize::try_from(*slot)
-                        .map_err(|error| int_context(error, "patch slot size exceeds address space"))?;
-                    if old_size > slot || new_size > slot {
-                        anyhow::bail!("resized patch section exceeds its slot");
-                    }
-                    let slot_end = checked_end(output_offset, slot, map.len(), "resized patch slot")?;
-                    let output_end = checked_end(output_offset, new_size, map.len(), "resized patch output range")?;
-                    let input_end =
-                        checked_end(section.src_off, new_size, patch_file.data.len(), "resized patch input range")?;
-                    check_slot(output_offset..slot_end)?;
-                    if slot > 0 {
-                        destinations.push(output_offset..slot_end);
-                    }
-                    let mut writes = Vec::with_capacity(transplants.len());
-                    for transplant in transplants {
-                        let width = usize::from(transplant.reloc.width());
-                        let old_offset = usize::try_from(transplant.old_offset)
-                            .map_err(|error| int_context(error, "old transplant offset exceeds address space"))?;
-                        let new_offset = usize::try_from(transplant.new_offset)
-                            .map_err(|error| int_context(error, "new transplant offset exceeds address space"))?;
-                        let old_end = old_offset.checked_add(width).context("old transplant range overflows")?;
-                        let new_end = new_offset.checked_add(width).context("new transplant range overflows")?;
-                        // A previous incremental resize may have moved the
-                        // old relocation past the layout-time content size;
-                        // the stable slot is the readable old bound.
-                        if old_end > slot || new_end > new_size {
-                            anyhow::bail!("relocation transplant exceeds its section");
-                        }
-                        writes.push(compile_transplant(
-                            map,
-                            originals.view(),
-                            output_offset,
-                            *transplant,
-                            &patch_file.data[section.src_off + new_offset..section.src_off + new_end],
-                        )?);
-                    }
-                    operations.push(ValidatedPatchOperation::Resize(ValidatedResizePatch {
-                        output: ValidatedRange { start: output_offset, end: output_end },
-                        input: &patch_file.data[section.src_off..input_end],
-                        slot: ValidatedRange { start: output_offset, end: slot_end },
-                        writes,
-                    }));
-                }
-            }
-        }
-    }
+    let post_writes = landing_writes(map, &plan.code_rewrites)?;
+    let mut operations: Vec<_> =
+        originals.0.iter().map(|write| ValidatedPatchOperation::FieldWrite(write.clone())).collect();
+    files_operations(map, &plan.files, &originals, &mut destinations, &mut operations)?;
     if let Some(metadata) = plan.metadata.as_deref() {
-        let output = section_output(Some(metadata.offset), metadata.bytes.len() as u64, map.len())?
-            .context("missing metadata output")?;
+        operations.push(metadata_operation(map, metadata, &mut destinations)?);
+    }
+    let build_id = match plan.build_id {
+        Some(descriptor) => Some(build_id_range(descriptor, map.len(), &mut destinations)?),
+        None => None,
+    };
+    finish(operations, destinations, (&originals.0, repairs, &post_writes), &plan.code_rewrites, build_id)
+}
+
+/// The words that landing pads take, checked like code repairs.
+#[inline(always)]
+fn landing_writes(
+    map: &[u8],
+    code_rewrites: &[std::sync::Arc<bald_code_rewrite::LandingPads>],
+) -> Result<Vec<ValidatedWrite>> {
+    if code_rewrites.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (arch, executable) = patched_exec_ranges(map)?;
+    let writes = validate_writes::<true>(map, &landing_sites(code_rewrites), false, &executable)?;
+    for rewrite in code_rewrites {
         anyhow::ensure!(
-            metadata_section(map, metadata, output)?,
-            "metadata patch must replace one non-allocated CTF section exactly"
+            matches!(
+                (rewrite.kind(), arch),
+                (bald_code_rewrite::Kind::X64, Arch::X86_64)
+                    | (bald_code_rewrite::Kind::Arm64, Arch::Aarch64 | Arch::Aarch64Be)
+            ),
+            "landing-pad architecture mismatch"
         );
-        destinations.push(output.as_range());
-        operations.push(ValidatedPatchOperation::Window(ValidatedWindowPatch {
-            output,
-            input: &metadata.bytes,
-            windows: WindowView::Explicit(&[]),
-            slot: output,
-        }));
     }
-    let build_id = plan
-        .build_id
-        .map(|descriptor| -> Result<_> {
-            let start = usize::try_from(descriptor.output_offset)
-                .map_err(|error| int_context(error, "build-id descriptor offset exceeds address space"))?;
-            let len =
-                usize::try_from(descriptor.len).map_err(|e| int_context(e, "build-id length exceeds address space"))?;
-            if len == 0 || (len > bald_layout_types::BUILD_ID_LEN && len != bald_layout_types::SHA256_BUILD_ID_LEN) {
-                anyhow::bail!("invalid build-id descriptor length");
-            }
-            let end = checked_end(start, len, map.len(), "build-id descriptor")?;
-            destinations.push(start..end);
-            Ok(ValidatedRange { start, end })
-        })
-        .transpose()?;
-    destinations.sort_unstable_by_key(|range| (range.start, range.end));
-    if destinations.windows(2).any(|pair| pair[1].start < pair[0].end) {
-        anyhow::bail!("patch output ranges overlap");
+    Ok(writes)
+}
+
+/// The new contents of a metadata section.
+#[inline(always)]
+fn metadata_operation<'a>(
+    map: &[u8],
+    metadata: &'a bald_input_cache_patch::Metadata,
+    destinations: &mut Vec<Range<usize>>,
+) -> Result<ValidatedPatchOperation<'a>> {
+    let output = section_output(Some(metadata.offset), metadata.bytes.len() as u64, map.len())?
+        .context("missing metadata output")?;
+    anyhow::ensure!(
+        metadata_section(map, metadata, output)?,
+        "metadata patch must replace one non-allocated CTF section exactly"
+    );
+    destinations.push(output.as_range());
+    Ok(ValidatedPatchOperation::Window(ValidatedWindowPatch {
+        output,
+        input: &metadata.bytes,
+        windows: WindowView::Explicit(&[]),
+        slot: output,
+    }))
+}
+
+/// The bytes of the build ID.
+#[inline(always)]
+fn build_id_range(
+    descriptor: bald_input_cache_patch::BuildIdDescriptor,
+    limit: usize,
+    destinations: &mut Vec<Range<usize>>,
+) -> Result<ValidatedRange> {
+    let start = usize::try_from(descriptor.output_offset)
+        .map_err(|error| int_context(error, "build-id descriptor offset exceeds address space"))?;
+    let len = usize::try_from(descriptor.len).map_err(|e| int_context(e, "build-id length exceeds address space"))?;
+    if len == 0 || (len > bald_layout_types::BUILD_ID_LEN && len != bald_layout_types::SHA256_BUILD_ID_LEN) {
+        anyhow::bail!("invalid build-id descriptor length");
     }
+    let end = checked_end(start, len, limit, "build-id descriptor")?;
+    destinations.push(start..end);
+    Ok(ValidatedRange { start, end })
+}
+
+/// Refuse writes that overlap, and put the repairs after the patched sections.
+#[inline(always)]
+fn finish<'a>(
+    mut operations: Vec<ValidatedPatchOperation<'a>>,
+    mut destinations: Vec<Range<usize>>,
+    (originals, repairs, post_writes): (&[ValidatedWrite], Vec<ValidatedWrite>, &[ValidatedWrite]),
+    code_rewrites: &'a [std::sync::Arc<bald_code_rewrite::LandingPads>],
+    build_id: Option<ValidatedRange>,
+) -> Result<ValidatedPatchPlan<'a>> {
+    anyhow::ensure!(apart(&mut destinations), "patch output ranges overlap");
     if let Some(id) = build_id {
         anyhow::ensure!(
-            originals.0.iter().chain(&repairs).chain(&post_writes).all(|write| {
+            originals.iter().chain(&repairs).chain(post_writes).all(|write| {
                 let range = write.output();
                 range.end() <= id.start || range.start >= id.end()
             }),
@@ -457,8 +342,240 @@ pub fn validate_patch_plan<'a>(
         );
     }
     operations.extend(repairs.into_iter().map(ValidatedPatchOperation::FieldWrite));
-    operations.extend(plan.code_rewrites.iter().map(|rewrite| ValidatedPatchOperation::CodeRewrites(rewrite)));
+    operations.extend(code_rewrites.iter().map(|rewrite| ValidatedPatchOperation::CodeRewrites(rewrite)));
     Ok(ValidatedPatchPlan { operations, build_id })
+}
+
+/// Whether no two ranges share a byte.
+#[inline(always)]
+fn apart(ranges: &mut [Range<usize>]) -> bool {
+    ranges.sort_unstable_by_key(|range| (range.start, range.end));
+    !ranges.windows(2).any(|pair| pair[1].start < pair[0].end)
+}
+
+/// Check the sections of all patched files.
+#[inline(always)]
+fn files_operations<'a>(
+    map: &[u8],
+    files: &'a [bald_input_cache_patch::PatchFile],
+    originals: &CodeWrites,
+    destinations: &mut Vec<Range<usize>>,
+    operations: &mut Vec<ValidatedPatchOperation<'a>>,
+) -> Result<()> {
+    // Read only when some section is patched past its size.
+    let mut slotted = None;
+    for file in files {
+        file_operations((map, originals.view(), &mut slotted), file, destinations, operations)?;
+    }
+    Ok(())
+}
+
+/// Check the sections of one patched file.
+#[inline(always)]
+fn file_operations<'a>(
+    (map, originals, slotted): (&[u8], Originals<'_>, &mut Option<Vec<Range<usize>>>),
+    file: &'a bald_input_cache_patch::PatchFile,
+    destinations: &mut Vec<Range<usize>>,
+    operations: &mut Vec<ValidatedPatchOperation<'a>>,
+) -> Result<()> {
+    let data: &'a [u8] = &file.data;
+    for section in file.outputs() {
+        section_operations((map, Originals(originals.0), slotted), (data, section), destinations, operations)?;
+    }
+    Ok(())
+}
+
+/// Check one section of a patch. Add the ranges that it writes, and its operations.
+#[inline(always)]
+fn section_operations<'a>(
+    (map, originals, slotted): (&[u8], Originals<'_>, &mut Option<Vec<Range<usize>>>),
+    (data, section): (&'a [u8], &'a bald_input_cache_patch::OutputPatch),
+    destinations: &mut Vec<Range<usize>>,
+    operations: &mut Vec<ValidatedPatchOperation<'a>>,
+) -> Result<()> {
+    use bald_input_cache_patch::PatchMode;
+
+    match &section.mode {
+        PatchMode::Window { windows, zero_to } => {
+            let Some(output) = section_output(section.out_off, section.size, map.len())? else {
+                return Ok(());
+            };
+            let slot = section_slot(output, *zero_to, map.len())?;
+            if slot.end > output.end {
+                check_slot(map, slotted, slot)?;
+            }
+            if !slot.is_empty() {
+                destinations.push(slot.as_range());
+            }
+            let patch = window_patch(data, section.src_off, output, slot, windows.view())?;
+            operations.push(ValidatedPatchOperation::Window(patch));
+        }
+        PatchMode::Gaps { copies, zero_to } => {
+            let Some(output) = section_output(section.out_off, section.size, map.len())? else {
+                return Ok(());
+            };
+            let slot = section_slot(output, *zero_to, map.len())?;
+            if slot.end > output.end {
+                check_slot(map, slotted, slot)?;
+            }
+            if !slot.is_empty() {
+                destinations.push(slot.as_range());
+            }
+            let copies = gap_patch(data, section.src_off, output, copies)?;
+            operations.push(ValidatedPatchOperation::Gaps(ValidatedGapsPatch { output, copies, slot }));
+        }
+        PatchMode::FieldWrites { writes } => {
+            for write in writes {
+                let field = field_repair(write, map.len())?;
+                destinations.push(field.output().as_range());
+                operations.push(ValidatedPatchOperation::FieldWrite(field));
+            }
+        }
+        PatchMode::Resize { new_size, slot, transplants, .. } => {
+            let Some(output_offset) = section.out_off else {
+                return Ok(());
+            };
+            let (output, slot) = resized(output_offset, section.size, *new_size, *slot, map.len())?;
+            check_slot(map, slotted, slot)?;
+            if !slot.is_empty() {
+                destinations.push(slot.as_range());
+            }
+            let input = input_range(data, section.src_off, output.len(), "resized patch input range")?;
+            let writes = moved_fields(map, originals, output, slot, input, transplants)?;
+            operations.push(ValidatedPatchOperation::Resize(ValidatedResizePatch { output, input, slot, writes }));
+        }
+    }
+    Ok(())
+}
+
+/// The words that landing pads take.
+fn landing_sites(
+    rewrites: &[std::sync::Arc<bald_code_rewrite::LandingPads>],
+) -> Vec<bald_input_cache_patch::FieldWrite> {
+    let mut writes = Vec::new();
+    for rewrite in rewrites {
+        for &(output_offset, _) in rewrite.sites() {
+            writes.push(bald_input_cache_patch::FieldWrite {
+                target: bald_input_cache_patch::FieldTarget::Section,
+                output_offset,
+                width: 4,
+                value: 0,
+            });
+        }
+    }
+    writes
+}
+
+/// `len` bytes of an input from `start`.
+#[inline(always)]
+fn input_range<'a>(data: &'a [u8], start: usize, len: usize, label: &str) -> Result<&'a [u8]> {
+    let end = checked_end(start, len, data.len(), label)?;
+    Ok(&data[start..end])
+}
+
+/// The new bytes of a section of the same size, and the fields in them that keep the old ones.
+#[inline(always)]
+fn window_patch<'a>(
+    data: &'a [u8],
+    source: usize,
+    output: ValidatedRange,
+    slot: ValidatedRange,
+    windows: WindowView<'a>,
+) -> Result<ValidatedWindowPatch<'a>> {
+    let input = input_range(data, source, output.len(), "patch input range")?;
+    let mut previous_end = 0usize;
+    for window in windows.iter() {
+        if window.start < previous_end || window.end < window.start || window.end > output.len() {
+            anyhow::bail!("patch relocation windows overlap or exceed their section");
+        }
+        previous_end = window.end;
+    }
+    Ok(ValidatedWindowPatch { output, input, windows, slot })
+}
+
+/// The runs of a section's new bytes, where the output has them.
+#[inline(always)]
+fn gap_patch<'a>(
+    data: &'a [u8],
+    source: usize,
+    output: ValidatedRange,
+    copies: &[bald_input_patch_spans::GapCopy],
+) -> Result<Vec<ValidatedCopy<'a>>> {
+    let (mut previous_input, mut previous_output) = (0usize, 0usize);
+    let mut validated = Vec::with_capacity(copies.len());
+    for copy in copies {
+        let len = copy.input_end.checked_sub(copy.input_start).context("patch gap copy has a reversed input range")?;
+        let copy_end = checked_end(copy.output_start, len, output.len(), "gap copy")?;
+        if copy.input_start < previous_input || copy.output_start < previous_output {
+            anyhow::bail!("patch gap copies overlap or are out of order");
+        }
+        (previous_input, previous_output) = (copy.input_end, copy_end);
+        let start = source.checked_add(copy.input_start).context("patch gap input offset overflows")?;
+        validated.push(ValidatedCopy {
+            output: ValidatedRange { start: output.start + copy.output_start, end: output.start + copy_end },
+            input: input_range(data, start, len, "gap input")?,
+        });
+    }
+    Ok(validated)
+}
+
+/// The new place of a section that changes its size, and its slot.
+#[inline(always)]
+fn resized(
+    offset: u64,
+    old_size: u64,
+    new_size: u64,
+    slot: u64,
+    limit: usize,
+) -> Result<(ValidatedRange, ValidatedRange)> {
+    let start =
+        usize::try_from(offset).map_err(|error| int_context(error, "patch output offset exceeds address space"))?;
+    let old_size = usize::try_from(old_size)
+        .map_err(|error| int_context(error, "old patch section size exceeds address space"))?;
+    let new_size = usize::try_from(new_size)
+        .map_err(|error| int_context(error, "new patch section size exceeds address space"))?;
+    let slot = usize::try_from(slot).map_err(|error| int_context(error, "patch slot size exceeds address space"))?;
+    if old_size > slot || new_size > slot {
+        anyhow::bail!("resized patch section exceeds its slot");
+    }
+    let slot_end = checked_end(start, slot, limit, "resized patch slot")?;
+    let end = checked_end(start, new_size, limit, "resized patch output range")?;
+    Ok((ValidatedRange { start, end }, ValidatedRange { start, end: slot_end }))
+}
+
+/// The relocated fields of a resized section, moved to their new places.
+#[inline(always)]
+fn moved_fields(
+    map: &[u8],
+    originals: Originals<'_>,
+    output: ValidatedRange,
+    slot: ValidatedRange,
+    input: &[u8],
+    transplants: &[bald_input_patch_relocs::RelocTransplant],
+) -> Result<Vec<ValidatedWrite>> {
+    let mut writes = Vec::with_capacity(transplants.len());
+    for transplant in transplants {
+        let width = usize::from(transplant.reloc.width());
+        let old_offset = usize::try_from(transplant.old_offset)
+            .map_err(|error| int_context(error, "old transplant offset exceeds address space"))?;
+        let new_offset = usize::try_from(transplant.new_offset)
+            .map_err(|error| int_context(error, "new transplant offset exceeds address space"))?;
+        let old_end = old_offset.checked_add(width).context("old transplant range overflows")?;
+        let new_end = new_offset.checked_add(width).context("new transplant range overflows")?;
+        // A previous incremental resize may have moved the old relocation past the layout-time
+        // content size; the stable slot is the readable old bound.
+        if old_end > slot.len() || new_end > output.len() {
+            anyhow::bail!("relocation transplant exceeds its section");
+        }
+        writes.push(compile_transplant(
+            map,
+            Originals(originals.0),
+            output.start,
+            *transplant,
+            &input[new_offset..new_end],
+        )?);
+    }
+    Ok(writes)
 }
 
 /// Check the claimed section independently of the metadata producer. ELF64

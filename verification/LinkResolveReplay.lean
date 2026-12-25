@@ -233,27 +233,27 @@ inductive ThenAll (live : List Object) (now : Due) (o : Object) : List Demand �
   | cons {d ds ws more} : Then t live now o d ws → ThenAll live now o ds more → ThenAll live now o (d :: ds) (ws ++ more)
 
 /-- The replay takes the earliest reference first. -/
-inductive Replay : List Object → List Item → Owners → List Object → Prop
-  | done {live own} : Replay live [] own live
-  | order {live queue again own result} : queue.Perm again → Replay live again own result → Replay live queue own result
+inductive Replay : List Object → List Item → List Object → Prop
+  | done {live} : Replay live [] live
+  | order {live queue again result} : queue.Perm again → Replay live again result → Replay live queue result
   /-- The member is loaded, or another one has the name. A COMMON symbol waits for a strong definition. -/
-  | drop {live e queue own result} : (∀ f ∈ queue, ¬f.due.Lt e.due) →
-      (e.wait.provider ∈ live ∨ (e.wait.demand.upgrade = false ∧ t.several e.wait.demand.ref.key ∧ ∃ m c, own e.wait.demand.ref.key = some (m,c)) ∨
-        (e.wait.demand.upgrade = true ∧ Served live e.wait.demand)) →
-      Replay live queue own result → Replay live (e :: queue) own result
-  | load {live e queue own mid next more result} : (∀ f ∈ queue, ¬f.due.Lt e.due) → e.wait.provider ∉ live →
+  | drop {live e queue result} : (∀ f ∈ queue, ¬f.due.Lt e.due) → (e.wait.provider ∈ live ∨ Served live e.wait.demand) →
+      Replay live queue result → Replay live (e :: queue) result
+  /-- If a loaded member has the name already, only two checks keep the provider from being loaded too: a named file that comes
+  after the provider finds the name defined (`after_provider`), and so does everyone if that member comes before the provider (`admits`). -/
+  | load {live e queue more result} : (∀ f ∈ queue, ¬f.due.Lt e.due) → e.wait.provider ∉ live →
       (e.wait.demand.upgrade = true → ¬Served live e.wait.demand) →
-      (e.wait.demand.upgrade = false → t.several e.wait.demand.ref.key →
-        own e.wait.demand.ref.key = none ∧ mid e.wait.demand.ref.key = some (e.wait.provider,true)) →
-      (∀ k, (e.wait.demand.upgrade = true ∨ k ≠ e.wait.demand.ref.key ∨ ¬t.several k) → mid k = own k) → Claimed mid e.wait.provider next →
-      (∀ k, t.several k → Provides k e.wait.provider → next k ≠ none) →
+      (e.wait.demand.upgrade = false → e.wait.user ∈ t.reg → e.wait.user ∉ t.start → (t.place e.wait.provider).Lt (t.place e.wait.user) →
+        ¬Served live e.wait.demand) →
+      (e.wait.demand.upgrade = false → t.several e.wait.demand.ref.key → ∀ m ∈ live, Provides e.wait.demand.ref.key m →
+        (t.place e.wait.provider).Lt (t.place m)) →
       ThenAll t (live ++ [e.wait.provider]) e.due e.wait.provider ((demands .gnu [e.wait.provider]).filter fun d => !d.ref.weak) more →
-      Replay (live ++ [e.wait.provider]) (queue ++ more) next result → Replay live (e :: queue) own result
+      Replay (live ++ [e.wait.provider]) (queue ++ more) result → Replay live (e :: queue) result
 
 variable {t}
 
 /-- The table is that of the command, as in `Table.Right`, but members of one archive can have the same name.
-Such a name counts as one that several members have, so it gets an owner. -/
+Such a name counts as one that several members have. -/
 structure Table.Ordered (t : Table) (xs : List Object) : Prop where
   distinct : (t.units.flatten.flatMap Shelf.rows).Nodup ∧ ∀ o ∈ t.start, o ∉ t.units.flatten.flatMap Shelf.rows
   named : ∀ o, o ∈ t.reg ↔ o ∈ t.start ∨ ∃ u ∈ t.units, ∃ b ∈ u, b.required = true ∧ o ∈ b.rows
@@ -307,7 +307,7 @@ private theorem Table.Ordered.lazy_start {xs : List Object} (right : t.Ordered x
 private def Seen (t : Table) (p : Object) (at_ : Due) : Prop := p ∈ t.reg → p ∈ t.start ∨ ¬at_.Lt (t.place p).time
 
 /-- What holds for the queue when the visits have come to `now`. -/
-private structure Now (t : Table) (now : Due) (live ys : List Object) (queue : List Item) (own : Owners) : Prop where
+private structure Now (t : Table) (now : Due) (live ys : List Object) (queue : List Item) : Prop where
   parts : live = t.reg ++ ys
   members : ∀ y ∈ ys, Lazy t.units y
   waits : ∀ e ∈ queue, e.wait.user ∈ live ∧ e.wait.demand ∈ demands .gnu [e.wait.user] ∧ e.wait.demand.ref.weak = false ∧
@@ -324,8 +324,10 @@ private structure Now (t : Table) (now : Due) (live ys : List Object) (queue : L
   ahead : ∀ p ∈ live, ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served live d → ∀ y, Lazy t.units y → Offers .gnu d y →
     (p ∉ t.start ∧ (t.place y).unit < (t.place p).unit) ∨ ∃ e ∈ queue, e.wait.user = p ∧ e.wait.demand = d ∧
       ∀ at_ : Due, at_.At (t.size (t.place y).unit) (t.place y) → ¬at_.Lt now → Seen t p at_ → ¬at_.Lt e.due
-  owned : ∀ k m c, t.several k → own k = some (m,c) → m ∈ live ∧ Provides k m
-  owner : ∀ k, t.several k → ∀ y ∈ ys, Provides k y → own k ≠ none
+  past : ∀ y ∈ ys, (t.place y).unit ≤ now.unit
+  /-- A name that got a definition while the reference waited has it from the provider, or from a member before the file that asks. -/
+  late : ∀ e ∈ queue, e.wait.demand.upgrade = false → Served live e.wait.demand → e.wait.provider ∈ live ∨
+    (e.wait.user ∈ t.reg ∧ e.wait.user ∉ t.start ∧ ∃ m ∈ live, Provides e.wait.demand.ref.key m ∧ (t.place m).Lt (t.place e.wait.user))
 
 /-- What the reference has loaded when it comes to visit `n` of unit `u`. -/
 private structure Read (t : Table) (u n : Nat) (have_ ys : List Object) : Prop where
@@ -457,43 +459,42 @@ private theorem left_next {rows have_ : List Object} (once : rows.Nodup) {r c : 
   have : [x].filter (fun o => decide (o ∉ have_ ++ [x])) = [] := by simp
   rw [this,List.append_nil]
 
-private theorem Now.weaken {now later : Due} {live ys : List Object} {queue : List Item} {own : Owners} (h : Now t now live ys queue own)
-    (order : ∀ at_ : Due, ¬at_.Lt later → ¬at_.Lt now)
+private theorem Now.weaken {now later : Due} {live ys : List Object} {queue : List Item} (h : Now t now live ys queue)
+    (order : ∀ at_ : Due, ¬at_.Lt later → ¬at_.Lt now) (up : now.unit ≤ later.unit)
     (turns : ∀ e ∈ queue, ¬Served live e.wait.demand → (later.unit < e.due.unit ∧ e.due.sweep = 0) ∨ (later.unit = e.due.unit ∧
     ((later.visit < e.due.visit ∧ e.due.sweep = 0) ∨ (later.visit = e.due.visit ∧
       ((e.due.sweep = later.sweep ∧ later.row ≤ e.due.row) ∨ (e.due.sweep = later.sweep + 1 ∧ e.due.row < later.row)))))) :
-    Now t later live ys queue own :=
+    Now t later live ys queue :=
   {h with
     turns := turns
+    past := fun y m => Nat.le_trans (h.past y m) up
     ahead := fun p mp d ask hard missing y z offer => (h.ahead p mp d ask hard missing y z offer).imp id
       fun ⟨e,me,h1,h2,h3⟩ => ⟨e,me,h1,h2,fun at_ a b c => h3 at_ a (order at_ b) c⟩}
 
-private theorem Now.perm {now : Due} {live ys : List Object} {queue again : List Item} {own : Owners} (h : Now t now live ys queue own)
-    (same : queue.Perm again) : Now t now live ys again own :=
+private theorem Now.perm {now : Due} {live ys : List Object} {queue again : List Item} (h : Now t now live ys queue)
+    (same : queue.Perm again) : Now t now live ys again :=
   {h with
     waits := fun e m => h.waits e (same.mem_iff.mpr m)
     read := fun e m => h.read e (same.mem_iff.mpr m)
     turns := fun e m => h.turns e (same.mem_iff.mpr m)
+    late := fun e m => h.late e (same.mem_iff.mpr m)
     ahead := fun p mp d ask hard missing y z offer => (h.ahead p mp d ask hard missing y z offer).imp id
       fun ⟨e,me,h⟩ => ⟨e,same.mem_iff.mp me,h⟩}
 
-private theorem Now.drop {now : Due} {live ys : List Object} {e : Item} {queue : List Item} {own : Owners} (h : Now t now live ys (e :: queue) own)
-    (gone : e.wait.provider ∈ live ∨ (e.wait.demand.upgrade = false ∧ t.several e.wait.demand.ref.key ∧ ∃ m c, own e.wait.demand.ref.key = some (m,c)) ∨
-        (e.wait.demand.upgrade = true ∧ Served live e.wait.demand)) :
-    Served live e.wait.demand ∧ Now t now live ys queue own := by
+private theorem Now.drop {now : Due} {live ys : List Object} {e : Item} {queue : List Item} (h : Now t now live ys (e :: queue))
+    (gone : e.wait.provider ∈ live ∨ Served live e.wait.demand) :
+    Served live e.wait.demand ∧ Now t now live ys queue := by
   have served : Served live e.wait.demand := by
     obtain ⟨user,ask,_,_,_,_,offer,_⟩ := h.waits e (by simp)
-    rcases gone with m | ⟨plain,many,m,c,own_⟩ | ⟨_,served⟩
+    rcases gone with m | served
     · obtain ⟨x,row,hit⟩ := offer.answers
       exact ⟨_,m,x,row,hit⟩
-    · obtain ⟨ml,has⟩ := h.owned _ m c many own_
-      obtain ⟨x,row,hit⟩ := (provides_of plain).mp has
-      exact ⟨m,ml,x,row,hit⟩
     · exact served
   refine ⟨served,{h with
     waits := fun f m => h.waits f (by simp [m])
     read := fun f m => h.read f (by simp [m])
     turns := fun f m => h.turns f (by simp [m])
+    late := fun f m => h.late f (by simp [m])
     ahead := fun p mp d ask hard missing y z offer => (h.ahead p mp d ask hard missing y z offer).imp id ?_}⟩
   rintro ⟨f,m,h1,h2,h3⟩
   rcases List.mem_cons.mp m with rfl | m
@@ -501,7 +502,7 @@ private theorem Now.drop {now : Due} {live ys : List Object} {e : Item} {queue :
   · exact ⟨f,m,h1,h2,h3⟩
 
 /-- An open name that the reference can still load a member for has its turn no later than that member. -/
-private theorem Now.waiting {now : Due} {live ys have_ : List Object} {queue : List Item} {own : Owners} (h : Now t now live ys queue own)
+private theorem Now.waiting {now : Due} {live ys have_ : List Object} {queue : List Item} (h : Now t now live ys queue)
     (right : t.Ordered xs) (inside : ∀ o ∈ live, o ∈ t.reg ++ xs) (r : Read t now.unit now.visit have_ ys)
     {d : Demand} (ask : d ∈ demands .gnu have_) (hard : d.ref.weak = false) (missing : ¬Served have_ d) {y : Object} (z : Lazy t.units y)
     (offer : Offers .gnu d y) (unit : (t.place y).unit = now.unit) (shelf : now.visit % t.size now.unit = (t.place y).shelf) :
@@ -603,48 +604,98 @@ private theorem ThenAll.each {live : List Object} {now : Due} {o : Object} {ds :
       · obtain ⟨d,md,ws,a,b⟩ := ih.2 w m
         exact ⟨d,by simp [md],ws,a,b⟩
 
+/-- A member that has its turn before the file that asks has been read, or that comes at the time of the first provider. -/
+private theorem Now.sooner {now : Due} {live ys : List Object} {queue : List Item} (h : Now t now live ys queue)
+    (right : t.Ordered xs) {f : Item} (mf : f ∈ queue) {x : Object} (z : Lazy t.units x) (offer : Offers .gnu f.wait.demand x)
+    (open_ : ¬Served live f.wait.demand) {at_ : Due} (here : at_.At (t.size (t.place x).unit) (t.place x)) (since : ¬at_.Lt now) (unit : at_.unit = now.unit)
+    (first : ∀ g ∈ queue, ¬g.due.Lt at_) :
+    f.wait.provider = x ∨ (f.wait.user ∈ t.reg ∧ f.wait.user ∉ t.start ∧ (t.place x).Lt (t.place f.wait.user)) := by
+  obtain ⟨user,ask,hard,_,pick,_⟩ := h.waits f mf
+  obtain ⟨h1,h2,h3⟩ := here
+  by_cases reg : f.wait.user ∈ t.reg ∧ f.wait.user ∉ t.start ∧ (t.place x).Lt (t.place f.wait.user)
+  · exact .inr reg
+  refine .inl ?_
+  have named : f.wait.user ∈ t.reg → f.wait.user ∉ t.start → ¬(t.place x).Lt (t.place f.wait.user) := fun a b c => reg ⟨a,b,c⟩
+  rcases h.ahead _ user _ ask hard open_ x z offer with ⟨out,back⟩ | ⟨g,mg,gu,gd,before⟩
+  · rw [h.parts] at user
+    rcases List.mem_append.mp user with m | m
+    · exact (named m out (.inl back)).elim
+    · have := h.past _ m
+      omega
+  · have equal : ¬at_.Lt g.due := before at_ ⟨h1,h2,h3⟩ since fun m => by
+      refine (Classical.em _).imp id fun out lt => named m out ?_
+      have low := Nat.mod_le at_.visit (t.size (t.place x).unit)
+      unfold Due.Lt Place.time at lt
+      dsimp only at lt
+      by_cases u : (t.place f.wait.user).unit = (t.place x).unit
+      · have mine := (spot right (P := fun b => b.required = true) (((right.named _).mp m).resolve_left out)).choose_spec.choose_spec.2.2.2.2.2
+        have diff := apart right m out z u
+        rw [u] at mine
+        have small : at_.visit < t.size (t.place x).unit := by omega
+        rw [Nat.mod_eq_of_lt small] at h2
+        unfold Place.Lt; omega
+      · unfold Place.Lt; omega
+    have other := first g mg
+    obtain ⟨_,_,_,_,gp,gz,_,g1,g2,g3⟩ := h.waits g mg
+    have same : g.wait.provider = x := by
+      refine same_place right gz z ?_
+      unfold Due.Lt at equal other
+      have u : (t.place g.wait.provider).unit = (t.place x).unit := by omega
+      rw [u] at g2
+      have v : g.due.visit = at_.visit := by omega
+      rw [v,h2] at g2
+      have r : (t.place g.wait.provider).row = (t.place x).row := by omega
+      generalize t.place g.wait.provider = p at *
+      generalize t.place x = q at *
+      cases p; cases q; simp_all
+    rw [pick,← gu,← gd,← gp,same]
+
 /-- A name is still open when the replay loads a member for it. -/
-private theorem Now.fresh {now : Due} {live ys : List Object} {e : Item} {queue : List Item} {own : Owners} (h : Now t now live ys (e :: queue) own)
+private theorem Now.fresh {now : Due} {live ys : List Object} {e : Item} {queue : List Item} (h : Now t now live ys (e :: queue))
     (right : t.Ordered xs) (inside : ∀ o ∈ live, o ∈ t.reg ++ xs) (out : e.wait.provider ∉ live)
     (open_ : e.wait.demand.upgrade = true → ¬Served live e.wait.demand)
-    (granted : e.wait.demand.upgrade = false → t.several e.wait.demand.ref.key → own e.wait.demand.ref.key = none) : ¬Served live e.wait.demand := by
+    (settled : e.wait.demand.upgrade = false → e.wait.user ∈ t.reg → e.wait.user ∉ t.start → (t.place e.wait.provider).Lt (t.place e.wait.user) →
+      ¬Served live e.wait.demand)
+    (granted : e.wait.demand.upgrade = false → t.several e.wait.demand.ref.key → ∀ m ∈ live, Provides e.wait.demand.ref.key m →
+      (t.place e.wait.provider).Lt (t.place m)) : ¬Served live e.wait.demand := by
   obtain ⟨user,ask,hard,missing,pick,_,_,_⟩ := h.waits e (by simp)
   have mu := inside _ user
   cases plain : e.wait.demand.upgrade with
   | true => exact open_ plain
   | false =>
-  have granted := granted plain
-  rintro ⟨o,mo,x,row,hit⟩
+  intro served
+  obtain ⟨o,mo,x,row,hit⟩ := id served
   rw [h.parts] at mo
   rcases List.mem_append.mp mo with m | m
   · exact missing ⟨o,m,x,row,hit⟩
   · have has : Has o e.wait.demand := ⟨x,row,hit⟩
     by_cases many : t.several e.wait.demand.ref.key
-    · exact h.owner _ many o m ((provides_of plain).mpr has) (granted many)
+    · obtain ⟨reg,start,m,ml,gives,before⟩ := (h.late e (by simp) plain served).resolve_left out
+      refine settled plain reg start ?_ served
+      have := granted plain many m ml gives
+      unfold Place.Lt at this before ⊢
+      omega
     · have := right.single _ mu _ ask hard missing plain many o (h.members o m) ((has_of plain).mp has)
       rw [← pick] at this
       exact out (by rw [h.parts,← this]; simp [m])
 
 /-- The state after a member is loaded. -/
-private theorem Now.load {now : Due} {live ys : List Object} {e : Item} {queue more : List Item} {own mid next : Owners}
-    (h : Now t now live ys (e :: queue) own) (right : t.Ordered xs) (inside : ∀ o ∈ live ++ [e.wait.provider], o ∈ t.reg ++ xs)
+private theorem Now.load {now : Due} {live ys : List Object} {e : Item} {queue more : List Item} 
+    (h : Now t now live ys (e :: queue)) (right : t.Ordered xs) (inside : ∀ o ∈ live ++ [e.wait.provider], o ∈ t.reg ++ xs)
     (first : ∀ f ∈ queue, ¬f.due.Lt e.due) (out : e.wait.provider ∉ live)
     (undefined_ : e.wait.demand.upgrade = true → ¬Served live e.wait.demand)
-    (granted : e.wait.demand.upgrade = false → t.several e.wait.demand.ref.key →
-      own e.wait.demand.ref.key = none ∧ mid e.wait.demand.ref.key = some (e.wait.provider,true))
-    (keep : ∀ k, (e.wait.demand.upgrade = true ∨ k ≠ e.wait.demand.ref.key ∨ ¬t.several k) → mid k = own k) (claimed : Claimed mid e.wait.provider next)
-    (claims : ∀ k, t.several k → Provides k e.wait.provider → next k ≠ none)
+    (settled : e.wait.demand.upgrade = false → e.wait.user ∈ t.reg → e.wait.user ∉ t.start → (t.place e.wait.provider).Lt (t.place e.wait.user) →
+      ¬Served live e.wait.demand)
+    (granted : e.wait.demand.upgrade = false → t.several e.wait.demand.ref.key → ∀ m ∈ live, Provides e.wait.demand.ref.key m →
+      (t.place e.wait.provider).Lt (t.place m))
     (asks : ThenAll t (live ++ [e.wait.provider]) e.due e.wait.provider ((demands .gnu [e.wait.provider]).filter fun d => !d.ref.weak) more)
     (unit : e.due.unit = now.unit) (visit : e.due.visit = now.visit) :
-    Now t ⟨now.unit,now.visit,e.due.sweep,e.due.row+1⟩ (live ++ [e.wait.provider]) (ys ++ [e.wait.provider]) (queue ++ more) next := by
-  have open_ := h.fresh right (fun o m => inside o (by simp [m])) out undefined_ fun plain many => (granted plain many).1
+    Now t ⟨now.unit,now.visit,e.due.sweep,e.due.row+1⟩ (live ++ [e.wait.provider]) (ys ++ [e.wait.provider]) (queue ++ more) := by
+  have open_ := h.fresh right (fun o m => inside o (by simp [m])) out undefined_ settled granted
   obtain ⟨user,wask,whard,wmissing,wpick,wlazy,woffer,wat⟩ := h.waits e (by simp)
   have mu := inside _ (List.mem_append_left _ user)
   have mx := inside e.wait.provider (by simp)
   have xout : e.wait.provider ∉ t.start := right.lazy_start wlazy
-  have xKey : Provides e.wait.demand.ref.key e.wait.provider := by
-    obtain ⟨x,row,hit⟩ := woffer.answers
-    exact ⟨x,row,hit.1⟩
   have grow : ∀ o ∈ live, o ∈ live ++ [e.wait.provider] := by simp +contextual
   have turn_ := h.turns e (by simp) open_
   obtain ⟨each,from_⟩ := asks.each
@@ -660,18 +711,8 @@ private theorem Now.load {now : Due} {live ys : List Object} {e : Item} {queue m
     cases one with
     | absent | defined => cases mf
     | queued a b c => exact ⟨d,ask,hard,a,b,c,List.mem_singleton.mp mf⟩
-  have stays {k} (many : t.several k) {m c} (o : own k = some (m,c)) : next k = some (m,c) := by
-    have m1 : mid k = some (m,c) := by
-      cases plain : e.wait.demand.upgrade with
-      | true => exact (keep k (.inl plain)).trans o
-      | false =>
-        have other : k ≠ e.wait.demand.ref.key := fun e' => by subst e'; rw [(granted plain many).1] at o; cases o
-        exact (keep k (.inr (.inl other))).trans o
-    rcases claimed k with e' | ⟨e',_⟩
-    · rw [e',m1]
-    · rw [m1] at e'; cases e'
   refine ⟨by rw [h.parts]; simp,fun y m => ?_,fun f m => ?_,fun f m reg => ?_,fun f m missing => ?_,fun p mp d ask hard missing y z offer => ?_,
-    fun k m c many o => ?_,fun k many y m has => ?_⟩
+    fun y m => ?_,fun f m plain served => ?_⟩
   · rcases List.mem_append.mp m with m | m
     · exact h.members y m
     · exact List.mem_singleton.mp m ▸ wlazy
@@ -760,50 +801,49 @@ private theorem Now.load {now : Due} {live ys : List Object} {e : Item} {queue m
         unfold Due.Lt at since ⊢
         dsimp only at since
         omega
-  · rcases claimed k with e' | ⟨_,c',e',has⟩
-    · by_cases key : e.wait.demand.upgrade = false ∧ k = e.wait.demand.ref.key
-      · obtain ⟨plain,rfl⟩ := key
-        rw [e',(granted plain many).2] at o
-        cases o
-        exact ⟨by simp,xKey⟩
-      · have key : e.wait.demand.upgrade = true ∨ k ≠ e.wait.demand.ref.key ∨ ¬t.several k := by
-          cases plain : e.wait.demand.upgrade with
-          | true => exact .inl rfl
-          | false => exact .inr (.inl fun e' => key ⟨plain,e'⟩)
-        rw [e',keep k key] at o
-        obtain ⟨a,b⟩ := h.owned k m c many o
-        exact ⟨grow m a,b⟩
-    · rw [e'] at o
-      cases o
-      exact ⟨by simp,has⟩
   · rcases List.mem_append.mp m with m | m
-    · cases o : own k with
-      | none => exact (h.owner k many y m has o).elim
-      | some mc => rw [stays many o]; simp
+    · exact h.past y m
     · cases List.mem_singleton.mp m
-      exact claims k many has
+      have := wat.1
+      dsimp only; omega
+  · rcases List.mem_append.mp m with m | m
+    · have wide : (∃ m ∈ live, Provides f.wait.demand.ref.key m ∧ (t.place m).Lt (t.place f.wait.user)) →
+          ∃ m ∈ live ++ [e.wait.provider], Provides f.wait.demand.ref.key m ∧ (t.place m).Lt (t.place f.wait.user) :=
+        fun ⟨o,mo,rest⟩ => ⟨o,grow o mo,rest⟩
+      by_cases old : Served live f.wait.demand
+      · exact (h.late f (by simp [m]) plain old).imp (grow _) fun ⟨a,b,c⟩ => ⟨a,b,wide c⟩
+      obtain ⟨o,mo,x,row,hit⟩ := served
+      cases List.mem_singleton.mp ((List.mem_append.mp mo).resolve_left fun l => old ⟨o,l,x,row,hit⟩)
+      have since : ¬e.due.Lt now := by unfold Due.Lt; omega
+      refine (h.sooner right (List.mem_cons_of_mem _ m) wlazy ((has_of plain).mp ⟨x,row,hit⟩) old wat since unit fun g mg => ?_).imp
+        (fun same => by simp [same]) fun ⟨a,b,c⟩ => ⟨a,b,_,by simp,⟨x,row,hit.1⟩,c⟩
+      rcases List.mem_cons.mp mg with rfl | mg
+      · unfold Due.Lt; omega
+      · exact first g mg
+    · obtain ⟨d,_,_,miss,_,_,rfl⟩ := new f m
+      exact (miss served).elim
 
-private theorem Replay.keeps {live queue own result} (r : Replay t live queue own result) : ∀ o ∈ live, o ∈ result := by
+private theorem Replay.keeps {live queue result} (r : Replay t live queue result) : ∀ o ∈ live, o ∈ result := by
   induction r with
   | done => exact fun _ h => h
   | order _ _ ih | drop _ _ _ ih => exact ih
-  | load _ _ _ _ _ _ _ _ _ ih => exact fun o h => ih o (by simp [h])
+  | load _ _ _ _ _ _ _ ih => exact fun o h => ih o (by simp [h])
 
 /-- One visit of an archive: the replay loads the members that a search of the reference loads, in its order. -/
-private theorem visit_sync (right : t.Ordered xs) {live : List Object} {queue : List Item} {own : Owners} {result : List Object}
-    (run : Replay t live queue own result) (inside : ∀ o ∈ result, o ∈ t.reg ++ xs) : ∀ {now : Due} {ys have_ : List Object} {u : List Shelf} {b : Shelf},
-    Now t now live ys queue own → Read t now.unit now.visit have_ ys → t.units[now.unit]? = some u → u[now.visit % u.length]? = some b →
-    b.required = false → ∃ zs live' queue' own', Trace .gnu have_ (left_ b.rows have_ now.row) (have_ ++ zs) ∧ Replay t live' queue' own' result ∧
-      Now t ⟨now.unit,now.visit+1,0,0⟩ live' (ys ++ zs) queue' own' ∧ Read t now.unit now.visit (have_ ++ zs) (ys ++ zs) := by
+private theorem visit_sync (right : t.Ordered xs) {live : List Object} {queue : List Item} {result : List Object}
+    (run : Replay t live queue result) (inside : ∀ o ∈ result, o ∈ t.reg ++ xs) : ∀ {now : Due} {ys have_ : List Object} {u : List Shelf} {b : Shelf},
+    Now t now live ys queue → Read t now.unit now.visit have_ ys → t.units[now.unit]? = some u → u[now.visit % u.length]? = some b →
+    b.required = false → ∃ zs live' queue', Trace .gnu have_ (left_ b.rows have_ now.row) (have_ ++ zs) ∧ Replay t live' queue' result ∧
+      Now t ⟨now.unit,now.visit+1,0,0⟩ live' (ys ++ zs) queue' ∧ Read t now.unit now.visit (have_ ++ zs) (ys ++ zs) := by
   -- The end of the visit: every reference left has a later turn.
-  have finish {live queue own} (run : Replay t live queue own result) {now : Due} {ys have_ : List Object} {u : List Shelf} {b : Shelf}
-      (h : Now t now live ys queue own) (rd : Read t now.unit now.visit have_ ys) (hu : t.units[now.unit]? = some u)
+  have finish {live queue} (run : Replay t live queue result) {now : Due} {ys have_ : List Object} {u : List Shelf} {b : Shelf}
+      (h : Now t now live ys queue) (rd : Read t now.unit now.visit have_ ys) (hu : t.units[now.unit]? = some u)
       (hb : u[now.visit % u.length]? = some b) (kind : b.required = false)
       (late : ∀ e ∈ queue, now.unit < e.due.unit ∨ (now.unit = e.due.unit ∧ now.visit < e.due.visit)) :
-      ∃ zs live' queue' own', Trace .gnu have_ (left_ b.rows have_ now.row) (have_ ++ zs) ∧ Replay t live' queue' own' result ∧
-        Now t ⟨now.unit,now.visit+1,0,0⟩ live' (ys ++ zs) queue' own' ∧ Read t now.unit now.visit (have_ ++ zs) (ys ++ zs) := by
+      ∃ zs live' queue', Trace .gnu have_ (left_ b.rows have_ now.row) (have_ ++ zs) ∧ Replay t live' queue' result ∧
+        Now t ⟨now.unit,now.visit+1,0,0⟩ live' (ys ++ zs) queue' ∧ Read t now.unit now.visit (have_ ++ zs) (ys ++ zs) := by
     have size : t.size now.unit = u.length := by simp [Table.size,hu]
-    refine ⟨[],live,queue,own,?_,run,?_,by simpa using rd⟩
+    refine ⟨[],live,queue,?_,run,?_,by simpa using rd⟩
     · rw [List.append_nil]
       refine .stop fun d ask hard y my offer => Classical.byContradiction fun missing => ?_
       have my : y ∈ b.rows := by
@@ -820,14 +860,14 @@ private theorem visit_sync (right : t.Ordered xs) {live : List Object} {queue : 
       dsimp only at before
       omega
     · rw [List.append_nil]
-      refine h.weaken (fun at_ a b => a ?_) fun e m open_ => ?_
+      refine h.weaken (fun at_ a b => a ?_) (Nat.le_refl _) fun e m open_ => ?_
       · unfold Due.Lt at b ⊢; dsimp only; omega
       · have := h.turns e m open_
         have := late e m
         dsimp only
         omega
   induction run with
-  | @done live own =>
+  | @done live =>
     intro now ys have_ u b h rd hu hb kind
     exact finish .done h rd hu hb kind (by simp)
   | order same _ ih =>
@@ -836,14 +876,14 @@ private theorem visit_sync (right : t.Ordered xs) {live : List Object} {queue : 
   | drop _ gone rest ih =>
     intro now ys have_ u b h rd hu hb kind
     exact ih inside finish (h.drop gone).2 rd hu hb kind
-  | @load live e queue own mid next more result first out undefined_ granted keep claimed claims asks rest ih =>
+  | @load live e queue more result first out undefined_ settled granted asks rest ih =>
     intro now ys have_ u b h rd hu hb kind
     have within : ∀ o ∈ live ++ [e.wait.provider], o ∈ t.reg ++ xs := fun o m => inside o (rest.keeps o m)
-    have open_ := h.fresh right (fun o m => within o (by simp [m])) out undefined_ fun plain many => (granted plain many).1
+    have open_ := h.fresh right (fun o m => within o (by simp [m])) out undefined_ settled granted
     have turn_ := h.turns e (by simp) open_
     by_cases here : e.due.unit = now.unit ∧ e.due.visit = now.visit
     · obtain ⟨unit,visit⟩ := here
-      have next_ := h.load right within first out undefined_ granted keep claimed claims asks unit visit
+      have next_ := h.load right within first out undefined_ settled granted asks unit visit
       obtain ⟨user,wask,whard,_,_,z,offer,at_⟩ := h.waits e (by simp)
       have size : t.size now.unit = u.length := by simp [Table.size,hu]
       obtain ⟨e1,e2,e3⟩ := at_
@@ -918,11 +958,11 @@ private theorem visit_sync (right : t.Ordered xs) {live : List Object} {queue : 
         · rcases List.mem_append.mp m with m | m
           · exact rd.past y m
           · rw [List.mem_singleton.mp m,pu]; exact Nat.le_refl _
-      obtain ⟨zs,live',queue',own',trace,run',now',rd''⟩ := ih inside finish (now := ⟨now.unit,now.visit,e.due.sweep,e.due.row+1⟩) next_ rd' hu hb kind
-      refine ⟨e.wait.provider :: zs,live',queue',own',.step pull ?_,run',by simpa using now',by simpa using rd''⟩
+      obtain ⟨zs,live',queue',trace,run',now',rd''⟩ := ih inside finish (now := ⟨now.unit,now.visit,e.due.sweep,e.due.row+1⟩) next_ rd' hu hb kind
+      refine ⟨e.wait.provider :: zs,live',queue',.step pull ?_,run',by simpa using now',by simpa using rd''⟩
       rw [rem]
       simpa using trace
-    · refine finish (.load first out undefined_ granted keep claimed claims asks rest) h rd hu hb kind fun f mf => ?_
+    · refine finish (.load first out undefined_ settled granted asks rest) h rd hu hb kind fun f mf => ?_
       have mine : now.unit < e.due.unit ∨ (now.unit = e.due.unit ∧ now.visit < e.due.visit) := by omega
       rcases List.mem_cons.mp mf with rfl | mf
       · exact mine
@@ -932,17 +972,17 @@ private theorem visit_sync (right : t.Ordered xs) {live : List Object} {queue : 
 
 open Classical in
 /-- Bald and the reference when the visits come to visit `n` of unit `u`. -/
-private structure Step (t : Table) (u n : Nat) (have_ ys live : List Object) (queue : List Item) (own : Owners) : Prop where
-  now : Now t ⟨u,n,0,0⟩ live ys queue own
+private structure Step (t : Table) (u n : Nat) (have_ ys live : List Object) (queue : List Item) : Prop where
+  now : Now t ⟨u,n,0,0⟩ live ys queue
   read : Read t u n have_ ys
   order : have_.filter (· ∉ t.reg) = ys
 
 /-- One shelf in one pass. -/
-private theorem shelf_sync (right : t.Ordered xs) {live : List Object} {queue : List Item} {own : Owners} {result : List Object}
-    (run : Replay t live queue own result) (inside : ∀ o ∈ result, o ∈ t.reg ++ xs) {k n : Nat} {have_ ys : List Object} {u : List Shelf} {b : Shelf}
-    (s : Step t k n have_ ys live queue own) (hu : t.units[k]? = some u) (hb : u[n % u.length]? = some b) {first : Bool}
+private theorem shelf_sync (right : t.Ordered xs) {live : List Object} {queue : List Item} {result : List Object}
+    (run : Replay t live queue result) (inside : ∀ o ∈ result, o ∈ t.reg ++ xs) {k n : Nat} {have_ ys : List Object} {u : List Shelf} {b : Shelf}
+    (s : Step t k n have_ ys live queue) (hu : t.units[k]? = some u) (hb : u[n % u.length]? = some b) {first : Bool}
     (pass : first = true ↔ n < u.length) :
-    ∃ ys' live' queue' own', Step t k (n+1) (look first have_ b) ys' live' queue' own' ∧ Replay t live' queue' own' result := by
+    ∃ ys' live' queue', Step t k (n+1) (look first have_ b) ys' live' queue' ∧ Replay t live' queue' result := by
   classical
   have size : t.size k = u.length := by simp [Table.size,hu]
   have mu := List.mem_of_getElem? hu
@@ -960,7 +1000,7 @@ private theorem shelf_sync (right : t.Ordered xs) {live : List Object} {queue : 
     exact ⟨kind,List.mem_of_getElem? h3⟩
   cases kind : b.required with
   | false =>
-    obtain ⟨zs,live',queue',own',trace,run',now',rd⟩ := visit_sync right run inside s.now s.read hu hb kind
+    obtain ⟨zs,live',queue',trace,run',now',rd⟩ := visit_sync right run inside s.now s.read hu hb kind
     have same : look first have_ b = have_ ++ zs := by
       unfold look
       rw [ite_eq_right (by simp [kind])]
@@ -968,7 +1008,7 @@ private theorem shelf_sync (right : t.Ordered xs) {live : List Object} {queue : 
       have e : left_ b.rows have_ 0 = b.rows.filter (· ∉ have_) := by simp [left_]
       rw [← e]
       exact trace
-    refine ⟨ys ++ zs,live',queue',own',⟨now',⟨by rw [same]; exact rd.members,fun p mp => ?_,by rw [same]; exact rd.only,rd.past⟩,?_⟩,run'⟩
+    refine ⟨ys ++ zs,live',queue',⟨now',⟨by rw [same]; exact rd.members,fun p mp => ?_,by rw [same]; exact rd.only,rd.past⟩,?_⟩,run'⟩
     · rw [same,rd.named p mp]
       by_cases out : p ∈ t.start
       · simp [out]
@@ -984,8 +1024,8 @@ private theorem shelf_sync (right : t.Ordered xs) {live : List Object} {queue : 
       exact List.filter_eq_self.mpr fun o m => by simpa using not_named right (now'.members o (by simp [m]))
   | true =>
     have named : ∀ o ∈ b.rows, o ∈ t.reg := fun o m => (right.named o).mpr (.inr ⟨u,mu,b,mb,kind,m⟩)
-    have now' : Now t ⟨k,n+1,0,0⟩ live ys queue own := by
-      refine s.now.weaken (fun at_ a b => a (by unfold Due.Lt at b ⊢; dsimp only at b ⊢; omega)) fun e m open_ => ?_
+    have now' : Now t ⟨k,n+1,0,0⟩ live ys queue := by
+      refine s.now.weaken (fun at_ a b => a (by unfold Due.Lt at b ⊢; dsimp only at b ⊢; omega)) (by simp) fun e m open_ => ?_
       have turn_ := s.now.turns e m open_
       obtain ⟨_,_,_,_,_,z,_,at_⟩ := s.now.waits e m
       have other : e.due.unit = k → e.due.visit ≠ n := fun h1 h2 => by
@@ -999,7 +1039,7 @@ private theorem shelf_sync (right : t.Ordered xs) {live : List Object} {queue : 
       omega
     have same : look first have_ b = have_ ++ (if first then b.rows else []) := by
       cases first <;> simp [look,kind]
-    refine ⟨ys,live,queue,own,⟨now',⟨fun y m => ?_,fun p mp => ?_,fun o m => ?_,s.read.past⟩,?_⟩,run⟩
+    refine ⟨ys,live,queue,⟨now',⟨fun y m => ?_,fun p mp => ?_,fun o m => ?_,s.read.past⟩,?_⟩,run⟩
     · rw [same]; simp [s.read.members y m]
     · rw [same,List.mem_append,s.read.named p mp]
       by_cases out : p ∈ t.start
@@ -1050,19 +1090,19 @@ private theorem shelf_sync (right : t.Ordered xs) {live : List Object} {queue : 
 /-- One pass over a unit. -/
 private theorem round_sync (right : t.Ordered xs) {result : List Object} (inside : ∀ o ∈ result, o ∈ t.reg ++ xs) {k p : Nat} {u : List Shelf}
     (hu : t.units[k]? = some u) {first : Bool} (pass : first = true ↔ p = 0) (todo : List Shelf) :
-    ∀ (done : List Shelf) {have_ ys live : List Object} {queue : List Item} {own : Owners}, u = done ++ todo → Replay t live queue own result →
-      Step t k (p * u.length + done.length) have_ ys live queue own →
-      ∃ ys' live' queue' own', Step t k ((p+1) * u.length) (round first have_ todo) ys' live' queue' own' ∧ Replay t live' queue' own' result := by
+    ∀ (done : List Shelf) {have_ ys live : List Object} {queue : List Item}, u = done ++ todo → Replay t live queue result →
+      Step t k (p * u.length + done.length) have_ ys live queue →
+      ∃ ys' live' queue', Step t k ((p+1) * u.length) (round first have_ todo) ys' live' queue' ∧ Replay t live' queue' result := by
   induction todo with
   | nil =>
-    intro done have_ ys live queue own e run s
-    refine ⟨ys,live,queue,own,?_,run⟩
+    intro done have_ ys live queue e run s
+    refine ⟨ys,live,queue,?_,run⟩
     have : done.length = u.length := by rw [e]; simp
     rw [this] at s
     rw [Nat.add_mul,Nat.one_mul]
     exact s
   | cons b todo ih =>
-    intro done have_ ys live queue own e run s
+    intro done have_ ys live queue e run s
     have len : done.length < u.length := by rw [e]; simp
     have hb : u[(p * u.length + done.length) % u.length]? = some b := by
       rw [Nat.mul_comm p,Nat.mul_add_mod,Nat.mod_eq_of_lt len,e]; simp
@@ -1074,36 +1114,36 @@ private theorem round_sync (right : t.Ordered xs) {result : List Object} (inside
         refine Classical.byContradiction fun n => ?_
         have := Nat.mul_le_mul_right u.length (show 1 ≤ p by omega)
         omega
-    obtain ⟨ys',live',queue',own',s',run'⟩ := shelf_sync right run inside s hu hb pass'
+    obtain ⟨ys',live',queue',s',run'⟩ := shelf_sync right run inside s hu hb pass'
     exact ih (done ++ [b]) (by simp [e]) run' (by simpa [Nat.add_assoc] using s')
 
 /-- All passes over a unit. -/
 private theorem passes_sync (right : t.Ordered xs) {result : List Object} (inside : ∀ o ∈ result, o ∈ t.reg ++ xs) {k : Nat} {u : List Shelf}
     (hu : t.units[k]? = some u) {first : Bool} {have_ last : List Object} (passes : Passes u first have_ last) :
-    ∀ {p : Nat} {ys live : List Object} {queue : List Item} {own : Owners}, (first = true ↔ p = 0) → Replay t live queue own result →
-      Step t k (p * u.length) have_ ys live queue own →
-      ∃ n ys' live' queue' own', u.length ≤ n ∧ Step t k n last ys' live' queue' own' ∧ Replay t live' queue' own' result := by
+    ∀ {p : Nat} {ys live : List Object} {queue : List Item}, (first = true ↔ p = 0) → Replay t live queue result →
+      Step t k (p * u.length) have_ ys live queue →
+      ∃ n ys' live' queue', u.length ≤ n ∧ Step t k n last ys' live' queue' ∧ Replay t live' queue' result := by
   induction passes with
   | stop same =>
-    intro p ys live queue own pass run s
-    obtain ⟨ys',live',queue',own',s',run'⟩ := round_sync right inside hu pass u [] rfl run s
+    intro p ys live queue pass run s
+    obtain ⟨ys',live',queue',s',run'⟩ := round_sync right inside hu pass u [] rfl run s
     rw [same] at s'
-    exact ⟨_,ys',live',queue',own',Nat.le_mul_of_pos_left _ (by omega),s',run'⟩
+    exact ⟨_,ys',live',queue',Nat.le_mul_of_pos_left _ (by omega),s',run'⟩
   | more _ ih =>
-    intro p ys live queue own pass run s
-    obtain ⟨ys',live',queue',own',s',run'⟩ := round_sync right inside hu pass u [] rfl run s
+    intro p ys live queue pass run s
+    obtain ⟨ys',live',queue',s',run'⟩ := round_sync right inside hu pass u [] rfl run s
     exact ih (p := p+1) (by simp) run' s'
 
 /-- The reference leaves a unit when no archive in it has an open name, so the queue has none either. -/
-private theorem Step.leave (right : t.Ordered xs) {k n : Nat} {u : List Shelf} {have_ ys live : List Object} {queue : List Item} {own : Owners}
-    (s : Step t k n have_ ys live queue own) (hu : t.units[k]? = some u) (all : u.length ≤ n)
+private theorem Step.leave (right : t.Ordered xs) {k n : Nat} {u : List Shelf} {have_ ys live : List Object} {queue : List Item}
+    (s : Step t k n have_ ys live queue) (hu : t.units[k]? = some u) (all : u.length ≤ n)
     (settled : ∀ b ∈ u, b.required = false → ∀ d ∈ demands .gnu have_, d.ref.weak = false → ∀ y ∈ b.rows, Offers .gnu d y → Served have_ d) :
-    Step t (k+1) 0 have_ ys live queue own := by
+    Step t (k+1) 0 have_ ys live queue := by
   have size : t.size k = u.length := by simp [Table.size,hu]
   have shelves : ∀ p ∈ t.reg, p ∉ t.start → (t.place p).unit = k → (t.place p).shelf < u.length := fun p mp out unit => by
     obtain ⟨_,_,_,_,_,_,_,h⟩ := spot right (P := fun b => b.required = true) (((right.named p).mp mp).resolve_left out)
     rwa [unit,size] at h
-  refine ⟨s.now.weaken (fun at_ a b => a (by unfold Due.Lt at b ⊢; dsimp only at b ⊢; omega)) fun e m open_ => ?_,
+  refine ⟨s.now.weaken (fun at_ a b => a (by unfold Due.Lt at b ⊢; dsimp only at b ⊢; omega)) (by simp) fun e m open_ => ?_,
     ⟨s.read.members,fun p mp => ?_,s.read.only,fun y m => Nat.le_succ_of_le (s.read.past y m)⟩,s.order⟩
   · have turn_ := s.now.turns e m open_
     have later : e.due.unit ≠ k := fun here => by
@@ -1136,25 +1176,25 @@ private theorem Step.leave (right : t.Ordered xs) {k n : Nat} {u : List Shelf} {
       omega
 
 /-- Nothing is loaded when every name is defined. -/
-private theorem Replay.idle (right : t.Ordered xs) {live queue own result} (run : Replay t live queue own result) (inside : ∀ o ∈ result, o ∈ t.reg ++ xs) :
-    ∀ {now ys}, Now t now live ys queue own → (∀ e ∈ queue, Served live e.wait.demand) → result = live := by
+private theorem Replay.idle (right : t.Ordered xs) {live queue result} (run : Replay t live queue result) (inside : ∀ o ∈ result, o ∈ t.reg ++ xs) :
+    ∀ {now ys}, Now t now live ys queue → (∀ e ∈ queue, Served live e.wait.demand) → result = live := by
   induction run with
   | done => exact fun _ _ => rfl
   | order same _ ih => exact fun h all => ih inside (h.perm same) fun e m => all e (same.mem_iff.mpr m)
   | drop _ gone rest ih =>
     exact fun h all => ih inside (h.drop gone).2 fun e m => all e (by simp [m])
-  | load _ out undefined_ granted _ _ _ _ rest _ =>
-    exact fun h all => (h.fresh right (fun o m => inside o (rest.keeps o (by simp [m]))) out undefined_ (fun plain many => (granted plain many).1) (all _ (by simp))).elim
+  | load _ out undefined_ settled granted _ rest _ =>
+    exact fun h all => (h.fresh right (fun o m => inside o (rest.keeps o (by simp [m]))) out undefined_ settled granted (all _ (by simp))).elim
 
 private theorem links_sync (right : t.Ordered xs) {result : List Object} (inside : ∀ o ∈ result, o ∈ t.reg ++ xs)
     {have_ last : List Object} {us : List (List Shelf)} (links : Links have_ us last) :
-    ∀ {k : Nat} {ys live : List Object} {queue : List Item} {own : Owners}, t.units.drop k = us → Replay t live queue own result →
-      Step t k 0 have_ ys live queue own → ∃ k' ys' queue' own', t.units.length ≤ k' ∧ Step t k' 0 last ys' result queue' own' := by
+    ∀ {k : Nat} {ys live : List Object} {queue : List Item}, t.units.drop k = us → Replay t live queue result →
+      Step t k 0 have_ ys live queue → ∃ k' ys' queue', t.units.length ≤ k' ∧ Step t k' 0 last ys' result queue' := by
   induction links with
   | done =>
-    intro k ys live queue own e run s
+    intro k ys live queue e run s
     have len := List.drop_eq_nil_iff.mp e
-    refine ⟨k,ys,queue,own,len,?_⟩
+    refine ⟨k,ys,queue,len,?_⟩
     have := run.idle right inside s.now fun e m => Classical.byContradiction fun open_ => by
       have turn_ := s.now.turns e m open_
       obtain ⟨_,_,_,_,_,z,_,at_⟩ := s.now.waits e m
@@ -1165,11 +1205,11 @@ private theorem links_sync (right : t.Ordered xs) {result : List Object} (inside
       omega
     rwa [this]
   | @unit have_ u us mid last passes _ ih =>
-    intro k ys live queue own e run s
+    intro k ys live queue e run s
     have hu : t.units[k]? = some u := by
       have := congrArg (·[0]?) e
       simpa using this
-    obtain ⟨n,ys',live',queue',own',all,s',run'⟩ := passes_sync right inside hu passes (p := 0) (by simp) run (by simpa using s)
+    obtain ⟨n,ys',live',queue',all,s',run'⟩ := passes_sync right inside hu passes (p := 0) (by simp) run (by simpa using s)
     refine ih (k := k+1) ?_ run' (s'.leave right hu all passes.settled)
     rw [← List.drop_drop,e]; rfl
 /-- When a reference of a named file has its turn. Files from before the command are read first. -/
@@ -1177,11 +1217,10 @@ noncomputable def Table.seed (t : Table) (p : Object) (d : Demand) : Due :=
   open Classical in
   if p ∈ t.start then (t.place (t.pick p d)).time else (t.place p).time.next (t.size (t.place (t.pick p d)).unit) (t.place (t.pick p d))
 
-/-- The queue before the replay: the open references of the named files. -/
+/-- The queue before the replay: the open references of the named files, except those that come after all archives with the name. -/
 structure Seeds (t : Table) (queue : List Item) : Prop where
   all : ∀ p ∈ t.reg, ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served t.reg d → (∃ y, Lazy t.units y ∧ Offers .gnu d y) →
-    ⟨⟨p,d,t.pick p d⟩,t.seed p d⟩ ∈ queue
-  /-- As for members, the link needs no archive that GNU ld has passed for good. -/
+    (p ∈ t.start ∨ (t.place p).unit ≤ (t.place (t.pick p d)).unit) → ⟨⟨p,d,t.pick p d⟩,t.seed p d⟩ ∈ queue
   only : ∀ e ∈ queue, ∃ p ∈ t.reg, ∃ d ∈ demands .gnu [p], d.ref.weak = false ∧ ¬Served t.reg d ∧ (∃ y, Lazy t.units y ∧ Offers .gnu d y) ∧
     (p ∈ t.start ∨ (t.place p).unit ≤ (t.place (t.pick p d)).unit) ∧ e = ⟨⟨p,d,t.pick p d⟩,t.seed p d⟩
 
@@ -1204,7 +1243,7 @@ private theorem time_next {size : Nat} {p x : Place} (hx : x.shelf < size) (othe
     dsimp only
     exact ⟨rfl,.inl (by omega)⟩
 
-private theorem Seeds.step (right : t.Ordered xs) {queue : List Item} (seeds : Seeds t queue) : Step t 0 0 t.start [] t.reg queue (fun _ => none) := by
+private theorem Seeds.step (right : t.Ordered xs) {queue : List Item} (seeds : Seeds t queue) : Step t 0 0 t.start [] t.reg queue := by
   classical
   have small {y} (z : Lazy t.units y) := (spot right (P := fun b => b.required = false) z).choose_spec.choose_spec.2.2.2.2.2
   have turn_ {p d} (mp : p ∈ t.reg) (out : p ∉ t.start) (a : Lazy t.units (t.pick p d)) (up : (t.place p).unit ≤ (t.place (t.pick p d)).unit) :
@@ -1213,7 +1252,7 @@ private theorem Seeds.step (right : t.Ordered xs) {queue : List Item} (seeds : S
     refine time_next (small a) (fun u => ⟨?_,apart right mp out a u⟩) up
     rw [← u]
     exact (spot right (P := fun b => b.required = true) (((right.named p).mp mp).resolve_left out)).choose_spec.choose_spec.2.2.2.2.2
-  refine ⟨⟨by simp,by simp,fun e m => ?_,fun e m _ => ?_,fun e m _ => ?_,fun p mp d ask hard missing y z offer => ?_,by simp,by simp⟩,
+  refine ⟨⟨by simp,by simp,fun e m => ?_,fun e m _ => ?_,fun e m _ => ?_,fun p mp d ask hard missing y z offer => ?_,by simp,fun e m _ served => ?_⟩,
     ⟨by simp,fun p mp => by simp,fun o m => .inl ((right.named o).mpr (.inl m)),by simp⟩,
     List.filter_eq_nil_iff.mpr fun o m => by simpa using (right.named o).mpr (.inl m)⟩
   · obtain ⟨p,mp,d,ask,hard,miss,⟨y,z,offer⟩,up,rfl⟩ := seeds.only e m
@@ -1237,9 +1276,21 @@ private theorem Seeds.step (right : t.Ordered xs) {queue : List Item} (seeds : S
       · exact (turn_ mp s a (up.resolve_left s)).1
     dsimp only
     omega
-  · have at_ := seeds.all p mp d ask hard missing ⟨y,z,offer⟩
-    by_cases back : p ∉ t.start ∧ (t.place y).unit < (t.place p).unit
+  · by_cases back : p ∉ t.start ∧ (t.place y).unit < (t.place p).unit
     · exact .inl back
+    have at_ := seeds.all p mp d ask hard missing ⟨y,z,offer⟩ (by
+      by_cases s : p ∈ t.start
+      · exact .inl s
+      refine .inr (Nat.le_of_not_lt fun passed => back ⟨s,?_⟩)
+      obtain ⟨_,_,order⟩ := right.sooner p (by simp [mp]) d ask hard missing y z offer
+      by_cases eq : y = t.pick p d
+      · rw [eq]; exact passed
+      have soon := ((order.resolve_left eq).resolve_left fun h => s h.1).2
+      unfold Ahead at soon
+      split at soon
+      · omega
+      · simp only [Sooner,Place.group,Place.Lt] at soon
+        split at soon <;> split at soon <;> (try split at soon) <;> (try split at soon) <;> omega)
     refine .inr ⟨_,at_,rfl,rfl,fun time reach _ seen => ?_⟩
     obtain ⟨zx,ox,order⟩ := right.sooner p (by simp [mp]) d ask hard missing y z offer
     obtain ⟨_,_,_,_,_,_,_,up,same⟩ := seeds.only _ at_
@@ -1279,13 +1330,15 @@ private theorem Seeds.step (right : t.Ordered xs) {queue : List Item} (seeds : S
       unfold Due.Lt Place.time at *
       dsimp only at *
       omega
+  · obtain ⟨_,_,_,_,_,miss,_,_,rfl⟩ := seeds.only e m
+    exact (miss served).elim
 
 /-- The replay loads the members that the reference loads, in the same order. -/
-theorem Replay.exact (right : t.Ordered xs) {queue : List Item} (seeds : Seeds t queue) (run : Replay t t.reg queue (fun _ => none) (t.reg ++ xs))
+theorem Replay.exact (right : t.Ordered xs) {queue : List Item} (seeds : Seeds t queue) (run : Replay t t.reg queue (t.reg ++ xs))
     {linked : List Object} (links : Links t.start t.units linked) :
     (∀ o, o ∈ linked ↔ o ∈ t.reg ++ xs) ∧ open Classical in linked.filter (· ∉ t.reg) = xs := by
   classical
-  obtain ⟨k,ys,_,_,all,s⟩ := links_sync right (fun _ h => h) links (k := 0) rfl run (seeds.step right)
+  obtain ⟨k,ys,_,all,s⟩ := links_sync right (fun _ h => h) links (k := 0) rfl run (seeds.step right)
   have same : xs = ys := List.append_cancel_left s.now.parts
   subst same
   refine ⟨fun o => ⟨fun m => List.mem_append.mpr (s.read.only o m),fun m => ?_⟩,Eq.trans (List.filter_congr fun _ _ => by simp) s.order⟩
@@ -1390,7 +1443,7 @@ theorem again_seeds : Seeds again queue := by
   have d2 : again.seed main (want 2) = ⟨1,0,0,0⟩ := by
     rw [show again.seed main (want 2) = (again.place main).time.next (again.size (again.place one).unit) (again.place one) from ite_eq_right out]; decide
   constructor
-  · intro p mp d ask _ _ _
+  · intro p mp d ask _ _ _ _
     obtain ⟨rfl,rfl | rfl⟩ := asks p (by rw [List.mem_singleton.mp mp]; simp) d ask
     · rw [d1]; exact .head _
     · rw [d2]; exact .tail _ (.head _)
@@ -1400,20 +1453,17 @@ theorem again_seeds : Seeds again queue := by
     · exact ⟨main,.head _,want 1,by decide,rfl,unserved 1,⟨both,lazy_both,(offers 1 both).mpr gives.2.2.1⟩,.inr (by decide),by rw [d1]; rfl⟩
     · exact ⟨main,.head _,want 2,by decide,rfl,unserved 2,⟨one,lazy_one,(offers 2 one).mpr gives.2.1⟩,.inr (by decide),by rw [d2]; rfl⟩
 
-theorem again_replay : Replay again again.reg queue (fun _ => none) (again.reg ++ [one,both]) := by
-  let own : Owners := fun k => if k = 2 then some (one,true) else none
-  refine .order (.swap _ _ _) (.load (mid := own) (next := own) (more := []) ?_ (by decide) nofun (fun _ _ => ⟨rfl,rfl⟩) (fun k h => ?_)
-    (fun _ => .inl rfl) (fun k many _ => ?_) .nil
-    (.load (mid := own) (next := own) (more := []) (by simp) (by decide) nofun (fun _ many => ?_) (fun _ _ => rfl) (fun _ => .inl rfl)
-      (fun k many _ => ?_) .nil .done))
+theorem again_replay : Replay again again.reg queue (again.reg ++ [one,both]) := by
+  refine .order (.swap _ _ _) (.load (more := []) ?_ (by decide) nofun (fun _ _ _ back => ?_) (fun _ _ m ml has => ?_) .nil
+    (.load (more := []) (by simp) (by decide) nofun (fun _ _ _ back => ?_) (fun _ many => by cases many) .nil .done))
   · intro f m
     cases List.mem_singleton.mp m
     simp [Due.Lt]
-  · have : k ≠ 2 := h.elim nofun (·.elim id id)
-    simp [own,this]
-  · cases many; simp [own]
-  · cases many
-  · cases many; simp [own]
+  · simp [Place.Lt,again,one,main,file] at back
+  · cases List.mem_singleton.mp ml
+    obtain ⟨x,row,_⟩ := has
+    cases row
+  · simp [Place.Lt,again,both,main,file] at back
 
 /-! Two members of one archive have name 3. The scan has passed the first one
 when it loads the member that wants the name, so it loads the other. -/
@@ -1500,20 +1550,19 @@ theorem twice_ordered : twice.Ordered [wants,behind] where
       · exact (gives_.2.2.1 ((offers_ _ 1 _).mp offer)).elim
     · exact (lone rfl).elim
 
-theorem twice_replay : Replay twice twice.reg [⟨⟨asks_,wait asks_ 1,wants⟩,⟨1,0,0,1⟩⟩] (fun _ => none) (twice.reg ++ [wants,behind]) := by
-  let own : Owners := fun k => if k = 3 then some (behind,true) else none
-  refine .load (mid := fun _ => none) (next := fun _ => none) (more := [⟨⟨wants,wait wants 3,behind⟩,⟨1,0,0,2⟩⟩]) (by simp) (by decide) nofun
-    (fun _ many => ?_) (fun _ _ => rfl) (fun _ => .inl rfl) (fun k many has => ?_) ?_
-    (.load (mid := own) (next := own) (more := []) (by simp) (by decide) nofun (fun _ _ => ⟨rfl,rfl⟩) (fun k h => ?_) (fun _ => .inl rfl)
-      (fun k many _ => ?_) .nil .done)
-  · cases many
-  · cases many
-    exact (gives_.2.2.2.1 has).elim
+theorem twice_replay : Replay twice twice.reg [⟨⟨asks_,wait asks_ 1,wants⟩,⟨1,0,0,1⟩⟩] (twice.reg ++ [wants,behind]) := by
+  refine .load (more := [⟨⟨wants,wait wants 3,behind⟩,⟨1,0,0,2⟩⟩]) (by simp) (by decide) nofun (fun _ _ _ back => ?_) (fun _ many => by cases many) ?_
+    (.load (more := []) (by simp) (by decide) nofun (fun _ named => ?_) (fun _ _ m ml has => ?_) .nil .done)
+  · simp [Place.Lt,twice,wants,asks_,file] at back
   · exact .cons (ws := [_]) (.queued (by rintro ⟨o,mo,x,row,hit,_⟩; revert hit; revert x; revert o; decide)
       ⟨behind,lazy_.2,(offers_ _ 3 behind).mpr gives_.2.2.2.2⟩ (by decide)) .nil
-  · have : k ≠ 3 := h.elim nofun (·.elim id id)
-    simp [own,this]
-  · cases many; simp [own]
+  · exact absurd (List.mem_singleton.mp named) (by decide)
+  · have ml : m ∈ [asks_,wants] := ml
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at ml
+    rcases ml with rfl | rfl
+    · obtain ⟨x,row,_⟩ := has
+      cases row
+    · exact (gives_.2.2.2.1 has).elim
 
 /-! A COMMON symbol loads the strong definition of an archive. -/
 
@@ -1567,9 +1616,8 @@ theorem common_ordered : common.Ordered [strong] where
     exact ⟨⟨_,.tail _ (.head _),_,.head _,rfl,.head _⟩,raises,.inl (sole z)⟩
   single := fun p mp d ask _ _ _ _ y z _ => sole z
 
-theorem common_replay : Replay common common.reg [⟨⟨tentative,raise,strong⟩,⟨1,0,0,0⟩⟩] (fun _ => none) (common.reg ++ [strong]) := by
-  refine .load (mid := fun _ => none) (next := fun _ => none) (more := []) (by simp) (by decide) (fun _ served => ?_)
-    nofun (fun _ _ => rfl) (fun _ => .inl rfl) nofun .nil .done
+theorem common_replay : Replay common common.reg [⟨⟨tentative,raise,strong⟩,⟨1,0,0,0⟩⟩] (common.reg ++ [strong]) := by
+  refine .load (more := []) (by simp) (by decide) (fun _ served => ?_) nofun nofun .nil .done
   obtain ⟨g,mg,x,row,_,plain | ⟨_,none_⟩⟩ := served
   · cases plain
   · cases List.mem_singleton.mp mg

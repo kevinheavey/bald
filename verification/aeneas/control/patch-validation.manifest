@@ -1,12 +1,5 @@
-output-patch-validate +validate bald_output_patch_validate::validate_patch_plan
-output-patch-validate +output bald_output_patch_validate::section_output
-output-patch-validate +slot bald_output_patch_validate::section_slot
-output-patch-validate +checked bald_output_patch_validate::checked_end
 input-cache-patch +build bald_input_cache_patch::build_patch_file
 input-cache-patch +outputs {bald_input_cache_patch::PatchFile*}::outputs
-output-patch-validate +sort validate_patch_plan::{impl * for *::validate_patch_plan::{closure#9}*}::call_mut
-output-patch-validate +overlap validate_patch_plan::{impl * for *::validate_patch_plan::{closure#10}*}::call_mut
-output-patch-validate +bound checked_end::{impl * for *::checked_end::{closure}*}::call_once
 input-cache-patch +output outputs::{impl * for *::outputs::{closure}*}::call_mut
 input-cache-patch +compare build_patch_file::{impl * for *::build_patch_file::{closure#2}*}::call_once
 input-cache-patch +table build_patch_file::{impl * for *::build_patch_file::{closure#3}*}::call_once

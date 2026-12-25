@@ -33,10 +33,10 @@ theorem first_item : ∀ (l : List Item), l ≠ [] → ∃ f rest, l.Perm (f :: 
         · exact least g (List.mem_cons_of_mem _ mg)
 
 /-- Idle references that have their turn before everything in `queue` can be dropped. -/
-private theorem before {live : List Object} {queue : List Item} {own : Owners} {result : List Object} :
+private theorem before {live : List Object} {queue : List Item} {result : List Object} :
     ∀ (n : Nat) (idle : List Item), idle.length = n → (∀ e ∈ idle, e.wait.provider ∈ live) →
       (∀ rest : List Item, (∀ e ∈ rest, e.wait.provider ∈ live) → (∀ g ∈ rest, ∀ e ∈ queue, (∀ f ∈ queue, ¬f.due.Lt e.due) → ¬g.due.Lt e.due) →
-        (queue = [] → rest = []) → Replay t live (rest ++ queue) own result) → Replay t live (idle ++ queue) own result := by
+        (queue = [] → rest = []) → Replay t live (rest ++ queue) result) → Replay t live (idle ++ queue) result := by
   intro n
   induction n with
   | zero =>
@@ -68,8 +68,8 @@ private theorem before {live : List Object} {queue : List Item} {own : Owners} {
     · exact ih rest (by have := perm.length_eq; simp at this; omega) (fun e m => in_ e (perm.symm.subset (List.mem_cons_of_mem _ m))) go
 
 /-- References to loaded members change nothing in the replay. -/
-theorem Replay.idle {live : List Object} {queue : List Item} {own : Owners} {result : List Object} (run : Replay t live queue own result) :
-    ∀ idle : List Item, (∀ e ∈ idle, e.wait.provider ∈ live) → Replay t live (idle ++ queue) own result := by
+theorem Replay.idle {live : List Object} {queue : List Item} {result : List Object} (run : Replay t live queue result) :
+    ∀ idle : List Item, (∀ e ∈ idle, e.wait.provider ∈ live) → Replay t live (idle ++ queue) result := by
   induction run with
   | done =>
     intro idle in_
@@ -78,7 +78,7 @@ theorem Replay.idle {live : List Object} {queue : List Item} {own : Owners} {res
   | order perm _ ih =>
     intro idle in_
     exact .order (perm.append_left _) (ih idle in_)
-  | @drop live e queue own result least why _ ih =>
+  | @drop live e queue result least why _ ih =>
     intro idle in_
     refine before _ idle rfl in_ fun rest here late _ => ?_
     have first : ∀ f ∈ e :: queue, ¬f.due.Lt e.due := fun f m => by
@@ -89,14 +89,14 @@ theorem Replay.idle {live : List Object} {queue : List Item} {own : Owners} {res
     rcases List.mem_append.mp m with m | m
     · exact late f m e List.mem_cons_self first
     · exact least f m
-  | @load live e queue own mid next more result least new open_ mine others claimed owned then_ _ ih =>
+  | @load live e queue more result least new open_ settled granted then_ _ ih =>
     intro idle in_
     refine before _ idle rfl in_ fun rest here late _ => ?_
     have first : ∀ f ∈ e :: queue, ¬f.due.Lt e.due := fun f m => by
       rcases List.mem_cons.mp m with eq | m
       · subst eq; exact Due.lt_irrefl _
       · exact least f m
-    refine .order List.perm_middle (.load (fun f m => ?_) new open_ mine others claimed owned then_ ?_)
+    refine .order List.perm_middle (.load (fun f m => ?_) new open_ settled granted then_ ?_)
     · rcases List.mem_append.mp m with m | m
       · exact late f m e List.mem_cons_self first
       · exact least f m

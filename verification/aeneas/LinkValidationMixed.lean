@@ -1,20 +1,19 @@
 import LinkValidationPlan
-import LinkValidationGap
 import LinkValidationGapAssembly
 
 /-! No restriction on which comparison branch the Rust section
 constructor takes. The validator sorts nonempty reservations only.
-The committed operations retain their enumeration and copy order. -/
+The committed operations retain their enumeration and copy order.
+As in LinkValidationPlan, `validate` is a model written by hand that is
+not checked against the compiled validator. -/
 namespace LinkPatch.Validation.Combined
 open Aeneas Aeneas.Std Result Admission Relr Relr.Store Relr.Elf Partition
 
 def projection : Option Unit := do
   Validation.projection
-  Gap.ready Gap.program
 
 theorem decoded : projection = some () := by
-  rw [projection,Validation.decoded,Gap.decoded]
-  rfl
+  rw [projection,Validation.decoded]
 
 def validate (graph : Option Unit) (size : Nat) (groups : List (List Input))
     (sort : List Copy → List Copy) : Result (Option (List Mixed.Operation)) :=

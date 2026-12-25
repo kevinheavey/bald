@@ -124,4 +124,15 @@ def AskWeak := [ask 32#u8 0#u16,ask 16#u8 0#u16]
 /-- A request whose index has the hidden bit and no version. -/
 def AskHidden := ask 16#u8 32769#u16
 
+/-- A library without anything. No lookup in it returns. -/
+def bare : SharedObject (σ := Unit) :=
+  ⟨0#usize,0#u32,false,false,false,false,false,"a",alloc.vec.Vec.new _,⟨(),none,false,⟨none⟩⟩,alloc.vec.Vec.new _,⟨[]⟩,alloc.vec.Vec.new _,
+    alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _,false,false,false,none,false,false,false,0#u16,false,false,
+    ⟨0#u8,false,.from [] (by simp),.from [] (by simp),.from [] (by simp)⟩,0#u32,0#u32⟩
+
+/-- A name without an `@` is not looked up a second time. -/
+def PlainOnce := seen (first_definition.closure.closure_1.Insts.CoreOpsFunctionFnOnceTupleOptionShared8Shared9DsoSym.call_once
+  (core.iter.traits.collect.IntoIteratorVec (Unit × SharedObject (σ := Unit)))
+  (false,bare,(Array.make 2#usize [64#u8,64#u8]).to_slice) ()) (·.isNone)
+
 end DynamicCases

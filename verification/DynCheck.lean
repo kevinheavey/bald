@@ -797,7 +797,6 @@ run_cmd do
     ``Dynamic.Dso.commonReason,
     ``Dynamic.Dso.pinned,
     ``Dynamic.Dso.archiveReason,
-    ``Dynamic.Dso.schedule,
     ``Dynamic.Dso.requested,
     ``Dynamic.Dso.requirements,
     ``Dynamic.Dso.precedence,

@@ -146,6 +146,37 @@ RepairTouch	output-patch-validate	src/lib.rs	pair[0].output.end() > pair[1].outp
 FieldCovered	output-patch-validate	src/lib.rs	originals.get(first).is_some_and(|write| write.output.start < end)	originals.get(first).is_some_and(|write| write.output.end < end)	true	false	FieldRestore	field_exact
 FieldHead	output-patch-validate	src/lib.rs	write.bytes()[a - write.output.start..b - write.output.start]	write.bytes()[start - start..b - a]	true	false	FieldRestore	field_exact
 FieldBoth	output-patch-validate	src/lib.rs	let b = end.min(write.output.end())	let b = write.output.end()	true	false	FieldRestore	field_exact
+PlanEnd	output-patch-validate	src/lib.rs	start.checked_add(len).filter(|&end| end <= limit)	start.checked_add(len).filter(|&end| end < limit)	true	false	PlanSections	output_exact
+PlanSlot	output-patch-validate	src/lib.rs	output.len().max(zero_to)	zero_to	true	false	PlanSections	slot_exact
+PlanFieldWidth	output-patch-validate	src/lib.rs	width <= std::mem::size_of::<u64>()	width < std::mem::size_of::<u64>()	true	false	PlanSections	repair_exact
+PlanInput	output-patch-validate	src/lib.rs	Ok(&data[start..end])	Ok(&data[..end])	true	false	PlanSections	window_exact
+PlanWindowOrder	output-patch-validate	src/lib.rs	window.start < previous_end || window.end < window.start	window.start + 2 < previous_end || window.end < window.start	true	false	PlanSections	window_exact
+PlanCursor	output-patch-validate	src/lib.rs	previous_end = window.end;	previous_end = window.start;	true	false	PlanSections	window_exact
+PlanWindowEnd	output-patch-validate	src/lib.rs	window.end > output.len() {	window.end > output.len() + 1 {	true	false	PlanSections	window_exact
+PlanGapEnd	output-patch-validate	src/lib.rs	end: output.start + copy_end	end: output.start + len	true	false	PlanSections	gaps_exact
+PlanGapOrder	output-patch-validate	src/lib.rs	copy.input_start < previous_input || copy.output_start	copy.input_start + 1 < previous_input || copy.output_start	true	false	PlanSections	gaps_exact
+PlanResizeSlot	output-patch-validate	src/lib.rs	old_size > slot || new_size > slot	old_size > slot + 9 || new_size > slot	true	false	PlanSections	resized_exact
+PlanResizeEnd	output-patch-validate	src/lib.rs	checked_end(start, new_size, limit	checked_end(start, old_size, limit	true	false	PlanSections	resized_exact
+SectionSlot	output-patch-validate	src/lib.rs	window_patch(data, section.src_off, output, slot, windows.view())	window_patch(data, section.src_off, output, output, windows.view())	true	false	PlanSections	section_sound
+SectionGapSlot	output-patch-validate	src/lib.rs	ValidatedGapsPatch { output, copies, slot })	ValidatedGapsPatch { output, copies, slot: output })	true	false	PlanSections	section_sound
+SectionRoom	output-patch-validate	src/lib.rs	range.start <= slot.start && slot.end <= range.end	range.start <= slot.start && slot.start <= range.end	true	false	PlanSections	section_sound
+SectionClaim	output-patch-validate	src/lib.rs	destinations.push(field.output().as_range());	destinations.push(0..field.output().len());	true	false	PlanSections	section_sound
+MoveOld	output-patch-validate	src/lib.rs	let start = output_offset.checked_add(old_offset)	let start = output_offset.checked_add(new_offset)	true	false	PlanSections	transplant_sound
+MoveStart	output-patch-validate	src/lib.rs	let output_start = output_offset.checked_add(new_offset)	let output_start = output_offset.checked_add(old_offset)	true	false	PlanSections	transplant_sound
+MoveFixed	output-patch-validate	src/lib.rs	anyhow::ensure!(old_offset == new_offset, "fixed	anyhow::ensure!(old_offset >= new_offset, "fixed	true	false	PlanSections	transplant_sound
+MoveSlot	output-patch-validate	src/lib.rs	old_end > slot.len() || new_end	old_end > slot.len() + 9 || new_end	true	false	PlanSections	resized_fields
+ApartTouch	output-patch-validate	src/lib.rs	pair[1].start < pair[0].end)	pair[1].start <= pair[0].end)	true	false	PlanApart	apart_exact
+ApartSort	output-patch-validate	src/lib.rs	|range| (range.start, range.end)	|range| (range.end - range.start, range.end)	true	false	PlanApart	apart_exact
+FilesFirst	output-patch-validate	src/lib.rs	file_operations((map, originals.view(), &mut slotted), file, destinations, operations)?;	if destinations.is_empty() { file_operations((map, originals.view(), &mut slotted), file, destinations, operations)?; }	true	false	PlanFiles	files_sound
+FilesSection	output-patch-validate	src/lib.rs	section_operations((map, Originals(originals.0), slotted), (data, section), destinations, operations)?;	if destinations.is_empty() { section_operations((map, Originals(originals.0), slotted), (data, section), destinations, operations)?; }	true	false	PlanFiles	files_sound
+FilesParts	output-patch-validate	input-cache-patch:src/lib.rs	self.secs.iter().filter_map(|s| s.output.as_ref())	self.secs[..1].iter().filter_map(|s| s.output.as_ref())	true	false	PlanFiles	files_sound
+FinishApart	output-patch-validate	src/lib.rs	ensure!(apart(&mut destinations), "patch	ensure!(apart(&mut destinations) || destinations.len() > 3, "patch	true	false	PlanFiles	finish_sound
+FinishOrder	output-patch-validate	src/lib.rs	Ok(ValidatedPatchPlan { operations, build_id })	Ok(ValidatedPatchPlan { operations: Vec::new(), build_id })	true	false	PlanFiles	finish_sound
+IdRepair	output-patch-validate	src/lib.rs	range.end() <= id.start || range.start >= id.end()	range.end() <= id.end() || range.start >= id.end()	true	false	PlanFiles	finish_sound
+IdSize	output-patch-validate	src/lib.rs	len > bald_layout_types::BUILD_ID_LEN &&	len > bald_layout_types::SHA256_BUILD_ID_LEN &&	true	false	PlanFiles	id_sound
+IdClaim	output-patch-validate	src/lib.rs	destinations.push(start..end);	destinations.push(start..start);	true	false	PlanFiles	id_sound
+MetaClaim	output-patch-validate	src/lib.rs	destinations.push(output.as_range());	destinations.push(output.start..output.start);	true	false	PlanFiles	meta_sound
+MetaFound	output-patch-validate	src/lib.rs	metadata_section(map, metadata, output)?,	{ metadata_section(map, metadata, output)?; true },	true	false	PlanFiles	meta_sound
 X158	macho-symtab-events	src/lib.rs	self.omitted = true;	self.omitted = false;	true	false	DebugMapSizes	stream_exact
 StabsResume	macho-symtab-events	src/lib.rs	self.omitted = folded();	self.omitted |= folded();	true	false	DebugMapSizes	stream_exact
 FilteeLimit	elf-error-policy	src/lib.rs	(true, true, Some(1))	(true, true, Some(0))	true	false	FilteeErrors	filtees_exact

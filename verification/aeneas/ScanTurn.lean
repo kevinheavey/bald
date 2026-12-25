@@ -19,7 +19,7 @@ structure Spot where
 def Spot.key (x : Spot) : Nat × Nat := (ScanQueue.code x.visit x.sweep.val,x.member * 2^32 + x.position)
 
 /-- When the hand-written scan looks at the member. -/
-def Spot.time (size : Nat) (place : Nat → Place) (x : Spot) : Due := due size x.visit.pass.val x.sweep.val (place x.member)
+def Spot.time (size : Nat → Nat) (place : Nat → Place) (x : Spot) : Due := due size x.visit.pass.val x.sweep.val (place x.member)
 
 /-- The queue holds these references, each for a visit to the archive of its member. -/
 structure Held (o : ScanOrder) (w : Waiting) (spots : List Spot) : Prop where
@@ -50,7 +50,7 @@ private theorem pick {l : List Spot} {k : Nat × Nat} {r : List (Nat × Nat)} (h
   rw [List.map_cons,ex] at this
   exact (List.perm_cons k).mp this.symm
 
-variable {o : ScanOrder} {size : Nat} {place : Nat → Place}
+variable {o : ScanOrder} {size : Nat → Nat} {place : Nat → Place}
 
 /-- If nothing waits, the loop ends. Otherwise the reference that the hand-written scan looks at first has its turn. -/
 theorem turn_exact (b : Placed o size place) {w : Waiting} {spots : List Spot} (held : Held o w spots) :

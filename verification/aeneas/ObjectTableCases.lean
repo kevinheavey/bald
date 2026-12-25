@@ -166,4 +166,66 @@ def PackedSize : Option (Option Nat) :=
   let stream : Slice Std.U8 := .from ((List.range 24).map fun i => if i = 0 ∨ i = 16 then 1#u8 else if i = 8 then 5#u8 else 0#u8) (by simp; scalar_tac)
   (value (bald_input_decompress.compressed_stream stream header false false false)).map fun | .Ok (s,_) => some s.size.val | .Err _ => none
 
+/-! Compact relocation tables with changed fields, long numbers and a row that does not fit into twelve bytes. -/
+
+def crel (l : List Std.U8) (n : Std.Usize) (h : l.length ≤ Std.Usize.max := by simp; scalar_tac) : Option (List (Nat × Nat × Int)) := do
+  let .Ok (table : bald_elf_crel.CrelTable) ← value (bald_elf_crel.CrelTable.parse (.from l h)) | none
+  let (.Ok _,out) ← value (table.full (Array.repeat n none).to_slice) | none
+  out.val.mapM fun slot => slot.map fun x => (x.r_offset.val,x.r_info.val,x.r_addend.val)
+
+/-- Two rows with explicit addends. The second only moves the offset by 2^4 and the type by minus one. -/
+def CrelPair := crel [20#u8,15#u8,1#u8,2#u8,124#u8,130#u8,1#u8,127#u8] 2#usize
+
+/-- A number that ends with its tenth digit. -/
+def CrelLongest := (value (bald_elf_crel.leb true (.from [128#u8,128#u8,128#u8,128#u8,128#u8,128#u8,128#u8,128#u8,128#u8,127#u8] (by simp; scalar_tac)) 0#usize)).bind
+  fun (r,p) => match r with | .Ok (v : Std.U64) => some (v.val,p.val) | .Err _ => none
+
+/-- An offset of 2^32. -/
+def CrelFar := crel [12#u8,132#u8,128#u8,128#u8,128#u8,128#u8,1#u8,5#u8] 1#usize
+
+/-- A table with one byte for its only record. -/
+def CrelTight := crel [8#u8,0#u8] 1#usize
+
+def packed (info : Std.U64) : Option (Option Nat) :=
+  value (bald_reloc_records.CompactRela.encode ⟨4294967295#u64,info,(-1)#i64⟩ >>= fun
+    | some c => do
+      let x ← bald_reloc_records.CompactRela.decode c
+      ok (some x.r_info.val)
+    | none => ok none)
+
+/-- The largest type and symbol that fit, and the next symbol. -/
+def CrelPacked := [packed 4503595332407295#u64,packed 4503599627370496#u64]
+
+/-- The four bytes at offset 1 are the addend -2, and a type without a field has none. -/
+def Implicit : Option (List Int) :=
+  let row (kind : Std.U64) : bald_elf_abi.Rela := ⟨1#u64,kind,0#i64⟩
+  let data : Slice Std.U8 := (Array.make 6#usize [0#u8,254#u8,255#u8,255#u8,255#u8,1#u8]).to_slice
+  let target : bald_elf_abi.Shdr := ⟨0#u32,1#u32,0#u64,0#u64,0#u64,6#u64,0#u32,0#u32,0#u64,0#u64⟩
+  (value (bald_input_relocations.decoded.read_addends (Array.make 2#usize [row 2#u64,row 35#u64]).to_slice data (some data) 6#u64 target 62#u16)).bind
+    fun | (.Ok _,rows) => some (rows.val.map (·.r_addend.val)) | (.Err _,_) => none
+
+/-- The field ends where the section does. -/
+def FieldEnd : Option (List Int) :=
+  let data : Slice Std.U8 := (Array.make 5#usize [0#u8,254#u8,255#u8,255#u8,255#u8]).to_slice
+  let target : bald_elf_abi.Shdr := ⟨0#u32,1#u32,0#u64,0#u64,0#u64,5#u64,0#u32,0#u32,0#u64,0#u64⟩
+  (value (bald_input_relocations.decoded.read_addends (Array.make 1#usize [⟨1#u64,2#u64,0#i64⟩]).to_slice data (some data) 5#u64 target 62#u16)).bind
+    fun | (.Ok _,rows) => some (rows.val.map (·.r_addend.val)) | (.Err _,_) => none
+
+/-- A row may lie at the end of its section. The maxima make the check look at each row. -/
+def RowAtEnd : Option Bool :=
+  (value (bald_reloc_records.bounds.check_allocated (toStr "") 5#u32 (.Full (Array.make 1#usize [⟨4#u64,0#u64,0#i64⟩]).to_slice) false 4#u64 (9#u32,0#u64))).map
+    fun | .Ok _ => true | .Err _ => false
+
+/-- An archive scan finds the name at offset 1, which is inside a text of two bytes. -/
+def ScannedName : Option (List Nat) :=
+  let rows : bald_input_scan.rows.Rows (σ := Unit) := {
+    storage := (), «name» := toStr "", view := {
+      section_headers := { bytes := (Std.Array.empty Std.U8).to_slice, len := 0#usize }, section_names := (Std.Array.empty Std.U8).to_slice,
+      section_table_offset := 0#usize, object_type := 1#u16, machine := 62#u16 },
+    keys := (), strtab := (Array.make 2#usize [0#u8,0#u8]).to_slice, extended := (Std.Array.empty Std.U8).to_slice, first_global := 1#usize }
+  let record : Std.Array Std.U8 24#usize := Array.make 24#usize [1#u8,0#u8,0#u8,0#u8,16#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8,0#u8]
+  (value (rows.fill (Array.make 1#usize [record]).to_slice (Array.make 1#usize [⟨0#u32,0#u32,0#u64,0#u64⟩]).to_slice)).bind fun
+    | (.Ok _,out) => some (out.val.map (·.len.val))
+    | (.Err _,_) => none
+
 end ObjectTableCases

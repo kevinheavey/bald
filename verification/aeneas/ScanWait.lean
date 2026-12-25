@@ -236,6 +236,38 @@ theorem waits_exact {live : Slice Bool} {queue queue' : Slice Entry} {scan scan'
   refine ⟨rows,es ▸ each,?_,queued⟩
   rw [eb _ (by rw [wrote,List.length_map]; exact each.length_eq.symm),wrote]
 
+/-- The names of the visit stay. -/
+theorem waits_names {live : Slice Bool} {queue queue' : Slice Entry} {scan scan' : bald_resolve_extract_drain.Scan (σ := σ)} {head : Std.Usize} {position : Std.Usize}
+    {lazy : bald_resolve_lazy_table.LazyTable}
+    (run : bald_resolve_extract_drain.wait_for_next_visits inst lazy members (queue,live) scan (visit,sweep,position) (extracted,head) = ok (queue',scan')) :
+    scan'.defined = scan.defined := by
+  unfold bald_resolve_extract_drain.wait_for_next_visits at run
+  simp only [uncurry] at run
+  obtain ⟨_,_,run⟩ := bound run
+  obtain ⟨_,_,run⟩ := bound run
+  obtain ⟨_,_,run⟩ := bound run
+  obtain ⟨_,_,run⟩ := bound run
+  obtain ⟨⟨scan1,e⟩,h,run⟩ := bound run
+  cases ok_inj run
+  unfold bald_resolve_extract_drain.wait_for_next_visits_loop at h
+  refine Gives.loops (fun x => x.2.2.defined = scan.defined) (post := fun y => y.1.defined = scan.defined) ?_ rfl _ h
+  rintro ⟨iter,back,now⟩ same r step
+  dsimp only at same step
+  unfold bald_resolve_extract_drain.wait_for_next_visits_loop.body at step
+  obtain ⟨⟨o,_,_⟩,_,step⟩ := bound step
+  cases o with
+  | none => cases ok_inj step; exact same
+  | some p =>
+    simp only [uncurry] at step
+    obtain ⟨_,_,step⟩ := bound step
+    obtain ⟨_,_,step⟩ := bound step
+    obtain ⟨_,_,step⟩ := bound step
+    obtain ⟨_,_,step⟩ := bound step
+    obtain ⟨_,_,step⟩ := bound step
+    obtain ⟨_,_,step⟩ := bound step
+    obtain ⟨_,_,step⟩ := bound step
+    cases ok_inj step; exact same
+
 end
 
 /-- What the rows add to the references that wait: nothing where the member is already loaded. -/
@@ -302,5 +334,6 @@ theorem added_exact {o : ScanOrder} {live : Slice Bool} {head : Nat} {w w' : Wai
         tauto
 
 #print axioms waits_exact
+#print axioms waits_names
 #print axioms added_exact
 end ScanWait

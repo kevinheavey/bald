@@ -86,7 +86,7 @@ def Serial (σ : Type) [Foreign σ] [Calls σ] : Prop :=
     ∃ eh, bald_eh_frame.bald_eh_frame_collect.collect_serial (σ := σ) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash all kept = ok (.Ok eh) ∧ Same eh by_
 
 /-- `parse_section` found the CIE and the FDEs `x` in the section `s`. -/
-def Finds (Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop) (track : Bool) (files : Slice bald_input_types.ObjectFile) (resolution : bald_resolve_types.Resolution)
+def Finds (Held : Nat → bald_eh_frame_plan.Tracker → Prop) (track : Bool) (files : Slice bald_input_types.ObjectFile) (resolution : bald_resolve_types.Resolution)
     (placements : Slice (Slice bald_layout_placement.Placement)) (p : bald_eh_frame.bald_eh_frame_policy.Policy) (s : InputSectionId)
     (x : FrameSerial.Input CieKey) : Prop :=
   ∃ obj recs keys after proof, Slice.index_usize files (UScalar.cast .Usize s.file) = ok obj ∧
@@ -113,7 +113,7 @@ theorem bytes_few : ∀ zs : List (alloc.vec.Vec _root_.bald_eh_frame_collect.Re
     simp only [FrameGather.total,FrameGather.count,List.map_cons,List.sum_cons] at ih ⊢; omega
 
 /-- What the sections gave, one by one. -/
-theorem lists {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} {track : Bool} {d : bald_args_diagnostics.Diagnostics} {files : Slice bald_input_types.ObjectFile} {resolution : bald_resolve_types.Resolution}
+theorem lists {Held : Nat → bald_eh_frame_plan.Tracker → Prop} {track : Bool} {d : bald_args_diagnostics.Diagnostics} {files : Slice bald_input_types.ObjectFile} {resolution : bald_resolve_types.Resolution}
     {placements : Slice (Slice bald_layout_placement.Placement)} {p : bald_eh_frame.bald_eh_frame_policy.Policy} :
     ∀ {ss : List InputSectionId} {xs : List (FrameSerial.Input CieKey)}, List.Forall₂ (Finds (σ := σ) Held track files resolution placements p) ss xs →
     ∃ (zs : List (alloc.vec.Vec _root_.bald_eh_frame_collect.Rec × alloc.vec.Vec CieKey)) (ys : List (FrameOutput.Parsed σ)),
@@ -144,7 +144,7 @@ section.** -/
 theorem small_link (linked : FrameOutput.Linked σ) (nothing : bald_eh_frame.bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default (σ := σ) = ok ⟨false,false,false,false,false⟩)
     (serial : Serial σ) (par : bald_par.Par) (d : bald_args_diagnostics.Diagnostics) (files : Slice bald_input_types.ObjectFile)
     (resolution : bald_resolve_types.Resolution) (placements : Slice (Slice bald_layout_placement.Placement)) (p : bald_eh_frame.bald_eh_frame_policy.Policy)
-    {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} (ends : (p.header && !p.lld) = true → FramePlan.Ends Held)
+    {Held : Nat → bald_eh_frame_plan.Tracker → Prop} (ends : (p.header && !p.lld) = true → FramePlan.Ends Held)
     {sections : alloc.vec.Vec InputSectionId} (inputs : input_sections (σ := σ) par placements = ok sections)
     (starts : ∀ s ∈ sections.val, FrameOutput.Starts (σ := σ) files s) {xs : List (FrameSerial.Input CieKey)}
     (finds : List.Forall₂ (Finds (σ := σ) Held (p.header && !p.lld) files resolution placements p) sections.val xs)
@@ -194,7 +194,7 @@ theorem finds (linked : FrameSection.Linked σ) {files : Slice bald_input_types.
     (locals : ∀ i sym, f.symbols[i]? = some sym → sym.info = 3 → i < obj.first_global.val ∧ FrameSource.drops placed.val (home i) = dropped sym.sect)
     (rows : List.Forall₂ (FrameParsed.Row (LinkBytes.bytes file)) (rs.map FrameSource.row) ps)
     (valid : LinkObjects.Cfi.valid (LinkBytes.bytes file) f s ps = true) (track : Bool) (p : bald_eh_frame.bald_eh_frame_policy.Policy)
-    {Held : Nat → bald_eh_frame_plan.Tracker (σ := σ) → Prop} (tracks : track = true → FrameSection.Tracks Held files resolution placements at_ data p relas rs) :
+    {Held : Nat → bald_eh_frame_plan.Tracker → Prop} (tracks : track = true → FrameSection.Tracks Held files resolution placements at_ data p relas rs) :
     ∃ is, FrameParsed.Told (LinkBytes.bytes file) f s dropped 24 ps is ∧
       Finds (σ := σ) Held track files resolution placements p at_ ⟨ident at_,⟨0#u32,27#u8,false⟩,24#usize,FrameSource.key data,is⟩ := by
   obtain ⟨recs,keys,after,proof,is,run,told,held,clear,are⟩ :=

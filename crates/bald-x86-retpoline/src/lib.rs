@@ -3,7 +3,7 @@
 //! return address is replaced with the target, so a mispredicted `ret`
 //! spins in a `pause; lfence` loop) instead of an indirect `jmp`, and the
 //! `.iplt` stubs that do the same for IFUNCs. Also the i386 stubs that any
-//! module can call.
+//! module can call, and x86-64's plain stubs.
 //!
 //! The PLT is lld 18's byte for byte: x86-64's lazy form (`Retpoline`) and
 //! its `-z now` form (`RetpolineZNow`), whose entries carry no lazy path,
@@ -159,6 +159,19 @@ pub fn write_x86_64_iplt_stub(out: &mut [u8], endbr: bool, [stub, slot, thunk]: 
     put32(out, at + 3, slot.wrapping_sub(stub + at as u64 + 7));
     out[at + 7] = 0xe9;
     put32(out, at + 8, thunk.wrapping_sub(stub + at as u64 + 12));
+}
+
+/// The plain x86-64 `.iplt` stub at `stub`: `[endbr64] jmp *slot(%rip)`,
+/// then nops. A stub can be the canonical address of an IFUNC, so an IBT
+/// image needs its landing pad.
+pub fn x86_64_iplt_jump(endbr: bool, stub: u64, slot: u64) -> [u8; 16] {
+    let next = stub + if endbr { 10 } else { 6 };
+    let [a, b, c, d] = (slot.wrapping_sub(next) as u32).to_le_bytes();
+    if endbr {
+        [0xf3, 0x0f, 0x1e, 0xfa, 0xff, 0x25, a, b, c, d, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90]
+    } else {
+        [0xff, 0x25, a, b, c, d, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90]
+    }
 }
 
 /// An i386 `.iplt` stub at `stub`: `[endbr32] push %eax`, load the slot

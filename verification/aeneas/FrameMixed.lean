@@ -10,27 +10,27 @@ open FrameParse (record thin thin64 Takes Verdict pushed)
 namespace FrameMixed
 variable {σ : Type} [Foreign σ] [ForeignCalls σ] {I O C K : Type}
 
-/-- A record of the section: a CIE with its key, or an FDE with its CIE and whether it stays. -/
+/-- A record of the section: a CIE with its key, or an FDE with the place of its CIE, what the CIE says and whether it stays. -/
 inductive Part (K : Type)
   | cie (start stop : Std.Usize) (c : CachedCie) (key : K)
-  | fde (start stop : Std.Usize) (c : CachedCie) (stays : Bool)
+  | fde (start stop : Std.Usize) (owner : Std.U32) (c : CachedCie) (stays : Bool)
 
 /-- What the collector gets of one. -/
 def Part.out : Part K → List Rec
   | .cie a b c _ => [record a b c.key c.encoding (if c.relative then .RelativeCie else .Cie)]
-  | .fde a b c k => if k then [record a b c.key c.encoding .Fde] else []
+  | .fde a b _ c k => if k then [record a b c.key c.encoding .Fde] else []
 
 def Part.keys : Part K → List K
   | .cie _ _ _ k => [k]
   | .fde .. => []
 
 def Part.gone : Part K → Bool
-  | .fde _ _ _ k => !k
+  | .fde _ _ _ _ k => !k
   | _ => false
 
 /-- How many FDEs the observer sees. -/
 def Part.seen : Part K → Nat
-  | .fde _ _ _ true => 1
+  | .fde _ _ _ _ true => 1
   | _ => 0
 
 def Part.relative : Part K → Bool
@@ -71,7 +71,7 @@ inductive Rest (inst : walk.Input I K) (input : I) (data : Slice Std.U8) (fmt : 
       bald_eh_frame_collect.bald_eh_frame_runs.relocs.inside inst.bald_eh_frame_runsrelocsOffsetsInst input row s.start s.end = ok next →
       inst.prefetch input next = ok () → Verdict inst input data fmt p c shown s.start row next live k live' →
       Rest inst input data fmt p shown e' s.end next live' met ps r →
-      Rest inst input data fmt p shown e at_ row live met (.fde s.start s.end c k :: ps) r
+      Rest inst input data fmt p shown e at_ row live met (.fde s.start s.end off c k :: ps) r
 
 /-- What the tables of the walk say about the CIEs that it met. -/
 structure Knows (met : List (Std.U32 × CachedCie)) (out : List Rec) (keys : Nat) (table : std.collections.hash.map.HashMap Std.U32 RecordIndex)
@@ -269,16 +269,33 @@ theorem refused_at {e e' : bald_eh_frame_read.Records} {s : walk.Span} {row next
     zero64,rows,fetch,ite_true,cut,tells,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
   exact ⟨err,found',by simp only [bind_tc_ok,bind_ok,core.convert.FromSame.from]⟩
 
-/-- GNU's pruning, as `FrameRetained` proves it: the CIEs that no FDE names go, and each record that stays has the CIE that it had. -/
-structure Dropped (rs : List Rec) (ks : List K) (rs' : List Rec) (ks' : List K) (new : List Std.U32) : Prop where
-  records : rs' = (rs.filter fun r => FrameRetain.stays new r).map (FrameRetain.moved new)
-  stay : ∀ r ∈ rs, FrameRetain.stays new r = true ↔ FrameRetained.Used rs r
-  keys : ∀ r ∈ rs, FrameRetained.Used rs r → ks'[(FrameRetain.moved new r).payload.val]? = ks[r.payload.val]?
+/-- `rs'` has the records of `rs` in order, without the CIEs whose number is not `live`. The others are numbered anew. -/
+inductive Picks (live : Nat → Bool) : List Rec → List Rec → Prop
+  | nil : Picks live [] []
+  | drop {r rs rs'} : isFde r = false → live r.payload.val = false → Picks live rs rs' → Picks live (r :: rs) rs'
+  | keep {r r' rs rs'} : live r.payload.val = true → r'.in_off = r.in_off ∧ r'.len = r.len ∧ r'.pc_enc = r.pc_enc ∧ r'.kind = r.kind →
+      r'.payload.val = FrameCies.before live 0 r.payload.val → Picks live rs rs' → Picks live (r :: rs) (r' :: rs')
 
-/-- What the walk returns of `rs` and `ks`, if FDEs went. -/
+/-- What the walk returns of `rs` and `ks`, if FDEs went: nothing if no FDE is left, and else every FDE and the CIEs that the link needs. -/
 def Left (gone : Bool) (rs : List Rec) (ks : List K) (rs' : List Rec) (ks' : List K) : Prop :=
   if gone = true ∧ ∀ r ∈ rs, isFde r = false then rs' = [] ∧ ks' = []
-  else rs' = rs ∧ ks' = ks ∨ gone = true ∧ ∃ new, Dropped rs ks rs' ks' new
+  else ∃ live, Picks live rs rs' ∧ ks' = FrameCies.survivors live 0 ks
+
+theorem before_all : ∀ n a, FrameCies.before (fun _ => true) a n = n
+  | 0, _ => rfl
+  | n+1, a => by simp [FrameCies.before,before_all n (a+1)]; omega
+
+theorem survivors_all {α : Type} : ∀ (xs : List α) a, FrameCies.survivors (fun _ => true) a xs = xs
+  | [], _ => rfl
+  | x :: xs, a => by simp [FrameCies.survivors,survivors_all xs (a+1)]
+
+theorem picks_all : ∀ rs : List Rec, Picks (fun _ => true) rs rs
+  | [] => .nil
+  | _ :: rs => .keep rfl ⟨rfl,rfl,rfl,rfl⟩ (before_all _ _).symm (picks_all rs)
+
+theorem left_all {gone : Bool} {rs : List Rec} {ks : List K} (some_ : ¬(gone = true ∧ ∀ r ∈ rs, isFde r = false)) : Left gone rs ks rs ks := by
+  rw [Left,ite_eq_right some_]
+  exact ⟨_,picks_all rs,(survivors_all ks 0).symm⟩
 
 theorem pruned (rs : alloc.vec.Vec Rec) (ks : alloc.vec.Vec K) (small : ks.val.length < 2^32) (inside : ∀ r ∈ rs.val, r.payload.val < ks.val.length) :
     ∃ rs' ks', walk.prune rs ks p = ok (rs',ks') ∧ Left true rs.val ks.val rs'.val ks'.val := by
@@ -292,9 +309,30 @@ theorem pruned (rs : alloc.vec.Vec Rec) (ks : alloc.vec.Vec K) (small : ks.val.l
   · simp only [same.mpr none_,ite_true]
     exact ⟨alloc.vec.Vec.new Rec,alloc.vec.Vec.new K,by simp [alloc.vec.Vec.clear],by rw [Left,ite_eq_left ⟨rfl,none_⟩]; exact ⟨rfl,rfl⟩⟩
   · simp only [Bool.eq_false_of_ne_true (mt same.mp none_),Bool.false_eq_true,ite_false]
-    have stay : Left true rs.val ks.val rs.val ks.val := by rw [Left,ite_eq_right fun h => none_ h.2]; exact .inl ⟨rfl,rfl⟩
-    obtain ⟨rs',ks',new,run,a,b,c⟩ := FrameRetained.retained rs ks small inside
-    have cut : Left true rs.val ks.val rs'.val ks'.val := by rw [Left,ite_eq_right fun h => none_ h.2]; exact .inr ⟨rfl,new,a,b,c⟩
+    have stay : Left true rs.val ks.val rs.val ks.val := left_all fun h => none_ h.2
+    obtain ⟨rs',ks',new,run,a,b,_,c,d,e⟩ := FrameRetained.retained rs ks small inside
+    have cut : Left true rs.val ks.val rs'.val ks'.val := by
+      rw [Left,ite_eq_right fun h => none_ h.2]
+      refine ⟨_,?_,d⟩
+      rw [a]
+      have go : ∀ l : List Rec, (∀ r ∈ l, r ∈ rs.val) → Picks (FrameCies.named (FrameRetained.owners rs.val)) l
+          ((l.filter fun r => FrameRetain.stays new r).map (FrameRetain.moved new)) := by
+        intro l
+        induction l with
+        | nil => exact fun _ => .nil
+        | cons r l ih =>
+          intro sub
+          have m := sub r List.mem_cons_self
+          have rest := ih fun r m => sub r (List.mem_cons_of_mem _ m)
+          by_cases used : FrameRetained.Used rs.val r
+          · rw [List.filter_cons,ite_eq_left ((b r m).mpr used),List.map_cons]
+            exact .keep ((e r m).mpr used) ⟨rfl,rfl,rfl,rfl⟩ (c r m used) rest
+          · rw [List.filter_cons,ite_eq_right (mt (b r m).mp used)]
+            refine .drop ?_ (Bool.eq_false_of_ne_true (mt (e r m).mp used)) rest
+            cases f : isFde r with
+            | false => rfl
+            | true => exact absurd ⟨r,m,f,rfl⟩ used
+      exact go rs.val fun _ m => m
     cases p.lld <;> simp only [Bool.false_eq_true,ite_true,ite_false]
     · split
       · exact ⟨rs',ks',run,cut⟩
@@ -330,7 +368,7 @@ theorem walked (seen : Takes watch ctx shown Held) : ∀ {e : bald_eh_frame_read
         simp only [walk.records_loop.body,read,bind_ok,uncurry_apply_pair,core.result.Result.Insts.CoreOpsTry.branch,order,ite_true,empty_,Bool.false_eq_true,ite_false]
         exact ⟨_,rfl,rfl,by simp,rfl⟩
       obtain ⟨f,last,same⟩ := last
-      exact ⟨_,o,f,LoopRounds.last last,_,rfl,rfl,same,held,by simp [Left]⟩
+      exact ⟨_,o,f,LoopRounds.last last,_,rfl,rfl,same,held,left_all (by simp)⟩
     | true =>
       obtain ⟨rs,ks,run,left⟩ := pruned (p := p) out keys (by omega) (by rw [knows.size]; exact knows.bound)
       have last : ∃ f, walk.records_loop.body inst watch input ctx fmt.elf32 fmt.big_endian fmt.first_global p.lld p.pic p.header p.implied
@@ -388,11 +426,42 @@ theorem walked (seen : Takes watch ctx shown Held) : ∀ {e : bald_eh_frame_read
       obtain ⟨w',ok_,rows_,marks',held2,left⟩ := is
       refine ⟨w',ok_,rows_,?_,?_,?_⟩
       · exact Marks.trans (r := false) ⟨same.1,by simp [same.2.1],same.2.2⟩ marks'
-      · have : n+((Part.fde (K := K) s.start s.end c k :: ps).map Part.seen).sum = (n+if k then 1 else 0)+(ps.map Part.seen).sum := by
+      · have : n+((Part.fde (K := K) s.start s.end off c k :: ps).map Part.seen).sum = (n+if k then 1 else 0)+(ps.map Part.seen).sum := by
           cases k <;> simp [Part.seen]; omega
         rw [this]; exact held2
       · rw [is_,List.append_assoc,Bool.or_assoc] at left
         exact left
 
+/-- The parts name each other: a CIE has its number, and an FDE names an earlier CIE by its place. `met` has the CIEs before the parts. -/
+def Owned : List (Std.U32 × CachedCie × K) → List (Part K) → Prop
+  | _, [] => True
+  | met, .cie a _ c k :: ps => c.key.val = met.length ∧ (∀ m ∈ met, m.1 ≠ UScalar.cast .U32 a) ∧ Owned (met ++ [(UScalar.cast .U32 a,c,k)]) ps
+  | met, .fde _ _ o c _ :: ps => (∃ k, met[c.key.val]? = some (o,c,k)) ∧ Owned met ps
+
+theorem owned {e : bald_eh_frame_read.Records} {row at_ : Std.Usize} {live : bald_eh_frame_collect.bald_eh_frame_runs.live.Last}
+    {met : List (Std.U32 × CachedCie)} {ps : List (Part K)} {r : Option (Std.Usize × Std.Usize)} (rest : Rest inst input data fmt p shown e at_ row live met ps r) :
+    ∀ all : List (Std.U32 × CachedCie × K), (all.map fun m => (m.1,m.2.1)) = met → (∀ (i : Nat) m, all[i]? = some m → m.2.1.key.val = i) → Owned all ps := by
+  induction rest with
+  | done => intro _ _ _; trivial
+  | refused => intro _ _ _; trivial
+  | @cie e e' at_ row live met s next c key ps r _ _ _ _ _ _ _ number fresh _ _ _ ih =>
+    rintro all rfl numbers
+    simp only [List.length_map] at number
+    refine ⟨number,fun m there => fresh (m.1,m.2.1) (List.mem_map_of_mem there),ih _ (by simp) fun i m at_ => ?_⟩
+    rcases Nat.lt_trichotomy i all.length with lt | rfl | gt
+    · rw [List.getElem?_append_left lt] at at_; exact numbers i m at_
+    · simp at at_; subst at_; exact number
+    · rw [List.getElem?_eq_none (by simp; omega)] at at_; cases at_
+  | @fde e e' at_ row live met s next off c k live' ps r _ _ _ member _ _ _ _ _ _ ih =>
+    rintro all rfl numbers
+    refine ⟨?_,ih all rfl numbers⟩
+    obtain ⟨m,there,is⟩ := List.mem_map.mp member
+    obtain ⟨i,low,rfl⟩ := List.getElem_of_mem there
+    have at_ := List.getElem?_eq_getElem low
+    simp only [Prod.mk.injEq] at is
+    refine ⟨all[i].2.2,?_⟩
+    rw [← is.2,numbers i _ at_,at_,← is.1]
+
 #print axioms walked
+#print axioms owned
 end FrameMixed

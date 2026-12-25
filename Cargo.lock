@@ -9355,6 +9355,7 @@ name = "bald-layout-dyn-copies"
 version = "14.0.0"
 dependencies = [
  "anyhow",
+ "bald-args-diagnostics",
  "bald-arithmetic",
  "bald-binary-read",
  "bald-bumpalloc",
@@ -23760,6 +23761,7 @@ dependencies = [
  "bald-resolve-extract-types",
  "bald-resolve-lazy-table",
  "bald-resolve-types",
+ "bald-script-name",
  "rustc-hash",
 ]
 

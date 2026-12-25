@@ -74,4 +74,20 @@ def Bindings : Option (List Nat) :=
 /-- The same, for an edit that binds only the first name. -/
 def EachName := Bindings
 
+/-- Libraries that offer each name of the list, as something whose size is its place in the list. -/
+def offered : bind.Surroundings (σ := Unit) Unit where
+  __ := alone
+  provided _ at_ _ := ok (some (.Dynamic bald_resolve_types.DynamicSource.UNRESOLVED 0#u8 (UScalar.cast .U64 at_) false),())
+
+/-- The sizes that a visible, a hidden and another visible name get, or 9 without a definition. -/
+def LinkedName : Option (List Nat) :=
+  let globals := list [wanted [120#u8],{wanted [121#u8] with visibility := 2#u8},wanted [122#u8]]
+  match (bind.bind_all offered rules () globals (list [0#usize,1#usize,2#usize])
+      ⟨alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩).match with
+  | .ok (gs,_,_) => some (gs.val.map fun g => match g.def with | .Dynamic _ _ size _ => size.val | _ => 9)
+  | _ => none
+
+/-- The same, for an edit that asks for a hidden name too. -/
+def HiddenName := LinkedName
+
 end UndefinedNamesCases

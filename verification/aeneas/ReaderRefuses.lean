@@ -7,7 +7,7 @@ namespace bald_input_parse
 open Relr.Elf (number)
 open Relr.Elf.Objects (readInfoAs FileInfo Section crelKind)
 open LinkReference.Equivalence (Malformed unwritten)
-open LinkReference (StaticRelocations.records StaticRelocations.decodeTable)
+open LinkReference (StaticRelocations.records StaticRelocations.decodeTable StaticRelocations.implicitWord StaticRelocations.opened)
 open bald_elf_abi (Shdr Rela)
 open bald_input_parse_tables bald_input_relocations bald_reloc_records
 variable {σ : Type} [Foreign σ] [Calls σ]
@@ -83,8 +83,168 @@ theorem partner {α β : Type} {R : α → β → Prop} : ∀ {xs ys}, List.Fora
     · obtain ⟨y,m,r⟩ := partner rest x mem
       exact ⟨y,.tail _ m,r⟩
 
+open LinkObjects in
+theorem mapped_each {α β : Type} {g : α → ResultOf β} : ∀ {xs : List α} {ys : List β}, xs.mapM g = .ok ys → ∀ x ∈ xs, ∃ y, g x = .ok y
+  | [],_,_,_,mem => by cases mem
+  | x::xs,ys,h,x',mem => by
+    rw [List.mapM_cons] at h
+    obtain ⟨y,hy,rest⟩ := bind_read h
+    obtain ⟨zs,tail,_⟩ := bind_read rest
+    rcases List.mem_cons.mp mem with rfl | mem
+    · exact ⟨y,hy⟩
+    · exact mapped_each tail x' mem
+
+theorem addends_unread [Quiet σ] {st d} {target : Shdr} {xs : alloc.vec.Vec Rela} {e}
+    (run : decoded.addends (σ := σ) st d target 62#u16 false xs = ok (.Err e)) : Unread d target st xs.val := by
+  obtain ⟨r,again,done_⟩ := addends_yields (σ := σ) (st := st) (d := d) (target := target) (xs := xs) Quiet.rotate
+    Quiet.bald_input_storage_LinkStorage_Insts_CoreOpsDerefDerefStorageOwner_deref Quiet.stream
+  cases same (again.symm.trans run)
+  exact done_
+
+open LinkReference.Equivalence (label Restored packed) in
+/-- What the parser did with a compressed section that is not damaged. -/
+theorem unpacked {st} {d : Slice Std.U8} {target : Shdr} {f : FileInfo} {i : Nat} {s : Section} (aim : f.sections[i]? = some s) (kind : target.sh_type.val = s.kind)
+    (flags : target.sh_flags.val = s.flags) (start : target.sh_offset.val = s.start) (size : target.sh_size.val = s.size) (some_ : s.kind ≠ 0)
+    (flag : s.flags &&& 0x800 ≠ 0) {raw r} (cut : bald_binary_read.slice_u64 d target.sh_offset target.sh_size = ok (some raw)) (fine : ¬Malformed (bytes d.val) f)
+    (run : bald_input_decompress.decompress_section (σ := σ) st raw target false false false = ok r) :
+    Restored (LinkReference.Equivalence.filled (bytes d.val) s (label (bytes d.val) f s)) ∧ ∃ w a o, Sound w ∧ w.size.val = number (bytes raw.val) 8 8 ∧
+      bald_input_decompress.Stream.decode (σ := σ) w = ok o ∧ r = match o with | .Ok v => .Ok (v.deref,a) | .Err e => .Err e := by
+  have in_ : s ∈ f.sections := Array.mem_of_getElem? aim
+  have good : Restored (LinkReference.Equivalence.filled (bytes d.val) s (label (bytes d.val) f s)) :=
+    by_contra fun no => fine (.contents in_ (by simp [packed,LinkReference.Equivalence.filled,flag]) no)
+  have not8 := flagged_holds flag good
+  obtain ⟨_,whole⟩ := slice64_ok cut
+  have data : bytes raw.val = _ := congrArg bytes whole
+  have streamed := flagged_streamed (legacy := false) (lld := false) rfl kind flags flag
+    (by rw [data,start,size,← LinkFields.bytes_extract]; simp [LinkReference.Equivalence.filled,not8,some_]) good
+  refine ⟨good,?_⟩
+  unfold bald_input_decompress.decompress_section at run
+  peel run with r0 opened_
+  obtain ⟨w,a,rfl,sound,long⟩ := streamed _ opened_
+  peel run with cf go
+  cases same go
+  dsimp only at run
+  peel run with so _so
+  peel run with o decoded_
+  refine ⟨w,a,o,sound,long,decoded_,?_⟩
+  peel run with cf go
+  cases o with
+  | Ok v =>
+    cases same go
+    peel run with v1 kept
+    cases same kept
+    exact (same run).symm
+  | Err e =>
+    cases same go
+    exact (same (bald_elf_crel.passed_on.symm.trans run)).symm
+
+open LinkObjects in
+/-- If the reference reads the records, the parser finds their addends too, unless the section is damaged. -/
+theorem unread_malformed {st} {d : Slice Std.U8} {target : Shdr} {xs : alloc.vec.Vec Rela} (h : Unread d target st xs.val) (blames : Blames σ)
+    {f : FileInfo} {r s : Section} (kind : target.sh_type.val = s.kind) (flags : target.sh_flags.val = s.flags) (start : target.sh_offset.val = s.start)
+    (size : target.sh_size.val = s.size) (aim : f.sections[r.info]? = some s) (some_ : s.kind ≠ 0) (inside : s.kind = 0 ∨ s.kind = 8 ∨ s.start + s.size ≤ (bytes d.val).size)
+    (crel : r.kind = crelKind) {b : Slice Std.U8} {c} (cut : b.val = Stub.field d.val r.start r.size) (parsed : bald_elf_crel.CrelTable.parse b = ok (.Ok c))
+    (shape : bald_elf_crel.CrelTable.explicit c = ok none) (raw : bald_elf_crel.CrelTable.decode c = ok (.Ok xs)) {rs}
+    (made : StaticRelocations.records (bytes d.val) f r = .ok rs) : Malformed (bytes d.val) f := by
+  obtain ⟨t,is,explicit_,same_⟩ := decode_ok parsed raw
+  have plain : t.hasAddends = false := by rw [explicit_,explicit_of shape]; rfl
+  have places := rows_placed same_ fun r mem => (bare is r mem).2
+  unfold StaticRelocations.records at made
+  rw [aim] at made
+  dsimp only at made
+  obtain ⟨_,_,made⟩ := bind_read made
+  obtain ⟨t',dec,made⟩ := bind_read made
+  have : t' = t := by
+    unfold StaticRelocations.decodeTable at dec
+    rw [ite_eq_left (by simpa using crel)] at dec
+    obtain ⟨_,_,dec⟩ := bind_read dec
+    rw [LinkFields.bytes_extract,← cut] at dec
+    cases is.symm.trans dec
+    rfl
+  subst this
+  obtain ⟨_,full,made⟩ := bind_read made
+  have rows_ (ne : xs.val ≠ []) : t'.rows ≠ [] := by
+    intro none_
+    rw [none_] at places
+    exact ne (List.forall₂_nil_right_iff.mp places)
+  have held (ne : xs.val ≠ []) : s.kind ≠ 8 := by
+    intro no
+    have := rows_ ne
+    simp [Relr.Elf.need,no,this] at full
+  have words {held_ : ByteArray} {s' : Section} (each : t'.rows.mapM (fun r => do
+      Relr.Elf.need (r.symbol < f.symbols.size) "bad relocation symbol index"
+      if t'.hasAddends then return r
+      return {r with addend := ← StaticRelocations.implicitWord held_ s' r}) = .ok rs) {x} (mem : x ∈ xs.val) (out : Outside s'.size x) : False := by
+    obtain ⟨r',in_,one⟩ := partner same_ x mem
+    obtain ⟨_,made⟩ := mapped_each each r' in_
+    obtain ⟨_,_,made⟩ := bind_read made
+    rw [plain] at made
+    obtain ⟨_,word,_⟩ := bind_read made
+    unfold StaticRelocations.implicitWord at word
+    obtain ⟨n,wide,word⟩ := bind_read word
+    obtain ⟨_,fits,_⟩ := bind_read word
+    have small := (bare is r' in_).2
+    refine out n (by rw [one.info,show (r'.symbol*2^32 + r'.code) % 2^32 = r'.code by omega]; exact wide) ?_
+    rw [one.offset]
+    by_contra no
+    simp [Relr.Elf.need,no] at fits
+  have there {o} (cut' : bald_binary_read.slice_u64 d target.sh_offset target.sh_size = ok o) (ne : xs.val ≠ []) : o ≠ none := by
+    intro none_
+    subst none_
+    have := slice64_none cut'
+    have := (inside.resolve_left some_).resolve_left (held ne)
+    rw [bytes_size] at this
+    omega
+  rcases h with ⟨cut',_,ne⟩ | ⟨flag,mem,out⟩ | ⟨flag,cut',run⟩ | ⟨flag,cut',run,mem,out⟩
+  · exact (there cut' ne rfl).elim
+  · exfalso
+    have ne := rows_ (List.ne_nil_of_mem mem)
+    rw [flags] at flag
+    rw [plain] at made
+    have opened_ : StaticRelocations.opened (bytes d.val) s = .ok (bytes d.val,s) := by
+      unfold StaticRelocations.opened
+      rw [ite_eq_left (by simpa using flag)]; rfl
+    split at made
+    · rename_i no; simp at no; exact ne no
+    rw [opened_] at made
+    rw [size] at out
+    exact words (by rw [plain]; exact made) mem out
+  · refine by_contra fun fine => ?_
+    rw [flags] at flag
+    obtain ⟨good,w,a,o,sound,_,decoded_,back⟩ := unpacked aim kind flags start size some_ flag cut' fine run
+    cases o with
+    | Err e => exact blames.stream decoded_ sound
+    | Ok v => cases back
+  · refine by_contra fun fine => ?_
+    have ne := rows_ (List.ne_nil_of_mem mem)
+    rw [flags] at flag
+    obtain ⟨good,w,a,o,sound,long,decoded_,back⟩ := unpacked aim kind flags start size some_ flag cut' fine run
+    cases o with
+    | Err e => cases back
+    | Ok v' =>
+    cases back
+    have whole := blames.expanded decoded_
+    rw [plain] at made
+    split at made
+    · rename_i no; simp at no; exact ne no
+    obtain ⟨⟨held_,s'⟩,opened_,made⟩ := bind_read made
+    refine words (s' := s') (by rw [plain]; exact made) mem ?_
+    unfold StaticRelocations.opened at opened_
+    rw [ite_eq_right (by simpa using flag)] at opened_
+    obtain ⟨_,_,opened_⟩ := bind_read opened_
+    obtain ⟨out_,expands,opened_⟩ := bind_read opened_
+    cases opened_
+    have long_ := LinkZlib.inflate_size expands
+    dsimp only
+    obtain ⟨_,raw_⟩ := slice64_ok cut'
+    rw [long_]
+    have : number ((bytes d.val).extract s.start (s.start+s.size)) 8 8 = w.size.val := by
+      rw [long,raw_,start,size,LinkFields.bytes_extract]
+    rw [this,← whole]
+    simpa [alloc.vec.Vec.deref,alloc.vec.Vec.val] using out
+
 /-- Bald's reason is one of the list. -/
-theorem spoiled_malformed (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {q : Inputs (σ := σ)} (blames : Blames σ q.data) {f : FileInfo}
+theorem spoiled_malformed [Quiet σ] (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {q : Inputs (σ := σ)} (blames : Blames σ) {f : FileInfo}
     (ok_ : readInfoAs 8 1 (bytes q.data.val) = .ok f) (agree : Agree q.sections.val f) (machine : q.machine = 62#u16)
     (many : q.symbols.val = f.symbols.size) (own : ∀ r : Section, r ∈ f.sections → r.relocations = true → ∃ i, q.symbol_table = some i ∧ i.val = f.table)
     (h : Spoiled q) : Malformed (bytes q.data.val) f := by
@@ -180,9 +340,14 @@ theorem spoiled_malformed (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPod
         obtain ⟨x,dec,_⟩ := coded_contents coded (crel coded.1 coded.2.1) start size_ made
         exact no x dec
     · rw [machine] at failed
-      refine .compact (mem there) (crel coded.1 coded.2.1) (blames.addends parsed shape raw failed ok_ (mem there) (crel coded.1 coded.2.1) ?_ aim
-        ⟨kind',flags,start',extent,info'⟩)
-      rw [(slice64_ok coded.2.2).2,start,size_]
+      by_cases null : s.kind = 0
+      · exact .target (mem there) (rel is kind) (.inr (by rw [aim]; simp [unwritten,null]))
+      refine by_contra fun fine => ?_
+      obtain ⟨rs,made⟩ : ∃ rs, StaticRelocations.records (bytes q.data.val) f r = .ok rs := by
+        by_contra none_
+        exact fine (.compact (mem there) (crel coded.1 coded.2.1) fun rs made => none_ ⟨rs,made⟩)
+      exact fine (unread_malformed (addends_unread failed) blames kind' flags start' extent aim null (inside s (Array.mem_toList_iff.mpr (mem aim))).2
+        (crel coded.1 coded.2.1) (by rw [(slice64_ok coded.2.2).2,start,size_]) parsed shape raw made)
     · exact astray coded dec loaded mem_ (.inl (many ▸ big))
     · obtain ⟨l',listed',x,mem_,bad⟩ := stray
       cases listed_one listed listed'
@@ -220,7 +385,7 @@ theorem table_chosen {b : ByteArray} {f : FileInfo} {l : List Shdr} {scan : Sect
     exact ⟨i,rfl,by omega⟩
 
 /-- **An error of the relocation reader means that the object is malformed.** -/
-theorem relocations_refuse (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {d : Slice Std.U8} (blames : Blames σ d)
+theorem relocations_refuse [Quiet σ] (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {d : Slice Std.U8} (blames : Blames σ)
     {par storage nm} {f : FileInfo} {sections : Slice Shdr} {scan : SectionScan} {t : SymbolTables} {e}
     (gnu : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (agree : Agree sections.val f) (seen : Seen sections.val sections.val.length scan)
@@ -334,7 +499,9 @@ theorem relocations_refuse (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPo
   peel h with cf go
   obtain ⟨⟨⟩,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
   case inr =>
-    obtain ⟨z,mem,stray⟩ := blames.deferred checked
+    obtain ⟨_,again,tells⟩ := deferred_yields (σ := σ) (par := par) (nm := nm) (n := nsyms) (l := later.deferred.deref)
+    cases same (again.symm.trans checked)
+    obtain ⟨z,mem,stray⟩ := tells _ rfl
     obtain ⟨j,x,here,is,t',rfl,target,waits⟩ := told.2 z (by simpa [alloc.vec.Vec.deref] using mem)
     exact finish (.table here is target (waits.fault stray))
   peel h with cf1 go1

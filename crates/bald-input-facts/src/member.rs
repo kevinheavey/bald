@@ -151,17 +151,10 @@ impl<'link> LazySym<'link> {
 pub struct ArchiveMetadata<'link>(&'link mut [GsymMeta]);
 
 impl<'link> ArchiveMetadata<'link> {
+    /// Each row has its [`LazyKind`].
     #[inline]
-    pub fn scan<E>(
-        slots: &'link mut [GsymMeta],
-        mut entries: impl Iterator<Item = Result<(GsymMeta, LazyKind), E>>,
-    ) -> Result<Self, E> {
-        for slot in &mut *slots {
-            let (meta, kind) = entries.next().expect("missing archive symbol")?;
-            *slot = meta.with_kind(kind);
-        }
-        assert!(entries.next().is_none(), "surplus archive symbol");
-        Ok(Self(slots))
+    pub fn filled(slots: &'link mut [GsymMeta]) -> Self {
+        Self(slots)
     }
 
     pub fn row(&self, index: usize) -> GsymMeta {

@@ -189,10 +189,32 @@ cases = "DebugMapSizesCases"
 modules = { DebugMapSizes = ["stream_exact", "sizes_follow"] }
 
 [output-patch-validate]
-roots = ["crate::original_field", "crate::checked_writes"]
-include = ["bald_input_cache_patch::_::eq", "bald_input_cache_patch"]
+roots = ["crate::original_field", "crate::checked_writes", "crate::section_output", "crate::section_slot", "crate::window_patch", "crate::gap_patch", "crate::resized", "crate::field_repair", "crate::check_slot", "crate::section_operations", "crate::apart", "crate::validate_patch_plan"]
+# Without its own bytes, an input holds no borrow for the rest of the process, which Aeneas cannot follow in a loop.
+opaque = ["crate::slotted_ranges", "crate::patched_exec_ranges", "crate::metadata_section", "crate::loader::check", "crate::check_pending", "crate::landing_sites", "crate::repair_writes", "crate::code_writes", "bald_input_patch_bytes::InputBytes"]
+# The functions named here, which read tables of the output, and those of other crates stay arbitrary.
+arbitrary = true
+include = ["bald_input_cache_patch::_::eq", "bald_input_cache_patch", "bald_input_patch_spans", "bald_input_patch_relocs::_", "bald_arithmetic::signed_word32", "bald_elf_types::ELFDATA2MSB", "bald_layout_types::BUILD_ID_LEN", "bald_layout_types::SHA256_BUILD_ID_LEN"]
 cases = "PatchValidateCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], RepairRows = ["checked_exact"], FieldRestore = ["field_exact"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], RepairRows = ["checked_exact"], FieldRestore = ["field_exact"], WindowGaps = [], PlanSections = ["output_exact", "slot_exact", "repair_exact", "window_exact", "resized_exact", "gaps_exact", "section_sound", "resized_fields", "transplant_sound"], PlanApart = ["apart_exact"], PlanFiles = ["files_sound", "finish_sound", "meta_sound", "id_sound", "plan_sound"] }
+[output-patch-validate.models]
+"anyhow.Error" = "Unit"
+"anyhow.__private.format_err" = "fun _ => ok ()"
+"Bool.Insts.Anyhow__privateNotBool.not" = "fun b => ok (!b)"
+"anyhow.__private.not" = "BoolInst.not"
+"bald_error.implementation.integer_context" = "fun _ _ => ok ()"
+"core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => core.result.Result.Ok x | none => core.result.Result.Err ())"
+"core.option.Option.Insts.AnyhowContextTNever.with_context" = "fun o _ => ok (match o with | some x => core.result.Result.Ok x | none => core.result.Result.Err ())"
+"core.option.Option.insert" = "fun _ x => ok (x, some)"
+"alloc.rcs.arc.Arc" = "T"
+"alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
+# Texts of errors, which the checks above do not make.
+"Str.Insts.CoreFmtDebug.fmt" = "fail"
+"anyhow.error.Error.msg" = "fun _ => ok ()"
+"I16.Insts.CoreConvertTryFromI64TryFromIntError.try_from" = "fun x => ok (if h : -2^15 ≤ x.val ∧ x.val < 2^15 then core.result.Result.Ok (IScalar.ofIntCore x.val h) else core.result.Result.Err ())"
+"core.array.TryFromSliceError.Insts.CoreFmtDisplay.fmt" = "fun _ _ => fail .panic"
+"anyhow.context.ext.StdError.Blanket.ext_context" = "fun _ _ => ok ()"
+"core.result.Result.Insts.AnyhowContext.context" = "fun r _ => ok (match r with | core.result.Result.Ok x => core.result.Result.Ok x | core.result.Result.Err _ => core.result.Result.Err ())"
 
 [output-prepare-ranges]
 roots = ["crate::clear::subtract_sorted", "crate::nested::NestedRanges::new", "crate::nested::NestedRanges::uncovered"]
@@ -301,7 +323,7 @@ include = ["bald_input_patch_spans::union::_", "bald_input_patch_spans::PatchWin
 functions = ["bald_elf_code_fill.code_fill_for"]
 types = ["bald_code_rewrite.LandingPads"]
 cases = "CopyWindowCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], WindowGaps = [], CopyWindow = ["explicit", "copy_window_exact"], WriteOperation = ["write_exact", "operation_exact"], PatchedFile = ["operations_exact"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], WindowGaps = [], CopyWindow = ["explicit", "copy_window_exact"], WriteOperation = ["write_exact", "operation_exact"], PatchedFile = ["operations_exact", "one_exact"] }
 
 [input-patch-compare]
 roots = ["crate::compare_output"]
