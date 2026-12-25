@@ -221,6 +221,7 @@ theorem started : places.entry = places.values 0 1 := by
     cases lost with
     | group h => rw [keeps] at h; cases h
     | follower mq link => rw [follows _ mq] at link; cases link
+    | orphan mq link => rw [follows _ mq] at link; cases link
   · exact none_ p mp own
 
 /-- **`_end` has Bald's value in the reference too.** All hypotheses of `GlobalStage.chosen` hold. -/
