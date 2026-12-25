@@ -294,17 +294,17 @@ RunpathRow	args	args-words:src/double.rs	"-R" | "-just-symbols" | "--just-symbol
 PackageText	args	args-tables:src/choice.rs	layout.args.package_metadata = Some(value.into())	layout.args.package_metadata = None	some (1, false, true)	some (1, false, false)	CommandTaken	set_package
 KeepSet	args	args-tables:src/request.rs	link.args.gc_keep_exported = true	link.args.gc_keep_exported = false	some (1, false, true)	some (1, false, false)	CommandRequests	set_request
 PagesRow	args	args-tables:src/request.rs	"--no-omagic" => Self::Pages { omagic: true, on: false }	"--no-omagic" => Self::KeepExported	some (2, false, true)	some (2, false, false)	CommandTables	parse_request
-KeywordUndefined	args	args-tables:src/keyword.rs	z.unresolved.set_undefs()	z.unresolved.set_defs()	some (2, false, true)	some (2, false, false)	CommandKeywords	set_keyword
+KeywordUndefined	args	args-z-words:src/lib.rs	z.unresolved.set_undefs()	z.unresolved.set_defs()	some (2, false, true)	some (2, false, false)	CommandKeywords	set_keyword
 LoaderMark	args	args-z-loader:src/lib.rs	"nodump" => flags.dt_flags_1 |= DF_1_NODUMP	"nodump" => flags.dt_flags_1 |= DF_1_NODUMP | 1	some (2, false, 4096)	some (2, false, 4097)	CommandKeywords	flag_eq
 ChoiceRow	args	args-build-id:src/lib.rs	"md5" => Some(BuildIdHash::Md5)	"md5" => Some(BuildIdHash::Sha1)	some (1, false, true)	some (1, false, false)	CommandTables	parse_choice
 ChoiceSet	args	args-tables:src/choice.rs	if on { PackingFormat::Relr } else { PackingFormat::None }	if on { PackingFormat::None } else { PackingFormat::Relr }	some (2, false, true)	some (2, false, false)	CommandNamed	set_choice
 ChooseNext	args	args-plain:src/words.rs	!matches!(arg, "--build-id" | "--icf" |	!matches!(arg, "--build-id" |	some (0, false, false)	some (2, false, true)	CommandTaken	choose_none
 MapLast	args	args-tables:src/named.rs	common.print_map = false;	common.print_map &= true;	some false	some true	CommandNamed	set_named
 GroupMark	args	args-tables:src/settings.rs	link.z.flags.dt_flags_1 |= DF_1_GROUP;	link.z.flags.dt_flags_1 = DF_1_GROUP;	some (3, false, 4100)	some (3, false, 4)	CommandNamed	set_setting
-FeatureRow	args	args-tables:src/feature.rs	"shstk" => Self::ShadowStack	"shstk" => Self::LandingPlt	some (2, false, true)	some (2, false, false)	CommandTables	parse_feature
-FeatureSet	args	args-tables:src/feature.rs	z.flags.cet.shstk = true	z.flags.cet.ibt_plt = true	some (2, false, true)	some (2, false, false)	CommandKeywords	set_keyword
+FeatureRow	args	args-z-words:src/feature.rs	"shstk" => Self::ShadowStack	"shstk" => Self::LandingPlt	some (2, false, true)	some (2, false, false)	CommandTables	parse_feature
+FeatureSet	args	args-z-words:src/feature.rs	z.flags.cet.shstk = true	z.flags.cet.ibt_plt = true	some (2, false, true)	some (2, false, false)	CommandKeywords	set_keyword
 HexNumber	args	args-words:src/number.rs	digits(hex, 16)	digits(hex, 10)	some (2, false, some 16)	some (2, false, some 10)	CommandNumbers	number_ok
-StackSize	args	args-tables:src/keyword.rs	z.flags.stack_size = Some(size);	z.max_page_size = Some(size);	some (2, false, some 16)	some (2, false, none)	CommandKeywords	set_keyword
+StackSize	args	args-z-words:src/lib.rs	z.flags.stack_size = Some(size);	z.max_page_size = Some(size);	some (2, false, some 16)	some (2, false, none)	CommandKeywords	set_keyword
 BaseAddress	args	args-words:src/number.rs	unwrap_or(text), 16)	unwrap_or(text), 10)	some (1, false, some 16)	some (1, false, some 10)	CommandNumbers	address_ok
 RequestRow	args	args-tables:src/request.rs	"--fatal-warnings" => Self::FatalWarnings(true)	"--fatal-warnings" => Self::FatalWarnings(false)	some (1, false, true)	some (1, false, false)	CommandTables	parse_request
 RequestSet	args	args-tables:src/request.rs	common.args.no_warnings = true;	common.args.no_warnings = false;	some (1, false, true)	some (1, false, false)	CommandRequests	set_request

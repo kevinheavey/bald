@@ -117,6 +117,7 @@ bald-args-values = { path = "crates/bald-args-values", version = "47.0.0" }
 bald-args-words = { path = "crates/bald-args-words", version = "1.0.0" }
 bald-args-z-loader = { path = "crates/bald-args-z-loader", version = "14.0.0" }
 bald-args-z-switches = { path = "crates/bald-args-z-switches", version = "16.0.0" }
+bald-args-z-words = { path = "crates/bald-args-z-words", version = "1.0.0" }
 bald-arithmetic = { path = "crates/bald-arithmetic", version = "2.1.0" }
 bald-arm-a8 = { path = "crates/bald-arm-a8", version = "3.0.0" }
 bald-arm-attributes = { path = "crates/bald-arm-attributes", version = "25.0.0" }

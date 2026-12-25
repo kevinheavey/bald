@@ -1,8 +1,10 @@
 //! The words that GNU ld takes after `-z`, apart from most of those with a value.
-use crate::feature::Feature;
+pub mod feature;
+
 use bald_args_state::{ElfLinkState, ZOptions};
 use bald_args_words::number::number;
 use bald_args_z_switches::Switch;
+use feature::Feature;
 
 /// Apply a word. The result says whether it is one of these.
 pub fn set(word: &str, link: &mut ElfLinkState) -> bool {

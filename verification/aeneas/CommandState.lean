@@ -112,7 +112,7 @@ inductive Word
   | defs | undefs | muldefs | origin | noDelete | noOpen
   /-- Other bits of DT_FLAGS_1. -/
   | mark (bits : Nat)
-  | feature (f : bald_args_tables.feature.Feature)
+  | feature (f : bald_args_z_words.feature.Feature)
   | page (size : Nat) | stack (size : Nat)
   /-- The bit of DT_GNU_FLAGS_1. -/
   | lone (on : Bool)
