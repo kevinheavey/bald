@@ -223,6 +223,24 @@ def RowBehind : Option Bool :=
   (value (bald_input_relocations.check_one (toStr "") 5#u32
     (.Full (Array.make 2#usize [⟨9#u64,0#u64,0#i64⟩,⟨1#u64,0#u64,0#i64⟩]).to_slice,false,4#u64))).map fun | .Ok _ => true | .Err _ => false
 
+open bald_input_decompress in
+/-- The third and the fourth of four sections are large streams, so the last one gets its own group. -/
+def StreamGroups : Option (List (Nat × Nat)) :=
+  let header (flags size : Std.U64) : bald_elf_abi.Shdr := ⟨0#u32,1#u32,flags,0#u64,0#u64,size,0#u32,0#u32,0#u64,0#u64⟩
+  (value (sections.stream_groups (Array.make 4#usize [header 0x800#u64 7#u64,header 0#u64 0x40000#u64,header 0x800#u64 0x40000#u64,
+    header 0x800#u64 0x40001#u64]).to_slice)).map fun gs => gs.val.map fun g => (g.start.val,g.end.val)
+
+open bald_input_decompress in
+/-- The parallel path leaves two null sections as they are, one worker for each. -/
+def ParallelSections : Option Bool :=
+  let null : bald_elf_abi.Shdr := ⟨0#u32,0#u32,0#u64,0#u64,64#u64,8#u64,0#u32,0#u32,0#u64,0#u64⟩
+  (value (sections.Rewriter.rewrite_groups (σ := Unit)
+    { storage := (), «name» := toStr "a.o", defer_debug := false, overlap := false,
+      inputs := { data := (Array.make 1#usize [0#u8]).to_slice, headers := (Array.make 2#usize [null,null]).to_slice,
+                  names := (Array.make 1#usize [0#u8]).to_slice, elf32 := false, lld := false, has_rewrites := true } }
+    (.mk (fun _ => .at 1 .whole .whole) (fun _ => 0) (fun _ => .alone))
+    (.from [⟨0#usize,1#usize⟩,⟨1#usize,2#usize⟩] (by simp; scalar_tac)) ())).map fun | (.Ok _,_) => true | (.Err _,_) => false
+
 /-- A section of 65536 bytes is too long for the table, one of 7 bytes is not. -/
 def LongSection : Option (List Nat) :=
   let header (size : Std.U64) : bald_elf_abi.Shdr := ⟨0#u32,0#u32,0#u64,0#u64,0#u64,size,0#u32,0#u32,0#u64,0#u64⟩

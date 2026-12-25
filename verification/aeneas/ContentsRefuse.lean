@@ -1,6 +1,7 @@
 import ContentsHeader
 import ReaderRows
 import LinkZlibBound
+import ParLaws
 
 /-! The parser refuses the contents of a section only if the reference cannot restore them. -/
 open Aeneas Aeneas.Std Result ControlFlow ParseRun LinkBytes
@@ -474,13 +475,11 @@ theorem check_tells {r : Rewriter (σ := σ)} {o} : Every (Rewriter.check_deferr
       | Ok v => cases same named; cases same went; cases same step
 
 /-- What is assumed of the parts that are not translated. A stream that is kept for later and cannot be decoded is one that the
-reference cannot expand. The parallel path, for a file of 2 MiB with two large streams, fails for one of the reasons of the serial path. -/
+reference cannot expand. -/
 structure Restores (σ : Type) [Foreign σ] [Calls σ] : Prop where
   decodes : Decodes σ
   deferred : ∀ {r : Rewriter (σ := σ)} {o i e}, Collected r o → Overrides.bytes o i = ok (some (.Err e)) →
     ∃ i x raw legacy s a, Opens r i x raw legacy ∧ compressed_stream raw x legacy r.inputs.elf32 r.inputs.lld = ok (.Ok (s,a)) ∧ ¬Sound s
-  groups : ∀ {r : Rewriter (σ := σ)} {par gs o o' e}, Collected r o → Rewriter.rewrite_groups r par gs o = ok (.Err e,o') →
-    (∃ par i e, Rewriter.rewrite r par i = ok (.Err e)) ∨ ∃ o e, Collected r o ∧ Rewriter.check_deferred r o = ok (.Err e)
 
 theorem deferred_refuses (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo} {r : Rewriter (σ := σ)} (known : Rewrites d f r) {o e}
     (had : Collected r o) (h : Rewriter.check_deferred r o = ok (.Err e)) : Malformed (bytes d.val) f := by
@@ -533,6 +532,119 @@ theorem accept_tells (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo} 
   · exact .step fun r1 back => .value ⟨fun _ _ => deferred_refuses restores known had checked,fun v is => by
       dsimp only at is; subst is; exact (residual_any back).elim⟩
 
+/-- What `rewrite` returned for a section. -/
+def Rewrote (r : Rewriter (σ := σ)) (one : core.result.Result (Option (Std.U32 × (bald_input_decompress.sections.Contents (σ := σ) × Std.U64))) anyhow.Error) : Prop := ∃ par i, Rewriter.rewrite r par i = ok one
+
+/-- The parallel path keeps only what `rewrite` returned. -/
+theorem group_makes {r : Rewriter (σ := σ)} {par g} : Every (Rewriter.rewrite_group r par g) fun v => ∀ one ∈ v.val, Rewrote r one := by
+  unfold Rewriter.rewrite_group Rewriter.rewrite_group_loop
+  intro v run
+  have body (q : core.ops.range.Range Std.Usize × alloc.vec.Vec _) (had : ∀ one ∈ q.2.val, Rewrote r one) :
+      Every (Rewriter.rewrite_group_loop.body r.storage r.name r.inputs.data r.inputs.headers r.inputs.names r.inputs.elf32 r.inputs.lld
+        r.inputs.has_rewrites r.defer_debug r.overlap par q.1 q.2) fun
+      | .cont y => (∀ one ∈ y.2.val, Rewrote r one) ∧ y.1.end.val - y.1.start.val < q.1.end.val - q.1.start.val
+      | .done z => ∀ one ∈ z.val, Rewrote r one := by
+    unfold Rewriter.rewrite_group_loop.body
+    refine .step fun p took => ?_
+    obtain ⟨i,it⟩ := p
+    obtain ⟨rfl,_⟩ | ⟨rfl,lt,stop,next⟩ := ParseRun.range_ok took
+    · exact .value had
+    refine .step fun one made => ?_
+    have shorter : it.end.val - it.start.val < q.1.end.val - q.1.start.val := by rw [stop,next]; omega
+    have more {w : alloc.vec.Vec _} (put : alloc.vec.Vec.push q.2 one = ok w) : ∀ x ∈ w.val, Rewrote r x := by
+      rw [push_is put]
+      intro x at_
+      obtain at_ | at_ := List.mem_append.mp at_
+      · exact had x at_
+      · cases List.mem_singleton.mp at_
+        exact ⟨_,_,made⟩
+    have ends {it' : core.ops.range.Range Std.Usize} {w : alloc.vec.Vec _} {b : Bool} (is : it' = it) (all : ∀ x ∈ w.val, Rewrote r x) :
+        Every (if b = true then ok (ControlFlow.cont (it',w)) else ok (ControlFlow.cont (it',w)) : Result (ControlFlow _ (alloc.vec.Vec _))) fun
+        | .cont y => (∀ one ∈ y.2.val, Rewrote r one) ∧ y.1.end.val - y.1.start.val < q.1.end.val - q.1.start.val
+        | .done z => ∀ one ∈ z.val, Rewrote r one := by
+      subst is
+      exact .either (fun _ => .value ⟨all,shorter⟩) fun _ => .value ⟨all,shorter⟩
+    rcases one with (_ | p) | e <;> refine .step fun w is => ?_
+    · peel is with x inner
+      cases same inner
+      cases same is
+      exact .step fun w is => ends rfl (by cases same (show ok q.2 = ok w from is); exact had)
+    · peel is with x inner
+      cases same inner
+      cases same is
+      exact .step fun w put => ends rfl (more put)
+    · cases same is
+      exact .step fun w put => ends rfl (more put)
+  exact loop_ok (fun q => ∀ one ∈ q.2.val, Rewrote r one) (fun q => q.1.end.val - q.1.start.val) (fun v => ∀ one ∈ v.val, Rewrote r one)
+    (fun q y had step => body q had _ step) (fun q z had step => body q had _ step) _ _ (by simp) run
+
+/-- The parallel path, for a file of 2 MiB with two large streams, fails for one of the reasons of the serial path. -/
+theorem groups_refuse (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo} {r : Rewriter (σ := σ)} (known : Rewrites d f r) {par gs o}
+    (had : Collected r o) : Every (Rewriter.rewrite_groups r par gs o) fun p => ∀ e, p.1 = .Err e → Malformed (bytes d.val) f := by
+  have inner (it : alloc.vec.into_iter.IntoIter _) (o : Overrides (σ := σ)) (all : ∀ one ∈ it.val, Rewrote r one) (had : Collected r o) :
+      Every (Rewriter.rewrite_groups_loop0_loop0 it r.storage r.name r.inputs.data r.inputs.headers r.inputs.names r.inputs.elf32 r.inputs.lld
+        r.inputs.has_rewrites r.defer_debug r.overlap o) fun p => (p.2 = none → Collected r p.1) ∧ ∀ x, p.2 = some x → Malformed (bytes d.val) f := by
+    unfold Rewriter.rewrite_groups_loop0_loop0
+    have body (q : alloc.vec.into_iter.IntoIter _ × Overrides (σ := σ)) (inv : (∀ one ∈ q.1.val, Rewrote r one) ∧ Collected r q.2) :
+        Every (Rewriter.rewrite_groups_loop0_loop0.body r.storage r.name r.inputs.data r.inputs.headers r.inputs.names r.inputs.elf32
+          r.inputs.lld r.inputs.has_rewrites r.defer_debug r.overlap q.1 q.2) fun
+        | .cont y => ((∀ one ∈ y.1.val, Rewrote r one) ∧ Collected r y.2) ∧ y.1.val.length < q.1.val.length
+        | .done z => (z.2 = none → Collected r z.1) ∧ ∀ x, z.2 = some x → Malformed (bytes d.val) f := by
+      obtain ⟨all,had⟩ := inv
+      unfold Rewriter.rewrite_groups_loop0_loop0.body
+      refine .step fun n next => ?_
+      obtain ⟨o,it⟩ := n
+      obtain rfl | ⟨one,rfl,cut⟩ := vec_next next
+      · exact .value ⟨fun _ => had,nofun⟩
+      obtain ⟨_,_,made⟩ := all one (by rw [cut]; simp)
+      refine .next (accept_tells restores known had made) fun p tells => ?_
+      obtain ⟨r1,o'⟩ := p
+      dsimp only [Std.uncurry] at tells ⊢
+      refine .step fun cf go => ?_
+      obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
+      · exact .value ⟨⟨fun x at_ => all x (by rw [cut]; simp [at_]),tells.2 _ rfl⟩,by rw [cut]; simp⟩
+      · exact .step fun _ _ => .value ⟨nofun,fun _ _ => tells.1 e rfl⟩
+    intro z run
+    exact loop_ok (fun q => (∀ one ∈ q.1.val, Rewrote r one) ∧ Collected r q.2) (fun q => q.1.val.length) _
+      (fun q y inv step => body q inv _ step) (fun q z inv step => body q inv _ step) _ _ ⟨all,had⟩ run
+  unfold Rewriter.rewrite_groups
+  refine .step fun i1 a => .step fun i2 b => .step fun i3 c => .step fun rows ran => .step fun it turn => ?_
+  cases same (show ok _ = ok i1 from a)
+  cases same (show ok _ = ok i2 from b)
+  cases same (show ok _ = ok i3 from c)
+  have calls := ParLaws.collect_map_par (inst := rayon.iter.len.MaxLen.Insts.RayonIterParallelIterator
+    (rayon.vec.IntoIter.Insts.RayonIterIndexedParallelIterator _)) (xs := gs.val) (ParLaws.gives_vec par gs) _ r ran
+  have made : ∀ v ∈ it.val, ∀ one ∈ v.val, Rewrote r one := by
+    cases same turn
+    intro v at_
+    obtain ⟨n,lt,rfl⟩ := List.getElem_of_mem at_
+    obtain ⟨_,call⟩ := (List.forall₂_iff_get.mp calls).2 n (by rw [calls.length_eq]; exact lt) lt
+    exact group_makes _ call
+  unfold Rewriter.rewrite_groups_loop0
+  have body (q : alloc.vec.into_iter.IntoIter (alloc.vec.Vec _) × Overrides (σ := σ))
+      (inv : (∀ v ∈ q.1.val, ∀ one ∈ v.val, Rewrote r one) ∧ Collected r q.2) :
+      Every (Rewriter.rewrite_groups_loop0.body r.storage r.name r.inputs.data r.inputs.headers r.inputs.names r.inputs.elf32
+        r.inputs.lld r.inputs.has_rewrites r.defer_debug r.overlap q.1 q.2) fun
+      | .cont y => ((∀ v ∈ y.1.val, ∀ one ∈ v.val, Rewrote r one) ∧ Collected r y.2) ∧ y.1.val.length < q.1.val.length
+      | .done z => ∀ e, z.1 = .Err e → Malformed (bytes d.val) f := by
+    obtain ⟨all,had⟩ := inv
+    unfold Rewriter.rewrite_groups_loop0.body
+    refine .step fun n next => ?_
+    obtain ⟨o,it⟩ := n
+    obtain rfl | ⟨v,rfl,cut⟩ := vec_next next
+    · exact .value nofun
+    refine .step fun it' turn => ?_
+    cases same turn
+    refine .next (inner _ _ (all v (by rw [cut]; simp)) had) fun p tells => ?_
+    obtain ⟨o',x⟩ := p
+    cases x with
+    | none => exact .value ⟨⟨fun x at_ => all x (by rw [cut]; simp [at_]),tells.1 rfl⟩,by rw [cut]; simp⟩
+    | some x => exact .value fun _ _ => tells.2 x rfl
+  intro z run
+  exact loop_ok (fun q => (∀ v ∈ q.1.val, ∀ one ∈ v.val, Rewrote r one) ∧ Collected r q.2) (fun q => q.1.val.length)
+    (fun z => ∀ e, z.1 = .Err e → Malformed (bytes d.val) f)
+    (fun q y inv step => body q inv _ step) (fun q z inv step => body q inv _ step) _ _ ⟨made,had⟩ run
+
 theorem all_refuses (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo} {r : Rewriter (σ := σ)} (known : Rewrites d f r) {par o}
     (had : Collected r o) : Every (Rewriter.rewrite_all r par o) fun p => ∀ e, p.1 = .Err e → Malformed (bytes d.val) f := by
   unfold Rewriter.rewrite_all
@@ -562,13 +674,7 @@ theorem all_refuses (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo} {
       · exact .step fun _ _ => .value fun _ _ => tells.1 e rfl
     exact loop_ok (fun q => Collected r q.2) (fun q => q.1.end.val - q.1.start.val) (fun p => ∀ e, p.1 = .Err e → Malformed (bytes d.val) f)
       (fun q y had step => body q had _ step) (fun q z had step => body q had _ step) _ _ had run
-  · intro p run e is
-    obtain ⟨_,o'⟩ := p
-    dsimp only at is
-    subst is
-    obtain ⟨_,_,_,bad⟩ | ⟨_,_,had,bad⟩ := restores.groups had run
-    · exact rewrite_refuses restores.decodes known bad
-    · exact deferred_refuses restores known had bad
+  · exact groups_refuse restores known had
 
 /-- `parse_for_link` returns an error only for a malformed object. -/
 theorem contents_refuse (restores : Restores σ) {par storage nm inputs expansion e} {d : Slice Std.U8} {f : FileInfo}

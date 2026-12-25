@@ -1518,6 +1518,7 @@ the compiler. Proofs of these functions show how to use the model:
 | Operation | Function | Proof |
 | --- | --- | --- |
 | `map` and `collect` | `page_hashes` in `bald-macho-sign` | [MachoPageHash](../verification/aeneas/MachoPageHash.lean) |
+| `map_par` and `collect` | `rewrite_groups` in `bald-input-decompress` | [ContentsReturns](../verification/aeneas/ContentsReturns.lean) |
 | `chunks_mut`, `zip` and `for_each` | `par_copy` in `bald-output-dyn-symbols` | [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean) |
 | `chunks_mut`, `zip` and `try_for_each` | `write` in `bald-eh-frame-hdr` | [FrameHeader](../verification/aeneas/FrameHeader.lean) |
 | `chunks`, `zip` and `all` | `same` in `bald-pe-incr-selection` | [ImageSame](../verification/aeneas/ImageSame.lean) |
@@ -1620,6 +1621,8 @@ loops, but not `dyn` or parallel iterators.
 - **A wrong translation.** After a loop over `iter_mut()`, an `if` made Aeneas drop the
   iterator's final value. Lean rejected the result as ill-typed.
 - **Methods that return `impl Fn`**, such as those of `bald_par::ParIteratorExt`, on a type that is known at the call (fork commit b28a7185).
+  If the crate that declares the method is not the translated one, list the method in `include`: without its body Charon keeps a trait bound
+  on the closure type, and Aeneas then rejects the two as mutually recursive.
 - **Many conditions with `continue` or `?` in one loop**, with `labels`, and **a type that holds a `&'static [u8]`**, read through a
   shared borrow in a nested loop (fork commit 66213d81).
 - **Since the pin 4cd36cba:**
