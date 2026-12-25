@@ -172,9 +172,9 @@ def names : bald_resolve_types.Resolution :=
 
 def files : Slice bald_input_types.ObjectFile := .from [object] (by scalar_tac)
 
-/-- The link puts the code into its first output section. -/
+/-- The link puts the code into its first output section, which Bald stores as the complement of 0. -/
 def placed : Slice bald_layout_placement.Placement :=
-  .from [⟨0#u32,0#u64⟩,⟨0#u32,0#u64⟩,⟨bald_layout_placement.EH_FRAME_SEC,0#u64⟩] (by scalar_tac)
+  .from [⟨0#u32,0#u64⟩,⟨0xffffffff#u32,0#u64⟩,⟨bald_layout_placement.EH_FRAME_SEC,0#u64⟩] (by scalar_tac)
 
 def placements : Slice (Slice bald_layout_placement.Placement) := .from [placed] (by scalar_tac)
 
@@ -222,22 +222,26 @@ theorem tracked : FrameSection.Tracks (σ := Modeled) FrameTrack.Counts files na
   · intro r m; cases List.mem_singleton.mp m; rw [n1]; exact ⟨named,by decide⟩
   · intro r m; cases List.mem_singleton.mp m; rw [n1]; decide
 
+/-- The unwind sections of the link. -/
+theorem inputs (par : bald_par.Par) : ∃ sections : alloc.vec.Vec InputSectionId, input_sections (σ := Modeled) par placements = ok sections ∧ sections.val = [at_] := by
+  have places_ : FrameOutput.places placements.val = [(0,2)] := by decide +kernel
+  obtain ⟨sections,run,is⟩ := FrameOutput.inputs output_linked par placements (by simp [placements]) (by simp [placements,placed]) (by rw [places_]; scalar_tac)
+  rw [places_] at is
+  refine ⟨sections,run,?_⟩
+  obtain ⟨x,xs,h⟩ : ∃ x xs, sections.val = x :: xs := by cases h : sections.val with | nil => simp [h] at is | cons x xs => exact ⟨x,xs,rfl⟩
+  rw [h] at is ⊢
+  simp only [List.map_cons,List.cons.injEq,List.map_eq_nil_iff,FrameOutput.place,Prod.mk.injEq] at is
+  obtain ⟨⟨a,b⟩,rfl⟩ := is
+  obtain ⟨f,s⟩ := x
+  obtain rfl : f = 0#u32 := UScalar.eq_of_val_eq a
+  obtain rfl : s = 2#u32 := UScalar.eq_of_val_eq b
+  rfl
+
 /-- **All hypotheses of `any_link` hold for this link**, those about the other crates included. Its one input section has a header and a frame description. -/
 theorem witness (par : bald_par.Par) : ∃ (sections : alloc.vec.Vec InputSectionId) (xs : List FrameAnyLink.Parts) (eh : bald_layout_script_types.EhFrames),
     sections.val = [at_] ∧ List.Forall₂ (FrameAnyLink.Finds (σ := Modeled) FrameTrack.Counts true files names placements gnu) sections.val xs ∧
     collect_with_policy (σ := Modeled) par () files names placements gnu = ok (.Ok eh) := by
-  have places_ : FrameOutput.places placements.val = [(0,2)] := by decide +kernel
-  obtain ⟨sections,inputs,is⟩ := FrameOutput.inputs output_linked par placements (by simp [placements]) (by simp [placements,placed]) (by rw [places_]; scalar_tac)
-  rw [places_] at is
-  have one : sections.val = [at_] := by
-    obtain ⟨x,xs,h⟩ : ∃ x xs, sections.val = x :: xs := by cases h : sections.val with | nil => simp [h] at is | cons x xs => exact ⟨x,xs,rfl⟩
-    rw [h] at is ⊢
-    simp only [List.map_cons,List.cons.injEq,List.map_eq_nil_iff,FrameOutput.place,Prod.mk.injEq] at is
-    obtain ⟨⟨a,b⟩,rfl⟩ := is
-    obtain ⟨f,s⟩ := x
-    obtain rfl : f = 0#u32 := UScalar.eq_of_val_eq a
-    obtain rfl : s = 2#u32 := UScalar.eq_of_val_eq b
-    rfl
+  obtain ⟨sections,inputs,one⟩ := inputs par
   have subjects : ∀ r ∈ found, r.cie.isSome → (∃ x, r.subject = .ok x) ∧ r.start+8 = 32 := by
     have all : (found.toList.all fun r => !r.cie.isSome || (match r.subject with | .ok _ => true | .error _ => false) && r.start+8 == 32) = true := by decide +kernel
     intro r m some_
