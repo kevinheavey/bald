@@ -45,6 +45,18 @@ private theorem bit_three (x : Nat) : x &&& 8 = if x.testBit 3 then 8 else 0 := 
   · cases x.testBit 3 <;> simp [h]
     rw [show 8 = 2^3 by decide,Nat.testBit_two_pow]; simp [h]
 
+/-- Both agree on whether functions are bound at the start. -/
+theorem linked_eager (ok : View.read b .x86 none = .ok v) : v.eager = eager b := by
+  have bit : ∀ x, (x &&& 8 == 8) = (x &&& 8 != 0) ∧ (x &&& 1 == 1) = (x &&& 1 != 0) := by
+    intro x
+    have h8 : x &&& 8 = 0 ∨ x &&& 8 = 8 := by rw [bit_three]; cases x.testBit 3 <;> simp
+    have h1 : x &&& 1 = 0 ∨ x &&& 1 = 1 := by rw [Nat.and_one_is_mod]; omega
+    constructor
+    · rcases h8 with h | h <;> simp [h]
+    · rcases h1 with h | h <;> simp [h]
+  unfold View.eager eager
+  simp only [linked_tag ok,(bit _).1,(bit _).2]
+
 /-- A copy names a row of the table of symbols that is in the file. -/
 def Rowed (b : ByteArray) (v : View) : Prop := ∀ e ∈ v.entries, e.code = 5 → (v.symbol b e.row).isSome = true
 
@@ -165,16 +177,7 @@ theorem still_byte (k : Mappable moves b) (ok : View.read b .x86 none = .ok v) (
     simp only [Bool.and_eq_true,decide_eq_true_eq,not_and]
     show e.site ≤ a+i → ¬ a+i < e.site+(asFixup e).width b
     omega
-  have same : v.eager = eager b := by
-    have bit : ∀ x, (x &&& 8 == 8) = (x &&& 8 != 0) ∧ (x &&& 1 == 1) = (x &&& 1 != 0) := by
-      intro x
-      have h8 : x &&& 8 = 0 ∨ x &&& 8 = 8 := by rw [bit_three]; cases x.testBit 3 <;> simp
-      have h1 : x &&& 1 = 0 ∨ x &&& 1 = 1 := by rw [Nat.and_one_is_mod]; omega
-      constructor
-      · rcases h8 with h | h <;> simp [h]
-      · rcases h1 with h | h <;> simp [h]
-    unfold View.eager eager
-    simp only [linked_tag ok,(bit _).1,(bit _).2]
+  have same := linked_eager ok
   unfold Module.memory
   dsimp only
   rw [ite_eq_right_iff.mpr (fun h => absurd h (by omega)),here,show m.bias+a+i-m.bias = a+i by omega,none_]

@@ -17,8 +17,9 @@ It reaches 1382 lines of code and 440 of comments, static programs included.
   In every process, the word holds just that once the loader is done. Bytes that the loader doesn't write are those of the file.
 - [ShortOrderProofs](../verification/ShortOrderProofs.lean): of `Orders`, that entries don't overlap and can be written, the sizes and places of the tables, that no tag repeats, and that all hash
   tables lead to the same rows.
+- [ShortLateProofs](../verification/ShortLateProofs.lean): each slot for a late call has the code that the short description asks for, so the loader can fill it in (`Late`).
 
-Still open are versions, the rest of `Orders`, the names that the file asks for and exports, copies, late calls, and the step from there to `runs`.
+Still open are versions, the rest of `Orders`, the names that the file asks for and exports, copies, and the step from there to `runs`.
 
 The work on the proof shows where the detailed description is too weak. It accepted these files, which glibc 2.39 can't run or runs wrongly:
 
