@@ -928,7 +928,7 @@ uses = ["dynamic"]
 roots = ["crate::_::get"]
 arbitrary = true
 cases = "FirstDefinitionCases"
-modules = { Straight = [], IteratorStream = [], FirstLibrary = ["asks", "first_library"] }
+modules = { Straight = [], IteratorStream = [], FirstLibrary = ["asks", "first_library"], FirstWitness = ["Example.first_library_holds"] }
 
 [layout-dyn-gnu-order]
 roots = ["crate::group_counts", "crate::prefix_groups", "crate::scatter_run", "crate::fine_order", "crate::order"]
@@ -1303,7 +1303,7 @@ arbitrary = true
 parallel = true
 include = ["bald_resolve_types::_", "bald_elf_reserved_symbols::_", "bald_elf_types::_", "bald_input_types::_", "bald_resolve_section_names::marker_visibility", "bald_dso_definitions::DsoSym", "bald_dso_definitions::_::import_type", "bald_dynamic::SharedObject"]
 cases = "UndefinedNamesCases"
-modules = { Straight = [], LoopRounds = [], NameBytes = [], UndefinedNames = ["pending_exact", "bind_exact", "all_exact"], BindStates = ["bind_reached"], LinkedNames = ["import_exact", "bind_linked", "all_steps", "all_linked"], LinkLibraries = ["real_keeps", "provided_exact", "new_exact", "real_linked"], BindFinish = ["binds", "inputs", "once", "finished"], BindLast = ["definition", "defsym", "bound"], BindJoined = ["Joined.merged", "spelt", "symbol"], BindNames = ["Whole.names", "Whole.single", "Whole.undefined"] }
+modules = { Straight = [], LoopRounds = [], NameBytes = [], UndefinedNames = ["pending_exact", "bind_exact", "all_exact"], BindStates = ["bind_reached"], LinkedNames = ["import_exact", "bind_linked", "all_steps", "all_linked"], LinkLibraries = ["real_keeps", "provided_exact", "new_exact", "real_linked"], LinkWitness = ["Example.real_linked_holds"], BindFinish = ["binds", "inputs", "once", "finished"], BindLast = ["definition", "defsym", "bound"], BindJoined = ["Joined.merged", "spelt", "symbol"], BindNames = ["Whole.names", "Whole.single", "Whole.undefined"] }
 
 [resolve-bind-undefined.models]
 "Shared0A.Insts.CoreCmpOrd.cmp" = "fun a b => OrdInst.cmp a b"
