@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shutil
 import signal
 import subprocess
 import sys
@@ -85,10 +84,11 @@ def run_side(place, files):
     for number, ((unit, link), path) in enumerate(sorted(files.items())):
         own = place/"files"/str(number)
         own.mkdir()
-        shutil.copyfile(path, own/path.name)
+        os.link(path, own/path.name)
         if path.suffix.lower() == ".dll":
             # The DLLs of other ports are found by the search path, as after an installation.
-            shutil.copyfile(path, place/"dlls"/path.name)
+            (place/"dlls"/path.name).unlink(missing_ok=True)
+            os.link(path, place/"dlls"/path.name)
             runs = {"load": ["regsvr32", "/s", rf"Z:\corpus\files\{number}\{path.name}"]}
         else:
             runs = {option: [f"./{path.name}", option] for option in ("--version", "--help")}
@@ -107,7 +107,7 @@ def plain(result):
 
 
 def compare(work, ours, theirs):
-    """Run both linkers' files. Returns the differences, and counts of the runs that worked and of those that failed with both."""
+    """Run both linkers' files. Returns the differences, the number of runs that worked with both, and those that failed with both."""
     both = {key for key in ours if key in theirs}
     first = [run_side(work/"wine", {key: files[key] for key in both}) for files in (ours, theirs)]
     changed = {key[:2] for key in first[0] if plain(first[0][key]) != plain(first[1][key])}
@@ -115,8 +115,9 @@ def compare(work, ours, theirs):
         # A second time, as a program can give another result by itself.
         again = [run_side(work/"wine", {key: files[key] for key in changed}) for files in (ours, theirs)]
         changed = {key for key in again[0] if not {plain(side[key]) for side in (first[0], again[0])} & {plain(side[key]) for side in (first[1], again[1])}}
-    good = sum(key not in changed and (code == LOADED if key[2] == "load" else code == 0) for key, (code, _) in first[1].items())
-    return ([(*key, first[0][key], first[1][key]) for key in sorted(changed)], good, len(first[1])-good-len(changed))
+    works = {key for key, (code, _) in first[1].items() if key not in changed and code == (LOADED if key[2] == "load" else 0)}
+    return ([(*key, first[0][key], first[1][key]) for key in sorted(changed)], len(works),
+            [(*key, first[1][key]) for key in sorted(first[1].keys()-changed-works)])
 
 
 if __name__ == "__main__":

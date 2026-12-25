@@ -102,16 +102,24 @@ def tools_of(place):
     raise SystemExit(f"{place} has no results that name its tools")
 
 
+def machine_of(triplet):
+    """The machine that builds a triplet. The two have the same versions of Microsoft's libraries, but some files differ."""
+    return "arm64" if triplet.startswith("arm64") else "x64"
+
+
 def microsoft():
-    """The newest list of `probe:system`: all files of Visual Studio's and the SDK's library directories, with their digests."""
+    """From `probe:system`: the files of Visual Studio's and the SDK's library directories on each machine, and all digests of them and of their members."""
     lists = sorted((ROOT/"captures").glob("*/vcpkg-corpus-results-*/probe-system/system.json.gz"), key=lambda path: int(path.parts[-4]))
-    if not lists:
-        raise SystemExit("no result of probe:system is there: run it in the workflow, then `collect`")
-    found = {}
+    found, files, members = {"x64": {}, "arm64": {}}, set(), set()
     for path in lists:
         listed = json.loads(gzip.decompress(path.read_bytes()))
-        found |= {name.lower().replace("\\\\", "\\"): {**row, "path": name, "toolset": listed["toolset"], "sdk": listed["sdk"]} for name, row in listed["files"].items()}
-    return found
+        machine = machine_of(path.parts[-3].removeprefix("vcpkg-corpus-results-"))
+        found[machine] |= {name.lower(): {**row, "path": name, "toolset": listed["toolset"], "sdk": listed["sdk"]} for name, row in listed["files"].items()}
+        files |= {row["sha256"] for row in listed["files"].values()}
+        members |= {sha for row in listed["files"].values() for sha in row.get("members", ())}
+    if missing := [machine for machine, listed in found.items() if not listed]:
+        raise SystemExit(f"no result of probe:system for {', '.join(missing)} is there: run it in the workflow, then `collect`")
+    return found, files, members
 
 
 def plain(path):
@@ -190,9 +198,8 @@ def kind_of(path):
 
 def chosen(tree, triplets=()):
     """The units that may be published, by triplet and port, the captured file for each hash, and rows for what is left out."""
-    system, (best, tests) = microsoft(), captured()
+    (machines, theirs, _), (best, tests) = microsoft(), captured()
     left_out, kept, wanted, about = [("triplet", "port", "links", "reason")], {}, {}, {}
-    theirs = {row["sha256"] for row in system.values()}
     for (triplet, port), count in sorted(tests.items()):
         left_out.append((triplet, port, count, "links nothing but CMake's test of the compiler"))
     for port in sorted({port for _, port in best}):
@@ -203,7 +210,7 @@ def chosen(tree, triplets=()):
         if not licences.licence_is_free(about[port]["license"]):
             left_out.append((triplet, port, len(links), f"licence: {about[port]['license'] or 'none named'}"))
             continue
-        whole, again = [], facts_again(triplet, port)
+        whole, again, system = [], facts_again(triplet, port), machines[machine_of(triplet)]
         for number, link in links:
             # The resource that LLD made of a manifest is not an input.
             files = {name: sha for name, sha in link["files"].items() if not re.match(r"[a-z]:\\w\\log-link\\", name, re.I)}
@@ -236,10 +243,13 @@ def text_of(unit):
 
 def microsoft_table(kept):
     """A row for each of Microsoft's files that a link needs, with the number of these links."""
-    system = microsoft()
-    needed = Counter(plain(name) for unit in kept.values() for link in unit["links"] for name in link["system"])
-    return [("path", "size", "sha256", "toolset", "sdk", "links"),
-            *((row["path"], row["size"], row["sha256"], row["toolset"], row["sdk"], needed[name]) for name, row in sorted(system.items()) if name in needed)]
+    machines, needed = microsoft()[0], Counter()
+    for unit in kept.values():
+        for link in unit["links"]:
+            for name in link["system"]:
+                row = machines[machine_of(unit["triplet"])][plain(name)]
+                needed[tuple(row[key] for key in ("path", "size", "sha256", "toolset", "sdk"))] += 1
+    return [("path", "size", "sha256", "toolset", "sdk", "links"), *((*row, count) for row, count in sorted(needed.items(), key=lambda item: (item[0][0].lower(), item[0][2])))]
 
 
 def stage(triplets):

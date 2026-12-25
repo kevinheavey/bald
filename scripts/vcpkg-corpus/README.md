@@ -78,11 +78,13 @@ LLD made on the original machine. `--triplet` chooses triplets.
 - `--microsoft DIR` names Microsoft's libraries on Linux. With `--accept-microsoft-license`, xwin downloads them from
   Microsoft's servers: whoever passes the flag accepts Microsoft's licence. They must stay on that machine.
   Each file is compared with the version recorded. The links go on with another version, and each
-  difference is marked so. A link that lacks a file is listed as not repeated.
+  difference is marked so. A link that lacks a file is listed as not repeated. xwin has other builds of a few files:
+  the Universal C Runtime mostly, of which `x64-static` links the code. Use `--lld` there.
 - `--lld "$(scripts/reference_lld.py lld-link)"` links with LLD too, which must give what was recorded. If it does not, the
-  machine is the cause and not Bald.
+  machine is the cause and not Bald. If the link also has another version of Microsoft's libraries, Bald is then
+  compared with what LLD makes here.
 - `--wine` then also loads the release DLLs under Wine and starts the programs with `--version` and `--help`, those of
-  Bald and those of LLD. It needs `wine` and `bwrap`, 3 GB of disk, and works for x64 and x86. They see no network and none of your files.
+  Bald and those of LLD. It needs `wine` and `bwrap`, about 1 GB of disk for Wine's files, and works for x64 and x86. They see no network and none of your files.
   Debug builds need Microsoft's debug runtime and are not run.
 - Off Windows, `pdb_facts.py` reads PDBs in place of `dbghelp.dll`. It gives the same facts.
 
@@ -95,7 +97,7 @@ scripts/vcpkg-corpus/dataset.py check DIR
 scripts/vcpkg-corpus/dataset.py publish DIR --upload  # public at once; needs a login of `hf`
 ```
 
-- `collect` needs one run of `probe:system` for each toolset. It lists the digests of all of Microsoft's libraries and of their
+- `collect` needs one run of `probe:system` with the triplets x64-dynamic and arm64-dynamic for each toolset. It lists the digests of all of Microsoft's libraries and of their
   members, by which `publish` and `check` know them.
 - `publish` takes the newest whole capture of each port and triplet. Earlier packs stay, only the index files and texts of
   `vcpkg/` are written anew, and nothing outside `vcpkg/` is touched. `--upload` runs `check` first and pins the new revision; commit `dataset.json` then.
