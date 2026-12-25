@@ -636,13 +636,13 @@ uses = ["output-apply-types", "layout-assign-symbols"]
 modules = { LocalValues = ["undefined", "ordinary", "merged"], LocalStage = ["placed_whole", "placed_merged"] }
 
 [layout-symbol-range]
-roots = ["crate::array_bounds", "crate::edges::last_code", "crate::edges::last_initialized", "crate::edges::stocked", "crate::end_value"]
+roots = ["crate::array_bounds", "crate::edges::image", "crate::edges::last_code", "crate::edges::last_initialized", "crate::edges::stocked", "crate::end_value"]
 include = ["bald_layout_merge_types::OutputSection", "bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::index", "bald_layout_merge_types::_::is_nobits", "bald_address_domains::_", "bald_elf_types::_", "bald_arithmetic::align_up_pow2"]
 opaque = ["crate::array_fallback"]
 arbitrary = true
 cases = "NamedBoundsCases"
 uses = ["output-apply-types"]
-modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], ImageEnds = ["code_exact", "data_exact", "end_exact", "stocked_exact"], NamedBounds = ["present", "absent", "array", "no_array", "packed", "spans"], RowFollows = ["follows_row"] }
+modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], ImageSections = ["image_exact", "rows"], ImageEnds = ["code_exact", "data_exact", "end_exact", "stocked_exact"], NamedBounds = ["present", "absent", "array", "no_array", "packed", "spans"], RowFollows = ["follows_row"] }
 
 [layout-user-placement]
 roots = ["crate::empty_data::_::empty"]
@@ -654,7 +654,7 @@ modules = { Straight = [], RunPacking = [], AlignUp = [], EmptyData = ["empty_ex
 roots = ["crate::ImageEdges::value"]
 cases = "ImageNamesCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-symbol-range"]
-modules = { ImageNames = ["value_exact", "serves"], PlacedNames = ["placed", "edges_whole", "spans", "kinds"], EdgeStage = ["memory", "text", "last_code", "data", "stocked_data", "bss", "cleared", "divides", "edges", "code_taken", "data_taken", "stocked_split"], LayoutEdges = ["sides"], EdgeParts = ["keeps", "spots", "home", "sits", "rests"], AddressedStage = ["addressed"] }
+modules = { ImageNames = ["value_exact", "serves"], PlacedNames = ["placed", "edges_whole", "spans", "kinds"], EdgeStage = ["memory", "text", "last_code", "data", "stocked_data", "bss", "cleared", "divides", "edges", "image_taken", "code_taken", "data_taken", "stocked_split"], LayoutEdges = ["sides"], EdgeParts = ["keeps", "spots", "home", "sits", "rests"], AddressedStage = ["addressed"] }
 
 [layout-assign-finish]
 roots = ["crate::entry::defined", "crate::entry::address"]
