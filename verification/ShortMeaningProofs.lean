@@ -444,7 +444,7 @@ private theorem give_some {ok : Bool} {ch new : Case.Change} : give ok ch = some
 private theorem field_address (w : Nat) (fit : CoreLink.Patch.Fit) : c.field base file d r (.whole .address w fit) =
     (c.number (base+r.offset) w).bind fun raw => let k := c.link.key file r.symbol
       if w == 8 then give (c.points (base+r.offset) k r.addend) (r.offset,w) else
-      give (c.file.still (base+r.offset) w && (fit != .signed && c.stands k (less raw r.addend) r.addend true ||
+      give (c.file.still (base+r.offset) w && (c.view.kind == 2 || c.immobile k) && (fit != .signed && c.stands k (less raw r.addend) r.addend true ||
         fit != .unsigned && c.stands k (less (Case.signed w raw) r.addend) r.addend true)) (r.offset,w) := rfl
 
 private theorem field_relative (w : Nat) (fit : CoreLink.Patch.Fit) : c.field base file d r (.whole .relative w fit) =
@@ -452,7 +452,7 @@ private theorem field_relative (w : Nat) (fit : CoreLink.Patch.Fit) : c.field ba
       let target := less (((base+r.offset : Nat) : Int)+Case.signed w raw) r.addend
       if r.offset != 0 && d.code && [0xe8,0xe9].contains (Elf.bytes d.data (r.offset-1)) && r.addend == -4 then
         give (c.file.still (base+r.offset) w && c.reaches k target) (r.offset,w) else
-      give (c.file.still (base+r.offset) w && c.stands k target (if d.code then r.addend+4 else r.addend) (d.code || c.plan.kind k != 3)) (r.offset,w) := rfl
+      give (c.file.still (base+r.offset) w && !c.immobile k && c.stands k target (if d.code then r.addend+4 else r.addend) (d.code || c.plan.kind k != 3)) (r.offset,w) := rfl
 
 private theorem field_branch (w : Nat) (fit : CoreLink.Patch.Fit) : c.field base file d r (.whole .branch w fit) =
     (c.number (base+r.offset) w).bind fun raw => let k := c.link.key file r.symbol
@@ -467,7 +467,7 @@ private theorem field_table (w : Nat) (fit : CoreLink.Patch.Fit) : c.field base 
 private theorem field_from (w : Nat) (fit : CoreLink.Patch.Fit) : c.field base file d r (.whole .fromTable w fit) =
     (c.number (base+r.offset) w).bind fun raw => (c.table).bind fun t => let k := c.link.key file r.symbol
       let to := less ((t : Int)+Case.signed w raw) r.addend
-      give (c.file.still (base+r.offset) w && c.stands k to r.addend true) (r.offset,w) := rfl
+      give (c.file.still (base+r.offset) w && (!c.immobile k && c.stands k to r.addend true)) (r.offset,w) := rfl
 
 private theorem field_branch_from (w : Nat) (fit : CoreLink.Patch.Fit) : c.field base file d r (.whole .branchFromTable w fit) =
     (c.number (base+r.offset) w).bind fun raw => (c.table).bind fun t => let k := c.link.key file r.symbol
@@ -505,14 +505,14 @@ private theorem field_slot (w : Nat) (fit : CoreLink.Patch.Fit) : c.field base f
       let store := old 6 == 0x62 && old 5 % 16 == 2 && old 4 % 128 == 0x7d
       let may := r.offset ≥ 2 && r.addend == -4 && ([41,42,43].contains r.code || r.code == 9 && old 3/8 == 9 && !store)
       if may && load && old 2 == 0x8b && new 2 == 0x8d && new 1 == old 1 then
-        give (quiet && (c.view.kind == 2 || c.place k != .missing) && c.stands k target 0 true) (r.offset-2,6)
+        give (quiet && !c.immobile k && c.stands k target 0 true) (r.offset-2,6)
       else if r.offset ≥ 2 && r.addend == -4 && [9,41].contains r.code && old 2 == 0xff && old 1 == 0x15 && new 2 == 0x67 && new 1 == 0xe8 then
         give (quiet && c.reaches k target) (r.offset-2,6)
       else if r.offset ≥ 2 && r.addend == -4 && [9,41].contains r.code && old 2 == 0xff && old 1 == 0x25 && new 2 == 0xe9 && c.has (a+3) [0x90] then
         give (c.file.still (a-2) 6 && (c.leads (a-1)).any (c.reaches k ·)) (r.offset-2,6)
       else
         if may && load && r.code != 9 && operandOf (old 2) register == some (new 2,new 1) then
-          let ok := quiet && c.stands k (less there 0) 0 true
+          let ok := quiet && (c.view.kind == 2 || c.immobile k) && c.stands k (less there 0) 0 true
           if r.code == 41 then give ok (r.offset-2,6) else
           let prefix_ := if r.code == 42 then old 3/8*8+old 3/4%2 else old 3/8%2*8+old 3/64%2*16+old 3/4%2
           give (ok && r.offset ≥ 3 && new 3 == prefix_) (r.offset-3,7)
@@ -536,7 +536,7 @@ theorem address_right (h : Fixed c first last) (s : Agrees x l c base file d r w
   refine ⟨rfl,?_⟩
   simp only [Bool.and_eq_true,Bool.or_eq_true] at yes
   obtain ⟨still,yes⟩ := yes
-  have here := h.number read (h.still still)
+  have here := h.number read (h.still still.1)
   have small := number_small image_small here
   have first : (less raw r.addend,r.addend) ∈ leadsTo c base r width := by simp [leadsTo,read]
   have second : (less (Case.signed width raw) r.addend,r.addend) ∈ leadsTo c base r width := by simp [leadsTo,read]
@@ -654,7 +654,7 @@ theorem reaches_plain (h : Fixed c first last) {k : Key} {a : Nat} {n : Int} (ok
   unfold Case.reaches at ok
   rw [h.free] at ok
   simp only [Bool.false_eq_true,ite_false] at ok
-  exact ok
+  exact (Bool.and_eq_true_iff.mp ok).2
 
 /-- Code that goes to a place runs the function there, or the one that its resolver chooses. -/
 theorem Agrees.goes (h : Fixed c first last) (s : Agrees x l c base file d r width t kind size) {q : Nat × Int} (mem : q ∈ leadsTo c base r width)
@@ -720,8 +720,8 @@ theorem relative_right (h : Fixed c first last) (s : Agrees x l c base file d r 
     · have seen : (d.code || c.plan.kind (c.link.key file r.symbol) != 3) = true := by simp [s.sort_,ten]
       rw [seen] at yes
       obtain ⟨w,word,_,same⟩ := s.seen h mem (less_small _ _) way yes.2
-      exact value yes.1 w word same
-    · exact value yes.1 _ (by simp only [Layout.word,ten,ite_false]) (s.plain ten _ mem way _ yes.2).2
+      exact value yes.1.1 w word same
+    · exact value yes.1.1 _ (by simp only [Layout.word,ten,ite_false]) (s.plain ten _ mem way _ yes.2).2
 
 theorem branch_right (h : Fixed c first last) (s : Agrees x l c base file d r 4 t kind size) {fit : CoreLink.Patch.Fit} {ch : Case.Change} {gap : Nat}
     (code : r.code = 4) (ok : c.field base file d r (.whole .branch 4 fit) = some ch) : ch = (r.offset,4) ∧ Right x l c base r t kind size gap := by
@@ -800,7 +800,7 @@ theorem from_right (h : Fixed c first last) (s : Agrees x l c base file d r 8 t 
   simp only [Bool.and_eq_true] at yes
   have here := h.number read (h.still yes.1)
   refine ⟨rfl,?_⟩
-  obtain ⟨w,word,_,same⟩ := s.seen h (q := (less ((got : Int)+Case.signed 8 raw) r.addend,r.addend)) (by simp [leadsTo,read,table]) (less_small _ _) (.inl rfl) yes.2
+  obtain ⟨w,word,_,same⟩ := s.seen h (q := (less ((got : Int)+Case.signed 8 raw) r.addend,r.addend)) (by simp [leadsTo,read,table]) (less_small _ _) (.inl rfl) yes.2.2
   unfold Right Means
   simp only [code,formula,s.same _ table,word]
   refine holds_there (number_small image_small here) here (.inr ⟨rfl,rfl⟩) ?_
@@ -1146,7 +1146,7 @@ theorem slot_right (h : Fixed c first last) (s : Agrees x l c base file d r widt
       · intro f hf
         cases hf
         rw [show base+(r.offset-2)+2 = base+r.offset by omega]
-        exact field yes.1 yes.2
+        exact field yes.1.1 yes.2
     · rename_i one
       simp only [beq_iff_eq] at one
       obtain ⟨yes,rfl⟩ := give_some.mp ok
@@ -1172,7 +1172,7 @@ theorem slot_right (h : Fixed c first last) (s : Agrees x l c base file d r widt
       · intro f hf
         cases hf
         rw [show base+(r.offset-3)+3 = base+r.offset by omega]
-        exact field yes.1 yes.2
+        exact field yes.1.1 yes.2
   · left
     obtain ⟨yes,rfl⟩ := give_some.mp ok
     simp only [Bool.and_eq_true] at yes
