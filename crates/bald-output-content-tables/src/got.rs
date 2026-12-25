@@ -1,33 +1,167 @@
 use anyhow::{Context, Result, bail};
+use bald_aarch64_memtag::relocations::Tags;
 use bald_elf_arch_dynamic::dtv_bias;
 use bald_elf_types::Arch;
 use bald_error::implementation::integer_context as int_context;
 use bald_got_key::{GotEntry, GotTarget};
+use bald_got_types::GotTable;
 use bald_got_types::words::{Module, Variable, Word};
-use bald_input_types::{FileId, InputSymbolId};
-use bald_layout_merge_types::OutputSectionId;
+use bald_input_types::{FileId, FileRef, InputSymbolId, SymbolValue};
+use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
+use bald_layout_placement::Placement;
+
 use bald_layout_types::GlobalSet;
 use bald_output_apply_types::RelocationLayout;
 use bald_parallel_write::image::ImageMut;
 use bald_resolve_types::{Definition, Resolution};
 use std::ops::Range;
 
-/// True for GLOB_DAT, or an unapplied base-relative slot not packed in RELR.
-/// The loader supplies the slot without reading its current contents.
-fn loader_fills(layout: &RelocationLayout<'_, '_>, imports: &GlobalSet, target: GotTarget) -> bool {
-    let Some(unapplied) = layout.unapplied else {
-        return false;
-    };
-    let relative = layout.pie && !unapplied.relr && !unapplied.apply_relative;
-    match target {
-        GotTarget::Global(global) => {
-            imports.contains(&global)
-                || (relative && layout.global_flags[global.index()] & bald_reloc_scan::GF_BASE_REL != 0)
+/// What decides about the numbers that the linker stores in the slots.
+struct Slots<'a, 'file, 'link> {
+    table: &'a GotTable,
+    files: &'a [FileRef<'file>],
+    symbols: &'a [&'link [SymbolValue]],
+    resolution: &'a Resolution<'file>,
+    flags: &'a [u8],
+    placements: &'a [&'link mut [Placement]],
+    merged: (&'a [FragMap<'link>], &'a [OutputSection]),
+    /// Targets with a memory tag, in a file that can move.
+    tags: Option<&'a Tags>,
+    /// Which places stay zero until the loader fills them.
+    filled: Option<Filled>,
+    module: Module,
+}
+
+struct Filled {
+    /// Names with a GLOB_DAT record.
+    imports: GlobalSet,
+    /// Addresses in this file, too: each has a record that isn't packed in RELR.
+    relative: bool,
+}
+
+#[cold]
+fn undefined(name: &[u8]) -> anyhow::Error {
+    // A deferred-undefined slot target (`call *___tls_get_addr@GOT`
+    // kept with no definition) has no address to store.
+    bald_error::resolution(format!(
+        "undefined symbol {} (reference survived TLS relaxation)",
+        String::from_utf8_lossy(name)
+    ))
+}
+
+impl Slots<'_, '_, '_> {
+    /// The numbers for the two words of an entry. Most have only one word. The linker leaves a word alone if the loader
+    /// writes it without reading it, or if [`bald_aarch64_pauth_got`] does.
+    #[inline(always)]
+    fn stored(&self, entry: GotEntry) -> Result<[Option<u64>; 2]> {
+        Ok(match entry {
+            GotEntry::Addr(_) | GotEntry::AddrAt(..) => {
+                let (target, addend) = self.table.address_entry(entry).context("missing addended GOT target")?;
+                [self.address(target, addend)?, None]
+            }
+            GotEntry::DtpOff(_) | GotEntry::DtpOffAt(..) => {
+                let (target, addend) = self.table.dtpoff_entry(entry).context("missing GOT DTP-relative target")?;
+                let [_, place] = self.module.index(self.variable(target)?);
+                [number(place, addend), None]
+            }
+            // A shared library has records for all of these words.
+            GotEntry::TpOff(_) | GotEntry::TpOffAt(..) | GotEntry::NegTpOff(_) if self.module.shared => [None, None],
+            GotEntry::TpOff(_) | GotEntry::TpOffAt(..) => {
+                let (target, addend) = self.table.tpoff_entry(entry).context("missing GOT TP-relative target")?;
+                [number(self.module.thread_offset(self.variable(target)?), addend), None]
+            }
+            GotEntry::NegTpOff(target) => match self.module.thread_offset(self.variable(target)?) {
+                Word::Stored(value) => [Some(value.wrapping_neg()), None],
+                Word::Loaded(..) => [None, None],
+            },
+            GotEntry::TlsIndex(target) => {
+                let [module, place] = self.module.index(self.variable(target)?);
+                [number(module, 0), number(place, 0)]
+            }
+            GotEntry::TlsLdIndex => [number(self.module.number(), 0), None],
+            GotEntry::TlsDesc(_) | GotEntry::AuthAddr(_) | GotEntry::AuthTlsDesc(_) => [None, None],
+        })
+    }
+
+    #[inline(always)]
+    fn address(&self, target: GotTarget, addend: i64) -> Result<Option<u64>> {
+        if let Some(size) = self.tagged_size(target) {
+            // An out-of-object addend is undone in the place; the
+            // loader supplies the tagged base and its RELA addend.
+            return Ok(Some(if addend < 0 || addend as u64 >= size { addend.wrapping_neg() as u64 } else { 0 }));
         }
-        GotTarget::Local(file, symbol) => {
-            let symbol = &layout.files[file.index()].symbols[symbol.index()];
-            relative && !symbol.is_abs() && !symbol.is_undef()
+        if self.loader_fills(target) {
+            return Ok(None);
         }
+        // Without an addend, the pieces of merged sections don't matter.
+        if addend != 0
+            && let Some(value) =
+                bald_reloc::merged_got_value(self.files, self.placements, self.merged, (target, addend))?
+        {
+            return Ok(Some(value));
+        }
+        Ok(Some(self.value(target)?.wrapping_add(addend as u64)))
+    }
+
+    #[inline(always)]
+    fn tagged_size(&self, target: GotTarget) -> Option<u64> {
+        let tags = self.tags?;
+        match target {
+            GotTarget::Global(global) => tags.global_size(self.files, self.resolution, global),
+            GotTarget::Local(file, symbol) => tags.size(self.files, self.resolution, InputSymbolId::new(file, symbol)),
+        }
+    }
+
+    /// The loader supplies the slot without reading its current contents.
+    #[inline(always)]
+    fn loader_fills(&self, target: GotTarget) -> bool {
+        let Some(filled) = &self.filled else { return false };
+        match target {
+            GotTarget::Global(global) => {
+                filled.imports.contains(&global)
+                    || (filled.relative && self.flags[global.index()] & bald_reloc_scan::GF_BASE_REL != 0)
+            }
+            GotTarget::Local(file, symbol) => {
+                let symbol = &self.files[file.index()].symbols[symbol.index()];
+                filled.relative && !symbol.is_abs() && !symbol.is_undef()
+            }
+        }
+    }
+
+    #[inline(always)]
+    fn value(&self, target: GotTarget) -> Result<u64> {
+        match target {
+            GotTarget::Global(global) => {
+                let name = &self.resolution.globals[global.index()];
+                match name.value(self.resolution.values.get(global)) {
+                    Some(value) => Ok(value),
+                    None => Err(undefined(name.name())),
+                }
+            }
+            GotTarget::Local(file, symbol) => Ok(self.symbols[file.index()][symbol.index()].resolved_value()),
+        }
+    }
+
+    #[inline(always)]
+    fn variable(&self, target: GotTarget) -> Result<Variable> {
+        if let GotTarget::Global(global) = target {
+            if self.flags[global.index()] & bald_reloc_scan::GF_INTERPOSABLE != 0 {
+                return Ok(Variable::Bound);
+            }
+            if matches!(self.resolution.globals[global.index()].def, Definition::WeakUndef) {
+                return Ok(Variable::Missing);
+            }
+        }
+        Ok(Variable::Own(self.value(target)?))
+    }
+}
+
+/// The number to store, if the loader doesn't write this word.
+#[inline(always)]
+fn number(word: Word, addend: i64) -> Option<u64> {
+    match word {
+        Word::Stored(value) => Some(value.wrapping_add_signed(addend)),
+        Word::Loaded(..) => None,
     }
 }
 
@@ -58,47 +192,22 @@ pub fn write(
     // Only PIC outputs emit base-relative GOT records. Fixed images
     // retain their absolute addresses when no loader record fills them.
     let memtag = dynamic.filter(|_| layout.pie).and_then(|dynamic| dynamic.memtag);
-    let tagged_size = |target| {
-        memtag.and_then(|tags| match target {
-            GotTarget::Global(global) => tags.global_size(layout.files, resolution, global),
-            GotTarget::Local(file, symbol) => tags.size(layout.files, resolution, InputSymbolId::new(file, symbol)),
-        })
-    };
-    let target_value = |target: GotTarget| -> Result<u64> {
-        Ok(match target {
-            GotTarget::Global(index) => {
-                let global = &resolution.globals[index.index()];
-                // A deferred-undefined slot target (`call *___tls_get_addr@GOT`
-                // kept with no definition) has no address to store.
-                let Some(value) = global.value(resolution.values.get(index)) else {
-                    return Err(bald_error::resolution(format!(
-                        "undefined symbol {} (reference survived TLS relaxation)",
-                        String::from_utf8_lossy(global.name())
-                    )));
-                };
-                value
-            }
-            GotTarget::Local(file, section) => layout.values[file.index()][section.index()].resolved_value(),
-        })
+    // Without a set of names yet, which only the last two ways to write need.
+    let mut slots = Slots {
+        table: layout.got,
+        files: layout.files,
+        symbols: layout.values,
+        resolution,
+        flags: layout.global_flags,
+        placements: layout.placements,
+        merged: (layout.merge, layout.outsecs),
+        tags: memtag,
+        filled: None,
+        module,
     };
     let loader_bound = |target: GotTarget| -> bool {
         matches!(target, GotTarget::Global(index)
             if layout.global_flags[index.index()] & bald_reloc_scan::GF_INTERPOSABLE != 0)
-    };
-    let weak_undefined = |target: GotTarget| -> bool {
-        matches!(target, GotTarget::Global(index)
-            if matches!(resolution.globals[index.index()].def, Definition::WeakUndef))
-    };
-    let dtp_value = |target| -> Result<u64> {
-        Ok(if weak_undefined(target) { 0 } else { target_value(target)?.wrapping_sub(tls_base) }
-            .wrapping_sub(dtv_bias(layout.arch)))
-    };
-    let variable = |target| -> Result<Variable> {
-        Ok(match target {
-            _ if loader_bound(target) => Variable::Bound,
-            _ if weak_undefined(target) => Variable::Missing,
-            GotTarget::Global(_) | GotTarget::Local(..) => Variable::Own(target_value(target)?),
-        })
     };
     let word =
         usize::try_from(layout.arch.got_entry_size()).map_err(|e| int_context(e, "ELF word size exceeds usize"))?;
@@ -195,21 +304,18 @@ pub fn write(
         address_slots(output, section(), first, count)?;
         return Ok(());
     }
-    let imports = layout.unapplied.map(|unapplied| GlobalSet::from_slice(unapplied.glob_dat, resolution.globals.len()));
+    slots.filled = layout.unapplied.map(|unapplied| Filled {
+        imports: GlobalSet::from_slice(unapplied.glob_dat, resolution.globals.len()),
+        relative: layout.pie && !unapplied.relr && !unapplied.apply_relative,
+    });
     // Fixed-width ordinary slots need one range check, including local targets.
     // Reserved ABI words above remain outside the entries' contiguous span.
     if word == 8 && !big && layout.got.entries.len() >= 64 {
         let written = if memtag.is_none() && layout.unapplied.is_none() {
-            write_addresses(output, section(), &layout.got.entries, target_value)?
+            write_addresses(output, section(), &layout.got.entries, |target| slots.value(target))?
         } else {
             write_addresses(output, section(), &layout.got.entries, |target| {
-                if tagged_size(target).is_some()
-                    || imports.as_ref().is_some_and(|imports| loader_fills(layout, imports, target))
-                {
-                    Ok(0)
-                } else {
-                    target_value(target)
-                }
+                Ok(slots.address(target, 0)?.unwrap_or(0))
             })?
         };
         if written {
@@ -241,66 +347,12 @@ pub fn write(
     for &(entry, got_offset) in &layout.got.entries {
         // The preflight above proved every write fits the section.
         let output_offset = || section_start + got_offset as usize;
-        match entry {
-            GotEntry::Addr(_) | GotEntry::AddrAt(..) => {
-                let (target, addend) = layout.got.address_entry(entry).context("missing addended GOT target")?;
-                if let Some(size) = tagged_size(target) {
-                    // An out-of-object addend is undone in the place; the
-                    // loader supplies the tagged base and its RELA addend.
-                    let value = if addend < 0 || addend as u64 >= size { addend.wrapping_neg() as u64 } else { 0 };
-                    put(output, output_offset(), value);
-                } else if !imports.as_ref().is_some_and(|imports| loader_fills(layout, imports, target)) {
-                    let merged = bald_reloc::merged_got_value(
-                        layout.files,
-                        layout.placements,
-                        (layout.merge, layout.outsecs),
-                        (target, addend),
-                    )?;
-                    let value = match merged {
-                        Some(value) => value,
-                        None => target_value(target)?.wrapping_add(addend as u64),
-                    };
-                    put(output, output_offset(), value);
-                }
-            }
-            GotEntry::DtpOff(_) | GotEntry::DtpOffAt(..) => {
-                let (target, addend) = layout.got.dtpoff_entry(entry).context("missing GOT DTP-relative target")?;
-                if !loader_bound(target) {
-                    let value = dtp_value(target)?.wrapping_add_signed(addend);
-                    put(output, output_offset(), value);
-                }
-            }
-            GotEntry::TpOff(_) | GotEntry::TpOffAt(..) => {
-                let (target, addend) = layout.got.tpoff_entry(entry).context("missing GOT TP-relative target")?;
-                // A shared library has records for all of these words.
-                if !layout.shared
-                    && let Word::Stored(value) = module.thread_offset(variable(target)?)
-                {
-                    put(output, output_offset(), value.wrapping_add_signed(addend));
-                }
-            }
-            GotEntry::NegTpOff(target) => {
-                if !layout.shared
-                    && let Word::Stored(value) = module.thread_offset(variable(target)?)
-                {
-                    put(output, output_offset(), value.wrapping_neg());
-                }
-            }
-            GotEntry::TlsIndex(target) => {
-                let [number, place] = module.index(variable(target)?);
-                if let Word::Stored(value) = number {
-                    put(output, output_offset(), value);
-                }
-                if let Word::Stored(value) = place {
-                    put(output, output_offset() + word, value);
-                }
-            }
-            GotEntry::TlsLdIndex => {
-                if let Word::Stored(value) = module.number() {
-                    put(output, output_offset(), value);
-                }
-            }
-            GotEntry::TlsDesc(_) | GotEntry::AuthAddr(_) | GotEntry::AuthTlsDesc(_) => {}
+        let [first, second] = slots.stored(entry)?;
+        if let Some(value) = first {
+            put(output, output_offset(), value);
+        }
+        if let Some(value) = second {
+            put(output, output_offset() + word, value);
         }
     }
     bald_aarch64_pauth_got::write_schemas(
