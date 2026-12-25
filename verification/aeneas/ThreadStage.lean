@@ -135,6 +135,47 @@ theorem threads (N : Near rules T order ss ss' n low top) (R : Runs (ss'.map sta
         obtain ⟨p,q⟩ := (Bool.and_eq_true _ _).mp o
         exact y (B.zeros m k u t before g f ⟨N₀ m k u t before g f l.1,p⟩ l ((zero_bits u).mp q))
 
+/-- **Each thread-local section ends before the next one starts,** in a thread's copy of the block. -/
+theorem discrete (N : Near rules T order ss ss' n low top) (B : Block ss')
+    (N₀ : ∀ (i j : Nat) s t, i < j → ss'[i]? = some s → ss'[j]? = some t → loaded t → loaded s) (covers : DefaultStage.Covers order ss' a) :
+    Discrete a.outputs := by
+  have kind (x : Step.Section) (lx : local_ x) : LoadPlace.overlay x = true ↔ x.sh_type.val = 8 := by
+    unfold LoadPlace.overlay
+    rw [lx.2,Bool.true_and]; exact zero_bits x
+  have next {k k' : Nat} {t t' : Step.Section} (lt : k < k') (f : ss'[k]? = some t) (f' : ss'[k']? = some t') (l : local_ t) (l' : local_ t') :
+      LoadBody.fin t ≤ t'.addr.val := by
+    cases o' : LoadPlace.overlay t' with
+    | false =>
+      refine N.ahead k k' t t' lt f f' l.1 l'.1 ?_ o'
+      cases o : LoadPlace.overlay t with
+      | false => rfl
+      | true => rw [(kind t' l').mpr (B.zeros k k' t t' lt f f' l l' ((kind t l).mp o))] at o'; cases o'
+    | true =>
+      refine N.threads k k' t t' lt f f' (fun m a b => ?_) o' ?_
+      · obtain ⟨x,fx,lx,ax⟩ := B.run k k' t t' (Nat.le_of_lt lt) f f' l l' m a b
+        refine ⟨x,fx,lx.1,?_,ax⟩
+        show (x.flags &&& 1024#u64 != 0#u64) = true
+        rw [SectionStep.flag x.flags 1024#u64 10 rfl]; exact lx.2
+      · by_cases o : LoadPlace.overlay t = true
+        · exact .inl o
+        refine .inr fun m u before g => ?_
+        cases w : LoadPlace.overlay u with
+        | false => rfl
+        | true =>
+          have w' : (u.flags.val.testBit 10 && LoadPlace.zero u) = true := w
+          have lu : local_ u := ⟨N₀ m k u t before g f l.1,((Bool.and_eq_true _ _).mp w').1⟩
+          exact absurd ((kind t l).mpr (B.zeros m k u t before g f lu l ((kind u lu).mp w))) o
+  intro x y o o' lt f f' m t m' t'
+  obtain ⟨i,id,s,h,rfl,g,l,e⟩ := covers.at_ x o f m
+  obtain ⟨j,id',s',h',rfl,g',l',e'⟩ := covers.at_ y o' f' m'
+  have ls : local_ s := ⟨l,by rw [e] at t; exact t⟩
+  have ls' : local_ s' := ⟨l',by rw [e'] at t'; exact t'⟩
+  rw [show o.addr = s.addr by rw [e]; rfl,show o.size = s.size by rw [e]; rfl,show o'.addr = s'.addr by rw [e']; rfl,show o'.size = s'.size by rw [e']; rfl]
+  rcases Nat.lt_trichotomy i j with u|rfl|u
+  · exact .inl (next u g g' ls ls')
+  · rw [h] at h'; cases h'; omega
+  · exact .inr (next u g' g ls' ls)
+
 /-- **The first section has the alignment of the block,** and the lowest address. -/
 theorem leading (N : Near rules T order ss ss' n low top) (B : Block ss')
     (N₀ : ∀ (i j : Nat) s t, i < j → ss'[i]? = some s → ss'[j]? = some t → loaded t → loaded s) (covers : DefaultStage.Covers order ss' a)
@@ -221,5 +262,6 @@ theorem leading (N : Near rules T order ss ss' n low top) (B : Block ss')
   exact Nat.mod_eq_zero_of_dvd (Nat.dvd_trans div (Nat.dvd_of_mod_eq_zero (N.level s mx ls.1)))
 
 #print axioms threads
+#print axioms discrete
 #print axioms leading
 end ThreadStage

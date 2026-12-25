@@ -77,9 +77,10 @@ theorem placed (total : SectionKeys.Total σ)
           ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged →
             a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →
             Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
-            Sited (outs.val.map staged) a ∧
+            Sited (outs.val.map staged) a ∧ DefaultStage.Alone a ∧
             (Threaded outs ss (A.memory.val + ((ss.map LoadCosts.hang).sum + o.word.val)) →
-              LayoutPlaces.Threads (a.outputs.map TlsStage.view) a.loads ∧ LayoutPlaces.Leading (a.outputs.map TlsStage.view)) ∧
+              LayoutPlaces.Threads (a.outputs.map TlsStage.view) a.loads ∧ LayoutPlaces.Leading (a.outputs.map TlsStage.view) ∧
+                LayoutPlaces.Discrete a.outputs) ∧
             -- RELRO covers what only startup changes, and nothing that changes later.
             (o.relro = true → 4096 ∣ UScalar.val (ty := .U64) o.pages.relro → Plain o T ss → ∀ uses : Nat → LayoutPlaces.Use,
               (∀ (k : Nat) s s', outs.val[k]? = some s → DefaultOrder.Kept now s s' → loaded s' →
@@ -246,7 +247,7 @@ theorem placed (total : SectionKeys.Total σ)
         have := plain.stored x (List.mem_of_getElem? h) kept zero
         rw [own] at this; cases this
   refine ⟨loaded_,last,finish,bss,ss,ss',out,row,loads,shields,filed,fun a outputs segments ends paged heads => ?_⟩
-  obtain ⟨sited,covers,runs,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
+  obtain ⟨sited,covers,alone,runs,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
   -- There are at most 20 LOADs.
   have few : v.val.length ≤ 20 := by
     obtain ⟨v',run',loads_⟩ := LoadGroups.grouped r (over grouped outs') order.slice (ss.map grouped) (ordered row) R.grouping.1
@@ -287,7 +288,7 @@ theorem placed (total : SectionKeys.Total σ)
       unfold SectionLoads.perm
       rw [show SectionLoads.writable (grouped s) = SectionLoads.writable (grouped t) from w,
         show ((grouped s).flags &&& 4#u64 != 0#u64) = ((grouped t).flags &&& 4#u64 != 0#u64) from x]
-  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,?threads,?relro,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
+  refine ⟨sited.earlier (by simp [len]) fun k x y f f' => ?_,alone,?threads,?relro,closed,extent,fun relro => fenced (ahead relro),held,?_⟩
   case relro =>
     intro relro own plain uses fits
     refine LayoutRelro.covered (order := order.slice) (shields plain) covers (fenced (ahead relro)) relro paged.small own loads.keeps
@@ -354,7 +355,8 @@ theorem placed (total : SectionKeys.Total σ)
       | true => have := (loads.near.hangs h all_ s m l v).2; omega
       | false => have := (loads.near.below s m l v).2; omega
     refine ⟨ThreadStage.threads loads.near runs B' front' covers alloc (fun s m l => ?_) fun s m l t mt lt => ?_,
-      ThreadStage.leading loads.near B' front' covers alloc (fun s m l => ?_) (fun s m l => ?_) (most := align.val) (fun s m l => ?_) fun i s f l first_ => ?_⟩
+      ThreadStage.leading loads.near B' front' covers alloc (fun s m l => ?_) (fun s m l => ?_) (most := align.val) (fun s m l => ?_) fun i s f l first_ => ?_,
+      ThreadStage.discrete loads.near B' front' covers⟩
     · obtain ⟨s₀,m₀,-,e,-⟩ := same m l; rw [e]; exact power m₀
     · obtain ⟨t₀,m₀,l₀,e,-⟩ := same mt lt
       have a := given.room t₀ m₀ l₀

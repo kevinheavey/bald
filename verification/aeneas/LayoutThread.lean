@@ -26,6 +26,42 @@ theorem threads_of_lanes {ss : List Mir.Section} {loads : List LinkReference.Pro
 /-- The section with the lowest address has the alignment of the whole block. -/
 def Leading (ss : List Mir.Section) : Prop := ∀ s ∈ ss, Holds s → (∀ t ∈ ss, Holds t → s.addr ≤ t.addr) → ∀ t ∈ ss, Holds t → s.addr % t.align = 0
 
+/-- No two thread-local sections share memory in a thread, `.tbss` included. -/
+def Discrete (os : List Out.Section) : Prop := ∀ (i j : Nat) o o', i < j → os[i]? = some o → os[j]? = some o' → o.flags.val.testBit 1 → o.flags.val.testBit 10 →
+  o'.flags.val.testBit 1 → o'.flags.val.testBit 10 → o.addr.val + o.size.val ≤ o'.addr.val ∨ o'.addr.val + o'.size.val ≤ o.addr.val
+
+theorem copies_apart {uses : Nat → Use} {before : List Out.Section} {a : BaldStage.Addresses} {i : LayoutImage} (S : Sited before a) (D : Drawn a i)
+    (own : Discrete a.outputs) : LayoutImage.apart ((i.threads (rooms uses before)).map fun (_,p) => (p.addr,p.size)) = true := by
+  refine LayoutImage.pairs_apart ?_
+  rw [List.pairwise_map]
+  unfold LayoutImage.threads LayoutImage.all rooms
+  rw [List.pairwise_filter,List.pairwise_iff_getElem]
+  intro x y hx hy lt bx by_
+  rw [List.length_zip] at hx hy
+  simp only [List.getElem_zip,D.places,List.getElem_mapIdx,List.getElem_map] at bx by_ ⊢
+  simp only [D.places,List.length_mapIdx,List.length_map] at hx hy
+  have hx' : x < a.outputs.length := by omega
+  have hy' : y < a.outputs.length := by omega
+  have fx := List.getElem?_eq_getElem hx'
+  have fy := List.getElem?_eq_getElem hy'
+  have ex := List.getElem?_eq_getElem (l := before) (i := x) (by omega)
+  have ey := List.getElem?_eq_getElem (l := before) (i := y) (by omega)
+  have both {n : Nat} {o o' : Out.Section} (f : before[n]? = some o) (f' : a.outputs[n]? = some o')
+      (b : ((place o').size != 0 && (room (uses n) o).thread) = true) : o'.flags.val.testBit 1 ∧ o'.flags.val.testBit 10 := by
+    obtain ⟨flags,-⟩ := S.same.2 n o o' f f'
+    simp only [Bool.and_eq_true,bne_iff_ne] at b
+    have alloc : o'.flags.val.testBit 1 := by
+      by_contra no
+      exact b.1 (by simp [place,no])
+    have := b.2
+    rw [flags] at alloc ⊢
+    exact ⟨alloc,by simpa [room,alloc] using this⟩
+  have lx := both ex fx bx
+  have ly := both ey fy by_
+  have := own x y _ _ lt fx fy lx.1 lx.2 ly.1 ly.2
+  simp only [place,lx.1,ly.1,ite_true]
+  omega
+
 /-- The row of PT_TLS. -/
 def threadHeader (t : Mir.Header) : SystemLink.Stages.Header := (⟨7,t.offset,t.vaddr,t.filesz,t.memsz⟩,4,t.align)
 
@@ -155,5 +191,6 @@ theorem block {uses : Nat → Use} {before : List Out.Section} {a : BaldStage.Ad
       | false => exact .inr ((pointer sh t e).trans (pointer_same t two width).symm)
 
 #print axioms block
+#print axioms copies_apart
 
 end LayoutPlaces

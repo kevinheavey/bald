@@ -109,6 +109,11 @@ structure Loads (outs outs' : Slice Step.Section) (order : Slice LoadBody.Id) (o
   /-- The addresses go from the end of the headers to `top`, which the sizes and the number of LOADs `n` limit. -/
   near : Near (ruled o bss) T order ss ss' n (UScalar.val (ty := .U64) o.base + UScalar.val (ty := .U64) o.headers) top
 
+/-- Each LOAD has pages of its own, and its part of the file is there. -/
+structure Alone (a : BaldStage.Addresses) : Prop where
+  pages : a.loads.Pairwise fun h k => Mir.up (h.segment.vaddr + h.segment.memsz) a.page ≤ k.segment.vaddr
+  extent : ∀ h ∈ a.loads, h.segment.filesz ≠ 0 → h.segment.offset + h.segment.filesz ≤ a.finish
+
 /-- The output sections are those of the order, apart from sections that are not loaded. Only offsets of sections without memory differ. -/
 structure Covers (order : Slice LoadBody.Id) (ss' : List Step.Section) (a : BaldStage.Addresses) : Prop where
   at_ : ∀ (k : Nat) o, a.outputs[k]? = some o → o.flags.val.testBit 1 → ∃ (i : Nat) (id : LoadBody.Id) (t : Step.Section), order.val[i]? = some id ∧ LoadBody.number id = k ∧
@@ -144,7 +149,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
       FilePlaces.Placed (over filed outs') (over filed final_) order finish.val A.file.val ∧
       ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged → a.segments = A.segments.val.map (fun g => final (mapped g)) →
         a.finish = finish.val → Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
-        Sited (outs.val.map staged) a ∧ Covers order ss' a ∧ Runs (ss'.map staged) a ∧ Ends (ruled o bss) T ss ss' a ∧
+        Sited (outs.val.map staged) a ∧ Covers order ss' a ∧ Alone a ∧ Runs (ss'.map staged) a ∧ Ends (ruled o bss) T ss ss' a ∧
           (o.separate = .Loadable → ∀ h ∈ a.loads, h.segment.offset + h.segment.filesz ≤ a.finish) ∧
           (RelroPlace.Ahead (ruled o bss) T ss ss' → Fenced A.relro a) ∧ ∃ low ≤ o.base.val, o.base.val < low + UScalar.val (ty := .U64) o.pages.load ∧ Held low A.memory.val ((ss.map LoadCosts.hang).sum + o.word.val) a := by
   unfold assign at run
@@ -354,7 +359,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
   have L₀ := (laid a₀ segments ends ⟨paged.small,paged.divides,paged.valid⟩).1
   obtain ⟨down,-,close⟩ := down
   have sizes : size.val + base'.val = o.headers.val + o.base.val := sizes
-  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,?covers,L.runs,(laid a segments ends paged).2.1,
+  refine ⟨refiled (sited N L₀ rfl (show a.headers ≤ size.val by omega)) same,?covers,⟨L.pages,L.extent⟩,L.runs,(laid a segments ends paged).2.1,
     fun e => (laid a segments ends paged).2.2.1 (by show DefaultCalls.separate o.separate = _; rw [e]; rfl),fun ahead some_ => ?_,base'.val,down,close,?_⟩
   case covers =>
     refine ⟨fun k x f on => ?_,fun x mem on => ?_,fun t mem l => ?_⟩
