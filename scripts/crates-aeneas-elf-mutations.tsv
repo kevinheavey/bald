@@ -960,3 +960,16 @@ PropertyFoldNotes	gnu-property-fold	src/lib.rs	self.bits |= bits	self.bits &= bi
 PropertyFoldFiles	gnu-property-fold	src/lib.rs	self.earlier &= self.bits	self.earlier |= self.bits	some 1	some 3	PropertyFold	shared
 PropertyFoldMissing	gnu-property-fold	src/lib.rs	if self.files == files	if self.files <= files	some 0	some 3	PropertyFold	shared
 PropertyFoldCount	gnu-property-fold	src/lib.rs	if self.file == file 	if self.file > file 	some 0	some 1	PropertyFold	shared
+TraceWidth	sframe	src/lib.rs	        1 => Some(2),	        1 => Some(4),	[some 1, some 2, some 4, none]	[some 1, some 4, some 4, none]	TraceSteps	width_ok
+TraceEnd	sframe	src/lib.rs	        if end > fres_end {	        if end > fres_end + 1 {	none	some (1, 50)	TraceTable	table_ok
+TraceGap	sframe	src/lib.rs	if !start.is_multiple_of(8) {	if !start.is_multiple_of(4) {	none	some (some 4)	TraceNext	next_ok
+TraceSite	sframe	src/lib.rs	.filter(|rela| rela.r_offset == at)	.filter(|rela| rela.r_offset >= at)	none	some 0	TraceKeep	keep_round
+TracePointers	sframe	src/lib.rs	        frame_pointer &= next.frame_pointer;	        frame_pointer |= next.frame_pointer;	some false	some true	TraceSection	section_loop
+TraceFrom	sframe	src/lib.rs	&bytes8(distance.wrapping_sub(at as u64), be)	&bytes8(distance, be)	[228, 15]	[0, 16]	TraceStore	write_start_ok
+TraceStepsFrom	sframe	src/lib.rs	.copy_from_slice(&input[fde.fres..fde.fres + fde.fre_len]);	.copy_from_slice(&input[fde.at..fde.at + fde.fre_len]);	[0, 3, 8]	[0, 0, 0]	TraceRow	write_input_ok
+TraceOwnCount	sframe	src/lib.rs	let num_fres = fde.fres.len() as u32 / 3;	let num_fres = fde.fres.len() as u32 / 2;	[2]	[3]	TraceOwn	write_synthetic2_ok
+TraceOffset	sframe	src/lib.rs	let rows = (fre_start + fre_at, fre_at as u32);	let rows = (fre_start + fre_at, fre_start as u32);	[0]	[48]	TraceLoop	written_round
+TraceTotal	sframe	src/lib.rs	(16, fre_bytes)	(16, fre_bytes + 1)	[6]	[7]	TraceHead	header_ok
+TraceSorted	sframe	src/lib.rs	table[3] |= F_FDE_SORTED;	table[3] &= F_FDE_SORTED;	[3]	[1]	TraceJoined	written_ok
+TraceStart	sframe	src/lib.rs	starts.push((value.wrapping_add_signed(fde.addend), starts.len()));	starts.push((value.wrapping_add_signed(fde.addend + 1), starts.len()));	some [4100]	some [4101]	TraceStarts	functions_loop
+TraceBoth	sframe	src/lib.rs	plan.fdes.extend_from_slice(&input.fdes);	plan.fdes.extend_from_slice(&[]);	some 2	some 1	TraceJoin	join_loop_ok
