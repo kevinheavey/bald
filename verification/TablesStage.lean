@@ -147,15 +147,15 @@ def asks (o : Asked) (i : Nat) : Bool := i != 0 && match t.symbol i, t.attribute
 /-- Names that linkers define without being asked: some limits of the image, one symbol for each version, and those of `others`. -/
 def harmless (versions : List (List Nat)) (others : HashSet (List Nat)) (i : Nat) (s : View.Symbol) : Bool :=
   let name := ofLetters s.name
-  (["_edata","__bss_start","_end"].contains name || name.startsWith "__start_" || name.startsWith "__stop_") &&
+  limits.contains name || (name.startsWith "__start_" || name.startsWith "__stop_") &&
       (t.attributes i).any (fun (info,_,_) => info % 16 == 0) ||
     versions.contains s.name && t.section_ i == some 0xfff1 || others.contains s.name
 
-/-- Whether the hash tables lead to exactly the defined names. -/
+/-- Whether the hash tables lead to exactly the names with a definition or an address here. A function of a library can have its address in this file. -/
 def finds (count : Nat) : Bool :=
   let symbols := (List.range count).map t.symbol
   let names := symbols.map fun s => (s.map View.Symbol.name).getD []
-  let defined := symbols.zipIdx.filterMap fun (s,i) => if s.any View.Symbol.defined then some i else none
+  let defined := symbols.zipIdx.filterMap fun (s,i) => if s.any fun y => y.defined || y.value != 0 then some i else none
   match Dynamic.HashIndex.decodeCounted t.bytes t.view.segments t.view.tags count with
   | .ok tables => !tables.isEmpty && tables.all (·.valid names defined)
   | .error _ => false
