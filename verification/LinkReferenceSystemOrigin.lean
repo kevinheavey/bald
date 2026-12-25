@@ -256,6 +256,17 @@ theorem picked_objects (chosen : List Nat) (inputs : List Input) :
     | shared => cases hf
     | _ => cases lib
 
+theorem marked_objects (v : LinkReference.Dynamic.VersionScript) (inputs : List Input) :
+    (SystemLink.Lazy.marked v inputs).flatMap Input.objects = inputs.flatMap Input.objects := by
+  unfold SystemLink.Lazy.marked
+  dsimp only
+  split
+  · rfl
+  · rw [List.flatMap_map]
+    congr 1
+    funext x
+    cases x <;> rfl
+
 /-- How a command reads its objects. LLD passes over the names of --wrap that no file has, and decides which of the others are weak. -/
 def Reads (j : Command.Job) (r : Reader) : Prop :=
   ∃ names, (∀ n ∈ names, n ∈ j.finish.wrap) ∧ r.finish = {j.finish with wrap := names, wrapBinds := r.finish.wrapBinds}
@@ -270,13 +281,13 @@ theorem gathered_objects {j : Command.Job} {disk : Files} {src : ScriptSource.St
     obtain ⟨_,_,ok⟩ := snap_ok.mp ok
     obtain ⟨files,opened,ok⟩ := snap_ok.mp ok
     cases ok
-    exact ⟨_,files,⟨_,fun n hn => (List.mem_filter.mp hn).1,rfl⟩,opened,picked_objects _ _⟩
+    exact ⟨_,files,⟨_,fun n hn => (List.mem_filter.mp hn).1,rfl⟩,opened,fun f hf => picked_objects _ _ f (marked_objects _ _ ▸ hf)⟩
   obtain ⟨files,opened,ok⟩ := snap_ok.mp ok
   refine ⟨_,files,⟨j.finish.wrap,fun _ h => h,rfl⟩,opened,?_⟩
   split at ok
   · obtain ⟨_,_,ok⟩ := snap_ok.mp ok
     cases ok
-    exact picked_objects _ _
+    exact fun f hf => picked_objects _ _ f (marked_objects _ _ ▸ hf)
   suffices same : inputs.flatMap Input.objects = files.flatMap Input.objects from fun f hf => same ▸ hf
   unfold asking at ok
   split at ok
