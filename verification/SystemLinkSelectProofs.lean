@@ -458,6 +458,12 @@ theorem Request.begin_history {q : Request} {c : Choosing} (ok : q.begin_ = .ok 
   have := CoreLink.Table.add_settled CoreLink.Table.empty_settled add
   exact ⟨⟨⟨_,this,by simp⟩,rfl,rfl,.refl _,rfl,rfl,by simp,by simp,by simp,by simp⟩,rfl,rfl⟩
 
+/-- Only the names count that something asks for, not their order. -/
+theorem Choosing.History.same {base : Summary Claim} {needs others : List Demand} {c : Choosing} {es : List Entered} (h : c.History base needs es)
+    (eq : ∀ d, d ∈ needs ↔ d ∈ others) : c.History base others es := by
+  obtain ⟨ds,table,each⟩ := h.table
+  exact {h with table := ⟨ds,table,fun d => by rw [each,eq]⟩}
+
 theorem Choosing.History.need {base : Summary Claim} {needs more : List Demand} {c : Choosing} {es : List Entered}
     {t : Table Claim} (h : c.History base needs es) (ok : c.table.need more = .ok t) :
     ({c with table := t} : Choosing).History base (needs++more) es := by

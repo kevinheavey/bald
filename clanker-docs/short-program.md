@@ -123,7 +123,7 @@ for the objects that its `--trace` names, and those of the others for the words 
   that the startup code reads. The checker tries two load addresses, while the description speaks about all of them.
 - `part_proved`: the checker with a proof accepts static programs of all four linkers, also as PIEs, and none of 32 kinds of damaged copies.
 - 150 random commands with archives, thin archives, groups, weak and COMMON definitions and COMDAT groups select the same files in the same
-  order as GNU ld, and by LLD's rules the same as LLD 18 and 23. Only for `--defsym` LLD 18 has another order.
+  order as GNU ld, and by LLD's rules the same as LLD 18 and 23. Only for `--defsym` LLD 18 has another order. By LLD's rules the Lean linker selects them too.
 - 16 faults in the C program and 8 in the unwind information of the C++ program are each refused at the true placement, so some clause
   fails. The test prints which one.
 - In the small program, a change to any byte of a section breaks a clause at the true placement, and a change to

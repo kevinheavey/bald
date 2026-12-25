@@ -197,6 +197,7 @@ theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : �
     have : (o.kind == .shared) = false := by simpa using simple.kind
     unfold SystemLink.request
     rw [simple.machine,simple.script,simple.order,this]
+    rfl
   obtain ⟨sections,finish_,titles⟩ : ∃ sections, (r,script) = ({(SystemLink.request o).collect c with
       globals := ((SystemLink.request o).collect c).globals.map (Resolved.reserve (reserved o.kind.pic) sections)},none) ∧
       ∀ s : String, sections.contains s = true ↔ ∃ f < ((SystemLink.request o).collect c).files.size, ∃ d ∈ ((SystemLink.request o).collect c).files[f]!.sections,
