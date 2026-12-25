@@ -2090,7 +2090,7 @@ every kind of x86-64 output. Stream 86 proves which notes the scan of a file mak
 - What a copied name stands for in its library (`copied_object`).
 
 **Next**
-1. The rest of the table of IFUNCs (`resolver_place`, `canonicalize`, `mark_words`, `unify_origins`), and the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
+1. The rest of the table of IFUNCs (`canonicalize`, `mark_words`, `unify_origins`), and the parallel ways: `merge_all_global_addresses_in` and `dense_imports`.
 2. The sizes of the sections, and the step that puts the rooms of copies into sections.
 3. `Slots.Claim` of stream 120, from these and the lemmas of stream 86.
 

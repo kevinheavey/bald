@@ -1236,8 +1236,8 @@ modules = { Straight = [], LoopRounds = [], InitPriorities = ["decimal_exact", "
 [layout-ifunc-aliases]
 labels = true
 roots = ["crate::got::merge", "crate::add_targets", "crate::mark_stubs", "crate::share_stubs", "crate::retain_direct", "bald_iplt_table::_::try_add", "bald_got_types::_::add", "bald_got_types::_::get", "bald_got_types::_::extend_global_addresses", "bald_got_types::_::address_entry"]
-include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_iplt_table::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_got_types::_", "bald_reloc_scan::GF_IFUNC", "bald_elf_abi::Sym", "bald_elf_abi::_::sym_type"]
-opaque = ["bald_got_key::_::hash", "crate::got::add_site", "crate::resolver_place"]
+include = ["bald_got_key::_", "bald_input_types::_", "bald_id::_", "bald_elf_types::_", "bald_iplt_table::_", "bald_layout_types::_", "bald_resolve_types::_", "bald_got_types::_", "bald_reloc_scan::GF_IFUNC", "bald_elf_abi::Sym", "bald_elf_abi::_::sym_type", "bald_elf_types::SHN_XINDEX", "bald_elf_types::SHN_LORESERVE", "bald_elf_types::SHN_UNDEF"]
+opaque = ["bald_got_key::_::hash", "crate::got::add_site"]
 types = [
     "bald_gc_edges.parent.ParentWord",
     "bald_input_decompress.sections.Overrides",
@@ -1255,9 +1255,9 @@ types = [
     "bald_resolve_names.KeyedNames",
     "bald_resolve_names.ShardEntry",
 ]
-functions = ["got.add_site", "resolver_place"]
+functions = ["got.add_site"]
 cases = "GotTableCases"
-modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], MapLooks = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], IfuncSlots = ["added", "marked", "stubs_shared", "one_address", "retained"], IfuncPlaces = ["shared"] }
+modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], LoopRun = [], AllPaths = [], MapLooks = [], GotLookup = ["get_exact"], GotAdds = ["add_exact"], GotRows = ["Holds.add"], GotStream = ["Holds.stream"], GotMerge = ["merged"], IfuncSlots = ["added", "marked", "stubs_shared", "one_address", "retained"], IfuncPlaces = ["shared"], ParseRun = [], ParseLoops = [], IfuncOrigins = ["definition_ok", "place_ok"] }
 
 [layout-ifunc-aliases.models]
 "bald_got_key.GotTarget.Insts.CoreHashHash.hash" = "fail"
