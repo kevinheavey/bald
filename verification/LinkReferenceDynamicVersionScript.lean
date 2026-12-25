@@ -123,6 +123,11 @@ private def body (lld : Bool) (v : Name) (hidden : Bool) : List String → Excep
   | [pat] => do return [← pattern lld v hidden pat]
   | _ => throw "expected a semicolon after version pattern"
 
+/-- GNU ld takes a list of names, or `global:` and `local:` with a list each, at most once and in this order. -/
+def ordered (items : List String) : Bool :=
+  let scopes := (items.zip items.tail).filterMap fun (s,t) => if t == ":" then some s else none
+  scopes.isEmpty || items[1]? == some ":" && [["global"],["local"],["global","local"]].contains scopes
+
 def parse (text : String) (lld : Bool := false) : Except String VersionScript := do
   let mut tokens ← linkage (← tokenize text)
   let count := tokens.count "}"
@@ -143,6 +148,7 @@ def parse (text : String) (lld : Bool := false) : Except String VersionScript :=
     let deps := tail.takeWhile (· != ";")
     let ";" :: after := tail.drop deps.length | throw "expected semicolon after version node"
     tokens := after
+    need (lld || ordered items) "a version node has names, or global: and then local:"
     let entries ← body lld v false items
     if v.isEmpty then
       need deps.isEmpty "anonymous version node with parents"
