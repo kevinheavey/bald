@@ -46,11 +46,6 @@ structure Tabled1 (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ
     (Edited.unwinds old f s = true ∨ ∃ w, Edited.called old f s = some w ∧ (LinkReserved.ascii ".eh_frame.").isPrefixOf w = true) →
       rowOf rows fin si.val = ∅
 
-/-- No relocation changes a table of relocations, symbols or names. The reference refuses such an object if it takes part. -/
-def Fixed (raw : List ByteArray) : Prop :=
-  ∀ file old f, Holds raw file old f → ∀ q ∈ f.sections.toList, q.relocations = true → ∀ s ∈ f.sections.toList, q.info = s.index →
-    Edited.scanned s = true → Edited.lasting s = true
-
 /-- The tables of the drain for a whole link. -/
 structure Graphed (τ : Type) [bald_gc_closure.Foreign τ] [bald_gc_closure.Calls τ] (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ)
     (graph : GcGraphView) : Prop where

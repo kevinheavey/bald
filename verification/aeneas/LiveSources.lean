@@ -121,7 +121,7 @@ private theorem local_first {mode idx b f md} (static : Targets.Static mode) (ok
   · exact sorted
 
 /-- The first symbol is empty, so no relocation with a key uses it. -/
-private theorem groups_apart {mode idx b f md} (static : Targets.Static mode) (ok : metadata idx b mode f = .ok md) : singleGroups b f = true := by
+private theorem kept_tidy {mode idx b f md} (static : Targets.Static mode) (ok : metadata idx b mode f = .ok md) : tidy b f = true := by
   obtain ⟨read,ok⟩ := table_of static ok
   unfold declarationTable at ok
   split at ok
@@ -450,11 +450,11 @@ theorem all_read {reg arc opt mode i ps xs} (ok : decodeWith reg arc opt mode = 
   obtain ⟨f,_,file,_⟩ := input_facts parsed
   exact ⟨f,file⟩
 
-/-- The local symbols of every selected file come first, and it has no section in two groups. -/
+/-- The local symbols of every selected file come first, no section is in two groups, and no relocation changes a table. -/
 theorem selected_sorted {reg arc opt mode i ps xs} (static : Targets.Static mode) (ok : decodeWith reg arc opt mode = .ok (i,ps,xs))
     {idx : Nat} {b : ByteArray} (member : (reg ++ arc)[idx]? = some b) (chosen : some idx ∈ (select i).map Object.fileSlot)
     {f : Objects.FileInfo} (read : readInfoAs 8 1 b = .ok f) : (∀ sym, sym < f.symbols.size → orderedBindings f = true) ∧
-      singleGroups b f = true := by
+      tidy b f = true := by
   obtain ⟨units,loaded,more⟩ := bind_read ok
   obtain ⟨live,mapped,active⟩ := loaded_units loaded
   obtain ⟨_,_,assembled⟩ := bind_read more
@@ -468,7 +468,7 @@ theorem selected_sorted {reg arc opt mode i ps xs} (static : Targets.Static mode
   obtain ⟨f',whole,made⟩ := bind_read made
   obtain ⟨md,meta_,_⟩ := bind_read made
   cases read.symm.trans whole
-  exact ⟨local_first static meta_,groups_apart static meta_⟩
+  exact ⟨local_first static meta_,kept_tidy static meta_⟩
 
 #print axioms part_source
 #print axioms selected_sorted
