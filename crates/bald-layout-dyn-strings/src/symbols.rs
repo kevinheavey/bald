@@ -16,7 +16,7 @@ use crate::versions::Definitions;
 impl Definitions {
     /// The version an export is defined under, given the export-to-node map
     /// these definitions were built from.
-    fn version(&self, export_node: &ExportNodes, global: GlobalId) -> u16 {
+    pub(crate) fn version(&self, export_node: &ExportNodes, global: GlobalId) -> u16 {
         match self.explicit_versions.get(&global) {
             Some(&number) => number,
             None => node_number(&self.node_versions, export_node.get(global.index())),

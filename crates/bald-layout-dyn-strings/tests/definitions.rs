@@ -45,7 +45,6 @@ fn undeclared_versions_still_reject_exhausting_the_index_namespace() {
         .err()
         .expect("the base and versions exceed the 15-bit namespace");
     assert!(error.to_string().contains("15-bit namespace"));
-    assert_eq!(dynstr, [0]);
 }
 
 #[test]

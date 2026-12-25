@@ -51,7 +51,7 @@ def NeededVersions : Option (List Nat × List (List Nat)) :=
 def NodeNumbers : Option (List Nat × List Nat) :=
   match (own.Own.define_nodes (T1 := List (Option (Slice Std.U8))) Shared0SliceU8.Insts.Bald_layout_dyn_stringsNeedsName
     { next := fun xs => ok (xs.head?,xs.tail) } ⟨.from [] (by simp),⟨[]⟩⟩ table [some (text [97#u8] (by simp)),none,some (text [98#u8] (by simp))] none).match with
-  | .ok (numbers,own,_) => some (numbers.val.map (·.val),own.records.val.map (·.ndx.val))
+  | .ok (.Ok numbers,own,_) => some (numbers.val.map (·.val),own.records.val.map (·.ndx.val))
   | _ => none
 
 /-- What `.symver` gives `foo@`, `foo@@`, `foo@a` and `foo@@a`, if the version `a` has the number 2. -/

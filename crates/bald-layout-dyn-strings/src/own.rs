@@ -1,11 +1,11 @@
 //! The versions that the output defines, and their numbers.
+use anyhow::Result;
 use bald_elf_hash::elf_hash;
 use bald_elf_types::{VER_FLG_BASE, VER_NDX_GLOBAL, VERSYM_HIDDEN};
 use bald_layout_types::VerDef;
 use rustc_hash::FxHashMap;
 
-use crate::base::append_string;
-use crate::needs::Name;
+use crate::needs::{Name, append_checked, validate_version_count};
 
 /// The record with number `n` is at `n - 1`: the first one is that of the file.
 pub(crate) struct Own<N> {
@@ -19,33 +19,25 @@ impl<N: Name> Own<N> {
     }
 
     /// The record of the file, before any other.
-    pub(crate) fn define_file(&mut self, dynstr: &mut Vec<u8>, name: &[u8]) {
-        self.push(dynstr, name, VER_FLG_BASE);
+    pub(crate) fn define_file(&mut self, dynstr: &mut Vec<u8>, name: &[u8]) -> Result<()> {
+        self.push(dynstr, name, VER_FLG_BASE)?;
+        Ok(())
     }
 
-    fn push(&mut self, dynstr: &mut Vec<u8>, name: &[u8], flags: u16) -> u16 {
-        let ndx = self.records.len() as u16 + 1;
-        self.records.push(VerDef {
-            ndx,
-            flags,
-            name_off: append_string(dynstr, name),
-            hash: elf_hash(name),
-            parent_name_offsets: Vec::new(),
-        });
-        ndx
+    fn push(&mut self, dynstr: &mut Vec<u8>, name: &[u8], flags: u16) -> Result<u16> {
+        let ndx = self.records.len() + 1;
+        validate_version_count(ndx + 1)?;
+        let ndx = ndx as u16;
+        let name_off = append_checked(dynstr, name)?;
+        self.records.push(VerDef { ndx, flags, name_off, hash: elf_hash(name), parent_name_offsets: Vec::new() });
+        Ok(ndx)
     }
 
     /// If a name comes twice, the last one counts.
-    fn define(&mut self, dynstr: &mut Vec<u8>, name: N) -> u16 {
-        let ndx = self.push(dynstr, name.as_ref(), 0);
+    pub(crate) fn define(&mut self, dynstr: &mut Vec<u8>, name: N) -> Result<u16> {
+        let ndx = self.push(dynstr, name.as_ref(), 0)?;
         self.numbers.insert(name, ndx);
-        ndx
-    }
-
-    pub(crate) fn define_all(&mut self, dynstr: &mut Vec<u8>, names: &[N]) {
-        for &name in names {
-            self.define(dynstr, name);
-        }
+        Ok(ndx)
     }
 
     /// The number of each node of a version script. GNU ld gives an anonymous node's globals the
@@ -55,16 +47,16 @@ impl<N: Name> Own<N> {
         dynstr: &mut Vec<u8>,
         names: impl Iterator<Item = Option<N>>,
         default: Option<usize>,
-    ) -> Vec<u16> {
+    ) -> Result<Vec<u16>> {
         let mut nodes = Vec::new();
         for name in names {
             let number = match name {
-                Some(name) => self.define(dynstr, name),
+                Some(name) => self.define(dynstr, name)?,
                 None => node_number(&nodes, default),
             };
             nodes.push(number);
         }
-        nodes
+        Ok(nodes)
     }
 
     pub(crate) fn is_defined(&self, name: N) -> bool {

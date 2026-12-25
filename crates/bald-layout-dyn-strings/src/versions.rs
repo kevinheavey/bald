@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::Result;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 use bald_elf_types::VER_NDX_GLOBAL;
@@ -8,7 +8,7 @@ use bald_layout_types::{CopyAlias, DynStringOffset, VerDef, VerNeed};
 use bald_resolve_types::Resolution;
 use bald_version_script::{ExportNodes, VersionScript};
 
-use crate::needs::{self, validate_version_count};
+use crate::needs;
 use crate::own::Own;
 use crate::symbols::Symbols;
 
@@ -31,66 +31,86 @@ pub fn build_definitions(
     explicit_versions: &FxHashMap<GlobalId, (Vec<u8>, bool)>,
     define_undeclared: bool,
 ) -> Result<Definitions> {
-    let named_definition_count =
-        script.into_iter().flat_map(|script| script.nodes().iter()).filter(|node| node.name.is_some()).count();
-    validate_version_count(
-        named_definition_count.checked_add(2).context("ELF version-definition count overflows usize")?,
-    )?;
-    let definition_names = script.filter(|script| script.has_named_version()).into_iter().flat_map(|script| {
-        std::iter::once(base_name.len())
-            .chain(script.nodes().iter().filter_map(|node| node.name.as_ref().map(|name| name.len())))
-    });
-    crate::base::validate_dynstr_growth(dynstr.len(), definition_names, "version definition")?;
     let mut own = Own::new();
-    let mut node_versions = Vec::new();
-    if let Some(script) = script {
-        if script.has_named_version() {
-            own.define_file(dynstr, base_name.as_bytes());
-            let names = script.nodes().iter().map(|node| node.name.as_ref().map(|name| name.as_slice()));
-            node_versions = own.define_nodes(dynstr, names, script.default_node());
-            describe_nodes(&mut own, script, &node_versions, explicit_versions);
-        } else {
-            node_versions = vec![VER_NDX_GLOBAL; script.nodes().len()];
-        }
-    }
-    if define_undeclared && !explicit_versions.is_empty() {
+    let node_versions = match script {
+        Some(script) => define_nodes(dynstr, script, base_name, explicit_versions, &mut own)?,
+        None => Vec::new(),
+    };
+    if define_undeclared {
         define_undeclared_versions(dynstr, base_name, explicit_versions, &mut own)?;
     }
-    // Explicit `.symver` wins over the version-script node.
-    let mut explicit = FxHashMap::default();
-    for (&global_index, (version, default)) in explicit_versions {
-        if let Some(number) = own.explicit(version.as_slice(), *default) {
-            explicit.insert(global_index, number);
-        }
-    }
-    Ok(Definitions { exports, records: own.records, node_versions, explicit_versions: explicit })
+    let explicit_versions = explicit_numbers(&own, explicit_versions);
+    Ok(Definitions { exports, records: own.records, node_versions, explicit_versions })
 }
 
-fn describe_nodes<'a>(
-    own: &mut Own<&'a [u8]>,
+/// The versions of the script. Each node gets a number.
+fn define_nodes<'a>(
+    dynstr: &mut Vec<u8>,
     script: &'a VersionScript,
-    numbers: &[u16],
+    base_name: &str,
     explicit_versions: &FxHashMap<GlobalId, (Vec<u8>, bool)>,
-) {
+    own: &mut Own<&'a [u8]>,
+) -> Result<Vec<u16>> {
+    if !script.has_named_version() {
+        return Ok(vec![VER_NDX_GLOBAL; script.nodes().len()]);
+    }
+    own.define_file(dynstr, base_name.as_bytes())?;
+    let names = script.nodes().iter().map(|node| node.name.as_ref().map(|name| name.as_slice()));
+    let numbers = own.define_nodes(dynstr, names, script.default_node())?;
+    describe_nodes(own, script, &numbers, &node_flags(script, explicit_versions));
+    Ok(numbers)
+}
+
+/// Explicit `.symver` wins over the version-script node.
+fn explicit_numbers(
+    own: &Own<&[u8]>,
+    explicit_versions: &FxHashMap<GlobalId, (Vec<u8>, bool)>,
+) -> FxHashMap<GlobalId, u16> {
+    let mut explicit = FxHashMap::default();
+    for (&global, (version, default)) in explicit_versions {
+        if let Some(number) = own.explicit(version.as_slice(), *default) {
+            explicit.insert(global, number);
+        }
+    }
+    explicit
+}
+
+fn describe_nodes<'a>(own: &mut Own<&'a [u8]>, script: &'a VersionScript, numbers: &[u16], flags: &[u16]) {
+    for (index, node) in script.nodes().iter().enumerate() {
+        if node.name.is_some() {
+            // LLD accepts dependencies for script validation but
+            // does not serialize them into version definitions.
+            let parents = if script.lld() { &node.parents[..0] } else { &node.parents[..] };
+            own.describe(numbers[index], flags[index], parents.iter().rev().map(|parent| parent.as_slice()));
+        }
+    }
+}
+
+/// GNU ld marks a version weak if its node has no patterns and no `.symver` names it.
+fn node_flags(script: &VersionScript, explicit_versions: &FxHashMap<GlobalId, (Vec<u8>, bool)>) -> Vec<u16> {
+    let mut flags = vec![0; script.nodes().len()];
+    if script.lld() {
+        return flags;
+    }
     let used_versions = std::cell::OnceCell::<FxHashSet<&[u8]>>::new();
     for (index, node) in script.nodes().iter().enumerate() {
         let Some(name) = node.name() else {
             continue;
         };
-        let unused_empty = !script.lld()
-            && script.default_node() != Some(index)
+        let empty = script.default_node() != Some(index)
             && node.patterns(false, false).is_empty()
             && node.patterns(false, true).is_empty()
             && node.patterns(true, false).is_empty()
-            && node.patterns(true, true).is_empty()
+            && node.patterns(true, true).is_empty();
+        if empty
             && !used_versions
                 .get_or_init(|| explicit_versions.values().map(|(name, _)| name.as_slice()).collect())
-                .contains(name.as_ref() as &[u8]);
-        // LLD accepts dependencies for script validation but
-        // does not serialize them into version definitions.
-        let parents = node.parents.iter().filter(|_| !script.lld()).rev().map(|parent| parent.as_slice());
-        own.describe(numbers[index], if unused_empty { VER_FLG_WEAK } else { 0 }, parents);
+                .contains(name.as_ref() as &[u8])
+        {
+            flags[index] = VER_FLG_WEAK;
+        }
     }
+    flags
 }
 
 /// GNU marks pattern-free nodes weak until an actual definition's .symver
@@ -261,35 +281,32 @@ fn define_undeclared_versions<'a>(
     explicit_versions: &'a FxHashMap<GlobalId, (Vec<u8>, bool)>,
     own: &mut Own<&'a [u8]>,
 ) -> Result<()> {
-    let mut undeclared: Vec<(GlobalId, &[u8])> = explicit_versions
-        .iter()
-        .filter(|(_, (version, _))| !version.is_empty() && !own.is_defined(version.as_slice()))
-        .map(|(&global, (version, _))| (global, version.as_slice()))
-        .collect();
-    undeclared.sort_unstable();
-    let mut names: Vec<&[u8]> = Vec::new();
-    let mut seen = FxHashSet::default();
-    for (_, version) in undeclared {
-        // Keep first-global order without searching all earlier version names.
-        // Adjacent repetitions (including the one-version case) need no hash.
-        if names.last() != Some(&version) && seen.insert(version) {
-            names.push(version);
+    let mut undeclared: Vec<(GlobalId, &[u8])> = Vec::new();
+    for (&global, (version, _)) in explicit_versions {
+        if !version.is_empty() && !own.is_defined(version.as_slice()) {
+            undeclared.push((global, version.as_slice()));
         }
     }
-    if names.is_empty() {
+    if undeclared.is_empty() {
         return Ok(());
     }
-    validate_version_count(own.records.len().max(1) + names.len() + 1)?;
-    let base = own.records.is_empty().then_some(base_name.len());
-    crate::base::validate_dynstr_growth(
-        dynstr.len(),
-        base.into_iter().chain(names.iter().map(|name| name.len())),
-        "version definition",
-    )?;
+    undeclared.sort_unstable_by_key(|&(global, _)| global);
     if own.records.is_empty() {
-        own.define_file(dynstr, base_name.as_bytes());
+        own.define_file(dynstr, base_name.as_bytes())?;
     }
-    own.define_all(dynstr, &names);
+    define_missing(dynstr, undeclared, own)
+}
+
+fn define_missing<'a>(
+    dynstr: &mut Vec<u8>,
+    versions: Vec<(GlobalId, &'a [u8])>,
+    own: &mut Own<&'a [u8]>,
+) -> Result<()> {
+    for (_, version) in versions {
+        if !own.is_defined(version) {
+            own.define(dynstr, version)?;
+        }
+    }
     Ok(())
 }
 
@@ -321,7 +338,7 @@ fn copy_aliases_keep_provider_identity_through_version_assignment() {
             let storage = (aliases.records.as_ptr(), aliases.versions.as_ptr());
             aliases.filter_providers(&[DsoId::from_u32(0), DsoId::from_u32(1)], |&id| !omit_second || id != second);
             assert_eq!(storage.1, aliases.versions.as_ptr());
-            let mut symbols = vec![VER_NDX_LOCAL];
+            let mut symbols = vec![bald_elf_types::VER_NDX_LOCAL];
             let mut dynstr = Vec::new();
             let mut needs = needs::Needs::after_definitions(2);
             needs::number_aliases(&mut dynstr, &mut needs, &aliases.versions, &mut symbols).unwrap();
@@ -366,7 +383,7 @@ fn version_probe_explicit_and_script_ordinals() {
 #[test]
 fn version_probe_intern_and_promote() {
     for n in [0, 1, 2, 32767, 32768, 32769, usize::MAX] {
-        assert_eq!(validate_version_count(n).is_ok(), n <= 32768);
+        assert_eq!(needs::validate_version_count(n).is_ok(), n <= 32768);
     }
     // All length-four histories over two providers, two names and both strengths.
     for mut history in 0..4096 {
