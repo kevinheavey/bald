@@ -7,10 +7,10 @@ open SystemLink (View Key Place)
 open SystemLink.Meaning
 open Relr
 
-variable {c : Case} {first last : Nat} {x : Inputs} {common : Nat × Nat → Option Name} {changed : Nat → Nat → Nat → Option Nat}
+variable {c : Case} {β : Nat} {x : Inputs} {common : Nat × Nat → Option Name} {changed : Nat → Nat → Nat → Option Nat}
 
 /-- Constants and unwind records are never written, run or copied for a thread. -/
-theorem plain_of (src : Sources x c common) (k : Checked c first last) {q : Nat × Nat} (mq : q ∈ keptIn x c) :
+theorem plain_of (src : Sources x c common) (k : Checked c) {q : Nat × Nat} (mq : q ∈ keptIn x c) :
     ((x.at_ q).writes = true ∨ (x.at_ q).threads = true ∨ (x.at_ q).code = true) → (x.at_ q).merges = false ∧ (x.at_ q).frames = false := by
   obtain ⟨h1,h2,h3,h4,_⟩ := mem_kept.mp mq
   intro some_
@@ -85,15 +85,18 @@ theorem edge_some {n : String} (there : c.places.edge.contains n = true) : ∃ a
   exact Option.isSome_iff_exists.mp there
 
 /-- Each name of the linker serves its purpose. -/
-theorem serves_all (src : Sources x c common) (k : Checked c first last) (same : Same x c common) {n : String} {a : Nat} (at_ : c.places.edge[n]? = some a) {p : Purpose}
-    (is : purpose x (ascii n) = some p) : Serves x (image c) (layoutOf x c common changed) ((layoutOf x c common changed).names (ascii n)) p := by
-  have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries
+theorem serves_all (src : Sources x c common) (k : Checked c) (fit : Fit c β) (same : Same x c common) {n : String} {a : Nat} (at_ : c.places.edge[n]? = some a) {p : Purpose}
+    (is : purpose x (ascii n) = some p) : Serves x (image c β) (layoutOf x c common changed) ((layoutOf x c common changed).names (ascii n)) p := by
+  have ad := addressed (changed := changed) src k.flat k.complete k.listed k.entries k.bounds
   have pl := places (changed := changed) src k.complete k.listed k.sections k.stems
   have plain := fun q mq => plain_of (q := q) src k mq
-  have there : n ≠ "_DYNAMIC" → (layoutOf x c common changed).names (ascii n) = some a := by
+  have h := k.alone β fit
+  have there : ["_DYNAMIC","__rela_iplt_start","__rela_iplt_end"].contains n = false → (layoutOf x c common changed).names (ascii n) = some a := by
     intro ne
-    rw [names_at,at_]
-    simp [ne]
+    simp only [List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_false_iff,beq_eq_false_iff_ne] at ne
+    have : c.nowhere n a = false := by simp [Case.nowhere,ne.1]
+    rw [names_at,at_,Option.filter_some,this]
+    rfl
   unfold purpose at is
   cases found : purposes.find? (ascii ·.1 == ascii n) with
   | some q =>
@@ -111,15 +114,15 @@ theorem serves_all (src : Sources x c common) (k : Checked c first last) (same :
       ("__preinit_array_start",.row (ascii ".preinit_array") false),("__preinit_array_end",.row (ascii ".preinit_array") true),
       ("__init_array_start",.row (ascii ".init_array") false),("__init_array_end",.row (ascii ".init_array") true),
       ("__fini_array_start",.row (ascii ".fini_array") false),("__fini_array_end",.row (ascii ".fini_array") true)] by decide] at mem
-    have header : m = "__ehdr_start" ∨ m = "__executable_start" → Serves x (image c) (layoutOf x c common changed) (some a) .header := by
+    have header : m = "__ehdr_start" ∨ m = "__executable_start" → Serves x (image c β) (layoutOf x c common changed) (some a) .header := by
       intro which
       have quiet := List.all_eq_true.mp (Bool.and_eq_true_iff.mp k.untouched).2 m (by simpa using which)
       rw [at_] at quiet
       simp only [Option.all_some,Bool.and_eq_true] at quiet
-      exact serves_header k.fixed k.edges which at_ ⟨k.fixed.still quiet.1,k.fixed.still quiet.2⟩
-    have code := fun which => serves_code k.edges pl (name := m) which at_ (fun q mq yes => plain q mq (.inr (.inr yes))) (g := image c)
-    have data := fun which => serves_data k.edges pl (name := m) which at_ (fun q mq yes => plain q mq (.inl yes)) (g := image c)
-    have end_ := fun which => serves_end k.edges pl (name := m) which at_ (g := image c)
+      exact serves_header h k.edges which at_ ⟨h.still quiet.1,h.still quiet.2⟩
+    have code := fun which => serves_code k.edges pl (name := m) which at_ (fun q mq yes => plain q mq (.inr (.inr yes))) (g := image c β)
+    have data := fun which => serves_data k.edges pl (name := m) which at_ (fun q mq yes => plain q mq (.inl yes)) (g := image c β)
+    have end_ := fun which => serves_end k.edges pl (name := m) which at_ (g := image c β)
     simp only [List.mem_cons,List.not_mem_nil,or_false,Prod.mk.injEq] at mem
     rcases mem with ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ |
       ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩ | ⟨rfl,rfl⟩
@@ -135,9 +138,9 @@ theorem serves_all (src : Sources x c common) (k : Checked c first last) (same :
     · rw [there (by decide)]; exact end_ (by simp)
     · exact True.intro
     · rw [there (by decide)]; rfl
-    · exact serves_dynamic k.fixed k.edges ad at_
-    · exact serves_choices k.fixed k.edges ad k.startup rfl (end_ := false) at_
-    · exact serves_choices k.fixed k.edges ad k.startup rfl (end_ := true) at_
+    · exact (serves_dynamic h k.edges k.pages k.movable ad at_).1
+    · exact serves_choices h k.edges k.movable ad rfl (end_ := false) at_
+    · exact serves_choices h k.edges k.movable ad rfl (end_ := true) at_
     all_goals rw [there (by decide)]
     · exact family_there src k same (name := ".preinit_array") (start := "__preinit_array_start") (stop := "__preinit_array_end") (by simp) (end_ := false) at_
     · exact family_there src k same (name := ".preinit_array") (start := "__preinit_array_start") (stop := "__preinit_array_end") (by simp) (end_ := true) at_
@@ -148,9 +151,11 @@ theorem serves_all (src : Sources x c common) (k : Checked c first last) (same :
   | none =>
     rw [found] at is
     dsimp only at is
-    have ne : n ≠ "_DYNAMIC" := by
-      rintro rfl
-      exact absurd found (by decide)
+    have ne : ["_DYNAMIC","__rela_iplt_start","__rela_iplt_end"].contains n = false := by
+      rw [Bool.eq_false_iff]
+      intro yes
+      simp only [List.contains_cons,List.contains_nil,Bool.or_false,Bool.or_eq_true,beq_iff_eq] at yes
+      rcases yes with rfl | rfl | rfl <;> exact absurd found (by decide)
     -- The name is `__start_` or `__stop_` with the name of a section.
     obtain ⟨end_,s,rfl,bound,rfl⟩ : ∃ (end_ : Bool) (s : String), n = (if end_ then "__stop_" else "__start_")++s ∧
         SystemLink.Live.Graph.bounds n = some s ∧ p = .row (ascii s) end_ := by
@@ -179,12 +184,17 @@ theorem serves_all (src : Sources x c common) (k : Checked c first last) (same :
     exact range_there src k same at_ bound
 
 /-- The target of a reference is in the file. -/
-theorem has_of (src : Sources x c common) (def_ : Defined x c common) (k : Checked c first last) (same : Same x c common) {key : Key} {t : Target} {kind : Nat}
+theorem has_of (src : Sources x c common) (def_ : Defined x c common) (k : Checked c) (fit : Fit c β) (same : Same x c common) {key : Key} {t : Target} {kind : Nat}
     (meets : Meets x c common key (c.place key) t) (sort_ : c.plan.kind key = kind) (alloc : ∀ g n off, c.place key = .inside g n off → (origin_ c (g,n)).alloc = true)
-    {addend : Int} (dynamic : ∀ n weak, t = .open_ n weak → weak = true ∨ c.label key ≠ "_DYNAMIC" ∨ c.places.edge[c.label key]? ≠ some 0)
-    (ok : c.targets key addend = true) : (layoutOf x c common changed).Has x (image c) (spot x t kind addend).1 := by
+    {addend : Int} (dynamic : ∀ n weak, t = .open_ n weak → weak = true ∨ ∀ a, c.places.edge[c.label key]? = some a → c.nowhere (c.label key) a = false)
+    (gone : ∀ n weak, t = .open_ n weak → c.place key = .missing → weak = true) (ok : c.targets key addend = true) : ((layoutOf x c common changed).shift β).Has x (running c β) (spot x t kind addend).1 := by
+  have h := k.alone β fit
+  have silent : β = 0 ∨ (layoutOf x c common changed).choices = [] := by
+    by_cases two : c.view.kind = 2
+    · exact .inl (fit.1 two)
+    · exact .inr (ite_eq_right two)
   unfold Case.targets at ok
-  generalize place : c.place key = p at meets alloc ok
+  generalize place : c.place key = p at meets alloc ok gone
   cases meets with
   | @inside g n off own =>
     obtain ⟨h1,h2,h3⟩ := inside_of src def_ own (alloc _ _ _ rfl)
@@ -234,12 +244,14 @@ theorem has_of (src : Sources x c common) (def_ : Defined x c common) (k : Check
       rw [Bool.and_eq_true] at ok
       obtain ⟨b,at_⟩ := Option.isSome_iff_exists.mp (Std.HashMap.isSome_getElem?_eq_contains.trans ok.1)
       obtain ⟨i,li,atom,_⟩ := base_atom k.complete k.listed at_
-      exact ⟨mem_keptOf src own li atom (.inl (by rw [at_]; rfl)),(place_whole flat at_ off).2⟩
+      have here : (g,n) ∈ (layoutOf x c common changed).kept ∧ (layoutOf x c common changed).omits g n off = false :=
+        ⟨mem_keptOf src own li atom (.inl (by rw [at_]; rfl)),(place_whole flat at_ off).2⟩
+      exact here
   | @common g n name own =>
     dsimp only at ok
     rw [show Case.mergeable c.link.source.files[g]!.sections[n]! = false from src.unmerged _ _ own,ite_eq_right Bool.false_ne_true,Bool.and_eq_true] at ok
     obtain ⟨b,at_⟩ := Option.isSome_iff_exists.mp (Std.HashMap.isSome_getElem?_eq_contains.trans ok.1)
-    exact (common_at src k.complete k.listed own at_).2
+    exact (common_at (changed := changed) src k.complete k.listed own at_).2
   | number => exact True.intro
   | @edge moves weak name is some_ =>
     dsimp only at ok
@@ -247,22 +259,49 @@ theorem has_of (src : Sources x c common) (def_ : Defined x c common) (k : Check
     unfold spot
     dsimp only
     subst is
-    unfold Layout.Has
-    dsimp only
-    obtain ⟨p,is⟩ := Option.isSome_iff_exists.mp some_
-    rw [is]
-    refine ⟨serves_all src k same at_ is,fun strong => ?_⟩
-    rw [names_at,at_]
-    rcases dynamic _ _ rfl with e | e | e
-    · rw [e] at strong; cases strong
-    · simp [e]
-    · have : a ≠ 0 := fun z => e (by rw [at_,z])
-      simp [this]
+    refine lift_has ⟨h.small,silent⟩ (rounds src k fit) (fun _ _ _ e => by cases e) (fun weak' e => ?_) ?_
+    · have label : c.label key = "_DYNAMIC" := ascii_inj (Target.open_.inj e).1
+      rw [label] at at_
+      exact (serves_dynamic h k.edges k.pages k.movable (addressed (changed := changed) src k.flat k.complete k.listed k.entries k.bounds) at_).2
+    · unfold Layout.Has
+      dsimp only
+      obtain ⟨p,is⟩ := Option.isSome_iff_exists.mp some_
+      rw [is]
+      refine ⟨serves_all src k fit same at_ is,fun strong => ?_⟩
+      rw [names_at,at_,Option.filter_some]
+      rcases dynamic _ _ rfl with e | e
+      · rw [e] at strong; cases strong
+      · rw [e a at_]; rfl
   | @missing name none_ =>
     unfold spot
     dsimp only
     unfold Layout.Has
     dsimp only
     rw [none_]
+  | @vain name weak _ no =>
+    -- Such a program has no list of resolvers, so neither end has an address.
+    have none_ : ∀ {n : Name}, Vain c n → (layoutOf x c common changed).names n = none := fun no =>
+      (addressed (changed := changed) src k.flat k.complete k.listed k.entries k.bounds).gone no
+    have weak_ := gone _ _ rfl rfl
+    subst weak_
+    have ends := fun n is => show ((layoutOf x c common changed).shift β).names n = none from
+      (congrArg (Option.map (β+·)) (none_ (n := n) ⟨no.1,is⟩))
+    have empty : ((layoutOf x c common changed).shift β).choices = [] := by
+      show (layoutOf x c common changed).choices = []
+      exact ite_eq_right (k.bounds.vain no.1).1
+    unfold spot
+    dsimp only
+    obtain ⟨last,is⟩ : ∃ last, purpose x name = some (.choices last) := by
+      obtain ⟨_,rfl | rfl⟩ := no
+      · exact ⟨false,rfl⟩
+      · exact ⟨true,rfl⟩
+    unfold Layout.Has
+    dsimp only
+    rw [is]
+    refine ⟨?_,fun e => by cases e⟩
+    unfold Serves
+    dsimp only
+    rw [ends _ (.inl rfl),ends _ (.inr rfl)]
+    exact ⟨empty,ends _ no.2⟩
 
 end Short

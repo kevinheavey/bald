@@ -9,45 +9,52 @@ open SystemLink.Meaning
 open Relr
 open LinkReference.TlsLower (Form gdForm ldForm subForm ieForm descForm apxForm evexForm)
 
-variable {c : Case} {first last : Nat} {x : Inputs} {l : Layout} {base file : Nat} {d : SystemLink.Contribution} {r : SystemLink.Reloc} {t : Target}
+variable {c : Case} {β : Nat} {x : Inputs} {l : Layout} {base file : Nat} {d : SystemLink.Contribution} {r : SystemLink.Reloc} {t : Target}
   {kind size : Nat}
 
 /-- What the two descriptions know about a relocation for a thread-local variable. -/
-structure ThreadAgrees (x : Inputs) (l : Layout) (c : Case) (base file : Nat) (d : SystemLink.Contribution) (r : SystemLink.Reloc) (t : Target) (kind : Nat) : Prop where
+structure ThreadAgrees (x : Inputs) (l : Layout) (β : Nat) (c : Case) (base file : Nat) (d : SystemLink.Contribution) (r : SystemLink.Reloc) (t : Target) (kind : Nat) : Prop where
   missing : c.place (c.link.key file r.symbol) = .missing → absent x t = true
-  plain : ∀ a n, a < 2^64 → c.stands (c.link.key file r.symbol) a n true = true → ((l.address x t : Int)-a) % 2^64 = 0
+  plain : (∃ g n off, c.place (c.link.key file r.symbol) = .inside g n off) → ∀ a n, a < 2^64 → c.stands (c.link.key file r.symbol) a n true = true → (((l.shift β).address x t : Int)-(β+a)) % 2^64 = 0
   spot : ∀ n, spot x t kind n = (t,n)
   function : kind ≠ 10
-  pointer : c.block.2 = threadPointer (image c).headers
+  pointer : c.block.2 = threadPointer (image c β).headers
+  fits : Aligns (image c β) β
+  /-- A program with thread-local variables has a template. -/
+  some_ : c.view.template.isSome = true → (template (image c β).headers).isSome = true
   /-- The operand counts from the end of its instruction. -/
   operand : r.code ∈ [19,22,34,44,45,50] → r.addend = -4
   quiet : ∀ s, slotAt c base file d r = some s → l.Quiet x s
 
 /-- The address belongs to the variable, or the variable is missing. -/
-theorem ThreadAgrees.owned (s : ThreadAgrees x l c base file d r t kind) {a n : Int} (ok : c.owns (c.link.key file r.symbol) a n = true) :
-    absent x t = true ∨ ((l.address x t : Int)+n-a) % 2^64 = 0 := by
+theorem ThreadAgrees.owned (s : ThreadAgrees x l β c base file d r t kind) {a n : Int} (ok : c.owns (c.link.key file r.symbol) a n = true) :
+    absent x t = true ∨ (((l.shift β).address x t : Int)+n-(β+a)) % 2^64 = 0 ∧ threadPointer (running c β).headers = β+c.block.2 := by
   unfold Case.owns at ok
   split at ok
   · rename_i gone; exact .inl (s.missing gone)
-  · right
+  · rename_i place
+    right
     simp only [Bool.and_eq_true] at ok
-    have := s.plain _ _ (by omega) ok.2
-    omega
+    have := s.plain ⟨_,_,_,place⟩ _ _ (by omega) ok.2
+    refine ⟨by omega,?_⟩
+    rw [s.pointer]
+    exact pointer_lift s.fits (s.some_ ok.1)
   · cases ok
 
 /-- A word with the distance of a variable from the thread pointer. -/
-theorem ThreadAgrees.initial (h : Fixed c first last) (s : ThreadAgrees x l c base file d r t kind) {site : Nat} {n : Int}
+theorem ThreadAgrees.initial (h : Alone c β) (s : ThreadAgrees x l β c base file d r t kind) {site : Nat} {n : Int}
     (ok : c.initial site (c.link.key file r.symbol) n = true) : ∃ v, c.number site 8 = some v ∧ Still c.view site 8 ∧
-      (image c).memory.word site = some (.number v) ∧ (absent x t = true ∨ ((l.address x t : Int)+n-threadPointer (image c).headers-v) % 2^64 = 0) := by
+      (running c β).memory.word (β+site) = some (.number v) ∧ (absent x t = true ∨ (((l.shift β).address x t : Int)+n-threadPointer (running c β).headers-v) % 2^64 = 0) := by
   have word : c.view.machine.word = 8 := by rw [h.reads.machine]; rfl
-  have request : ∀ e, c.view.sites[site]? = some e → c.view.machine.request e.code = some .indirect := fun e hit => by
-    rw [h.reads.machine,(h.resolves.each e (c.file.read.listed hit).1).1]
-    rfl
-  unfold Case.initial Case.distance View.word at ok
-  rw [word] at ok
+  unfold Case.initial Case.distance at ok
   cases hit : c.view.sites[site]? with
-  | some e => simp only [hit,request e hit,Option.any_none] at ok; cases ok
+  | some e =>
+    rcases h.code (c.file.read.listed hit).1 with code | code
+    · simp only [h.word_indirect hit code,Option.any_none] at ok; cases ok
+    · simp only [h.word_relative hit code,Option.any_none] at ok; cases ok
   | none =>
+    unfold View.word at ok
+    rw [word] at ok
     cases near : c.view.offset c.bytes site 8 with
     | none => simp only [hit,near,Option.map_none,Option.any_none] at ok; cases ok
     | some p =>
@@ -57,33 +64,35 @@ theorem ThreadAgrees.initial (h : Fixed c first last) (s : ThreadAgrees x l c ba
       · cases ok
       · rename_i still
         have still := h.still (by simpa using still)
-        refine ⟨num c.bytes p 8,?_,still,fixed_word h.reads h.loads near still,?_⟩
+        refine ⟨num c.bytes p 8,?_,still,(running_word site).trans (by rw [h.word near still]; rfl),?_⟩
         · unfold Case.number
           rw [show c.near site 8 = some p from near]
           simp only [Option.map_some,num_eq]
-        · rcases s.owned ok with gone | same
+        · rcases s.owned ok with gone | ⟨same,pointer⟩
           · exact .inl gone
           · right
-            rw [s.pointer] at same
             omega
 
 /-- The block of a program ends at the thread pointer. -/
-theorem program_behind : (image c).behind = 0 := rfl
+theorem program_behind : (running c β).behind = 0 := by
+  show (image c β).behind = 0
+  unfold image
+  split <;> rfl
 
 /-- The field is right as it is. -/
-abbrev Kept (x : Inputs) (l : Layout) (c : Case) (base : Nat) (r : SystemLink.Reloc) (t : Target) (kind size gap : Nat) : Prop :=
-  Means x (image c) l gap t kind size r.code r.addend (base+r.offset)
+abbrev Kept (x : Inputs) (l : Layout) (β : Nat) (c : Case) (base : Nat) (r : SystemLink.Reloc) (t : Target) (kind size gap : Nat) : Prop :=
+  Means x (running c β) (l.shift β) gap t kind size r.code r.addend (β+(base+r.offset))
 
 variable {next : Option SystemLink.Reloc} {from_ : Option Nat} {acc : Case.Access} {gap : Nat}
 
-theorem pointer_access (h : Fixed c first last) (s : ThreadAgrees x l c base file d r t kind) (code : r.code = 18)
+theorem pointer_access (h : Alone c β) (s : ThreadAgrees x l β c base file d r t kind) (code : r.code = 18)
     (ok : c.access base file d r next from_ = some acc) (good : acc.ok = true) :
-    acc.change = (r.offset,8) ∧ acc.joined = false ∧ Kept x l c base r t kind size gap := by
+    acc.change = (r.offset,8) ∧ acc.joined = false ∧ Kept x l β c base r t kind size gap := by
   unfold Case.access at ok
   rw [code] at ok
   cases ok
   obtain ⟨v,read,still,word,means⟩ := s.initial h good
-  have here := h.number read still
+  have here := h.raised read still
   refine ⟨rfl,rfl,?_⟩
   unfold Kept Means
   simp only [code,formula]
@@ -91,9 +100,9 @@ theorem pointer_access (h : Fixed c first last) (s : ThreadAgrees x l c base fil
   · exact .inl gone
   · exact .inr (holds_wrap (number_small image_small here) here (by rw [program_behind]; omega))
 
-theorem direct_access (h : Fixed c first last) (s : ThreadAgrees x l c base file d r t kind) (code : r.code = 23)
+theorem direct_access (h : Alone c β) (s : ThreadAgrees x l β c base file d r t kind) (code : r.code = 23)
     (ok : c.access base file d r next from_ = some acc) (good : acc.ok = true) :
-    acc.change = (r.offset,4) ∧ acc.joined = false ∧ Kept x l c base r t kind size gap := by
+    acc.change = (r.offset,4) ∧ acc.joined = false ∧ Kept x l β c base r t kind size gap := by
   unfold Case.access at ok
   rw [code] at ok
   dsimp only at ok
@@ -101,23 +110,22 @@ theorem direct_access (h : Fixed c first last) (s : ThreadAgrees x l c base file
   cases ok
   obtain ⟨raw,read,rfl⟩ := Option.map_eq_some_iff.mp dist
   simp only [Bool.and_eq_true] at good
-  have here := h.number read (h.still good.1.2)
+  have here := h.raised read (h.still good.1.2)
   refine ⟨rfl,rfl,?_⟩
   unfold Kept Means
   simp only [code,formula]
-  rcases s.owned good.2 with gone | same
+  rcases s.owned good.2 with gone | ⟨same,pointer⟩
   · exact .inl gone
   · refine .inr (holds_signed (number_small image_small here) here (.inr (.inr rfl)) ?_)
-    rw [s.pointer] at same
     rw [program_behind]
     omega
 
 /-- An offset in the block of the thread. It counts from where the code of the section found the block. -/
-theorem block_access (h : Fixed c first last) (s : ThreadAgrees x l c base file d r t kind) {width : Nat} {range : Range}
+theorem block_access (h : Alone c β) (s : ThreadAgrees x l β c base file d r t kind) {width : Nat} {range : Range}
     (code : r.code = 17 ∧ width = 8 ∧ range = .wrap ∨ r.code = 21 ∧ width = 4 ∧ range = .signed)
-    (start : ((if d.code then from_.getD c.block.2 else c.block.1 : Nat) : Int)+gap = threadPointer (image c).headers)
+    (start : ((if d.code then from_.getD c.block.2 else c.block.1 : Nat) : Int)+gap = threadPointer (image c β).headers)
     (ok : c.access base file d r next from_ = some acc) (good : acc.ok = true) :
-    acc.change = (r.offset,width) ∧ acc.joined = false ∧ Kept x l c base r t kind size gap := by
+    acc.change = (r.offset,width) ∧ acc.joined = false ∧ Kept x l β c base r t kind size gap := by
   have mine : formula r.code = some (.block,width,range) := by rcases code with ⟨e,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ <;> rw [e] <;> rfl
   let from' : Nat := if d.code then from_.getD (if c.shared then c.block.1 else c.block.2) else c.block.1
   have ok : (c.displacement (base+r.offset) width).bind (fun v => some (Case.Access.mk (r.offset,width)
@@ -129,24 +137,24 @@ theorem block_access (h : Fixed c first last) (s : ThreadAgrees x l c base file 
   cases ok
   obtain ⟨raw,read,rfl⟩ := Option.map_eq_some_iff.mp dist
   simp only [from',Bool.and_eq_true,h.shared,Bool.false_eq_true,ite_false] at good
-  have here := h.number read (h.still good.1)
+  have here := h.raised read (h.still good.1)
   refine ⟨rfl,rfl,?_⟩
   unfold Kept Means
   simp only [mine]
-  rcases s.owned good.2 with gone | same
+  rcases s.owned good.2 with gone | ⟨same,pointer⟩
   · exact .inl gone
-  · refine .inr (holds_there (number_small image_small here) here ?_ (by omega))
+  · refine .inr (holds_there (number_small image_small here) here ?_ (by have := s.pointer; omega))
     rcases code with ⟨_,rfl,rfl⟩ | ⟨_,rfl,rfl⟩
     · exact .inr ⟨rfl,rfl⟩
     · exact .inl ⟨.inr (.inr rfl),rfl⟩
 
 /-- The code around the field is one of the replacements of the short description, which can take the call that follows with it. -/
-def Swapped (x : Inputs) (l : Layout) (c : Case) (base : Nat) (d : SystemLink.Contribution) (r : SystemLink.Reloc) (t : Target) (kind size gap : Nat)
+def Swapped (x : Inputs) (l : Layout) (β : Nat) (c : Case) (base : Nat) (d : SystemLink.Contribution) (r : SystemLink.Reloc) (t : Target) (kind size gap : Nat)
     (call : Bool) (ch : Case.Change) : Prop :=
   ∃ (n : Nat) (e : Short.Change), (changes gap r.code (Elf.bytes d.data) r.offset)[n]? = some e ∧ e.back ≤ r.offset ∧ e.call = call ∧
     ch = (r.offset-e.back,e.code.length) ∧ let a := base+(r.offset-e.back)
-    (∀ i < e.code.length, (∀ f ∈ e.field, i < f.1 ∨ f.1+4 ≤ i) → (image c).memory (a+i) = some (.byte e.code[i]!)) ∧
-    ∀ f ∈ e.field, Means x (image c) l gap t kind size f.2.1 (r.addend+f.2.2) (a+f.1)
+    (∀ i < e.code.length, (∀ f ∈ e.field, i < f.1 ∨ f.1+4 ≤ i) → Firm c (a+i) e.code[i]!) ∧
+    ∀ f ∈ e.field, Means x (running c β) (l.shift β) gap t kind size f.2.1 (r.addend+f.2.2) (β+(a+f.1))
 
 /-- The number that a replacement stores, if the rest of its code is there. -/
 def valueOf (c : Case) (base : Nat) (r : SystemLink.Reloc) (f : Form) : Option Int := do
@@ -158,9 +166,9 @@ def valueOf (c : Case) (base : Nat) (r : SystemLink.Reloc) (f : Form) : Option I
     guard (c.has (a-f.back) (f.code.take i) && c.has (a-f.back+i+4) (f.code.drop (i+4)))
     c.displacement (a-f.back+i) 4
 
-theorem value_there (h : Fixed c first last) {f : Form} {n : Int} (ok : valueOf c base r f = some n) (fits : ∀ i ∈ f.imm, i+4 ≤ f.code.length) :
-    f.back ≤ r.offset ∧ (∀ i < f.code.length, (∀ j ∈ f.imm, i < j ∨ j+4 ≤ i) → (image c).memory (base+(r.offset-f.back)+i) = some (.byte f.code[i]!)) ∧
-      (f.imm = none → n = 0) ∧ ∀ i ∈ f.imm, ∃ raw, (image c).memory.number (base+(r.offset-f.back)+i) 4 = some raw ∧ n = Case.signed 4 raw := by
+theorem value_there (h : Alone c β) {f : Form} {n : Int} (ok : valueOf c base r f = some n) (fits : ∀ i ∈ f.imm, i+4 ≤ f.code.length) :
+    f.back ≤ r.offset ∧ (∀ i < f.code.length, (∀ j ∈ f.imm, i < j ∨ j+4 ≤ i) → Firm c (base+(r.offset-f.back)+i) f.code[i]!) ∧
+      (f.imm = none → n = 0) ∧ ∀ i ∈ f.imm, ∃ raw, (image c β).memory.number (base+(r.offset-f.back)+i) 4 = some raw ∧ n = Case.signed 4 raw := by
   unfold valueOf at ok
   simp only [Option.bind_eq_bind,Option.bind_eq_some_iff,guard_some,Bool.and_eq_true,decide_eq_true_eq] at ok
   obtain ⟨_,⟨back,still⟩,ok⟩ := ok
@@ -173,7 +181,7 @@ theorem value_there (h : Fixed c first last) {f : Form} {n : Int} (ok : valueOf 
     dsimp only at ok
     split at ok <;> cases ok
     rename_i has
-    exact ⟨fun i lt _ => h.has_there has still lt,fun _ => rfl,fun i hi => by cases hi⟩
+    exact ⟨fun i lt _ => Alone.has_firm has still lt,fun _ => rfl,fun i hi => by cases hi⟩
   | some j =>
     rw [imm] at ok
     simp only [Option.bind_eq_some_iff,guard_some] at ok
@@ -183,13 +191,11 @@ theorem value_there (h : Fixed c first last) {f : Form} {n : Int} (ok : valueOf 
     refine ⟨fun i lt out => ?_,(fun e => nomatch e),fun i hi => ?_⟩
     · have out := out j rfl
       by_cases low : i < j
-      · have := h.has_there front (fun e he => by have := still e he; rw [List.length_take]; omega) (i := i) (by rw [List.length_take]; omega)
-        rw [this]
-        simp [low]
-      · have := h.has_there rest (fun e he => by have := still e he; rw [List.length_drop]; omega) (i := i-(j+4)) (by rw [List.length_drop]; omega)
+      · have := Alone.has_firm front (fun e he => by have := still e he; rw [List.length_take]; omega) (i := i) (by rw [List.length_take]; omega)
+        rwa [show (f.code.take j)[i]! = f.code[i]! by simp [low]] at this
+      · have := Alone.has_firm rest (fun e he => by have := still e he; rw [List.length_drop]; omega) (i := i-(j+4)) (by rw [List.length_drop]; omega)
         rw [show base+(r.offset-f.back)+j+4+(i-(j+4)) = base+(r.offset-f.back)+i by omega] at this
-        rw [this]
-        simp [List.getElem?_drop,show j+4+(i-(j+4)) = i by omega]
+        rwa [show (f.code.drop (j+4))[i-(j+4)]! = f.code[i]! by simp [List.getElem?_drop,show j+4+(i-(j+4)) = i by omega]] at this
     · cases hi
       exact ⟨raw,h.number read fun e he => by have := still e he; omega,rfl⟩
 
@@ -262,11 +268,11 @@ theorem evexForm_shape {b : List Nat} {f : Form} (ok : evexForm b = some f) : b.
   · cases ok
 
 /-- A replacement that stores the offset from the thread pointer. -/
-theorem swapped_offset (h : Fixed c first last) (s : ThreadAgrees x l c base file d r t kind) {f : Form} {n : Int} {i k : Nat} {call : Bool}
+theorem swapped_offset (h : Alone c β) (s : ThreadAgrees x l β c base file d r t kind) {f : Form} {n : Int} {i k : Nat} {call : Bool}
     (add : r.addend = -4) (value : valueOf c base r f = some n) (imm : f.imm = some i) (fits : i+4 ≤ f.code.length)
     (listed : (changes gap r.code (Elf.bytes d.data) r.offset)[k]? = some (.ofForm f call))
     (ok : c.owns (c.link.key file r.symbol) ((c.block.2 : Int)+n) (r.addend+4) = true) :
-    Swapped x l c base d r t kind size gap call (r.offset-f.back,f.code.length) := by
+    Swapped x l β c base d r t kind size gap call (r.offset-f.back,f.code.length) := by
   obtain ⟨back,bytes,_,field⟩ := value_there h value fun j hj => by rw [imm] at hj; cases hj; exact fits
   obtain ⟨raw,read,rfl⟩ := field i imm
   refine ⟨k,_,listed,back,rfl,rfl,?_,?_⟩
@@ -280,10 +286,10 @@ theorem swapped_offset (h : Fixed c first last) (s : ThreadAgrees x l c base fil
     subst hg
     unfold Means
     simp only [formula,Change.ofForm]
-    rcases s.owned ok with gone | same
+    rcases s.owned ok with gone | ⟨same,pointer⟩
     · exact .inl gone
-    · refine .inr (holds_signed (number_small image_small read) read (.inr (.inr rfl)) ?_)
-      rw [s.pointer] at same
+    · have read := (lift_number (β := β) ..).trans read
+      refine .inr (holds_signed (number_small image_small read) read (.inr (.inr rfl)) ?_)
       rw [program_behind]
       omega
 
@@ -300,9 +306,9 @@ theorem slotAt_load (code : r.code = 22 ∨ r.code = 44 ∨ r.code = 50) (add : 
   congr 3
   omega
 
-theorem load_access (h : Fixed c first last) (s : ThreadAgrees x l c base file d r t kind) (code : r.code = 22 ∨ r.code = 44 ∨ r.code = 50)
+theorem load_access (h : Alone c β) (s : ThreadAgrees x l β c base file d r t kind) (code : r.code = 22 ∨ r.code = 44 ∨ r.code = 50)
     (ok : c.access base file d r next from_ = some acc) (good : acc.ok = true) : acc.joined = false ∧
-    (acc.change = (r.offset,4) ∧ Kept x l c base r t kind size gap ∨ Swapped x l c base d r t kind size gap false acc.change) := by
+    (acc.change = (r.offset,4) ∧ Kept x l β c base r t kind size gap ∨ Swapped x l β c base d r t kind size gap false acc.change) := by
   have add := s.operand (by rcases code with e | e | e <;> simp [e])
   rw [access_load code] at ok
   split at ok
@@ -319,7 +325,20 @@ theorem load_access (h : Fixed c first last) (s : ThreadAgrees x l c base file d
     simp only [mine,add]
     rcases means with gone | same
     · exact .inl gone
-    · refine .inr ⟨site,names,?_,quiet⟩
+    · refine .inr ⟨β+site,?_,?_,lift_quiet quiet⟩
+      · have := h.small
+        have low := h.low_word (a := site) (w := .number v) (by
+          have := word
+          rw [running_word] at this
+          cases at_ : (image c β).memory.word site with
+          | none => rw [at_] at this; cases this
+          | some w =>
+            rw [at_] at this
+            cases w with
+            | number n => exact this
+            | chosen f => cases this)
+        refine (lift_names ..).trans ?_
+        rw [names,Option.map_some,Nat.mod_eq_of_lt (by omega)]
       rw [word]
       congr 2
       have := number_eight read
@@ -446,11 +465,11 @@ private theorem access_general (code : r.code = 19) : (c.access base file d r ne
   cases valueOf c base r z.1 <;> rfl
 
 /-- The code that finds one variable became a load of its offset. `lowered` says so: a static program needs no call and no word in the GOT. -/
-theorem general_access (h : Fixed c first last) (s : ThreadAgrees x l c base file d r t kind) (code : r.code = 19)
+theorem general_access (h : Alone c β) (s : ThreadAgrees x l β c base file d r t kind) (code : r.code = 19)
     (lowered : (3 ≤ r.offset && c.has (base+r.offset-3) (beforeOf d r 3) && c.file.still (base+r.offset) 4) = false ∧
       ∀ f callee, (gdForm (beforeOf d r 4) (afterOf d r)).or (gdForm (beforeOf d r 3) (afterOf d r)) = some (f,callee) → (valueOf c base r f).isSome = true)
     (ok : c.access base file d r next from_ = some acc) (good : acc.ok = true) :
-    acc.joined = true ∧ Swapped x l c base d r t kind size gap true acc.change ∧
+    acc.joined = true ∧ Swapped x l β c base d r t kind size gap true acc.change ∧
       ∃ y, next = some y ∧ r.offset < y.offset ∧ y.offset < acc.change.1+acc.change.2 := by
   have add := s.operand (by simp [code])
   rw [access_general code] at ok
@@ -662,11 +681,11 @@ theorem subForm_shape {gap : Nat} {b a : List Nat} {f : Form} {callee : LinkRefe
           exact ⟨three,by simp⟩
 
 /-- The code that finds the block became code for the thread pointer, less `gap`. -/
-theorem module_access (h : Fixed c first last) (code : r.code = 20)
+theorem module_access (h : Alone c β) (code : r.code = 20)
     (lowered : (3 ≤ r.offset && c.has (base+r.offset-3) (beforeOf d r 3) && c.file.still (base+r.offset) 4) = false)
     (gaps : ∀ n, acc.start = some n → gap = c.block.2-n)
     (ok : c.access base file d r next from_ = some acc) :
-    acc.joined = true ∧ Swapped x l c base d r t kind size gap true acc.change ∧
+    acc.joined = true ∧ Swapped x l β c base d r t kind size gap true acc.change ∧
       ∃ y, next = some y ∧ r.offset < y.offset ∧ y.offset < acc.change.1+acc.change.2 := by
   rw [access_module code] at ok
   dsimp only at ok
@@ -688,7 +707,7 @@ theorem module_access (h : Fixed c first last) (code : r.code = 20)
       ((valueOf c base r f).bind fun _ =>
           (guard (next.any fun (y : SystemLink.Reloc) => y.offset == r.offset+callee.delta && callee.codes.contains y.code && c.label (c.link.key file y.symbol) == "__tls_get_addr") : Option Unit).bind fun _ =>
             some (Case.Access.mk (r.offset-f.back,f.code.length) true (some start) true none)) = some acc →
-      acc.joined = true ∧ Swapped x l c base d r t kind size gap true acc.change ∧
+      acc.joined = true ∧ Swapped x l β c base d r t kind size gap true acc.change ∧
         ∃ y, next = some y ∧ r.offset < y.offset ∧ y.offset < acc.change.1+acc.change.2 := by
     intro f callee start ⟨imm,back,pos,inside⟩ listed ok
     obtain ⟨n,value,ok⟩ := Option.bind_eq_some_iff.mp ok
@@ -771,12 +790,12 @@ private theorem access_descriptor (code : r.code = 34 ∨ r.code = 45) : (c.acce
   rcases code with e | e <;> rw [e] <;> rfl
 
 /-- The code that asks for a descriptor became a load of the offset. -/
-theorem descriptor_access (h : Fixed c first last) (s : ThreadAgrees x l c base file d r t kind) (code : r.code = 34 ∨ r.code = 45)
+theorem descriptor_access (h : Alone c β) (s : ThreadAgrees x l β c base file d r t kind) (code : r.code = 34 ∨ r.code = 45)
     (lowered : ∀ n, r.code = 34 ∧ n = 3 ∨ r.code = 45 ∧ n = 4 → n ≤ r.offset →
       c.has (base+r.offset-n) (beforeOf d r n) = false ∧ c.has (base+r.offset-n) ((beforeOf d r n).set (n-2) 0x8b) = false)
-    (only : ∀ n, acc.start = some n → l.address x t = n)
+    (only : ∀ n, acc.start = some n → (l.shift β).address x t = β+n ∧ c.view.template.isSome = true)
     (ok : c.access base file d r next from_ = some acc) (good : acc.ok = true) :
-    acc.joined = false ∧ Swapped x l c base d r t kind size gap false acc.change := by
+    acc.joined = false ∧ Swapped x l β c base d r t kind size gap false acc.change := by
   have add := s.operand (by rcases code with e | e <;> simp [e])
   have which : r.code = 34 ∧ (descriptorForm d r).1 = 3 ∨ r.code = 45 ∧ (descriptorForm d r).1 = 4 := by
     unfold descriptorForm
@@ -826,9 +845,11 @@ theorem descriptor_access (h : Fixed c first last) (s : ThreadAgrees x l c base 
       subst hg
       unfold Means
       simp only [formula,Change.ofForm]
+      have read := (lift_number (β := β) ..).trans read
       refine .inr (holds_signed (number_small image_small read) read (.inr (.inr rfl)) ?_)
-      have := only _ rfl
-      rw [s.pointer] at this
+      have ⟨this,some_⟩ := only _ rfl
+      have : threadPointer (running c β).headers = _ := pointer_lift s.fits (s.some_ some_)
+      have := s.pointer
       rw [program_behind]
       omega
   · exact ⟨rfl,swapped_offset h s add value imm fits listed good⟩
@@ -869,8 +890,8 @@ private theorem access_marker (code : r.code = 35) : (c.access base file d r nex
   rfl
 
 /-- The call through a descriptor became an instruction without an effect. -/
-theorem marker_access (h : Fixed c first last) (code : r.code = 35) (lowered : c.has (base+r.offset) [0xff,0x10] = false) (still : Still c.view base d.size)
-    (ok : c.access base file d r next from_ = some acc) : acc.joined = false ∧ Swapped x l c base d r t kind size gap false acc.change := by
+theorem marker_access (code : r.code = 35) (lowered : c.has (base+r.offset) [0xff,0x10] = false) (still : Still c.view base d.size)
+    (ok : c.access base file d r next from_ = some acc) : acc.joined = false ∧ Swapped x l β c base d r t kind size gap false acc.change := by
   rw [access_marker code,lowered,ite_eq_right Bool.false_ne_true] at ok
   obtain ⟨_,yes,ok⟩ := Option.bind_eq_some_iff.mp ok
   cases ok
@@ -881,6 +902,6 @@ theorem marker_access (h : Fixed c first last) (code : r.code = 35) (lowered : c
     rw [ite_eq_right out] at yes
     cases yes.1
   refine ⟨rfl,0,⟨0,[0x66,0x90],none,false⟩,by rw [code]; rfl,Nat.zero_le _,rfl,rfl,fun i lt _ => ?_,fun f hf => by cases hf⟩
-  exact h.has_there yes.2 (fun e he => by have := still e he; simp; omega) lt
+  exact Alone.has_firm yes.2 (fun e he => by have := still e he; simp; omega) lt
 
 end Short

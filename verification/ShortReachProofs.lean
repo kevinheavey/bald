@@ -6,7 +6,7 @@ open SystemLink (View Key Place)
 open SystemLink.Meaning
 open Relr
 
-variable {c : Case} {first last : Nat} {x : Inputs} {common : Nat × Nat → Option Name} {changed : Nat → Nat → Nat → Option Nat}
+variable {c : Case} {β : Nat} {x : Inputs} {common : Nat × Nat → Option Name} {changed : Nat → Nat → Nat → Option Nat}
 
 /-- Both descriptions find the same definitions. This is about the inputs only. -/
 structure Defined (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) : Prop where
@@ -20,7 +20,7 @@ structure Defined (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) 
   /-- One that the linker knows gets its address from the layout for both. -/
   known : ∀ f i, f < x.size → i < x[f]!.symbols.size → i ≠ 0 → x[f]!.symbols[i]!.bind ≠ 0 →
     (∀ p < x.size, ∀ j < x[p]!.symbols.size, x[p]!.symbols[j]!.name = x[f]!.symbols[i]!.name → strength x p x[p]!.symbols[j]! = 0) →
-    (purpose x x[f]!.symbols[i]!.name).isSome = true → ∃ moves, c.place (c.link.key f i) = .layout moves
+    (purpose x x[f]!.symbols[i]!.name).isSome = true → (∃ moves, c.place (c.link.key f i) = .layout moves) ∨ c.place (c.link.key f i) = .missing ∧ Vain c x[f]!.symbols[i]!.name
   /-- A place in a section is the same for both. -/
   found : ∀ f i o s v kind, f < x.size → Refers x f i (.inside o s v) kind → c.place (c.link.key f i) = .inside o s v ∧ o < x.size
   /-- The key of a symbol has its name, if the linker defines it. -/
@@ -50,14 +50,16 @@ structure Referring (c : Case) (file : Nat) (d : SystemLink.Contribution) (r : S
   local_ : c.link.source.files[file]!.symbols[r.symbol]!.binding ≠ 0 ∨ ∃ n, c.link.source.files[file]!.symbols[r.symbol]!.location = .inside n ∨
     c.link.source.files[file]!.symbols[r.symbol]!.location = .absolute
   missing : c.place (c.link.key file r.symbol) = .missing → c.link.source.files[file]!.symbols[r.symbol]!.binding = 2
-  dynamic : c.link.source.files[file]!.symbols[r.symbol]!.binding = 2 ∨ c.label (c.link.key file r.symbol) ≠ "_DYNAMIC" ∨
-    c.places.edge[c.label (c.link.key file r.symbol)]? ≠ some 0
+  dynamic : c.link.source.files[file]!.symbols[r.symbol]!.binding = 2 ∨ ∀ a, c.places.edge[c.label (c.link.key file r.symbol)]? = some a →
+    c.nowhere (c.label (c.link.key file r.symbol)) a = false
+  small : Small c (c.link.key file r.symbol)
   alloc : ∀ g n off, c.place (c.link.key file r.symbol) = .inside g n off → (origin_ c (g,n)).alloc = true
   function : c.plan.kind (c.link.key file r.symbol) = 10 → ∃ g n off, c.place (c.link.key file r.symbol) = .inside g n off ∧ Case.mergeable (origin_ c (g,n)) = false
   extent : r.code ∈ [32,33] → 0 ≤ (((c.link.definition (c.link.key file r.symbol)).elim 0 (·.2.size) : Nat) : Int)+r.addend ∧
     (((c.link.definition (c.link.key file r.symbol)).elim 0 (·.2.size) : Nat) : Int)+r.addend < if r.code = 32 then 2^32 else 2^64
   called : r.code ∈ [2,13,15,24] → calling d r = true → c.plan.kind (c.link.key file r.symbol) ≠ 10 ∧ c.place (c.link.key file r.symbol) ≠ .missing
   plain : c.plainly (c.link.key file r.symbol) = true ∨ r.code ∈ [1,2,10,11,12,13,14,15,24,25] ∧ (r.code ∈ [2,13,15,24] → d.code = false) ∧ 0 ≤ r.addend
+  vain : c.place (c.link.key file r.symbol) = .missing → Vain c (ascii (c.label (c.link.key file r.symbol))) → r.code ∈ [9,41,42,43] ∧ Elf.bytes d.data (r.offset-2) ≠ 0xff
   thread : Case.threadCode r.code = true → c.plainly (c.link.key file r.symbol) = true ∧ c.plan.kind (c.link.key file r.symbol) ≠ 10 ∧ (r.code = 20 → d.code = true) ∧
     (r.code ∈ [19,22,34,44,45,50] → r.addend = -4)
 
@@ -65,8 +67,8 @@ theorem referring_of {file : Nat} {d : SystemLink.Contribution} {r : SystemLink.
   unfold Case.refers at ok
   dsimp only at ok
   simp only [Bool.and_eq_true] at ok
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨a1,a2⟩,a3⟩,a4⟩,a5⟩,a6⟩,a7⟩,a8⟩,a9⟩,b1⟩,b2⟩ := ok
-  refine ⟨⟨by simpa using a1,by simpa using a2⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨a1,a2⟩,a3⟩,a4⟩,a5⟩,a6⟩,a7⟩,a8⟩,a9⟩,b1⟩,b0⟩,b2⟩ := ok
+  refine ⟨⟨by simpa using a1,by simpa using a2⟩,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · rcases Bool.or_eq_true_iff.mp a3 with e | e
     · exact .inl (by simpa using e)
     · right
@@ -78,14 +80,21 @@ theorem referring_of {file : Nat} {d : SystemLink.Contribution} {r : SystemLink.
   · intro e
     rw [e] at a4
     simpa using a4
-  · simp only [Bool.or_eq_true,beq_iff_eq,bne_iff_ne] at a5
-    rcases a5 with (e | e) | e
-    · exact .inl e
-    · exact .inr (.inl e)
-    · exact .inr (.inr e)
+  · rcases Bool.or_eq_true_iff.mp a5 with e | e
+    · exact .inl (beq_iff_eq.mp e)
+    · refine .inr fun a at_ => ?_
+      rw [at_] at e
+      simpa using e
+  · refine ⟨fun g n off e => ?_,fun m e => ?_⟩
+    · rw [e] at a6
+      simp only [Bool.and_eq_true,decide_eq_true_eq] at a6
+      exact ⟨a6.1.2,a6.2⟩
+    · rw [e] at a6
+      exact a6
   · intro g n off e
     rw [e] at a6
-    exact a6
+    simp only [Bool.and_eq_true] at a6
+    exact a6.1.1
   · intro ten
     rw [ten] at a7
     simp only [bne_self_eq_false,Bool.false_or] at a7
@@ -109,6 +118,12 @@ theorem referring_of {file : Nat} {d : SystemLink.Contribution} {r : SystemLink.
       have := e.1.2
       rw [List.contains_iff_mem.mpr which] at this
       simpa using this
+  · intro gone ⟨pic,which⟩
+    have vacant : c.vacant (c.link.key file r.symbol) = true := by
+      unfold Case.vacant
+      rcases which with e | e <;> rw [ascii_inj e] <;> rfl
+    rw [gone,pic,vacant] at b0
+    simpa using b0
   · intro thread
     rw [thread] at b2
     simp only [Bool.not_true,Bool.false_or,Bool.and_eq_true,bne_iff_ne] at b2
@@ -180,6 +195,7 @@ theorem plainly_spot (src : Sources x c common) (def_ : Defined x c common) {k :
   | number => rfl
   | edge => rfl
   | missing => rfl
+  | vain => rfl
 
 /-- What both know about a reference. -/
 theorem written_of (src : Sources x c common) (def_ : Defined x c common) (titled : c.titled = true) {file : Nat} (hf : file < x.size) {d : SystemLink.Contribution}
@@ -191,7 +207,7 @@ theorem written_of (src : Sources x c common) (def_ : Defined x c common) (title
   obtain ⟨size,sized,extent⟩ := def_.sized _ _ hf use.inside.2.1 use.inside.2.2
   have spots := fun plain n => plainly_spot src def_ meets sort_ ok.alloc plain n
   refine ⟨t,kind,size,refers,sized,⟨((SystemLink.X86.rule r.code).map (·.width)).getD 0,fun rule e => by rw [e]; rfl,?_⟩,?_⟩
-  · refine ⟨⟨Nat.lt_of_lt_of_le hf src.small,ok.symbol.2⟩,meets,sort_,fun ten => ok.function (sort_.trans ten),?_,?_,?_,?_,?_⟩
+  · refine ⟨⟨Nat.lt_of_lt_of_le hf src.small,ok.symbol.2⟩,meets,sort_,fun ten => ok.function (sort_.trans ten),?_,?_,ok.vain,?_,?_,?_,ok.small⟩
     · intro which
       have bounds := ok.extent which
       have same : (((c.link.definition (c.link.key file r.symbol)).elim 0 (·.2.size) : Nat) : Int) = extentOf c (c.link.key file r.symbol) := by
