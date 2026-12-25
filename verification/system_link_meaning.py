@@ -37,6 +37,7 @@ void _start(void) { __asm__ volatile("syscall" :: "a"(60), "D"((int)*(const vola
 """, """
 __asm__(".section .mixed,\\"aw\\"\\n.balign 8\\nother: .quad 5\\n.section .jcr,\\"aw\\"\\n.balign 8\\n.quad other\\n.previous");
 """]
+MISSING = "extern void missing(void) __attribute__((weak)); void (*volatile table[2])(void) = {missing, 0}; int main(void) { return table[0] != 0; }\n"
 FREE = "static int work(int n) { return n+4; }\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(work(3))); __builtin_unreachable(); }\n"
 
 
@@ -123,6 +124,8 @@ def cases():
     # Two inputs have the same section, and only one of them writes there. Linkers make one section that is writable.
     for mode in ("static", "pie"):
         yield f"joined-{mode}", {"reads.c": JOINED[0], "writes.c": JOINED[1]}, ["-O1"], [*MODES[mode], "-nostdlib", "-Wl,--gc-sections"]
+    # Nothing defines the name. GNU ld and Bald store a null pointer, and LLD asks the loader.
+    yield "missing-pie", {"missing.c": MISSING}, ["-O1", "-fPIE"], ["-pie"]
     yield "twins-static", {"twins.c": TWINS}, ["-O1", "-fno-pie", "-fcf-protection=none", "-fno-asynchronous-unwind-tables"], ["-static", "-nostdlib"]
     yield "headers", {"headers.s": HEADERS}, [], ["-shared", "-nostdlib", "-Wl,--eh-frame-hdr"]
     yield "provider", {"provider.c": system_link.PROVIDER}, ["-fPIC"], ["-shared", "-Wl,-soname,libprovider.so"]
