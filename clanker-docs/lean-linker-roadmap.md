@@ -723,6 +723,8 @@ shows. It has a copy of the conditions, so change both together:
 - [PlacedWitness](../verification/aeneas/PlacedWitness.lean) adds the addresses for the same link: `placed` proves everything that the claim assumes about Bald up to its
   layout, together and from the bytes of the files (the command, the parsed objects, the names, the sections, what is merged and the addresses). The stages of the
   example are functions that return these results, so it doesn't show that a run of Bald gives them.
+- [OutputWitness](../verification/aeneas/OutputWitness.lean) adds a file of 8,194 bytes for the same link. `complete` proves everything that the claim assumes about the
+  results of Bald's stages, and `meets` that the claim accepts the file. The file is written out in the example, not made by Bald.
 - LLD mode is open for the whole stage: `ArrangeClaims` is about GNU mode.
 - Merged sections and the note for a build ID go to the output section where GNU ld puts them (`others`, `near`, `added`). A section of the binners gets
   `SHF_ALLOC` or `SHF_TLS` later only from such a part (`Made.marks`). One without inputs of the binners has both as its part has them (`added`).
