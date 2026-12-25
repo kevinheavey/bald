@@ -1,10 +1,12 @@
 mod gnu;
 mod lld;
 pub mod output;
+mod outputs;
 use bald_input_types as input;
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Deletions, Placement};
 use bald_resolve_types::{Definition, Resolution};
+use outputs::Outputs;
 
 #[derive(Clone, Copy)]
 pub struct MapLayout<'a, 'link> {
@@ -201,11 +203,10 @@ fn contribution(
     None
 }
 
-fn address_output(layout: MapLayout<'_, '_>, address: u64) -> Option<OutputSectionId> {
-    layout.order.iter().copied().find(|&id| {
-        let section = &layout.outsecs[id];
-        section.addr <= address && address < section.addr.saturating_add(section.size)
-    })
+/// The rows of one output section among those sorted by it.
+fn of_output<T>(rows: &[T], section: OutputSectionId, output: impl Fn(&T) -> OutputSectionId) -> &[T] {
+    let rows = &rows[rows.partition_point(|row| output(row) < section)..];
+    &rows[..rows.partition_point(|row| output(row) == section)]
 }
 
 struct ExtraSymbol<'a> {
@@ -216,6 +217,7 @@ struct ExtraSymbol<'a> {
     file: Option<usize>,
     name: &'a [u8],
 }
+/// Those of ordinary symbols that need a row of their own, by output section.
 fn extra_symbols<'a, const LLD: bool>(
     par: Option<&bald_par::Par>,
     files: &[input::FileRef],
@@ -241,6 +243,7 @@ fn extra_symbols<'a, const LLD: bool>(
     }
     let copies =
         layout.full.and_then(|full| full.dynamic.info.as_deref()).map(|info| &info.metadata.copies[..]).unwrap_or(&[]);
+    let outputs = Outputs::new(layout);
     let copies: rustc_hash::FxHashSet<_> = copies.iter().map(|copy| copy.global.index()).collect();
     let extra = |index: usize| {
         let global = &resolution.globals[index];
@@ -262,9 +265,11 @@ fn extra_symbols<'a, const LLD: bool>(
             | Definition::DiscardedCommon { .. } => return None,
         };
         let value = assigned.resolved_value();
-        Some(ExtraSymbol { output: address_output(layout, value)?, value, size, align, file, name: global.name() })
+        Some(ExtraSymbol { output: outputs.at(value)?, value, size, align, file, name: global.name() })
     };
-    gather(par, (resolution.globals.len(), GLOBALS), |index, rows| rows.extend(extra(index)))
+    let mut extras = gather(par, (resolution.globals.len(), GLOBALS), |index, rows| rows.extend(extra(index)));
+    extras.sort_by_key(|extra| extra.output);
+    extras
 }
 
 /// Map names follow the same driver-specific spelling as diagnostics.
@@ -288,15 +293,18 @@ fn canonical_ifunc(
         && assigned.resolved_value() != symtab_value(files, layout, (global, assigned))
 }
 
+/// Veneers, by output section.
 fn thunks(layout: MapLayout<'_, '_>) -> Vec<(OutputSectionId, u64, u64)> {
     let Some(full) = layout.full else { return Vec::new() };
     let shape = bald_output_synthetic::VeneerLayout::of(full);
-    full.relocations
-        .veneers
+    let outputs = Outputs::new(layout);
+    let mut thunks: Vec<_> = (full.relocations.veneers)
         .iter()
         .filter_map(|veneer| {
-            let section = veneer.section().or_else(|| address_output(layout, veneer.address))?;
+            let section = veneer.section().or_else(|| outputs.at(veneer.address))?;
             Some((section, veneer.address, shape.veneer_len(veneer)))
         })
-        .collect()
+        .collect();
+    thunks.sort_by_key(|&(section, ..)| section);
+    thunks
 }

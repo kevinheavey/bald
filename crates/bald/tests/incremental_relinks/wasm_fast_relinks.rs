@@ -450,8 +450,9 @@ fn incremental_bodies_grow_and_shrink_in_place() {
     relink(&t, &[], Verdict::Patch);
 }
 
-/// A plain link of objects with debug information is incremental by
-/// default and keeps a cache (in the user cache); one of objects without, or
+/// A plain link of objects with debug information is incremental by default
+/// and keeps a cache (in the user cache) from the second link of its output on;
+/// one of objects without, or
 /// with `--no-incremental`, keeps none, so a one-off link pays nothing and
 /// leaves no cache.
 #[test]
@@ -466,7 +467,7 @@ fn only_incremental_links_keep_a_cache() {
         t.add("main.c", MAIN_C, cflags);
         let names = |stem: &str, flags: &[&str]| {
             let mut verdicts = Vec::new();
-            for _ in 0..2 {
+            for _ in 0..3 {
                 let out = Command::new(bald_test_support_base::bald_executable())
                     .env_remove("BALD_CACHE")
                     .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
@@ -487,21 +488,80 @@ fn only_incremental_links_keep_a_cache() {
             (verdicts, names)
         };
         let (verdicts, kept) = names("full", &["--no-incremental"]);
-        assert_eq!(verdicts, [Verdict::Full, Verdict::Full]);
+        assert_eq!(verdicts, [Verdict::Full; 3]);
         assert_eq!(kept, ["full.wasm"]);
         let (verdicts, kept) = names("default", &[]);
-        assert_eq!(verdicts[0], Verdict::Full);
+        assert_eq!(verdicts[..2], [Verdict::Full, Verdict::Full]);
         // Nothing beside the output either way: the cache is in the user's.
         assert_eq!(kept, ["default.wasm"]);
         let cache = bald_test_support_base::elf_core::default_cache_dir(&t.path("default.wasm"))
             .join("default.wasm.bald-cache");
         if debug {
-            assert_ne!(verdicts[1], Verdict::Full, "an unchanged default relink reuses its cache");
+            assert_ne!(verdicts[2], Verdict::Full, "an unchanged default relink reuses its cache");
             assert!(cache.is_file(), "{}", cache.display());
         } else {
-            assert_eq!(verdicts[1], Verdict::Full);
+            assert_eq!(verdicts[2], Verdict::Full);
             assert!(!cache.exists(), "{}", cache.display());
         }
+    }
+}
+
+/// An output that no patch can use gets no room for one: its first link writes what `--no-incremental` does, and so
+/// does every link of an output that the build rewrites (Emscripten) or that has a new name each time
+/// (`wasm-component-ld`). One left alone gets the room at its second link, and its third is patched.
+#[test]
+fn only_outputs_left_alone_get_room_for_patches() {
+    if skip() {
+        return;
+    }
+    let mut t = Relink::new(&[]);
+    let value = |value: u32| ["-O1".to_owned(), "-g".to_owned(), format!("-DVALUE={value}")];
+    let compile = |t: &Relink, n: u32| {
+        let flags = value(n);
+        t.compile("value.c", VALUE_C, &flags.each_ref().map(String::as_str));
+    };
+    t.add("value.c", VALUE_C, &["-O1", "-g", "-DVALUE=1"]);
+    t.add("main.c", MAIN_C, &["-O1", "-g"]);
+    // Each in a directory of its own, as the module's name is the output's.
+    let link = |t: &Relink, directory: &str, flags: &[&str]| {
+        let output = t.path(directory).join("out.wasm");
+        std::fs::create_dir_all(t.path(directory)).unwrap();
+        let out = Command::new(bald_test_support_base::bald_executable())
+            .env_remove("BALD_CACHE")
+            .env_remove("BALD_INCREMENTAL")
+            .env_remove("BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL")
+            .args(["-flavor", "wasm", "--stats", "--no-entry", "-o"])
+            .arg(&output)
+            .args(flags)
+            .args(&t.inputs)
+            .output()
+            .unwrap();
+        (verdict(&out), std::fs::read(output).unwrap())
+    };
+    let plain = |t: &Relink| link(t, "plain", &["--no-incremental"]).1;
+    let rewrite = |t: &Relink, directory: &str| {
+        let output = t.path(directory).join("out.wasm");
+        let bytes = std::fs::read(&output).unwrap();
+        std::fs::remove_file(&output).unwrap();
+        std::fs::write(output, bytes).unwrap();
+    };
+    for n in 1..4 {
+        compile(&t, n);
+        let expected = plain(&t);
+        assert_eq!(link(&t, "rewritten", &[]), (Verdict::Full, expected.clone()), "link {n}");
+        rewrite(&t, "rewritten");
+        assert_eq!(link(&t, &format!("new{n}"), &[]), (Verdict::Full, expected.clone()), "link {n}");
+        let (how, bytes) = link(&t, "kept", &[]);
+        assert_eq!(how, if n < 3 { Verdict::Full } else { Verdict::Patch }, "link {n}");
+        assert_eq!(bytes == expected, n == 1, "link {n}");
+    }
+    // An output rewritten after links that did prepare loses its room again.
+    rewrite(&t, "kept");
+    assert_eq!(link(&t, "kept", &[]), (Verdict::Full, plain(&t)));
+    // Asked for, the first link has it; and with nowhere for a cache, none does.
+    assert_ne!(link(&t, "asked", &["--incremental"]).1, plain(&t));
+    for _ in 0..2 {
+        assert_eq!(link(&t, "uncached", &["--cache=0"]), (Verdict::Full, plain(&t)));
     }
 }
 
@@ -604,7 +664,7 @@ fn outputs_take_executable_mode_less_umask() {
     std::fs::set_permissions(t.path("old.wasm"), std::fs::Permissions::from_mode(0o644)).unwrap();
     for (umask, want) in [("002", 0o775), ("022", 0o755), ("077", 0o700)] {
         for (output, cache, extra) in [
-            ("plain.wasm", "0", "--no-entry"),
+            ("plain", "0", "--no-entry"),
             ("old.wasm", "0", "--no-entry"),
             ("cached.wasm", "mode-cache", "--no-entry"),
             ("partial.o", "0", "-r"),

@@ -50,6 +50,9 @@ pub fn unrecorded(mut sections: impl Iterator<Item = u64>) -> &'static str {
         "a changed object's cache record is unreadable"
     }
 }
+/// What a small image is taken to be longer than it is.
+const ROOM: usize = 2 << 20;
+
 /// The bytes of `object` as the budget of a patch of an image of `size`
 /// bytes counts them. A patch spends its time on sections, symbols and
 /// relocations of code and data. It moves debug information as a whole:
@@ -58,11 +61,13 @@ pub fn unrecorded(mut sections: impl Iterator<Item = u64>) -> &'static str {
 /// counts for more, up to what the object has. (Measured: 16 objects of
 /// `g++ -g -O0`, 2.8 MiB, in an image of 8 MiB took a patch 13 ms and a full
 /// link 18; one of 1.5 MiB in an image of 2 took a patch 16 and a full link
-/// 10.)
+/// 10.) Those images had room for patches that small ones no longer get
+/// (`bald_elf_replace_first`), and one patched before up to 4 MiB of it:
+/// [`ROOM`] counts for that, or the same edits would link in full.
 pub fn cost(object: &[u8], size: usize) -> usize {
     let debug = debug_bytes(object).unwrap_or(0).min(object.len());
     let counted = (object.len() - debug / 8 * 7) as u128;
-    (counted * (8 << 20) / size.clamp(1, 8 << 20) as u128).min(object.len() as u128) as usize
+    (counted * (8 << 20) / size.saturating_add(ROOM).min(8 << 20) as u128).min(object.len() as u128) as usize
 }
 /// The bytes of the debug sections of an ELF object and their relocations.
 /// One that is compressed is larger than it says, and does not count.
@@ -179,7 +184,7 @@ mod tests {
         // Of a smaller image it costs more, and never more than its size.
         let eighth = cost(&debug);
         assert_eq!(super::cost(&debug, 1 << 30), eighth);
-        assert_eq!(super::cost(&debug, 7 << 20), eighth * 8 / 7);
+        assert_eq!(super::cost(&debug, 5 << 20), eighth * 8 / 7);
         for size in [0, 1 << 20] {
             assert_eq!(super::cost(&debug, size), debug.len());
         }

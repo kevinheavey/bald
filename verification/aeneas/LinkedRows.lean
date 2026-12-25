@@ -23,7 +23,7 @@ structure Rows (g : Plan) (t : Target) (key : Nat → Nat × Nat) (k : Nat) (lld
 def line (lld : Bool) (r : Linked) (x : OffsetAssign.Row) : Row := ⟨r.last != lld,r.rank.val,r.offset.val,OffsetAssign.item x⟩
 
 /-- **The records are in the order of what they describe, and packed.** `offset` is the table of offsets after `store`. -/
-theorem packed {key : Nat → Nat × Nat} {k : Nat} {lld : Bool} {owner : Part → Id} {room : Id → Nat} {par : bald_par.Par} {rows out : Slice Linked}
+theorem rows_packed {key : Nat → Nat × Nat} {k : Nat} {lld : Bool} {owner : Part → Id} {room : Id → Nat} {par : bald_par.Par} {rows out : Slice Linked}
     (given : Rows g t key k lld owner room rows.val) (sort : sort_linked par rows = ok out)
     {geometry new : Slice OffsetAssign.Row} {size : Std.U64} (length : geometry.val.length = out.val.length)
     (rooms : ∀ (i : Nat) r x, out.val[i]? = some r → geometry.val[i]? = some x → x.1.val = room r.input)
@@ -79,5 +79,5 @@ theorem packed {key : Nat → Nat × Nat} {k : Nat} {lld : Bool} {owner : Part �
     · rw [items,← offsets,List.getElem?_map,q]
       exact put
 
-#print axioms packed
+#print axioms rows_packed
 end LinkedRows

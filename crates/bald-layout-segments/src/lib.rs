@@ -6,6 +6,7 @@ use bald_elf_types::{Arch, PF_R, PF_W, PF_X, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, 
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::{Segment, TCB_SIZE_AARCH64};
 use bald_layout_types::TlsInfo;
+use rustc_hash::FxHashMap;
 /// Share the GNU empty-readonly no-op rule with reserved-symbol preparation.
 #[cold]
 pub fn empty_rodata_start_ignored(
@@ -396,51 +397,80 @@ fn single_header_index(outsecs: &[OutputSection], order: &[OutputSectionId], ind
     containing.or(below).or(above).map_or(0, |(_, _, index)| index)
 }
 
-/// Where ld's `_bfd_nearby_section` moves the symbols of the script's
-/// description `name` when it was removed (or never made) for holding
-/// only assignments: to the allocated section kept before or after it in
-/// script order, preferring the one in the segment it would have joined.
-/// Having no flags of its own, it matches neither in allocation, so a change
-/// of loading or TLS keeps the earlier one; then a writable later one wins
-/// over an earlier read-only one, data over code, and else the later one
-/// when `addr` reaches it. Unlike ld, a non-allocated neighbour is passed
-/// over, so the symbols stay with the image and move with it.
-pub fn removed_section_neighbour(
-    outsecs: &[OutputSection],
-    order: &[OutputSectionId],
-    script: &bald_script_sections::Sections,
-    name: &[u8],
-    addr: u64,
-) -> Option<OutputSectionId> {
-    let command = script.commands().iter().position(
-        |command| matches!(command, bald_script_sections::Command::Output(os) if os.name.as_bytes() == name),
-    )?;
-    let after = |s: &OutputSectionId| outsecs[*s].script_index().is_some_and(|index| index > command);
-    let alloc = |s: &&OutputSectionId| outsecs[**s].flags & SHF_ALLOC != 0;
-    // An INSERT script does not index the default sections around its own.
-    let split = if script.insert().is_some() {
-        order.iter().position(|s| alloc(&s) && outsecs[*s].addr >= addr)
-    } else {
-        order.iter().position(after)
-    };
-    let split = split.unwrap_or(order.len());
-    let prev = order[..split].iter().rev().find(alloc).copied();
-    let next = order[split..].iter().find(alloc).copied();
-    let (Some(prev), Some(next)) = (prev, next) else {
-        return prev.or(next);
-    };
-    let (p, n) = (&outsecs[prev], &outsecs[next]);
-    let differ = |flag: u64| (p.flags ^ n.flags) & flag != 0;
-    let earlier = if (p.sh_type == SHT_NOBITS) != (n.sh_type == SHT_NOBITS) || differ(SHF_TLS) {
-        true
-    } else if differ(SHF_WRITE) {
-        n.flags & SHF_WRITE == 0
-    } else if differ(SHF_EXECINSTR) {
-        n.flags & SHF_EXECINSTR != 0
-    } else {
-        addr < n.addr
-    };
-    Some(if earlier { prev } else { next })
+/// Finds the section that takes over the symbols of a removed description.
+pub struct RemovedNeighbours<'a> {
+    outsecs: &'a [OutputSection],
+    /// The first description of each name.
+    commands: FxHashMap<&'a [u8], usize>,
+    /// An INSERT script does not index the default sections around its own.
+    insert: bool,
+    /// The highest command up to each position of the output order, or the
+    /// highest allocated address with an INSERT script.
+    highest: Vec<Option<u64>>,
+    /// The allocated sections nearest to each position: before it, and from it on.
+    before: Vec<Option<OutputSectionId>>,
+    from: Vec<Option<OutputSectionId>>,
+}
+impl<'a> RemovedNeighbours<'a> {
+    pub fn new(
+        outsecs: &'a [OutputSection],
+        order: &[OutputSectionId],
+        script: &'a bald_script_sections::Sections,
+    ) -> Self {
+        let mut commands = FxHashMap::default();
+        for (index, command) in script.commands().iter().enumerate() {
+            if let Some(output) = command.output() {
+                commands.entry(output.name.as_bytes()).or_insert(index);
+            }
+        }
+        let allocated = |&id: &OutputSectionId| Some(id).filter(|&id| outsecs[id].flags & SHF_ALLOC != 0);
+        let insert = script.insert().is_some();
+        let mut highest = Vec::with_capacity(order.len());
+        let mut before = vec![None; order.len() + 1];
+        let mut from = vec![None; order.len() + 1];
+        for (at, id) in order.iter().enumerate() {
+            let place = if insert {
+                allocated(id).map(|id| outsecs[id].addr)
+            } else {
+                outsecs[*id].script_index().map(|index| index as u64)
+            };
+            highest.push(place.max(highest.last().copied().flatten()));
+            before[at + 1] = allocated(id).or(before[at]);
+        }
+        for (at, id) in order.iter().enumerate().rev() {
+            from[at] = allocated(id).or(from[at + 1]);
+        }
+        Self { outsecs, commands, insert, highest, before, from }
+    }
+    /// Where ld's `_bfd_nearby_section` moves the symbols of the script's
+    /// description `name` when it was removed (or never made) for holding
+    /// only assignments: to the allocated section kept before or after it in
+    /// script order, preferring the one in the segment it would have joined.
+    /// Having no flags of its own, it matches neither in allocation, so a change
+    /// of loading or TLS keeps the earlier one; then a writable later one wins
+    /// over an earlier read-only one, data over code, and else the later one
+    /// when `addr` reaches it. Unlike ld, a non-allocated neighbour is passed
+    /// over, so the symbols stay with the image and move with it.
+    pub fn of(&self, name: &[u8], addr: u64) -> Option<OutputSectionId> {
+        let command = *self.commands.get(name)?;
+        let next = if self.insert { addr } else { command as u64 + 1 };
+        let split = self.highest.partition_point(|&highest| highest < Some(next));
+        let (Some(prev), Some(next)) = (self.before[split], self.from[split]) else {
+            return self.before[split].or(self.from[split]);
+        };
+        let (p, n) = (&self.outsecs[prev], &self.outsecs[next]);
+        let differ = |flag: u64| (p.flags ^ n.flags) & flag != 0;
+        let earlier = if (p.sh_type == SHT_NOBITS) != (n.sh_type == SHT_NOBITS) || differ(SHF_TLS) {
+            true
+        } else if differ(SHF_WRITE) {
+            n.flags & SHF_WRITE == 0
+        } else if differ(SHF_EXECINSTR) {
+            n.flags & SHF_EXECINSTR != 0
+        } else {
+            addr < n.addr
+        };
+        Some(if earlier { prev } else { next })
+    }
 }
 
 /// Drop the output sections that came out empty from the section table, as

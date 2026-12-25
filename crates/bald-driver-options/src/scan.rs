@@ -150,6 +150,8 @@ pub struct ResponseOptions {
     pub ignore_link_env: bool,
 }
 
+/// `/out:` or `-out:`, in any case. A command line all in a response file has
+/// Windows quoting when it holds one, for its writer too.
 pub fn names_lld_link_output(bytes: &[u8]) -> bool {
     bytes.get(..5).is_some_and(|head| head.eq_ignore_ascii_case(b"/out:") || head.eq_ignore_ascii_case(b"-out:"))
 }

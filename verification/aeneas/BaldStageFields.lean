@@ -38,7 +38,7 @@ theorem literal_form {l : Layout} {r : Resolve} {x : Site} (kind : x.kind = .lit
 
 /-- Every field of such a section holds its value, which fits. -/
 theorem Relocated.fields {l r k n rows old new image} (proper : Proper l r k n) (h : Relocated l r k n rows old new image) :
-    ∀ x ∈ k.sites, (place l r x).kind.form.admit (place l r x).expression = true ∧ Holds (Relr.Elf.bytes image) (place l r x) := by
+    ∀ x ∈ k.sites, (place l r x).kind.form.admit (place l r x).expression = true ∧ LinkLayout.Holds (Relr.Elf.bytes image) (place l r x) := by
   have file {x : Site} (m : x ∈ k.sites) : (place l r x).file = (atId l k.id).file + x.offset := by
     unfold place
     rw [proper.owned x m]
@@ -74,7 +74,7 @@ theorem Relocated.fields {l r k n rows old new image} (proper : Proper l r k n) 
     obtain ⟨value,width⟩ := literal_form (l := l) (r := r) kind key
     have form : (place l r x).kind.form = .byte := by simp [place,kind,Kind.form]
     refine ⟨by rw [value,form]; simpa [Form.admit] using ⟨low,high⟩,?_⟩
-    unfold Holds
+    unfold LinkLayout.Holds
     rw [moved m,width]
     have same : new.data[x.offset]? = old.data[x.offset]? := by
       apply rest
@@ -100,7 +100,7 @@ theorem Relocated.fields {l r k n rows old new image} (proper : Proper l r k n) 
     refine ⟨?_,?_⟩
     · rw [← Apply.holds_admit (place l r x).kind kind]
       exact h.holds x here
-    · unfold Holds
+    · unfold LinkLayout.Holds
       rw [moved m]
       have := (held _ (List.mem_map_of_mem here)).2
       rwa [file m,Nat.add_sub_cancel_left] at this
@@ -115,7 +115,7 @@ theorem valid_blocks {src : Source} {l : Layout} {b : ByteArray} {ps : List Part
       (atId l p.block.id).file + p.size ≤ (atId l q.block.id).file ∨ (atId l q.block.id).file + q.size ≤ (atId l p.block.id).file)
     (fields : ∀ q ∈ ps, q.block ∈ kept src (oracle src.input) → ∀ x ∈ q.block.sites,
       (place l (oracle src.input) x).kind.form.admit (place l (oracle src.input) x).expression = true ∧
-        Holds (Relr.Elf.bytes b) (place l (oracle src.input) x)) : ValidAt src l b := by
+        LinkLayout.Holds (Relr.Elf.bytes b) (place l (oracle src.input) x)) : ValidAt src l b := by
   have sub : (kept src (oracle src.input)).Sublist src.blocks := List.filter_sublist.trans List.filter_sublist
   have source {x : Site} (m : x ∈ sites src (oracle src.input)) :
       ∃ q ∈ ps, q.block ∈ kept src (oracle src.input) ∧ x ∈ q.block.sites := by
@@ -287,7 +287,7 @@ theorem valid_parts {src : Source} {ps : List Part} {new image : ByteArray} (arr
     (sound : LinkResolve.Sound src.input) (all : covered src (g.layout a t) = true)
     (each : ∀ q ∈ ps, q.block.sites ≠ [] → Filled m a t g (oracle src.input) q new) (room : a.finish ≤ new.size)
     (keeps : Keeps (inputZone s a) new image) (noted : ∀ x ∈ sites src (oracle src.input), IsNote m x.owner →
-      Holds (Relr.Elf.bytes image) (place (g.layout a t) (oracle src.input) x)) : ValidAt src (g.layout a t) image := by
+      LinkLayout.Holds (Relr.Elf.bytes image) (place (g.layout a t) (oracle src.input) x)) : ValidAt src (g.layout a t) image := by
   have live {q : Part} (mq : q ∈ ps) (some_ : q.block.sites ≠ []) : 0 < q.size := by
     obtain ⟨x,mx⟩ := List.exists_mem_of_ne_nil _ some_
     have := (each q mq some_).proper.inside x mx

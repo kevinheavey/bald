@@ -481,6 +481,10 @@ fn place(
     }
     let (room, snapshot) = bald_elf_replace_room::snapshot(cache_path, &loaded.generation);
     bald_elf_replace_zeroed::load_with_empty(snapshot);
+    parsed.priorities = bald_elf_replace_zeroed::of(&loaded.generation).map(|noted| {
+        let noted = noted.get(&bald_elf_replace_zeroed::PRIORITIES).map_or(&[][..], Vec::as_slice);
+        bald_elf_replace_arrays::priorities(state.as_ref().map(|state| &state.arrays), noted)
+    });
     let eager = bald_elf_replace_demand_order::positions(attempt.inputs);
     bald_elf_replace_demand::archive::note_order(attempt.inputs);
     let reach = if attempt.gc.enabled() {

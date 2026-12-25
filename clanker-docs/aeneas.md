@@ -541,16 +541,29 @@ The suite replaced 379 Kani harnesses:
     its three ways it takes. It leaves out only IFUNCs that have a slot of their own. [GotRows](../verification/aeneas/GotRows.lean) says what the table
     holds: one slot for each key, in the order of first use, and `get` finds it.
   - [IfuncPlaces](../verification/aeneas/IfuncPlaces.lean): `add_targets` gives each IFUNC that the files use a slot, and in GNU mode two global names have
-    the same slot if their resolvers have one place. It takes the place as an assumption (`resolver_place`), since Aeneas rejects the loop over aliases.
+    the same slot if their resolvers have one place. [IfuncOrigins](../verification/aeneas/IfuncOrigins.lean) says
+    what a place is: the file, section and value of the input symbol that the name stands for through aliases of the linker. So all names of one IFUNC
+    have one stub in GNU mode, and it is the address of all of them or of none (`one_function`).
   - [IfuncSlots](../verification/aeneas/IfuncSlots.lean): after `mark_stubs` and `share_stubs`, all names with one slot have the stub as their address, or none
     has. The names that code calls or whose address it computes have it (`one_address`). This is for GNU mode in programs at a fixed address.
+  - [GotSizes](../verification/aeneas/GotSizes.lean): `configure_got_section` gives `.got` the size and alignment that the table asks for and changes no other
+    section (`Sized`). `count_tls_relocations` counts one record for each thread-local word that the loader fills.
   - [ImportLists](../verification/aeneas/ImportLists.lean): `sparse_imports` sets the bit of a use if and only if some file notes it.
   - [ImportKinds](../verification/aeneas/ImportKinds.lean): on x86-64, the slot that `outcome` gives an import serves all of its uses (`answered`): a copy
     or a PLT entry that is the address for code that uses the address, a PLT entry for a call, and a word in the GOT for a load.
     Names that nothing defines and protected definitions of the library itself are separate cases.
     [ImportEntries](../verification/aeneas/ImportEntries.lean): `assemble` enters each import in the tables that its slot needs, in order.
+  - [GlobalFlags](../verification/aeneas/GlobalFlags.lean): what the flags of a global say, from its definition: whether the loader chooses it, whether its
+    address moves with the image, and whether it is an IFUNC of this image.
+    [LoaderWords](../verification/aeneas/LoaderWords.lean): a 64-bit address gets a record of the loader exactly if the loader chooses the definition or the
+    address moves (`filled`). The three functions behind it are what the count of the records and their writer both call.
+    [WordKinds](../verification/aeneas/WordKinds.lean): the same three functions for every architecture and every type of relocation.
+  - [CopyRooms](../verification/aeneas/CopyRooms.lean): copies of library variables share a room exactly if they are at one address in one library. A room is
+    large enough for all names of its address, and the loader copies one object into it, which fills it (`one_record`). What a name stands for in its library
+    (`copied_object`) is an assumption.
 
   [AllPaths](../verification/aeneas/AllPaths.lean) has `Every` and the tactic `every_path` for functions with many ends, without a translation.
+  [MapLooks](../verification/aeneas/MapLooks.lean) says what a hash map holds after an insertion or a removal.
 - [ScanReach](../verification/aeneas/ScanReach.lean): of two inputs, the one with the smaller
   `ScanOrder::key` is the one that GNU ld's archive scan reaches first from the file with the
   reference: the rest of its archive and group, then the start of the group, then later
@@ -697,7 +710,8 @@ The suite replaced 379 Kani harnesses:
   shard, in GNU and LLD mode, including lost and excluded sections, tentative definitions and
   archive members that were loaded out of order.
   [ShardWinner](../verification/aeneas/ShardWinner.lean): every global then has the definition that
-  the reference linker picks ([what is assumed](link-resolve.md#connection-to-bald-and-limits)).
+  the reference linker picks ([what is assumed](link-resolve.md#connection-to-bald-and-limits)), and the name of its
+  symbols (`walk_named`).
 - [BindGroups](../verification/aeneas/BindGroups.lean): Bald's masks mark the sections that the reference drops with COMDAT
   groups that lost (`masks_exact`), for groups that are parsed as stage 79 proves (`same_groups`).
   [LinkReferenceGroupRows](../verification/LinkReferenceGroupRows.lean) says which groups the reference reads (`group_rows`).
@@ -725,6 +739,9 @@ The suite replaced 379 Kani harnesses:
   visibility gets the definition that the libraries offer. If they offer none, it stays undefined, is left to TLS relaxation in a program, or to the loader in a
   shared object. A name with another visibility never gets a library's definition. This holds for names that no linker defines itself. What the libraries offer is an
   assumption (`Answers`): the answer depends only on the name and its reference, and the list of names that Bald looks up is the one that it binds.
+- [FirstLibrary](../verification/aeneas/FirstLibrary.lean): `FirstDefinitions::get` returns the first library of its list whose symbols answer to a name, with its
+  place and the record of the symbol (`first_library`). This is the search without the index, which only very large links build. The model `Real` fills the open
+  types and functions of the translation with those of the entry `dynamic`, so that its theorems apply.
 - [AssignedNames](../verification/aeneas/AssignedNames.lean): Bald finds the global of a name or adds one behind all others.
   A change to it leaves every other name and all numbers alone. With that, `--defsym` gives each name its last number and
   `-u` marks each name as needed, whatever the inputs define, and GNU ld's default script takes `_edata`, `__bss_start`
@@ -734,6 +751,8 @@ The suite replaced 379 Kani harnesses:
   last `--defsym` counts, then the definition of an object. Any other name stays undefined, is left to TLS relaxation, or is
   one that the linker makes itself. The [steps for scripts, libraries, versions and aliases](lean-linker-roadmap.md) are
   assumed to change nothing.
+- [NamesOccur](../verification/aeneas/NamesOccur.lean): the lists of the first pass and the numbers of names are what the walk
+  over a shard assumes (`Occurs`), if the walk reads them back as they were written (`Reads`).
 - [BindFinish](../verification/aeneas/BindFinish.lean) joins the walk, these steps and `bind_all` (`finished`). The names that
   the linker defines itself are then reserved ones, since the walk leaves a name undefined, COMMON or defined by one of
   its symbols ([WalkKinds](../verification/aeneas/WalkKinds.lean)). The three crates are separate translations, so it assumes that
@@ -743,6 +762,11 @@ The suite replaced 379 Kani harnesses:
   (`bound`). [LinkReferenceCommanded](../verification/LinkReferenceCommanded.lean) proves that the reference takes the command's definition
   of a name. The command may define each name only once, and the objects no default bound, since
   [the reference differs from the linkers there](link-reference.md#the-stages-of-bald).
+- [BindJoined](../verification/aeneas/BindJoined.lean) puts the globals of all shards in one table: the global under the number of a
+  symbol has the symbol's name and the definition of the reference (`symbol`), and no other global has that name (`once`).
+  [BindNames](../verification/aeneas/BindNames.lean) says this in the types of the later stages (`Whole.names`), as `Bound.names` and
+  `Interned` ask. `Whole` lists what it takes from the other parts and what is assumed. If Bald leaves a name undefined, the
+  reference has no definition of it (`Whole.undefined`), also if only the command uses the name.
 - [NumberedNames](../verification/aeneas/NumberedNames.lean): a shard numbers its names without a key in the order of their
   first symbols, behind the names with a key and without gaps. Two of its symbols then get one number exactly if their
   names have the same hash and length (`Counted.same_number`). If names with a key keep to their own numbers, two symbols
@@ -1073,6 +1097,9 @@ The suite replaced 379 Kani harnesses:
   [PlainPlaces](../verification/aeneas/PlainPlaces.lean): `places` offers an old range again only if no address of a global name
   is in it or at its end. [All three serve](link-cache.md#what-a-patch-leaves-that-moves-or-adds-sections)
   the proof that no two sections share a byte.
+  [LeftJumps](../verification/aeneas/LeftJumps.lean): when a function moves, each of its names has a jump to its new place at its
+  old address, or `jumps` reports the name, and its users are laid out again. The jumps fit in the room of their names and
+  meet neither each other nor anything placed before.
 - [CopyOwners](../verification/aeneas/CopyOwners.lean): a patch finds the same strong owner of a name
   as the full link, or the same collision, for any definitions in any order. It compares with the rule
   that [LinkBindingRefines](../verification/aeneas/LinkBindingRefines.lean) proves of the full link's
@@ -1361,7 +1388,7 @@ fork: the CLI proofs define it themselves. Negation without overflow checks is
 supported for Lean only.
 
 A generic closure cannot take a `&mut` argument: the translated call does not return what it left
-there, and Lean rejects the caller. Pass a small trait with a `&mut` method instead, as
+there, and Lean rejects the caller. After 4cd36cba, the fork inlines most of these calls. Otherwise, pass a small trait with a `&mut` method instead, as
 `bald-gc-unwind` does. A closure passed by value also loses what it changed, so take it by `&mut` if a
 theorem is about its calls.
 
@@ -1477,7 +1504,15 @@ Streams 75 and 76 fixed what they could in the fork, with a small Rust test for 
 
 To move the pin, first translate every catalog crate with the old and the new Aeneas and compare
 the Lean. Proofs of a crate whose translation is the same still hold, unless the Lean library
-changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--cli` and `--reference`.
+changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--cli` and `--reference`, `check-relr-aeneas.sh` and
+`check-simd-aeneas.sh`.
+
+Lean can't notice a translation that is wrong but has the right type. So before each move, also run the fork's
+`tests/random_borrows.py` (on `lean-fixes`) with `AENEAS_EXE` set to the new Aeneas and seeds that nobody used, for about an hour.
+It generates Rust functions that write through mutable borrows, runs them, and compares the results with those of the evaluated
+translations. For the pin 4cd36cba, 1,366 programs with nested tables gave equal results, 690 were rejected and none differed. The test
+finds the [swapped values](#swapped-values-after-a-loop) in a version without that fix. It covers slices, tables, structs, closures, traits and
+loops, but not `dyn` or parallel iterators.
 
 **Fixed in the fork:**
 
@@ -1502,12 +1537,21 @@ changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--
 - **Joins of nested shared borrows.** These work since the pin 6cd9c977: a loop or branch that keeps a value borrowed from inside
   another shared borrow, such as `files[file].sections[section].size` in a loop; a loop that pushes borrowed names into a vector; one
   that updates a structure with shared borrows behind `&mut`; and `&mut [T]` for a `T` with borrows as an argument.
+- **Elements that are matched.** These work since the pin 4cd36cba: `match rows[i] { Some(x) => .. }`, also with a guard and for arrays,
+  and slice patterns that look into an enum, such as `let [E::A(x), rest @ ..] = rows else { .. }`. Charon indexes again for each use of
+  `rows[i]`; the fork reuses the matched element if nothing in between can change the slice or the index.
+- **Constructors as functions and `zip`.** These work since the same pin: `x.map(Some)`, `x.map(Ok)`, `x.map(Err)` and
+  `rows.iter_mut().zip(other)`, where the items of `other` hold no mutable borrow.
+- **Loops in a row** over a structure with several `&mut` fields, such as `replay` in `bald-gc-pre`, work since the same pin.
+- **Closures that capture closures** by mutable borrow, and generic functions that get a closure by value and only call it, work since
+  the same pin.
+- **Swapped results of a loop**, which Lean accepted: [see below](#swapped-values-after-a-loop).
 - **A wrong translation.** After a loop over `iter_mut()`, an `if` made Aeneas drop the
   iterator's final value. Lean rejected the result as ill-typed.
 - **Methods that return `impl Fn`**, such as those of `bald_par::ParIteratorExt`, on a type that is known at the call (fork commit b28a7185).
 - **Many conditions with `continue` or `?` in one loop**, with `labels`, and **a type that holds a `&'static [u8]`**, read through a
   shared borrow in a nested loop (fork commit 66213d81).
-- **On the fork's branch `lean-fixes`, for a pin after 66213d81:**
+- **Since the pin 4cd36cba:**
   - Vectors of mutable borrows in one function: `Vec<&mut [T]>` or a vector of structs with such a field, with `push`, `pop`,
     `mem::take` and a `for` loop that takes the vector. A tuple with a `&mut` field is still ill-typed, so use a struct.
   - `vec![..]` of shared borrows, `Option::as_deref_mut`, and `LazyCell` with a closure that changes no captured variable.
@@ -1526,13 +1570,18 @@ changed. Run the crates that differ, and `check-aeneas.sh` with `--control`, `--
     model of `contains_key` from `elf-replace-churn`.
   - `chunks_mut` and `chunks_exact_mut`.
   - `zip` and `enumerate` over several iterators with mutable borrows, such as `jobs.chunks(n).zip(gaps.chunks_mut(n)).enumerate()`, in `for` loops,
-    `while let` loops and `for_each`. The sides can be slices and ranges, but not iterators with closures.
+    `while let` loops and `for_each`, also if the loop returns early. The sides can be slices and ranges, but not iterators with closures.
+  - A loop that takes items from a second `iter_mut()`, `chunks_mut()` or `chunks_exact_mut()` by hand, with a later loop that changes the same slice.
   - `iter.map(closure).collect()` into a vector if the closure changes captured variables that are used afterwards, or returns mutable borrows,
     such as the pieces that `split_at_mut` cuts from a slice.
   - Closures that change captured variables, passed to functions that take `impl FnOnce` or `&mut dyn FnMut`, that pass `&mut f` on to an
     `impl FnMut` parameter, or that give the closure `&mut` arguments. The fork inlines these calls, so the caller contains the function's code.
     A recursive function, or one without a body in the translation, is not inlined.
   - A closure that captures another closure which is also used later.
+  - A structure with `&mut` fields that implements a trait, passed as `&mut S` to a function that is generic over the trait, such as `Writers` for `Sink`
+    in `bald-gc-pre`. The methods may write through the fields, but not replace a borrow in them. The trait must not have parent traits.
+  - `as_deref_mut` on an `Option<&mut T>` that the function owns, such as an optional output. An `&mut Option<&mut T>` parameter is still rejected.
+  - `%` and `/` in an assignment whose index needs its own calculation, such as `c[c.len() - 1] = x % 7`.
   - Casts between characters and integers, and loops inside loops over an array of constant strings.
 
 [Why these keep the meaning](#why-changes-to-the-fork-keep-the-meaning) of the program is explained below.
@@ -1557,25 +1606,35 @@ Its callers may pass closures that change captured variables. Four limits remain
   type-check (mostly "expected a product type"). Write a `match`, or return the values and
   let the caller store them.
 
-**Borrows as the elements of a mutable slice.** `&mut &mut T` translates, also in a loop. A write through
-`&mut [&mut [T]]` or `Vec<&mut [T]>` does not, because `index_mut` is then a generic call whose elements are mutable borrows:
+**Borrows as the elements of a mutable slice.** A function that gets `&mut [&mut [T]]` or `&mut Vec<&mut [T]>` and only writes through the
+inner borrows translates, also in loops, with `iter_mut`, `get_mut` and `?`, and in a dependency:
 
 ```rust
-pub fn put(rows: &mut [&mut [u32]], file: usize, at: usize) { rows[file][at] = 1; }
 pub fn store(rows: &mut [&mut [u32]], places: &[(usize, usize)]) {
     for &(file, at) in places { rows[file][at] = 1; }
 }
 ```
 
-- `put` fails with "Unreachable" (`abs_to_given_back` in `SymbolicToPureValues.ml`). Letting it pass is not enough: Aeneas then expects
-  `index_mut` to return a second backward function, for the lifetime inside the elements, and the models in the Lean library have
-  none. The type of a function does not say what the second one does (`swap` also moves the inner borrows), so each library function
-  would need its own model.
-- `store` fails with "Found a case of unsupported nested borrows" (`destructure_abs` in `InterpBorrows.ml`, called from
-  `loop_join_origin_with_continue_ctxs` in `InterpJoin.ml`). `src/interp` treats nested borrows in about 30 places, and upstream skips
-  its own tests of functions that take them.
+In Lean `rows` is a `Slice (Slice U32)`, and `store` returns the new one. `src/OwnNestedBorrows.ml` in the fork does this by treating
+the table as if it owned its rows (`&mut [[u32]]`). That means the same, for these reasons:
 
-Both were left on 2026-12-24. Judge them again if more code needs them. Until then, write through a private trait:
+- Rust doesn't let a function move an inner borrow out of a borrowed table, and the pass gives up on a function that swaps, replaces,
+  takes or stores one, or that passes the table to a function which might. So each place in the table holds the same borrow at the end
+  as at the start, and only the values behind the borrows can have changed.
+- The rows are mutable borrows, so no two of them overlap, and nothing else can reach them during the call.
+
+The table may also be the `Self` type of a trait, such as `Rows for [&mut [Placement]]` in `bald-layout-bin-order`, and a generic
+function may get it as `R: Rows + ?Sized`: since `R` is unsized, such a function can only change the table through the trait. A closure
+that gets rows, as in `rows.iter_mut().for_each(|row| ..)` or `par.iter_mut(rows).zip(..).for_each(..)`, becomes one on the rows
+themselves. In both cases every use of the implementation or closure has to be in a function that owns its table in this way.
+
+Calls into the standard library need an entry in the list `keeps_places` of that file: add a function only if it can't move the elements.
+`tests/lean_control/moved_borrows.rs` has a function for each forbidden case, and all of them have to be rejected.
+`tests/lean_control/written_values.rs` runs functions that write through borrows and compares the result with the evaluated
+translation. Add each new form there.
+
+Still rejected: a function that makes the table itself, for example a local array of `&mut` slices or a `Vec` filled with them, and a
+closure that captures the table. For those, write through a private trait:
 
 ```rust
 trait Rows { fn put(&mut self, file: usize, at: usize); }
@@ -1585,6 +1644,8 @@ fn walk<R: Rows + ?Sized>(rows: &mut R, places: &[(usize, usize)]) {
 ```
 
 `walk` translates, and a theorem about it can state what `put` does as a law. The implementation for `[&mut [u32]]` stays outside.
+
+A method that returns part of a slice which its struct borrows (`&mut self.items[..i]` with `items: &'a mut [T]`) is rejected too.
 
 `group` translates since the pin 3f1ae8db, but Lean rejects the result: the generated closure
 over `impl Fn(&T) -> usize` has the parameters of its type in the wrong places.
@@ -1620,7 +1681,7 @@ and leave Bald's faster code as it is.
 | A `match` arm that calls a method on an element of a slice ("Nested borrows") | `resolve_symbol` in `bald-resolve-walk` | A helper function |
 | An `if` that stores a borrowed value in a struct behind `&mut`, with code after it ("Nested borrows") | `Cache::resolve` in `bald-output-apply-merge` | Return from each branch |
 | `let Some(x) = rows[i] else`: the value is read by one index and its content by another ("Not allowed to expand enumerations") | `multi_names_at` in `bald-resolve-extract-chosen` | `let Some(&Some(x)) = rows.get(i) else` |
-| A trait implementor that holds `&mut` borrows (ill-typed) | The recorder in `bald-resolve-extract-drain` | Pass what it changes as arguments of the method |
+| A trait implementor that replaces a `&mut` borrow in one of its fields (ill-typed). Without that it works with `lean-fixes` | The recorder in `bald-resolve-extract-drain` | Pass what it changes as arguments of the method |
 | A tuple parameter with both `&mut` and `&` borrows of one lifetime | `serial_step` | Separate parameters |
 | A loop that passes on `&mut` to a struct of borrows and also changes what its fields borrow | `drain_with_threshold` | Pass the struct by value and build it from the same borrows each time. Give a shared borrow in it a lifetime of its own |
 
@@ -1640,8 +1701,8 @@ functions, so a theorem can state the laws that it needs and hold for every impl
 
 ### Swapped values after a loop
 
-The pin 6cd9c977 and upstream Aeneas since October 2025 can give a wrong translation that Lean accepts. If a loop updates two `&mut`
-places of the same type and its function also uses a plain value from the loop, such as a count, the two final values can be swapped:
+Before the pin 4cd36cba, and in upstream Aeneas since October 2025, a wrong translation could pass Lean. If a loop updates two `&mut`
+places of the same type and its function also uses a plain value from the loop, such as a count, the two final values could be swapped:
 
 ```rust
 fn fill(a: &mut [u64], d: &mut [u64]) -> usize {
@@ -1655,8 +1716,8 @@ fn fill(a: &mut [u64], d: &mut [u64]) -> usize {
 ```
 
 The pass that simplifies the outputs of a loop put them in one order inside the loop and in another one after it. Fork commit 4083f1ab
-builds both lists in the same order. No proof about a catalog crate was affected: all 303 entries of 24 December translate the same with the
-pin and with the pin plus this fix. `tests/lean_control/written_values.rs` in the fork runs functions that write through borrows in Rust, evaluates their
+builds both lists in the same order. No proof about a catalog crate was affected: all 303 entries of 24 December translate the same with
+6cd9c977 and with 6cd9c977 plus this fix. `tests/lean_control/written_values.rs` in the fork runs functions that write through borrows in Rust, evaluates their
 translations, and compares. Add a case there with each change that concerns mutable borrows.
 
 ### Why changes to the fork keep the meaning
@@ -1706,11 +1767,20 @@ A test marked `known-failure` must still be rejected.
 - **Split iterators** (`zip_mut_iterators.rs`, `whole_iterators.rs`). The iterator is replaced by its parts, and `next` by what `Zip::next` and `Enumerate::next`
   do in the standard library. For slices the library has a second `Zip::next`, which leaves the parts in another state at the end. Nobody
   can see this, as only iterators without side effects are split and only if nothing else than `next` uses them.
+- **Iterators that nothing uses anymore** (`iterators_in_exits.rs`). The fork ends a mutable iterator over a slice after the last loop that uses it, instead
+  of at the end of the function. These iterators do nothing when they are dropped. If something did use the iterator later, the fork would report an error.
 - **`map` with `collect`** (`map_collect.rs`). `collect` calls the closure once for each item, in order, as the loop that replaces it does. The
   capacity of the vector can differ, which the translation does not show.
 - **Inlined calls with closures** (`closure_users.rs`). A call is replaced by the body of the function, with the closure as a variable of the caller. A `return` in
   the body leaves a block around it. The closure has no other user during the call, so the parameter can be another name for it. For
   `&mut dyn FnMut`, the type of the closure replaces the dynamic type. A call through the dynamic type would reach the same closure.
+- **`as_deref_mut` on an option with a borrow** (`as_deref_mut.rs`). The result borrows the value behind the borrow, and gives back what was
+  written there. An option that is `None` stays `None`.
+- **Unchecked division** (`closure_users.rs`). Charon separates a division from the checks that Rust makes before it. The fork now writes both as Lean's
+  usual `/` or `%`, which fail if the divisor is zero or the result overflows. So the translation can only fail more often, not less.
+- **Structures behind a trait** (`kept_borrows.rs`, `replaced_borrows.rs`). A generic function can only change the structure with the methods of the trait. The fork checks
+  that no method puts another borrow into a field, also not through a function that it calls. So at the end each field still holds the borrow
+  from the beginning, and the values behind them are those in the final state. If the check fails, Lean rejects the result as before.
 - **Two mutable lifetimes next to nested shared borrows** (`mut_regions_with_shared.rs`), as in `par.iter_mut(a).zip(par.iter_mut(b)).zip(par.iter(files))`. Each
   lifetime has its own backward function, and this already worked without the nested borrows. Shared borrows give nothing back. Mutable borrows behind
   mutable ones are still rejected.
@@ -1857,12 +1927,21 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `bald-eh-frame-collect`, which small links use. By `collected`, the output has every FDE of the inputs in order and each CIE once. Each FDE names an equal CIE before it.
   The records lie one after another, then follow 4 zero bytes. A hash map is a list of its entries. `collect_serial`
   takes any type of key, so Aeneas does not see that the keys borrow from the inputs.
+- [FrameParallel](../verification/aeneas/FrameParallel.lean) checks `collect_parallel`, which links with 65,536 records or more use. By
+  `gathered`, it returns what `collected` says, whatever its workers do. The passes have a module each:
+  [FrameCount](../verification/aeneas/FrameCount.lean) (the FDEs and CIEs of a section, and which CIEs are the first of their kind),
+  [FrameFirsts](../verification/aeneas/FrameFirsts.lean) (the first CIE for each key),
+  [FrameStarts](../verification/aeneas/FrameStarts.lean) (where each section starts, and the output record of each CIE) and
+  [FrameRun](../verification/aeneas/FrameRun.lean) (the records of a section).
+  [FrameShare](../verification/aeneas/FrameShare.lean) and [FrameWhole](../verification/aeneas/FrameWhole.lean) cut the output of
+  `collect_serial` into what each section adds. The model of `bald_parallel_write::runs::collect` returns only if each run gives, and
+  says that it gives, exactly the records up to the start of the next one.
 - [FrameParse](../verification/aeneas/FrameParse.lean) and [FrameParsed](../verification/aeneas/FrameParsed.lean) check
   `walk::records`, which finds the records of one input section. By `records_exact`, if the reference accepts the section,
   the walk returns its CIE and in order exactly the FDEs whose functions the link keeps, or nothing if it keeps none. The
   reader and the CIE parser are their own translations, and this holds for every policy of GNU ld and ld.lld. Assumed:
   the answers of the input (`Asks`), that the section is below 4 GiB, and that the observer takes what it is shown (`Takes`).
-  [FrameSerial](../verification/aeneas/FrameSerial.lean) joins it to `collect_serial`: by `serial`, a small link keeps
+  [FrameSerial](../verification/aeneas/FrameSerial.lean) joins it to the collectors: by `serial` and `parallel`, the output has
   every live FDE of these sections and no other.
 - [FrameFile](../verification/aeneas/FrameFile.lean) says what `walk::records` gives for any input section, with several CIEs, such as those of C++ functions with an
   exception table, and any number of relocations. By `collects`, if the Lean linker reads the records of the section (`Frames.records`) and each FDE names its
@@ -1875,6 +1954,11 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
 - [FrameAny](../verification/aeneas/FrameAny.lean) says the same of `parse_section`, the caller of that walk in `bald-eh-frame` (`section_exact`). Assumed (`Sound`): that the
   file's symbols and relocations are those of the Lean linker, and which sections global symbols name. By `FrameKeys.key_exact`, the key by which Bald merges equal CIEs has the bytes of the
   CIE and the place, type, target and addend of each relocation ([FrameKeys](../verification/aeneas/FrameKeys.lean)).
+- [FrameDead](../verification/aeneas/FrameDead.lean) and [FrameDeadUses](../verification/aeneas/FrameDeadUses.lean) check `bald-eh-frame-live`, which tells the scan
+  of relocations what it can skip in an input `.eh_frame`. By `dead_exact`, `dead_ranges` returns, in the order of the section, the records that only belong to dropped
+  code: the FDEs whose code address has a relocation for a dropped symbol, and the CIEs that no other FDE uses. By `collected_exact`, `collected_ranges` does the same. By `fde_ranges_exact`, `dead_fde_ranges` returns only the
+  FDEs. By `all_dead`, `all_records_dead` only says yes if every record belongs to dropped code. Assumed (`Given`): the bytes that `ObjectFile` returns, that the relocations
+  are in order, and that every FDE has at least 12 bytes.
 - [CieAgrees](../verification/aeneas/CieAgrees.lean): by `agree`, if `bald-eh-frame-read` reads a CIE, its encoding of code addresses is
   that of the Lean linker (`Frames.encoding`), for any letters. The two may still refuse different CIEs.
 - [FrameSource](../verification/aeneas/FrameSource.lean) and [FrameSection](../verification/aeneas/FrameSection.lean) check
@@ -1887,23 +1971,22 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `bald-eh-frame-plan`. By `tracks`, `observe` returns for each FDE that the walk shows it, and by `ends`, `finish` returns
   a plan of no more FDEs than that. `observe` need not return for others: its count can overflow, and `classify` panics
   on an unknown file. Assumed: `Box::default` holds the default value (`Boxes`).
-- [FrameOutput](../verification/aeneas/FrameOutput.lean) and [FrameSmallLink](../verification/aeneas/FrameSmallLink.lean)
+- [FrameOutput](../verification/aeneas/FrameOutput.lean) and [FrameWholeLink](../verification/aeneas/FrameWholeLink.lean)
   check `collect_with_policy`, which calls `parse_section` for each input section in parallel. By `inputs`, these are the
-  sections that the layout placed in `.eh_frame`, in the order of the link. By `small_link`, if they have fewer than 65,536
-  records, it returns what `collect_serial` makes of the CIE and the kept FDEs of each, and `finds` gets these from
-  `parse_exact`. With 65,536 records or more Bald calls `collect_parallel`, which has no proof. Assumed: `par_flatten`
-  joins its lists, and printing a warning returns.
+  sections that the layout placed in `.eh_frame`, in the order of the link. By `whole_link`, it returns what
+  `collect_serial` or, from 65,536 records on, `collect_parallel` makes of the CIE and the kept FDEs of each, and `finds` gets these
+  from `parse_exact`. There may be up to 2^32 records. Assumed: `par_flatten` joins its lists, and printing a warning returns.
 - [FramePlan](../verification/aeneas/FramePlan.lean) proves that the plans of the sections then join. By `appends`,
   `HeaderPlanBuilder::append` returns if the counts add up to a `usize`. Assumed: a hash map can be made from finitely many pairs.
 - [FrameReads](../verification/aeneas/FrameReads.lean) compares these FDEs with the records that the reference reads
   (`Frames.read`). By `reads`, they match one for one in each accepted section. By `link_live`, the FDEs that stay in all
   sections together are the reference's records whose code the link keeps, in the same order and with the same bytes.
-- [FrameRecords](../verification/aeneas/FrameRecords.lean) joins these for small links. By `gathered`, `collect_serial`
+- [FrameRecords](../verification/aeneas/FrameRecords.lean) joins these. By `gathered`, the collector
   returns one CIE and then those records, in order and without gaps, or nothing if there are none. By `records`, they meet
   most of what `FrameClaims.Records` asks for. What is left there is about the layout: both sections are loaded, `.eh_frame`
   has room and is below 4 GiB, and the index has one row for each record.
 - [FrameCollected](../verification/aeneas/FrameCollected.lean): by `reference_records`, `collect_with_policy` returns the reference's
-  records whose code the link keeps, if there are fewer than 65,536 with their CIEs. `Read` says what this takes from the
+  records whose code the link keeps. `Read` says what this takes from the
   parser of objects and the layout: the bytes, relocations and symbols of each section, a placement for each, and that the reference's list of sections is Bald's.
 - [FrameRuns](../verification/aeneas/FrameRuns.lean) checks how threads share `.eh_frame` (`bald-eh-frame-runs`).
   By `in_order_exact`, `in_order` answers yes exactly if each record ends before the next one starts and the last
@@ -1939,7 +2022,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
 - [IpltJump](../verification/aeneas/IpltJump.lean): by `jumps`, a stub of an indirect function on x86-64 (`x86_64_iplt_jump`) is code that jumps to the address
   in its word, as the claim about whole links says it (`Layout.Jumps`), wherever the loader puts the output. By `disp32_exact` in
   [StubReach](../verification/aeneas/StubReach.lean), the check that Bald makes before it writes the stubs passes exactly if all of them reach all words. Left out:
-  the stubs of `-z retpolineplt`, which the claim does not have. Not translated: `write_iplt`, which copies each stub to its place.
+  the stubs of `-z retpolineplt`, which the claim does not have. By `entered`, the claim's own test of a PLT entry (`Case.entry`) finds the word of such a stub. Not translated: `write_iplt`, which copies each stub to its place.
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in
@@ -1991,8 +2074,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
 - [FrameFieldStore](../verification/aeneas/FrameFieldStore.lean): `position` finds the fields that lie in their record,
   and `EhReloc::store` puts the reference's bits there. `wrote` derives `FrameImage.Wrote` for an FDE from what
   `FrameStores` says of the loop.
-- [FrameWriteRun](../verification/aeneas/FrameWriteRun.lean) proves `write_run` in `bald-output-eh-record` as it ships, for a static
-  x86-64 link that deletes no code. By `run_exact`, each record gets its bytes at its place, and the rows of the table come in the
+- [FrameWriteRun](../verification/aeneas/FrameWriteRun.lean) proves `write_run` in `bald-output-eh-record` as it ships, for an
+  x86-64 link of any kind that deletes no code. By `run_exact`, each record gets its bytes at its place, and the rows of the table come in the
   order of the records. By `placed_exact`, a run leaves the records of `FrameImage.Placed` and the rows that the
   reference expects, or an error. By `runs_join`, the runs of several threads together leave what one run would. `Source` says what each record needs: `section_target` gives the relocation of its code
   address that address, and its other relocations have type 0. The parts are `Stores::store`
@@ -2000,6 +2083,14 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   choice of relocations ([FrameTake](../verification/aeneas/FrameTake.lean)) and `render`
   ([FrameWriter](../verification/aeneas/FrameWriter.lean)). `Linked` says that the functions of other crates, which have
   translations of their own, are the shipped ones.
+- [FrameWritten](../verification/aeneas/FrameWritten.lean) says what `render` writes for records with any number of relocations, such as those of C++ functions with
+  an exception table, in every kind of output. By `cie_exact` and `fde_exact`, a record has its input's bytes, each field has the value that the Lean linker gives
+  it, an FDE has the distance to its CIE, and the table gets the address of its code. By `written` ([FrameWrittenRun](../verification/aeneas/FrameWrittenRun.lean)),
+  `write_run` leaves each of them at its place, or returns an error. By `reads_code`, the Lean linker reads that address back in the encoding of
+  all usual compilers. The step for one relocation is in [FrameFields](../verification/aeneas/FrameFields.lean), for all relocation types that x86-64 has there except
+  `R_X86_64_PC16` and `R_X86_64_GOTPCREL`. By `copied` ([FrameCopied](../verification/aeneas/FrameCopied.lean)), such a record is a copy of the input's in the
+  sense of [the claim](claim-stages.md#unwinding), if all its references are distances of 32 bits. By `listed` ([FrameListed](../verification/aeneas/FrameListed.lean)), the claim finds the record of
+  a function that `write_run` wrote, with its header and the address of the code. Assumed: no record gets another encoding than in its input, and in position-independent output no field holds an address itself.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable

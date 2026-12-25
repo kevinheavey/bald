@@ -115,6 +115,33 @@ pub fn stays(
     fits.then_some(base)
 }
 
+/// What a function that moves to `base` leaves at the old addresses of its
+/// names (`pins`, by offset): the jumps, each `size` bytes long, by address
+/// and target, and the offsets whose names move instead, so that their users
+/// are laid out again. Two names of one place (a constructor's) share a jump.
+/// `may` tells whether a name may have one, `taken` what is in use by now.
+pub fn jumps(
+    pins: &[(u64, Pinned)],
+    (base, size): (u64, u64),
+    may: impl Fn(&(u64, Pinned)) -> bool,
+    taken: &Taken,
+) -> (Vec<(u64, u64)>, Vec<u64>) {
+    let (mut jumps, mut left): (Vec<(u64, u64)>, Vec<u64>) = (Vec::new(), Vec::new());
+    for (i, pin) in pins.iter().enumerate() {
+        let &(value, Pinned { address, room, .. }) = pin;
+        let apart = |&(v, p): &(u64, Pinned)| match p.address < address {
+            true => address - p.address >= size,
+            false => p.address - address >= size || (p.address == address && v == value),
+        };
+        if room < size || taken.meets(address, size) || !pins[..i].iter().all(apart) || !may(pin) {
+            left.push(value);
+        } else if !jumps.iter().any(|&(at, _)| at == address) {
+            jumps.push((address, base + value));
+        }
+    }
+    (jumps, left)
+}
+
 /// The kinds of place a section may go to: a zero-filled one only to
 /// zero-filled places, and a `.bss` that has bytes to none.
 pub fn kinds(section: &Section, name: &[u8], zeroed: bool) -> &'static [usize] {
@@ -133,6 +160,9 @@ pub fn kinds(section: &Section, name: &[u8], zeroed: bool) -> &'static [usize] {
     }
 }
 
+/// Addresses of initializers, each with its priority.
+type Priorities<'a> = &'a [(u64, u64)];
+
 /// Where a changed object's initializer sections of `kind` go: the
 /// places its old contributions have in the image's array, whose order is
 /// the link's. Each section the link keeps (`kept.0`) of the object takes
@@ -140,18 +170,19 @@ pub fn kinds(section: &Section, name: &[u8], zeroed: bool) -> &'static [usize] {
 /// it had, each of the size it was; and more than one only where an
 /// object's sections are in the image in its own order (`kept.1`: the
 /// link neither sorts nor shuffles them). A C++ object has one for its
-/// own initializers and one for each inline variable's. Returns each
-/// address with its section, or nothing.
+/// own initializers and one for each inline variable's. One with a priority
+/// takes the place of one of the same name, which `priorities` tells by
+/// address (`bald_elf_replace_zeroed::priority`): without those, no section
+/// has a place. Returns each address with its section, for those with a
+/// priority, for the others, for both or for none.
 pub fn array_slots(
     image: &Elf<'_>,
     object: &Object<'_>,
-    (replaced, prioritized): (&[(u64, u64, bool)], &[u64]),
+    (replaced, priorities): (&[(u64, u64, bool)], Option<Priorities<'_>>),
     kind: u32,
     (kept, several): (&dyn Fn(usize) -> bool, bool),
 ) -> Vec<(u64, usize)> {
     use bald_elf_types::{SHT_FINI_ARRAY, SHT_INIT_ARRAY, SHT_PREINIT_ARRAY};
-    // An entry with a priority (`.init_array.00200`) runs where its name
-    // sorts, not where its object is in the link.
     let plain: &[u8] = match kind {
         SHT_INIT_ARRAY => b".init_array",
         SHT_FINI_ARRAY => b".fini_array",
@@ -164,21 +195,41 @@ pub fn array_slots(
     };
     let end = array.addr.saturating_add(array.size);
     let within = |&&(at, size, _): &&(u64, u64, bool)| size != 0 && at < end && array.addr < at.saturating_add(size);
-    let mut old: Vec<(u64, u64)> = replaced.iter().filter(within).map(|&(at, size, _)| (at, size)).collect();
+    // An entry with a priority (`.init_array.00200`) runs where its name
+    // sorts, and among those of the same name where its object is.
+    let Some(priorities) = priorities else { return Vec::new() };
+    let priority = |at: u64| priorities.iter().find(|&&(of, _)| of == at).map_or(0, |&(_, priority)| priority);
+    let mut old: Vec<(u64, u64, u64)> =
+        replaced.iter().filter(within).map(|&(at, size, _)| (priority(at), at, size)).collect();
     old.sort_unstable();
-    let own: Vec<usize> = (0..object.elf.sections.len())
+    let named = |i: usize| (bald_elf_replace_zeroed::priority(object.section_name(i), plain), i);
+    let mut own: Vec<(u64, usize)> = (0..object.elf.sections.len())
         .filter(|&i| object.elf.sections[i].kind == kind && object.elf.sections[i].size != 0 && kept(i))
+        .map(named)
         .collect();
-    let fits = |(&(at, size), &section): (&(u64, u64), &usize)| {
+    own.sort_unstable();
+    if old.len() > 1 && !several {
+        return Vec::new();
+    }
+    let fits = |(&(was, at, size), &(now, section)): (&(u64, u64, u64), &(u64, usize))| {
         object.elf.sections[section].size == size
-            && object.section_name(section) == plain
-            && !prioritized.contains(&at)
+            && was == now
+            && now != bald_elf_replace_zeroed::UNTOLD
             && array.addr <= at
             && at + size <= end
             && at % object.elf.sections[section].align.max(1) == 0
     };
-    if old.is_empty() || old.len() != own.len() || old.len() > 1 && !several || !old.iter().zip(&own).all(fits) {
-        return Vec::new();
+    // Those without a priority, and those with one: the array may be laid
+    // out again for the first, while the others stay.
+    let plain = (old.partition_point(|old| old.0 == 0), own.partition_point(|own| own.0 == 0));
+    let (old, own) = (old.split_at(plain.0), own.split_at(plain.1));
+    let mut slots = Vec::new();
+    for (old, own) in [(old.0, own.0), (old.1, own.1)] {
+        if old.len() == own.len() && old.iter().zip(own).all(fits) {
+            slots.extend(old.iter().zip(own).map(|(&(_, at, _), &(_, section))| (at, section)));
+        } else if kind == SHT_PREINIT_ARRAY {
+            return Vec::new();
+        }
     }
-    old.iter().zip(own).map(|(&(at, _), section)| (at, section)).collect()
+    slots
 }

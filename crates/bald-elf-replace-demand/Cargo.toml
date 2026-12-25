@@ -20,6 +20,7 @@ bald-elf-replace-inputs.workspace = true
 bald-elf-replace-inputs-tables.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-old.workspace = true
+bald-elf-replace-places.workspace = true
 bald-elf-replace-state.workspace = true
 bald-elf-replace.workspace = true
 bald-elf-types.workspace = true
@@ -27,7 +28,6 @@ bald-fast-relink-plan.workspace = true
 bald-input-fingerprint.workspace = true
 bald-input-name.workspace = true
 bald-input-types.workspace = true
-memchr.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

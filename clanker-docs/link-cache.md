@@ -158,8 +158,11 @@ changed functions takes 1.0% fewer instructions than before, one of 500 grown fu
 
 **Not proved yet:**
 
-- `Serves`: that each piece has the operation that it needs, or none if the old file has its bytes. `plan_sound` gives what the check accepts. The step from
-  there, and all of `build_patch_file`, are missing. Hashes of section headers, names and windows are compared here, so this will assume that they tell inputs apart.
+- `Meant`: that `build_patch_file` only makes a plan that fits the new link: the place, size and bytes of each section, windows that cover all relocations, a
+  file that has the other bytes already, and the value of each moved field. [PlanServes](../verification/aeneas/PlanServes.lean) proves the rest of the way: if a plan is `Meant` for a
+  section and `validate_patch_plan` accepts it, the operation serves its piece (`section_serves`, `fields_serve`). It assumes that the
+  output sections that give their code room are among those that the writer fills with instructions. Hashes of section headers, names and windows are compared in
+  `build_patch_file`, so `Meant` will assume that they tell inputs apart. The theorem for a whole plan is missing too.
 - `Fills`: [CodeFill](../verification/aeneas/CodeFill.lean) proves the contents of the filling, but in the terms of its own catalog entry. The two are not joined.
 - The loop in `commit` runs the operations in order, or `parallel_windows` copies the windows at once. The build ID is
   hashed from the whole file or from the pieces that changed. Both are read, not proved. Landing pads (`CodeRewrites`) are left out.
@@ -192,6 +195,13 @@ Bald with itself.
   say of *that* name. A section stays exactly if a root reaches it. [Streams 80 to 82](lean-linker-roadmap.md#stages-of-a-fresh-link) prove these.
 - **`untouched`** follows from the second: only names that an edited, added or dropped file has can change their meaning.
 - **`dropped`**: a patch may clear a section if neither the recorded chain of references nor anything else keeps it.
+
+**Another copy of a group.** Several objects can have a copy of the same inline function or template in a COMDAT group. When an edit changes
+which archive member loads first, a patch may keep another copy than a full link would, if both are
+[the same](../crates/bald-elf-replace-same-copies/src/lib.rs): sections, bytes, sizes, alignment and what the relocations lead to, texts
+outside of the group included. If they differ, Bald links in full. C++ requires equal copies, but objects that are built with
+other flags or without `NDEBUG` have different ones. How the copies are unwound is not compared. The comparison costs none of the patches of the five
+[histories](elf-relink-histories.md#a-check-before-a-push).
 
 **More than a full link keeps** (`Spare`). A patch may leave a section that a full link would drop. That is on purpose: its file is not laid out again.
 Nothing may tell from outside, so the patch lays the file out again, or links in full, if the section has thread-local data or
@@ -249,14 +259,33 @@ On 2026-12-24 it found these faults, now fixed:
 - An edit made the link load an archive member sooner, by a new reference or because the member got a function that something already asked for.
   All that the unchanged member asks for was then asked for sooner too, and a member that the link had not loaded came first. The patch now links in
   full if a member asks for a name that such a member defines. glibc defines no name that its members ask for twice, libstdc++ 13.
+- ld.lld takes a name from a library behind the archive if nothing ahead of the library asked for it. The patch kept a member for such a name,
+  although a full link no longer loads it.
+- A hidden definition that the link had collected went. It had hidden another object's copy, which a full link then exports to a library.
+- A member got a function that was asked for before the one that had loaded it. Its constructor ran at the old place.
+- Two members define a name that is asked for. Whether the patch thought both needed depended on the order in which it looked at the names.
+  A name with two members to choose from now keeps neither.
+- A definition moved to a loaded member. Another one that was not loaded defines the name too, and a full link takes that one. The same
+  happened when the definition moved to an object behind the archive.
+- The link had collected all definitions of a name. An edit used it again, and the patch took the weak definition of the edited object, although
+  another object has a strong one. The same happened when the edit brought back an unchanged object's use of the name.
+- As the fault about a definition that moved to a loaded member, but only collected code asks for the name, or the object that lost it is ahead
+  of the archives. The other member then has to load all the same, with its initializers.
 
-The checks for the order of members first refused most edits of Rust debug builds, which the [crate corpus](rust-corpus.md) showed. Two
-facts settle the common cases:
+**A difference that stays.** Where GNU ld reports an undefined reference because the archive with the definition came too early, Bald in GNU mode
+loads the member, but only for a reference that is not collected. When an edit leaves such a reference unused, a full link does not load the
+member any more. A patch keeps it. GNU ld refuses the program before the edit, so no build that works with it has this case.
 
+**What the checks cost.** The first version of these checks turned most edits of Rust debug builds into full links, which the
+[crate corpus](rust-corpus.md) and [five histories](elf-relink-histories.md#a-check-before-a-push) showed. No test of a single edit did.
+So count the patches of the histories before a push that adds a refusal. What settles the common cases:
+
+- Only a member that can load at another time matters: one that defines a name for which the requests changed, or that such a member asks for.
 - Every crate defines `__rustc_debug_gdb_scripts_section__` weakly. If an object ahead of every archive defines such a name after the edit,
   no order of the members changes which definition the link keeps.
-- `libgcc_s.so` is a linker script that names `libgcc.a`. An archive that the command line does not name comes no sooner than the first input
-  that can be a script, so it does not count as ahead of the rlibs.
+- `core` asks for `__udivti3`, which `compiler_builtins` and `libgcc.a` both define. `libgcc_s.so` is a linker script that names
+  `libgcc.a`. An archive that the command line does not name comes no sooner than the first input that can be a script, so it does
+  not count as ahead of the rlibs.
 
 ## What a patch leaves that moves or adds sections
 
@@ -270,10 +299,18 @@ it reads. What the link stores in it depends only on the addresses of those name
 **`replaced`**: if the old file is the one of a full link and these three hold, no two pieces of the new layout share a byte, each has its
 alignment and a segment with the right permissions, and the patched file is the one of a full link there, with its build ID.
 
+**`copied`**: an equal copy is as good. When an edit changes which object of a COMDAT group is loaded first, a patch can keep another copy than
+a full link would. If the copy has the same bytes, its relocations store the same there, and it needs the same of its place, the full link
+that chooses it writes the same file.
+
+**`similar`**: a copy can also read another copy of a constant. In a debug build, each object has its own copy of the text that an inline
+function uses, outside of the group. The two files then differ only in what the relocations of such a section store, and there both lead to
+the same read-only bytes. That Bald only keeps copies like these two kinds is stream 95.
+
 | Part | Says | Proved about the shipped Rust |
 | --- | --- | --- |
-| `Free` | Each new piece has free room at a suitable place | No two claims share a byte (`claimed_free` in [ReplacedRooms](../verification/ReplacedRooms.lean)). A section goes to an old place of its object or to the unused end of a segment, aligned ([Settled](../verification/aeneas/Settled.lean)). It stays at the address of its names only if all of it fits there and the segment allows what it needs ([StaysPut](../verification/aeneas/StaysPut.lean)). The patch's segments are above the image, and their areas follow each other ([AboveImage](../verification/aeneas/AboveImage.lean)). An old place is only used again if no global name is in it or at its end ([PlainPlaces](../verification/aeneas/PlainPlaces.lean)) |
-| `Follows` | What stays reads no name that moved, so every row of a table that names a moved place is written again | In `.symtab`, the rows of a definition ([DefinitionRows](../verification/aeneas/DefinitionRows.lean)), the section that a row names ([Holder](../verification/aeneas/Holder.lean)), and that the other rows stay in order on any number of threads ([KeptRows](../verification/aeneas/KeptRows.lean)). When `.dynsym` is made again, each number that relocations use leads to the row that now has that symbol ([Renumbered](../verification/aeneas/Renumbered.lean)), and the new `.gnu.hash` finds every export by its hash ([HashTable](../verification/aeneas/HashTable.lean)). [The rows of `.rela.dyn`](relr-sparse.md) that a small edit changes in place. The unwind records and their search table ([EhMove, EhRows and FdeTable](aeneas.md)). For sections this is stream 95 |
+| `Free` | Each new piece has free room at a suitable place | No two claims share a byte (`claimed_free` in [ReplacedRooms](../verification/ReplacedRooms.lean)). A section goes to an old place of its object or to the unused end of a segment, aligned ([Settled](../verification/aeneas/Settled.lean)). It stays at the address of its names only if all of it fits there and the segment allows what it needs ([StaysPut](../verification/aeneas/StaysPut.lean)). The patch's segments are above the image, and their areas follow each other ([AboveImage](../verification/aeneas/AboveImage.lean)). An old place is only used again if no global name is in it or at its end ([PlainPlaces](../verification/aeneas/PlainPlaces.lean)). Jumps at old addresses fit in the names' room, apart from each other and from what the patch placed before ([LeftJumps](../verification/aeneas/LeftJumps.lean)) |
+| `Follows` | What stays reads no name that moved, so every row of a table that names a moved place is written again | In `.symtab`, the rows of a definition ([DefinitionRows](../verification/aeneas/DefinitionRows.lean)), the section that a row names ([Holder](../verification/aeneas/Holder.lean)), and that the other rows stay in order on any number of threads ([KeptRows](../verification/aeneas/KeptRows.lean)). When `.dynsym` is made again, each number that relocations use leads to the row that now has that symbol ([Renumbered](../verification/aeneas/Renumbered.lean)), and the new `.gnu.hash` finds every export by its hash ([HashTable](../verification/aeneas/HashTable.lean)). [The rows of `.rela.dyn`](relr-sparse.md) that a small edit changes in place. The unwind records and their search table ([EhMove, EhRows and FdeTable](aeneas.md)). A function that moves leaves a jump for each of its names, or the name is reported, so that its users are laid out again ([LeftJumps](../verification/aeneas/LeftJumps.lean)). For other sections this is stream 95 |
 | `Did` | The patch wrote the new pieces, cleared what they left, and wrote nothing else | Copies within the file ([CopyPlan](../verification/aeneas/CopyPlan.lean)) |
 
 **Assumed:**
@@ -288,7 +325,7 @@ alignment and a segment with the right permissions, and the patched file is the 
 **Not proved yet:**
 
 - That `lay_out` makes only the claims of `ReplacedRooms`, in order: Aeneas cannot join the borrows of its loop. It calls `stays` or
-  `settle` for each section, then claims room for jumps. These calls are read. So are the sections that go back to a place
+  `settle` for each section, then claims the room of what `jumps` returns. These calls are read. So are the sections that go back to a place
   in an ordered section, such as an array of initializers.
 - `Follows` for the choice of the old rows of `.symtab` that go, for `.rela.dyn` when all of it is written again, for the rebuilt
   versions and for the headers. Then `Did` for the writes as a whole.

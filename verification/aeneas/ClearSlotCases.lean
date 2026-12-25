@@ -6,7 +6,7 @@ namespace ClearSlotCases
 
 def atom (shared : Bool) : bald_macho_incr_state.AtomState :=
   { key := 0#u64, addr := 100#u64, size := 20#u64, slot := 20#u64, out_sec := 0#u32, section_attrs := 0#u32,
-    pinned := false, shared := shared }
+    pinned := false, shared := shared, end_label := false }
 
 /-- Whether clearing succeeds if only the given writes, of an address and a length, do. -/
 def clears (shared begins : Bool) (allowed : List (Nat × Nat)) : Option Bool :=

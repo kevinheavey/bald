@@ -110,11 +110,11 @@ modules = { Straight = [], OverflowMode = [], SpanShape = [], LinkAllocationRefi
 
 # A section stays where its names are, or goes to a place that the object had or to unused room.
 [elf-replace-own]
-roots = ["crate::stays", "crate::places", "crate::kinds"]
+roots = ["crate::stays", "crate::places", "crate::jumps", "crate::kinds"]
 include = ["bald_elf_types::_", "bald_elf_replace_elf::_", "bald_elf_replace_copies::entry::Pinned"]
 arbitrary = true
 cases = "StaysPutCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], ParseRun = [], PartialLoop = [], StaysPut = ["stays_known"], PlainPlaces = ["places_known"], PlaceKinds = ["kinds_exact"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], ParseRun = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], StaysPut = ["stays_known"], PlainPlaces = ["places_known"], PlaceKinds = ["kinds_exact"], LeftJumps = ["jumps_known"] }
 
 [elf-replace-copies]
 roots = ["crate::select_owner", "crate::entry::Pinned::publish"]
@@ -312,7 +312,6 @@ modules = { Straight = [], ParseRun = [], RelinkPrepare = ["named_known", "inspe
 [elf-replace-relink.models]
 "core.option.Option.unwrap_or_else" = "fun o f => match o with | some x => ok x | none => opsfunctionFnOnceFTupleTInst.call_once f ()"
 # Aeneas prints the type of a function that is passed on without its brackets.
-"P.Insts.CoreOpsFunctionFnOnceTupleTOption.call_once" = ": (T → Result (Option T)) → T → Result (Option T) := fun f x => f x"
 "P.Insts.CoreOpsFunctionFnOnceTupleTArc.call_once" = ": (T → Result (alloc.rcs.arc.Arc T)) → T → Result (alloc.rcs.arc.Arc T) := fun f x => f x"
 
 [input-name]

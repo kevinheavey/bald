@@ -264,7 +264,14 @@ pub fn insert_order(
 ) -> anyhow::Result<()> {
     let group_order = insert::group_order(sc, arch)?;
     let groups: Vec<_> = if group_order.len() > 1 { sc.insert_groups().collect() } else { Vec::new() };
-    let names: Vec<&[u8]> = sc.names().collect();
+    // The last allocated section the script does not own: no INSERT moves it.
+    let unowned = std::cell::OnceCell::new();
+    let last_unowned = |order: &[OutputSectionId]| {
+        *unowned.get_or_init(|| {
+            let is_unowned = |output: &OutputSection| output.flags & SHF_ALLOC != 0 && !sc.describes(&output.name);
+            order.iter().copied().rfind(|section| is_unowned(&outsecs[*section]))
+        })
+    };
     // LLD keeps OVERWRITE_SECTIONS at the built-in place of their name.
     let lead = |ci: usize| !(sc.lld && matches!(&sc.commands()[ci], Command::Output(o) if o.overwrite_orphan));
     let trailing = sc.insert_trailing();
@@ -371,14 +378,9 @@ pub fn insert_order(
         } else {
             (anchor, after)
         };
-        // No name: after the last allocated section the script does not own.
+        let unowned = if anchor.is_empty() { last_unowned(order) } else { None };
         let is_anchor = |section: &OutputSectionId| {
-            let output = &outsecs[*section];
-            if anchor.is_empty() {
-                output.flags & SHF_ALLOC != 0 && !names.contains(&output.name.as_ref())
-            } else {
-                output.name.as_ref() == anchor
-            }
+            if anchor.is_empty() { Some(*section) == unowned } else { outsecs[*section].name.as_ref() == anchor }
         };
         let Some(at) = order.iter().rposition(is_anchor) else {
             insert::validate(sc, arch, anchor, commands.clone())?;
@@ -390,14 +392,20 @@ pub fn insert_order(
             }
             continue;
         };
+        // ld.lld moves a linker-made section with the description of its name.
+        let moves = |section: OutputSectionId| {
+            let output = &outsecs[section];
+            output.script_index().is_some_and(|index| commands.contains(&index))
+                || sc.lld
+                    && output.linker_made(&output.name)
+                    && commands.clone().any(|index| {
+                        matches!(&sc.commands()[index], Command::Output(command)
+                            if !command.ordering_fragment && command.name.as_bytes() == output.name.as_ref())
+                    })
+        };
         // A default-script anchor may also be owned by this group. Replace its
         // position with the whole group in script order, for BEFORE and AFTER.
-        let own_anchor = outsecs[order[at].index()].script_index().filter(|index| commands.contains(index)).map(|_| {
-            order[..at]
-                .iter()
-                .filter(|section| !outsecs[**section].script_index().is_some_and(|index| commands.contains(&index)))
-                .count()
-        });
+        let own_anchor = moves(order[at]).then(|| order[..at].iter().filter(|section| !moves(**section)).count());
         if own_anchor.is_some() {
             insert::validate(sc, arch, anchor, commands.clone())?;
         }
@@ -408,7 +416,6 @@ pub fn insert_order(
             if let Some(p) = order.iter().position(|section| outsecs[*section].script_index() == Some(command)) {
                 moved.push(order.remove(p));
             }
-            // ld.lld moves a linker-made section with the description of its name.
             if let (true, Command::Output(output)) = (sc.lld, &sc.commands()[command])
                 && let Some(p) = order.iter().position(|&s| outsecs[s].linker_made(output.name.as_bytes()))
             {

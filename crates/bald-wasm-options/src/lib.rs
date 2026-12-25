@@ -119,6 +119,8 @@ pub struct Options {
     pub record_patch: bool,
     /// `--incremental`: pad function bodies so a later patch can grow them.
     pub incremental: bool,
+    /// It was asked for, rather than the default.
+    pub incremental_requested: bool,
     pub time_trace: bald_args_common::side_output::SideOutput,
     pub map: Option<PathBuf>,
     pub print_map: bool,

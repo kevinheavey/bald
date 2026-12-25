@@ -1,5 +1,5 @@
-use super::{Changes, Relaid, Stay, gone, merge, now, placed};
-use bald_elf_replace_state_words::Contribution;
+use super::{Changes, Relaid, Stay, gone, merge, now, placed, priorities};
+use bald_elf_replace_state_words::{Array, Contribution};
 
 const START: u64 = 0x1000;
 
@@ -59,11 +59,25 @@ fn a_last_entry_leaves_and_comes_back() {
 
 #[test]
 fn an_entry_that_loses_its_priority_goes_with_the_rest() {
-    for (unchanged, at) in [(true, START), (false, START + 24)] {
-        let stay = vec![Stay { at: START, owner: (0, 3), unchanged }];
-        let changes = Changes { stay, had: vec![(START, 8)], ..Changes::default() };
-        assert_eq!(placed(&[merged(changes, 25).unwrap()], 0, 3), Some(at));
-    }
+    // One that keeps it stays before the others, also when one is added.
+    let stay = vec![Stay { at: START, owner: (0, 3) }];
+    let changes = Changes { stay, had: vec![(START, 8)], ..come(&[(5, 8)]) };
+    let relaid = [merged(changes, 25).unwrap()];
+    assert_eq!((placed(&relaid, 0, 3), placed(&relaid, 0, 5)), (Some(START), Some(START + 32)));
+    let changes = Changes { had: vec![(START, 8)], ..come(&[(3, 8)]) };
+    assert_eq!(placed(&[merged(changes, 25).unwrap()], 0, 3), Some(START + 24));
+}
+
+#[test]
+fn priorities_follow_the_entries_that_have_them() {
+    let area = bald_elf_replace_spans::cursor::Area::new(START, 0x500, 24, 64).unwrap();
+    let noted = [(0, START, 1), (0, START + 8, 2), (0, 0x9000, 3)];
+    assert_eq!(priorities(None, &noted), [(START, 1), (START + 8, 2), (0x9000, 3)]);
+    let array = Array { area, origin_size: 24, contributions: None };
+    assert_eq!(priorities(Some(&[array, Array::default()]), &noted), priorities(None, &noted));
+    let contributions = Some(vec![part(8, 8, None), part(16, 8, Some(4))]);
+    let array = Array { area, origin_size: 24, contributions };
+    assert_eq!(priorities(Some(&[Array::default(), array]), &noted), [(START, 2), (0x9000, 3)]);
 }
 
 #[test]

@@ -330,15 +330,19 @@ fn executable_slot(
         let size_only = flags.size() && is_import;
         return Ok(if size_only { Slot::AbsImport } else { Slot::None });
     }
-    let ebx_plt = inputs.policy.pie && inputs.policy.arch == Arch::X86 && flags.direct();
-    let warns = inputs.policy.lld && inputs.policy.noinhibit_exec && !inputs.policy.ignore_data_address_equality;
     let name = resolution.globals[global.index()].name();
     match classify_executable(ImportCandidate { name, symbol_type, size, flags, is_import }, &inputs.policy)? {
         // An i386 PIE's PLT entries require %ebx. The scanner
         // leaves PC32 imports to the loader; remaining direct
         // demands (PC16/PC8/GOTOFF) cannot use that path or PLT.
-        Slot::Plt { .. } if ebx_plt => Err(needs_pie_code(name)),
-        Slot::Copy if warns => copy_unless_protected(par, inputs, global, flags),
+        Slot::Plt { .. } if inputs.policy.pie && inputs.policy.arch == Arch::X86 && flags.direct() => {
+            Err(needs_pie_code(name))
+        }
+        Slot::Copy
+            if inputs.policy.lld && inputs.policy.noinhibit_exec && !inputs.policy.ignore_data_address_equality =>
+        {
+            copy_unless_protected(par, inputs, global, flags)
+        }
         Slot::Plt { canonical: true } => canonical_unless_protected(par, inputs, (global, flags, word_only)),
         slot @ (Slot::RecoveredDirect { .. } | Slot::None | Slot::Plt { .. } | Slot::Copy | Slot::AbsImport) => {
             Ok(slot)
@@ -407,20 +411,6 @@ pub fn classify<'link>(
     assemble(files, resolution, policy.diagnostics, import_order, outcomes)
 }
 
-/// How many imports get a PLT entry, for one allocation.
-fn plt_count(outcomes: &[Result<Outcome>]) -> usize {
-    outcomes
-        .iter()
-        .filter(|outcome| {
-            matches!(
-                outcome,
-                Ok(Outcome::Import { slot: Slot::Plt { .. } | Slot::RecoveredDirect { plt_call: true }, .. }
-                    | Outcome::Untyped { slot: Slot::Plt { .. } | Slot::RecoveredDirect { plt_call: true }, .. })
-            )
-        })
-        .count()
-}
-
 /// The tables of all imports, in import order.
 fn assemble(
     files: &[FileRef],
@@ -431,14 +421,13 @@ fn assemble(
 ) -> Result<ClassifiedImports> {
     let mut imports = ClassifiedImports {
         recovered_direct: Vec::new(),
-        plt_syms: Vec::new(),
+        plt_syms: Vec::with_capacity(import_order.len()),
         canonical_plts: GlobalSet::default(),
         glob_dat: Vec::new(),
         copies: Vec::new(),
         abs_imports: Vec::new(),
     };
     let mut canonical = Vec::new();
-    imports.plt_syms.reserve(plt_count(&outcomes));
     let globals = resolution.globals.len();
     for (&global_index, outcome) in import_order.iter().zip(outcomes) {
         let outcome = match outcome {

@@ -1032,6 +1032,13 @@ link with the layout on by default prepares its cache and leaves room for
 patches, so its first relink can already patch (`speculative_cold` in
 bald-relink-strategy decides).
 
+A WebAssembly link follows the ELF rule when the layout is only its default (`plain` in bald-wasm-cache-policy):
+its output's first link, and any whose last output was moved, deleted or rewritten, leaves no room and prepares no
+cache, unless rustc drives it. A renamed `<name>.tmp` counts as moved, as WebAssembly links do not patch one. With the
+cache off or nowhere to keep it, no link leaves room. So the modules that Emscripten rewrites and those that
+`wasm-component-ld` links to a new temporary name have none, which made them about 60% larger
+([sizes](wasm-toolchains.md#debug-builds)).
+
 A relink patches an ELF output only while that is sooner than a full link:
 when the changed objects are at most a 48th of the output's size, or 1 MiB
 (for `rustc`'s, a 64th, or 5 MiB). Except for `rustc`'s, eight bytes of
@@ -1061,6 +1068,16 @@ holds for such a link, except that it also leaves none
 - with LTO, whose level only `lto-wrapper` gets: `-flto`, or objects with GCC's
   LTO code among the first eight, which GCC compiles without that option too, or
 - if no object could be read to look for debug information.
+
+No default link leaves room, whatever the driver, if each of the first eight objects defines a global symbol as COMMON
+or in a section that is not loaded, as those of Clang's ASan and source-based coverage do. No patch can place such an
+object again (`sample_patchable` in bald-debug-probe).
+
+The room is in proportion to the program, so that a small one stays small. After a section that no segment loads the
+link leaves half its size and as much again, at least 4 and at most 64 KiB (`room` in bald-layout-unloaded). The areas
+that the first patch adds at the end of the file take four times what they serve, within bounds, or the share that a
+large program gets, whichever is more (bald-elf-replace-first). `.eh_frame` gets most, as each patch adds the records of
+every object it places and frees none.
 
 So a program built with `-O2 -g` is linked incrementally. CMake does the same with Microsoft's linker: it passes
 `/INCREMENTAL` for Debug and RelWithDebInfo, and `/INCREMENTAL:NO` for Release and MinSizeRel. For anything that is

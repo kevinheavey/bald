@@ -83,7 +83,6 @@ theorem sparseTransfers (gone : Rela → Bool) (s : Slice Rela) (h : Vec Std.Usi
         core.iter.traits.iterator.Iterator.enumerate.default,
         core.iter.traits.iterator.Iterator.rev.trait_default, core.iter.traits.iterator.Iterator.rev.default,
         core.iter.traits.iterator.Iterator.filter.default]
-      unfold id at first second
       rw [first, bind_ok]
       simp [cut, skip, second]
       exact third

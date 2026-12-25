@@ -18,7 +18,7 @@ theorem doneSlice {α : Type} (s : Slice α) (i : Nat) (h : s.val.drop i = []) :
 theorem pairs (s : Slice Std.Usize) (t : Slice Rela) (i : Nat) (hs : List Std.Usize)
     (rs : List Rela) (left : s.val.drop i = hs) (right : t.val.drop i = rs)
     (v : Log) (room : v.val.length + rs.length ≤ Std.Usize.max) :
-    ∃ w, sparse_fill_loop0 ⟨⟨s, i⟩, ⟨t, i⟩⟩ id v = ok (w, id) ∧
+    ∃ w, sparse_fill_loop0 ⟨⟨s, i⟩, ⟨t, i⟩⟩ v = ok w ∧
       seen w = seen v ++ (hs.map UScalar.val).zip rs := by
   induction hs generalizing i rs v with
   | nil =>
@@ -44,8 +44,7 @@ theorem pairs (s : Slice Std.Usize) (t : Slice Rela) (i : Nat) (hs : List Std.Us
       unfold sparse_fill_loop0 at run ⊢
       rw [loop.eq_1]
       simp [sparse_fill_loop0.body, zip.Zip.Insts.CoreIterTraitsIteratorIteratorPair.next,
-        a, b,
-        sparse_fill.closure_1.Insts.CoreOpsFunctionFnMutPairUsizeShared2RelaTuple.call_mut, push] at run ⊢
+        a, b, push] at run ⊢
       exact run
 
 theorem plus (x y : Std.Usize) (room : x.val + y.val ≤ Std.Usize.max) :
@@ -60,7 +59,7 @@ set_option linter.unusedSimpArgs false in
 theorem extra (s : Slice Rela) (start count : Std.Usize) (i : Nat) (rs : List Rela)
     (tail : s.val.drop i = rs) (v : Log) (room : v.val.length + rs.length ≤ Std.Usize.max)
     (bound : start.val + count.val + rs.length ≤ Std.Usize.max) :
-    ∃ w, sparse_fill_loop1 ⟨⟨s, i⟩, count⟩ id start v = ok (w, id) ∧
+    ∃ w, sparse_fill_loop1 ⟨⟨s, i⟩, count⟩ start v = ok w ∧
       seen w = seen v ++ (List.range' (start.val + count.val) rs.length).zip rs := by
   induction rs generalizing count i v with
   | nil =>
@@ -81,8 +80,7 @@ theorem extra (s : Slice Rela) (start count : Std.Usize) (i : Nat) (rs : List Re
     unfold sparse_fill_loop1 at run ⊢
     rw [loop.eq_1]
     simp [sparse_fill_loop1.body, enumerate.IteratorEnumerate.next,
-      a, inc, add, lift,
-      sparse_fill.closure_1.Insts.CoreOpsFunctionFnMutPairUsizeShared2RelaTuple.call_mut, push] at run ⊢
+      a, inc, add, lift, push] at run ⊢
     exact run
 
 abbrev testDst := sparse_fill.closure_3.Insts.CoreOpsFunctionFnMutTupleShared3Shared1UsizeBool
@@ -113,7 +111,7 @@ theorem donors (s : Slice Rela) (n : Std.Usize) {dst src : List Nat} {rows : Lis
     (supply : Yields (filter.Filter.next revIt testSrc) last src)
     (okRows : Sparse.donate (fun j => s.val[j]?) dst src = some rows)
     (room : v.val.length + dst.length ≤ Std.Usize.max) :
-    ∃ w, sparse_fill_loop2 id id holes id s n v last = ok (some (n,w)) ∧
+    ∃ w, sparse_fill_loop2 holes s v n last = ok (some (n,w)) ∧
       seen w = seen v ++ rows := by
   induction d generalizing last src v rows with
   | nil stop =>
@@ -143,9 +141,7 @@ theorem donors (s : Slice Rela) (n : Std.Usize) {dst src : List Nat} {rows : Lis
           rw [loop.eq_1]
           simp [sparse_fill_loop2.body, step, next, core.option.Try.branch,
             sparse_fill.closure.Insts.CoreOpsFunctionFnTupleUsizeOptionRela.call,
-            core.slice.Slice.get, core.option.Option.copied, get,
-            sparse_fill.closure_1.Insts.CoreOpsFunctionFnMutPairUsizeShared2RelaTuple.call_mut,
-            push] at run ⊢
+            core.slice.Slice.get, core.option.Option.copied, get, push] at run ⊢
           exact run
 
 end Relr.Extracted.InPlace

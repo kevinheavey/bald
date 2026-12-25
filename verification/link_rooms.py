@@ -31,21 +31,14 @@ impl Own {
 }
 """
 
-CALL = """        let at = if bytes || section.size == 0 {
-            area.take(section.size, section.align)?
-        } else {
-            own.settle(kinds, (section.size, section.align), area, reused)?
-        };"""
+CALL = "        let at = own.settle(kinds, (section.size, section.align), area, reused)?;"
 
 # `settle` uses an old place exactly if it leaves the end of the segment as it was: no size is zero there.
-OBSERVED = """        let skipped = bytes || section.size == 0;
+OBSERVED = """        let bytes = zeroed && section.kind != SHT_NOBITS;
+        let skipped = bytes || section.size == 0;
         let before_cursor = (area.next(), area.end());
         let before = if skipped { "_".to_string() } else { own.verification_rooms(kinds) };
-        let result = if skipped {
-            area.take(section.size, section.align)
-        } else {
-            own.settle(kinds, (section.size, section.align), area, reused)
-        };
+        let result = own.settle(kinds, (section.size, section.align), area, reused);
         let after = if skipped { "_".to_string() } else { own.verification_rooms(kinds) };
         let again = !skipped && result.is_ok() && area.next() == before_cursor.0;
         eprintln!("BALD_ROOM {} {} {} {} {} {} {} {} {} {} {}", section.size, section.align,

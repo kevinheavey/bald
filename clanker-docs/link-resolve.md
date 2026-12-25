@@ -174,6 +174,17 @@ whose result it used:
 In GNU mode 42 of the 66 start with `settle_in_scan_order`. The other 24 take it after a first drain, which called `speculate` in 8.
 No link reached `bald_resolve_extract_unordered::drain` or `lld_order::settle`.
 
+What the scan meets in these 66 links, counted with a changed Bald in GNU mode on 2026-12-25:
+
+| | Links | References with a turn |
+| --- | --- | --- |
+| Any reference that waits for an archive | 30 | 17,053 |
+| A name that two members of one archive define (`dup`) | 4, all `g++ -static` | 24 |
+| `later_provider` gives another member | 0 | 0 |
+| `GroupPasses::allows` skips the visit | 0 | 0 |
+| A COMMON symbol | 0 | 0 |
+| A reference that `take_late_references` put aside | 0 | 0 |
+
 `Replay` is written by hand after `settle_in_scan_order`, and [ScanStart](../verification/aeneas/ScanStart.lean) proves that the Rust
 takes its steps and loads the reference's members ([with these assumptions](lean-linker-roadmap.md#stream-10-rust-equivalence)). Its parts stand for these functions. The rows that name a proof have one about the Rust:
 
@@ -186,11 +197,16 @@ takes its steps and loads the reference's members ([with these assumptions](lean
 | `drop` for a COMMON symbol, which can wait again | `wait_for_strong` |
 | `load` | `serial_step` ([ServeScan](../verification/aeneas/ServeScan.lean)), `OrderedRecord::record` ([ScanRecord](../verification/aeneas/ScanRecord.lean)) |
 | `ThenAll`: what a loaded member asks for | `append_rows`, `wait_for_next_visits` with `later_provider` ([ScanWait](../verification/aeneas/ScanWait.lean), for any `later_provider`) |
-| Left out | `Skipped`, `GroupPasses::allows`, linker scripts (`map_walk`) |
+| Nothing, without a linker script | `MapWalk::advance`, `script_visit`, `script_allows`, `script_source` and `extracted` ([ScanScript](../verification/aeneas/ScanScript.lean)) |
+| Left out | `Skipped`, `GroupPasses::allows`, linker scripts |
 
 The proof about `next_sweep` assumes that the table orders the archives as the command does (`Placed`). Stream 90 has proved that
-`bald_input_rank::scan_ranks` [gives the inputs the groups of the command](aeneas.md#command-lines-of-an-ordinary-elf-link). Stream 80 still
-has to prove that `ScanOrder::new` keeps this order in its table, for `Placed` and for [`Seated`](lean-linker-roadmap.md#stream-10-rust-equivalence).
+`bald_input_rank::scan_ranks` [gives the inputs the groups of the command](aeneas.md#command-lines-of-an-ordinary-elf-link).
+[ScanSeat](../verification/aeneas/ScanSeat.lean) proves `Placed` and [`Seated`](lean-linker-roadmap.md#stream-10-rust-equivalence) for
+the ranks and archive starts that `ScanOrder::new` computes (`complete_ranks` and `archive_starts`), if the inputs lie in the order of the
+command (`Laid`). Each named file then needs a shelf of its own, and an archive that a group names twice in a row counts as one.
+That `new` passes the inputs' names and ranks to these two functions is compared by reading, because Aeneas can't translate
+the trait `ExtractionInput`.
 
 Bald queues no reference to a member that is already loaded, and `discard_current` drops those that wait for one. `Replay` keeps them,
 but they change nothing ([Replay.idle](../verification/LinkResolveIdle.lean)).

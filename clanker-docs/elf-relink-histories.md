@@ -194,6 +194,23 @@ Full links that may surprise:
 - A MinGW link through LLD's driver never patched an edit when this ran. It does
   now (see [PE histories](pe-relink-histories.md#mingws-constructor-lists)).
 
+### A check before a push
+
+[check-history-patches.py](../scripts/check-history-patches.py) replays short histories of five projects in both modes and compares the number of
+patches with the expected one. Run it before a push that changes when a patch is refused: a check can be right and still turn
+ordinary edits into full links. Each history takes one to three minutes on four cores. On 2026-12-25, debug builds with GCC 13 and Rust 1.100, with the linker from
+before [stream 95](lean-linker-roadmap.md) and after its checks of changed names:
+
+| History | Links | Patched before, GNU / LLD | Patched after, GNU / LLD |
+| --- | --- | --- | --- |
+| Lua | 73 | 59 / 62 | 66 / 62 |
+| LevelDB | 47 | 21 / 22 | 22 / 22 |
+| yaml-cpp | 88 | 42 / 46 | 46 / 46 |
+| hexyl | 86 | 19 / 20 | 20 / 20 |
+| ripgrep | 47 | 19 / 20 | 20 / 20 |
+
+No output differed from a clean link. GNU mode gained patches since it now sees that a member which another loaded member asks for stays.
+
 ### Shared libraries with the same interface
 
 Four of the histories were replayed again on 2026-12-24, each once before and once after a relink could tell that a
@@ -212,6 +229,27 @@ back. Other commits and targets than in the table above, so the counts differ.
 No link differed from a clean link in either run. The relinks that
 are still full, but for first links, were refused for the size of the
 changed inputs.
+
+### Room in proportion to the program
+
+Seven histories were replayed on 2026-12-25, before and after the room for patches became smaller for small programs
+([how much](compatibility.md#incremental-layout)): the last 40 to 60 commits, with the jumps back, by default and not
+with `--incremental`. "MB" is the mean over all links of the output's length, and of what it takes on disk, where
+the areas for patches are partly holes.
+
+| History | Links | Patched before | After | Length before | After | On disk before | After |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Lua, GCC | 60 | 48 | 48 | 10.9 MB | 8.2 MB | 5.9 MB | 5.7 MB |
+| Lua, Clang | 47 | 40 | 40 | 8.2 MB | 5.6 MB | 3.8 MB | 3.7 MB |
+| tinyxml2, static, Debug | 63 | 45 | 45 | 8.1 MB | 5.2 MB | 4.2 MB | 3.9 MB |
+| tinyxml2, shared, RelWithDebInfo | 83 | 38 | 38 | 5.0 MB | 2.9 MB | 2.3 MB | 1.9 MB |
+| Ninja, Clang, Debug | 43 | 24 | 24 | 12.5 MB | 11.5 MB | 9.6 MB | 9.4 MB |
+| LevelDB, static, RelWithDebInfo | 40 | 17 | 17 | 6.2 MB | 4.9 MB | 4.6 MB | 4.3 MB |
+| LevelDB, shared, Debug | 58 | 21 | 21 | 5.5 MB | 4.3 MB | 3.7 MB | 3.4 MB |
+
+No link differed from a clean one in either run. Two smaller choices lost patches, so they were not kept: four times
+`.eh_frame`'s size after it, and 256 KiB for code. The limit on the size of an edit used to count the room as part
+of the program. It now adds 2 MiB to the size instead, or small programs would have been refused more edits than before.
 
 Two differences from a clean link are harmless. After patches of a Rust
 program, the `STT_FILE` symbols can name old codegen units. And when one edit

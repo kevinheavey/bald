@@ -37,9 +37,6 @@ pub struct Old {
     pub zeroed: bool,
     /// Zero-filled TLS ranges in the template, possibly sharing other sections' addresses.
     pub tls: Vec<(u64, u64)>,
-    /// Where it has entries in an initializer array that a priority, or a
-    /// section name the cache does not show, may have ordered.
-    pub prioritized: Vec<u64>,
     /// Its thread-local sections' shape (`bald_input_fingerprint::tls_shape`)
     /// and its accesses through the loader (`bald_elf_replace_tls::uses`), as recorded.
     pub tls_shape: Option<u64>,
@@ -80,7 +77,7 @@ impl Old {
 /// Where a changed object's initializer sections of `kind` go (`bald_elf_replace_own::array_slots`).
 type Kept<'a> = (&'a dyn Fn(usize) -> bool, bool);
 fn slots(image: &Image<'_>, object: &Object<'_>, old: &Old, kind: u32, kept: Kept<'_>) -> Vec<(u64, usize)> {
-    bald_elf_replace_own::array_slots(&image.elf, object, (old.replaced(), &old.prioritized), kind, kept)
+    bald_elf_replace_own::array_slots(&image.elf, object, (old.replaced(), image.priorities.as_deref()), kind, kept)
 }
 /// The ranges a patch rewrites of `objects`; with `code`, only code.
 pub fn replaced<const CODE: bool>(objects: &[(&Object<'_>, &Old)]) -> Spans {
@@ -536,9 +533,10 @@ pub fn plan(
         )?);
     }
     let lives = liveness(par, objects, discarded_sections, &definitions, options, image)?;
-    let owners = objects.iter().zip(&lives).map(|(&(object, old), (live, _))| {
-        arrays::Owner::new(object, (old.replaced(), &old.prioritized), [&old.was, &old.present], live)
-    });
+    let owners = objects
+        .iter()
+        .zip(&lives)
+        .map(|(&(object, old), (live, _))| arrays::Owner::new(object, old.replaced(), [&old.was, &old.present], live));
     plan.arrays = arrays::relay(par, image, owners.collect(), initializers)?;
     let mut reused = bald_elf_replace_spans::Taken::default();
     if let Some(order) = &options.template {
@@ -786,6 +784,7 @@ fn lay_out(
         kinds.iter().flat_map(|&kind| slots(image, object, old, kind, (&|i| live[i], options.several))).collect();
     let mut address = vec![None; sections];
     let owns = bald_elf_replace_spans::holding(old.ranges.iter().map(|&(at, size, _)| (at, size)));
+    let load_align = image.elf.load_align();
     let mut verify = Vec::new();
     let mut moved = vec![false; sections];
     let mut left: FxHashSet<(usize, u64)> = FxHashSet::default();
@@ -826,7 +825,7 @@ fn lay_out(
             address[i] = Some(placed.unwrap_or(0));
             continue;
         }
-        if image.pie && section.align > image.elf.load_align() {
+        if image.pie && section.align > load_align {
             return Err("more alignment than the image is loaded at needs a full link".into());
         }
         let name = object.section_name(i);
@@ -911,30 +910,31 @@ fn lay_out(
         // A function leaves a jump where it was. One that cannot (no room, or
         // its address is known otherwise than by its name) moves as data does
         // and its users are laid out again (`left`); so does all once folded.
-        let (thunk_size, mut jumps) = (image.thunk_size(), Vec::new());
-        let mut jump = |&(value, pinned): &(u64, Pinned)| {
-            // Another name of the same function (a constructor's two) shares its jump.
-            let (here, far) = ((pinned.address, value), |a: u64| a.abs_diff(pinned.address) >= thunk_size);
-            let apart = |&(a, v): &(u64, u64)| (a, v) == here || far(a);
-            let clear = !reused.meets(pinned.address, thunk_size) && jumps.iter().all(apart);
-            jumps.push((pinned.address, value));
-            let jumps = pinned.function && !options.interior && !movable.contains(&pinned.address);
-            (jumps && executable && pinned.room >= thunk_size && clear)
+        moved[i] = shared || old.folded.contains_key(&i);
+        if moved[i] || pinned_in[i].is_empty() {
+            continue;
+        }
+        // Exact GC covers the input population. Rebind its callers when a
+        // function grows so every surviving relocation uses the published symbol.
+        if !executable || options.interior || old.gc_live.is_some() {
+            for &(value, _) in &pinned_in[i] {
+                left.insert((i, value));
+            }
+            continue;
+        }
+        let may = |&(value, pinned): &(u64, Pinned)| {
+            (pinned.function && !movable.contains(&pinned.address))
                 && pinned.address.wrapping_sub(value) % section.align.max(1) == 0
                 && identity.prove(par, i, value).is_ok()
         };
-        moved[i] = shared || old.folded.contains_key(&i);
-        // Exact GC covers the input population. Rebind its callers when a
-        // function grows so every surviving relocation uses the published symbol.
-        let jumped: Vec<bool> =
-            pinned_in[i].iter().map(|pin| old.gc_live.is_none() && !moved[i] && jump(pin)).collect();
-        for (&(value, pinned), jumped) in pinned_in[i].iter().zip(jumped).filter(|_| !moved[i]) {
-            if jumped && !reused.meets(pinned.address, thunk_size) {
-                plan.thunks.push((pinned.address, at + value));
-                reused.push((pinned.address, thunk_size));
-            } else if !jumped {
-                left.insert((i, value));
-            }
+        let size = image.thunk_size();
+        let (jumps, goes) = bald_elf_replace_own::jumps(&pinned_in[i], (at, size), may, reused);
+        for (from, to) in jumps {
+            reused.push((from, size));
+            plan.thunks.push((from, to));
+        }
+        for value in goes {
+            left.insert((i, value));
         }
     }
     let mut names = FxHashMap::default();

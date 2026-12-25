@@ -270,3 +270,76 @@ fn a_collected_inline_function_an_edit_uses_is_the_first_inputs() {
         assert_eq!(route(&log), "replace", "{log}");
     }
 }
+
+/// Many inline functions at once, of several objects: those one edit starts
+/// to use, which a link that collects sections had dropped, are the first
+/// input's each, and those another drops go to the next object that has them.
+#[test]
+fn many_inline_functions_each_go_to_their_first_object() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let copies = |of: std::ops::Range<i32>, add: &dyn Fn(i32) -> i32| -> String {
+        of.map(|i| format!("inline long s{i}(long x) {{ return x * {i} + {}; }}\n", add(i))).collect()
+    };
+    let uses = |of: std::ops::Range<i32>| of.map(|i| format!(" + s{i}(x)")).collect::<String>();
+    let unused = |of: std::ops::Range<i32>, add: i32, i: usize| {
+        let all = copies(of.clone(), &|_| add);
+        unit(&format!("{all}long unused{i}(long x) {{ return x{}; }}\n", uses(of)), i, "return x;")
+    };
+    let inputs = [
+        compile_cxx(&t, "main.cc", &main_of(4)),
+        compile_cxx(&t, "f0.cc", &unused(20..60, 1, 0)),
+        compile_cxx(&t, "f1.cc", &unused(0..40, 2, 1)),
+        compile_cxx(&t, "f2.cc", &unit("", 2, "return x;")),
+        compile_cxx(&t, "f3.cc", &unit(&copies(0..70, &|_| 4), 3, "return x;")),
+    ];
+    personality_link(&t, "lld", &[], &inputs, false);
+    // Every third copy is the same as the first object's.
+    let own = copies(0..70, &|i| if i % 3 == 0 { 1 + i32::from(i < 20) } else { 9 });
+    let edits = [(2, &own, 0..70), (3, &copies(0..70, &|_| 4), 0..70), (2, &own, 0..5)];
+    for (i, header, used) in edits {
+        compile_cxx(&t, &format!("f{i}.cc"), &unit(header, i, &format!("return x{};", uses(used))));
+        let (output, log) = personality_link(&t, "lld", &[], &inputs, false);
+        let (fresh, _) = personality_link(&t, "lld", &[], &inputs, true);
+        assert_eq!(output, fresh, "{log}");
+        assert_eq!(route(&log), "replace", "{log}");
+    }
+}
+
+/// An edited object that names a library's variables through the GOT alone
+/// leaves each copied while another object reads it directly.
+#[test]
+fn many_library_variables_stay_copied_for_the_objects_that_read_them() {
+    let Some(t) = TestDir::x86_64() else { return };
+    let names = ["environ", "stdin", "optarg", "stdout", "optind", "opterr", "stderr", "optopt"];
+    let direct = |names: &[&str]| -> (String, String) {
+        let declared = names.iter().map(|name| format!("extern \"C\" char {name};\n")).collect();
+        (declared, names.iter().map(|name| format!(" + ((long)&{name} == 5)")).collect())
+    };
+    let reads = |i: usize, names: &[&str]| {
+        let (declared, read) = direct(names);
+        compile_cxx(&t, &format!("f{i}.cc"), &unit(&declared, i, &format!("return x{read};")))
+    };
+    let through_got = |body: &str| {
+        let loads: String = names
+            .iter()
+            .map(|name| format!("asm volatile(\"movq {name}@GOTPCREL(%%rip), %%rax\" ::: \"rax\"); "))
+            .collect();
+        compile_cxx(&t, "f0.cc", &unit("", 0, &format!("{loads}{body}")))
+    };
+    let inputs = [
+        compile_cxx(&t, "main.cc", &main_of(3)),
+        through_got("return x;"),
+        reads(1, &names[..5]),
+        reads(2, &names[3..]),
+    ];
+    link(&t, &inputs, false);
+    through_got("return x * 3 + 1;");
+    relink_and_compare(&t, &inputs, "replace");
+    // The other still reads these two, and none the third.
+    reads(1, &names[..3]);
+    relink_and_compare(&t, &inputs, "replace");
+    reads(1, &names[..2]);
+    let (_, log) = link(&t, &inputs, false);
+    assert_eq!(route(&log), "full", "{log}");
+    assert!(log.contains("the last direct read of optarg may have gone"), "{log}");
+}

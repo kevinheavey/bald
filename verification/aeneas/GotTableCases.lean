@@ -1,6 +1,6 @@
 import LayoutIfuncAliases
 
-/-! Tables of the GOT with one key of each index, a key of two words and a repeat. -/
+/-! Tables of the GOT with one key of each index, a key of two words and a repeat, and the slots and aliases of IFUNCs. -/
 open Aeneas Aeneas.Std Result bald_layout_ifunc_aliases bald_layout_ifunc_aliases.bald_got_types
 namespace GotTableCases
 
@@ -59,5 +59,23 @@ where
   number (t : bald_got_key.GotTarget) : Nat := match t with
     | .Global g => g.val
     | _ => 0
+
+/-- What the case does not look into. -/
+private instance nothing : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+
+private def empty {α : Type} : alloc.vec.Vec α := .from [] (by simp)
+
+/-- The input symbol of name 1, which is an alias of name 0, and that of name 2, which nothing defines. -/
+def IfuncOrigins : List (Option (Option (Nat × Nat))) := [1,2].map fun n =>
+  match (lld.origin resolution (global n)).match with
+  | .ok o => some (o.map fun s => (s.file.val,s.sym.val))
+  | _ => none
+where
+  entry (defined : bald_resolve_types.Definition) : bald_resolve_types.Global :=
+    ⟨Slice.from [] (by simp),0#u32,defined,0#u8,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩
+  resolution : bald_resolve_types.Resolution :=
+    ⟨empty,empty,empty,(),.from [entry (.Section ⟨4#u32,7#u32⟩),entry .LinkerDefined,entry .WeakUndef] (by simp; scalar_tac),empty,empty,⟨empty,none⟩,
+      empty,empty,empty,empty,false,false,empty,0#usize,empty,empty,empty,empty,empty,
+      .from [⟨false,global 1,0#u8,.Evaluated,some (global 0)⟩] (by simp; scalar_tac),empty,empty,.Resolved,⟨[]⟩,none,⟨[]⟩,⟨[]⟩,none,none,empty,empty,none,none,empty⟩
 
 end GotTableCases

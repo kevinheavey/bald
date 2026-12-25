@@ -59,7 +59,7 @@ pub(crate) fn apply_reporting<'link>(
     let Some(diagnostics) = layout.report_errors else { return Ok(()) };
     let held = diagnostics.held();
     let quiet = reporting(layout, Some(&held));
-    let result = super::apply(par, job, dst, obj, resolution, &quiet, src);
+    let result = super::apply::<false>(par, job, dst, obj, resolution, &quiet, src);
     let messages = held.take_retained_diagnostics();
     if messages.is_empty() {
         return result;
@@ -201,8 +201,8 @@ impl Probe<'_, '_, '_> {
     fn error(&mut self, range: Range<usize>) -> Option<Error> {
         let rows = self.relas.slice(range);
         self.view.relas = self.tables.with_rows(self.view.storage, rows);
-        let result =
-            super::apply(self.par, self.job, &mut self.scratch, &self.view, self.resolution, self.layout, self.src);
+        let (par, job, dst) = (self.par, self.job, &mut self.scratch);
+        let result = super::apply::<true>(par, job, dst, &self.view, self.resolution, self.layout, self.src);
         // Undo what the relocations wrote. Deletions move their offsets.
         let written = if matches!(self.clean, Cow::Borrowed(_)) {
             let ends = rows.iter().fold((usize::MAX, 0), |(low, high), rela| {

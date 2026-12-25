@@ -46,10 +46,49 @@ pub struct Classes<'a, 'link> {
     discarded: &'a [Option<Vec<bool>>],
     /// Built only when an input is left unclaimed.
     names: Once<FxHashMap<&'a [u8], Vec<Description<'a>>>>,
+    /// By the rank of the input pattern that takes them.
+    held: Once<Vec<Option<Held>>>,
+}
+/// What an input pattern takes.
+#[derive(Clone, Copy)]
+struct Held {
+    /// The first input's place among all, and its type.
+    first: (usize, u32),
+    allocated: bool,
+    loaded: bool,
 }
 impl<'a, 'link> Classes<'a, 'link> {
     pub fn new(script: &'a Sections, files: &'a [FileRef<'link>], discarded: &'a [Option<Vec<bool>>]) -> Self {
-        Self { script, files, discarded, names: Default::default() }
+        Self { script, files, discarded, names: Default::default(), held: Default::default() }
+    }
+    fn held(&self) -> &[Option<Held>] {
+        self.held.get_or_init(|| {
+            let mut held: Vec<Option<Held>> = Vec::new();
+            let mut place = 0;
+            for (fi, file) in self.files.iter().enumerate() {
+                for (si, input) in file.sections.iter().enumerate().skip(1) {
+                    if self.discarded[fi].as_ref().is_some_and(|mask| mask[si]) {
+                        continue;
+                    }
+                    if let Some(Place::Into { rank, .. }) =
+                        self.script.place(file.origin.source(file.name), file.section_name(input), input.sh_flags)
+                    {
+                        if held.len() <= rank.index() {
+                            held.resize(rank.index() + 1, None);
+                        }
+                        let entry = held[rank.index()].get_or_insert(Held {
+                            first: (place, input.sh_type),
+                            allocated: false,
+                            loaded: false,
+                        });
+                        entry.allocated |= input.sh_flags & SHF_ALLOC != 0;
+                        entry.loaded |= input.sh_flags & SHF_ALLOC != 0 && input.sh_type != SHT_NOBITS;
+                        place += 1;
+                    }
+                }
+            }
+            held
+        })
     }
     // BFD compares allocation, load and the ELF type before final emission.
     // A retyped initialized description can still have SHT_NULL at that point.
@@ -63,34 +102,11 @@ impl<'a, 'link> Classes<'a, 'link> {
                 return Class::Of((data, false, 0));
             }
             let empty = if assigned { Class::Open } else { Class::Unused };
-            let specs: Vec<_> = output
-                .body
-                .iter()
-                .filter_map(|item| match item {
-                    SecCommand::Input(spec) => Some(spec.rank),
-                    SecCommand::Assign(_) | SecCommand::Data(_) | SecCommand::Fill(_) => None,
-                })
-                .collect();
-            let mut first_type = None;
-            let mut allocated = false;
-            let mut loaded = false;
-            if !specs.is_empty() {
-                for (fi, file) in self.files.iter().enumerate() {
-                    for (si, input) in file.sections.iter().enumerate().skip(1) {
-                        if self.discarded[fi].as_ref().is_some_and(|mask| mask[si]) {
-                            continue;
-                        }
-                        if let Some(Place::Into { rank, .. }) =
-                            self.script.place(file.origin.source(file.name), file.section_name(input), input.sh_flags)
-                            && specs.contains(&rank)
-                        {
-                            first_type.get_or_insert(input.sh_type);
-                            allocated |= input.sh_flags & SHF_ALLOC != 0;
-                            loaded |= input.sh_flags & SHF_ALLOC != 0 && input.sh_type != SHT_NOBITS;
-                        }
-                    }
-                }
-            }
+            let specs = output.body.iter().filter_map(SecCommand::input);
+            let held: Vec<_> = specs.filter_map(|spec| *self.held().get(spec.rank.index())?).collect();
+            let first_type = held.iter().map(|held| held.first).min().map(|(_, kind)| kind);
+            let allocated = held.iter().any(|held| held.allocated);
+            let loaded = held.iter().any(|held| held.loaded);
             if output.noload {
                 return first_type.map_or(empty, |_| Class::Of((allocated, false, 0)));
             }

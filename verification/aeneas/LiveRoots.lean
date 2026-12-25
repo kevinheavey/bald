@@ -15,7 +15,7 @@ def Open : bald_resolve_types.Definition → Prop
 
 /-- A loaded section of an input file, and its name. -/
 structure Shows (raw : List ByteArray) (n : Place) (old : ByteArray) (f : FileInfo) (s : Objects.Section) (called : List Nat) : Prop where
-  holds : Unedited raw n.1 old f
+  holds : Holds raw n.1 old f
   here : s ∈ f.sections.toList
   index : s.index = n.2
   loaded : s.flags &&& 2 ≠ 0
@@ -27,11 +27,11 @@ structure Shows (raw : List ByteArray) (n : Place) (old : ByteArray) (f : FileIn
 edges to what `__start_x` selects. The theorems about the functions that fill the tables say so. -/
 structure Starts (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (words : List (List Nat)) (roots : Set Place)
     (edges : Place → Place → Prop) : Prop where
-  named : ∀ file old f sym y n, Unedited raw file old f → f.symbols[sym]? = some y → y.binding ≠ 0 →
+  named : ∀ file old f sym y n, Holds raw file old f → f.symbols[sym]? = some y → y.binding ≠ 0 →
     (∃ w ∈ words, Edited.base y.name = Edited.base w) → Leads us b file sym n → Real us n → b.dropped n.1 n.2 ≠ true → n ∈ roots
   pinned : ∀ n old f s called, Shows raw n old f s called → b.dropped n.1 n.2 ≠ true →
     (s.flags &&& 0x200000 ≠ 0 ∨ s.kind = 7 ∧ s.flags = 2 ∨ (LinkArrays.family called).isSome ∨ startup called s.flags = true) → n ∈ roots
-  marked : ∀ file old f q s sym y g x stop n old' f' s', Unedited raw file old f → q ∈ f.sections.toList → q.relocations = true →
+  marked : ∀ file old f q s sym y g x stop n old' f' s', Holds raw file old f → q ∈ f.sections.toList → q.relocations = true →
     s ∈ f.sections.toList → q.info = s.index → s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false →
     (∀ w, Edited.called old f s = some w → ¬Equivalence.Traced w) → sym ∈ Edited.symbolsOf old q → sym ≠ 0 →
     f.symbols[sym]? = some y → y.binding ≠ 0 → Edited.base y.name = Edited.base (SectionBounds.spelling x stop) →
@@ -160,7 +160,7 @@ theorem Linking.bounded (h : Linking x d raw us m b opt i ps) (h₀ : Linking x 
     {q p : Part} (mq : q ∈ ps) (mp : p ∈ ps) (plain : q.block.unwind = false) (whole : ¬Lost i ps p.block.id)
     (chosen : belongs (Broken.rooted gc opt i ps start) q.block = true) {e : SectionBounds.Edge} (stem : Stem e i₀ ps₀)
     (use : e.use q.block = true) (inside : p.block.id ∈ e.ids)
-    (bare : ∀ a old f s, Unedited raw a old f → s ∈ f.sections.toList → Edited.lasting s = true → s.flags &&& 2 ≠ 0 → ∀ n, Edited.called old f s = some n → ¬Equivalence.Traced n)
+    (bare : ∀ a old f s, Holds raw a old f → s ∈ f.sections.toList → Edited.lasting s = true → s.flags &&& 2 ≠ 0 → ∀ n, Edited.called old f s = some n → ¬Equivalence.Traced n)
     {n : Place} (real : Real us n) (here : p.block.id = m.section n.1 n.2) :
     n ∈ roots ∨ ∃ a, Real us a ∧ q.block.id = m.section a.1 a.2 ∧ Relation.ReflTransGen edges a n := by
   obtain ⟨ms,xs,members,made⟩ := h.decoded.read
@@ -234,7 +234,7 @@ theorem Linking.bounded (h : Linking x d raw us m b opt i ps) (h₀ : Linking x 
     rcases found with found | ⟨_,win,_⟩
     · unfold SameDefinition at found
       split at found
-      · obtain ⟨_,_,_,_,_,win,_⟩ := found; rw [none_] at win; cases win
+      · obtain ⟨_,win,_⟩ := found; rw [none_] at win; cases win
       · obtain ⟨_,win,_⟩ := found; rw [none_] at win; cases win
       · obtain ⟨_,win,_⟩ := found; rw [none_] at win; cases win
       all_goals (rename_i is; rw [is]; trivial)

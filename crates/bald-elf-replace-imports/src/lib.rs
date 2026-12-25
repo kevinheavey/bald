@@ -526,14 +526,20 @@ fn named_still(
         std::str::from_utf8(key).is_ok_and(|key| !edited.contains(bald_elf_replace_old::stable(key).as_str()))
     };
     let counts = |m: &bald_input_types::GsymMeta| exports || m.flags & 1 << 20 == 0;
+    // An object that changed since is not what the full link's record of it says. (One that patches only added sections to
+    // did not change.)
+    let objects = || shelf.state.iter().flat_map(|state| &state.objects);
+    let newer: FxHashSet<&str> =
+        objects().filter(|object| object.present.is_none()).map(|object| object.key.as_str()).collect();
     let recorded = (shelf.loaded.index.iter()).any(|(key, entry)| {
-        other(key) && entry.meta().iter().any(|m| counts(m) && hashes.contains(&(m.h, m.c, m.len)))
+        entry.meta().iter().any(|m| counts(m) && hashes.contains(&(m.h, m.c, m.len)))
+            && other(key)
+            && !std::str::from_utf8(key).is_ok_and(|key| newer.contains(bald_elf_replace_old::stable(key).as_str()))
     });
-    let placed = (shelf.state.iter().flat_map(|state| &state.objects))
-        .filter(|object| !edited.contains(object.key.as_str()))
-        .any(|object| {
-            object.undefined.iter().chain(object.names.iter().map(|name| &name.name)).any(|name| wanted(name))
-        });
+    let placed = objects().filter(|object| !edited.contains(object.key.as_str())).any(|object| {
+        let spare = object.spare.iter().filter(|_| exports);
+        object.undefined.iter().chain(object.names.iter().map(|name| &name.name)).chain(spare).any(|name| wanted(name))
+    });
     // Its class and byte order, and its machine.
     let kind = |data: &[u8]| Some((data.get(4..6)?.to_vec(), data.get(18..20)?.to_vec()));
     if now || recorded || placed || shelf.others.script_names(par)?.iter().any(|name| wanted(name)) {

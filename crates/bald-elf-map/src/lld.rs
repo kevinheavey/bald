@@ -117,13 +117,12 @@ pub fn render(
     let mut row_index = 0;
     for (position, &section) in layout.order.iter().enumerate() {
         let output = &layout.outsecs[section];
+        let extras = crate::of_output(&extras, section, |extra| extra.output);
+        let thunks = crate::of_output(&thunks, section, |thunk| thunk.0);
         prefix(out, width, output.addr, output.lma.get(), output.size, output.align);
         out.extend_from_slice(&output.name);
         out.push(b'\n');
-        if rows.get(row_index).is_none_or(|row| row.position != position)
-            && !extras.iter().any(|extra| extra.output == section)
-            && !thunks.iter().any(|(owner, _, _)| *owner == section)
-        {
+        if rows.get(row_index).is_none_or(|row| row.position != position) && extras.is_empty() && thunks.is_empty() {
             prefix(out, width, output.addr, output.lma.get(), output.size, output.align);
             out.extend_from_slice(b"        <internal>:(");
             out.extend_from_slice(&output.name);
@@ -170,11 +169,11 @@ pub fn render(
             });
             row_index = end;
         }
-        for &(_, address, size) in thunks.iter().filter(|(owner, _, _)| *owner == section) {
+        for &(_, address, size) in thunks {
             prefix(out, width, address, output.lma.get() + address - output.addr, size, 4);
             out.extend_from_slice(b"        <internal>:(.text.thunk)\n");
         }
-        for extra in extras.iter().filter(|extra| extra.output == section) {
+        for extra in extras {
             prefix(out, width, extra.value, extra.value, extra.size, extra.align);
             out.extend_from_slice(b"        ");
             if let Some(file) = extra.file {

@@ -114,3 +114,30 @@ fn canonical_anchor_owned_by_another_insert_keeps_gnu_orphans() {
         );
     }
 }
+
+/// Without a .data each statement looks for the last section that the script does not own.
+#[test]
+fn many_statements_without_their_anchor_follow_the_last_unowned_section() {
+    const COUNT: usize = 3_000;
+    let output = |index: usize| {
+        Command::Output(Box::new(OutputSection { name: format!(".o{index}").into(), ..Default::default() }))
+    };
+    let insert = |index: usize| Insert::relative(index..index + 1, true, ".data".into()).unwrap();
+    let commands = (0..COUNT).map(output).collect();
+    let script = Sections::from_parsed(commands, vec![], (0..COUNT).map(insert).collect(), vec![], vec![], vec![]);
+    let mut outputs = OutSecs::default();
+    let mut owned: Vec<_> = (0..COUNT)
+        .map(|index| {
+            let name = format!(".o{index}");
+            outputs.get_script_sec(name.as_bytes(), SHF_ALLOC | SHF_WRITE, SHT_PROGBITS, index)
+        })
+        .collect();
+    let text = outputs.get_sec(b".text", SHF_ALLOC, SHT_PROGBITS);
+    let mut order = owned.clone();
+    order.push(text);
+    insert_order(&script, (Arch::X86_64, true), &outputs.secs, &mut order).unwrap();
+    // A later statement goes nearer to the anchor.
+    owned.reverse();
+    let expected: Vec<_> = [text].into_iter().chain(owned).collect();
+    assert!(order == expected);
+}

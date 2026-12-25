@@ -11,7 +11,7 @@ use bald_input_cache_types::SymbolSlot;
 use bald_input_types::{DynamicSymbolId, FileRef, InputSymbolId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_types::{CopyAlias, DynInfo, Layout};
-use bald_output_dyn_entry::{Records, alias_symbol, section_at, validate_name_offset};
+use bald_output_dyn_entry::{Records, alias_symbol, marker_sections, section_at, validate_name_offset};
 use bald_par::Par;
 use bald_resolve_types::Resolution;
 use rayon::prelude::*;
@@ -86,6 +86,7 @@ pub fn write_symbols<'link>(
         && pic
         && !iplt.slots.is_empty()
         && (!resolution.defsym_aliases.is_empty() || !resolution.script_symbols.is_empty());
+    let marker_sections = marker_sections(resolution, outsecs);
     let records = Records {
         files,
         resolution,
@@ -98,6 +99,7 @@ pub fn write_symbols<'link>(
         image_end,
         copy_addresses: &copy_addresses,
         inspect_ifunc_aliases,
+        marker_sections: &marker_sections,
     };
     // Fill runs of the table in parallel. The hashed exports are ordered by
     // .gnu.hash bucket, so consecutive entries reach unrelated globals and

@@ -41,8 +41,10 @@ that keep the size of the changed code.
 | Split DWARF and `--gdb-index` | Clang none, GCC same size | The index would name old units |
 | `-gz` | None | The drivers also compress the output's debug information |
 | `-Wl,-Map` | Clang none, GCC same size | The map has to be written again |
-| ASan, TSan | Same size | Clang: old COMMON symbols, and one array of initializers for all objects. GCC's have a priority |
-| `--coverage` | Clang none, GCC same size | Clang's functions run on into the next section. GCC adds an initializer with a priority |
+| ASan, TSan, `--coverage`, GCC | Any size | Before 2026-12-25 same size: they add an [initializer with a priority](elf-relink-initializers.md) |
+| TSan, MSan, `--coverage`, Clang | Any size | As GCC's |
+| ASan, Clang | None | Every object defines a COMMON symbol. No room is left |
+| `-fprofile-instr-generate -fcoverage-mapping`, Clang | None | Every object defines a symbol in a section that is not loaded. No room is left |
 | Lua's makefile: as shipped; with `-g` | Same size; any size | |
 | Automake, `-g` or stock `-g -O2` | Any size | The output is deleted before each link, so none when first measured. Bald now [keeps a copy](deleted-outputs.md) of those from 1 MiB on |
 | libtool, curl | None when measured | As Automake; not measured again |
@@ -61,6 +63,7 @@ that keep the size of the changed code.
 | Mach-O, `-g` or `-O2 -g` | Any size | |
 | Mach-O, `-O2`, `-dead_strip` | Same size | |
 | Wasm (wasi-sdk) C++, `-g` | None | Template and inline functions, see [Wasm relinks](wasm-relink-histories.md) |
+| Emscripten, `-g`; wasip2 programs | None | Another tool rewrites the module, or it is linked under a new name each time. No room is left |
 | Wasm (wasi-sdk) C++, `-O2` | None | Clang runs `wasm-opt` on the output if it is on `PATH` |
 
 The caches of the small programs take 0.2 to 7 MB, those of Cargo's debug binaries about as much as the binary, as
@@ -70,7 +73,7 @@ A command after the link can stop patches too. Copying the output (`install`, `c
 `touch`, a move or a deletion the next link is full. So it is after `chmod` or a new hard link to the output, and
 those builds also pay for a cache each time.
 
-Emscripten, Xcode, Buck, a Microsoft SDK and `zig cc` were not measured. `zig cc` ignores `--ld-path` with a warning.
+Emscripten is in [WebAssembly toolchains](wasm-toolchains.md#debug-builds). Xcode, Buck, a Microsoft SDK and `zig cc` were not measured. `zig cc` ignores `--ld-path` with a warning.
 
 ## The gaps, ranked
 
@@ -93,7 +96,7 @@ So each edit that is not patched loses about 110 ms here, and more in larger pro
    `BUILD_SHARED_LIBS`: one new function links every user in full.
 4. **Wasm C++.** No edit of an ordinary C++ program is patched.
 5. **New files in C and C++.** Every project, but a rare edit, and the build runs CMake or Meson again anyway.
-6. **Sanitizers and coverage with Clang.** Common in test builds. Compiling and running them takes far longer.
+6. **ASan and source-based coverage with Clang.** Common in test builds. Compiling and running them takes far longer.
 7. **Swift on Linux.** Edits of any module with a public stored property.
 8. **`-gz`, `--gdb-index`, map files.** Only where a project asks for them.
 9. **`chmod` or a hard link after the link.** Rare.
@@ -143,6 +146,19 @@ the link is an LTO link ([the rule](compatibility.md#incremental-layout)). The i
 | Output after the second link | 151 MB | 225 MB | 0.21 MB | 1.24 MB |
 | Output after the first patch | 151 MB | 230 MB | 0.21 MB | 5.38 MB |
 
+Since 2026-12-25 the room is in proportion to a small program ([how much](compatibility.md#incremental-layout)). Another program of
+two objects, before and after that, with eight edits after the second link. The same edits are patched:
+
+| Output, length (on disk) | `g++ -O2 -g`, before | After | `clang++ -g`, before | After |
+| --- | ---: | ---: | ---: | ---: |
+| First link | 0.06 MB | 0.06 MB | 0.05 MB | 0.05 MB |
+| Second link | 1.02 (1.02) MB | 0.20 (0.20) MB | 1.00 (1.00) MB | 0.18 (0.15) MB |
+| First patch | 5.20 (1.08) MB | 1.31 (0.28) MB | 5.15 (1.05) MB | 1.23 (0.20) MB |
+| Last patch | 6.13 (1.39) MB | 2.07 (0.80) MB | 5.57 (1.16) MB | 1.79 (0.65) MB |
+
+No link took more instructions than before, of such a program or of the one with 801 objects, which keeps its room.
+The [replayed histories](elf-relink-histories.md#room-in-proportion-to-the-program) patch as many edits as before.
+
 - The first link of an output wrote the same bytes as before in 28 kinds of link: `-O1` to `-Ofast`, `-Os`, distribution flags,
   static, shared, split DWARF, `-gz`, sanitizers, coverage, LTO, Fortran. So did every link with `BALD_CACHE=0` or
   without a place for a cache. `-s`, `-Wl,-O1`, LTO and objects without debug information get no room later either.
@@ -163,7 +179,7 @@ few times and then built again, with the cache still there:
 | The same, where the build deletes its output before each link (Automake, libtool) and was edited before | Small: what [counts as a clean build](deleted-outputs.md#what-counts-as-a-clean-build) drops the copy. Large when first measured |
 | Only the output deleted, objects kept | Large |
 
-The first link of an output leaves no room only for ELF on Unix, and MinGW with DWARF. So the README advises
+The first link of an output leaves no room only for ELF on Unix, WebAssembly, and MinGW with DWARF. So the README advises
 `--no-incremental`, which is right everywhere, for what is shipped.
 
 ## Changed with this measurement

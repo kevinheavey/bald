@@ -4,7 +4,7 @@ include.workspace = true
 license.workspace = true
 repository.workspace = true
 description.workspace = true
-version = "7.0.0"
+version = "8.0.0"
 edition.workspace = true
 rust-version.workspace = true
 
@@ -22,10 +22,10 @@ rayon.workspace = true
 bald-chroot.workspace = true
 bald-output-io.workspace = true
 bald-output-prepopulate.workspace = true
-bald-response.workspace = true
 bald-response-bytes.workspace = true
 
 [dev-dependencies]
+bald-response.workspace = true
 bald-test-support-par.workspace = true
 
 [lints]

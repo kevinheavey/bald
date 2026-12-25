@@ -1,4 +1,8 @@
+#if __has_include(<lua.hpp>)
 #include <lua.hpp>
+#else
+#include <luajit/lua.hpp>
+#endif
 #include <stdio.h>
 int main() {
     lua_State *L = luaL_newstate();

@@ -24,11 +24,13 @@ pub fn apply_relocations<'link>(
     if layout.report_errors.is_some() {
         return refused::apply_reporting(par, job, dst, obj, resolution, layout, src);
     }
-    apply(par, job, dst, obj, resolution, layout, src)
+    apply::<false>(par, job, dst, obj, resolution, layout, src)
 }
 
+/// `PROBE`: only find out whether it fails, with some of the relocations. The
+/// places to clear are known by their index among all of them.
 #[inline(always)]
-fn apply<'link>(
+fn apply<'link, const PROBE: bool>(
     par: &bald_par::Par,
     job: &Job,
     dst: &mut [u8],
@@ -55,7 +57,7 @@ fn apply<'link>(
     let layout = unwrapped.as_ref().unwrap_or(layout);
     apply_section(par, job, dst, obj, resolution, layout, src)?;
     match layout.unapplied {
-        Some(unapplied) if !unapplied.apply_relative || !layout.arch.is_x86_64() => {
+        Some(unapplied) if !PROBE && (!unapplied.apply_relative || !layout.arch.is_x86_64()) => {
             bald_output_apply_routing::unapplied::clear_dynamic_places(job, dst, obj, resolution, layout, unapplied)
         }
         Some(_) | None => Ok(()),

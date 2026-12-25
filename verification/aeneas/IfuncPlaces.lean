@@ -3,6 +3,7 @@ import IfuncSlots
 open Aeneas Aeneas.Std Result ControlFlow bald_layout_ifunc_aliases
 set_option linter.unusedSimpArgs false
 namespace IfuncSlots
+open MapLooks
 open bald_got_key (GotTarget)
 open bald_iplt_table (IpltTable IpltSlotId)
 variable {σ : Type} [Foreign σ] [ForeignCalls σ]
@@ -100,6 +101,8 @@ private theorem enters {place t places} (h : Shared place t places) (k : GotTarg
     split
     · rw [List.getElem?_append_left (List.getElem?_eq_some_iff.1 at_).1]; exact at_
     · exact at_
+
+omit [ForeignCalls σ]
 
 /-- One round of the loop, with the fields of the resolution that it takes apart. -/
 private abbrev body (r : bald_resolve_types.Resolution) (files : Slice bald_input_types.ObjectFile) (targets : Slice GotTarget) (lld : Bool)

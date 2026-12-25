@@ -1,8 +1,8 @@
 import LinkGlobalAbsolute
 
 /-! The general resolver uses the same section arithmetic for ordinary
-definitions. Only the cardinalities of the deletion and tail tables
-are read when all deletions leave symbols in place. -/
+definitions. If all deletions leave symbols in place, it reads nothing
+else of them. -/
 open Aeneas Aeneas.Std Result
 open Locals Locals.bald_input_types Locals.bald_layout_placement
 open Locals.bald_layout_merge_types Locals.bald_elf_abi
@@ -10,21 +10,23 @@ namespace LinkReference.GlobalValue
 set_option maxRecDepth 16384
 set_option maxHeartbeats 10000000
 
-/-- Every deleted range has a tail, and Rust can count them. -/
-structure Tails (del : Deletions) : Prop where
-  same : del.map.entries.length = del.tails.keys.length
-  fits : del.tails.keys.length ≤ Std.Usize.max
+/-- No deletion moves a symbol, as the shipped `moves_symbols` answers. How it finds out is left to it. -/
+def Stays (del : Deletions) : Prop := Deletions.impl.moves_symbols del = ok false
 
-theorem unmoved {del : Deletions} (tails : Tails del)
+theorem unmoved {del : Deletions} (stays : Stays del)
     (id : InputSectionId) (off : InputOffset) : Deletions.impl.remap_symbol del id off = ok off := by
-  simp [Deletions.impl.remap_symbol,Deletions.impl.moves_symbols,
-    std.collections.hash.map.HashMap.len,std.collections.hash.set.HashSet.len,tails.same,tails.fits]
+  unfold Stays at stays
+  simp [Deletions.impl.remap_symbol,stays]
+
+/-- A link that relaxes nothing starts with such a table. -/
+theorem nothing : ∃ del : Deletions, Deletions.Insts.CoreDefaultDefault.default = ok del ∧ Stays del :=
+  ⟨_,rfl,by simp [Stays,Deletions.impl.moves_symbols,std.collections.hash.map.HashMap.len,std.collections.hash.set.HashSet.len]⟩
 
 theorem general {obj : ObjectFile} {sym : Sym} {id : InputSymbolId} {del : Deletions}
     {p : Locals.bald_layout_placement.Placement} {out : OutputSection} {os : Slice OutputSection}
     (elf64 : obj.elf32 = false) (row : obj.symbols.val[id.sym.val]? = some sym)
     (abs : sym.st_shndx.val ≠ 65521) (live : 2 < p.out_sec.val)
-    (placed : os.val[(~~~ p.out_sec).val]? = some out) (tails : Tails del)
+    (placed : os.val[(~~~ p.out_sec).val]? = some out) (stays : Stays del)
     (sec : SectionId) (merge : Slice FragMap) :
     bald_layout_assign_symbols.section_sym_value obj id (some (sec,p)) os merge del =
       ok (.Ok (core.num.U64.wrapping_add (core.num.U64.wrapping_add out.addr p.offset) sym.st_value)) := by
@@ -39,6 +41,6 @@ theorem general {obj : ObjectFile} {sym : Sym} {id : InputSymbolId} {del : Delet
     PlacementTarget.impl.output_section,live,OutputSectionId.impl.from_u32,placed,
     SectionId.impl.from_usize_unchecked,fits,InputSectionId.impl.new,
     core.convert.IntoFrom.into,
-    InputOffset.Insts.CoreConvertFromU64.from,unmoved tails,RelaxedOffset.impl.get,elf64,lift]
+    InputOffset.Insts.CoreConvertFromU64.from,unmoved stays,RelaxedOffset.impl.get,elf64,lift]
 
 end LinkReference.GlobalValue

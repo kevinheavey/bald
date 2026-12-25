@@ -252,76 +252,37 @@ fn an_edit_that_loads_a_member_sooner_binds_to_its_weak_definition() {
     }
 }
 
-/// As above, but an object ahead of the archive has the first weak definition, so that the order of the members does not
-/// matter: every crate of a Rust debug build defines `__rustc_debug_gdb_scripts_section__` like this. An edit that takes
-/// that definition away has the link choose between the members.
+/// As in [`an_edit_that_loads_a_member_sooner_binds_to_its_weak_definition`], but both definitions are copies of one
+/// group, as two files have of an inline function. A patch may keep the other copy if both are the same, though each
+/// file has the text elsewhere. Files that are built with other macros have copies that differ.
 #[test]
-fn a_weak_definition_ahead_of_the_archives_leaves_edits_to_patches() {
+fn an_edit_that_loads_a_member_sooner_keeps_a_copy_that_is_the_same() {
     skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
-    let first = "int base(int x) { return x; }\n__attribute__((weak)) int extra(int x) { return x + 100; }\n";
-    let second = "int base(int);\nint other(int x) { return base(x) * 2; }\n\
-        __attribute__((weak)) int extra(int x) { return x + 200; }\n";
-    let main = |sum: &str| format!("int main(void) {{ int n = {sum}; printf(\"%d\\n\", n + extra(0)); }}");
-    let own = "__attribute__((weak)) int extra(int x) { return x + 300; }\n";
-    let declared = "__attribute__((weak)) int extra(int);\n";
-    for linker in ["-fuse-ld=bfd", "-O1"] {
-        let edited = |ahead: &str, last: &str| {
-            let bodies = [
-                format!("{ahead}{}", main("other(1)")),
-                format!("{ahead}{}", main("other(2)")),
-                format!("{ahead}{}", main("other(3) + base(0)")),
-                format!("{declared}{}", main("other(4) + base(0)")),
-            ];
-            let edits =
-                [(bodies[0].as_str(), "302\n"), (&bodies[1], "304\n"), (&bodies[2], "306\n"), (&bodies[3], last)];
-            let eager = if ahead == own { "int unrelated;\n" } else { own };
-            follow(linker, eager, &[("a.c", first), ("b.c", second)], &edits)
+    let copy = |text: &str, value: u32| {
+        format!(
+            "int puts(const char *);\n\
+             __attribute__((weak, section(\".text.extra,\\\"axG\\\",@progbits,extra,comdat#\"))) int extra(int x)\n\
+             {{ puts(\"{text}\"); return x + {value}; }}\n"
+        )
+    };
+    let first = copy("text", 100) + "int base(int x) { return x; }\n";
+    for (text, value) in [("text", 100), ("next", 100), ("text", 200)] {
+        let second = "int puts(const char *);\nvoid unused(void) { puts(\"before\"); }\n\
+            int base(int);\nint other(int x) { return base(x) * 2; }\n"
+            .to_owned()
+            + &copy(text, value);
+        let main = |sum: &str| {
+            format!(
+                "__attribute__((weak)) int extra(int);\nint main(void) {{ int n = {sum}; printf(\"%d\\n\", n + extra(0)); }}"
+            )
         };
-        let stats = edited(declared, "308\n");
-        assert!(stats[2].contains("replace-link") && stats[3].contains("replace-link"), "{}\n{}", stats[2], stats[3]);
-        let stats = edited(own, "108\n");
-        assert!(stats[2].contains("replace-link") && !stats[3].contains("replace-link"), "{}\n{}", stats[2], stats[3]);
-    }
-}
-
-/// A linker script behind an archive names another one, as `libgcc_s.so` does `libgcc.a` in every Rust link. The second
-/// also defines what a member of the first asks for, but comes too late to be loaded, before an edit and after it.
-#[test]
-fn an_archive_of_a_later_script_leaves_edits_to_patches() {
-    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
-    let temp = scratch(&["ld"]);
-    let dir = temp.path();
-    let path = format!("-B{}", dir.display());
-    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
-    let compile = |name: &str, text: &str| {
-        write(name, text);
-        checked(dir, "gcc", "0", &["-O1", "-fPIE", "-ffunction-sections", "-c", name]);
-    };
-    compile("base.c", "int base(int x) { return x + 1; }\n");
-    compile("other.c", "int base(int);\nint other(int x) { return base(x) * 2; }\n");
-    compile("spare.c", "int base(int x) { return x + 1000; }\n");
-    checked(dir, "ar", "0", &["rcs", "libreg.a", "base.o", "other.o"]);
-    checked(dir, "ar", "0", &["rcs", "libspare.a", "spare.o"]);
-    write("libscript.so", &format!("GROUP ( {} )\n", dir.join("libspare.a").display()));
-    let link = |out: &str, cache: &str, extra: &str| {
-        let args = [&path, "-O1", "-pie", "main.o", "libreg.a", "-L.", "-lscript", "-o", out, extra];
-        checked(dir, "gcc", cache, &args)
-    };
-    let cache = dir.join("cache");
-    for (at, (sum, expected)) in
-        [("other(1)", "4\n"), ("other(2)", "6\n"), ("other(3) + base(0)", "9\n")].into_iter().enumerate()
-    {
-        compile(
-            "main.c",
-            &format!(
-                "#include <stdio.h>\nint base(int), other(int);\nint main(void) {{ int n = {sum}; printf(\"%d\\n\", n); }}\n"
-            ),
-        );
-        let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
-        link("fresh", "0", "-Wl,--no-fork");
-        assert_eq!(stdout_of(&dir.join("fresh")), expected, "the fresh link of {sum}");
-        assert_eq!(stdout_of(&dir.join("prog")), expected, "the relink of {sum}\n{stats}");
-        assert!(at < 2 || stats.contains("replace-link"), "the relink of {sum} did not patch\n{stats}");
+        let bodies = [main("other(1)"), main("other(2)"), main("other(3) + base(0)")];
+        let printed =
+            [format!("{text}\n{}\n", value + 2), format!("{text}\n{}\n", value + 4), "text\n106\n".to_owned()];
+        let edits: Vec<(&str, &str)> =
+            bodies.iter().map(String::as_str).zip(printed.iter().map(String::as_str)).collect();
+        let stats = follow("-fuse-ld=bfd", "int unrelated;\n", &[("a.c", &first), ("b.c", &second)], &edits);
+        assert_eq!(stats[2].contains("replace-link"), (text, value) == ("text", 100), "{}", stats[2]);
     }
 }
 
@@ -489,6 +450,210 @@ fn a_member_that_gets_a_wanted_function_loads_sooner() {
     }
 }
 
+/// Links `main.o value.o libreg.a ./libshared.so late.o` as `linker` after each edit of `files`. The archive has the
+/// `members`. The program has to print what one of a full link prints. Returns the statistics of the last relink.
+fn after_edits(linker: &str, members: [&str; 2], files: &[(&str, &str)], edits: &[(&[(&str, &str)], &str)]) -> String {
+    let temp = scratch(&["ld", "ld.bfd"]);
+    let dir = temp.path();
+    let write = |(name, text): &(&str, &str)| {
+        std::fs::write(dir.join(name), format!("#include <stdio.h>\n{text}")).unwrap();
+        checked(dir, "gcc", "0", &["-O1", "-fPIE", "-ffunction-sections", "-c", name]);
+    };
+    files.iter().for_each(write);
+    checked(dir, "gcc", "0", &["-shared", "-fPIC", "shared.c", "-Wl,-soname,libshared.so", "-o", "libshared.so"]);
+    let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+    let link = |out: &str, cache: &str, extra: &str| {
+        let inputs = ["main.o", "value.o", "libreg.a", "./libshared.so", "late.o"];
+        let options = [path.as_str(), linker, "-pie", "-Wl,--gc-sections,--hash-style=gnu,-rpath,$ORIGIN"];
+        checked(dir, "gcc", cache, &[&options[..], &inputs, &["-o", out, extra]].concat())
+    };
+    let mut stats = String::new();
+    for (edited, expected) in edits {
+        edited.iter().for_each(write);
+        checked(dir, "ar", "0", &[&["rcs", "libreg.a"], &members[..]].concat());
+        stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+        link("fresh", "0", "-Wl,--no-fork");
+        assert_eq!(stdout_of(&dir.join("fresh")), *expected, "the fresh link");
+        assert_eq!(stdout_of(&dir.join("prog")), *expected, "{stats}");
+    }
+    stats
+}
+
+/// [`after_edits`] of `value.c` and of the member `m.c`.
+fn beside_a_library(linker: &str, members: [&str; 2], files: &[(&str, &str)], versions: &[(&str, &str, &str)]) {
+    let edits: Vec<_> = versions.iter().map(|&(value, m, prints)| ([("value.c", value), ("m.c", m)], prints)).collect();
+    let edits: Vec<(&[(&str, &str)], &str)> = edits.iter().map(|(edit, prints)| (&edit[..], *prints)).collect();
+    after_edits(linker, members, files, &edits);
+}
+
+const TWO: &str = "int value(void), late(void);\nint main(void) { printf(\"%d %d\\n\", value(), late()); return 0; }\n";
+const UNRELATED: &str = "static int unrelated __attribute__((unused));\n";
+
+/// LLD takes a name from a library behind the archive if nothing ahead of the library asked for it. So an object behind
+/// the library does not keep a member that defines the name.
+#[test]
+fn a_library_behind_the_archive_takes_a_name_from_its_member() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let member = "int zero = 3;\nint offered(void) { return 1; }\n";
+    let files = [
+        ("main.c", TWO),
+        ("late.c", "int offered(void);\nint late(void) { return offered(); }\n"),
+        ("shared.c", "int offered(void) { return 2; }\n"),
+        ("n.c", UNRELATED),
+    ];
+    let asks = |more: u32| format!("extern int zero;\nint value(void) {{ return zero + {more}; }}\n");
+    let versions = [
+        (&*asks(0), member, "3 1\n"),
+        (&asks(1), member, "4 1\n"),
+        ("int value(void) { return 5; }\n", member, "5 2\n"),
+    ];
+    beside_a_library("-O1", ["m.o", "n.o"], &files, &versions);
+}
+
+/// A hidden definition that the link collected hides another object's copy, too. Without it, the link exports the copy to
+/// the library that looks for it.
+#[test]
+fn a_copy_is_exported_once_the_hidden_definition_goes() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let files = [
+        (
+            "main.c",
+            "int value(void), asks(void);\nint main(void) { printf(\"%d %d\\n\", value(), asks()); return 0; }\n",
+        ),
+        ("late.c", "__attribute__((weak)) int hook(void) { return 7; }\n"),
+        ("shared.c", "extern int hook(void) __attribute__((weak));\nint asks(void) { return hook ? hook() : -1; }\n"),
+        ("n.c", UNRELATED),
+    ];
+    let hides = "__attribute__((visibility(\"hidden\"))) int hook(void) { return 1; }\n";
+    let value = |hides: &str, value: u32| format!("{hides}int value(void) {{ return {value}; }}\n");
+    let versions = [
+        (&*value(hides, 4), UNRELATED, "4 -1\n"),
+        (&value(hides, 5), UNRELATED, "5 -1\n"),
+        (&value("", 6), UNRELATED, "6 7\n"),
+    ];
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        beside_a_library(linker, ["m.o", "n.o"], &files, &versions);
+    }
+}
+
+/// A member gets a function that is asked for before the one that loaded it. Its constructor then runs before that of the
+/// member after it.
+#[test]
+fn a_member_that_gets_a_wanted_function_runs_its_constructor_sooner() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let init =
+        |name: &str| format!("__attribute__((constructor)) static void init(void) {{ puts(\"init {name}\"); }}\n");
+    let files = [
+        ("main.c", TWO),
+        ("late.c", UNRELATED),
+        ("shared.c", UNRELATED),
+        ("n.c", &format!("int base(void);\nint late(void) {{ return base() + 1; }}\n{}", init("n"))),
+    ];
+    let member = format!("int base(void) {{ return 1; }}\n{}", init("m"));
+    let value = |value: u32| format!("int value(void) {{ return {value}; }}\n");
+    let moved = member.clone() + &value(6);
+    let versions = [
+        (&*value(4), &*member, "init n\ninit m\n4 2\n"),
+        (&value(5), &member, "init n\ninit m\n5 2\n"),
+        (UNRELATED, &moved, "init m\ninit n\n6 2\n"),
+    ];
+    beside_a_library("-fuse-ld=bfd", ["m.o", "n.o"], &files, &versions);
+}
+
+/// A function moves to a member that the link loads anyway. The member before it defines the function too, and LLD takes
+/// the first one.
+#[test]
+fn a_function_that_moves_to_a_member_can_come_from_an_earlier_one() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let files = [
+        ("main.c", TWO),
+        ("late.c", "int more(void), base(void);\nint late(void) { return more() * 10 + base(); }\n"),
+        ("shared.c", UNRELATED),
+        ("n.c", "int more(void) { return 3; }\n"),
+    ];
+    let base = "int base(void) { return 1; }\n";
+    let both = format!("{base}__attribute__((weak)) int more(void) {{ return 2; }}\n");
+    let versions = [
+        ("int more(void) { return 1; }\nint value(void) { return 4; }\n", base, "4 11\n"),
+        ("int more(void) { return 1; }\nint value(void) { return 5; }\n", base, "5 11\n"),
+        ("int value(void) { return 6; }\n", &both, "6 31\n"),
+    ];
+    beside_a_library("-O1", ["n.o", "m.o"], &files, &versions);
+}
+
+/// A member loses a function to an object behind the archive. The next member defines it too, and loads for it, as the
+/// link comes to the archive first.
+#[test]
+fn a_function_that_moves_behind_the_archive_can_come_from_the_next_member() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let base = "int base(void) { return 1; }\n";
+    let both = format!("{base}int more(void) {{ return 2; }}\n");
+    let late = |more: &str, value: u32| format!("{more}int late(void) {{ return {value}; }}\n");
+    let weak = "__attribute__((weak)) int more(void) { return 4; }\n";
+    let strong = "int more(void) { return 4; }\n";
+    let value = "int more(void), base(void);\nint value(void) { return more() * 10 + base(); }\n";
+    // Without the other definition, a patch does.
+    for (next, moves, prints) in [("int more(void) { return 3; }\n", weak, "31 7\n"), (UNRELATED, strong, "41 7\n")] {
+        let files = [("main.c", TWO), ("value.c", value), ("shared.c", UNRELATED), ("n.c", next)];
+        let edits: [(&[(&str, &str)], &str); 3] = [
+            (&[("m.c", &both), ("late.c", &late("", 5))], "21 5\n"),
+            (&[("late.c", &late("", 6))], "21 6\n"),
+            (&[("m.c", base), ("late.c", &late(moves, 7))], prints),
+        ];
+        let stats = after_edits("-fuse-ld=bfd", ["m.o", "n.o"], &files, &edits);
+        assert_eq!(stats.contains("replace-link"), next == UNRELATED, "{stats}");
+    }
+}
+
+/// Two objects define a function that nothing used, so that the link collected both. An edit uses it in the object with
+/// the weak definition, but the other object's strong one wins.
+#[test]
+fn a_collected_strong_definition_wins_over_the_weak_one_beside_a_new_use() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let files = [
+        ("main.c", TWO),
+        ("late.c", "int more(void) { return 3; }\nint late(void) { return 1; }\n"),
+        ("shared.c", UNRELATED),
+        ("n.c", UNRELATED),
+    ];
+    for grouped in ["", ", section(\".text.more,\\\"axG\\\",@progbits,more,comdat#\")"] {
+        let value = |value: &str| {
+            format!(
+                "__attribute__((weak, noinline{grouped})) int more(void) {{ return 2; }}\nint value(void) {{ return {value}; }}\n"
+            )
+        };
+        let versions = [
+            (&*value("4"), UNRELATED, "4 1\n"),
+            (&value("5"), UNRELATED, "5 1\n"),
+            (&value("more() * 10"), UNRELATED, "30 1\n"),
+        ];
+        beside_a_library("-fuse-ld=bfd", ["m.o", "n.o"], &files, &versions);
+    }
+}
+
+/// The program no longer calls `base` itself, but a member that it surely loads does. So `reg.o` is loaded as before,
+/// and the relink has to be a patch. Lua's history has many such edits.
+#[test]
+fn a_member_that_another_member_still_asks_for_stays_in_a_patch() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        let stats = follow(
+            linker,
+            UNRELATED,
+            &[
+                ("other.c", "int base(int);\nint other(int x) { return base(x) * 1000; }\n"),
+                ("reg.c", "int base(int x) { return x + 1; }\n"),
+            ],
+            &[
+                ("int main(void) { printf(\"%d\\n\", other(1) + base(1)); }", "2002\n"),
+                ("int main(void) { printf(\"%d\\n\", other(2) + base(1)); }", "3002\n"),
+                ("int main(void) { printf(\"%d\\n\", other(3)); }", "4000\n"),
+            ],
+        );
+        assert!(stats[2].contains("replace-link"), "{linker}: the relink did not patch\n{}", stats[2]);
+    }
+}
+
 /// Rust's `core` asks for `__udivti3`, which `compiler_builtins` defines, and so does `libgcc.a`, which only the script
 /// `libgcc_s.so` names. The link comes to `libgcc.a` last, whichever members of `core` load. So an edit that uses
 /// another function of `core` has to be a patch.
@@ -532,6 +697,133 @@ fn a_second_definition_that_only_a_script_names_does_not_hinder_a_patch() {
     }
 }
 
+/// As in [`a_function_that_moves_to_a_member_can_come_from_an_earlier_one`], but only a function that the link collects
+/// calls it. The link loads the earlier member all the same, and runs its constructor.
+#[test]
+fn a_collected_function_that_moves_to_a_member_has_an_earlier_one_load() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let files = [
+        ("main.c", &*format!("int more(void);\nint unused(void) {{ return more(); }}\n{TWO}")),
+        ("late.c", "int late(void) { return 5; }\n"),
+        ("shared.c", UNRELATED),
+        (
+            "n.c",
+            "int more(void) { return 3; }\n__attribute__((constructor)) static void init(void) { puts(\"init n\"); }\n",
+        ),
+    ];
+    let base = "int base(void) { return 1; }\n";
+    let both = format!("{base}__attribute__((weak)) int more(void) {{ return 2; }}\n");
+    let value =
+        |more: &str, value: u32| format!("{more}int base(void);\nint value(void) {{ return base() + {value}; }}\n");
+    let more = "int more(void) { return 1; }\n";
+    let versions =
+        [(&*value(more, 3), base, "4 5\n"), (&value(more, 4), base, "5 5\n"), (&value("", 5), &both, "init n\n6 5\n")];
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        beside_a_library(linker, ["n.o", "m.o"], &files, &versions);
+    }
+}
+
+/// An edit gives a member a function that was asked for before. The link can load the member sooner, but its constructor
+/// is the only one, so nothing moves and the relink has to be a patch. Rust's `std` has the only one of most programs.
+#[test]
+fn the_only_constructor_of_an_archive_does_not_hinder_a_patch() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let files =
+        [("main.c", TWO), ("late.c", "int late(void) { return 5; }\n"), ("shared.c", UNRELATED), ("n.c", UNRELATED)];
+    let member = "int base(void) { return 1; }\n\
+        __attribute__((constructor)) static void init(void) { puts(\"init m\"); }\n";
+    let more = "int more(void) { return 2; }\n";
+    let value = |more: &str, value: u32| {
+        format!("{more}int base(void), more(void);\nint value(void) {{ return base() + more() + {value}; }}\n")
+    };
+    let both = format!("{member}{more}");
+    let versions = [
+        (value(more, 3), member, "init m\n6 5\n"),
+        (value(more, 4), member, "init m\n7 5\n"),
+        (value("", 5), &both, "init m\n8 5\n"),
+    ];
+    let edits = versions.iter().map(|(value, m, prints)| ([("value.c", value.as_str()), ("m.c", *m)], *prints));
+    let edits: Vec<_> = edits.collect();
+    let edits: Vec<(&[(&str, &str)], &str)> = edits.iter().map(|(edit, prints)| (&edit[..], *prints)).collect();
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        let stats = after_edits(linker, ["n.o", "m.o"], &files, &edits);
+        assert!(stats.contains("replace-link"), "{linker}: the relink did not patch\n{stats}");
+    }
+}
+
+/// As in [`an_edit_that_loads_a_member_sooner_binds_to_its_weak_definition`], but an object ahead of the archive has the first weak definition, so that the order of the members does not
+/// matter: every crate of a Rust debug build defines `__rustc_debug_gdb_scripts_section__` like this. An edit that takes
+/// that definition away has the link choose between the members.
+#[test]
+fn a_weak_definition_ahead_of_the_archives_leaves_edits_to_patches() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let first = "int base(int x) { return x; }\n__attribute__((weak)) int extra(int x) { return x + 100; }\n";
+    let second = "int base(int);\nint other(int x) { return base(x) * 2; }\n\
+        __attribute__((weak)) int extra(int x) { return x + 200; }\n";
+    let main = |sum: &str| format!("int main(void) {{ int n = {sum}; printf(\"%d\\n\", n + extra(0)); }}");
+    let own = "__attribute__((weak)) int extra(int x) { return x + 300; }\n";
+    let declared = "__attribute__((weak)) int extra(int);\n";
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        let edited = |ahead: &str, last: &str| {
+            let bodies = [
+                format!("{ahead}{}", main("other(1)")),
+                format!("{ahead}{}", main("other(2)")),
+                format!("{ahead}{}", main("other(3) + base(0)")),
+                format!("{declared}{}", main("other(4) + base(0)")),
+            ];
+            let edits =
+                [(bodies[0].as_str(), "302\n"), (&bodies[1], "304\n"), (&bodies[2], "306\n"), (&bodies[3], last)];
+            let eager = if ahead == own { "int unrelated;\n" } else { own };
+            follow(linker, eager, &[("a.c", first), ("b.c", second)], &edits)
+        };
+        let stats = edited(declared, "308\n");
+        assert!(stats[2].contains("replace-link") && stats[3].contains("replace-link"), "{}\n{}", stats[2], stats[3]);
+        let stats = edited(own, "108\n");
+        assert!(stats[2].contains("replace-link") && !stats[3].contains("replace-link"), "{}\n{}", stats[2], stats[3]);
+    }
+}
+
+/// A linker script behind an archive names another one, as `libgcc_s.so` does `libgcc.a` in every Rust link. The second
+/// also defines what a member of the first asks for, but comes too late to be loaded, before an edit and after it.
+#[test]
+fn an_archive_of_a_later_script_leaves_edits_to_patches() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let temp = scratch(&["ld"]);
+    let dir = temp.path();
+    let path = format!("-B{}", dir.display());
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    let compile = |name: &str, text: &str| {
+        write(name, text);
+        checked(dir, "gcc", "0", &["-O1", "-fPIE", "-ffunction-sections", "-c", name]);
+    };
+    compile("base.c", "int base(int x) { return x + 1; }\n");
+    compile("other.c", "int base(int);\nint other(int x) { return base(x) * 2; }\n");
+    compile("spare.c", "int base(int x) { return x + 1000; }\n");
+    checked(dir, "ar", "0", &["rcs", "libreg.a", "base.o", "other.o"]);
+    checked(dir, "ar", "0", &["rcs", "libspare.a", "spare.o"]);
+    write("libscript.so", &format!("GROUP ( {} )\n", dir.join("libspare.a").display()));
+    let link = |out: &str, cache: &str, extra: &str| {
+        let args = [&path, "-O1", "-pie", "main.o", "libreg.a", "-L.", "-lscript", "-o", out, extra];
+        checked(dir, "gcc", cache, &args)
+    };
+    let cache = dir.join("cache");
+    for (at, (sum, expected)) in
+        [("other(1)", "4\n"), ("other(2)", "6\n"), ("other(3) + base(0)", "9\n")].into_iter().enumerate()
+    {
+        compile(
+            "main.c",
+            &format!(
+                "#include <stdio.h>\nint base(int), other(int);\nint main(void) {{ int n = {sum}; printf(\"%d\\n\", n); }}\n"
+            ),
+        );
+        let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+        link("fresh", "0", "-Wl,--no-fork");
+        assert_eq!(stdout_of(&dir.join("fresh")), expected, "the fresh link of {sum}");
+        assert_eq!(stdout_of(&dir.join("prog")), expected, "the relink of {sum}\n{stats}");
+        assert!(at < 2 || stats.contains("replace-link"), "the relink of {sum} did not patch\n{stats}");
+    }
+}
+
 /// A weak definition that nothing uses is collected, and an edit makes its object use it. Where another object defines
 /// the name strongly, or weakly ahead of it, that definition serves, though the image does not have it either.
 #[test]
@@ -544,8 +836,12 @@ fn a_collected_weak_definition_loses_to_anothers_when_an_edit_uses_it() {
     let earlier = "__attribute__((weak)) int pick(void) { return 3; }\n";
     let base = "int base(void) { return 100; }\n";
     let nothing = "int unrelated;\n";
+    let other = grouped.replace("return 1", "return 4").replace("user", "other");
+    let same = grouped.replace("user", "other");
     // What comes first, the object with the weak definition, the archive's member, and the edited program's output.
     let cases = [
+        (&*other, grouped, base, "140\n", false),
+        (&same, grouped, base, "110\n", true),
         (nothing, weak, strong, "120\n", false),
         (nothing, grouped, strong, "120\n", false),
         (earlier, weak, base, "130\n", false),
@@ -588,5 +884,54 @@ fn a_collected_weak_definition_loses_to_anothers_when_an_edit_uses_it() {
                 }
             }
         }
+    }
+}
+
+/// Two archives of a group define a function, as `libc.a` and `libgcc.a` do a table in a static program, and GNU ld takes
+/// the first that it comes to when something asks for it. It does not matter to the archives which of the objects ahead
+/// of them ask for a name. An edit that asks for a new one can change which definition the link takes.
+#[test]
+fn a_name_that_another_object_asks_for_leaves_gnu_links_to_patches() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let temp = scratch(&["ld.bfd"]);
+    let dir = temp.path();
+    let compile = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        checked(dir, "gcc", "0", &["-O1", "-fPIE", "-ffunction-sections", "-c", name]);
+    };
+    compile("eager.c", "int extra(int);\nint eager(void) { return extra(0); }\n");
+    compile("one.c", "int helper(int), user(int);\nint one(int x) { return helper(x) + user(x); }\n");
+    compile("extra.c", "int extra(int x) { return x + 5; }\n");
+    compile("helper.c", "int helper(int x) { return x + 1; }\n");
+    compile("user.c", "int helper(int);\nint user(int x) { return helper(x) * 2; }\n");
+    compile("copy.c", "int helper(int x) { return x + 1000; }\n");
+    checked(dir, "ar", "0", &["rcs", "libone.a", "one.o", "extra.o", "helper.o"]);
+    checked(dir, "ar", "0", &["rcs", "libtwo.a", "user.o", "copy.o"]);
+    let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+    let link = |out: &str, cache: &str, extra: &str| {
+        let group = "-Wl,--start-group,libtwo.a,libone.a,--end-group";
+        let args = [&path, "-fuse-ld=bfd", "-pie", "eager.o", "main.o", group, "-o", out, extra];
+        checked(dir, "gcc", cache, &args)
+    };
+    let sums = [
+        ("one(1)", "6\n", false),
+        ("one(2)", "9\n", false),
+        ("one(3) + extra(0)", "17\n", true),
+        ("one(4)", "15\n", true),
+        ("one(3) + user(0)", "5009\n", false),
+    ];
+    for (at, (sum, expected, patched)) in sums.into_iter().enumerate() {
+        compile(
+            "main.c",
+            &format!(
+                "#include <stdio.h>\nint one(int), user(int), extra(int);\n\
+                 int main(void) {{ int n = {sum}; printf(\"%d\\n\", n); }}\n"
+            ),
+        );
+        let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+        link("fresh", "0", "-Wl,--no-fork");
+        assert_eq!(stdout_of(&dir.join("fresh")), expected, "the fresh link of {sum}");
+        assert_eq!(stdout_of(&dir.join("prog")), expected, "the relink of {sum}\n{stats}");
+        assert!(at < 2 || stats.contains("replace-link") == patched, "the relink of {sum}\n{stats}");
     }
 }

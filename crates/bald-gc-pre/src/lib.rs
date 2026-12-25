@@ -55,6 +55,17 @@ pub fn script_keep_roots(
     files: &[FileRef],
     sc: &bald_script_sections::Sections,
 ) -> Vec<InputSectionId> {
+    script_kept(par, files, sc, |_| true)
+}
+
+/// The [`script_keep_roots`] among the sections that `asked` is true of.
+pub fn script_kept(
+    par: &bald_par::Par,
+    files: &[FileRef],
+    sc: &bald_script_sections::Sections,
+    asked: impl Fn(&bald_elf_abi::Shdr) -> bool + Sync,
+) -> Vec<InputSectionId> {
+    let asked = &asked;
     use bald_script_sections::{Command, Place};
     if !sc.has_keep() {
         return Vec::new();
@@ -65,24 +76,25 @@ pub fn script_keep_roots(
         .filter(|(_, c)| matches!(c, Command::Output(_) | Command::Discard(_)))
         .flat_map(|(_, c)| c.input_specs().filter(|spec| spec.keep))
         .collect();
-    let names = bald_script_claim::NameFilter::of(keeps.iter().copied());
+    let keeps = bald_script_claim::AnySpec::new(keeps);
     let keeps_section = |obj: &FileRef, shdr: &bald_elf_abi::Shdr| {
         let (file, name) = (obj.origin.source(obj.name), obj.section_name(shdr));
-        if !names.may_match(name) {
+        if !keeps.may_match(name) {
             return false;
         }
         matches!(sc.place(file, name, shdr.sh_flags), Some(Place::Into { keep: true, .. }))
-            || keeps.iter().any(|s| s.matches(file, name, shdr.sh_flags))
+            || keeps.matches(file, name, shdr.sh_flags)
     };
     par.iter(files)
         .enumerate()
         .flat_map_iter(|(fi, obj)| {
             obj.sections.iter().enumerate().filter_map(move |(si, shdr)| {
-                ((shdr.sh_flags & SHF_ALLOC != 0
-                    || !sc.lld
-                        && obj.name_flags.gc_metadata()
-                        && obj.sec_class[si].named()
-                        && obj.name_flags.gc_metadata_section(obj.section_name(shdr), shdr.sh_type))
+                (asked(shdr)
+                    && (shdr.sh_flags & SHF_ALLOC != 0
+                        || !sc.lld
+                            && obj.name_flags.gc_metadata()
+                            && obj.sec_class[si].named()
+                            && obj.name_flags.gc_metadata_section(obj.section_name(shdr), shdr.sh_type))
                     && !(sc.lld && shdr.sh_flags & bald_elf_types::SHF_LINK_ORDER != 0)
                     && keeps_section(obj, shdr))
                 .then_some(InputSectionId::from_usize_unchecked(fi, si))

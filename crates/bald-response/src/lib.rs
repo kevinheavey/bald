@@ -12,6 +12,8 @@ use bald_response_bytes::{
 
 /// The most files open at once. libiberty expands up to 2000 response files.
 const MAX_RESPONSE_DEPTH: usize = 2000;
+/// Files that each name the next one twice would double the reads with every level.
+const MAX_RESPONSE_FILES: usize = 100_000;
 
 /// Options whose values commonly contain a literal `@` path. Expansion still
 /// tries readable response files before leaving an unreadable spelling alone.
@@ -62,6 +64,7 @@ pub struct Arguments {
     native_argv: bool,
     buffers: Vec<String>,
     expanded: Vec<Span>,
+    files_read: usize,
     quoting: Quoting,
     gnu_response: bool,
     pe_frontend: bool,
@@ -132,6 +135,7 @@ macro_rules! response_expansion {
                 stack.push((spans, start + index + 1, depth, opener));
                 self.check_cycle(word, stack.iter().filter_map(|frame| frame.3))?;
                 let child = self.expand_response(word, depth)?;
+                self.files_read += usize::from(child.is_some());
                 if !native && self.native_argv {
                     for (pending, start, ..) in &mut stack {
                         self.escape(&mut pending[*start..]);
@@ -235,7 +239,7 @@ impl Arguments {
 
     /// Done here, so that a relink sees a file that is new under a pattern.
     fn expand_wildcards(&mut self) {
-        let wild = |text: &str| text.contains(['*', '?']) && !text.starts_with(['/', '-']);
+        let wild = |text: &str| memchr::memchr2(b'*', b'?', text.as_bytes()).is_some() && !text.starts_with(['/', '-']);
         let msvc = || {
             bald_args_spelling::program::flavor(self.program()) == Some(bald_args_spelling::program::Flavor::Coff)
                 || self.response_options(&self.expanded, true, false).msvc
@@ -301,6 +305,7 @@ impl Arguments {
             // original command line, including their response quoting.
             self.expanded.clear();
             self.buffers.truncate(buffers);
+            self.files_read = 0;
             self.native_argv = native;
             self.add_link_environment(&mut spans, settings)?;
             let quoting = self.response_options(&spans, false, false).windows_quoting;
@@ -494,6 +499,9 @@ impl Arguments {
         };
         if response_depth >= MAX_RESPONSE_DEPTH {
             bail!("response-file nesting exceeds {MAX_RESPONSE_DEPTH} levels at @{}", path.display());
+        }
+        if self.files_read == MAX_RESPONSE_FILES {
+            bail!("response files name each other over {MAX_RESPONSE_FILES} times, at @{}", path.display());
         }
         let (data, truncated) =
             match bald_response_bytes::read(bytes, self.gnu_response, self.quoting == Quoting::Undecided)
@@ -691,13 +699,6 @@ pub fn flavor_program(name: &str) -> Option<&'static str> {
     } else {
         None
     }
-}
-
-/// `/out:` or `-out:`, in any case: an lld-link command line. A command
-/// line all in a response file is read with Windows quoting when it holds
-/// one, so a writer of such files quotes by the same test.
-pub fn names_lld_link_output(text: &[u8]) -> bool {
-    bald_driver_options::scan::names_lld_link_output(text)
 }
 
 fn nul_separated_spans(buffer: usize, bytes: &[u8]) -> Vec<Span> {

@@ -1,5 +1,4 @@
 #![forbid(unsafe_code)]
-pub mod imports;
 pub mod order;
 mod recompile;
 pub mod shared;
@@ -223,7 +222,7 @@ pub fn compile(par: &bald_par::Par, round: Round<'_, '_, '_>) -> Result<Action> 
                 .flat_map(|(_, o)| o.symbols.iter().filter(|s| !s.local()).map(|s| s.name.to_owned())),
         )
         .collect();
-    imports::defined_before_constraints(objects, active, lto, input_order);
+    bald_wasm_replay_variants::imports::defined_before_constraints(objects, active, lto, input_order);
     timer.phase("wasm-lto-prepare");
     let mut parse_rank = vec![usize::MAX; objects.len() + lto.input_count()];
     for (rank, &file) in file_parse.iter().enumerate() {
@@ -372,14 +371,21 @@ fn save_objects<'b>(
 }
 
 /// Selected lazy members are indexed by archive ordinal, never by display name.
-pub struct SelectedBitcode(Vec<Option<usize>>);
+pub struct SelectedBitcode {
+    positions: Vec<Option<usize>>,
+    /// How often each member was returned.
+    returns: Vec<u8>,
+}
+/// A member returned this often is one that selection and the replay of
+/// wasm-ld's order never agree on, and stays selected.
+const MOST_RETURNS: u8 = 8;
 
 impl SelectedBitcode {
     pub fn new(members: usize) -> Self {
-        Self(vec![None; members])
+        Self { positions: vec![None; members], returns: vec![0; members] }
     }
     pub fn positions(&self) -> &[Option<usize>] {
-        &self.0
+        &self.positions
     }
 
     pub fn admit<'a>(&mut self, index: usize, lazy: &mut [Lazy<'a>], lto: &mut Lto<'a>, opts: &Options) -> Result<()> {
@@ -387,7 +393,7 @@ impl SelectedBitcode {
         let metadata = member.select_bitcode()?;
         let input = lto.input_count();
         lto.add_lazy_metadata(member.name, member.bytes, metadata, opts)?;
-        self.0[index] = Some(input);
+        self.positions[index] = Some(input);
         Ok(())
     }
 
@@ -398,15 +404,19 @@ impl SelectedBitcode {
         lto: &mut Lto<'a>,
         mut deselect: impl FnMut(usize),
     ) -> Result<bool> {
-        let mut returned = unreached.iter().filter_map(|&member| Some((self.0[member]?, member))).collect::<Vec<_>>();
+        let mut returned = (unreached.iter())
+            .filter(|&&member| self.returns[member] < MOST_RETURNS)
+            .filter_map(|&member| Some((self.positions[member]?, member)))
+            .collect::<Vec<_>>();
         // Removing later inputs first keeps every pending position valid.
         returned.sort_unstable_by(|a, b| b.cmp(a));
         returned.dedup();
         for &(input, member) in &returned {
             let item = &mut lazy[member];
             *item = Lazy::bitcode(item.name, item.bytes, lto.remove(input))?;
-            self.0[member] = None;
-            for later in self.0.iter_mut().flatten() {
+            self.returns[member] += 1;
+            self.positions[member] = None;
+            for later in self.positions.iter_mut().flatten() {
                 *later -= usize::from(*later > input);
             }
             deselect(member);

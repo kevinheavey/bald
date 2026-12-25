@@ -208,7 +208,9 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 for (si, s) in o.symbols.iter().enumerate() {
                     ctors_used |= !s.local() && s.name == "__wasm_call_ctors";
                     if s.undefined() && s.weak() && stubs.contains_key(s.name) {
-                        weak_stubs.insert(names.intern(s.name));
+                        let id = names.intern(s.name);
+                        weak_stubs.insert(id);
+                        waiting_stubs.note([id]);
                     }
                     if s.undefined() && s.weak() {
                         let id = names.intern(s.name);
@@ -289,8 +291,11 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                         queue.push(&extraction, id);
                     }
                 }
+                waiting_stubs
+                    .note(bitcode.into_iter().chain(referenced[referenced_cursor..].iter().copied()).chain(fresh));
                 referenced_cursor = referenced.len();
             } else {
+                waiting_stubs.rescan();
                 if incremental_needed {
                     needed.extend(referenced[referenced_cursor..].iter().copied());
                     referenced_cursor = referenced.len();
@@ -348,6 +353,7 @@ pub fn run<'ctx, 'a>(par: &bald_par::Par, input: ResolvedInputs<'ctx, 'a>) -> Re
                 queue: &mut queue,
             });
             if let Some(index) = selected_member {
+                waiting_stubs.note(member_definitions[index].iter().copied());
                 let member = &mut lazy[index];
                 if opts.why_extract.is_some() {
                     let symbol = match forced {

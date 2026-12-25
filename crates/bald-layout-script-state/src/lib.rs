@@ -695,8 +695,7 @@ pub struct PassInputs<'a> {
     pub empty_retention: bald_script_empty_policy::Retention,
     pub layout: ScriptLayoutInputs<'a>,
     pub plans: &'a [ScriptSecPlan],
-    /// Where each output's plan is in `plans`, once one is sought.
-    pub plan_indices: std::cell::OnceCell<Vec<u32>>,
+    pub index: bald_layout_script_empty::pass::PassIndex,
     /// Orphan predecessor command (see order_keys); -1 means before the script.
     pub anchors: &'a [i64],
     pub dots: &'a FxHashMap<AssignId, u64>,
@@ -737,7 +736,7 @@ pub fn declared_region(
 }
 impl<'a> PassInputs<'a> {
     pub fn plan(&self, section: usize) -> Option<&'a ScriptSecPlan> {
-        let indices = self.plan_indices.get_or_init(|| {
+        let indices = self.index.plans.get_or_init(|| {
             let count = self.plans.iter().map(|plan| plan.out_sec.index() + 1).max().unwrap_or(0);
             let mut indices = vec![u32::MAX; count];
             for (at, plan) in self.plans.iter().enumerate().rev() {
@@ -938,7 +937,8 @@ impl<'a> PassInputs<'a> {
     }
     /// Empty inputs lose their headers unless KEEP (or, as in LLD, any input) retains them.
     pub fn stripped_empty_section(&self, section: usize, output: &OutputSection) -> bool {
-        self.can_strip_empty(output) && self.stripped_empty_plan(section, output, self.plan(section))
+        self.can_strip_empty(output)
+            && self.index.stripped(section, || self.stripped_empty_plan(section, output, self.plan(section)))
     }
     fn can_strip_empty(&self, output: &OutputSection) -> bool {
         !(self.relocatable

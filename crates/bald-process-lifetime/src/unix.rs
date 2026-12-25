@@ -57,6 +57,27 @@ pub fn end_by(signal: libc::c_int) {
     reraise(signal);
 }
 
+/// Wait in a signal handler for other threads to be `done`, which normally
+/// takes microseconds. One of them can also hang in a call on a stalled file
+/// system, or need a lock that the interrupted thread holds: give up after
+/// about a second. Async-signal-safe.
+pub fn wait_briefly(done: impl Fn() -> bool) {
+    const SPINS: u32 = 1000;
+    const SLEEPS: u32 = 1000;
+    let pause = libc::timespec { tv_sec: 0, tv_nsec: 1_000_000 };
+    for round in 0..SPINS + SLEEPS {
+        if done() {
+            return;
+        }
+        if round < SPINS {
+            std::hint::spin_loop();
+        } else {
+            // SAFETY: reads an initialized time and does not write one back.
+            unsafe { libc::nanosleep(&pause, std::ptr::null_mut()) };
+        }
+    }
+}
+
 /// Directories [`abandon`] removes.
 static STAGED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 

@@ -18,7 +18,7 @@ use bald_layout_types::{CopyRelocation, DynamicMetadata, DynsymMap, GlobalSet, P
 use bald_reloc_scan::{
     GF_BASE_REL, GF_DYNAMIC, GF_IFUNC, GF_INTERPOSABLE, GF_NOTEXT_WORD, GF_RELAXABLE, GF_UNDEFINED_WEAK, target_of,
 };
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::{Definition, Global, LostCopy, Resolution};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 #[derive(Clone, Copy)]
@@ -66,78 +66,15 @@ pub fn build_global_flags(
 ) -> Vec<u8> {
     let ahead_on = bald_parallel_write::prefetch_ahead();
     let globals = &resolution.globals;
-    // A global swept into a dropped section is no live relocation's target: its symbol is not read.
-    let swept = |g: usize| resolution.gc_dead_globals.get(g / 64).is_some_and(|word| word >> (g % 64) & 1 != 0);
-    let classify = |(g, glob): (usize, &bald_resolve_types::Global)| {
-        if ahead_on && !swept(g + 12) {
+    let weak = WeakPolicy { loader_weak, loader_strong_undefs, local_weak_tls };
+    let policy = FlagPolicy { files, resolution, weak, defsym_immediates };
+    let classify = |(g, glob): (usize, &Global)| {
+        if ahead_on && !swept(resolution, g + 12) {
             prefetch_definition(files, &resolution.globals, g);
         }
-        let preempt = preemptible.contains(&GlobalId::from_usize_unchecked(g));
-        let mut f = 0u8;
-        match glob.def {
-            Definition::Absolute { .. }
-                if resolution.moving_absolute_assigned.binary_search(&GlobalId::from_usize_unchecked(g)).is_ok() =>
-            {
-                f |= GF_BASE_REL
-            }
-            Definition::Dynamic { .. } => f |= GF_DYNAMIC,
-            Definition::Section(r) => {
-                let s = (!swept(g)).then(|| &files[r.file.index()].symbols[r.sym.index()]);
-                if !s.is_some_and(|s| s.is_abs()) {
-                    f |= GF_BASE_REL;
-                }
-                if s.is_some_and(|s| s.sym_type() == STT_GNU_IFUNC) && (!preempt || glob.visibility() == 3) {
-                    f |= GF_IFUNC;
-                }
-                if !preempt || glob.visibility() == 3 {
-                    f |= GF_RELAXABLE;
-                }
-            }
-            // In a GNU-mode x86-64 executable that does not move, a
-            // `--defsym` or script constant is absolute as an object's SHN_ABS
-            // symbol is: GNU ld relaxes a GOT load of it to an immediate. In
-            // PIC output GNU ld moves it with the image instead.
-            Definition::LinkerDefined
-                if absolute_assigned(resolution, g)
-                    && resolution
-                        .moving_absolute_assigned
-                        .binary_search(&GlobalId::from_usize_unchecked(g))
-                        .is_err() =>
-            {
-                if defsym_immediates && !preempt {
-                    f |= GF_RELAXABLE;
-                }
-            }
-            Definition::Common { .. } | Definition::LinkerDefined => {
-                f |= GF_BASE_REL;
-                if !preempt {
-                    f |= GF_RELAXABLE;
-                    if matches!(glob.def, Definition::LinkerDefined)
-                        && resolution
-                            .script_symbol(GlobalId::from_usize_unchecked(g))
-                            .is_some_and(|symbol| symbol.sym_type == STT_GNU_IFUNC)
-                    {
-                        f |= GF_IFUNC;
-                    }
-                }
-            }
-            Definition::WeakUndef
-                if loader_weak != 0
-                    && !(glob.lost_copy == bald_resolve_types::LostCopy::Strong && glob.strong_ref().is_none())
-                    && !(local_weak_tls && !preempt && glob.tls & bald_resolve_types::TLS_REFERENCE != 0)
-                    && glob.visibility() == 0
-                    && (loader_strong_undefs || glob.strong_ref().is_none()) =>
-            {
-                f |= loader_weak
-            }
-            Definition::WeakUndef => f |= GF_UNDEFINED_WEAK,
-            Definition::Absolute { .. } if defsym_immediates && !preempt => f |= GF_RELAXABLE,
-            Definition::Absolute { .. } | Definition::DeferredUndef | Definition::DiscardedCommon { .. } => {}
-        }
-        if f & GF_DYNAMIC != 0 || preempt {
-            f |= GF_INTERPOSABLE;
-        }
-        f
+        let id = GlobalId::from_usize_unchecked(g);
+        let preempt = preemptible.contains(&id);
+        global_flags_of(&policy, (id, glob), preempt)
     };
     if rayon::current_num_threads() == 1 {
         globals.iter().enumerate().map(classify).collect()
@@ -145,8 +82,114 @@ pub fn build_global_flags(
         par.iter(globals).enumerate().map(classify).collect()
     }
 }
+/// What decides the flags of globals, besides the global itself.
+struct FlagPolicy<'a, 'link> {
+    files: &'a [FileRef<'a>],
+    resolution: &'a Resolution<'link>,
+    weak: WeakPolicy,
+    defsym_immediates: bool,
+}
+/// Which weak names without a definition are left to the loader, and with which flags.
+struct WeakPolicy {
+    loader_weak: u8,
+    loader_strong_undefs: bool,
+    local_weak_tls: bool,
+}
+/// Whether a global was swept into a dropped section. It is no live relocation's target, so its symbol is not read.
 #[inline(always)]
-fn prefetch_definition(files: &[FileRef], globals: &[bald_resolve_types::Global], g: usize) {
+fn swept(resolution: &Resolution, global: usize) -> bool {
+    match resolution.gc_dead_globals.get(global / 64) {
+        Some(&word) => word >> (global % 64) & 1 != 0,
+        None => false,
+    }
+}
+/// The flags of one global. `preempt`: it is a preemptible export.
+#[inline(always)]
+fn global_flags_of(policy: &FlagPolicy<'_, '_>, global: (GlobalId, &Global), preempt: bool) -> u8 {
+    if preempt {
+        definition_flags(policy, global, true) | GF_INTERPOSABLE
+    } else {
+        definition_flags(policy, global, false)
+    }
+}
+#[inline(always)]
+fn definition_flags(policy: &FlagPolicy<'_, '_>, (id, global): (GlobalId, &Global), preempt: bool) -> u8 {
+    match global.def {
+        Definition::Dynamic { .. } => GF_DYNAMIC | GF_INTERPOSABLE,
+        Definition::Section(origin) => {
+            section_flags(policy.files, policy.resolution, id, origin, !preempt || global.visibility() == 3)
+        }
+        Definition::Common { .. } if preempt => GF_BASE_REL,
+        Definition::Common { .. } => GF_BASE_REL | GF_RELAXABLE,
+        Definition::LinkerDefined => linker_defined_flags(policy.resolution, id, policy.defsym_immediates, preempt),
+        Definition::Absolute { .. } => constant_flags(policy.resolution, id, policy.defsym_immediates && !preempt),
+        Definition::WeakUndef => undefined_weak_flags(global, &policy.weak, preempt),
+        Definition::DeferredUndef | Definition::DiscardedCommon { .. } => 0,
+    }
+}
+/// `bound_here`: this image's own references reach this definition.
+#[inline(always)]
+fn section_flags(
+    files: &[FileRef],
+    resolution: &Resolution,
+    id: GlobalId,
+    origin: InputSymbolId,
+    bound_here: bool,
+) -> u8 {
+    if swept(resolution, id.index()) {
+        return if bound_here { GF_BASE_REL | GF_RELAXABLE } else { GF_BASE_REL };
+    }
+    let symbol = &files[origin.file.index()].symbols[origin.sym.index()];
+    let moves = if symbol.is_abs() { 0 } else { GF_BASE_REL };
+    if !bound_here {
+        return moves;
+    }
+    if symbol.sym_type() == STT_GNU_IFUNC { moves | GF_RELAXABLE | GF_IFUNC } else { moves | GF_RELAXABLE }
+}
+/// In a GNU-mode x86-64 executable that does not move, a `--defsym` or
+/// script constant is absolute as an object's SHN_ABS symbol is: GNU ld
+/// relaxes a GOT load of it to an immediate. In PIC output GNU ld moves it
+/// with the image instead.
+#[inline(always)]
+fn constant_flags(resolution: &Resolution, id: GlobalId, immediate: bool) -> u8 {
+    if resolution.moving_absolute_assigned.binary_search(&id).is_ok() {
+        GF_BASE_REL
+    } else if immediate {
+        GF_RELAXABLE
+    } else {
+        0
+    }
+}
+#[inline(always)]
+fn linker_defined_flags(resolution: &Resolution, id: GlobalId, defsym_immediates: bool, preempt: bool) -> u8 {
+    if absolute_assigned(resolution, id.index()) && resolution.moving_absolute_assigned.binary_search(&id).is_err() {
+        return if defsym_immediates && !preempt { GF_RELAXABLE } else { 0 };
+    }
+    if preempt {
+        return GF_BASE_REL;
+    }
+    match resolution.script_symbol(id) {
+        Some(symbol) if symbol.sym_type == STT_GNU_IFUNC => GF_BASE_REL | GF_RELAXABLE | GF_IFUNC,
+        Some(_) | None => GF_BASE_REL | GF_RELAXABLE,
+    }
+}
+#[inline(always)]
+fn undefined_weak_flags(global: &Global, policy: &WeakPolicy, preempt: bool) -> u8 {
+    let lost = global.lost_copy == LostCopy::Strong && global.strong_ref().is_none();
+    let local_tls = policy.local_weak_tls && !preempt && global.tls & bald_resolve_types::TLS_REFERENCE != 0;
+    if policy.loader_weak != 0
+        && !lost
+        && !local_tls
+        && global.visibility() == 0
+        && (policy.loader_strong_undefs || global.strong_ref().is_none())
+    {
+        policy.loader_weak
+    } else {
+        GF_UNDEFINED_WEAK
+    }
+}
+#[inline(always)]
+fn prefetch_definition(files: &[FileRef], globals: &[Global], g: usize) {
     let definition = |ahead: usize| {
         globals
             .get(g + ahead)?
@@ -249,38 +292,101 @@ pub fn base_relative_site(
             || arch.is_riscv()
             || arch.is_ppc64()
             || matches!(arch, Arch::X86 | Arch::X86_64 | Arch::X32 | Arch::Ppc64V1));
-    let relative = if i >= obj.first_global {
-        let gidx = resolution.file_globals[target.file.index()][i - obj.first_global];
-        let flags = global_flags[gidx.index()];
-        if flags & (GF_IFUNC | GF_BASE_REL) == (GF_IFUNC | GF_BASE_REL)
-            && !(arch == Arch::Ppc64V1 && iplt.is_some_and(|table| table.canonical.contains(&GotTarget::global(gidx))))
-            && (flags & GF_INTERPOSABLE == 0
-                || matches!(arch, Arch::Ppc64 | Arch::Ppc64Be) && flags & GF_RELAXABLE != 0)
-            && (resolver_word
-                || addend == 0 && iplt.is_some_and(|table| table.resolver_words.contains(&GotTarget::global(gidx))))
-        {
-            return false;
-        }
-        flags & GF_BASE_REL != 0
-            && (flags & GF_INTERPOSABLE == 0 || flags & GF_DYNAMIC != 0)
-            // GNU SHN_ABS expression results keep absolute *data words*,
-            // while a GOT slot still holds their moving address.
-            && (resolution.absolute_assigned.is_empty() || !absolute_assigned(resolution, gidx.index()))
-            && (flags & GF_DYNAMIC == 0 || !loader_type_site(arch, rtype))
-    } else {
-        let sym = &obj.symbols[i];
-        if sym.sym_type() == STT_GNU_IFUNC
-            && (resolver_word
-                || addend == 0
-                    && iplt
-                        .is_some_and(|table| table.resolver_words.contains(&GotTarget::local(target.file, target.sym))))
-            && !iplt.is_some_and(|table| table.canonical.contains(&GotTarget::local(target.file, target.sym)))
-        {
-            return false;
-        }
-        !sym.is_undef() && !sym.is_abs()
-    };
-    relative || got_address_site(arch, rtype)
+    match file_global(obj, resolution, target) {
+        Some(gidx) => relative_global_word(
+            resolution,
+            (global_flags[gidx.index()], iplt),
+            gidx,
+            (arch, rtype),
+            (addend, resolver_word),
+        ),
+        None => relative_local_word(obj, iplt, target, (arch, rtype), (addend, resolver_word)),
+    }
+}
+/// The global that a symbol of a file names, if it is not a local symbol.
+#[inline(always)]
+fn file_global(obj: &ObjectFile, resolution: &Resolution, target: InputSymbolId) -> Option<GlobalId> {
+    let i = target.sym.index();
+    if i < obj.first_global {
+        return None;
+    }
+    Some(resolution.file_globals[target.file.index()][i - obj.first_global])
+}
+/// Whether the stub of an IFUNC is its address.
+#[inline(always)]
+fn canonical_ifunc(iplt: Option<&bald_iplt_table::IpltTable>, target: GotTarget) -> bool {
+    match iplt {
+        Some(table) => table.canonical.contains(&target),
+        None => false,
+    }
+}
+/// Whether words that name an exported local IFUNC take the resolver's answer.
+#[inline(always)]
+fn answered_word(iplt: Option<&bald_iplt_table::IpltTable>, target: GotTarget) -> bool {
+    match iplt {
+        Some(table) => table.resolver_words.contains(&target),
+        None => false,
+    }
+}
+#[inline(always)]
+fn relative_global_word(
+    resolution: &Resolution,
+    (flags, iplt): (u8, Option<&bald_iplt_table::IpltTable>),
+    gidx: GlobalId,
+    (arch, rtype): (Arch, u32),
+    (addend, resolver_word): (i64, bool),
+) -> bool {
+    if flags & GF_BASE_REL == 0 {
+        return got_address_site(arch, rtype);
+    }
+    let own_ifunc = flags & GF_IFUNC != 0
+        && (flags & GF_INTERPOSABLE == 0 || matches!(arch, Arch::Ppc64 | Arch::Ppc64Be) && flags & GF_RELAXABLE != 0);
+    if own_ifunc && takes_answer(arch, iplt, gidx, (addend, resolver_word)) {
+        return false;
+    }
+    let moves = (flags & GF_INTERPOSABLE == 0 || flags & GF_DYNAMIC != 0)
+        && (flags & GF_DYNAMIC == 0 || !loader_type_site(arch, rtype));
+    if !moves {
+        return got_address_site(arch, rtype);
+    }
+    if fixed_word(resolution, gidx) { got_address_site(arch, rtype) } else { true }
+}
+/// Whether a word that names this image's own IFUNC takes the resolver's answer.
+#[inline(always)]
+fn takes_answer(
+    arch: Arch,
+    iplt: Option<&bald_iplt_table::IpltTable>,
+    gidx: GlobalId,
+    (addend, resolver_word): (i64, bool),
+) -> bool {
+    let name = GotTarget::global(gidx);
+    if arch == Arch::Ppc64V1 && canonical_ifunc(iplt, name) {
+        return false;
+    }
+    resolver_word || addend == 0 && answered_word(iplt, name)
+}
+/// GNU SHN_ABS expression results keep absolute *data words*, while a GOT slot still holds their moving address.
+#[inline(always)]
+fn fixed_word(resolution: &Resolution, gidx: GlobalId) -> bool {
+    !resolution.absolute_assigned.is_empty() && absolute_assigned(resolution, gidx.index())
+}
+#[inline(always)]
+fn relative_local_word(
+    obj: &ObjectFile,
+    iplt: Option<&bald_iplt_table::IpltTable>,
+    target: InputSymbolId,
+    (arch, rtype): (Arch, u32),
+    (addend, resolver_word): (i64, bool),
+) -> bool {
+    let sym = &obj.symbols[target.sym.index()];
+    let name = GotTarget::local(target.file, target.sym);
+    if sym.sym_type() == STT_GNU_IFUNC
+        && (resolver_word || addend == 0 && answered_word(iplt, name))
+        && !canonical_ifunc(iplt, name)
+    {
+        return false;
+    }
+    !sym.is_undef() && !sym.is_abs() || got_address_site(arch, rtype)
 }
 /// An absolute TLS-IE operand addresses a moving GOT slot, whatever its target.
 #[inline]
@@ -298,23 +404,37 @@ pub fn irelative_site(
     (global_flags, iplt): (&[u8], Option<&bald_iplt_table::IpltTable>),
     target: InputSymbolId,
 ) -> Option<GotTarget> {
-    let i = target.sym.index();
-    let sym = obj.symbols.get(i)?;
-    if i >= obj.first_global {
-        let gidx = resolution.file_globals[target.file.index()][i - obj.first_global];
-        let flags = global_flags[gidx.index()];
-        (flags & GF_IFUNC != 0
-            && flags & GF_BASE_REL != 0
-            && (flags & GF_INTERPOSABLE == 0
-                || obj.e_machine == bald_elf_types::EM_PPC64 && obj.e_flags & 3 == 2 && flags & GF_RELAXABLE != 0)
-            && !iplt.is_some_and(|table| table.canonical.contains(&GotTarget::global(gidx))))
-        .then(|| GotTarget::global(gidx))
-    } else {
-        (sym.sym_type() == STT_GNU_IFUNC
-            && !sym.is_undef()
-            && !iplt.is_some_and(|table| table.canonical.contains(&GotTarget::local(target.file, target.sym))))
-        .then(|| GotTarget::local(target.file, target.sym))
+    if target.sym.index() >= obj.symbols.len() {
+        return None;
     }
+    match file_global(obj, resolution, target) {
+        Some(gidx) => irelative_global(obj, (global_flags[gidx.index()], iplt), gidx),
+        None => irelative_local(obj, iplt, target),
+    }
+}
+#[inline(always)]
+fn irelative_global(
+    obj: &ObjectFile,
+    (flags, iplt): (u8, Option<&bald_iplt_table::IpltTable>),
+    gidx: GlobalId,
+) -> Option<GotTarget> {
+    let own_ifunc = flags & GF_IFUNC != 0
+        && flags & GF_BASE_REL != 0
+        && (flags & GF_INTERPOSABLE == 0
+            || obj.e_machine == bald_elf_types::EM_PPC64 && obj.e_flags & 3 == 2 && flags & GF_RELAXABLE != 0);
+    let name = GotTarget::global(gidx);
+    if own_ifunc && !canonical_ifunc(iplt, name) { Some(name) } else { None }
+}
+#[inline(always)]
+fn irelative_local(
+    obj: &ObjectFile,
+    iplt: Option<&bald_iplt_table::IpltTable>,
+    target: InputSymbolId,
+) -> Option<GotTarget> {
+    let sym = &obj.symbols[target.sym.index()];
+    let name = GotTarget::local(target.file, target.sym);
+    let own_ifunc = sym.sym_type() == STT_GNU_IFUNC && !sym.is_undef();
+    if own_ifunc && !canonical_ifunc(iplt, name) { Some(name) } else { None }
 }
 /// Noncanonical ELFv1 slots hold the descriptor returned by the resolver.
 fn ifunc_got_target(
@@ -385,22 +505,35 @@ pub fn symbolic_word_gidx(
     target: InputSymbolId,
     weak_words: bool,
 ) -> Option<GlobalId> {
-    let i = target.sym.index();
-    if i < obj.first_global || i >= obj.symbols.len() {
+    if target.sym.index() < obj.first_global || target.sym.index() >= obj.symbols.len() {
         return None;
     }
-    let gidx = resolution.file_globals[target.file.index()][i - obj.first_global];
-    (global_flags[gidx.index()] & GF_DYNAMIC != 0
-        || preemptible.contains(&gidx)
-        || global_flags[gidx.index()] & (GF_IFUNC | GF_INTERPOSABLE) == (GF_IFUNC | GF_INTERPOSABLE)
-            && !(global_flags[gidx.index()] & GF_RELAXABLE != 0
-                && obj.e_machine == bald_elf_types::EM_PPC64
-                && obj.e_flags & 3 == 2)
-        || weak_words
-            && matches!(resolution.globals[gidx.index()].def, Definition::WeakUndef)
-            && global_flags[gidx.index()] & GF_INTERPOSABLE != 0
-            && (obj.sections[section].sh_flags & SHF_WRITE != 0 || global_flags[gidx.index()] & GF_NOTEXT_WORD != 0))
-        .then_some(gidx)
+    let gidx = file_global(obj, resolution, target)?;
+    let flags = global_flags[gidx.index()];
+    if named_word(obj, (preemptible, flags), gidx)
+        || weak_words && undefined_weak_word(obj, resolution, section, flags, gidx)
+    {
+        Some(gidx)
+    } else {
+        None
+    }
+}
+/// Whether the loader finds the definition that a word names.
+#[inline(always)]
+fn named_word(obj: &ObjectFile, (preemptible, flags): (&GlobalSet, u8), gidx: GlobalId) -> bool {
+    flags & GF_DYNAMIC != 0 || preemptible.contains(&gidx) || exported_ifunc(obj, flags)
+}
+/// An IFUNC of this image that the loader resolves by name.
+#[inline(always)]
+fn exported_ifunc(obj: &ObjectFile, flags: u8) -> bool {
+    flags & (GF_IFUNC | GF_INTERPOSABLE) == (GF_IFUNC | GF_INTERPOSABLE)
+        && !(flags & GF_RELAXABLE != 0 && obj.e_machine == bald_elf_types::EM_PPC64 && obj.e_flags & 3 == 2)
+}
+#[inline(always)]
+fn undefined_weak_word(obj: &ObjectFile, resolution: &Resolution, section: usize, flags: u8, gidx: GlobalId) -> bool {
+    let left_open =
+        matches!(resolution.globals[gidx.index()].def, Definition::WeakUndef) && flags & GF_INTERPOSABLE != 0;
+    left_open && (flags & GF_NOTEXT_WORD != 0 || obj.sections[section].sh_flags & SHF_WRITE != 0)
 }
 /// The size a SIZE relocation reads (`Z`): the definition's `st_size`,
 /// what a shared library's `.dynsym` says for its symbols, and 0 for a name

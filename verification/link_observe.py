@@ -86,7 +86,8 @@ PLAN = '''
 '''
 
 DEPENDENCIES = '''
-                let observed_paths: Vec<_> = dependencies.iter().map(|p| p.to_str().unwrap()).collect();
+                let observed = input_context.dependencies();
+                let observed_paths: Vec<_> = observed.iter().map(|p| p.to_str().unwrap()).collect();
                 eprintln!("BALD_OBS {}", std::iter::once("dependencies")
                     .chain(observed_paths).collect::<Vec<_>>().join(" "));
 '''
@@ -164,8 +165,7 @@ def instrument(crate: str, source: str, *, driver=(CONFIG, UNITS, SELECTED)) -> 
     eprintln!("BALD_OBS argv {}", argv.join(" "));''')
         insert("match link_result {", status("link", "link_result") + "\n        ", before=True)
         insert("input_context.record_cached_dependencies();", '\n                    eprintln!("BALD_OBS cached");')
-        insert("input_context.record_cached_dependencies();\n                }\n"
-               "                let dependencies = input_context.dependencies();", DEPENDENCIES)
+        insert("let dependencies = report.then(|| input_context.dependencies());", DEPENDENCIES)
         insert("let outputs = output_transaction.paths();", status("complete", "completion") + "\n                ",
                before=True)
         insert("output_transaction.commit(par)", inspect("commit"))

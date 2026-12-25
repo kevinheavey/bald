@@ -147,6 +147,19 @@ fn islands_stay_in_each_callers_output_section() {
 }
 
 #[test]
+fn islands_move_what_lies_at_or_past_them() {
+    let id = OutputSectionId::from_usize_unchecked;
+    let islands = Islands {
+        moves: vec![(id(1), vec![(16, 12), (40, 24), (40, 36), (72, 48)]), (id(0), vec![])],
+        ..Islands::default()
+    };
+    for (offset, shift) in [(0, 0), (15, 0), (16, 12), (39, 12), (40, 36), (71, 36), (72, 48), (100, 48)] {
+        assert_eq!(islands.moved(id(1), offset), shift, "offset {offset}");
+        assert_eq!(islands.moved(id(0), offset), 0);
+    }
+}
+
+#[test]
 fn literal_loads_never_take_a_branch_thunk() {
     use bald_coff_types::{IMAGE_REL_ARM64_BRANCH14, IMAGE_REL_ARM64_BRANCH19, IMAGE_REL_ARM64_BRANCH26};
     // b.eq, cbz x0, cbnz w1: branches a thunk may stand in for.

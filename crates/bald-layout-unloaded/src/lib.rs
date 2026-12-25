@@ -87,23 +87,63 @@ fn keep_in_file(outsecs: &mut [OutputSection], order: &[OutputSectionId], end: u
     }
 }
 
-/// The room after a debug section of `size` bytes.
+/// The room after a debug section of `size` bytes. A patch that needs more
+/// moves the section to the end of the file.
 fn room(size: u64) -> u64 {
-    size / 2 + (64 << 10)
+    size / 2 + size.clamp(4 << 10, 64 << 10)
+}
+
+/// The room left after a section beyond its own size again: so many times
+/// that size, from the first to the second of these.
+struct Spare(u64, u64, u64);
+
+fn spare(name: &[u8]) -> Option<Spare> {
+    match name {
+        // Each patch adds all the records of the objects it places, and
+        // takes none away: room for as many edits of the whole program.
+        b".eh_frame" => Some(Spare(16, 16 << 10, 256 << 10)),
+        // Rewritten for what the image has now.
+        b".rela.dyn" => Some(Spare(4, 16 << 10, 64 << 10)),
+        b".eh_frame_hdr" | b".relr.dyn" => Some(Spare(4, 8 << 10, 64 << 10)),
+        // Sixteen more objects with initializers than there were.
+        b".init_array" | b".fini_array" => Some(Spare(0, 128, 128)),
+        _ => None,
+    }
 }
 
 /// The room a link leaves after its unwind records, after their search
 /// table, after its dynamic relocations and after its arrays of
-/// initializers, of `size` bytes: as much again and a little, which is
-/// what a first patch gave the copies it moved.
+/// initializers, of `size` bytes: as much again and a little (`Spare`), and
+/// less of it in a small program, which it made five times as large.
 pub fn unwind_room(name: &[u8], size: u64) -> u64 {
-    match name {
-        b".eh_frame" if size != 0 => size + (256 << 10),
-        b".eh_frame_hdr" | b".rela.dyn" | b".relr.dyn" if size != 0 => size + (64 << 10),
-        // Sixteen more objects with initializers than there were.
-        b".init_array" | b".fini_array" if size != 0 => size + 128,
+    match spare(name) {
+        Some(Spare(times, least, most)) if size != 0 => size + size.saturating_mul(times).clamp(least, most),
         _ => 0,
     }
+}
+
+/// The size of a section that is `total` bytes long with its `unwind_room`.
+fn without_room(name: &[u8], total: u64) -> u64 {
+    let Some(Spare(times, least, most)) = spare(name) else { return total };
+    // `size + size + times * size`, unless that is the least or the most.
+    let size = total / (2 + times);
+    let spare = size.saturating_mul(times).clamp(least, most);
+    total.saturating_sub(spare) / 2
+}
+
+#[test]
+fn the_room_is_taken_off_again() {
+    for name in [b".eh_frame".as_slice(), b".eh_frame_hdr", b".rela.dyn", b".relr.dyn", b".init_array", b".fini_array"]
+    {
+        for size in (1..300_000).chain([1 << 30, (1 << 40) + 7]) {
+            assert_eq!(without_room(name, size + unwind_room(name, size)), size, "{size}");
+        }
+    }
+    // Little after what is small, and what there always was after the rest.
+    assert_eq!(unwind_room(b".eh_frame", 500), 500 + (16 << 10));
+    assert_eq!(unwind_room(b".eh_frame", 16 << 10), (16 << 10) + (256 << 10));
+    assert_eq!(unwind_room(b".rela.dyn", 1 << 20), (1 << 20) + (64 << 10));
+    assert_eq!([room(100), room(1 << 20)], [50 + (4 << 10), (1 << 19) + (64 << 10)]);
 }
 
 /// The sections `unwind_room` is left after.
@@ -118,9 +158,7 @@ fn unwinds(section: &&mut OutputSection) -> bool {
 /// what they hold again: the room stays, as address space no section has.
 pub fn add_room(slack: bool, unwind: bool, outsecs: &mut [OutputSection], order: &[OutputSectionId], end: u64) -> u64 {
     for section in outsecs.iter_mut().filter(|_| unwind).filter(unwinds) {
-        // `size + size + k` was made of `size`.
-        let k = unwind_room(&section.name, 1) - 1;
-        section.size = (section.size - k) / 2;
+        section.size = without_room(&section.name, section.size);
     }
     if !slack {
         return end;

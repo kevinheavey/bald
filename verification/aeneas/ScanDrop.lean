@@ -1,4 +1,5 @@
 import ScanWait
+import ScanScript
 
 /-! Whether a reference has its turn: `has_turn`, for a reference to a definition of any kind.
 A reference to a loaded member is dropped, and so is one to a name that the scan has just
@@ -12,46 +13,41 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 
 abbrev Chosen := bald_resolve_extract_chosen.Chosen (σ := σ)
 abbrev Scan := bald_resolve_extract_drain.Scan (σ := σ)
-abbrev Tracking := bald_resolve_group_passes.tracking.GroupTracking (σ := σ)
-abbrev Walk := bald_resolve_map_walk.MapWalk (σ := σ)
-
-/-- States of the two trackers in which no pass over a group is skipped and no linker script keeps a reference
-from its member. The scan's own calls lead from one such state to the next. -/
-structure Open (M : Type) (group : Tracking (σ := σ) → Prop) (walk : Walk (σ := σ) → Prop) : Prop where
-  allows : ∀ g v b g', group g → bald_resolve_group_passes.tracking.GroupTracking.allows g v = ok (b,g') → b = true ∧ group g'
-  visit : ∀ w (t : bald_resolve_lazy_table.LazyTable) v b w', walk w → bald_resolve_map_walk.MapWalk.script_visit w t v = ok (b,w') → walk w'
-  advance : ∀ (inst : core.ops.function.Fn M Std.Usize (Option Rows)) w t m x r w', walk w →
-    bald_resolve_map_walk.MapWalk.advance inst w t m x r = ok w' → walk w'
-  script : ∀ w t q r b w', walk w → bald_resolve_map_walk.MapWalk.script_allows w t q r = ok (b,w') → b = true ∧ walk w'
 
 /-- Only the trackers and the visit differ. -/
 def Kept (c d : Chosen (σ := σ)) : Prop := ∃ w g v, d = { c with map_walk := w, group_passes := g, visit := v }
 
-theorem over_exact {M : Type} {group walk} (free : Open (σ := σ) M group walk) {t : bald_resolve_lazy_table.LazyTable} {c c' : Chosen (σ := σ)} {passed passed'} {k : Std.U128}
-    (hg : group c.group_passes) (hw : walk c.map_walk) (run : bald_resolve_extract_drain.pass_over t c passed k = ok (c',passed')) :
-    ∃ w g, c' = { c with map_walk := w, group_passes := g } ∧ group g ∧ walk w := by
+theorem over_exact {t : bald_resolve_lazy_table.LazyTable} {c c' : Chosen (σ := σ)} {passed passed'} {k : Std.U128}
+    (hw : ScanScript.Plain c.map_walk) (run : bald_resolve_extract_drain.pass_over t c passed k = ok (c',passed')) :
+    ∃ w g, c' = { c with map_walk := w, group_passes := g } ∧ ScanScript.Plain w := by
   unfold bald_resolve_extract_drain.pass_over at run
   obtain ⟨⟨w,g,p⟩,h1,run⟩ := bound run
   cases ok_inj run
   refine ⟨w,g,rfl,?_⟩
   unfold bald_resolve_extract_drain.pass_over_loop at h1
-  refine Gives.loops (fun x => group x.2.2 ∧ walk x.2.1) (post := fun y => group y.2.1 ∧ walk y.1) ?_ ⟨hg,hw⟩ _ h1
-  rintro ⟨p,w,g⟩ ⟨hg,hw⟩ r step
-  dsimp only at hg hw step
+  refine Gives.loops (fun x => ScanScript.Plain x.2.1) (post := fun y => ScanScript.Plain y.1) ?_ hw _ h1
+  rintro ⟨p,w,g⟩ hw r step
+  dsimp only at hw step
   unfold bald_resolve_extract_drain.pass_over_loop.body at step
   obtain ⟨o,_,step⟩ := bound step
   cases o with
-  | none => cases ok_inj step; exact ⟨hg,hw⟩
+  | none => cases ok_inj step; exact hw
   | some key =>
     dsimp only at step
     split at step
     · obtain ⟨_,_,step⟩ := bound step
       obtain ⟨_,_,step⟩ := bound step
       obtain ⟨⟨_,_⟩,h2,step⟩ := bound step
-      obtain ⟨⟨_,_⟩,h3,step⟩ := bound step
+      obtain ⟨⟨_,_⟩,_,step⟩ := bound step
       cases ok_inj step
-      exact ⟨(free.allows _ _ _ _ hg h3).2,free.visit _ _ _ _ _ hw h2⟩
-    · cases ok_inj step; exact ⟨hg,hw⟩
+      dsimp only
+      rw [(ScanScript.visit_plain hw h2).2]; exact hw
+    · cases ok_inj step; exact hw
+
+/-- `GroupPasses` does not skip this visit. `has_turn` asks it after the visits that it passes over. -/
+def Allowed (t : bald_resolve_lazy_table.LazyTable) (c : Chosen (σ := σ)) (passed : alloc.collections.btree.set.BTreeSet Std.U128 alloc.alloc.Global) (v : Visit) (s : Std.U32) : Prop :=
+  ∀ k c' passed' b g, bald_resolve_scan_order.Visit.sweep_key v s = ok k → bald_resolve_extract_drain.pass_over t c passed k = ok (c',passed') →
+    bald_resolve_group_passes.tracking.GroupTracking.allows c'.group_passes v = ok (b,g) → b = true
 
 theorem visit_ne {u v : Visit} {b : Bool}
     (h : core.cmp.PartialEq.ne.trait_default bald_resolve_extract_pipeline.bald_resolve_scan_order.Visit.Insts.CoreCmpPartialEqVisit u v = ok b) :
@@ -77,12 +73,12 @@ def Walked (t : bald_resolve_lazy_table.LazyTable) (c : Chosen (σ := σ)) (q : 
       (Pair.Insts.CoreCmpEq core.cmp.EqUsize core.cmp.EqUsize) c.walked (key,start) = ok b else b = false
 
 /-- A reference to a definition of any kind has its turn. The names of the visit are those that the members define which it has loaded. -/
-theorem turn_plain {M : Type} (inst : core.ops.function.Fn M Std.Usize (Option Rows)) {group walk} (free : Open (σ := σ) M group walk)
+theorem turn_plain {M : Type} (inst : core.ops.function.Fn M Std.Usize (Option Rows))
     {t : bald_resolve_lazy_table.LazyTable} {c : Chosen (σ := σ)} {members : M} {queue causes} {live : Slice Bool} {definitions} {scan : Scan (σ := σ)}
     {v : Visit} {s : Std.U32} {i : Std.Usize} {b c' queue' scan'} {q : Entry} (at_ : queue.val[i.val]? = some q) (plain : q.upgrade_common = false)
-    (hg : group c.group_passes) (hw : walk c.map_walk)
+    (free : Allowed t c scan.passed v s) (hw : ScanScript.Plain c.map_walk)
     (run : bald_resolve_extract_drain.has_turn inst t c members (queue,causes,live) definitions scan (v,s,i) = ok (b,c',queue',scan')) :
-    queue' = queue ∧ Kept c c' ∧ group c'.group_passes ∧ walk c'.map_walk ∧ ∃ target, q.target = ok target ∧
+    queue' = queue ∧ Kept c c' ∧ ScanScript.Plain c'.map_walk ∧ ∃ target, q.target = ok target ∧
       ((live.val[target.val]? = some true ∧ b = false ∧ scan.pending.discard_current target = ok scan'.pending ∧ scan'.visited = scan.visited ∧ scan'.defined = scan.defined) ∨
        (live.val[target.val]? = some false ∧ scan'.pending = scan.pending ∧ scan'.visited = v ∧
         (scan.visited = v → scan'.defined = scan.defined) ∧ (scan.visited ≠ v → bald_resolve_lazy_buffers.seen.DefinitionSet.clear scan.defined = ok scan'.defined) ∧
@@ -90,13 +86,14 @@ theorem turn_plain {M : Type} (inst : core.ops.function.Fn M Std.Usize (Option R
           (known = true → b = false) ∧ (known = false → Walked t c q target (!b)))) := by
   unfold bald_resolve_extract_drain.has_turn at run
   simp only [uncurry] at run
-  obtain ⟨k,_,run⟩ := bound run
+  obtain ⟨k,h0,run⟩ := bound run
   obtain ⟨⟨c1,passed⟩,h1,run⟩ := bound run
-  obtain ⟨w1,g1,rfl,hg1,hw1⟩ := over_exact free hg hw h1
+  obtain ⟨w1,g1,rfl,hw1⟩ := over_exact hw h1
   obtain ⟨⟨growth,w2⟩,h2,run⟩ := bound run
-  have hw2 := free.visit _ _ _ _ _ hw1 h2
+  obtain ⟨_,rfl⟩ := ScanScript.visit_plain hw1 h2
+  have hw2 := hw1
   obtain ⟨⟨allowed,g2⟩,h3,run⟩ := bound run
-  obtain ⟨rfl,hg2⟩ := free.allows _ _ _ _ hg1 h3
+  cases free _ _ _ _ _ h0 h1 h3
   simp only [ite_true] at run
   obtain ⟨q',h4,run⟩ := bound run
   cases Option.some.inj ((index_found h4).symm.trans at_)
@@ -107,15 +104,17 @@ theorem turn_plain {M : Type} (inst : core.ops.function.Fn M Std.Usize (Option R
   | true =>
     obtain ⟨w,h7,run⟩ := bound run
     cases ok_inj run
-    exact ⟨rfl,⟨w2,g2,_,rfl⟩,hg2,hw2,target,h5,.inl ⟨flag,rfl,h7,rfl,rfl⟩⟩
+    exact ⟨rfl,⟨w2,g2,_,rfl⟩,hw2,target,h5,.inl ⟨flag,rfl,h7,rfl,rfl⟩⟩
   | false =>
     simp only [Bool.false_eq_true,ite_false] at run
     obtain ⟨w3,h7,run⟩ := bound run
-    have hw3 := free.advance _ _ _ _ _ _ _ hw2 h7
+    have hw3 := ScanScript.advance_plain _ hw2 h7
     obtain ⟨_,_,run⟩ := bound run
     obtain ⟨_,_,run⟩ := bound run
     obtain ⟨⟨allows_,w4⟩,h8,run⟩ := bound run
-    obtain ⟨rfl,hw4⟩ := free.script _ _ _ _ _ _ hw3 h8
+    have ⟨yes,same_⟩ := ScanScript.allows_plain hw3 h8
+    have hw4 : ScanScript.Plain w4 := same_ ▸ hw3
+    subst yes
     simp only [uncurry,ite_true] at run
     obtain ⟨other,h9,run⟩ := bound run
     obtain ⟨⟨seen,names⟩,h10,run⟩ := bound run
@@ -158,10 +157,10 @@ theorem turn_plain {M : Type} (inst : core.ops.function.Fn M Std.Usize (Option R
     cases taken with
     | true =>
       cases ok_inj run
-      exact ⟨rfl,⟨w4,g2,seen,rfl⟩,hg2,hw4,target,h5,.inr ⟨flag,rfl,rfl,names_.1,names_.2,key,known,h12,h13,verdict⟩⟩
+      exact ⟨rfl,⟨w4,g2,seen,rfl⟩,hw4,target,h5,.inr ⟨flag,rfl,rfl,names_.1,names_.2,key,known,h12,h13,verdict⟩⟩
     | false =>
       cases ok_inj run
-      exact ⟨rfl,⟨w4,g2,_,rfl⟩,hg2,hw4,target,h5,.inr ⟨flag,rfl,rfl,names_.1,names_.2,key,known,h12,h13,verdict⟩⟩
+      exact ⟨rfl,⟨w4,g2,_,rfl⟩,hw4,target,h5,.inr ⟨flag,rfl,rfl,names_.1,names_.2,key,known,h12,h13,verdict⟩⟩
 
 #print axioms turn_plain
 

@@ -18,7 +18,7 @@ static GIVEN: bald_par::Mutex<Vec<Given>> = bald_par::Mutex::new(Vec::new());
 /// The first input that is searched for, or loaded when asked. Those before it are files, one of which can be a script.
 static SEARCHED: AtomicUsize = AtomicUsize::new(0);
 
-pub(crate) fn note(inputs: &[Input<'_>]) {
+pub fn note(inputs: &[Input<'_>]) {
     let given = inputs.iter().enumerate().filter_map(|(at, input)| {
         let (name, searched) = match &input.kind {
             InputKind::Lib(name) => (name.clone(), true),
@@ -39,14 +39,14 @@ pub(crate) fn note(inputs: &[Input<'_>]) {
 }
 
 /// The linker scripts among the inputs, which can name more inputs.
-pub(crate) struct Scripts<'a> {
+pub struct Scripts<'a> {
     /// No input that only a script names is ahead of this place.
     first: usize,
     texts: Vec<&'a [u8]>,
 }
 
 impl<'a> Scripts<'a> {
-    pub(crate) fn read(par: &bald_par::Par, shelf: &'a Shelf<'_, '_, '_>) -> Result<Self, String> {
+    pub fn read(par: &bald_par::Par, shelf: &'a Shelf<'_, '_, '_>) -> Result<Self, String> {
         let mut scripts = Self { first: SEARCHED.load(Ordering::Relaxed), texts: Vec::new() };
         for (path, data) in shelf.others.all(par)? {
             let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
@@ -58,11 +58,11 @@ impl<'a> Scripts<'a> {
         Ok(scripts)
     }
     /// The first place that the archive at `path` can have.
-    pub(crate) fn earliest(&self, shelf: &Shelf<'_, '_, '_>, path: &str) -> usize {
+    pub fn earliest(&self, shelf: &Shelf<'_, '_, '_>, path: &str) -> usize {
         shelf.place(path).unwrap_or(self.first)
     }
     /// The place of the archive at `path`, if the link looks through it there and never again.
-    pub(crate) fn once(&self, path: &str) -> Option<usize> {
+    pub fn once(&self, path: &str) -> Option<usize> {
         let file = path.rsplit('/').next().unwrap_or(path);
         let library = file.strip_prefix("lib").and_then(|name| name.strip_suffix(".a"));
         let named = library.unwrap_or(file).as_bytes();

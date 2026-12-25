@@ -14,8 +14,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// one, as rustc's moving a generic instance between codegen units makes,
 /// extracts or drops no member.
 pub(crate) fn loose_definitions(shelf: &Shelf<'_, '_, '_>) -> FxHashSet<u64> {
-    let first = first_other();
-    let ahead = |key: &str| shelf.order.get(key).is_some_and(|&at| at < first);
+    let ahead = |key: &str| ahead(shelf.order, key);
     let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
         (shelf.state.iter().flat_map(|s| &s.objects)).map(|o| (o.key.as_str(), o)).collect();
     // In a section: GNU ld extracts a member to define a common one.
@@ -41,10 +40,6 @@ pub(crate) fn loose_definitions(shelf: &Shelf<'_, '_, '_>) -> FxHashSet<u64> {
 /// rules as well as LLD's. Told by the relink of its command line
 /// (`note_order`), 0 until then.
 static FIRST_OTHER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-/// Where the link's first input that is not an object read outright is, as `note` was told.
-pub fn first_other() -> usize {
-    FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed)
-}
 
 pub fn note_order(inputs: &[bald_args_common::Input<'_>]) {
     let object = |i: &bald_args_common::Input<'_>| {
@@ -53,15 +48,19 @@ pub fn note_order(inputs: &[bald_args_common::Input<'_>]) {
     let first = inputs.iter().position(|i| !object(i)).unwrap_or(inputs.len());
     FIRST_OTHER.store(first, std::sync::atomic::Ordering::Relaxed);
     bald_elf_replace_inputs::ahead::note(inputs);
-    crate::places::note(inputs);
+    bald_elf_replace_places::note(inputs);
+}
+
+/// Whether the object with this key is one that the command line names before every archive.
+pub fn ahead(order: &FxHashMap<String, usize>, key: &str) -> bool {
+    order.get(key).is_some_and(|&at| at < FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// The names this link's loose objects ask for strongly, as the cache's
-/// name hashes: a changed object's from what it is now, an unchanged one's
-/// from its record (a patch's, else the cache's).
-fn still_requested(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>]) -> FxHashSet<u64> {
-    let first = first_other();
-    let ahead = |key: &str| shelf.order.get(key).is_some_and(|&at| at < first);
+/// name hashes: those of `edited` from what they are now, one's not in
+/// `changed` from its record (a patch's, else the cache's).
+pub fn still_requested(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>], edited: &[Changed<'_>]) -> FxHashSet<u64> {
+    let ahead = |key: &str| ahead(shelf.order, key);
     let keys: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
     let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
         (shelf.state.iter().flat_map(|s| &s.objects)).map(|o| (o.key.as_str(), o)).collect();
@@ -75,7 +74,7 @@ fn still_requested(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>]) -> FxHash
     let unchanged = placed.values().filter(|o| !keys.contains(o.key.as_str()) && ahead(&o.key));
     let named = unchanged
         .flat_map(|o| crate::strong_requests(o))
-        .chain(changed.iter().filter(|c| ahead(&c.key)).flat_map(|c| crate::requests(&c.object)));
+        .chain(edited.iter().filter(|c| ahead(&c.key)).flat_map(|c| crate::requests(&c.object)));
     asked.extend(named.map(|name| bald_input_name::name_confirm(shelf.keys, name)));
     asked
 }
@@ -90,6 +89,9 @@ pub fn transitions<'s>(
     tables: &std::cell::OnceCell<Tables<'s>>,
 ) -> Result<(), String> {
     let mut risky = FxHashSet::default();
+    // The names that members define newly, or objects behind the first archive: what comes first may be another member's.
+    let ahead = |key: &str| ahead(shelf.order, key);
+    let mut gained: FxHashSet<&[u8]> = FxHashSet::default();
     // Only the changed objects' records are looked up: naming every
     // record of a large link on one thread took 60 ms.
     let wanted: FxHashSet<&str> = changed.iter().filter(|c| c.old.present.is_none()).map(|c| c.key.as_str()).collect();
@@ -102,6 +104,25 @@ pub fn transitions<'s>(
         })
         .collect();
     let (loose, still) = (std::cell::OnceCell::new(), std::cell::OnceCell::new());
+    // The names that a changed object defined and defines no more.
+    let hash = |name: &[u8]| bald_input_name::name_confirm(shelf.keys, name);
+    let lost = std::cell::LazyCell::new(|| {
+        let mut lost: FxHashSet<u64> = FxHashSet::default();
+        for c in changed.iter().filter(|c| c.old.present.is_none()) {
+            let mut before: FxHashSet<u64> = FxHashSet::default();
+            if let Some(old) = shelf.state.and_then(|s| s.objects.iter().find(|o| o.key == c.key)) {
+                before.extend(old.names.iter().map(|name| &name.name).chain(&old.spare).map(|name| hash(name)));
+            } else if let Some(entry) = entries.get(&c.key) {
+                before.extend(entry.meta().iter().filter(|m| m.flags & (1 << 20 | 256) != 0).map(|m| m.c));
+            }
+            let globals = c.object.symbols.iter().enumerate();
+            for (i, _) in globals.filter(|(_, symbol)| symbol.binding() != STB_LOCAL && symbol.in_section()) {
+                before.remove(&hash(c.object.symbol_name(i)));
+            }
+            lost.extend(before);
+        }
+        lost
+    });
     for c in changed.iter().filter(|c| c.old.present.is_none()) {
         // A new object (a codegen unit or member that came) made no
         // demands before.
@@ -133,8 +154,15 @@ pub fn transitions<'s>(
             let name = c.object.symbol_name(i);
             if symbol.binding() != STB_LOCAL && symbol.in_section() && !c.old.globals.contains_key(name) {
                 let hash = bald_input_name::name_confirm(shelf.keys, name);
-                if !had.contains(&hash) && !loose.get_or_init(|| loose_definitions(shelf)).contains(&hash) {
+                let behind = !ahead(&c.key);
+                if !had.contains(&hash)
+                    && (!loose.get_or_init(|| loose_definitions(shelf)).contains(&hash)
+                        || behind && lost.contains(&hash))
+                {
                     risky.insert(hash);
+                    if behind {
+                        gained.insert(name);
+                    }
                 }
             }
         }
@@ -152,12 +180,12 @@ pub fn transitions<'s>(
         // from an object ahead of every archive as the dropped one was: one
         // on the command line before the first, or a codegen unit rustc
         // stopped making (none follows an archive, `bald_elf_replace_churn`).
-        let first = first_other();
+        let first = FIRST_OTHER.load(std::sync::atomic::Ordering::Relaxed);
         let ahead = match shelf.order.get(&c.key) {
             Some(&at) => at < first,
             None => c.key.ends_with(".rcgu.o") && !c.key.ends_with(')'),
         };
-        let asked = |hash: &u64| ahead && still.get_or_init(|| still_requested(shelf, changed)).contains(hash);
+        let asked = |hash: &u64| ahead && still.get_or_init(|| still_requested(shelf, changed, changed)).contains(hash);
         if let Some(old) = placed {
             risky.extend(
                 crate::strong_requests(old)
@@ -233,6 +261,9 @@ pub fn transitions<'s>(
             }
         }
     }
+    // What asks for a name that another object has lost takes the first member that defines it now, too. (A copy beside
+    // the ones there were has nothing more load.)
+    wanted.extend(gained.into_iter().filter(|name| lost.contains(&hash(name))).map(<[u8]>::to_vec));
     if wanted.is_empty() {
         return Ok(());
     }
@@ -422,7 +453,7 @@ fn first_unselected(
         None => held.contains(name),
     };
     let (selected, archives) = selected(par, shelf, changed);
-    let scripts = crate::places::Scripts::read(par, shelf)?;
+    let scripts = bald_elf_replace_places::Scripts::read(par, shelf)?;
     let mut archives: Vec<(usize, &str)> =
         archives.into_iter().map(|path| (scripts.earliest(shelf, path), path)).collect();
     archives.sort_unstable();

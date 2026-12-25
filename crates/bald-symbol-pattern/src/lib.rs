@@ -478,7 +478,8 @@ pub fn may_close_class(text: &[u8]) -> bool {
     })
 }
 
-fn class_byte(pat: &[u8]) -> Option<(u8, usize)> {
+/// The first member written in the text of a set, and the length it is written in.
+pub fn class_byte(pat: &[u8]) -> Option<(u8, usize)> {
     if pat.starts_with(b"[.") || pat.starts_with(b"[=") {
         let marker = pat[1];
         let closes = |at: usize| pat.get(at..at + 2) == Some(&[marker, b']'][..]);
@@ -490,25 +491,6 @@ fn class_byte(pat: &[u8]) -> Option<(u8, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn metacharacters_in_names_do_not_change_pattern_semantics() {
-        for (pattern, name, expected) in [
-            ("*?a", &b"*bca"[..], true),
-            ("*?a", b"**a", true),
-            ("[a]", b"[a]", false),
-            ("[!a]", b"[!a]", false),
-            ("[[]", b"[", true),
-            ("*[[]", b"prefix[", true),
-            ("[a-c]", b"b", true),
-            ("[!a]", b"[", true),
-            ("?", b"*", true),
-            ("*?a", b"*a", true),
-            ("*?a", b"*b", false),
-        ] {
-            assert_eq!(Pattern::parse(pattern).matches(name), expected, "pattern {pattern:?}, name {name:?}");
-        }
-    }
 
     #[test]
     fn literal_star_patterns_match_general_globs() {

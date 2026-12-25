@@ -2,6 +2,7 @@
 pub mod dropped;
 pub mod headers;
 pub mod names;
+pub mod pass;
 use bald_script_symbol_types::snapshots::SectionSnapshot;
 use rustc_hash::FxHashMap;
 #[derive(Default)]
