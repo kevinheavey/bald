@@ -662,6 +662,8 @@ ScriptOpens	resolve-extract-pipeline	resolve-map-walk:src/lib.rs	else { return f
 ScriptHolds	resolve-extract-pipeline	resolve-map-walk:src/lib.rs	else { return true };	else { return false };	some (false, true)	some (false, false)	ScanScript	allows_plain
 ShadowNone	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	if self.group_shadows.is_empty() {	if !self.group_shadows.is_empty() {	some false	none	PickNotes	unshadowed
 PickLate	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	self.last_lld_load = Some(member);	self.last_lld_load = Some(member); self.released_late = true;	some (some 1, false)	some (some 1, true)	PickNotes	noted_only
+LaterNext	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	.find(|&member| provides(members, member, entry))	.find(|&member| !provides(members, member, entry))	some (some 3)	some (some 2)	ScanBehind	later_exact
+MemberNew	resolve-extract-pipeline	resolve-lazy-providers:src/lib.rs	checked_add(u32::try_from(index).ok()?)	checked_add(u32::try_from(index / 2).ok()?)	some (some 3)	some (some 1)	ScanTwins	index_new
 Pending	resolve-bind-undefined	src/bind.rs	globals[index].rank == RANK_UNDEF	globals[index].rank != RANK_UNDEF	some [0]	some [3, 1]	UndefinedNames	pending_exact
 Bindings	resolve-bind-undefined	src/bind.rs	global.def = Definition::DeferredUndef;	global.def = Definition::DiscardedCommon { size: 0 };	some [2, 0, 1]	some [2, 0, 3]	UndefinedNames	bind_exact
 EachName	resolve-bind-undefined	src/bind.rs	undefined[at], globals, out	undefined[0], globals, out	some [2, 0, 1]	some [2, 0, 0]	UndefinedNames	all_exact

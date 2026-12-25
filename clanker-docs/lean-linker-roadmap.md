@@ -355,7 +355,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   - [All 66 links with a C library](link-resolve.md#which-code-chooses-the-archive-members) of the survey end in
     `settle_in_scan_order` in GNU mode, and in `onepass::decide` in LLD mode. `speculate` decided none.
 - [scan_loads](../verification/aeneas/ScanStart.lean) proves that `settle_in_scan_order` loads the reference's members, in the same
-  order, for links without COMMON symbols and without a name in two members of one archive. It starts with the open references of the
+  order, for links without COMMON symbols. Members of one archive can have the same name: a reference then goes to the next one behind the
+  member that makes it ([moved_exact](../verification/aeneas/ScanTwins.lean)). It starts with the open references of the
   named files (`Seed`). The loop and its start are the translated Rust (`scan_run`), and each round is a step of `Replay`
   ([ScanReplay](../verification/aeneas/ScanReplay.lean)). The translation shows the table as the same value in every round, because its
   bytes are atomics, so `scan_loads` is about rounds between which the table changes (`Rounds`). It assumes that there is no linker
