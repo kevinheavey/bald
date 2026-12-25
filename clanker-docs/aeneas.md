@@ -529,6 +529,10 @@ The suite replaced 379 Kani harnesses:
   [IfuncNotes](../verification/aeneas/IfuncNotes.lean): what a relocation adds if its symbol is an IFUNC of the image
   (`ifunc_noted`). The scan lists the IFUNC, except for a word that the loader fills by calling the resolver. A relocation that takes the
   address of the function also asks for a PLT entry that stands for it (`stub_exact`). The section and file theorems include both lists.
+  [ScanServes](../verification/aeneas/ScanServes.lean): what these theorems list is enough. If the tables of the link hold it, every relocation of an
+  executable or a shared library reaches its target as [SlotStage](../verification/SlotStage.lean) asks (`program_served`, `call_served`,
+  `library_served`). They assume that the reference and Bald agree about the symbol (`Agree`), and that the later stages change each instruction for which
+  the scan notes no slot. [GotChange](../verification/aeneas/GotChange.lean) proves that these are instructions that a linker may change (`changes`).
   Not covered: which calls to hidden functions such an executable notes in GNU mode (`call_noted` says that they change nothing else); the general-dynamic access that Bald
   rewrites for a library's variable (`slot_kinds` leaves it out); `-Bsymbolic` with IFUNCs, and the word of an IFUNC that another
   module can define; sizes; and what the parser of `.eh_frame` asks for, which `file_notes` takes as an assumption.

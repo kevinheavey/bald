@@ -263,5 +263,10 @@ def indirect (pic : Bool) (t : Nat) := match (bald_reloc_scan_loop.scan_ifunc X8
 /-- A distance, a call and a word at fixed addresses, and a word of a position-independent image -/
 def ScanIfunc := [indirect false 2,indirect false 4,indirect false 1]
 def ScanInPlace := indirect true 1
+/-- Whether the linker can change `mov x@GOTPCREL(%rip),%rax`, and the store with the same operand -/
+def ScanChange := [0x8b#u8,0x89#u8].map fun op =>
+  match (bald_x86_got_relax.classify_gotpcrel_for 9#u32 (bytes [0x48#u8,op,0x05#u8,0#u8,0#u8,0#u8,0#u8]) 3#u64 (-4)#i64 true false).match with
+  | .ok .Slot => false
+  | _ => true
 
 end ScanCases
