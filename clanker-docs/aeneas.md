@@ -500,7 +500,8 @@ The suite replaced 379 Kani harnesses:
   result (`section_slots`), and [ScanFile](../verification/aeneas/ScanFile.lean) the scan of a whole file (`file_slots`).
   A row that belongs to the access before it, such as a call through the GOT, need not be acceptable alone (`Heard`).
   [ScanHeard](../verification/aeneas/ScanHeard.lean) derives this from the reference: what it takes after its TLS stage, Bald's loop takes as it is
-  (`heard_of_handled`), if a thread-local access names a thread-local symbol and no relocation starts past the end of its section.
+  (`heard_of_handled`). So the scan of a file of such a link ends without an error (`file_scanned`), if the object that it scans holds the file (`Held`).
+  [ScanHeardWitness](../verification/aeneas/ScanHeardWitness.lean) shows a file that meets all its conditions together (`example_scans`).
   Both are about the x86-64 `RelocScan` itself. The loops are fast because one relocation and one section have
   `#[inline(always)]` functions of their own, and all that lists further errors is in functions apart.
   [What it assumes](lean-linker-roadmap.md#stream-10-rust-equivalence).
