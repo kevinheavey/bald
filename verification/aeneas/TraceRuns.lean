@@ -19,7 +19,7 @@ def input : Slice Std.U8 := bytes (small 3#u8)
 /-- Bald finds this table wherever it looks. -/
 instance (priority := high) : Calls Unit := by
   constructor
-  case function12 => exact fun _ _ => ok (.Ok input)
+  case function13 => exact fun _ _ => ok (.Ok input)
   all_goals intros; exact fail .panic
 
 def object_ : bald_input_types.ObjectFile := {object with symbols := .from [⟨0#u32,2#u8,0#u8,1#u16,0#u64,16#u64⟩] (by scalar_tac)}
