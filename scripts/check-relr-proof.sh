@@ -214,6 +214,8 @@ check_dynamic_programs() {
     cargo build --locked -p bald-args --example show_options && python3 verification/argument_stage.py "${CARGO_TARGET_DIR:-target}/debug/examples/show_options" "$out/ArgumentStageMain"
     python3 verification/selection_stage.py "$out/SelectionStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
     python3 verification/unwind_stage.py "$out/UnwindStageMain" --bald "$linker" --only sort-pie start-static start-pie start-shared aimed cxx-pie --random 60 --seed 2000000
+    python3 verification/link_reference_covered.py "$out/LinkReferenceCoveredMain" --minimum 100
+    python3 verification/link_reference_covered.py "$out/LinkReferenceCoveredMain" --dynamic --minimum 90
     python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker"
     python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker" --seed 3000000
     python3 verification/system_link_meaning_random.py "$out/SystemLinkMeaningMain" --linker "$out/LinkReferenceLinker" --bald "$linker" --seed 4000200
