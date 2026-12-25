@@ -67,14 +67,14 @@ with the normal successors and typed writes exported by Aeneas.
 * [GotFlow](../verification/aeneas/control/GotFlow.lean) checks dense and
   sparse insertion, addend lookup and the symbolic fast path predicates.
 * [FlowSlots](../verification/aeneas/control/FlowSlots.lean) follows the
-  fast path, its failure exits and the ordinary loop over the nine entry
-  kinds in the x86-64 model.
+  fast path, its failure exits and the ordinary loop with the place of each
+  relocation. [TlsRecords](../verification/aeneas/TlsRecords.lean) proves which ones an entry gets.
 * [Flow](../verification/aeneas/control/Flow.lean) checks dispatch,
   import and COPY selection and IFUNC placement. The GLOB_DAT, symbolic record and PLT offset equations hold for
   arbitrary operands under the successful arithmetic model.
 
 The checks reverse branch successors and change typed operands, including
-the TLS threshold, record widths and symbol sentinels. The mutations run
+record widths and symbol sentinels. The mutations run
 after extraction, independently of the source fingerprints.
 With the standalone Lean modules on `LEAN_PATH`, run
 `python3 verification/dyn_flow_native.py`. The repository proof script
