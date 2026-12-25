@@ -92,8 +92,8 @@ theorem one_each {b : ByteArray} {f : FileInfo} {s : Section} : ∀ {ps : List N
       obtain rfl : i = off := by omega
       exact this
 
-/-- **The FDEs of an accepted section are the reference's records**, one for one and in order. -/
-theorem reads {files : List ByteArray} {p : Part} {rs : List Frames.Record} (ok : Frames.read files p = .ok rs) :
+/-- **The FDEs of an accepted section are the reference's records**, one for one and in order. The names of symbols in the section don't matter. -/
+theorem reads {files : List ByteArray} {p : Part} {rs : List Frames.Record} (ok : Frames.read files { p with labels := [] } = .ok rs) :
     ∃ b f s, files[p.block.id/LinkIndex.stride]? = some b ∧ readInfoAs 8 1 b = .ok f ∧
       f.sections[p.block.id%LinkIndex.stride]? = some s ∧ Cfi.valid b f s (rowOffsets f s) = true ∧
       ∀ dropped is, FrameParsed.Told b f s dropped 24 (rowOffsets f s) is →
@@ -119,17 +119,46 @@ def Valid (files : List ByteArray) (p : Part) : Prop :=
   ∃ b f s, files[p.block.id/LinkIndex.stride]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ f.sections[p.block.id%LinkIndex.stride]? = some s ∧
     Cfi.valid b f s (rowOffsets f s) = true
 
-theorem all_valid {files : List ByteArray} : ∀ {ps : List Part} {rss : List (List Frames.Record)}, ps.mapM (Frames.read files) = .ok rss →
-    ∀ p ∈ ps, Valid files p
-  | [], _, _, _, m => by cases m
-  | q :: ps, _, read, p, m => by
+/-- The section is only an end mark, as in `crtend.o`. -/
+def Ended (files : List ByteArray) (p : Part) : Prop :=
+  ∃ b f s, files[p.block.id/LinkIndex.stride]? = some b ∧ readInfoAs 8 1 b = .ok f ∧ f.sections[p.block.id%LinkIndex.stride]? = some s ∧
+    s.size = 4 ∧ s.start+4 ≤ b.size ∧ rowOffsets f s = [] ∧ Relr.Store.read (bytes b) s.start 4 = [0,0,0,0]
+
+/-- The records of the section `p`. A link in ordinary mode also takes end marks, and sections with names in them, as in `crtbeginT.o`. -/
+def Gave (files : List ByteArray) (p : Part) (rs : List Frames.Record) : Prop :=
+  Frames.read files { p with labels := [] } = .ok rs ∨ Ended files p ∧ rs = []
+
+theorem unnamed {files : List ByteArray} {p : Part} {rs : List Frames.Record} (ok : Frames.read files p = .ok rs) :
+    Frames.read files { p with labels := [] } = .ok rs := by
+  have none_ : p.labels = [] := by
+    unfold Frames.read at ok
+    obtain ⟨_,need_,_⟩ := both ok
+    exact List.isEmpty_iff.mp (needs need_)
+  rw [← none_]; exact ok
+
+theorem all_gave {files : List ByteArray} : ∀ {ps : List Part} {rss : List (List Frames.Record)}, ps.mapM (Frames.read files) = .ok rss →
+    List.Forall₂ (Gave files) ps rss
+  | [], _, read => by
+    simp only [List.mapM_nil,pure,Except.pure,Except.ok.injEq] at read
+    subst read; exact .nil
+  | p :: ps, _, read => by
+    rw [List.mapM_cons] at read
+    obtain ⟨rs,first,read⟩ := both read
+    obtain ⟨rss,rest,read⟩ := both read
+    simp only [pure,Except.pure,Except.ok.injEq] at read
+    subst read
+    exact .cons (.inl (unnamed first)) (all_gave rest)
+
+theorem all_valid {files : List ByteArray} {ps : List Part} {rss : List (List Frames.Record)} (read : ps.mapM (Frames.read files) = .ok rss) :
+    ∀ p ∈ ps, Valid files p := by
+  induction ps generalizing rss with
+  | nil => simp
+  | cons q ps ih =>
     rw [List.mapM_cons] at read
     obtain ⟨_,first,read⟩ := both read
     obtain ⟨_,rest,_⟩ := both read
-    rcases List.mem_cons.mp m with rfl | m
-    · obtain ⟨b,f,s,file,info,section_,valid,_⟩ := reads first
-      exact ⟨b,f,s,file,info,section_,valid⟩
-    · exact all_valid rest p m
+    obtain ⟨b,f,s,file,info,section_,valid,_⟩ := reads (unnamed first)
+    exact List.forall_mem_cons.mpr ⟨⟨b,f,s,file,info,section_,valid⟩,ih rest⟩
 
 /-- The walk over the section `p` gave the FDEs `is`, where the link keeps the code sections of `kept`. -/
 def Walked (files : List ByteArray) (kept : Nat → Bool) (p : Part) (is : List FrameParse.Item) : Prop :=
@@ -150,8 +179,14 @@ def Shows (files : List ByteArray) (x : Part × FrameParse.Item) (r : Frames.Rec
 def live (p : Part) (is : List FrameParse.Item) : List (Part × FrameParse.Item) := (is.filter (·.stays)).map (p,·)
 
 theorem part_live {files : List ByteArray} {kept : Nat → Bool} {p : Part} {is : List FrameParse.Item} {rs : List Frames.Record}
-    (ok : Frames.read files p = .ok rs) (walked : Walked files kept p is) :
+    (ok : Gave files p rs) (walked : Walked files kept p is) :
     List.Forall₂ (Shows files) (live p is) (rs.filter fun r => kept r.code) := by
+  rcases ok with ok | ⟨⟨b,f,s,file,info,section_,_,_,none_,_⟩,rfl⟩
+  rotate_left
+  · have := walked b f s file info section_
+    rw [none_] at this
+    obtain rfl : is = [] := this
+    exact .nil
   obtain ⟨b,f,s,file,info,section_,valid,same⟩ := reads ok
   have all := same _ is (walked b f s file info section_)
   clear walked same ok
@@ -167,19 +202,22 @@ theorem part_live {files : List ByteArray} {kept : Nat → Bool} {p : Part} {is 
 
 /-- **Of all sections together, the FDEs that stay are the reference's records whose code the link keeps**, in the same order. -/
 theorem link_live {files : List ByteArray} {kept : Nat → Bool} : ∀ {ps : List Part} {rss : List (List Frames.Record)}
-    {iss : List (List FrameParse.Item)}, ps.mapM (Frames.read files) = .ok rss → List.Forall₂ (Walked files kept) ps iss →
+    {iss : List (List FrameParse.Item)}, List.Forall₂ (Gave files) ps rss → List.Forall₂ (Walked files kept) ps iss →
     List.Forall₂ (Shows files) ((ps.zip iss).flatMap fun x => live x.1 x.2) (rss.flatten.filter fun r => kept r.code)
-  | [], _, _, read, .nil => by
-    simp only [List.mapM_nil,pure,Except.pure,Except.ok.injEq] at read
-    subst read; exact .nil
-  | p :: ps, _, _, read, .cons one more => by
-    rw [List.mapM_cons] at read
-    obtain ⟨rs,first,read⟩ := both read
-    obtain ⟨rss,rest,read⟩ := both read
-    simp only [pure,Except.pure,Except.ok.injEq] at read
-    subst read
+  | [], _, _, .nil, .nil => .nil
+  | p :: ps, _, _, .cons first rest, .cons one more => by
     simp only [List.zip_cons_cons,List.flatMap_cons,List.flatten_cons,List.filter_append]
     exact List.rel_append (part_live first one) (link_live rest more)
+
+/-- Records come only from sections that begin with a CIE. -/
+theorem some_valid {files : List ByteArray} {kept : Nat → Bool} {p : Part} {is : List FrameParse.Item} {rs : List Frames.Record}
+    (ok : Gave files p rs) (walked : Walked files kept p is) (some_ : is ≠ []) : Valid files p := by
+  rcases ok with ok | ⟨⟨b,f,s,file,info,section_,_,_,none_,_⟩,_⟩
+  · obtain ⟨b,f,s,file,info,section_,valid,_⟩ := reads ok
+    exact ⟨b,f,s,file,info,section_,valid⟩
+  · have := walked b f s file info section_
+    rw [none_] at this
+    exact absurd this some_
 
 #print axioms reads
 #print axioms one_each

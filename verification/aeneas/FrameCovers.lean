@@ -1,5 +1,6 @@
 import FrameInputs
 import LinkReferenceLocal
+import LinkReferenceTargets
 
 /-! `UnwindClaim.covers`: each FDE that the reference takes from the inputs describes a part of the program. It is
 in one live, executable section, which contains its whole range. -/
@@ -30,7 +31,7 @@ theorem part_from {idx : Nat} {b : ByteArray} {mode : ReadMode} {f : FileInfo} {
   obtain ⟨rfl,_⟩ := h
   exact ⟨rfl,rfl,rfl,rfl⟩
 
-theorem unit_from {idx : Nat} {b : ByteArray} {u : UnitFile} (ok : unitFile idx b .runtime = .ok u) :
+theorem unit_from {mode : ReadMode} (static : Targets.Static mode) {idx : Nat} {b : ByteArray} {u : UnitFile} (ok : unitFile idx b mode = .ok u) :
     ∀ p ∈ u.parts, ∃ f s, readInfoAs 8 1 b = .ok f ∧ s ∈ f.sections.toList ∧
       p.block.id = s.index + LinkIndex.stride * idx ∧ p.size = s.size ∧ p.flags = s.flags ∧ p.zeroFill = (s.kind == 8) := by
   obtain ⟨⟨unit,sizes⟩,read,rest⟩ := bind_read ok
@@ -40,7 +41,8 @@ theorem unit_from {idx : Nat} {b : ByteArray} {u : UnitFile} (ok : unitFile idx 
   obtain ⟨f,parsed,rest⟩ := bind_read read
   obtain ⟨md,_,rest⟩ := bind_read rest
   obtain ⟨rows,mapped,h⟩ := bind_read rest
-  simp only [show (ReadMode.runtime == .picRuntime) = false from rfl,Bool.false_eq_true,ite_false,
+  have static : (mode == .picRuntime) = false := by rcases static with rfl | rfl <;> rfl
+  simp only [static,Bool.false_eq_true,ite_false,
     pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at h
   obtain ⟨rfl,rfl⟩ := h
   intro p mem
@@ -49,8 +51,8 @@ theorem unit_from {idx : Nat} {b : ByteArray} {u : UnitFile} (ok : unitFile idx 
   exact ⟨f,s,parsed,hs,part_from row⟩
 
 /-- Every part of the program is a common symbol or comes from an input section. -/
-theorem parts_from {reg arc : List ByteArray} {gc : Bool} {opt : LinkOptions} {j : Job}
-    (ok : parseWith reg arc gc opt .runtime = .ok j) : ∀ p ∈ j.parts, Allocated j p ∨ From (reg ++ arc) p := by
+theorem parts_from {mode : ReadMode} (static : Targets.Static mode) {reg arc : List ByteArray} {gc : Bool} {opt : LinkOptions} {j : Job}
+    (ok : parseWith reg arc gc opt mode = .ok j) : ∀ p ∈ j.parts, Allocated j p ∨ From (reg ++ arc) p := by
   obtain ⟨⟨i,parts,absolute⟩,read,rest⟩ := bind_read ok
   obtain ⟨units,loaded,more⟩ := bind_read read
   obtain ⟨live,mapped,active⟩ := loaded_units loaded
@@ -80,7 +82,7 @@ theorem parts_from {reg arc : List ByteArray} {gc : Bool} {opt : LinkOptions} {j
     cases h : live idx with
     | false => rw [empty h] at present; contradiction
     | true => rfl
-  obtain ⟨f,s,file,hs,facts⟩ := unit_from (full take) q present
+  obtain ⟨f,s,file,hs,facts⟩ := unit_from static (full take) q present
   exact ⟨idx,b,f,s,List.mk_mem_indexed_iff_getElem?.mp orig,file,hs,facts⟩
 
 /-- The section that a record of an input names, and the room that it has there. -/
@@ -149,6 +151,15 @@ theorem same_section {files : List ByteArray} {j : Job} {p : LinkObjects.Part} (
       rwa [Nat.and_assoc] at this
     simp [partPermissions,flags',exec,still]
 
+/-- An unwind record in the job's files that names a part of the job covers code in it. -/
+theorem covered {mode : ReadMode} (static : Targets.Static mode) {reg arc : List ByteArray} {gc : Bool} {opt : LinkOptions} {j : Job}
+    (parsed : parseWith reg arc gc opt mode = .ok j) {p q : LinkObjects.Part} (own : p ∈ j.parts) {rs : List Record}
+    (read : Frames.read (reg ++ arc) q = .ok rs) {a : Record} (mem : a ∈ rs) (id : p.block.id = a.code) :
+    partPermissions p = 5 ∧ p.zeroFill = false ∧ 0 < a.len ∧ a.addend + a.len ≤ p.size := by
+  obtain ⟨idx,b,f,n,text,file,info,row,code,kind,flags,some_,fit⟩ := read_target read a mem
+  obtain ⟨perm,file_,size⟩ := same_section (parts_from static parsed p own) file info row (id.trans code) kind flags
+  exact ⟨perm,file_,some_,by rw [size]; exact fit⟩
+
 /-- **Each unwind record covers a function of the program.** -/
 theorem covers {r : Request} {x : Frames.Audit.Input} (ok : Frames.Audit.prepare r = .ok x) : Frames.Audit.InCode x := by
   unfold Frames.Audit.prepare at ok
@@ -176,12 +187,11 @@ theorem covers {r : Request} {x : Frames.Audit.Input} (ok : Frames.Audit.prepare
     have id := beq_iff_eq.mp id
     obtain ⟨rs,hrs,har⟩ := List.mem_flatten.mp raw
     obtain ⟨q,_,done⟩ := FrameInputs.from_mapM read rs hrs
-    obtain ⟨idx,b,f,n,text,file,info,row,code,kind,flags,some_,fit⟩ := read_target done a har
     have own : p ∈ j'.parts := by
       simp only [List.partition_eq_filter_filter] at hp
       exact List.mem_of_mem_filter (List.mem_of_mem_filter hp)
-    obtain ⟨perm,file_,size⟩ := same_section (parts_from parsed p own) file info row (id.trans code) kind flags
-    exact ⟨p,hp,id,perm,file_,some_,by rw [size]; exact fit⟩
+    exact ⟨p,hp,id,covered (.inr rfl) parsed own done har id⟩
 
+#print axioms covered
 #print axioms covers
 end FrameCovers
