@@ -509,3 +509,36 @@ fn an_edit_that_keeps_a_weak_string_merged_with_others_is_patched() {
         );
     }
 }
+
+/// Such a string goes with the last object that has it, also if a patch laid that object out before, whole or for a
+/// section that nothing used: the image kept the string, and a weak reference still found it.
+#[test]
+fn a_weak_string_goes_from_an_object_that_a_patch_laid_out() {
+    let main = "#include <stdio.h>\nextern char mark[] __attribute__((weak));\nchar *volatile seen = mark;\n\
+                int f(int); int g(int);\n\
+                int main(void) { printf(\"%s %d %d\\n\", seen ? seen : \"none\", f(1), g(2)); return 0; }";
+    let mark = "__asm__(\".pushsection .rodata.str1.1,\\\"aMS\\\",@progbits,1\\n.weak mark\\n.type mark, @object\\n\
+                .size mark, 5\\nmark: .string \\\"here\\\"\\n.popsection\");\n";
+    let first = "int unused(int x) { return x - 9; }\nint f(int x) { return x + 3; }\n";
+    let edited = "int puts(const char *); int unused(int x) { return x - 9; }\n\
+                  int h(int x) { puts(\"more\"); return x * 7; }\nint f(int x) { return h(x) + h(x + 1); }\n";
+    let (marked, edited_marked) = (format!("{mark}{first}"), format!("{mark}{edited}"));
+    let g = "int g(int x) { return x; }";
+    let uses_more = "int unused(int); extern int more; int g(int x) { return unused(x) + more; }\nint more = 2;";
+    for (earlier, link) in [(("f.c", edited_marked.as_str()), None), (("g.c", uses_more), Some("-Wl,--gc-sections"))] {
+        let links = std::cell::Cell::new(0);
+        let mut options = vec!["-Wl,--stats"];
+        options.extend(link);
+        compare(
+            (&["-O1", "-ffunction-sections"], &options),
+            &[("main.c", main), ("f.c", &marked), ("g.c", g)],
+            &[earlier, ("f.c", edited)],
+            |image, output| {
+                // The third link is the relink of the earlier edit.
+                let relink = links.replace(links.get() + 1) == 2;
+                let patched = String::from_utf8_lossy(&output.stderr).contains("incremental re-place: ");
+                (printed(image).expect("the program runs"), !relink || patched)
+            },
+        );
+    }
+}
