@@ -1,0 +1,32 @@
+stream	module	theorem	hypotheses
+10	LinkRoutesMir	LinkRoutes.starts	own:LinkSchedule.Returns
+10	LinkRoutes	LinkRoutes.possible	equation own:LinkRoutes.Does shared
+80	LinkReferenceArchives	LinkReference.Sequence.Mixed.finish_fits	own:LinkResolve.Fits
+80	LinkReferenceNoted	LinkReference.Equivalence.Asks.note	own:LinkReference.Equivalence.Asks
+80	LinkReferenceRenumber	LinkObjects.index_same	equation shared
+80	LinkReferenceStages	LinkReference.Sequence.command_links	own:LinkReference.Sequence.Plain equation quantifier shared
+80	LinkResolveAgreed	LinkResolve.Agreed.same	own:LinkResolve.Agreed library:List.Nodup quantifier own:LinkResolve.Run shared
+80	LinkResolveArchives	LinkResolve.Agrees.exact	own:LinkResolve.Agrees own:LinkResolve.Links shared
+80	LinkResolveOrder	LinkResolve.Queued.ordered	equation own:LinkResolve.Alone library:List.Nodup quantifier own:LinkResolve.Queued library:List.Sublist shared
+80	LinkResolveOrder	LinkResolve.Queued.same	own:LinkResolve.Alone quantifier own:LinkResolve.Queued shared
+81	LinkReferenceCommanded	LinkReference.Targets.commanded	own:LinkReference.Targets.Static equation quantifier library:Membership.mem library:List.Nodup shared
+81	LinkReferenceGroupRows	LinkReference.Targets.read_null	equation library:Membership.mem shared
+81	LinkReferenceNameRows	LinkReference.Targets.common_parts	equation library:Membership.mem shared
+81	LinkReferenceNameRows	LinkReference.Targets.moved_rows	own:LinkReference.Targets.KeepsNames quantifier shared
+82	LinkReferenceMoved	LinkReference.Edited.prepared_reads	own:LinkReference.Equivalence.Prepared equation shared
+82	LinkReferenceNamedLive	LinkReference.Named.Reason.reached	quantifier own:LinkReference.Named.Reason shared
+82	LinkReferenceNamedLive	LinkReference.Named.Resolves.hints	own:LinkReference.Named.Resolves library:Membership.mem shared
+82	LinkReferenceNamedLive	LinkReference.Named.Resolves.reasons	own:LinkReference.Named.Resolves equation own:LinkResolve.Reach shared
+82	LinkReferenceNamedLive	LinkReference.Named.reasons	equation own:LinkResolve.Reach shared
+84	LinkReferenceMoved	LinkReference.Edited.prepared_moved	own:LinkReference.Equivalence.Prepared equation shared
+84	LinkReferenceMoved	LinkReference.Edited.read_single	equation library:Membership.mem shared
+84	LinkReferencePartSites	LinkObjects.parse_shape	library:Or equation library:Membership.mem shared
+85	LinkReferenceNamedValues	LinkReference.Named.Resolves.revalue	own:LinkReference.Named.Resolves equation own:LinkReference.Named.Leaves quantifier shared
+86	LinkMovedRows	LinkReference.Edited.sameRows_sound	equation quantifier shared
+86	LinkTlsRows	LinkReference.TlsLower.handled	quantifier
+86	LinkTlsRows	LinkReference.TlsLower.lower_rows	equation library:Membership.mem shared
+120	DriverStages	LinkReference.Equivalence.driver_system	own:LinkReference.Equivalence.Correct quantifier own:LinkRoutes.Threads own:LinkReference.Equivalence.Drives shared
+120	JoinWitness	LinkReference.Equivalence.JoinWitness.same_file	own:LinkReference.Equivalence.Linked
+127	SystemLinkFrameRecords	SystemLink.Frames.headers	equation library:Membership.mem shared
+127	SystemLinkFrameRecords	SystemLink.Frames.split	equation
+120	ClaimStages	LinkReference.Equivalence.join	own:LinkReference.Equivalence.Correct
