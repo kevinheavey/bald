@@ -44,12 +44,13 @@ instance : Calls Unit := by
   case function20 => exact fun _ x _ => x
   case function28 => exact ok ⟨false,false,false,false,false⟩
   case function29 => exact fun _ _ _ _ => ok (.Ok empty)
-  case function30 => exact fun _ _ _ => ok ()
-  case function31 => exact fun _ _ _ _ o _ _ f => ok (.Ok (some ⟨.new _,.new _,0#usize⟩),o,f)
-  case function32 => exact fun _ eh => ok (.Ok (),eh)
-  case function35 => exact fun _ _ => ok (.Ok (.new _))
-  case function36 => exact fun _ _ => ok (.Ok (.Full (.new _)))
-  case function37 => exact fun _ parts => if h : (parts.val.map (·.val)).flatten.length ≤ Std.Usize.max then ok (.from _ h) else fail .panic
+  case function30 => exact fun _ _ _ _ _ => ok (.Ok empty)
+  case function31 => exact fun _ _ _ => ok ()
+  case function32 => exact fun _ _ _ _ o _ _ f => ok (.Ok (some ⟨.new _,.new _,0#usize⟩),o,f)
+  case function33 => exact fun _ eh => ok (.Ok (),eh)
+  case function36 => exact fun _ _ => ok (.Ok (.new _))
+  case function37 => exact fun _ _ => ok (.Ok (.Full (.new _)))
+  case function38 => exact fun _ parts => if h : (parts.val.map (·.val)).flatten.length ≤ Std.Usize.max then ok (.from _ h) else fail .panic
   all_goals intros; exact fail .panic
 
 def names : bald_resolve_types.Resolution := by
@@ -119,7 +120,7 @@ def FrameOutputPlan : Option (List Bool) := [false,true].mapM fun lld =>
   | _ => none
 
 /-- Whether a section gets a plan of the header, if the link tracks one and if it does not. -/
-def FrameSmallLinkTrack : Option (List Bool) := [true,false].mapM fun track =>
+def FrameWholeLinkTrack : Option (List Bool) := [true,false].mapM fun track =>
   match (parse_tracked track (.from [object] (by scalar_tac)) names (.from [.new _] (by scalar_tac)) ⟨0#u32,0#u32⟩ object ⟨false,false,true,false⟩).match with
   | .ok (.Ok (_,_,_,proof)) => some proof.isSome
   | _ => none

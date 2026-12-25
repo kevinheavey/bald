@@ -20,7 +20,13 @@ bald-error.workspace = true
 bald-error-core.workspace = true
 bald-input-types.workspace = true
 bald-layout-script-types.workspace = true
+bald-par.workspace = true
+bald-parallel-write.workspace = true
+rayon.workspace = true
 rustc-hash.workspace = true
+
+[dev-dependencies]
+bald-test-support-par.workspace = true
 
 [lints]
 workspace = true

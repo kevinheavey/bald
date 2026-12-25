@@ -1867,12 +1867,21 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `bald-eh-frame-collect`, which small links use. By `collected`, the output has every FDE of the inputs in order and each CIE once. Each FDE names an equal CIE before it.
   The records lie one after another, then follow 4 zero bytes. A hash map is a list of its entries. `collect_serial`
   takes any type of key, so Aeneas does not see that the keys borrow from the inputs.
+- [FrameParallel](../verification/aeneas/FrameParallel.lean) checks `collect_parallel`, which links with 65,536 records or more use. By
+  `gathered`, it returns what `collected` says, whatever its workers do. The passes have a module each:
+  [FrameCount](../verification/aeneas/FrameCount.lean) (the FDEs and CIEs of a section, and which CIEs are the first of their kind),
+  [FrameFirsts](../verification/aeneas/FrameFirsts.lean) (the first CIE for each key),
+  [FrameStarts](../verification/aeneas/FrameStarts.lean) (where each section starts, and the output record of each CIE) and
+  [FrameRun](../verification/aeneas/FrameRun.lean) (the records of a section).
+  [FrameShare](../verification/aeneas/FrameShare.lean) and [FrameWhole](../verification/aeneas/FrameWhole.lean) cut the output of
+  `collect_serial` into what each section adds. The model of `bald_parallel_write::runs::collect` returns only if each run gives, and
+  says that it gives, exactly the records up to the start of the next one.
 - [FrameParse](../verification/aeneas/FrameParse.lean) and [FrameParsed](../verification/aeneas/FrameParsed.lean) check
   `walk::records`, which finds the records of one input section. By `records_exact`, if the reference accepts the section,
   the walk returns its CIE and in order exactly the FDEs whose functions the link keeps, or nothing if it keeps none. The
   reader and the CIE parser are their own translations, and this holds for every policy of GNU ld and ld.lld. Assumed:
   the answers of the input (`Asks`), that the section is below 4 GiB, and that the observer takes what it is shown (`Takes`).
-  [FrameSerial](../verification/aeneas/FrameSerial.lean) joins it to `collect_serial`: by `serial`, a small link keeps
+  [FrameSerial](../verification/aeneas/FrameSerial.lean) joins it to the collectors: by `serial` and `parallel`, the output has
   every live FDE of these sections and no other.
 - [FrameFile](../verification/aeneas/FrameFile.lean) says what `walk::records` gives for any input section, with several CIEs, such as those of C++ functions with an
   exception table, and any number of relocations. By `collects`, if the Lean linker reads the records of the section (`Frames.records`) and each FDE names its
@@ -1902,23 +1911,22 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   `bald-eh-frame-plan`. By `tracks`, `observe` returns for each FDE that the walk shows it, and by `ends`, `finish` returns
   a plan of no more FDEs than that. `observe` need not return for others: its count can overflow, and `classify` panics
   on an unknown file. Assumed: `Box::default` holds the default value (`Boxes`).
-- [FrameOutput](../verification/aeneas/FrameOutput.lean) and [FrameSmallLink](../verification/aeneas/FrameSmallLink.lean)
+- [FrameOutput](../verification/aeneas/FrameOutput.lean) and [FrameWholeLink](../verification/aeneas/FrameWholeLink.lean)
   check `collect_with_policy`, which calls `parse_section` for each input section in parallel. By `inputs`, these are the
-  sections that the layout placed in `.eh_frame`, in the order of the link. By `small_link`, if they have fewer than 65,536
-  records, it returns what `collect_serial` makes of the CIE and the kept FDEs of each, and `finds` gets these from
-  `parse_exact`. With 65,536 records or more Bald calls `collect_parallel`, which has no proof. Assumed: `par_flatten`
-  joins its lists, and printing a warning returns.
+  sections that the layout placed in `.eh_frame`, in the order of the link. By `whole_link`, it returns what
+  `collect_serial` or, from 65,536 records on, `collect_parallel` makes of the CIE and the kept FDEs of each, and `finds` gets these
+  from `parse_exact`. There may be up to 2^32 records. Assumed: `par_flatten` joins its lists, and printing a warning returns.
 - [FramePlan](../verification/aeneas/FramePlan.lean) proves that the plans of the sections then join. By `appends`,
   `HeaderPlanBuilder::append` returns if the counts add up to a `usize`. Assumed: a hash map can be made from finitely many pairs.
 - [FrameReads](../verification/aeneas/FrameReads.lean) compares these FDEs with the records that the reference reads
   (`Frames.read`). By `reads`, they match one for one in each accepted section. By `link_live`, the FDEs that stay in all
   sections together are the reference's records whose code the link keeps, in the same order and with the same bytes.
-- [FrameRecords](../verification/aeneas/FrameRecords.lean) joins these for small links. By `gathered`, `collect_serial`
+- [FrameRecords](../verification/aeneas/FrameRecords.lean) joins these. By `gathered`, the collector
   returns one CIE and then those records, in order and without gaps, or nothing if there are none. By `records`, they meet
   most of what `FrameClaims.Records` asks for. What is left there is about the layout: both sections are loaded, `.eh_frame`
   has room and is below 4 GiB, and the index has one row for each record.
 - [FrameCollected](../verification/aeneas/FrameCollected.lean): by `reference_records`, `collect_with_policy` returns the reference's
-  records whose code the link keeps, if there are fewer than 65,536 with their CIEs. `Read` says what this takes from the
+  records whose code the link keeps. `Read` says what this takes from the
   parser of objects and the layout: the bytes, relocations and symbols of each section, a placement for each, and that the reference's list of sections is Bald's.
 - [FrameRuns](../verification/aeneas/FrameRuns.lean) checks how threads share `.eh_frame` (`bald-eh-frame-runs`).
   By `in_order_exact`, `in_order` answers yes exactly if each record ends before the next one starts and the last

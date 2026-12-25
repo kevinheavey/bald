@@ -1,10 +1,10 @@
 import FramePlan
 import FrameSerial
 
-/-! For a link with few records, `collect_with_policy` returns what the collector makes of the records that the reference reads. -/
+/-! `collect_with_policy` returns what the collector makes of the records that the reference reads. -/
 open Aeneas Aeneas.Std Result bald_eh_frame
 open bald_input_types (InputSectionId)
-namespace FrameSmallLink
+namespace FrameWholeLink
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 deriving instance DecidableEq for bald_got_key.GotTarget
@@ -77,13 +77,21 @@ def frag (f : _root_.bald_eh_frame_collect.bald_layout_script_types.Frag) : bald
 def Same (eh : bald_layout_script_types.EhFrames) (by_ : _root_.bald_eh_frame_collect.bald_layout_script_types.EhFrames (σ := FrameParsed.Shipped)) : Prop :=
   eh.frags.val = by_.frags.val.map frag ∧ eh.size = by_.size ∧ eh.fde_count = by_.fde_count
 
-/-- The collector of small links that `collect_with_policy` calls is the shipped one. -/
+/-- The collector for small links that `collect_with_policy` calls is the shipped one. -/
 def Serial (σ : Type) [Foreign σ] [Calls σ] : Prop :=
   ∀ (all : Slice InputSectionId) (ids : Slice _root_.bald_eh_frame_collect.bald_input_types.InputSectionId) (kept : alloc.vec.Vec FrameOutput.Keys)
     (given : alloc.vec.Vec (alloc.vec.Vec _root_.bald_eh_frame_collect.Rec × alloc.vec.Vec CieKey)) by_, ids.val = all.val.map ident →
     kept.val = given.val.map (fun k => (FrameSection.records k.1,k.2)) →
     _root_.bald_eh_frame_collect.collect_serial (σ := FrameParsed.Shipped) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash ids given = ok (.Ok by_) →
     ∃ eh, bald_eh_frame.bald_eh_frame_collect.collect_serial (σ := σ) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash all kept = ok (.Ok eh) ∧ Same eh by_
+
+/-- So is the one for large links. -/
+def Parallel (σ : Type) [Foreign σ] [Calls σ] : Prop :=
+  ∀ (par : bald_par.Par) (all : Slice InputSectionId) (ids : Slice _root_.bald_eh_frame_collect.bald_input_types.InputSectionId) (kept : Slice FrameOutput.Keys)
+    (given : Slice (alloc.vec.Vec _root_.bald_eh_frame_collect.Rec × alloc.vec.Vec CieKey)) by_, ids.val = all.val.map ident →
+    kept.val = given.val.map (fun k => (FrameSection.records k.1,k.2)) →
+    _root_.bald_eh_frame_collect.parallel.collect_parallel (σ := FrameParsed.Shipped) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash par ids given = ok (.Ok by_) →
+    ∃ eh, bald_eh_frame.bald_eh_frame_collect.parallel.collect_parallel (σ := σ) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash par all kept = ok (.Ok eh) ∧ Same eh by_
 
 /-- `parse_section` found the CIE and the FDEs `x` in the section `s`. -/
 def Finds (Held : Nat → bald_eh_frame_plan.Tracker → Prop) (track : Bool) (files : Slice bald_input_types.ObjectFile) (resolution : bald_resolve_types.Resolution)
@@ -139,20 +147,16 @@ theorem lists {Held : Nat → bald_eh_frame_plan.Tracker → Prop} {track : Bool
       · exact fun t is => ⟨_,by dsimp only; rw [same,size]; split <;> simp_all,held t is⟩
       · exact told y mem
 
-/-- **Below 65,536 records `collect_with_policy` returns what the serial collector makes of the CIE and the kept FDEs of each input
-section.** -/
-theorem small_link (linked : FrameOutput.Linked σ) (nothing : bald_eh_frame.bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default (σ := σ) = ok ⟨false,false,false,false,false⟩)
-    (serial : Serial σ) (par : bald_par.Par) (d : bald_args_diagnostics.Diagnostics) (files : Slice bald_input_types.ObjectFile)
+/-- **`collect_with_policy` returns the CIEs and the kept FDEs of all input sections**, and each FDE names an equal CIE. -/
+theorem whole_link (linked : FrameOutput.Linked σ) (nothing : bald_eh_frame.bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default (σ := σ) = ok ⟨false,false,false,false,false⟩)
+    (serial : Serial σ) (parallel : Parallel σ) (par : bald_par.Par) (d : bald_args_diagnostics.Diagnostics) (files : Slice bald_input_types.ObjectFile)
     (resolution : bald_resolve_types.Resolution) (placements : Slice (Slice bald_layout_placement.Placement)) (p : bald_eh_frame.bald_eh_frame_policy.Policy)
     {Held : Nat → bald_eh_frame_plan.Tracker → Prop} (ends : (p.header && !p.lld) = true → FramePlan.Ends Held)
     {sections : alloc.vec.Vec InputSectionId} (inputs : input_sections (σ := σ) par placements = ok sections)
     (starts : ∀ s ∈ sections.val, FrameOutput.Starts (σ := σ) files s) {xs : List (FrameSerial.Input CieKey)}
     (finds : List.Forall₂ (Finds (σ := σ) Held (p.header && !p.lld) files resolution placements p) sections.val xs)
-    (few : count xs < 65536) :
-    ∃ eh by_ ids given, collect_with_policy (σ := σ) par d files resolution placements p = ok (.Ok eh) ∧ ids.val = sections.val.map ident ∧
-      ids.val.length = given.val.length ∧ FrameGather.count given.val = count xs ∧
-      _root_.bald_eh_frame_collect.collect_serial (σ := FrameParsed.Shipped) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash ids given = ok (.Ok by_) ∧
-      List.Forall₂ FrameSerial.Gives xs (ids.val.zip given.val) ∧
+    (few : count xs < 4294967295) (room : sections.val.length < Std.Usize.max) :
+    ∃ eh by_, collect_with_policy (σ := σ) par d files resolution placements p = ok (.Ok eh) ∧ FrameSerial.Made (σ := FrameParsed.Shipped) by_ xs ∧
       eh.frags.val = by_.frags.val.map frag ∧ eh.size = by_.size ∧ (eh.table ≠ .Omit → eh.fde_count = by_.fde_count) := by
   obtain ⟨zs,ys,parsed,keys_,gives,sum,told⟩ := lists finds
   obtain ⟨header,last,begins,joins⟩ := FramePlan.planned ends ys told (by omega)
@@ -160,10 +164,10 @@ theorem small_link (linked : FrameOutput.Linked σ) (nothing : bald_eh_frame.bal
     have := congrArg List.length keys_
     simp only [List.length_map] at this
     rw [parsed.length_eq,this]
-  have room : zs.length ≤ Std.Usize.max := by rw [← len]; exact sections.property
-  let given : alloc.vec.Vec (alloc.vec.Vec _root_.bald_eh_frame_collect.Rec × alloc.vec.Vec CieKey) := .from zs room
+  have room_ : zs.length ≤ Std.Usize.max := by rw [← len]; exact sections.property
+  let given : alloc.vec.Vec (alloc.vec.Vec _root_.bald_eh_frame_collect.Rec × alloc.vec.Vec CieKey) := .from zs room_
   let ids : Slice _root_.bald_eh_frame_collect.bald_input_types.InputSectionId := .from (sections.val.map ident) (by simp)
-  let kept : alloc.vec.Vec FrameOutput.Keys := .from (zs.map fun k => (FrameSection.records k.1,k.2)) (by simpa using room)
+  let kept : alloc.vec.Vec FrameOutput.Keys := .from (zs.map fun k => (FrameSection.records k.1,k.2)) (by simpa using room_)
   have g : given.val = zs := by simp [given]
   have i : ids.val = sections.val.map ident := by simp [ids]
   have k : kept.val = zs.map fun k => (FrameSection.records k.1,k.2) := by simp [kept]
@@ -174,12 +178,28 @@ theorem small_link (linked : FrameOutput.Linked σ) (nothing : bald_eh_frame.bal
     rw [this]
     refine congrArg List.sum (List.map_congr_left fun z _ => ?_)
     simp [FrameSection.records]
-  obtain ⟨by_,out,run,_⟩ := FrameSerial.serial (σ := FrameParsed.Shipped) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash key_same ids given
-    (by rw [i,g,List.length_map]; exact len) xs (by rw [i,g]; exact gives) (by rw [g,number]; omega) (by rw [g]; have := bytes_few zs; omega)
-  obtain ⟨eh,serial_,a,b,c⟩ := serial sections.deref ids kept given by_ (by rw [i]; simp [alloc.vec.Vec.deref]) (by rw [k,g]) run
-  obtain ⟨eh',all,a',b',c'⟩ := FrameOutput.collected linked nothing par d files resolution placements p inputs starts parsed begins joins (by rw [sum]; exact few)
-    kept (by rw [k,keys_]) serial_
-  exact ⟨eh',by_,ids,given,all,i,by rw [i,g,List.length_map]; exact len,by rw [g]; exact number,run,by rw [i,g]; exact gives,by rw [a',a],b'.trans b,fun h => (c' h).trans c⟩
+  have long : ids.val.length = given.val.length := by rw [i,g,List.length_map]; exact len
+  have gives : List.Forall₂ FrameSerial.Gives xs (ids.val.zip given.val) := by rw [i,g]; exact gives
+  have few_ : FrameGather.count given.val < 2^32 := by rw [g,number]; omega
+  have small : FrameGather.total given.val+4 < 2^64 := by have := bytes_few given.val; omega
+  have here : sections.deref.val = sections.val := by simp [alloc.vec.Vec.deref]
+  have whole : given.deref.val = given.val := by rw [alloc.vec.Vec.deref,Slice.from_val]
+  obtain ⟨eh,by_,run,made,a,b,c⟩ : ∃ eh by_, FrameOutput.collector σ par (ys.map (·.1.val.length)).sum sections.deref kept = ok (.Ok eh) ∧
+      FrameSerial.Made (σ := FrameParsed.Shipped) by_ xs ∧ Same eh by_ := by
+    unfold FrameOutput.collector
+    split
+    · obtain ⟨by_,run,made⟩ := FrameSerial.parallel (σ := FrameParsed.Shipped) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash key_same par ids given.deref
+        (by rw [whole]; exact long) xs (by rw [whole]; exact gives) (by rw [whole]; exact few_) (by rw [whole]; exact small) (by rw [whole,g,← len]; exact room)
+      obtain ⟨eh,run,same⟩ := parallel par sections.deref ids kept.deref given.deref by_ (by rw [i,here])
+        (by rw [whole,g,alloc.vec.Vec.deref,Slice.from_val,k]) run
+      exact ⟨eh,by_,run,made,same⟩
+    · obtain ⟨by_,run,made⟩ := FrameSerial.serial (σ := FrameParsed.Shipped) CieKey.Insts.CoreCmpEq CieKey.Insts.CoreHashHash key_same ids given
+        long xs gives few_ small
+      obtain ⟨eh,run,same⟩ := serial sections.deref ids kept given by_ (by rw [i,here]) (by rw [k,g]) run
+      exact ⟨eh,by_,run,made,same⟩
+  obtain ⟨eh',all,a',b',c'⟩ := FrameOutput.collected linked nothing par d files resolution placements p inputs starts parsed begins joins (by rw [sum]; omega)
+    kept (by rw [k,keys_]) run
+  exact ⟨eh',by_,all,made,by rw [a',a],b'.trans b,fun h => (c' h).trans c⟩
 
 open Relr.Elf.Objects (Section FileInfo) in
 /-- What `parse_section` finds in a section that the reference accepts: the FDEs are those of the reference, and one stays exactly if its
@@ -205,5 +225,5 @@ theorem finds (linked : FrameSection.Linked σ) {files : Slice bald_input_types.
   | true => obtain ⟨_,same,held⟩ := held; cases same.symm.trans is_; exact held
 
 #print axioms finds
-#print axioms small_link
-end FrameSmallLink
+#print axioms whole_link
+end FrameWholeLink

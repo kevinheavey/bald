@@ -27,7 +27,6 @@ bald-resolve-types.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 rayon.workspace = true
-rustc-hash.workspace = true
 bald-elf-abi.workspace = true
 bald-input-types.workspace = true
 bald-layout-script-types.workspace = true
