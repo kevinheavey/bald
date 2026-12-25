@@ -10,13 +10,16 @@ use rustc_hash::{FxHashMap, FxHashSet};
 
 /// The contributions of the image before the patch: (start, end, object).
 pub fn old_owners(state: &State) -> Vec<(u64, u64, usize)> {
-    let mut ranges = Vec::new();
+    // Objects mostly contribute to an output in their order. Gathered by output, the ranges are a few long runs, which a
+    // stable sort merges.
+    let mut runs = vec![Vec::new(); state.outputs.len()];
     for (owner, object) in state.objects.iter().enumerate() {
         let mut add = |out: u32, off: u64, len: u64| {
             // dlltool members can have section symbols even for empty
             // contributions. They own just the start address.
-            let start = state.outputs[(out & !bald_pe_incr_model::FIXED_RUN) as usize].rva + off;
-            ranges.push((start, start + len.max(1), owner));
+            let out = (out & !bald_pe_incr_model::FIXED_RUN) as usize;
+            let start = state.outputs[out].rva + off;
+            runs[out].push((start, start + len.max(1), owner));
         };
         if let Some(detail) = &object.detail {
             for s in &detail.sections {
@@ -28,7 +31,8 @@ pub fn old_owners(state: &State) -> Vec<(u64, u64, usize)> {
             }
         }
     }
-    ranges.sort_unstable();
+    let mut ranges = runs.concat();
+    ranges.sort();
     ranges
 }
 /// The object whose contribution covers `rva`.
