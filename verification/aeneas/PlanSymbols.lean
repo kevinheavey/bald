@@ -45,7 +45,7 @@ theorem sizes_fit {pb : Record} {fp : PlanBuild.Print} {data output map : Slice 
     (symbols : PlanBuild.Symbols pb fp data output patched blob made) :
     ∃ part o writes, made = [part] ∧ part.output = some o ∧ o.mode = .FieldWrites writes ∧
       PlanWhole.Covers m map (file,PlanFits.V.ofPart o) (writes.val.map fun w => piece w.output_offset) := by
-  obtain ⟨s,i,sec,fields,_,_,part,writes,each,place,index,at_,_,one,out,_,all,_,resized⟩ := symbols.part
+  obtain ⟨s,i,sec,fields,_,_,part,writes,each,place,index,at_,_,_,one,out,_,all,_,resized⟩ := symbols.part
   have listed := listed s i sec place index at_
   refine ⟨part,_,writes,one,out,rfl,.sizes (writes := PlanFits.each PlanFits.V.ofField writes) rfl ?_⟩
   rw [show (PlanFits.each PlanFits.V.ofField writes).val = writes.val.map PlanFits.V.ofField by simp [PlanFits.each],List.forall₂_map_left_iff,List.forall₂_map_right_iff,List.forall₂_same]
