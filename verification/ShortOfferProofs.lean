@@ -60,6 +60,26 @@ private theorem at_symbol {lib : SharedFile} {i : Nat} (mem : i ∈ List.range' 
   have lt : i < lib.symbols.size := by simpa [List.mem_range'_1] using mem
   rw [getElem!_pos lib.symbols i lt]; exact Array.getElem_mem lt
 
+/-- A symbol that defines a name has a row that does, too. -/
+theorem symbol_row {rows : List NameRow} {lib : SharedFile} (same : SameLibrary rows lib) (usual : ∀ r ∈ rows, UsualRow r) (small : ∀ r ∈ rows, r.visibility < 4)
+    {y : SharedSymbol} (my : y ∈ lib.symbols) (defined : y.defined = true) {n : String}
+    (name : y.hidden = false ∧ n = y.name ∨ ∃ v, y.version = some v ∧ n = y.name++"@"++v) :
+    ∃ r ∈ rows, SameShared r y ∧ r.defines = true ∧ letters n ∈ r.names := by
+  obtain ⟨r,mr,s,known⟩ := same.row y my
+  have some_ := s.defined.mp defined
+  refine ⟨r,mr,s,(defines_same s (usual r mr) known (small r mr)).mpr defined,?_⟩
+  unfold NameRow.names
+  simp only [show (r.place == 0) = false from beq_eq_false_iff_ne.mpr some_,Bool.false_and,Bool.or_false]
+  rcases name with ⟨seen,rfl⟩ | ⟨v,version,rfl⟩
+  · rw [← s.hidden,seen,s.name]
+    exact List.mem_cons_self ..
+  · obtain ⟨w,at_,text⟩ := version_name s version
+    have full : letters (y.name++"@"++v) ∈ r.version.toList.map fun v => versioned r.name v.2 := by
+      rw [at_,letters_versioned,s.name,← text]; simp
+    split
+    · exact full
+    · exact List.mem_cons_of_mem _ full
+
 /-- The names that a library defines for a link, apart from those of versions. -/
 theorem library_offers {rows : List NameRow} {lib : SharedFile} (same : SameLibrary rows lib) (usual : ∀ r ∈ rows, UsualRow r) (small : ∀ r ∈ rows, r.visibility < 4)
     {look : Outlook} {n : String} (free : n ∉ look.supplied)
@@ -69,22 +89,8 @@ theorem library_offers {rows : List NameRow} {lib : SharedFile} (same : SameLibr
   · rintro ⟨a,mem,rfl⟩
     obtain ⟨i,mi,defined,_,_,name⟩ := ((lib.summary_exact look).1 a).mp mem
     have my := at_symbol mi
-    generalize lib.symbols[i]! = y at *
-    obtain ⟨r,mr,s,known⟩ := same.row y my
-    have def_ := (defines_same s (usual r mr) known (small r mr)).mpr defined
-    have some_ := s.defined.mp defined
-    refine ⟨r,mr,def_,?_⟩
-    unfold NameRow.names
-    simp only [show (r.place == 0) = false from beq_eq_false_iff_ne.mpr some_,Bool.false_and,Bool.or_false]
-    rcases name with ⟨seen,_,same_⟩ | ⟨v,version,same_⟩
-    · rw [← s.hidden,seen,same_,s.name]
-      exact List.mem_cons_self ..
-    · obtain ⟨w,at_,text⟩ := version_name s version
-      have full : letters a.name ∈ r.version.toList.map fun v => versioned r.name v.2 := by
-        rw [at_,same_,letters_versioned,s.name,← text]; simp
-      split
-      · exact full
-      · exact List.mem_cons_of_mem _ full
+    obtain ⟨r,mr,_,def_,has⟩ := symbol_row same usual small my defined (name.imp (fun h => ⟨h.1,h.2.2⟩) id)
+    exact ⟨r,mr,def_,has⟩
   · rintro ⟨r,mr,def_,name⟩
     have known : ¬Private r := by
       unfold NameRow.defines at def_
