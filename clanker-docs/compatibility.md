@@ -454,7 +454,12 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - `-u SYM` (EXTERN, `--require-defined`, and GNU mode's entry symbol with
   them) is a reference: an `--as-needed` library defining SYM is needed in
   both personalities, as in GNU ld after PR 32816 (GNU ld 2.44 and LLD 23
-  drop it), unless an object defines SYM (in GNU mode, an earlier one). No
+  drop it), unless an object defines SYM (in GNU mode, an earlier one). In
+  GNU mode the link then selects the same libraries and archive members as
+  GNU ld does with an object that refers to SYM in front of all inputs. So a
+  later archive's definition of SYM is not extracted, where GNU ld through
+  2.45 drops the library and extracts it. With LTO inputs Bald keeps the
+  library and extracts it too, as those releases do. No
   `.dynsym` import is added for it in LLD mode. Under `--wrap=SYM` with a
   defined `__wrap_SYM` the wrapper answers it instead.
   Known gap: without `--gc-sections`, LLD 23 also keeps an `--as-needed`

@@ -14,7 +14,7 @@ and the [selection walk](../crates/bald-layout-dyn-select/src/selection.rs).
   to the file and DSO indices.
 * A requested name also has an independent regular demand. A defined
   wrapper suppresses that request. In GNU positional mode the request
-  enters the schedule at zero. In nonpositional mode it requires an
+  comes before all inputs. In nonpositional mode it requires an
   export and either no global or a dynamic global with a provider.
   The two demand bits can therefore differ. `answer` proves that in
   positional mode an object that defines a requested name also schedules

@@ -23714,6 +23714,7 @@ dependencies = [
  "bald-resolve-extract-types",
  "bald-resolve-lazy-table",
  "bald-resolve-types",
+ "bald-script-name",
  "rustc-hash",
 ]
 

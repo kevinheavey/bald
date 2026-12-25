@@ -138,9 +138,10 @@ fn non_pie_undefined_weak_words_resolve_to_zero() {
     }
 }
 
-/// `-u` makes no --as-needed library needed, but an object's reference
-/// does, before GNU ld reaches the archive: the library's definition then
-/// stands and the member stays out.
+/// An object's reference and `-u` both make the --as-needed library needed
+/// before the archive is reached: the library's definition then stands and
+/// the member stays out. Releases of GNU ld through 2.45 drop the library
+/// for `-u` alone (PR 32816) and take the member.
 #[test]
 fn command_line_roots_find_an_as_needed_definition_an_object_needs() {
     let Some(mut t) = TestDir::x86_64() else { return };
@@ -152,12 +153,13 @@ fn command_line_roots_find_an_as_needed_definition_an_object_needs() {
     assert!(ar.unwrap().success());
     let refers = t.object("m.s", ".text\n.globl _start\n_start: movq y@GOTPCREL(%rip), %rax\n ret\n");
     let alone = t.object("n.s", ".text\n.globl _start\n_start: ret\n");
-    for (main, extracted) in [(&refers, false), (&alone, true)] {
+    for main in [&refers, &alone] {
         let args = ["-pie", "--as-needed"];
         let inputs = [main.as_path(), &library, Path::new("-u"), Path::new("y"), &archive];
         success(&link(&t, false, "m", &args, &inputs));
         let symtab = readelf_stdout(&["-sW"], &t.path("m"));
-        assert_eq!(symtab.contains("other_arc"), extracted, "{symtab}");
+        assert!(!symtab.contains("other_arc"), "{symtab}");
+        assert!(readelf_stdout(&["-dW"], &t.path("m")).contains("libd.so"));
     }
 }
 

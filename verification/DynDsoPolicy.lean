@@ -66,23 +66,11 @@ theorem archiveReason (o : Order) (ds : List Lib) (n : NameBytes) (forced : Bool
           (o.libs[d.lib.id]?).getD d.lib.id < (o.files[f]?).getD f) := by
   cases defn <;> simp [archiveDemand,exports,archiveRoot,List.any_eq_true,and_assoc]
 
+/-- Whether a requested name is asked for before the first input is read. -/
 def request (positional wrapped : Bool) (ds : List Lib) (n : NameBytes) (defn : Def) :=
-  if wrapped then (false,false) else
-  if positional then (defn != .missing,false) else
-  (false,(match defn with | .missing | .dynamic (some _) => true | _ => false) &&
-    ds.any (fun d => exports d n))
-
-def scheduled (ds : List Lib) (names : List NameBytes) (positional : Bool)
-    (wrapper : NameBytes → Bool) (definition : NameBytes → Def) :=
-  (names.filter fun n => (request positional (wrapper n) ds n (definition n)).1).map
-    fun n => (0,n)
-
-theorem schedule (ds : List Lib) (names : List NameBytes) (positional : Bool)
-    (wrapper : NameBytes → Bool) (definition : NameBytes → Def) (i : Nat) (n : NameBytes) :
-    (i,n) ∈ scheduled ds names positional wrapper definition ↔
-      i = 0 ∧ n ∈ names ∧ positional ∧ wrapper n = false ∧ definition n ≠ .missing := by
-  cases positional <;> cases h : wrapper n <;> simp [scheduled,request,List.mem_map,h]
-  exact and_comm.trans (and_congr eq_comm Iff.rfl)
+  !wrapped && if positional then defn != .missing else
+    (match defn with | .missing | .dynamic (some _) => true | _ => false) &&
+      ds.any (fun d => exports d n)
 
 /-- An object that defines a requested name answers from its own position,
 once for each name. -/
@@ -116,10 +104,10 @@ theorem answer (o : Order) (names : List NameBytes) (positional : Bool)
     exact ⟨n,hm,by simp [hp,hw,hf]⟩
 
 theorem requested (ds : List Lib) (n : NameBytes) (defn : Def) (positional wrapped : Bool) :
-    (request positional wrapped ds n defn).2 ↔
-      positional = false ∧ wrapped = false ∧
-      (defn = .missing ∨ ∃ i, defn = .dynamic (some i)) ∧
-      ∃ d ∈ ds, ∃ e ∈ d.lib.defs, e.1 = n := by
+    request positional wrapped ds n defn ↔ wrapped = false ∧
+      if positional then defn ≠ .missing else
+        (defn = .missing ∨ ∃ i, defn = .dynamic (some i)) ∧
+        ∃ d ∈ ds, ∃ e ∈ d.lib.defs, e.1 = n := by
   cases positional <;> cases wrapped <;> cases defn <;>
     simp [request,List.any_eq_true,exports]
   case false.false.dynamic p => cases p <;> simp
@@ -267,7 +255,7 @@ theorem physicalWinner (f : Flags) (provider : Option Nat) (available : Lib → 
     simpa [found] using test
 
 /-- One regular object and one provider, with an unrelated object first.
-GNU schedules requests from rank zero. In this family the history collector
+Requests come before all inputs. In this family the history collector
 sees only COMMON. A final section definition is an event only when the
 name was requested. -/
 def initial (d : Lib) (n : NameBytes) (k : Option Archive.Kind) (lld forced after : Bool) :=
@@ -279,9 +267,8 @@ def initial (d : Lib) (n : NameBytes) (k : Option Archive.Kind) (lld forced afte
   let order : Order := ⟨[idx],[rank]⟩
   let root := request (!lld) false [d] n defn
   let arch := archiveDemand order [d] n forced defn
-  let start : State := { flags := { archive := arch, regular := (forced && root.2) ||
+  let start : State := { flags := { archive := arch, regular := (forced && root) ||
     (lld && k == some .strongRef) } }
-  let requested := if forced && root.1 then [(0,Event.demand false)] else []
   let found := if forced then
     (answered order [n] (!lld) (fun _ => false) (fun _ => defn)).map (fun e => (e.1,Event.strong))
     else []
@@ -289,7 +276,7 @@ def initial (d : Lib) (n : NameBytes) (k : Option Archive.Kind) (lld forced afte
     | some .common => [(idx,Event.common)]
     | some .strongRef => [(idx,Event.demand true)]
     | _ => []
-  (advance (some rank) false false start (requested ++ found ++ regular)).1
+  (advance (some rank) false false start (found ++ regular)).1
 
 theorem single (d : Lib) (f : Flags) (n : NameBytes) :
     firstAnswer f none (fun _ => false) n [d] = some d ↔
