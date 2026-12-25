@@ -530,11 +530,11 @@ def part_options(test, d):
         made = links.make(f"small{option}", "gcc", "small.o", f"-Wl,{option}", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"])
         for path, _ in made.values():
             assert ("libprovider" in run("readelf", "-d", path).stdout) == (option == "--no-as-needed"), path
-    # Code calls one name of an indirect function, and a library could ask for the other. GNU ld and LLD give each name its own address.
+    # Code takes the address of one name of an indirect function, and a library could ask for the other. GNU ld and LLD give each name its own address.
     (d / "names.c").write_text("""static int chosen(int n) { return n+6; } static void *choose(void) { return chosen; }
 int one(int) __attribute__((ifunc("choose"))); extern int other(int) __attribute__((alias("one")));
 """)
-    (d / "caller.c").write_text("int one(int); int main(void) { return one(1); }\n")
+    (d / "caller.c").write_text("int one(int); int (*volatile p)(int); int main(void) { p = one; return p(1); }\n")
     links.compile("names.o", "names.c")
     links.compile("caller.o", "caller.c", "-fno-pic")
     command = ["gcc", "-no-pie", "-Wl,-E", "caller.o", "names.o"]
@@ -574,13 +574,14 @@ def part_languages(test, d):
     script = d / "rust-linker"
     script.write_text(f"#!/bin/sh\nexec {shlex.join([sys.executable, __file__, str(test.main), str(d), *test.linkers])} \"$@\"\n")
     script.chmod(0o755)
-    libraries = subprocess.check_output(["rustc", "--print", "target-libdir"], text=True).strip()
+    libraries = subprocess.check_output(["rustc", "--print", "target-libdir"], text=True, cwd=d).strip()
 
     def crate(kind, *options):
         out = d / f"rust-{kind}{len(options)}"
         run("rustc", "-O", "--crate-name=x", f"--crate-type={kind}", "crate.rs", f"-Clinker={script}", "-o", out, *options, cwd=d)
         for linker in test.linkers if kind == "bin" else []:
-            assert run(f"{out}.{linker}", ok=False, env={**os.environ, "LD_LIBRARY_PATH": libraries}).returncode == 14, out
+            p = run(f"{out}.{linker}", ok=False, env={**os.environ, "LD_LIBRARY_PATH": libraries})
+            assert p.returncode == 14, (linker, p)
     crate("bin")
     crate("cdylib")
     with ThreadPoolExecutor(2) as pool:
