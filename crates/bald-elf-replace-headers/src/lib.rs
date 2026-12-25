@@ -140,6 +140,17 @@ fn holder(sections: &[Section], first: [(u64, u64, u32); 4], arrays: [Area; 2], 
     ended
 }
 
+/// An address, a file offset and a size.
+type Extent = (u64, u64, u64);
+
+/// Tell the sections (by index) their new places.
+fn settle(sections: &mut [Section], places: &[(usize, Extent)]) {
+    for &(i, (addr, offset, size)) in places {
+        let section = &mut sections[i];
+        (section.addr, section.offset, section.size) = (addr, offset, size);
+    }
+}
+
 /// Put `bytes` in region `name`. Returns its file offset.
 fn place(state: &mut State, name: &[u8], bytes: Vec<u8>, writes: &mut Writes) -> u64 {
     let (offset, _) = state.make_room(name, bytes.len() as u64, 4096);
@@ -165,13 +176,8 @@ pub fn rewrite(
     }
     let mut sections = image.elf.sections.clone();
     let shstrndx = image.elf.header.shstrndx;
-    let mut set = |name: &[u8], (addr, offset, size): (u64, u64, u64)| {
-        if let Some(i) = image.elf.find(name) {
-            sections[i].addr = addr;
-            sections[i].offset = offset;
-            sections[i].size = size;
-        }
-    };
+    let mut places = Vec::new();
+    let mut set = |name: &[u8], extent: Extent| places.extend(image.elf.find(name).map(|i| (i, extent)));
     set(b".eh_frame", tables.eh_frame.parts());
     for region in &state.regions {
         if region.name.starts_with(b".debug") {
@@ -188,6 +194,7 @@ pub fn rewrite(
     for &(name, extent) in &tables.dynamic {
         set(name, extent);
     }
+    settle(&mut sections, &places);
     refresh_tls(&mut sections, tables.tls_align, |name| image.elf.find(name));
     if let (Some(count), Some(i)) = (tables.versioned, image.elf.find(b".gnu.version_r")) {
         sections[i].info = count;
