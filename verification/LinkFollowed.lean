@@ -46,8 +46,8 @@ def Has (f : FileInfo) (n : Nat) : Prop := ∃ c, f.sections[n]? = some c ∧ la
 
 structure Followed (b new : ByteArray) (f g : FileInfo) (place symbol : Nat → Nat) : Prop where
   null : symbol 0 = 0
-  /-- If local symbols come first, they did before. -/
-  sorted : LinkObjects.orderedBindings g = true → LinkObjects.orderedBindings f = true
+  /-- If local symbols come first, they did before. A file such as crtn.o can have no symbols. -/
+  sorted : 0 < f.symbols.size → LinkObjects.orderedBindings g = true → LinkObjects.orderedBindings f = true
   /-- If no section is in two groups, none was. The same holds of the other checks. -/
   tidy : LinkObjects.tidy new g = true → LinkObjects.tidy b f = true
   symbols : ∀ (i : Nat) s t, f.symbols[i]? = some s → g.symbols[symbol i]? = some t → threaded t = threaded s ∧ (Has g t.sect → Has f s.sect)
@@ -98,7 +98,7 @@ theorem mem_uses {b f place symbol left} {x : Nat × Nat} : x ∈ usesIn b f pla
 def followsBy (place symbol : Nat → Nat) (b new : ByteArray) (f g : FileInfo) : Bool :=
   let brief := fun q m => coded f q && (f.symbols[m]?).any threaded
   let now := usesIn new g id id fun _ _ => false
-  symbol 0 == 0 && (!LinkObjects.orderedBindings g || LinkObjects.orderedBindings f) &&
+  symbol 0 == 0 && (f.symbols.isEmpty || !LinkObjects.orderedBindings g || LinkObjects.orderedBindings f) &&
     (!LinkObjects.tidy new g || LinkObjects.tidy b f) &&
     (List.range f.symbols.size).all (fun i => (f.symbols[i]?).all fun s => (g.symbols[symbol i]?).all fun t =>
       threaded t == threaded s && (!has g t.sect || has f s.sect)) &&
@@ -118,7 +118,7 @@ theorem followsBy_sound {place symbol : Nat → Nat} {b new : ByteArray} {f g : 
     simp only [Bool.not_true,Bool.false_or,Option.all_some,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,bne_iff_ne,List.all_eq_true,List.mem_range,
       Bool.not_eq_true',has_iff] at this
     exact this
-  refine ⟨null,fun h => by simpa [h] using sorted,fun h => by simpa [h] using tidy,fun i s t at_ there => ?_,fun t mt at_ n mn some_ few => ?_,fun q mq aq m mm some_ s here => ?_,
+  refine ⟨null,fun some_ h => by simpa [h,show f.symbols.isEmpty = false by simpa [Array.isEmpty_iff_size_eq_zero] using Nat.ne_of_gt some_] using sorted,fun h => by simpa [h] using tidy,fun i s t at_ there => ?_,fun t mt at_ n mn some_ few => ?_,fun q mq aq m mm some_ s here => ?_,
     fun s ms ls t at_ => ⟨(each s ms ls t at_).1.1,fun some_ => (each s ms ls t at_).1.2.resolve_left some_⟩,
     fun s ms ls kind t at_ j lt h => ?_⟩
   · have := List.all_eq_true.mp symbols i (List.mem_range.mpr (Array.getElem?_eq_some_iff.mp at_).1)

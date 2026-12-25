@@ -248,7 +248,7 @@ theorem Linking.leads (h : Linking x d raw us m b opt i ps) {ms : List ByteArray
     have := numbered seat.copy.holds.2 seat.old
     obtain ⟨y,v,k,here',is,ran,eq⟩ := c.home row (by rw [home,← (show s'.index = n2 from seat.index)]; omega)
     have binding : s.binding = 0 := by unfold Objects.Symbol.binding at loc ⊢; rw [← info]; exact loc
-    have := (c.reads.globals ((c.moved.follows rfl).sorted (sorted _ (Array.getElem?_eq_some_iff.mp at_).choose)) sym s row).mp binding
+    have := (c.reads.globals ((c.moved.follows rfl).sorted (Nat.zero_lt_of_lt few) (sorted _ (Array.getElem?_eq_some_iff.mp at_).choose)) sym s row).mp binding
     have lead := Leads.own (b := b) c.parsed this here' is ran
     rwa [eq,home] at lead
   · rw [ite_eq_right loc] at is
