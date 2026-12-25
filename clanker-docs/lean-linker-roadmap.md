@@ -2317,7 +2317,7 @@ It is not proved that the parser takes this table and not the map of names, whic
 - `Returning`, only for `complete`: the calls outside of the translation return. [claim-stages.md](claim-stages.md#shared-libraries-as-inputs) lists them.
 
 **Proved** for `Definitions::keys` ([keys_ok](../verification/aeneas/DsoListedKeys.lean)), which stream 122 needs: for a library as the parser returns it, the
-names come in the order of the parser's list, if `Source::exact` says that no name has two definitions. `Read.rows` says what the list holds.
+names come in the order of the parser's list, if `Source::exact` says that no name has two definitions. Otherwise they come once each in some order (`map_keys`). `Read.rows` says what the list holds.
 
 ## Stream 123: slots
 
@@ -2396,7 +2396,7 @@ group loads them in another order, `effective_dynamic` asks `first_definition` i
 - SHF_LINK_ORDER sections whose owner lost its COMDAT group. Stream 129 has them, too.
 
 **Next**
-1. The binder binds each name to the first library that has it (`same_library`), and `settles` assumes just that. Join the two, whose globals are in different translations.
+1. Replace `SameGlobal` in [ImportedLibraries](../verification/aeneas/ImportedLibraries.lean) by types that both entries share, once stream 75 has them.
 2. The visibility of a name after the walk over the objects.
 3. Version scripts: `classify_versioned`, then `classify_with`.
 4. Exports, then `--as-needed`.
