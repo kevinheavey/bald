@@ -155,3 +155,32 @@ fn an_unchanged_link_keeps_an_output_that_another_user_owns() {
         assert!(is_elf(&ro.join("o")));
     }
 }
+
+/// GNU ld writes another user's writable image where it is, a PE image too.
+/// Bald could not give that one its mode, and failed ("cannot write ro/a.exe:
+/// Operation not permitted").
+#[test]
+fn gnu_writes_a_pe_image_that_another_user_owns() {
+    let Some(temporary) = object() else { return };
+    let dir = temporary.path();
+    std::fs::write(dir.join("pe.s"), ".globl _start\n_start: ret\n").unwrap();
+    command_in("llvm-mc", dir)
+        .args(["-filetype=obj", "-triple=x86_64-w64-windows-gnu", "pe.s", "-o", "a.obj"])
+        .checked_output();
+    let ro = dir.join("ro");
+    let image = ro.join("a.exe");
+    std::fs::create_dir(&ro).unwrap();
+    std::fs::write(&image, "old\n").unwrap();
+    if std::os::unix::fs::chown(&image, Some(65534), None).is_err() {
+        eprintln!("skipping: only root can give a file to another user");
+        return;
+    }
+    std::fs::set_permissions(&image, std::fs::Permissions::from_mode(0o666)).unwrap();
+    std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let out = gnu_ld(dir, &["-m", "i386pep", "-e", "_start", "a.obj", "-o", "ro/a.exe"]);
+    std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let Some(out) = out else { return };
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(std::fs::read(&image).unwrap().starts_with(b"MZ"));
+    assert_eq!(image.metadata().unwrap().permissions().mode() & 0o777, 0o666);
+}

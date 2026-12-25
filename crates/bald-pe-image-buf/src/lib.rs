@@ -196,10 +196,7 @@ impl ImageBuf {
         };
         file.set_len(len)?;
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            file.set_permissions(std::fs::Permissions::from_mode(bald_output_stage::output_mode(true)))?;
-        }
+        bald_output_stage::make_executable(file)?;
         Ok(true)
     }
 
