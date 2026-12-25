@@ -22,7 +22,7 @@ MODES = {"dynamic": ["-no-pie"], "pie": ["-pie"], "static": ["-static"], "static
 REFUSED = "all refuse"
 # GNU ld 2.42 gives an indirect function one address in the data of a PIE and another in its code, so the program sees a difference.
 # It also takes the PLT entry of a variable that code calls for the variable, so a load reads instructions.
-FAULTS = {("aimed-pie", "gnu"): "differs: sections", ("called-dynamic", "gnu"): "reference to `environ' differs",
+FAULTS = {("aimed-pie", "gnu"): "differs: sections", ("called-dynamic", "gnu"): ("reference to `environ' differs", "differs: sections"),
           # It doesn't let code of a PIE call a number, not even through the GOT.
           ("numbered-pie", "gnu"): "is disallowed", ("numbered-static-pie", "gnu"): "is disallowed",
           # LLD names a loader in a program without a dynamic section, and glibc's loader crashes on it.
