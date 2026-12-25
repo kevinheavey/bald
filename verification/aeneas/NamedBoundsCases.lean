@@ -74,4 +74,11 @@ def EdgeEnd : Option Nat :=
   | .ok r => some r.val
   | _ => none
 
+/-- Code up to 16, data up to 48 and an empty `.bss` with alignment 64, which follows both. -/
+def EdgeStart : Option (List Nat) :=
+  let bss := { item (3#u64,8#u32,0#u64) with size := 0#u64, align := 64#u64, rank := 9#u16 }
+  match (edges.stocked (image [(6#u64,1#u32,0#u64),(3#u64,1#u32,32#u64)]) (some bss) (0#u64,0#u64)).match with
+  | .ok (some e) => some [e.code.val,e.data.val,e.bss.val,e.image.val]
+  | _ => none
+
 end NamedBoundsCases

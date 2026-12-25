@@ -454,8 +454,14 @@ given. Stream 85 should prove the first three:
 `.eh_frame`. They leave open the functions that build symbol table rows, and `linker_value`, which reads a table of names.
 [GlobalStage](../verification/aeneas/GlobalStage.lean) also takes these as given:
 
-- `Assigned`: the driver calls `resolve_general` once for each global and copies its value to the symbols of each file.
-  Before that, `prepare_globals` gives each COMMON symbol in the table `commons` the address of its place.
+- `Assigned`: each symbol of a file has the value that `resolve_general` gives its global, unless section GC swept the global.
+  `GlobalStage.assigned` derives this from the following, which is about code that Aeneas does not translate. `collect_global_records` calls
+  `resolve_general` once for each global that is not swept, with its old value, and changes no other value (`Driven`).
+  [A control check](../verification/aeneas/control/GlobalRecordInputs.lean) covers this loop, but no theorem joins the two.
+  `SymbolLayout::values` then finds a value by the number of the global. Before the loop, `prepare_globals` gives each COMMON symbol
+  in the table `commons` the address of its place. Stream 85.
+- `Live`: section GC sweeps no global that a field or the entry uses. It holds because the definition of such a name lies in a section
+  that is kept. Stage 82 should prove it about `gc_dead_globals`.
 - `Interned`: no two globals share a name, and each symbol of a file has the global of its name. Stream 81.
 - `Numbered`: section numbers fit in 32 bits, no two sections with contents share a new number (`Moved.own`), and the
   reference defines no name of `commons` in an input section. Stream 83.
@@ -477,12 +483,15 @@ given. Stream 85 should prove the first three:
 - `Closing`: after `.tbss`, or an empty section, come stored data with the same permissions. RELRO protects no code, and
   other memory follows what it protects. `EdgeStage.tight` then proves that no LOAD ends later than its sections (`Tight`), as
   `LoadStage.layout` says where each LOAD ends (`Ends`). These are facts about the sections of the link. A program whose only
-  writable memory is `.tbss` does not meet them. The first stream 85 session derives them from the order of the sections.
+  writable memory is `.tbss` does not meet them, nor does an empty `.bss` whose alignment extends the last LOAD. The first stream 85 session derives them from the order of the sections.
 - `Usual`, `Stocked` and `Image`: the order of the sections. RELRO and other data come before zero-filled sections, code is in
   one run, and there is no large data. Streams 83 and 85.
-- `Split`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value`, and an image without data to
-  `Cursor::empty` ([EmptyData](../verification/aeneas/EmptyData.lean)), and keeps the results. `.bss` is the first zero-filled section, and
-  no option gives a section an address.
+- `Split`: where the names come from. For an x86-64 image with data in GNU mode, without a script, large data or an address
+  that an option chose, `prepare_globals` takes all of them from `edges::stocked` (through `edges::proved`), and `EdgeStage.stocked_split` derives `Split`
+  from it. It takes as given that `prepare_globals` passes this function the sections of the image and `.bss`, and passes the end on to
+  `end_value`; that the last initialized section is writable; and that `.bss`, if it has bytes, is the first
+  zero-filled section, and otherwise there is none (`Described`). So it leaves out a `.bss` with contents in the file. For an image without
+  data `Split` stays an assumption about the call of `Cursor::empty` ([EmptyData](../verification/aeneas/EmptyData.lean)). Stream 85.
 - `Sits`: writable data lies in its output section (stage 83's `Arranged.fits`), and a zero-filled part goes only to a zero-filled section.
 - The values for the ELF header, which only names such as `__ehdr_start` need.
 

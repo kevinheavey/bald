@@ -27,13 +27,55 @@ variable {σ τ : Type} [bald_output_apply_types.Foreign σ] [bald_layout_assign
   {d : Demand} {raw : List ByteArray} {us : List (Parsed σ)} {m : Match} {b : Binding σ} {t : Target} {a : Addresses}
   {c : GlobalValues.Context τ}
 
-/-- Each symbol of a file has the value that `resolve_general` gave its global. -/
-structure Assigned (us : List (Parsed σ)) (b : Binding σ) (q : Sections) (a : Addresses) (c : GlobalValues.Context τ) : Prop where
+/-- What `collect_global_records` does if it returns no error: it calls `resolve_general` once for each global that section GC
+did not sweep, with the global's old value. A swept global keeps this. `control/GlobalRecordInputs.lean` checks the compiled loop. -/
+def Driven (c : GlobalValues.Context τ) (swept : Nat → Bool) (gs : List (GlobalValues.Name τ))
+    (olds news : List bald_layout_assign_values.bald_input_types.SymbolValue) : Prop :=
+  news.length = olds.length ∧ ∀ (n : Std.Usize) g old, gs[n.val]? = some g → olds[n.val]? = some old →
+    ∃ v, news[n.val]? = some v ∧ if swept n.val then v = old else GlobalValues.Gives c n g old v
+
+/-- Each symbol of a file has the value that `resolve_general` gave its global, unless the global is swept. -/
+structure Assigned (us : List (Parsed σ)) (b : Binding σ) (q : Sections) (a : Addresses) (c : GlobalValues.Context τ)
+    (swept : Nat → Bool) : Prop where
   arch : c.prep.arch = .X86_64
   value : ∀ file sym g, b.of us file sym = some g → ∃ n h old v, b.globals[n.val]? = some g ∧ Same g.def h.def ∧
-    GlobalValues.Gives c n h old v ∧ a.values file sym = v.val ∧
+    (swept n.val = false → GlobalValues.Gives c n h old v) ∧ a.values file sym = v.val ∧
     -- Before this step a COMMON symbol has the address of its row (`assign_values`).
     ∀ id k off, id.val = n.val → (id,k,off) ∈ q.commons → ∃ o, a.outputs[k]? = some o ∧ old.val = o.addr.val + off
+
+/-- `SymbolLayout::values` finds the value of a name by the number of its global, like `Binding.of` the global itself. -/
+theorem assigned {us : List (Parsed σ)} {b : Binding σ} {q : Sections} {swept : Nat → Bool} {gs : List (GlobalValues.Name τ)}
+    {olds news : List bald_layout_assign_values.bald_input_types.SymbolValue} (arch : c.prep.arch = .X86_64)
+    (driven : Driven c swept gs olds news) (alike : List.Forall₂ (fun g h => Same g.def h.def) b.globals gs)
+    (long : gs.length ≤ olds.length) (fits : gs.length ≤ Std.Usize.max)
+    (taken : ∀ file sym (n : Nat) g v, b.of us file sym = some g → b.globals[n]? = some g → news[n]? = some v →
+      a.values file sym = v.val)
+    (commons : ∀ (n : Nat) old, olds[n]? = some old → ∀ id k off, id.val = n → (id,k,off) ∈ q.commons →
+      ∃ o, a.outputs[k]? = some o ∧ old.val = o.addr.val + off) : Assigned us b q a c swept := by
+  refine ⟨arch,fun file sym g found => ?_⟩
+  obtain ⟨n,at_⟩ : ∃ n : Nat, b.globals[n]? = some g := by
+    unfold Binding.of at found
+    simp only [Option.bind_eq_bind,Option.bind_eq_some_iff] at found
+    obtain ⟨u,-,found⟩ := found
+    split at found
+    · cases found
+    · simp only [Option.bind_eq_some_iff] at found
+      obtain ⟨_,-,k,-,at_⟩ := found
+      exact ⟨_,at_⟩
+  have lt := (List.getElem?_eq_some_iff.mp at_).1
+  have lt' : n < gs.length := alike.length_eq ▸ lt
+  obtain ⟨m,rfl⟩ : ∃ m : Std.Usize, m.val = n := ⟨UScalar.ofNatCore n (by scalar_tac),by simp⟩
+  have same := (List.forall₂_iff_get.mp alike).2 m.val lt lt'
+  have here := List.getElem?_eq_getElem lt'
+  have old := List.getElem?_eq_getElem (show m.val < olds.length by omega)
+  obtain ⟨v,new,run⟩ := driven.2 m _ _ here old
+  refine ⟨m,_,_,v,at_,?_,fun live => by simpa [live] using run,taken file sym _ g v found at_ new,fun id k off is => commons _ _ old id k off is⟩
+  obtain ⟨_,eq⟩ := List.getElem?_eq_some_iff.mp at_
+  simpa [eq] using same
+
+/-- Section GC sweeps no global that the program uses. Its definition lies in a section that is kept (stage 82). -/
+def Live (us : List (Parsed σ)) (b : Binding σ) (swept : Nat → Bool) (file sym : Nat) : Prop :=
+  ∀ (n : Nat) g, b.of us file sym = some g → b.globals[n]? = some g → swept n = false
 
 /-- Every name has one global, and the symbols of a file have the global of their name. -/
 structure Interned (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m : Match) (b : Binding σ) : Prop where
@@ -67,7 +109,8 @@ theorem small {file sym s} (use : SameUse d raw m file sym s) : ∀ x ∈ s.name
 /-- The field `missing` of `Addressed`. Bald defines only names that the reference would not
 take as zero. -/
 theorem missing {opt i ps} (bound : Bound d raw us m b opt i ps) (input : t.job.source.input = i) (sited : Sited t)
-    (scanned : Scanned t) {q : Sections} (assigned : Assigned us b q a c)
+    (scanned : Scanned t) {q : Sections} {swept : Nat → Bool} (assigned : Assigned us b q a c swept)
+    (live : ∀ file sym s, SameUse d raw m file sym s → s.binding ≠ 0 → t.Uses s.name → Live us b swept file sym)
     (own : ∀ file sym s g, SameUse d raw m file sym s → b.of us file sym = some g → g.def = .LinkerDefined →
       LinkReserved.ordinary s.name = false) :
     ∀ file sym s, SameUse d raw m file sym s → s.binding ≠ 0 → t.Uses s.name →
@@ -77,7 +120,8 @@ theorem missing {opt i ps} (bound : Bound d raw us m b opt i ps) (input : t.job.
   obtain ⟨g,found,same⟩ := bound.names file sym s use global
   rcases same with same | ⟨_,some_,_⟩
   case inr => rw [none_] at some_; cases some_
-  obtain ⟨n,h,old,v,_,kinds,gives,value,_⟩ := assigned.value file sym g found
+  obtain ⟨n,h,old,v,at_,kinds,gives,value,_⟩ := assigned.value file sym g found
+  replace gives := gives (live file sym s use global uses _ g found at_)
   rw [value]
   generalize gd : g.def = gk at kinds same
   generalize hd : h.def = hk at kinds
@@ -164,10 +208,10 @@ theorem common_row {d : Demand} {sizes i ps} {q : Sections} {g : Plan} {us : Lis
 theorem value {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us m b opt i ps) (input : t.job.source.input = i)
     (selects : BaldStage.Selects d t) (decoded : BaldStage.Decoded d opt i ps) (scanned : Scanned t)
     (arranged : Arranged d sizes q m b t g) (merged : Merged q m b t g) (numbered : Numbered q m b i)
-    (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) (names : Interned d raw us m b) (assigned : Assigned us b q a c)
-    (located : Located us b a c d raw m t g i) {file sym s} (use : SameUse d raw m file sym s) (global : s.binding ≠ 0) {def_}
+    (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) (names : Interned d raw us m b) {swept : Nat → Bool}
+    (assigned : Assigned us b q a c swept) (located : Located us b a c d raw m t g i) {file sym s} (use : SameUse d raw m file sym s) (global : s.binding ≠ 0) {def_}
     (win : oracle t.job.source.input (key s.name) = some def_) (has_ : t.Has def_) {x}
-    (gives : g.address (g.layout a t) def_ = some x) : a.values file sym = x := by
+    (live : Live us b swept file sym) (gives : g.address (g.layout a t) def_ = some x) : a.values file sym = x := by
   subst input
   have sited := BaldStage.sited selects
   have known := commons_of decoded selects
@@ -180,6 +224,7 @@ theorem value {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us
     · exact absurd own (none_ p (inside p mp))
     · exact BaldStage.address_constant sited scanned merged outside gives
   obtain ⟨n,h,old,v,here,kinds,runs,value,row⟩ := assigned.value file sym u found
+  replace runs := runs (live _ u found here)
   generalize gd : u.def = gk at kinds same
   generalize hd : h.def = hk at kinds
   cases kinds with
@@ -224,22 +269,24 @@ theorem value {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us
 theorem values {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us m b opt i ps) (input : t.job.source.input = i)
     (selects : BaldStage.Selects d t) (decoded : BaldStage.Decoded d opt i ps) (scanned : Scanned t)
     (arranged : Arranged d sizes q m b t g) (merged : Merged q m b t g) (numbered : Numbered q m b i)
-    (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) (names : Interned d raw us m b) (assigned : Assigned us b q a c)
-    (located : Located us b a c d raw m t g i) :
+    (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) (names : Interned d raw us m b) {swept : Nat → Bool}
+    (assigned : Assigned us b q a c swept) (located : Located us b a c d raw m t g i)
+    (live : ∀ file sym s, SameUse d raw m file sym s → s.binding ≠ 0 → t.Uses s.name → Live us b swept file sym) :
     ∀ file sym s, SameUse d raw m file sym s → s.binding ≠ 0 → t.Uses s.name → ∀ def_,
       oracle t.job.source.input (key s.name) = some def_ → ∀ x, g.address (g.layout a t) def_ = some x →
         a.values file sym = x := fun _ _ _ use global uses _ win _ gives =>
   value bound input selects decoded scanned arranged merged numbered inside names assigned located use global win
-    (scanned.placed (BaldStage.sited selects) uses win) gives
+    (scanned.placed (BaldStage.sited selects) uses win) (live _ _ _ use global uses) gives
 
 /-- **The field `entry` of `Addressed`.** `finish` takes the value of the global that `resolution` has for the name of the
 entry, which some input file defines. The definition lies in code that is not merged. -/
 theorem entry {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us m b opt i ps) (input : t.job.source.input = i)
     (selects : BaldStage.Selects d t) (decoded : BaldStage.Decoded d opt i ps) (scanned : Scanned t)
     (arranged : Arranged d sizes q m b t g) (merged : Merged q m b t g) (numbered : Numbered q m b i)
-    (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) (names : Interned d raw us m b) (assigned : Assigned us b q a c)
-    (located : Located us b a c d raw m t g i) (start : (LinkResolve.winners i).find (key opt.start.bytes) = some t.job.start)
+    (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) (names : Interned d raw us m b) {swept : Nat → Bool}
+    (assigned : Assigned us b q a c swept) (located : Located us b a c d raw m t g i) (start : (LinkResolve.winners i).find (key opt.start.bytes) = some t.job.start)
     {file sym s} (use : SameUse d raw m file sym s) (global : s.binding ≠ 0) (named : s.name = opt.start.bytes)
+    (live : Live us b swept file sym)
     (taken : a.entry = a.values file sym) {p : Part} (mp : p ∈ t.job.parts) (own : p.block.id = t.job.start.sectionId)
     (whole : ∀ e ∈ g.entries, e.owner ≠ p.block.id) : a.entry = target (g.layout a t) (g.cut t).start := by
   subst input
@@ -250,7 +297,7 @@ theorem entry {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us
   obtain ⟨x,mx,id⟩ := BaldStage.whole_part all whole
   rw [taken,(BaldStage.cut_options g t).2]
   refine value bound rfl selects decoded scanned arranged merged numbered inside names assigned located use global win
-    (.inl ⟨p,all,own⟩) ?_
+    (.inl ⟨p,all,own⟩) live ?_
   unfold Plan.address
   rw [show Entities.divided g.entries t.job.start.sectionId = false from
     List.any_eq_false.mpr fun e me => by simpa [← own] using whole e me]
@@ -259,6 +306,7 @@ theorem entry {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us
   rw [BaldStage.base_id,id,own]
   exact beq_self_eq_true _
 
+#print axioms assigned
 #print axioms commons_of
 #print axioms common_row
 #print axioms missing

@@ -11053,6 +11053,7 @@ name = "bald-layout-symbol-range"
 version = "5.0.0"
 dependencies = [
  "bald-address-domains",
+ "bald-arithmetic",
  "bald-elf-abi",
  "bald-elf-types",
  "bald-input-types",

@@ -1,5 +1,6 @@
 //! The sections that end the code and the initialized data of an image, for names such as `etext` and `_edata`.
-use bald_elf_types::{Arch, SHF_EXECINSTR};
+use bald_arithmetic::align_up_pow2;
+use bald_elf_types::{Arch, SHF_EXECINSTR, SHF_WRITE};
 use bald_layout_merge_types::OutputSection;
 
 /// Large sections of x86-64, which follow the ordinary data and BSS.
@@ -51,4 +52,57 @@ pub fn last_initialized(
         }
     }
     None
+}
+
+/// Where the code, the initialized data and the image end, and the zero-filled data starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ends {
+    pub code: u64,
+    pub data: u64,
+    pub bss: u64,
+    pub image: u64,
+}
+
+/// The ends of an ordinary x86-64 image with data in GNU mode: without a script, and with no address that an option
+/// chose. `bss` is the `.bss` description, which can be empty and then has no address of its own.
+pub fn stocked(image: &[&OutputSection], bss: Option<&OutputSection>, relro: (u64, u64)) -> Option<Ends> {
+    let file = image[last_initialized(image, (Arch::X86_64, false), relro, |_| true)?];
+    if file.flags & SHF_WRITE == 0 {
+        return None;
+    }
+    let code = image[last_code(image)?];
+    let last = image[image.len() - 1];
+    let data = file.addr + file.size;
+    let end = last.addr + last.size;
+    let next = data.max(relro.1);
+    let (start, stop) = match bss {
+        None => (next, end),
+        Some(bss) if bss.size != 0 => (bss.addr, end),
+        Some(bss) => {
+            let start = if bss.addr == 0 { align_up_pow2(next, bss.align.max(1)) } else { bss.addr };
+            // `_end` follows an empty `.bss` too.
+            (start, if last.rank < bss.rank && !large_data(last) { start } else { end })
+        }
+    };
+    Some(Ends { code: code.addr + code.size, data, bss: start, image: stop })
+}
+
+/// `stocked` if it covers the image, and otherwise the same values from the general code.
+pub fn proved(
+    general: (u64, u64, u64, u64),
+    image: &[&OutputSection],
+    bss: Option<&OutputSection>,
+    relro: (u64, u64),
+) -> (u64, u64, u64, u64) {
+    stocked(image, bss, relro).map_or(general, |ends| {
+        let proved = (ends.code, ends.data, ends.bss, ends.image);
+        debug_assert_eq!(proved, general);
+        proved
+    })
+}
+
+/// Large data follows `.bss`.
+#[inline]
+fn large_data(section: &OutputSection) -> bool {
+    !ordinary(section, Arch::X86_64) && section.flags & SHF_EXECINSTR == 0
 }
