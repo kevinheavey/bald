@@ -81,9 +81,8 @@ theorem comparable {inputs i ps a ms} (h : archiveGroup 2 [] .reference = .ok ms
     rw [sel] at hx
     have all : ∀ o ∈ chosen, ∀ d ∈ o.defs, d.weak = false := by decide +kernel
     exact absurd weak (by rw [all x hx a ha]; decide)
-  · refine ⟨?_,by decide +kernel⟩
+  · unfold Unassigned Assigned
     rw [sel]
-    unfold Assigned
     decide +kernel
 
 theorem words_ : (Command.expand .gnu 16 args : Snapshot _).run files = .ok ["-static","-o","out","a.o","b.o"] := by kernel_rfl
