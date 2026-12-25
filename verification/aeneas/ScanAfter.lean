@@ -19,8 +19,8 @@ variable {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option Member
   {lists : Lists (σ := σ)} {m : M} {rename : R} {definitions : Slice bald_resolve_extract_queue.ReadDefinition} {raise : Table → Member → Table → Prop}
 variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {pl : Nat → Place} {start reg : List Object}
 
-/-- No script is in use, and no input in a group defines a name after its first provider. -/
-def Plain (c : Chosen (σ := σ)) : Prop := ScanScript.Plain c.map_walk ∧ c.group_shadows.entries = []
+/-- No script is in use, no input in a group defines a name after its first provider, and no group needs a second pass. -/
+def Plain (c : Chosen (σ := σ)) : Prop := ScanScript.Plain c.map_walk ∧ c.group_shadows.entries = [] ∧ c.group_passes = .Inactive
 
 /-- If one reference waits and its member is not loaded, then nothing waits after its turn. -/
 theorem after_turn {o : ScanOrder} {size : Nat → Nat} (placed : Placed o size pl) {t : Table} {s s' : State (σ := σ)} {x : Spot} {q : Entry} {j : Std.Usize}
@@ -49,9 +49,12 @@ theorem after_turn {o : ScanOrder} {size : Nat → Nat} (placed : Placed o size 
     · cases ok_inj (target.symm.trans target')
       rw [off] at on; cases on
     · exact pending
-  refine ⟨rfl,rfl,at_,by rw [pending]; exact left_,by rw [e2,same,e1],⟨walk,?_⟩,h1,h2,h3⟩
-  obtain ⟨_,_,_,keep⟩ := kept
-  exact (congrArg (fun c : Chosen (σ := σ) => c.group_shadows.entries) keep).trans calm.2
+  refine ⟨rfl,rfl,at_,by rw [pending]; exact left_,by rw [e2,same,e1],⟨walk,?_,?_⟩,h1,h2,h3⟩
+  · obtain ⟨_,_,_,keep⟩ := kept
+    exact (congrArg (fun c : Chosen (σ := σ) => c.group_shadows.entries) keep).trans calm.2.1
+  · obtain ⟨_,_,_,_,_,over,allow,_⟩ := ScanDrop.turn_passes members (q := q) (by rw [e1,at_]; exact here) plain (scan := { s.scan with pending := u }) calm.1 has
+    rw [ScanDrop.inactive_over calm.2.2 over] at allow
+    exact (Prod.mk.inj (ok_inj (show ok (true,_) = ok (_,s'.chosen.group_passes) from allow))).2.symm
 
 /-- After member `j` is loaded, its open references are behind the others in the queue, and wait. -/
 theorem after_load (w : Inputs members lists m raise a us place) {t later : Table} {live : List Object} {o : Object}
@@ -77,19 +80,26 @@ theorem after_load (w : Inputs members lists m raise a us place) {t later : Tabl
   obtain ⟨es,wrote,wrotes⟩ := raises_exact raise_
   have track : ScanKeeps.Same s1.chosen recorded :=
     ((((ScanKeeps.admits_keeps kind admits).1.trans (d := { admitted with triggers := marks }) ⟨rfl,rfl,rfl⟩).trans (ScanKeeps.noted note0)).trans (ScanKeeps.caused cause_)).trans (ScanKeeps.writes_keep wrotes)
-  obtain ⟨_,_,hg,hw,pend,_⟩ := noted_keeps (by change ScanScript.Plain recorded.map_walk; rw [track.1]; exact calm.1) note
+  obtain ⟨_,_,hg,hw,pend,_,passes⟩ := noted_keeps (by change ScanScript.Plain recorded.map_walk; rw [track.1]; exact calm.1) note
   obtain ⟨row',hr,reads⟩ := w.rows _ _ at_j
   cases Option.some.inj (ok_inj (hr.symm.trans symbols))
   have at' := w.raises _ _ _ flags' _ _ _ _ at_ at_j symbols (raised _ symbols) takes.flag
   obtain ⟨entries',causes1,new,e,all,adds⟩ := rows_exact names rows (own := fun _ => none) given (reads _ hl _ vals)
-    (fun _ _ _ _ => PickNotes.unshadowed (track.2.1 ▸ calm.2)) (fun _ _ _ _ _ _ _ h => by cases h) run_
+    (fun _ _ _ _ => PickNotes.unshadowed (track.2.1 ▸ calm.2.1)) (fun _ _ _ _ _ _ _ h => by cases h) run_
   cases e
   obtain ⟨timed,each,eq3,queued⟩ := ScanWait.waits_exact (σ := σ) members m v k j moves
   have tail : q2.val.drop s1.head.val = new.map Slot.entry := by rw [e2,all,full]; simp
   have front : q2.val.take s1.head.val = s1.queue.val := by rw [e2,all,full]; simp
   rw [tail,List.forall₂_map_left_iff,at'.order] at each
   subst h4
-  refine ⟨new,timed,at',⟨by rw [chosen_]; exact hw,by rw [chosen_,hg]; exact track.2.1 ▸ calm.2⟩,adds,each,by rw [e3,eq3,front],by rw [← pend]; exact queued⟩
+  refine ⟨new,timed,at',⟨by rw [chosen_]; exact hw,by rw [chosen_,hg]; exact track.2.1 ▸ calm.2.1,?_⟩,adds,each,by rw [e3,eq3,front],by rw [← pend]; exact queued⟩
+  have still : recorded.group_passes = .Inactive := track.2.2.trans calm.2.2
+  rw [chosen_]
+  rcases passes with ⟨_,e⟩ | ⟨_,_,e⟩
+  · exact e.trans still
+  · change bald_resolve_group_passes.tracking.GroupTracking.extracted names recorded.group_passes _ _ _ _ _ _ = _ at e
+    rw [still] at e
+    exact (ok_inj (show ok .Inactive = ok noted.group_passes from e)).symm
 #print axioms after_turn
 #print axioms after_load
 end ScanAfter

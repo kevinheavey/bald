@@ -79,7 +79,7 @@ theorem notes (t : LazyTable) (p : Provided) (vs : alloc.vec.Vec Visit) (v : Vis
   · refine (Straight.pass (x := ()) rfl _).trans ?_
     refine (Straight.pass (x := 0#u32) (by rcases known with rfl | rfl <;> rfl) _).trans ?_
     exact (Straight.pass (x := ()) rfl _).trans rfl
-  exact (Straight.pass (x := ()) rfl _).trans rfl
+  exact (Straight.pass (x := bald_resolve_group_passes.tracking.Mode.Inactive) rfl _).trans rfl
 
 theorem reads_visit : (∀ i : Std.Usize, i.val = 1 → order.read i = ok near_visit) ∧ (∀ i : Std.Usize, i.val = 3 → order.read i = ok last_visit) := by
   have r (i : Std.Usize) (h : i.val < 4) : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U32) order.rank i = ok 4#u32 := by

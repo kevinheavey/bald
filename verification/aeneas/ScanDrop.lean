@@ -49,6 +49,38 @@ def Skips (t : bald_resolve_lazy_table.LazyTable) (c : Chosen (σ := σ)) (passe
   ∃ k c' passed' g, bald_resolve_scan_order.Visit.sweep_key v s = ok k ∧ bald_resolve_extract_drain.pass_over t c passed k = ok (c',passed') ∧
     bald_resolve_group_passes.tracking.GroupTracking.allows c'.group_passes v = ok (false,g)
 
+/-- A tracker that isn't active stays so when the scan passes over visits. -/
+theorem inactive_over {t : bald_resolve_lazy_table.LazyTable} {c c' : Chosen (σ := σ)} {passed passed'} {k : Std.U128} (h : c.group_passes = .Inactive)
+    (over : bald_resolve_extract_drain.pass_over t c passed k = ok (c',passed')) : c'.group_passes = .Inactive := by
+  unfold bald_resolve_extract_drain.pass_over at over
+  obtain ⟨⟨w,g1,p⟩,h1,over⟩ := bound over
+  cases ok_inj over
+  unfold bald_resolve_extract_drain.pass_over_loop at h1
+  refine Gives.loops (fun x => x.2.2 = .Inactive) (post := fun y => y.2.1 = .Inactive) ?_ h _ h1
+  rintro ⟨p,w,g⟩ hg r step
+  dsimp only at hg step
+  subst hg
+  unfold bald_resolve_extract_drain.pass_over_loop.body at step
+  obtain ⟨o,_,step⟩ := bound step
+  cases o with
+  | none => cases ok_inj step; rfl
+  | some key =>
+    dsimp only at step
+    split at step
+    · obtain ⟨_,_,step⟩ := bound step
+      obtain ⟨_,_,step⟩ := bound step
+      obtain ⟨_,_,step⟩ := bound step
+      obtain ⟨⟨_,g'⟩,h4,step⟩ := bound step
+      cases ok_inj (show ok (true,_) = ok (_,g') from h4)
+      cases ok_inj step; rfl
+    · cases ok_inj step; rfl
+
+/-- Then it skips nothing. Bald has such a tracker if no group can need a second pass. -/
+theorem inactive_skips {t : bald_resolve_lazy_table.LazyTable} {c : Chosen (σ := σ)} {passed} {v : Visit} {s : Std.U32} (h : c.group_passes = .Inactive) : ¬Skips t c passed v s := by
+  rintro ⟨k,c',passed',g,_,over,allow⟩
+  rw [inactive_over h over] at allow
+  cases ok_inj (show ok (true,_) = ok (false,g) from allow)
+
 theorem visit_ne {u v : Visit} {b : Bool}
     (h : core.cmp.PartialEq.ne.trait_default bald_resolve_extract_pipeline.bald_resolve_scan_order.Visit.Insts.CoreCmpPartialEqVisit u v = ok b) :
     b = true ↔ u ≠ v := by

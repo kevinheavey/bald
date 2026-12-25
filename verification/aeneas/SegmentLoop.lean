@@ -102,10 +102,10 @@ theorem segment_exact {t : Table} {seg : Slice Entry} {c : Chosen (σ := σ)} {w
       Claiming members m t seg.val w.tentative.val [] c (v.val.take n.val) d := by
     clear run
     unfold bald_resolve_extract_speculate.claim_segment_loop at looped
-    refine PartialLoop.returns (inv := fun x : core.ops.range.Range Std.Usize × Chosen (σ := σ) × alloc.vec.Vec (Std.Usize × Std.Usize) × alloc.vec.Vec Bool × Std.Usize =>
-        x.1.end.val = w.tentative.val.length ∧ x.1.start.val ≤ w.tentative.val.length ∧ x.2.2.2.2.val ≤ x.1.start.val ∧ x.2.2.1.val.length = w.tentative.val.length ∧
-        x.2.2.1.val.drop x.1.start.val = w.tentative.val.drop x.1.start.val ∧ ∃ taken, Flagged w.members.val x.2.2.2.1.val taken ∧ ∀ out d,
-          Claiming members m t seg.val (w.tentative.val.drop x.1.start.val) taken x.2.1 out d → Claiming members m t seg.val w.tentative.val [] c (x.2.2.1.val.take x.2.2.2.2.val ++ out) d)
+    refine PartialLoop.returns (inv := fun x : Chosen (σ := σ) × alloc.vec.Vec (Std.Usize × Std.Usize) × alloc.vec.Vec Bool × Std.Usize × core.ops.range.Range Std.Usize =>
+        x.2.2.2.2.end.val = w.tentative.val.length ∧ x.2.2.2.2.start.val ≤ w.tentative.val.length ∧ x.2.2.2.1.val ≤ x.2.2.2.2.start.val ∧ x.2.1.val.length = w.tentative.val.length ∧
+        x.2.1.val.drop x.2.2.2.2.start.val = w.tentative.val.drop x.2.2.2.2.start.val ∧ ∃ taken, Flagged w.members.val x.2.2.1.val taken ∧ ∀ out d,
+          Claiming members m t seg.val (w.tentative.val.drop x.2.2.2.2.start.val) taken x.1 out d → Claiming members m t seg.val w.tentative.val [] c (x.2.1.val.take x.2.2.2.1.val ++ out) d)
       (post := fun f => ∃ (d : Chosen (σ := σ)) (v : alloc.vec.Vec (Std.Usize × Std.Usize)) (n : Std.Usize), f = (d.shared_commons,d.reasons,d.causal_only,d.triggers,d.read_at,d.library_passes,d.drawing,d.followed,d.released_late,d.missed_late,d.released_needed,d.load_at,d.restart_on_conflict,d.map_walk,d.group_passes,d.weak_definers,d.weak_pairs,d.weak_order,d.providers,d.contested,d.order,d.lld_frontiers,d.lld_omit_member_causes,d.lld_picks,d.lld_conflict,d.last_lld_load,d.lld_shadowed,d.walked,d.drains,d.seeds,d.redefined,d.unproved,d.sweeps,d.group_shadows,d.visit,d.strong_definers,v,n) ∧
         Claiming members m t seg.val w.tentative.val [] c (v.val.take n.val) d) ?step ?start looped
     case start =>
@@ -115,7 +115,7 @@ theorem segment_exact {t : Table} {seg : Slice Entry} {c : Chosen (σ := σ)} {w
       simp at this
       simp [this.2]
     clear looped blank
-    rintro ⟨it,c1,v,flags,kept⟩ r ⟨last,le,small,size,rest,taken,⟨flen,flagged⟩,so_far⟩ step
+    rintro ⟨c1,v,flags,kept,it⟩ r ⟨last,le,small,size,rest,taken,⟨flen,flagged⟩,so_far⟩ step
     dsimp only at last le small size rest flen flagged so_far step
     unfold bald_resolve_extract_speculate.claim_segment_loop.body at step
     obtain ⟨⟨o,it'⟩,next,step⟩ := bound step
