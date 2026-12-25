@@ -1,16 +1,16 @@
 // f9 in the edited object used to reach f12 in b.o. The recorded
 // path is broken. A surviving f4 in a.o might still call f12. Both
 // functions can have the same section index, but different owners.
-use super::{Questions, walk};
+use super::{Facts, Incomplete, Inputs, Questions, walk};
+use rustc_hash::{FxHashMap, FxHashSet};
+
 const A: u32 = 1;
 const B: u32 = 2;
 
 #[test]
 fn the_mapped_parent_chain_recovers_only_live_inter_object_calls() {
-    use super::{Facts, Inputs};
     use bald_elf_replace_reach::{Reach, write};
     use bald_gc_edges::parent::ParentWord;
-    use rustc_hash::{FxHashMap, FxHashSet};
 
     fn owner(key: &str) -> u32 {
         match key {
@@ -83,9 +83,6 @@ fn the_mapped_parent_chain_recovers_only_live_inter_object_calls() {
 
 #[test]
 fn cycles_leave_the_last_visit_available_but_cannot_buy_an_extra_one() {
-    use super::{Facts, Inputs};
-    use rustc_hash::{FxHashMap, FxHashSet};
-
     for last in [255, 256] {
         // Each section except the first has a back edge. LIFO processes
         // this duplicate before the fresh caller underneath it.
@@ -117,7 +114,7 @@ fn cycles_leave_the_last_visit_available_but_cannot_buy_an_extra_one() {
                 fresh
             },
         );
-        assert_eq!(live, if last == 255 { Ok(true) } else { Err(super::Incomplete) });
+        assert_eq!(live, if last == 255 { Ok(true) } else { Err(Incomplete) });
         assert_eq!(seen.len(), last + 1);
         assert_eq!(duplicates, last - 1);
     }
@@ -125,8 +122,6 @@ fn cycles_leave_the_last_visit_available_but_cannot_buy_an_extra_one() {
 
 #[test]
 fn missing_section_or_caller_facts_leave_the_search_incomplete() {
-    use super::{Facts, Incomplete, Inputs};
-    use rustc_hash::FxHashMap;
     for missing in ["a", "b"] {
         let load = |key: &str| {
             (key != missing).then(|| Facts {
