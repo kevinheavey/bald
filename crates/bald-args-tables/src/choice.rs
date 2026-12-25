@@ -1,7 +1,7 @@
 //! Options whose value is one of a few words, or an address.
 use bald_args_build_id::{Selection, Style, styled};
 use bald_args_common::IcfArg;
-use bald_args_elf::{BuildId, DebugCompress, HashStyle, OrphanHandling, SortCommon, Unresolved};
+use bald_args_elf::{BuildId, DebugCompress, HashStyle, OrphanHandling, SectionOrder, SortCommon, Unresolved};
 use bald_args_elf_formats::relocation_packing::PackingFormat;
 use bald_args_state::{CommonState, ElfLayoutState, ElfLinkState, IcfRequest, InputState};
 use bald_args_words::number::address;
@@ -24,6 +24,8 @@ pub enum Choice {
     Packing(bool),
     /// The order of common symbols by alignment.
     Commons(SortCommon),
+    /// What the sections with one name are sorted by.
+    Sections(SectionOrder),
     /// Whether messages show names as they are in the files.
     Mangled(bool),
 }
@@ -66,6 +68,11 @@ impl Choice {
             "--sort-common" => {
                 Self::Commons(if keyword::descending(value)? { SortCommon::Descending } else { SortCommon::Ascending })
             }
+            "--sort-section" => Self::Sections(if keyword::by_name(value)? {
+                SectionOrder::SortByName
+            } else {
+                SectionOrder::SortByAlignment
+            }),
             _ => return None,
         })
     }
@@ -91,6 +98,7 @@ impl Choice {
             Self::Data(address) => layout.args.control.short_segment_starts[1] = Some(address),
             Self::Bss(address) => layout.args.control.short_segment_starts[2] = Some(address),
             Self::Mangled(on) => link.reports.mangled_names = Some(on),
+            Self::Sections(order) => layout.args.section_order = order,
             Self::Commons(order) => link.args.sort_common = order,
             Self::Compression(style) => layout.args.compress_debug = style,
             // Only LLD has this one.

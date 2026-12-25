@@ -16,9 +16,13 @@ pub fn set(word: &str, link: &mut ElfLinkState) -> bool {
 }
 
 fn known(word: &str, link: &mut ElfLinkState) -> bool {
-    // LLD's word, which GNU ld ignores.
+    // LLD's words, which GNU ld ignores.
     if word == "nognustack" {
         return false;
+    }
+    if matches!(word, "copyreloc" | "force-ibt") {
+        link.ignored_z.push(word.into());
+        return true;
     }
     if let Some((switch, on)) = Switch::parse(word, false) {
         switch.set(&mut link.z, on);
@@ -28,7 +32,8 @@ fn known(word: &str, link: &mut ElfLinkState) -> bool {
         return true;
     }
     if let Some(feature) = Feature::parse(word) {
-        return feature.set(link);
+        feature.set(link);
+        return true;
     }
     let z = &mut link.z;
     match word {
