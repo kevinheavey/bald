@@ -240,6 +240,7 @@ ScannedName	input-parse	input-scan:src/rows.rs	[record[0], record[1], record[2],
 MarkedRow	input-parse	input-facts:src/member.rs	rows[index].flags |= flags & !GsymMeta::KIND_MASK;	rows[index].len |= flags & !GsymMeta::KIND_MASK;	some [3]	some [7]	NativeScan	add_flagged
 KeptTable	input-parse	input-scan:src/lib.rs	self.symbols = Some((i, sh));	self.symbols = Some((i + 1, sh));	some 3	some 4	WalkScan	note_of_file
 LinkedStrings	input-parse	elf64-view:src/lib.rs	self.record.u32_le::<40>()	self.record.u32_le::<44>()	some 5	some 9	NativeScan	scan_supplies
+RecordedRows	input-parse	src/lib.rs	        meta: tables.globals,	        meta: tables.signatures,	some true	some false	CacheJoin	object_gives
 LoadZeroTail	layout-segments	src/lib.rs	(!zero_filled || section.is_nobits())	(zero_filled || section.is_nobits())	some [(0, 1, 6), (2, 2, 6)]	some [(0, 2, 6)]	LoadGroups	grouped
 LoadWritable	layout-segments	src/lib.rs	rules.scriptless	!rules.scriptless	some [(0, 1, 7)]	some [(0, 0, 6), (1, 1, 7)]	LoadGroups	grouped
 LoadSeparate	layout-segments	src/lib.rs	!rules.rosegment	rules.rosegment	some [(0, 0, 4), (1, 1, 5)]	some [(0, 1, 5)]	LoadGroups	grouped
