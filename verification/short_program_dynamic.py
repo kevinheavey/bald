@@ -613,7 +613,7 @@ def rust_linker(main, directory, linkers, words):
         path = f"{out}.{linker}"
         command = ["cc", f"-B{directory}/{linker}", *words]
         run(*command, "-o", path)
-        p = run(main, "--command", path, *driver_arguments(*command), ok=False)
+        p = run(main, "--command", path, "ld.bfd", *driver_arguments(*command), ok=False)
         assert p.returncode == 0, (p.stdout, p.stderr)
     with ThreadPoolExecutor(4) as pool:
         list(pool.map(one, linkers))
@@ -642,7 +642,7 @@ def part_random(test, d):
         # Bald goes back to archives, so it can link more than GNU ld, whose selection of files the description follows.
         if made in ([], ["bald"]):
             return "no link"
-        p = run(test.main, "--command", ",".join(made), *words, cwd=folder, ok=False)
+        p = run(test.main, "--command", ",".join(made), "ld.bfd", *words, cwd=folder, ok=False)
         if p.returncode == 2:
             return "an option without a meaning"
         lines = p.stdout.splitlines()[1:]
