@@ -52,6 +52,8 @@ FIELDS = ["case", "crate", "file", "before", "after", "clean", "mutant", "module
 TOOLCHAIN = "nightly-2026-11-25"
 AXIOMS = re.compile(r"(?:does not depend on any axioms|depends on axioms: "
                     r"\[(?:propext|Classical\.choice|Quot\.sound)(?:, (?:Classical\.choice|Quot\.sound))*\])")
+# A model that may always fail. Lean finds out which functions that stops.
+FAILS = re.compile(r"\bfail\b")
 FORBIDDEN = re.compile(r"(?:^|\s)(?:axiom|opaque|sorry|admit|native_decide|bv_decide)\b", re.M)
 
 
@@ -556,7 +558,7 @@ class Shared:
     """Lean's verdicts, by the code that it read, and the proof modules that read no translation."""
 
     def __init__(self, out, crates={}):
-        self.lock, self.verdicts = threading.Lock(), {}
+        self.lock, self.verdicts, self.crates = threading.Lock(), {}, crates
         # Jobs wait for each other, so this limits the processes and not the threads.
         self.slots = threading.Semaphore(PROCESSES)
         self.generated, self.known = {generated_name(name) for name in crates}, {}
@@ -745,6 +747,13 @@ class Mode:
         needed.update(dict.fromkeys(file[:-1] for file in names if file.endswith("!")))
         quoted = lambda words: "".join(f' "{word}"' for word in words)
         report = "" if theorems is None else f" #unused{quoted(theorems)}"
+        if theorems is not None:
+            # The entry's own models, and those of the translations that it uses.
+            entries = [crate, *(self.shared.crates[used] for used in crate["uses"])]
+            models = dict.fromkeys(item for entry in entries for item, body in entry["models"].items() if FAILS.search(body))
+            if models:
+                generated = [file.rstrip("!") for file in files[:1]] + [generated_name(used) for used in crate["uses"]]
+                report += f" #returns{quoted(generated)} #models{quoted(models)}"
         (cwd / "Chain.lean").write_text("".join(f"import {name}\n" for name in ["AeneasChain", *needed])
                                         + f"#check_files{quoted(files)}{report}\n")
         done = self.execute(cwd, self.tools["lean"], "Chain.lean", LEAN_PATH=self.path(cwd, crate))
@@ -844,12 +853,22 @@ class Mode:
             code, separate = self.apart(cwd, crate, files)
             if alone or not edited:
                 found = separate
-            if alone and not code:
+            if not code and (alone or not edited):
                 code, lines = self.together(cwd, crate, [f"{file}!" for file in [generated, *own]], unused)
                 found += lines
             if code:
                 raise ValueError(f"the proofs of {name} failed\n{found if alone else separate}")
         report += found
+        if never := re.findall(r"^never \S+:(\S+) (\S+) (\S+)$", report, re.M):
+            raise ValueError("\n".join(f"{theorem} is about {function}, which never returns, since the model of {model} always fails"
+                                       for theorem, function, model in never)
+                             + f"\nReplace the model for {name}, or give it the value \"arbitrary\"")
+        if self.tools.get("partly") and self.checks:
+            # Whether the hypotheses lead to such a model is for a reader to find out.
+            audited = {theorem for theorems in crate["modules"].values() for theorem in theorems}
+            for theorem, function, model in sorted(set(re.findall(r"^partly \S+:(\S+) (\S+) (\S+)$", report, re.M))):
+                if any(theorem == own or theorem.endswith(f".{own}") for own in audited):
+                    print(f"{name}: {theorem} is about {function}, which can reach the model of {model}", flush=True)
         for theorem, module, first, last in re.findall(r"^unused (\S+) (\S+) (\d+) (\d+)$", report, re.M):
             unused[theorem].setdefault(module, []).append((int(first), int(last)))
         # Lean breaks the line of a report about a long name.
@@ -1047,6 +1066,8 @@ def main():
                         help="only compile the modules of verification/ that the proofs of all catalogs import")
     parser.add_argument("--check", action="store_true", help="validate the catalogs (all without --format) and run no tools")
     parser.add_argument("--clean-only", action="store_true", help="skip the mutations")
+    parser.add_argument("--partly", action="store_true",
+                        help="also list the audited theorems about functions that can reach a model that always fails")
     parser.add_argument("--keep", type=Path, help="write translations to this new directory and keep them")
     parser.add_argument("--try", dest="attempt", action="store_true", help="only translate functions of one crate")
     parser.add_argument("--include", action="append", default=[], metavar="PATTERN",
@@ -1091,6 +1112,7 @@ def main():
     if unknown := set(args.crates) - set(catalogs[0][0]):
         parser.error(f"unknown crates {sorted(unknown)}")
     found = tools(args.fork)
+    found["partly"] = args.partly
     if args.compare:
         if len(catalogs) > 1:
             parser.error("--compare takes one catalog at a time")
