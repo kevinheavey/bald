@@ -218,6 +218,16 @@ def damages(data, program):
         change("a tag that nobody asked for", "<Q", tags[1][0], 0x7fffffff)
     if thread:
         change("thread-local storage that no memory holds", "<Q", thread[0]+40, 2**62)
+        change("more thread-local storage than anything needs", "<Q", thread[0]+40, thread[7]+2**40)
+    for h in heads:
+        if h[1] == 2:
+            change("size of the dynamic section in memory", "<Q", h[0]+40, h[7]-16)
+        # glibc takes the load address of a program from it.
+        if h[1] == 6 and u("<H", data, 16)[0] == 3 and any(k[1] == 3 for k in heads):
+            change("no header for the program headers", "<I", h[0], 0)
+    if 21 in tags:
+        # musl would apply such a table.
+        change("relocations of the other kind", "<Q", tags[21][0], 17)
     # A loader stops at the last record of versions, and not after the number of them.
     for table, count, link, name in ((0x6ffffffe, 0x6fffffff, 12, "needed"), (0x6ffffffc, 0x6ffffffd, 16, "defined")):
         if table in tags:
@@ -238,6 +248,14 @@ def damages(data, program):
                 change(name, "<q", row[0]+16, row[4]+1)
             if row:
                 change(name+" place", "<Q", row[0], row[1]+8)
+        # glibc doesn't look for a hidden or local name, and other files find a row with a value.
+        for row in rows:
+            at = near(tags[6][1])+24*row[3]
+            if row[2] == 6 and row[3] and u("<H", data, at+6)[0] == 0 and u("<Q", data, at+8)[0] == 0:
+                change("a hidden name that the file asks for", "B", at+5, 2)
+                change("a local name that the file asks for", "B", at+4, data[at+4] & 15)
+                change("a missing name with a value", "<Q", at+8, 0x1000)
+                break
         # A kind that glibc refuses, a name outside of the table, and none where one is needed.
         row = next((r for r in rows if r[2] == 6), None)
         if row and row[3]:
@@ -289,7 +307,6 @@ def damages(data, program):
             for i in range(1, first):
                 if u("<H", data, versions+2*i)[0] > 1:
                     change("version", "<H", versions+2*i, 1)
-                    break
                     # A name that the file asks for, with a number that has no record. glibc runs that here.
                     change("number of a version", "<H", versions+2*i, 0x7ffe)
                     break
@@ -526,6 +543,43 @@ def alone(linkers, checker, folder):
     return wrong
 
 
+def refuses(checker, folder, args, name, bad):
+    """Whether the checker takes this file, but not with other bytes in it."""
+    (folder/f"{name}-bad").write_bytes(bad)
+    p = subprocess.run([checker, folder/name, folder/f"{name}-bad", "--", *args], text=True, capture_output=True)
+    return [row.split(" ")[0] for row in p.stdout.splitlines()] == ["means", "differs"]
+
+
+def details(linkers, checker, folder):
+    """Two mistakes that need a link of their own: a version that no library has, in a record that no relocation uses, and a plain number that looks like an address."""
+    folder.mkdir()
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    run("as", "-o", folder/"l.o", source=f".globl foo,bar\n.type foo,@function\n.type bar,@function\nfoo: ret\nbar: ret\n{note}")
+    (folder/"map").write_text("V1 { foo; };\nV2 { bar; };\n")
+    run("ld.bfd", "-shared", "-soname", "l.so", "--version-script", folder/"map", folder/"l.o", "-o", folder/"l.so")
+    run("as", "-o", folder/"m.o", source=f".globl _start\n_start: call foo@PLT\nret\n{note}")
+    wrong = []
+    for who in ("gnu", "bald"):
+        args = ["-pie", "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-u", "bar", folder/"m.o", folder/"l.so"]
+        run(*linkers[who], *args, "-Map", folder/"places", "-o", folder/f"version-{who}")
+        for end in ("", "-bad"):
+            (folder/f"version-{who}{end}.parts").write_text(parts((folder/"places").read_text()))
+        data = bytearray((folder/f"version-{who}").read_bytes())
+        # The name and its hash become those of V3.
+        data[data.index(b"\0V2\0")+2] = ord("3")
+        struct.pack_into("<I", data, data.index(struct.pack("<I", 0x592)), 0x593)
+        if not refuses(checker, folder, args, f"version-{who}", data):
+            wrong.append((who, "version"))
+        args = ["-shared", "--defsym", "five=5", folder/"l.o"]
+        run(*linkers[who], *args, "-o", folder/f"number-{who}")
+        data = bytearray((folder/f"number-{who}").read_bytes())
+        at = data.index(struct.pack("<HQ", 0xfff1, 5))
+        struct.pack_into("<H", data, at, 1)
+        if not refuses(checker, folder, args, f"number-{who}", data):
+            wrong.append((who, "number"))
+    return wrong
+
+
 def limits(linkers, checker, folder):
     """A library defines the names of the limits of the image. Linkers then export their own ones, which nobody relies on."""
     folder.mkdir()
@@ -638,6 +692,8 @@ def main():
         require(spared(checker, Path(root)/"spared"), "sections that the program does not need")
         wrong = alone(linkers, checker, Path(root)/"alone")
         require(not wrong, f"the bit of -z unique: {wrong}")
+        wrong = details(linkers, checker, Path(root)/"details")
+        require(not wrong, f"not only the right files are accepted: {wrong}")
         wrong = limits(linkers, checker, Path(root)/"limits")
         require(not wrong, f"limits of the image: {wrong}")
     require(not bad, f"{bad} problems")
