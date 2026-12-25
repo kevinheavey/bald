@@ -46,6 +46,7 @@ def compare(args, directory, job):
     for n, (_, c) in enumerate(copies):
         files.append(path.with_name(f"{path.name}-copy{n}"))
         files[-1].write_bytes(c)
+    # The words start with the name of a linker, which the detailed checker takes as an option.
     flavor = ["--flavor=ld.lld"] if linker == "lld" else []
     short, detailed = [], []
     # Each checker keeps what it knows of the copies in memory, so it gets a few at a time. Both start with the good file.
@@ -53,7 +54,7 @@ def compare(args, directory, job):
         batch = files[first:first+30]
         lines = run(args.short, "--like", ",".join(map(str, [path, *batch])), *words, cwd=directory, ok=False).stdout.splitlines()
         short += lines if first == 0 else lines[1:]
-        p = run(args.meaning, "--copies", path, path, *batch, "--", *flavor, *words, cwd=directory, ok=False)
+        p = run(args.meaning, "--copies", path, path, *batch, "--", *flavor, *words[1:], cwd=directory, ok=False)
         lines = (p.stdout or p.stderr).splitlines()
         detailed += lines if first == 0 else lines[1:]
         assert len(short) == first+len(batch)+1, f"the short checker stopped early at {path.name}, after {len(short)-1} copies"
