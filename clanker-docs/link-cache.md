@@ -188,7 +188,8 @@ patch records is compared with the record of a full link of the same inputs. It 
   words are written (`route_checks_sound` in [PlanRoutes](../verification/aeneas/PlanRoutes.lean)).
 
 The halves are translations of different crates, so that their functions and types are the same is read, not proved. The theorems of both halves have no example yet that meets their assumptions.
-Not proved yet: that the relocation records read back as the new ones,
+The relocation records read back as the new ones if each write behind the tables is a piece of them, and each changed byte is written (`whole_record_after` in
+[RecordPieces](../verification/aeneas/RecordPieces.lean)). Not proved yet: that a plan's writes are such pieces,
 that no other field of the commit is inside of a record, and that a full link of the new inputs records these values.
 
 **Tested** by [patched_link.py](../verification/patched_link.py), in CI with fixed seeds, with random edits of bytes, sizes, relocations, symbols and unwind records in real objects, linked as static, static-PIE,
