@@ -2388,7 +2388,8 @@ more differences with real programs and random links.
 **Done so far.** The reference follows GNU ld in GNU mode and LLD in LLD mode
 [for all that stream 118 listed](system-link.md#where-linkers-differ). The larger survey (`link_reference_covered.py --larger`)
 has 127 links that GNU ld accepts, in C, C++, Rust and Go, also with sanitizers, OpenMP and musl, and the claim covers all of them. In the random links,
-which now use 25 more options, every file of the reference and of Bald is right.
+which now use 25 more options, every file of the reference and of Bald is right. Seeds from 3,000,000 on also have sections that linkers
+treat in a special way: `__start_x`, init arrays, retained and link-ordered sections, notes, and names of the layout, some hidden.
 
 **What stays in `System.beyond`**
 - **Bald goes back to an archive** for a name that is still open at the end, as LLD does. It can then load a member with a second strong definition
@@ -2403,7 +2404,8 @@ which now use 25 more options, every file of the reference and of Bald is right.
 - `--defsym` for the name of a tentative definition, which the reference refuses.
 - `--defsym m=v` behind an input. GNU ld and Bald let `v` load archive members only from there on, and only if no file has mentioned
   `v` yet, so a weak reference in front stays weak. The reference takes `v` as wanted from the start, as LLD does, and links what GNU ld
-  refuses. If a strong reference follows, Bald links too, with the member in another place.
+  refuses. If a strong reference follows, Bald links too, with the member in another place. The reference also names an `--as-needed`
+  library that defines `v` in front of the object that does.
 - A section with SHF_LINK_ORDER that defines a global name and leaves with its group: stream 81 will let Bald refuse such a link, and then
   the reference has to refuse it in the same push.
 - More random links with options that change the layout, and more kinds of real programs.

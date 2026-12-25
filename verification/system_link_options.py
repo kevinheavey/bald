@@ -356,6 +356,48 @@ def boundaries(bench):
         trial(name, used, mode)
 
 
+def walked(bench):
+    """Which names of the layout a use in a library brings into the dynamic symbols, and whether that keeps the sections."""
+    where = Path("walked")
+    where.mkdir()
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    names = "__start_spot __stop_spot _end etext __etext __bss_start __rela_iplt_start".split()
+    # The program can use the section itself, or not.
+    for used, code in (False, ""), (True, "lea .Lspot(%rip),%rax\n"):
+        run("as", "-o", where/f"main{used}.o", source=f".globl _start\n_start: {code}ret\n.section spot,\"aw\"\n.Lspot: .quad 5\n.bss\n.quad 0\n{note}")
+    for name, binding in product(names, ("weak", "globl")):
+        run("as", "-o", where/"lib.o", source=f".globl far\n.type far,@function\nfar: ret\n.data\n.{binding} {name}\n.quad {name}\n{note}")
+        # GNU ld would define some of them in the library.
+        lib = where/f"lib{name}{binding}.so"
+        (where/"plain.ld").write_text("SECTIONS { . = 0x1000; .text : { *(.text) } .dynamic : { *(.dynamic) } .data : { *(.data) } }\n")
+        run("ld.bfd", "-shared", "-T", where/"plain.ld", where/"lib.o", "-o", lib)
+
+    def seen(tool, mode, extra, main, name, binding):
+        out = where/"-".join(["out", Path(str(tool[0])).name, *tool[1:], *mode, *extra, main.stem, name, binding])
+        p = subprocess.run([*tool, *mode, *extra, "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", main, where/f"lib{name}{binding}.so", "-o", out],
+                           text=True, capture_output=True, timeout=60)
+        if p.returncode:
+            return "refused"
+        rows = [r.split() for r in run("readelf", "-W", "--dyn-syms", out).splitlines()]
+        rows = [(r[4], r[5], r[6] == "UND") for r in rows if len(r) == 8 and r[7] == name]
+        return rows, " spot " in run("readelf", "-WS", out)
+    reference, bald = [str(bench.linkers["reference"])], [str(bench.linkers["bald"])]
+
+    def excepted(name, binding, mode, tool):
+        # GNU ld links the program, but nothing gives the library the hidden name.
+        if name == "__rela_iplt_start":
+            return binding == "globl" and not mode
+        # With -shared, Bald leaves these names to the program. In LLD's mode, it gives a library `__etext`.
+        return tool[0] == bald[0] and not name.startswith("__st") and (mode == ["-shared"] or name == "__etext")
+    for used, name, binding, mode, extra in product((False, True), names, ("weak", "globl"), ([], ["-pie"], ["-shared"]), ([], ["--gc-sections"])):
+        job = mode, extra, where/f"main{used}.o", name, binding
+        for theirs, ours in (["ld.bfd"], [reference, [*bald, "--flavor", "ld.bfd"]]), ([str(bench.linkers["lld"])], [[*reference, "--flavor=ld.lld"], bald]):
+            wanted = seen(theirs, *job)
+            for tool in ours:
+                found = seen(tool, *job)
+                require(found == wanted or excepted(name, binding, mode, tool), (tool, *job, wanted, found))
+
+
 def threaded(bench):
     """Names of the linker, and weak ones that nothing defines, in a static program without a C library that has thread-local data."""
     where = Path("threaded")
@@ -1149,7 +1191,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, threaded, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, noted, concealed, exported, globbed, forced, retained, copied, fixed, tuned, dashes, strangers))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, walked, threaded, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, noted, concealed, exported, globbed, forced, retained, copied, fixed, tuned, dashes, strangers))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

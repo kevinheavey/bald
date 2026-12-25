@@ -497,7 +497,7 @@ def complete (r : Resolved) (lld checked : Bool) (inputs : List Input) (ignored 
   let later : HashSet String := .ofList (r.libraries.toList.flatMap (offers false) ++ others.flatMap (offers !lld))
   let missing := (known.filter fun lib => lib.needed.all fun n => known.any (·.soname == n)).flatMap fun lib =>
     (lib.symbols.toList.filter fun s => !(s.defined || s.binding == 2 || ignored.contains s.name || later.contains s.wanted ||
-      (r.index[s.wanted]?).any (fun k => r.globals[k]!.own || checked && r.globals[k]!.firm) || layoutNames.contains s.name)).map (lib,·)
+      (r.index[s.wanted]?).any (fun k => r.globals[k]!.own || checked && r.globals[k]!.firm))).map (lib,·)
   match missing with
   | [] => .ok ()
   | (lib,s)::_ => .error s!"{lib.path}: undefined reference to `{s.wanted}'"
@@ -654,7 +654,7 @@ structure Request where
   lld : Bool := false
   /-- The output, for the names that the layout gives. -/
   form : OutputForm := {}
-  /-- `--gc-sections` can remove a section of which only a library knows the limits. -/
+  /-- With `--gc-sections`, GNU ld drops a section of which only a library has the limits. -/
   gc : Bool := false
 
 namespace Request
@@ -690,12 +690,12 @@ def begin_ : Result Choosing := do
     ⟨"linker script",(q.assigned.map fun n => ⟨n,0,.assigned⟩).toArray,#[]⟩
   return {machine := q.machine, table, multiple := q.multiple, strictest := q.lld, order := #[.script]}
 
-/-- Names of the layout that a library defines, as those of old linkers do. The output then has them too, although nothing
-refers to them. No library has `__executable_start`, which linkers only give to programs. -/
+/-- Names of the layout that a library defines, as those of old linkers do, or uses with a weak reference. The output then has
+them too, although nothing else refers to them. No library has `__executable_start`, which linkers only give to programs. -/
 def shadowed (r : Resolved) : List String :=
   let open_ := (q.boundaries.filter fun (n,v) => v == 0 && n != "__executable_start").map (·.1)
-  r.libraries.toList.flatMap fun l => (l.symbols.toList.filter fun s => s.defined && !s.hidden &&
-    (!q.gc && (s.name.startsWith "__start_" || s.name.startsWith "__stop_") || open_.contains s.name)).map (·.name)
+  r.libraries.toList.flatMap fun l => (l.symbols.toList.filter fun s => (if s.defined then !s.hidden else s.binding == 2) &&
+    ((!s.defined || !q.gc || q.lld) && (s.name.startsWith "__start_" || s.name.startsWith "__stop_") || open_.contains s.name)).map (·.name)
 
 def collect (c : Choosing) : Resolved :=
   let r := q.assigned.foldl (fun r n => (r.intern c n id).1) (Resolved.collect c q.wanted)
