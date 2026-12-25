@@ -128,7 +128,7 @@ theorem special (s : Shows i rows) (k : Kinds l rows) {lead : List (Nat × Nat)}
     refine List.any_eq_true.mpr ⟨shown (of 4 rows)[j],by
       have : shown (of 4 rows)[j] ∈ i.headers.filter (·.1.kind == 4) := by rw [of_kind s]; exact List.mem_map_of_mem mr
       exact (List.mem_filter.mp this).1,?_⟩
-    simp only [shown,g0,g1,g2,g3,al,a,b,c,beq_self_eq_true,Bool.true_and,Bool.and_eq_true,decide_eq_true_eq]
+    simp only [shown,g0,g1,g2,g3,al,beq_self_eq_true,Bool.true_and,Bool.and_eq_true,decide_eq_true_eq]
     exact ⟨na,ns⟩
 
 /-- PT_TLS, and the pointer that a program computes from it. -/
