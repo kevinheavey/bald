@@ -505,7 +505,7 @@ def part_loader(test, d):
 
 # What is about the file. The others are about the command, or about the choices that the search makes.
 CLAUSES = set("""fits visible orders.known orders.unnamed orders.plain orders.apart orders.writable orders.counted orders.sizes orders.understood orders.inside orders.searchable orders.headers orders.directory
-requests.loader requests.located requests.needed requests.named requests.names requests.versions requests.records requests.numbered requests.packed requests.symbolic requests.eager requests.flags requests.threads
+requests.loader requests.located requests.needed requests.named requests.names requests.versions requests.records requests.numbered requests.packed requests.symbolic requests.eager requests.flags requests.threads requests.unique
 starts.functions starts.rows exports.alike exports.complete exports.honest copied late runs.program runs.addresses""".split())
 
 
@@ -758,7 +758,15 @@ def part_faults(test, d):
     # This program never calls the functions, so only other files would notice.
     (d / "address.c").write_text("int taken(int), plain(int); int main(void) { int (*volatile f)(int) = taken, (*volatile g)(int) = plain; return f == g; }\n")
     links.compile("address.o", "address.c", "-fno-pic")
+    links.compile("other.o", "address.c", "-fPIC")
     refuse(test, links.make("address", "gcc", "-no-pie", "-Wl,-z,lazy", "address.o", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"]), address_damage, alone)
+    # DT_GNU_FLAGS_1. LLD doesn't know the option.
+    def unique(path):
+        x = Dynamic(path)
+        yield "no word that it is unique", x.change(x.number(x.at[0x6ffffdf4][0]+8, 0))
+    single = [k for k in test.linkers if k in ("bfd", "bald")]
+    refuse(test, links.make("unique", "gcc", "-shared", "other.o", "-Wl,-z,nounique,-z,unique", linkers=single), unique, alone)
+    links.make("shared-again", "gcc", "-shared", "other.o", "-Wl,-z,unique,-z,nounique", linkers=single)
     print("refused by one clause alone:", ", ".join(sorted(alone)))
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 
