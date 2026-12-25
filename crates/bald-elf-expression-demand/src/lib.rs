@@ -184,6 +184,7 @@ pub fn plan(args: &LinkArgs<'_, '_>, positions: &[u32], end: usize) -> Plan {
         }
     }
     let source_order = |name: &[u8]| source_orders.get(name).copied();
+    let mut aliases = Vec::new();
     for (name, target) in &args.elf.dynamic.defsym_aliases {
         let (position, scan_position) = if lld {
             (end, end)
@@ -199,15 +200,27 @@ pub fn plan(args: &LinkArgs<'_, '_>, positions: &[u32], end: usize) -> Plan {
         }
         let read = Read { guard: None, name: target.as_str().into(), position, scan_position };
         if !lld && name != target {
-            // Among the script's assignments in command-line order: only an
-            // earlier one can ask for the alias's name.
-            let place = source_order(name.as_bytes())
-                .and_then(|own| plan.provides.iter().position(|p| source_order(p.name.as_bytes()) > Some(own)))
-                .unwrap_or(plan.provides.len());
-            let reads = vec![read.clone()];
-            plan.provides.insert(place, Provide { position, name: name.as_str().into(), reads, unconditional: true });
+            let provide =
+                Provide { position, name: name.as_str().into(), reads: vec![read.clone()], unconditional: true };
+            aliases.push((source_order(name.as_bytes()).unwrap_or(usize::MAX), provide));
         }
         plan.reads.push(read);
+    }
+    if !aliases.is_empty() {
+        // Among the script's assignments in command-line order: only an
+        // earlier one can ask for the alias's name.
+        aliases.sort_by_key(|&(own, _)| own);
+        let mut aliases = aliases.into_iter().peekable();
+        let assignments = std::mem::take(&mut plan.provides);
+        plan.provides.reserve(assignments.len() + aliases.len());
+        for assignment in assignments {
+            let order = source_order(assignment.name.as_bytes());
+            while let Some((_, alias)) = aliases.next_if(|&(own, _)| order > Some(own)) {
+                plan.provides.push(alias);
+            }
+            plan.provides.push(assignment);
+        }
+        plan.provides.extend(aliases.map(|(_, alias)| alias));
     }
     // Where the first PROVIDE of each name is.
     let mut provides = FxHashMap::default();

@@ -176,6 +176,28 @@ fn a34_scale_02_script_output_section_lookup_is_linear() {
     }
 }
 
+/// Link with `small` and with eight times as many definitions, which `write` puts in a file for `option`.
+fn definitions_link_in_linear_time(name: &str, option: &str, small: usize, write: fn(usize) -> String) {
+    skip_unless!(available("as"), "skipping: GNU as is missing");
+    let dir = scratch(name);
+    std::fs::write(dir.join("a.s"), ".globl _start\n_start: ret\n").unwrap();
+    ok(&run(&dir, "as", &["a.s", "-o", "a.o"]), "as");
+    let [small, large] = [("small", small), ("large", small * 8)].map(|(file, count)| {
+        std::fs::write(dir.join(file), write(count)).unwrap();
+        fastest(&dir, "ld", &[("BALD_CACHE", "0")], &["a.o", &format!("{option}{file}")], file)
+    });
+    let ratio = large.as_secs_f64() / small.as_secs_f64();
+    assert!(ratio < 24.0, "8x the definitions took {ratio:.1}x as long ({small:?} -> {large:?})");
+}
+
+/// GNU ld 2.44 links 20,000 aliases in 0.2 s. Bald took 5.5 s.
+#[test]
+fn many_defsym_aliases_link_in_linear_time() {
+    definitions_link_in_linear_time("aliases", "@", 5_000, |count| {
+        (0..count).map(|i| format!("--defsym=a{i}=_start\n")).collect()
+    });
+}
+
 /// A stand-in SDK whose libSystem stub exports `dyld_stub_binder`.
 fn macho_sdk(dir: &Path) -> PathBuf {
     let root = dir.join("sdk");
