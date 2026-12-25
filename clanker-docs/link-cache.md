@@ -175,20 +175,20 @@ patch records is compared with the record of a full link of the same inputs. It 
 - `branch_hash`. A patch that changes it is refused if the link follows branches, and nothing else reads it;
 - in `jobs`, the size that the full link gave a section. A later patch only asks for its slot.
 
-**Proved of it so far**, about the values that a plan has for the cache and the places they go to ([PlanRecord](../verification/aeneas/PlanRecord.lean)):
+**Proved of it so far**, for the hashes and sizes, in two halves that meet in the places and values of [RecordValues](../verification/aeneas/RecordValues.lean):
 
-- `step_fresh` and `table_fresh`: both hashes of each section with a part, of each table of relocations, and of the symbol table and unwind section if they changed, are written or were right;
-- `skipped_same`: a section that is left alone has the recorded size, and its hash or window hash, whichever its check compares, is the recorded one;
-- `size_current` and `symbols_current`: each section that is resized in the output and each symbol of another size gets its new size;
-- `records_current`: a resized section's new relocation records go where the old ones are, and take as many bytes;
-- `no_others`, `no_other_sizes` and `no_other_records`: a plan writes no other hashes, sizes and relocation records.
+- *The plan* writes each new value that has a place, to its place (`plan_renews` in [PlanWrites](../verification/aeneas/PlanWrites.lean)), and nothing else (`plan_puts`). The new values
+  are the hashes of all sections that are not left alone, the sizes of those that are resized in the output, and the sizes of all symbols if the symbol table changed.
+- *The reader*: if the cache had a full link's record of an input, then after such writes it reads the new values, and the rest as before (`record_after` in
+  [RecordAfter](../verification/aeneas/RecordAfter.lean)). The places are those that the reader gives a plan (`places_read`). As in stream 92, this leaves out RISC-V.
+- *The commit* writes what the plan has, and besides that only the time, size, checksums and names of the input (`fields_written` in [CommitFields](../verification/aeneas/CommitFields.lean)).
+- *A section that is left alone* has the recorded size, and its hash or window hash, whichever its check compares, is the recorded one (`skipped_same` in
+  [PlanRecord](../verification/aeneas/PlanRecord.lean)). If only its table of relocations changed, its windows have the recorded hash too (`skipped_windows`).
+- *Relocation records*: a resized section's new ones go where the old ones are and take as many bytes (`records_current`), and where relocations only name another symbol, the changed
+  words are written (`route_checks_sound` in [PlanRoutes](../verification/aeneas/PlanRoutes.lean)).
 
-The commit then writes these values, and nothing else but the time, size, checksums and names of the input (`fields_written` in [CommitFields](../verification/aeneas/CommitFields.lean)).
-If each value that changed is written to its place, the reader of the cache gives the new tables behind the old header (`patched_record` in
-[RecordPlaces](../verification/aeneas/RecordPlaces.lean)), and the places are those that `hash_field_offsets`, `symbol_size_field_offset` and `relocation_snapshot` give a plan
-(`hash_places`, `symbol_place`, `record_place`). As in stream 92, this leaves out RISC-V.
-
-Not proved yet: the step from the plan's values to these tables, for which the theorems have to be joined, and that a full link of the new inputs records the same.
+The halves are translations of different crates, so that their functions and types are the same is read, not proved. Not proved yet: that the relocation records read back as the new ones,
+that no other field of the commit is inside of a record, and that a full link of the new inputs records these values.
 
 **Tested** by [patched_link.py](../verification/patched_link.py), in CI with fixed seeds, with random edits of bytes, sizes, relocations, symbols and unwind records in real objects, linked as static, static-PIE,
 PIE, fixed-address, shared and `-r` outputs. On 2026-12-24 about 1,800 patched files in LLD mode and 900 in GNU mode were compared

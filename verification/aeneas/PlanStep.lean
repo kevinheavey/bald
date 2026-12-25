@@ -48,7 +48,7 @@ def Planned.Good (pb : Record) (fp : bald_input_fingerprint.Fingerprint) (data o
   -- The size or the windows changed, and the part is that of `grown`.
   | .Grown tail routes => ∃ part out_off size g, made = [part] ∧ job pb s = ok (some (out_off,size)) ∧ ¬ Windowed old sec ∧ incremental = true ∧
       grown pb fp data (i,s,sec) (out_off,size) blob output = ok (some g) ∧ part.output = some g.output ∧ tail = g.tail ∧ routes = g.route_changes ∧
-      Renewed part ∧ (Sized old sec → kind = none)
+      Renewed part ∧ (Sized old sec → kind = none) ∧ (old.check = .Hashed ∨ old.check = .Output)
 where Renewed (part : PatchSec) : Prop :=
   ∃ fields, bald_input_cache_fingerprint.PatchBlobView.hash_field_offsets pb s = ok (some fields) ∧ Renews fields sec blob old.sechash old.winhash part
 
@@ -255,7 +255,7 @@ theorem planned_sound {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {d
       dsimp only at run
       step_ run as v ev
       obtain ⟨rfl,rfl⟩ := done run
-      exact ⟨_,was,asks,pushed ev,_,rfl,rfl,ep,⟨fields,ef,hashes_sound was.hashed eh⟩,good.2.2⟩
+      exact ⟨_,was,asks,pushed ev,_,rfl,rfl,ep,⟨fields,ef,hashes_sound was.hashed eh⟩,good.2.2.1⟩
     | some place =>
       dsimp only at run
       split at run
