@@ -509,6 +509,23 @@ def misplaced(checker, folder):
     return [row.split(" ")[0] for row in p.stdout.splitlines()] == ["differs", "means"]
 
 
+def alone(linkers, checker, folder):
+    """`-z unique` asks for a bit of its own in a library, and the last word counts. Without the option, the bit is wrong."""
+    folder.mkdir()
+    run("as", "-o", folder/"l.o", source='.globl f\nf: ret\n.section .note.GNU-stack,"",@progbits\n')
+    options, wrong = {"unset": ["-z", "unique", "-z", "nounique"], "set": ["-z", "nounique", "-z", "unique"]}, []
+    for who in ("gnu", "bald"):
+        for made, how in options.items():
+            run(*linkers[who], "-shared", *how, folder/"l.o", "-o", folder/f"{who}-{made}")
+    for asked, how in options.items():
+        files = [folder/f"{who}-{made}" for who in ("gnu", "bald") for made in options]
+        p = subprocess.run([checker, *files, "--", "-shared", *how, folder/"l.o"], text=True, capture_output=True)
+        for f, row in zip(files, p.stdout.splitlines(), strict=True):
+            if row.startswith("means") != f.name.endswith(f"-{asked}"):
+                wrong.append((asked, f.name, row))
+    return wrong
+
+
 def limits(linkers, checker, folder):
     """A library defines the names of the limits of the image. Linkers then export their own ones, which nobody relies on."""
     folder.mkdir()
@@ -619,6 +636,8 @@ def main():
                     bad += not problem.endswith(known) if known else bool(problem) and problem != REFUSED
         require(misplaced(checker, Path(root)/"misplaced"), "a copy with too little alignment is accepted")
         require(spared(checker, Path(root)/"spared"), "sections that the program does not need")
+        wrong = alone(linkers, checker, Path(root)/"alone")
+        require(not wrong, f"the bit of -z unique: {wrong}")
         wrong = limits(linkers, checker, Path(root)/"limits")
         require(not wrong, f"limits of the image: {wrong}")
     require(not bad, f"{bad} problems")
