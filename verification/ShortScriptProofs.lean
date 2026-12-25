@@ -609,6 +609,7 @@ theorem same_rules {text : String} {s : VersionScript} {rs : List Rule} (ok : Ve
         · rename_i tail close
           split at ok
           · rename_i after stop
+            obtain ⟨_,_,ok⟩ := bind_ok.mp ok
             obtain ⟨es,lines,ok⟩ := bind_ok.mp ok
             obtain ⟨_,_,ok⟩ := bind_ok.mp ok
             cases ok
@@ -631,6 +632,7 @@ theorem same_rules {text : String} {s : VersionScript} {rs : List Rule} (ok : Ve
         · rename_i tail close
           split at ok
           · rename_i after stop
+            obtain ⟨_,_,ok⟩ := bind_ok.mp ok
             obtain ⟨es,lines,ok⟩ := bind_ok.mp ok
             rw [named] at lines
             have done : ∀ ns', I (i+1) (after,ns',((es.partition VersionRule.hidden).2 ++ (es.partition VersionRule.hidden).1) :: acc) := fun ns' =>
