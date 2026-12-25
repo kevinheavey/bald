@@ -214,11 +214,11 @@ def ObjectFile.summary (file : ObjectFile) (dropped : HashSet Nat) : Summary Cla
 structure Outlook where
   /-- Names that no library supplies, because the layout gives them. -/
   supplied : HashSet String := {}
-  /-- For LLD, tentative storage only grows, whatever the library has. -/
+  /-- For LLD, tentative storage only grows, unless `SharedSymbol.takes` says otherwise. -/
   lld : Bool := false
 
 def SharedSymbol.meets (lld : Bool) (s : SharedSymbol) : Meets :=
-  if lld then .grows s.size 1
+  if lld then if s.takes then .replaces else .grows s.size 1
   -- Functions, thread-local variables and indirect functions.
   else if s.binding == 2 || [2,6,10].contains s.kind then .yields
   else if s.zeros then .grows s.size s.align else .replaces
