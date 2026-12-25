@@ -735,3 +735,30 @@ fn empty_run_keeps_base_and_version_keys_paired() {
         assert_eq!(list.symbols, [7, 12, 7, 9]);
     });
 }
+
+/// What the proofs assume of [`join_runs`].
+#[test]
+fn joined_runs_follow_each_other() {
+    let run = |keys: &[usize], versioned: &[(usize, usize, u32)]| -> Run<usize> {
+        (keys.to_vec(), keys.iter().map(|&key| key as u32 + 100).collect(), versioned.to_vec())
+    };
+    let spell = |run: usize, start: usize, len: usize| 1000 * (run + 1) + 10 * start + len;
+    let some = [run(&[1, 2, 3], &[(4, 5, 6)]), run(&[], &[]), run(&[], &[(7, 8, 9), (1, 2, 3)]), run(&[9], &[])];
+    bald_test_support_par::par(|par| {
+        for runs in [&some[..0], &some[1..2], &some[..1], &some[2..], &some] {
+            let (keys, symbols) = join_runs(par, runs, spell);
+            let mut wanted: Vec<usize> = runs.iter().flat_map(|run| run.0.iter().copied()).collect();
+            let mut owners: Vec<u32> = runs.iter().flat_map(|run| run.1.iter().copied()).collect();
+            for (index, run) in runs.iter().enumerate() {
+                wanted.extend(run.2.iter().map(|&(start, len, _)| spell(index, start, len)));
+                owners.extend(run.2.iter().map(|&(.., owner)| owner));
+            }
+            assert_eq!((keys, symbols), (wanted, owners));
+        }
+        for symbols in [vec![], vec![1, 2]] {
+            let uneven = [(vec![1], symbols, vec![])];
+            let joined = std::panic::AssertUnwindSafe(|| join_runs(par, &uneven, spell));
+            assert!(std::panic::catch_unwind(joined).is_err(), "a run needs a symbol for each key");
+        }
+    });
+}

@@ -194,7 +194,7 @@ theorem word {ty : UScalarTy} (l : List Std.U8) (k n : Nat) (bits : ty.numBits =
 def held_ (c : cell.MapCell (σ := World)) : Option Map := c
 
 theorem cells : Cells World held_ where
-  record _ _ _ _ _ := rfl
+  record _ _ _ _ := rfl
   get _ := rfl
   fill _ _ _ := rfl
   empty _ := rfl
@@ -405,7 +405,12 @@ theorem runs_joined {K T : Type} (copy : core.marker.Copy K) (f : core.ops.funct
   obtain ⟨out,run,_⟩ := pick_some this
   exact ⟨out,run⟩
 
-theorem symbol_calls : SymbolCalls World where
+/-- What fits in 64 bits. -/
+theorem most (wide : System.Platform.numBits = 64) : 2^63 ≤ Std.Usize.max := by
+  have : Std.Usize.numBits = 64 := by rw [Std.Usize.numBits_def]; exact wide
+  rw [Std.Usize.max,this]; decide
+
+theorem symbol_calls (wide : System.Platform.numBits = 64) : SymbolCalls World where
   scans s := by
     have : ∃ n : Std.Usize, n.val = s.val.findIdx (· == 0#u8) :=
       ⟨.ofNatCore (s.val.findIdx (· == 0#u8)) (by have := s.property; have := List.findIdx_le_length (xs := s.val) (p := (· == 0#u8)); scalar_tac),rfl⟩
@@ -413,6 +418,7 @@ theorem symbol_calls : SymbolCalls World where
     exact ⟨n,run⟩
   owner s := ⟨s,rfl⟩
   concat s few := by
+    have few : (s.val.flatMap (·.val)).length ≤ Std.Usize.max := Nat.le_trans (Nat.le_of_lt few) (Nat.le_trans (by decide) (most wide))
     have : ∃ v : alloc.vec.Vec Std.U8, ∃ parts : List (Slice Std.U8),
         List.Forall₂ (fun x y => (Shared0T.Insts.CoreBorrowBorrow (Slice Std.U8)).borrow x = ok y) s.val parts ∧ v.val = parts.flatMap (·.val) := by
       refine ⟨.from _ few,s.val,?_,by simp⟩
@@ -422,32 +428,33 @@ theorem symbol_calls : SymbolCalls World where
     obtain ⟨v,run,_⟩ := pick_some this
     exact ⟨v,run⟩
 
-theorem scan_calls : ScanCalls World where
-  toSymbolCalls := symbol_calls
+theorem scan_calls (wide : System.Platform.numBits = 64) : ScanCalls World where
+  toSymbolCalls := symbol_calls wide
   length r := by
     have : ∃ n : Std.Usize, ∀ h : core.ops.range.Range Std.Usize = core.ops.range.Range Std.Usize, n.val = (cast h r).end.val - (cast h r).start.val :=
       ⟨.ofNatCore (r.end.val - r.start.val) (by scalar_tac),fun _ => rfl⟩
     obtain ⟨n,run,is⟩ := pick_some this
     exact ⟨n,run,is rfl⟩
   workers := ⟨_,rfl⟩
-  joins copy f par runs spell := runs_joined copy f par runs spell
+  joins f par runs spell each paired few := runs_joined _ f par runs spell each (Nat.le_trans few (Nat.le_trans (by decide) (most wide)))
+    (by rw [show runs.val.map (·.2.1.val.length) = runs.val.map (·.1.val.length) from List.map_congr_left paired]; exact Nat.le_trans few (Nat.le_trans (by decide) (most wide)))
   room _ _ _ := ⟨_,rfl⟩
-  base _ _ := ⟨_,rfl⟩
-  copied _ _ _ := ⟨_,rfl⟩
+  base _ := ⟨_,rfl⟩
+  copied _ _ := ⟨_,rfl⟩
   cell := ⟨_,rfl⟩
   variants _ := ⟨_,rfl⟩
 
-theorem file_calls : FileCalls World where
-  toScanCalls := scan_calls
+theorem file_calls (wide : System.Platform.numBits = 64) : FileCalls World where
+  toScanCalls := scan_calls wide
   search _ _ := ⟨_,rfl⟩
   arena f st c each := by
     obtain ⟨r,run⟩ := each none
     refine ⟨r.1,?_⟩
     change (do let r ← f.call_once c none; ok r.1) = ok r.1
     rw [run]; simp
-  copies _ _ _ := ⟨_,rfl⟩
-  fills _ _ _ _ := ⟨_,rfl⟩
-  retained _ _ _ := ⟨_,rfl⟩
+  copies _ _ := ⟨_,rfl⟩
+  fills _ _ := ⟨_,rfl⟩
+  retained _ _ := ⟨_,rfl⟩
   maps _ := ⟨_,rfl⟩
   full _ := ⟨_,rfl⟩
   sets _ := ⟨_,rfl⟩
@@ -456,10 +463,11 @@ theorem file_calls : FileCalls World where
 /-- A cast of bytes to bytes keeps them. -/
 theorem raw_bytes : Casts World U8.Insts.BytemuckPodPod 1 fun l x => l = [x] := casts_law ⟨_,1,fun l x => l = [x]⟩ (by simp [fileRecords]) _
 
-theorem returning (different : Different) (d : List Std.U8) : Returning World d where
-  calls := file_calls
+theorem returning (wide : System.Platform.numBits = 64) (different : Different) (d : List Std.U8) : Returning World d where
+  calls := file_calls wide
   tables := {
-    counts _ _ := ⟨0#usize,rfl,Nat.zero_le _⟩
+    forward _ := ⟨0#usize,rfl,Nat.zero_le _⟩
+    back _ := ⟨0#usize,rfl,Nat.zero_le _⟩
     trusted := ⟨_,rfl⟩
     wide := fun s => cast_returns s
     narrow := fun s => cast_returns s }
@@ -474,17 +482,17 @@ theorem returning (different : Different) (d : List Std.U8) : Returning World d 
   defined_ := {
     verdef := casts_at different ⟨_,20,VerdefOf⟩ (by simp [fileRecords]) _ _ d
     verdaux := casts_at different ⟨_,8,VerdauxOf⟩ (by simp [fileRecords]) _ _ d
-    scans := symbol_calls.scans }
+    scans := (symbol_calls wide).scans }
   needed := {
     verneed := casts_at different ⟨_,16,VerneedOf⟩ (by simp [fileRecords]) _ _ d
     vernaux := casts_at different ⟨_,16,VernauxOf⟩ (by simp [fileRecords]) _ _ d
-    scans := symbol_calls.scans }
+    scans := (symbol_calls wide).scans }
   raw := ⟨raw_bytes.size,fun s t h => ⟨(raw_bytes.tried s t h).1,fun _ _ _ => trivial⟩⟩
 
 /-- **The assumptions of `claim` hold together** in this world, so they don't contradict each other, and the claim follows without them. -/
 theorem claim_holds (wide : System.Platform.numBits = 64) (different : Different) (par storage) :
     SystemLink.Stages.LibraryClaim (libraryOf (σ := World) par storage) (Tables (σ := World) par storage) :=
-  claim (content := held_) (fun d => assumed wide different d.val) (fun d => returning different d.val) joins concats arena layouts allocates
+  claim (content := held_) (fun d => assumed wide different d.val) (fun d => returning wide different d.val) joins concats arena layouts allocates
     (fun h => by rw [← same h]; exact Slice.from_val _ _) par storage
 
 #print axioms claim_holds

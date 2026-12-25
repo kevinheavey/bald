@@ -6,7 +6,7 @@ about plain records and not about translated Rust, and is computed. A test runs 
 
 | Stage | Statement | Test | State |
 | --- | --- | --- | --- |
-| Shared libraries as inputs (121) | `LibraryClaim` in [LibraryStage](../verification/LibraryStage.lean) | [library_stage.py](../verification/library_stage.py) | Repaired, not landed. The proof here assumes that `Records::get` works past its last slot, and `join_runs` without a symbol for each key, which isn't so |
+| Shared libraries as inputs (121) | `LibraryClaim` in [LibraryStage](../verification/LibraryStage.lean) | [library_stage.py](../verification/library_stage.py) | Repaired and proved. [Still assumed](#shared-libraries-as-inputs) and tested: that `join_runs` puts the runs behind each other and returns if each name has a symbol, that `Records` keeps one value for each symbol, and that `MapCell` keeps its first map |
 | Slots (123) | `Slots.Claim` in [SlotStage](../verification/SlotStage.lean) | [slot_stage.py](../verification/slot_stage.py) | Ready to prove |
 | Dynamic tables (124) | `TablesClaim` in [TablesStage](../verification/TablesStage.lean) | [tables_stage.py](../verification/tables_stage.py) | Ready to prove |
 | Layout (125) | `LayoutClaim` in [ImageStage](../verification/ImageStage.lean) | [image_stage.py](../verification/image_stage.py) | Ready to prove |
@@ -121,14 +121,23 @@ assumption that every shared library of the command is `intact` and `tidy`: no l
 
 `complete` also has to know that the code outside of the translation returns, which is one structure, `Returning`:
 
-- `nul_len`, `concat`, `join_runs` and the copies and tables in the arena of the link return, if their results fit in memory. An empty map or set can be made, and `with_arena` returns if its function does.
+- `nul_len`, `concat`, `join_runs` and the copies and tables in the arena of the link return. They are only asked for what a library below 4 GiB
+  can need: up to 2^28 records, 2^58 names, one value or 16 GiB of text, with a symbol for each name of a run. The computer has to have the memory. An empty map or set can be made, and `with_arena` returns if its function does.
 - Settings and numbers of the process can be read: `tables_trusted` and `several_workers`. So can the properties for other processors.
 - `bytemuck` casts bytes of the file to records if they are whole and start at a multiple of the record's alignment in the file. This includes that the file itself starts
   at a multiple of 8 in memory.
-- `count` of a `Take` returns at most what it takes, `len` of a range is its length, and memchr's search for text returns.
+- `count` of a `Take` returns at most what it takes, for the two iterators over a chain of the hash table, `len` of a range is its length, and memchr's search for text returns.
 
 The assumptions hold together in one world ([DsoModel](../verification/aeneas/DsoModel.lean)). There, two libraries of 392 and 488 bytes meet every condition of `sound` and `complete`, and Bald reads them as
 the claim says ([DsoWitness](../verification/aeneas/DsoWitness.lean)). The second one has a `.gnu.hash` table. So the claim is not empty.
+
+Aeneas can't translate the functions of Bald in this list, so they are assumed and tested:
+
+| Function | Why not | Test |
+| --- | --- | --- |
+| `Records::new` and `get`, called through `Source::record` | Atomics, and memory without a value | [records.rs](../crates/bald-dso-definitions/src/records.rs): one value for each slot, also with two threads, and a panic past the last slot |
+| `MapCell` | A pointer cast that changes a lifetime | [cell.rs](../crates/bald-dso-definitions/src/cell.rs): the first map stays |
+| `join_runs` | Its closure returns the regions that it gets. Aeneas (e52ed488) reports no error, but Lean rejects the closure, whose result also has a function that gives the regions back. `bald-fill-regions` itself writes to memory without a value | [lib.rs](../crates/bald-dso-definitions/src/lib.rs): the runs follow each other, and a run without a symbol for each name panics |
 
 Two differences are no faults. Bald keeps the definition of a version (`LibrarySymbol.marker`), which is no symbol of the program. And it checks more of the tables.
 

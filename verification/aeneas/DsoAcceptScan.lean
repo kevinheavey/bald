@@ -17,17 +17,18 @@ structure ScanCalls (σ : Type) [Foreign σ] [Calls σ] : Prop extends SymbolCal
     core.ops.range.RangeUsize.Insts.CoreIterTraitsExact_sizeExactSizeIteratorUsize r = ok n ∧ n.val = r.end.val - r.start.val
   /-- Rayon can say how many workers it has. -/
   workers : ∃ b, several_workers (σ := σ) = ok b
-  /-- The runs of names can be joined, if each versioned name can be spelt and the lists fit in memory. -/
-  joins : ∀ {K T : Type} (copy : core.marker.Copy K) (f : core.ops.function.Fn T (Std.Usize × Std.Usize × Std.Usize) K) par
-    (runs : Slice (alloc.vec.Vec K × alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32))) spell,
+  /-- The runs of names can be joined, if each versioned name can be spelt and each run has a symbol for each key. A library below 4 GiB has fewer names
+  than this. -/
+  joins : ∀ {T : Type} (f : core.ops.function.Fn T (Std.Usize × Std.Usize × Std.Usize) (Slice Std.U8)) par
+    (runs : Slice (alloc.vec.Vec (Slice Std.U8) × alloc.vec.Vec Std.U32 × alloc.vec.Vec (Std.Usize × Std.Usize × Std.U32))) spell,
     (∀ (r : Std.Usize) (h : r.val < runs.val.length), ∀ v ∈ runs.val[r.val].2.2.val, ∃ k, f.call spell (r,v.1,v.2.1) = ok k) →
-    (runs.val.map (·.1.val.length)).sum + (runs.val.map (·.2.2.val.length)).sum ≤ Std.Usize.max →
-    (runs.val.map (·.2.1.val.length)).sum + (runs.val.map (·.2.2.val.length)).sum ≤ Std.Usize.max →
-    ∃ out, join_runs (σ := σ) copy f par runs spell = ok out
+    (∀ r ∈ runs.val, r.2.1.val.length = r.1.val.length) →
+    (runs.val.map (·.1.val.length)).sum + (runs.val.map (·.2.2.val.length)).sum ≤ 2^58 →
+    ∃ out, join_runs (σ := σ) (Shared0T.Insts.CoreMarkerCopy (Slice Std.U8)) f par runs spell = ok out
   /-- There is room for the records of all symbols, and for the ranges that the loader protects. -/
-  room : ∀ {T : Type} (copy : core.marker.Copy T) st n, ∃ r, records.Records.new (σ := σ) copy st n = ok r
-  base : ∀ {T : Type} (copy : core.marker.Copy T) r, ∃ n, records.Records.base (σ := σ) copy r = ok n
-  copied : ∀ {T : Type} (copy : core.marker.Copy T) st s, ∃ r, bald_input_storage.LinkStorage.copy_slice (σ := σ) copy st s = ok r
+  room : ∀ st (n : Std.Usize), n.val ≤ 2^28 → ∃ r, records.Records.new (σ := σ) DsoSym.Insts.CoreMarkerCopy st n = ok r
+  base : ∀ r, ∃ n, records.Records.base (σ := σ) DsoSym.Insts.CoreMarkerCopy r = ok n
+  copied : ∀ st s, ∃ r, bald_input_storage.LinkStorage.copy_slice (σ := σ) (BuiltinCopy (Std.U64 × Std.U64)) st s = ok r
   cell : ∃ c, cell.MapCell.new (σ := σ) = ok c
   variants : ∀ d, ∃ b, any_variant_cc (σ := σ) d = ok b
 
@@ -354,7 +355,7 @@ theorem finish_gives (joins : Joins σ) (calls : ScanCalls σ) {b : KeyListBuild
   have versum : (b.runs.map fun x => x.versioned.val.length).sum ≤ 2^57 := by
     have := sum_few (fun x : KeyListBuilder => x.versioned.val.length) (2^28) b.runs fun r mem => (short r mem).2
     rw [size] at this; omega
-  obtain ⟨⟨k,s⟩,joined_⟩ := calls.joins (Shared0T.Insts.CoreMarkerCopy (Slice Std.U8))
+  obtain ⟨⟨k,s⟩,joined_⟩ := calls.joins
     KeyListBuilder.finish.closure_1.Insts.CoreOpsFunctionFnTupleUsizeUsizeUsizeShared1SliceU8 par (alloc.vec.Vec.deref lists) bytes
     (by
       rw [lists_]
@@ -378,12 +379,12 @@ theorem finish_gives (joins : Joins σ) (calls : ScanCalls σ) {b : KeyListBuild
       have at_ := (alloc.vec.Vec.index_slice_index _ _).trans at_
       simp only [uncurry,at_,add1,add2,lift,Std.bind_ok]
       exact cut)
-    (by rw [lists_,List.map_map,List.map_map]; exact Nat.le_trans (Nat.add_le_add keysum versum) (by omega))
     (by
-      rw [lists_,List.map_map,List.map_map]
-      have same_ : (b.runs.map ((fun x => x.2.1.val.length) ∘ KeyListBuilder.parts)) = b.runs.map fun x => x.keys.val.length :=
-        List.map_congr_left fun x mem => (sound x mem).paired
-      rw [same_]; exact Nat.le_trans (Nat.add_le_add keysum versum) (by omega))
+      rw [lists_]
+      intro r mem
+      obtain ⟨x,at_,rfl⟩ := List.mem_map.mp mem
+      exact (sound x at_).paired)
+    (by rw [lists_,List.map_map,List.map_map]; exact Nat.le_trans (Nat.add_le_add keysum versum) (by omega))
   have gives : Gives (b.finish (σ := σ) par storage) fun _ => True := by
     unfold KeyListBuilder.finish
     refine .next ⟨_,take,rfl⟩ fun x _ (x_ : _ = _) => ?_
@@ -409,13 +410,13 @@ theorem finish_gives (joins : Joins σ) (calls : ScanCalls σ) {b : KeyListBuild
 
 /-- The definitions are ready to be looked up. -/
 theorem lazy_gives (joins : Joins σ) (calls : ScanCalls σ)
-    (shared : ∀ (A : Type) (a : alloc.rcs.arc.Arc (Source (σ := σ))), alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref (σ := σ) A a = ok a) {b : KeyListBuilder} (par storage lookup sections relro any) (few : b.later.val.length ≤ 2^28)
+    (shared : ∀ (A : Type) (a : alloc.rcs.arc.Arc (Source (σ := σ))), alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref (σ := σ) A a = ok a) {b : KeyListBuilder} (par storage lookup sections relro any) (count : lookup.syms.val.length ≤ 2^28) (few : b.later.val.length ≤ 2^28)
     (short : ∀ r ∈ b.runs, r.keys.val.length ≤ 2^28 ∧ r.versioned.val.length ≤ 2^28) (sound : ∀ r ∈ b.runs, r.Sound) (wide : 2^63 ≤ Std.Usize.max) :
     ∃ d, Definitions.lazy (σ := σ) par storage lookup sections relro any b = ok d ∧ ∃ n, d.records_base (σ := σ) = ok n := by
   obtain ⟨l,finish⟩ := finish_gives joins calls par storage few short sound wide
-  obtain ⟨r,room⟩ := calls.room DsoSym.Insts.CoreMarkerCopy storage (Slice.len lookup.syms)
+  obtain ⟨r,room⟩ := calls.room storage (Slice.len lookup.syms) (by simpa using count)
   obtain ⟨c,cell⟩ := calls.cell
-  obtain ⟨n,base⟩ := calls.base DsoSym.Insts.CoreMarkerCopy r
+  obtain ⟨n,base⟩ := calls.base r
   have gives : Gives (Definitions.lazy (σ := σ) par storage lookup sections relro any b) fun d => ∃ n, d.records_base (σ := σ) = ok n := by
     unfold Definitions.lazy
     refine .next ⟨_,finish,trivial⟩ fun l _ (_ : True) => ?_
@@ -520,10 +521,10 @@ theorem read_symbols_accepts (host : Host σ) (joins : Joins σ) (concats : Conc
   have one := parts.refs
   unfold Few at few
   obtain ⟨p,protected_⟩ := relro_gives l.phdrs
-  obtain ⟨kept,copied⟩ := calls.copied (BuiltinCopy (Std.U64 × Std.U64)) l.storage (alloc.vec.Vec.deref p)
+  obtain ⟨kept,copied⟩ := calls.copied l.storage (alloc.vec.Vec.deref p)
   obtain ⟨w,extend1,_⟩ := extend_gives symbols.strong_undefs whole.strong_undefs (by omega)
   obtain ⟨w',extend2,w'_⟩ := extend_gives refs whole.refs (by omega)
-  obtain ⟨d,lazy,n,base⟩ := lazy_gives joins calls shared par l.storage lookup l.sections kept whole.any parts.later parts.runs sound wide
+  obtain ⟨d,lazy,n,base⟩ := lazy_gives joins calls shared par l.storage lookup l.sections kept whole.any (by rw [a1]; omega) parts.later parts.runs sound wide
   obtain ⟨b,variant⟩ := calls.variants d
   suffices gives : Gives (l.read_symbols (σ := σ) par x symbols refs) fun r => r.1 = .Ok () ∧ r.2.2 = w' by
     obtain ⟨⟨r,s,u⟩,run,rfl,rfl⟩ := gives

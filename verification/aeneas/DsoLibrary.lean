@@ -34,11 +34,12 @@ structure Read (content : cell.MapCell (σ := σ) → Option Map) (l : Library (
   rows : s.list.rows.map (fun r => (r.1.val,r.2.val)) = (List.range' 1 (t.syms.val.length - 1)).flatMap (plainAt s.lookup) ++
     (List.range' 1 (t.syms.val.length - 1)).flatMap (versionedAt s.lookup)
   listed : (∀ y, t.syms.val[0]? = some y → ¬ Shown s.lookup 0 y) → Listed s.lookup s.list
+  made : Made s
 
 theorem lazy_ok {content} (allocates : Allocates σ content) {par storage lookup sections relro any keys d}
     (run : Definitions.lazy (σ := σ) par storage lookup sections relro any keys = ok d) :
     ∃ list s, keys.finish (σ := σ) par storage = ok list ∧ d.source = some s ∧ content d.map = none ∧ s.lookup = lookup ∧ s.sections = sections ∧
-      s.relro = relro ∧ s.list = list := by
+      s.relro = relro ∧ s.list = list ∧ Made s := by
   unfold Definitions.lazy at run
   peel run with list finished
   peel run with syms read
@@ -51,7 +52,7 @@ theorem lazy_ok {content} (allocates : Allocates σ content) {par storage lookup
   cases same run
   have := same arc
   subst this
-  exact ⟨list,_,finished,rfl,allocates.fresh _ cell_,rfl,rfl,rfl,rfl⟩
+  exact ⟨list,_,finished,rfl,allocates.fresh _ cell_,rfl,rfl,rfl,rfl,storage,by rw [← same read] at made; exact made⟩
 
 theorem trusted_ok {syms : Slice Sym} {l : Lookup} {strtab : Slice Std.U8} {g}
     (test : Lookup.new.closure.Insts.CoreOpsFunctionFnOnceTupleShared5GnuHashBool.call_once (σ := σ) (syms,l,strtab) g = ok true) :
@@ -162,10 +163,10 @@ theorem read_symbols_ok (host : Host σ) (joins : Joins σ) (concats : Concats �
   peel run with refs1 more2
   peel run with d lazy
   peel run with base start
-  obtain ⟨list,s,finished,b1,b2,b3,b4,b5,b6⟩ := lazy_ok allocates lazy
+  obtain ⟨list,s,finished,b1,b2,b3,b4,b5,b6,b7⟩ := lazy_ok allocates lazy
   have done_ : Read content l h t d s := by
     refine ⟨?_,b1,b2,by rw [b3,a1],by rw [b3,a2],by rw [b3,a3],by rw [b3,a4],by rw [b3,a5,first_],by rw [b3]; exact a6,b4,
-      by rw [b5,allocates.copied copy,bald_dso_definitions.deref_val,relro_ok ranges],?_,?_,?_⟩
+      by rw [b5,allocates.copied copy,bald_dso_definitions.deref_val,relro_ok ranges],?_,?_,?_,b7⟩
     · rw [← lengths lens]; exact found
     · intro g is; rw [b3] at is ⊢; rw [a2]; exact a7 g is
     · rw [again] at finished

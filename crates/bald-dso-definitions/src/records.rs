@@ -106,3 +106,21 @@ fn racing_threads_share_the_first_record_of_each_slot() {
     // Slot 1 stays empty, and is dropped so.
     assert_eq!(made.into_inner(), 2);
 }
+
+/// What the proofs assume of [`Records`]: each slot gives the value of its first closure, and
+/// there is a slot for each of `count` and no other.
+#[test]
+fn each_slot_keeps_its_first_value() {
+    for count in [0, 1, 7] {
+        let storage = LinkStorage::new();
+        let records: Records<'_, usize> = Records::new(&storage, count);
+        for index in (0..count).rev() {
+            assert_eq!(**records.get(index, || 3 * index), 3 * index);
+        }
+        for index in 0..count {
+            assert_eq!(**records.get(index, || unreachable!("the slot is full")), 3 * index);
+        }
+        let past = std::panic::AssertUnwindSafe(|| **records.get(count, || 0));
+        assert!(std::panic::catch_unwind(past).is_err());
+    }
+}
