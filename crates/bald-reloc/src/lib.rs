@@ -336,13 +336,15 @@ fn relative_global_word(
     (arch, rtype): (Arch, u32),
     (addend, resolver_word): (i64, bool),
 ) -> bool {
-    let own_ifunc = flags & (GF_IFUNC | GF_BASE_REL) == (GF_IFUNC | GF_BASE_REL)
+    if flags & GF_BASE_REL == 0 {
+        return got_address_site(arch, rtype);
+    }
+    let own_ifunc = flags & GF_IFUNC != 0
         && (flags & GF_INTERPOSABLE == 0 || matches!(arch, Arch::Ppc64 | Arch::Ppc64Be) && flags & GF_RELAXABLE != 0);
     if own_ifunc && takes_answer(arch, iplt, gidx, (addend, resolver_word)) {
         return false;
     }
-    let moves = flags & GF_BASE_REL != 0
-        && (flags & GF_INTERPOSABLE == 0 || flags & GF_DYNAMIC != 0)
+    let moves = (flags & GF_INTERPOSABLE == 0 || flags & GF_DYNAMIC != 0)
         && (flags & GF_DYNAMIC == 0 || !loader_type_site(arch, rtype));
     if !moves {
         return got_address_site(arch, rtype);
