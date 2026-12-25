@@ -271,7 +271,7 @@ structure Referred (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding �
   uses : ∀ file old f q s sym y g x stop, Holds raw file old f → q ∈ f.sections.toList → q.relocations = true → s ∈ f.sections.toList →
     q.info = s.index → s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false →
     (∀ w, Edited.called old f s = some w → ¬Equivalence.Traced w) → sym ∈ Edited.symbolsOf old q → sym ≠ 0 → f.symbols[sym]? = some y →
-    y.binding ≠ 0 → Edited.base y.name = Edited.base (SectionBounds.spelling x stop) → b.of us file sym = some g → Open g.def →
+    y.binding ≠ 0 → Edited.Renames (SectionBounds.spelling x stop) y.name → b.of us file sym = some g → Open g.def →
     sectionIdentifier x = true → (∃ n old' f' s', Shows raw n old' f' s' x ∧ b.dropped n.1 n.2 ≠ true) →
       ∃ (a : GcSection) (k : Nat), spot a = (file,s.index) ∧ names[k]? = some x ∧ (a,k) ∈ referrers
   /-- Nothing else refers to a name. -/
