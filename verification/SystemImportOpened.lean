@@ -45,7 +45,7 @@ theorem open_all : go (System.openInputs ⟨j1.finish,o1⟩ src.files) files = .
 theorem gathers : go (System.gathered j1 src o1) files = .ok inputs := by
   unfold System.gathered
   have l : (o1.lazy && !j1.finish.wrap.isEmpty) = false := by kernel_rfl
-  have m : (o1.lazy && inputs.any SystemLink.Lazy.libraries && inputs.any SystemLink.Lazy.offers) = false := by kernel_rfl
+  have m : (o1.lazy && inputs.any SystemLink.Lazy.libraries) = false := by kernel_rfl
   simp only [l,m,Bool.false_eq_true,ite_false,go_bind,open_all,ok_bind]
   unfold System.asking
   have k : (o1.lazy || o1.script.isSome || j1.loading.asks.isEmpty || inputs.isEmpty) = true := by kernel_rfl

@@ -57,7 +57,8 @@ That is GNU ld's way. LLD's is this:
 - A shared library takes part where it first stands, also behind `--as-needed`. Its definitions keep later members out, and its strong references load
   members, even if the library is left out in the end. But if an object only has a weak reference to such a name, no later member is loaded for it.
 - `--wrap f` changes nothing about this choice, so a reference to `f` can load a member that defines `f`. After all files, if any of them has the name `f`,
-  also in an archive, LLD looks for `__wrap_f`, then for `f` if something has the name `__real_f`, but for neither if `f` is weak, and then for `__real_f`.
+  also in an archive, LLD looks for `__wrap_f`, then for `f` if a loaded object refers to `__real_f`, but for neither if `f` is weak.
+  LLD also loads members for `f` and `__real_f` that nothing refers to in the end. Bald [leaves it out](compatibility.md#debug-information), and so does the description.
   Then all references to `f` in objects mean `__wrap_f`, and those to `__real_f` mean `f`, also in the file that defines the old name. The new references to `__wrap_f` are weak if `f` was.
 
 A command starts with the name of its linker, which says whose rules hold: GNU ld's for `ld.bfd`, and LLD's for `ld.lld` and `bald`, as in Bald. `--flavor ld.bfd` and `--flavor ld.lld`
@@ -90,7 +91,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 1,084 lines of code and 327 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 1,084 lines of code and 328 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## Checking one program

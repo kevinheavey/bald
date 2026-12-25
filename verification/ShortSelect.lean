@@ -359,17 +359,16 @@ def isWeak (asked : List Name) (x : Inputs) (n : Name) : Bool :=
   let own := strongest (x.filter (!isLibrary ·)) n
   own == 1 || own == 0 && !needed asked x n && x.any (·.symbols.any fun s => s.name == n && s.bind != 0)
 
-/-- What LLD does at the end for `--wrap f`, if any file or archive has the name `f`: it looks for `__wrap_f`, then for `f` if something has the name
-`__real_f`, but for neither if `f` is weak, and then for `__real_f`. The list has the names `f` for which this happened, and whether `f` was weak. -/
+/-- What LLD does at the end for `--wrap f`, if any file or archive has the name `f`: it looks for `__wrap_f`, then for `f` if a loaded object or the command refers to
+`__real_f`, but for neither if `f` is weak. LLD also loads members for `f` and `__real_f` that nothing refers to in the end, but Bald doesn't. The list has the names `f` for which this happened, and whether `f` was weak. -/
 def fetchWrapped (n : Nat) (asked : List Name) : Search × List (Name × Bool) → Name → Search × List (Name × Bool) := fun (s,used) f =>
-  let has := fun (s : Search) (g : Name) => s.1.any (·.symbols.any fun y => y.name == g && y.bind != 0) ||
-    s.2.any (·.1.symbols.any fun y => y.name == g && y.bind != 0 && y.place != 0)
-  let real := ascii "__real_" ++ f
-  if !has s f then (s,used) else
+  let has := fun (y : Symbol) => y.name == f && y.bind != 0
+  let refers := fun (s : Search) => asked.contains (ascii "__real_" ++ f) || s.1.any fun o => !isLibrary o && o.symbols.any fun y => y.name == ascii "__real_" ++ f && y.bind != 0 && y.place == 0
+  if !(s.1.any (·.symbols.any has) || s.2.any (·.1.symbols.any fun y => has y && y.place != 0)) then (s,used) else
   let weak := isWeak asked s.1 f
   let s := if weak then s else fetch n s [ascii "__wrap_" ++ f]
-  let s := if isWeak asked s.1 f || !has s real then s else fetch n s [f]
-  (fetch n s [real],used ++ [(f,weak)])
+  let s := if isWeak asked s.1 f || !refers s then s else fetch n s [f]
+  (s,used ++ [(f,weak)])
 
 /-- The files of a link in the order in which LLD loads them, and the names of `--wrap` that count. It looks for the names of `-u` from the start, and
 for `late` ones at the end. -/
