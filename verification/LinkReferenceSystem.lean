@@ -24,7 +24,7 @@ private def unsupported := ["--extend-branches",
 private def scripts [Disk m] (l : Command.Loading) (lld : Bool) :
     m (SystemLink.VersionScript × List Dynamic.VersionPattern) := do
   let read := fun path => do
-    match Dynamic.VersionScript.parse (← Disk.text path) lld with
+    match Dynamic.VersionScript.read (← Disk.text path) lld with
     | .ok s => pure s
     | .error e => Disk.fail s!"{path}: {e}"
   let versions ← match l.versionScript with
@@ -365,8 +365,22 @@ def described (j : Job) (x : SystemLink.Image) (n : Command.Notes) : Command.Not
     report := n.report ++ (if lld then String.join (gone.map (· ++ "\n")) else "") ++
       if j.reports.memory then SystemLink.memoryUsage x else ""}
 
+/-- With patterns in `extern "C++"`, each name that the link defines needs a C++ spelling here. -/
+def spellings (o : Options) (inputs : List Input) : SystemLink.Result Unit := do
+  if !(o.versions.cpp || o.patterns.any (·.cpp)) then return
+  let r ← SystemLink.select {o with tolerant := true} inputs
+  let own := (r.globals.toList.filter (·.own)).map fun g => (g.name,SystemLink.letters (SystemLink.splitVersion g.name).1)
+  if let some (name,_) := own.find? fun x => (CppDemangle.spelling x.2).isNone then
+    throw s!"cannot write {name} as C++ does, for the patterns of extern \"C++\""
+  if o.versionsDefined then
+    let names := own.map fun x => Dynamic.VersionPattern.spelled x.2
+    for rule in o.versions.rules do
+      if let .cppLiteral name := rule.pattern then
+        CoreLink.require (rule.hidden || names.contains name) s!"version script names {SystemLink.ofLetters name}, which is not defined"
+
 /-- For --version-exports-section: the version script with the names that the objects of the link list. -/
 def exporting (j : Job) (o : Options) (inputs : List Input) : SystemLink.Result Options := do
+  spellings o inputs
   let some version := j.finish.exports | return o
   let r ← SystemLink.select {o with tolerant := true} inputs
   return {o with versions := ← SystemLink.Finish.exporting o.versions version (r.files.toList.flatMap SystemLink.Finish.exportPatterns)}

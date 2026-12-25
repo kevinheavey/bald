@@ -17,7 +17,7 @@ theorem VersionScript.explicit (s : VersionScript) (base : Name) (v : Relr.Dynam
 theorem VersionScript.literal {s : VersionScript} {base : Name} {r : VersionRule}
     (first : ((s.rules.filter (·.matchesName base)).find? VersionRule.exact) = some r) :
     s.select base none = some r := by
-  simp only [select,choose,first,Option.or]
+  simp only [select,about_eq,choose,first,Option.or]
 
 namespace VersionScript
 
@@ -53,6 +53,7 @@ theorem matched {s : VersionScript} {name : Name} {v : Option Relr.Dynamic.Versi
   suffices r ∈ s.rules.filter (·.matchesName name) from
     ⟨(List.mem_filter.mp this).1,(VersionPattern.test_iff _ _).mp (List.mem_filter.mp this).2⟩
   unfold select at hit
+  rw [about_eq] at hit
   dsimp only at hit
   split at hit
   · exact chosen hit
