@@ -101,7 +101,8 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
 - In an x86-64 program at a fixed address, GNU mode makes the `.iplt` stub the address of an IFUNC that code calls directly or whose
   address it computes. All names of the IFUNC share the stub, so `&f == &alias` always holds. With GNU ld and LLD it doesn't if
   code computes the addresses or data holds them, except in some simple cases, and LLD mode follows LLD. If a library asks for a called name, GNU ld gives
-  it another address than the program.
+  it another address than the program. Names that
+  no file of the program mentions share the stub, too. GNU ld and LLD export them with the resolver, and glibc doesn't start a program if a library asks for such a name.
 - Dynamic relocations that bind an IFUNC the output defines come after the
   other symbolic ones in both modes, as in GNU ld, so a resolver never reads
   a pointer that is not relocated yet. LLD sorts them among the others.
