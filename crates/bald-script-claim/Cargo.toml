@@ -15,6 +15,7 @@ bald-script-linker-made.workspace = true
 bald-script-sections.workspace = true
 bald-script-sort-kind.workspace = true
 bald-script-spec-index.workspace = true
+bald-symbol-pattern.workspace = true
 rustc-hash.workspace = true
 [lints]
 workspace = true

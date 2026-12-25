@@ -5396,6 +5396,7 @@ dependencies = [
  "bald-script-sections",
  "bald-script-sort-kind",
  "bald-script-spec-index",
+ "bald-symbol-pattern",
  "rustc-hash",
 ]
 

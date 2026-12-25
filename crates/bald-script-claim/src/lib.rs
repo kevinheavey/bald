@@ -6,6 +6,7 @@ use bald_script_linker_made::default_input;
 use bald_script_sections::{Command, InputSpec, OutputSection, Place, Sections};
 use bald_script_sort_kind::SortKind;
 use bald_script_spec_index::{SpecAt, SpecIndex, SpecIndexBuilder, name_bit, pattern_bits};
+use bald_symbol_pattern::Pattern;
 
 const SHF_WRITE: u64 = 0x1;
 
@@ -327,19 +328,6 @@ fn claim_from<'s, const FILE_SENSITIVE: bool>(
         let Some((spec, os)) = spec_at(script, at) else {
             continue;
         };
-        if let Some(os) = os.filter(|os| os.ordering_fragment) {
-            let original =
-                bald_layout_default_names::output_name(bald_layout_default_names::gnu_extra_output_name(section));
-            let target = os.name.as_bytes();
-            let fallback = os.body.last().and_then(|item| item.input()).is_some_and(|last| last.rank == spec.rank);
-            if (fallback && original != target)
-                || (!fallback
-                    && bald_gnu_default_order::default_order(target, flags, 0)
-                        > bald_gnu_default_order::default_order(original, flags, 0))
-            {
-                continue;
-            }
-        }
         // Until the link decides the description as a whole, each
         // section answers for itself.
         if let Some(os) = os
@@ -358,6 +346,9 @@ fn claim_from<'s, const FILE_SENSITIVE: bool>(
         } else {
             spec.matches_flags(flags) && spec.sections().iter().any(|pattern| pattern.matches(section))
         } {
+            if os.is_some_and(|os| os.ordering_fragment && !fragment_takes(os, spec, section, flags)) {
+                continue;
+            }
             return Some(match os {
                 None => Place::Discard,
                 Some(os) => Place::Into { name: os.name.as_bytes(), rank: spec.rank, sort: spec.sort, keep: spec.keep },
@@ -365,6 +356,23 @@ fn claim_from<'s, const FILE_SENSITIVE: bool>(
         }
     }
     None
+}
+
+/// Whether an ordering fragment's output takes a section that its spec matches.
+fn fragment_takes(os: &OutputSection, spec: &InputSpec, section: &[u8], flags: u64) -> bool {
+    use bald_gnu_default_order::default_order;
+    use bald_layout_default_names::{gnu_extra_output_name, output_name};
+    let original = output_name(gnu_extra_output_name(section));
+    let target = os.name.as_bytes();
+    if is_fallback(os, spec) {
+        return original == target;
+    }
+    default_order(target, flags, 0) <= default_order(original, flags, 0)
+}
+
+/// Whether it is the spec that follows a fragment's own, for the rest of the output's sections.
+fn is_fallback(os: &OutputSection, spec: &InputSpec) -> bool {
+    os.body.last().and_then(|item| item.input()).is_some_and(|last| last.rank == spec.rank)
 }
 
 /// The input spec a candidate names, and its output section description
@@ -391,6 +399,7 @@ fn build_index(commands: &[Command], source_order: bool) -> SpecIndex {
     let classes = commands.iter().filter_map(Command::output).any(|output| output.class_reference);
     let mut index = SpecIndexBuilder::default();
     let mut unconditional = rustc_hash::FxHashSet::default();
+    let mut wildcards = rustc_hash::FxHashMap::default();
     for (ci, cmd) in commands.iter().enumerate() {
         let output = cmd.output();
         let overwrite = output.is_some_and(|os| os.overwrite);
@@ -402,7 +411,27 @@ fn build_index(commands: &[Command], source_order: bool) -> SpecIndex {
             // lld tries OVERWRITE_SECTIONS descriptions first, in the order
             // written there, wherever the ones they replace stood.
             let priority = if classes || source_order || overwrite { spec.rank.index() } else { ci };
-            index.add(SpecAt { ordinary: !overwrite, priority, cmd_index: ci as u32, item_index }, spec.sections());
+            let at = SpecAt { ordinary: !overwrite, priority, cmd_index: ci as u32, item_index };
+            // The first of two that accept the same sections claims them. A
+            // generated script can repeat a wildcard in all its descriptions.
+            let fragment = output.is_some_and(|os| os.ordering_fragment);
+            if classes
+                || output.is_some_and(|os| os.only_if_write.is_some() || fragment && is_fallback(os, spec))
+                || spec.file_sensitive()
+            {
+                index.add(at, spec.sections());
+                continue;
+            }
+            for pattern in spec.sections() {
+                if !matches!(pattern, Pattern::Exact(_) | Pattern::Raw(_)) {
+                    let kind = std::mem::discriminant(pattern);
+                    let key = (kind, pattern.text(), spec.want_flags, spec.reject_flags, fragment.then_some(ci));
+                    if *wildcards.entry(key).or_insert(at) < at {
+                        continue;
+                    }
+                }
+                index.add(at, std::slice::from_ref(pattern));
+            }
         }
     }
     index.finish()
