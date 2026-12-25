@@ -37,7 +37,7 @@ theorem plain_setting {o} {s : State} (h : Plain s) : Plain (applied o s) := by
 
 theorem plain_choice {c} {s t : State} (h : Plain s) (e : chose c s = .ok t) : Plain t := by
   unfold Plain at h
-  rcases c with _ | _ | _ | (_ | _ | _ | _ | _) | _ | (_ | _ | _) | _ | _ | _ | _ | _ | (_ | _ | _) <;> cases e <;>
+  rcases c with _ | _ | _ | (_ | _ | _ | _ | _) | _ | (_ | _ | _) | _ | _ | _ | _ | _ | (_ | _ | _) | _ <;> cases e <;>
     simp only [Plain,State.loading,State.link,State.undefined,State.missing,State.output',State.options,State.finishing] <;>
     exact h
 
@@ -55,32 +55,62 @@ theorem plain_based {w x : String} {s t : State} (h : Plain s) (e : based w s x 
 
 theorem plain_asked {w x : String} {s t : State} (h : Plain s) (e : CommandRequests.asked w s x = .ok t) : Plain t := by
   unfold CommandRequests.asked at e
-  split at e
-  · split at e
+  by_cases c : w = "--version-script"
+  · rw [ite_eq_left c] at e
+    split at e
     · exact (invalid_not e).elim
     · cases e; exact h
-  split at e
-  · cases e; exact h
-  split at e
-  · cases e; exact h
-  split at e
-  · cases e; exact h
-  split at e
-  · split at e
+  rw [ite_eq_right c] at e
+  by_cases c : w = "--dynamic-list"
+  · rw [ite_eq_left c] at e
+    cases e; exact h
+  rw [ite_eq_right c] at e
+  by_cases c : w = "--export-dynamic-symbol-list"
+  · rw [ite_eq_left c] at e
+    cases e; exact h
+  rw [ite_eq_right c] at e
+  by_cases c : w = "--exclude-libs"
+  · rw [ite_eq_left c] at e
+    cases e; exact h
+  rw [ite_eq_right c] at e
+  by_cases c : w = "--format"
+  · rw [ite_eq_left c] at e
+    split at e
     · cases e; exact h
     · exact (invalid_not e).elim
-  split at e
-  · split at e
+  rw [ite_eq_right c] at e
+  by_cases c : w = "--oformat"
+  · rw [ite_eq_left c] at e
+    split at e
     · cases e; exact h
     · exact (invalid_not e).elim
-  split at e
-  · obtain ⟨d,_,e⟩ := then_ok e
+  rw [ite_eq_right c] at e
+  by_cases c : w = "--defsym"
+  · rw [ite_eq_left c] at e
+    obtain ⟨d,_,e⟩ := then_ok e
     split at e
     · cases e; exact h
     · obtain ⟨_,_,e⟩ := then_ok e
       cases e
       exact h
-  · cases e; exact h
+  rw [ite_eq_right c] at e
+  by_cases c : w = "--gpsize" ∨ w = "--max-cache-size"
+  · rw [ite_eq_left c] at e
+    obtain ⟨_,_,e⟩ := then_ok e
+    cases e; exact h
+  rw [ite_eq_right c] at e
+  by_cases c : w = "--hash-size"
+  · rw [ite_eq_left c] at e
+    obtain ⟨_,_,e⟩ := then_ok e
+    split at e
+    · exact (invalid_not e).elim
+    · cases e; exact h
+  rw [ite_eq_right c] at e
+  by_cases c : w = "--flto-partition"
+  · rw [ite_eq_left c] at e
+    cases e; exact h
+  rw [ite_eq_right c] at e
+  cases e; exact h
 
 theorem plain_tag {s : State} (h : Plain s) {tag : Nat} (x : String) (is : tag ∈ tagKinds) : Plain (tagged_with s tag x) := by
   refine ⟨h.1,h.2.1,fun t m => ?_,h.2.2.2⟩
