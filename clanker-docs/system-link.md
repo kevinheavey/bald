@@ -1007,7 +1007,7 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   or after it takes one at once. A library stays if any object needs it. A test
   compares all orders of an object, two archives and a library with both linkers.
   A library takes part when it is read, also behind `--as-needed`: a member that only its references load stays, even if the library is left out in the end.
-  With `--wrap`, the files are chosen by their old names, as in LLD ([the rule](short-program.md#in-plain-words)). Then their references get the new names.
+  With `--wrap`, the files are chosen by their old names, as in LLD ([the rule](short-program.md#in-plain-words)). Then the references in objects get the new names. A reference to `__wrap_f` is weak if `f` was, and the visibility of the reference stays with `f`.
 - A thin archive can list members of a regular archive. GNU ld and Bald
   read these too, but LLD does not.
 - `--repair PREVIOUS` updates an earlier file and prints the number of
