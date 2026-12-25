@@ -7,7 +7,8 @@ order of its walk, the reference in the order of loading. -/
 open Aeneas Aeneas.Std Result
 namespace bald_resolve_walk
 open bald_resolve_types (Definition)
-open LinkResolve (Defn unmasked ordinaryDefs requests)
+open LinkResolve (Defn ordinaryDefs requests)
+open LinkResolve.Visit (winnerOf)
 open LinkReference.Selector (rows summary)
 variable {σ : Type} [Foreign σ]
 
@@ -48,9 +49,9 @@ theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (t
     (order : ∀ before o after, os = before ++ o :: after → ∀ p ∈ before, Rivals many p o →
       bald_input_origin.Origin.loaded_before o.file.origin p.file.origin = ok (decide (turn o < turn p)))
     (powers : ∀ o ∈ os, o.tentative = true → ∃ k < 64, o.sym.st_value.val = 2^k)
-    (i : LinkResolve.Input) (k : Nat) (lists : Lists turn row os (unmasked i) k) :
-    (clash = true ↔ 2 ≤ (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length) ∧
-      (clash = false ∨ many = true → Agree row os (unmasked i) k c (LinkPlan.oracle i k)) := by
+    (ds : List Defn) (k : Nat) (lists : Lists turn row os ds k) :
+    (clash = true ↔ 2 ≤ (LinkResolve.strong (rows (ordinaryDefs ds) k)).length) ∧
+      (clash = false ∨ many = true → Agree row os ds k c (winnerOf ds k)) := by
   obtain ⟨settled,report⟩ := settled files turn walk own order powers
   obtain ⟨⟨loaded,perm,sorted,same⟩,sizes,alignments,binding⟩ := lists
   have inside {o : Visit σ} (m : o ∈ loaded) : o ∈ os ∧ (o.weak = true ∨ o.strong = true) := by
@@ -64,7 +65,7 @@ theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (t
       have : o.strong = false := by simp [Visit.strong,e]
       simp [this,e]
     · simp [s,this.2 s]
-  have hard : LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k) = (loaded.filter (·.strong)).map row := by
+  have hard : LinkResolve.strong (rows (ordinaryDefs ds) k) = (loaded.filter (·.strong)).map row := by
     rw [same,LinkResolve.strong,List.filter_map]
     congr 1
     exact List.filter_congr fun o m => by simp [weak_ m]
@@ -72,10 +73,10 @@ theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (t
     refine (perm.filter _).trans (.of_eq ?_)
     rw [List.filter_filter]
     exact List.filter_congr fun o _ => by cases o.strong <;> simp
-  have count : (LinkResolve.strong (rows (ordinaryDefs (unmasked i)) k)).length = (os.filter (·.strong)).length := by
+  have count : (LinkResolve.strong (rows (ordinaryDefs ds) k)).length = (os.filter (·.strong)).length := by
     rw [hard,List.length_map,both.length_eq]
   refine ⟨by rw [count]; exact report,fun quiet => ?_⟩
-  have outcome := LinkResolve.Visit.winner i k
+  have outcome := LinkResolve.Visit.winner ds k
   cases eq : os.filter (·.strong) with
   | cons s rest =>
     simp only [Settled,eq] at settled
@@ -119,12 +120,12 @@ theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (t
       | true =>
         have : o ∈ os.filter (·.strong) := List.mem_filter.mpr ⟨(inside m).1,s⟩
         simp [eq] at this
-    have weak : ∀ d ∈ rows (ordinaryDefs (unmasked i)) k, d.weak = true := by
+    have weak : ∀ d ∈ rows (ordinaryDefs ds) k, d.weak = true := by
       intro d m
       rw [same] at m
       obtain ⟨o,mo,rfl⟩ := List.mem_map.mp m
       simp [weak_ mo,soft mo]
-    have some_ : requests (unmasked i) k ≠ [] ↔ os.filter (·.tentative) ≠ [] := by
+    have some_ : requests ds k ≠ [] ↔ os.filter (·.tentative) ≠ [] := by
       have := sizes.length_eq
       simp only [List.length_map] at this
       rw [← List.length_pos_iff,← List.length_pos_iff,this]
@@ -132,9 +133,9 @@ theorem winner_exact (files : Slice (bald_input_types.ObjectFile (σ := σ))) (t
     · next pending =>
       obtain ⟨size,align,rfl,hs,ha⟩ := settled
       rw [outcome.tentative weak (some_.mpr pending)]
-      have hs : (summary (unmasked i) k).size = size.val := by rw [hs,← largest_perm sizes]; rfl
-      have ha : (summary (unmasked i) k).alignment = align.val := by rw [ha,← largest_perm alignments]; rfl
-      have open_ : (summary (unmasked i) k).pending := by
+      have hs : (summary ds k).size = size.val := by rw [hs,← largest_perm sizes]; rfl
+      have ha : (summary ds k).alignment = align.val := by rw [ha,← largest_perm alignments]; rfl
+      have open_ : (summary ds k).pending := by
         refine LinkReference.Selector.pending_iff.mpr ⟨some_.mpr pending,?_⟩
         rintro ⟨d,md,plain_,own_,key_⟩
         have := weak d (List.mem_filter.mpr ⟨List.mem_filter.mpr ⟨md,by simp [plain_]⟩,by simp [key_]⟩)

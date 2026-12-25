@@ -826,8 +826,12 @@ The suite replaced 379 Kani harnesses:
   symbol has the symbol's name and the definition of the reference (`symbol`), and no other global has that name (`once`).
   [BindNames](../verification/aeneas/BindNames.lean) says this in the types of the later stages (`Whole.names`), as `Bound.names` and
   `Interned` ask. `Whole` lists what it takes from the other parts and what is assumed. If Bald leaves a name undefined, the
-  reference has no definition of it (`Whole.undefined`), also if only the command uses the name. With `groups_exact` this
-  gives `Bound` (`Whole.claimed`).
+  reference has no definition of it that the program can contain (`Whole.undefined`), also if only the command uses the name.
+  With `groups_exact` this gives `Bound` (`Whole.claimed`).
+- Bald does not count definitions in sections that the program cannot contain, such as excluded ones (SHF_EXCLUDE), but the
+  reference does. If its winner is one of those, Bald takes the winner of the rest (`Passes`), which
+  [winner_kept](../verification/LinkResolveVisit.lean) and `Together.definition` prove. They assume that Bald leaves out exactly
+  the definitions that the program cannot contain (`Leaves`).
 - [NumberedNames](../verification/aeneas/NumberedNames.lean): a shard numbers its names without a key in the order of their
   first symbols, behind the names with a key and without gaps. Two of its symbols then get one number exactly if their
   names have the same hash and length (`Counted.same_number`). If names with a key keep to their own numbers, two symbols
