@@ -21,9 +21,11 @@ fn edited(size: usize) -> String {
 /// Link `inputs` with `compiler` and no option of Bald's but `--stats`, which changes no output.
 fn link(t: &TestDir, compiler: &str, output: &str, args: &[&str]) -> String {
     let mut command = driver(t, compiler);
-    for variable in ["BALD_INTERNAL_REPLACE_SPACING", "BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL", "BALD_INCREMENTAL"] {
+    for variable in ["BALD_INTERNAL_TEST_DEFAULT_INCREMENTAL", "BALD_INCREMENTAL"] {
         command.env_remove(variable);
     }
+    // A patch that a busy machine held up is no reason to link the next edit in full here.
+    command.env("BALD_INTERNAL_REPLACE_SPACING", "0");
     command.env_remove("BALD_CACHE").current_dir(t.dir.path()).args(["-Wl,--no-fork,--stats", "-o", output]).args(args);
     if output == "fresh" {
         command.env("BALD_CACHE", "0");
@@ -32,7 +34,15 @@ fn link(t: &TestDir, compiler: &str, output: &str, args: &[&str]) -> String {
 }
 
 fn runs_alike(t: &TestDir, log: &str) {
-    let run = |name: &str| output_ok(Command::new(t.path(name)).current_dir(t.dir.path()), name).stdout;
+    // ThreadSanitizer refuses some of the addresses that Linux gives a program at random.
+    let fixed = std::fs::read(t.path("fresh")).unwrap().windows(11).any(|name| name == b"__tsan_init");
+    let run = |name: &str| {
+        let mut command = Command::new(if fixed { "setarch".into() } else { t.path(name) });
+        if fixed {
+            command.arg("-R").arg(t.path(name));
+        }
+        output_ok(command.current_dir(t.dir.path()), name).stdout
+    };
     assert_eq!(run("app"), run("fresh"), "{log}");
 }
 
