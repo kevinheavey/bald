@@ -263,8 +263,11 @@ class Build:
                 else:
                     bad(kind, about, rows)
                     keep = self.results / "links" / name / place.name
-                    if sum(f.stat().st_size for f in place.rglob("*") if f.is_file()) < 60_000_000:
-                        shutil.copytree(place, keep, ignore=shutil.ignore_patterns("inputs.tar", "c2"), dirs_exist_ok=True)
+                    # C2's object is of the package's code only, and as public as its objects may be.
+                    drop = ("inputs.tar",) if self.free(record) else ("inputs.tar", "c2")
+                    kept = [f for f in place.rglob("*") if f.is_file() and not {*drop, "c2"} & set(f.relative_to(place).parts)]
+                    if sum(f.stat().st_size for f in kept) < 100_000_000:
+                        shutil.copytree(place, keep, ignore=shutil.ignore_patterns(*drop), dirs_exist_ok=True)
             if not record["probe"] and not record["status"]:
                 for linker, field in (("link", "seconds"), ("bald", "bald_seconds"), ("lld", "lld_seconds")):
                     seconds[linker] += record[field]
