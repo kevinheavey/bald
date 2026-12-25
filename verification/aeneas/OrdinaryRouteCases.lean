@@ -1,7 +1,7 @@
 import LayoutAssignAddresses
 
 /-! `ordinary::options` for an ordinary link and one without headers, and `ordinary::addresses` for an image that ends at 0x5000 in a file of
-0x3000 bytes. -/
+0x3000 bytes. `ordinary::route` joins the two. -/
 open Aeneas Aeneas.Std Result bald_layout_assign_addresses
 namespace OrdinaryRouteCases
 
@@ -62,5 +62,11 @@ def RouteEnd : Option (List Nat) :=
     (.from [] (by scalar_tac)) bytes bytes).match with
   | .ok (.Ok a,_) => some [a.vaddr.val,a.file_data_end.val]
   | _ => none
+
+/-- Whether the link is done, for a link without and with sections that a script placed. -/
+def RouteTaken : List Bool := [false,true].map fun planned =>
+  match (ordinary.route (inputs false) planned (.from [] (by scalar_tac)) ⟨.from [segment] (by scalar_tac)⟩ bytes).match with
+  | .ok (r,_) => r.isSome
+  | _ => false
 
 end OrdinaryRouteCases

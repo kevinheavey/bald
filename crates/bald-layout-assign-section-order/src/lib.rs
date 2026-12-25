@@ -66,6 +66,36 @@ pub fn order_sections(
     input_types: &[(OutputSectionId, u32)],
     input_writable: &[OutputSectionId],
 ) -> Result<SectionOrder> {
+    if ordinary::applies(opts) {
+        return Ok((ordinary::order(outsecs, placements, merge, opts), Vec::new(), None));
+    }
+    general(diagnostics, outsecs, placements, merge, opts, input_types, input_writable)
+}
+
+/// For [`bald_layout_gnu_notes::place`]: notes of shared libraries go where their inputs put them.
+fn input_ranks(
+    count: usize,
+    placements: &[&mut [Placement]],
+    merge: &[bald_layout_merge_types::FragMap<'_>],
+) -> Vec<usize> {
+    let inputs = placements.iter().flat_map(|file| file.iter()).filter_map(|p| {
+        p.out_sec
+            .output_section()
+            .or_else(|| (p.out_sec == bald_layout_placement::MERGE_SEC).then(|| merge[p.merge_map().index()].outsec))
+    });
+    bald_layout_gnu_notes::input_ranks(count, inputs)
+}
+
+/// The order of a link that `ordinary::applies` refuses.
+fn general(
+    diagnostics: &Diagnostics,
+    outsecs: &mut [OutputSection],
+    placements: &[&mut [Placement]],
+    merge: &[bald_layout_merge_types::FragMap<'_>],
+    opts: &OrderOptions<'_>,
+    input_types: &[(OutputSectionId, u32)],
+    input_writable: &[OutputSectionId],
+) -> Result<SectionOrder> {
     let OrderOptions { script, control, section_start, .. } = *opts;
     let text_start = script.is_none() && section_start.iter().any(|(name, _)| name == ".text");
     let move_large_data =
@@ -77,22 +107,6 @@ pub fn order_sections(
         store_relro_zeros(outsecs);
     }
     let rules = ordinary::rules(opts);
-    // Notes of shared libraries go where their inputs put them.
-    let input_ranks = |count| {
-        let inputs = placements.iter().flat_map(|file| file.iter()).filter_map(|p| {
-            p.out_sec.output_section().or_else(|| {
-                (p.out_sec == bald_layout_placement::MERGE_SEC).then(|| merge[p.merge_map().index()].outsec)
-            })
-        });
-        bald_layout_gnu_notes::input_ranks(count, inputs)
-    };
-    if ordinary::applies(opts) {
-        let count = outsecs.len();
-        let order = bald_layout_default_order::arrange(outsecs, rules, opts.arch.e_machine(), opts.shared, || {
-            input_ranks(count)
-        });
-        return Ok((order, Vec::new(), None));
-    }
     for osec in &mut *outsecs {
         large_code |= osec.flags & (0x1000_0000 | SHF_EXECINSTR) == 0x1000_0000 | SHF_EXECINSTR;
         osec.rank = user_placement::large_data_rank(control, &osec.name, move_large_data)
@@ -165,7 +179,9 @@ pub fn order_sections(
                 bald_layout_builtin_order::sort_large(outsecs, &mut order, control.lrodata_after_bss);
             }
             if !opts.lld {
-                order = bald_layout_gnu_notes::place(outsecs, &order, opts.shared, || input_ranks(outsecs.len()));
+                order = bald_layout_gnu_notes::place(outsecs, &order, opts.shared, || {
+                    input_ranks(outsecs.len(), placements, merge)
+                });
                 if text_start
                     && opts.magic == Magic::Normal
                     && !opts.shared

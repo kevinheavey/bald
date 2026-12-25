@@ -1,7 +1,9 @@
 //! Links whose sections `bald_layout_default_order` sorts.
-use super::OrderOptions;
+use super::{OrderOptions, input_ranks, store_relro_zeros};
 use bald_elf_types::Arch;
 use bald_layout_builtin_step::relro::RankRules;
+use bald_layout_merge_types::{FragMap, OutputSection, OutputSectionId};
+use bald_layout_placement::Placement;
 
 pub fn rules(opts: &OrderOptions<'_>) -> RankRules {
     RankRules {
@@ -24,4 +26,17 @@ pub fn applies(opts: &OrderOptions<'_>) -> bool {
         && !(control.gnu_rosegment && control.script_separate_code(opts.arch))
         && !opts.headerless
         && !opts.arch.is_ppc64()
+}
+
+pub fn order(
+    outsecs: &mut [OutputSection],
+    placements: &[&mut [Placement]],
+    merge: &[FragMap<'_>],
+    opts: &OrderOptions<'_>,
+) -> Vec<OutputSectionId> {
+    store_relro_zeros(outsecs);
+    let count = outsecs.len();
+    bald_layout_default_order::arrange(outsecs, rules(opts), opts.arch.e_machine(), opts.shared, || {
+        input_ranks(count, placements, merge)
+    })
 }

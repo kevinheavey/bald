@@ -993,14 +993,15 @@ The suite replaced 379 Kani harnesses:
   sections: alignments are powers of two, permissions are usual, notes and `.rodata` are read-only, and `RankFits.Plain`. Because the first thread-local
   section can get a larger alignment, `Addressed.same` only says that the new alignment is a multiple of the old one, where 0 counts as 1. As for DefaultStage, the
   translation leaves the called functions arbitrary, and [OrderCalls](../verification/aeneas/OrderCalls.lean) puts in their own translations.
-  `order_sections` calls `arrange` if no script or option places sections. That condition is not translated.
+  `order_sections` calls `arrange` if no script or option places sections: `OrdinaryOrder.sections_route` proves it, and that the link keeps the
+  order. Before that, `order_sections` may store the zeros of `.data.rel.ro` (`Stored`).
 - [DefaultStage](../verification/aeneas/DefaultStage.lean): `assigned` proves the whole address stage of an ordinary link,
   `bald_layout_default_addresses::assign`. It calls functions of three other crates. The translation leaves them arbitrary, and
   [DefaultCalls](../verification/aeneas/DefaultCalls.lean) puts in their own translations. The result is `LayoutStage.Sited`, the
   start of RELRO (`Fenced`, given `RelroPlace.Ahead`), and the places of the sections that the link does not load. It
   assumes what `Ready` says about the sections and their order, and an image that ends below 2^47. `LayoutStage.refiled` allows for sections
-  without memory that go back to the end of the file. `assign_addresses` calls `assign` if `ordinary::options` accepts the
-  link. That condition is not translated.
+  without memory that go back to the end of the file. `assign_addresses` first asks `ordinary::route`, which calls `assign` for exactly the links that
+  `OrdinaryRoute.link_route` names.
 - [OrdinaryOptions](../verification/aeneas/OrdinaryOptions.lean): `options` gives a link the default addresses exactly if both page sizes are powers of
   two and no loaded section with bytes is aligned to more than a page. `OrdinaryStage.ready` derives from it what `placed` assumes of the options.
 - [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean): `placed` joins DefaultOrder and DefaultStage. `arrange` returns, and if
