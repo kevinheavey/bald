@@ -2553,7 +2553,8 @@ exactly the records that the Lean linker reads, for any headers and relocations 
 | `needed` in `bald-layout-settle` | "Mutable borrows inside shared borrows are not supported yet" |
 | `write_eh_frame`, `write_records`, `clear_header_tail` | Translated, with theorems of 88 for links without PLT records (`FrameStored`), and for all links (`FrameBody`) |
 | `write` and `write_plan` in `bald-plt-unwind` | Translated, with theorems (`FramePlans`) |
-| `attach_one` in `bald-plt-unwind`, which adds the records to the layout | Not tried yet |
+| `attach_one` in `bald-plt-unwind`, which adds the records to the layout | Translated, with theorems (`FrameAdded`, `FrameBooked`) |
+| `attach` and `prepare` in `bald-plt-unwind`, which call it | Not tried yet |
 | `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
 
 A zero word in the middle of an input `.eh_frame` hides the records after it from the unwinder. `ld.lld -r` writes such a file if `crtend.o` is not the last input. No
@@ -2564,8 +2565,8 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
 1. [FrameAll](../verification/aeneas/FrameAll.lean) proves `Lists` for the file after `write_eh_frame` from what `any_link` and the walk through the input sections give. Prove what it
    still assumes about the layout (`Placed`, `Mapped`, functions that share no address), and that Bald keeps the functions that the claim lists (`Keeps`). Add a run of `write_eh_frame`
    to the witness ([FrameRightsWitness](../verification/aeneas/FrameRightsWitness.lean)).
-2. `FrameAll.lists` includes Bald's own records for the PLT. Prove what it assumes about them (`FrameRights.Plt`): `attach_one` puts them one behind the other, and the header of the
-   inputs that they use is the usual one.
+2. `FrameAll.lists` includes Bald's own records for the PLT. Prove what it assumes about them (`FrameRights.Plt`) from `FrameBooked.booked`: the header that
+   Bald reads is that of the claim's input, and the settled layout leaves each record in reach of its section.
 3. The functions in the table above, first with rewrites that cost nothing.
 4. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.
 
