@@ -368,30 +368,37 @@ enum Walk<'a, 'link> {
     Map(std::collections::hash_map::Iter<'a, &'link [u8], &'link DsoSym<'link>>),
     List {
         source: &'a Source<'link>,
-        keys: std::iter::Zip<std::slice::Iter<'a, &'link [u8]>, std::slice::Iter<'a, u32>>,
+        keys: Listed<'a, 'link>,
         /// After an edit, the map the walk keeps to.
         edited: Option<&'a Map<'link>>,
     },
 }
 
+type Listed<'a, 'link> = std::iter::Zip<std::slice::Iter<'a, &'link [u8]>, std::slice::Iter<'a, u32>>;
+
+/// The next listed key that an edited map still has, with its record there.
+fn next_kept<'a, 'link>(
+    keys: &mut Listed<'a, 'link>,
+    map: &'a Map<'link>,
+) -> Option<(&'a &'link [u8], &'a &'link DsoSym<'link>)> {
+    loop {
+        let (key, _) = keys.next()?;
+        if let Some(record) = map.get(*key) {
+            return Some((key, record));
+        }
+    }
+}
+
 impl<'a, 'link> Iterator for Iter<'a, 'link> {
     type Item = (&'a &'link [u8], &'a &'link DsoSym<'link>);
     fn next(&mut self) -> Option<Self::Item> {
-        match &mut self.0 {
-            Walk::Map(iter) => iter.next(),
-            Walk::List { source, keys, edited } => {
-                for (key, &symbol) in keys.by_ref() {
-                    match edited {
-                        Some(map) => {
-                            if let Some(record) = map.get(*key) {
-                                return Some((key, record));
-                            }
-                        }
-                        None => return Some((key, source.record(symbol as usize))),
-                    }
-                }
-                None
+        match self.0 {
+            Walk::Map(ref mut iter) => iter.next(),
+            Walk::List { source, ref mut keys, edited: None } => {
+                let (key, &symbol) = keys.next()?;
+                Some((key, source.record(symbol as usize)))
             }
+            Walk::List { ref mut keys, edited: Some(map), .. } => next_kept(keys, map),
         }
     }
     fn size_hint(&self) -> (usize, Option<usize>) {
