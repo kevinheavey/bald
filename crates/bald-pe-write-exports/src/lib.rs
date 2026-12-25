@@ -672,6 +672,7 @@ fn decorate_targets<const I386: bool>(
                 let decorated = decorated
                     .get_or_insert_with(|| Prefixes::new((0..defined.len()).filter(|&at| defined[at].contains(&b'@'))));
                 find_mangle_by(&symbol, i386, !stdcall.msvc, |prefix| decorated.first(prefix, |at| defined[at]))
+                    .or_else(|| stdcall.msvc.then(|| decorated.undecorated(&symbol, i386, |at| defined[at]))?)
             })
             .flatten();
         if let Some(mangled) = mangled {
