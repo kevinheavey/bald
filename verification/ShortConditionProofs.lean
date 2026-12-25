@@ -6,9 +6,9 @@ open SystemLink (View Key Place)
 open SystemLink.Meaning
 open Relr
 
-variable {c : Case} {first last : Nat} {x : Inputs} {l : Layout}
+variable {c : Case} {β : Nat} {x : Inputs} {l : Layout}
 
-theorem usual_spec (h : Fixed c first last) {r : Nat} (ok : c.usual r = true) : ∃ p n, Usual c r p n := by
+theorem usual_spec (h : Alone c β) {r : Nat} (ok : c.usual r = true) : ∃ p n, Usual c r p n := by
   unfold Case.usual at ok
   have ok := getD_true ok
   simp only [Option.bind_eq_bind,Option.bind_eq_some_iff,guard_some,Bool.and_eq_true,bne_iff_ne,ne_eq,decide_eq_true_eq] at ok
@@ -19,18 +19,22 @@ theorem usual_spec (h : Fixed c first last) {r : Nat} (ok : c.usual r = true) : 
       Elf.number c.bytes (q+(13+letters+Elf.number c.bytes (q+(13+letters)) 1)) 1 = 0x1c ∧ n = 8) ∧ c.near r (8+2*n) = some p ∧
       14+letters+Elf.number c.bytes (q+(13+letters)) 1 ≤ 4+len ∧
       SystemLink.Frames.encoding c.bytes q = .ok (Elf.number c.bytes (q+(13+letters+Elf.number c.bytes (q+(13+letters)) 1)) 1) ∧
-      c.file.still (r+4-back) (4+len) = true ∧ c.file.still r (8+2*n) = true ∧ back ≤ p+4 ∧ q = p+4-back := by
-    have ends : ∀ n, (c.near r (8+2*n)).bind (fun p => some (decide (14+letters+Elf.number c.bytes (q+(13+letters)) 1 ≤ 4+len) &&
+      c.file.still (r+4-back) (4+len) = true ∧ c.file.still r (8+2*n) = true ∧ back ≤ p+4 ∧ q = p+4-back ∧
+      ((r : Int)+8+Case.signed n (Elf.number c.bytes (p+8) n)) % 2^64 < 2^63 := by
+    have ends : ∀ n, (c.near r (8+2*n)).bind (fun p => (guard (((r : Int)+8+Case.signed n (Elf.number c.bytes (p+8) n)) % 2^64 < 2^63) : Option Unit).bind fun _ => some (decide (14+letters+Elf.number c.bytes (q+(13+letters)) 1 ≤ 4+len) &&
         (SystemLink.Frames.encoding c.bytes q).toOption == some (Elf.number c.bytes (q+(13+letters+Elf.number c.bytes (q+(13+letters)) 1)) 1) &&
         c.file.still (r+4-back) (4+len) && c.file.still r (8+2*n) && decide (back ≤ p+4) && q == p+4-back)) = some true →
         ∃ p, c.near r (8+2*n) = some p ∧ 14+letters+Elf.number c.bytes (q+(13+letters)) 1 ≤ 4+len ∧
       SystemLink.Frames.encoding c.bytes q = .ok (Elf.number c.bytes (q+(13+letters+Elf.number c.bytes (q+(13+letters)) 1)) 1) ∧
-      c.file.still (r+4-back) (4+len) = true ∧ c.file.still r (8+2*n) = true ∧ back ≤ p+4 ∧ q = p+4-back := by
+      c.file.still (r+4-back) (4+len) = true ∧ c.file.still r (8+2*n) = true ∧ back ≤ p+4 ∧ q = p+4-back ∧
+      ((r : Int)+8+Case.signed n (Elf.number c.bytes (p+8) n)) % 2^64 < 2^63 := by
       intro n ok
       obtain ⟨p,near,ok⟩ := Option.bind_eq_some_iff.mp ok
+      obtain ⟨_,within,ok⟩ := Option.bind_eq_some_iff.mp ok
+      have within := guard_some.mp within
       simp only [Option.some.injEq,Bool.and_eq_true,decide_eq_true_eq,beq_iff_eq] at ok
       obtain ⟨⟨⟨⟨⟨a,b⟩,d⟩,e⟩,f⟩,g⟩ := ok
-      refine ⟨p,near,a,?_,d,e,f,g⟩
+      refine ⟨p,near,a,?_,d,e,f,g,within⟩
       cases enc : SystemLink.Frames.encoding c.bytes q with
       | error => rw [enc] at b; cases b
       | ok v => rw [enc] at b; exact congrArg _ (Option.some.inj b)
@@ -43,14 +47,14 @@ theorem usual_spec (h : Fixed c first last) {r : Nat} (ok : c.usual r = true) : 
         obtain ⟨p,h⟩ := ends 8 ok
         exact ⟨8,p,.inr ⟨beq_iff_eq.mp eight,rfl⟩,h⟩
       · cases ok
-  obtain ⟨n,p,width,near,fits,encoding,s1,s2,high,rfl⟩ := rest
+  obtain ⟨n,p,width,near,fits,encoding,s1,s2,high,rfl,within⟩ := rest
   have back_ : back = num c.bytes (p+4) 4 := near_number near (d := 4) (by omega) (by omega) read
   subst back_
   simp only [num_eq,← Nat.add_assoc] at *
-  exact ⟨p,n,near,⟨some_,high,low⟩,h.still s2,_,letters,near',h.still s1,List.mem_range.mp few,fun i lt => by simpa using before i lt,by simpa using zero,fits,encoding,width⟩
+  exact ⟨p,n,near,⟨some_,high,low⟩,h.still s2,by unfold less; omega,_,letters,near',h.still s1,List.mem_range.mp few,fun i lt => by simpa using before i lt,by simpa using zero,fits,encoding,width⟩
 
-theorem table_calm (h : Fixed c first last) (ok : c.tableCalm = true) : ∀ a rows, c.view.unwind c.bytes = some (a,rows) →
-    (∀ g ∈ (image c).headers, g.kind = 0x6474e550 → Still c.view g.address g.stored) ∧ ∀ row ∈ rows, ∃ p n, Usual c row.2 p n := by
+theorem table_calm (h : Alone c β) (ok : c.tableCalm = true) : ∀ a rows, c.view.unwind c.bytes = some (a,rows) →
+    (∀ g ∈ headers c.bytes, g.kind = 0x6474e550 → Still c.view g.address g.stored) ∧ ∀ row ∈ rows, ∃ p n, Usual c row.2 p n := by
   intro a rows table
   unfold Case.tableCalm at ok
   rw [table] at ok
@@ -75,7 +79,7 @@ theorem chain_all {p stop : Nat} {us : List Nat} (k : Chain c.bytes p us stop) :
     unfold Case.trail
     rw [ite_eq_right (by omega),num_eq,ih fuel (by omega)]
 
-theorem list_calm (h : Fixed c first last) {start : Nat} (ok : c.listCalm start = true) : ∀ rows p z us, Listed c start rows p z us →
+theorem list_calm (h : Alone c β) {start : Nat} (ok : c.listCalm start = true) : ∀ rows p z us, Listed c start rows p z us →
     Still c.view start (z+4-p) ∧ ∀ u ∈ us, num c.bytes (u+4) 4 ≠ 0 → ∃ n, Usual c (start+(u-p)) u n := by
   intro rows p z us k
   unfold Case.listCalm at ok
@@ -244,14 +248,14 @@ theorem tidy_spec (ok : c.tidy = true) {i' s : Nat} {o : Object} (hi : i' < c.pr
     | zero => exact next i hj
     | succ n ih => exact Nat.lt_trans (ih (by omega)) (next (i+n+1) hj)
 
-theorem usual_all (ok : c.unusual = []) : (∀ p ∈ c.ordinary, p.2 = true) ∧ (c.loaded = false → c.view.kind = 2 → c.options.tolerant = false ∧ c.options.ignored = [] → ∀ p ∈ c.alone, p.2 = true) := by
+theorem usual_all (ok : c.unusual = []) : (∀ p ∈ c.ordinary, p.2 = true) ∧ (c.loaded = false → c.options.tolerant = false ∧ c.options.ignored = [] → ∀ p ∈ c.alone, p.2 = true) := by
   unfold Case.unusual at ok
   rw [List.map_eq_nil_iff,List.filter_eq_nil_iff] at ok
-  refine ⟨fun p mem => by simpa using ok p (List.mem_append_left _ mem),fun loaded kind strict p mem => ?_⟩
-  simpa using ok p (List.mem_append_right _ (by rw [loaded,kind,strict.1,strict.2]; exact mem))
+  refine ⟨fun p mem => by simpa using ok p (List.mem_append_left _ mem),fun loaded strict p mem => ?_⟩
+  simpa using ok p (List.mem_append_right _ (by rw [loaded,strict.1,strict.2]; exact mem))
 
 /-- A file without unusual unwind records. -/
-theorem usual_file (h : Fixed c first last) (ok : c.unusual = []) : Calm c ∧ Once c ∧ c.tidy = true := by
+theorem usual_file (h : Alone c β) (ok : c.unusual = []) : Calm c ∧ Once c ∧ c.tidy = true := by
   have all := (usual_all ok).1
   have list : c.lists.all c.listCalm = true := all ("list",_) (by simp [Case.ordinary])
   exact ⟨⟨fun start mem => list_calm h (List.all_eq_true.mp list start mem),table_calm h (all ("table",c.tableCalm) (by simp [Case.ordinary]))⟩,

@@ -7,7 +7,7 @@ open SystemLink (View Key Place)
 open SystemLink.Meaning
 open Relr
 
-variable {c : Case} {first last : Nat} {x : Inputs} {l : Layout}
+variable {c : Case} {β : Nat} {x : Inputs} {l : Layout}
 
 /-- Character `n` of a string section is zero. Characters have `step` bytes. -/
 def zeroAt (data : ByteArray) (step n : Nat) : Bool := (List.range step).all fun j => data[n*step+j]? == some 0
@@ -78,7 +78,7 @@ theorem solid_of {d : SystemLink.Contribution} {a n : Nat} (ok : (c.constant a n
   · simp only [Bool.and_eq_true,and_assoc] at e; exact .inr e
 
 /-- What `Case.keeps` says: the bytes of one entry are at `a`. -/
-theorem keeps_spec (h : Fixed c first last) {d : SystemLink.Contribution} {start a : Nat} (reads : d.writes = false) (step : d.stride ≠ 0) (ok : c.keeps d start a = true) :
+theorem keeps_spec (h : Alone c β) {d : SystemLink.Contribution} {start a : Nat} (reads : d.writes = false) (step : d.stride ≠ 0) (ok : c.keeps d start a = true) :
     (start % d.align = 0 → a % d.align = 0) ∧ ∃ n p, (if d.flags &&& 0x20 == 0 then n = d.stride else Case.stringSize d.data start d.stride = some n) ∧
       c.near a n = some p ∧ Solid c d a n ∧ start+n ≤ d.data.size ∧ ∀ k < n, Elf.bytes c.bytes (p+k) = Elf.bytes d.data (start+k) := by
   unfold Case.keeps at ok
@@ -237,9 +237,9 @@ theorem start_cut (p : Parted o s d) {i : Nat} (lt : i < d.data.size) (at_ : i =
     rw [e,stringStart_new z,← Nat.succ_eq_add_one,← e,back]
 
 /-- An entry that is in the program has all bytes from its start to this one. -/
-theorem kept_byte (h : Fixed c first last) (p : Parted o s d) {i a : Nat} (ok : c.keeps d (Case.entryStart d i) a = true) :
+theorem kept_byte (h : Alone c β) (p : Parted o s d) {i a : Nat} (ok : c.keeps d (Case.entryStart d i) a = true) :
     let start := Case.entryStart d i
-    (image c).memory (a+(i-start)) = some (.byte (o.byteAt s i)) ∧ (∃ n, i-start < n ∧ Solid c d a n) ∧ (start % d.align = 0 → a % d.align = 0) := by
+    (image c β).memory (a+(i-start)) = some (.byte (o.byteAt s i)) ∧ (∃ n, i-start < n ∧ Solid c d a n) ∧ (start % d.align = 0 → a % d.align = 0) := by
   dsimp only
   have step := p.step
   obtain ⟨even,n,q,size,near,solid,fits,same⟩ := keeps_spec h (p.same.writes.trans p.writes) p.step ok
@@ -281,13 +281,13 @@ theorem kept_byte (h : Fixed c first last) (p : Parted o s d) {i a : Nat} (ok : 
 end Parted
 
 /-- What nothing changes can be read and not written. -/
-theorem constant_access (h : Fixed c first last) {a n k : Nat} (solid : c.constant a n 4 = true) (inside : k < n) :
-    (image c).access (a+k) &&& 4 = 4 ∧ (image c).access (a+k) &&& 2 = 0 := by
+theorem constant_access (h : Alone c β) {a n k : Nat} (solid : c.constant a n 4 = true) (inside : k < n) :
+    (image c β).access (a+k) &&& 4 = 4 ∧ (image c β).access (a+k) &&& 2 = 0 := by
   unfold Case.constant at solid
   simp only [Bool.and_eq_true,Bool.not_eq_true'] at solid
   obtain ⟨⟨reads,closed⟩,_⟩ := solid
   obtain ⟨g,mem,flags,low,high⟩ := allows_header h.reads reads
-  have access : (image c).access (a+k) = g.flags := access_header h.loads mem (by omega) (by omega)
+  have access : (image c β).access (a+k) = g.flags := by rw [image_access]; exact access_header h.loads mem (by omega) (by omega)
   rw [access]
   refine ⟨flags,?_⟩
   unfold Case.writable at closed
@@ -328,7 +328,7 @@ theorem there (e : Entries_ l c q d) {i : Nat} (lt : i < d.data.size) (kept : l.
   obtain ⟨a,at_,ok⟩ := any_some kept
   exact ⟨a,by rw [e.place i lt,at_]; rfl,ok⟩
 
-theorem aligned (h : Fixed c first last) (e : Entries_ l c q d) (p : Parted x[q.1]! q.2 d) : ∀ i < (x.at_ q).size, l.omits q.1 q.2 i = false → i % max 1 (x.at_ q).align = 0 →
+theorem aligned (h : Alone c β) (e : Entries_ l c q d) (p : Parted x[q.1]! q.2 d) : ∀ i < (x.at_ q).size, l.omits q.1 q.2 i = false → i % max 1 (x.at_ q).align = 0 →
     i = 0 ∨ cut x[q.1]! (x.at_ q) i = true → l.place q.1 q.2 i % max 1 (x.at_ q).align = 0 := by
   intro i lt kept even starts
   have lt : i < d.data.size := by rw [p.size]; exact lt
@@ -339,16 +339,16 @@ theorem aligned (h : Fixed c first last) (e : Entries_ l c q d) (p : Parted x[q.
   rw [at_,start,Nat.sub_self]
   exact this even
 
-theorem copied (h : Fixed c first last) (e : Entries_ l c q d) (p : Parted x[q.1]! q.2 d) : ∀ i < (x.at_ q).size, l.omits q.1 q.2 i = false →
-    (image c).memory (l.place q.1 q.2 i) = some (.byte (if (x.at_ q).zeros then 0 else x[q.1]!.byteAt q.2 i)) := by
+theorem copied (h : Alone c β) (e : Entries_ l c q d) (p : Parted x[q.1]! q.2 d) : ∀ i < (x.at_ q).size, l.omits q.1 q.2 i = false →
+    (image c β).memory (l.place q.1 q.2 i) = some (.byte (if (x.at_ q).zeros then 0 else x[q.1]!.byteAt q.2 i)) := by
   intro i lt kept
   obtain ⟨a,at_,ok⟩ := e.there (by rw [p.size]; exact lt) kept
   rw [show (x.at_ q).zeros = false from p.stored,at_]
   exact (p.kept_byte h ok).1
 
 /-- The program can read a constant and do nothing else with it, unless it is joined with other data. -/
-theorem allowed (h : Fixed c first last) (e : Entries_ l c q d) (p : Parted x[q.1]! q.2 d) (joins : c.joined d = true → Joins x (x.at_ q)) : ∀ i < (x.at_ q).size, l.omits q.1 q.2 i = false →
-    let f := (image c).access (l.place q.1 q.2 i)
+theorem allowed (h : Alone c β) (e : Entries_ l c q d) (p : Parted x[q.1]! q.2 d) (joins : c.joined d = true → Joins x (x.at_ q)) : ∀ i < (x.at_ q).size, l.omits q.1 q.2 i = false →
+    let f := (image c β).access (l.place q.1 q.2 i)
     f &&& 4 = 4 ∧ ((x.at_ q).writes = true → f &&& 2 = 2) ∧ (f &&& 2 = 2 → (x.at_ q).writes = true ∨ (x.at_ q).zeros = true ∨ Joins x (x.at_ q)) ∧
       ((x.at_ q).code = true → f &&& 1 = 1) ∧ ((x.at_ q).writes = true → f &&& 1 = 0) := by
   intro i lt kept
@@ -360,7 +360,7 @@ theorem allowed (h : Fixed c first last) (e : Entries_ l c q d) (p : Parted x[q.
   · obtain ⟨read,write⟩ := constant_access h solid inside
     exact ⟨read,by simp,(fun yes => by rw [write] at yes; cases yes),by simp,by simp⟩
   · obtain ⟨g,mem,flags,low,high⟩ := allows_header h.reads reads
-    have access : (image c).access (a+(i-Case.entryStart d i)) = g.flags := access_header h.loads mem (by omega) (by omega)
+    have access : (image c β).access (a+(i-Case.entryStart d i)) = g.flags := by rw [image_access]; exact access_header h.loads mem (by omega) (by omega)
     rw [access]
     exact ⟨flags,by simp,fun _ => .inr (.inr (joins together)),by simp,by simp⟩
 

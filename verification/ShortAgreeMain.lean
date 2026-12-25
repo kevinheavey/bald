@@ -15,7 +15,7 @@ def main (words : List String) : IO UInt32 := do
     let (_,o,inputs) ← System.opened j
     let own ← IO.ofExcept (System.informed j o inputs)
     let found := Agree.faults c own inputs
-    if !own.static then IO.println s!"outside: no static program at a fixed address{String.join (found.map (", " ++ ·))}"; return 0
+    if own.kind == .shared || own.interp.isSome then IO.println s!"outside: no program without a loader{String.join (found.map (", " ++ ·))}"; return 0
     if !Agree.covers c.request own then IO.println s!"outside: {", ".intercalate found}"; return 0
     let p ← System.program j
     if Agree.agrees c own inputs p then IO.println "alike"; return 0

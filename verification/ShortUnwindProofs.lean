@@ -9,7 +9,7 @@ open SystemLink (View Key Place)
 open SystemLink.Meaning
 open Relr
 
-variable {c : Case} {first last : Nat} {x : Inputs} {l : Layout}
+variable {c : Case} {β : Nat} {x : Inputs} {l : Layout}
 
 /-- Records follow each other in a file from one place to another, by their lengths. -/
 inductive Chain (b : ByteArray) : Nat → List Nat → Nat → Prop where
@@ -225,6 +225,7 @@ structure Usual (c : Case) (r p n : Nat) : Prop where
   near : c.near r (8+2*n) = some p
   back : num c.bytes (p+4) 4 ≠ 0 ∧ num c.bytes (p+4) 4 ≤ p+4 ∧ num c.bytes (p+4) 4 ≤ r+4
   still : Still c.view r (8+2*n)
+  low : less ((r+8 : Nat)+Case.signed n (num c.bytes (p+8) n)) 0 < 2^63
   header : ∃ size letters, let h := p+4-num c.bytes (p+4) 4
     c.near (r+4-num c.bytes (p+4) 4) size = some h ∧ Still c.view (r+4-num c.bytes (p+4) 4) size ∧
       letters < 8 ∧ (∀ i < letters, num c.bytes (h+9+i) 1 ≠ 0) ∧ num c.bytes (h+9+letters) 1 = 0 ∧ 14+letters+num c.bytes (h+13+letters) 1 ≤ size ∧
@@ -269,18 +270,18 @@ theorem extent_usual {b : ByteArray} {form n p : Nat} (is : form = 0x1b ∧ n = 
   · simp only [show SystemLink.Frames.pointerSize .x86 27 = some 4 from rfl,machine_read]; rfl
   · simp only [show SystemLink.Frames.pointerSize .x86 28 = some 8 from rfl,machine_read]; rfl
 
-theorem number_part (h : Fixed c first last) {a n p d m : Nat} (near : c.near a n = some p) (still : Still c.view a n) (fits : d+m ≤ n) (some_ : 0 < m) :
-    (image c).memory.number (a+d) m = some (num c.bytes (p+d) m) := by
-  refine h.number ?_ (Fixed.still_part still fits)
+theorem number_part (h : Alone c β) {a n p d m : Nat} (near : c.near a n = some p) (still : Still c.view a n) (fits : d+m ≤ n) (some_ : 0 < m) :
+    (image c β).memory.number (a+d) m = some (num c.bytes (p+d) m) := by
+  refine h.number ?_ (Alone.still_part still fits)
   unfold Case.number
   rw [near_part near fits some_,Option.map_some,num_eq]
 
-theorem Usual.code (h : Fixed c first last) {r p n : Nat} (u : Usual c r p n) : (image c).memory.code r = some (codeAt c.bytes r p n) := by
+theorem Usual.code (h : Alone c β) {r p n : Nat} (u : Usual c r p n) : (image c β).memory.code r = some (codeAt c.bytes r p n) := by
   have width := u.width
   obtain ⟨size,letters,near,still,few,some_,zero,fits,_,form⟩ := u.header
-  have byte_ : ∀ d, d+1 ≤ size → (image c).memory.number (r+4-num c.bytes (p+4) 4+d) 1 = some (num c.bytes (p+4-num c.bytes (p+4) 4+d) 1) :=
+  have byte_ : ∀ d, d+1 ≤ size → (image c β).memory.number (r+4-num c.bytes (p+4) 4+d) 1 = some (num c.bytes (p+4-num c.bytes (p+4) 4+d) 1) :=
     fun d le => number_part h near still le (by omega)
-  have found : ((List.range 8).find? fun i => (image c).memory.number (r+4-num c.bytes (p+4) 4+9+i) 1 == some 0) = some letters := by
+  have found : ((List.range 8).find? fun i => (image c β).memory.number (r+4-num c.bytes (p+4) 4+9+i) 1 == some 0) = some letters := by
     rw [List.find?_range_eq_some]
     refine ⟨?_,List.mem_range.mpr few,fun i lt => ?_⟩
     · rw [Nat.add_assoc _ 9,byte_ _ (by omega),← Nat.add_assoc,zero]; rfl
@@ -293,18 +294,32 @@ theorem Usual.code (h : Fixed c first last) {r p n : Nat} (u : Usual c r p n) : 
   simp only [Option.bind_some]
   rw [Nat.add_assoc _ 13,byte_ _ (by omega),← Nat.add_assoc]
   simp only [Option.bind_some]
-  have last : (image c).memory.number (r+4-num c.bytes (p+4) 4+(13+letters)+num c.bytes (p+4-num c.bytes (p+4) 4+13+letters) 1) 1 =
+  have last : (image c β).memory.number (r+4-num c.bytes (p+4) 4+(13+letters)+num c.bytes (p+4-num c.bytes (p+4) 4+13+letters) 1) 1 =
       some (num c.bytes (p+4-num c.bytes (p+4) 4+13+letters+num c.bytes (p+4-num c.bytes (p+4) 4+13+letters) 1) 1) := by
     rw [Nat.add_assoc,byte_ _ (by omega)]
     congr 2
     omega
   rw [last]
   simp only [Option.bind_some]
-  have ended : ((image c).memory.names (r+8) n 0).bind (fun a => ((image c).memory.number (r+8+n) n).bind fun b => some (a,b)) = some (codeAt c.bytes r p n) := by
+  have ended : ((image c β).memory.names (r+8) n 0).bind (fun a => ((image c β).memory.number (r+8+n) n).bind fun b => some (a,b)) = some (codeAt c.bytes r p n) := by
     rw [names_there (number_part h u.near u.still (d := 8) (m := n) (by omega) (by omega)) width,Nat.add_assoc r 8,
       number_part h u.near u.still (d := 8+n) (m := n) (by omega) (by omega),← Nat.add_assoc]
     rfl
   rcases form with ⟨e,rfl⟩ | ⟨e,rfl⟩ <;> rw [e] <;> exact ended
+
+/-- Such a record moves with the program. -/
+theorem Usual.within (h : Alone c β) {r p n : Nat} (u : Usual c r p n) : Within (image c β).memory r ∧ r < 2^63 := by
+  refine ⟨⟨fun m at_ => ?_,fun d at_ => ?_⟩,?_⟩
+  · rw [number_part h u.near u.still (d := 4) (m := 4) (by omega) (by omega)] at at_
+    cases at_
+    exact u.back.2.2
+  · rw [u.code h] at at_
+    cases at_
+    exact u.low
+  · obtain ⟨g,mem,_,high,_⟩ := offset_header h.reads u.near
+    have := (h.loads.fits g mem).2.2.2.2
+    have := (h.loads.fits g mem).2.1
+    omega
 
 theorem Usual.subject {r p n code : Nat} (u : Usual c r p n) (ok : c.subject r = some code) : code = (codeAt c.bytes r p n).1 := by
   obtain ⟨size,letters,near',_,_,_,_,fits,enc',form⟩ := u.header
@@ -324,10 +339,10 @@ theorem Usual.subject {r p n code : Nat} (u : Usual c r p n) (ok : c.subject r =
 
 /-! ## The registered list in memory -/
 
-theorem chain_stream (h : Fixed c first last) {start p z n : Nat} (near : c.near start n = some p) (fits : z+4 ≤ p+n) (still : Still c.view start (z+4-p))
+theorem chain_stream (h : Alone c β) {start p z n : Nat} (near : c.near start n = some p) (fits : z+4 ≤ p+n) (still : Still c.view start (z+4-p))
     (stop : num c.bytes z 4 = 0) {u : Nat} {us : List Nat} (k : Chain c.bytes u us z) (low : p ≤ u) :
-    Stream (image c).memory (start+(u-p)) (us.map fun u => start+(u-p)) := by
-  have read : ∀ u, p ≤ u → u ≤ z → (image c).memory.number (start+(u-p)) 4 = some (num c.bytes u 4) := by
+    Stream (image c β).memory (start+(u-p)) (us.map fun u => start+(u-p)) := by
+  have read : ∀ u, p ≤ u → u ≤ z → (image c β).memory.number (start+(u-p)) 4 = some (num c.bytes u 4) := by
     intro u low high
     have := number_part h (near_part (d := 0) near (show 0+(z+4-p) ≤ n by omega) (by omega)) still (d := u-p) (m := 4) (by omega) (by omega)
     rw [show p+0+(u-p) = u by omega] at this
@@ -341,11 +356,11 @@ theorem chain_stream (h : Fixed c first last) {start p z n : Nat} (near : c.near
     rwa [show start+(u+4+num c.bytes u 4-p) = start+(u-p)+4+num c.bytes u 4 by omega] at this
 
 /-- An unwinder that walks through the registered list finds the record of a function, and no other one contains its code. -/
-theorem listed_alone (h : Fixed c first last) {start p z : Nat} {rows : Array SystemLink.Unwind.Row} {us : List Nat} (k : Listed c start rows p z us)
+theorem listed_alone (h : Alone c β) {start p z : Nat} {rows : Array SystemLink.Unwind.Row} {us : List Nat} (k : Listed c start rows p z us)
     (still : Still c.view start (z+4-p)) (usual : ∀ u ∈ us, num c.bytes (u+4) 4 ≠ 0 → ∃ n, Usual c (start+(u-p)) u n) {row : SystemLink.Unwind.Row} (mem : row ∈ rows)
     {size : Nat} (alone : ∀ r ∈ rows, r.1 ≤ row.1 ∨ row.1+size ≤ r.1) :
-    ∀ r ∈ us.map fun u => start+(u-p), r = row.2 ∨ (image c).memory.number (r+4) 4 = some 0 ∨
-      ∃ d ∈ (image c).memory.code r, row.1+size ≤ d.1 ∨ d.1+d.2 ≤ row.1 ∨ d.2 = 0 := by
+    ∀ r ∈ us.map fun u => start+(u-p), r = row.2 ∨ (image c β).memory.number (r+4) 4 = some 0 ∨
+      ∃ d ∈ (image c β).memory.code r, row.1+size ≤ d.1 ∨ d.1+d.2 ≤ row.1 ∨ d.2 = 0 := by
   intro r mr
   obtain ⟨u,mu,rfl⟩ := List.mem_map.mp mr
   obtain ⟨room,near,fits⟩ := k.near
@@ -379,8 +394,8 @@ theorem listed_alone (h : Fixed c first last) {start p z : Nat} {rows : Array Sy
 /-! ## The table for a search -/
 
 /-- What `View.unwind` reads. -/
-theorem table_spec (h : Fixed c first last) {a : Nat} {rows : Array SystemLink.Unwind.Row} (ok : c.view.unwind c.bytes = some (a,rows)) :
-    ∃ g ∈ (image c).headers, g.kind = 0x6474e550 ∧ ∃ p, c.near g.address g.stored = some p ∧ num c.bytes p 4 = 0x3b031b01 ∧ num c.bytes (p+8) 4 = rows.size ∧
+theorem table_spec (h : Alone c β) {a : Nat} {rows : Array SystemLink.Unwind.Row} (ok : c.view.unwind c.bytes = some (a,rows)) :
+    ∃ g ∈ headers c.bytes, g.kind = 0x6474e550 ∧ ∃ p, c.near g.address g.stored = some p ∧ num c.bytes p 4 = 0x3b031b01 ∧ num c.bytes (p+8) 4 = rows.size ∧
       12+8*rows.size ≤ g.stored ∧ ∀ i < rows.size, rows[i]! =
         ((g.address+num c.bytes (p+12+8*i) 4+if num c.bytes (p+12+8*i) 4 < 2^31 then 0 else 2^64-2^32) % 2^64,
          (g.address+num c.bytes (p+16+8*i) 4+if num c.bytes (p+16+8*i) 4 < 2^31 then 0 else 2^64-2^32) % 2^64) := by
@@ -418,14 +433,14 @@ theorem ascending {rows : Array SystemLink.Unwind.Row} (up : ((List.range (rows.
     exact Nat.lt_trans (ih (by omega)) (next (i+n+1) (by omega))
 
 /-- The table in memory. -/
-theorem table_indexed (h : Fixed c first last) {rows : Array SystemLink.Unwind.Row} {g : Header} {p : Nat} (near : c.near g.address g.stored = some p)
+theorem table_indexed (h : Alone c β) {rows : Array SystemLink.Unwind.Row} {g : Header} {p : Nat} (near : c.near g.address g.stored = some p)
     (still : Still c.view g.address g.stored) (magic : num c.bytes p 4 = 0x3b031b01) (count : num c.bytes (p+8) 4 = rows.size) (fits : 12+8*rows.size ≤ g.stored)
     (each : ∀ i < rows.size, rows[i]! =
         ((g.address+num c.bytes (p+12+8*i) 4+if num c.bytes (p+12+8*i) 4 < 2^31 then 0 else 2^64-2^32) % 2^64,
          (g.address+num c.bytes (p+16+8*i) 4+if num c.bytes (p+16+8*i) 4 < 2^31 then 0 else 2^64-2^32) % 2^64))
     (up : ((List.range (rows.size-1)).all fun i => decide (rows[i]!.1 < rows[i+1]!.1)) = true)
-    (code : ∀ row ∈ rows, ∃ n, (image c).memory.code row.2 = some (row.1,n)) :
-    Indexed (image c).memory g.address (rows.toList.map (·.2)) := by
+    (code : ∀ row ∈ rows, ∃ n, (image c β).memory.code row.2 = some (row.1,n)) :
+    Indexed (image c β).memory g.address (rows.toList.map (·.2)) := by
   refine ⟨?_,?_,?_,?_⟩
   · have := number_part h near still (d := 0) (m := 4) (by omega) (by omega)
     rwa [Nat.add_zero,Nat.add_zero,magic] at this
@@ -457,10 +472,10 @@ theorem table_indexed (h : Fixed c first last) {rows : Array SystemLink.Unwind.R
 
 /-- A search of the table finds the record of a function, and the next row starts behind it. -/
 theorem table_alone {rows : Array SystemLink.Unwind.Row} (up : ((List.range (rows.size-1)).all fun i => decide (rows[i]!.1 < rows[i+1]!.1)) = true)
-    (code : ∀ row ∈ rows, ∃ n, (image c).memory.code row.2 = some (row.1,n)) {row : SystemLink.Unwind.Row} (mem : row ∈ rows) {size : Nat}
+    (code : ∀ row ∈ rows, ∃ n, (image c β).memory.code row.2 = some (row.1,n)) {row : SystemLink.Unwind.Row} (mem : row ∈ rows) {size : Nat}
     (alone : ∀ r ∈ rows, r.1 ≤ row.1 ∨ row.1+size ≤ r.1) :
-    ∀ r ∈ rows.toList.map (·.2), r = row.2 ∨ (image c).memory.number (r+4) 4 = some 0 ∨
-      ∃ d ∈ (image c).memory.code r, row.1+size ≤ d.1 ∨ d.1 < row.1 := by
+    ∀ r ∈ rows.toList.map (·.2), r = row.2 ∨ (image c β).memory.number (r+4) 4 = some 0 ∨
+      ∃ d ∈ (image c β).memory.code r, row.1+size ≤ d.1 ∨ d.1 < row.1 := by
   intro r mr
   obtain ⟨r',mr',rfl⟩ := List.mem_map.mp mr
   rw [Array.mem_toList_iff] at mr'
@@ -573,9 +588,9 @@ def Covered (x : Inputs) (l : Layout) (c : Case) : Prop :=
 
 theorem unwinds (once : Once c) (covered : Covered x l c) {rows : Array SystemLink.Unwind.Row} {from_ : Nat} {records : List Nat} {sorted : Bool}
     (list : Lists c rows) (ok : c.frames rows from_ = true) (there : ∀ row ∈ rows, row.2 ∈ records)
-    (others : ∀ row ∈ rows, ∀ size, (∀ r ∈ rows, r.1 ≤ row.1 ∨ row.1+size ≤ r.1) → ∀ r ∈ records, r = row.2 ∨ (image c).memory.number (r+4) 4 = some 0 ∨
-      ∃ d ∈ (image c).memory.code r, row.1+size ≤ d.1 ∨ if sorted then d.1 < row.1 else d.1+d.2 ≤ row.1 ∨ d.2 = 0) :
-    Unwinds x (image c) l sorted from_ records := by
+    (others : ∀ row ∈ rows, ∀ size, (∀ r ∈ rows, r.1 ≤ row.1 ∨ row.1+size ≤ r.1) → ∀ r ∈ records, r = row.2 ∨ (image c β).memory.number (r+4) 4 = some 0 ∨
+      ∃ d ∈ (image c β).memory.code r, row.1+size ≤ d.1 ∨ if sorted then d.1 < row.1 else d.1+d.2 ≤ row.1 ∨ d.2 = 0) :
+    Unwinds x (image c β) l sorted from_ records := by
   intro q low hq hs alive f mf code size covers some_
   obtain ⟨kept,i,hi,file,named,rs,read,laid,r,mr,same,for_⟩ := covered q hq hs alive f mf code size covers some_
   obtain ⟨up,_,frames⟩ := frames_spec ok
@@ -614,30 +629,41 @@ theorem unwinds (once : Once c) (covered : Covered x l c) {rows : Array SystemLi
 /-- Nothing at startup changes the unwind records and their table, and all records say where their code is in the same way. -/
 structure Calm (c : Case) : Prop where
   list : ∀ start ∈ c.lists, ∀ rows p z us, Listed c start rows p z us → Still c.view start (z+4-p) ∧ ∀ u ∈ us, num c.bytes (u+4) 4 ≠ 0 → ∃ n, Usual c (start+(u-p)) u n
-  table : ∀ a rows, c.view.unwind c.bytes = some (a,rows) → (∀ g ∈ (image c).headers, g.kind = 0x6474e550 → Still c.view g.address g.stored) ∧
+  table : ∀ a rows, c.view.unwind c.bytes = some (a,rows) → (∀ g ∈ headers c.bytes, g.kind = 0x6474e550 → Still c.view g.address g.stored) ∧
     ∀ row ∈ rows, ∃ p n, Usual c row.2 p n
 
-theorem registered (h : Fixed c first last) (once : Once c) (covered : Covered x l c) (calm : Calm c) {start from_ : Nat}
+theorem registered (h : Alone c β) (once : Once c) (covered : Covered x l c) (calm : Calm c) {start from_ : Nat}
     (mem : start ∈ c.lists) (ok : (c.listing start).any (c.frames · from_) = true) :
-    ∃ records, Stream (image c).memory start records ∧ Unwinds x (image c) l false from_ records := by
+    ∃ records, Stream (running c β).memory (β+start) records ∧ Unwinds x (running c β) (l.shift β) false from_ records := by
   obtain ⟨rows,list,ok⟩ := any_some ok
   obtain ⟨p,z,us,k⟩ := listing_spec list
   obtain ⟨still,usual⟩ := calm.list _ mem _ _ _ _ k
   obtain ⟨room,near,fits⟩ := k.near
   have stream := chain_stream h near fits still k.stop k.chain (Nat.le_refl _)
   rw [Nat.sub_self,Nat.add_zero] at stream
-  refine ⟨_,stream,unwinds once covered (.listed mem list) ok (fun row inside => ?_) fun row mem size alone => listed_alone h k still usual mem alone⟩
-  obtain ⟨u,mu,_,e⟩ := k.back row inside
-  exact List.mem_map.mpr ⟨u,mu,e.symm⟩
+  have found : Unwinds x (image c β) l false from_ (us.map fun u => start+(u-p)) :=
+    unwinds once covered (.listed mem list) ok (fun row inside => by
+      obtain ⟨u,mu,_,e⟩ := k.back row inside
+      exact List.mem_map.mpr ⟨u,mu,e.symm⟩) fun row mem size alone => listed_alone h k still usual mem alone
+  refine ⟨_,lift_stream stream,lift_unwinds h.small (fun r mr => ?_) found⟩
+  obtain ⟨u,mu,rfl⟩ := List.mem_map.mp mr
+  by_cases zero : num c.bytes (u+4) 4 = 0
+  · left
+    have in_ := k.chain.inside u mu
+    have := number_part h (near_part (d := 0) near (show 0+(z+4-p) ≤ room by omega) (by omega)) still (d := u+4-p) (m := 4) (by omega) (by omega)
+    rw [show p+0+(u+4-p) = u+4 by omega,zero,show start+0+(u+4-p) = start+(u-p)+4 by omega] at this
+    exact this
+  · obtain ⟨n,usual⟩ := usual u mu zero
+    exact .inr (usual.within h).1
 
-theorem indexed (h : Fixed c first last) (once : Once c) (covered : Covered x l c) (calm : Calm c)
+theorem indexed (h : Alone c β) (once : Once c) (covered : Covered x l c) (calm : Calm c)
     (ok : (match c.view.unwind c.bytes with | some (_,rows) => c.frames rows | none => c.frames #[]) = true) :
-    Unwinds x (image c) l true 0 [] ∨ ∃ g ∈ (image c).headers, g.kind = 0x6474e550 ∧ ∃ records, Indexed (image c).memory g.address records ∧
-      Unwinds x (image c) l true 0 records := by
+    Unwinds x (running c β) (l.shift β) true 0 [] ∨ ∃ g ∈ (running c β).headers, g.kind = 0x6474e550 ∧ ∃ records, Indexed (running c β).memory g.address records ∧
+      Unwinds x (running c β) (l.shift β) true 0 records := by
   cases table : c.view.unwind c.bytes with
   | none =>
     rw [table] at ok
-    exact .inl (unwinds once covered .none ok (by simp) (by simp))
+    exact .inl (lift_unwinds (records := []) h.small (by simp) (unwinds (β := β) once covered .none ok (by simp) (by simp)))
   | some t =>
     obtain ⟨a,rows⟩ := t
     rw [table] at ok
@@ -645,12 +671,21 @@ theorem indexed (h : Fixed c first last) (once : Once c) (covered : Covered x l 
     obtain ⟨still,each⟩ := calm.table a rows table
     obtain ⟨g,mg,kind,p,near,magic,count,fits,all⟩ := table_spec h table
     obtain ⟨up,subject,_⟩ := frames_spec ok
-    have code : ∀ row ∈ rows, ∃ n, (image c).memory.code row.2 = some (row.1,n) := by
+    have code : ∀ row ∈ rows, ∃ n, (image c β).memory.code row.2 = some (row.1,n) := by
       intro row mem
       obtain ⟨p,n,usual⟩ := each row mem
       exact ⟨_,by rw [usual.subject (subject row mem)]; exact usual.code h⟩
-    refine .inr ⟨g,mg,kind,_,table_indexed h near (still g mg kind) magic count fits all up code,
-      unwinds once covered (.table table) ok (fun row mem => List.mem_map.mpr ⟨row,Array.mem_toList_iff.mpr mem,rfl⟩)
-        fun row mem size alone => table_alone up code mem alone⟩
+    have within : ∀ r ∈ rows.toList.map (·.2), Within (image c β).memory r ∧ r < 2^63 := by
+      intro r mr
+      obtain ⟨row,mem,rfl⟩ := List.mem_map.mp mr
+      obtain ⟨_,_,usual⟩ := each row (Array.mem_toList_iff.mp mem)
+      exact usual.within h
+    refine .inr ⟨{g with address := β+g.address},?_,kind,_,
+      lift_indexed h.small (fun r mr => (within r mr).1) (fun r mr => (within r mr).2) (table_indexed h near (still g mg kind) magic count fits all up code),
+      lift_unwinds h.small (fun r mr => .inr (within r mr).1) (unwinds once covered (.table table) ok (fun row mem => List.mem_map.mpr ⟨row,Array.mem_toList_iff.mpr mem,rfl⟩)
+        fun row mem size alone => table_alone up code mem alone)⟩
+    show _ ∈ (image c β).headers.map _
+    rw [image_headers]
+    exact List.mem_map_of_mem (f := fun h : Header => {h with address := β+h.address}) mg
 
 end Short
