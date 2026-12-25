@@ -125,7 +125,7 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkHistoryPlannedGuard \
-        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages DriverStages JoinWitness SystemExampleLinked SystemExampleSlots SystemImportMeans SystemImportSlots ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
+        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages DriverStages JoinWitness SystemExampleLinked SystemExampleSlots SystemImportMeans SystemImportSlots SystemClashMissing SystemClashTwice ContentsStage TablesStageProofs SystemLinkVersionBytes SystemLinkSymbolRows SelectionStage SelectionOrder SectionNumbers UnwindStage UnwindDelivers UnwindDescribes UnwindWritten PltWritten UnwindRegistered UnwindLaid ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll SectionMeans RelaxMeans ThreadRelax LoaderRows
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -633,6 +633,7 @@ check_static_images() (
     python3 verification/link_partial.py --linker "$linker"
     python3 verification/link_retained_history.py --linker "$linker"
     python3 verification/patched_link.py --linker "$linker"
+    python3 verification/patched_record.py --linker "$linker"
     python3 verification/replaced_link.py --linker "$linker" --jobs 2
     python3 verification/link_transaction.py --linker "$linker"
     python3 verification/link_thin_history.py "$out/LinkReferenceMain" --linker "$linker"

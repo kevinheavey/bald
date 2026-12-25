@@ -142,6 +142,16 @@ So the conditions about the loader can be met: relocations of all three kinds (`
 Still without an example: thread-local data, exports and versions, copied variables, indirect functions, constructors, unwind records, property notes, merged strings, late binding, section collection, archives, programs at a fixed address and shared
 objects. The audit of the Lean linker and its last stage are not proved for this link, and Bald has no part in it.
 
+### Two links that Bald has to refuse
+
+`Clashes` has the inputs that contradict each other. Both of its cases have an example with the object of the second link. The proofs take about 20 seconds and 2 GB each.
+
+- `missing` ([SystemClashMissing](../verification/SystemClashMissing.lean)): `ld -shared -z defs -z noexecstack -o out m.o`. The object calls `f`, which nothing defines. Without `-z defs`, a shared object can leave
+  the name to other modules, so that link is no contradiction.
+- `twice` ([SystemClashTwice](../verification/SystemClashTwice.lean)): `ld -shared -z noexecstack -o out m.o m.o`. Both files define `_start`, and neither definition is weak.
+
+`refused` in both says that the Lean linker gives no file. GNU ld 2.42, LLD 23.1.5 and Bald refuse both commands too, which is only tested.
+
 ### Objects as inputs
 
 `ParseClaim` in [BaldStages](../verification/aeneas/BaldStages.lean) compares what Bald's parser returns with what `readInfoAs` of the Lean linker reads, for ELF64 objects for x86-64 in GNU mode (79). The parts are proved for `object_file`, not yet joined
