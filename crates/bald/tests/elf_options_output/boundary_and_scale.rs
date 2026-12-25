@@ -206,6 +206,15 @@ fn many_defsym_aliases_and_expressions_link_in_linear_time() {
     });
 }
 
+/// For each assignment that reads a name which the script assigns later, Bald went through all assignments.
+#[test]
+fn many_reads_of_a_later_assignment_link_in_linear_time() {
+    definitions_link_in_linear_time("later", "-T", 20_000, |count| {
+        let assignments: String = (0..count).map(|i| format!("a{i} = later + {i};\n")).collect();
+        assignments + "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; later = .; .text : { *(.text) } }\n"
+    });
+}
+
 /// A stand-in SDK whose libSystem stub exports `dyld_stub_binder`.
 fn macho_sdk(dir: &Path) -> PathBuf {
     let root = dir.join("sdk");
