@@ -37,7 +37,7 @@ The verdict is a first reading until a row says "gone". "Covered" means that a n
 | `Writer` | The version tables of a shared library name the right versions | 1 | Gone: `VersionTables`, `SectionStart` and the test of `write_version_tables` (stream 124) |
 | `Provider`, `Layout`, `Imports` | Versions and providers of shared libraries | 2 | Rewrite |
 | `PltI386`, `PltRisc`, `PltWords`, `PltFields` | PLT entries of the other machines | 2 | Rewrite |
-| `BackendRoutes`, `ScratchPaths`, `AuthPaths` | The kind of each dynamic relocation, and PLT code without room in the file | 2 | Rewrite |
+| `BackendRoutes`, `ScratchPaths`, `AuthPaths` | The kind of each dynamic relocation, and PLT code without room in the file | 2 | The kinds of words are in `WordKinds` (stream 123). Rewrite the rest |
 | `Publication`, `Tables`, `Retention` | Files are replaced atomically, and packed relocations are patched | 2 | Rewrite, partly by the names of the calls |
 | `LtoDecision`, `LtoChanges` | What the linker tells an LTO plugin about each symbol | 1 | Rewrite |
 | `ShardGuards`, `ShardPaths` | Equal strings share one entry of the merge table | 1 | Covered: `MergeLongTable`, `MergeProbe` |

@@ -703,7 +703,9 @@ class Check:
         """The end of the jump at a file offset, which a moved function left now or before."""
         load = next((s for s in self.new.loads if s[1] & 1 and s[2] <= offset < s[2]+s[4]), None)
         for image, parts in ((self.new, self.found), (self.old, self.before)):
-            for at in range(offset-8, offset+1) if load else ():
+            # A jump can start with an `endbr64`.
+            marked = load and image.bytes(offset-load[2]+load[3], 4) == b"\xf3\x0f\x1e\xfa"
+            for at in range(offset-8, offset+5 if marked else offset+1) if load else ():
                 code = image.bytes(at-load[2]+load[3], 5)
                 to = image.jump(at-load[2]+load[3]) if code[:1] == b"\xe9" else None
                 if to and any(p.place <= to < p.place+p.size for p in parts if p.flags & EXEC and p.size):

@@ -1,7 +1,7 @@
 import FrameWriter
 import FrameRuns
 
-/-! `write_run` of `bald-output-eh-record` puts each record of a static x86-64 link where the plan says, and collects its rows. -/
+/-! `write_run` of `bald-output-eh-record` puts each record of an x86-64 link where the plan says, and collects its rows. -/
 open Aeneas Aeneas.Std Result bald_output_eh_record
 namespace FrameWriteRun
 variable {σ : Type} [Foreign σ] [Calls σ]

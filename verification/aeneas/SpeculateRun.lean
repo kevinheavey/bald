@@ -67,7 +67,7 @@ theorem pooled {A F : Type} {inst : core.ops.function.FnOnce F bald_par.Par A} {
   | some p => exact ⟨_,run⟩
 
 /-- The loop over the claimed members sets their flags. What it does to the claims is for messages. -/
-theorem flags_exact (neutral : DrainStep.Neutral (σ := σ) M members) {t : Table} {claimed : alloc.vec.Vec (Std.Usize × Std.Usize)} {iter} {c : Chosen (σ := σ)} {queue causes flags e head f}
+theorem flags_exact {t : Table} {claimed : alloc.vec.Vec (Std.Usize × Std.Usize)} {iter} {c : Chosen (σ := σ)} {queue causes flags e head f}
     (start : alloc.vec.IntoIteratorSharedVec.into_iter claimed = ok iter)
     (run : bald_resolve_extract_speculate.speculate_loop members extract iter t c m queue causes flags e head = ok f) :
     ∃ (d : Chosen (σ := σ)) (flags' : Slice Bool) (e' : E), f = (d.shared_commons,d.reasons,d.causal_only,d.triggers,d.read_at,d.library_passes,d.drawing,d.followed,d.released_late,d.missed_late,d.released_needed,d.load_at,d.restart_on_conflict,d.map_walk,d.group_passes,d.weak_definers,d.weak_pairs,d.weak_order,d.providers,d.contested,d.order,d.lld_frontiers,d.lld_omit_member_causes,d.lld_picks,d.lld_conflict,d.last_lld_load,d.lld_shadowed,d.walked,d.drains,d.seeds,d.redefined,d.unproved,d.sweeps,d.group_shadows,d.visit,d.strong_definers,flags',e') ∧
@@ -105,7 +105,7 @@ theorem flags_exact (neutral : DrainStep.Neutral (σ := σ) M members) {t : Tabl
     obtain ⟨⟨cause,d1⟩,reason,step⟩ := bound step
     obtain ⟨⟨_,e1⟩,_,step⟩ := bound step
     cases ok_inj step
-    obtain ⟨p1,c1⟩ := neutral.cause _ _ _ _ _ _ _ _ reason
+    obtain ⟨p1,c1⟩ := DrainStep.caused_same reason
     have lt := (List.getElem?_eq_some_iff.1 here).1
     have set_ : fl'.val = fl.val.set i.val true := by
       unfold Slice.update at set_
@@ -189,7 +189,7 @@ theorem found_exact (helps : Helps (σ := σ) members m) {par : bald_par.Par} {c
         exact left_
 
 /-- **`speculate` does what `Batch` says.** The table stays the same value, because its bytes are atomics. -/
-theorem speculate_exact (helps : Helps (σ := σ) members m) (neutral : DrainStep.Neutral (σ := σ) M members) {par pool} {t : Table} {c c' : Chosen (σ := σ)} {queue queue' : alloc.vec.Vec Entry}
+theorem speculate_exact (helps : Helps (σ := σ) members m) {par pool} {t : Table} {c c' : Chosen (σ := σ)} {queue queue' : alloc.vec.Vec Entry}
     {causes causes' : Causes} {flags flags' : Slice Bool} {range : core.ops.range.Range Std.Usize} {e e' : E} {head'}
     (run : bald_resolve_extract_speculate.speculate members names extract par pool t c m rename why queue causes flags range e = ok (.Ok head',c',causes',queue',flags',e')) :
     ∃ claimed added, Batch members names m rename why t t range.start c queue flags head' c' queue' flags' claimed added := by
@@ -212,7 +212,7 @@ theorem speculate_exact (helps : Helps (σ := σ) members m) (neutral : DrainSte
   have claims := SegmentLoop.segment_exact members m placed named claims
   obtain ⟨iter,start,run⟩ := bound run
   obtain ⟨f,looped,run⟩ := bound run
-  obtain ⟨d,flags1,e1,rfl,prov,cont,marks⟩ := flags_exact members extract m neutral start looped
+  obtain ⟨d,flags1,e1,rfl,prov,cont,marks⟩ := flags_exact members extract m start looped
   obtain ⟨r,work,run⟩ := bound run
   obtain ⟨par2,work⟩ := pooled work
   obtain ⟨cf,h,run⟩ := bound run

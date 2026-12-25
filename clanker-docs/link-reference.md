@@ -429,7 +429,8 @@ These functions of Bald have a theorem, for any input:
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* That `Writers` in `bald-gc-pre` keeps what it is told, as `Chunk` does. Aeneas rejects a bounds check on a slice behind a `&mut` field.
+* That `Writers` in `bald-gc-pre` keeps what it is told, as `Chunk` does. The next pin of [our Aeneas fork](aeneas.md#rust-that-aeneas-rejects)
+  translates it, `replay` and its implementation of `Sink`.
   Also that `replay` joins the chunks of a parallel scan, and that these chunks cover all sections in order.
   [GcCalls](aeneas.md#the-calls-of-section-gc) checks that a serial scan gets all sections, and that `file_pre`, `assemble` and
   `prepare_gc` hand on the tables of each file. `Under` in `section_exact`: that the reader of `.eh_frame` goes forward.

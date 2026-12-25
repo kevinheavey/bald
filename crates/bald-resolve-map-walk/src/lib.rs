@@ -56,10 +56,9 @@ impl MapWalk {
     }
     #[inline]
     pub fn script_visit(&mut self, lazy: &LazyTable, visit: Visit) -> bool {
-        self.script.as_mut().is_some_and(|script| {
-            script.advance(lazy.order(), visit);
-            script.group_allows(visit)
-        })
+        let Some(script) = &mut self.script else { return false };
+        script.advance(lazy.order(), visit);
+        script.group_allows(visit)
     }
     #[inline]
     pub fn script_source(&self, lazy: &LazyTable, cause: &[u8]) -> Option<Visit> {
@@ -67,7 +66,8 @@ impl MapWalk {
     }
     #[inline]
     pub fn script_allows(&mut self, lazy: &LazyTable, entry: &QueueEntry<'_>, cause: Option<&[u8]>) -> bool {
-        self.script.as_mut().is_none_or(|script| script.allows(lazy.order(), entry, cause))
+        let Some(script) = &mut self.script else { return true };
+        script.allows(lazy.order(), entry, cause)
     }
     pub fn script_seeds<'table>(
         &mut self,
@@ -231,7 +231,7 @@ impl MapWalk {
     {
         let order = lazy.order();
         let same = self.at.is_some_and(|(old, pass, _)| old == visit && pass == sweep);
-        let empty = self.commons.as_ref().is_some_and(FxHashSet::is_empty);
+        let empty = matches!(&self.commons, Some(names) if names.is_empty());
         if !empty
             && !same
             && let Some((_, _, next)) = self.at

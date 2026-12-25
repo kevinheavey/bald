@@ -146,6 +146,7 @@ RelinkNamed	elf-replace-relink	src/lib.rs	    if bald_fast_relink_probe::changes
 PlanRoom	input-cache-patch	src/lib.rs	if old.flags & 1 == 0 {	if old.flags & 4 == 4 {	some none	some (some 3)	PlanVerdict	inspect_sound
 StayRoom	elf-replace-own	src/lib.rs	section.size - value <= pin.room	section.size <= pin.room	some true	some false	StaysPut	stays_known
 PlainEnd	elf-replace-own	src/lib.rs	address <= start.saturating_add(size)	address < start.saturating_add(size)	some true	some false	PlainPlaces	places_known
+NearJump	elf-replace-own	src/lib.rs	true => address - p.address >= size	true => address - p.address + 1 >= size	some false	some true	LeftJumps	jumps_known
 KindZeroed	elf-replace-own	src/lib.rs	} else if zeroed {	} else if false && zeroed {	some []	some [3, 4]	PlaceKinds	kinds_exact
 KindLoaded	elf-replace-own	src/lib.rs	section.flags & (SHF_TLS | SHF_EXECINSTR) == 0	section.flags & SHF_EXECINSTR == 0	some []	some [5]	PlaceKinds	kinds_exact
 KindRelro	elf-replace-own	src/lib.rs	&[RELOCATED, PATCHED]	&[DATA, PATCHED]	[some [2, 4], some [3, 4]]	[some [3, 4], some [3, 4]]	PlaceKinds	kinds_exact

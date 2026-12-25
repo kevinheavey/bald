@@ -305,7 +305,7 @@ def claims : bald_resolve_extract_chosen.Chosen (σ := Unit) where
   released_needed := false
   load_at := References.words [] (by scalar_tac)
   restart_on_conflict := false
-  map_walk := ()
+  map_walk := ⟨none,none,(),(),0#usize,(),none,none⟩
   group_passes := ()
   weak_definers := ⟨[]⟩
   weak_pairs := References.words [] (by scalar_tac)
@@ -328,6 +328,31 @@ def claims : bald_resolve_extract_chosen.Chosen (σ := Unit) where
   group_shadows := ⟨[]⟩
   visit := ⟨0#u32,0#u32,0#u32⟩
   strong_definers := ⟨[]⟩
+
+/-- Without a linker script: whether it loads something at a visit, and whether it lets a reference through. -/
+def Script : Option (Bool × Bool) :=
+  letI := quiet
+  match (do
+    let (loads,w) ← bald_resolve_map_walk.MapWalk.script_visit (σ := Unit) claims.map_walk Providers.table ⟨4#u32,0#u32,1#u32⟩
+    let (lets,_) ← bald_resolve_map_walk.MapWalk.script_allows w Providers.table (References.entry 4#usize false false) none
+    ok (loads,lets)).match with
+  | .ok r => some r
+  | _ => none
+
+/-- Whether a group defines a name later, if it is known of none. -/
+def Shadow : Option Bool :=
+  letI := quiet
+  let hidden : core.ops.function.FnOnce Unit Unit Bool := ⟨fun _ _ => fail .panic⟩
+  match (bald_resolve_extract_chosen.Chosen.group_shadow (σ := Unit) hidden claims Providers.order (References.entry 4#usize false false).entry 1#usize ()).match with
+  | .ok b => some b
+  | _ => none
+
+/-- What a pick for LLD's order changes: its last member, and whether a reference came late. -/
+def Pick : Option (Option Nat × Bool) :=
+  letI := quiet
+  match (bald_resolve_extract_chosen.Chosen.note_lld_pick (σ := Unit) { claims with order := .LldWatched } Providers.table (References.entry 4#usize false false) 1#usize).match with
+  | .ok c => some (c.last_lld_load.map (·.val),c.released_late)
+  | _ => none
 
 /-- The references after the first, to inputs 3 and 1. -/
 def First : Option (List Nat) :=
@@ -385,5 +410,9 @@ abbrev ScanSweep := Queue.Sweeps
 abbrev ScanList := Queue.Listed
 abbrev ScanFirstly := Queue.First
 abbrev ScanPlace := Queue.Rows
+abbrev ScriptOpens := Queue.Script
+abbrev ScriptHolds := Queue.Script
+abbrev ShadowNone := Queue.Shadow
+abbrev PickLate := Queue.Pick
 
 end DrainStepCases

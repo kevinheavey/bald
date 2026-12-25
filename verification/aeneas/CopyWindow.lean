@@ -7,15 +7,15 @@ open Aeneas Aeneas.Std Result ControlFlow bald_output_patch_windows WindowGaps
 namespace CopyWindow
 set_option linter.unusedSimpArgs false
 
-abbrev View := bald_input_patch_spans.union.WindowView
-def num (w : bald_input_patch_spans.PatchWindow) : Nat × Nat := (w.start.val,w.end.val)
+abbrev View := bald_output_patch_windows.bald_input_patch_spans.union.WindowView
+def num (w : bald_output_patch_windows.bald_input_patch_spans.PatchWindow) : Nat × Nat := (w.start.val,w.end.val)
 
 /-- The windows that a view gives, by index. -/
 def Shows (v : View) (l : Windows) : Prop :=
-  (∃ n, bald_input_patch_spans.union.WindowView.len v = ok n ∧ n.val = l.length) ∧
-  ∀ i : Std.Usize, ∃ o, bald_input_patch_spans.union.WindowView.get v i = ok o ∧ o.map num = l[i.val]?
+  (∃ n, bald_output_patch_windows.bald_input_patch_spans.union.WindowView.len v = ok n ∧ n.val = l.length) ∧
+  ∀ i : Std.Usize, ∃ o, bald_output_patch_windows.bald_input_patch_spans.union.WindowView.get v i = ok o ∧ o.map num = l[i.val]?
 
-abbrev call := bald_input_patch_spans.union.WindowView.iter.closure.Insts.CoreOpsFunctionFnMutTupleUsizePatchWindow
+abbrev call := bald_output_patch_windows.bald_input_patch_spans.union.WindowView.iter.closure.Insts.CoreOpsFunctionFnMutTupleUsizePatchWindow
 
 theorem gives {v : View} {l : Windows} (h : Shows v l) : Gives call v num l := by
   intro i x
@@ -25,9 +25,9 @@ theorem gives {v : View} {l : Windows} (h : Shows v l) : Gives call v num l := b
   exact ⟨w,(Straight.pass run _).trans (Straight.pass (x := w) rfl _),e⟩
 
 /-- A view of listed windows shows them. -/
-theorem explicit (s : Slice bald_input_patch_spans.PatchWindow) : Shows (.Explicit s) (s.val.map num) := by
+theorem explicit (s : Slice bald_output_patch_windows.bald_input_patch_spans.PatchWindow) : Shows (.Explicit s) (s.val.map num) := by
   refine ⟨⟨s.len,rfl,by simp⟩,fun i => ⟨s.val[i.val]?,?_,by simp⟩⟩
-  unfold bald_input_patch_spans.union.WindowView.get
+  unfold bald_output_patch_windows.bald_input_patch_spans.union.WindowView.get
   exact (Straight.pass (x := s.val[i.val]?) rfl _).trans rfl
 
 /-- A gap of any length is copied. Eight bytes are moved at once. -/
@@ -82,8 +82,8 @@ theorem put (output input : Slice Std.U8) (a b : Std.Usize) (le : a.val ≤ b.va
 
 abbrev windows := core.iter.traits.iterator.IteratorMap (core.iter.traits.iterator.IteratorRange core.iter.range.StepUsize) call
 
-theorem loop_exact (patch : bald_output_patch_validate.ValidatedWindowPatch) (len : Nat)
-    {it : core.iter.adapters.map.Map (core.ops.range.Range Std.Usize) View} {ws : List bald_input_patch_spans.PatchWindow} (run : windows.Yields it ws)
+theorem loop_exact (patch : bald_output_patch_windows.bald_output_patch_validate.ValidatedWindowPatch) (len : Nat)
+    {it : core.iter.adapters.map.Map (core.ops.range.Range Std.Usize) View} {ws : List bald_output_patch_windows.bald_input_patch_spans.PatchWindow} (run : windows.Yields it ws)
     (at_ : Std.Usize) (output : Slice Std.U8) (order : Ordered len at_.val (ws.map num)) (out : output.val.length = len) (inp : patch.input.val.length = len) :
     ∃ (o : Slice Std.U8) (e : Std.Usize), copy_window_loop patch it output patch.output patch.windows patch.slot at_ = ok (o,e) ∧
       o.val.length = len ∧ e.val ≤ len ∧ at_.val ≤ e.val ∧ (∀ j, e.val ≤ j → ¬ Inside (ws.map num) j) ∧
@@ -146,7 +146,7 @@ theorem loop_exact (patch : bald_output_patch_validate.ValidatedWindowPatch) (le
       · have := later k h; omega
 
 /-- The output gets every input byte outside the windows and keeps the bytes in them. Nothing else changes. -/
-theorem copy_window_exact (output : Slice Std.U8) (patch : bald_output_patch_validate.ValidatedWindowPatch) (l : Windows)
+theorem copy_window_exact (output : Slice Std.U8) (patch : bald_output_patch_windows.bald_output_patch_validate.ValidatedWindowPatch) (l : Windows)
     (shows : Shows patch.windows l) (order : Ordered output.val.length 0 l) (inp : patch.input.val.length = output.val.length)
     (placed : patch.output.start.val + output.val.length = patch.output.end.val) :
     ∃ o, copy_window output patch = ok o ∧ o.val.length = output.val.length ∧
@@ -158,17 +158,17 @@ theorem copy_window_exact (output : Slice Std.U8) (patch : bald_output_patch_val
   have old := fun j (h : Inside l j) => old j (.inr (.inr h))
   have new := fun j (a : j < e.val) (h : ¬ Inside l j) => new j (Nat.zero_le _) a h
   obtain ⟨size,sub,wsub,sv⟩ := Straight.minusSize patch.output.end patch.output.start (by omega)
-  have sized : bald_output_patch_validate.ValidatedRange.len patch.output = ok size := by
-    unfold bald_output_patch_validate.ValidatedRange.len
+  have sized : bald_output_patch_windows.bald_output_patch_validate.ValidatedRange.len patch.output = ok size := by
+    unfold bald_output_patch_windows.bald_output_patch_validate.ValidatedRange.len
     simp only [sub,wsub]
   have same : output.len = size := UScalar.eq_of_val_eq (by rw [Slice.len_val]; change output.val.length = _; omega)
   have start (tail : Slice Std.U8 × Std.Usize → Result (Slice Std.U8)) (r : Slice Std.U8) (h : tail (o,e) = ok r) :
       (do
-        let vr ← bald_output_patch_validate.ValidatedWindowPatch.impl.output patch
-        let right_val ← bald_output_patch_validate.ValidatedRange.len vr
+        let vr ← bald_output_patch_windows.bald_output_patch_validate.ValidatedWindowPatch.impl.output patch
+        let right_val ← bald_output_patch_windows.bald_output_patch_validate.ValidatedRange.len vr
         massert (output.len = right_val)
-        let wv ← bald_output_patch_validate.ValidatedWindowPatch.relative_windows patch
-        let iter ← bald_input_patch_spans.union.WindowView.iter wv
+        let wv ← bald_output_patch_windows.bald_output_patch_validate.ValidatedWindowPatch.relative_windows patch
+        let iter ← bald_output_patch_windows.bald_input_patch_spans.union.WindowView.iter wv
         let x ← copy_window_loop patch iter output patch.output patch.windows patch.slot 0#usize
         tail x) = ok r := by
     refine (Straight.pass (x := patch.output) rfl _).trans ?_

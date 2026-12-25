@@ -4,7 +4,7 @@ import FrameFill
 import FrameCursor
 import FramePc
 
-/-! The renderer of `.eh_frame` records in `bald-output-eh-record`: which bytes a run of records gets in a static x86-64 link. -/
+/-! The renderer of `.eh_frame` records in `bald-output-eh-record`: which bytes a run of records gets in an x86-64 link. -/
 open Aeneas Aeneas.Std Result bald_output_eh_record
 namespace FrameRender
 variable {σ : Type} [Foreign σ] [Calls σ]
@@ -66,10 +66,10 @@ structure Linked (σ : Type) [Foreign σ] [Calls σ] : Prop where
     bald_output_eh_record.alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref (σ := σ) A x = ok x
   far : ∀ a o r, ∃ e, bald_eh_frame_policy.errors.range_error (σ := σ) a o r = ok e
 
-/-- A field of a static x86-64 link: no import, and no record with other bytes than its input. -/
+/-- A field of an x86-64 link: no record with other bytes than its input. -/
 structure Plain {BE E : Bool} (f : Fields (σ := σ) BE E) : Prop where
   arch : f.context.layout.arch = .X86_64
-  static : f.context.layout.pic = false
+  machine : f.obj.e_machine = 62#u16
   copied : f.rewrite = none
 
 /-- The one relocation of an FDE that stores something, `R_X86_64_PC32` at its code address, names a symbol whose value with the addend is
@@ -88,9 +88,17 @@ theorem index_ {T : Type} {s : Slice T} {i : Std.Usize} {n : Nat} {x : T} (h : s
   simp only [Slice.index_usize]
   rw [show s[i]? = some x from h]
 
+/-- GNU ld leaves no PC-relative field of 32 bits to the loader. -/
+theorem settled {l : EhLayout (σ := σ)} {o : bald_input_types.ObjectFile} (machine : o.e_machine = 62#u16) (y : bald_input_types.InputSymbolId) (v : Std.U64)
+    {r : bald_elf_abi.Rela} (kind : r.rtype = ok 2#u32) : dynamic l o y v r = ok false := by
+  have no : bald_eh_frame_policy.absolute_cfi 62#u16 2#u32 = ok false := by
+    with_unfolding_all rfl
+  unfold dynamic
+  simp only [kind,bind_ok,machine,no,Bool.false_eq_true,ite_false]
+
 /-- What `Fields.value` does with a PC-relative field of 32 bits. -/
 theorem value_exact {BE E : Bool} {f : Fields (σ := σ) BE E} (plain : Plain f) {r : bald_elf_abi.Rela} {n : Std.U32} {v symbol : Std.U64}
-    {flags : Std.U8} {file : bald_input_types.FileId} {addend : Std.I64} (at_ : Std.Usize) (out : Slice Std.U8)
+    {flags : Std.U8} {file : bald_input_types.FileId} {addend : Std.I64} (at_ : Std.Usize) (out : Slice Std.U8) (kind : r.rtype = ok 2#u32)
     (val : f.values.val[n.val]? = some v) (flag : f.symbol_flags.val[n.val]? = some flags) (get : bald_input_types.SymbolValue.get v flags = ok (some v))
     (import_ : EhLayout.imported (σ := σ) f.context.layout f.obj ⟨file,n⟩ = ok false)
     (target : EhLayout.section_target (σ := σ) f.context.layout f.obj ⟨file,n⟩ v r.r_addend = ok (.Ok (symbol,addend))) :
@@ -101,10 +109,10 @@ theorem value_exact {BE E : Bool} {f : Fields (σ := σ) BE E} (plain : Plain f)
           | none => bald_eh_frame_policy.errors.range_error (σ := σ) f.context.layout.arch f.obj r >>= fun e => ok (.Err (.Failed e))) := by
   have cast : (UScalar.cast .Usize n : Std.Usize).val = n.val := UScalar.cast_val_mod_pow_greater_numBits_eq _ _ (by simp)
   unfold Fields.value
-  simp only [Fields.converted,Fields.moved,plain.copied,plain.static,plain.arch,bald_input_types.SymbolId.index,bind_ok,index_ val cast,index_ flag cast,get,import_,target,
+  simp only [Fields.converted,Fields.moved,plain.copied,settled plain.machine _ _ kind,plain.arch,bald_input_types.SymbolId.index,bind_ok,index_ val cast,index_ flag cast,get,import_,target,
     core.option.Option.is_none,bald_output_eh_reloc.EhReloc.absolute,core.result.Result.Insts.CoreOpsTry.branch,lift,unsigned_start,ite_false,Bool.false_eq_true]
   simp only [uncurry_apply_pair]
-  cases f.context.layout.lld <;> by_cases zero : v = 0#u64 <;> cases E <;>
+  cases f.context.layout.lld <;> cases f.context.layout.pic <;> by_cases zero : v = 0#u64 <;> cases E <;>
     simp only [zero,ite_true,ite_false,Bool.false_eq_true,Option.isNone_none,bind_ok] <;>
     (refine congrArg (Std.bind _) (funext fun o => ?_)
      cases o with
@@ -136,7 +144,7 @@ theorem store_exact {BE E : Bool} {f : Fields (σ := σ) BE E} (plain : Plain f)
     have := (List.getElem?_eq_some_iff.mp val).1
     have len : (Slice.len f.values).val = f.values.val.length := by simp
     simp only [ge_iff_le,UScalar.le_equiv,cast,len]; omega
-  have value := value_exact plain (r := r) at_ out val flag get import_ target
+  have value := value_exact plain (r := r) at_ out kind val flag get import_ target
   have step : (if (c != 2#u32) = true then (do let o1 ← bald_output_eh_record.bald_output_eh_reloc.kind E .X86_64 2#u32 f.context.layout.lld; ok (2#u32,o1)) else ok (c,k)) =
       ok (2#u32,some (.Value .Pc32)) := by
     by_cases same : c = 2#u32

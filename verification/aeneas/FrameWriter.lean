@@ -1,7 +1,7 @@
 import FrameFinish
 import FrameTake
 
-/-! `Renderer::render` writes the FDEs and CIEs of a static x86-64 link as the reference does. -/
+/-! `Renderer::render` writes the FDEs and CIEs of an x86-64 link as the reference does. -/
 open Aeneas Aeneas.Std Result bald_output_eh_record
 namespace FrameWriter
 variable {σ : Type} [Foreign σ] [Calls σ] {E : Bool}
@@ -108,10 +108,9 @@ theorem take_here (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} 
     simp only [show first.val+k < next.val by omega,ite_true]
   · exact all k x.r_offset (by simp [offsets,h])
 
-/-- A static x86-64 link that deletes no code and records no places for an incremental one. -/
+/-- An x86-64 link that deletes no code and records no places for an incremental one. -/
 structure Static (c : FragContext (σ := σ)) : Prop where
   arch : c.layout.arch = .X86_64
-  fixed : c.layout.pic = false
   kept : bald_layout_placement.Deletions.is_empty (σ := σ) c.layout.deletions = ok true
   alone : c.recording = false
 
@@ -119,6 +118,7 @@ structure Static (c : FragContext (σ := σ)) : Prop where
 structure Here (E : Bool) (c : FragContext (σ := σ)) (frag : bald_layout_script_types.Frag) (s : InputFrames (σ := σ)) (raw : Slice Std.U8)
     (place : Std.U64) : Prop where
   id : s.id = frag.section
+  machine : s.obj.e_machine = 62#u16
   opened : Opened c s
   inside : frag.in_off.val+frag.len.val ≤ s.bytes.val.length
   small : frag.in_off.val+frag.len.val < 2^32
@@ -291,7 +291,7 @@ theorem fde_exact (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} 
     intro w' r n first count isN same all
     have mine := (all one x known).mpr order
     refine ⟨mine.1,by omega,?_⟩
-    refine FrameRender.stores linked (f := fields E c record frag s raw place r) ⟨fixed.arch,fixed.fixed,rfl⟩ (fun i _ up => ?_)
+    refine FrameRender.stores linked (f := fields E c record frag s raw place r) ⟨fixed.arch,here.machine,rfl⟩ (fun i _ up => ?_)
       (by change 12 ≤ raw.val.length; omega) (by change raw.val.length+4 < 2^64; have := frag.len.hBounds; rw [len]; scalar_tac) (by change place.val+8 < 2^64; omega)
     have here_ : i.val < (FrameTake.held r).length := by omega
     have get : (FrameTake.held r)[i.val]? = some ((FrameTake.held r)[i.val]) := List.getElem?_eq_getElem here_
@@ -369,7 +369,7 @@ theorem cie_exact (linked : FrameRender.Linked σ) {c : FragContext (σ := σ)} 
   have code : FrameFieldStore.Code (FrameRender.rows (Stores.Insts.Bald_eh_frame_runsStoresRelocateHalt (σ := σ) false E))
       (FrameRender.Cached (fields E c record frag s raw place r)) (0#usize : Std.Usize).val n.val n.val
       (core.convert.num.FromU64U32.from frag.in_off) raw.len 0#u64 place 0#i64 (fun e => ∃ x, e = .Failed x) := by
-    refine FrameRender.stores linked (f := fields E c record frag s raw place r) ⟨fixed.arch,fixed.fixed,rfl⟩ (fun i _ up => ?_)
+    refine FrameRender.stores linked (f := fields E c record frag s raw place r) ⟨fixed.arch,here.machine,rfl⟩ (fun i _ up => ?_)
       (by change 12 ≤ raw.val.length; omega) (by change raw.val.length+4 < 2^64; have := frag.len.hBounds; rw [len]; scalar_tac) (by change place.val+8 < 2^64; omega)
     have here_ : i.val < (FrameTake.held r).length := by omega
     have get : (FrameTake.held r)[i.val]? = some ((FrameTake.held r)[i.val]) := List.getElem?_eq_getElem here_

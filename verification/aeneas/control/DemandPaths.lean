@@ -76,35 +76,35 @@ private def provided (t : Aeneas.Control.Data.Table) : Bool :=
 
 private def definition (t : Aeneas.Control.Data.Table) : Bool :=
   writes t [
-    (2,"_24",.use (.move "_4.defined" .other)),(47,"_595",.use (.move "_24" .other)),
-    (48,"_596",.use (.move "_594" .other)),(49,"_599",.other "&mut _596"),
-    (127,"_600",.use (.move "(_597 as variant core::option::Option::Some)._0.0" .other)),
-    (127,"_606",.use (.copy "(_597 as variant core::option::Option::Some)._0.1.3" .u64)),
-    (153,"_672",.use (.copy "_653.address" .u64)),(153,"_668",.use (.copy "_671.0" .u64)),
-    (153,"_676",.other "&two-phase-mut _593"),(153,"_677",.use (.move "_600" .other)),
-    (153,"_679",.use (.copy "_668" .u64)),(153,"_682",.use (.copy "_606" .u64)),
-    (153,"_675",.call "std::collections::hash::map::{std::collections::hash::map::HashMap<K, V, S, A>}::insert"
-      [.move "_676" .other,.move "_677" .other,.move "_678" .other]),
-    (54,"_688",.other "&two-phase-mut (*_8).defined"),(54,"_689",.use (.move "_593" .other))] &&
-  fieldArgs t 153 "_678" "bald_elf_replace_copies::entry::Pinned" ==
-    some [.move "_679" .u64,.move "_680" .u64,.move "_681" .bool,.move "_682" .u64,
-          .move "_683" .bool,.move "_684" .other,.move "_686" .bool]
+    (2,"_24",.use (.move "_4.defined" .other)),(49,"_601",.use (.move "_24" .other)),
+    (50,"_602",.use (.move "_600" .other)),(51,"_605",.other "&mut _602"),
+    (129,"_606",.use (.move "(_603 as variant core::option::Option::Some)._0.0" .other)),
+    (129,"_612",.use (.copy "(_603 as variant core::option::Option::Some)._0.1.3" .u64)),
+    (155,"_678",.use (.copy "_659.address" .u64)),(155,"_674",.use (.copy "_677.0" .u64)),
+    (155,"_682",.other "&two-phase-mut _599"),(155,"_683",.use (.move "_606" .other)),
+    (155,"_685",.use (.copy "_674" .u64)),(155,"_688",.use (.copy "_612" .u64)),
+    (155,"_681",.call "std::collections::hash::map::{std::collections::hash::map::HashMap<K, V, S, A>}::insert"
+      [.move "_682" .other,.move "_683" .other,.move "_684" .other]),
+    (56,"_694",.other "&two-phase-mut (*_8).defined"),(56,"_695",.use (.move "_599" .other))] &&
+  fieldArgs t 155 "_684" "bald_elf_replace_copies::entry::Pinned" ==
+    some [.move "_685" .u64,.move "_686" .u64,.move "_687" .bool,.move "_688" .u64,
+          .move "_689" .bool,.move "_690" .other,.move "_692" .bool]
 
 open Control_bald_elf_replace_plan in
 private def publish : IO Unit := do
   rejectChanges Control_bald_elf_replace_plan_definitions.data_fn_provided provided [
     (77,"_88",.use (.copy "(*_33).value" .u64)),(254,"_315",.use (.copy "(*_33).value" .u64)),
     (64,"_54",.use (.copy "_45" .usize))]
-  require fn_layout [(46,"::default"),(47,"::into_iter"),(49,"::next"),(54,"::push"),
-    (128,"::get"),(129,"::copied"),(130,"::flatten"),(145,"::publish"),(153,"::insert")]
+  require fn_layout [(48,"::default"),(49,"::into_iter"),(51,"::next"),(56,"::push"),
+    (130,"::get"),(131,"::copied"),(132,"::flatten"),(147,"::publish"),(155,"::insert")]
   sequences "placed definition" fn_layout 2
-    (fun b => [(50,arm (b 0) "Some" "None"),(131,arm (b 1) "Some" "*")])
+    (fun b => [(52,arm (b 0) "Some" "None"),(133,arm (b 1) "Some" "*")])
     (fun b => if b 0 then (if b 1 then [1,2] else []) else [3])
-    [(145,"::publish",1),(153,"::insert",2),(54,"::push",3)]
-    {entry := 50,stop := [49,54]} [50,131]
+    [(147,"::publish",1),(155,"::insert",2),(56,"::push",3)]
+    {entry := 52,stop := [51,56]} [52,133]
   rejectChanges data_fn_layout definition [
-    (153,"_682",.use (.copy "_669" .u64)),(153,"_682",.use (.copy "_668" .u64)),
-    (153,"_677",.use (.move "_600.0" .other))]
+    (155,"_688",.use (.copy "_675" .u64)),(155,"_688",.use (.copy "_674" .u64)),
+    (155,"_683",.use (.move "_606.0" .other))]
 
 open Control_bald_elf_replace_image in
 private def previous : IO Unit := do

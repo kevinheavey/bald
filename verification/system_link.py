@@ -221,6 +221,9 @@ class Bench:
         lld = shutil.which("ld.lld") or shutil.which("ld.lld-22") or shutil.which("ld.lld-18")
         require(all(self.linkers.values()) and lld, ("missing linker", self.linkers, lld))
         self.linkers["lld"] = lld
+        version = re.search(r"LLD (\d+)", run(lld, "--version"))
+        # Older ones differ, for example without -z nodynamic-undefined-weak. check-relr-proof.sh puts the right one first.
+        require(version and int(version[1]) >= 23, f"{lld} is too old: put the folder that scripts/reference_lld.py prints in front of PATH")
 
     def argv(self, *driver):
         return driver_arguments(*driver)

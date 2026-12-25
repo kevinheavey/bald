@@ -822,6 +822,38 @@ def RaceOnce.new (T : Type) : Result (RaceOnce T) := ok ⟨none⟩
 
 end bald_par
 
+/-! ## Runs of known length -/
+
+/-- The items of a sequential iterator that has to have `n` of them. -/
+def bald_par.exactly {I T : Type} (next : I → Result (Option T × I)) : Nat → I → Result (List T)
+  | 0, it => do
+    let (last,_) ← next it
+    if last.isSome then fail .panic else ok []
+  | n+1, it => do
+    let (first,it) ← next it
+    match first with
+    | none => fail .panic
+    | some x => do
+      let rest ← exactly next n it
+      ok (x :: rest)
+
+/-- `runs::collect` of `bald-parallel-write`: the items of all runs. `offset i` is the number of items before run `i`, and
+each run has to have, and to say that it has, those up to `offset (i+1)`. -/
+def bald_par.collectRuns {I T : Type} (offset : Std.Usize → Result Std.Usize) (size_hint : I → Result (Std.Usize × Option Std.Usize))
+    (next : I → Result (Option T × I)) (runs : Items I) : Result (alloc.vec.Vec T) := do
+  let zero ← offset 0#usize
+  massert (zero = 0#usize)
+  let numbers ← numbered 0 runs.all
+  let parts ← each (fun (i,run) => do
+    let start ← offset i
+    let after ← i + 1#usize
+    let stop ← offset after
+    let len ← stop - start
+    let hint ← size_hint run
+    massert (hint = (len,some len))
+    exactly next len.val run) numbers
+  vec parts.flatten
+
 /-- A pool only decides who does the work. -/
 def rayon_core.thread_pool.ThreadPool : Type := Unit
 

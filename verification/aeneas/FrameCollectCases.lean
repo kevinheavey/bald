@@ -83,6 +83,23 @@ def gathered : Option (List Nat × Nat) :=
 def FrameGatherOnce := gathered.map (·.1)
 def FrameGatherEnd := gathered.map (·.2)
 
+/-- Two files, the second with a CIE of its own and one that the first also has: the CIE of each FDE, where the records start, and the size. -/
+def shared : Option (List Nat × List Nat × Nat) :=
+  let one : alloc.vec.Vec Rec × alloc.vec.Vec Std.U32 :=
+    (⟨Array.to_slice (Array.make 2#usize [record 0#u32 20#u32 0#u32 .Cie,record 20#u32 28#u32 0#u32 .Fde])⟩,
+      ⟨Array.to_slice (Array.make 1#usize [7#u32])⟩)
+  let two : alloc.vec.Vec Rec × alloc.vec.Vec Std.U32 :=
+    (⟨Array.to_slice (Array.make 4#usize [record 0#u32 24#u32 0#u32 .Cie,record 24#u32 32#u32 0#u32 .Fde,record 56#u32 20#u32 1#u32 .Cie,
+      record 76#u32 36#u32 1#u32 .Fde])⟩,⟨Array.to_slice (Array.make 2#usize [8#u32,7#u32])⟩)
+  match (parallel.collect_parallel number ⟨fun _ _ s => ok s⟩ .alone (Array.to_slice (Array.make 2#usize [⟨0#u32,1#u32⟩,⟨1#u32,1#u32⟩]))
+      (Array.to_slice (Array.make 2#usize [one,two]))).match with
+  | .ok (.Ok eh) => some (eh.frags.val.filterMap fun f => match f.kind with | .Fde c _ => some c.val | _ => none,eh.frags.val.map (·.out_off.val),eh.size.val)
+  | _ => none
+
+def INIT6 := shared.map (·.1)
+def INIT6.place := shared.map (·.2.1)
+def INIT6.end := shared.map (·.2.2)
+
 /-- The code of the first FDE is linked, and that of the second is not. -/
 def section_ : walk.Input Unit Std.U32 where
   bald_eh_frame_runsliveTargetsInst := ⟨fun _ s => ok (some (decide (s = 2#u32))),fun _ _ => ok none,fun _ _ => ok false⟩
