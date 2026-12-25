@@ -176,6 +176,13 @@ fn optimized_gcc_links_leave_room_only_where_a_relink_uses_it() {
     // Neither `-flto` given to the link nor code for it in an object, which GCC compiles all the same.
     compile("fat.o", &["-g", "-flto", "-ffat-lto-objects"]);
     assert!(!relinked("lto", &["-O2", "-g", "-flto", "-fno-use-linker-plugin", "debug.o"]));
+    // The code may be in archives alone.
+    let source = t.write("two.c", "int two(void) { return 2; }\n");
+    let mut gcc = Command::new("gcc");
+    output_ok(gcc.current_dir(t.dir.path()).args(["-O2", "-g", "-flto", "-c"]).arg(source), "compile");
+    output_ok(Command::new("gcc-ar").current_dir(t.dir.path()).args(["rcs", "libtwo.a", "two.o"]), "archive");
+    assert!(!relinked("archived", &["-O2", "-g", "debug.o", "-Wl,-u,two", "libtwo.a"]));
+    assert!(!relinked("searched", &["-O2", "-g", "debug.o", "-Wl,-u,two", "-L.", "-ltwo"]));
     // `collect2` runs the linker twice here, so even the first build is the output's second link.
     assert!(!relinked("fat", &["-O2", "-g", "-fno-use-linker-plugin", "fat.o"]));
 }

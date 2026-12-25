@@ -102,14 +102,14 @@ fn bitcode_archive_member_is_not_loaded_for_a_name_an_earlier_archive_provides()
             let foo = cc("foo", "int compat_hash(int);\nint foo_api(int x) { return compat_hash(x) + 1; }\n", &["-O2"]);
             let fcompat = cc(
                 "fcompat",
-                "int compat_hash(int x) { return x * 31; }\nint foo_extra(int x) { return x; }\n",
+                "int compat_hash(int x) { return x * 31; }\n__attribute__((used)) int foo_extra(int x) { return x; }\n",
                 &["-O2"],
             );
             let bar =
                 cc("bar", "int compat_hash(int);\nint bar_api(int x) { return compat_hash(x) + 2; }\n", &["-O2", lto]);
             let bcompat = cc(
                 "bcompat",
-                "int compat_hash(int x) { return x * 37; }\nint bar_extra(int x) { return -x; }\n",
+                "int compat_hash(int x) { return x * 37; }\n__attribute__((used)) int bar_extra(int x) { return -x; }\n",
                 &["-O2", lto],
             );
             let libfoo = t.archive(&format!("libfoo_{tag}.a"), &[&foo, &fcompat]);

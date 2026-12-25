@@ -69,7 +69,7 @@ fn accepted(object: &str, key: &[u8], value: &[u8]) -> bool {
         }
         b"stack" => parses(b"STACKSIZE "),
         b"heap" => parses(b"HEAPSIZE "),
-        b"aligncomm" => bald_coff_directive_option::gnu_common_alignment(value).is_some(),
+        b"aligncomm" => bald_coff_directive_option::gnu_common_alignment(value),
         b"exclude-symbols" => {
             !value.is_empty()
                 && !value.starts_with(b",")

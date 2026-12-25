@@ -67,7 +67,7 @@ pub fn plan_with_security_timed<'a>(
     warnings.extend(gnu_warnings);
     phase("pe-comdat-select");
     // What selection kept, to tell collected COMDATs from rejected ones.
-    let selected = gc.is_some().then(|| comdat_kept.clone());
+    let selected = gc.is_some().then(|| par.iter(&comdat_kept).cloned().collect::<Vec<_>>());
     // On sparse graphs even a mask hit can cost more than walking the
     // reachable edges. Only fingerprint graphs with more edges than nodes.
     let gc_key = icf
@@ -87,7 +87,7 @@ pub fn plan_with_security_timed<'a>(
                 format!("{options:?}").as_bytes(),
             )
         });
-    let definitions = if let Some((session, key)) = icf.reuse.zip(gc_key)
+    let mut definitions = if let Some((session, key)) = icf.reuse.zip(gc_key)
         && let Some(kept) = bald_pe_section_reuse::load_masks(session, key, objects)
     {
         comdat_kept = kept;
@@ -101,6 +101,7 @@ pub fn plan_with_security_timed<'a>(
         }
         definitions
     };
+    let referred = definitions.as_mut().and_then(|definitions| definitions.referred.take());
     phase("pe-gc");
     // GNU i386 keeps an import trampoline an export names.
     let export_targets: Vec<&[u8]> = if discovery.gnu_ld {
@@ -204,6 +205,7 @@ pub fn plan_with_security_timed<'a>(
         ),
         slotted,
     )?;
+    plan.externals.referred = referred;
     if discovery.warn_multiple {
         // Ahead of what placement reported (`/MERGE` conflicts).
         warnings.append(&mut plan.warnings);

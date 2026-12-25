@@ -319,6 +319,43 @@ fn unresolved<'a>(
             let placements = &prepared.placements[object_index];
             let every = if collected && placements.any_collected() { placements } else { Placements::NONE };
             let kept = placements.kept().filter(|_| every.is_empty());
+            let context = |imports| RelocTargetContext {
+                objects,
+                local_rvas: symbols.local_rvas.object(object_index, object, placements).unwrap_or(Locals::NONE),
+                placements,
+                comdats: &prepared.comdats[object_index],
+                ..symbols.name_context(prepared, imports)
+            };
+            let known = |symbol: usize| {
+                collected_names.contains_at(ids.map(|ids| ids[symbol]), object.symbol_name(&object.symbols[symbol]))
+            };
+            // Most objects' symbols all resolve: each is looked at once then,
+            // not every relocation.
+            let index = object.symbol_index();
+            if let Some(referred) = prepared.externals.referred.as_ref()
+                && !mingw
+                && (every.is_empty() || !index.common && !index.undefined_locals)
+            {
+                let resolves = |symbol: usize, context: &RelocTargetContext<'_, '_>| {
+                    let id = SymbolId::from_u32(symbol as u32);
+                    let symbol = &object.symbols[symbol];
+                    resolve_target(object, symbol, id, context, DiscardedLocal::Winner).is_ok()
+                };
+                let named = || {
+                    let context = context(imports);
+                    referred.symbols(object_index).all(|symbol| resolves(symbol, &context))
+                };
+                // Collected sections matter for what no object defines.
+                let gone = || {
+                    let context = context(collected_imports());
+                    let undefined = index.undefined.iter().chain(&index.weaks).map(|&symbol| symbol as usize);
+                    let mut undefined = undefined.filter(|&symbol| object.symbols[symbol].section_number == 0);
+                    undefined.all(|symbol| known(symbol) || resolves(symbol, &context))
+                };
+                if (!live || named()) && (every.is_empty() || gone()) {
+                    return failed;
+                }
+            }
             for (section, placement) in every.iter().enumerate().chain(kept) {
                 let scanned =
                     if placement.dropped() { collected && placement.collected() } else { live && !placement.folded };
@@ -326,16 +363,7 @@ fn unresolved<'a>(
                     continue;
                 }
                 let imports = if placement.dropped() { collected_imports() } else { imports };
-                let context = RelocTargetContext {
-                    objects,
-                    local_rvas: symbols
-                        .local_rvas
-                        .object(object_index, object, &prepared.placements[object_index])
-                        .unwrap_or(Locals::NONE),
-                    placements: &prepared.placements[object_index],
-                    comdats: &prepared.comdats[object_index],
-                    ..symbols.name_context(prepared, imports)
-                };
+                let context = context(imports);
                 for reloc in object.relocs(section) {
                     let Some(symbol) = object.symbols.get(reloc.symbol.index()) else {
                         continue;
@@ -346,11 +374,7 @@ fn unresolved<'a>(
                         continue;
                     }
                     // A collected COMDAT's own definitions have no address.
-                    if placement.collected()
-                        && (symbol.section_number != 0
-                            || collected_names
-                                .contains_at(ids.map(|ids| ids[reloc.symbol.index()]), object.symbol_name(symbol)))
-                    {
+                    if placement.collected() && (symbol.section_number != 0 || known(reloc.symbol.index())) {
                         continue;
                     }
                     if resolve_target(object, symbol, reloc.symbol, &context, DiscardedLocal::Winner).is_err() {

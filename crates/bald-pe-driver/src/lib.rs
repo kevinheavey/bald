@@ -98,7 +98,7 @@ fn link_inner<'link>(
     }
     let post_workers = request.worker_route.map(|route| {
         let bytes = loaded.objects.iter().fold(0u64, |total, object| total.saturating_add(object.data.len() as u64));
-        route.finish_workers(bytes)
+        finish_workers(route, bytes, pe.pdb.is_some())
     });
     let finish = move |par: &bald_par::Par| {
         // A declined patch: the full link needs replayed members' symbols.
@@ -124,4 +124,17 @@ fn link_inner<'link>(
         finish(par)
     }
     .map(|()| !implicit_ltcg)
+}
+
+/// How many workers finish a PE link that selected `bytes` of objects.
+fn finish_workers(route: bald_pool_policy::PeRoute, bytes: u64, writes_pdb: bool) -> usize {
+    let route = if !writes_pdb
+        && bytes >= bald_pool_policy::PeRoute::EVERY_CORE_BYTES
+        && bald_pool_topology::linux_hybrid_host()
+    {
+        route.finishing_on_every_core(bald_execution::allowed_cpus())
+    } else {
+        route
+    };
+    route.finish_workers(bytes)
 }

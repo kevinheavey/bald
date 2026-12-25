@@ -164,6 +164,27 @@ def source_lines(unit, work, rows, done):
     return {number: read_json(memo) for number, memo in memos.items()}
 
 
+def still_differ(names, ours, theirs, work):
+    """The first few of some functions for which addr2line gives other lines in one file than in the other when asked for each alone.
+
+    What it answers can depend on what it was asked before. Code that the link discarded seems to be at address 0, and can be so
+    large that functions seem to be in it.
+    """
+    (work/"out").mkdir(exist_ok=True)
+    jobs, places = [], {}
+    for which, path in dict(ours=ours, theirs=theirs).items():
+        shutil.copyfile(path, work/"out"/f"lines-{which}")
+        least = compare.discarded(path)
+        places[which] = {name: address for name, address in compare.functions(path, 300) if address >= least}
+    chosen = [name for name in names if all(name in found for found in places.values())][:8]
+    for number, name in enumerate(chosen):
+        jobs += [dict(id=f"{number}-{which}", argv=["/usr/bin/addr2line", "-f", "-i", "-p", "-e", f"/out/lines-{which}", hex(places[which][name])],
+                      cwd="/", env=RUN_ENV, timeout=120) for which in places]
+    done = run_jobs(work, [], jobs, 2) if jobs else {}
+    return [name for number, name in enumerate(chosen)
+            if len({done[f"{number}-{which}"]["text"].partition(" at ")[2] for which in places}) > 1]
+
+
 def outcome(done, pool, unit, work):
     """What a linker made of each link: the hash of the file, the digest of its facts, some source lines, and what is wrong with it."""
     result = {}
@@ -369,13 +390,17 @@ def judge(unit, linker, against, pool, work, keep):
         folded = any(arg.startswith("--icf") for arg in against.extra)
         # The first name is of a symbol, and addr2line also chooses among those that the compiler gave one function.
         some = [name for name in lines.keys() & right.keys() if lines[name].partition(" at ")[2] != right[name].partition(" at ")[2] and not folded]
+        again = None
+        if some:
+            again = links_of(unit, against, work/"again", [int(number)])[number]["file"]
+            some = still_differ(sorted(some), files[number], again, work)
         if some:
             problems.append((out, "source lines", f"{len(some)} of {len(lines)}: "+"; ".join(f"{name}: {lines[name]!r}, not {right[name]!r}" for name in sorted(some)[:4])))
         before = len(problems)-bool(some)
         if same.get(number, {}).get("differ"):
             problems.append((out, "contents", f"{same[number]['differ']} of {same[number]['compared']}: "+"; ".join(f"{name}: {text}" for name, text in same[number]["first"])))
         if kinds or some or len(problems) > before:
-            again = links_of(unit, against, work/"again", [int(number)])[number]["file"]
+            again = again or links_of(unit, against, work/"again", [int(number)])[number]["file"]
             problems += [(out, f"facts: {kind}", text[:1500]) for kind, text in compare.difference(files[number], again) if kind in kinds]
             if keep:
                 for name, file in (("ours", files[number]), ("theirs", again)) if len(problems) > before else ():

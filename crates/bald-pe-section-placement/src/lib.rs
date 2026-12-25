@@ -1,13 +1,12 @@
 use anyhow::Result;
-use bald_arithmetic::align_up_pow2 as align_up;
 use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA;
 use bald_parallel_write::SharedMut;
 use bald_pe_icf_types::folds::Folds;
 use bald_pe_placements::{Placements, Slots};
+use bald_pe_section_offsets::{Needs, give_room, is_by_output, offsets_by_output};
 use bald_pe_section_plan::{DefaultMerges, Discovered, SectionPlan, attributes::Overrides};
-use bald_pe_write_plan::{OutSec, Placement};
-use bald_pe_write_types::{InputSectionRef, OutputSectionId};
+use bald_pe_write_plan::Placement;
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 pub mod guard;
@@ -36,51 +35,6 @@ pub fn place<'a>(
         slotted,
     )
 }
-/// Give the contribution with `needs` room in `os` from `start` on.
-fn give_room(os: &mut OutSec, start: u64, align: u64, needs: &Needs) -> u64 {
-    let off = align_up(start + u64::from(needs.padding), align);
-    os.has_raw |= needs.raw;
-    // Early merges cap the initialized range before chunks have offsets.
-    // Advance that cap for file-backed chunks; trailing BSS stays virtual.
-    if let Some(initialized) = &mut os.initialized_size
-        && needs.raw
-    {
-        *initialized = (*initialized).max(off + needs.reserved);
-    }
-    os.size = off + needs.reserved;
-    off
-}
-
-fn is_by_output(par: &bald_par::Par, contributions: &[(InputSectionRef, OutputSectionId, u64)]) -> bool {
-    par.windows(contributions, 2).with_min_len(1 << 14).all(|pair| pair[0].1 <= pair[1].1)
-}
-
-/// Each contribution's offset, where those of an output section are
-/// together: the sections are laid out beside each other.
-fn offsets_by_output(
-    par: &bald_par::Par,
-    contributions: &[(InputSectionRef, OutputSectionId, u64)],
-    needs: &[Needs],
-    outsecs: &mut [OutSec],
-) -> Vec<u64> {
-    let mut offsets = vec![0; needs.len()];
-    let mut rest = (contributions, needs, &mut offsets[..]);
-    let runs: Vec<_> = (outsecs.iter_mut().enumerate())
-        .map(|(index, os)| {
-            let count = rest.0.partition_point(|contribution| contribution.1.index() <= index);
-            rest.0 = &rest.0[count..];
-            let needs = rest.1.split_off(..count).expect("as many needs as contributions");
-            (os, needs, rest.2.split_off_mut(..count).expect("as many offsets as contributions"))
-        })
-        .collect();
-    par.into_iter(runs).with_max_len(1).for_each(|(os, needs, offsets)| {
-        for (needs, offset) in needs.iter().zip(offsets) {
-            *offset = give_room(os, os.size, 1 << needs.align, needs);
-        }
-    });
-    offsets
-}
-
 /// Place executable chunks with the additional entry and export CFG roots.
 #[expect(clippy::too_many_arguments, reason = "the link's parallelism and the placement inputs")]
 pub fn place_with_roots<'a>(
@@ -282,16 +236,4 @@ impl<'p> Writer<'p> {
         let (slots, stored) = placements.stored_mut();
         Self { slots, stored: SharedMut::new(stored) }
     }
-}
-
-/// What placing one contribution needs to know of its section.
-struct Needs {
-    /// The logarithm of its alignment.
-    align: u8,
-    /// The GNU import table group (1 or 2) it begins, if any.
-    group: u8,
-    /// Whether it has file data.
-    raw: bool,
-    padding: u32,
-    reserved: u64,
 }

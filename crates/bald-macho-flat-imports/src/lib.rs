@@ -4,9 +4,30 @@
 //! undefined symbol of each binary dylib it loads that was itself linked
 //! flat (no `MH_TWOLEVEL`): dyld looks those names up in every image,
 //! the executable included, so they load archive members and LTO keeps
-//! their bitcode definitions. They are not dead-strip roots.
+//! their bitcode definitions. `-dead_strip` may still remove them, but the
+//! stripping that an LTO link does unasked may not.
 
-use bald_macho_types::{LC_DYSYMTAB, LC_SYMTAB, MH_MAGIC, MH_MAGIC_64, MH_TWOLEVEL};
+use bald_macho_input::MachoObject;
+use bald_macho_types::{LC_DYSYMTAB, LC_SYMTAB, MH_MAGIC, MH_MAGIC_64, MH_TWOLEVEL, N_NO_DEAD_STRIP};
+use rustc_hash::FxHashSet;
+
+/// Exempts the external definitions of `names` from dead stripping.
+pub fn keep(objects: &mut [MachoObject<'_>], names: &FxHashSet<&[u8]>) {
+    if names.is_empty() {
+        return;
+    }
+    for object in objects {
+        let found: Vec<usize> = (object.symbols.iter().enumerate())
+            .filter(|(_, symbol)| {
+                !symbol.is_stab() && symbol.is_ext() && !symbol.is_undef() && names.contains(object.sym_name(symbol))
+            })
+            .map(|(index, _)| index)
+            .collect();
+        for index in found {
+            object.symbols[index].n_desc |= N_NO_DEAD_STRIP;
+        }
+    }
+}
 
 /// The undefined symbols of a flat binary dylib, or none for a two-level
 /// one, a text stub, or anything this cannot read (the dylib parser reports

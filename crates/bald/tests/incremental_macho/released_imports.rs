@@ -40,7 +40,7 @@ impl Build {
     fn link(&self, fresh: bool) -> String {
         let mut command = link_command();
         command
-            .args(["--threads=1", "--incremental", "--stats"])
+            .args(["--threads=1", "--incremental", "--stats", "--no-fork"])
             .args(bald_test_support_incremental::dylib_args(self.arch, "14", "/program"))
             .args(self.flags.iter().filter(|flag| !flag.is_empty()))
             .args(["edit.o", "keep.o", "libl.dylib"].map(|name| self.t.path(name)));

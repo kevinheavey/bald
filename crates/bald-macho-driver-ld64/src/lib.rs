@@ -118,9 +118,6 @@ pub fn warn_ignored_options(diagnostics: &Diagnostics, args: &MachoArgs, shared:
     if args.dead_strippable_dylib && (!shared || args.bundle) {
         diagnostics.warn(format_args!("-mark_dead_strippable_dylib: ignored, only has effect with -dylib"));
     }
-    if !args.why_live.is_empty() && !args.dead_strip {
-        diagnostics.warn(format_args!("-why_live has no effect without -dead_strip, ignoring"));
-    }
     // Only LC_MAIN carries a stack size; a static image starts from a
     // thread state and keeps the default stack.
     if args.stack_size.is_some() && args.static_executable {

@@ -28,16 +28,24 @@ struct State {
     /// rows before it.
     row: usize,
     block: u32,
-    /// Streams of later rows, and how many of their last bytes may change.
-    waiting: Vec<Option<(Vec<u8>, usize)>>,
+    /// Streams of later rows.
+    waiting: Vec<Option<Made>>,
     ready: Vec<Ready>,
     failed: Option<anyhow::Error>,
+}
+
+/// A stream, its whole blocks and, if those are hashed, their digests.
+struct Made {
+    stream: Vec<u8>,
+    whole: usize,
+    digests: Vec<Digest>,
 }
 
 /// A stream with its blocks, to be copied by any worker.
 struct Ready {
     row: usize,
     stream: Vec<u8>,
+    digests: Vec<Digest>,
     blocks: Vec<u32>,
 }
 
@@ -80,10 +88,14 @@ impl<'o> Placer<'o> {
 
     /// Row `row` is `stream`, whose last `changing` bytes are not final yet.
     pub fn submit(&self, row: usize, stream: Vec<u8>, changing: usize) {
+        // Hashed by who made it, while it is in that worker's cache.
+        let whole = stream.len().saturating_sub(changing) / self.block_size;
+        let hashed = if self.hashed { &stream[..whole * self.block_size] } else { &[] };
+        let digests = hashed.chunks(self.block_size * PART).map(digest).collect();
         self.state.with(|state| {
-            state.waiting[row] = Some((stream, changing));
-            while let Some((stream, changing)) = state.waiting.get_mut(state.row).and_then(Option::take) {
-                match state.place(stream, changing, self.block_size) {
+            state.waiting[row] = Some(Made { stream, whole, digests });
+            while let Some(made) = state.waiting.get_mut(state.row).and_then(Option::take) {
+                match state.place(made, self.block_size) {
                     Ok(ready) => state.ready.push(ready),
                     Err(error) => drop(state.failed.get_or_insert(error)),
                 }
@@ -97,12 +109,8 @@ impl<'o> Placer<'o> {
         }
     }
 
-    fn copy(&self, Ready { stream, blocks, .. }: Ready) -> Row {
+    fn copy(&self, Ready { stream, digests, blocks, .. }: Ready) -> Row {
         let whole = blocks.len() * self.block_size;
-        let mut digests = Vec::with_capacity(if self.hashed { blocks.len().div_ceil(PART) } else { 0 });
-        if self.hashed {
-            digests.extend(stream[..whole].chunks(self.block_size * PART).map(digest));
-        }
         let stream = match self.out {
             Some(out) => {
                 let rest = stream[whole..].to_vec();
@@ -138,9 +146,8 @@ impl<'o> Placer<'o> {
 }
 
 impl State {
-    fn place(&mut self, stream: Vec<u8>, changing: usize, block_size: usize) -> Result<Ready> {
-        let whole = u32::try_from(stream.len().saturating_sub(changing) / block_size)?;
-        let blocks = allocate_blocks(&mut self.block, whole, block_width(block_size)?)?;
-        Ok(Ready { row: self.row, stream, blocks })
+    fn place(&mut self, Made { stream, whole, digests }: Made, block_size: usize) -> Result<Ready> {
+        let blocks = allocate_blocks(&mut self.block, u32::try_from(whole)?, block_width(block_size)?)?;
+        Ok(Ready { row: self.row, stream, digests, blocks })
     }
 }

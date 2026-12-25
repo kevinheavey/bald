@@ -318,9 +318,6 @@ impl Converter<'_> {
         chunks: &[Vec<u8>],
         patches: &[Patch],
     ) -> Result<()> {
-        // A large module contains millions of small symbols. Reuse remapping
-        // storage rather than allocating and freeing a buffer for each record.
-        let mut bytes = Vec::new();
         let mut patches = patches.iter().peekable();
         for (chunk_index, chunk) in (first..).zip(chunks) {
             let mut scopes: Vec<(usize, Nesting)> = Vec::new();
@@ -334,9 +331,12 @@ impl Converter<'_> {
                     input_at += record.len();
                     continue;
                 }
-                bytes.clear();
-                bytes.extend_from_slice(record);
-                remap(&mut bytes, self.map, self.ids)?;
+                // A large module has millions of small symbols: convert each
+                // where the stream gets it.
+                let here = out.len();
+                out.extend_from_slice(record);
+                let bytes = &mut out[here..];
+                remap(bytes, self.map, self.ids)?;
                 while patches.peek().is_some_and(|&&(chunk, at, _)| (chunk, at) < (chunk_index, input_at)) {
                     patches.next();
                 }
@@ -346,24 +346,26 @@ impl Converter<'_> {
                 {
                     let &(_, offset, name) = patches.next().unwrap();
                     let field = offset - input_at;
-                    u32_at(&bytes, field)?;
-                    Le::put_at::<u32>(&mut bytes, field, 0);
+                    u32_at(bytes, field)?;
+                    Le::put_at::<u32>(bytes, field, 0);
                     // No kind with such a field goes to the globals.
-                    drafts.push((out.len() + field, name));
+                    drafts.push((here + field, name));
                 }
-                let kind = u16_at(&bytes, 2)?;
+                let kind = u16_at(bytes, 2)?;
                 let global_only =
                     matches!(kind, 0x110d | 0x1113) || scopes.is_empty() && matches!(kind, 0x1107 | 0x1108);
-                let here = out.len();
+                let padded = record.len().next_multiple_of(4);
+                let size = u16::try_from(padded - 2).map_err(|e| int_context(e, "PDB symbol record is too large"));
                 match scope_edge(kind) {
                     Some(ScopeEdge::Opens(nesting)) => {
-                        u32_at(&bytes, 8)?;
-                        Le::put_at::<u32>(&mut bytes, 4, u32::try_from(scopes.last().map_or(0, |&(at, _)| at))?);
-                        Le::put_at::<u32>(&mut bytes, 8, 0);
+                        u32_at(bytes, 8)?;
+                        Le::put_at::<u32>(bytes, 4, u32::try_from(scopes.last().map_or(0, |&(at, _)| at))?);
+                        Le::put_at::<u32>(bytes, 8, 0);
                         if matches!(kind, 0x1102 | 0x110f | 0x1110 | 0x1155) {
-                            u32_at(&bytes, 12)?;
-                            Le::put_at::<u32>(&mut bytes, 12, 0);
+                            u32_at(bytes, 12)?;
+                            Le::put_at::<u32>(bytes, 12, 0);
                         }
+                        Le::put_at::<u16>(bytes, 0, size?);
                         if let Some(openers) = openers.as_deref_mut() {
                             openers.push((here, !scopes.is_empty()));
                         }
@@ -372,20 +374,17 @@ impl Converter<'_> {
                     Some(ScopeEdge::Closes(nesting)) => {
                         let (start, opener) = scopes.pop().context("unbalanced CodeView symbol scope end")?;
                         ensure!(nesting == opener, "mismatched CodeView symbol scope end");
+                        Le::put_at::<u16>(bytes, 0, size?);
                         Le::put_at::<u32>(out, start + 8, u32::try_from(here)?);
                     }
-                    None => {}
+                    None => Le::put_at::<u16>(bytes, 0, size?),
                 }
-                while !bytes.len().is_multiple_of(4) {
-                    bytes.push(0);
+                if padded != record.len() {
+                    out.resize(here + padded, 0);
                 }
-                let size =
-                    u16::try_from(bytes.len() - 2).map_err(|e| int_context(e, "PDB symbol record is too large"))?;
-                Le::put_at::<u16>(&mut bytes, 0, size);
                 if global_only {
-                    globals.extend_from_slice(&bytes);
-                } else {
-                    out.extend_from_slice(&bytes);
+                    globals.extend_from_slice(&out[here..]);
+                    out.truncate(here);
                 }
                 input_at += record.len();
             }

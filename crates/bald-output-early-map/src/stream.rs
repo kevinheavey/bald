@@ -8,17 +8,35 @@
 
 use bald_par::{Condvar, Mutex};
 use bald_pdb_model::{OutputPiece, OutputStream};
+use rayon::prelude::*;
 use std::collections::VecDeque;
 use std::os::unix::fs::FileExt as _;
 use std::sync::Arc;
 
-#[derive(Default)]
 struct State {
     /// Pieces that would only wait in memory, and those that wait there anyway.
     made: VecDeque<OutputPiece>,
     kept: VecDeque<OutputPiece>,
     closed: bool,
+    /// Once closed, that much or more is not written.
+    leave: usize,
     failed: Option<std::io::Error>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self { made: VecDeque::new(), kept: VecDeque::new(), closed: false, leave: usize::MAX, failed: None }
+    }
+}
+
+impl State {
+    /// Whether to leave the rest, with `begun` bytes of a piece.
+    fn leaves(&self, begun: usize) -> bool {
+        let size = |piece: &OutputPiece| piece.parts.iter().map(|(range, _)| range.len()).sum::<usize>();
+        self.closed
+            && self.leave < usize::MAX
+            && begun + self.made.iter().chain(&self.kept).map(size).sum::<usize>() >= self.leave
+    }
 }
 
 #[derive(Default)]
@@ -42,10 +60,15 @@ impl FileStream {
         Some(Self { queue, writer: Some(writer) })
     }
 
-    /// Wait until all is written.
-    pub fn finish(mut self) -> std::io::Result<()> {
+    /// Wait until all is written, or get what is left if that is `most`
+    /// bytes or more.
+    pub fn finish(mut self, most: usize) -> std::io::Result<Vec<OutputPiece>> {
+        self.queue.state.with(|state| state.leave = most);
         self.close();
-        self.queue.state.with(|state| state.failed.take()).map_or(Ok(()), Err)
+        self.queue.state.with(|state| {
+            let left = state.made.drain(..).chain(state.kept.drain(..)).collect();
+            state.failed.take().map_or(Ok(left), Err)
+        })
     }
 
     fn close(&mut self) {
@@ -85,18 +108,84 @@ impl Queue {
             let next = self.changed.wait_while(
                 &self.state,
                 |state| state.made.is_empty() && state.kept.is_empty() && !state.closed,
-                |state| state.made.pop_front().or_else(|| state.kept.pop_front()),
+                |state| {
+                    if state.leaves(0) {
+                        return None;
+                    }
+                    state.made.pop_front().or_else(|| state.kept.pop_front())
+                },
             );
-            let Some(OutputPiece { bytes, parts }) = next else { return };
-            for (range, at) in parts {
-                if let Err(error) = file.write_all_at(&bytes.get()[range], at) {
+            let Some(OutputPiece { bytes, mut parts }) = next else { return };
+            parts.reverse();
+            let mut left: usize = parts.iter().map(|(range, _)| range.len()).sum();
+            while let Some((range, at)) = parts.last_mut() {
+                let step = range.start..range.end.min(range.start + STEP);
+                if let Err(error) = file.write_all_at(&bytes.get()[step.clone()], *at) {
                     // The first error is the file's; what follows is dropped.
                     self.state.with(|state| state.failed = Some(error));
+                    return;
+                }
+                left -= step.len();
+                *at += step.len() as u64;
+                range.start = step.end;
+                if range.start == range.end {
+                    parts.pop();
+                }
+                if left >= STEP && self.state.with(|state| state.leaves(left)) {
+                    self.state.with(|state| state.kept.push_back(OutputPiece { bytes, parts }));
                     return;
                 }
             }
         }
     }
+}
+
+/// Allocate the file's blocks from the first of `pieces` to its end at
+/// `size`, for `copy` and what is written after it: on ext4 (Linux 6.17),
+/// eight threads fault 6 GiB/s of a file's holes in, and 11 of its allocated
+/// blocks, which cost 25 ms a GiB.
+pub fn allocate(file: &std::fs::File, pieces: &[OutputPiece], size: usize) -> std::io::Result<()> {
+    let size = size as u64;
+    let start = pieces.iter().flat_map(|piece| &piece.parts).map(|&(_, at)| at).min().unwrap_or(size);
+    if start < size {
+        rustix::fs::fallocate(file, rustix::fs::FallocateFlags::empty(), start, size - start)?;
+    }
+    Ok(())
+}
+
+pub fn write(file: &std::fs::File, pieces: Vec<OutputPiece>) -> std::io::Result<()> {
+    for OutputPiece { bytes, parts } in pieces {
+        for (range, at) in parts {
+            file.write_all_at(&bytes.get()[range], at)?;
+        }
+    }
+    Ok(())
+}
+
+/// Written at a time: what finishing may have to wait for.
+const STEP: usize = 8 << 20;
+
+/// What one job writes of the file: a large folio.
+const JOB: usize = 2 << 20;
+
+/// Copy `pieces`, which do not overlap, to the mapped file `out`.
+///
+/// Once nothing else is left to do, this is the faster way: eight threads
+/// write 11 GiB/s through a mapping that takes large folios.
+pub fn copy(par: &bald_par::Par, pieces: &[OutputPiece], out: &mut [u8]) {
+    let mut parts: Vec<(usize, &[u8])> = (pieces.iter())
+        .flat_map(|piece| piece.parts.iter().map(|(range, at)| (*at as usize, &piece.bytes.get()[range.clone()])))
+        .collect();
+    parts.sort_unstable_by_key(|&(at, _)| at);
+    par.chunks_mut(out, JOB).enumerate().for_each(|(job, out)| {
+        let start = job * JOB;
+        let end = start + out.len();
+        let first = parts.partition_point(|&(at, bytes)| at + bytes.len() <= start);
+        for &(at, bytes) in parts[first..].iter().take_while(|&&(at, _)| at < end) {
+            let (from, to) = (at.max(start), (at + bytes.len()).min(end));
+            out[from - start..to - start].copy_from_slice(&bytes[from - at..to - at]);
+        }
+    });
 }
 
 #[cfg(test)]
@@ -106,13 +195,37 @@ mod tests {
     use std::sync::Arc;
 
     #[test]
+    fn what_a_thread_leaves_is_copied() {
+        let pool = rayon::ThreadPoolBuilder::new().num_threads(4).build().unwrap();
+        let bytes: Arc<Vec<u8>> = Arc::new((0..40usize << 20).map(|at| (at / 4093 + at) as u8).collect());
+        let size = bytes.len() + 5000;
+        let output = tempfile::NamedTempFile::new().unwrap();
+        let file = output.reopen().unwrap();
+        let stream = FileStream::new(file.try_clone().unwrap()).unwrap();
+        let step = 5_000_001;
+        for from in (0..bytes.len()).step_by(step) {
+            let to = (from + step).min(bytes.len());
+            let parts = vec![(from + 99..to, from as u64 + 99), (from..from + 99, from as u64)];
+            stream.write(OutputPiece { bytes: OutputBytes::Shared(bytes.clone()), parts }, from % 2 == 0);
+        }
+        let left = stream.finish(1).unwrap();
+        file.set_len(size as u64).unwrap();
+        let mut out = std::fs::read(output.path()).unwrap();
+        super::allocate(&file, &left, size).unwrap();
+        bald_test_support_par::install(&pool, |par| super::copy(par, &left, &mut out));
+        assert_eq!(out, [&bytes[..], &[0; 5000]].concat());
+        super::write(&file, left).unwrap();
+        assert_eq!(std::fs::read(output.path()).unwrap(), out);
+    }
+
+    #[test]
     fn a_file_gets_every_piece_and_the_first_error() {
         let output = tempfile::NamedTempFile::new().unwrap();
         let stream = FileStream::new(output.reopen().unwrap()).unwrap();
         let shared: Arc<Vec<u8>> = Arc::new((0..100).collect());
         stream.write(OutputPiece { bytes: OutputBytes::Shared(shared.clone()), parts: vec![(50..100, 0)] }, false);
         stream.write(OutputPiece { bytes: OutputBytes::Owned(vec![7; 9]), parts: vec![(0..4, 50), (4..9, 60)] }, true);
-        stream.finish().unwrap();
+        assert!(stream.finish(usize::MAX).unwrap().is_empty());
         let expected = [&shared[50..], &[7; 4], &[0; 6], &[7; 5]].concat();
         assert_eq!(std::fs::read(output.path()).unwrap(), expected);
 
@@ -120,6 +233,6 @@ mod tests {
         for _ in 0..3 {
             stream.write(OutputPiece { bytes: OutputBytes::Owned(vec![1]), parts: vec![(0..1, 0)] }, true);
         }
-        assert!(stream.finish().is_err());
+        assert!(stream.finish(usize::MAX).is_err());
     }
 }

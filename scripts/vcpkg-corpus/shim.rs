@@ -328,6 +328,20 @@ fn main() {
                 .status();
             field(&format!("{name}_status"), result.map_or(-1, |s| s.code().unwrap_or(120)).to_string());
             field(&format!("{name}_seconds"), format!("{:.3}", clock.elapsed().as_secs_f64()));
+            let generates = words.iter().any(|w| option(w).is_some_and(|(n, _)| n == "ltcg"));
+            if name == "bald" && !probe && status == 0 && generates && !side.join(leaf(&output)).exists() {
+                // To say why Bald refused the object that C2 made: an incremental link of link.exe keeps it.
+                let side = log.join("c2");
+                let _ = fs::create_dir_all(&side);
+                let mut arguments = redirect(&words, &side, dll);
+                arguments.retain(|w| !option(w).is_some_and(|(n, _)| matches!(n.as_str(), "opt" | "incremental" | "ltcg")));
+                arguments.extend(["/ltcg:incremental".to_owned(), format!("/ltcgout:{}", side.join("c2.iobj").display())]);
+                let response = log.join("c2.rsp");
+                let text: String = arguments.iter().map(|w| quote(w) + "\r\n").collect();
+                let _ = fs::write(&response, text);
+                let printed = fs::File::create(log.join("c2.txt")).unwrap_or_else(|e| fail(&e.to_string()));
+                let _ = Command::new(&real).arg(format!("@{}", response.display())).stdin(Stdio::null()).stdout(printed).status();
+            }
         }
     }
     record.push_str("  \"schema\": 1\n}\n");

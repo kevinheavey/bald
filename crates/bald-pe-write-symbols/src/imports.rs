@@ -278,12 +278,14 @@ fn select_relocation_imports(
             if !index.common && !index.undefined_locals {
                 visited.fill(true);
                 left = 0;
-                let undefined = index.undefined.iter().filter(|&&at| {
+                let referred = externals.referred.as_ref();
+                let named = |&&at: &&u32| referred.is_none_or(|referred| referred.has(object_index, at as usize));
+                let undefined = index.undefined.iter().filter(named).filter(|&&at| {
                     let id = externals.table_ids(object).map(|ids| ids[at as usize]).filter(|&id| id != u32::MAX);
                     let id = id.or_else(|| externals.id(object.symbol_name_of(at)));
                     id.is_none_or(|id| leading[id as usize].load(Relaxed))
                 });
-                for &at in undefined.chain(&index.weaks) {
+                for &at in undefined.chain(index.weaks.iter().filter(named)) {
                     let at = at as usize;
                     let symbol = &object.symbols[at];
                     let name = object.symbol_name(symbol);

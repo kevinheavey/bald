@@ -141,9 +141,10 @@ pub fn build_reusing<'a>(
     Some(Candidates { ids, nodes, children: Vec::new(), classes, uniform_alignment: alignment_and == alignment_or })
 }
 
-/// Code, unwind metadata and vtables fold regardless of address significance in ICF All.
+/// Code, unwind metadata (on i386 `.xdata$x`) and vtables fold regardless of
+/// address significance in ICF All.
 pub fn ignores_significance(object: &CoffObject<'_>, si: usize, role: &Option<Comdat<'_>>) -> bool {
     object.sections[si].characteristics & IMAGE_SCN_MEM_EXECUTE != 0
-        || matches!(object.section_name_at(si), b".pdata" | b".xdata")
+        || matches!(object.section_name_at(si).split(|&byte| byte == b'$').next(), Some(b".pdata" | b".xdata"))
         || matches!(role, Some(Comdat::Leader { key, .. }) if key.starts_with(b"??_7") || key.starts_with(b"_ZTV"))
 }

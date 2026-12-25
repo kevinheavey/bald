@@ -10,6 +10,8 @@
 //! over all of them reads half a gigabyte of Chromium's. Here one pass finds
 //! the rest, and answers by name ID.
 
+pub mod referred;
+
 use bald_coff::{CoffObject, Names};
 use bald_coff_index::External;
 use bald_pe_archive_names::ArchiveNames;
@@ -69,6 +71,8 @@ pub struct Externals<'a> {
     known: usize,
     extra: ArchiveNames<'a>,
     pub objects: Vec<Object>,
+    /// What live sections refer to, if that is known of all of them.
+    pub referred: Option<referred::Referred>,
     /// By name ID, the first live definition, and the first reference.
     first: Vec<Place>,
     referenced: Vec<Place>,
@@ -184,7 +188,7 @@ impl<'a> Externals<'a> {
         repeated.dedup();
         let first = settled(par, first);
         let objects = par.into_iter(scanned).map(|scanned| scanned.object).collect();
-        Self { names, known, extra, objects, first, referenced, repeated }
+        Self { names, known, extra, objects, referred: None, first, referenced, repeated }
     }
 
     /// `name`'s ID, if a symbol or the link's table has it.

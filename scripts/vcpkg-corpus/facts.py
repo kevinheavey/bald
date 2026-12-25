@@ -317,7 +317,9 @@ def settle(reference, other):
                 what = as_data
             # link.exe's library imports by number what a .def file numbers. By name is as good.
             return named.get(what, row) if how.startswith("#") or f"{what} {how}" in theirs else row
-        reference["import library"] = sorted(map(same, reference["import library"] or []))
+        rows = map(same, reference["import library"] or [])
+        # A precompiled header's symbol, which nobody imports: Bald's library has only the exported name, `__`.
+        reference["import library"] = sorted(re.sub(r"\b__@@_PchSym_\S+ (.*) undecorate$", r"__ \1 name", row) for row in rows)
     if "subsystem" in reference and int(reference["flags"], 16) & DLL and other.get("subsystem"):
         # link.exe calls a DLL with a function `main` a console program. Nothing reads that of a DLL.
         reference["subsystem"] = [other["subsystem"][0], *reference["subsystem"][1:]]

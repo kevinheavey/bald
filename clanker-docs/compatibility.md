@@ -372,7 +372,8 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   reference to `foo@V'", as it does when another object also references
   or defines plain `foo`. Or it may write a program that crashes at
   startup (an executable that also defines `foo`). Bald takes the
-  executable's own `foo` when other modules can see it, as GNU ld does.
+  executable's own `foo` when other modules can see it, as GNU ld does,
+  but not a variable for the library's function or the reverse.
   Hidden, internal and protected definitions, and those that a version
   script or `--exclude-libs` makes local, do not answer it, and in a shared
   library no unversioned `foo` does (GNU ld refuses that link when `foo` is
@@ -533,7 +534,9 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   refuses the records. PowerPC and SPARC get neither, as their loaders want
   more than these words.
 - LLD's `--unique` keeps `.preinit_array`, `.init_array`, `.fini_array` and
-  `.ARM.exidx` whole. LLD 23 splits the arrays, and its programs crash.
+  `.ARM.exidx` whole. LLD 23 splits the arrays, and its programs crash. Bald
+  does too where one that a script describes may have no room for the rest,
+  or holds thread-local data.
 - IBT outputs get landing pads in the PLT with mold's layout.
 - `-z retpolineplt` (x86-64, i386) writes lld's retpoline PLT and retpoline
   IFUNC stubs; it outranks the IBT PLT, and `-z force-ibt`, `-z ibt` and
@@ -1073,7 +1076,7 @@ holds for such a link, except that it also leaves none
   first links leave room,
 - with the cache turned off, as nothing would use the room,
 - with LTO, whose level only `lto-wrapper` gets: `-flto`, or objects with GCC's
-  LTO code among the first eight, which GCC compiles without that option too, or
+  LTO code among the first eight or first in the first eight archives, which GCC compiles without that option too, or
 - if no object could be read to look for debug information.
 
 No default link leaves room, whatever the driver, if each of the first eight objects defines a global symbol as COMMON
@@ -2066,11 +2069,23 @@ on Windows 11 on Arm. It does not exercise this specific relocation case.
   Not done:
   a native `-load_hidden` member that prevails over a visible bitcode copy
   still hides the name (LTO drops the bitcode copy first).
+- A Mach-O link that bitcode takes part in strips dead code without
+  `-dead_strip`, native code included, as Apple's `ld` does (ld64.lld does
+  not). It is stripped before LTO too, so bitcode that only dead native code
+  calls is neither optimized nor compiled (`bald-macho-lto-live`). Relinks
+  follow the same rule. Bitcode counts every native name it mentions as used,
+  even from its own dead code; what it generates calls to by itself is found
+  after code generation, and LTO then runs again. `-r`, index-only and
+  `--lto-emit-llvm` links, and images that export every global, keep every
+  reference. Apple's `ld` also strips when an archive only holds bitcode
+  that no reference loads; Bald does not.
 - A Mach-O `-flat_namespace` executable references every undefined symbol of
   each flat (not `MH_TWOLEVEL`) binary dylib it links, as ld64's import atom
   does: those names load archive members and LTO keeps their definitions.
   As in ld64 they are not `-dead_strip` roots, so `-dead_strip` can still
   remove such a definition; export it, or pass `-u` or `-export_dynamic`.
+  The stripping that LTO implies keeps them, so that dyld finds them. Whether
+  Apple's `ld` does too hasn't been checked.
 
 ## AMDGPU ELF
 

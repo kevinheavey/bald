@@ -119,7 +119,11 @@ fn native_archive_member_before_a_bitcode_weak_default_is_loaded() {
                 "int hook(void), other(void);\nint main(void) { return hook() + other(); }\n",
                 &["-O1"],
             );
-            let fast = cc(&format!("fast_{tag}.c"), "int fast_marker = 1;\nint hook(void) { return 43; }\n", &["-O1"]);
+            let fast = cc(
+                &format!("fast_{tag}.c"),
+                "__attribute__((used)) int fast_marker = 1;\nint hook(void) { return 43; }\n",
+                &["-O1"],
+            );
             let default = cc(
                 &format!("default_{tag}.c"),
                 "__attribute__((weak)) int hook(void) { return 42; }\nint other(void) { return 0; }\n",
