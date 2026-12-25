@@ -140,8 +140,9 @@ def Claimed (site : Site (σ := σ)) (arrays : Slice (Relaid σ)) (claimed : Lis
 theorem ordered_known (i : Std.Usize) (c : Sec) (called : Slice Std.U8) (site : Site (σ := σ)) (d : Placed) (plan : Plan (σ := σ))
     (taken : Taken σ) : Gives (ordered (i,c,called) site d plan taken) fun r => ∀ b, r.1 = .Ok b →
       match b with
-      | true => ∃ a x, Goes site (alloc.vec.Vec.deref plan.arrays) i a ∧ bald_elf_replace_spans.Taken.push taken (a,c.size) = ok r.2.2 ∧
-          r.2.1.live = d.live ∧ r.2.1.verify = d.verify ∧ d.address.val[i.val]? = some x ∧ r.2.1.address.val = d.address.val.set i.val (some a)
+      | true => ∃ a x, r.2.1.live = d.live ∧ d.address.val[i.val]? = some x ∧ r.2.1.address.val = d.address.val.set i.val (some a) ∧
+          ((Goes site (alloc.vec.Vec.deref plan.arrays) i a ∧ bald_elf_replace_spans.Taken.push taken (a,c.size) = ok r.2.2 ∧ r.2.1.verify = d.verify) ∨
+            (r.2.2 = taken ∧ i ∈ r.2.1.verify.val ∧ ∀ n ∈ d.verify.val, n ∈ r.2.1.verify.val))
       | false => r.2.1 = d ∧ r.2.2 = taken := by
   unfold ordered
   refine Gives.step fun pi _ => ?_
@@ -151,13 +152,23 @@ theorem ordered_known (i : Std.Usize) (c : Sec) (called : Slice Std.U8) (site : 
   · exact Gives.step fun _ _ => Gives.ret (by rintro b ⟨⟩)
   all_goals
     refine Gives.step fun identifier _ => Gives.step fun arrayed _ => Gives.step fun o as_ => Gives.step fun o1 looked =>
-      Gives.step fun was copied => Gives.step fun named _ => Gives.step fun relaid again => Gives.step fun o2 kept => Gives.step fun o3 either => ?_
+      Gives.step fun was copied => Gives.step fun _ _ => Gives.step fun stays _ => ?_
     obtain rfl := ParseRun.same as_
     obtain rfl := ParseRun.same copied
+    cases stays with
+    | some a =>
+      -- The place is also that of the sections that were folded into this one.
+      refine Gives.step fun ⟨x,back⟩ h => Gives.step fun v push => Gives.ret ?_
+      obtain ⟨here,set⟩ := PartialLoop.got_mut _ h
+      have push := PartialLoop.pushed _ push
+      rintro b ⟨rfl⟩
+      exact ⟨a,x,rfl,here,by simp only; exact set _,.inr ⟨rfl,by simp [push],fun n h => by simp only [push]; exact List.mem_append_left _ h⟩⟩
+    | none =>
+    refine Gives.step fun named _ => Gives.step fun relaid again => Gives.step fun o2 kept => Gives.step fun o3 either => ?_
     obtain rfl := ParseRun.same either
     cases found : relaid.or o2 with
     | some a =>
-      refine Gives.step fun ⟨x,back⟩ h => Gives.step fun b _ => ?_
+      refine Gives.step fun ⟨x,back⟩ h => Gives.step fun t push => Gives.ret ?_
       obtain ⟨here,set⟩ := PartialLoop.got_mut _ h
       have goes : Goes site (alloc.vec.Vec.deref plan.arrays) i a := by
         cases relaid with
@@ -180,18 +191,13 @@ theorem ordered_known (i : Std.Usize) (c : Sec) (called : Slice Std.U8) (site : 
               cases keep <;> simp at h
               obtain rfl := h
               exact .inr (.inl ⟨was,is,looked⟩)
-      refine Gives.step fun ⟨address,recorded⟩ made => Gives.step fun t push => Gives.ret ?_
-      have address_ : address = back (some a) := by
-        cases b with
-        | true => obtain ⟨v,_,h⟩ := PartialLoop.bound made; exact (Prod.mk.inj (ParseRun.same h)).1.symm
-        | false => exact (Prod.mk.inj (ParseRun.same made)).1.symm
       rintro b ⟨rfl⟩
-      exact ⟨a,x,goes,push,rfl,rfl,here,by simp only [address_]; exact set _⟩
+      exact ⟨a,x,rfl,here,by simp only; exact set _,.inl ⟨goes,push,rfl⟩⟩
     | none =>
       refine Gives.step fun it start => Gives.step fun ⟨o4,_⟩ find => ?_
       obtain rfl := ParseRun.same start
       obtain ⟨j,known⟩ := IteratorStream.findOn (core.iter.traits.iterator.IteratorSliceIter _)
-        ordered.closure_3.Insts.CoreOpsFunctionFnMutTupleShared10Shared8PairU64UsizeBool i (fun p => decide (p.2 = i))
+        ordered.closure_4.Insts.CoreOpsFunctionFnMutTupleShared10Shared8PairU64UsizeBool i (fun p => decide (p.2 = i))
         (IteratorStream.slice site.arrays) (fun _ _ => rfl)
       obtain ⟨rfl,_⟩ := Prod.mk.inj (ParseRun.same (find.symm.trans known))
       cases is : site.arrays.val.find? fun p => decide (p.2 = i) with
@@ -201,7 +207,7 @@ theorem ordered_known (i : Std.Usize) (c : Sec) (called : Slice Std.U8) (site : 
         refine Gives.step fun ⟨x,back⟩ h => Gives.step fun t push => Gives.ret ?_
         obtain ⟨here,set⟩ := PartialLoop.got_mut _ h
         rintro b ⟨rfl⟩
-        exact ⟨a,x,.inr (.inr (List.mem_of_find?_eq_some is)),push,rfl,rfl,here,by simp only; exact set _⟩
+        exact ⟨a,x,rfl,here,by simp only; exact set _,.inl ⟨.inr (.inr (List.mem_of_find?_eq_some is)),push,rfl⟩⟩
       | none =>
         refine Gives.step fun b _ => ?_
         split
@@ -532,7 +538,10 @@ theorem place_known {held : H} {land : Land} (R : Rests once inst held land) (pa
     ⟨fun _ _ => by rw [live_],fun _ ne => by rw [addr]; exact set_there _ _ ne,verify⟩
   cases v with
   | true =>
-    obtain ⟨a,x,goes,push,live2,verify2,here,addr⟩ := second
+    obtain ⟨a,x,live2,here,addr,⟨goes,push,verify2⟩ | ⟨rfl,mem,verify2⟩⟩ := second
+    case inr =>
+      exact Gives.ret fun _ => ⟨l,s,now1,by omega,fun _ h => h,else_ live2 addr verify2,
+        fun _ _ _ => ⟨a,by rw [addr]; exact set_here _ here,.inl ⟨i,mem,rfl⟩⟩⟩
     refine Gives.ret fun _ => ⟨l ++ [(a,c.size)],{ s with claimed := span a c.size :: s.claimed, next := i.val + 1 },?_,Nat.le_refl _,
       fun _ h => List.mem_cons_of_mem _ h,else_ live2 addr (by simp only at verify2; rw [verify2]; exact fun _ h => h),known_ here addr (by simp) (.inr (by rw [← now1.arrays]; exact goes))⟩
     refine ⟨⟨.claim now.core.lays (.fixed s _ i.val ?_ order),now.core.object,fun u hu => ?_⟩,R.push now.has _ _ push,now.free,now.unused,now.valid,now1.arrays⟩
