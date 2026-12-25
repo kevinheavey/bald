@@ -396,6 +396,7 @@ bald-elf-replace-revived = { path = "crates/bald-elf-replace-revived", version =
 bald-elf-replace-riscv = { path = "crates/bald-elf-replace-riscv", version = "11.0.0" }
 bald-elf-replace-room = { path = "crates/bald-elf-replace-room", version = "4.0.0" }
 bald-elf-replace-settle = { path = "crates/bald-elf-replace-settle", version = "3.0.0" }
+bald-elf-replace-settled-order = { path = "crates/bald-elf-replace-settled-order", version = "1.0.0" }
 bald-elf-replace-spaced = { path = "crates/bald-elf-replace-spaced", version = "6.0.0" }
 bald-iplt-table = { path = "crates/bald-iplt-table", version = "13.0.0" }
 bald-jobserver-tokens = { path = "crates/bald-jobserver-tokens", version = "1.0.0" }
