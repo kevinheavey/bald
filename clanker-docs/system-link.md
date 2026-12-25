@@ -986,6 +986,9 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
 - GNU ld gives a program at a fixed address no loader if it needs no library, also if `--as-needed` drops all of them.
 - After `--allow-multiple-definition`, a strong definition that loses to an earlier one doesn't restrict the visibility, as in GNU ld.
   With `--flavor ld.lld` it does.
+- `--image-base` (GNU ld: `-Ttext-segment`) also counts for a shared object and a PIE. If a PIE starts at another address than zero, by this option, a script, or `-n`
+  and `-N`, whose base is 0x400000, it is a file of type EXEC in GNU mode, as with GNU ld and Bald. The kernel then puts it at that address. In LLD mode it can still move.
+  A static PIE with `--image-base` is an error: glibc's startup code takes the address of its first byte for the distance that it moved, so the program crashes with every linker.
 - `_end`, `_edata` and `__bss_start` are the ends of the image even if an object or `--defsym` defines them, as in GNU ld.
   With `--flavor ld.lld` the definition stays.
 - [Names of the layout](../verification/SystemLinkResolve.lean) (`OutputForm.names`) win over a library that defines them too. `__start_x` and `__stop_x`
