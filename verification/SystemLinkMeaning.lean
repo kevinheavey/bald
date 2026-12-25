@@ -328,9 +328,21 @@ def calls (a : Nat) (k : Key) (seen : Bool) : Bool := (c.entry a seen).any fun s
 
 /-! ## What a reference finds -/
 
+/-- glibc finds this row when it looks for the name. It passes over local and hidden rows and over kinds of symbols that it doesn't know, and it calls the
+address of an indirect function. If a file asks for a name without a version, it also passes over a row whose version is marked as `hidden`, so only
+a name that is hidden in the library can have the mark. -/
+def found (row : Nat) (hidden : Bool) : Bool :=
+  ((c.view.attributes c.bytes row).any fun (info,other,_) =>
+    [1,2,10].contains (info/16) && [0,3].contains (other%4) && [0,1,2,5].contains (info%16)) &&
+  (c.view.tags.lookup 0x6ffffff0).all fun t => (c.number (t+2*row) 2).any fun v => hidden || v < 0x8000
+
 /-- The file tells other modules that the name has this address, so that all agree. -/
-def publishes (k : Key) (a : Nat) : Bool := (c.places.row[k]?).any fun row => c.asks row k &&
-  (c.view.symbol c.bytes row).any fun s => s.value == a && a != 0
+def publishes (k : Key) (a : Nat) : Bool :=
+  let hidden := match c.place k with
+    | .shared l i => c.link.source.libraries[l]!.symbols[i]!.hidden
+    | _ => true
+  (c.places.row[k]?).any fun row => c.asks row k && c.found row hidden &&
+    (c.view.symbol c.bytes row).any fun s => s.value == a && a != 0
 
 /-- The loader copies the library's variable to this address, all of it, and the program can write what the
 library can write. -/
@@ -341,7 +353,7 @@ def copied (l i a : Nat) : Bool :=
     let size := c.view.written c.bytes e
     (c.view.symbol c.bytes e.row).any fun y => y.value == a && c.view.allows 6 a size && a % s.align == 0 &&
       -- It can ask by another name of the variable.
-      (lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == y.name && t.size == size &&
+      (lib.symbols.any fun t => t.defined && t.value == s.value && letters t.name == y.name && t.size == size && c.found e.row t.hidden &&
         y.version == t.version.map fun v => (letters lib.soname,letters v)) &&
       -- The loader finds an earlier library for some of its names.
       lib.symbols.all fun t => !t.defined || t.value != s.value || t.kind > 1 || t.size ≤ size || c.link.source.shadowed l t
@@ -1167,7 +1179,7 @@ def requests : Bool :=
         -- GNU ld can keep a request for `__tls_get_addr` that a library makes as well.
         let common := s.version.isNone && (index[name]?).any fun k => c.link.source.globals[k]!.wanted || c.link.source.globals[k]!.excused
         -- A loader takes a local or hidden row itself, and doesn't look for the name.
-        info/16 != 0 && other % 4 == 0 && optional != strong && (optional || c.shared || common || provided.contains (s.name,s.version))
+        [1,2].contains (info/16) && other % 4 == 0 && optional != strong && (optional || c.shared || common || provided.contains (s.name,s.version))
     | _, _ => false
 
 /-- The addresses of exactly `n` records, each of which has the distance to the next one at `link`. The last one has 0 there, where a loader stops. -/
@@ -1201,9 +1213,9 @@ def versioned : Bool :=
 /-- Another definition of the link has the name. -/
 def renamed (name : String) : Bool := (c.link.source.index[name]?).any fun k => !(c.place k matches .shared ..)
 
-/-- A dynamic symbol gives the name this address. -/
-def shows (name : String) (a : Nat) : Bool := (List.range c.places.count).any fun row =>
-  (c.view.symbol c.bytes row).any fun s => s.defined && s.name == letters name && s.value == a
+/-- A dynamic symbol gives the name this address, and glibc finds it. -/
+def shows (name : String) (hidden : Bool) (a : Nat) : Bool := (List.range c.places.count).any fun row =>
+  c.found row hidden && (c.view.symbol c.bytes row).any fun s => s.defined && s.name == letters name && s.value == a
 
 /-- A copied variable has its address under all names that the library gives it, so that the library uses the copy too.
 GNU ld leaves out weak names that the program does not use. For some names the loader finds an earlier library. -/
@@ -1213,7 +1225,7 @@ def aliases : Bool := c.view.entries.all fun e => c.view.machine.request e.code 
     l.symbols.all fun t =>
       !(t.defined && letters t.name == s.name && s.version == t.version.map fun v => (letters l.soname,letters v)) ||
         l.symbols.all fun u => !(u.defined && u.value == t.value && u.kind ≤ 1 && u.binding == 1) ||
-          c.renamed u.name || c.link.source.shadowed i u || c.shows u.name s.value
+          c.renamed u.name || c.link.source.shadowed i u || c.shows u.name u.hidden s.value
 
 /-- The hash tables find exactly the defined names, and those of functions in libraries to which a program gives an address (`publishes`). A loader also looks for the names of other files here, so a table for no names has to be sound, too. -/
 def hashed : Bool := c.view.tags.isEmpty || c.places.count == 0 && (c.view.tags.lookup 4).isNone && (c.view.tags.lookup 0x6ffffef5).isNone || c.view.tags.lookup 11 == some 24 &&
