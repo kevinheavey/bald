@@ -295,8 +295,8 @@ LineMachine	args	args-tables:src/machine.rs	"elf_x86_64" => (Arch::X86_64, false
 LineCount	args	args-plain:src/words.rs	left.value.is_none()	left.value.is_some()	some (2, false, 1)	some (2, false, 0)	CommandTaken	word_alone
 LineNext	args	args-plain:src/words.rs	line.word(done + 1)	line.word(done)	some (2, false, [99])	some (2, false, [45, 111])	CommandTaken	reads_loop
 JoinedLong	args	args-plain:src/words.rs	"--output"	"--outputs"	some (1, false, [99])	some (0, false, [97, 46, 111, 117, 116])	CommandTables	attached_eq
-JoinedLevel	args	args-plain:src/letters.rs	arg.starts_with("-lto-O")	arg.starts_with("-lto-o")	some (1, false, 1)	some (2, false, 2)	CommandTaken	short_eq
-LineLevel	args	args-plain:src/words.rs	"-O1" => Some(1)	"-O1" => Some(0)	some (2, false, 1, 1)	some (2, false, 0, 1)	CommandTaken	level_eq
+JoinedLibrary	args	args-plain:src/letters.rs	"-library" | "-library-path"	"-library-path"	some (1, false, 1)	some (2, false, 2)	CommandTaken	short_eq
+LineLevel	args	args-plain:src/words.rs	1 => 1,	1 => 0,	some (2, false, 1, 1)	some (2, false, 0, 1)	CommandTaken	level_eq
 LinePlugin	args	args-plain:src/words.rs	arg == "-plugin"	arg == "-plug"	some (3, false, 1)	some (0, false, 0)	CommandTaken	word_plugin
 LineHint	args	args-plain:src/words.rs	strip_prefix("-plugin-opt=")	strip_prefix("-plugin-opts=")	some (2, false, 1)	some (0, false, 0)	CommandTaken	word_hint
 DashRow	args	args-words:src/double.rs	"-no-gnu-unique" => "--no-gnu-unique"	"-no-gnu-unique" => "--gnu-unique"	some (1, false, false)	some (1, false, true)	CommandTables	parse_double

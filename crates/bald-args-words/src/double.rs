@@ -1,6 +1,6 @@
-//! Long names that GNU ld also takes with one dash, and letters that are short for one.
+//! Long names that GNU ld takes with one dash or two, and letters that are short for one.
 
-/// The spelling with two dashes that the other tables have. Names where GNU ld
+/// The spelling that the other tables have, mostly with two dashes. Names where GNU ld
 /// reads the first letter as a short option are left out.
 pub fn double(arg: &str) -> Option<&'static str> {
     // Aeneas needs 9 GB for one table with all the names.
@@ -16,7 +16,35 @@ pub fn double(arg: &str) -> Option<&'static str> {
     if let Some(long) = valued(arg) {
         return Some(long);
     }
+    if let Some(short) = single(arg) {
+        return Some(short);
+    }
     directory(arg)
+}
+
+/// The tables have these names with one dash.
+fn single(arg: &str) -> Option<&'static str> {
+    Some(match arg {
+        "--Bdynamic" => "-Bdynamic",
+        "--Bgroup" => "-Bgroup",
+        "--Bno-symbolic" => "-Bno-symbolic",
+        "--Bshareable" => "-Bshareable",
+        "--Bstatic" => "-Bstatic",
+        "--Bsymbolic" => "-Bsymbolic",
+        "--Bsymbolic-functions" => "-Bsymbolic-functions",
+        "--EL" => "-EL",
+        "--Qy" => "-Qy",
+        "--Ttext-segment" => "-Ttext-segment",
+        "--call_shared" => "-call_shared",
+        "--dn" => "-dn",
+        "--dy" => "-dy",
+        "--flto" => "-flto",
+        "--non_shared" => "-non_shared",
+        "--nostdlib" => "-nostdlib",
+        "--pie" => "-pie",
+        "--plugin" => "-plugin",
+        _ => return None,
+    })
 }
 
 /// These read the symbols of a file, or else name a directory. The caller
@@ -44,6 +72,7 @@ fn first(arg: &str) -> Option<&'static str> {
         "-ctf-variables" => "--ctf-variables",
         "-ctors-in-init-array" => "--ctors-in-init-array",
         "-debug-names" => "--debug-names",
+        "-demangle" => "--demangle",
         "-detach" => "--detach",
         "-disable-linker-version" => "--disable-linker-version",
         "-disable-multiple-abs-defs" => "--disable-multiple-abs-defs",
@@ -85,16 +114,20 @@ fn negative(arg: &str) -> Option<&'static str> {
         "-no-add-needed" => "--no-add-needed",
         "-no-allow-multiple-definition" => "--no-allow-multiple-definition",
         "-no-allow-shlib-undefined" => "--no-allow-shlib-undefined",
+        "-no-android-memtag-note" => "--no-android-memtag-note",
         "-no-apply-dynamic-relocs" => "--no-apply-dynamic-relocs",
         "-no-as-needed" => "--no-as-needed",
+        "-no-bp-compression-sort-startup-functions" => "--no-bp-compression-sort-startup-functions",
         "-no-build-id" => "--no-build-id",
         "-no-call-graph-profile-sort" => "--no-call-graph-profile-sort",
         "-no-check-sections" => "--no-check-sections",
         "-no-check-uleb128" => "--no-check-uleb128",
+        "-no-color-diagnostics" => "--no-color-diagnostics",
         "-no-copy-dt-needed-entries" => "--no-copy-dt-needed-entries",
         "-no-cref" => "--no-cref",
         "-no-ctf-variables" => "--no-ctf-variables",
         "-no-debug-names" => "--no-debug-names",
+        "-no-demangle" => "--no-demangle",
         "-no-dependent-libraries" => "--no-dependent-libraries",
         "-no-detach" => "--no-detach",
         "-no-detect-odr-violations" => "--no-detect-odr-violations",
@@ -112,11 +145,13 @@ fn negative(arg: &str) -> Option<&'static str> {
         "-no-gdb-index" => "--no-gdb-index",
         "-no-gnu-unique" => "--no-gnu-unique",
         "-no-icf" => "--no-icf",
+        "-no-incremental" => "--no-incremental",
         "-no-keep-files-mapped" => "--no-keep-files-mapped",
         "-no-keep-memory" => "--no-keep-memory",
         "-no-ld-generated-unwind-info" => "--no-ld-generated-unwind-info",
         "-no-map-whole-files" => "--no-map-whole-files",
         "-no-mmap-output-file" => "--no-mmap-output-file",
+        "-no-nmagic" => "--no-nmagic",
         "-no-posix-fallocate" => "--no-posix-fallocate",
         "-no-print-gc-sections" => "--no-print-gc-sections",
         "-no-print-icf-sections" => "--no-print-icf-sections",
@@ -127,7 +162,9 @@ fn negative(arg: &str) -> Option<&'static str> {
         "-no-rosegment" => "--no-rosegment",
         "-no-strip-discarded" => "--no-strip-discarded",
         "-no-text-reorder" => "--no-text-reorder",
+        "-no-threads" => "--no-threads",
         "-no-undefined-version" => "--no-undefined-version",
+        "-no-warn-backrefs" => "--no-warn-backrefs",
         "-no-warn-common" => "--no-warn-common",
         "-no-warn-constructors" => "--no-warn-constructors",
         "-no-warn-drop-version" => "--no-warn-drop-version",
@@ -136,7 +173,9 @@ fn negative(arg: &str) -> Option<&'static str> {
         "-no-warn-mismatch" => "--no-warn-mismatch",
         "-no-warn-rwx-segments" => "--no-warn-rwx-segments",
         "-no-warn-search-mismatch" => "--no-warn-search-mismatch",
+        "-no-warn-shared-textrel" => "--no-warn-shared-textrel",
         "-no-warn-symbol-ordering" => "--no-warn-symbol-ordering",
+        "-no-warn-textrel" => "--no-warn-textrel",
         "-no-warnings" => "--no-warnings",
         "-no-wchar-size-warning" => "--no-wchar-size-warning",
         "-no-whole-archive" => "--no-whole-archive",
@@ -165,17 +204,22 @@ fn last(arg: &str) -> Option<&'static str> {
         "-rosegment" => "--rosegment",
         "-secure-plt" => "--secure-plt",
         "-sort-common" => "--sort-common",
+        "-sort_common" => "--sort_common",
         "-start-group" => "--start-group",
         "-start-lib" => "--start-lib",
+        "-stats" => "--stats",
         "-strip-all" => "--strip-all",
         "-strip-debug" => "--strip-debug",
         "-strip-discarded" => "--strip-discarded",
         "-strip-lto-sections" => "--strip-lto-sections",
         "-text-reorder" => "--text-reorder",
         "-trace" => "--trace",
+        "-traditional-format" => "--traditional-format",
         "-verbose" => "--verbose",
+        "-verbose-bp-section-orderer" => "--verbose-bp-section-orderer",
         "-vs-diagnostics" => "--vs-diagnostics",
         "-warn-alternate-em" => "--warn-alternate-em",
+        "-warn-backrefs" => "--warn-backrefs",
         "-warn-common" => "--warn-common",
         "-warn-constructors" => "--warn-constructors",
         "-warn-drop-version" => "--warn-drop-version",
@@ -186,7 +230,10 @@ fn last(arg: &str) -> Option<&'static str> {
         "-warn-once" => "--warn-once",
         "-warn-rwx-segments" => "--warn-rwx-segments",
         "-warn-search-mismatch" => "--warn-search-mismatch",
+        "-warn-section-align" => "--warn-section-align",
+        "-warn-shared-textrel" => "--warn-shared-textrel",
         "-warn-symbol-ordering" => "--warn-symbol-ordering",
+        "-warn-textrel" => "--warn-textrel",
         "-warn-unresolved-symbols" => "--warn-unresolved-symbols",
         "-whole-archive" => "--whole-archive",
         "-xosegment" => "--xosegment",
@@ -210,7 +257,11 @@ fn valued(arg: &str) -> Option<&'static str> {
         "-entry" => "--entry",
         "-exclude-libs" => "--exclude-libs",
         "-filter" => "--filter",
+        "-flto-partition" => "--flto-partition",
+        "-gpsize" => "--gpsize",
+        "-hash-size" => "--hash-size",
         "-hash-style" => "--hash-style",
+        "-icf" => "--icf",
         "-ignore-unresolved-symbol" => "--ignore-unresolved-symbol",
         "-image-base" => "--image-base",
         "-keep-unique" => "--keep-unique",

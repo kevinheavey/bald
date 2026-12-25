@@ -89,10 +89,6 @@ def unshared : List String :=
   ["-z noseparate-code"] ++
   inertKeywordValues.map ("-z " ++ ·)
 
-/-- The reference ignores every word that starts with -O. -/
-def levels (words : List String) : Prop :=
-  ∀ w ∈ words, w.startsWith "-O" → (w.drop 2).toString.toNat?.isSome
-
 /-- GCC passes options for its own LTO plugin. They start with a dash or name a file, and no linker looks at them without
 such an object. Bald checks the ones that LLVM's plugin has, such as `jobs=2`, and the reference does not. -/
 def plugins (words : List String) : Prop := ∀ w ∈ words, w.startsWith "-plugin-opt" ∨ w.startsWith "--plugin-opt" →
@@ -228,7 +224,7 @@ request, and the members of the archives that are left in it. With --icf each li
 so the claim leaves it out. -/
 inductive Asks (files : Files) (args : List String) : Demand → Prop
   | intro {words s src script p r mode} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words →
-      levels words → plugins words → (interpret args : Snapshot State).run files = .ok s →
+      plugins words → (interpret args : Snapshot State).run files = .ok s →
       (∀ o ∈ s.job.given, o ∉ unshared) → s.job.finish.icf = none →
       (s.job.read : Snapshot _).run files = .ok (src,script) → Flat src.files →
       (s.job.prepare : Snapshot Planned).run files = .ok p →
@@ -394,7 +390,7 @@ theorem retained_same (files : Files) {j : Command.Job} (absent : "--retain-symb
 theorem reference_link {files args d b} (asks : Asks files args d)
     (ok : reference files args = some b) :
     ∃ own, LinkDelta.Frontend.fresh (.regular d.request d.mode) = .ok own ∧ LinkFinish.Extends own b := by
-  obtain @⟨words,s,_,_,p,r,mode,_,_,_,read,shared,_,_,_,planned,static,_,_⟩ := asks
+  obtain @⟨words,s,_,_,p,r,mode,_,_,read,shared,_,_,_,planned,static,_,_⟩ := asks
   have same := retained_same files fun mem => shared _ mem (by decide +kernel)
   have built : ∃ x, p.build fixedBytes = .ok x ∧ x.file = b := by
     unfold reference at ok
