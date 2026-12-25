@@ -3619,8 +3619,8 @@ do for a covered line.
 - [LibraryJudge](../verification/aeneas/LibraryJudge.lean) in the entry `library-target`: `bald_library_target::suits` gives every
   file the verdict of the reference (`judged`), whatever its bytes are. The first member of a thin archive is another file, or a
   member of one ([LibraryThin](../verification/aeneas/LibraryThin.lean)). `Reads` says what the reader of the
-  file has to do, and `Beside` which file it opens for a member. `Lookup` in `CommandLookup` adds what `bald-input-libsearch`
-  does around it: a file with fewer than 20 bytes is taken.
+  file has to do, and `Beside` which file it opens for a member. `takes` decides for each path: it passes over a path without a file,
+  and takes a file with fewer than 20 bytes, which a later stage refuses (`takes_table`). `Lookup` in `CommandLookup` only assumes what `bald-input-libsearch` finds at a path (`Finds`), and that it follows `takes`.
 - [CommandOpens](../verification/aeneas/CommandOpens.lean): `opened_arguments` gives the claim's `Arguments` for these lines.
   `tree` makes the groups from the numbers in Bald's list. Every library script that the reference reads is covered.
   A script with a GROUP inside `--start-group` is left out (`Flat`).
