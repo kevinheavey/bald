@@ -10,10 +10,10 @@ open IfuncOrigins.Example (World)
 section
 variable {σ : Type} [Foreign σ] [ForeignCalls σ]
 
-/-- `merge` returns for a table with an index for its keys only, if the test for IFUNCs does. -/
+/-- `merge` returns for a table without a dense index of global names, if the test for IFUNCs does. -/
 theorem merges {T : Type} {inst : core.ops.function.Fn T bald_input_types.GlobalId Bool} {files : Slice (bald_input_types.ObjectFile (σ := σ))} {res : bald_resolve_types.Resolution (σ := σ)}
     {flags : Slice Std.U8} {iplt : bald_iplt_table.IpltTable} {arch : bald_elf_types.Arch} {lld pic canonical has_ifuncs : Bool} {imported : T} {t : GotTable} {l : List GotEntry}
-    {may : GotTarget → Bool} (sparse : t.global_addr = none) (h : Holds t l) (s : Slice GotEntry) (simple : ∀ e ∈ s.val, plain e = true)
+    {may : GotTarget → Bool} (sparse : span t.global_addr = none) (h : Holds t l) (s : Slice GotEntry) (simple : ∀ e ∈ s.val, plain e = true)
     (call : ∀ g, GotEntry.Addr g ∈ s.val → retain_got_address (core.ops.function.FnShared inst) (files,flags,iplt) g (arch,lld,pic,canonical) has_ifuncs imported = ok (may g))
     (room : Room t.word.val (l ++ s.val.filter (stays may))) :
     ∃ u, got.merge inst t s false (files,res,flags,iplt) (arch,lld,pic,canonical,has_ifuncs) imported = ok (.Ok (),u) := by
@@ -61,8 +61,11 @@ theorem merges {T : Type} {inst : core.ops.function.Fn T bald_input_types.Global
   refine ⟨u,?_⟩
   have first : GotTable.extend_global_addresses (got.merge.closure_3.Insts.CoreOpsFunctionFnTupleGlobalIdBool inst) t s flags = ok (false,t) := by
     unfold GotTable.extend_global_addresses
-    cases t; cases sparse
-    simp [core.option.Option.as_deref_mut,core.ops.deref.DerefMutBoxInst,alloc.boxed.Box.deref_mut]
+    rcases dense_ : t.global_addr with _|(slots|slots|slots)
+    · cases t; cases dense_; simp [core.option.Option.as_deref_mut,core.ops.deref.DerefMutBoxInst,alloc.boxed.Box.deref_mut]
+    · rw [dense_] at sparse; cases sparse
+    · cases t; cases dense_; simp [core.option.Option.as_deref_mut,core.ops.deref.DerefMutBoxInst,alloc.boxed.Box.deref_mut]
+    · cases t; cases dense_; simp [core.option.Option.as_deref_mut,core.ops.deref.DerefMutBoxInst,alloc.boxed.Box.deref_mut]
   unfold got.merge got.add_each
   simp only [uncurry,Bool.false_eq_true,ite_false,first,bind_ok]
   exact (Straight.pass (r := SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter s) rfl _).trans run
