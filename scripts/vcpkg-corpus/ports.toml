@@ -22,5 +22,10 @@ languages = ["lua[tools]", "luajit", "duktape", "python3", "tcl"]
 # Windows' own interfaces: windows, sound, resources, hooks.
 desktop = ["sdl2", "glfw3", "openal-soft", "libogg", "libvorbis", "libflac", "opus", "glew", "mimalloc", "detours", "libusb"]
 
-data = ["libpq", "hdf5", "rocksdb", "lmdb", "hiredis", "arrow"]
+# Without arrow: at this commit it needs boost-locale, which does not build even with link.exe.
+data = ["libpq", "hdf5", "rocksdb", "lmdb", "hiredis"]
+
+# More of the most popular ones: large class libraries, and .def files of their own.
+popular = ["libsodium", "mbedtls", "libarchive", "libzip", "gflags", "jsoncpp", "simdjson", "double-conversion", "poco", "assimp",
+           "sfml", "bullet3"]
 large = ["ffmpeg", "opencv4", "qtbase"]

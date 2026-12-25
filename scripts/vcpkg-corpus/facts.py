@@ -306,17 +306,18 @@ def settle(reference, other):
         if 0 < size-other["thread-local"][0] < (float("inf") if incremental else 16):
             reference["thread-local"] = [other["thread-local"][0], callbacks]
     if "import library" in reference:
-        # link.exe's library imports by number what a .def file numbers. By name is as good.
-        named = {" ".join(row.split()[:-1]): row for row in other.get("import library") or []}
-        reference["import library"] = sorted(
-            named.get(" ".join(row.split()[:-1]), row) if row.rsplit(" ", 1)[-1].startswith("#") else row
-            for row in reference["import library"] or [])
-        # Bald alone marks exported variables as such: naming one without dllimport would read its thunk.
-        exported = other.get("exports")
-        theirs = set(other.get("import library") or [])
-        reference["import library"] = sorted(
-            as_data if as_data in theirs and (exported is None or exported.get(row.split()[1], "").endswith(" data")) else row
-            for row in reference["import library"] for as_data in [row.replace(" code ", " data ")])
+        theirs = other.get("import library") or []
+        named, exported = {row.rsplit(" ", 1)[0]: row for row in theirs}, other.get("exports")
+
+        def same(row):
+            what, how = row.rsplit(" ", 1)
+            # Bald alone marks exported variables as such: naming one without dllimport would read its thunk.
+            as_data = what.replace(" code", " data")
+            if as_data in named and (exported is None or exported.get(row.split()[1], "").endswith(" data")):
+                what = as_data
+            # link.exe's library imports by number what a .def file numbers. By name is as good.
+            return named.get(what, row) if how.startswith("#") or f"{what} {how}" in theirs else row
+        reference["import library"] = sorted(map(same, reference["import library"] or []))
     if "subsystem" in reference and int(reference["flags"], 16) & DLL and other.get("subsystem"):
         # link.exe calls a DLL with a function `main` a console program. Nothing reads that of a DLL.
         reference["subsystem"] = [other["subsystem"][0], *reference["subsystem"][1:]]
