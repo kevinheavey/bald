@@ -118,5 +118,144 @@ theorem directory (h : Loaded c moves) (understood : ∀ t ∈ tags c.bytes, t.1
     have : t.1 ≠ 0x7ffffffd := fun same => by have := understood t mem; rw [same] at this; exact absurd this (by decide)
     simp [this]]
 
+/-! ## The hash tables -/
+
+/-- Both tables of the file, as the reader of the detailed description has them. -/
+private theorem decoded {b : ByteArray} {ss : List Mapping.Segment} {ts : Elf.Tags} {n : Nat} {all : List Dynamic.HashIndex.Table}
+    (ok : Dynamic.HashIndex.decodeCounted b ss ts n = .ok all) : 0 < n ∧ 24*n ≤ b.size ∧ ((ts.lookup 4).isSome = true ∨ (ts.lookup 0x6ffffef5).isSome = true) ∧
+    (∀ p, ts.lookup 4 = some p → ∃ t ∈ all, Dynamic.HashIndex.readSysv b ss p = .ok t ∧ t.limit = n) ∧
+    ∀ p, ts.lookup 0x6ffffef5 = some p → ∃ t ∈ all, Dynamic.HashIndex.readGnu b ss p n = .ok t := by
+  unfold Dynamic.HashIndex.decodeCounted at ok
+  obtain ⟨_,size,ok⟩ := CoreLink.bind_ok.mp ok
+  have size := checked (reason := "dynamic symbol count exceeds image") size
+  simp only [Bool.and_eq_true,decide_eq_true_eq] at size
+  refine ⟨size.1,size.2,?_⟩
+  cases sysv : ts.lookup 4 with
+  | none =>
+    cases gnu : ts.lookup 0x6ffffef5 with
+    | none => simp only [sysv,gnu] at ok; cases ok
+    | some q =>
+      simp only [sysv,gnu] at ok
+      obtain ⟨u,second,ok⟩ := CoreLink.bind_ok.mp ok
+      cases ok
+      exact ⟨.inr rfl,fun _ no => (by cases no),fun p same => by cases same; exact ⟨u,by simp,second⟩⟩
+  | some p =>
+    simp only [sysv] at ok
+    obtain ⟨t,first,ok⟩ := CoreLink.bind_ok.mp ok
+    obtain ⟨_,limit,ok⟩ := CoreLink.bind_ok.mp ok
+    have limit : t.limit = n := by simpa using checked (reason := "SysV hash disagrees with SHT_DYNSYM") limit
+    cases gnu : ts.lookup 0x6ffffef5 with
+    | none =>
+      simp only [gnu] at ok
+      cases ok
+      exact ⟨.inl rfl,fun q same => by cases same; exact ⟨t,by simp,first,limit⟩,fun _ no => by cases no⟩
+    | some q =>
+      simp only [gnu] at ok
+      obtain ⟨u,second,ok⟩ := CoreLink.bind_ok.mp ok
+      cases ok
+      exact ⟨.inl rfl,fun q same => by cases same; exact ⟨t,by simp,first,limit⟩,fun p same => by cases same; exact ⟨u,by simp,second⟩⟩
+
+/-- Row `i` is one that others can look for. The detailed description only thinks of definitions. A program that gives a function of a library an address
+has a row for it that isn't one. -/
+def Known (c : Case) (i : Nat) : Prop := i < c.places.count ∧ (c.view.symbol c.bytes i).any (·.defined) = true
+
+private theorem hashes (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) (h : Loaded c moves) {j : Nat} (some_ : Known c j) :
+    ∃ (all : List Dynamic.HashIndex.Table) (names : List Name) (exports : List Nat), Dynamic.HashIndex.decodeCounted c.bytes c.view.segments c.view.tags c.places.count = .ok all ∧
+      (∀ t ∈ all, t.valid names exports = true) ∧ (∀ i, Known c i → i ∈ exports) ∧ ∀ i s, i < c.places.count → c.view.symbol c.bytes i = some s → names[i]? = some s.name := by
+  unfold Case.hashed at ok
+  have tagged : c.view.tags.isEmpty = false := by rw [(linked_tags h.read).1]; simpa using tagged
+  have named : (c.places.count == 0) = false := by have := some_.1; simp; omega
+  simp only [tagged,named,Bool.false_or,Bool.and_eq_true] at ok
+  have listed : ∀ i, Known c i → i ∈ ((List.range c.places.count).map (c.view.symbol c.bytes)).zipIdx.filterMap fun (s,i) => if s.any View.Symbol.defined then some i else none := by
+    intro i some_
+    refine List.mem_filterMap.mpr ⟨(c.view.symbol c.bytes i,i),?_,by simp only [some_.2,ite_true]⟩
+    rw [List.mem_zipIdx_iff_getElem?]
+    simp [some_.1]
+  have ok := ok.2
+  rcases Bool.or_eq_true_iff.mp ok with none_ | ok
+  · have := listed j some_
+    rw [List.isEmpty_iff.mp none_] at this
+    cases this
+  · cases made : Dynamic.HashIndex.decodeCounted c.bytes c.view.segments c.view.tags c.places.count with
+    | error e => rw [made] at ok; cases ok
+    | ok all =>
+      rw [made] at ok
+      simp only [Bool.and_eq_true,List.all_eq_true] at ok
+      refine ⟨all,_,_,rfl,ok.2,listed,fun i s lt at_ => ?_⟩
+      simp [lt,at_]
+
+/-- A search in a hash table stays in memory and ends. -/
+theorem searchable (h : Loaded c moves) (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) {j : Nat} (some_ : Known c j) : Searchable c.bytes := by
+  obtain ⟨all,names,exports,made,valid,_,_⟩ := hashes ok tagged h some_
+  obtain ⟨_,_,_,sysv,gnu⟩ := decoded made
+  constructor
+  · intro p mem
+    obtain ⟨t,mem,read⟩ := gnu p (by rw [linked_tag h.read]; exact mem)
+    exact gnu_searchable h.mappable (linked_reads h.read) read (valid t mem)
+  · intro p mem
+    obtain ⟨t,mem,read,_⟩ := sysv p (by rw [linked_tag h.read]; exact mem)
+    exact sysv_searchable h.mappable (linked_reads h.read) read (valid t mem)
+
+/-- What each table leads to: the rows of a range that have the name. All rows that others can look for are in the range. -/
+theorem table_rows (h : Loaded c moves) (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) {j : Nat} (some_ : Known c j)
+    (readable : ∀ i < c.places.count, (c.view.symbol c.bytes i).isSome = true) :
+    tables c.bytes ≠ [] ∧ ∀ t ∈ tables c.bytes, ∃ first, 0 < first ∧ (∀ i, Known c i → first ≤ i) ∧
+      ∀ n i, i ∈ t n ↔ first ≤ i ∧ i < c.places.count ∧ (nameRow c.bytes i).name = n := by
+  obtain ⟨all,names,exports,made,valid,listed,named⟩ := hashes ok tagged h some_
+  obtain ⟨_,size,one,sysv,gnu⟩ := decoded made
+  simp only [linked_tag h.read] at one sysv gnu
+  have named : ∀ i < c.places.count, names[i]? = some (nameRow c.bytes i).name := by
+    intro i lt
+    obtain ⟨s,at_⟩ := Option.isSome_iff_exists.mp (readable i lt)
+    rw [named i s lt at_]
+    have := linked_symbol h.mappable h.read at_
+    cases tag6 : tag c.bytes 0x6ffffff0 with
+    | none => rw [(this.2 tag6).1]
+    | some _ => obtain ⟨_,row⟩ := this.1 (by rw [tag6]; rfl); rw [row.name]
+  have range : ∀ t ∈ all, ∀ i ∈ exports, t.first ≤ i ∧ i < t.limit := by
+    intro t mem i there
+    have := valid t mem
+    unfold Dynamic.HashIndex.Table.valid at this
+    simp only [Bool.and_eq_true,List.all_eq_true,decide_eq_true_eq] at this
+    exact this.2 i there
+  constructor
+  · unfold tables
+    rcases one with one | one <;> obtain ⟨p,at_⟩ := Option.isSome_iff_exists.mp one <;> simp [at_]
+  · intro u mem
+    unfold tables at mem
+    rcases List.mem_append.mp mem with mem | mem <;> simp only [Option.mem_toList,Option.map_eq_some_iff] at mem <;> obtain ⟨p,at_,rfl⟩ := mem
+    · obtain ⟨t,mem,read⟩ := gnu p at_
+      have g := gnu_table h.mappable (linked_reads h.read) read
+      have last : t.limit = c.places.count := by
+        unfold Dynamic.HashIndex.Table.limit
+        rcases g.chains with ⟨_,first,none_⟩ | ⟨_,le,all⟩
+        · rw [first,none_]; simp
+        · rw [all]; simp; omega
+      have small : t.chains.size ≤ c.bytes.size := by unfold Dynamic.HashIndex.Table.limit at last; omega
+      refine ⟨t.first,?_,fun i some_ => (range t mem i (listed i some_)).1,fun n i => ?_⟩
+      · have := g.sizes.2.1
+        rcases g.chains with ⟨_,first,_⟩ | ⟨first,_,_⟩ <;> have := some_.1 <;> omega
+      · rw [gnu_rows g (valid t mem) named small n i,last]
+    · obtain ⟨t,mem,read,last⟩ := sysv p at_
+      have g := sysv_table h.mappable (linked_reads h.read) read
+      have count : numberAt c.bytes (p+4) 4 = c.places.count := by
+        rw [← last]
+        unfold Dynamic.HashIndex.Table.limit
+        have := g.sizes.2
+        rw [g.first,g.chains]; simp; omega
+      refine ⟨1,by decide,fun i some_ => by have := (range t mem i (listed i some_)).1; rw [g.first] at this; exact this,fun n i => ?_⟩
+      rw [sysv_rows g (valid t mem) (by rw [count]; exact named) n i,count]
+
+/-- All tables lead to the same rows, as far as others can look for these. -/
+theorem alike (h : Loaded c moves) (ok : c.hashed = true) (tagged : tags c.bytes ≠ []) {j : Nat} (some_ : Known c j)
+    (readable : ∀ i < c.places.count, (c.view.symbol c.bytes i).isSome = true) :
+    tables c.bytes ≠ [] ∧ ∀ t ∈ tables c.bytes, ∀ u ∈ tables c.bytes, ∀ n, ∀ i ∈ t n, Known c i → i ∈ u n := by
+  obtain ⟨some_,rows⟩ := h.table_rows ok tagged some_ readable
+  refine ⟨some_,fun t ht u hu n i mem known => ?_⟩
+  obtain ⟨_,_,_,left⟩ := rows t ht
+  obtain ⟨_,_,low,right⟩ := rows u hu
+  have := (left n i).mp mem
+  exact (right n i).mpr ⟨low i known,this.2.1,this.2.2⟩
+
 end Loaded
 end Short
