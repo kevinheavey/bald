@@ -1235,9 +1235,10 @@ def requests : Bool :=
         let strong := (name :: s.version.toList.map fun (_,v) => name ++ "@" ++ ofLetters v).any fun n =>
           (index[n]?).any fun k => c.link.source.globals[k]!.firm && c.version k == s.version
         let optional := info/16 == 2
-        -- GNU ld can keep a PLT entry for `__tls_get_addr` that only a library needs. If nothing calls it, it does no harm.
+        -- GNU ld can keep a PLT entry for `__tls_get_addr` that only a library needs. If nothing calls it, it does no harm. A row with a value would
+        -- lead the library to this entry.
         let excused := s.version.isNone && (index[name]?).any fun k =>
-          c.link.source.globals[k]!.excused || c.link.source.globals[k]!.wanted && !soon.contains row
+          c.link.source.globals[k]!.excused || c.link.source.globals[k]!.wanted && s.value == 0 && !soon.contains row
         -- A loader takes a local or hidden row itself, and doesn't look for the name.
         [1,2].contains (info/16) && other % 4 == 0 && optional != strong && (optional || excused || provided.contains (s.name,s.version) ||
           c.shared && !c.options.defs && s.version.isNone && !s.name.contains 64)
