@@ -602,6 +602,50 @@ def part_cxx(test, d):
     test.accept("cxx", "g++", "-static", "main.o", status=0)
 
 
+def part_lld(test, d):
+    """LLD's rules for archives. LLD takes a function from the first archive that has it, and GNU ld only looks behind the file that needs it."""
+    (d / "asks.c").write_text("int which(void); int main(void) { return which(); }\n")
+    run("gcc", "-c", "asks.c", cwd=d)
+    for n in "12":
+        (d / f"which{n}.c").write_text(f"int which(void) {{ return {n}; }}\n")
+        run("gcc", "-c", f"which{n}.c", cwd=d)
+        run("ar", "rcs", f"which{n}.a", f"which{n}.o", cwd=d)
+    script = d / "bald" / "ld"
+    if script.exists():
+        (d / "as-lld").mkdir()
+        (d / "as-lld" / "ld").write_text(script.read_text().replace("ld.bfd", "ld.lld"))
+        (d / "as-lld" / "ld").chmod(0o755)
+    for name, command, status in (("which", ["gcc", "-static", str(d / "which1.a"), "asks.o", str(d / "which2.a")], 1), ("cxx-lld", ["g++", "-static", "main.o"], 0),
+                                  ("cxx-lld-gc", ["g++", "-static-pie", "-Wl,--gc-sections", "main.o"], 0)):
+        words = test.words(*command)
+        for linker in ("bfd", "lld", "bald", "as-lld"):
+            if not (d / linker).exists():
+                continue
+            path, _ = test.link(name, linker, *command)
+            ahead = linker in ("lld", "as-lld")
+            assert run(path, ok=False).returncode == (status if ahead or name != "which" else 2), path
+            p = run(test.main, "--command", path, "--flavor", "ld.lld", *words, cwd=d, ok=False)
+            # In C++, GNU ld can happen to find the same files.
+            assert not ahead or p.returncode == 0, p.stdout
+            if name == "which":
+                assert ahead or p.returncode, p.stdout
+                assert (run(test.main, "--command", path, *words, cwd=d, ok=False).returncode != 0) == ahead, path
+            print("  "+p.stdout.splitlines()[-1][:200])
+    # LLD loads `three` first, although `two` stands before it: `one` only refers to it weakly. So the copy of `three` counts.
+    copy = '.section .text.f,"axG",@progbits,f,comdat\n.weak f\nf: mov ${0}, %edi\nret\n.text\n.globl {1}\n{1}: ret\n'
+    sources = {"starts": ".globl _start\n_start: call one\ncall two\ncall f\nmov $60, %eax\nsyscall\n", "one": ".weak two\n.globl one\none: call three\nret\n.quad two\n",
+               "two": copy.format(2, "two"), "three": copy.format(3, "three")}
+    for name, text in sources.items():
+        (d / f"{name}.s").write_text(text)
+        run("gcc", "-c", f"{name}.s", cwd=d)
+    run("ar", "rcs", "copies.a", "one.o", "two.o", "three.o", cwd=d)
+    for linker in ("lld", "as-lld"):
+        if (d / linker).exists():
+            run(d / linker / "ld", "copies.a", "starts.o", "-o", f"copies.{linker}", cwd=d)
+            assert run(d / f"copies.{linker}", ok=False).returncode == 3, linker
+            print("  "+run(test.main, "--command", f"copies.{linker}", "--flavor", "ld.lld", "copies.a", "starts.o", cwd=d).stdout.splitlines()[-1])
+
+
 def part_table(test, d):
     made = test.accept("table", "g++", "-static", "-Wl,--eh-frame-hdr", "main.o", status=0, request="_start,index")
     test.refuse_all(made, unwinding, "_start,index")
@@ -629,6 +673,8 @@ def part_select(test, d):
     """Random commands load the same files in the same order as GNU ld, whose trace names them."""
     rng, compared, members, early, alike = random.Random(5), 0, 0, 0, 0
     names = [f"n{i}" for i in range(9)]
+    # LLD 18 looks for the names of --defsym at another time than LLD 23, which Bald follows.
+    newer = "lld" in test.linkers and int(re.search(r"LLD (\d+)", run(test.directory / "lld" / "ld", "--version").stdout)[1]) >= 23
     (d / "start.s").write_text(".globl _start\n_start: .long n0, n1\n")
     run("gcc", "-c", "start.s", cwd=d)
     # The entry symbol loads a member, too. A file for other tools counts for nothing.
@@ -667,6 +713,12 @@ def part_select(test, d):
             early += 1
         assert ours == theirs, (words, ours, theirs, p.stderr)
         compared, members = compared+1, members+len(theirs)
+        if "lld" in test.linkers:
+            more = [*words, *["--defsym", f"x={rng.choice(names)}+4"]*(newer and rng.random() < 0.2)]
+            p = run(test.directory / "lld" / "ld", "-static", *more, "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
+            theirs = re.findall(rf"o{turn}_\d(?=\.o)", p.stdout)
+            ours = re.findall(rf"mark_(o{turn}_\d)", run(test.main, "--files", "--flavor", "ld.lld", *more, cwd=d).stdout)
+            assert ours == theirs, (more, ours, theirs, p.stderr)
         if test.agree:
             # `asked_correct` needs that the Lean linker reads the command alike. The names here can be missing, and some have two definitions.
             answer = run(test.agree, "-static", *words, "-o", "out", cwd=d, ok=False).stdout
@@ -730,7 +782,7 @@ def part_proved(test, d):
         assert p.returncode == status and p.stdout.startswith(answer) and p.stdout.count("\n") == 1, (words, p.returncode, p.stdout)
 
 
-PARTS = {"select": part_select, "c": part_c, "gc": part_gc, "old": part_old, "threads": part_threads, "pie": part_pie, "bare": part_bare, "cxx": part_cxx, "table": part_table, "proved": part_proved}
+PARTS = {"select": part_select, "c": part_c, "gc": part_gc, "old": part_old, "threads": part_threads, "pie": part_pie, "bare": part_bare, "cxx": part_cxx, "lld": part_lld, "table": part_table, "proved": part_proved}
 
 
 def main():

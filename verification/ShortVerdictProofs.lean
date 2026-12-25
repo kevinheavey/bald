@@ -135,7 +135,8 @@ theorem verdict_sound {files : Name → Option ByteArray} {words : List String} 
     obtain ⟨f,opened,ok⟩ := bind_ok.mp ok
     obtain ⟨_,fixed,ok⟩ := bind_ok.mp ok
     replace ok := Except.ok.inj ok
-    have still := require_ok.mp still
+    obtain ⟨still,gnu⟩ := Bool.and_eq_true_iff.mp (require_ok.mp still)
+    have gnu : c.request.lld = false := by simpa using gnu
     have names := Bool.and_eq_true_iff.mp (require_ok.mp names)
     have libraries := require_ok.mp libraries
     have wanted := beq_iff_eq.mp names.1
@@ -146,9 +147,10 @@ theorem verdict_sound {files : Name → Option ByteArray} {words : List String} 
       have found : Command.inputs files words = some (select #[] c.request.names (c.items.map (·.map (·.map fun m => (c.request.wrap m.1,m.2)))),c.request) := by
         unfold Command.inputs
         rw [command]
-        dsimp only [Option.map_some]
+        dsimp only [Option.bind_some]
         rw [own]
-        simp only [id,still,ite_true]
+        simp only [id,still,gnu,ite_true]
+        rfl
       refine ⟨_,c.request,found,fun o mo => ?_,?_⟩
       · refine select_from (P := fun o => num o.bytes 16 2 ≠ 3) _ (fun g hg p hp m hm => ?_) (by simp) o mo
         simpa using List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp libraries g hg) p hp) m hm
