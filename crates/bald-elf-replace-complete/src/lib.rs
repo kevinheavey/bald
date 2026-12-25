@@ -85,7 +85,7 @@ pub fn complete<'a>(
             dead: FxHashMap::default(),
         });
     }
-    bald_elf_replace_demand::archive::transitions(par, shelf, image, &changed, tables)?;
+    let loading = bald_elf_replace_demand::archive::transitions(par, shelf, image, &changed, tables)?;
     // The unchanged objects' symbols, read once, when first needed.
     let mut unused = FxHashSet::default();
     let mut wanted = Wanted::default();
@@ -99,8 +99,11 @@ pub fn complete<'a>(
         }
     };
     loop {
-        let (dropped, needed, moved) =
+        let (dropped, mut needed, moved) =
             bald_elf_replace_missing::missing(par, image, &changed, &mut reach, (&asked, &asked_dead));
+        let named = |name: &&Vec<u8>| !asked.contains(*name) && !needed.iter().any(|(other, ..)| other == *name);
+        let more: Vec<_> = loading.iter().filter(named).map(|name| (name.clone(), false, true)).collect();
+        needed.extend(more);
         let fresh: FxHashSet<Vec<u8>> = (dropped.iter().chain(needed.iter().map(|(n, ..)| n)).chain(&moved))
             .filter(|name| !asked.contains(*name))
             .cloned()
@@ -135,7 +138,9 @@ pub fn complete<'a>(
         let (seen, held) = shelf.scan(par, tables, &fresh, &skip);
         let candidates: FxHashSet<Vec<u8>> =
             seen.defined.iter().filter(|(_, i)| !held[**i].selected).map(|(name, _)| name.clone()).collect();
-        if candidates.iter().any(|name| seen.competing.contains(name)) {
+        if loading.iter().any(|name| fresh.contains(name) && !candidates.contains(name))
+            || candidates.iter().any(|name| seen.competing.contains(name))
+        {
             return Err("competing archive providers need command-line resolution".into());
         }
         if !shelf.context.lld() {

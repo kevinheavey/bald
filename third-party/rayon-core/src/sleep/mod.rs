@@ -47,6 +47,9 @@ pub(super) struct IdleState {
     /// How many rounds have we been circling without sleeping?
     rounds: u32,
 
+    /// Rounds searched past the usual ones ([`set_patient_idle_search`]).
+    patient_rounds: u32,
+
     /// Idle in the worker's main loop, outside any job.
     main_loop: bool,
 
@@ -78,6 +81,16 @@ const WIDE_ROUNDS_UNTIL_SLEEPY: u32 = 256;
 // scanning one another's empty queues during serial linker phases.
 const SHORT_ROUNDS_UNTIL_SLEEPY: u32 = 2;
 const BACKOFF_YIELD_INTERVAL: u32 = 4;
+
+/// Whether idle workers of narrow pools also search about as long as those
+/// of wide ones before they sleep.
+static PATIENT: AtomicBool = AtomicBool::new(false);
+const PATIENT_ROUNDS: u32 = WIDE_ROUNDS_UNTIL_SLEEPY - ROUNDS_UNTIL_SLEEPY;
+
+/// [`crate::set_patient_idle_search`].
+pub(crate) fn set_patient_idle_search(patient: bool) {
+    PATIENT.store(patient, Ordering::Relaxed);
+}
 
 /// A yield that took longer than this was descheduled: another runnable
 /// task had the CPU. On an idle machine it returns in about a microsecond.
@@ -152,7 +165,7 @@ impl Sleep {
     pub(super) fn start_looking(&self, worker_index: usize, main_loop: bool) -> IdleState {
         self.counters.add_inactive_thread();
 
-        IdleState { worker_index, rounds: 0, jobs_counter: JobsEventCounter::DUMMY, main_loop }
+        IdleState { worker_index, rounds: 0, patient_rounds: 0, jobs_counter: JobsEventCounter::DUMMY, main_loop }
     }
 
     /// Whether the worker may steal or take injected work.
@@ -218,6 +231,11 @@ impl Sleep {
             }
             idle_state.rounds += 1;
         } else if idle_state.rounds == ROUNDS_UNTIL_SLEEPY {
+            if idle_state.patient_rounds < PATIENT_ROUNDS && PATIENT.load(Ordering::Relaxed) {
+                idle_state.patient_rounds += 1;
+                idle_wait();
+                return false;
+            }
             idle_state.jobs_counter = self.announce_sleepy();
             idle_state.rounds += 1;
             idle_wait();
@@ -502,6 +520,7 @@ impl IdleState {
 
     fn wake_fully(&mut self) {
         self.rounds = 0;
+        self.patient_rounds = 0;
         self.jobs_counter = JobsEventCounter::DUMMY;
     }
 

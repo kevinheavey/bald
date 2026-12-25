@@ -4290,6 +4290,7 @@ dependencies = [
  "bald-elf-replace-old",
  "bald-elf-replace-same-copies",
  "bald-elf-replace-scans",
+ "bald-elf-replace-settled-order",
  "bald-elf-replace-state",
  "bald-elf-replace-still-loaded",
  "bald-elf-replace-unloaded",
@@ -5347,6 +5348,24 @@ version = "3.0.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
+]
+
+[[package]]
+name = "bald-elf-replace-settled-order"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace",
+ "bald-elf-replace-demand",
+ "bald-elf-replace-inputs",
+ "bald-elf-replace-old",
+ "bald-elf-replace-places",
+ "bald-elf-replace-still-loaded",
+ "bald-elf-types",
+ "bald-input-name",
+ "bald-input-types",
+ "bald-par",
+ "bald-rayon",
+ "rustc-hash",
 ]
 
 [[package]]

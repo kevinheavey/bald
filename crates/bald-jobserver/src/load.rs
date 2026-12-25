@@ -44,6 +44,11 @@ pub(super) fn idle_cpus() -> Option<usize> {
     Some(cpus.saturating_sub(others.max(1)))
 }
 
+/// Whether at least half the CPUs this process may use are idle.
+pub(super) fn mostly_idle() -> bool {
+    idle_cpus().is_some_and(|idle| 2 * idle >= bald_pool_topology::usable_cpus().get())
+}
+
 /// Runnable tasks besides this one as the link started, before it ran
 /// helper threads.
 static STARTED: bald_par::Once<Option<usize>> = bald_par::Once::new();
