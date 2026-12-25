@@ -458,7 +458,7 @@ bald-cache-placement = { path = "crates/bald-cache-placement", version = "1.1.0"
 bald-input-archive-index = { path = "crates/bald-input-archive-index", version = "2.1.0" }
 bald-input-errors = { path = "crates/bald-input-errors", version = "6.0.0" }
 bald-input-largest-first = { path = "crates/bald-input-largest-first", version = "7.0.0" }
-bald-jobserver = { path = "crates/bald-jobserver", version = "4.1.0" }
+bald-jobserver = { path = "crates/bald-jobserver", version = "5.0.0" }
 bald-jobserver-unix = { path = "crates/bald-jobserver-unix", version = "3.0.0" }
 bald-macho-archive-numbers = { path = "crates/bald-macho-archive-numbers", version = "1.0.0" }
 bald-macho-arm = { path = "crates/bald-macho-arm", version = "1.2.0" }
@@ -1171,7 +1171,7 @@ bald-pe-data-crcs = { path = "crates/bald-pe-data-crcs", version = "8.0.0" }
 bald-pe-debug-layout = { path = "crates/bald-pe-debug-layout", version = "1.0.0" }
 bald-pe-debug-relocations = { path = "crates/bald-pe-debug-relocations", version = "6.0.0" }
 bald-pe-definition = { path = "crates/bald-pe-definition", version = "28.0.0" }
-bald-pe-definition-dotted = { path = "crates/bald-pe-definition-dotted", version = "1.0.0" }
+bald-pe-definition-dotted = { path = "crates/bald-pe-definition-dotted", version = "1.1.0" }
 bald-pe-definition-types = { path = "crates/bald-pe-definition-types", version = "28.0.0" }
 bald-pe-directory-merge = { path = "crates/bald-pe-directory-merge", version = "3.0.0" }
 bald-pe-dll-import = { path = "crates/bald-pe-dll-import", version = "30.0.0" }

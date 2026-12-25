@@ -3807,7 +3807,7 @@ dependencies = [
 
 [[package]]
 name = "bald-jobserver"
-version = "4.1.0"
+version = "5.0.0"
 dependencies = [
  "bald-alloc-pages",
  "bald-cache-placement",
@@ -5325,7 +5325,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-definition-dotted"
-version = "1.0.0"
+version = "1.1.0"
 
 [[package]]
 name = "bald-pe-definition-types"
