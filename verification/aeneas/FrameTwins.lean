@@ -39,8 +39,14 @@ theorem Twin.right {cs : Case} {i j : Nat} {r t : SystemLink.Frames.Record} (w :
 
 theorem leads {cs : Case} {i a j b : Nat} {x y : SystemLink.Reloc} (s : Alike cs i a x j b y) {kind value addend symbol}
     (l : Leads cs j y kind value addend symbol) : Leads cs i x kind value addend symbol :=
-  ⟨s.code ▸ l.means,s.addend ▸ l.value,l.small,by rw [s.symbol]; exact l.fits,
-    by rcases l.means.known with ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> rw [s.symbol,s.addend] <;> exact l.stands⟩
+  ⟨s.code ▸ l.means,s.addend ▸ l.value,l.small,by have f := l.fits; rcases l.means.known with ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> rw [s.symbol] <;> exact f,
+    by
+      have f := l.stands
+      rcases l.means.known with ⟨_,rfl⟩ | ⟨_,rfl⟩
+      · show cs.stands _ symbol x.addend (false || cs.plan.kind _ != 3) = true
+        rw [s.symbol,s.addend]; exact f
+      · show cs.stands _ symbol x.addend (true || cs.plan.kind _ != 3) = true
+        rw [s.symbol,s.addend]; exact f⟩
 
 theorem taken {cs : Case} {c : FragContext (σ := σ)} {base i j : Nat} {f : Frag} {r t : SystemLink.Frames.Record} {d : Data σ} (w : Twin cs i r j t)
     (own : Taken cs c base j f t d) : Taken cs c base i f r d where
