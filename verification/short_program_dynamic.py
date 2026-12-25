@@ -686,6 +686,73 @@ def part_random(test, d):
         print(" ", dict(Counter(pool.map(one, range(300)))))
 
 
+def beyond_lld(linker, words, reason):
+    """Why the description refuses a file by LLD's rules that has a known fault, or that it doesn't cover."""
+    libraries = any(w.endswith(".so") for w in words)
+    names = {w.split("=")[0] for w in words if "=" in w} | {w.split("=")[1] for w in words if w.startswith("--defsym=")}
+    if linker == "lld" and "no hash table" in reason and "--dynamic-linker" in words and not libraries:
+        return "a program of LLD without a dynamic section, which crashes in the loader"
+    if "__wrap_" in reason and any(w.startswith("--wrap") for w in words):
+        return "a missing __wrap_ name"
+    if reason.endswith("overlapping sections"):
+        return "two equal sections that nothing refers to"
+    if re.search(rf"the row of ({'|'.join(map(re.escape, names)) or '$'})$", reason):
+        return "the visibility of a name of --defsym"
+    if linker == "lean" and "wrong value, not" in reason and not libraries:
+        return "a missing weak name, which the Lean linker leaves to the loader"
+    return None
+
+
+def part_lazy(test, d):
+    """The random links by LLD's rules, where a library takes part as soon as it is read. The files that LLD, Bald and the Lean linker make are right."""
+    import system_link_meaning_random as links
+    if "lld" not in test.linkers or int(re.search(r"LLD (\d+)", run(test.directory / "lld" / "ld", "--version").stdout)[1]) < 23:
+        return
+    flavors = {k: ["--flavor", "ld.lld"] if k == "lean" else [] for k in ("lld", "bald", "lean") if k in test.linkers}
+    if "bald" in flavors:
+        script = d / "bald" / "ld"
+        script.write_text(script.read_text().replace("ld.bfd", "ld.lld"))
+    known = Counter()
+
+    def one(seed):
+        folder = d / f"lazy{seed}"
+        folder.mkdir()
+        words = links.scenario(seed, folder)
+        made = [k for k in flavors if run(test.directory / k / "ld", *flavors[k], *words, "-o", k, cwd=folder, ok=False).returncode == 0]
+        if not made:
+            return "no link"
+        p = run(test.main, "--command", ",".join(made), "ld.lld", *words, cwd=folder, ok=False)
+        if p.returncode == 2:
+            return "an option without a meaning"
+        lines = p.stdout.splitlines()[1:]
+        assert len(lines) == len(made), (seed, p.stdout, p.stderr)
+        for k, line in zip(made, lines):
+            if not line.startswith("correct "):
+                why = beyond_lld(k, words, line.split(": ", 1)[1])
+                assert why, (seed, words, line)
+                known[why] += 1
+        # The definition and the fast checker select the same files.
+        p = run(test.main, "--files", "ld.lld", *words, cwd=folder, ok=False)
+        assert p.returncode == 0, (seed, words, p.stderr)
+        shutil.rmtree(folder)
+        return "right" if all(line.startswith("correct ") for line in lines) else "known"
+    with ThreadPoolExecutor(4) as pool:
+        print(" ", dict(Counter(pool.map(one, range(900)))))
+    for why, n in known.items():
+        print(f"  refused {n} times: {why}")
+    # Compiler drivers name libgcc_s and libc twice, and the first one behind --as-needed.
+    for name, command in (("lazy-cxx", ["g++", "main.o"]), ("lazy-old", ["g++", "-no-pie", "-Wl,--as-needed", "main.o", "-lm"]), ("lazy-lib", ["g++", "-shared", "-fPIC", "shared.o"])):
+        if name == "lazy-lib":
+            (d / "shared.cc").write_text("#include <string>\nstd::string twice(const std::string &s) { return s + s; }\n")
+            run("g++", "-O1", "-fPIC", "-c", "shared.cc", cwd=d)
+        words = driver_arguments(*command, cwd=d)
+        for k in flavors:
+            path = d / f"{name}.{k}"
+            run(test.directory / k / "ld", *flavors[k], *words, "-o", path, cwd=d)
+            p = run(test.main, "--command", path, "ld.lld", *words, cwd=d, ok=False)
+            assert p.returncode == 0, (path, p.stdout, p.stderr)
+
+
 def refuse(test, made, damage, alone):
     """The description refuses each damaged copy, at the layout of the good file. `alone` gets the clauses that refuse one by themselves."""
     def one(linker):
@@ -801,7 +868,7 @@ def part_faults(test, d):
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 
 
-PARTS = {"loader": part_loader, "options": part_options, "languages": part_languages, "faults": part_faults, "bytes": part_bytes, "random": part_random}
+PARTS = {"loader": part_loader, "options": part_options, "languages": part_languages, "faults": part_faults, "bytes": part_bytes, "random": part_random, "lazy": part_lazy}
 
 
 if __name__ == "__main__":
