@@ -655,6 +655,10 @@ ScanSweep	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	input < extract
 ScanList	resolve-extract-pipeline	resolve-extract-symbols:src/lib.rs	for (index, &(entry, state)) in definitions.iter().enumerate() {	for (index, &(entry, _)) in definitions.iter().enumerate() { let state = Definition::Weak;	some [(5, true), (6, false)]	some [(5, false), (6, false)]	ScanListed	listed_exact
 ScanFirstly	resolve-extract-pipeline	resolve-extract-drain:src/lib.rs	(next, 0), target, position)	(next, 0), target, offset)	some [2, 1]	some [1, 0]	ScanFirst	first_exact
 ScanPlace	resolve-extract-pipeline	resolve-extract-walks:src/lib.rs	row as usize	at.min(row as usize)	some 1	some 0	ScanAppend	append_exact
+ScriptOpens	resolve-extract-pipeline	resolve-map-walk:src/lib.rs	else { return false };	else { return true };	some (false, true)	some (true, true)	ScanScript	visit_plain
+ScriptHolds	resolve-extract-pipeline	resolve-map-walk:src/lib.rs	else { return true };	else { return false };	some (false, true)	some (false, false)	ScanScript	allows_plain
+ShadowNone	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	if self.group_shadows.is_empty() {	if !self.group_shadows.is_empty() {	some false	none	PickNotes	unshadowed
+PickLate	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	self.last_lld_load = Some(member);	self.last_lld_load = Some(member); self.released_late = true;	some (some 1, false)	some (some 1, true)	PickNotes	noted_only
 Pending	resolve-bind-undefined	src/bind.rs	globals[index].rank == RANK_UNDEF	globals[index].rank != RANK_UNDEF	some [0]	some [3, 1]	UndefinedNames	pending_exact
 Bindings	resolve-bind-undefined	src/bind.rs	global.def = Definition::DeferredUndef;	global.def = Definition::DiscardedCommon { size: 0 };	some [2, 0, 1]	some [2, 0, 3]	UndefinedNames	bind_exact
 EachName	resolve-bind-undefined	src/bind.rs	undefined[at], globals, out	undefined[0], globals, out	some [2, 0, 1]	some [2, 0, 0]	UndefinedNames	all_exact

@@ -92,13 +92,11 @@ structure Seed (a : Archives) (start reg : List Object) (causes : List ScanFirst
 
 variable {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))}
   {lists : Lists (σ := σ)} {m : M} {rename : R} {definitions : Slice bald_resolve_extract_queue.ReadDefinition} {raise : Table → Member → Table → Prop}
-  {group : Tracking (σ := σ) → Prop} {walk : Walk (σ := σ) → Prop}
 
 /-- **The queue at the start of the loop.** Nothing is loaded, and no name has a provider. -/
-theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m raise group walk a us place) (seat : Placing a start reg us place pl) {t : Table} {flags : Slice Bool}
+theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m raise a us place) (seat : Placing a start reg us place pl) {t : Table} {flags : Slice Bool}
     (at_ : At a t reg flags) {chosen0 : Chosen (σ := σ)} {scan0 scan1 : Scan (σ := σ)} {queue : alloc.vec.Vec Entry} {causes : AppendRows.Causes} {qs : List Slot} {head zero : Std.Usize}
-    (none_ : ∀ n, ClaimStep.got chosen0 n = none) (hg : group chosen0.group_passes) (hw : walk chosen0.map_walk)
-    (script : ∀ s o, bald_resolve_map_walk.MapWalk.script_source chosen0.map_walk t s = ok o → o = none)
+    (none_ : ∀ n, ClaimStep.got chosen0 n = none) (hg : chosen0.group_shadows.entries = []) (hw : ScanScript.Plain chosen0.map_walk)
     (visits : ∃ vs, chosen0.visits = ok (some vs) ∧ ∀ (i : Std.Usize) v p, a.file i.val = some p → vs.val[i.val]? = some v → To a.base.order v i.val ∧ v.pass.val = 0)
     (slots : queue.val = qs.map Slot.entry) (each : ∀ n q, qs[n]? = some q → Seed a start reg causes.val n q)
     (cover : ∀ p ∈ reg, ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served reg d → a.entry d.ref.key ≠ none →
@@ -106,7 +104,7 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
     (empty : Held a.base.order scan0.pending []) (fresh : ScanNames.Fine scan0.defined ∧ ∀ n, ¬ScanNames.Has scan0.defined n)
     (room : queue.val.length ≤ 2^32) (first_ : zero.val = 0) (last_ : head.val = queue.val.length)
     (run : bald_resolve_extract_drain.wait_for_first_visits t chosen0 queue.deref causes.deref flags scan0 zero = ok scan1) :
-    ∃ l, Now a us start reg place group walk t ⟨head,chosen0,queue,causes,flags,scan1⟩ reg l ∧
+    ∃ l, Now a us start reg place t ⟨head,chosen0,queue,causes,flags,scan1⟩ reg l ∧
       Seeds (table a start reg us place) (l.map (item a start reg us place pl)) := by
   obtain ⟨rows,rowEach,queued⟩ := ScanFirst.first_exact t chosen0 causes.deref run
   have defined_ := ScanFirst.first_names t chosen0 causes.deref run
@@ -150,7 +148,7 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
     cases ok_inj made_
     obtain ⟨j,f,spelt,e,file,entry,_,cause,index_⟩ := s.made
     obtain ⟨vs,hv,reads⟩ := visits
-    have src := ScanFirst.source_exact script h1
+    have src := ScanFirst.source_exact (fun _ _ => ScanScript.source_plain hw) h1
     rw [show causes.deref.val[n.val]? = some (spelt,.File f) by rw [en]; simpa [alloc.vec.Vec.deref] using cause] at src
     obtain ⟨o,ho,src⟩ := src
     cases ok_inj (hv.symm.trans ho)
@@ -254,12 +252,11 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
 
 /-- **Bald's scan loads the members that the reference linker loads, in the same order.** The queue holds the open references of the
 named files (`Seed`), and the loop ends when nothing waits. -/
-theorem scan_loads (w : Inputs members lists m raise group walk a us place) (seat : Placing a start reg us place pl) (free : ScanDrop.Open (σ := σ) M group walk)
+theorem scan_loads (w : Inputs members lists m raise a us place) (seat : Placing a start reg us place pl)
     (command : ∀ ys, (∀ y ∈ ys, Lazy us y) → Command a start us reg ys place)
     {V : Table → State (σ := σ) → Prop} (calm : Calm members names lists m rename definitions raise a us place V) {t t' : Table} {flags : Slice Bool}
     (at_ : At a t reg flags) {chosen0 : Chosen (σ := σ)} {scan0 scan1 : Scan (σ := σ)} {queue : alloc.vec.Vec Entry} {causes : AppendRows.Causes} {qs : List Slot} {head zero : Std.Usize}
-    (none_ : ∀ n, ClaimStep.got chosen0 n = none) (hg : group chosen0.group_passes) (hw : walk chosen0.map_walk)
-    (script : ∀ s o, bald_resolve_map_walk.MapWalk.script_source chosen0.map_walk t s = ok o → o = none)
+    (none_ : ∀ n, ClaimStep.got chosen0 n = none) (hg : chosen0.group_shadows.entries = []) (hw : ScanScript.Plain chosen0.map_walk)
     (visits : ∃ vs, chosen0.visits = ok (some vs) ∧ ∀ (i : Std.Usize) v p, a.file i.val = some p → vs.val[i.val]? = some v → To a.base.order v i.val ∧ v.pass.val = 0)
     (slots : queue.val = qs.map Slot.entry) (each : ∀ n q, qs[n]? = some q → Seed a start reg causes.val n q)
     (cover : ∀ p ∈ reg, ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served reg d → a.entry d.ref.key ≠ none →
@@ -271,8 +268,8 @@ theorem scan_loads (w : Inputs members lists m raise group walk a us place) (sea
     (run : Rounds members names lists m rename definitions raise t ⟨head,chosen0,queue,causes,flags,scan1⟩ t' s') {u} (end_ : s'.scan.pending.pop = ok (none,u))
     {linked : List Object} (reference : Links start us linked) :
     ∃ ys, At a t' (reg ++ ys) s'.flags ∧ (∀ o, o ∈ linked ↔ o ∈ reg ++ ys) ∧ open Classical in linked.filter (· ∉ reg) = ys := by
-  obtain ⟨l,now,seeds⟩ := starts (command [] (by simp)) w seat at_ none_ hg hw script visits slots each cover empty fresh (calm.size before) first_ last_ visit
-  obtain ⟨ys,done_,lazy_,replay⟩ := rounds_exact w seat free calm run end_ now before
+  obtain ⟨l,now,seeds⟩ := starts (command [] (by simp)) w seat at_ none_ hg hw visits slots each cover empty fresh (calm.size before) first_ last_ visit
+  obtain ⟨ys,done_,lazy_,replay⟩ := rounds_exact w seat calm run end_ now before
   have right := ((command ys lazy_).right w.seated w.base).ordered
   exact ⟨ys,done_,replay.exact right seeds reference⟩
 /-- **What `settle_in_scan_order` does.** It starts with an empty queue of turns, calls `wait_for_first_visits`, and makes rounds until

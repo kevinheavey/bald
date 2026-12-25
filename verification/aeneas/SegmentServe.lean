@@ -22,7 +22,6 @@ structure World (a : Archives) (us : List (List Shelf)) (place : Object → Plac
   seated : Seated a us place
   base : Built a a.base
   distinct : Distinct a
-  neutral : Neutral (σ := σ) M members
   leads : ∀ t live flags, At a t live flags → Leads (σ := σ) a t
   plain : ∀ o, Lazy us o → ∀ d ∈ demands .gnu [o], d.upgrade = false
   rows : ∀ (i : Std.Usize) o, a.member i.val = some o → ∃ row, members.call m i = ok (some row) ∧ (∀ t, Names (σ := σ) a t row o) ∧
@@ -30,7 +29,6 @@ structure World (a : Archives) (us : List (List Shelf)) (place : Object → Plac
   defs : ∀ (i : Std.Usize) o, a.member i.val = some o → ∀ k e (u : Std.Usize), a.entry k = some e → u.val = ProviderPick.label e → (Defines members m i u ↔ Provides k o)
   raises : ∀ t live (flags flags' : Slice Bool) (i : Std.Usize) o row later, At a t live flags → a.member i.val = some o → members.call m i = ok (some row) →
     raise t row later → flags'.val = flags.val.set i.val true → At a later (live ++ [o]) flags'
-  shadow : ∀ (c : Chosen (σ := σ)) order (F : Type) (inst : core.ops.function.FnOnce F Unit Bool) e i (h : F), Chosen.group_shadow inst c order e i h ≠ ok true
 
 /-- The entry is for the demand, its member has the name, and `u` is the input that it comes from. -/
 structure Ready (a : Archives) (start : List Object) (place : Object → Place) (u : Option Std.Usize) (s : Slot) : Prop extends Stands a start place s where
@@ -331,7 +329,7 @@ variable {M R : Type} (members : core.ops.function.Fn M Std.Usize (Option Member
 
 /-- A conflict stays on record. -/
 theorem claiming_stays {t : Table} {seg : List Entry} (flat : ∀ q ∈ seg, q.upgrade_common = false) {ps taken out} {c c' : Chosen (σ := σ)}
-    (run : Claiming members m t seg ps taken c out c') : (w : Neutral (σ := σ) M members) → c.contested.1 = true → c'.contested.1 = true := by
+    (run : Claiming members m t seg ps taken c out c') : c.contested.1 = true → c'.contested.1 = true := by
   have admits_ {q : Entry} {c d : Chosen (σ := σ)} {i b} (mem : q ∈ seg) (h : Chosen.admits c t q i = ok (b,d)) (x : c.contested.1 = true) : d.contested.1 = true := by
     obtain ⟨multi,_,what⟩ := admits_exact (flat _ mem) h
     cases multi with
@@ -343,11 +341,11 @@ theorem claiming_stays {t : Table} {seg : List Entry} (flat : ∀ q ∈ seg, q.u
       · rw [what.2.1]; exact x
       · obtain ⟨_,_,r,_⟩ := what; rw [r,x]; rfl
   induction run with
-  | nil => exact fun _ x => x
+  | nil => exact fun x => x
   | again _ _ ih => exact ih
-  | refuse _ at_ ad _ ih => exact fun w x => ih w (admits_ (List.mem_of_getElem? at_) ad x)
+  | refuse _ at_ ad _ ih => exact fun x => ih (admits_ (List.mem_of_getElem? at_) ad x)
   | claim _ at_ ad _ re note _ _ stays _ ih =>
-    exact fun w x => ih w (stays (by rw [(w.note _ _ _ _ _ note).2,re]; exact admits_ (List.mem_of_getElem? at_) ad x))
+    exact fun x => ih (stays (by rw [(noted_same note).2,re]; exact admits_ (List.mem_of_getElem? at_) ad x))
 
 /-- **The references of a segment, one after the other, in the model.** `t`, `live` and `flags` are the state at the start, `done` what the
 segment has loaded so far. -/
@@ -439,7 +437,7 @@ theorem serve_exact (w : World (σ := σ) members m raise a us place) {t : Table
         have quiet_ : admitted.contested.1 = false := by
           cases x : admitted.contested.1 with
           | false => rfl
-          | true => exact absurd (claiming_stays members m flat claims w.neutral x) (by rw [silent]; simp)
+          | true => exact absurd (claiming_stays members m flat claims x) (by rw [silent]; simp)
         have obj : a.member i.val = some (chosen a s.user s.demand) := by rw [num]; exact placed
         have same : ∀ n, got admitted n = got c n ∨ got c n = none ∧ False ∨ got admitted n = got c n := by
           intro v
@@ -483,7 +481,7 @@ theorem serve_exact (w : World (σ := σ) members m raise a us place) {t : Table
         have quiet_ : claimed.contested.1 = false := by
           cases x : claimed.contested.1 with
           | false => rfl
-          | true => exact absurd (claiming_stays members m flat claims w.neutral x) (by rw [silent]; simp)
+          | true => exact absurd (claiming_stays members m flat claims x) (by rw [silent]; simp)
         obtain ⟨row,symbols,defs,_⟩ := w.rows _ _ obj
         obtain ⟨o_,call,rows⟩ := named
         cases ok_inj (call.symm.trans symbols)
@@ -491,7 +489,7 @@ theorem serve_exact (w : World (σ := σ) members m raise a us place) {t : Table
         have unloaded : chosen a s.user s.demand ∉ live ++ done := fun l => by
           have := (at_.flag _ _ obj).2 l
           rw [num,off'] at this; cases this
-        obtain ⟨p2,r2⟩ := w.neutral.note _ _ _ _ _ note
+        obtain ⟨p2,r2⟩ := noted_same note
         obtain ⟨known',own1,own2,taken',owned⟩ := owns_exact (after := claimed) w.seated w.base w.distinct (w.leads _ _ _ at0) at0.order unloaded known stands.entry stands.kind obj gives admits
           (p2.trans p1) (r2.trans r1) (defs t rs ks rows_ keys_) done_ stays quiet_ fun _ => rfl
         cases raised with
@@ -720,7 +718,7 @@ open Classical in
 /-- **One call of `speculate` is a run of the model.** `slots` stand for the queue from `head` on, and `new` for what the call adds. -/
 theorem batch_exact (w : World (σ := σ) members m raise a us place) {t later : Table} {live : List Object} {head head' : Std.Usize} {c c' : Chosen (σ := σ)}
     {queue queue' : alloc.vec.Vec Entry} {flags flags' : Slice Bool} {claimed added} (batch : Batch members names m rename why t later head c queue flags head' c' queue' flags' claimed added)
-    (at0 : At a t live flags) (known : Known a live c) (silent : c'.contested.1 = false) (raised : Raised members m raise t (claimed.map Prod.snd) later)
+    (at0 : At a t live flags) (known : Known a live c) (silent : c'.contested.1 = false) (shadow : c'.group_shadows.entries = []) (raised : Raised members m raise t (claimed.map Prod.snd) later)
     {slots : List Slot} {u : List (Option Std.Usize)} (entries : slots.map Slot.entry = queue.val.drop head.val) (each : List.Forall₂ (Ready a start place) u slots)
     (early : ∀ s ∈ slots.tail, s.entry.after_provider = false)
     (shared : ∀ s, slots[0]? = some s → s.entry.wanted t flags = ok none → s.entry.after_provider = true → s.entry.in_group = true → chosen a s.user s.demand ∈ live)
@@ -768,7 +766,7 @@ theorem batch_exact (w : World (σ := σ) members m raise a us place) {t later :
   -- The references that were read, as slots.
   obtain ⟨founds,foundAs,founds_⟩ : ∃ founds : List (List Slot), List.Forall₂ (fun (x : Std.Usize × Std.Usize) f => ∃ o, a.member x.2.val = some o ∧
       Appended a t flags' (fun _ => none) x.2 o (hard o) f) claimed founds ∧ found = founds.map fun f => f.map Slot.entry := by
-    clear * - finds loads w
+    clear * - finds loads w shadow
     induction finds with
     | nil => exact ⟨[],.nil,rfl⟩
     | @cons x es out found one _ ih =>
@@ -784,7 +782,7 @@ theorem batch_exact (w : World (σ := σ) members m raise a us place) {t later :
         split <;> simp_all [Slice.len]; omega
       obtain ⟨ls,given,list⟩ := range_gives n (min row.1.val.length row.2.2.val.length) 0#usize (by rw [count]; simp)
       obtain ⟨entries',causes1,new,e,all,adds⟩ := rows_exact (own := fun _ => none) names ServeStep.range given (reads ls (by rw [list,List.range_eq_range']; rfl))
-        (fun F inst e h => w.shadow _ _ F inst e _ h) (fun _ _ _ _ _ _ _ h => by cases h) run
+        (fun _ _ _ _ => PickNotes.unshadowed shadow) (fun _ _ _ _ _ _ _ h => by cases h) run
       cases e
       refine ⟨new :: founds,.cons ⟨o,obj,adds⟩ h1,?_⟩
       rw [h2,all]; simp

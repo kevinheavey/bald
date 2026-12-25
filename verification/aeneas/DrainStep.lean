@@ -1,4 +1,5 @@
 import ClaimRows
+import PickNotes
 
 /-! Each step of the Rust drain is a step of the model `Drain`. The model was written by hand after the Rust; here the
 theorems about `serial_step`, `admits`, `claim_multi_names` and `append_rows` give its cases. The owners of the names
@@ -144,12 +145,15 @@ theorem refuse_exact (s : Seated a us place) {t old_ : Table} {live : List Objec
       rw [own_some entry many label_,old]
       simp [hj]
 
-/-- The two calls between `admits` and the claims change no provider and report nothing there. They only prepare messages and LLD's
-comparison. -/
-structure Neutral (M : Type) (members : core.ops.function.Fn M Std.Usize (Option Member)) : Prop where
-  note : ∀ (c c' : Chosen (σ := σ)) t q i, c.note_lld_pick t q i = ok c' → c'.providers = c.providers ∧ c'.contested = c.contested
-  cause : ∀ (c c' : Chosen (σ := σ)) t i (m : M) p at_ x, bald_resolve_extract_chosen.reasons.Chosen.extraction_cause members c t i m p at_ = ok (x,c') →
-    c'.providers = c.providers ∧ c'.contested = c.contested
+/-! The two calls between `admits` and the claims change no provider and report nothing there. -/
+
+omit [Calls σ] in
+theorem noted_same {c c' : Chosen (σ := σ)} {t : Table} {q i} (h : c.note_lld_pick t q i = ok c') : c'.providers = c.providers ∧ c'.contested = c.contested := by
+  obtain ⟨_,_,_,e⟩ := PickNotes.noted_only h; rw [e]; exact ⟨rfl,rfl⟩
+
+theorem caused_same {M : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {c c' : Chosen (σ := σ)} {t i} {m : M} {p at_ x}
+    (h : bald_resolve_extract_chosen.reasons.Chosen.extraction_cause members c t i m p at_ = ok (x,c')) : c'.providers = c.providers ∧ c'.contested = c.contested := by
+  obtain ⟨_,e⟩ := PickNotes.caused_only h; rw [e]; exact ⟨rfl,rfl⟩
 
 /-- The member that the table has for a name of several archives, the one that LLD loads, is the first in the command. -/
 def Leads (a : Archives) (t : Table) : Prop := ∀ (q : Entry) (i : Std.Usize) k, a.entry k = some q.entry → several q.entry = true → q.upgrade_common = false →
@@ -325,7 +329,7 @@ theorem owns_exact (s : Seated a us place) (base : Built a a.base) (distinct : D
 /-- **The step that loads a member is a step of the model.** `later` is the table after the names of the member are raised. The
 hypotheses about the rows of the member are those of `append_rows`. -/
 theorem load_exact {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))}
-    (neutral : Neutral (σ := σ) M members) (s : Seated a us place) (base : Built a a.base) (distinct : Distinct a) {t later : Table} (leads : Leads (σ := σ) a t)
+    (s : Seated a us place) (base : Built a a.base) (distinct : Distinct a) {t later : Table} (leads : Leads (σ := σ) a t)
     {live : List Object} {flags flags' : Slice Bool} {c admitted after : Chosen (σ := σ)} {slot : Slot} {m : M} {rename : R} {why : Bool} {i position : Std.Usize} {o : Object}
     {queue queue' : alloc.vec.Vec Entry} {causes causes' : Causes} {row : Member}
     (now : At a t live flags) (known : Known a live c) (entry : a.entry slot.demand.ref.key = some slot.entry.entry)
@@ -336,7 +340,7 @@ theorem load_exact {M R : Type} {members : core.ops.function.Fn M Std.Usize (Opt
     (symbols : members.call m i = ok (some row)) (defs : Names (σ := σ) a t row o) (silent : after.contested.1 = false)
     (next : At a later (live ++ [o]) flags')
     (reads : ∀ rs : List Std.Usize, rs.map (·.val) = List.range (min row.1.val.length row.2.2.val.length) → Reads a row.1 row.2.2 rs (hard o))
-    (shadow : ∀ (F : Type) (inst : core.ops.function.FnOnce F Unit Bool) e (h : F), Chosen.group_shadow inst after later.order e i h ≠ ok true)
+    (shadow : after.group_shadows.entries = [])
     (quiet : ∀ d ∈ hard o, Quiet a later (ownOf a after) i o d) :
     ∃ new, queue'.val = queue.val ++ new.map Slot.entry ∧ Known a (live ++ [o]) after ∧ Appended a later flags' (ownOf a after) i o (hard o) new ∧ ∀ slots result,
       Drain a start (live ++ [o]) (slots ++ new) (ownOf a after) result → Drain a start live (slot :: slots) (ownOf a c) result := by
@@ -347,8 +351,8 @@ theorem load_exact {M R : Type} {members : core.ops.function.Fn M Std.Usize (Opt
   | Err x => obtain ⟨_,h⟩ := rest; cases h
   | Ok _ =>
     obtain ⟨commons,n,r,size,rfl,rows,_⟩ := rest
-    obtain ⟨p1,r1⟩ := neutral.note _ _ _ _ _ note
-    obtain ⟨p2,r2⟩ := neutral.cause _ _ _ _ _ _ _ _ cause_
+    obtain ⟨p1,r1⟩ := noted_same note
+    obtain ⟨p2,r2⟩ := caused_same cause_
     have providers : before.providers = admitted.providers := p2.trans p1
     have reported : before.contested = admitted.contested := r2.trans r1
     obtain ⟨scan,rs,ks,_,rows_,keys_,done,stays⟩ := claims_exact claim
@@ -361,7 +365,7 @@ theorem load_exact {M R : Type} {members : core.ops.function.Fn M Std.Usize (Opt
       rw [size]
       exact least _ _
     obtain ⟨ls,given,list⟩ := range_gives n (min row.1.val.length row.2.2.val.length) 0#usize (by rw [count]; simp)
-    obtain ⟨entries',causes1,new,e,all,adds⟩ := rows_exact names range given (reads ls (by rw [list,List.range_eq_range']; rfl)) shadow quiet rows
+    obtain ⟨entries',causes1,new,e,all,adds⟩ := rows_exact names range given (reads ls (by rw [list,List.range_eq_range']; rfl)) (fun _ _ _ _ => PickNotes.unshadowed shadow) quiet rows
     cases e
     refine ⟨new,all,known2,adds,fun slots result drain => ?_⟩
     exact .load (mid := ownOf a admitted) now wants member passed (fun h => ⟨fun _ _ x => (Option.some_ne_none _ (x.symm.trans (own1 h).1)).elim,(own1 h).2⟩) own2 taken owned next adds drain

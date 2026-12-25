@@ -330,8 +330,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
 
 - `drain_with_threshold`, `serial_step`, `append_rows` and the claims of `Chosen` (`admits`, `claim_names`, `note_defined`) take the
   steps of `Drain`. [LoadedMembers](../verification/aeneas/LoadedMembers.lean) proves this where no COMMON symbol waits for a definition, except for
-  `note_defined`, which reports through an atomic. It still assumes that `note_lld_pick` and `extraction_cause` change no
-  provider, and that the member in a name's own entry is its first in the command.
+  `note_defined`, which reports through an atomic. It assumes that no input in a group defines a name after its first provider
+  (`group_shadows` is empty), and that the member in a name's own entry is its first in the command.
 - After a member is loaded, each name's byte in the table holds its strongest definition in the loaded files, and the
   member's flag is set (`At`). [TableWrites](../verification/aeneas/TableWrites.lean) proves this for the byte if each write
   stores what `Definition::promotion` returns. The write goes through an atomic, which the translation does not show.
@@ -358,9 +358,12 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   order, for links without COMMON symbols and without a name in two members of one archive. It starts with the open references of the
   named files (`Seed`). The loop and its start are the translated Rust (`scan_run`), and each round is a step of `Replay`
   ([ScanReplay](../verification/aeneas/ScanReplay.lean)). The translation shows the table as the same value in every round, because its
-  bytes are atomics, so `scan_loads` is about rounds between which the table changes (`Rounds`). It assumes the calls in `Inputs` that no
-  proof covers, that no visit is skipped (`ScanDrop.Open`), and that no open reference of a loaded member leads back to an archive that
-  GNU ld has passed for good (`Calm`). It says nothing about the references that `take_late_references` puts aside.
+  bytes are atomics, so `scan_loads` is about rounds between which the table changes (`Rounds`). It assumes that there is no linker
+  script, that no input in a group defines a name after its first provider (`group_shadows` is empty), and in `Calm` that `GroupPasses`
+  skips no visit that the scan takes, that no named file has a deferred COMMON symbol, and that no open reference of a loaded member
+  leads back to an archive that GNU ld has passed for good. It says nothing about the references that `take_late_references` puts aside.
+  Without a script the archive walk (`MapWalk`) then [holds back nothing](../verification/aeneas/ScanScript.lean), and what `Chosen` notes
+  for LLD and for messages [changes no choice](../verification/aeneas/PickNotes.lean).
   It needs no assumption that a name is uncontested: `Replay` says what `admits` and `after_provider` check, and
   [its proof](../verification/LinkResolveReplay.lean) shows that this is enough.
   The queue gives each reference its turn when the scan
