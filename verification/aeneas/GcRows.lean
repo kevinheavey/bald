@@ -49,6 +49,7 @@ theorem expanded_uses {b c : ByteArray} {f g : FileInfo} (ok : StaticRelocations
     obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
     obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
     obtain ⟨_,uses,ok⟩ := CoreLink.bind_ok.mp ok
+    obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
     obtain ⟨one,two⟩ := Prod.mk.inj (Except.ok.inj ok)
     rw [one,two] at uses
     have uses : StaticRelocations.sameUses b c f g = true := by
