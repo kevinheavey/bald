@@ -22018,7 +22018,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-names"
-version = "13.0.0"
+version = "13.1.0"
 dependencies = [
  "bald-coff",
  "bald-demangle",
