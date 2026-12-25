@@ -124,12 +124,12 @@ modules = { Straight = [], IteratorStream = [], ScanOn = [], ParseRun = [], Part
 
 # Each section of an object gets its place, one after the other. What it calls to choose one is proved under the two entries above.
 [elf-replace-plan]
-roots = ["crate::place_all"]
-include = ["bald_elf_types::_", "bald_elf_replace_elf::Elf", "bald_elf_replace_elf::Section", "bald_elf_replace_elf::Segment", "bald_elf_replace_copies::entry::_", "bald_elf_replace_object::Object", "bald_elf_replace_spans::cursor::Cursor", "bald_elf_replace_spans::cursor::_::end"]
-opaque = ["crate::template_place", "crate::unfolded"]
+roots = ["crate::lay_out"]
+include = ["bald_elf_replace_image::Image", "bald_elf_types::_", "bald_elf_replace_elf::Elf", "bald_elf_replace_elf::Section", "bald_elf_replace_elf::Segment", "bald_elf_replace_copies::entry::_", "bald_elf_replace_object::Object", "bald_elf_replace_spans::cursor::Cursor", "bald_elf_replace_spans::cursor::_::end"]
+opaque = ["crate::template_place", "crate::unfolded", "crate::unnamed"]
 arbitrary = true
 cases = "ObjectPlacesCases"
-modules = { Straight = [], IteratorStream = [], ParseRun = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], ScanOn = [], RangeSteps = [], ObjectPlaces = ["of_exact", "place_all_known"] }
+modules = { Straight = [], IteratorStream = [], ParseRun = [], PartialLoop = [], IteratorIndex = [], YieldLoop = [], ScanOn = [], RangeSteps = [], ObjectPlaces = ["of_exact", "place_all_known"], ObjectLaid = ["laid_known", "all_known"] }
 
 [elf-replace-plan.models]
 "std.collections.hash.map.HashMap.contains_key" = "fun m k => do let o ← std.collections.hash.map.search coreborrowBorrowInst corecmpEqInst1 k m.entries; ok o.isSome"
