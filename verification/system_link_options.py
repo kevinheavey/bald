@@ -975,6 +975,42 @@ def foreign(bench):
     run(bench.linkers["reference"], "--flavor", "ld.lld", "-shared", where/"in.o", f"--version-script={where/'map'}", "-o", where/"bad", failure="in LLD's mode")
 
 
+def sorted_sections(bench):
+    """--sort-section orders the input sections in an output section by name or alignment, and leaves constructors and pieces of functions alone."""
+    where = Path("sorted")
+    where.mkdir()
+    tail = '.section .note.GNU-stack,"",@progbits\n'
+    kinds = {".text": '"ax",@progbits', ".data": '"aw",@progbits', ".rodata": '"a",@progbits', ".bss": '"aw",@nobits', ".tdata": '"awT",@progbits', "mine": '"aw",@progbits'}
+    aligns = {"in": (4, 64, 16), "more": (8, 128, 32)}
+    for file, sizes in aligns.items():
+        text = "".join(f'.section {kind}{end if kind != "mine" else ""},{flags}\n.balign {align}\n.globl {file}_{kind.strip(".")}{n}\n{file}_{kind.strip(".")}{n}: .skip 8\n'
+                       for kind, flags in kinds.items() for n, (end, align) in enumerate(zip((".b", ".a", ""), sizes)))
+        # The program returns 7 if both functions run in this order. The pieces of .init fall through to each other.
+        text += f'.section .init_array,"aw"\n.balign 8\n.quad {file}_run\n.section .init,"ax",@progbits\n.p2align {4 if file == "more" else 0}\nnop\n.text\n.globl {file}_run\n{file}_run: '
+        text += ("movl $3,state(%rip)\nret\n" if file == "in" else "shll state(%rip)\nincl state(%rip)\nret\n")
+        (where/f"{file}.s").write_text(text+(".globl state\n.bss\n.balign 4\nstate: .skip 4\n" if file == "in" else "")+tail)
+        run("as", where/f"{file}.s", "-o", where/f"{file}.o")
+    (where/"main.c").write_text("extern int state; int main(void) { return state; }\n")
+    run("gcc", "-c", where/"main.c", "-o", where/"main.o")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for order in ([], ["--sort-section=name"], ["--sort-section", "alignment"], ["--sort-section=name", "--sort-section=alignment"]):
+        found = {}
+        for who, linker in (("gnu", bench.linkers["gnu"]), ("reference", bench.linkers["reference"]), ("bald", renamed)):
+            run(linker, *order, "-e", "in_run", where/"in.o", where/"more.o", "-o", where/"out")
+            names = run("nm", "-n", where/"out").split()
+            found[who] = {kind: [n for n in names if re.fullmatch(rf"(in|more)_{kind}\d", n)] for kind in ("text", "data", "rodata", "bss", "tdata", "mine")}
+        require(found["gnu"] == found["bald"] and (not order or found["gnu"] == found["reference"]), (order, found))
+        require(found["gnu"]["data"][0] == ("more_data1" if "alignment" in " ".join(order) else "in_data2"), (order, found["gnu"]))
+        for extra in ([], ["-static"], ["-pie"]):
+            bench.link("reference", Path("sorted.out"), "gcc", *extra, where/"main.o", where/"in.o", where/"more.o", *(f"-Wl,{o}" for o in order[-1:] if "=" in o))
+            got = subprocess.run([Path("sorted.out").resolve()], timeout=30).returncode
+            require(got == 7, (order, extra, got))
+    reference = bench.linkers["reference"]
+    run(reference, "--sort-section=size", where/"in.o", "-o", where/"bad", failure="expected name or alignment")
+    run(reference, "--sort-section=name", "-Ttext=0x500000", "-e", "in_run", where/"in.o", "-o", where/"bad", failure="--sort-section is not supported with a script")
+
+
 # Inputs and options with --undefined-glob, and the names in the order of their addresses in LLD's mode and in GNU ld's, where Bald
 # has the option too. Without a second list, both are the same up to order.
 GLOBBED = [
@@ -1252,7 +1288,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, walked, threaded, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, noted, concealed, exported, foreign, globbed, forced, retained, copied, fixed, tuned, dashes, strangers))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, walked, threaded, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, noted, concealed, exported, foreign, sorted_sections, globbed, forced, retained, copied, fixed, tuned, dashes, strangers))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 
