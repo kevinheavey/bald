@@ -90,7 +90,9 @@ pub fn finish_empty(
 /// Where the default script puts `_edata` and, before its alignment, `_end`
 /// in the finished image `script` only assigns after. Without writable file
 /// contents outside `relro` the data segment still starts at `cursor`.
-/// Also whether GNU ld's `starts` (`-Tbss`) place `.bss` away from the data.
+/// Also `__bss_start` where it is not simply the address of the zeros: GNU ld's
+/// `starts` (`-Tbss`) move `.bss` alone, and the aligned place of an empty
+/// `.bss` counts too. GNU ld's `_edata` lies before a `.bss` with file contents.
 #[cold]
 pub fn data_ends(
     script: &Sections,
@@ -99,7 +101,7 @@ pub fn data_ends(
     cursor: Cursor,
     relro: std::ops::Range<u64>,
     starts: &[(String, u64)],
-) -> Option<(u64, u64, bool)> {
+) -> Option<(u64, u64, Option<u64>)> {
     const LARGE: u64 = 1 << 28;
     if !script.only_assigns_after_default() {
         return None;
@@ -109,24 +111,40 @@ pub fn data_ends(
             s.flags & SHF_ALLOC != 0 && s.size != 0 && !(s.flags & SHF_TLS != 0 && s.is_nobits()) && s.rank != 99
         })
     };
+    let is_bss = |s: &bald_layout_merge_types::OutputSection| !script.lld && s.name.as_ref() == b".bss";
     let mut initialized = image().filter(|s| {
-        !s.is_nobits() && !relro.contains(&s.addr) && (cursor.arch != Arch::X86_64 || s.flags & LARGE == 0)
+        !s.is_nobits()
+            && !is_bss(s)
+            && !relro.contains(&s.addr)
+            && (cursor.arch != Arch::X86_64 || s.flags & LARGE == 0)
     });
     let last = initialized.next_back()?;
     let end = last.addr + last.size;
-    let bss = image().filter(|s| s.is_nobits() && s.flags & SHF_WRITE != 0).map(|s| s.addr).min();
-    let edata = match bss {
-        _ if let Some(end) = bald_layout_symbol_range::small_zeros_end(cursor.arch, image()) => end,
-        _ if last.flags & SHF_WRITE != 0 => end,
+    let placed =
+        !script.lld && starts.iter().any(|(name, _)| name == ".bss" || name == ".sbss" && cursor.arch.is_riscv());
+    let zeros = image().filter(|s| (s.is_nobits() || is_bss(s)) && s.flags & SHF_WRITE != 0).map(|s| s.addr).min();
+    let small = bald_layout_symbol_range::small_zeros_end(cursor.arch, image());
+    let stocked = last.flags & SHF_WRITE != 0;
+    let edata = match zeros {
+        _ if let Some(end) = small => end,
+        _ if stocked => end,
         // RELRO sections already begin the data segment.
-        None if relro.end > end => relro.end,
-        None => cursor.empty(end.max(relro.end), last.perm_for(false)),
-        Some(bss) => cursor.bounds(end.max(relro.end), last.perm_for(false), 1).0.min(bss),
+        None if relro.end > end && !placed => relro.end,
+        None if !placed => cursor.empty(end.max(relro.end), last.perm_for(false)),
+        Some(zeros) if !placed => cursor.bounds(end.max(relro.end), last.perm_for(false), 1).0.min(zeros),
+        _ => cursor.bounds(end.max(relro.end), last.perm_for(false), 1).0,
+    };
+    let bss = outputs.iter().find(|s| is_bss(s));
+    let empty = bss.is_none_or(|s| s.size == 0);
+    let start = if small.is_some() && empty {
+        None
+    } else if placed || empty && stocked && zeros.is_none() {
+        Some(edata.next_multiple_of(bss.map_or(1, |s| s.align.max(1))))
+    } else {
+        None
     };
     let image_end = image().next_back().filter(|s| !std::ptr::eq(*s, last) && !relro.contains(&s.addr));
-    let bss_placed =
-        !script.lld && starts.iter().any(|(name, _)| name == ".bss" || name == ".sbss" && cursor.arch.is_riscv());
-    Some((edata, image_end.map_or(edata, |s| s.addr + s.size), bss_placed))
+    Some((edata, image_end.map_or(start.unwrap_or(edata), |s| s.addr + s.size), start))
 }
 
 /// GNU omits empty explicitly placed outputs from LOADs, but their input

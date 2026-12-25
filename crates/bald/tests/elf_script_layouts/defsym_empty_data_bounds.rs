@@ -118,6 +118,33 @@ fn an_expression_sees_bss_start_behind_the_data_with_tbss() {
     }
 }
 
+/// GNU ld aligns `__bss_start` like a `.bss` that `-Tbss` moves away or that
+/// is empty, and sets `_edata` before a `.bss` with bytes. The values of an
+/// expression did not follow these rules, unlike the names themselves.
+#[test]
+fn expressions_see_the_names_around_an_unusual_bss() {
+    let dir = &scratch_dir();
+    let placed = "-Tbss=0x500000";
+    for (option, body, [data, bss, end]) in [
+        (placed, ".data\n.quad 1\n.bss\n.balign 64\n.zero 8\n", [0x402008, 0x402040, 0x500008]),
+        (placed, ".data\n.quad 1\n.bss\n.balign 64\n", [0x402008, 0x402040, 0x402040]),
+        ("-static", ".data\n.quad 1\n.bss\n.balign 64\n", [0x402008, 0x402040, 0x402040]),
+        ("-static", ".data\n.quad 1\n.section .bss.x,\"aw\",@progbits\n.quad 2\n", [0x402008, 0x402008, 0x402010]),
+        (placed, ".section .bss.x,\"aw\",@progbits\n.quad 2\n", [0x402000, 0x402000, 0x500008]),
+        // Data below the RELRO sections.
+        ("-Tdata=0x300000", ".data\n.quad 1\n.section .init_array,\"aw\"\n.quad 1\n", [0x300008; 3]),
+    ] {
+        std::fs::write(dir.join("a.s"), format!(".globl _start\n_start: nop\n{body}")).unwrap();
+        Command::new("as").current_dir(dir).args(["a.s", "-o", "a.o"]).checked_output();
+        for (name, expected) in [("_edata", data), ("__bss_start", bss), ("_end", end)] {
+            let args = ["-m", "elf_x86_64", option];
+            let expression = value(dir, &args, &format!("--defsym=x={name}+0"));
+            let names = (symbol(&dir.join("exe"), name), expression);
+            assert_eq!(names, (expected, expected), "{name} {option} {body}");
+        }
+    }
+}
+
 /// GNU ld's `_edata` and `__bss_start` where `.sbss` holds the only zeros:
 /// behind it on ppc64, whose script has `.sbss` ahead of `.data`, and at it
 /// elsewhere. A writable note ahead of the code is not the data's start.
