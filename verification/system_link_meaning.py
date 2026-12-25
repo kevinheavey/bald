@@ -265,12 +265,6 @@ def damages(data, program):
             if 0x6ffffff0 in tags:
                 at = near(tags[0x6ffffff0][1])+2*row[3]
                 change("hidden version of a copied variable", "<H", at, u("<H", data, at)[0] | 0x8000)
-        # The same for the address of a library's function that the program compares.
-        for at in range(near(tags[6][1])+24, near(tags[6][1])+24*(1+max((r[3] for r in rows), default=0)), 24):
-            if u("<H", data, at+6)[0] == 0 and u("<Q", data, at+8)[0]:
-                change("unknown binding of a function's address", "B", at+4, data[at+4] & 15 | 0x50)
-                change("hidden address of a function", "B", at+5, 2)
-                break
         # A kind that glibc refuses, a name outside of the table, and none where one is needed.
         row = next((r for r in rows if r[2] == 6), None)
         if row and row[3]:
@@ -594,6 +588,19 @@ def details(linkers, checker, folder):
         struct.pack_into("<I", data, data.index(b"\x48\xc7\xc0\0\0\0\0")+3, 0x1234)
         if not refuses(checker, folder, args, f"optional-{who}", data):
             wrong.append((who, "optional"))
+        # The address of a library's function, in a row that glibc passes over. The library then has another address for it.
+        run("as", "-o", folder/"a.o", source=f".globl _start\n_start: movq $foo,%rax\ncall *%rax\nret\n{note}")
+        args = ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", folder/"a.o", folder/"l.so"]
+        run(*linkers[who], *args, "-o", folder/f"address-{who}")
+        data = bytearray((folder/f"address-{who}").read_bytes())
+        shown = subprocess.run(["readelf", "-SW", "--dyn-syms", folder/f"address-{who}"], text=True, capture_output=True, check=True).stdout
+        at = int(re.search(r" \.dynsym +DYNSYM +\w+ (\w+)", shown)[1], 16)+24*int(re.search(r"^ *(\d+): .* UND foo", shown, re.M)[1])
+        assert data[at+4:at+6] == b"\x12\0" and any(data[at+8:at+16])
+        for i, new in ((4, 0x52), (4, 2), (5, 2)):
+            bad = data[:]
+            bad[at+i] = new
+            if not refuses(checker, folder, args, f"address-{who}", bad):
+                wrong.append((who, "address", i, new))
         args = ["-shared", "--defsym", "five=5", folder/"l.o"]
         run(*linkers[who], *args, "-o", folder/f"number-{who}")
         data = bytearray((folder/f"number-{who}").read_bytes())
