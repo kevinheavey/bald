@@ -221,6 +221,7 @@ end LayoutResult
 `Excused` allows. -/
 structure LayoutClaim (layout : LayoutInput → Option LayoutResult) (usual : LayoutInput → Prop) : Prop where
   sound : ∀ x l, usual x → layout x = some l → l.Serves x
-  complete : ∀ x, usual x → x.load < 2^40 → (layout x).isSome
+  /-- Bald numbers sections in 32 bits. -/
+  complete : ∀ x, usual x → x.load < 2^40 → x.parts.length+x.extras.length+x.names.length < 2^31 → (layout x).isSome
 
 end SystemLink.Stages
