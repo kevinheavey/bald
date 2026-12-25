@@ -139,6 +139,9 @@ impl<'a> LinkerNames<'a, '_> {
             return Some(self.bounds::<true>(section).1);
         }
         match name {
+            // A script can place `.dynamic` in a program that has no such table, for example after `--as-needed` dropped its only
+            // library. Startup code takes a null `_DYNAMIC` as the sign of that.
+            b"_DYNAMIC" if self.layout.dyn_info.is_none() && !self.lld => Some(0),
             b"_DYNAMIC" => Some(self.bounds::<false>(b".dynamic").0),
             b"_PROCEDURE_LINKAGE_TABLE_" => {
                 match plt_base(self.prep.arch, |name| self.symbols.by_name.get(name).copied()) {
