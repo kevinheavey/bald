@@ -266,6 +266,8 @@ private theorem view_steps {b : ByteArray} {v : View} (ok : View.read b .x86 non
 
 variable {b : ByteArray} {v : View}
 
+theorem linked_reads (ok : View.read b .x86 none = .ok v) : Reads b v := (view_steps ok).1
+
 theorem linked_tags (ok : View.read b .x86 none = .ok v) : v.tags = tags b ∧ ∃ h, (headers b).filter (·.kind == 2) = [h] := by
   obtain ⟨r,dyn,s⟩ := view_steps ok
   have one := s.one
@@ -624,6 +626,4 @@ theorem linked_symbol {moves : Bool} (k : Mappable moves b) (ok : View.read b .x
     · unfold nameRow; simp [none_]
     · unfold nameRow; simp [none_]
 
-#print axioms linked_entries
-#print axioms linked_symbol
 end Short

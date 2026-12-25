@@ -510,8 +510,4 @@ theorem sysv_searchable (k : Mappable moves b) (r : Reads b v) {p : Nat} {t : Ta
   · obtain ⟨rows,walked,_⟩ := from_ j lt
     exact (chain_ends g _ _ walked).2
 
-#print axioms sysv_searchable
-#print axioms gnu_rows
-#print axioms sysv_rows
-#print axioms gnu_searchable
 end Short
