@@ -25,7 +25,8 @@ structure Stubs (Same : GotTarget → GotTarget → Prop) (t : IpltTable) : Prop
 /-- `try_add` gives a name the next slot, or leaves it with the one it has. -/
 theorem added {Same : GotTarget → GotTarget → Prop} (refl : ∀ k, Same k k) {t : IpltTable} (h : Stubs Same t) (k : GotTarget) (few : t.keys.val.length < 2^32-1) :
     ∃ u, IpltTable.try_add t k = ok (true,u) ∧ Stubs Same u ∧ (∀ j, look u.slots j = if j = k ∧ look t.slots k = none then some ⟨BitVec.ofNat 32 t.keys.val.length⟩ else look t.slots j) ∧
-      u.keys.val = (if look t.slots k = none then t.keys.val ++ [k] else t.keys.val) ∧ u.canonical = t.canonical ∧ u.resolver_words = t.resolver_words := by
+      u.keys.val = (if look t.slots k = none then t.keys.val ++ [k] else t.keys.val) ∧ u.canonical = t.canonical ∧ u.resolver_words = t.resolver_words ∧
+      u.slots.entries.length ≤ t.slots.entries.length + 1 := by
   have wide : 2^32-1 ≤ Std.Usize.max := by scalar_tac
   have fit : t.keys.val.length ≤ Std.U32.max := by scalar_tac
   unfold IpltTable.try_add
@@ -36,7 +37,7 @@ theorem added {Same : GotTarget → GotTarget → Prop} (refl : ∀ k, Same k k)
       intro x
       have : t.slots.entries.findIdx? (fun e => decide (k = e.1)) = none := by simpa [look] using x
       rw [this] at at_; cases at_
-    exact ⟨t,by simp [std.collections.hash.map.Entry.entries],h,fun j => by simp [yes],by simp [yes],rfl,rfl⟩
+    exact ⟨t,by simp [std.collections.hash.map.Entry.entries],h,fun j => by simp [yes],by simp [yes],rfl,rfl,by omega⟩
   | none =>
     have no : look t.slots k = none := by simpa [look] using at_
     obtain ⟨v,push,vv⟩ := Straight.result (alloc.vec.Vec.push_spec t.keys k (by omega))
@@ -49,7 +50,7 @@ theorem added {Same : GotTarget → GotTarget → Prop} (refl : ∀ k, Same k k)
     have value : (⟨BitVec.ofNat 32 t.keys.val.length⟩ : Std.U32).val = t.keys.val.length := by
       show (BitVec.ofNat 32 _).toNat = _
       rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-    refine ⟨{t with slots := ⟨(k,⟨BitVec.ofNat 32 t.keys.val.length⟩) :: t.slots.entries⟩,keys := v},?_,?_,fun j => ?_,by simp [no,vv],rfl,rfl⟩
+    refine ⟨{t with slots := ⟨(k,⟨BitVec.ofNat 32 t.keys.val.length⟩) :: t.slots.entries⟩,keys := v},?_,?_,fun j => ?_,by simp [no,vv],rfl,rfl,by simp⟩
     · simp [slot,std.collections.hash.map.VacantEntry.insert,push,std.collections.hash.map.Entry.entries]
     · constructor
       · intro i j key
@@ -90,8 +91,8 @@ theorem searched {V : Type} (m : std.collections.hash.map.HashMap GotTarget V) (
 theorem inserted {K V : Type} [DecidableEq K] (eq : core.cmp.Eq K) (m : std.collections.hash.map.HashMap K V) (k : K) (v : V)
     (same : ∀ x, eq.partialEqInst.eq k x = ok (decide (k = x))) {S H : Type} {b c} :
     ∃ m', std.collections.hash.map.HashMap.insert (S := S) (Clause2_Hasher := H) eq b c m k v = ok (look m k,m') ∧
-      ∀ j, look m' j = if j = k then some v else look m j := by
-  refine ⟨⟨(k,v) :: m.entries.filter fun e => decide (k ≠ e.1)⟩,?_,fun j => ?_⟩
+      (∀ j, look m' j = if j = k then some v else look m j) ∧ m'.entries.length ≤ m.entries.length + 1 := by
+  refine ⟨⟨(k,v) :: m.entries.filter fun e => decide (k ≠ e.1)⟩,?_,fun j => ?_,by simpa using List.length_filter_le _ _⟩
   · have old : std.collections.hash.map.search (core.borrow.Borrow.Blanket K) eq k m.entries = ok (look m k) :=
       found _ m k same
     simp only [std.collections.hash.map.HashMap.insert,old,bind_ok]
@@ -102,11 +103,11 @@ theorem inserted {K V : Type} [DecidableEq K] (eq : core.cmp.Eq K) (m : std.coll
     split <;> rfl
 
 /-- The slot of a name as an index. -/
-private theorem index_slot (s : IpltSlotId) : ∃ i, IpltSlotId.index s = ok i ∧ i.val = s.val := Straight.result (by
+theorem index_slot (s : IpltSlotId) : ∃ i, IpltSlotId.index s = ok i ∧ i.val = s.val := Straight.result (by
   unfold IpltSlotId.index
   step*)
 
-private theorem took {l : List GotTarget} {n : Nat} {k : GotTarget} {ks : List GotTarget} (d : l.drop n = k :: ks) : n < l.length ∧ l.take (n+1) = l.take n ++ [k] := by
+theorem took {α : Type} {l : List α} {n : Nat} {k : α} {ks : List α} (d : l.drop n = k :: ks) : n < l.length ∧ l.take (n+1) = l.take n ++ [k] := by
   have inside : n < l.length := by
     by_contra out; rw [List.drop_eq_nil_of_le (by omega)] at d; cases d
   rw [List.drop_eq_getElem_cons inside,List.cons.injEq] at d
