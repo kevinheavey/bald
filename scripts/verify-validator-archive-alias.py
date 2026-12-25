@@ -75,7 +75,8 @@ def replay(work, driver, validator, variant):
             changed = bytearray((work / "out").read_bytes())
             wrong_alias(work, changed)
             (work / "damaged").write_bytes(changed)
-            validate("damaged", "changed caller instructions")
+            # The start still calls strong at its own address.
+            validate("damaged", "two addresses for strong.o:(.text.strong)")
     print(driver.name, work.name, "verified cold,", "fallback" if inherited else "replacement",
           "and", "replacement" if traceable else "fallback")
 
