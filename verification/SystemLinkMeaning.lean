@@ -180,8 +180,9 @@ def loaded : Bool := c.shared || c.view.interp.isSome
 /-- The loader chooses the definition. Without one, a missing name stays missing. -/
 def dynamic (k : Key) : Bool := c.plan.dynamic k && (c.place k != .missing || c.loaded)
 
-/-- An indirect function of this file. Its resolver returns the address to use. -/
-def indirect (k : Key) : Bool := c.plan.kind k == 10 && !c.dynamic k
+/-- An indirect function that this file may bind to itself. Its resolver returns the address to use. With an option such as
+`-Bsymbolic`, a file can do so in some places and leave the function to the loader in others, as those of GNU ld do. -/
+def indirect (k : Key) : Bool := c.plan.kind k == 10 && (!c.dynamic k || !(c.options.symbolic matches .none))
 
 /-- An input section as the inputs have it. A linker can change instructions, but not other contents. -/
 def data (i : Nat) : Contribution :=

@@ -996,6 +996,7 @@ QEMU runs programs of all machines but x32, which needs a kernel. Debian's knows
   refuses references to it.
 - GNU ld leaves an exported indirect function of a shared object to other modules with any `-Bsymbolic` option or dynamic list, unless it is
   protected. LLD does so for `-Bsymbolic-functions`.
+  GNU ld and Bald still bind its GOT word to the file itself if no code calls it through the PLT. The comparisons accept either.
 - `--flavor ld.lld` searches [in LLD's order](../verification/SystemLinkLazy.lean).
   An archive offers its members when it is read, and a strong reference before
   or after it takes one at once. A library stays if any object needs it. A test

@@ -24,8 +24,8 @@ def spots (c : Case) : HashMap (Section × Nat) Nat := Id.run do
       let places := match rule.value with
         | .address => match c.view.word c.bytes (base+r.offset) with
           | some (.moved n) => [(less (n-r.addend),r.addend)]
-          -- A resolver fills it.
-          | none => []
+          -- A resolver or the loader fills it, whatever is there now.
+          | none | some (.found ..) => []
           | _ => [(less (raw-r.addend),r.addend),(less (there-r.addend),r.addend)]
         | .relative => [(target,if d.code then r.addend+4 else r.addend)]
         -- Code of the large model counts from the start of the table.
