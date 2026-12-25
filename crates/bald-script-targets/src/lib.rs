@@ -21,6 +21,17 @@ impl InputFormatPolicy {
     }
 }
 
+/// The script format of an emulation of the OS ABI `osabi`: FreeBSD's x86 emulations
+/// (`elf_x86_64_fbsd`) have formats of their own.
+pub fn emulation_format(arch: Arch, osabi: Option<u8>) -> &'static str {
+    const FREEBSD: u8 = 9;
+    match (arch, osabi) {
+        (Arch::X86_64, Some(FREEBSD)) => "elf64-x86-64-freebsd",
+        (Arch::X86, Some(FREEBSD)) => "elf32-i386-freebsd",
+        _ => canonical_format(arch),
+    }
+}
+
 /// Canonical BFD spelling used by GNU's searched input-script compatibility test.
 pub fn canonical_format(arch: Arch) -> &'static str {
     match arch {
