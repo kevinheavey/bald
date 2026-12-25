@@ -46,10 +46,16 @@ def compare(args, directory, job):
     for n, (_, c) in enumerate(copies):
         files.append(path.with_name(f"{path.name}-copy{n}"))
         files[-1].write_bytes(c)
-    short = run(args.short, "--like", ",".join(map(str, [path, *files])), *words, cwd=directory, ok=False).stdout.splitlines()
     flavor = ["--flavor=ld.lld"] if linker == "lld" else []
-    p = run(args.meaning, "--copies", path, path, *files, "--", *flavor, *words, cwd=directory, ok=False)
-    detailed = (p.stdout or p.stderr).splitlines()
+    short, detailed = [], []
+    # Each checker keeps what it knows of the copies in memory, so it gets a few at a time. Both start with the good file.
+    for first in range(0, len(files), 30):
+        batch = files[first:first+30]
+        lines = run(args.short, "--like", ",".join(map(str, [path, *batch])), *words, cwd=directory, ok=False).stdout.splitlines()
+        short += lines if first == 0 else lines[1:]
+        p = run(args.meaning, "--copies", path, path, *batch, "--", *flavor, *words, cwd=directory, ok=False)
+        lines = (p.stdout or p.stderr).splitlines()
+        detailed += lines if first == 0 else lines[1:]
     for f in files:
         f.unlink()
     if len(detailed) != len(files)+1 or not detailed[0].startswith("means"):
@@ -81,7 +87,7 @@ def main():
         jobs += [(name, links.program(name, *ways[name][1], flags=ways[name][0]), damage)
                  for name, damage in (("fixed", dynamic.program_damage), ("packed", dynamic.packed_damage), ("pie", lambda path: []))]
         jobs += [("more", links.provider("-Wl,--hash-style=both", directory="more", flags=["-ftls-model=initial-exec"]), dynamic.other_damage)]
-        with ThreadPoolExecutor(3) as pool:
+        with ThreadPoolExecutor(2) as pool:
             for lines in pool.map(lambda job: compare(args, d, job), [(job, linker) for job in jobs for linker in linkers]):
                 print("\n".join(lines), flush=True)
 
