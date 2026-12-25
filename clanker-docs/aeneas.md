@@ -1007,6 +1007,7 @@ The suite replaced 379 Kani harnesses:
   sections at their ends (`notes_kept`). `drop_empty_sections` calls `drop_empty` unless no section is empty; its test for the empty sections to keep is not translated.
 - [Addressed](../verification/aeneas/Addressed.lean): the two functions that get the sections and segments to change after the address stage,
   `make_room` and `check_sections`, leave those of an ordinary x86-64 link as they are (`room_kept`, `check_kept`).
+  `header_table` drops an optional PT_PHDR exactly if no segment maps the program headers, and counts one header fewer (`table_mapped`).
 - [FinishPages](../verification/aeneas/FinishPages.lean): the page that the headers of an x86-64 link state, which is 4096 if the link does not name
   one (`stated_page`). The step changes no segment unless `-z common-page-size` made the pages larger than that.
 - [OrdinaryOptions](../verification/aeneas/OrdinaryOptions.lean): `options` gives a link the default addresses exactly if both page sizes are powers of
