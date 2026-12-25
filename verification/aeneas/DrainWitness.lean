@@ -36,7 +36,7 @@ theorem no_references {t : SeedNeeds.Table} {c : Chosen} {why : Bool} {i : Std.U
     split <;> simp_all [Slice.len]; omega
   obtain ⟨rs, gives_, rows_⟩ := ClaimRows.range_gives n (min r.1.val.length r.2.2.val.length) 0#usize (by rw [size]; simp)
   obtain ⟨_, _, qs, e, all, adds⟩ := rows_exact names ServeStep.range (own := fun _ => none) gives_ (reads none rfl rs (rows_.trans List.range_eq_range'.symm))
-    (fun _ _ _ _ => PickNotes.unshadowed shadow) (fun _ _ _ _ _ _ _ h => by cases h) run
+    (fun _ _ _ _ => PickNotes.unshadowed shadow) (fun d hd => by rw [hard_member ho] at hd; cases hd) (fun _ _ _ _ _ _ _ h => by cases h) run
   rw [hard_member ho] at adds
   cases adds
   cases e
@@ -276,7 +276,7 @@ theorem drains_loads {linked : List Object} (reference : LinkResolve.Links [] un
   · exact ⟨fun q h => by simpa [begun, vec] using h, by simp, rfl⟩
   · exact fun xs h => command xs h
   · refine ⟨by simp [begun, vec], by simp [begun, vec, slot], ?_, by simp⟩
-    refine .cons ⟨⟨.inr ⟨0#usize, rfl⟩, rfl, rfl, rfl, ⟨rfl, rfl⟩, ⟨mem 3#u32, rfl, ?_⟩, fun h => by cases h⟩, ?_, ?_⟩ .nil
+    refine .cons ⟨⟨.inr ⟨0#usize, rfl⟩, rfl, rfl, rfl, rfl, ⟨rfl, rfl⟩, ⟨mem 3#u32, rfl, ?_⟩, fun h => by cases h⟩, ?_, ?_⟩ .nil
     · rw [gives_slot]; rfl
     · rw [gives_slot]; exact (provides _).2.mpr rfl
     · rfl

@@ -1,4 +1,4 @@
-import EagerRows
+import EagerLibrary
 import SortBlocks
 
 /-! **`eager::collect` lists the symbols of the named files in the order in which the scan reads them**, on one thread and on several. -/
@@ -31,14 +31,37 @@ theorem read_exact {o : ScanOrder} {i : Std.Usize} {v} (run : o.read i = ok v) :
   have h2 := PartialLoop.got _ h2
   simp only [visitOf, h1, h2, Option.getD_some]
 
-/-- The events of one input: those of an object's global symbols, or none for an archive member. -/
+/-- The events of one input: those of an object's global symbols, those of a shared library, or none for an archive member. -/
 def Rows (ext : ExtractionInput (σ := σ) T) (names : Names R) (rename : R) (v : Visit) (f : T) (l : List Eager) : Prop :=
   (∃ obj, ext.extraction_view f = ok (.Object obj) ∧ List.Forall₂ (Said (σ := σ) names rename obj v) (obj.symbols.val.drop obj.first_global.val) l) ∨
-    (∃ a b c d, ext.extraction_view f = ok (.Summary a b c d true)) ∧ l = []
+    ((∃ a b c d, ext.extraction_view f = ok (.Summary a b c d true)) ∧ l = []) ∨
+    ∃ dso ks kept, ext.extraction_view f = ok (.Dso dso) ∧ EagerLibrary.Lists dso.defs ks ∧ ext.group_input_kept f = ok kept ∧
+      if dso.as_needed = true ∧ kept = false then l = [] else EagerLibrary.Tells (σ := σ) names rename dso ks v l
 
-/-- The inputs are objects and members of archives, and no input waits for a later pass. -/
+/-- All events of an input have its visit. -/
+theorem Rows.visit {ext : ExtractionInput (σ := σ) T} {names : Names R} {rename : R} {v : Visit} {f : T} {l : List Eager} (h : Rows ext names rename v f l) : ∀ a ∈ l, a.1 = v := by
+  have of {S : Type} {P : S → Eager → Prop} (one : ∀ s e, P s e → e.1 = v) {ss : List S} {l : List Eager} (each : List.Forall₂ P ss l) : ∀ a ∈ l, a.1 = v := by
+    induction each with
+    | nil => intro _ h; cases h
+    | cons p _ ih =>
+      intro a ha
+      rcases List.mem_cons.mp ha with rfl | ha
+      · exact one _ _ p
+      · exact ih a ha
+  rcases h with ⟨_, _, each⟩ | ⟨_, rfl⟩ | ⟨dso, ks, kept, _, _, _, what⟩
+  · exact of (fun _ _ p => p.1) each
+  · intro _ h; cases h
+  · split at what
+    · subst what; intro _ h; cases h
+    · obtain ⟨l1, l2, rfl, e1, e2⟩ := what
+      intro a ha
+      rcases List.mem_append.mp ha with ha | ha
+      · exact of (fun _ _ p => p.1) e1 a ha
+      · exact of (fun _ _ p => p.1) e2 a ha
+
+/-- The inputs are objects, shared libraries and members of archives, and no input waits for a later pass. -/
 structure Static (ext : ExtractionInput (σ := σ) T) (files : List T) : Prop where
-  kinds : ∀ f ∈ files, ∀ w, ext.extraction_view f = ok w → (∃ obj, w = .Object obj) ∨ ∃ a b c d, w = .Summary a b c d true
+  kinds : ∀ f ∈ files, ∀ w, ext.extraction_view f = ok w → (∃ obj, w = .Object obj) ∨ (∃ a b c d, w = .Summary a b c d true) ∨ ∃ dso ks, w = .Dso dso ∧ EagerLibrary.Lists (σ := σ) dso.defs ks
   first : ∀ f ∈ files, ∀ p, ext.group_event_pass f = ok p → p = 0#u32
 
 variable {ext : ExtractionInput (σ := σ) T} {names : Names R} {keeps : core.ops.function.Fn K EagerName Bool} {rename : R} {keep : K}
@@ -48,14 +71,20 @@ theorem file_exact (all : ∀ n, keeps.call keep n = ok true) {files : List T} (
     ∃ l, E'.val = E.val ++ l ∧ Rows ext names rename v f l := by
   unfold bald_resolve_group_growing.eager.file_events at run
   obtain ⟨w, view, run⟩ := bound run
-  rcases static.kinds f here w view with ⟨obj, rfl⟩ | ⟨a, b, c, d, rfl⟩
+  rcases static.kinds f here w view with ⟨obj, rfl⟩ | ⟨a, b, c, d, rfl⟩ | ⟨dso, ks, rfl, lists⟩
   · obtain ⟨p, pass, run⟩ := bound run
     cases static.first f here p pass
     have run := (Straight.pass (x := v) (by unfold Visit.with_group_pass; rw [← first]) _).symm.trans run
     obtain ⟨l, h, each⟩ := EagerRows.object_exact all run
     exact ⟨l, h, .inl ⟨obj, view, each⟩⟩
   · cases ok_inj run
-    exact ⟨[], by simp, .inr ⟨⟨a, b, c, d, view⟩, rfl⟩⟩
+    exact ⟨[], by simp, .inr (.inl ⟨⟨a, b, c, d, view⟩, rfl⟩)⟩
+  · obtain ⟨kept, called, run⟩ := bound run
+    obtain ⟨p, pass, run⟩ := bound run
+    cases static.first f here p pass
+    have run := (Straight.pass (x := v) (by unfold Visit.with_group_pass; rw [← first]) _).symm.trans run
+    obtain ⟨l, h, each⟩ := EagerLibrary.library_exact all lists run
+    exact ⟨l, h, .inr (.inr ⟨dso, ks, kept, view, lists, called, each⟩)⟩
 
 /-- `ls` has the events of each of the first inputs. -/
 def Has (ext : ExtractionInput (σ := σ) T) (names : Names R) (rename : R) (o : ScanOrder) (files : List T) (ls : List (List Eager)) : Prop :=
@@ -239,14 +268,7 @@ theorem all_events : ls = (List.range ls.length).map (eventsOf ls) := by
 /-- All events of an input have its visit. -/
 theorem one_visit (len : ls.length = files.length) (has : Has ext names rename o files ls) (i : Nat) (a : Eager) (ha : a ∈ eventsOf ls i) : a.1 = visitOf o i := by
   rcases Nat.lt_or_ge i ls.length with h | h
-  · rcases has i _ (List.getElem?_eq_getElem (len ▸ h)) h with ⟨obj, _, each⟩ | ⟨_, none_⟩
-    · obtain ⟨s, _, said⟩ : ∃ s, s ∈ obj.symbols.val.drop obj.first_global.val ∧ Said (σ := σ) names rename obj (visitOf o i) s a := by
-        obtain ⟨n, hn, e⟩ := List.mem_iff_getElem.mp ha
-        obtain ⟨size, at_⟩ := List.forall₂_iff_get.mp each
-        have hn' : n < (ls[i]?.getD []).length := hn
-        exact ⟨_, List.getElem_mem (n := n) (by omega), by have := at_ n (by omega) hn'; simp only [List.get_eq_getElem] at this; rw [← e]; exact this⟩
-      exact said.1
-    · unfold eventsOf at ha; rw [none_] at ha; cases ha
+  · exact (has i _ (List.getElem?_eq_getElem (len ▸ h)) h).visit a ha
   · unfold eventsOf at ha; rw [List.getElem?_eq_none h] at ha; cases ha
 
 /-- One thread sorts the events of all inputs. -/

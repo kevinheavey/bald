@@ -27,17 +27,25 @@ structure Speaks (names : Names R) (rename : R) (num : List Std.U8 → Nat) (obj
   strong : ∀ s ∈ globals obj, kindOf s = .StrongReference → ∀ n m, ObjectFile.sym_name (σ := σ) obj s = ok n → Named names rename n m → ∃ d ∈ hard p, d.ref.key = num m.val
   gives : ∀ s ∈ globals obj, refers (kindOf s) = false → ∀ n, ObjectFile.sym_name (σ := σ) obj s = ok n → Provides (num n.val) p
 
-/-- The inputs of the scan are the named files and the members in `a`. -/
+/-- A shared library's references and definitions say what its object in the reference linker needs and defines. -/
+structure Exports (names : Names R) (rename : R) (num : List Std.U8 → Nat) (dso : bald_dynamic.SharedObject (σ := σ)) (ks : List (Slice Std.U8)) (p : Object) : Prop where
+  asks : ∀ d ∈ hard p, ∃ r ∈ dso.refs.val, EagerLibrary.kindOf r = .StrongReference ∧ ∀ m, Named names rename r.name m → num m.val = d.ref.key
+  strong : ∀ r ∈ dso.refs.val, EagerLibrary.kindOf r = .StrongReference → ∀ m, Named names rename r.name m → ∃ d ∈ hard p, d.ref.key = num m.val
+  gives : ∀ k ∈ ks, Provides (num k.val) p
+
+/-- The inputs of the scan are the named files and the members in `a`. A library that came with `--as-needed` and is not needed is none of them. -/
 structure Named_ (ext : ExtractionInput (σ := σ) T) (names : Names R) (rename : R) (num : List Std.U8 → Nat) (a : Archives) (start reg : List Object) (files : List T) : Prop where
   size : files.length = a.base.order.rank.val.length
   object : ∀ (i : Nat) f obj, files[i]? = some f → ext.extraction_view f = ok (.Object obj) → ∃ p, a.file i = some p ∧ p ∈ reg ∧ p ∉ start ∧ Speaks names rename num obj p
   archived : ∀ (i : Nat) f x y z w u, files[i]? = some f → ext.extraction_view f = ok (.Summary x y z w u) → ∀ p, a.file i = some p → p ∉ reg
+  library : ∀ (i : Nat) f dso ks, files[i]? = some f → ext.extraction_view f = ok (.Dso dso) → EagerLibrary.Lists dso.defs ks →
+    (¬(dso.as_needed = true ∧ ext.group_input_kept f = ok false) → ∃ p, a.file i = some p ∧ p ∈ reg ∧ p ∉ start ∧ Exports (σ := σ) names rename num dso ks p) ∧
+    (dso.as_needed = true → ext.group_input_kept f = ok false → ∀ p, a.file i = some p → p ∉ reg)
   within : ∀ i p, a.file i = some p → i < files.length
   all : ∀ p ∈ reg, p ∉ start → ∃ i, a.file i = some p
   one : ∀ i j p, a.file i = some p → a.file j = some p → i = j
 
-theorem said_all {names : Names R} {rename : R} {obj : ObjectFile (σ := σ)} {v : Visit} {ss : List bald_elf_abi.Sym} {l : List Eager} (each : List.Forall₂ (Said (σ := σ) names rename obj v) ss l) :
-    (∀ s ∈ ss, ∃ e ∈ l, Said (σ := σ) names rename obj v s e) ∧ ∀ e ∈ l, ∃ s ∈ ss, Said (σ := σ) names rename obj v s e := by
+theorem said_all {S : Type} {P : S → Eager → Prop} {ss : List S} {l : List Eager} (each : List.Forall₂ P ss l) : (∀ s ∈ ss, ∃ e ∈ l, P s e) ∧ ∀ e ∈ l, ∃ s ∈ ss, P s e := by
   induction each with
   | nil => exact ⟨fun _ h => (by cases h), fun _ h => by cases h⟩
   | cons h _ ih =>
@@ -68,6 +76,30 @@ theorem tale_exact {names : Names R} {rename : R} {num : List Std.U8 → Nat} {o
     have m : x.2.1.bytes = n := m
     rw [m]
     exact speaks.gives s hs no n called
+
+omit [Calls σ] in
+theorem library_tale {names : Names R} {rename : R} {num : List Std.U8 → Nat} {dso : bald_dynamic.SharedObject (σ := σ)} {ks : List (Slice Std.U8)} {p : Object} (speaks : Exports names rename num dso ks p) {v : Visit}
+    {l : List Eager} (each : EagerLibrary.Tells names rename dso ks v l) : GroupTells.Tale num p (l.map (·.2)) := by
+  obtain ⟨l1, l2, rfl, e1, e2⟩ := each
+  obtain ⟨to1, from1⟩ := said_all e1
+  obtain ⟨_, from2⟩ := said_all e2
+  have ref (r : bald_dynamic.DsoRef) : EagerLibrary.kindOf r = .StrongReference ∨ EagerLibrary.kindOf r = .WeakReference := by unfold EagerLibrary.kindOf; split <;> simp
+  refine ⟨fun d hd => ?_, fun e he k => ?_, fun e he k => ?_⟩
+  · obtain ⟨r, hr, strong, key⟩ := speaks.asks d hd
+    obtain ⟨e, he, _, kind, m⟩ := to1 r hr
+    exact ⟨e.2, List.mem_map_of_mem (List.mem_append_left _ he), key _ m, kind.trans strong⟩
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
+    rcases List.mem_append.mp hx with hx | hx
+    · obtain ⟨r, hr, _, kind, m⟩ := from1 x hx
+      exact speaks.strong r hr (kind.symm.trans k) _ m
+    · obtain ⟨_, _, _, kind, _⟩ := from2 x hx
+      cases k.symm.trans kind
+  · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp he
+    rcases List.mem_append.mp hx with hx | hx
+    · obtain ⟨r, _, _, kind, _⟩ := from1 x hx
+      rcases ref r with h | h <;> rw [kind, h] at k <;> rcases k with k | k | k <;> cases k
+    · obtain ⟨n, hn, _, _, m⟩ := from2 x hx
+      rw [m]; exact speaks.gives n hn
 
 /-- Two inputs that the scan reads at one time stay in the order of the command. -/
 theorem in_order (o : ScanOrder) (n : Nat) : (inOrder o n).Pairwise fun i j =>
@@ -125,13 +157,21 @@ theorem eager_listed {ext : ExtractionInput (σ := σ) T} {names : Names R} {ren
     have ex : ∃ i, a.file i = some p := ⟨i, h⟩
     show (if h : ∃ i, a.file i = some p then (of h.choose).map (·.2) else []) = _
     rw [dite_eq_left ex, named.one _ _ p ex.choose_spec h]
-  have row {i p} (h : a.file i = some p) (mine : p ∈ reg) : p ∉ start ∧ ∃ obj, Speaks names rename num obj p ∧ List.Forall₂ (Said (σ := σ) names rename obj (visitOf a.base.order i)) (globals obj) (of i) := by
+  have row {i p} (h : a.file i = some p) (mine : p ∈ reg) : p ∉ start ∧ GroupTells.Tale num p ((of i).map (·.2)) := by
     have hf := List.getElem?_eq_getElem (named.within i p h)
-    rcases rows i _ hf with ⟨obj, view, each⟩ | ⟨⟨x, y, z, w, view⟩, _⟩
+    rcases rows i _ hf with ⟨obj, view, each⟩ | ⟨⟨x, y, z, w, view⟩, _⟩ | ⟨dso, ks, kept, view, lists, called, what⟩
     · obtain ⟨p', hp, _, new, speaks⟩ := named.object i _ obj hf view
       cases Option.some.inj (hp.symm.trans h)
-      exact ⟨new, obj, speaks, each⟩
+      exact ⟨new, tale_exact speaks each⟩
     · exact (named.archived i _ _ _ _ _ _ hf view p h mine).elim
+    · obtain ⟨used, left⟩ := named.library i _ dso ks hf view lists
+      split at what
+      · rename_i out
+        exact (left out.1 (by rw [called, out.2]) p h mine).elim
+      · rename_i in_
+        obtain ⟨p', hp, _, new, speaks⟩ := used fun ⟨h1, h2⟩ => in_ ⟨h1, by rw [called] at h2; simpa using h2⟩
+        cases Option.some.inj (hp.symm.trans h)
+        exact ⟨new, library_tale speaks what⟩
   have mem {f : Nat × Object} (hf : f ∈ (inOrder a.base.order files.val.length).filterMap fun i => (own i).map (i, ·)) : a.file f.1 = some f.2 ∧ f.2 ∈ reg := by
     obtain ⟨i, _, h⟩ := List.mem_filterMap.mp hf
     obtain ⟨p, hp, rfl⟩ := Option.map_eq_some_iff.mp h
@@ -147,19 +187,28 @@ theorem eager_listed {ext : ExtractionInput (σ := σ) T} {names : Names R} {ren
       cases h : own i with
       | none =>
         rw [List.filterMap_cons_none (by rw [h]; rfl)]
-        rcases rows i _ (List.getElem?_eq_getElem (sub i List.mem_cons_self)) with ⟨obj, view, _⟩ | ⟨_, none_⟩
-        · obtain ⟨p, hp, mine, _⟩ := named.object i _ obj (List.getElem?_eq_getElem (sub i List.mem_cons_self)) view
+        have hf := List.getElem?_eq_getElem (sub i List.mem_cons_self)
+        have no {p} (hp : a.file i = some p) (mine : p ∈ reg) : False := by
           have : own i = some p := by simp [own, hp, mine]
           cases h.symm.trans this
-        · rw [none_, List.nil_append]
+        have empty : of i = [] := by
+          rcases rows i _ hf with ⟨obj, view, _⟩ | ⟨_, none_⟩ | ⟨dso, ks, kept, view, lists, called, what⟩
+          · obtain ⟨p, hp, mine, _⟩ := named.object i _ obj hf view
+            exact (no hp mine).elim
+          · exact none_
+          · split at what
+            · exact what
+            · rename_i in_
+              obtain ⟨p, hp, mine, _⟩ := (named.library i _ dso ks hf view lists).1 fun ⟨h1, h2⟩ => in_ ⟨h1, by rw [called] at h2; simpa using h2⟩
+              exact (no hp mine).elim
+        rw [empty, List.nil_append]
       | some p =>
         rw [List.filterMap_cons_some (b := (i, p)) (by rw [h]; rfl), List.flatMap_cons]
         congr 1
         show of i = (tale p).map fun e => (visitOf a.base.order i, e)
         rw [tells (own_ h).1, List.map_map]
-        obtain ⟨_, obj, _, each⟩ := row (own_ h).1 (own_ h).2
         refine (List.map_id _).symm.trans (List.map_congr_left fun e he => ?_)
-        obtain ⟨s, _, v, _⟩ := (said_all each).2 e he
+        have v := (rows i _ (List.getElem?_eq_getElem (sub i List.mem_cons_self))).visit e he
         show e = (visitOf a.base.order i, e.2)
         rw [← v]
   · obtain ⟨i, h⟩ := named.all p hp new
@@ -178,8 +227,7 @@ theorem eager_listed {ext : ExtractionInput (σ := σ) T} {names : Names R} {ren
     · show ¬(place q).time.Lt (place p).time
       rw [← file _ _ (own_ hp).1, ← file _ _ (own_ hq).1]
       exact not_before placed (named.size ▸ named.within _ _ (own_ hp).1) (named.size ▸ named.within _ _ (own_ hq).1) h
-  · obtain ⟨_, obj, speaks, each⟩ := row (mem hf).1 (mem hf).2
-    rw [tells (mem hf).1]
-    exact tale_exact speaks each
+  · rw [tells (mem hf).1]
+    exact (row (mem hf).1 (mem hf).2).2
 #print axioms eager_listed
 end EagerTells
