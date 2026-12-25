@@ -102,8 +102,9 @@ impl Requirements {
         appended: &mut Vec<u8>,
     ) -> Option<u16> {
         let &(text, place) = libraries.first()?;
-        let have = self.libraries.iter().position(|library| library.text == text);
-        if let Some(found) = have.and_then(|at| self.libraries[at].versions.iter().find(|have| have.text == version)) {
+        let have = self.libraries.iter().position(|library| *library.text == *text);
+        if let Some(found) = have.and_then(|at| self.libraries[at].versions.iter().find(|have| *have.text == *version))
+        {
             return Some(found.index & 0x7fff);
         }
         let index = self.next;
