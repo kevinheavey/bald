@@ -1664,6 +1664,18 @@ loops, but not `dyn` or parallel iterators.
 - **On `lean-fixes`, for a later pin:**
   - A structure of which only one branch moves a field out: `if a { v.extend(w.rows) } for s in w.slots { .. }`. Until then, take it apart first:
     `let Written { rows, slots } = w;`.
+  - A callback that writes to its arguments: also a named function (`each(xs, clear)`), several arguments (`impl Fn(&mut [u8], &[u8])`),
+    and a borrow inside a structure (`impl FnOnce(Region<'a>) -> Filled<'a>`). The function that receives it is inlined, so it must not be recursive.
+  - Two named functions with the same signature, both used as values. Their Lean names clashed; now they contain the name of the function.
+  - Now an error: a function that stays generic and calls `f: impl Fn(&mut A) -> (B, A)`. It got a **wrong** translation that Lean
+    accepted, with the second component of the result as the updated argument. No closure could be passed to it in Lean.
+- **`map_or`, `is_some_and`, `unwrap_or_else`, `filter` or `map_err` with a closure that changes a captured variable:** include the function,
+  for example `core::option::_::map_or`. Then its own Rust body is translated instead of our model, which can't return the changed variable.
+- **`Vec::new` as a value,** as in `resize_with(n, Vec::new)`: write `|| Vec::new()`. The code is the same.
+- **`extend` of a vector of mutable borrows,** as in `v.extend(a.chunks_mut(2))`: write `for r in a.chunks_mut(2) { v.push(r) }`.
+
+**Before the pin moves,** translate the catalog, `--reference` and `--control` with the old and the new fork. `scripts/compare-aeneas.sh` makes a
+directory that these checks accept in place of the fork, and lists the Lean files that differ. Only the proofs of those can break.
 
 **Functions that waited for a fix** and what helped, tried with e52ed488. "Translates" means that Aeneas reports no error: the proofs may
 still need models.
@@ -1871,6 +1883,12 @@ A test marked `known-failure` must still be rejected.
 - **Inlined calls with closures** (`closure_users.rs`). A call is replaced by the body of the function, with the closure as a variable of the caller. A `return` in
   the body leaves a block around it. The closure has no other user during the call, so the parameter can be another name for it. For
   `&mut dyn FnMut`, the type of the closure replaces the dynamic type. A call through the dynamic type would reach the same closure.
+- **Callbacks that write to their arguments** (`callbacks_with_mut_args.rs`, `lost_callback_updates.rs`). The same inlining. A named function takes the
+  place of the closure, and a function has no state. What it writes comes back from its own translation, not through the trait. If a function can't be
+  inlined, calling such a callback is an error. The fork also leaves out unused implementations of `Fn` and its relatives for such callbacks.
+  Nothing refers to them, and Lean rejected them.
+- **Structures that one branch takes apart** (`partly_moved.rs`). The fork moves all fields into variables of their own
+  first. A move does nothing at run time, and Rust only allows it for types without `Drop`. A structure that something uses as a whole stays as it is.
 - **`as_deref_mut` on an option with a borrow** (`as_deref_mut.rs`). The result borrows the value behind the borrow, and gives back what was
   written there. An option that is `None` stays `None`.
 - **Unchecked division** (`closure_users.rs`). Charon separates a division from the checks that Rust makes before it. The fork now writes both as Lean's
