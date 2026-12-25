@@ -58,7 +58,7 @@ theorem steps_kind {files : Slice (ObjectFile (σ := σ))} {os : List (Visit σ)
 defined by one of the symbols with its name. -/
 theorem walk_kinds {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {on : Contents}
     {shows : T → Nat → Option (Global (σ := σ))} {Inv : T → Option Nat → List Place → Prop} (laws : Lawful inst on shows Inv)
-    {inputs : Inputs (σ := σ)} (plain : Plain inputs) (few : inputs.files.val.length ≤ 2^32)
+    {inputs : Inputs (σ := σ)} (plain : Plain inputs on) (few : inputs.files.val.length ≤ 2^32)
     {t : T} (inv : Inv t none []) (empty : ∀ n, shows t n = none) {s : Slice Std.U32} {notes : ShardNotes} {r : R}
     {out : T × Slice Std.U32 × ShardNotes × R} (ran : walk_shard inst hears inputs t s notes r = ok out) {n : Nat}
     {g : Global (σ := σ)} (has : shows out.1 n = some g) :
@@ -72,8 +72,8 @@ theorem walk_kinds {inst : Table (σ := σ) T} {hears : Report (σ := σ) R} {on
 /-- So no such global is one of the linker's own. -/
 theorem walk_own {os : List (Visit σ)} {g : Global (σ := σ)} {c : Choice} (holds : Holds g c) (kind : Kind os c) :
     g.def ≠ .LinkerDefined ∧ g.def ≠ .DeferredUndef ∧ (g.def = .WeakUndef ↔ g.rank = 0#u8) := by
-  obtain ⟨rank,is,_⟩ := holds
-  have zero : g.rank = 0#u8 ↔ c.rank = 0 := ⟨fun h => by rw [← rank,h]; rfl,fun h => UScalar.eq_of_val_eq (rank.trans h)⟩
+  have zero := holds.empty
+  have is := holds.1
   rw [is,zero]
   cases kind with
   | nothing => simp [start]

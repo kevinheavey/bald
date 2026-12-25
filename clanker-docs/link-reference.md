@@ -1110,8 +1110,9 @@ includes `STB_GNU_UNIQUE` for object definitions in ordinary sections,
 as used by GCC for C++17 inline variables. COMDAT selection happens
 first. Surviving unique definitions follow the strong definition rules,
 including duplicate errors. Like GNU ld, the reference replaces an
-earlier weak object with a unique definition. LLD can retain the earlier
-weak definition in this case.
+earlier weak object with a unique definition. LLD keeps the first of the
+two, so in LLD mode the reference refuses a name that has both
+(`LinkOptions.ranked`).
 
 The [ELF header proof](../verification/LinkReferenceReadback.lean)
 reads back the GNU OS ABI byte when the image publishes a unique symbol.
@@ -4806,7 +4807,7 @@ available section slot. A missing slot is harmless. Later tentative
 definitions merge size and alignment without clearing another slot.
 The proof checks which displacement is reported, including propagation
 of callback failures, and protects a previously selected GNU unique
-definition. The reference models GNU unique under the GNU policy.
+definition. The reference treats a unique definition as a strong one.
 
 [The cache replay](../verification/aeneas/LinkCommonFold.lean)
 follows the same interleaved updates with a successful callback and
