@@ -197,6 +197,25 @@ not save proofs, since the finished ones of 79 to 90 are about the first half. I
 - **More than ordinary programs.** The first half has ROM overlays, scripts and other processors in the same stages. `Means` is for x86-64 without a script.
 - **Proofs that exist.** 79 to 90 prove their claims in the words of the first half (`Demand`, `Realizes`). They would stay as they are, and a theorem from `Realizes` to `Means` would join them.
 
+**`Lasting` in `Asks`** says that some file has, in a section of the program, a definition of each name that a loaded archive member defines. Without it claim 81 is false for
+`ld -static c.o lib.a`, where both files have a COMDAT group `g`, `c.o` uses `etext`, and the member of `lib.a` defines it only in its copy of the group:
+
+```asm
+# c.s                                          # m.s, the member of lib.a
+.section .text.g,"axG",@progbits,g,comdat      .section .text.g,"axG",@progbits,g,comdat
+.weak g                                        .weak g
+g: ret                                         .globl etext
+.text                                          g: nop
+.globl _start                                  etext: ret
+_start: call g                                 .data
+lea etext(%rip),%rdi                           .globl member
+                                               member: .quad 1
+```
+
+GNU ld, LLD and Bald agree: they load the member for `etext`, drop its copy of the group, define `etext` as the end of the code and keep `member`. The claim gives the reference Bald's own
+names, so it has `etext` from the start and never loads the member. The Lean linker refuses the link ("linker-defined symbols changed archive selection"), so the claim about a whole link loses
+nothing here. The survey of real links covers as many as without the condition.
+
 ## Shared libraries as inputs
 
 `Library` is what Bald knows about a library after reading it: its own name, the needed libraries and where to look for them, a definition for each name
