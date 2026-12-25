@@ -496,15 +496,15 @@ assignments of a script, which happens if one name has several. The test does no
 ## Dynamic tables
 
 `Wanted` is what the earlier stages decided, and `Wanted.Says` compares it with what a loader reads from the finished tables: symbols and strings, hash
-tables, versions and the dynamic section. A loader knows every tag, and finds every record of the version tables. It asks for no order of symbols, number of buckets or kind of hash table. `Rows` gives
+tables, versions and the dynamic section. A loader knows every tag, and finds every record of the version tables. glibc doesn't pass over the symbols of copied variables and of functions with an address in the file. The statement asks for no order of symbols, number of buckets or kind of hash table. `Rows` gives
 the number of the symbol for each entry of `Wanted`, which relocations need.
 
 What it takes from other stages:
 
 | Field of `Wanted` | Contents | From |
 | --- | --- | --- |
-| `offers` | The exported names: version, binding, visibility, kind and size. The value, and whether it moves with the image | 122. The value from 125, or from 123 if a PLT entry stands for an indirect function |
-| `copies` | The variables that the loader copies, under all names that the library gives them | 123, with addresses from 125 |
+| `offers` | The exported names: version, binding, visibility, kind and size. The value, and whether it moves with the image or stays | 122. The value from 125, or from 123 if a PLT entry stands for an indirect function |
+| `copies` | The variables that the loader copies, under all names that the library gives them, and which of these need a version | 123, with addresses from 125 |
 | `requests` | The names that relocations ask for, whether the file can do without them, and the PLT entry that is the address of a function for all files | 122 and 123 |
 | `versions`, `features`, `others` | The versions to define, versions to need without a symbol, and global names in sections that no loader maps | 122 |
 | `needed`, `soname`, `paths`, `texts`, `now`, `origin`, `symbolic`, `flags1`, `lone`, `shared`, `pie` | Libraries, names and flags | 122 for `needed`, and 128 |
@@ -514,10 +514,10 @@ What it takes from other stages:
 belong to other stages.
 
 `TablesClaim` is about two functions. `arrange` runs before there are addresses, numbers the symbols and gives the size of each table. `write` fills the rooms that the
-layout chose, and touches nothing else. The rooms have addresses below 2^64, and the file is smaller than 2^63 bytes. `sound` holds for every later file with the same bytes in these rooms.
+layout chose, and touches nothing else. The rooms, also empty ones, lie within the file and have addresses below 2^64, and the file is smaller than 2^63 bytes. `sound` holds for every later file with the same bytes in these rooms.
 
 [TablesStageProofs](../verification/TablesStageProofs.lean) proves `delivers`: `Says` gives all conditions that the join asks of 124 (`Delivers .tables`). `Given` lists what
-the other stages owe for it: the type of the file and `.interp`, constructors in order, exported values that are right, the names of each copied variable, and
+the other stages owe for it: the type of the file and `.interp`, constructors in order, exported values that are right, the names of each copied variable, versions that the libraries define, and
 relocations that only use the symbols in `Rows`. `says_of_open` connects the two readings: if the claim can open the file, `LoadedTables.read` finds the same tables in it.
 [SystemLinkVersionBytes](../verification/SystemLinkVersionBytes.lean) proves for the two version tables that this reader finds exactly the versions
 in the bytes that [the proof about Bald's writer](../verification/aeneas/VersionTables.lean) gives.
@@ -529,7 +529,7 @@ It asks for a few things that `Means` does not, because a program would not star
 - DT_RELACOUNT is not larger than the number of relative relocations at the start of the table. The loader does not look at their type.
 - The value of a requested symbol is 0 or the PLT entry of the function. A tag for a table of another stage has the right value, or is missing if there is no table.
 
-On 2026-12-24 it held for the files of GNU ld and Bald for 22 commands with versions, copies, indirect functions, three styles of hash
+On 2026-12-25 it held for the files of GNU ld and Bald for 22 commands with versions, copies, indirect functions, three styles of hash
 tables and most options that change these tables. About 1,000 copies of Bald's files with one thing changed are refused, each for the one reason that the change has.
 It also held for Bald's files of 636 random links. Of more than 30,000 random changes of one bit in the tables, it refuses all that these conditions of `Means` refuse.
 
