@@ -11221,11 +11221,15 @@ name = "bald-layout-section-overlap"
 version = "3.0.0"
 dependencies = [
  "anyhow",
+ "bald-address-domains",
  "bald-args-diagnostics",
  "bald-elf-types",
  "bald-layout-merge-types",
+ "bald-layout-placement",
  "bald-layout-segments",
+ "bald-layout-unloaded",
  "bald-script-sections",
+ "bald-test-support-output-section",
 ]
 
 [[package]]
