@@ -958,7 +958,7 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
       if l.omits o s f.start then continue
       let p := l.place o s f.start
       let stop := f.start+4+(m.number p 4).getD 0
-      test (f.start+8 ≤ stop && (List.range (stop-f.stop)).all (fun i => m (p+(f.stop-f.start)+i) == some (.byte 0)) && (List.range (f.stop-f.start)).all fun i => let i := f.start+i
+      test (f.start+8 ≤ stop && Nat.all (stop-f.stop) (fun i _ => m (p+(f.stop-f.start)+i) == some (.byte 0)) && (List.range (f.stop-f.start)).all fun i => let i := f.start+i
         l.omits o s i == decide (stop ≤ i) && (i < stop || byte x[o]!.bytes (t.offset+i) == 0)) s!"{name}: length of the record at {f.start}, {f.stop-f.start-4} became {stop-f.start-4}"
       test (f.shared.all fun c => !l.omits o s c && holds m (p+4) 4 .unsigned ((p+4 : Int)-l.place o s c)) s!"{name}: shared record"
     let mut gone := false
