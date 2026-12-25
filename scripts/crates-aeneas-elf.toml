@@ -1527,12 +1527,12 @@ modules = { Straight = [], LoopRounds = [], NameBytes = [], UndefinedNames = ["p
 "Slice.Insts.CoreCmpOrd.cmp" = "fun a b => do let first ← (a.val.zip b.val).foldlM (fun (known : Ordering) (p : T × T) => if known = .eq then cmpOrdInst.cmp p.1 p.2 else ok known) .eq; ok (if first = .eq then compare a.val.length b.val.length else first)"
 
 [layout-bin-constructors]
-roots = ["crate::sort_gnu_inits"]
-include = ["bald_layout_bin_names::InitPriority", "bald_layout_bin_names::_::gnu_compare", "bald_layout_bin_names::_::cmp", "bald_layout_bin_names::_::eq", "bald_layout_bin_names::_::clone", "bald_layout_bin_names::_::GNU_DEFAULT", "bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_input_types::_::cmp", "bald_input_types::_::clone"]
+roots = ["crate::sort_gnu_inits", "crate::add_inputs"]
+include = ["bald_layout_merge_types::OutputSectionId", "bald_layout_merge_types::_::eq", "bald_layout_bin_names::InitPriority", "bald_layout_bin_names::_::gnu_compare", "bald_layout_bin_names::_::cmp", "bald_layout_bin_names::_::eq", "bald_layout_bin_names::_::clone", "bald_layout_bin_names::_::GNU_DEFAULT", "bald_input_types::InputSectionId", "bald_input_types::FileId", "bald_input_types::SectionId", "bald_input_types::_::cmp", "bald_input_types::_::clone"]
 opaque = ["bald_layout_script_input_order::tree_order"]
 parallel = true
 cases = "ConstructorOrderCases"
-modules = { Straight = [], ConstructorOrder = ["Below.away", "sorted_first"], ConstructorSort = ["below_exact", "sort_exact"], ArrayRows = ["sorted_index"] }
+modules = { Straight = [], LoopRounds = [], ConstructorLists = ["lists_exact"], ConstructorOrder = ["Below.away", "sorted_first"], ConstructorSort = ["below_exact", "sort_exact"], ArrayRows = ["sorted_index"] }
 
 [layout-script-input-order]
 roots = ["crate::init_priority_of", "crate::compare_sections"]

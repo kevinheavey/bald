@@ -584,6 +584,7 @@ RunStrict	layout-bin-chunks	src/lib.rs	if align.get() > run.align.get()	if align
 RunRoom	layout-bin-chunks	src/lib.rs	self.size = start.checked_add(advance)	self.size = self.size.checked_add(advance)	some (some 8, 11)	some (some 8, 8)	ChunkRuns	reserve_exact
 InitNames	layout-bin-constructors	src/lib.rs	Some(Equal) if !sort_names && a == InitPriority::GNU_DEFAULT => Equal	Some(Equal) if !sort_names => Equal	some [4, 3, 1, 2]	some [3, 4, 1, 2]	ConstructorSort	sort_exact
 InitDefault	layout-bin-constructors	src/lib.rs	Some(Equal) if !sort_names && a == InitPriority::GNU_DEFAULT => Equal	Some(Equal) if sort_names => Equal	some [4, 3, 1, 2]	some [4, 3, 2, 1]	ConstructorSort	sort_exact
+ConstructorLists	layout-bin-constructors	src/lib.rs	each[at].push((input, priority(input, output)));	each[at].insert(0, (input, priority(input, output)));	some [[2], [1, 3]]	some [[2], [3, 1]]	ConstructorLists	lists_exact
 InitDigits	layout-script-input-order	src/lib.rs	if !digit.is_ascii_digit() {	if digit < b'0' {	[some 101, some 101, none, none]	[some 101, some 101, some 59, none]	InitPriorities	decimal_exact
 InitLegacy	layout-script-input-order	src/lib.rs	65535u64.wrapping_sub(value)	65536u64.wrapping_sub(value)	[some 101, some 65534, some 7]	[some 102, some 65535, some 7]	InitPriorities	priority_exact
 SortNames	layout-script-input-order	src/lib.rs	if reverse { b.0.cmp(a.0) } else { a.0.cmp(b.0) }	if reverse { a.0.cmp(b.0) } else { b.0.cmp(a.0) }	[some (Ordering.lt), some (Ordering.gt)]	[some (Ordering.gt), some (Ordering.lt)]	SectionSorts	order_exact
