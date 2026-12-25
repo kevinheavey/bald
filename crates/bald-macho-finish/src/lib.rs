@@ -3,12 +3,14 @@ use bald_macho_dylib::MachoDylib;
 use bald_macho_exports::{ExportInputs, Exports, collect as collect_exports};
 use bald_macho_finish_dyld::{DyldContext, DyldFixups, DyldImage, DyldInput, DyldMode, plan as plan_dyld};
 use bald_macho_finish_emit::{EmitConfig, EmitContext, EmitInput, EmitOutput, EmitSymbols, IndirectTables, emit};
-use bald_macho_finish_relocate::{RelocateInput, UnwindInput, relocate};
+use bald_macho_finish_relocate::{RelocateInput, UnwindInput, relocate, write_code, write_unwind};
 use bald_macho_ids::{DylibOrdinal, PersonalityId};
 use bald_macho_layout::ImageLayout;
 use bald_macho_link_image::{addresses::section_addr, image::BuiltImage};
 use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{NameId, NameTable, SymbolKey};
+use bald_macho_write::build_defined;
+use bald_macho_write_inputs::SymtabInputs;
 use rustc_hash::{FxHashMap, FxHashSet};
 
 pub struct FinishInput<'a> {
@@ -149,6 +151,58 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
     let mut export = None;
     // A patch splices an incremental output's trie (bald-macho-trie-splice).
     let slotted = link.options.commands.header.incremental;
+    let options = &link.options;
+    let in_file = image.output.in_file();
+    let headers = bald_macho_finish_emit::end_of_headers(config.arch, &layout, image.output.len());
+    let symtab_inputs = SymtabInputs {
+        folded: options.symbols.folded,
+        out_secs: &image.out_secs,
+        sec_order: &image.section_order,
+        placements: link.placements,
+        objects: link.objects,
+        names: link.names,
+        object_names: link.object_names,
+        common_syms: &image.common_symbols,
+        objc_stubs: &image.imports.objc_stub,
+        globals: link.globals,
+        hidden_weak: link.hidden_weak,
+        header_symbol: config.mode.header_symbol(),
+        base,
+        discard_locals: options.symbols.discard_locals,
+        debug_map: options.symbols.debug_map,
+        ast_paths: options.symbols.ast_paths,
+        exported: options.symbols.exported,
+        unexported: options.symbols.unexported,
+        aliases: options.symbols.aliases,
+        oso_prefix: options.symbols.oso_prefix,
+        local_symbols: options.commands.header.local_symbols,
+    };
+    #[cfg(unix)]
+    let early = early_output.filter(|_| !in_file).map(|early| (early.file(), headers));
+    #[cfg(not(unix))]
+    let early = None;
+    let relocation = RelocateInput {
+        sections: &image.out_secs,
+        placements: link.placements,
+        objects: link.objects,
+        folds,
+        object_names: link.object_names,
+        globals: link.globals,
+        imports: &image.imports,
+        arch: config.arch,
+        optimize_hints,
+        demangle,
+        error_limit,
+        weak_defs: dynamic.weak_defs,
+        rebased_got: &image.local_got_rebases,
+        thunks: &thunks,
+        unwind: synthetic.unwind.map(|section| UnwindInput {
+            section,
+            personality_indices: dynamic.pers_idx,
+            base,
+            compressed: !slotted,
+        }),
+    };
     let dyld = par.in_place_scope(|par, scope| {
         let export = &mut export;
         scope.spawn(move |par, _| {
@@ -158,82 +212,73 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
             // Planning the dyld blobs reads only the layout, so it runs while
             // the image is relocated and its unwind info written; only the
             // chained fixups wait for the relocated image.
-            let (written, plan) = par.join(
+            let (written, (plan, symtab)) = par.join(
+                |par| relocate(par, &mut image.output, early, &relocation),
                 |par| {
-                    relocate(
-                        par,
-                        RelocateInput {
-                            output: &mut image.output,
-                            sections: &image.out_secs,
-                            placements: link.placements,
-                            objects: link.objects,
-                            folds,
-                            object_names: link.object_names,
-                            globals: link.globals,
-                            imports: &image.imports,
-                            arch: config.arch,
-                            optimize_hints,
-                            demangle,
-                            error_limit,
-                            weak_defs: dynamic.weak_defs,
-                            rebased_got: &image.local_got_rebases,
-                            thunks: &thunks,
-                            unwind: synthetic.unwind.map(|section| UnwindInput {
-                                section,
-                                personality_indices: dynamic.pers_idx,
-                                base,
-                                compressed: !slotted,
-                            }),
+                    par.join(
+                        |par| {
+                            plan_dyld(
+                                par,
+                                DyldInput {
+                                    context: DyldContext {
+                                        objects: link.objects,
+                                        placements: link.placements,
+                                        names: link.names,
+                                        object_names: link.object_names,
+                                        globals: link.globals,
+                                        import_ordinals: dynamic.import_ordinal,
+                                        weak_imports: dynamic.weak_imports,
+                                        imported_weak_defs,
+                                        weak_defs: dynamic.weak_defs,
+                                        strong_overrides: &strong_overrides,
+                                        interposable: dynamic.interposable,
+                                    },
+                                    image: DyldImage {
+                                        sections: &image.out_secs,
+                                        layout: &layout,
+                                        base,
+                                        page: config.page,
+                                    },
+                                    fixups: DyldFixups {
+                                        imports: &image.imports,
+                                        local_got_rebases: &image.local_got_rebases,
+                                        tlvp_rebases: &image.tlvp_rebases,
+                                        tlvp_imports: &image.tlvp_imports,
+                                        got_names: dynamic.indirect.got_names,
+                                        got_addr: section_addr(&image.out_secs, synthetic.got),
+                                        tlvp_addr: section_addr(&image.out_secs, synthetic.tlvp),
+                                        personalities: dynamic.pers_idx,
+                                    },
+                                    mode: DyldMode {
+                                        output: config.mode,
+                                        platform_version: link.options.commands.platform_version,
+                                        arch: config.arch,
+                                        no_pie: link.options.commands.header.no_pie,
+                                    },
+                                },
+                            )
                         },
-                    )
-                },
-                |par| {
-                    plan_dyld(
-                        par,
-                        DyldInput {
-                            context: DyldContext {
-                                objects: link.objects,
-                                placements: link.placements,
-                                names: link.names,
-                                object_names: link.object_names,
-                                globals: link.globals,
-                                import_ordinals: dynamic.import_ordinal,
-                                weak_imports: dynamic.weak_imports,
-                                imported_weak_defs,
-                                weak_defs: dynamic.weak_defs,
-                                strong_overrides: &strong_overrides,
-                                interposable: dynamic.interposable,
-                            },
-                            image: DyldImage { sections: &image.out_secs, layout: &layout, base, page: config.page },
-                            fixups: DyldFixups {
-                                imports: &image.imports,
-                                local_got_rebases: &image.local_got_rebases,
-                                tlvp_rebases: &image.tlvp_rebases,
-                                tlvp_imports: &image.tlvp_imports,
-                                got_names: dynamic.indirect.got_names,
-                                got_addr: section_addr(&image.out_secs, synthetic.got),
-                                tlvp_addr: section_addr(&image.out_secs, synthetic.tlvp),
-                                personalities: dynamic.pers_idx,
-                            },
-                            mode: DyldMode {
-                                output: config.mode,
-                                platform_version: link.options.commands.platform_version,
-                                arch: config.arch,
-                                no_pie: link.options.commands.header.no_pie,
-                            },
-                        },
+                        |par| build_defined(par, &symtab_inputs, &image.imports.names),
                     )
                 },
             );
-            written?;
+            let written = written?;
             phase("macho-relocate");
-            let dyld = plan?.apply(par, &mut image.output)?;
+            // A pointer among the code, which is rare, may change what was
+            // written.
+            let written = written.filter(|_| !plan.as_ref().is_ok_and(|plan| plan.changes_text()));
+            let (written, dyld) =
+                write_code(par, &mut image.output, early, written, &relocation, |par, output, start| {
+                    write_unwind(par, output, start, &relocation)?;
+                    plan?.apply(par, output, start)
+                });
+            let dyld = dyld?;
             phase("macho-blobs");
-            Ok(dyld)
+            Ok((dyld, symtab?, written))
         })()
     });
     let export = export.expect("the scope ran the export trie encoding");
-    let mut dyld = dyld?;
+    let (mut dyld, symtab, written) = dyld?;
     // An import nothing binds, which the command line asked for (`-u`, a
     // re-export), is still an undefined symbol, as in ld64 and ld64.lld.
     // Each bound import is listed once, so most links have none unbound.
@@ -248,10 +293,12 @@ pub fn finish(par: &bald_par::Par, input: FinishInput<'_>) -> Result<EmitOutput>
     emit(
         par,
         EmitInput {
+            written,
             context: link,
             symbols: EmitSymbols {
                 dyld,
                 export,
+                symtab,
                 weak_defines: weak_exports || !strong_overrides.is_empty(),
                 weak_exports,
                 indirect: dynamic.indirect,

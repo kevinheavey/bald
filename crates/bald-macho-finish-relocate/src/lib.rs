@@ -6,7 +6,7 @@ use bald_macho_core::{Arch, Def, Imports, MachoPlacements, OutSec, Placement};
 use bald_macho_ids::{AtomId, InputSectionId, ObjectId, OutputSectionId, PersonalityId};
 use bald_macho_input::MachoObject;
 use bald_macho_known_addresses::KnownAddresses;
-use bald_macho_loh::apply_optimization_hints_arm64;
+use bald_macho_loh::{HintInputs, apply_optimization_hints_arm64};
 use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{ObjectNames, SymbolKey};
 use bald_macho_reloc::{RelocContext, apply_relocs_arm64, apply_relocs_x86_64};
@@ -14,10 +14,11 @@ use bald_macho_types::{S_THREAD_LOCAL_REGULAR, S_THREAD_LOCAL_VARIABLES, S_THREA
 use bald_macho_unwind::Fde;
 use bald_parallel_write::image::ImageMut;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
+#[derive(Clone, Copy)]
 pub struct RelocateInput<'a> {
-    pub output: &'a mut [u8],
     pub sections: &'a [OutSec],
     pub placements: &'a MachoPlacements,
     pub objects: &'a [MachoObject<'a>],
@@ -37,12 +38,85 @@ pub struct RelocateInput<'a> {
     /// absolute value); only loads through these may be relaxed.
     pub rebased_got: &'a [u64],
     pub thunks: &'a bald_macho_thunks::BranchThunks,
-    /// Full links write compact unwind records after applying the relocations.
+    /// What `write_unwind` writes once the image is relocated.
     pub unwind: Option<UnwindInput<'a>>,
 }
 
-pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
-    let RelocateInput {
+/// A part of the image that is final and in the output file, with its
+/// code-signature page hashes.
+pub struct Written {
+    pub range: Range<usize>,
+    pub hashes: Vec<[u8; 32]>,
+}
+
+#[cfg(unix)]
+fn write_at(file: &std::fs::File, bytes: &[u8], at: u64) -> std::io::Result<()> {
+    std::os::unix::fs::FileExt::write_all_at(file, bytes, at)
+}
+
+#[cfg(not(unix))]
+fn write_at(_: &std::fs::File, _: &[u8], _: u64) -> std::io::Result<()> {
+    Err(std::io::Error::other("early output needs unix"))
+}
+
+/// Images from which writing takes long enough to start it early.
+const LARGE: usize = 32 << 20;
+
+/// Where the whole pages of a large image's code end, if nothing but the load
+/// commands precedes it: relocations and optimization hints alone change what
+/// lies before. An image where a pointer lies there too is the caller's to
+/// tell apart.
+fn end_of_code(sections: &[OutSec], unwind: Option<&UnwindInput<'_>>, len: usize) -> Option<usize> {
+    let text = sections.iter().find(|section| section.is_pure_text())?;
+    let end = text.offset as usize + text.extent.allocated() as usize;
+    let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
+    let alone = !sections
+        .iter()
+        .any(|section| !section.zerofill && section.offset < text.offset && section.extent.allocated() != 0);
+    let unwind_after = unwind.is_none_or(|unwind| sections[unwind.section.index()].offset as usize >= end);
+    (len >= LARGE && alone && unwind_after).then_some(end / page * page)
+}
+
+/// Write the rest of the code of an image that `relocate` wrote a part of,
+/// while `finish` runs on what follows the code and its offset. Without
+/// `written`, `finish` gets the whole image.
+pub fn write_code<T: Send>(
+    par: &bald_par::Par,
+    output: &mut [u8],
+    early: Option<(&std::fs::File, usize)>,
+    written: Option<Written>,
+    input: &RelocateInput<'_>,
+    finish: impl FnOnce(&bald_par::Par, &mut [u8], usize) -> T + Send,
+) -> (Option<Written>, T) {
+    let end = end_of_code(input.sections, input.unwind.as_ref(), output.len());
+    let (Some((file, _)), Some(mut written), Some(end)) = (early, written, end) else {
+        return (None, finish(par, output, 0));
+    };
+    let (code, rest) = output.split_at_mut(end);
+    let more = &code[written.range.end..];
+    let (wrote, (hashes, finished)) = par.join(
+        |_| write_at(file, more, written.range.end as u64),
+        |par| par.join(|par| bald_macho_sign::paired_page_hashes(par, more), |par| finish(par, rest, end)),
+    );
+    // What cannot be written now fails again later.
+    let written = wrote.is_ok().then(|| {
+        written.hashes.extend(hashes);
+        written.range.end = end;
+        written
+    });
+    (written, finished)
+}
+
+/// Relocate the image, `output`. With `early`, the output file and where in it
+/// the image is final but for the relocations, about half of the image is
+/// written while the rest is relocated.
+pub fn relocate(
+    par: &bald_par::Par,
+    output: &mut [u8],
+    early: Option<(&std::fs::File, usize)>,
+    input: &RelocateInput<'_>,
+) -> Result<Option<Written>> {
+    let &RelocateInput {
         sections,
         placements,
         objects,
@@ -59,7 +133,7 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         thunks,
         ..
     } = input;
-    let output = &mut *input.output;
+    let mut written = None;
 
     // Each job copies and patches only its own input section's output range,
     // so the jobs can share the image while retaining disjoint writes.
@@ -132,12 +206,27 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         if known.is_none() {
             tls::check(par, &context, &jobs, arch)?;
         }
-        // Jobs are in input order. A later error may stop work to its
-        // right, but must not cancel an earlier job still being relocated.
-        let failure = par.iter(&jobs).find_map_first(|&(object_index, section_index, placement)| {
+        // A folded code atom is placed at its representative, where
+        // another object's hints also write.
+        let hints = (optimize_hints && arch == Arch::Arm64).then(|| {
+            let shared: FxHashSet<AtomId> = (folds.iter())
+                .filter(|(atom, _)| objects[atom.object().index()].sections[atom.section().index()].is_code())
+                .flat_map(|(&atom, &representative)| [atom, representative])
+                .collect();
+            let weak_slots: FxHashSet<u64> = (imports.local_got.iter())
+                .filter(|(name, _)| weak_defs.contains(name))
+                .map(|(_, &address)| address)
+                .collect();
+            let rebased_slots: FxHashSet<u64> =
+                (rebased_got.iter().copied()).filter(|address| !weak_slots.contains(address)).collect();
+            (shared, rebased_slots)
+        });
+        let start_of =
+            |placement: Placement| sections[placement.out_sec.index()].offset as usize + placement.offset as usize;
+        let relocate_job = |&(object_index, section_index, placement): &(ObjectId, InputSectionId, Placement)| {
             let object = &objects[object_index.index()];
             let bytes = object.section_bytes(&object.sections[section_index.index()]);
-            let start = sections[placement.out_sec.index()].offset as usize + placement.offset as usize;
+            let start = start_of(placement);
             let range = start..start + bytes.len();
             assert!(range.start <= range.end && range.end <= view.len(), "section placed outside the image");
             // SAFETY: the range is in bounds, and folded atoms were left
@@ -158,7 +247,52 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
             }
             .err()
             .map(|error| ((object_index, section_index), error))
+        };
+        // Relocates the atoms that the output holds from an offset in `within`
+        // on, and improves their code. Jobs are in input order: a later error
+        // may stop work to its right, but must not cancel an earlier job.
+        let run = |par: &bald_par::Par, within: std::ops::Range<usize>| {
+            let failure = (par.iter(&jobs))
+                .filter(|&&(_, _, placement)| within.contains(&start_of(placement)))
+                .find_map_first(relocate_job);
+            if failure.is_none()
+                && let Some((shared, rebased_slots)) = &hints
+            {
+                let within = within.start as u64..within.end as u64;
+                let inputs = HintInputs { out_secs: sections, placements, rebased_slots, within };
+                // SAFETY: these atoms are relocated, no other run has them,
+                // and the GOT is not relocated.
+                unsafe { apply_optimization_hints_arm64(par, view, &inputs, objects, shared) };
+            }
+            failure
+        };
+        let half = early.filter(|_| thunks.is_empty()).and_then(|(file, start)| {
+            let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
+            let end =
+                ((start + view.len()) / 2 / page * page).min(end_of_code(sections, input.unwind.as_ref(), view.len())?);
+            (end > start).then_some((file, start..end))
         });
+        let failure = match half {
+            None => run(par, 0..usize::MAX),
+            Some((file, half)) => {
+                let first = run(par, 0..half.end);
+                // SAFETY: every atom that starts before the end is done,
+                // and nothing else writes there.
+                let bytes: &[u8] = unsafe { view.range(half.clone()) };
+                let (wrote, (hashes, second)) = par.join(
+                    |_| write_at(file, bytes, half.start as u64),
+                    |par| {
+                        par.join(
+                            |par| bald_macho_sign::paired_page_hashes(par, bytes),
+                            |par| run(par, half.end..usize::MAX),
+                        )
+                    },
+                );
+                // What cannot be written now fails again later.
+                written = wrote.is_ok().then_some(Written { range: half, hashes });
+                [first, second].into_iter().flatten().min_by_key(|&(atom, _)| atom)
+            }
+        };
         // Its errors come before any other's, and a failure leaves later
         // relocations unseen.
         if failure.is_some() || thread_local.load(Relaxed) {
@@ -169,27 +303,12 @@ pub fn relocate(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         }
     }
 
-    if optimize_hints && arch == Arch::Arm64 {
-        // A folded code atom is placed at its representative, where
-        // another object's hints also write.
-        let shared: FxHashSet<AtomId> = (folds.iter())
-            .filter(|(atom, _)| objects[atom.object().index()].sections[atom.section().index()].is_code())
-            .flat_map(|(&atom, &representative)| [atom, representative])
-            .collect();
-        let weak_slots: FxHashSet<u64> = (imports.local_got.iter())
-            .filter(|(name, _)| weak_defs.contains(name))
-            .map(|(_, &address)| address)
-            .collect();
-        let rebased_slots: FxHashSet<u64> =
-            (rebased_got.iter().copied()).filter(|address| !weak_slots.contains(address)).collect();
-        apply_optimization_hints_arm64(par, output, sections, placements, objects, &rebased_slots, &shared);
-    }
     if arch.is_64() {
         rewrite_tls_descriptor_offsets::<{ size_of::<[u64; 3]>() }>(output, sections, objects)?;
     } else {
         rewrite_tls_descriptor_offsets::<{ size_of::<[u32; 3]>() }>(output, sections, objects)?;
     }
-    write_unwind(par, input)
+    Ok(written)
 }
 
 /// A local GOT slot cannot stand for a thread-local variable: lld refuses
@@ -316,6 +435,7 @@ fn rewrite_tls_descriptor_offsets<const RECORD: usize>(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
 pub struct UnwindInput<'a> {
     pub section: OutputSectionId,
     pub personality_indices: &'a FxHashMap<SymbolKey, PersonalityId>,
@@ -354,7 +474,9 @@ fn fde_offsets(par: &bald_par::Par, bytes: &[u8], section: &OutSec) -> Vec<Fde> 
     all
 }
 
-fn write_unwind(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
+/// Write the compact unwind records of a relocated image, whose bytes from
+/// the file offset `start` on are `output`.
+pub fn write_unwind(par: &bald_par::Par, output: &mut [u8], start: usize, input: &RelocateInput<'_>) -> Result<()> {
     let Some(UnwindInput { section, personality_indices, base, compressed }) = input.unwind else {
         return Ok(());
     };
@@ -367,8 +489,8 @@ fn write_unwind(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         let mut starts: Vec<usize> = section.parts.iter().map(|&(_, offset)| offset as usize).collect();
         starts.sort_unstable();
         starts.dedup();
-        let offset = section.offset as usize;
-        if let Some(bytes) = input.output.get_mut(offset..offset.saturating_add(section.extent.allocated() as usize)) {
+        let offset = (section.offset as usize).saturating_sub(start);
+        if let Some(bytes) = output.get_mut(offset..offset.saturating_add(section.extent.allocated() as usize)) {
             bald_macho_unwind::pad_contribution_gaps(bytes, &starts);
         }
     }
@@ -380,11 +502,13 @@ fn write_unwind(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
         .find(|section| section.is_section(bald_macho_types::SectionKind::EhFrame) && !section.zerofill)
         .map(|section| -> Result<_> {
             let offset = usize::try_from(section.offset)
-                .map_err(|e| int_context(e, "Mach-O __eh_frame offset exceeds usize"))?;
+                .map_err(|e| int_context(e, "Mach-O __eh_frame offset exceeds usize"))?
+                .checked_sub(start)
+                .context("Mach-O __eh_frame precedes the end of the code")?;
             let size = usize::try_from(section.extent.allocated())
                 .map_err(|e| int_context(e, "Mach-O __eh_frame size exceeds usize"))?;
             let end = offset.checked_add(size).context("Mach-O __eh_frame range overflows usize")?;
-            let bytes = input.output.get(offset..end).context("Mach-O __eh_frame range exceeds the image")?;
+            let bytes = output.get(offset..end).context("Mach-O __eh_frame range exceeds the image")?;
             Ok(fde_offsets(par, bytes, section))
         })
         .transpose()?
@@ -404,7 +528,8 @@ fn write_unwind(par: &bald_par::Par, input: RelocateInput<'_>) -> Result<()> {
     };
     bald_macho_unwind_write::write_unwind_info(
         par,
-        input.output,
+        output,
+        start,
         &bald_macho_unwind_write::UnwindInfoInputs {
             arch: input.arch.as_64().context("compact unwind requires a 64-bit target")?,
             unwind_sec: section,

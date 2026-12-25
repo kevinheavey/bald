@@ -15,13 +15,8 @@ pub struct SymtabInputs<'a> {
     pub names: &'a NameTable<'a>,
     pub object_names: &'a ObjectNames,
     pub common_syms: &'a [CommonSymbol],
-    pub import_syms: &'a [NameId],
-    pub import_ordinal: &'a NameMap<DylibOrdinal>,
-    /// Imports resolved to weak definitions in their provider.
-    pub weak_def_imports: &'a NameSet,
     /// Synthesized private selector stub definitions.
     pub objc_stubs: &'a NameMap<u64>,
-    pub weak_imports: &'a NameSet,
     pub globals: &'a NameMap<Def>,
     /// Weak names resolution found hidden; see `symbols::Plan::hidden_weak`.
     pub hidden_weak: &'a NameSet,
@@ -44,6 +39,17 @@ pub struct SymtabInputs<'a> {
     pub oso_prefix: Option<&'a str>,
     /// `-non_global_symbols_(no_)strip_list`: (keep the matches, patterns).
     pub local_symbols: Option<(bool, &'a [BytePattern])>,
+}
+
+/// The imports, which end the symbol table: the only entries that wait for
+/// the dyld tables to say what is bound.
+#[derive(Clone, Copy)]
+pub struct ImportedSymbols<'a> {
+    pub names: &'a [NameId],
+    pub ordinals: &'a NameMap<DylibOrdinal>,
+    pub weak: &'a NameSet,
+    /// Those resolved to weak definitions in their provider.
+    pub weak_definitions: &'a NameSet,
 }
 
 pub struct View<'a, 'data> {

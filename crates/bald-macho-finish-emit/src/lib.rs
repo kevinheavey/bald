@@ -7,6 +7,7 @@ use bald_macho_commands::{CommandHeader, CommandInputs, CommandLinkedit, Command
 use bald_macho_core::{Arch, Def, MachoPlacements, OutSec, OutputMode};
 use bald_macho_dylib::MachoDylib;
 use bald_macho_finish_dyld::{DyldBlobs, FixupBlobs};
+use bald_macho_finish_relocate::Written;
 use bald_macho_ids::{OutputSectionId, OutputSymbolId, TlvpSlotId};
 use bald_macho_input::MachoObject;
 use bald_macho_layout::ImageLayout;
@@ -19,8 +20,8 @@ use bald_macho_names::{NameId, NameTable, ObjectNames};
 use bald_macho_output_early::{EarlyOutput, ImageBytes};
 use bald_macho_read::uuid_field;
 use bald_macho_types::{INDIRECT_SYMBOL_LOCAL, N_EXT, N_WEAK_DEF};
-use bald_macho_write::{BuiltSymtab, build_symtab};
-use bald_macho_write_inputs::SymtabInputs;
+use bald_macho_write::{BuiltSymtab, DefinedSymbols};
+use bald_macho_write_inputs::ImportedSymbols;
 use bald_symbol_pattern::bytes::BytePattern;
 use rayon::iter::ParallelIterator;
 use rustc_hash::FxHashMap;
@@ -67,6 +68,7 @@ pub struct EmitCommandOptions<'a> {
 pub struct EmitSymbols<'a> {
     pub dyld: DyldBlobs,
     pub export: Vec<u8>,
+    pub symtab: DefinedSymbols,
     /// MH_WEAK_DEFINES: weak exports or strong overrides of dylib weak definitions.
     pub weak_defines: bool,
     /// Weak exports also require MH_BINDS_TO_WEAK; strong overrides do not.
@@ -96,6 +98,14 @@ pub struct EmitInput<'a> {
     pub image: BuiltImage,
     pub layout: ImageLayout,
     pub config: EmitConfig,
+    /// The part from `end_of_headers` on that the output file has already.
+    pub written: Option<Written>,
+}
+/// Where the load commands end, in whole pages: the image from there on is
+/// final before they are.
+pub fn end_of_headers(arch: Arch, layout: &ImageLayout, image_len: usize) -> usize {
+    let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
+    (arch.header_size() as usize + layout.sizeofcmds as usize).next_multiple_of(page).min(image_len)
 }
 /// An image whose UUID and ad-hoc code signature are still zero. Both
 /// digest the signature's page hashes, so a caller can hash (and write the
@@ -239,10 +249,12 @@ pub fn emit(
     let mut image = std::mem::replace(&mut input.image.output, ImageBytes::Heap(Vec::new()));
     #[cfg(unix)]
     let in_file = image.in_file();
-    let page = 1usize << bald_macho_types::CS_PAGE_SIZE_LOG2;
-    let split = (input.config.arch.header_size() as usize + input.layout.sizeofcmds as usize)
-        .next_multiple_of(page)
-        .min(image.len());
+    let split = end_of_headers(input.config.arch, &input.layout, image.len());
+    let mut hashed = Vec::new();
+    let mut rest = split;
+    if let Some(written) = input.written.take() {
+        (hashed, rest) = (written.hashes, written.range.end);
+    }
     // The header is content too; padding that is not zero is written.
     let contents = (input.image.out_secs.iter())
         .filter(|section| !section.zerofill)
@@ -259,7 +271,7 @@ pub fn emit(
             scope.spawn(move || plans.hash_output(tail, split))
         });
         let early = early_output.filter(|_| !tail.is_empty()).map(|file| {
-            let (tail, holes): (&[u8], &[_]) = (tail, &holes);
+            let (tail, holes): (&[u8], &[_]) = (&tail[rest - split..], &holes);
             scope.spawn(move || -> std::io::Result<Vec<[u8; 32]>> {
                 #[cfg(unix)]
                 {
@@ -271,9 +283,7 @@ pub fn emit(
                         par.join(
                             |_| match in_file {
                                 true => Ok(()),
-                                false => {
-                                    bald_macho_linkedit::write_around_holes(file.file(), tail, split as u64, holes)
-                                }
+                                false => bald_macho_linkedit::write_around_holes(file.file(), tail, rest as u64, holes),
                             },
                             |par| bald_macho_sign::paired_page_hashes(par, tail),
                         )
@@ -295,8 +305,10 @@ pub fn emit(
         (emitted, early)
     });
     let Parts { linkedit, linkedit_start, linkedit_hashes, map, signature } = emitted?;
-    let mut early =
-        early.transpose().context("cannot write the output image")?.map(|hashes| EarlyWrite { start: split, hashes });
+    let mut early = early.transpose().context("cannot write the output image")?.map(|hashes| {
+        hashed.extend(hashes);
+        EarlyWrite { start: split, hashes: hashed }
+    });
     if let Some(linkedit_hashes) = linkedit_hashes {
         (early.get_or_insert(EarlyWrite { start: split, hashes: Vec::new() })).hashes.extend(linkedit_hashes);
     }
@@ -314,12 +326,12 @@ fn emit_parts(
     phase: &mut dyn FnMut(&str),
 ) -> Result<Parts> {
     let EmitInput {
-        context: EmitContext { output, options, objects, dylibs, placements, names, object_names, globals, hidden_weak },
-        symbols: EmitSymbols { dyld, export, weak_defines, weak_exports, indirect, weak_imports, weak_def_imports },
+        context: EmitContext { output, options, objects, dylibs, placements, names, object_names, .. },
+        symbols:
+            EmitSymbols { dyld, export, symtab, weak_defines, weak_exports, indirect, weak_imports, weak_def_imports },
         image:
             BuiltImage {
                 out_secs: mut sections,
-                imports,
                 common_symbols,
                 section_order,
                 entry: entry_addr,
@@ -341,6 +353,7 @@ fn emit_parts(
                 ..
             },
         config: EmitConfig { arch, mode, page, dylib_uses },
+        written: _,
     } = input;
     let IndirectTables { synthetic, stub_names, got_names, local_got_names, tlvp_names } = indirect;
     let dylib = mode.is_dylib_like();
@@ -416,37 +429,13 @@ fn emit_parts(
                 written.context("cannot write the output's link-edit data")
             })
         });
-        let symtab = build_symtab(
-            par,
-            &SymtabInputs {
-                folded: options.symbols.folded,
-                out_secs: &sections,
-                sec_order: &section_order,
-                placements,
-                objects,
-                names,
-                object_names,
-                common_syms: &common_symbols,
-                import_syms: &import_symbols,
-                import_ordinal: &import_ordinals,
-                weak_imports,
-                weak_def_imports,
-                objc_stubs: &imports.objc_stub,
-                globals,
-                hidden_weak,
-                header_symbol: mode.header_symbol(),
-                base,
-                discard_locals: options.symbols.discard_locals,
-                debug_map: options.symbols.debug_map,
-                ast_paths: options.symbols.ast_paths,
-                exported: options.symbols.exported,
-                unexported: options.symbols.unexported,
-                aliases: options.symbols.aliases,
-                oso_prefix: options.symbols.oso_prefix,
-                local_symbols: options.commands.header.local_symbols,
-            },
-        );
-        let BuiltSymtab { nlists, strtab, import_index, nlocal, ndef } = symtab?;
+        let imported = ImportedSymbols {
+            names: &import_symbols,
+            ordinals: &import_ordinals,
+            weak: weak_imports,
+            weak_definitions: weak_def_imports,
+        };
+        let BuiltSymtab { nlists, strtab, import_index, nlocal, ndef } = symtab.with_imports(imported, names)?;
         let map = options.map.then(|| {
             render_map(
                 par,

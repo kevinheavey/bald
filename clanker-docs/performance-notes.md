@@ -11142,3 +11142,30 @@ In that profile `__psynch_cvwait` leads with about 140 of 450 ms. It is
 worker threads falling asleep and waking for lack of work, not a cost to
 remove by itself: what is left to gain on this link is in phases that keep
 few threads busy. File reads and writes were under 10 ms.
+
+### Towards 0.77 times Mold's time (December 26, 2026)
+
+Wall time of a link on the host, lower quartile of 21 paired rounds: clang-21
+135.8 -> 123.4 ms, lld 77.3 -> 69.5 ms and a rust-analyzer debug link
+209.2 -> 188.1 ms from finding relocation targets once per link
+(`bald-macho-references`, `bald-macho-known-addresses`) and from the memory
+objects below. In a VM (31 rounds, on a busy host) the medians are then 0.15 s
+against Mold's 0.16 s for clang-21, and 0.11 s against 0.12 s for lld. The goal
+is 0.77 times Mold's time, so most of the way is left.
+
+- **macOS takes one kernel lock per memory object on a page fault.** Threads
+  that fault in one large mapping wait for each other. An object per 2 MiB
+  (`bald-vm-objects`) halves the system time of faults.
+- **APFS takes writes to one file one at a time.** Writing 109 MB takes 10 to
+  13 ms on one thread, so it has to overlap other work. The code of an image
+  of 32 MiB or more is written while the rest of it is relocated and its
+  unwind records and chained fixups are made. With hashes instead of a sort
+  to find repeated strings (`bald-repeats`), clang-21 goes from 155.5 to
+  146.1 ms and lld from 81.9 to 77.6 ms (41 rounds, on a busy machine);
+  the rust-analyzer debug link stays level within noise.
+- A process costs 3.4 ms to start, and Bald's own start another 2 to 2.5 ms.
+- Tried without gain: workers that spin or search longer before they sleep;
+  interning the string table in shards; a chunked pipeline for debug maps;
+  fat LTO; writes out of order or through a mapping; `mlock` or `WILLNEED`
+  before the first access; sharing freed blocks of 4 KiB or more between
+  threads.

@@ -431,18 +431,21 @@ struct GotTail {
 /// `shared` atom (a folded atom or a representative) apply afterwards, in
 /// input order. Only GOT loads through `rebased_slots`, the slots holding
 /// an image address dyld merely slides, are relaxed.
-pub fn apply_optimization_hints_arm64(
+///
+/// Only hints in atoms that the output holds from an offset in
+/// `inputs.within` on
+/// are applied.
+///
+/// # Safety
+/// Nothing else may access those atoms, or write the GOT, meanwhile.
+pub unsafe fn apply_optimization_hints_arm64(
     par: &bald_par::Par,
-    out: &mut [u8],
-    out_secs: &[OutSec],
-    placements: &MachoPlacements,
+    view: bald_parallel_write::SharedMut<'_, u8>,
+    inputs: &HintInputs<'_>,
     objects: &[MachoObject],
-    rebased_slots: &FxHashSet<u64>,
     shared: &FxHashSet<AtomId>,
 ) -> usize {
     use rayon::prelude::*;
-    let inputs = HintInputs { out_secs, placements, rebased_slots };
-    let view = bald_parallel_write::SharedMut::new(out);
     let (applied, deferred): (Vec<usize>, Vec<Option<Deferred>>) = par
         .iter(objects)
         .enumerate()
@@ -451,19 +454,20 @@ pub fn apply_optimization_hints_arm64(
             // inside its own placed code atoms that share no bytes, and
             // GOT slots, which no hint writes.
             let mut out = unsafe { ImageMut::from_shared(view) };
-            apply_object(&mut out, &inputs, ObjectId::from_usize_unchecked(oi), object, shared)
+            apply_object(&mut out, inputs, ObjectId::from_usize_unchecked(oi), object, shared)
         })
         .unzip();
     let mut applied = applied.into_iter().sum();
-    let out = &mut ImageMut::new(out);
+    // SAFETY: as above, now with no other hint being applied.
+    let out = &mut unsafe { ImageMut::from_shared(view) };
     for (oi, deferred) in deferred.into_iter().enumerate() {
         let Some(Deferred { code, hints }) = deferred else { continue };
         let (oi, object) = (ObjectId::from_usize_unchecked(oi), &objects[oi]);
         let mut last = None;
         for index in hints {
             let hint = &object.optimization_hints[index];
-            if let Some(section) = placed(&mut last, &inputs, &code, oi, hint.args[0]) {
-                applied += usize::from(apply_hint(out, &inputs, (hint.kind, hint.args), &section));
+            if let Some(section) = placed(&mut last, inputs, &code, oi, hint.args[0]) {
+                applied += usize::from(apply_hint(out, inputs, (hint.kind, hint.args), &section));
             }
         }
     }
@@ -471,16 +475,30 @@ pub fn apply_optimization_hints_arm64(
 }
 
 /// What every hint reads besides its own instructions.
-struct HintInputs<'a> {
-    out_secs: &'a [OutSec],
-    placements: &'a MachoPlacements,
-    rebased_slots: &'a FxHashSet<u64>,
+pub struct HintInputs<'a> {
+    pub out_secs: &'a [OutSec],
+    pub placements: &'a MachoPlacements,
+    pub rebased_slots: &'a FxHashSet<u64>,
+    /// Where in the output the atoms whose hints apply start.
+    pub within: std::ops::Range<u64>,
 }
 
 /// An object's hints in shared atoms, by index, in the order to apply them.
 struct Deferred {
     code: Vec<(u64, u64, usize)>,
     hints: Vec<usize>,
+}
+
+/// Whether the output holds some code of `object` in `inputs.within`.
+fn any_within(inputs: &HintInputs, oi: ObjectId, object: &MachoObject) -> bool {
+    let places = inputs.placements.entries.get(oi.index()).unwrap_or_default();
+    object.sections.iter().zip(places).any(|(section, place)| {
+        section.is_code()
+            && place.is_some_and(|place| {
+                let output = &inputs.out_secs[place.out_sec.index()];
+                inputs.within.contains(&(u64::from(output.offset) + place.offset))
+            })
+    })
 }
 
 /// Apply an object's hints in atoms no other atom shares bytes with, and
@@ -492,7 +510,7 @@ fn apply_object(
     object: &MachoObject,
     shared: &FxHashSet<AtomId>,
 ) -> (usize, Option<Deferred>) {
-    if object.optimization_hints.is_empty() {
+    if object.optimization_hints.is_empty() || !any_within(inputs, oi, object) {
         return (0, None);
     }
     let mut applied = 0usize;
@@ -510,6 +528,9 @@ fn apply_object(
         let Some(section) = placed(&mut last, inputs, &code, oi, hint.args[0]) else {
             continue;
         };
+        if !section.output.is_some_and(|(field, _)| inputs.within.contains(&field)) {
+            continue;
+        }
         if !shared.is_empty() && shared.contains(&AtomId::new(oi, section.section)) {
             deferred.push(index);
             continue;

@@ -28,6 +28,8 @@ bald-macho-finish-emit.workspace = true
 bald-macho-finish-relocate.workspace = true
 bald-macho-names.workspace = true
 bald-macho-thunks.workspace = true
+bald-macho-write.workspace = true
+bald-macho-write-inputs.workspace = true
 
 [lints]
 workspace = true

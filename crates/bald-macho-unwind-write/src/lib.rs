@@ -169,8 +169,14 @@ pub struct UnwindInfoInputs<'a> {
 }
 
 /// Build and write the `__unwind_info` section from every object's
-/// `__compact_unwind` records.
-pub fn write_unwind_info(par: &bald_par::Par, out: &mut [u8], inputs: &UnwindInfoInputs<'_>) -> Result<()> {
+/// `__compact_unwind` records. `out` is the image from the file offset
+/// `start` on.
+pub fn write_unwind_info(
+    par: &bald_par::Par,
+    out: &mut [u8],
+    start: usize,
+    inputs: &UnwindInfoInputs<'_>,
+) -> Result<()> {
     let &UnwindInfoInputs { unwind_sec, out_secs, objects, .. } = inputs;
     let personalities = personalities(inputs)?;
     // Each object's records resolve independently; concatenating them in
@@ -190,8 +196,10 @@ pub fn write_unwind_info(par: &bald_par::Par, out: &mut [u8], inputs: &UnwindInf
         encode(&entries, &personalities, end_off)?
     };
     let section = out_secs.get(unwind_sec.index()).context("Mach-O unwind output-section index is out of range")?;
-    let off =
-        usize::try_from(section.offset).map_err(|e| int_context(e, "Mach-O unwind output offset exceeds usize"))?;
+    let off = usize::try_from(section.offset)
+        .map_err(|e| int_context(e, "Mach-O unwind output offset exceeds usize"))?
+        .checked_sub(start)
+        .context("Mach-O unwind section precedes the image's part")?;
     let reserved = usize::try_from(section.extent.allocated())
         .map_err(|e| int_context(e, "Mach-O unwind output size exceeds usize"))?;
     if blob.len() > reserved {

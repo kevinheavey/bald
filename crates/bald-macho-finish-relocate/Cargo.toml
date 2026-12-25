@@ -15,6 +15,7 @@ bald-macho-symbol-errors.workspace = true
 bald-error.workspace = true
 bald-macho-reloc-target.workspace = true
 bald-macho-loh.workspace = true
+bald-macho-sign.workspace = true
 anyhow.workspace = true
 bald-par.workspace = true
 rayon.workspace = true

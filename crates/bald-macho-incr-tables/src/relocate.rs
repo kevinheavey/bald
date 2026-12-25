@@ -86,8 +86,9 @@ pub fn relocate(
     }
     bald_macho_finish_relocate::relocate(
         par,
-        bald_macho_finish_relocate::RelocateInput {
-            output: &mut buffer,
+        &mut buffer,
+        None,
+        &bald_macho_finish_relocate::RelocateInput {
             sections: &mini.out_secs,
             placements: &mini.placements,
             objects: &mini.objects,

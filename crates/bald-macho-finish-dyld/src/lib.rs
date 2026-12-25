@@ -85,12 +85,20 @@ pub struct DyldBlobs<C = Vec<u8>> {
 pub struct DyldPlan<'a>(DyldBlobs<Result<ChainedInput<'a>>>);
 
 impl DyldPlan<'_> {
-    /// Thread the chained fixups through the relocated image.
-    pub fn apply(self, par: &bald_par::Par, output: &mut [u8]) -> Result<DyldBlobs> {
+    /// Whether `apply` changes a pointer in the segment that holds the code.
+    pub fn changes_text(&self) -> bool {
+        let FixupBlobs::Chained(Ok(input)) = &self.0.fixups else { return false };
+        input.planned.order.first().is_some_and(|&(offset, _)| offset < input.layout.text_vmsize)
+    }
+
+    /// Thread the chained fixups through the relocated image, whose bytes
+    /// from the file offset `start` on are `output`. Unless `start`
+    /// is 0, `changes_text` must be false.
+    pub fn apply(self, par: &bald_par::Par, output: &mut [u8], start: usize) -> Result<DyldBlobs> {
         let DyldBlobs { fixups, binds_to_weak, function_starts, import_symbols, import_ordinals } = self.0;
         let fixups = match fixups {
             FixupBlobs::Classic { rebase, bind, weak_bind } => FixupBlobs::Classic { rebase, bind, weak_bind },
-            FixupBlobs::Chained(input) => FixupBlobs::Chained(build_chained(par, output, input?)?),
+            FixupBlobs::Chained(input) => FixupBlobs::Chained(build_chained(par, output, start, input?)?),
         };
         Ok(DyldBlobs { fixups, binds_to_weak, function_starts, import_symbols, import_ordinals })
     }
@@ -451,7 +459,7 @@ fn plan_chained(
     Ok(PlannedFixups { binds: bind_fixups, imports, rebases, order })
 }
 
-fn build_chained(par: &bald_par::Par, output: &mut [u8], input: ChainedInput<'_>) -> Result<Vec<u8>> {
+fn build_chained(par: &bald_par::Par, output: &mut [u8], start: usize, input: ChainedInput<'_>) -> Result<Vec<u8>> {
     let ChainedInput { planned, layout, text_segment, base, page, legacy_chained } = input;
     let PlannedFixups { binds, imports, rebases, order } = planned;
     let data_segments = &layout.data_segs;
@@ -459,14 +467,14 @@ fn build_chained(par: &bald_par::Par, output: &mut [u8], input: ChainedInput<'_>
     use rayon::prelude::*;
     let field_offset = |rebase: &Rebase| {
         let (_, segment_fileoff) = segment_address(layout, text_segment, rebase.seg);
-        (segment_fileoff + rebase.seg_off) as usize
+        ((segment_fileoff + rebase.seg_off) as usize).wrapping_sub(start)
     };
     // Every target must be inside the output; the first that is not, in
     // rebase order, is the error.
     for rebase in &rebases {
         let file_offset = field_offset(rebase);
         if file_offset.checked_add(8).is_none_or(|end| end > output.len()) {
-            anyhow::bail!("Mach-O rebase field at {file_offset:#x} is outside the output");
+            anyhow::bail!("Mach-O rebase field at {:#x} is outside the output", file_offset.wrapping_add(start));
         }
     }
     let image: &[u8] = output;
@@ -485,6 +493,7 @@ fn build_chained(par: &bald_par::Par, output: &mut [u8], input: ChainedInput<'_>
         })
         .collect();
     drop((binds, rebases, order));
+    let file_offset = |offset: u64| FileOffset(offset.saturating_sub(start as u64));
 
     let mut spans = Vec::new();
     if text_segment.index() != 0 {
@@ -494,12 +503,12 @@ fn build_chained(par: &bald_par::Par, output: &mut [u8], input: ChainedInput<'_>
     spans.extend(data_segments.iter().map(|segment| SegmentSpan {
         offset: RuntimeOffset(segment.vmaddr - base),
         size: segment.vmsize,
-        file_offset: FileOffset(segment.fileoff),
+        file_offset: file_offset(segment.fileoff),
     }));
     spans.push(SegmentSpan {
         offset: RuntimeOffset(layout.data_vmaddr - base + layout.data_vmsize),
         size: 0,
-        file_offset: FileOffset(
+        file_offset: file_offset(
             (data_segments.last()).map_or(layout.data_fileoff, |segment| segment.fileoff + segment.filesize),
         ),
     });
