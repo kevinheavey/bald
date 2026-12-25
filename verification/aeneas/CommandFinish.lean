@@ -25,6 +25,7 @@ theorem copied {v : Slice Std.U8} {w : alloc.vec.Vec Std.U8} (h : alloc.slice.Sl
   have is : w'.slice = v := by simpa using is.symm
   exact congrArg Slice.val is
 
+set_option linter.unusedSimpArgs false in
 /-- `listed` finds a name among those from `i` on. -/
 theorem listed_from (names : Slice bald_script_name.Name) (word : Slice Std.U8) (n : Nat) : ∀ i : Usize, names.val.length - i.val = n →
     listed_loop names word i = ok ((names.val.drop i.val).any fun x => decide (x.val = word.val)) := by
@@ -46,17 +47,18 @@ theorem listed_from (names : Slice bald_script_name.Name) (word : Slice Std.U8) 
     have get : Slice.index_usize names i = ok names.val[i.val] := by
       simp only [Slice.index_usize,Slice.getElem?_Usize_eq,List.getElem?_eq_getElem inside]
       rfl
-    obtain ⟨j,step,next⟩ := Straight.result (UScalar.add_spec (x := i) (y := 1#usize) (by scalar_tac))
+    -- A translation without overflow checks adds with `wrapping_add`.
+    obtain ⟨j,step,wraps,next⟩ := Straight.plusSize i 1#usize (by scalar_tac)
     rw [List.drop_eq_getElem_cons inside]
     generalize names.val[i.val] = x at get ⊢
     simp only [listed_loop.body,into,ite_true,get,bald_script_name.Name.as_bytes,same_bytes,bind_ok,List.any_cons]
     simp only [deref_val]
     by_cases e : x.val = word.val
     · simp only [e,decide_true,ite_true,bind_ok,Bool.true_or]
-    · simp only [e,decide_false,Bool.false_eq_true,ite_false,step,bind_ok,Bool.false_or]
+    · simp only [e,decide_false,Bool.false_eq_true,ite_false,step,wraps,lift,bind_ok,Bool.false_or]
       have rest := ih j (by simp_all; omega)
       unfold listed_loop at rest
-      simp only [listed_loop.body,bald_script_name.Name.as_bytes,same_bytes,bind_ok,deref_val] at rest
+      simp only [listed_loop.body,bald_script_name.Name.as_bytes,same_bytes,lift,bind_ok,deref_val] at rest
       rw [rest,next]
       rfl
 
