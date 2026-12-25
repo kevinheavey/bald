@@ -1039,4 +1039,8 @@ These fail with an error, except where noted.
   `R_386_TLS_LE_32`, which only old compilers use, and `SPECIAL` in scripts.
 - A PIE for SH-4, as the C library's own startup file has absolute addresses in its code.
 - The [options out of scope](link-options.md#out-of-scope).
+- A shared library in a program without a loader, as with `--no-dynamic-linker`. Our options count such a program as static, so it has no tables for the loader.
+- A shared library after `-static --dynamic-linker=/x -Bdynamic` without `-pie`. The Lean linker takes `-static` as asking for a static program, though GNU ld, LLD and Bald
+  then make a dynamic one. No compiler driver passes such a command as far as we know.
+- `-O 1` in two words. GNU ld and Bald take the next word as the value of `-O`. In one word, as compiler drivers pass it, it works.
 - `.riscv.attributes` and `.ARM.attributes` are dropped without an error. Only tools such as `objdump` read them.
