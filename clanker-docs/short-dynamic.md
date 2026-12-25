@@ -11,7 +11,8 @@ It reaches 1382 lines of code and 440 of comments, static programs included.
 - [ShortDynamicProofs](../verification/ShortDynamicProofs.lean): references to other files leave the objects, sections and groups as they are, and the memory of a file at
   another address is that of the file, apart from the words that the loader fills.
 - [ShortReadProofs](../verification/ShortReadProofs.lean): both descriptions read the same tags, entries for the loader and rows of names from a file.
-- [ShortHashProofs](../verification/ShortHashProofs.lean): they find the same rows for each name in both kinds of hash tables.
+- [ShortHashProofs](../verification/ShortHashProofs.lean): they find the same rows for each name in both kinds of hash tables. A search in a table that the detailed one accepts stays in
+  memory and ends.
 
 Still open are versions, what the loader writes into each word, and the step from there to `runs`.
 [short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
