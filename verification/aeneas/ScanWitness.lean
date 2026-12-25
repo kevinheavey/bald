@@ -185,6 +185,7 @@ theorem same_pick (one two : Std.U8) (e : Name) (i : Std.Usize) : (table one two
 
 theorem built (one two : Std.U8) : Built archives (table one two) where
   plain := rfl
+  versions := rfl
   ready := ⟨rfl, rfl, length_.2.trans length_.1.symm⟩
   within i o h := by
     show i < order.rank.val.length
@@ -213,10 +214,12 @@ theorem built (one two : Std.U8) : Built archives (table one two) where
       · rcases (gives _ _).mp h.1 with ⟨-, rfl⟩ | ⟨c, -⟩
         · rfl
         · cases c
+  least k e m he hm i g := by
+    rcases entries he with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> cases hm <;> rcases (gives _ _).mp g with ⟨h, rfl⟩ | ⟨h, rfl⟩ <;> first | exact Nat.le_refl _ | cases h
   twins k e _ _ i j gi gj _ := by
     rcases (gives _ _).mp gi with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> rcases (gives _ _).mp gj with ⟨h, rfl⟩ | ⟨h, rfl⟩ <;> first | rfl | cases h
   order := rfl
-  steady := same_pick one two
+  steady _ e i _ _ _ := same_pick one two e i
 
 theorem distinct : Distinct archives := by
   intro k n e f he hf same
@@ -265,11 +268,6 @@ theorem seat : Placing archives [] [user] units place spot where
     simp only [List.mem_singleton] at m
     subst m
     rcases (lazy_iff _).mp h with e | e <;> exact absurd e (by decide)
-
-/-- `Leads` speaks of names that several archives have, and there is none. -/
-theorem leads {σ : Type} [Foreign σ] [Calls σ] (t : LazyTable) : Leads (σ := σ) archives t := by
-  intro q i k h many
-  rcases entries h with ⟨rfl, e⟩ | ⟨rfl, e⟩ <;> rw [e] at many <;> exact absurd many (by decide)
 
 /-! What the members have in their rows: each defines one name, and asks for none. -/
 
@@ -349,7 +347,6 @@ theorem inputs : Inputs (σ := Unit) members none () raise archives units place 
   seated := seated
   base := built _ _
   distinct := distinct
-  leads t _ _ _ := leads t
   just i r h := by
     rcases rows_ h with ⟨e, -⟩ | ⟨e, -⟩ <;> rw [e]
     · exact ⟨other, rfl⟩
@@ -396,7 +393,7 @@ theorem inputs : Inputs (σ := Unit) members none () raise archives units place 
     · refine ⟨row 4#usize, by show ok (rowOf i) = _; rw [rowOf, ite_eq_right (by omega), ite_eq_left ei], fun listed h l hl => ?_⟩
       cases AppendRows.ok_inj (show ok none = ok listed from h)
       exact reads_row _ _ l hl
-  writes t i o r listed es ho hr hl w := by
+  writes t i o r listed es _ ho hr hl w := by
     refine ⟨?_, fun k e u he many => ?_, fun k e u he two => ?_⟩
     · cases AppendRows.ok_inj (show ok none = ok listed from hl)
       have nothing : ∀ (m : Std.Usize) (z : m.val ≠ 0), m = 4#usize ∨ m = 8#usize → r = row m z → es = [] := by

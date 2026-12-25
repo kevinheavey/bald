@@ -126,13 +126,12 @@ theorem world : SegmentServe.World (σ := Unit) members () raise archives units 
   free := rfl
   distinct := distinct
   once k e h := (plain_entry h).2
-  leads t _ _ _ := leads t
   plain := inputs.plain
   defs := inputs.defs
   raises := inputs.raises
   rows i o ho := by
     obtain ⟨r, hr, reads⟩ := inputs.rows i o ho
-    refine ⟨r, hr, fun t rs ks _ _ k e u he many => ?_, reads none rfl⟩
+    refine ⟨r, hr, fun t _ rs ks _ _ k e u he many => ?_, reads none rfl⟩
     rw [(plain_entry he).1] at many; cases many
 
 /-! The run: one step loads the second member. -/

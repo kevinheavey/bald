@@ -193,6 +193,8 @@ So the claim is false for such inputs until `compete` in [SystemLinkResolve](../
 
 Of the two theorems that connect Bald's archive drains to the Lean linker, `members_exact` (the drain in queue order) said nothing before commit
 5b482e8132: no link could meet its assumptions. Since then an example meets all of them, and one meets those of `scan_loads` (the scan in GNU ld's order).
+But until 25 December 2026 both asked for something of every table that fits the archives, and some of those tables lack it as soon as two archives
+have a name. That is so in every static C program, so neither theorem said anything about one (`Leads`, `writes` and `rows` before `leads_exact`).
 
 The proofs of 80 to 82 cover the search in archives, the competition of ordinary definitions and the collection of sections. Missing are definitions in libraries, tentative
 storage that meets one, versions, visibility and exports.

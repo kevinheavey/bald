@@ -341,7 +341,9 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
 - `drain_with_threshold`, `serial_step`, `append_rows` and the claims of `Chosen` (`admits`, `claim_names`, `note_defined`) take the
   steps of `Drain`. [LoadedMembers](../verification/aeneas/LoadedMembers.lean) proves this where no COMMON symbol waits for a definition, except for
   `note_defined`, which reports through an atomic. It assumes that no name is contested at the end, that no input in a group defines a name after its first provider
-  (`group_shadows` is empty at the start), and that the member in a name's own entry is its first in the command.
+  (`group_shadows` is empty at the start).
+  That the member in a name's own entry is its first in the command is [proved](../verification/aeneas/DrainStep.lean) for every table that
+  lists the archives (`leads_exact`).
 - After a member is loaded, each name's byte in the table holds its strongest definition in the loaded files, and the
   member's flag is set (`At`). [TableWrites](../verification/aeneas/TableWrites.lean) proves this for the byte if each write
   stores what `Definition::promotion` returns. The write goes through an atomic, which the translation does not show.
@@ -388,18 +390,12 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   reach states that the Rust never makes. [DrainKeeps](../verification/aeneas/DrainKeeps.lean) now proves what a step keeps. The
   examples have no name in several archives, no late reference, and no reference in a member. The table
   of that link is also [made as `Made` says](../verification/aeneas/TableWitness.lean), from one shard written down by hand.
-- How many links of the survey meet the assumptions of `scan_loads` was counted on 25 December 2026 in GNU mode, with tests put into the Rust
-  for this and not kept. `settle_in_scan_order` ran in the 66 links with a C library. All that was tested holds in 54 of them: the 24
-  static ones, which load 423 to 767 members, and 30 that load none. The other 12 fail:
-  - The six Rust links without a static C library fail because a group defines a name after its first provider (`group_shadows`). It is
+- How many links of the survey meet all assumptions of `scan_loads` is not known. Tests that covered some of them, on 25 December 2026 in GNU mode,
+  found these failures among the 66 links with a C library, which are those that run `settle_in_scan_order`:
+  - In the six Rust links without a static C library, a group defines a name after its first provider (`group_shadows`). It is
     empty in their first run of the scan and not in the last, which decides.
-  - All eight links that write a shared library, two of them among those six, failed because `skip_backward` is set. `scan_loads` no longer
-    asks that it isn't: a reference that Bald queues does not lead back, so it is never `blocked`. `members_exact` still asks it. So 60
-    links pass these tests now, and the six Rust links don't.
-
-  The tests looked at the table (default versions, `skip_backward`, a plugin), a linker script, `read_definitions`, COMMON symbols in members,
-  each queued reference (`upgrade_common`, `blocked`, `expression`, late, not from a file), an open reference that leads back to an earlier
-  archive, and a turn that `GroupPasses` skips. They did not look at `Command`, `Seated`, `Leads`, `cover` or what the table says (`At`, `Built.listed`).
+  - `skip_backward` is set in the eight links that write a shared library. `scan_loads` no longer asks that it isn't: a reference that Bald
+    queues does not lead back, so it is never `blocked`. `members_exact` still asks it.
 - `scan_loads` needs no assumption that a name is uncontested: `Replay` says what `admits` and `after_provider` check, and
   [its proof](../verification/LinkResolveReplay.lean) shows that this is enough.
   The queue gives each reference its turn when the scan

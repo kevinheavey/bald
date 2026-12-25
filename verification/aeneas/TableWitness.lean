@@ -126,6 +126,6 @@ theorem made : Made archives shelves spell [part] where
 
 /-- What `built_exact` says of this table. -/
 theorem made_built : DrainRun.Built archives (table 0#u8 0#u8) :=
-  built_exact made order_built rfl rfl (built 0#u8 0#u8).within (built 0#u8 0#u8).sub
+  built_exact made order_built rfl rfl rfl (built 0#u8 0#u8).within (built 0#u8 0#u8).sub
 #print axioms made_built
 end ScanWitness

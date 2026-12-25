@@ -157,14 +157,37 @@ theorem caused_same {M : Type} {members : core.ops.function.Fn M Std.Usize (Opti
 
 /-- The member that the table has for a name of several archives, the one that LLD loads, is the first in the command. -/
 def Leads (a : Archives) (t : Table) : Prop := ∀ (q : Entry) (i : Std.Usize) k, a.entry k = some q.entry → several q.entry = true → q.upgrade_common = false →
-  Chosen.scan_pick (σ := σ) t q i = ok false → ∀ j, DrainRun.Gives a k j → i.val ≤ j
+  Chosen.scan_pick t q i = ok false → ∀ j, DrainRun.Gives a k j → i.val ≤ j
+
+/-- That holds for every table that was built from the archives. -/
+theorem leads_exact {t : Table} (b : Built a t) : Leads a t := by
+  intro q i k entry many plain run j gives
+  obtain ⟨some_,one,there,_⟩ := b.listed _ _ entry
+  obtain ⟨m,at_,read⟩ := ProviderPick.stored_exact there some_
+  have answer : bald_resolve_lazy_table.EntryRef.first_member q.entry t = ok one.any_member :=
+    (Straight.pass at_ _).trans (Straight.pass read _)
+  obtain ⟨n,index,en⟩ := ProviderPick.index_exact one.any_member
+  have least := b.least _ _ _ entry there j gives
+  unfold Chosen.scan_pick at run
+  rw [plain] at run
+  simp only [Bool.false_eq_true,ite_false] at run
+  obtain ⟨multi,h1,run⟩ := bound run
+  cases ok_inj ((ProviderPick.multi_exact q.entry).symm.trans h1)
+  rw [many] at run
+  simp only [ite_true] at run
+  obtain ⟨_,h2,run⟩ := bound run
+  cases ok_inj (answer.symm.trans h2)
+  obtain ⟨_,h3,run⟩ := bound run
+  cases ok_inj (index.symm.trans h3)
+  have same : n = i := by simpa using ok_inj run
+  rw [← same,en]; exact least
 
 /-- The rows of the member name what the file defines, for the names of several archives. -/
 def Names (a : Archives) (t : Table) (s : Member) (o : Object) : Prop := ∀ rs ks, rs.map (·.val) = List.range (min s.1.val.length s.2.2.val.length) →
   Keys (σ := σ) t s rs ks → ∀ k e (u : Std.Usize), a.entry k = some e → several e = true → u.val = label e → (u ∈ ks ↔ Provides k o)
 
 /-- `admits` says yes: the name had no owner, and now the member owns it. -/
-theorem admit_exact (s : Seated a us place) (base : Built a a.base) (distinct : Distinct a) {t : Table} (leads : Leads (σ := σ) a t) {live : List Object} {c admitted : Chosen (σ := σ)} {slot : Slot}
+theorem admit_exact (s : Seated a us place) (base : Built a a.base) (distinct : Distinct a) {t : Table} (leads : Leads a t) {live : List Object} {c admitted : Chosen (σ := σ)} {slot : Slot}
     {i : Std.Usize} {o : Object} (order : t.order = a.base.order) (new : o ∉ live) (known : Known a live c) (entry : a.entry slot.demand.ref.key = some slot.entry.entry)
     (plain : slot.entry.upgrade_common = false) (member : a.member i.val = some o) (gives : Provides slot.demand.ref.key o)
     (run : Chosen.admits c t slot.entry i = ok (true,admitted)) (silent : admitted.contested.1 = false) :
@@ -243,6 +266,7 @@ theorem admit_exact (s : Seated a us place) (base : Built a a.base) (distinct : 
         exact ⟨o,member,gives,by simp⟩
       · obtain ⟨p,hp,g,l⟩ := known k e v j cl he m hv g
         exact ⟨p,hp,g,List.mem_append_left _ l⟩
+#print axioms leads_exact
 #print axioms admit_exact
 
 private theorem least (x : Slice Symbol) (y : Slice (Option Name)) : (core.cmp.impls.OrdUsize.min x.len y.len).val = min x.val.length y.val.length := by
@@ -259,7 +283,7 @@ structure Owns (a : Archives) (live : List Object) (slot : Slot) (o : Object) (c
   owned : ∀ k, Several a k → Provides k o → ownOf a after k ≠ none ∧ ∀ p, ownOf a admitted k = some (p,true) → p = o ∨ Back a p o
 
 /-- `before` is `admitted` but for what is kept for messages, and `ks` are the names that the member claims. -/
-theorem owns_exact (s : Seated a us place) (base : Built a a.base) (distinct : Distinct a) {t : Table} (leads : Leads (σ := σ) a t) {live : List Object}
+theorem owns_exact (s : Seated a us place) (base : Built a a.base) (distinct : Distinct a) {t : Table} (leads : Leads a t) {live : List Object}
     {c admitted before claimed after : Chosen (σ := σ)} {slot : Slot} {i : Std.Usize} {o : Object} (order : t.order = a.base.order) (new : o ∉ live) (known : Known a live c)
     (entry : a.entry slot.demand.ref.key = some slot.entry.entry) (plain : slot.entry.upgrade_common = false) (member : a.member i.val = some o) (gives : Provides slot.demand.ref.key o)
     (run : Chosen.admits c t slot.entry i = ok (true,admitted)) (providers : before.providers = admitted.providers) (reported : before.contested = admitted.contested)
@@ -329,7 +353,7 @@ theorem owns_exact (s : Seated a us place) (base : Built a a.base) (distinct : D
 /-- **The step that loads a member is a step of the model.** `later` is the table after the names of the member are raised. The
 hypotheses about the rows of the member are those of `append_rows`. -/
 theorem load_exact {M R : Type} {members : core.ops.function.Fn M Std.Usize (Option Member)} {names : core.ops.function.Fn R (Slice Std.U8) (Option (Slice Std.U8))}
-    (s : Seated a us place) (base : Built a a.base) (distinct : Distinct a) {t later : Table} (leads : Leads (σ := σ) a t)
+    (s : Seated a us place) (base : Built a a.base) (distinct : Distinct a) {t later : Table} (leads : Leads a t)
     {live : List Object} {flags flags' : Slice Bool} {c admitted after : Chosen (σ := σ)} {slot : Slot} {m : M} {rename : R} {why : Bool} {i position : Std.Usize} {o : Object}
     {queue queue' : alloc.vec.Vec Entry} {causes causes' : Causes} {row : Member}
     (now : At a t live flags) (known : Known a live c) (entry : a.entry slot.demand.ref.key = some slot.entry.entry)

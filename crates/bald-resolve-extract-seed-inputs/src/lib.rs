@@ -351,7 +351,7 @@ fn weak_reference<'table>(
     }
     if seed.track_weak
         && if lazy.order().is_lld() {
-            lazy.order().precedes(file, target.as_match(lazy).member.index())
+            lazy.order().precedes(file, target.first_member(lazy).index())
         } else {
             target.state_and_members(lazy).2.is_some()
         }
@@ -394,7 +394,7 @@ fn common<'link, 'table>(
     name: &'link [u8],
     hits: &mut Scan<'_, 'link, 'table>,
 ) {
-    if file_index > target.as_match(lazy).member.index() {
+    if file_index > target.first_member(lazy).index() {
         hits.seed.late_commons.push((target, name));
         return;
     }
@@ -527,7 +527,7 @@ pub fn collect_dso_definitions<'link, 'table>(
         // library's definitions until something before it needs one, so
         // only a library linked unconditionally does that for ordinary
         // references; codegen references follow the plugin rescan order.
-        if (!dso.as_needed || lld) && file_index < target.as_match(lazy).member.index() {
+        if (!dso.as_needed || lld) && file_index < target.first_member(lazy).index() {
             // Ordinary DSO references are settled by any shared definition.
             // COMMON upgrades use the visibility/activation-aware sidecar.
             seed.definitions.push(DefinitionSeed::shared(

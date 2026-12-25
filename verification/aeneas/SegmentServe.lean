@@ -25,9 +25,8 @@ structure World (a : Archives) (us : List (List Shelf)) (place : Object → Plac
   free : a.base.order.skip_backward = false
   distinct : Distinct a
   once : Once a
-  leads : ∀ t live flags, At a t live flags → Leads (σ := σ) a t
   plain : ∀ o, Lazy us o → ∀ d ∈ demands .gnu [o], d.upgrade = false
-  rows : ∀ (i : Std.Usize) o, a.member i.val = some o → ∃ row, members.call m i = ok (some row) ∧ (∀ t, Names (σ := σ) a t row o) ∧
+  rows : ∀ (i : Std.Usize) o, a.member i.val = some o → ∃ row, members.call m i = ok (some row) ∧ (∀ t, Built a t → Names (σ := σ) a t row o) ∧
     ∀ rs : List Std.Usize, rs.map (·.val) = List.range (min row.1.val.length row.2.2.val.length) → Reads a row.1 row.2.2 rs (hard o)
   defs : ∀ (i : Std.Usize) o, a.member i.val = some o → ∀ k e (u : Std.Usize), a.entry k = some e → u.val = ProviderPick.label e → (Defines members m i u ↔ Provides k o)
   raises : ∀ t live (flags flags' : Slice Bool) (i : Std.Usize) o row later, At a t live flags → a.member i.val = some o → members.call m i = ok (some row) →
@@ -263,7 +262,7 @@ theorem one_more (s : Seated a us place) (free : a.base.order.skip_backward = fa
     cases ok_inj (test0.symm.trans test)
     obtain ⟨b1,test1,why1⟩ := DrainChoice.unmet_exact inst hidden (at_.bytes _ q e) plain
     obtain ⟨k,p,pick,place_,_,_⟩ := at_.pick s e file
-    have pick0 : t.pick n i = ok k := by rw [at0.steady,← at_.steady]; exact pick
+    have pick0 : t.pick n i = ok k := by rw [at0.steady _ _ _ _ e file,← at_.steady _ _ _ _ e file]; exact pick
     cases b1 with
     | false =>
       have served : Served (live ++ done) d := by by_contra h; cases why1.2 h
@@ -491,8 +490,8 @@ theorem serve_exact (w : World (σ := σ) members m raise a us place) {t : Table
           have := (at_.flag _ _ obj).2 l
           rw [num,off'] at this; cases this
         obtain ⟨p2,r2⟩ := noted_same note
-        obtain ⟨known',own1,own2,taken',owned⟩ := owns_exact (after := claimed) w.seated w.base w.distinct (w.leads _ _ _ at0) at0.order unloaded known stands.entry stands.kind obj gives admits
-          (p2.trans p1) (r2.trans r1.1) (defs t rs ks rows_ keys_) done_ stays quiet_ fun _ => rfl
+        obtain ⟨known',own1,own2,taken',owned⟩ := owns_exact (after := claimed) w.seated w.base w.distinct (leads_exact at0.toBuilt) at0.order unloaded known stands.entry stands.kind obj gives admits
+          (p2.trans p1) (r2.trans r1.1) (defs t at0.toBuilt rs ks rows_ keys_) done_ stays quiet_ fun _ => rfl
         cases raised with
         | without none_ _ => rw [symbols] at none_; cases ok_inj none_
         | @row _ next _ _ _ row' some_ up raised =>
@@ -550,7 +549,7 @@ theorem serve_exact (w : World (σ := σ) members m raise a us place) {t : Table
                     · obtain ⟨j,mj,hj⟩ := ih mem; exact ⟨j,by simp [mj],hj⟩
                 exact ⟨j,by simpa using mj,o',hj,z,hz,ans.1⟩) e he many p y own_
             rcases this with ⟨n',pn,hn⟩ | back
-            · exact .inl ⟨n',by rw [at1.steady,← at0.steady]; exact pn,hn⟩
+            · exact .inl ⟨n',by rw [at1.steady _ _ _ _ he (at1.sub _ _ obj),← at0.steady _ _ _ _ he (at1.sub _ _ obj)]; exact pn,hn⟩
             · exact .inr back)
         have ready := new_ready (start := start) w.seated w.once w.base w.free w.plain at1 obj (fun _ h => h) app
         refine ⟨all,adds :: addss,g1,g2,.cons obj ready both g3,fun k' p x h => ?_,fun others result h => ?_⟩

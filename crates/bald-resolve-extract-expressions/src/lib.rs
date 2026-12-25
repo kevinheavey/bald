@@ -415,7 +415,7 @@ pub fn seed_definitions<'link, 'table>(
         if commons.contains(&target.key()) {
             continue;
         }
-        if *position <= target.as_match(lazy).member.index() {
+        if *position <= target.first_member(lazy).index() {
             if let Some(seed) = seeds.get_mut(*position) {
                 seed.definitions.push(bald_resolve_extract_seed_inputs::DefinitionSeed::new(
                     target.as_match(lazy),
