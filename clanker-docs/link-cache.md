@@ -227,6 +227,8 @@ an unwind record, if the loader relocates a place in it, or if it is the last us
 | [RecordTable](../verification/aeneas/RecordTable.lean) | `Reach::step`, `Reach::file_of` | A step of that chain reads the record right: what marked the section, whose object that is, and whether it changes. The search finds the file of a section |
 | [BrokenChain](../verification/aeneas/BrokenChain.lean) | `rescue::walk` | The search for something else that keeps a section is exact, up to a limit of 256 sections |
 | [DroppedSection](../verification/aeneas/DroppedSection.lean) | the same | A section that this search gives up goes in a full link too, if what `settle` tells the search covers what the link sees (`Covers`) |
+| [SectionTargets](../verification/aeneas/SectionTargets.lean) | `bald_elf_replace_references::of`, `group` | What the relocations of a section refer to, and which section of a group keeps which |
+| [ListedCallers](../verification/aeneas/ListedCallers.lean) | how `Facts::of` uses these | The search comes to every section of an unchanged object that keeps another one (`Covers.callers`), if `Facts::of` notes what it is told (`Listed`) |
 | [RecordedUses](../verification/aeneas/RecordedUses.lean) | `record_uses`, `retained_uses` | What earlier patches recorded of the uses of an object |
 | [ReachRows](../verification/aeneas/ReachRows.lean), [ArchiveSelect](../verification/aeneas/ArchiveSelect.lean) | `edge`, `select`, `Definition::with` | The references of a section, the archive members to load, and the winner of two definitions, for static programs with ordinary sections |
 | [ArchiveEdits](../verification/aeneas/ArchiveEdits.lean), [SelectedMembers](../verification/aeneas/SelectedMembers.lean) | `Change::between`, `weak_change`, `SelectedOwner` | Which members come and go, and which weak references they change |
@@ -242,9 +244,11 @@ record from its bytes, for any record. On 2026-12-25 three assumptions turned ou
 - `walk_drops` had one owner for one key, for all keys. Bald has two spellings of the path of a codegen unit, with one owner. The assumption
   is now about the objects that the search can meet, and `settle` uses one spelling for these.
 
-**Not proved:** that `complete`, `missing`, `harmless`, `settle` and `resolve` check what `Checked` lists (of `resolve`, only the choice of the target is proved). For `dropped`, the closures in
-`bald-elf-replace-imports-kept` have to supply its three premises (`Covers`): every root is known (`roots`), and so are all uses by changed
-objects (`used`) and all references of the others (`callers`). For `holds`, the words of the record are assumed to be in order (`Sorted`) and to say what the link marked, each
+**Not proved:** that `complete`, `missing`, `harmless`, `settle` and `resolve` check what `Checked` lists (of `resolve`, only the choice of the target is proved). For `dropped`, two premises of `Covers` are left
+to the closures in `bald-elf-replace-imports-kept`: every root is known (`roots`), and so are all uses by changed objects (`used`). Of the third one, `Listed` is left:
+what `Facts::of` is told goes into its tables, and a definition that won is on the list of its section (`defines`). That references by `__start_` names and
+`SHF_LINK_ORDER` need no search is not proved either: a patch refuses if an object changes on the chain that keeps such a section
+(`bald-elf-replace-kept`). For `holds`, the words of the record are assumed to be in order (`Sorted`) and to say what the link marked, each
 section after the one that refers to it (`Answers.older`).
 
 **Tested** by [changed_names.py](../verification/changed_names.py), with random programs in six kinds of output and both modes. Each function
@@ -309,7 +313,7 @@ On 2026-12-24 it found these faults, now fixed:
   reported none.
 
 [changed_kinds.py](../verification/changed_kinds.py) does the same for common, thread-local, weak, aliased, hidden and protected definitions, with
-a library, an archive and shared libraries as output. It has found no fault yet. With a refusal taken out of the Rust, 3 of its 40 programs fail.
+a library, an archive and shared libraries as output. It had found no fault before it used `--icf` more often. With a refusal taken out of the Rust, 3 of its 40 programs fail.
 
 Comparing `Patch` with the Rust, and [changed_copies.py](../verification/changed_copies.py), which makes random edits of files that share
 inline functions, found three more on 2026-12-25. Two of them are about three files with copies of `f`: `a`, `b` and the holder `z`, where the
@@ -319,6 +323,22 @@ copy of `a` is equal to that of `z`. An edit gives `b` another `f`:
 - The same happened when `z` was laid out again because a name moved to it from an edited file.
 - A function that moved leaves a jump at its old address. When the file that has it got one more name from an edited file, the patch forgot that
   the function is there. A later patch wrote over the jump, and calls through it crashed.
+
+The proof of `Covers.callers` asks when a definition that won is on the list of its section, and what else keeps a section. That showed the first
+three of these on the same day. [changed_imports.py](../verification/changed_imports.py), which changes what functions call, and the
+other random edits with `--icf=all` found the rest. All but the third give a wrong program:
+
+- `--icf` had folded `f` into `g`, and an edit took the last use of `g`. The patch saw no place of `f` in the program, so that it dropped the
+  imports that only these two call. `f` then called another function. A folded section now counts as any other one.
+- A patch had added a weak function that the link had collected. For a later edit, the search asked where the *full link* had put it, and
+  took it for a copy that lost. Imports of it were dropped while it still used them. This needs no `--icf`.
+- A full link keeps the sections of a COMDAT group together. The search did not know that, and dropped an import of such a section.
+- `f` and `g` were folded since `f` calls `a`, `g` calls `b`, and these were the same. When `a` changed, the patch wrote the call to the new `a` into the
+  bytes that both use. It now gives `f` a place of its own, as it did before if the bytes were those of `g`.
+- A changed function was no longer folded, a later edit dropped it, and one after that used it again. The patch then found it in the record of what the full
+  link had folded, at the old place.
+- A name lost its last use and came back while its section stayed folded. The patch noted the shared bytes as the object's own, and gave another
+  file's copy the name.
 
 **A difference that stays.** Where GNU ld reports an undefined reference because the archive with the definition came too early, Bald in GNU mode
 loads the member, but only for a reference that is not collected. When an edit leaves such a reference unused, a full link does not load the

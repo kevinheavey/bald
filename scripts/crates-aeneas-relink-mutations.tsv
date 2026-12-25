@@ -87,6 +87,9 @@ JumpStub	elf-replace-arch	src/lib.rs	at.wrapping_add(6)	at.wrapping_add(8)	[255,
 JumpThunk	elf-replace-arch	src/lib.rs	Machine::X86_64 if guarded => 9,	Machine::X86_64 if guarded => 5,	[243, 15, 30, 250, 233, 247, 15, 0, 0]	[243, 15, 30, 250, 233, 251, 15, 0, 0]	PatchJumps	thunk_exact
 JumpEntry	elf-replace-arch	src/lib.rs	at.wrapping_add((jump + 6) as u64)	at.wrapping_add((jump + 2) as u64)	some 4122	some 4118	PatchJumps	entry_slot_exact
 HiddenKind	elf-incr-endbr	src/transitions.rs	|| old_call == new_call && old_index == new_index {	|| old_index == new_index {	some true	some false	HiddenCall	changed_exact
+OwnWeak	elf-replace-references	src/lib.rs	if symbol.binding() != STB_LOCAL {	if symbol.binding() != STB_LOCAL && !symbol.in_section() {	[[], [(1, 1)]]	[[], []]	SectionTargets	of_exact
+OtherSection	elf-replace-references	src/lib.rs	if symbol.in_section() && to != from {	if to != from {	[[(0, 2), (1, 2)], [(1, 3)]]	[[(0, 2), (1, 2)], [(0, 0), (1, 3)]]	SectionTargets	of_exact
+GroupRing	elf-replace-references	src/lib.rs	if at + 1 == members.len() { 0 }	if at + 1 == members.len() { at }	[(4, 5), (5, 7), (7, 4)]	[(4, 5), (5, 7), (7, 7)]	SectionTargets	group_exact
 ChainCaller	elf-replace-imports-kept	src/rescue.rs	if owner == u32::MAX || other == key {	if owner == u32::MAX || other != key {	some true	some false	BrokenChain	walk_exact
 ChainDuplicate	elf-replace-imports-kept	src/rescue.rs	while let Some(section @ (_, owner, at)) = self.pending.pop() {	if let Some(section @ (_, owner, at)) = self.pending.pop() {	some 3	none	BrokenChain	next_exact
 ChainOwner	elf-replace-imports-kept	src/rescue.rs	self.pending.push(caller);	self.pending.push((caller.0, 0, caller.2));	[(2, 2, 5)]	[(2, 0, 5)]	BrokenChain	walk_exact

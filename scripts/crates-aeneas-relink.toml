@@ -186,11 +186,19 @@ include = ["bald_elf_types::_", "bald_binary_read::_", "bald_elf_incr_endbr_code
 cases = "HiddenCallCases"
 modules = { Straight = [], StubBytes = [], HiddenCall = ["changed_exact"] }
 
+# What a section of an unchanged object refers to.
+[elf-replace-references]
+roots = ["crate::of", "crate::group"]
+include = ["bald_elf_replace_elf::Symbol", "bald_elf_replace_elf::_::binding", "bald_elf_replace_elf::_::in_section", "bald_elf_types::_"]
+cases = "SectionTargetCases"
+modules = { Straight = [], SectionTargets = ["of_exact", "group_exact", "ring_reaches"] }
+
 [elf-replace-imports-kept]
+uses = ["elf-replace-references"]
 roots = ["crate::rescue::walk", "crate::record_uses", "crate::retained_uses", "crate::Uses::holds", "crate::Uses::wanted"]
 include = ["bald_elf_replace_state::Object"]
 cases = "BrokenChainCases"
-modules = { Straight = [], BrokenChain = ["next_exact", "walk_exact"], DroppedSection = ["stays_kept", "walk_drops"], RecordedUses = ["recorded", "retained", "holds_exact"] }
+modules = { Straight = [], BrokenChain = ["next_exact", "walk_exact"], DroppedSection = ["stays_kept", "walk_drops"], ListedCallers = ["callers_listed", "covers"], RecordedUses = ["recorded", "retained", "holds_exact"] }
 
 [elf-replace-population]
 roots = ["crate::selection::membership::weak_change", "crate::selection::membership::Change::between", "bald_elf_replace_reach::archive::SelectedOwner::positions", "bald_elf_replace_reach::archive::SelectedOwner::index", "bald_elf_replace_reach::input::external"]

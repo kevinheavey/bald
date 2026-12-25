@@ -23,9 +23,16 @@ structure Covers (g : Facts K) (changed : Sec K → Prop) (root : Sec K → Prop
   roots : ∀ s, ¬changed s → root s → g.holds s.2.1 s.2.2 = true ∨ g.Wanted s
   /-- What a changed object refers to counts as used. -/
   used : ∀ p s, changed p → ¬changed s → refers p s → g.Wanted s
-  /-- Every reference of an unchanged object is on the list of the section that it leads to, also if the object has a
-  copy of its own that lost. -/
-  callers : ∀ p s, ¬changed p → ¬changed s → refers p s → p ∈ g.callers s
+  /-- Going backwards from a section, the search comes to every section of an unchanged object that keeps it, also if that
+  object has a copy of its own that lost. ListedCallers.lean shows this from what the objects say. -/
+  callers : ∀ p s, ¬changed p → ¬changed s → refers p s → g.Reaches s p
+
+/-- If the search comes to a section that is kept, it counts the first one as kept. -/
+theorem kept_back {g : Facts K} {s p : Sec K} (reach : g.Reaches s p) (kept : g.holds p.2.1 p.2.2 = true ∨ g.Kept p) :
+    g.holds s.2.1 s.2.2 = true ∨ g.Kept s := by
+  induction reach using Relation.ReflTransGen.head_induction_on with
+  | refl => exact kept
+  | head mem _ ih => exact .inr (ih.elim (.intact mem) (.through mem))
 
 /-- What stays has a chain that holds, or the search counts it as kept. -/
 theorem stays_kept {g : Facts K} {changed root : Sec K → Prop} {refers : Sec K → Sec K → Prop} (covers : Covers g changed root refers)
@@ -35,11 +42,9 @@ theorem stays_kept {g : Facts K} {changed root : Sec K → Prop} {refers : Sec K
   | root h => exact fun same => (covers.roots _ same h).imp_right wanted
   | @through p s _ edge ih =>
     intro same
-    refine .inr ?_
     by_cases moved : changed p
-    · exact wanted (covers.used p s moved same edge)
-    · have mem := covers.callers p s moved same edge
-      exact (ih moved).elim (.intact mem) (.through mem)
+    · exact .inr (wanted (covers.used p s moved same edge))
+    · exact kept_back (covers.callers p s moved same edge) (ih moved)
 
 variable {T Used Naming Recorded Holds F : Type} (cp : core.marker.Copy K) (eq_ : core.cmp.PartialEq K K) (refs : References T K)
   (usedFn : core.ops.function.Fn Used (Slice Std.U8) Bool) (namingFn : core.ops.function.Fn Naming (Slice Std.U8) (Slice K))
@@ -124,7 +129,7 @@ theorem reached {s : Sec Nat} (h : facts.Reaches start s) : s = start ∨ s = ca
 
 example : ¬Stays (fun _ => False) refers start := by
   have covers : Covers facts (fun _ => False) (fun _ => False) refers :=
-    ⟨fun _ _ h => h.elim,fun _ _ h => h.elim,fun p s _ _ h => by obtain ⟨rfl,rfl⟩ := h; exact callers _ ▸ by simp⟩
+    ⟨fun _ _ h => h.elim,fun _ _ h => h.elim,fun p s _ _ h => by obtain ⟨rfl,rfl⟩ := h; exact .single (callers _ ▸ by simp)⟩
   have own : facts.Own start := ⟨rfl,by decide⟩
   have apart : facts.Apart start := by
     have met : ∀ k, facts.Met start k → k = 0 ∨ k = 1 := by
