@@ -1176,15 +1176,15 @@ def exportsName (k : Key) (row : Nat) : Bool := (do
 /-- The file defines each name that others can use. A program without a loader has no others. -/
 def exports : Bool := !c.loaded || (exported c.options c.link).all fun k => (c.places.row[k]?).any (c.exportsName k)
 
-/-- Names that linkers export without being asked: some limits of the image, one symbol for each version, and symbols of
-sections that no loader maps. -/
+/-- Names that linkers export without being asked: some limits of the image, one symbol for each version (an absolute zero
+with this version, as GNU ld writes it), and symbols of sections that no loader maps. -/
 def incidental (row : Nat) (s : View.Symbol) : Bool :=
   let name := ofLetters s.name
   let place := ((c.view.tags.lookup 6).bind fun t => c.number (t+24*row+6) 2).getD 0
   let kind := ((c.view.attributes c.bytes row).map (·.1 % 16)).getD 0
   -- GNU ld can give the first ones the type and size that the library has.
   limits.contains name || (name.startsWith "__start_" || name.startsWith "__stop_") && kind == 0 ||
-    c.view.own.any (·.2 == s.name) && place == 0xfff1 ||
+    c.view.own.any (·.2 == s.name) && place == 0xfff1 && s.tag == some (s.name,false) && s.value == 0 && (c.view.attributes c.bytes row).any (·.1 == 17) ||
     c.link.source.files.any fun f => f.symbols.any fun y => y.name == name && y.binding != 0 && match y.location with
       | .inside j => f.sections[j]!.flags &&& 2 == 0
       | _ => false

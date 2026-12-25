@@ -176,7 +176,7 @@ def harmless (versions : List (List Nat)) (others : HashSet (List Nat)) (i : Nat
   let name := ofLetters s.name
   limits.contains name || (name.startsWith "__start_" || name.startsWith "__stop_") &&
       (t.attributes i).any (fun (info,_,_) => info % 16 == 0) ||
-    versions.contains s.name && t.section_ i == some 0xfff1 || others.contains s.name
+    versions.contains s.name && t.section_ i == some 0xfff1 && s.tag == some (s.name,false) && s.value == 0 && (t.attributes i).any (·.1 == 17) || others.contains s.name
 
 /-- Whether the hash tables lead to exactly the names with a definition or an address here. A function of a library can have its address in this file. -/
 def finds (count : Nat) : Bool :=
