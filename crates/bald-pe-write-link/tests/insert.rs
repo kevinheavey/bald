@@ -557,3 +557,53 @@ fn scripted_mixed_imports_keep_native_and_synthetic_reservations() {
         assert_eq!(&image[at..at + 8], b"lib.dll\0");
     }
 }
+
+/// Each symbol reads the next, so a pass over the script settles one of them.
+#[test]
+fn long_chains_of_forward_references_settle() {
+    const LINKS: usize = 20_000;
+    let bytes = object_from(".text\n.globl mainCRTStartup\nmainCRTStartup: ret\n.data\n.quad s0\n");
+    let chain: String = (0..LINKS).map(|link| format!("s{link} = s{} + 1;\n", link + 1)).collect();
+    let script = format!("SECTIONS {{ .text : {{ *(.text) }} .data : {{ *(.data) }} {chain} s{LINKS} = 4; }}");
+    let image = link(&bytes, &options(&script)).unwrap();
+    let (_, data, _) = section(&image, b".data");
+    assert_eq!(Le::get_at::<u64>(&image, data), LINKS as u64 + 4);
+}
+
+/// The same definitions in reverse settle in a pass or two.
+#[test]
+fn forward_references_settle_as_backward_ones_do() {
+    let bytes = object();
+    let mut definitions: Vec<_> = (0..40).map(|link| format!("s{link} = s{} + 1;", link + 1)).collect();
+    definitions[20] = "s20 = DEFINED(s0) ? s21 : 5;".to_owned();
+    definitions[25] = "PROVIDE(s25 = MAX(s26, s27) + 1);".to_owned();
+    definitions.push("s40 = 4;".to_owned());
+    let images = [false, true].map(|reversed| {
+        // `s0` counts as defined after its assignment only.
+        let mut definitions = definitions.clone();
+        definitions[20] = definitions[20].replace("DEFINED(s0)", if reversed { "!DEFINED(s0)" } else { "DEFINED(s0)" });
+        if reversed {
+            definitions.reverse();
+        }
+        let script = format!(
+            "SECTIONS {{ .text : {{ *(.text) }} {} .data : {{ begin = s0; end = .; *(.data) . = ALIGN(s22 & 0x10); }} .mydata . + (DEFINED(s10) ? s10 << 12 : 0) : {{ *(.mydata) }} }}",
+            definitions.join("\n")
+        );
+        link(&bytes, &options(&script)).unwrap()
+    });
+    let (rva, file, _) = section(&images[0], b".mydata");
+    assert_eq!(section(&images[1], b".mydata"), (rva, file, 2));
+    let (_, data, _) = section(&images[0], b".data");
+    assert_eq!(&images[0][data..data + 16], &images[1][data..data + 16]);
+}
+
+#[test]
+fn assignments_that_never_settle_are_refused() {
+    let bytes = object();
+    let filler: String = (0..40).map(|link| format!("s{link} = s{} + 1;", link + 1)).collect();
+    let script = format!(
+        "SECTIONS {{ .text : {{ begin = .; end = .; *(.text) }} s40 = 1; {filler} up = down + 1; down = DEFINED(up) ? up : 0; }}"
+    );
+    let error = link(&bytes, &options(&script)).unwrap_err();
+    assert!(error.to_string().contains("do not converge"), "{error}");
+}

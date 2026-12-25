@@ -6,7 +6,6 @@ use bald_pe_write_plan::{Def, PeOptions};
 use bald_pe_write_prepare::Prepared;
 use bald_pe_write_types::OutputSectionId;
 use bald_script_sections::Command;
-mod environment;
 
 mod walk;
 pub fn place(prepared: &mut Prepared<'_>, objects: &[CoffObject<'_>], opts: &PeOptions) -> Result<()> {

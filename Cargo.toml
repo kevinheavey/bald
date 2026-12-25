@@ -1368,6 +1368,7 @@ bald-pe-resources-read = { path = "crates/bald-pe-resources-read", version = "11
 bald-pe-script-placement = { path = "crates/bald-pe-script-placement", version = "2.0.0" }
 bald-pe-script-plan = { path = "crates/bald-pe-script-plan", version = "3.0.0" }
 bald-pe-script-synthetic = { path = "crates/bald-pe-script-synthetic", version = "3.0.0" }
+bald-pe-script-values = { path = "crates/bald-pe-script-values", version = "1.0.0" }
 bald-pe-section-discovery = { path = "crates/bald-pe-section-discovery", version = "5.0.0" }
 bald-pe-section-gc = { path = "crates/bald-pe-section-gc", version = "5.0.0" }
 bald-pe-section-icf = { path = "crates/bald-pe-section-icf", version = "4.0.0" }
