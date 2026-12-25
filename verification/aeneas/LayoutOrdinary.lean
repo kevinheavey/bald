@@ -1,4 +1,4 @@
-import LayoutNotes
+import LayoutLeads
 import LayoutUse
 import LoadBuild
 import OrdinaryStage
@@ -10,7 +10,7 @@ open Relr.Dynamic Relr.Dynamic.Place Relr.Dynamic.Merge NameTests
 namespace LayoutOrdinary
 open LoadStage LayoutStage LayoutImages OrdinaryStage
 open LayoutPlaces (Use rooms Suits)
-open LayoutHeaders (Leads Loads)
+open LayoutHeaders (Loads leader)
 open SystemLink.Stages (LayoutImage Setting)
 variable {σ : Type} [bald_layout_builtin_order.Foreign σ]
 
@@ -43,8 +43,13 @@ structure Passed (q : Setting) (o : bald_layout_default_addresses.Options) (r : 
   notes : ∃ (anchors : Slice Std.I64) (starts : Slice (String × Std.U64)) (v : alloc.vec.Vec NoteGroups.Group) (ns : List bald_layout_note_groups.bald_layout_records.NoteSegment),
     starts.val = [] ∧ bald_layout_note_groups.note_groups (over grouped_ outs') order (none,anchors) starts = ok v ∧
       List.Forall₂ (fun g n => bald_layout_note_groups.note_segment (over grouped_ final_) order g = ok n) v.val ns ∧
-      List.Forall₂ LayoutNotes.Same ns l.note_segments.val
-  leads : Leads l i lead
+      List.Forall₂ LayoutNotes.Same ns l.note_segments.val ∧ List.Forall₂ (fun n m => m.align = n.align) ns l.note_segments.val
+  /-- `lead` names the sections that the writer gets for its special headers. -/
+  named : ∀ kind ∈ LayoutImage.leading, (lead.filter (·.1 == kind)).map (·.2) = (leader l kind).toList.map (·.val)
+  /-- Those are sections of the loaded program. -/
+  live : ∀ kind ∈ LayoutImage.leading, ∀ id, leader l kind = some id → ∃ s, final_.val[id.val]? = some s ∧ loaded s
+  /-- The one with the processor features is a note, aligned to eight bytes. -/
+  property : ∀ id, l.gnu_property_sec = some id → ∃ s, outs'.val[id.val]? = some s ∧ s.sh_type.val = 7 ∧ 0 < s.size.val ∧ s.align.val = 8
   /-- `has_phdr_header` asks for PT_PHDR if there is a loader. -/
   told : q.shared = false → HeaderKinds.interpreter l ≠ none → l.phdr = true
   stack : ∀ code, q.stack = some code → l.gnu_stack.isSome ∧ l.stack_exec = code
@@ -160,7 +165,61 @@ theorem claimed (total : SectionKeys.Total σ)
       refine ⟨z,(Option.some.inj h).symm,?_⟩
       by_contra no
       exact z (none_ (by simpa using no))
-  obtain ⟨anchors,starts,v',ns,empty,run',made,same'⟩ := P.notes
+  obtain ⟨anchors,starts,v',ns,empty,run',made,same',aligns⟩ := P.notes
+  have placed₀ : NoteStage.Placed (over grouped_ outs') order.slice (ss.map staged) := by
+    have e := congrArg (List.map (Option.map grouped_)) row.row
+    simp only [List.map_map] at e
+    unfold NoteStage.Placed
+    rw [List.map_map]
+    exact (List.map_congr_left fun id _ => by simp [over]; rfl).trans e
+  have placed₁ : ∀ (k : Nat) x, (ss'.map staged)[k]? = some x → Lives x → NoteGroups.At (over grouped_ final_) order.slice k (NoteStage.noted x) := fun k x f live => by
+    obtain ⟨t,g,rfl⟩ : ∃ t, ss'[k]? = some t ∧ staged t = x := by simpa using f
+    obtain ⟨id,h⟩ : ∃ id, order.slice.val[k]? = some id := by
+      have := congrArg List.length loads.row.row
+      simp only [List.length_map] at this
+      exact ⟨_,List.getElem?_eq_getElem (by rw [this]; exact (List.getElem?_eq_some_iff.mp g).1)⟩
+    obtain ⟨y,q,whole⟩ := spots.spot k id t h g
+    refine ⟨id,h,?_⟩
+    rw [outputs,List.getElem?_map,Option.map_eq_some_iff] at q
+    obtain ⟨z,q,e⟩ := q
+    have q : final_.val[NoteGroups.number id]? = some z := q
+    have there : (over grouped_ final_).val = final_.val.map grouped_ := by simp [over]
+    rw [there,List.getElem?_map,q]
+    show some (NoteStage.noted (staged z)) = _
+    rw [e,whole live]
+  -- The section of a special header is in the order, before and after the addresses are known.
+  have there {id : Std.U32} {s : Step.Section} {x} (f : final_.val[id.val]? = some s) (on : loaded s) (g : l.outsecs.val[id.val]? = some x) :
+      x.flags.val.testBit 1 ∧ ∃ (k : Nat) (t : Step.Section), ss[k]? = outs'.val[id.val]? ∧ ss'[k]? = some t ∧ loaded t ∧ x.addr = t.addr ∧ x.size = t.size := by
+    have f₁ : a.outputs[id.val]? = some (staged s) := by rw [outputs,List.getElem?_map,f]; rfl
+    have f₂ : a.outputs[id.val]? = some (LayoutRows.out x) := by rw [P.written.outputs,List.getElem?_map,g]; rfl
+    have same := Option.some.inj (f₁.symm.trans f₂)
+    have bit := (allocated_bit s).mp on
+    obtain ⟨k,id',t,h,number,h',live,e⟩ := spots.at_ _ _ f₁ bit
+    have e := same.symm.trans e
+    have fl : s.flags = x.flags := congrArg (·.flags) same
+    refine ⟨fl ▸ bit,k,t,?_,h',live,congrArg (·.addr) e,congrArg (·.size) e⟩
+    have r := congrArg (·[k]?) row.row
+    simp only [List.getElem?_map,h,Option.map_some] at r
+    have r : some outs'.val[LoadBody.number id']? = ss[k]?.map some := r
+    rw [number] at r
+    cases q : ss[k]? with
+    | none => rw [q] at r; cases r
+    | some y => rw [q] at r; exact (Option.some.inj r).symm
+  have leads := LayoutLeads.leads P.written P.named (fun kind mem id is x g => by
+      obtain ⟨s,f,on⟩ := P.live kind mem id is
+      exact (there f on g).1) fun id is x g => by
+    obtain ⟨s,f,on⟩ := P.live 0x6474e553 (by decide) id (by simpa [leader] using is)
+    obtain ⟨-,k,t,h,h',live,addr,size⟩ := there f on g
+    obtain ⟨s,f,ty,some_,al⟩ := P.property id is
+    rw [f] at h
+    obtain ⟨-,ty',-⟩ := loads.keeps.2 k s t h h'
+    obtain ⟨j,n,m,fn,fm,lo,hi,eight⟩ := LayoutNotes.near laid placed₀ placed₁ anchors starts empty run' made same' h h'
+      ((allocated_bit t).mp live) (by rw [ty']; exact ty) some_
+    refine ⟨j,n,m,fm,?_,by rw [addr]; exact lo,by rw [addr,size]; exact hi,by rw [eight,(UScalar.eq_of_val_eq al : s.align = 8#u64)]⟩
+    obtain ⟨hn,en⟩ := List.getElem?_eq_some_iff.mp fn
+    obtain ⟨hm,em⟩ := List.getElem?_eq_some_iff.mp fm
+    rw [← en,← em]
+    exact (List.forall₂_iff_get.mp aligns).2 j hn hm
   have notes := LayoutNotes.passed P.written laid spots (fun k s s' f f' ty => by
       refine loads.padded k s s' f f' fun grows => ?_
       obtain ⟨x,mx,kept⟩ := from_ s (List.mem_of_getElem? f)
@@ -169,34 +228,14 @@ theorem claimed (total : SectionKeys.Total σ)
       have t := (loads.keeps.2 k s s' f f').2.1
       rw [t,kept.same,z] at ty
       exact absurd ty (by decide))
-    (outsecs := over grouped_ outs') (outsecs' := over grouped_ final_) (ids := order.slice) (by
-      have e := congrArg (List.map (Option.map grouped_)) row.row
-      simp only [List.map_map] at e
-      unfold NoteStage.Placed
-      rw [List.map_map]
-      exact (List.map_congr_left fun id _ => by simp [over]; rfl).trans e)
-    (fun k x f live => by
-      obtain ⟨t,g,rfl⟩ : ∃ t, ss'[k]? = some t ∧ staged t = x := by simpa using f
-      obtain ⟨id,h⟩ : ∃ id, order.slice.val[k]? = some id := by
-        have := congrArg List.length loads.row.row
-        simp only [List.length_map] at this
-        exact ⟨_,List.getElem?_eq_getElem (by rw [this]; exact (List.getElem?_eq_some_iff.mp g).1)⟩
-      obtain ⟨y,q,whole⟩ := spots.spot k id t h g
-      refine ⟨id,h,?_⟩
-      rw [outputs,List.getElem?_map,Option.map_eq_some_iff] at q
-      obtain ⟨z,q,e⟩ := q
-      have q : final_.val[NoteGroups.number id]? = some z := q
-      have there : (over grouped_ final_).val = final_.val.map grouped_ := by simp [over]
-      rw [there,List.getElem?_map,q]
-      show some (NoteStage.noted (staged z)) = _
-      rw [e,whole live])
+    placed₀ placed₁
     anchors starts empty run' made same'
   refine good P.written (q := q) (uses := uses) (before := outs.val.map staged) (lead := lead) {
     sited, alone, threads := t₁, leading := t₂, discrete := t₃, heads := P.heads, suits := U.suits, own := own_, pointer := fun no x is => (pointed no).trans (pointer x (own_ ▸ is))
     free := fun m => ⟨(P.free m).1,fun g mg z => by
       have := low_ (by have := P.heads; omega) g mg z
       have := (P.free m).2
-      omega⟩, notes := notes.1, leads := P.leads, told := P.told, stack := P.stack, stored := notes.2, size := P.size
+      omega⟩, notes := notes.1, leads, told := P.told, stack := P.stack, stored := notes.2, size := P.size
     table := fun _ => ?table
     sizes := fun k x y f f' on z => ?_
     fence := fun x h => ?_
