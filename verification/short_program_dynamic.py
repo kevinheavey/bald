@@ -553,6 +553,17 @@ int one(int) __attribute__((ifunc("choose"))); extern int other(int) __attribute
     (d / "word.c").write_text("int one(int); __attribute__((used)) static int (*word)(int) = one; int again(int); int use(void) { return again(1); }\n")
     links.compile("word.o", "word.c", "-fPIC")
     links.make("words", "gcc", "-shared", "-Wl,--defsym=again=one", "names.o", "word.o")
+    # The loader adds the load address to a number, unless its row says SHN_ABS. At a fixed address that makes no difference.
+    def section(path):
+        x = Dynamic(path)
+        yield "a number in a section", x.change(x.number(x.symbol(x.names.index("five"))+6, 1, "<H"))
+    refuse(test, links.make("numbers", "gcc", "-shared", "-Wl,--defsym=five=5", "word.o", "names.o"), section, set())
+    fixed = links.make("fixed-numbers", "gcc", "-no-pie", "-rdynamic", "-Wl,--defsym=five=5", "small.o", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"])
+    for path, words in fixed.values():
+        (_, copy), = section(path)
+        (d / "other-row").write_bytes(copy)
+        out = run(test.main, "--like", f"{path},other-row", *words, cwd=d, ok=False).stdout.splitlines()
+        assert len(out) == 2 and all(line.startswith("correct ") for line in out), out
     # A library calls a function and takes its address. GNU ld then has one word for both, and in a program that gives the function an address, it holds that one.
     (d / "both.c").write_text("int far(int); int (*where(void))(int) { return far; } int call(void) { return far(1)+far(2); }\n")
     links.compile("both.o", "both.c", "-fPIC")
