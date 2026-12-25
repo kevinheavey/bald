@@ -78,6 +78,7 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
   if l.erratum843419 && machine != .aarch64 then Disk.fail "--fix-cortex-a53-843419 requires AArch64"
   if text.isNone && j.options.orphanPolicy.any (· != .place) then
     Disk.fail s!"--orphan-handling is not supported for {j.kind.describe}"
+  if l.order.isSome && text'.isSome then Disk.fail "--sort-section is not supported with a script, or with options that need one"
   let shared := j.kind == .shared
   -- LLD writes such a program, but it has no PT_INTERP, or the loader can't find its headers, so it crashes.
   if l.magic != .demand && !shared && l.interpreter.isSome then
@@ -125,6 +126,8 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
     now := l.now
     relro := out.relro && l.magic == .demand
     magic := l.magic
+    -- LLD sorts only the sections that a script lists.
+    order := if j.options.flavor == some .lld then none else l.order
     protect := j.given.contains "-z relro"
     relr := out.packRelative || j.packRelative == some true
     gnuHash := out.hashStyle != .sysv
