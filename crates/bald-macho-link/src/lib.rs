@@ -616,6 +616,7 @@ fn link_unique<'link>(
         {
             if arch == Arch::Arm64
                 && islands.extend(
+                    par,
                     bald_macho_thunks::Inputs {
                         objects: &objects,
                         object_names: &object_names,

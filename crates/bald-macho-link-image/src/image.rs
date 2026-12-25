@@ -14,7 +14,7 @@ use rustc_hash::FxHashMap;
 use crate::addresses::ResolvedAddresses;
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_macho_core::MachoPlacements;
-use bald_macho_ids::{DylibOrdinal, InputSymbolId, OutputSectionId, TlvpSlotId};
+use bald_macho_ids::{AtomId, DylibOrdinal, InputSymbolId, OutputSectionId, TlvpSlotId};
 use bald_macho_link_synthetics::{ObjcEncoding, SyntheticSections};
 use bald_macho_names::{NameId, NameTable, diagnostic_symbol};
 
@@ -222,8 +222,13 @@ fn copy_sections(par: &bald_par::Par, output: &mut [u8], objects: &[MachoObject]
             );
         plans.prepare(sources, true);
     }
-    par.into_iter(regions).for_each(|(output_section, region)| {
-        for &(atom, offset) in &output_section.parts {
+    // One section (a program's constants, say) can hold most of the bytes, so
+    // each is copied, and its new pages touched, in several jobs.
+    let jobs: Vec<_> = (regions.into_iter())
+        .flat_map(|(section, region)| part_runs(&section.parts, region).map(move |(parts, run)| (section, parts, run)))
+        .collect();
+    par.into_iter(jobs).with_max_len(1).for_each(|(output_section, parts, (base, region))| {
+        for &(atom, offset) in parts {
             let object = &objects[atom.object().index()];
             let section = &object.sections[atom.section().index()];
             // Relocated sections are copied by their relocation job, keeping
@@ -232,14 +237,35 @@ fn copy_sections(par: &bald_par::Par, output: &mut [u8], objects: &[MachoObject]
                 continue;
             }
             let bytes = object.section_bytes(section);
-            let start = offset as usize;
+            let start = offset as usize - base;
             let destination = &mut region[start..start + bytes.len()];
-            let output_offset = output_section.offset as usize + start;
+            let output_offset = output_section.offset as usize + offset as usize;
             if !plans.is_some_and(|plans| plans.copy_deferred(bytes, destination, output_offset)) {
                 destination.copy_from_slice(bytes);
             }
         }
     });
+}
+
+/// Parts of a section, the section offset their bytes start at, and the bytes.
+type PartRun<'a> = (&'a [(AtomId, u64)], (usize, &'a mut [u8]));
+
+/// A section's parts, which are in offset order, in runs of about 512 KiB,
+/// each with the section offset its part of `region` starts at.
+fn part_runs<'a>(mut parts: &'a [(AtomId, u64)], region: &'a mut [u8]) -> impl Iterator<Item = PartRun<'a>> {
+    const RUN: u64 = 1 << 19;
+    let mut rest = region;
+    let mut base = 0;
+    std::iter::from_fn(move || {
+        let &(_, first) = parts.first()?;
+        let count = parts.partition_point(|&(_, offset)| offset < first.saturating_add(RUN)).max(1);
+        let (run, later) = parts.split_at(count);
+        parts = later;
+        let end = later.first().map_or(base + rest.len(), |&(_, offset)| offset as usize);
+        let (region, after) = std::mem::take(&mut rest).split_at_mut(end - base);
+        rest = after;
+        Some((run, (std::mem::replace(&mut base, end), region)))
+    })
 }
 
 fn init_address(init_name: Option<&str>, demangle: bool, linked: &LinkView<'_>) -> Result<Option<u64>> {
@@ -511,7 +537,25 @@ fn stubs_prefer_imports_then_weak_local_slots() {
 
 #[cfg(test)]
 mod tests {
-    use super::{OutSec, section_regions};
+    use super::{AtomId, OutSec, part_runs, section_regions};
+
+    #[test]
+    fn part_runs_tile_the_region_and_keep_every_part() {
+        let atom = |index| AtomId::from_indices_unchecked(index, 0);
+        let offsets = [4u64, 4, 1 << 18, 1 << 19, (1 << 19) + 4, 3 << 20, 3 << 20];
+        let parts: Vec<_> = offsets.iter().enumerate().map(|(index, &offset)| (atom(index), offset)).collect();
+        let mut region = vec![0u8; (3 << 20) + 9];
+        let length = region.len();
+        let (mut seen, mut at) = (Vec::new(), 0);
+        for (run, (base, bytes)) in part_runs(&parts, &mut region) {
+            assert_eq!(base, at);
+            at += bytes.len();
+            assert!(run.iter().all(|&(_, offset)| (base..=at).contains(&(offset as usize))));
+            seen.extend_from_slice(run);
+        }
+        assert_eq!((seen, at), (parts, length));
+        assert_eq!(part_runs(&[], &mut [0; 3]).count(), 0);
+    }
 
     #[test]
     fn regions_end_at_the_next_section_and_skip_empty_ones() {

@@ -713,7 +713,7 @@ const _: [(); std::mem::size_of::<(OutputSectionId, u64)>()] = [(); std::mem::si
 /// Flat per-object placement table for one Mach-O link.
 #[repr(transparent)]
 pub struct MachoPlacements {
-    entries: bald_ragged_table::RaggedTable<Option<Placement>>,
+    pub entries: bald_ragged_table::RaggedTable<Option<Placement>>,
 }
 
 impl MachoPlacements {
