@@ -83,6 +83,7 @@ ImportNumber	elf-replace-dynsym	src/lib.rs	index.push(at as u32)	index.push((at 
 ExportNumber	elf-replace-dynsym	src/lib.rs	u32::try_from(exported + n)	u32::try_from(exported + n + 1)	some [1, 0]	some [2, 0]	Renumbered	numbers_exact
 HashBucket	elf-replace-dynsym	src/hash.rs	self.first + n as u32	n as u32	some [1, 3]	some [1, 2]	HashTable	built
 HashChain	elf-replace-dynsym	src/hash.rs	hash & !1 | u32::from(last)	hash | u32::from(last)	some [2, 5, 2, 5]	some [2, 5, 3, 5]	HashTable	built
+NewVersion	elf-replace-dynsym	src/lib.rs	map_or([1, 0], |i| old[i])	map_or([0, 0], |i| old[i])	some [1, 0]	some [0, 0]	RowVersions	versions_exact
 JumpStub	elf-replace-arch	src/lib.rs	at.wrapping_add(6)	at.wrapping_add(8)	[255, 37, 250, 31, 0, 0, 204, 204]	[255, 37, 248, 31, 0, 0, 204, 204]	PatchJumps	stub_exact
 JumpThunk	elf-replace-arch	src/lib.rs	Machine::X86_64 if guarded => 9,	Machine::X86_64 if guarded => 5,	[243, 15, 30, 250, 233, 247, 15, 0, 0]	[243, 15, 30, 250, 233, 251, 15, 0, 0]	PatchJumps	thunk_exact
 JumpEntry	elf-replace-arch	src/lib.rs	at.wrapping_add((jump + 6) as u64)	at.wrapping_add((jump + 2) as u64)	some 4122	some 4118	PatchJumps	entry_slot_exact

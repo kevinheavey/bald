@@ -288,15 +288,10 @@ pub fn rewrite(
         Some(at) => {
             let old = image.elf.bytes(at).filter(|old| old.len() == symbols.len() * 2);
             let old = old.ok_or("the image's .gnu.version is malformed")?;
-            let had = old.as_chunks::<2>().0.iter().map(|v| u16::from_le_bytes(*v));
+            let old = old.as_chunks::<2>().0;
+            let had = old.iter().map(|v| u16::from_le_bytes(*v));
             requirements.had(&had.chain(imported.iter().map(|&(_, version)| version)).map(|v| v & 0x7fff).collect());
-            let mut versions: Vec<u8> = stay.iter().flat_map(|&i| [old[i * 2], old[i * 2 + 1]]).collect();
-            versions.extend(imported.iter().flat_map(|(_, version)| version.to_le_bytes()));
-            for entry in &entries {
-                // A name the patch adds is of the base version, as the rest.
-                versions.extend_from_slice(entry.old.map_or(&[1, 0], |i| &old[i * 2..i * 2 + 2]));
-            }
-            versions
+            symbol_versions(old, &stay, &imported, &entries)
         }
         None if imported.iter().any(|&(_, version)| version != 1) => {
             return Err("a versioned import needs the image's .gnu.version".into());
@@ -306,14 +301,14 @@ pub fn rewrite(
     // A version only an import that goes required goes with it. The table
     // moves when a patch changes it, and not otherwise.
     if !gone.is_empty() && !versions.is_empty() {
-        requirements.keep(&versions.as_chunks::<2>().0.iter().map(|v| u16::from_le_bytes(*v) & 0x7fff).collect());
+        requirements.keep(&versions.iter().map(|v| u16::from_le_bytes(*v) & 0x7fff).collect());
     }
     if exports.lld && !versions.is_empty() {
         // The versions a strong import has, or a variable the image has a
         // copy of: the loader insists on those.
         let bound = stay.iter().map(|&i| symbols[i]).chain(imported.iter().map(|&(symbol, _)| symbol));
         let bound = bound.chain(entries.iter().map(|entry| entry.symbol));
-        let strong = (bound.zip(versions.as_chunks::<2>().0))
+        let strong = (bound.zip(&versions))
             .filter(|(symbol, _)| symbol.binding() != bald_elf_types::STB_WEAK)
             .map(|(_, version)| u16::from_le_bytes(*version) & 0x7fff);
         requirements.weaken(&strong.collect());
@@ -325,7 +320,8 @@ pub fn rewrite(
     let hashes: Vec<u32> = entries.iter().map(|entry| entry.hash).collect();
     let table_bytes = shape.map(|shape| shape.build(&hashes)).unwrap_or_default();
     let strings = names.len() as u64 + appended.len() as u64;
-    let sizes = [dynsym.len() as u64, strings, table_bytes.len() as u64, versions.len() as u64, required.len() as u64];
+    let sizes =
+        [dynsym.len() as u64, strings, table_bytes.len() as u64, 2 * versions.len() as u64, required.len() as u64];
     let areas = arena::reserve(state, sizes)?;
     bald_elf_replace_unbind::relocations(image, table, (&symbols, &index, &gone), writes)?;
     // The names the image has are in the file: they move once.
@@ -342,7 +338,7 @@ pub fn rewrite(
     writes.put(strings_at.offset() + names.len() as u64, appended);
     writes.put(areas[0].offset(), dynsym);
     writes.put(areas[2].offset(), table_bytes);
-    writes.put(areas[3].offset(), versions);
+    writes.put(areas[3].offset(), versions.into_flattened());
     writes.put(areas[4].offset(), required);
     let dynamic = image.dynamic.as_ref().ok_or("the image has no .dynamic")?;
     let mut set = |tag: i64, value: u64, required: bool| -> Result<(), String> {
@@ -385,6 +381,21 @@ fn map_exports(
         }
     }
     Some(())
+}
+
+/// The version of each row that is kept, imported or exported. A name the patch adds is of the base version, as the rest.
+fn symbol_versions(old: &[[u8; 2]], stay: &[usize], imported: &[(Symbol, u16)], entries: &[Entry]) -> Vec<[u8; 2]> {
+    let mut versions = Vec::with_capacity(stay.len() + imported.len() + entries.len());
+    for &i in stay {
+        versions.push(old[i]);
+    }
+    for (_, version) in imported {
+        versions.push(version.to_le_bytes());
+    }
+    for entry in entries {
+        versions.push(entry.old.map_or([1, 0], |i| old[i]));
+    }
+    versions
 }
 
 fn symbol_indices(
