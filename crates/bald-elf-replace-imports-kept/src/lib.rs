@@ -156,6 +156,7 @@ impl<C: Fn(&[u8]) -> bool, R: Fn(&[u8]) -> bool> Uses<C, R> {
     }
 }
 
+mod naming;
 mod rescue;
 
 /// Every name that `.dynsym` defines.
@@ -373,6 +374,10 @@ pub fn settle(
         false
     };
     let rescued = |owner: u32, section: usize| {
+        // Whatever else is found, the decision is refused.
+        if incomplete.get() {
+            return false;
+        }
         let keyed = keyed.get_or_init(|| {
             let orders = orders.get_or_init(|| bald_elf_replace_old::orders(par, shelf.loaded));
             let mut keyed: rustc_hash::FxHashMap<u32, String> = (orders.iter())
@@ -391,17 +396,7 @@ pub fn settle(
         // The unchanged objects that name each global name, read once a walk needs them.
         let naming = || {
             naming.get_or_init(|| {
-                let mut naming = rustc_hash::FxHashMap::<Key, Vec<&str>>::default();
-                for (path, entry) in shelf.loaded.index.iter() {
-                    let Ok(path) = std::str::from_utf8(path) else { continue };
-                    if keys.contains(bald_elf_replace_old::stable(path).as_str()) {
-                        continue;
-                    }
-                    for meta in entry.meta() {
-                        naming.entry((meta.len, meta.h, meta.c)).or_default().push(path);
-                    }
-                }
-                naming
+                naming::Naming::new(par, shelf, &|path| keys.contains(bald_elf_replace_old::stable(path).as_str()))
             })
         };
         // A weak definition counts where the walk can follow its name: to a use, or to another object.
@@ -454,6 +449,10 @@ pub fn settle(
     };
     let users = (&skip, &keys, &held as &bald_elf_replace_inputs_tables::Kept<'_>);
     let live = shelf.live_users(par, &asked, users).ok_or("the sections that still use a name are not told")?;
+    const UNTRACED: &str = "could not finish tracing the callers of a section";
+    if incomplete.get() {
+        return Err(UNTRACED.into());
+    }
     // A full link drops what defines the others, and what only that keeps.
     let unused = defined.into_iter().filter(|name| !live.contains(name) && !rooted(name)).collect();
     let removable = bald_elf_replace_unbind::Removable::new(par, image, patched);
@@ -462,7 +461,7 @@ pub fn settle(
         bald_elf_replace_drops::harmless(par, image, shelf, unused, (&bound, used), users, (&goes, &rooted))?;
     let mut relay = (again, names);
     if incomplete.get() {
-        return Err("could not finish tracing the callers of a section".into());
+        return Err(UNTRACED.into());
     }
     relay.1.extend(own_defined.into_iter().filter(|name| !live.contains(name) && !rooted(name)));
     let mut lost: Vec<Vec<u8>> = unsure.into_iter().filter(|name| !either(&|name| live.contains(name), name)).collect();

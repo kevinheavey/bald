@@ -7228,6 +7228,34 @@ once that is past the limit. Such a link of Zed, 200 MB of 2.4 GB changed:
 Compare arms built from one commit: a baseline a day old had a hundred
 other commits between, some of which made patches slower.
 
+### The proofs of what an edit loads (2026-12-25)
+
+Checks added on 2026-12-24 and 25 let more edits be patched and refuse some
+wrong patches, but were made for small links. One edit of rust-analyzer took
+468 ms to re-place under perf, 360 of them in these, against 190 for a full
+link. With the same answers, now on every core:
+
+- `still_loaded` listed the archives, by a pass over the cache's records,
+  for every name it asked about: once now. Their symbol tables are read
+  beside each other, as `unloaded::contended`'s are.
+- `settled_order::loads` and `copies::Shifted` put every definition of the
+  link in one map on one thread: in 64 shards now, and what each input asks
+  for is looked up on every core before the walk.
+- `imports_kept` did so for who names each name, and went on tracing after
+  a trace had failed, which refuses the patch whatever else is found.
+
+**LLVM was never patched** after `elect` came to run without
+`--gc-sections` (00c6ba9113): two edited archive members with a weak copy
+of the image's own definition have no order. None is needed while an object
+the patch leaves alone has the definition; the copies must be equal to it,
+which is checked after.
+
+Paired series, one commit apart, totals of the default links (before, after,
+`--no-incremental`): LLVM `opt` 10.19, 4.66 and 8.24 s (25 commits);
+rust-analyzer 10.58, 9.44 and 11.65 (59); typst 8.73, 8.24 and 10.65 (36);
+Helix 6.25, 6.12 and 6.45 (40); Nushell 11.81, 11.31 and 10.90 (26); ruff
+1.49, 1.48 and 3.33 (40); Zed 22.12, 22.38 and 21.83 (25, two patched).
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'

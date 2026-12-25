@@ -434,6 +434,42 @@ fn a_weak_pointer_copy_to_an_unchanged_flag_is_the_images_copy() {
     }
 }
 
+/// Two members of one archive with such a copy are edited: neither has a place in the command line, and none is needed
+/// to tell which copy counts, as the image's is an unchanged object's. The programs are as LLVM's are linked.
+#[test]
+fn edited_archive_members_with_the_images_weak_pointer_are_patched() {
+    let dir = scratch("weakpointer-members");
+    bald_as(&bald_bin(&dir), "ld.lld");
+    let cflags = ["-O1", "-fPIE", "-ffunction-sections"];
+    let member = |name: &str, value: u32| {
+        let sum = "x += x % 3; ".repeat(200 * usize::from(value > 9));
+        let copy = "extern int enabled; __attribute__((weak, visibility(\"hidden\"))) int *check = &enabled;\n";
+        let text = format!("{copy}int {name}(void) {{ volatile int x = 41; {sum}return x ? {value} : 0; }}\n");
+        compile(&dir, name, &text, &cflags)
+    };
+    let archive = dir.join("libmembers.a");
+    let pack = |members: [PathBuf; 2]| {
+        let _ = std::fs::remove_file(&archive);
+        assert!(Command::new("ar").arg("rcs").arg(&archive).args(members).status().unwrap().success());
+    };
+    let main = CHECKED_MAIN.replace("int get(void);", "int one(void), two(void);").replace("get()", "one() + two()");
+    let (main, flag) = (compile(&dir, "main", &main, &cflags), compile(&dir, "flag", CHECKED_FLAG, &cflags));
+    for gc in [&["-Wl,--gc-sections"][..], &[]] {
+        let (exe, fresh, inputs) = (dir.join("out"), dir.join("fresh"), [&*main, &*archive, &*flag]);
+        let _ = std::fs::remove_file(&exe);
+        pack([member("one", 1), member("two", 2)]);
+        link(&dir, gc, &inputs, &exe, true);
+        assert_eq!(run(&exe).1, "get=3 check=1\n");
+        pack([member("one", 10), member("two", 20)]);
+        let log = link(&dir, gc, &inputs, &exe, true);
+        link(&dir, gc, &inputs, &fresh, false);
+        assert_eq!(run(&exe), run(&fresh), "{log}");
+        assert_eq!(run(&exe).1, "get=30 check=1\n", "{log}");
+        assert!(log.contains("replace-link"), "{gc:?}: expected a patch:\n{log}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A copy that points elsewhere is another definition: input order decides.
 #[test]
 fn a_weak_pointer_copy_to_another_flag_follows_input_order() {

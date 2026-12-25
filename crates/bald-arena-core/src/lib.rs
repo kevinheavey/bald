@@ -696,6 +696,12 @@ impl Mapping {
         }
     }
 
+    /// [`Reservation::disown_from`], after a fixed mapping in the range failed.
+    #[cfg(unix)]
+    pub fn disown_from(&mut self, size: usize) {
+        self.region.disown_from(size);
+    }
+
     #[inline]
     pub fn address(&self) -> *mut u8 {
         #[cfg(unix)]

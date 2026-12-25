@@ -57,7 +57,7 @@ bald-android-relocs = { path = "crates/bald-android-relocs", version = "15.0.0" 
 bald-ar = { path = "crates/bald-ar", version = "2.4.0" }
 bald-archive-extract = { path = "crates/bald-archive-extract", version = "1.7.0" }
 bald-archive-providers = { path = "crates/bald-archive-providers", version = "1.2.0" }
-bald-arena-core = { path = "crates/bald-arena-core", version = "4.0.0" }
+bald-arena-core = { path = "crates/bald-arena-core", version = "4.1.0" }
 bald-arena-counter = { path = "crates/bald-arena-counter", version = "1.0.0" }
 bald-arena-stock = { path = "crates/bald-arena-stock", version = "3.0.0" }
 bald-args = { path = "crates/bald-args", version = "5.0.0" }
@@ -537,7 +537,7 @@ bald-input-archive = { path = "crates/bald-input-archive", version = "14.0.0" }
 bald-input-archive-copy-proof = { path = "crates/bald-input-archive-copy-proof", version = "3.0.0" }
 bald-input-arena-seed = { path = "crates/bald-input-arena-seed", version = "17.0.0" }
 bald-input-be64 = { path = "crates/bald-input-be64", version = "10.0.0" }
-bald-input-binary-object = { path = "crates/bald-input-binary-object", version = "12.0.0" }
+bald-input-binary-object = { path = "crates/bald-input-binary-object", version = "12.0.1" }
 bald-input-cache-check = { path = "crates/bald-input-cache-check", version = "2.1.0" }
 bald-input-cache-fingerprint = { path = "crates/bald-input-cache-fingerprint", version = "21.0.0" }
 bald-input-cache-format = { path = "crates/bald-input-cache-format", version = "33.0.0" }
@@ -603,7 +603,7 @@ bald-input-section-classify = { path = "crates/bald-input-section-classify", ver
 bald-input-selection = { path = "crates/bald-input-selection", version = "2.4.0" }
 bald-input-shared = { path = "crates/bald-input-shared", version = "11.0.0" }
 bald-input-snapshots = { path = "crates/bald-input-snapshots", version = "11.0.0" }
-bald-input-splice = { path = "crates/bald-input-splice", version = "8.0.0" }
+bald-input-splice = { path = "crates/bald-input-splice", version = "8.0.1" }
 bald-input-staged-transcode = { path = "crates/bald-input-staged-transcode", version = "6.0.0" }
 bald-input-storage = { path = "crates/bald-input-storage", version = "12.3.0" }
 bald-input-types = { path = "crates/bald-input-types", version = "29.0.0" }
@@ -993,7 +993,7 @@ bald-macho-why-live = { path = "crates/bald-macho-why-live", version = "10.0.0" 
 bald-macho-write = { path = "crates/bald-macho-write", version = "6.0.0" }
 bald-macho-write-inputs = { path = "crates/bald-macho-write-inputs", version = "7.0.0" }
 bald-macho-write-signed = { path = "crates/bald-macho-write-signed", version = "2.0.0" }
-bald-memory-advice = { path = "crates/bald-memory-advice", version = "2.2.0" }
+bald-memory-advice = { path = "crates/bald-memory-advice", version = "2.3.0" }
 bald-merge-eligibility = { path = "crates/bald-merge-eligibility", version = "2.0.0" }
 bald-merge-radix = { path = "crates/bald-merge-radix", version = "12.1.0" }
 bald-elf-relink-map = { path = "crates/bald-elf-relink-map", version = "2.0.0" }

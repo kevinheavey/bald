@@ -262,7 +262,7 @@ dependencies = [
 
 [[package]]
 name = "bald-arena-core"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "allocator-api2",
  "bald-arena-counter",
@@ -5632,6 +5632,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-types",
  "bald-par",
+ "bald-rayon",
  "rustc-hash",
 ]
 
@@ -6934,7 +6935,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-binary-object"
-version = "12.0.0"
+version = "12.0.1"
 dependencies = [
  "bald-binary-read",
  "bald-elf-abi",
@@ -8069,7 +8070,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-splice"
-version = "8.0.0"
+version = "8.0.1"
 dependencies = [
  "bald-arena-core",
  "bald-input-storage",
@@ -15502,7 +15503,7 @@ dependencies = [
 
 [[package]]
 name = "bald-memory-advice"
-version = "2.2.0"
+version = "2.3.0"
 dependencies = [
  "bald-par",
  "libc",
