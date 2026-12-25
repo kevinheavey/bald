@@ -43,6 +43,12 @@ attribute [returns ↓] source_returns form_returns other_table_returns
 
 variable [QuietTables σ] [Quiet σ]
 
+omit [Calls σ] [QuietTables σ] [Quiet σ] in
+/-- The accepted copy of the symbols does not limit what a table may add. -/
+theorem copied_yields {n tables slots} {f : Found} {l : Later (σ := σ)} {c m} (h : Yields m (Read n tables slots f { l with repeated := c })) :
+    Yields m (Read n tables slots f l) :=
+  h.imp fun _ ⟨ran,h⟩ => ⟨ran,⟨h.grown.rows,h.grown.lazy,h.grown.deferred,h.grown.other⟩,h.tables,h.slots,h.stored,h.filled⟩
+
 set_option maxHeartbeats 1000000 in
 /-- Every header of a table is read, or refused. -/
 theorem read_table_yields (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {q : Inputs (σ := σ)} {x n tables slots}
@@ -86,13 +92,15 @@ theorem read_table_yields (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckPod
   | some v =>
   obtain ⟨same_,vacant⟩ := vacant v rfl
   subst same_
+  -- With a second symbol table the rest starts from a changed `l`.
+  have room (c) : Roomy n f { l with repeated := c } := ⟨room.rows,room.lazy,room.deferred,room.other⟩
   yields
   all_goals first
     | exact plain
-    | exact stored_yields (t := ⟨x,v,y,g⟩) wire_table_keeps (wire_table_yields room few) vacant free
-    | exact stored_yields (t := ⟨x,v,y,g⟩) implicit_table_keeps (implicit_table_yields room gnu) vacant free
-    | exact stored_yields (t := ⟨x,v,y,g⟩) rela_table_keeps (rela_table_yields layout room few) vacant free
-    | exact stored_yields (t := ⟨x,v,y,g⟩) (crel_table_keeps (scanned_ok source)) (crel_table_yields x86 wide room few) vacant free
+    | exact copied_yields (stored_yields (t := ⟨x,v,y,g⟩) wire_table_keeps (wire_table_yields (room _) few) vacant free)
+    | exact copied_yields (stored_yields (t := ⟨x,v,y,g⟩) implicit_table_keeps (implicit_table_yields (room _) gnu) vacant free)
+    | exact copied_yields (stored_yields (t := ⟨x,v,y,g⟩) rela_table_keeps (rela_table_yields layout (room _) few) vacant free)
+    | exact copied_yields (stored_yields (t := ⟨x,v,y,g⟩) (crel_table_keeps (scanned_ok source)) (crel_table_yields x86 wide (room _) few) vacant free)
 
 /-- After `k` headers the counters are small enough for the others. -/
 structure Counted (q : Inputs (σ := σ)) (k : Nat) (row : Slice Std.U32) (kept : Slice (core.mem.maybe_uninit.MaybeUninit Relocations))
@@ -257,7 +265,7 @@ theorem relocations_returns (layout : Casts σ bald_elf_abi.Rela.Insts.BytemuckP
     rw [← same uninit]
     simp
   have run := headers_yield (q := ⟨storage,nm,d,sections,nsyms,symtab,62#u16,image,gc,late⟩) (slots := slots) (tables := tables)
-    (f := ⟨0#usize,0#usize,false⟩) (l := ⟨false,alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩) layout gnu rfl wide fits
+    (f := ⟨0#usize,0#usize,false⟩) (l := ⟨false,alloc.vec.Vec.new _,alloc.vec.Vec.new _,none⟩) layout gnu rfl wide fits
     ⟨blank,by rw [empty]; exact enough,by simp,fun i lt => by simp at lt,by simp,by simp,by simp,rfl⟩
   obtain ⟨r,run,full,below⟩ := run
   refine step ⟨r,run⟩ fun r' again => ?_

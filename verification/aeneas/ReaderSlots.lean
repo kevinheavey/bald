@@ -343,11 +343,14 @@ theorem read_table_ok {q : Inputs (σ := σ)} {x} {f f' : Found} {l l' : Later (
   replace h := (tested h).resolve_left fun ⟨no,_⟩ => by cases no
   obtain ⟨_,h⟩ := h
   peel h with b _b
-  -- The table links to the symbols of the object, or to a copy of them.
+  -- The table links to the symbols of the object, or to a copy of them, which can be the one of an earlier table.
   obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
   case' inl =>
-    peel h with r _r
-    need h with _y
+    peel h with b1 _b1
+    obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
+    case' inl =>
+      peel h with r _r
+      need h with _y
   all_goals
     have target_is : target.val = x.sh_info.val := by
       rw [← same named]; simp
@@ -391,7 +394,7 @@ theorem read_table_ok {q : Inputs (σ := σ)} {x} {f f' : Found} {l l' : Later (
       · obtain ⟨rows,f1,run,put,later⟩ := stored_ok (t := ⟨x,v,y,g⟩) rela_table_keeps h
         exact ⟨⟨rows,fun _ => .inl ⟨by simp [isRela,bald_elf_types.SHT_RELA],rela_table_gives run⟩,put⟩,later⟩
       · obtain ⟨rows,f1,run,put,later⟩ := stored_ok (t := ⟨x,v,y,g⟩) (crel_table_keeps (scanned_ok _g)) h
-        exact ⟨⟨rows,fun loaded => .inr ⟨fun e => notRela (by simp only [bald_elf_types.SHT_RELA]; scalar_tac),fun e => notRel (by simp only [bald_elf_types.SHT_REL]; scalar_tac),scanned_ok _g loaded,f,l,f1,run⟩,put⟩,later⟩
+        exact ⟨⟨rows,fun loaded => .inr ⟨fun e => notRela (by simp only [bald_elf_types.SHT_RELA]; scalar_tac),fun e => notRel (by simp only [bald_elf_types.SHT_REL]; scalar_tac),scanned_ok _g loaded,f,_,f1,run⟩,put⟩,later⟩
 
 /-- The header names a table of relocations. -/
 def IsTable (x : Shdr) : Prop := x.sh_type.val = 4 ∨ x.sh_type.val = 1073741844 ∨ x.sh_type.val = 9
@@ -750,7 +753,7 @@ theorem reader_ok {par storage nm data sections count symtab n} {p : Parsed (σ 
     cases same empty
     cases same empty1
     let q : Inputs (σ := σ) := ⟨storage,nm,data,sections,0#u32,symtab,machine,none,false,false⟩
-    have kept : SlotsKept q q.sections.val.length slots (.from [] (by simp)) ⟨0#usize,0#usize,false⟩ ⟨false,alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩ := by
+    have kept : SlotsKept q q.sections.val.length slots (.from [] (by simp)) ⟨0#usize,0#usize,false⟩ ⟨false,alloc.vec.Vec.new _,alloc.vec.Vec.new _,none⟩ := by
       refine ⟨by simp,by simp,?_⟩
       intro s v at_
       left
