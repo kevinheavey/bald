@@ -1276,6 +1276,8 @@ fn single_dash_spellings_follow_gnu_ld() {
         &["-export-dynamic-symbol=main", "a.o"][..],
         &["-export-dynamic-symbol-list", "list", "a.o"],
         &["-undefined-version", "a.o"],
+        &["-opt-remarks-format=yaml", "a.o"],
+        &["-optimize-bb-jumps", "a.o"],
         &["-library=b"],
         &["-library", "b"],
         &["-library-path=d"],
