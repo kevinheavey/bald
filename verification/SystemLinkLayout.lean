@@ -111,6 +111,18 @@ def carefully (low : Nat) : List Contribution → List (Nat × Nat)
       AArch64.sturdy c.data 0 c.size a).getD first
     (start,c.size) :: carefully (start+c.size) rest
 
+/-- What `--sort-section` orders. Everything else is code that runs in pieces, a table that some code walks, or a section of the program's
+own, which GNU ld leaves in the order of the inputs. -/
+def sortable (name : String) : Bool :=
+  [".text",".rodata",".data",".data.rel.ro",".bss",".tdata",".tbss",".ltext",".lrodata",".ldata",".lbss"].contains name
+
+/-- The atoms of an output section in the order that `--sort-section` asks for. -/
+def arranged (p : Plan) (s : OutputSection) (atoms : Array Nat) : Array Nat :=
+  match if sortable s.name then p.options.order else none with
+  | none => atoms
+  | some .name => (atoms.toList.mergeSort fun a b => decide (p.atoms[a]!.data.name ≤ p.atoms[b]!.data.name)).toArray
+  | some .alignment => (atoms.toList.mergeSort fun a b => decide (p.atoms[b]!.data.align ≤ p.atoms[a]!.data.align)).toArray
+
 /-- Group the contributions by output name, permission and TLS use. -/
 def collect (p : Plan) : Result (Array OutputSection) := do
   let w := p.machine.word
@@ -156,7 +168,7 @@ def collect (p : Plan) : Result (Array OutputSection) := do
         (members[n]!.toList.mergeSort fun a b =>
           let place := fun i => rank.getD (p.atoms[i]!.file,p.atoms[i]!.data.link) 0
           decide (place a ≤ place b)).toArray
-      else members[n]!
+      else arranged p s members[n]!
     let mut align := if s.name == ".eh_frame" then w else 1
     -- With whole pages, the place of an instruction in its page is known here.
     let careful := p.options.erratum && s.flags &&& 4 != 0
