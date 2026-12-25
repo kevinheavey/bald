@@ -85,6 +85,9 @@ def HashPrefix : Option Bool := seen (lookup.named 1#usize text) (·.isSome)
 def HashFilter : Option Bool :=
   seen (GnuHash.may_have { buckets with bloom := .Wide (Array.make 1#usize [4294967297#u64]).to_slice } 32#u32) id
 
+/-- Whether no name has two definitions. `A` has two. -/
+def HashRepeat : Option Bool := seen lookup.distinct id
+
 /-! # Records and the map -/
 open bald_dynamic.bald_dso_definitions (DsoSym KeyListBuilder bind)
 
