@@ -230,7 +230,7 @@ def loaderSettings := ["--init","--fini","--dynamic-list","--dynamic-list-data",
   "-z undefs","-z initfirst","-z interpose","-z nodefaultlib","-z global","-z globalaudit","-z loadfltr","-z nodump",
   "-z muldefs","-z dynamic-undefined-weak","-z nodynamic-undefined-weak","-z stack-size","-z ibt","-z force-ibt","-z shstk","--fix-cortex-a53-843419","--package-metadata",
   "--Ttext","--Tdata","--Tbss","--section-start","--nmagic","--omagic",
-  "--error-execstack","--error-rwx-segments","--print-gc-sections","--print-memory-usage"] ++ foreignSettings
+  "--version-exports-section","--error-execstack","--error-rwx-segments","--print-gc-sections","--print-memory-usage"] ++ foreignSettings
 
 /-- Settings of the finishing stage that the older dynamic command, which
 writes no symbol table, would have to ignore. -/

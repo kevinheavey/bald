@@ -30,6 +30,8 @@ structure Options where
   buildId : Option BuildId := none
   /-- The contents of the note about the package. -/
   package : Option ByteArray := none
+  /-- The version of the names that the sections `.exports` list, which the link then leaves out. -/
+  exports : Option String := none
   wrap : List Name := []
   /-- Also wrap references in the file that defines the name, as LLD does. -/
   wrapOwn : Bool := false

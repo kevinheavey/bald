@@ -487,6 +487,9 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
   | "retain-symbols-file" => some fun s x =>
     if s.job.options.flavor == some .lld then invalid "--retain-symbols-file is not supported in LLD's mode, where it hides names from the loader"
     else pure (s.finishing ({· with retain := some x}))
+  | "version-exports-section" => some fun s x =>
+    if s.job.options.flavor == some .lld then invalid "LLD has no option --version-exports-section"
+    else pure (s.finishing ({· with exports := some x}))
   | "trace-symbol" => some fun s x => pure (s.link fun j => {j with traced := j.traced ++ [x]})
   | "unique" => some fun s x =>
     if s.job.options.flavor == some .lld then invalid "in LLD, --unique takes no pattern"

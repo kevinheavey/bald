@@ -508,6 +508,57 @@ def versioned(bench):
     run(bench.linkers["lld"], "-shared", where/"in.o", "--default-symver", "-o", where/"bad", failure="default-symver")
 
 
+# A version script with --version-exports-section, its version, and the exported names. None stands for an error. `one` and `t?o` are listed.
+EXPORTED = [
+    ("", "V1", "one@@V1 two@@V1"), ("V0 { three; };", "V1", "one@@V1 two@@V1 three@@V0"), ("V0 { one; };", "V1", "one@@V0 two@@V1"),
+    ("V0 { global: three; local: o*; };", "V1", "one@@V1 two@@V1 three@@V0"), ("", "", "one two"),
+    ("V1 { three; };", "V1", None), ("{ three; };", "V1", None), ("V0 { three; };", "", None),
+]
+
+
+def exported(bench):
+    """--version-exports-section gives a version to the names that sections `.exports` list."""
+    where = Path("exported")
+    where.mkdir()
+    stack = '.section .note.GNU-stack,"",@progbits\n'
+    (where/"in.s").write_text("".join(f".globl {n}\n.type {n},@function\n{n}: ret\n.size {n},1\n" for n in ("one", "two", "three")) +
+                              '.section .exports,"",@progbits\n.asciz "one"\n' + stack)
+    # Allocated, and with a second section that no linker reads.
+    (where/"more.s").write_text('.section .exports,"a",@progbits,unique,1\n.asciz "t?o"\n.asciz "gone"\n'
+                                '.section .exports,"a",@progbits,unique,2\n.asciz "three"\n' + stack)
+    for name in ("in", "more"):
+        run("as", where/f"{name}.s", "-o", where/f"{name}.o")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    linkers = [("reference", bench.linkers["reference"]), ("gnu", bench.linkers["gnu"]), ("bald", renamed)]
+    objects = [where/"in.o", where/"more.o"]
+    for script, version, expect in EXPORTED:
+        (where/"map").write_text(script)
+        args = ["-shared", *objects, f"--version-exports-section={version}", *([f"--version-script={where/'map'}"] if script else []),
+                "-soname", "own", "-o", where/"out.so"]
+        for who, linker in linkers:
+            if expect is None:
+                run(linker, *args, failure="")
+                continue
+            run(linker, *args)
+            got = set(re.findall(r" FUNC .* (\S+)$", run("readelf", "-W", "--dyn-syms", where/"out.so"), re.M))
+            require(got == set(expect.split()), (who, script, version, got))
+            nodes = re.findall(r"Index: (\d+) .*Name: (\S+)", run("readelf", "-VW", where/"out.so"))
+            names = ["own"] * bool(version) + ["V0"] * bool(script) + ["V1"] * bool(version)
+            require(nodes == [(str(i+1), name) for i, name in enumerate(names)], (who, script, version, nodes))
+    for who, linker in linkers:
+        # The pattern `gone` has no definition.
+        run(linker, "-shared", *objects, "--version-exports-section", "V1", "--no-undefined-version", "-o", where/"bad", failure="gone")
+        # With -r, the sections stay for the next link.
+        run(linker, "-r", *objects, "--version-exports-section", "V1", "-o", where/"both.o")
+        flags = re.findall(r" \.exports +PROGBITS +(?:\w+ +){4}(.*?) +0 +0 +1$", run("readelf", "-WS", where/"both.o"), re.M)
+        require(all("E" not in f for f in flags) and flags, (who, flags))
+    reference = bench.linkers["reference"]
+    run(reference, "--flavor", "ld.lld", "-shared", *objects, "--version-exports-section=V1", "-o", where/"bad", failure="LLD has no")
+    run(bench.linkers["lld"], "-shared", *objects, "--version-exports-section=V1", "-o", where/"bad", failure="version-exports-section")
+    run(reference, "-shared", *objects, "--version-exports-section=V1", "--default-symver", "-o", where/"bad", failure="not supported")
+
+
 # Options before and after --retain-symbols-file, the names that .symtab keeps, and whether debug information stays.
 RETAINED = [("", "", "keep data local", True), ("-s", "", "keep data local", True), ("-S", "", "keep data local", True),
             ("-x", "", "keep data", True), ("", "-s", "", False)]
@@ -672,7 +723,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, versioned, retained, copied, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, versioned, exported, retained, copied, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 
