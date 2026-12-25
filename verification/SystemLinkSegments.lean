@@ -171,7 +171,8 @@ private def automatic (o : Options) (c : Context) (loaded : Bool) (s : State) (h
     if t.kind == 7 && t.size != 0 then back := back.push (viewOf 4 4 t.align [t])
   for t in x.sections do
     if o.machine.unwindTable == some t.kind && t.size != 0 then back := back.push (viewOf 0x70000001 4 4 [t])
-  back := back ++ (x.block 0x6474e553 4 o.machine.word propertyName).toArray ++ (x.block 0x6474e550 4 4 ".eh_frame_hdr").toArray
+  back := back ++ (x.block 0x6474e553 4 o.machine.word propertyName).toArray ++ (x.block 0x6474e550 4 4 ".eh_frame_hdr").toArray ++
+    (x.block 0x6474e554 4 8 ".sframe").toArray
   if x.sections.any (·.tls) then back := back.push (← thread x c 4)
   back := back.push ⟨0x6474e551,if o.execStack then 7 else 6,0,0,0,o.stack,16,0⟩
   let guarded := x.sections.toList.filter sealed

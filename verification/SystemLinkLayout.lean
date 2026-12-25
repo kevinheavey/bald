@@ -100,7 +100,7 @@ private def region (relro : Bool) (name : String) (c : Contribution) : Region ×
 would have to be merged with them. -/
 def reserved : List String :=
   [".interp",".gnu.hash",".hash",".dynsym",".dynstr",".gnu.version",".gnu.version_d",".gnu.version_r",".rela.dyn",".relr.dyn",
-   ".rela.plt",".plt",".plt.sec",".eh_frame_hdr",".dynamic",".got",".got.plt",".dynrelro",".dynbss",".shstrtab"]
+   ".rela.plt",".plt",".plt.sec",".eh_frame_hdr",".sframe",".dynamic",".got",".got.plt",".dynrelro",".dynbss",".shstrtab"]
 
 /-- Place code so that no fragile sequence lies at the end of a page. -/
 def carefully (low : Nat) : List Contribution → List (Nat × Nat)
@@ -263,7 +263,7 @@ def headerCount (o : Options) (ss : Array OutputSection) : Nat :=
   let loads := ([.code,.constant,.sealed,.data].filter fun r => ss.any fun s => s.region == r && s.solid).length
   -- The first load and the stack are always there.
   2 + loads + (if o.static then 0 else 1) + (if o.interp.isSome then 2 else 0) + (ss.filter (·.kind == 7)).size + has (fun s => o.machine.unwindTable == some s.kind) +
-    has (·.name == propertyName) + has (·.name == ".eh_frame_hdr") + has (·.tls) + has (fun s => s.region == .sealed && s.solid)
+    has (·.name == propertyName) + has (·.name == ".eh_frame_hdr") + has (·.name == ".sframe") + has (·.tls) + has (fun s => s.region == .sealed && s.solid)
 
 /-- Assign addresses in one pass over the ordered sections. -/
 def arrange (o : Options) (p : Plan) (input : Array OutputSection) : Result Layout := do
@@ -330,6 +330,7 @@ def arrange (o : Options) (p : Plan) (input : Array OutputSection) : Result Layo
     if s.name == propertyName then segments := segments.push (seg 0x6474e553 4 s.align #[s])
     if o.machine.unwindTable == some s.kind then segments := segments.push (seg 0x70000001 4 4 #[s])
     if s.name == ".eh_frame_hdr" then segments := segments.push (seg 0x6474e550 4 4 #[s])
+    if s.name == ".sframe" then segments := segments.push (seg 0x6474e554 4 s.align #[s])
   let tls := ss.filter (·.tls)
   if !tls.isEmpty then segments := segments.push (seg 7 4 tlsAlign tls)
   segments := segments.push ⟨0x6474e551,if o.execStack then 7 else 6,0,0,0,o.stack,16,0⟩

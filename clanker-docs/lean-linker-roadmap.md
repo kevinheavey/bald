@@ -2376,6 +2376,7 @@ more differences with real programs and random links.
 has 127 links that GNU ld accepts, in C, C++, Rust and Go, also with sanitizers, OpenMP and musl, and the claim covers all of them. In the random links,
 which now use 25 more options, every file of the reference and of Bald is right. Seeds from 3,000,000 on also have sections that linkers
 treat in a special way: `__start_x`, init arrays, retained and link-ordered sections, notes, and names of the layout, some hidden.
+Seeds from 4,000,000 on have tables for stack traces, too.
 
 **What stays in `System.beyond`**
 - **Bald goes back to an archive** for a name that is still open at the end, as LLD does. It can then load a member with a second strong definition
@@ -2384,7 +2385,9 @@ treat in a special way: `__start_x`, init arrays, retained and link-ordered sect
 - **Weak, tentative and strong definitions of one name.** GNU ld searches a group again only if a new name is missing.
 - **A global definition in a `.debug_*.dwo` section** with SHF_EXCLUDE. Bald doesn't look for these, because every object of `-gsplit-dwarf=single`
   has such sections. No compiler defines a symbol there.
-- **Loaded `.sframe` sections**, until the reference joins these tables as GNU ld and Bald do. An assembler only writes them if asked (`--gsframe`).
+
+Tables for stack traces (`.sframe`) are covered now: `traceable` in [Means](../verification/SystemLinkMeaning.lean) says what the joined table has to tell
+about each function. What it says about the PLT is not checked, only that it is not about other code.
 
 **Next**
 - `--defsym` for the name of a tentative definition, which the reference refuses.
@@ -2394,6 +2397,7 @@ treat in a special way: `__start_x`, init arrays, retained and link-ordered sect
   library that defines `v` in front of the object that does.
 - A section with SHF_LINK_ORDER that defines a global name and leaves with its group: stream 81 will let Bald refuse such a link, and then
   the reference has to refuse it in the same push.
+- `-pie` with a script that starts at another address than zero. GNU ld and Bald then write a file of type EXEC, and the reference one of type DYN.
 - More random links with options that change the layout, and more kinds of real programs.
 
 ### Faults in Bald that this stream found
@@ -2404,6 +2408,8 @@ and `bald-section-class`:
 - A program at a fixed address read the wrong thread-local variable if `--as-needed` dropped its only libraries and it exported the variable.
 - `--defsym g=v+8` in an image that moves gave `g` the wrong address for data words and for other modules, as with GNU ld. [Bald now differs on purpose](compatibility.md#dynamic-linking-and-symbols).
 - A definition in an excluded section named `.debug_*` counted as a real one.
+- With a linker script, Bald left the tables for stack traces of the objects one after another, so readers only saw the first, and no program header named it. Without
+  a script it joined them. Tests: `a_script_joins_the_tables_too`.
 - With `-u NAME`, which [needs an `--as-needed` library that defines the name](compatibility.md) on purpose, Bald passed over a library in front
   of the first object, and loaded other archive members than with an object that refers to the name. Tests: `a_request_acts_as_an_object_before_all_other_inputs_would`.
 

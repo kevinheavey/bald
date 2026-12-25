@@ -158,7 +158,7 @@ theorem common_loaded (ok : prepare o inputs = .ok x) (h : Facts x b v) (r : v.R
     have cand : Live.candidate x.plan.link.source f i = true := by
       unfold Live.candidate
       rw [show x.plan.link.source.files[f]!.sections[i]! = _ from data]
-      simp [stay,Contribution.alloc,Live.consumed]
+      simp [stay,Contribution.alloc,Live.consumed,Traces.named]
     have there : Live.Ordinary x.plan.link.source f i := ⟨Live.candidate_place cand,cand,by rw [data]; rfl⟩
     have mem := (sel.sections f i there).mpr needed
     obtain ⟨j,b',hb,fit⟩ := pairs.at_ (List.mem_map_of_mem (f := (·.2)) mem)

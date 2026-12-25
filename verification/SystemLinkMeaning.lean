@@ -994,6 +994,58 @@ def unwinds : Bool :=
   (!c.options.static || c.present.all fun (i,start) => !Frames.named (c.data i) ||
     (c.listing start).any (c.frames · c.program.atoms[i]!.file))
 
+/-! ## Stack traces -/
+
+/-- The table that the program header names, with its address. It lies in one loaded segment. -/
+def traces : Option (Nat × Nat × Traces.Table) := do
+  let at_ := (← c.view.segments.find? (·.kind == 0x6474e554)).vaddr
+  let room ← c.view.segments.findSome? fun s =>
+    if s.kind == 1 && s.vaddr ≤ at_ && at_ < s.vaddr+s.filesz then some (s.vaddr+s.filesz-at_) else none
+  let p ← c.near at_ room
+  return (at_,p,← Traces.table .x86 c.bytes p (p+room))
+
+/-- What a row says: the start of the function and its size, how to read the steps, and their number and bytes. -/
+abbrev Trace := Nat × Nat × List Nat × Nat × List Nat
+
+def trace (b : ByteArray) (start : Nat) (r : Traces.Row) : Trace :=
+  (start,r.size,r.form,r.count,((b.extract r.first (r.first+r.length)).toList.map UInt8.toNat))
+
+/-- The tables of the inputs, and what they say about the functions that the file has. -/
+def traced : Option (List Traces.Table × List Trace) := do
+  let r := c.link.source
+  let mut tables := []
+  let mut out := []
+  for (f,n) in Live.places r do
+    let d := r.files[f]!.sections[n]!
+    if !Traces.named d || r.dropped[f]!.contains n then continue
+    for t in ← (Traces.tables .x86 d.data).toOption do
+      tables := t::tables
+      for row in t.rows do
+        let q ← d.relocs.find? (·.offset == row.site)
+        if q.code == 0 then continue
+        guard (Traces.code .x86 t.version == some q.code)
+        let s := r.files[f]!.symbols[q.symbol]!
+        let .inside m := s.location | continue
+        let some base := c.home (f,m) s.value | continue
+        out := trace d.data ((base : Int)+q.addend).toNat row::out
+  return (tables,out)
+
+/-- Someone who follows the stack by the joined table finds for each function what the inputs say about it. The table has its rows
+in order, and no other row is about code of the inputs. GNU ld 2.42 leaves out the table if `--gc-sections` removes a function. -/
+def traceable : Bool := (do
+  let (tables,wanted) ← c.traced
+  let some (at_,p,t) := c.traces | return wanted.isEmpty || c.options.gc
+  guard (t.sorted && tables.all fun s => s.version == t.version && s.abi == t.abi && (s.pointers || !t.pointers))
+  let rows : List Trace := t.rows.map fun (r : Traces.Row) =>
+    let from_ := if t.fields then at_+(r.site-p) else at_
+    trace c.bytes ((from_ : Int)+r.start).toNat r
+  let known := HashSet.ofList wanted
+  let there := HashSet.ofList rows
+  guard ((rows.zip (rows.drop 1)).all fun (x : Trace × Trace) => x.1.1+x.1.2.1 ≤ x.2.1 || x.1 == x.2)
+  guard (wanted.all there.contains)
+  let code := c.present.filter fun (x : Nat × Nat) => (c.data x.1).code && (c.data x.1).size != 0
+  return rows.all fun r => known.contains r || code.all fun (x : Nat × Nat) => r.1+r.2.1 ≤ x.2 || x.2+(c.data x.1).size ≤ r.1).getD false
+
 /-! ## What the loader is told -/
 
 /-- The table of names has the size that the file says, and ends with a zero. -/
@@ -1297,7 +1349,7 @@ def enters : Bool := match (c.link.source.index[c.options.entry.getD "_start"]?)
 def conditions : List (String × Bool) := [
   ("sections",c.sections),("addresses",c.listed),("overlaps",c.apart),("kept sections",c.required),
   ("entry point",c.enters),("constructors",c.startsAndStops),("startup routines",c.routines),("section ranges",c.ranges),
-  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable && c.bindable && c.counted && c.answerable),("GOT words",c.slots),("unwinding",c.unwinds),
+  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable && c.bindable && c.counted && c.answerable),("GOT words",c.slots),("unwinding",c.unwinds),("stack traces",c.traceable),
   ("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners && c.understood && c.anchored),("processor features",c.featured),("exports",c.exports),("dynamic symbols",c.requests && c.versioned),
   ("copied variables",c.aliases),("hash tables",c.hashed),("resolvers",c.resolvers),("protection",c.guarded),
   ("program headers",c.headers && c.stepped),("pages",c.pages)]

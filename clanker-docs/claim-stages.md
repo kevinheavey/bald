@@ -113,6 +113,7 @@ so it needs facts from the others:
 | `written words` | 126 | 125: slots and data that the loader fills are writable |
 | `GOT words` | 126 | 125: the GOT shares no word with a variable |
 | `unwinding` | 127 | 125: addresses of functions and of the records. 123: slots for personality routines |
+| `stack traces` | `traces`: 129 | 125: addresses of functions. A link without `.sframe` sections owes nothing |
 | `dynamic section`, `loader flags` | 124 | 128: the options. 121, 122: the libraries that are kept. 125: the type of the file and the header for `.interp` |
 | `dynamic names`, `hash tables` | 124 | 125: the places of the tables |
 | `processor features` | 126 | 79, 122: the properties of the inputs. 125: the two headers for the note |

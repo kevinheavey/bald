@@ -600,7 +600,7 @@ theorem delivers (says : w.Says r c.tables) (given : Given c w r) : Delivers Sta
   intro x mem own
   simp only [conditions,List.mem_cons,List.not_mem_nil,or_false] at mem
   rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl
   all_goals first
     | (exfalso; dsimp only at own; revert own; decide)
     | exact given.constructors (settings_of says)

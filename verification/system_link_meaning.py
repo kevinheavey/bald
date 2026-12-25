@@ -23,6 +23,9 @@ REFUSED = "all refuse"
 # GNU ld 2.42 gives an indirect function one address in the data of a PIE and another in its code, so the program sees a difference.
 # It also takes the PLT entry of a variable that code calls for the variable, so a load reads instructions.
 FAULTS = {("aimed-pie", "gnu"): "differs: sections", ("called-dynamic", "gnu"): "differs: sections",
+          # LLD puts the tables for stack traces one after another, and readers only see the first.
+          ("traced-dynamic", "lld"): "differs: stack traces, dynamic section",
+          **{(f"traced-{mode}", "lld"): "differs: stack traces" for mode in ("pie", "static", "shared", "script-static")},
           # LLD names a loader in a program without a dynamic section, and glibc's loader crashes on it.
           ("free-dynamic", "lld"): "differs: dynamic section", ("constants-dynamic", "lld"): "differs: dynamic section"}
 CONSTANTS = "static const int table[] = {1, 2, 3, 4};\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(*(const int *volatile *)&(const int *){table+2})); __builtin_unreachable(); }\n"
@@ -103,6 +106,18 @@ HEADERS = ".text\n.globl entry\nentry: ret\n" + "".join(f"""
 .long 20, .-0b, .L{n}-., 1, 0, 0""" for n in range(1000)) + '\n.section .note.GNU-stack,"",@progbits\n'
 
 
+TRACED = """
+int near(int);
+int far(int x) { volatile int room[40]; room[x&7] = x; return room[x&7]*2; }
+void _start(void) { __asm__ volatile("syscall" :: "a"(60), "D"(near(3)-7)); __builtin_unreachable(); }
+"""
+
+
+def fitted(compiler, flags):
+    """Flags for this compiler. Only GNU's assembler writes tables for stack traces."""
+    return [*flags, *(["-fno-integrated-as"] if compiler.startswith("clang") and "-Wa,--gsframe" in flags else [])]
+
+
 def cases():
     """A name, sources, flags for the compiler and flags for the link."""
     for mode, link in MODES.items():
@@ -140,7 +155,21 @@ def cases():
     yield "offered-pie", {"offered.c": OFFERED}, ["-O1", "-fPIE"], ["-pie", "-Wl,-E"]
     yield "twins-static", {"twins.c": TWINS}, ["-O1", "-fno-pie", "-fcf-protection=none", "-fno-asynchronous-unwind-tables"], ["-static", "-nostdlib"]
     yield "headers", {"headers.s": HEADERS}, [], ["-shared", "-nostdlib", "-Wl,--eh-frame-hdr"]
+    # The assembler writes a table for stack traces, which linkers join and sort. With IBT, the row of GNU ld 2.42 for `.plt.sec`
+    # covers the start of the code behind it, too. Version 2.44 is right.
+    for mode in ("dynamic", "pie", "static", "shared"):
+        yield f"traced-{mode}", {"last.c": "int far(int); int near(int x) { return far(x)+1; }\n", "start.c": TRACED}, \
+            ["-O1", "-fno-stack-protector", "-fcf-protection=none", "-Wa,--gsframe", *(["-fPIC"] if mode == "shared" else [])], [*MODES[mode], "-nostdlib"]
     yield "provider", {"provider.c": system_link.PROVIDER}, ["-fPIC"], ["-shared", "-Wl,-soname,libprovider.so"]
+
+
+def scripted():
+    """Cases whose last file is a linker script. It joins the tables for stack traces, too."""
+    script = """ENTRY(_start) SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .notes : { *(.note.*) } . = ALIGN(0x1000);
+        .text : { *(.text*) } . = ALIGN(0x1000); .eh_frame : { *(.eh_frame) } .sframe : { *(.sframe) } }"""
+    for name, sources, flags, extra in cases():
+        if name == "traced-static":
+            yield "traced-script-static", {**sources, "joined.ld": script}, flags, [*extra, "-Wl,-T,joined.ld"]
 
 
 def damages(data, program):
@@ -159,6 +188,12 @@ def damages(data, program):
 
     def near(a):
         return next(a-h[4]+h[3] for h in loads if h[4] <= a < h[4]+h[6])
+
+    def sections():
+        """The name, address and size of each section."""
+        table = [u("<IIQQQQIIQQ", data, u("<Q", data, 40)[0]+64*i) for i in range(u("<H", data, 60)[0])]
+        names = table[u("<H", data, 62)[0]][4]
+        return [(data[names+s[0]:names+s[0]+20], s[3], s[5]) for s in table]
 
     if entry:
         change("entry point", "<Q", 24, entry+1)
@@ -179,12 +214,24 @@ def damages(data, program):
                     record = near(h[4]+u("<i", data, at+4)[0])
                     change("shared unwind record", "<I", record+4-u("<I", data, record+4)[0]+4, 4)
             # A row for the PLT, whose record comes from the linker.
-            table = [u("<IIQQQQIIQQ", data, u("<Q", data, 40)[0]+64*i) for i in range(u("<H", data, 60)[0])]
-            names = table[u("<H", data, 62)[0]][4]
-            plt = [s for s in table if data[names+s[0]:].startswith((b".plt", b".iplt"))]
+            plt = [s for s in sections() if s[0].startswith((b".plt", b".iplt"))]
             for at in range(h[3]+12, h[3]+12+8*u("<I", data, h[3]+8)[0], 8):
-                if any(s[3] <= h[4]+u("<i", data, at)[0] < s[3]+s[5] for s in plt):
+                if any(a <= h[4]+u("<i", data, at)[0] < a+n for _, a, n in plt):
                     change("unwind table for the PLT", "<I", at+4, u("<I", data, at+4)[0]+4)
+        if h[1] == 0x6474e554 and u("<H", data, h[3])[0] == 0xdee2:
+            change("header for stack traces", "<I", h[0], 0)
+            change("order of stack traces", "B", h[3]+3, data[h[3]+3] ^ 1)
+            count, _, _, index, steps = u("<5I", data, h[3]+8)
+            # The PLT has rows, too, which come from the linker.
+            made = [t for t in sections() if t[0].startswith((b".plt", b".iplt"))]
+            at = [h[3]+28+index+20*i for i in range(count)]
+            row = [r for r in at if not any(a <= h[4]+u("<i", data, r)[0] < a+n for _, a, n in made)][-1]
+            change("start for stack traces", "<i", row, u("<i", data, row)[0]+1)
+            change("size for stack traces", "<I", row+4, u("<I", data, row+4)[0]-1)
+            change("place of the steps", "<I", row+8, u("<I", data, row+8)[0]+1)
+            step = h[3]+28+steps+u("<I", data, row+8)[0]
+            change("a step of a stack trace", "B", step+2, data[step+2]+8)
+            change("number of stack traces", "<I", h[3]+8, 0)
         if h[1] == 3:
             change("interpreter", "B", h[3]+1, data[h[3]+1] ^ 1)
         if h[1] == 7 and h[7] > 8:
@@ -441,7 +488,9 @@ def link(job):
     objects = []
     for source, text in sources.items():
         (folder/source).write_text(text)
-        subprocess.run([driver, "-w", *flags, "-c", source], cwd=folder, check=True)
+        if source.endswith(".ld"):
+            continue
+        subprocess.run([driver, "-w", *fitted(driver, flags), "-c", source], cwd=folder, check=True)
         objects.append(str(folder/source.rsplit(".", 1)[0])+".o")
     args = driver_arguments(driver, *objects, *extra, "-o", "out")
     at = args.index("-o")
@@ -610,7 +659,7 @@ def main():
         linkers |= {"bald": [bald, "--flavor", "ld.bfd"], "lld-bald": [bald, "--flavor", "ld.lld"]}
     bad = 0
     with tempfile.TemporaryDirectory() as root:
-        jobs = [(Path(root), linkers, checker, cc, case) for case in cases() for cc in ("gcc", "clang") if case[0].startswith(tuple(args.only))]
+        jobs = [(Path(root), linkers, checker, cc, case) for case in [*cases(), *scripted()] for cc in ("gcc", "clang") if case[0].startswith(tuple(args.only))]
         with ThreadPoolExecutor(os.cpu_count()) as pool:
             for rows in pool.map(link, jobs):
                 for name, compiler, label, problem in rows:

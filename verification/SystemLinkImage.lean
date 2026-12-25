@@ -291,6 +291,14 @@ private def tabled (p : Plan) : Bool :=
       | some .fromTable | some .branchFromTable | some .tableRelative | some (.slotOffset _) | some (.slotTable _) => true
       | _ => false
 
+/-- The table for stack traces, with a row for each function that stays and has one. -/
+def Plan.traces (p : Plan) : Result (Option Traces.Joined) :=
+  let r := p.link.source
+  let sections := (Live.places r).filter fun (f,n) => Traces.named r.files[f]!.sections[n]! && r.files[f]!.sections[n]!.data.size != 0 && !r.dropped[f]!.contains n
+  if sections.isEmpty then .ok none else
+    let kept := HashSet.ofList (p.atoms.toList.map fun a => (a.file,a.data.index))
+    Traces.join p.machine r.files (fun f n => kept.contains (f,n)) sections
+
 /-- The sections that the linker makes. Only the sizes of the relocation
 tables can depend on placement, and only when relative ones are packed. -/
 private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags : Nat) : Array OutputSection :=
@@ -318,6 +326,7 @@ private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags :
   when (p.calls.size != 0 && !m.eager) (generated ".plt" 1 6 16 (p.machine.lazySize p.calls.size) 16 .code 1) ++
   when (jumps != 0) (generated ".plt.sec" 1 6 16 (p.machine.stubSize*jumps) p.machine.stubSize .code 2) ++
   when (o.frameHeader && frames != 0) (generated ".eh_frame_hdr" 1 2 4 (12+8*frames) 0 .constant 7) ++
+  ((p.traces.toOption.bind id).map fun t => #[generated ".sframe" 1 2 8 t.size 0 .constant 8]).getD #[] ++
   when (!o.static) (generated ".dynamic" 6 3 w (2*w*tags) (2*w) guarded 4) ++
   when (p.words != 0) (
     -- Displacements of s390x code from the first word have no sign, so .got comes after .got.plt.

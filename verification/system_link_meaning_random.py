@@ -242,7 +242,9 @@ def scenario(seed, folder, indirect=False):
     def compile_(text):
         unit = len(units)
         (folder/f"u{unit}.s").write_text(text)
-        subprocess.run(["as", f"u{unit}.s", "-o", f"u{unit}.o"], cwd=folder, check=True)
+        # From this seed on, some files have a table for stack traces.
+        traces = ["--gsframe"] if seed >= 4000000 and random.Random(f"{seed} {unit} traces").random() < 0.6 else []
+        subprocess.run(["as", *traces, f"u{unit}.s", "-o", f"u{unit}.o"], cwd=folder, check=True)
         units.append(unit)
         return f"u{unit}.o"
 
