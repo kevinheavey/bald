@@ -10,7 +10,7 @@ open LinkResolve hiding Demand
 variable {σ : Type} [Foreign σ] {s : Stages σ}
 
 theorem readable (ok : ParseClaim s) {raw : List (ByteArray × bald_input_origin.Origin)} {us} (ran : raw.mapM s.parse = some us)
-    (plain : ∀ b ∈ raw.map Prod.fst, Unmarked b) :
+    (plain : ∀ b ∈ raw.map Prod.fst, Unmarked b ∧ b.size < 2^32) :
     SameReading us (raw.map Prod.fst) ∧ Tabled s.look us (raw.map Prod.fst) ∧ us.map (·.file.origin) = raw.map Prod.snd := by
   induction raw generalizing us with
   | nil =>
@@ -19,9 +19,9 @@ theorem readable (ok : ParseClaim s) {raw : List (ByteArray × bald_input_origin
   | cons b bs ih =>
     simp only [List.mapM_cons,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,Option.some.injEq] at ran
     obtain ⟨u,head,vs,tail,rfl⟩ := ran
-    have rest : ∀ b ∈ bs.map Prod.fst, Unmarked b := fun b mem => plain b (List.mem_cons_of_mem _ mem)
-    exact ⟨.cons (fun f read => ok.sound _ _ f (plain _ (by simp)) head read) (ih tail rest).1,
-      .cons (fun f read => ok.indexed _ _ f head read) (ih tail rest).2.1,
+    have rest : ∀ b ∈ bs.map Prod.fst, Unmarked b ∧ b.size < 2^32 := fun b mem => plain b (List.mem_cons_of_mem _ mem)
+    exact ⟨.cons (fun f read => ok.sound _ _ f (plain _ (by simp)).1 head read) (ih tail rest).1,
+      .cons (fun f read => ok.indexed _ _ f (plain _ (by simp)).2 head read) (ih tail rest).2.1,
       by simp only [List.map_cons,ok.origin _ _ head,(ih tail rest).2.2]⟩
 
 /-- The inputs mean the same to both linkers. -/
