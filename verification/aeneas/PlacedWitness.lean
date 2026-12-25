@@ -553,6 +553,11 @@ theorem understood : Understood stages LinkShared.Run.files LinkShared.Run.args 
     refine ⟨same_files,bound.names,fun _ g mem weak => ?_,bound.own,bound.groups⟩
     simp only [program_,binding,List.mem_cons,List.not_mem_nil,or_false] at mem
     rcases mem with rfl | rfl | rfl <;> rcases weak with h | h <;> cases h
+  owns c _ _ found := fun a mem => by
+    have same := Named.Choice.definitions c demand.request
+    rw [(choiceless found).1.2.2] at same
+    rw [show c.added = [] by simpa using same] at mem
+    cases mem
   live opt i ps offers read := ⟨fun _ _ _ _ _ _ _ _ _ _ => rfl,fun gc => nomatch gc⟩
 
 /-- **The assumptions of stages 87 to 89 hold together for this link**: the reference and Bald's stages agree about the command, the objects, the names,
