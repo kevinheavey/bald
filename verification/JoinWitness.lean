@@ -2,7 +2,7 @@ import DriverStages
 
 /-! The assumptions of `join` can hold together. The Lean linker is a pipeline that meets the claims of all stages, for every link
 whose relocations can be served by some slots (`Slotted`). The test of the slots finds such slots for real links, by running the
-check `Slots.lacking`. That a given link is `Slotted`, and that some command is one of `AsksSystem`, is not proved here.
+check `Slots.lacking`. [SystemExampleSlots](SystemExampleSlots.lean) proves for one link that it is `Slotted` and one of `AsksSystem`.
 
 `in_order` shows the same for `Threads`: writers that run one after the other are one way for threads to write.
 For `Faithful` and `Drives` there is no example yet. -/
