@@ -178,7 +178,7 @@ theorem seed : Seed archives [] [user] causes.val 0 slot where
   open_ := by
     rintro ⟨o, ho, x, hx, -⟩
     simp at ho; subst ho; cases hx
-  made := ⟨0#usize, 0#u32, spelt, nameRef 4#usize, by simp [archives, slot], by simp [archives, slot], asked, by simp [causes, vec], rfl⟩
+  made := ⟨0#usize, 0#u32, spelt, nameRef 4#usize, false, _, by simp [archives, slot], by simp [archives, slot], asked, rfl, .inl rfl, by simp [causes, vec], rfl⟩
   kept := fun h => by cases h
 
 /-- **The assumptions of `scan_loads` hold together**, and it says that Bald loads the second member. -/

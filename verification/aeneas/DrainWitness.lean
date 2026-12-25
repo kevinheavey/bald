@@ -276,7 +276,7 @@ theorem drains_loads {linked : List Object} (reference : LinkResolve.Links [] un
   · exact ⟨fun q h => by simpa [begun, vec] using h, by simp, rfl⟩
   · exact fun xs h => command xs h
   · refine ⟨by simp [begun, vec], by simp [begun, vec, slot], ?_, by simp⟩
-    refine .cons ⟨⟨.inr ⟨0#usize, rfl⟩, rfl, rfl, rfl, rfl, ⟨rfl, rfl⟩, ⟨mem 3#u32, rfl, ?_⟩, fun h => by cases h⟩, ?_, ?_⟩ .nil
+    refine .cons ⟨⟨.inr ⟨0#usize, rfl⟩, rfl, rfl, rfl, .inl rfl, ⟨rfl, rfl⟩, ⟨mem 3#u32, rfl, ?_⟩, fun h => by cases h⟩, ?_, ?_⟩ .nil
     · rw [gives_slot]; rfl
     · rw [gives_slot]; exact (provides _).2.mpr rfl
     · rfl
