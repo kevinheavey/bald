@@ -73,7 +73,7 @@ theorem claimed (total : SectionKeys.Total σ)
             ∀ c ∈ i.parts q (rooms uses (outs.val.map staged)) lead, c.2 = true) := by
   obtain ⟨order,outs',run,spec⟩ := placed total native tests R inst inputs ranks shared
   refine ⟨order,outs',run,fun v g A outs₂ groups is go low => ?_⟩
-  obtain ⟨loaded_,final_,finish,bss,ss,ss',out,row,from_,loads,none_,-,-,all_⟩ := spec v g A outs₂ groups is go low
+  obtain ⟨loaded_,final_,finish,bss,ss,ss',out,row,from_,-,loads,none_,-,-,all_⟩ := spec v g A outs₂ groups is go low
   refine ⟨final_,finish,ss,out,from_,fun plain threaded a l rows i q lead outputs segments ends paged heads P => ?_⟩
   obtain ⟨sited,alone,low_,⟨start,laid⟩,spots,sizes,threads,covers,lodged,-,-,fenced,-,-⟩ := all_ a outputs segments ends paged heads
   obtain ⟨t₁,t₂,t₃⟩ := threads threaded

@@ -255,8 +255,8 @@ structure Inputs (now : Bool) (outs : Slice Step.Section) : Prop where
   /-- Some of the rules ask for the rank that `arrange` gives. -/
   plain : ∀ s ∈ outs.val, ∀ r : Std.U16, r.val = RankFits.ranking now s → RankFits.Plain now { s with rank := r }
   notes : ∀ s ∈ outs.val, loaded s → s.sh_type = 7#u32 → s.flags &&& 1#u64 = 0#u64
-  /-- In a shared library Bald puts notes after `.rodata`, also if that is writable. -/
-  rodata : ∀ s ∈ outs.val, loaded s → bytes s.name = str ".rodata" → s.flags &&& 1#u64 = 0#u64
+  /-- In a shared library Bald puts notes after `.rodata`, also if that is writable or code. -/
+  rodata : ∀ s ∈ outs.val, loaded s → bytes s.name = str ".rodata" → s.flags &&& 1#u64 = 0#u64 ∧ s.flags &&& 4#u64 = 0#u64
   /-- Notes are not code. -/
   data : ∀ s ∈ outs.val, loaded s → s.sh_type = 7#u32 → s.flags &&& 4#u64 = 0#u64
   /-- What has the name of an unwind table is no code, and no large data. -/
@@ -337,7 +337,7 @@ theorem arranged (total : SectionKeys.Total σ)
         ∀ s ∈ outs'.val, s.flags &&& 1024#u64 ≠ 0#u64 → s.align.val ≤ align.val) ∧
       (∀ (i : Nat) id s, order.val[i]? = some id → outs'.val[number id]? = some s → s.flags &&& 1024#u64 ≠ 0#u64 →
         (∀ (j : Nat) id' t, j < i → order.val[j]? = some id' → outs'.val[number id']? = some t → t.flags &&& 1024#u64 = 0#u64) →
-        align.val ≤ s.align.val) := by
+        align.val ≤ s.align.val) ∧ OrderNotes.Convex (OrderNotes.Code (over OrderStage.sorted outs')) order.val := by
   have val {α β : Type} (f : α → β) (s : Slice α) : (over f s).val = s.val.map f := by simp [over]
   have twice {α β γ : Type} (f : α → β) (g : β → γ) (s : Slice α) : over g (over f s) = over (fun x => g (f x)) s := by
     apply Slice.ext; simp [over]
@@ -354,7 +354,7 @@ theorem arranged (total : SectionKeys.Total σ)
   have good {k : Nat} {t : Given.Section} (f : secs.val[k]? = some t) : RankFits.Ordinary now (taken t) ∧
       SectionKeys.Ranked (OrderStage.sorted (taken t)) ∧ SectionKeys.Sound (OrderStage.sorted (taken t)) ∧
       Relr.Dynamic.Place.valid t.align.val ∧ (loaded (taken t) → t.sh_type = 7#u32 → t.flags &&& 1#u64 = 0#u64) ∧
-      (loaded (taken t) → bytes t.name = str ".rodata" → t.flags &&& 1#u64 = 0#u64) ∧
+      (loaded (taken t) → bytes t.name = str ".rodata" → t.flags &&& 1#u64 = 0#u64 ∧ t.flags &&& 4#u64 = 0#u64) ∧
       (loaded (taken t) → t.sh_type = 7#u32 → t.flags &&& 4#u64 = 0#u64) ∧ SortLevels.Fair (OrderStage.sorted (taken t)) := by
     obtain ⟨s,g,e,r⟩ := back f
     have m := List.mem_of_getElem? g
@@ -380,7 +380,7 @@ theorem arranged (total : SectionKeys.Total σ)
     have : number id ∈ first.val.map number := List.mem_map_of_mem m
     rw [p.ids,List.mem_range] at this
     exact ⟨_,List.getElem?_eq_getElem (by rw [p.length,len]; exact this)⟩
-  obtain ⟨mid,order,runS,runN,perm,final_,pairs,behind,phased⟩ := OrderNotes.arranged total on tests sorted_
+  obtain ⟨mid,order,runS,runN,perm,final_,pairs,behind,phased,convex⟩ := OrderNotes.arranged total on tests sorted_
     (over (fun s => OrderNotes.moved (OrderStage.sorted (taken s))) secs) (by simp [sorted_,over]) first.slice
     (fun id m => by
       obtain ⟨t,f⟩ := each id m
@@ -431,7 +431,19 @@ theorem arranged (total : SectionKeys.Total σ)
     obtain ⟨u,mu,rfl⟩ := List.mem_map.mp m
     rw [e]; exact I.aligns u mu
   refine ⟨order,over taken outs₂,align,?_,?_,by rw [val,List.length_map,q.length,p.length,len],fun k s f => ?_,fun s m => ?_,?_,?_,?_,?_,⟨fun s m t => ?_,fun s m t => ?_⟩,
-    fun i id s h f t before => ?_⟩
+    fun i id s h f t before => ?_,convex.congr fun id m => ?_⟩
+  rotate_right
+  · obtain ⟨t,f⟩ := each id (perm.subset m)
+    obtain ⟨u,h,e,-⟩ := q.same (number id) t f
+    have a : sorted_.val[UScalar.val (ty := .U32) id]? = some (OrderStage.sorted (taken t)) := by rw [val]; simp [show secs.val[UScalar.val (ty := .U32) id]? = some t from f]
+    have b : (over OrderStage.sorted (over taken outs₂)).val[UScalar.val (ty := .U32) id]? = some (OrderStage.sorted (taken u)) := by
+      rw [val,val]; simp [show outs₂.val[UScalar.val (ty := .U32) id]? = some u from h]
+    have fl : u.flags = t.flags := by rw [e]
+    unfold OrderNotes.Code
+    rw [a,b]
+    simp only [Option.some.injEq,exists_eq_left']
+    show (t.flags &&& 2#u64 ≠ 0#u64 ∧ t.flags &&& 1#u64 = 0#u64 ∧ t.flags &&& 4#u64 ≠ 0#u64) ↔ _
+    rw [← fl]; rfl
   · unfold arrange
     rw [runR]
     simp only [bind_ok,lift]

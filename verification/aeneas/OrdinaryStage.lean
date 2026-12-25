@@ -39,6 +39,20 @@ structure Threaded (outs : Slice Step.Section) (ss : List Step.Section) (top : N
   kind : ∀ s ∈ outs.val, s.flags.val.testBit 10 → s.flags.val.testBit 1 ∧ s.flags.val.testBit 0 ∧ 0 < s.size.val
   room : ∀ s ∈ ss, ThreadStage.local_ s → top + s.align.val ≤ 2^47
 
+/-- A loaded section with code that a program can't write. -/
+def Coded (s : Step.Section) : Prop := loaded s ∧ s.flags &&& 1#u64 = 0#u64 ∧ s.flags &&& 4#u64 ≠ 0#u64
+
+/-- The order of the sections of an ordinary link. -/
+structure Row (now : Bool) (ss : List Step.Section) : Prop where
+  usual : Usual ss
+  ordinary : ∀ s ∈ ss, RankFits.Ordinary now s
+  /-- The code is one run. -/
+  code : ∀ (i k j : Nat) s u t, i < k → k < j → ss[i]? = some s → ss[k]? = some u → ss[j]? = some t → Coded s → Coded t → Coded u
+  /-- After a writable section all are writable, in the order of their ranks. -/
+  after : ∀ (i j : Nat) s t, i < j → ss[i]? = some s → ss[j]? = some t → s.flags &&& 1#u64 ≠ 0#u64 → loaded t → t.flags &&& 1#u64 ≠ 0#u64
+  places : ∀ (i j : Nat) s t, i < j → ss[i]? = some s → ss[j]? = some t → s.flags &&& 1#u64 ≠ 0#u64 → t.flags &&& 1#u64 ≠ 0#u64 →
+    RelroOrder.place (OrderStage.sorted s) ≤ RelroOrder.place (OrderStage.sorted t)
+
 /-- At most one section has the rank of `.got.plt`. -/
 theorem Ready.alone {now : Bool} {outs : Slice Step.Section} {o : bald_layout_default_addresses.Options} {r : bald_layout_segments.Grouping}
     (R : Ready now outs o r) (i j : Nat) (s t : Step.Section) (ne : i ≠ j) (f : outs.val[i]? = some s) (g : outs.val[j]? = some t)
@@ -70,7 +84,7 @@ theorem placed (total : SectionKeys.Total σ)
         bald_layout_default_addresses.assign (σ := Unit) (over DefaultCalls.given outs') order.slice g o = ok (.Ok A,outs₂) →
         A.memory.val < 2^47 →
         ∃ (loaded_ final_ : Slice Step.Section) (finish : Std.U64) (bss : Option Std.Usize) (ss ss' : List Step.Section),
-          outs₂ = over DefaultCalls.given final_ ∧ LoadBody.Ordered outs' order.slice ss ∧ (∀ s ∈ ss, ∃ x ∈ outs.val, DefaultOrder.Kept now x s) ∧
+          outs₂ = over DefaultCalls.given final_ ∧ LoadBody.Ordered outs' order.slice ss ∧ (∀ s ∈ ss, ∃ x ∈ outs.val, DefaultOrder.Kept now x s) ∧ Row now ss ∧
           DefaultStage.Loads outs' loaded_ order.slice o bss T v.val.length A.memory.val ss ss' ∧
           (o.relro = false → A.relro.size.val = 0) ∧ (Plain o T ss → DefaultStage.Shields (DefaultStage.ruled o bss) T ss ss' A.relro) ∧
           FilePlaces.Placed (over DefaultCalls.filed loaded_) (over DefaultCalls.filed final_) order.slice finish.val A.file.val ∧
@@ -100,7 +114,7 @@ theorem placed (total : SectionKeys.Total σ)
               20 * (UScalar.val (ty := .U64) o.pages.load + UScalar.val (ty := .U64) o.pages.relro) +
               ((ss.map (LoadCosts.needs (DefaultStage.ruled o bss) T)).sum + o.word.val + UScalar.val (ty := .U64) o.pages.relro) := by
   have on : (DefaultStage.ruled { o with relro := true } none).relro = true := rfl
-  obtain ⟨order,outs',align,run,perm,len,each,good,final_,pairs,behind,phased,⟨-,tops⟩,raised⟩ :=
+  obtain ⟨order,outs',align,run,perm,len,each,good,final_,pairs,behind,phased,⟨-,tops⟩,raised,convex⟩ :=
     DefaultOrder.arranged total native on tests R.sections inst inputs ranks shared
   obtain ⟨ss,row,usual,count,whole⟩ := DefaultOrder.usable perm len (fun s m => (good s m).2) final_
   refine ⟨order,outs',run,fun v g A outs₂ groups is go low => ?_⟩
@@ -178,6 +192,25 @@ theorem placed (total : SectionKeys.Total σ)
     have g : (T s).relro = true := ((Bool.and_eq_true _ _).mp g).2
     have small := (good s (in_ m)).1.small (.inl (by rw [(tests s).1,g]))
     exact ⟨(allocated_bit s).mpr small.1,(wrote s).mpr small.2.1⟩
+  have ordered_ : Row now ss := by
+    have spot {k : Nat} {s : Step.Section} (f : ss[k]? = some s) : ∃ id, order.val[k]? = some id ∧
+        (over OrderStage.sorted outs').val[UScalar.val (ty := .U32) id]? = some (OrderStage.sorted s) := by
+      have e := congrArg (·[k]?) row'
+      simp only [List.getElem?_map,f,Option.map_some] at e
+      obtain ⟨id,h,e⟩ := Option.map_eq_some_iff.mp e
+      exact ⟨id,h,e⟩
+    refine ⟨usual,fun s m => (good s (in_ m)).1,fun i k j s u t lo hi f g f' p q => ?_,fun i j s t lt f g w l => wide lt f g w l,fun i j s t lt f g w w' => ?_⟩
+    · obtain ⟨a,ha,ea⟩ := spot f
+      obtain ⟨b,hb,eb⟩ := spot g
+      obtain ⟨c,hc,ec⟩ := spot f'
+      have := convex i k j a b c lo hi ha hb hc ⟨_,ea,(OrderStage.memory s).mpr p.1,p.2.1,p.2.2⟩ ⟨_,ec,(OrderStage.memory t).mpr q.1,q.2.1,q.2.2⟩
+      obtain ⟨x,ex,mem,ro,cod⟩ := this
+      rw [eb] at ex
+      obtain rfl := Option.some.inj ex
+      exact ⟨(OrderStage.memory u).mp mem,ro,cod⟩
+    · obtain ⟨hi,rfl⟩ := List.getElem?_eq_some_iff.mp f
+      obtain ⟨hj,rfl⟩ := List.getElem?_eq_some_iff.mp g
+      exact List.pairwise_iff_getElem.mp (pair pairs) i j hi hj lt w w'
   have both (plain : Plain o T ss) : DefaultStage.Shields (DefaultStage.ruled o bss) T ss ss' A.relro ∧ (A.relro.size.val ≠ 0 →
       Lodged (DefaultStage.ruled o bss) T ss ss' (A.segments.val.map fun g => final (DefaultCalls.mapped g)) A.relro.address.val (A.relro.address.val + A.relro.size.val)) := by
     refine protected_ ⟨fun i m j s u t p q _ le lt f h f' mark open_ shut => ?_,fun i s _ f is => ⟨?_,fun lazy_ => ?_⟩⟩ fun i j s t lt f f' l mark shut m a b => ?_
@@ -257,7 +290,7 @@ theorem placed (total : SectionKeys.Total σ)
     obtain ⟨k,f⟩ := List.mem_iff_getElem?.mp m
     obtain ⟨n,-,g⟩ := fetch f
     obtain ⟨x,h,kept⟩ := back g
-    exact ⟨x,List.mem_of_getElem? h,kept⟩),loads,off,fun p => (both p).1,filed,fun a outputs segments ends paged heads => ?_⟩
+    exact ⟨x,List.mem_of_getElem? h,kept⟩),ordered_,loads,off,fun p => (both p).1,filed,fun a outputs segments ends paged heads => ?_⟩
   obtain ⟨sited,laid_,covers,alone,low_,runs,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
   -- There are at most 20 LOADs.
   have few : v.val.length ≤ 20 := by
