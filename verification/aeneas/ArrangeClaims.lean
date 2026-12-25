@@ -187,11 +187,17 @@ theorem whole {s : Stages σ} (supplied : Supplied s) : ∀ files args d xs raw 
       d.request.gc = true ∧ LinkObjects.startup (R.meant a).name (R.meant a).flags = false := fun a ma la gone => by
     obtain ⟨keep,code,kept⟩ := R.wanted a ma la
     have stands := R.stands a ma la
+    obtain ⟨b,f,c,here,read,mc,index,_⟩ := stands.real
+    obtain ⟨lt,same_⟩ := List.getElem?_eq_some_iff.mp here
+    have low : (R.spot (R.meant a)).1 < p.files.length := by rw [u.read.length_eq]; exact lt
+    have reads := u.read.get low lt
+    simp only [List.get_eq_getElem,same_] at reads
+    have inside : (R.spot (R.meant a)).2 < (p.files[(R.spot (R.meant a)).1]).file.sections.val.length := by
+      obtain ⟨k,at_⟩ := List.mem_iff_getElem?.mp mc
+      rw [(reads f read).sections.length_eq,← index,LinkReference.Edited.read_sections read (by rw [← Array.getElem?_toList]; exact at_)]
+      exact (List.getElem?_eq_some_iff.mp at_).1
     refine u.left knows.selects contents (R.described files contents a ma la) (R.kept.means a ma la).plain.1 keep code
-      ⟨_,_,?_,stands.id,kept⟩ (R.own a ma la) gone
-    obtain ⟨_,_,_,here,_⟩ := stands.real
-    rw [u.read.length_eq]
-    exact (List.getElem?_eq_some_iff.mp here).1
+      ⟨_,_,_,List.getElem?_eq_getElem low,inside,stands.id,kept⟩ (R.own a ma la) gone
   exact ⟨_,_,binned_of_rows (rows_of_delivered (R.delivered knows scanned contents separate left)),R.zeros⟩
 
 /-- Bald's tables have rows for sections with contents and for COMMON symbols only. -/
