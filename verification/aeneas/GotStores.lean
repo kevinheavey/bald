@@ -234,20 +234,35 @@ theorem left {s : Slots σ} {entry : GotEntry} (h : Left s entry) : Gives s entr
 For x86-64, in a file at a fixed address. `Put` says that the number is in the file and that nothing changes it. -/
 open SystemLink.Meaning SystemLink.Stages GotWords
 
+theorem plus_zero (n : Std.U64) : core.num.U64.wrapping_add n (IScalar.hcast .U64 0#i64) = n := by
+  apply UScalar.eq_of_val_eq
+  have := n.hBounds
+  simp
+
 /-- The words at `a` and after it have the numbers that Bald stores. -/
 def Put (s : Slots σ) (c : Case) (entry : GotEntry) (a : Nat) : Prop :=
   ∀ first second, Gives s entry first second → (∀ n, first = some n → Stays c a n.val) ∧ ∀ n, second = some n → Stays c (a+8) n.val
+
+theorem gives_same {s : Slots σ} {entry : GotEntry} {x y x' y' : Option Std.U64} (one : Gives s entry x y) (two : Gives s entry x' y') : x = x' ∧ y = y' := by
+  have same := one.symm.trans two
+  simp only [Result.ok.injEq,core.result.Result.Ok.injEq] at same
+  have same := congrArg (·.val) same
+  simp only [Array.make] at same
+  obtain ⟨rfl,rfl,_⟩ := same
+  exact ⟨rfl,rfl⟩
+
+theorem put_of {s : Slots σ} {c : Case} {entry : GotEntry} {a : Nat} {x y : Option Std.U64} (gives : Gives s entry x y) (one : ∀ n, x = some n → Stays c a n.val)
+    (two : ∀ n, y = some n → Stays c (a+8) n.val) : Put s c entry a := by
+  intro x' y' gives'
+  obtain ⟨rfl,rfl⟩ := gives_same gives gives'
+  exact ⟨one,two⟩
 
 /-- **The word of an address holds it.** -/
 theorem address_held {s : Slots σ} {c : Case} {k : SystemLink.Key} {a : Nat} {t : GotTarget} {n : Std.U64} (untagged : s.tags = none) (at_ : Address s n t)
     (filled : Filled s false t) (put : Put s c (.Addr t) a) (machine : c.view.machine = .x86) (fixed : c.view.kind = 2) (stands : c.stands k n.val 0 true = true)
     (known : c.place k = .missing → n.val = 0 ∧ (c.dynamic k = false ∨ c.absent k = true)) : Spots.holds c .address k a = true := by
   have gives := address (entry := .Addr t) (merged := none) trivial (by rfl) untagged at_ filled (fun h => (h rfl).elim) (fun _ => rfl)
-  have plus : core.num.U64.wrapping_add n (IScalar.hcast .U64 0#i64) = n := by
-    apply UScalar.eq_of_val_eq
-    have := n.hBounds
-    simp
-  simp only [Bool.false_eq_true,ite_false,Option.getD_none,plus] at gives
+  simp only [Bool.false_eq_true,ite_false,Option.getD_none,plus_zero] at gives
   exact address_stored machine fixed ((put _ _ gives).1 _ rfl) n.hBounds stands known
 
 /-- The program's block of thread-local variables, whose thread pointer Bald knows. -/

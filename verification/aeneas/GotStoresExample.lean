@@ -62,25 +62,23 @@ def facts (v : View) : Bool :=
   v.machine == .x86 && v.kind == 2 && v.entries == [] && v.writes bytes == [] && v.template == some (0x10b0,8,8,8) &&
     v.offset bytes 0x10b8 8 == some 184 && v.offset bytes 0x10c0 8 == some 192 && v.offset bytes 0x10c8 8 == some 200 && v.offset bytes 0x10d0 8 == some 208
 
-theorem opens : ∃ f, File.open bytes (some (0,0)) = .ok f ∧ facts f.view = true := by
-  obtain ⟨w,ok,writes,tests,all⟩ : ∃ w, parse bytes .x86 (some (0,0)) = .ok w ∧ w.writes bytes = [] ∧ (Relr.Mapping.layoutOk w.segments bytes.size && w.machine == .x86) = true ∧
-      facts {w with sites := w.entries.foldl (fun m e => m.insert e.site e) {}} = true := by
-    have : (match parse bytes .x86 (some (0,0)) with
+/-- The kernel reads the file. Only the order of the places that the loader writes is left. -/
+theorem opened {b : ByteArray} {startup : Option (Nat × Nat)} {facts : View → Bool} {ws : List (Nat × Nat)}
+    (reads : (match parse b .x86 startup with
       | .error _ => false
-      | .ok w => w.writes bytes == [] && (Relr.Mapping.layoutOk w.segments bytes.size && w.machine == .x86) && facts {w with sites := w.entries.foldl (fun m e => m.insert e.site e) {}}) = true := by
-      decide +kernel
-    split at this
-    · cases this
+      | .ok w => w.writes b == ws && (Relr.Mapping.layoutOk w.segments b.size && w.machine == .x86) && facts {w with sites := w.entries.foldl (fun m e => m.insert e.site e) {}}) = true)
+    (order : ∀ w : View, w.writes b = ws → Compare.ordered (w.spans b) = true) : ∃ f, File.open b startup = .ok f ∧ f.bytes = b ∧ facts f.view = true := by
+  obtain ⟨w,ok,writes,tests,all⟩ : ∃ w, parse b .x86 startup = .ok w ∧ w.writes b = ws ∧ (Relr.Mapping.layoutOk w.segments b.size && w.machine == .x86) = true ∧
+      facts {w with sites := w.entries.foldl (fun m e => m.insert e.site e) {}} = true := by
+    split at reads
+    · cases reads
     · rename_i w ok
-      simp only [Bool.and_eq_true,beq_iff_eq] at this
-      exact ⟨w,ok,this.1.1,by simp [this.1.2],this.2⟩
-  have order : Compare.ordered (w.spans bytes) = true := by
-    have : w.spans bytes = #[] := by unfold View.spans; rw [writes]; simp
-    rw [this]; decide
-  have read : View.read bytes .x86 (some (0,0)) = .ok {w with sites := w.entries.foldl (fun m e => m.insert e.site e) {}} := by
+      simp only [Bool.and_eq_true,beq_iff_eq] at reads
+      exact ⟨w,ok,reads.1.1,by simp [reads.1.2],reads.2⟩
+  have read : View.read b .x86 startup = .ok {w with sites := w.entries.foldl (fun m e => m.insert e.site e) {}} := by
     unfold View.read
-    exact CoreLink.bind_ok.mpr ⟨w,ok,by rw [tests,order]; rfl⟩
-  cases h : File.open bytes (some (0,0)) with
+    exact CoreLink.bind_ok.mpr ⟨w,ok,by rw [tests,order w writes]; rfl⟩
+  cases h : File.open b startup with
   | error =>
     unfold File.open at h
     split at h
@@ -90,17 +88,18 @@ theorem opens : ∃ f, File.open bytes (some (0,0)) = .ok f ∧ facts f.view = t
     refine ⟨f,rfl,?_⟩
     unfold File.open at h
     split at h
-    · rename_i e; rw [read] at e; cases e; cases h; exact all
+    · rename_i e; rw [read] at e; cases e; cases h; exact ⟨rfl,all⟩
     · cases h
+
+theorem opens : ∃ f, File.open bytes (some (0,0)) = .ok f ∧ f.bytes = bytes ∧ facts f.view = true :=
+  opened (ws := []) (by decide +kernel) fun w none_ => by
+    have : w.spans bytes = #[] := by unfold View.spans; rw [none_]; simp
+    rw [this]; decide
 
 /-- **The words of the file hold what they are for**, and they are the numbers that Bald stores for these entries. -/
 theorem example_words : ∃ c : Case, File.open c.bytes (some (0,0)) = .ok c.file ∧ Program slots c ∧ Put slots c (.Addr (.Global 0#u32)) 0x10b8 ∧ Put slots c (.TpOff (.Global 1#u32)) 0x10c0 ∧
     Put slots c (.TlsIndex (.Global 1#u32)) 0x10c8 ∧ Spots.holds c .address 0 0x10b8 = true ∧ Spots.holds c .threadOffset 1 0x10c0 = true ∧ Spots.holds c .general 1 0x10c8 = true := by
-  obtain ⟨f,opened,all⟩ := opens
-  have own : f.bytes = bytes := by
-    unfold File.open at opened
-    split at opened <;> cases opened
-    rfl
+  obtain ⟨f,opened,own,all⟩ := opens
   simp only [facts,Bool.and_eq_true,beq_iff_eq] at all
   obtain ⟨⟨⟨⟨⟨⟨⟨⟨machine,kind⟩,entries⟩,writes⟩,block⟩,p0⟩,p1⟩,p2⟩,p3⟩ := all
   have stays {a p n : Nat} (at_ : f.view.offset bytes a 8 = some p) (is : Relr.Elf.number bytes p 8 = n) : GotWords.Stays (case f) a n := by
@@ -113,19 +112,10 @@ theorem example_words : ∃ c : Case, File.open c.bytes (some (0,0)) = .ok c.fil
   have program_ : Program slots (case f) := by
     have : (case f).block = (0x10b0,0x10b8) := by unfold Case.block; rw [show (case f).view.template = _ from block]; decide
     exact ⟨machine,rfl,rfl,rfl,by rw [this]; rfl,by rw [this]; rfl,rfl⟩
-  have put {entry : GotEntry} {a : Nat} {x y : Option Std.U64} (gives : Gives slots entry x y) (one : ∀ n, x = some n → GotWords.Stays (case f) a n.val)
-      (two : ∀ n, y = some n → GotWords.Stays (case f) (a+8) n.val) : Put slots (case f) entry a := by
-    intro x' y' gives'
-    have same := gives.symm.trans gives'
-    simp only [Result.ok.injEq,core.result.Result.Ok.injEq] at same
-    have same := congrArg (·.val) same
-    simp only [Array.make] at same
-    obtain ⟨rfl,rfl,_⟩ := same
-    exact ⟨one,two⟩
-  have x_put : Put slots (case f) (.Addr (.Global 0#u32)) 0x10b8 := put (address (entry := .Addr (.Global 0#u32)) (merged := none) trivial (by rfl) rfl x_at rfl (fun h => (h rfl).elim) (fun _ => rfl)) (by rintro _ ⟨⟩; exact stays p0 (by decide +kernel)) nofun
-  have t_put : Put slots (case f) (.TpOff (.Global 1#u32)) 0x10c0 := put (offset (entry := .TpOff (.Global 1#u32)) trivial (by rfl) t_is rfl (w := .Stored (core.num.U64.wrapping_sub 0x10b0#u64 0x10b8#u64))
+  have x_put : Put slots (case f) (.Addr (.Global 0#u32)) 0x10b8 := put_of (address (entry := .Addr (.Global 0#u32)) (merged := none) trivial (by rfl) rfl x_at rfl (fun h => (h rfl).elim) (fun _ => rfl)) (by rintro _ ⟨⟩; exact stays p0 (by decide +kernel)) nofun
+  have t_put : Put slots (case f) (.TpOff (.Global 1#u32)) 0x10c0 := put_of (offset (entry := .TpOff (.Global 1#u32)) trivial (by rfl) t_is rfl (w := .Stored (core.num.U64.wrapping_sub 0x10b0#u64 0x10b8#u64))
     (by simp [bald_got_types.words.Module.thread_offset,slots,lift])) (by rintro _ ⟨⟩; exact stays p1 (by decide +kernel)) nofun
-  have pair_put : Put slots (case f) (.TlsIndex (.Global 1#u32)) 0x10c8 := put (pair t_is (x := .Stored 1#u64) (y := .Stored (core.num.U64.wrapping_sub (core.num.U64.wrapping_sub 0x10b0#u64 0x10b0#u64) 0#u64))
+  have pair_put : Put slots (case f) (.TlsIndex (.Global 1#u32)) 0x10c8 := put_of (pair t_is (x := .Stored 1#u64) (y := .Stored (core.num.U64.wrapping_sub (core.num.U64.wrapping_sub 0x10b0#u64 0x10b0#u64) 0#u64))
     (by simp [bald_got_types.words.Module.index,bald_got_types.words.Module.number,slots,lift])) (by rintro _ ⟨⟩; exact stays p2 (by decide +kernel))
     (by rintro _ ⟨⟩; exact stays p3 (by decide +kernel))
   have stands {k n a : Nat} (is : (k,n,a) ∈ [(0,1,0x10d8),(1,2,0x10b0)]) : (case f).stands k a 0 true = true := by
