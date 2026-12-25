@@ -391,11 +391,10 @@ fn alive(pid: u32) -> bool {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
-    #[cfg(unix)]
     #[test]
     fn bounded_sweep_limits_the_directory_read() {
         let dir = tempfile::tempdir().unwrap();
