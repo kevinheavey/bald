@@ -154,13 +154,13 @@ theorem mended {old new : Written β} {pairs : List (Piece β × Piece β)} (kee
 `before` is the old file, `after` the patched one. -/
 
 /-- The piece has its old size. What relocations write, they write as before, and only inside `window`.
-There the input has its old bytes too, so that a relocation which reads its instruction does the same. -/
+Where they leave a byte of the window alone, the input has its old one. -/
 structure Steady (p q : Piece β) (window : Nat → Prop) : Prop where
   start : q.start = p.start
   size : q.bytes.length = p.bytes.length
   field : q.field = p.field
   covers : ∀ k, (q.field k).isSome → window k
-  windows : ∀ k, window k → q.bytes[k]? = p.bytes[k]?
+  windows : ∀ k, window k → q.field k = none → q.bytes[k]? = p.bytes[k]?
 
 /-- Bald compared the new bytes with the old file outside of the windows, and wrote nothing. -/
 def Untouched (window : Nat → Prop) (q : Piece β) (before after : Image β) : Prop :=
@@ -192,7 +192,10 @@ theorem Restored.exact {w v : Written β} {p q : Piece β} {window : Nat → Pro
     by_cases win : window (j - q.start)
     · rw [kept (by simp [win]),old j had]
       unfold Written.byte
-      rw [ite_eq_left (by rw [← steady.start,← steady.size]; exact inside),← steady.start,steady.field,steady.windows _ win]
+      rw [ite_eq_left (by rw [← steady.start,← steady.size]; exact inside),← steady.start,← steady.field]
+      cases f : q.field (j - q.start) with
+      | none => rw [steady.windows _ win f]
+      | some _ => rfl
     · rw [new inside win]
       cases f : q.field (j - q.start) with
       | none => rfl

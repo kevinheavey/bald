@@ -168,12 +168,13 @@ changed functions takes 1.0% fewer instructions than before, one of 500 grown fu
   copied, at its old size or at another one, is planned as `Fits` asks. `resized_fits` in
   [PlanValues](../verification/aeneas/PlanValues.lean) adds the values of relocations that move with a resized section, if each writes the address of its target or the
   distance to it, and the targets stay where they were (`Moves`). `sizes_fit` in [PlanSymbols](../verification/aeneas/PlanSymbols.lean) says the same of the
-  sizes of symbols, if the new link writes into each entry of a symbol the size that `linked_sizes` computes (`Listed`). `section_fits` assumes (`Recalls` in [PlanMeant](../verification/aeneas/PlanMeant.lean)) that the
+  sizes of symbols, if the new link writes into each entry of a symbol the size that `linked_sizes` computes (`Listed`). `record_fits` in
+  [PlanRecords](../verification/aeneas/PlanRecords.lean) says it of an unwind record, if the linker writes only its CIE pointer and its relocated fields, and the same as before. `section_fits` assumes (`Recalls` in [PlanMeant](../verification/aeneas/PlanMeant.lean)) that the
   record describes the old link, that the old file is that link's, and that equal hashes mean equal contents. That the comparison is the proved one (`Called`)
   is assumed too, since the crates are translated apart. [An example](../verification/aeneas/PlanFitsExample.lean) shows that all of this can hold together.
   Still missing:
   - for a resized section, that its slot is the room of its piece, and that each byte that a relocation writes belongs to a planned move;
-  - unwind records, the metadata, and sections that one hash covers;
+  - the metadata, and sections that one hash covers;
   - sections with deletions, for which `Meant` is too narrow;
   - all sections of a plan at once, and what the callers of `build_patch_file` add to it.
   For a section with deletions, `gap_copies_sound` ([DeletedGaps](../verification/aeneas/DeletedGaps.lean)) says which parts are copied.

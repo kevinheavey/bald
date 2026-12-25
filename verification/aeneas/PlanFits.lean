@@ -243,7 +243,7 @@ variable {τ : Type} [bald_output_patch_validate.Foreign τ] [bald_output_patch_
 def image (output : Slice Std.U8) : WriteOperation.Image := (output.val[·]?)
 
 omit [Foreign σ] [Calls σ] in
-private theorem viewed {w : bald_input_cache_patch_plan.bald_input_patch_spans.union.WindowUnion} {v}
+theorem viewed {w : bald_input_cache_patch_plan.bald_input_patch_spans.union.WindowUnion} {v}
     (h : bald_input_cache_patch_plan.bald_input_patch_spans.union.WindowUnion.view w = ok v) :
     bald_output_patch_validate.bald_input_patch_spans.union.WindowUnion.view (V.ofUnion w) = ok (V.ofView v) := by
   cases w with

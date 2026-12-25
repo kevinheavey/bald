@@ -136,7 +136,7 @@ private theorem listed {f : List (Nat × Std.U8)} {k v} (h : f.lookup k = some v
 /-- Fields that are given as a list lie in a window. -/
 private theorem steady {start stop : Nat} {a b : List Std.U8} {f : List (Nat × Std.U8)} {window : Nat → Prop} (size : b.length = a.length)
     (covers : ∀ x ∈ f, window x.1) (same : ∀ k, window k → b[k]? = a[k]?) : Steady (at_ start a stop f) (at_ start b stop f) window := by
-  refine ⟨rfl,size,rfl,fun k some_ => ?_,same⟩
+  refine ⟨rfl,size,rfl,fun k some_ => ?_,fun k w _ => same k w⟩
   obtain ⟨v,h⟩ := Option.isSome_iff_exists.mp some_
   exact covers _ (listed h)
 
