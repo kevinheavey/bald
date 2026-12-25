@@ -25,9 +25,13 @@ def symbol : bald_dso_definitions.DsoSym := { anySymbol with version := some ver
 
 /-- Every symbol is called `x`, and the library defines it. -/
 instance answers : Calls World where
-  function0 _ _ := ok (some symbol)
-  function1 _ := ok (bytes [120#u8] (by simp))
-  function2 := ok
+  function0 _ _ _ _ _ _ m _ := ok (none,m)
+  function1 _ _ := ok (some symbol)
+  function2 _ := ok (bytes [120#u8] (by simp))
+  function3 := ok
+  function4 _ := ok none
+  function5 _ _ _ := ok (.from [] (by simp))
+  function6 _ := ok (.from [] (by simp))
 
 def anyLibrary : bald_dynamic.SharedObject (σ := World) := by blank
 def library : bald_dynamic.SharedObject (σ := World) := { anyLibrary with soname := ⟨bytes [99#u8] (by simp)⟩ }
@@ -57,7 +61,7 @@ theorem given : Provided (symbolsOf libraries resolution ⟨[]⟩ inputs) 0#u32 
 theorem leads (par : bald_par.Par) : Gives (versions.build_requirements par table libraries resolution ⟨[]⟩ inputs)
     fun r => ∀ out, r.1 = .Ok out → ∃ n, out.symbols.val[1]? = some n ∧ Finds r.2.val libraries.val out.needed.val n 0#u32 version := by
   refine Gives.imp (required par table libraries resolution ⟨[]⟩ inputs (by simp [inputs,anyInputs])) fun r good out eq => ?_
-  obtain ⟨n,at_,-,finds⟩ := (good out eq).2.provided 0 _ _ _ rfl given
+  obtain ⟨n,at_,-,finds,-⟩ := (good out eq).2.provided 0 _ _ _ rfl given
   exact ⟨n,at_,finds⟩
 
 /-- Without a script, `x@@V1` for the first symbol and `x@` for the second: the numbers of the records, and those of the two symbols. -/

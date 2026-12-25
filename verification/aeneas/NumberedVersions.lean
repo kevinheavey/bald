@@ -46,6 +46,15 @@ theorem Grows.trans {a b c : List (needs.Need N)} (one : Grows a b) (two : Grows
   obtain ⟨e2,h2,v2,f2⟩ := two k e1 h1
   exact ⟨e2,h2,v2.trans v1,f2 ∘ f1⟩
 
+theorem read_at {α : Type} {v : Slice α} {i : Std.Usize} : Gives (Slice.index_usize v i) fun x => v.val[i.val]? = some x := by
+  intro x ran
+  unfold Slice.index_usize at ran
+  split at ran
+  · simp at ran
+  · rename_i y at_
+    obtain rfl : y = x := by simpa using ran
+    simpa using at_
+
 /-- `n` is the number of this version. If a use of it is firm, then the record isn't weak: a loader refuses a library without the version. -/
 def Has (base : Nat) (l : List (needs.Need N)) (a : DsoId × N) (firm : Bool) (n : Std.U16) : Prop :=
   ∃ (k : Nat) (e : needs.Need N), l[k]? = some e ∧ e.version = a ∧ n.val = base + k ∧ (firm = true → e.record.flags = 0#u16)

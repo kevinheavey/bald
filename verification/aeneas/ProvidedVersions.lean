@@ -8,6 +8,7 @@ open bald_input_types (DsoId GlobalId)
 open bald_resolve_types (DynamicSource)
 open PartialLoop (Gives got)
 open MapLooks (look)
+open NumberedVersions (read_at)
 namespace ProvidedVersions
 variable {σ : Type} [Foreign σ] [Calls σ]
 
@@ -42,15 +43,6 @@ theorem same (g x : GlobalId) : bald_input_types.GlobalId.Insts.CoreCmpEq.partia
   simp [bald_input_types.GlobalId.Insts.CoreCmpPartialEqGlobalId.eq]
 
 theorem wide (x : Std.U32) : (UScalar.cast .Usize x).val = x.val := by simp
-
-theorem read_at {α : Type} {v : Slice α} {i : Std.Usize} : Gives (Slice.index_usize v i) fun x => v.val[i.val]? = some x := by
-  intro x ran
-  unfold Slice.index_usize at ran
-  split at ran
-  · simp at ran
-  · rename_i y at_
-    obtain rfl : y = x := by simpa using ran
-    simpa using at_
 
 theorem source_right (source : DynamicSource) : Gives source.dso fun o => ∀ d : DsoId, o = some d ↔ source.val = d.val + 1 := by
   unfold bald_resolve_types.DynamicSource.dso

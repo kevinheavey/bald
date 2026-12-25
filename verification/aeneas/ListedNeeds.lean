@@ -12,7 +12,7 @@ open LoaderNames (closed)
 open core.iter.traits.iterator (Iterator.Yields)
 open NumberedVersions (State Grows Has Says passed failed appended)
 open VersionText (Plain)
-open LinkedVersions (Goes Done Rightly ofProvided ofAlias symbols_numbered aliases_numbered last)
+open LinkedVersions (Goes Done Rightly asked ofProvided ofAlias symbols_numbered aliases_numbered last)
 open GlibcFeatures (Glibc Marked features_numbered)
 namespace ListedNeeds
 
@@ -368,7 +368,7 @@ def Reason (bytes : N → Slice Std.U8) (dsos : List (bald_dynamic.SharedObject 
 structure Assigned (bytes : N → Slice Std.U8) (base : Nat) (start : List Std.U8) (dsos : List (bald_dynamic.SharedObject (σ := σ))) (uses : needs.Uses (σ := σ) N)
     (symbols : List Std.U16) (records : List VerNeed) (table : List Std.U8) (l : List (needs.Need N)) : Prop where
   /-- Every symbol gets the right number. First come the empty symbol, then the symbols, and then the other names of copied variables. -/
-  numbers : List.Forall₂ (Rightly base l) (.inr 0#u16 :: uses.provided.val.map (ofProvided uses.lld) ++ uses.aliases.val.map ofAlias) symbols
+  numbers : List.Forall₂ (Rightly base l) (.inr 0#u16 :: asked uses ++ uses.aliases.val.map ofAlias) symbols
   leads : ∀ (k : Nat) e, l[k]? = some e → Leads table dsos records bytes (base + k) e
   few : base + l.length ≤ 2^15
   /-- No record is too many, or in the list of another library. -/
@@ -405,7 +405,10 @@ theorem assigned {inst : needs.Name N} {bytes : N → Slice Std.U8} (plain : Pla
       have used : ∀ a, Used uses a → ∃ e ∈ h2.list.val, e.version = a := by
         intro a h
         rcases h with h | h
-        · obtain ⟨n,_,k,e,at_,v,_⟩ := (partners right1).1 (.inl (a,!uses.lld)) (List.mem_map.2 ⟨_,h,rfl⟩)
+        · obtain ⟨i,at_r⟩ := List.getElem?_of_mem h
+          have lt := (List.getElem?_eq_some_iff.1 at_r).1
+          obtain ⟨n,_,k,e,at_,v,_⟩ := (partners right1).1 (.inl (a,_)) (List.mem_of_getElem? (i := i) (by
+            rw [asked,List.getElem?_zipWith,at_r,List.getElem?_eq_getElem (show i < uses.dynsyms.val.length by omega)]; rfl))
           obtain ⟨e',at_',v',_⟩ := goes2.grown k e at_
           exact ⟨e',List.mem_of_getElem? at_',v'.trans v⟩
         · obtain ⟨n,_,k,e,at_,v,_⟩ := (partners right2).1 (.inl (a,true)) (List.mem_map.2 ⟨_,h,rfl⟩)
@@ -419,7 +422,7 @@ theorem assigned {inst : needs.Name N} {bytes : N → Slice Std.U8} (plain : Pla
           dsimp only at goes3 grows3 feats done
           have state := goes3.state
           obtain ⟨extra,table_⟩ := done.grows
-          have numbers : List.Forall₂ (Rightly (2 + named.val) h3.list.val) (.inr 0#u16 :: uses.provided.val.map (ofProvided uses.lld) ++ uses.aliases.val.map ofAlias) s2.val := by
+          have numbers : List.Forall₂ (Rightly (2 + named.val) h3.list.val) (.inr 0#u16 :: asked uses ++ uses.aliases.val.map ofAlias) s2.val := by
             rw [is2,is1,zero]
             exact both (.cons rfl (right1.imp fun _ _ h => h.more (goes2.grown.trans grows3))) (right2.imp fun _ _ h => h.more grows3)
           have leads : ∀ (k : Nat) e, h3.list.val[k]? = some e → Leads t4.val dsos.val records.val bytes (2 + named.val + k) e := by

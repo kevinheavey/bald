@@ -357,6 +357,33 @@ theorem defs_read {ss : List Mapping.Segment} {first off : Nat} {l : List VerDef
   simp only [found,f0,f2,f4,f8,f12,f16,f20,flag,right,beq_self_eq_true,Bool.and_self,CoreLink.require,ite_true,bind,Except.bind,pure,Except.pure,link]
   split <;> rfl
 
+/-- The version number of symbol `i`. -/
+theorem number_read {ss : List Mapping.Segment} {first off : Nat} {l : List Nat} (layout : layoutOk ss b.size = true)
+    (mapped : mapRange ss b.size first (Writer.symbols l).length = some off) (has : Has b off (Writer.symbols l)) {i n : Nat} (at_ : l[i]? = some n) (small : n < 2^16) :
+    (mapRange ss b.size (first+2*i) 2).map (fun p => Elf.number b p 2) = some n := by
+  have long : ∀ l : List Nat, (Writer.symbols l).length = 2*l.length := fun l => by
+    induction l with
+    | nil => rfl
+    | cons x l ih => simp [Writer.symbols,serialize,order,octets_length] at ih ⊢; omega
+  have cut : ∀ (l : List Nat) (i : Nat), l[i]? = some n → ∃ pre post, Writer.symbols l = pre ++ octets 2 n ++ post ∧ pre.length = 2*i := by
+    intro l
+    induction l with
+    | nil => intro i h; cases h
+    | cons x l ih =>
+      intro i h
+      cases i with
+      | zero => obtain rfl : x = n := by simpa using h
+                exact ⟨[],Writer.symbols l,by simp [Writer.symbols,serialize,order],rfl⟩
+      | succ i =>
+        obtain ⟨pre,post,eq,size⟩ := ih i (by simpa using h)
+        refine ⟨octets 2 x ++ pre,post,?_,by simp [octets_length,size]; omega⟩
+        change order false (octets 2 x) ++ Writer.symbols l = _
+        rw [eq]; simp [order]
+  have lt := (List.getElem?_eq_some_iff.1 at_).1
+  obtain ⟨pre,post,eq,size⟩ := cut l i at_
+  rw [mapRange_subrange layout mapped (2*i) 2 (by rw [long]; omega) (by rw [long]; omega),Option.map_some,has.field eq size small]
+
+#print axioms number_read
 #print axioms needs_read
 #print axioms defs_read
 end SystemLink.VersionBytes

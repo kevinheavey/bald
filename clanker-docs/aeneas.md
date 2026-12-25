@@ -1338,7 +1338,8 @@ The suite replaced 379 Kani harnesses:
 - [SymbolVersions](../verification/aeneas/SymbolVersions.lean): all of `build_requirements`, for any symbols and any number of threads (`required`). If a library
   provides a symbol, then the symbol's number leads to the record with this library's name and the version that the library gives the symbol
   ([ProvidedVersions](../verification/aeneas/ProvidedVersions.lean)). Any other symbol has the number from `.symver` or from its node in the version script, or 0 in LLD mode if nothing
-  defines it. The other names of copied variables get theirs in the same way. The file asks no library for a version without a reason. The theorem assumes fewer than
+  defines it. The other names of copied variables get theirs in the same way. The file asks no library for a version without a reason. No two records have the same number, and
+  a record is weak only if the link is one of LLD's and no file has a strong reference. The theorem assumes fewer than
   32,768 own versions, which `build_definitions` checks. What a library says of a name (`SharedObject::definition`) is a foreign function here; `DsoLookup.definition_ok` is about it.
 - [OwnVersions](../verification/aeneas/OwnVersions.lean): the versions that a file defines. Each named node of a version script and each version that only
   `.symver` names gets a record of its own in `.gnu.version_d`, with its name, hash and number (`nodes_numbered`). A symbol with a version
@@ -1346,7 +1347,13 @@ The suite replaced 379 Kani harnesses:
   any other symbol the number of its node in the script (`node_right`). The parents of a version are read by their names (`described`).
 - [DefinedVersions](../verification/aeneas/DefinedVersions.lean): all of `build_definitions`, for any version script and any `.symver` (`definitions_right`). The records are
   numbered in order, and the first one is that of the file. Each node of the script and each symbol that `.symver` binds leads to the record with its name, in whatever order
-  a hash map has its entries. If the output defines undeclared versions, every such symbol has a record. Which versions are weak is not covered (`mark_empty_definitions`), nor are the parents of the final records.
+  a hash map has its entries. If the output defines undeclared versions, every such symbol has a record. No record is of a version that
+  neither the script nor `.symver` names. `mark_empty_definitions` changes only the flag for weak versions ([MarkedVersions](../verification/aeneas/MarkedVersions.lean)).
+  Which versions are weak is not covered, nor are the parents of the final records.
+- [LoadedVersions](../verification/aeneas/LoadedVersions.lean): what the claim's reader finds in a file that has these tables and strings. Under the number of a symbol
+  from a library it finds this library and the version, and under the file's own numbers nothing (`needs_loaded`). `.gnu.version_d` gives it the file's versions and no others (`own_loaded`).
+  A symbol that `.symver` binds has this version, hidden for `foo@V` (`explicit_tag`), and one that a named node of the script exports has the node's version (`node_tag`).
+  The texts in the link must have no NUL, and no library may have 65,536 versions, which `needs_size` checks.
 - The parser's state after any options in any order:
   [OrderRequests](../verification/aeneas/OrderRequests.lean) (symbol order files and call graphs),
   [SizeErrors](../verification/aeneas/SizeErrors.lean) (which invalid PE size is reported),

@@ -53,7 +53,7 @@ theorem nodes_of {script : bald_version_script.VersionScript (σ := σ)} {nodes}
 theorem nodes_described (script : bald_version_script.VersionScript (σ := σ)) (numbers : Slice Std.U16) {has : own.Own Text} {table : List Std.U8} {base : Text}
     (known : Known id has table) (headed : Headed has table base)
     (above : ∀ (i : Nat) n v, script.nodes.val[i]? = some n → (nameOf n).isSome → numbers.val[i]? = some v → 1 < v.val) :
-    Gives (versions.describe_nodes has script numbers) fun r => Known id r table ∧ Keeps has r table table ∧ Headed r table base := by
+    Gives (versions.describe_nodes has script numbers) fun r => Known id r table ∧ Keeps has r table table ∧ Headed r table base ∧ r.numbers = has.numbers := by
   unfold versions.describe_nodes
   refine Gives.step fun nodes nodes_ => ?_
   obtain rfl := nodes_of nodes_
@@ -64,15 +64,15 @@ theorem nodes_described (script : bald_version_script.VersionScript (σ := σ)) 
   have deref_ : (alloc.vec.Vec.deref script.nodes).val = script.nodes.val := by unfold alloc.vec.Vec.deref; rw [Slice.from_val]
   unfold versions.describe_nodes_loop at ran
   refine Gives.loops (fun x => x.1.iter.slice = alloc.vec.Vec.deref script.nodes ∧ x.1.count.val = x.1.iter.i ∧
-      Known id (⟨x.2.1,x.2.2⟩ : own.Own Text) table ∧ Keeps has ⟨x.2.1,x.2.2⟩ table table ∧ Headed ⟨x.2.1,x.2.2⟩ table base)
-    (post := fun x => Known id (⟨x.1,x.2⟩ : own.Own Text) table ∧ Keeps has ⟨x.1,x.2⟩ table table ∧ Headed ⟨x.1,x.2⟩ table base) ?_
-    ⟨rfl,rfl,known,.same _ _,headed⟩ _ ran
-  rintro ⟨it,v,hm⟩ ⟨same,count,known',keeps,headed'⟩
-  dsimp only at same count known' keeps headed' ⊢
+      Known id (⟨x.2.1,x.2.2⟩ : own.Own Text) table ∧ Keeps has ⟨x.2.1,x.2.2⟩ table table ∧ Headed ⟨x.2.1,x.2.2⟩ table base ∧ x.2.2 = has.numbers)
+    (post := fun x => Known id (⟨x.1,x.2⟩ : own.Own Text) table ∧ Keeps has ⟨x.1,x.2⟩ table table ∧ Headed ⟨x.1,x.2⟩ table base ∧ x.2 = has.numbers) ?_
+    ⟨rfl,rfl,known,.same _ _,headed,rfl⟩ _ ran
+  rintro ⟨it,v,hm⟩ ⟨same,count,known',keeps,headed',kept⟩
+  dsimp only at same count known' keeps headed' kept ⊢
   unfold versions.describe_nodes_loop.body
   refine Gives.step fun ⟨o,next⟩ got => ?_
   rcases MapRun.enumerated got with ⟨rfl,_⟩ | ⟨node,rfl,at_,next_,count'⟩
-  · exact Gives.ret ⟨known',keeps,headed'⟩
+  · exact Gives.ret ⟨known',keeps,headed',kept⟩
   rw [same,deref_] at at_
   have same' : next.iter.slice = alloc.vec.Vec.deref script.nodes ∧ next.count.val = next.iter.i := by
     rw [next_]; exact ⟨same,by rw [count',count]⟩
@@ -80,7 +80,7 @@ theorem nodes_described (script : bald_version_script.VersionScript (σ := σ)) 
   | none =>
     change Gives (if node.«name».isSome = true then _ else _) _
     rw [ite_eq_right (by simp [named])]
-    exact Gives.ret ⟨same'.1,same'.2,known',keeps,headed'⟩
+    exact Gives.ret ⟨same'.1,same'.2,known',keeps,headed',kept⟩
   | some n =>
     change Gives (if node.«name».isSome = true then _ else _) _
     rw [ite_eq_left (by simp [named])]
@@ -90,11 +90,11 @@ theorem nodes_described (script : bald_version_script.VersionScript (σ := σ)) 
     obtain rfl : (⟨⟨parents,0⟩⟩ : core.iter.adapters.rev.Rev _) = it2 := by simpa [Iterator.rev.trait_default,Iterator.rev.default] using rev
     obtain rfl : (⟨⟨⟨parents,0⟩⟩,()⟩ : core.iter.adapters.map.Map _ _) = it3 := by simpa [Iterator.map.default] using mapped
     have big := above _ _ number at_ (by simp [nameOf,named]) (by rw [← count]; exact MapRun.index_got read)
-    obtain ⟨known'',keeps',d,at_d,offsets,records_,-⟩ := OwnVersions.described names_plain _ _ _
+    obtain ⟨known'',keeps',kept',d,at_d,offsets,records_,-⟩ := OwnVersions.described names_plain _ _ _
       ((reversed parents.val.reverse parents (by simp)).map _ () (fun n => alloc.vec.Vec.deref n) fun x _ => by
         change (do let v ← ok x; let s ← ok (alloc.vec.Vec.deref v); ok (s,())) = _
         simp) known' number (by omega) _ ran
-    refine ⟨same'.1,same'.2,known'',keeps.trans keeps',?_⟩
+    refine ⟨same'.1,same'.2,known'',keeps.trans keeps',?_,kept'.trans kept⟩
     obtain ⟨d0,at_0,reads,flags_⟩ := headed'
     refine ⟨d0,?_,reads,flags_⟩
     change own'.records.val.head? = _
@@ -112,6 +112,11 @@ def Bound (records : List VerDef) (table : List Std.U8) (text : alloc.vec.Vec St
   if text.val = [] then default = false ∧ v = 32769#u16
   else ∃ n, Belongs records table n (alloc.vec.Vec.deref text) ∧ v = if default then n else n ||| 32768#u16
 
+/-- The script or `.symver` defines this version. -/
+def Named (script : Option (bald_version_script.VersionScript (σ := σ))) (explicit : Versions) (undeclared : Bool) (text : Text) : Prop :=
+  (∃ s n, script = some s ∧ n ∈ s.nodes.val ∧ nameOf n = some text) ∨
+    undeclared = true ∧ ∃ p ∈ explicit.entries, p.2.1.val ≠ [] ∧ alloc.vec.Vec.deref p.2.1 = text
+
 /-- What a link's own versions are. -/
 structure Defined (script : Option (bald_version_script.VersionScript (σ := σ))) (base : Text) (explicit : Versions) (undeclared : Bool) (table : List Std.U8)
     (out : versions.Definitions) : Prop where
@@ -120,6 +125,8 @@ structure Defined (script : Option (bald_version_script.VersionScript (σ := σ)
   few : out.records.val.length < 2^15
   /-- The first record is that of the file. -/
   file : out.records.val ≠ [] → ∃ d, out.records.val.head? = some d ∧ Reads table d base ∧ d.flags = 1#u16
+  /-- All other records are of versions that the script or `.symver` names. -/
+  others : ∀ (i : Nat) d, out.records.val[i+1]? = some d → d.flags = 0#u16 ∧ ∃ text, Reads table d text ∧ Named script explicit undeclared text
   /-- A node of the script leads to the record with its name. One without a name leads to that of the default node, or to the file. -/
   nodes : ∀ s, script = some s → out.node_versions.val.length = s.nodes.val.length ∧
     ∀ (i : Nat) n v, s.nodes.val[i]? = some n → out.node_versions.val[i]? = some v → Stands out.records.val table id s.default_node (out.node_versions.val.take i) (nameOf n) v
@@ -147,11 +154,13 @@ theorem scripted (table : alloc.vec.Vec Std.U8) (script : bald_version_script.Ve
     (spelled : core.str.Str.as_bytes base = ok text) (has : own.Own Text) (empty : has = ⟨alloc.vec.Vec.new _,⟨[]⟩⟩) :
     Gives (versions.define_nodes table script base has) fun r => ∀ nodes, r.1 = .Ok nodes → Known id r.2.1 r.2.2.val ∧ table.val <+: r.2.2.val ∧
       (r.2.1.records.val ≠ [] → Headed r.2.1 r.2.2.val text) ∧ nodes.val.length = script.nodes.val.length ∧
-      ∀ (i : Nat) n v, script.nodes.val[i]? = some n → nodes.val[i]? = some v → Stands r.2.1.records.val r.2.2.val id script.default_node (nodes.val.take i) (nameOf n) v := by
+      (∀ (i : Nat) n v, script.nodes.val[i]? = some n → nodes.val[i]? = some v → Stands r.2.1.records.val r.2.2.val id script.default_node (nodes.val.take i) (nameOf n) v) ∧
+      ∀ m, (look r.2.1.numbers m).isSome → ∃ n ∈ script.nodes.val, nameOf n = some m := by
   have deref_ : (alloc.vec.Vec.deref script.nodes).val = script.nodes.val := by unfold alloc.vec.Vec.deref; rw [Slice.from_val]
   have known : Known (bytes := id) has table.val := by
     subst empty
-    exact ⟨fun i d h => by simp at h,fun n v h => by simp [look] at h,by simp⟩
+    exact ⟨fun i d h => by simp at h,fun n v h => by simp [look] at h,by simp,fun i d h => by simp at h⟩
+  have unnamed : has.records.val = [] ∧ ∀ m, look has.numbers m = none := by subst empty; exact ⟨rfl,fun _ => rfl⟩
   unfold versions.define_nodes
   refine Gives.step fun b test => ?_
   have test := any_named _ _ test
@@ -167,7 +176,7 @@ theorem scripted (table : alloc.vec.Vec Std.U8) (script : bald_version_script.Ve
       intro n h
       have := List.any_eq_false.1 test.symm n h
       simpa using this
-    refine ⟨known,List.prefix_rfl,fun some_ => absurd (by subst empty; rfl) some_,by rw [is]; simp,fun i n v at_n at_v => ?_⟩
+    refine ⟨known,List.prefix_rfl,fun some_ => absurd (by subst empty; rfl) some_,by rw [is]; simp,fun i n v at_n at_v => ?_,fun m h => (by dsimp only at h; rw [unnamed.2 m] at h; cases h)⟩
     rw [none_ n (List.mem_of_getElem? at_n)]
     have one : ∀ w ∈ v'.val, w = 1#u16 := fun w h => by rw [is] at h; exact List.eq_of_mem_replicate h
     change v = _
@@ -183,14 +192,14 @@ theorem scripted (table : alloc.vec.Vec Std.U8) (script : bald_version_script.Ve
     refine Gives.step fun text' spelled' => ?_
     obtain rfl := just (spelled.symm.trans spelled')
     refine Gives.step fun ⟨r,has1,table1⟩ ran => passed (fun u good => ?_) fun e _ => Gives.step fun r2 err => Gives.ret fun j h => absurd h (failed _ _ err j)
-    obtain ⟨known1,keeps1,d,records_,reads,flags_⟩ := OwnVersions.file_right known text _ ran u good
+    obtain ⟨known1,keeps1,⟨d,records_,reads,flags_⟩,numbers_⟩ := OwnVersions.file_right known unnamed.1 text _ ran u good
     refine Gives.step fun nodes nodes_ => Gives.step fun it iter => Gives.step fun names mapped => Gives.step fun default default_ => ?_
     obtain rfl := nodes_of nodes_
     obtain rfl : (⟨alloc.vec.Vec.deref script.nodes,0⟩ : core.slice.iter.Iter _) = it := by simpa [core.slice.Slice.iter] using iter
     obtain rfl : (⟨⟨alloc.vec.Vec.deref script.nodes,0⟩,()⟩ : core.iter.adapters.map.Map _ _) = names := by simpa [Iterator.map.default] using mapped
     obtain rfl : script.default_node = default := by simpa [bald_version_script.VersionScript.impl.default_node] using default_
     refine Gives.step fun ⟨r,has2,table2⟩ ran => passed (fun numbers good => ?_) fun e _ => Gives.step fun r2 err => Gives.ret fun j h => absurd h (failed _ _ err j)
-    obtain ⟨known2,keeps2,long,stands,first_,above⟩ := OwnVersions.nodes_numbered names_plain _ _ _
+    obtain ⟨known2,keeps2,long,stands,first_,above,among⟩ := OwnVersions.nodes_numbered names_plain _ _ _
       ((show (IteratorSliceIter _).Yields ⟨alloc.vec.Vec.deref script.nodes,0⟩ script.nodes.val by
         simpa [deref_] using Iterator.Yields.ofSlice (alloc.vec.Vec.deref script.nodes) 0).map _ () nameOf fun n _ => by
           obtain ⟨name_,_⟩ := n
@@ -198,41 +207,49 @@ theorem scripted (table : alloc.vec.Vec Std.U8) (script : bald_version_script.Ve
             let o ← core.option.Option.as_ref name_
             let o1 ← core.option.Option.map (⟨fun (_ : Unit) n => do let v ← ok n; ok (alloc.vec.Vec.deref v)⟩ : core.ops.function.FnOnce Unit (alloc.vec.Vec Std.U8) Text) o ()
             ok (o1,())) = _
-          cases name_ <;> simp [nameOf,core.option.Option.as_ref,core.option.Option.map]) known1 _ _ ran numbers good
-    dsimp only at records_ reads keeps1 known2 keeps2 stands first_ above
+          cases name_ <;> simp [nameOf,core.option.Option.as_ref,core.option.Option.map]) known1 (by rw [records_]; simp) _ _ ran numbers good
+    dsimp only at records_ reads keeps1 known2 keeps2 stands first_ above among numbers_
     refine Gives.step fun has3 ran => Gives.ret fun numbers' eq => ?_
     obtain rfl : numbers = numbers' := by simpa using eq
     have headed : Headed has2 table2.val text := by
       refine ⟨d,first_ d (by rw [records_]; subst empty; simp),reads.grown keeps2.grown,flags_⟩
     have derefs : (alloc.vec.Vec.deref numbers).val = numbers.val := by unfold alloc.vec.Vec.deref; rw [Slice.from_val]
-    obtain ⟨known3,keeps3,headed3⟩ := nodes_described script _ known2 headed (fun i n v at_n some_ at_v => by
+    obtain ⟨known3,keeps3,headed3,numbers3⟩ := nodes_described script _ known2 headed (fun i n v at_n some_ at_v => by
       obtain ⟨name_,h⟩ := Option.isSome_iff_exists.1 some_
       rw [derefs] at at_v
       have := above i name_ v (by rw [List.getElem?_map,at_n,Option.map_some,h]) at_v
       rw [records_] at this; simp at this; omega) _ ran
-    refine ⟨known3,(keeps1.grown.trans keeps2.grown),fun _ => headed3,by simpa using long,fun i n v at_n at_v => ?_⟩
-    exact (stands i (nameOf n) v (by rw [List.getElem?_map,at_n]; rfl) at_v).kept keeps3
+    refine ⟨known3,(keeps1.grown.trans keeps2.grown),fun _ => headed3,by simpa using long,fun i n v at_n at_v => ?_,fun m h => ?_⟩
+    · exact (stands i (nameOf n) v (by rw [List.getElem?_map,at_n]; rfl) at_v).kept keeps3
+    · dsimp only at h
+      rw [numbers3] at h
+      rcases among m h with h | h
+      · exact List.mem_map.1 h
+      · rw [numbers_,unnamed.2 m] at h; cases h
 
 /-- Names that have no record yet get one. -/
 theorem missing (table : alloc.vec.Vec Std.U8) (names : alloc.vec.Vec (GlobalId × Text)) {has : own.Own Text} {base : Text}
     (known : Known id has table.val) (headed : Headed has table.val base) :
     Gives (versions.define_missing table names has) fun r => ∀ u, r.1 = .Ok u → Known id r.2.1 r.2.2.val ∧ Keeps has r.2.1 table.val r.2.2.val ∧
-      Headed r.2.1 r.2.2.val base ∧ ∀ p ∈ names.val, (look r.2.1.numbers p.2).isSome := by
+      Headed r.2.1 r.2.2.val base ∧ (∀ p ∈ names.val, (look r.2.1.numbers p.2).isSome) ∧
+      ∀ m, (look r.2.1.numbers m).isSome → (∃ p ∈ names.val, p.2 = m) ∨ (look has.numbers m).isSome := by
   unfold versions.define_missing versions.define_missing_loop
   refine Gives.step fun it into => Gives.step fun ⟨r,table1,has1⟩ ran => Gives.ret ?_
   obtain rfl := just (α := alloc.vec.into_iter.IntoIter (GlobalId × Text)) into
   refine Gives.loops (fun x => ∃ done rest, names.val = done ++ rest ∧ (IteratorVecIntoIter (GlobalId × Text)).Yields x.1 rest ∧ Known id x.2.2 x.2.1.val ∧
-      Keeps has x.2.2 table.val x.2.1.val ∧ Headed x.2.2 x.2.1.val base ∧ ∀ p ∈ done, (look x.2.2.numbers p.2).isSome)
+      Keeps has x.2.2 table.val x.2.1.val ∧ Headed x.2.2 x.2.1.val base ∧ (∀ p ∈ done, (look x.2.2.numbers p.2).isSome) ∧
+      ∀ m, (look x.2.2.numbers m).isSome → (∃ p ∈ names.val, p.2 = m) ∨ (look has.numbers m).isSome)
     (post := fun r => ∀ u, r.1 = .Ok u → Known id r.2.2 r.2.1.val ∧ Keeps has r.2.2 table.val r.2.1.val ∧ Headed r.2.2 r.2.1.val base ∧
-      ∀ p ∈ names.val, (look r.2.2.numbers p.2).isSome) ?_ ⟨[],names.val,rfl,.ofVec names,known,.same _ _,headed,by simp⟩ _ ran
-  rintro ⟨it,table1,has1⟩ ⟨done,rest,whole,yields,known1,keeps,headed1,all⟩
-  dsimp only at yields known1 keeps headed1 all ⊢
+      (∀ p ∈ names.val, (look r.2.2.numbers p.2).isSome) ∧ ∀ m, (look r.2.2.numbers m).isSome → (∃ p ∈ names.val, p.2 = m) ∨ (look has.numbers m).isSome) ?_
+    ⟨[],names.val,rfl,.ofVec names,known,.same _ _,headed,by simp,fun _ h => .inr h⟩ _ ran
+  rintro ⟨it,table1,has1⟩ ⟨done,rest,whole,yields,known1,keeps,headed1,all,among⟩
+  dsimp only at yields known1 keeps headed1 all among ⊢
   unfold versions.define_missing_loop.body
   cases yields with
   | nil stop =>
     refine Gives.step fun x eq => ?_
     obtain rfl := just (stop.symm.trans eq)
-    exact Gives.ret fun _ _ => ⟨known1,keeps,headed1,by simpa [whole] using all⟩
+    exact Gives.ret fun _ _ => ⟨known1,keeps,headed1,by simpa [whole] using all,among⟩
   | @cons _ it' p rest step more =>
     refine Gives.step fun x eq => ?_
     obtain rfl := just (step.symm.trans eq)
@@ -241,18 +258,21 @@ theorem missing (table : alloc.vec.Vec Std.U8) (names : alloc.vec.Vec (GlobalId 
     have there := OwnVersions.defined_right names_plain has1 name_ _ there
     cases b with
     | true =>
-      refine Gives.ret ⟨done ++ [(g,name_)],rest,by simp [whole],more,known1,keeps,headed1,fun p h => ?_⟩
+      refine Gives.ret ⟨done ++ [(g,name_)],rest,by simp [whole],more,known1,keeps,headed1,fun p h => ?_,among⟩
       rcases List.mem_append.1 h with h | h
       · exact all p h
       · rw [List.mem_singleton.1 h]; exact there.symm
     | false =>
       refine Gives.step fun ⟨r,has2,table2⟩ ran => passed (fun u good => ?_) fun e _ => Gives.step fun r2 err => Gives.ret fun j h => absurd h (failed _ _ err j)
-      obtain ⟨known2,-,keeps2,mine,-,first_,-⟩ := OwnVersions.define names_plain known1 name_ _ ran u good
       obtain ⟨d,at_d,reads,flags_⟩ := headed1
-      refine Gives.ret ⟨done ++ [(g,name_)],rest,by simp [whole],more,known2,keeps.trans keeps2,⟨d,first_ d at_d,reads.grown keeps2.grown,flags_⟩,fun p h => ?_⟩
-      rcases List.mem_append.1 h with h | h
-      · exact keeps2.defined _ (all p h)
-      · rw [List.mem_singleton.1 h]; exact mine
+      obtain ⟨known2,-,keeps2,mine,-,first_,-,among2⟩ := OwnVersions.define names_plain known1 (fun h => by rw [h] at at_d; cases at_d) name_ _ ran u good
+      refine Gives.ret ⟨done ++ [(g,name_)],rest,by simp [whole],more,known2,keeps.trans keeps2,⟨d,first_ d at_d,reads.grown keeps2.grown,flags_⟩,fun p h => ?_,fun m h => ?_⟩
+      · rcases List.mem_append.1 h with h | h
+        · exact keeps2.defined _ (all p h)
+        · rw [List.mem_singleton.1 h]; exact mine
+      · rcases among2 m h with rfl | h
+        · exact .inl ⟨(g,m),by simp [whole],rfl⟩
+        · exact among m h
 
 theorem by_global : core.slice.Slice.KeyOrder versions.define_undeclared_versions.closure.Insts.CoreOpsFunctionFnMutTupleShared4PairGlobalIdShared3SliceU8GlobalId
     bald_input_types.GlobalId.Insts.CoreCmpOrd () (fun a b : GlobalId × Text => decide (a.1.val < b.1.val)) := by
@@ -279,30 +299,36 @@ theorem undeclared_ (table : alloc.vec.Vec Std.U8) (base : Str) (text : Text) (s
     {has : own.Own Text} (known : Known id has table.val) (headed : has.records.val ≠ [] → Headed has table.val text) :
     Gives (versions.define_undeclared_versions table base explicit has) fun r => ∀ u, r.1 = .Ok u → Known id r.2.1 r.2.2.val ∧ Keeps has r.2.1 table.val r.2.2.val ∧
       (r.2.1.records.val ≠ [] → Headed r.2.1 r.2.2.val text) ∧
-      ∀ p ∈ explicit.entries, p.2.1.val ≠ [] → (look r.2.1.numbers (alloc.vec.Vec.deref p.2.1)).isSome := by
+      (∀ p ∈ explicit.entries, p.2.1.val ≠ [] → (look r.2.1.numbers (alloc.vec.Vec.deref p.2.1)).isSome) ∧
+      ∀ m, (look r.2.1.numbers m).isSome → (∃ p ∈ explicit.entries, p.2.1.val ≠ [] ∧ alloc.vec.Vec.deref p.2.1 = m) ∨ (look has.numbers m).isSome := by
   unfold versions.define_undeclared_versions
   refine Gives.step fun it into => Gives.step fun found ran => ?_
   have perm := entries_of into
-  have found_ : ∀ p ∈ it, p.2.1.val ≠ [] → (look has.numbers (alloc.vec.Vec.deref p.2.1)).isSome ∨ (p.1,alloc.vec.Vec.deref p.2.1) ∈ found.val := by
+  obtain ⟨found_,from_⟩ : (∀ p ∈ it, p.2.1.val ≠ [] → (look has.numbers (alloc.vec.Vec.deref p.2.1)).isSome ∨ (p.1,alloc.vec.Vec.deref p.2.1) ∈ found.val) ∧
+      ∀ x ∈ found.val, ∃ p ∈ it, p.2.1.val ≠ [] ∧ alloc.vec.Vec.deref p.2.1 = x.2 := by
     unfold versions.define_undeclared_versions_loop at ran
-    refine Gives.loops (fun x => ∃ done, it = done ++ x.1 ∧ ∀ p ∈ done, p.2.1.val ≠ [] →
-        (look has.numbers (alloc.vec.Vec.deref p.2.1)).isSome ∨ (p.1,alloc.vec.Vec.deref p.2.1) ∈ x.2.val)
-      (post := fun found => ∀ p ∈ it, p.2.1.val ≠ [] → (look has.numbers (alloc.vec.Vec.deref p.2.1)).isSome ∨ (p.1,alloc.vec.Vec.deref p.2.1) ∈ found.val)
-      ?_ ⟨[],rfl,by simp⟩ _ ran
-    rintro ⟨rest,found⟩ ⟨done,whole,all⟩
-    dsimp only at whole all ⊢
+    refine Gives.loops (fun x => ∃ done, it = done ++ x.1 ∧ (∀ p ∈ done, p.2.1.val ≠ [] →
+        (look has.numbers (alloc.vec.Vec.deref p.2.1)).isSome ∨ (p.1,alloc.vec.Vec.deref p.2.1) ∈ x.2.val) ∧
+        ∀ y ∈ x.2.val, ∃ p ∈ it, p.2.1.val ≠ [] ∧ alloc.vec.Vec.deref p.2.1 = y.2)
+      (post := fun found => (∀ p ∈ it, p.2.1.val ≠ [] → (look has.numbers (alloc.vec.Vec.deref p.2.1)).isSome ∨ (p.1,alloc.vec.Vec.deref p.2.1) ∈ found.val) ∧
+        ∀ x ∈ found.val, ∃ p ∈ it, p.2.1.val ≠ [] ∧ alloc.vec.Vec.deref p.2.1 = x.2)
+      ?_ ⟨[],rfl,by simp,by simp⟩ _ ran
+    rintro ⟨rest,found⟩ ⟨done,whole,all,from_⟩
+    dsimp only at whole all from_ ⊢
     unfold versions.define_undeclared_versions_loop.body
     refine Gives.step fun ⟨o,rest'⟩ next => ?_
     obtain ⟨rfl,rfl⟩ := Prod.mk.inj (just next)
     cases rest with
-    | nil => exact Gives.ret (by simpa [whole] using all)
+    | nil => exact Gives.ret ⟨by simpa [whole] using all,from_⟩
     | cons p rest =>
       obtain ⟨g,name_,default⟩ := p
       have more : ∀ found' : alloc.vec.Vec (GlobalId × Text), (∀ x ∈ found.val, x ∈ found'.val) →
           (name_.val ≠ [] → (look has.numbers (alloc.vec.Vec.deref name_)).isSome ∨ (g,alloc.vec.Vec.deref name_) ∈ found'.val) →
-          ∃ done', it = done' ++ rest ∧ ∀ p ∈ done', p.2.1.val ≠ [] → (look has.numbers (alloc.vec.Vec.deref p.2.1)).isSome ∨ (p.1,alloc.vec.Vec.deref p.2.1) ∈ found'.val := by
-        intro found' keep mine
-        refine ⟨done ++ [(g,name_,default)],by simp [whole],fun p h some_ => ?_⟩
+          (∀ y ∈ found'.val, y ∈ found.val ∨ name_.val ≠ [] ∧ alloc.vec.Vec.deref name_ = y.2) →
+          ∃ done', it = done' ++ rest ∧ (∀ p ∈ done', p.2.1.val ≠ [] → (look has.numbers (alloc.vec.Vec.deref p.2.1)).isSome ∨ (p.1,alloc.vec.Vec.deref p.2.1) ∈ found'.val) ∧
+            ∀ y ∈ found'.val, ∃ p ∈ it, p.2.1.val ≠ [] ∧ alloc.vec.Vec.deref p.2.1 = y.2 := by
+        intro found' keep mine new
+        refine ⟨done ++ [(g,name_,default)],by simp [whole],fun p h some_ => ?_,fun y h => (new y h).elim (from_ y) fun h => ⟨(g,name_,default),by simp [whole],h⟩⟩
         rcases List.mem_append.1 h with h | h
         · exact (all p h some_).imp_right (keep _)
         · rw [List.mem_singleton.1 h] at some_ ⊢; exact mine some_
@@ -311,17 +337,20 @@ theorem undeclared_ (table : alloc.vec.Vec Std.U8) (base : Str) (text : Text) (s
         simp only [alloc.vec.Vec.is_empty,ok.injEq] at empty
         rw [← empty]; simp
       cases b with
-      | true => exact Gives.ret (more found (fun _ h => h) fun some_ => absurd (of_decide_eq_true empty.symm) some_)
+      | true => exact Gives.ret (more found (fun _ h => h) (fun some_ => absurd (of_decide_eq_true empty.symm) some_) fun _ h => .inl h)
       | false =>
         refine Gives.step fun text' slice => Gives.step fun b there => ?_
         obtain rfl : alloc.vec.Vec.deref name_ = text' := by simpa [alloc.vec.Vec.as_slice] using slice
         have there := OwnVersions.defined_right names_plain ⟨has.records,has.numbers⟩ _ _ there
         cases b with
-        | true => exact Gives.ret (more found (fun _ h => h) fun _ => .inl there.symm)
+        | true => exact Gives.ret (more found (fun _ h => h) (fun _ => .inl there.symm) fun _ h => .inl h)
         | false =>
-          refine Gives.step fun found' push => Gives.ret (more found' ?_ fun _ => .inr ?_)
+          refine Gives.step fun found' push => Gives.ret (more found' ?_ (fun _ => .inr ?_) ?_)
           · intro x h; rw [PartialLoop.pushed _ push]; exact List.mem_append_left _ h
           · rw [PartialLoop.pushed _ push]; simp
+          · intro y h
+            rw [PartialLoop.pushed _ push] at h
+            refine (List.mem_append.1 h).imp_right fun h => ⟨of_decide_eq_false empty.symm,by rw [List.mem_singleton.1 h]⟩
   have every : ∀ has' : own.Own Text, (∀ n, (look has.numbers n).isSome → (look has'.numbers n).isSome) → (∀ p ∈ found.val, (look has'.numbers p.2).isSome) →
       ∀ p ∈ explicit.entries, p.2.1.val ≠ [] → (look has'.numbers (alloc.vec.Vec.deref p.2.1)).isSome := by
     intro has' keep all p h some_
@@ -335,7 +364,7 @@ theorem undeclared_ (table : alloc.vec.Vec Std.U8) (base : Str) (text : Text) (s
   cases b with
   | true =>
     have none_ : found.val = [] := of_decide_eq_true empty.symm
-    exact Gives.ret fun _ _ => ⟨known,.same _ _,headed,every has (fun _ h => h) (by simp [none_])⟩
+    exact Gives.ret fun _ _ => ⟨known,.same _ _,headed,every has (fun _ h => h) (by simp [none_]),fun _ h => .inr h⟩
   | false =>
     refine Gives.step fun ⟨s,put⟩ lent => Gives.step fun sorted ran => Gives.step fun b none_ => ?_
     obtain ⟨rfl,rfl⟩ : found.slice = s ∧ (fun s => (⟨s⟩ : alloc.vec.Vec (GlobalId × Text))) = put := by simpa [alloc.vec.Vec.deref_mut,lift] using lent
@@ -344,22 +373,27 @@ theorem undeclared_ (table : alloc.vec.Vec Std.U8) (base : Str) (text : Text) (s
     have none_ : b = decide (has.records.val = []) := by
       simp only [alloc.vec.Vec.is_empty,ok.injEq] at none_
       rw [← none_]; simp
-    have finish : ∀ (table1 : alloc.vec.Vec Std.U8) (has1 : own.Own Text), Known id has1 table1.val → Keeps has has1 table.val table1.val → Headed has1 table1.val text →
+    have finish : ∀ (table1 : alloc.vec.Vec Std.U8) (has1 : own.Own Text), Known id has1 table1.val → Keeps has has1 table.val table1.val → Headed has1 table1.val text → has1.numbers = has.numbers →
         Gives (versions.define_missing table1 ⟨out⟩ has1) fun r => ∀ u, r.1 = .Ok u → Known id r.2.1 r.2.2.val ∧ Keeps has r.2.1 table.val r.2.2.val ∧
           (r.2.1.records.val ≠ [] → Headed r.2.1 r.2.2.val text) ∧
-          ∀ p ∈ explicit.entries, p.2.1.val ≠ [] → (look r.2.1.numbers (alloc.vec.Vec.deref p.2.1)).isSome := by
-      intro table1 has1 known1 keeps1 headed1
+          (∀ p ∈ explicit.entries, p.2.1.val ≠ [] → (look r.2.1.numbers (alloc.vec.Vec.deref p.2.1)).isSome) ∧
+          ∀ m, (look r.2.1.numbers m).isSome → (∃ p ∈ explicit.entries, p.2.1.val ≠ [] ∧ alloc.vec.Vec.deref p.2.1 = m) ∨ (look has.numbers m).isSome := by
+      intro table1 has1 known1 keeps1 headed1 numbers_
       refine Gives.imp (missing table1 ⟨out⟩ known1 headed1) fun r good u h => ?_
-      obtain ⟨a,b,c,d⟩ := good u h
-      exact ⟨a,keeps1.trans b,fun _ => c,every _ (keeps1.trans b).defined fun p h => d p (perm'.symm.subset h)⟩
+      obtain ⟨a,b,c,d,e⟩ := good u h
+      refine ⟨a,keeps1.trans b,fun _ => c,every _ (keeps1.trans b).defined fun p h => d p (perm'.symm.subset h),fun m h => ?_⟩
+      rcases e m h with ⟨x,hx,rfl⟩ | h
+      · obtain ⟨p,hp,is_⟩ := from_ x (perm'.subset hx)
+        exact .inl ⟨p,perm.subset hp,is_⟩
+      · rw [numbers_] at h; exact .inr h
     cases b with
-    | false => exact finish table has known (.same _ _) (headed (of_decide_eq_false none_.symm))
+    | false => exact finish table has known (.same _ _) (headed (of_decide_eq_false none_.symm)) rfl
     | true =>
       refine Gives.step fun text' spelled' => ?_
       obtain rfl := just (spelled.symm.trans spelled')
       refine Gives.step fun ⟨r,has1,table1⟩ ran => passed (fun u good => ?_) fun e _ => Gives.step fun r2 err => Gives.ret fun j h => absurd h (failed _ _ err j)
-      obtain ⟨known1,keeps1,d,records_,reads,flags_⟩ := OwnVersions.file_right known text _ ran u good
-      refine finish table1 has1 known1 keeps1 ⟨d,?_,reads,flags_⟩
+      obtain ⟨known1,keeps1,⟨d,records_,reads,flags_⟩,numbers_⟩ := OwnVersions.file_right known (of_decide_eq_true none_.symm) text _ ran u good
+      refine finish table1 has1 known1 keeps1 ⟨d,?_,reads,flags_⟩ numbers_
       rw [records_,of_decide_eq_true none_.symm]; rfl
 
 theorem numbers_right {has : own.Own Text} {table : List Std.U8} (known : Known id has table) (explicit : Versions) :
@@ -447,19 +481,21 @@ theorem definitions_right (table : alloc.vec.Vec Std.U8) (script : Option (bald_
       (∀ s, script = some s → nodes.val.length = s.nodes.val.length ∧
         ∀ (i : Nat) n v, s.nodes.val[i]? = some n → nodes.val[i]? = some v → Stands has.records.val table1.val id s.default_node (nodes.val.take i) (nameOf n) v) →
       (undeclared = true → ∀ p ∈ explicit.entries, p.2.1.val ≠ [] → (look has.numbers (alloc.vec.Vec.deref p.2.1)).isSome) →
+      (∀ m, (look has.numbers m).isSome → Named script explicit undeclared m) →
       Gives (do
         let numbers ← versions.explicit_numbers has explicit
         ok (core.result.Result.Ok (E := anyhow.Error) (⟨exports,has.records,nodes,numbers⟩ : versions.Definitions),table1))
         fun r => ∀ out, r.1 = .Ok out → table.val <+: r.2.val ∧ out.exports = exports ∧ Defined script text explicit undeclared r.2.val out := by
-    intro has table1 nodes known grown headed stands all
+    intro has table1 nodes known grown headed stands all named
     refine Gives.step fun m ran => Gives.ret fun out eq => ?_
     obtain rfl := core.result.Result.Ok.inj eq
     obtain ⟨right,every⟩ := numbers_right known explicit _ ran
-    exact ⟨grown,rfl,known.numbered,known.few,headed,stands,right,fun u g t d h some_ => every g t d h some_ (all u _ h some_)⟩
+    exact ⟨grown,rfl,known.numbered,known.few,headed,fun i d at_ => (known.each i d at_).imp_right fun ⟨n,mem,reads⟩ => ⟨n,reads,named n mem⟩,stands,right,fun u g t d h some_ => every g t d h some_ (all u _ h some_)⟩
   have finish : ∀ (has : own.Own Text) (table1 : alloc.vec.Vec Std.U8) (nodes : alloc.vec.Vec Std.U16), Known id has table1.val → table.val <+: table1.val →
       (has.records.val ≠ [] → Headed has table1.val text) →
       (∀ s, script = some s → nodes.val.length = s.nodes.val.length ∧
         ∀ (i : Nat) n v, s.nodes.val[i]? = some n → nodes.val[i]? = some v → Stands has.records.val table1.val id s.default_node (nodes.val.take i) (nameOf n) v) →
+      (∀ m, (look has.numbers m).isSome → ∃ s n, script = some s ∧ n ∈ s.nodes.val ∧ nameOf n = some m) →
       Gives (if undeclared = true then do
           let (r,has2,table2) ← versions.define_undeclared_versions table1 base explicit has
           let cf ← core.result.Result.Insts.CoreOpsTry.branch r
@@ -474,24 +510,28 @@ theorem definitions_right (table : alloc.vec.Vec Std.U8) (script : Option (bald_
           let numbers ← versions.explicit_numbers has explicit
           ok (core.result.Result.Ok (⟨exports,has.records,nodes,numbers⟩ : versions.Definitions),table1))
         fun r => ∀ out, r.1 = .Ok out → table.val <+: r.2.val ∧ out.exports = exports ∧ Defined script text explicit undeclared r.2.val out := by
-    intro has table1 nodes known grown headed stands
+    intro has table1 nodes known grown headed stands named
     split
     · refine Gives.step fun ⟨r,has2,table2⟩ ran => passed (fun u good => ?_) fun e _ => Gives.step fun r2 err => Gives.ret fun j h => absurd h (failed _ _ err j)
-      obtain ⟨known2,keeps,headed2,all⟩ := undeclared_ table1 base text spelled explicit known headed _ ran u good
-      exact last has2 table2 nodes known2 (grown.trans keeps.grown) headed2 (fun s h => ⟨(stands s h).1,fun i n v a b => ((stands s h).2 i n v a b).kept keeps⟩) fun _ => all
+      obtain ⟨known2,keeps,headed2,all,among⟩ := undeclared_ table1 base text spelled explicit known headed _ ran u good
+      refine last has2 table2 nodes known2 (grown.trans keeps.grown) headed2 (fun s h => ⟨(stands s h).1,fun i n v a b => ((stands s h).2 i n v a b).kept keeps⟩) (fun _ => all) fun m h => ?_
+      rcases among m h with h | h
+      · exact .inr ⟨by assumption,h⟩
+      · exact .inl (named m h)
     · rename_i no
-      exact last has table1 nodes known grown headed stands fun yes => absurd yes no
+      exact last has table1 nodes known grown headed stands (fun yes => absurd yes no) fun m h => .inl (named m h)
   unfold versions.build_definitions
   refine Gives.step fun has make => ?_
   obtain rfl : (⟨alloc.vec.Vec.new _,⟨[]⟩⟩ : own.Own Text) = has := by
     simpa [own.Own.new,std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default] using make
   cases script with
   | none =>
-    exact finish _ table (alloc.vec.Vec.new _) ⟨fun i d h => by simp at h,fun n v h => by simp [look] at h,by simp⟩ List.prefix_rfl (fun h => absurd rfl h) fun s h => by cases h
+    exact finish _ table (alloc.vec.Vec.new _) ⟨fun i d h => by simp at h,fun n v h => by simp [look] at h,by simp,fun i d h => by simp at h⟩ List.prefix_rfl (fun h => absurd rfl h)
+      (fun s h => by cases h) fun m h => by simp [look] at h
   | some script =>
     refine Gives.step fun ⟨r,has1,table1⟩ ran => passed (fun nodes good => ?_) fun e _ => Gives.step fun r2 err => Gives.ret fun j h => absurd h (failed _ _ err j)
-    obtain ⟨known,grown,headed,long,stands⟩ := scripted table script base text spelled _ rfl _ ran nodes good
-    refine finish has1 table1 nodes known grown headed fun s h => ?_
+    obtain ⟨known,grown,headed,long,stands,named⟩ := scripted table script base text spelled _ rfl _ ran nodes good
+    refine finish has1 table1 nodes known grown headed (fun s h => ?_) fun m h => (let ⟨n,a,b⟩ := named m h; ⟨script,n,rfl,a,b⟩)
     obtain rfl := Option.some.inj h
     exact ⟨long,stands⟩
 

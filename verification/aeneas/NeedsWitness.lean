@@ -50,23 +50,29 @@ theorem numbered : Gives (needs.assign Shared0SliceU8.Insts.Bald_layout_dyn_stri
     fun r => ∀ symbols records, r.1 = .Ok (symbols,records) → symbols.val.length = 6 ∧ records.val ≠ [] := by
   refine Gives.imp (assigned names_plain table libraries _ 0#u16 uses (by simp [uses]) (by simp)) fun r good symbols records eq => ?_
   obtain ⟨l,is⟩ := good symbols records eq
-  refine ⟨by rw [← is.numbers.length_eq]; simp [uses],?_⟩
-  obtain ⟨n,_,k,e,at_,_⟩ := (ListedNeeds.partners is.numbers).1 (.inl ((0#u32,one),true)) (by simp [uses,LinkedVersions.ofProvided])
+  refine ⟨by rw [← is.numbers.length_eq]; simp [uses,LinkedVersions.asked],?_⟩
+  obtain ⟨n,_,k,e,at_,_⟩ := (ListedNeeds.partners is.numbers).1 (.inl ((0#u32,one),true)) (by simp [uses,LinkedVersions.asked,LinkedVersions.firm,LinkedVersions.ofProvided])
   obtain ⟨_,_,need,h,_⟩ := is.leads k e at_
   exact List.ne_nil_of_mem h
 
 /-- The names of the nodes. -/
 def script : core.iter.traits.iterator.Iterator (List (Option (Slice Std.U8))) (Option (Slice Std.U8)) := { next := fun xs => ok (xs.head?,xs.tail) }
 def nodes : List (Option (Slice Std.U8)) := [some one,none,some two]
-def nothing : own.Own (Slice Std.U8) := ⟨.from [] (by simp),⟨[]⟩⟩
+/-- Only the record of the file. -/
+def nothing : own.Own (Slice Std.U8) := ⟨.from [⟨1#u16,1#u16,0#u32,0#u32,.from [] (by simp)⟩] (by simp; scalar_tac),⟨[]⟩⟩
 
 theorem defined : Gives (own.Own.define_nodes Shared0SliceU8.Insts.Bald_layout_dyn_stringsNeedsName script nothing table nodes (some 0#usize))
     fun r => ∀ numbers, r.1 = .Ok numbers → numbers.val.length = 3 := by
   refine Gives.imp (OwnVersions.nodes_numbered names_plain script nodes nodes (.cons rfl (.cons rfl (.cons rfl (.nil (t := []) rfl))))
-    (has := nothing) (table := table) ⟨?_,?_,?_⟩ _) fun r h numbers eq => (h numbers eq).2.2.1
-  · intro i d h; simp [nothing] at h
+    (has := nothing) (table := table) ⟨?_,?_,?_,?_⟩ (by simp [nothing]) _) fun r h numbers eq => (h numbers eq).2.2.1
+  · intro i d h
+    cases i with
+    | zero => obtain rfl : _ = d := by simpa [nothing] using h
+              rfl
+    | succ i => simp [nothing] at h
   · intro n v h; simp [nothing,MapLooks.look] at h
   · simp [nothing]
+  · intro i d h; simp [nothing] at h
 
 #print axioms numbered
 #print axioms defined

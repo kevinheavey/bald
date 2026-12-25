@@ -75,9 +75,13 @@ private def anyInputs : versions.RequirementInputs := by blank
 
 /-- A library gives every name the version `a`. -/
 instance answers : Calls World where
-  function0 _ _ := ok (some { anySymbol with version := some (text [97#u8] (by simp)) })
-  function1 _ := ok (text [98#u8] (by simp))
-  function2 := ok
+  function0 _ _ _ _ _ _ m _ := ok (none,m)
+  function1 _ _ := ok (some { anySymbol with version := some (text [97#u8] (by simp)) })
+  function2 _ := ok (text [98#u8] (by simp))
+  function3 := ok
+  function4 _ := ok (some ())
+  function5 _ _ _ := ok (.from [] (by simp))
+  function6 _ := ok (.from [] (by simp))
 
 /-- The numbers with a symbol of a library, first one that the link names and then one that only another library names. -/
 def ProvidedNumbers : Option (List (List Nat)) :=
@@ -87,5 +91,24 @@ def ProvidedNumbers : Option (List (List Nat)) :=
       { anyInputs with dynsyms := .from [0#u32] (by simp; scalar_tac) }).match with
     | .ok (.Ok out,_) => some (out.symbols.val.map (·.val))
     | _ => none
+
+/-- The flags of the records for the file and for a version that only `.symver` names. -/
+def RecordFlags : Option (List Nat) :=
+  match (versions.build_definitions (σ := World) table none (toStr "l") (.from [] (by simp)) ⟨[(0#u32,(.from [97#u8] (by simp; scalar_tac),true))]⟩ true).match with
+  | .ok (.Ok out,_) => some (out.records.val.map (·.flags.val))
+  | _ => none
+
+private def anyScript : bald_version_script.VersionScript (σ := World) := by blank
+private def anyNode : bald_version_script.VersionNode (σ := World) := by blank
+private def record (n flags : Std.U16) : bald_layout_types.VerDef := ⟨n,flags,0#u32,0#u32,.from [] (by simp)⟩
+
+/-- The same after a node of the script has got no symbols. -/
+def WeakNodes : Option (List Nat) :=
+  match (versions.mark_empty_definitions
+      { iteratorInst := { next := fun xs => ok (xs.head?,xs.tail) }, into_iter := fun xs => ok xs }
+      ⟨.from [] (by simp),.from [record 1#u16 1#u16,record 2#u16 0#u16] (by simp; scalar_tac),.from [] (by simp),⟨[]⟩⟩
+      { anyScript with nodes := (.from [anyNode] (by simp; scalar_tac) : alloc.vec.Vec _) } ([] : List (Slice Std.U8))).match with
+  | .ok out => some (out.records.val.map (·.flags.val))
+  | _ => none
 
 end LoaderNamesCases

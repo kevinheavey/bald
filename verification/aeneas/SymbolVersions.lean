@@ -8,10 +8,10 @@ open bald_input_types (DsoId GlobalId)
 open bald_layout_types (VerNeed)
 open PartialLoop (Gives)
 open LoaderNames (closed)
-open NumberedVersions (Says passed failed)
+open NumberedVersions (Says passed failed read_at)
 open GlibcFeatures (Glibc relrVersion pltVersion)
-open LinkedVersions (Rightly ofProvided ofAlias)
-open ProvidedVersions (Provided Right chosen ownNumber read_at wide)
+open LinkedVersions (Rightly firm asked ofProvided ofAlias)
+open ProvidedVersions (Provided Right chosen ownNumber wide)
 namespace SymbolVersions
 variable {σ : Type} [Foreign σ] [Calls σ]
 
@@ -91,6 +91,9 @@ def Finds (table : List Std.U8) (dsos : List (bald_dynamic.SharedObject (σ := �
   ∃ need ∈ needed, ∃ r ∈ need.auxes.val, r.index = n ∧ Says table r v ∧
     ∃ library, dsos[d.val]? = some library ∧ closed library.soname.slice <+: table.drop need.soname_off.val
 
+/-- The loader refuses a library without this version. -/
+def Strict (needed : List VerNeed) (n : Std.U16) : Prop := ∀ need ∈ needed, ∀ r ∈ need.auxes.val, r.index = n → r.flags = 0#u16
+
 def symbolsOf (dsos : Slice (bald_dynamic.SharedObject (σ := σ))) (resolution : bald_resolve_types.Resolution (σ := σ))
     (effective : std.collections.hash.map.HashMap GlobalId bald_layout_dyn_select.EffectiveDynamic) (inputs : versions.RequirementInputs) : symbols.Symbols (σ := σ) :=
   ⟨inputs.lld,dsos,resolution,effective,inputs.definitions,inputs.export_node⟩
@@ -109,24 +112,30 @@ def marks (inputs : versions.RequirementInputs) : List (List Nat) :=
 /-- What `build_requirements` gives. `s` says where the symbols come from. -/
 structure Versioned (table : List Std.U8) (dsos : Slice (bald_dynamic.SharedObject (σ := σ))) (s : symbols.Symbols (σ := σ)) (inputs : versions.RequirementInputs)
     (out : versions.Requirements) : Prop where
-  /-- A symbol of a library has the version that this library gives it. The numbers of the file's own versions are smaller. -/
+  /-- A symbol of a library has the version that this library gives it. The numbers of the file's own versions are smaller.
+  Only LLD lets the loader go on without the version, if no file has a strong reference. -/
   provided : ∀ (i : Nat) g d v, inputs.dynsyms.val[i]? = some g → Provided s g d v →
-    ∃ n, out.symbols.val[i+1]? = some n ∧ inputs.verdefs.val.length < n.val ∧ Finds table dsos.val out.needed.val n d v
+    ∃ n, out.symbols.val[i+1]? = some n ∧ inputs.verdefs.val.length < n.val ∧ Finds table dsos.val out.needed.val n d v ∧
+      (firm s.lld s.resolution.globals.val g = true → Strict out.needed.val n)
   /-- Every other symbol has a number of the file's own. -/
   own : ∀ (i : Nat) g, inputs.dynsyms.val[i]? = some g → (∀ d v, ¬Provided s g d v) → ¬Bare inputs out →
     out.symbols.val[i+1]? = some (if s.lld = true ∧ chosen s g = some 0#u32 then 0#u16 else ownNumber s g)
   /-- The other names of copied variables come after the symbols. -/
   copied : ∀ (i : Nat) o, inputs.aliases.versions.val[i]? = some o → ¬Bare inputs out → ∃ n, out.symbols.val[1 + inputs.dynsyms.val.length + i]? = some n ∧
     match heeded dsos.val inputs.lld o with
-    | some (d,v) => inputs.verdefs.val.length < n.val ∧ Finds table dsos.val out.needed.val n d v
+    | some (d,v) => inputs.verdefs.val.length < n.val ∧ Finds table dsos.val out.needed.val n d v ∧ Strict out.needed.val n
     | none => n = 1#u16
   /-- The file needs a version only if something asks for it, or if it marks a feature of a glibc that the file needs. -/
   only_ : ∀ need ∈ out.needed.val, need.auxes.val ≠ [] ∧ ∀ r ∈ need.auxes.val, ∃ d v, Says table r v ∧
     (∃ library, dsos.val[d.val]? = some library ∧ closed library.soname.slice <+: table.drop need.soname_off.val) ∧
     (Asks dsos.val s inputs (d,v) ∨ v.val.map (·.val) ∈ marks inputs ∧ ∃ w, Asks dsos.val s inputs (d,w) ∧ Glibc id dsos.val (d,w))
+  /-- No two records have the same number, and it is none of the file's own. -/
+  single : ∀ need ∈ out.needed.val, ∀ r ∈ need.auxes.val, inputs.verdefs.val.length < r.index.val ∧ r.index.val < 2^15 ∧
+    ∀ need' ∈ out.needed.val, ∀ r' ∈ need'.auxes.val, r'.index = r.index → r' = r ∧
+      ∃ library ∈ dsos.val, closed library.soname.slice <+: table.drop need.soname_off.val ∧ closed library.soname.slice <+: table.drop need'.soname_off.val
   /-- LLD asks each such library for each mark, GNU ld one of them. -/
   marked : ∀ mark ∈ marks inputs, ∀ d w, Asks dsos.val s inputs (d,w) → Glibc id dsos.val (d,w) →
-    ∃ d' v n, v.val.map (·.val) = mark ∧ (inputs.lld = true → d' = d) ∧ Finds table dsos.val out.needed.val n d' v
+    ∃ d' v n, v.val.map (·.val) = mark ∧ (inputs.lld = true → d' = d) ∧ Finds table dsos.val out.needed.val n d' v ∧ Strict out.needed.val n
   bare : Bare inputs out → out.symbols.val = []
   /-- The first row is empty, and the numbers have one for each row. -/
   rows : ¬Bare inputs out → out.symbols.val[0]? = some 0#u16 ∧ out.symbols.val.length = 1 + inputs.dynsyms.val.length + inputs.aliases.versions.val.length
@@ -146,11 +155,18 @@ theorem partner {α β : Type} {R : α → β → Prop} {xs : List α} {ys : Lis
 omit [Calls σ] in
 theorem finds_of {base : Nat} {start table : List Std.U8} {dsos : List (bald_dynamic.SharedObject (σ := σ))} {uses : needs.Uses (σ := σ) (Slice Std.U8)}
     {rows : List Std.U16} {needed : List VerNeed} {l : List (needs.Need (Slice Std.U8))} (is : ListedNeeds.Assigned id base start dsos uses rows needed table l)
-    {d : DsoId} {v : Slice Std.U8} {firm : Bool} {n : Std.U16} (has : NumberedVersions.Has base l (d,v) firm n) : base ≤ n.val ∧ Finds table dsos needed n d v := by
-  obtain ⟨k,e,at_,version_,num,-⟩ := has
+    {d : DsoId} {v : Slice Std.U8} {firm : Bool} {n : Std.U16} (has : NumberedVersions.Has base l (d,v) firm n) :
+    base ≤ n.val ∧ Finds table dsos needed n d v ∧ (firm = true → Strict needed n) := by
+  obtain ⟨k,e,at_,version_,num,flags_⟩ := has
   obtain ⟨index,reads,need,hn,inside,library⟩ := is.leads k e at_
   rw [version_] at reads library
-  exact ⟨by omega,need,hn,e.record,inside,UScalar.eq_of_val_eq (by omega),reads,library⟩
+  refine ⟨by omega,⟨need,hn,e.record,inside,UScalar.eq_of_val_eq (by omega),reads,library⟩,fun firm_ need' hn' r hr same => ?_⟩
+  obtain ⟨k',e',at_',rfl,-⟩ := (is.only_ need' hn').2 r hr
+  have num' := (is.leads k' e' at_').1
+  rw [same] at num'
+  obtain rfl : k = k' := by omega
+  obtain rfl := Option.some.inj (at_.symm.trans at_')
+  exact flags_ firm_
 
 /-- A symbol has one version. -/
 theorem one_version {s : symbols.Symbols (σ := σ)} {g : GlobalId} {d d' : DsoId} {v v' : Slice Std.U8} (here : Provided s g d v) (there : Provided s g d' v') :
@@ -211,17 +227,19 @@ theorem required (par : bald_par.Par) (table : alloc.vec.Vec Std.U8) (dsos : Sli
     simp only [deref,wanted_] at numbers
     have base_ : inputs.verdefs.val.length < 2 + named16.val := by omega
     have dyn : ∀ (i : Nat) g, inputs.dynsyms.val[i]? = some g → ∃ r n, provided.val[i]? = some r ∧ Right s g r ∧ symbols.val[i+1]? = some n ∧
-        Rightly (2 + named16.val) l (ofProvided inputs.lld r) n := by
+        Rightly (2 + named16.val) l (ofProvided (firm s.lld s.resolution.globals.val g) r) n := by
       intro i g at_
       obtain ⟨r,at_r,right_⟩ := partner right at_
-      obtain ⟨n,at_n,rightly⟩ := partner numbers (i := i+1) (x := ofProvided inputs.lld r) (by
+      obtain ⟨n,at_n,rightly⟩ := partner numbers (i := i+1) (x := ofProvided (firm s.lld s.resolution.globals.val g) r) (by
         have lt := (List.getElem?_eq_some_iff.1 at_r).1
-        rw [List.getElem?_append_left (by simp; omega)]
-        simp [at_r])
+        have lt' := (List.getElem?_eq_some_iff.1 at_).1
+        rw [List.getElem?_append_left (by simp [asked,deref]; omega)]
+        simp [asked,deref,List.getElem?_zipWith,at_r,at_,s_,symbolsOf])
       exact ⟨r,n,at_r,right_,at_n,rightly⟩
     have long : provided.val.length = inputs.dynsyms.val.length := right.length_eq.symm
     have found : ∀ (i : Nat) g d v, inputs.dynsyms.val[i]? = some g → Provided s g d v →
-        ∃ n, symbols.val[i+1]? = some n ∧ inputs.verdefs.val.length < n.val ∧ Finds table'.val dsos.val needed.val n d v := by
+        ∃ n, symbols.val[i+1]? = some n ∧ inputs.verdefs.val.length < n.val ∧ Finds table'.val dsos.val needed.val n d v ∧
+          (firm s.lld s.resolution.globals.val g = true → Strict needed.val n) := by
       intro i g d v at_ here
       obtain ⟨r,n,-,right_,at_n,rightly⟩ := dyn i g at_
       cases r with
@@ -250,11 +268,11 @@ theorem required (par : bald_par.Par) (table : alloc.vec.Vec Std.U8) (dsos : Sli
         table.val <+: table'.val ∧ Versioned table'.val dsos s inputs out := by
       rintro ⟨_,rows,needed'⟩ rfl rfl bare full
       dsimp only at bare full
-      refine ⟨is.grown,?_,?_,?_,?_,?_,bare,?_,rfl⟩
+      refine ⟨is.grown,?_,?_,?_,?_,?_,?_,bare,?_,rfl⟩
       · intro i g d v at_ here
         obtain ⟨n,at_n,ge,finds⟩ := found i g d v at_ here
         have some_ : ¬Bare inputs ⟨inputs.aliases.records,rows,needed'⟩ := fun h => by
-          obtain ⟨need,hn,-⟩ := finds
+          obtain ⟨⟨need,hn,-⟩,-⟩ := finds
           rw [h.1] at hn; cases hn
         dsimp only
         rw [full some_]
@@ -272,15 +290,15 @@ theorem required (par : bald_par.Par) (table : alloc.vec.Vec Std.U8) (dsos : Sli
         dsimp only
         rw [full some_]
         obtain ⟨n,at_n,rightly⟩ := partner numbers (i := 1 + inputs.dynsyms.val.length + i) (x := ofAlias (heeded dsos.val inputs.lld o)) (by
-          rw [List.getElem?_append_right (by simp; omega)]
-          simp [long,at_,show 1 + inputs.dynsyms.val.length + i - (inputs.dynsyms.val.length + 1) = i by omega])
+          rw [List.getElem?_append_right (by simp [asked,deref,long]; omega)]
+          simp [asked,deref,long,at_,show 1 + inputs.dynsyms.val.length + i - (inputs.dynsyms.val.length + 1) = i by omega])
         refine ⟨n,at_n,?_⟩
         cases h : heeded dsos.val inputs.lld o with
         | none => rw [h] at rightly; exact rightly
         | some a =>
           rw [h] at rightly
           obtain ⟨ge,finds⟩ := finds_of is rightly
-          exact ⟨by omega,finds⟩
+          exact ⟨by omega,finds.1,finds.2 rfl⟩
       · intro need hn
         obtain ⟨some_,all_⟩ := is.only_ need hn
         refine ⟨some_,fun r hr => ?_⟩
@@ -292,18 +310,32 @@ theorem required (par : bald_par.Par) (table : alloc.vec.Vec Std.U8) (dsos : Sli
           · rw [marks,← marks_]; exact List.mem_map_of_mem mem
           · rw [← same]; exact (asks _).1 h
           · rw [← same]; exact glibc
+      · intro need hn r hr
+        obtain ⟨k,e,at_e,rfl,library,at_l,name_⟩ := (is.only_ need hn).2 r hr
+        have num := (is.leads k e at_e).1
+        have lt := (List.getElem?_eq_some_iff.1 at_e).1
+        have few := is.few
+        refine ⟨by omega,by omega,fun need' hn' r' hr' same => ?_⟩
+        obtain ⟨k',e',at_e',rfl,library',at_l',name_'⟩ := (is.only_ need' hn').2 r' hr'
+        have num' := (is.leads k' e' at_e').1
+        rw [same] at num'
+        obtain rfl : k = k' := by omega
+        obtain rfl := Option.some.inj (at_e.symm.trans at_e')
+        obtain rfl := Option.some.inj (at_l.symm.trans at_l')
+        exact ⟨rfl,library,List.mem_of_getElem? at_l,name_,name_'⟩
       · intro mark mem d w h glibc
         rw [marks,← marks_] at mem
         obtain ⟨v,hv,rfl⟩ := List.mem_map.1 mem
         obtain ⟨d',n,same,has⟩ := is.features v hv (d,w) ((asks _).2 h) glibc
-        exact ⟨d',v,n,rfl,same,(finds_of is has).2⟩
+        have finds := (finds_of is has).2
+        exact ⟨d',v,n,rfl,same,finds.1,finds.2 rfl⟩
       · intro some_
         dsimp only
         rw [full some_]
         refine ⟨?_,?_⟩
         · obtain ⟨n,at_n,is_n⟩ := partner numbers (i := 0) (x := .inr 0#u16) rfl
           rw [at_n]; exact congrArg some is_n
-        · rw [← numbers.length_eq]; simp [long]; omega
+        · rw [← numbers.length_eq]; simp [asked,deref,long]; omega
     refine Gives.step fun b none_ => ?_
     have none_ : b = decide (needed.val = []) := by
       simp only [alloc.vec.Vec.is_empty,ok.injEq] at none_

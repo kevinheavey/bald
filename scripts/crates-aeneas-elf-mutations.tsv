@@ -383,6 +383,8 @@ NeededVersions	layout-dyn-strings	src/needs.rs	self.first as usize + self.list.l
 NodeNumbers	layout-dyn-strings	src/own.rs	self.records.len() + 1;	self.records.len();	some ([1,1,2],[1,2])	some ([0,1,1],[0,1])	OwnVersions	nodes_numbered
 ExplicitNumbers	layout-dyn-strings	src/own.rs	Some(VER_NDX_GLOBAL | VERSYM_HIDDEN)	Some(VER_NDX_GLOBAL)	some [some 32769,none,some 32770,some 2]	some [some 1,none,some 32770,some 2]	OwnVersions	explicit_right
 ProvidedNumbers	layout-dyn-strings	src/symbols.rs	if !self.lld && (	if self.lld && (	some [[0,2],[]]	some [[0,2],[0,2]]	ProvidedVersions	offered
+RecordFlags	layout-dyn-strings	src/own.rs	self.push(dynstr, name.as_ref(), 0)?	self.push(dynstr, name.as_ref(), 1)?	some [1,0]	some [1,1]	OwnVersions	define
+WeakNodes	layout-dyn-strings	src/versions.rs	flags |= 2;	flags |= 1;	some [1,2]	some [1,1]	MarkedVersions	marked
 AssertForm	script-dot-offset	src/lib.rs	matches!(**zero, Expr::Num(0))	matches!(**zero, Expr::Num(_))	some (true,false)	some (true,true)	SectionAssert	recognized
 AssertKept	script-dot-offset	src/lib.rs	if dot && !checked { relative(result) }	if dot { relative(result) }	(some 2,some 2)	(some 42,some 42)	SectionAssert	kept
 AssertOffset	script-dot-offset	src/lib.rs	if dot && !lld && !checked {	if dot && (lld || true) && !checked {	(some 1,some 42,some 2)	(some 1,some 1,some 2)	SectionAssert	assigned

@@ -29,20 +29,22 @@ theorem last {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List �
   | nil => exact .cons one .nil
   | cons a _ ih => exact .cons a ih
 
-/-- The number `v` belongs to the record of the version `text`. -/
+/-- The number `v` belongs to the record of the version `text`. The first record is that of the file, and no version has it. -/
 def Belongs (records : List VerDef) (table : List Std.U8) (v : Std.U16) (text : Slice Std.U8) : Prop :=
-  ∃ i d, records[i]? = some d ∧ v.val = i + 1 ∧ d.ndx = v ∧ Reads table d text
+  ∃ i d, records[i]? = some d ∧ 0 < i ∧ v.val = i + 1 ∧ d.ndx = v ∧ Reads table d text
 
 theorem Belongs.more {records : List VerDef} {table : List Std.U8} {v : Std.U16} {text : Slice Std.U8} (here : Belongs records table v text)
     (records' : List VerDef) (more : List Std.U8) : Belongs (records ++ records') (table ++ more) v text := by
-  obtain ⟨i,d,at_,is,num,reads⟩ := here
-  exact ⟨i,d,by rw [List.getElem?_append_left (List.getElem?_eq_some_iff.1 at_).1]; exact at_,is,num,reads.more more⟩
+  obtain ⟨i,d,at_,pos,is,num,reads⟩ := here
+  exact ⟨i,d,by rw [List.getElem?_append_left (List.getElem?_eq_some_iff.1 at_).1]; exact at_,pos,is,num,reads.more more⟩
 
 /-- All records are numbered from 1 on, and each name leads to its record. -/
 structure Known (bytes : N → Slice Std.U8) (has : own.Own N) (table : List Std.U8) : Prop where
   numbered : ∀ (i : Nat) d, has.records.val[i]? = some d → d.ndx.val = i + 1
   named : ∀ n v, look has.numbers n = some v → Belongs has.records.val table v (bytes n)
   few : has.records.val.length < 2^15
+  /-- All but the first record are of versions. -/
+  each : ∀ (i : Nat) d, has.records.val[i+1]? = some d → d.flags = 0#u16 ∧ ∃ n, (look has.numbers n).isSome ∧ Reads table d (bytes n)
 
 /-- No version loses its number, whatever comes later. -/
 structure Keeps (has has' : own.Own N) (table table' : List Std.U8) : Prop where
@@ -91,16 +93,17 @@ theorem push (has : own.Own N) (table : alloc.vec.Vec Std.U8) (text : Slice Std.
   exact ⟨_,PartialLoop.pushed _ pushes,rfl,table_,rfl,num,⟨hashed,by rw [table_]; dsimp only; rw [at_o,List.drop_left]⟩,rfl,by omega⟩
 
 /-- The record of the file. No name leads to it. -/
-theorem file_right {has : own.Own N} {table : alloc.vec.Vec Std.U8} (known : Known bytes has table.val) (text : Slice Std.U8) :
+theorem file_right {has : own.Own N} {table : alloc.vec.Vec Std.U8} (known : Known bytes has table.val) (none_ : has.records.val = []) (text : Slice Std.U8) :
     Gives (own.Own.define_file inst has table text) fun r => ∀ u, r.1 = .Ok u → Known bytes r.2.1 r.2.2.val ∧ Keeps has r.2.1 table.val r.2.2.val ∧
-      ∃ d, r.2.1.records.val = has.records.val ++ [d] ∧ Reads r.2.2.val d text ∧ d.flags = 1#u16 := by
+      (∃ d, r.2.1.records.val = has.records.val ++ [d] ∧ Reads r.2.2.val d text ∧ d.flags = 1#u16) ∧ r.2.1.numbers = has.numbers := by
   unfold own.Own.define_file
   refine Gives.step fun ⟨r,has',table'⟩ ran => ?_
   refine passed (fun ndx good => Gives.ret fun _ _ => ?_) fun e _ => Gives.step fun r2 err => Gives.ret fun j h => absurd h (failed _ _ err j)
   obtain ⟨d,records_,numbers_,table_,num,is,reads,flags_,few⟩ := push has table text _ known.few _ ran ndx good
   dsimp only at records_ numbers_ table_ reads ⊢
-  refine ⟨⟨fun i e at_ => ?_,fun n v at_ => ?_,by rw [records_]; simpa using few⟩,⟨fun v x h => ?_,fun n h => (by rw [numbers_]; exact h),by rw [table_]; exact List.prefix_append _ _⟩,
-    d,records_,reads,by simpa [bald_elf_types.VER_FLG_BASE] using flags_⟩
+  refine ⟨⟨fun i e at_ => ?_,fun n v at_ => ?_,by rw [records_]; simpa using few,fun i e at_ => (by rw [records_,none_] at at_; simp at at_)⟩,
+    ⟨fun v x h => ?_,fun n h => (by rw [numbers_]; exact h),by rw [table_]; exact List.prefix_append _ _⟩,
+    ⟨d,records_,reads,by simpa [bald_elf_types.VER_FLG_BASE] using flags_⟩,numbers_⟩
   · rw [records_] at at_
     by_cases y : i < has.records.val.length
     · rw [List.getElem?_append_left y] at at_; exact known.numbered i e at_
@@ -115,24 +118,30 @@ theorem file_right {has : own.Own N} {table : alloc.vec.Vec Std.U8} (known : Kno
 variable (plain : Plain inst bytes)
 include plain
 
-theorem define {has : own.Own N} {table : alloc.vec.Vec Std.U8} (known : Known bytes has table.val) (n : N) :
+theorem define {has : own.Own N} {table : alloc.vec.Vec Std.U8} (known : Known bytes has table.val) (some_ : has.records.val ≠ []) (n : N) :
     Gives (own.Own.define inst has table n) fun r => ∀ v, r.1 = .Ok v → Known bytes r.2.1 r.2.2.val ∧ Belongs r.2.1.records.val r.2.2.val v (bytes n) ∧
       Keeps has r.2.1 table.val r.2.2.val ∧ (look r.2.1.numbers n).isSome ∧ has.records.val.length < r.2.1.records.val.length ∧
-      (∀ d, has.records.val.head? = some d → r.2.1.records.val.head? = some d) ∧ has.records.val.length < v.val := by
+      (∀ d, has.records.val.head? = some d → r.2.1.records.val.head? = some d) ∧ has.records.val.length < v.val ∧
+      ∀ m, (look r.2.1.numbers m).isSome → m = n ∨ (look has.numbers m).isSome := by
   unfold own.Own.define
   refine Gives.step fun text read => ?_
   obtain rfl : bytes n = text := by simpa [plain.read] using read
   refine Gives.step fun ⟨r,has',table'⟩ ran => ?_
   refine passed (fun ndx good => ?_) fun e _ => Gives.step fun r2 err => Gives.ret fun j h => absurd h (failed _ _ err j)
-  obtain ⟨d,records_,numbers_,table_,num,is,reads,-,few⟩ := push has table (bytes n) _ known.few _ ran ndx good
+  obtain ⟨d,records_,numbers_,table_,num,is,reads,flags_,few⟩ := push has table (bytes n) _ known.few _ ran ndx good
   refine Gives.step fun ⟨old,numbers'⟩ new => Gives.ret fun v eq => ?_
   obtain rfl : ndx = v := by simpa using eq
   have looks := inserted _ _ (plain.same n) _ _ _ _ _ new
   dsimp only at *
   have mine : Belongs has'.records.val table'.val ndx (bytes n) :=
-    ⟨has.records.val.length,d,by rw [records_]; simp,is,num,reads⟩
-  refine ⟨⟨fun i e at_ => ?_,fun m v at_ => ?_,by rw [records_]; simpa using few⟩,mine,⟨fun v x h => ?_,fun m h => ?_,by rw [table_]; exact List.prefix_append _ _⟩,by rw [looks,ite_eq_left rfl]; rfl,
-    by rw [records_]; simp,fun d h => (by rw [records_,List.head?_append,h]; rfl),by omega⟩
+    ⟨has.records.val.length,d,by rw [records_]; simp,List.length_pos_iff.2 some_,is,num,reads⟩
+  have more : ∀ m, (look has.numbers m).isSome → (look numbers' m).isSome := fun m h => by
+    rw [looks]
+    split
+    · rfl
+    · rw [numbers_]; exact h
+  refine ⟨⟨fun i e at_ => ?_,fun m v at_ => ?_,by rw [records_]; simpa using few,fun i e at_ => ?_⟩,mine,⟨fun v x h => ?_,more,by rw [table_]; exact List.prefix_append _ _⟩,
+    by rw [looks,ite_eq_left rfl]; rfl,by rw [records_]; simp,fun d h => (by rw [records_,List.head?_append,h]; rfl),by omega,fun m h => ?_⟩
   · dsimp only at at_
     rw [records_] at at_
     by_cases y : i < has.records.val.length
@@ -149,12 +158,21 @@ theorem define {has : own.Own N} {table : alloc.vec.Vec Std.U8} (known : Known b
       subst x; exact mine
     · rw [records_,table_]
       exact (known.named m v (by rw [← numbers_]; exact at_)).more _ _
+  · dsimp only at at_ ⊢
+    rw [records_] at at_
+    by_cases y : i+1 < has.records.val.length
+    · rw [List.getElem?_append_left y] at at_
+      obtain ⟨flags',m,mem,reads'⟩ := known.each i e at_
+      exact ⟨flags',m,more m mem,by rw [table_]; exact reads'.more _⟩
+    · have : i+1 = has.records.val.length := by have := (List.getElem?_eq_some_iff.1 at_).1; simp at this; omega
+      rw [this] at at_
+      obtain rfl : d = e := by simpa using at_
+      exact ⟨flags_,n,by rw [looks,ite_eq_left rfl]; rfl,reads⟩
   · dsimp only; rw [records_,table_]; exact h.more _ _
-  · dsimp only
-    rw [looks]
-    split
-    · rfl
-    · rw [numbers_]; exact h
+  · rw [looks] at h
+    split at h
+    · rename_i x; exact .inl x
+    · rw [numbers_] at h; exact .inr h
 
 /-- What a node of the version script gets: a named one its own record, an anonymous one the number of the default node, if there is one before it. -/
 def Stands (records : List VerDef) (table : List Std.U8) (bytes : N → Slice Std.U8) (default : Option Std.Usize) (before : List Std.U16) (node : Option N) (v : Std.U16) : Prop :=
@@ -188,22 +206,24 @@ theorem Stands.kept {has has' : own.Own N} {table table' : List Std.U8} (keeps :
 
 /-- Every node of a version script gets its number. -/
 theorem nodes_numbered {T : Type} (it : core.iter.traits.iterator.Iterator T (Option N)) (iter : T) (ns : List (Option N)) (yields : it.Yields iter ns)
-    {has : own.Own N} {table : alloc.vec.Vec Std.U8} (known : Known bytes has table.val) (default : Option Std.Usize) :
+    {has : own.Own N} {table : alloc.vec.Vec Std.U8} (known : Known bytes has table.val) (some_ : has.records.val ≠ []) (default : Option Std.Usize) :
     Gives (own.Own.define_nodes inst it has table iter default) fun r => ∀ nodes, r.1 = .Ok nodes → Known bytes r.2.1 r.2.2.val ∧
       Keeps has r.2.1 table.val r.2.2.val ∧ nodes.val.length = ns.length ∧
       (∀ (i : Nat) n v, ns[i]? = some n → nodes.val[i]? = some v → Stands r.2.1.records.val r.2.2.val bytes default (nodes.val.take i) n v) ∧
       (∀ d, has.records.val.head? = some d → r.2.1.records.val.head? = some d) ∧
-      ∀ (i : Nat) n v, ns[i]? = some (some n) → nodes.val[i]? = some v → has.records.val.length < v.val := by
+      (∀ (i : Nat) n v, ns[i]? = some (some n) → nodes.val[i]? = some v → has.records.val.length < v.val) ∧
+      ∀ m, (look r.2.1.numbers m).isSome → some m ∈ ns ∨ (look has.numbers m).isSome := by
   unfold own.Own.define_nodes own.Own.define_nodes_loop
   refine Gives.loops (fun x => ∃ done rest, ns = done ++ rest ∧ it.Yields x.1 rest ∧ Known bytes x.2.1 x.2.2.1.val ∧ x.2.2.2.val.length = done.length ∧
     Keeps has x.2.1 table.val x.2.2.1.val ∧
     (∀ (i : Nat) n v, done[i]? = some n → x.2.2.2.val[i]? = some v →
       Stands x.2.1.records.val x.2.2.1.val bytes default (x.2.2.2.val.take i) n v) ∧
     has.records.val.length ≤ x.2.1.records.val.length ∧ (∀ d, has.records.val.head? = some d → x.2.1.records.val.head? = some d) ∧
-    ∀ (i : Nat) n v, done[i]? = some (some n) → x.2.2.2.val[i]? = some v → has.records.val.length < v.val) ?_
-    ⟨[],ns,rfl,yields,known,by simp,.same _ _,by simp,Nat.le_refl _,fun _ h => h,by simp⟩
-  rintro ⟨iter,has',table',nodes⟩ ⟨done,rest,rfl,yields,known',long,keeps,all,grows,first_,above⟩
-  dsimp only at yields known' long keeps all grows first_ above ⊢
+    (∀ (i : Nat) n v, done[i]? = some (some n) → x.2.2.2.val[i]? = some v → has.records.val.length < v.val) ∧
+    ∀ m, (look x.2.1.numbers m).isSome → some m ∈ done ∨ (look has.numbers m).isSome) ?_
+    ⟨[],ns,rfl,yields,known,by simp,.same _ _,by simp,Nat.le_refl _,fun _ h => h,by simp,fun _ h => .inr h⟩
+  rintro ⟨iter,has',table',nodes⟩ ⟨done,rest,rfl,yields,known',long,keeps,all,grows,first_,above,among⟩
+  dsimp only at yields known' long keeps all grows first_ above among ⊢
   unfold own.Own.define_nodes_loop.body
   cases yields with
   | nil stop =>
@@ -212,7 +232,7 @@ theorem nodes_numbered {T : Type} (it : core.iter.traits.iterator.Iterator T (Op
     obtain rfl := (show _ = x by simpa using eq)
     refine Gives.ret fun nodes' eq => ?_
     obtain rfl : nodes = nodes' := by simpa using eq
-    exact ⟨known',keeps,by simpa using long,fun i n v at_ => all i n v (by simpa using at_),first_,fun i n v at_ => above i n v (by simpa using at_)⟩
+    exact ⟨known',keeps,by simpa using long,fun i n v at_ => all i n v (by simpa using at_),first_,fun i n v at_ => above i n v (by simpa using at_),by simpa using among⟩
   | @cons _ iter' name_ rest step more =>
     rw [step]
     refine Gives.step fun x eq => ?_
@@ -220,14 +240,20 @@ theorem nodes_numbered {T : Type} (it : core.iter.traits.iterator.Iterator T (Op
     have next : ∀ (has'' : own.Own N) (table'' : alloc.vec.Vec Std.U8) (v : Std.U16) (nodes' : alloc.vec.Vec Std.U16), Known bytes has'' table''.val → Keeps has' has'' table'.val table''.val →
         Stands has''.records.val table''.val bytes default nodes.val name_ v → nodes'.val = nodes.val ++ [v] →
         has'.records.val.length ≤ has''.records.val.length → (∀ d, has'.records.val.head? = some d → has''.records.val.head? = some d) →
-        (∀ n, name_ = some n → has'.records.val.length < v.val) → ∃ done' rest', done ++ name_ :: rest = done' ++ rest' ∧ it.Yields iter' rest' ∧ Known bytes has'' table''.val ∧ nodes'.val.length = done'.length ∧
+        (∀ n, name_ = some n → has'.records.val.length < v.val) → (∀ m, (look has''.numbers m).isSome → some m = name_ ∨ (look has'.numbers m).isSome) → ∃ done' rest', done ++ name_ :: rest = done' ++ rest' ∧ it.Yields iter' rest' ∧ Known bytes has'' table''.val ∧ nodes'.val.length = done'.length ∧
           Keeps has has'' table.val table''.val ∧
           (∀ (i : Nat) n v, done'[i]? = some n → nodes'.val[i]? = some v → Stands has''.records.val table''.val bytes default (nodes'.val.take i) n v) ∧
           has.records.val.length ≤ has''.records.val.length ∧ (∀ d, has.records.val.head? = some d → has''.records.val.head? = some d) ∧
-          ∀ (i : Nat) n v, done'[i]? = some (some n) → nodes'.val[i]? = some v → has.records.val.length < v.val := by
-      intro has'' table'' v nodes' known'' keeps' stands nodes_ grows' first' above'
+          (∀ (i : Nat) n v, done'[i]? = some (some n) → nodes'.val[i]? = some v → has.records.val.length < v.val) ∧
+          ∀ m, (look has''.numbers m).isSome → some m ∈ done' ∨ (look has.numbers m).isSome := by
+      intro has'' table'' v nodes' known'' keeps' stands nodes_ grows' first' above' among'
       refine ⟨done ++ [name_],rest,by simp,more,known'',by rw [nodes_]; simp [long],keeps.trans keeps',fun i n w at_n at_w => ?_,Nat.le_trans grows grows',
-        fun d h => first' d (first_ d h),fun i n w at_n at_w => ?_⟩
+        fun d h => first' d (first_ d h),fun i n w at_n at_w => ?_,fun m h => ?_⟩
+      rotate_left
+      rotate_left
+      · rcases among' m h with h | h
+        · exact .inl (List.mem_append_right _ (List.mem_singleton.2 h))
+        · exact (among m h).imp_left (List.mem_append_left _)
       rotate_left
       · rw [nodes_] at at_w
         by_cases y : i < done.length
@@ -255,12 +281,12 @@ theorem nodes_numbered {T : Type} (it : core.iter.traits.iterator.Iterator T (Op
       refine Gives.step fun v ran => Gives.step fun nodes' pushes => Gives.ret ?_
       have stands := node_right _ _ _ ran
       rw [show (alloc.vec.Vec.deref nodes).val = nodes.val by unfold alloc.vec.Vec.deref; rw [Slice.from_val]] at stands
-      exact next _ _ v nodes' known' (.same _ _) stands (pushed _ pushes) (Nat.le_refl _) (fun _ h => h) fun _ h => by cases h
+      exact next _ _ v nodes' known' (.same _ _) stands (pushed _ pushes) (Nat.le_refl _) (fun _ h => h) (fun _ h => by cases h) fun _ h => .inr h
     | some n =>
       refine Gives.step fun ⟨r,has'',table''⟩ ran => ?_
       refine passed (fun v good => ?_) fun e _ => Gives.step fun r2 err => Gives.ret fun j h => absurd h (failed _ _ err j)
-      obtain ⟨k,b,keeps',-,grows',first',above'⟩ := define plain known' n _ ran v good
-      exact Gives.step fun nodes' pushes => Gives.ret (next _ _ v nodes' k keeps' b (pushed _ pushes) (Nat.le_of_lt grows') first' fun _ _ => above')
+      obtain ⟨k,b,keeps',-,grows',first',above',among'⟩ := define plain known' (fun h => some_ (List.length_eq_zero_iff.1 (by rw [h] at grows; simpa using grows))) n _ ran v good
+      exact Gives.step fun nodes' pushes => Gives.ret (next _ _ v nodes' k keeps' b (pushed _ pushes) (Nat.le_of_lt grows') first' (fun _ _ => above') fun m h => (among' m h).imp_left (congrArg some))
 
 /-- The number for a symbol with a version: that of the record of this version, and hidden unless it is the default. -/
 theorem bound_right {has : own.Own N} {table : List Std.U8} (known : Known bytes has table) (n : N) (default : Bool) :
@@ -317,7 +343,7 @@ theorem defined_right (has : own.Own N) (n : N) : Gives (own.Own.is_defined inst
 /-- Parents: the record keeps its number and name, and each parent that the file defines is read by its name. -/
 theorem described {T : Type} (it : core.iter.traits.iterator.Iterator T N) (iter : T) (parents : List N) (yields : it.Yields iter parents)
     {has : own.Own N} {table : List Std.U8} (known : Known bytes has table) (number : Std.U16) (positive : 1 ≤ number.val) :
-    Gives (own.Own.describe inst it has number iter) fun r => Known bytes r table ∧ Keeps has r table table ∧ ∃ d, has.records.val[number.val - 1]? = some d ∧
+    Gives (own.Own.describe inst it has number iter) fun r => Known bytes r table ∧ Keeps has r table table ∧ r.numbers = has.numbers ∧ ∃ d, has.records.val[number.val - 1]? = some d ∧
       ∃ offsets : alloc.vec.Vec DynStringOffset, r.records.val = has.records.val.set (number.val - 1) { d with parent_name_offsets := offsets } ∧
         List.Forall₂ (fun p o => closed (bytes p) <+: table.drop o.val) (parents.filter fun p => (look has.numbers p).isSome) offsets.val := by
   have back (v : Std.U16) (pos : 1 ≤ v.val) : ∃ i, (UScalar.cast .Usize v) - 1#usize = ok i ∧ Std.Usize.wrapping_sub (UScalar.cast .Usize v) 1#usize = i ∧ i.val = v.val - 1 := by
@@ -349,7 +375,7 @@ theorem described {T : Type} (it : core.iter.traits.iterator.Iterator T N) (iter
       cases found with
       | none => exact Gives.ret ⟨done ++ [p],rest,by simp,more,by simpa [at_] using read⟩
       | some v =>
-        obtain ⟨i,d,at_d,is,num,reads⟩ := known.named p v at_
+        obtain ⟨i,d,at_d,-,is,num,reads⟩ := known.named p v at_
         obtain ⟨z,checked,wrapped,is_z⟩ := back v (by omega)
         refine Gives.step fun w wide => Gives.step fun j minus => Gives.step fun e got => Gives.step fun offsets' pushes => Gives.ret ?_
         obtain rfl : UScalar.cast .Usize v = w := by simpa [lift] using wide
@@ -369,14 +395,14 @@ theorem described {T : Type} (it : core.iter.traits.iterator.Iterator T N) (iter
   rw [is_z] at at_d puts
   have lt := (List.getElem?_eq_some_iff.1 at_d).1
   have moved : ∀ v text, Belongs has'.records.val table v text → Belongs (has'.records.val.set (number.val - 1) { d with parent_name_offsets := offsets }) table v text := by
-    rintro v text ⟨i,e,at_e,is,num,reads⟩
+    rintro v text ⟨i,e,at_e,pos,is,num,reads⟩
     by_cases y : i = number.val - 1
     · subst y
       rw [at_d] at at_e
       obtain rfl := Option.some.inj at_e
-      exact ⟨_,_,List.getElem?_set_self lt,is,num,reads⟩
-    · exact ⟨i,e,by rw [List.getElem?_set_ne (Ne.symm y)]; exact at_e,is,num,reads⟩
-  refine ⟨⟨fun i e at_ => ?_,fun n v at_ => ?_,by rw [puts]; simpa using known.few⟩,⟨fun v x h => ?_,fun _ h => h,List.prefix_rfl⟩,d,at_d,offsets,puts _,read⟩
+      exact ⟨_,_,List.getElem?_set_self lt,pos,is,num,reads⟩
+    · exact ⟨i,e,by rw [List.getElem?_set_ne (Ne.symm y)]; exact at_e,pos,is,num,reads⟩
+  refine ⟨⟨fun i e at_ => ?_,fun n v at_ => ?_,by rw [puts]; simpa using known.few,fun i e at_ => ?_⟩,⟨fun v x h => ?_,fun _ h => h,List.prefix_rfl⟩,rfl,d,at_d,offsets,puts _,read⟩
   · dsimp only at at_
     rw [puts] at at_
     by_cases y : i = number.val - 1
@@ -389,6 +415,14 @@ theorem described {T : Type} (it : core.iter.traits.iterator.Iterator T N) (iter
   · dsimp only
     rw [puts]
     exact moved _ _ (known.named n v at_)
+  · dsimp only at at_
+    rw [puts] at at_
+    by_cases y : i+1 = number.val - 1
+    · rw [← y,List.getElem?_set_self (by rw [y]; exact lt)] at at_
+      obtain rfl := Option.some.inj at_
+      exact known.each i d (by rw [y]; exact at_d)
+    · rw [List.getElem?_set_ne (Ne.symm y)] at at_
+      exact known.each i e at_
   · dsimp only
     rw [puts]
     exact moved _ _ h

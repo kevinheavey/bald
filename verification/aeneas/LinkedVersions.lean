@@ -23,11 +23,27 @@ theorem Rightly.more {base : Nat} {l l' : List (needs.Need N)} {want : ((DsoId �
   | inl a => exact Has.more here grows
   | inr given => exact here
 
-/-- A reference of an LLD link can be weak. All others are firm. -/
-def ofProvided (lld : Bool) (want : core.result.Result (DsoId × N) Std.U16) : ((DsoId × N) × Bool) ⊕ Std.U16 :=
+/-- A reference of an LLD link is weak if no file has a strong one. All others are firm. -/
+def firm {σ : Type} [Foreign σ] (lld : Bool) (globals : List (bald_resolve_types.Global (σ := σ))) (g : bald_input_types.GlobalId) : Bool :=
+  !lld || (globals[g.val]?).any fun x => x.strong != 0#u32
+
+def ofProvided (firm : Bool) (want : core.result.Result (DsoId × N) Std.U16) : ((DsoId × N) × Bool) ⊕ Std.U16 :=
   match want with
-  | .Ok a => .inl (a,!lld)
+  | .Ok a => .inl (a,firm)
   | .Err n => .inr n
+
+/-- What the symbols ask for, in their order. -/
+def asked {σ : Type} [Foreign σ] (uses : needs.Uses (σ := σ) N) : List (((DsoId × N) × Bool) ⊕ Std.U16) :=
+  List.zipWith (fun r g => ofProvided (firm uses.lld uses.globals.val g) r) uses.provided.val uses.dynsyms.val
+
+theorem strong_right {σ : Type} [Foreign σ] (x : bald_resolve_types.Global (σ := σ)) :
+    Gives (bald_resolve_types.Global.strong_ref x) fun o => o.isNone → x.strong = 0#u32 := by
+  unfold bald_resolve_types.Global.strong_ref
+  split
+  · exact Gives.ret fun _ => by assumption
+  · exact Gives.ret fun h => by cases h
+  · exact Gives.ret fun h => by cases h
+  · exact Gives.step fun _ _ => Gives.step fun _ _ => Gives.ret fun h => by cases h
 
 def ofAlias : Option (DsoId × N) → ((DsoId × N) × Bool) ⊕ Std.U16
   | some a => .inl (a,true)
@@ -118,12 +134,12 @@ theorem symbols_numbered {σ : Type} [Foreign σ] {l0 : List (needs.Need N)} {ha
     (goes : Goes bytes base start all l0 has table.val) (uses : needs.Uses (σ := σ) N) (paired : uses.dynsyms.val.length = uses.provided.val.length)
     (mem : ∀ a, core.result.Result.Ok a ∈ uses.provided.val → all a) (symbols : alloc.vec.Vec Std.U16) :
     Gives (needs.number_symbols inst table has uses symbols) fun r => r.1 = .Ok () →
-      Done bytes base start all symbols.val l0 (uses.provided.val.map (ofProvided uses.lld)) r.2.1 r.2.2.1 r.2.2.2 := by
+      Done bytes base start all symbols.val l0 (asked uses) r.2.1 r.2.2.1 r.2.2.2 := by
   unfold needs.number_symbols needs.number_symbols_loop
   simp only [core.slice.Slice.iter,core.iter.traits.iterator.Iterator.zip.trait_default,core.iter.traits.iterator.Iterator.zip.default,
     SharedSlice.Insts.CoreIterTraitsCollectIntoIteratorSharedIter.into_iter,bind_ok]
   refine Gives.loops (fun x => x.1.fst.slice = uses.provided ∧ x.1.snd.slice = uses.dynsyms ∧ x.1.snd.i = x.1.fst.i ∧
-    Done bytes base start all symbols.val l0 ((uses.provided.val.take x.1.fst.i).map (ofProvided uses.lld)) x.2.1 x.2.2.1 x.2.2.2) ?_
+    Done bytes base start all symbols.val l0 ((asked uses).take x.1.fst.i) x.2.1 x.2.2.1 x.2.2.2) ?_
     ⟨rfl,rfl,rfl,goes,[],by simp,by simp⟩
   rintro ⟨⟨it,other⟩,table,has,symbols'⟩ ⟨same,same',along,done⟩
   dsimp only at same same' along done ⊢
@@ -136,7 +152,10 @@ theorem symbols_numbered {σ : Type} [Foreign σ] {l0 : List (needs.Need N)} {ha
   | none =>
     obtain ⟨rfl,rfl⟩ : none = o ∧ _ = it' := by simpa using got
     refine Gives.ret fun _ => ?_
-    rw [List.take_of_length_le (same ▸ (ends rfl).1)] at done
+    rw [List.take_of_length_le (by
+      have := (ends rfl).1
+      rw [same] at this
+      simp [asked]; omega)] at done
     exact done
   | some version =>
     obtain ⟨at_,i_⟩ := more version rfl
@@ -152,8 +171,11 @@ theorem symbols_numbered {σ : Type} [Foreign σ] {l0 : List (needs.Need N)} {ha
       omega
     | some global =>
       obtain ⟨rfl,rfl⟩ : some (version,global) = o ∧ _ = it' := by simpa using got
-      have wants : (uses.provided.val.take it1.i).map (ofProvided uses.lld) = (uses.provided.val.take it.i).map (ofProvided uses.lld) ++ [ofProvided uses.lld version] := by
-        rw [i_,List.take_add_one,at_]; simp
+      have at_g : uses.dynsyms.val[it.i]? = some global := by
+        have := (more2 global rfl).1
+        rwa [same',along] at this
+      have wants : (asked uses).take it1.i = (asked uses).take it.i ++ [ofProvided (firm uses.lld uses.globals.val global) version] := by
+        rw [i_,List.take_add_one]; simp [asked,List.getElem?_zipWith,at_,at_g]
       have along' : it2.i = it1.i := by rw [i_,(more2 global rfl).2,along]
       cases version with
       | Err given =>
@@ -169,12 +191,24 @@ theorem symbols_numbered {σ : Type} [Foreign σ] {l0 : List (needs.Need N)} {ha
           rw [wants]
           refine done.next (pushed _ push) goes' grows ?_
           obtain ⟨k,x,at_k,v,num,flags⟩ := here
-          refine ⟨k,x,at_k,v,num,fun firm => flags ?_⟩
+          refine ⟨k,x,at_k,v,num,fun firm_ => flags ?_⟩
           cases weak with
           | false => rfl
           | true =>
-            have : uses.lld = false := by simpa using firm
-            simp [this] at chosen
+            exfalso
+            unfold firm at firm_
+            cases lld : uses.lld with
+            | false => simp [lld] at chosen
+            | true =>
+              simp only [lld,ite_true] at chosen
+              obtain ⟨i,index,rest⟩ := bound chosen
+              obtain ⟨g,read,rest⟩ := bound rest
+              obtain ⟨o,ran,is⟩ := bound rest
+              obtain rfl : UScalar.cast .Usize global = i := by simpa [bald_input_types.GlobalId.index] using index
+              have at_g := NumberedVersions.read_at _ read
+              rw [show (UScalar.cast .Usize global).val = global.val by simp] at at_g
+              have none_ : o.isNone := by simpa [core.option.Option.is_none] using is
+              simp [lld,at_g,strong_right g _ ran none_] at firm_
         · exact Gives.step fun r1 err => Gives.ret fun h => absurd h (failed _ _ err ())
 end
 
