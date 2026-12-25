@@ -22,10 +22,14 @@ structure VersionRule where
 namespace VersionRule
 
 def exact (r : VersionRule) := match r.pattern with
-  | .literal _ => true
-  | .glob _ => false
+  | .literal _ | .cppLiteral _ => true
+  | .glob _ | .cppGlob _ => false
 
-def star (r : VersionRule) := r.pattern == .glob [.star]
+def star (r : VersionRule) := r.pattern == .glob [.star] || r.pattern == .cppGlob [.star]
+
+theorem star_eq {r : VersionRule} (native : r.pattern.cpp = false) : r.star = (r.pattern == .glob [.star]) := by
+  unfold star
+  cases eq : r.pattern <;> simp_all [VersionPattern.cpp]
 
 def matchesName (r : VersionRule) (name : Name) := r.pattern.test name
 
@@ -128,8 +132,8 @@ def ordered (items : List String) : Bool :=
   let scopes := (items.zip items.tail).filterMap fun (s,t) => if t == ":" then some s else none
   scopes.isEmpty || items[1]? == some ":" && [["global"],["local"],["global","local"]].contains scopes
 
-def parse (text : String) (lld : Bool := false) : Except String VersionScript := do
-  let mut tokens ← linkage (← tokenize text)
+def ofTokens (words : List String) (lld : Bool) : Except String VersionScript := do
+  let mut tokens ← linkage words
   let count := tokens.count "}"
   need (count > 0 && count < 0x7fff) "invalid version script node count"
   let mut nodes := []
@@ -167,6 +171,64 @@ def parse (text : String) (lld : Bool := false) : Except String VersionScript :=
   need tokens.isEmpty "unexpected tokens after version script"
   return ⟨true,lld,nodes.reverse,rules.reverse.flatten⟩
 
+def parse (text : String) (lld : Bool := false) : Except String VersionScript := do ofTokens (← tokenize text) lld
+
+/-- The patterns in the blocks for C++, and the script with a name of its own for each of them. Two colons belong to the name around them. -/
+private def foreign : List String → Except String (List String × List (VersionPattern × VersionPattern))
+  | [] => pure ([],[])
+  | "extern" :: "\"C++\"" :: "{" :: rest => do
+    let items := rest.takeWhile (· != "}")
+    need (items.length < rest.length) "unterminated version script linkage block"
+    let (tail,known) ← foreign (rest.drop items.length)
+    let (names,known) ← (words "" items).foldrM (init := ([],known)) fun word (names,known) => do
+      if word == ";" then return (word::names,known)
+      let quoted := word.startsWith "\""
+      let p ← VersionPattern.parse false quoted (ascii (if quoted then ((word.drop 1).dropEnd 1).toString else word))
+      -- No name in a file has this first byte.
+      let own := s!"\u0001{known.length}"
+      return (s!"\"{own}\"" :: names,(.literal (ascii own),p.foreign) :: known)
+    return ("extern" :: "\"C\"" :: "{" :: names ++ tail,known)
+  | x :: xs => do
+    let (tail,known) ← foreign xs
+    return (x::tail,known)
+termination_by xs => xs.length
+decreasing_by all_goals simp_all [List.length_drop] <;> omega
+where words (word : String) : List String → List String
+  | ":" :: ":" :: rest => words (word ++ "::") rest
+  | ";" :: rest => (if word.isEmpty then [";"] else [word,";"]) ++ words "" rest
+  | x :: rest => words (word ++ x) rest
+  | [] => if word.isEmpty then [] else [word]
+
+/-- Read a script that can have patterns for C++ names. -/
+def read (text : String) (lld : Bool) : Except String VersionScript := do
+  let words ← tokenize text
+  if !words.contains "\"C++\"" then return ← ofTokens words lld
+  need (!lld) "extern \"C++\" in LLD's mode, which spells C++ names in its own way"
+  let (words,known) ← foreign words
+  let s ← ofTokens words lld
+  return {s with rules := s.rules.map fun r => {r with pattern := (known.lookup r.pattern).getD r.pattern}}
+
+theorem read_eq {text : String} {words : List String} {lld : Bool} (tokens : tokenize text = .ok words) (plain : words.contains "\"C++\"" = false) :
+    read text lld = parse text lld := by
+  simp only [read,parse,tokens,bind,Except.bind,plain]
+  rfl
+
+/-- Whether it has patterns for C++ names. -/
+def cpp (s : VersionScript) : Bool := s.rules.any (·.pattern.cpp)
+
+/-- The rules for a name. -/
+def about (s : VersionScript) (name : Name) : List VersionRule :=
+  let spelled := if s.cpp then VersionPattern.spelled name else name
+  s.rules.filter fun r => r.pattern.testWith name spelled
+
+theorem about_eq (s : VersionScript) (name : Name) : s.about name = s.rules.filter (·.matchesName name) := by
+  refine List.filter_congr fun r mem => ?_
+  unfold VersionRule.matchesName VersionPattern.test
+  by_cases foreign : r.pattern.cpp = true
+  · rw [show s.cpp = true from List.any_eq_true.mpr ⟨r,mem,foreign⟩]
+    simp [foreign]
+  · cases eq : r.pattern <;> simp_all [VersionPattern.testWith,VersionPattern.cpp]
+
 /-- The first literal match wins. Within each wildcard class BFD
 prefers the last matching global. LLD prefers the last matching node.
 A bare star is a fallback after all more specific wildcards. -/
@@ -180,7 +242,7 @@ def choose (rules : List VersionRule) (lld : Bool) : Option VersionRule :=
   (rules.find? VersionRule.exact).or ((globs false).or (globs true))
 
 def select (s : VersionScript) (base : Name) (v : Option Version) : Option VersionRule :=
-  let rs := s.rules.filter (·.matchesName base)
+  let rs := s.about base
   match v with
   | none => choose rs s.lld
   | some x =>
