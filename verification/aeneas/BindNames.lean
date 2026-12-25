@@ -215,10 +215,44 @@ theorem Whole.undefined {on : Nat → Contents} {d : BaldStage.Demand} {b : Bald
       rw [spelled,← name_,eq,win] at this
       cases this
 
+/-- **Claim 81 about the result, `Bound`**, for one choice of the reference's own names. What it takes from the untranslated steps
+is in `Whole`. `defsym` holds by `Settled.defsym`, and `groups` by `groups_exact` in BindLost, for links without
+sections that follow others (SHF_LINK_ORDER). -/
+theorem Whole.claimed {on : Nat → Contents} {d : BaldStage.Demand} {b : BaldStage.Binding α} {i : LinkResolve.Input} {ps : List LinkObjects.Part}
+    (w : Whole spell inputs on infos after route d raw held us m lost b i ps) {opt : LinkObjects.LinkOptions} (decoded : BaldStage.Decoded d opt i ps)
+    (selected : ∀ n, some n ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot → n ∈ m.slots ∨ m.note = some n)
+    (note : ∀ (n : Nat) (b : ByteArray) (f : FileInfo) (j : Nat) (s : Symbol), m.note = some n → held[n]? = some b →
+      Relr.Elf.Objects.readInfoAs 8 1 b = .ok f → f.symbols[j]? = some s → LinkReference.Targets.Defines s = false)
+    (defsym : ∀ a ∈ d.request.options.definitions, ∃ (k : Nat) (u : _), b.globals[k]? = some u ∧ Spells u a.name.bytes ∧
+      u.def ≠ .WeakUndef ∧ u.def ≠ .DeferredUndef)
+    (full : ∀ u ∈ b.globals, ¬Spells u [])
+    (groups : ∀ file sec u, us[file]? = some u → sec < u.file.sections.val.length → (∃ p ∈ ps, p.block.id = m.section file sec) →
+      b.dropped file sec = (LinkResolve.discarded i).contains (m.section file sec)) :
+    BaldStage.Bound d raw us m b opt i ps where
+  names file sym s use global := by
+    obtain ⟨g,of,same,_⟩ := w.names use global
+    exact ⟨g,of,.inl same⟩
+  undefined supplied g mem gone s named t win := by
+    obtain ⟨ms,ys,members,ok⟩ := decoded.read
+    obtain ⟨j,at_⟩ := List.getElem?_of_mem mem
+    have static_ : LinkReference.Targets.Static d.reading := by unfold LinkReference.Equivalence.Demand.reading; cases d.mode <;> simp [LinkReference.Targets.Static]
+    have none_ := w.undefined static_ ok (w.contents _ ⟨ms,members,rfl⟩) selected note (fun a ma => by
+      obtain ⟨defs,hidden,rfl,_,own⟩ := supplied
+      rcases List.mem_append.mp ma with ma | ma
+      · exact defsym a ma
+      · obtain ⟨u,mu,made,x,nx,eq⟩ := (own a.name.bytes).mpr ⟨a,ma,rfl⟩
+        obtain ⟨k,there⟩ := List.getElem?_of_mem mu
+        exact ⟨k,u,there,⟨x,nx,eq.symm⟩,by simp [made],by simp [made]⟩) at_ ⟨s,named,rfl⟩ (fun e => full g mem ⟨s,named,e⟩) gone
+    rw [none_] at win; cases win
+  groups file sec u has inside part := by
+    rw [groups file sec u has inside part,List.contains_iff_mem]
+    exact ⟨id,.group⟩
+
 #print axioms place_of
 #print axioms Carried.of
 #print axioms Whole.names
 #print axioms Whole.single
 #print axioms from_
 #print axioms Whole.undefined
+#print axioms Whole.claimed
 end BindFinish
