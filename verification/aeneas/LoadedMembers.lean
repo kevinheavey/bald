@@ -132,7 +132,7 @@ theorem members_exact (w : World (σ := σ) members m raise a us place) {V : Tab
         · exact ih mem
     · obtain ⟨p,mp,rfl⟩ := List.mem_map.1 mem
       exact (ready p mp).toStands
-  exact (DrainRun.drain_exact (command xs fun x mem => (w.seated.members x).mpr (each x mem)) w.seated w.once w.base none_ drain (fun q mem => ⟨all q mem,stands q mem⟩) covers reference o).trans (at'.flag i o here).symm
+  exact (DrainRun.drain_exact (command xs fun x mem => (w.seated.members x).mpr (each x mem)) w.seated w.once w.base w.free none_ drain (fun q mem => ⟨all q mem,stands q mem⟩) covers reference o).trans (at'.flag i o here).symm
 #print axioms members_exact
 end
 end LoadedMembers

@@ -123,6 +123,7 @@ theorem drain_calm {why : Bool} : DrainLoop.Calm members names () () why raise a
 theorem world : SegmentServe.World (σ := Unit) members () raise archives units place where
   seated := seated
   base := built _ _
+  free := rfl
   distinct := distinct
   once k e h := (plain_entry h).2
   leads t _ _ _ := leads t

@@ -425,6 +425,13 @@ def Cause : Option (Option Nat) :=
   | .ok (o,_) => some (o.bind fun c => match c.2 with | .File f => some f.val | _ => none)
   | _ => none
 
+/-- Whether a reference from input 0 to the archive after it is blocked, and one from the last archive to the first. -/
+def Near : Option (Bool × Bool) :=
+  let order := { Providers.order with skip_backward := true }
+  match (do ok (← order.blocks 3#usize 0#usize,← order.blocks 1#usize 3#usize)).match with
+  | .ok r => some r
+  | _ => none
+
 end Queue
 
 abbrev PickFirst := Providers.PickFirst
@@ -465,6 +472,7 @@ abbrev LaterNext := Queue.Behind
 abbrev MemberNew := Queue.Index
 abbrev EntryDup := Queue.Twice
 abbrev DrainContest := Queue.Contest
+abbrev SkipNear := Queue.Near
 abbrev WitnessRound := Queue.Cause
 abbrev WitnessDrain := Queue.Cause
 

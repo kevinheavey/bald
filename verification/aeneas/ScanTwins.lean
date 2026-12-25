@@ -209,9 +209,9 @@ theorem moved_exact (s : Seated a us place) (b : Built a a.base) {size : Nat →
         obtain ⟨mi,rfl,num⟩ := index_new (i := x) (by omega) h8
         obtain ⟨blocks,h9,run⟩ := bound run
         have free : blocks = false := by
-          unfold bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.blocks at h9
-          simp only [b.free,Bool.false_eq_true,ite_false] at h9
-          exact (ok_inj h9).symm
+          have near := s.back b (i := x) (j := j) (by rw [same_]; exact fc) fo
+          rw [decide_eq_false (by omega)] at near
+          exact (ok_inj ((MemberReference.blocks_near b.ready.gnu near).symm.trans h9)).symm
         subst free
         cases ok_inj run
         subst now_

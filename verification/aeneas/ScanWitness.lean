@@ -185,7 +185,6 @@ theorem same_pick (one two : Std.U8) (e : Name) (i : Std.Usize) : (table one two
 
 theorem built (one two : Std.U8) : Built archives (table one two) where
   plain := rfl
-  free := rfl
   ready := ⟨rfl, rfl, length_.2.trans length_.1.symm⟩
   within i o h := by
     show i < order.rank.val.length

@@ -376,14 +376,16 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   of the loop and one round, and that of [`members_exact`](../verification/aeneas/DrainWitness.lean) one step of the drain. The second
   found that `members_exact` had said nothing: `Calm` asked for something of every state that a step can reach, and `Batch` could
   reach states that the Rust never makes. [DrainKeeps](../verification/aeneas/DrainKeeps.lean) now proves what a step keeps. The
-  examples have no name in several archives, no late reference, and no reference in a member. `Made` has no example.
+  examples have no name in several archives, no late reference, and no reference in a member. The table
+  of that link is also [made as `Made` says](../verification/aeneas/TableWitness.lean), from one shard written down by hand.
 - How many links of the survey meet the assumptions of `scan_loads` was counted on 25 December 2026 in GNU mode, with tests put into the Rust
   for this and not kept. `settle_in_scan_order` ran in the 66 links with a C library. All that was tested holds in 54 of them: the 24
   static ones, which load 423 to 767 members, and 30 that load none. The other 12 fail:
   - The six Rust links without a static C library fail because a group defines a name after its first provider (`group_shadows`). It is
     empty in their first run of the scan and not in the last, which decides.
-  - All eight links that write a shared library, two of them among those six, fail because `skip_backward` is set. No reference was `blocked`
-    in them, so `Built.free` asks for more than the proof should need.
+  - All eight links that write a shared library, two of them among those six, failed because `skip_backward` is set. `scan_loads` no longer
+    asks that it isn't: a reference that Bald queues does not lead back, so it is never `blocked`. `members_exact` still asks it. So 60
+    links pass these tests now, and the six Rust links don't.
 
   The tests looked at the table (default versions, `skip_backward`, a plugin), a linker script, `read_definitions`, COMMON symbols in members,
   each queued reference (`upgrade_common`, `blocked`, `expression`, late, not from a file), an open reference that leads back to an earlier

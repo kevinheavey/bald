@@ -191,11 +191,11 @@ theorem rowed_exact {rank : Nat → Nat} {α : Type} {arch : Nat → Option α} 
 
 /-- What the archive scan and the drain assume about the table, for one that `build_table` made. -/
 theorem built_exact {rank : Nat → Nat} {arch : Nat → Option Str} (m : Made a o spell parts) (seat : ScanSeat.Built a.base.order rank arch) (plain : a.base.default_guards.entries = [])
-    (free : a.base.order.skip_backward = false) (gnu : a.base.order.lld = false)
+    (gnu : a.base.order.lld = false)
     (within : ∀ i o, a.file i = some o → i < a.base.order.rank.val.length) (sub : ∀ i o, a.member i = some o → a.file i = some o) :
     Built a a.base :=
   have h := table_lists m (rowed_exact (by rw [m.start]; exact seat.same) seat.starts m.start)
-  ⟨plain, free, ⟨gnu, rfl, seat.same⟩, within, sub, h.1, h.2.1, h.2.2, rfl, fun _ _ => rfl⟩
+  ⟨plain, ⟨gnu, rfl, seat.same⟩, within, sub, h.1, h.2.1, h.2.2, rfl, fun _ _ => rfl⟩
 
 #print axioms table_lists
 #print axioms built_exact
