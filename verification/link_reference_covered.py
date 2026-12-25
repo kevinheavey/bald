@@ -75,9 +75,70 @@ LARGER = {
                   "import (\n\t\"fmt\"\n\t\"net\"\n\t\"os/user\"\n)\n\n"
                   "func main() {\n\tu, _ := user.Current()\n\ta, _ := net.LookupHost(\"localhost\")\n\tfmt.Println(C.twice(21), u.Uid, a)\n}\n",
 }
+# A shared library and a program that uses all that it exports, with the features that need rules of their own in a dynamic link.
+SHARED = {
+    "api.h": "#ifdef __cplusplus\nextern \"C\" {\n#endif\n#define API __attribute__((visibility(\"default\")))\n"
+             "API extern int shared_count; API extern __thread int shared_thread; API extern const char *const shared_text[2];\n"
+             "API int twice(int); API int chosen(int); API int old(int); API __attribute__((weak)) int maybe(int); API int apply(int (*)(int), int);\n"
+             "#ifdef __cplusplus\n}\n#endif\n",
+    "api.c": "#include \"api.h\"\n#include <stdio.h>\n#include <stdlib.h>\nint shared_count = 1; __thread int shared_thread = 7; const char *const shared_text[2] = {\"a\", \"b\"};\n"
+             "static __thread int hidden_thread; __attribute__((visibility(\"protected\"))) int guarded = 4; static int plain(int n) { return n+1; } static int other(int n) { return n+2; }\n"
+             "static int (*pick(void))(int) { return shared_text[0] ? plain : other; } int chosen(int) __attribute__((ifunc(\"pick\")));\n"
+             "__attribute__((constructor)) static void enter(void) { shared_count++; } __attribute__((destructor)) static void leave(void) { fflush(stdout); }\n"
+             "int twice(int n) { return 2*n+hidden_thread+guarded; } int old(int n) { return abs(n)+(maybe ? maybe(n) : 0); }\n"
+             "int apply(int (*f)(int), int n) { hidden_thread = n; return f(n)+f(shared_thread); }\n",
+    "versions.c": "__asm__(\".symver old_1,old@API_1\"); __asm__(\".symver old_2,old@@API_2\"); int old_1(int n) { return n; } int old_2(int n) { return -n; }\n"
+                  "int added(void) { return old_1(1)+old_2(2); } int inner(void) { return 9; }\n",
+    "versions.map": "API_1 { global: old; local: *; };\nAPI_2 { global: added; } API_1;\n",
+    "api.map": "API_1 { global: shared_*; twice; chosen; old; maybe; apply; local: *; };\n",
+    "api.cc": "#include <memory>\n#include <stdexcept>\n#include <string>\nstruct Shape { virtual ~Shape(); virtual std::string name() const; static int made; }; struct Failure : std::runtime_error { using runtime_error::runtime_error; };\n"
+              "template <class T> struct Holder { static inline T kept{}; }; thread_local std::string last; int Shape::made = 0;\n"
+              "Shape::~Shape() { made--; } std::string Shape::name() const { return last+Holder<std::string>::kept; }\n"
+              "std::shared_ptr<Shape> make(bool fail) { if (fail) throw Failure(\"no shape\"); Shape::made++; last = \"shape\"; return std::make_shared<Shape>(); }\n",
+    "cxx.map": "API { global: extern \"C++\" { make*; Shape::*; typeinfo*; vtable*; }; local: *; };\n",
+    "user.c": "#include \"api.h\"\n#include <math.h>\n#include <stdio.h>\nint maybe(int n) { return 5*n; } static int (*const kept[2])(int) = {twice, chosen};\n"
+              "int main(int n, char **v) { shared_thread += n; shared_count++; for (int i = 0; i < 2; i++) n += kept[i](n)+apply(chosen, i);\n"
+              "  return printf(\"%s %d %d %g\\n\", shared_text[1], old(n), shared_count, sqrt(n)) < 0; }\n",
+    "user.cc": "#include <iostream>\n#include <memory>\n#include <stdexcept>\n#include <string>\nstruct Shape { virtual ~Shape(); virtual std::string name() const; static int made; }; std::shared_ptr<Shape> make(bool);\n"
+               "struct Own : Shape { std::string name() const override { return \"own\"; } }; thread_local std::unique_ptr<Shape> mine;\n"
+               "int main() { mine = std::make_unique<Own>(); auto s = make(false); std::cout << s->name() << mine->name() << Shape::made << dynamic_cast<Own *>(s.get());\n"
+               "  try { make(true); } catch (const std::runtime_error &e) { std::cout << e.what() << std::endl; } }\n",
+    "pythonish.c": "#include <stdlib.h>\nextern int host_call(const char *, ...) __attribute__((weak)); extern int host_must(int); __attribute__((visibility(\"default\"))) void *module_init(void) {\n"
+                   "  host_must(3); return malloc(host_call ? host_call(\"x\") : 1); }\n",
+    "names.txt": "{ shared_count; twice; };\n",
+    "kept.txt": "twice\nchosen\n",
+    "user.rs": "#[link(name = \"api\")] extern \"C\" { fn twice(n: i32) -> i32; static shared_count: i32; }\n#[no_mangle] pub extern \"C\" fn maybe(n: i32) -> i32 { n }\n"
+               "fn main() { println!(\"{} {}\", unsafe { twice(4) }, unsafe { shared_count }); }\n",
+}
+# Small projects for build systems that choose the options themselves.
+PROJECTS = {
+    "cmake/CMakeLists.txt": "cmake_minimum_required(VERSION 3.16)\nproject(sample VERSION 1.2.3 LANGUAGES C CXX)\ninclude_directories(${CMAKE_SOURCE_DIR}/..)\n"
+                            "add_library(api SHARED ../api.c)\nset_target_properties(api PROPERTIES VERSION 1.2.3 SOVERSION 1 LINK_FLAGS \"-Wl,--version-script=${CMAKE_SOURCE_DIR}/../api.map\")\n"
+                            "add_library(cxx SHARED ../api.cc)\nadd_library(core STATIC ../library.c)\nadd_library(plugin MODULE ../pythonish.c)\nadd_executable(user ../user.c)\ntarget_link_libraries(user PRIVATE api m)\n"
+                            "add_executable(usercxx ../user.cc)\ntarget_link_libraries(usercxx PRIVATE cxx core)\nset_target_properties(usercxx PROPERTIES ENABLE_EXPORTS ON POSITION_INDEPENDENT_CODE ON INSTALL_RPATH \"$ORIGIN/../lib\")\n"
+                            "find_package(Threads REQUIRED)\nadd_executable(threads ../wide.cc)\nset_target_properties(threads PROPERTIES CXX_STANDARD 17)\ntarget_link_libraries(threads PRIVATE Threads::Threads ${CMAKE_DL_LIBS})\n",
+    "cargo/Cargo.toml": "[workspace]\n[package]\nname = \"sample\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[lib]\ncrate-type = [\"rlib\", \"cdylib\"]\n[profile.release]\ndebug = 1\nlto = \"thin\"\n",
+    "cargo/build.rs": "fn main() { println!(\"cargo:rustc-link-arg-bins=-Wl,-rpath,$ORIGIN\"); }\n",
+    "cargo/src/lib.rs": "#[no_mangle] pub extern \"C\" fn twice(n: i32) -> i32 { std::panic::catch_unwind(|| 2*n).unwrap_or(0) }\n#[test] fn right() { assert_eq!(twice(2), 4); }\n",
+    "cargo/src/main.rs": "fn main() { println!(\"{}\", sample::twice(3)); }\n",
+}
 MODES = {
     "default": [], "-no-pie": ["-no-pie"], "-pie": ["-pie"], "-static": ["-static"], "-static-pie": ["-static-pie"], "-shared": ["-shared", "-fPIC"],
 }
+
+
+# Why a link can be outside of the claim or get an error from the reference, in the order of how much there is to gain in real commands.
+# Remove a line when the claim takes such links.
+KNOWN = {
+    "LLD mode": "the claim is about GNU ld's rules",
+    "unshared ": "an option that the claim leaves out",
+    "patterns for C++ names": 'extern "C++" in a version script: nothing is proved about the text for a C++ name',
+    "another machine or a script": "an address for a section, which counts as a script",
+    "shared library in a static link": "--no-dynamic-linker and a shared library",
+    "needs link-time compilation": "-flto without machine code beside it",
+}
+# Stands for the linker that rustc takes if nobody says otherwise, which is LLD.
+DEFAULT = "(default linker)"
 
 
 def commands():
@@ -138,6 +199,101 @@ def larger():
         yield "Go", name, ["go", "build", *flags, "go"]
 
 
+def dynamic():
+    """Programs and shared libraries as compilers, distributions and build systems link them."""
+    # What a distribution or a build system adds to each link.
+    habits = {
+        "plain": [],
+        "Debian": ["-g", "-O2", "-flto=auto", "-ffat-lto-objects", "-Wl,-Bsymbolic-functions", "-Wl,-z,relro", "-Wl,-z,now"],
+        "Debian without LTO": ["-g", "-O2", "-fstack-protector-strong", "-Wl,-Bsymbolic-functions", "-Wl,-z,relro", "-Wl,-z,now"],
+        "Fedora": ["-O2", "-g", "-Wl,-z,relro", "-Wl,--as-needed", "-Wl,-z,pack-relative-relocs", "-Wl,-z,now", "-Wl,--build-id=sha1"],
+        "Arch": ["-O2", "-Wl,-O1", "-Wl,--sort-common", "-Wl,--as-needed", "-Wl,-z,relro", "-Wl,-z,now", "-Wl,-z,pack-relative-relocs"],
+        "openSUSE": ["-O2", "-g", "-Wl,--as-needed", "-Wl,--no-undefined", "-Wl,-z,now"],
+        "Nix": ["-O2", "-Wl,-rpath,/nix/store/lib", "-Wl,-z,relro", "-Wl,-z,now", "-Wl,-z,noexecstack"],
+        "Meson": ["-O3", "-Wl,--as-needed", "-Wl,--no-undefined", "-Wl,-O1", "-Wl,--start-group", "-lm", "-Wl,--end-group", "-Wl,-rpath,$ORIGIN/", "-Wl,-rpath-link,."],
+        "sections": ["-O2", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-Wl,-s"],
+        "lazy": ["-Wl,-z,lazy", "-Wl,-z,norelro", "-Wl,--hash-style=both", "-Wl,--disable-new-dtags", "-Wl,-rpath,/opt/lib"],
+        "split": ["-g", "-gsplit-dwarf", "-gz", "-Wl,--compress-debug-sections=zlib"],
+        "map": ["-Wl,-Map=any.map", "-Wl,--warn-common", "-Wl,--fatal-warnings", "-Wl,-z,separate-code", "-Wl,--no-copy-dt-needed-entries"],
+    }
+    shared = {
+        "plain": [], "soname": ["-Wl,-soname,libapi.so.1"], "defs": ["-Wl,-z,defs", "-Wl,--no-allow-shlib-undefined"], "symbolic": ["-Wl,-Bsymbolic"], "init": ["-Wl,-z,nodelete", "-Wl,-z,initfirst"],
+        "TLS descriptors": ["-mtls-dialect=gnu2"], "hidden": ["-fvisibility=hidden", "-Wl,--exclude-libs,ALL"],
+    }
+    for cc, cxx in (("gcc", "g++"), ("clang", "clang++")):
+        for name, habit in habits.items():
+            if cc == "clang" and "-flto=auto" in habit:
+                continue
+            # A library that calls its program leaves a name undefined, so not all of these can link.
+            more = [x for x in habit if x != "-Wl,--no-undefined"]
+            for how, extra in shared.items():
+                if how != "plain" and name not in ("plain", "Debian without LTO", "Arch") or cc == "clang" and how == "TLS descriptors":
+                    continue
+                yield "library", "-shared", [cc, "-shared", "-fPIC", *more, *extra, "api.c"]
+                yield "library", "-shared", [cxx, "-shared", "-fPIC", *more, *extra, "api.cc"]
+            yield "library with versions", "-shared", [cc, "-shared", "-fPIC", *more, "-Wl,--version-script=api.map", "api.c"]
+            yield "library with versions", "-shared", [cc, "-shared", "-fPIC", *more, "-Wl,-soname", "-Wl,libv.so.2", "-Wl,-version-script", "-Wl,versions.map", "versions.c"]
+            yield "library with versions", "-shared", [cxx, "-shared", "-fPIC", *more, "-Wl,--version-script,cxx.map", "api.cc"]
+            yield "module", "-shared", [cc, "-shared", "-fPIC", *more, "pythonish.c"]
+            for mode in ("default", "-no-pie", "-pie"):
+                yield "program", mode, [cc, *MODES[mode], *habit, "user.c", "-L.", "-lapi", "-lm"]
+                yield "program", mode, [cxx, *MODES[mode], *habit, "user.cc", "-L.", "-Wl,-rpath,.", "libcxx.so"]
+            if name in ("plain", "Fedora"):
+                yield "program", "default", [cxx, "-std=c++17", *habit, "-pthread", "wide.cc"]
+        # Options that some projects pass.
+        for more in (["-Wl,--dynamic-list=names.txt"], ["-rdynamic"], ["-Wl,--export-dynamic-symbol=maybe"], ["-Wl,--wrap=twice", "-Wl,--defsym=__wrap_twice=maybe"], ["-Wl,-u,twice"], ["-Wl,-e,main"],
+                     ["-Wl,--unresolved-symbols=ignore-in-shared-libs"], ["-Wl,--allow-shlib-undefined"], ["-Wl,-z,muldefs"], ["-Wl,--allow-multiple-definition"], ["-Wl,-z,max-page-size=65536"], ["-Wl,-z,common-page-size=4096"],
+                     ["-Wl,-z,noseparate-code"], ["-Wl,-z,stack-size=1048576"], ["-Wl,-z,ibt", "-Wl,-z,shstk"], ["-Wl,-z,cet-report=warning"], ["-Wl,-z,nocopyreloc"], ["-fPIE", "-mcmodel=large"], ["-Wl,-z,text"], ["-Wl,-z,origin"],
+                     ["-Wl,--no-dynamic-linker"], ["-Wl,-I/lib64/ld-linux-x86-64.so.2"], ["-Wl,-z,execstack"], ["-Wl,-S"], ["-Wl,-x"], ["-Wl,-X"], ["-Wl,-q"], ["-Wl,-t"], ["-Wl,--cref", "-Wl,-Map=/dev/null"], ["-Wl,--print-memory-usage"],
+                     ["-Wl,--sort-section=alignment"], ["-Wl,--print-gc-sections", "-Wl,--gc-sections"], ["-Wl,--stats"], ["-Wl,--verbose"], ["-Wl,-Ttext-segment=0x10000000", "-no-pie"], ["-Wl,-Ttext=0x10000000", "-no-pie"], ["-Wl,--package-metadata={\"type\":\"deb\"}"],
+                     ["-Wl,--copy-dt-needed-entries"], ["-Wl,--no-undefined-version"], ["-Wl,--error-unresolved-symbols"], ["-Wl,--no-warn-rwx-segments"], ["-Wl,--no-warn-execstack"], ["-Wl,-no-keep-memory"], ["-Wl,--no-relax"], ["-Wl,-Bstatic", "-Wl,-Bdynamic"],
+                     ["-Wl,-l:libapi.so"], ["-Wl,-init,twice", "-Wl,-fini,twice"], ["-Wl,--build-id=none"], ["-Wl,--build-id=0x1234"], ["-Wl,--build-id=md5"], ["-fuse-ld=bfd"], ["-fuse-ld=lld"], ["-flto"], ["-mno-direct-extern-access"]):
+            if cc == "clang" and more[0] in ("-flto", "-mno-direct-extern-access"):
+                continue
+            if more[0] == "-Wl,-z,nocopyreloc":
+                yield "program, one option", "-pie", [cc, *more, "-fPIC", "user.c", "-L.", "-lapi", "-lm"]
+            else:
+                yield "program, one option", "default", [cc, *more, "user.c", "-L.", "-lapi", "-lm"]
+        # libtool joins helper libraries, and hides names with a script that it writes.
+        yield "library", "-shared", [cc, "-shared", "-fPIC", "-DPIC", "library.c", "-Wl,--whole-archive", "libspare.a", "-Wl,--no-whole-archive", "-O2", "-Wl,-soname", "-Wl,libx.so.1"]
+        yield "library", "-shared", [cc, "-shared", "-fPIC", "-DPIC", "api.c", "-O2", "-Wl,-soname", "-Wl,libx.so.1", "-Wl,-retain-symbols-file", "-Wl,kept.txt"]
+        yield "library", "-shared", [cc, "-shared", "-fPIC", "-nostartfiles", "api.c"]
+    rust = ["rustc", "-Clinker-features=-lld"]
+    for more in ([], ["-O"], ["-O", "-Clto=fat"], ["-Cprefer-dynamic"], ["-Crelro-level=off"], ["-Crelro-level=partial"], ["-Cstrip=debuginfo", "-g"], ["-Csplit-debuginfo=packed", "-g"], ["-Clink-dead-code"],
+                 ["-Cforce-frame-pointers", "-Ctarget-cpu=x86-64-v3"], ["-Clink-arg=-Wl,--as-needed", "-Clink-arg=-Wl,-z,pack-relative-relocs"], ["-Clink-arg=-Wl,--export-dynamic"], ["-Crpath"]):
+        yield "Rust", "default", [*rust, *more, "main.rs"]
+        yield "Rust", "default", [*rust, *more, "wide.rs"]
+        yield "Rust", "default", [*rust, "-L.", *more, "user.rs"]
+        if "-Cprefer-dynamic" not in more:
+            yield "Rust", "-shared", [*rust, "--crate-type=cdylib", *more, "library.rs"]
+        if "-Clto=fat" not in more:
+            yield "Rust", "-shared", [*rust, "--crate-type=dylib", *more, "library.rs"]
+            yield "Rust", "-shared", [*rust, "--crate-type=proc-macro", *more, "macro.rs"]
+    yield "Rust with its default linker", "default", ["rustc", DEFAULT, "main.rs"]
+    yield "Rust with its default linker", "-shared", ["rustc", DEFAULT, "--crate-type=cdylib", "library.rs"]
+    for generator in ("Ninja", "Unix Makefiles"):
+        for build in ("Debug", "Release", "RelWithDebInfo", "MinSizeRel"):
+            for cc in ("gcc", "clang"):
+                yield "CMake", "any", ["cmake", generator, build, cc]
+    for more in ([], ["--release"], ["--tests"]):
+        yield "Cargo", "any", ["cargo", *more]
+
+
+def build(command, root, folder, prefix, env):
+    """The command that a build system runs for a sample, after one that prepares it."""
+    kind, *options = command
+    if kind == "go":
+        env.update(CGO_ENABLED="1", GOFLAGS="-mod=mod", GOCACHE=str(folder/"cache"), CC=f"gcc {prefix}")
+        return None, ["go", *options[:-1], "-o", folder/"out", "."], root/"go"
+    if kind == "cargo":
+        env.update(CARGO_TARGET_DIR=str(folder/"target"), RUSTFLAGS=f"-Clinker-features=-lld -Clink-arg={prefix}")
+        return None, ["cargo", "build", "--offline", *options], root/"cargo"
+    generator, build_type, cc = options
+    cxx = {"gcc": "g++", "clang": "clang++"}[cc]
+    return (["cmake", "-G", generator, f"-DCMAKE_BUILD_TYPE={build_type}", f"-DCMAKE_C_COMPILER={cc}", f"-DCMAKE_CXX_COMPILER={cxx}", f"-DCMAKE_C_FLAGS={prefix}", f"-DCMAKE_CXX_FLAGS={prefix}",
+             "-S", root/"cmake", "-B", folder/"build"], ["cmake", "--build", folder/"build"], root)
+
+
 def survey(job):
     """The answers about the links of one command, which is run in a directory of its own."""
     root, number, (kind, mode, command) = job
@@ -146,17 +302,23 @@ def survey(job):
     log = folder/"log"
     prefix = f"-B{root/'tools'}"
     env = {**os.environ, "SURVEY_LOG": str(log)}
-    if command[0] == "go":
-        env.update(CGO_ENABLED="1", GOFLAGS="-mod=mod", GOCACHE=str(folder/"cache"), CC=f"gcc {prefix}")
-        full = [*command[:-1], "-o", folder/"out", "."]
+    several = command[0] in ("go", "cargo", "cmake")
+    if several:
+        first, full, where = build(command, root, folder, prefix, env)
+        if first:
+            p = subprocess.run(first, cwd=where, capture_output=True, text=True, env=env)
+            require(p.returncode == 0, (first, p.stdout, p.stderr))
+    elif command[:2] == ["rustc", DEFAULT]:
+        # rustc puts the folder of its own LLD in front of a folder that its command names, so the C compiler has to name ours.
+        full, where = ["rustc", f"-Clinker={root/'tools'/'cc'}", *command[2:-1], "-o", folder/"out", command[-1]], root
     else:
         # The specs of musl's driver name files after the last option.
-        full = [command[0], *command[1:-1], f"-Clink-arg={prefix}" if command[0] == "rustc" else prefix, "-o", folder/"out", command[-1]]
-    p = subprocess.run(full, cwd=root/"go" if command[0] == "go" else root, capture_output=True, text=True, env=env)
+        full, where = [command[0], *command[1:-1], f"-Clink-arg={prefix}" if command[0] == "rustc" else prefix, "-o", folder/"out", command[-1]], root
+    p = subprocess.run(full, cwd=where, capture_output=True, text=True, env=env)
     rows = log.read_text().splitlines() if log.exists() else []
     shutil.rmtree(folder, ignore_errors=True)
-    require(rows and (command[0] == "go" or len(rows) == 1), (command, p.stderr, rows))
-    return [(kind, mode, command, answer + (", refused by GNU ld" if status != "0" else ""), route, reasons)
+    require(rows and (several or len(rows) == 1), (command, p.stderr, rows))
+    return [(kind, mode, command, answer + (", refused by the linker" if status != "0" else ""), route, reasons.strip())
             for answer, route, reasons, status in (row.split("\t") for row in rows)]
 
 
@@ -165,34 +327,47 @@ def main():
     parser.add_argument("survey", type=Path, help="the compiled LinkReferenceCoveredMain")
     parser.add_argument("--all", action="store_true", help="print a line for each link")
     parser.add_argument("--larger", action="store_true", help="link bigger programs and more languages instead, which takes a few minutes")
+    parser.add_argument("--dynamic", action="store_true", help="link dynamic programs and shared libraries as distributions and build systems do instead")
+    parser.add_argument("--minimum", type=float, default=0, metavar="PERCENT", help="fail if the claim covers a smaller part of the links")
     args = parser.parse_args()
-    totals, covered = Counter(), Counter()
+    totals, covered, surprises = Counter(), Counter(), []
     with tempfile.TemporaryDirectory() as root:
         root = Path(root)
-        (root/"go").mkdir()
-        for name, text in {**HOSTED, **FREE, **LARGER}.items():
+        for name, text in {**HOSTED, **FREE, **LARGER, **SHARED, **PROJECTS}.items():
+            (root/name).parent.mkdir(parents=True, exist_ok=True)
             (root/name).write_text(text)
+        for name, cc, source in (("libapi.so", "gcc", "api.c"), ("libcxx.so", "g++", "api.cc")):
+            subprocess.run([cc, "-shared", "-fPIC", "-o", name, source], cwd=root, check=True)
         for name, flags, sources in (("libfree.a", "rcs", ["more"]), ("libspare.a", "rcs", ["spare"]), ("libthin.a", "rcsT", ["more"])):
             for source in sources:
                 subprocess.run(["gcc", "-c", f"{source}.c", "-o", f"{source}-in-{name}.o"], cwd=root, check=True)
             subprocess.run(["ar", flags, name, *(f"{source}-in-{name}.o" for source in sources)], cwd=root, check=True)
         tools = root/"tools"
         tools.mkdir()
-        real = shutil.which("ld.bfd")
-        (tools/"ld").write_text(f"#!/bin/sh\nanswer=$('{args.survey.resolve()}' \"$@\")\n{real} \"$@\"\nstatus=$?\n"
-                                "printf '%s\\t%s\\n' \"$answer\" $status >> \"$SURVEY_LOG\"\nexit $status\n")
-        (tools/"ld").chmod(0o755)
+        for name, linker, flavor in (("ld", "ld.bfd", ""), ("ld.bfd", "ld.bfd", ""), ("ld.lld", "ld.lld", "--flavor ld.lld")):
+            (tools/name).write_text(f"#!/bin/sh\nanswer=$('{args.survey.resolve()}' {flavor} \"$@\" | tr '\\n' ' ')\n{shutil.which(linker)} \"$@\"\nstatus=$?\n"
+                                    "printf '%s\\t%s\\n' \"$answer\" $status >> \"$SURVEY_LOG\"\nexit $status\n")
+            (tools/name).chmod(0o755)
+        (tools/"cc").write_text(f"#!/bin/sh\nexec gcc -B{tools} \"$@\"\n")
+        (tools/"cc").chmod(0o755)
         with ThreadPoolExecutor(os.cpu_count()) as pool:
-            chosen = [c for c in (larger() if args.larger else commands()) if shutil.which(c[2][0])]
+            chosen = [c for c in (larger() if args.larger else dynamic() if args.dynamic else commands()) if shutil.which(c[2][0])]
             for rows in pool.map(survey, [(root, n, c) for n, c in enumerate(chosen)]):
                 for kind, mode, command, answer, route, reasons in rows:
                     totals[kind, mode, answer, route, reasons] += 1
                     covered[kind, answer] += 1
+                    # A link that no linker makes says nothing.
+                    if answer != "covered" and "refused" not in answer and not all(any(k in x for k in KNOWN) for x in ([reasons] if answer == "error" else reasons.split(", "))):
+                        surprises.append((" ".join(command), answer, reasons))
                     if args.all:
                         print(f"{' '.join(command)}\n    {answer}: {route} {reasons}", flush=True)
     for (kind, mode, answer, route, reasons), n in totals.items():
         print(f"{n:4}  {kind:12} {mode:12} {answer:8} {route}  [{reasons}]")
     print(dict(covered))
+    taken, made = sum(n for (_, answer), n in covered.items() if answer == "covered"), sum(n for (_, answer), n in covered.items() if "refused" not in answer)
+    print(f"The claim covers {taken} of {made} links that the linker makes")
+    require(not surprises, f"links outside of the claim for a reason that KNOWN does not have: {surprises}")
+    require(args.minimum*made <= 100*taken, f"the claim covers less than {args.minimum}% of the links")
 
 
 if __name__ == "__main__":
