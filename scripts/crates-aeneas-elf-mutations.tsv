@@ -744,6 +744,8 @@ HashShape	elf-hash	src/lib.rs	nbucket: (symbols / 4).max(1)	nbucket: (symbols / 
 SysvName	elf-hash	src/lib.rs	h = (h << 4).wrapping_add(u32::from(b));	h = (h << 3).wrapping_add(u32::from(b));	some 125371814	some 4198790	SysvHash	cstr
 SysvWhole	elf-hash	src/lib.rs	h = (h << 4).wrapping_add(b as u32);	h = (h << 3).wrapping_add(b as u32);	some 151363953	some 287121	SysvHash	whole
 SymbolHash	output-dyn-meta	src/lib.rs	index.checked_sub(1)	index.checked_sub(2)	[some 4, some 177670]	[some 2, some 177670]	HashNames	named
+SymbolSysvHash	output-dyn-meta	src/lib.rs	layout.dynsym_hashes[index - 1].elf	layout.dynsym_hashes[index - 1].gnu	[some 3, some 97]	[some 4, some 97]	SysvNames	asked
+SysvWords	output-dyn-meta	src/lib.rs	chains + i as usize * 4, head);	chains + i as usize * 4, head + 1);	some [3, 2, 0, 0, 0, 1]	some [3, 2, 0, 1, 1, 2]	SysvTable	written
 LibraryWeak	dynamic	dso-definitions:src/lib.rs	weak: sym.binding() == STB_WEAK	weak: sym.binding() != STB_WEAK	some true	some false	DsoRecords	filled_ok
 MapSettled	dynamic	dso-definitions:src/lib.rs	if !versioned && current.weak && !entry.weak {	if versioned && current.weak && !entry.weak {	some (some 1)	some (some 2)	DsoRecords	bind_all_ok
 NameDoubled	dynamic	src/lib.rs	name.get(at + 1) == Some(&b'@')	name.get(at) == Some(&b'@')	some false	some true	DsoLookup	definition_ok

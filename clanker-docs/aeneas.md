@@ -1212,12 +1212,17 @@ The suite replaced 379 Kani harnesses:
   this in turn. [SysvHash](../verification/aeneas/SysvHash.lean) proves the hash for the SysV table.
 - [GnuTable](../verification/aeneas/GnuTable.lean): the `.gnu.hash` table of a full link (`write_gnu_table`). If the function
   succeeds, the section holds a right table for the hashes that it asked for, whatever was there before: the header, the first
-  symbol of each bucket, the hashes with a mark at the end of each bucket, and both filter bits. It assumes the size and shape that
-  `GnuHashShape` gives, and is for 64-bit files. [HashNames](../verification/aeneas/HashNames.lean)
+  symbol of each bucket, the hashes with a mark at the end of each bucket, and both filter bits. It assumes a size and shape that
+  `GnuHashShape` gives (`usable` in [DynHashRefines](../verification/aeneas/DynHashRefines.lean)), and is for 64-bit files. [HashNames](../verification/aeneas/HashNames.lean)
   proves about the function that supplies these hashes (`gnu_hash_of`) that each is the hash of the symbol's own name, or the one that
   layout stored for it. [ExportTable](../verification/aeneas/ExportTable.lean) proves that layout stores the right ones. Given hashes of the names,
   [DynGnuTable](../verification/DynGnuTable.lean) proves that the reader of ELF files accepts the section, that every defined symbol is
   found through it by its name, and that no other row is in it.
+- [SysvTable](../verification/aeneas/SysvTable.lean): the `.hash` table (`write_sysv_table`), for every machine but s390x, which has words of eight bytes.
+  If the function succeeds, each bucket has the last symbol with such a hash, and each symbol leads to the one before it. The
+  section has to hold zeros before, also in a file that Bald overwrites: copying the inputs clears the gaps between them.
+  [SysvNames](../verification/aeneas/SysvNames.lean) proves that each hash is that of the symbol's own name, or the stored one.
+  [DynSysvTable](../verification/DynSysvTable.lean) proves that the reader of ELF files accepts such a table and finds every symbol through it.
 - [VersionTables](../verification/aeneas/VersionTables.lean): the three version tables of a full link. `write_symbol_versions`,
   `write_needs` and `write_definitions` fill a section of the right size with exactly the bytes that
   [DynWriter](dyn-writer.md) lists for the records, or `write_needs` and `write_definitions` fail because a count does not fit its 16 bits.

@@ -1,7 +1,7 @@
 import OutputDynMeta
 import LeFields
 
-/-! Small tables: the hashes 2, 4 and 3 in two buckets, from symbol 5 on, and versions of two libraries and of the file itself. -/
+/-! Small tables: the hashes 2, 4 and 3 in two buckets, from symbol 5 on, a `.hash` table, and versions of two libraries and of the file itself. -/
 open Aeneas Aeneas.Std Result
 open bald_output_dyn_meta
 namespace DynMetaCases
@@ -84,5 +84,19 @@ def SymbolHash : List (Option Nat) :=
     | .ok (.Ok h) => some h.val
     | _ => none
   [ask (slice [⟨1#u32,2#u32⟩,⟨3#u32,4#u32⟩]) 2#usize,ask (slice []) 1#usize]
+
+/-- The same for the `.hash` table. -/
+def SymbolSysvHash : List (Option Nat) :=
+  let ask := fun (stored : Slice bald_layout_types.DynamicSymbolHash) (i : Std.Usize) =>
+    match (elf_hash_of ⟨.X86_64,slice [],slice [0#u8,97#u8,0#u8],stored,none,none,1#u32,0#u32⟩ (slice [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,⟨1#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩]) i).match with
+    | .ok (.Ok h) => some h.val
+    | _ => none
+  [ask (slice [⟨1#u32,2#u32⟩,⟨3#u32,4#u32⟩]) 2#usize,ask (slice []) 1#usize]
+
+/-- The two buckets and four chain words of a `.hash` table for symbols 1 to 3, with the hashes 4, 3 and 0. -/
+def SysvWords : Option (List Nat) :=
+  match (write_sysv_table hashes (Slice.from (List.replicate 32 0#u8) (by simp; scalar_tac)) 2#u32 4#u32 ()).match with
+  | .ok (.Ok _,t) => some ((List.range 6).map fun i => LeFields.word t.val (8+4*i))
+  | _ => none
 
 end DynMetaCases

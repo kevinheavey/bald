@@ -86,7 +86,7 @@ compile_modules() {
     fi
     python3 ../scripts/compile-lean.py --deps --opt 1 "${dynamic_replays[@]}" "$@" \
         RelrDynamic RelrDynamicElf DynDirectory DynDependencies \
-        DynHash DynGnuTable DynVersionTypes DynVersion DynResolve DynTargets DynAbi DynApply DynObject DynGroup \
+        DynHash DynGnuTable DynSysvTable DynVersionTypes DynVersion DynResolve DynTargets DynAbi DynApply DynObject DynGroup \
         DynLookup DynContract DynLoaded DynLazy DynLazyGroup DynLifecycle DynTls DynTlsElf \
         DynIfunc DynIfuncElf DynCopy DynMixed DynMixedElf \
         DynSearch DynSearchVerify DynIncremental DynIncrementalPhysical DynWriterMir DynWriter \
