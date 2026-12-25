@@ -130,6 +130,28 @@ fn lld_link_defaults_differ_from_gnu_defaults() {
     assert_eq!(headers(&gnu_exe).dll_characteristics & TERMINAL_SERVER_AWARE, 0);
 }
 
+/// One thread hashed a large PDB's types in another way than several did, so
+/// its GUID, and with that the image, differed.
+#[test]
+fn a_large_pdb_is_the_same_from_one_thread() {
+    let Some(t) = fixture(&[]) else { return };
+    let source = "int main(void){ return 42; }\n";
+    let object = t.cc_flags("x86_64-pc-windows-msvc", "large.c", source, &["-g", "-gcodeview"]);
+    // Unused bytes past its end, a hole, only make its PDB seem large.
+    fs::File::options().write(true).open(&object).unwrap().set_len(700 << 20).unwrap();
+    let link = |threads: &str| {
+        let (image, pdb) = (t.path("large.exe"), t.path("large.pdb"));
+        let mut command = t.as_lld_link();
+        command.args(["/entry:main", "/nodefaultlib", "/debug", "/incremental:no"]).env("BALD_THREADS", threads);
+        run(command.path_arg("/out", &image).path_arg("/pdb", &pdb).arg(&object));
+        (fs::read(image).unwrap(), fs::read(pdb).unwrap())
+    };
+    let one = link("1");
+    for threads in ["2", "4"] {
+        assert!(link(threads) == one, "{threads} threads");
+    }
+}
+
 /// lld-link requires a DLL's entry point, `_DllMainCRTStartup` unless
 /// /ENTRY names another, and /NOENTRY lifts that. GNU-style links keep
 /// GNU ld's leniency.

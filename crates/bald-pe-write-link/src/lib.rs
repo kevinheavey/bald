@@ -69,12 +69,12 @@ fn background_pool(sources: &[bald_pdb_model::TypeSource<'_>]) -> Option<rayon::
     let bytes = bytes.saturating_add(servers.len().saturating_mul(TYPE_SERVER_BYTES));
     let workers = rayon::current_num_threads();
     let width = if cfg!(windows) {
-        if bytes < 128 << 20 { 0 } else { (workers * 2 / 3).max(1) }
+        if bytes < 128 << 20 || workers < 2 { 0 } else { (workers * 2 / 3).max(1) }
     } else {
         // Nothing lowers its threads' priority here, so they take only CPUs
         // the link's pool and the GUID's (`identity_pool`) leave idle.
         let idle = bald_execution::allowed_cpus().saturating_sub(workers + (workers / 4).clamp(1, 8));
-        if bytes < 16 << 20 || idle < workers / 2 { 0 } else { idle.min(workers) }
+        if bytes < 16 << 20 || workers < 2 || idle < workers / 2 { 0 } else { idle.min(workers) }
     };
     if width == 0 {
         return None;
@@ -207,7 +207,8 @@ where
     // Type graphs need no output addresses. Overlap their merge with COMDAT, GC and layout planning, joining
     // before either result is consumed. Error selection still prefers section planning. Small links gain too:
     // SQLite's MSVC link (240 KB of types) merged them in 1.1 ms after planning, all of it on the critical path.
-    let mut type_sources = if opts.pdb_path.is_some() && rayon::current_num_threads() > 1 {
+    // One thread gains nothing, but a large PDB's GUID of its contents covers the types as they are hashed here.
+    let mut type_sources = if opts.pdb_path.is_some() {
         // Of the objects the PDB has modules for (`pdb_hidden_objects`).
         let hidden = bald_pe_write_types::pdb_hidden_objects(objects.iter().map(|o| o.name.as_str()));
         metadata::type_sources(par, &objects[hidden..], !opts.gnu_symbols)?
