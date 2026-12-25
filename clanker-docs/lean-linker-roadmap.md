@@ -2544,12 +2544,14 @@ prove that they give `SystemEquivalentIf`. [The statements](claim-stages.md) are
   of the first half beside 9,686 for those of the second, but no proofs. It costs a theorem from `Realizes` to `Means`, the check of `Means` in the freestanding stages, and one way to choose files and
   sections in place of two. ROM overlays, scripts and other processors would stay with the first half. [Details](claim-stages.md#freestanding-links).
 
-**Two examples.** [One link](claim-stages.md#one-link-from-the-command-to-the-file) of two small objects is proved to be one that the claim is about, with a file that meets `Means`. It has no relocations, so many conditions hold there without saying
-much. [The second](claim-stages.md#a-link-with-a-library) calls a function of a library and has a GOT word and relocations for the loader. Bald has no part in either.
+**Three examples.** [One link](claim-stages.md#one-link-from-the-command-to-the-file) of two small objects is proved from the command to the output: the claim is about it, the Lean linker links it, the file meets `Means`, and
+`driver_system` applies to it. It has no relocations, so many conditions hold there without saying much. [The second](claim-stages.md#a-link-with-a-library) calls a function of a library and has a GOT word and relocations for the loader.
+[The third](claim-stages.md#a-shared-object) is a shared object with an export, a version, a constructor, thread-local data and `--gc-sections`. [All assumptions](claim-stages.md#a-driver-that-meets-all-assumptions) of the claim
+about a driver hold together, but for made-up functions, not for Bald's.
 
 **Next**
-1. That the last stage of the Lean linker succeeds for both links, so that they are `Linked`.
-2. `Faithful` and `Drives` for one of them.
+1. Examples that apply `driver_equivalent` (freestanding links) and `real_linked` (names in libraries), two theorems that no example applies yet.
+2. The audit and the last stage of the Lean linker for the other two links.
 3. Links in LLD mode, with the mode as a parameter of the claim. Only `Hands` leaves them out, and `Means` never reads the mode.
 
 **Done when** each stage has a tested statement, and the join is proved from them.
