@@ -54,6 +54,7 @@ fn plan(bytes: &[u8], gc: bool, safe_seh: bool) -> anyhow::Result<(u64, usize, u
         comdats: vec![],
         outsecs: vec![],
         out_index: FxHashMap::default(),
+        externals: Default::default(),
         placements: vec![
             objects[0]
                 .sections

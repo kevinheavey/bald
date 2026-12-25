@@ -616,92 +616,102 @@ fn decide<'link, T: ExtractionInput<'link>>(
 
             // Fixpoint: every loaded member's time is its earliest valid reference,
             // and no valid reference leaves its provider unloaded.
-            let best: Vec<AtomicU32> = (0..end).map(|_| AtomicU32::new(NONE)).collect();
-            let consistent = AtomicBool::new(true);
-            let ties = Mutex::new(Vec::new());
-            // Members whose own time a root or an earlier member's reference gives.
-            let led: Vec<AtomicBool> = (0..end).map(|_| AtomicBool::new(false)).collect();
-            // Whether another definer meets a reference to a loaded provider: that
-            // reference may have proposed the provider before the definer loaded.
-            let rivals = AtomicBool::new(false);
-            let check = |r: Reference<'_>, referrer: Option<u32>| match unmet(&time, r) {
-                // A member's hidden reference to a name a shared library defines
-                // (see above).
-                _ if r.local && r.name.entry.shared.load(Relaxed) != NONE => consistent.store(false, Relaxed),
-                Some(true) => {
-                    let provider = r.name.entry.first as usize;
-                    if time[provider].load(Relaxed) == NONE {
-                        consistent.store(false, Relaxed);
+            let prove = |par: &Par| -> Option<Vec<usize>> {
+                let best: Vec<AtomicU32> = (0..end).map(|_| AtomicU32::new(NONE)).collect();
+                let consistent = AtomicBool::new(true);
+                let ties = Mutex::new(Vec::new());
+                // Members whose own time a root or an earlier member's reference gives.
+                let led: Vec<AtomicBool> = (0..end).map(|_| AtomicBool::new(false)).collect();
+                // Whether another definer meets a reference to a loaded provider: that
+                // reference may have proposed the provider before the definer loaded.
+                let rivals = AtomicBool::new(false);
+                let check = |r: Reference<'_>, referrer: Option<u32>| match unmet(&time, r) {
+                    // A member's hidden reference to a name a shared library defines
+                    // (see above).
+                    _ if r.local && r.name.entry.shared.load(Relaxed) != NONE => consistent.store(false, Relaxed),
+                    Some(true) => {
+                        let provider = r.name.entry.first as usize;
+                        if time[provider].load(Relaxed) == NONE {
+                            consistent.store(false, Relaxed);
+                        }
+                        best[provider].fetch_min(r.at, Relaxed);
+                        let loaded = time[provider].load(Relaxed);
+                        if loaded == r.at && referrer.is_none_or(|at| at < loaded) && !led[provider].load(Relaxed) {
+                            led[provider].store(true, Relaxed);
+                        }
                     }
-                    best[provider].fetch_min(r.at, Relaxed);
+                    Some(false) => {
+                        if !r.name.definers.is_empty()
+                            && !rivals.load(Relaxed)
+                            && time[r.name.entry.first as usize].load(Relaxed) != NONE
+                        {
+                            rivals.store(true, Relaxed);
+                        }
+                    }
+                    None => ties.with(|ties| ties.push((r.name.entry.first as usize, r.at))),
+                };
+                par.iter(&roots_list).for_each(|&r| check(r, None));
+                let loaded: Vec<usize> =
+                    par.into_iter(0..end).filter(|&index| time[index].load(Relaxed) != NONE).collect();
+                par.iter(&loaded).for_each(|&index| {
+                    let at = time[index].load(Relaxed);
+                    for (name, local) in refs_of(index).iter().map(|r| r.get(&map)) {
+                        check(Reference { name, at: name.entry.first.max(at), local }, Some(at));
+                    }
+                });
+                let fixed = par.iter(&loaded).all(|&index| best[index].load(Relaxed) == time[index].load(Relaxed));
+                let ties = ties.into_inner();
+                let decided = ties.iter().all(|&(provider, at)| {
                     let loaded = time[provider].load(Relaxed);
-                    if loaded == r.at && referrer.is_none_or(|at| at < loaded) && !led[provider].load(Relaxed) {
-                        led[provider].store(true, Relaxed);
-                    }
-                }
-                Some(false) => {
-                    if !r.name.definers.is_empty()
-                        && !rivals.load(Relaxed)
-                        && time[r.name.entry.first as usize].load(Relaxed) != NONE
-                    {
-                        rivals.store(true, Relaxed);
-                    }
-                }
-                None => ties.with(|ties| ties.push((r.name.entry.first as usize, r.at))),
-            };
-            par.iter(&roots_list).for_each(|&r| check(r, None));
-            let loaded: Vec<usize> = par.into_iter(0..end).filter(|&index| time[index].load(Relaxed) != NONE).collect();
-            par.iter(&loaded).for_each(|&index| {
-                let at = time[index].load(Relaxed);
-                for (name, local) in refs_of(index).iter().map(|r| r.get(&map)) {
-                    check(Reference { name, at: name.entry.first.max(at), local }, Some(at));
-                }
-            });
-            let fixed = par.iter(&loaded).all(|&index| best[index].load(Relaxed) == time[index].load(Relaxed));
-            let ties = ties.into_inner();
-            let decided = ties.iter().all(|&(provider, at)| {
-                let loaded = time[provider].load(Relaxed);
-                loaded < at || (loaded == at && best[provider].load(Relaxed) == at)
-            });
-            if !(consistent.load(Relaxed) && fixed && decided) {
-                return None;
-            }
-            // Members that need each other keep each other's times even if what
-            // proposed the first of them was met after all. Then lld loads none.
-            let unled = |index: usize| !led[index].load(Relaxed);
-            if (rivals.load(Relaxed) || !ties.is_empty()) && loaded.iter().any(|&index| unled(index)) {
-                // What an earlier member's reference leads to is marked above:
-                // only members of the same time can lead to the others.
-                let at = |index: usize| time[index].load(Relaxed);
-                let open: FxHashSet<u32> = loaded.iter().copied().filter(|&index| unled(index)).map(at).collect();
-                let mut frontier: Vec<usize> =
-                    loaded.iter().copied().filter(|&index| !unled(index) && open.contains(&at(index))).collect();
-                while !frontier.is_empty() {
-                    frontier = par
-                        .iter(&frontier)
-                        .flat_map_iter(|&index| {
-                            let at = time[index].load(Relaxed);
-                            let mut next = Vec::new();
-                            for (name, local) in refs_of(index).iter().map(|r| r.get(&map)) {
-                                let provider = name.entry.first as usize;
-                                let r = Reference { name, at: name.entry.first.max(at), local };
-                                if time[provider].load(Relaxed) == r.at
-                                    && !led[provider].load(Relaxed)
-                                    && unmet(&time, r) == Some(true)
-                                    && !led[provider].swap(true, Relaxed)
-                                {
-                                    next.push(provider);
-                                }
-                            }
-                            next
-                        })
-                        .collect();
-                }
-                if loaded.iter().any(|&index| unled(index)) {
+                    loaded < at || (loaded == at && best[provider].load(Relaxed) == at)
+                });
+                if !(consistent.load(Relaxed) && fixed && decided) {
                     return None;
                 }
-            }
-            Some(loaded)
+                // Members that need each other keep each other's times even if what
+                // proposed the first of them was met after all. Then lld loads none.
+                let unled = |index: usize| !led[index].load(Relaxed);
+                if (rivals.load(Relaxed) || !ties.is_empty()) && loaded.iter().any(|&index| unled(index)) {
+                    // What an earlier member's reference leads to is marked above:
+                    // only members of the same time can lead to the others.
+                    let at = |index: usize| time[index].load(Relaxed);
+                    let open: FxHashSet<u32> = loaded.iter().copied().filter(|&index| unled(index)).map(at).collect();
+                    let mut frontier: Vec<usize> =
+                        loaded.iter().copied().filter(|&index| !unled(index) && open.contains(&at(index))).collect();
+                    while !frontier.is_empty() {
+                        frontier = par
+                            .iter(&frontier)
+                            .flat_map_iter(|&index| {
+                                let at = time[index].load(Relaxed);
+                                let mut next = Vec::new();
+                                for (name, local) in refs_of(index).iter().map(|r| r.get(&map)) {
+                                    let provider = name.entry.first as usize;
+                                    let r = Reference { name, at: name.entry.first.max(at), local };
+                                    if time[provider].load(Relaxed) == r.at
+                                        && !led[provider].load(Relaxed)
+                                        && unmet(&time, r) == Some(true)
+                                        && !led[provider].swap(true, Relaxed)
+                                    {
+                                        next.push(provider);
+                                    }
+                                }
+                                next
+                            })
+                            .collect();
+                    }
+                    if loaded.iter().any(|&index| unled(index)) {
+                        return None;
+                    }
+                }
+                Some(loaded)
+            };
+            // Only one plan can pass, but whether the relaxation finds it can
+            // depend on how its tasks interleave: a reference may propose its
+            // provider just before the definer that meets it is loaded.
+            prove(par).or_else(|| {
+                load_in_read_order(&map, &time, &roots_list, &refs_of);
+                prove(par)
+            })
         });
         let loaded = planned?;
 
@@ -730,6 +740,40 @@ fn decide<'link, T: ExtractionInput<'link>>(
             script_provided: None,
             script_definitions: Vec::new(),
         })
+    }
+}
+
+/// Set every member's load time as `decide`'s relaxation does, but take the
+/// references up one read point after another: those that load at an earlier
+/// point are then final. This finds the plan that lld's rules allow if there
+/// is one, whatever the relaxation's tasks proposed.
+#[cold]
+fn load_in_read_order<'m>(
+    map: &'m Map,
+    time: &[AtomicU32],
+    roots: &[Reference<'m>],
+    refs_of: &dyn Fn(usize) -> &'m [Ref],
+) {
+    time.iter().for_each(|time| time.store(NONE, Relaxed));
+    // What only `-u` or the entry asks for is taken up after the last input.
+    let mut waiting: Vec<Vec<Reference<'m>>> = vec![Vec::new(); time.len() + 1];
+    for &root in roots {
+        waiting[root.at as usize].push(root);
+    }
+    let unread = |name: Name<'_>| time[name.entry.first as usize].load(Relaxed) == NONE;
+    for at in 0..waiting.len() {
+        let mut ready = std::mem::take(&mut waiting[at]);
+        while let Some(reference) = ready.pop() {
+            if !unread(reference.name) || unmet(time, reference) == Some(false) {
+                continue;
+            }
+            let provider = reference.name.entry.first as usize;
+            time[provider].store(at as u32, Relaxed);
+            for (name, local) in refs_of(provider).iter().map(|r| r.get(map)).filter(|&(name, _)| unread(name)) {
+                let next = Reference { name, at: name.entry.first.max(at as u32), local };
+                if next.at as usize == at { ready.push(next) } else { waiting[next.at as usize].push(next) }
+            }
+        }
     }
 }
 

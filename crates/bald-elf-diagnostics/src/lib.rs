@@ -673,7 +673,7 @@ fn check_non_exported(
         }
         return Ok(());
     }
-    anyhow::bail!("{}", diagnostics.apply_error_limit(found).join("\n"));
+    anyhow::bail!("{}", diagnostics.apply_error_limit(found).join("\n\n"));
 }
 
 fn check_cross_references<'link>(

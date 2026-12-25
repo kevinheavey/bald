@@ -4,7 +4,7 @@ use bald_parallel_write::SharedMut;
 use bald_parallel_write::image::ImageMut;
 use rayon::prelude::*;
 
-use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR};
+use bald_elf_types::{Arch, SHF_EXECINSTR};
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Deletions;
@@ -182,9 +182,9 @@ fn write_gaps(par: &Par, output: SharedMut<'_, u8>, files: &[FileRef], layout: C
     }
     let mut veneer_spans: Vec<(usize, usize)> = stub_spans(layout.stubs).collect();
     // A linker-made section a script pattern put inside an executable one
-    // (`.plt` in `.text`) is no gap either: its own writer fills it.
-    let mut by_offset: Vec<&OutputSection> =
-        layout.outsecs.iter().filter(|s| s.flags & SHF_ALLOC != 0 && !s.is_nobits() && s.size > 0).collect();
+    // (`.plt` in `.text`) is no gap either: its own writer fills it, perhaps
+    // beside this one. `(COPY)` hosts are not even allocated.
+    let mut by_offset: Vec<&OutputSection> = layout.outsecs.iter().filter(|s| !s.is_nobits() && s.size > 0).collect();
     by_offset.sort_unstable_by_key(|s| (s.offset, std::cmp::Reverse(s.size)));
     let mut host: Option<&OutputSection> = None;
     for s in by_offset {

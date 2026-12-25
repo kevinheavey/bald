@@ -12,7 +12,7 @@ fn data(image: &[u8]) -> Vec<u8> {
 }
 
 /// GNU ld leaves a symbolic word of x86-64 at zero, and either linker's RISC-V output has no addends in place. LLD
-/// leaves the addend elsewhere. A patch wrote the addend for all of them.
+/// leaves the addend elsewhere, and in RISC-V's too if asked. A patch wrote the addend for all of them.
 #[test]
 fn a_patch_leaves_the_words_of_a_full_link() {
     let source = |size: usize| {
@@ -24,12 +24,13 @@ fn a_patch_leaves_the_words_of_a_full_link() {
         )
     };
     for target in ["x86_64-linux-gnu", "aarch64-linux-gnu", "riscv64-linux-gnu"] {
-        for flavor in ["ld.bfd", "ld.lld"] {
+        for (flavor, option) in [("ld.bfd", None), ("ld.lld", None), ("ld.lld", Some("--apply-dynamic-relocs"))] {
             let directory = fixture();
             let dir = directory.path();
             let flags = ["-target", target, "-O1", "-fPIC", "-ffunction-sections", "-fno-inline"];
             let args =
                 [&["-flavor", flavor][..], &INCREMENTAL_STATS, &["-shared", "--eh-frame-hdr", "code.o"]].concat();
+            let args: Vec<_> = args.into_iter().chain(option).collect();
             for size in [1, 60] {
                 clang_object(dir, "code", "c", source(size), &flags);
                 let log = link(dir, &args, false);
@@ -38,7 +39,7 @@ fn a_patch_leaves_the_words_of_a_full_link() {
             let patched = data(&linked_output(dir));
             link(dir, &args, true);
             let fresh = data(&bald_test_support_incremental::read_output(dir.join("scratch/out")).unwrap());
-            assert_eq!(patched, fresh, "{target} {flavor}");
+            assert_eq!(patched, fresh, "{target} {flavor} {option:?}");
         }
     }
 }

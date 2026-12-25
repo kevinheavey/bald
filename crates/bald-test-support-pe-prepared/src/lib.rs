@@ -31,6 +31,7 @@ pub fn empty_prepared() -> Prepared<'static> {
         outsecs: Default::default(),
         out_index: Default::default(),
         placements: Default::default(),
+        externals: Default::default(),
         traditional_import: None,
         directive_aliases: Default::default(),
         alternate_by_source: Default::default(),

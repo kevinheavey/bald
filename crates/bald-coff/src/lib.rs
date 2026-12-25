@@ -3,10 +3,10 @@ use anyhow::{Context, Result, bail};
 use bald_binary_read::FixedRecord;
 use bald_coff_directive_option::{DirectiveKinds, DirectiveOption};
 use bald_coff_types::{
-    CodeViewTypeSections, FileHeader, IMAGE_FILE_MACHINE_UNKNOWN, IMAGE_SCN_CNT_UNINITIALIZED_DATA, IMAGE_SCN_LNK_INFO,
-    IMAGE_SCN_LNK_REMOVE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_SECTION, IMAGE_SYM_CLASS_WEAK_EXTERNAL,
-    ObjectHeader, Reloc, RelocationTable, RelocationTableError, SYMBOL_SIZE, SectionHeader, Symbol, SymbolId,
-    SymbolRecord,
+    CodeViewTypeSections, FileHeader, IMAGE_FILE_MACHINE_UNKNOWN, IMAGE_SCN_CNT_UNINITIALIZED_DATA,
+    IMAGE_SCN_LNK_COMDAT, IMAGE_SCN_LNK_INFO, IMAGE_SCN_LNK_REMOVE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_SECTION,
+    IMAGE_SYM_CLASS_WEAK_EXTERNAL, ObjectHeader, Reloc, RelocationTable, RelocationTableError, SYMBOL_SIZE,
+    SectionHeader, Symbol, SymbolId, SymbolRecord,
 };
 use bald_error::{ResultExt as _, implementation::integer_context as int_context};
 use bald_error_core::ErrorKind;
@@ -38,6 +38,7 @@ pub struct CoffObject<'a> {
     symbol_records: &'a [u8],
     symbol_format: SymbolFormat,
     defined_external_count: usize,
+    comdat_sections: usize,
     string_table_off: usize,
     long_section_names: LongNames, // of the sections whose header's name starts with `/`
     droppable_sections: Vec<u8>,
@@ -63,10 +64,11 @@ pub struct CoffObject<'a> {
     non_gnu: bald_par::Once<bool>,
 }
 use bald_coff_directive_sources::SourceDirective as Directive;
+use bald_coff_index::comdats::Collector;
 use bald_coff_index::long_names::{LongNames, SectionName};
 use bald_coff_index::raw_sections::RawSectionsCache;
 use bald_coff_index::section_headers::SectionHeaders;
-use bald_coff_index::{Indexer, SectionFamilies, SymbolIndex, inline_name, symbols::Symbols};
+use bald_coff_index::{External, Indexer, SectionFamilies, SymbolIndex, inline_name, symbols::Symbols};
 use bald_coff_types::sections::long_name_offset;
 impl<'a> CoffObject<'a> {
     pub fn parse(name: impl Into<String>, data: &'a [u8]) -> bald_error_core::Result<CoffObject<'a>> {
@@ -125,6 +127,7 @@ impl<'a> CoffObject<'a> {
                 symbol_records: &[],
                 symbol_format,
                 defined_external_count: 0,
+                comdat_sections: 0,
                 string_table_off: 0,
                 long_section_names: LongNames::default(),
                 droppable_sections: Vec::new(),
@@ -265,6 +268,7 @@ impl<'a> ParsedHeaders<'a> {
         let mut symbols = vec![Symbol::placeholder(); nsym];
         let mut defined_external_count = 0usize;
         let mut index = Indexer::default();
+        let mut comdats = Collector::default();
         let mut i = 0;
         while i < nsym {
             let mut sym = if bigobj {
@@ -312,12 +316,16 @@ impl<'a> ParsedHeaders<'a> {
                 declare_section(&mut self.sections, &mut sym, strings.bytes)?;
             }
             index.note(i as u32, &sym);
+            let record = symbol_format as usize;
+            let sections = &self.sections;
+            let is_comdat = |section: usize| sections[section].characteristics & IMAGE_SCN_LNK_COMDAT != 0;
+            comdats.note(i as u32, &sym, is_comdat, || symbol_records.get((i + 1) * record..(i + 2) * record));
             symbols[i] = sym;
             // The array was initialized with empty placeholders, so auxiliary
             // slots already line up with their raw symbol-table indices.
             i = next;
         }
-        Ok((Symbols::indexed(symbols, index.finish()), defined_external_count))
+        Ok((Symbols::indexed(symbols, index.finish(), comdats.finish()), defined_external_count))
     }
     fn finish(self, (symbols, defined_external_count): (Symbols, usize)) -> Result<CoffObject<'a>> {
         let Self { name, data, header, sections, symbol_records, symbol_format, strings } = self;
@@ -330,6 +338,7 @@ impl<'a> ParsedHeaders<'a> {
         let mut codeview_sections = Vec::new();
         let mut guard_sections = Vec::new();
         let mut section_families = SectionFamilies::default();
+        let mut comdat_sections = 0;
         let mut directives = Vec::new();
         let mut directive_start = 0;
         let mut raw_directives = RawSectionsCache::default();
@@ -373,6 +382,7 @@ impl<'a> ParsedHeaders<'a> {
                 zero_backed.push(i as u32);
             }
             section_families.insert(families);
+            comdat_sections += usize::from(section.characteristics & IMAGE_SCN_LNK_COMDAT != 0);
             gnu_lto_sections |= section_name.starts_with(b".gnu.lto_");
             if section_name.starts_with(b".debug$") {
                 codeview_sections.push(i as u32);
@@ -397,6 +407,7 @@ impl<'a> ParsedHeaders<'a> {
             symbol_records,
             symbol_format,
             defined_external_count,
+            comdat_sections,
             string_table_off: strings.start,
             long_section_names,
             droppable_sections,
@@ -460,6 +471,10 @@ impl<'a> CoffObject<'a> {
     /// Each symbol's ID in name table `table`, if recorded for it.
     pub fn name_ids(&self, table: u64) -> Option<&[u32]> {
         self.name_ids.get().filter(|(recorded, _)| *recorded == table).map(|(_, ids)| &ids[..])
+    }
+    /// The name of the symbol at `index`.
+    pub fn symbol_name_of(&self, index: u32) -> &[u8] {
+        self.symbol_name(&self.symbols[index as usize])
     }
     pub fn symbol_name<'s>(&'s self, sym: &'s Symbol) -> &'s [u8] {
         let raw = &sym.name_raw;
@@ -528,8 +543,8 @@ impl<'a> CoffObject<'a> {
         self.symbols.index()
     }
     /// The external symbols and their indices, in order; `named_symbols` has the weak externals too.
-    pub fn externals(&self) -> impl Iterator<Item = (usize, &Symbol)> + Clone {
-        self.symbol_index().externals.iter().map(|&index| (index as usize, &self.symbols[index as usize]))
+    pub fn externals(&self) -> &[External] {
+        &self.symbol_index().externals
     }
     pub fn named_symbols(&self) -> impl Iterator<Item = (usize, &Symbol)> + Clone {
         self.symbol_index().named().map(|index| (index as usize, &self.symbols[index as usize]))
@@ -539,6 +554,9 @@ impl<'a> CoffObject<'a> {
     }
     pub fn defined_external_count(&self) -> usize {
         self.defined_external_count
+    }
+    pub fn comdat_sections(&self) -> usize {
+        self.comdat_sections
     }
     /// Section names use inline bytes or decimal/base64 string-table offsets.
     pub fn section_name<'s>(&'s self, sh: &'s SectionHeader) -> &'s [u8] {
@@ -828,59 +846,36 @@ fn section_bytes<'a>(data: &'a [u8], section: &SectionHeader) -> &'a [u8] {
 /// translation units), while two different fallbacks for one name are a link
 /// error regardless of whether that name is ultimately referenced.
 pub fn alternate_names<'a>(objects: impl IntoIterator<Item = &'a CoffObject<'a>>) -> Result<Vec<(&'a [u8], &'a [u8])>> {
+    let values = |object: &'a CoffObject<'a>| object.directive_values(DirectiveOption::AlternateName);
+    alternate_names_among(objects.into_iter().flat_map(|object| values(object).map(move |value| (object, value))))
+}
+/// [`alternate_names`], of the values of its directives.
+pub fn alternate_names_among<'a>(
+    values: impl IntoIterator<Item = (&'a CoffObject<'a>, &'a [u8])>,
+) -> Result<Vec<(&'a [u8], &'a [u8])>> {
     let mut mappings = Vec::new();
     let mut by_source: HashMap<&[u8], &[u8]> = HashMap::new();
-    for object in objects {
-        for value in object.directive_values(DirectiveOption::AlternateName) {
-            let (from, to) = key_value(object, "/ALTERNATENAME", value)?;
-            if let Some(&previous) = by_source.get(from) {
-                if previous != to {
-                    bail!(
-                        "conflicting /ALTERNATENAME for `{}`: `{}` and `{}`",
-                        String::from_utf8_lossy(from),
-                        String::from_utf8_lossy(previous),
-                        String::from_utf8_lossy(to)
-                    );
-                }
-                continue;
+    for (object, value) in values {
+        let (from, to) = key_value(object, "/ALTERNATENAME", value)?;
+        if let Some(&previous) = by_source.get(from) {
+            if previous != to {
+                bail!(
+                    "conflicting /ALTERNATENAME for `{}`: `{}` and `{}`",
+                    String::from_utf8_lossy(from),
+                    String::from_utf8_lossy(previous),
+                    String::from_utf8_lossy(to)
+                );
             }
-            by_source.insert(from, to);
-            mappings.push((from, to));
+            continue;
         }
+        by_source.insert(from, to);
+        mappings.push((from, to));
     }
     Ok(mappings)
 }
 
-/// Enforce `/FAILIFMISMATCH:key=value` directives from the live objects;
-/// unextracted archive members' directives do not count.
-pub fn validate_fail_if_mismatch(objects: &[CoffObject<'_>]) -> Result<()> {
-    let mut required: HashMap<Vec<u8>, (Vec<u8>, String)> = HashMap::new();
-    for object in objects {
-        for argument in object.directive_values(DirectiveOption::FailIfMismatch) {
-            let (key, value) = key_value(object, "/FAILIFMISMATCH", argument)?;
-            // Command-line options arrive as the command-line object.
-            let name = Some(&*object.name)
-                .filter(|n| !bald_coff_types::SyntheticObject::CommandLine.is(n))
-                .unwrap_or("cmd-line");
-            if let Some((previous, source)) = required.get(key) {
-                if previous != value {
-                    bail!(
-                        "/failifmismatch: mismatch detected for '{}':\n>>> {source} has value {}\n>>> {name} has value {}",
-                        String::from_utf8_lossy(key),
-                        String::from_utf8_lossy(previous),
-                        String::from_utf8_lossy(value)
-                    );
-                }
-                continue;
-            }
-            required.insert(key.to_vec(), (value.to_vec(), name.to_owned()));
-        }
-    }
-    Ok(())
-}
-
 /// Split a directive's `key=value` argument; both halves must be non-empty.
-fn key_value<'v>(object: &CoffObject<'_>, option: &str, argument: &'v [u8]) -> Result<(&'v [u8], &'v [u8])> {
+pub fn key_value<'v>(object: &CoffObject<'_>, option: &str, argument: &'v [u8]) -> Result<(&'v [u8], &'v [u8])> {
     match argument.iter().position(|&byte| byte == b'=') {
         Some(equal) if equal != 0 && equal + 1 != argument.len() => Ok((&argument[..equal], &argument[equal + 1..])),
         _ => bail!("{}: {option} has invalid argument `{}`", object.name, String::from_utf8_lossy(argument)),
@@ -931,6 +926,7 @@ pub trait SymbolNames: Send + Sync {
     /// How many IDs it has given: each is less.
     fn count(&self) -> usize;
     fn lookup(&self, name: &[u8]) -> Option<usize>;
+    fn name(&self, id: usize) -> Option<&[u8]>;
     /// `id`'s name's `bald_name_table::hash_slice`, where the table keeps it.
     fn hash(&self, id: usize) -> Option<u64> {
         let _ = id;

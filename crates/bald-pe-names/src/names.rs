@@ -46,6 +46,7 @@ impl<'a, V> Shard<'a, V> {
 /// A definition of a name for `from_groups_with_ids`.
 #[derive(Clone, Copy)]
 pub struct IdItem<'a, V> {
+    /// The name; one with an ID may be left empty, as the table has it.
     pub name: &'a [u8],
     /// The name's ID in the link's name table, or `NONE` if not known.
     pub id: u32,
@@ -91,6 +92,32 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
         names: &'a (dyn bald_coff::SymbolNames + 'a),
     ) -> Self {
         Self::from_groups_merging(par, groups, names, |_, _| {})
+    }
+    /// [`Self::from_groups_with_ids`] of names that each occur once, those
+    /// of the table with their IDs.
+    pub fn from_distinct(
+        par: &bald_par::Par,
+        groups: Vec<Vec<IdItem<'a, V>>>,
+        names: &'a (dyn bald_coff::SymbolNames + 'a),
+    ) -> Self {
+        let count: usize = groups.iter().map(Vec::len).sum();
+        assert!(count < NONE as usize, "fewer than 2^32 definitions");
+        let items = bald_parallel_write::par_flatten_with_capacity(par, groups, count + count / 16);
+        let at: Vec<AtomicU32> =
+            par.into_iter(0..names.count()).with_min_len(1 << 14).map(|_| AtomicU32::new(NONE)).collect();
+        let others: Vec<(&[u8], V)> = (par.iter(&items).enumerate())
+            .filter_map(|(position, item)| match at.get(item.id as usize) {
+                Some(at) => {
+                    let before = at.swap(position as u32, Relaxed);
+                    debug_assert_eq!(before, NONE, "a name occurs twice");
+                    None
+                }
+                None => Some((item.name, item.value)),
+            })
+            .collect();
+        let mut map = Self::from_groups(par, &[others], |_, _| {});
+        map.ids = Some(Ids { names, at, items });
+        map
     }
     /// `from_groups_with_ids`, merging each later definition of a name into
     /// the first, in order.
@@ -146,6 +173,10 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
         let mut map = Self::from_groups(par, &others, merge);
         map.ids = Some(Ids { names, at, items });
         map
+    }
+    fn name_of(&self, item: &IdItem<'a, V>) -> &'a [u8] {
+        let table = self.ids.as_ref().map(|ids| ids.names).filter(|_| item.name.is_empty());
+        table.and_then(|names| names.name(item.id as usize)).unwrap_or(item.name)
     }
     fn items(&self) -> &[IdItem<'a, V>] {
         self.ids.as_ref().map_or(&[], |ids| &ids.items)
@@ -380,12 +411,12 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
     /// Every name with its value, in no particular order.
     pub fn par_iter(&self, par: &bald_par::Par) -> impl ParallelIterator<Item = (&'a [u8], &V)> {
         (par.iter(&self.shards).flat_map_iter(|shard| shard.live().map(|entry| (entry.name, &entry.value))))
-            .chain(par.iter(self.items()).filter(|item| item.id != NONE).map(|item| (item.name, &item.value)))
+            .chain(par.iter(self.items()).filter(|item| item.id != NONE).map(|item| (self.name_of(item), &item.value)))
     }
     /// Every name with its value, without entering the worker pool.
     pub fn entries(&self) -> impl Iterator<Item = (&'a [u8], &V)> {
         (self.shards.iter().flat_map(|shard| shard.live().map(|entry| (entry.name, &entry.value))))
-            .chain(self.items().iter().filter(|item| item.id != NONE).map(|item| (item.name, &item.value)))
+            .chain(self.items().iter().filter(|item| item.id != NONE).map(|item| (self.name_of(item), &item.value)))
     }
     /// Change every value.
     pub fn for_each_value(&mut self, par: &bald_par::Par, change: impl Fn(&mut V) + Sync) {
@@ -440,6 +471,9 @@ mod tests {
         fn lookup(&self, name: &[u8]) -> Option<usize> {
             self.0.iter().position(|known| known == name)
         }
+        fn name(&self, id: usize) -> Option<&[u8]> {
+            self.0.get(id).map(Vec::as_slice)
+        }
         fn hash(&self, id: usize) -> Option<u64> {
             self.0.get(id).map(|name| hash(name))
         }
@@ -481,6 +515,20 @@ mod tests {
         assert_eq!((map.len(), map.values().count()), (21, 21));
         let mapped = bald_test_support_par::par(|par| map.filter_map(par, |value| (value != 44).then_some(value)));
         assert_eq!((mapped.len(), mapped.get(&known[30]), mapped.get(&known[4])), (20, Some(&30), None));
+    }
+
+    #[test]
+    fn distinct_names_come_from_the_table_where_it_has_them() {
+        let known: Vec<Vec<u8>> = (0..9).map(|i| format!("known-{i}").into_bytes()).collect();
+        let table = Table(known.clone());
+        let from_table = |id| IdItem { name: b"", id, value: id };
+        let groups = vec![vec![from_table(4), from_table(1)], vec![IdItem { name: b"other", id: NONE, value: 40 }]];
+        let map = bald_test_support_par::par(|par| NameMap::from_distinct(par, groups, &table));
+        let mut entries: Vec<_> = map.entries().map(|(name, &value)| (name, value)).collect();
+        entries.sort_unstable();
+        assert_eq!(entries, [(&b"known-1"[..], 1), (b"known-4", 4), (b"other", 40)]);
+        assert_eq!((map.get(b"known-4"), map.get(b"known-2"), map.get(b"other")), (Some(&4), None, Some(&40)));
+        assert_eq!(map.get_at(Some(1), b""), Some(&1));
     }
 
     #[test]

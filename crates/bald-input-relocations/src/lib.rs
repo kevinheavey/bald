@@ -36,6 +36,24 @@ pub struct RelaTables<'link> {
     /// [`Walked::check_deferred`]) before any scan or applier indexes by them.
     deferred: bool,
 }
+/// Cold views of one section after another, which share their slots: one table
+/// of zeros around a one, of which each view starts where its section needs it.
+#[derive(Default)]
+pub struct OneSection<'link>(&'link [u32]);
+impl<'link> OneSection<'link> {
+    /// The tables of an object of which only `section` has relocations.
+    pub fn tables(&mut self, storage: &'link LinkStorage, section: usize) -> RelaTables<'link> {
+        if self.0.len() <= 2 * section {
+            let middle = section.next_power_of_two();
+            self.0 = storage.with_arena(|arena| {
+                let slots = arena.slice(2 * middle + 1, 0u32);
+                slots[middle] = 1;
+                slots
+            });
+        }
+        RelaTables { slots: &self.0[self.0.len() / 2 - section..], tables: &[Relocations::Full(&[])], deferred: false }
+    }
+}
 impl<'link> RelaTables<'link> {
     pub const fn empty() -> Self {
         Self { slots: &[], tables: &[], deferred: false }
@@ -54,7 +72,7 @@ impl<'link> RelaTables<'link> {
             Self { slots, tables, deferred: false }
         })
     }
-    /// This cold view, made with [`Self::section`], with other rows.
+    /// This cold view, made with [`OneSection`], with other rows.
     pub fn with_rows(self, storage: &'link LinkStorage, rows: Relocations<'link>) -> Self {
         Self { tables: storage.with_arena(|arena| arena.copy_slice(&[rows])), ..self }
     }

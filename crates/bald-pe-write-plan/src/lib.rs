@@ -712,7 +712,7 @@ pub struct RecordedState {
     pub uses: Option<bald_pdb_uses::uses::UseTables<Vec<u8>>>,
 }
 
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Disposition {
     #[default]
@@ -722,7 +722,7 @@ pub enum Disposition {
     Collected,
 }
 /// Where an input section landed: (out-section index, offset within it).
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Placement {
     /// Statement sequence, retained when zero-sized inputs share offsets.
     /// `u32::MAX` in a section that `discard_by_script` dropped.

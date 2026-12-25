@@ -21,6 +21,9 @@ pub struct SectionPlan<'a> {
     pub outsecs: Vec<OutSec>,
     pub out_index: FxHashMap<&'a [u8], OutputSectionId>,
     pub placements: Vec<Placements>,
+    /// What the external symbols define and refer to, given those
+    /// placements; empty until gathered.
+    pub externals: bald_pe_externals::Externals<'a>,
     pub traditional_import: Option<TraditionalImportPlan>,
     /// What planning reports and continues past (`/FORCE:MULTIPLE`).
     pub warnings: Vec<bald_pe_warning::Warning>,
@@ -28,7 +31,19 @@ pub struct SectionPlan<'a> {
     pub deferred_merges: Vec<(&'a [u8], &'a [u8])>,
 }
 
-impl SectionPlan<'_> {
+impl<'a> SectionPlan<'a> {
+    /// Gather `externals` if that is still to be done.
+    pub fn gather_externals(
+        &mut self,
+        par: &bald_par::Par,
+        objects: &'a [bald_coff::CoffObject<'a>],
+        names: bald_coff::Names<'a>,
+    ) {
+        if self.externals.objects.len() != objects.len() {
+            self.externals = bald_pe_externals::Externals::new(par, objects, &self.placements, &self.comdats, names);
+        }
+    }
+
     /// Whether an input's `.edata` with contents is in the image.
     pub fn has_input_exports(&self, objects: &[bald_coff::CoffObject<'_>]) -> bool {
         let mut with_exports =

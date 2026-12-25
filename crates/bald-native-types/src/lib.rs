@@ -76,8 +76,11 @@ impl CliFailure {
         let mut rest: &[u8] = &bytes;
         while !rest.is_empty() {
             let end = rest.windows(2).position(|pair| pair == b"\n\n").map_or(rest.len(), |at| at + 2);
+            // Like LLD, leave a blank line only after an error of several lines.
+            let error = &rest[..end];
+            let one_line = error.strip_suffix(b"\n\n").is_some_and(|error| !error.contains(&b'\n'));
             let _ = write!(stderr, "{name}: {head} ");
-            let _ = stderr.write_all(&rest[..end]);
+            let _ = stderr.write_all(&error[..end - usize::from(one_line)]);
             rest = &rest[end..];
         }
         if !bytes.is_empty() {

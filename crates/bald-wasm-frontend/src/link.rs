@@ -404,7 +404,7 @@ fn link_impl<'a>(
         }
         if !missing.is_empty() {
             let errors = bald_wasm_gc_roots::missing_dependencies(missing, &stub_requirements, &objects);
-            return Err(bald_error::resolution(diagnostics.apply_error_limit(errors).join("\n")));
+            return Err(bald_error::resolution(diagnostics.apply_error_limit(errors).join("\n\n")));
         }
         timer.phase("wasm-partial-prepare");
         let features = features::collect_after(opts, &objects, &active, export_errors)?;

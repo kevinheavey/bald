@@ -371,11 +371,12 @@ fn plan_gaps(
     Ok(state)
 }
 
-// The file ranges of the loaded sections lying inside another section's.
+// The file ranges of the sections lying inside another section's. A script's
+// `(COPY)` section is not loaded, but can hold the linker's tables too.
 fn nested_ranges(outsecs: &[bald_layout_merge_types::OutputSection]) -> Vec<(u64, u64)> {
     let mut ranges: Vec<(u64, u64)> = outsecs
         .iter()
-        .filter(|o| o.flags & bald_elf_types::SHF_ALLOC != 0 && !o.is_nobits() && o.size != 0)
+        .filter(|o| !o.is_nobits() && o.size != 0)
         .map(|o| (o.offset.get(), (o.offset + o.size).get()))
         .collect();
     ranges.sort_unstable_by_key(|&(start, end)| (start, std::cmp::Reverse(end)));

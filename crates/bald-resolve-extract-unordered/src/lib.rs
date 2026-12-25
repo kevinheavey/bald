@@ -338,6 +338,44 @@ fn unmet(
     }
 }
 
+/// Visits the references of a member that loads at a read point.
+type References<'a, 'table> = dyn Fn(usize, usize, &mut dyn FnMut(Reference<'table>)) + 'a;
+
+/// Set every member's load time as `settle`'s relaxation does, but take the
+/// references up one read point after another: those that load at an earlier
+/// point are then final. This finds the plan that lld's rules allow if there
+/// is one, whatever the relaxation's tasks proposed.
+#[cold]
+fn load_in_read_order<'table>(
+    time: &[AtomicUsize],
+    roots: &[(usize, Reference<'table>)],
+    unmet: &dyn Fn(Reference<'table>) -> bool,
+    references: &References<'_, 'table>,
+) {
+    time.iter().for_each(|time| time.store(UNLOADED, Relaxed));
+    // Options' references are taken up after the last input.
+    let mut waiting: Vec<Vec<Reference<'table>>> = vec![Vec::new(); time.len() + 1];
+    for &(_, root) in roots {
+        waiting[root.at].push(root);
+    }
+    let unread = |r: &Reference<'_>| time[r.provider].load(Relaxed) == UNLOADED;
+    for at in 0..waiting.len() {
+        let mut ready = std::mem::take(&mut waiting[at]);
+        while let Some(reference) = ready.pop() {
+            if !unread(&reference) || !unmet(reference) {
+                continue;
+            }
+            time[reference.provider].store(at, Relaxed);
+            references(reference.provider, at, &mut |next| {
+                if unread(&next) {
+                    let list = if next.at == at { &mut ready } else { &mut waiting[next.at] };
+                    list.push(next);
+                }
+            });
+        }
+    }
+}
+
 /// Strong references inside archive members before the ordered drain's
 /// serial walk is worth planning around.
 const EXPOSED_REFERENCES: usize = 1 << 20;
@@ -557,136 +595,150 @@ where
     // can make it met after it loaded its own. Check the fixpoint: every
     // loaded member's time is its earliest still-valid reference, and no
     // valid reference leaves its provider unloaded.
-    let best: Vec<AtomicUsize> = (0..end).map(|_| AtomicUsize::new(UNLOADED)).collect();
-    // The cause lld would report: the earliest-ranked reference at that time.
-    let cause_rank: Vec<AtomicU64> = (0..end).map(|_| AtomicU64::new(u64::MAX)).collect();
-    let consistent = AtomicBool::new(true);
-    let ties = Mutex::new(Vec::new());
-    // Members whose own time a root or an earlier member's reference gives.
-    let led: Vec<AtomicBool> = (0..end).map(|_| AtomicBool::new(false)).collect();
-    // Whether another definer meets a reference to a loaded provider: that
-    // reference may have proposed the provider before the definer loaded.
-    let rivals = AtomicBool::new(false);
-    let check = |r: Reference<'table>, rank: u64, referrer: Option<usize>| match unmet(
-        (lazy, &events, &definers),
-        &time,
-        live_before,
-        r,
-    ) {
-        Some(true) => {
-            let loaded = time[r.provider].load(Relaxed);
-            if loaded == UNLOADED {
-                consistent.store(false, Relaxed);
-            }
-            lower(&best[r.provider], r.at);
-            if r.at == loaded {
-                lower_rank(&cause_rank[r.provider], rank);
-                if referrer.is_none_or(|at| at < loaded) && !led[r.provider].load(Relaxed) {
-                    led[r.provider].store(true, Relaxed);
+    let prove = || -> Option<(Vec<usize>, Vec<AtomicU64>, usize)> {
+        let best: Vec<AtomicUsize> = (0..end).map(|_| AtomicUsize::new(UNLOADED)).collect();
+        // The cause lld would report: the earliest-ranked reference at that time.
+        let cause_rank: Vec<AtomicU64> = (0..end).map(|_| AtomicU64::new(u64::MAX)).collect();
+        let consistent = AtomicBool::new(true);
+        let ties = Mutex::new(Vec::new());
+        // Members whose own time a root or an earlier member's reference gives.
+        let led: Vec<AtomicBool> = (0..end).map(|_| AtomicBool::new(false)).collect();
+        // Whether another definer meets a reference to a loaded provider: that
+        // reference may have proposed the provider before the definer loaded.
+        let rivals = AtomicBool::new(false);
+        let check = |r: Reference<'table>, rank: u64, referrer: Option<usize>| match unmet(
+            (lazy, &events, &definers),
+            &time,
+            live_before,
+            r,
+        ) {
+            Some(true) => {
+                let loaded = time[r.provider].load(Relaxed);
+                if loaded == UNLOADED {
+                    consistent.store(false, Relaxed);
+                }
+                lower(&best[r.provider], r.at);
+                if r.at == loaded {
+                    lower_rank(&cause_rank[r.provider], rank);
+                    if referrer.is_none_or(|at| at < loaded) && !led[r.provider].load(Relaxed) {
+                        led[r.provider].store(true, Relaxed);
+                    }
                 }
             }
+            Some(false) => {
+                if r.shared && !rivals.load(Relaxed) && time[r.provider].load(Relaxed) != UNLOADED {
+                    rivals.store(true, Relaxed);
+                }
+            }
+            // Whether its own order meets it is lld's alone; settled below.
+            None => ties.with(|ties| ties.push((r.provider, r.at))),
+        };
+        // The fixpoint check and the last read point lld reaches walk the same
+        // references: each loaded member's, once. The read point counts roots,
+        // and each loaded member's references that were unmet when it was walked
+        // (pushed, then popped); ambiguous pushes only if they could move it.
+        let (loaded, fixed, (pushed_end, unsure_end)) = on_plan_pool(par, |par| {
+            par.iter(&roots).for_each(|&(position, r)| check(r, position as u64, None));
+            let loaded: Vec<usize> =
+                par.into_iter(0..end).filter(|&member| time[member].load(Relaxed) != UNLOADED).collect();
+            let ends = (par.iter(&loaded))
+                .map(|&member| {
+                    let rank = (queue.len() + member) as u64;
+                    let walked = time[member].load(Relaxed);
+                    let (mut last, mut unsure) = (0, 0);
+                    for &member_ref in refs_of(member) {
+                        let r = member_ref.reference(walked);
+                        let (entry, provider, local) = (r.entry, r.provider, r.local);
+                        check(r, (rank << 24) | (member_ref.index as usize).min(0xff_ffff) as u64, Some(walked));
+                        // Any provider loaded before this walk defines the name.
+                        let mut loaded_before = time[provider].load(Relaxed) < walked;
+                        if r.shared {
+                            definers.visit(lazy, entry, |other| loaded_before |= time[other].load(Relaxed) < walked);
+                        }
+                        if live_before[provider] || loaded_before || r.met {
+                            continue;
+                        }
+                        if !r.eventful {
+                            last = last.max(provider.max(walked));
+                            continue;
+                        }
+                        match events.defined(lazy, entry, walked, local) {
+                            Some(false) => last = last.max(provider.max(walked)),
+                            Some(true) => {}
+                            None => unsure = unsure.max(provider.max(walked)),
+                        }
+                    }
+                    (last, unsure)
+                })
+                .reduce(|| (0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1)));
+            let fixed = par.iter(&loaded).all(|&member| best[member].load(Relaxed) == time[member].load(Relaxed));
+            (loaded, fixed, ends)
+        });
+        // A reference lld's own order might find met or unmet decides nothing
+        // when its provider loads by then anyway: earlier, or at that very time
+        // for a reference that certainly needs it.
+        let ties = ties.into_inner();
+        let decided = ties.iter().all(|&(provider, at)| {
+            let loaded = time[provider].load(Relaxed);
+            loaded < at || (loaded == at && best[provider].load(Relaxed) == at)
+        });
+        if !consistent.load(Relaxed) || !fixed || !decided {
+            return None;
         }
-        Some(false) => {
-            if r.shared && !rivals.load(Relaxed) && time[r.provider].load(Relaxed) != UNLOADED {
-                rivals.store(true, Relaxed);
+        // Members that need each other keep each other's times even if what
+        // proposed the first of them was met after all. Then lld loads none.
+        let unled = || loaded.iter().any(|&member| !led[member].load(Relaxed));
+        if (rivals.load(Relaxed) || !ties.is_empty()) && unled() {
+            // What an earlier member's reference leads to is marked above: only
+            // members of the same time can lead to the others.
+            let at = |member: usize| time[member].load(Relaxed);
+            let open: FxHashSet<usize> =
+                loaded.iter().copied().filter(|&member| !led[member].load(Relaxed)).map(at).collect();
+            let mut frontier: Vec<usize> = loaded
+                .iter()
+                .copied()
+                .filter(|&member| led[member].load(Relaxed) && open.contains(&at(member)))
+                .collect();
+            while !frontier.is_empty() {
+                frontier = on_plan_pool(par, |par| {
+                    (par.iter(&frontier))
+                        .flat_map_iter(|&member| {
+                            let mut next = Vec::new();
+                            references(member, time[member].load(Relaxed), &mut |r| {
+                                if time[r.provider].load(Relaxed) == r.at
+                                    && !led[r.provider].load(Relaxed)
+                                    && unmet((lazy, &events, &definers), &time, live_before, r) == Some(true)
+                                    && !led[r.provider].swap(true, Relaxed)
+                                {
+                                    next.push(r.provider);
+                                }
+                            });
+                            next
+                        })
+                        .collect()
+                });
+            }
+            if unled() {
+                return None;
             }
         }
-        // Whether its own order meets it is lld's alone; settled below.
-        None => ties.with(|ties| ties.push((r.provider, r.at))),
+        let now = roots_end.unwrap_or(0).max(pushed_end);
+        // lld raises events up to its last reference's own point; within a
+        // library's input that point depends on which reference came last.
+        let tied_end = events.1 && read_definitions.iter().any(|event| event.input == now && event.symbol > 0);
+        (unsure_end <= now && !tied_end).then_some((loaded, cause_rank, now))
     };
-    // The fixpoint check and the last read point lld reaches walk the same
-    // references: each loaded member's, once. The read point counts roots,
-    // and each loaded member's references that were unmet when it was walked
-    // (pushed, then popped); ambiguous pushes only if they could move it.
-    let (loaded, fixed, (pushed_end, unsure_end)) = on_plan_pool(par, |par| {
-        par.iter(&roots).for_each(|&(position, r)| check(r, position as u64, None));
-        let loaded: Vec<usize> =
-            par.into_iter(0..end).filter(|&member| time[member].load(Relaxed) != UNLOADED).collect();
-        let ends = (par.iter(&loaded))
-            .map(|&member| {
-                let rank = (queue.len() + member) as u64;
-                let walked = time[member].load(Relaxed);
-                let (mut last, mut unsure) = (0, 0);
-                for &member_ref in refs_of(member) {
-                    let r = member_ref.reference(walked);
-                    let (entry, provider, local) = (r.entry, r.provider, r.local);
-                    check(r, (rank << 24) | (member_ref.index as usize).min(0xff_ffff) as u64, Some(walked));
-                    // Any provider loaded before this walk defines the name.
-                    let mut loaded_before = time[provider].load(Relaxed) < walked;
-                    if r.shared {
-                        definers.visit(lazy, entry, |other| loaded_before |= time[other].load(Relaxed) < walked);
-                    }
-                    if live_before[provider] || loaded_before || r.met {
-                        continue;
-                    }
-                    if !r.eventful {
-                        last = last.max(provider.max(walked));
-                        continue;
-                    }
-                    match events.defined(lazy, entry, walked, local) {
-                        Some(false) => last = last.max(provider.max(walked)),
-                        Some(true) => {}
-                        None => unsure = unsure.max(provider.max(walked)),
-                    }
-                }
-                (last, unsure)
-            })
-            .reduce(|| (0, 0), |a, b| (a.0.max(b.0), a.1.max(b.1)));
-        let fixed = par.iter(&loaded).all(|&member| best[member].load(Relaxed) == time[member].load(Relaxed));
-        (loaded, fixed, ends)
+    // Only one plan can pass, but whether the relaxation finds it can depend
+    // on how its tasks interleave: a reference may propose its provider just
+    // before the definer that meets it is loaded.
+    let proved = prove().or_else(|| {
+        let unmet = |r: Reference<'_>| unmet((lazy, &events, &definers), &time, live_before, r) != Some(false);
+        load_in_read_order(&time, &roots, &unmet, &references);
+        prove()
     });
-    // A reference lld's own order might find met or unmet decides nothing
-    // when its provider loads by then anyway: earlier, or at that very time
-    // for a reference that certainly needs it.
-    let ties = ties.into_inner();
-    let decided = ties.iter().all(|&(provider, at)| {
-        let loaded = time[provider].load(Relaxed);
-        loaded < at || (loaded == at && best[provider].load(Relaxed) == at)
-    });
-    if !consistent.load(Relaxed) || !fixed || !decided {
+    let Some((loaded, cause_rank, now)) = proved else {
         return Ok(false);
-    }
-    // Members that need each other keep each other's times even if what
-    // proposed the first of them was met after all. Then lld loads none.
-    let unled = || loaded.iter().any(|&member| !led[member].load(Relaxed));
-    if (rivals.load(Relaxed) || !ties.is_empty()) && unled() {
-        // What an earlier member's reference leads to is marked above: only
-        // members of the same time can lead to the others.
-        let at = |member: usize| time[member].load(Relaxed);
-        let open: FxHashSet<usize> =
-            loaded.iter().copied().filter(|&member| !led[member].load(Relaxed)).map(at).collect();
-        let mut frontier: Vec<usize> =
-            loaded.iter().copied().filter(|&member| led[member].load(Relaxed) && open.contains(&at(member))).collect();
-        while !frontier.is_empty() {
-            frontier = on_plan_pool(par, |par| {
-                (par.iter(&frontier))
-                    .flat_map_iter(|&member| {
-                        let mut next = Vec::new();
-                        references(member, time[member].load(Relaxed), &mut |r| {
-                            if time[r.provider].load(Relaxed) == r.at
-                                && !led[r.provider].load(Relaxed)
-                                && unmet((lazy, &events, &definers), &time, live_before, r) == Some(true)
-                                && !led[r.provider].swap(true, Relaxed)
-                            {
-                                next.push(r.provider);
-                            }
-                        });
-                        next
-                    })
-                    .collect()
-            });
-        }
-        if unled() {
-            return Ok(false);
-        }
-    }
-    let now = roots_end.unwrap_or(0).max(pushed_end);
-    // lld raises events up to its last reference's own point; within a
-    // library's input that point depends on which reference came last.
-    let tied_end = events.1 && read_definitions.iter().any(|event| event.input == now && event.symbol > 0);
-    if unsure_end > now || tied_end {
-        return Ok(false);
-    }
+    };
     if bald_env::verify_unordered() {
         let before: Vec<bool> = live_before.to_vec();
         PLANNED.with(|planned| *planned = Some((before, loaded)));

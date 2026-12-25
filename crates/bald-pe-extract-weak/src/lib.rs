@@ -67,22 +67,27 @@ impl<'r, 'a> WeakInputs<'r, 'a> {
         // Almost no reference is to a weak name.
         let mut weak = vec![false; names.symbol_count()];
         first_weak.keys().for_each(|&id| weak[id] = true);
-        for ((object, symbols), &slot) in rows.zip(self.references) {
-            // Members committed before codegen loaded after the command line;
-            // their archive slot is not the arrival of their undefineds.
-            // A generated object's definitions stand for the original IR, but
-            // its newly emitted references arrive after the native weak aliases.
-            if object.origin.archive_name_len() != 0 {
-                continue;
-            }
-            for id in symbols.undefined.iter().filter(|&&id| weak[id]) {
-                if let Some(&weak) = first_weak.get(id)
-                    && let Some((archive, _)) = definers.get(*id).copied().flatten()
-                    && slot.max(archive) < weak
-                {
-                    first_weak.remove(id);
+        let earlier: Vec<Vec<usize>> = (par.iter(self.objects).zip(self.summaries).zip(self.references))
+            .map(|((object, symbols), &slot)| {
+                // Members committed before codegen loaded after the command line;
+                // their archive slot is not the arrival of their undefineds.
+                // A generated object's definitions stand for the original IR, but
+                // its newly emitted references arrive after the native weak aliases.
+                if object.origin.archive_name_len() != 0 {
+                    return Vec::new();
                 }
-            }
+                let queued = |id: &usize| {
+                    let first = if weak[*id] { first_weak.get(id) } else { None };
+                    let archive = |&weak: &usize| {
+                        definers.get(*id).copied().flatten().is_some_and(|(archive, _)| slot.max(archive) < weak)
+                    };
+                    first.is_some_and(archive)
+                };
+                symbols.undefined.iter().copied().filter(queued).collect()
+            })
+            .collect();
+        for id in earlier.into_iter().flatten() {
+            first_weak.remove(&id);
         }
         first_weak.into_keys().collect()
     }
@@ -97,19 +102,21 @@ pub fn intern_weak(
     names: &mut ArchiveNames<'_>,
 ) {
     let known = &*names;
-    let found: Vec<Vec<Option<usize>>> = (par.iter(objects).zip(summaries))
-        .map(|(object, symbols)| {
-            if symbols.weak_ids.get().is_some() {
-                return Vec::new();
-            }
+    let rest: Vec<usize> = (par.iter(objects).zip(summaries).enumerate())
+        .filter(|(_, (object, symbols))| {
             let weak = symbols.weak_indices.iter();
-            weak.map(|&index| known.lookup(object.symbol_name(&object.symbols[index]))).collect()
+            symbols.weak_ids.get().is_none()
+                && match weak.map(|&index| known.lookup(object.symbol_name(&object.symbols[index]))).collect() {
+                    Some(ids) => symbols.weak_ids.set(ids).is_err(),
+                    None => true,
+                }
         })
+        .map(|(at, _)| at)
         .collect();
-    for ((object, symbols), found) in objects.iter().zip(summaries).zip(found) {
+    for (object, symbols) in rest.into_iter().map(|at| (&objects[at], &summaries[at])) {
         symbols.weak_ids.get_or_init(|| {
-            (symbols.weak_indices.iter().zip(found))
-                .map(|(&index, id)| id.unwrap_or_else(|| names.intern(object.symbol_name(&object.symbols[index]))))
+            (symbols.weak_indices.iter())
+                .map(|&index| names.intern(object.symbol_name(&object.symbols[index])))
                 .collect()
         });
     }

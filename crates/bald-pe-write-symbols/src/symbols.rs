@@ -1,4 +1,4 @@
-use anyhow::{Result, bail};
+use anyhow::Result;
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
@@ -38,6 +38,7 @@ pub fn plan<'a>(
     imports: &[ShortImport],
     names: bald_coff::Names<'a>,
 ) -> Result<SymbolPlan<'a>> {
+    sections.gather_externals(par, objects, names);
     let script = opts.script_sections.as_ref();
     let stdcall = opts.stdcall;
     let gnu_ld = opts.gnu_ld;
@@ -52,8 +53,7 @@ pub fn plan<'a>(
     } = bald_pe_symbol_declarations::collect(
         par,
         objects,
-        &sections.placements,
-        |oi, si, name| sections.comdats[oi][si].is_some_and(|role| role.replaces_name(name)),
+        (&sections.placements, &sections.externals),
         opts.mingw_symbols(),
         !opts.lld_link,
         opts.leading_underscore(),
@@ -90,7 +90,7 @@ pub fn plan<'a>(
             }
         }
     }
-    let mut directive_aliases = bald_coff::alternate_names(objects)?;
+    let mut directive_aliases = bald_coff_distinct_directives::alternate_names(par, objects)?;
     let mut choices = bald_pe_weak::Selection::for_link(gnu_ld, prefer_nonzero_weak, opts.msvc_weak);
     if kinds.weak {
         choices.add_objects::<true>(par, objects, prefer_nonzero_weak, imports)?;
@@ -242,7 +242,7 @@ fn synthesize_runtime_list<'a>(
         target.has_raw = true;
         target.initialized_size = None;
         for placements in &mut sections.placements {
-            for placement in placements {
+            for placement in placements.each_mut() {
                 if !placement.dropped() && placement.out.index() == source {
                     placement.out = index;
                     placement.off += base;
@@ -253,7 +253,7 @@ fn synthesize_runtime_list<'a>(
         sections.outsecs[source].has_raw = false;
     }
     for object_placements in &mut sections.placements {
-        for placement in object_placements {
+        for placement in object_placements.each_mut() {
             if !placement.dropped() && placement.out == index {
                 placement.off += width;
             }
@@ -317,7 +317,7 @@ fn allocate_commons<'a>(
     absolutes: &FxHashSet<&[u8]>,
 ) -> Result<CommonLayout<'a>> {
     let mut commons = if keep_history {
-        bald_pe_common_chunks::collect(par, objects, &sections.placements, alignment, strict_absolutes)?
+        bald_pe_common_chunks::collect(par, objects, &sections.externals, alignment, strict_absolutes)?
     } else {
         // As in GNU ld, an absolute definition replaces a common too.
         let defined = |name: &[u8]| defined.contains_key(name) || absolutes.contains(name);
@@ -343,7 +343,7 @@ fn allocate_commons<'a>(
     if commons.is_empty() {
         return Ok(CommonLayout::default());
     }
-    let alignments = common_alignments(objects)?;
+    let alignments = common_alignments(objects);
     // lld-link aligns only a live DefinedCommon; a copy another definition
     // replaced keeps its own alignment.
     for (name, _, align, _) in commons.iter_mut().filter(|common| common.3) {
@@ -400,23 +400,17 @@ fn allocate_commons<'a>(
 }
 
 /// GNU tools record a common symbol's alignment as `-aligncomm:"name",log2`.
-pub fn common_alignments<'a>(objects: &'a [CoffObject<'a>]) -> Result<FxHashMap<&'a [u8], u64>> {
+pub fn common_alignments<'a>(objects: &'a [CoffObject<'a>]) -> FxHashMap<&'a [u8], u64> {
     let mut alignments = FxHashMap::default();
     for object in objects {
         for value in object.directive_values(bald_coff_directive_option::DirectiveOption::AlignComm) {
-            let parsed = bald_coff_directive_option::common_alignment(value);
             // GNU ld warned of what it cannot parse; lld-link refused it.
-            if parsed.is_none() && !bald_coff_directive_option::gnu_common_alignment(value) {
-                continue;
-            }
-            let Some((name, align)) = parsed else {
-                bail!("{}: invalid /ALIGNCOMM value `{}`", object.name, String::from_utf8_lossy(value));
-            };
+            let Some((name, align)) = bald_coff_directive_option::accepted_common_alignment(value) else { continue };
             let entry = alignments.entry(name).or_insert(align);
             *entry = (*entry).max(align);
         }
     }
-    Ok(alignments)
+    alignments
 }
 
 /// Looks up `name`, creating an empty output section if it does not exist.

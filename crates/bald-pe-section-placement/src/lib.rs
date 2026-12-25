@@ -4,6 +4,7 @@ use bald_coff::CoffObject;
 use bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA;
 use bald_parallel_write::SharedMut;
 use bald_pe_icf_types::folds::Folds;
+use bald_pe_placements::{Placements, Slots};
 use bald_pe_section_plan::{DefaultMerges, Discovered, SectionPlan, attributes::Overrides};
 use bald_pe_write_plan::{OutSec, Placement};
 use bald_pe_write_types::{InputSectionRef, OutputSectionId};
@@ -88,12 +89,13 @@ pub fn place_with_roots<'a>(
     discovered: Discovered<'a>,
     comdat_info: Vec<Vec<Option<bald_pe_comdat::Comdat<'a>>>>,
     folds: Folds,
-    (guard_cf, roots, names, arm64ec): (bool, &[&[u8]], bald_coff::Names<'_>, bool),
+    (guard_cf, roots, names, arm64ec): (bool, &[&[u8]], bald_coff::Names<'a>, bool),
     (default_merges, attributes): (DefaultMerges, &Overrides<'a>),
     slotted: Option<&rustc_hash::FxHashSet<String>>,
 ) -> Result<SectionPlan<'a>> {
+    let externals = bald_pe_externals::Externals::new(par, objects, &discovered.placements, &comdat_info, names);
     let aligned = if guard_cf {
-        guard::aligned(par, objects, &discovered.placements, &comdat_info, &folds, (roots, names)).0
+        guard::aligned(par, objects, &discovered.placements, &comdat_info, &folds, (roots, &externals)).0
     } else {
         Default::default()
     };
@@ -108,6 +110,7 @@ pub fn place_with_roots<'a>(
         outsecs,
         out_index,
         placements,
+        externals,
         traditional_import: None,
         warnings: Vec::new(),
         deferred_merges: Vec::new(),
@@ -212,14 +215,14 @@ pub fn place_with_roots<'a>(
         offsets
     };
     drop(needs);
-    let writers: Vec<SharedMut<'_, Placement>> = placements.iter_mut().map(|object| SharedMut::new(object)).collect();
+    let writers: Vec<_> = placements.iter_mut().map(Writer::of).collect();
     par.iter(&**contributions).zip(offsets).for_each(|(&(input, out, _), off)| {
-        let writer = writers[input.object().index()];
-        let section = input.section().index();
-        assert!(section < writer.len());
+        let Writer { slots, stored } = &writers[input.object().index()];
+        let slot = slots.get(input.section().index()).expect("a contribution has a placement");
+        assert!(slot < stored.len());
         // SAFETY: discovery lists each input section once, so each slot has
         // one writer, and the index is in bounds.
-        let placement = unsafe { &mut *writer.as_mut_ptr().add(section) };
+        let placement = unsafe { &mut *stored.as_mut_ptr().add(slot) };
         (placement.out, placement.off) = (out, off);
     });
     // Folded inputs are not contributions; each takes its representative's
@@ -232,13 +235,14 @@ pub fn place_with_roots<'a>(
             ..placements[representative.object().index()][representative.section().index()]
         })
         .collect();
-    let writers: Vec<SharedMut<'_, Placement>> = placements.iter_mut().map(|object| SharedMut::new(object)).collect();
+    let writers: Vec<_> = placements.iter_mut().map(Writer::of).collect();
     par.iter(&folds).zip(folded).for_each(|(&(input, _), placement)| {
-        let writer = writers[input.object().index()];
-        assert!(input.section().index() < writer.len());
+        let Writer { slots, stored } = &writers[input.object().index()];
+        let slot = slots.get(input.section().index()).expect("a folded section has a placement");
+        assert!(slot < stored.len());
         // SAFETY: each folded input is removed once, so each slot
         // has one writer, and the index is in bounds.
-        unsafe { writer.write(input.section().index(), placement) };
+        unsafe { stored.write(slot, placement) };
     });
 
     let word = gnu_idata.is_some().then_some(import_word);
@@ -264,6 +268,19 @@ fn attribute_conflicts(plan: &mut SectionPlan<'_>) {
             let found = format!("{chars:08X} and {:08X}", section.chars);
             plan.warnings.push(format!("multiple '{name}' sections found with different attributes ({found})").into());
         }
+    }
+}
+
+/// One object's placements, for several threads to write different ones.
+struct Writer<'p> {
+    slots: &'p Slots,
+    stored: SharedMut<'p, Placement>,
+}
+
+impl<'p> Writer<'p> {
+    fn of(placements: &'p mut Placements) -> Self {
+        let (slots, stored) = placements.stored_mut();
+        Self { slots, stored: SharedMut::new(stored) }
     }
 }
 

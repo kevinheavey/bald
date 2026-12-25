@@ -1,9 +1,10 @@
-mod gnu_order;
 use anyhow::{Context, Result, bail};
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_coff_types::{IMAGE_FILE_MACHINE_ARM64, IMAGE_SYM_UNDEFINED};
+use bald_pe_externals::Externals;
+use bald_pe_gnu_import_order as gnu_order;
 use bald_pe_import as import;
 use bald_pe_import_selection::{ImportSelection, add_import, import_of, select_import};
 use bald_pe_placements::Placements;
@@ -13,6 +14,7 @@ use bald_pe_write_types::OutputSectionId;
 use bstr::BString;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 pub struct ImportPlan<'a> {
     pub forced_symbols: Vec<&'a [u8]>,
     pub forced_imports: FxHashSet<&'a [u8]>,
@@ -55,7 +57,7 @@ pub fn plan<'a>(
         thunk_symbols: &mut thunk_syms,
         thunk_seen: &mut thunk_seen,
     };
-    select_relocation_imports(par, objects, &sections.placements, (gc, ec), &mut selection)?;
+    select_relocation_imports(par, objects, (&sections.placements, &sections.externals), (gc, ec), &mut selection)?;
     for object in objects.iter().filter(|_| !gc && (safe_seh || guard_cf)) {
         for section in 0..object.sections.len() {
             if (safe_seh && object.section_name_at(section) == b".sxdata")
@@ -220,7 +222,7 @@ fn select(name: &[u8], selection: &mut ImportSelection<'_>, ec: bool) -> bool {
 fn select_relocation_imports(
     par: &bald_par::Par,
     objects: &[CoffObject<'_>],
-    placements: &[Placements],
+    (placements, externals): (&[Placements], &Externals<'_>),
     (gc, ec): (bool, bool),
     selection: &mut ImportSelection<'_>,
 ) -> Result<()> {
@@ -229,6 +231,18 @@ fn select_relocation_imports(
         return Ok(());
     }
     let defined = selection.defined;
+    // The names that lead to an import, of those some object refers to and
+    // none defines: few, though each object refers to others that it leaves
+    // undefined. An ARM64EC link finds imports in more ways.
+    let leading: Vec<AtomicBool> =
+        par.into_iter(0..externals.count()).with_min_len(1 << 14).map(|_| AtomicBool::new(ec)).collect();
+    let shared = &*selection;
+    if gc && !ec {
+        par.iter(&externals.undefined(par)).for_each(|&(id, object, symbol)| {
+            let name = objects[object].symbol_name(&objects[object].symbols[symbol]);
+            leading[id as usize].store(import_of(name, shared).is_some(), Relaxed);
+        });
+    }
     let candidates: Vec<Result<Vec<_>>> = par
         .iter(objects)
         .enumerate()
@@ -264,7 +278,12 @@ fn select_relocation_imports(
             if !index.common && !index.undefined_locals {
                 visited.fill(true);
                 left = 0;
-                for &at in index.undefined.iter().chain(&index.weaks) {
+                let undefined = index.undefined.iter().filter(|&&at| {
+                    let id = externals.table_ids(object).map(|ids| ids[at as usize]).filter(|&id| id != u32::MAX);
+                    let id = id.or_else(|| externals.id(object.symbol_name_of(at)));
+                    id.is_none_or(|id| leading[id as usize].load(Relaxed))
+                });
+                for &at in undefined.chain(&index.weaks) {
                     let at = at as usize;
                     let symbol = &object.symbols[at];
                     let name = object.symbol_name(symbol);
@@ -371,7 +390,7 @@ fn merge_traditional_imports<'a>(
 
 fn shift_placements(placements: &mut [Placements], output: OutputSectionId, start: u64, amount: u64) -> Result<()> {
     for object_placements in placements {
-        for placement in object_placements {
+        for placement in object_placements.each_mut() {
             if !placement.dropped() && placement.out == output && placement.off >= start {
                 placement.off = placement.off.checked_add(amount).context("mixed import layout exceeds 64 bits")?;
             }

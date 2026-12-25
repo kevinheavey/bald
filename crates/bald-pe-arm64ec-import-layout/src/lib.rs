@@ -486,11 +486,11 @@ fn place_thunks(
     // section reaches an empty x64 contribution on the page after that.
     let mut size = layout.size;
     for (object, placements) in objects.iter().zip(&mut prepared.placements) {
-        for (si, placement) in placements.iter_mut().enumerate() {
+        placements.for_each_kept(|si, placement| {
             let own = || bald_pe_write_plan::canonical(object.section_name_at(si)) == b".text";
             let range = Range::of_section(object, si);
             if placement.dropped() || placement.out != text {
-                continue;
+                return;
             }
             if !(range == Range::Arm64Ec && own()) {
                 placement.off = layout.moved(placement.off, range);
@@ -498,7 +498,7 @@ fn place_thunks(
             if !placement.folded {
                 size = size.max(placement.off);
             }
-        }
+        });
     }
     for thunk in prepared.arm64_range_thunks.values_mut().filter(|thunk| thunk.out == text) {
         let at = owners.partition_point(|&(start, ..)| start <= thunk.off).saturating_sub(1);

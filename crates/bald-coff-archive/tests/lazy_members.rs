@@ -57,6 +57,17 @@ fn a_walked_archive_still_leaves_shared_names_empty() {
 }
 
 #[test]
+fn offsets_are_those_of_a_whole_read() {
+    let (bytes, _) = archive();
+    let (whole, offsets) = (Archive::parse_serial(&bytes).unwrap(), Archive::parse_offsets(&bytes).unwrap());
+    let at = |archive: &Archive<'_>| archive.members.iter().map(|&(at, _)| at).collect::<Vec<_>>();
+    assert_eq!(at(&whole), at(&offsets));
+    let indexed = |archive: &Archive<'_>| archive.index.iter().map(|&(_, at)| at).collect::<Vec<_>>();
+    assert_eq!(indexed(&whole), indexed(&offsets));
+    assert!(offsets.index.iter().all(|(name, _)| name.is_empty()) && offsets.names.iter().all(|name| name.is_empty()));
+}
+
+#[test]
 fn missing_walked_name_is_distinct_from_a_shared_name() {
     let (bytes, offsets) = archive();
     let mut archive = bald_test_support_par::par(|par| Archive::parse(par, &bytes)).unwrap();
@@ -96,4 +107,32 @@ fn thin_archive_keeps_its_ec_symbol_index_inline() {
         })
         .collect();
     assert_eq!(thin, [(u64::from(member), std::path::PathBuf::from("member.obj"))]);
+}
+
+#[test]
+fn a_long_index_reads_the_same_in_parallel() {
+    // Names of one to a few hundred bytes, some longer than a chunk.
+    let names: Vec<Vec<u8>> = (0..60_000usize)
+        .map(|i| [format!("n{i}").as_bytes(), &vec![b'x'; if i % 9_000 == 7 { 300_000 } else { i * 7 % 40 }]].concat())
+        .collect();
+    let strings: Vec<u8> = names.iter().flat_map(|name| name.iter().copied().chain([0])).collect();
+    let index = |count: usize, strings: &[u8]| {
+        let mut body = (count as u32).to_be_bytes().to_vec();
+        (0..count).for_each(|i| body.extend_from_slice(&(i as u32 * 2).to_be_bytes()));
+        body.extend_from_slice(strings);
+        let mut bytes = b"!<arch>\n".to_vec();
+        archive_member(&mut bytes, "/", &body);
+        bytes
+    };
+    let read = |bytes: &[u8]| {
+        bald_test_support_par::par(|par| Archive::parse_index(par, bytes).map(|(index, ..)| index.len()))
+    };
+    let bytes = index(names.len(), &strings);
+    let (found, ..) = bald_test_support_par::par(|par| Archive::parse_index(par, &bytes)).unwrap();
+    assert!(found.iter().map(|&(name, _)| name).eq(names.iter().map(Vec::as_slice)));
+    assert!(found.iter().enumerate().all(|(i, &(_, offset))| offset == i as u64 * 2));
+    // Names after the last one counted are not read; missing ones are errors.
+    assert_eq!(read(&index(names.len() - 9, &strings)).unwrap(), names.len() - 9);
+    assert!(read(&index(names.len() + 1, &strings)).is_err());
+    assert!(read(&index(names.len(), &[&[0], &strings[..]].concat())).is_err());
 }

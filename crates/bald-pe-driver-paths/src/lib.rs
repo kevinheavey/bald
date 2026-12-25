@@ -11,7 +11,6 @@ use bald_input_storage::par_collect_ok;
 use bald_par::{Par, ParIteratorExt};
 use bald_pe_driver_inputs as inputs;
 use bald_pe_extract_types::ParsedCoff;
-use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::path::{Path, PathBuf};
 
@@ -309,12 +308,22 @@ impl<'o> LibraryRequests<'o> {
     pub fn of(par: &Par, objects: &'o [ParsedCoff<'_>]) -> Self {
         use DirectiveOption::{DefaultLib, DisallowLib, InferAsanLibs, NoDefaultLib};
         let relevant = DefaultLib.mask() | NoDefaultLib.mask() | DisallowLib.mask() | InferAsanLibs.mask();
-        // Most archive members have no directives: only those with some can
-        // request or suppress a library, or have ASan's inferred.
-        let requests = (par.iter(objects))
-            .filter(|object| object.directives().len() != 0)
-            .map(|object| (object.name.as_str(), object.header.machine, object.directives_of(relevant).collect()))
-            .collect();
+        // Asking again for a library, or not to load it, changes nothing: only
+        // the first object to do so counts, of all but the command line's.
+        let asked = |object: &'o ParsedCoff<'_>| {
+            let directives = object.directives_of(relevant);
+            directives.map(move |directive| (object.name.as_str(), object.header.machine, directive))
+        };
+        let firsts = bald_coff_distinct_directives::firsts(par, objects, asked, |&(name, machine, directive)| {
+            ((name == COMMAND_LINE).then_some(name), machine, directive.0 as u32, directive.1)
+        });
+        let mut requests: Vec<(&str, u16, Vec<Directive<'_>>)> = Vec::new();
+        for (name, machine, directive) in firsts {
+            match requests.last_mut().filter(|last| last.0 == name) {
+                Some(last) => last.2.push(directive),
+                None => requests.push((name, machine, vec![directive])),
+            }
+        }
         Self(requests)
     }
 }

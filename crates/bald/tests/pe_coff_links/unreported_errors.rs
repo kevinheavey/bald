@@ -116,7 +116,7 @@ fn a_drectve_same_address_is_for_arm64ec_objects() {
 
 #[test]
 fn drectve_common_alignments_are_checked_without_commons() {
-    let Some(t) = P::with_tools() else { return };
+    let Some(t) = P::with_extra_tools(&["llvm-nm"]) else { return };
     for (index, value) in ["", "x", "x,", "x,y", "x,08", "x,+5", ",5"].into_iter().enumerate() {
         let object = format!("{index}.obj");
         msvc(&t, &object, &directives(&format!("/aligncomm:{value}")));
@@ -142,6 +142,16 @@ fn drectve_common_alignments_are_checked_without_commons() {
     for command in both_gnu(&t) {
         let (result, text) = output(&t, command, &[&MINGW[..], &["unparsed.o"]].concat());
         assert!(result.status.success() && text.contains("unrecognized"), "{text}");
+    }
+    // It reads a sign, which lld-link refuses above.
+    mingw(&t, "sign.o", &(directives("-aligncomm:here,+5") + ".comm first,4,2\n.comm here,4,2\n"));
+    for command in both_gnu(&t) {
+        let (result, text) = output(&t, command, &[&MINGW[..], &["sign.o"]].concat());
+        assert!(result.status.success() && text.is_empty(), "{text}");
+        let symbols = run(Command::new("llvm-nm").arg(t.path("out.exe")));
+        let here = symbols.lines().find(|line| line.ends_with(" here")).unwrap();
+        let address = u64::from_str_radix(here.split(' ').next().unwrap(), 16).unwrap();
+        assert_eq!(address % 32, 0, "{symbols}");
     }
     let source = directives("-aligncomm:\"here\",4 -aligncomm:\"gone\",4") + ".comm here,4,2\n";
     msvc(&t, "gone.obj", &source);

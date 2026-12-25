@@ -275,6 +275,9 @@ impl<'a> UnappliedPlaces<'a> {
 /// `bald_layout_types`'s public `debug_twins` cell, which this layout borrows.
 type DebugTwins<'link> = bald_par::Once<TwinIndex<'link>>;
 
+/// The jobs with errors that the link goes on after, and what they said.
+pub type Survived = bald_par::Mutex<Vec<(Job, Vec<bald_args_diagnostics::RetainedDiagnostic>)>>;
+
 /// Final-layout facts shared by relocation application.
 ///
 /// Constructed once per copy worker setup and then borrowed through the hot
@@ -284,6 +287,8 @@ type DebugTwins<'link> = bald_par::Once<TwinIndex<'link>>;
 pub struct RelocationLayout<'a, 'link> {
     pub suppress_textrel: bool,
     pub report_errors: Option<&'a bald_args_diagnostics::Diagnostics>,
+    /// Where jobs note the errors that `report_errors` lets the link go on after.
+    pub survived: Option<&'a Survived>,
     pub icf_folded: &'a bald_folded_sections::FoldedSections,
     pub arch: Arch,
     segments: &'a [bald_layout_placement::Segment],
@@ -388,6 +393,7 @@ impl<'a, 'link> RelocationLayout<'a, 'link> {
         Self {
             suppress_textrel: false,
             report_errors: None,
+            survived: None,
             arch: layout.target.arch,
             segments: &layout.image.segments,
             outsecs: &layout.sections.outsecs,

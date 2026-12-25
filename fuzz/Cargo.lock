@@ -1264,6 +1264,7 @@ dependencies = [
  "bald-input-file-name",
  "bald-input-name",
  "bald-par",
+ "bald-parallel-write",
  "bald-pe-arm64ec-names",
  "bald-rayon",
  "bstr",
@@ -1273,7 +1274,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-directive-option"
-version = "3.1.0"
+version = "3.2.0"
 dependencies = [
  "bald-args-spelling",
 ]
@@ -1645,6 +1646,7 @@ dependencies = [
  "bald-input-generation-note",
  "bald-input-name",
  "bald-input-note",
+ "bald-input-parse-groups",
  "bald-input-patch-bytes",
  "bald-input-storage",
  "bald-input-types",
@@ -3105,7 +3107,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-relocations"
-version = "17.0.0"
+version = "17.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",

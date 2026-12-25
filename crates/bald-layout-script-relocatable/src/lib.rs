@@ -384,8 +384,12 @@ fn default_relocation_statement(arch: bald_elf_types::Arch, name: &[u8]) -> bool
     match target {
         b".init" | b".text" | b".fini" | b".rodata" | b".data.rel.ro" | b".data" | b".tdata" | b".tbss" | b".ctors"
         | b".dtors" | b".got" | b".bss" | b".plt" => true,
-        b".ifunc" | b".iplt" | b".ldata" | b".lbss" | b".lrodata" | b".sdata" | b".sbss" | b".sdata2" | b".sbss2"
-        | b".branch_lt" => bald_layout_insert_contract::default_anchor(arch, target) || target == b".ifunc",
+        // The one or the other holds the slots of IFUNCs.
+        b".ifunc" => !bald_layout_insert_contract::default_anchor(arch, b".iplt"),
+        b".iplt" | b".ldata" | b".lbss" | b".lrodata" | b".sdata" | b".sbss" | b".sdata2" | b".sbss2"
+        | b".branch_lt" | b".opd" | b".toc" | b".toc1" | b".tocbss" => {
+            bald_layout_insert_contract::default_anchor(arch, target)
+        }
         _ => false,
     }
 }

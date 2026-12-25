@@ -114,6 +114,30 @@ fn gc_sections_keeps_a_section_that_a_script_moves_a_symbol_in() {
     }
 }
 
+/// Another name that a script gives such a symbol, before or after it moves
+/// it, keeps the section too.
+#[test]
+fn gc_sections_keeps_a_section_whose_moved_symbol_has_another_name() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    t.add_source(
+        "a.s",
+        ".section .text._start,\"ax\"\n.globl _start\n_start: ret\n\
+         .section .data.use,\"aw\"\n.globl use\nuse: .quad early\n\
+         .section .data.mine,\"aw\"\n.globl foo, mark\n.quad 1\nfoo: mark: .quad 7\n",
+    );
+    for (text, offset) in [
+        ("early = foo; foo = foo + 4;", 0),
+        ("middle = foo; early = middle; foo = foo + 4;", 0),
+        ("foo = foo + 4; early = foo;", 4),
+    ] {
+        let script = t.write("s.ld", text);
+        let script = script.to_str().unwrap();
+        let exe = t.link_ok(&["-flavor", "ld.bfd", "--gc-sections", "--entry=_start", "-u", "use", script]);
+        let addresses = sym_addrs(&exe, &["early", "mark"]);
+        assert_eq!(addresses[0], addresses[1] + offset, "{text}");
+    }
+}
+
 /// A script assignment replaces the definition of an input, so a use of the
 /// name does not keep the section that held it. A PROVIDE does not replace it.
 #[test]

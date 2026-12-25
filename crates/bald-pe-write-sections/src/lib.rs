@@ -16,7 +16,7 @@ pub fn plan_with_security_timed<'a>(
     icf: IcfOptions<'_>,
     discovery: bald_pe_section_discovery::DiscoveryOptions,
     slotted: Option<&rustc_hash::FxHashSet<String>>,
-    (call_graph, entry, attributes, names): (CallGraphOptions<'_>, &str, &Overrides<'a>, bald_coff::Names<'_>),
+    (call_graph, entry, attributes, names): (CallGraphOptions<'_>, &str, &Overrides<'a>, bald_coff::Names<'a>),
     phase: &mut dyn FnMut(&str),
 ) -> Result<SectionPlan<'a>> {
     let total_sections: usize = objects.iter().map(|object| object.sections.len()).sum();

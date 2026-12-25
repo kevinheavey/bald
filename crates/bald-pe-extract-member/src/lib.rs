@@ -12,7 +12,8 @@ use bald_coff as coff;
 use bald_coff_archive as coff_archive;
 use bald_pe_archive_names::ArchiveNames;
 use bald_pe_driver_lto::lto::Lto;
-use bald_pe_extract_queue::Parsed;
+use bald_pe_extract_fresh::Fresh;
+use bald_pe_extract_queue::{Loaded, Parsed};
 use bald_pe_extract_types::{
     ArchiveSymbols, CachedArchive, MemberKey, MemberRewrite, ObjectKey, ParsedCoff, PlannedSymbols, SymbolCache,
     cached_archive_symbols,
@@ -24,6 +25,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use walk::WalkMut;
 
+pub mod ahead;
 pub mod walk;
 
 type Member = (usize, u64);
@@ -62,6 +64,8 @@ pub struct Caches<'c, 'l, 'a> {
     pub speculated: &'c mut FxHashSet<Member>,
     /// A GNU walk's loads, as its continuation records them.
     pub loads: Option<&'c mut bald_pe_extract_resume::Loads>,
+    /// What the lld-link walk these are for read ahead.
+    pub ahead: ahead::Ahead<'a>,
 }
 
 /// What a load gave its walk.
@@ -192,9 +196,14 @@ pub fn load<'a>(
         *caches.speculated = speculated.into_inner();
         let mut parsed = parsed.into_inner();
         parsed.sort_unstable_by_key(|(key, ..)| *key);
+        let ready = !gnu_mode && !context.verbose() && recorded.is_none() && parsed.len() >= ahead::MIN_MEMBERS;
         for (key, object, planned, thin) in parsed {
-            if let Some(input) = thin {
-                input.adopt(key.location(), caches.lto);
+            let thin = thin.map(|input| input.adopt(key.location(), caches.lto)).is_some();
+            if ready && key.location() != loc {
+                let length = u32::try_from(bald_input_file_name::of_path(&paths[key.location().0]).len())?;
+                let length = if archives[&key.location().0].lazy_object { 0 } else { length };
+                caches.ahead.parsed.push(ahead::Member { key, object, planned, thin, length });
+                continue;
             }
             caches.objects.insert(key.object_key(), object);
             caches.symbols.planned.insert(key.object_key(), planned);
@@ -314,12 +323,13 @@ pub fn load<'a>(
 pub enum QueueLoad {
     Replayed(Arc<Parsed>),
     Claim(Arc<Parsed>),
-    LoadedObject(Arc<Parsed>),
+    LoadedObject(Arc<Parsed>, Option<Fresh>),
 }
-impl QueueLoad {
-    pub fn into_entry(self) -> Arc<Parsed> {
-        match self {
-            Self::Replayed(p) | Self::Claim(p) | Self::LoadedObject(p) => p,
+impl From<QueueLoad> for Loaded {
+    fn from(load: QueueLoad) -> Self {
+        match load {
+            QueueLoad::Replayed(parsed) | QueueLoad::Claim(parsed) => parsed.into(),
+            QueueLoad::LoadedObject(parsed, fresh) => Self { parsed, fresh },
         }
     }
 }
@@ -332,18 +342,23 @@ fn report_load(archive: &CachedArchive<'_>, path: &std::path::Path, offset: u64,
 }
 
 /// The lld-link walk's load: `loc`'s queue entry, as loaded before or now,
-/// `entry` making a newly loaded object's; and whether an object loaded now.
+/// `entry` making a newly loaded object's, given what finds a name's ID; and
+/// whether an object loaded now.
 pub fn queue_load<'a>(
     par: &bald_par::Par,
     walk: &mut WalkMut<'_, 'a>,
     (inputs, caches): (&Inputs<'_, 'a>, &mut Caches<'_, '_, 'a>),
-    entry: impl Fn(&ParsedCoff<'a>, &Arc<ArchiveSymbols>, &mut ArchiveNames<'a>) -> Parsed,
+    entry: &ahead::MakeEntry<'_, 'a>,
     (loc, reason, frontier): (Member, usize, &Frontier<'_>),
 ) -> Result<QueueLoad> {
     if let Some(known) = walk.replay.get(&loc) {
         return Ok(QueueLoad::Replayed(known.clone()));
     }
+    if let Some(load) = ahead::take(walk, caches, loc, reason) {
+        return Ok(load);
+    }
     let loaded = load(par, walk, (inputs, &mut *caches), loc, reason, frontier)?;
+    ahead::prepare(par, caches, entry, frontier)?;
     let mut remember = |parsed| {
         let parsed = Arc::new(parsed);
         walk.replay.insert(loc, Arc::clone(&parsed));
@@ -351,7 +366,10 @@ pub fn queue_load<'a>(
     };
     Ok(match loaded {
         Load::Claim(symbols) => QueueLoad::Claim(remember(Parsed { symbols, ..Default::default() })),
-        Load::Object(object, symbols) => QueueLoad::LoadedObject(remember(entry(&object, &symbols, caches.names))),
+        Load::Object(object, symbols) => {
+            let parsed = entry(&object, &symbols, &mut |name| caches.names.intern(name));
+            QueueLoad::LoadedObject(remember(parsed), None)
+        }
     })
 }
 

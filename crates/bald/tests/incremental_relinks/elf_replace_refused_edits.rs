@@ -532,3 +532,46 @@ fn a_new_reference_takes_the_first_library_that_defines_the_name() {
         }
     }
 }
+
+/// To GNU ld an object behind a library given under `--as-needed` does not have it named, and asks the next one that
+/// has the name. An edit that asks ahead of the library brings it in, whether the object behind it still asks or not.
+#[test]
+fn a_library_comes_with_the_first_reference_ahead_of_it() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    for still in [true, false] {
+        let temp = gnu_dir();
+        let dir = temp.path();
+        bald_as(dir, "ld.bfd");
+        for (name, text) in [
+            ("first", "int offered(void) { return 100; }\n"),
+            ("second", "int offered(void) { return 200; }\nint kept(void) { return 0; }\n"),
+        ] {
+            let source = format!("{name}.c");
+            std::fs::write(dir.join(&source), text).unwrap();
+            let output = gcc(dir, &["-shared", "-fPIC", &source, "-o", &format!("lib{name}.so")]);
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        }
+        compile(dir, "main.c", MAIN);
+        let asks = "int offered(void);\nint kept(void);\nint other(void) { return offered() + kept(); }\n";
+        compile(dir, "other.c", asks);
+        let bin = format!("-B{}", dir.display());
+        let link = |more: &[&str], out: &str| {
+            let objects = ["main.o", "value.o", "-Wl,--as-needed", "./libfirst.so", "other.o", "./libsecond.so"];
+            let output = gcc(dir, &[&["-pie", &bin, "-fuse-ld=bfd"], &objects[..], more, &["-o", out]].concat());
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            let output = Command::new(dir.join(out)).current_dir(dir).output().unwrap();
+            String::from_utf8(output.stdout).unwrap()
+        };
+        for (value, expected) in [("1", "201\n"), ("2 + 3 * 7", "223\n")] {
+            compile(dir, "value.c", &format!("int value(void) {{ return {value}; }}\n"));
+            assert_eq!(link(&["-Wl,--incremental"], "out"), expected);
+        }
+        compile(dir, "value.c", "int offered(void);\nint value(void) { return offered() + 3; }\n");
+        if !still {
+            compile(dir, "other.c", "int kept(void);\nint other(void) { return kept(); }\n");
+        }
+        let expected = if still { "203\n" } else { "103\n" };
+        assert_eq!(link(&[], "fresh"), expected);
+        assert_eq!(link(&["-Wl,--incremental"], "out"), expected, "the object behind still asks: {still}");
+    }
+}

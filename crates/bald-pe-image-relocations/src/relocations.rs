@@ -328,7 +328,7 @@ fn apply_section(
                     if dwarf { 0 } else { opts.image_base },
                     gnu_unresolved,
                     machine,
-                    placements.first().and_then(|p| prepared.outsecs.get(p.out.index())),
+                    placements.get(0).and_then(|p| prepared.outsecs.get(p.out.index())),
                 )),
                 Some(0),
             )

@@ -2,9 +2,19 @@
 //! once, for reports that look up thousands of places in it.
 use bald_elf_types::{EM_AARCH64, EM_ARM, EM_RISCV, STB_LOCAL, STT_FILE, STT_FUNC, STT_NOTYPE, STT_SECTION};
 use bald_input_types::ObjectFile;
+use std::cell::Cell;
 
 /// A symbol's section, first byte and index, in that order.
 type Start = (usize, u64, usize);
+
+/// A function, or an untyped symbol that may be one.
+#[derive(Clone, Copy)]
+struct Function {
+    start: Start,
+    /// Where it ends: without a size, after one byte.
+    end: u64,
+    typed: bool,
+}
 
 const STV_HIDDEN: u8 = 2;
 
@@ -25,12 +35,14 @@ pub(crate) struct Symbols {
     /// its section.
     sized: Vec<(Start, u64, u64)>,
     /// Named functions and untyped symbols.
-    functions: Vec<Start>,
+    functions: Vec<Function>,
+    /// The last answer of [`Self::preceding`], its end cut at a later symbol.
+    last: Cell<Option<Function>>,
 }
 
 impl Symbols {
     pub(crate) fn of(object: &ObjectFile<'_>) -> Self {
-        let mut found = Self { source: None, sized: Vec::new(), functions: Vec::new() };
+        let mut found = Self { source: None, sized: Vec::new(), functions: Vec::new(), last: Cell::new(None) };
         for (index, sym) in object.symbols.iter().enumerate() {
             let kind = sym.sym_type();
             if kind == STT_FILE && found.source.is_none() {
@@ -47,7 +59,8 @@ impl Symbols {
             let unnamed = sym.st_size == 0 && sym.binding() == STB_LOCAL && sym.st_other & 3 == STV_HIDDEN;
             let place = kind == STT_NOTYPE && !unnamed && !mapping(object.e_machine, name);
             if !name.is_empty() && (kind == STT_FUNC || place) {
-                found.functions.push(start);
+                let end = sym.st_value.saturating_add(sym.st_size.max(1));
+                found.functions.push(Function { start, end, typed: kind == STT_FUNC });
             }
         }
         found.finish();
@@ -56,7 +69,7 @@ impl Symbols {
 
     /// Order the symbols and fill in how far each one's predecessors reach.
     fn finish(&mut self) {
-        self.functions.sort_unstable();
+        self.functions.sort_unstable_by_key(|function| function.start);
         self.sized.sort_unstable();
         let mut furthest = (0, 0);
         for ((section, ..), end, reach) in &mut self.sized {
@@ -75,18 +88,63 @@ impl Symbols {
             .min()
     }
 
-    /// The last function at or before `offset`; of several at one address
-    /// the last in table order.
+    /// The function whose bytes hold `offset`, the first in table order of
+    /// several at one address. Labels may lie between; functions do not nest.
+    pub(crate) fn function(&self, section: usize, offset: u64) -> Option<usize> {
+        let before = self.functions.partition_point(|f| (f.start.0, f.start.1) <= (section, offset));
+        let mut functions =
+            self.functions[..before].iter().rev().take_while(|f| f.start.0 == section).filter(|f| f.typed).peekable();
+        let value = functions.peek()?.start.1;
+        functions.take_while(|f| f.start.1 == value).filter(|f| f.end > offset).map(|f| f.start.2).last()
+    }
+
+    /// The function or untyped symbol that bfd names for `offset` without
+    /// line tables (`_bfd_elf_find_function`): the last answer while its
+    /// bytes hold `offset`, or else the closest one at or before it.
     pub(crate) fn preceding(&self, section: usize, offset: u64) -> Option<usize> {
-        let before = self.functions.partition_point(|&(at, value, _)| (at, value) <= (section, offset));
-        let &(at, _, index) = self.functions.get(before.checked_sub(1)?)?;
-        (at == section).then_some(index)
+        if let Some(last) = self.last.get()
+            && last.start.0 == section
+            && (last.start.1..last.end).contains(&offset)
+        {
+            return Some(last.start.2);
+        }
+        self.last.set(None);
+        let before = self.functions.partition_point(|f| (f.start.0, f.start.1) <= (section, offset));
+        let (closest, after) = self.functions.split_at(before);
+        let &Function { start: (at, value, _), .. } = closest.last().filter(|f| f.start.0 == section)?;
+        // A symbol listed later that starts in the found one's bytes ends it.
+        let cut = |found: Function, until: usize| {
+            let mut inside = after.iter().take_while(|f| f.start.0 == section && f.start.1 < found.end);
+            let next = inside.find(|f| (found.start.2..until).contains(&f.start.2));
+            Function { end: next.map_or(found.end, |next| next.start.1), ..found }
+        };
+        let first = closest.partition_point(|f| (f.start.0, f.start.1) < (at, value));
+        let mut found = closest[first];
+        for &next in &closest[first + 1..] {
+            // One that holds `offset` goes before one that does not, a
+            // function before an untyped symbol, and then the smaller.
+            let better = if found.end <= offset {
+                next.end > found.end
+            } else if next.end <= offset {
+                false
+            } else if next.typed != found.typed {
+                next.typed
+            } else {
+                next.end < cut(found, next.start.2).end
+            };
+            if better {
+                found = next;
+            }
+        }
+        self.last.set(Some(cut(found, usize::MAX)));
+        Some(found.start.2)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Symbols;
+    use super::{Function, Symbols};
+    use std::cell::Cell;
 
     #[test]
     fn enclosing_agrees_with_a_scan_of_the_table() {
@@ -98,10 +156,9 @@ mod tests {
         for _ in 0..200 {
             let table: Vec<(usize, u64, u64)> =
                 (0..next(12)).map(|_| (next(3) as usize, next(20), 1 + next(9))).collect();
-            let mut symbols = Symbols { source: None, sized: Vec::new(), functions: Vec::new() };
+            let mut symbols = Symbols { source: None, sized: Vec::new(), functions: Vec::new(), last: Cell::new(None) };
             for (index, &(section, value, size)) in table.iter().enumerate() {
                 symbols.sized.push(((section, value, index), value + size, 0));
-                symbols.functions.push((section, value, index));
             }
             symbols.finish();
             for section in 0..4 {
@@ -110,11 +167,79 @@ mod tests {
                         at == section && value <= offset && offset < value + size
                     };
                     assert_eq!(symbols.enclosing(section, offset), table.iter().position(held), "{table:?}");
-                    let preceding = (table.iter().enumerate())
-                        .filter(|&(_, &(at, value, _))| at == section && value <= offset)
-                        .max_by_key(|&(_, &(_, value, _))| value);
-                    assert_eq!(symbols.preceding(section, offset), preceding.map(|(index, _)| index), "{table:?}");
                 }
+            }
+        }
+    }
+
+    /// bfd's `_bfd_elf_find_function` and `better_fit`, with its cache.
+    #[derive(Default)]
+    struct Bfd {
+        section: usize,
+        /// Index, value and size.
+        found: Option<(usize, u64, u64)>,
+    }
+
+    impl Bfd {
+        fn find(&mut self, table: &[(usize, u64, u64, bool)], section: usize, offset: u64) -> Option<usize> {
+            if let Some((index, value, size)) = self.found
+                && self.section == section
+                && (value..value + size).contains(&offset)
+            {
+                return Some(index);
+            }
+            (self.section, self.found) = (section, None);
+            for (index, &(at, value, size, typed)) in table.iter().enumerate() {
+                if at != section {
+                    continue;
+                }
+                let size = size.max(1);
+                let better = value <= offset
+                    && self.found.is_none_or(|(old, best, reach)| {
+                        if value != best {
+                            value > best
+                        } else if best + reach <= offset {
+                            size > reach
+                        } else if value + size <= offset {
+                            false
+                        } else if table[old].3 != typed {
+                            typed
+                        } else {
+                            size < reach
+                        }
+                    });
+                if better {
+                    self.found = Some((index, value, size));
+                } else if let Some((_, best, reach)) = &mut self.found
+                    && value > offset
+                    && value < *best + *reach
+                {
+                    *reach = value - *best;
+                }
+            }
+            self.found.map(|(index, ..)| index)
+        }
+    }
+
+    #[test]
+    fn preceding_agrees_with_bfd() {
+        let mut seed = 11u64;
+        let mut next = |below: u64| {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) % below
+        };
+        for _ in 0..2000 {
+            let table: Vec<(usize, u64, u64, bool)> =
+                (0..next(12)).map(|_| (next(2) as usize, next(20), next(9), next(2) == 0)).collect();
+            let mut symbols = Symbols { source: None, sized: Vec::new(), functions: Vec::new(), last: Cell::new(None) };
+            for (index, &(section, value, size, typed)) in table.iter().enumerate() {
+                symbols.functions.push(Function { start: (section, value, index), end: value + size.max(1), typed });
+            }
+            symbols.finish();
+            let mut bfd = Bfd::default();
+            for _ in 0..40 {
+                let (section, offset) = (next(3) as usize, next(32));
+                assert_eq!(symbols.preceding(section, offset), bfd.find(&table, section, offset), "{table:?}");
             }
         }
     }

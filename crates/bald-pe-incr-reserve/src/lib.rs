@@ -142,15 +142,14 @@ pub fn reserve(
                 outsec.size += shift;
                 outsec.initialized_size = Some(start + len);
                 par.iter_mut(&mut prepared.placements).zip(objects).for_each(|(placements, object)| {
-                    for (section, placement) in placements.iter_mut().enumerate() {
-                        if !placement.dropped()
-                            && placement.out.index() == index
+                    placements.for_each_kept(|section, placement| {
+                        if placement.out.index() == index
                             && placement.off >= prefix
                             && !bald_pe_section_plan::zeros::stays(object, section)
                         {
                             shift_offset(&mut placement.off, prefix, shift);
                         }
-                    }
+                    });
                 });
                 if common_output == Some(index) {
                     for offset in prepared.common_place.values_mut() {

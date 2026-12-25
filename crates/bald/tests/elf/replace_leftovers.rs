@@ -477,3 +477,35 @@ fn a_new_reference_to_a_common_variable_loads_its_member() {
         compare((&["-O1", "-fcommon"], link), &files, &edits, |image, _| printed(image));
     }
 }
+
+/// An object that still has its copy of such a string is patched: rustc has most objects of a program define
+/// `__rustc_debug_gdb_scripts_section__` so, and each edit of one linked in full.
+#[test]
+fn an_edit_that_keeps_a_weak_string_merged_with_others_is_patched() {
+    let main = "#include <stdio.h>\nextern char mark[] __attribute__((weak));\nchar *volatile seen = mark;\n\
+                int f(int);\nint main(void) { printf(\"%s %d\\n\", seen, f(1)); return 0; }";
+    let object = |code: &str, text: &str| {
+        format!(
+            "{code}__asm__(\".pushsection .marks,\\\"aMS\\\",@progbits,1\\n.weak mark\\n.type mark, @object\\n\
+             .size mark, 5\\nmark: .string \\\"{text}\\\"\\n.popsection\");\n"
+        )
+    };
+    let first = "int f(int x) { return x + 3; }\n";
+    // (New code: other edits are patched in place.)
+    let edited = "int puts(const char *); int h(int x) { puts(\"more\"); return x * 7; }\n\
+                  int f(int x) { return h(x) + h(x + 1); }\n";
+    for (text, patches) in [("here", true), ("away", false)] {
+        let links = std::cell::Cell::new(0);
+        compare(
+            (&["-O1", "-ffunction-sections"], &["-Wl,--stats"]),
+            &[("main.c", main), ("f.c", &object(first, "here")), ("g.c", &object("", "here"))],
+            &[("f.c", &object(edited, text))],
+            |image, output| {
+                // The third link is the relink of the edit.
+                let relink = links.replace(links.get() + 1) == 2;
+                let patched = String::from_utf8_lossy(&output.stderr).contains("incremental re-place: ");
+                (printed(image).expect("the program runs"), !relink || patched == patches)
+            },
+        );
+    }
+}

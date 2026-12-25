@@ -178,6 +178,10 @@ impl NativeBackend for Backend {
             // pool to price on.
             if one_shot {
                 bald_elf_estimate::bound_pe_huge_pages(par, &args.common.inputs, input_bytes);
+                // Not before the bound: advice for the whole heap is given
+                // here, and unbounded cost Debug Clang's link 7%.
+                bald_memory_advice::process_heap::advise();
+                bald_bumpalloc::prefer_huge_pages();
             }
             let linked = bald_pe_driver::link(par, input_context, cache_commit, &request, timer);
             if incremental && linked.is_ok() {

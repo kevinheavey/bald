@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-extract-fresh.workspace = true
 rayon.workspace = true
 bald-par.workspace = true
 bald-pe-archive-names.workspace = true

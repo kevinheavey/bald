@@ -232,6 +232,10 @@ impl Frontier<'_> {
     pub fn is_defined(&self, id: usize) -> bool {
         self.state.get(id).is_some_and(|state| state & DEFINED != 0)
     }
+    /// Whether anything defines or references `id` yet.
+    pub fn is_known(&self, id: usize) -> bool {
+        self.state.get(id).is_some_and(|&state| state != 0)
+    }
 }
 
 /// Continue a completed extraction with more roots and eager definitions.

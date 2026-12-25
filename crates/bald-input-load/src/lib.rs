@@ -750,7 +750,7 @@ pub fn mmap_input_at<'link>(
         || context.cache_paths.is_some()
         || !context.opened.is_empty()
     {
-        return mmap_input_meta_mode(par, context, path, (false, None), true, position).map(|(data, _)| data);
+        return mmap_input_meta_mode(par, context, path, (true, None), true, position).map(|(data, _)| data);
     }
     let path = &*remapped(context, path, position);
     let open = bald_input_io::open_input(&context.resolve(path));
@@ -764,8 +764,8 @@ pub fn open_input_early(context: &InputContext<'_>, path: &Path) -> Option<File>
 }
 /// No remap, cache or output tracking: `mmap_input` would only open a file.
 pub fn only_opens(context: &InputContext<'_>) -> bool {
-    let tracked = context.output.is_some() || context.cache_recorder().captures_inputs();
-    !tracked && context.cache_paths.is_none() && context.opened.is_empty() && context.remap.is_none()
+    let paths = context.output.is_none() && context.cache_paths.is_none() && context.remap.is_none();
+    paths && context.opened.is_empty() && !context.cache_recorder().captures_inputs()
 }
 /// `mmap_input`, of the file `open_input_early` opened if it did.
 pub fn mmap_input_opened<'link>(
@@ -797,7 +797,8 @@ fn mmap_opened<'link>(
     path: &Path,
     file: &File,
 ) -> Result<&'link [u8]> {
-    mmap_opened_hinted(par, context, path, file, None, None, None).map(|(data, _, _)| data)
+    let meta = file.metadata().ok().filter(|m| m.is_file());
+    Ok(mmap_opened_hinted(par, context, path, file, meta.as_ref().map(|m| m.len() as usize), meta.as_ref(), None)?.0)
 }
 
 /// The final flag certifies that source-file writes cannot change these bytes.
@@ -876,8 +877,7 @@ fn map_large<'a>(context: &InputContext<'a>, path: &Path, file: &File, known_len
     if let Some(len) = known_len {
         options.len(len);
     }
-    // SAFETY: the input file remains unchanged for the link. This is a
-    // read-only file mapping, so dropping its translations is harmless.
+    // SAFETY: a read-only mapping of an input, which stays unchanged for the link.
     let mmap =
         unsafe { options.map(file) }.map_err(|error| io_msg(error, format!("cannot mmap {}", path.display())))?;
     // Both gating maps and per-map madvise calls lost time to mmap_lock contention.

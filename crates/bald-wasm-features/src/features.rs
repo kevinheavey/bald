@@ -121,5 +121,5 @@ fn feature_errors<'a, 'data: 'a>(
 
 fn error_report(earlier: Vec<String>, features: impl Iterator<Item = String>, limit: usize) -> String {
     let messages = earlier.into_iter().chain(features);
-    bald_wasm_output_kind::limit_errors(messages, limit).collect::<Vec<_>>().join("\n")
+    bald_wasm_output_kind::limit_errors(messages, limit).collect::<Vec<_>>().join("\n\n")
 }
