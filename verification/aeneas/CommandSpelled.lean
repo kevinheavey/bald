@@ -309,7 +309,7 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
     simp only [joining,List.mem_cons,List.not_mem_nil,or_false] at a
     obtain rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
       | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl := a
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl := a
     · cases o
     · cases o
     · cases o
@@ -337,6 +337,7 @@ theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s r
     · in_long "soname"
     · in_dash "soname"
     · in_long "dependency-file"
+    · in_long "trace-symbol"
     · in_long "architecture"
     · in_dash "Map"
     · in_long "Map"

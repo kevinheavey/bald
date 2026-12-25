@@ -9,6 +9,8 @@ pub(super) struct State<'state, 'arg> {
     pub common: &'state mut CommonState<'arg>,
     pub diagnostics: &'state mut DiagnosticsState,
     pub optimization: &'state mut OptimizationState,
+    /// The names after `-y`.
+    pub traced: &'state mut Vec<String>,
 }
 pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
     arg: &str,
@@ -17,6 +19,7 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
 ) -> Result<bool> {
     let optimization = &mut state.optimization.args;
     let reports = &mut state.diagnostics.args;
+    let traced = state.traced;
     let position = if state.common.mode.lld() { 0 } else { state.input_position };
     let mut next = |flag: &str| bald_args_values::required_value(argv, flag);
     match arg {
@@ -142,9 +145,9 @@ pub(super) fn handle<'arg, I: Iterator<Item = &'arg str>>(
             state.common.information.output_format = Some(name.to_string());
         }
         "--print-memory-usage" => optimization.print_memory_usage = true,
-        "-y" | "--trace-symbol" => reports.trace_symbols.push(next(arg)?.to_string()),
-        s if s.starts_with("--trace-symbol=") => reports.trace_symbols.push(s["--trace-symbol=".len()..].to_string()),
-        s if s.starts_with("-y") && s.len() > 2 => reports.trace_symbols.push(s[2..].to_string()),
+        "-y" | "--trace-symbol" => traced.push(next(arg)?.to_string()),
+        s if s.starts_with("--trace-symbol=") => traced.push(s["--trace-symbol=".len()..].to_string()),
+        s if s.starts_with("-y") && s.len() > 2 => traced.push(s[2..].to_string()),
         "--cref" | "--no-cref" => reports.cref = arg == "--cref",
         "--check-sections" => optimization.check_sections = true,
         "--no-check-sections" => optimization.check_sections = false,

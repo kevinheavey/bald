@@ -425,6 +425,7 @@ struct FinalizedOptions {
 
 fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Result<FinalizedOptions> {
     state.diagnostics.args.print_map = state.common.print_map;
+    state.diagnostics.args.trace_symbols = std::mem::take(&mut state.elf_link.reports.traced);
     bald_args_lto::validate_elf(state)?;
     if state.common.mode.lld() || state.pe.lld_link {
         check_lld_globs(diagnostics, state)?;
