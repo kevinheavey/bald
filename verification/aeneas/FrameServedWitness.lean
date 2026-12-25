@@ -113,14 +113,19 @@ theorem only_ {p : LinkObjects.Part} (id : p.block.id = 2) {fs : List _root_.bal
   match fs, shown with
   | [_,_], .cons a (.cons b .nil) => rw [header a rfl,entry id b rfl]; rfl
 
+/-- The writer finds the bytes and the code address of both records. -/
+theorem sourced : context.layout.eh.frags.val.map (fun f => (f.out_off.val,f.len.val)) = (FrameImage.spots 0 (FrameRecords.pieces places [record])).map (fun s => (s.1,s.2.size)) ∧
+    ∀ (i off : Nat) f p, context.layout.eh.frags.val[i]? = some f → (FrameImage.spots 0 (FrameRecords.pieces places [record]))[i]? = some (off,p) → FrameWriteRun.Source context f p := by
+  obtain ⟨_,_,_,p,_,_,_,id,_⟩ := taken
+  exact FrameServed.found (σ := Modeled) (ps := [p]) (id := section_id) (rs := [record]) (fun q m => by
+    obtain rfl := List.mem_singleton.mp m
+    exact ⟨input,rfl,serves id⟩) (shown id) rfl (by decide) (by decide) (fun r m => by obtain rfl := List.mem_singleton.mp m; decide)
+
 /-- **All hypotheses of `found` and `threads_exact` hold for this link**, so `write_records` writes its section, with the function's row in the table. -/
 theorem served (par : bald_par.Par) (preserve : Bool) (out : Slice Std.U8) (size : out.val.length = 52) :
     ∃ rows slots out', runs.write_records (σ := Modeled) par context true preserve out = ok (.Ok (rows,slots),out') ∧
       FrameImage.Placed 0x2000 0 (FrameRecords.pieces places [record]) (out'.val.take 48) ∧ rows.val.map (fun t => (t.1.val,t.2.val)) = [(0x1000,0x2018)] := by
-  obtain ⟨_,_,_,p,_,_,_,id,_⟩ := taken
-  obtain ⟨spots,sources⟩ := FrameServed.found (σ := Modeled) (ps := [p]) (id := section_id) (rs := [record]) (fun q m => by
-    obtain rfl := List.mem_singleton.mp m
-    exact ⟨input,rfl,serves id⟩) (shown id) rfl (by decide) (by decide) (fun r m => by obtain rfl := List.mem_singleton.mp m; decide)
+  obtain ⟨spots,sources⟩ := sourced
   obtain ⟨r,out',run,_,far,good⟩ := FrameThreadPlaces.threads_exact FrameWrittenWitness.linked.toLinked FrameWrittenWitness.shared par FrameWrittenWitness.static
     (fun _ h => by cases h) rfl _ spots sources true preserve out (by rw [size]; decide) (by rw [size]; rfl)
   cases r with
