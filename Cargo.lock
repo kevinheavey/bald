@@ -11793,7 +11793,7 @@ dependencies = [
 
 [[package]]
 name = "bald-loader-host"
-version = "4.0.0"
+version = "5.0.0"
 dependencies = [
  "anyhow",
  "bald-dynamic-library",
@@ -12763,7 +12763,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-dylib-retain"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "bald-macho-dylib",
  "bald-macho-input",
@@ -17824,7 +17824,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pdb-linker"
-version = "9.0.0"
+version = "9.1.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -19953,7 +19953,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-incr-container"
-version = "1.1.0"
+version = "1.2.0"
 
 [[package]]
 name = "bald-pe-incr-dependencies"
@@ -21277,7 +21277,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-manifest-merge"
-version = "2.0.0"
+version = "2.1.0"
 
 [[package]]
 name = "bald-pe-map"
@@ -22721,7 +22721,7 @@ dependencies = [
 
 [[package]]
 name = "bald-process-lifetime"
-version = "2.3.0"
+version = "2.4.0"
 dependencies = [
  "bald-par",
  "nix",
@@ -24724,7 +24724,7 @@ dependencies = [
 
 [[package]]
 name = "bald-response"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -24742,7 +24742,7 @@ dependencies = [
 
 [[package]]
 name = "bald-response-bytes"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bald-byte-search",
@@ -24884,7 +24884,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-claim"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "bald-gnu-default-order",
  "bald-input-origin",
@@ -25547,7 +25547,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-source-lines"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "gimli",
  "rustc-hash",
