@@ -178,3 +178,47 @@ fn bounds_meet_small_zeros_without_data() {
         }
     }
 }
+
+/// GNU ld starts an empty data segment at the start of the page behind an
+/// image with `.eh_frame` or another section of exceptions, whatever the
+/// image's end, if RELRO is on. Without RELRO, and behind other read-only
+/// data, the start keeps the end's offset in its page.
+#[test]
+fn an_empty_data_segment_behind_exception_tables_starts_a_page() {
+    let dir = &scratch_dir();
+    let exe = dir.join("exe");
+    let cfi = ".cfi_startproc\nnop\n.cfi_endproc\n";
+    let table = ".section .gcc_except_table,\"a\"\n.space 5\n";
+    let rodata = ".section .rodata,\"a\"\n.space 5\n";
+    let bss = ".bss\n.balign 32\n";
+    for (flag, emulation) in [("--64", "elf_x86_64"), ("--32", "elf_i386")] {
+        for (body, whole_page) in [
+            (cfi.to_string(), true),
+            (format!("{cfi}{rodata}"), true),
+            (format!("{cfi}{bss}"), true),
+            (table.to_string(), true),
+            (rodata.to_string(), false),
+        ] {
+            std::fs::write(dir.join("a.s"), format!(".globl _start\n_start: nop\n{body}")).unwrap();
+            Command::new("as").current_dir(dir).args([flag, "a.s", "-o", "a.o"]).checked_output();
+            for (options, whole_page) in [
+                (&["-static"][..], whole_page),
+                (&["-static", "-z", "now"], whole_page),
+                (&["-static", "-z", "noseparate-code"], whole_page),
+                (&["-static", "-z", "max-page-size=0x10000"], whole_page),
+                (&["-static", "-Tdata=0x500000"], whole_page),
+                (&["-static", "-z", "norelro"], false),
+            ] {
+                let args = [&["-m", emulation], options].concat();
+                let expression = value(dir, &args, "--defsym=x=_edata+0");
+                let context = format!("{emulation} {options:?} {body}");
+                let edata = symbol(&exe, "_edata");
+                assert_eq!(expression, edata, "{context}");
+                assert_eq!(edata.is_multiple_of(0x1000), whole_page, "{context} {edata:#x}");
+                if whole_page {
+                    assert_eq!([symbol(&exe, "__bss_start"), symbol(&exe, "_end")], [edata; 2], "{context}");
+                }
+            }
+        }
+    }
+}

@@ -213,6 +213,7 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                 separate,
                 page,
                 common_page: page,
+                drops_skew: false,
             }),
         )
     } else {
@@ -332,8 +333,10 @@ pub fn layout(inputs: BuiltinLayout<'_, '_>) -> Result<()> {
                 && flags & PF_W != 0
                 && placed[seg_idx].is_none()
             {
-                *vaddr = user_placement::empty_data::Cursor { arch, magic, separate, page, common_page: page }
-                    .at(*vaddr, PF_R);
+                let drops_skew = false;
+                *vaddr =
+                    user_placement::empty_data::Cursor { arch, magic, separate, page, common_page: page, drops_skew }
+                        .at(*vaddr, PF_R);
                 *off += pages.offset(vaddr.wrapping_sub(*off));
             }
             if !headers_taken && headers_apart && placed[seg_idx].is_none() {

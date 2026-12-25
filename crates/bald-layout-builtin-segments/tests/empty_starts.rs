@@ -64,8 +64,6 @@ fn real_text_and_nonallocated_successors_do_not_inherit_an_empty_text_start() {
 
 #[test]
 fn readonly_to_writable_inheritance_replays_data_alignment_only() {
-    use bald_args_elf::Magic;
-    use bald_elf_types::Arch;
     use bald_layout_builtin_segments::empty_starts_with_cursor;
     use bald_layout_control::SeparateCode;
     use bald_layout_user_placement::empty_data::Cursor;
@@ -73,7 +71,7 @@ fn readonly_to_writable_inheritance_replays_data_alignment_only() {
     let readonly = [output(b".eh_frame", 8, SHF_ALLOC)];
     let order = [OutputSectionId::from_u32(0)];
     for separate in [SeparateCode::Code, SeparateCode::Off] {
-        let cursor = Some(Cursor { arch: Arch::X86_64, magic: Magic::Normal, separate, page: 4096, common_page: 4096 });
+        let cursor = Some(Cursor { separate, ..Cursor::default() });
         let start = [(".rodata".into(), 0x20000003)];
         assert_eq!(empty_starts_with_cursor(&start, &writable, &order, cursor), [(0, 0x20001003)]);
         assert!(empty_starts_with_cursor(&start, &readonly, &order, cursor).is_empty());

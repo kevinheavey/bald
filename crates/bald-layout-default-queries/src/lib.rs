@@ -98,7 +98,7 @@ pub fn data_ends(
     script: &Sections,
     outputs: &[bald_layout_merge_types::OutputSection],
     order: &[bald_layout_merge_types::OutputSectionId],
-    cursor: Cursor,
+    mut cursor: Cursor,
     relro: std::ops::Range<u64>,
     starts: &[(String, u64)],
 ) -> Option<(u64, u64, Option<u64>)> {
@@ -106,6 +106,7 @@ pub fn data_ends(
     if !script.only_assigns_after_default() {
         return None;
     }
+    cursor.drops_skew = !script.lld && !script.z.norelro && bald_layout_symbol_range::drops_data_skew(outputs, starts);
     let image = || {
         order.iter().map(|id| &outputs[*id]).filter(|s| {
             s.flags & SHF_ALLOC != 0 && s.size != 0 && !(s.flags & SHF_TLS != 0 && s.is_nobits()) && s.rank != 99
