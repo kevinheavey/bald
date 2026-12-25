@@ -70,7 +70,7 @@ with the normal successors and typed writes exported by Aeneas.
   fast path, its failure exits and the ordinary loop over the nine entry
   kinds in the x86-64 model.
 * [Flow](../verification/aeneas/control/Flow.lean) checks dispatch,
-  import and COPY selection, IFUNC placement and PLT addends. The GLOB_DAT, symbolic record and PLT offset equations hold for
+  import and COPY selection and IFUNC placement. The GLOB_DAT, symbolic record and PLT offset equations hold for
   arbitrary operands under the successful arithmetic model.
 
 The checks reverse branch successors and change typed operands, including

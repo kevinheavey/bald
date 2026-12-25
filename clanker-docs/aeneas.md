@@ -2013,6 +2013,12 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   in its word, as the claim about whole links says it (`Layout.Jumps`), wherever the loader puts the output. By `disp32_exact` in
   [StubReach](../verification/aeneas/StubReach.lean), the check that Bald makes before it writes the stubs passes exactly if all of them reach all words. Left out:
   the stubs of `-z retpolineplt`, which the claim does not have. By `entered`, the claim's own test of a PLT entry (`Case.entry`) finds the word of such a stub. Not translated: `write_iplt`, which copies each stub to its place.
+- [PltWriter](../verification/aeneas/PltWriter.lean) is about the writer of `.plt`, `.plt.sec`, `.got.plt` and their relocations on x86-64 (`bald_x86_retpoline::plt`), with IBT and
+  without. By `written`, it stores the start of the PLT and the pieces of each entry, for any number of entries, and changes nothing else. By `present`, all of them are there at the end.
+  By `called_exact` and `waits`, the claim's own tests (`Case.entry`, `Case.lazily`) then find the word of each entry, and that this word leads to the loader until the first call. By
+  `contract`, these are the bytes of `DynPltX86`, whose theorems follow a call through them. The writer stores through a trait, `Image`. The proof assumes that `put` stores its bytes, as for a
+  slice (`stores_slice`). Assumed too: the sections do not overlap in the file, and all code reaches all words, which `check_x86_64_reach` tests. By `witness`, the conditions on places can hold together. Not translated: `write_elf64`, which reads the
+  places from the layout, and the PLT of x32.
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in
@@ -3427,9 +3433,8 @@ exactly the listed calls, in this order and with these arguments. `scripts/check
 * Both [GNU hash](dyn-index.md) entry points, the bucket and bloom
   dimensions, the total table size and the writer of the table have functional proofs.
 * The [x86-64 relocation](dyn-emit.md) checks prove field equations
-  for 20 successful constructor paths. The [PLT checks](dyn-plt-x86.md)
-  read the classic stores and split IBT patches, including displacements,
-  GOT initializers, file offsets and marked jump records.
+  for 16 successful constructor paths. [PltWriter](#small-crates-from-one-catalog) proves the writer of the
+  [x86-64 PLT](dyn-plt-x86.md).
 * The [writer decisions](dyn-flow.md) cover GOT insertion and selection,
   fast and ordinary TLS records, section dispatch, imports, IFUNC, COPY
   and PLT. A separate replay compares 115 native executions.
@@ -3585,8 +3590,7 @@ modes, [`x32_sites`](../verification/aeneas/DynBackendRefines.lean)
 proves agreement with x86-64 SIZE classification and excludes a wide
 absolute site from RELR packing. [The caller checks](../verification/aeneas/control/BackendRoutes.lean)
 follow the wide case to `R_X86_64_RELATIVE64` and check the record
-fields. [The PLT proof](dyn-plt-x86.md) follows the new shared writer
-and derives the next relocation offset for either ABI.
+fields. x32's PLT has the header and entries of [the PLT proof](dyn-plt-x86.md) in a loop of its own, which is only tested.
 
 ## AMDGPU output and cleanup (2026-12-20)
 

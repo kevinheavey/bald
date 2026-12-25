@@ -118,11 +118,11 @@ control_check() {
     cp "$v"/Link{Dispatch,Transaction,Partial,Rollback,Mapped}Mir.lean .
     printf '%s\n' Link{Dispatch,Transaction,Partial,Rollback,Mapped}Mir.lean |
         xargs -P "$jobs" -n 1 bash -ec 'compile "$1"' _
-    cp "$v"/Dyn{RestartSource,ShardMir,ImportsMir,LayoutMir,EmitMir,FlowMir,PltX86Mir,HeadersRust,ScratchMir}.lean .
+    cp "$v"/Dyn{RestartSource,ShardMir,ImportsMir,LayoutMir,EmitMir,FlowMir,HeadersRust,ScratchMir}.lean .
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
         --flag=-DwarningAsError=true \
         Decision BooleanChanges Scalar ByteCases \
-        DynImportsMir DynLayoutMir DynEmitMir DynFlowMir DynPltX86Mir \
+        DynImportsMir DynLayoutMir DynEmitMir DynFlowMir \
         ElfExpr PltFields RelaFields DynHeadersRust DynScratchMir
     local modules=(DemandCache)
     audit_modules DemandCache header_eq table_eq previous_eq
@@ -134,7 +134,7 @@ control_check() {
     # These checks only read the compiled modules. Keep each Lean process
     # independent so a failed proof or mutation test fails the whole batch.
     printf '%s\n' Dispatch Transaction Publication Movement Selection DemandPaths Retention Planner \
-        Tables Imports Layout Emit Plt Tls GotFlow FlowSlots Flow Placement \
+        Tables Imports Layout Emit Tls GotFlow FlowSlots Flow Placement \
         Records Wire WireSwap MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
         GlobalRecords GlobalRecordRoutes GlobalEffectsChecks GlobalSourceChecks GlobalInvocationChecks \

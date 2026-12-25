@@ -9,7 +9,9 @@
 //! its `-z now` form (`RetpolineZNow`), whose entries carry no lazy path,
 //! and i386's PIC and absolute forms, which always bind lazily. Every
 //! writer takes the output bytes from the start of its header, entry or
-//! stub.
+//! stub. [`plt`] has the ordinary PLT of x86-64.
+
+pub mod plt;
 
 /// Bytes of a `.iplt` retpoline thunk, which follows the stubs.
 pub const IPLT_THUNK_SIZE: u64 = 32;

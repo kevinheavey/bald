@@ -5,7 +5,7 @@ import RelaFields
 /-! Compose the decision regions around the actual RELA writers. Calls
 into other crates are observed with explicit hypotheses on their results.
 The record proofs use the values at the boundary of the successful path. -/
-open Aeneas.Control.Data Control_bald_output_dyn_tables Control_bald_output_dyn_relocs
+open Aeneas.Control.Data Control_bald_output_dyn_relocs
 open Control_bald_output_dyn_records Observe Relr.Dynamic Relr.Dynamic.Flow
 
 set_option maxRecDepth 8192
@@ -119,12 +119,6 @@ def writers : IO Unit := do
   sequences "dynamic IFUNC" fn_ifunc 3 (fun b => [(1,bit (b 0)),(4,sec (b 1 && b 2))])
     (fun b => if CfgMir.dyn (b 0) (b 1) (b 2) then [1] else [])
     [(5,"::index",1)] { stop := [6] } [1,4]
-  for (ibt,p,pc) in [(false,fn_classic,37),(true,fn_ibt,38)] do
-    decisions "PLT addend" p 1 (fun b => [(pc,bit (b 0))])
-      (fun b => match CfgMir.plt ibt (b 0) 5 1 3 7 with
-        | .jumpMarked .. | .ibtMarked .. => true | _ => false)
-      [(pc+1,"cast<i64>",true),(pc+2,"const 0i64",false)]
-      { entry := pc, stop := [pc+3] } [pc]
 
 end WriterFlow
 
@@ -134,4 +128,4 @@ def main : IO Unit := do
   WriterFlow.lookup
   WriterFlow.copies
   WriterFlow.writers
-  IO.println "Checked relocation dispatch, imports, COPY, symbolic indices, IFUNC and PLT."
+  IO.println "Checked relocation dispatch, imports, COPY, symbolic indices and IFUNC."
