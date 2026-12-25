@@ -2246,7 +2246,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   [SystemLinkPltFrames](../verification/SystemLinkPltFrames.lean), which find the caller from everywhere in the PLT. By `relocated`, the record gets the distance
   to the PLT and its size, if both fit in 32 bits. By `settled`, they fit once `Plan::hints` asks for no other layout. Left out: a PLT that is not aligned
   to 16 bytes, and the PLT with IBT that follows LLD. By `placed`, `place` returns
-  the final bytes, their place in the file and the row of the search table. That Bald then stores them is not proved (`write_plan`).
+  the final bytes, their place in the file and the row of the search table. `write_plan` stores them there (`FramePlans.plans`), and [the claim about unwind
+  data](claim-stages.md#unwinding) holds with them (`FramePlt.owns`).
 - [IpltSlots](../verification/aeneas/IpltSlots.lean) is about the table of indirect functions (`bald-iplt-table`), whose resolvers a static program runs
   before `main`. By `try_add_exact`, each target has one slot and each slot one target, in the order in which they were added.
   By `byte_offset_exact`, the offset of a slot does not overflow. Still to show: that the relocation scan adds every function that needs a

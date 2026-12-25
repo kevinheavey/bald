@@ -2515,9 +2515,9 @@ exactly the records that the Lean linker reads, for any headers and relocations 
 | `Tracker` and `classify` in `bald-eh-frame-plan` | Translated since `observe` is split in two (no more instructions in C++ links), no theorem |
 | `parse_section`, `collect_with_policy`, `write_run` | Translated, with theorems of 88. Those about `write_run` hold for every kind of output |
 | `needed` in `bald-layout-settle` | "Mutable borrows inside shared borrows are not supported yet" |
-| `write_eh_frame`, `write_records`, `clear_header_tail` | Translated, with theorems of 88 for links without PLT records (`FrameStored`) |
-| `write` in `bald-plt-unwind` | Translated, with a theorem only for links without PLT records (`FrameSections.no_plan`) |
-| `write_plan` in `bald-plt-unwind` | "Unreachable", because it writes through `ImageMut`. It only stores what `place` returns |
+| `write_eh_frame`, `write_records`, `clear_header_tail` | Translated, with theorems of 88 for links without PLT records (`FrameStored`), and for all links (`FrameBody`) |
+| `write` and `write_plan` in `bald-plt-unwind` | Translated, with theorems (`FramePlans`) |
+| `attach_one` in `bald-plt-unwind`, which adds the records to the layout | Not tried yet |
 | `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
 
 A zero word in the middle of an input `.eh_frame` hides the records after it from the unwinder. `ld.lld -r` writes such a file if `crtend.o` is not the last input. No
@@ -2528,7 +2528,8 @@ linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the
 1. [FrameAll](../verification/aeneas/FrameAll.lean) proves `Lists` for the file after `write_eh_frame` from what `any_link` and the walk through the input sections give. Prove what it
    still assumes about the layout (`Placed`, `Mapped`, functions that share no address), and that Bald keeps the functions that the claim lists (`Keeps`). Add a run of `write_eh_frame`
    to the witness ([FrameRightsWitness](../verification/aeneas/FrameRightsWitness.lean)).
-2. The same with Bald's own record for the PLT behind them (`PltRecord.placed`).
+2. `FrameAll.lists` includes Bald's own records for the PLT. Prove what it assumes about them (`FrameRights.Plt`): `attach_one` puts them one behind the other, and the header of the
+   inputs that they use is the usual one.
 3. The functions in the table above, first with rewrites that cost nothing.
 4. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.
 

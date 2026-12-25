@@ -403,8 +403,8 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
   else. The conditions on the layout hold in eleven files of Bald, from small C programs to Bald itself with 122,888 records.
   [FrameLists](../verification/aeneas/FrameLists.lean) gets them from the bytes that Bald's writer leaves (`header`, `description`, `back`, `laid`).
 - [FrameFilled](../verification/aeneas/FrameFilled.lean): after `write_eh_frame`, `Lists` holds for the file (`filled_lists`), for every kind of output with a search table. It is still
-  assumed that the records lie one after another in the plan of the layout (`Lined`), that the loader maps both sections (`Mapped`), and that Bald writes no record of its
-  own for the PLT (`Room.alone`).
+  assumed that the records lie one after another in the plan of the layout (`Lined`), and that the loader maps both sections (`Mapped`). Bald's own records for the PLT come behind
+  those of the inputs (`FrameBody.Own`).
 - [FrameTaken](../verification/aeneas/FrameTaken.lean): the same for records that Bald takes over from its inputs (`taken_lists`). What the collector has to deliver for each fragment
   is `Known.Right`: a header, or a description that leads back to its header, with the bytes and relocations of the input. Each kept function has to
   have such a fragment (`Found`); then the claim finds its record. Bald writes equal headers of several inputs once (1,047
@@ -415,6 +415,11 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
   somewhere (`Reaches`), not those of dropped functions. The encoding of code addresses is `DW_EH_PE_pcrel | DW_EH_PE_sdata4`, as the usual compilers write it, and no relocation is in the size (`Usual`).
   By `FrameSaid.twins`, headers with one key are equal, if each target of the collector stands for one symbol of the claim. Still assumed: that the layout passes the
   collector's result on (`Placed`).
+- [FramePlt](../verification/aeneas/FramePlt.lean): Bald's own records for `.plt` and `.plt.sec`. By `owns`, the finished section has them behind those of the inputs, each is a
+  header or a description that leads to its section, and the search table has their rows. By `describes` and `sited`, the plans of `describe` are like that once `Plan::hints` asks for
+  no other layout. `rights_lists` and `FrameAll.lists` cover links with these records and links without (`FrameRights.Plt`). A plan without a header of its own uses one of the inputs that has the bytes of
+  the usual one and no relocations, as in most C programs. Not proved: that `attach_one` finds that header and puts the plans one behind the other (`Plt.reuse`, `Plt.stack`). By
+  `plt_witness` in [FramePltWitness](../verification/aeneas/FramePltWitness.lean), the hypotheses of `owns` about the layout hold together for a program with both sections.
 - [FrameComes](../verification/aeneas/FrameComes.lean): the walk through the input sections (`FrameAny.section_exact`) and the collector (`any_link`) give `Comes` for each record,
   with the header that its pointer names, and leave out the descriptions of no code. `Section` lists what this needs of an input section.
 - [FrameAll](../verification/aeneas/FrameAll.lean) puts all sections together (`lists`): the claim holds for all functions that `described` lists, if Bald keeps them (`Keeps`). By

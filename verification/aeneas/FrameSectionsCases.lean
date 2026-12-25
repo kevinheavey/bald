@@ -28,6 +28,7 @@ instance : Calls Unit := by
   case function6 => exact fun _ _ _ _ out => do
     let out ← core.slice.Slice.fill core.clone.CloneU8 out 1#u8
     ok (.Ok (alloc.vec.Vec.from [(0#u64,0#u64)] (by scalar_tac),.new _),out)
+  case function7 => exact fun _ _ _ _ _ => ok (.Ok ⟨3#usize,Array.repeat 128#usize 7#u8,(5#u64,6#u64)⟩)
   all_goals intros; exact fail .panic
 
 /-- Every table is empty, every number zero and every condition false. -/
@@ -64,5 +65,13 @@ def FrameKeepFirst : List (Nat × Nat) :=
   match (keep_first (.from [(1#u64,1#u64),(1#u64,2#u64),(2#u64,2#u64)] (by simp; scalar_tac))).match with
   | .ok rows => rows.val.map fun row => (row.1.val,row.2.val)
   | _ => []
+
+/-- A record of four bytes for the PLT, at 3 in the file, and its row. -/
+def FramePlanBytes : Option (List (Nat × Nat) × List (Nat × Nat)) :=
+  let plan : bald_plt_unwind_types.Plan := .mk none 0#u64 0#u32 1#u64 0#u64 (Array.repeat 128#usize 0#u8) 4#u8 false true false 0#u64 0#u8 0#u8 0#u8 none
+  match (bald_plt_unwind.write_plan { bytes := { ptr := slice (List.replicate 64 9#u8), len := 64#usize, borrow := () } } layout.eh frames layout.outsecs (.new _) plan).match with
+  | .ok (.Ok (),out,rows) => some (runs (out.bytes.ptr.val.map (·.val)),rows.val.map fun row => (row.1.val,row.2.val))
+  | _ => none
+def FramePlanRow : Option (List (Nat × Nat) × List (Nat × Nat)) := FramePlanBytes
 
 end FrameSectionsCases

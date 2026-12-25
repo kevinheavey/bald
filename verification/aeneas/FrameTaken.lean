@@ -193,22 +193,25 @@ theorem Known.shows_ (linked : Stored σ) (fixed : Static c) (collect : collects
     rw [collect] at this ⊢
     exact this
 
-theorem Known.record_ (collect : collects c = true) {f : Frag} (mem : f ∈ c.layout.eh.frags.val) (right : Known.Right cs c base info f) :
-    Record cs base p (fun f => (info f).shape f) (fun f => (info f).rows) c.layout.eh.frags.val f ((info f).piece base f) := by
+theorem Known.record_ (collect : collects c = true) {S : Frag → List Std.U8 → Prop} {new : Frag → Rows} {all : List Frag} (sub : ∀ f ∈ c.layout.eh.frags.val, f ∈ all)
+    (agree : ∀ f ∈ c.layout.eh.frags.val, S f = (info f).shape f ∧ new f = (info f).rows) {f : Frag} (mem : f ∈ c.layout.eh.frags.val) (right : Known.Right cs c base info f) :
+    Record cs base p S new all f ((info f).piece base f) := by
+  obtain ⟨sh,an⟩ := agree f mem
   unfold Known.Right at right
   unfold Known.piece
   cases is : (info f).entry with
-  | none => rw [is] at right; exact right.record mem (by simp only [Known.shape,is]) (by simp only [Known.rows,is])
+  | none => rw [is] at right; exact right.record (sub f mem) (by rw [sh]; simp only [Known.shape,is]) (by rw [an]; simp only [Known.rows,is])
   | some x =>
     rw [is] at right
     obtain ⟨g,mg,none_,w,entry⟩ := right
-    exact entry.record mem mg (by simp only [Known.shape,is]) (by simp only [Known.shape,none_]) collect (by simp only [Known.rows,is,collect])
+    exact entry.record (sub f mem) (sub g mg) (by rw [sh]; simp only [Known.shape,is]) (by rw [(agree g mg).1]; simp only [Known.shape,none_]) collect (by rw [an]; simp only [Known.rows,is,collect])
 
-theorem Known.records (collect : collects c = true) (right : ∀ f ∈ c.layout.eh.frags.val, Known.Right cs c base info f) :
-    List.Forall₂ (Record cs base p (fun f => (info f).shape f) (fun f => (info f).rows) c.layout.eh.frags.val) c.layout.eh.frags.val
+theorem Known.records (collect : collects c = true) {S : Frag → List Std.U8 → Prop} {new : Frag → Rows} {all : List Frag} (sub : ∀ f ∈ c.layout.eh.frags.val, f ∈ all)
+    (agree : ∀ f ∈ c.layout.eh.frags.val, S f = (info f).shape f ∧ new f = (info f).rows) (right : ∀ f ∈ c.layout.eh.frags.val, Known.Right cs c base info f) :
+    List.Forall₂ (Record cs base p S new all) c.layout.eh.frags.val
       (c.layout.eh.frags.val.map fun f => (info f).piece base f) := by
   rw [List.forall₂_map_right_iff]
-  exact List.forall₂_same.mpr fun f mem => Known.record_ collect mem (right f mem)
+  exact List.forall₂_same.mpr fun f mem => Known.record_ collect sub agree mem (right f mem)
 end
 
 open SystemLink.Stages (Described Listing) in
@@ -276,6 +279,10 @@ theorem fits_of_lined {size : Nat} (small : size < 2^64) : ∀ {frags : List Fra
     simp only [List.map_cons,FrameRuns.Fits,wide,at_]
     exact ⟨Nat.le_refl _,by omega,this⟩
 
+theorem lined_left : ∀ {a b : List Frag} {n : Nat}, FrameFilled.Lined n (a ++ b) → FrameFilled.Lined n a
+  | [], _, _, _ => trivial
+  | _ :: _, _, _, ⟨at_,rest⟩ => ⟨at_,lined_left rest⟩
+
 section
 open FrameSections (bytes place)
 open FrameStored (IsFile)
@@ -290,33 +297,43 @@ theorem taken_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_inpu
     {osec hdr : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := ρ)} {c : FragContext (σ := σ)}
     (given : FrameBody.Given par cache out files layout osec hdr c) (linked : Stored σ) (fixed : Static c) (collect : collects c = true)
     {cs : Case} {info : Frag → Known σ} (right : ∀ f ∈ c.layout.eh.frags.val, Known.Right cs c (osec.addr.val+layout.eh.base.val) info f)
-    (count : (c.layout.eh.frags.val.flatMap fun f => (info f).rows).length = layout.eh.fde_count.val) (short : layout.eh.fde_count.val < 2^32)
-    (low : osec.addr.val+layout.eh.base.val < 2^63 ∧ hdr.addr.val+4 < 2^63 ∧ ∀ r ∈ c.layout.eh.frags.val.flatMap fun f => (info f).rows, r.1.val < 2^63 ∧ r.2.val < 2^63)
+    {S : Frag → List Std.U8 → Prop} {new : Frag → Rows} (agree : ∀ f ∈ c.layout.eh.frags.val, S f = (info f).shape f ∧ new f = (info f).rows)
+    {own : List Frag} {ys : List Piece} (owned : FrameBody.Own layout osec c.layout.eh.frags.val own S new)
+    (ownRecords : List.Forall₂ (Record cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) S new (c.layout.eh.frags.val ++ own)) own ys)
+    (count : ((c.layout.eh.frags.val ++ own).flatMap new).length = layout.eh.fde_count.val) (short : layout.eh.fde_count.val < 2^32)
+    (low : osec.addr.val+layout.eh.base.val < 2^63 ∧ hdr.addr.val+4 < 2^63 ∧ ∀ r ∈ (c.layout.eh.frags.val ++ own).flatMap new, r.1.val < 2^63 ∧ r.2.val < 2^63)
     (ran : write_eh_frame par cache preserve out files layout = ok (.Ok (),image)) (file : IsFile cs.bytes (bytes image))
     (mapped : FrameFilled.Mapped cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) layout.eh.size.val hdr.addr.val (place hdr) layout.eh.fde_count.val)
-    (lined : FrameFilled.Lined 0 c.layout.eh.frags.val) (length : layout.eh.size.val = (c.layout.eh.frags.val.map (·.len.val)).sum+4) {xs : List Piece}
-    (are : xs = c.layout.eh.frags.val.map fun f => (info f).piece (osec.addr.val+layout.eh.base.val) f) (disjoint : Disjoint (spans xs)) {l : Listing} {ds : List Described}
+    (lined : FrameFilled.Lined 0 (c.layout.eh.frags.val ++ own)) (length : layout.eh.size.val = ((c.layout.eh.frags.val ++ own).map (·.len.val)).sum+4) {xs : List Piece}
+    (are : xs = (c.layout.eh.frags.val.map fun f => (info f).piece (osec.addr.val+layout.eh.base.val) f) ++ ys) (disjoint : Disjoint (spans xs)) {l : Listing} {ds : List Described}
     (list : l.length = ds.length) (found : ∀ x ∈ ds.zip l, ∃ f y, Found cs (osec.addr.val+layout.eh.base.val) info c.layout.eh.frags.val x.1 x.2 f y)
     (starts : cs.options.static = true → ∀ x ∈ cs.present, SystemLink.Frames.named (cs.data x.1) = true →
       Starts cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) xs (ds.zip l) x.1 x.2) : l.Lists cs ds := by
-  have records := Known.records (p := place osec+layout.eh.base.val) collect right
+  have records := List.rel_append (Known.records collect (fun f m => List.mem_append_left _ m) agree right) ownRecords
+  beta_reduce at records
   rw [← are] at records
-  have total_ : SystemLink.Frames.total xs = (c.layout.eh.frags.val.map (·.len.val)).sum := by
+  have total_ : SystemLink.Frames.total xs = ((c.layout.eh.frags.val ++ own).map (·.len.val)).sum := by
     unfold SystemLink.Frames.total
     refine congrArg List.sum ?_
-    have : List.Forall₂ (fun (a : Nat) b => a = b) (xs.map (·.size)) (c.layout.eh.frags.val.map (·.len.val)) := by
+    have : List.Forall₂ (fun (a : Nat) b => a = b) (xs.map (·.size)) ((c.layout.eh.frags.val ++ own).map (·.len.val)) := by
       rw [List.forall₂_map_left_iff,List.forall₂_map_right_iff]
       exact (records.imp fun f x r => r.size).flip
     exact List.forall₂_eq_eq_eq ▸ this
   have codes := FrameFilled.rows_of records
-  refine FrameFilled.filled_lists (S := fun f => (info f).shape f) (new := fun f => (info f).rows) (wrong := fun _ => True) given
-    ⟨fun part i f at_ mem => Known.shows_ linked fixed collect (right f mem) at_,?_,?_,count,short⟩ low ran file mapped records lined (by rw [total_]; exact length) disjoint list
-    (fun parts x m => by obtain ⟨f,y,this⟩ := found x m; exact this.written_ right parts)
-    (fun x m => by obtain ⟨f,y,this⟩ := found x m; exact ⟨_,this.code,are ▸ this.has⟩) starts
+  have kept := fun (parts : FrameFilled.Parts cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) S (c.layout.eh.frags.val ++ own)) =>
+    show FrameFilled.Parts cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) (fun f => (info f).shape f) c.layout.eh.frags.val from fun f m => by
+    obtain ⟨o,is,rest⟩ := parts f (List.mem_append_left _ m)
+    exact ⟨o,by have := (agree f m).1; rw [this] at is; exact is,rest⟩
+  refine FrameFilled.filled_lists (S := S) (new := new) (own := own) (wrong := fun _ => True) given
+    ⟨fun part i f at_ mem => by obtain ⟨a,b⟩ := agree f mem; rw [a,b]; exact Known.shows_ linked fixed collect (right f mem) at_,?_,?_,count,short⟩ owned low ran file mapped records lined (by rw [total_]; exact length) disjoint list
+    (fun parts x m => by obtain ⟨f,y,this⟩ := found x m; exact this.written_ right (kept parts))
+    (fun x m => by obtain ⟨f,y,this⟩ := found x m; exact ⟨_,this.code,by rw [are,SystemLink.Stages.spans_append]; exact List.mem_append_left _ this.has⟩) starts
   · unfold FrameWriteRun.spans alloc.vec.Vec.deref
     rw [Slice.from_val]
-    exact fits_of_lined (size := layout.eh.size.val) layout.eh.size.hBounds lined (Nat.le_trans (Nat.le_of_eq (Nat.zero_add _)) (Nat.le_trans (Nat.le_add_right _ 4) (Nat.le_of_eq length.symm)))
-  · have : (c.layout.eh.frags.val.flatMap fun f => (info f).rows).map (·.1.val) = (spans xs).map (·.code) := by
+    exact fits_of_lined (size := layout.eh.size.val) layout.eh.size.hBounds (lined_left lined) (by
+      have : (c.layout.eh.frags.val.map (·.len.val)).sum ≤ ((c.layout.eh.frags.val ++ own).map (·.len.val)).sum := by rw [List.map_append,List.sum_append]; exact Nat.le_add_right _ _
+      rw [length]; exact Nat.le_trans (Nat.le_of_eq (Nat.zero_add _)) (Nat.le_trans this (Nat.le_add_right _ 4)))
+  · have : ((c.layout.eh.frags.val ++ own).flatMap new).map (·.1.val) = (spans xs).map (·.code) := by
       have := congrArg (List.map Prod.fst) codes
       simpa [numbers,Span.row,Function.comp_def] using this
     rw [this,List.Nodup,List.pairwise_map]

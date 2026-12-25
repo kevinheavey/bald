@@ -41,24 +41,26 @@ structure Keeps (cs : Case) (at_ : Id → Nat) (zs : List (Id × List (FrameMixe
   plain : ∀ x, d.record.subject = .ok x → cs.indirect (cs.link.key cs.program.atoms[d.atom]!.file x.symbol) = false
   room : ∀ base, cs.places.base[d.code]? = some base → 0 ≤ (base : Int)+d.offset ∧ (base : Int)+d.offset < 2^64
 
-/-- **The claim about unwind data holds for the file after `write_eh_frame`**, for all functions that the claim lists. `l` is where their records are. -/
+/-- **The claim about unwind data holds for the file after `write_eh_frame`**, for all functions that the claim lists. `l` is where their records are, and
+`ys` are Bald's own for its PLT. -/
 theorem lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := ρ)} {preserve : Bool} {out_ image : FrameSections.Image}
     {files : Slice (bald_output_apply_eh.bald_input_types.ObjectFile (σ := ρ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := ρ)}
     {osec hdr : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := ρ)} {c : FragContext (σ := τ)} {cs : Case} {src : Nat → bald_eh_frame.Source (σ := σ)} {at_ : Id → Nat}
     {zs : List (Id × List (FrameMixed.Part CieKey))} {eh : _root_.bald_eh_frame_collect.bald_layout_script_types.EhFrames (σ := κ)} {out : List (Item CieKey × Nat)}
     (given : FrameBody.Given par cache out_ files layout osec hdr c) (stored : FrameFields.Stored τ) (fixed : FrameWriter.Static c) (collect : FrameWriteRun.collects c = true)
-    (inputs : Inputs cs c src at_ zs) (result : Result zs eh out) (some_ : out ≠ []) (sizes : layout.eh.size.val = eh.size.val ∧ layout.eh.fde_count.val = eh.fde_count.val)
+    (inputs : Inputs cs c src at_ zs) (result : Result zs eh out) (some_ : out ≠ []) {ps : List FramePlans.Plan}
+    (plt : FrameRights.Plt cs layout osec eh out (FrameComes.origin cs at_) ps) (sizes : layout.eh.size.val = eh.size.val+FramePlt.total_ ps ∧ layout.eh.fde_count.val = eh.fde_count.val+ps.length)
     (placed : FrameRights.Placed cs c (osec.addr.val+layout.eh.base.val) (eh.frags.val.map frag)) (short : layout.eh.fde_count.val < 2^32)
     (low : osec.addr.val+layout.eh.base.val+layout.eh.size.val < 2^63 ∧ hdr.addr.val+4 < 2^63)
     (ran : write_eh_frame par cache preserve out_ files layout = ok (.Ok (),image)) (file : IsFile cs.bytes (bytes image))
     (mapped : FrameFilled.Mapped cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) layout.eh.size.val hdr.addr.val (place hdr) layout.eh.fde_count.val)
     {keep : SystemLink.Meaning.Section → Bool} {ds : List Described} (described : SystemLink.Stages.described cs.program keep = .ok ds) (keeps : ∀ d ∈ ds, Keeps cs at_ zs keep d) :
-    ∃ (xs : List Piece) (l : Listing), xs.length = out.length ∧ l.length = ds.length ∧
+    ∃ (xs ys : List Piece) (l : Listing), xs.length = out.length ∧ l.length = ds.length ∧
       (∀ (n : Nat) y m g x, out[n]? = some (y,m) → eh.frags.val[n]? = some g → xs[n]? = some x →
-        FrameRights.Called cs (osec.addr.val+layout.eh.base.val) (FrameComes.origin cs at_ y) (isFde y.record) g x) ∧
-      (Disjoint (spans xs) → (∀ x ∈ spans xs, x.code < 2^63) →
+        FrameRights.Called cs (osec.addr.val+layout.eh.base.val) (FrameComes.origin cs at_ y) (isFde y.record) g x) ∧ List.Forall₂ (FramePlt.Spans layout.eh osec layout.outsecs) ps.reverse (spans ys) ∧
+      (Disjoint (spans (xs ++ ys)) → (∀ x ∈ spans (xs ++ ys), x.code < 2^63) →
         (cs.options.static = true → ∀ x ∈ cs.present, SystemLink.Frames.named (cs.data x.1) = true →
-          Starts cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) xs (ds.zip l) x.1 x.2) → l.Lists cs ds) := by
+          Starts cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) (xs ++ ys) (ds.zip l) x.1 x.2) → l.Lists cs ds) := by
   have comes : ∀ e ∈ out, FrameRights.Comes cs c (FrameSaid.Says cs (FrameSaid.Named src)) e.1 (FrameComes.origin cs at_ e.1) := fun e m => by
     obtain ⟨z,mz,from_⟩ := result.from_ e m
     exact FrameComes.comes (inputs.each z mz).1 from_
@@ -85,8 +87,8 @@ theorem lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cach
       rcases List.mem_cons.mp m with rfl | m
       · exact here
       · exact all x m
-  obtain ⟨xs,size,called,rest⟩ := FrameRights.rights_lists given stored fixed collect result.made result.linked some_ sizes placed (FrameSaid.twins inputs.one) comes short low ran file mapped
-  exact ⟨xs,l,size,long_,called,fun disjoint small starts => rest disjoint small long_ all starts⟩
+  obtain ⟨xs,ys,size,called,spans_,rest⟩ := FrameRights.rights_lists given stored fixed collect result.made result.linked some_ plt sizes placed (FrameSaid.twins inputs.one) comes short low ran file mapped
+  exact ⟨xs,ys,l,size,long_,called,spans_,fun disjoint small starts => rest disjoint small long_ all starts⟩
 
 #print axioms lists
 end FrameAll

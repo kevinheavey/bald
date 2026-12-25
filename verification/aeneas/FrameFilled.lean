@@ -123,23 +123,23 @@ records of the inputs are, and `has` that they are among those of the section. -
 theorem filled_lists {par : bald_par.Par} {cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out image : FrameSections.Image}
     {files : Slice (bald_output_apply_eh.bald_input_types.ObjectFile (σ := σ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
     {osec hdr : bald_output_apply_eh.bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
-    (given : FrameBody.Given par cache out files layout osec hdr c) {S : Frag → List Std.U8 → Prop} {new : Frag → Rows} {wrong : Frag → Prop}
-    (asked : FrameBody.Asked layout c S new wrong)
-    (low : osec.addr.val+layout.eh.base.val < 2^63 ∧ hdr.addr.val+4 < 2^63 ∧ ∀ r ∈ c.layout.eh.frags.val.flatMap new, r.1.val < 2^63 ∧ r.2.val < 2^63)
+    (given : FrameBody.Given par cache out files layout osec hdr c) {S : Frag → List Std.U8 → Prop} {new : Frag → Rows} {wrong : Frag → Prop} {own : List Frag}
+    (asked : FrameBody.Asked layout c own S new wrong) (owned : FrameBody.Own layout osec c.layout.eh.frags.val own S new)
+    (low : osec.addr.val+layout.eh.base.val < 2^63 ∧ hdr.addr.val+4 < 2^63 ∧ ∀ r ∈ (c.layout.eh.frags.val ++ own).flatMap new, r.1.val < 2^63 ∧ r.2.val < 2^63)
     (ran : write_eh_frame par cache preserve out files layout = ok (.Ok (),image)) {cs : Case} (file : IsFile cs.bytes (bytes image))
     (mapped : Mapped cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) layout.eh.size.val hdr.addr.val (place hdr) layout.eh.fde_count.val)
-    {xs : List Piece} (records : List.Forall₂ (Record cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) S new c.layout.eh.frags.val) c.layout.eh.frags.val xs)
-    (lined : Lined 0 c.layout.eh.frags.val) (length : layout.eh.size.val = total xs+4) (disjoint : Disjoint (spans xs)) {l : Listing} {ds : List Described}
-    (list : l.length = ds.length) (written_ : Parts cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) S c.layout.eh.frags.val → ∀ x ∈ ds.zip l, Listing.written cs x.1 x.2 = true)
+    {xs : List Piece} (records : List.Forall₂ (Record cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) S new (c.layout.eh.frags.val ++ own)) (c.layout.eh.frags.val ++ own) xs)
+    (lined : Lined 0 (c.layout.eh.frags.val ++ own)) (length : layout.eh.size.val = total xs+4) (disjoint : Disjoint (spans xs)) {l : Listing} {ds : List Described}
+    (list : l.length = ds.length) (written_ : Parts cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) S (c.layout.eh.frags.val ++ own) → ∀ x ∈ ds.zip l, Listing.written cs x.1 x.2 = true)
     (has : ∀ x ∈ ds.zip l, ∃ code, Listing.codeOf cs x.1 = some code ∧ ⟨code,x.1.size,x.2⟩ ∈ spans xs)
     (starts : cs.options.static = true → ∀ x ∈ cs.present, SystemLink.Frames.named (cs.data x.1) = true →
       Starts cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) xs (ds.zip l) x.1 x.2) : l.Lists cs ds := by
-  obtain ⟨body,table,size,holds,each,zeros,perm,strict,tabled,_,_⟩ := FrameBody.body_written given asked low ran
+  obtain ⟨body,table,size,holds,each,zeros,perm,strict,tabled,_,_⟩ := FrameBody.body_written given asked owned low ran
   have region : Region cs (osec.addr.val+layout.eh.base.val) (place osec+layout.eh.base.val) body :=
     ⟨fun k m le => mapped.near k m (by omega),fun k m le => mapped.still k m (by omega),
       fun k lt => file _ _ (holds k _ (List.getElem?_eq_getElem lt)),by rw [size]; exact mapped.fixed⟩
   have count := records.length_eq
-  have at_ (i : Nat) (h : i < c.layout.eh.frags.val.length) : (c.layout.eh.frags.val[i]).out_off.val = total (xs.take i) := by simpa using lined_at lined records i h
+  have at_ (i : Nat) (h : i < (c.layout.eh.frags.val ++ own).length) : ((c.layout.eh.frags.val ++ own)[i]).out_off.val = total (xs.take i) := by simpa using lined_at lined records i h
   obtain ⟨laid,backs,held,parts⟩ := filled region records lined (by omega) each fun k ge lt => zeros k (by omega) fun f m inside => by
     obtain ⟨i,h,rfl⟩ := List.mem_iff_getElem.mp m
     have r := (List.forall₂_iff_get.mp records).2 i h (by omega)
