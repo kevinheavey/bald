@@ -1,7 +1,7 @@
 import PlacedSection
 
 /-! Rows of symbols that the linker or a script defines. The value is the one from layout. A thread-local symbol has its offset in the block, and
-an indirect function without a PLT entry as its address has the address of its resolver, which `resolvers` returns and this file does not prove. The symbol
+an indirect function without a PLT entry as its address has the address of its resolver, which `resolvers` returns ([ScriptResolvers](ScriptResolvers.lean)). The symbol
 is defined unless a script leaves it undefined. -/
 open Aeneas Aeneas.Std Result
 open PartialLoop (Gives)

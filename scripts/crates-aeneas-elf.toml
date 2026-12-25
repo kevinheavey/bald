@@ -309,7 +309,7 @@ opaque = ["bald_resolve_types::_::aliased_layout_target", "bald_layout_ifunc_ali
 labels = true
 arbitrary = true
 cases = "DynamicRowsCases"
-modules = { Straight = [], PartialLoop = [], DynamicRows = ["imported", "placed", "defined"], CopiedRows = ["aliased", "copied", "undefined", "fixed", "common"], PlacedSection = ["section_at_in", "numbered"], LinkerRows = ["linked", "kept"], IndirectRows = ["indirect", "resolver_at", "exports"] }
+modules = { Straight = [], PartialLoop = [], DynamicRows = ["imported", "placed", "defined"], CopiedRows = ["aliased", "copied", "undefined", "fixed", "common"], PlacedSection = ["section_at_in", "numbered"], LinkerRows = ["linked", "kept"], IndirectRows = ["indirect", "resolver_at", "exports"], ScriptResolvers = ["script_is", "resolvers_is"] }
 
 [output-dyn-entry.models]
 "anyhow.Error" = "Unit"

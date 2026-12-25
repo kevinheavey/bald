@@ -1014,8 +1014,10 @@ The suite replaced 379 Kani harnesses:
   A common symbol is in the section for them, with its address. A thread-local one has its offset in the block, but its section is not proved.
 - [LinkerRows](../verification/aeneas/LinkerRows.lean): the row of a symbol that the linker or a script defines. It has the value from
   layout, and a thread-local one has its offset in the block. The symbol is defined unless a script leaves it undefined (`kept`).
-  Assumed: the table of sections by address has no zero, and a section that a marker names and `.sdata` have headers. For an indirect function
-  without a PLT entry of its own the value is what `resolvers` returns, which is not proved. The type and the binding are not proved.
+  Assumed: the table of sections by address has no zero, and a section that a marker names and `.sdata` have headers. The type and the binding are not
+  proved. An indirect function has the value that `resolvers` returns.
+- [ScriptResolvers](../verification/aeneas/ScriptResolvers.lean): for x86-64, and without LLD's aliases, `resolvers` returns the address that
+  layout's table of resolvers has for the function's PLT entry, unless that entry is the function's address. What the table has is not proved.
 - [IndirectRows](../verification/aeneas/IndirectRows.lean): the row of an indirect function that an object defines. Either it is an
   indirect function at the address of its resolver, or an ordinary function at the PLT entry that layout gave it, with size zero.
   Without a PLT entry as its address it is the first. The resolver is at the function's place in the output (`resolver_at`).
