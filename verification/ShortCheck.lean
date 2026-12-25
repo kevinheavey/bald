@@ -96,11 +96,11 @@ def Picked.settle (p : Picked) (g : Group) : Picked := Id.run do
   return p
 
 /-- The same as `selectAhead`, with tables. -/
-def pickAhead (asked late wrapped : List Name) (files : Array Candidate) : Inputs × List Name := Id.run do
+def pickAhead (asked late wrapped : List Name) (files : Array Candidate) : Inputs × List (Name × Bool) := Id.run do
   let mut p : Picked := {needs := HashMap.ofList (asked.map (·,()))}
   let mut offers : HashMap Name Nat := {}
   let mut taken : HashMap Nat Unit := {}
-  let mut used : List Name := []
+  let mut used : List (Name × Bool) := []
   let wraps := wrapped.eraseDups.toArray
   -- As in `awaited`: whether a name without a definition has a strong reference, and whether an object or the command has one at all.
   let mut waits : HashMap Name (Bool × Bool) := HashMap.ofList (asked.map (·,(true,true)))
@@ -127,9 +127,9 @@ def pickAhead (asked late wrapped : List Name) (files : Array Candidate) : Input
       let f := wraps[k]!
       let real := ascii "__real_" ++ f
       let has := fun (n : Name) => p.known.contains n || offers.contains n
-      if step == 0 then if has f then used := used ++ [f] else continue
-      else if used.getLast? != some f then continue
       let weak := isWeak (asked ++ late) p.x f
+      if step == 0 then if has f then used := used ++ [(f,weak)] else continue
+      else if (used.getLast?.map (·.1)) != some f then continue
       if step == 0 && weak || step == 1 && (weak || !has real) then continue
       todo := [if step == 0 then ascii "__wrap_" ++ f else if step == 1 then f else real]
     while true do

@@ -821,7 +821,7 @@ def part_wrap(test, d):
         if "lean" in test.linkers:
             p = run(test.directory / "lean" / "ld", "--flavor", "ld.lld", *wraps, *words, "-o", "wrap.lean", cwd=d, ok=False)
             if p.returncode:
-                # If `a` only has a weak definition, LLD says nothing when `__wrap_a` is missing, and the references are zero.
+                # LLD says nothing about a missing `__wrap_a` if a member that is loaded at the end has a weak reference to it, or about `a` if `__real_a` is weak.
                 assert re.search("undefined reference to `(__wrap_)?[abc]'", p.stderr), (wraps, words, p.stderr)
                 assert judge("wrap.lld", *wraps).returncode, (wraps, words)
                 silent += 1
@@ -835,7 +835,7 @@ def part_wrap(test, d):
         needs += judge("wrap.lld").returncode != 0
     assert made > 20 and needs > made//2, (made, needs)
     print(f"  200 random commands with --wrap select the same files as LLD. {made} files of LLD are right,"
-          f" of which {needs} are wrong without the option. {silent} are refused, because a missing __wrap_ name is no error for LLD")
+          f" of which {needs} are wrong without the option. {silent} are refused, because LLD says nothing about a missing name")
 
 
 def part_threads(test, d):

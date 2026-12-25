@@ -23,7 +23,7 @@ theorem named : src.files = [.file "m.o" flag,.file "m.o" flag] := by kernel_rfl
 theorem disk : go (Disk.read "m.o") files = .ok SystemImport.caller := by rw [go_is]; kernel_rfl
 theorem plain_ : go (Command.compiled "m.o" SystemImport.caller) files = .ok () := by rw [go_is,← SystemImport.mo_is]; cbv
 theorem edits : SystemLink.Finish.edit j1.finish o1 "m.o" false SystemImport.caller = .ok SystemImport.object :=
-  SystemImport.unchanged (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) SystemImport.reads_object_ (by cbv) (by cbv)
+  SystemImport.unchanged (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) SystemImport.reads_object_ (by cbv) (by cbv)
 theorem opens_file : go (System.openInput ⟨j1.finish,o1⟩ (.file "m.o" flag)) files = .ok (.object SystemImport.object) := by
   unfold System.openInput System.Reader.object
   simp only [go_bind,disk,ok_bind,plain_,SystemImport.elf_object,SystemImport.kind_object,go_lift,edits,go_pure,ite_true,Bool.false_eq_true,ite_false]
