@@ -939,7 +939,7 @@ uses = ["elf-hash"]
 labels = true
 parallel = true
 cases = "ExportOrderCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], ExportOrder = ["slot_order", "slots_perm", "counts_exact", "prefixes_exact", "scatter_exact", "coarse_exact", "fine_exact", "stable"], SortedExports = ["sorted"], ExportRows = ["aliases_numbered", "permuted", "aliases_moved", "renumbered", "hashed", "bucketed"], ExportTable = ["ordered", "hash_of"], MarkHot = [], MarkLow = [], MarkPeel = [], SharedSuffixes = ["named", "share_is"], CompactNames = ["compacted", "two_names"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], ExportOrder = ["slot_order", "slots_perm", "counts_exact", "prefixes_exact", "scatter_exact", "coarse_exact", "fine_exact", "stable"], SortedExports = ["sorted"], ExportRows = ["aliases_numbered", "permuted", "aliases_moved", "renumbered", "hashed", "bucketed"], ExportTable = ["ordered", "hash_of", "given_small"], MarkHot = [], MarkLow = [], MarkPeel = [], SharedSuffixes = ["named", "share_is"], CompactNames = ["compacted", "two_names"] }
 
 [layout-dyn-gnu-order.models]
 "core.slice.Slice.copy_within" = """
