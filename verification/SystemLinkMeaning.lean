@@ -847,13 +847,18 @@ def applied : Bool := (c.places.startup.all fun (a,b) =>
 def fillable : Bool := (c.view.tags.lookup 22).isSome || (c.view.tags.lookup 30).getD 0 &&& 4 != 0 ||
   c.view.entries.all fun e => c.view.allows 2 e.site (c.view.written c.bytes e)
 
-/-- Loaders differ in what they do with an addend here. If they bind functions later, they only know three types in their table. Without a
+/-- Loaders differ in what they do with an addend here: musl adds it, and glibc does not. If they bind functions later, they only know three types in their table. Without a
 loader, the startup code goes through the whole table at once. -/
 def bindable : Bool :=
-  (c.view.entries.all fun e => ![some .jump,some .slot].contains (c.view.machine.request e.code) || e.addend == 0) &&
+  (c.view.entries.all fun e => ![some .jump,some .slot,some .module].contains (c.view.machine.request e.code) || e.addend == 0) &&
   (!c.loaded || c.view.eager || match c.view.tags.lookup 23, c.view.tags.lookup 2 with
     | some table, some size => (List.range (size/24)).all fun i => (c.number (table+24*i+8) 4).any [7,36,37].contains
     | _, _ => true)
+
+/-- The first DT_RELACOUNT relocations only add the load address. The loader does not look at their types. -/
+def counted : Bool := (c.view.tags.lookup 0x6ffffff9).all fun n => match c.view.tags.lookup 7, c.view.tags.lookup 8 with
+  | some table, some size => n ≤ size/24 && (List.range n).all fun i => c.number (table+24*i+8) 8 == some 8
+  | _, _ => n == 0
 
 /-- No word of the GOT that code or the PLT uses is also a variable of the program, which could change it. -/
 def slots : Bool :=
@@ -982,6 +987,11 @@ def directory : Bool :=
   c.strings 14 == o.soname.toList.map (fun s => some (letters s)) &&
   c.strings 15 == paths false && c.strings 29 == paths true &&
   o.tags.all fun (tag,s) => (c.strings tag).contains (some (letters s)))
+
+/-- What a loader knows of a program or library besides what the command asks for itself, such as DT_FILTER. The tags after the first ones are
+those of the hash table, of versions, of relocations, flags, and of the PLT for x86-64. -/
+def understood : Bool := c.view.tags.all fun (tag,_) => tag ≤ 37 || c.options.tags.any (·.1 == tag) ||
+  [0x6ffffef5,0x6ffffef6,0x6ffffef7,0x6ffffff0,0x6ffffff9,0x6ffffffa,0x6ffffffb,0x6ffffffc,0x6ffffffd,0x6ffffffe,0x6fffffff,0x70000000,0x70000001,0x70000003].contains tag
 
 /-- When functions are bound, and flags for the file as a whole. Nothing can unload or reopen a program, so two of
 them only count for a shared object. -/
@@ -1119,6 +1129,29 @@ def requests : Bool :=
         optional != strong && (optional || c.shared || common || provided.contains (s.name,s.version))
     | _, _ => false
 
+/-- The addresses of exactly `n` records, each of which has the distance to the next one at `link`. The last one has 0 there, where a loader stops. -/
+def chain (link : Nat) : Nat → Nat → Option (List Nat)
+  | 0, _ => none
+  | 1, a => if c.number (a+link) 4 == some 0 then some [a] else none
+  | n+2, a => do
+    let step ← c.number (a+link) 4
+    guard (step != 0)
+    return a :: (← chain link (n+1) (a+step))
+
+/-- A loader goes through all records of versions, and through the names in each. The number of a name that the file asks for has a record. glibc refuses packed relocations
+if the file doesn't ask for the version of glibc that knows them. Symbol 0 is the empty one, which has to be local. -/
+def versioned : Bool :=
+  let records := fun (table count link names first last : Nat) => match c.view.tags.lookup table, c.view.tags.lookup count with
+    | none, none => true
+    | some a, some n => (c.chain link n a).any (·.all fun p => (do c.chain last (← c.number (p+names) 2) (p+(← c.number (p+first) 4))).isSome)
+    | _, _ => false
+  records 0x6ffffffe 0x6fffffff 12 2 8 12 && records 0x6ffffffc 0x6ffffffd 16 6 12 4 &&
+    (c.view.tags.lookup 0x6ffffff0).all (fun t => (List.range c.places.count).all fun row =>
+      (c.view.symbol c.bytes row).any (·.defined) || (c.number (t+2*row) 2).any fun v => v % 0x8000 ≤ 1 || (c.view.versions.lookup (v % 0x8000)).isSome) &&
+    ((c.view.tags.lookup 36).isNone || !(c.strings 1).contains (some (letters "libc.so.6")) ||
+      c.view.versions.any fun (_,library,v) => library == letters "libc.so.6" && v == letters "GLIBC_ABI_DT_RELR") &&
+    (c.places.count == 0 || (c.view.attributes c.bytes 0).any fun (info,_) => info/16 == 0)
+
 /-- Another definition of the link has the name. -/
 def renamed (name : String) : Bool := (c.link.source.index[name]?).any fun k => !(c.place k matches .shared ..)
 
@@ -1202,15 +1235,19 @@ def headers : Bool :=
     Elf.number c.bytes 32 8 + 56*Elf.number c.bytes 56 2 ≤ s.offset+s.filesz) &&
   (c.silent || c.view.access.any (·.1.kind == 0x6474e551)) &&
   c.view.access.all fun (s,f,align) =>
-    (s.kind != 1 || s.memsz == 0 || f &&& 3 != 3 && f &&& 4 != 0 &&
-      -- glibc refuses another alignment. If the image moves, it has to stay a multiple of what each section asks for.
-      align % 4096 == 0 && 2^align.log2 == align && s.vaddr % align == s.offset % align &&
-      (c.view.kind == 2 || c.present.all fun (i,base) => (c.data i).align ≤ 4096 || base < s.vaddr || s.vaddr+s.memsz ≤ base || align % (c.data i).align == 0)) &&
+    (s.kind != 1 || s.memsz == 0 || f &&& 3 != 3 && f &&& 4 != 0) &&
     (s.filesz == 0 || ![2,3,4,6,7,0x6474e550,0x6474e552,0x6474e553].contains s.kind || c.near s.vaddr s.filesz == some s.offset) &&
     (s.kind != 6 || s.offset == Elf.number c.bytes 32 8 && 56*Elf.number c.bytes 56 2 ≤ s.filesz) &&
     (s.kind != 7 || s.filesz ≤ s.memsz && align != 0 && s.vaddr % align == 0) &&
     (s.kind != 0x6474e551 || (f &&& 1 == 1) == o.execStack || f &&& 1 == 1 && c.silent) &&
     (s.kind != 0x6474e552 || c.view.access.any fun (t,g,_) => t.kind == 1 && g &&& 2 != 0 && t.vaddr ≤ s.vaddr && s.vaddr+s.memsz ≤ (t.vaddr+t.memsz+4095)/4096*4096)
+
+/-- glibc refuses other alignments of loaded segments. If the image moves, it has to stay a multiple of what each section asks for. Memory can hold the
+thread-local storage. -/
+def stepped : Bool := c.view.access.all fun (s,_,align) =>
+  (s.kind != 1 || s.memsz == 0 || align % 4096 == 0 && 2^align.log2 == align && s.vaddr % align == s.offset % align &&
+    (c.view.kind == 2 || c.present.all fun (i,base) => (c.data i).align ≤ 4096 || base < s.vaddr || s.vaddr+s.memsz ≤ base || align % (c.data i).align == 0)) &&
+  (s.kind != 7 || s.memsz ≤ 2^47)
 
 /-- A program starts at its entry point. Without the symbol, GNU ld starts it at the first code. Some shared objects can be run, too. -/
 def enters : Bool := match (c.link.source.index[c.options.entry.getD "_start"]?).map fun k => (k,c.place k) with
@@ -1224,10 +1261,10 @@ def enters : Bool := match (c.link.source.index[c.options.entry.getD "_start"]?)
 def conditions : List (String × Bool) := [
   ("sections",c.sections),("addresses",c.listed),("overlaps",c.apart),("kept sections",c.required),
   ("entry point",c.enters),("constructors",c.startsAndStops),("startup routines",c.routines),("section ranges",c.ranges),
-  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable && c.bindable),("GOT words",c.slots),("unwinding",c.unwinds),
-  ("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners),("processor features",c.featured),("exports",c.exports),("dynamic symbols",c.requests),
+  ("startup tables",c.walked),("names of the linker",c.edges),("startup relocations",c.applied),("written words",c.fillable && c.bindable && c.counted),("GOT words",c.slots),("unwinding",c.unwinds),
+  ("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners && c.understood),("processor features",c.featured),("exports",c.exports),("dynamic symbols",c.requests && c.versioned),
   ("copied variables",c.aliases),("hash tables",c.hashed),("resolvers",c.resolvers),("protection",c.guarded),
-  ("program headers",c.headers),("pages",c.pages)]
+  ("program headers",c.headers && c.stepped),("pages",c.pages)]
 
 end Case
 
