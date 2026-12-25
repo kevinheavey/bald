@@ -44,7 +44,7 @@ private theorem each {T : Type} {inst : core.ops.function.Fn T GotTarget Bool} {
     unfold again got.add_each_loop
     refine looped ?_
     simp only [got.add_each_loop.body,LoopRounds.noItem s i rest,bind_ok,uncurry]
-    exact Every.value ⟨rfl,⟨rfl,rfl,rfl,rfl⟩,by simpa using h⟩
+    exact Every.value ⟨rfl,Kept.rfl t,by simpa using h⟩
   | cons e todo ih =>
     intro i l t rest h room simple
     obtain ⟨next,rest',_⟩ := LoopRounds.item s i e todo rest
@@ -65,7 +65,7 @@ private theorem each {T : Type} {inst : core.ops.function.Fn T GotTarget Bool} {
       rw [run] at run'
       cases (ok.injEq .. ▸ run' : u = u')
       exact (ih (i+1) (l++[e]) u rest' h' (by rw [kept.word]; exact room) simple').imp fun r ⟨a,b,c⟩ =>
-        ⟨a,⟨b.word.trans kept.word,b.base.trans kept.base,b.relaxable.trans kept.relaxable,b.addends.trans kept.addends⟩,c⟩
+        ⟨a,kept.trans b,c⟩
     unfold again got.add_each_loop at skip take
     rcases e with target|_|_|_|_|_|_|_|_|_|_|_
     case Addr =>
@@ -115,7 +115,7 @@ private theorem typed {T F : Type} {inst' : core.ops.function.Fn T bald_input_ty
     {keep : F} {may : GotTarget → Bool} (call : ∀ g b, inst.call keep g = ok b → may (.Global g) = b) (t : GotTable) (s : Slice GotEntry) :
     ∀ (todo : List GotEntry) (i : Nat) (l : List GotEntry) (v n slots), s.val.drop i = todo → Holds (with_ t v n slots) l → Room t.word.val (l ++ todo.filter (stays may)) →
       Every (GotTable.extend_global_targets_loop (names inst') inst ⟨⟨s,i⟩,()⟩ v n t.word keep slots) fun r =>
-        Holds (with_ t r.1 r.2.1 r.2.2) (l ++ todo.filter (stays may)) := by
+        r.2.2.val.length = slots.val.length ∧ Holds (with_ t r.1 r.2.1 r.2.2) (l ++ todo.filter (stays may)) := by
   intro todo
   induction todo with
   | nil =>
@@ -127,13 +127,13 @@ private theorem typed {T F : Type} {inst' : core.ops.function.Fn T bald_input_ty
     have := named inst' s i r run
     obtain ⟨o,it⟩ := r
     cases o with
-    | none => exact Every.value (by simpa using h)
+    | none => exact Every.value ⟨rfl,by simpa using h⟩
     | some g => simp [rest] at this
   | cons e todo ih =>
     intro i l v n slots rest h room
     -- One round leaves a table with one demand more or as many, and the rest of the stream.
     have once : Every (GotTable.extend_global_targets_loop.body (names inst') inst t.word keep ⟨⟨s,i⟩,()⟩ v n slots) fun r =>
-        ∃ v' n' slots' l', r = .cont (⟨⟨s,i+1⟩,()⟩,v',n',slots') ∧ Holds (with_ t v' n' slots') l' ∧ l' ++ todo.filter (stays may) = l ++ (e::todo).filter (stays may) := by
+        ∃ v' n' slots' l', r = .cont (⟨⟨s,i+1⟩,()⟩,v',n',slots') ∧ slots'.val.length = slots.val.length ∧ Holds (with_ t v' n' slots') l' ∧ l' ++ todo.filter (stays may) = l ++ (e::todo).filter (stays may) := by
       unfold GotTable.extend_global_targets_loop.body
       refine Every.step fun r run => ?_
       have := named inst' s i r run
@@ -149,7 +149,7 @@ private theorem typed {T F : Type} {inst' : core.ops.function.Fn T bald_input_ty
         refine Every.step fun m asked => ?_
         have m_ := call g m asked
         cases m <;> simp only [ite_true,ite_false,Bool.false_eq_true]
-        · exact Every.value ⟨v,n,slots,l,rfl,h,by rw [List.filter_cons_of_neg (by simp [stays,m_])]⟩
+        · exact Every.value ⟨v,n,slots,l,rfl,rfl,h,by rw [List.filter_cons_of_neg (by simp [stays,m_])]⟩
         · have split_ : l ++ [.Addr (.Global g)] ++ todo.filter (stays may) = l ++ (.Addr (.Global g) :: todo).filter (stays may) := by
             rw [List.filter_cons_of_pos (by simp [stays,m_])]; simp
           rw [← split_] at room
@@ -163,21 +163,21 @@ private theorem typed {T F : Type} {inst' : core.ops.function.Fn T bald_input_ty
               obtain ⟨m,sum,sum',vm⟩ := Straight.plus64 n t.word (by change n.val+t.word.val < _ at room_; scalar_tac)
               obtain ⟨w,push,vw⟩ := Straight.result (alloc.vec.Vec.push_spec v (.Addr (.Global g),n) few)
               simp only [push,sum,sum',lift,bind_ok]
-              exact Every.value ⟨w,m,_,_,rfl,cell_new h lt room.before free vw vm,split_⟩
+              exact Every.value ⟨w,m,_,_,rfl,by simp,cell_new h lt room.before free vw vm,split_⟩
             · have used : (slots.val[g.val] != core.num.U64.MAX) = true := by simpa using (show ¬ slots.val[g.val] = core.num.U64.MAX from free)
               simp only [used,ite_true,set_same lt]
-              exact Every.value ⟨v,n,slots,_,rfl,cell_old h lt room.before free,split_⟩
+              exact Every.value ⟨v,n,slots,_,rfl,rfl,cell_old h lt room.before free,split_⟩
           · refine Every.step fun x y => ?_
             have : slots.val[g.val]? = none := List.getElem?_eq_none (by omega)
             simp [alloc.vec.Vec.index_mut_slice_index,alloc.vec.Vec.index_mut_usize,alloc.vec.Vec.index_usize,this] at y
     have rest' := (LoopRounds.item s i e todo rest).2.1
     unfold GotTable.extend_global_targets_loop
     refine looped (once.imp ?_)
-    rintro _ ⟨v',n',slots',l',rfl,h',same⟩
+    rintro _ ⟨v',n',slots',l',rfl,len,h',same⟩
     have := ih (i+1) l' v' n' slots' rest' h' (by rw [same]; exact room)
     rw [same] at this
     unfold GotTable.extend_global_targets_loop at this
-    exact this
+    exact this.imp fun r x => ⟨x.1.trans len,x.2⟩
 
 /-- The address of this target keeps its slot here: it is no IFUNC, or the loader chooses the definition, or the output has one address for the IFUNC. -/
 noncomputable def retained {T : Type} (inst : core.ops.function.Fn T bald_input_types.GlobalId Bool) (files : Slice (bald_input_types.ObjectFile (σ := σ))) (flags : Slice Std.U8)
@@ -243,7 +243,7 @@ theorem merged {T : Type} {inst : core.ops.function.Fn T bald_input_types.Global
     refine Every.known run ?_
     cases yes : taken t ordinary s.val <;> rw [yes] at h'
     · have loop_ := (each (files := files) (res := res) asked s s.val 0 l u (by simp) h' (by rw [kept.word]; exact room) simple).imp fun r ⟨a,b,c⟩ =>
-        (⟨a,⟨b.word.trans kept.word,b.base.trans kept.base,b.relaxable.trans kept.relaxable,b.addends.trans kept.addends⟩,c⟩ :
+        (⟨a,kept.trans b,c⟩ :
           r.1 = core.result.Result.Ok () ∧ Kept t r.2 ∧ Holds r.2 (l ++ s.val.filter (stays may)))
       refine Every.either (fun x => by cases x) fun _ => ?_
       unfold got.add_each
@@ -268,9 +268,11 @@ theorem merged {T : Type} {inst : core.ops.function.Fn T bald_input_types.Global
       rcases dense_ : t.global_addr with _|(slots|slots|slots) <;>
         simp only [core.option.Option.as_deref_mut,core.ops.deref.DerefMutBoxInst,alloc.boxed.Box.deref_mut,lift,bind_ok,uncurry,Option.map_some]
       · exact Every.value (.inr (by cases t; cases dense_; rfl))
-      · refine Every.step fun q made => Every.value (.inl ⟨rfl,⟨rfl,rfl,rfl,rfl⟩,?_⟩)
-        have h' : Holds (with_ t t.entries t.size slots) l := by unfold with_; rw [← dense_]; exact h
-        exact typed (fun g b go => asked (.Global g) b go) t s s.val 0 l t.entries t.size slots (by simp) h' room q made
+      · have h' : Holds (with_ t t.entries t.size slots) l := by unfold with_; rw [← dense_]; exact h
+        refine Every.step fun q made => Every.value (.inl ⟨rfl,⟨rfl,rfl,rfl,rfl,?_⟩,?_⟩)
+        · have := (typed (fun g b go => asked (.Global g) b go) t s s.val 0 l t.entries t.size slots (by simp) h' room q made).1
+          simp [span,this,dense_]
+        exact (typed (fun g b go => asked (.Global g) b go) t s s.val 0 l t.entries t.size slots (by simp) h' room q made).2
       · exact Every.value (.inr (by cases t; cases dense_; rfl))
       · exact Every.value (.inr (by cases t; cases dense_; rfl))
     rcases either with ⟨yes,kept,h'⟩ | rfl
