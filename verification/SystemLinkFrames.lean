@@ -28,31 +28,42 @@ def relocsIn (c : Contribution) (first stop next : Nat) (out : Array Reloc := #[
 termination_by c.relocs.size-next
 decreasing_by omega
 
-/-- The records from position `p` on. `ended` says whether a zero word came
-before, and `next` is the number of the next relocation. -/
-def recordsFrom (c : Contribution) (m : Machine) (p next : Nat) (ended : Bool) (out : Array Record) : Result (Array Record) :=
+/-- The relocations from number `next` on are in order, the first at `low` or later. -/
+def ordered (c : Contribution) (low next : Nat) : Bool :=
+  if h : next < c.relocs.size then low ≤ c.relocs[next]!.offset && ordered c c.relocs[next]!.offset (next+1) else true
+termination_by c.relocs.size-next
+decreasing_by omega
+
+/-- The records from position `p` on. `next` is the number of the next
+relocation. -/
+def recordsFrom (c : Contribution) (m : Machine) (p next : Nat) (out : Array Record) : Result (Array Record) :=
   if _ : p < c.data.size then do
     let b := c.data
     require (p+4 ≤ b.size) "truncated .eh_frame record"
     let len := m.read b p 4
-    if len == 0 then recordsFrom c m (p+4) next true out else
-      require (!ended) "record after the end of .eh_frame"
+    if len == 0 then
+      require (ordered c p next) "unsorted .eh_frame relocations"
+      return out
+    else
       require (len ≥ 4 && len < 0xfffffff0 && p+4+len ≤ b.size) "invalid .eh_frame record"
       let id := m.read b (p+4) 4
       require (id ≤ p+4) "invalid CIE pointer"
       let (relocs,next) ← relocsIn c (p+8) (p+4+len) next
-      recordsFrom c m (p+4+len) next false (out.push ⟨p,4+len,if id == 0 then none else some (p+4-id),relocs⟩)
+      recordsFrom c m (p+4+len) next (out.push ⟨p,4+len,if id == 0 then none else some (p+4-id),relocs⟩)
   else do
     require (next == c.relocs.size) "unsorted .eh_frame relocations"
     return out
 termination_by c.data.size-p
-decreasing_by all_goals omega
+decreasing_by omega
 
-/-- Split a section at the length words. Zero words end the list for the
-unwinder and are left out here, so no record may follow one. The writer
-adds one at the end. -/
+/-- Split a section at the length words. A zero word ends the list for the
+unwinder. No linker makes code unwindable whose record follows one: LLD and
+Bald in GNU mode drop these records, as here, GNU ld warns and copies the
+section as it is, without a search table, and Bald in LLD mode refuses the
+file. `ld.lld -r` writes such a section if `crtend.o` is not the last
+input. The writer adds a zero word at the end. -/
 def records (c : Contribution) (m : Machine := .x86) : Result (Array Record) := do
-  let out ← recordsFrom c m 0 0 false #[]
+  let out ← recordsFrom c m 0 0 #[]
   for r in out do
     if let some at_ := r.cie then
       require (out.any fun x => x.start == at_ && x.cie.isNone) "missing CIE"

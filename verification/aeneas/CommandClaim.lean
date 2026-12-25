@@ -20,10 +20,10 @@ structure Driver (σ : Type) [bald_args.Foreign σ] where
   before : bald_args_plain.words.Before (σ := σ)
   start : BaldStageCommand.First first before
   /-- After the directories `own` of the command, Bald searches its usual ones, whose names are `system`, or none
-  after `-nostdlib`. They are below `base`, the directory of `--sysroot`. -/
+  after `-nostdlib`. They are below `base`, the directory of `--sysroot`. Then come the directories `more` of the scripts so far. -/
   search : ∀ files (base : String) (own system : List String),
     (system = [] ∨ ∃ a, bald_input_selection.x86_64_dirs = ok a ∧ List.Forall₂ LibraryReference.Bytes a.val system) →
-    {S : Search files (own.map (rooted base) ++ system.map (base ++ ·)) // S.base = base}
+    ∀ more, Search files (own.map (rooted base) ++ system.map (base ++ ·) ++ more)
 
 /-- The usual directories, unless the command has `-nostdlib`. -/
 def usual (b : CommandOptions.Bald σ) : List String :=
@@ -59,16 +59,15 @@ theorem searches {b : CommandOptions.Bald σ} {own : List String} (x86 : wanted 
     simp
 
 /-- Bald's search, in the directories of the reference. -/
-def Driver.look (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (own : List String) :
-    Search files (own.map (rooted (root b)) ++ (usual b).map (root b ++ ·)) :=
-  (d.search files (root b) own _ (by
+def Driver.look (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (own : List String) : Searches files where
+  base := root b
+  closed := b.common.information.no_standard_libraries
+  start := own.map (rooted (root b)) ++ (usual b).map (root b ++ ·)
+  of := d.search files (root b) own _ (by
     unfold usual
     split
     · exact .inl rfl
-    · exact .inr LibraryDirs.system_dirs)).1
-
-theorem Driver.look_base (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (own : List String) :
-    (d.look files b own).base = root b := (d.search files (root b) own _ _).2
+    · exact .inr LibraryDirs.system_dirs)
 
 /-- `words::start` takes this command from the first state to `b`. The search directories are `dirs`. -/
 structure Took (d : Driver σ) (files : Files) (args : List String) (b : CommandOptions.Bald σ) (dirs : List String) : Prop where
@@ -78,7 +77,7 @@ structure Took (d : Driver σ) (files : Files) (args : List String) (b : Command
 
 /-- Bald opens these files for the inputs. -/
 def Found (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (dirs : List String) (gs : List Got) : Prop :=
-  List.Forall₂ (Opened (d.look files b dirs)) b.input.inputs.val gs
+  ∃ after, Chain (Opened (d.look files b dirs)) [] b.input.inputs.val gs after
 
 /-- Bald reads the options `p.1` and the inputs `p.2`. -/
 def Runs (d : Driver σ) (files : Files) (args : List String) (p : Settings × List (Sequence.Tree Given)) : Prop :=
@@ -90,13 +89,31 @@ open Classical in
 noncomputable def arguments (d : Driver σ) (files : Files) (args : List String) : Option (Settings × List (Sequence.Tree Given)) :=
   if h : ∃ p, Runs d files args p then some h.choose else none
 
-/-- The commands that the theorems cover. This should become true for all commands of `Asks`. -/
-structure Handled (d : Driver σ) (files : Files) (args : List String) : Prop where
-  /-- Every word is covered, and the command fits into memory. -/
-  words : ∀ raw, (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw →
-    (∃ words, CommandSpelled.Spelled raw words ∧ words.length ≤ U32.max) ∧ ∃ rust : Slice Str, List.Forall₂ Text rust.val raw
-  /-- Names of libraries fit into memory, and Bald's small reader accepts each library script. -/
-  inputs : ∀ b dirs, Took d files args b dirs → ∀ i ∈ b.input.inputs.val, Usual (root b) i ∧ Readable (d.look files b dirs) i
+/-- The commands that the theorems cover: all words are options that they know. This should become true for all commands of `Asks`. -/
+def Handled (files : Files) (args : List String) : Prop :=
+  ∀ raw, (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok raw → ∃ words, CommandSpelled.Spelled raw words
+
+theorem spelled_length {raw words : List String} (h : CommandSpelled.Spelled raw words) : words.length ≤ 2 * raw.length := by
+  induction h with
+  | nil => simp
+  | _ => simp only [List.length_cons] at *; omega
+
+/-- A word as Bald has it. -/
+theorem word_text {w : String} (small : w.utf8ByteSize ≤ Usize.max) : ∃ a : Str, Text a w := by
+  obtain ⟨a,bytes⟩ := ScriptGather.text_bytes small
+  exact ⟨a,text_of_bytes bytes⟩
+
+theorem command_texts {raw : List String} (many : raw.length ≤ Usize.max) (small : ∀ w ∈ raw, w.utf8ByteSize ≤ Usize.max) :
+    ∃ rust : Slice Str, List.Forall₂ Text rust.val raw := by
+  obtain ⟨xs,each⟩ : ∃ xs : List Str, List.Forall₂ Text xs raw := by
+    clear many
+    induction raw with
+    | nil => exact ⟨[],.nil⟩
+    | cons w raw ih =>
+      obtain ⟨xs,each⟩ := ih fun w m => small w (by simp [m])
+      obtain ⟨a,text⟩ := word_text (small w (by simp))
+      exact ⟨a::xs,.cons text each⟩
+  exact ⟨Slice.from xs (by rw [each.length_eq]; exact many),by rw [Slice.from_val]; exact each⟩
 
 /-! ## The driver has no choice -/
 
@@ -139,52 +156,55 @@ theorem Took.unique {d : Driver σ} {files : Files} {args : List String} {b c : 
   exact ⟨rfl,forall_unique h.dirs k.dirs fun _ _ _ _ x y => path_unique x y⟩
 
 theorem Runs.unique {d : Driver σ} {files : Files} {args : List String} {p q : Settings × List (Sequence.Tree Given)}
-    (handled : Handled d files args) (h : Runs d files args p) (k : Runs d files args q) : p = q := by
+    (h : Runs d files args p) (k : Runs d files args q) : p = q := by
   obtain ⟨b,dirs,gs,took,found,made,same⟩ := h
   obtain ⟨b',dirs',gs',took',found',made',same'⟩ := k
   obtain ⟨rfl,rfl⟩ := took.unique took'
-  cases all_unique found found' fun i m => (d.look_base files b dirs).symm ▸ (handled.inputs _ _ took i m).1
+  obtain ⟨_,found⟩ := found
+  obtain ⟨_,found'⟩ := found'
+  cases all_unique found found'
   exact Prod.ext (same.trans same'.symm) (Except.ok.inj (made.symm.trans made'))
 
 /-! ## The claim -/
 
 /-- Bald reads a handled command as the reference does. -/
 theorem runs (d : Driver σ) {files : Files} {args : List String} {x : LinkReference.Equivalence.Demand} (asks : LinkReference.Equivalence.Asks files args x)
-    (handled : Handled d files args) : ∃ p, Runs d files args p ∧ BaldStage.Arguments files args p.1 p.2 := by
+    (sized : BaldStage.Sized files args) (handled : Handled files args) : ∃ p, Runs d files args p ∧ BaldStage.Arguments files args p.1 p.2 := by
   cases asks with
-  | @intro raw s src script p r mode expanded _ accepted _ _ read flat prepared static _ _ =>
-  obtain ⟨⟨words,spelled,short⟩,rust,texts⟩ := handled.words raw expanded
+  | @intro raw s src script p r mode expanded _ _ accepted _ _ read flat prepared static _ _ =>
+  obtain ⟨words,spelled⟩ := handled raw expanded
+  obtain ⟨many,small⟩ := sized.command raw expanded
+  have short : words.length ≤ U32.max := (spelled_length spelled).trans many
+  obtain ⟨rust,texts⟩ := command_texts (by scalar_tac) small
   obtain ⟨b,x86,run,dirs,places,opened⟩ := opened_arguments expanded spelled texts accepted short d.start read flat
     (LinkReference.Equivalence.native prepared static)
   rw [places] at opened
   have took : Took d files args b s.job.dirs := ⟨⟨raw,rust,expanded,texts,run⟩,dirs⟩
-  rw [searches x86] at opened
-  have all := handled.inputs b _ took
-  obtain ⟨⟨gs,found,exists_⟩,same⟩ := opened (d.look files b s.job.dirs) (d.look_base files b _) (fun i m => (d.look_base files b _).symm ▸ (all i m).1) (fun i m => (all i m).2)
+  obtain ⟨⟨gs,after,found,exists_⟩,same⟩ := opened sized.disk (d.look files b s.job.dirs) (searches x86).symm rfl rfl
   obtain ⟨ts,made⟩ := exists_ (CommandGathered.prepared read prepared static)
-  exact ⟨(settings b args,ts),⟨b,_,gs,took,found,made,rfl⟩,same gs ts found made⟩
+  exact ⟨(settings b args,ts),⟨b,_,gs,took,⟨after,found⟩,made,rfl⟩,same gs after ts found made⟩
 
 /-- **`ArgumentsClaim` for the commands of `Handled`.** The next stages get the files and options
 that the reference reads. -/
 theorem claim (d : Driver σ) {files : Files} {args : List String} {x : LinkReference.Equivalence.Demand} (asks : LinkReference.Equivalence.Asks files args x)
-    (handled : Handled d files args) : ∃ p, arguments d files args = some p ∧ BaldStage.Arguments files args p.1 p.2 := by
-  obtain ⟨p,run,good⟩ := runs d asks handled
+    (sized : BaldStage.Sized files args) (handled : Handled files args) : ∃ p, arguments d files args = some p ∧ BaldStage.Arguments files args p.1 p.2 := by
+  obtain ⟨p,run,good⟩ := runs d asks sized handled
   have some_ : ∃ p, Runs d files args p := ⟨p,run⟩
   refine ⟨p,?_,good⟩
   unfold arguments
   rw [dite_eq_left some_]
-  exact congrArg some (some_.choose_spec.unique handled run)
+  exact congrArg some (some_.choose_spec.unique run)
 
 /-- What is left of stage 90 is `Handled` for every command that both linkers know. -/
 theorem whole {ρ : Type} [bald_output_apply_types.Foreign ρ] (d : Driver σ) (s : BaldStage.Stages ρ) (shipped : s.arguments = arguments d)
-    (all : ∀ files args x, LinkReference.Equivalence.Asks files args x → Handled d files args) : BaldStage.ArgumentsClaim s where
-  sound files args x y xs asks run := by
-    obtain ⟨p,here,good⟩ := claim d asks (all files args x asks)
+    (all : ∀ files args x, LinkReference.Equivalence.Asks files args x → Handled files args) : BaldStage.ArgumentsClaim s where
+  sound files args x y xs sized asks run := by
+    obtain ⟨p,here,good⟩ := claim d asks sized (all files args x asks)
     rw [shipped,here] at run
     cases run
     exact good
-  complete files args x asks _ := by
-    obtain ⟨p,here,_⟩ := claim d asks (all files args x asks)
+  complete files args x sized asks _ := by
+    obtain ⟨p,here,_⟩ := claim d asks sized (all files args x asks)
     rw [shipped,here]
     rfl
 

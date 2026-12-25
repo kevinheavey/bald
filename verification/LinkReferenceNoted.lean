@@ -98,7 +98,7 @@ theorem Asks.note {files : Files} {args : List String} {d : Demand} (asks : Asks
       ∃ front b, LinkFinish.noteReads b id.size = true ∧ (∀ held, Contents d held → held = front ++ [b]) ∧
         ∀ ms opt i parts absolute, decodeWith d.request.regular ms opt d.reading = .ok (i,parts,absolute) →
           some front.length ∈ (LinkResolve.select i).map LinkResolve.Object.fileSlot := by
-  obtain @⟨_,s,_,_,p,r,mode,_,_,parsed,_,_,_,_,run,image,plain,_⟩ := asks
+  obtain @⟨_,s,_,_,p,r,mode,_,_,_,parsed,_,_,_,_,run,image,plain,_⟩ := asks
   refine ⟨s,parsed,fun id asked => ?_⟩
   obtain ⟨none_,front,b,last,reads⟩ := noted run image plain asked
   refine ⟨front,b,reads,fun held h => ?_,fun ms opt i parts absolute decoded => ?_⟩

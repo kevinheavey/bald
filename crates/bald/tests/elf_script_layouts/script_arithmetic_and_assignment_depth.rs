@@ -341,20 +341,33 @@ fn a_chain_of_counters_set_from_symbols_settles() {
     }
 }
 
-/// The last counter of this chain gets its place in the last round, so no round is left to repeat it.
+/// A long chain needs a round for each counter. Layout used to stop after 32: it refused the script, or put
+/// what follows at the address of the round before if only counters still moved. `-r` did that from three on
+/// where the section's size is fixed.
 #[test]
-fn the_last_round_can_place_the_last_counter_of_a_chain() {
+fn a_chain_of_any_length_settles_before_it_is_accepted() {
     let Some(t) = AsmLinks::ready(&[], true) else { return };
-    let inputs: String =
-        (0..32).map(|i| format!("\t.section .t{i},\"ax\"\n\t.space 4\n\t.globl c{i}\nc{i}:\t.space 28\n")).collect();
-    t.write("long.s", &format!("\t.globl _start\n_start:\tret\n{inputs}"));
+    let input = |i| format!("\t.section .t{i},\"ax\"\n\t.space 4\n\t.globl c{i}\nc{i}:\t.space 28\n");
+    t.write("long.s", &format!("\t.globl _start\n_start:\tret\n{}", (0..200).map(input).collect::<String>()));
     t.tool("as", &["long.s", "-o", "long.o"]);
-    let body: String = (0..32).map(|i| format!("*(.t{i}) . = c{i} + 0x100; ")).collect();
-    let end = ".data 0x20000 : { *(.data) }";
-    t.write("long.ld", &format!("SECTIONS {{ .text 0x10000 : {{ {body} *(.text) *(.t*) }} {end} }}"));
-    for linker in <[_; 2]>::from(pairs(&t)[1].clone()) {
-        let output = t.run(&linker, &["-T", "long.ld", "long.o", "-o", "out"]);
-        assert!(output.status.success(), "{}: {output:?}", linker.display());
-        assert_eq!(t.symbol_value("_start"), 0x10104 + 31 * 0x104, "{}", linker.display());
+    let [gnu, lld, bald_gnu, bald_lld] = t.gnu_lld_and_bald();
+    for depth in [3, 31, 32, 33, 34, 48, 200] {
+        let body: String = (0..depth).map(|i| format!("*(.t{i}) . = c{i} + 0x100; ")).collect();
+        let rest = ".rest 0x40000 : { *(.t*) }";
+        for (base, end, args, linkers) in [
+            (0x10000, "}", &[][..], vec![&gnu, &lld, &bald_gnu, &bald_lld]),
+            (0x10000, "} .data 0x30000 : { *(.data) }", &[], vec![&gnu, &lld, &bald_gnu, &bald_lld]),
+            // LLD takes the last assignment for one that moves backwards.
+            (0x10000, ". = 0x18000; }", &[], vec![&gnu, &bald_gnu, &bald_lld]),
+            (0, ". = 0x18000; }", &["-r"], vec![&gnu, &lld, &bald_gnu, &bald_lld]),
+        ] {
+            t.write("long.ld", &format!("SECTIONS {{ .text {base} : {{ {body} *(.text) {end} {rest} }}"));
+            for linker in linkers {
+                let output = t.run(linker, &[args, &["-T", "long.ld", "long.o", "-o", "out"]].concat());
+                assert!(output.status.success(), "{depth} {end} {}: {output:?}", linker.display());
+                let start = base + 0x104 + (depth - 1) * 0x104;
+                assert_eq!(t.symbol_value("_start"), start, "{depth} {end} {}", linker.display());
+            }
+        }
     }
 }

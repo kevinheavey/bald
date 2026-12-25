@@ -229,7 +229,7 @@ other linkers check the same property on each input.
 into one claim for each stage of a static x86-64 link. `Stages` has a function for
 each stage and `Stages.link` runs them in order. [join](../verification/aeneas/BaldJoin.lean)
 proves that the link is `Equivalent` if every claim holds and no two names in
-its inputs share a length and a hash (`Clear`, which also asks that every object is `Unmarked`). Bald compares the 64-bit hash of a name, with
+its inputs share a length and a hash (`Clear`, which also asks that every object is `Unmarked` and that the files and the command have a size that Linux and the memory allow, `Sized`). Bald compares the 64-bit hash of a name, with
 random keys for each link, and never the name itself. Streams
 [79 to 90](lean-linker-roadmap.md#stages-of-a-fresh-link) prove the claims.
 
@@ -826,8 +826,9 @@ Like LLD, the reference refuses `--start-lib` inside a group. It ignores a list 
 A text file among the inputs is a library script, such as glibc's
 `libm.a`. [The reader](../verification/LinkReferenceScriptSource.lean)
 replaces it by the inputs that it names with `INPUT`, `GROUP` and
-`AS_NEEDED`. It follows `SEARCH_DIR` and refuses a script for another
-machine. GNU ld reads the words of these scripts with rules of their own, so
+`AS_NEEDED`. It follows `INCLUDE` and `SEARCH_DIR`, and refuses a script for another
+machine. Like GNU ld, it first reads the whole script with the files that it includes. The directories of
+`SEARCH_DIR` come after all others, count for later inputs too, and are ignored with `-nostdlib`. GNU ld reads the words of these scripts with rules of their own, so
 [the grammar](../verification/LinkReferenceLibraryScript.lean) takes only
 those that mean the same everywhere. Its `GROUP` becomes a nested group if the script is in one.
 Any other command is an error.
@@ -1983,7 +1984,7 @@ SECTIONS {
 
 The [script reader](../verification/LinkReferenceScriptSource.lean)
 expands `INCLUDE` at its position in the script. It checks the current
-directory, then the explicit search directories and finally the including
+directory, then the search directories, but like GNU ld not the including
 file's directory. A cyclic include, or nesting beyond 64 files, fails.
 `SEARCH_DIR` adds a search directory. `INPUT` adds files at the script's
 position among the command-line inputs. `GROUP` gives archives and

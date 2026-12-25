@@ -1,6 +1,7 @@
 //! The linker scripts that stand for a library, such as glibc's `libm.a`:
-//! comments, OUTPUT_FORMAT, and lists of file names. Every other script
-//! is left to the general parser, which reads these alike.
+//! comments, lists of file names, and the commands that have no effect
+//! on sections. Every other script is left to the general parser, which
+//! reads these alike.
 
 /// Where a word stands in the text. One in quotes has them at its ends.
 #[derive(Clone, Copy)]
@@ -10,62 +11,152 @@ pub struct Word {
 }
 
 /// A file that INPUT or GROUP names.
+#[derive(Clone, Copy)]
 pub struct Entry {
     /// The name without quotes.
     pub name: Word,
     pub quoted: bool,
     /// Whether AS_NEEDED holds it.
     pub as_needed: bool,
-    /// Which GROUP lists it, from one. Zero for INPUT.
-    pub group: u32,
+    /// Whether the GROUP that started last lists it.
+    pub grouped: bool,
 }
 
-/// An OUTPUT_FORMAT command. Its first name is that of x86-64.
-pub struct Format {
-    /// The names for big and little endian.
-    pub others: Option<(Word, Word)>,
-    /// How many files the script named before.
-    pub before: usize,
+/// What a script says, in its order.
+#[derive(Clone, Copy)]
+pub enum Item {
+    /// The start of a GROUP.
+    Group,
+    File(Entry),
+    /// OUTPUT_FORMAT for x86-64, and its names for big and little endian if it has three.
+    Format(Option<(Word, Word)>),
+    /// OUTPUT_ARCH for x86-64.
+    Arch,
+    /// TARGET for x86-64.
+    Target,
+    /// The directory of a SEARCH_DIR.
+    Dir(Word),
+    /// The script of an INCLUDE.
+    Include(Word),
 }
-
-/// What a script says.
-pub struct Script {
-    pub formats: Vec<Format>,
-    pub entries: Vec<Entry>,
-}
-
-/// The groups of a script up to this size have numbers in a u32.
-const LONGEST: usize = 0xffff_ffff;
 
 /// The name of the format for x86-64.
 pub const FORMAT: &[u8] = b"elf64-x86-64";
 
-/// Read a script that has no other commands.
-pub fn read(text: &[u8]) -> Option<Script> {
-    if text.len() > LONGEST {
-        return None;
-    }
+/// The name of the architecture.
+pub const ARCH: &[u8] = b"i386:x86-64";
+
+/// Read a script that has no other commands. An ASSERT of a number that is not zero says nothing.
+pub fn read(text: &[u8]) -> Option<Vec<Item>> {
     let words = words(text)?;
-    let mut script = Script { formats: Vec::new(), entries: Vec::new() };
-    let mut groups = 0;
+    let mut items = Vec::new();
     let mut at = 0;
     while at < words.len() {
         if is(text, &words, at, b";") {
             at += 1;
-        } else if is(text, &words, at, b"OUTPUT_FORMAT") {
-            let (others, end) = format(text, &words, at + 1)?;
-            script.formats.push(Format { others, before: script.entries.len() });
-            at = end;
         } else if is(text, &words, at, b"GROUP") {
-            groups += 1;
-            at = list(text, &words, at + 1, groups, &mut script.entries)?;
+            items.push(Item::Group);
+            at = list(text, &words, at + 1, true, &mut items)?;
         } else if is(text, &words, at, b"INPUT") {
-            at = list(text, &words, at + 1, 0, &mut script.entries)?;
+            at = list(text, &words, at + 1, false, &mut items)?;
         } else {
-            return None;
+            at = other(text, &words, at, &mut items)?;
         }
     }
-    Some(script)
+    Some(items)
+}
+
+/// Read one of the other commands, and return the position after it.
+fn other(text: &[u8], words: &[Word], at: usize, items: &mut Vec<Item>) -> Option<usize> {
+    if is(text, words, at, b"OUTPUT_FORMAT") {
+        let (others, end) = format(text, words, at + 1)?;
+        items.push(Item::Format(others));
+        Some(end)
+    } else if is(text, words, at, b"OUTPUT_ARCH") {
+        let end = name_in_parens(text, words, at + 1, ARCH)?;
+        items.push(Item::Arch);
+        Some(end)
+    } else if is(text, words, at, b"TARGET") {
+        let end = name_in_parens(text, words, at + 1, FORMAT)?;
+        items.push(Item::Target);
+        Some(end)
+    } else if is(text, words, at, b"SEARCH_DIR") {
+        let (dir, end) = path_in_parens(text, words, at + 1)?;
+        items.push(Item::Dir(dir));
+        Some(end)
+    } else if is(text, words, at, b"INCLUDE") {
+        items.push(Item::Include(path_at(text, words, at + 1)?));
+        Some(at + 2)
+    } else if is(text, words, at, b"ASSERT") {
+        assertion(text, words, at + 1)
+    } else {
+        None
+    }
+}
+
+/// Read this name in parentheses.
+fn name_in_parens(text: &[u8], words: &[Word], at: usize, name: &[u8]) -> Option<usize> {
+    if !is(text, words, at, b"(") || at + 1 >= words.len() {
+        return None;
+    }
+    let word = inside(text, words[at + 1]);
+    if text[word.start..word.end] == *name && is(text, words, at + 2, b")") { Some(at + 3) } else { None }
+}
+
+/// Read a path in parentheses.
+fn path_in_parens(text: &[u8], words: &[Word], at: usize) -> Option<(Word, usize)> {
+    if !is(text, words, at, b"(") {
+        return None;
+    }
+    let dir = path_at(text, words, at + 1)?;
+    if is(text, words, at + 2, b")") { Some((dir, at + 3)) } else { None }
+}
+
+/// The path of a directory or of a script. GNU ld wants quotes around one that starts with `=`.
+fn path_at(text: &[u8], words: &[Word], at: usize) -> Option<Word> {
+    if at >= words.len() {
+        return None;
+    }
+    let name = inside(text, words[at]);
+    if name.start == name.end {
+        return None;
+    }
+    let first = text[words[at].start];
+    if first == b'"' || (first != b'-' && first != b'=' && first != b'$' && is_file(text, name)) {
+        Some(name)
+    } else {
+        None
+    }
+}
+
+/// Read the number and the message of an ASSERT.
+fn assertion(text: &[u8], words: &[Word], at: usize) -> Option<usize> {
+    if is(text, words, at, b"(")
+        && at + 3 < words.len()
+        && is_positive(text, words[at + 1])
+        && is(text, words, at + 2, b",")
+        && text[words[at + 3].start] == b'"'
+        && is(text, words, at + 4, b")")
+    {
+        Some(at + 5)
+    } else {
+        None
+    }
+}
+
+/// Whether a word is a number that does not start with zero and has at most 64 bits.
+fn is_positive(text: &[u8], word: Word) -> bool {
+    if text[word.start] == b'0' || word.end - word.start > 19 {
+        return false;
+    }
+    let mut at = word.start;
+    while at < word.end {
+        if !is_digit(text[at]) {
+            return false;
+        }
+        at += 1;
+    }
+    true
 }
 
 /// Whether the word at this position is this one.
@@ -110,7 +201,7 @@ fn inside(text: &[u8], word: Word) -> Word {
 }
 
 /// Read a list in parentheses, and return the position after it.
-fn list(text: &[u8], words: &[Word], at: usize, group: u32, entries: &mut Vec<Entry>) -> Option<usize> {
+fn list(text: &[u8], words: &[Word], at: usize, grouped: bool, items: &mut Vec<Item>) -> Option<usize> {
     if !is(text, words, at, b"(") {
         return None;
     }
@@ -148,7 +239,7 @@ fn list(text: &[u8], words: &[Word], at: usize, group: u32, entries: &mut Vec<En
             if name.start == name.end || !(quoted || is_file(text, word)) {
                 return None;
             }
-            entries.push(Entry { name, quoted, as_needed, group });
+            items.push(Item::File(Entry { name, quoted, as_needed, grouped }));
             at += 1;
             want = false;
         }

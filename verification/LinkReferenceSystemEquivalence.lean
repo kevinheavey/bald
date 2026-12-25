@@ -1,3 +1,4 @@
+import UnwindRecords
 import LinkReferenceEquivalence
 import LinkReferenceCommandProofs
 import LinkReferenceSystemOrigin
@@ -16,16 +17,11 @@ namespace LinkReference.Equivalence
 open CoreLink (Disk Files Snapshot)
 open Command SystemLink SystemLink.Meaning
 
-/-- GCC passes options for its own LTO plugin. They start with a dash or name a file, and no linker looks at them without
-such an object. Bald checks the ones that LLVM's plugin has, such as `jobs=2`, and the reference does not. -/
-def plugins (words : List String) : Prop := ∀ w ∈ words, w.startsWith "-plugin-opt" ∨ w.startsWith "--plugin-opt" →
-  w.startsWith "-plugin-opt=-" ∨ w.startsWith "-plugin-opt=/"
-
 /-- A command that the claim is about, and the job that it describes: one that the system stages take, with options that
 both linkers know and GNU ld's rules. With --icf each linker chooses which functions share their code. -/
 inductive Hands (files : Files) (args : List String) : Job → Prop
   | intro {words s} : (CoreLink.Command.expand .gnu 16 args : Snapshot _).run files = .ok words → levels words → plugins words →
-      (interpret args : Snapshot State).run files = .ok s → (∀ o ∈ s.job.given, o ∈ unshared → o = "--plugin-opt") → s.job.finish.icf = none →
+      (interpret args : Snapshot State).run files = .ok s → (∀ o ∈ s.job.given, o ∉ unshared) → s.job.finish.icf = none →
       s.job.options.flavor ≠ some .lld →
       (s.job.kind ≠ .executable ∨ (System.suits s.job : Snapshot Bool).run files = .ok true) → Hands files args s.job
 
@@ -64,6 +60,9 @@ inductive Excused (p : Selection) : Prop
   | outside {a r b off} : a ∈ p.atoms → r ∈ a.data.relocs → b ∈ p.atoms → Case.mergeable b.data = true →
       p.link.place (p.link.key a.file r.symbol) = .inside b.file b.data.index off →
       (off + r.addend + 4 < 0 ∨ b.data.size < off + r.addend) → Excused p
+
+  /-- Two unwind records for the same code. A search table can only lead to one. GNU ld refuses that too, and LLD keeps one of them. -/
+  | twice {ds} : p.options.frameHeader = true → Stages.described p (fun _ => true) = .ok ds → Stages.separate ds = false → Excused p
 
 /-- Bald is equivalent to the reference on x86-64 links with the system stages, if they meet the condition `on`. -/
 structure SystemEquivalentIf (on : Files → List String → Prop) (bald : Linker) : Prop where

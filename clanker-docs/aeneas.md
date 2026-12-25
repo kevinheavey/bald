@@ -1191,13 +1191,21 @@ The suite replaced 379 Kani harnesses:
   a proof about one translation does not fit another, even of the same code.
 - [ExportOrder](../verification/aeneas/ExportOrder.lean): the parallel sort of exported symbols by
   hash bucket gives the stable order, for any symbols, runs and buckets (Kani checked four in two runs).
-  The closure that stores a position is a parameter, and `par` itself is not translated.
+  The closure that stores a position is a parameter.
+  [SortedExports](../verification/aeneas/SortedExports.lean) proves this for the whole of `bucket_order`.
+- [ExportTable](../verification/aeneas/ExportTable.lean): what `order` in `bald-layout-dyn-gnu-order` does to the dynamic symbols. The
+  imports stay, and the exported symbols and copy aliases are moved to other rows, each to one. If the tables were in step before, they
+  are after: the names, the versions and the row that the map gives each global belong to the symbol of that row, the aliases have
+  ascending rows, and each stored hash is the hash of the name in its row, for both hash tables. It needs globals that occur once and
+  fewer than 2^32 symbols. [ExportRows](../verification/aeneas/ExportRows.lean) proves the parts.
+  `scatter`, `order_groups` and `renumber_dense` start the workers that write to separate places of one table. They have models that do
+  this in turn. [SysvHash](../verification/aeneas/SysvHash.lean) proves the hash for the SysV table.
 - [GnuTable](../verification/aeneas/GnuTable.lean): the `.gnu.hash` table of a full link (`write_gnu_table`). If the function
   succeeds, the section holds a right table for the hashes that it asked for, whatever was there before: the header, the first
   symbol of each bucket, the hashes with a mark at the end of each bucket, and both filter bits. It assumes the size and shape that
   `GnuHashShape` gives, and is for 64-bit files. [HashNames](../verification/aeneas/HashNames.lean)
   proves about the function that supplies these hashes (`gnu_hash_of`) that each is the hash of the symbol's own name, or the one that
-  layout stored for it. That layout stores the right ones is not proved. Given hashes of the names,
+  layout stored for it. [ExportTable](../verification/aeneas/ExportTable.lean) proves that layout stores the right ones. Given hashes of the names,
   [DynGnuTable](../verification/DynGnuTable.lean) proves that the reader of ELF files accepts the section, that every defined symbol is
   found through it by its name, and that no other row is in it.
 - [VersionTables](../verification/aeneas/VersionTables.lean): the three version tables of a full link. `write_symbol_versions`,
@@ -1344,6 +1352,7 @@ the compiler. Proofs of these functions show how to use the model:
 | `chunks_mut`, `zip` and `for_each` | `par_copy` in `bald-output-dyn-symbols` | [DynSymbolsCopy](../verification/aeneas/DynSymbolsCopy.lean) |
 | `chunks_mut`, `zip` and `try_for_each` | `write` in `bald-eh-frame-hdr` | [FrameHeader](../verification/aeneas/FrameHeader.lean) |
 | `chunks`, `zip` and `all` | `same` in `bald-pe-incr-selection` | [ImageSame](../verification/aeneas/ImageSame.lean) |
+| `chain`, `copied` and `collect_into_vec` | `permute` in `bald-layout-dyn-gnu-order` | [ExportRows](../verification/aeneas/ExportRows.lean) |
 | `unzip` | `focus` in `bald-resolve-demand-state` | [FocusLibraries](../verification/aeneas/FocusLibraries.lean) |
 | `reduce` | `defined_types` in `bald-resolve-dso-types` | [DefinedTypes](../verification/aeneas/DefinedTypes.lean) |
 | Stable sort | `build_reloc` in `bald-pe-write-reloc` | [BaseSort](../verification/aeneas/BaseSort.lean) |
@@ -1613,7 +1622,7 @@ One of them proves the whole crate as shipped. The others prove only the modules
   functions arbitrary by naming them under `functions`, so that its theorems hold
   for any of them.
 - `opaque` names items of the crate itself whose bodies stay out of the translation, for
-  `[models]` or `functions` to define.
+  `[models]` or `functions` to define. A model can call the crate's other functions.
 - `arbitrary = true` does this for every foreign type and function without a model, instead of a
   list. Use it for a large function of which a theorem describes only some results: a proof that
   [reads the run backwards](../verification/aeneas/ParseRun.lean) never has to look at the others.
@@ -2997,7 +3006,9 @@ do for a covered line.
   for another script. Bald finds a
   file for every name that the reference reads, and never another one (`Opened.unique`). `Search` says what the theorems need
   to know about the caller of `find` and `find_script_input`: its directories, and that its lookups take what
-  [CommandLookup](../verification/aeneas/CommandLookup.lean) says. Inside `--whole-archive` a GROUP is no bracket: every member is loaded at once, so a second pass finds nothing. Like GNU ld, the reference passes over files for another machine
+  [CommandLookup](../verification/aeneas/CommandLookup.lean) says. A script can add directories with `SEARCH_DIR`. They come after the usual ones
+  and count for the script itself, the scripts that it names and all later inputs, so `Searches` has a search for each list of added directories, and
+  `Chain` hands the list from one input to the next. With `-nostdlib`, scripts add none. Inside `--whole-archive` a GROUP is no bracket: every member is loaded at once, so a second pass finds nothing. Like GNU ld, the reference passes over files for another machine
   ([LinkReferenceSuits](../verification/LinkReferenceSuits.lean)): an object, an archive by its first member, a script by its
   `OUTPUT_FORMAT`. The driver test compares 284 searches with GNU ld and Bald, and 195 with
   `--sysroot` or an unusual name after `-l`. `--sysroot` is any directory: marked names, the usual directories and absolute names in
@@ -3008,22 +3019,25 @@ do for a covered line.
   file has to do, and `Beside` which file it opens for a member. `Lookup` in `CommandLookup` adds what `bald-input-libsearch`
   does around it: a file with fewer than 20 bytes is taken.
 - [CommandOpens](../verification/aeneas/CommandOpens.lean): `opened_arguments` gives the claim's `Arguments` for these lines.
-  `tree` makes the groups from the numbers in Bald's list. An input must be `Readable`: every library script that it
-  leads to has no commands other than `INPUT`, `GROUP` and `OUTPUT_FORMAT`, is smaller than 4 GiB, and has names that fit into memory (`Covered`).
+  `tree` makes the groups from the numbers in Bald's list. Every library script that the reference reads is covered.
   A script with a GROUP inside `--start-group` is left out (`Flat`).
 - [CommandClaim](../verification/aeneas/CommandClaim.lean): `arguments` is stage 90 of Bald as one function, and `claim` is
-  `ArgumentsClaim` for the commands that `Handled` allows: covered words and inputs that are `Readable`. That the machine is x86-64 follows from the link of the
+  `ArgumentsClaim` for the commands that `Handled` allows: those with covered words. All claims are about links of a size that Linux and the memory allow
+  (`BaldStage.Sized`): paths have at most 4096 bytes, and each file and the command fit into memory. That the machine is x86-64 follows from the link of the
   reference (`Equivalence.native`). The reference puts
   the objects between `--start-lib` and `--end-lib` into an archive before it edits them (`StaticLink.gathered`), so a command that
   it links has the tree of inputs that the claim needs ([CommandGathered](../verification/aeneas/CommandGathered.lean)). `whole` gives the claim itself once `Handled` holds for every command that both linkers know.
-- `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld,
-  and `parse_with_memory_and_dirs` sends all others to the general parser. The reference reads a library script
+- `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld.
+  `bald-input-library-script` calls it for a script and the files of each `INCLUDE`, and `parse_with_memory_and_dirs` sends all others to the general parser. The reference reads a library script
   with a small grammar of its own ([LinkReferenceLibraryScript](../verification/LinkReferenceLibraryScript.lean)) and refuses what GNU ld reads in
   odd ways, such as `a.o,b.o` (one name) or a name that starts with a digit (GNU ld drops the digit). `ScriptLists.read_run` shows that Bald reads
-  each script of `INPUT`, `GROUP` and `OUTPUT_FORMAT` that the reference reads, with the same names, quotes, `AS_NEEDED`, groups and formats.
+  each script for x86-64 that the reference reads, with the same commands in the same order: `INPUT`, `GROUP`, `OUTPUT_FORMAT`, `OUTPUT_ARCH`, `TARGET`,
+  `SEARCH_DIR`, `INCLUDE` and an `ASSERT` of a number other than zero.
   [ScriptWords](../verification/aeneas/ScriptWords.lean) has the words, and [ScriptResolve](../verification/aeneas/ScriptResolve.lean) says which files
-  `ScriptSource.resolve` opens for them. The Rust test `library_scripts` compares `read`
-  with the general parser on 200,000 texts, and the driver test compares random scripts with GNU ld and Bald.
+  `ScriptSource.resolve` opens for them. GNU ld reads a script with all files of `INCLUDE` before it opens the files that they name.
+  [ScriptGather](../verification/aeneas/ScriptGather.lean) shows that Bald comes to the same commands and directories then (`gathers`, `told`).
+  The Rust test `library_scripts` compares `bald-input-library-script`
+  with the general parser on 400,000 texts, and the driver test compares random scripts with GNU ld and Bald.
 - [ScriptRanks](../verification/aeneas/ScriptRanks.lean) in the shared entry `input-rank`: `EntryRanks::next` gives the names in a script their
   ranks. Neighbours share a rank exactly if they are in one GROUP (`ranks_alike`), and a script inside a group passes
   its own rank on (`next_outer`). For the inputs of the command, `scan_ranks_count` in

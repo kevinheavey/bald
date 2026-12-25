@@ -14,41 +14,27 @@ structure Snapshot where
   counters : List Nat := []
   deriving Repr, DecidableEq
 
-/-- The last round that Rust runs accepts counters that still move. -/
-def same (finalRound : Bool) (a b : Snapshot) :=
+def same (a b : Snapshot) :=
   Mir.same (a.count == b.count) (a.sections == b.sections)
     (a.symbols == b.symbols) (a.owners == b.owners) (a.commonBlock == b.commonBlock)
-    (a.counters == b.counters) finalRound
+    (a.counters == b.counters)
 
-theorem comparison (finalRound : Bool) (a b : Snapshot) :
-    same finalRound a b ↔ a = { b with counters := a.counters } ∧
-      (a.counters = b.counters ∨ finalRound) := by
+theorem comparison (a b : Snapshot) : same a b ↔ a = b := by
   cases a; cases b
   simp only [same,Mir.same]
   repeat' first | split | simp_all
 
-def settled (finalRound short dropSame declSame relroSame extrasFit declared loadsFit : Bool)
+def settled (short dropSame declSame relroSame extrasFit declared loadsFit : Bool)
     (last : Option Snapshot) (result : Snapshot) :=
-  Mir.done short dropSame declSame relroSame extrasFit (last.any fun a => same finalRound a result)
+  Mir.done short dropSame declSame relroSame extrasFit (last.any fun a => same a result)
     declared loadsFit
 
-theorem stable (finalRound short dropSame declSame relroSame extrasFit declared loadsFit : Bool)
+theorem stable (short dropSame declSame relroSame extrasFit declared loadsFit : Bool)
     (last : Option Snapshot) (result : Snapshot) :
-    settled finalRound short dropSame declSame relroSame extrasFit declared loadsFit last result ↔
-    short = false ∧ dropSame ∧ declSame ∧ relroSame ∧ extrasFit ∧
-      (∃ counters, last = some { result with counters } ∧
-        (counters = result.counters ∨ finalRound)) ∧
-      (declared ∨ loadsFit) := by
-  have m : last.any (fun a => same finalRound a result) ↔
-      ∃ counters, last = some { result with counters } ∧
-        (counters = result.counters ∨ finalRound) := by
-    cases last with
-    | none => simp
-    | some a =>
-      simp only [Option.any_some,comparison,Option.some.injEq]
-      constructor
-      · intro ⟨eq,h⟩; exact ⟨a.counters,eq,h⟩
-      · rintro ⟨counters,rfl,h⟩; exact ⟨rfl,h⟩
+    settled short dropSame declSame relroSame extrasFit declared loadsFit last result ↔
+    short = false ∧ dropSame ∧ declSame ∧ relroSame ∧ extrasFit ∧ last = some result ∧ (declared ∨ loadsFit) := by
+  have m : last.any (fun a => same a result) ↔ last = some result := by
+    cases last <;> simp [comparison]
   rw [← m]
   simp only [settled,Mir.done]
   cases short <;> cases dropSame <;> cases declSame <;> cases relroSame <;>
@@ -336,8 +322,8 @@ def needed (c : Control) (m : Measured) :=
 def shortTable (lld : Bool) (c : Control) (m : Measured) :=
   Mir.shortTable lld c.counts.declared.isNone m.headers (needed c m)
 
-def finalPass (lld finalRound : Bool) (c : Control) (m : Measured) :=
-  settled finalRound (shortTable lld c m) (c.counts.dropped == m.next.dropped)
+def finalPass (lld : Bool) (c : Control) (m : Measured) :=
+  settled (shortTable lld c m) (c.counts.dropped == m.next.dropped)
     (c.counts.declared == m.next.declared) (c.counts.relro == m.next.relro)
     (c.extras.covers m.extra) c.counts.declared.isSome (c.loads.covers m.result.count)
     c.prior m.result
@@ -368,15 +354,14 @@ def drive (lld : Bool) (measure : Control → Option Measured) :
   | 0,_ => none
   | fuel+1,c => do
     let m ← measure c
-    if finalPass lld (fuel == 0) c m then some (c,m) else drive lld measure fuel (restart lld c m)
+    if finalPass lld c m then some (c,m) else drive lld measure fuel (restart lld c m)
 
-/-- Every successful execution is the last measured pass. Its symbol and
-address maps coincide with the previous pass, as do its counters unless no
-round is left, and any LLD header deficit has been discharged. The table has room for both counts, even when a
-nonzero floor keeps more. -/
+/-- Every successful execution is the last measured pass, and that pass repeats the one before it: the counters,
+the addresses and the symbols are all the same. Any LLD header deficit has been discharged, and the table has
+room for both counts, even when a nonzero floor keeps more. -/
 theorem replay {lld : Bool} {measure : Control → Option Measured} {n : Nat}
     {c last : Control} {m : Measured} (ok : drive lld measure n c = some (last,m)) :
-    measure last = some m ∧ (∃ counters, last.prior = some { m.result with counters }) ∧
+    measure last = some m ∧ last.prior = some m.result ∧
     last.counts = m.next ∧
     m.extra ≤ last.extras.request ∧
     (lld → last.counts.declared = none → needed last m ≤ m.headers) ∧
@@ -390,8 +375,8 @@ theorem replay {lld : Bool} {measure : Control → Option Measured} {n : Nat}
     · rename_i done
       cases endState
       obtain ⟨short,dropped,decl,relro,extras,same,sizes⟩ :=
-        (stable _ _ _ _ _ _ _ _ _ _).mp done
-      refine ⟨result,same.imp fun _ h => h.1,?_,Reserve.fits extras,?_,?_⟩
+        (stable _ _ _ _ _ _ _ _ _).mp done
+      refine ⟨result,same,?_,Reserve.fits extras,?_,?_⟩
       · cases e : last.counts
         cases k : m.next
         simp [e,k] at dropped decl relro
@@ -411,7 +396,7 @@ theorem accepted {p : Program} {r : Result}
     ∀ repeated, pass p r.values = some repeated →
       let counts : Counts := ⟨0,some count,none⟩
       let ctrl : Control := ⟨some (snapshot r),loads,⟨0,none,0⟩,0,counts⟩
-      finalPass p.lld false ctrl ⟨counts,0,snapshot repeated,count⟩ = true ∧
+      finalPass p.lld ctrl ⟨counts,0,snapshot repeated,count⟩ = true ∧
         repeated.image.Pairwise Load.apart ∧
         ∀ pair ∈ repeated.groups.zip repeated.image, Sound p.page pair.1 pair.2 := by
   intro again result
@@ -420,7 +405,7 @@ theorem accepted {p : Program} {r : Result}
   cases result
   refine ⟨?_,pair,valid⟩
   unfold finalPass
-  apply (stable _ _ _ _ _ _ _ _ _ _).mpr
+  apply (stable _ _ _ _ _ _ _ _ _).mpr
   simp [shortTable,Mir.shortTable,Reserve.covers,Mir.covers,snapshot]
 
 end Relr.Dynamic.Place.Script

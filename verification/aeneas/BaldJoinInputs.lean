@@ -88,13 +88,13 @@ theorem Selects.world {d : Demand} {t : Target} {own} (plain : d.request.options
     exact ⟨parts ▸ here,by simpa using code⟩
 
 theorem script {files args d} (asks : Asks files args d) : d.request.options.script = none := by
-  obtain ⟨_,_,_,_,_,_,_,_,_,plain,_⟩ := asks
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,plain,_⟩ := asks
   exact plain
 
 /-- Every program that the reference selects has a target for each field. -/
 theorem Selects.scanned {files args d t} (asks : Asks files args d) (h : Selects d t) : Scanned t := by
   have plain := script asks
-  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,facts⟩ := asks
+  obtain ⟨_,_,_,_,_,_,_,_,_,_,_,_,facts⟩ := asks
   have unread : Targets.Unread _ := fun ms rm i ps xs ok => (facts ms rm i ps xs ok).2.2.1
   cases h with
   | ordinary _ found =>

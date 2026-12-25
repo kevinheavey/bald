@@ -827,7 +827,7 @@ theorem coarse_exact {W : Type} (inst : core.ops.function.FnMut W (Std.Usize × 
   rw [show nats (cursors.val[p]'(by rw [held.rows]; omega)).slice.val = nats (cursors.val[p]'(by rw [held.rows]; omega)).val from rfl,slots]
   simp [ids]
 
-private theorem store_length (ws : List (Nat × Nat)) (out : List Nat) : (store out ws).length = out.length := by
+theorem store_length (ws : List (Nat × Nat)) (out : List Nat) : (store out ws).length = out.length := by
   induction ws generalizing out with
   | nil => rfl
   | cons w ws ih => rw [store,List.foldl_cons,← store,ih,List.length_set]
@@ -1007,9 +1007,10 @@ theorem stable (buckets : Slice Std.U32) (shift : Std.U32) (small : shift.val < 
     (coarse : ∀ k < buckets.val.length, (nats grouped).getD (slot (ids buckets.val shift.val) k) 0 = k)
     (group : Std.Usize) (high : group.val * 2^shift.val ≤ Std.U32.max) (positions : Slice Std.U32)
     (part : positions.val = (grouped.drop (below (ids buckets.val shift.val) group.val)).take ((ids buckets.val shift.val).count group.val)) :
-    ∃ out, fine_order positions buckets group shift = ok out ∧
+    ∃ out, fine_order positions buckets group shift = ok out ∧ out.val.length = positions.val.length ∧
       ∀ k < buckets.val.length, (ids buckets.val shift.val).getD k 0 = group.val →
         below (ids buckets.val shift.val) group.val ≤ slot (nats buckets.val) k ∧
+        slot (nats buckets.val) k - below (ids buckets.val shift.val) group.val < positions.val.length ∧
         (nats out.val).getD (slot (nats buckets.val) k - below (ids buckets.val shift.val) group.val) 0 = k := by
   let gs := ids buckets.val shift.val
   have both : gs = (nats buckets.val).map (· / 2^shift.val) := by simp [gs,ids,nats]
@@ -1037,7 +1038,10 @@ theorem stable (buckets : Slice Std.U32) (shift : Std.U32) (small : shift.val < 
   have lenP : positions.val.length ≤ buckets.val.length := by
     rw [part,List.length_take,List.length_drop]; omega
   obtain ⟨out,run,is⟩ := fine_exact positions buckets group shift small high (Nat.le_trans lenP few) own
-  refine ⟨out,run,fun k hk mine => ?_⟩
+  refine ⟨out,run,?_,fun k hk mine => ?_⟩
+  · have := congrArg List.length is
+    rw [store_length] at this
+    simpa [nats] using this
   have mine : gs.getD k 0 = group.val := mine
   let keys := low buckets.val (group.val * 2^shift.val) positions.val
   have sameKeys : keys = (members gs group.val gs.length).map fun j => (nats buckets.val).getD j 0 - group.val * 2^shift.val := by
@@ -1051,7 +1055,9 @@ theorem stable (buckets : Slice Std.U32) (shift : Std.U32) (small : shift.val < 
   generalize e : (gs.take k).count group.val = m at place at_ hm
   have lenK : keys.length = (nats positions.val).length := by simp [keys,low,nats]
   have value : (nats positions.val).getD m 0 = k := by rw [listed,List.getD_eq_getElem?_getD,at_]; rfl
-  refine ⟨by rw [place]; exact Nat.le_add_right _ _,?_⟩
+  have inside : slot keys m < keys.length :=
+    List.mem_range.mp ((slots_perm keys).mem_iff.mp (List.mem_map_of_mem (List.mem_range.mpr (by rw [lenK,listed]; exact hm))))
+  refine ⟨by rw [place]; exact Nat.le_add_right _ _,by rw [place,Nat.add_sub_cancel_left]; simpa [keys,low] using inside,?_⟩
   rw [place,Nat.add_sub_cancel_left,is]
   have got := store_get ((List.range keys.length).map fun m => (slot keys m,(nats positions.val).getD m 0)) (nats positions.val)
     (by rw [List.map_map]; exact (slots_perm keys).nodup_iff.mpr List.nodup_range)

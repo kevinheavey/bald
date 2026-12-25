@@ -1,7 +1,7 @@
 import ShortSelectProofs
 import CoreLinkLoop
 
-/-! An object that the reference has decoded is the one that the short description reads. -/
+/-! An object that the Lean linker has decoded is the one that the short description reads. -/
 namespace Short
 open SystemLink (ObjectFile InputSymbol Location)
 open CoreLink (letters ofLetters bind_ok)
@@ -42,7 +42,7 @@ def Grouped (b : ByteArray) (sections : Array SystemLink.Contribution) (symbols 
     (⟨signature sections symbols[s.info]!,(List.range (s.size/4-1)).map fun j => num b (s.start+4+4*j) 4⟩ : SystemLink.Comdat)) ∧
   ∀ s ∈ before, s.kind = 17 → s.info < symbols.size ∧ num b s.start 4 ≤ 1 ∧ (signature sections symbols[s.info]!).isEmpty = false
 
-/-- One turn of the reference's loop over the groups, as it is written there. -/
+/-- One turn of the Lean linker's loop over the groups, as it is written there. -/
 theorem group_step {b : ByteArray} {i : FileInfo} {sections : Array SystemLink.Contribution} {symbols : Array InputSymbol} {before : List Relr.Elf.Objects.Section}
     {a : Relr.Elf.Objects.Section} {st : List SystemLink.Comdat × List (List Nat)} {r : ForInStep (List SystemLink.Comdat × List (List Nat))}
     (h : Grouped b sections symbols before st)
@@ -212,7 +212,7 @@ theorem sect_inside {b : ByteArray} {i : FileInfo} (t : Tables b i) {n : Nat} {z
     · exact lt
     · omega
 
-/-- An object that the reference accepts is the one that the short description reads from the same bytes. The conditions leave out
+/-- An object that the Lean linker accepts is the one that the short description reads from the same bytes. The conditions leave out
 damaged tables, symbol versions, and definitions in sections that no linker puts in its output. -/
 theorem decoded_same {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b = .ok f) (x86 : f.machine = .x86) (member : Bool)
     (first : ∀ s, (readObject b member).symbols[0]? = some s → s.bind = 0)

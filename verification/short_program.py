@@ -38,6 +38,8 @@ __attribute__((constructor)) static void a1(void) { order[shared++] = 1; }
 __attribute__((constructor(500))) static void a2(void) { order[shared++] = 2; }
 static __thread int mine = 5; __thread int theirs;
 const char *const names[] = {"alpha", "beta", "alphabeta"};
+/* LLD protects these zeros after startup. */
+__asm__(".pushsection .bss.rel.ro,\\"aw\\",@nobits\\nlate: .zero 64\\n.popsection");
 int main(int argc, char **argv) {
   puts2(names[argc]);
   return pick()*100 + order[0]*4 + order[3] + (int)common_big[3] + mine + theirs;

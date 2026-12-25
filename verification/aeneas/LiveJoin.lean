@@ -232,7 +232,7 @@ theorem live_sound {s : Stages σ} (marks : Marks s) : ∀ files args d x xs raw
     have h := worlds _ _ _ .plain first
     obtain ⟨ms,xs,members,made'⟩ := first.read
     cases asks with
-    | intro _ _ _ _ _ _ _ _ _ script markers rest =>
+    | intro _ _ _ _ _ _ _ _ _ _ script markers rest =>
       have traces := (rest ms _ _ _ _ made').2.1.traces
       exact live_of_bald gc script markers worlds aside.firm (fun a old f s holds ms_ ls loaded n named =>
         h.untraced members made' traces holds ms_ ls loaded named) aside.asked tables

@@ -2,14 +2,15 @@
 import DynPlace
 namespace Relr.Dynamic.Place.Script.Mir
 
+/-- The rounds that every script gets. Rust allows more to a script with many assignments. -/
 def passes := 32
 def shortTable (lld implicitHeaders : Bool) (headers needed : Nat) :=
   lld && implicitHeaders && decide (headers < needed)
 def headerFloor (short : Bool) (needed prior : Nat) :=
   if short then needed else prior
 
-def same (count sections symbols owners common counters finalRound : Bool) :=
-  (if count then (if sections then (if symbols then (if owners then (if common then (if counters then true else finalRound) else false) else false) else false) else false) else false)
+def same (count sections symbols owners common counters : Bool) :=
+  (if count then (if sections then (if symbols then (if owners then (if common then counters else false) else false) else false) else false) else false)
 def covers (equal floorSet below : Bool) :=
   (if equal then true else (if floorSet then below else false))
 def done (short dropSame declSame relroSame extrasFit snapshot declared loadsFit : Bool) :=

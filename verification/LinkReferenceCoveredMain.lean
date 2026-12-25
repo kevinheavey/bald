@@ -71,15 +71,15 @@ def survey (args : List String) : IO (String × List String) := do
   let p ← j.prepare
   let (src,_) ← j.read
   let system := p.image matches .system _
-  let bad := j.given.filter fun o => unshared.contains o && !(system && o == "--plugin-opt")
+  let bad := j.given.filter fun o => unshared.contains o
   let known := if words.any fun w => w.startsWith "-O" && (w.drop 2).toString.toNat?.isNone then ["levels"] else []
-  let known := known ++ bad.map ("unshared " ++ ·) ++ if j.finish.icf.isSome then ["--icf"] else []
+  let strange := words.any fun w => (w.startsWith "-plugin-opt" || w.startsWith "--plugin-opt") &&
+    !(w.startsWith "-plugin-opt=-" || w.startsWith "-plugin-opt=/")
+  let known := known ++ (if strange then ["--plugin-opt"] else []) ++ bad.map ("unshared " ++ ·) ++ if j.finish.icf.isSome then ["--icf"] else []
   if system then
-    let strange := words.any fun w => (w.startsWith "-plugin-opt" || w.startsWith "--plugin-opt") &&
-      !(w.startsWith "-plugin-opt=-" || w.startsWith "-plugin-opt=/")
     let (_,_,inputs) ← System.opened j
     let chosen ← System.program j
-    return (route j p,known ++ (if strange then ["--plugin-opt"] else []) ++ (if j.options.flavor == some .lld then ["LLD mode"] else []) ++
+    return (route j p,known ++ (if j.options.flavor == some .lld then ["LLD mode"] else []) ++
       (if SystemLink.Meaning.Covers chosen.options then [] else ["another machine or a script"]) ++
       (System.beyond inputs chosen).toList)
   let known := known ++
