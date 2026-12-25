@@ -376,8 +376,11 @@ structure Assigned (bytes : N → Slice Std.U8) (base : Nat) (start : List Std.U
     ∃ object, dsos[e.version.1.val]? = some object ∧ closed object.soname.slice <+: table.drop need.soname_off.val
   reason : ∀ e ∈ l, Reason bytes dsos uses e.version
   /-- LLD asks every libc for the versions that mark features, GNU ld one of them. -/
-  features : ∀ v ∈ uses.features.val, ∀ a, Used uses a → Glibc bytes dsos a → ∃ d n, (uses.lld = true → d = a.1) ∧ Has base l (d,v) true n
+  features : ∀ v ∈ uses.features.val, ∀ a, Used uses a → Glibc bytes dsos a → ∃ d n, (uses.lld = true → d = a.1) ∧
+    (∃ b, Used uses b ∧ b.1 = d ∧ Glibc bytes dsos b) ∧ Has base l (d,v) true n
   grown : start <+: table
+  /-- A version has one number. -/
+  once : ∀ (k k' : Nat) (e e' : needs.Need N), l[k]? = some e → l[k']? = some e' → e.version = e'.version → k = k'
 
 theorem assigned {inst : needs.Name N} {bytes : N → Slice Std.U8} (plain : Plain inst bytes) (table : alloc.vec.Vec Std.U8)
     (dsos : Slice (bald_dynamic.SharedObject (σ := σ))) (needed : Slice DynStringOffset) (named : Std.U16) (uses : needs.Uses (σ := σ) N)
@@ -443,25 +446,33 @@ theorem assigned {inst : needs.Name N} {bytes : N → Slice Std.U8} (plain : Pla
             obtain ⟨he,d_⟩ := List.mem_filter.1 he
             obtain ⟨k,at_⟩ := List.getElem?_of_mem he
             exact ⟨k,e,at_,rfl,by rw [of_decide_eq_true d_]; exact name_⟩
-          have features : ∀ v ∈ uses.features.val, ∀ a, Used uses a → Glibc bytes dsos.val a → ∃ d n, (uses.lld = true → d = a.1) ∧ Has (2 + named.val) h3.list.val (d,v) true n := by
+          have features : ∀ v ∈ uses.features.val, ∀ a, Used uses a → Glibc bytes dsos.val a → ∃ d n, (uses.lld = true → d = a.1) ∧
+              (∃ b, Used uses b ∧ b.1 = d ∧ Glibc bytes dsos.val b) ∧ Has (2 + named.val) h3.list.val (d,v) true n := by
             intro v hv a ha glibc
             obtain ⟨e,he,rfl⟩ := used a ha
-            obtain ⟨d,n,_,same,here⟩ := feats v hv e he glibc
-            exact ⟨d,n,same,here⟩
+            obtain ⟨d,n,⟨_,e',he',d_,glibc'⟩,same,here⟩ := feats v hv e he glibc
+            exact ⟨d,n,same,⟨e'.version,goes2.among e' he',d_,glibc'⟩,here⟩
           have grown : table.val <+: t4.val := state.grown.trans done.grows
+          have once : ∀ (k k' : Nat) (e e' : needs.Need N), h3.list.val[k]? = some e → h3.list.val[k']? = some e' → e.version = e'.version → k = k' := by
+            intro k k' e e' at_ at_' same
+            obtain ⟨⟨i,look_,num⟩,-⟩ := state.each k e at_
+            obtain ⟨⟨i',look_',num'⟩,-⟩ := state.each k' e' at_'
+            rw [same] at look_
+            obtain rfl := Option.some.inj (look_.symm.trans look_')
+            omega
           change Gives (if uses.lld = true then _ else _) _
           by_cases lld : uses.lld = true
           · rw [ite_eq_left lld]
             refine Gives.ret fun symbols' records' eq => ⟨h3.list.val,?_⟩
             obtain ⟨rfl,rfl⟩ : s2 = symbols' ∧ records = records' := by simpa using eq
-            exact ⟨numbers,leads,state.few,only_,goes3.among,features,grown⟩
+            exact ⟨numbers,leads,state.few,only_,goes3.among,features,grown,once⟩
           · rw [ite_eq_right lld]
             refine Gives.step fun ⟨s,put⟩ lent => ?_
             obtain ⟨rfl,rfl⟩ : records.slice = s ∧ (fun s => (⟨s⟩ : alloc.vec.Vec VerNeed)) = put := by simpa [alloc.vec.Vec.deref_mut,lift] using lent
             refine Gives.step fun out ran5 => Gives.ret fun symbols' records' eq => ⟨h3.list.val,?_⟩
             obtain ⟨rfl,rfl⟩ : s2 = symbols' ∧ (⟨out⟩ : alloc.vec.Vec VerNeed) = records' := by simpa using eq
             obtain ⟨l',turns,perm⟩ := turned _ _ ran5
-            refine ⟨numbers,fun k e at_ => ?_,state.few,fun need hn => ?_,goes3.among,features,grown⟩
+            refine ⟨numbers,fun k e at_ => ?_,state.few,fun need hn => ?_,goes3.among,features,grown,once⟩
             · obtain ⟨num,tells,need,hn,inside,object,at_o,name_⟩ := leads k e at_
               obtain ⟨need',hn',off,auxes⟩ := (partners turns).1 need hn
               exact ⟨num,tells,need',perm.symm.subset hn',by rw [auxes]; exact List.mem_reverse.2 inside,object,at_o,by rw [off]; exact name_⟩

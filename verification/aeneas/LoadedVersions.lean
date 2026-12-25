@@ -116,7 +116,11 @@ theorem needs_loaded {b : ByteArray} {ss : List Mapping.Segment} {strings first 
     ∃ versions optional, View.needs Elf.number b ss strings first out.needed.val.length = .ok (versions,optional) ∧
       (∀ n d v library, Solid v → Finds table dsos.val out.needed.val n d v → dsos.val[d.val]? = some library →
         versions.lookup n.val = some (letters library.soname.slice,letters v)) ∧
-      (∀ n, n ≤ inputs.verdefs.val.length ∨ 2^15 ≤ n → versions.lookup n = none) := by
+      (∀ n, n ≤ inputs.verdefs.val.length ∨ 2^15 ≤ n → versions.lookup n = none) ∧
+      (∀ p ∈ versions, ∃ (n : Std.U16) (d : DsoId) (v : Slice Std.U8) (library : bald_dynamic.SharedObject (σ := σ)), p = (n.val,letters library.soname.slice,letters v) ∧
+        Finds table dsos.val out.needed.val n d v ∧ dsos.val[d.val]? = some library ∧
+        (Asks dsos.val s inputs (d,v) ∨ v.val.map (·.val) ∈ marks inputs ∧ ∃ w, Asks dsos.val s inputs (d,w) ∧ GlibcFeatures.Glibc id dsos.val (d,w))) ∧
+      ∀ n : Std.U16, n.val ∈ optional → ¬SymbolVersions.Strict out.needed.val n := by
   have solid_ : ∀ v : Slice Std.U8, v.val.map (·.val) ∈ marks inputs → Solid v := by
     intro v mem zero
     have : 0 ∈ v.val.map (·.val) := List.mem_map.2 ⟨_,zero,rfl⟩
@@ -141,7 +145,16 @@ theorem needs_loaded {b : ByteArray} {ss : List Mapping.Segment} {strings first 
     rw [is_]; exact hash_right tells.1
   have run := needs_read b strings layout mapped has good
   rw [List.length_map] at run
-  refine ⟨_,_,run,?_,?_⟩
+  refine ⟨_,_,run,?_,?_,?_,?_⟩
+  rotate_right
+  · intro n mem strict
+    obtain ⟨w,hw,mem⟩ := List.mem_flatMap.1 (List.mem_reverse.1 mem)
+    obtain ⟨v,hv,rfl⟩ := List.mem_map.1 hw
+    obtain ⟨a,ha,eq⟩ := List.mem_map.1 mem
+    obtain ⟨ha,weak⟩ := List.mem_filter.1 ha
+    obtain ⟨r,hr,rfl⟩ := List.mem_map.1 ha
+    have zero := strict v hv r hr (UScalar.eq_of_val_eq eq)
+    simp [aux,zero] at weak
   all_goals
     have member : ∀ n x, (n,x) ∈ (((out.needed.val.map need).flatMap fun v => entries b strings v v.auxes).reverse) →
         ∃ v ∈ out.needed.val, ∃ r ∈ v.auxes.val, r.index.val = n ∧ x = (View.text b (strings+v.soname_off.val),View.text b (strings+r.name.val)) := by
@@ -168,6 +181,15 @@ theorem needs_loaded {b : ByteArray} {ss : List Mapping.Segment} {strings first 
     obtain ⟨v,hv,r,hr,rfl,-⟩ := member _ _ mem
     have := is.single v hv r hr
     omega
+  · rintro ⟨n,x⟩ mem
+    obtain ⟨v,hv,r,hr,rfl,rfl⟩ := member _ _ mem
+    obtain ⟨d,text,tells,⟨library,at_,name_⟩,why⟩ := (is.only_ v hv).2 r hr
+    have plain : Solid text := by
+      rcases why with h | ⟨h,-⟩
+      · exact solid _ h
+      · exact solid_ _ h
+    refine ⟨r.index,d,text,library,?_,⟨v,hv,r,hr,rfl,tells,library,at_,name_⟩,at_,why⟩
+    rw [said placed name_ (libraries _ (List.mem_of_getElem? at_)),said placed tells.2 plain]
 
 def definition (v : VerDef) : Writer.VerDef := ⟨v.ndx.val,v.flags.val,v.hash.val,v.name_off.val,v.parent_name_offsets.val.map (·.val)⟩
 

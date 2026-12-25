@@ -121,7 +121,7 @@ structure Versioned (table : List Std.U8) (dsos : Slice (bald_dynamic.SharedObje
   own : ∀ (i : Nat) g, inputs.dynsyms.val[i]? = some g → (∀ d v, ¬Provided s g d v) → ¬Bare inputs out →
     out.symbols.val[i+1]? = some (if s.lld = true ∧ chosen s g = some 0#u32 then 0#u16 else ownNumber s g)
   /-- The other names of copied variables come after the symbols. -/
-  copied : ∀ (i : Nat) o, inputs.aliases.versions.val[i]? = some o → ¬Bare inputs out → ∃ n, out.symbols.val[1 + inputs.dynsyms.val.length + i]? = some n ∧
+  copied : ∀ (i : Nat) o, inputs.aliases.versions.val[i]? = some o → ¬Bare inputs out ∨ (heeded dsos.val inputs.lld o).isSome → ∃ n, out.symbols.val[1 + inputs.dynsyms.val.length + i]? = some n ∧
     match heeded dsos.val inputs.lld o with
     | some (d,v) => inputs.verdefs.val.length < n.val ∧ Finds table dsos.val out.needed.val n d v ∧ Strict out.needed.val n
     | none => n = 1#u16
@@ -133,9 +133,15 @@ structure Versioned (table : List Std.U8) (dsos : Slice (bald_dynamic.SharedObje
   single : ∀ need ∈ out.needed.val, ∀ r ∈ need.auxes.val, inputs.verdefs.val.length < r.index.val ∧ r.index.val < 2^15 ∧
     ∀ need' ∈ out.needed.val, ∀ r' ∈ need'.auxes.val, r'.index = r.index → r' = r ∧
       ∃ library ∈ dsos.val, closed library.soname.slice <+: table.drop need.soname_off.val ∧ closed library.soname.slice <+: table.drop need'.soname_off.val
+  /-- Each number is that of one version, and each version has one number. -/
+  owner : ∃ who : Std.U16 → Option (DsoId × Slice Std.U8), (∀ n n' a, who n = some a → who n' = some a → n = n') ∧
+    ∀ need ∈ out.needed.val, ∀ r ∈ need.auxes.val, ∃ a, who r.index = some a ∧ Says table r a.2 ∧
+      (∃ library, dsos.val[a.1.val]? = some library ∧ closed library.soname.slice <+: table.drop need.soname_off.val) ∧
+      (Asks dsos.val s inputs a ∨ a.2.val.map (·.val) ∈ marks inputs)
   /-- LLD asks each such library for each mark, GNU ld one of them. -/
   marked : ∀ mark ∈ marks inputs, ∀ d w, Asks dsos.val s inputs (d,w) → Glibc id dsos.val (d,w) →
-    ∃ d' v n, v.val.map (·.val) = mark ∧ (inputs.lld = true → d' = d) ∧ Finds table dsos.val out.needed.val n d' v ∧ Strict out.needed.val n
+    ∃ d' v n, v.val.map (·.val) = mark ∧ (inputs.lld = true → d' = d) ∧ Finds table dsos.val out.needed.val n d' v ∧ Strict out.needed.val n ∧
+      ∃ w', Asks dsos.val s inputs (d',w') ∧ Glibc id dsos.val (d',w')
   bare : Bare inputs out → out.symbols.val = []
   /-- The first row is empty, and the numbers have one for each row. -/
   rows : ¬Bare inputs out → out.symbols.val[0]? = some 0#u16 ∧ out.symbols.val.length = 1 + inputs.dynsyms.val.length + inputs.aliases.versions.val.length
@@ -268,7 +274,7 @@ theorem required (par : bald_par.Par) (table : alloc.vec.Vec Std.U8) (dsos : Sli
         table.val <+: table'.val ∧ Versioned table'.val dsos s inputs out := by
       rintro ⟨_,rows,needed'⟩ rfl rfl bare full
       dsimp only at bare full
-      refine ⟨is.grown,?_,?_,?_,?_,?_,?_,bare,?_,rfl⟩
+      refine ⟨is.grown,?_,?_,?_,?_,?_,?_,?_,bare,?_,rfl⟩
       · intro i g d v at_ here
         obtain ⟨n,at_n,ge,finds⟩ := found i g d v at_ here
         have some_ : ¬Bare inputs ⟨inputs.aliases.records,rows,needed'⟩ := fun h => by
@@ -287,18 +293,22 @@ theorem required (par : bald_par.Par) (table : alloc.vec.Vec Std.U8) (dsos : Sli
           obtain rfl : n = e := rightly
           rw [at_n,right_.2]
       · intro i o at_ some_
-        dsimp only
-        rw [full some_]
         obtain ⟨n,at_n,rightly⟩ := partner numbers (i := 1 + inputs.dynsyms.val.length + i) (x := ofAlias (heeded dsos.val inputs.lld o)) (by
           rw [List.getElem?_append_right (by simp [asked,deref,long]; omega)]
           simp [asked,deref,long,at_,show 1 + inputs.dynsyms.val.length + i - (inputs.dynsyms.val.length + 1) = i by omega])
-        refine ⟨n,at_n,?_⟩
+        dsimp only
         cases h : heeded dsos.val inputs.lld o with
-        | none => rw [h] at rightly; exact rightly
+        | none =>
+          rw [h] at rightly some_
+          rw [full (some_.elim id fun h => by cases h)]
+          exact ⟨n,at_n,rightly⟩
         | some a =>
           rw [h] at rightly
           obtain ⟨ge,finds⟩ := finds_of is rightly
-          exact ⟨by omega,finds.1,finds.2 rfl⟩
+          rw [full fun bare => by
+            obtain ⟨⟨need,hn,-⟩,-⟩ := finds
+            rw [bare.1] at hn; cases hn]
+          exact ⟨n,at_n,by omega,finds.1,finds.2 rfl⟩
       · intro need hn
         obtain ⟨some_,all_⟩ := is.only_ need hn
         refine ⟨some_,fun r hr => ?_⟩
@@ -323,12 +333,31 @@ theorem required (par : bald_par.Par) (table : alloc.vec.Vec Std.U8) (dsos : Sli
         obtain rfl := Option.some.inj (at_e.symm.trans at_e')
         obtain rfl := Option.some.inj (at_l.symm.trans at_l')
         exact ⟨rfl,library,List.mem_of_getElem? at_l,name_,name_'⟩
+      · refine ⟨fun n => if 2 + named16.val ≤ n.val then (l[n.val - (2 + named16.val)]?).map (·.version) else none,fun n n' a h h' => ?_,fun need hn r hr => ?_⟩
+        · dsimp only at h h'
+          split at h
+          · split at h'
+            · obtain ⟨e,at_e,v⟩ := Option.map_eq_some_iff.1 h
+              obtain ⟨e',at_e',v'⟩ := Option.map_eq_some_iff.1 h'
+              have := is.once _ _ e e' at_e at_e' (v.trans v'.symm)
+              exact UScalar.eq_of_val_eq (by omega)
+            · cases h'
+          · cases h
+        · obtain ⟨k,e,at_e,rfl,library⟩ := (is.only_ need hn).2 r hr
+          have lead := is.leads k e at_e
+          have num := lead.1
+          refine ⟨e.version,?_,lead.2.1,library,?_⟩
+          · dsimp only
+            rw [ite_eq_left (by omega),show e.record.index.val - (2 + named16.val) = k by omega,at_e]; rfl
+          · refine (is.reason e (List.mem_of_getElem? at_e)).imp (asks _).1 fun ⟨mem,_⟩ => ?_
+            rw [marks,← marks_]; exact List.mem_map_of_mem mem
       · intro mark mem d w h glibc
         rw [marks,← marks_] at mem
         obtain ⟨v,hv,rfl⟩ := List.mem_map.1 mem
-        obtain ⟨d',n,same,has⟩ := is.features v hv (d,w) ((asks _).2 h) glibc
+        obtain ⟨d',n,same,⟨b,used,d_,glibc'⟩,has⟩ := is.features v hv (d,w) ((asks _).2 h) glibc
+        subst d_
         have finds := (finds_of is has).2
-        exact ⟨d',v,n,rfl,same,finds.1,finds.2 rfl⟩
+        exact ⟨b.1,v,n,rfl,same,finds.1,finds.2 rfl,b.2,(asks _).1 used,glibc'⟩
       · intro some_
         dsimp only
         rw [full some_]
