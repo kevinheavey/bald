@@ -9270,7 +9270,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-builtin-segments"
-version = "20.0.0"
+version = "20.1.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -9291,7 +9291,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-builtin-step"
-version = "27.0.0"
+version = "27.1.0"
 dependencies = [
  "bald-address-domains",
  "bald-args-elf",
@@ -9524,7 +9524,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-dyn-common"
-version = "27.0.0"
+version = "28.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -11404,7 +11404,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-unloaded"
-version = "15.0.0"
+version = "15.1.0"
 dependencies = [
  "anyhow",
  "bald-address-domains",
