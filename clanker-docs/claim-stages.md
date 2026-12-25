@@ -69,7 +69,7 @@ The claims of 122 to 127 are not proved yet. For them, the question is whether B
 | Theorem | State | Witness and limits |
 | --- | --- | --- |
 | Freestanding static links: `driver_equivalent` in [BaldDriver](../verification/aeneas/BaldDriver.lean) | not shown | For one link and a file written by hand, everything that the claim assumes about the results of Bald's stages holds together, and the claim accepts the file (`complete` and `witness_meets` in [OutputWitness](../verification/aeneas/OutputWitness.lean)). It has no relocations, unwind records or archives. That Bald's own functions meet `Correct`, `Faithful`, `Threads` and `Drives` together is not shown. The claim is about the command `ld -static -o out c.o lib.a`, whose last input is an archive that the link needs: [LinkArchiveAsks](../verification/LinkArchiveAsks.lean) proves `Asks` for it, and [LinkArchivePlan](../verification/LinkArchivePlan.lean) that the reference links it, both from the bytes of the files. [LinkSharedAsks](../verification/LinkSharedAsks.lean) proves the same for `ld -static -o out a.o b.o`, the link of `complete`, for which [ArrangeWitness](../verification/aeneas/ArrangeWitness.lean) has the sections. Until 2026-12-25 the last condition of `Asks` ranged over all lists of members, and left out every such link |
-| `join`, `driver_system` | not shown | `Correct` can hold: by `correct` in [JoinWitness](../verification/JoinWitness.lean), the Lean linker, taken as a pipeline, meets the claims of all stages at once, for each link whose relocations some slots can serve. [One link](#one-link-from-the-command-to-the-file) is proved to be one of `AsksSystem`, to have such slots, and to have a file that meets `Means`. That the last stage of the Lean linker succeeds for it is open, so it is not yet proved to be `Linked`. `Threads` holds for writers that run one after the other (`in_order`). `Faithful` and `Drives` have no example. This says nothing about Bald's own functions. `Faithful.apart` used to ask that no two writers touch one byte for every layout, also for one in which sections overlap. Bald's writers can't meet that. Now only the layout of the link counts |
+| `join`, `driver_system` | not shown: a witness, but the second point is open | `together` in [DriverWitness](../verification/DriverWitness.lean): all assumptions hold at once for functions that pass on what the Lean linker does. `accepted` in [SystemExampleWitness](../verification/SystemExampleWitness.lean) applies `driver_system` to [one link](#one-link-from-the-command-to-the-file) from the bytes of its files. `correct` in [JoinWitness](../verification/JoinWitness.lean) is the same for `join`. The functions are made up, so this says nothing about Bald's own. `Faithful.apart` used to ask that no two writers touch one byte for every layout, also for one in which sections overlap. Bald's writers can't meet that. Now only the layout of the link counts |
 | `Chosen.Claim` (122) | not shown | |
 | Live sections (82), `GcDrives.sound` | not shown | [GcDriven](../verification/aeneas/GcDriven.lean) is the open assumption: what the driver does between the proved functions of section GC. [driven](../verification/aeneas/GcDrivenWitness.lean) proves all of it for one small object, but that has no marker such as `__start_x`, no section group, no unwind record and no kept metadata. [LiveWitness](../verification/aeneas/LiveWitness.lean) shows that every link has tables as `live_sound` assumes (`Marking`), [MarkWitness](../verification/aeneas/MarkWitness.lean) has a small link for `marking_exact`, and [ScanWitness](../verification/aeneas/ScanWitness.lean) an object without `.eh_frame` for `parallel_exact`. `sections_stay` has no example. `Bound` is false for Bald if a link has a weak `__dso_handle` that nothing defines (81 is repairing that) |
 | `Settings.Claim` (128) | not shown: a witness, but the second point is open | [CommandWitness](../verification/aeneas/CommandWitness.lean): all hypotheses of `CommandAsked.options_claim` hold for the command that Clang 18 runs for `clang -shared -nostdlib -Wl,-z,noexecstack`, with an object that has no loaded sections. Two things in the Lean linker keep the kernel from evaluating richer links: hash maps, and `asksForStack`, which is `partial`. By `driver_possible` in [CommandDriver](../verification/aeneas/CommandDriver.lean), the assumptions about the driver (`CommandClaim.Driver`) hold together for all files at once. **Until 2026-12-25 they did not:** `search` promised a search for files of any size, also for one larger than the address space, which `Lookup.small` excludes. So `claim` and `options_claim` said nothing. No theorem says yet that Bald's own search and reader of scripts keep these assumptions. The test compares about 6,000 commands of Bald's own parser and finds no difference, and the full commands of Clang, GCC and rustc are proved to be ones that the proof handles |
@@ -111,22 +111,27 @@ A quick look finds many of these: for each "for every layout, rooms or file", tr
 
 ### One link, from the command to the file
 
-`ld -static -pie --no-dynamic-linker -z noexecstack -o out a.o b.o`, for the two objects of [LinkShared](../verification/LinkShared.lean). Lean's kernel evaluates this link:
+`ld -static -pie --no-dynamic-linker -s -z noexecstack -o out a.o b.o`, for the two objects of [LinkShared](../verification/LinkShared.lean). Lean's kernel evaluates this link:
 
 - `asks` in [SystemExampleAsks](../verification/SystemExampleAsks.lean): the claim about links with the system stages is about this command (`AsksSystem`).
 - `slotted` in [SystemExampleSlots](../verification/SystemExampleSlots.lean): some slots serve all relocations of the link.
 - `writes` in [SystemExampleWrites](../verification/SystemExampleWrites.lean): the Lean linker writes exactly this file of 13,096 bytes.
 - `means` in [SystemExampleMeans](../verification/SystemExampleMeans.lean): the file meets every condition of `Means`.
 - `emits_` in [SystemExampleLinked](../verification/SystemExampleLinked.lean): the file passes the audit of the Lean linker.
+- `refers` in [SystemExampleWitness](../verification/SystemExampleWitness.lean): the Lean linker links the command, from the arguments and the files on the disk to this output. With `-s`, its last stage adds no symbols, so the output is the
+  file above. Without it, that stage would write a new file, which is not proved.
+- `linked`: so the claims of the stages speak about this link (`Linked`).
+- `accepted`: the assumptions of `driver_system` hold for this link together, with the functions of [the witness](#a-driver-that-meets-all-assumptions), and what it says is that this file is right.
 
 It shows less than it seems to. The objects have no relocations, so there are no words, slots, dynamic relocations, PLT entries or resolvers, and the conditions about them (`written words`, `GOT words`, `startup relocations`, `resolvers`,
 `copied variables`, half of `sections`) hold because there is nothing to check. The link has no library, export, version, constructor, unwind record, property note or thread-local data either, so `exports`, `dynamic symbols`,
 `constructors`, `startup routines`, `startup tables`, `unwinding`, `stack traces` and `processor features` say next to nothing. What it does test is the layout, the entry point, the program headers, RELRO, the hash tables of a file
-without names and the tags. [The second link](#a-link-with-a-library) has those. Not proved for this link are the last stage of the Lean linker, which adds section names and symbols, and `Faithful` and
-`Drives`.
+without names and the tags. [The second](#a-link-with-a-library) and [the third link](#a-shared-object) have those.
 
-[SparseFile](../verification/SparseFile.lean) is for such proofs: a file that is mostly padding, as a list of its pieces. Reading is fast from a file that is one number (`SystemExampleNumber`). No other module should import these: they need
-about 8 minutes and up to 4.4 GB.
+[SparseFile](../verification/SparseFile.lean) is for such proofs: a file that is mostly padding, as a list of its pieces. Reading is fast from a file that is one number
+(`numbered_file` in [SparseNumber](../verification/SparseNumber.lean)). The file as a number needs up to 4 GB and about 4 minutes, and the modules about
+the file import it. The modules before it, for example
+those with `asks`, take about a minute for the second and the third link, and four minutes for the first, whose objects are read in the slower way.
 
 ### A link with a library
 
@@ -139,8 +144,37 @@ about 8 minutes and up to 4.4 GB.
 - `means` in [SystemImportMeans](../verification/SystemImportMeans.lean): the file meets every condition of `Means`.
 
 So the conditions about the loader can be met: relocations of all three kinds (`R_X86_64_RELATIVE`, `GLOB_DAT`, `JUMP_SLOT`), a PLT entry, two requests for symbols of a library, an interpreter, RELRO and binding at the start.
-Still without an example: thread-local data, exports and versions, copied variables, indirect functions, constructors, unwind records, property notes, merged strings, late binding, section collection, archives, programs at a fixed address and shared
-objects. The audit of the Lean linker and its last stage are not proved for this link, and Bald has no part in it.
+The audit of the Lean linker and its last stage are not proved for this link.
+
+### A shared object
+
+`ld -shared --gc-sections --version-script=v.map -z noexecstack -o out e.o`, with `V { global: f; local: *; };` as the script
+([SystemExportFiles](../verification/SystemExportFiles.lean)). The object exports `f`, which reads the offset of the thread-local variable `t` from the GOT. The function `i` is only there for an entry of `.init_array`, and nothing uses `d`.
+This is the example for other streams, too. Each step from the command to the file is a theorem of its own:
+
+| Step | Theorem | Module |
+| --- | --- | --- |
+| The options and files of the command | `sources`, `setting` | [SystemExportCommand](../verification/SystemExportCommand.lean) |
+| What the object has | `reads_object_` | [SystemExportRead](../verification/SystemExportRead.lean) |
+| All inputs, with the settings | `opens` | [SystemExportOpened](../verification/SystemExportOpened.lean) |
+| The winner of each name | `settles` | [SystemExportSettled](../verification/SystemExportSettled.lean) |
+| The sections that stay, without `d` | `trims` | the same |
+| The claim is about this command (`AsksSystem`) | `asks` | [SystemExportAsks](../verification/SystemExportAsks.lean) |
+| A word of the GOT and an entry of `.init_array` are enough slots, also if a linker keeps `d`. Neither can be left out | `slotted`, `all_needed` | [SystemExportSlots](../verification/SystemExportSlots.lean) |
+| The Lean linker writes exactly this file of 13,408 bytes | `writes` | [SystemExportWrites](../verification/SystemExportWrites.lean) |
+| The file meets every condition of `Means` | `means` | [SystemExportMeans](../verification/SystemExportMeans.lean) |
+
+So the conditions can be met about an export with a version and its hash tables, thread-local data at a fixed offset, a constructor, and sections that `--gc-sections` drops.
+`spare_d` shows which sections besides the program a file may have: only `d`.
+
+No link has an example of these yet: copied variables, indirect functions, unwind records, property notes, merged strings, late binding, archives, programs at a fixed address, a call of `__tls_get_addr`, and names that a shared object needs from others.
+
+### A driver that meets all assumptions
+
+`together` in [DriverWitness](../verification/DriverWitness.lean): there are functions `calls` for the driver for which `Correct`, `Faithful`, `Threads` and `Drives` hold at once, for every link whose relocations some slots can serve. So `driver_system`
+is not empty. The functions are made up: `openInputs` runs the whole Lean linker, `contents` writes its file byte by byte, and `identify` returns the finished one. The linker that they describe is the Lean linker itself. The run goes through
+Bald's own call tables (25 calls that all succeed, or a failure to open the files).
+It says nothing about whether Bald's functions meet these assumptions.
 
 ### Two links that Bald has to refuse
 
