@@ -64,8 +64,9 @@ def spots (c : Case) : HashMap (Section × Nat) Nat := Id.run do
           if c.calls s.value k true then out := out.insertIfNew ((g,n),off) s.value
   return out
 
-/-- How many dynamic symbols there are. The hash table of GNU ld says too few if the file defines no name, but relocations show them. -/
-def symbolCount (v : View) (b : ByteArray) : Nat := v.entries.foldl (init := Compare.count v b) fun n e => max n (if e.row == 0 then 0 else e.row+1)
+/-- How many dynamic symbols there are. The hash table of GNU ld says too few if the file defines no name, but relocations show them. A wrong
+file can ask for more than its size allows. -/
+def symbolCount (v : View) (b : ByteArray) : Nat := min (b.size/24) <| v.entries.foldl (init := Compare.count v b) fun n e => max n (if e.row == 0 then 0 else e.row+1)
 
 /-- The places in a file that agrees with a plan. -/
 def ofAgreement {x : Image} {b : ByteArray} {f : Option Compare.Folding} (a : Compare.Agreement x b f) (p : Selection) : Places :=

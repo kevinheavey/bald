@@ -194,7 +194,7 @@ private theorem reason_more {needs : List Demand} (sub : ∀ d ∈ needs, d ∈ 
     ⟨h.1,h.2.imp fun d h => ⟨h.1.imp (sub d) id,h.2⟩⟩
   cases x with
   | object => exact h.imp id fun ⟨o,a,b⟩ => ⟨o,a,up _ b⟩
-  | shared => exact ⟨h.1,h.2.imp id fun ⟨o,a,b,c⟩ => ⟨o,a,up _ b,c.imp (fun ⟨d,a,b⟩ => ⟨d,a.imp (sub d) id,b⟩) id⟩⟩
+  | shared => exact ⟨h.1,h.2.imp id fun ⟨o,a,b,c⟩ => ⟨o,a,up _ b,c.imp_left (Or.imp_left fun ⟨d,a,b⟩ => ⟨d,a.imp (sub d) id,b⟩)⟩⟩
 
 /-- Loading a candidate adds only its own names to those that are open. -/
 private theorem open_after {base : Summary Claim} {needs : List Demand} {es : List Entered} {x : Candidate} {e : Entered}
@@ -529,16 +529,16 @@ theorem pass_chooses {inputs : List Input} {c : Choosing} (ok : pass q inputs = 
       exact ⟨y,m,listed_offers offers⟩
 
 /-- A library that only --as-needed names stays if an object needs one of the
-names that it supplies, in a first pass with every library. -/
+names that it supplies, in a first pass with every library, and may take it from there. -/
 theorem needed_iff {r : Resolved} {lib : SharedFile} :
     needed r lib = true ↔ ∃ l, r.libraries.findIdx? (·.soname == lib.soname) = some l ∧
-      ∃ g ∈ r.globals, g.strong = true ∧ ∃ s, g.owner = .shared l s := by
+      ∃ g ∈ r.globals, (g.strong = true ∧ g.visibility = 0) ∧ ∃ s, g.owner = .shared l s := by
   unfold needed
   rw [Option.any_eq_true]
   refine exists_congr fun l => and_congr_right fun _ => ?_
   rw [Array.any_eq_true']
   refine exists_congr fun g => and_congr_right fun _ => ?_
-  rw [Bool.and_eq_true]
+  rw [Bool.and_eq_true,Bool.and_eq_true,beq_iff_eq]
   refine and_congr_right fun _ => ?_
   cases g.owner with
   | shared n s =>

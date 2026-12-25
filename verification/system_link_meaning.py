@@ -948,6 +948,30 @@ def shown(linkers, checker, folder):
     return wrong
 
 
+def divided(linkers, checker, where):
+    """The claim leaves out a program at a fixed address that has an optional name in a word of its data and also in the GOT."""
+    where.mkdir()
+    start = ".globl _start\n.weak maybe\n_start: {}\nlea word(%rip),%rdx\nret\n.data\nword: .quad {}\n"
+    both = "mov maybe@GOTPCREL(%rip),%rax"
+    for name, code in {"both": start.format(both, "maybe"), "word": start.format("nop", "maybe"), "table": start.format(both, 5), "library": ".globl maybe\n.type maybe,@function\nmaybe: ret\n",
+                       "other": ".globl other\nother: ret\n"}.items():
+        subprocess.run(["as", "-", "-o", where/f"{name}.o"], input=code, text=True, check=True)
+    for name in ("library", "other"):
+        subprocess.run([*linkers["gnu"], "-shared", f"{name}.o", "-soname", f"{name}.so", "-o", f"{name}.so"], cwd=where, check=True)
+    load = ["--dynamic-linker", "/lib64/ld-linux-x86-64.so.2"]
+    links = {"both": ([*load, "both.o", "other.so"], 3), "a word alone": ([*load, "word.o", "other.so"], 0), "the GOT alone": ([*load, "table.o", "other.so"], 0),
+             "it moves": (["-pie", *load, "both.o", "other.so"], 0), "a library has it": ([*load, "both.o", "library.so"], 0)}
+    wrong = []
+    for name, (args, status) in links.items():
+        files = [label for label in ("gnu", "bald") if label in linkers]
+        for label in files:
+            subprocess.run([*linkers[label], *args, "-o", label], cwd=where, check=True)
+        p = subprocess.run([checker, *files, "own", "--", *args], cwd=where, text=True, capture_output=True)
+        if p.returncode != status or status and "an optional name in data and in the GOT" not in p.stdout:
+            wrong.append((name, p.returncode, p.stdout))
+    return wrong
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("checker", type=Path, help="the compiled SystemLinkMeaningMain")
@@ -980,6 +1004,8 @@ def main():
         require(not wrong, f"limits of the image: {wrong}")
         wrong = shown(linkers, checker, Path(root)/"shown")
         require(not wrong, f"rows of exported names: {wrong}")
+        wrong = divided(linkers, checker, Path(root)/"divided")
+        require(not wrong, f"links that the claim leaves out: {wrong}")
     require(not bad, f"{bad} problems")
 
 
