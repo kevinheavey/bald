@@ -320,6 +320,11 @@ On 2026-12-24 it found these faults, now fixed:
 [changed_kinds.py](../verification/changed_kinds.py) does the same for common, thread-local, weak, aliased, hidden and protected definitions, with
 a library, an archive and shared libraries as output. It had found no fault before it used `--icf` more often. With a refusal taken out of the Rust, 3 of its 40 programs fail.
 
+Random edits of files in regular and thin archives, beside libraries and linker scripts, found these on 2026-12-25:
+
+- A linker script names an archive that the command line gives again further on. The link comes to it at the script. The patch took the later
+  place, and kept a definition of another archive.
+
 Comparing `Patch` with the Rust, and [changed_copies.py](../verification/changed_copies.py), which makes random edits of files that share
 inline functions, found three more on 2026-12-25. Two of them are about three files with copies of `f`: `a`, `b` and the holder `z`, where the
 copy of `a` is equal to that of `z`. An edit gives `b` another `f`:

@@ -1094,3 +1094,86 @@ fn a_function_that_moves_behind_an_archive_that_has_it_is_a_duplicate() {
         }
     }
 }
+
+/// Links the C files with `inputs`, then again after each edit of `main.c`: a relink has to do what a fresh link does.
+/// `archives` are made with `ar rcs`, or `ar rcsT` if the name starts with `libthin`, and `libscript.so` is a script.
+/// An edit is what `main` prints, with what the program then writes, or none if the link fails.
+fn relinks_as_fresh(
+    linker: &str,
+    (files, archives, script): (&[(&str, &str)], &[(&str, &[&str])], &str),
+    inputs: &[&str],
+    edits: &[(&str, Option<&str>)],
+) {
+    let temp = scratch(&["ld", "ld.bfd"]);
+    let dir = temp.path();
+    let compile = |name: &str, text: &str| {
+        std::fs::write(dir.join(name), text).unwrap();
+        checked(dir, "gcc", "0", &["-O1", "-fPIC", "-ffunction-sections", "-c", name]);
+    };
+    files.iter().for_each(|(name, text)| compile(name, text));
+    for (archive, members) in archives {
+        if archive.ends_with(".so") {
+            let name = format!("-Wl,-soname,{archive}");
+            checked(dir, "gcc", "0", &[&["-shared", &name, "-o", archive], *members].concat());
+        } else {
+            let mode = if archive.starts_with("libthin") { "rcsT" } else { "rcs" };
+            checked(dir, "ar", "0", &[&[mode, archive], *members].concat());
+        }
+    }
+    std::fs::write(dir.join("libscript.so"), script).unwrap();
+    let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+    let run_path = format!("-Wl,-rpath,{}", dir.display());
+    for (sum, expected) in edits {
+        let names = "int printf(const char *, ...), base(int), twin(int), x(int), y(int), z(int);\n";
+        compile("main.c", &format!("{names}int main(void) {{ int n = {sum}; printf(\"%d\\n\", n); }}\n"));
+        let link = |out: &str, cache: &std::path::Path, extra: &str| {
+            let mut gcc = std::process::Command::new("gcc");
+            gcc.current_dir(dir).env("BALD_CACHE", cache).args([&path, linker, "-pie", "-L.", &run_path]);
+            let output = gcc.args(inputs).args(["-o", out, extra]).output().unwrap();
+            (output.status.success(), String::from_utf8_lossy(&output.stderr).into_owned())
+        };
+        let (fresh, _) = link("fresh", "0".as_ref(), "-Wl,--no-fork");
+        let (relinked, stats) = link("prog", &cache, "-Wl,--incremental,--no-fork,--stats");
+        assert_eq!(fresh, expected.is_some(), "{linker}: the fresh link of {sum}");
+        assert_eq!(relinked, fresh, "{linker}: the relink of {sum}\n{stats}");
+        if let Some(expected) = expected {
+            assert_eq!(stdout_of(&dir.join("fresh")), *expected, "{linker}: the fresh link of {sum}");
+            assert_eq!(stdout_of(&dir.join("prog")), *expected, "{linker}: the relink of {sum}\n{stats}");
+        }
+    }
+}
+
+/// A linker script ahead names an archive that the command line gives again behind the others. So the link comes to it
+/// first, and an edit that has a member load before that script takes the script's `base`.
+#[test]
+fn an_archive_that_an_earlier_script_names_too_is_looked_through_there() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    let spare = ("spare.c", "int base(int a) { return a + 1000; }\n");
+    let script = "GROUP ( -lspare )\n";
+    relinks_as_fresh(
+        "-fuse-ld=bfd",
+        (
+            &[
+                ("x.c", "int base(int);\nint x(int a) { return base(a) * 2; }\n"),
+                ("y.c", "int x(int);\nint y(int a) { return x(a) + 1; }\n"),
+                ("reg.c", "int base(int a) { return a + 1; }\n"),
+                spare,
+            ],
+            &[("libx.a", &["x.o"]), ("liby.a", &["y.o"]), ("libreg.a", &["reg.o"]), ("libspare.a", &["spare.o"])],
+            script,
+        ),
+        &["main.o", "libx.a", "-lscript", "liby.a", "libx.a", "libreg.a", "-lspare"],
+        &[("y(1)", Some("5\n")), ("y(2)", Some("7\n")), ("y(3) + x(0)", Some("4007\n"))],
+    );
+    // LLD takes `base` from there, and `libreg.a`'s, which `y` has it load, is a second one.
+    relinks_as_fresh(
+        "-O1",
+        (
+            &[("reg.c", "int base(int a) { return a + 1; }\nint y(int a) { return a * 2 + 1; }\n"), spare],
+            &[("libreg.a", &["reg.o"]), ("libspare.a", &["spare.o"])],
+            script,
+        ),
+        &["main.o", "-lscript", "libreg.a", "-lspare"],
+        &[("y(1)", Some("3\n")), ("y(2)", Some("5\n")), ("y(3) + base(0)", None)],
+    );
+}
