@@ -176,7 +176,7 @@ bald-hash-groups = { version = "1.0.0", path = "crates/bald-hash-groups" }
 bald-hash-slots = { path = "crates/bald-hash-slots", version = "1.1.0" }
 bald-coff = { path = "crates/bald-coff", version = "12.0.0" }
 bald-coff-archive = { path = "crates/bald-coff-archive", version = "5.1.0" }
-bald-coff-directive-option = { path = "crates/bald-coff-directive-option", version = "4.0.0" }
+bald-coff-directive-option = { path = "crates/bald-coff-directive-option", version = "3.3.0" }
 bald-par-in-order = { path = "crates/bald-par-in-order", version = "1.0.0" }
 bald-pdb-msf-copy = { path = "crates/bald-pdb-msf-copy", version = "1.0.0" }
 bald-pdb-msf-file = { path = "crates/bald-pdb-msf-file", version = "2.0.0" }

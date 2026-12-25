@@ -1277,7 +1277,7 @@ dependencies = [
 
 [[package]]
 name = "bald-coff-directive-option"
-version = "4.0.0"
+version = "3.3.0"
 dependencies = [
  "bald-args-spelling",
 ]
