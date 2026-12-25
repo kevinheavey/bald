@@ -158,8 +158,11 @@ changed functions takes 1.0% fewer instructions than before, one of 500 grown fu
 
 **Not proved yet:**
 
-- `Serves`: that each piece has the operation that it needs, or none if the old file has its bytes. `plan_sound` gives what the check accepts. The step from
-  there, and all of `build_patch_file`, are missing. Hashes of section headers, names and windows are compared here, so this will assume that they tell inputs apart.
+- `Meant`: that `build_patch_file` only makes a plan that fits the new link: the place, size and bytes of each section, windows that cover all relocations, a
+  file that has the other bytes already, and the value of each moved field. [PlanServes](../verification/aeneas/PlanServes.lean) proves the rest of the way: if a plan is `Meant` for a
+  section and `validate_patch_plan` accepts it, the operation serves its piece (`section_serves`, `fields_serve`). It assumes that the
+  output sections that give their code room are among those that the writer fills with instructions. Hashes of section headers, names and windows are compared in
+  `build_patch_file`, so `Meant` will assume that they tell inputs apart. The theorem for a whole plan is missing too.
 - `Fills`: [CodeFill](../verification/aeneas/CodeFill.lean) proves the contents of the filling, but in the terms of its own catalog entry. The two are not joined.
 - The loop in `commit` runs the operations in order, or `parallel_windows` copies the windows at once. The build ID is
   hashed from the whole file or from the pieces that changed. Both are read, not proved. Landing pads (`CodeRewrites`) are left out.
