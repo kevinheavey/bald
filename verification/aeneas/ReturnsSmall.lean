@@ -25,13 +25,13 @@ theorem numbered_yields {T : Type} {l : Slice T} {k it} (at_ : Before l k it) :
   obtain ⟨⟨o,it'⟩,run⟩ := next_returns at_
   exact ⟨_,run,next_ok at_ run⟩
 
-/-- A loop over the numbered elements of a slice. -/
-theorem numbered_loop {T S α : Type} {l : Slice T} {P : α → Prop} {Inv : S → Prop}
+/-- A loop over the numbered elements of a slice. The invariant may name the element that comes next. -/
+theorem counted_loop {T S α : Type} {l : Slice T} {P : α → Prop} {Inv : Nat → S → Prop}
     {body : Enumerate (core.slice.iter.Iter T) × S → Result (ControlFlow (Enumerate (core.slice.iter.Iter T) × S) α)}
-    (goes : ∀ k it s, k ≤ l.val.length → Before l k it → Inv s → Yields (body (it,s)) fun r => match r with
-      | .cont y => Before l (k+1) y.1 ∧ k < l.val.length ∧ Inv y.2
-      | .done z => P z) {it s} (first : Before l 0 it) (start : Inv s) : Yields (loop body (it,s)) P := by
-  refine Yields.loops (fun x => ∃ k, k ≤ l.val.length ∧ Before l k x.1 ∧ Inv x.2) (fun x => l.val.length - x.1.count.val) ?_ _ ⟨0,Nat.zero_le _,first,start⟩
+    (goes : ∀ k it s, k ≤ l.val.length → Before l k it → Inv k s → Yields (body (it,s)) fun r => match r with
+      | .cont y => Before l (k+1) y.1 ∧ k < l.val.length ∧ Inv (k+1) y.2
+      | .done z => P z) {it s} (first : Before l 0 it) (start : Inv 0 s) : Yields (loop body (it,s)) P := by
+  refine Yields.loops (fun x => ∃ k, k ≤ l.val.length ∧ Before l k x.1 ∧ Inv k x.2) (fun x => l.val.length - x.1.count.val) ?_ _ ⟨0,Nat.zero_le _,first,start⟩
   rintro ⟨it,s⟩ ⟨k,le,at_,inv⟩
   obtain ⟨r,run,is⟩ := goes k it s le at_ inv
   refine ⟨r,run,?_⟩
@@ -44,6 +44,14 @@ theorem numbered_loop {T S α : Type} {l : Slice T} {P : α → Prop} {Inv : S �
     have := next.2
     dsimp only at *
     omega
+
+/-- A loop over the numbered elements of a slice. -/
+theorem numbered_loop {T S α : Type} {l : Slice T} {P : α → Prop} {Inv : S → Prop}
+    {body : Enumerate (core.slice.iter.Iter T) × S → Result (ControlFlow (Enumerate (core.slice.iter.Iter T) × S) α)}
+    (goes : ∀ k it s, k ≤ l.val.length → Before l k it → Inv s → Yields (body (it,s)) fun r => match r with
+      | .cont y => Before l (k+1) y.1 ∧ k < l.val.length ∧ Inv y.2
+      | .done z => P z) {it s} (first : Before l 0 it) (start : Inv s) : Yields (loop body (it,s)) P :=
+  counted_loop (Inv := fun _ => Inv) goes first start
 
 omit [Foreign σ] [Calls σ] [Quiet σ] in
 theorem slice64_returns {d : Slice Std.U8} {a b} : Returns (bald_binary_read.slice_u64 d a b) := by

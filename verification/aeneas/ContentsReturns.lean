@@ -2,6 +2,7 @@ import ContentsRefuse
 import ReturnsRelocations
 import ReturnsCopies
 import StreamReturns
+import ReturnsSmall
 
 /-! `parse_for_link` returns. -/
 open Aeneas Aeneas.Std Result ControlFlow ParseRun ParseReturns
@@ -22,7 +23,6 @@ class QuietContents (σ : Type) [Foreign σ] [Calls σ] : Prop where
   groups : ∀ {r : Rewriter (σ := σ)} {par gs o}, Collected r o → bald_input_decompress.sections.stream_groups (σ := σ) r.inputs.headers = ok gs →
     Returns (Rewriter.rewrite_groups r par gs o)
   deferred : ∀ {r : Rewriter (σ := σ)} {o}, Collected r o → Returns (Rewriter.check_deferred r o)
-  split : ∀ l, Returns (bald_input_decompress.sections.stream_groups (σ := σ) l)
   workers : Returns (bald_input_decompress.sections.workers (σ := σ))
   overlap : ∀ s, Returns (bald_input_storage.LinkStorage.overlap_debug (σ := σ) s)
   defer_ : ∀ s, Returns (bald_input_storage.LinkStorage.defer_debug (σ := σ) s)
@@ -32,8 +32,44 @@ class QuietContents (σ : Type) [Foreign σ] [Calls σ] : Prop where
   retain : ∀ o s, Returns (Overrides.retain (σ := σ) o s)
   set : ∀ o p, Returns (Overrides.set (σ := σ) o p)
 
-attribute [returns ↓] QuietContents.decode QuietContents.split QuietContents.workers QuietContents.overlap QuietContents.defer_ QuietContents.keep
+attribute [returns ↓] QuietContents.decode QuietContents.workers QuietContents.overlap QuietContents.defer_ QuietContents.keep
   QuietContents.empty QuietContents.is_empty QuietContents.retain QuietContents.set
+
+/-- The search for large streams returns. There are fewer groups than headers. -/
+theorem split_returns {l : Slice Shdr} : Returns (bald_input_decompress.sections.stream_groups l) := by
+  unfold bald_input_decompress.sections.stream_groups
+  known
+  known
+  unfold bald_input_decompress.sections.stream_groups_loop
+  have most := l.property
+  have two : 256#u64 * 1024#u64 = ok 262144#u64 := by decide
+  refine Yields.returns (P := fun _ => True) (Yields.next (Q := fun r => r.1.val.length < Std.Usize.max)
+    (counted_loop (l := l) (Inv := fun k (s : alloc.vec.Vec (core.ops.range.Range Std.Usize) × Std.Usize × Bool) =>
+      if s.2.2 then s.1.val.length = 0 else s.1.val.length + 1 ≤ k) ?_ ⟨rfl,rfl⟩ rfl) fun r _ few => ?_)
+  · rintro k it ⟨groups,start,first⟩ le at_ size
+    dsimp only at size ⊢
+    unfold bald_input_decompress.sections.stream_groups_loop.body
+    refine Yields.next (numbered_yields at_) fun r _ is => ?_
+    obtain ⟨o,it'⟩ := r
+    obtain ⟨rfl,_⟩ | ⟨i,x,rfl,pos,here,at'⟩ := is
+    · refine Yields.value ?_
+      cases first <;> simp at size ⊢ <;> scalar_tac
+    have lt := (List.getElem?_eq_some_iff.mp here).1
+    have kept : if first = true then groups.val.length = 0 else groups.val.length + 1 ≤ k + 1 := by
+      cases first <;> simp at size ⊢ <;> omega
+    dsimp only
+    refine Yields.step value fun _ _ => Yields.step value fun _ _ => Yields.either (fun _ => Yields.value ⟨at',lt,kept⟩) fun _ => ?_
+    rw [two]
+    refine Yields.step value fun _ _ => Yields.either (fun _ => Yields.value ⟨at',lt,kept⟩) fun _ => ?_
+    refine Yields.either (fun yes => Yields.value ⟨at',lt,by simp [yes] at size ⊢; omega⟩) fun no => ?_
+    simp [no] at size
+    refine Yields.next (push_yields (by omega)) fun w _ is => Yields.value ⟨at',lt,?_⟩
+    simp
+    omega
+  · obtain ⟨groups,start⟩ := r
+    exact Yields.either (fun _ => (push_yields few).imp fun _ _ => trivial) fun _ => Yields.value trivial
+
+attribute [returns ↓] split_returns
 
 theorem size_returns {s : Stream} : Returns (Stream.check_size s) := by
   unfold Stream.check_size

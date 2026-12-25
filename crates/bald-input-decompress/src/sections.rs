@@ -239,17 +239,31 @@ impl<'link> Rewriter<'_, 'link> {
         groups: Vec<std::ops::Range<usize>>,
         sections: &mut Overrides<'link>,
     ) -> Result<()> {
+        let results: Vec<_> =
+            par.into_iter(groups).with_max_len(1).map_par(|par, group| self.rewrite_group(par, group)).collect();
         // Keep the first error in section order, as in the serial path.
-        let results: Vec<_> = par
-            .into_iter(groups)
-            .with_max_len(1)
-            .flat_map_iter(std::convert::identity)
-            .filter_map_par(|par, index| match self.rewrite(par, index) {
-                Ok(None) => None,
-                result => Some(result),
-            })
-            .collect();
-        results.into_iter().try_for_each(|result| self.accept(sections, result))
+        for group in results {
+            for result in group {
+                self.accept(sections, result)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// What `rewrite` gives for these sections, except for those that stay as the file has them.
+    fn rewrite_group(
+        self,
+        par: &bald_par::Par,
+        group: std::ops::Range<usize>,
+    ) -> Vec<Result<Option<Rewritten<'link>>>> {
+        let mut results = Vec::new();
+        for index in group {
+            let result = self.rewrite(par, index);
+            if !matches!(result, Ok(None)) {
+                results.push(result);
+            }
+        }
+        results
     }
 
     #[inline(always)]
@@ -280,12 +294,18 @@ impl<'link> Rewriter<'_, 'link> {
 // large stream after the first, keeping all other headers in input order.
 // A single stream needs no extra work or allocation.
 fn stream_groups(headers: &[Shdr]) -> Vec<std::ops::Range<usize>> {
-    let large = |(_, h): &(usize, &Shdr)| h.sh_flags & SHF_COMPRESSED != 0 && h.sh_size >= 256 * 1024;
     let mut groups = Vec::new();
     let mut start = 0;
-    for (index, _) in headers.iter().enumerate().filter(large).skip(1) {
-        groups.push(start..index);
-        start = index;
+    let mut first = true;
+    for (index, header) in headers.iter().enumerate() {
+        if header.sh_flags & SHF_COMPRESSED == 0 || header.sh_size < 256 * 1024 {
+            continue;
+        }
+        if !first {
+            groups.push(start..index);
+            start = index;
+        }
+        first = false;
     }
     if start != 0 {
         groups.push(start..headers.len());
