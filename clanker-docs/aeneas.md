@@ -1279,7 +1279,9 @@ The suite replaced 379 Kani harnesses:
   of a symbol table the relinker indexes, that its keys sort by hash, table and
   position, and that a lookup finds every colliding row. They hold for tables of
   any size (Kani checked two symbols and four keys). The hash function is an
-  arbitrary parameter which must not panic.
+  arbitrary parameter which must not panic. The table must end 264 bytes below
+  the largest `usize`, which every slice in Rust does, because the hint for a later
+  name computes an offset past its end.
 - [SpanUnion](../verification/aeneas/SpanUnion.lean) and
   [SpanHolding](../verification/aeneas/SpanHolding.lean): a relink's sets of
   address ranges answer membership and containment as a scan of the ranges does,

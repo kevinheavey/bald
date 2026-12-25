@@ -16,6 +16,8 @@
 "bald_output_bytes.copy_streaming" = "fun dst src => if dst.length = src.length then ok src else fail .panic"
 "Shared0U64.Insts.CoreOpsBitBitAndU64U64.bitand" = "fun x y => ok (x &&& y)"
 "core.mem.take" = "fun x => do let fresh ← defaultDefaultInst.default; ok (x, fresh)"
+# A hint to the processor. It reads nothing.
+"bald_parallel_write.prefetch_read" = "fun _ => ok ()"
 "alloc.vec.Vec.split_off" = "fun v i => if i.val ≤ v.val.length then ok (.from (v.val.drop i.val) (by have := v.property; simp only [List.length_drop]; omega), .from (v.val.take i.val) (by have := v.property; simp only [List.length_take]; omega)) else fail .panic"
 
 [bumpalloc-classes]

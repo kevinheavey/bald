@@ -169,12 +169,103 @@ private theorem bound (s : bald_elf_replace_elf.Symbol) :
   refine ⟨⟨s.info.bv >>> 4⟩,?_,by change (s.info.bv >>> 4).toNat = _; simp [Nat.shiftRight_eq_div_pow]⟩
   exact Straight.shr s.info 4#i32 (by decide)
 
+/-- The hint reads at most the first two pieces of a name, and each piece has a first byte. -/
+private theorem hinted (k : Nat) (it : core.iter.adapters.take.Take (core.slice.iter.Chunks Std.U8)) (left : it.n.val = k) :
+    prefetch_name_loop it = ok () := by
+  induction k generalizing it with
+  | zero =>
+    have none_ : it.n = 0#usize := by apply UScalar.eq_of_val_eq; simpa using left
+    rw [prefetch_name_loop,loop.eq_def]
+    simp [prefetch_name_loop.body,core.iter.adapters.take.IteratorTake.next,none_]
+  | succ k ih =>
+    have some_ : ¬ it.n.val = 0 := by omega
+    obtain ⟨m,less,vm⟩ := Straight.result (Std.Usize.sub_spec (x := it.n) (y := 1#usize) (by simp; omega))
+    have left' : m.val = k := by simp at vm; omega
+    rw [prefetch_name_loop,loop.eq_def]
+    by_cases rest : it.iter.rest.val = []
+    · have turned : prefetch_name_loop.body it = ok (.done ()) := by
+        simp only [prefetch_name_loop.body,core.iter.adapters.take.IteratorTake.next,some_,ite_false,less,bind_ok,
+          core.slice.iter.IteratorChunks.next,rest,List.isEmpty_nil,ite_true,uncurry]
+      simp only [turned,bind_ok]
+    · have wide := it.iter.positive
+      have long := List.length_pos_of_ne_nil rest
+      have turned : ∃ c, prefetch_name_loop.body it = ok (.cont ⟨c,m⟩) := by
+        simp only [prefetch_name_loop.body,core.iter.adapters.take.IteratorTake.next,some_,ite_false,less,bind_ok,
+          core.slice.iter.IteratorChunks.next,List.isEmpty_iff,rest,uncurry]
+        exact ⟨_,by simp [Slice.index_usize,bald_parallel_write.prefetch_read,wide,long]; rfl⟩
+      obtain ⟨c,turned⟩ := turned
+      simp only [turned,bind_ok]
+      exact ih ⟨c,m⟩ left'
+
+/-- The hint for a later name returns. The offset of that symbol must fit, as it does for every slice in Rust. -/
+private theorem hint (rows names : Slice Std.U8) (i : Std.Usize) (fit : (i.val + 12) * 24 ≤ Std.Usize.max) :
+    prefetch_name rows names i = ok () := by
+  have size : bald_elf_replace_elf.SYMBOL_SIZE.val = 24 := by simp [global_simps]
+  have ahead : prefetch_name.AHEAD.val = 12 := by simp [global_simps]
+  obtain ⟨p,rp,wp,vp⟩ := Straight.plusSize i prefetch_name.AHEAD (by rw [ahead]; omega)
+  obtain ⟨q,rq,wq,vq⟩ := Straight.timesSize p bald_elf_replace_elf.SYMBOL_SIZE (by rw [size,vp,ahead]; exact fit)
+  have got (d : Slice Std.U8) (r) : ∃ o, core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) d r = ok o := by
+    simp only [core.slice.Slice.get,core.slice.index.SliceIndexRangeFromUsizeSlice.get]
+    split <;> exact ⟨_,rfl⟩
+  have first (d : Slice Std.U8) : ∃ o, core.slice.Slice.first_chunk 4#usize d = ok o := by
+    unfold core.slice.Slice.first_chunk
+    split <;> exact ⟨_,rfl⟩
+  have last (o : Option (Slice Std.U8)) :
+      (match o with
+        | none => ok ()
+        | some start => do
+          let c ← core.slice.Slice.chunks start 32#usize
+          let iter ← core.iter.traits.iterator.Iterator.take.trait_default (core.iter.traits.iterator.IteratorChunks Std.U8) c 2#usize
+          prefetch_name_loop iter) = ok () := by
+    cases o with
+    | none => rfl
+    | some start =>
+      simp only [core.slice.Slice.chunks,core.iter.traits.iterator.Iterator.take.trait_default,
+        core.iter.traits.iterator.Iterator.take.default]
+      simp [hinted _ _ rfl]
+  obtain ⟨o,ro⟩ := got rows ⟨q⟩
+  have named : ∃ a, core.option.Option.and_then
+      prefetch_name.closure.Insts.CoreOpsFunctionFnOnceTupleShared2SliceU8OptionShared3ArrayU84 o () = ok a := by
+    cases o with
+    | none => exact ⟨none,rfl⟩
+    | some row => exact first row
+  obtain ⟨a,ra⟩ := named
+  have found : ∃ b, core.option.Option.and_then
+      prefetch_name.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared2ArrayU84OptionShared3SliceU8 a names = ok b := by
+    cases a with
+    | none => exact ⟨none,rfl⟩
+    | some a =>
+      simp only [core.option.Option.and_then,lift,bind_ok,
+        prefetch_name.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared2ArrayU84OptionShared3SliceU8.call_once]
+      exact got names _
+  obtain ⟨b,rb⟩ := found
+  simp only [prefetch_name,lift,rp,wp,rq,wq,bind_ok,ro,ra,rb]
+  exact last b
+
+/-- The loop as `indexed` calls it. -/
+private abbrev step_ [Foreign σ] := globals_loop.body indexed.closure.Insts.CoreOpsFunctionFnPairShared2SliceU8U32OptionU64
+private abbrev run_ [Foreign σ] := globals_loop indexed.closure.Insts.CoreOpsFunctionFnPairShared2SliceU8U32OptionU64
+
+/-- The hash of a name in the string table. -/
+private theorem hashed [Foreign σ] (hashes : ∀ s, ∃ h, name_hash s = ok h) (names : Slice Std.U8) (k : Std.U32)
+    (o : Option (Slice Std.U8)) (ro : bald_elf_replace_elf.string names k = ok o) :
+    match o with
+    | none => indexed.closure.Insts.CoreOpsFunctionFnPairShared2SliceU8U32OptionU64.call () (names,k) = ok none
+    | some s => ∃ h, name_hash s = ok h ∧
+        indexed.closure.Insts.CoreOpsFunctionFnPairShared2SliceU8U32OptionU64.call () (names,k) = ok (some h) := by
+  cases o with
+  | none => simp [indexed.closure.Insts.CoreOpsFunctionFnPairShared2SliceU8U32OptionU64.call,ro,core.option.Option.map]
+  | some s =>
+    obtain ⟨h,rh⟩ := hashes s
+    exact ⟨h,rh,by simp [indexed.closure.Insts.CoreOpsFunctionFnPairShared2SliceU8U32OptionU64.call,ro,core.option.Option.map,
+      P.Insts.CoreOpsFunctionFnOnceTupleShared0SliceU8U64.call_once,rh]⟩
+
 /-- One turn records the row's entry, if it has one. -/
 private theorem turn [Foreign σ] (hashes : ∀ s, ∃ h, name_hash s = ok h) (t : Symbols) (i hi : Std.Usize)
     (more : i.val < hi.val) (inside : hi.val * 24 ≤ t.symtab.val.length) (narrow : hi.val ≤ 2^32)
-    (found : alloc.vec.Vec Global) (room : found.val.length < Std.Usize.max) :
+    (ahead : t.symtab.val.length + 264 ≤ Std.Usize.max) (found : alloc.vec.Vec Global) (room : found.val.length < Std.Usize.max) :
     ∃ j : Std.Usize, ∃ next : alloc.vec.Vec Global, j.val = i.val + 1 ∧
-      indexed_loop.body t ⟨i,hi⟩ found = ok (.cont (⟨j,hi⟩,next)) ∧
+      step_ t () ⟨i,hi⟩ found = ok (.cont (⟨j,hi⟩,next)) ∧
       match entry t.symtab.val t.strtab.val i.val with
       | none => next = found
       | some r => ∃ g, next.val = found.val ++ [g] ∧ Matches t g r := by
@@ -192,16 +283,19 @@ private theorem turn [Foreign σ] (hashes : ∀ s, ∃ h, name_hash s = ok h) (t
     rw [UScalar.eq_equiv]; simp [global_simps]
   have weak_ : b = bald_elf_types.STB_WEAK ↔ b.val = 2 := by
     rw [UScalar.eq_equiv]; simp [global_simps]
-  simp only [indexed_loop.body,next,bind_ok,uncurry,lift,rp,wp,rs,core.option.Try.branch,rb,entry,at_,← vi,← vb,Nat.add_zero,← vn,← vo,← vx]
+  simp only [step_,globals_loop.body,next,hint _ _ i (by omega : (i.val + 12) * 24 ≤ Std.Usize.max),bind_ok,uncurry,lift,rp,wp,rs,core.option.Try.branch,rb,entry,at_,← vi,← vb,Nat.add_zero,← vn,← vo,← vx]
   by_cases none_ : b.val = 0
   · refine ⟨j,found,vj,?_,?_⟩
     · simp only [local_.mpr none_,ite_true]
     · simp only [none_,ite_true]
-  simp only [none_,mt local_.mp none_,ite_false,ro,bind_ok]
+  have called := hashed hashes t.strtab s.name o ro
+  simp only [none_,mt local_.mp none_,ite_false]
   cases o with
-  | none => exact ⟨j,found,vj,rfl,rfl⟩
+  | none =>
+    simp only [called,bind_ok]
+    exact ⟨j,found,vj,rfl,rfl⟩
   | some s' =>
-    obtain ⟨h,rh⟩ := hashes s'
+    obtain ⟨h,rh,called⟩ := called
     have cast : (UScalar.cast .U32 i).val = i.val :=
       (UScalar.cast_val_eq .U32 i).trans (Nat.mod_eq_of_lt (by change i.val < 2^32; omega))
     have back : UScalar.cast .Usize (UScalar.cast .U32 i) = i := by
@@ -211,7 +305,7 @@ private theorem turn [Foreign σ] (hashes : ∀ s, ∃ h, name_hash s = ok h) (t
     obtain ⟨v,rv,vv⟩ := Straight.result (alloc.vec.Vec.push_spec found
       (⟨h,UScalar.cast .U32 i,s.shndx != core.convert.num.FromU32U16.from bald_elf_types.SHN_UNDEF,
         decide (b = bald_elf_types.STB_WEAK)⟩ : Global) room)
-    refine ⟨j,v,vj,by simp only [rh,rv,bind_ok],_,vv,⟨s',rfl,rh⟩,cast,?_,by simp only [weak_],s',rfl,?_⟩
+    refine ⟨j,v,vj,by simp only [called,rv,bind_ok],_,vv,⟨s',rfl,rh⟩,cast,?_,by simp only [weak_],s',rfl,?_⟩
     · have undef : s.shndx = core.convert.num.FromU32U16.from bald_elf_types.SHN_UNDEF ↔ s.shndx.val = 0 := by
         rw [UScalar.eq_equiv,widen]; simp [global_simps]
       by_cases z : s.shndx.val = 0
@@ -222,20 +316,20 @@ private theorem turn [Foreign σ] (hashes : ∀ s, ∃ h, name_hash s = ok h) (t
 
 private theorem loops [Foreign σ] (hashes : ∀ s, ∃ h, name_hash s = ok h) (t : Symbols) (n : Nat) (i hi : Std.Usize)
     (left : i.val + n = hi.val) (inside : hi.val * 24 ≤ t.symtab.val.length) (narrow : hi.val ≤ 2^32)
-    (found : alloc.vec.Vec Global) (seen : found.val.length ≤ i.val) :
-    ∃ v : alloc.vec.Vec Global, ∃ gs, indexed_loop t ⟨i,hi⟩ found = ok (some v) ∧ v.val = found.val ++ gs ∧
+    (ahead : t.symtab.val.length + 264 ≤ Std.Usize.max) (found : alloc.vec.Vec Global) (seen : found.val.length ≤ i.val) :
+    ∃ v : alloc.vec.Vec Global, ∃ gs, run_ t ⟨i,hi⟩ () found = ok (some v) ∧ v.val = found.val ++ gs ∧
       List.Forall₂ (Matches t) gs ((List.range' i.val n).filterMap (entry t.symtab.val t.strtab.val)) := by
   have mx := t.symtab.property
   induction n generalizing i found with
   | zero =>
     refine ⟨found,[],?_,by simp,by simp⟩
-    rw [indexed_loop,loop.eq_def]
-    simp only [indexed_loop.body,stop i hi (by omega),bind_ok,uncurry]
+    rw [run_,globals_loop,loop.eq_def]
+    simp only [globals_loop.body,stop i hi (by omega),bind_ok,uncurry]
   | succ n ih =>
-    obtain ⟨j,next,vj,step,made⟩ := turn hashes t i hi (by omega) inside narrow found (by omega)
+    obtain ⟨j,next,vj,step,made⟩ := turn hashes t i hi (by omega) inside narrow ahead found (by omega)
     rw [List.range'_succ,List.filterMap_cons]
-    have again : indexed_loop t ⟨i,hi⟩ found = indexed_loop t ⟨j,hi⟩ next := by
-      rw [indexed_loop,loop.eq_def]
+    have again : run_ t ⟨i,hi⟩ () found = run_ t ⟨j,hi⟩ () next := by
+      rw [run_,globals_loop,loop.eq_def]
       simp only [step,bind_ok]
       rfl
     rw [again]
@@ -252,9 +346,11 @@ private theorem loops [Foreign σ] (hashes : ∀ s, ∃ h, name_hash s = ok h) (
       exact ⟨v,g :: gs,run,by rw [all,grown,List.append_assoc]; rfl,.cons fits (by rw [vj] at rows; exact rows)⟩
 
 /-- `indexed` reads every whole row from the first global on, and records the named
-non-local ones once each and in order. Their indices recover the hashed names. -/
+non-local ones once each and in order. Their indices recover the hashed names. The hint
+for a later name computes an offset past the table's end, so the table must end that far
+below the largest `usize`: a slice in Rust has at most half of it. -/
 theorem recorded [Foreign σ] (hashes : ∀ s, ∃ h, name_hash s = ok h) (t : Symbols)
-    (narrow : t.symtab.val.length / 24 ≤ 2^32) :
+    (narrow : t.symtab.val.length / 24 ≤ 2^32) (ahead : t.symtab.val.length + 264 ≤ Std.Usize.max) :
     let count := t.symtab.val.length / 24
     let first := min t.first_global.val count
     ∃ v : alloc.vec.Vec Global, indexed t = ok (some v) ∧
@@ -270,9 +366,10 @@ theorem recorded [Foreign σ] (hashes : ∀ s, ∃ h, name_hash s = ok h) (t : S
     simp only [core.cmp.impls.OrdUsize.min]
     split <;> scalar_tac
   obtain ⟨v,gs,run,all,rows⟩ := loops hashes t (count - first) (core.cmp.impls.OrdUsize.min t.first_global c) c
-    (by omega) (by omega) (by omega) (alloc.vec.Vec.new Global) (by simp)
+    (by omega) (by omega) (by omega) ahead (alloc.vec.Vec.new Global) (by simp)
   refine ⟨v,?_,?_⟩
-  · simp only [indexed,rc,bind_ok,lift,run]
+  · simp only [indexed,globals,rc,bind_ok,lift]
+    exact run
   · rw [low] at rows
     rw [show v.val = gs by simpa using all]
     exact rows
