@@ -255,6 +255,7 @@ SectionSwitch	args	args-plain:src/lib.rs	"--no-gc-sections" => layout.args.gc_se
 ArgsSearchStatic	args	args-plain:src/link_mode.rs	LinkMode::Dynamic => settings.link_static = false	LinkMode::Dynamic => settings.link_static = true	some (some [false, false, false, false])	some (some [false, false, false, true])	CommandOptions	took_mode
 ForcedName	args	args-plain:src/lib.rs	dynamic.args.undefined.push(name.into())	let _ = name; dynamic.args.undefined.push("".into())	some [[99]]	some [[]]	CommandOptions	took_value
 Settled	args	args-output-mode:src/lib.rs	return Ok(gnu.kind());	let _ = gnu; return Ok(OutputKind::Shared);	true	false	BaldStageCommand	settles
+DataBound	args	args-build-elf:src/lib.rs	&& !dynamic_list_explicit;	&& dynamic_list_explicit;	some true	some false	CommandHanded	handed
 IndexRefused	args	args-build-elf:src/lib.rs	&& !eh_frame_hdr_explicit	&& eh_frame_hdr_explicit	some (false, false)	some (false, true)	BaldStageCommand	builds
 StripLast	args	args-plain:src/lib.rs	common.args.strip_all &= ld64;	common.args.strip_all &= !ld64;	some [false, true]	some [true, true]	CommandOptions	took_removal
 DiscardLast	args	args-plain:src/lib.rs	common.args.temporaries = Temporaries::All;	common.args.temporaries = Temporaries::None;	some (false, true)	some (false, false)	CommandOptions	took_removal

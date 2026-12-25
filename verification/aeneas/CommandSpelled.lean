@@ -260,6 +260,7 @@ theorem read_running (s : State) (x : String) (rest : List String) :
     parse s (("--just-symbols" ++ "=" ++ x)::rest) = parse s ("--just-symbols"::x::rest) := by
   exact read_long (n := "just-symbols") _ _ rfl (by decide +kernel) (by decide +kernel) (by decide +kernel) rfl (by decide +kernel) (by decide +kernel)
 
+set_option maxHeartbeats 1000000 in
 /-- The reference reads both lines alike. -/
 theorem same_line {raw ws : List String} (h : Spelled raw ws) : ∀ s, parse s raw = parse s ws := by
   have none_ {w x : String} (two : w.length = 2) (some_ : x ≠ "") : shortNullary.lookup (w ++ x) = none := by

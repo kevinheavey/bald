@@ -1421,11 +1421,10 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   `bald_args_tables` has the tables. The first word that `bald_args_plain::words` does not know sends the rest of the line to
   handlers without proofs, so each new option makes `Handled` hold for more commands.
 - The order for what is left of 90b, agreed on 2026-12-25:
-  1. the step from the parser's state to `LinkArgs`, without which the option proofs don't reach the linker;
-  2. `--print-gc-sections`, `-t`, `--copy-dt-needed-entries`, `--error-execstack`, `--error-rwx-segments`, `--print-memory-usage` and
+  1. `--print-gc-sections`, `-t`, `--copy-dt-needed-entries`, `--error-execstack`, `--error-rwx-segments`, `--print-memory-usage` and
      `-z common-page-size=N`;
-  3. `-Ttext`, `-Tdata`, `-n` and `-N`, then `-z noseparate-code` with the owner of that behaviour in the Lean linker;
-  4. `-T`, only as far as reading the command goes, because the layout proofs don't cover scripts yet.
+  2. `-Ttext`, `-Tdata`, `-n` and `-N`, then `-z noseparate-code` with the owner of that behaviour in the Lean linker;
+  3. `-T`, only as far as reading the command goes, because the layout proofs don't cover scripts yet.
 
   Both programs read `--package-metadata` alike, but the claims still leave it out. The reference adds an input with the note, while Bald writes the note
   itself, so the stages after reading would need a word about it.
@@ -1434,7 +1433,9 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   stays outside.
 - Options that Bald accepts and the reference refuses, found by the random layouts of stream 125: `-z rodynamic`, `-z nosectionheader`, and
   `--image-base=` for PIEs and shared libraries. No surveyed link has the first two.
-- Compare the `LinkArgs` that `ElfBuildStates` makes with the state that `CommandAsked.asked` reads.
+- `CommandHanded.told_agrees` follows the options into `LinkArgs`, and assumes what `finish_parse` of `bald-args` does in between (`Passed`).
+  Translate that part: it only moves the options and adds the entry point to the undefined names.
+- Show one command, with its files, that meets all hypotheses of `CommandAsked.options_claim`.
 
 ### Options that the reference refuses
 

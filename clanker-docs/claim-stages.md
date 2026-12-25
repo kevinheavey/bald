@@ -416,7 +416,8 @@ change what a linker may choose anyway.
 What the version script and the dynamic lists say about a name has a claim of its own, `PatternClaim`: it needs the reader of these scripts and the matching of patterns, and nothing else does.
 
 The first claim is proved for the commands whose words stream 90 covers: [CommandAsked](../verification/aeneas/CommandAsked.lean) has the function and the theorem. It is about the state of
-the parser when it has read the last word. What the driver then makes of it is tested below. `PatternClaim` is open.
+the parser when it has read the last word. [CommandHanded](../verification/aeneas/CommandHanded.lean) follows it into `LinkArgs`, which the later stages read: `told` reads them as the
+test below does, and `told_agrees` says the same about `told`. It assumes what `finish_parse` does in between (`Passed`), because that function isn't translated. `PatternClaim` is open.
 
 Bald takes 459 option names in GNU mode (measured on 2026-12-25 with GNU ld 2.42, Bald and the Lean linker, one link for each name and value). 249 are covered.
 The claims leave out a command with one of the other 210, but Bald and the Lean linker also read `--package-metadata` alike:
