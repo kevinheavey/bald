@@ -2053,7 +2053,9 @@ that objects define, and the marking of sections.
 answers to it (`Request.Chooses.provider` in [SystemLinkProviderProofs](../verification/SystemLinkProviderProofs.lean)).
 
 **Proved** about Bald, for every kind of x86-64 output: an ordinary name that no object defines gets the definition that the libraries offer if it has default visibility,
-and otherwise none (`all_linked` in [LinkedNames](../verification/aeneas/LinkedNames.lean)).
+and otherwise none (`all_linked` in [LinkedNames](../verification/aeneas/LinkedNames.lean)). `first_definition` finds the first library in its list whose symbols answer to
+the name (`first_answer` in [DsoFirst](../verification/aeneas/DsoFirst.lean)), if the parser has read each of them as `definition_ok` of stream 121 asks. The index that Bald
+builds for very large links is not covered.
 
 **What Aeneas says** about Bald's functions for libraries, versions and exports, on 2026-12-25 with the pin 6cd9c977. Lean has not checked these translations yet.
 
@@ -2073,7 +2075,8 @@ and otherwise none (`all_linked` in [LinkedNames](../verification/aeneas/LinkedN
 - SHF_LINK_ORDER sections whose owner lost its COMDAT group. Stream 129 has them, too.
 
 **Next**
-1. `FirstDefinitions::get` gives the first library that has the name, from stream 121's `definition_ok`. With the theorems above, both linkers then take the same one.
+1. Join the theorems: `provided` and `FirstDefinitions::get` ask `first_definition`, the libraries come in the same order in both linkers, and `first_ok` of stream 121 says
+   that `answer` is the Lean linker's first symbol. Both linkers then take the same one.
 2. The visibility of a name after the walk over the objects.
 3. Version scripts: `classify_versioned`, then `classify_with`.
 4. Exports, then `--as-needed`.
