@@ -1581,6 +1581,13 @@ loops, but not `dyn` or parallel iterators.
     in `bald-gc-pre`. The methods may write through the fields, but not replace a borrow in them. The trait must not have parent traits.
   - `as_deref_mut` on an `Option<&mut T>` that the function owns, such as an optional output. An `&mut Option<&mut T>` parameter is still rejected.
   - `%` and `/` in an assignment whose index needs its own calculation, such as `c[c.len() - 1] = x % 7`.
+  - A structure with `&mut` fields, passed as `&S` to functions that only read it, such as `defined_markers` in section GC.
+  - Loops that read the fields of a structure of slices behind `&`, such as `check_all_deferred`, and `rows.sort_by_key(..)` on a vector of borrows
+    before a loop over it.
+  - A closure or an `if` that tests a captured `Option<&T>` twice, such as `script.is_some() && script.is_some_and(..)` in `build_load_segments`.
+  - `matches!(self.0, Mode::Inactive)` for an enum whose other variants hold borrows.
+  - `unwrap`, `expect`, `unwrap_or`, `or` and `map_or` on an `Option<&mut T>`, also `is_some_and` and `is_none_or` with a closure that writes, and `expect`,
+    `ok` and `is_ok_and` on a `Result<&mut T, E>`. The models have names such as `core.option.Option.unwrap_mut`. `unwrap_or_else` is still missing.
   - Casts between characters and integers, and loops inside loops over an array of constant strings.
 - **On `lean-fixes`, for a later pin:**
   - A structure of which only one branch moves a field out: `if a { v.extend(w.rows) } for s in w.slots { .. }`. Until then, take it apart first:
@@ -1673,7 +1680,7 @@ and leave Bald's faster code as it is.
 | --- | --- | --- |
 | A branch after a condition that calls a function with a structure of borrows, such as `Resolution` | `outcome` in `bald-layout-dyn-imports` | End the function after the call, and put what follows into a function of its own. The second branch was the one that failed |
 | A closure that changes a captured vector, as an argument of `or_insert_with` | `sparse_imports` | `or_insert` with a value that shows that the entry is new. Aeneas succeeds on the closure, but the Lean is ill-typed |
-| A closure that tests a captured `Option<&T>` twice; `map_or` with a closure that assigns to a captured variable | `build_load_segments`, the loop for placed sections | A `move` closure; a `match` |
+| `map_or` with a closure that assigns to a captured variable | The loop for placed sections | A `match` |
 | `entries.iter().zip(symbols).enumerate()` with an `if` in the loop, where `entries` holds borrows | `Batch::write` | A loop over positions, with the two `if`s in inline helper functions |
 | A loop that carries a slice or element taken from inside another shared slice | `resolve_phase1`, `record_and_dedup`, `dedup_comdats` and its `Lookahead` | Carry an index and read the element where it is used |
 | A loop over structs with a `&'static` borrow deep inside ("Cannot split a shared loan containing nested borrows", "Could not match the contexts") | `files_operations` over `PatchFile`, whose `InputBytes` can be `Lent(&'static [u8])` | No change to the Rust: name the type that holds the borrow under `opaque`, and in no `include` |
@@ -1764,7 +1771,7 @@ A test marked `known-failure` must still be rejected.
   `early_return_borrows.rs`). Where paths join, Aeneas sometimes can't express from where a shared borrow comes, and the fork forgets
   it. What a shared borrow points to can't change, and ending it gives nothing back, so the Lean code has no trace of it. Only
   Aeneas's own check that the borrow is still valid is lost, and rustc has made that check. With mutable borrows inside, the same
-  programs are still rejected (`replaced_mut_elements.rs`, `borrows_inside_mut_borrows.rs`, `early_return_mut_borrows.rs`).
+  programs are still rejected (`replaced_mut_elements.rs`, `early_return_mut_borrows.rs`).
   The Lean code gave the results of the Rust code on 132 random inputs.
 - **Local closures** (`loop_local_closures.rs`). If a closure captures variables mutably and is only called directly, its body
   replaces the calls, and uses the captured variables themselves. Nothing else can use them as long as the closure is alive, so
@@ -1802,6 +1809,11 @@ A test marked `known-failure` must still be rejected.
 - **Two mutable lifetimes next to nested shared borrows** (`mut_regions_with_shared.rs`), as in `par.iter_mut(a).zip(par.iter_mut(b)).zip(par.iter(files))`. Each
   lifetime has its own backward function, and this already worked without the nested borrows. Shared borrows give nothing back. Mutable borrows behind
   mutable ones are still rejected.
+- **Copies of shared borrows** (`loops_over_shared_fields.rs`, `copies_of_shared_borrows.rs`). A copy of a shared borrow gives new names to the copy and to the
+  original. The fork takes the new names back at the end of a loop's iteration or of a branch if only one of the two is still used. Both names stand for the
+  same value, and the final comparison of the paths still checks the result.
+- **Options and results of mutable borrows** (`options_of_mut_borrows.rs`). The models return what the caller or the closure wrote as part of the option.
+  Lean evaluates the tests of these two points and gets the results of the Rust code.
 - **Tables in `for_each_par`** (`bald_par.rs`). The rule for `for_each` also holds here: `bald_par` only passes each item on to the closure.
 - **`LazyCell`** (`lazy_cell.rs`). The translation of a closure is a function of its captures, so it gives the same value or fails
   in the same way whenever it runs. The model runs it at each read, and not at all if nothing reads the cell. For a closure that
