@@ -197,7 +197,7 @@ and `QuietContents` assume the same of the functions outside the translation. -/
 theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (short : d.val.length < 4294967295) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
-    (full : ∀ {cache hs t key r c}, lookup_cache (σ := σ) cache hs t key = ok r → r.tables = some c →
+    (full : ∀ {hs t r c}, Asked options hs t r → r.tables = some c →
       (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
     (chunked : Chunked σ) (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (unmarked : Relr.Elf.bytes (bytes d.val) 15 ≠ 1) :
     Returns (object_file (σ := σ) par storage nm d options) := by
@@ -322,7 +322,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     go cf go_ by called
     obtain ⟨dec,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
     case inr => dsimp only; called
-    go key _k by called
+    go key key_ by called
     go cr _c by called
     go lookup looked by called
     go on _o by called
@@ -339,7 +339,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
         exact measured_
       · cases eq
     have metas := metas_ok named
-    have rows := rows_enough metas fun c there => full looked there
+    have rows := rows_enough metas fun c there => full ⟨_,_,usable_keyless key_,looked⟩ there
     go codes _v by called
     go sigs _w by
       unfold cached_signatures core.option.Option.map
