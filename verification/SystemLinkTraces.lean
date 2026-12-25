@@ -50,7 +50,7 @@ def stepsEnd (b : ByteArray) (width stop : Nat) : Nat → Nat → Option Nat
     guard (info/32%4 != 3)
     stepsEnd b width stop n (p+width+1+info/2%16*2^(info/32%4))
 
-private def signed (bits v : Nat) : Int := if v < 2^(bits-1) then v else (v : Int)-2^bits
+def signed (bits v : Nat) : Int := if v < 2^(bits-1) then v else (v : Int)-2^bits
 
 /-- Row number `i` of a table with its index at `index`, and its steps from `steps` to `stop`. -/
 def row (m : Machine) (b : ByteArray) (version index steps stop i : Nat) : Option Row := do
@@ -85,7 +85,7 @@ def table (m : Machine) (b : ByteArray) (p room : Nat) : Option Table := do
   return ⟨version,[bytes b (p+4),bytes b (p+5),bytes b (p+6)],flags/2%2 == 1,flags%2 == 1,flags/4%2 == 1,rows,stop⟩
 
 /-- The first byte from `p` on that isn't zero. -/
-private def skip (b : ByteArray) : Nat → Nat → Nat
+def skip (b : ByteArray) : Nat → Nat → Nat
   | 0, p => p
   | n+1, p => if bytes b p == 0 then skip b n (p+1) else p
 
