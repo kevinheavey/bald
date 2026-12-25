@@ -64,13 +64,12 @@ private theorem note_insists {f i : Nat} {n : String} (global : c.files[f]!.symb
   · simp [common]
 
 /-- An object or the command insists on a name exactly if a symbol does, or the command asks for it. -/
-theorem strong_from {r : Resolved} {roots : List String} (h : r.Noted c (Resolved.notes c roots)) {k : Nat} {g : Global} (at_ : r.globals[k]? = some g) :
-    g.strong = true ↔ g.name ∈ roots ∨ ∃ f i, Mentioned c g.name f i ∧ Insists c g.name f i := by
-  rw [(h.marks at_).2.1]
+theorem strong_note {roots : List String} {n : String} :
+    (∃ m ∈ Resolved.notes c roots, m.name = n ∧ m.strong = true) ↔ n ∈ roots ∨ ∃ f i, Mentioned c n f i ∧ Insists c n f i := by
   constructor
-  · rintro ⟨n,mem,name,strong⟩
+  · rintro ⟨m,mem,name,strong⟩
     rcases List.mem_append.mp mem with mem | mem
-    · obtain ⟨m,mr,rfl⟩ := List.mem_map.mp mem
+    · obtain ⟨l,mr,rfl⟩ := List.mem_map.mp mem
       exact .inl (name ▸ mr)
     · obtain ⟨l,ml,mem⟩ := List.mem_flatMap.mp mem
       match l,mem with
@@ -86,12 +85,16 @@ theorem strong_from {r : Resolved} {roots : List String} (h : r.Noted c (Resolve
         rw [List.mem_range'_1] at mi
         exact .inr ⟨f,i,⟨Array.mem_toList_iff.mp ml,by omega,global⟩,insists⟩
   · rintro (root | ⟨f,i,there,insists⟩)
-    · exact ⟨{name := g.name, strong := true},List.mem_append_left _ (List.mem_map_of_mem root),rfl,rfl⟩
+    · exact ⟨{name := n, strong := true},List.mem_append_left _ (List.mem_map_of_mem root),rfl,rfl⟩
     · obtain ⟨m,mem,name,strong⟩ := note_insists there.global insists
       refine ⟨m,List.mem_append_right _ (List.mem_flatMap.mpr ⟨_,Array.mem_toList_iff.mpr there.file,List.mem_flatMap.mpr ⟨i,?_,mem⟩⟩),name,strong⟩
       rw [List.mem_range'_1]
       have := there.symbol
       omega
+
+theorem strong_from {r : Resolved} {roots : List String} (h : r.Noted c (Resolved.notes c roots)) {k : Nat} {g : Global} (at_ : r.globals[k]? = some g) :
+    g.strong = true ↔ g.name ∈ roots ∨ ∃ f i, Mentioned c g.name f i ∧ Insists c g.name f i :=
+  (h.marks at_).2.1.trans strong_note
 
 /-- A library cannot do without the name exactly if a row of one says so. -/
 theorem wanted_from {r : Resolved} {roots : List String} (h : r.Noted c (Resolved.notes c roots)) {k : Nat} {g : Global} (at_ : r.globals[k]? = some g) :
