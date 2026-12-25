@@ -200,6 +200,9 @@ The statement asks for no address, no order of rooms and no choice of the refere
 - A copied variable that the program can write is not under RELRO. `Case.guarded` leaves copies out.
 - Rooms do not share bytes of the file, which the writers need.
 
+If an input stores bytes in `.bss`, no layout gives `_edata` and `__bss_start` a right value, neither here nor in `Means`, since GNU ld puts the stored bytes among the zeros.
+In GNU mode `_edata` ends only the ordinary data, and large data follows `.bss`.
+
 Constants can be in a room that changes if a writable section of the same output name is there too, even an empty one (`drawn`). GNU ld, LLD and Bald agree on this.
 
 **What it leaves to others.** Merged constants and unwind records have no `Piece`: 84 and 127 say where an entry is in its room (`LayoutRoom.pool`). The values of ordinary symbols and the entry point follow from the places of the pieces
@@ -223,12 +226,12 @@ Their hypotheses name what other streams have to supply:
   a merged one (`plain`).
 - 85b (`entry_point`): the entry address is the address of the section of the entry symbol plus the symbol's offset there.
 
-**The test.** A build with `--features bald-env/test-hooks` writes the finished layout of a link to the file that `BALD_INTERNAL_TEST_LAYOUT_DUMP` names. Shipped builds don't have this.
+**The test.** A build with `--features bald-elf-header-symbols/layout-dump` writes the finished layout of a link to the file that `BALD_INTERNAL_TEST_LAYOUT_DUMP` names. Shipped builds don't have this.
 The test compares it with the inputs and the options, for the programs of the tests about whole links, two with alignments and data of all kinds, and random links, in GNU and LLD mode and with options such as `-z separate-code`,
 `-z noseparate-code`, `-z norelro`, `-z now`, `-z max-page-size`, `-z rodynamic`, `-z pack-relative-relocs` and `--no-rosegment`. The sizes of rooms without inputs are Bald's own, so `sizes` only
-means something in a proof, and tentative definitions are not listed. On 2026-12-25, 837 layouts were right, and each of 3,545 copies with one change broke exactly the condition that is about it.
+means something in a proof, and tentative definitions are not listed. On 2026-12-25, 853 layouts were right, and each of 1,432 copies with one change broke exactly the condition that is about it.
 The test also compares the input sections of each layout with those that the reference selects, and checks the hypotheses about 120 and 122 on them:
-734 of 837 layouts have a counterpart there, the reference refuses the options of 102, and one random link in LLD mode differs in
+750 of 853 layouts have a counterpart there, the reference refuses the options of 102, and one random link in LLD mode differs in
 a known way (`KNOWN` in the test).
 The test found two faults in GNU mode, which are fixed: a read-only section without contents drew `.note.ABI-tag` and `_edata` behind `.bss`, and in a program without any data `_end` lay before the last slots of a
 lazily bound `.got.plt`.

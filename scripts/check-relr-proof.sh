@@ -165,7 +165,7 @@ prepare_images() {
     local hooks=()
     if [[ $mode != --static ]]; then
         # image_stage.py reads the layouts that a build with the hooks for tests can write.
-        hooks=(-p bald-env --features bald-env/test-hooks)
+        hooks=(-p bald-elf-header-symbols --features bald-elf-header-symbols/layout-dump)
         # The native codecs of the default features would rebuild almost every crate.
         cargo build --locked -p bald-elf --no-default-features --features bald-elf/lto "${hooks[@]}"
         python3 verification/dyn_lto_native.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
