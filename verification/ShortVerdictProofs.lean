@@ -1,0 +1,166 @@
+import ShortVerdict
+import ShortLinkProofs
+import ShortInputProofs
+
+/-! **The checker for whole commands is sound.** If it finds nothing wrong, then the file is a correct program for the words of the command. -/
+namespace Short.Verdict
+open Std
+open SystemLink (ObjectFile Input Options Choosing)
+open SystemLink.Meaning
+open CoreLink (Result require bind_ok require_ok)
+
+theorem pairs_of {α β : Type} {f : α → Result β} {r : α → β → Prop} : ∀ {xs : List α} {ys : List β}, (∀ x ∈ xs, ∀ y, f x = .ok y → r x y) → xs.mapM f = .ok ys → Choosing.Pairs r xs ys
+  | [], ys, _, ok => by cases ok; exact .nil
+  | x :: xs, ys, each, ok => by
+    rw [List.mapM_cons] at ok
+    obtain ⟨y,one,ok⟩ := bind_ok.mp ok
+    obtain ⟨rest,all,ok⟩ := bind_ok.mp ok
+    cases ok
+    exact .cons (each x List.mem_cons_self y one) (pairs_of (fun x hx => each x (List.mem_cons_of_mem _ hx)) all)
+
+theorem object_sound {m : Candidate} {f : ObjectFile} (ok : object m = .ok f) : SameObject m.1 f := by
+  unfold object at ok
+  dsimp only at ok
+  obtain ⟨g,read,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,same,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,machine,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,first,ok⟩ := bind_ok.mp ok
+  obtain ⟨_,plain,ok⟩ := bind_ok.mp ok
+  cases ok
+  have same := beq_iff_eq.mp (require_ok.mp same)
+  have machine := beq_iff_eq.mp (require_ok.mp machine)
+  have first := require_ok.mp first
+  have plain := List.all_eq_true.mp (require_ok.mp plain)
+  rw [same]
+  refine read_same read ⟨machine,fun s at_ => ?_,fun n lt => ?_,fun n lt global k place => ?_⟩
+  · rw [← same] at at_
+    rw [at_] at first
+    simpa using first
+  · have := plain n (List.mem_range.mpr lt)
+    simp only [Bool.and_eq_true,beq_iff_eq] at this
+    exact this.1
+  · have := plain n (List.mem_range.mpr lt)
+    simp only [Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq] at this
+    have := this.2.resolve_left global
+    rw [place] at this
+    simpa using this
+
+theorem archive_sound {p : Pool} {i : Input} (ok : archive p = .ok i) : SameInput [p] i := by
+  unfold archive at ok
+  dsimp only at ok
+  obtain ⟨_,one,ok⟩ := bind_ok.mp ok
+  obtain ⟨fs,all,ok⟩ := bind_ok.mp ok
+  cases ok
+  have one := List.all_eq_true.mp (require_ok.mp one)
+  refine .archive ?_
+  rw [List.toList_toArray]
+  exact pairs_of (fun m hm f read => ⟨beq_iff_eq.mp (one m hm),object_sound read⟩) all
+
+theorem group_sound : ∀ {g : Group} {is : List Input}, g.mapM archive = .ok is → Items g is
+  | [], is, ok => by cases ok; exact .nil
+  | p :: g, is, ok => by
+    rw [List.mapM_cons] at ok
+    obtain ⟨i,one,ok⟩ := bind_ok.mp ok
+    obtain ⟨rest,all,ok⟩ := bind_ok.mp ok
+    cases ok
+    exact .cons (archive_sound one) (group_sound all)
+
+theorem inputs_sound {gs : List Group} {is : List Input} (ok : inputs gs = .ok is) : Choosing.Pairs SameInput gs is := by
+  unfold inputs at ok
+  refine pairs_of (fun g _ i one => ?_) ok
+  cases e : g.mapM archive with
+  | error => rw [e] at one; cases one
+  | ok all => rw [e] at one; cases one; exact .group (group_sound e)
+
+/-- The files of a link come from the command. -/
+theorem select_from {P : Object → Prop} (asked : List Name) {gs : List Group} : ∀ {x : Inputs}, (∀ g ∈ gs, ∀ p ∈ g, ∀ m ∈ p, P m.1) → (∀ o ∈ x, P o) → ∀ o ∈ select x asked gs, P o := by
+  have pass_ : ∀ {p : Pool} {x : Inputs}, (∀ m ∈ p, P m.1) → (∀ o ∈ x, P o) → (∀ o ∈ (pass asked x p).1, P o) ∧ ∀ m ∈ (pass asked x p).2, P m.1 := by
+    intro p
+    induction p with
+    | nil => intro x _ hx; exact ⟨hx,by simp [pass]⟩
+    | cons m ms ih =>
+      intro x hp hx
+      have rest := fun k hk => hp k (List.mem_cons_of_mem _ hk)
+      unfold pass
+      split
+      · refine ih rest fun o ho => ?_
+        rcases Array.mem_push.mp ho with ho | rfl
+        · exact hx o ho
+        · exact hp m List.mem_cons_self
+      · obtain ⟨a,b⟩ := ih rest hx
+        exact ⟨a,fun k hk => (List.mem_cons.mp hk).elim (fun e => e ▸ hp m List.mem_cons_self) (b k)⟩
+  have often_ : ∀ {α : Type} {Q : α → Prop} {f : α → α}, (∀ a, Q a → Q (f a)) → ∀ n a, Q a → Q (often n f a) := by
+    intro α Q f step n a ha
+    unfold often
+    generalize List.range n = is
+    induction is generalizing a with
+    | nil => exact ha
+    | cons _ _ ih => exact ih _ (step a ha)
+  have exhaust_ : ∀ {p : Pool} {x : Inputs}, (∀ m ∈ p, P m.1) → (∀ o ∈ x, P o) → (∀ o ∈ (exhaust asked x p).1, P o) ∧ ∀ m ∈ (exhaust asked x p).2, P m.1 := fun hp hx =>
+    often_ (Q := fun s : Search => (∀ o ∈ s.1, P o) ∧ ∀ m ∈ s.2, P m.1) (fun s hs => pass_ hs.2 hs.1) _ _ ⟨hx,hp⟩
+  have turn_ : ∀ {g : Group} {x : Inputs}, (∀ p ∈ g, ∀ m ∈ p, P m.1) → (∀ o ∈ x, P o) → (∀ o ∈ (turn asked x g).1, P o) ∧ ∀ p ∈ (turn asked x g).2, ∀ m ∈ p, P m.1 := by
+    intro g
+    induction g with
+    | nil => intro x _ hx; exact ⟨hx,by simp [turn]⟩
+    | cons p ps ih =>
+      intro x hg hx
+      obtain ⟨a,b⟩ := exhaust_ (hg p List.mem_cons_self) hx
+      obtain ⟨d,e⟩ := ih (fun q hq => hg q (List.mem_cons_of_mem _ hq)) a
+      unfold turn
+      exact ⟨d,fun q hq => (List.mem_cons.mp hq).elim (fun h => h ▸ b) (e q)⟩
+  unfold select
+  induction gs with
+  | nil => intro x _ hx; exact hx
+  | cons g gs ih =>
+    intro x hg hx
+    exact ih (fun h hh => hg h (List.mem_cons_of_mem _ hh)) (often_ (Q := fun s : Inputs × Group => (∀ o ∈ s.1, P o) ∧ ∀ p ∈ s.2, ∀ m ∈ p, P m.1)
+      (fun s hs => turn_ hs.2 hs.1) _ _ ⟨hx,hg g List.mem_cons_self⟩).1
+
+/-- **A file that the checker accepts is a correct program for the command.** -/
+theorem verdict_sound {files : Name → Option ByteArray} {words : List String} {b : ByteArray} (ok : verdict files words b = .ok []) : Correct files words b := by
+  unfold verdict at ok
+  dsimp only at ok
+  split at ok
+  · rename_i c command
+    obtain ⟨_,still,ok⟩ := bind_ok.mp ok
+    obtain ⟨_,names,ok⟩ := bind_ok.mp ok
+    obtain ⟨_,libraries,ok⟩ := bind_ok.mp ok
+    obtain ⟨is,read,ok⟩ := bind_ok.mp ok
+    obtain ⟨y,planned,ok⟩ := bind_ok.mp ok
+    obtain ⟨a,search,ok⟩ := bind_ok.mp ok
+    obtain ⟨f,opened,ok⟩ := bind_ok.mp ok
+    replace ok := Except.ok.inj ok
+    have still := Bool.and_eq_true_iff.mp (require_ok.mp still)
+    have names := Bool.and_eq_true_iff.mp (require_ok.mp names)
+    have libraries := require_ok.mp libraries
+    have wanted := beq_iff_eq.mp names.1
+    have own : c.request.own = #[] := by unfold Request.own; rw [still.2]; rfl
+    obtain ⟨failed,rest⟩ := List.append_eq_nil_iff.mp ok
+    split at rest
+    · rename_i fixed
+      have fixed := Bool.and_eq_true_iff.mp fixed
+      have found : Command.inputs files words = some (select #[] c.request.names (c.items.map (·.map (·.map fun m => (c.request.wrap m.1,m.2)))),c.request) := by
+        unfold Command.inputs
+        rw [command]
+        dsimp only [Option.map_some]
+        rw [own]
+        simp only [id]
+      refine ⟨_,c.request,found,fun o mo => ?_,?_⟩
+      · refine select_from (P := fun o => num o.bytes 16 2 ≠ 3) _ (fun g hg p hp m hm => ?_) (by simp) o mo
+        simpa using List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp libraries g hg) p hp) m hm
+      · refine links (o := options c.request) ⟨rfl,rfl,rfl,rfl,⟨rfl,rfl⟩,rfl⟩ (fun n => ?_) (inputs_sound read) planned ⟨rfl,rfl,rfl⟩ (fun f _ lt _ => ?_) (extra := [])
+          ⟨rfl,opened,fun t mt => ?_,rest,beq_iff_eq.mp fixed.1,by simpa using fixed.2⟩ ⟨by simpa using still.1,fun h => h,beq_iff_eq.mp names.2,rfl,rfl⟩
+        · rw [← wanted,List.mem_map]
+          constructor
+          · rintro ⟨m,hm,e⟩; rw [← SystemLink.letters_injective e]; exact hm
+          · intro hn; exact ⟨n,hn,rfl⟩
+        · dsimp only
+          rw [HashSet.contains_ofList,List.contains_iff_mem,List.mem_range]
+          exact lt
+        · have := List.map_eq_nil_iff.mp failed
+          have := List.filter_eq_nil_iff.mp this t mt
+          simpa using this
+    · cases rest
+  · cases ok
+
+end Short.Verdict

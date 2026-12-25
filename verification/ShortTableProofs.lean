@@ -138,7 +138,7 @@ theorem tabled_routine (src : Sources x c common) {name : String} (hf : name ∈
 
 /-- The facts about the inputs that the tables need. -/
 theorem same_of (src : Sources x c common) (k : Checked c first last)
-    (members : ∀ i < c.program.atoms.size, common (from_ c i) = none → c.program.named.contains c.program.atoms[i]!.file = !x[(from_ c i).1]!.member) : Same x c common := by
+    (members : ∀ i < c.program.atoms.size, common (from_ c i) = none → x[(from_ c i).1]!.member = false → c.program.named.contains c.program.atoms[i]!.file = true) : Same x c common := by
   have lined := k.lined
   unfold Case.lined at lined
   dsimp only at lined
