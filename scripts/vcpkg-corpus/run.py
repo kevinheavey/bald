@@ -252,7 +252,8 @@ class Build:
     def links(self, name, result, bad):
         """Compare each link that link.exe did with Bald's and LLD's of the same inputs."""
         records = list(self.shim.records("link"))
-        jobs = [self.pool.submit(compare_link, place, record, self.free(record) and self.capture / name, self.work)
+        self.licences(result)
+        jobs = [self.pool.submit(compare_link, place, record, self.free(record) and self.capture / name, self.work, self.closed)
                 for place, record in records]
         kinds = {"links": 0, "tests of the build system": 0}
         notes, seconds = [], {"link": 0, "bald": 0, "lld": 0}
@@ -278,10 +279,30 @@ class Build:
     def free(self, record):
         """Whether to keep a link's inputs. Artifacts are public, and some licences ask for the source beside objects."""
         port = re.search(r"\\buildtrees\\([^\\]+)\\", record["output"])
-        about = self.root / "ports" / (port[1] if port else "") / "vcpkg.json"
-        if not self.capture or not port or not about.is_file():
-            return False
-        return licences.licence_is_free(json.loads(about.read_text(encoding="utf-8")).get("license"))
+        return bool(self.capture and port and (self.root / "ports" / port[1] / "vcpkg.json").is_file() and port[1] not in self.closed)
+
+    def licences(self, result):
+        """Find the ports in link.exe's build whose files must not be kept. For those that name no licence, licences.toml decides."""
+        self.closed, features = set(), installed_features(self.work / "link/installed/vcpkg", self.triplet)
+        for about in (self.root / "ports").glob("*/vcpkg.json"):
+            manifest, port = json.loads(about.read_text(encoding="utf-8")), about.parent.name
+            if manifest.get("license"):
+                if not licences.licence_is_free(manifest["license"]):
+                    self.closed.add(port)
+                continue
+            self.closed.add(port)
+            text = self.installed("link") / "share" / port / "copyright"
+            if port not in features or not text.is_file():
+                continue
+            text, version = text.read_bytes(), licences.version_of(manifest)
+            if licences.reviewed(port, version, text, features[port]):
+                self.closed.remove(port)
+                if self.capture:
+                    (self.capture / "copyright").mkdir(parents=True, exist_ok=True)
+                    (self.capture / "copyright" / port).write_bytes(text)
+            else:
+                result["notes"].append({"kind": "note: no licence named", "about": f"{port} {version}, not as licences.toml has it", "rows": [
+                    f"copyright {hashlib.sha256(text).hexdigest()}", f"features {', '.join(sorted(features[port]))}"]})
 
     def proof(self, result, bad):
         """Bald did the links of the second build: by the shim's records, and by the images themselves."""
@@ -485,7 +506,19 @@ def compare_files(one, two):
     return found
 
 
-def compare_link(place, record, capture, work):
+def installed_features(vcpkg, triplet):
+    """The features of each port that vcpkg's records have as installed."""
+    found = {}
+    for path in (vcpkg / "status", *sorted((vcpkg / "updates").glob("*"))):
+        if path.is_file():
+            for text in re.split(r"\r?\n\r?\n", path.read_text(encoding="utf-8")):
+                row = dict(re.findall(r"^(\w[\w-]*): *(.*?)\r?$", text, re.M))
+                if row.get("Status") == "install ok installed" and row.get("Architecture") == triplet:
+                    found.setdefault(row["Package"], set()).add(row.get("Feature", "core"))
+    return found
+
+
+def compare_link(place, record, capture, work, closed):
     """(kind, about, rows) for each difference of one recorded link. A kind that starts with "note" is no fault."""
     about, found = f"{Path(record['output']).name} ({place.name})", []
     said = lambda who: (place / f"{who}.txt").read_text(encoding="utf-8", errors="replace").splitlines()[:20]
@@ -521,7 +554,7 @@ def compare_link(place, record, capture, work):
         found.append(("broken image", about, problems))
     found += judge(about, seen)
     if capture:
-        keep(place, record, capture, work, seen)
+        keep(place, record, capture, work, seen, closed)
     return found
 
 
@@ -556,15 +589,20 @@ def read_output(place, who, name):
     return seen
 
 
-def keep(place, record, capture, work, seen):
-    """Keep a link's inputs, but only those that this build made or unpacked: Microsoft's libraries stay here."""
-    files, system = {}, []
+def keep(place, record, capture, work, seen, closed):
+    """Keep a link's inputs, but only those that this build made or unpacked: Microsoft's libraries stay here.
+
+    So do static libraries of ports in `closed`, whose licence does not let us keep them."""
+    files, system, withheld = {}, [], {}
 
     def add(path, read):
         if not Path(path).is_relative_to(work):
             system.append(path)
             return
         data = read()
+        if others := licences.built_from(data) & closed:
+            withheld[path] = sorted(others)
+            return
         name = hashlib.sha256(data).hexdigest()
         files[path] = name
         store = capture.parent / "files" / name[:2] / name
@@ -589,7 +627,8 @@ def keep(place, record, capture, work, seen):
             add(path, copy.read_bytes)
     save(capture / f"{place.name}.json", {
         **{k: record[k] for k in ("cwd", "output", "arguments", "LIB", "LINK", "_LINK_")},
-        "files": files, "system": sorted(set(system)), "complete": archive.exists() and not record["lld_status"],
+        "files": files, "system": sorted(set(system)), "withheld": withheld,
+        "complete": archive.exists() and not record["lld_status"] and not withheld,
         "link": seen["link"], "lld": seen.get("lld"),
     })
     archive.unlink(missing_ok=True)

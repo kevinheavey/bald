@@ -196,6 +196,11 @@ def kind_of(path):
     return next((kind for start, kind in KINDS.items() if head.startswith(start)), "text" if b"\0" not in head else None)
 
 
+def brought_in(port, files):
+    """The other ports whose static libraries are among a unit's files, given as (name, path)."""
+    return sorted({other for name, path in files if name.lower().endswith(".lib") for other in licences.built_from(path.read_bytes())}-{port})
+
+
 def chosen(tree, triplets=()):
     """The units that may be published, by triplet and port, the captured file for each hash, and rows for what is left out."""
     (machines, theirs, _), (best, tests) = microsoft(), captured()
@@ -210,12 +215,19 @@ def chosen(tree, triplets=()):
         if not licences.licence_is_free(about[port]["license"]):
             left_out.append((triplet, port, len(links), f"licence: {about[port]['license'] or 'none named'}"))
             continue
+        if "reviewed" in about[port]:
+            text = capture/"copyright"/port
+            if not text.exists() or not licences.reviewed(port, about[port]["version"], text.read_bytes()):
+                left_out.append((triplet, port, len(links), "licence: none named, and the installed copyright file is not the one in licences.toml"))
+                continue
         whole, again, system = [], facts_again(triplet, port), machines[machine_of(triplet)]
         for number, link in links:
             # The resource that LLD made of a manifest is not an input.
             files = {name: sha for name, sha in link["files"].items() if not re.match(r"[a-z]:\\w\\log-link\\", name, re.I)}
             paths = {name: capture/"files"/sha[:2]/sha for name, sha in files.items()}
-            if not link["complete"]:
+            if withheld := link.get("withheld"):
+                reason = f"licence of another port's library: {', '.join(sorted({port for ports in withheld.values() for port in ports}))}"
+            elif not link["complete"]:
                 reason = f"inputs not recorded whole: LLD {'refuses /GL objects' if triplet == 'x64-ltcg' else 'failed'}"
             elif strange := [name for name, path in paths.items() if not kind_of(path)]:
                 reason = f"not a link's input: {', '.join(strange)}"
@@ -231,7 +243,9 @@ def chosen(tree, triplets=()):
                 continue
             left_out.append((triplet, port, re.split(r"[\\/]", link["output"])[-1], reason))
         if whole:
+            others = brought_in(port, {name: capture/"files"/sha[:2]/sha for link in whole for name, sha in link["files"].items()}.items())
             kept[triplet, port] = dict(triplet=triplet, port=port, version=about[port]["version"], license=about[port]["license"], run=run,
+                                       **({"static": others} if others else {}),
                                        **tools_of(capture), links=whole)
     return kept, wanted, left_out
 
@@ -290,21 +304,21 @@ def publish(place):
             links.append(dict(triplet=unit["triplet"], port=unit["port"], id=link["id"], cwd=link["cwd"], output=link["output"], arguments=link["arguments"],
                               inputs=len(link["files"]), size=link["link"]["bytes"], lld_size=(link["lld"] or {}).get("bytes")))
     index = packs.finish()
-    ports = sorted({row["port"] for row in rows})
+    ports = sorted({port for row in rows for port in (row["port"], *row.get("static", ()))})
     texts = copyrights(tree, ports)
     theirs = microsoft_table(kept)
-    numbers = dict(ports=len(ports), units=len(rows), links=len(links), files=sum(row["kind"] == "file" for row in index), theirs=len(theirs)-1,
+    numbers = dict(ports=len({row["port"] for row in rows}), units=len(rows), links=len(links), files=sum(row["kind"] == "file" for row in index), theirs=len(theirs)-1,
                    stored=f"{sum(int(row['stored_size']) for row in index)/1e9:.1f}", plain=f"{sum(int(row['size']) for row in index)/1e9:.1f}",
                    triplets="\n".join(f"| {name} | {count} | {sum(row['links'] for row in rows if row['triplet'] == name)} |"
                                       for name, count in sorted(Counter(row["triplet"] for row in rows).items())),
                    licences="\n".join(f"| {port} | {texts[port]['version']} | {texts[port]['license']} |" for port in ports),
                    refused="\n".join(f"  | {port} | {reason.removeprefix('licence: ')} |" for port, reason in
-                                     sorted({(row[1], row[3]) for row in left_out if row[3].startswith("licence")})))
+                                     sorted({(row[1], row[3]) for row in left_out if row[3].startswith("licence: ")})))
     CORPUS.write(place, packs, sums, {
         "units.jsonl.gz": table(rows), "links.jsonl.gz": table(links), "microsoft.csv.gz": table(theirs), "left-out.csv.gz": table(left_out),
         "licenses.jsonl.gz": table(dict(port=port, **texts[port]) for port in ports),
         **{name: filled(HERE/"dataset"/name, numbers) for name in ("README.md", "LICENSES.md")}})
-    print(f"{len(rows)} units of {len(ports)} ports, {len(links)} links and {len(index)} objects, {numbers['stored']} GB; "
+    print(f"{len(rows)} units of {numbers['ports']} ports, {len(links)} links and {len(index)} objects, {numbers['stored']} GB; "
           f"new packs: {len(packs.new)}; left out: {len(left_out)-1} rows")
 
 

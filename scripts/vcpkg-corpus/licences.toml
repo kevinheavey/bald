@@ -1,0 +1,32 @@
+# Ports whose vcpkg.json has "license": null ("see the copyright file"), and whose files may be published all the same because someone
+# read their terms. An entry holds only for this version, for these features or fewer, and for an installed copyright file with this
+# SHA-256. To add or renew one, read the installed file, the notices in the port's own sources, and the terms of all code that the
+# port bundles, unpacks or downloads for these features. Code under the GPL, LGPL or MPL, or under terms that forbid sharing, keeps a port out.
+
+[snappy]
+version = "1.2.2#2"
+features = ["core", "rtti"]
+license = "BSD-3-Clause"
+copyright = "55172044f7e241207117448a4d9d6ba1d0925c8ad66b5d4c08c70adfa9cc3de6"
+read = """COPYING: BSD-3-Clause of Google for the code. The other licences in it (CC-BY, MIT, public domain) are for testdata/, which is not built.
+third_party/ has only googletest and benchmark, for tests and benchmarks, which the portfile turns off."""
+
+[quirc]
+version = "1.2"
+features = ["core"]
+license = "ISC"
+copyright = "a70ef3ea032998eead2e2c7573a170a809eae08e3ca134611f707eda5932c8a9"
+read = "LICENSE: ISC. All four files that the port compiles have the same notice. It bundles nothing."
+
+[opencv4]
+version = "4.14.0"
+features = ["core", "calib3d", "directml", "dnn", "dshow", "fs", "gapi", "highgui", "intrinsics", "jpeg", "msmf", "png", "quirc", "thread", "tiff",
+            "webp", "win32ui"]
+license = "Apache-2.0 AND BSD-3-Clause AND BSD-2-Clause AND MIT AND Zlib"
+copyright = "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+read = """LICENSE: Apache-2.0. It is all that vcpkg installs on Windows: OpenCV's notices for third-party code go to etc/licenses, where the portfile
+does not look. `MORE` in licences.py adds them. The portfile deletes 3rdparty/ but for ippicv, whose feature (ipp) is not in this list, and
+downloads tiny-dnn for dnn, which only opencv_contrib uses. What stays in modules/ is SoftFloat, MSCR's table, KAZE, AKAZE and SIFT (BSD-3-Clause;
+the patent on SIFT ended in 2020), notices in single files (BSD, MIT, Apache-2.0, zlib, videoInput's "do whatever you want", public domain), and
+for gapi vasot (MIT). gapi is not built without the feature ade. A search for GPL, LGPL and MPL in modules/ finds nothing that Windows builds.
+Not read, so not in the list: contrib, cuda, ffmpeg, ipp, nonfree, qt and the other features. Other ports' static libraries count by themselves."""

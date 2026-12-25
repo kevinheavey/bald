@@ -5,16 +5,20 @@ Each file is covered by the licence of the port that it was compiled from, and o
 address and SHA-512 of its sources. The ports were built unchanged but for vcpkg's own patches, which are in
 [its repository](https://github.com/microsoft/vcpkg) at the commit that `units.jsonl.gz` names.
 
+For a port that vcpkg gives no licence for, `reviewed` has what was read to find it.
+`static` in `units.jsonl.gz` names the other ports whose static libraries a unit's links take in.
+
 ## Left out
 
 `left-out.csv.gz` has a row for each link, or for each unit, that was recorded and is not here:
 
-- Ports under the GPL, LGPL or MPL without another choice, and ports that name no licence:
+- Ports under the GPL, LGPL or MPL without another choice, and ports that name no licence and whose terms nobody has read for this:
 
   | Port | Licence |
   | --- | --- |
 @refused@
 
+- Links that take in a static library of such a port.
 - Links whose inputs were not recorded whole. These are mostly links with `/GL` objects.
 - CMake's tests of the compiler.
 
