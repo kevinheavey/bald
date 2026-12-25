@@ -27,4 +27,11 @@ def HashBucket := table.map (·.take 2)
 /-- The hashes, with the ends of the buckets. -/
 def HashChain := table.map (·.drop 2)
 
+/-- The version of a name that the patch adds. -/
+def NewVersion : Option (List Nat) :=
+  let e : Entry := ⟨none,none,⟨0#u32,0#u8,0#u8,0#u32,0#u64,0#u64⟩,0#u32⟩
+  match (symbol_versions (.from [] (by simp)) (.from [] (by simp)) (.from [] (by simp)) (.from [e] (by simp; scalar_tac))).match with
+  | .ok v => some (v.val.flatMap fun a => a.val.map (·.val))
+  | _ => none
+
 end RenumberedCases
