@@ -2684,13 +2684,13 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
   `bald_output_program_headers`, satisfies all 17 conditions of the claim about places and headers, for programs, PIEs and shared libraries.
   - Assumed of the inputs: `Ready` (for example valid alignments, and one `.got.plt`), `Plain` (what RELRO protects has bytes in the file, apart from `.tbss`), `Threaded`, and `Uses` (names like `.ctors` are not for data that
     changes later).
-  - Assumed of the drivers, as `Passed`: they hand on what these functions, `tls_layout_in`, `has_tls_sections_in`, `note_groups` and `note_segment` return, the special headers are for the sections that the claim names, a program with a loader has PT_PHDR, a PIE or library starts
-    at address zero, and there is room for the headers.
+  - Assumed of the drivers, as `Passed`: they hand on what these functions, `tls_layout_in`, `has_tls_sections_in`, `note_groups` and `note_segment` return, the special headers are for the sections that the claim names, those are loaded and the one with the
+    processor features is a note aligned to 8 bytes, a program with a loader has PT_PHDR, a PIE or library starts at address zero, and there is room for the headers.
   - The driver's own function gives the same LOADs: [LoadBuild](../verification/aeneas/LoadBuild.lean) proves that `build_load_segments` returns those of `default_segments` for ordinary links.
   - These assumptions can hold together: [LayoutExample](../verification/aeneas/LayoutExample.lean) proves those about the sections, the options and the functions behind them for a small program (`applies`), and runs the
     functions on it, where the others and all conditions of the claim come out true (`#guard`), with lazy binding and with `-z now`.
-  - Assumed of functions of Bald: `nonalloc_tie`, and the closure that gives `arrange` the ranks of notes, always return. [StatementOrder](../verification/aeneas/StatementOrder.lean)`.tie_exact` proves this of the
-    first in its own translation, whichever names the script lists, but `claimed` doesn't use it yet. The closure has no theorem.
+  - Assumed of Bald: the closure that gives `arrange` the ranks of notes always returns, and the table of names from GNU ld's script is a constant. The theorems hold for every table of that size
+    ([StatementOrder](../verification/aeneas/StatementOrder.lean)`.tie_exact`). Lean takes too long to read this one as Aeneas writes it, with one `let` for each name.
 - [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean)`.placed` has the parts about RELRO, the thread-local block and the LOADs, [LayoutUse](../verification/aeneas/LayoutUse.lean) the names that RELRO protects, and
   [LayoutImages](../verification/aeneas/LayoutImages.lean) the headers.
 - [BinRooms](../verification/aeneas/BinRooms.lean): the rooms of `LayoutOrdinary` hold the inputs as `LayoutContents` and `LayoutKinds` ask (`finished`, `styled`), if the steps between the binners and `arrange` only add to a
@@ -2700,13 +2700,12 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
 Still to be joined: the notes, the unwind tables and an image without large data.
 
 **Next**
-- The rest of `Passed`: that the special headers are for the sections that the claim names (`Leads`). [HeaderSections](../verification/aeneas/HeaderSections.lean)`.all` proves which sections of the finished
+- The rest of `Passed`: that the special headers are for the sections that the claim names (`named`, `live`, `property`). [HeaderSections](../verification/aeneas/HeaderSections.lean)`.all` proves which sections of the finished
   layout `bald_output_header_layout::of` hands to the header writer, for every link without a script. [DynDriver](../verification/aeneas/DynDriver.lean)`.named` proves for x86-64 links that
   `configure_dynamic_sections` hands on the section `.interp`, generated or from inputs, and the loaded section `.dynamic`. It assumes that `append_descriptions` is off (only some linker
   scripts turn it on) and that counts stay far below 2^32. [DynDriverExample](../verification/aeneas/DynDriverExample.lean) proves
   these assumptions for a small PIE with a loader and one function of a library, and runs the function on it, which succeeds. What the later drivers make of them is still open.
-  [LayoutLeads](../verification/aeneas/LayoutLeads.lean)`.leads` gets the rest of `Leads` from the places of the image and from `LayoutNotes.near`: a loaded note lies in a PT_NOTE with its alignment. `Passed`
-  still assumes `Leads` itself.
+  `claimed` proves the rest ([LayoutLeads](../verification/aeneas/LayoutLeads.lean)`.leads`): each of these headers has the place of its section, and a PT_NOTE with the right alignment holds the processor features.
 - The rooms of the notes and the unwind tables, `.plt` with a TLS descriptor (`bald-tlsdesc` changes it later), and that the steps between the binners and `arrange` only add to a section (`BinRooms.Later`).
 - The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It also translates `build_load_segments` of
   `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start`, since the pin of 25 December. It rejects `prepare` of `bald-layout-assign-sections` (types without
