@@ -49,7 +49,7 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
         layout.eh_frame_hdr_explicit,
         format!("{:?}", layout.args.hash_style),
         &layout.args.dynamic_linker,
-        layout.args.dynamic_linker_given,
+        (layout.args.dynamic_linker_given, layout.args.dynamic_linker_long),
         layout.static_mode,
         layout.lld_nmagic,
         format!("{:?}", layout.args.magic),
