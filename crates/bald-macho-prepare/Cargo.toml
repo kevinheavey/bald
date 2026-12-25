@@ -17,6 +17,7 @@ bald-macho-profile-chain.workspace = true
 bald-macho-call-graph-order.workspace = true
 bald-error.workspace = true
 bald-macho-init-offsets.workspace = true
+bald-macho-section-merge.workspace = true
 bald-macho-section-renames.workspace = true
 bald-symbol-pattern.workspace = true
 bald-macho-live-state.workspace = true

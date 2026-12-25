@@ -18,6 +18,7 @@ bald-input-archive.workspace = true
 bald-input-load.workspace = true
 bald-input-storage.workspace = true
 bald-llvm-lto.workspace = true
+bald-macho-archive-numbers.workspace = true
 bald-macho-fat.workspace = true
 bald-macho-input.workspace = true
 bald-error.workspace = true

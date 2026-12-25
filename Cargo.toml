@@ -460,6 +460,7 @@ bald-input-errors = { path = "crates/bald-input-errors", version = "5.0.0" }
 bald-input-largest-first = { path = "crates/bald-input-largest-first", version = "6.0.0" }
 bald-jobserver = { path = "crates/bald-jobserver", version = "4.0.0" }
 bald-jobserver-unix = { path = "crates/bald-jobserver-unix", version = "3.0.0" }
+bald-macho-archive-numbers = { path = "crates/bald-macho-archive-numbers", version = "1.0.0" }
 bald-macho-arm = { path = "crates/bald-macho-arm", version = "1.2.0" }
 bald-macho-arm-interwork = { path = "crates/bald-macho-arm-interwork", version = "2.0.0" }
 bald-macho-incr-import-declarations = { path = "crates/bald-macho-incr-import-declarations", version = "3.0.0" }
@@ -959,6 +960,7 @@ bald-macho-reloc = { path = "crates/bald-macho-reloc", version = "6.0.0" }
 bald-macho-reloc-field = { path = "crates/bald-macho-reloc-field", version = "1.0.0" }
 bald-macho-reloc-target = { path = "crates/bald-macho-reloc-target", version = "8.0.0" }
 bald-macho-sans-debug = { path = "crates/bald-macho-sans-debug", version = "1.0.0" }
+bald-macho-section-merge = { path = "crates/bald-macho-section-merge", version = "1.0.0" }
 bald-macho-section-name = { path = "crates/bald-macho-section-name", version = "1.0.0" }
 bald-macho-section-renames = { path = "crates/bald-macho-section-renames", version = "8.0.0" }
 bald-macho-sign = { path = "crates/bald-macho-sign", version = "3.1.0" }

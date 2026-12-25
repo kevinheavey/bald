@@ -12607,6 +12607,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-macho-archive-numbers"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-archive-providers",
+ "bald-macho-load-types",
+ "bald-par",
+ "bald-rayon",
+ "bald-test-support-par",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-macho-archive-tentative"
 version = "4.0.0"
 dependencies = [
@@ -12911,6 +12924,7 @@ dependencies = [
  "bald-llvm-assembly-symbols",
  "bald-llvm-irsymtab",
  "bald-llvm-lto",
+ "bald-macho-archive-numbers",
  "bald-macho-driver-selection",
  "bald-macho-fat",
  "bald-macho-input",
@@ -14697,6 +14711,7 @@ dependencies = [
  "bald-macho-names-ahead",
  "bald-macho-order-file",
  "bald-macho-profile-chain",
+ "bald-macho-section-merge",
  "bald-macho-section-renames",
  "bald-macho-symbol-errors",
  "bald-macho-symbol-plan",
@@ -14944,6 +14959,30 @@ version = "1.0.0"
 dependencies = [
  "bald-binary-read",
  "twox-hash",
+]
+
+[[package]]
+name = "bald-macho-section-merge"
+version = "1.0.0"
+dependencies = [
+ "anyhow",
+ "bald-incremental-slots",
+ "bald-macho-atoms",
+ "bald-macho-call-graph-order",
+ "bald-macho-core",
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-literal-fold",
+ "bald-macho-live-state",
+ "bald-macho-order-file",
+ "bald-macho-section-renames",
+ "bald-macho-types",
+ "bald-par",
+ "bald-ragged-table",
+ "bald-rayon",
+ "bald-symbol-pattern",
+ "bald-test-support-par",
+ "rustc-hash",
 ]
 
 [[package]]
