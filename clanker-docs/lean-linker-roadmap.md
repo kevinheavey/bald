@@ -474,11 +474,12 @@ given. Stream 85 should prove the first three:
 - `Split`: `prepare_globals` passes these sections to `last_code`, `last_initialized` and `end_value`, and an image without data to
   `Cursor::empty` ([EmptyData](../verification/aeneas/EmptyData.lean)), and keeps the results. `__bss_start` is the address of `.bss` if there is one, and
   no option gives a section an address.
-- `Sits` and `Rests` follow from stages 83 and 84 for a program without thread-local data ([EdgeParts](../verification/aeneas/EdgeParts.lean)).
+- `Sits` and `Rests` follow from stages 83 and 84 for an ordinary link ([EdgeParts](../verification/aeneas/EdgeParts.lean)).
   Its `spots` also gives the fields `aligned`, `carried` and `apart` of `Addressed`. Both use `Fits.memory`: the output section of
   a part takes memory, and is thread-local only if the part is. Stage 83 still assumes this of Bald's binners (`BinDelivers.Kept.lodges`),
   and stage 84 of the section of a merged name (`Names.output`). Bald and LLD refuse a link that mixes thread-local data with other data in
-  one output section, and GNU ld takes it. Nobody has checked yet whether the reference refuses it too. If not, `ArrangeClaim.complete` is false. Stream 83.
+  one output section, and GNU ld takes it. In an ordinary link the reference refuses all thread-local data (`Selects.unthreaded`). Nobody has checked
+  yet whether it refuses such a mix in the other mode. If not, `ArrangeClaim.complete` is false. Stream 83.
 - The values for the ELF header, which only names such as `__ehdr_start` need.
 
 [A test](../crates/bald/tests/elf_default_layouts/edges_like_the_proof_assumes.rs) computes `Usual` and `Split` for static,
@@ -1309,7 +1310,8 @@ The other names are for other machines (Arm, PowerPC), for LTO with LLVM, for An
 
 ### Open parts of stream 85
 
-The stream is not finished. No theorem gives `BaldStage.Addressed` for the shipped code.
+The stream is not finished. [AddressedStage](../verification/aeneas/AddressedStage.lean) derives `BaldStage.Addressed` from the results of this stream,
+but nothing gives its hypotheses for a whole link of the shipped code. They are the open parts below.
 Two sessions share what is left:
 
 - **85a, layout:** glue, order, other layouts, the other fields, and the

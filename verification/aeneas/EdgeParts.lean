@@ -2,6 +2,7 @@ import EdgeStage
 import BaldJoinLayout
 import BaldStageEntries
 import LayoutStage
+import TlsParts
 
 /-! Where the parts of an ordinary program lie, in the words of `EdgeStage`: `Sits` and `Rests` follow from stages 83 and 84. -/
 open Aeneas Aeneas.Std Result
@@ -155,7 +156,7 @@ theorem sits (is : t.job = Named.unframed j) (unique : (t.job.parts.map (·.bloc
     called p mem live o here,low,high⟩
 
 /-- **So do the parts that merging leaves whole.** An ordinary program has no thread-local ones (`lone`). -/
-theorem rests (is : t.job = Named.unframed j) (lone : ∀ p ∈ t.job.parts, isTls p.flags = false) (unique : (t.job.parts.map (·.block.id)).Nodup)
+theorem rests (is : t.job = Named.unframed j) (selects : Selects d t) (unique : (t.job.parts.map (·.block.id)).Nodup)
     (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g) (same : Same s a) (kept : Kept a after) :
     EdgeStage.Rests j (g.layout a t) after := by
   intro p mp own
@@ -164,7 +165,7 @@ theorem rests (is : t.job = Named.unframed j) (lone : ∀ p ∈ t.job.parts, isT
   obtain ⟨⟨⟨live,whole⟩,unwind⟩,-⟩ := own
   have mem : p ∈ t.job.parts := by rw [is]; exact List.mem_filter.mpr ⟨mp,by rw [unwind]; rfl⟩
   obtain ⟨o,here,takes,-,code,-,low,high⟩ := home unique arranged merged same mem (.inl whole) live
-  have takes := takes (lone p mem)
+  have takes := takes (selects.unthreaded p mem)
   refine ⟨o,kept o (List.mem_of_getElem? here) takes,takes.1,takes.2,fun c e => ?_,low,high⟩
   have e := congrArg UScalar.val e
   rw [UScalar.val_and] at e
@@ -202,7 +203,7 @@ theorem source {t : Target} {q : Part} (mem : q ∈ (g.cut t).parts) : ∃ p ∈
     · obtain ⟨e,-,rfl⟩ := List.mem_map.mp here; rfl
 
 /-- **The fields `aligned`, `carried` and `apart` of `Addressed`.** The output section of each part takes memory. -/
-theorem spots (lone : ∀ p ∈ t.job.parts, isTls p.flags = false) (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
+theorem spots (selects : Selects d t) (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
     (sited : LayoutStage.Sited s.outputs a) :
     (∀ p ∈ (g.cut t).parts, ∀ o, a.outputs[(g.place p.block.id).1]? = some o →
       o.addr.val % max 1 o.align.val = 0 ∧ o.addr.val + o.size.val < 2^47) ∧
@@ -217,7 +218,7 @@ theorem spots (lone : ∀ p ∈ t.job.parts, isTls p.flags = false) (arranged : 
     obtain ⟨flags,-,big,-⟩ := sited.same.2 _ _ _ was here
     obtain ⟨r,mr,is⟩ := source mem
     refine ⟨⟨by rw [flags]; exact on,fun ⟨y,_⟩ => ?_⟩,by omega⟩
-    rw [is,lone r mr,← flags,tls_bit,y] at own; cases own
+    rw [is,selects.unthreaded r mr,← flags,tls_bit,y] at own; cases own
   refine ⟨fun p mp o here => sited.aligned o (List.mem_of_getElem? here) (takes mp here).1,fun p mp live o here => ?_,
     fun p mp q mq ne o o' here here' => sited.apart _ _ o o' ne here here' (takes mp here).1 (takes mq here').1⟩
   obtain ⟨yes,big⟩ := takes mp here

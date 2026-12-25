@@ -914,6 +914,8 @@ The suite replaced 379 Kani harnesses:
 - [FilePlaces](../verification/aeneas/FilePlaces.lean): `placed` proves where `bald_layout_unloaded::place` puts the sections
   that a link does not load: after the loaded part of the file, aligned, in their order, and apart. Loaded sections keep
   their places, except those without bytes that lie past the loaded part. These go back to its end, aligned.
+- [AddressedStage](../verification/aeneas/AddressedStage.lean): `addressed` joins the results about the layout into the stage statement `Addressed`. What the
+  parts about symbol values, thread-local storage and the unwind index have to add is in `Valued` and `Headed`.
 - [LayoutStage](../verification/aeneas/LayoutStage.lean): `sited` turns the result of `LoadStage`, which follows the
   order of the file, into the fields of `BaldStage.Addressed` about numbered output sections and LOADs. `framed` derives
   its field about `.eh_frame` and `.eh_frame_hdr`. Both assume that the order leaves out only sections without memory.
