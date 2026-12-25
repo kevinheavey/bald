@@ -444,8 +444,10 @@ private def Context.resolver (c : Context) (site : Nat) : Option Nat := do
   let e ← c.v.sites[site]?
   if c.v.machine.request e.code == some .indirect then some e.addend else none
 
-/-- An indirect function of this file is known by the PLT entry that calls it. -/
-private def Context.indirect (c : Context) (k : Key) : Bool := c.x.plan.kind k == 10 && !c.x.plan.dynamic k
+/-- An indirect function of this file is known by the PLT entry that calls it. With an option such as `-Bsymbolic`, GNU ld leaves
+one that others see to the loader in some places and binds it to the file in others. -/
+private def Context.indirect (c : Context) (k : Key) : Bool :=
+  c.x.plan.kind k == 10 && (!c.x.plan.dynamic k || !(c.x.plan.options.symbolic matches .none))
 
 private def Context.enter (c : Context) (atom off a : Nat) (taken : Bool) : Step c :=
   let relay := (relayAt c.b c.still a).bind fun r => if h : r.start = a then some ⟨r,h⟩ else none
