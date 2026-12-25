@@ -226,7 +226,7 @@ version = "3.0.0"
 
 [[package]]
 name = "bald-args-defsym-lex"
-version = "13.0.0"
+version = "14.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -259,7 +259,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-diagnostics"
-version = "7.4.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-demangle",
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-macho"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "anyhow",
  "bald-macho-types",
@@ -429,7 +429,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-package-metadata"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -1713,7 +1713,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-error-policy"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -1980,7 +1980,7 @@ dependencies = [
 
 [[package]]
 name = "bald-error"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "anyhow",
  "bald-env",
@@ -2263,7 +2263,7 @@ dependencies = [
 
 [[package]]
 name = "bald-gnu-section-policy"
-version = "1.2.0"
+version = "1.3.0"
 dependencies = [
  "bald-elf-types",
 ]
@@ -2399,7 +2399,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-format"
-version = "29.0.0"
+version = "30.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-cache-output-identity",
@@ -2484,7 +2484,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-cache-notes"
-version = "8.1.0"
+version = "9.0.0"
 dependencies = [
  "bald-args-diagnostics",
  "bald-binary-read",
@@ -3179,7 +3179,7 @@ dependencies = [
 
 [[package]]
 name = "bald-input-snapshots"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "bald-input-cache-notes",
  "bald-input-fingerprint",
@@ -3427,7 +3427,7 @@ dependencies = [
 
 [[package]]
 name = "bald-layout-control"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "anyhow",
  "bald-elf-types",
@@ -3640,7 +3640,7 @@ version = "2.0.0"
 
 [[package]]
 name = "bald-lld-lto-options"
-version = "4.2.0"
+version = "4.3.0"
 dependencies = [
  "anyhow",
  "bald-args-spelling",
@@ -3954,7 +3954,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-dependency-info"
-version = "19.0.0"
+version = "20.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -5143,7 +5143,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reproduce"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-args-macho",
@@ -5164,7 +5164,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reproduce-archive"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-output-prepopulate",
  "bald-par",
@@ -5390,7 +5390,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-fill-eval"
-version = "18.0.0"
+version = "19.0.0"
 dependencies = [
  "bald-error",
  "bald-script-decls",
