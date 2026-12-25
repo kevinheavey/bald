@@ -1457,6 +1457,11 @@ prefix and takes three bytes when replaced by a NOP.
 - `-r` objects follow ld64 -r (sorted `LC_DYSYMTAB`, weak_def_can_be_hidden
   preserved, losing weak copies dropped, `-x` renames locals).
 - `-ld_classic` and `-ld_new` are ignored.
+- `-all_load` and `-ObjC` pass over an archive whose file name starts with
+  `libclang_rt` or `clang_rt`, as in Apple's ld (ld-1230); `-force_load` still
+  loads it. clang adds its runtime to every link, and LLD, which loads all of
+  it, reports duplicate symbols if an input holds another copy (Zig's in
+  Homebrew's `herdr`).
 - `-no_weak_imports` and `-no_inits` refuse with ld64's messages.
 - Mach-O `-O` takes any spelling, because Apple clang 21 forwards its own
   `-O` argument (`-Os`, `-Oz`, `-Ofast`). As in ld-1267, every level except
