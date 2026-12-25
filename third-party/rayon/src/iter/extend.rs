@@ -610,11 +610,7 @@ fn append_all<T: Send>(vec: &mut Vec<T>, list: LinkedList<Vec<T>>) {
             // reserved above.
             let to = unsafe { vec.as_mut_ptr().add(at) };
             at += part.len();
-            Part {
-                from: part.as_ptr().cast(),
-                to: to.cast(),
-                bytes: std::mem::size_of_val(part.as_slice()),
-            }
+            Part { from: part.as_ptr().cast(), to: to.cast(), bytes: std::mem::size_of_val(part.as_slice()) }
         })
         .collect();
     // SAFETY: each part is read from its own vector, which outlives the call,

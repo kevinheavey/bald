@@ -85,7 +85,7 @@ The tests are the projects' own, run with Bald's output. "Same" means that the s
 | Rust | wasm-bindgen's tests: dev, release, both LTOs, `opt-level=z`, unwinding, wasm64 | Pass, or same. The JavaScript and `.d.ts` files are the same |
 | | js-sys, raytrace-parallel, wasm-bindgen-rayon (the last two with threads, in Chromium or Node) | Pass; the last traps: same |
 | | regex, serde_json, image and ripgrep's libraries for WASI | Pass, or same |
-| TinyGo, Zig | Tests of their standard libraries | Pass, or same; some of TinyGo's failures for wasip2 and wasm were not compared |
+| TinyGo, Zig | Tests of their standard libraries | Pass, or same. For wasip2 and wasm that is 86 packages of TinyGo's own lists, with every one that has a known failure, run without the skips |
 | Swift | swift-algorithms' tests; Embedded Swift | Pass |
 
 In the 1,864 links whose records were kept (Rust, TinyGo, Zig, Swift and wasi-sdk), every module of Bald's was
@@ -109,5 +109,5 @@ All are fixed, with tests:
 - When `--export` named nothing, that was the only error, and undefined symbols were not reported
   (Emscripten's `test_nostdlib` looks for both).
 
-Not covered: OpenCV, Leptos, Emscripten's browser suites, wit-bindgen's C bindings, and running webp2 components.
+Not covered: the other 219 packages of TinyGo's lists for wasip2 and wasm, which have no known failures; OpenCV, Leptos, Emscripten's browser suites, wit-bindgen's C bindings, and running webp2 components.
 Yew and eframe programs were linked and validated, not run.

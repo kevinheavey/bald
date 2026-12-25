@@ -81,6 +81,8 @@ pub fn unchanged(
     let mut differing: FxHashSet<Key> = FxHashSet::default();
     // What each object that asks otherwise asked for, and asks for now, in turn.
     let mut requests: Vec<(Vec<Key>, Vec<Key>)> = Vec::new();
+    // Whether all of them come before the archives.
+    let mut ahead = true;
     let mut dropped: FxHashSet<Key> = FxHashSet::default();
     // What inputs that are loaded when asked define newly, or no longer.
     let mut redefined: FxHashSet<Key> = FxHashSet::default();
@@ -135,6 +137,7 @@ pub fn unchanged(
         } else {
             differing.extend(old.union(&new));
         }
+        ahead &= bald_elf_replace_demand::archive::ahead(shelf.order, &c.key);
         requests.push((was, now));
     }
     interleaved::check(shelf, changed, &interleaved)?;
@@ -220,8 +223,22 @@ pub fn unchanged(
     // asks for what it defines.
     let named = |path: &[u8]| std::str::from_utf8(path).is_ok_and(|path| eager.contains_key(stable(path).as_str()));
     let asked = |name: &Key| redefined.contains(name);
+    // GNU ld takes an archive's members in the order of its index, whichever of the objects ahead of the archives ask for
+    // a name, and in whatever order: it matters only whether any does.
+    let mut sooner_or_later = std::borrow::Cow::Borrowed(&differing);
+    if !shelf.context.lld() && ahead && !differing.is_empty() {
+        let (was, now): (FxHashSet<Key>, FxHashSet<Key>) = (
+            requests.iter().flat_map(|of| &of.0).copied().collect(),
+            requests.iter().flat_map(|of| &of.1).copied().collect(),
+        );
+        let others = bald_elf_replace_demand::archive::still_requested(shelf, changed, &[]);
+        sooner_or_later.to_mut().retain(|name| was.contains(name) != now.contains(name) && !others.contains(&name.2));
+    }
     let placed_now = |object: &bald_elf_replace_state::Object| {
-        !named(object.key.as_bytes()) && object.names.iter().any(|name| differing.contains(&key(&name.name)))
+        !named(object.key.as_bytes()) && object.names.iter().any(|name| sooner_or_later.contains(&key(&name.name)))
+    };
+    let shifted = |entry: &bald_input_cache_format::EntryView<'_>| {
+        entry.meta().iter().any(|m| m.flags & 1 << 20 != 0 && sooner_or_later.contains(&(m.len, m.h, m.c)))
     };
     let strong = |m: &&GsymMeta| m.flags & (1 << 19 | 1 << 20 | GsymMeta::REPLACE_FULL_LINK) == 0;
     // An input can load sooner or later because of what it defines now, with all that it asks for.
@@ -232,11 +249,11 @@ pub fn unchanged(
             || (par.iter(&recorded))
                 .any(|&(_, entry)| entry.meta().iter().filter(strong).any(|m| asked(&(m.len, m.h, m.c)))));
     let shifts = moves
-        || !differing.is_empty()
+        || !sooner_or_later.is_empty()
             && (state.iter().flat_map(|state| &state.objects).any(placed_now)
-                || par.iter(&recorded).any(|&(path, entry)| defines(entry) && !named(path)));
+                || par.iter(&recorded).any(|&(path, entry)| shifted(entry) && !named(path)));
     if shifts {
-        let names = differing.union(&redefined).copied().collect();
+        let names = sooner_or_later.union(&redefined).copied().collect();
         let shifted = copies::Shifted::find(par, &recorded, (shelf, changed), (&current, names), eager);
         let ahead = |path: &str| bald_elf_replace_demand::archive::ahead(eager, &stable(path));
         if copies::contested(par, &shifted, (shelf, changed), ahead)? {
