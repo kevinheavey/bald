@@ -1597,10 +1597,14 @@ modules = { Straight = [], LoopRounds = [], FirstUses = [], SlotPlaces = [], Loo
 # What drops sites of absolute addresses before their records are counted.
 [layout-dyn-inputs]
 labels = true
-roots = ["crate::eligibility::retain_local_targets", "bald_folded_sections::_::contains", "bald_reloc_recovery::excluded::retain", "bald_reloc_recovery::excluded::retain_by_symbol", "bald_reloc_recovery::tls::retain", "bald_reloc_recovery::tls::keeps_all"]
-include = ["bald_folded_sections::_", "bald_reloc_recovery::excluded::_", "bald_reloc_recovery::tls::_", "bald_input_types::_", "bald_id::_", "bald_reloc_records::CompactRela", "bald_reloc_records::_::at", "bald_reloc_records::_::get", "bald_reloc_records::_::decode", "bald_reloc_records::KIND_BITS", "bald_elf_types::_", "bald_elf_abi::_", "bald_layout_placement::_", "bald_resolve_types::_", "bald_reloc::got_address_site", "bald_reloc_scan::GF_INTERPOSABLE"]
-opaque = ["bald_input_types::_::relas_for", "bald_input_types::_::section_bytes"]
+parallel = true
+roots = ["crate::eligibility::retain_local_targets", "bald_folded_sections::_::contains", "bald_reloc_recovery::excluded::retain", "bald_reloc_recovery::excluded::retain_by_symbol", "bald_reloc_recovery::tls::retain", "bald_reloc_recovery::tls::keeps_all", "bald_reloc_recovery::tls::tls_globals", "bald_layout_dyn_scan_noload::filter_sites"]
+include = ["bald_layout_dyn_scan_noload::filter_sites", "bald_reloc_scan::ScanResult", "bald_got_key::GotEntry", "bald_got_key::GotTarget", "bald_folded_sections::_", "bald_reloc_recovery::excluded::_", "bald_reloc_recovery::tls::_", "bald_input_types::_", "bald_id::_", "bald_reloc_records::CompactRela", "bald_reloc_records::_::at", "bald_reloc_records::_::get", "bald_reloc_records::_::decode", "bald_reloc_records::KIND_BITS", "bald_elf_types::_", "bald_elf_abi::_", "bald_layout_placement::_", "bald_resolve_types::_", "bald_reloc::got_address_site", "bald_reloc_scan::GF_INTERPOSABLE"]
+opaque = ["bald_input_types::_::relas_for", "bald_input_types::_::section_bytes", "bald_input_types::_::section_name", "bald_reloc::base_relative_site", "bald_layout_dyn_scan_noload::names_resolver", "bald_layout_script_flags::input_relocations_discarded"]
 types = [
+    "bald_input_origin.Source",
+    "bald_iplt_table.IpltSlotId",
+    "bald_script_sections.Sections",
     "bald_global_name.ShortBytes",
     "bald_gc_edges.parent.ParentWord",
     "bald_input_decompress.sections.Overrides",
@@ -1618,11 +1622,12 @@ types = [
     "bald_resolve_names.KeyedNames",
     "bald_resolve_names.ShardEntry",
 ]
-functions = ["bald_input_types.ObjectFile.relas_for", "bald_input_facts.symbol_features.SymbolFeatures.tls_symbols"]
+functions = ["bald_input_types.ObjectFile.relas_for", "bald_input_facts.symbol_features.SymbolFeatures.tls_symbols", "bald_input_origin.Origin.source", "bald_input_types.ObjectFile.section_name", "bald_reloc.base_relative_site", "bald_layout_dyn_scan_noload.names_resolver", "bald_layout_script_flags.input_relocations_discarded"]
 cases = "SiteCases"
 modules = { Straight = [], AllPaths = [], LoopRounds = [], DroppedSites = ["kept", "leaves"], DroppedTargets = ["excluded"], LocalTargets = ["local_targets"], ThreadTargets = ["thread_targets", "kept_all"], SiteReturns = ["kept_returns"], SiteExample = [], SiteWitness = ["locals_hold", "excluded_hold", "threads_leave"] }
 
 [layout-dyn-inputs.models]
+"core.iter.adapters.enumerate.Enumerate.Insts.CoreIterTraitsIteratorIteratorPairUsizeClause0_Item.fold" = "fun i acc f => core.iter.traits.iterator.Iterator.fold.default (core.iter.traits.iterator.IteratorEnumerate traitsiteratorIteratorInst) opsfunctionFnMutFoldPairAccPairUsizeClause0_ItemAccInst i acc f"
 "hashbrown_1.table.HashTable" = "List T"
 "anyhow.Error.Insts.CoreFmtDebug.fmt" = "fail"
 "core.option.Option.zip" = "fun a b => ok (match a, b with | some x, some y => some (x, y) | _, _ => none)"
