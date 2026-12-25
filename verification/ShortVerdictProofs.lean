@@ -148,7 +148,7 @@ theorem verdict_sound {files : Name → Option ByteArray} {words : List String} 
       refine ⟨_,c.request,found,fun o mo => ?_,?_⟩
       · refine select_from (P := fun o => num o.bytes 16 2 ≠ 3) _ (fun g hg p hp m hm => ?_) (by simp) o mo
         simpa using List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp libraries g hg) p hp) m hm
-      · refine links (o := options c.request) ⟨rfl,rfl,rfl,rfl,⟨rfl,rfl⟩,rfl⟩ (fun n => ?_) (inputs_sound read) planned ⟨rfl,rfl,rfl⟩ (fun f _ lt _ => ?_) (extra := [])
+      · refine links (o := options c.request) ⟨rfl,rfl,rfl,rfl,⟨rfl,rfl⟩,rfl,rfl⟩ (fun n => ?_) (inputs_sound read) planned ⟨rfl,rfl,rfl⟩ (fun f _ lt _ => ?_) (extra := [])
           ⟨rfl,opened,fun t mt => ?_,rest,beq_iff_eq.mp fixed.1,by simpa using fixed.2⟩ ⟨by simpa using still.1,fun h => h,beq_iff_eq.mp names.2,rfl,rfl⟩
         · rw [← wanted,List.mem_map]
           constructor

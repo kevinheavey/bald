@@ -1085,8 +1085,10 @@ def exportsName (k : Key) (row : Nat) : Bool := (do
   if own && info%16 == 10 then
     let .inside g n off := c.place k | none
     return c.home (g,n) off == some s.value
-  guard (size == extent || own && size == 0)
-  guard (info%16 == kind || own && info%16 == 2)
+  -- GNU ld exports a limit of the image like the variable of a library with the same name.
+  let lent := (c.place k matches .layout _) && limits.contains name && c.link.source.libraries.any fun l =>
+    l.symbols.any fun y => y.defined && y.name == name && y.kind == info%16 && y.size == size
+  guard (lent || (size == extent || own && size == 0) && (info%16 == kind || own && info%16 == 2))
   -- The loader adds no load address to a symbol with SHN_ABS, unless it is thread-local. For `--defsym g=v+8`, GNU ld uses
   -- it although `v` moves.
   guard (c.view.kind == 2 || info%16 == 6 || (c.place k matches .absolute _) || (← c.view.tags.lookup 6 >>= fun t => c.number (t+24*row+6) 2) != 0xfff1)
