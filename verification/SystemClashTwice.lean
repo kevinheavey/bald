@@ -1,4 +1,5 @@
 import SystemImportOpened
+import JoinWitness
 
 /-! Inputs that contradict each other: the same object twice, so that two files define the same names. The object is that of
 [SystemImportFiles](SystemImportFiles.lean). -/
@@ -95,4 +96,33 @@ theorem clashes : Clashes files args := by
   · rw [← Array.getElem?_toList,dropped__is]; rfl
 /-- So the Lean linker refuses it. -/
 theorem refused : reference files args = none := reference_clashes clashes
+theorem informs : System.informed j1 o1 inputs = .ok o1 := by
+  unfold System.informed
+  have d : (o1.lazy || j1.stacked) = true := by kernel_rfl
+  have l : j1.finish.loadedOnly = false := by kernel_rfl
+  simp only [d,l,Bool.not_true,Bool.false_and,Bool.false_eq_true,ite_false]
+  kernel_rfl
+evaluated settled : ResultOf (SystemLink.Fate × Std.HashMap String Nat) := SystemLink.settleNames o1 inputs
+noncomputable def failed : ResultOf (SystemLink.Fate × Std.HashMap String Nat) → Bool | .ok _ => false | .error _ => true
+theorem fails : failed (SystemLink.settleNames o1 inputs) = true := by rw [settled_is]; rfl
+/-- The command asks for no program. -/
+theorem no_program {p : SystemLink.Meaning.Selection} : ¬AsksSystem files args p := by
+  rintro ⟨other,_,made,_,_⟩
+  have mine := hands
+  generalize same : j1 = j at mine
+  obtain ⟨_,_,one,_,_,_,_⟩ := mine
+  obtain ⟨_,_,two,_,_,_,_⟩ := other
+  cases one.symm.trans two
+  rw [← same,← go_is] at made
+  unfold System.program at made
+  simp only [go_bind,opens,ok_bind,go_lift,informs] at made
+  have bad := fails
+  cases h : SystemLink.settleNames o1 inputs with
+  | ok x => rw [h] at bad; cases bad
+  | error e =>
+    change (SystemLink.settleNames o1 inputs).bind _ = _ at made
+    rw [h] at made; cases made
+/-- What `join` says for this link and the pipeline of the Lean linker: it refuses it. -/
+theorem joined : JoinWitness.own.link files args = none :=
+  (join JoinWitness.correct).refuses files args (fun _ _ asks => absurd asks no_program) clashes
 end SystemClashTwice

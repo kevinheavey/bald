@@ -14,7 +14,7 @@ theorem plain_ : go (Command.compiled "e.o" objectFile) files = .ok () := by rw 
 theorem elf_object : SystemLink.isElf objectFile = true := by rw [← eo_is]; decide_cbv
 theorem kind_object : ((Relr.Elf.Format.of objectFile).number objectFile 16 2 == 3) = false := by rw [← eo_is]; decide_cbv
 theorem edits : SystemLink.Finish.edit j1.finish o1 "e.o" false objectFile = .ok object :=
-  SystemImport.unchanged (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) reads_object_ (by cbv) (by cbv)
+  SystemImport.unchanged (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) reads_object_ (by cbv) (by cbv)
 theorem opens_file : go (System.openInput ⟨j1.finish,o1⟩ (.file "e.o" flag)) files = .ok (.object object) := by
   unfold System.openInput System.Reader.object
   simp only [go_bind,disk,ok_bind,plain_,elf_object,kind_object,go_lift,edits,go_pure,ite_true,Bool.false_eq_true,ite_false]
@@ -25,6 +25,9 @@ theorem gathers : go (System.gathered j1 src o1) files = .ok inputs := by
   simp only [l,Bool.false_eq_true,ite_false,go_bind,named]
   unfold System.openInputs System.openInputs
   simp only [go_bind,opens_file,ok_bind,go_pure]
+  have m : (o1.lazy && inputs.any SystemLink.Lazy.libraries) = false := by kernel_rfl
+  change go (if (o1.lazy && inputs.any SystemLink.Lazy.libraries) = true then _ else _) files = _
+  simp only [m,Bool.false_eq_true,ite_false]
   unfold System.asking
   change go (if (o1.lazy || o1.script.isSome || j1.loading.asks.isEmpty || inputs.isEmpty) = true then _ else _) files = _
   simp only [k,ite_true,go_pure]; rfl

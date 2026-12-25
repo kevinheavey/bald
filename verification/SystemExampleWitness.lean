@@ -53,6 +53,11 @@ theorem refers : reference files args = some own := by
 open SystemLink.Stages in
 /-- The claims of the stages speak about this link. -/
 theorem linked : Linked DriverWitness.meanings files args program := ⟨slotted,asks,by rw [refers]; rfl⟩
+/-- What `join` says for this link and the pipeline of the Lean linker: it links the command or has an excuse, and the file is right. -/
+theorem joined : ((JoinWitness.own.link files args).isSome ∨ Excused program) ∧ Shows program own := by
+  have all := join JoinWitness.correct
+  have same : JoinWitness.own.link files args = some own := (JoinWitness.same_file ⟨slotted,asks,by rw [refers]; rfl⟩).trans refers
+  exact ⟨all.accepts files args program slotted asks (by rw [refers]; rfl),(all.agrees files args program own own slotted asks refers same).2⟩
 /-- What `driver_system` says for this link and the functions of the witness: the file is right, and it is the one above. -/
 theorem accepted : (driven DriverWitness.calls).link files args = some own ∧ Shows program own := by
   obtain ⟨correct,faith,threads,drives⟩ := DriverWitness.together
