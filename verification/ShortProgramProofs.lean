@@ -7,7 +7,7 @@ open SystemLink (View Key Place)
 open SystemLink.Meaning
 open Relr
 
-variable {c : Case} {first last : Nat} {x : Inputs} {l : Layout}
+variable {c : Case} {β : Nat} {x : Inputs} {l : Layout}
 
 /-- Section `s` of an object is this contribution of the Lean linker. The relocations are the same, one by one. -/
 structure Contents (o : Object) (s : Nat) (d : SystemLink.Contribution) : Prop where
@@ -75,7 +75,7 @@ theorem holds_zero {i base : Nat} (ok : c.holds i base = true) (some_ : (c.data 
   simp only [zero,plain,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,some_,false_or,ite_true,Bool.false_eq_true] at ok
   exact ok.2.2
 
-theorem holds_stored (h : Fixed c first last) {i base : Nat} (ok : c.holds i base = true) (some_ : (c.data i).size ≠ 0) (stored : (c.data i).zero = false) :
+theorem holds_stored (h : Alone c β) {i base : Nat} (ok : c.holds i base = true) (some_ : (c.data i).size ≠ 0) (stored : (c.data i).zero = false) :
     ∃ cs p, Stored c i base cs p := by
   unfold Case.holds at ok
   simp only [stored,Bool.and_eq_true,Bool.or_eq_true,beq_iff_eq,some_,false_or,ite_false,Bool.false_eq_true] at ok
@@ -88,7 +88,7 @@ theorem holds_stored (h : Fixed c first last) {i base : Nat} (ok : c.holds i bas
     · intro e mem
       have writes : (e.site,8) ∈ c.view.writes c.bytes := by
         refine List.mem_append_left _ (List.mem_map.mpr ⟨e,mem,?_⟩)
-        rw [Fixed.written h.reads.machine (h.resolves.each e mem).1]
+        rw [h.size mem]
       have near := rest.2
       rw [c.file.same] at near
       rcases SystemLink.Compare.beside_spec c.file.read.order base (c.data i).size (w := (e.site,8)) (by
@@ -166,8 +166,8 @@ theorem copies_byte {d : SystemLink.Contribution} {p : Nat} {cs : List Case.Chan
   simpa using none_
 
 /-- A byte that no change covers is that of the input. -/
-theorem copied_byte (h : Fixed c first last) {i base p : Nat} {cs : List Case.Change} (s : Stored c i base cs p) {j : Nat} (lt : j < (c.data i).size)
-    (free : ∀ ch ∈ cs, ¬(ch.1 ≤ j ∧ j < ch.1+ch.2)) : (image c).memory (base+j) = some (.byte (Elf.bytes (c.data i).data j)) := by
+theorem copied_byte (h : Alone c β) {i base p : Nat} {cs : List Case.Change} (s : Stored c i base cs p) {j : Nat} (lt : j < (c.data i).size)
+    (free : ∀ ch ∈ cs, ¬(ch.1 ≤ j ∧ j < ch.1+ch.2)) : (image c β).memory (base+j) = some (.byte (Elf.bytes (c.data i).data j)) := by
   have same : Elf.bytes c.bytes (p+j) = Elf.bytes (c.data i).data j := by
     exact copies_byte s.copies lt free
   have still : Still c.view (base+j) 1 := by
@@ -178,9 +178,8 @@ theorem copied_byte (h : Fixed c first last) {i base p : Nat} {cs : List Case.Ch
     · omega
     · omega
     · refine free ch mem ⟨?_,?_⟩ <;> omega
-  have := fixed_still (b := c.bytes) still (i := 0) (by decide)
+  have := h.still_byte still (i := 0) (by decide)
   rw [Nat.add_zero] at this
-  unfold image
   rw [this,offset_mapped h.reads h.loads s.near lt,Option.map_some,← byte_eq,same]
 
 /-! ## The references of a section -/
@@ -190,14 +189,14 @@ def swapAt (o : Object) (s gap : Nat) (k : Option Nat) (r : Reloc) : Option Shor
   k.bind fun k => (changes gap r.kind (o.byteAt s) r.offset)[k]?
 
 /-- `Linked` for one relocation of a section at `base`, with a chosen replacement. -/
-def LinkedAt (x : Inputs) (l : Layout) (c : Case) (base o s gap : Nat) (k : Option Nat) (r : Reloc) : Prop :=
+def LinkedAt (x : Inputs) (l : Layout) (β : Nat) (c : Case) (base o s gap : Nat) (k : Option Nat) (r : Reloc) : Prop :=
   ∃ t kind size, Refers x o r.symbol t kind ∧ Sized x o r.symbol size ∧
-    let means := fun q p addend => let u := spot x t kind addend; Means x (image c) l gap u.1 kind size q u.2 p
+    let means := fun q p addend => let u := spot x t kind addend; Means x (running c β) (l.shift β) gap u.1 kind size q u.2 (β+p)
     match k with
-    | none => means r.kind (base+r.offset) r.addend ∨ Runs x (image c) l t kind (x[o]!.byteAt s) r.kind r.offset r.addend (base+r.offset)
+    | none => means r.kind (base+r.offset) r.addend ∨ Runs x (running c β) (l.shift β) t kind (x[o]!.byteAt s) r.kind r.offset r.addend (β+(base+r.offset))
     | some _ => ∃ e ∈ swapAt x[o]! s gap k r, let a := base+(r.offset-e.back)
         e.back ≤ r.offset ∧
-        (∀ i < e.code.length, (∀ f ∈ e.field, i < f.1 ∨ f.1+4 ≤ i) → (image c).memory (a+i) = some (.byte (e.code[i]!))) ∧
+        (∀ i < e.code.length, (∀ f ∈ e.field, i < f.1 ∨ f.1+4 ≤ i) → (image c β).memory (a+i) = some (.byte (e.code[i]!))) ∧
         ∀ f ∈ e.field, means f.2.1 (a+f.1) (r.addend+f.2.2)
 
 /-- The bytes that belong to relocation `r`, with a chosen replacement. -/
@@ -207,9 +206,9 @@ def coversAt (o : Object) (s gap : Nat) (k : Option Nat) (r : Reloc) (i : Nat) :
   | none => ∃ f ∈ formula r.kind, r.offset ≤ i ∧ i < r.offset+f.2.1
 
 /-- What the two descriptions know about all relocations of a section, without those of calls that go away with the access to a thread-local variable before them. -/
-def KnownAll (x : Inputs) (l : Layout) (c : Case) (base o : Nat) (d : SystemLink.Contribution) (from_ : Option Nat) (gap : Nat) : Prop :=
+def KnownAll (x : Inputs) (l : Layout) (β : Nat) (c : Case) (base o : Nat) (d : SystemLink.Contribution) (from_ : Option Nat) (gap : Nat) : Prop :=
   ∀ n < d.relocs.size, Case.follows d n = false → ∃ t kind size, Refers x o d.relocs[n]!.symbol t kind ∧ Sized x o d.relocs[n]!.symbol size ∧
-    Known x l c base o d from_ d.relocs[n]! t kind size gap
+    Known x l β c base o d from_ d.relocs[n]! t kind size gap
 
 theorem found_once {base file : Nat} {d : SystemLink.Contribution} {from_ : Option Nat} {n : Nat} {a b : Bool} {ch new : Case.Change}
     (one : Found c base file d from_ n a ch) (two : Found c base file d from_ n b new) : ch = new := by
@@ -230,24 +229,28 @@ theorem found_once {base file : Nat} {d : SystemLink.Contribution} {from_ : Opti
     cases field.symm.trans field'
     rfl
 
-/-- All relocations of a section are right. `pick` chooses the replacements. -/
-theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : List Case.Change} (st : Stored c i base cs p)
+/-- All relocations of a section are right, wherever the program is. `pick` chooses the replacements, which don't depend on that. -/
+theorem stored_links {fit : Nat → Prop} {zero_ : Nat} (some_ : fit zero_) (h : ∀ β, fit β → Alone c β) {i base p o s gap : Nat} {cs : List Case.Change} (st : Stored c i base cs p)
     (file : c.program.atoms[i]!.file = o) (k : Contents x[o]! s (c.data i)) (stored : x[o]!.sections[s]!.zeros = false)
     (gaps : ∀ from_, (∀ n < (c.data i).relocs.size, anchor c o (c.data i).relocs[n]! = true →
         ∃ acc, c.access base o (c.data i) (c.data i).relocs[n]! (c.data i).relocs[n+1]? none = some acc ∧ acc.start = from_) → ((∀ n < (c.data i).relocs.size, anchor c o (c.data i).relocs[n]! = false) → from_ = none) →
-      ((if (c.data i).code then from_.getD c.block.2 else c.block.1 : Nat) : Int)+gap = threadPointer (image c).headers ∧ KnownAll x l c base o (c.data i) from_ gap)
+      ((if (c.data i).code then from_.getD c.block.2 else c.block.1 : Nat) : Int)+gap = threadPointer (headers c.bytes) ∧ ∀ β, fit β → KnownAll x l β c base o (c.data i) from_ gap)
     (single : ∀ n, n+1 < (c.data i).relocs.size → Case.follows (c.data i) (n+1) = true → (c.data i).relocs[n+1]!.code ∉ [19,20,34,35,45]) :
-    ∃ pick : Nat → Option Nat,
-      (∀ n r, x[o]!.relocs[s]![n]? = some r → Case.follows (c.data i) n = false ∧ LinkedAt x l c base o s gap (pick n) r ∨
+    ∃ pick : Nat → Option Nat, (∀ β, fit β →
+      (∀ n r, x[o]!.relocs[s]![n]? = some r → Case.follows (c.data i) n = false ∧ LinkedAt x l β c base o s gap (pick n) r ∨
         n ≠ 0 ∧ pick n = none ∧ ∃ q e, x[o]!.relocs[s]![n-1]? = some q ∧ swapAt x[o]! s gap (pick (n-1)) q = some e ∧ e.call = true ∧ q.offset < r.offset ∧
           r.offset+e.back < q.offset+e.code.length) ∧
-      (∀ ch ∈ cs, ∃ n r, x[o]!.relocs[s]![n]? = some r ∧ LinkedAt x l c base o s gap (pick n) r ∧ ∀ j, ch.1 ≤ j ∧ j < ch.1+ch.2 → coversAt x[o]! s gap (pick n) r j) ∧
+      (∀ ch ∈ cs, ∃ n r, x[o]!.relocs[s]![n]? = some r ∧ LinkedAt x l β c base o s gap (pick n) r ∧ ∀ j, ch.1 ≤ j ∧ j < ch.1+ch.2 → coversAt x[o]! s gap (pick n) r j)) ∧
       -- All code for descriptors is replaced.
       ∀ n r, x[o]!.relocs[s]![n]? = some r → r.kind ∈ [34,35,45] → (pick n).isSome = true := by
   have changed := st.changes
   rw [file] at changed
   obtain ⟨from_,anchors,unanchored,skipped,zero,all,made⟩ := changes_each changed
   obtain ⟨start,known⟩ := gaps from_ anchors unanchored
+  have start : ∀ {β}, ((if (c.data i).code then from_.getD c.block.2 else c.block.1 : Nat) : Int)+gap = threadPointer (image c β).headers := by
+    intro β
+    rw [image_headers]
+    exact start
   generalize same : c.data i = d at *
   have old : Elf.bytes d.data = x[o]!.byteAt s := funext (k.data stored)
   have listed : ∀ {n : Nat} {r : Reloc}, x[o]!.relocs[s]![n]? = some r ↔ n < d.relocs.size ∧ r = ⟨d.relocs[n]!.offset,d.relocs[n]!.code,d.relocs[n]!.symbol,d.relocs[n]!.addend⟩ := by
@@ -283,8 +286,8 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
         have here := all m (by omega)
         rw [ite_eq_right (by simp [sm])] at here
         obtain ⟨ch,_,found⟩ := here
-        obtain ⟨_,_,_,_,_,known⟩ := known m (by omega) (before m (by omega) (by omega) sm)
-        obtain ⟨_,_,_,_,takes⟩ := found_settled h known (anchors m (by omega)) start found
+        obtain ⟨_,_,_,_,_,known⟩ := known _ some_ m (by omega) (before m (by omega) (by omega) sm)
+        obtain ⟨_,_,_,_,takes⟩ := found_settled (h _ some_) known (anchors m (by omega)) start found
         rw [no] at takes
         cases takes code
       | true =>
@@ -294,13 +297,13 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
         have here := all j (by omega)
         rw [ite_eq_right (by simp [sj])] at here
         obtain ⟨ch,_,found⟩ := here
-        obtain ⟨_,_,_,_,_,known⟩ := known j (by omega) (before j (by omega) (by omega) sj)
-        obtain ⟨_,_,next,_⟩ := found_settled h known (anchors j (by omega)) start found
+        obtain ⟨_,_,_,_,_,known⟩ := known _ some_ j (by omega) (before j (by omega) (by omega) sj)
+        obtain ⟨_,_,next,_⟩ := found_settled (h _ some_) known (anchors j (by omega)) start found
         refine single j (by omega) ?_ (by rcases code with e | e <;> simp [e])
         simpa [Case.follows] using (next sm).1
-  have settled : ∀ n, ∃ p : Option Nat, n < d.relocs.size → skipped n = false → ∃ ch ∈ cs, Found c base o d from_ n (skipped (n+1)) ch ∧
+  have settled : ∀ n, ∃ p : Option Nat, ∀ β, fit β → n < d.relocs.size → skipped n = false → ∃ ch ∈ cs, Found c base o d from_ n (skipped (n+1)) ch ∧
       ∃ t kind size, Refers x o d.relocs[n]!.symbol t kind ∧ Sized x o d.relocs[n]!.symbol size ∧
-        Settled x l c base d d.relocs[n]! t kind size gap (skipped (n+1)) p ch ∧
+        Settled x l β c base d d.relocs[n]! t kind size gap (skipped (n+1)) p ch ∧
         (skipped (n+1) = true → (d.relocs[n]!.code = 19 ∨ d.relocs[n]!.code = 20) ∧
           ∃ y, d.relocs[n+1]? = some y ∧ d.relocs[n]!.offset < y.offset ∧ y.offset < ch.1+ch.2) ∧
         (d.relocs[n]!.code ∈ [34,35,45] → p.isSome = true) ∧ (d.relocs[n]!.code = 19 ∨ d.relocs[n]!.code = 20 → skipped (n+1) = true) := by
@@ -310,10 +313,15 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
       have here := all n lt
       rw [ite_eq_right (by simp [no])] at here
       obtain ⟨ch,mem,found⟩ := here
-      obtain ⟨t,kind,size,refers,sized,known⟩ := known n lt (free n lt no)
-      obtain ⟨p,good,next⟩ := found_settled h known (anchors n lt) start found
-      exact ⟨p,fun _ _ => ⟨ch,mem,found,t,kind,size,refers,sized,good,next⟩⟩
-    · exact ⟨none,fun lt no => absurd ⟨lt,no⟩ both⟩
+      have each : ∀ β, fit β → ∃ p t kind size, Refers x o d.relocs[n]!.symbol t kind ∧ Sized x o d.relocs[n]!.symbol size ∧ _ := fun β ok =>
+        let ⟨t,kind,size,refers,sized,known⟩ := known β ok n lt (free n lt no)
+        let ⟨p,rest⟩ := found_settled (h β ok) known (anchors n lt) start found
+        ⟨p,t,kind,size,refers,sized,rest⟩
+      obtain ⟨p,_,_,_,_,_,first,next⟩ := each _ some_
+      refine ⟨p,fun β ok _ _ => ?_⟩
+      obtain ⟨_,t,kind,size,refers,sized,good,_⟩ := each β ok
+      exact ⟨ch,mem,found,t,kind,size,refers,sized,settled_once good first,next⟩
+    · exact ⟨none,fun _ _ lt no => absurd ⟨lt,no⟩ both⟩
   obtain ⟨choice,settled⟩ := Classical.axiomOfChoice settled
   let pick := fun n => if n < d.relocs.size ∧ skipped n = false then choice n else none
   have picked : ∀ {n}, n < d.relocs.size → skipped n = false → pick n = choice n := fun lt no => ite_eq_left ⟨lt,no⟩
@@ -323,9 +331,9 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
     subst eq
     rw [old]
     rfl
-  have linked : ∀ n, n < d.relocs.size → skipped n = false → LinkedAt x l c base o s gap (pick n) ⟨d.relocs[n]!.offset,d.relocs[n]!.code,d.relocs[n]!.symbol,d.relocs[n]!.addend⟩ := by
-    intro n lt no
-    obtain ⟨ch,_,_,t,kind,size,refers,sized,good,_⟩ := settled n lt no
+  have linked : ∀ β, fit β → ∀ n, n < d.relocs.size → skipped n = false → LinkedAt x l β c base o s gap (pick n) ⟨d.relocs[n]!.offset,d.relocs[n]!.code,d.relocs[n]!.symbol,d.relocs[n]!.addend⟩ := by
+    intro β ok n lt no
+    obtain ⟨ch,_,_,t,kind,size,refers,sized,good,_⟩ := settled n β ok lt no
     rw [picked lt no]
     refine ⟨t,kind,size,refers,sized,?_⟩
     cases eq : choice n with
@@ -333,18 +341,18 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
     | some q =>
       rw [eq] at good
       obtain ⟨e,at_,back,_,_,bytes,field⟩ := good
-      exact ⟨e,(swap rfl).symm.trans at_,back,bytes,field⟩
-  refine ⟨pick,fun n r at_ => ?_,fun ch mem => ?_,fun n r at_ which => ?_⟩
+      exact ⟨e,(swap rfl).symm.trans at_,back,fun i lt out => (h β ok).there (bytes i lt out),field⟩
+  refine ⟨pick,fun β ok => ⟨fun n r at_ => ?_,fun ch mem => ?_⟩,fun n r at_ which => ?_⟩
   · obtain ⟨lt,rfl⟩ := listed.mp at_
     cases no : skipped n with
-    | false => exact .inl ⟨free n lt no,linked n lt no⟩
+    | false => exact .inl ⟨free n lt no,linked β ok n lt no⟩
     | true =>
       right
       have pos : n ≠ 0 := fun e => by rw [e,zero] at no; cases no
       obtain ⟨m,rfl⟩ := Nat.exists_eq_succ_of_ne_zero pos
       have before := before_ lt no
       refine ⟨pos,by simp [pick,no],?_⟩
-      obtain ⟨ch,_,_,t,kind,size,_,_,good,next⟩ := settled m (by omega) before
+      obtain ⟨ch,_,_,t,kind,size,_,_,good,next⟩ := settled m β ok (by omega) before
       obtain ⟨_,y,at_,low,high⟩ := next.1 no
       have y_ : d.relocs[m+1]! = y := by rw [getElem!_def,at_]
       rw [Nat.succ_sub_one,picked (by omega) before]
@@ -357,8 +365,8 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
         · dsimp only [Nat.succ_eq_add_one]; rw [y_]; exact low
         · dsimp only [Nat.succ_eq_add_one] at high ⊢; rw [y_]; omega
   · obtain ⟨n,lt,no,found⟩ := made ch mem
-    refine ⟨n,_,listed.mpr ⟨lt,rfl⟩,linked n lt no,fun j ⟨low,high⟩ => ?_⟩
-    obtain ⟨new,_,again,t,kind,size,_,_,good,_⟩ := settled n lt no
+    refine ⟨n,_,listed.mpr ⟨lt,rfl⟩,linked β ok n lt no,fun j ⟨low,high⟩ => ?_⟩
+    obtain ⟨new,_,again,t,kind,size,_,_,good,_⟩ := settled n β ok lt no
     obtain rfl := found_once found again
     rw [picked lt no]
     unfold coversAt
@@ -376,14 +384,14 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
   · obtain ⟨lt,rfl⟩ := listed.mp at_
     cases no : skipped n with
     | false =>
-      obtain ⟨_,_,_,_,_,_,_,_,_,_,some_⟩ := settled n lt no
+      obtain ⟨_,_,_,_,_,_,_,_,_,_,there⟩ := settled n _ some_ lt no
       rw [picked lt no]
-      exact some_.1 which
+      exact there.1 which
     | true =>
       exfalso
       have pos : n ≠ 0 := fun e => by rw [e,zero] at no; cases no
       obtain ⟨m,rfl⟩ := Nat.exists_eq_succ_of_ne_zero pos
-      obtain ⟨_,_,_,_,_,_,_,_,_,next,_⟩ := settled m (by omega) (before_ lt no)
+      obtain ⟨_,_,_,_,_,_,_,_,_,next,_⟩ := settled m _ some_ (by omega) (before_ lt no)
       refine single m lt ?_ ?_
       · simpa [Case.follows] using (next no).1
       · change d.relocs[m+1]!.code ∈ [34,35,45] at which
@@ -439,13 +447,13 @@ theorem aligned (w : Whole x l c q i) : ∀ j < (x.at_ q).size, l.omits q.1 q.2 
   rw [w.place,Nat.add_mod,this,here]
   simp
 
-theorem stored (h : Fixed c first last) (w : Whole x l c q i) (some_ : (x.at_ q).size ≠ 0) (zeros : (x.at_ q).zeros = false) :
+theorem stored (h : Alone c β) (w : Whole x l c q i) (some_ : (x.at_ q).size ≠ 0) (zeros : (x.at_ q).zeros = false) :
     ∃ cs p, Stored c i (l.start q) cs p :=
   holds_stored h w.holds (by rw [w.size]; exact some_) (by rw [w.zero]; exact zeros)
 
 /-- The program can do with the bytes what the section asks for, and no more. -/
-theorem allowed (h : Fixed c first last) (w : Whole x l c q i) (split : ∀ g ∈ loads c.bytes, g.size ≠ 0 → g.flags &&& 3 ≠ 3) :
-    ¬((x.at_ q).threads = true ∧ (x.at_ q).zeros = true) → ∀ j < (x.at_ q).size, l.omits q.1 q.2 j = false → let f := (image c).access (l.place q.1 q.2 j)
+theorem allowed (h : Alone c β) (w : Whole x l c q i) (split : ∀ g ∈ loads c.bytes, g.size ≠ 0 → g.flags &&& 3 ≠ 3) :
+    ¬((x.at_ q).threads = true ∧ (x.at_ q).zeros = true) → ∀ j < (x.at_ q).size, l.omits q.1 q.2 j = false → let f := (image c β).access (l.place q.1 q.2 j)
       f &&& 4 = 4 ∧ ((x.at_ q).writes = true → f &&& 2 = 2) ∧ (f &&& 2 = 2 → (x.at_ q).writes = true ∨ (x.at_ q).zeros = true ∨ Joins x (x.at_ q)) ∧
         ((x.at_ q).code = true → f &&& 1 = 1) ∧ ((x.at_ q).writes = true → f &&& 1 = 0) := by
   intro plain j lt _
@@ -458,8 +466,8 @@ theorem allowed (h : Fixed c first last) (w : Whole x l c q i) (split : ∀ g �
     exact plain ⟨both.2,both.1⟩)
   rw [w.writes,w.code,w.size] at access
   obtain ⟨g,mem,flags,low,high⟩ := allows_header h.reads access
-  have at_ : (image c).access (l.place q.1 q.2 j) = g.flags := by
-    rw [w.place]
+  have at_ : (image c β).access (l.place q.1 q.2 j) = g.flags := by
+    rw [w.place,image_access]
     exact access_header h.loads mem (by omega) (by omega)
   rw [at_]
   dsimp only
@@ -490,17 +498,17 @@ theorem allowed (h : Fixed c first last) (w : Whole x l c q i) (split : ∀ g �
     exact ⟨a,b,fun yes => (z yes).imp id .inl,d,e⟩
 
 /-- What `stored_links` says, for the replacements of the layout. -/
-def Sound (x : Inputs) (l : Layout) (c : Case) (q : Nat × Nat) (i : Nat) (cs : List Case.Change) : Prop :=
+def Sound (x : Inputs) (l : Layout) (β : Nat) (c : Case) (q : Nat × Nat) (i : Nat) (cs : List Case.Change) : Prop :=
   let o := q.1; let s := q.2; let pick := l.changed o s; let gap := l.gap o s
-  (∀ n r, x[o]!.relocs[s]![n]? = some r → Case.follows (c.data i) n = false ∧ LinkedAt x l c (l.start q) o s gap (pick n) r ∨
+  (∀ n r, x[o]!.relocs[s]![n]? = some r → Case.follows (c.data i) n = false ∧ LinkedAt x l β c (l.start q) o s gap (pick n) r ∨
     n ≠ 0 ∧ pick n = none ∧ ∃ q e, x[o]!.relocs[s]![n-1]? = some q ∧ swapAt x[o]! s gap (pick (n-1)) q = some e ∧ e.call = true ∧ q.offset < r.offset ∧
       r.offset+e.back < q.offset+e.code.length) ∧
-  ∀ ch ∈ cs, ∃ n r, x[o]!.relocs[s]![n]? = some r ∧ LinkedAt x l c (l.start q) o s gap (pick n) r ∧
+  ∀ ch ∈ cs, ∃ n r, x[o]!.relocs[s]![n]? = some r ∧ LinkedAt x l β c (l.start q) o s gap (pick n) r ∧
     ∀ j, ch.1 ≤ j ∧ j < ch.1+ch.2 → coversAt x[o]! s gap (pick n) r j
 
-theorem copied (h : Fixed c first last) (w : Whole x l c q i) (sound : ∀ cs p, Stored c i (l.start q) cs p → Sound x l c q i cs) :
+theorem copied (h : Alone c β) (w : Whole x l c q i) (sound : ∀ cs p, Stored c i (l.start q) cs p → Sound x l β c q i cs) :
     ¬((x.at_ q).threads = true ∧ (x.at_ q).zeros = true) → ∀ j < (x.at_ q).size, l.omits q.1 q.2 j = false → ¬l.relocated x q.1 q.2 j →
-      (image c).memory (l.place q.1 q.2 j) = some (.byte (if (x.at_ q).zeros then 0 else x[q.1]!.byteAt q.2 j)) := by
+      (image c β).memory (l.place q.1 q.2 j) = some (.byte (if (x.at_ q).zeros then 0 else x[q.1]!.byteAt q.2 j)) := by
   intro plain j lt _ out
   have some_ : (c.data i).size ≠ 0 := by rw [w.size]; omega
   rw [w.place]
@@ -510,8 +518,7 @@ theorem copied (h : Fixed c first last) (w : Whole x l c q i) (sound : ∀ cs p,
       rw [w.tls,Bool.eq_false_iff]
       exact fun yes => plain ⟨yes,zeros⟩
     obtain ⟨clear,still⟩ := holds_zero w.holds some_ (by rw [w.zero]; exact zeros) tls
-    unfold image
-    rw [fixed_still (h.still still) (by rw [w.size]; exact lt),zeros_mapped h.reads h.loads clear (by rw [w.size]; exact lt)]
+    rw [h.still_byte (h.still still) (by rw [w.size]; exact lt),zeros_mapped h.reads h.loads clear (by rw [w.size]; exact lt)]
     rfl
   | false =>
     obtain ⟨cs,p,st⟩ := w.stored h (by omega) zeros
@@ -525,9 +532,9 @@ theorem copied (h : Fixed c first last) (w : Whole x l c q i) (sound : ∀ cs p,
       rw [← change_at at_] at this
       exact this
 
-theorem linked (w : Whole x l c q i) {cs : List Case.Change} (sound : Sound x l c q i cs)
-    (has : ∀ (n : Nat) (r : Reloc) (t : Target) (kind : Nat), x[q.1]!.relocs[q.2]![n]? = some r → Case.follows (c.data i) n = false → Refers x q.1 r.symbol t kind → l.Has x (image c) (spot x t kind r.addend).1) :
-    ∀ r ∈ x[q.1]!.relocs[q.2]!.zipIdx, l.omits q.1 q.2 r.1.offset = true ∨ Linked x (image c) l q.1 q.2 r.2 r.1 := by
+theorem linked (w : Whole x l c q i) {cs : List Case.Change} (sound : Sound x l β c q i cs)
+    (has : ∀ (n : Nat) (r : Reloc) (t : Target) (kind : Nat), x[q.1]!.relocs[q.2]![n]? = some r → Case.follows (c.data i) n = false → Refers x q.1 r.symbol t kind → (l.shift β).Has x (running c β) (spot x t kind r.addend).1) :
+    ∀ r ∈ x[q.1]!.relocs[q.2]!.zipIdx, l.omits q.1 q.2 r.1.offset = true ∨ Linked x (running c β) (l.shift β) q.1 q.2 r.2 r.1 := by
   intro ⟨r,n⟩ mem
   have at_ := List.mem_zipIdx_iff_getElem?.mp mem
   right
@@ -535,15 +542,27 @@ theorem linked (w : Whole x l c q i) {cs : List Case.Change} (sound : Sound x l 
   · right
     refine ⟨t,kind,size,refers,sized,has n r t kind at_ free refers,?_⟩
     dsimp only at means ⊢
+    rw [show (l.shift β).changed q.1 q.2 n = l.changed q.1 q.2 n from rfl]
     cases eq : l.changed q.1 q.2 n with
-    | none => rw [eq] at means; rw [w.place]; exact means
+    | none =>
+      rw [eq] at means
+      show Means x _ _ _ _ _ _ _ _ (β+l.place q.1 q.2 r.offset) ∨ Runs x _ _ _ _ _ _ _ _ (β+l.place q.1 q.2 r.offset)
+      rw [w.place]
+      exact means
     | some k =>
       rw [eq] at means
       obtain ⟨e,swap,back,bytes,field⟩ := means
-      refine ⟨e,by rw [change_at at_,eq]; exact swap,?_⟩
-      rw [w.place]
-      exact ⟨back,bytes,field⟩
+      have change : l.change x q.1 q.2 n = some e := by rw [change_at at_,eq]; exact swap
+      refine ⟨e,change,back,fun i lt out => ?_,fun f hf => ?_⟩
+      · show (image c β).memory.lift β (β+l.place q.1 q.2 (r.offset-e.back)+i) = _
+        rw [w.place]
+        exact (lift_offset ..).trans (by rw [bytes i lt out]; rfl)
+      · have := field f hf
+        show Means x _ _ _ _ _ _ _ _ (β+l.place q.1 q.2 (r.offset-e.back)+f.1)
+        rw [w.place,Nat.add_assoc]
+        exact this
   · left
+    show l.gone x q.1 q.2 n = true
     unfold Layout.gone
     rw [change_at before,swap]
     replace at_ : x[q.1]!.relocs[q.2]![n]? = some r := at_
