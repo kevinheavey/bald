@@ -10,7 +10,7 @@ set_option linter.unusedSimpArgs false
 
 inductive Toy | mk
 
-instance : Foreign Toy := { SharedTypes.units with
+instance : Foreign Toy := { SharedTypes.units Toy with
   type0 := Unit
   type1 := Unit
   type2 := Unit
@@ -136,12 +136,13 @@ theorem no_table (i : Std.Usize) (h : object.relas.slots.val[i.val]? = some 0#u3
 theorem one_table : bald_input_relocations.RelaTables.get object.relas 1#usize = ok (rows 1) := by
   have get : core.slice.Slice.get (core.slice.index.SliceIndexUsizeSlice Std.U32) object.relas.slots 1#usize = ok (some 1#u32) := rfl
   have wide : (UScalar.cast .Usize 1#u32 : Std.Usize) = 1#usize := UScalar.eq_of_val_eq (by simp)
-  have less : (1#usize - 1#usize : Result Std.Usize) = ok 0#usize := by
-    obtain ⟨z,run,_,is⟩ := Straight.minusSize 1#usize 1#usize (Nat.le_refl _)
-    rw [run,show z = 0#usize from UScalar.eq_of_val_eq (by rw [is]; rfl)]
+  obtain ⟨less,wraps⟩ : (1#usize - 1#usize : Result Std.Usize) = ok 0#usize ∧ Std.Usize.wrapping_sub 1#usize 1#usize = 0#usize := by
+    obtain ⟨z,run,wraps,is⟩ := Straight.minusSize 1#usize 1#usize (Nat.le_refl _)
+    rw [run,wraps,show z = 0#usize from UScalar.eq_of_val_eq (by rw [is]; rfl)]
+    exact ⟨rfl,rfl⟩
   unfold bald_input_relocations.RelaTables.get
   rw [get]
-  simp only [bind_ok,lift,wide,less]
+  simp only [bind_ok,lift,wide,less,wraps]
   rfl
 
 theorem section_code : bald_input_types.ObjectFile.section_bytes object 1#usize = ok (.Ok code) := by
@@ -150,15 +151,16 @@ theorem section_code : bald_input_types.ObjectFile.section_bytes object 1#usize 
   have start : (UScalar.cast .Usize 0#u64 : Std.Usize) = 0#usize := UScalar.eq_of_val_eq (by simp)
   have width : (UScalar.cast .Usize 16#u64 : Std.Usize).val = 16 := by
     rw [UScalar.cast_val_eq]; exact Nat.mod_eq_of_lt (by have := System.Platform.numBits_eq; rcases this with h | h <;> simp [h,UScalarTy.numBits])
-  obtain ⟨e,sum,is⟩ : ∃ e : Std.Usize, 0#usize + (UScalar.cast .Usize 16#u64 : Std.Usize) = ok e ∧ e.val = 16 := by
-    obtain ⟨z,run,_,is⟩ := Straight.plusSize 0#usize (UScalar.cast .Usize 16#u64) (by rw [width]; scalar_tac)
-    exact ⟨z,run,by rw [is,width]; rfl⟩
+  obtain ⟨e,sum,wraps,is⟩ : ∃ e : Std.Usize, 0#usize + (UScalar.cast .Usize 16#u64 : Std.Usize) = ok e ∧
+      Std.Usize.wrapping_add 0#usize (UScalar.cast .Usize 16#u64) = e ∧ e.val = 16 := by
+    obtain ⟨z,run,wraps,is⟩ := Straight.plusSize 0#usize (UScalar.cast .Usize 16#u64) (by rw [width]; scalar_tac)
+    exact ⟨z,run,wraps,by rw [is,width]; rfl⟩
   obtain ⟨t,run,same⟩ := cut code 0#usize e (by rw [is]; decide) (by rw [is]; decide)
   have : t = code := by
     have : nats t = nats code := by rw [same,is]; rfl
     exact Slice.ext _ _ (List.map_injective_iff.mpr (fun _ _ => UScalar.eq_of_val_eq) this)
   unfold bald_input_types.ObjectFile.section_bytes bald_input_types.stored
-  simp only [raw,get,bind_ok,header,lift,start,sum]
+  simp only [raw,get,bind_ok,header,lift,start,sum,wraps]
   rw [show object.data = code from rfl,run,this]
   split
   · rename_i no; exact absurd no (by decide)

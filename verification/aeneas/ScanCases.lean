@@ -6,7 +6,7 @@ open Aeneas Aeneas.Std Result bald_reloc_scan_x86_64 bald_reloc_scan_x86_64.bald
 namespace ScanCases
 set_option linter.unusedVariables false
 
-instance : Foreign Unit := { SharedTypes.units with
+instance : Foreign Unit := { SharedTypes.units Unit with
   type0 := Unit
   type1 := Unit
   type2 := Unit

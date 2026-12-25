@@ -23,8 +23,8 @@ class Foreign (model : outParam Type) where
   SectionFeatures : Type
   getShortBytes : ShortBytes → Result (Slice Std.U8)
 
-/-- Empty types, for the cases of an entry: an instance can start with `{ SharedTypes.units with`. -/
-@[reducible] def units {model : Type} : Foreign model where
+/-- Empty types, for the cases of an entry: an instance can start with `{ SharedTypes.units Unit with`. -/
+@[reducible] def units (model : Type) : Foreign model where
   ShortBytes := Unit
   Overrides := Unit
   SectionSizes := Unit
