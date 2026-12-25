@@ -52,9 +52,7 @@ private structure Rest where
   (named link info : Std.U32)
   (start size align stride : Std.U64)
 
-private def shdr (kind : Std.U32) (flags : Std.U64) (r : Rest) : bald_section_class.bald_elf_abi.Shdr :=
-  ⟨r.named,kind,flags,0#u64,r.start,r.size,r.link,r.info,r.align,r.stride⟩
-private def shdr' (kind : Std.U32) (flags : Std.U64) (r : Rest) : bald_gc_closure.bald_elf_abi.Shdr :=
+private def shdr (kind : Std.U32) (flags : Std.U64) (r : Rest) : bald_gc_closure.bald_elf_abi.Shdr :=
   ⟨r.named,kind,flags,0#u64,r.start,r.size,r.link,r.info,r.align,r.stride⟩
 
 private theorem bitAlloc : bald_gc_closure.bald_elf_types.SHF_ALLOC = ok 2#u64 := by rw [bald_gc_closure.bald_elf_types.SHF_ALLOC,Straight.shl _ _ (by decide)]; rfl
@@ -62,21 +60,21 @@ private theorem bitMerge : bald_gc_closure.bald_elf_types.SHF_MERGE = ok 16#u64 
 private theorem bitRetain : bald_gc_closure.bald_section_class.SHF_GNU_RETAIN = ok 2097152#u64 := by
   rw [bald_gc_closure.bald_section_class.SHF_GNU_RETAIN,bald_gc_closure.bald_elf_types.SHF_GNU_RETAIN,Straight.shl _ _ (by decide)]; rfl
 open bald_gc_closure.bald_section_class in
-private theorem of_loaded (r : Rest) : ∀ f ∈ [2#u64,3#u64,6#u64], SectionClass.of (shdr' 1#u32 f r) = ok 7#u8 := by
+private theorem of_loaded (r : Rest) : ∀ f ∈ [2#u64,3#u64,6#u64], SectionClass.of (shdr 1#u32 f r) = ok 7#u8 := by
   intro f mf
   simp only [List.mem_cons,List.not_mem_nil,or_false] at mf
   rcases mf with rfl | rfl | rfl
   all_goals
-    simp +decide only [SectionClass.of,bitAlloc,bitMerge,bitRetain,lift,bind_ok,shdr',ite_false,ite_true,SectionClass.ALLOC,SectionClass.MERGE,
+    simp +decide only [SectionClass.of,bitAlloc,bitMerge,bitRetain,lift,bind_ok,shdr,ite_false,ite_true,SectionClass.ALLOC,SectionClass.MERGE,
       SectionClass.COPIED,SectionClass.NAMED,SectionClass.GC_PINNED,bald_gc_closure.bald_elf_types.SHT_PROGBITS,bald_gc_closure.bald_elf_types.SHT_NOTE]
     rfl
 open bald_gc_closure.bald_section_class in
-private theorem of_table (r : Rest) : ∀ k ∈ [0#u32,2#u32,3#u32,4#u32], SectionClass.of (shdr' k 0#u64 r) = ok 0#u8 := by
+private theorem of_table (r : Rest) : ∀ k ∈ [0#u32,2#u32,3#u32,4#u32], SectionClass.of (shdr k 0#u64 r) = ok 0#u8 := by
   intro f mf
   simp only [List.mem_cons,List.not_mem_nil,or_false] at mf
   rcases mf with rfl | rfl | rfl | rfl
   all_goals
-    simp +decide only [SectionClass.of,bitAlloc,bitMerge,bitRetain,lift,bind_ok,shdr',ite_false,ite_true,SectionClass.ALLOC,SectionClass.MERGE,
+    simp +decide only [SectionClass.of,bitAlloc,bitMerge,bitRetain,lift,bind_ok,shdr,ite_false,ite_true,SectionClass.ALLOC,SectionClass.MERGE,
       SectionClass.COPIED,SectionClass.NAMED,SectionClass.GC_PINNED,bald_gc_closure.bald_elf_types.SHT_PROGBITS,bald_gc_closure.bald_elf_types.SHT_NOTE]
     refine Eq.trans (congrArg (Bind.bind · _) (show _ = ok true from rfl)) ?_
     simp +decide
@@ -94,16 +92,12 @@ local macro "unpinned" : tactic => `(tactic| (
   simp only [List.forall_mem_cons,List.not_mem_nil,false_implies,implies_true,and_true]
   and_intros
   all_goals
-    simp +decide only [bald_section_class.is_pinned,bald_section_class.SHF_GNU_RETAIN,bald_section_class.bald_elf_types.SHF_GNU_RETAIN,
-      bald_gc_closure.bald_section_class.is_pinned,bitRetain,Straight.shl,lift,shdr,shdr',bind_ok,ite_true,ite_false,core.slice.Slice.first,letters,dots]
-    simp +decide [bald_section_class.unlinked_patchable_entries,bald_section_class.bald_elf_types.SHF_LINK_ORDER,
-      bald_gc_closure.bald_section_class.unlinked_patchable_entries,bald_gc_closure.bald_elf_types.SHF_LINK_ORDER,Straight.shl,lift,text,
+    simp +decide only [bald_gc_closure.bald_section_class.is_pinned,bitRetain,Straight.shl,lift,shdr,bind_ok,ite_true,ite_false,core.slice.Slice.first,letters,dots]
+    simp +decide [bald_gc_closure.bald_section_class.unlinked_patchable_entries,bald_gc_closure.bald_elf_types.SHF_LINK_ORDER,Straight.shl,lift,text,
       core.array.equality.SliceArray.eq]))
 
-/-- None of them is pinned, in both translations. -/
-private theorem free (r : Rest) : ∀ f ∈ [2#u64,3#u64,6#u64], ∀ n ∈ [97#u8,98#u8,99#u8], bald_section_class.is_pinned (text n) (shdr 1#u32 f r) = ok false := by
-  unpinned
-private theorem free' (r : Rest) : ∀ f ∈ [2#u64,3#u64,6#u64], ∀ n ∈ [97#u8,98#u8,99#u8], bald_gc_closure.bald_section_class.is_pinned (text n) (shdr' 1#u32 f r) = ok false := by
+/-- None of them is pinned. -/
+private theorem free (r : Rest) : ∀ f ∈ [2#u64,3#u64,6#u64], ∀ n ∈ [97#u8,98#u8,99#u8], bald_gc_closure.bald_section_class.is_pinned (text n) (shdr 1#u32 f r) = ok false := by
   unpinned
 
 open bald_gc_closure.bald_section_class in
@@ -112,7 +106,7 @@ private theorem plain_name : SectionClass.with_plain_gc_name 7#u8 = ok 23#u8 := 
   simp +decide [ClassFacts.alloc_is,massert,lift,SectionClass.GC_NAMED,ClassFacts.has]
 
 open bald_gc_closure.bald_section_class in
-private theorem unread (r : Rest) : ∀ k ∈ [0#u32,2#u32,3#u32,4#u32], SectionClass.gc_candidate 0#u8 (shdr' k 0#u64 r) = ok false := by
+private theorem unread (r : Rest) : ∀ k ∈ [0#u32,2#u32,3#u32,4#u32], SectionClass.gc_candidate 0#u8 (shdr k 0#u64 r) = ok false := by
   intro f mf
   simp only [List.mem_cons,List.not_mem_nil,or_false] at mf
   unfold SectionClass.gc_candidate
@@ -120,7 +114,7 @@ private theorem unread (r : Rest) : ∀ k ∈ [0#u32,2#u32,3#u32,4#u32], Section
   rcases mf with rfl | rfl | rfl | rfl
   all_goals
     simp +decide [bald_gc_closure.bald_section_class.gc_source_header,ClassFacts.has,bitAlloc,bitRetain,bald_gc_closure.bald_elf_types.SHF_LINK_ORDER,
-      Straight.shl,lift,shdr',bald_gc_closure.bald_elf_types.SHT_NOTE]
+      Straight.shl,lift,shdr,bald_gc_closure.bald_elf_types.SHT_NOTE]
 
 /-! Bald's tables for it. -/
 
@@ -151,7 +145,7 @@ private def parsed : Parsed Unit where
   rows n := if n = 1 then [⟨0#u64,4294967297#u64,0#i64⟩,⟨8#u64,8589934593#u64,0#i64⟩] else []
 
 private def obj : GcFile Unit :=
-  ⟨toStr "",none,data,62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,.from (headers shdr') (by simp [headers]; scalar_tac),names,
+  ⟨toStr "",none,data,62#u16,false,false,0#u32,(),0#u8,0#u16,none,false,none,.from (headers shdr) (by simp [headers]; scalar_tac),names,
     .from [⟨0#u32,0#u8,0#u8,0#u16,0#u64,0#u64⟩,⟨0#u32,3#u8,0#u8,2#u16,0#u64,0#u64⟩,⟨7#u32,16#u8,0#u8,1#u16,0#u64,0#u64⟩] (by simp; scalar_tac),names,
     .new _,2#usize,(),.new _,(),0#usize,.new _,.new _,Array.repeat 17#usize 0#u32,.new _,
     .from [⟨6#u32,0#u32,0#u64,0#u64⟩] (by simp; scalar_tac),.new _,.from [(0#u8 : Std.U8),23#u8,23#u8,23#u8,0#u8,0#u8,0#u8] (by simp; scalar_tac),
@@ -196,17 +190,17 @@ private def chunk : bald_gc_closure.bald_gc_section_scan.Chunk where
 
 open bald_gc_closure.bald_section_class in
 private theorem noted_loaded {f : Std.U64} (mf : f ∈ [2#u64,3#u64,6#u64]) {n : Std.U8} (mn : n ∈ [97#u8,98#u8,99#u8]) (r : Rest) :
-    ClassFacts.Noted (shdr' 1#u32 f r) (text n) 23#u8 := by
-  refine .common ?_ (of_loaded r f mf) plain_name (free' r f mf n mn) ?_ ?_
+    ClassFacts.Noted (shdr 1#u32 f r) (text n) 23#u8 := by
+  refine .common ?_ (of_loaded r f mf) plain_name (free r f mf n mn) ?_ ?_
   · simp only [List.mem_cons,List.not_mem_nil,or_false] at mf
-    rcases mf with rfl | rfl | rfl <;> simp [ClassFacts.flagged,shdr']
+    rcases mf with rfl | rfl | rfl <;> simp [ClassFacts.flagged,shdr]
   · simp [ClassFacts.framed,text,List.isPrefixOf]
   · simp [ClassFacts.straced,text]
 
-private theorem noted_table {k : Std.U32} (mk : k ∈ [0#u32,2#u32,3#u32,4#u32]) (r : Rest) (n : Slice Std.U8) : ClassFacts.Noted (shdr' k 0#u64 r) n 0#u8 :=
+private theorem noted_table {k : Std.U32} (mk : k ∈ [0#u32,2#u32,3#u32,4#u32]) (r : Rest) (n : Slice Std.U8) : ClassFacts.Noted (shdr k 0#u64 r) n 0#u8 :=
   .other (of_table r k mk) (unread r k mk)
 
-private theorem sections_are : obj.sections.val = headers shdr' := by simp [obj]
+private theorem sections_are : obj.sections.val = headers shdr := by simp [obj]
 private theorem classes_are : obj.sec_class.val = [(0#u8 : Std.U8),23#u8,23#u8,23#u8,0#u8,0#u8,0#u8] := by simp [obj]
 private theorem symbols_are : obj.symbols.val.map (·.st_shndx.val) = [0,2,1] := by simp [obj]
 
@@ -387,7 +381,7 @@ private theorem no_group {s : Objects.Section} (ms : s ∈ info.sections.toList)
   rcases ms with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
 
 private theorem listed : BaldStage.Listed obj object info where
-  headers := by rw [sections_are,infos]; simp [headers,shdr']
+  headers := by rw [sections_are,infos]; simp [headers,shdr]
   groups := by
     rw [List.filter_eq_nil_iff.mpr fun s ms => by simp [(no_group ms).1]]
     simp [obj]
@@ -405,7 +399,7 @@ private theorem tidy_ : BaldStage.Tidy object info where
   inside s ms kind := absurd kind (no_group ms).1
 
 private theorem twin : BaldStage.Twin parsed.file obj where
-  sections := by rw [sections_are]; simp [parsed,headers,shdr']
+  sections := by rw [sections_are]; simp [parsed,headers,shdr]
   symbols := by simp [parsed,obj]
   extended := by simp [parsed,obj]
   first := by simp [parsed,obj]
@@ -599,6 +593,7 @@ private theorem file_driven {ring : bald_gc_state.GroupRing} (ran : bald_gc_stat
     rw [left,right,named_by]
     split <;> simp_all
   machine := listed.machine
+  plain := by simp +decide [obj,bald_section_class.features.NameFlags.binary_root,lift]
   ordered := listed.ordered
   asks := listed.asks
   few := listed.few
@@ -610,7 +605,7 @@ private theorem file_driven {ring : bald_gc_state.GroupRing} (ran : bald_gc_stat
     exact ran
   scan := by
     refine ⟨goes,rows,after 7,⟨_,_,_,_,by rw [zero]; simp [work,graph],by rw [zero]; simp [work,graph],prepared⟩,goes_to zero,?_,
-      [0#u32],[0#u32],by rw [zero]; rfl,rfl,?_⟩
+      [0#u32],[0#u32],by rw [zero]; rfl,rfl,?_,fun t _ => by simp [work,after]⟩
     · intro si s at_ frame
       have ms : s ∈ info.sections.toList := by rw [← Array.getElem?_toList] at at_; exact List.mem_of_getElem? at_
       exfalso
@@ -651,7 +646,7 @@ private theorem file_driven {ring : bald_gc_state.GroupRing} (ran : bald_gc_stat
           unfold LinkOrderSweep.owner at own
           obtain ⟨h,at_,own⟩ := Option.bind_eq_some_iff.mp own
           rw [sections_are] at at_
-          rcases n with _ | _ | _ | _ | _ | _ | _ | n <;> simp [headers] at at_ <;> subst at_ <;> simp [shdr'] at own
+          rcases n with _ | _ | _ | _ | _ | _ | _ | n <;> simp [headers] at at_ <;> subst at_ <;> simp [shdr] at own
 
 private theorem named_start : ∀ sym y, info.symbols[sym]? = some y → y.binding ≠ 0 → sym = 2 ∧ y.name = start := by
   intro sym y at_ global
@@ -690,26 +685,6 @@ private theorem shown {n : Place} {old f s name_} (shows : Shows [object] n old 
   rw [shows.index] at at_
   have low := (loaded at_).mp shows.loaded
   exact ⟨zero,rfl,rfl,low.1,low.2,at_⟩
-
-private theorem pins : Pinned [object] (fun n => bound.dropped n.1 n.2 = true) [] fun _ => False where
-  noted n old f s name_ shows := by
-    obtain ⟨_,rfl,rfl,low,high,at_⟩ := shown shows
-    have is := shows.named
-    have name' := congrArg (·[n.2]?) called
-    rw [List.getElem?_map,Array.getElem?_toList,at_,Option.map_some,is] at name'
-    rw [← Array.getElem?_toList,infos] at at_
-    rcases n with ⟨a,n⟩
-    dsimp only at low high at_ name'
-    have rest : Rest := ⟨0#u32,0#u32,0#u32,0#u64,0#u64,0#u64,0#u64⟩
-    have three : n = 1 ∨ n = 2 ∨ n = 3 := by omega
-    rcases three with rfl | rfl | rfl
-    all_goals simp only [List.getElem?_cons_zero,List.getElem?_cons_succ,Option.some.injEq] at at_ name'
-    all_goals subst at_ name'
-    · exact ⟨text 97#u8,shdr 1#u32 6#u64 rest,⟨by simp [SectionPins.bytes,text],rfl,rfl⟩,fun yes => by rw [free rest _ (by simp) _ (by simp)] at yes; exact Bool.noConfusion (ok_injective yes)⟩
-    · exact ⟨text 98#u8,shdr 1#u32 3#u64 rest,⟨by simp [SectionPins.bytes,text],rfl,rfl⟩,fun yes => by rw [free rest _ (by simp) _ (by simp)] at yes; exact Bool.noConfusion (ok_injective yes)⟩
-    · exact ⟨text 99#u8,shdr 1#u32 2#u64 rest,⟨by simp [SectionPins.bytes,text],rfl,rfl⟩,fun yes => by rw [free rest _ (by simp) _ (by simp)] at yes; exact Bool.noConfusion (ok_injective yes)⟩
-  answer _ mem := by cases mem
-  named _ mem := by cases mem
 
 private theorem worded : Worded [object] [parsed] bound [start] defined fun _ => [] where
   finds file old f sym y n w hold row global mw _ leads _ _ := by
@@ -783,7 +758,8 @@ theorem driven : ∃ (ring : bald_gc_state.GroupRing), GcDriven (work ring) [obj
     refer := by simp [work]
     picked := by simp [work]
     plain := by simp [work,spelled]
-    pins := pins
+    pinned := by simp [work]
+    roots := by simp [work]
     worded := worded
     all := by simp [work]
     only_ := by simp [work]
