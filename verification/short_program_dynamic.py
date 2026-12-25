@@ -15,7 +15,7 @@ import subprocess
 import sys
 
 from link_reference_tools import driver_arguments
-from short_program import access_of, headers, position, ptrace, run, segments_of, symbols
+from short_program import access_of, headers, position, ptrace, run, segments_of, symbols, within
 
 # The library has each kind of name that a program can use, and uses some of the program's.
 PROVIDER = """
@@ -691,6 +691,9 @@ def beyond_lld(linker, words, reason):
     libraries = any(w.endswith(".so") for w in words)
     if linker == "lld" and "no hash table" in reason and "--dynamic-linker" in words and not libraries:
         return "a program of LLD without a dynamic section, which crashes in the loader"
+    wrapped = [a for w, a in zip(words, words[1:]) if w == "--wrap"]
+    if linker == "lld" and (m := re.search(r"others can't find (\w+)$", reason)) and m[1] in wrapped:
+        return "COMMON storage for f with --wrap f, which LLD doesn't export"
     if "__wrap_" in reason and any(w.startswith("--wrap") for w in words):
         return "a missing __wrap_ name"
     if reason.endswith("overlapping sections"):
@@ -720,7 +723,7 @@ def part_missing(test, d, flavors):
 
 
 def part_named(test, d, flavors):
-    """By LLD's rules, `--defsym x=y` doesn't give x the visibility of y, and COMMON storage stays when a library has a variable of the name, but grows to its size. An undefined __wrap_f has the binding of f."""
+    """By LLD's rules, `--defsym x=y` doesn't give x the visibility of y, and COMMON storage grows to the size of a library's variable or gives way to it. An undefined __wrap_f has the binding of f."""
     (d / "alias.s").write_text(""".globl hidden, protected
 .hidden hidden
 .protected protected
@@ -784,31 +787,37 @@ f: mov v@GOTPCREL(%rip), %rax
                 for k in flavors:
                     run(test.directory / k / "ld", *flavors[k], *words, "-o", f"tentative.{k}", cwd=d)
                 kept = {k: row(f"tentative.{k}", "v")[0] == "32" for k in flavors}
-                # Bald in LLD mode takes the library's variable if it is strong and has initial values, as GNU ld does.
-                assert kept == {k: k != "bald" or (bind, section) != ("globl", "data") for k in flavors}, (words, kept)
-                assert judge([f"tentative.{k}" for k in flavors], words) == list(kept.values()), words
+                # LLD always keeps the storage, which is its bug #73693. The others take a library's variable with initial values.
+                assert kept == {k: k == "lld" or (bind, section) != ("globl", "data") for k in flavors}, (words, kept)
+                right = judge([f"tentative.{k}" for k in flavors], words)
+                assert right == [k != "lld" or (bind, section) != ("globl", "data") for k in flavors], words
 
 
 def part_renamed(test, d):
-    """Random commands with --wrap and shared libraries by LLD's rules. The Lean linker and the description select the files of LLD, with few exceptions, and
-    the files of both linkers are right, or the reason has a name."""
+    """Random commands with --wrap and shared libraries by LLD's rules. The Lean linker and the description select the files of Bald, with few exceptions, and
+    the files that they write are right. For a file of LLD that isn't, the reason has a name."""
     if "lld" not in test.linkers or "lean" not in test.linkers or int(re.search(r"LLD (\d+)", run(test.directory / "lld" / "ld", "--version").stdout)[1]) < 23:
         return
     names = ["a", "b", "c", "__wrap_a", "__real_a", "__wrap_b", "__real_b"]
-    flavors = {"lld": [], "lean": ["--flavor", "ld.lld"]}
+    flavors = {k: ["--flavor", "ld.lld"] if k == "lean" else [] for k in ("lld", "bald", "lean") if k in test.linkers}
+    if "bald" in flavors:
+        script = d / "bald" / "ld"
+        script.write_text(script.read_text().replace("ld.bfd", "ld.lld"))
 
-    def known(text, wrapped):
-        """Why the description refuses a file of LLD, if each clause that fails has a known reason."""
+    def known(k, text, wrapped):
+        """Why the description refuses a file, if each clause that fails has a known reason."""
         why = set()
-        for part in re.sub(r"^wrong lld: ", "", text).split("; "):
-            if m := re.search(r"others can't find (\w+)$|the row of (\w+)$", part):
-                if (m[1] or m[2]).removeprefix("__real_") not in wrapped:
+        for part in re.sub(r"^wrong \w+: ", "", text).split("; "):
+            if m := re.search(r"others can't find __real_(\w+)$", part):
+                if m[1] not in wrapped:
                     return None
-                why.add("LLD drops __real_f and gives f its binding")
+                why.add("LLD drops __real_f")
             elif "no hash table" in part:
                 why.add("a program of LLD without a dynamic section, which crashes in the loader")
+            elif "wrong value, not" in part:
+                why.add("LLD doesn't report a missing name" if k == "lld" else "Bald keeps a file's own __real_f if only a library has f")
             elif "two definitions of" in part:
-                why.add("LLD doesn't report a second definition of a weak name")
+                why.add("no error for a second definition, since __real_f is weak")
             elif "no reason to ask for" in part:
                 why.add("LLD asks for a name that nothing refers to")
             else:
@@ -843,12 +852,15 @@ def part_renamed(test, d):
                 run("ar", "rcs", f"{name}.a", *files, cwd=folder)
                 words.append(f"{name}.a")
         wrapped = ["a"] + ["b"]*(rng.random() < 0.4)
-        words = [*(f"--wrap={n}" for n in wrapped), *(["-u", rng.choice(names)] if rng.random() < 0.2 else []),
+        words = [*(f"--wrap={n}" for n in wrapped), *(["-u", rng.choice([n for n in names if not n.startswith("__real_")])] if rng.random() < 0.2 else []),
                  *rng.choice([["--dynamic-linker", "/l"], ["--dynamic-linker", "/l", "-pie"], ["-shared"]]), *words]
         theirs = run(test.directory / "lld" / "ld", *words, "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=folder, ok=False).stdout
         theirs = re.findall(r"\bo\d(?=\.o)", theirs)
+        if "bald" in flavors:
+            other = run(test.directory / "bald" / "ld", *words, "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=folder, ok=False).stdout
+            other = re.findall(r"\bo\d(?=\.o)", other)
         ours = [o for o in re.findall(r"mark_(o\d)", run(test.main, "--files", "ld.lld", *words, cwd=folder).stdout) if o not in inside]
-        if ours != theirs:
+        if not within(ours, theirs) or "bald" in flavors and sorted(ours) != sorted(other):
             return ["another order"]
         made = [k for k in flavors if run(test.directory / k / "ld", *flavors[k], *words, "-o", k, cwd=folder, ok=False).returncode == 0]
         if not made:
@@ -857,7 +869,8 @@ def part_renamed(test, d):
         assert len(lines) == len(made), (seed, words)
         found = []
         for k, line in zip(made, lines):
-            why = f"right for {k}" if line.startswith("correct ") else k == "lld" and known(line, wrapped)
+            why = f"right for {k}" if line.startswith("correct ") else "LLD loads a member that nothing refers to" if k == "lld" and ours != theirs \
+                else k != "lean" and known(k, line, wrapped)
             assert why, (seed, words, line)
             found.append(why)
         shutil.rmtree(folder)

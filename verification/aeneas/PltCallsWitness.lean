@@ -69,7 +69,7 @@ theorem opens : ∃ f, File.open bytes none = .ok f ∧ facts f.view = true := b
     · rename_i e; rw [read] at e; cases e; cases h; exact all
     · cases h
 
-def function : SharedSymbol := ⟨"f",none,false,1,2,0,true,false,0x1000,1,false,1⟩
+def function : SharedSymbol := ⟨"f",none,false,1,2,0,true,false,0x1000,1,false,1,false⟩
 def library : SharedFile := ⟨"libf.so",.x86,"libf.so",[],#[function],[],[],none,0,false⟩
 def asked : Global := ⟨"f",.shared 0 0,false,true,true,false,false,0,false⟩
 /-- `call f@PLT`, `mov f@GOTPCREL(%rip), %rax`, `ret`. -/
