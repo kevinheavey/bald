@@ -155,7 +155,7 @@ If both read the command alike, then a file that means this program is correct f
 theorem asked_correct {fs : CoreLink.Files} {j : LinkReference.Command.Job} {src : LinkReference.ScriptSource.State} {o own : Options} {inputs_ : List Input} {p : Selection}
     (opened : (LinkReference.System.opened j : CoreLink.Snapshot _).run fs = .ok (src,o,inputs_)) (informed : LinkReference.System.informed j o inputs_ = .ok own)
     (program_ : (LinkReference.System.program j : CoreLink.Snapshot Selection).run fs = .ok p)
-    {files : Name → Option ByteArray} {words : List String} {c : Command} (read : Command.read files {} words = some c) (same : agrees c own inputs_ p = true)
+    {files : Name → Option ByteArray} {words : List String} {c : Command} (read : Command.of files words = some c) (same : agrees c own inputs_ p = true)
     {b : ByteArray} {extra : List SystemLink.Meaning.Section} {w : Places} {f : File} (found : Passed p b extra w f) : Correct files words b := by
   unfold LinkReference.System.program at program_
   obtain ⟨⟨_,_,_⟩,again,program_⟩ := LinkReference.System.snap_ok.mp program_
