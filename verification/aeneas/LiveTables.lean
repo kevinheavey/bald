@@ -70,7 +70,7 @@ structure Sole (es : List SectionBounds.Edge) (ps : List Part) : Prop where
 
 variable {gc : Bool} {opt : LinkOptions} {i : Input} {ps : List Part} {start : Defn}
 
-private theorem one_part (ids : (ps.map (·.block.id)).Nodup) {p q : Part} (mp : p ∈ ps) (mq : q ∈ ps) (same : p.block.id = q.block.id) : p = q :=
+private theorem twin_part (ids : (ps.map (·.block.id)).Nodup) {p q : Part} (mp : p ∈ ps) (mq : q ∈ ps) (same : p.block.id = q.block.id) : p = q :=
   (List.nodup_map_iff_inj_on (List.Nodup.of_map _ ids)).mp ids p mp q mq same
 
 /-- What the reference keeps is not lost: the owner of a kept follower is kept, and so on up to a section of a group that won. -/
@@ -84,7 +84,7 @@ theorem kept_whole (ids : (ps.map (·.block.id)).Nodup) (owners : Owned gc opt i
     exact this.2.1 (same ▸ gone)
   | @follower p id mp link _ ih =>
     intro q mem same
-    obtain rfl := one_part ids (List.mem_filter.mp (List.mem_filter.mp mem).1).1 mp same
+    obtain rfl := twin_part ids (List.mem_filter.mp (List.mem_filter.mp mem).1).1 mp same
     obtain ⟨o,mo,is⟩ := owners q mem id link
     exact ih o mo is
 
@@ -136,7 +136,7 @@ private theorem source_kept (ids : (ps.map (·.block.id)).Nodup) (owned : ∀ p 
     split at edge
     · rename_i unwind
       simp only [Prod.mk.injEq] at edge
-      obtain rfl := one_part ids here (there mem) (owner.symm.trans (edge.2.trans is.symm))
+      obtain rfl := twin_part ids here (there mem) (owner.symm.trans (edge.2.trans is.symm))
       rw [code] at unwind
       cases unwind
     · rename_i plain
@@ -159,7 +159,7 @@ private theorem source_kept (ids : (ps.map (·.block.id)).Nodup) (owned : ∀ p 
     | true => exact absurd inside (lone.groups q here h g mg)
   · obtain ⟨b,mb,link,same⟩ := ordered_edge.mp edge
     obtain ⟨q,here,rfl,_⟩ := part mb
-    obtain rfl := one_part ids here (there mem) (same.trans is.symm)
+    obtain rfl := twin_part ids here (there mem) (same.trans is.symm)
     obtain ⟨o,mo,eq⟩ := owners q mem x link
     refine ⟨o,mo,?_,eq⟩
     cases h : o.block.unwind with
@@ -221,7 +221,7 @@ theorem live_of_tables {d : Demand} {us : List (Parsed σ)} {m : Match}
           intro q kept code is
           obtain ⟨mem,_⟩ := List.mem_filter.mp mb
           obtain ⟨p,here,rfl⟩ := List.mem_map.mp (show b ∈ ps.map Part.block from mem)
-          obtain rfl := one_part ids (List.mem_filter.mp (List.mem_filter.mp kept).1).1 here is
+          obtain rfl := twin_part ids (List.mem_filter.mp (List.mem_filter.mp kept).1).1 here is
           exact first q kept code (.retained keep)
         | edge before edge ih =>
           intro q mem code is n real e
