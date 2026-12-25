@@ -239,17 +239,31 @@ impl<'link> Rewriter<'_, 'link> {
         groups: Vec<std::ops::Range<usize>>,
         sections: &mut Overrides<'link>,
     ) -> Result<()> {
+        let results: Vec<_> =
+            par.into_iter(groups).with_max_len(1).map_par(|par, group| self.rewrite_group(par, group)).collect();
         // Keep the first error in section order, as in the serial path.
-        let results: Vec<_> = par
-            .into_iter(groups)
-            .with_max_len(1)
-            .flat_map_iter(std::convert::identity)
-            .filter_map_par(|par, index| match self.rewrite(par, index) {
-                Ok(None) => None,
-                result => Some(result),
-            })
-            .collect();
-        results.into_iter().try_for_each(|result| self.accept(sections, result))
+        for group in results {
+            for result in group {
+                self.accept(sections, result)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// What `rewrite` gives for these sections, except for those that stay as the file has them.
+    fn rewrite_group(
+        self,
+        par: &bald_par::Par,
+        group: std::ops::Range<usize>,
+    ) -> Vec<Result<Option<Rewritten<'link>>>> {
+        let mut results = Vec::new();
+        for index in group {
+            let result = self.rewrite(par, index);
+            if !matches!(result, Ok(None)) {
+                results.push(result);
+            }
+        }
+        results
     }
 
     #[inline(always)]

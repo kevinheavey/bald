@@ -429,16 +429,46 @@ def bald_par.eachAt {α β : Type} (f : Nat → α → Result β) : Nat → List
     let ys ← bald_par.eachAt f (n+1) xs
     ok (y :: ys)
 
-def rayon.iter.map.Map.Insts.RayonIterParallelIterator {I F R Item : Type} (inst : rayon.iter.ParallelIterator I Item)
-    (fn : core.ops.function.Fn F Item R) : rayon.iter.ParallelIterator (rayon.iter.map.Map I F) R where
+/-- What `map` runs on each run of items: a closure on every item, or for `map_par` one that also gets a `Par`. -/
+class bald_par.Maps (Closure : Type) (F Item R : outParam Type) where
+  run : Closure → F → bald_par.Par → Nat → List Item → Result (List R)
+
+instance {F Item R : Type} : bald_par.Maps (core.ops.function.Fn F Item R) F Item R where
+  run fn f _ _ := bald_par.each (fn.call f)
+
+@[simp] theorem bald_par.maps_each {F Item R : Type} (fn : core.ops.function.Fn F Item R) (f : F) (par : bald_par.Par) :
+    bald_par.Maps.run fn f par = fun _ => bald_par.each (fn.call f) := rfl
+
+/-- The closure that `map_par` gives to `map`. -/
+structure bald_par.Nested (F Item R : Type) where
+  fn : core.ops.function.Fn F (bald_par.Par × Item) R
+
+/-- Each item has its own way to run the work nested in its call. -/
+instance {F Item R : Type} : bald_par.Maps (bald_par.Nested F Item R) F Item R where
+  run fn f par := bald_par.eachAt fun k x => fn.fn.call f (par.child k,x)
+
+def rayon.iter.map.Map.Insts.RayonIterParallelIterator {Closure I F R Item : Type} [maps : bald_par.Maps Closure F Item R]
+    (inst : rayon.iter.ParallelIterator I Item) (fn : Closure) : rayon.iter.ParallelIterator (rayon.iter.map.Map I F) R where
   drive i := do
     let items ← inst.drive i.base
-    items.mapRuns fun _ => each (fn.call i.f)
+    items.mapRuns (maps.run fn i.f items.par)
 
-def rayon.iter.map.Map.Insts.RayonIterIndexedParallelIterator {I F R Item : Type}
-    (inst : rayon.iter.IndexedParallelIterator I Item) (fn : core.ops.function.Fn F Item R) :
+def rayon.iter.map.Map.Insts.RayonIterIndexedParallelIterator {Closure I F R Item : Type} [maps : bald_par.Maps Closure F Item R]
+    (inst : rayon.iter.IndexedParallelIterator I Item) (fn : Closure) :
     rayon.iter.IndexedParallelIterator (rayon.iter.map.Map I F) R :=
   ⟨rayon.iter.map.Map.Insts.RayonIterParallelIterator inst.ParallelIteratorInst fn⟩
+
+structure bald_par.ParIteratorExt (Self Item : Type) where
+  ParallelIteratorInst : rayon.iter.ParallelIterator Self Item
+
+def bald_par.ParIteratorExt.Blanket {Self Item : Type} (inst : rayon.iter.ParallelIterator Self Item) :
+    bald_par.ParIteratorExt Self Item := ⟨inst⟩
+
+def bald_par.ParIteratorExt.map_par.closure.Insts.CoreOpsFunctionFnTupleClause0_Clause0_ItemR {F Item R : Type} (_ : Type)
+    (fn : core.ops.function.Fn F (bald_par.Par × Item) R) : bald_par.Nested F Item R := ⟨fn⟩
+
+def bald_par.ParIteratorExt.map_par.default {Self F R Item : Type} (_ : bald_par.ParIteratorExt Self Item)
+    (_ : core.ops.function.Fn F (bald_par.Par × Item) R) (i : Self) (f : F) : Result (rayon.iter.map.Map Self F) := ok ⟨i,f⟩
 
 /-- An item and its copy are one value here. -/
 def rayon.iter.ParallelIterator.copied.default {Self T Item : Type} (_ : rayon.iter.ParallelIterator Self T) (_ : core.marker.Copy T)
@@ -803,12 +833,6 @@ def unzip.default {Self A B FromA FromB : Type} (inst : rayon.iter.ParallelItera
   ok (a,b)
 
 end rayon.iter.ParallelIterator
-
-structure bald_par.ParIteratorExt (Self Item : Type) where
-  ParallelIteratorInst : rayon.iter.ParallelIterator Self Item
-
-def bald_par.ParIteratorExt.Blanket {Self Item : Type} (inst : rayon.iter.ParallelIterator Self Item) :
-    bald_par.ParIteratorExt Self Item := ⟨inst⟩
 
 /-- `for_each` for a closure that writes its items and has its own way to run the work nested in each call. -/
 def bald_par.ParIteratorExt.for_each_par.default {Self F Item Back : Type} [lends : Lends Self Back] (ext : bald_par.ParIteratorExt Self Item)

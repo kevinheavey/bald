@@ -1388,7 +1388,7 @@ One session has everything that is left. Bald never removes single fragments.
   the reference's part in its edited copy, if `is_mergeable` accepts the section and `stored` in `bald-input-types` reads it.
   Bald decompresses no loaded section unless
   it has SHF_COMPRESSED, so merged ones have no entry in `decompressed`. `kept_exact` in
-  [SectionKept](../verification/aeneas/SectionKept.lean) proves the test for this. `loaded_kept` in [ContentsRefuse](../verification/aeneas/ContentsRefuse.lean) proves that the serial loop of `parse_for_link` makes no new contents for one. The parallel path is not translated.
+  [SectionKept](../verification/aeneas/SectionKept.lean) proves the test for this. `loaded_kept` in [ContentsRefuse](../verification/aeneas/ContentsRefuse.lean) proves that `rewrite` makes no new contents for one. The serial loop of `parse_for_link` and its parallel path (`group_makes`) keep only what `rewrite` returns.
 - Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed`. `rested_of_shelves` gives `rests_of_names` the rows
   of the grouped route, for any number of batches, and `shelves_of_routed` gets the shards for it from `dedup_in_batches` or from `scan` and `dedup`. What is left
   is in `prescan_grouped` and `finish_merge_dedup`, their callers. `prescan_grouped` translates, but a theorem about it needs `merge_names`, which has an entry of its own.
