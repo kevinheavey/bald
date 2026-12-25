@@ -93,7 +93,7 @@ class ChangedProofs(unittest.TestCase):
         """The example link is in no catalog, and imports the linker through other modules."""
         script = load()
         found = script.dependents({"verification/LinkReferenceEquivalence.lean"}, script.modules())
-        self.assertIn("SystemExampleLinked", found)
+        self.assertIn("SystemExampleWitness", found)
         self.assertNotIn("LinkReferenceEquivalence", found)
         self.assertEqual(script.dependents({"scripts/changed-proofs.py"}, script.modules()), [])
 
@@ -104,8 +104,8 @@ class ChangedProofs(unittest.TestCase):
         suites = {command.split()[-1]: (read, script.programs(files, known)) for command, read, files in script.suites(known, depends)
                   if "check-relr-proof.sh" in command}
         self.assertEqual(set(suites), {"--static", "--dynamic"})
-        for option, named, other in (("--static", "replaced_link.py", "SystemExampleLinked.lean"),
-                                     ("--dynamic", "SystemExampleLinked.lean", "replaced_link.py")):
+        for option, named, other in (("--static", "replaced_link.py", "SystemExampleWitness.lean"),
+                                     ("--dynamic", "SystemExampleWitness.lean", "replaced_link.py")):
             read, files = suites[option]
             self.assertLessEqual({"bald-elf", "bald-elf-relr"}, read)
             self.assertLessEqual({f"verification/{named}", "verification/link_reference.py", "verification/LinkReferenceEquivalence.lean"}, files)
