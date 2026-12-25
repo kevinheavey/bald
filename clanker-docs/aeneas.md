@@ -1937,7 +1937,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
 - [IpltJump](../verification/aeneas/IpltJump.lean): by `jumps`, a stub of an indirect function on x86-64 (`x86_64_iplt_jump`) is code that jumps to the address
   in its word, as the claim about whole links says it (`Layout.Jumps`), wherever the loader puts the output. By `disp32_exact` in
   [StubReach](../verification/aeneas/StubReach.lean), the check that Bald makes before it writes the stubs passes exactly if all of them reach all words. Left out:
-  the stubs of `-z retpolineplt`, which the claim does not have. Not translated: `write_iplt`, which copies each stub to its place.
+  the stubs of `-z retpolineplt`, which the claim does not have. By `entered`, the claim's own test of a PLT entry (`Case.entry`) finds the word of such a stub. Not translated: `write_iplt`, which copies each stub to its place.
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in

@@ -300,6 +300,10 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
   program registers are found, whatever their order (`registered_of_follows`).
 - [UnwindWritten](../verification/UnwindWritten.lean): the claim finds the record of a function where the linker put it (`written_of_copied`), if the record and its
   header are copies of those of the inputs and their references lead to the right places (`Copied`). By `fine_distance`, a field with the distance to a symbol does.
+- [PltWritten](../verification/PltWritten.lean): code that jumps through a word, perhaps behind `endbr64`, is an entry of the PLT for the claim (`entry_exact`), and a word
+  that the loader fills at the first call is ready if it leads to code that names its relocation and goes to the start of the PLT (`lazily_exact`). These are the forms that Bald
+  writes to `.plt`, `.plt.sec` and `.iplt` on x86-64. That it does is proved for `.iplt` (`IpltJump.entered`). For the others there is only
+  [the older proof](dyn-plt-x86.md), which reads the compiled code of the writers.
 - [UnwindDelivers](../verification/UnwindDelivers.lean): the condition `unwinding` of `Means` follows from `Lists` (`delivers_of_lists`), if only kept
   sections have an address. So the claim does not ask for it.
 

@@ -1918,7 +1918,7 @@ modules = { Straight = [], FrameRoom = ["table_size_exact", "settle_exact"] }
 [x86-retpoline]
 roots = ["crate::x86_64_iplt_jump"]
 cases = "IpltJumpCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], IpltJump = ["jump_exact", "jumps"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], IpltJump = ["jump_exact", "jumps", "entered"] }
 
 [output-plt]
 roots = ["crate::reach::disp32"]
