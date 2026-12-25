@@ -25,6 +25,8 @@ structure Selection where
   atoms : Array Atom
   /-- The files that the command names itself, by their place in the link. Archives supply the others. -/
   named : HashSet Nat := {}
+  /-- Memory in which a linker script puts constants beside variables, from the first address to the second. -/
+  mixed : List (Nat × Nat) := []
 
 def Selection.plan (p : Selection) : Plan := {options := p.options, link := p.link, atoms := p.atoms}
 
@@ -162,8 +164,8 @@ def has (a : Nat) (code : List Nat) : Bool :=
 /-- The address that four bytes at the end of an instruction lead to. -/
 def leads (a : Nat) : Option Nat := (c.displacement a 4).map fun d => (((a+4 : Nat) : Int)+d) % 2^64 |>.toNat
 
-/-- A segment that the program can write has some of these bytes. A linker script can put constants and variables on one page, so nothing is said about it then. -/
-def writable (a n : Nat) : Bool := c.options.script.isNone &&
+/-- A segment that the program can write has some of these bytes. With a linker script, `mixed` doesn't count. -/
+def writable (a n : Nat) : Bool := (c.options.script.isNone || !c.program.mixed.any fun (x,y) => x ≤ a && a+n ≤ y) &&
   c.view.access.any fun (s,f,_) => s.kind == 1 && f &&& 2 != 0 && s.vaddr < a+n && a < s.vaddr+s.memsz
 
 theorem writable_plain (plain : c.options.script = none) (a n : Nat) : c.writable a n =

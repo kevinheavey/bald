@@ -360,7 +360,8 @@ def finish (m : Machine) (before e : Env) (cmd : Script.Command) (o : Output) (m
   let env := {s.env with body := none, sections := (o.name,sec)::e.sections}
   let s := {s with sections := s.sections.push row, segments := s.segments.push s.tags, env
                    thread := if tls then at_.addr+size else s.thread}
-  if tls && w.zero then {s with env := {env with dot := before.dot, banks := e.banks, loads := e.loads}} else
+  -- Zero-filled TLS data takes no memory, but its alignment counts, as in GNU ld.
+  if tls && w.zero then {s with env := {env with dot := if size == 0 then before.dot else at_.addr, banks := e.banks, loads := e.loads}} else
   let charged := do
     let banks ← Script.Load.charge at_.target size w.zero (← Script.spend e cmd at_.addr (at_.addr+size))
     return (banks,← Script.Load.store e.loads at_.target size w.zero e.later.isNone)

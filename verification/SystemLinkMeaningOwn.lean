@@ -9,7 +9,7 @@ open Std Relr.Elf
 open CoreLink (bind_ok)
 
 /-- The program behind a plan of our own link, without the layout. -/
-def Selection.ofPlan (p : Plan) (named : List Nat) : Selection := ⟨p.options,p.link,p.atoms,.ofList named⟩
+def Selection.ofPlan (p : Plan) (named : List Nat) : Selection := ⟨p.options,p.link,p.atoms,.ofList named,[]⟩
 
 /-- The dynamic symbol of each exported name, by its name and version. -/
 def exportRows (p : Selection) (v : View) (b : ByteArray) (count : Nat) : HashMap Key Nat :=

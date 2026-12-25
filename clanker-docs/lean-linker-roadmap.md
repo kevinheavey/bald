@@ -2428,6 +2428,9 @@ Seeds from 4,000,000 on have tables for stack traces, too.
 - **Weak, tentative and strong definitions of one name.** GNU ld searches a group again only if a new name is missing.
 - **A global definition in a `.debug_*.dwo` section** with SHF_EXCLUDE. Bald doesn't look for these, because every object of `-gsplit-dwarf=single`
   has such sections. No compiler defines a symbol there.
+- **An optional name in data and in the GOT of a program at a fixed address.** GNU ld, LLD and Bald put zero into the word of data, although the loader looks for the
+  name for the GOT entry or the call. If a library that is loaded later has it, the program sees two answers. The claim wants one. Open: should it allow this, or should Bald
+  ask for the word, too?
 
 Tables for stack traces (`.sframe`) are covered now: `traceable` in [Means](../verification/SystemLinkMeaning.lean) says what the joined table has to tell
 about each function. What it says about the PLT is not checked, only that it is not about other code.
@@ -2440,9 +2443,6 @@ of the reference meet it in thousands of random links. No theorem about Bald use
 **Next**
 - `--defsym` for the name of a tentative definition, which the reference refuses. Compilers make none without `-fcommon`.
 - With `--as-needed`, the reference names a library that defines `n` of `--defsym x=n`. GNU ld and Bald leave it out if nothing else needs it.
-- In a program at a fixed address, GNU ld, LLD and Bald put zero into a word of data for an optional name that nothing in the link defines, but the file
-  can still ask the loader for that name for a GOT entry or a call. The claim refuses such a file if something needs the section with the word. Either it has
-  to allow what all three do, or Bald has to ask for the word, too.
 - Names that a script itself reads: the reference asks for them from the start, GNU ld where `-T` stands.
 - `Follows` for scripts with MEMORY, PHDRS, AT and fill patterns, and an example of it that the kernel checks.
 - A section with SHF_LINK_ORDER that defines a global name and leaves with its group: stream 81 will let Bald refuse such a link, and then

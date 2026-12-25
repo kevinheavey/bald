@@ -692,7 +692,7 @@ def boundaries : List (String × Nat) :=
   let names := {q.form with lld := q.lld}.names
   (registerNames q.machine).map (·,2) ++ if q.source.isSome then
     -- In GNU ld, only its own script has `__executable_start`.
-    names.filter fun (n,_) => Resolved.scriptNames.contains n && (q.lld || n != "__executable_start") else names
+    names.filter fun (n,_) => Resolved.scriptNames.contains n && (q.lld || n != "__executable_start" || q.source.any (·.adds)) else names
 
 /-- Names that no library supplies, because the layout gives them. -/
 def supplied : Outlook := ⟨HashSet.ofList (q.boundaries.map (·.1) ++ q.assigned ++ q.offers),q.lld⟩

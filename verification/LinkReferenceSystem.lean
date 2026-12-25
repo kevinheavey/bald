@@ -74,7 +74,7 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
   let text' := text.or (if l.starts.isEmpty && l.magic == .demand || j.finish.loadedOnly then none else some (standard base l.magic))
   let script ← match text' with
     | none => pure none
-    | some t => some <$> Disk.lift (readScript t base)
+    | some t => (fun (roots,s) => some (roots,{s with adds := s.adds || text.isNone})) <$> Disk.lift (readScript t base)
   if l.erratum843419 && machine != .aarch64 then Disk.fail "--fix-cortex-a53-843419 requires AArch64"
   if text.isNone && j.options.orphanPolicy.any (· != .place) then
     Disk.fail s!"--orphan-handling is not supported for {j.kind.describe}"
@@ -113,9 +113,9 @@ def settings [Disk m] (j : Job) (machine : SystemLink.Machine) (text : Option St
       | .pie => l.interpreter.or (if j.options.flavor == some .lld then none else some SystemLink.nominalLoader)
       | _ => none
     soname := l.soname.map SystemLink.named
-    -- Only GNU ld's own script names `_start`. Another one without ENTRY starts at `start`, if there is such a name.
+    -- Only GNU ld's own script names `_start`, to which INSERT adds. Another one without ENTRY starts at `start`, if there is such a name.
     entry := if j.explicitEntry then some (name j.options.start) else
-      ((script.bind fun (roots,_) => roots.entries.getLast?).map name).or (if text.isSome && !lld then some "start" else none)
+      ((script.bind fun (roots,_) => roots.entries.getLast?).map name).or (if !lld && script.any (!·.2.adds) then some "start" else none)
     needsEntry := j.explicitEntry
     init := SystemLink.named l.init, fini := SystemLink.named l.fini
     undefined := (j.options.forced ++ (script.elim [] fun (roots,_) => roots.externals)).map name
@@ -487,7 +487,7 @@ def program [Disk m] (j : Job) : m SystemLink.Meaning.Selection := do
   Disk.lift do
     let (fate,index) ← SystemLink.settleNames (← informed j o inputs) inputs
     let (fate,atoms) ← SystemLink.trim inputs fate index
-    return ⟨fate.options,fate.link,atoms.toArray,.ofList (named inputs fate.link)⟩
+    return ⟨fate.options,fate.link,atoms.toArray,.ofList (named inputs fate.link),[]⟩
 
 /-- Stages 1 to 4: everything up to the finished layout. -/
 def plan [Disk m] (j : Job) : m (SystemLink.Image × LinkFinish.Stage × Command.Notes) := do

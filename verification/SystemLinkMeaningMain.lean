@@ -43,16 +43,18 @@ def failuresOr (p : Selection) (w : Places) (b : ByteArray) (extra : List Sectio
   return (Case.unusual c).map ("unusual "++·)
 
 def judge (x : Image) (p : Selection) (freedom : Compare.Freedom) (path : String) : IO (Result (List String)) := do
+  -- The search looks for constants in memory that the program can write, too. The check decides whether they may be there.
+  let wide := {p with mixed := [(0,2^64)]}
   if path == "own" then
     return do
       let b ← x.emit
       failuresOr p (ofLayout x p (← View.read b x.machine x.startup) b) b
   let b ← IO.FS.readBinFile path
   let judged := fun (r : Result (Places × List Section)) => r >>= fun (w,extra) => failuresOr p w b extra
-  let first := judged (← locate x p freedom path b)
+  let first := judged (← locate x wide freedom path b)
   -- What a script says is about all sections in the file, and a map has them.
   if p.options.script.isSome && !(first matches .ok []) then
-    let second := judged (← locate x p freedom path b true)
+    let second := judged (← locate x wide freedom path b true)
     if second matches .ok [] then return second
   return first
 

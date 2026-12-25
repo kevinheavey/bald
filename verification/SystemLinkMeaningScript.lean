@@ -17,7 +17,7 @@ structure Room where
   stray : Option String := none
   addr : Nat := 0
   align : Nat := 1
-  /-- Where the location counter is behind each description of input sections. -/
+  /-- Where the location counter is behind each description of input sections, one for each in the statement. -/
   dots : List Nat := []
   /-- The input sections that no description takes, and that are here. -/
   more : List Member := []
@@ -61,31 +61,48 @@ def inputOrder (sorted : Bool) (ms : List Member) : Bool :=
     | some a, some b => a < b
     | _, _ => (!sorted || (c.data i).name == (c.data j).name) && c.earlier j i) atoms
 
-/-- One section behind another: at the next address that suits it. Behind something that the linker writes itself, it can be further away. -/
-def packed (sub : Option Nat) (w : Nat × Bool) (m : Member) : Option (Nat × Bool) := match c.fixed m with
-  | none => some (w.1,w.2 || m.size != 0)
+/-- One section behind another, at the next address that suits it. It can be further away if `gap` says that something of the linker is in between, or behind
+constants that the linker joined. `slack` is how much memory these can still take. -/
+def packed (sub : Option Nat) (gap : Nat → Nat → Bool) : Nat × Nat → Member → Option (Nat × Nat) := fun (dot,slack) m => match c.fixed m with
+  | none => some (dot,slack)
   | some a =>
-    let next := alignUp w.1 (sub.getD m.align)
-    if a == next || w.2 && next ≤ a && a % sub.getD m.align == 0 then some (a+m.size,w.2) else none
+    let next := alignUp dot (sub.getD m.align)
+    if a == next then some (a+m.size,slack) else
+    if next ≤ a && a % sub.getD m.align == 0 && (a ≤ next+slack || gap dot a) then some (a+m.size,slack-(a-next)) else none
 
-/-- Sections in a row, from `dot` to `stop`. With `open_`, there can be more than the inputs have. -/
-def packedTo (sub : Option Nat) (open_ : Bool) (dot stop : Nat) (ms : List Member) : Bool :=
-  (ms.foldlM (c.packed sub) (dot,open_)).any fun (last,more) => last == stop || more && last ≤ stop
+/-- Sections in a row, from `dot` to `stop`. Joined constants of the whole output section can be where the first of them would be. -/
+def packedTo (sub : Option Nat) (gap : Nat → Nat → Bool) (joined dot stop : Nat) (ms : List Member) : Bool :=
+  let slack := if ms.any fun m => (c.fixed m).isNone then joined else 0
+  (ms.foldlM (c.packed sub gap) (dot,slack)).any fun (last,slack) => last ≤ stop && (stop ≤ last+slack || gap last stop)
+
+/-- The most memory that constants of these sections take after the linker joined them. -/
+def roomFor (ms : List Member) : Nat := ((ms.filter fun m => (c.fixed m).isNone).map fun m => m.size+m.align).sum
 
 /-- What only the linker writes. A description can name it. -/
 def linkerMade : List String := reserved ++ [".plt.got",".iplt",".igot",".igot.plt",".rela.iplt",".rela.got",".rela.data",".rela.text",".rela.bss",".rela.init",".rela.ifunc",
   ".note.gnu.build-id",".note.gnu.property",".eh_frame",".data.rel.ro"]
 
+/-- The linker can have put its own section of this name between these addresses. The first names also fit usual descriptions of input sections, such as `.data.*`, so
+the file has to have such contents there. -/
+def made (name : String) (a b : Nat) : Bool :=
+  let table := fun (start size : Nat) => match c.view.tags.lookup start, c.view.tags.lookup size with
+    | some s, some n => s < b && a < s+n
+    | _, _ => false
+  if name == ".data.rel.ro" then c.view.entries.any fun e => a ≤ e.site && e.site < b && c.view.machine.request e.code == some .copy else
+  if name.startsWith ".rela." then table 7 8 || table 23 2 || c.places.startup.any fun (s,e) => s < b && a < e else
+  if name == ".note.gnu.build-id" then c.options.buildId.isSome else
+  if name == ".note.gnu.property" then c.view.segments.any fun s => s.kind == 0x6474e553 && a ≤ s.vaddr && s.vaddr < b else true
+
 /-- A name that the program or the loader reads has the value of the script. -/
 def agrees (name : String) (v : Nat) : Bool := (c.places.edge[name]?).all (· == v)
 
-/-- The linker's own contents can be in this place. -/
-def opened : Item → Bool
-  | .select s => linkerMade.any fun n => s.patterns.any (Script.Pattern.test n)
+/-- The linker's own contents that a description takes can be between these addresses. -/
+def opened (s : Item) (a b : Nat) : Bool := match s with
+  | .select s => linkerMade.any fun n => s.patterns.any (Script.Pattern.test n) && c.made n a b
   | _ => false
 
 /-- Run one statement inside of an output section. -/
-def inside (x : Context) (sub : Option Nat) (e : Relr.Dynamic.Script.Env) (dots : List Nat) : Item × Scripted.Part → Option (Relr.Dynamic.Script.Env × List Nat)
+def inside (x : Context) (sub : Option Nat) (joined : Nat) (e : Relr.Dynamic.Script.Env) (dots : List Nat) : Item × Scripted.Part → Option (Relr.Dynamic.Script.Env × List Nat)
   | (_,.item (.assign a)) => do
     if a.provide && (e.symbols.lookup a.name).isSome then return (e,dots)
     let v ← value x e 1 a.value
@@ -94,37 +111,38 @@ def inside (x : Context) (sub : Option Nat) (e : Relr.Dynamic.Script.Env) (dots 
   | (_,.item (.check t _)) => do guard (← Scripted.holds x e 1 t); return (e,dots)
   | (_,.item (.bytes n t)) => do
     let v ← value x e.forData 1 t
-    guard ((c.number e.dot n).all (· == v.1 % 2^(8*n)))
+    guard ((c.number e.dot n).any (· == v.1 % 2^(8*n)))
     return ({e with dot := e.dot+n},dots)
   | (s,.members ms) => do
-    guard (c.packedTo sub (opened s) e.dot (← dots.head?) ms && c.inputOrder (s matches .select {keys := _::_, ..}) ms)
+    guard (c.packedTo sub (c.opened s) joined e.dot (← dots.head?) ms && c.inputOrder (s matches .select {keys := _::_, ..}) ms)
     return ({e with dot := dots.headD 0},dots.drop 1)
   | _ => some (e,dots)
 
 /-- Run the statement for an output section. It starts at the next address with the alignment that its contents ask for. What the linker writes
-itself can ask for more, and so can thread-local storage, which starts with the largest alignment of all of it. -/
+itself can ask for more, and thread-local storage starts with the largest alignment of all of it. -/
 def output (x : Context) (e : Relr.Dynamic.Script.Env) (r : Room) (o : Scripted.Output) (parts : List Scripted.Part) : Option Relr.Dynamic.Script.Env := do
   let number := fun (t : Option Tree) => match t with | none => some none | some t => (value x e 1 t).map fun v => some v.1
   let sub ← number o.subalign
   let ms := (parts.flatMap fun | .members ms => ms | _ => []) ++ r.more
   let least := (ms.filter fun m => (c.fixed m).isSome).foldl (fun n m => max n (sub.getD m.align)) ((← number o.align).getD 1)
-  let more := linkerMade.contains o.name || o.items.any opened || ms.any fun m => m.tls || (c.fixed m).isNone
-  guard (r.align == least || more && least < r.align && r.align ≤ 4096 && 2^r.align.log2 == r.align)
+  let more := linkerMade.contains o.name || o.items.any (c.opened · r.addr r.stop) || ms.any fun m => m.tls || (c.fixed m).isNone
+  let most := (c.program.atoms.toList.filter (·.data.tls)).foldl (fun n a => max n a.data.align) 4096
+  guard (r.align == least || more && least < r.align && r.align ≤ most && 2^r.align.log2 == r.align)
   guard (r.addr == alignUp ((← number o.address).getD e.dot) r.align)
   let made := fun (stop : Nat) => (o.name,(⟨r.addr,r.addr,stop-r.addr,r.align⟩ : Relr.Dynamic.Script.Section))::e.sections
-  let (w,_) ← ((o.items.zip parts).foldlM (init := ({e with dot := r.addr, body := some o.name, sections := made r.addr},r.dots)) fun (w,d) p => c.inside x sub w d p)
-  guard (c.packedTo sub (linkerMade.contains o.name) w.dot r.stop r.more && c.inputOrder false r.more)
-  -- An empty section doesn't move what comes behind it, and neither does thread-local storage that has no memory.
-  let dot := if r.stop == r.addr || ms.any (·.tls) && ms.all (·.zero) then e.dot else r.stop
+  let (w,_) ← ((o.items.zip parts).foldlM (init := ({e with dot := r.addr, body := some o.name, sections := made r.addr},r.dots)) fun (w,d) p => c.inside x sub (c.roomFor ms) w d p)
+  guard (c.packedTo sub (fun a b => linkerMade.contains o.name && c.made o.name a b) (c.roomFor ms) w.dot r.stop r.more && c.inputOrder false r.more)
+  -- An empty section doesn't move what comes behind it. Thread-local storage without memory only moves it to its own start.
+  let dot := if r.stop == r.addr then e.dot else if ms.any (·.tls) && ms.all (·.zero) then r.addr else r.stop
   return {w with body := none, dot, sections := made r.stop}
 
 /-- Run one statement. -/
 def statement (x : Context) (e : Relr.Dynamic.Script.Env) (r : Room) : Step → Option Relr.Dynamic.Script.Env
   | .assign a => do
     if a.provide && (e.symbols.lookup a.name).isSome then return e
-    -- The linker chooses the first page of the data so that the part to protect ends with a page.
+    -- The linker chooses the first page of the data so that the part to protect ends with a page. It is not the page of what comes before.
     if a.name == "." && mentions ["DATA_SEGMENT_ALIGN","DATA_SEGMENT_RELRO_END"] a.value then
-      guard (e.dot ≤ r.addr && r.addr ≤ e.dot+2*x.page)
+      guard ((if mentions ["DATA_SEGMENT_ALIGN"] a.value then alignUp e.dot x.page else e.dot) ≤ r.addr && r.addr ≤ e.dot+2*x.page)
       return {e with dot := r.addr}
     let v ← value x e 1 a.value
     guard (a.name == "." || c.agrees a.name v.1)
@@ -157,10 +175,37 @@ def obeys (src : Scripted.Source) (w : Course) : Bool :=
   left.all (fun m => m.size == 0 || (c.fixed m).isNone || w.rooms.any (·.more.contains m)) &&
   (c.course x left start steps w.rooms).any fun e => w.final == ⟨e.symbols ++ values,e.sections⟩
 
+/-- `pages` of `Means`, but segments can share a page if it is the same one of the file. The kernel maps the later one over the other, so that one needs all rights of the first. -/
+def adjoined : Bool :=
+  let loads := c.view.access.filter (·.1.kind == 1)
+  loads.all (fun (s,_) => s.offset % 4096 == s.vaddr % 4096 && s.vaddr+s.memsz ≤ 2^47) &&
+  ((loads.zip (loads.drop 1)).all fun ((s,f,_),(t,g,_)) => alignUp (s.vaddr+s.memsz) 4096 ≤ t.vaddr/4096*4096 ||
+    s.vaddr+s.memsz ≤ t.vaddr && s.vaddr+t.offset == t.vaddr+s.offset && s.filesz == s.memsz && g &&& f == f) &&
+  [2,7,0x6474e552].all fun kind => (c.view.segments.filter (·.kind == kind)).length ≤ 1
+
+/-- Where output sections start that have only space, which a script asked for. The linker makes them writable. -/
+def spaces : List Step → List Room → List Nat
+  | s::steps, r::rooms => if r.stray.isSome then spaces (s::steps) rooms else (match s with
+    | .output o ps => if r.addr < r.stop && !linkerMade.contains o.name && ps.all (· matches .members [] | .item _) then [r.addr] else []
+    | _ => []) ++ spaces steps rooms
+  | _, _ => []
+
+/-- The memory in which constants can be writable. A linker starts a new segment for variables, but not if they begin on a page with something else, and not for
+constants behind them. So this is a segment from its first variable on, or all of it if there is something before that variable on its page. -/
+def beside (src : Scripted.Source) (w : Course) : List (Nat × Nat) :=
+  let variables := (c.present.filterMap fun (i,base) => if (c.data i).writes && (c.data i).size != 0 then some base else none) ++ c.view.entries.map (·.site) ++
+    (c.view.segments.filter (·.kind == 2)).map (·.vaddr) ++ (c.places.edge["_GLOBAL_OFFSET_TABLE_"]?).toList ++ (c.view.tags.lookup 3).toList ++ spaces (c.shares src).1 w.rooms
+  c.view.access.flatMap fun (s,f,_) => if s.kind != 1 || f &&& 2 == 0 then [] else
+    match (variables.filter fun a => s.vaddr ≤ a && a < s.vaddr+s.memsz).min? with
+    | none => []
+    | some v => [(if w.rooms.any fun r => r.addr < v && v-v%c.options.pageSize < r.stop then s.vaddr else v,s.vaddr+s.memsz)]
+
 /-- The conditions of `Means` with what the script says instead of the usual rules: which names it gives to limits of the image, in which order constructors run,
 whether a part of the data is protected after the start, and where the program starts if the script names no symbol. -/
 def conditionsWith (src : Scripted.Source) (w : Course) : List (String × Bool) :=
   let own := src.assignments.map (·.1.name)
+  let obeys := c.obeys src w
+  let c : Case := {c with program := {c.program with mixed := c.beside src w}}
   let bare : Case := {c with
     places := {c.places with edge := c.places.edge.filter fun name _ => !own.contains name &&
       !(c.link.source.index[name]?).any fun k => c.place k matches .layout false}
@@ -177,18 +222,19 @@ def conditionsWith (src : Scripted.Source) (w : Course) : List (String × Bool) 
     | "section ranges" => bare.ranges
     -- With a script, a program can also have nothing to load.
     | "program headers" => v || c.view.access.all (·.1.kind != 1)
+    | "pages" => c.adjoined
     | "constructors" => arrays_
     | "entry point" => v && entry
     -- With --gc-sections, GNU ld only leaves unwind records in the file that the script keeps.
     | "unwinding" => v || c.options.gc && !(tableOf src c.link.source.files []).keeps 0 ".eh_frame"
     -- A static PIE at a fixed address still applies its relocations itself.
     | "startup relocations" => v || c.options.kind == .pie && c.view.kind == 2
-    | _ => v)) ++ [("script",c.obeys src w)]
+    | _ => v)) ++ [("script",obeys)]
 
 end Case
 
 /-- These parts of a script have no meaning here yet. -/
-def Plain (src : Scripted.Source) : Bool := src.banks.isEmpty && src.headers.isNone && src.statements.all fun
+def Plain (src : Scripted.Source) : Bool := !src.adds && src.banks.isEmpty && src.headers.isNone && src.statements.all fun
   | .output o => o.load.isNone && o.bank.isNone && o.loadBank.isNone && o.storage == .ordinary
   | _ => true
 

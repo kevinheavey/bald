@@ -329,7 +329,9 @@ already open. That Bald opens the same files with the same options belongs to 12
 `choose_orderly`), if each input section has its place as its number (`Numbered`).
 [SectionNumbers](../verification/SectionNumbers.lean) proves this for every command and disk (`program_numbered`): the reader numbers sections so, and all steps up to the selection keep it. So the order needs no assumption for a command (`program_distinct`, `program_orderly`).
 
-`Chosen.Claim` leaves out the links that `System.beyond` names, and those whose relocations the Lean linker refuses.
+`Chosen.Claim` leaves out the links that `System.beyond` names, and those whose relocations the Lean linker refuses. One of these kinds is a program at a fixed address
+that stores the address of an optional name in its data and also reads it from the GOT or calls it, while nothing in the link defines the name (`divided`). GNU ld, LLD and Bald put zero into the
+data and leave the GOT to the loader. `Means` wants one answer for the whole program, so the claim would be wrong there.
 
 Open: a section with `SHF_LINK_ORDER` whose owner lost its COMDAT group. Bald drops it with its owner, the Lean linker keeps it and its definitions, GNU ld refuses code that uses them, and LLD refuses the section.
 So the claim is false for such inputs until `compete` in [SystemLinkResolve](../verification/SystemLinkResolve.lean) drops them, too (129). Definitions in sections with `SHF_EXCLUDE` are no problem: here both linkers skip them.

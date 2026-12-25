@@ -785,6 +785,11 @@ gives this layout again and that no statement fails. It follows that
 program headers, from `PHDRS` or by GNU ld's rules. Which description
 takes a section is an input to the theorems. Tests compare it.
 
+As in GNU ld:
+
+- A script without ENTRY starts the program at `start`, or at the first code if there is no such name. GNU ld's own script names `_start`, also if INSERT adds to it.
+- Zero-filled thread-local storage takes no memory, but its alignment moves the location counter, as in GNU ld.
+
 ### Differences from GNU ld
 
 - The RELRO part of a default script ends at a page boundary, so the loader can

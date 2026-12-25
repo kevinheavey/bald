@@ -36,26 +36,29 @@ namespace Case
 variable (c : Case)
 
 /-- The location counters that a description can leave behind, first the likely ones. -/
-def guesses (seen : Seen) (stop : Nat) (last : Nat) (more : Bool) (rest : List Scripted.Part) : List Nat :=
-  if !more then [last] else
+def guesses (seen : Seen) (stop last most : Nat) (rest : List Scripted.Part) : List Nat :=
+  if most ≤ last then [last] else
     let names := rest.filterMap fun | .item (.assign a) => if a.name == "." then none else seen.names[a.name]? | _ => none
     let next := (rest.flatMap fun | .members ms => ms | _ => []).findSome? c.fixed
-    (names.take 1 ++ next.toList ++ [last,stop,stop-24]).eraseDups.filter fun d => last ≤ d && d ≤ stop
+    (names.take 1 ++ next.toList ++ [last,stop,stop-24,most] ++
+      -- Statements for data check that the counter is right.
+      if rest.any (· matches .item (.bytes ..)) then (List.range (min 512 (most-last))).map (last+·) else [(last+most)/2]).eraseDups.filter fun d => last ≤ d && d ≤ most
 
 /-- The location counters in an output section. -/
-def counters (x : Context) (seen : Seen) (sub : Option Nat) (stop : Nat) (done : Relr.Dynamic.Script.Env → Bool) :
+def counters (x : Context) (seen : Seen) (sub : Option Nat) (joined stop : Nat) (done : Relr.Dynamic.Script.Env → Bool) :
     Relr.Dynamic.Script.Env → List (Item × Scripted.Part) → Option (List Nat)
   | e, [] => if done e then some [] else none
   | e, (s,p)::rest => match p with
     | .members ms =>
-      match ms.foldlM (c.packed sub) (e.dot,opened s) with
+      let slack := if ms.any fun m => (c.fixed m).isNone then joined else 0
+      match ms.foldlM (c.packed sub (c.opened s)) (e.dot,slack) with
       | none => none
-      | some (last,more) => (c.guesses seen stop last more (rest.map (·.2))).findSome? fun d => do
-        let (e,_) ← c.inside x sub e [d] (s,p)
-        return d :: (← counters x seen sub stop done e rest)
+      | some (last,slack) => (c.guesses seen stop last (if c.opened s last stop then stop else min stop (last+slack)) (rest.map (·.2))).findSome? fun d => do
+        let (e,_) ← c.inside x sub joined e [d] (s,p)
+        return d :: (← counters x seen sub joined stop done e rest)
     | .item _ => do
-      let (e,_) ← c.inside x sub e [] (s,p)
-      counters x seen sub stop done e rest
+      let (e,_) ← c.inside x sub joined e [] (s,p)
+      counters x seen sub joined stop done e rest
 
 /-- A room for an output section, if the file has one that fits. -/
 def roomed (x : Context) (seen : Seen) (e : Relr.Dynamic.Script.Env) (stray : Option String) (o : Scripted.Output) (parts : List Scripted.Part) (more : List Member)
@@ -74,8 +77,8 @@ def roomed (x : Context) (seen : Seen) (e : Relr.Dynamic.Script.Env) (stray : Op
     let made : Relr.Dynamic.Script.Section := ⟨addr,addr,0,align⟩
     let start := {e with dot := addr, body := some o.name, sections := (o.name,made)::e.sections}
     stops.findSome? fun stop => do
-    let ends := fun (e : Relr.Dynamic.Script.Env) => c.packedTo sub (linkerMade.contains o.name) e.dot stop more
-    let dots ← c.counters x seen sub stop ends start (o.items.zip parts)
+    let ends := fun (e : Relr.Dynamic.Script.Env) => c.packedTo sub (fun a b => linkerMade.contains o.name && c.made o.name a b) (c.roomFor ms) e.dot stop more
+    let dots ← c.counters x seen sub (c.roomFor ms) stop ends start (o.items.zip parts)
     let r : Room := {stray, addr, align, dots, more, stop}
     let _ ← c.output x e r o parts
     return r
@@ -104,9 +107,18 @@ def retrace (x : Context) (seen : Seen) (left : List Member) (known : List Strin
       match s with
       | .assign a =>
         if a.name == "." && mentions ["DATA_SEGMENT_ALIGN","DATA_SEGMENT_RELRO_END"] a.value then
-          let names := rest.head?.bind fun | .assign a => seen.names[a.name]? | _ => none
-          let to_ := names.getD ((rows.find? fun r => r.size != 0 && e.dot ≤ r.addr).map (·.addr) |>.getD e.dot)
-          go {addr := max e.dot to_} rows "the start of the data"
+          let least := if mentions ["DATA_SEGMENT_ALIGN"] a.value then alignUp e.dot x.page else e.dot
+          -- A section that the script does not name can be on the page before.
+          if stray.any (·.addr < least) then place rows.head! else
+          let named := rest.head?.bind fun | .assign a => seen.names[a.name]? | _ => none
+          let next := (rows.find? fun r => r.size != 0 && least ≤ r.addr).map (·.addr)
+          let all := (named.toList ++ [least+e.dot%x.page] ++ next.toList ++ [least]).eraseDups.filter fun d => least ≤ d && next.all (d ≤ ·)
+          let out := all.foldl (init := Except.error "the start of the data") fun out d => match out with
+            | .ok x => .ok x
+            | .error text => match go {addr := d} rows "the start of the data" with | .ok x => .ok x | .error other => .error (if d == all.headD 0 then other else text)
+          match out, stray with
+            | .error text, some r => if r.addr == least then (match place r with | .ok x => .ok x | .error _ => .error text) else out
+            | _, _ => out
         else
           let v := (value x e 1 a.value).map (·.1)
           -- Several places before the next section can be right for a section that the script does not name.
