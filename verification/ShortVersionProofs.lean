@@ -373,7 +373,7 @@ theorem lookup_mem {α : Type} : ∀ {l : List (Nat × α)} {w : Nat} {x : α}, 
     · rw [show (w == u) = false from beq_eq_false_iff_ne.mpr same] at at_
       exact List.mem_cons_of_mem _ (lookup_mem at_)
 
-private theorem find_number : ∀ {l : List Tagged}, (l.map (·.number)).Nodup → ∀ {t : Tagged}, t ∈ l → l.find? (·.number == t.number) = some t
+theorem find_number : ∀ {l : List Tagged}, (l.map (·.number)).Nodup → ∀ {t : Tagged}, t ∈ l → l.find? (·.number == t.number) = some t
   | u :: l, once, t, mem => by
     rw [List.map_cons,List.nodup_cons] at once
     rw [List.find?_cons]
