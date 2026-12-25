@@ -162,7 +162,7 @@ private theorem kinds (h : Program) (mem : h ∈ a.loads) : h.segment.kind = 1 :
   rfl
 
 /-- Later sections of the image have higher addresses. -/
-private theorem apart (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) {i j : Nat} {o p : Out}
+theorem apart (laid : LoadStage.Laid before after a start) (is : Image after image) (u : Usual image) {i j : Nat} {o p : Out}
     (lt : i < j) (x : image[i]? = some o) (y : image[j]? = some p) : fin o ≤ p.addr.val := by
   have pairs := laid.apart.sublist is.1
   obtain ⟨hi,rfl⟩ := List.getElem?_eq_some_iff.mp x

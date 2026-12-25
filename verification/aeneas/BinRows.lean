@@ -142,12 +142,11 @@ private theorem fold_bit (xs : List (BitVec 64)) (n : BitVec 64) (i : Nat) :
   | nil => simp
   | cons x xs ih => rw [List.foldl_cons,ih,BitVec.getLsbD_or,List.any_cons,Bool.or_assoc]
 
-/-- A section can be written or executed exactly if one of its inputs asks for it. -/
-theorem permits (laid : Laid gnu last all) {k : Nat} (means : ∀ m ∈ all, m.2.1 = k → Means m.1 (meant m)) {s : OutputSection}
-    (at_ : last.secs.val[k]? = some s) {i : Nat} (low : i = 0 ∨ i = 2) :
+/-- A section has one of these flags exactly if one of its inputs asks for it. -/
+theorem asks (laid : Laid gnu last all) {k : Nat} (means : ∀ m ∈ all, m.2.1 = k → Means m.1 (meant m)) {s : OutputSection}
+    (at_ : last.secs.val[k]? = some s) {i : Nat} (on : spread.bv.getLsbD i = true) :
     s.flags.val.testBit i = true ↔ ∃ m ∈ all, m.2.1 = k ∧ (meant m).flags.testBit i = true := by
   have h := congrArg (·.getLsbD i) (laid.holds _ _ at_).flags
-  have on : spread.bv.getLsbD i = true := by rcases low with rfl | rfl <;> decide
   have masked (f : Std.U64) : (f.bv &&& spread.bv).getLsbD i = f.val.testBit i := by
     rw [BitVec.getLsbD_and,on,Bool.and_true]; rfl
   rw [fold_bit,masked,BitVec.getLsbD_zero,Bool.false_or] at h
@@ -158,6 +157,12 @@ theorem permits (laid : Laid gnu last all) {k : Nat} (means : ∀ m ∈ all, m.2
     exact ⟨m,mm,eq,by rw [← (means m mm eq).flags]; exact yes⟩
   · rintro ⟨m,mm,eq,yes⟩
     exact ⟨m,⟨mm,eq⟩,by rw [(means m mm eq).flags]; exact yes⟩
+
+/-- A section can be written or executed exactly if one of its inputs asks for it. -/
+theorem permits (laid : Laid gnu last all) {k : Nat} (means : ∀ m ∈ all, m.2.1 = k → Means m.1 (meant m)) {s : OutputSection}
+    (at_ : last.secs.val[k]? = some s) {i : Nat} (low : i = 0 ∨ i = 2) :
+    s.flags.val.testBit i = true ↔ ∃ m ∈ all, m.2.1 = k ∧ (meant m).flags.testBit i = true :=
+  asks laid means at_ (by rcases low with rfl | rfl <;> decide)
 
 #print axioms key_together
 #print axioms meets
