@@ -82,6 +82,8 @@ structure State where
   dynamicLinker : Bool := true
   /-- -static came before the first input. -/
   leading : Bool := false
+  /-- `--dynamic-linker` was there. Unlike `-I`, it allows shared libraries after a leading -static. -/
+  lifted : Bool := false
   /-- -shared came. In GNU ld, its rules about undefined names stay if the command then asks for another kind of output. -/
   shared : Bool := false
   /-- The names after -R. For a file, GNU ld reads its symbols, which is not supported.
@@ -483,7 +485,8 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     let some machine := emulations.lookup x | invalid s!"unsupported emulation {x}"
     return s.link ({· with machine := some machine})
   | "dynamic-linker" => some fun s x =>
-    pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true}
+    pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true, lifted := true}
+  | "I" => some fun s x => pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true}
   | "rpath-link" => some fun s x => pure (s.loading fun l => {l with nearby := l.nearby ++ [x]})
   | "soname" => some fun s x =>
     -- GNU ld warns about an empty name and keeps the previous one.
@@ -564,7 +567,7 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
 
 def short : List (Char × String) :=
   [('o',"output"),('e',"entry"),('u',"undefined"),('T',"script"),('L',"library-path"),
-   ('l',"library"),('z',"z"),('m',"m"),('h',"soname"),('I',"dynamic-linker"),('R',"just-symbols"),
+   ('l',"library"),('z',"z"),('m',"m"),('h',"soname"),('I',"I"),('R',"just-symbols"),
    ('f',"auxiliary"),('F',"filter"),('P',"depaudit"),('A',"architecture"),('b',"format"),('G',"gpsize"),('y',"trace-symbol")]
 
 def shortNullary : List (String × String) :=
@@ -664,7 +667,7 @@ without an interpreter has to relocate itself. -/
 def State.finish (s : State) : ResultOf State := do
   let finish ← s.job.finish.settle
   -- Then GNU ld takes no shared library, even after -Bdynamic. In LLD, -static is about the inputs after it.
-  let fixed := s.leading && s.dynamicLinker && s.job.loading.interpreter.isNone && s.job.kind != .shared &&
+  let fixed := s.leading && s.dynamicLinker && !s.lifted && s.job.kind != .shared &&
     s.job.options.flavor != some .lld
   let left := s.shared && s.job.kind != .shared && s.job.options.flavor != some .lld
   let quiet := s.job.loading.missing.quiet && s.job.options.flavor != some .lld

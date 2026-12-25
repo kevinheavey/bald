@@ -195,9 +195,9 @@ def Switches (z : bald_args_state.ZOptions) (l : LinkReference.Command.Loading) 
   z.now = l.now ∧ z.relro = l.output.relro ∧ z.flags.no_copy_reloc = !l.copies ∧
     (z.execstack = some true ↔ l.executableStack = true)
 
-/-- Whether the command names a dynamic linker, and which. After `--no-dynamic-linker`, Bald's is empty. -/
-def Loader (a : bald_args_elf.LayoutArgs (σ := σ)) (named : Bool) (l : LinkReference.Command.Loading) : Prop :=
-  a.dynamic_linker_given = l.interpreter.isSome ∧
+/-- Whether the command names a dynamic linker, whether a long option does, and which. After `--no-dynamic-linker`, Bald's is empty. -/
+def Loader (a : bald_args_elf.LayoutArgs (σ := σ)) (named lifted : Bool) (l : LinkReference.Command.Loading) : Prop :=
+  a.dynamic_linker_given = l.interpreter.isSome ∧ a.dynamic_linker_long = lifted ∧
     if named then ∀ x, l.interpreter = some x → a.dynamic_linker = x else a.dynamic_linker = ""
 
 /-- How a shared object binds its own names. -/
@@ -423,7 +423,7 @@ structure Carries (s : State) (b : Bald σ) : Prop where
   header : b.layout.args.eh_frame_hdr = s.job.frameHeader
   finish : s.job.finish = finishing b
   switches : Switches b.link.z s.job.loading
-  loader : Loader b.layout.args s.dynamicLinker s.job.loading
+  loader : Loader b.layout.args s.dynamicLinker s.lifted s.job.loading
   more : More s b
 
 /-- After an option only the settings that it can change need a proof. -/
@@ -515,7 +515,7 @@ def wanted : Want → State → String → LinkObjects.ResultOf State
   | .forced, s, x => do
     let n ← symbol x
     return s.options fun o => {o with forced := o.forced ++ [n]}
-  | .loader, s, x => pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true}
+  | .loader, s, x => pure {s.loading ({· with interpreter := some x}) with dynamicLinker := true, lifted := true}
 
 theorem then_ok {α β : Type} {x : LinkObjects.ResultOf α} {f : α → LinkObjects.ResultOf β} {t : β}
     (h : x >>= f = .ok t) : ∃ y, x = .ok y ∧ f y = .ok t := by

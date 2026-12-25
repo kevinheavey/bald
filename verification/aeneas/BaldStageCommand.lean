@@ -113,7 +113,7 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
   obtain ⟨i,i0,i1,i2,i3,i4,i5,i6,i7,i8,i9⟩ := CommandStart.input
   obtain ⟨c,c0,c1,c2,c3,c4,c5,c6,c7,c8,c9,c10,c11,c12,c13,c14,c15,c16,c17,c18,c19⟩ := CommandStart.common
   obtain ⟨_,names⟩ := d.names
-  obtain ⟨l,l0,l1,l2,l3,l4,l5,l6,l7,l8,l11,l12,l13,l14,l9,l10⟩ := CommandStart.layout names
+  obtain ⟨l,l0,l1,l2,l3,l4,l5,l6,l60,l7,l8,l11,l12,l13,l14,l9,l10⟩ := CommandStart.layout names
   obtain ⟨z,z0,z1,z2,z3,z4,z5,z6,z7,z8,z9,z10,z11,z12,z13,z14,z15,z16,z17,z18,z19,z20,z21,z22,z23,z24,z25,z26,z27,z28,z29,z30,z31,z32,z33,z34,z35,z36,z37,z38,z39,z40⟩ := CommandStart.link
   obtain ⟨y,y0,y1,y2,y3,y4,y5,y6,y7,y8,y9,y10,y11,y12,y13,y14,y15,y16,y17⟩ := CommandStart.dynamic (σ := σ)
   obtain ⟨p,p0,p1,p2,p3,p4⟩ := CommandStart.optimization
@@ -186,7 +186,7 @@ theorem starts {s : bald_args_state.ParseState (σ := σ)} {w} (first : First s 
     · exact ⟨none,none,none,l14,rfl,rfl,rfl,nofun⟩
     · exact ⟨fun _ => l12,l13,z30,z31.trans c17.symm,fun on => Bool.noConfusion (y15.symm.trans on),y16,y17⟩
   refine ⟨⟨⟨q.native,?_,i6,?_,?_,?_,?_,⟨0#u32,?_,rfl⟩,?_⟩,⟨m1.1,m1.2,?_⟩,⟨_,rfl,.executable false⟩,
-    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp; rfl⟩,⟨l6,nofun⟩,more⟩,⟨?_,?_,?_,?_⟩,?_,?_,
+    ⟨_,output,?_⟩,?_,?_,?_,l1,l2,?_,⟨z3,z4,z5,by simp; rfl⟩,⟨l6,l60,nofun⟩,more⟩,⟨?_,?_,?_,?_⟩,?_,?_,
       by simpa [z7,z8] using short,by simpa [lengths,c9,y5,y6,y7,y8,y9,z19,y10,l8,y11,z27,y12,z40,z39] using short,by simpa [y13] using few⟩
   · simp [i2,i3,i4,i5]; rfl
   · rw [d.stack]; exact .nil
@@ -303,7 +303,7 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
       (elf.layout.execstack = some true ↔ t.job.loading.executableStack = true) ∧
       (b.layout.args.magic = .Normal → b.layout.args.control.section_order.val = [] →
         elf.layout.relro = t.job.loading.output.relro) ∧
-      elf.layout.dynamic_linker_given = t.job.loading.interpreter.isSome ∧
+      elf.layout.dynamic_linker_given = t.job.loading.interpreter.isSome ∧ elf.layout.dynamic_linker_long = t.lifted ∧
       (if t.dynamicLinker then ∀ x, t.job.loading.interpreter = some x → elf.layout.dynamic_linker = x
         else elf.layout.dynamic_linker = "") ∧ Kept b elf := by
   obtain ⟨build,lld,layout,link,dynamic,diagnostics,script,_⟩ := states
@@ -313,7 +313,7 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
   obtain ⟨x,y,z,x0,y0,z0⟩ := packed r
   have forced := h.forced
   obtain ⟨now,relro_,copies,stack⟩ := h.switches
-  obtain ⟨given,path⟩ := h.loader
+  obtain ⟨given,long,path⟩ := h.loader
   rw [← h.gc,← h.header,← now,← relro_,← copies,← stack]
   unfold bald_args_build_elf.build_elf_args
   let handed (elf : bald_args_elf.ElfArgs (σ := σ)) := elf.output_kind = kind ∧
@@ -325,7 +325,7 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
     elf.linking.z_flags.no_copy_reloc = b.link.z.flags.no_copy_reloc ∧
     (elf.layout.execstack = some true ↔ b.link.z.execstack = some true) ∧
     (b.layout.args.magic = .Normal → b.layout.args.control.section_order.val = [] → elf.layout.relro = b.link.z.relro) ∧
-    elf.layout.dynamic_linker_given = t.job.loading.interpreter.isSome ∧
+    elf.layout.dynamic_linker_given = t.job.loading.interpreter.isSome ∧ elf.layout.dynamic_linker_long = t.lifted ∧
     (if t.dynamicLinker then ∀ x, t.job.loading.interpreter = some x → elf.layout.dynamic_linker = x
       else elf.layout.dynamic_linker = "") ∧ Kept b elf
   suffices ∃ r, bald_args_build_elf.build_elf_args ⟨build,lld,b.layout,b.link,b.dynamic,diagnostics,script,b.optimization⟩
@@ -377,7 +377,7 @@ theorem builds {t : State} {b : Bald σ} (h : Carries t b) (states : bald_args_b
   · cases script.script_sections <;> simp [core.option.Option.map,
       P.Insts.CoreOpsFunctionFnOnceTupleTArc.call_once,alloc.rcs.arc.Arc.new]
   simp only [lift,bind_ok]
-  refine ⟨_,rfl,_,rfl,rfl,rfl,?_,rfl,forced,rfl,rfl,?_,fun normal order => ?_,given,path,
+  refine ⟨_,rfl,_,rfl,rfl,rfl,?_,rfl,forced,rfl,rfl,?_,fun normal order => ?_,given,long,path,
     ⟨rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,binds,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl,rfl⟩⟩
   rotate_left
   · change held = _ ↔ _
@@ -421,15 +421,15 @@ theorem settles {t : State} {b : Bald σ} (h : Carries t b) (macho : Bool) :
   · exact ⟨.Relocatable,by simp [bald_args_output_mode.OutputMode.resolve,bald_args_output_mode.Gnu.kind],whole⟩
 
 /-- With `-static` before every input, Bald refuses each shared library, even after `-Bdynamic`. So does the reference
-then (`Options.fixed`). `builds` gives `mode`, `given` and `path`, and `finish_job` says that the last step keeps `fixed`. -/
+then (`Options.fixed`). `builds` gives `mode`, `long` and `path`, and `finish_job` says that the last step keeps `fixed`. -/
 theorem archives {t : State} {b : Bald σ} (h : Carries t b) {args : bald_args_elf.LinkArgs (σ := σ)}
     (shared : bald_args_output_mode.OutputMode.shared b.common.mode = ok args.common.shared)
     (static : bald_args_output_mode.static_output args = ok true)
     (mode : args.elf.linking.static_mode = b.layout.static_mode)
-    (given : args.elf.layout.dynamic_linker_given = t.job.loading.interpreter.isSome)
+    (long : args.elf.layout.dynamic_linker_long = t.lifted)
     (path : t.dynamicLinker = false → args.elf.layout.dynamic_linker = "") : CommandPlain.fixed t = true := by
   have parts : args.elf.linking.static_mode = true ∧ args.common.shared = false ∧
-      args.elf.layout.dynamic_linker_given = false ∧ args.elf.layout.dynamic_linker ≠ "" := by
+      args.elf.layout.dynamic_linker_long = false ∧ args.elf.layout.dynamic_linker ≠ "" := by
     unfold bald_args_output_mode.static_output at static
     refine ⟨?_,?_,?_,?_⟩
     · cases e : args.elf.linking.static_mode
@@ -438,14 +438,14 @@ theorem archives {t : State} {b : Bald σ} (h : Carries t b) {args : bald_args_e
     · cases e : args.common.shared
       · rfl
       · simp [e] at static
-    · cases e : args.elf.layout.dynamic_linker_given
+    · cases e : args.elf.layout.dynamic_linker_long
       · rfl
       · simp [e] at static
     · intro e
       simp only [e,alloc.string.String.is_empty,bind_ok] at static
       (repeat' split at static) <;> simp at static
   obtain ⟨leads,apart,no,full⟩ := parts
-  have nobody : t.job.loading.interpreter = none := by simpa [no] using given.symm
+  have nobody : t.lifted = false := by rw [← long,no]
   have linker : t.dynamicLinker = true := by
     cases e : t.dynamicLinker
     · exact (full (path e)).elim
