@@ -1009,6 +1009,48 @@ theorem same_order {reg arc opt opt' mode i i' ps ps' xs xs'} (static : Static m
     cases row.symm.trans row'
     rw [← block,← block',part_order made,part_order made']
 
+/-- A part of a file that is linked is there for all options. -/
+theorem same_place {reg arc opt opt' mode i ps ps' xs xs'} (static : Static mode)
+    (one : decodeWith reg arc opt mode = .ok (i,ps,xs)) (two : decodeWith reg arc opt' mode = .ok (i,ps',xs'))
+    {p} (mem : p ∈ ps') (live : p.block.object ∈ select i) (own : p.block.id % LinkIndex.stride ≠ inputCommon) :
+    ∃ q ∈ ps, q.block = p.block := by
+  obtain ⟨units,loaded,more⟩ := bind_read one
+  obtain ⟨_,mapped,active⟩ := loaded_units loaded
+  obtain ⟨_,_,assembled⟩ := bind_read more
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled
+  obtain ⟨units',loaded',more'⟩ := bind_read two
+  obtain ⟨live',mapped',_⟩ := loaded_units loaded'
+  obtain ⟨_,_,assembled'⟩ := bind_read more'
+  simp only [pure,Except.pure,Except.ok.injEq,Prod.mk.injEq] at assembled'
+  rw [← assembled'.2.1] at mem
+  rcases List.mem_append.mp mem with h | h
+  case inr =>
+    obtain ⟨c,_,rfl⟩ := List.mem_map.mp h
+    exact absurd (LinkIndex.split (by decide)).2 own
+  obtain ⟨q,here,rfl⟩ := List.mem_map.mp h
+  obtain ⟨u,unit,here⟩ := List.mem_flatMap.mp here
+  obtain ⟨⟨idx,b⟩,at_,parsed⟩ := (read_map mapped' _).mp unit
+  obtain ⟨f,md,file,info,obj,_,full,empty⟩ := input_facts parsed
+  have loadedHere := full (by
+    cases h : live' idx with
+    | true => rfl
+    | false => rw [empty h] at here; cases here)
+  have object := ((unit_made static loadedHere).1 q here).object
+  have slot : some idx ∈ (select i).map Object.fileSlot := by
+    refine List.mem_map.mpr ⟨_,live,?_⟩
+    change q.block.object.fileSlot = some idx
+    rw [object,obj]
+    exact (catalogued static file info).2
+  obtain ⟨v,there,parsed'⟩ := read_all mapped _ at_
+  rw [assembled.1] at active
+  obtain ⟨_,_,_,_,_,_,full',_⟩ := input_facts parsed'
+  have eq := full' (active idx slot)
+  rw [loadedHere] at eq
+  cases eq
+  refine ⟨Part.realign (opt.subRules i) q,?_,rfl⟩
+  rw [← assembled.2.1,assembled.1]
+  exact List.mem_append_left _ (List.mem_map_of_mem (List.mem_flatMap.mpr ⟨u,there,here⟩))
+
 /-- A name is not bound to a definition in a group that lost. -/
 theorem winner_survives {i : Input} {k d} (win : oracle i k = some d) (ordinary : d.sectionId % LinkIndex.stride ≠ inputCommon) :
     d.sectionId ∉ discarded i := by

@@ -20,11 +20,13 @@ structure Here (files : List ByteArray) (id : Nat) (b : ByteArray) (f : FileInfo
   mem : s ∈ f.sections.toList
 
 /-- The section with this ID belongs to a group that lost, or it is an
-associated section (SHF_LINK_ORDER) of one that Bald drops. The reference
-has no list of the second kind. It refuses the link if live code needs one. -/
+associated section (SHF_LINK_ORDER) of one that Bald drops, or of one that
+is no part of the program, such as an empty note. The reference has no list
+of these. It refuses the link if live code needs one. -/
 inductive Lost (i : Input) (ps : List Part) : Nat → Prop
   | group {id} : id ∈ discarded i → Lost i ps id
   | follower {p id} : p ∈ ps → p.block.linkOrder = some id → Lost i ps id → Lost i ps p.block.id
+  | orphan {p id} : p ∈ ps → p.block.linkOrder = some id → (∀ q ∈ ps, q.block.id ≠ id) → Lost i ps p.block.id
 
 /-- The reference counts this definition, although the program cannot
 contain it: its section is lost, or the linker leaves it out (SHF_EXCLUDE). -/

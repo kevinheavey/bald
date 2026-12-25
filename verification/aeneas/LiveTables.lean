@@ -87,6 +87,11 @@ theorem kept_whole (ids : (ps.map (·.block.id)).Nodup) (owners : Owned gc opt i
     obtain rfl := one_part ids (List.mem_filter.mp (List.mem_filter.mp mem).1).1 mp same
     obtain ⟨o,mo,is⟩ := owners q mem id link
     exact ih o mo is
+  | @orphan p id mp link away =>
+    intro q mem same
+    obtain rfl := one_part ids (List.mem_filter.mp (List.mem_filter.mp mem).1).1 mp same
+    obtain ⟨o,mo,is⟩ := owners q mem id link
+    exact away o (List.mem_filter.mp (List.mem_filter.mp mo).1).1 is
 
 /-- The reference refuses any other link (`selectParts`). So a stage that has the reference's program also has this. -/
 theorem owned_of_select {mode : ReadMode} {xs : List Absolute} {j : Job} (ok : selectParts gc opt mode i ps xs = .ok j)

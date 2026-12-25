@@ -205,7 +205,7 @@ private abbrev groups_body (f : ObjectFile) (fi : Std.Usize) (iter : core.ops.ra
     f.unknown_alloc_type f.nonalloc_relocations f.link_order_sections f.version_codes f.place_hints f.decompressed
     (UScalar.cast .U32 fi : Std.U32) iter seen () lost
 
-private theorem groups_exact (f : ObjectFile) (fi : Std.Usize) (n : Nat) (lo hi : Std.Usize) (left : hi.val - lo.val = n)
+private theorem shard_groups (f : ObjectFile) (fi : Std.Usize) (n : Nat) (lo hi : Std.Usize) (left : hi.val - lo.val = n)
     (inside : hi.val ≤ f.comdat_order.val.length)
     (tables : ∀ gi ∈ f.comdat_order.val, nat gi < f.comdat_groups.val.length)
     (seen : Signatures) (lost : alloc.vec.Vec LostGroup)
@@ -278,7 +278,7 @@ private theorem file_exact (files : Slice ObjectFile) (fi sh : Std.Usize) (f : O
   rw [upval] at valb
   have low : (UScalar.cast .Usize a).val = bound g sh.val := by rw [← vala]; simp
   have high : (UScalar.cast .Usize b).val = bound g (sh.val+1) := by rw [← valb]; simp
-  obtain ⟨next,went,out⟩ := groups_exact g fi _ (UScalar.cast .Usize a) (UScalar.cast .Usize b) rfl
+  obtain ⟨next,went,out⟩ := shard_groups g fi _ (UScalar.cast .Usize a) (UScalar.cast .Usize b) rfl
     (by rw [high]; exact tables.inside) tables.groups seen lost (by rw [low,high]; exact room)
   rw [low,high] at went out
   refine ⟨next,?_,out⟩

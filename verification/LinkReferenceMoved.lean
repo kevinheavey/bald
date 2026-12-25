@@ -66,10 +66,11 @@ theorem Moved.refl {wrap : List ByteArray} {b : ByteArray} {f : FileInfo} (read 
     fun r mr rel => ⟨r,mr,rel,rfl⟩,fun i s at_ => ⟨s,at_,.inl ⟨rfl,rfl,rfl,fun _ => rfl⟩⟩,
     fun _ i s t gi at_ => by rw [show f.symbols[id i]? = some s from gi.1] at at_; cases at_; rfl,fun _ _ _ _ _ _ _ lt => lt,fun _ k t gk => ⟨k,t,gk,rfl⟩,
     fun _ => ⟨rfl,id,id,fun i s t at_ there => ?_,fun t mt at_ n mn some_ few => ⟨t,mt,at_,rfl,n,mn,some_,few,rfl⟩,
-      fun q mq aq m mm some_ _ _ => .inr ⟨q,mq,aq,rfl,mm,some_⟩,fun s ms _ t at_ => ?_,fun s ms _ _ t at_ j _ h => ?_⟩⟩
+      fun q mq aq m mm some_ _ _ => .inr ⟨q,mq,aq,rfl,mm,some_⟩,fun s ms _ t at_ => ?_,fun s ms _ _ some_ t at_ => ?_,fun s ms _ _ t at_ j _ h => ?_⟩⟩
   rotate_left
   · rw [show f.symbols[id i]? = some s from at_] at there; cases there; exact ⟨rfl,id⟩
   · rw [show f.sections[id s.index]? = some s from here s ms] at at_; cases at_; exact ⟨rfl,fun _ => rfl⟩
+  · rw [show f.sections[id s.index]? = some s from here s ms] at at_; cases at_; exact some_
   · rw [show f.sections[id s.index]? = some s from here s ms] at at_; cases at_; exact h
   unfold keeps
   simp [ls]

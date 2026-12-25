@@ -14,7 +14,6 @@ instance : Foreign Unit where
   type5 := Unit
   type6 := Unit
   type7 := Unit
-  type8 := Unit
 
 def list {α : Type} (xs : List α) (h : xs.length ≤ 100 := by decide) : Slice α := Slice.from xs (by scalar_tac)
 
@@ -76,6 +75,14 @@ def LostMembers : Option (Option (Option (List Bool) × Option Nat)) :=
   let groups : Slice (ComdatGroup) := list [⟨7#u64,list [1#u32,3#u32],3#u32,0#u8,true⟩,⟨8#u64,list [2#u32],3#u32,1#u8,true⟩]
   match (file_mask (list [⟨list [⟨0#u32,1#u32,0#u32⟩,⟨1#u32,5#u32,0#u32⟩]⟩,⟨list [⟨1#u32,7#u32,1#u32⟩]⟩]) 1#u32 groups 5#usize).match with
   | .ok out => some (out.map fun (mask,bytes) => (mask.map (·.val),bytes.map (·.val)))
+  | _ => none
+
+/-- Section 1 follows section 2, which follows section 3, which is lost. They have 5, 6 and 7 bytes. -/
+def LostFollowers : Option (List Bool × Option Nat) :=
+  let header (size : Std.U64) (flags : Std.U64) (link : Std.U32) : bald_elf_abi.Shdr := ⟨0#u32,1#u32,flags,0#u64,0#u64,size,link,0#u32,1#u64,0#u64⟩
+  match (drop_followers (list [1#u32,2#u32]) (list [header 0#u64 0#u64 0#u32,header 5#u64 130#u64 2#u32,header 6#u64 130#u64 3#u32,header 7#u64 2#u64 0#u32])
+      (list [0#u8,2#u8,2#u8,2#u8]) (list [false,false,false,true]) (some 7#u64)).match with
+  | .ok (mask,dropped) => some (mask.val,dropped.map (·.val))
   | _ => none
 
 end ComdatWalkCases
