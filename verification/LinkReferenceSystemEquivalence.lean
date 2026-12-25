@@ -60,7 +60,10 @@ inductive Excused (p : Selection) : Prop
   | outside {a r b off} : a ∈ p.atoms → r ∈ a.data.relocs → b ∈ p.atoms → Case.mergeable b.data = true →
       p.link.place (p.link.key a.file r.symbol) = .inside b.file b.data.index off →
       (off + r.addend + 4 < 0 ∨ b.data.size < off + r.addend) → Excused p
-
+  /-- Bald counts relocations, names and what it makes for them in 32 bits. -/
+  | many : 2^31 ≤ (p.atoms.toList.map (·.data.relocs.size)).sum + p.link.source.globals.size → Excused p
+  /-- The copies of all variables of libraries would not fit into memory. -/
+  | copies : 2^63 ≤ (p.link.source.libraries.toList.map fun l => (l.symbols.toList.map fun s => s.size+s.align).sum).sum → Excused p
   /-- Two unwind records for the same code. A search table can only lead to one. GNU ld refuses that too, and LLD keeps one of them. -/
   | twice {ds} : p.options.frameHeader = true → Stages.described p (fun _ => true) = .ok ds → Stages.separate ds = false → Excused p
 
