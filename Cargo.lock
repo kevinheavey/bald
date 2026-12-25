@@ -19526,6 +19526,7 @@ dependencies = [
  "bald-pe-lto-policy",
  "bald-pe-lto-selection",
  "bald-pe-lto-support",
+ "bald-pe-thin-ahead",
  "bald-rayon",
  "rustc-hash",
 ]
@@ -19841,6 +19842,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-extract-level"
+version = "1.0.0"
+dependencies = [
+ "bald-archive-extract",
+ "bald-par",
+ "bald-parallel-write",
+ "bald-rayon",
+]
+
+[[package]]
 name = "bald-pe-extract-load"
 version = "4.0.0"
 dependencies = [
@@ -19885,9 +19896,12 @@ dependencies = [
  "bald-pe-extract-queue",
  "bald-pe-extract-resume",
  "bald-pe-extract-scan",
+ "bald-pe-extract-steps",
  "bald-pe-extract-types",
+ "bald-pe-extract-walk",
  "bald-pe-selection-facts",
  "bald-pe-symbol-plan",
+ "bald-pe-thin-ahead",
  "bald-rayon",
  "bstr",
  "rustc-hash",
@@ -19900,12 +19914,11 @@ dependencies = [
  "anyhow",
  "bald-archive-extract",
  "bald-coff-archive",
- "bald-coff-directive-option",
- "bald-coff-types",
  "bald-par",
  "bald-parallel-write",
- "bald-pe-archive-names",
  "bald-pe-extract-fresh",
+ "bald-pe-extract-level",
+ "bald-pe-extract-steps",
  "bald-pe-extract-types",
  "bald-pe-library-index",
  "bald-pe-names",
@@ -19972,6 +19985,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-pe-extract-steps"
+version = "1.0.0"
+dependencies = [
+ "bald-coff-directive-option",
+ "bald-par",
+ "bald-pe-extract-fresh",
+ "bald-pe-extract-level",
+ "bald-pe-extract-types",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-pe-extract-traverse"
 version = "2.0.0"
 dependencies = [
@@ -19995,7 +20021,9 @@ dependencies = [
  "bald-pe-extract-resume",
  "bald-pe-extract-runtime",
  "bald-pe-extract-scan",
+ "bald-pe-extract-steps",
  "bald-pe-extract-types",
+ "bald-pe-extract-walk",
  "bald-pe-extract-weak",
  "bald-pe-library-index",
  "bald-pe-names",
@@ -20034,6 +20062,17 @@ dependencies = [
  "bald-test-support-par",
  "hashbrown 0.15.5",
  "memchr",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-pe-extract-walk"
+version = "1.0.0"
+dependencies = [
+ "bald-coff-archive",
+ "bald-pe-extract-queue",
+ "bald-pe-extract-steps",
+ "bald-pe-extract-types",
  "rustc-hash",
 ]
 
@@ -22830,6 +22869,14 @@ dependencies = [
  "bald-coff-types",
  "bald-pe-arm64ec-names",
  "memchr",
+]
+
+[[package]]
+name = "bald-pe-thin-ahead"
+version = "1.0.0"
+dependencies = [
+ "bald-input-cache-notes",
+ "rustc-hash",
 ]
 
 [[package]]

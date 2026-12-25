@@ -46,11 +46,7 @@ pub struct Lto<'ctx, 'link> {
     /// First selection order survives archive restarts after code generation.
     input_positions: FxHashMap<usize, usize>,
     thin_datas: FxHashMap<PathBuf, &'link [u8]>,
-    /// Thin members read ahead, by archive slot and member offset, each with
-    /// the dependency notes its read deferred until it is loaded.
-    thin_ahead: rustc_hash::FxHashMap<(usize, u64), ThinMember<'link>>,
-    /// Thin members selected and read, by archive slot and member offset.
-    thin_selected: rustc_hash::FxHashSet<(usize, u64)>,
+    pub thin: bald_pe_thin_ahead::ThinMembers<'link>,
     /// Members `/verbose` reported loading: each round selects them again.
     reported_loads: rustc_hash::FxHashSet<(usize, u64)>,
     /// The link's inputs, whose bitcode decides which libLTO bald picks.
@@ -223,7 +219,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
         self.emitted.take()
     }
     pub fn into_thin_paths(self) -> Vec<PathBuf> {
-        self.thin_datas.into_keys().chain(self.thin_ahead.into_values().map(|(path, ..)| path)).collect()
+        self.thin_datas.into_keys().chain(self.thin.into_paths()).collect()
     }
     pub fn new(
         context: &'ctx InputContext<'link>,
@@ -275,8 +271,7 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
             selected_native: Vec::new(),
             input_positions: Default::default(),
             thin_datas: FxHashMap::default(),
-            thin_ahead: Default::default(),
-            thin_selected: Default::default(),
+            thin: Default::default(),
             reported_loads: Default::default(),
             link_inputs: Vec::new(),
             whole_bitcode: Default::default(),
@@ -306,31 +301,6 @@ impl<'ctx, 'link> Lto<'ctx, 'link> {
     /// The link's inputs, for reads made outside this state (in parallel).
     pub fn input_context(&self) -> &'ctx InputContext<'link> {
         self.context
-    }
-    /// A thin member read ahead of its turn (`Ledger::deferring`): its later
-    /// [`Self::take_thin`] returns these bytes without reading it again, and
-    /// only then notes the dependencies its read deferred, in load order.
-    pub fn adopt_thin(&mut self, member: (usize, u64), path: PathBuf, bytes: &'link [u8], deferred: Vec<PathBuf>) {
-        self.thin_ahead.entry(member).or_insert((path, bytes, deferred));
-    }
-    /// The bytes of the thin member at `member`, if it was read ahead: by its
-    /// place, as a large link takes tens of thousands of long paths here.
-    pub fn take_thin(&mut self, member: (usize, u64)) -> Option<&'link [u8]> {
-        let (_, bytes, deferred) = self.thin_ahead.get_mut(&member)?;
-        if !deferred.is_empty() {
-            let ledger = self.context.dependency_ledger();
-            std::mem::take(deferred).iter().for_each(|path| ledger.record(path));
-        }
-        Some(bytes)
-    }
-    /// `more` thin members may be selected next.
-    pub fn expect_thin(&mut self, more: usize) {
-        self.thin_selected.reserve(more);
-    }
-    /// Whether the thin member at `member` was selected and read before;
-    /// it is from now on. Its later selections need not read it again.
-    pub fn thin_selected_before(&mut self, member: (usize, u64)) -> bool {
-        !self.thin_selected.insert(member)
     }
     /// Whether `/verbose` has yet to report loading `member`; it has from now on.
     pub fn first_report(&mut self, member: (usize, u64)) -> bool {
@@ -870,6 +840,3 @@ fn summary_with_options<const LLD: bool>(
     }
     summary_object(machine, linker_options, &symbols)
 }
-
-/// A thin member's path and bytes, and the dependencies its read noted.
-type ThinMember<'link> = (PathBuf, &'link [u8], Vec<PathBuf>);

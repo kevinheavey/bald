@@ -11041,7 +11041,37 @@ What is left of Chromium without a PDB is spread thin: no source line causes mor
 than 2% of the traffic but reading symbols and sections, and no width of the pool
 helps. Known ceilings: filling the padding of code with the copy, not before, 16 to
 20 ms (measured by leaving it out); allocating the output beside the planning, 10.
-The time that CPUs idle is a third in archive selection, which goes member by member.
+The time that CPUs idle is a third in archive selection, which went member by member
+until the next round.
+
+### Twelfth round: selecting archive members together (2026-12-26)
+
+Medians as above:
+
+| | `/debug:none` | Mold 3.1.0 | | With a PDB | Mold 3.1.0 | |
+| --- | --- | --- | --- | --- | --- | --- |
+| Godot | 209 | 262 | 1.25x | 407 | 556 | 1.37x |
+| Debug Clang | 489 | 597 | 1.22x | 847 | 1,207 | 1.43x |
+| Chromium | 1,250 | 1,365 | 1.09x | 3,614 | 5,642 | 1.56x |
+
+lld-link takes its queue of members one by one, and Bald must load the same ones. But
+all that wait next to each other in the queue go before what they queue themselves:
+in Chromium 35,597 tasks at once, then 20,795, and so on for ten steps. Their members
+load together, and then each worker replays what they do, in queue order, to its own
+range of the names (`bald-pe-extract-level`): what happens to one name never depends
+on another. The fetches are sorted back into order. The members, their order and the
+output are those of the serial walk, which `tests/runs.rs` of the queue compares it
+with; it remains for short runs, one thread and ARM64EC.
+
+- The first version gained nothing: most of the serial time was not in the walk's
+  logic but around it. What the 30 ms (of 241 in `pe-archive-extract`) came from:
+  short imports, not read ahead, cut each run short; dependency notes copied each
+  path of a thin member, 13 ms; four tables were filled one after another, not side
+  by side; the table of names grew by copying itself.
+- **Jobs queued behind the walk go first.** Classifying COMDATs was a job for each 32
+  objects, and thieves take the oldest: the walk's own parallel work waited for all
+  of them. Now a worker goes from object to object and yields between them.
+- The link gains only 20 to 30 ms, as classification used the CPUs that idled.
 
 Definitions and contributions are now written where they stay: a list for each
 object, joined after, wrote and read 40 bytes for each of 2 million names twice (10 ms).

@@ -1,3 +1,5 @@
+#![forbid(unsafe_code)]
+
 //! A selection walk's own state, which a resumed walk saves and restores.
 //!
 //! [`WalkMut`] is the state a load changes, by reference; [`WalkView`] reads
@@ -5,7 +7,8 @@
 //! to its checkpoint. Each conversion between them names every field, so a
 //! field added to one that is not carried through the others fails to
 //! compile.
-use bald_pe_extract_queue::{Checkpoint, Parsed, Stage};
+use bald_pe_extract_queue::{Checkpoint, Stage};
+use bald_pe_extract_steps::Parsed;
 use bald_pe_extract_types::{ArchiveSymbols, MemberKey, ParsedCoff};
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::sync::Arc;

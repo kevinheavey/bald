@@ -13,20 +13,24 @@ use bald_coff_archive as coff_archive;
 use bald_pe_archive_names::ArchiveNames;
 use bald_pe_driver_lto::lto::Lto;
 use bald_pe_extract_fresh::Fresh;
-use bald_pe_extract_queue::{Loaded, Parsed};
+use bald_pe_extract_queue::Loaded;
+use bald_pe_extract_steps::Parsed;
 use bald_pe_extract_types::{
     ArchiveSymbols, CachedArchive, MemberKey, MemberRewrite, ObjectKey, ParsedCoff, PlannedSymbols, SymbolCache,
     cached_archive_symbols,
 };
+use bald_pe_extract_walk::WalkMut;
 use bald_pe_selection_facts::replay;
+use bald_pe_thin_ahead::ThinMember;
 use rustc_hash::{FxHashMap, FxHashSet};
+use std::borrow::Cow;
 use std::io::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
-use walk::WalkMut;
 
 pub mod ahead;
-pub mod walk;
+pub mod behind;
+pub mod loader;
 
 type Member = (usize, u64);
 
@@ -158,6 +162,9 @@ pub fn load<'a>(
                 SpeculativeMember::Embedded { name, bytes } => (name, bytes, None),
                 SpeculativeMember::Thin { name, parse_bytes, input } => (name, parse_bytes, Some(input)),
             };
+            let archive = &archives[&key.0];
+            let length = if archive.lazy_object { 0 } else { bald_input_file_name::of_path(&paths[key.0]).len() };
+            let length = u32::try_from(length).ok()?;
             // A recorded member replays its facts instead.
             let replayable = recorded.filter(|_| thin.is_none() && !archives[&key.0].lazy_object);
             let (object, planned) =
@@ -185,7 +192,8 @@ pub fn load<'a>(
                 .collect();
             next.sort_unstable();
             next.dedup();
-            Some(((checked, Arc::new(object), planned, thin), next))
+            let planned = Some(planned);
+            Some((ahead::Member { key: checked, object: Arc::new(object), planned, thin, length }, next))
         };
         let speculated = bald_par::Mutex::new(std::mem::take(caches.speculated));
         let parsed = bald_par::Mutex::new(Vec::new());
@@ -195,19 +203,20 @@ pub fn load<'a>(
         });
         *caches.speculated = speculated.into_inner();
         let mut parsed = parsed.into_inner();
-        par.sort_unstable_by_key(&mut parsed, |(key, ..)| *key);
-        caches.lto.expect_thin(parsed.len());
+        par.sort_unstable_by_key(&mut parsed, |member: &ahead::Member<'a>| member.key);
+        caches.lto.thin.expect(parsed.len());
         let ready = !gnu_mode && !context.verbose() && recorded.is_none() && parsed.len() >= ahead::MIN_MEMBERS;
-        for (key, object, planned, thin) in parsed {
-            let thin = thin.map(|input| input.adopt(key.location(), caches.lto)).is_some();
-            if ready && key.location() != loc {
-                let length = u32::try_from(bald_input_file_name::of_path(&paths[key.location().0]).len())?;
-                let length = if archives[&key.location().0].lazy_object { 0 } else { length };
-                caches.ahead.parsed.push(ahead::Member { key, object, planned, thin, length });
-                continue;
+        // `loc` is loaded here, and the others too if they are few.
+        for member in parsed.iter_mut().filter(|member| !ready || member.key.location() == loc) {
+            let key = member.key;
+            if let Some(thin) = member.thin.take() {
+                caches.lto.thin.adopt(key.location(), thin);
             }
-            caches.objects.insert(key.object_key(), object);
-            caches.symbols.planned.insert(key.object_key(), planned);
+            caches.objects.insert(key.object_key(), member.object.clone());
+            caches.symbols.planned.extend(member.planned.take().map(|planned| (key.object_key(), planned)));
+        }
+        if ready {
+            caches.ahead.parsed = parsed;
         }
     }
     let (bytes, thin) = match member {
@@ -215,12 +224,12 @@ pub fn load<'a>(
         // Each default-library round selects the same members again: a
         // parsed one read before needs neither its path nor bytes.
         Some(coff_archive::Member::Thin(_))
-            if caches.objects.contains_key(&key.object_key()) && caches.lto.thin_selected_before(loc) =>
+            if caches.objects.contains_key(&key.object_key()) && caches.lto.thin.selected_before(loc) =>
         {
             (&[][..], false)
         }
         Some(coff_archive::Member::Thin(_)) => {
-            let bytes = match caches.lto.take_thin(loc) {
+            let bytes = match caches.lto.thin.take(loc, &context.dependency_ledger()) {
                 Some(bytes) => bytes,
                 None => {
                     let (path, _) = archives[&loc.0].thin_member(&paths[loc.0], loc.1).context("thin member")?;
@@ -248,11 +257,8 @@ pub fn load<'a>(
         // Import libraries take part in the same lazy, ordered archive
         // resolution as object members, so the first archive's index
         // picks the DLL when two import libraries export the same name.
-        let mut import = coff_archive::parse_short_import(bytes)?;
-        import.library = bald_input_file_name::of_path(&paths[loc.0]).into_owned();
-        import.member = (loc.0, loc.1);
-        let public = caches.names.intern(import.name.as_slice());
-        let indirect = caches.names.intern_owned([b"__imp_".as_slice(), import.name.as_slice()].concat());
+        let import = short_import(paths, loc, bytes)?;
+        let [public, indirect] = import_names(&import).map(|name| caches.names.intern(&name));
         let (public, defined) = if gnu_mode && import.import_type == coff_archive::IMPORT_TYPE_DATA {
             // A GNU data import supplies the IAT spelling. A bare data
             // reference is bound by the later auto-import pass if still
@@ -339,6 +345,20 @@ impl From<QueueLoad> for Loaded {
     }
 }
 
+/// The short import in `bytes`, the member at `loc`.
+fn short_import(paths: &[PathBuf], loc: Member, bytes: &[u8]) -> Result<coff_archive::ShortImport> {
+    let mut import = coff_archive::parse_short_import(bytes)?;
+    import.library = bald_input_file_name::of_path(&paths[loc.0]).into_owned();
+    import.member = loc;
+    Ok(import)
+}
+
+/// The names `import` defines: its own, and its import address's.
+fn import_names(import: &coff_archive::ShortImport) -> [Cow<'_, [u8]>; 2] {
+    let name = import.name.as_slice();
+    [name.into(), [b"__imp_", name].concat().into()]
+}
+
 /// `/verbose`: the member a name loads.
 #[cold]
 fn report_load(archive: &CachedArchive<'_>, path: &std::path::Path, offset: u64, name: &[u8]) {
@@ -359,7 +379,7 @@ pub fn queue_load<'a>(
     if let Some(known) = walk.replay.get(&loc) {
         return Ok(QueueLoad::Replayed(known.clone()));
     }
-    if let Some(load) = ahead::take(walk, caches, loc, reason) {
+    if let Some(load) = ahead::take(walk, (inputs, &mut *caches), loc, reason) {
         return Ok(load);
     }
     let loaded = load(par, walk, (inputs, &mut *caches), loc, reason, frontier)?;
@@ -384,19 +404,7 @@ pub fn queue_load<'a>(
 /// and the dependency notes that load makes.
 enum SpeculativeMember<'a> {
     Embedded { name: String, bytes: &'a [u8] },
-    Thin { name: String, parse_bytes: &'a [u8], input: ThinInput<'a> },
-}
-
-struct ThinInput<'a> {
-    path: PathBuf,
-    raw: &'a [u8],
-    deferred: Vec<PathBuf>,
-}
-impl<'a> ThinInput<'a> {
-    fn adopt(self, member: Member, lto: &mut Lto<'_, 'a>) {
-        // The ledger publishes these only when selection loads this member.
-        lto.adopt_thin(member, self.path, self.raw, self.deferred);
-    }
+    Thin { name: String, parse_bytes: &'a [u8], input: ThinMember<'a> },
 }
 
 fn speculative_member<'a>(
@@ -421,7 +429,7 @@ fn speculative_member<'a>(
             Some(SpeculativeMember::Thin {
                 name,
                 parse_bytes: rewrite.and_then(|rewrite| rewrite(raw)).unwrap_or(raw),
-                input: ThinInput { path, raw, deferred },
+                input: ThinMember { path, bytes: raw, deferred },
             })
         }
         coff_archive::Member::Thin(_) | coff_archive::Member::Import(_) | coff_archive::Member::Meta => None,
@@ -497,11 +505,24 @@ fn set_origin(
 /// The command line's objects, then the last pass's members in load order.
 /// Only objects appear in `at`. Count the first stage in that same walk so
 /// imports contribute to neither the object order nor the stage boundary.
+/// No order if the objects are in it already.
 pub fn selected_objects(
     locations: &[Option<MemberKey>],
     selection: &[(usize, u64)],
     stage_one: usize,
-) -> (Vec<usize>, usize) {
+) -> (Option<Vec<usize>>, usize) {
+    // Mostly they are in order already, each member loaded once.
+    let first = locations.iter().position(Option::is_some).unwrap_or(locations.len());
+    let (mut next, mut early) = (first, first);
+    for (index, loc) in selection.iter().enumerate() {
+        if locations.get(next).copied().flatten().is_some_and(|key| key.location() == *loc) {
+            next += 1;
+            early += usize::from(index < stage_one);
+        }
+    }
+    if next == locations.len() {
+        return (None, early);
+    }
     let mut at = rustc_hash::FxHashMap::default();
     for (index, loc) in locations.iter().enumerate() {
         if let Some(loc) = loc {
@@ -514,7 +535,7 @@ pub fn selected_objects(
     kept.extend(early.iter().filter_map(position));
     let boundary = kept.len();
     kept.extend(late.iter().filter_map(position));
-    (kept, boundary)
+    (Some(kept), boundary)
 }
 
 #[test]
@@ -524,6 +545,6 @@ fn selection_counts_only_objects_before_the_late_roots() {
     // The old pass's member at (2, 16) is absent from the final selection.
     let selection = [(3, 8), (1, 0), (3, 16), (2, 8)];
     for (stage, count) in [1, 1, 2, 2, 3].into_iter().enumerate() {
-        assert_eq!(selected_objects(&locations, &selection, stage), (vec![0, 2, 1], count));
+        assert_eq!(selected_objects(&locations, &selection, stage), (Some(vec![0, 2, 1]), count));
     }
 }

@@ -185,6 +185,9 @@ bald-pe-extract-export-roots = { version = "6.0.0", path = "crates/bald-pe-extra
 bald-pe-extract-requests = { version = "6.0.0", path = "crates/bald-pe-extract-requests" }
 bald-pe-externals = { path = "crates/bald-pe-externals", version = "1.0.0" }
 bald-pe-extract-fresh = { path = "crates/bald-pe-extract-fresh", version = "4.0.0" }
+bald-pe-extract-steps = { path = "crates/bald-pe-extract-steps", version = "1.0.0" }
+bald-pe-extract-walk = { path = "crates/bald-pe-extract-walk", version = "1.0.0" }
+bald-pe-extract-level = { path = "crates/bald-pe-extract-level", version = "1.0.0" }
 bald-pe-gnu-import-order = { path = "crates/bald-pe-gnu-import-order", version = "1.0.0" }
 bald-pe-guard-counts = { version = "1.0.0", path = "crates/bald-pe-guard-counts" }
 bald-pe-import-selection = { version = "3.0.0", path = "crates/bald-pe-import-selection" }
@@ -476,6 +479,7 @@ bald-pe-incr-unwinds = { path = "crates/bald-pe-incr-unwinds", version = "1.0.0"
 bald-pe-selection-facts = { path = "crates/bald-pe-selection-facts", version = "5.0.0" }
 bald-parallel-reads = { path = "crates/bald-parallel-reads", version = "3.1.0" }
 bald-pe-symbol-plan = { path = "crates/bald-pe-symbol-plan", version = "12.0.0" }
+bald-pe-thin-ahead = { path = "crates/bald-pe-thin-ahead", version = "1.0.0" }
 bald-pe-thin-inputs = { version = "1.0.0", path = "crates/bald-pe-thin-inputs" }
 bald-pe-traditional-import = { path = "crates/bald-pe-traditional-import", version = "1.0.0" }
 bald-reloc-scan-amdgpu = { path = "crates/bald-reloc-scan-amdgpu", version = "4.0.0" }
