@@ -2,7 +2,7 @@
 //! separated by commas, for which the version script and the dynamic list are asked. The rest is the command. Each line is
 //! a word and its fields, separated by tabs.
 use bald_args_common::EntryPoint;
-use bald_args_elf::{Bsymbolic, BuildId, HashStyle, OutputKind, UndefAction};
+use bald_args_elf::{Bsymbolic, BuildId, HashStyle, OutputKind, SectionOrder, UndefAction};
 use bald_version_script::ExportVersion;
 use std::io::Write;
 use std::ops::ControlFlow;
@@ -152,6 +152,11 @@ fn main() {
     }
     for name in &dynamic.exclude_libs {
         say("excludes", &[name]);
+    }
+    match layout.section_order {
+        SectionOrder::SortByName => say("order", &["name"]),
+        SectionOrder::SortByAlignment => say("order", &["alignment"]),
+        SectionOrder::Input | SectionOrder::Reverse | SectionOrder::Shuffle(_) | SectionOrder::ShuffleMatching(_) => {}
     }
     for name in names.split(',') {
         if let Some(script) = &dynamic.version_script {

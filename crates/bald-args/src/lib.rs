@@ -522,6 +522,18 @@ fn finalize_state(diagnostics: &Diagnostics, state: &mut ParseState<'_>) -> Resu
     {
         diagnostics.warn(format_args!("no file/directory name provided for map output; ignored"));
     }
+    let cet = &state.elf_link.z.flags.cet;
+    if cet.retpoline_plt {
+        // lld refuses a forced IBT mark over a PLT without landing pads.
+        if cet.ibt {
+            let ibt = if cet.force_ibt { "force-ibt" } else { "ibt" };
+            bail!("-z {ibt} may not be used with -z retpolineplt");
+        }
+        // glibc would rewrite the marked entries into indirect branches.
+        if state.elf_link.z.mark_plt {
+            bail!("-z mark-plt may not be used with -z retpolineplt");
+        }
+    }
     for value in state.elf_link.ignored_z.drain(..) {
         if state.common.args.fatal_warnings && !diagnostics.silenced() {
             return Err(bald_error::invalid_invocation(format!("unsupported option: -z {value}")));

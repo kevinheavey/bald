@@ -1482,11 +1482,10 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 - Cover the rest of the options. Of 459 names that Bald accepts for ELF in GNU mode on x86-64, 265 are proved.
   [A table](claim-stages.md#arguments) has the other 194, which are outside the claim, and says which of these matter. LLD mode is not covered.
   `--compress-debug-sections=zstd` is outside as well (`foreignSettings`), and `--defsym` with another symbol, which the static plan of the reference refuses. Left are:
-  - a short option with its value in the same word, except `-L`, `-l`, `-e`, `-u`, `-m`, `-z`, `-y`, `-P`, `-F`, `-R` and `-I`. The reference refuses `-eh`,
+  - the theorem that every command of `Asks` is one of `Handled`. All long names, with one dash or two, and all short options are covered, with their
+    value in the same word or the next, but `-T`. Left are keywords of `-z` that Bald only warns about, or ignores. The reference refuses `-eh`,
     which GNU ld and Bald complete to `--eh-frame-hdr`. `system_link_options.py` (`dashes`) compares the
-    linkers on this and on long names with one dash. GNU ld, Bald and the reference read all names of the tables alike with one dash but these:
-    `output`, `library`, `library-path`, `format`, `oformat`, `architecture`, `map-whole-files`, `ld-generated-unwind-info`,
-    `export-dynamic-symbol`, `export-dynamic-symbol-list` and `undefined-version`;
+    linkers on this and on long names with one dash;
   - in `settle_front`, what it does with the diagnostics, and what reading a version script or a list of names does. Its
     loop is proved (`CommandSettle`). `-z undefs` and `--unresolved-symbols` do not need it: `words::read` stores them.
 
@@ -1498,8 +1497,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
   2. `-z noseparate-code` with the owner of that behaviour in the Lean linker;
   3. `-T`, only as far as reading the command goes, because the layout proofs don't cover scripts yet.
 
-  Both programs read `--package-metadata`, `--copy-dt-needed-entries`, `-n`, `-N`, `-Ttext`, `-Tdata` and `-Tbss` alike, but the claims still leave them
-  out. The reference adds an input with the note of a package, while Bald writes the note itself. The second option adds libraries. For the others the
+  Both programs read `--package-metadata`, `--sort-section`, `--copy-dt-needed-entries`, `-n`, `-N`, `-Ttext`, `-Tdata` and `-Tbss` alike, but the claims still leave them
+  out. The reference adds an input with the note of a package, while Bald writes the note itself. `--copy-dt-needed-entries` adds libraries. The proofs about the order of sections are about the usual one, without `--sort-section`. For the others the
   reference places the sections with a script. The stages after reading would need a word about each.
 
   Before a name comes into the claim, check that streams 83, 85, 86 and 124 don't assume that it is absent. If one does, tell that stream, and the name
