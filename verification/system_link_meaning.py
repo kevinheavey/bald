@@ -36,6 +36,13 @@ void _start(void) { __asm__ volatile("syscall" :: "a"(60), "D"((int)*(const vola
 """, """
 __asm__(".section .mixed,\\"aw\\"\\n.balign 8\\nother: .quad 5\\n.section .jcr,\\"aw\\"\\n.balign 8\\n.quad other\\n.previous");
 """]
+LARGE = """
+extern char _edata[], __bss_start[], _end[]; int small = 5, zero;
+__attribute__((section(".ldata,\\"awl\\",@progbits#"))) int large = 7;
+__attribute__((section(".lbss,\\"awl\\",@nobits#"))) char distant[70000];
+char *volatile ends[3] = {_edata, __bss_start, _end};
+int main(void) { return large+small+zero+distant[3]+(ends[0] > ends[2]) != 12; }
+"""
 OFFERED = "static int one(void) { return 1; }\nstatic void *pick(void) { return one; }\nint offered(void) __attribute__((ifunc(\"pick\")));\nint main(void) { return 0; }\n"
 MISSING = "extern void missing(void) __attribute__((weak)); void (*volatile table[2])(void) = {missing, 0}; int main(void) { return table[0] != 0; }\n"
 FREE = "static int work(int n) { return n+4; }\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(work(3))); __builtin_unreachable(); }\n"
@@ -114,6 +121,8 @@ def cases():
         yield f"joined-{mode}", {"reads.c": JOINED[0], "writes.c": JOINED[1]}, ["-O1"], [*MODES[mode], "-nostdlib", "-Wl,--gc-sections"]
     # Nothing defines the name. GNU ld and Bald store a null pointer, and LLD asks the loader.
     yield "missing-pie", {"missing.c": MISSING}, ["-O1", "-fPIE"], ["-pie"]
+    # Linkers put large data behind the end of the other data, which has the names.
+    yield "large-data-pie", {"ends.c": LARGE}, ["-O1", "-fPIE", "-mcmodel=medium"], ["-pie"]
     # Only other modules can use this indirect function.
     yield "offered-pie", {"offered.c": OFFERED}, ["-O1", "-fPIE"], ["-pie", "-Wl,-E"]
     yield "twins-static", {"twins.c": TWINS}, ["-O1", "-fno-pie", "-fcf-protection=none", "-fno-asynchronous-unwind-tables"], ["-static", "-nostdlib"]
@@ -232,6 +241,12 @@ def damages(data, program):
         chain = at+16+8*bloom+4*buckets
         # The table can start with names that are not defined.
         last = max(u(f"<{buckets}I", data, at+16+8*bloom))
+        if not last:
+            # Nobody finds a name in this table, but the loader looks for those of other files here.
+            bad = bytearray(data)
+            struct.pack_into("<Q", bad, at+16, 2**64-1)
+            struct.pack_into("<I", bad, at+16+8*bloom, 0x10000000)
+            out["hash table without names"] = bytes(bad)
         own = next((i for i in range(first, last+1) if u("<H", data, table+24*i+6)[0] and u("<Q", data, table+24*i+16)[0]), None)
         if own:
             change("hash table", "<I", chain+4*(own-first), u("<I", data, chain+4*(own-first))[0] ^ 2)

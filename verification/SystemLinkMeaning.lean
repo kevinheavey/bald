@@ -820,7 +820,8 @@ def edges : Bool := c.places.edge.toList.all fun (name,a) =>
     let d := c.data i
     d.size == 0 || !whole d || (!before d || base+d.size ≤ a) && (!after d || a ≤ base)
   let zeros := fun (d : Contribution) => d.writes && d.zero && !d.tls && outputName d.name == ".bss"
-  let stored := fun (d : Contribution) => d.writes && !d.zero && !d.tls
+  -- Linkers put large data (SHF_X86_64_LARGE) behind `.bss`.
+  let stored := fun (d : Contribution) => d.writes && !d.zero && !d.tls && d.flags &&& 0x10000000 == 0
   let none_ := fun (_ : Contribution) => false
   match name with
   | "_etext" | "etext" | "__etext" => bounds (·.code) none_
@@ -1169,12 +1170,12 @@ def aliases : Bool := c.view.entries.all fun e => c.view.machine.request e.code 
         l.symbols.all fun u => !(u.defined && u.value == t.value && u.kind ≤ 1 && u.binding == 1) ||
           c.renamed u.name || c.link.source.shadowed i u || c.shows u.name s.value
 
-/-- The hash tables find exactly the defined names. -/
+/-- The hash tables find exactly the defined names. A loader also looks for the names of other files here, so a table for no names has to be sound, too. -/
 def hashed : Bool := c.view.tags.isEmpty || c.places.count == 0 || c.view.tags.lookup 11 == some 24 &&
   let symbols := (List.range c.places.count).map (c.view.symbol c.bytes)
   let names := symbols.map fun s => (s.map View.Symbol.name).getD []
   let defined := symbols.zipIdx.filterMap fun (s,i) => if s.any View.Symbol.defined then some i else none
-  defined.isEmpty || match Dynamic.HashIndex.decodeCounted c.bytes c.view.segments c.view.tags c.places.count with
+  defined.isEmpty && (c.view.tags.lookup 4).isNone && (c.view.tags.lookup 0x6ffffef5).isNone || match Dynamic.HashIndex.decodeCounted c.bytes c.view.segments c.view.tags c.places.count with
     | .ok tables => !tables.isEmpty && tables.all (·.valid names defined)
     | .error _ => false
 
