@@ -191,7 +191,7 @@ def joining : List String :=
    "--keep-unique","--wrap","--soname","-soname","--dependency-file","--trace-symbol","--architecture","-Map","--Map"]
 
 /-- The letters of `step` that can have their value in the same word. -/
-def letters : List String := ["-L","-l","-e","-u","-y","-P"]
+def letters : List String := ["-L","-l","-e","-u","-y","-P","-I"]
 
 /-- All letters that can, with those that stand for a long name. -/
 def glueing : List String := letters ++ ["-z","-F","-R"]
