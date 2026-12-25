@@ -781,6 +781,63 @@ def part_places(test, d, rng, names):
     print(f"  with --defsym at any place, the Lean linker selects the same files as GNU ld for {100-refused} commands, and both refuse {refused}")
 
 
+def part_wrap(test, d):
+    """Random commands with --wrap by LLD's rules. LLD chooses the files by the old names. The Lean linker loads the same files, and the description
+    accepts what both write, so the references lead to the same places."""
+    if "lld" not in test.linkers or int(re.search(r"LLD (\d+)", run(test.directory / "lld" / "ld", "--version").stdout)[1]) < 23:
+        return
+    rng, names = random.Random(7), ["a", "b", "c", "__wrap_a", "__real_a", "__wrap_b", "__real_b"]
+    made, needs, silent = 0, 0, 0
+    for turn in range(200):
+        objects = [f"w{turn}_{i}" for i in range(6)]
+        for o in objects:
+            out, own = [f".data\n.globl mark_{o}\nmark_{o}: .quad 0"], rng.sample(names, rng.choice([0, 1, 1, 2]))
+            out += [f"{rng.choice(['.globl', '.globl', '.weak'])} {n}\n{n}: .quad 1" for n in own]
+            for n in rng.sample(names, rng.choice([0, 1, 2, 2])):
+                out.append(f".weak {n}\n.quad {n}" if n not in own and rng.random() < 0.3 else f".quad {n}")
+            (d / f"{o}.s").write_text("\n".join(out) + "\n")
+        (d / "begin.s").write_text(f".globl _start\n_start: mov $60, %eax\nxor %edi, %edi\nsyscall\n.data\n.weak c\n.quad a, {rng.choice(['b', '__real_a', 'c'])}\n")
+        run("gcc", "-c", "begin.s", *(f"{o}.s" for o in objects), cwd=d)
+        words, left = ["begin.o"], objects[:]
+        while left:
+            n = rng.randint(1, 3)
+            some, left = left[:n], left[n:]
+            if rng.random() < 0.25:
+                words += [f"{o}.o" for o in some]
+            else:
+                run("ar", "rcs", f"w{turn}_{len(left)}.a", *(f"{o}.o" for o in some), cwd=d)
+                words.append(f"w{turn}_{len(left)}.a")
+        wraps = ["--wrap", "a", *["--wrap=b"]*(rng.random() < 0.4)]
+        p = run(test.directory / "lld" / "ld", *wraps, *words, "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=d, ok=False)
+        theirs = re.findall(rf"w{turn}_\d(?=\.o)", p.stdout)
+        ours = re.findall(rf"mark_(w{turn}_\d)", run(test.main, "--files", "ld.lld", *wraps, *words, cwd=d).stdout)
+        assert ours == theirs, (wraps, words, ours, theirs, p.stderr)
+        if "lean" in test.linkers:
+            found = chosen(test, d, "--flavor", "ld.lld", *wraps, *words)
+            assert found == theirs, (wraps, words, found, theirs)
+        if run(test.directory / "lld" / "ld", *wraps, *words, "-o", "wrap.lld", cwd=d, ok=False).returncode:
+            continue
+        judge = lambda path, *options: run(test.main, "--command", path, "ld.lld", *options, *words, cwd=d, ok=False)
+        if "lean" in test.linkers:
+            p = run(test.directory / "lean" / "ld", "--flavor", "ld.lld", *wraps, *words, "-o", "wrap.lean", cwd=d, ok=False)
+            if p.returncode:
+                # If `a` only has a weak definition, LLD says nothing when `__wrap_a` is missing, and the references are zero.
+                assert re.search("undefined reference to `(__wrap_)?[abc]'", p.stderr), (wraps, words, p.stderr)
+                assert judge("wrap.lld", *wraps).returncode, (wraps, words)
+                silent += 1
+                continue
+            p = judge("wrap.lean", *wraps)
+            assert not p.returncode, (wraps, words, p.stdout)
+        p = judge("wrap.lld", *wraps)
+        assert not p.returncode, (wraps, words, p.stdout)
+        made += 1
+        # Without the option, the file is wrong if it made a difference.
+        needs += judge("wrap.lld").returncode != 0
+    assert made > 20 and needs > made//2, (made, needs)
+    print(f"  200 random commands with --wrap select the same files as LLD. {made} files of LLD are right,"
+          f" of which {needs} are wrong without the option. {silent} are refused, because a missing __wrap_ name is no error for LLD")
+
+
 def part_threads(test, d):
     """The ways of code to find thread-local variables, in a fixed program and one that can move."""
     (d / "threads.c").write_text(THREADS)
@@ -833,7 +890,7 @@ def part_proved(test, d):
         assert p.returncode == status and p.stdout.startswith(answer) and p.stdout.count("\n") == 1, (words, p.returncode, p.stdout)
 
 
-PARTS = {"select": part_select, "c": part_c, "gc": part_gc, "old": part_old, "threads": part_threads, "pie": part_pie, "bare": part_bare, "cxx": part_cxx, "lld": part_lld, "table": part_table, "proved": part_proved}
+PARTS = {"select": part_select, "wrap": part_wrap, "c": part_c, "gc": part_gc, "old": part_old, "threads": part_threads, "pie": part_pie, "bare": part_bare, "cxx": part_cxx, "lld": part_lld, "table": part_table, "proved": part_proved}
 
 
 def main():
