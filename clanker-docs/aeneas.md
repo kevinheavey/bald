@@ -1330,7 +1330,7 @@ fork: the CLI proofs define it themselves. Negation without overflow checks is
 supported for Lean only.
 
 A generic closure cannot take a `&mut` argument: the translated call does not return what it left
-there, and Lean rejects the caller. Pass a small trait with a `&mut` method instead, as
+there, and Lean rejects the caller. After 4cd36cba, the fork inlines most of these calls. Otherwise, pass a small trait with a `&mut` method instead, as
 `bald-gc-unwind` does. A closure passed by value also loses what it changed, so take it by `&mut` if a
 theorem is about its calls.
 
@@ -1520,6 +1520,7 @@ loops, but not `dyn` or parallel iterators.
   - A structure with `&mut` fields that implements a trait, passed as `&mut S` to a function that is generic over the trait, such as `Writers` for `Sink`
     in `bald-gc-pre`. The methods may write through the fields, but not replace a borrow in them. The trait must not have parent traits.
   - `as_deref_mut` on an `Option<&mut T>` that the function owns, such as an optional output. An `&mut Option<&mut T>` parameter is still rejected.
+  - `%` and `/` in an assignment whose index needs its own calculation, such as `c[c.len() - 1] = x % 7`.
   - Casts between characters and integers, and loops inside loops over an array of constant strings.
 
 [Why these keep the meaning](#why-changes-to-the-fork-keep-the-meaning) of the program is explained below.
@@ -1710,6 +1711,10 @@ A test marked `known-failure` must still be rejected.
 - **Inlined calls with closures** (`closure_users.rs`). A call is replaced by the body of the function, with the closure as a variable of the caller. A `return` in
   the body leaves a block around it. The closure has no other user during the call, so the parameter can be another name for it. For
   `&mut dyn FnMut`, the type of the closure replaces the dynamic type. A call through the dynamic type would reach the same closure.
+- **`as_deref_mut` on an option with a borrow** (`as_deref_mut.rs`). The result borrows the value behind the borrow, and gives back what was
+  written there. An option that is `None` stays `None`.
+- **Unchecked division** (`closure_users.rs`). Charon separates a division from the checks that Rust makes before it. The fork now writes both as Lean's
+  usual `/` or `%`, which fail if the divisor is zero or the result overflows. So the translation can only fail more often, not less.
 - **Structures behind a trait** (`kept_borrows.rs`, `replaced_borrows.rs`). A generic function can only change the structure with the methods of the trait. The fork checks
   that no method puts another borrow into a field, also not through a function that it calls. So at the end each field still holds the borrow
   from the beginning, and the values behind them are those in the final state. If the check fails, Lean rejects the result as before.
