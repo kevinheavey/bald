@@ -105,7 +105,7 @@ theorem guards : writes data_fn_checked [(0,"_3",.binary .ne (.move "_4" .u64) (
     writes data_fn_symbol [
       (2,"_6",.binary .and (.move "_7" .u8) (.read "bald_reloc_scan::GF_INTERPOSABLE" .u8)),
       (2,"_5",.binary .ne (.move "_6" .u8) (.int .u8 0))] &&
-    writes data_fn_add [(25,"_29",.use (.copy "_14" .bool))] := by decide +kernel
+    writes data_fn_add [(25,"_30",.use (.copy "_15" .bool))] := by decide +kernel
 
 end GotFlow
 

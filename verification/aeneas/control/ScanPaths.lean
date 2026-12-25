@@ -148,8 +148,8 @@ def dispatch : IO Unit := do
       (fun b => [(41,bit (b 0)),(44,bit (Backend.Mir.is_arm a)),(47,bit (b 0)),
         (50,bit (Backend.Mir.is_loongarch a)),(53,bit (b 0)),(55,bit (Backend.Mir.is_aarch64 a))])
       (fun b => Scan.Mir.reserve a (b 0))
-      [(45,"const 3u64",3),(51,"const 1u64",1),(56,"const 0u64",0),(59,"::got_reserved",Scan.Mir.reserved a)]
-      {entry := 41,stop := [61]}
+      [(45,"const 3u64",3),(51,"const 1u64",1),(56,"const 0u64",0),(62,"::got_reserved",Scan.Mir.reserved a)]
+      {entry := 41,stop := [64]}
       (match a with | .Arm => [41,44] | .LoongArch32 => [47,50] | .Aarch64 => [53,55] | _ => [])
 
 -- A consumed call records the section and relocation offset independently
@@ -169,20 +169,20 @@ def deferredSite (t : Table) := writes t [
   (15,"_24",.call "alloc::vec::{alloc::vec::Vec<T>}::push" [.move "_25" .other,.move "_28" .other])]
 
 def nonallocInputs (t : Table) := writes t [
-  (366,"_721",.use (.copy "_7.prepare.gc_sections" .bool)),
-  (379,"_745",.use (.copy "_738" .bool)),
-  (380,"_747",.other "&_728"),
-  (380,"_746",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_747" .other]),
-  (383,"_756",.other "&_728"),
-  (384,"_758",.use (.copy "_56" .bool)),
-  (384,"_757",.not (.move "_758" .bool)),
-  (384,"_748",.call "bald_layout_dyn_inputs::nonalloc::referenced"
-    [.move "_749" .other,.move "_750" .other,.move "_751" .other,.move "_752" .other,
-     .move "_753" .other,.move "_757" .bool]),
-  (385,"_760",.other "&two-phase-mut _651"),
-  (385,"_761",.use (.move "_748" .other)),
-  (385,"_759",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
-    [.move "_760" .other,.move "_761" .other])]
+  (369,"_660",.use (.copy "_7.prepare.gc_sections" .bool)),
+  (382,"_684",.use (.copy "_677" .bool)),
+  (383,"_686",.other "&_667"),
+  (383,"_685",.call "alloc::vec::{alloc::vec::Vec<T>}::is_empty" [.move "_686" .other]),
+  (386,"_695",.other "&_667"),
+  (387,"_697",.use (.copy "_56" .bool)),
+  (387,"_696",.not (.move "_697" .bool)),
+  (387,"_687",.call "bald_layout_dyn_inputs::nonalloc::referenced"
+    [.move "_688" .other,.move "_689" .other,.move "_690" .other,.move "_691" .other,
+     .move "_692" .other,.move "_696" .bool]),
+  (388,"_699",.other "&two-phase-mut _590"),
+  (388,"_700",.use (.move "_687" .other)),
+  (388,"_698",.call "alloc::vec::{impl core::iter::traits::collect::Extend<T> for alloc::vec::Vec<T>}::extend"
+    [.move "_699" .other,.move "_700" .other])]
 
 def sections : IO Unit := do
   require fn_dropped [(0,"::DROPPED")]
@@ -260,14 +260,14 @@ def sections : IO Unit := do
     (85,"_117",.call "bald_undefined_references::{bald_undefined_references::Locations}::push"
       [.move "_118" .other,.move "_119" .other,.int .usize 0]),
     (35,"_153",.construct "bald_resolve_types::Definition" (some 0) [])]
-  require fn_gather [(378,"::any"),(380,"::is_empty")]
+  require fn_gather [(381,"::any"),(383,"::is_empty")]
   sequences "non-allocated imports" fn_gather 3
-    (fun b => [(366,bit (b 0)),(379,bit (b 1)),(381,bit (b 2))])
+    (fun b => [(369,bit (b 0)),(382,bit (b 1)),(384,bit (b 2))])
     (fun b => if b 0 && b 1 && !b 2 then ["find","extend"] else [])
-    [(384,"::nonalloc::referenced","find"),(385,"::extend","extend")]
-    {entry := 366,stop := [399]} [366,379,381]
+    [(387,"::nonalloc::referenced","find"),(388,"::extend","extend")]
+    {entry := 369,stop := [402]} [369,382,384]
   rejectChanges data_fn_gather nonallocInputs [
-    (366,"_721",.use (.bool true)),(384,"_757",.use (.move "_758" .bool))]
+    (369,"_660",.use (.bool true)),(387,"_696",.use (.move "_697" .bool))]
 
 def collect : IO Unit := do
   -- Only links with an IFUNC take the loop that asks what one needs, and the target's hook runs after that.
