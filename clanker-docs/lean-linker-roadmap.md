@@ -2683,7 +2683,8 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
   - The driver's own function gives the same LOADs: [LoadBuild](../verification/aeneas/LoadBuild.lean) proves that `build_load_segments` returns those of `default_segments` for ordinary links.
   - These assumptions can hold together: [LayoutExample](../verification/aeneas/LayoutExample.lean) proves those about the sections, the options and the functions behind them for a small program (`applies`), and runs the
     functions on it, where the others and all conditions of the claim come out true (`#guard`), with lazy binding and with `-z now`.
-  - Assumed of Bald: the closure that gives `arrange` the ranks of notes always returns, and the table of names from GNU ld's script is a constant. The theorems hold for every table of that size
+  - Assumed of Bald: the closure that gives `arrange` the ranks of notes always returns ([NoteRanks](../verification/aeneas/NoteRanks.lean)`.closure_ranked` proves this if every input is in an output section and a merge
+    table that exist; `ranked`: each output section gets the number of its first input), and the table of names from GNU ld's script is a constant. The theorems hold for every table of that size
     ([StatementOrder](../verification/aeneas/StatementOrder.lean)`.tie_exact`). Lean takes too long to read this one as Aeneas writes it, with one `let` for each name.
 - [OrdinaryStage](../verification/aeneas/OrdinaryStage.lean)`.placed` has the parts about RELRO, the thread-local block and the LOADs, [LayoutUse](../verification/aeneas/LayoutUse.lean) the names that RELRO protects, and
   [LayoutImages](../verification/aeneas/LayoutImages.lean) the headers.
