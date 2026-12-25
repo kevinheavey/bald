@@ -83,6 +83,23 @@ keep their IDs and Rust edits. A failed translation or an unrelated
 compiler error does not count as detecting the intended fault. Native
 tests continue to exercise the surrounding Rust interfaces.
 
+### Theorems without an example
+
+A theorem whose hypotheses contradict each other says nothing. An example shows that they don't: a theorem without hypotheses that
+applies it, so that the kernel checks that they hold together. Two lists for the ELF catalog, counted in December 2026:
+
+- [unshown-elf.tsv](../verification/aeneas/unshown-elf.tsv) has the audited theorems that need one. Those that another audited theorem
+  uses are left out, since an example of that one covers them, unless `claim-stages.md` or `link-claim.md` names them. Priority 1 and 2
+  are in modules that these documents name, 1 with the theorem. 3 has a predicate, a quantifier or data that carries proofs, and 4 only equations
+  and predicates of the library. Theorems that only assume that functions return, ranges of numbers or 64 bits are not listed.
+  The column `example` says `apply` if theorems prove each predicate already, so that perhaps only the application is missing, `partly`
+  if other hypotheses are left, and `missing` with the predicates that no example has. It doesn't see a predicate defined by `def` under
+  an `∃`, and a predicate that is shown may be shown for something empty.
+- [if-it-returns-elf.tsv](../verification/aeneas/if-it-returns-elf.tsv) has the audited theorems without hypotheses that prove something only if
+  the function returns. They need a proof that it returns.
+
+The count doesn't check that an example applies the theorem outside of a contradictory case.
+
 ### Which proofs a change can break
 
 [`scripts/changed-proofs.py REV`](../scripts/changed-proofs.py) lists them, where REV is a commit on
