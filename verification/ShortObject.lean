@@ -162,9 +162,15 @@ def readRelocs (b : ByteArray) (sections : Array Section) (s : Nat) : List Reloc
 def describing (sections : Array Section) : List (Nat × Nat) :=
   sections.toList.zipIdx.filterMap fun (s,i) => if s.flags &&& 0x80 != 0 then some (i,s.link) else none
 
+/-- Add the sections that describe one of these, until there are no more. -/
+def widen (links : List (Nat × Nat)) : Nat → List Nat → List Nat
+  | 0, members => members
+  | fuel+1, members =>
+    let more := links.foldl (fun ms (i,owner) => if ms.contains owner && !ms.contains i then ms++[i] else ms) members
+    if more.length == members.length then members else widen links fuel more
+
 /-- A section that describes a member of a group belongs to it too. -/
-def withThose (links : List (Nat × Nat)) (members : List Nat) : List Nat :=
-  links.foldl (fun ms (i,owner) => if ms.contains owner then ms++[i] else ms) members
+def withThose (links : List (Nat × Nat)) (members : List Nat) : List Nat := widen links links.length members
 
 /-- A group is named after its symbol. A symbol without a name stands for that of its section. -/
 def readGroups (b : ByteArray) (sections : Array Section) (symbols : Array Symbol) : List (List Nat × List Nat) :=
