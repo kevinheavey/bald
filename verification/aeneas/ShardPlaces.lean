@@ -9,7 +9,7 @@ set_option linter.unusedSimpArgs false
 set_option linter.unusedVariables false
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-open bald_layout_bin_merge_names bald_layout_merge_types
+open bald_layout_bin_merge_finish.bald_layout_bin_merge_names bald_layout_merge_types
 
 private theorem same {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
 

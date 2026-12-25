@@ -11,7 +11,7 @@ set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 open _root_.bald_layout_bin_merge_dedup (next_range range_returns read_slice at_slice got_returns push_returns slice_mut small_size Returns)
 open bald_layout_merge_types (OutputSectionId OutputSection)
-open bald_layout_bin_merge_names (MergeNameId)
+open bald_layout_bin_merge_finish.bald_layout_bin_merge_names (MergeNameId)
 
 /-- They are the ends and the largest alignments that `merge_shard` or `place_groups` leaves in each shard. -/
 def OfShards {count : Std.Usize} (shards : List bald_layout_bin_merge_dedup.ShardDedup) (n : Nat) (regions : Array Region count) : Prop :=

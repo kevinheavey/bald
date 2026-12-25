@@ -43,8 +43,8 @@ structure Handed (T : OutSecs → Prop) {offsets : Std.Usize} (shards : Std.Usiz
   now : ∀ d ∈ pd.deferred.val, d = false
   covered : pd.frag_tables.val.length ≤ pd.deferred.val.length
   tabled : pd.frag_table_sections.val.length = pd.frag_tables.val.length
-  /-- Every row of a table is inside its shard's region for the name of the table. -/
-  rows : ∀ (t : Nat) (table : Slice MergeFrag), pd.frag_tables.val[t]? = some table → ∃ si k n, pd.frag_table_sections.val[t]? = some si ∧ MergeInputId.index si = ok k ∧
+  /-- Every row of a table is inside its shard's region for the name of the table, unless a shard is too large. The function refuses that link. -/
+  rows : (∀ sh < shards.val, ∀ s, pd.shards.val[sh]? = some s → ∀ z ∈ s.sizes.val, z.val < 2^32) → ∀ (t : Nat) (table : Slice MergeFrag), pd.frag_tables.val[t]? = some table → ∃ si k n, pd.frag_table_sections.val[t]? = some si ∧ MergeInputId.index si = ok k ∧
     pd.sec_ni.val[k.val]? = some n ∧ n.val < pd.names.val.length ∧ ∀ row ∈ table.val, row.shard.val < shards.val ∧ ∀ s z, pd.shards.val[row.shard.val]? = some s →
       s.sizes.val[n.val]? = some z → row.out_off.val < z.val
 
@@ -227,12 +227,31 @@ theorem finish_gives {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : 
     rw [kn] at h1
     cases h1
     exact ⟨o,h2,h3⟩
+  have tops : ∀ sh < shards.val, ∀ s, pd.shards.val[sh]? = some s → ∀ z ∈ s.sizes.val, z.val < 2^32 := by
+    intro sh lt s hs z mz
+    obtain ⟨n,hz⟩ := List.mem_iff_getElem?.mp mz
+    have ln : n < osec.val.length := by
+      rw [count,← (handed.wide s (List.mem_of_getElem? hs)).1]
+      exact (List.getElem?_eq_some_iff.mp hz).1
+    obtain ⟨_,_,_,_,_,below,of_,_,laid⟩ := placed_ n _ (List.getElem?_eq_getElem ln)
+    obtain ⟨s',sz,al,h1,h2,_,h4⟩ := of_ sh lt
+    rw [hs] at h1
+    cases h1
+    rw [hz] at h2
+    cases h2
+    rcases Nat.eq_zero_or_pos z.val with zero | some_
+    · omega
+    · obtain ⟨_,_,_,h⟩ := laid.each sh _ lt h4
+      have := (h some_).2.2
+      dsimp only at this
+      omega
+  have rows_ := handed.rows tops
   have table_sound := rebase_tables_sound par pd.frag_tables.slice pd.frag_table_sections.deref pd.deferred.deref sec_out.deref places
     (by rw [bare]; exact handed.tabled) (fun t table ht => by
       have inside_ := (List.getElem?_eq_some_iff.mp ht).1
       have low : t < pd.deferred.val.length := Nat.lt_of_lt_of_le inside_ handed.covered
       refine ⟨pd.deferred.val[t],by rw [bare]; exact List.getElem?_eq_getElem low,fun _ => ?_⟩
-      obtain ⟨si,k,n,h1,h2,h3,h4,h5⟩ := handed.rows t table ht
+      obtain ⟨si,k,n,h1,h2,h3,h4,h5⟩ := rows_ t table ht
       obtain ⟨o,h6,h7⟩ := where_ h3
       obtain ⟨bs,h8,h9⟩ := based n.val o h6
       refine ⟨si,k,o,bs,by rw [bare]; exact h1,h2,by rw [bare]; exact h7,h8,fun row mr => ?_⟩
@@ -314,7 +333,7 @@ theorem finish_gives {T : OutSecs → Prop} {shards offsets : Std.Usize} (par : 
     rw [bare] at f2
     obtain rfl : late = false := handed.now late (List.mem_of_getElem? f2)
     obtain ⟨si,k,o2,bs,k1,k2,k3,k4,k5,k6⟩ := f3 rfl
-    obtain ⟨si',k',n',j1,j2,j3,j4,j5⟩ := handed.rows t.val _ old_
+    obtain ⟨si',k',n',j1,j2,j3,j4,j5⟩ := rows_ t.val _ old_
     rw [bare,j1] at k1
     cases k1
     rw [j2] at k2

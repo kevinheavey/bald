@@ -60,7 +60,7 @@ def Left {K : Type} {n : Std.Usize} (shards : List ShardDedup) (i : ShardInputs 
 theorem forget {M K : Type} {n : Std.Usize} {i : ShardInputs n} {sh : Std.Usize} {words : List Nat} {limit k : Nat} {cost : Nat → Nat}
     {Place : Share → Owned K → FragScan → Nat → Bool → Prop} {Holds : M → Nat → List (Owned K) → Prop} {ends aligns : List Std.U64} {m : M}
     (h : Upto i sh words limit cost Place Holds k ends aligns m) : Upto (M := Unit) i sh words limit cost Place (fun _ _ _ => True) k ends aligns () :=
-  ⟨h.small,fun v top at_ lt => by obtain ⟨kept,book,_,all⟩ := h.found v top at_ lt; exact ⟨kept,book,trivial,all⟩,h.align⟩
+  ⟨h.small,fun v top at_ lt => by obtain ⟨kept,book,_,all⟩ := h.found v top at_ lt; exact ⟨kept,book,trivial,all⟩,h.align,h.given⟩
 
 /-- The results of table `j`. -/
 def ResultsOf {α : Type} (all : List α) (starts : List Std.Usize) (j : Nat) (w : List α) : Prop :=
