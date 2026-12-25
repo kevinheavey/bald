@@ -256,7 +256,8 @@ pub fn run<'ctx, 'a>(input: ImportsInputs<'ctx, 'a>) -> Result<Imports<'a>> {
         (referrers.into_iter())
             .map(|oi| {
                 let file = objects[oi].origin(objects[r.0].symbols[r.1].name);
-                let message = format!("{}: undefined symbol: {name}", member(file));
+                let note = bald_wasm_import_names::lto_note(file);
+                let message = format!("{}: undefined symbol: {name}{note}", member(file));
                 ((oi, r.1), message) // In reference order, as wasm-ld reports them.
             })
             .collect::<Vec<_>>()
