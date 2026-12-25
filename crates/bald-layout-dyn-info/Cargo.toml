@@ -17,6 +17,7 @@ bald-error.workspace = true
 bald-reloc-recovery-records.workspace = true
 
 bald-script-sections.workspace = true
+bald-layout-dyn-overrides.workspace = true
 bald-layout-dyn-strings.workspace = true
 bald-layout-dyn-aliases.workspace = true
 bald-layout-dyn-copies.workspace = true

@@ -2520,6 +2520,8 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   ([TablesStageProofs](../verification/TablesStageProofs.lean)), from hypotheses about the other stages.
 - **Proved about Bald's Rust** ([details](aeneas.md#small-crates-from-one-catalog)):
   - The GNU hash table of a full link is right, a loader finds every symbol through it, and it asks for the hash of each symbol's name.
+  - The numbers of the versions from libraries: each symbol's number leads to the record with the version's library, name and hash (`ListedNeeds`).
+    The versions that the file defines have records of their own, and exported symbols get their numbers from `.symver` or the script (`OwnVersions`). The control proof of these functions is gone.
   - The two version tables (`.gnu.version_r`, `.gnu.version_d`), and the list of tags in the dynamic section for x86-64.
   - Layout sorts the exports by bucket and moves their names, versions and rows with them.
   - Each symbol gets the row of `.dynsym` that layout gave it (`SymbolPlaces.placed`).
@@ -2534,7 +2536,9 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
 **Next**
 - The remaining parts of `.dynsym`'s rows: the type of a linker's symbol, LLD's aliases of indirect functions, and `st_other` for PowerPC (`local_entry`, which is translated).
 - The names in the string table: `name_symbols` and `insert_participating` are proved (`SymbolNames`, `LookupNames`), and the texts for the loader are (`LoaderNames`). In links with few symbols, names that
-  share bytes stay readable (`CompactNames`). In links with many, `name_in_parallel` gives the same table (`ParallelNames`). Open is LLD's order.
+  share bytes stay readable (`CompactNames`). In links with many, `name_in_parallel` gives the same table (`ParallelNames`).
+  LLD's order has the same symbols, each once (`RankedOrder`).
+- The versions: that `build_requirements` asks each library for the right version, and that `build_definitions` passes the script's nodes on.
 - Join the parts with `TablesClaim`.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 

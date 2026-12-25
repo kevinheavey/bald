@@ -175,7 +175,7 @@ fn build_large(
     let unversioned = explicit_versions.is_empty() && !policy.versioned;
     let names: Vec<&[u8]> =
         par.iter(&order).map(|&global| base_name(&resolution.globals[global.index()], unversioned)).collect();
-    crate::base::validate_dynstr_growth(
+    bald_layout_dyn_strings::base::validate_dynstr_growth(
         symbols.dynstr.len(),
         names
             .iter()
@@ -280,7 +280,7 @@ fn build_small(
     participating: &[GlobalId],
     order: Vec<GlobalId>,
 ) -> Result<()> {
-    crate::base::validate_dynstr_growth(
+    bald_layout_dyn_strings::base::validate_dynstr_growth(
         symbols.dynstr.len(),
         order.iter().chain(participating).map(|global| split_symver(resolution.globals[global.index()].name()).0.len()),
         "dynamic symbol",

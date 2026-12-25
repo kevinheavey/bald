@@ -379,6 +379,9 @@ ChunkFolded	layout-bin-chunks	layout-bin-names:src/lib.rs	if !fold || sh_type !=
 SframeRetire	layout-bin-sframe	src/lib.rs	placements[input.file().index()].deref_mut()	placements[0].deref_mut()	some [[(9,5),(8,6)],[(0,5),(6,6)]]	some [[(0,5),(8,6)],[(7,5),(6,6)]]	SframeRetired	retire_exact
 LoaderOffsets	layout-dyn-strings	src/base.rs	    table.push(0);	    table.extend_from_slice(b"");	some ([3,6],[0,88,0,97,98,0,99,0])	some ([3,5],[0,88,0,97,98,99])	LoaderNames	each_readable
 LoaderSize	layout-dyn-strings	src/base.rs	total.checked_add(length)?.checked_add(1)?	total.checked_add(length)?	some (some 8)	some (some 6)	LoaderNames	grown_exact
+NeededVersions	layout-dyn-strings	src/needs.rs	self.first as usize + self.list.len();	self.first as usize + self.list.len() / 2;	some ([0,2,1,3],[[3,2]])	some ([0,2,1,2],[[2,2]])	NumberedVersions	number
+NodeNumbers	layout-dyn-strings	src/own.rs	self.records.len() as u16 + 1;	self.records.len() as u16;	some ([1,1,2],[1,2])	some ([0,1,1],[0,1])	OwnVersions	nodes_numbered
+ExplicitNumbers	layout-dyn-strings	src/own.rs	Some(VER_NDX_GLOBAL | VERSYM_HIDDEN)	Some(VER_NDX_GLOBAL)	some [some 32769,none,some 32770,some 2]	some [some 1,none,some 32770,some 2]	OwnVersions	explicit_right
 AssertForm	script-dot-offset	src/lib.rs	matches!(**zero, Expr::Num(0))	matches!(**zero, Expr::Num(_))	some (true,false)	some (true,true)	SectionAssert	recognized
 AssertKept	script-dot-offset	src/lib.rs	if dot && !checked { relative(result) }	if dot { relative(result) }	(some 2,some 2)	(some 42,some 42)	SectionAssert	kept
 AssertOffset	script-dot-offset	src/lib.rs	if dot && !lld && !checked {	if dot && (lld || true) && !checked {	(some 1,some 42,some 2)	(some 1,some 1,some 2)	SectionAssert	assigned

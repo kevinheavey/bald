@@ -678,6 +678,7 @@ bald-layout-dyn-init = { path = "crates/bald-layout-dyn-init", version = "20.0.0
 bald-layout-dyn-inputs = { path = "crates/bald-layout-dyn-inputs", version = "3.0.0" }
 bald-layout-dyn-loader = { path = "crates/bald-layout-dyn-loader", version = "20.0.0" }
 bald-layout-dyn-options = { path = "crates/bald-layout-dyn-options", version = "3.0.0" }
+bald-layout-dyn-overrides = { path = "crates/bald-layout-dyn-overrides", version = "1.0.0" }
 bald-layout-dyn-plt = { path = "crates/bald-layout-dyn-plt", version = "8.0.0" }
 bald-layout-dyn-refs = { path = "crates/bald-layout-dyn-refs", version = "3.0.0" }
 bald-layout-dyn-registers = { path = "crates/bald-layout-dyn-registers", version = "1.0.0" }

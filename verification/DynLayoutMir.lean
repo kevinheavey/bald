@@ -1,4 +1,4 @@
--- Version assignment contract checked against Aeneas in aeneas/control/Layout.lean.
+-- How Bald numbers versions. The theorems about the Rust are in aeneas/ListedNeeds.lean and aeneas/OwnVersions.lean.
 import Std
 
 namespace Relr.Dynamic.Layout.Mir

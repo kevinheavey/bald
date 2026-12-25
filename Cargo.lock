@@ -9766,6 +9766,7 @@ dependencies = [
  "bald-layout-dyn-copies",
  "bald-layout-dyn-gnu-order",
  "bald-layout-dyn-imports",
+ "bald-layout-dyn-overrides",
  "bald-layout-dyn-registers",
  "bald-layout-dyn-select",
  "bald-layout-dyn-strings",
@@ -9877,6 +9878,21 @@ dependencies = [
  "bald-layout-dyn-scan",
  "bald-layout-dyn-select",
  "bald-layout-options",
+]
+
+[[package]]
+name = "bald-layout-dyn-overrides"
+version = "1.0.0"
+dependencies = [
+ "bald-dynamic",
+ "bald-elf-types",
+ "bald-input-types",
+ "bald-layout-dyn-select",
+ "bald-layout-dyn-strings",
+ "bald-par",
+ "bald-rayon",
+ "bald-resolve-types",
+ "rustc-hash",
 ]
 
 [[package]]
