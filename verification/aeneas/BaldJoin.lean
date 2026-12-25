@@ -40,7 +40,8 @@ theorem understood (ok : Correct s) {files args d p} (clear : s.Clear files args
   rw [← origins] at order
   have four := ok.bind.sound files args d x xs _ m us b asks plain read one two order single three tabled fourth
   have five := ok.live.sound files args d x xs _ m us b live asks plain read fourth one two three four fifth
-  exact ⟨xs,_,m,⟨asks,plain,ran_,one,two,three,four,five⟩,
+  exact ⟨xs,_,m,⟨asks,plain,ran_,one,two,three,four,
+    ok.bind.owns files args d x xs _ m us b asks plain read one two order single three tabled fourth,five⟩,
     ok.bind.refuses files args d x xs _ m us b asks plain read one two order single three tabled fourth⟩
 
 /-- A file of Bald that the parser refuses is an object that the reference selects. -/
@@ -116,7 +117,7 @@ theorem assigned (ok : Correct s) {files args d xs raw m p n sizes o a}
 
 theorem Planned.plain {files args d xs raw m p sizes o t g} (u : Understood s files args d xs raw m p)
     (h : Planned d raw m p sizes o t g) : t.job.options.script = none :=
-  (h.knows.selects.world (own := p.binding.Own) (script u.asks)).1
+  (h.knows.selects.world (own := p.binding.Own) (script u.asks) u.owns).1
 
 /-- The bytes before the build ID are a finished image. -/
 theorem written (ok : Correct s) {files args d xs raw m p sizes o a t g out}
