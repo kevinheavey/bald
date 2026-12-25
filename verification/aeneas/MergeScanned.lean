@@ -119,7 +119,7 @@ theorem all_some {I T : Type} {it : core.iter.traits.iterator.Iterator I (Option
     simp only [step,bind_ok,uncurry]
     exact (all_some (x :: acc) rest).imp fun o h v eq => by rw [h v eq]; simp
 
-private theorem same {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
+theorem result_same {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
 
 theorem made {T F : Type} {fn : core.ops.function.FnMut F Unit T} : ∀ {n : Nat} {f : F}, Gives (alloc.vec.Vec.generate fn n f) fun xs => xs.length = n
   | 0, _ => Gives.ret rfl
@@ -181,29 +181,29 @@ theorem scan_reusing_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par)
     (z := spare1) (fun par => ⟨par,spare1⟩) items (fun _ => rfl)
   simp only [zipped,bind_ok]
   refine Gives.step fun m mapped => ?_
-  obtain rfl := same mapped
+  obtain rfl := result_same mapped
   refine Gives.step fun r collected => ?_
   cases r with
   | Err e =>
     refine Gives.step fun cf branch => ?_
-    obtain rfl := same branch
+    obtain rfl := result_same branch
     refine Gives.step fun r1 from_ => Gives.ret fun g no => ?_
     obtain ⟨_,_,from_⟩ := bound from_
-    have := same from_
+    have := result_same from_
     dsimp only at no
     rw [← this] at no
     cases no
   | Ok found =>
     refine Gives.step fun cf branch => ?_
-    obtain rfl := same branch
+    obtain rfl := result_same branch
     obtain ⟨size_,each_⟩ := each_at (ParLaws.collect_fine (ParLaws.gives_zip items (ParLaws.gives_vec par' spare1)) _ _ collected)
     refine Gives.step fun ii turned => ?_
-    obtain rfl := same turned
+    obtain rfl := result_same turned
     refine Gives.step fun o gathered => ?_
     have full : ∀ v, o = some v → v.val.map some = found.val := by
       simpa using all_some [] (core.iter.traits.iterator.Iterator.Yields.ofVec found) o (by
         obtain ⟨_,turned,gathered⟩ := bound gathered
-        obtain rfl := same turned
+        obtain rfl := result_same turned
         exact gathered)
     cases o with
     | none => exact Gives.ret fun g no => by cases no
@@ -266,7 +266,7 @@ theorem scan_reusing_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par)
           exact ⟨id,data,strings,unit,a,b,c,fun st other => cut_unique b.some_ other cut⟩)
           (Nat.lt_of_le_of_lt (bytes_within size (Nat.zero_le _) (by omega)) room) records
         rw [run'] at ran
-        have := same ran
+        have := result_same ran
         rw [is] at this
         cases this
         obtain ⟨a,b,c⟩ := post g rfl
@@ -301,7 +301,7 @@ theorem scan_reusing_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par)
       obtain ⟨starts,run',sums_⟩ := frag_starts_sound (alloc.vec.Vec.deref groups) (Slice.len ids) (by rw [total]; omega) (by rw [total,grouping.counted]; omega) (by simp; omega)
       rw [total] at sums_
       simp only [run',bind_ok] at made_
-      have := same made_
+      have := result_same made_
       subst this
       exact ⟨lists,grouping,sums_⟩
 

@@ -13,8 +13,6 @@ set_option linter.unreachableTactic false
 open bald_layout_merge_types bald_layout_bin_merge_core bald_layout_bin_merge_core.long_table bald_layout_bin_merge_grouped
 variable {σ : Type} [Foreign σ]
 
-private theorem same {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
-
 private theorem deref_val {T : Type} (v : alloc.vec.Vec T) : (alloc.vec.Vec.deref v).val = v.val := by simp [alloc.vec.Vec.deref]
 private theorem slice_val {T : Type} (v : alloc.vec.Vec T) : v.slice.val = v.val := rfl
 private theorem made_val {T : Type} (s : Slice T) : (⟨s⟩ : alloc.vec.Vec T).val = s.val := rfl
@@ -56,7 +54,7 @@ theorem settled_fits {α : Type} {Fits : α → Prop} : Gives (bald_par.settled 
   unfold bald_par.settled at ran
   split at ran
   · rename_i h
-    exact same ran ▸ h.choose_spec
+    exact result_same ran ▸ h.choose_spec
   · simp at ran
 
 /-- A batch: every shard places its fragments, and each section gets its table. -/
@@ -78,16 +76,16 @@ theorem place_all_sound (par : bald_par.Par) (storage : bald_input_storage.LinkS
   refine Gives.step fun o last => Gives.step fun total expected => Gives.step fun frags made_ => ?_
   have total_ : grouped.frag_start.val.getLast? = some total := by
     have last : ok (alloc.vec.Vec.deref grouped.frag_start).val.getLast? = ok o := last
-    have := same last
+    have := result_same last
     rw [starts] at this
     rw [this]
     cases o with
     | none => simp [core.option.Option.expect] at expected
-    | some t => simp only [core.option.Option.expect] at expected; rw [same expected]
+    | some t => simp only [core.option.Option.expect] at expected; rw [result_same expected]
   have size : frags.val.length = total.val := by
     simp only [bald_input_storage.LinkStorage.with_arena,place_all.closure.Insts.CoreOpsFunctionFnOnceTupleMut8LinkArenaMut5SliceMergeFrag,
       place_all.closure.Insts.CoreOpsFunctionFnOnceTupleMut8LinkArenaMut5SliceMergeFrag.call_once,bald_input_storage.LinkArena.slice_parallel_prefault,uncurry,bind_ok] at made_
-    rw [← same made_]
+    rw [← result_same made_]
     simp
   refine Gives.step fun p placed_ => ?_
   obtain ⟨shards1,frags1⟩ := p

@@ -10,8 +10,6 @@ set_option linter.unreachableTactic false
 open bald_layout_merge_types bald_layout_bin_merge_core bald_layout_bin_merge_core.long_table bald_layout_bin_merge_grouped
 variable {σ : Type} [Foreign σ]
 
-private theorem same {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
-
 /-- The sections that a link merges, with what Bald knows of each: its name, its alignment and its bytes, which the scan cuts into `scans i`.
 Scanned with up to 2^27 bytes of others, a section may not have more than 2^32 - 2^27. -/
 structure Merging (files : Slice (bald_input_types.ObjectFile (σ := σ))) (ids : Slice bald_input_types.InputSectionId) (inputs : Inputs)
@@ -47,7 +45,7 @@ theorem slice_part {T : Type} {v : Slice T} {a b : Std.Usize} :
   simp only [core.slice.index.Slice.index,core.slice.index.SliceIndexRangeUsizeSlice.index] at ran
   split at ran
   · rename_i h
-    have := same ran
+    have := result_same ran
     rw [← this]
     refine ⟨h.1,h.2,?_⟩
     simp [List.slice,List.drop_take]
