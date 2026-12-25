@@ -49,6 +49,53 @@ fn a_patch_leaves_names_of_the_pdb_out_of_the_image() {
     }
 }
 
+/// Link an `edited.o` of each of `sources` and `fixed.o` from an archive as GNU
+/// ld does, and compare the rows of the bounds that its script defines with a full link's.
+fn script_bounds(fixed: &str, sources: &[&str], prefix: &str) -> Option<Vec<(Vec<String>, String)>> {
+    let t = bald_test_support_pe::pe::P::with_tools()?;
+    if !has("llvm-nm") || !has("llvm-ar") {
+        return None;
+    }
+    let target = "x86_64-w64-windows-gnu";
+    let library = t.llvm_ar("fixed.a", &[&t.assemble("fixed", target, fixed)]);
+    let step = |source: &&str| {
+        let edited = t.assemble("edited", target, source);
+        let [(warm, log), (fresh, _)] =
+            [("warm.exe", t.path("cache")), ("fresh.exe", "0".into())].map(|(image, cache)| {
+                let mut link = command_in(bald_executable(), t.path(""));
+                link.args(["--no-fork", "--stats", "--incremental", "-m", "i386pep", "-e", "entry", "-o", image])
+                    .args([&edited, &library])
+                    .env("BALD_CACHE", cache);
+                let log = String::from_utf8(output_ok(&mut link, "ld.bfd").stderr).unwrap();
+                let nm = output_ok(command_in("llvm-nm", t.path("")).arg(image), "llvm-nm");
+                let symbols = String::from_utf8(nm.stdout).unwrap();
+                let rows = symbols.lines().filter(|row| row.split(' ').next_back().unwrap().starts_with(prefix));
+                let mut rows: Vec<_> = rows.map(str::to_owned).collect();
+                rows.sort_unstable();
+                (rows, log)
+            });
+        assert_eq!(warm, fresh, "{source}: {log}");
+        (fresh, log)
+    };
+    Some(sources.iter().map(step).collect())
+}
+
+/// GNU ld's script names the start and end of each `.CRT` table. A patch that
+/// lays out the object whose entry begins one must not take those names from
+/// the symbol table: here, the runtime's, as its end of the TLS template moves.
+#[test]
+fn a_patch_keeps_the_bounds_of_a_table_that_starts_in_an_object_it_moves() {
+    let edited = |size: u32| format!(".section .tls$M,\"dw\"\n.fill {size},1,1\n");
+    let [small, large] = [8, 40].map(edited);
+    let fixed = ".text\n.globl entry\nentry: retq\n.section .tls$ZZZ,\"dw\"\n.globl last\nlast: .quad 1\n\
+                 .section .CRT$XDA,\"dr\"\n.quad entry\n";
+    let Some(links) = script_bounds(fixed, &[&small, &large, &small], "___crt_x") else { return };
+    for (bounds, log) in &links {
+        assert_eq!(bounds.len(), 11, "{bounds:?}: {log}");
+    }
+    assert!(links[1].1.contains("patch-link"), "{}", links[1].1);
+}
+
 /// GNU ld lists a label of the assembler's (storage class 6) as a local, and
 /// LLD does not, nor a static function that has an auxiliary record.
 #[test]

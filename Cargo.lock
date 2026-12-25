@@ -20292,6 +20292,7 @@ dependencies = [
  "bald-pe-incr-refs",
  "bald-pe-incr-roots",
  "bald-pe-incr-state",
+ "bald-pe-incr-symbol-policy",
  "bald-rayon",
  "rustc-hash",
 ]
