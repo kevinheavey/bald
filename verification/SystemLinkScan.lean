@@ -157,6 +157,11 @@ def open' (k : Key) : Bool :=
 /-- The command has a library, even if the output doesn't need it. -/
 def joins : Bool := !p.link.source.libraries.isEmpty || !p.link.source.outside.isEmpty
 
+/-- With `-z dynamic-undefined-weak`, LLD and Bald leave this missing weak name of a PIE to the loader, although the command has no library.
+The Lean linker sets it to zero, as without the option. So a claim about LLD mode has to leave out a command with the option that has such a name. -/
+def exempt (k : Key) : Bool :=
+  p.options.lazy && p.options.kind == .pie && !p.joins && p.link.isGlobal k && p.place k == .missing && p.visibility k == 0
+
 /-- Whether the loader chooses the definition. This includes weak
 names which no input defines, unless there is no loader. In a program without any library, LLD sets them to zero. -/
 def dynamic (k : Key) : Bool :=
