@@ -55,10 +55,12 @@ pub struct Requirements {
 
 /// The SysV hash a version requirement carries.
 pub fn elf_hash(name: &[u8]) -> u32 {
-    name.iter().fold(0u32, |hash, &byte| {
-        let hash = (hash << 4).wrapping_add(u32::from(byte));
-        (hash ^ ((hash & 0xf000_0000) >> 24)) & 0x0fff_ffff
-    })
+    let mut hash = 0u32;
+    for &byte in name {
+        hash = (hash << 4).wrapping_add(u32::from(byte));
+        hash = (hash ^ ((hash & 0xf000_0000) >> 24)) & 0x0fff_ffff;
+    }
+    hash
 }
 
 impl Requirements {
@@ -165,9 +167,9 @@ impl Requirements {
             let next = if n + 1 == self.libraries.len() { 0 } else { 16 + 16 * versions.len() as u32 };
             bytes.extend_from_slice(&1u16.to_le_bytes());
             bytes.extend_from_slice(&(versions.len() as u16).to_le_bytes());
-            for word in [*name, 16, next] {
-                bytes.extend_from_slice(&word.to_le_bytes());
-            }
+            bytes.extend_from_slice(&name.to_le_bytes());
+            bytes.extend_from_slice(&16u32.to_le_bytes());
+            bytes.extend_from_slice(&next.to_le_bytes());
             for (k, version) in versions.iter().enumerate() {
                 bytes.extend_from_slice(&version.hash.to_le_bytes());
                 bytes.extend_from_slice(&version.flags.to_le_bytes());
