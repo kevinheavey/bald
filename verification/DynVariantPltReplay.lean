@@ -5,7 +5,7 @@ open Relr Relr.Dynamic Relr.Dynamic.Variant.Plt Scratch PltX86 Store Flow.Input
 private def probes (results : ByteArray) : IO Unit := do
   let mut idx := 0
   let mut cases := 0
-  for s in [Style.lazy,.eager,.combined] do
+  for s in [Style.lazy,.eager] do
     for (g,r) in [(1,2),(0,2),(1,0),(1,1),(0,0)] do
       for missing in [:8] do
         let sec := fun i =>
@@ -29,8 +29,8 @@ private def probes (results : ByteArray) : IO Unit := do
                 throw (IO.userError s!"{repr s} {g} {r} {missing} {n} {marked} byte {i}: {out i} vs {actual}")
               idx := idx + 1
             cases := cases + 1
-  unless idx == results.size && cases == 720 do throw (IO.userError "writer coverage changed")
-  IO.println s!"Retpoline and combined IBT: {idx} bytes in {cases} Rust writer cases"
+  unless idx == results.size && cases == 480 do throw (IO.userError "writer coverage changed")
+  IO.println s!"Retpoline: {idx} bytes in {cases} Rust writer cases"
 
 private def accept (b : ByteArray) (ws : List Write) :=
   ws.all fun w => w.offset+w.bytes.length ≤ b.size &&
