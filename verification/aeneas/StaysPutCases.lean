@@ -39,4 +39,11 @@ def KindZeroed := asked 1#u32 3#u64 true 5#usize
 def KindLoaded := asked 8#u32 1027#u64 true 5#usize
 def KindRelro := [asked 1#u32 3#u64 false 12#usize,asked 1#u32 3#u64 false 5#usize]
 
+/-- A section that is both written and run is refused. -/
+def PlaceBoth : Option Bool :=
+  let c : bald_elf_replace_elf.Section := ⟨0#u32,1#u32,7#u64,0#u64,0#u64,32#u64,0#u32,0#u32,1#u64,0#u64⟩
+  match (placeable c (.from [] (by simp)) false false).match with
+  | .ok (.Ok zeroed) => some zeroed
+  | _ => none
+
 end StaysPutCases

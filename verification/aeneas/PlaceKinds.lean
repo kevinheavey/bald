@@ -1,3 +1,4 @@
+import PartialLoop
 import StaysPut
 
 /-! Which old places a section of a changed object may take. The loader zeroes some places, protects some once it has
@@ -57,5 +58,30 @@ theorem kinds_exact (c : bald_elf_replace_elf.Section) (called : Slice Std.U8) (
     · simp only [a,kinds,ite_true,ite_false,decide_false,Bool.false_eq_true]
       exact ⟨_,rfl,same%⟩
 
+/-- **Not both.** A section that is both written and run is refused, so one area has all permissions that a section needs. -/
+theorem placeable_known (c : bald_elf_replace_elf.Section) (called : Slice Std.U8) (unchanged told : Bool) :
+    PartialLoop.Gives (placeable c called unchanged told) fun r => ∀ zeroed, r = .Ok zeroed → c.flags &&& 1#u64 ≠ 0#u64 → c.flags &&& 4#u64 = 0#u64 := by
+  have merge : bald_elf_types.SHF_MERGE = ok 16#u64 := by unfold bald_elf_types.SHF_MERGE; rfl
+  have both : (4#u64 ||| 16#u64 : Std.U64) = 20#u64 := by decide
+  have bits : c.flags &&& 20#u64 = 0#u64 → c.flags &&& 4#u64 = 0#u64 := by
+    intro h
+    have h := congrArg UScalar.bv h
+    apply UScalar.eq_of_val_eq
+    show (c.flags.bv &&& 4#64).toNat = 0
+    have h : c.flags.bv &&& 20#64 = 0#64 := h
+    rw [show (4#64 : BitVec 64) = 20#64 &&& 4#64 by decide,← BitVec.and_assoc,h]; rfl
+  unfold placeable
+  refine PartialLoop.Gives.step fun zeroed _ => ?_
+  simp only [StaysPut.write_flag,StaysPut.exec_flag,merge,both,lift,bind_ok]
+  repeat' first
+    | refine PartialLoop.Gives.ret fun z ok_ w => ?_
+    | refine PartialLoop.Gives.step fun _ _ => ?_
+    | split
+  all_goals first
+    | (exfalso; cases ok_; done)
+    | (simp_all; done)
+    | (simp_all; rename_i h; exact bits (UScalar.eq_of_val_eq (by simpa using h)))
+
 #print axioms kinds_exact
+#print axioms placeable_known
 end PlaceKinds

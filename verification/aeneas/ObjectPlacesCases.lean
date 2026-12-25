@@ -29,4 +29,11 @@ def KeptWhole : Option Nat :=
   | .ok (_,_,r) => some r.2.val
   | _ => none
 
+/-- Where the next constant goes. -/
+def NewConstant : Option Nat :=
+  let areas : Areas := ⟨⟨1#u64,10#u64⟩,⟨2#u64,20#u64⟩,⟨3#u64,30#u64⟩,⟨0#u64,0#u64⟩,0#u64⟩
+  match (Areas.of areas false false (.from [] (by simp))).match with
+  | .ok (area,_) => some area.next.val
+  | _ => none
+
 end ObjectPlacesCases
