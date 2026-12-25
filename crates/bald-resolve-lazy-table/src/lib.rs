@@ -154,9 +154,14 @@ impl<'table> EntryRef<'table> {
     pub fn key(self) -> usize {
         self.ordinal.key()
     }
+    /// The first member that defines the name.
+    #[inline]
+    pub fn first_member(self, table: &LazyTable) -> MemberIndex {
+        table.slots.metadata(self.ordinal.index()).any_member
+    }
     #[inline]
     pub fn as_match(self, table: &'table LazyTable) -> LazyMatch<'table> {
-        LazyMatch { state: self.state(table), member: table.slots.metadata(self.ordinal.index()).any_member }
+        LazyMatch { state: self.state(table), member: self.first_member(table) }
     }
 }
 const _: [(); 8] = [(); std::mem::size_of::<Option<EntryRef<'_>>>()];

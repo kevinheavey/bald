@@ -104,7 +104,8 @@ theorem behind {t : bald_reloc_records.Relocations} {rs : List bald_elf_abi.Rela
       P.Insts.CoreOpsFunctionFnOnceTupleSharedASliceCompactRelaRelocations.call_once,bald_reloc_records.Relocations.Compact.constructor,
       core.option.Option.expect]
 
-/-- `parse_records` in GNU mode returns what the walk returns: an error, or the records `w`. -/
+/-- `parse_records` in GNU mode returns what the walk returns: an error, or the records `w`. If relocations follow the records, it also marks the
+section, for the warning. -/
 theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} {resolution : bald_resolve_types.Resolution}
     {placements : Slice (Slice bald_layout_placement.Placement)} {at_ : bald_input_types.InputSectionId} {obj : bald_input_types.ObjectFile}
     {placed : Slice bald_layout_placement.Placement} {data : Slice Std.U8} {relas : bald_reloc_records.Relocations}
@@ -118,7 +119,7 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
           (observer watch) ⟨files,resolution,placements,at_.file,obj,placed,data,relas⟩ c o ⟨obj.elf32,obj.big_endian,obj.first_global⟩ (policy p) (given before) =
             ok (res,o',after) ∧ ((∃ err, res = .Err err ∧ Bad) ∨ ∃ w n, res = .Ok (some w) ∧ w.rows.val ≤ rs.length ∧ Good n o' ∧ P w after n)) :
     ∃ res out after, parse_records (σ := σ) HEADER files resolution placements at_ relas p before = ok (res,out) ∧
-      out.unsorted = after.unsorted ∧ out.relative = after.relative ∧ out.opaque = after.opaque ∧
+      out.relative = after.relative ∧ out.opaque = after.opaque ∧
       ((∃ err, res = .Err err ∧ Bad) ∨ ∃ w proof n, res = .Ok (some (records w.records,w.keys,proof)) ∧ P w after n ∧
         if HEADER then ∃ t, proof = some t ∧ Held n t else proof = none) := by
   have full : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeFullSlice bald_layout_placement.Placement) placed () = ok placed := rfl
@@ -127,33 +128,35 @@ theorem parsed (linked : Linked σ) {files : Slice bald_input_types.ObjectFile} 
     obtain ⟨res,o,after,run,gives⟩ := walk (Tuple.Insts.Bald_eh_frame_collectWalkObserverTuple (σ := σ)) () (fun _ _ => True)
       (fun _ _ x _ _ _ => ⟨(),linked.alone _,trivial⟩) () trivial
     rcases gives with ⟨err,rfl,bad⟩ | ⟨w,n,rfl,count,_,holds⟩
-    · refine ⟨.Err (core.convert.FromSame.from ()),found after,after,?_,rfl,rfl,rfl,.inl ⟨_,rfl,bad⟩⟩
+    · refine ⟨.Err (core.convert.FromSame.from ()),found after,after,?_,rfl,rfl,.inl ⟨_,rfl,bad⟩⟩
       unfold parse_records
       simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,reads.file]
       simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,Bool.false_eq_true,ite_false,linked.walk,FrameSection.format,run,
         uncurry_apply_pair,FrameSection.answer,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,bind_tc_ok]
     · obtain ⟨rest,b,cut,empty⟩ := behind table count
-      refine ⟨_,found after,after,?_,rfl,rfl,rfl,.inr ⟨w,none,n,rfl,holds,rfl⟩⟩
+      refine ⟨_,if b then found after else {found after with unsorted := true},after,?_,by cases b <;> rfl,by cases b <;> rfl,.inr ⟨w,none,n,rfl,holds,rfl⟩⟩
       unfold parse_records
       simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,reads.file]
       simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,Bool.false_eq_true,ite_false,linked.walk,FrameSection.format,run,
-        uncurry_apply_pair,FrameSection.answer,Option.map,FrameSection.walked,cut,empty,gnu,ite_self]
+        uncurry_apply_pair,FrameSection.answer,Option.map,FrameSection.walked,cut,empty,gnu]
+      cases b <;> simp only [Bool.false_eq_true,ite_true,ite_false]
   | true =>
     obtain ⟨⟨t,fresh,new⟩,takes⟩ := tracks rfl
     obtain ⟨x,ctx,takes⟩ := takes before.unsorted
     obtain ⟨res,o,after,run,gives⟩ := walk (bald_eh_frame_plan.Tracker.Insts.Bald_eh_frame_collectWalkObserverHeaderRows (σ := σ)) ⟨x,relas⟩ Held takes t new
     rcases gives with ⟨err,rfl,bad⟩ | ⟨w,n,rfl,count,held,holds⟩
-    · refine ⟨.Err (core.convert.FromSame.from ()),found after,after,?_,rfl,rfl,rfl,.inl ⟨_,rfl,bad⟩⟩
+    · refine ⟨.Err (core.convert.FromSame.from ()),found after,after,?_,rfl,rfl,.inl ⟨_,rfl,bad⟩⟩
       unfold parse_records
       simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,reads.file]
       simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,ite_true,ctx,fresh,linked.walk,FrameSection.format,run,
         uncurry_apply_pair,FrameSection.answer,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,bind_tc_ok]
     · obtain ⟨rest,b,cut,empty⟩ := behind table count
-      refine ⟨_,found after,after,?_,rfl,rfl,rfl,.inr ⟨w,some o,n,rfl,holds,o,rfl,held⟩⟩
+      refine ⟨_,if b then found after else {found after with unsorted := true},after,?_,by cases b <;> rfl,by cases b <;> rfl,.inr ⟨w,some o,n,rfl,holds,o,rfl,held⟩⟩
       unfold parse_records
       simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,reads.file]
       simp only [reads.places,reads.bytes,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,full,ite_true,ctx,fresh,linked.walk,FrameSection.format,run,
-        uncurry_apply_pair,FrameSection.answer,Option.map,FrameSection.walked,cut,empty,gnu,Bool.false_eq_true,ite_false,ite_self]
+        uncurry_apply_pair,FrameSection.answer,Option.map,FrameSection.walked,cut,empty,gnu]
+      cases b <;> simp only [Bool.false_eq_true,ite_true,ite_false]
 
 /-- What the collector has of an input section whose records are `rs`. `Tells` says for each record what became of it, and `Left` what goes
 when no frame description needs it. -/
@@ -177,30 +180,30 @@ theorem section_exact (linked : Linked σ) {files : Slice bald_input_types.Objec
       ((∃ err, res = .Err err ∧ ∃ r ∈ all, FrameFile.Refused data r) ∨ ∃ recs keys after proof n relative, res = .Ok (records recs,keys,after,proof) ∧
         Has ⟨files,resolution,placements,at_.file,obj,placed,data,relas⟩ c p.pic
           (FrameLive.stays (here ⟨files,resolution,placements,at_.file,obj,placed,data,relas⟩ home) there fixed obj.first_global.val false) all.toList recs.val keys.val n relative ∧
-        after.unsorted = false ∧ after.relative = relative ∧ after.opaque = false ∧ if HEADER then ∃ t, proof = some t ∧ Held n t else proof = none) := by
+        after.relative = relative ∧ after.opaque = false ∧ if HEADER then ∃ t, proof = some t ∧ Held n t else proof = none) := by
   have answers := asks sound small
-  obtain ⟨res,out,after,run,order,rel,opq,gives⟩ := parsed linked reads sound.table HEADER p gnu ⟨false,false,false,false,false⟩ tracks
+  obtain ⟨res,out,after,run,rel,opq,gives⟩ := parsed linked reads sound.table HEADER p gnu ⟨false,false,false,false,false⟩ tracks
     (P := fun w after n => ∃ relative, Has ⟨files,resolution,placements,at_.file,obj,placed,data,relas⟩ c p.pic
       (FrameLive.stays (here ⟨files,resolution,placements,at_.file,obj,placed,data,relas⟩ home) there fixed obj.first_global.val false) all.toList w.records.val w.keys.val n relative ∧
-      after.unsorted = false ∧ after.relative = relative ∧ after.opaque = false) (Bad := ∃ r ∈ all, FrameFile.Refused data r)
+      after.relative = relative ∧ after.opaque = false) (Bad := ∃ r ∈ all, FrameFile.Refused data r)
     fun watch c Good seen_ o good => by
       obtain ⟨res,o',after,run,gives⟩ := FrameFile.collects (watch := observer watch) (ctx := c) (p := policy p) gnu is small answers read subjects seen_ o good
         (given ⟨false,false,false,false,false⟩)
       rw [wide,little]
       refine ⟨res,o',after,run,gives.imp id ?_⟩
       rintro ⟨w,ps,rfl,tells,own,rows,marks,held,left⟩
-      refine ⟨w,_,rfl,by simpa using rows,held,_,⟨ps,?_,own,rfl,rfl,left⟩,marks.1,by simpa [given] using marks.2.1,marks.2.2⟩
+      refine ⟨w,_,rfl,by simpa using rows,held,_,⟨ps,?_,own,rfl,rfl,left⟩,by simpa [given] using marks.2.1,marks.2.2⟩
       have lld : (policy p).lld = false := gnu
       rw [lld] at tells
       exact tells
-  rcases gives with ⟨err,rfl,bad⟩ | ⟨w,proof,n,rfl,⟨relative,has,o,a,b⟩,same⟩
+  rcases gives with ⟨err,rfl,bad⟩ | ⟨w,proof,n,rfl,⟨relative,has,a,b⟩,same⟩
   · refine ⟨.Err (core.convert.FromSame.from err),?_,.inl ⟨_,rfl,bad⟩⟩
     unfold parse_section
     simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.index,bind_ok]
     simp only [reads.table,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,linked.nothing,
       parse_section.closure.Insts.CoreOpsFunctionFnPairShared4RelocationsMut16FoundResultOptionTupleVecRecVecCieKeyOptionBoxTrackerError.call,run,uncurry_apply_pair,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,bind_tc_ok]
-  · refine ⟨_,?_,.inr ⟨w.records,w.keys,out,proof,n,relative,rfl,has,order.trans o,rel.trans a,opq.trans b,same⟩⟩
+  · refine ⟨_,?_,.inr ⟨w.records,w.keys,out,proof,n,relative,rfl,has,rel.trans a,opq.trans b,same⟩⟩
     unfold parse_section
     simp only [bald_input_types.InputSectionId.impl.section,bald_input_types.SectionId.index,bind_ok]
     simp only [reads.table,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,linked.nothing,

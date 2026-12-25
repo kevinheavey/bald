@@ -67,7 +67,7 @@ theorem appends_then {t : Table} {live : List Object} {flags : Slice Bool} {own 
       · exact (open_ ⟨p,(at_.flag _ p place_).mp on,x,row,key,.inl plain⟩).elim
       · refine ⟨_,one,.refl _,fun q' m' => ?_⟩
         cases List.mem_singleton.mp m'
-        rw [at_.steady] at pick
+        rw [at_.steady _ _ _ _ e file] at pick
         exact ⟨⟨rfl,plain,by rw [e,new.entry],new.ordinary,⟨new.waits.1,new.waits.2.2⟩,new.waits.2.1,m,new.member,by rw [new.entry]; exact pick⟩,rfl,open_⟩
 
 /-- All names of the member. -/

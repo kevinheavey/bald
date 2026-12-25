@@ -242,12 +242,12 @@ fn empty_fdes_stay_out_of_the_search_table() {
     assert_eq!(run(&exe).status.code(), Some(0));
 }
 
-/// Records after an input `.eh_frame` zero terminator are ignored without
+/// Records after an input `.eh_frame` zero terminator are dropped with a
 /// warning; only the terminator survives here. GNU ld 2.42 to 2.47 cannot
 /// parse such a section: it warns and copies it whole, so its unwinders also
 /// stop at the terminator and never see the FDE after it.
 #[test]
-fn records_after_a_terminator_are_ignored_silently() {
+fn records_after_a_terminator_are_dropped_with_a_warning() {
     let Some(mut t) = TestDir::x86_64() else { return };
     t.add_source(
         "term.s",
@@ -257,7 +257,8 @@ fn records_after_a_terminator_are_ignored_silently() {
     );
     let (exe, out) = t.link(&[]);
     assert_success(&out);
-    assert!(out.stderr.is_empty(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("ignoring the records after a zero length"), "{stderr}");
     assert_eq!(section(&exe, ".eh_frame").1, 4);
     assert_eq!(readelf_stdout(&["-wf"], &exe).matches(" FDE ").count(), 0);
     assert_eq!(run(&exe).status.code(), Some(0));

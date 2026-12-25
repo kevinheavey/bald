@@ -132,7 +132,7 @@ where
                                 }
                                 if !lld
                                     && dso.extraction_resolved.contains(name)
-                                    && lazy.order().backward(target.as_match(lazy).member.index(), file_index)
+                                    && lazy.order().backward(target.first_member(lazy).index(), file_index)
                                 {
                                     continue;
                                 }
@@ -166,8 +166,7 @@ where
                                     lazy.entry_by_name(name_hash_keys, &qualified)
                                 });
                                 if let Some(target) = target {
-                                    if resolved
-                                        && lazy.order().backward(target.as_match(lazy).member.index(), file_index)
+                                    if resolved && lazy.order().backward(target.first_member(lazy).index(), file_index)
                                     {
                                         continue;
                                     }

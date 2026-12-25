@@ -276,7 +276,7 @@ theorem admits_grow {c c' : Chosen (σ := σ)} {t : Table} {q : Entry} {i : Std.
     (∀ n y, ClaimStep.got c' n = some y → ClaimStep.got c n = some y ∨ (b = true ∧ q.entry.key = ok n ∧ y.1 = i)) ∧
       (∀ n, ClaimStep.got c n ≠ none → ClaimStep.got c' n ≠ none) ∧
       (b = false → several q.entry = true ∧ ∃ n y, q.entry.key = ok n ∧ ClaimStep.got c n = some y) ∧
-      (b = true → several q.entry = true → ∀ n y, q.entry.key = ok n → ClaimStep.got c n = some y → y.1 = i ∨ Chosen.scan_pick (σ := σ) t q i = ok false) := by
+      (b = true → several q.entry = true → ∀ n y, q.entry.key = ok n → ClaimStep.got c n = some y → y.1 = i ∨ Chosen.scan_pick t q i = ok false) := by
   obtain ⟨multi,hm,what⟩ := ClaimStep.admits_exact plain run
   have many := ok_inj ((ProviderPick.multi_exact _).symm.trans hm)
   cases multi with
@@ -326,14 +326,13 @@ structure Inputs (members : core.ops.function.Fn M Std.Usize (Option Member)) (l
   seated : Seated a us place
   base : Built a a.base
   distinct : Distinct a
-  leads : ∀ t live flags, At a t live flags → Leads (σ := σ) a t
   /-- Only members have symbols, and `defs` says which names they define. -/
   just : ∀ (i : Std.Usize) row, members.call m i = ok (some row) → ∃ o, a.member i.val = some o
   defs : ∀ (i : Std.Usize) o, a.member i.val = some o → ∀ k e (u : Std.Usize), a.entry k = some e → u.val = label e → (SegmentClaims.Defines members m i u ↔ Provides k o)
   plain : ∀ o, Lazy us o → ∀ d ∈ demands .gnu [o], d.upgrade = false
   rows : ∀ (i : Std.Usize) o, a.member i.val = some o → ∃ row, members.call m i = ok (some row) ∧ ∀ listed, listOf lists i = ok listed →
     ∀ l : List Std.Usize, l.map (·.val) = ScanAppend.rowsOf row (listed.map (·.2)) → Reads a row.1 row.2.2 l (hard o)
-  writes : ∀ t (i : Std.Usize) o row listed es, a.member i.val = some o → members.call m i = ok (some row) → listOf lists i = ok listed → Written t row listed es →
+  writes : ∀ t (i : Std.Usize) o row listed es, Built a t → a.member i.val = some o → members.call m i = ok (some row) → listOf lists i = ok listed → Written t row listed es →
     (∀ p ∈ es, ∀ (u : Std.Usize) k e, p.1.key = ok u → a.entry k = some e → label e = u.val → Provides k o) ∧
     (∀ k e (u : Std.Usize), a.entry k = some e → several e = true → u.val = label e → Provides k o → ∃ p ∈ es, ScanRecord.Claims p u) ∧
     ∀ k e (u : Std.Usize), a.entry k = some e → e.dup = ok true → u.val = label e → Provides k o → ∃ p ∈ es, p.1.key = ok u ∧ p.1.dup = ok true
@@ -524,7 +523,7 @@ theorem load_step (w : Inputs members lists m raise a us place) (seat : Placing 
         rw [at_j] at hp; cases hp
         exact (new_ lp).elim
       · obtain ⟨iy,hy⟩ := (w.seated.members y).mp ((now.from_ y my).resolve_left (asked_ y my py))
-        have le := w.leads _ _ _ now.at_ q.entry j _ mine.entry many mine.kind pick iy ⟨y,hy,py⟩
+        have le := leads_exact now.at_.toBuilt q.entry j _ mine.entry many mine.kind pick iy ⟨y,hy,py⟩
         refine (w.seated.index j.val iy o y (now.at_.sub _ _ at_j) (now.at_.sub _ _ hy)).mp (Nat.lt_of_le_of_ne le fun e => ?_)
         rw [← e,at_j] at hy; cases hy
         exact new_ my
@@ -538,7 +537,7 @@ theorem load_step (w : Inputs members lists m raise a us place) (seat : Placing 
   obtain ⟨commons,r,I,rows,it,rl,eafter,given,vals,run_,_⟩ := rest
   subst eafter
   obtain ⟨es,wrote,wrotes⟩ := raises_exact raise_
-  obtain ⟨sound,complete,marked⟩ := w.writes _ _ _ _ _ _ at_j symbols hl wrote
+  obtain ⟨sound,complete,marked⟩ := w.writes _ _ _ _ _ _ now.at_.toBuilt at_j symbols hl wrote
   obtain ⟨p1,_⟩ := noted_same note0
   obtain ⟨p2,_⟩ := caused_same cause_
   have providers n : ClaimStep.got before n = ClaimStep.got admitted n := by unfold ClaimStep.got; rw [p2,p1]

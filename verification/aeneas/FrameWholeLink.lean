@@ -131,12 +131,12 @@ theorem lists {Held : Nat → bald_eh_frame_plan.Tracker → Prop} {track : Bool
   | _, _, .nil => ⟨[],[],.nil,rfl,.nil,rfl,by simp⟩
   | s :: ss, x :: xs, .cons one more => by
     obtain ⟨zs,ys,a,b,c,e,told⟩ := lists (d := d) more
-    obtain ⟨obj,recs,keys,after,proof,file,run,⟨u,v,w⟩,gives,held⟩ := one
+    obtain ⟨obj,recs,keys,after,proof,file,run,⟨_,v,w⟩,gives,held⟩ := one
     have size : recs.val.length = if x.kept = [] then 0 else x.kept.length+1 := by
       obtain ⟨_,_,is⟩ := gives
       split at is <;> rename_i h <;> simp [h,is.1]
     have same : (FrameSection.records recs).val.length = recs.val.length := by simp [FrameSection.records]
-    refine ⟨(recs,keys) :: zs,(FrameSection.records recs,keys,after,proof) :: ys,.cons ⟨?_,u,v,w⟩ a,by simp [FrameOutput.keys,b],.cons gives c,?_⟩
+    refine ⟨(recs,keys) :: zs,(FrameSection.records recs,keys,after,proof) :: ys,.cons ⟨?_,v,w⟩ a,by simp [FrameOutput.keys,b],.cons gives c,?_⟩
     · unfold parse_input
       simp only [bald_input_types.InputSectionId.impl.file,bald_input_types.FileId.index,bind_ok,file]
       have tracked : parse_tracked (σ := σ) track files resolution placements s obj p = ok (.Ok (FrameSection.records recs,keys,after,proof)) := by

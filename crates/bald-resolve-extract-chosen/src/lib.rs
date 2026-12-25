@@ -647,7 +647,7 @@ impl<'tracking> Chosen<'tracking> {
     /// order makes: not the name's first provider, which lld takes.
     #[inline]
     fn scan_pick(lazy: &LazyTable, entry: &QueueEntry<'_>, member: usize) -> bool {
-        !entry.upgrade_common && entry.entry.multi() && entry.entry.as_match(lazy).member.index() != member
+        !entry.upgrade_common && entry.entry.multi() && entry.entry.first_member(lazy).index() != member
     }
 
     /// Record `member`, just extracted for `entry`, as the provider of every name more than one archive provides
@@ -797,7 +797,7 @@ where
 /// of `entry`, which no other archive does: the table keeps the first
 /// provider it met, in input order.
 fn leads(lazy: &LazyTable, entry: EntryRef<'_>, member: usize) -> bool {
-    !entry.multi() && entry.as_match(lazy).member.index() == member
+    !entry.multi() && entry.first_member(lazy).index() == member
 }
 
 /// The first member after `referrer` in its archive that provides the name

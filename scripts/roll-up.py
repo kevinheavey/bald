@@ -3,6 +3,7 @@
 
     scripts/roll-up.py              # merge, check and push
     scripts/roll-up.py --no-push    # merge and check
+    scripts/roll-up.py --main-only  # leave proofs alone while a stream tests its landing on it
     scripts/roll-up.py --allow TEST # a test that fails on main in the same way; repeatable
 
 Run it in a clean worktree of its own: it leaves a detached HEAD at the merge. It merges `main` into `proofs`, runs
@@ -119,6 +120,7 @@ def test(crates, targets, allowed, when=""):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--no-push", action="store_true")
+    parser.add_argument("--main-only", action="store_true")
     parser.add_argument("--allow", action="append", default=[], metavar="TEST")
     args = parser.parse_args()
     if git("status", "--porcelain", "--untracked-files=no"):
@@ -150,10 +152,10 @@ def main():
         push = git("push", "origin", f"{head}:refs/heads/main", check=False)
         if not push.returncode:
             # What came to proofs during the tests waits for the next roll-up.
-            both = not git("push", "origin", f"{head}:refs/heads/proofs", check=False).returncode
+            both = not args.main_only and not git("push", "origin", f"{head}:refs/heads/proofs", check=False).returncode
             if crates or targets:
                 test(crates, targets, set(args.allow), " after the push")
-            return print(f"roll-up: pushed {head} to main" + (" and proofs" if both else ", proofs has moved"))
+            return print(f"roll-up: pushed {head} to main" + (" and proofs" if both else "" if args.main_only else ", proofs has moved"))
         git("fetch", "-q", "origin", "main")
         old, main_ = main_, git("rev-parse", "origin/main")
         if old == main_:
