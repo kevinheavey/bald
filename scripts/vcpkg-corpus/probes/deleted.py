@@ -1,4 +1,6 @@
-"""Delete an image and its PDB before a link, as Cargo does: Bald puts back the copies that it kept beside its cache."""
+"""Delete an image and its PDB before a link, as Cargo does: Bald puts back the copies that it kept beside its cache.
+
+The copies are hard links, which there cannot be if the cache is on another volume, such as the user's on C:."""
 import os
 import subprocess
 import sys
@@ -16,7 +18,9 @@ def files(where):
 def main():
     failed = 0
     unit = HERE / "entry.c"
-    for case, extra in (("in one process", ["--no-fork"]), ("with a worker", [])):
+    beside = {**os.environ, "LOCALAPPDATA": str(HERE / "cache")}
+    (HERE / "cache").mkdir()
+    for case, extra, env in (("in one process", ["--no-fork"], beside), ("with a worker", [], beside), ("another volume", [], os.environ)):
         where = HERE / case.replace(" ", "-")
         where.mkdir()
         outputs = [where / "app.exe", where / "app.pdb"]
@@ -38,7 +42,7 @@ def main():
                 compile(change)
             done = subprocess.run([os.environ["BALD"], *extra, "/nologo", "/entry:entry", "/subsystem:console", "/nodefaultlib", "/debug",
                                    "/incremental", "--stats", f"/out:{outputs[0]}", f"/pdb:{outputs[1]}", str(where / "entry.obj"), str(large)],
-                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                                  env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             text = done.stdout.decode(errors="replace")
             ok = done.returncode == 0 and wanted in text and subprocess.run([str(outputs[0])]).returncode == (change or 42)
             failed += not ok
