@@ -198,7 +198,7 @@ theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorde
     exact file _ _ (inIndex i x hx)
 
 /-- **Nothing but a distance that is too large stops `write_eh_frame`.** -/
-theorem complete {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out : Image}
+theorem completed {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorder (σ := σ)} {preserve : Bool} {out : Image}
     {files : Slice (bald_input_types.ObjectFile (σ := σ))} {layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)}
     {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)} {ps : List FrameImage.Piece}
     (link : Link par cache out files layout osec hdr c ps) (spread : Spread osec.addr.val hdr.addr.val ps) (fits : ∀ r ∈ FrameClaims.needed osec.addr.val hdr.addr.val ps, r.Fits) :
@@ -255,5 +255,5 @@ theorem complete {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecor
   exact ⟨index,same.header.mpr head⟩
 
 #print axioms stored
-#print axioms complete
+#print axioms completed
 end FrameStored

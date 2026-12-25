@@ -117,7 +117,7 @@ theorem covers {d : Demand} {t : Target} (selects : Selects d t) (ordinary : t.r
     rw [none_] at har; cases har
 
 /-- **`Writer` for a link in ordinary mode without an index**, from the collector's records (`FrameJoined.collector`). -/
-theorem joined {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d : Demand} {raw : List ByteArray} {m : Match} {p : BaldStage.Program ρ}
+theorem ordinary {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d : Demand} {raw : List ByteArray} {m : Match} {p : BaldStage.Program ρ}
     {sizes : List Nat} {o : Sections} {a : Addresses} {t : Target} {g : BaldStage.Plan} {xs} (placed : Placed s files args d xs raw m p sizes o a t g) (ordinary : t.runtime = none)
     {link : List ByteArray} {parts : List LinkObjects.Part} (taken : Taken d link parts) {rss : List (List Frames.Record)} (read : List.Forall₂ (FrameReads.Gave link) parts rss)
     (some_ : (program t rss).records ≠ []) (unasked : d.index = false) {fr : Out} (loose : FrameHeadless.Loose o a fr)
@@ -125,7 +125,7 @@ theorem joined {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d 
     {par cache preserve inputs layout osec} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}
     (ship : FrameHeadless.Shipped (σ := σ) s p o a fr par cache preserve inputs layout osec c)
     {id fs} (got : FrameShipped.Collected (program t rss) (g.layout a t) layout c link parts id fs) : Nonempty (FrameClaims.Writer s d p o a t g) := by
-  refine FrameHeadless.writer placed rfl (covers placed.planned.knows.selects ordinary taken read) unasked ?_ loose solid ship got
+  refine FrameHeadless.headless placed rfl (covers placed.planned.knows.selects ordinary taken read) unasked ?_ loose solid ship got
   obtain ⟨i,ps,ms,b,members,decoded,_,all⟩ := taken
   refine ⟨_,ms,i,ps,b,members,decoded,?_⟩
   cases read with
@@ -135,5 +135,5 @@ theorem joined {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d 
 #print axioms gave
 #print axioms sizes
 #print axioms covers
-#print axioms joined
+#print axioms ordinary
 end FrameOrdinary
