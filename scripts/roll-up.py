@@ -109,8 +109,9 @@ def test(crates, targets, allowed, when=""):
     if crates:
         failed += cargo([part for name in sorted(crates) for part in ("-p", name)], allowed)
     # elf_core links and runs programs, which says that Bald as a whole works. Many crates decide whether an edit is
-    # patched, those for options among them, and only elf_replace notices when all are linked in full.
-    failed += cargo(["-p", "bald", *(f"--test={name}" for name in sorted(targets | {"elf_core", "elf_replace"}))], allowed)
+    # patched, those for options among them, and only the other two notice when all are linked in full.
+    always = {"elf_core", "elf_replace", "incremental_elf"}
+    failed += cargo(["-p", "bald", *(f"--test={name}" for name in sorted(targets | always))], allowed)
     if failed:
         sys.exit(f"roll-up: failed{when}: " + ", ".join(failed))
 
