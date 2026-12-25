@@ -38,7 +38,7 @@ def roots (o : Options) : List String :=
 /-- What the options ask of the choice of files. -/
 def request (o : Options) : Request := {
   machine := o.machine, roots := roots o ++ o.pulled, source := o.script, defined := o.definitions.map (·.name), multiple := o.multiple, lld := o.lazy
-  form := {shared := o.kind == .shared, pic := o.kind.pic, static := o.static}}
+  form := {shared := o.kind == .shared, pic := o.kind.pic, static := o.static}, gc := o.gc}
 
 /-- Choose the files and definitions of the link, and the PROVIDE
 assignments of a script that it uses. -/
@@ -117,10 +117,23 @@ def Fate.kept (x : Fate) (index : HashMap String Nat) : List Key :=
   (roots x.options ++ [x.options.init,x.options.fini] ++ read).filterMap (index[·]?) ++ exported x.options x.link ++
     (if x.options.keepExported then x.link.visible else []) ++ if x.options.lazy then [] else x.link.noted
 
+/-- A note outside memory refers to names, too, and GNU ld reports the missing ones. -/
+def Resolved.answered (r : Resolved) (o : Options) : Result Unit := do
+  for (file,f) in r.files.toList.zipIdx do
+    for (d,n) in file.sections.toList.zipIdx do
+      if d.kind == 7 && !d.alloc && !r.dropped[f]!.contains n then
+        for q in d.relocs do
+          if let some k := r.names[f]![q.symbol]! then
+            let g := r.globals[k]!
+            require (g.owner != .undefined || !g.strong || o.kind == .shared && !o.defs && g.visibility == 0)
+              s!"{file.path}: undefined reference to `{g.name}'"
+
 /-- Checks of the chosen files that need no layout. -/
 def closed (o : Options) (inputs : List Input) (r : Resolved) : Result Unit := do
   if !o.loose.getD (o.kind == .shared) then r.complete o.lazy (!o.lazy && !o.gc) inputs o.ignored
-  if !o.lazy then r.consistent
+  if !o.lazy then
+    r.consistent
+    r.answered o
   if o.alone then
     if let some lib := r.libraries[0]? then throw s!"{lib.path}: shared library in a static link"
 

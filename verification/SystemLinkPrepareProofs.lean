@@ -389,7 +389,7 @@ theorem adjust_revised {o : Options} (listed : ∀ d ∈ o.definitions, d.name �
   split
   · rename_i c
     simp only [Bool.and_eq_true,Bool.or_eq_true,List.contains_iff_mem] at c
-    exact ⟨rfl,.inl ⟨rfl,rfl⟩,(by simp),fun _ => .inr (spares _ c.2)⟩
+    exact ⟨rfl,.inl ⟨rfl,rfl⟩,(by simp),fun _ => .inr (spares _ c.1.2)⟩
   · exact overwrite_changed o g
 
 theorem localize_revised {o : Options} (ok : r.localize o = .ok t) : Revised defs spare r t := by
