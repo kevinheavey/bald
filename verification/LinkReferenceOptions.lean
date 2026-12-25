@@ -576,16 +576,20 @@ def shortNullary : List (String × String) :=
    ("-r","relocatable"),("-t","trace"),("-n","nmagic"),("-N","omagic"),("-i","relocatable"),("-q","emit-relocs"),("-M","print-map"),
    ("-d","d"),("-w","w"),("-v","v"),("-V","V"),("-g","g")]
 
-/-- Names that need two dashes. With one, GNU ld reads -f ormat, -A rchitecture and -m ap-whole-files. -/
-def twoDashes := ["format","architecture","map-whole-files"]
+/-- Names that need two dashes. With one, GNU ld reads -f ormat, -A rchitecture, -m ap-whole-files and -m ax-cache-size. -/
+def twoDashes := ["format","architecture","map-whole-files","max-cache-size"]
 
 /-- GNU ld would read these as -e xport-dynamic-symbol, -u ndefined-version and -n -o magic, which nobody means.
-Bald refuses them, and so do we. -/
-def misread := ["export-dynamic-symbol","export-dynamic-symbol-list","undefined-version","undefined-glob","no-omagic"]
+Bald refuses them, and so do we, like the names of other linkers and ports that start with a short option's letter. -/
+def misread := ["export-dynamic-symbol","export-dynamic-symbol-list","undefined-version","undefined-glob","no-omagic","incremental",
+  "library","library-path","large-address-aware","emit-stub-syms","enable-extra-pe-debug","execute-only","use-android-relr-tags","use-blx",
+  "optimize-bb-jumps","opt-remarks-","opt-remarks-filename","opt-remarks-format","opt-remarks-hotness-threshold","opt-remarks-passes",
+  "opt-remarks-with-hotness","help-all","help-hidden","filler","fix-arm1176","fix-cortex-a8","fix-stm32l4xx-629360","fix-v4bx",
+  "fix-v4bx-interworking","forceinteg","base_file","basic-block-sections","be32","be8","branch-to-branch","bss-plt"]
 
 /-- After one dash, GNU ld reads the first letter of this name as a short option with an attached argument. -/
 def attaches (name : String) : Bool :=
-  name.length < 2 || ["o","l"].any (name.startsWith ·) && name != "orphan-handling" || twoDashes.contains name
+  name.length < 2 || ["o","l","O"].any (name.startsWith ·) && !["orphan-handling","out-implib"].contains name || twoDashes.contains name
 
 /-- A long name can follow one dash, unless its first letter attaches the rest. -/
 def longName (arg : String) : Option String :=
@@ -594,9 +598,9 @@ def longName (arg : String) : Option String :=
   else
     let raw := (arg.drop 1).toString
     let name := (cut raw).1
-    if attaches name then none
     -- No option has a name with a dash in front.
-    else if misread.contains name then some arg
+    if misread.contains name then some arg
+    else if attaches name then none
     else if (nullary name).isSome || (valued name).isSome then some raw else none
 
 /-- GNU ld's long names that start with a letter which also is a short option with an argument. -/
@@ -607,12 +611,12 @@ def abbreviated : List String :=
    "error-rwx-segments","error-unresolved-symbols","exclude-libs","export-dynamic","export-dynamic-symbol",
    "export-dynamic-symbol-list","fatal-warnings","filter","fini","fix-cortex-a53-835769",
    "fix-cortex-a53-843419","flto","flto-partition","force-exe-suffix","force-group-allocation","format",
-   "fuse-ld","hash-size","hash-style","help","map-whole-files","max-cache-size","mri-script","undefined",
+   "fuse-ld","hash-size","hash-style","help","map-whole-files","max-cache-size","mri-script","orphan-handling","out-implib","undefined",
    "undefined-version","unique","unresolved-symbols"]
 
 /-- GNU ld takes `-eh` for `--eh-frame-hdr`, not for the entry `h`. A shorter form of several names is an error. -/
 def abbreviates (arg : String) : Bool :=
-  (arg.toList[1]?).any ("euhmTfb".toList.contains ·) && abbreviated.any (·.startsWith (cut (arg.drop 1).toString).1)
+  (arg.toList[1]?).any ("euhmTfbo".toList.contains ·) && abbreviated.any (·.startsWith (cut (arg.drop 1).toString).1)
 
 def apply (s : State) (name : String) (f : State → ResultOf State) : ResultOf State := do
   f (s.link fun j => {j with given := j.given ++ ["--" ++ name]})
@@ -622,7 +626,7 @@ def parse (s : State) : List String → ResultOf State
     if !s.groups.isEmpty then invalid "--start-group without --end-group"
     return s
   | "--" :: rest => do
-    if !s.groups.isEmpty then invalid "-- inside a group"
+    if !s.groups.isEmpty then invalid "--start-group without --end-group"
     -- GNU ld ignores them, and lld has no such option.
     if !rest.isEmpty then invalid s!"words after --: {rest}"
     return s
@@ -644,7 +648,9 @@ def parse (s : State) : List String → ResultOf State
       let some f := nullary name | invalid s!"unknown option {arg}"
       return ← parse (← apply s name f) rest
     -- Optimization levels only trade link time for file size.
-    if arg.startsWith "-O" then return ← parse s rest
+    if arg.startsWith "-O" then
+      let _ ← numeral (arg.drop 2).toString
+      return ← parse s rest
     let some name := (arg.toList[1]?).bind (short.lookup ·) | invalid s!"unknown option {arg}"
     let some f := valued name | invalid s!"unknown option {arg}"
     if arg.length > 2 && abbreviates arg then invalid s!"{arg} can stand for a longer option"

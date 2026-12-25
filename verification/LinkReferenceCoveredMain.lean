@@ -5,7 +5,7 @@ import LinkReferenceCovered
 
 The answers are about `Equivalence.Asks`, or about `Equivalence.AsksSystem` for a link that takes the system stages. Its premises
 have one value each, which the functions of the reference compute, so nothing is left to try, with one exception:
-- `levels`, `plugins`, `Flat` and all of `Comparable` except `Passed` are decided with a proof (`comparable_iff`).
+- `plugins`, `Flat` and all of `Comparable` except `Passed` are decided with a proof (`comparable_iff`).
 - `Passed` says that a file of the command defines a name that is missing. This tries the files and members that the command has. A thin archive
   can have any contents in the statement, so one that is there counts as a reason if a name is missing at all.
 - `Covers`, `System.beyond`, `unshared` and `suits` are the definitions themselves.
@@ -53,7 +53,7 @@ def survey (args : List String) : IO (String × List String) := do
   let (src,_) ← j.read
   let system := p.image matches .system _
   let bad := j.given.filter fun o => unshared.contains o
-  let known := (if levels words then [] else ["levels"]) ++ (if plugins words then [] else ["--plugin-opt"]) ++ bad.map ("unshared " ++ ·) ++
+  let known := (if plugins words then [] else ["--plugin-opt"]) ++ bad.map ("unshared " ++ ·) ++
     if j.finish.icf.isSome then ["--icf"] else []
   if system then
     let (_,_,inputs) ← System.opened j
