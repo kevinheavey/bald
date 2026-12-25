@@ -416,7 +416,11 @@ def exports_ (r : Reading) (fixed : Ready) (kept : HashMap (Nat × Nat) Unit) : 
                 l.start (o,s)+(if last then (y.at_ (o,s)).size else 0) == q.value
             | _ => false
         let version := q.place == 0xfff1 && (versions b).any (·.version.2 == q.name)
-        test (mine || shares || linker || version) s!"the row of {show_ q.name}")]
+        test (mine || shares || linker || version) s!"the row of {show_ q.name}"),
+  ("exports.hidden",do
+    for u in r.tables do for (_,js) in u do for j in js do
+      let q := r.row j
+      test (q.place != 0 || q.value == 0 || !q.hidden || (t.source q).any (·.2.hidden)) s!"the version of {show_ q.name}")]
 
 def starts (b : ByteArray) (fixed : Ready) (kept : HashMap (Nat × Nat) Unit) : Clauses := [("starts.functions",do
   for (code,n) in [(12,t.c.init),(13,t.c.fini)] do
@@ -439,7 +443,7 @@ def copied (r : Reading) (e : Fixup) : Except String Unit := do
   let what := s!"the copy of {show_ q.name}"
   let some (o,d) := t.source q | throw s!"{what}: no library has it"
   let (lib,rows) := t.libraries[o]!
-  test (!t.c.shared && q.place != 0 && q.visibility == 0 && q.bind != 0 && q.value == e.site && d.visibility == 0 && d.kind ≤ 1 && d.size == q.size) what
+  test (!t.c.shared && q.place != 0 && (q.visibility == 0 || q.visibility == 3) && q.bind != 0 && q.value == e.site && d.visibility == 0 && d.kind ≤ 1 && d.size == q.size) what
   test (e.site % Nat.gcd (alignmentAt lib.bytes d.value) d.value == 0) s!"{what}: alignment"
   test ((List.range q.size).all fun i => access b (e.site+i) % 8 == 6) s!"{what}: access"
   test (access lib.bytes d.value &&& 2 != 2 || !unprotected lib.bytes d.value q.size || unprotected b e.site q.size) s!"{what}: protected"
@@ -449,7 +453,7 @@ def copied (r : Reading) (e : Fixup) : Except String Unit := do
     for n in a.names do
       if t.own.globals.contains n || (t.supplied[n]?).any (fun s => s.1 != o || s.2 != a) || !(a.bind == 1 || t.strong.contains n) then continue
       test (r.tables.any fun u => (u.getD a.name []).any fun j => let s := r.row j
-        s.place != 0 && s.value == e.site && (s.version == a.version || s.version.isNone)) s!"{what}: {show_ a.name} is something else"
+        s.place != 0 && s.value == e.site && (s.version == a.version || s.version.isNone) && (!s.hidden || a.hidden)) s!"{what}: {show_ a.name} is something else"
 
 def late (r : Reading) (i : Nat) (e : Fixup) : Bool := (do
   let b := r.b
