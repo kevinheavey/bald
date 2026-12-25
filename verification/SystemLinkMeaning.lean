@@ -1005,8 +1005,8 @@ def manners : Bool :=
     (c.shared || (more &&& 0x08000000 != 0) == (o.kind == .pie)) &&
     -- Offsets from the thread pointer need a block at a fixed distance from it.
     (!c.shared || flags &&& 0x10 != 0 || c.view.entries.all fun e => c.view.machine.request e.code != some .thread) &&
-    ((c.view.tags.lookup 16).isSome || flags &&& 2 != 0) ==
-      (o.symbolic == .all && c.shared && !o.exportData && o.patterns.isEmpty)
+    -- A program is the first place where a loader looks for its names anyway.
+    (!c.shared || ((c.view.tags.lookup 16).isSome || flags &&& 2 != 0) == (o.symbolic == .all && !o.exportData && o.patterns.isEmpty))
 
 /-- The features that a list of GNU properties at `p` names, up to `stop`. Each is a type, a size and a value. -/
 def properties (stop : Nat) : Nat → Nat → Option Nat

@@ -46,11 +46,12 @@ def spots (c : Case) : HashMap (Section × Nat) Nat := Id.run do
               if (offset == (off+addend).toNat || offset+1 == s.size) then
                 out := out.insertIfNew ((g,n),first) (a-(offset-first))
         else if r.code != 4 && c.calls a k true then out := out.insertIfNew ((g,n),off) a
-  -- Other modules can find a constant that no reference here leads to.
+  -- Other modules can find a constant or an indirect function that no reference here leads to.
   for k in if c.loaded then exported c.options c.link else [] do
     let .inside g n off := c.place k | continue
     let s := c.link.source.files[g]!.sections[n]!
     let some y := (c.places.row[k]?).bind (c.view.symbol c.bytes) | continue
+    if c.indirect k && c.calls y.value k true then out := out.insertIfNew ((g,n),off) y.value
     let first := Case.entryStart s off
     if Case.mergeable s && off < s.size && off-first ≤ y.value && c.keeps s first (y.value-(off-first)) then
       out := out.insertIfNew ((g,n),first) (y.value-(off-first))
