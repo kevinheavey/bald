@@ -122,7 +122,7 @@ theorem Linking.marking (h : Linking x d raw us m b opt i ps) (short : Short us 
   · intro file old f q s sym y g x stop n old' f' s' holds mq rel ms info loaded plain bare mem some_ at_ global spelled _ _ word shows safe
     have on := scanned loaded
     exact .use holds mq rel ms (Edited.steady_scanned (steady_of h holds) ms on) info (Edited.followed_of_scanned on) plain mem some_ at_
-      (.bound global shows (shows.lasting h) spelled)
+      (.bound global shows (shows.lasting h) spelled.1.symm)
   · rintro n ⟨old,f,s,called,shows,_⟩
     have real := shows.real h
     simp [real,dead]

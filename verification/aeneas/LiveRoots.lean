@@ -34,7 +34,7 @@ structure Starts (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ)
   marked : ∀ file old f q s sym y g x stop n old' f' s', Holds raw file old f → q ∈ f.sections.toList → q.relocations = true →
     s ∈ f.sections.toList → q.info = s.index → s.flags &&& 2 ≠ 0 → Edited.unwinds old f s = false →
     (∀ w, Edited.called old f s = some w → ¬Equivalence.Traced w) → sym ∈ Edited.symbolsOf old q → sym ≠ 0 →
-    f.symbols[sym]? = some y → y.binding ≠ 0 → Edited.base y.name = Edited.base (SectionBounds.spelling x stop) →
+    f.symbols[sym]? = some y → y.binding ≠ 0 → Edited.Renames (SectionBounds.spelling x stop) y.name →
     b.of us file sym = some g → Open g.def → sectionIdentifier x = true → Shows raw n old' f' s' x → b.dropped n.1 n.2 ≠ true →
       edges (file,s.index) n
 
@@ -243,7 +243,7 @@ theorem Linking.bounded (h : Linking x d raw us m b opt i ps) (h₀ : Linking x 
   have := starts.marked a.1 old f r s num z g₀ p.name stop n oldp fp sp seat.copy.holds mr' rel seat.old info
     (by rw [(seat.shows).2.1]; exact seat.from_.loaded) (seat.unread plain)
     (bare _ _ _ _ seat.copy.holds seat.old seat.kept (by rw [(seat.shows).2.1]; exact seat.from_.loaded)) mn left row global
-    (by rw [← (seat.copy.moved.names rfl num z y ⟨row,global⟩ at₁).1,← spelled,spells,title]) bound open_ word showsp safe
+    (by have := seat.copy.moved.names rfl num z y ⟨row,global⟩ at₁; rwa [← spelled,spells,← title] at this) bound open_ word showsp safe
   rw [show s.index = a.2 from seat.index] at this
   exact .single this
 
