@@ -134,7 +134,16 @@ fn alias_publics<'a>(
     if let Some(roots) = &state.roots {
         for name in names {
             let key = name_key(name);
-            let Some(Resolved::Defined { rva, out }) = state.resolve_key(key) else { continue };
+            let (rva, out) = match state.resolve_key(key) {
+                Some(Resolved::Defined { rva, out }) => (rva, out),
+                // An import's slot or jump, or a table of the linker.
+                Some(Resolved::Address(rva)) => {
+                    let holds = |o: &bald_pe_incr_model::OutputState| (o.rva..o.rva + o.size).contains(&rva);
+                    let Some(out) = state.outputs.iter().position(holds) else { continue };
+                    (rva, out as u32)
+                }
+                Some(Resolved::Absolute(_) | Resolved::Gone) | None => continue,
+            };
             let Some(&section) = numbers.get(out as usize).filter(|&&n| n != 0) else { continue };
             let target = roots.for_key(key).find_map(|root| {
                 let bald_pe_incr_roots::Action::Alias(target) = root.action else { return None };
@@ -311,12 +320,14 @@ pub fn update(
         let imported = imports.iter().map(|(name, rva, out)| {
             let key = name_key(name);
             // COMMONs and IAT slots remain data when merged into code. Only
-            // an actual imported function thunk receives a function public.
+            // an actual imported function thunk, or an alias of one, receives
+            // a function public.
+            let imported = pseudo.and_then(|view| view.aliases().get(key)).map_or(key, |alias| alias.base);
             let function = matches!(state.resolve_key(key), Some(Resolved::Address(_)))
                 && state
                     .importable
                     .names
-                    .binary_search_by_key(&key, |entry| entry.0)
+                    .binary_search_by_key(&imported, |entry| entry.0)
                     .ok()
                     .is_some_and(|at| state.importable.entry(at).is_thunk());
             let alias_function = pdb_input.code_publics
