@@ -55,18 +55,6 @@ where Renewed (part : PatchSec) : Prop :=
 /-- One of the two operations of the overflow modes. -/
 macro "either" : tactic => `(tactic| first | exact Or.inl rfl | exact Or.inr rfl)
 
-omit [Foreign σ] [Calls σ] in
-/-- A sum of offsets that returned, with and without overflow checks. -/
-theorem sum {a b x : Std.Usize} {r : Result Std.Usize} (h : r = ok x) (added : r = a + b ∨ r = lift (a.wrapping_add b)) :
-    x.val = (a.val + b.val) % UScalar.size .Usize := by
-  rcases added with rfl | rfl
-  · have := UScalar.add_equiv a b
-    rw [h] at this
-    rw [← this.2.1]
-    exact (Nat.mod_eq_of_lt (by rw [UScalar.size]; exact x.hBounds)).symm
-  · obtain rfl := ok_injective h
-    exact Std.Usize.wrapping_add_val_eq a b
-
 /-- The hashes that the cache has for section `i`, if it has them. -/
 structure Hashed (pb : Record) (i : Std.Usize) (hash_ windows_ : Std.U64) : Prop where
   hash : ∀ v, alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) pb.sechash i = ok v → hash_ = v
@@ -105,7 +93,7 @@ theorem hashes_sound {pb : Record} {i : Std.Usize} {sec : Fresh} {fields} {blob 
       split at ef
       · step_ ef as x ex
         obtain rfl := ok_injective ef
-        exact ⟨rfl,o,rfl,sum ex (by simp)⟩
+        exact ⟨rfl,o,rfl,PlanParts.sum ex (by simp)⟩
       · rename_i same
         obtain rfl := ok_injective ef
         simp only [bne_iff_ne,ne_eq,Decidable.not_not] at same
@@ -122,7 +110,7 @@ theorem hashes_sound {pb : Record} {i : Std.Usize} {sec : Fresh} {fields} {blob 
     split at run
     · step_ run as x ex
       obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective run)
-      exact ⟨one,rfl,o,f,sum ex (by simp)⟩
+      exact ⟨one,rfl,o,f,PlanParts.sum ex (by simp)⟩
     · rename_i same
       obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective run)
       simp only [bne_iff_ne,ne_eq,Decidable.not_not] at same
