@@ -43,7 +43,7 @@ private structure Same (p q : Plan) : Prop where
   atoms : q.atoms = p.atoms
 
 private theorem Same.dynamic {p q : Plan} (g : Same p q) (k : Key) : q.dynamic k = p.dynamic k := by
-  simp only [Plan.dynamic,Plan.place,Plan.shared,Plan.visibility,Plan.open',isData,Plan.kind,Plan.libraryRow,Plan.label,Plan.weak,
+  simp only [Plan.dynamic,Plan.place,Plan.shared,Plan.visibility,Plan.joins,Plan.open',isData,Plan.kind,Plan.libraryRow,Plan.label,Plan.weak,
     g.options,g.link]
 
 private theorem Same.indirect {p q : Plan} (g : Same p q) (k : Key) : q.indirect k = p.indirect k := by
