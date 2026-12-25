@@ -88,35 +88,6 @@ fn default_versions<'link>(file: FileRef<'link>) -> FxHashMap<&'link [u8], Vec<u
     versions
 }
 
-/// A declared output version alone does not bind an unloaded provider's reference.
-pub fn lookup_export(
-    resolution: &Resolution<'_>,
-    name: &[u8],
-    script: Option<&bald_version_script::VersionScript>,
-    lld: bool,
-    dsos: &[SharedObject<'_>],
-) -> Option<GlobalId> {
-    resolution.lookup_idx(name).or_else(|| {
-        let script = script.filter(|_| lld)?;
-        let (base, version) = super::split_symver(name);
-        let (version, false) = version? else { return None };
-        // The cheap tests first: most library keys name a version the script
-        // does not declare, or a base nothing defines.
-        script.node_named(version)?;
-        let id = resolution.lookup_idx(base)?;
-        if !dsos.iter().any(|dso| dso.definition(name).is_some()) {
-            return None;
-        }
-        let global = &resolution.globals[id.index()];
-        let matches = match super::split_symver(global.name()).1 {
-            Some((bound, true)) => bound == version,
-            None => matches!(script.classify(base), Some(bald_version_script::ExportVersion::Node(node))
-                if script.nodes()[node].name().is_some_and(|bound| bound == version)),
-            Some((_, false)) => false,
-        };
-        matches.then_some(id)
-    })
-}
 /// DSO-only PROVIDE demand does not turn a versioned definition into a
 /// base-name override. Actual regular declarations and forced references do.
 fn versioned_only(dsos: &[&SharedObject<'_>], name: &[u8]) -> bool {

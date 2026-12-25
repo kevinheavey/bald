@@ -1,4 +1,5 @@
 mod ifunc_binding;
+mod library_names;
 mod refused;
 use anyhow::Result;
 use bald_elf_types::{Arch, EM_ARM, EM_PPC, EM_SPARCV9, SHT_NOBITS, STT_OBJECT};
@@ -6,7 +7,7 @@ use bald_input_origin::archive_member_is_excluded;
 use bald_input_storage::par_collect_ok;
 use bald_input_types::{DsoId, FileId, FileRef, GlobalId, InputSymbolId};
 use bald_layout_dyn_common::binding::BindingPolicy;
-use bald_layout_dyn_common::export_versions::{exported_spelling, lookup_export};
+use bald_layout_dyn_common::export_versions::exported_spelling;
 use bald_layout_dyn_common::split_symver;
 use bald_layout_types::GlobalSet;
 use bald_par::ParIteratorExt;
@@ -472,7 +473,7 @@ pub fn scan_prepare(
             resolution.dso_name_globals.clone()
         } else {
             par.iter(&bald_dynamic::export_candidate_names(dsos, &needed.libraries))
-                .map(|name| lookup_export(resolution, name, version_script, lld_exports, dsos))
+                .map(|name| library_names::lookup_export(resolution, name, version_script, lld_exports, dsos))
                 .collect()
         };
         for gidx in found.iter().copied().flatten() {
