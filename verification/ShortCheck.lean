@@ -110,7 +110,6 @@ def pickAhead (asked late wrapped : List Name) (files : Array Candidate) : Input
       t.insert s.name (match t[s.name]? with
         | none => (s.bind != 2,object)
         | some (strong,own) => if !object then (strong,own) else if own then (strong || s.bind != 2,true) else (s.bind != 2,true))
-  let named := HashMap.ofList (late.map (·,()))
   for i in [:files.size+1+3*wraps.size] do
     let mut todo := late
     if i < files.size then
@@ -130,8 +129,7 @@ def pickAhead (asked late wrapped : List Name) (files : Array Candidate) : Input
       let has := fun (n : Name) => p.known.contains n || offers.contains n
       if step == 0 then if has f then used := used ++ [f] else continue
       else if used.getLast? != some f then continue
-      let strongest := p.has.getD f 0
-      let weak := if strongest != 0 then strongest == 1 else !p.needs.contains f && !named.contains f && p.weak.contains f
+      let weak := isWeak (asked ++ late) p.x f
       if step == 0 && weak || step == 1 && (weak || !has real) then continue
       todo := [if step == 0 then ascii "__wrap_" ++ f else if step == 1 then f else real]
     while true do
@@ -158,10 +156,9 @@ def inputs (files : Name → Option ByteArray) (words : List String) (opened : O
     if r.lld = some true then
       let mixed := (r.defined.flatMap fun d => d.1 :: d.2.1.toList).any fun n =>
         r.wrapped.any fun f => [f,ascii "__wrap_" ++ f,ascii "__real_" ++ f].contains n
-      let library := fun (o : Object) => num o.bytes 16 2 == 3
-      if mixed || !r.wrapped.isEmpty && all.any (library ·.1) then none else
+      if mixed then none else
       let late := (if r.shared && r.entry == ascii "_start" then [] else [r.entry]) ++ r.defined.filterMap (·.2.1)
-      let (x,used) := pickAhead r.asked late r.wrapped (onceEach (all.map fun m => (if library m.1 then opened m.1 else m.1,m.2))).toArray
+      let (x,used) := pickAhead r.asked late r.wrapped (onceEach (all.map fun m => (if isLibrary m.1 then opened m.1 else m.1,m.2))).toArray
       some ((aliased (r.own ++ if used.isEmpty then x else x.map (redirect used))).map fun o => {o with lld := true},r)
     else
     let items := c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))

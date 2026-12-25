@@ -779,6 +779,89 @@ f: mov v@GOTPCREL(%rip), %rax
                 assert judge([f"tentative.{k}" for k in flavors], words) == list(kept.values()), words
 
 
+def part_renamed(test, d):
+    """Random commands with --wrap and shared libraries by LLD's rules. The Lean linker and the description select the files of LLD, with few exceptions, and
+    the files of both linkers are right, or the reason has a name."""
+    if "lld" not in test.linkers or "lean" not in test.linkers or int(re.search(r"LLD (\d+)", run(test.directory / "lld" / "ld", "--version").stdout)[1]) < 23:
+        return
+    names = ["a", "b", "c", "__wrap_a", "__real_a", "__wrap_b", "__real_b"]
+    flavors = {"lld": [], "lean": ["--flavor", "ld.lld"]}
+
+    def known(text, wrapped):
+        """Why the description refuses a file of LLD, if each clause that fails has a known reason."""
+        why = set()
+        for part in re.sub(r"^wrong lld: ", "", text).split("; "):
+            if m := re.search(r"others can't find (\w+)$|the row of (\w+)$", part):
+                if (m[1] or m[2]).removeprefix("__real_") not in wrapped:
+                    return None
+                why.add("LLD drops __real_f and gives f its binding")
+            elif "no hash table" in part:
+                why.add("a program of LLD without a dynamic section, which crashes in the loader")
+            elif "wrong value, not" in part or "no definition of" in part or part == "search: ":
+                why.add("LLD doesn't report a missing name")
+            elif "two definitions of" in part:
+                why.add("LLD doesn't report a second definition of a weak name")
+            elif "no reason to ask for" in part:
+                why.add("LLD asks for a name that nothing refers to")
+            else:
+                return None
+        return " and ".join(sorted(why))
+
+    def one(seed):
+        rng, folder = random.Random(seed), d / f"renamed{seed}"
+        folder.mkdir()
+        objects = [f"o{i}" for i in range(6)]
+        for o in objects:
+            out, own = [f".data\n.globl mark_{o}\nmark_{o}: .quad 1"], rng.sample(names, rng.choice([0, 1, 1, 2]))
+            out += [f"{rng.choice(['.globl', '.globl', '.weak'])} {n}\n.type {n}, @object\n.size {n}, 8\n{n}: .quad 2" for n in own]
+            for n in rng.sample(names, rng.choice([0, 1, 2, 2])):
+                out += [f".weak {n}"]*(n not in own and rng.random() < 0.3) + [f".hidden {n}"]*(rng.random() < 0.12) + [f".quad {n}"]
+            (folder / f"{o}.s").write_text("\n".join(out) + "\n.section .note.GNU-stack\n")
+        (folder / "begin.s").write_text(f".globl _start\n_start: ret\n.data\n.quad a, {rng.choice(['b', '__real_a', 'c'])}\n.section .note.GNU-stack\n")
+        for o in ("begin", *objects):
+            run("as", f"{o}.s", "-o", f"{o}.o", cwd=folder)
+        words, inside = ["begin.o"], set()
+        while objects:
+            n, kind = rng.randint(1, 3), rng.random()
+            some, objects = objects[:n], objects[n:]
+            files, name = [f"{o}.o" for o in some], f"x{len(objects)}"
+            if kind < 0.2:
+                words += files
+            elif kind < 0.55:
+                if not run(test.directory / "bfd" / "ld", "-shared", "-z", "notext", *files, "-soname", f"{name}.so", "-o", f"{name}.so", cwd=folder, ok=False).returncode:
+                    words += ["--as-needed", f"{name}.so", "--no-as-needed"] if rng.random() < 0.3 else [f"{name}.so"]
+                    inside |= set(some)
+            else:
+                run("ar", "rcs", f"{name}.a", *files, cwd=folder)
+                words.append(f"{name}.a")
+        wrapped = ["a"] + ["b"]*(rng.random() < 0.4)
+        words = [*(f"--wrap={n}" for n in wrapped), *(["-u", rng.choice(names)] if rng.random() < 0.2 else []),
+                 *rng.choice([["--dynamic-linker", "/l"], ["--dynamic-linker", "/l", "-pie"], ["-shared"]]), *words]
+        theirs = run(test.directory / "lld" / "ld", *words, "--trace", "--noinhibit-exec", "-z", "muldefs", "-o", "out", cwd=folder, ok=False).stdout
+        theirs = re.findall(r"\bo\d(?=\.o)", theirs)
+        ours = [o for o in re.findall(r"mark_(o\d)", run(test.main, "--files", "ld.lld", *words, cwd=folder).stdout) if o not in inside]
+        if ours != theirs:
+            return ["another order"]
+        made = [k for k in flavors if run(test.directory / k / "ld", *flavors[k], *words, "-o", k, cwd=folder, ok=False).returncode == 0]
+        if not made:
+            return ["no link"]
+        lines = run(test.main, "--command", ",".join(made), "ld.lld", *words, cwd=folder, ok=False).stdout.splitlines()[1:]
+        assert len(lines) == len(made), (seed, words)
+        found = []
+        for k, line in zip(made, lines):
+            why = f"right for {k}" if line.startswith("correct ") else k == "lld" and known(line, wrapped)
+            assert why, (seed, words, line)
+            found.append(why)
+        shutil.rmtree(folder)
+        return found
+    with ThreadPoolExecutor(4) as pool:
+        counts = Counter(x for found in pool.map(one, range(800)) for x in found)
+    # LLD reads the names of a library one by one, and loads a member between them. A hidden reference takes nothing from a library.
+    assert counts["another order"] <= 8 and counts["right for lean"] > 200 and counts["right for lld"] > 80, counts
+    for why, n in counts.items():
+        print(f"  {n} times: {why}")
+
+
 def part_lazy(test, d):
     """The random links by LLD's rules, where a library takes part as soon as it is read. The files that LLD, Bald and the Lean linker make are right."""
     import system_link_meaning_random as links
@@ -946,7 +1029,7 @@ def part_faults(test, d):
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 
 
-PARTS = {"loader": part_loader, "options": part_options, "languages": part_languages, "faults": part_faults, "bytes": part_bytes, "random": part_random, "lazy": part_lazy}
+PARTS = {"loader": part_loader, "options": part_options, "languages": part_languages, "faults": part_faults, "bytes": part_bytes, "random": part_random, "lazy": part_lazy, "renamed": part_renamed}
 
 
 if __name__ == "__main__":
