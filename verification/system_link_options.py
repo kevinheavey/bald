@@ -676,6 +676,31 @@ def versioned(bench):
     run(bench.linkers["lld"], "-shared", where/"in.o", "--default-symver", "-o", where/"bad", failure="default-symver")
 
 
+# Bodies of a version script, and whether GNU ld takes them.
+SCOPES = [
+    ("", True), ("one;", True), ("global: one;", True), ("local: *;", True), ("global: one; local: *;", True), ("global: one; two; local: t*; *;", True),
+    ("one; local: *;", False), ("one; global: two;", False), ("local: *; global: one;", False), ("global: one; global: two;", False),
+    ("local: two; local: *;", False), ("global: one; local: *; global: two;", False),
+]
+
+
+def scoped(bench):
+    """GNU ld takes at most one `global:` and one `local:` in this order, and no names in front of them. LLD takes any order."""
+    where = Path("scoped")
+    where.mkdir()
+    (where/"in.s").write_text("".join(f".globl {n}\n{n}: ret\n" for n in ("one", "two")) + '.section .note.GNU-stack,"",@progbits\n')
+    run("as", where/"in.s", "-o", where/"in.o")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for body, fine in SCOPES:
+        for name in ("", "V1"):
+            (where/"map").write_text(f"{name} {{ {body} }};\n")
+            for who, linker, takes in (("reference", [bench.linkers["reference"]], fine), ("gnu", [bench.linkers["gnu"]], fine), ("bald", [renamed], fine),
+                                       ("reference", [bench.linkers["reference"], "--flavor", "ld.lld"], True), ("lld", [bench.linkers["lld"]], True)):
+                p = subprocess.run([*linker, "-shared", where/"in.o", f"--version-script={where/'map'}", "-o", where/"out.so"], capture_output=True, text=True)
+                require((p.returncode == 0) == takes, (who, linker, name, body, p.stderr))
+
+
 # A version script with --version-exports-section, its version, and the exported names. None stands for an error. `one` and `t?o` are listed.
 EXPORTED = [
     ("", "V1", "one@@V1 two@@V1"), ("V0 { three; };", "V1", "one@@V1 two@@V1 three@@V0"), ("V0 { one; };", "V1", "one@@V0 two@@V1"),
@@ -1004,7 +1029,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, forced, retained, copied, fixed, tuned, dashes, strangers))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, exported, globbed, forced, retained, copied, fixed, tuned, dashes, strangers))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 
