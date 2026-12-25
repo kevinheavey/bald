@@ -376,7 +376,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-coff-error-limit"
-version = "37.0.0"
+version = "38.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -775,7 +775,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-pe-compat"
-version = "47.0.0"
+version = "48.0.0"
 dependencies = [
  "anyhow",
  "bald-args-common",
@@ -1022,7 +1022,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-state"
-version = "48.0.0"
+version = "49.0.0"
 dependencies = [
  "anyhow",
  "bald-args-brackets",
@@ -1088,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-types"
-version = "45.0.0"
+version = "46.0.0"
 dependencies = [
  "bald-args-common",
  "bald-args-elf",
@@ -1133,7 +1133,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-args-z-loader"
-version = "12.0.0"
+version = "13.0.0"
 dependencies = [
  "bald-args-elf",
  "bald-args-spelling",
@@ -1143,7 +1143,7 @@ dependencies = [
 
 [[package]]
 name = "bald-args-z-switches"
-version = "14.0.0"
+version = "15.0.0"
 dependencies = [
  "bald-args-state",
 ]
@@ -1990,7 +1990,7 @@ dependencies = [
 
 [[package]]
 name = "bald-debug-probe"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "bald-elf-abi",
  "bald-elf-types",
@@ -5450,7 +5450,7 @@ dependencies = [
 
 [[package]]
 name = "bald-elf-replace-zeroed"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "bald-elf-replace-room",
  "bald-input-cache-check",
@@ -12398,7 +12398,7 @@ dependencies = [
 
 [[package]]
 name = "bald-macho-dependency-info"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "anyhow",
  "bald-args-diagnostics",
@@ -15255,7 +15255,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-apply-aarch64-rare"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-aarch64-encoding",
@@ -16611,7 +16611,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-lease"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "bald-output-policy",
  "libc",
@@ -16857,7 +16857,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-output-prepopulate"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-error",
@@ -17320,7 +17320,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-split-map"
-version = "9.0.0"
+version = "10.0.0"
 dependencies = [
  "anyhow",
  "bald-args-elf",
@@ -23575,7 +23575,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reproduce"
-version = "7.0.0"
+version = "8.0.0"
 dependencies = [
  "anyhow",
  "bald-args-macho",
@@ -23597,7 +23597,7 @@ dependencies = [
 
 [[package]]
 name = "bald-reproduce-archive"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-output-prepopulate",
  "bald-par",
@@ -26260,7 +26260,7 @@ dependencies = [
 
 [[package]]
 name = "bald-timing"
-version = "6.0.0"
+version = "7.0.0"
 dependencies = [
  "anyhow",
  "bald-arena-counter",
