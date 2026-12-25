@@ -13,7 +13,7 @@ open LinkObjects (bind_read)
 open LinkReference.Equivalence (Malformed headerField label packed Restored)
 open bald_elf_abi (Shdr)
 open bald_input_decompress (Stream compressed_stream)
-open bald_input_decompress.sections (Overrides Rewriter)
+open bald_input_decompress.sections (Overrides Rewriter Contents)
 variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- The reference expands the stream to as many bytes as the header says. -/
@@ -58,7 +58,16 @@ structure Sound (s : Stream) : Prop where
 
 /-- The decoder fails only for a stream that the reference cannot expand to at most 4 GiB. -/
 def Decodes (σ : Type) [Foreign σ] [Calls σ] : Prop :=
-  ∀ {s par e}, Stream.decode_eager (σ := σ) s par = ok (.Err e) → ¬Sound s
+  ∀ {s e}, Stream.decode (σ := σ) s = ok (.Err e) → ¬Sound s
+
+/-- The decoder that divides a stream among workers fails only if the ordinary one does. -/
+theorem eager_fails {s : Stream} {par e} (h : Stream.decode_eager (σ := σ) s par = ok (.Err e)) : Stream.decode (σ := σ) s = ok (.Err e) := by
+  unfold Stream.decode_eager at h
+  peel h with o _o
+  unfold core.option.Option.map_or_else at h
+  cases o with
+  | none => exact h
+  | some _ => cases same h
 
 theorem restore_ok (decodes : Decodes σ) {r : Rewriter (σ := σ)} {par raw x tail legacy}
     (stream : Every (compressed_stream raw x legacy r.inputs.elf32 r.inputs.lld) fun o => ∃ s a, o = .Ok (s,a) ∧ Sound s) :
@@ -75,7 +84,7 @@ theorem restore_ok (decodes : Decodes σ) {r : Rewriter (σ := σ)} {par raw x t
     intro o run
     cases o with
     | Ok v => exact ⟨v,rfl⟩
-    | Err e => exact (decodes run sound).elim
+    | Err e => exact (decodes (eager_fails run) sound).elim
   repeat' first
     | with_reducible exact .value ⟨_,rfl⟩
     | (with_reducible_and_instances refine .next held fun _ fine => ?_
@@ -422,7 +431,7 @@ theorem loaded_kept {r : Rewriter (σ := σ)} {par i x} (at_ : r.inputs.headers.
   cases h : x.sh_flags.val.testBit 1 <;> simp [h] at this <;> omega
 
 /-- The new contents that the parser has collected from this object. -/
-inductive Collected (r : Rewriter (σ := σ)) : Overrides (σ := σ) → Prop
+inductive Collected (r : Rewriter (σ := σ)) : Overrides → Prop
   | none {o} : Overrides.Insts.CoreDefaultDefault.default = ok o → Collected r o
   | more {o o' par i p} : Collected r o → Rewriter.rewrite r par i = ok (.Ok (some p)) → Overrides.set o p = ok o' → Collected r o'
 
@@ -465,21 +474,182 @@ theorem check_tells {r : Rewriter (σ := σ)} {o} : Every (Rewriter.check_deferr
       | Err e => exact fun _ _ => ⟨i,e,read⟩
       | Ok v => cases same named; cases same went; cases same step
 
-/-- What is assumed of the parts that are not translated. A stream that is kept for later and cannot be decoded is one that the
-reference cannot expand. -/
-structure Restores (σ : Type) [Foreign σ] [Calls σ] : Prop where
-  decodes : Decodes σ
-  deferred : ∀ {r : Rewriter (σ := σ)} {o i e}, Collected r o → Overrides.bytes o i = ok (some (.Err e)) →
-    ∃ i x raw legacy s a, Opens r i x raw legacy ∧ compressed_stream raw x legacy r.inputs.elf32 r.inputs.lld = ok (.Ok (s,a)) ∧ ¬Sound s
+/-- What `rewrite` returned for a section. -/
+def Rewrote (r : Rewriter (σ := σ)) (one : core.result.Result (Option (Std.U32 × (bald_input_decompress.sections.Contents × Std.U64))) anyhow.Error) : Prop :=
+  ∃ par i, Rewriter.rewrite r par i = ok one
 
-theorem deferred_refuses (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo} {r : Rewriter (σ := σ)} (known : Rewrites d f r) {o e}
+/-- Every entry of the table is what `rewrite` returned for some section. -/
+theorem collected_from {r : Rewriter (σ := σ)} {o} (had : Collected r o) : ∀ p ∈ o.entries, Rewrote r (.Ok (some p)) := by
+  induction had with
+  | none made =>
+    unfold Overrides.Insts.CoreDefaultDefault.default std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDefaultDefault.default at made
+    peel made with m fresh
+    rw [← same made,← same fresh]; simp
+  | @more o o' par i p _ made put ih =>
+    obtain ⟨index,c,a⟩ := p
+    unfold Overrides.set at put
+    peel put with q placed
+    unfold std.collections.hash.map.HashMap.insert at placed
+    peel placed with old _old
+    cases same placed
+    cases same put
+    intro p at_
+    obtain rfl | at_ := List.mem_cons.mp at_
+    · exact ⟨par,i,made⟩
+    · exact ih p at_
+
+theorem search_in {V : Type} {q : Std.U32} {v : V} : ∀ {l : List (Std.U32 × V)},
+    std.collections.hash.map.search (core.borrow.Borrow.Blanket Std.U32) core.cmp.EqU32 q l = ok (some v) → ∃ k, (k,v) ∈ l
+  | [], h => by cases same h
+  | (k,w) :: l, h => by
+    unfold std.collections.hash.map.search at h
+    peel h with k' _k
+    peel h with b _b
+    obtain ⟨_,h⟩ | ⟨_,h⟩ := tested h
+    · cases same h; exact ⟨k,by simp⟩
+    · obtain ⟨k,at_⟩ := search_in h
+      exact ⟨k,by simp [at_]⟩
+
+/-- A stream that is kept for later is that of a section, and nobody has decoded it yet. -/
+def Postponed (r : Rewriter (σ := σ)) (c : Contents) : Prop :=
+  ∀ d, c = .Deferred d → d.decoded = ⟨none⟩ ∧ ∃ i x raw legacy a, Opens r i x raw legacy ∧
+    compressed_stream raw x legacy r.inputs.elf32 r.inputs.lld = ok (.Ok (d.stream,a))
+
+theorem branch_step {α β ε : Type} {r : core.result.Result β ε} {k : core.ops.control_flow.ControlFlow (core.result.Result Never ε) β → Result α} {P : α → Prop}
+    (good : ∀ v, r = .Ok v → Every (k (.Continue v)) P) (bad : ∀ e, r = .Err e → Every (k (.Break (.Err e))) P) :
+    Every (Bind.bind (core.result.Result.Insts.CoreOpsTry.branch r) k) P :=
+  .step fun _ go => by
+    obtain ⟨v,is,rfl⟩ | ⟨e,is,rfl⟩ := branched.mp go
+    · exact good v is
+    · exact bad e is
+
+theorem residual_every {β ε ε' : Type} {inst : core.convert.From ε' ε} {r : core.result.Result Never ε} {P : core.result.Result β ε' → Prop}
+    (h : ∀ o, (∀ v, o ≠ .Ok v) → P o) : Every (core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual β inst r) P :=
+  fun o back => h o fun v is => by subst is; exact residual_any back
+
+theorem deferred_is {s : Stream} {c} (h : Contents.deferred s = ok c) : c = .Deferred ⟨s,⟨none⟩⟩ := by
+  unfold Contents.deferred at h
+  peel h with o new
+  cases same new
+  peel h with a shared
+  cases same shared
+  exact (same h).symm
+
+theorem restore_keeps {r : Rewriter (σ := σ)} {par raw x tail legacy i} (opens : Opens r i x raw legacy) :
+    Every (Rewriter.restore r par raw x tail legacy) fun o => ∀ c a, o = .Ok (c,a) → Postponed r c := by
+  unfold Rewriter.restore
+  refine .step fun o stream => branch_step (fun p is => ?_) fun e _ => ?_
+  case refine_2 => exact residual_every fun _ no _ _ is => (no _ is).elim
+  subst is
+  obtain ⟨s,a⟩ := p
+  dsimp only
+  refine .step fun pending _ => ?_
+  have later : Every (do let c ← Contents.deferred s; ok (core.result.Result.Ok (c,a) : core.result.Result _ anyhow.Error)) fun o => ∀ c a, o = .Ok (c,a) → Postponed r c :=
+    .step fun c made => .value fun _ _ is => by
+      cases is
+      cases deferred_is made
+      exact fun _ is => by cases is; exact ⟨rfl,_,_,_,_,_,opens,stream⟩
+  repeat' first
+    | with_reducible exact later
+    | (with_reducible_and_instances refine branch_step (fun _ _ => ?_) fun _ _ => ?_)
+    | dsimp only
+    | with_reducible_and_instances refine .step fun _ _ => ?_
+    | with_reducible_and_instances refine .either (fun _ => ?_) (fun _ => ?_)
+  all_goals first
+    | (refine residual_every ?_
+       exact fun _ no _ _ is => (no _ is).elim)
+    | exact .value fun _ _ is => by cases is; exact fun _ no => nomatch no
+
+theorem context_back {α C F : Type} {i1 : anyhow.context.ext.StdError anyhow.Error} {i2 : core.fmt.Display C} {i3 : core.ops.function.FnOnce F Unit C}
+    {r : core.result.Result α anyhow.Error} {f : F} {v} (h : core.result.Result.Insts.AnyhowContext.with_context i1 i2 i3 r f = ok (.Ok v)) : r = .Ok v := by
+  cases r with
+  | Ok w => cases same h; rfl
+  | Err e => cases same h
+
+theorem rewrite_keeps {r : Rewriter (σ := σ)} {par i} : Every (Rewriter.rewrite r par i) fun o => ∀ j c a, o = .Ok (some (j,c,a)) → Postponed r c := by
+  unfold Rewriter.rewrite
+  refine .step fun x index => ?_
+  have at_ := at_ok index
+  refine .either (fun _ => .value fun _ _ _ is => by cases is) fun no => ?_
+  have some_ : x.sh_type.val ≠ 0 := fun e => no (UScalar.eq_of_val_eq (by rw [e]; simp [bald_elf_types.SHT_NULL]))
+  have dotted {t dot : Slice Std.U8} {o b}
+      (get : core.slice.Slice.get (core.slice.index.SliceIndexRangeFromUsizeSlice Std.U8) r.inputs.names { start := UScalar.cast .Usize x.sh_name } = ok o)
+      (got : core.option.Option.unwrap_or_default (Shared0Slice.Insts.CoreDefaultDefault Std.U8) o = ok t)
+      (name1 : core.slice.Slice.starts_with core.cmp.PartialEqU8 t dot = ok b) (yes : b = true) (is : dot.val = [46#u8,122#u8,100#u8,101#u8,98#u8,117#u8,103#u8,95#u8]) :
+      [46#u8,122#u8,100#u8,101#u8,98#u8,117#u8,103#u8,95#u8] <+: r.inputs.names.val.drop x.sh_name.val := by
+    have := starts_ok name1 yes
+    rwa [from_at get got,widened,is] at this
+  have marked {l mark : Slice Std.U8} {b} (starts : core.slice.Slice.starts_with core.cmp.PartialEqU8 l mark = ok b) (yes : b = true)
+      (is : mark.val = zlibMark) : zlibMark <+: l.val := is ▸ starts_ok starts yes
+  simp only [loaded_flag,compressed_flag,lift]
+  repeat' first
+    | with_reducible_and_instances refine known_step ?_
+    | (with_reducible_and_instances refine branch_step (fun _ is => ?_) (fun _ is => ?_)) <;> cases is <;> dsimp only
+    | (with_reducible_and_instances refine .next (restore_keeps (i := i.val) ?_) fun _ keeps => .step fun _ passed => ?_
+       case' refine_2 =>
+         refine branch_step (fun _ is => ?_) (fun _ is => ?_) <;> cases is <;> dsimp only)
+    | with_reducible_and_instances refine Every.step fun _ _ => ?_
+    | with_reducible_and_instances refine Every.either (fun _ => ?_) (fun _ => ?_)
+  all_goals first
+    | exact ⟨at_,some_,⟨_,_,rfl,‹_›⟩,.inl ‹_›⟩
+    | exact ⟨at_,some_,⟨_,_,rfl,‹_›⟩,.inr ⟨‹_›,‹_›,‹_›,dotted ‹_› ‹_› ‹_› ‹_› rfl,marked ‹_› ‹_› rfl⟩⟩
+    | (refine residual_every ?_
+       exact fun _ no _ _ _ is => (no _ is).elim)
+    | (refine .value fun _ _ _ is => ?_
+       cases is
+       done)
+    | (refine .value fun _ _ _ is => ?_
+       cases is
+       intro _ no
+       cases no
+       done)
+    | (refine .value fun _ _ _ is => ?_
+       cases is
+       have back := context_back ‹core.result.Result.Insts.AnyhowContext.with_context _ _ _ _ _ = _›
+       exact ‹∀ c a, _ = core.result.Result.Ok (c,a) → Postponed r c› _ _ back)
+
+theorem deferred_refuses (decodes : Decodes σ) {d : Slice Std.U8} {f : FileInfo} {r : Rewriter (σ := σ)} (known : Rewrites d f r) {o e}
     (had : Collected r o) (h : Rewriter.check_deferred r o = ok (.Err e)) : Malformed (bytes d.val) f := by
   by_contra fine
-  obtain ⟨_,_,unread⟩ := check_tells _ h _ rfl
-  obtain ⟨i,x,raw,legacy,s,a,opens,run,bad⟩ := restores.deferred had unread
-  obtain ⟨_,_,is,sound⟩ := opens_sound known fine opens _ run
-  cases is
-  exact bad sound
+  obtain ⟨i,e,unread⟩ := check_tells _ h _ rfl
+  unfold Overrides.bytes at unread
+  peel unread with v found
+  peel unread with cf went
+  cases v with
+  | none => cases same went; cases same unread
+  | some p =>
+    cases same went
+    obtain ⟨c,a⟩ := p
+    obtain ⟨k,at_⟩ := search_in found
+    obtain ⟨par,j,made⟩ := collected_from had _ at_
+    cases c with
+    | Ready _ => cases same unread
+    | Deferred w =>
+      obtain ⟨new,i',x,raw,legacy,a',opens,run⟩ := rewrite_keeps _ made _ _ _ rfl w rfl
+      peel unread with w' shared
+      cases same (show ok _ = ok w' from shared)
+      peel unread with v got
+      unfold bald_par.Once.get_or_init at got
+      rw [new] at got
+      dsimp only at got
+      unfold Overrides.bytes.closure.Insts.CoreOpsFunctionFnOnceTupleResultVecU8String.call_once at got
+      peel got with w' shared
+      cases same (show ok _ = ok w' from shared)
+      peel got with z decoded
+      cases z with
+      | Err e' =>
+        obtain ⟨_,_,is,sound⟩ := opens_sound known fine opens _ run
+        cases is
+        exact decodes decoded sound
+      | Ok _ =>
+        cases same got
+        peel unread with r1 first
+        unfold core.result.Result.as_deref at first
+        peel first with b _b
+        cases same first
+        peel unread with r2 second
+        cases same second
+        cases same unread
 
 /-- After a section that is accepted, the table holds what the parser collected. -/
 theorem accept_keeps {r : Rewriter (σ := σ)} {o par i one} (had : Collected r o) (made : Rewriter.rewrite r par i = ok one) :
@@ -493,7 +663,7 @@ theorem accept_keeps {r : Rewriter (σ := σ)} {o par i one} (had : Collected r 
          exact fun _ _ => .more had made ‹_›
        · cases no)
 
-theorem accept_tells (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo} {r : Rewriter (σ := σ)} (known : Rewrites d f r) {o par i one}
+theorem accept_tells (decodes : Decodes σ) {d : Slice Std.U8} {f : FileInfo} {r : Rewriter (σ := σ)} (known : Rewrites d f r) {o par i one}
     (had : Collected r o) (made : Rewriter.rewrite r par i = ok one) :
     Every (Rewriter.accept r o one) fun p => (∀ e, p.1 = .Err e → Malformed (bytes d.val) f) ∧ (∀ v, p.1 = .Ok v → Collected r p.2) := by
   have ends : Every (do
@@ -513,18 +683,15 @@ theorem accept_tells (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo} 
     · cases val with
       | none => exact .value ⟨nofun,fun _ _ => had⟩
       | some p => exact .step fun o' put => .value ⟨nofun,fun _ _ => .more had made put⟩
-    · exact .step fun r1 back => .value ⟨fun _ _ => rewrite_refuses restores.decodes known made,fun v is => by
+    · exact .step fun r1 back => .value ⟨fun _ _ => rewrite_refuses decodes known made,fun v is => by
         dsimp only at is; subst is; exact (residual_any back).elim⟩
   unfold Rewriter.accept
   refine .either (fun _ => .step fun b _ => .either (fun _ => ?_) fun _ => ends) fun _ => ends
   refine .step fun r1 checked => .step fun cf go => ?_
   obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
   · exact ends
-  · exact .step fun r1 back => .value ⟨fun _ _ => deferred_refuses restores known had checked,fun v is => by
+  · exact .step fun r1 back => .value ⟨fun _ _ => deferred_refuses decodes known had checked,fun v is => by
       dsimp only at is; subst is; exact (residual_any back).elim⟩
-
-/-- What `rewrite` returned for a section. -/
-def Rewrote (r : Rewriter (σ := σ)) (one : core.result.Result (Option (Std.U32 × (bald_input_decompress.sections.Contents (σ := σ) × Std.U64))) anyhow.Error) : Prop := ∃ par i, Rewriter.rewrite r par i = ok one
 
 /-- The parallel path keeps only what `rewrite` returned. -/
 theorem group_makes {r : Rewriter (σ := σ)} {par g} : Every (Rewriter.rewrite_group r par g) fun v => ∀ one ∈ v.val, Rewrote r one := by
@@ -570,13 +737,13 @@ theorem group_makes {r : Rewriter (σ := σ)} {par g} : Every (Rewriter.rewrite_
     (fun q y had step => body q had _ step) (fun q z had step => body q had _ step) _ _ (by simp) run
 
 /-- The parallel path, for a file of 2 MiB with two large streams, fails for one of the reasons of the serial path. -/
-theorem groups_refuse (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo} {r : Rewriter (σ := σ)} (known : Rewrites d f r) {par gs o}
+theorem groups_refuse (decodes : Decodes σ) {d : Slice Std.U8} {f : FileInfo} {r : Rewriter (σ := σ)} (known : Rewrites d f r) {par gs o}
     (had : Collected r o) : Every (Rewriter.rewrite_groups r par gs o) fun p => ∀ e, p.1 = .Err e → Malformed (bytes d.val) f := by
-  have inner (it : alloc.vec.into_iter.IntoIter _) (o : Overrides (σ := σ)) (all : ∀ one ∈ it.val, Rewrote r one) (had : Collected r o) :
+  have inner (it : alloc.vec.into_iter.IntoIter _) (o : Overrides) (all : ∀ one ∈ it.val, Rewrote r one) (had : Collected r o) :
       Every (Rewriter.rewrite_groups_loop0_loop0 it r.storage r.name r.inputs.data r.inputs.headers r.inputs.names r.inputs.elf32 r.inputs.lld
         r.inputs.has_rewrites r.defer_debug r.overlap o) fun p => (p.2 = none → Collected r p.1) ∧ ∀ x, p.2 = some x → Malformed (bytes d.val) f := by
     unfold Rewriter.rewrite_groups_loop0_loop0
-    have body (q : alloc.vec.into_iter.IntoIter _ × Overrides (σ := σ)) (inv : (∀ one ∈ q.1.val, Rewrote r one) ∧ Collected r q.2) :
+    have body (q : alloc.vec.into_iter.IntoIter _ × Overrides) (inv : (∀ one ∈ q.1.val, Rewrote r one) ∧ Collected r q.2) :
         Every (Rewriter.rewrite_groups_loop0_loop0.body r.storage r.name r.inputs.data r.inputs.headers r.inputs.names r.inputs.elf32
           r.inputs.lld r.inputs.has_rewrites r.defer_debug r.overlap q.1 q.2) fun
         | .cont y => ((∀ one ∈ y.1.val, Rewrote r one) ∧ Collected r y.2) ∧ y.1.val.length < q.1.val.length
@@ -588,7 +755,7 @@ theorem groups_refuse (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo}
       obtain rfl | ⟨one,rfl,cut⟩ := vec_next next
       · exact .value ⟨fun _ => had,nofun⟩
       obtain ⟨_,_,made⟩ := all one (by rw [cut]; simp)
-      refine .next (accept_tells restores known had made) fun p tells => ?_
+      refine .next (accept_tells decodes known had made) fun p tells => ?_
       obtain ⟨r1,o'⟩ := p
       dsimp only [Std.uncurry] at tells ⊢
       refine .step fun cf go => ?_
@@ -612,7 +779,7 @@ theorem groups_refuse (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo}
     obtain ⟨_,call⟩ := (List.forall₂_iff_get.mp calls).2 n (by rw [calls.length_eq]; exact lt) lt
     exact group_makes _ call
   unfold Rewriter.rewrite_groups_loop0
-  have body (q : alloc.vec.into_iter.IntoIter (alloc.vec.Vec _) × Overrides (σ := σ))
+  have body (q : alloc.vec.into_iter.IntoIter (alloc.vec.Vec _) × Overrides)
       (inv : (∀ v ∈ q.1.val, ∀ one ∈ v.val, Rewrote r one) ∧ Collected r q.2) :
       Every (Rewriter.rewrite_groups_loop0.body r.storage r.name r.inputs.data r.inputs.headers r.inputs.names r.inputs.elf32
         r.inputs.lld r.inputs.has_rewrites r.defer_debug r.overlap q.1 q.2) fun
@@ -632,18 +799,21 @@ theorem groups_refuse (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo}
     | none => exact .value ⟨⟨fun x at_ => all x (by rw [cut]; simp [at_]),tells.1 rfl⟩,by rw [cut]; simp⟩
     | some x => exact .value fun _ _ => tells.2 x rfl
   intro z run
+  peel run with p ran
+  obtain ⟨_,_⟩ := p
+  cases same run
   exact loop_ok (fun q => (∀ v ∈ q.1.val, ∀ one ∈ v.val, Rewrote r one) ∧ Collected r q.2) (fun q => q.1.val.length)
     (fun z => ∀ e, z.1 = .Err e → Malformed (bytes d.val) f)
-    (fun q y inv step => body q inv _ step) (fun q z inv step => body q inv _ step) _ _ ⟨made,had⟩ run
+    (fun q y inv step => body q inv _ step) (fun q z inv step => body q inv _ step) _ _ ⟨made,had⟩ ran
 
-theorem all_refuses (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo} {r : Rewriter (σ := σ)} (known : Rewrites d f r) {par o}
+theorem all_refuses (decodes : Decodes σ) {d : Slice Std.U8} {f : FileInfo} {r : Rewriter (σ := σ)} (known : Rewrites d f r) {par o}
     (had : Collected r o) : Every (Rewriter.rewrite_all r par o) fun p => ∀ e, p.1 = .Err e → Malformed (bytes d.val) f := by
   unfold Rewriter.rewrite_all
   dsimp only
   refine .step fun _ _ => .step fun _ _ => .step fun gs _ => .step fun b _ => .either (fun _ => ?_) fun _ => ?_
   · intro p run
     unfold Rewriter.rewrite_all_loop at run
-    have body (q : core.ops.range.Range Std.Usize × Overrides (σ := σ)) (had : Collected r q.2) :
+    have body (q : core.ops.range.Range Std.Usize × Overrides) (had : Collected r q.2) :
         Every (Rewriter.rewrite_all_loop.body r.storage r.name r.inputs.data r.inputs.headers r.inputs.names r.inputs.elf32 r.inputs.lld
           r.inputs.has_rewrites r.defer_debug r.overlap par q.1 q.2) fun
         | .cont y => Collected r y.2 ∧ y.1.end.val - y.1.start.val < q.1.end.val - q.1.start.val
@@ -656,19 +826,22 @@ theorem all_refuses (restores : Restores σ) {d : Slice Std.U8} {f : FileInfo} {
       · exact .value nofun
       dsimp only
       refine .step fun one made => ?_
-      refine .next (accept_tells restores known had made) fun p tells => ?_
+      refine .next (accept_tells decodes known had made) fun p tells => ?_
       obtain ⟨r1,o'⟩ := p
       dsimp only [Std.uncurry] at tells ⊢
       refine .step fun cf go => ?_
       obtain ⟨_,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go
       · exact .value ⟨tells.2 _ rfl,by dsimp only; rw [stop,next]; omega⟩
       · exact .step fun _ _ => .value fun _ _ => tells.1 e rfl
+    peel run with p ran
+    obtain ⟨_,_⟩ := p
+    cases same run
     exact loop_ok (fun q => Collected r q.2) (fun q => q.1.end.val - q.1.start.val) (fun p => ∀ e, p.1 = .Err e → Malformed (bytes d.val) f)
-      (fun q y had step => body q had _ step) (fun q z had step => body q had _ step) _ _ had run
-  · exact groups_refuse restores known had
+      (fun q y had step => body q had _ step) (fun q z had step => body q had _ step) _ _ had ran
+  · exact groups_refuse decodes known had
 
 /-- `parse_for_link` returns an error only for a malformed object. -/
-theorem contents_refuse (restores : Restores σ) {par storage nm inputs expansion e} {d : Slice Std.U8} {f : FileInfo}
+theorem contents_refuse (decodes : Decodes σ) {par storage nm inputs expansion e} {d : Slice Std.U8} {f : FileInfo}
     (known : ∀ defer_debug overlap, Rewrites d f ⟨storage,nm,inputs,defer_debug,overlap⟩)
     (h : bald_input_decompress.sections.parse_for_link (σ := σ) par storage nm inputs expansion = ok (.Err e)) : Malformed (bytes d.val) f := by
   revert h
@@ -677,7 +850,7 @@ theorem contents_refuse (restores : Restores σ) {par storage nm inputs expansio
   unfold bald_input_decompress.sections.parse_for_link
   refine .either (fun _ => ?_) fun _ => .value nofun
   refine .step fun overlap _ => .step fun defer _ => .step fun o made => ?_
-  refine .next (all_refuses restores (known defer overlap) (.none made)) fun p bad => ?_
+  refine .next (all_refuses decodes (known defer overlap) (.none made)) fun p bad => ?_
   obtain ⟨r1,o'⟩ := p
   dsimp only [Std.uncurry] at bad ⊢
   refine .step fun cf go => ?_
@@ -707,6 +880,8 @@ theorem headers_at {d : Slice Std.U8} {hs f} {l : List Shdr} (headers : HeadersO
     rw [this]
     exact .inr ⟨n,few,is⟩
 
+#print axioms eager_fails
+#print axioms collected_from
 #print axioms loaded_kept
 #print axioms contents_refuse
 

@@ -3,8 +3,8 @@ import ReaderRefuses
 import ClassRefuses
 import ContentsRefuse
 
-/-! `object_file` returns an error only for a malformed object. `Restores` names what is assumed of the decompressors, and `Blames` what is
-assumed of the relocation reader's decoders and checks. -/
+/-! `object_file` returns an error only for a malformed object. `Blames` names what is assumed of the
+decompressors and of a check in the relocation reader. -/
 open Aeneas Aeneas.Std Result ParseRun LinkBytes
 namespace bald_input_parse
 open Relr.Elf (number)
@@ -44,7 +44,7 @@ set_option maxHeartbeats 1000000 in
 panics or does not end. -/
 theorem object_refuses [Quiet σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) {par storage options} {nm : Str} {d : Slice Std.U8} {f e}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
-    (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (restores : Restores σ) (blames : Blames σ)
+    (roomy : d.val.length * d.val.length ≤ Std.Usize.max) (blames : Blames σ)
     (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f)
     (h : object_file (σ := σ) par storage nm d options = ok (.Err e)) : Malformed (bytes d.val) f := by
   -- A file of 4 GiB is in the list.
@@ -167,7 +167,7 @@ theorem object_refuses [Quiet σ] (layouts : Layouts σ) (relas_ : Casts σ bald
         rw [is] at this
         simpa [Relr.Elf.number,Relr.Store.read,Relr.value,Stub.unsigned,narrow,bald_elf_types.ELFCLASS32] using this
       rw [decide_eq_false narrow] at contents
-      exact contents_refuse restores (fun _ _ => ⟨headers.data,rfl,rfl,agree,headers.names,tables,fun s mem => by
+      exact contents_refuse blames.stream (fun _ _ => ⟨headers.data,rfl,rfl,agree,headers.names,tables,fun s mem => by
           have := (inside s (Array.mem_toList_iff.mpr mem)).2
           rwa [bytes_size] at this,
         fun _ _ _ at_ there => (headers_at headers tables repaired at_ there).1,

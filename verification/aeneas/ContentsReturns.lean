@@ -16,23 +16,88 @@ set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 set_option linter.unusedVariables false
 
-/-- The parts of the decompression that are not translated return: the decoder, the table of new contents and the settings of the
-link. -/
+/-- The parts of the decompression that are not translated return: the decoders for streams that a compressor has divided, the list of the
+streams that are kept for later, the text of an error, the settings of the link and the arena. -/
 class QuietContents (σ : Type) [Foreign σ] [Calls σ] : Prop where
-  decode : ∀ s par, Returns (Stream.decode_eager (σ := σ) s par)
+  zlib : ∀ par n s, Returns (bald_input_decompress_shards.sharded_zlib (σ := σ) par n s)
+  zstd : ∀ par n s, Returns (bald_input_decompress_shards.sharded_zstd (σ := σ) par n s)
   listed : ∀ o, Returns (Overrides.deferred_sections (σ := σ) o)
-  stored : ∀ o i, Returns (Overrides.bytes (σ := σ) o i)
+  text : ∀ {T : Type} (inst : core.fmt.Display T) x, Returns (alloc.string.ToString.Blanket.to_string (σ := σ) inst x)
   workers : Returns (bald_input_decompress.sections.workers (σ := σ))
   overlap : ∀ s, Returns (bald_input_storage.LinkStorage.overlap_debug (σ := σ) s)
   defer_ : ∀ s, Returns (bald_input_storage.LinkStorage.defer_debug (σ := σ) s)
-  keep : ∀ s, Returns (Contents.deferred (σ := σ) s)
-  empty : Returns (Overrides.Insts.CoreDefaultDefault.default (σ := σ))
-  is_empty : ∀ o, Returns (Overrides.is_empty (σ := σ) o)
   retain : ∀ o s, Returns (Overrides.retain (σ := σ) o s)
-  set : ∀ o p, Returns (Overrides.set (σ := σ) o p)
 
-attribute [returns ↓] QuietContents.listed QuietContents.stored QuietContents.decode QuietContents.workers QuietContents.overlap QuietContents.defer_ QuietContents.keep
-  QuietContents.empty QuietContents.is_empty QuietContents.retain QuietContents.set
+attribute [returns ↓] QuietContents.zlib QuietContents.zstd QuietContents.listed QuietContents.text QuietContents.workers QuietContents.overlap
+  QuietContents.defer_ QuietContents.retain
+
+@[returns ↓] theorem keep_returns {s} : Returns (Contents.deferred s) := by
+  unfold Contents.deferred
+  exact step ⟨_,rfl⟩ fun _ _ => step ⟨_,rfl⟩ fun _ _ => value
+@[returns ↓] theorem empty_returns : Returns Overrides.Insts.CoreDefaultDefault.default := by
+  unfold Overrides.Insts.CoreDefaultDefault.default
+  exact step ⟨_,rfl⟩ fun _ _ => value
+@[returns ↓] theorem is_empty_returns {o} : Returns (Overrides.is_empty o) := ⟨_,rfl⟩
+
+theorem search_returns {V : Type} {q : Std.U32} : ∀ {l : List (Std.U32 × V)},
+    Returns (std.collections.hash.map.search (core.borrow.Borrow.Blanket Std.U32) core.cmp.EqU32 q l)
+  | [] => value
+  | _ :: _ => by
+    unfold std.collections.hash.map.search
+    exact step value fun _ _ => step value fun _ _ => either (fun _ => value) fun _ => search_returns
+
+@[returns ↓] theorem set_returns {o p} : Returns (Overrides.set o p) := by
+  unfold Overrides.set
+  refine step ?_ fun _ _ => value
+  unfold std.collections.hash.map.HashMap.insert
+  exact step search_returns fun _ _ => value
+
+@[returns ↓] theorem stored_returns [Quiet σ] [QuietContents σ] {o i} : Returns (Overrides.bytes (σ := σ) o i) := by
+  unfold Overrides.bytes
+  refine step search_returns fun v _ => ?_
+  cases v with
+  | none => exact step ⟨_,rfl⟩ fun cf went => by cases same went; exact value
+  | some p =>
+    refine step ⟨_,rfl⟩ fun cf went => ?_
+    cases same went
+    obtain ⟨c,a⟩ := p
+    cases c with
+    | Ready _ => exact value
+    | Deferred d =>
+      refine step ⟨_,rfl⟩ fun _ _ => step ?_ fun _ _ => ?_
+      · unfold bald_par.Once.get_or_init
+        split
+        · exact value
+        · show Returns (Overrides.bytes.closure.Insts.CoreOpsFunctionFnOnceTupleResultVecU8String.call_once (σ := σ) d ())
+          unfold Overrides.bytes.closure.Insts.CoreOpsFunctionFnOnceTupleResultVecU8String.call_once
+          refine step ⟨_,rfl⟩ fun _ _ => step (Quiet.stream _) fun z _ => ?_
+          cases z with
+          | Ok _ => exact value
+          | Err e =>
+            refine step ?_ fun _ _ => value
+            show Returns (Overrides.bytes.closure.closure.Insts.CoreOpsFunctionFnOnceTupleErrorString.call_once (σ := σ) () e)
+            unfold Overrides.bytes.closure.closure.Insts.CoreOpsFunctionFnOnceTupleErrorString.call_once
+            called
+      · refine step ?_ fun r1 _ => step ?_ fun _ _ => value
+        · rename_i r _
+          unfold core.result.Result.as_deref
+          cases r with
+          | Ok _ => exact step value fun _ _ => value
+          | Err _ => exact value
+        · cases r1 with
+          | Ok _ => exact value
+          | Err e =>
+            refine step ?_ fun _ _ => value
+            show Returns (Overrides.bytes.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared1StringError.call_once () e)
+            unfold Overrides.bytes.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared1StringError.call_once
+            through
+
+@[returns ↓] theorem decoder_returns [Quiet σ] [QuietContents σ] {s : Stream} {par} : Returns (Stream.decode_eager (σ := σ) s par) := by
+  unfold Stream.decode_eager
+  refine step (by split <;> called) fun o _ => ?_
+  cases o with
+  | none => exact Quiet.stream _
+  | some _ => exact value
 
 theorem pushed_yields {T : Type} {v : alloc.vec.Vec T} {x} (h : v.val.length < Std.Usize.max) :
     Yields (alloc.vec.Vec.push v x) fun w => w.val = v.val ++ [x] := by
@@ -170,7 +235,7 @@ theorem rewrite_returns [Quiet σ] [QuietContents σ] {r : Rewriter (σ := σ)} 
     | exact restore_returns (.inr ‹_›)
     | exact worded_returns
 
-@[returns ↓] theorem later_returns [QuietContents σ] {r : Rewriter (σ := σ)} {o} : Returns (Rewriter.check_deferred r o) := by
+@[returns ↓] theorem later_returns [Quiet σ] [QuietContents σ] {r : Rewriter (σ := σ)} {o} : Returns (Rewriter.check_deferred r o) := by
   unfold Rewriter.check_deferred
   refine step (by called) fun v _ => step ⟨_,rfl⟩ fun it _ => ?_
   unfold Rewriter.check_deferred_loop
@@ -220,9 +285,9 @@ theorem group_returns [Quiet σ] [QuietContents σ] {r : Rewriter (σ := σ)} {p
   have most := it.end.hBounds
   have shorter : it'.end.val - it'.start.val < it.end.val - it.start.val := by rw [stop,next]; omega
   have ends {it'' : core.ops.range.Range Std.Usize}
-      {w : alloc.vec.Vec (core.result.Result (Option (Std.U32 × (Contents (σ := σ) × Std.U64))) anyhow.Error)} {b : Bool} (is : it'' = it') (size : w.val.length ≤ v.val.length + 1) :
+      {w : alloc.vec.Vec (core.result.Result (Option (Std.U32 × (Contents × Std.U64))) anyhow.Error)} {b : Bool} (is : it'' = it') (size : w.val.length ≤ v.val.length + 1) :
       Yields (if b = true then ok (ControlFlow.cont (it'',w)) else ok (ControlFlow.cont (it'',w)) : Result (ControlFlow _
-        (alloc.vec.Vec (core.result.Result (Option (Std.U32 × (Contents (σ := σ) × Std.U64))) anyhow.Error)))) fun
+        (alloc.vec.Vec (core.result.Result (Option (Std.U32 × (Contents × Std.U64))) anyhow.Error)))) fun
       | .cont y => (y.1.end.val ≤ r.inputs.headers.val.length ∧ y.2.val.length ≤ y.1.start.val) ∧
         y.1.end.val - y.1.start.val < it.end.val - it.start.val
       | .done _ => True := by
@@ -249,7 +314,7 @@ theorem groups_returns [Quiet σ] [QuietContents σ] {r : Rewriter (σ := σ)} {
   have next {T : Type} {it : alloc.vec.into_iter.IntoIter T} : Returns (alloc.vec.into_iter.IteratorIntoIter.next it) := by
     unfold alloc.vec.into_iter.IteratorIntoIter.next
     split <;> exact value
-  have inner (it : alloc.vec.into_iter.IntoIter _) (o : Overrides (σ := σ)) (all : ∀ one ∈ it.val, Rewrote r one) (had : Collected r o) :
+  have inner (it : alloc.vec.into_iter.IntoIter _) (o : Overrides) (all : ∀ one ∈ it.val, Rewrote r one) (had : Collected r o) :
       Yields (Rewriter.rewrite_groups_loop0_loop0 it r.storage r.name r.inputs.data r.inputs.headers r.inputs.names r.inputs.elf32 r.inputs.lld
         r.inputs.has_rewrites r.defer_debug r.overlap o) fun p => p.2 = none → Collected r p.1 := by
     unfold Rewriter.rewrite_groups_loop0_loop0
@@ -289,8 +354,8 @@ theorem groups_returns [Quiet σ] [QuietContents σ] {r : Rewriter (σ := σ)} {
     obtain ⟨n,lt,rfl⟩ := List.getElem_of_mem at_
     exact (List.forall₂_iff_get.mp calls).2 n (by rw [calls.length_eq]; exact lt) lt
   unfold Rewriter.rewrite_groups_loop0
-  refine Yields.returns (P := fun _ => True) (Yields.loops (fun q => (∀ v ∈ q.1.val, ∀ one ∈ v.val, Rewrote r one) ∧ Collected r q.2)
-    (fun q => q.1.val.length) ?_ _ ⟨made,had⟩)
+  refine step (Yields.returns (P := fun _ => True) (Yields.loops (fun q => (∀ v ∈ q.1.val, ∀ one ∈ v.val, Rewrote r one) ∧ Collected r q.2)
+    (fun q => q.1.val.length) ?_ _ ⟨made,had⟩)) fun p _ => by obtain ⟨_,_⟩ := p; exact value
   rintro ⟨it,o⟩ ⟨all,had⟩
   unfold Rewriter.rewrite_groups_loop0.body
   refine Yields.step next fun n went => ?_
@@ -350,7 +415,7 @@ theorem whole_returns [Quiet σ] [QuietContents σ] {r : Rewriter (σ := σ)} {p
       · peel step with r2 back
         cases same step
   refine step (by first | exact value | exact two_thousand) fun i1 one => step (by first | exact value | exact two_million one) fun i2 _ => ?_
-  refine step (by through) fun gs made => step ⟨_,rfl⟩ fun b empty => either (fun _ => loop_ rfl) fun no => groups_returns had ?_
+  refine step (by through) fun gs made => step ⟨_,rfl⟩ fun b empty => either (fun _ => step (loop_ rfl) fun p _ => by obtain ⟨_,_⟩ := p; exact value) fun no => groups_returns had ?_
   have fresh (e : ok (alloc.vec.Vec.new (core.ops.range.Range Std.Usize)) = ok gs) : False := by
     cases same e
     exact no (by rw [← same empty]; simp)
