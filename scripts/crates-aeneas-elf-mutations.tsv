@@ -166,6 +166,8 @@ HandedProperty	output-header-layout	src/lib.rs	if output.flags & bald_elf_types:
 RelroAsked	layout-default-addresses	src/lib.rs	Some(start) if options.relro =>	Some(start) if !options.relro =>	some [0, 0, 0, 12288]	some [8192, 8192, 4096, 12288]	DefaultStage	assigned
 LoadedEnd	layout-default-addresses	src/lib.rs	let mut file = at.offset;	let mut file = options.headers;	some [8192, 8192, 4096, 12288]	some [8192, 8192, 4096, 176]	DefaultStage	assigned
 OptionLazy	layout-default-addresses	src/lib.rs	link.now || !link.relro	link.now && !link.relro	[some [4096, 4096, 0], some [4096, 4096, 24], none]	[some [4096, 4096, 24], some [4096, 4096, 24], none]	OrdinaryOptions	options_exact
+OrderHeaders	layout-assign-section-order	src/ordinary.rs	&& !opts.headerless	&& opts.headerless	[true, false]	[false, true]	OrdinaryOrder	order_route
+OrderNow	layout-assign-section-order	src/ordinary.rs	now: opts.now,	now: opts.lld,	[true, false]	[false, false]	OrdinaryOrder	rules_route
 RouteHeaders	layout-assign-addresses	src/ordinary.rs	&& !inputs.headerless	&& inputs.headerless	[some [65536, 24], none]	[none, some [65536, 24]]	OrdinaryRoute	options_route
 RouteEnd	layout-assign-addresses	src/ordinary.rs	vaddr: placed.memory	vaddr: placed.file	some [20480, 12288]	some [12288, 12288]	OrdinaryRoute	addresses_route
 ValueStart	layout-assign-symbols	src/lib.rs	if start <= value {	if start < value {	some (7, 0)	some (40, 5)	SymbolValues	last_exact

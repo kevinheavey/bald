@@ -994,6 +994,13 @@ cases = "DefaultAddressCases"
 uses = ["layout-segments", "output-apply-types", "layout-unloaded", "layout-builtin-step", "layout-script-order", "layout-builtin-order", "layout-gnu-notes", "layout-default-order", "layout-symbol-range", "layout-linker-names"]
 modules = { Straight = [], LoopRun = [], DefaultCalls = [], DefaultStage = ["assigned"], LoopRounds = [], OrdinaryOptions = ["options_exact"], OrdinaryStage = ["placed", "ready"] }
 
+[layout-assign-section-order]
+roots = ["crate::ordinary::applies", "crate::ordinary::rules"]
+include = ["bald_elf_types::_", "bald_layout_control::_"]
+arbitrary = true
+cases = "OrdinaryOrderCases"
+modules = { OrdinaryOrder = ["order_route", "rules_route"] }
+
 [layout-assign-addresses]
 roots = ["crate::ordinary::options", "crate::ordinary::addresses"]
 include = ["bald_args_elf::_", "bald_elf_types::_", "bald_layout_control::_"]

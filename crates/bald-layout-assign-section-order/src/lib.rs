@@ -1,11 +1,13 @@
 //! The order of a layout's output sections: their ranks, the built-in or
 //! script order, and the TLS block's alignment.
+mod ordinary;
+
 use anyhow::Result;
 use bald_args_diagnostics::Diagnostics;
 use bald_args_elf::Magic;
 use bald_elf_types::{Arch, SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE};
 use bald_layout_builtin_order::sort;
-use bald_layout_builtin_step::relro::{RankRules, linked_rank, ppc64_table};
+use bald_layout_builtin_step::relro::{linked_rank, ppc64_table};
 use bald_layout_control::{LayoutControl, SeparateCode};
 use bald_layout_merge_types::{OutputSection, OutputSectionId};
 use bald_layout_placement::Placement;
@@ -54,14 +56,7 @@ pub fn order_sections(
     let mut large_code = false;
     // INSERT keeps GNU's default script, whose ppc64 `.got` is ALIGN(256).
     let default_script = script.is_none_or(|sc| sc.insert().is_some());
-    let rules = RankRules {
-        lld: opts.lld,
-        now: opts.now,
-        scripted: script.is_some(),
-        ppc64: opts.arch.is_ppc64(),
-        ppc32: opts.arch == Arch::Ppc32,
-        aarch64: opts.arch.is_aarch64(),
-    };
+    let rules = ordinary::rules(opts);
     // Notes of shared libraries go where their inputs put them.
     let input_ranks = |count| {
         let inputs = placements.iter().flat_map(|file| file.iter()).filter_map(|p| {
@@ -71,15 +66,7 @@ pub fn order_sections(
         });
         bald_layout_gnu_notes::input_ranks(count, inputs)
     };
-    if !opts.lld
-        && script.is_none()
-        && section_start.is_empty()
-        && control.section_order.is_empty()
-        && control.ldata_segment.is_none()
-        && !(control.gnu_rosegment && control.script_separate_code(opts.arch))
-        && !opts.headerless
-        && !opts.arch.is_ppc64()
-    {
+    if ordinary::applies(opts) {
         let count = outsecs.len();
         let order = bald_layout_default_order::arrange(outsecs, rules, opts.arch.e_machine(), opts.shared, || {
             input_ranks(count)
