@@ -1,5 +1,6 @@
 //! Patches of objects that hold code a `-dead_strip` link drops, and of
 //! objects whose literals other objects' were folded into.
+use bald_test_support_incremental::PATCHES_MACHO;
 use bald_test_support_macho::image::{Symbol, symbol_table};
 use bald_test_support_macho::macho::{Md, have_tools};
 
@@ -55,7 +56,8 @@ fn dead_code_pulls_nothing_into_a_patch() {
     // A size change: the general placer, not a byte patch.
     let edited = changed("mov x0, #2\nadd x0, x0, #1");
     let log = link(&t, &[&edited, &large], &flags, false);
-    assert!(log.contains("patch-link:") && !log.contains("patch-plain:"), "{log}");
+    assert_eq!(log.contains("patch-link:"), PATCHES_MACHO, "{log}");
+    assert!(!log.contains("patch-plain:"), "{log}");
     link(&t, &[&edited, &large], &flags, true);
     assert_eq!(names(&t, "out"), names(&t, "fresh/out"));
     assert!(!names(&t, "out").iter().any(|name| name == "_helper"));
@@ -94,7 +96,8 @@ fn patches_keep_names_folded_into_a_changed_literal() {
     link(&t, &[&changed("nop"), &unchanged], &[], false);
     let edited = changed("nop\nnop");
     let log = link(&t, &[&edited, &unchanged], &[], false);
-    assert!(log.contains("patch-link:") && !log.contains("patch-plain:"), "{log}");
+    assert_eq!(log.contains("patch-link:"), PATCHES_MACHO, "{log}");
+    assert!(!log.contains("patch-plain:"), "{log}");
     link(&t, &[&edited, &unchanged], &[], true);
     assert_eq!(names(&t, "out"), names(&t, "fresh/out"));
     assert!(names(&t, "out").iter().any(|name| name == "_sb"), "the folded `_sb` is gone");
@@ -126,7 +129,9 @@ fn dead_references_stay_dead_over_a_patch() {
             format!(".text\n.globl _ea\n.p2align 2\n_ea: {body}\nbl _other\nbl _used\nret\n.subsections_via_symbols\n");
         let changed = assemble("a.s", &source);
         let log = link(&t, &[&changed, &holder, &user], &flags, false);
-        assert!(!body.starts_with("nop\n") || log.contains("patch-link:"), "{log}");
+        if body.starts_with("nop\n") {
+            assert_eq!(log.contains("patch-link:"), PATCHES_MACHO, "{log}");
+        }
         link(&t, &[&changed, &holder, &user], &flags, true);
         assert_eq!(names(&t, "out"), names(&t, "fresh/out"), "{body}");
     }

@@ -10,6 +10,11 @@ use std::ffi::OsString;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
+/// Whether bald patches Mach-O outputs on this host: its driver has that on
+/// Unix alone. Elsewhere a changed input means a full link, whose output must
+/// pass the same checks.
+pub const PATCHES_MACHO: bool = cfg!(unix);
+
 /// Read a link's output without opening it in this process. These tests
 /// spawn processes from many threads, and a child holds a copy of every
 /// descriptor this process has open until its exec completes, tens of
