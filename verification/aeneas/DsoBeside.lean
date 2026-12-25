@@ -19,7 +19,8 @@ structure Usual (b : ByteArray) (f : FileInfo) : Prop where
   chain : ∀ x, f.sections.toList.find? (·.kind == 0x6ffffffd) = some x → Chained b x.info x.start
   locals : ∀ h ∈ f.sections.toList, h.kind = 11 → ∀ i < f.symbols.size, i < h.info → f.symbols[i]!.binding = 0
   first : 0 < f.symbols.size → f.symbols[0]!.binding = 0
-  others : ∀ i < f.symbols.size, f.symbols[i]!.binding ≠ 0 → f.symbols[i]!.name ≠ [] ∧ f.symbols[i]!.other % 4 ≠ 1 ∧ f.symbols[i]!.other % 4 ≠ 2 ∧
+  others : ∀ i < f.symbols.size, f.symbols[i]!.binding ≠ 0 → ¬ Hides f.symbols[i]!.sect f.symbols[i]!.other →
+    f.symbols[i]!.name ≠ [] ∧ f.symbols[i]!.other % 4 ≠ 1 ∧ f.symbols[i]!.other % 4 ≠ 2 ∧
     (f.symbols[i]!.sect ≠ 0 → ∀ v, f.sections.toList.find? (·.kind == 0x6fffffff) = some v → number b (v.start+2*i) 2 % 32768 ≠ 0)
 
 /-- The first header of a kind. -/
@@ -120,7 +121,8 @@ theorem beside_ok (host : Host σ) (defined_ : DefinedLayouts σ) (half : Casts 
       rw [List.getElem?_eq_getElem inside] at own
       simp only [Option.any_some,decide_eq_true_eq] at own
       obtain ⟨_,_,_,used⟩ := usual.others i (by rw [size]; exact inside) (by rw [bind_ i inside]; exact own.1)
-      have used := used (by rw [(rows i inside).sect]; exact own.2) _ same_
+        (by rw [(rows i inside).sect,(rows i inside).other]; exact fun h => own.2.2 h.2)
+      have used := used (by rw [(rows i inside).sect]; exact own.2.1) _ same_
       unfold versionOf
       rw [ver,number_]; exact used
   · intro n _
@@ -167,10 +169,11 @@ theorem beside_ok (host : Host σ) (defined_ : DefinedLayouts σ) (half : Casts 
     obtain ⟨n,inside',is⟩ := List.getElem_of_mem mem
     refine usual.locals (section_ n h') ?_ (by simpa [section_] using kind) i (by rw [size]; exact inside) low
     rw [secs]; exact List.mem_mapIdx.mpr ⟨n,inside',by rw [is]⟩
-  · intro i inside own
-    simp only [read.syms,read.strtab] at inside own ⊢
+  · intro i inside own open_
+    simp only [read.syms,read.strtab] at inside own open_ ⊢
     have row := rows i inside
     obtain ⟨a,b,c,_⟩ := usual.others i (by rw [size]; exact inside) (by rw [bind_ i inside]; exact own)
+      (by rw [row.sect,row.other]; exact open_)
     rw [row.other] at b c
     refine ⟨fun none_ => a ?_,b,c⟩
     rw [row.spelt,none_]; rfl

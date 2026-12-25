@@ -38,6 +38,8 @@ theorem fields_ok (same : Beside l m b f defs versions) {i : Nat} (h : i < l.sym
   · cases run
   split at run
   · cases run
+  split at run
+  · cases run
   obtain ⟨_,_,run⟩ := CoreLink.bind_ok.mp run
   have version_ : l.syms.val[i].st_shndx.val ≠ 0 → (if raw % 32768 ≤ 1 then none else List.lookup (raw % 32768)
       (if (l.syms.val[i].st_shndx.val != 0) = true then defs else needs)) =

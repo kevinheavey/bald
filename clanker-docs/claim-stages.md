@@ -179,6 +179,7 @@ Aeneas can't translate the functions of Bald in this list, so they are assumed a
 | `join_runs` | Its closure returns the regions that it gets. Aeneas (e52ed488) reports no error, but Lean rejects the closure, whose result also has a function that gives the regions back. `bald-fill-regions` itself writes to memory without a value | [lib.rs](../crates/bald-dso-definitions/src/lib.rs): the runs follow each other, and a run without a symbol for each name panics |
 
 Two differences are no faults. Bald keeps the definition of a version (`LibrarySymbol.marker`), which is no symbol of the program. And it checks more of the tables.
+Both pass over hidden definitions, as loaders do. GNU ld can list `__start_x` as one.
 
 The theorem speaks of `known`, which makes a `Library` from what the parser returns. The names of the definitions are those that the parser lists, and each has the answers of
 `SharedObject::definition`, `enlarges_common`, `displaces_common` and `copy_alignment`. [show_library](../crates/bald-dynamic/examples/show_library.rs), which the
