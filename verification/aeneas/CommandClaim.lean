@@ -235,7 +235,7 @@ theorem runs (d : Driver σ) {files : Files} {args : List String} {x : LinkRefer
   cases asks with
   | @intro raw s src script p r mode expanded _ accepted _ _ read flat prepared static _ _ =>
   obtain ⟨words,spelled⟩ := handled raw expanded
-  obtain ⟨many,size⟩ := sized.command raw expanded
+  obtain ⟨many,size,_⟩ := sized.command raw expanded
   have small := each_small size
   have short := spelled_short spelled many size
   obtain ⟨rust,texts⟩ := command_texts (by scalar_tac) small
@@ -258,16 +258,16 @@ theorem claim (d : Driver σ) {files : Files} {args : List String} {x : LinkRefe
   rw [dite_eq_left some_]
   exact congrArg some (some_.choose_spec.unique run)
 
-/-- What is left of stage 90 is `Handled` for every command that both linkers know. -/
+/-- With this, `ArgumentsClaim` needs `Handled` for every command that both linkers know, which `CommandComplete.all_handled` proves. -/
 theorem whole {ρ : Type} [bald_output_apply_types.Foreign ρ] (d : Driver σ) (s : BaldStage.Stages ρ) (shipped : s.arguments = arguments d)
-    (all : ∀ files args x, LinkReference.Equivalence.Asks files args x → Handled files args) : BaldStage.ArgumentsClaim s where
+    (all : ∀ files args x, BaldStage.Sized files args → LinkReference.Equivalence.Asks files args x → Handled files args) : BaldStage.ArgumentsClaim s where
   sound files args x y xs sized asks run := by
-    obtain ⟨p,here,good⟩ := claim d asks sized (all files args x asks)
+    obtain ⟨p,here,good⟩ := claim d asks sized (all files args x sized asks)
     rw [shipped,here] at run
     cases run
     exact good
   complete files args x sized asks _ := by
-    obtain ⟨p,here,_⟩ := claim d asks sized (all files args x asks)
+    obtain ⟨p,here,_⟩ := claim d asks sized (all files args x sized asks)
     rw [shipped,here]
     rfl
 
