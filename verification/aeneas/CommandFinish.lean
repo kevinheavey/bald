@@ -170,8 +170,8 @@ theorem entry_added {c : bald_args_state.CommonState} {d d' : bald_args_state.El
 
 /-- What `finish_parse` does between the last word and these steps: it settles the requests that the words left (`CommandSettle.settled`),
 turns names of files into paths, and changes no option of `told`. `Kept` and `Passed` say what stays. `c` and `d` are the parts of the parser's state that `require_entry` and
-`common_args` get, `s`, `kind` and `left` what `build_elf_args` gets, and `a` the options for all formats. This part is not translated, so
-it is an assumption about it. -/
+`common_args` get, `s`, `kind` and `left` what `build_elf_args` gets, and `a` the options for all formats. `CommandEnd.finished`
+proves this for a command without a script. -/
 structure Finished (b : Bald σ) (c : bald_args_state.CommonState) (d : bald_args_state.ElfDynamicState (σ := σ))
     (s : bald_args_build_elf.ElfBuildStates (σ := σ)) (a : bald_args_common.CommonArgs) (kind : bald_args_elf.OutputKind)
     (left data : Bool) : Prop where
