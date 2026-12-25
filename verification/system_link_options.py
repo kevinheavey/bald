@@ -356,6 +356,70 @@ def boundaries(bench):
         trial(name, used, mode)
 
 
+def threaded(bench):
+    """Names of the linker, and weak ones that nothing defines, in a static program without a C library that has thread-local data."""
+    where = Path("threaded")
+    where.mkdir()
+    checks = """
+        cmpl $0x464c457f,__ehdr_start
+        jne bad
+        mov $__init_array_end,%rax
+        sub $__init_array_start,%rax
+        cmp $8,%rax
+        jne bad
+        mov $__rela_iplt_end,%rax
+        sub $__rela_iplt_start,%rax
+        jne bad
+        cmpq $5,__start_spot
+        jne bad
+        mov $__stop_spot-8,%rax
+        cmp $__start_spot,%rax
+        jne bad
+        mov $etext,%rax
+        cmp $_start,%rax
+        jbe bad
+        mov $_end,%rax
+        cmp $place,%rax
+        jbe bad
+        mov $__bss_start,%rax
+        cmp $__start_spot,%rax
+        jbe bad
+        mov $__data_start,%rax
+        test %rax,%rax
+        jne bad
+        mov $_absent,%rax
+        test %rax,%rax
+        jne bad
+        """
+    run("as", "-o", where/"main.o", source=f""".globl _start
+        .weak __data_start, _absent
+        _start: {checks}
+        xor %edi,%edi
+        jmp out
+        bad: mov $1,%edi
+        out: mov $60,%eax
+        syscall
+        .section .note.GNU-stack,"",@progbits
+        """)
+    run("as", "-o", where/"data.o", source=""".section spot,"aw"
+        .quad 5
+        .section .init_array,"aw",@init_array
+        .quad _start
+        .section .tdata,"awT",@progbits
+        .long 3
+        .bss
+        .globl place
+        place: .quad 0
+        .section .note.GNU-stack,"",@progbits
+        """)
+    for linker in "ld.bfd", bench.linkers["reference"], bench.linkers["bald"]:
+        extra = ["--flavor", "ld.bfd"] if linker == bench.linkers["bald"] else []
+        out = where/"out"
+        run(linker, *extra, "-static", where/"main.o", where/"data.o", "-o", out)
+        code = subprocess.run([out.resolve()]).returncode
+        require(code == 0, (linker, code))
+
+
 def describing(bench):
     """A section with SHF_LINK_ORDER leaves with the group of the section that it describes, and so does one that describes it."""
     where = Path("describing")
@@ -968,7 +1032,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, noted, concealed, exported, globbed, retained, copied, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, threaded, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, noted, concealed, exported, globbed, retained, copied, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 
