@@ -177,6 +177,17 @@ pub fn kinds(section: &Section, name: &[u8], zeroed: bool) -> &'static [usize] {
     }
 }
 
+/// Where a changed object's sections of every kind of initializer go (`array_slots`).
+pub fn initializers(
+    image: &Elf<'_>,
+    object: &Object<'_>,
+    ranges: (&[(u64, u64, bool)], Option<Priorities<'_>>),
+    kept: (&dyn Fn(usize) -> bool, bool),
+) -> Vec<(u64, usize)> {
+    let kinds = [bald_elf_types::SHT_INIT_ARRAY, bald_elf_types::SHT_FINI_ARRAY, bald_elf_types::SHT_PREINIT_ARRAY];
+    kinds.iter().flat_map(|&kind| array_slots(image, object, ranges, kind, kept)).collect()
+}
+
 /// Addresses of initializers, each with its priority.
 type Priorities<'a> = &'a [(u64, u64)];
 
