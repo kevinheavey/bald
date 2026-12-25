@@ -116,8 +116,14 @@ fn a_section_stays_with_the_others_of_its_group() {
 const NO_UNWIND: &[&str] = &["-fno-asynchronous-unwind-tables"];
 
 /// Links `main.c` with the objects of `files` after each of `edits`, an edit being the new text of some files, and
-/// compares what the program prints with what a full link's does. Returns the reports of the links.
-fn histories(
+/// compares what the program prints and imports with what a full link's does. Returns the reports of the links.
+fn histories(of: (&str, &[&str]), options: &[&str], order: &[&str], edits: &[&[(&str, &str)]]) -> Vec<String> {
+    compared(true, of, options, order, edits)
+}
+
+/// The same, where `imports` says whether to compare those.
+fn compared(
+    imports: bool,
     (linker, unwind): (&str, &[&str]),
     options: &[&str],
     order: &[&str],
@@ -144,11 +150,17 @@ fn histories(
         }
         let stats = link("prog", cache.to_str().unwrap(), &["-Wl,--incremental,--stats"]);
         link("fresh", "0", &[]);
-        assert_eq!(
-            stdout_of(&dir.join("prog")),
-            stdout_of(&dir.join("fresh")),
-            "{linker} {options:?} {order:?}\n{stats}"
-        );
+        let told = |program: &str| {
+            let symbols =
+                Command::new("readelf").args(["-W", "--dyn-syms", program]).current_dir(dir).output().unwrap();
+            let symbols = String::from_utf8(symbols.stdout).unwrap();
+            let names = symbols.lines().filter_map(|line| line.split(" UND ").nth(1)?.split_whitespace().next());
+            let mut names: Vec<String> = names.map(str::to_owned).collect();
+            names.sort_unstable();
+            assert!(!names.is_empty());
+            (stdout_of(&dir.join(program)), if imports { names } else { Vec::new() })
+        };
+        assert_eq!(told("prog"), told("fresh"), "{linker} {options:?} {order:?}\n{stats}");
         stats
     };
     edits.iter().map(step).collect()
@@ -294,11 +306,11 @@ fn a_function_that_comes_back_has_its_imports() {
             let stats = histories((linker, unwind), &["-Wl,--gc-sections"], &order, &edits);
             assert!(stats[1].contains("replace-link"), "{linker} {unwind:?}\n{}", stats[1]);
         }
-        // An object laid out again keeps what is in a section with an identifier for a name.
+        // An object laid out again keeps what is in a section with an identifier for a name, and so its import.
         let other = format!("__attribute__((section(\"named\"))) int other{COMPARES}");
         let start = [start[0], start[1], ("other.c", &other)];
         let edits = [&start[..], edits[1], edits[2], edits[3]];
-        histories((linker, &[]), &["-Wl,--gc-sections"], &["main.o", "calls.o", "other.o"], &edits);
+        compared(false, (linker, &[]), &["-Wl,--gc-sections"], &["main.o", "calls.o", "other.o"], &edits);
     }
 }
 
@@ -335,37 +347,83 @@ fn the_first_copy_counts_after_its_holder_changed_with_another() {
     }
 }
 
-/// The definition of `w` in the changed object loses, but `main` still calls that code by a local name. So the link keeps
-/// it, and what only it uses: `f`, `atoi` and `x`, or `g` and `atol`.
+/// `u` has a weak `f` that loses to another file's, and calls that code by a local name. So the link keeps the code, but
+/// `f` means the other one, also once a patch laid `u` out, `--icf` folded the code or the link collected the other one.
 #[test]
-fn a_losing_definition_with_a_local_name_keeps_what_it_uses() {
+fn a_definition_that_loses_stays_for_a_local_name() {
     skip_unless!(available("gcc"), "skipping: gcc not available");
-    let main = |calls: &str, uses: &str| {
+    const DECLARED: &str = "#include <ctype.h>\n#include <stdlib.h>\nint f(int), g(int), h(int), a(void);\n";
+    let main = |shown: &str| {
+        format!("{DECLARED}int main(int count, char **words) {{ printf(\"%d\\n\", {shown}); return 0; }}\n")
+    };
+    let user = |body: &str, shown: &str| {
         format!(
-            "extern int atoi(const char *);\nint f(void), g(void), other(void);\n\
-             __attribute__((weak, noinline)) int w(void) {{ return {calls}() + 1; }}\n\
-             static int local(void) __attribute__((alias(\"w\")));\n\
-             int main(void) {{ printf(\"%d %d %d\\n\", local(), other(), {uses}); return 0; }}\n"
+            "{DECLARED}__attribute__((weak, noinline)) int f(int x) {{ return {body}; }}\n\
+             static int local(int) __attribute__((alias(\"f\")));\nint a(void) {{ return {shown}; }}\n"
         )
     };
-    let (all, few) = (main("f", "f() + atoi(\"5\")"), main("f", "2"));
-    let (one, new) = (main("f", "f()"), main("g", "4"));
-    let start = [
-        ("main.c", &all[..]),
-        ("wins.c", "int w(void) { return 40; }\nint other(void) { return w(); }\n"),
-        ("f.c", "int data = 7, x(void);\nint f(void) { return x() + data; }\n"),
-        (
-            "x.c",
-            "extern int atoi(const char *);\nextern long atol(const char *);\nint n = 1;\n\
-             int x(void) { return atoi(\"30\") + n; }\nint g(void) { return atol(\"99\"); }\n",
-        ),
-    ];
-    let edit = |text| [("main.c", text)];
-    let (few, one, new, all) = (edit(&few[..]), edit(&one), edit(&new), edit(&all));
-    let order = ["main.o", "wins.o", "f.o", "x.o"];
-    for linker in ["bfd", "lld"] {
-        for edits in [[&start[..], &few, &one, &new, &few, &all], [&start, &one, &few, &new, &all, &few]] {
-            histories((linker, &[]), &["-Wl,--gc-sections"], &order, &edits);
+    const PLAIN: (&str, &str) = ("u.c", "int a(void) { return 1; }\n");
+    const FORTY: (&str, &str) = ("f.c", "int f(int x) { return x + 40; }\n");
+    let check = |icf: &str, order: &[&str], edits: &[&[(&str, &str)]], full: &[usize]| {
+        for linker in ["bfd", "lld"] {
+            let stats = histories((linker, &[]), &["-Wl,--gc-sections", icf], order, edits);
+            for (at, stats) in stats.iter().enumerate() {
+                assert_eq!(stats.contains("replace-link"), !full.contains(&at), "{at} with {linker}\n{stats}");
+            }
         }
+    };
+    let (short, once, more) = (main("a()"), main("a() + 1"), main("a() + f(1)"));
+
+    // What only that code of an object that was laid out calls is used.
+    let start = [
+        ("main.c", &main("a() + f(1) + h(2)")[..]),
+        FORTY,
+        ("h.c", &format!("{DECLARED}int h(int x) {{ return abs(x) + 1; }}\n")),
+        PLAIN,
+    ];
+    let calls = user("h(x) + 7", "local(3)");
+    let order = ["main.o", "f.o", "h.o", "u.o"];
+    check("-Wl,--icf=none", &order, &[&start, &[("u.c", &calls)], &[("main.c", &more)]], &[0]);
+
+    // That code was folded into the equal `g`.
+    let start = [
+        ("main.c", &short[..]),
+        FORTY,
+        ("g.c", &format!("{DECLARED}int g(int x) {{ return toupper(x) * 3; }}\n")),
+        ("u.c", &user("toupper(x) * 3", "local(3) + g(4)")),
+    ];
+    let order = ["main.o", "f.o", "g.o", "u.o"];
+    check("-Wl,--icf=all", &order, &[&start, &[("main.c", &once)], &[("main.c", &more)]], &[0]);
+
+    // The `f` in use goes, with its import.
+    let start = [
+        ("main.c", &more[..]),
+        ("u.c", &user("x * 3", "local(3)")),
+        ("f.c", "int f(int x) { return strcoll(\"a\", \"a\") + 40; }\n"),
+    ];
+    check("-Wl,--icf=none", &["main.o", "u.o", "f.o"], &[&start, &[("main.c", &short)]], &[0]);
+
+    // `u` comes back after an edit, while the link had collected the other `f`.
+    let start = [("main.c", &short[..]), PLAIN, FORTY];
+    let (seven, none) = (user("7", "local(3)"), main("5"));
+    let edits = [&start[..], &[("u.c", &seven)], &[("main.c", &none)], &[("main.c", &short)], &[("main.c", &more)]];
+    check("-Wl,--icf=none", &["main.o", "u.o", "f.o"], &edits, &[0, 2, 3]);
+}
+
+/// The full link noted a root by its index in the first `b.o`, where the edited one has `b`. Once `main` does not call
+/// that, its import goes.
+#[test]
+fn sections_that_an_edit_renumbered_are_not_those_on_record() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let main = |shown: &str| format!("int b(void);\nint main(void) {{ printf(\"%d\\n\", {shown}); return 0; }}\n");
+    let (start, edited, last) = (main("b() + 2"), main("b()"), main("5"));
+    let start = [("main.c", &start[..]), ("b.c", "int b(void) { return 1; }\n")];
+    const COMPARES: &str = "int z(void) { return strcoll(\"a\", \"a\"); }\n\
+                            int b(void) { return strcoll(\"a\", \"a\") + 4; }\n";
+    let edits = [&start[..], &[("b.c", COMPARES)], &[("main.c", &edited)], &[("main.c", &last)]];
+    for linker in ["bfd", "lld"] {
+        let order = ["main.o", "b.o"];
+        let stats = histories((linker, &[]), &["-Wl,--gc-sections"], &order, &edits);
+        assert!(stats[3].contains("replace-link"), "{linker}\n{}", stats[3]);
     }
 }

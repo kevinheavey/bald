@@ -717,6 +717,7 @@ fn write_inner(
                 bald_output_build::symbol_metadata::folds(
                     par,
                     files,
+                    resolution,
                     &layout.symbols.symtab,
                     &sections.placements,
                     &sections.outsecs,

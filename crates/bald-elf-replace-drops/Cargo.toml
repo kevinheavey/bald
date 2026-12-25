@@ -20,6 +20,8 @@ bald-elf-replace-references.workspace = true
 bald-elf-replace-relr.workspace = true
 bald-elf-types.workspace = true
 bald-input-cache-fingerprint.workspace = true
+bald-input-cache-format.workspace = true
+bald-input-fingerprint.workspace = true
 bald-input-name.workspace = true
 rustc-hash.workspace = true
 

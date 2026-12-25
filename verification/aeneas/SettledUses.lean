@@ -4,8 +4,8 @@ import SettledObjects
 /-! The names that a kept section of a changed object refers to count as used (`Sure.names`). This follows from what `settle`
 returned (`Settled`) and from what `names` in `bald-elf-replace-resolve-kept` tells it.
 
-`names` skips a section whose global definitions all lost (`laid_for_use`). `Asks.clear` says that a full link keeps no such section.
-That fails if a local symbol leads to one: see `Sure` for what a patch does then. -/
+`laid` are the sections that the patch lays out. A section with a definition that lost to another object's is one of them if a
+local name leads there: `names` once skipped these, so that a patch could drop what they use. -/
 open Aeneas Aeneas.Std SettledObjects ListedCallers
 open bald_elf_replace_imports_kept.rescue (Sec)
 namespace SettledUses
@@ -19,7 +19,7 @@ def Named (o : K → Object) (owner : K → Std.U32) (wins : ListedCallers.Name 
 /-- What `names` tells `settle` about the changed objects. `place` numbers them, and `sizes` has the number of sections of each. -/
 structure Asks (o : K → Object) (owner : K → Std.U32) (wins : ListedCallers.Name → Option (K × Std.Usize)) (same : K → Prop) (root : Sec K → Prop)
     (g : Rules T) (first : Nat → List Nat) (place : K → Nat) (sizes : List Nat) (laid : Nat → Nat → Prop) : Prop where
-  /-- None that a full link keeps is skipped. -/
+  /-- What a full link keeps is laid out. -/
   clear : ∀ s, Certain o owner wins same root s → laid (place s.1) s.2.2.val
   /-- Roots, and what an unchanged object names. -/
   first : ∀ s, ¬same s.1 → root s ∨ Named o owner wins same s → laid (place s.1) s.2.2.val → s.2.2.val ∈ first (place s.1)

@@ -14,6 +14,7 @@
 //! An object with records of the last two kinds is laid out again, which
 //! leaves out what it no longer keeps and the records with it. So is one
 //! where something that goes refers to a name: a later edit can use it again.
+pub mod renumbered;
 use bald_elf_replace_elf::{Elf, Symbol};
 use bald_elf_replace_image::Image;
 use bald_elf_replace_inputs::Shelf;
@@ -159,6 +160,22 @@ pub fn harmless(
             let Some(symbol) = symbols.iter().find(defined) else {
                 continue;
             };
+            let place = |index: usize| match &present {
+                Some(present) => present.get(&index).copied(),
+                None => blob.jobs.iter().find(|(job, _)| job.index() == index).and_then(|(_, &(at, _))| {
+                    // A section the link gave room but no bytes has nothing to relocate or unwind.
+                    if at == u64::MAX { Some(u64::MAX) } else { loaded_at(image, at) }
+                }),
+            };
+            // This copy may have lost, and stay for a local name. The image tells which one won by its address.
+            let winner = |name| image.globals(par, &FxHashSet::from_iter([name])).remove(name).flatten();
+            if symbol.binding() != STB_GLOBAL
+                && let (Some(winner), Some(address)) = (winner(name.as_slice()), place(symbol.shndx as usize))
+                && address != u64::MAX
+                && PrevailingWeak::check(address, symbol, &name, &winner).is_none()
+            {
+                continue;
+            }
             found = true;
             // A section can have several entry points. Losing the last
             // user of one leaves the whole section live through any other.
@@ -226,13 +243,6 @@ pub fn harmless(
                 gone.extend(elf.symbol_name(table, *symbol).map(<[u8]>::to_vec));
             }
             for &section in &sections {
-                let place = |index: usize| match &present {
-                    Some(present) => present.get(&index).copied(),
-                    None => blob.jobs.iter().find(|(job, _)| job.index() == index).and_then(|(_, &(at, _))| {
-                        // A section the link gave room but no bytes has nothing to relocate or unwind.
-                        if at == u64::MAX { Some(u64::MAX) } else { loaded_at(image, at) }
-                    }),
-                };
                 let header = elf.sections[section];
                 if header.size == 0 || header.kind == SHT_NOBITS {
                     continue;

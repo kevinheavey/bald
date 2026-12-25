@@ -316,6 +316,20 @@ pub fn settle(
         record.map_or_else(order, |record| Some(record.owner)).unwrap_or(u32::MAX)
     };
     let noted = std::cell::RefCell::new(Vec::new());
+    // The record tells a section by its index in the object that the full link had. An object that an edit changed since
+    // then can have another section there.
+    let renumbered = std::cell::OnceCell::new();
+    let renumbered = |owner: u32| {
+        let renumbered: &FxHashSet<u32> = renumbered.get_or_init(|| {
+            let again = shelf.state.iter().flat_map(|state| &state.objects).filter(|object| object.present.is_none());
+            let same = |key: &str| {
+                let data = bald_elf_replace_drops::object(shelf, key);
+                data.is_some_and(|data| bald_elf_replace_drops::renumbered::same_sections(par, shelf.loaded, key, data))
+            };
+            again.filter(|object| !same(&object.key)).map(|object| object.owner).collect()
+        });
+        renumbered.contains(&owner)
+    };
     // What the sections a full link keeps of objects a patch laid out again, and this edit leaves, use:
     // their records say so where no chain does (a root's own object, laid out again, holds no chain).
     let placed = shelf.state.map_or(&[][..], |state| &state.objects);
@@ -419,7 +433,7 @@ pub fn settle(
                 used: |name: &[u8]| uses.holds(name),
                 naming: |name: &[u8]| naming().get(&name_key(name)).map(Vec::as_slice).unwrap_or_default(),
                 recorded,
-                holds: |owner, at| reach.holds(owner, at, &changed),
+                holds: |owner, at| !renumbered(owner) && reach.holds(owner, at, &changed),
             },
             |owner, at| seen.insert((owner, at)),
         )
@@ -433,6 +447,9 @@ pub fn settle(
         // names by no owner: a chain through it holds for no one.)
         let changed = |other: u32| moved.contains(&other);
         let Some(reach) = reach.filter(|_| owner != u32::MAX) else { return unknown() };
+        if renumbered(owner) {
+            return rescued(owner, section);
+        }
         reach.holds_rescued(owner, section, (&changed, &rescued), &mut noted.borrow_mut())
     };
     let users = (&skip, &keys, &held as &bald_elf_replace_inputs_tables::Kept<'_>);

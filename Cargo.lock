@@ -4318,6 +4318,8 @@ dependencies = [
  "bald-elf-replace-relr",
  "bald-elf-types",
  "bald-input-cache-fingerprint",
+ "bald-input-cache-format",
+ "bald-input-fingerprint",
  "bald-input-name",
  "bald-par",
  "rustc-hash",
@@ -16246,6 +16248,7 @@ dependencies = [
  "bald-par",
  "bald-parallel-write",
  "bald-rayon",
+ "bald-resolve-types",
 ]
 
 [[package]]

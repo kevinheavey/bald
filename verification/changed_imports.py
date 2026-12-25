@@ -4,6 +4,9 @@ A name of a library stays bound as long as a function that a full link keeps cal
 that function, so that a patch has to find what else keeps it. Here most functions never change, some are weak, and many
 have the same body, so that `--icf` folds them. Users call the functions, and `main` calls some of the users. The program
 prints what the users return, and the imports have to be those of a full link.
+
+A user or `main` can also have a weak copy of a function, which it calls by a local name. So the link keeps that copy even if
+another definition wins.
 """
 import argparse
 from collections import Counter
@@ -32,11 +35,27 @@ class Program:
         self.deeper = [self.random.randrange(2) for _ in range(DEEPER)]
         self.users = [self.some(FUNCTIONS, 3) for _ in range(USERS)]
         self.main, self.own, self.shown, self.start = self.some(FUNCTIONS, 2), self.some(len(IMPORTS), 2), [0, 1, 2], 0
+        self.copies = {name: self.copy() for name in ["main", *(f"u{i}" for i in range(USERS))]}
         self.files = ["main", *(f"f{i}" for i in range(FUNCTIONS)), *(f"d{i}" for i in range(DEEPER)), *(f"u{i}" for i in range(USERS))]
         self.random.shuffle(self.files)
 
     def some(self, among, most):
         return self.random.sample(range(among), self.random.randint(0, most))
+
+    def copy(self):
+        """The function that a file has a copy of, what the copy calls and its import, or None."""
+        if self.random.random() < .6:
+            return None
+        return self.random.randrange(FUNCTIONS), self.random.choice([None, 0, 1, 2]), self.random.randrange(len(IMPORTS))
+
+    def copied(self, name):
+        """The text of the copy, and the call of it."""
+        if not self.copies[name]:
+            return "", ""
+        function, deeper, import_ = self.copies[name]
+        calls = f" + d{deeper}(x)" if deeper is not None else ""
+        return (f"__attribute__((weak, noinline)) int f{function}(int x) {{ return {IMPORTS[import_]} + 7{calls}; }}\n"
+                f'static int copy(int) __attribute__((alias("f{function}")));\n', " r = r * 3 + copy(r & 7);")
 
     def function(self):
         """What a function adds, whether it is weak, and what it calls."""
@@ -47,11 +66,13 @@ class Program:
         if kind < 3:
             self.start += self.random.randrange(2)
             self.own = self.some(len(IMPORTS), 2)
+            self.copies["main"] = self.copy()
             self.shown = self.random.sample(range(USERS), self.random.randint(1, USERS))
         elif kind == 3:
             self.main = self.some(FUNCTIONS, 2)
         elif kind == 4:
-            self.users[self.random.randrange(USERS)] = self.some(FUNCTIONS, 3)
+            user = self.random.randrange(USERS)
+            self.users[user], self.copies[f"u{user}"] = self.some(FUNCTIONS, 3), self.copy()
         else:
             self.functions[self.random.randrange(FUNCTIONS)] = self.function()
 
@@ -63,11 +84,13 @@ class Program:
             yield f"d{i}", f"int d{i}(int x) {{ return {IMPORTS[import_]} + 1; }}"
         calls = lambda functions: "".join(f" r = r * 3 + f{i}(r & 7);" for i in functions)
         for i, functions in enumerate(self.users):
-            yield f"u{i}", f"int u{i}(void) {{ int r = 0;{calls(functions)} return r; }}"
+            text, call = self.copied(f"u{i}")
+            yield f"u{i}", f"{text}int u{i}(void) {{ int r = 0;{call}{calls(functions)} return r; }}"
         own = "".join(f' if (x > 9) printf("%d", {IMPORTS[i]});' for i in self.own)
         shown = "".join(f' printf(" %d", u{i}());' for i in self.shown)
-        yield "main", "".join(f"int u{i}(void);\n" for i in range(USERS)) + (
-            f'int main(int x, char **words) {{ int r = {self.start};{calls(self.main)}{own} printf("%d", r);{shown} return 0; }}')
+        text, call = self.copied("main")
+        yield "main", text + "".join(f"int u{i}(void);\n" for i in range(USERS)) + (
+            f'int main(int x, char **words) {{ int r = {self.start};{call}{calls(self.main)}{own} printf("%d", r);{shown} return 0; }}')
 
     def write(self):
         for name, text in self.sources():
