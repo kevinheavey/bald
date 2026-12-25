@@ -37,14 +37,13 @@ instance : Calls Unit := by
     | _ => ok (.Ok (),r,out)
   case function18 => exact fun _ out _ => ok out
   case function29 => exact fun _ => ok true
-  case function30 => exact fun _ frag => ok (core.convert.num.FromU64U32.from frag.len)
-  case function32 => exact fun _ rel _ _ place _ => ok (some (.Word rel (UScalar.cast .U32 place)))
-  case function33 => exact fun offset record _ _ => do
+  case function31 => exact fun _ rel _ _ place _ => ok (some (.Word rel (UScalar.cast .U32 place)))
+  case function32 => exact fun offset record _ _ => do
     let rel ← offset - record
     ok (some (UScalar.cast .Usize rel))
-  case function34 => exact fun _ _ => ok (some 0#u32)
-  case function36 => exact ok 2#usize
-  case function38 => exact fun _ _ _ value addend => ok (.Ok (value,addend))
+  case function33 => exact fun _ _ => ok (some 0#u32)
+  case function35 => exact ok 2#usize
+  case function37 => exact fun _ _ _ value addend => ok (.Ok (value,addend))
   all_goals intros; exact fail .panic
 
 /-- Every table is empty, every number zero and every condition false. -/

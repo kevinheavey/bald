@@ -12,10 +12,20 @@ variable {σ : Type} [Foreign σ] [Calls σ]
 /-- No record of the link has other bytes than its input. -/
 def Whole (e : bald_layout_script_types.EhFrames) : Prop := ∀ p, e.header_proof = some p → p.rewrites = none
 
+/-- So each has its length in the input. -/
+theorem lengths {e : bald_layout_script_types.EhFrames} (whole : Whole e) (f : bald_layout_script_types.Frag) :
+    bald_layout_script_types.EhFrames.output_len e f = ok (core.convert.num.FromU64U32.from f.len) := by
+  have none_ : bald_layout_script_types.EhFrames.rewrite_record e f.out_off = ok none := by
+    unfold bald_layout_script_types.EhFrames.rewrite_record
+    cases h : e.header_proof with
+    | none => simp [core.option.Option.as_ref,core.option.Try.branch,core.option.FromResidual.from_residual]
+    | some p => simp [core.option.Option.as_ref,core.option.Try.branch,core.option.FromResidual.from_residual,whole p h]
+  unfold bald_layout_script_types.EhFrames.output_len
+  simp [none_,lift,core.option.Option.map_or]
+
 /-- What is assumed of functions that are not translated. -/
 structure Shared (σ : Type) [Foreign σ] [Calls σ] : Prop where
   threads : ∃ n, rayon_core.current_num_threads (σ := σ) = ok n
-  lengths : ∀ e f, Whole e → bald_layout_script_types.EhFrames.output_len e f = ok (core.convert.num.FromU64U32.from f.len)
   /-- It does nothing, or runs `f` on some bytes `s` first and copies the result unless `f` returned an error. -/
   materialize : ∀ {T F : Type} (inst : core.ops.function.FnOnce F (Slice Std.U8) (core.result.Result T anyhow.Error × Slice Std.U8)) (out : Slice Std.U8) (f : F),
     bald_output_compare.scratch.materialize inst out f = ok (.Ok none,out) ∨
@@ -216,7 +226,7 @@ theorem records_exact (linked : FrameRender.Linked σ) (shared : Shared σ) (par
       (∀ e, r = .Err e → ∃ f ∈ frags.val, wrong f) ∧ ∀ rows slots, r = .Ok (rows,slots) →
       (header = true → rows.val = frags.val.flatMap new) ∧ ∀ f ∈ frags.val, S f ((out'.val.drop f.out_off.val).take f.len.val) := by
   have big : bald_elf_types.Arch.big_endian c.layout.arch = ok false := by rw [arch]; simp [bald_elf_types.Arch.big_endian]
-  have plain : Plain c.layout.eh frags.deref.val := fun f _ => shared.lengths _ _ whole
+  have plain : Plain c.layout.eh frags.deref.val := fun f _ => lengths whole f
   obtain ⟨n,threads⟩ := shared.threads
   have order : bald_output_eh_record.bald_eh_frame_runs.in_order (Written.Insts.Bald_eh_frame_runsRecords true) ({ eh := c.layout.eh, frags := frags.deref } : Written true) c.layout.eh.size = ok true := by
     rw [same_order,FrameRuns.in_order_exact (lists plain),size,decide_eq_true fits]
