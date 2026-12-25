@@ -99,7 +99,6 @@ fn diagnose_undefined<'link>(
             ignored: is_ignored(inputs.ignore_unresolved, global.name()),
         };
         let uses = Uses { live, discarded: discarded_references.contains(&index) };
-        let sites = locations.get(&index);
         match judge(&policy, &name, &uses, reference) {
             Verdict::Accepted => {}
             Verdict::Dropped => {
@@ -109,6 +108,7 @@ fn diagnose_undefined<'link>(
             }
             Verdict::Unrooted(file) => errors.push(unrooted(&context, global, file)),
             Verdict::Undefined { origin, action } => {
+                let sites = locations.get(&index);
                 let undefined = Undefined { index, global, sites, live: live.is_some(), origin, action };
                 if visibility != 0 {
                     hidden(&context, &undefined, visibility_name(visibility), &mut messages);

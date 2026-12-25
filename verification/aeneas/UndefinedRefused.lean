@@ -472,8 +472,6 @@ private theorem candidates_run {diagnostics globals files ignored referenced dis
       peel round with o2 find
       peel round with b5 ign
       peel round with b6 gone
-      peel round with sites get2
-      cases same ((got locations index).symm.trans get2)
       peel round with v decided
       have verdict_ (d : Doomed globals action unresolved ignored referenced locations (index,reference,visibility)) :
           (∃ o, v = .Undefined o .Fail) ∧ (look referenced index).isSome = true ∧ ∃ l, look locations index = some l ∧ l.sites.val ≠ [] := by
@@ -513,6 +511,8 @@ private theorem candidates_run {diagnostics globals files ignored referenced dis
         exact ⟨_,_,_,rfl,fun _ => .inl (by simp [pushed push]),fun _ => .inl (by simp [pushed push])⟩
       | Undefined origin act =>
         dsimp only at round
+        peel round with sites get2
+        cases same ((got locations index).symm.trans get2)
         split at round
         · peel round with s3 kind
           peel round with m1 told
