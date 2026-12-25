@@ -1,10 +1,12 @@
 import LayoutKinds
 import LayoutPlaces
+import RoomNames
 /-! The sections of the binners as rooms of an image. Stream 83 proves what GNU mode puts into each section (`Laid`), and `LayoutPlaces.rooms` are the rooms of the
 sections that later steps get. If those steps only add to a section, the rooms hold the inputs as the claim about the layout asks (`LayoutContents`). -/
 open Aeneas Aeneas.Std Result
 namespace BinRooms
 open LayoutContents
+open RoomNames (filled)
 open bald_layout_bin_serial
 open bald_layout_script_types (OutSecs)
 open bald_layout_merge_types (OutputSection)
@@ -20,29 +22,6 @@ structure Later (s : OutputSection) (o : Out) : Prop where
   align : s.align.val ∣ o.align.val ∧ o.align.val ≠ 0
   flags : ∀ i ∈ [0,1,2,10], o.flags.val.testBit i = s.flags.val.testBit i
   type_ : o.sh_type.val = s.sh_type.val
-
-private theorem distinct {α : Type} [BEq α] [LawfulBEq α] (xs : List α) : xs.eraseDups.Nodup := by
-  cases xs with
-  | nil => simp
-  | cons x xs =>
-    rw [List.eraseDups_cons,List.nodup_cons]
-    exact ⟨by simp,distinct _⟩
-termination_by xs.length
-decreasing_by exact Nat.lt_succ_of_le (List.length_filter_le ..)
-
-/-- Each section of the binners has an input. -/
-theorem filled {last : OutSecs} {all : List Place} (L : Laid gnu last all) {k : Nat} {s : OutputSection} (at_ : last.secs.val[k]? = some s) : ∃ m ∈ all, m.2.1 = k := by
-  have low := (List.getElem?_eq_some_iff.mp at_).1
-  have low' : k < (gnu.keys last).length := by simpa [Lookup.keys] using low
-  have from_ : ∀ x ∈ gnu.keys last, x ∈ all.map (gnu.key ·.1) := by
-    rw [L.keys]; exact fun x h => List.mem_eraseDups.mp h
-  have mem := from_ _ (List.getElem_mem low')
-  obtain ⟨m,mm,e⟩ := List.mem_map.mp mem
-  refine ⟨m,mm,?_⟩
-  have h := L.homes m mm
-  obtain ⟨low2,h⟩ := List.getElem?_eq_some_iff.mp h
-  have nodup : (gnu.keys last).Nodup := by rw [L.keys]; exact distinct _
-  exact (List.Nodup.getElem_inj_iff nodup).mp (h.trans e)
 
 /-- The program has all of these sections in memory. -/
 theorem loaded {last : OutSecs} {all : List Place} (L : Laid gnu last all) {meant : Place → Part} (means : ∀ m ∈ all, Means m.1 (meant m)) {k : Nat} {s : OutputSection}
