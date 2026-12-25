@@ -2026,6 +2026,11 @@ finished. No known program needs these. Look at them again after the main proof,
   It is not about dynamic names, and needs a change in Bald and in the Lean linker.
 - **A strong definition behind a weak and before a COMMON one.** GNU ld and Bald skip it, since the name was defined when they
   passed it. The Lean linker [loads it](link-reference.md). `Overtaken` leaves these links out too.
+- **Ready for later.** The branch `claude/stream-119-search` (eacf22de2d) has GNU ld's rule for both cases in the Lean linker and in the short description,
+  with the proof that they select the same files. The source of binutils 2.42 confirms the rule (`elf_link_add_archive_symbols` and `bfd_link_add_undef`): an archive or
+  a group is searched again only if a loaded member had a strong reference to a new name or COMMON storage for one, and one search never looks again at a name that had a
+  definition with contents. An archive alone gets no second search after that, a group does. For strong, weak and COMMON in this order a test confirms
+  that Bald loads the strong one, alone and in a group, so Bald needs a change as well.
 
 ## Stream 116: a faster Lean checker
 
@@ -2357,8 +2362,7 @@ indirect function with different addresses, in static Rust programs. It also fou
 - **The command.** `asked_correct` leads from the program that a command asks for to the short description, if `agrees` holds for the command. The top theorem about Bald can ask for
   `agrees` next to `Covers`, which a program can test.
 - **Static programs.** The description has [LLD's rules for archives](short-program.md#in-plain-words) as a second mode (`--flavor ld.lld`). Add `--wrap` and shared libraries to it, and prove
-  that the Lean linker selects the same files. Two of its rules differ from LLD's so far: it looks for the names of `-u` only at the end, and a weak reference in a loaded member can load
-  another member too early. Also, programs without a loader follow GNU ld's rules there, even with `--flavor ld.lld`. Then `--icf`.
+  that the Lean linker selects the same files, as it does in random commands. Then `--icf`.
   Test the replacements for APX instructions, which need a newer assembler.
 - **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
   Links with shared libraries by LLD's rules (`--flavor ld.lld`) aren't covered either.
