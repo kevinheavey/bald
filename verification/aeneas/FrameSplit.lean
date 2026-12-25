@@ -21,11 +21,15 @@ theorem fits_take {size : Nat} : ∀ (n : Nat) {at_ : Nat} {ps : FrameRuns.Spans
   | _+1, _, [], h => h
   | n+1, _, _ :: _, h => ⟨h.1,h.2.1,fits_take n h.2.2⟩
 
-/-- A run has room for exactly its records. -/
-structure Room (size : Nat) (r : Run) : Prop where
-  fits : FrameRuns.Fits size 0 (spans r.frags)
+/-- Byte `k` stays, or becomes zero. -/
+def Kept (old new : List Std.U8) (k : Nat) : Prop := new[k]? = old[k]? ∨ new[k]? = some 0#u8
+
+/-- A run has room for exactly its records, in the section `o`. -/
+structure Room (o : List Std.U8) (r : Run) : Prop where
+  fits : FrameRuns.Fits o.length 0 (spans r.frags)
+  own : r.bytes.val = (o.drop r.start.val).take r.bytes.val.length
   inside : ∀ f ∈ r.frags.val, r.start.val ≤ f.out_off.val ∧ f.out_off.val+f.len.val ≤ r.start.val+r.bytes.val.length
-  short : r.start.val+r.bytes.val.length ≤ size
+  short : r.start.val+r.bytes.val.length ≤ o.length
 
 /-- The runs `v` have as many bytes as `runs`. -/
 def Same (runs v : List Run) : Prop := v.map (·.bytes.val.length) = runs.map (·.bytes.val.length)
@@ -36,18 +40,23 @@ theorem Same.length {runs v : List Run} (h : Same runs v) : v.length = runs.leng
 def Joined (runs v : List Run) (out : List Std.U8) : Prop :=
   ∀ (k : Nat) r r', runs[k]? = some r → v[k]? = some r' → (out.drop r.start.val).take r.bytes.val.length = r'.bytes.val
 
+/-- Byte `k` belongs to no run. -/
+def Between (runs : List Run) (k : Nat) : Prop := ∀ r ∈ runs, ¬(r.start.val ≤ k ∧ k < r.start.val+r.bytes.val.length)
+
 /-- How the borrows end: `s` goes to `at_`, and the bytes of each run to its start. -/
-def Ends_ (size at_ : Nat) (runs : List Run) (back : Slice Std.U8 → alloc.vec.Vec Run → Slice Std.U8 × alloc.vec.Vec Run) : Prop :=
-  ∀ s v, at_+s.val.length = size → Same runs v.val →
-    (back s v).1.val.length = size ∧ Joined runs v.val (back s v).1.val ∧ (back s v).1.val.drop at_ = s.val
+def Ends_ (o : List Std.U8) (at_ : Nat) (runs : List Run) (back : Slice Std.U8 → alloc.vec.Vec Run → Slice Std.U8 × alloc.vec.Vec Run) : Prop :=
+  ∀ s v, at_+s.val.length = o.length → Same runs v.val →
+    (back s v).1.val.length = o.length ∧ Joined runs v.val (back s v).1.val ∧ (back s v).1.val.drop at_ = s.val ∧
+      ∀ k < at_, Between runs k → Kept o (back s v).1.val k
 
 /-- One more run `r` after a gap. -/
-theorem Ends_.next {size at_ : Nat} {runs : List Run} {back : Slice Std.U8 → alloc.vec.Vec Run → Slice Std.U8 × alloc.vec.Vec Run}
-    (h : Ends_ size at_ runs back) (r : Run) (gap : List Std.U8) (start : r.start.val = at_+gap.length)
+theorem Ends_.next {o : List Std.U8} {at_ : Nat} {runs : List Run} {back : Slice Std.U8 → alloc.vec.Vec Run → Slice Std.U8 × alloc.vec.Vec Run}
+    (h : Ends_ o at_ runs back) (r : Run) (gap : List Std.U8) (start : r.start.val = at_+gap.length)
+    (keeps : ∀ k < gap.length, Kept (o.drop at_) gap k)
     {back' : Slice Std.U8 → alloc.vec.Vec Run → Slice Std.U8 × alloc.vec.Vec Run}
     (is : ∀ s v (r' : Run) (v1 : alloc.vec.Vec Run), v.val = v1.val ++ [r'] → r'.bytes.val.length = r.bytes.val.length →
-      r.start.val+r.bytes.val.length+s.val.length = size → ∃ t, t.val = gap ++ r'.bytes.val ++ s.val ∧ back' s v = back t v1) :
-    Ends_ size (r.start.val+r.bytes.val.length) (runs ++ [r]) back' := by
+      r.start.val+r.bytes.val.length+s.val.length = o.length → ∃ t, t.val = gap ++ r'.bytes.val ++ s.val ∧ back' s v = back t v1) :
+    Ends_ o (r.start.val+r.bytes.val.length) (runs ++ [r]) back' := by
   intro s v len same
   have some_ : v.val ≠ [] := fun e => by have := same.length; simp [e] at this
   obtain ⟨v1,r',split⟩ : ∃ v1 : List Run, ∃ r', v.val = v1 ++ [r'] := ⟨_,_,(List.dropLast_append_getLast some_).symm⟩
@@ -57,13 +66,26 @@ theorem Ends_.next {size at_ : Nat} {runs : List Run} {back : Slice Std.U8 → a
   obtain ⟨before,last⟩ := List.append_inj' same rfl
   have last : r'.bytes.val.length = r.bytes.val.length := by simpa using last
   obtain ⟨t,isT,run⟩ := is s v r' (.from v1 few) (by rw [split,alloc.vec.Vec.from_val]) last len
-  obtain ⟨size_,joined,rest⟩ := h t (.from v1 few) (by rw [isT]; simp; omega) (by rw [alloc.vec.Vec.from_val]; exact before)
+  obtain ⟨size_,joined,rest,quiet⟩ := h t (.from v1 few) (by rw [isT]; simp; omega) (by rw [alloc.vec.Vec.from_val]; exact before)
   rw [run]
   rw [alloc.vec.Vec.from_val] at joined
   have there : (back t (.from v1 few)).1.val.drop r.start.val = r'.bytes.val ++ s.val := by
     rw [start,← List.drop_drop,rest,isT,List.append_assoc,List.drop_left]
   have count : v1.length = runs.length := by simpa using congrArg List.length before
-  refine ⟨size_,fun k a b ha hb => ?_,?_⟩
+  refine ⟨size_,fun k a b ha hb => ?_,?_,fun k lt free => ?_⟩
+  rotate_left 2
+  · rcases Nat.lt_or_ge k at_ with less | ge
+    · exact quiet k less fun q m => free q (List.mem_append_left _ m)
+    have := free r (by simp)
+    have here : (back t (.from v1 few)).1.val[k]? = gap[k-at_]? := by
+      have := congrArg (·[k-at_]?) rest
+      simp only [List.getElem?_drop,isT,List.append_assoc] at this
+      rw [show at_+(k-at_) = k by omega,List.getElem?_append_left (by omega)] at this
+      exact this
+    have := keeps (k-at_) (by omega)
+    unfold Kept at this ⊢
+    rw [here]
+    rwa [List.getElem?_drop,show at_+(k-at_) = k by omega] at this
   · rcases Nat.lt_or_ge k runs.length with lt | ge
     · rw [List.getElem?_append_left lt] at ha
       rw [split,List.getElem?_append_left (by omega)] at hb
@@ -106,9 +128,10 @@ theorem lists {e : bald_layout_script_types.EhFrames} {frags : Slice bald_layout
   simp only [Written.Insts.Bald_eh_frame_runsRecords.span,FrameRender.index_ g rfl,bind_ok,lift,ite_true,
     plain f (List.mem_of_getElem? g)]
 
-theorem clear_gap_exact (s : Slice Std.U8) : ∃ s', bald_output_compare.scratch.clear_gap s = ok s' ∧ s'.val.length = s.val.length := by
+theorem clear_gap_exact (s : Slice Std.U8) : ∃ s', bald_output_compare.scratch.clear_gap s = ok s' ∧ s'.val.length = s.val.length ∧
+    ∀ k < s.val.length, Kept s.val s'.val k := by
   obtain ⟨z,run,is⟩ := FrameWriteRun.clear_exact s
-  exact ⟨z,run,by rw [is]; simp⟩
+  exact ⟨z,run,by rw [is]; simp,fun k lt => .inr (by rw [is]; simp [lt])⟩
 
 theorem cut_at {T : Type} (s : Slice T) (n : Std.Usize) (h : n.val ≤ s.val.length) :
     ∃ a b back, core.slice.Slice.split_at_mut s n = ok ((a,b),back) ∧ a.val = s.val.take n.val ∧ b.val = s.val.drop n.val ∧
@@ -127,28 +150,30 @@ theorem part {T : Type} (s : Slice T) (a b : Std.Usize) (order : a.val ≤ b.val
   exact ⟨w,run,by simpa [List.slice,List.take_drop] using is.1⟩
 
 /-- Where the loop stands. -/
-structure Inv (frags : Slice bald_layout_script_types.Frag) (size : Nat)
+structure Inv (frags : Slice bald_layout_script_types.Frag) (o : List Std.U8)
     (x : (Slice Std.U8 → alloc.vec.Vec Run → Slice Std.U8 × alloc.vec.Vec Run) × Slice Std.U8 × alloc.vec.Vec Run × Std.Usize × Std.Usize) : Prop where
-  left : x.2.2.2.1.val+x.2.1.val.length = size
+  left : x.2.2.2.1.val+x.2.1.val.length = o.length
+  rest : x.2.1.val = o.drop x.2.2.2.1.val
   some_ : x.2.2.2.2.val ≤ frags.val.length
   few : x.2.2.1.val.length ≤ x.2.2.2.2.val
-  rooms : ∀ r ∈ x.2.2.1.val, Room size r
+  rooms : ∀ r ∈ x.2.2.1.val, Room o r
   all : x.2.2.1.val.flatMap (·.frags.val) = frags.val.take x.2.2.2.2.val
   after_ : ∀ (i : Nat) f, x.2.2.2.2.val ≤ i → frags.val[i]? = some f → x.2.2.2.1.val ≤ f.out_off.val
-  ends : Ends_ size x.2.2.2.1.val x.2.2.1.val x.1
+  ends : Ends_ o x.2.2.2.1.val x.2.2.1.val x.1
 
 theorem loop_exact {e : bald_layout_script_types.EhFrames} {frags : Slice bald_layout_script_types.Frag} (plain : Plain e frags.val) (preserve : Bool)
     (out : Slice Std.U8) (fits : FrameRuns.Fits out.val.length 0 (spans frags)) :
     Ends (cut_loop ({ eh := e, frags } : Written true) (fun s v => (s,v)) out preserve (alloc.vec.Vec.new Run) 0#usize 0#usize) fun r =>
-      (∀ q ∈ r.2.1.val, Room out.val.length q) ∧ r.2.1.val.flatMap (·.frags.val) = frags.val ∧
-      ∀ s v, s.val.length = r.1.val.length → Same r.2.1.val v.val → (r.2.2 s v).1.val.length = out.val.length ∧ Joined r.2.1.val v.val (r.2.2 s v).1.val := by
+      (∀ q ∈ r.2.1.val, Room out.val q) ∧ r.2.1.val.flatMap (·.frags.val) = frags.val ∧
+      ∀ s v, s.val.length = r.1.val.length → Same r.2.1.val v.val → (r.2.2 s v).1.val.length = out.val.length ∧ Joined r.2.1.val v.val (r.2.2 s v).1.val ∧
+        ((∀ k < s.val.length, Kept r.1.val s.val k) → ∀ k < out.val.length, Between r.2.1.val k → Kept out.val (r.2.2 s v).1.val k) := by
   have small := out.property
   have many := frags.property
   unfold cut_loop
-  refine Ends.loops (Inv frags out.val.length) (fun x => frags.val.length-x.2.2.2.2.val) ?_ ⟨by simp,by simp,by simp,by simp,by simp,by simp,?_⟩
+  refine Ends.loops (Inv frags out.val) (fun x => frags.val.length-x.2.2.2.2.val) ?_ ⟨by simp,by simp,by simp,by simp,by simp,by simp,by simp,?_⟩
   · rintro ⟨back,rest,runs,base,first⟩ inv
-    obtain ⟨left,some_,few,rooms,all,after_,ends⟩ := inv
-    simp only at left some_ few rooms all after_ ends ⊢
+    obtain ⟨left,isRest,some_,few,rooms,all,after_,ends⟩ := inv
+    simp only at left isRest some_ few rooms all after_ ends ⊢
     unfold cut_loop.body
     simp only [show (first < Slice.len frags) = (first.val < frags.val.length) from by simp [Slice.len]]
     split
@@ -156,7 +181,15 @@ theorem loop_exact {e : bald_layout_script_types.EhFrames} {frags : Slice bald_l
       have e : first.val = frags.val.length := by omega
       refine Ends.ret ⟨rooms,by rw [all,e,List.take_length],fun s v len same => ?_⟩
       have := ends s v (by simp only at len; omega) same
-      exact ⟨this.1,this.2.1⟩
+      refine ⟨this.1,this.2.1,fun keeps k lt free => ?_⟩
+      rcases Nat.lt_or_ge k base.val with less | ge
+      · exact this.2.2.2 k less free
+      have here := congrArg (·[k-base.val]?) this.2.2.1
+      simp only [List.getElem?_drop,show base.val+(k-base.val) = k by omega] at here
+      have := keeps (k-base.val) (by simp only at len; omega)
+      unfold Kept at this ⊢
+      rw [here]
+      simpa only [isRest,List.getElem?_drop,show base.val+(k-base.val) = k by omega] using this
     case isTrue more =>
     have lenS : (spans frags).length = frags.val.length := by simp [spans]
     have runLit : RUN.val = 4096 := by simp [RUN]
@@ -186,10 +219,10 @@ theorem loop_exact {e : bald_layout_script_types.EhFrames} {frags : Slice bald_l
       simp [spans,h]
     have wide_ (x : Std.U32) : (core.convert.num.FromU64U32.from x).val = x.val := by simp
     obtain ⟨gap,tail,backG,runG,isGap,isTail,putG⟩ := cut_at rest d (by omega)
-    obtain ⟨gap1,clear,lenGap⟩ : ∃ g, (if preserve = true then bald_output_compare.scratch.clear_gap gap else ok gap) = ok g ∧ g.val.length = gap.val.length := by
+    obtain ⟨gap1,clear,lenGap,keepsGap⟩ : ∃ g, (if preserve = true then bald_output_compare.scratch.clear_gap gap else ok gap) = ok g ∧ g.val.length = gap.val.length ∧ ∀ k < gap.val.length, Kept gap.val g.val k := by
       split
       · exact clear_gap_exact gap
-      · exact ⟨_,rfl,rfl⟩
+      · exact ⟨_,rfl,rfl,fun _ _ => .inl rfl⟩
     have lenTail : tail.val.length = rest.val.length-d.val := by rw [isTail,List.length_drop]
     obtain ⟨bytes,tail1,backB,runB,isBytes,isTail1,putB⟩ := cut_at tail d2 (by omega)
     obtain ⟨own,index,isOwn⟩ := part frags first r.last (by omega) (by omega)
@@ -201,15 +234,20 @@ theorem loop_exact {e : bald_layout_script_types.EhFrames} {frags : Slice bald_l
     have all_ := And.intro (And.intro sub wrap) (And.intro sub2 wrap2)
     simp only [all_,runG,clear,runB,index,alloc.vec.Vec.push_borrowed,push,bind_ok,uncurry_apply_pair]
     have stops : start.val+bytes.val.length = stop.val := by omega
-    refine Ends.ret ⟨⟨?_,?_,?_,?_,?_,?_,?_⟩,?_⟩ <;> dsimp only
+    refine Ends.ret ⟨⟨?_,?_,?_,?_,?_,?_,?_,?_⟩,?_⟩ <;> dsimp only
     · omega
+    · rw [isTail1,isTail,isRest,List.drop_drop,List.drop_drop]; congr 1; omega
     · omega
     · rw [isRuns,List.length_append,List.length_singleton]; omega
     · intro q mem
       rw [isRuns,List.mem_append,List.mem_singleton] at mem
       rcases mem with old | rfl
       · exact rooms q old
-      · refine ⟨?_,fun f m => ?_,by simp only; omega⟩
+      · refine ⟨?_,?_,fun f m => ?_,by simp only; omega⟩
+        rotate_left
+        · simp only
+          rw [lenBytes,isBytes,isTail,isRest,List.drop_drop]; congr 2; omega
+        rotate_right
         · have : spans own = ((spans frags).drop first.val).take (r.last.val-first.val) := by
             simp only [spans,isOwn,List.map_take,List.map_drop]
           rw [this]; exact fits_take _ (fits_drop _ fits)
@@ -230,7 +268,10 @@ theorem loop_exact {e : bald_layout_script_types.EhFrames} {frags : Slice bald_l
       have := beyond i _ ge (span_ i f h)
       simp only at this; omega
     · rw [isRuns,← stops]
-      refine ends.next ({ frags := own, start, bytes } : Run) gap1.val (by simp only; omega) fun s v r' v1 split_ same len => ?_
+      refine ends.next ({ frags := own, start, bytes } : Run) gap1.val (by simp only; omega) (fun k lt => by
+        have := keepsGap k (by omega)
+        unfold Kept at this ⊢
+        rwa [isGap,isRest,List.getElem?_take_of_lt (by omega)] at this) fun s v r' v1 split_ same len => ?_
       simp only at same len
       have lenAll := congrArg List.length split_
       have last_ : v.val.getLast?.getD ({ frags := own, start, bytes } : Run) = r' := by rw [split_]; simp
@@ -243,24 +284,26 @@ theorem loop_exact {e : bald_layout_script_types.EhFrames} {frags : Slice bald_l
     · omega
   · intro s v len same
     have : v.val = [] := by simpa [Same] using same
-    exact ⟨by simpa using len,fun k r r' h => by simp at h,by simp⟩
+    exact ⟨by simpa using len,fun k r r' h => by simp at h,by simp,fun k lt => by simp at lt⟩
 
 /-- **Threads get runs that have all records in order, each with exactly its bytes**, and what they leave there is what the section gets. -/
 theorem cut_exact {e : bald_layout_script_types.EhFrames} {frags : Slice bald_layout_script_types.Frag} (plain : Plain e frags.val) (disjoint preserve : Bool)
     (out : Slice Std.U8) (fits : FrameRuns.Fits out.val.length 0 (spans frags)) :
     Ends (cut ({ eh := e, frags } : Written true) out disjoint preserve) fun r =>
-      (∀ q ∈ r.1.val, Room out.val.length q) ∧ r.1.val.flatMap (·.frags.val) = frags.val ∧
-      ∀ v, Same r.1.val v.val → (r.2 v).val.length = out.val.length ∧ Joined r.1.val v.val (r.2 v).val := by
+      (∀ q ∈ r.1.val, Room out.val q) ∧ r.1.val.flatMap (·.frags.val) = frags.val ∧
+      ∀ v, Same r.1.val v.val → (r.2 v).val.length = out.val.length ∧ Joined r.1.val v.val (r.2 v).val ∧
+        ∀ k < out.val.length, Between r.1.val k → Kept out.val (r.2 v).val k := by
   have whole : Ends (do
       let (runs,back) ← alloc.vec.Vec.push_borrowed (alloc.vec.Vec.new Run) ({ frags, start := 0#usize, bytes := out } : Run)
-      ok (runs,fun v => (back v).2.bytes)) fun r => (∀ q ∈ r.1.val, Room out.val.length q) ∧ r.1.val.flatMap (·.frags.val) = frags.val ∧
-        ∀ v, Same r.1.val v.val → (r.2 v).val.length = out.val.length ∧ Joined r.1.val v.val (r.2 v).val := by
+      ok (runs,fun v => (back v).2.bytes)) fun r => (∀ q ∈ r.1.val, Room out.val q) ∧ r.1.val.flatMap (·.frags.val) = frags.val ∧
+        ∀ v, Same r.1.val v.val → (r.2 v).val.length = out.val.length ∧ Joined r.1.val v.val (r.2 v).val ∧
+          ∀ k < out.val.length, Between r.1.val k → Kept out.val (r.2 v).val k := by
     obtain ⟨runs,push,is⟩ := FrameCount.push (alloc.vec.Vec.new Run) ({ frags, start := 0#usize, bytes := out } : Run) (by simp; scalar_tac)
     simp only [alloc.vec.Vec.push_borrowed,push,bind_ok,uncurry_apply_pair]
     have is : runs.val = [{ frags, start := 0#usize, bytes := out }] := by simpa using is
     refine Ends.ret ⟨fun q m => ?_,by simp [is],fun v same => ?_⟩
     · obtain rfl : q = { frags, start := 0#usize, bytes := out } := by simpa [is] using m
-      refine ⟨fits,fun f mem => ?_,by simp⟩
+      refine ⟨fits,by simp,fun f mem => ?_,by simp⟩
       obtain ⟨j,hj⟩ := List.getElem?_of_mem mem
       have := fits.member j (f.out_off,core.convert.num.FromU64U32.from f.len) (by simp only at hj; simp [spans,hj])
       have wide_ (x : Std.U32) : (core.convert.num.FromU64U32.from x).val = x.val := by simp
@@ -271,7 +314,7 @@ theorem cut_exact {e : bald_layout_script_types.EhFrames} {frags : Slice bald_la
     · obtain ⟨r,isV⟩ := List.length_eq_one_iff.mp (show v.val.length = 1 by have := same.length; simpa [is] using this)
       have size : r.bytes.val.length = out.val.length := by simpa [Same,is,isV] using same
       simp only [isV,List.getLast?_singleton,Option.getD_some]
-      refine ⟨size,fun k a b ha hb => ?_⟩
+      refine ⟨size,fun k a b ha hb => ?_,fun k lt free => absurd ⟨by simp,by simpa using lt⟩ (free { frags, start := 0#usize, bytes := out } (by simp [is]))⟩
       have k0 : k = 0 := by have := (List.getElem?_eq_some_iff.mp ha).1; simp [is] at this; omega
       subst k0
       rw [is] at ha
@@ -287,10 +330,14 @@ theorem cut_exact {e : bald_layout_script_types.EhFrames} {frags : Slice bald_la
       simp only at rooms all back_
       simp only [run,bind_ok,uncurry_apply_pair]
       split
-      · obtain ⟨rest2,clear,len⟩ := clear_gap_exact rest
+      · obtain ⟨rest2,clear,len,keeps⟩ := clear_gap_exact rest
         simp only [clear,bind_ok]
-        exact Ends.ret ⟨rooms,all,fun v same => back_ rest2 v len same⟩
-      · exact Ends.ret ⟨rooms,all,fun v same => back_ rest v rfl same⟩
+        exact Ends.ret ⟨rooms,all,fun v same => by
+          obtain ⟨a,b,d⟩ := back_ rest2 v len same
+          exact ⟨a,b,d fun k lt => keeps k (by omega)⟩⟩
+      · exact Ends.ret ⟨rooms,all,fun v same => by
+          obtain ⟨a,b,d⟩ := back_ rest v rfl same
+          exact ⟨a,b,d fun _ _ => .inl rfl⟩⟩
   · exact whole
 
 #print axioms loop_exact
