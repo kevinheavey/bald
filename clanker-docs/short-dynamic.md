@@ -4,7 +4,7 @@
 programs that a dynamic loader starts and to shared libraries, for x86-64. The description of the program's own sections stays the same:
 contents, access, constructors, unwinding. New are the names that another file can define.
 
-It reaches 1,530 lines of code and 496 of comments, static programs included.
+It reaches 1,534 lines of code and 497 of comments, static programs included.
 
 **It is tested, not proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. What is proved so far:
 
@@ -47,9 +47,15 @@ The work on the proof shows where the detailed description is too weak. It accep
 - a program that moves and has no PT_PHDR: glibc takes the load address from there;
 - any address in code for an optional name that nothing defines, in a program with a loader;
 - the row of a copied variable, or of a function with an address in the program, that is local, hidden or of an unknown binding: glibc skips it, so the library uses its own;
-- an address of a function that comes from an entry for calls (R_X86_64_JUMP_SLOT): glibc then skips the address that the program gives the function.
+- an address of a function that comes from an entry for calls (R_X86_64_JUMP_SLOT): glibc then skips the address that the program gives the function;
+- a name that the file asks for, if the number of its version has the mark for hidden ones: glibc ignores the mark, and the detailed description then sees no version;
+- an entry that nothing uses, if the loader can't find its name although the file insists on it: a library has the version, but not for this name; only an older, hidden version of the name
+  exists; or no file of the command has the name, and a library only needs it once it calls it.
 
-The detailed description refuses them all now. The short one accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
+The detailed description refuses all of these now. It also refused right files: one object has a weak reference to an old version `f@P1`, and another needs the default
+one of `f`. All linkers then write a weak row for `f@P1`, which it now accepts.
+The part `faults` has files for each kind of unused entry that the clause `names` accepts, and glibc opens them.
+The short description accepted one kind that the detailed one refuses: a hidden version for a copied variable or for a function
 with an address in the program, which a library that asks without a version doesn't find.
 [short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
 Some of these are no gaps: the short checker also compares sections that nothing refers to, which both texts let a linker leave out. The short text is stricter
@@ -65,7 +71,8 @@ So the description needs no rule of its own for newer libraries, `LD_PRELOAD`, a
 all processes with other files, or with the files in another order.
 
 A claim about every such process would say nothing if there were none. The clause `names` prevents that: the file can only insist on a name that a library of the
-command or the file itself has, or that a shared library leaves to the program that loads it. The checker also looks at the process of the file and the command's own
+command or the file itself has, or that a shared library leaves to the program that loads it. There is one exception (`Idle`): GNU ld can keep a late call that no code uses any more, for a name
+that only a library needs. The program runs without it unless the loader looks for all names at the start. The checker also looks at the process of the file and the command's own
 libraries, and tests that everything is found there.
 
 ## In plain words

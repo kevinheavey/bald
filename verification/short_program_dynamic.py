@@ -411,6 +411,9 @@ def library_damage(path):
     versions = position(b, d.tag(0x6ffffff0))
     plain = d.names.index("plain")
     yield "a hidden version", d.change((versions+2*plain+1, b"\x80"))
+    if "farewell" in d.names and "__tls_get_addr" in d.names:
+        other = b[versions+2*d.names.index("__tls_get_addr"):][:2]
+        yield "a hidden version for a name that it asks for", d.change((versions+2*d.names.index("farewell"), bytes([other[0], other[1] | 0x80])))
     yield "another version", d.change((versions+2*plain, b[versions+2*d.names.index("constant"):][:2]))
     yield "another address for others", d.change(d.number(d.symbol(plain)+8, d.row(plain)[4]+4))
     yield "a variable for others that is too long", d.change(d.number(d.symbol(d.names.index("aligned"))+16, 8))
@@ -652,7 +655,7 @@ def rust_linker(main, directory, linkers, words):
 
 def wrong_by_gnu(words, reason):
     """GNU ld 2.42 makes files that go wrong in these cases, and the description refuses them."""
-    # It keeps a PLT entry that nothing uses for a function that nothing defines, so the program doesn't start.
+    # It keeps a PLT entry that nothing uses for a function that nothing defines. If the loader looks for it at the start, the program doesn't start.
     # Without a use of a late call, it can leave an empty entry where glibc only knows functions. That program doesn't start either.
     # An alias with an offset has SHN_ABS, so the loader doesn't add the load address.
     return "no reason to ask for __tls_get_addr" in reason or reason.startswith("[late] the late call of ") and reason.endswith(" of ") or \
@@ -1046,6 +1049,85 @@ def part_faults(test, d):
     single = [k for k in test.linkers if k in ("bfd", "bald")]
     refuse(test, links.make("unique", "gcc", "-shared", "other.o", "-Wl,-z,nounique,-z,unique", linkers=single), unique, alone)
     links.make("shared-again", "gcc", "-shared", "other.o", "-Wl,-z,unique,-z,nounique", linkers=single)
+    # Entries that nothing uses, from an object that the checked command doesn't have. glibc looks for their names all the same.
+    (d / "uses.c").write_text("int f(void), plain(int); int uses(void) { return f() + plain(0); }\n")
+    (d / "uses.map").write_text("Q1 { global: uses; local: *; };\n")
+    (d / "leftover.c").write_text("""extern int aligned __attribute__((weak)), gone __attribute__((weak)), f_old(void); __asm__(".symver f_old,f@P1");
+      __attribute__((visibility("hidden"))) void *left[] = {&aligned, &gone, f_old};\n""")
+    (d / "open.c").write_text("""#include <dlfcn.h>\n#include <stdio.h>\nint main(int n, char **v) { void *p = dlopen(v[1], RTLD_NOW); int (*f)(void) = p ? (int (*)(void))dlsym(p, "uses") : 0;
+      if (!f) puts(dlerror()); return f ? f() : 1; }\n""")
+    run("gcc", "open.c", "-o", "open", cwd=d)
+    links.compile("uses.o", "uses.c", "-fPIC")
+    links.compile("leftover.o", "leftover.c", "-fPIC")
+    strong = lambda x, i: (x.symbol(i)+4, bytes([0x10 | x.b[x.symbol(i)+4] & 15]))
+    def harmless(path):
+        x = Dynamic(path)
+        yield "optional names, and an older version of one that it insists on", x.b
+        yield "a name that only the command insists on", x.change(strong(x, x.names.index("aligned")))
+        if "Q1" in x.names:
+            yield "the name of its own version", x.change(x.number(x.entry(1, "gone")[0]+12, x.names.index("Q1"), "<I"))
+    def leftover(path):
+        x = Dynamic(path)
+        aligned = x.names.index("aligned")
+        yield "a version that the library has for other names", x.change(strong(x, aligned), (x.symbol(aligned), x.b[x.symbol(x.names.index("plain")):][:4]))
+        yield "a name that only the file insists on", x.change(strong(x, x.names.index("gone")))
+    made = links.make("leftover", "gcc", "-shared", "uses.o", "leftover.o", "-Wl,-u,aligned,--version-script=uses.map",
+                      each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider", f"-Wl,-rpath,{d / f'lib-{k}'}"])
+    made = {k: (path, [w for w in words if w != "leftover.o"]) for k, (path, words) in made.items()}
+    for linker, (path, words) in made.items():
+        for name, b in harmless(path):
+            copy = d / f"harmless.{linker}"
+            copy.write_bytes(b)
+            p = run(test.main, "--like", f"{path},{copy}", *words, cwd=d, ok=False)
+            assert p.returncode == 0, (linker, name, p.stdout, p.stderr)
+            # f gives 2 and plain 3.
+            p = run(d / "open", copy, ok=False)
+            assert p.returncode == 5, (linker, name, p.stdout)
+            print(f"  {path.name} with {name}: runs")
+    refuse(test, made, leftover, alone)
+    # Without the function, a call would go to address zero.
+    def optional(path):
+        x = Dynamic(path)
+        yield "a name that it no longer insists on", x.change((x.symbol(x.names.index("plain"))+4, bytes([0x20])))
+    refuse(test, links.make("lenient", "gcc", "-shared", "uses.o", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"]), optional, alone)
+    # glibc doesn't open those.
+    for linker, (path, _) in made.items():
+        for name, b in leftover(path):
+            (d / f"harmless.{linker}").write_bytes(b)
+            assert run(d / "open", d / f"harmless.{linker}", ok=False).returncode == 1, (linker, name)
+    # The code no longer calls __tls_get_addr, but GNU ld keeps the late call. It only does harm if the loader looks for the name at the start.
+    (d / "idle-lib.c").write_text("extern __thread int away; int bounded(int c) { return c > 5 ? away : c; }\n")
+    (d / "idle.c").write_text("""int bounded(int); __thread int away = 1, six = 6;
+      __attribute__((force_align_arg_pointer)) void _start(void) { __asm__ volatile("syscall" :: "a"(231), "D"(bounded(1) + six)); __builtin_unreachable(); }\n""")
+    links.compile("idle-lib.o", "idle-lib.c", "-fPIC")
+    links.compile("idle.o", "idle.c", "-fPIC")
+    run("gcc", "-shared", "-nostdlib", "idle-lib.o", "-Wl,-soname,libidle.so,-z,lazy", "-o", "libidle.so", cwd=d)
+    idle = ["gcc", "-no-pie", "-nostdlib", "idle.o", "./libidle.so", f"-Wl,--allow-shlib-undefined,-rpath,{d}"]
+    for path, _ in links.make("idle", *idle, "-Wl,-z,lazy").values():
+        assert run(path, ok=False, env={k: v for k, v in os.environ.items() if k != "LD_BIND_NOW"}).returncode == 7, path
+    if "bfd" in test.linkers:
+        run("gcc", f"-B{d / 'bfd'}", *idle[1:], "-Wl,-z,now", "-o", "idle-now", cwd=d)
+        p = run(test.main, "--command", "idle-now", *test.words(*idle, "-Wl,-z,now"), cwd=d, ok=False)
+        # The row must not give the function an address: libraries would take it.
+        x = Dynamic(d / "idle.bfd")
+        (d / "idle.bad").write_bytes(x.change(x.number(x.symbol(x.names.index("__tls_get_addr"))+8, x.tag(23))))
+        q = run(test.main, "--like", "idle.bfd,idle.bad", *test.words(*idle, "-Wl,-z,lazy"), cwd=d, ok=False)
+        assert "[requests.names]" in q.stdout, q.stdout
+        assert run(d / "idle-now", ok=False).returncode == 127 and "no reason to ask for __tls_get_addr" in p.stdout, p.stdout
+    # Any other late call of a missing name is wrong: one that the code uses, although a library needs the name as well, and one that no library needs.
+    (d / "lost-lib.c").write_text("int lost(void); int bounded(int c) { return c > 5 ? lost() : c; }\n")
+    (d / "lost.c").write_text("""int bounded(int), LOST(void); int six = 6;
+      __attribute__((force_align_arg_pointer)) void _start(void) { int n = bounded(1) + six; if (n > 7) n = LOST(); __asm__ volatile("syscall" :: "a"(231), "D"(n)); __builtin_unreachable(); }\n""")
+    links.compile("lost-lib.o", "lost-lib.c", "-fPIC")
+    run("gcc", "-shared", "-nostdlib", "lost-lib.o", "-Wl,-soname,liblost.so,-z,lazy", "-o", "liblost.so", cwd=d)
+    for name in ("lost", "unknown"):
+        links.compile(f"{name}.o", "lost.c", "-fno-pic", f"-DLOST={name}")
+        words = ["gcc", "-no-pie", "-nostdlib", f"{name}.o", "./liblost.so", f"-Wl,--allow-shlib-undefined,-z,lazy,-rpath,{d}"]
+        for linker in test.linkers:
+            run(words[0], f"-B{d / linker}", *words[1:], "-Wl,--unresolved-symbols=ignore-all", "-o", "lost", cwd=d)
+            p = run(test.main, "--command", "lost", *test.words(*words), cwd=d, ok=False)
+            assert not p.stdout.startswith("correct ") and "\ncorrect " not in p.stdout, (name, linker, p.stdout)
+            print(f"  a late call of {name} by {linker}: {(p.stdout or p.stderr).strip().splitlines()[-1][:160]}")
     print("refused by one clause alone:", ", ".join(sorted(alone)))
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 
