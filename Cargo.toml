@@ -326,6 +326,7 @@ bald-elf-replace-demand-order = { path = "crates/bald-elf-replace-demand-order",
 bald-elf-replace-scans = { path = "crates/bald-elf-replace-scans", version = "1.0.0" }
 bald-elf-replace-image-dynamic = { path = "crates/bald-elf-replace-image-dynamic", version = "23.0.0" }
 bald-elf-replace-imports-kept = { path = "crates/bald-elf-replace-imports-kept", version = "1.0.0" }
+bald-elf-replace-imports-naming = { path = "crates/bald-elf-replace-imports-naming", version = "1.0.0" }
 bald-elf-replace-inputs-tables = { path = "crates/bald-elf-replace-inputs-tables", version = "2.0.0" }
 bald-elf-replace-moves = { path = "crates/bald-elf-replace-moves", version = "2.0.0" }
 bald-elf-replace-copies = { path = "crates/bald-elf-replace-copies", version = "18.0.0" }

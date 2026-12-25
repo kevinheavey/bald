@@ -161,7 +161,6 @@ impl<C: Fn(&[u8]) -> bool, R: Fn(&[u8]) -> bool> Uses<C, R> {
     }
 }
 
-mod naming;
 mod rescue;
 
 /// Every name that `.dynsym` defines.
@@ -409,7 +408,7 @@ pub fn settle(
         let naming = || {
             naming.get_or_init(|| {
                 // (What an object names now that a patch laid out, its record says.)
-                naming::Naming::new(par, shelf, &|path| {
+                bald_elf_replace_imports_naming::Naming::new(par, shelf, &|path| {
                     let path = bald_elf_replace_old::stable(path);
                     if keys.contains(path.as_str()) {
                         return Some(Vec::new());

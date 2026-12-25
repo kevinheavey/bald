@@ -4533,6 +4533,7 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-replace-imports",
+ "bald-elf-replace-imports-naming",
  "bald-elf-replace-inputs",
  "bald-elf-replace-inputs-tables",
  "bald-elf-replace-object",
@@ -4555,6 +4556,16 @@ dependencies = [
  "bald-resolve-types",
  "rustc-hash",
  "tempfile",
+]
+
+[[package]]
+name = "bald-elf-replace-imports-naming"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-inputs",
+ "bald-par",
+ "bald-rayon",
+ "rustc-hash",
 ]
 
 [[package]]
