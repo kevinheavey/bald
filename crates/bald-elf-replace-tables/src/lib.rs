@@ -83,11 +83,10 @@ pub fn rewrite(
         moved.push((b".tbss", (template.start + template.zeroed, offset + template.initialized, zeroed)));
     }
     if first {
-        // The segments are laid out on the image's own page size, which an
-        // AArch64 loader may hold them to.
+        // The segments are laid out on the image's own page size, which a
+        // loader may hold them to, and the code's section is aligned as that.
         let pages = image.elf.segments.iter().filter(|s| s.kind == PT_LOAD).map(|s| s.align).max();
-        let x86_64 = image.machine == Some(bald_elf_replace_arch::Machine::X86_64);
-        let align = if x86_64 { 0x1000 } else { pages.unwrap_or(0).max(0x1000) };
+        let align = pages.unwrap_or(0).max(0x1000);
         let spare = image.spare_segments();
         for (n, (area, flags)) in
             [(state.code, PF_R | PF_X), (state.rodata, PF_R), (state.data, PF_R | PF_W)].into_iter().enumerate()

@@ -5298,6 +5298,30 @@ fn what_the_loader_protects_stays_so_without_a_global_offset_table() {
     }
 }
 
+/// The segments a patch adds have the page size that the link chose, as its
+/// others do. A section's alignment may not exceed its segment's.
+#[test]
+fn added_segments_have_the_image_s_page_size() {
+    bald_test_support_host_tools::skip_unless!(elf_x86_64_host());
+    for page in ["0x1000", "0x4000", "0x200000"] {
+        let mut t = TestDir::new();
+        let main = t.obj("main.c", "int value(int); int main(void) { return value(3) != 4; }", FLAGS);
+        let inputs = [main, t.obj("lib.c", "int value(int x) { return x + 1; }", FLAGS)];
+        let option = format!("-Wl,-z,max-page-size={page}");
+        let flags = [option.as_str()];
+        expect_route(driver_relink(&t, &flags, "out", "out", &inputs), "full");
+        let grown = "static int calls = 1; int value(int x) { return x * calls++ - x * (calls - 2) + 1; }";
+        t.obj("lib.c", grown, FLAGS);
+        expect_route(driver_relink(&t, &flags, "out", "out", &inputs), "replace");
+        let segments = readelf("-l", &t.path("out"));
+        let aligned: Vec<_> = (segments.lines().filter(|line| line.trim_start().starts_with("LOAD")))
+            .filter_map(|line| line.split_whitespace().last())
+            .collect();
+        assert!(aligned.len() > 4 && aligned.iter().all(|&align| align == page), "{segments}");
+        assert!(Command::new(t.path("out")).status().unwrap().success());
+    }
+}
+
 /// A place that an object has among a patch's own data is writable for good.
 /// Pointers that the loader protects must not take it over.
 #[test]
