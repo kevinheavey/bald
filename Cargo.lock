@@ -6444,7 +6444,7 @@ dependencies = [
 
 [[package]]
 name = "bald-hash-groups"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "bald-par",
  "bald-parallel-write",
@@ -16491,7 +16491,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-early-map"
-version = "7.0.0"
+version = "7.1.0"
 dependencies = [
  "anyhow",
  "bald-alloc-pages",
@@ -17741,7 +17741,7 @@ dependencies = [
 
 [[package]]
 name = "bald-parallel-write"
-version = "9.1.0"
+version = "9.2.0"
 dependencies = [
  "bald-par",
  "bald-rayon",
@@ -18303,7 +18303,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-archive-names"
-version = "3.1.0"
+version = "4.0.0"
 dependencies = [
  "bald-coff",
  "bald-name-table",
@@ -18459,7 +18459,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-auto-import-aliases"
-version = "24.0.0"
+version = "25.0.0"
 dependencies = [
  "anyhow",
  "bald-binary-read",
@@ -19310,7 +19310,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-export-roots"
-version = "3.0.0"
+version = "4.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19323,7 +19323,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-fresh"
-version = "1.0.0"
+version = "2.0.0"
 dependencies = [
  "bald-archive-extract",
  "bald-par",
@@ -19386,7 +19386,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-queue"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19406,7 +19406,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-requests"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "bald-coff-directive-option",
  "bald-coff-types",
@@ -19419,7 +19419,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-resume"
-version = "25.0.0"
+version = "26.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19448,7 +19448,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-scan"
-version = "38.0.0"
+version = "39.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19499,7 +19499,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-types"
-version = "37.0.0"
+version = "38.0.0"
 dependencies = [
  "anyhow",
  "bald-archive-extract",
@@ -19527,7 +19527,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-extract-weak"
-version = "20.0.0"
+version = "21.0.0"
 dependencies = [
  "bald-par",
  "bald-pe-archive-names",
@@ -21399,7 +21399,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-library-index"
-version = "26.0.0"
+version = "27.0.0"
 dependencies = [
  "bald-coff-archive",
  "bald-par",
@@ -21587,7 +21587,7 @@ dependencies = [
 
 [[package]]
 name = "bald-pe-names"
-version = "12.0.0"
+version = "12.1.0"
 dependencies = [
  "bald-coff",
  "bald-demangle",
