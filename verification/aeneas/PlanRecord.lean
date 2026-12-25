@@ -1,4 +1,5 @@
 import PlanBuild
+import SymCommits
 
 /-! **What a patch leaves in the cache.** The next patch rests on it, as this one rested on what the last link recorded. A plan's parts write hashes of the new input
 into the cache. Here every hash that the cache has for a section with bytes in the output is the new one after that: a part writes it, or the
@@ -182,9 +183,52 @@ theorem size_current {cached : CachedPatch} {c chash time data output} {f : Patc
     rw [sizes]
     exact List.mem_append_left _ (List.mem_map.mpr ⟨s,List.mem_filter.mpr ⟨List.mem_of_getElem? at_,by simp [PlanLoop.Step.resized,p]⟩,rfl⟩)
 
+/-- **Symbol sizes.** If the symbol table changed, each symbol has its new size in the cache after the writes. The other writes for sizes are those of sections. -/
+theorem symbols_current {cached : CachedPatch} {c chash time data output} {f : PatchFile} {pb : Record} {fp : PlanBuild.Print}
+    {bytes windows steps tables symbols frames} (built : PlanBuild.Built cached c chash time data output f pb fp bytes windows steps tables symbols frames)
+    (changed : ∃ s ∈ steps, s.defers .Symbols) :
+    (∀ (k : Nat) old new, pb.sym_sizes.val[k]? = some old → fp.sym_sizes.val[k]? = some new →
+      old = new ∨ ∃ w ∈ f.symsize_commits.val, ∃ i : Std.Usize, i.val = k ∧ SymCommits.Puts pb cached.patch_file_off i new w) ∧
+    ∀ w ∈ f.symsize_commits.val, (∃ s ∈ steps, s.resized = true ∧ w = ⟨s.field,UScalar.cast .U32 s.sec.body.len⟩) ∨
+      ∃ i new, fp.sym_sizes.val[i.val]? = some new ∧ SymCommits.Puts pb cached.patch_file_off i new w := by
+  obtain ⟨_,more,_,_,sizes,⟨_,v,run,rfl⟩ | ⟨no,_⟩⟩ := built.sizes
+  · obtain ⟨all,others⟩ := SymCommits.commits_sound run
+    rw [sizes]
+    refine ⟨fun k old new was now => ?_,fun w m => ?_⟩
+    · rcases all k old new was now with h | ⟨w,m,h⟩
+      · exact .inl h
+      · exact .inr ⟨w,List.mem_append_right _ m,h⟩
+    · rcases List.mem_append.mp m with m | m
+      · obtain ⟨s,ms,rfl⟩ := List.mem_map.mp m
+        obtain ⟨ms,r⟩ := List.mem_filter.mp ms
+        exact .inl ⟨s,ms,r,rfl⟩
+      · obtain ⟨i,_,new,_,now,_,h⟩ := others w m
+        exact .inr ⟨i,new,now,h⟩
+  · obtain ⟨s,m,h⟩ := changed; exact absurd h (no s m)
+
+/-- **Relocation records of a section with a new size.** Its part has the new records and the place of the old ones in the cache, which take as many bytes. -/
+theorem records_current {cached : CachedPatch} {c chash time data output} {f : PatchFile} {pb : Record} {fp : PlanBuild.Print}
+    {bytes windows steps tables symbols frames} (built : PlanBuild.Built cached c chash time data output f pb fp bytes windows steps tables symbols frames)
+    {k : Nat} {s : PlanLoop.Step} (at_ : steps[k]? = some s) (sized : s.resized = true) :
+    ∃ part ∈ f.secs.val, ∃ o size slot transplants at_ copy old rela, part.output = some o ∧ o.mode = .Resize size slot transplants at_ copy ∧
+      bald_input_cache_fingerprint.PatchBlobView.relocation_snapshot pb s.id = ok (some old) ∧ at_.val = (cached.patch_file_off.val + old.offset.val) % UScalar.size .Usize ∧
+      PlanParts.Table bytes s.sec.rela rela ∧ copy.val = rela.val ∧ rela.len = old.bytes.len := by
+  obtain ⟨_,_,_,_,_,good⟩ := (built.sound k s at_).good
+  cases p : s.planned with
+  | Grown tail routes =>
+    rw [p] at good
+    obtain ⟨part,_,_,_,made,_,_,_,run,out,_⟩ := good
+    obtain ⟨_,_,old,rela,_,_,_,_,copy,_,_,_,_,_,has,_,_,_,snap,is,_,placed,copied,len,table⟩ := PlanParts.grown_sound run
+    refine ⟨part,?_,_,_,_,_,snap,copy,old,rela,out,by rw [is],has,placed,table,copied,len⟩
+    rw [built.parts]
+    exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _ (List.mem_flatMap.mpr ⟨s,List.mem_of_getElem? at_,by rw [made]; simp⟩)))
+  | _ => simp [PlanLoop.Step.resized,p] at sized
+
 #print axioms step_fresh
 #print axioms table_fresh
 #print axioms skipped_same
 #print axioms size_current
+#print axioms symbols_current
+#print axioms records_current
 
 end PlanRecord

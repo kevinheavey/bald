@@ -116,7 +116,7 @@ private theorem refreshed_sound {fields : bald_input_cache_fingerprint.PatchHash
       obtain ⟨m,em,ex⟩ := got ex
       obtain rfl := ok_injective em
       obtain rfl := ok_injective ex
-      exact ⟨rfl,o,rfl,PlanStep.sum (a := blob) (b := o) ea (by either)⟩
+      exact ⟨rfl,o,rfl,PlanParts.sum (a := blob) (b := o) ea (by either)⟩
   · cases f : fields.relocation_window with
     | none =>
       rw [f] at second
@@ -130,7 +130,7 @@ private theorem refreshed_sound {fields : bald_input_cache_fingerprint.PatchHash
       obtain ⟨m,em,ey⟩ := got ey
       obtain rfl := ok_injective em
       obtain rfl := ok_injective ey
-      exact ⟨rfl,o,rfl,PlanStep.sum (a := blob) (b := o) ea (by either)⟩
+      exact ⟨rfl,o,rfl,PlanParts.sum (a := blob) (b := o) ea (by either)⟩
 
 theorem Refreshes.quiet {pb : Record} {fp : bald_input_fingerprint.Fingerprint} {blob : Std.Usize} {is : List Std.Usize} {made : List PatchSec}
     (h : List.Forall₂ (Refreshes pb fp blob) is made) : ∀ m ∈ made, m.output = none := by
