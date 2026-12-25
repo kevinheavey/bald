@@ -126,6 +126,7 @@ A quick look finds many of these: for each "for every layout, rooms or file", tr
 - `refers` in [SystemExampleWitness](../verification/SystemExampleWitness.lean): the Lean linker links the command, from the arguments and the files on the disk to this output. With `-s`, its last stage adds no symbols, so the output is the
   file above. Without it, that stage would write a new file, which is not proved.
 - `linked`: so the claims of the stages speak about this link (`Linked`).
+- `joined`: what `join` says for this link and the pipeline of the Lean linker, both that it accepts the command and that the file is right.
 - `accepted`: the assumptions of `driver_system` hold for this link together, with the functions of [the witness](#a-driver-that-meets-all-assumptions), and what it says is that this file is right.
 
 It shows less than it seems to. The objects have no relocations, so there are no words, slots, dynamic relocations, PLT entries or resolvers, and the conditions about them (`written words`, `GOT words`, `startup relocations`, `resolvers`,
@@ -189,7 +190,7 @@ It says nothing about whether Bald's functions meet these assumptions.
   the name to other modules, so that link is no contradiction.
 - `twice` ([SystemClashTwice](../verification/SystemClashTwice.lean)): `ld -shared -z noexecstack -o out m.o m.o`. Both files define `_start`, and neither definition is weak.
 
-`refused` in both says that the Lean linker gives no file. GNU ld 2.42, LLD 23.1.5 and Bald refuse both commands too, which is only tested.
+`refused` in both says that the Lean linker gives no file. `joined` in the second applies `join` to it: the pipeline of the Lean linker refuses the command. GNU ld 2.42, LLD 23.1.5 and Bald refuse both commands too, which is only tested.
 
 ### Objects as inputs
 
