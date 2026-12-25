@@ -7145,6 +7145,30 @@ first version passed with every table taken for plain code: the entries
 were in one object, so none could go alone. With an object each, that
 mistake prints a list of 123 where a cold link has 13.
 
+### Looking for a few names among all (2026-12-25)
+
+One crate of Zed edited still spent 400 ms in `replace-scan`. Three things,
+with the same answers:
+
+- The members that the link did not select were searched one archive after
+  another, each on every core: 1,095 short parallel loops, 140 ms. All
+  members now make one loop (18 ms).
+- Finding where names end took most of the CPU time: v0 names are long, and
+  the first load of each one misses the cache. `Sought` reads the first 48
+  bytes, and the rest only where bytes 32 to 48 are those of a name looked
+  for; `prefetch_name` fetches the names 12 symbols ahead.
+- Tables read for a few names were hashed and sorted whole to be asked
+  once. The first question is now a pass that hashes the matches alone
+  (`Tables::globals_named`); a second builds the index as before. Without
+  an index, `live_references` makes one pass where it made two.
+
+That edit, both orders of the arms: 541 and 345 ms, `replace-scan` 399 and
+221. (The arm that links first after a build spends up to 50 ms more in
+`replace-prove`: swap the arms before blaming a change.) Paired series, time
+of the re-placed links: LLVM -2.3 ms of 99, rust-analyzer -5.4 of 61, typst
+-6.0 of 150, ruff level. Of Zed's 25 commits only two are re-placed (527 and
+349 ms); the total moved by 2%, within noise.
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'

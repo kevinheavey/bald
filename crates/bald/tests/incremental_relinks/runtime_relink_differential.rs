@@ -623,7 +623,7 @@ fn a_name_that_no_library_provides_is_bound_as_a_full_link_binds_it() {
 fn a_position_dependent_pointer_to_a_weak_undefined_name_stays_zero() {
     let cflags = ["-O1", "-fno-pie", "-ffunction-sections", "-fdata-sections"];
     for mode in ["-fuse-ld=bfd", "-fuse-ld=lld"] {
-        let dir = scratch("weakpointer");
+        let dir = scratch("weakpointer-image");
         let object = |name: &str, source: &str| compile(&dir, name, source, &cflags);
         let main =
             object("main", "#include <stdio.h>\nint k(void);\nint main(void) { printf(\"%d\\n\", k()); return 0; }\n");

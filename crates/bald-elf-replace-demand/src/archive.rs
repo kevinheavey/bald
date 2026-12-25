@@ -1,7 +1,8 @@
 use bald_elf_replace::Changed;
 use bald_elf_replace_image::Image;
+use bald_elf_replace_index::prefetch_name;
 use bald_elf_replace_inputs::Shelf;
-use bald_elf_replace_inputs_tables::Tables;
+use bald_elf_replace_inputs_tables::{Tables, sought::Sought};
 use bald_elf_types::{SHN_UNDEF, STB_LOCAL, STB_WEAK};
 use bald_par::ParIteratorExt;
 use rayon::prelude::*;
@@ -419,24 +420,28 @@ fn unselected_defines(
     names: &FxHashSet<&[u8]>,
 ) -> Result<bool, String> {
     let (selected, archives) = selected(par, shelf, changed);
-    for path in archives {
-        if unselected_member(par, shelf, (path, &selected), names)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
+    unselected_member(par, shelf, (&archives, &selected), names)
 }
 
+/// As `unselected_defines`, of the archives at `paths`. All their members are read at once: Zed links 1,095 archives,
+/// most of a few members, and one archive after another used few of the cores.
 fn unselected_member(
     par: &bald_par::Par,
     shelf: &Shelf<'_, '_, '_>,
-    (path, selected): (&str, &FxHashSet<String>),
+    (paths, selected): (&[&str], &FxHashSet<String>),
     names: &FxHashSet<&[u8]>,
 ) -> Result<bool, String> {
-    let (_, data) = shelf.others.mapped(shelf.others.now(path));
-    let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
-    let members = bald_elf_archive_patch::regular_members(data).ok_or("an archive is malformed")?;
-    let defines = |par: &bald_par::Par, &(name, member): &(&str, &[u8])| {
+    let mapped: Vec<_> = paths.iter().map(|&path| (path, shelf.others.mapped(shelf.others.now(path)).1)).collect();
+    let listed: Result<Vec<_>, String> = (par.iter(&mapped))
+        .map(|&(path, data)| {
+            let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
+            let members = bald_elf_archive_patch::regular_members(data).ok_or("an archive is malformed")?;
+            Ok(members.into_iter().map(|(name, member)| (path, name, member)).collect())
+        })
+        .collect();
+    let members: Vec<(&str, &str, &[u8])> = listed?.into_iter().flat_map(|members: Vec<_>| members).collect();
+    let sought = Sought::new(names.iter().copied());
+    let defines = |par: &bald_par::Par, &(path, name, member): &(&str, &str, &[u8])| {
         if selected.contains(&bald_elf_replace_old::stable(&format!("{path}({name})"))) {
             return false;
         }
@@ -447,12 +452,16 @@ fn unselected_member(
         let Some(table) = elf.sections.iter().position(|section| section.kind == bald_elf_types::SHT_SYMTAB) else {
             return false;
         };
-        let defined = |symbol: bald_elf_replace_elf::Symbol| {
+        let strings = elf.bytes(elf.sections[table].link as usize);
+        let rows = elf.bytes(table).unwrap_or_default();
+        // A name that cannot be read may be one of them.
+        let defined = |(i, symbol): (usize, bald_elf_replace_elf::Symbol)| {
+            prefetch_name(rows, strings.unwrap_or_default(), i);
             symbol.binding() != STB_LOCAL
                 && symbol.shndx != u32::from(SHN_UNDEF)
-                && elf.symbol_name(table, symbol).is_none_or(|name| names.contains(name))
+                && strings.is_none_or(|strings| sought.find(strings, symbol.name) != Ok(None))
         };
-        elf.symbols(par, table).is_none_or(|symbols| symbols.into_iter().any(defined))
+        elf.symbols(par, table).is_none_or(|symbols| symbols.into_iter().enumerate().any(defined))
     };
     Ok(par.iter(&members).map_par(defines).any(|defines| defines))
 }
@@ -551,7 +560,7 @@ fn first_unselected(
         let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
         let Some(symbols) = symbols else {
             pending.retain(|name| open(name, at));
-            if unselected_member(par, shelf, (path, &selected), &pending)? {
+            if unselected_member(par, shelf, (&[path], &selected), &pending)? {
                 return Ok(true);
             }
             continue;

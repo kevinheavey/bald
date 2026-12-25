@@ -1,6 +1,6 @@
 [package]
 name = "bald-elf-replace-index"
-version = "4.0.0"
+version = "4.1.0"
 include.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -9,9 +9,10 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
-bald-par.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-types.workspace = true
+bald-par.workspace = true
+bald-parallel-write.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 
