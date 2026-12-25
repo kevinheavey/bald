@@ -28,7 +28,8 @@ use bald_merge_eligibility::is_mergeable;
 
 /// Sketches to feed, and the slot of the scanned section's output name.
 type Sketch<'a, 'link> = (&'a ScanSketches<'link>, usize);
-use bald_layout_bin_names::{DebugOutput, is_placed, name_irrelevant_type, output_name};
+use bald_layout_bin_merge_names::name_of;
+use bald_layout_bin_names::{DebugOutput, OrphanNaming, is_placed, name_irrelevant_type, output_name};
 
 /// Large-shard fragment scans completed beside archive-member parsing. The
 /// global dedup still runs later in command-line order; only the pure
@@ -562,7 +563,7 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
     cache_session: CacheRead<'link>,
     files: &[FileRef<'link>],
     merge_inputs: &[InputSectionId],
-    relocatable: bool,
+    naming: OrphanNaming,
     hash2: bool,
 ) -> Result<ScannedSections<'link, OFFSETS>> {
     // Most compiler-generated merge sections are exact whole-section
@@ -610,9 +611,10 @@ fn scan_merge_sections<'link, const SHARDS: usize, const OFFSETS: usize>(
                 h.write(data);
                 Ok(WholeKey {
                     h: h.finish(),
-                    // Partial links retain distinct input section names. Scan
-                    // reuse must not alias fragment maps across those outputs.
-                    name: if relocatable { obj.section_name(shdr) } else { output_name(obj.section_name(shdr)) },
+                    // Scan reuse must not alias fragment maps across output
+                    // sections. Partial links, replacing scripts and LLD mode
+                    // keep more input names apart than GNU's default script.
+                    name: name_of(storage, obj, section.section().index(), naming, false),
                     strings: shdr.sh_flags & SHF_STRINGS,
                     entsize: shdr.sh_entsize,
                     align: obj.section_geometry(section.section().index()).1,
@@ -664,7 +666,7 @@ fn scan_merge_sections_large_pipelined<'link>(
     cache_session: CacheRead<'link>,
     files: &[FileRef<'link>],
     merge_inputs: &[InputSectionId],
-    relocatable: bool,
+    naming: OrphanNaming,
     loaded_indices: &[usize],
     pipeline: &MergePipeline<'link>,
 ) -> Result<ScannedSections<'link, LARGE_MERGE_OFFSETS>> {
@@ -677,7 +679,7 @@ fn scan_merge_sections_large_pipelined<'link>(
             cache_session,
             files,
             merge_inputs,
-            relocatable,
+            naming,
             pipeline.hash2,
         );
     }
@@ -731,7 +733,7 @@ pub fn scan_merge_sections_dispatch<'link>(
     cache_session: CacheRead<'link>,
     files: &[FileRef<'link>],
     merge_inputs: &[InputSectionId],
-    relocatable: bool,
+    naming: OrphanNaming,
 ) -> Result<ScannedSectionsAny<'link>> {
     validate_merge_id_capacity(merge_inputs.len())?;
     let policy = bald_performance_policy::merge::PRODUCTION;
@@ -746,7 +748,7 @@ pub fn scan_merge_sections_dispatch<'link>(
             cache_session,
             files,
             merge_inputs,
-            relocatable,
+            naming,
             policy.second_hash_for_merge(bytes),
         )
         .map(ScannedSectionsAny::Large)
@@ -757,7 +759,7 @@ pub fn scan_merge_sections_dispatch<'link>(
             cache_session,
             files,
             merge_inputs,
-            relocatable,
+            naming,
             false,
         )
         .map(ScannedSectionsAny::Small)
@@ -771,7 +773,7 @@ pub fn scan_merge_sections_dispatch_pipelined<'link>(
     cache_session: CacheRead<'link>,
     files: &[FileRef<'link>],
     merge_inputs: &[InputSectionId],
-    relocatable: bool,
+    naming: OrphanNaming,
     loaded_indices: &[usize],
     pipeline: &MergePipeline<'link>,
 ) -> Result<ScannedSectionsAny<'link>> {
@@ -780,7 +782,7 @@ pub fn scan_merge_sections_dispatch_pipelined<'link>(
     // then describe discarded speculative work; take the ordinary route,
     // which picks the regime as a link without pipelining does.
     if !has_extracted_member(files, merge_inputs) {
-        return scan_merge_sections_dispatch(par, storage, cache_session, files, merge_inputs, relocatable);
+        return scan_merge_sections_dispatch(par, storage, cache_session, files, merge_inputs, naming);
     }
     // Pipeline availability follows the current archive population. Its filled
     // slots do not: retained selection bypasses speculative parsing, and an
@@ -793,7 +795,7 @@ pub fn scan_merge_sections_dispatch_pipelined<'link>(
         cache_session,
         files,
         merge_inputs,
-        relocatable,
+        naming,
         loaded_indices,
         pipeline,
     )

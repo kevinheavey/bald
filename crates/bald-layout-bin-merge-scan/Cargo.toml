@@ -26,6 +26,7 @@ bald-input-storage.workspace = true
 bald-input-types.workspace = true
 bald-layout-bin-merge-core.workspace = true
 bald-layout-bin-merge-equal.workspace = true
+bald-layout-bin-merge-names.workspace = true
 bald-layout-bin-merge-parts.workspace = true
 bald-memory-advice.workspace = true
 bald-layout-bin-names.workspace = true

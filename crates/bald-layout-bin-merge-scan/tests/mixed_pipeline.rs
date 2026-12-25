@@ -4,7 +4,7 @@ use bald_input_storage::LinkStorage;
 use bald_input_types::{FileRef, InputSectionId};
 use bald_layout_bin_merge_core::{FragScan, ScannedSectionsAny, merge_hash2};
 use bald_layout_bin_merge_scan::{MergePipeline, scan_merge_sections_dispatch_pipelined};
-use bald_layout_bin_names::DebugOutput;
+use bald_layout_bin_names::{DebugOutput, OrphanNaming};
 use std::{fs, process::Command};
 
 #[test]
@@ -55,7 +55,16 @@ fn giant_eager_strings_upgrade_small_archive_scans() {
         let pipeline = MergePipeline::new(2, DebugOutput::Keep, 8 << 20);
         bald_test_support_par::par(|par| pipeline.fill(par, &storage, cache, 0, files[0]));
         let scans = bald_test_support_par::par(|par| {
-            scan_merge_sections_dispatch_pipelined(par, &storage, cache, &files, &inputs, false, &[0, 1], &pipeline)
+            scan_merge_sections_dispatch_pipelined(
+                par,
+                &storage,
+                cache,
+                &files,
+                &inputs,
+                OrphanNaming::of(false, None, false),
+                &[0, 1],
+                &pipeline,
+            )
         })
         .unwrap();
         let ScannedSectionsAny::Large(scans) = scans else {
@@ -110,13 +119,29 @@ fn scratch_scans_pick_the_pipelined_shard_regime() {
         let large = |scans: ScannedSectionsAny<'_>| matches!(scans, ScannedSectionsAny::Large(_));
         let pipelined = large(
             bald_test_support_par::par(|par| {
-                scan_merge_sections_dispatch_pipelined(par, &storage, cache, &files, &inputs, false, &[0], &pipeline)
+                scan_merge_sections_dispatch_pipelined(
+                    par,
+                    &storage,
+                    cache,
+                    &files,
+                    &inputs,
+                    OrphanNaming::of(false, None, false),
+                    &[0],
+                    &pipeline,
+                )
             })
             .unwrap(),
         );
         let scratch = large(
             bald_test_support_par::par(|par| {
-                scan_merge_sections_dispatch(par, &storage, cache, &files, &inputs, false)
+                scan_merge_sections_dispatch(
+                    par,
+                    &storage,
+                    cache,
+                    &files,
+                    &inputs,
+                    OrphanNaming::of(false, None, false),
+                )
             })
             .unwrap(),
         );
