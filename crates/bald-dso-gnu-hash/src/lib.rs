@@ -76,6 +76,19 @@ impl<'a> GnuHash<'a> {
         self.symoffset as usize
     }
 
+    /// Append the chain that starts at symbol `index`: each symbol behind its hash.
+    #[inline]
+    fn read_chain(&self, mut index: usize, chain: &mut Vec<(u32, usize)>) {
+        let symoffset = self.symoffset();
+        while let Some(&value) = self.chains.get(index - symoffset) {
+            chain.push((value | 1, index));
+            if value & 1 != 0 {
+                break;
+            }
+            index += 1;
+        }
+    }
+
     /// Indices of the symbols whose GNU hash is `hash`, ascending.
     fn candidates(&self, hash: u32) -> Candidates<'a> {
         let start = if self.may_have(hash) { self.buckets[(hash % self.buckets.len() as u32) as usize] } else { 0 };
@@ -251,40 +264,48 @@ impl<'a> Lookup<'a> {
     /// hashes are compared. False without a covering table.
     pub fn distinct(&self) -> bool {
         let Some(hash) = self.hash else { return false };
-        let symoffset = hash.symoffset();
         let mut chain: Vec<(u32, usize)> = Vec::new();
         for &start in hash.buckets {
-            let mut index = start as usize;
-            if start == 0 || index < symoffset {
+            if start == 0 || (start as usize) < hash.symoffset() {
                 continue;
             }
             chain.clear();
-            while let Some(&value) = hash.chains.get(index - symoffset) {
-                chain.push((value | 1, index));
-                if value & 1 != 0 {
-                    break;
-                }
-                index += 1;
-            }
-            for (at, &(value, first)) in chain.iter().enumerate() {
-                for &(_, second) in chain[at + 1..].iter().filter(|(other, _)| *other == value) {
-                    if let (Some((name, raw)), Some((other, raw_other))) = (self.visible(first), self.visible(second))
-                        && name == other
-                    {
-                        let (ndx, ndx_other) = (raw & !VERSYM_HIDDEN, raw_other & !VERSYM_HIDDEN);
-                        let both_default = raw & VERSYM_HIDDEN == 0 && raw_other & VERSYM_HIDDEN == 0;
-                        let one_version = ndx > VER_NDX_GLOBAL
-                            && ndx_other > VER_NDX_GLOBAL
-                            && self.version_name(ndx).is_some()
-                            && self.version_name(ndx) == self.version_name(ndx_other);
-                        if both_default || one_version {
-                            return false;
-                        }
-                    }
-                }
+            hash.read_chain(start as usize, &mut chain);
+            if self.repeats(&chain) {
+                return false;
             }
         }
         true
+    }
+
+    /// Whether two of these symbols, each behind its hash, claim one key.
+    #[inline]
+    fn repeats(&self, chain: &[(u32, usize)]) -> bool {
+        for (at, &(value, first)) in chain.iter().enumerate() {
+            for &(other, second) in &chain[at + 1..] {
+                if other == value && self.same_key(first, second) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Whether two symbols are visible definitions that claim one key.
+    fn same_key(&self, first: usize, second: usize) -> bool {
+        let Some((name, raw)) = self.visible(first) else { return false };
+        let Some((other, raw_other)) = self.visible(second) else { return false };
+        if name != other {
+            return false;
+        }
+        if raw & VERSYM_HIDDEN == 0 && raw_other & VERSYM_HIDDEN == 0 {
+            return true;
+        }
+        let (ndx, ndx_other) = (raw & !VERSYM_HIDDEN, raw_other & !VERSYM_HIDDEN);
+        ndx > VER_NDX_GLOBAL
+            && ndx_other > VER_NDX_GLOBAL
+            && self.version_name(ndx).is_some()
+            && self.version_name(ndx) == self.version_name(ndx_other)
     }
 
     /// The first strong definition of `name` among `candidates` with a
