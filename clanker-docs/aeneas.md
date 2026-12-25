@@ -1112,6 +1112,13 @@ The suite replaced 379 Kani harnesses:
 - [IndirectRows](../verification/aeneas/IndirectRows.lean): the row of an indirect function that an object defines. Either it is an
   indirect function at the address of its resolver, or an ordinary function at the PLT entry that layout gave it, with size zero.
   Without a PLT entry as its address it is the first. The resolver is at the function's place in the output (`resolver_at`).
+- [RowConditions](../verification/aeneas/RowConditions.lean): these rows give the conditions "requests", "copied variables" and "exports" of `TablesClaim` for one symbol, if the
+  symbol in `Wanted` has the values that layout and resolution gave it, and the strings and versions in the file are right. That a loader finds a copied variable follows from its row and
+  its version number (`SystemLinkSymbolRows.visible_right`). For a symbol that an object defines,
+  `binding` says which binding it has. An indirect function is exported with its resolver, or as an ordinary function at its PLT entry. For a symbol of the linker,
+  `LinkerRows.type_is` and `binding_is` say which type and binding it has, also if a script gives it a type and size. A thread-local common symbol needs a thread-local section that holds its address.
+  Six mutants change what Bald writes, and for each the condition itself, evaluated on Bald's row, turns from true to false (`DynamicRowsCases`).
+  [RowConditionsWitness](../verification/aeneas/RowConditionsWitness.lean) has files with the variable, the imported function and the linker's symbol of the next example.
 - [RowsWitness](../verification/aeneas/RowsWitness.lean): a small library that meets the assumptions of the theorems about rows, one after the other for a
   variable, an indirect function, an import and a symbol of the linker. Bald's translated code gives the four rows that one expects.
 - [PlacedSection](../verification/aeneas/PlacedSection.lean): `section_at` only gives section numbers from its table, and what follows for `linker_section`.
@@ -1388,7 +1395,7 @@ The suite replaced 379 Kani harnesses:
   A symbol that `.symver` binds has this version, hidden for `foo@V` (`explicit_tag`), and one that a named node of the script exports has the node's version (`node_tag`).
   The texts in the link must have no NUL, and no library may have 65,536 versions, which `needs_size` checks.
 - [WantedVersions](../verification/aeneas/WantedVersions.lean): the conditions "needed versions" and "defined versions" of `TablesClaim` hold for these tables (`read_right`),
-  if the versions in `Wanted` are those of Bald's symbols and copied variables. It assumes that no two libraries have the same name, that a GNU link has one glibc, and that a map has one entry for a key.
+  if the versions in `Wanted` are those of Bald's symbols and copied variables. Each number in the table of the symbols is 0 or 1 or has a record (`numbers_recorded`). It assumes that no two libraries have the same name, that a GNU link has one glibc, and that a map has one entry for a key.
   [WantedVersionsWitness](../verification/aeneas/WantedVersionsWitness.lean) has a file for which all assumptions hold together.
 - The parser's state after any options in any order:
   [OrderRequests](../verification/aeneas/OrderRequests.lean) (symbol order files and call graphs),
@@ -3585,9 +3592,12 @@ do for a covered line.
   reference (`Equivalence.native`). The reference puts
   the objects between `--start-lib` and `--end-lib` into an archive before it edits them (`StaticLink.gathered`), so a command that
   it links has the tree of inputs that the claim needs ([CommandGathered](../verification/aeneas/CommandGathered.lean)). `whole` gives the claim itself once `Handled` holds for every command that both linkers know.
+  All of this is about a driver that keeps `Driver`: the parser's first state, the search for libraries and the reader of scripts. [CommandDriver](../verification/aeneas/CommandDriver.lean)
+  shows that there is one (`driver_possible`). That Bald's own search and reader keep it is assumed. Until 2026-12-25 nothing could keep it, because it promised a search
+  for files larger than the address space, and the theorems said nothing.
 - [CommandAsked](../verification/aeneas/CommandAsked.lean): the same for the options of every kind of x86-64 output. `asked` turns the state of the
   parser into the [settings](claim-stages.md#arguments) of the claim for system links, and `options_claim` shows that they are those of the Lean linker for all
-  commands of `Handled`. `options_whole` gives `Settings.Claim`. `agrees` goes from the relation `Carries` to the 43 conditions, and
+  commands of `Handled` and a `Driver`. `options_whole` gives `Settings.Claim`. [CommandWitness](../verification/aeneas/CommandWitness.lean) has a command for which all hypotheses hold. `agrees` goes from the relation `Carries` to the 43 conditions, and
   `settings_made` says what options the reference makes of a job. This is about the parser's state. The `LinkArgs` that `ElfBuildStates` makes of it
   are only tested, by `argument_stage.py`, apart from the fields in `BaldStageCommand.builds`.
 - `read` in the crate `bald-library-script`, proved in the entry `library-script`, reads such scripts for the driver that follows GNU ld.
@@ -3828,8 +3838,7 @@ as `gc_calls`, `dispatch_calls` and `transaction_calls`. To write a new view, le
   order, visits, sweeps and definition encoding. The control checks
   follow seed filtering, serial commits, worker claims and atomic
   publication to both the name and its optional plain alias.
-  [Restart checks](dyn-restart.md) recover eleven predicates from typed
-  Boolean branches and check the reset and retry sequence at seven sites.
+  [Restarts](dyn-restart.md) have functional proofs for each decision. RestartCalls finds the calls that start another attempt by name.
 * [LTO resolution](dyn-lto.md) proves the nineteen decisions between
   joins in `resolve_one` against the extracted Rust branches and ABI
   constants. The predicates and lookup results are inputs at each cut.

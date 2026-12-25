@@ -350,16 +350,19 @@ impl<'tracking> Chosen<'tracking> {
         if self.lld_picks.is_empty() {
             return;
         }
-        let conflict = symbols.iter().zip(resolved).any(|(symbol, entry)| {
-            matches!(symbol, LazySym::Def(_) | LazySym::StrongDef(_) | LazySym::Common(_))
-                && entry.is_some_and(|entry| {
-                    (entry.multi() || entry.dup())
-                        && self.lld_picks.get(&entry.key()).is_some_and(|&pick| pick != member)
-                })
+        let conflict = (symbols.iter().zip(resolved)).any(|(symbol, entry)| {
+            bald_resolve_extract_queue::defines(symbol).is_some()
+                && entry.is_some_and(|entry| self.lld_picked_another(entry, member))
         });
         if conflict {
             self.lld_conflict.store(true, Ordering::Relaxed);
         }
+    }
+
+    /// Whether a member other than `member` was extracted for a name that several define.
+    #[inline(always)]
+    fn lld_picked_another(&self, name: EntryRef<'_>, member: usize) -> bool {
+        (name.multi() || name.dup()) && self.lld_picks.get(&name.key()).is_some_and(|&pick| pick != member)
     }
 
     /// Whether the breadth-first drain as ld.lld may have extracted other

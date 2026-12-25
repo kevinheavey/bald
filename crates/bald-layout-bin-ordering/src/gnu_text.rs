@@ -8,6 +8,31 @@ use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 pub(crate) fn group(name: &[u8]) -> u8 {
     bald_layout_default_names::text_group(name)
 }
+/// Whether GNU ld's default script lists the inputs of this output section, so
+/// that `--sort-section` orders them. Other sections keep the order of the
+/// inputs, which programs can rely on between `__start_x` and `__stop_x`.
+pub(crate) fn listed(output: &[u8]) -> bool {
+    matches!(
+        output,
+        b".text"
+            | b".rodata"
+            | b".rodata1"
+            | b".data"
+            | b".data1"
+            | b".data.rel.ro"
+            | b".bss"
+            | b".tdata"
+            | b".tbss"
+            | b".sdata"
+            | b".sbss"
+            | b".sdata2"
+            | b".sbss2"
+            | b".ldata"
+            | b".lbss"
+            | b".lrodata"
+            | b".gcc_except_table"
+    )
+}
 /// Sort `list`, already in ascending order, by each input's `key` of its
 /// section name, keeping that order among equal keys. A comparison sort that
 /// looks names up reads two cold section headers a comparison.

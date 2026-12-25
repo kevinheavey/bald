@@ -8,7 +8,6 @@ resolve-group-growing +allows GrowingPasses<*>}::allows
 resolve-scan-order +visit ScanOrder}::next_visit
 resolve-scan-order +sweep ScanOrder}::next_sweep
 resolve-scan-order +key ScanOrder}::key
-resolve-lazy-table pick LazyTable}::pick_among
 resolve-lazy-table +shared EntryRef<*>}::raise_definition_shared
 resolve-lazy-table +localRaise EntryRef<*>}::raise_definition
 resolve-lazy-table +raiseState bald_resolve_lazy_table::raise_definition_state

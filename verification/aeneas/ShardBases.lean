@@ -10,7 +10,7 @@ set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 open _root_.bald_layout_bin_merge_dedup (next_range range_returns read_slice at_slice got_mut_returns small_size read_array at_array)
 open bald_layout_merge_types (OutputSectionId)
-open bald_layout_bin_merge_names (MergeNameId)
+open bald_layout_bin_merge_finish.bald_layout_bin_merge_names (MergeNameId)
 
 theorem name_made (i : Std.Usize) (small : i.val < 2^32) : Ends (MergeNameId.from_usize_unchecked i) fun id => id.val = i.val := by
   have top : (UScalar.cast .Usize core.num.U32.MAX : Std.Usize).val = 2^32 - 1 := by rw [small_size]; rfl

@@ -57,12 +57,12 @@ theorem access_mask {f g : Std.U64} (h : f &&& 5#u64 = g &&& 5#u64) : BaldStage.
 theorem spans {first last : Std.Usize} {align : Std.U64} {x y} (hx : At outsecs order first.val x) (hy : At outsecs order last.val y)
     (ahead : x.addr.val ≤ y.addr.val) (small : y.addr.val + y.size.val < 2^64) :
     ∃ s, note_segment outsecs order (first,last,align) = ok s ∧ s.offset = x.offset ∧ s.address = x.addr ∧
-      s.size.val = y.addr.val + y.size.val - x.addr.val := by
+      s.size.val = y.addr.val + y.size.val - x.addr.val ∧ s.align = core.cmp.impls.OrdU64.max align 1#u64 := by
   obtain ⟨i,i1,i2⟩ := hx
   obtain ⟨j,j1,j2⟩ := hy
   obtain ⟨e,e1,e2,e3⟩ := Straight.plus64 y.addr y.size (by rw [Std.U64.max_eq]; omega)
   obtain ⟨d,d1,d2,d3⟩ := Straight.minus64 e x.addr (by omega)
-  refine ⟨⟨x.offset,x.addr,d,core.cmp.impls.OrdU64.max align 1#u64⟩,?_,rfl,rfl,by show d.val = _; omega⟩
+  refine ⟨⟨x.offset,x.addr,d,core.cmp.impls.OrdU64.max align 1#u64⟩,?_,rfl,rfl,by show d.val = _; omega,rfl⟩
   · unfold note_segment
     refine (Straight.pass (LoopRun.peek i1) _).trans ((Straight.pass (x := UScalar.cast .Usize (i : Std.U32)) rfl _).trans
       ((Straight.pass (fetch i2) _).trans ((Straight.pass (LoopRun.peek j1) _).trans
@@ -82,8 +82,8 @@ theorem gathered {before after : List Out.Section} {a : BaldStage.Addresses} {st
     (p : Placed outsecs order before) {outsecs'} (p' : ∀ (k : Nat) o, after[k]? = some o → Lives o → At outsecs' order k (noted o)) (anchors : Slice Std.I64)
     (starts : Slice (String × Std.U64)) (none_ : starts.val = []) :
     ∃ v, note_groups outsecs order (none,anchors) starts = ok v ∧ (∀ g ∈ v.val, ∃ s, note_segment outsecs' order g = ok s ∧
-      Gathers a after g.1.val g.2.1.val s) ∧ ∀ (k : Nat) o, before[k]? = some o → o.flags.val.testBit 1 → o.sh_type.val = 7 → 0 < o.size.val →
-        ∃ g ∈ v.val, g.1.val ≤ k ∧ k ≤ g.2.1.val := by
+      Gathers a after g.1.val g.2.1.val s ∧ s.align = core.cmp.impls.OrdU64.max g.2.2 1#u64) ∧ ∀ (k : Nat) o, before[k]? = some o → o.flags.val.testBit 1 → o.sh_type.val = 7 → 0 < o.size.val →
+        ∃ g ∈ v.val, g.1.val ≤ k ∧ k ≤ g.2.1.val ∧ g.2.2 = o.align := by
   obtain ⟨v,run,G⟩ := grouped outsecs order p.valid anchors starts none_
   refine ⟨v,run,fun g mem => ?_,fun k o f al ty sz => ?_⟩
   rotate_left
@@ -93,7 +93,9 @@ theorem gathered {before after : List Out.Section} {a : BaldStage.Addresses} {st
       rw [e]; exact (List.getElem?_eq_some_iff.mp f).1) (p.at.mpr ⟨o,f,rfl⟩) ⟨UScalar.eq_of_val_eq ty,by
         have : (o.flags &&& 2#u64 != 0#u64) = true := by rw [SectionStep.flag o.flags 2#u64 1 rfl]; exact al
         exact bne_iff_ne.mp this,fun z => by have : o.size.val = 0 := congrArg UScalar.val z; omega⟩
-    exact ⟨g,m,lo,hi⟩
+    obtain ⟨x,at_,-,al'⟩ := (G.runs g m).1.each k lo hi
+    obtain rfl := at_.unique (p.at.mpr ⟨o,f,rfl⟩)
+    exact ⟨g,m,lo,hi,al'.symm⟩
   obtain ⟨R,-⟩ := G.runs g mem
   -- A note and what placement makes of it.
   have one {k : Nat} (lo : g.1.val ≤ k) (hi : k ≤ g.2.1.val) : ∃ o o', before[k]? = some o ∧ after[k]? = some o' ∧
@@ -125,12 +127,12 @@ theorem gathered {before after : List Out.Section} {a : BaldStage.Addresses} {st
       obtain ⟨j,rfl⟩ := List.getElem?_eq_some_iff.mp hy
       have := List.pairwise_iff_getElem.mp L.apart _ _ i j (Nat.lt_of_le_of_ne R.range e) ay (by omega) (by omega)
       omega
-  obtain ⟨s,made,o1,o2,o3⟩ := spans (outsecs := outsecs') (order := order) (first := g.1) (last := g.2.1) (align := g.2.2)
+  obtain ⟨s,made,o1,o2,o3,o4⟩ := spans (outsecs := outsecs') (order := order) (first := g.1) (last := g.2.1) (align := g.2.2)
     (p' _ x hx ⟨ax,fun h => by omega,sx⟩) (p' _ y hy ⟨ay,fun h => by omega,sy⟩) ahead (by show y.addr.val + y.size.val < _; omega)
   have o1 : s.offset = x.offset := o1
   have o2 : s.address = x.addr := o2
   have o3 : s.size.val = y.addr.val + y.size.val - x.addr.val := o3
-  refine ⟨s,made,?_⟩
+  refine ⟨s,made,?_,o4⟩
   have low := cx.start
   have low' := cy.start
   have fit := (cx.stored (by omega)).2
@@ -165,7 +167,7 @@ theorem inside {before after : List Out.Section} {a : BaldStage.Addresses} {star
     ∃ v, note_groups outsecs order (none,anchors) starts = ok v ∧ ∀ g ∈ v.val, ∃ s, note_segment outsecs' order g = ok s ∧
       s.offset.val + s.size.val ≤ a.finish := by
   obtain ⟨v,run,each,-⟩ := gathered L p (fun k o f _ => p'.at.mpr ⟨o,f,rfl⟩) anchors starts none_
-  exact ⟨v,run,fun g mem => (each g mem).imp fun s h => ⟨h.1,h.2.finish⟩⟩
+  exact ⟨v,run,fun g mem => (each g mem).imp fun s h => ⟨h.1,h.2.1.finish⟩⟩
 
 #print axioms gathered
 #print axioms inside

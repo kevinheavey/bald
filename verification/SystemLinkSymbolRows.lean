@@ -169,6 +169,33 @@ theorem offers_right {o : Offer} (name_ : names r.name = some o.name) (kind : o.
     simp [some_,bare,at_n,tag_,versions,high,low,seen,size',value,place]
     exact ⟨by simpa using one',moves'⟩
 
+omit at_ small some_ in
+/-- What `LoadedTables.number` gets from the table of versions. -/
+theorem number_at {a : Nat} (tag_ : t.view.tags.lookup 0x6ffffff0 = some a) (lt : i < rows.length) : ∃ n, numbers[i]? = some n ∧ t.number (a+2*i) 2 = some n := by
+  rcases h.versions with ⟨-,none_⟩ | ⟨same,first,off,tag',room,bytes⟩
+  · rw [none_] at tag_; cases tag_
+  · obtain rfl := Option.some.inj (tag'.symm.trans tag_)
+    have at_n := List.getElem?_eq_getElem (show i < numbers.length by omega)
+    exact ⟨_,at_n,number_read _ h.layout room bytes at_n (each _ (List.mem_of_getElem? at_n))⟩
+
+omit some_ in
+/-- A loader finds the symbol by its name: its binding, visibility and kind are among those that it knows, and its version has no mark, or whoever asks for it names the version. -/
+theorem visible_right {hidden : Bool} (named : (names r.name).isSome) (binding : r.info/16 ∈ [1,2,10]) (seen : r.other%4 ∈ [0,3]) (kind : r.info%16 ∈ [0,1,2,5])
+    (shown : ∀ n, numbers[i]? = some n → hidden = true ∨ n < 0x8000) : t.visible i hidden = true := by
+  obtain ⟨name,name_⟩ := Option.isSome_iff_exists.mp named
+  have attr := (row_read h at_ small name_ each).2.1
+  have lt := (List.getElem?_eq_some_iff.mp at_).1
+  unfold LoadedTables.visible
+  rw [attr,Bool.and_eq_true]
+  refine ⟨by simp only [Option.any_some,Bool.and_eq_true,List.contains_iff_mem]; exact ⟨⟨binding,seen⟩,kind⟩,?_⟩
+  unfold LoadedTables.tag
+  cases tag_ : t.view.tags.lookup 0x6ffffff0 with
+  | none => rfl
+  | some a =>
+    obtain ⟨n,at_n,read⟩ := number_at h each tag_ lt
+    rw [Option.all_some,read]
+    simpa using shown n at_n
+
 /-- The condition "copied variables" for one of them. -/
 theorem copies_right {o : Copied} (name_ : names r.name = some o.name) (kind : r.info % 16 = o.kind) (size : r.size = o.size) (value : r.value = o.value)
     (defined : r.place ≠ 0) (version : t.view.versions.lookup (numbers[i]?.getD 0) = o.version) (own : tag t.view.own (numbers[i]?.getD 0) = none)
@@ -205,8 +232,115 @@ theorem asks_right {o : Asked} (name_ : names r.name = some o.name) (binding : r
   simpa using some_
 end
 
+/-! ## All symbols -/
+
+/-- Each has its row, so the condition about all of them holds. -/
+theorem paired_all {α : Type} {p : α → Nat → Bool} {xs : List α} {rows : List Nat} (long : xs.length = rows.length)
+    (each : ∀ (k : Nat) x i, xs[k]? = some x → rows[k]? = some i → p x i = true) : Paired p xs rows = true := by
+  unfold Paired
+  rw [Bool.and_eq_true,List.all_eq_true]
+  refine ⟨by simpa using long,?_⟩
+  rintro ⟨x,i⟩ mem
+  obtain ⟨k,at_⟩ := List.mem_iff_getElem?.mp mem
+  rw [List.getElem?_zip_eq_some] at at_
+  exact each k x i at_.1 at_.2
+
+/-- The conditions about the three lists, from the conditions about each symbol in them. -/
+theorem lists_right (w : Wanted) (q : Rows) (t : LoadedTables) (sizes : w.offers.length = q.offers.length ∧ w.copies.length = q.copies.length ∧ w.requests.length = q.requests.length)
+    (offers : ∀ (k : Nat) o i, w.offers[k]? = some o → q.offers[k]? = some i → t.offers o i = true)
+    (copies : ∀ (k : Nat) o i, w.copies[k]? = some o → q.copies[k]? = some i → t.copies o i = true)
+    (requests : ∀ (k : Nat) o i, w.requests[k]? = some o → q.requests[k]? = some i → t.asks o i = true)
+    (inside : ∀ i ∈ q.offers ++ q.copies ++ q.requests, i < q.count) :
+    ("exports",true) ∈ w.parts q t ∧ ("copied variables",true) ∈ w.parts q t ∧ ("requests",true) ∈ w.parts q t ∧ ("rows",true) ∈ w.parts q t := by
+  refine ⟨List.mem_of_getElem? (i := 0) ?_,List.mem_of_getElem? (i := 1) ?_,List.mem_of_getElem? (i := 2) ?_,List.mem_of_getElem? (i := 4) ?_⟩
+  · exact congrArg (fun b => some ("exports",b)) (paired_all sizes.1 offers)
+  · exact congrArg (fun b => some ("copied variables",b)) (paired_all sizes.2.1 copies)
+  · exact congrArg (fun b => some ("requests",b)) (paired_all sizes.2.2 requests)
+  · refine congrArg (fun b => some ("rows",b)) ?_
+    rw [List.all_eq_true]
+    exact fun i mem => decide_eq_true (inside i mem)
+
+/-- What a row may be: a definition in the lists, one that linkers define without being asked, a name that relocations ask for, or an unused reference. -/
+def Accounted (w : Wanted) (q : Rows) (t : LoadedTables) (i : Nat) (r : Row) : Prop :=
+  if r.place = 0 then i ∈ q.requests ∨ r.value = 0
+  else i ∈ q.offers ++ q.copies ∨ ∀ s, t.symbol i = some s → t.harmless w.versions (HashSet.ofList w.others) i s = true
+
+/-- The condition "other symbols": nothing else is defined. -/
+theorem others_right {t : LoadedTables} {rows : List Row} {names : Nat → Option (List Nat)} {numbers : List Nat} (h : Stored t rows names numbers)
+    (w : Wanted) (q : Rows) (count : q.count = rows.length) (small : ∀ r ∈ rows, r.Small) (named : ∀ r ∈ rows, (names r.name).isSome)
+    (each : ∀ n ∈ numbers, n < 2^16) (all_ : ∀ (i : Nat) r, i ≠ 0 → rows[i]? = some r → Accounted w q t i r) :
+    ("other symbols",true) ∈ w.parts q t := by
+  refine List.mem_of_getElem? (i := 3) ?_
+  change some ("other symbols",_) = some ("other symbols",true)
+  refine congrArg (fun b => some ("other symbols",b)) ?_
+  rw [List.all_eq_true]
+  intro i mem
+  obtain ⟨j,at_⟩ := List.mem_iff_getElem?.mp mem
+  rw [List.getElem?_tail] at at_
+  obtain ⟨lt,is⟩ := List.getElem?_eq_some_iff.mp at_
+  rw [List.getElem_range] at is
+  rw [List.length_range,count] at lt
+  subst is
+  have at_r := List.getElem?_eq_getElem lt
+  generalize r_ : rows[j+1] = r at at_r
+  have mem_r := List.mem_of_getElem? at_r
+  obtain ⟨name,name_⟩ := Option.isSome_iff_exists.mp (named r mem_r)
+  have sym := (row_read h at_r (small r mem_r) name_ each).1
+  have good := all_ (j+1) r (by omega) at_r
+  unfold Accounted at good
+  rw [sym]
+  by_cases zero : r.place = 0
+  · rw [ite_eq_left zero] at good
+    simp only [zero,bne_self_eq_false,Bool.false_eq_true,ite_false,HashSet.contains_ofList,List.contains_iff_mem,Bool.or_eq_true,beq_iff_eq]
+    exact good
+  · rw [ite_eq_right zero] at good
+    have defined : (r.place != 0) = true := by simpa using zero
+    simp only [defined,ite_true,HashSet.contains_ofList,List.contains_iff_mem,Bool.or_eq_true]
+    exact good.imp_right fun g => by have := g _ sym; rwa [defined] at this
+
+/-- There is a file with these rows, so that the assumption `Stored` can hold. Its strings are the bytes of the rows, and it has no versions. -/
+theorem stored_exists (rows : List Row) (some_ : rows ≠ []) (few : rows.length < 2^32) : ∃ t : LoadedTables,
+    Stored t rows (t.view.string t.bytes) [] ∧ (∀ n, (t.view.string t.bytes n).isSome) ∧ t.view.own = [] ∧ t.view.versions = [] := by
+  have bytes_small : ∀ c ∈ rows.flatMap Row.bytes, c < 256 := by
+    intro c mem
+    obtain ⟨r,-,mem⟩ := List.mem_flatMap.mp mem
+    simp only [Row.bytes,List.mem_append] at mem
+    rcases mem with ((((m|m)|m)|m)|m)|m <;> exact validOctets _ _ c m
+  have long := rows_length rows
+  have pos : 0 < rows.length := List.length_pos_iff.mpr some_
+  generalize data_ : rows.flatMap Row.bytes = data at bytes_small long
+  let b : ByteArray := ⟨(data.map UInt8.ofNat).toArray⟩
+  have size : b.size = 24*rows.length := by simp [b,ByteArray.size,long]
+  have has : Has b 0 data := by
+    intro i v h
+    have lt := (List.getElem?_eq_some_iff.mp h).1
+    have v_ := bytes_small v (List.mem_of_getElem? h)
+    rw [Nat.zero_add,Elf.bytes,dite_eq_left (by omega)]
+    change (((data.map UInt8.ofNat).toArray)[i]'_).toNat = v
+    rw [List.getElem?_eq_getElem lt] at h
+    simp only [List.getElem_toArray,List.getElem_map,Option.some.inj h]
+    simpa using Nat.mod_eq_of_lt v_
+  let ss : List Mapping.Segment := [⟨1,0,0,b.size,b.size⟩]
+  have map_ : ∀ n, 0 < n → n ≤ b.size → mapRange ss b.size 0 n = some 0 := by
+    intro n pos le
+    have hit_ : hit 0 ⟨1,0,0,b.size,b.size⟩ = true := by simp [hit,limit]; omega
+    simp [ss,mapRange,hit_,well,translate,limit]; omega
+  let v : View := ⟨.x86,3,0,ss,[],[],[(5,0),(6,0)],none,[],{},[],[],[]⟩
+  have strings_ : v.offset b 0 1 = some 0 := map_ 1 (by decide) (by omega)
+  refine ⟨⟨b,v⟩,⟨rfl,?_,⟨0,0,rfl,map_ _ (by omega) (by omega),by rw [data_]; exact has⟩,fun _ _ => rfl,.inl ⟨rfl,rfl⟩⟩,fun n => ?_,rfl,rfl⟩
+  · simp [v,ss,layoutOk,well,limit]; omega
+  · change (v.string b n).isSome = true
+    unfold View.string
+    rw [show v.tags.lookup 5 = some 0 from rfl]
+    simp only [Option.bind_eq_bind,Option.bind_some,strings_]; rfl
+
+#print axioms stored_exists
+#print axioms paired_all
+#print axioms lists_right
+#print axioms others_right
 #print axioms row_read
 #print axioms offers_right
+#print axioms visible_right
 #print axioms copies_right
 #print axioms asks_right
 end SystemLink.SymbolRows

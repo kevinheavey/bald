@@ -9,9 +9,10 @@ with fresh eager inputs in GNU scan order or LLD depth-first order.
 ## Control and state
 
 [DynRestartSource](../verification/DynRestartSource.lean) contains
-eleven Boolean contracts. [RestartGates](../verification/aeneas/control/RestartGates.lean)
-proves each from the typed Aeneas decision tree for every valuation of
-its live inputs and external predicates. [DynRestart](../verification/DynRestart.lean)
+eleven Boolean contracts. [LldWatch](../verification/aeneas/LldWatch.lean)
+proves that the Rust functions which decide, in `Known`, `stops_early`, `initial_choice` and `Chosen`,
+give what these contracts say. It also proves that `note_lld_pick` and `note_lld_definitions` change
+the state of a watched selection exactly as `apply` does in the model. [DynRestart](../verification/DynRestart.lean)
 proves the initial policy decisions, including direct GNU scan and
 ordered LLD selection. For an arbitrary stream of watched events,
 `firstPick` preserves the first tracked provider and `detected`
@@ -60,12 +61,12 @@ remaining unresolved forced or strong demand.
 
 ## Production comparisons
 
-The [Aeneas check](aeneas.md) extracts the controller and the helpers
-in six Rust crates. [RestartPaths](../verification/aeneas/control/RestartPaths.lean)
-checks all seven retry sites for resetting the attempt, selecting the order
-and passing fresh eager inputs to extraction. It checks the two slot
-stores, report truncation, group pass updates and conflict publications.
-Negative controls reverse the compiler's branches and change typed writes.
+`again` in [the engine](../crates/bald-resolve-extract/src/engine.rs) starts every new attempt but one.
+[RestartCalls](../verification/aeneas/control/RestartCalls.lean) finds the calls by name. It checks that `again`
+forgets the last attempt, makes the final order and starts from eager inputs, and that each decision leads to it.
+The attempt after a library hid more names binds the members anew in between, so its calls are checked one by one. The check also reads
+the two stores that reset a name, and exchanges the outcomes of the decisions to see that it then fails. `forget_exact` proves which
+reports stay.
 
 For the native replay, compile DynRestartSource, DynRestart,
 DynRestartReset and DynRestartOrder after DynArchiveQueue,

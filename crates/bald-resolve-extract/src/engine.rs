@@ -4,7 +4,7 @@ use bald_error::implementation::integer_context as int_context;
 use bald_input_materialize::PreParsed;
 use bald_input_types::FileId;
 use bald_performance_policy::extraction::PRODUCTION as EXTRACTION;
-use bald_resolve_extract_chosen::{Chosen, DrainOrder, forget_attempt};
+use bald_resolve_extract_chosen::{Chosen, forget_attempt};
 use bald_resolve_extract_demand::DemandScan;
 use bald_resolve_extract_expressions as expressions;
 use bald_resolve_extract_held as held;
@@ -19,9 +19,10 @@ use bald_resolve_extract_shadows::DsoShadows;
 use bald_resolve_extract_types::expressions::Provide;
 use bald_resolve_extract_types::{ExtractionInput, ExtractionView, WhyExtract, WhyReferrer, eager_inputs};
 use bald_resolve_extract_walks::lists::MemberLists;
+use bald_resolve_extract_worklist::restarts::{self, Known};
 use bald_resolve_extract_worklist::{
     CodegenSeeds, Worklist, apply_definitions, drop_defined_command_line_seeds, hold_as_needed_libraries,
-    initial_choice, keeps_seed, queue_file_seeds, read_definitions, seed_command_line,
+    initial_choice, keeps_seed, queue_file_seeds, read_definitions, restart_on_conflict, seed_command_line,
 };
 use bald_resolve_lazy_table::{LazyTable, build_lazy_table_query_for_driver};
 use bald_wrap_rename::build_wrap_rename;
@@ -303,7 +304,14 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
     };
     let mut why = why;
     let recorded = why.as_ref().map_or(0, |records| records.len());
-    let compact = globs.is_some() || bald_resolve_extract_worklist::restart_on_conflict() || ld_lld && why.is_some();
+    let known = Known {
+        lld: ld_lld,
+        groups: !group_libraries.passes.is_empty(),
+        loads: load_order,
+        forced: !forced.is_empty(),
+        partitioned: lazy.is_partitioned(),
+    };
+    let stops = restarts::stops_early(globs.is_some(), restart_on_conflict, ld_lld && why.is_some());
     let conditional = ld_lld
         && file_seeds
             .iter()
@@ -347,49 +355,38 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
         chosen.triggers = Some(Vec::new());
         chosen
     };
-    let direct_gnu = !ld_lld
-        && (!group_libraries.passes.is_empty()
-            || load_order
-            || !reads.tracked.is_empty()
+    let script = || {
+        !reads.tracked.is_empty()
             // The first archive member that defines a name an expression reads
             // is wanted even if another name loads a later one.
             || reads.ordinary.iter().any(|read| lazy.entry_by_name(name_hash_keys, read.name.as_bytes()).is_some())
             || !expressions.is_none_or(|p| p.externs.is_empty())
             || conditional_providers
-            || !forced.is_empty()
-            || lazy.is_partitioned()
-                && EXTRACTION.ordered_gnu(live.iter().filter(|&&is_live| !is_live).count(), files.len()));
-    let mut chosen = if direct_gnu {
+    };
+    let large = || EXTRACTION.ordered_gnu(live.iter().filter(|&&is_live| !is_live).count(), files.len());
+    let mut chosen = if known.scans_first(script, large) {
         ordered_gnu(&group_libraries)
     } else {
-        initial_choice(ld_lld, compact || lazy.is_partitioned() || !forced.is_empty() || conditional || load_order)
+        initial_choice(ld_lld, known.compact(stops, conditional))
     };
     if ld_lld && (load_order || globs.is_some() || why.is_some()) {
         chosen.lld_frontiers = Some((0..files.len()).collect());
     }
-    chosen.restart_on_conflict |= chosen.lld_watch();
     let mut selected = extract(par, &link, &lazy, live, &mut chosen, why.as_deref_mut())?;
-    if ld_lld && chosen.lld_conflict() {
-        forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
-        let mut chosen = Chosen::default();
-        chosen.order = DrainOrder::LldDepthFirst;
-        if load_order || globs.is_some() || why.is_some() {
-            chosen.lld_frontiers = Some((0..files.len()).collect());
-        }
-        selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+    let attempt = (par, &*lazy, recorded);
+    if restarts::replays_lld(&chosen, ld_lld) {
+        let frontiers = load_order || globs.is_some() || why.is_some();
+        selected = again(attempt, &link, &mut Chosen::default(), why.as_deref_mut(), &|| {
+            restarts::in_lld_order(frontiers.then(|| (0..files.len()).collect()))
+        })?;
     }
-    if !ld_lld && !chosen.in_order() && (chosen.contested() || !selected.order.is_sorted()) {
-        forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
-        chosen = ordered_gnu(&group_libraries);
-        selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+    if restarts::replays_gnu(&chosen, ld_lld, || selected.order.is_sorted()) {
+        selected = again(attempt, &link, &mut chosen, why.as_deref_mut(), &|| ordered_gnu(&group_libraries))?;
     }
     // References that only a dropped library's definition held back drew
     // their members in after all others: draw them in where they belong.
-    let out_of_order = |chosen: &Chosen<'_>, selected: &Selection| {
-        chosen.missed_late || chosen.released_late && !selected.order.is_sorted()
-    };
     if !ld_lld
-        && (out_of_order(&chosen, &selected)
+        && (restarts::out_of_order(&chosen, || selected.order.is_sorted())
             || held::requires_replay(
                 par,
                 name_hash_keys,
@@ -401,10 +398,8 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
             ))
     {
         let live = selected.live.clone();
-        forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
-        chosen = ordered_gnu(&group_libraries);
         let replay = Link { demand_live: Some(&live), ..link };
-        selected = extract(par, &replay, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+        selected = again(attempt, &replay, &mut chosen, why.as_deref_mut(), &|| ordered_gnu(&group_libraries))?;
     }
     loop {
         let shown = group_libraries.passes.clone();
@@ -414,7 +409,7 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
         let kept: Vec<_> =
             (0..shown.len()).filter(|&i| shown[i].is_none() && group_libraries.passes[i].is_some()).collect();
         if lto.count == 0
-            && (selected.order.is_sorted() || !chosen.released_needed)
+            && restarts::may_stand(&chosen, selected.order.is_sorted())
             && bald_resolve_group_libraries::selection_stands(
                 (name_hash_keys, files, &file_seeds, &lazy),
                 &kept,
@@ -431,15 +426,11 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
             }
             continue;
         }
-        forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
-        chosen = ordered_gnu(&group_libraries);
-        selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
-        if out_of_order(&chosen, &selected) {
+        selected = again(attempt, &link, &mut chosen, why.as_deref_mut(), &|| ordered_gnu(&group_libraries))?;
+        if restarts::out_of_order(&chosen, || selected.order.is_sorted()) {
             let live = selected.live.clone();
-            forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
-            chosen = ordered_gnu(&group_libraries);
             let replay = Link { demand_live: Some(&live), ..link };
-            selected = extract(par, &replay, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+            selected = again(attempt, &replay, &mut chosen, why.as_deref_mut(), &|| ordered_gnu(&group_libraries))?;
         }
     }
     let activation = if ld_lld { None } else { activation::Activation::new(files, &file_seeds) };
@@ -463,9 +454,7 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
         let mut activation_scan = scan.clone();
         let memo = std::cell::RefCell::new(Memo::default());
         if later_reference && !chosen.in_order() {
-            forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
-            chosen = ordered_gnu(&group_libraries);
-            selected = extract(par, &link, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+            selected = again(attempt, &link, &mut chosen, why.as_deref_mut(), &|| ordered_gnu(&group_libraries))?;
         }
         if !selected.load_at.is_empty() {
             activation.eager(par, name_hash_keys, &selected.live, &mut activation_scan);
@@ -549,10 +538,8 @@ pub(super) fn select<'link, T: ExtractionInput<'link>>(
                 break;
             };
             let live = selected.live.clone();
-            forget_attempt(par, &lazy, why.as_deref_mut(), recorded);
-            chosen = ordered_gnu(&group_libraries);
             let replay = Link { demand_live: Some(&live), scan: &actual, ..link };
-            selected = extract(par, &replay, &lazy, eager_inputs(files), &mut chosen, why.as_deref_mut())?;
+            selected = again(attempt, &replay, &mut chosen, why.as_deref_mut(), &|| ordered_gnu(&group_libraries))?;
         }
     }
     if !expression_names.is_empty() || ld_lld && why.is_some() {
@@ -599,6 +586,18 @@ struct Link<'a, 'link, 'table, T, R> {
     parsed_scheduled: &'a [AtomicBool],
     archive_bytes: usize,
     on_parsed: Option<&'a crate::OnParsed<'a, 'link>>,
+}
+/// Forget the last attempt, and select from the inputs alone in the order that `order` then gives.
+fn again<'link, 'table, T: ExtractionInput<'link>, R: Fn(&[u8]) -> Option<&'link [u8]> + Sync>(
+    (par, lazy, recorded): (&bald_par::Par, &'table LazyTable, usize),
+    link: &Link<'_, 'link, 'table, T, R>,
+    chosen: &mut Chosen<'link>,
+    mut why: Option<&mut Vec<WhyExtract<'link>>>,
+    order: &dyn Fn() -> Chosen<'link>,
+) -> Result<Selection> {
+    forget_attempt(par, lazy, why.as_deref_mut(), recorded);
+    *chosen = order();
+    extract(par, link, lazy, eager_inputs(link.files), chosen, why)
 }
 fn extract<'link, 'table, T, R>(
     par: &bald_par::Par,
@@ -845,7 +844,7 @@ where
                 continue;
             }
         }
-        if chosen.needs_restart() || !released {
+        if restarts::ends(chosen, released) {
             if let Some(memo) = memo {
                 memo.borrow_mut().ended(rounds);
             }

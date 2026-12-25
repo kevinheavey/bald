@@ -222,21 +222,38 @@ def Item.find (i : Item) (f : String) : Option Nat := (blocks i.program).findSom
     | _ => false
   if b.ops.any here then some pc else none
 
-def Item.view (i : Item) (events : Array (List String)) (edges : Array (List (Choice × Option (List String)))) : View String where
-  entry := (i.round.bind i.find).getD 0
-  stop pc := i.upto.bind i.find == some pc
+def Item.view (i : Item) (entry : Nat) (stop : Option Nat) (events : Array (List String))
+    (edges : Array (List (Choice × Option (List String)))) : View String where
+  entry := entry
+  stop pc := stop == some pc
   iteration := i.round.isSome
   emit pc _ := events[pc]?.getD []
   onEdge pc c := match (edges[pc]?.getD []).find? (·.1 == c) with | some (_,e) => e | none => some []
+
+/-- The blocks between the start of a view and its end. -/
+def Item.reached (i : Item) (entry : Nat) (stop : Option Nat) : Array Bool := Id.run do
+  let mut seen := i.program.map fun _ => false
+  let mut todo := [entry]
+  for _ in [0:4 * i.program.size + 4] do
+    let pc :: rest := todo | break
+    todo := rest
+    if (seen[pc]?).getD true then continue
+    seen := seen.set! pc true
+    if stop == some pc then continue
+    if let some (some b) := i.program[pc]? then
+      todo := (b.exit.edges.filter fun (c,_) => (i.edge pc c).isSome).map (·.2) ++ todo
+  return seen
 
 /-- Every path through the function gives one of the words, and every word belongs to a path. -/
 def Item.check (i : Item) : Except String Unit := do
   for f in [i.round,i.upto].filterMap id do
     if (i.find f).isNone then throw s!"{i.called}: no call of {f}"
   let i := { i with flag := i.more.bind fun (f,n) => i.findFlag f n }
-  let events := i.program.map fun b => (b.map i.events).getD []
-  let edges := i.program.mapIdx fun pc b => (b.map fun b => b.exit.edges.map fun (c,_) => (c,i.edge pc c)).getD []
-  let some all := traces i.program (i.view events edges) 20000 | throw s!"{i.called}: the paths have no end"
+  let (entry,stop) := ((i.round.bind i.find).getD 0,i.upto.bind i.find)
+  let reached := i.reached entry stop
+  let events := i.program.mapIdx fun pc b => if reached[pc]?.getD false then (b.map i.events).getD [] else []
+  let edges := i.program.mapIdx fun pc b => if !(reached[pc]?.getD false) then [] else (b.map fun b => b.exit.edges.map fun (c,_) => (c,i.edge pc c)).getD []
+  let some all := traces i.program (i.view entry stop events edges) 20000 | throw s!"{i.called}: the paths have no end"
   let taken (w : List String) : Bool := i.known.isEmpty ||
     i.together.any fun row => (w.filterMap fun e => if e.startsWith "?" then some (e.drop 1).toString else none).isPrefixOf row
   let actual := (all.filter taken).map (·.filter (!·.startsWith "?"))

@@ -23,8 +23,8 @@ structure Driver (σ : Type) [bald_args.Foreign σ] where
   /-- Bald puts the directory `base` of `--sysroot` in front of a directory of the command as `bald_input_selection::sysroot_marker` says,
   which makes `own` out of `named`. After the directories `own`, Bald searches its usual ones, whose names are `system`, or none
   after `-nostdlib`. They are below `base` too. Then come the directories `more` of the scripts so far.
-  `bald_input_selection::directory` gives the order. -/
-  search : ∀ files (base : String) (named own system : List String), List.Forall₂ (SysrootMarker.Placed base) named own →
+  `bald_input_selection::directory` gives the order. No file is larger than the memory. -/
+  search : ∀ files, Fits files → ∀ (base : String) (named own system : List String), List.Forall₂ (SysrootMarker.Placed base) named own →
     (system = [] ∨ ∃ a, bald_input_selection.x86_64_dirs = ok a ∧ List.Forall₂ LibraryReference.Bytes a.val system) →
     ∀ more dirs, LibraryDirs.Listed own (system.map (base ++ ·)) more dirs → Search files dirs
   /-- Its reader of library scripts, for a command with the directories `start`. -/
@@ -64,12 +64,12 @@ theorem searches {b : CommandOptions.Bald σ} {own : List String} (x86 : wanted 
     simp
 
 /-- Bald's search, in the directories of the reference. -/
-def Driver.look (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (own : List String) : Searches files where
+def Driver.look (d : Driver σ) {files : Files} (fits : Fits files) (b : CommandOptions.Bald σ) (own : List String) : Searches files where
   base := root b
   closed := b.common.information.no_standard_libraries
   start := own.map (rooted (root b)) ++ (usual b).map (root b ++ ·)
   scripts := d.scripts files _ _ _
-  of more := d.search files (root b) own _ _ (by
+  of more := d.search files fits (root b) own _ _ (by
     rw [List.forall₂_map_right_iff]
     exact List.forall₂_same.mpr fun p _ => SysrootMarker.placed _ p) (by
     unfold usual
@@ -85,7 +85,7 @@ structure Took (d : Driver σ) (files : Files) (args : List String) (b : Command
 
 /-- Bald opens these files for the inputs. -/
 def Found (d : Driver σ) (files : Files) (b : CommandOptions.Bald σ) (dirs : List String) (gs : List Got) : Prop :=
-  ∃ after, Chain (Opened (d.look files b dirs)) [] b.input.inputs.val gs after
+  ∃ (fits : Fits files) (after : _), Chain (Opened (d.look fits b dirs)) [] b.input.inputs.val gs after
 
 /-- Bald reads the options `p.1` and the inputs `p.2`. -/
 def Runs (d : Driver σ) (files : Files) (args : List String) (p : Settings × List (Sequence.Tree Given)) : Prop :=
@@ -168,8 +168,8 @@ theorem Runs.unique {d : Driver σ} {files : Files} {args : List String} {p q : 
   obtain ⟨b,dirs,gs,took,found,made,same⟩ := h
   obtain ⟨b',dirs',gs',took',found',made',same'⟩ := k
   obtain ⟨rfl,rfl⟩ := took.unique took'
-  obtain ⟨_,found⟩ := found
-  obtain ⟨_,found'⟩ := found'
+  obtain ⟨_,_,found⟩ := found
+  obtain ⟨_,_,found'⟩ := found'
   cases all_unique found found'
   exact Prod.ext (same.trans same'.symm) (Except.ok.inj (made.symm.trans made'))
 
@@ -188,9 +188,9 @@ theorem runs (d : Driver σ) {files : Files} {args : List String} {x : LinkRefer
     (LinkReference.Equivalence.native prepared static)
   rw [places] at opened
   have took : Took d files args b s.job.dirs := ⟨⟨raw,rust,expanded,texts,run⟩,dirs⟩
-  obtain ⟨⟨gs,after,found,exists_⟩,same⟩ := opened sized.disk (d.look files b s.job.dirs) (searches x86).symm rfl rfl
+  obtain ⟨⟨gs,after,found,exists_⟩,same⟩ := opened sized.disk (d.look sized.disk b s.job.dirs) (searches x86).symm rfl rfl
   obtain ⟨ts,made⟩ := exists_ (CommandGathered.prepared read prepared static)
-  exact ⟨(settings b args,ts),⟨b,_,gs,took,⟨after,found⟩,made,rfl⟩,same gs after ts found made⟩
+  exact ⟨(settings b args,ts),⟨b,_,gs,took,⟨sized.disk,after,found⟩,made,rfl⟩,same gs after ts found made⟩
 
 /-- **`ArgumentsClaim` for the commands of `Handled`.** The next stages get the files and options
 that the reference reads. -/

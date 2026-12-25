@@ -47,6 +47,8 @@ structure Upto {M K : Type} {n : Std.Usize} (i : ShardInputs n) (sh : Std.Usize)
   found : ∀ (v : Nat) (top : Std.U64), ends[v]? = some top → top.val < limit → ∃ kept, Book kept top.val ∧ Holds m v kept ∧
     ∀ j < k, ∀ x, Takes i sh j x → x.output = v → Found (Place x) x.own.val (words.drop x.start) kept
   align : ∀ j < k, ∀ x, Takes i sh j x → x.own.val ≠ [] → ∃ most, aligns[x.output]? = some most ∧ x.align.val ≤ most.val
+  /-- Each of them is the alignment of a section, or 1. -/
+  given : ∀ a ∈ aligns, a = 1#u64 ∨ a ∈ i.aligns.val
 
 theorem takes_same {n : Std.Usize} {i : ShardInputs n} {sh : Std.Usize} {j : Nat} {x y : Share} (a : Takes i sh j x) (b : Takes i sh j y) : x = y := by
   obtain ⟨id,first,off,ni,h1,h2,h3,h4,h5,h6,h7,h8⟩ := a
@@ -79,7 +81,7 @@ theorem merge_shard_sound {M K : Type} {n : Std.Usize} {inst : SectionMerge M} {
     {Place : Share → Owned K → FragScan → Nat → Bool → Prop} {Holds : M → Nat → List (Owned K) → Prop}
     (honest : Honest inst words limit Ready Place Holds) (sh : Std.Usize) (i : ShardInputs n) (cost : Nat → Nat)
     (ready : ∀ j x, Takes i sh j x → Ready x (cost j)) (room : ((List.range i.tables.val.length).map cost).sum < 2^63)
-    (near : ∀ j x, Takes i sh j x → x.start ≤ Std.Usize.max) (ends aligns : Slice Std.U64) (zero : ∀ top ∈ ends.val, top.val = 0) (m : M) (blank : ∀ v, Holds m v []) :
+    (near : ∀ j x, Takes i sh j x → x.start ≤ Std.Usize.max) (ends aligns : Slice Std.U64) (zero : ∀ top ∈ ends.val, top.val = 0) (ones : ∀ a ∈ aligns.val, a = 1#u64) (m : M) (blank : ∀ v, Holds m v []) :
     Gives (merge_shard inst sh i ends aligns m) fun r =>
       Upto i sh words limit cost Place Holds i.tables.val.length r.1.val r.2.1.val r.2.2 := by
   have sums {a b : Nat} (le : a ≤ b) : ((List.range a).map cost).sum ≤ ((List.range b).map cost).sum := by
@@ -92,9 +94,9 @@ theorem merge_shard_sound {M K : Type} {n : Std.Usize} {inst : SectionMerge M} {
   refine Gives.loops (fun x => ∃ k, k ≤ i.tables.val.length ∧ x.1.start.val = k ∧ x.1.end.val = i.tables.val.length ∧
       Upto i sh words limit cost Place Holds k x.2.1.val x.2.2.1.val x.2.2.2) ?_
     ⟨0,Nat.zero_le _,rfl,by simp,fun v top at_ => by simp [zero top (List.mem_of_getElem? at_)],
-      fun v top at_ _ => ⟨[],trivial,blank v,fun j lt => absurd lt (Nat.not_lt_zero _)⟩,fun j lt => absurd lt (Nat.not_lt_zero _)⟩
-  rintro ⟨range,ends,aligns,m⟩ ⟨k,within,at_,stop,small,found,most⟩
-  dsimp only at at_ stop small found most
+      fun v top at_ _ => ⟨[],trivial,blank v,fun j lt => absurd lt (Nat.not_lt_zero _)⟩,fun j lt => absurd lt (Nat.not_lt_zero _),fun a ma => .inl (ones a ma)⟩
+  rintro ⟨range,ends,aligns,m⟩ ⟨k,within,at_,stop,small,found,most,given⟩
+  dsimp only at at_ stop small found most given
   unfold merge_shard_loop.body
   dsimp only [uncurry]
   refine Gives.step fun x next => ?_
@@ -104,7 +106,7 @@ theorem merge_shard_sound {M K : Type} {n : Std.Usize} {inst : SectionMerge M} {
   cases o with
   | none =>
     obtain rfl : k = i.tables.val.length := by have := over rfl; omega
-    exact Gives.ret ⟨small,found,most⟩
+    exact Gives.ret ⟨small,found,most,given⟩
   | some table =>
     obtain ⟨rfl,lt,next_,same⟩ := go _ rfl
     refine Gives.step fun id id_ => Gives.step fun «section» section_ => Gives.step fun part part_ => ?_
@@ -129,7 +131,7 @@ theorem merge_shard_sound {M K : Type} {n : Std.Usize} {inst : SectionMerge M} {
         exact none_
       simp only [ite_true]
       refine Gives.ret ⟨k+1,by omega,by dsimp only; omega,by dsimp only; rw [same]; exact stop,fun v top here => ?_,fun v top here lim => ?_,
-        fun j lt' x t some_ => ?_⟩
+        fun j lt' x t some_ => ?_,given⟩
       · have := small v top here; omega
       · obtain ⟨kept,book,holds,each⟩ := found v top here lim
         refine ⟨kept,book,holds,fun j lt' x t eq => ?_⟩
@@ -190,7 +192,7 @@ theorem merge_shard_sound {M K : Type} {n : Std.Usize} {inst : SectionMerge M} {
           · cases here
         · rename_i ne
           exact .inr ⟨fun eq => ne eq.symm,here⟩
-      refine ⟨k+1,by omega,by dsimp only; omega,by dsimp only; rw [same]; exact stop,fun v t here => ?_,fun v t here lim => ?_,fun j lt' y ty some_ => ?_⟩
+      refine ⟨k+1,by omega,by dsimp only; omega,by dsimp only; rw [same]; exact stop,fun v t here => ?_,fun v t here lim => ?_,fun j lt' y ty some_ => ?_,fun a ma => ?_⟩
       · rcases now v t here with ⟨_,rfl⟩ | ⟨_,here⟩
         · omega
         · have := small v t here; omega
@@ -228,6 +230,14 @@ theorem merge_shard_sound {M K : Type} {n : Std.Usize} {inst : SectionMerge M} {
           refine ⟨_,by rw [set_.2,List.getElem?_set_self (List.getElem?_eq_some_iff.mp old_).1],?_⟩
           rw [max_val]
           exact Nat.le_max_right ..
+      · dsimp only at ma
+        rw [set_.2] at ma
+        rcases List.mem_or_eq_of_mem_set ma with ma | rfl
+        · exact given a ma
+        · unfold core.cmp.impls.OrdU64.max
+          split
+          · exact given old (List.mem_of_getElem? old_)
+          · exact .inr (List.mem_of_getElem? align_)
 
 /-! ## Both kinds of tables
 

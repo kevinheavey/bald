@@ -48,12 +48,6 @@ control_extract() {
         xargs -P "$jobs" -n 1 bash -ec 'compile "$1"' _
 }
 
-control_restart_gates() {
-    local modules=(DynRestartSource RestartGates)
-    audit_modules RestartGates direct_eq compact_eq small_eq depth_eq permission_eq early_eq \
-        lldReplay_eq gnuReplay_eq reverseLoad_eq provider_eq finish_eq
-}
-
 control_shard_guards() {
     local modules=(DynShardMir ShardGuards)
     audit_modules ShardGuards fast_eq exact_eq
@@ -108,7 +102,7 @@ global_record_inputs() {
 control_check() {
     global_record_inputs
     local jobs=${LEAN_NUM_THREADS:-3}
-    cp "$v"/Dyn{RestartSource,ShardMir,ImportsMir,LayoutMir,EmitMir,FlowMir,HeadersRust,ScratchMir}.lean .
+    cp "$v"/Dyn{ShardMir,ImportsMir,LayoutMir,EmitMir,FlowMir,HeadersRust,ScratchMir}.lean .
     python3 "$root/scripts/aeneas-lean-parallel.py" --lean "$lean" --jobs "$jobs" \
         --flag=-DwarningAsError=true \
         Decision BooleanChanges Scalar ByteCases \
@@ -116,7 +110,7 @@ control_check() {
         ElfExpr PltFields RelaFields DynHeadersRust DynScratchMir
     local modules=(DeferredSites)
     audit_modules DeferredSites record_eq report_eq
-    run_wave header_layout scan_locations control_restart_gates lto_resolution control_shard_guards
+    run_wave header_layout scan_locations lto_resolution control_shard_guards
     # These checks only read the compiled modules. Keep each Lean process
     # independent so a failed proof or mutation test fails the whole batch.
     printf '%s\n' Movement Selection Retention Planner \
@@ -124,7 +118,7 @@ control_check() {
         Records Wire WireSwap MergeLookup MergePacking BackendRoutes AuthPaths \
         ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
         GlobalRecords GlobalRecordRoutes GlobalEffectsChecks GlobalSourceChecks GlobalInvocationChecks \
-        Provider OrderKey OrderSort PltRisc PltWords PltI386 RestartPaths |
+        Provider OrderKey OrderSort PltRisc PltWords PltI386 |
         xargs -P "$jobs" -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _
 }
 
@@ -181,6 +175,7 @@ calls_by_name() (
 
 gc_calls() { calls_by_name gc GcCalls; }
 dispatch_calls() { calls_by_name dispatch DispatchCalls LinkDispatchMir; }
+restart_calls() { calls_by_name restart RestartCalls; }
 transaction_calls() { calls_by_name transaction TransactionCalls LinkTransactionMir LinkRollbackMir LinkMappedMir; }
 
 translate() {
@@ -1872,7 +1867,7 @@ fi
 # The reference suite supplies its own placement, archive and COMDAT prerequisites.
 proofs=(wire_and_backend plt_arch requirements placement merge_sections
     archive_selection spans_proofs tls_layout provider_order
-    retention selection movement script_parser driver_routes gc_calls dispatch_calls transaction_calls)
+    retention selection movement script_parser driver_routes gc_calls dispatch_calls restart_calls transaction_calls)
 if [[ ${2-} == --control ]]; then
     run_wave "${proofs[@]}"
 else

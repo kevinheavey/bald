@@ -9,7 +9,7 @@ set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
 open _root_.bald_layout_bin_merge_dedup (next_range at_slice slice_mut to_words small_size)
 open bald_layout_merge_types (OutputSectionId OutputSection)
-open bald_layout_bin_merge_names (MergeNameId)
+open bald_layout_bin_merge_finish.bald_layout_bin_merge_names (MergeNameId)
 
 variable {σ : Type} [Foreign σ] [Calls σ]
 

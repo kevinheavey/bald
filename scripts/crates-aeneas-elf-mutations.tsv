@@ -43,6 +43,12 @@ Payloads	output-dyn-symbols	src/lib.rs	if !string_range.is_empty() {	if string_r
 PayloadRange	output-dyn-symbols	src/lib.rs	if end > output_len {	if end > output_len + 1 {	[some (20, 28), none]	[some (20, 28), some (20, 28)]	DynamicPayload	ranged
 ImportKind	output-dyn-entry	src/lib.rs	if sym_type == STT_GNU_IFUNC && shndx == SHN_UNDEF	if sym_type == STT_GNU_IFUNC && shndx != SHN_UNDEF	some 2	some 10	DynamicRows	imported
 ScriptThread	output-dyn-entry	src/lib.rs	if script.is_some_and(|(kind, _)| kind == STT_TLS) {	if script.is_some_and(|(kind, _)| kind != STT_TLS) {	some true	some false	LinkerRows	linked
+CopiedValue	output-dyn-entry	src/lib.rs	Some(&(address, shndx, _)) => (shndx, address, size),	Some(&(_, shndx, _)) => (shndx, assigned.resolved_value(), size),	some true	some false	CopiedRows	copied
+UndefinedValue	output-dyn-entry	src/lib.rs	undefined_type(sym_type, SHN_UNDEF), SHN_UNDEF, 0, 0)	undefined_type(sym_type, SHN_UNDEF), SHN_UNDEF, 0, 1)	some true	some false	CopiedRows	undefined
+LinkerKind	output-dyn-entry	src/lib.rs	script.map_or(STT_NOTYPE, |(kind, _)| kind)	script.map_or(STT_OBJECT, |(kind, _)| kind)	some true	some false	LinkerRows	type_is
+LinkerBinding	output-dyn-entry	src/lib.rs	None => STB_GLOBAL,	None => STB_WEAK,	some true	some false	LinkerRows	binding_is
+IndirectKind	output-dyn-entry	src/lib.rs	(info & 0xf0) | STT_FUNC	(info & 0xf0) | STT_OBJECT	some true	some false	IndirectRows	indirect
+WeakBinding	output-dyn-entry	resolve-types:src/lib.rs	(RANK_WEAK, STB_GLOBAL) => (STB_WEAK << 4)	(RANK_WEAK, STB_GLOBAL) => (STB_GLOBAL << 4)	some true	some false	RowConditions	defined_offers
 RaggedSparse	ragged-table	src/lib.rs	self.positions.sort_unstable();	let _ = count;	[(0, 0), (2, 0)]	[(2, 0), (0, 0)]	RaggedOrder	positions_in_order
 RaggedDense	ragged-table	src/lib.rs	marked.then_some((row, column))	marked.then_some((column, row))	[(0, 0), (0, 1), (2, 0), (2, 1)]	[(0, 0), (1, 0), (0, 2), (1, 2)]	RaggedOrder	positions_in_order
 INIT9	input-cache-io	src/read_candidate.rs	Ok(0) => return None	Ok(0) => return Some(data)	some none	some (some [7])	ExactRead	read_exact
@@ -411,6 +417,20 @@ PickFirst	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	.min_by_key(|me
 PickOnly	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	return self.slots.metadata(entry.ordinal.index()).real_member;	return Some(self.slots.metadata(entry.ordinal.index()).any_member);	(some 3, some none)	(some 3, some (some 3))	ProviderPick	pick_only
 PickUpgrade	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	self.pick_among(entry, referrer, |provider| provider.strong)	self.pick_among(entry, referrer, |provider| provider.strong.or(Some(provider.member)))	[some (some 2), some (some 2), some (some 3)]	[some (some 1), some (some 1), some (some 3)]	ProviderPick	pick_upgrade
 SeedPlain	resolve-extract-pipeline	resolve-lazy-table:src/lib.rs	if upgrade_common { self != Self::Real } else { !self.is_defined() }	if upgrade_common { self != Self::Real } else { self != Self::Real }	[some true, some false, some false, some false]	[some true, some true, some true, some false]	SeedNeeds	keeps_exact
+FirstOrder	resolve-extract-worklist	src/lib.rs	let lld_order = ld_lld && compact;	let lld_order = ld_lld || compact;	[some ("depth", false), some ("watched", true), some ("guess", true), some ("guess", false)]	[some ("depth", false), some ("depth", false), some ("depth", false), some ("guess", false)]	LldWatch	initial_exact
+ScansFirst	resolve-extract-worklist	src/restarts.rs	self.partitioned && large()	self.partitioned || large()	some false	some true	LldWatch	scans_exact
+Compact	resolve-extract-worklist	src/restarts.rs	|| conditional || self.loads	|| conditional && self.loads	some true	some false	LldWatch	compact_exact
+EarlyStop	resolve-extract-worklist	src/restarts.rs	globs || host() || lld_report	globs || host() && lld_report	[some true, some true]	[some false, some false]	LldWatch	stops_exact
+PickBack	resolve-extract-worklist	resolve-extract-chosen:src/lib.rs	member < last	member <= last	[some (false, some 5, [(7, 3)]), some (true, some 4, [(7, 3)])]	[some (true, some 5, [(7, 3)]), some (true, some 4, [(7, 3)])]	LldWatch	pick_exact
+PickDefined	resolve-extract-worklist	resolve-extract-chosen:src/lib.rs	pick != member || name.definition_state(lazy) != Definition::None	pick != member || name.definition_state(lazy) == Definition::None	[some (false, some 6, [(8, 6), (7, 3)]), some (true, some 6, [(8, 6), (7, 3)]), some (true, some 6, [(7, 3)])]	[some (true, some 6, [(8, 6), (7, 3)]), some (false, some 6, [(8, 6), (7, 3)]), some (true, some 6, [(7, 3)])]	LldWatch	pick_exact
+DefinesPicked	resolve-extract-worklist	resolve-extract-chosen:src/lib.rs	.is_some_and(|&pick| pick != member)	.is_some_and(|&pick| pick == member)	[true, false]	[false, true]	LldWatch	definitions_exact
+NeedsRestart	resolve-extract-worklist	resolve-extract-chosen:src/lib.rs	if self.lld_watch() { self.lld_conflict() } else { self.contested() }	if self.lld_watch() { self.contested() } else { self.lld_conflict() }	[some true, some false]	[some false, some true]	LldWatch	restart_exact
+EndsStep	resolve-extract-worklist	src/restarts.rs	chosen.needs_restart() || !released	chosen.needs_restart() || released	[some true, some false, some true]	[some false, some true, some true]	LldWatch	ends_exact
+MayStand	resolve-extract-worklist	src/restarts.rs	sorted || !chosen.released_needed	sorted && !chosen.released_needed	[some true, some false]	[some false, some false]	LldWatch	may_stand_exact
+ReplaysLld	resolve-extract-worklist	src/restarts.rs	lld && chosen.lld_conflict()	lld || chosen.lld_conflict()	[some false, some false]	[some true, some true]	LldWatch	replays_lld_exact
+ReplaysGnu	resolve-extract-worklist	src/restarts.rs	(chosen.contested() || !sorted())	(chosen.contested() && !sorted())	[some true, some false]	[some false, some false]	LldWatch	replays_gnu_exact
+LateOrder	resolve-extract-worklist	src/restarts.rs	chosen.released_late && !sorted()	chosen.released_late && sorted()	[some true, some false]	[some false, some true]	LldWatch	out_of_order_exact
+ForgetReports	resolve-extract-worklist	resolve-extract-chosen:src/lib.rs	records.truncate(recorded);	records.truncate(recorded + 1);	some (some [4])	some (some [4, 5])	LldWatch	forget_exact
 SeedUpgrade	resolve-extract-pipeline	resolve-extract-worklist:src/lib.rs	entry.definition_state(lazy).needs_provider(entry.upgrade_common)	entry.definition_state(lazy).needs_provider(false)	[some true, some true, some true, some false]	[some true, some false, some false, some false]	SeedNeeds	keeps_exact
 SeedHidden	resolve-extract-pipeline	resolve-extract-worklist:src/lib.rs	return entry.entry.regular_state(lazy).needs_provider(false);	return entry.entry.regular_state(lazy).needs_provider(true);	[some true, some false, some false, some false]	[some true, some true, some true, some false]	SeedNeeds	keeps_exact
 MEM2	layout-assign-symbols	src/lib.rs	self.order[p]	self.order[self.order.len() - 1 - p]	some 0	some 3	SymbolRuns	take_exact
@@ -548,6 +568,8 @@ NameOrder	layout-default-names	src/lib.rs	section_prefix(name, &OUTPUT.data_rel_
 NameKind	layout-default-names	src/lib.rs	b"tb" => Some(Collected::Tbss)	b"tb" => Some(Collected::Tdata)	[".tbss", ".text", ".gnu.linkonce.q.x"]	[".tdata", ".text", ".gnu.linkonce.q.x"]	OutputNames	collector_exact
 StubName	layout-default-names	src/lib.rs	if name == b".stub" {	if name == b".stuc" {	[".text", ".stub.x", ".gnu_extab", "none"]	[".stub", ".stub.x", ".gnu_extab", "none"]	GnuNames	gnu_exact
 LegacyList	layout-bin-names	src/lib.rs	if name[1] == b'c' {	if name[1] == b'd' {	[".init_array", ".fini_array", ".text", ".data"]	[".fini_array", ".init_array", ".text", ".data"]	OrphanNames	orphan_exact
+FoldedCtors	layout-bin-chunks	layout-bin-names:src/lib.rs	b".init_array" => (b".ctors"	b".init_array" => (b".dtors"	[some 14, some 15]	[some 1, some 15]	FoldedNames	folded_exact
+FilledType	layout-bin-chunks	src/lookup.rs	self.merge_type(chunk, input.section);	let _ = input.section;	some 1	some 7	RunTypes	fill_type
 ClassHigh	layout-bin-chunks	src/lib.rs	high: (rel >> 32) as u32	high: 0	some (7, 6442450945)	some (7, 2147483649)	ClassWords	read_back
 KeyRule	layout-bin-chunks	src/lookup.rs	u64::from(spec.get()) + 1)	u64::from(spec.get()))	[some 0, some 1]	[some 0, some 0]	ChunkKeys	keys_exact
 KeyClass	layout-bin-chunks	src/lookup.rs	(u64::from(class) << 32)	(u64::from(class) << 31)	[some 4294967296, some 2147483648]	[some 2147483648, some 2147483648]	ChunkKeys	keys_exact
@@ -569,6 +591,10 @@ InitNames	layout-bin-constructors	src/lib.rs	Some(Equal) if !sort_names && a == 
 InitDefault	layout-bin-constructors	src/lib.rs	Some(Equal) if !sort_names && a == InitPriority::GNU_DEFAULT => Equal	Some(Equal) if sort_names => Equal	some [4, 3, 1, 2]	some [4, 3, 2, 1]	ConstructorSort	sort_exact
 InitDigits	layout-script-input-order	src/lib.rs	if !digit.is_ascii_digit() {	if digit < b'0' {	[some 101, some 101, none, none]	[some 101, some 101, some 59, none]	InitPriorities	decimal_exact
 InitLegacy	layout-script-input-order	src/lib.rs	65535u64.wrapping_sub(value)	65536u64.wrapping_sub(value)	[some 101, some 65534, some 7]	[some 102, some 65535, some 7]	InitPriorities	priority_exact
+SortNames	layout-script-input-order	src/lib.rs	if reverse { b.0.cmp(a.0) } else { a.0.cmp(b.0) }	if reverse { a.0.cmp(b.0) } else { b.0.cmp(a.0) }	[some (Ordering.lt), some (Ordering.gt)]	[some (Ordering.gt), some (Ordering.lt)]	SectionSorts	order_exact
+SortAligned	layout-script-input-order	src/lib.rs	let by_alignment = || b.1.cmp(&a.1);	let by_alignment = || a.1.cmp(&b.1);	[some (Ordering.gt), some (Ordering.gt)]	[some (Ordering.lt), some (Ordering.lt)]	SectionSorts	order_exact
+SortBoth	layout-script-input-order	src/lib.rs	SortKind::ByNameThenAlignment => by_name(false).then_with(by_alignment)	SortKind::ByNameThenAlignment => by_name(true).then_with(by_alignment)	[some (Ordering.lt), some (Ordering.gt)]	[some (Ordering.gt), some (Ordering.gt)]	SectionSorts	order_exact
+SortLld	layout-script-input-order	src/lib.rs	inner.map_or(std::cmp::Ordering::Equal, compare).reverse()	inner.map_or(std::cmp::Ordering::Equal, compare)	[some (Ordering.gt), some (Ordering.lt)]	[some (Ordering.lt), some (Ordering.lt)]	SectionSorts	order_exact
 ScanClass	reloc-scan-x86-64-classes	src/lib.rs	set!(full[index], RC_FULL, RK_NONE);	set!(full[index], RC_FULL, RK_DIRECT);	some [some 17, some 49, some 9, some 113]	some [some 17, some 49, some 25, some 113]	ScanClasses	static_class
 ScanTable	reloc-scan-x86-64-classes	src/lib.rs	&tables[pie as usize][shared as usize]	&tables[shared as usize][pie as usize]	[some 97, some 101, some 17]	[some 97, some 17, some 101]	ScanClasses	classes_exact
 ScanWord	reloc-scan-x86-64-classes	src/lib.rs	if shared { RK_ABSREF } else { RK_ABSDIRECT }	if shared { RK_DIRECT } else { RK_ABSDIRECT }	some 35	some 19	ScanClasses	every_table
@@ -990,3 +1016,4 @@ GotRecordPacked	output-dyn-records	src/got.rs	if packed {	if !packed {	some 0	so
 GotRecordImport	output-dyn-records	src/got.rs	self.imports.contains(&global) ||	self.imports.contains(&global) &&	some 0	some 4096	GotRecords	recorded
 GotRecordFixed	output-dyn-records	src/got.rs	bald_reloc_scan::GF_BASE_REL == 0	bald_reloc_scan::GF_BASE_REL != 0	some 0	some 4096	GotRecords	recorded
 GotRecordAddend	output-dyn-records	src/got.rs	value.wrapping_add(addend as u64)	value.wrapping_sub(addend as u64)	some 4104	some 4088	GotRecords	recorded
+StatementPlaces	gnu-default-order	src/lib.rs	2 * index as u8 + 1,	2 * index as u8,	[some 0, some 2, some 4, some 1]	[some 0, some 2, some 4, some 0]	StatementOrder	tie_exact

@@ -27,7 +27,7 @@ The verdict is a first reading until a row says "gone". "Covered" means that a n
 | `MergePacking`, `MergeLookup` | Each input section gets its output section, its offset and its padding | 10 | Covered: `ChunkPlaces`, `ChunkTypes`, `OffsetAssign`, `StoreInput`, `CodeFill`, `SlotRung` |
 | `PlacementScript`, `HeaderFloor` | A script's layout is accepted only when nothing moves any more and the header table fits | 9 | Gone: `HeaderRounds`, `DynOperators`, and tests for long chains of counters and the carry-over of MEMORY regions |
 | `ShardInit`, `ShardSlots`, `ShardSpelling`, `ShardWorker`, `ShardBinding`, `Occurrences` | Each name gets one entry in the table of globals, written before it is read | 7 | `ShardBinding` is covered by `SymbolStep`. Rewrite the rest, which would prove what `ShardWalk` assumes |
-| `RestartGates`, `RestartPaths` | Archive members are selected again when a parallel choice was wrong | 7 | Rewrite |
+| `RestartGates`, `RestartPaths` | Archive members are selected again when a parallel choice was wrong | 7 | Gone: `LldWatch` and `RestartCalls` |
 | `Global*` (25 modules), `Control*` (4) | A symbol gets the address of its definition, also in the parallel and the fast path | 6 | Values are covered by `GlobalValues`. Rewrite the fast path and the choice between the paths |
 | `Tls` | Thread-local offsets and the header of the thread-local block | 6 | Probably covered: `HeaderRows`, `ApplyTls` and the proofs of `tls_layout_in` |
 | `Allocation` | An incremental link reuses the smallest free room that fits | 5 | Gone: `RoomChoice` |
