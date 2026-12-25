@@ -2306,6 +2306,10 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   block and the thread pointer are those of its thread-local segment. An optional name that nothing defines counts as address 0 in the code for the relocations and as missing in the code for the
   stored words; both give the same word. [GotWords](../verification/aeneas/GotWords.lean) has the claim's side, also for addresses: which relocation or number makes a word right. By `listed`,
   a relocation of the file fills its word unless a copy goes to the same address.
+- [GotRecords](../verification/aeneas/GotRecords.lean) is about words of the GOT with addresses in the file on x86-64 (`got::Slots::recorded` in `bald-output-dyn-records`). By `recorded`, a
+  word gets a relocation of its own exactly if its target's address moves with the file, no relocation by name sets the word and it is not in the packed table; the addend is the target's
+  address. By `moved`, the word then holds what the claim asks for (`Spots.holds`), if the file has this relocation or the packed table has the word. Not shown: that the scan sets the
+  flags as the claim's `immobile` wants (123), that the loop in `write_relative` puts these relocations into the file, and which words the packed table has.
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in
