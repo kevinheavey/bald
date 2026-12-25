@@ -161,43 +161,38 @@ fn piece_offset(at: u64, n: usize) -> u64 {
     at + (n * PIECE) as u64
 }
 
-// Share a sweep step with the proof's indexed observation of `alone`.
-// The farthest-reaching prior write is the only one we may still have
-// to mark. All others ending after this start already met that write.
-macro_rules! extend_sweep {
-    ($alone:ident, $reach:ident, $furthest:ident, $i:ident, $at:expr, $len:expr) => {{
-        if $at < $reach {
-            $alone[$i] = false;
-            $furthest.into_iter().for_each(|other: usize| $alone[other] = false);
-        }
-        if $at + $len as u64 > $reach {
-            ($reach, $furthest) = ($at + $len as u64, Some($i));
-        }
-    }};
-}
-
-// The production iterators also operate on the proof's stack-backed
-// rows. Only isolated pieces can enter the parallel executor.
-macro_rules! isolated_pieces {
-    ($writes:expr, $alone:ident) => {{
-        let apart = $writes.iter().zip(&$alone).filter(|(_, alone)| **alone).map(|(write, _)| write);
-        apart.flat_map(|(at, bytes)| {
-            bytes.chunks(PIECE).enumerate().map(move |(n, piece)| (piece_offset(*at, n), piece))
-        })
-    }};
-}
-
-macro_rules! store_overlaps {
-    ($writes:expr, $alone:ident, $put:ident) => {{
-        let met = $writes.iter().zip(&$alone).filter(|(_, alone)| !**alone);
-        met.into_iter().try_for_each(|((at, bytes), _)| $put(bytes, *at))
-    }};
-}
-
 #[inline]
 fn write_fits(length: usize, at: u64, size: usize) -> bool {
     let end = usize::try_from(at).ok().and_then(|at| at.checked_add(size));
     !end.is_none_or(|end| end > length)
+}
+
+/// Which of the `writes` meet no other one, or `None` if one ends after
+/// `length`, the length of the file.
+fn alone(writes: &[(u64, Vec<u8>)], length: usize) -> Option<Vec<bool>> {
+    let mut by_place: Vec<usize> = (0..writes.len()).collect();
+    by_place.sort_unstable_by_key(|&i| writes[i].0);
+    let mut alone = vec![true; writes.len()];
+    // One that starts before the furthest end so far meets the write that
+    // reached it. That is the only earlier one that may still have to be
+    // marked: any other that ends after this start already met it.
+    let (mut reach, mut furthest) = (0, 0);
+    for i in by_place {
+        let (at, size) = (writes[i].0, writes[i].1.len());
+        // Check the complete range before computing its end.
+        if !write_fits(length, at, size) {
+            return None;
+        }
+        if at < reach {
+            alone[i] = false;
+            alone[furthest] = false;
+        }
+        let end = at + size as u64;
+        if end > reach {
+            (reach, furthest) = (end, i);
+        }
+    }
+    Some(alone)
 }
 
 // Keep the admission check and the raw copy together. This macro
@@ -253,28 +248,22 @@ impl Writes {
         put: &(dyn Fn(&[u8], u64) -> std::io::Result<()> + Sync),
     ) -> std::io::Result<()> {
         use rayon::iter::ParallelIterator as _;
-        let mut by_place: Vec<usize> = (0..self.bytes.len()).collect();
-        by_place.sort_unstable_by_key(|&i| self.bytes[i].0);
-        // One that starts before the furthest end so far meets the write
-        // that reached it; any other it meets met one such itself.
-        let mut alone = vec![true; self.bytes.len()];
-        let (mut reach, mut furthest) = (0u64, None);
-        for &i in &by_place {
-            let (at, bytes) = &self.bytes[i];
-            // Check the complete range before computing its end or
-            // dispatching any piece. Keep the check at the raw copy too.
-            if !write_fits(length, *at, bytes.len()) {
-                return Err(std::io::Error::other("a write is past the end of the output"));
-            }
-            extend_sweep!(alone, reach, furthest, i, *at, bytes.len());
-        }
-        let pieces: Vec<(u64, &[u8])> = isolated_pieces!(self.bytes, alone).collect();
+        // Nothing is dispatched before every range was checked. The raw copy
+        // checks its own too.
+        let Some(alone) = alone(&self.bytes, length) else {
+            return Err(std::io::Error::other("a write is past the end of the output"));
+        };
+        let apart = self.bytes.iter().zip(&alone).filter(|(_, alone)| **alone).map(|(write, _)| write);
+        let pieces: Vec<(u64, &[u8])> = apart
+            .flat_map(|(at, bytes)| bytes.chunks(PIECE).enumerate().map(|(n, piece)| (piece_offset(*at, n), piece)))
+            .collect();
         if pieces.iter().map(|(_, piece)| piece.len()).sum::<usize>() < 2 * PIECE {
             pieces.iter().try_for_each(|(at, piece)| put(piece, *at))?;
         } else {
             par.iter(&pieces).try_for_each(|(at, piece)| put(piece, *at))?;
         }
-        store_overlaps!(self.bytes, alone, put)
+        let mut met = self.bytes.iter().zip(&alone).filter(|(_, alone)| !**alone);
+        met.try_for_each(|((at, bytes), _)| put(bytes, *at))
     }
 }
 
