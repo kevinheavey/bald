@@ -22,6 +22,7 @@ bald-elf-replace-object.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-plan.workspace = true
 bald-elf-replace-state.workspace = true
+bald-elf-replace-symtab-rows.workspace = true
 rayon.workspace = true
 rustc-hash.workspace = true
 

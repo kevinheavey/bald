@@ -208,57 +208,31 @@ pub fn rewrite(
         .flat_map(|(_, old)| old.globals.iter().filter(|(_, pin)| pin.shared))
         .map(|(name, pin)| (name.as_slice(), pin.address))
         .collect();
-    let left = |symbol: &Symbol| {
-        let name = string(strings, symbol.name).unwrap_or_default();
-        shared.get(name) == Some(&symbol.value)
-            && !plan.defined.iter().any(|names| names.get(name).is_some_and(|now| now.address == symbol.value))
-    };
-    let replaced = |symbol: &Symbol, touched: bool| {
-        symbol.in_section()
-            && !matches!(symbol.kind(), STT_FILE | STT_SECTION)
-            && if !shared.is_empty() && symbol.kind() != STT_TLS && left(symbol) {
-                true
-            } else if symbol.kind() == STT_TLS && plan.template.is_some() {
-                // Every object with thread-local data is laid out again.
-                true
-            } else if symbol.kind() == STT_TLS {
-                let address = image.addressed(*symbol).value;
-                (image.tls.is_some_and(|tls| address < tls.initialized) && in_old(address))
-                    || objects.iter().enumerate().any(|(k, (object, old))| {
-                        old.present.is_none()
-                            && object.symbols.iter().enumerate().any(|(i, new)| {
-                                new.kind() == STT_TLS
-                                    && new.in_section()
-                                    && object.symbol_name(i) == string(strings, symbol.name).unwrap_or_default()
-                                    && plan.objects[k]
-                                        .address
-                                        .get(new.shndx as usize)
-                                        .copied()
-                                        .flatten()
-                                        .is_some_and(|base| base + new.value == address)
-                            })
+    let thread_local = |symbol: &Symbol| {
+        // Every object with thread-local data is laid out again.
+        if plan.template.is_some() {
+            return true;
+        }
+        let address = image.addressed(*symbol).value;
+        (image.tls.is_some_and(|tls| address < tls.initialized) && in_old(address))
+            || objects.iter().enumerate().any(|(k, (object, old))| {
+                old.present.is_none()
+                    && object.symbols.iter().enumerate().any(|(i, new)| {
+                        new.kind() == STT_TLS
+                            && new.in_section()
+                            && object.symbol_name(i) == string(strings, symbol.name).unwrap_or_default()
+                            && plan.objects[k]
+                                .address
+                                .get(new.shndx as usize)
+                                .copied()
+                                .flatten()
+                                .is_some_and(|base| base + new.value == address)
                     })
-                    || objects.iter().any(|(_, old)| {
-                        old.present.is_none()
-                            && old.tls.iter().any(|&(at, size)| at <= address && address < at.saturating_add(size))
-                    })
-            } else if !touched && again.is_empty() {
-                // In an ordinary edit only a handful of old ranges move.
-                // No folded input can name the remaining entries again.
-                false
-            } else {
-                let name = string(strings, symbol.name).unwrap_or_default();
-                (touched || again.contains(&(name, symbol.value))) && {
-                    if symbol.binding() == STB_LOCAL {
-                        // Full links localize hidden globals. Retire their old
-                        // entries too, rather than append a second definition.
-                        // So does a jump's, which this patch names anew.
-                        locals.contains(name) || globals.contains(name) || jumps::names(name)
-                    } else {
-                        globals.contains(name)
-                    }
-                }
-            }
+            })
+            || objects.iter().any(|(_, old)| {
+                old.present.is_none()
+                    && old.tls.iter().any(|&(at, size)| at <= address && address < at.saturating_add(size))
+            })
     };
     // A global the image holds as a local stays one, with the visibility
     // the link wrote: its script made it local, or another object's view
@@ -297,54 +271,24 @@ pub fn rewrite(
     let frames: Vec<bool> =
         (0..image.elf.sections.len()).map(|i| image.elf.section_name(i) == Some(b".eh_frame".as_slice())).collect();
     let section_of = headers::section_of(image, state);
-    // Each of the image's symbols is kept, or goes, by itself: every core
-    // reads its share of a table of a million.
-    let keep = |symbol: &Symbol, global: bool| -> Result<Option<Symbol>, String> {
-        let ordinary = symbol.in_section() && symbol.kind() != STT_TLS;
-        let named = || empty.contains(&(string(strings, symbol.name).unwrap_or_default(), symbol.value));
-        let touched = ordinary && (in_old(symbol.value) || !empty.is_empty() && named());
-        if replaced(symbol, touched) {
-            return Ok(None);
-        }
-        if symbol.shndx == 0
-            && global
-            && symbol.binding() == bald_elf_types::STB_WEAK
-            && bindings
-                .rebound
-                .is_some_and(|names| string(strings, symbol.name).is_some_and(|name| names.contains_key(name)))
-        {
-            return Ok(None);
-        }
-        // An import the patch takes out is named with its version here.
-        if symbol.shndx == 0 && !bindings.unimported.is_empty() {
-            let name = string(strings, symbol.name).unwrap_or_default();
-            let name = name.split(|&byte| byte == b'@').next().unwrap_or_default();
-            if bindings.unimported.iter().any(|goes| goes == name) {
-                return Ok(None);
-            }
-        }
-        let mut kept = *symbol;
-        // A name another input gave data the patch moves (a script's or
-        // `--defsym`'s alias) would be left behind.
-        let left = |&(_, at, room): &(Vec<u8>, u64, u64)| at <= kept.value && kept.value - at < room;
-        if global && ordinary && plan.moved.iter().any(left) {
-            let name = string(strings, symbol.name).unwrap_or_default();
-            // So are the bounds a RISC-V link defines, and the address its
-            // global pointer holds.
-            let riscv = image.elf.header.machine == bald_elf_types::EM_RISCV
-                && matches!(name, b"__DATA_BEGIN__" | b"__SDATA_BEGIN__" | b"__BSS_END__" | b"__global_pointer$");
-            if !bald_elf_reserved_symbols::is_linker_defined(name) && !riscv {
-                return Err(format!("{} names data that moves", String::from_utf8_lossy(name)));
-            }
-        }
-        // A thread-local symbol's value is an offset in the template.
-        if ordinary && (touched || frames.get(kept.shndx as usize) == Some(&true)) {
-            // Padding after an output section can legitimately own symbols.
-            // Only changed ranges and rebuilt unwind data need a new owner.
-            kept.shndx = section_of(kept.value);
-        }
-        Ok(Some(kept))
+    let rows = bald_elf_replace_symtab_rows::Rows {
+        strings,
+        old: &replaced_spans,
+        globals: &globals,
+        locals: &locals,
+        empty: &empty,
+        shared: &shared,
+        again: &again,
+        defined: &plan.defined,
+        moved: &plan.moved,
+        rebound: bindings.rebound,
+        unimported: bindings.unimported,
+        frames: &frames,
+        riscv: image.elf.header.machine == bald_elf_types::EM_RISCV,
+        thread_local,
+        section_of: &section_of,
     };
+    let keep = |symbol: &Symbol, global: bool| rows.keep(symbol, global);
     let spare: usize = objects.iter().map(|(object, _)| object.symbols.len()).sum();
     let kept = |symbols: &[Symbol], global: bool| retained::retained(par, symbols, global, spare, &keep);
     let (were_local, were_global) = old.split_at(first_global.max(1).min(old.len()));
