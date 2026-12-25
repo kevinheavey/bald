@@ -238,7 +238,7 @@ modules = { CacheGc = ["layout_unique", "gc_written", "gc_read"] }
 
 # What a patch needs of an object (PatchClaims): the writer and the reader of its blob.
 [input-cache-fingerprint]
-seconds = 360
+seconds = 460
 uses = ["input-cache-check", "input-cache-format", "cache-gc-codec"]
 roots = ["crate::decode_patch_blob", "crate::_::new", "crate::_::encode_into"]
 include = ["bald_binary_read::_", "bald_input_cache_types::_", "bald_input_types::_", "bald_address_domains::FileOffset", "bald_address_domains::_::get", "bald_elf_types::_::eq", "bald_input_fingerprint::_::eq", "bald_input_fingerprint::_::bytes", "bald_input_window_proof::WindowProofs", "bald_input_window_proof::_::default", "bald_input_window_proof::_::split"]

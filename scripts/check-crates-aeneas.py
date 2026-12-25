@@ -773,7 +773,8 @@ class Mode:
             # Edits are only judged in one process if that accepts the crate as shipped.
             code, found = self.together(cwd, crate, files, unused)
         # The first error that a file on its own does not have.
-        alone = code and next(iter(re.findall(r"^(?!Chain\.lean).*\.lean:.*\berror: .*$", found, re.M)), "no error")
+        alone = code and next(iter(re.findall(r"^(?!Chain\.lean).*\.lean:.*\berror: .*$", found, re.M)),
+                                  f"no error, but Lean ended with {code}")
         if code or compiled:
             # The proofs of another crate import these modules, or the user keeps them.
             code, separate = self.apart(cwd, crate, files)

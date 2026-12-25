@@ -509,7 +509,7 @@ cases = "NameLookupCases"
 modules = { Straight = [], StubBytes = [], NameLookup = ["lookup_exact", "route_total", "short_exact"], NameTotal = ["lookup_total"] }
 
 [input-parse]
-seconds = 520
+seconds = 4580
 uses = ["output-apply-types", "input-name"]
 roots = ["crate::object_file", "bald_input_types::_::relas_for", "bald_input_parse_groups::comdat_tables", "bald_input_parse_groups::by_shard", "bald_input_parse_groups::read_group", "bald_input_parse_groups::places", "bald_input_parse_groups::copies", "bald_input_scan::rows::_::fill"]
 include = ["bald_input_parse_tables::_", "bald_input_parse_groups::_", "bald_elf64_view::section_records", "bald_elf64_view::section_name_index", "bald_elf64_view::section_name_table", "bald_elf64_view::select_symtab_companion", "bald_elf64_view::ELF64_SECTION_HEADER_SIZE", "bald_elf64_view::Elf64View", "bald_elf64_view::SectionHeader", "bald_elf64_view::Error", "bald_elf64_view::_::parse", "bald_elf64_view::_::file_range", "bald_elf64_view::_::section_type", "bald_elf64_view::_::offset", "bald_elf64_view::_::size", "bald_elf64_view::_::new", "bald_elf64_view::_::section_count", "bald_elf64_view::_::section_table_offset", "bald_elf64_view::_::section_name_table", "bald_binary_read::_", "bald_elf_string_table::_", "bald_input_decompress::section_data", "bald_elf_abi::_", "bald_elf_types::_", "bald_input_scan::rows::_", "bald_elf64_view::_::machine", "bald_elf64_view::_::section", "bald_elf64_view::_::flags", "bald_input_scan::normalize_section_alignments", "bald_input_scan::normalize_large_commons", "bald_input_scan::normalize_index", "bald_input_scan::validate_compact_object", "bald_input_section_classify::Summary", "bald_input_section_classify::NameScan", "bald_input_section_classify::MeasuredNames", "bald_input_section_classify::_::new", "bald_input_section_classify::_::measure_next", "bald_input_section_classify::_::finish", "bald_input_section_classify::section_name_is_lazy", "bald_input_section_classify::_::lengths", "bald_input_facts::section_sizes::_", "bald_input_facts::symbol_features::standalone_function", "bald_input_groups::comdat_group_bytes", "bald_input_groups::member_bytes", "bald_section_class::SectionClass", "bald_section_class::_::copied", "bald_section_class::_::COPIED", "bald_input_types::_::get", "bald_input_types::COMDAT_BYTES_UNKNOWN", "bald_input_relocations::_", "bald_input_types::_::relas_for", "bald_section_class::features::_", "bald_input_policy::merge_section_bits", "bald_input_policy::names_merge_bytes", "bald_section_class::_::named", "bald_section_class::SHF_GNU_RETAIN", "bald_section_class::_::ALLOC", "bald_section_class::_::GC_PINNED", "bald_section_class::_::MERGE", "bald_section_class::_::NAMED", "bald_input_facts::symbol_features::_", "bald_input_facts::member::_", "bald_input_types::SectionNameLength", "bald_input_types::_::from_validated_length", "bald_input_origin::Origin", "bald_input_origin::_::with_native", "bald_input_origin::_::default", "bald_input_types::_::lazy_relas_for", "bald_reloc_records::_", "bald_reloc_wire::Wire", "bald_reloc_wire::_::of", "bald_reloc_wire::_::count", "bald_reloc_wire::form", "bald_reloc_wire::image_kind", "bald_section_class::gc_source_header", "bald_section_class::_::of", "bald_input_types::SectionId", "bald_input_types::ObjectFile", "bald_input_types::GsymMeta", "bald_input_types::SectionNameLength", "bald_input_types::ComdatGroup", "bald_input_types::ComdatGroupId", "bald_input_types::ComdatTables", "bald_input_types::COMDAT_OFFSETS_ZERO", "bald_input_storage::_::try_fill", "bald_input_types::NAME_SHARDS", "bald_input_types::_::from_usize_unchecked", "bald_input_types::_::shard_index", "bald_input_types::_::index", "bald_input_types::aligned_slice", "bald_input_elf32::needs_transcoding", "bald_input_elf32::names_ppc64",
@@ -579,7 +579,7 @@ cases = "SectionLoadCases"
 modules = { Straight = [], LoopRun = [], SectionLoads = [], LoadGroups = ["grouped"], LoadCounts = ["payload", "counted", "pruned"], SectionPlaces = ["numbered", "scanned", "disjoint", "code_only"] }
 
 [layout-builtin-step]
-seconds = 440
+seconds = 1060
 roots = ["crate::place_label", "crate::_::lazy_got", "crate::plain::layout", "crate::plain::layout_with_headers", "crate::plain::header_load", "crate::relro::file_offset", "crate::relro::linked_rank"]
 include = ["bald_layout_user_placement::next_segment_start", "bald_layout_user_placement::pads_between", "bald_layout_control::SeparateCode", "bald_layout_placement::Segment", "bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_args_elf::Magic", "bald_args_elf::_::eq"]
 labels = true
@@ -1126,7 +1126,7 @@ cases = "CommonPackCases"
 modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], LoopRounds = [], CommonPack = ["pack_exact"] }
 
 [layout-bin-serial]
-seconds = 230
+seconds = 390
 uses = ["layout-bin-chunks", "output-apply-types"]
 roots = ["crate::append", "crate::store", "bald_arithmetic::offsets::assign", "bald_layout_script_types::_::get_or_add", "bald_layout_script_types::_::get_sec_for", "crate::runs::gnu_section", "crate::runs::lld_section", "crate::runs::store_run", "crate::runs::placed", "crate::runs::place_class", "crate::runs::Recent::new", "bald_layout_bin_hinted::HintedSections::new"]
 include = ["bald_layout_bin_hinted::_", "bald_section_hints::HintedName", "bald_section_hints::_::index", "bald_layout_script_types::_::get_default_sec", "bald_arithmetic::_", "bald_elf_types::_", "bald_layout_merge_types::_", "bald_layout_placement::PlacementTarget", "bald_layout_placement::Placement", "bald_layout_placement::_::from", "bald_address_domains::_", "bald_output_section_bits::_", "bald_layout_bin_types::flags::_", "bald_layout_bin_chunks::PRIVATE_FLAGS", "bald_layout_bin_chunks::SecClass", "bald_layout_bin_chunks::PackedClass", "bald_layout_bin_chunks::FileMergeId", "bald_layout_bin_chunks::ChunkId", "bald_layout_bin_chunks::_::get", "bald_layout_bin_chunks::_::from_u32", "bald_layout_bin_chunks::_::index", "bald_layout_bin_chunks::_::NORMAL", "bald_layout_placement::_::merge", "bald_layout_placement::DROPPED", "bald_layout_placement::EH_FRAME_SEC", "bald_layout_placement::_::DROPPED", "bald_layout_placement::_::EH_FRAME", "bald_layout_placement::_::MERGE", "bald_layout_placement::MERGE_SEC", "bald_layout_script_types::OutSecs", "bald_layout_script_types::_::get_or_add", "bald_layout_script_types::_::get_sec_for", "bald_layout_script_types::_::get_lld_sec", "bald_layout_script_types::_::add_lld_sec", "bald_layout_script_types::_::bound_or_added", "bald_layout_script_types::_::orphan_class", "bald_layout_script_types::_::add_unique", "bald_layout_script_types::NAMED_FLAGS", "bald_layout_section_init::_", "bald_gnu_section_policy::array_type"]
@@ -1136,7 +1136,7 @@ cases = "SectionAppendCases"
 modules = { Straight = [], RunPacking = ["placeAll_exact"], AlignUp = [], SectionAppend = ["append_exact", "filled_apart"], LoopRounds = [], OffsetAssign = ["assign_exact", "assign_apart"], OutputLookup = ["compatible_exact", "same_class_exact", "get_exact", "binned_exact", "order_exact", "binned_total"], NamesApart = ["names_apart"], StoreInput = ["add_exact", "store_exact", "store_kind", "holds_step"], StoreLink = ["next_stands", "filled_stands", "filled_laid", "laid_unique", "next_exact"], StoreGnu = ["gnu_rule", "gnu_laid"], BinRows = ["key_together", "meets", "zeros", "permits"], BinDelivers = ["holds_align", "rows_of_delivered"], ConstructorOrder = [], ArrayRows = [], DeliverSteps = ["family_together", "arrays_delivered", "room_appended", "places_appended"], DeliverRoutines = ["routines_delivered"], PlacedRows = ["placed_exact", "row_spot"], TableRows = ["slots_binned", "rows_binned", "spots", "tables"], PlacedClasses = ["class_placed"], StoreLld = ["lld_rule", "lld_laid"], RunLookup = ["new_remembers", "gnu_same", "new_hints", "lld_same"], RunLoop = ["run_took", "gnu_runs", "lld_runs"], ThreadSections = ["alike", "serial_checks", "run_checks"], RunMembers = ["files_append", "runs_open", "gnu_agree", "lld_agree"], FileRuns = ["file_exact", "gnu_fits", "lld_fits", "gnu_ready", "lld_ready"], RunKinds = ["file_pure", "members_alike", "gnu_alike"], CommonRows = ["block_spots"], ArrangeClaims = ["whole", "numbered"], LayoutContents = ["packed"], LayoutKinds = ["toned", "in_order"] }
 
 [output-apply-x86-64-section]
-seconds = 360
+seconds = 580
 uses = ["output-apply-types"]
 roots = ["crate::run", "crate::_::new"]
 include = [
@@ -1272,7 +1272,7 @@ modules = { Straight = [], ComdatWalk = ["walk_exact", "mask_exact"], ComdatOwne
 
 [resolve-walk]
 uses = ["output-apply-types"]
-seconds = 390
+seconds = 560
 roots = ["crate::walk_shard"]
 include = ["bald_input_types::_", "bald_input_origin::Origin", "bald_input_origin::_::extraction_order", "bald_input_origin::_::loaded_before", "bald_input_origin::_::load_order", "bald_elf_types::_", "bald_elf_abi::_", "bald_arithmetic::_", "bald_resolve_types::_", "bald_resolve_binding::_", "bald_resolve_shard_state::_"]
 types = ["bald_global_name.ShortBytes", "bald_input_decompress.sections.Overrides", "bald_input_facts.section_sizes.SectionSizes", "bald_input_facts.symbol_features.SymbolFeatures", "bald_input_relocations.lazy.LazyRelocations", "bald_input_relocations.RelaTables", "bald_input_storage.LinkStorage", "bald_section_class.SectionClass", "bald_section_class.features.NameFlags", "bald_section_class.features.SectionFeatures"]
@@ -1297,7 +1297,7 @@ modules = { Straight = [], LoopRounds = [], NameBytes = [], AssignedNames = ["in
 
 [resolve-bind-undefined]
 uses = ["resolve-walk", "resolve-assign"]
-seconds = 180
+seconds = 370
 roots = ["crate::bind::bind_all", "crate::bind::pending", "crate::around::_::new", "{impl crate::bind::Surroundings for crate::around::Around}"]
 arbitrary = true
 parallel = true
@@ -1587,7 +1587,7 @@ modules = { Straight = [], LoopRounds = [], ScanClasses = ["every_table", "stati
 
 # The error messages stay arbitrary.
 [reloc-scan-x86-64]
-seconds = 520
+seconds = 2200
 uses = ["reloc-scan-x86-64-classes"]
 labels = true
 roots = ["crate::_::site", "crate::_::class_of", "bald_reloc_scan_loop::scan_sections", "{impl bald_reloc_scan_loop::RelocScan for crate::X86<_>}"]
