@@ -256,6 +256,31 @@ def hosted(bench):
         list(pool.map(link, enumerate((k, n) for k in ("-no-pie", "-static", "-pie", "-static-pie") for n in names)))
 
 
+def shifted(bench):
+    """An image that can move, but starts at another address than zero. GNU ld then writes a PIE that stays there."""
+    Path("own.c").write_text("static __thread int t = 4; int d = 5, *at = &d; int own(void) { return t+++*at; }\n")
+    Path("uses.c").write_text("int own(void); int main(void) { return own()+own(); }\n")
+    for name in ("own", "uses"):
+        run("gcc", "-O1", "-fPIC", "-c", f"{name}.c", "-o", f"{name}.o")
+    for (who, lld), command in bench.modes.items():
+        base = "--image-base=0x700000" if lld or who != "gnu" else "-Ttext-segment=0x700000"
+        for kind in ("-pie", "-static-pie", "-shared"):
+            Path("libown.so").unlink(missing_ok=True)
+            file = "libown.so" if kind == "-shared" else "shifted"
+            argv = bench.argv("gcc", kind, "own.o", *([] if kind == "-shared" else ["uses.o"]), "-o", file)
+            if kind == "-static-pie" and who == "reference":
+                run(*command, *argv, base, failure="--image-base is not supported for a static PIE")
+                continue
+            run(*command, *argv, base)
+            fixed = kind != "-shared" and not lld
+            require(("EXEC" if fixed else "DYN") in run("readelf", "-h", file) and loads(file)[0][0] == 0x700000, (who, lld, kind, loads(file)))
+            if kind == "-shared":
+                run("gcc", "uses.o", "./libown.so", "-o", "shifted")
+            # The startup code of a static PIE takes the address of its first byte for the distance that it moved.
+            if kind != "-static-pie":
+                require(subprocess.run(["./shifted"], timeout=10).returncode == 19, (who, lld, kind))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path)
@@ -270,7 +295,7 @@ def main():
         jobs = [(who, command, i, options, expect) for who, command in bench.modes.items() for i, (options, expect) in enumerate(CASES)]
         with ThreadPoolExecutor(4) as pool:
             list(pool.map(lambda job: place(*job), jobs))
-        for test in (low, ranks, close, hosted):
+        for test in (low, ranks, close, hosted, shifted):
             test(bench)
     print("The Lean linker, GNU ld, LLD and Bald put sections where the command says, and leave out pages and headers")
 
