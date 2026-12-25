@@ -12,8 +12,8 @@ namespace SystemLink.Meaning
 open LinkReference LinkReference.Command Stages
 
 /-- The conditions of `Means` about the dynamic tables. -/
-def ofTables (c : Case) : List (String × Bool) := [("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners),
-  ("exports",c.exports),("dynamic symbols",c.requests),("copied variables",c.aliases),("hash tables",c.hashed)]
+def ofTables (c : Case) : List (String × Bool) := [("dynamic section",c.directory),("dynamic names",c.spelled),("loader flags",c.manners && c.understood),
+  ("exports",c.exports),("dynamic symbols",c.requests && c.versioned),("copied variables",c.aliases),("hash tables",c.hashed)]
 
 def failed (parts : List (String × Bool)) : List String := (parts.filter (!·.2)).map (·.1)
 
