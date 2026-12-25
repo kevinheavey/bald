@@ -97,3 +97,14 @@ lld-link shares all of these but the second. `settle` in `facts.py` leaves them 
 - The copies of deleted outputs that let Bald patch after Cargo's deletion are hard links beside the
   relink cache, in `%LOCALAPPDATA%`. For a project on another volume than that there are none, and each such link is a
   full one. `probe:deleted` shows both cases.
+
+## The dataset
+
+`scripts/vcpkg-corpus/dataset.py` makes a dataset of the captures, so that they outlive the 14 days of artifacts.
+
+- One capture is kept for each port and triplet: that with most whole links, and then the newest.
+- Links with `/GL` objects are left out. LLD records no inputs for them, as it refuses them, so no `x64-ltcg` link is there.
+- LGPL, GPL and MPL ports are left out (cairo, glib). Import libraries of such ports are among
+  the inputs of others and stay: they hold names only.
+- The images that `link.exe` made are not kept, only their facts: they contain Microsoft's runtime.
+- LLD on Linux makes from the same inputs what it made on Windows, so it shows whether a machine is fit for a comparison.

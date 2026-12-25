@@ -1,0 +1,105 @@
+name: vcpkg replay
+
+# Link the recorded inputs of vcpkg ports again: from the dataset on Hugging Face with a new Bald, or from
+# captures that are not published yet. No port is built and no port's program runs. See scripts/vcpkg-corpus/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      ports:
+        description: 'Ports between spaces, or nothing for all'
+        default: ''
+      triplets:
+        description: 'JSON list: each entry is one job'
+        default: '["x64-dynamic", "x86-dynamic", "x64-static", "arm64-dynamic"]'
+      captures:
+        description: Take the links from the artifacts of the vcpkg corpus's runs instead of the dataset
+        type: boolean
+        default: false
+      reference:
+        description: Link with link.exe and LLD, and keep the facts of what they make for the dataset
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CARGO_INCREMENTAL: '0'
+  CARGO_PROFILE_CI_TEST_DEBUG: '0'
+  CARGO_PROFILE_CI_TEST_INCREMENTAL: 'false'
+
+jobs:
+  bald:
+    if: ${{ !inputs.reference }}
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_BUILD_DIR: D:/b
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pinned-windows
+      - run: cargo build --locked --profile ci-test --no-default-features -p bald-pe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: vcpkg-corpus-bald-x64
+          path: target/ci-test/bald-pe.exe
+          retention-days: 14
+
+  replay:
+    name: ${{ matrix.triplet }}
+    needs: bald
+    if: ${{ !cancelled() && (inputs.reference || needs.bald.result == 'success') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        triplet: ${{ fromJSON(inputs.triplets) }}
+    runs-on: windows-2025
+    timeout-minutes: 120
+    env:
+      TRIPLET: ${{ matrix.triplet }}
+      PORTS: ${{ inputs.ports }}
+      CAPTURES: ${{ inputs.captures }}
+      REFERENCE: ${{ inputs.reference }}
+      VCPKG_CORPUS: D:/vcpkg-corpus
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/pinned-windows
+      - if: ${{ !inputs.reference }}
+        uses: actions/download-artifact@v8
+        with:
+          name: vcpkg-corpus-bald-x64
+          path: bald
+      - name: Get the captures
+        if: inputs.captures
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -u scripts/vcpkg-corpus/dataset.py collect --triplet "$TRIPLET"
+      - name: Link again
+        shell: bash
+        run: |
+          rustup toolchain install
+          options=(--triplet "$TRIPLET" --results results --lld "$(python scripts/reference_lld.py lld-link)")
+          if [ "$CAPTURES" = true ]; then
+            python -u scripts/vcpkg-corpus/dataset.py stage --triplet "$TRIPLET"
+            options+=(--here)
+          fi
+          if [ "$REFERENCE" = true ]; then
+            options+=(--reference "$(cygpath -m "$VCToolsInstallDir")/bin/Hostx64/x64/link.exe")
+          else
+            options+=(--bald bald/bald-pe.exe --commit "$GITHUB_SHA")
+          fi
+          read -ra ports <<< "$PORTS"
+          python -u scripts/vcpkg-corpus/replay.py "${options[@]}" "${ports[@]}"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: vcpkg-corpus-results-${{ matrix.triplet }}-replay
+          path: results
+          retention-days: 14
+          if-no-files-found: ignore

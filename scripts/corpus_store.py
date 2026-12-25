@@ -259,7 +259,9 @@ class Source:
 class Packs:
     """Writes objects that the dataset does not have yet to new tar files."""
 
-    def __init__(self, corpus, place, known):
+    def __init__(self, corpus, place, known, level=19):
+        """`level` is zstd's for records. Files are compressed already."""
+        self.level = level
         self.place, self.rows, self.queue = place, known, {}
         self.next = 1+max((int(re.search(r"\d+", row["pack"])[0]) for row in known.values()), default=-1)
         self.new, self.size = [], PACK_BYTES
@@ -273,11 +275,14 @@ class Packs:
                 self.flush()
 
     def flush(self):
-        for sha, (kind, path, text) in self.queue.items():
+        def pack(sha):
+            kind, path, text = self.queue[sha]
             if kind == "record":
-                subprocess.run(["zstd", "-q", "-19", "-o", self.work/f"{sha}.zst"], input=text, check=True)
+                subprocess.run(["zstd", "-q", f"-{self.level}", "-o", self.work/f"{sha}.zst"], input=text, check=True)
             elif kind == "file":
                 (self.work/f"{sha}.zst").symlink_to(path)
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            list(pool.map(pack, self.queue))
         found = unpacked(self.work)
         for sha, (kind, path, _) in self.queue.items():
             stored = path if kind == "archive" else self.work/f"{sha}.zst"
