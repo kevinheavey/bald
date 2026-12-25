@@ -194,6 +194,23 @@ Full links that may surprise:
 - A MinGW link through LLD's driver never patched an edit when this ran. It does
   now (see [PE histories](pe-relink-histories.md#mingws-constructor-lists)).
 
+### A check before a push
+
+[check-history-patches.py](../scripts/check-history-patches.py) replays short histories of five projects in both modes and compares the number of
+patches with the expected one. Run it before a push that changes when a patch is refused: a check can be right and still turn
+ordinary edits into full links. Each history takes one to three minutes on four cores. On 2026-12-25, debug builds with GCC 13 and Rust 1.100, with the linker from
+before [stream 95](lean-linker-roadmap.md) and after its checks of changed names:
+
+| History | Links | Patched before, GNU / LLD | Patched after, GNU / LLD |
+| --- | --- | --- | --- |
+| Lua | 73 | 59 / 62 | 66 / 62 |
+| LevelDB | 47 | 21 / 22 | 22 / 22 |
+| yaml-cpp | 88 | 42 / 46 | 46 / 46 |
+| hexyl | 86 | 19 / 20 | 20 / 20 |
+| ripgrep | 47 | 19 / 20 | 20 / 20 |
+
+No output differed from a clean link. GNU mode gained patches since it now sees that a member which another loaded member asks for stays.
+
 ### Shared libraries with the same interface
 
 Four of the histories were replayed again on 2026-12-24, each once before and once after a relink could tell that a
