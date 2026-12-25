@@ -370,7 +370,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   [ScanFirst](../verification/aeneas/ScanFirst.lean) covers `wait_for_first_visits`. Not yet proved are COMMON symbols,
   and that `GroupPasses::allows` skips no pass
   over a group in which an open reference has its turn.
-- The ranks and archive starts in `ScanOrder` are the places of the inputs in the command (`Seated`), and the queue has no
+- The inputs lie in the order of the command, with their ranks and archive names (`Laid`), from which
+  [ScanSeat](../verification/aeneas/ScanSeat.lean) gets the places (`Seated`, `Placed`). The queue has no
   reference that a passed archive alone could serve, which `Asks` excludes (`Passed`).
 
 **Assumptions about the driver.** [The theorem](aeneas.md#the-elf-driver) covers the order of the calls and the values that

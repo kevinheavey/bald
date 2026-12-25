@@ -30,4 +30,13 @@ def ScanBlocks := match (order.blocks 0#usize 4#usize).match with
   | .ok a => some a
   | _ => none
 
+/-- Two members of `a` and one of `b` in one group, an object, and then `a` twice, each in its own unit. -/
+def ScanFirsts : Option (List Nat) :=
+  let names : List (Option Str) := [some (toStr "a"),some (toStr "a"),some (toStr "b"),none,some (toStr "a"),some (toStr "a")]
+  let archive : core.ops.function.Fn Unit Std.Usize (Option Str) :=
+    ⟨⟨⟨fun _ i => ok (names[i.val]?.join)⟩,fun f i => ok (names[i.val]?.join,f)⟩,fun _ i => ok (names[i.val]?.join)⟩
+  match (archive_starts archive (Slice.from [2#u32,2#u32,2#u32,4#u32,6#u32,8#u32] (by scalar_tac)) ()).match with
+  | .ok v => some (v.val.map (·.val))
+  | _ => none
+
 end ScanReachCases

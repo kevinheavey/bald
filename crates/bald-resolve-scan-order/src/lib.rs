@@ -59,30 +59,13 @@ pub fn depth_first<R>(
 impl ScanOrder {
     pub fn new<'link, T: ExtractionInput<'link>>(files: &[T]) -> Self {
         let mut rank: Vec<u32> = files.iter().map(T::rank).collect();
-        if rank.iter().all(|&rank| rank == 0) {
-            // Nothing ranked the inputs: each stands at its own position.
-            for (index, rank) in rank.iter_mut().enumerate() {
-                *rank = 2 * index as u32 + 2;
+        complete_ranks(&mut rank);
+        let start = archive_starts(&rank, |index| match files[index].extraction_view() {
+            ExtractionView::Summary { name, lazy: true, .. } => {
+                name.get(..files[index].archive_name_len() as usize).filter(|archive| !archive.is_empty())
             }
-        } else {
-            derive_unknown_ranks(&mut rank);
-        }
-        let mut start = Vec::with_capacity(files.len());
-        let mut previous: Option<(&str, u32)> = None;
-        for (index, file) in files.iter().enumerate() {
-            let archive = match file.extraction_view() {
-                ExtractionView::Summary { name, lazy: true, .. } => {
-                    name.get(..file.archive_name_len() as usize).filter(|archive| !archive.is_empty())
-                }
-                ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => None,
-            };
-            let archive = archive.map(|archive| (archive, rank[index]));
-            match (archive, previous) {
-                (Some(this), Some(last)) if this == last => start.push(start[index - 1]),
-                _ => start.push(index as u32),
-            }
-            previous = archive;
-        }
+            ExtractionView::Object(_) | ExtractionView::Summary { .. } | ExtractionView::Dso(_) => None,
+        });
         let mut explicit_groups = Vec::new();
         for (index, file) in files.iter().enumerate() {
             if file.grouped() {
@@ -321,6 +304,36 @@ impl Visit {
     pub fn from_sweep_key(key: u128) -> (Self, u32) {
         (Self { rank: (key >> 96) as u32, pass: (key >> 64) as u32, archive: (key >> 32) as u32 }, key as u32)
     }
+}
+
+/// Give every input a rank other than zero.
+fn complete_ranks(rank: &mut [u32]) {
+    if rank.iter().all(|&rank| rank == 0) {
+        // Nothing ranked the inputs: each stands at its own position.
+        for (index, rank) in rank.iter_mut().enumerate() {
+            *rank = 2 * index as u32 + 2;
+        }
+    } else {
+        derive_unknown_ranks(rank);
+    }
+}
+
+/// For each input the first member of its archive, or itself. Members of one
+/// archive follow each other, and have its name and rank.
+#[inline]
+fn archive_starts<'a>(rank: &[u32], archive: impl Fn(usize) -> Option<&'a str>) -> Vec<u32> {
+    let mut start: Vec<u32> = Vec::with_capacity(rank.len());
+    let mut previous: Option<(&str, u32)> = None;
+    for (index, &rank) in rank.iter().enumerate() {
+        let this = archive(index).map(|archive| (archive, rank));
+        let first = match (this, previous) {
+            (Some(this), Some(last)) if this == last => start[index - 1],
+            _ => index as u32,
+        };
+        start.push(first);
+        previous = this;
+    }
+    start
 }
 
 /// Rank the inputs expansion could not (shared libraries, LTO objects)
