@@ -107,6 +107,11 @@ A patch of a link that removes unused code (`bald-pe-incr-live`) works like this
 - A name that the records do not explain links in full. So does a definition that goes while unused code still names it,
   as a full link reports an undefined symbol even there.
 
+On Linux, a program that Wine still runs is not patched but linked in full, into a new file: Wine maps the sections that are
+page-aligned in the file, so the running program would see the patch. What counts is a mapping in `/proc/*/maps`, looked for
+only if the output's lease is refused. One that only has the file open (an indexer, a Wine server after the program ended) does
+not count, nor does a process whose mappings Bald may not read.
+
 For each `raw-dylib` block of a `windows-gnu` program, rustc has dlltool write an import library into the link's own temporary
 directory, and dlltool names the library's symbols after that path. A library that differs only in this counts as unchanged.
 Until 12-25 every link of such a program was full.

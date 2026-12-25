@@ -17216,7 +17216,7 @@ dependencies = [
 
 [[package]]
 name = "bald-output-lease"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "bald-output-policy",
  "libc",
@@ -19534,6 +19534,7 @@ dependencies = [
  "bald-input-generation-note",
  "bald-input-load",
  "bald-input-name",
+ "bald-output-lease",
  "bald-output-retain",
  "bald-output-side",
  "bald-par",

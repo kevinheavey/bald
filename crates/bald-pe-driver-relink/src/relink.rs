@@ -536,6 +536,10 @@ fn patch(
         context.cache_recorder(),
         request.options,
     )?;
+    #[cfg(target_os = "linux")]
+    if runs(request.output()) {
+        return Err(bald_relink_reason::Decline::proof("another process has the output mapped").into());
+    }
     // A patch of many changed inputs (a commit that changed a common
     // header) can take longer than the full link it stands in for: decline
     // it before reading the patch state. Not where links are compared
@@ -788,6 +792,28 @@ fn patch(
         },
         timer,
     )
+}
+
+/// Whether another process has the output mapped. Wine maps the sections of a
+/// program it runs that are page-aligned in the file, and always its header:
+/// patched in place, they would change under it. A full link makes a new file.
+///
+/// A lease, one system call, tells the usual case, that nobody has the output
+/// open. Many who do are harmless (a Wine server that has yet to close an ended
+/// program, an indexer, an editor), so look then for a mapping, and give one
+/// that is about to go a moment.
+#[cfg(target_os = "linux")]
+fn runs(output: &Path) -> bool {
+    use bald_output_lease::{check_exclusive, mapped_elsewhere};
+    let Ok(file) = std::fs::OpenOptions::new().read(true).write(true).open(output) else { return false };
+    // Not where leases do not work, or for another user's file.
+    let refused = || check_exclusive(&file).is_err_and(|error| error.kind() == std::io::ErrorKind::WouldBlock);
+    let mapped = || refused() && mapped_elsewhere(&file);
+    mapped()
+        && (0..2).all(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            mapped()
+        })
 }
 
 fn prepare_in_place(
