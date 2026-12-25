@@ -37,7 +37,7 @@ def roots (o : Options) : List String :=
 
 /-- What the options ask of the choice of files. -/
 def request (o : Options) : Request := {
-  machine := o.machine, roots := roots o ++ o.pulled, source := o.script, defined := o.definitions.map (·.name), multiple := o.multiple, lld := o.lazy
+  machine := o.machine, roots := roots o ++ o.pulled, early := if o.lazy then o.undefined else [], source := o.script, defined := o.definitions.map (·.name), multiple := o.multiple, lld := o.lazy
   form := {shared := o.kind == .shared, pic := o.kind.pic, static := o.static}, gc := o.gc}
 
 /-- Choose the files and definitions of the link, and the PROVIDE
