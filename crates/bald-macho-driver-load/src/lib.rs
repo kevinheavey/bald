@@ -133,11 +133,13 @@ pub fn load<'link>(
             .map(|name| name.as_bytes()),
     );
     // ld64 references every import of a flat dylib from a flat executable.
+    let own_roots = roots.len();
     if request.options.flat_namespace && !entries.is_empty() && !request.options.static_executable {
         for (path, _, _, data) in &state.dylibs {
             roots.extend(bald_macho_flat_imports::undefined_names(&path.to_string_lossy(), data, target_cputype));
         }
     }
+    let flat_imports: FxHashSet<&[u8]> = roots[own_roots..].iter().copied().collect();
     loop {
         let native_only = state.bitcode.is_empty() && state.bitcode_members.is_empty();
         run_lto(
@@ -335,6 +337,10 @@ pub fn load<'link>(
         trace_loaded_inputs(&state.objects, &state.dylibs).context("cannot write -t report")?;
     }
 
+    // Only an explicit -dead_strip removes what a flat dylib finds here by name.
+    if !request.options.dead_strip && state.objects.iter().any(|object| object.lto_generated) {
+        bald_macho_flat_imports::keep(&mut state.objects, &flat_imports);
+    }
     attach_copy_hashes(input_context, &mut state.objects);
     let mut lto_strong_references: Vec<_> = state.lto_strong_references.into_iter().collect();
     lto_strong_references.sort_unstable();

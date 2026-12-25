@@ -13161,7 +13161,9 @@ name = "bald-macho-flat-imports"
 version = "1.0.0"
 dependencies = [
  "bald-macho-fat",
+ "bald-macho-input",
  "bald-macho-types",
+ "rustc-hash",
 ]
 
 [[package]]

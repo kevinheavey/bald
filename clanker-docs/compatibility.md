@@ -2081,6 +2081,8 @@ on Windows 11 on Arm. It does not exercise this specific relocation case.
   does: those names load archive members and LTO keeps their definitions.
   As in ld64 they are not `-dead_strip` roots, so `-dead_strip` can still
   remove such a definition; export it, or pass `-u` or `-export_dynamic`.
+  The stripping that LTO implies keeps them, so that dyld finds them. Whether
+  Apple's `ld` does too hasn't been checked.
 
 ## AMDGPU ELF
 
