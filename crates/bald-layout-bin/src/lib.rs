@@ -590,13 +590,8 @@ pub fn bin_finish<'link>(
         None
     } else {
         let note_type = bald_layout_bin_names::property_type(files, &property_inputs);
-        let s = outsecs.get_sec(b".note.gnu.property", SHF_ALLOC, note_type);
-        let osec = &mut outsecs.secs[s];
-        osec.sh_type = note_type;
-        let align = if opts.elf32 { 4 } else { 8 };
-        osec.set_metadata_alignment(align);
         let size = gnu_properties.iter().map(|p| p.encoded_size(opts.elf32)).sum::<u64>();
-        osec.size = 16 + size;
+        let s = bald_layout_script_types::notes::properties(&mut outsecs, note_type, opts.elf32, size);
         Some(MetadataSection::new(s, gnu_properties))
     };
     if !opts.lld
@@ -627,14 +622,7 @@ pub fn bin_finish<'link>(
         !gone
     });
     let build_id = if let Some(bid) = build_id {
-        let s = if opts.lld {
-            outsecs.get_sec(b".note.gnu.build-id", SHF_ALLOC, SHT_NOTE)
-        } else {
-            outsecs.get_payload_sec(b".note.gnu.build-id", SHF_ALLOC, SHT_NOTE)
-        };
-        let osec = &mut outsecs.secs[s];
-        osec.set_metadata_alignment(4);
-        osec.size += 16 + bid.len() as u64;
+        let s = bald_layout_script_types::notes::build_id(&mut outsecs, opts.lld, bid.len() as u64);
         Some(MetadataSection::new(s, bid.clone()))
     } else {
         None
