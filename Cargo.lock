@@ -11074,6 +11074,7 @@ dependencies = [
  "bald-script-expr",
  "bald-script-linker-made",
  "bald-script-operators",
+ "bald-script-parse",
  "bald-script-sections",
 ]
 

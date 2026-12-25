@@ -77,7 +77,8 @@ overflow. That the script pass measures a round correctly is by reading. Its com
 with the round before names each field of `SettledState`, so that a forgotten one does
 not compile. No round is accepted while a counter, address or symbol still moves. A
 chain of assignments that each read the one before needs a round for each, so the limit
-grows with the script (`rounds::most`), and a script that never settles is refused.
+grows with the expressions that can wait for a round (`rounds::most`), and a script that
+never settles is refused.
 Tests cover both, and `keep_allocated`, which gives a section of a GNU script with
 MEMORY regions the region it first grew into.
 
