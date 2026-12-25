@@ -37,6 +37,21 @@ pub struct OrderOptions<'a> {
     pub commons: Option<OutputSectionId>,
 }
 
+/// GNU ld stores the zeros of `.data.rel.ro` if stored sections that RELRO protects follow it in its script. Otherwise the
+/// slots of the GOT would need another segment, where RELRO does not cover them.
+fn store_relro_zeros(outsecs: &mut [OutputSection]) {
+    let zeros = |section: &OutputSection| section.is_nobits() && section.name.as_ref() == b".data.rel.ro";
+    let Some(index) = outsecs.iter().position(zeros) else { return };
+    let follows = |section: &OutputSection| {
+        section.size != 0
+            && !section.is_nobits()
+            && matches!(section.name.as_ref(), b".dynamic" | b".got" | b".got.plt")
+    };
+    if outsecs.iter().any(follows) {
+        outsecs[index].sh_type = bald_elf_types::SHT_PROGBITS;
+    }
+}
+
 pub type SectionOrder = (Vec<OutputSectionId>, Vec<i64>, Option<(OutputSectionId, u64)>);
 /// Rank and order the output sections, the script's anchors among them,
 /// and the first TLS section's alignment to restore once it is placed.
@@ -56,6 +71,9 @@ pub fn order_sections(
     let mut large_code = false;
     // INSERT keeps GNU's default script, whose ppc64 `.got` is ALIGN(256).
     let default_script = script.is_none_or(|sc| sc.insert().is_some());
+    if !opts.lld && default_script {
+        store_relro_zeros(outsecs);
+    }
     let rules = RankRules {
         lld: opts.lld,
         now: opts.now,

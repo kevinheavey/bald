@@ -4,7 +4,7 @@ use bald_input_types::{DynamicSymbolId, GlobalId};
 use bald_layout_dyn_common::{dynamic_symbol_hashes, split_symver};
 use bald_layout_types::{CopyRelocation, DynStringOffset, DynamicSymbolHash, DynsymMap, GlobalSet};
 use bald_parallel_write::prefetch_read;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::{Definition, Global, Resolution};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -210,15 +210,24 @@ fn build_small(
     )?;
     symbols.name_offsets.reserve(order.len());
     reserve_map(&mut symbols.map, order.len(), resolution.globals.len());
-    for (index, &global) in order.iter().enumerate() {
-        symbols.map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));
-        symbols.name_offsets.push(DynStringOffset::from_usize_unchecked(symbols.dynstr.len()));
-        let base = split_symver(resolution.globals[global.index()].name()).0;
-        symbols.dynstr.extend_from_slice(base);
-        symbols.dynstr.push(0);
-    }
+    name_symbols(symbols, &resolution.globals, &order);
     symbols.dynsyms = order;
     Ok(())
+}
+/// Give the symbols consecutive rows from 1 on, and add their names to the string table.
+fn name_symbols(symbols: &mut BuiltSymbols, globals: &[Global], order: &[GlobalId]) {
+    for (index, &global) in order.iter().enumerate() {
+        symbols.map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));
+        let name = split_symver(globals[global.index()].name()).0;
+        symbols.name_offsets.push(append_name(&mut symbols.dynstr, name));
+    }
+}
+/// Add a name to the string table and return its place.
+fn append_name(dynstr: &mut Vec<u8>, name: &[u8]) -> DynStringOffset {
+    let offset = DynStringOffset::from_usize_unchecked(dynstr.len());
+    dynstr.extend_from_slice(name);
+    dynstr.push(0);
+    offset
 }
 fn insert_participating(
     symbols: &mut BuiltSymbols,
@@ -234,12 +243,10 @@ fn insert_participating(
     let mut hashes = Vec::with_capacity(if symbols.hashes.is_some() { participating.len() } else { 0 });
     for &global in participating {
         let name = split_symver(resolution.globals[global.index()].name()).0;
-        name_offsets.push(DynStringOffset::from_usize_unchecked(symbols.dynstr.len()));
+        name_offsets.push(append_name(&mut symbols.dynstr, name));
         if symbols.hashes.is_some() {
             hashes.push(dynamic_symbol_hashes(name, hash_style).into());
         }
-        symbols.dynstr.extend_from_slice(name);
-        symbols.dynstr.push(0);
     }
     symbols.dynsyms.splice(insertion..insertion, participating.iter().copied());
     symbols.name_offsets.splice(insertion..insertion, name_offsets);

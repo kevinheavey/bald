@@ -355,7 +355,8 @@ if no name is contested, and [LinkResolveReplay](../verification/LinkResolveRepl
   - [All 66 links with a C library](link-resolve.md#which-code-chooses-the-archive-members) of the survey end in
     `settle_in_scan_order` in GNU mode, and in `onepass::decide` in LLD mode. `speculate` decided none.
 - [scan_loads](../verification/aeneas/ScanStart.lean) proves that `settle_in_scan_order` loads the reference's members, in the same
-  order, for links without COMMON symbols and without a name in two members of one archive. It starts with the open references of the
+  order, for links without COMMON symbols. Members of one archive can have the same name: a reference then goes to the next one behind the
+  member that makes it ([moved_exact](../verification/aeneas/ScanTwins.lean)). It starts with the open references of the
   named files (`Seed`). The loop and its start are the translated Rust (`scan_run`), and each round is a step of `Replay`
   ([ScanReplay](../verification/aeneas/ScanReplay.lean)). The translation shows the table as the same value in every round, because its
   bytes are atomics, so `scan_loads` is about rounds between which the table changes (`Rounds`). It assumes that there is no linker
@@ -2302,13 +2303,15 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   - The two version tables (`.gnu.version_r`, `.gnu.version_d`), and the list of tags in the dynamic section for x86-64.
   - Layout sorts the exports by bucket and moves their names, versions and rows with them.
   - Each symbol gets the row of `.dynsym` that layout gave it (`SymbolPlaces.placed`).
-  - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
+  - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, common and undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
+  - The rows, the strings and the path of the loader get to their places in the file, and no other byte changes (`DynamicPayload`).
   - The SysV hash table: a loader finds every symbol through it.
 - **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
 
 **Next**
-- The remaining rows of `.dynsym`: symbols of the linker and of scripts, common symbols and indirect functions.
-- The string table and the bytes of the rows (`write_symbol_payloads`).
+- The remaining rows of `.dynsym`: symbols of the linker and of scripts and indirect functions.
+- The names in the string table: `name_symbols` is proved for small links (`SymbolNames`), and the texts for the loader are (`LoaderNames`). Open are `build_large`, `insert_participating` and
+  `compact_symbol_names`.
 - Join the parts with `TablesClaim`.
 - When 129 and 119 have landed: ask for DT_RELACOUNT in `dynamic symbols` of `Means`, with a damaged file that only this condition refuses.
 

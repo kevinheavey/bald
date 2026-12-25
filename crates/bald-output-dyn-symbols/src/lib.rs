@@ -1,6 +1,6 @@
 use bald_error::implementation::{integer_context as int_context, integer_context_message as int_context_message};
 use bald_parallel_write::image::ImageMut;
-use std::ops::Range;
+use std::ops::{IndexMut, Range};
 
 use anyhow::{Context, Result, bail};
 use bald_elf_abi::{Sym, Sym32};
@@ -165,7 +165,7 @@ pub fn write_symbols<'link>(
         output_ranges.interp.map(|range| (range, interp_path)),
         (output_ranges.dynstr, &dynamic.dynstr),
         (output_ranges.dynsym.clone(), &dynsyms),
-        |to, from| par_copy(par, to, from),
+        par,
     )?;
     if recording && !output_ranges.dynsym.is_empty() {
         cache::record_dynsym_base(cache_session, output_ranges.dynsym_offset);
@@ -204,39 +204,75 @@ fn fill_rows(
     Ok(())
 }
 
+/// How a table gets into the file. The slices have the same length.
+pub trait CopyTable {
+    fn copy(&self, destination: &mut [u8], source: &[u8]);
+}
+
+impl CopyTable for Par {
+    fn copy(&self, destination: &mut [u8], source: &[u8]) {
+        par_copy(self, destination, source);
+    }
+}
+
+/// Copies on the calling thread.
+pub struct Sequential;
+
+impl CopyTable for Sequential {
+    fn copy(&self, destination: &mut [u8], source: &[u8]) {
+        destination.copy_from_slice(source);
+    }
+}
+
 /// Serialize the validated payload ranges. An empty table range denotes a
 /// section without file contents. Finish ELF32 narrowing before writing
-/// anything so a range error leaves the output untouched.
+/// anything so a range error leaves the output untouched. `out` is an [`ImageMut`].
 pub fn write_symbol_payloads(
-    out: &mut ImageMut<'_>,
+    out: &mut impl IndexMut<Range<usize>, Output = [u8]>,
     arch: Arch,
     interp: Option<(Range<usize>, &str)>,
     (string_range, strings): (Range<usize>, &[u8]),
     (symbol_range, symbols): (Range<usize>, &[Sym]),
-    copy: impl Fn(&mut [u8], &[u8]),
+    copy: &impl CopyTable,
 ) -> Result<()> {
-    let mut narrowed_dynsyms;
-    let bytes: &[u8] = if arch.is_32bit() {
-        narrowed_dynsyms = Vec::with_capacity(symbols.len());
-        for symbol in symbols {
-            narrowed_dynsyms.push(Sym32::try_from(symbol)?);
-        }
-        bytemuck::cast_slice(&narrowed_dynsyms)
+    if arch.is_32bit() {
+        let narrowed = narrow(symbols)?;
+        copy_payloads(out, interp, (string_range, strings), (symbol_range, bytemuck::cast_slice(&narrowed)), copy)
     } else {
-        bytemuck::cast_slice(symbols)
-    };
-    if !symbol_range.is_empty() && bytes.len() != symbol_range.len() {
+        copy_payloads(out, interp, (string_range, strings), (symbol_range, bytemuck::cast_slice(symbols)), copy)
+    }
+}
+
+fn narrow(symbols: &[Sym]) -> Result<Vec<Sym32>> {
+    let mut narrowed = Vec::with_capacity(symbols.len());
+    for symbol in symbols {
+        narrowed.push(Sym32::try_from(symbol)?);
+    }
+    Ok(narrowed)
+}
+
+/// Write each payload that has a range in the file.
+fn copy_payloads(
+    out: &mut impl IndexMut<Range<usize>, Output = [u8]>,
+    interp: Option<(Range<usize>, &str)>,
+    (string_range, strings): (Range<usize>, &[u8]),
+    (symbol_range, symbols): (Range<usize>, &[u8]),
+    copy: &impl CopyTable,
+) -> Result<()> {
+    if !symbol_range.is_empty() && symbols.len() != symbol_range.end - symbol_range.start {
         return Err(bald_error::internal("internal error: dynamic-symbol table size changed during emission"));
     }
     // A script can make `.interp` NOBITS: LLD then writes no path.
-    if let Some((range, interp_path)) = interp.filter(|(range, _)| !range.is_empty()) {
+    if let Some((range, interp_path)) = interp
+        && !range.is_empty()
+    {
         out[range].copy_from_slice(interp_path.as_bytes());
     }
     if !string_range.is_empty() {
-        copy(&mut out[string_range], strings);
+        copy.copy(&mut out[string_range], strings);
     }
     if !symbol_range.is_empty() {
-        copy(&mut out[symbol_range], bytes);
+        copy.copy(&mut out[symbol_range], symbols);
     }
     Ok(())
 }

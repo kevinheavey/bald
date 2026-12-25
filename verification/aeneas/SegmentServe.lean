@@ -22,6 +22,7 @@ structure World (a : Archives) (us : List (List Shelf)) (place : Object → Plac
   seated : Seated a us place
   base : Built a a.base
   distinct : Distinct a
+  once : Once a
   leads : ∀ t live flags, At a t live flags → Leads (σ := σ) a t
   plain : ∀ o, Lazy us o → ∀ d ∈ demands .gnu [o], d.upgrade = false
   rows : ∀ (i : Std.Usize) o, a.member i.val = some o → ∃ row, members.call m i = ok (some row) ∧ (∀ t, Names (σ := σ) a t row o) ∧
@@ -36,13 +37,13 @@ structure Ready (a : Archives) (start : List Object) (place : Object → Place) 
   origin : match u with | none => s.user ∈ start | some i => a.file i.val = some s.user
 
 /-- The entries that a loaded member adds. -/
-theorem new_ready (s : Seated a us place) (base : Built a a.base) (plain : ∀ o, Lazy us o → ∀ d ∈ demands .gnu [o], d.upgrade = false)
+theorem new_ready (s : Seated a us place) (once : Once a) (base : Built a a.base) (plain : ∀ o, Lazy us o → ∀ d ∈ demands .gnu [o], d.upgrade = false)
     {t : Table} {live : List Object} {flags : Slice Bool} {own : Owners} (at_ : At a t live flags) {i : Std.Usize} {o : Object} (here : a.member i.val = some o)
     {ds : List Demand} {qs : List Slot} (sub : ∀ d ∈ ds, d ∈ hard o) (run : Appended a t flags own i o ds qs) : ∀ q ∈ qs, Ready a start place (some i) q ∧ q.entry.after_provider = false := by
   have file := at_.sub _ _ here
   have flat : ∀ d ∈ ds, d.upgrade = false := fun d m => plain o ((s.members o).2 ⟨_,here⟩) d (List.mem_filter.1 (sub d m)).1
   intro q mem
-  have st := (appended_exact (start := start) (reg := []) s base at_ here run flat).2 q mem
+  have st := (appended_exact (start := start) (reg := []) s once base at_ here run flat).2 q mem
   clear sub flat
   induction run with
   | nil => cases mem
@@ -59,17 +60,15 @@ theorem new_ready (s : Seated a us place) (base : Built a a.base) (plain : ∀ o
         | true =>
           rw [ite_eq_left rfl] at rest
           obtain ⟨l,r,made,rfl⟩ := rest
-          obtain ⟨m,p,pick,place_,offer,_⟩ := at_.pick s e file
+          obtain ⟨m,p,pick,place_,offer,chose,_⟩ := at_.once s once e file
           obtain ⟨r',made',shape⟩ := MemberReference.queued flags l pick (at_.inside _ p place_) at_.free
           cases ok_inj (made'.symm.trans made)
           rcases shape with ⟨_,rfl⟩ | ⟨_,q',rfl,new⟩
           · cases mem
           · cases List.mem_singleton.1 mem
             refine ⟨⟨st,?_,file⟩,new.waits.2.1⟩
-            have pick_ := pick
-            rw [at_.steady] at pick_
             change Provides d.ref.key (chosen a o d)
-            rw [chosen_eq s file e pick_ place_]
+            rw [chose]
             exact offer
     · exact ih mem
 
@@ -551,7 +550,7 @@ theorem serve_exact (w : World (σ := σ) members m raise a us place) {t : Table
             rcases this with ⟨n',pn,hn⟩ | back
             · exact .inl ⟨n',by rw [at1.steady,← at0.steady]; exact pn,hn⟩
             · exact .inr back)
-        have ready := new_ready (start := start) w.seated w.base w.plain at1 obj (fun _ h => h) app
+        have ready := new_ready (start := start) w.seated w.once w.base w.plain at1 obj (fun _ h => h) app
         refine ⟨all,adds :: addss,g1,g2,.cons obj ready both g3,fun k' p x h => ?_,fun others result h => ?_⟩
         · obtain ⟨y,h⟩ := keepsOwner _ _ _ h
           exact g4 _ _ _ h
