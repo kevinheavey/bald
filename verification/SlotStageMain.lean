@@ -32,6 +32,8 @@ def Slots.ofFile (c : Case) (rows : List LinkFinish.Row) : Slots := Id.run do
             (if e.row != 0 then c.finds k e.row else c.label k == Case.moduleBase || c.owns k (c.block.1+e.addend) 0) then
           s := {s with words := s.words.insert (.descriptor,k)}
       if sites.any (c.bound · k) then s := {s with calls := s.calls.insert k}
+      if let .inside g n off := c.place k then
+        if c.indirect k && (c.places.spot[((g,n),off)]?).any (c.calls · k false) then s := {s with stub := s.stub.insert ((g,n),off) k}
       if let .shared l i := c.place k then
         if (c.places.row[k]?).any (fun row => (c.view.symbol c.bytes row).any fun y => y.value != 0 && c.publishes k y.value) ||
             c.view.entries.any (fun e => c.copied l i e.site) then s := {s with fixed := s.fixed.insert k}
@@ -83,7 +85,7 @@ private def judge (x : SystemLink.Image) (p : Selection) (b : ByteArray) (map : 
     (List.range (Slots.source p a).relocs.size).foldl (init := all) fun all n => if changed c s n then all.insert (s,n) else all
   let changes := fun s n => known.contains (s,n)
   let poorer := s.words.toList.map (fun k => {s with words := s.words.erase k}) ++ s.calls.toList.map (fun k => {s with calls := s.calls.erase k}) ++
-    s.fixed.toList.map (fun k => {s with fixed := s.fixed.erase k}) ++ (s.filled.toList.take 40).map fun k => {s with filled := s.filled.erase k}
+    s.fixed.toList.map (fun k => {s with fixed := s.fixed.erase k}) ++ s.stub.toList.map (fun k => {s with stub := s.stub.erase k.1}) ++ (s.filled.toList.take 40).map fun k => {s with filled := s.filled.erase k}
   return (extra.size,poorer.length,(poorer.filter fun t => !(Slots.lacking p t changes kept).isEmpty).length,(Slots.lacking p s changes kept).map (show_ p))
 
 def check (args : List String) : IO UInt32 := do
