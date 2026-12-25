@@ -33,7 +33,8 @@ def graph(events, changed):
         crate = path.parent.name
         manifest = tomllib.loads(path.read_text())
         manifests[crate] = (manifest["package"]["version"], event["features"])
-        direct = set(manifest.get("dependencies", {}))
+        # An optional one belongs to a feature, and this build has none.
+        direct = {name for name, spec in manifest.get("dependencies", {}).items() if not (isinstance(spec, dict) and spec.get("optional"))}
         for target, table in manifest.get("target", {}).items():
             if target in (arch_target, 'cfg(target_os = "linux")', 'cfg(unix)', 'cfg(not(target_os = "macos"))'):
                 direct.update(table.get("dependencies", {}))
