@@ -75,6 +75,7 @@ fn states_round_trip() {
             used: vec![b"called".to_vec()],
             gnu_calls: Some(Box::new(vec![(3, 17, 29), (7, 41, 53)])),
             owner: 7,
+            outdated: true,
             debug: vec![(b".debug_info".to_vec(), 6, 7)],
             present: Some(vec![(3, 0x9000)]),
             tls_shape: 7,

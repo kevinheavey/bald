@@ -649,7 +649,7 @@ fn place(
     let mut closure = bald_elf_replace_moves::Closure::default();
     let mut template = None;
     // The imports no section the patch keeps turned out to use: those it would add, and earlier patches'.
-    let settled = std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new()));
+    let settled = std::cell::RefCell::new((Vec::new(), Vec::new(), Vec::new(), false));
     let relaid = std::cell::RefCell::new(bald_elf_replace_relay::Relaid::default());
     let roots = ordinary.then_some(&attempt.required);
     let mut gc = complete::gc::Collection::read(par, &parsed, &shelf, &changed, roots, attempt.default_hooks, demand)?;
@@ -820,7 +820,7 @@ fn place(
                     names,
                 )?;
                 let mut settled = settled.borrow_mut();
-                settled.2 = found.used;
+                (settled.2, settled.3) = (found.used, found.more);
                 relaid.borrow_mut().note(found.relay);
                 if found.dead.is_empty() && found.lost.is_empty() && !relaid.borrow().pending() {
                     return Ok(());
@@ -955,7 +955,10 @@ fn place(
     let mut state = std::mem::take(&mut patched.state);
     state.bounds_unused = bounds_unused;
     // What each placed object's sections refer to, for the next patch.
-    bald_elf_replace_imports_kept::record_uses(&mut state.objects, settled.into_inner().2);
+    let (_, _, uses, more) = settled.into_inner();
+    let laid = |key: &str| uses.iter().any(|(laid, ..)| laid == key);
+    bald_elf_replace_imports_kept::outdate(&mut state.objects, more, laid);
+    bald_elf_replace_imports_kept::record_uses(&mut state.objects, uses);
     let state = renames.remember(state, verified)?;
     let write = || -> std::io::Result<()> {
         file.set_len(patched.length)?;
