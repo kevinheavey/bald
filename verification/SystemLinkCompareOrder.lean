@@ -26,7 +26,7 @@ def contested (files : List ObjectFile) : Bool := Id.run do
       seen := seen.insert s.name (i,weak)
   return false
 
-/-- Where Bald puts each file, or nothing if that is LLD's order. -/
+/-- Where Bald puts each file, or nothing if that is the order of LLD or GNU ld. -/
 def Bald.ranks (x : Plan) : Array Nat := Id.run do
   if x.options.inputs.isEmpty then return #[]
   let files := x.link.source.files
@@ -34,6 +34,11 @@ def Bald.ranks (x : Plan) : Array Nat := Id.run do
   let places : HashMap String (Nat × Bool) :=
     x.options.inputs.zipIdx.foldl (init := {}) fun m ((path,member),i) => m.insertIfNew path (i,member)
   let place := fun i => places.getD files[i]!.path (0,false)
+  -- GNU ld puts a member of a group where it loads it. Bald leaves it where the command has the archive.
+  if !x.options.lazy then
+    let order := ((List.range files.size).map fun i => (i,(place i).1)).mergeSort fun a b => decide (a.2 ≤ b.2)
+    if order.map (·.1) == List.range files.size then return #[]
+    return (order.map (·.1)).zipIdx.foldl (init := Array.replicate files.size 0) fun ranks (i,rank) => ranks.set! i rank
   let mut order : Array Nat := #[]
   for round in rounds ((List.range files.size).map fun i => (i,(place i).1)) do
     -- An object of the command stays before what it needs.
