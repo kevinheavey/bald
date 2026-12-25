@@ -1491,6 +1491,9 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 - `CommandFinish.finished_agrees` follows the options into `LinkArgs`. It proves how the entry point joins the undefined names, and assumes that
   the steps of `finish_parse` before that change no option which decides what the output means (`Finished`). These steps settle the requests that
   the words left, which `CommandSettle` proves, and handle files, scripts and other formats.
+  Until 2026-12-25 `Finished` also asked that these steps leave whole parts of the state alone, and Bald never did that: they take the request for
+  a build ID, and say whether a later link can patch the output. Now it names the options that must stay (`CommandHanded.Kept`). Two `--defsym` for one
+  name are still outside, since `finish_parse` makes assignments of a script from them.
 - `CommandWitness` has a command, with its files, that meets all hypotheses of `CommandAsked.options_claim`, and `CommandDriver` shows that the
   assumptions about the driver (`CommandClaim.Driver`) can hold. Prove them about Bald: its search for libraries, and two steps for library scripts,
   to look in one more directory and to open the file of an INCLUDE (`CommandFiles.Scripts`). `ScriptReader` has the rest of the reader.
