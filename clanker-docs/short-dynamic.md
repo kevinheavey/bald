@@ -31,7 +31,8 @@ The work on the proof shows where the detailed description is too weak. It accep
 - a name that the file asks for, if its row is local or has a visibility: glibc then takes the row itself and doesn't search;
 - a PT_TLS that is far larger than the thread-local sections.
 
-[Stream 120](lean-linker-roadmap.md) adds conditions for them. The proofs have them as premises until then.
+The detailed description refuses the first three now. The last two are still accepted, so the proofs have them as premises until
+[stream 120](lean-linker-roadmap.md) adds conditions for them.
 [short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
 
 ## The idea

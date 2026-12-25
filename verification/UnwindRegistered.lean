@@ -62,7 +62,8 @@ theorem listing_laid {c : Case} {start room p : Nat}
     rw [getElem!_pos _ i (by simp; omega),getElem!_pos _ (i+1) (by simp; omega)]
     have := (List.pairwise_iff_getElem.mp apart i (i+1) (by simp; omega) (by simp; omega) (by omega)).2
     simpa [spanOf] using this
-  simp only [guard,clear,ite_true]
+  have inside : p+total xs+4 ≤ p+room := by omega
+  simp only [guard,inside,clear,ite_true]
   simp [spanOf,Span.row,Function.comp_def]
 
 /-- What a file has from `start` on: records up to an end marker, among them these. -/

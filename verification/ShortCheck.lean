@@ -93,8 +93,32 @@ def inputs (files : Name → Option ByteArray) (words : List String) (opened : O
   (Command.read files {} words).map fun c =>
     let r := c.request
     let items := c.items.map (·.map (·.map fun m => (opened (r.wrap m.1),m.2)))
-    let start : Picked := {needs := HashMap.ofList (r.asked.map (·,()))}
+    let start : Picked := {needs := HashMap.ofList (r.names.map (·,()))}
     ((items.foldl Picked.settle (r.own.foldl Picked.add start)).x,r)
+
+/-- All files that a command can name: those on it, libraries in its directories, and the files that scripts name. -/
+def gather (words : List String) : IO (Std.HashMap Name ByteArray) := do
+  let directories := ((words.filter (·.startsWith "-L")).map (·.drop 2 |>.toString)) ++ ((words.zip (words.drop 1)).filter (·.1 == "-L")).map (·.2)
+  let libraries := (words.filter (·.startsWith "-l")).flatMap fun w => directories.map fun d =>
+    let n := (w.drop 2).toString
+    if n.startsWith ":" then s!"{d}/{n.drop 1}" else s!"{d}/lib{n}."
+  let libraries := libraries.flatMap fun p => if p.endsWith "." then [p ++ "so",p ++ "a"] else [p]
+  let mut out := {}
+  let mut todo := libraries ++ words.filter (!·.startsWith "-") ++ (words.filter fun w => w.startsWith "--" && w.contains '=').map fun w =>
+    "=".intercalate ((w.splitOn "=").drop 1)
+  while true do
+    let path :: rest := todo | break
+    todo := rest
+    if out.contains (ascii path) || !(← System.FilePath.pathExists path) || (← System.FilePath.isDir path) then continue
+    let b ← IO.FS.readBinFile path
+    out := out.insert (ascii path) b
+    if slice b 0 8 == ascii "!<thin>\n" then
+      -- With this file system each file holds its own path.
+      let directory := ((ascii path).reverse.dropWhile (· != 47)).reverse
+      todo := (members (fun p => some ⟨(p.map Nat.toUInt8).toArray⟩) directory b).map (fun p => String.ofList (p.toList.map fun c => Char.ofNat c.toNat)) ++ todo
+    else if b.size < 10000 && (pool (fun _ => none) false [] b).isNone then todo := (scriptWords b).flatMap (fun w =>
+      if w.contains '/' then [w] else directories.map fun d => if w.startsWith "-l" then s!"{d}/lib{w.drop 2}.a" else s!"{d}/{w}") ++ todo
+  return out
 
 def Bound.refers (g : Bound) (o i : Nat) : Option (Target × Nat) :=
   let s := g.x[o]!.symbols[i]!
@@ -605,7 +629,7 @@ def rest (c : Request) (guess tables : Bool) : Solve Unit := do
     if z.kept.contains (o,s) || !tables && (ascii ".gcc_except_table").isPrefixOf t.name then continue
     let free := open_ g o s
     let bytes := g.x[o]!.bytes
-    let fits := fun zeros a => a % max 1 t.align == 0 && (if t.writes then access a &&& 2 == 2 else access a &&& 2 == 0 || t.zeros) && (!t.code || access a &&& 1 == 1) &&
+    let fits := fun zeros a => a % max 1 t.align == 0 && (if t.writes then access a &&& 2 == 2 else access a &&& 2 == 0 || t.zeros || g.x.any fun o => o.sections.any fun u => u.loaded && u.writes && u.stem == t.stem) && (!t.code || access a &&& 1 == 1) &&
       (!t.writes || t.settled || free_ relro a t.size) &&
       (!t.threads || (template b.heads).any fun h => h.address ≤ a && a+t.size ≤ h.address+h.size) &&
       (List.range t.size).all (fun i => !z.used.contains (a+i)) && matches_ g m o s a && agrees g m zeros z 1 o s a
@@ -767,6 +791,15 @@ def means (data : Array (Nat × Nat)) (tp gap : Nat) (t : Target) (symbolKind si
     | .descriptor => absent g.x t || (m.names p n addend).any fun q => b.described q == some a
     | .descriptorCall => true
 
+def runs (data : Array (Nat × Nat)) (t : Target) (symbolKind : Nat) (old : Nat → Nat) (kind offset : Nat) (addend : Int) (p : Nat) : Bool :=
+  let a := l.address g.x t
+  symbolKind == 10 && 2 ≤ offset && old (offset-2) == 0xff && [0x15,0x25].contains (old (offset-1)) && addend == -4 && match formula kind with
+    | some (.slot,n,_) => (m.names p n addend).any fun q => quiet data q && match m.word q with
+      | some (.chosen f) => f == a
+      | some (.number b) => jumps m data b (.chosen a)
+      | none => false
+    | _ => false
+
 def packed (runs : Bool) : Nat → List (Nat × Nat) → Option Nat
   | a, [] => some a
   | a, q :: qs =>
@@ -795,7 +828,7 @@ def serves (kept : HashMap (Nat × Nat) Unit) (a : Option Nat) : Purpose → Boo
   | .header => a.any fun p => (List.range 64 ++ (List.range (56*num b.file 56 2)).map (num b.file 32 8+·)).all fun i => m (p+i) == some (.byte (byte b.file i))
   | .codeEnd => a.any fun p => l.kept.all fun q => !(g.x.at_ q).code || (g.x.at_ q).size == 0 || l.start q+(g.x.at_ q).size ≤ p
   | .dataEnd => a.any fun p => (l.kept.all fun q => let s := g.x.at_ q
-      !s.writes || s.threads || s.size == 0 || if s.zeros then !s.cleared || p ≤ l.start q else l.start q+s.size ≤ p) &&
+      !s.writes || s.threads || s.size == 0 || if s.zeros then !s.cleared || p ≤ l.start q else s.large || l.start q+s.size ≤ p) &&
     l.commons.all fun n => p ≤ l.common n
   | .end_ => a.any fun p => (l.data g.x).all fun d => d.1+d.2.1 ≤ p
   | .table => true
@@ -811,13 +844,13 @@ def serves (kept : HashMap (Nat × Nat) Unit) (a : Option Nat) : Purpose → Boo
   | .row name last => (row g m l kept name false).any fun stop => a == some (if last then stop else l.first name)
 
 /-- Both directions of `Unwinds`, with the records sorted by their code. -/
-def unwinds (kept : HashMap (Nat × Nat) Unit) (first : Nat) (records : List Nat) : Bool := Id.run do
+def unwinds (kept : HashMap (Nat × Nat) Unit) (sorted : Bool) (first : Nat) (records : List Nat) : Bool := Id.run do
   let own := records.filter fun r => m.number (r+4) 4 != some 0
   let there : HashMap Nat Unit := HashMap.ofList (own.map (·,()))
   let mut spans := []
   for r in own do
     let some c := m.code r | return false
-    if c.2 != 0 then spans := c :: spans
+    if sorted || c.2 != 0 then spans := c :: spans
   if !distinct spans then return false
   for o in [first:g.x.size] do for s in [:g.x[o]!.sections.size] do
     let t := g.x.at_ (o,s)
@@ -830,9 +863,8 @@ def unwinds (kept : HashMap (Nat × Nat) Unit) (first : Nat) (records : List Nat
   return true
 
 def indexed (a : Nat) : Bool :=
-  let n := (m.number (a+8) 4).getD 0
-  let row := fun i => ((m.number (a+12+8*i) 4).getD 0+2^31) % 2^32
-  m.number a 4 == some 0x3b031b01 && (List.range (n-1)).all (fun i => row i < row (i+1)) &&
+  let codes := (tabled m a).map fun r => (m.code r).map (·.1)
+  m.number a 4 == some 0x3b031b01 && (codes.zip (codes.drop 1)).all (fun (c,d) => c.any fun c => d.any (c < ·)) &&
     (tabled m a).zipIdx.all fun (r,i) => (m.code r).any fun c => c.1 == signed32 a ((m.number (a+12+8*i) 4).getD 0)
 
 def mappable (moves : Bool) (b : ByteArray) : Except String Unit := do
@@ -923,7 +955,8 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
         let u := spot x t kind addend
         means g b m l writable tp (l.gap o s) u.1 kind (if k == 32 || k == 33 then g.size o r.symbol else 0) k u.2 p
       test (match l.changed o s n, c with
-        | none, _ => good r.kind (l.place o s r.offset) r.addend
+        | none, _ => good r.kind (l.place o s r.offset) r.addend ||
+          runs g m l writable (spot x t kind r.addend).1 kind (x[o]!.byteAt s) r.kind r.offset r.addend (l.place o s r.offset)
         | some _, none => false
         | some _, some c =>
           let a := l.place o s (r.offset-c.back)
@@ -944,7 +977,7 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
       unless relocated[i]! || m p == some (.byte (if t.zeros then 0 else byte x[o]!.bytes (t.offset+t.source i))) do
         throw s!"{name}: contents at byte {i}"
       let f := access p
-      unless f &&& 4 == 4 && (if t.writes then f &&& 2 == 2 else f &&& 2 == 0 || t.zeros) && (!t.code || f &&& 1 == 1) && (!t.writes || f &&& 1 == 0) do
+      unless f &&& 4 == 4 && (if t.writes then f &&& 2 == 2 else f &&& 2 == 0 || t.zeros || x.any fun o => o.sections.any fun u => u.loaded && u.writes && u.stem == t.stem) && (!t.code || f &&& 1 == 1) && (!t.writes || f &&& 1 == 0) do
         throw s!"{name}: permissions {f}"
     test (t.merges || t.frames || !(List.range (t.size+1)).any (l.omits o s)) s!"{name}: missing part"
     let start := l.start q
@@ -980,12 +1013,12 @@ def checkAt (l : Layout) (c : Request) : Except String Unit := do
       s!"missing {describe g (o,s)}"
   for q in l.kept do
     if (x.at_ q).frames && ((x.at_ q).records x[q.1]!).isEmpty then
-      test (unwinds g m l kept q.1 (stream m 1000000 (l.start q))) "registered unwind records"
-  if c.index && x.any fun o => o.sections.any fun s => !(s.records o).isEmpty then
+      test (unwinds g m l kept false q.1 (stream m 1000000 (l.start q))) "registered unwind records"
+  if c.index && !unwinds g m l kept true 0 [] then
     let some h := b.heads.find? (·.kind == 0x6474e550) | throw "no table for unwinding"
     test (8*(m.number (h.address+8) 4).getD 0 ≤ b.file.size) "size of the table for unwinding"
     test (indexed m h.address) "table for unwinding"
-    test (unwinds g m l kept 0 (tabled m h.address)) "unwind records in the table"
+    test (unwinds g m l kept true 0 (tabled m h.address)) "unwind records in the table"
   for q in l.kept do
     let rs := x[q.1]!.relocs[q.2]!.zipIdx
     let calls := rs.filter (·.1.kind == 35)

@@ -3,6 +3,7 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import chdir
+from itertools import product
 from pathlib import Path
 import re
 import subprocess
@@ -272,6 +273,122 @@ def binding(bench):
         require(got == expect, (option, got))
     Path("names").write_text('{ extern "C++" { f; }; };')
     bench.link("reference", Path("bad"), "gcc", "-pie", *own, "-Wl,--dynamic-list=names", failure="unsupported version script language")
+
+
+def resolvers(bench):
+    """GNU ld and Bald always leave an exported indirect function to other modules, and LLD unless an option binds all names."""
+    run("as", "-o", "resolver.o", source="""
+        .text
+        .type chosen,@gnu_indirect_function
+        .globl chosen,twice
+        chosen: lea own(%rip),%rax
+        own: ret
+        .type twice,@function
+        twice: call chosen@PLT
+        ret
+        .section .note.GNU-stack,"",@progbits
+        """)
+    Path("only").write_text("{ twice; };\n")
+    for option, bound in {"-Bsymbolic-functions": False, "-Bsymbolic": True, "--dynamic-list=only": True}.items():
+        # Bald takes LLD's mode by default.
+        modes = [(w, w in ("lld", "bald"), []) for w in bench.linkers]
+        for who, lld, mode in [*modes, ("reference", True, ["--flavor=ld.lld"]), ("bald", False, ["--flavor", "ld.bfd"])]:
+            run(bench.linkers[who], *mode, "-shared", option, "-o", "chosen.so", "resolver.o")
+            text = run("readelf", "-rW", "chosen.so")
+            require(("JUMP_SLO" in text) != (bound and lld), (option, who, mode, text))
+
+
+def aliases(bench):
+    """Two names of one indirect function compare equal, whether code calls them, takes their addresses, or data holds them."""
+    where = Path("aliases")
+    where.mkdir()
+    (where/"names.c").write_text("""static int real(int n) { return n+1; } static int (*pick(void))(int) { return real; }
+        int f(int) __attribute__((ifunc("pick"))); extern int g(int) __attribute__((alias("f"))); extern int h(int) __attribute__((alias("f")));
+        """)
+    (where/"main.c").write_text("""int f(int), g(int), h(int); int (*volatile kept)(int) = h;
+        int main(void) { int (*volatile a)(int) = f, (*volatile b)(int) = g; return !(a == b && b == kept && f(1) == 2 && b(2) == 3 && kept(3) == 4); }
+        """)
+    for flag, modes in {"-fPIC": ["-static", "-no-pie", "-pie", "-static-pie"], "-fno-pic": ["-static", "-no-pie"]}.items():
+        for name in "names", "main":
+            run("gcc", "-O1", flag, "-c", where/f"{name}.c", "-o", where/f"{name}.o")
+        for mode in modes:
+            bench.link("reference", where/"out", "gcc", mode, where/"main.o", where/"names.o")
+            code = subprocess.run([(where/"out").resolve()]).returncode
+            require(code == 0, (flag, mode, code))
+
+
+def boundaries(bench):
+    """Whose definition a name of the layout has if a library defines it too, and which other modules see."""
+    where = Path("boundaries")
+    where.mkdir()
+    names = """__start_spot __stop_spot __tdata_start __executable_start __init_array_start __fini_array_end __preinit_array_start
+        __rela_iplt_start _etext etext __etext _edata edata _end end __bss_start""".split()
+    note = '.section .note.GNU-stack,"",@progbits\n'
+
+    def rows(path):
+        return {r.split()[7].split("@")[0]: (r.split()[6] == "UND", r.split()[5]) for r in run("readelf", "-W", "--dyn-syms", path).splitlines()
+                if len(r.split()) == 8 and r.split()[0] != "Num:"}
+
+    def trial(name, used, mode):
+        folder = where/f"{name}{used}{len(mode) and mode[0]}"
+        folder.mkdir()
+        run("as", "-o", folder/"lib.o", source=f".globl {name}\n.data\n.type {name},@object\n.size {name},8\n{name}: .quad 7\n{note}")
+        run("ld.bfd", "-shared", "-soname", "lib.so", folder/"lib.o", "-o", folder/"lib.so")
+        use = f"mov {name}@GOTPCREL(%rip),%rax" if used else ""
+        run("as", "-o", folder/"main.o", source=f""".globl _start
+            _start: {use}
+            ret
+            .section spot,"aw"
+            .quad 1
+            .section .init_array,"aw"
+            .quad _start
+            .section .tdata,"awT",@progbits
+            .long 3
+            {note}""")
+        for one, two, option in ("ld.bfd", "reference", []), ("ld.bfd", "bald", ["--flavor", "ld.bfd"]), (bench.linkers["lld"], "reference", ["--flavor=ld.lld"]):
+            if not used and (name == "__etext" and one != "ld.bfd" or name == "__executable_start") or name == "__rela_iplt_start" and not mode:
+                continue
+            for who, tool, extra in (one, one, []), (two, bench.linkers[two], option):
+                run(tool, *extra, *mode, "--dynamic-linker", "/lib64/ld-linux-x86-64.so.2", folder/"main.o", folder/"lib.so", "-o", folder/Path(who).name)
+            wanted, found = rows(folder/Path(one).name).get(name), rows(folder/two).get(name)
+            require(wanted == found, (name, used, mode, one, two, wanted, found))
+    for name, used, mode in product(names, (True, False), ([], ["-pie"], ["-shared"])):
+        trial(name, used, mode)
+
+
+def describing(bench):
+    """A section with SHF_LINK_ORDER leaves with the group of the section that it describes, and so does one that describes it."""
+    where = Path("describing")
+    where.mkdir()
+    group = '.section .text.g,"axG",@progbits,grp,comdat\n'
+    note = '.section .note.GNU-stack,"",@progbits\n'
+    files = {
+        "first": group+".globl g\n.type g,@function\ng: ret\n",
+        "second": group+""".Lg: ret
+            .section .text.near,"axo",@progbits,.text.g
+            .globl value
+            .type value,@function
+            value: mov $3,%eax
+            ret
+            .section .text.far,"axo",@progbits,.text.near
+            .globl far
+            .type far,@function
+            far: ret
+            """,
+        "other": ".text\n.weak value\n.type value,@function\nvalue: mov $2,%eax\nret\n"}
+    for name, text in files.items():
+        run("as", "-o", where/f"{name}.o", source=text+note)
+    run("gcc", "-xc", "-c", "-", "-o", where/"main.o", source="int value(void); int main(void) { return value(); }\n")
+    first, second, other = (where/f"{name}.o" for name in files)
+    for who in ("reference", "bald"):
+        out = where/who
+        for inputs, value in ([first, second, other], 2), ([second, first, other], 3):
+            bench.link(who, out, "gcc", where/"main.o", *inputs)
+            code = subprocess.run([out.resolve()]).returncode
+            require(code == value, (who, inputs, code))
+        run(bench.linkers[who], "-shared", first, second, other, "-o", out)
+        names = {r.split()[-1]: r.split()[-2] for r in run("nm", "-D", out).splitlines()}
+        require(names.get("value") == "W" and names.get("far", "U") == "U", (who, names))
 
 
 def unloaded(bench):
@@ -770,7 +887,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, retained, copied, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, retained, copied, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

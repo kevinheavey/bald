@@ -24,8 +24,8 @@ def spots (c : Case) : HashMap (Section × Nat) Nat := Id.run do
       let places := match rule.value with
         | .address => match c.view.word c.bytes (base+r.offset) with
           | some (.moved n) => [(less (n-r.addend),r.addend)]
-          -- A resolver fills it.
-          | none => []
+          -- A resolver or the loader fills it, whatever is there now.
+          | none | some (.found ..) => []
           | _ => [(less (raw-r.addend),r.addend),(less (there-r.addend),r.addend)]
         | .relative => [(target,if d.code then r.addend+4 else r.addend)]
         -- Code of the large model counts from the start of the table.
@@ -45,12 +45,14 @@ def spots (c : Case) : HashMap (Section × Nat) Nat := Id.run do
             if offset < s.size && offset-first ≤ a && c.keeps s first (a-(offset-first)) then
               if (offset == (off+addend).toNat || offset+1 == s.size) then
                 out := out.insertIfNew ((g,n),first) (a-(offset-first))
-        else if r.code != 4 && c.calls a k true then out := out.insertIfNew ((g,n),off) a
-  -- Other modules can find a constant that no reference here leads to.
+        -- A call through the GOT can become a direct one, which doesn't show the address of the function.
+        else if r.code != 4 && !([9,41].contains r.code && r.offset ≥ 2 && Relr.Elf.bytes d.data (r.offset-2) == 0xff) && c.calls a k true then out := out.insertIfNew ((g,n),off) a
+  -- Other modules can find a constant or an indirect function that no reference here leads to.
   for k in if c.loaded then exported c.options c.link else [] do
     let .inside g n off := c.place k | continue
     let s := c.link.source.files[g]!.sections[n]!
     let some y := (c.places.row[k]?).bind (c.view.symbol c.bytes) | continue
+    if c.indirect k && c.calls y.value k true then out := out.insertIfNew ((g,n),off) y.value
     let first := Case.entryStart s off
     if Case.mergeable s && off < s.size && off-first ≤ y.value && c.keeps s first (y.value-(off-first)) then
       out := out.insertIfNew ((g,n),first) (y.value-(off-first))
@@ -62,9 +64,12 @@ def spots (c : Case) : HashMap (Section × Nat) Nat := Id.run do
           if c.calls s.value k true then out := out.insertIfNew ((g,n),off) s.value
   return out
 
+/-- How many dynamic symbols there are. The hash table of GNU ld says too few if the file defines no name, but relocations show them. -/
+def symbolCount (v : View) (b : ByteArray) : Nat := v.entries.foldl (init := Compare.count v b) fun n e => max n (if e.row == 0 then 0 else e.row+1)
+
 /-- The places in a file that agrees with a plan. -/
 def ofAgreement {x : Image} {b : ByteArray} {f : Option Compare.Folding} (a : Compare.Agreement x b f) (p : Selection) : Places :=
-  let count := Compare.count a.view b
+  let count := symbolCount a.view b
   { base := a.report.sections.fold (fun m i base => m.insert (x.plan.atoms[i]!.file,x.plan.atoms[i]!.data.index) base) {}
     edge := a.report.edges, row := exportRows p a.view b count, count, startup := a.startup }
 

@@ -66,7 +66,7 @@ def boundary (name : String) : Nat :=
   -- Code uses gp only after a linker shortened it, so any address will do.
   | "__global_pointer$" => (if l.has ".sdata" then l.addr ".sdata" else l.addr ".got.plt")+0x800
   | "_DYNAMIC" => l.addr ".dynamic"
-  | "__ehdr_start" | "__executable_start" => l.base
+  | "__ehdr_start" | "__executable_start" | "__dso_handle" => l.base
   | "_etext" | "etext" | "__etext" => last (·.region == .code)
   | "_edata" | "edata" | "__bss_start" => last fun s => !s.zero
   | "_end" | "end" => last (·.solid)
@@ -86,7 +86,7 @@ def boundary (name : String) : Nat :=
   | "__exidx_start" => l.addr ".ARM.exidx"
   | "__exidx_end" => l.stop ".ARM.exidx"
   | "__GNU_EH_FRAME_HDR" => l.addr ".eh_frame_hdr"
-  | "_TLS_MODULE_BASE_" => l.template
+  | "_TLS_MODULE_BASE_" | "__tdata_start" => l.template
   | _ =>
     match name.dropPrefix? "__start_", name.dropPrefix? "__stop_" with
     | some s, _ => l.addr s.toString
@@ -101,11 +101,14 @@ def defined (k : Key) : Nat :=
   | .layout _ => x.boundary (x.plan.label k)
   | _ => 0
 
+/-- Two names of one indirect function compare equal, so both have the address of the first one's stub. -/
+def leader (k : Key) (n : Nat) : Nat := (x.plan.resolvers.findIdx? fun j => x.plan.place j == x.plan.place k).getD n
+
 /-- S in the relocation formulas. A name bound by the loader has a
 fixed address only through a PLT entry or a copy, and is zero otherwise. -/
 def symbol (k : Key) : Nat :=
   match x.resolverAt[k]? with
-  | some n => x.stub (x.plan.calls.size+n)
+  | some n => x.stub (x.plan.calls.size+x.leader k n)
   | none =>
     if !x.plan.dynamic k then x.defined k else
     if x.plan.canonical.contains k then ((x.callAt[k]?).map x.stub).getD 0 else
@@ -324,11 +327,16 @@ private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags :
   when (tabled p) (generated ".got.plt" 1 3 slot (slot*(m.slotHeader+jumps)) slot (if o.now then guarded else .data) 2) ++
   when (rw != 0) (generated ".dynbss" 8 3 64 rw 0 .data 8)
 
+/-- The rows of the search table. Like GNU ld and Bald, it leaves out the records of empty functions, which have the address of the next function. A
+relocation can give a size that the input doesn't show. -/
 private def countFrames (p : Plan) : Nat :=
   p.atoms.foldl (init := 0) fun n a =>
     if Frames.named a.data then
       match Frames.records a.data p.machine with
-      | .ok rs => n + (rs.filter (·.cie.isSome)).size
+      | .ok rs => n + (rs.filter fun r => r.cie.any fun cie =>
+          match (do let enc ← Frames.encoding a.data.data cie p.machine; return ((Frames.pointerSize p.machine enc).getD 0,← Frames.extent a.data.data enc (r.start+8) p.machine) : Result (Nat × Nat)) with
+          | .ok (n,size) => size != 0 || r.relocs.any (·.offset == r.start+8+n)
+          | .error _ => true).size
       | .error _ => n
     else n
 

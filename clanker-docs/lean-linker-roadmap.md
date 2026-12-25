@@ -1345,8 +1345,8 @@ Two sessions share what is left. **90a** has `Opens` and `parse_options`.
 **Next**
 - Remove what `Search` assumes about `bald-input` ([stream 10](#stream-10-rust-equivalence)). It reads files in parallel, so
   move its choice of files into pure functions.
-- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 236 are proved. For 112 the
-  reference gives an error, so the claim says nothing, and 75 are outside the claim: `-T`, `--gc-keep-exported`, and those in `unshared`, which
+- Cover the rest of the options. Of 455 names that Bald accepts for ELF in GNU mode on x86-64, 236 are proved. For 113 the
+  reference gives an error, so the claim says nothing, and 74 are outside the claim: `-T`, and those in `unshared`, which
   GNU ld for x86-64 refuses, whose values the reference ignores, or which stream 117 added. The other 32 are not proved. (Counted on 2026-12-24
   with a link for each of the 553 names in Bald's catalogs. 98 names failed with every value that was tried, so they
   are not counted.) LLD mode is not covered. Left are:
@@ -2244,10 +2244,12 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 2. The detailed description implies the short one (this stream).
 
 **Now:** [the short description](short-program.md) covers static x86-64 programs, also as PIEs, from the words of the command. It accepts files of
-GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 914 lines.
+GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 996 lines.
 It is proved that it reads objects and selects files as the Lean linker does ([details](short-program.md#what-is-proved)).
-The proof that the detailed description implies it has reached all but unwind records and reading the inputs for programs at a fixed address.
-It found gaps in the detailed description, such as two copies of one string or segments that share a page. The
+For programs at a fixed address, it is proved that the detailed description implies it, from the choice of the files on
+([Short.links](short-program.md#the-output-file)). The checker tests all conditions of the proof that are about a file or its inputs.
+A checker that also reads the command by the short rules is proved sound without any premise (`verdict_sound`).
+The proof found gaps in the detailed description, such as two copies of one string, segments that share a page, and headers that were not tied to the bytes of the file. The
 [conditions](link-claim.md#what-a-file-has-to-mean) say more now, and for each addition the tests have a file that only it refuses.
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
@@ -2257,13 +2259,13 @@ loader writes into each word is proved. It found a fault in Bald: names of one
 indirect function with different addresses, in static Rust programs. It also found [several in GNU ld and LLD](short-dynamic.md#differences-between-linkers).
 
 **Next**, in this order:
-- **The command.** Prove that the words of a command give the same archives and groups for the Lean linker as for the short rules, and
-  that relocations are read alike.
+- **The command.** Prove for all commands that the Lean linker reads the same archives, groups and settings from the words as the short rules. So far `verdict_sound`
+  avoids the question for each file.
 - **Static programs.** Add LLD's rule for searching archives as a second mode, chosen as Bald chooses its LLD mode. Then `--icf`.
   Test the replacements for APX instructions, which need a newer assembler.
 - **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
   Check the search for a placement and the clauses against more real programs.
-- **Proofs.** Prove that the detailed description implies the short one, for each kind of output as soon as 118 has stated it.
+- **Proofs.** Prove that the detailed description implies the short one for the other kinds of output: static PIEs, then programs with a loader and shared libraries.
   Then prove that it is strict: two outputs that meet it for one command load as equivalent programs, up to [what it leaves open](short-program.md#what-it-leaves-open).
   Prove [ShortCheck](../verification/ShortCheck.lean) sound as far as the tests need it.
 - **Formats.** Where the description needs a table's contents, say which bytes encode the table instead of how to parse them, and
@@ -2298,11 +2300,17 @@ which now use 25 more options, every file of the reference and of Bald is right.
 - **Weak, tentative and strong definitions of one name.** GNU ld searches a group again only if a new name is missing.
 - **A global definition in a `.debug_*.dwo` section** with SHF_EXCLUDE. Bald doesn't look for these, because every object of `-gsplit-dwarf=single`
   has such sections. No compiler defines a symbol there.
+- **Loaded `.sframe` sections**, until the reference joins these tables as GNU ld and Bald do. An assembler only writes them if asked (`--gsframe`).
 
 **Next**
-- Take `--gc-keep-exported` out of `unshared`, once stream 90b's commit that adds it is on `main`.
-- Agree with 90b which `--plugin-opt` values `Asks` can allow.
 - `--defsym` for the name of a tentative definition, which the reference refuses.
+- `--defsym m=v` behind an input. GNU ld and Bald let `v` load archive members only from there on, and only if no file has mentioned
+  `v` yet, so a weak reference in front stays weak. The reference takes `v` as wanted from the start, as LLD does, and links what GNU ld
+  refuses. If a strong reference follows, Bald links too, with the member in another place.
+- `--gc-sections` in GNU mode: GNU ld starts from notes outside memory too, such as glibc's `.note.stapsdt`, and keeps what they refer to (stream 120).
+  Bald probably does the same. The reference drops those sections, which is right but not the same.
+- A section with SHF_LINK_ORDER that defines a global name and leaves with its group: stream 81 will let Bald refuse such a link, and then
+  the reference has to refuse it in the same push.
 - More random links with options that change the layout, and more kinds of real programs.
 
 ### Faults in Bald that this stream found
@@ -2313,6 +2321,9 @@ and `bald-section-class`:
 - A program at a fixed address read the wrong thread-local variable if `--as-needed` dropped its only libraries and it exported the variable.
 - `--defsym g=v+8` in an image that moves gave `g` the wrong address for data words and for other modules, as with GNU ld. [Bald now differs on purpose](compatibility.md#dynamic-linking-and-symbols).
 - A definition in an excluded section named `.debug_*` counted as a real one.
+- With `-u NAME`, which [needs an `--as-needed` library that defines the name](compatibility.md) on purpose, Bald passed over a library in front
+  of the first object, and loaded other archive members than with an object that refers to the name. Tests: `a_request_acts_as_an_object_before_all_other_inputs_would`.
+
 ## Stream 130: proofs that survive edits
 
 The control proofs (`check-aeneas.sh --control`) and a few relatives copy the compiled code of functions, with the numbers of

@@ -116,25 +116,27 @@ abbrev from_ (c : Case) (i : Nat) : Nat × Nat := (c.program.atoms[i]!.file,c.pr
 /-- The Lean linker has the sections of the inputs, each once, and storage for COMMON names. This is about the inputs only. -/
 structure Same (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) : Prop where
   own : ∀ i < c.program.atoms.size, common (from_ c i) = none → (from_ c i).1 < x.size ∧ (from_ c i).2 < x[(from_ c i).1]!.sections.size ∧
-    Contents x[(from_ c i).1]! (from_ c i).2 (c.data i) ∧ Contents x[(from_ c i).1]! (from_ c i).2 c.program.atoms[i]!.data ∧
+    Contents x[(from_ c i).1]! (from_ c i).2 (c.data i) ∧ Titled x[(from_ c i).1]! (from_ c i).2 c.program.atoms[i]!.data ∧
     (x.at_ (from_ c i)).loaded = true ∧ dropped x (from_ c i).1 (from_ c i).2 = false
   storage : ∀ i < c.program.atoms.size, ∀ name, common (from_ c i) = some name → c.program.atoms[i]!.data.name = ".bss"
   all : ∀ o < x.size, ∀ s < x[o]!.sections.size, (x.at_ (o,s)).loaded = true → (x.at_ (o,s)).size ≠ 0 → dropped x o s = false →
-    (x.at_ (o,s)).replaced = false → ∃ i < c.program.atoms.size, from_ c i = (o,s) ∧ common (o,s) = none
+    (x.at_ (o,s)).replaced = false → c.tabled (origin_ c (o,s)) = true → ∃ i < c.program.atoms.size, from_ c i = (o,s) ∧ common (o,s) = none
   once : ∀ i < c.program.atoms.size, ∀ j < c.program.atoms.size, from_ c i = from_ c j → i = j
-  /-- The sections of a file keep their order. -/
-  order : ∀ i < c.program.atoms.size, ∀ j < c.program.atoms.size, (from_ c i).1 = (from_ c j).1 → (from_ c i).2 < (from_ c j).2 → i < j
+  /-- The sections of a file keep their order, if they are in tables. -/
+  order : ∀ i < c.program.atoms.size, ∀ j < c.program.atoms.size, (from_ c i).1 = (from_ c j).1 → (from_ c i).2 < (from_ c j).2 →
+    c.tabled (origin_ c (from_ c i)) = true → c.tabled (origin_ c (from_ c j)) = true → i < j
   /-- Both read the same number behind the name of a constructor. -/
   number : ∀ i < c.program.atoms.size, common (from_ c i) = none → ∀ name ∈ [".init_array",".fini_array",".preinit_array"],
     member x (ascii name) (from_ c i) = true → SystemLink.priority c.program.atoms[i]!.data.name = priority (ascii name) (x.at_ (from_ c i)).name
-  /-- The order that the command decides is the same. -/
-  named : ∀ i < c.program.atoms.size, common (from_ c i) = none → (c.program.named.contains c.program.atoms[i]!.file = !x[(from_ c i).1]!.member)
+  /-- The files that the command names itself have a fixed order. -/
+  named : ∀ i < c.program.atoms.size, common (from_ c i) = none → x[(from_ c i).1]!.member = false → c.program.named.contains c.program.atoms[i]!.file = true
 
 /-- A row of all sections with some name. `keep` is the choice of the detailed description, and `name` that of the short one. -/
 theorem row_of {common : Nat × Nat → Option Name} (ad : Addressed x l c common) (same : Same x c common) {g : Image}
     {keep : SystemLink.Contribution → Bool} {ps : List (Nat × Nat)} (ok : c.parts keep = some ps) {name : Name} {stop : Nat}
     (which : ∀ i < c.program.atoms.size, c.program.atoms[i]!.data.size ≠ 0 → (keep c.program.atoms[i]!.data = true ↔
       common (from_ c i) = none ∧ member x name (from_ c i) = true))
+    (table : ∀ o < x.size, ∀ s < x[o]!.sections.size, member x name (o,s) = true → c.tabled (origin_ c (o,s)) = true)
     (row : l.row name = ps.map fun p => from_ c p.1) (real : ∀ q, member x name q = true → (x.at_ q).replaced = false)
     (flat : ∀ i base, (i,base) ∈ ps → Case.mergeable (origin_ c (from_ c i)) = false)
     (order : name ∈ families ++ [".init",".fini"].map ascii → (ps.map fun p => from_ c p.1).Pairwise fun p q => ¬Before x name q p)
@@ -157,7 +159,7 @@ theorem row_of {common : Nat × Nat → Option Name} (ad : Addressed x l c commo
     have parts_ := is
     unfold member at parts_
     simp only [Bool.and_eq_true,bne_iff_ne,Bool.not_eq_true'] at parts_
-    obtain ⟨i,lt,at_,none_⟩ := same.all o lo s ls parts_.1.1.1 parts_.1.1.2 parts_.1.2 (real _ is)
+    obtain ⟨i,lt,at_,none_⟩ := same.all o lo s ls parts_.1.1.1 parts_.1.1.2 parts_.1.2 (real _ is) (table o lo s ls is)
     have k := (same.own i lt (by rw [at_]; exact none_)).2.2.2.1
     have some_ : c.program.atoms[i]!.data.size ≠ 0 := by
       rw [k.size]
@@ -336,20 +338,27 @@ theorem inTurn_pairs {before : Nat → Nat → Bool} : ∀ {ps : List (Nat × Na
 theorem ordered_of {common : Nat × Nat → Option Name} (same : Same x c common) {i j : Nat} (li : i < c.program.atoms.size) (lj : j < c.program.atoms.size)
     (ni : common (from_ c i) = none) (nj : common (from_ c j) = none)
     (before : (from_ c i).1 < (from_ c j).1 ∧ x[(from_ c i).1]!.member = false ∧ x[(from_ c j).1]!.member = false ∨
-      (from_ c i).1 = (from_ c j).1 ∧ (from_ c i).2 < (from_ c j).2) : c.ordered i j = true := by
+      (from_ c i).1 = (from_ c j).1 ∧ (from_ c i).2 < (from_ c j).2)
+    (ti : c.tabled (origin_ c (from_ c i)) = true) (tj : c.tabled (origin_ c (from_ c j)) = true) : c.ordered i j = true := by
   unfold Case.ordered
   dsimp only
   rcases before with ⟨lt,mi,mj⟩ | ⟨eq,lt⟩
   · have ne : (c.program.atoms[i]!.file == c.program.atoms[j]!.file) = false := by rw [beq_eq_false_iff_ne]; exact Nat.ne_of_lt lt
     rw [ne]
     simp only [Bool.false_eq_true,ite_false,Bool.and_eq_true,decide_eq_true_eq]
-    exact ⟨⟨lt,by rw [same.named i li ni,mi]; rfl⟩,by rw [same.named j lj nj,mj]; rfl⟩
+    exact ⟨⟨lt,same.named i li ni mi⟩,same.named j lj nj mj⟩
   · rw [ite_eq_left (beq_iff_eq.mpr eq)]
-    exact decide_eq_true (same.order i li j lj eq lt)
+    exact decide_eq_true (same.order i li j lj eq lt ti tj)
+
+theorem tabled_atom {common : Nat × Nat → Option Name} (same : Same x c common) {name : Name}
+    (table : ∀ o < x.size, ∀ s < x[o]!.sections.size, member x name (o,s) = true → c.tabled (origin_ c (o,s)) = true) {i : Nat} (li : i < c.program.atoms.size)
+    (ni : common (from_ c i) = none) (is : member x name (from_ c i) = true) : c.tabled (origin_ c (from_ c i)) = true :=
+  table _ (same.own i li ni).1 _ (same.own i li ni).2.1 is
 
 /-- The constructors of a family are in a row, in an order that the command allows. -/
 theorem family_row {common : Nat × Nat → Option Name} (ad : Addressed x l c common) (same : Same x c common) {g : Image}
     {name : String} (hf : name ∈ [".init_array",".fini_array",".preinit_array"]) {ps : List (Nat × Nat)}
+    (table : ∀ o < x.size, ∀ s < x[o]!.sections.size, member x (ascii name) (o,s) = true → c.tabled (origin_ c (o,s)) = true)
     (ok : c.parts (fun d => SystemLink.outputName d.name == name) = some ps) (order : c.constructed ps = true) {a b : Nat} (fills : c.fills ps a b = true)
     (row : l.row (ascii name) = ps.map fun p => from_ c p.1) (start : l.first (ascii name) = a)
     (flat : ∀ i base, (i,base) ∈ ps → Case.mergeable (origin_ c (from_ c i)) = false) : Row x g l (ascii name) false b := by
@@ -374,7 +383,7 @@ theorem family_row {common : Nat × Nat → Option Name} (ad : Addressed x l c c
       rw [loaded,taken,family,show (x.at_ (from_ c i)).name = ascii c.program.atoms[i]!.data.name from k.name]
       simp [size]
   obtain ⟨mem,_,_⟩ := parts_mem ok
-  refine row_of ad same ok which row ?_ flat (fun _ => ?_) (fun known => by rw [start]; exact fills_packed known fills)
+  refine row_of ad same ok which table row ?_ flat (fun _ => ?_) (fun known => by rw [start]; exact fills_packed known fills)
   · intro q is
     rw [Bool.eq_false_iff]
     intro made
@@ -399,7 +408,7 @@ theorem family_row {common : Nat × Nat → Option Name} (ad : Addressed x l c c
     simp only [Bool.or_eq_false_iff,Bool.and_eq_false_iff,decide_eq_false_iff_not,beq_eq_false_iff_ne] at no
     rcases before with lt | ⟨eq,names,before⟩
     · exact no.1 lt
-    · have := ordered_of same lq lp nq np before
+    · have := ordered_of same lq lp nq np before (tabled_atom same table lq nq iq) (tabled_atom same table lp np ip)
       rcases no.2 with (h | h) | h
       · exact h eq
       · rcases names with e | e
@@ -449,11 +458,12 @@ theorem runs_packed (h : Fixed c first last) {origin : Nat → Nat × Nat} : ∀
 
 /-- The pieces of `.init` or `.fini` form one function. -/
 theorem routine_row (h : Fixed c first last) {common : Nat × Nat → Option Name} (ad : Addressed x l c common) (same : Same x c common)
-    {name : String} (hf : name ∈ [".init",".fini"]) {p : Nat × Nat} {ps : List (Nat × Nat)}
-    (ok : c.parts (fun d => d.name == name) = some (p :: ps)) (order : Case.inTurn c.ordered (p :: ps) = true)
-    (pairs : ∀ r ∈ (p :: ps).zip ps, Follow c r.1 r.2 ∧ Still c.view (r.1.2+(c.data r.1.1).size) (r.2.2-(r.1.2+(c.data r.1.1).size)))
-    (row : l.row (ascii name) = (p :: ps).map fun p => from_ c p.1) (start : l.first (ascii name) = p.2)
-    (flat : ∀ i base, (i,base) ∈ p :: ps → Case.mergeable (origin_ c (from_ c i)) = false) : ∃ stop, Row x (image c) l (ascii name) true stop := by
+    {name : String} (hf : name ∈ [".init",".fini"]) {ps : List (Nat × Nat)}
+    (table : ∀ o < x.size, ∀ s < x[o]!.sections.size, member x (ascii name) (o,s) = true → c.tabled (origin_ c (o,s)) = true)
+    (ok : c.parts (fun d => d.name == name) = some ps) (order : Case.inTurn c.ordered ps = true)
+    (pairs : ∀ r ∈ ps.zip (ps.drop 1), Follow c r.1 r.2 ∧ Still c.view (r.1.2+(c.data r.1.1).size) (r.2.2-(r.1.2+(c.data r.1.1).size)))
+    (row : l.row (ascii name) = ps.map fun p => from_ c p.1) (start : l.first (ascii name) = (ps.head?.map (·.2)).getD 0)
+    (flat : ∀ i base, (i,base) ∈ ps → Case.mergeable (origin_ c (from_ c i)) = false) : ∃ stop, Row x (image c) l (ascii name) true stop := by
   have facts : ∀ name ∈ [".init",".fini"], families.contains (ascii name) = false ∧ older (ascii name) = none ∧ (".bss" == name) = false ∧
       (ascii ".note.gnu.property" == ascii name) = false ∧ (ascii ".note.gnu.build-id" == ascii name) = false := by decide
   obtain ⟨family,old,bss,no1,no2⟩ := facts name hf
@@ -473,13 +483,22 @@ theorem routine_row (h : Fixed c first last) {common : Nat × Nat → Option Nam
         rw [Bool.eq_iff_iff,beq_iff_eq,beq_iff_eq]; exact ⟨ascii_inj,fun e => by rw [e]⟩
       simp [size,this]
   obtain ⟨mem,_,_⟩ := parts_mem ok
-  have known : ∀ i base, (i,base) ∈ p :: ps → l.start (from_ c i) = base ∧ (x.at_ (from_ c i)).size = (c.data i).size := by
+  have known : ∀ i base, (i,base) ∈ ps → l.start (from_ c i) = base ∧ (x.at_ (from_ c i)).size = (c.data i).size := by
     intro i base m
     obtain ⟨lt,some_,yes,at_⟩ := (mem i base).mp m
     obtain ⟨none_,_⟩ := (which i lt some_).mp yes
     exact ⟨by unfold Layout.start; rw [ad.whole _ none_ (flat i base m) _ at_]; rfl,(same.own i lt none_).2.2.1.size.symm⟩
-  obtain ⟨stop,packed⟩ := runs_packed h (origin := from_ c) known pairs
-  refine ⟨stop,row_of ad same ok which row ?_ flat (fun _ => ?_) (fun _ => ?_)⟩
+  obtain ⟨stop,packed⟩ : ∃ stop, Packed x (image c) l true (l.first (ascii name)) (ps.map fun p => from_ c p.1) stop := by
+    rw [start]
+    cases ps with
+    | nil => exact ⟨0,rfl⟩
+    | cons p ps =>
+      obtain ⟨stop,packed⟩ := runs_packed h (origin := from_ c) known pairs
+      refine ⟨stop,?_,packed⟩
+      simp only [ite_true]
+      rw [(known p.1 p.2 List.mem_cons_self).1]
+      exact ⟨Nat.le_refl _,[],by decide,by simp,nofun⟩
+  refine ⟨stop,row_of ad same ok which table row ?_ flat (fun _ => ?_) (fun _ => packed)⟩
   · intro q is
     unfold member at is
     simp only [Bool.and_eq_true] at is
@@ -497,8 +516,8 @@ theorem routine_row (h : Fixed c first last) {common : Nat × Nat → Option Nam
     intro p q mp mq no before
     obtain ⟨lp,sp,yp,_⟩ := (mem p.1 p.2).mp mp
     obtain ⟨lq,sq,yq,_⟩ := (mem q.1 q.2).mp mq
-    obtain ⟨np,_⟩ := (which _ lp sp).mp yp
-    obtain ⟨nq,_⟩ := (which _ lq sq).mp yq
+    obtain ⟨np,ip⟩ := (which _ lp sp).mp yp
+    obtain ⟨nq,iq⟩ := (which _ lq sq).mp yq
     -- Without a number, only the order of the command counts.
     have equal : ∀ i < c.program.atoms.size, common (from_ c i) = none → c.program.atoms[i]!.data.name = name → priority (ascii name) (x.at_ (from_ c i)).name = 65536 := by
       intro i lt none_ is
@@ -509,13 +528,7 @@ theorem routine_row (h : Fixed c first last) {common : Nat × Nat → Option Nam
     rw [equal _ lp np (beq_iff_eq.mp yp),equal _ lq nq (beq_iff_eq.mp yq)] at before
     rcases before with lt | ⟨_,_,before⟩
     · exact absurd lt (Nat.lt_irrefl _)
-    · rw [ordered_of same lq lp nq np before] at no; cases no
-  · rw [start]
-    have first_ := (known p.1 p.2 List.mem_cons_self).1
-    refine ⟨?_,packed⟩
-    simp only [ite_true]
-    rw [first_]
-    exact ⟨Nat.le_refl _,[],by decide,by simp,nofun⟩
+    · rw [ordered_of same lq lp nq np before (tabled_atom same table lq nq iq) (tabled_atom same table lp np ip)] at no; cases no
 
 /-! ## Sections between `__start_x` and `__stop_x` -/
 
@@ -607,6 +620,7 @@ theorem range_row {common : Nat × Nat → Option Name} (ad : Addressed x l c co
     {s : String} (plain : s.toList.head? ≠ some '.') {a b : Nat} (start : c.places.edge["__start_"++s]? = some a) (stop : c.places.edge["__stop_"++s]? = some b)
     (own : ∃ k moves, c.link.source.index["__start_"++s]? = some k ∧ c.place k = .layout moves)
     (flat : ∀ i < c.program.atoms.size, c.program.atoms[i]!.data.name = s → Case.mergeable (c.data i) = false ∧ Case.mergeable (origin_ c (from_ c i)) = false)
+    (table : ∀ o < x.size, ∀ n < x[o]!.sections.size, member x (ascii s) (o,n) = true → c.tabled (origin_ c (o,n)) = true)
     (row : ∀ ps, c.parts (fun d => SystemLink.outputName d.name == s) = some ps → l.row (ascii s) = ps.map fun p => from_ c p.1)
     (first_ : l.first (ascii s) = a) : Row x g l (ascii s) false b := by
   have mine := List.all_eq_true.mp ok _ (Std.HashMap.mem_toList_iff_getElem?_eq_some.mpr start)
@@ -652,7 +666,7 @@ theorem range_row {common : Nat × Nat → Option Name} (ad : Addressed x l c co
     have old : older (ascii s) = none := by
       unfold older
       rw [ite_eq_right (away _ (by decide)),ite_eq_right (away _ (by decide))]
-    refine row_of ad same parts_ (fun i lt some_ => ?_) (row ps parts_) ?_ (fun i base m => (flat i (named i base m).1 (named i base m).2).2) ?_
+    refine row_of ad same parts_ (fun i lt some_ => ?_) table (row ps parts_) ?_ (fun i base m => (flat i (named i base m).1 (named i base m).2).2) ?_
       (fun known => by rw [first_]; exact fills_packed known mine.1)
     · rw [beq_iff_eq,outputName_own plain]
       cases own : common (from_ c i) with
