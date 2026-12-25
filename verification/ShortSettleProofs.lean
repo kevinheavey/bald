@@ -183,7 +183,7 @@ theorem settled {o : Options} (simple : Simple o) {asked : List Name} (names : �
   obtain ⟨_,_,ok⟩ := bind_ok.mp ok
   obtain ⟨r2,two,ok⟩ := bind_ok.mp ok
   cases ok
-  have request_ : SystemLink.request o = {machine := .x86, roots := SystemLink.roots o, source := none, defined := o.definitions.map (·.name), multiple := o.multiple, lld := false} := by
+  have request_ : SystemLink.request o = {machine := .x86, roots := SystemLink.roots o ++ o.pulled, source := none, defined := o.definitions.map (·.name), multiple := o.multiple, lld := false} := by
     unfold SystemLink.request
     rw [simple.machine,simple.script,simple.order]
   obtain ⟨sections,finish_,titles⟩ : ∃ sections, (r,script) = ({(SystemLink.request o).collect c with
