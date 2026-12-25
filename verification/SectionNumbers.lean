@@ -451,7 +451,36 @@ theorem program_numbered {j : LinkReference.Command.Job} {disk : CoreLink.Files}
   cases ok
   exact trim_numbered settled trimmed placed
 
+/-- A command chooses in this way. -/
+theorem program_chosen {j : LinkReference.Command.Job} {disk : CoreLink.Files} {p : Meaning.Selection}
+    (ok : (LinkReference.System.program j : CoreLink.Snapshot _).run disk = .ok p) : ∃ o inputs named, Chosen.choose o inputs named = .ok p := by
+  unfold LinkReference.System.program at ok
+  obtain ⟨⟨_,_,inputs⟩,_,ok⟩ := LinkReference.System.snap_ok.mp ok
+  obtain ⟨own,_,ok⟩ := CoreLink.bind_ok.mp (LinkReference.System.lift_ok.mp ok)
+  obtain ⟨⟨fate,index⟩,settled,ok⟩ := CoreLink.bind_ok.mp ok
+  obtain ⟨⟨last,atoms⟩,trimmed,ok⟩ := CoreLink.bind_ok.mp ok
+  cases ok
+  refine ⟨own,inputs,LinkReference.System.named inputs last.link,?_⟩
+  unfold Chosen.choose
+  exact CoreLink.bind_ok.mpr ⟨_,settled,CoreLink.bind_ok.mpr ⟨_,trimmed,rfl⟩⟩
+
+/-- No command selects a section twice. -/
+theorem program_distinct {j : LinkReference.Command.Job} {disk : CoreLink.Files} {p : Meaning.Selection}
+    (ok : (LinkReference.System.program j : CoreLink.Snapshot _).run disk = .ok p) :
+    ((List.range p.atoms.size).map fun i => (p.atoms[i]!.file,p.atoms[i]!.data.index)).Nodup :=
+  have ⟨_,_,_,chosen⟩ := program_chosen ok
+  choose_distinct chosen (program_numbered ok)
+
+/-- The sections of one file come in the order of their numbers, for every command. -/
+theorem program_orderly {j : LinkReference.Command.Job} {disk : CoreLink.Files} {p : Meaning.Selection}
+    (ok : (LinkReference.System.program j : CoreLink.Snapshot _).run disk = .ok p) (i k : Nat) (hi : i < p.atoms.size) (hk : k < p.atoms.size)
+    (file : p.atoms[i]!.file = p.atoms[k]!.file) : i < k ↔ p.atoms[i]!.data.index < p.atoms[k]!.data.index :=
+  have ⟨_,_,_,chosen⟩ := program_chosen ok
+  choose_orderly chosen (program_numbered ok) i k hi hk file
+
 #print axioms choose_numbered
 #print axioms program_numbered
+#print axioms program_distinct
+#print axioms program_orderly
 
 end SystemLink.Stages
