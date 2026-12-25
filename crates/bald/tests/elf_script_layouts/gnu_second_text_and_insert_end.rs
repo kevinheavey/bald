@@ -110,3 +110,21 @@ fn an_inserted_step_moves_the_first_writable_section_once() {
         }
     }
 }
+
+/// A section inserted among RELRO's places that only moves `.` protects
+/// nothing: layout counted a PT_GNU_RELRO that is not written, and the link
+/// ended in an internal error.
+#[test]
+fn an_inserted_reserve_alone_needs_no_relro() {
+    let t = TestDir::new();
+    let dir = t.path("");
+    let object = gas(
+        &dir,
+        "r",
+        ".text\n.globl _start\n_start: ret\n.section .rodata,\"a\"\n.ascii \"abc\"\n.data\nd: .quad 1\n",
+    );
+    let script = "SECTIONS { .reserve : AT(.) { . = ALIGN(64); } } INSERT AFTER .tdata;\n";
+    let image = link(&dir, script, &[], &object);
+    let headers = readelf(&["-lW"], &image);
+    assert!(headers.contains(".reserve") && !headers.contains("GNU_RELRO"), "{headers}");
+}

@@ -79,11 +79,12 @@ pub(super) fn assign(
         .then(|| outputs.iter().position(|s| s.name.as_ref() == b".bss" && s.script_index().is_none()))
         .flatten();
     let bss_size = bss.map_or(0, |i| outputs[i].size);
+    // The caller writes a PT_GNU_RELRO only for these.
+    let protects = has_relro(outputs, input.order, input.now, (script.lld, Some(script), input.arch));
     let mut addresses = vec![None; outputs.len()];
     let mut headers = input.headers_size;
     let mut extra_headers = None;
-    let mut previous = None;
-    let mut previous_headers = None;
+    let (mut previous, mut previous_headers) = (None, None);
     let mut reserve_headers = false;
     let mut cycle = bald_layout_builtin_reuse::cycle::RelroCycle::default();
     for _ in 0..16 {
@@ -269,7 +270,7 @@ pub(super) fn assign(
             laid.relro,
             (relro_start, relro_end),
             input.page,
-            (input.relro_enabled, script.lld),
+            (input.relro_enabled && protects, script.lld),
         );
         let declared = if script.phdrs().is_empty() {
             None
