@@ -34,9 +34,38 @@ structure Passed (eh : _root_.bald_eh_frame.bald_layout_script_types.EhFrames) (
     (c : _root_.bald_output_eh_record.FragContext (σ := τ)) : Prop where
   frags : ∀ fs : List _root_.bald_eh_frame_collect.bald_layout_script_types.Frag, eh.frags.val = fs.map FrameWholeLink.frag → c.layout.eh.frags.val = fs.map FrameServed.frag
   size : layout.eh.size = eh.size
-  count : layout.eh.fde_count = eh.fde_count
-  table : eh.table ≠ .Omit
   small : eh.size.val < 2^32-16
+
+omit [bald_output_apply_eh.Calls σ] in
+/-- **The collector succeeds, and layout gets the live records from it.** Without live records, it gets nothing to write. -/
+theorem collector {x : Audit.Input} (l : LinkPlan.Layout)
+    (sections_ : FrameSection.Linked υ) (outputs : FrameOutput.Linked υ)
+    (nothing : _root_.bald_eh_frame.bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default (σ := υ) = ok ⟨false,false,false,false,false⟩)
+    (serial : FrameWholeLink.Serial υ) (parallel : FrameWholeLink.Parallel υ) (boxes : FrameTrack.Boxes υ) (collects : FramePlan.Collects υ)
+    (cpar : bald_par.Par) (diags : _root_.bald_eh_frame.bald_args_diagnostics.Diagnostics)
+    (objects : Slice _root_.bald_eh_frame.bald_input_types.ObjectFile) (resolution : _root_.bald_eh_frame.bald_resolve_types.Resolution)
+    (placements : Slice (Slice _root_.bald_eh_frame.bald_layout_placement.Placement)) (policy : _root_.bald_eh_frame.bald_eh_frame_policy.Policy)
+    {ats : alloc.vec.Vec _root_.bald_eh_frame.bald_input_types.InputSectionId} (inputs : _root_.bald_eh_frame.input_sections (σ := υ) cpar placements = ok ats)
+    {link : List ByteArray} {parts : List LinkObjects.Part} {rss : List (List Frames.Record)} {id : LinkObjects.Part → _root_.bald_eh_frame_collect.bald_input_types.InputSectionId}
+    (read : parts.mapM (Frames.read link) = .ok rss) (all : x.raw = rss.flatten)
+    (same : List.Forall₂ (FrameCollected.Read (σ := υ) objects resolution placements link (kept x) id) parts ats.val)
+    (few : parts.length + rss.flatten.length < 4294967295) (many : parts.length < Std.Usize.max) :
+    ∃ eh, _root_.bald_eh_frame.collect_with_policy (σ := υ) cpar diags objects resolution placements policy = ok (.Ok eh) ∧
+      (x.records = [] → eh.frags.val = [] ∧ eh.size.val = 0) ∧ (eh.table ≠ .Omit → eh.fde_count.val = x.records.length) ∧
+      ∀ {layout} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}, x.records ≠ [] → Passed (σ := σ) eh layout c →
+        (∀ q ∈ parts, ∃ s, s.id = FrameServed.ident (id q) ∧ FrameServed.Serves c link (kept x) l q s) → ∃ fs, FrameShipped.Collected x l layout c link parts id fs := by
+  obtain ⟨eh,run,is⟩ := FrameCollected.reference_records sections_ outputs nothing serial parallel cpar diags objects resolution placements policy boxes collects inputs read same
+    few many l
+  have records_ : rss.flatten.filter (fun r => kept x r.code) = x.records := by rw [← all]; rfl
+  simp only [records_] at is
+  refine ⟨eh,run,fun e => ?_,fun table => ?_,fun some_ passed serves => ?_⟩
+  · rw [ite_eq_left e] at is; exact ⟨is.1,is.2.1⟩
+  · split at is
+    · rename_i e; rw [e]; exact is.2.2 table
+    · obtain ⟨_,_,_,_,count⟩ := is; exact count table
+  · rw [ite_eq_right some_] at is
+    obtain ⟨fs,frags,shown,size,_⟩ := is
+    exact ⟨fs,shown,passed.frags fs frags,serves,by rw [passed.size,size],by rw [passed.size]; exact passed.small⟩
 
 /-- **For an x86-64 link with an index and a live function, `Writer` follows from what the collector and the writer read and what layout settles.**
 The collector succeeds, and `ship` and `passed` say how the stages use it. -/
@@ -45,7 +74,6 @@ theorem joined {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d 
     {x : Audit.Input} (runtime : t.runtime = some x) (asked : d.index = true) (some_ : x.records ≠ [])
     {q : _root_.bald_output_apply_types.bald_layout_placement.Segment} (named : a.index = some q) {fr hd : Out} (framed : Framed o a q fr hd)
     (loaded : fr.flags.val &&& 2 ≠ 0 ∧ hd.flags.val &&& 2 ≠ 0) (solid : ∀ r ∈ x.records, ∀ e ∈ g.entries, e.owner ≠ r.code)
-    -- The collector.
     (sections_ : FrameSection.Linked υ) (outputs : FrameOutput.Linked υ)
     (nothing : _root_.bald_eh_frame.bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default (σ := υ) = ok ⟨false,false,false,false,false⟩)
     (serial : FrameWholeLink.Serial υ) (parallel : FrameWholeLink.Parallel υ) (boxes : FrameTrack.Boxes υ) (collects : FramePlan.Collects υ)
@@ -59,19 +87,16 @@ theorem joined {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d 
     (few : parts.length + rss.flatten.length < 4294967295) (many : parts.length < Std.Usize.max) :
     ∃ eh, _root_.bald_eh_frame.collect_with_policy (σ := υ) cpar diags objects resolution placements policy = ok (.Ok eh) ∧
       ∀ {par cache preserve objects' layout osec hdr} {c : _root_.bald_output_eh_record.FragContext (σ := τ)}, Passed (σ := σ) eh layout c →
-        Shipped (σ := σ) s p o a fr hd par cache preserve objects' layout osec hdr c →
+        eh.table ≠ .Omit → layout.eh.fde_count = eh.fde_count → Shipped (σ := σ) s p o a fr hd par cache preserve objects' layout osec hdr c →
         (∀ q ∈ parts, ∃ s, s.id = FrameServed.ident (id q) ∧ FrameServed.Serves c link (kept x) (g.layout a t) q s) →
         Nonempty (FrameClaims.Writer s d p o a t g) := by
-  obtain ⟨eh,run,is⟩ := FrameCollected.reference_records sections_ outputs nothing serial parallel cpar diags objects resolution placements policy boxes collects inputs read same
-    few many (g.layout a t)
-  refine ⟨eh,run,fun passed ship serves => ?_⟩
-  have records_ : rss.flatten.filter (fun r => kept x r.code) = x.records := by rw [← all]; rfl
-  simp only [records_] at is
-  rw [ite_eq_right some_] at is
-  obtain ⟨fs,frags,shown,size,count⟩ := is
-  exact FrameShipped.collected placed runtime asked some_ named framed loaded solid ship
-    ⟨shown,passed.frags fs frags,serves,by rw [passed.size,size],by rw [passed.count,count passed.table],by rw [passed.size]; exact passed.small⟩
+  obtain ⟨eh,run,_,count,is⟩ := collector (σ := σ) (τ := τ) (g.layout a t) sections_ outputs nothing serial parallel boxes collects cpar diags objects resolution placements
+    policy inputs read all same few many
+  refine ⟨eh,run,fun passed table counted ship serves => ?_⟩
+  obtain ⟨_,got⟩ := is some_ passed serves
+  exact FrameShipped.collected placed runtime asked some_ named framed loaded solid ship got (by rw [counted,count table])
 
 #print axioms sources
+#print axioms collector
 #print axioms joined
 end FrameJoined

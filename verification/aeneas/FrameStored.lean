@@ -15,8 +15,8 @@ variable {τ : Type} [_root_.bald_output_eh_record.Foreign τ] [_root_.bald_outp
 /-- The writer calls two functions that are translated and proved in entries of their own. These are the same functions, apart from what they
 record for incremental links. `c` is the context of the records in the types of the other translation. -/
 structure Same (par : bald_par.Par) (here : bald_output_apply_eh.bald_output_eh_record.FragContext (σ := σ)) (c : _root_.bald_output_eh_record.FragContext (σ := τ)) : Prop where
-  records : ∀ {preserve old body rows}, (∃ slots, bald_output_apply_eh.bald_output_eh_record.runs.write_records par here true preserve old = ok (.Ok (rows,slots),body)) ↔
-    ∃ slots, _root_.bald_output_eh_record.runs.write_records par c true preserve old = ok (.Ok (rows,slots),body)
+  records : ∀ {header preserve old body rows}, (∃ slots, bald_output_apply_eh.bald_output_eh_record.runs.write_records par here header preserve old = ok (.Ok (rows,slots),body)) ↔
+    ∃ slots, _root_.bald_output_eh_record.runs.write_records par c header preserve old = ok (.Ok (rows,slots),body)
   header : ∀ {out r base frames table count}, bald_output_apply_eh.bald_eh_frame_hdr.write (σ := σ) false false par out base frames table count = ok (.Ok (),r) ↔
     _root_.bald_eh_frame_hdr.write false false par out base frames table count = ok (.Ok (),r)
   size : c.layout.eh.size = here.layout.eh.size
