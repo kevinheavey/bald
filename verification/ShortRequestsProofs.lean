@@ -84,7 +84,7 @@ theorem records (h : Loaded c moves) (ok : c.versioned = true) (close : Close c.
   have same := linked_versions h.mappable h.read close
   unfold Case.versioned at ok
   simp only [Bool.and_eq_true] at ok
-  obtain ⟨⟨⟨⟨needs,defs⟩,_⟩,_⟩,_⟩ := ok
+  obtain ⟨⟨⟨⟨⟨needs,defs⟩,_⟩,_⟩,_⟩,_⟩ := ok
   have needs := h.table_ends rfl needs
   have defs := h.table_ends rfl defs
   exact ⟨fun p mem => (List.mem_append.mp mem).elim (fun mem => (same.hashed p mem).1) fun mem => (same.defined p mem).1,needs.1,defs.1,needs.2⟩
@@ -197,7 +197,7 @@ theorem located (h : Loaded c moves) (ok : c.headers = true) : ∀ g ∈ headers
   have r := linked_reads h.read
   have := List.all_eq_true.mp ok.2 (g.segment,g.flags,g.align) (by rw [r.access]; exact List.mem_map_of_mem mem)
   simp only [Bool.and_eq_true] at this
-  have near := this.1.1.1.1.2
+  have near := this.1.1.1.1.1.2
   have place := this.1.1.1.2
   simp only [Header.segment,kind,num_eq,bne_self_eq_false,Bool.false_or,Bool.and_eq_true,beq_iff_eq,Bool.or_eq_true] at near place
   have near : c.near g.address g.stored = some g.offset := by simpa [some_] using near
@@ -207,15 +207,54 @@ theorem located (h : Loaded c moves) (ok : c.headers = true) : ∀ g ∈ headers
 
 /-! ## Rows and versions -/
 
+private theorem two_bit {x : Nat} (bit : x / 2 % 2 = 1) : x &&& 2 = 2 := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_and,show 2 = 2^1 by decide,Nat.testBit_two_pow]
+  by_cases one : 1 = i
+  · subst one
+    simp [Nat.testBit_eq_decide_div_mod_eq,bit]
+  · simp [one]
+
+/-- Each version that the file needs is one of a library that it asks for. That library has it, unless a record with its number says that it can be missing. -/
+theorem version_libraries (h : Loaded c moves) (ok : c.versioned = true) (close : Close c.bytes) : ∀ v ∈ versions c.bytes, ∀ l ∈ v.library, some l ∈ c.strings 1 ∧
+    ((∃ u ∈ versions c.bytes, u.library.isSome = true ∧ u.number = v.number ∧ u.flags &&& 2 = 2) ∨
+      ∃ lib ∈ c.link.source.libraries, letters lib.soname = l ∧ ∃ n ∈ lib.versions, letters n = v.version.2) := by
+  have same := linked_versions h.mappable h.read close
+  have made : ∀ a ∈ versionTable c.bytes 0x6ffffffe 12, ∀ q ∈ neededBy c.bytes a,
+      (⟨numberAt c.bytes (q+6) 2 % 2^15,(numberAt c.bytes q 4,string c.bytes (numberAt c.bytes (q+8) 4)),some (string c.bytes (numberAt c.bytes (a+4) 4)),
+        numberAt c.bytes (q+4) 2⟩ : Tagged) ∈ versions c.bytes := fun a ma q mq => by
+    unfold versions
+    exact List.mem_append_left _ (List.mem_flatMap.mpr ⟨a,ma,List.mem_map.mpr ⟨q,mq,rfl⟩⟩)
+  unfold Case.versioned at ok
+  simp only [Bool.and_eq_true] at ok
+  have all := List.all_eq_true.mp ok.1.1.2
+  intro v mem l lib
+  unfold versions at mem
+  rcases List.mem_append.mp mem with mem | mem
+  · obtain ⟨a,ma,mem⟩ := List.mem_flatMap.mp mem
+    obtain ⟨q,mq,rfl⟩ := List.mem_map.mp mem
+    cases lib
+    have := all _ ((same.needed _ _ _).mpr ⟨a,ma,q,mq,rfl,rfl,rfl⟩)
+    simp only [Bool.and_eq_true,Bool.or_eq_true,Array.any_eq_true',List.any_eq_true,beq_iff_eq] at this
+    refine ⟨List.contains_iff_mem.mp this.1,this.2.imp (fun weak => ?_) id⟩
+    obtain ⟨a',ma',q',mq',bit,number⟩ := (same.optional _).mp (List.contains_iff_mem.mp weak)
+    refine ⟨_,made a' ma' q' mq',rfl,by dsimp only; rw [number],?_⟩
+    dsimp only
+    exact two_bit bit
+  · obtain ⟨_,_,rfl⟩ := List.mem_map.mp mem
+    cases lib
+
 /-- glibc only accepts packed entries from a file that asks for this version, if the file asks its C library for versions at all. -/
-theorem packed (h : Loaded c moves) (ok : c.versioned = true) (close : Close c.bytes) (libraries : ∀ v ∈ versions c.bytes, ∀ l ∈ v.library, some l ∈ c.strings 1) :
+theorem packed (h : Loaded c moves) (ok : c.versioned = true) (close : Close c.bytes) :
     (tag c.bytes 36).isSome = true → ∀ v ∈ versions c.bytes, v.library = some (ascii "libc.so.6") →
       ∃ w ∈ versions c.bytes, w.library = v.library ∧ w.version.2 = ascii "GLIBC_ABI_DT_RELR" := by
   have same := linked_versions h.mappable h.read close
+  have libraries := h.version_libraries ok close
   unfold Case.versioned at ok
   simp only [Bool.and_eq_true,linked_tag h.read] at ok
   intro relr v mem lib
-  have there := libraries v mem _ lib
+  have there := (libraries v mem _ lib).1
   have ok := ok.1.2
   simp only [Bool.or_eq_true,Option.isNone_iff_eq_none,Bool.not_eq_true',List.any_eq_true,Bool.and_eq_true,beq_iff_eq] at ok
   rcases ok with (none_ | no) | ⟨⟨w,l,n⟩,mem,rfl,rfl⟩
@@ -292,7 +331,7 @@ theorem requested (h : Loaded c moves) (ok : c.requests = true) (loaded : c.load
       let firm := ∃ n ∈ ofLetters s.name :: s.version.toList.map (fun v => ofLetters s.name++"@"++ofLetters v.2), Firm c n
       ((nameRow c.bytes e.symbol).bind = 2 ∧ ¬firm ∨ (nameRow c.bytes e.symbol).bind ≠ 2 ∧ firm ∧ (c.shared = true ∨
         s.version = none ∧ (∃ k ∈ c.link.source.index[ofLetters s.name]?, c.link.source.globals[k]!.wanted = true ∨ c.link.source.globals[k]!.excused = true) ∨
-        c.provided.contains (s.name,s.version) = true)) := by
+        c.provided.contains (s.name,s.version) = true)) ∧ (nameRow c.bytes e.symbol).visibility = 0 ∧ ((nameRow c.bytes e.symbol).bind = 1 ∨ (nameRow c.bytes e.symbol).bind = 2) := by
   obtain ⟨f,mf,rfl⟩ := h.entry_of mem
   simp only [asFixup] at some_ inside open_ ⊢
   unfold Case.requests at ok
@@ -306,7 +345,7 @@ theorem requested (h : Loaded c moves) (ok : c.requests = true) (loaded : c.load
     | none => simp [at_,attributes] at ok
     | some a =>
       obtain ⟨info,other,size⟩ := a
-      have bind := (linked_attributes h.mappable h.read attributes).1
+      obtain ⟨bind,_,seen,_⟩ := linked_attributes h.mappable h.read attributes
       have row_ : s.name = (nameRow c.bytes f.row).name ∧ (s.defined = true ↔ (nameRow c.bytes f.row).place ≠ 0) := by
         have := linked_symbol h.mappable h.read at_
         cases tag6 : tag c.bytes 0x6ffffff0 with
@@ -317,8 +356,9 @@ theorem requested (h : Loaded c moves) (ok : c.requests = true) (loaded : c.load
         | false => rfl
         | true => exact absurd open_ (row_.2.mp d)
       refine ⟨s,rfl,row_.1,?_⟩
-      simp only [at_,attributes,away,Bool.false_eq_true,ite_false,rows_asked mf,Bool.not_true] at ok
-      rw [bind]
+      simp only [at_,attributes,away,Bool.false_eq_true,ite_false,rows_asked mf,Bool.not_true,Bool.and_eq_true] at ok
+      have ok := ok.2
+      rw [bind,seen]
       have firm : ((ofLetters s.name :: s.version.toList.map fun (_,v) => ofLetters s.name ++ "@" ++ ofLetters v).any fun n =>
           (c.link.source.index[n]?).any fun k => c.link.source.globals[k]!.firm) = true ↔
           ∃ n ∈ ofLetters s.name :: s.version.toList.map (fun v => ofLetters s.name++"@"++ofLetters v.2), Firm c n := by
@@ -326,16 +366,17 @@ theorem requested (h : Loaded c moves) (ok : c.requests = true) (loaded : c.load
         rfl
       by_cases strong : ∃ n ∈ ofLetters s.name :: s.version.toList.map (fun v => ofLetters s.name++"@"++ofLetters v.2), Firm c n
       · rw [firm.mpr strong] at ok
-        simp only [Bool.bne_true,Bool.and_eq_true,Bool.not_eq_true',beq_eq_false_iff_ne,Bool.or_eq_true,beq_iff_eq,Option.any_eq_true,Option.isNone_iff_eq_none] at ok
-        refine .inr ⟨ok.1,strong,?_⟩
+        simp only [Bool.bne_true,Bool.not_eq_true',beq_eq_false_iff_ne,Bool.or_eq_true,beq_iff_eq,Option.any_eq_true,Option.isNone_iff_eq_none,
+          List.contains_iff_mem,List.mem_cons,List.not_mem_nil,or_false,Bool.and_eq_true] at ok
+        refine ⟨.inr ⟨ok.1.2,strong,?_⟩,ok.1.1.2,ok.1.1.1⟩
         rcases ok.2 with ((two | shared) | common) | given
-        · exact absurd two ok.1
+        · exact absurd two ok.1.2
         · exact .inl shared
         · exact .inr (.inl common)
         · exact .inr (.inr given)
       · rw [Bool.eq_false_iff.mpr fun yes => strong (firm.mp yes)] at ok
-        simp only [Bool.bne_false,Bool.and_eq_true,beq_iff_eq] at ok
-        exact .inl ⟨ok.1,strong⟩
+        simp only [Bool.bne_false,beq_iff_eq,List.contains_iff_mem,List.mem_cons,List.not_mem_nil,or_false] at ok
+        exact ⟨.inl ⟨ok.1.2,strong⟩,ok.1.1.2,ok.1.1.1⟩
 
 end Loaded
 end Short

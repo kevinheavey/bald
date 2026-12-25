@@ -81,8 +81,8 @@ structure Exported (c : Case) (k : Key) (r : NameRow) : Prop where
   bind : r.bind = (defined c k).2.1
   visibility : r.visibility = c.plan.visibility k % 4
   place : r.place ≠ 0
-  /-- Where the file moves, a row for a place in it doesn't say SHN_ABS. -/
-  moving : c.view.kind ≠ 2 → r.kind ≠ 6 → (∀ n, c.place k ≠ .absolute n) → c.indirect k = false → r.place ≠ 0xfff1
+  /-- Where the file moves, exactly the rows for plain numbers say SHN_ABS. -/
+  moving : c.view.kind ≠ 2 → r.kind ≠ 6 → c.indirect k = false → (r.place = 0xfff1 ↔ ∃ n, c.place k = .absolute n)
   kind : r.kind = (defined c k).2.2.1 ∨ c.indirect k = true ∧ (r.kind = 2 ∨ r.kind = 10) ∨ Lent c k r
   size : c.indirect k = true ∨ r.size = (defined c k).2.2.2 ∨ Lent c k r
   leads : Leads c k r
@@ -118,7 +118,7 @@ theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsN
         split at ok
         · rename_i g n off inside
           have home : c.home (g,n) off = some s.value := by simpa using ok
-          refine ⟨row_.1.trans name,b1.trans bind,b3.trans visible,row_.2.1.mp some_,fun _ _ _ no => absurd own.1 (by simp [no]),
+          refine ⟨row_.1.trans name,b1.trans bind,b3.trans visible,row_.2.1.mp some_,fun _ _ no => absurd own.1 (by simp [no]),
             .inr (.inl ⟨own.1,.inr (b2.trans own.2)⟩),.inl own.1,?_⟩
           unfold Leads
           rw [inside]
@@ -142,7 +142,7 @@ theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsN
             exact ⟨l,ml,y,my,rest.1.1.1,rest.1.1.2,rest.1.2.trans b2.symm,rest.2.trans b4.symm⟩
         have not_ : ¬ (c.indirect k = true ∧ (nameRow c.bytes row).kind = 10) := by rw [b2]; exact other_
         refine ⟨row_.1.trans name,b1.trans bind,b3.trans visible,row_.2.1.mp some_,?_,?_,?_,?_⟩
-        · intro kind six far _
+        · intro kind six _
           obtain ⟨p,near,rfl⟩ := Option.map_eq_some_iff.mp read
           have at_row : ∃ p, Mapping.mapRange c.view.segments c.bytes.size (t6+24*row) 24 = some p := by
             unfold View.symbol at at_
@@ -153,13 +153,19 @@ theorem exported_row (h : Loaded c moves) {k : Key} {row : Nat} (ok : c.exportsN
           obtain ⟨q,at_row⟩ := at_row
           rw [linked_place h.mappable h.read (by rw [← linked_tag h.read]; exact tag6) at_row near]
           rw [num_eq] at abs
-          rcases abs with ((abs | abs) | abs) | abs
+          rcases abs with (abs | abs) | abs
           · exact absurd abs kind
           · exact absurd (b2.trans abs) six
-          · split at abs
-            · rename_i n same; exact absurd same (far n)
-            · cases abs
-          · simpa using abs
+          · constructor
+            · intro same
+              rw [same,beq_self_eq_true] at abs
+              generalize c.place k = there at abs ⊢
+              split at abs
+              · exact ⟨_,rfl⟩
+              · cases abs
+            · rintro ⟨n,same⟩
+              rw [same] at abs
+              simpa using abs.symm
         · rcases shape with lent | ⟨_,sort | ⟨own,two⟩⟩
           · exact .inr (.inr lent)
           · exact .inl (b2.trans sort)
