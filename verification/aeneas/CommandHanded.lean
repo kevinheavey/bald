@@ -197,15 +197,45 @@ theorem handed {s : bald_args_build_elf.ElfBuildStates (σ := σ)} (known : ∀ 
 
 /-! ## The way from the parser's state -/
 
-/-- What `finish_parse` in `bald-args` gives to `build_elf_args`, and the options that it keeps for all formats. It only moves them, except that
-GNU ld adds the entry point to the undefined names (`more`). It is not translated, so this is an assumption about it.
-`CommandSettle.settled` is about `defsyms` and `dynamic_list_explicit`. -/
+/-- The parts of the state that `told` reads and `finish_parse` only moves. It fills in others: the starts of sections for `-Ttext`, the
+script for `--version-script`, whether a later link can patch the output. So this can't say that the arguments stay the same. -/
+structure Kept (b : Bald σ) (layout : bald_args_elf.LayoutArgs) (link : bald_args_elf.LinkingArgs) (dynamic : bald_args_elf.DynamicArgs (σ := σ)) :
+    Prop where
+  header : layout.eh_frame_hdr = b.layout.args.eh_frame_hdr
+  magic : layout.magic = b.layout.args.magic
+  order : layout.control.section_order = b.layout.args.control.section_order
+  given : layout.dynamic_linker_given = b.layout.args.dynamic_linker_given
+  linker : layout.dynamic_linker = b.layout.args.dynamic_linker
+  hash : layout.hash_style = b.layout.args.hash_style
+  gc : layout.gc_sections = b.layout.args.gc_sections
+  fini : link.fini = b.link.args.fini
+  exports : link.export_dynamic = b.link.args.export_dynamic
+  exported : link.gc_keep_exported = b.link.args.gc_keep_exported
+  unique : link.gnu_unique = b.link.args.gnu_unique
+  ignored : link.ignore_unresolved = b.link.args.ignore_unresolved
+  required : dynamic.require_defined = b.dynamic.args.require_defined
+  legacy : dynamic.legacy_rpath = b.dynamic.args.legacy_rpath
+  versions : dynamic.no_undefined_version = b.dynamic.args.no_undefined_version
+  audit : dynamic.audit = b.dynamic.args.audit
+  depaudit : dynamic.depaudit = b.dynamic.args.depaudit
+  filter : dynamic.filter = b.dynamic.args.filter
+  auxiliary : dynamic.auxiliary = b.dynamic.args.auxiliary
+  wrap : dynamic.wrap = b.dynamic.args.wrap
+  excluded : dynamic.exclude_libs = b.dynamic.args.exclude_libs
+  binds : dynamic.bsymbolic = b.dynamic.args.bsymbolic
+  symbolic : dynamic.dynamic_list_symbolic = b.dynamic.args.dynamic_list_symbolic
+  data : dynamic.dynamic_data = b.dynamic.args.dynamic_data
+  aliases : dynamic.defsym_aliases = b.dynamic.args.defsym_aliases
+
+/-- What `finish_parse` in `bald-args` gives to `build_elf_args`, and the options that it keeps for all formats. GNU ld adds the entry point to
+the undefined names (`more`). `values` holds unless two `--defsym` define one name: these become assignments of a script. `finish_parse` is not
+translated, so this is an assumption about it. `CommandSettle.settled` is about `defsyms` and `dynamic_list_explicit`. -/
 structure Passed (b : Bald σ) (s : bald_args_build_elf.ElfBuildStates (σ := σ)) (a : bald_args_common.CommonArgs)
     (kind : bald_args_elf.OutputKind) (left data : Bool) (more : List bald_script_name.Name) : Prop where
   lld : s.lld = false
-  layout : s.elf_layout = b.layout
-  link : s.elf_link = b.link
-  dynamic : CommandSettle.Same {b.dynamic.args with undefined := s.elf_dynamic.args.undefined} s.elf_dynamic.args
+  kept : Kept b s.elf_layout.args s.elf_link.args s.elf_dynamic.args
+  z : s.elf_link.z = b.link.z
+  reports : s.elf_link.unresolved_diagnostics = b.link.unresolved_diagnostics
   undefined : s.elf_dynamic.args.undefined.val = b.dynamic.args.undefined.val ++ more
   values : s.elf_dynamic.args.defsyms.val = b.dynamic.args.defsyms.val ++ b.dynamic.exports.val.flatMap CommandSettle.numbers'
   explicit : s.elf_dynamic.dynamic_list_explicit = lists b
@@ -245,7 +275,7 @@ theorem checks {b : Bald σ} {s : bald_args_build_elf.ElfBuildStates (σ := σ)}
   have acts : fails ⟨a,elf⟩ = strict b := by
     have acts := m.acts
     have keep := settled.2.2.2.1
-    rw [p.lld,p.link] at acts
+    rw [p.lld,p.reports] at acts
     unfold fails strict
     simp only [p.fatal,p.hidden]
     generalize elf.linking.undef_action = act at acts ⊢
@@ -255,7 +285,7 @@ theorem checks {b : Bald σ} {s : bald_args_build_elf.ElfBuildStates (σ := σ)}
     generalize b.common.args.no_warnings = quiet at acts ⊢
     cases quiet <;> cases severity <;> simp [DiagnosticPolicy.action] at acts <;> subst acts <;> cases b.common.args.fatal_warnings <;> rfl
   obtain ⟨u,l,r0,r1,r2,r3,r4,r5⟩ := m.policy
-  rw [p.link] at r0
+  rw [p.z] at r0
   rw [acts,m.kind_]
   obtain ⟨macho,resolved⟩ := p.kind
   obtain ⟨g,mode⟩ := gnu
@@ -332,27 +362,24 @@ theorem told_same {t : State} {b : Bald σ} (h : Carries t b) (paged : t.job.loa
   obtain ⟨g,mode,_⟩ := h.kind
   obtain ⟨objects,libraries,o0,l0,checks1,checks2⟩ := checks settled ⟨g,mode⟩ whole p m
   obtain ⟨magic,order,needed,_,listed,none_,free⟩ := settled
-  have same := p.dynamic
-  unfold CommandSettle.Same at same
+  have same := p.kept
   -- What only moves.
   have layout := m.layout
   have linking := m.linking
   have dynamic := m.dynamic
-  rw [p.layout,p.link] at layout
-  rw [p.link,p.layout] at linking
-  rw [same] at dynamic
+  rw [p.z] at layout linking
   have relro := m.relro
-  rw [p.layout,p.link] at relro
-  have relro := relro (magic whole) order
+  rw [p.z] at relro
+  have relro := relro (same.magic.trans (magic whole)) (by rw [same.order]; exact order)
   have header := m.header
-  rw [p.layout] at header
+  rw [same.header] at header
   have permits := m.permits
-  rw [p.link] at permits
+  rw [p.z] at permits
   have permits : elf.layout.execstack = b.link.z.execstack := by
     unfold bald_args_z_loader.stack_permission at permits
     simpa [needed] using permits.symm
   obtain ⟨r,r0,r1⟩ := m.relative
-  rw [p.link] at r0
+  rw [p.z] at r0
   have packed : elf.layout.pack_relative_relocs = (relative b.link.z.packing_format || b.link.z.pack_relative_relocs) := by
     have known := h.elf.2.2
     clear * - r0 r1 known
@@ -365,8 +392,7 @@ theorem told_same {t : State} {b : Bald σ} (h : Carries t b) (paged : t.job.loa
          simp [ResolvedPacking.relr] at r1
          simp [← r1,relative])
   have opens := m.data
-  rw [show s.elf_dynamic.args.dynamic_data = b.dynamic.args.dynamic_data from congrArg (·.dynamic_data) same,
-    show s.elf_dynamic.args.bsymbolic = b.dynamic.args.bsymbolic from congrArg (·.bsymbolic) same,p.explicit] at opens
+  rw [same.data,same.binds,p.explicit] at opens
   have kind_ : (match elf.output_kind with
       | .Shared => SystemLink.Output.shared
       | .Pie => .pie
@@ -378,8 +404,8 @@ theorem told_same {t : State} {b : Bald σ} (h : Carries t b) (paged : t.job.loa
     clear * - resolved whole
     rcases g with c | c | _ | c <;>
       simp [bald_args_output_mode.OutputMode.resolve,bald_args_output_mode.Gnu.kind,partly] at resolved whole <;> subst resolved <;> rfl
-  have binds : elf.dynamic.bsymbolic = b.dynamic.args.bsymbolic := by rw [dynamic]
-  have symbolic : elf.dynamic.dynamic_list_symbolic = b.dynamic.args.dynamic_list_symbolic := by rw [dynamic]
+  have binds : elf.dynamic.bsymbolic = b.dynamic.args.bsymbolic := by rw [dynamic]; exact same.binds
+  have symbolic : elf.dynamic.dynamic_list_symbolic = b.dynamic.args.dynamic_list_symbolic := by rw [dynamic]; exact same.symbolic
   -- A list that names something turns the flag for data off.
   have bound : (if b.dynamic.args.dynamic_list_symbolic then SystemLink.Symbolic.all else match b.dynamic.args.bsymbolic with
       | .Off => .none
@@ -411,7 +437,7 @@ theorem told_same {t : State} {b : Bald σ} (h : Carries t b) (paged : t.job.loa
     congr 1
     funext x
     cases x <;> rfl
-  have aliases : elf.dynamic.defsym_aliases.val = [] := by rw [dynamic]; exact free
+  have aliases : elf.dynamic.defsym_aliases.val = [] := by rw [dynamic]; exact (congrArg (·.val) same.aliases).trans free
   have several : (a.allow_multiple_def || a.no_warnings) = (asked b).multiple := by
     rw [p.multiple,p.hidden]
     simp only [asked,h.more.multiple]
@@ -419,21 +445,21 @@ theorem told_same {t : State} {b : Bald σ} (h : Carries t b) (paged : t.job.loa
   unfold told
   simp only [o0,l0,bind_ok,checks1,checks2,kind_,build,names,values,aliases,several,relro,header,permits,packed,symbolic,exports]
   rw [binds,bound]
-  rw [show elf.layout.dynamic_linker_given = b.layout.args.dynamic_linker_given by rw [layout],
-    show elf.layout.dynamic_linker = b.layout.args.dynamic_linker by rw [layout],
-    show elf.layout.now = b.link.z.now by rw [layout],show elf.layout.hash_style = b.layout.args.hash_style by rw [layout],
-    show elf.layout.gc_sections = b.layout.args.gc_sections by rw [layout],show elf.layout.max_page_size = b.link.z.max_page_size by rw [layout],
-    show elf.linking.z_flags = b.link.z.flags by rw [linking],show elf.linking.fini = b.link.args.fini by rw [linking],
-    show elf.linking.export_dynamic = b.link.args.export_dynamic by rw [linking],
-    show elf.linking.gc_keep_exported = b.link.args.gc_keep_exported by rw [linking],
-    show elf.linking.gnu_unique = b.link.args.gnu_unique by rw [linking],
-    show elf.linking.ignore_unresolved = b.link.args.ignore_unresolved by rw [linking],
-    show elf.dynamic.require_defined = b.dynamic.args.require_defined by rw [dynamic],
-    show elf.dynamic.legacy_rpath = b.dynamic.args.legacy_rpath by rw [dynamic],
-    show elf.dynamic.no_undefined_version = b.dynamic.args.no_undefined_version by rw [dynamic],
-    show elf.dynamic.audit = b.dynamic.args.audit by rw [dynamic],show elf.dynamic.depaudit = b.dynamic.args.depaudit by rw [dynamic],
-    show elf.dynamic.filter = b.dynamic.args.filter by rw [dynamic],show elf.dynamic.auxiliary = b.dynamic.args.auxiliary by rw [dynamic],
-    show elf.dynamic.wrap = b.dynamic.args.wrap by rw [dynamic],show elf.dynamic.exclude_libs = b.dynamic.args.exclude_libs by rw [dynamic],
+  rw [show elf.layout.dynamic_linker_given = b.layout.args.dynamic_linker_given by rw [layout]; exact same.given,
+    show elf.layout.dynamic_linker = b.layout.args.dynamic_linker by rw [layout]; exact same.linker,
+    show elf.layout.now = b.link.z.now by rw [layout],show elf.layout.hash_style = b.layout.args.hash_style by rw [layout]; exact same.hash,
+    show elf.layout.gc_sections = b.layout.args.gc_sections by rw [layout]; exact same.gc,show elf.layout.max_page_size = b.link.z.max_page_size by rw [layout],
+    show elf.linking.z_flags = b.link.z.flags by rw [linking],show elf.linking.fini = b.link.args.fini by rw [linking]; exact same.fini,
+    show elf.linking.export_dynamic = b.link.args.export_dynamic by rw [linking]; exact same.exports,
+    show elf.linking.gc_keep_exported = b.link.args.gc_keep_exported by rw [linking]; exact same.exported,
+    show elf.linking.gnu_unique = b.link.args.gnu_unique by rw [linking]; exact same.unique,
+    show elf.linking.ignore_unresolved = b.link.args.ignore_unresolved by rw [linking]; exact same.ignored,
+    show elf.dynamic.require_defined = b.dynamic.args.require_defined by rw [dynamic]; exact same.required,
+    show elf.dynamic.legacy_rpath = b.dynamic.args.legacy_rpath by rw [dynamic]; exact same.legacy,
+    show elf.dynamic.no_undefined_version = b.dynamic.args.no_undefined_version by rw [dynamic]; exact same.versions,
+    show elf.dynamic.audit = b.dynamic.args.audit by rw [dynamic]; exact same.audit,show elf.dynamic.depaudit = b.dynamic.args.depaudit by rw [dynamic]; exact same.depaudit,
+    show elf.dynamic.filter = b.dynamic.args.filter by rw [dynamic]; exact same.filter,show elf.dynamic.auxiliary = b.dynamic.args.auxiliary by rw [dynamic]; exact same.auxiliary,
+    show elf.dynamic.wrap = b.dynamic.args.wrap by rw [dynamic]; exact same.wrap,show elf.dynamic.exclude_libs = b.dynamic.args.exclude_libs by rw [dynamic]; exact same.excluded,
     p.soname,p.entry,p.init,p.paths,p.base]
   rfl
 
