@@ -324,11 +324,13 @@ private def synthetic (p : Plan) (t : Tables) (frames relr explicit rw ro tags :
   when (tabled p) (generated ".got.plt" 1 3 slot (slot*(m.slotHeader+jumps)) slot (if o.now then guarded else .data) 2) ++
   when (rw != 0) (generated ".dynbss" 8 3 64 rw 0 .data 8)
 
+/-- Unwind records of functions that are not empty. -/
 private def countFrames (p : Plan) : Nat :=
   p.atoms.foldl (init := 0) fun n a =>
     if Frames.named a.data then
       match Frames.records a.data p.machine with
-      | .ok rs => n + (rs.filter (·.cie.isSome)).size
+      | .ok rs => n + (rs.filter fun r => r.cie.any fun cie =>
+          !((Frames.encoding a.data.data cie p.machine >>= fun e => Frames.extent a.data.data e (r.start+8) p.machine) matches .ok 0)).size
       | .error _ => n
     else n
 
