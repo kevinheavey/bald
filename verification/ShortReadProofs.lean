@@ -90,8 +90,8 @@ private def defs_ (b : ByteArray) (ss : List Mapping.Segment) (strings first cou
 
 /-- The table of DT_JMPREL. -/
 private inductive Jumps (b : ByteArray) (ss : List Mapping.Segment) (ts : Elf.Tags) : Option Elf.Table → Prop
-  | none : ts.lookup 23 = none → ts.lookup 2 = none → Jumps b ss ts none
-  | empty : ts.lookup 2 = some 0 → Jumps b ss ts none
+  | none : ts.lookup 23 = none → ts.lookup 2 = none → ts.lookup 20 = none → Jumps b ss ts none
+  | empty {kind} : (ts.lookup 23).isSome = true → ts.lookup 2 = some 0 → ts.lookup 20 = some kind → Jumps b ss ts none
   | some {p n off} : ts.lookup 23 = some p → ts.lookup 2 = some n → ts.lookup 20 = some 7 → Mapping.mapRange ss b.size p n = some off → Jumps b ss ts (some ⟨p,off,n⟩)
 
 /-- One of the two tables of versions. -/
@@ -239,12 +239,12 @@ private theorem view_steps {b : ByteArray} {v : View} (ok : View.read b .x86 non
         exact ⟨packed,sites,packedEntries,main,jumps,table,wire,all,made.trans (by simp only [List.append_nil,machine_read]; rfl),mains,j,entries⟩
       clear table wire loop mains one at_ named
       split at parsed
-      · rename_i a1 a2 _
+      · rename_i a1 a2 a3
         obtain ⟨_,x,parsed⟩ := bind_ok.mp parsed; cases x
-        versions_tail (Jumps.none a1 a2)
-      · rename_i a2 _
+        versions_tail (Jumps.none a1 a2 a3)
+      · rename_i a1 a2 a3
         obtain ⟨_,x,parsed⟩ := bind_ok.mp parsed; cases x
-        versions_tail (Jumps.empty a2)
+        versions_tail (Jumps.empty (by rw [a1]; rfl) a2 a3)
       · rename_i p n kind _ a1 a2 a3
         obtain ⟨_,seven,parsed⟩ := bind_ok.mp parsed
         have seven : kind = 7 := by simpa [SystemLink.Machine.inPlace,x86_format,Format.relocation] using checked seven
@@ -508,8 +508,8 @@ theorem linked_entries {moves : Bool} (k : Mappable moves b) (ok : View.read b .
     · simp only [x,y,Option.elim,Option.getD_some]
       rw [rows_records k r at_]
   · cases j1 with
-    | none x y => rw [look] at x; simp [x,rows_]
-    | empty x =>
+    | none x y _ => rw [look] at x; simp [x,rows_]
+    | empty _ x _ =>
       rw [look] at x
       have nothing : ∀ a, records b a 0 = [] := fun a => by unfold records; rfl
       simp only [x,rows_,nothing,Option.getD_some,List.map_nil,List.filter_nil]
@@ -625,5 +625,57 @@ theorem linked_symbol {moves : Bool} (k : Mappable moves b) (ok : View.read b .x
     refine ⟨same.1.symm,by simp [same.2.1],same.2.2.symm,?_,?_,rfl⟩
     · unfold nameRow; simp [none_]
     · unfold nameRow; simp [none_]
+
+/-- The sizes of the tables of entries, and where they are. The reader doesn't look at the kind of an empty DT_JMPREL. -/
+theorem linked_tables (ok : View.read b .x86 none = .ok v) :
+    (∀ t ∈ [(9,24),(37,8)], ∀ n ∈ tag b t.1, n = t.2) ∧ ((tag b 23).isSome = true → (tag b 20).isSome = true) ∧ (∀ n ∈ tag b 20, n = 7 ∨ tag b 2 = some 0) ∧
+    ∀ t ∈ [(7,8),(23,2),(36,35)], ∀ a ∈ tag b t.1, ∃ n ∈ tag b t.2, Present b a n := by
+  obtain ⟨r,dyn,s⟩ := view_steps ok
+  have look := linked_tag ok
+  obtain ⟨packed_,sites,firsts,main,jumps,p1,_,_,_,m1,j1,_⟩ := s.entries
+  have inside : ∀ {a n off}, Mapping.mapRange v.segments b.size a n = some off → Present b a n := fun at_ => by
+    obtain ⟨h,mem,low,_,high,_,_⟩ := offset_header r at_
+    exact .inr ⟨h,mem,low,high⟩
+  have table : ∀ {a n c u t}, Elf.table b v.segments v.tags a n c u = .ok t → (∀ x ∈ tag b c, x = u) ∧ ∀ p ∈ tag b a, ∃ size ∈ tag b n, Present b p size := by
+    intro a n c u t made
+    unfold Elf.table at made
+    simp only [look] at made
+    split at made
+    · rename_i x _ z
+      rw [x,z]
+      exact ⟨fun _ no => by simp at no,fun _ no => by simp at no⟩
+    · rename_i p size stride x y z
+      obtain ⟨_,fits,made⟩ := bind_ok.mp made
+      split at made
+      · rename_i off at_
+        have fits := checked (reason := "bad dynamic entry size or length") fits
+        simp only [Bool.and_eq_true,beq_iff_eq] at fits
+        rw [x,y,z]
+        refine ⟨fun x mem => ?_,fun q mem => ?_⟩
+        · cases mem; exact fits.1
+        · cases mem; exact ⟨size,rfl,inside at_⟩
+      · cases made
+    · cases made
+  obtain ⟨main_size,main_in⟩ := table m1
+  obtain ⟨packed_size,packed_in⟩ := table p1
+  have rest : ((tag b 23).isSome = true → (tag b 20).isSome = true) ∧ (∀ n ∈ tag b 20, n = 7 ∨ tag b 2 = some 0) ∧ ∀ a ∈ tag b 23, ∃ n ∈ tag b 2, Present b a n := by
+    cases j1 with
+    | none x _ z =>
+      rw [look] at x z
+      rw [x,z]
+      exact ⟨fun no => (by cases no),fun _ no => by simp at no,fun _ no => by simp at no⟩
+    | empty _ y z =>
+      rw [look] at y z
+      rw [y,z]
+      exact ⟨fun _ => rfl,fun _ _ => .inr rfl,fun _ _ => ⟨0,rfl,.inl rfl⟩⟩
+    | some x y z at_ =>
+      rw [look] at x y z
+      rw [x,y,z]
+      exact ⟨fun _ => rfl,fun n mem => .inl (by cases mem; rfl),fun a mem => by cases mem; exact ⟨_,rfl,inside at_⟩⟩
+  refine ⟨?_,rest.1,rest.2.1,?_⟩
+  · simp only [List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq]
+    exact ⟨main_size,packed_size⟩
+  · simp only [List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq]
+    exact ⟨main_in,rest.2.2,packed_in⟩
 
 end Short
