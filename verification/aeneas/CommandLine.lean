@@ -64,25 +64,25 @@ inductive Covered : List String → Prop
 
 /-- `change` keeps all but the inputs. -/
 theorem changed_rest {o} {s t : State} (e : changed o s = .ok t) :
-    ∃ xs, t.job = {s.job with inputs := xs} ∧ t.dynamicLinker = s.dynamicLinker ∧ t.leading = s.leading ∧ t.shared = s.shared := by
+    ∃ xs, t.job = {s.job with inputs := xs} ∧ t.dynamicLinker = s.dynamicLinker ∧ t.leading = s.leading ∧ t.shared = s.shared ∧ t.lifted = s.lifted := by
   have add (s : State) (a) : (s.addInput a).job = {s.job with inputs := (added s.job.inputs s.groups a).1} ∧
-      (s.addInput a).dynamicLinker = s.dynamicLinker ∧ (s.addInput a).leading = s.leading ∧ (s.addInput a).shared = s.shared := by
-    rw [addInput_eq]; exact ⟨rfl,rfl,rfl,rfl⟩
+      (s.addInput a).dynamicLinker = s.dynamicLinker ∧ (s.addInput a).leading = s.leading ∧ (s.addInput a).shared = s.shared ∧ (s.addInput a).lifted = s.lifted := by
+    rw [addInput_eq]; exact ⟨rfl,rfl,rfl,rfl,rfl⟩
   obtain _ | _ | b | b | _ | _ | _ | _ := o
   all_goals
     simp only [changed] at e
     repeat' split at e
     all_goals first
       | exact (invalid_not e).elim
-      | (cases e; exact ⟨_,rfl,rfl,rfl,rfl⟩)
+      | (cases e; exact ⟨_,rfl,rfl,rfl,rfl,rfl⟩)
       | (cases e; exact ⟨_,add _ _⟩)
 
 /-- An option that only changes the inputs keeps the rest alike. -/
 theorem moved_carries {s t : State} {b : Bald σ} (h : Carries s b)
-    (moved : ∃ xs, t.job = {s.job with inputs := xs} ∧ t.dynamicLinker = s.dynamicLinker ∧ t.leading = s.leading ∧ t.shared = s.shared) {i stack}
+    (moved : ∃ xs, t.job = {s.job with inputs := xs} ∧ t.dynamicLinker = s.dynamicLinker ∧ t.leading = s.leading ∧ t.shared = s.shared ∧ t.lifted = s.lifted) {i stack}
     (inputs : Inputs t i stack) (dirs : i.lib_dirs = b.input.lib_dirs) :
     Carries t {b with input := i, stack := stack} := by
-  obtain ⟨xs,job,linker,first,came⟩ := moved
+  obtain ⟨xs,job,linker,first,came,lifts⟩ := moved
   have old := h.more
   refine ⟨inputs,h.elf,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_,?_⟩
   · rw [job]; exact h.kind
@@ -94,7 +94,7 @@ theorem moved_carries {s t : State} {b : Bald σ} (h : Carries s b)
   · rw [job]; exact h.header
   · rw [job]; exact h.finish
   · rw [job]; exact h.switches
-  · rw [job,linker]; exact h.loader
+  · rw [job,linker,lifts]; exact h.loader
   · constructor <;> try rw [job]
     exacts [old.flavor,old.exports,old.tags,old.binds,old.unique,old.strict,old.undefined,old.multiple,old.commons,old.packs,old.marks,old.origin,old.relax,old.machine,old.root,old.paths,old.init,old.fini,old.audit,old.depaudit,old.filter,old.auxiliary,old.overlooked,old.required,
       old.hash,old.packed,old.orphans,old.soname,old.dependencies,old.standard,old.nearby,old.report,
