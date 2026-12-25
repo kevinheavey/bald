@@ -4,7 +4,7 @@ pub mod macho_platform;
 pub mod rejected;
 use bald_args_elf::OptimizationArgs;
 use bald_args_state::ParseState;
-use bald_input_format::{DetectFlags, Detection, InputFormat};
+use bald_input_format::{DetectFlags, Detection, Files, InputFormat};
 use bald_native_argv::PathOption;
 
 pub fn handle<'arg, I: Iterator<Item = &'arg str>>(
@@ -60,7 +60,7 @@ pub fn input_format(par: &bald_par::Par, state: &ParseState<'_>) -> Option<Input
     let remap = OptimizationArgs::remap_rules(&state.optimization.args.remap_inputs);
     let (detected, _, _) = bald_input_format::detect_with_remap(
         par,
-        state.common.args.chroot.as_deref(),
+        Files { root: state.common.args.chroot.as_deref(), memory: None },
         &state.input.inputs,
         &state.pe.definitions,
         remap.as_deref(),

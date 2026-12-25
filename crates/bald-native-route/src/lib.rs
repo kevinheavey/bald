@@ -1,7 +1,7 @@
 //! Which backend a link's parsed command line takes: its inputs' format, and
 //! whether an ELF link runs LTO code generation in this process.
 use bald_args_types::Args;
-use bald_input_format::{DetectFlags, Detection, InputFormat, InputRemap, detect_with_remap};
+use bald_input_format::{DetectFlags, Detection, Files, InputFormat, InputRemap, detect_with_remap};
 
 pub fn detect<'a>(
     par: &bald_par::Par,
@@ -9,6 +9,7 @@ pub fn detect<'a>(
     inputs: &'a [bald_args_common::Input<'_>],
     remap: Option<InputRemap<'_>>,
     infer_wasm: bool,
+    memory: Option<&bald_link_memory::Inputs<'_>>,
 ) -> (Detection<'a>, Option<bald_elf_types::Arch>, bool) {
     // /MACHINE is an explicit PE target whose libraries may need /LIBPATH.
     if parsed.pe.forces_coff_input() {
@@ -16,7 +17,7 @@ pub fn detect<'a>(
     } else {
         let result = detect_with_remap(
             par,
-            parsed.common.chroot.as_deref(),
+            Files { root: parsed.common.chroot.as_deref(), memory },
             inputs,
             &parsed.pe.definitions,
             remap,

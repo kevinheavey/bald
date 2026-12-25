@@ -1,4 +1,4 @@
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use bald_arithmetic::align_up_pow2 as align_up;
 use bald_error::ResultExt as _;
 use bald_error_core::ErrorKind;
@@ -739,7 +739,7 @@ fn write_inner(
     let shoff = headers.shoff();
     let shnum = headers.count(layout.sections.order.len());
     let total_size = headers.file_size(layout.target.arch, symtab_off, layout.sections.order.len());
-    let compare_reused = bald_output_compare_policy::for_output(total_size as usize, reused, Some(&file));
+    let compare_reused = bald_output_compare_policy::for_output(total_size as usize, reused, file.as_ref());
     bald_output_content_tables::input_hash::prepare(cache, files, &jobs, !compare_reused && !streaming_write);
     let unwind = bald_output_record_copy::coverage::unwind_plan(layout, compare_reused)?;
     let preserved_unwind = unwind.is_some();
@@ -758,18 +758,11 @@ fn write_inner(
     // pages serially, so shrink beside the writes where that is safe.
     let (file, prepared_map, current_len) =
         bald_output_oversized::settle(file, prepared_map, reused, total_size, (output_transaction, path))?;
-    let shrink = (!bald_execution::embedded()
-        && !reused
-        && current_len > total_size
-        && !bald_output_policy::resize_loses_mapped_writes(&file))
-    .then(|| file.try_clone().map(|f| bald_execution::threads::spawn(move || f.set_len(total_size))))
-    .transpose()?;
-    let same_size_compare = current_len == total_size && compare_reused;
-    if shrink.is_none() && !(reused && tail_follows && current_len > total_size) && !same_size_compare {
-        file.set_len(total_size)?;
-    }
-    if output_transaction.staging().prefers_fresh_sparse() {
-        bald_output_prepare::allocate_sections(&file, &layout.sections.outsecs, (symtab_off, total_size))?;
+    let keep_length = reused && tail_follows && current_len > total_size || current_len == total_size && compare_reused;
+    let shrink =
+        bald_output_oversized::resize(file.as_ref().filter(|_| !keep_length), reused, (current_len, total_size))?;
+    if let Some(file) = file.as_ref().filter(|_| output_transaction.staging().prefers_fresh_sparse()) {
+        bald_output_prepare::allocate_sections(file, &layout.sections.outsecs, (symtab_off, total_size))?;
     }
     let debug_tail = match debug_file.filter(|_| !layout.image.incremental.enabled()) {
         Some(request) => request.open(
@@ -791,14 +784,16 @@ fn write_inner(
     // under the file's page-cache locks dirtying 4 KiB at a time.
     #[cfg(target_os = "linux")]
     let folios = bald_memory_advice::output_folios_if(|| {
-        total_size >= 2 << 20 && !bald_execution::embedded() && bald_large_folio_output::large_folios(&file)
+        total_size >= 2 << 20
+            && !bald_execution::embedded()
+            && file.as_ref().is_some_and(bald_large_folio_output::large_folios)
     });
     let MappedOutput { mut map, prepared_covers_output } = map_output(
         par,
         MapRequest {
             compare_reused,
             path,
-            file: &file,
+            file: file.as_ref(),
             prepared_map,
             total_size,
             symtab_off,
@@ -814,10 +809,15 @@ fn write_inner(
     )?;
     let (map, written) = par.in_place_scope(|_, scope| {
         scope.spawn(|par, _| record(par));
-        // SAFETY: the transaction owns a writable shared file mapping. Its
-        // dirty page-cache bytes survive discard and there is no external
-        // writer. The borrow ends before the map can be resized or dropped.
-        let (out, pages) = unsafe { bald_output_unmap::pages::FilePages::bind(map.bytes_mut()) };
+        use bald_output_unmap::pages::FilePages;
+        let (out, pages) = if file.is_none() {
+            FilePages::none(map.bytes_mut())
+        } else {
+            // SAFETY: the transaction owns a writable shared file mapping. Its
+            // dirty page-cache bytes survive discard and there is no external
+            // writer. The borrow ends before the map can be resized or dropped.
+            unsafe { FilePages::bind(map.bytes_mut()) }
+        };
         let written = write_parallel(
             par,
             ParallelWriteRequest {
@@ -912,7 +912,7 @@ fn write_inner(
         && rayon::current_thread_index().is_some()
         && rayon::current_num_threads() > 1
         && bald_output_retain::driven_by_rustc(files.iter().map(|file| file.name))
-        && bald_retained_build_id::supported(&file);
+        && file.as_ref().is_some_and(bald_retained_build_id::supported);
     #[cfg(not(target_os = "linux"))]
     let snapshot = false;
     bald_output_build_id::write_build_id(
@@ -944,12 +944,18 @@ fn write_inner(
             // Rehash any post-link rewrite from this state to cover final bytes.
             retain: retained_build_id.filter(|_| tail_follows || !final_bytes),
             digests: cache::output_digests(cache.read())
-                .filter(|d| final_bytes && !tail_follows && (d.required() || needed(&file))),
+                .filter(|d| final_bytes && !tail_follows && (d.required() || file.as_ref().is_some_and(needed))),
         },
     );
 
     bald_relink_lazy_capture::capture(cache, files, layout, out, final_bytes && !tail_follows);
 
+    let Some(file) = file else {
+        // Conversions and debug indexes reopen the output by its path.
+        anyhow::ensure!(image.is_none() && !tail_follows, "this output cannot be written to memory");
+        output_transaction.memory().context("output has neither a file nor memory")?.set(map);
+        return Ok(None);
+    };
     if let Some(image) = image.filter(|_| debug_file.is_none() || debug_tail.is_some()) {
         let finished = bald_output_unmap::FinishedImage { file, map, len: total_size as usize };
         image.set(finished).map_err(|_| anyhow::anyhow!("output mapping already retained"))?;

@@ -22,7 +22,8 @@ pub fn locate(error: anyhow::Error, context: &InputContext<'_>, args: &LinkArgs<
     paths.dedup();
     let mut found = Vec::new();
     for path in paths {
-        let Some(script) = read(&context.resolve(&path)) else { continue };
+        let held = context.opened.held(&path).map(<[u8]>::to_vec);
+        let Some(script) = held.or_else(|| read(&context.resolve(&path))) else { continue };
         found.extend(uses(&script, symbol, assigned).into_iter().map(|line| (path.clone(), line)));
     }
     let [(path, line)] = &found[..] else { return error };

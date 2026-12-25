@@ -19,7 +19,7 @@ fn main() {
             &Default::default(),
             cli.iter(),
             cli.program(),
-            bald_args_incremental::hints(),
+            bald_args_incremental::hints(true),
             &mut link,
             false,
         )

@@ -45,6 +45,21 @@ impl<'a> PrimedSizes<'a> {
         (!self.bytes.is_empty()).then_some(self)
     }
 
+    /// Take the sizes of inputs that `held` knows without a file to stat.
+    pub fn provide(&mut self, held: impl Fn(&std::path::Path) -> Option<usize>) {
+        self.bytes.resize(self.inputs.len(), UNPRICED);
+        for (size, input) in self.bytes.iter_mut().zip(self.inputs) {
+            let path = match &input.kind {
+                InputKind::File(path) => std::path::Path::new(path.as_ref()),
+                InputKind::NativeFile(path) => path.as_path(),
+                InputKind::ScriptFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => continue,
+            };
+            if let Some(len) = held(path) {
+                *size = len as u64;
+            }
+        }
+    }
+
     /// Retain the sizes already queried by the one-worker allocator probe.
     /// The returned total stops at the same first threshold crossing.
     pub fn prefix<const LIMIT: usize, const THRESHOLD: u64>(inputs: &'a [Input<'a>]) -> (Self, u64) {

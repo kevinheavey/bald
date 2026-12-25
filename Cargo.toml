@@ -767,6 +767,7 @@ bald-link-api = { path = "crates/bald-link-api", version = "1.0.0" }
 bald-link-isolate = { path = "crates/bald-link-isolate", version = "1.1.0" }
 bald-link-lto = { path = "crates/bald-link-lto", version = "1.0.0" }
 bald-link-lto-fat = { path = "crates/bald-link-lto-fat", version = "4.0.0" }
+bald-link-memory = { path = "crates/bald-link-memory", version = "1.0.0" }
 bald-link-lto-generated = { path = "crates/bald-link-lto-generated", version = "1.0.0" }
 bald-link-lto-plugin = { path = "crates/bald-link-lto-plugin", version = "1.0.0" }
 bald-link-lto-select = { path = "crates/bald-link-lto-select", version = "1.0.0" }

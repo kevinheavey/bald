@@ -41,14 +41,16 @@ pub struct Hints {
 }
 
 /// A native link's [`Hints`]: `BALD_INCREMENTAL`, the test switch, a GCC
-/// driver's `-O` and `-flto`, and Cargo's target variables.
-pub fn hints() -> Hints {
+/// driver's `-O` and `-flto`, and Cargo's target variables. A link with
+/// inputs or an output in memory has no `files` to patch later, so it needs
+/// no room, nor a look at whatever has its inputs' names on disk.
+pub fn hints(files: bool) -> Hints {
     let options = bald_env::get(bald_env::Var::CollectGccOptions);
     let options = options.as_deref().and_then(std::ffi::OsStr::to_str).and_then(bald_gcc_options::split);
     let options = options.unwrap_or_default();
     Hints {
         requested: bald_env::incremental(),
-        allowed: bald_env::default_incremental(),
+        allowed: files && bald_env::default_incremental(),
         compiler_optimized: bald_gcc_options::optimized(&options),
         compiler_lto: bald_gcc_options::lto(&options),
         plain_first: cfg!(unix),

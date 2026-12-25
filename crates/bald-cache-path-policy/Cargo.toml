@@ -23,6 +23,7 @@ bald-input-io.workspace = true
 bald-input-name.workspace = true
 bald-input-snapshots.workspace = true
 bald-input-storage.workspace = true
+bald-link-memory.workspace = true
 bald-output-renamed.workspace = true
 bald-special-output.workspace = true
 libc.workspace = true

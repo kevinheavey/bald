@@ -32,7 +32,7 @@ fn reused_output_clears_large_unaligned_gaps_and_preserves_neighbors() {
                     MapRequest {
                         compare_reused: false,
                         path: file.path(),
-                        file: file.as_file(),
+                        file: Some(file.as_file()),
                         prepared_map: None,
                         total_size: expected.len() as u64,
                         symtab_off: expected.len() as u64,

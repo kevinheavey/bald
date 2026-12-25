@@ -14,6 +14,7 @@ bald-args-common.workspace = true
 bald-args-types.workspace = true
 bald-elf-types.workspace = true
 bald-input-format.workspace = true
+bald-link-memory.workspace = true
 bald-lto-control.workspace = true
 
 [lints]

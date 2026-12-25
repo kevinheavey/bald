@@ -49,9 +49,14 @@ pub fn trailing_object_floor(
         InputKind::ScriptFile(_) | InputKind::Lib(_) | InputKind::Framework(_) => return None,
     };
     let mapped = context.remap_path_at(path, position);
-    let mut file = std::fs::File::open(context.resolve(&mapped)).ok()?;
     let mut header = [0; 20];
-    std::io::Read::read_exact(&mut file, &mut header).ok()?;
+    match context.opened.held(&mapped) {
+        Some(bytes) => header.copy_from_slice(bytes.get(..20)?),
+        None => {
+            let mut file = std::fs::File::open(context.resolve(&mapped)).ok()?;
+            std::io::Read::read_exact(&mut file, &mut header).ok()?;
+        }
+    }
     let kind = match header[5] {
         1 => u16::from_le_bytes([header[16], header[17]]),
         2 => u16::from_be_bytes([header[16], header[17]]),

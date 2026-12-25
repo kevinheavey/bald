@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-execution.workspace = true
 bald-output-io.workspace = true
+bald-output-policy.workspace = true
 bald-output-prepare.workspace = true
 memmap2.workspace = true
 

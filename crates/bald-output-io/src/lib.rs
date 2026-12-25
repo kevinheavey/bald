@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, bail};
 use bald_error::implementation::{io_context as io_lit, io_context_message as io_msg};
-use bald_output_io_files as files;
+use bald_output_io_files::{self as files, write_in_pieces};
 use bald_output_stage::staging::Staging;
 use bald_par::Par;
 use std::fs::OpenOptions;
@@ -107,6 +107,7 @@ pub struct OutputTransaction {
     state: bald_par::Mutex<TransactionState>,
     staging: Staging,
     artifact_check: Option<ArtifactCheck>,
+    memory: Option<std::sync::Arc<bald_link_memory::Output>>,
 }
 
 impl std::fmt::Debug for OutputTransaction {
@@ -126,6 +127,14 @@ impl OutputTransaction {
         self
     }
 
+    /// Leave the main output in `memory`, and write no file for it.
+    pub fn with_memory(mut self, memory: Option<std::sync::Arc<bald_link_memory::Output>>) -> Self {
+        self.memory = memory;
+        self
+    }
+    pub fn memory(&self) -> Option<&bald_link_memory::Output> {
+        self.memory.as_deref()
+    }
     fn path_key(&self, path: &Path) -> Result<PathBuf> {
         self.staging.claimed_path(path).map(Ok).unwrap_or_else(|| files::path_key(path))
     }
@@ -760,11 +769,6 @@ pub fn write_pdb_into(
     let mut bytes = vec![0; size];
     populate(&mut bytes)?;
     write_in_pieces(&mut file, &bytes).map_err(|error| io_msg(error, format!("cannot write PDB {}", path.display())))
-}
-
-/// `write_all` in 8 MiB pieces on Windows, where one large cached write is slower (462 MB: 0.3-0.7 s, not 0.12).
-pub fn write_in_pieces(file: &mut std::fs::File, bytes: &[u8]) -> std::io::Result<()> {
-    bytes.chunks(if cfg!(windows) { 8 << 20 } else { usize::MAX }).try_for_each(|piece| file.write_all(piece))
 }
 
 /// Reuse eligible pages at the working path. A fresh inode avoids stalling

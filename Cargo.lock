@@ -1641,6 +1641,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-snapshots",
  "bald-input-storage",
+ "bald-link-memory",
  "bald-output-renamed",
  "bald-par",
  "bald-special-output",
@@ -7293,6 +7294,7 @@ dependencies = [
  "bald-args",
  "bald-args-common",
  "bald-binary-read",
+ "bald-cache-path-policy",
  "bald-chroot",
  "bald-coff",
  "bald-coff-archive",
@@ -7302,6 +7304,7 @@ dependencies = [
  "bald-input-archive",
  "bald-input-load",
  "bald-input-storage",
+ "bald-link-memory",
  "bald-llvm-lto",
  "bald-macho-fat",
  "bald-macho-read",
@@ -11541,10 +11544,12 @@ dependencies = [
  "bald-error-core",
  "bald-link-api",
  "bald-link-isolate",
+ "bald-link-memory",
  "bald-lto",
  "bald-native-dispatch",
  "bald-native-types",
  "bald-wasm-lib",
+ "tempfile",
 ]
 
 [[package]]
@@ -11766,6 +11771,15 @@ dependencies = [
  "bald-lto-index",
  "bald-lto-input-fd",
  "bald-lto-symbols",
+ "rustc-hash",
+]
+
+[[package]]
+name = "bald-link-memory"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "memmap2",
  "rustc-hash",
 ]
 
@@ -15280,6 +15294,7 @@ dependencies = [
  "bald-args-types",
  "bald-elf-types",
  "bald-input-format",
+ "bald-link-memory",
  "bald-lto-control",
  "bald-par",
 ]
@@ -15367,6 +15382,7 @@ dependencies = [
  "bald-input-load",
  "bald-input-storage",
  "bald-layout-options",
+ "bald-link-memory",
  "bald-output-io",
  "bald-par",
  "bald-pool-policy",
@@ -16850,6 +16866,7 @@ dependencies = [
  "bald-error",
  "bald-error-core",
  "bald-execution",
+ "bald-link-memory",
  "bald-output-clone",
  "bald-output-io-files",
  "bald-output-mapped",
@@ -16939,6 +16956,7 @@ version = "4.0.0"
 dependencies = [
  "bald-execution",
  "bald-output-io",
+ "bald-output-policy",
  "bald-output-prepare",
  "memmap2",
 ]
@@ -17121,6 +17139,7 @@ dependencies = [
  "bald-input-types",
  "bald-large-folio-output",
  "bald-layout-merge-types",
+ "bald-link-memory",
  "bald-output-apply-types",
  "bald-output-build",
  "bald-output-io",
@@ -17155,6 +17174,7 @@ dependencies = [
  "bald-memory-advice",
  "bald-output-compare-policy",
  "bald-output-io",
+ "bald-output-io-files",
  "bald-output-populate",
  "bald-output-stage",
  "bald-par",

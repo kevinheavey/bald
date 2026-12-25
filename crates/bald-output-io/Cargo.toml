@@ -16,6 +16,7 @@ bald-output-unmap.workspace = true
 bald-output-clone.workspace = true
 bald-output-rename.workspace = true
 bald-output-stage.workspace = true
+bald-link-memory.workspace = true
 anyhow.workspace = true
 bald-error.workspace = true
 bald-output-io-files.workspace = true

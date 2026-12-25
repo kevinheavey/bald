@@ -10,6 +10,14 @@ use bald_elf_types::Arch as ElfArch;
 // The first object normally decides, so read the first headers in order.
 const SERIAL_HEADERS: usize = 16;
 
+/// Where a link finds the inputs it names: below a `--chroot`, or held in
+/// memory by a library's caller.
+#[derive(Clone, Copy, Default)]
+pub struct Files<'a> {
+    pub root: Option<&'a Path>,
+    pub memory: Option<&'a bald_link_memory::Inputs<'a>>,
+}
+
 /// Borrow the loader's ordered path rewrite rules during dispatch.
 pub type InputRemap<'a> = &'a (dyn Fn(&Path, usize) -> Option<PathBuf> + Send + Sync);
 
@@ -89,10 +97,17 @@ fn header_evidence(data: &[u8]) -> HeaderEvidence {
 /// Refuses a link whose inputs are `found` for a `target` executable,
 /// naming the first such command-line file (GNU ld PR 30063).
 #[cold]
-pub fn wrong_format(par: &bald_par::Par, inputs: &[Input<'_>], target: InputFormat, found: InputFormat) -> String {
+pub fn wrong_format(
+    par: &bald_par::Par,
+    memory: Option<&bald_link_memory::Inputs<'_>>,
+    inputs: &[Input<'_>],
+    target: InputFormat,
+    found: InputFormat,
+) -> String {
+    let files = Files { root: None, memory };
     let path = inputs.iter().find_map(|input| {
         let InputKind::File(path) = &input.kind else { return None };
-        (detect_paths(par, std::iter::once(Path::new(path.as_ref()))) == Some(found)).then_some(path)
+        (detect_files(par, files, std::iter::once(Path::new(path.as_ref()))) == Some(found)).then_some(path)
     });
     let path = path.map_or_else(String::new, |path| format!("{path}: "));
     format!("{path}this executable links {target:?} inputs; detected {found:?}")
@@ -100,12 +115,20 @@ pub fn wrong_format(par: &bald_par::Par, inputs: &[Input<'_>], target: InputForm
 
 /// Detect a backend from paths found during a speculative parse or search.
 pub fn detect_paths<'a>(par: &bald_par::Par, paths: impl Iterator<Item = &'a Path>) -> Option<InputFormat> {
+    detect_files(par, Files::default(), paths)
+}
+
+fn detect_files<'a>(
+    par: &bald_par::Par,
+    files: Files<'_>,
+    paths: impl Iterator<Item = &'a Path>,
+) -> Option<InputFormat> {
     let mut archives = Vec::new();
     let mut saw_wasm_stub = false;
     for path in paths {
         // A later input can establish the format and let its backend
         // diagnose this unreadable input.
-        let Ok((header, size)) = read_header(None, path) else { continue };
+        let Ok((header, size)) = read_header(files, path) else { continue };
         let header = &header[..size];
         match header_evidence(header) {
             HeaderEvidence::Recognized(format) => return Some(format),
@@ -120,7 +143,8 @@ pub fn detect_paths<'a>(par: &bald_par::Par, paths: impl Iterator<Item = &'a Pat
         .into_iter()
         .find_map(|archive| {
             let storage = bald_input_storage::LinkStorage::new();
-            let context = bald_input_load::InputContext::new(&storage, Default::default(), false, false, None);
+            let context = bald_input_load::InputContext::new(&storage, Default::default(), false, false, None)
+                .with_opened(bald_cache_path_policy::opened::Inputs::default().with_memory(files.memory));
             // Inspect large archives through the loader's mapping path so a
             // library-only native link needn't read the full archive to rule out Wasm.
             let data = bald_input_load::mmap_input(par, &context, archive).ok()?;
@@ -222,7 +246,7 @@ impl<const COFF_MACHINE: bool> Metadata<COFF_MACHINE> {
 /// borrowed member views are inspected.
 fn archive_input_format<'input, const COFF_MACHINE: bool>(
     par: &bald_par::Par,
-    root: Option<&Path>,
+    files: Files<'_>,
     path: &'input Path,
     metadata: &mut Metadata<COFF_MACHINE>,
     remap: Option<InputRemap<'_>>,
@@ -230,14 +254,14 @@ fn archive_input_format<'input, const COFF_MACHINE: bool>(
 ) -> Detection<'input> {
     let mapped = remap.and_then(|remap| remap(path, position));
     let archive_name = mapped.as_deref().unwrap_or(path);
-    let data = match std::fs::read(bald_chroot::resolve(root, archive_name)) {
-        Ok(data) => data,
-        Err(source) => {
-            return Detection::Unreadable(UnreadableInput { path, source });
-        }
-    };
     let storage = bald_input_storage::LinkStorage::new();
-    let data = storage.retain(data);
+    let data = match files.memory.and_then(|memory| memory.get(archive_name)) {
+        Some(data) => data,
+        None => match std::fs::read(bald_chroot::resolve(files.root, archive_name)) {
+            Ok(data) => storage.retain(data),
+            Err(source) => return Detection::Unreadable(UnreadableInput { path, source }),
+        },
+    };
     let input_context = bald_input_load::InputContext::new(
         &storage,
         Default::default(),
@@ -245,7 +269,8 @@ fn archive_input_format<'input, const COFF_MACHINE: bool>(
         false,
         remap.map(|f| Box::new(move |path: &Path, _| f(path, position)) as bald_input_load::Remap<'_>),
     )
-    .with_chroot(root)
+    .with_opened(bald_cache_path_policy::opened::Inputs::default().with_memory(files.memory))
+    .with_chroot(files.root)
     .with_lld(lld);
     inspect_archive(par, &input_context, path, data, metadata)
 }
@@ -257,7 +282,7 @@ fn archive_input_format<'input, const COFF_MACHINE: bool>(
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 fn later_archives<'a, const COFF_MACHINE: bool>(
     par: &bald_par::Par,
-    root: Option<&Path>,
+    files: Files<'_>,
     inputs: &'a [Input<'_>],
     definitions: &[PathBuf],
     metadata: &mut Metadata<COFF_MACHINE>,
@@ -267,12 +292,12 @@ fn later_archives<'a, const COFF_MACHINE: bool>(
 ) -> Detection<'a> {
     for (index, input) in inputs.iter().enumerate().skip(position + 1) {
         let Some(path) = header_path(input, definitions) else { continue };
-        let (bytes, n) = match read_remapped_header(root, path, remap, index) {
+        let (bytes, n) = match read_remapped_header(files, path, remap, index) {
             Ok(header) => header,
             Err(source) => return Detection::Unreadable(UnreadableInput { path, source }),
         };
         if bytes[..n].starts_with(bald_ar::ARCHIVE_MAGIC) || bytes[..n].starts_with(bald_ar::THIN_MAGIC) {
-            match archive_input_format(par, root, path, metadata, remap, (lld, index)) {
+            match archive_input_format(par, files, path, metadata, remap, (lld, index)) {
                 Detection::Unknown { .. } => {}
                 candidate @ Detection::AmbiguousBitcode { .. } => {
                     if matches!(weak, Detection::Unknown { .. }) {
@@ -375,7 +400,14 @@ pub fn detect_with_elf_metadata<'input>(
     inputs: &'input [Input<'_>],
     pe_definitions: &[PathBuf],
 ) -> (Detection<'input>, Option<ElfArch>, bool) {
-    detect_with_remap(par, root, inputs, pe_definitions, None, DetectFlags { lld: false, open_target: true })
+    detect_with_remap(
+        par,
+        Files { root, memory: None },
+        inputs,
+        pe_definitions,
+        None,
+        DetectFlags { lld: false, open_target: true },
+    )
 }
 
 /// How a link's command line constrains detection.
@@ -393,7 +425,7 @@ pub struct DetectFlags {
 /// Inspect the same remapped logical path that the ELF loader will open.
 pub fn detect_with_remap<'input>(
     par: &bald_par::Par,
-    root: Option<&Path>,
+    files: Files<'_>,
     inputs: &'input [Input<'_>],
     pe_definitions: &[PathBuf],
     remap: Option<InputRemap<'_>>,
@@ -401,7 +433,7 @@ pub fn detect_with_remap<'input>(
 ) -> (Detection<'input>, Option<ElfArch>, bool) {
     let mut metadata = Metadata::<false>::default();
     let defer_unreadable = flags.lld && flags.open_target;
-    let detection = detect_inner(par, root, inputs, pe_definitions, &mut metadata, remap, flags, defer_unreadable);
+    let detection = detect_inner(par, files, inputs, pe_definitions, &mut metadata, remap, flags, defer_unreadable);
     (detection, metadata.elf_arch, metadata.elf_dense)
 }
 
@@ -416,7 +448,8 @@ pub fn probe_output_target<'input>(
     flags: DetectFlags,
 ) -> (Detection<'input>, Option<ElfArch>, Option<u16>) {
     let mut metadata = Metadata::<true>::default();
-    let detection = detect_inner(par, root, inputs, pe_definitions, &mut metadata, remap, flags, false);
+    let detection =
+        detect_inner(par, Files { root, memory: None }, inputs, pe_definitions, &mut metadata, remap, flags, false);
     (detection, metadata.elf_arch, metadata.coff_machine)
 }
 
@@ -424,7 +457,7 @@ pub fn probe_output_target<'input>(
 #[expect(clippy::too_many_arguments, reason = "its inputs and the Par its work runs on")]
 fn detect_inner<'input, const COFF_MACHINE: bool>(
     par: &bald_par::Par,
-    root: Option<&Path>,
+    files: Files<'_>,
     inputs: &'input [Input<'_>],
     pe_definitions: &[PathBuf],
     metadata: &mut Metadata<COFF_MACHINE>,
@@ -461,10 +494,10 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
             continue;
         }
         let read = if index < SERIAL_HEADERS {
-            read_remapped_header(root, path, remap, index)
+            read_remapped_header(files, path, remap, index)
         } else {
             if later.is_empty() {
-                later = read_headers(root, &inputs[SERIAL_HEADERS..], pe_definitions, remap);
+                later = read_headers(files, &inputs[SERIAL_HEADERS..], pe_definitions, remap);
             }
             later[index - SERIAL_HEADERS].take().expect("every later file input has a header result")
         };
@@ -507,12 +540,12 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
         }
     }
     if let Some((position, path)) = first_archive {
-        let mut found = archive_input_format(par, root, path, metadata, remap, (lld, position));
+        let mut found = archive_input_format(par, files, path, metadata, remap, (lld, position));
         if open_target
             && position + 1 < inputs.len()
             && matches!(found, Detection::Unknown { .. } | Detection::AmbiguousBitcode { .. })
         {
-            found = later_archives(par, root, inputs, pe_definitions, metadata, remap, lld, (position, found));
+            found = later_archives(par, files, inputs, pe_definitions, metadata, remap, lld, (position, found));
         }
         match found {
             Detection::Unknown { .. } => {
@@ -541,7 +574,7 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
             if !file.producer || input.binary {
                 continue;
             }
-            let Ok((header, n)) = read_remapped_header(root, &file.path, remap, position) else {
+            let Ok((header, n)) = read_remapped_header(files, &file.path, remap, position) else {
                 continue;
             };
             if let HeaderEvidence::Recognized(format) = header_evidence(&header[..n]) {
@@ -549,7 +582,7 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
                 return Detection::Recognized(format);
             }
             if header.starts_with(bald_ar::ARCHIVE_MAGIC) || header.starts_with(bald_ar::THIN_MAGIC) {
-                let found = archive_input_format(par, root, &file.path, metadata, remap, (lld, position));
+                let found = archive_input_format(par, files, &file.path, metadata, remap, (lld, position));
                 if matches!(found, Detection::Recognized(_)) {
                     return found;
                 }
@@ -576,24 +609,29 @@ fn detect_inner<'input, const COFF_MACHINE: bool>(
 type Header = ([u8; 64], usize);
 
 fn read_remapped_header(
-    root: Option<&Path>,
+    files: Files<'_>,
     path: &Path,
     remap: Option<InputRemap<'_>>,
     position: usize,
 ) -> std::io::Result<Header> {
     let mapped = remap.and_then(|remap| remap(path, position));
-    read_header(root, mapped.as_deref().unwrap_or(path))
+    read_header(files, mapped.as_deref().unwrap_or(path))
 }
 
-fn read_header(root: Option<&Path>, path: &Path) -> std::io::Result<Header> {
-    let path = bald_chroot::resolve(root, path);
+fn read_header(files: Files<'_>, path: &Path) -> std::io::Result<Header> {
+    let mut header = [0u8; 64];
+    if let Some(bytes) = files.memory.and_then(|memory| memory.get(path)) {
+        let n = bytes.len().min(header.len());
+        header[..n].copy_from_slice(&bytes[..n]);
+        return Ok((header, n));
+    }
+    let path = bald_chroot::resolve(files.root, path);
     // Opening a FIFO to sniff it can consume its writer before the actual
     // loader opens it. Leave nonregular streams to the ELF fallback loader.
     if !std::fs::metadata(&path)?.is_file() {
         return Ok(([0; 64], 0));
     }
     let mut file = std::fs::File::open(path)?;
-    let mut header = [0u8; 64];
     let n = file.read(&mut header)?;
     Ok((header, n))
 }
@@ -614,13 +652,13 @@ fn header_path<'a>(input: &'a Input<'_>, definitions: &[PathBuf]) -> Option<&'a 
 /// Read the remaining file headers on up to 16 threads, keeping input
 /// order and leaving skipped inputs as `None`.
 fn read_headers(
-    root: Option<&Path>,
+    files: Files<'_>,
     inputs: &[Input<'_>],
     pe_definitions: &[PathBuf],
     remap: Option<InputRemap<'_>>,
 ) -> Vec<Option<std::io::Result<Header>>> {
     let read = |(index, input): (usize, &Input<'_>)| {
-        header_path(input, pe_definitions).map(|path| read_remapped_header(root, path, remap, SERIAL_HEADERS + index))
+        header_path(input, pe_definitions).map(|path| read_remapped_header(files, path, remap, SERIAL_HEADERS + index))
     };
     let workers = (inputs.len() / 64).clamp(1, 16);
     if workers == 1 {

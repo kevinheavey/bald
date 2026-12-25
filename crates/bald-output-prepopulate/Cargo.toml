@@ -17,6 +17,7 @@ bald-output-compare-policy.workspace = true
 bald-large-folio-output.workspace = true
 anyhow.workspace = true
 bald-output-io.workspace = true
+bald-output-io-files.workspace = true
 bald-output-populate.workspace = true
 bald-output-stage.workspace = true
 libc.workspace = true

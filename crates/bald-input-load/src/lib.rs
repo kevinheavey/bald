@@ -27,7 +27,7 @@ type TraceInputs<'a> = Mutex<Vec<(bald_input_origin::Source<'a>, bool)>>;
 /// Per-invocation state needed specifically while opening inputs.
 pub struct InputContext<'a> {
     pub member_targets: bald_input_types::member_target::NativeTargets,
-    opened: OpenedInputs<'a>,
+    pub opened: OpenedInputs<'a>,
     lld: bool,
     no_standard_libraries: bool,
     /// GNU `--no-warn-search-mismatch`: skip incompatible `-l` libraries silently.
@@ -613,6 +613,9 @@ fn mmap_input_meta_impl<'link, const REMAP: bool, const MEMBER: bool>(
     let mapped = if REMAP { remapped(context, path, position) } else { Cow::Borrowed(path) };
     let size_hint = size_hint.filter(|_| matches!(mapped, Cow::Borrowed(_))); // the length of `path`, not its remapping
     let path = &*mapped;
+    if let Some(bytes) = context.opened.in_memory(path, context.storage()) {
+        return Ok((bytes, InputTime { time: NoteTime { mtime_ns: 0, stamp: 0 }, racy: false }));
+    }
     if let Some(paths) = &context.cache_paths {
         paths.check(&context.resolve(path))?;
     }

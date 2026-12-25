@@ -1,6 +1,6 @@
 use bald_args_common::{Input, InputKind};
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_input_format::{DetectFlags, Detection, InputFormat, detect_with_remap};
+use bald_input_format::{DetectFlags, Detection, Files, InputFormat, detect_with_remap};
 use std::path::Path;
 
 #[test]
@@ -26,7 +26,7 @@ fn remapping_precedes_serial_and_parallel_detection_and_chroot() {
         let (detection, _, _) = bald_test_support_par::par(|par| {
             detect_with_remap(
                 par,
-                Some(dir.path()),
+                Files { root: Some(dir.path()), memory: None },
                 &inputs,
                 &[],
                 Some(&remap),
@@ -44,7 +44,7 @@ fn remapping_precedes_serial_and_parallel_detection_and_chroot() {
     assert!(matches!(
         bald_test_support_par::par(|par| detect_with_remap(
             par,
-            Some(dir.path()),
+            Files { root: Some(dir.path()), memory: None },
             &inputs,
             &[],
             Some(&remap),

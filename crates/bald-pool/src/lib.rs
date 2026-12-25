@@ -198,7 +198,7 @@ fn advise_serial_pages(bytes: u64) {
 /// }
 /// ```
 pub struct StartupPricing<'a> {
-    primed: bald_elf_estimate::PrimedSizes<'a>,
+    pub primed: bald_elf_estimate::PrimedSizes<'a>,
     serial_bytes: Option<u64>,
 }
 

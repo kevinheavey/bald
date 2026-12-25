@@ -46,7 +46,7 @@ pub fn replace(opened: &mut OpenedOutput, transaction: &OutputTransaction, path:
         let _ = std::fs::rename(&discard, &working);
         return false;
     };
-    let old = std::mem::replace(&mut opened.file, fresh);
+    let old = opened.file.replace(fresh);
     let map = opened.prepared_map.take();
     let free = move || {
         let _ = std::fs::remove_file(&discard);
@@ -60,14 +60,15 @@ pub fn replace(opened: &mut OpenedOutput, transaction: &OutputTransaction, path:
 
 /// The output file to size for an image of `image` bytes, its prepared
 /// mapping, and the file's current length: a fresh oversized one replaced.
+/// An output in memory has no file, and is allocated at its size.
 pub fn settle(
-    file: std::fs::File,
+    file: Option<std::fs::File>,
     prepared_map: Option<memmap2::MmapMut>,
     reused: bool,
     image: u64,
     (transaction, path): (&OutputTransaction, &Path),
-) -> std::io::Result<(std::fs::File, Option<memmap2::MmapMut>, u64)> {
-    let len = file.metadata()?.len();
+) -> std::io::Result<(Option<std::fs::File>, Option<memmap2::MmapMut>, u64)> {
+    let len = file.as_ref().map_or(Ok(image), |file| file.metadata().map(|metadata| metadata.len()))?;
     let mut opened = OpenedOutput { file, reused, prepared_map };
     let replaced = !bald_execution::embedded()
         && !reused
@@ -75,6 +76,23 @@ pub fn settle(
         && oversized(len, image)
         && replace(&mut opened, transaction, path);
     Ok((opened.file, opened.prepared_map, if replaced { 0 } else { len }))
+}
+
+/// Cut or extend `file` from `len` bytes to the image's. A fresh one is cut on
+/// a thread of its own, to be joined once the image is written, where that is
+/// safe.
+pub fn resize(
+    file: Option<&std::fs::File>,
+    reused: bool,
+    (len, image): (u64, u64),
+) -> std::io::Result<Option<bald_execution::threads::Join<'static, std::io::Result<()>>>> {
+    let Some(file) = file else { return Ok(None) };
+    if !bald_execution::embedded() && !reused && len > image && !bald_output_policy::resize_loses_mapped_writes(file) {
+        let file = file.try_clone()?;
+        return Ok(Some(bald_execution::threads::spawn(move || file.set_len(image))));
+    }
+    file.set_len(image)?;
+    Ok(None)
 }
 
 #[cfg(not(unix))]

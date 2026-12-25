@@ -13,7 +13,7 @@ pub fn write(par: &bald_par::Par, path: &Path, parts: &[&[u8]], transaction: &Ou
     }
     parts
         .iter()
-        .try_for_each(|part| bald_output_io::write_in_pieces(&mut file, part))
+        .try_for_each(|part| bald_output_io_files::write_in_pieces(&mut file, part))
         .map_err(|e| io_msg(e, format!("cannot write output artifact {}", path.display())))
 }
 
@@ -41,7 +41,7 @@ pub fn write_contents(
     for offset in (0..contents.size()).step_by(buffer.len().max(1)) {
         let bytes = buffer.len().min(contents.size() - offset);
         contents.fill(offset, &mut buffer[..bytes]);
-        bald_output_io::write_in_pieces(&mut file, &buffer[..bytes])
+        bald_output_io_files::write_in_pieces(&mut file, &buffer[..bytes])
             .map_err(|e| io_msg(e, format!("cannot write output artifact {}", path.display())))?;
     }
     Ok(())

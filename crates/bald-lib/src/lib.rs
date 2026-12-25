@@ -1,6 +1,7 @@
 //! Embedded linking for ELF, Mach-O, PE/COFF and WebAssembly.
 //!
 //! [`link`] runs one link with typed inputs, output, and target settings.
+//! [`link_to_memory`] returns the output instead of writing a file.
 //! [`LinkOptions`] sets a thread limit and controls process isolation.
 //!
 //! Warnings and reports go to stderr, as on the command line. Calls may run at
@@ -27,8 +28,8 @@ pub use bald_error_core::{Error, ErrorKind, Result};
 #[doc(inline)]
 pub use request_types::{
     ElfOptions, ElfOutput, LinkInput, LinkRequest, LinkTarget, MachoArchitecture, MachoOptions, MachoOutput,
-    MachoPlatform, MachoPlatformVersion, PeEntry, PeOptions, PeOutput, PeSubsystem, WasmAddressWidth, WasmEntry,
-    WasmOptions, WasmOutput,
+    MachoPlatform, MachoPlatformVersion, MemoryInput, PeEntry, PeOptions, PeOutput, PeSubsystem, WasmAddressWidth,
+    WasmEntry, WasmOptions, WasmOutput,
 };
 
 /// Host controls for a typed link request. The request chooses the driver.
@@ -75,11 +76,88 @@ impl LinkOptions {
 /// named by [`LinkInput::WholeArchive`] in Mach-O and PE requests. On Unix,
 /// [`LinkInput::File`] accepts non-UTF-8 paths.
 pub fn link(request: &LinkRequest, options: &LinkOptions) -> Result<()> {
+    run(request, options, None)
+}
+
+/// Link as [`link`] does, but return the output instead of writing a file.
+///
+/// The inputs may be files, [`LinkInput::Memory`], or both. The request's
+/// output path only names the image in diagnostics: nothing is created,
+/// replaced or read there.
+///
+/// This is implemented for ELF executables and shared libraries, linked in
+/// this process. Other requests fail with [`ErrorKind::UnsupportedFeature`].
+///
+/// ```no_run
+/// use bald_lib::{ElfOptions, LinkInput, LinkOptions, LinkRequest, LinkTarget, MemoryInput};
+///
+/// # fn compile() -> Vec<u8> { Vec::new() }
+/// let object: Vec<u8> = compile();
+/// let request = LinkRequest::new(
+///     "program",
+///     LinkTarget::Elf(ElfOptions::default()),
+///     [LinkInput::Memory(MemoryInput::new("main.o", object))],
+/// );
+/// let image = bald_lib::link_to_memory(&request, &LinkOptions::default())?;
+/// assert!(image.starts_with(b"\x7fELF"));
+/// # Ok::<(), bald_lib::Error>(())
+/// ```
+pub fn link_to_memory(request: &LinkRequest, options: &LinkOptions) -> Result<LinkedImage> {
+    match &request.target {
+        LinkTarget::Elf(elf) if elf.kind != ElfOutput::Relocatable => {}
+        LinkTarget::Elf(_) => return Err(request::unsupported("relocatable output cannot be written to memory yet")),
+        LinkTarget::Macho(_) | LinkTarget::Pe(_) | LinkTarget::Wasm(_) => {
+            return Err(request::unsupported("only ELF output can be written to memory yet"));
+        }
+    }
+    let output = std::sync::Arc::new(bald_link_memory::Output::default());
+    run(request, options, Some(output.clone()))?;
+    output.take().map(LinkedImage).ok_or_else(|| {
+        bald_error::message(ErrorKind::InternalInvariant, "internal error: the link left no image in memory")
+    })
+}
+
+/// The output of [`link_to_memory`]: the bytes that [`link`] would have
+/// written to a file, starting at a page boundary.
+pub struct LinkedImage(bald_link_memory::Image);
+
+impl std::ops::Deref for LinkedImage {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        &self.0
+    }
+}
+
+impl AsRef<[u8]> for LinkedImage {
+    fn as_ref(&self) -> &[u8] {
+        self
+    }
+}
+
+impl std::fmt::Debug for LinkedImage {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("LinkedImage").field("len", &self.len()).finish()
+    }
+}
+
+fn run(
+    request: &LinkRequest,
+    options: &LinkOptions,
+    output: Option<std::sync::Arc<bald_link_memory::Output>>,
+) -> Result<()> {
     use bald_env::isolated::Target;
     let target = request::target(&request.target);
     let program = target.driver();
     let options = &options.host;
     let argv = request::arguments(request, target)?;
+    let memory = bald_link_memory::Link { inputs: request::memory_inputs(request)?, output };
+    let memory = (memory.output.is_some() || !memory.inputs.is_empty()).then_some(&memory);
+    if memory.is_some() && target != Target::Elf {
+        return Err(request::unsupported("only ELF links can take inputs from memory yet"));
+    }
+    if memory.is_some() && options.isolated_linker().is_some() {
+        return Err(request::unsupported("an isolated linker cannot share this process's memory"));
+    }
     if target == Target::Wasm && options.isolated_linker().is_none() {
         return bald_wasm_lib::link(&argv, options);
     }
@@ -88,6 +166,7 @@ pub fn link(request: &LinkRequest, options: &LinkOptions) -> Result<()> {
         let invocation = bald_native_types::Invocation::embedded()
             .with_program(Some(std::ffi::OsStr::new(program)))
             .with_target(Some(target))
+            .with_memory(memory)
             .with_max_threads(options.max_threads());
         bald_native_dispatch::link(argv, invocation).map(|_| ()).map_err(|e| e.into_error())
     })

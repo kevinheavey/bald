@@ -17,7 +17,7 @@ fn explicit_sparse_output_keeps_unwritten_pages_unallocated() {
                     MapRequest {
                         compare_reused: false,
                         path: file.path(),
-                        file: file.as_file(),
+                        file: Some(file.as_file()),
                         prepared_map: None,
                         total_size: 64 << 20,
                         symtab_off: 64 << 20,

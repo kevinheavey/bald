@@ -32,6 +32,19 @@ impl<'map> FilePages<'map> {
         (bytes, pages)
     }
 
+    /// For an output in private memory, no page of which may be discarded.
+    #[inline]
+    pub fn none(bytes: &'map mut [u8]) -> (&'map mut [u8], Self) {
+        let pages = Self {
+            #[cfg(target_os = "linux")]
+            base: std::num::NonZeroUsize::MIN,
+            #[cfg(target_os = "linux")]
+            len: 0,
+            live: PhantomData,
+        };
+        (bytes, pages)
+    }
+
     /// Discard the translations for a finished part of the file.
     #[inline]
     pub fn discard(self, bytes: &[u8]) {
@@ -80,5 +93,8 @@ mod tests {
         private.fill(0x5d);
         pages.discard(&private);
         assert!(private.iter().all(|&byte| byte == 0x5d));
+        let (data, pages) = FilePages::none(&mut private);
+        pages.discard(data);
+        assert!(data.iter().all(|&byte| byte == 0x5d));
     }
 }

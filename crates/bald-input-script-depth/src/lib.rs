@@ -14,9 +14,9 @@ const MAX_EXPANSIONS: usize = 100_000;
 pub struct Active(Mutex<(FxHashSet<PathBuf>, usize)>);
 
 impl Active {
-    pub fn enter(&self, path: &Path) -> Result<Guard<'_>> {
-        let path = path
-            .canonicalize()
+    /// Open the script `path`: a name alone if its text is `held` in memory.
+    pub fn enter(&self, path: &Path, held: bool) -> Result<Guard<'_>> {
+        let path = if held { Ok(path.to_owned()) } else { path.canonicalize() }
             .or_else(|error| {
                 // Procfs pipe descriptors have no canonical filesystem path.
                 if path.metadata().is_ok_and(|m| !m.is_file()) { Ok(path.to_owned()) } else { Err(error) }
@@ -55,10 +55,19 @@ mod tests {
         let path = dir.path().join("script");
         std::fs::write(&path, b"INPUT(x)").unwrap();
         let active = Active::default();
-        let guard = active.enter(&path).unwrap();
-        assert!(active.enter(&dir.path().join("./script")).is_err());
+        let guard = active.enter(&path, false).unwrap();
+        assert!(active.enter(&dir.path().join("./script"), false).is_err());
         drop(guard);
-        assert!(active.enter(&path).is_ok());
+        assert!(active.enter(&path, false).is_ok());
+    }
+
+    #[test]
+    fn a_script_in_memory_needs_no_file_and_can_be_a_cycle() {
+        let active = Active::default();
+        let path = std::path::Path::new("no/such/script");
+        assert!(active.enter(path, false).is_err());
+        let _guard = active.enter(path, true).unwrap();
+        assert!(active.enter(path, true).is_err());
     }
 
     #[test]
@@ -68,10 +77,10 @@ mod tests {
         std::fs::write(&path, b"INPUT(x)").unwrap();
         let active = Active::default();
         for _ in 0..super::MAX_EXPANSIONS {
-            active.enter(&path).unwrap();
+            active.enter(&path, false).unwrap();
         }
-        let error = active.enter(&path).err().unwrap().to_string();
+        let error = active.enter(&path, false).err().unwrap().to_string();
         assert!(error.contains("over 100000 times"), "{error}");
-        assert!(Active::default().enter(&path).is_ok());
+        assert!(Active::default().enter(&path, false).is_ok());
     }
 }

@@ -76,7 +76,7 @@ fn run(
         &diagnostics,
         argv.iter().copied(),
         program,
-        bald_args_incremental::hints(),
+        bald_args_incremental::hints(invocation.memory().is_none()),
         &mut handoff,
         named_gnu_driver && frontend == Some(InputFormat::Coff),
     ) {
@@ -123,7 +123,10 @@ fn run(
         named_gnu_driver.then_some(InputFormat::Elf)
     });
     let input_remap = parsed.elf.optimization.input_remap();
-    let detected = route::detect(par, &parsed, &parsed.common.inputs, input_remap.as_deref(), target.is_none());
+    let memory = invocation.memory();
+    let to_memory = memory.is_some_and(|memory| memory.output.is_some());
+    let held = memory.map(|memory| &memory.inputs);
+    let detected = route::detect(par, &parsed, &parsed.common.inputs, input_remap.as_deref(), target.is_none(), held);
     let coff = matches!(detected.0, Detection::Recognized(InputFormat::Coff));
     let foreign_object = coff || matches!(detected.0, Detection::Recognized(InputFormat::Macho));
     if let Some(name) = parsed.detected_image(target.is_none() && coff) {
@@ -197,7 +200,8 @@ fn run(
     let named_output = parsed.common.output.clone();
     // LLD 23 reads inputs before replacing the output, even if it is itself an input.
     let lld = parsed.pe.lld_link || parsed.elf.linking.ld_lld || parsed.macho.ld64_syntax;
-    let existing_output = (!lld).then(|| bald_special_output::OutputFile::existing(&parsed.common.output)).flatten();
+    let existing_output =
+        (!lld && !to_memory).then(|| bald_special_output::OutputFile::existing(&parsed.common.output)).flatten();
     if let Some(input) =
         existing_output.as_ref().and_then(|output| bald_cache_path_policy::input_named_as_output(&parsed, output))
     {
@@ -209,7 +213,10 @@ fn run(
     // GNU ld writes through an output's symbolic link to no file (ld.lld and
     // lld-link replace it); a link to a regular file all of them replace.
     let follow = !parsed.pe.lld_link && !parsed.elf.linking.ld_lld;
-    let redirect = bald_special_output::redirect(&mut parsed.common.output, follow)
+    let redirect = (!to_memory)
+        .then(|| bald_special_output::redirect(&mut parsed.common.output, follow))
+        .transpose()
+        .map(Option::flatten)
         .map_err(|error| CliFailure::categorized(ErrorKind::Environment, error))?;
     let automatic_width = parsed.common.threads.is_none() && !worker_environment.configured();
     let (worker_environment, threads) = pool::resolve_request(worker_environment, parsed.common.threads);
@@ -221,7 +228,7 @@ fn run(
     }
     let record_dependencies = bald_driver_reports::protection::needed(&parsed);
     // Skip expensive command-line hashing when the cache is off.
-    let mut cache_mode = bald_env::cache(parsed.common.cache.as_deref(), redirect.is_some());
+    let mut cache_mode = bald_env::cache(parsed.common.cache.as_deref(), redirect.is_some() || memory.is_some());
     // An output reached through a symbolic link keeps its cache under the
     // name the build uses, not wherever the link points today.
     if matches!(cache_mode, bald_env::CacheMode::Default) && parsed.common.output != parsed.common.output_name {
@@ -233,7 +240,7 @@ fn run(
     // Selecting a foreign backend from its object header does not select GNU ld's
     // stale-output cleanup policy.
     let mut failure_cleanup = bald_cache_path_policy::FailedOutput::new(
-        (named_output.as_path(), !lld && !(target.is_none() && foreign_object) && redirect.is_none()),
+        (named_output.as_path(), !lld && !to_memory && !(target.is_none() && foreign_object) && redirect.is_none()),
         &cache_mode,
     );
     let hash_arguments = !matches!(cache_mode, bald_env::CacheMode::Disabled);
@@ -372,7 +379,7 @@ fn run(
         failure_cleanup.commit();
         return Err(CliFailure::categorized(
             ErrorKind::InvalidInvocation,
-            anyhow::anyhow!(bald_input_format::wrong_format(par, &parsed.common.inputs, target, input_format)),
+            anyhow::anyhow!(bald_input_format::wrong_format(par, held, &parsed.common.inputs, target, input_format)),
         ));
     }
     if let Err(error) = bald_driver_reports::validate_format_options(&parsed, input_format) {
@@ -442,6 +449,9 @@ fn run(
         }
         let mut pricing =
             pool::StartupPricing::new(&parsed.common.inputs, workers.filter(|_| one_shot && elf_input && !defer_pool));
+        if let Some(held) = held {
+            pricing.primed.provide(|path| held.get(path).map(<[u8]>::len));
+        }
         let input_estimate =
             (!defer_pool && !fixed_macho_pool && pe_route.is_none()).then(|| pricing.estimate(allow_automatic_route));
         #[cfg(target_os = "linux")]
@@ -671,7 +681,7 @@ fn run(
             parsed.elf.linking.verbose,
             input_remap,
         )
-        .with_opened(strategy.take_opened())
+        .with_opened(strategy.take_opened().with_memory(held))
         .with_script_memory(
             bald_script_types::memory::Memory::capture(parsed.elf.script.script_sections.as_deref()).map(|memory| {
                 if parsed.elf.linking.ld_lld {
@@ -715,7 +725,8 @@ fn run(
         .with_cache_paths(cache_paths)
         .with_read_cutoff(full_input_bytes, initial_pool.as_ref().map(rayon::ThreadPool::current_num_threads));
         let output_transaction =
-            bald_driver_reports::protection::transaction::<true>(&parsed, &input_context, record_dependencies);
+            bald_driver_reports::protection::transaction::<true>(&parsed, &input_context, record_dependencies)
+                .with_memory(memory.and_then(|memory| memory.output.clone()));
         let execution = LinkExecution {
             runtime: LinkRuntime {
                 workers: worker_environment,

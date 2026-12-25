@@ -1,6 +1,8 @@
+use std::panic::{RefUnwindSafe, UnwindSafe};
 use std::path::PathBuf;
+use std::sync::Arc;
 
-/// A link described using file paths, ordered inputs, and format-specific settings.
+/// A link described using an output path, ordered inputs, and format-specific settings.
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct LinkRequest {
@@ -37,6 +39,45 @@ pub enum LinkInput {
     Library(String),
     /// Include every member of this archive at this position in the link.
     WholeArchive(PathBuf),
+    /// An object, archive or shared library in memory. ELF only.
+    Memory(MemoryInput),
+    /// As [`LinkInput::WholeArchive`], for an archive in memory. ELF only.
+    WholeArchiveMemory(MemoryInput),
+}
+
+/// The contents of an input file, held in memory.
+///
+/// The link takes these bytes wherever it would read a file of this name, and
+/// never opens the file. Each name in a request must be different.
+/// Diagnostics use the name, as does a shared library without a soname in the
+/// output's `DT_NEEDED`.
+///
+/// The bytes are read in place if they start at a multiple of 8 bytes, and
+/// copied once otherwise.
+#[derive(Clone)]
+pub struct MemoryInput {
+    pub(super) name: PathBuf,
+    pub(super) bytes: Arc<dyn Bytes>,
+}
+
+pub(super) trait Bytes: AsRef<[u8]> + Send + Sync + UnwindSafe + RefUnwindSafe {}
+impl<T: AsRef<[u8]> + Send + Sync + UnwindSafe + RefUnwindSafe> Bytes for T {}
+
+impl MemoryInput {
+    /// Name `bytes`, such as a `Vec<u8>`, an `Arc<[u8]>` or a `&'static [u8]`.
+    pub fn new(
+        name: impl Into<PathBuf>,
+        bytes: impl AsRef<[u8]> + Send + Sync + UnwindSafe + RefUnwindSafe + 'static,
+    ) -> Self {
+        Self { name: name.into(), bytes: Arc::new(bytes) }
+    }
+}
+
+impl std::fmt::Debug for MemoryInput {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let len = (*self.bytes).as_ref().len();
+        formatter.debug_struct("MemoryInput").field("name", &self.name).field("len", &len).finish()
+    }
 }
 
 /// The output format and its associated settings.

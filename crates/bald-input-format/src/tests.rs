@@ -102,7 +102,7 @@ fn binary_payloads_do_not_select_a_backend_or_require_unmapped_paths() {
         input.kind = InputKind::File("missing-but-remapped".into());
     }
     assert!(matches!(detect(&inputs, &[]), Detection::Unknown { path: None }));
-    let headers = read_headers(None, &inputs[SERIAL_HEADERS..], &[], None);
+    let headers = read_headers(crate::Files::default(), &inputs[SERIAL_HEADERS..], &[], None);
     assert_eq!(headers.len(), inputs.len() - SERIAL_HEADERS);
     assert!(headers.iter().all(Option::is_none));
     let native = dir.path().join("native.o");
@@ -136,7 +136,7 @@ fn archived_format(body: &[u8]) -> InputFormat {
     let path = dir.path().join("only.a");
     std::fs::write(&path, ar_with_member(body)).unwrap();
     match bald_test_support_par::par(|par| {
-        archive_input_format(par, None, &path, &mut Metadata::<false>::default(), None, (false, 0))
+        archive_input_format(par, crate::Files::default(), &path, &mut Metadata::<false>::default(), None, (false, 0))
     }) {
         Detection::Recognized(format) => format,
         other => panic!("expected recognized archive, got {other:?}"),

@@ -19,9 +19,13 @@ bald-env.workspace = true
 bald-lto = { path = "../bald-lto", version = "5.0.0", default-features = false }
 bald-wasm-lib = { path = "../bald-wasm-lib", version = "1.0.0", default-features = false }
 bald-link-isolate.workspace = true
+bald-link-memory.workspace = true
 bald-link-api.workspace = true
 bald-native-dispatch.workspace = true
 bald-native-types.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
 
 [lints]
 workspace = true

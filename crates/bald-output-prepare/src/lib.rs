@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use bald_address_domains::FileOffset;
 use bald_error::InternalErrorExt as _;
-use bald_error::implementation::integer_context as int_context;
+use bald_error::implementation::{integer_context as int_context, io_context_message as io_msg};
 use bald_output_prepare_ranges::{clear, nested, nested::NestedRanges};
 #[cfg(target_os = "linux")]
 use memmap2::Advice;
@@ -70,7 +70,8 @@ pub struct OpenPlan {
 
 /// An opened output, with the mapping its preparation made, if any.
 pub struct OpenedOutput {
-    pub file: std::fs::File,
+    /// `None` for an output that goes to the caller's memory.
+    pub file: Option<std::fs::File>,
     pub reused: bool,
     pub prepared_map: Option<MmapMut>,
 }
@@ -92,9 +93,12 @@ pub fn open_and_plan(par: &bald_par::Par, request: OpenPlanRequest<'_, '_>) -> R
     // A preparation whose reservation failed hands back nothing.
     let prepared = prepared_output.map(|prepared| prepared.finish(output_transaction)).transpose().map(Option::flatten);
     let output = match prepared {
-        Ok(Some((file, map, reused))) => Ok(OpenedOutput { file, reused, prepared_map: Some(map) }),
+        Ok(Some((file, map, reused))) => Ok(OpenedOutput { file: Some(file), reused, prepared_map: Some(map) }),
+        Ok(None) if output_transaction.memory().is_some() => {
+            Ok(OpenedOutput { file: None, reused: false, prepared_map: None })
+        }
         Ok(None) => open_output(path, output_transaction).map(|(file, reused)| OpenedOutput {
-            file,
+            file: Some(file),
             reused,
             prepared_map: None,
         }),
@@ -471,7 +475,8 @@ pub fn retained_merge_output_bytes(groups: &[bald_layout_merge_types::MergeWrite
 pub struct MapRequest<'a> {
     pub compare_reused: bool,
     pub path: &'a Path,
-    pub file: &'a std::fs::File,
+    /// `None` for an output that goes to the caller's memory.
+    pub file: Option<&'a std::fs::File>,
     pub prepared_map: Option<MmapMut>,
     pub total_size: u64,
     pub symtab_off: u64,
@@ -543,6 +548,11 @@ pub fn map_output(par: &bald_par::Par, request: MapRequest<'_>) -> Result<Mapped
     if content_len > mapped_len {
         return Err(bald_error::internal("internal error: symbol table starts past the output file"));
     }
+    let Some(file) = file else {
+        let map = bald_link_memory::Output::allocate(mapped_len)
+            .map_err(|error| io_msg(error, format!("cannot allocate {mapped_len} bytes for the output image")))?;
+        return Ok(MappedOutput { map: PopulatingMap::new(map, mapped_len, None), prepared_covers_output: false });
+    };
     let upfront_ranges = reused.then(|| validate_upfront_ranges(upfront, mapped_len)).transpose()?;
     let code_ranges = reused.then(|| validate_upfront_ranges(upfront_code, mapped_len)).transpose()?;
     let prepared_covers_output = prepared_map.as_ref().is_some_and(|map| map.len() >= mapped_len);
@@ -773,7 +783,7 @@ mod tests {
         MapRequest {
             compare_reused: false,
             path: file.path(),
-            file: file.as_file(),
+            file: Some(file.as_file()),
             prepared_map: None,
             total_size: size,
             symtab_off: size,

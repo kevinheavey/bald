@@ -17,11 +17,28 @@ pub struct Inputs<'a> {
     /// Each file's note and racy verdict, read from its open handle.
     notes: BTreeMap<PathBuf, (bald_input_name::NoteTime, bool)>,
     bytes: u64,
+    /// Inputs the caller holds in memory, which no path is opened for.
+    memory: Option<&'a bald_link_memory::Inputs<'a>>,
 }
 
 impl<'a> Inputs<'a> {
+    /// Whether every input is still to be opened by its path.
     pub fn is_empty(&self) -> bool {
-        self.files.is_empty()
+        self.files.is_empty() && self.memory.is_none()
+    }
+    pub fn with_memory(mut self, memory: Option<&'a bald_link_memory::Inputs<'a>>) -> Self {
+        self.memory = memory.filter(|inputs| !inputs.is_empty());
+        self
+    }
+    /// The caller's bytes for the input `path`, wherever they start.
+    pub fn held(&self, path: &Path) -> Option<&'a [u8]> {
+        self.memory?.get(path)
+    }
+    /// The caller's bytes for the input `path`, instead of a file's: in place
+    /// if they are aligned as the loader's own reads are.
+    pub fn in_memory(&self, path: &Path, storage: &'a LinkStorage) -> Option<&'a [u8]> {
+        let bytes = self.held(path)?;
+        Some(if bytes.as_ptr().addr().is_multiple_of(8) { bytes } else { storage.aligned_copy(bytes) })
     }
     pub fn new(policy: Option<&CachePaths>) -> Self {
         Self { policy: policy.cloned(), ..Self::default() }

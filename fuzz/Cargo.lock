@@ -1144,6 +1144,7 @@ dependencies = [
  "bald-input-name",
  "bald-input-snapshots",
  "bald-input-storage",
+ "bald-link-memory",
  "bald-output-renamed",
  "bald-par",
  "bald-special-output",
@@ -2797,6 +2798,7 @@ dependencies = [
  "bald-ar",
  "bald-args-common",
  "bald-binary-read",
+ "bald-cache-path-policy",
  "bald-chroot",
  "bald-coff",
  "bald-coff-archive",
@@ -2806,6 +2808,7 @@ dependencies = [
  "bald-input-archive",
  "bald-input-load",
  "bald-input-storage",
+ "bald-link-memory",
  "bald-llvm-lto",
  "bald-macho-fat",
  "bald-macho-read",
@@ -3672,6 +3675,15 @@ name = "bald-library-script"
 version = "3.0.0"
 
 [[package]]
+name = "bald-link-memory"
+version = "1.0.0"
+dependencies = [
+ "bald-par",
+ "memmap2",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-lld-lto-options"
 version = "4.3.0"
 dependencies = [
@@ -4252,6 +4264,7 @@ dependencies = [
  "anyhow",
  "bald-error",
  "bald-error-core",
+ "bald-link-memory",
  "bald-output-clone",
  "bald-output-io-files",
  "bald-output-mapped",
@@ -4347,6 +4360,7 @@ dependencies = [
  "bald-memory-advice",
  "bald-output-compare-policy",
  "bald-output-io",
+ "bald-output-io-files",
  "bald-output-populate",
  "bald-output-stage",
  "bald-par",

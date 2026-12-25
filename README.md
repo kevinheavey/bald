@@ -252,6 +252,27 @@ fn link_program() -> Result<(), Error> {
 }
 ```
 
+ELF links can also run in memory. `LinkInput::Memory` holds an object, archive
+or shared library as bytes, and `link_to_memory` returns the executable or
+shared library instead of writing it. Files and bytes can be mixed.
+
+```rust
+use bald_lib::{ElfOptions, Error, LinkInput, LinkOptions, LinkRequest, LinkTarget, MemoryInput};
+
+fn link_object(object: Vec<u8>) -> Result<Vec<u8>, Error> {
+    let request = LinkRequest::new(
+        "program", // Only names the image in diagnostics.
+        LinkTarget::Elf(ElfOptions::default()),
+        [LinkInput::Memory(MemoryInput::new("input.o", object))],
+    );
+    let image = bald_lib::link_to_memory(&request, &LinkOptions::default())?;
+    Ok(image.to_vec()) // `image` itself derefs to `[u8]`, without a copy.
+}
+```
+
+Mach-O, PE/COFF, WebAssembly, relocatable (`-r`) output and isolated linkers
+do not support this yet.
+
 ## Development
 
 See the [developer scripts](scripts/README.md) for setup, builds, tests, and

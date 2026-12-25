@@ -47,19 +47,35 @@ pub(super) fn arguments(request: &LinkRequest, target: Target) -> Result<Vec<OsS
                     argv.push(format!("-l{name}").into());
                 }
             }
-            LinkInput::WholeArchive(path) => match target {
-                Target::Elf | Target::Wasm => {
-                    argv.extend(["--whole-archive".into(), literal_path(path)?, "--no-whole-archive".into()]);
+            LinkInput::Memory(input) => argv.push(literal_path(&input.name)?),
+            LinkInput::WholeArchive(path) | LinkInput::WholeArchiveMemory(crate::MemoryInput { name: path, .. }) => {
+                match target {
+                    Target::Elf | Target::Wasm => {
+                        argv.extend(["--whole-archive".into(), literal_path(path)?, "--no-whole-archive".into()]);
+                    }
+                    Target::Macho => {
+                        text_path(path)?;
+                        argv.extend(["-force_load".into(), literal_path(path)?]);
+                    }
+                    Target::Coff => argv.push(format!("/wholearchive:{}", text_path(path)?).into()),
                 }
-                Target::Macho => {
-                    text_path(path)?;
-                    argv.extend(["-force_load".into(), literal_path(path)?]);
-                }
-                Target::Coff => argv.push(format!("/wholearchive:{}", text_path(path)?).into()),
-            },
+            }
         }
     }
     Ok(argv)
+}
+
+/// The inputs that `request` holds in memory, under the names [`arguments`]
+/// gives them.
+pub(super) fn memory_inputs(request: &LinkRequest) -> Result<bald_link_memory::Inputs<'_>> {
+    let mut inputs = bald_link_memory::Inputs::default();
+    for input in &request.inputs {
+        let (LinkInput::Memory(input) | LinkInput::WholeArchiveMemory(input)) = input else { continue };
+        if !inputs.insert(literal_path(&input.name)?.into(), (*input.bytes).as_ref()) {
+            return Err(invalid(format!("two inputs in memory are named {}", input.name.display())));
+        }
+    }
+    Ok(inputs)
 }
 
 fn target_arguments(argv: &mut Vec<OsString>, target: &LinkTarget) -> Result<()> {
@@ -220,6 +236,10 @@ fn validate(bytes: &[u8], label: &str) -> Result<()> {
         return Err(invalid(format!("{label} must be nonempty and contain no NUL bytes")));
     }
     Ok(())
+}
+
+pub(super) fn unsupported(message: &str) -> Error {
+    bald_error::message(ErrorKind::UnsupportedFeature, message)
 }
 
 fn invalid(message: impl Into<String>) -> Error {

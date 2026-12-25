@@ -1,5 +1,5 @@
 use bald_binary_read::endian::{ByteOrder, Le};
-use bald_input_format::{DetectFlags, Detection, InputFormat, detect_with_elf_arch, detect_with_remap};
+use bald_input_format::{DetectFlags, Detection, Files, InputFormat, detect_with_elf_arch, detect_with_remap};
 use std::path::{Path, PathBuf};
 
 fn discover(paths: &[PathBuf]) -> Option<InputFormat> {
@@ -88,7 +88,7 @@ fn weak_archives_yield_to_the_first_archive_with_concrete_members() {
         bald_test_support_par::par(|par| {
             detect_with_remap(
                 par,
-                None,
+                Files { root: None, memory: None },
                 &remapped.common.inputs,
                 &[],
                 Some(&lookup),

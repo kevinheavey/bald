@@ -968,7 +968,7 @@ fn expand_path<'link>(
             let active = bald_input_script_depth::Active::default();
             let active = context.active.unwrap_or(&active);
             let mapped = context.input.remap_path_at(file_path.as_path(), context.remap_position);
-            let _guard = active.enter(&context.input.resolve(&mapped))?;
+            let _guard = active.enter(&context.input.resolve(&mapped), context.input.opened.held(&mapped).is_some())?;
             let context = ExpansionContext { active: Some(active), ..*context };
             expand_input_script(par, input, data, &context, depth, cursor)
         }
