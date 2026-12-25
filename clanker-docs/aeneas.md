@@ -2272,6 +2272,12 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   a bit exactly if each input has it in one of its notes. By `claimed`, with the bits that the command forces these are the features that the claim asks for (`SystemLink.features`).
   Assumed: the notes come in the order of their files, and say what the claim reads in each file. Not translated: `merge` in `bald-gnu-properties`, which reads and sorts the notes and
   counts the inputs with code.
+- [GotEntries](../verification/aeneas/GotEntries.lean) is about the words of the GOT for thread-local variables (`bald_got_types::words`). For each kind of entry this decides whether the
+  linker stores a number or the loader writes one, and which. The writer of the GOT and the one of the relocations both ask it, so they can't disagree. By `thread_offset`, `index`, `own_index`
+  and `descriptor`, the words then hold what the claim asks of such a slot (`Spots.holds`), in programs and shared libraries. Assumed: the file has these numbers and relocations, and the start of the
+  block and the thread pointer are those of its thread-local segment. An optional name that nothing defines counts as address 0 in the code for the relocations and as missing in the code for the
+  stored words; both give the same word. [GotWords](../verification/aeneas/GotWords.lean) has the claim's side, also for addresses: which relocation or number makes a word right. By `listed`,
+  a relocation of the file fills its word unless a copy goes to the same address.
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in
