@@ -5,6 +5,26 @@ two inputs in a new order. -/
 open Aeneas Aeneas.Std Result bald_layout_bin_order
 namespace StoredOffsetsCases
 
+instance : Foreign Unit where
+  type0 := Unit
+  type1 := Unit
+  type2 := Unit
+  type3 := Unit
+  type4 := Unit
+  type5 := Unit
+  type6 := Unit
+  type7 := Unit
+  type8 := Unit
+  type9 := Unit
+  type10 := Unit
+  type11 := Unit
+  type12 := Unit
+  type13 := Unit
+  type14 := Unit
+  type15 := Unit
+  function0 := fun _ _ _ size => ok size
+  function1 := fun _ _ => ok none
+
 /-- Rows that keep a list of what they are told: file, section and offset. -/
 def written : Rows (List (Nat × Nat × Nat)) := ⟨fun rows input offset =>
   let file : Std.U32 := input.file
@@ -41,10 +61,57 @@ def RowWrite : Option (List (List (Nat × Nat))) :=
   | .ok rows => some (rows.val.map fun r => r.val.map fun p => let out : Std.U32 := p.out_sec; (out.val,p.offset.val))
   | _ => none
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+private def none_ {α : Type} : Slice α := Slice.from [] (by simp)
+
+private def section_ (size align : Std.U64) : bald_elf_abi.Shdr := ⟨0#u32,1#u32,2#u64,0#u64,0#u64,size,0#u32,0#u32,align,0#u64⟩
 
 /-- Section 0 has 5 bytes and alignment 4, section 1 has 3 bytes and alignment 8. -/
-instance : ForeignCalls Unit := ⟨fun _ _ input _ => ok (if input.section = 0#u32 then (5#u64,4#u64) else (3#u64,8#u64))⟩
+private def object : bald_input_types.ObjectFile where
+  «name» := toStr ""
+  cache_record := none
+  data := none_
+  e_machine := 62#u16
+  elf32 := false
+  big_endian := false
+  e_flags := 0#u32
+  origin := ()
+  name_flags := ()
+  section_features := ()
+  common_storage := none
+  has_deplibs := false
+  attributes_section := none
+  sections := Slice.from [section_ 5#u64 4#u64,section_ 3#u64 8#u64] (by simp; scalar_tac)
+  shstrtab := none_
+  symbols := none_
+  strtab := none_
+  shndx_ext := none_
+  first_global := 0#usize
+  relas := ()
+  lazy_relas := none_
+  storage := ()
+  alloc_rela_count := 0#usize
+  comdat_groups := none_
+  comdat_order := none_
+  comdat_offsets := Array.repeat 17#usize 0#u32
+  comdat_bytes := none_
+  gsym_meta := none_
+  sec_name_lens := none_
+  sec_class := none_
+  copied_bytes := 0#u64
+  section_sizes := ()
+  merge_bytes := 0#u64
+  versioned_globals := false
+  symbol_features := ()
+  has_merge_symbol := false
+  may_have_link_order := false
+  unknown_alloc_type := false
+  nonalloc_relocations := false
+  link_order_sections := none_
+  version_codes := none_
+  place_hints := none_
+  decompressed := none
+
+private def files : Slice bald_input_types.ObjectFile := Slice.from [object] (by simp; scalar_tac)
 
 abbrev Table := Slice (Slice bald_layout_placement.Placement)
 
@@ -76,10 +143,16 @@ private def offsets (r : Result ((core.result.Result Unit anyhow.Error) × Table
 
 /-- The offsets of both sections and the size of their output section, once section 1 is first. -/
 def LaidRows : Option (List Nat × Nat) :=
-  offsets (lay_out (Slice.from [] (by simp)) () table output (Slice.from [⟨0#u32,1#u32⟩,⟨0#u32,0#u32⟩] (by simp; scalar_tac)))
+  offsets (lay_out files ⟨⟨[]⟩,⟨[]⟩⟩ table output (Slice.from [⟨0#u32,1#u32⟩,⟨0#u32,0#u32⟩] (by simp; scalar_tac)))
 
 /-- The same for a list with the old offsets. -/
 def LaidReordered : Option (List Nat × Nat) :=
-  offsets (lay_out_reordered .alone (Slice.from [] (by simp)) () table output (Slice.from [(8#u64,⟨0#u32,1#u32⟩),(0#u64,⟨0#u32,0#u32⟩)] (by simp; scalar_tac)) false)
+  offsets (lay_out_reordered .alone files ⟨⟨[]⟩,⟨[]⟩⟩ table output (Slice.from [(8#u64,⟨0#u32,1#u32⟩),(0#u64,⟨0#u32,0#u32⟩)] (by simp; scalar_tac)) false)
+
+/-- The size and the alignment of section 0. -/
+def InputGeometry : Option (Nat × Nat) :=
+  match (input_geometry files ⟨⟨[]⟩,⟨[]⟩⟩ ⟨0#u32,0#u32⟩ none).match with
+  | .ok g => some (g.1.val,g.2.val)
+  | _ => none
 
 end StoredOffsetsCases

@@ -1,5 +1,6 @@
 import LinkedSort
 import StoredRows
+import Straight
 
 /-! The two functions that give the inputs of an output section their offsets after a sort. Each reads how far an input advances the
 section, packs the inputs in their new order, and stores the offsets in the rows of these inputs. -/
@@ -10,7 +11,9 @@ open bald_par (each)
 namespace LaidOut
 open StoredOffsets (Id)
 open StoredRows (Table offset)
-variable {σ : Type} [Foreign σ] [ForeignCalls σ]
+-- The two builds of the crates do not need the same steps.
+set_option linter.unusedSimpArgs false
+variable {σ : Type} [Foreign σ]
 
 theorem first {α β : Type} {x : Result α} {f : α → Result β} {y : β} (h : (x >>= f) = ok y) : ∃ a, x = ok a ∧ f a = ok y := by
   cases x using Result.cases with
@@ -103,7 +106,6 @@ private theorem whole {α : Type} (s : Slice α) : alloc.vec.Vec.deref ⟨s⟩ =
   simp [alloc.vec.Vec.deref]
   rfl
 
-omit [ForeignCalls σ] in
 theorem assign_ok {geometry s : Slice (Std.U64 × Std.U64)} {called : Slice Std.U8} {size : Std.U64} (run : assign geometry called = ok (.Ok size,s)) :
     bald_arithmetic.offsets.assign geometry = ok (.Ok size,s) := by
   unfold assign at run
@@ -129,7 +131,6 @@ private theorem fsts {α β : Type} : ∀ (xs : List α) (ys : List β), ((xs.zi
   | _ :: _, [] => by simp
   | x :: xs, y :: ys => by simpa using fsts xs ys
 
-omit [ForeignCalls σ] in
 /-- The end of both functions: `store` pairs the inputs with the offsets. -/
 theorem stored {I : Type} {it : Iterator I (Id × Std.U64)} {i : I} {read} {rows new : Table} {old : bald_layout_merge_types.OutputSection}
     {inputs : List Id} {geometry offsets : Slice (Std.U64 × Std.U64)} {size : Std.U64} (once : inputs.Nodup) (known : ∀ i ∈ inputs, offset rows i ≠ none)
@@ -220,6 +221,27 @@ theorem lay_out_reordered_exact {par : bald_par.Par} {files : Slice bald_input_t
     rw [List.zip_map_left,List.map_map]
     exact h
 
+/-- **How far an input advances the section** is its size, and the alignment is that of its header. This is about links that delete no bytes
+from sections, and inputs that were not compressed. -/
+theorem geometry_exact {files : Slice bald_input_types.ObjectFile} {deletions : bald_layout_placement.Deletions} {i : Id}
+    {f : bald_input_types.ObjectFile} {h : bald_elf_abi.Shdr} (file_ : files.val[StoredRows.file i]? = some f)
+    (header : f.sections.val[StoredRows.sect i]? = some h) (plain : f.decompressed = none) (whole_ : deletions.map.entries = []) :
+    ∃ align, input_geometry files deletions i none = ok (h.sh_size,align) ∧ align.val = max h.sh_addralign.val 1 := by
+  obtain ⟨number,sect⟩ := i
+  change Std.U32 at number sect
+  have file_ : files.val[number.val]? = some f := file_
+  have header : f.sections.val[sect.val]? = some h := header
+  refine ⟨core.cmp.impls.OrdU64.max h.sh_addralign 1#u64,?_,?_⟩
+  · obtain ⟨z,sub,wrap,value⟩ := Straight.minus64 h.sh_size 0#u64 (Nat.zero_le _)
+    have same : z = h.sh_size := UScalar.eq_of_val_eq (by simpa using value)
+    rw [same] at sub wrap
+    unfold input_geometry bald_input_types.InputSectionId.impl.file bald_input_types.InputSectionId.impl.section
+      bald_input_types.FileId.index bald_input_types.SectionId.index bald_input_types.ObjectFile.section_geometry bald_layout_placement.Deletions.total
+    simp [Slice.index_usize,file_,header,plain,whole_,std.collections.hash.map.HashMap.is_empty,lift,sub,wrap,core.option.Option.map_or]
+  · simp only [core.cmp.impls.OrdU64.max]
+    split <;> scalar_tac
+
+#print axioms geometry_exact
 #print axioms lay_out_exact
 #print axioms lay_out_reordered_exact
 end LaidOut

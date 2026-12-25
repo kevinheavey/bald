@@ -691,8 +691,9 @@ shows. It has a copy of the conditions, so change both together:
   - Sorts: [LaidOut](../verification/aeneas/LaidOut.lean) proves that `lay_out` (constructors) and `lay_out_reordered` (`.text` in GNU
     mode, `--sort-section` and the like) give each input of their list the offset of `offsets::assign` and change no other row.
     [SortedRows](../verification/aeneas/SortedRows.lean) derives from it that these are the slots (`rows_sorted`). Assumed: the list has all inputs
-    of the output section, each once, and `input_geometry` reads the size and alignment of the input. `place`, for ordering files, and
-    `apply_link_order` pair the inputs themselves, and this is assumed.
+    of the output section, each once. `geometry_exact` proves that the size and alignment are those of the section's header, for
+    links that delete no bytes from sections and inputs that were not compressed. `place`, for ordering files, and `apply_link_order`
+    pair the inputs themselves, and this is assumed.
   - 4,096 or more offsets of SHF_LINK_ORDER sections: the parallel loop with `rows[section.section().index()].offset = offset` in
     [lib.rs](../crates/bald-layout-bin-ordering/src/lib.rs) is assumed as a whole.
 - The COMMON symbols of a section are one block, and `s.commons` has the offsets that `pack_checked` gave them from the end of the
