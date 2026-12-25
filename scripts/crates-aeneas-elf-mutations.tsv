@@ -119,6 +119,8 @@ ScriptInclude	library-script	src/lib.rs	Item::Include(path_at(	Item::Dir(path_at
 ScriptAssert	library-script	src/lib.rs	text[word.start] == b'0' ||	text[word.start] == b'1' ||	some none	some (some ["file b.o false false false"])	ScriptLists	other_run
 GatherOrder	library-script	src/lib.rs	items, at + 1, depth, files)	items, at, depth, files)	some (some ["file in.o false false false", "file b.o false false false"])	some none	ScriptWalk	gather_run
 GatherFiles	library-script	src/lib.rs	depth == 0 || files == 0	depth == 0 || files > 0	some (some ["file b.o false false false", "file in.o false false false"])	some none	ScriptWalk	gather_run
+ReaderGroup	library-script	src/parts.rs	group: if entry.grouped { self.groups } else { 0 }	group: if entry.grouped { 0 } else { self.groups }	some ([("a.o", 1), ("b.o", 0), ("c.o", 2)], [])	some ([("a.o", 0), ("b.o", 1), ("c.o", 0)], [])	ScriptReader	keeps
+ReaderDir	library-script	src/parts.rs	if let Item::Dir(dir) = item {	if let Item::Include(dir) = item {	some ([("b.o", 0)], ["d"])	some ([("b.o", 0)], [])	ScriptReader	keeps
 TargetPad	library-target	src/lib.rs	.checked_add(size % 2)	.checked_add(0)	some false	some true	LibraryMember	member_run
 TargetQuote	library-target	src/lib.rs	if said == 2 && !fits(&text[at + 1..end], format, alias) {	if said == 1 && !fits(&text[at + 1..end], format, alias) {	some false	some true	LibraryFormats	formats_exact
 TargetSecond	library-target	src/lib.rs	if said == 2 && !fits(word, format, alias) {	if said == 1 && !fits(word, format, alias) {	some false	some true	LibraryFormats	formats_exact

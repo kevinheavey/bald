@@ -97,7 +97,7 @@ theorem beside {files : Files} (fits : Fits files) (p : String) (b : ByteArray) 
     have short : c.size ≤ Usize.max := by
       unfold neighbour at e
       obtain ⟨t,_,there⟩ := Option.bind_eq_some_iff.mp e
-      exact (fits _ _ there).2
+      exact (fits.disk _ _ there).2
     exact ⟨c,Of "" c,rfl,reads files "" c,⟨rfl,short⟩,short⟩
 
 /-- The bytes of a text. -/
@@ -111,7 +111,7 @@ theorem lookup_possible {files : Files} (fits : Fits files) : Nonempty (Lookup f
   obtain ⟨format,named_⟩ := slice_of "elf64-x86-64" (by
     have : "elf64-x86-64".toUTF8.size = 12 := by decide +kernel
     rw [this]; scalar_tac)
-  have small p b (h : files.read p = some b) := (fits p b h).2
+  have small p b (h : files.read p = some b) := (fits.disk p b h).2
   refine ⟨{
     reader := reader files, machine, machine_is := is_, format, alias_ := format, format_is := named_, alias_is := named_
     Of, reads := reads files, beside := beside fits, small
