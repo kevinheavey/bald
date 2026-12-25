@@ -375,7 +375,7 @@ theorem interpreter {before : OutSecs} (mode : before.append_descriptions = fals
 
 #print axioms interpreter
 /-- The table of names gives the first entry with the name. -/
-private theorem looked {V : Type} (m : List (Slice Std.U8 × V)) (q : Slice Std.U8) : hashbrown_1.map.HashMap.get (Box.Insts.CoreCmpEq alloc.alloc.Global (Slice.Insts.CoreCmpEq core.cmp.EqU8))
+theorem looked {V : Type} (m : List (Slice Std.U8 × V)) (q : Slice Std.U8) : hashbrown_1.map.HashMap.get (Box.Insts.CoreCmpEq alloc.alloc.Global (Slice.Insts.CoreCmpEq core.cmp.EqU8))
     (Box.Insts.CoreHashHash alloc.alloc.Global (Slice.Insts.CoreHashHash U8.Insts.CoreHashHash)) rustc_hash.FxBuildHasher.Insts.CoreHashBuildHasherFxHasher
     allocator_api2.stable.alloc.global.Global.Insts.Allocator_api2StableAllocAllocator (Slice.Insts.CoreHashHash U8.Insts.CoreHashHash)
     (equivalent.Equivalent.Blanket (Slice.Insts.CoreCmpEq core.cmp.EqU8) (Box.Insts.CoreBorrowBorrow (Slice Std.U8) alloc.alloc.Global)) m q = ok ((m.find? (·.1 = q)).map (·.2)) := by

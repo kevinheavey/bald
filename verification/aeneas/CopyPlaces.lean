@@ -10,7 +10,7 @@ namespace CopyPlaces
 open PayloadSections GotSizes
 open bald_layout_script_types (OutSecs)
 open bald_layout_merge_types (OutputSection OutputSectionId)
-variable {σ : Type} [Foreign σ] [ForeignCalls σ]
+variable {σ : Type} [Foreign σ] [Calls σ]
 
 /-- The alignment is a power of two, as in every library that Bald reads. -/
 def Aligned (r : Slot) : Prop := ∃ k, r.alignment.val = 2^k
