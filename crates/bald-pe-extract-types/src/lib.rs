@@ -10,7 +10,8 @@ use std::mem::take;
 use std::sync::Arc;
 
 pub mod aliases;
-use bald_pe_archive_names::ArchiveNames;
+pub mod loaded;
+use bald_pe_archive_names::{ArchiveNames, HashedNames};
 
 pub type ParsedCoff<'a> = Arc<coff::CoffObject<'a>>;
 
@@ -240,6 +241,7 @@ impl archive_extract::SymbolIds for ArchiveSymbols {
 #[derive(Default)]
 #[non_exhaustive]
 pub struct ExtractionCache<'a> {
+    pub loaded: loaded::Loaded<'a>,
     pub archive_origins: rustc_hash::FxHashMap<std::path::PathBuf, u32>,
     pub scan_groups: rustc_hash::FxHashMap<usize, u32>,
     /// Parallel to GNU explicit exports: each DEF request's input slot.
@@ -296,6 +298,14 @@ pub struct ExtractionCache<'a> {
     pub deferred_libraries: rustc_hash::FxHashSet<usize>,
     /// Where to offer each object's types as it is parsed, if they are wanted.
     pub types_ahead: Option<Arc<bald_pdb_type_facts::ahead::Queue<'a>>>,
+}
+
+impl<'a> ExtractionCache<'a> {
+    /// Use what was parsed as it was loaded.
+    pub fn keep_loaded(&mut self, mut loaded: loaded::Loaded<'a>) {
+        self.symbols.plans = std::mem::take(&mut loaded.plans);
+        self.loaded = loaded;
+    }
 }
 
 impl<'a> ExtractionCache<'a> {
@@ -434,19 +444,24 @@ pub fn cached_archive_symbols_all<'a>(
     cache: &mut SymbolCache<'a>,
     gnu: bool,
 ) -> Vec<Arc<ArchiveSymbols>> {
-    // Each new object's plan, its names apart: they go into the batch.
-    let (plans, batch): (Vec<_>, Vec<Vec<std::borrow::Cow<'a, [u8]>>>) = par
+    // Each new object's plan, its names and what they are read for apart:
+    // those go into the batch.
+    let (plans, batch): (Vec<_>, Vec<HashedNames<'a>>) = par
         .iter(objects)
         .map(|&(object, key)| {
             if cache.summaries.contains_key(&key) || cache.planned.contains_key(&key) {
-                return (None, Vec::new());
+                return (None, HashedNames::default());
             }
-            let mut plan = SymbolPlan::new(object, gnu);
+            let (mut plan, hashed) = cache.plans.take(object).unwrap_or_else(|| {
+                let plan = SymbolPlan::new(object, gnu);
+                let hashed = plan.names.iter().map(|name| bald_pe_archive_names::Hashed::new(name)).collect();
+                (plan, hashed)
+            });
             let names = std::mem::take(&mut plan.names);
-            (Some(plan), names)
+            (Some(plan), (names, hashed))
         })
         .unzip();
-    let ids = names.intern_all(par, bald_parallel_write::par_flatten(par, batch));
+    let ids = names.intern_lists(par, batch);
     let mut rest = &ids[..];
     let planned: Vec<_> = (plans.into_iter().zip(objects))
         .filter_map(|(plan, &(object, key))| {
@@ -470,6 +485,7 @@ pub fn cached_archive_symbols_all<'a>(
 /// Per-object symbol summaries, plus plans made ahead of selection.
 #[derive(Default)]
 pub struct SymbolCache<'a> {
+    plans: loaded::Plans<'a>,
     summaries: rustc_hash::FxHashMap<ObjectKey, Arc<ArchiveSymbols>>,
     pub planned: rustc_hash::FxHashMap<ObjectKey, PlannedSymbols<'a>>,
 }

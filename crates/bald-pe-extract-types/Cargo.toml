@@ -22,6 +22,7 @@ memchr.workspace = true
 bald-input-name.workspace = true
 bald-archive-extract.workspace = true
 bald-coff.workspace = true
+bald-error-core.workspace = true
 bald-coff-archive.workspace = true
 bald-coff-types.workspace = true
 bald-name-table.workspace = true

@@ -121,12 +121,14 @@ pub fn load_unique_inputs<'a>(
     paths: &[PathBuf],
     load: impl Fn(&Par, &Path) -> Result<&'a [u8]> + Sync,
 ) -> Result<StagedInputs<'a>> {
-    let mut unique = Vec::new();
+    use rayon::iter::ParallelIterator as _;
+    let mut unique: Vec<&Path> = Vec::new();
     let mut seen = FxHashMap::default();
-    let slots: Vec<_> = paths
-        .iter()
-        .map(|path| {
-            *seen.entry(path).or_insert_with(|| {
+    let hashed: Vec<_> = par.iter(paths).map(|path| (path, bald_input_probe::HashedPath::new(path))).collect();
+    let slots: Vec<_> = hashed
+        .into_iter()
+        .map(|(path, hashed)| {
+            *seen.entry(hashed).or_insert_with(|| {
                 let index = unique.len();
                 unique.push(path);
                 index
@@ -279,13 +281,23 @@ impl DefaultLibraryCache {
     /// [`Self::resolve`] spells it (empty for none), memoized for each name.
     pub fn speller<'r>(&self, dirs: &[PathBuf], recorder: CacheRecorder<'r>) -> Speller<'r> {
         let (dirs, overlay, mingw) = (dirs.to_vec(), self.overlay.clone(), self.mingw);
-        let memo: bald_par::Mutex<FxHashMap<Vec<u8>, Vec<u8>>> = bald_par::Mutex::default();
+        type Memo = bald_par::Mutex<FxHashMap<Vec<u8>, Vec<u8>>>;
+        let memo = Memo::default();
+        // Tens of thousands of objects ask for the same few names: with one
+        // memo for all, workers queued for it, 37 ms of Chromium's link.
+        let own: Vec<Memo> = (0..=rayon::current_num_threads()).map(|_| Memo::default()).collect();
         Box::new(move |name: &[u8]| {
+            let own = &own[rayon::current_thread_index().map_or(0, |worker| worker + 1) % own.len()];
+            if let Some(known) = own.with(|own| own.get(name).cloned()) {
+                return known;
+            }
             let spell = || find_pe_default_library(name, &dirs, recorder, overlay.as_deref(), mingw);
             let spelling = |(path, _): (PathBuf, bool)| path.as_os_str().as_encoded_bytes().to_ascii_lowercase();
-            memo.with(|memo| {
+            let found = memo.with(|memo| {
                 memo.entry(name.to_vec()).or_insert_with(|| spell().map_or_else(|_| Vec::new(), spelling)).clone()
-            })
+            });
+            own.with(|own| own.insert(name.to_vec(), found.clone()));
+            found
         })
     }
     fn resolve(

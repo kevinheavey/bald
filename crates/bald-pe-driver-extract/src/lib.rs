@@ -40,11 +40,17 @@ impl<'a> Fallbacks<'a> {
 /// A link without archives numbers no names, so it has no table: looking there
 /// first would only be wasted.
 pub fn finish<'a>(
+    par: &bald_par::Par,
     cache: ExtractionCache<'a>,
     _: Fallbacks<'a>,
     objects: Vec<ParsedCoff<'a>>,
 ) -> (Option<Arc<dyn bald_coff::SymbolNames + 'a>>, Selection<'a>) {
-    let ExtractionCache { names, .. } = cache;
+    // Freed by several workers: a large link has millions of names here.
+    let ExtractionCache { names, archives, symbols, objects: cached, definers, definer_ranks, .. } = cache;
+    par.join(
+        |par| par.join(|_| drop(archives), |_| drop(cached)),
+        |par| par.join(|_| drop(symbols), |_| drop((definers, definer_ranks))),
+    );
     let names = (names.symbol_count() != 0).then(|| Arc::new(Finished { names }) as Arc<dyn bald_coff::SymbolNames>);
     (names, Selection(objects))
 }
@@ -99,10 +105,13 @@ impl<'a> Selection<'a> {
 fn selection_consumes_live_objects_without_cloning_shared_inputs() {
     let data = bald_pe_driver_directives::object(0x8664, &[]).unwrap();
     let object = Arc::new(bald_coff::CoffObject::parse("input.obj", &data).unwrap());
-    let (_, shared) = finish(ExtractionCache::default(), Fallbacks::default(), vec![Arc::clone(&object)]);
+    let finish = |object| {
+        bald_test_support_par::par(|par| finish(par, ExtractionCache::default(), Fallbacks::default(), vec![object]))
+    };
+    let (_, shared) = finish(Arc::clone(&object));
     assert!(bald_test_support_par::par(|par| shared.into_owned(par)).is_err());
     let name = object.name.as_ptr();
-    let (_, selected) = finish(ExtractionCache::default(), Fallbacks::default(), vec![object]);
+    let (_, selected) = finish(object);
     let selected = bald_test_support_par::par(|par| selected.into_owned(par)).unwrap();
     assert_eq!(selected[0].name.as_ptr(), name);
 }

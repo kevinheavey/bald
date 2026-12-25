@@ -7846,6 +7846,7 @@ dependencies = [
  "bald-input-name",
  "bald-par",
  "bald-rayon",
+ "rustc-hash",
  "tempfile",
 ]
 
@@ -19917,6 +19918,7 @@ dependencies = [
  "bald-coff-archive",
  "bald-coff-directive-option",
  "bald-coff-types",
+ "bald-error-core",
  "bald-input-file-name",
  "bald-input-name",
  "bald-llvm-lto-types",
@@ -20168,6 +20170,7 @@ dependencies = [
  "bald-rayon",
  "bald-test-support-par",
  "memmap2",
+ "nix",
 ]
 
 [[package]]

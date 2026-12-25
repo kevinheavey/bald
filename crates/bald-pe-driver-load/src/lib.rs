@@ -209,7 +209,15 @@ fn load_objects<'link>(
     }
     timer.phase("pe-inputs");
     let option_files = bald_pe_driver_paths::option_files::note(par, input_context, pe_args)?;
-    let load = |par: &_| load_unique_inputs(par, &paths, |par, path| mmap_input(par, input_context, path));
+    let loaded = bald_pe_extract_types::loaded::Loaded::default();
+    let map = |par: &bald_par::Par, path: &std::path::Path| {
+        mmap_input(par, input_context, path).inspect(|data| {
+            if lld {
+                loaded.parse(par, data)
+            }
+        })
+    };
+    let load = |par: &_| load_unique_inputs(par, &paths, map);
     let (staged, ()) = par.join(load, |_| input_context.note_dependency_inputs(paths.iter().map(|path| &**path)));
     let staged = staged.map_err(|error| inputs::unopened(error, &paths, input_context, error_limit))?;
     pe_args.entry.validate_name().map_err(anyhow::Error::msg)?;
@@ -558,6 +566,7 @@ fn load_objects<'link>(
         }
     }
     let mut extraction_cache = ExtractionCache::default();
+    extraction_cache.keep_loaded(loaded);
     extraction_cache.types_ahead = types_ahead;
     extraction_cache.scan_groups = scan_groups;
     extraction_cache.gnu_export_slots = gnu_export_slots;
@@ -890,7 +899,8 @@ fn load_objects<'link>(
             }
         });
     }
-    let (symbol_names, mut selected_objects) = bald_pe_driver_extract::finish(extraction_cache, fallbacks, objects);
+    let (symbol_names, mut selected_objects) =
+        bald_pe_driver_extract::finish(par, extraction_cache, fallbacks, objects);
     let retained_imports = if !request.gc_sections && lto.has_ir() && !imports.is_empty() {
         let selected: rustc_hash::FxHashSet<_> = imports.iter().map(|i| i.name.as_slice()).collect();
         let aliases = coff::alternate_names(selected_objects.objects())?
