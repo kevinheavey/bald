@@ -112,6 +112,17 @@ def left : Slice DsoId := .from [1#u32,2#u32] (by simp; scalar_tac)
 /-- An import of `x` from the first library. -/
 def wanted : Global (σ := World) := ⟨x,1#u32,.Dynamic 1#u32 2#u8 1#u64 false,0#u8,0#u8,0#u8,0#u8,.None,false,false,0#u8⟩
 
+/-- The import is bound to the first library. -/
+private theorem own : bald_resolve_types.DynamicSource.dso 1#u32 = ok (some (0#u32 : Std.U32)) := by
+  unfold bald_resolve_types.DynamicSource.dso
+  rw [ite_eq_right (show ¬ (1#u32 : Std.U32) = 0#u32 by decide)]
+  first
+    | rfl
+    | (obtain ⟨z,run,is,_⟩ := Straight.result (Std.U32.sub_spec (x := 1#u32) (y := 1#u32) (by simp))
+       have : z = 0#u32 := UScalar.eq_of_val_eq (by simpa using is)
+       rw [this] at run
+       exact (Straight.pass run _).trans (Straight.pass (x := (0#u32 : Std.U32)) rfl _))
+
 end Example
 open Example
 attribute [local instance] Example.kinds Example.calls
@@ -125,15 +136,6 @@ theorem Example.settled_holds : ∃ out, selected_metadata libraries wanted left
     rcases List.mem_pair.mp mem with rfl | rfl <;> decide
   obtain ⟨out,ran⟩ : ∃ out, selected_metadata libraries wanted left false = ok out := by
     obtain ⟨it,o,mapped_,first_,what⟩ := searched inside (searches libraries.val)
-    have own : bald_resolve_types.DynamicSource.dso 1#u32 = ok (some (0#u32 : Std.U32)) := by
-      unfold bald_resolve_types.DynamicSource.dso
-      rw [ite_eq_right (show ¬ (1#u32 : Std.U32) = 0#u32 by decide)]
-      first
-        | rfl
-        | (obtain ⟨z,run,is,_⟩ := Straight.result (Std.U32.sub_spec (x := 1#u32) (y := 1#u32) (by simp))
-           have : z = 0#u32 := UScalar.eq_of_val_eq (by simpa using is)
-           rw [this] at run
-           exact (Straight.pass run _).trans (Straight.pass (x := (0#u32 : Std.U32)) rfl _))
     have gone : core.option.Option.is_some_and selected_metadata.closure.Insts.CoreOpsFunctionFnOnceTupleDsoIdBool (some (0#u32 : Std.U32)) left = ok false := by
       refine (contains_ok left (0#u32 : Std.U32)).trans ?_
       rw [rest]; rfl
@@ -209,6 +211,44 @@ theorem Example.skipping_holds : selected_metadata libraries wanted (.from [2#u3
     cases is
     simp [Bound,place] at own
 
+/-- **The assumptions of `settles` hold together.** Bald skips the second library, which hasn't the name. The import was bound to the first one, which is gone,
+so it goes to the third. -/
+theorem Example.settles_holds : ∃ out, settled_metadata libraries wanted (left,false) 1#usize false = ok out ∧ Takes libraries.val has left.val out ∧
+    (show Std.U32 from out.1).val = 3 := by
+  have all : libraries.val = [library true,library false,library true] := Slice.from_val _ _
+  have rest : left.val = [1#u32,2#u32] := Slice.from_val _ _
+  obtain ⟨out,ran,third⟩ := Example.settled_holds
+  let front : Slice DsoId := .from [1#u32] (by simp; scalar_tac)
+  let last : Slice DsoId := .from [2#u32] (by simp; scalar_tac)
+  have cut : core.slice.Slice.split_at left 1#usize = ok (front,last) := by
+    unfold core.slice.Slice.split_at
+    rw [dite_eq_left (show (1#usize : Std.Usize) ≤ left.length by simp [Slice.length,rest])]
+    refine congrArg ok (Prod.ext (Slice.ext _ _ ?_) (Slice.ext _ _ ?_)) <;> simp [front,last,rest,Slice.from_val]
+  have asked : core.option.Option.is_some_and settled_metadata.closure.Insts.CoreOpsFunctionFnOnceTupleDsoIdBool (some (0#u32 : Std.U32)) (last,front) = ok false :=
+    (behind_ok last front (0#u32 : Std.U32)).trans (congrArg ok (decide_eq_false (by simp [front,last,Slice.from_val])))
+  have run : settled_metadata libraries wanted (left,false) 1#usize false = ok out := by
+    refine Eq.trans ?_ (Example.skipping_holds.trans ran)
+    unfold settled_metadata
+    refine (Straight.pass (x := last) ?_ _).trans rfl
+    rw [ite_eq_left (by decide)]
+    exact (Straight.pass cut _).trans ((Straight.pass ((Straight.pass own _).trans ((Straight.pass asked _).trans rfl)) _).trans rfl)
+  refine ⟨out,run,?_,third⟩
+  refine settles (by rw [all,rest]; intro id mem; rcases List.mem_pair.mp mem with rfl | rfl <;> decide) (by rw [all]; decide)
+    (show wanted.def = .Dynamic 1#u32 2#u8 1#u64 false from rfl) (show _ = ok x from rfl) (searches _) (by simp [rest]) ⟨?_,?_⟩ (fun _ => by rw [rest]; simp [place])
+    ⟨(0#u32 : Std.U32),library true,symbol,by simp [Bound,place],by simp [all,place],rfl,by simp [importType,symbol,bald_elf_types.STT_GNU_IFUNC],
+      fun y less => absurd less (Nat.not_lt_zero _)⟩ run
+  · intro id mem u at_
+    obtain rfl : id = (1#u32 : Std.U32) := by simpa [rest] using mem
+    rw [all] at at_
+    cases (Option.some.inj at_ : library false = u)
+    rfl
+  · intro _ id mem u at_
+    obtain rfl : id = (1#u32 : Std.U32) := by simpa [rest] using mem
+    rw [all] at at_
+    cases (Option.some.inj at_ : library false = u)
+    rfl
+
+#print axioms Example.settles_holds
 #print axioms Example.settled_holds
 #print axioms Example.skipping_holds
 end bald_dso_selection_policy
