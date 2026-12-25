@@ -136,6 +136,27 @@ theorem usual {now : Bool} {ss ss' : List Step.Section} (R : Row now ss)
     exact (R.code _ _ _ s u t (f.lt_iff_lt.mpr lo) (f.lt_iff_lt.mpr hi) x y x' (readonly (List.mem_of_getElem? x) l c)
       (readonly (List.mem_of_getElem? x') l' c')).2.2
 
+/-- After a writable section of the image all are writable (`EdgeStage.last_written`). -/
+theorem writes_late {now : Bool} {ss ss' : List Step.Section} (R : Row now ss)
+    (keeps : ss'.length = ss.length ∧ ∀ (k : Nat) s s', ss[k]? = some s → ss'[k]? = some s' → s'.flags = s.flags) (i j : Nat) (o p : Out.Section) (lt : i < j)
+    (h : (image (ss'.map staged))[i]? = some o) (h' : (image (ss'.map staged))[j]? = some p) (w : EdgeStage.writes o) : EdgeStage.writes p := by
+  classical
+  rw [EdgeStage.writes_iff] at w ⊢
+  have sub : (image (ss'.map staged)).Sublist (ss'.map staged) := List.filter_sublist
+  obtain ⟨f,at_⟩ := List.sublist_iff_exists_orderEmbedding_getElem?_eq.mp sub
+  have find {k : Nat} {o : Out.Section} (h : (image (ss'.map staged))[k]? = some o) : ∃ s, ss[f k]? = some s ∧ o.flags = s.flags ∧ loaded s := by
+    have live : Lives o := by simpa using (List.mem_filter.mp (List.mem_of_getElem? h)).2
+    rw [at_] at h
+    obtain ⟨s',g,rfl⟩ : ∃ s', ss'[f k]? = some s' ∧ staged s' = o := by simpa using h
+    obtain ⟨s,g'⟩ : ∃ s, ss[f k]? = some s := ⟨_,List.getElem?_eq_getElem (by rw [← keeps.1]; exact (List.getElem?_eq_some_iff.mp g).1)⟩
+    have a := keeps.2 _ s s' g' g
+    exact ⟨s,g',a,by rw [allocated_bit,← a]; exact live.1⟩
+  obtain ⟨s,g,a,-⟩ := find h
+  obtain ⟨t,g',a',l⟩ := find h'
+  rw [a']; rw [a] at w
+  exact R.after _ _ s t (f.lt_iff_lt.mpr lt) g g' w l
+
+#print axioms writes_late
 #print axioms is_image
 #print axioms usual
 end LayoutEnds
