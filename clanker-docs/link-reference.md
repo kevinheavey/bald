@@ -482,6 +482,14 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
 * What `Aside` lists. `-u` names no `__start_x`, since stage 81 says nothing about names of the
   command. And there is no `--wrap`, for which `Moved` says less.
 
+`marking_exact` said nothing about Bald at first. `Together` promised right rows of waiting records for any number of groups and records, but a row has
+32 bits for each number, as [waiting_exact](../verification/aeneas/ChaseSteps.lean) says. So no program could keep the promise. It is now about fewer than 2^32.
+
+The assumptions of two theorems about Bald's functions hold together. [MarkWitness](../verification/aeneas/MarkWitness.lean) proves them all for
+a small link with a pinned section, an unwind record, metadata and a late root, for any marks and groups. Its marking returns what `marking_exact` says.
+[ReplayWitness](../verification/aeneas/ReplayWitness.lean) does the same for `parallel_exact` and an object with two loaded sections, without `.eh_frame`.
+Such a small link shows that the assumptions fit together, not that Bald meets them.
+
 If the program cannot contain the winner of a name, for example because its section has `SHF_EXCLUDE`, Bald takes another definition of
 the name. `Spared.Means` lets the name lead there, so Bald can keep that section although the reference does not.
 

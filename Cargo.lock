@@ -9912,7 +9912,6 @@ dependencies = [
  "bald-aarch64-pauth-got",
  "bald-android-relocs",
  "bald-args-elf",
- "bald-elf-abi",
  "bald-elf-hash",
  "bald-elf-types",
  "bald-error",

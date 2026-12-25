@@ -18,9 +18,9 @@ inductive V where
 def place (e : Env V) : String → Option V
   | "(_3 as variant bald_fast_relink_plan::FastVerdict::Patch)._0" =>
     takeAs (e.lookup "_3") .verdict .plan
-  | "(_67 as variant core::result::Result::Ok)._0" => takeAs (e.lookup "_67") .installed .ranges
-  | "(_67 as variant core::result::Result::Err)._0" => takeAs (e.lookup "_67") .installed .failure
-  | "(_90 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_90") .digests .digest
+  | "(_56 as variant core::result::Result::Ok)._0" => takeAs (e.lookup "_56") .installed .ranges
+  | "(_56 as variant core::result::Result::Err)._0" => takeAs (e.lookup "_56") .installed .failure
+  | "(_79 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_79") .digests .digest
   | "_1._0" => takeAs (e.lookup "_1") .keep .ranges
   | "(*_1._0)" => takeAs (e.lookup "_1") .install .cache
   | "_2.0" => do
@@ -86,11 +86,11 @@ def eval (e : Env V) : Rhs → Option V
   | .other "&(*_1._1)" => takeAs (e.lookup "_1") .install .tx
   | .other "&(*_1._2) with_metadata(read _1._2.metadata)" => takeAs (e.lookup "_1") .install .path
   | .other "&(*_1._3)" => takeAs (e.lookup "_1") .install .par
-  | .other "&_61.output" => takeAs (e.lookup "_61") .plan .output
-  | .other "&_61.cache.warnings" => takeAs (e.lookup "_61") .plan .warnings
-  | .other "&_61.output.files" => takeAs (e.lookup "_61") .plan .files
-  | .other "&(*_136.0)" => takeAs (e.lookup "_136") .message .failure
-  | .other "&bald_fast_relink::complete_fast_relink_mode::{promoted_const#3} with_metadata(const 10usize)" =>
+  | .other "&_50.output" => takeAs (e.lookup "_50") .plan .output
+  | .other "&_50.cache.warnings" => takeAs (e.lookup "_50") .plan .warnings
+  | .other "&_50.output.files" => takeAs (e.lookup "_50") .plan .files
+  | .other "&(*_125.0)" => takeAs (e.lookup "_125") .message .failure
+  | .other "&bald_fast_relink::complete_fast_relink_mode::{promoted_const#1} with_metadata(const 10usize)" =>
     some .label
   | .other s => do e.lookup (← borrowed s <|> unsized s)
   | .not x => takeAs (arg e x) .measured .recent

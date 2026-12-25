@@ -2402,13 +2402,15 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   - Layout sorts the exports by bucket and moves their names, versions and rows with them.
   - Each symbol gets the row of `.dynsym` that layout gave it (`SymbolPlaces.placed`).
   - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, common and undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
+    Symbols of the linker and of scripts have the value from layout and are defined, unless a script leaves them undefined (`LinkerRows`).
+    An indirect function has the address of its resolver, or is an ordinary function at its PLT entry (`IndirectRows`, `ScriptResolvers`).
   - The rows, the strings and the path of the loader get to their places in the file, and no other byte changes (`DynamicPayload`).
   - The SysV hash table: a loader finds every symbol through it.
   - The names of the symbols in small links, and the order of the symbols: the hash tables cover every one with an address (`SymbolNames`, `LookupNames`, `SymbolOrder`).
 - **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
 
 **Next**
-- The remaining rows of `.dynsym`: symbols of the linker and of scripts and indirect functions.
+- The remaining parts of `.dynsym`'s rows: the type of a linker's symbol, LLD's aliases of indirect functions, and `st_other` for PowerPC (`local_entry`, which is translated).
 - The names in the string table: `name_symbols` and `insert_participating` are proved (`SymbolNames`, `LookupNames`), and the texts for the loader are (`LoaderNames`). Open are `build_large` and
   `compact_symbol_names`.
 - Join the parts with `TablesClaim`.
@@ -2437,9 +2439,9 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
 - [LayoutEdges](../verification/aeneas/LayoutEdges.lean), from the theorems of 85b: `_etext`, `_edata`, `__bss_start` and `_end` are on the right side of every output section of an ordinary image. For a `.bss` that the file stores it only gives `_end`, as `__bss_start` lies before it.
 
 - [LayoutSeats](../verification/aeneas/LayoutSeats.lean), from the theorems of 123: `.got`, `.rela.plt`, `.plt`, `.plt.sec`, `.got.plt`, `.iplt`, `.igot` and `.rela.iplt` are rooms as the claim asks for these tables, if no
-  input has a section of the same name (`Makes.seats`). Copies lie in rooms of the right kind, behind the inputs and apart from each other (`copies`).
+  input has a section of the same name (`Makes.seats`). [DynTables](../verification/aeneas/DynTables.lean): so are `.dynsym`, `.dynstr`, `.hash`, `.gnu.hash`, the three version tables, `.rela.dyn` and `.relr.dyn`. Copies lie in rooms of the right kind, behind the inputs and apart from each other (`copies`).
 
-Their hypotheses name what is still to be joined: the linker's dynamic tables (124), the sections as `arrange` leaves them, and an image without large data.
+Their hypotheses name what is still to be joined: `.dynamic`, `.interp`, the notes and the unwind tables, the sections as `arrange` leaves them, and an image without large data.
 
 **In progress** (branch `claude/stream-125-proofs`, on top of stream 85's branch, to land after it):
 - `RelroRange`: where RELRO ends. It covers every section that it should protect, and ends on a page before the first one that stays writable.
@@ -2448,7 +2450,7 @@ Their hypotheses name what is still to be joined: the linker's dynamic tables (1
 
 **Next**
 - The hypotheses of these theorems for an ordinary link (`OrdinaryStage.placed`), once stage 85's branch has landed, and `.plt.got` and `.plt.sec` in the order.
-- The rooms of the dynamic tables, and the sections as `arrange` leaves them, for `LayoutContents` and `LayoutKinds`.
+- The rooms of `.dynamic`, `.interp`, the notes and the unwind tables, `.plt` with a TLS descriptor (`bald-tlsdesc` changes it later), and the sections as `arrange` leaves them, for `LayoutContents` and `LayoutKinds`.
 - The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links, and `has_relro` of `bald-layout-builtin-segments`. It rejects
   `build_load_segments` of `bald-layout-segments` and `empty_starts_with_cursor`, which `headers_apart` calls for `--section-start` ("Could not match the contexts"), `prepare` of `bald-layout-assign-sections` (types without
   `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign` (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of

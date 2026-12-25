@@ -570,7 +570,9 @@ The suite replaced 379 Kani harnesses:
     large enough for all names of its address, and the loader copies one object into it, which fills it (`one_record`). What a name stands for in its library
     (`copied_object`) is an assumption. [CopyPlaces](../verification/aeneas/CopyPlaces.lean): each room lies in its section, behind what the section had, and
     rooms do not overlap (`rooms`).
-  - [LayoutSeats](../verification/aeneas/LayoutSeats.lean): the sections of the last three modules are what the claim about the layout asks for these tables.
+  - [LayoutSeats](../verification/aeneas/LayoutSeats.lean): the sections of `GotSizes`, `PltSizes` and `CopyPlaces` are what the claim about the layout asks for these tables.
+    [DynTables](../verification/aeneas/DynTables.lean): `configure_symbol_tables`, `configure_version_sections` and `configure_dynamic_relocations` give their tables such sections on x86-64,
+    with the size that the number of symbols, versions and relocations needs. It leaves out Android's packed relocations.
 
   [AllPaths](../verification/aeneas/AllPaths.lean) has `Every` and the tactic `every_path` for functions with many ends, without a translation.
   [MapLooks](../verification/aeneas/MapLooks.lean) says what a hash map holds after an insertion or a removal.
@@ -1058,11 +1060,22 @@ The suite replaced 379 Kani harnesses:
 - [DynamicRows](../verification/aeneas/DynamicRows.lean): what a row of `.dynsym` says for x86-64 (`entry` in `bald-output-dyn-entry`). A
   symbol that a shared library defines, without a copy, is undefined with size zero and the binding of the reference. A symbol that an
   object defines has the address that layout gave it, or its offset in thread-local storage, the header index of the output section
-  that its input section is in, its size after relaxation, and its own type and binding. Symbols of the linker and of scripts and
-  IFUNCs are not covered. The place of merged and unwind data is only covered as far as that there is one.
+  that its input section is in, its size after relaxation, and its own type and binding. The place of merged and unwind data is only covered as far as that there is one.
 - [CopiedRows](../verification/aeneas/CopiedRows.lean): the other rows of `.dynsym` that `entry` and `alias_symbol` make. A copied variable and each other name of
   it have the place of the copy. A symbol that nothing defines is weak unless a reference needs it. A fixed value is absolute.
   A common symbol is in the section for them, with its address. A thread-local one has its offset in the block, but its section is not proved.
+- [LinkerRows](../verification/aeneas/LinkerRows.lean): the row of a symbol that the linker or a script defines. It has the value from
+  layout, and a thread-local one has its offset in the block. The symbol is defined unless a script leaves it undefined (`kept`).
+  Assumed: the table of sections by address has no zero, and a section that a marker names and `.sdata` have headers. The type and the binding are not
+  proved. An indirect function has the value that `resolvers` returns.
+- [ScriptResolvers](../verification/aeneas/ScriptResolvers.lean): for x86-64, and without LLD's aliases, `resolvers` returns the address that
+  layout's table of resolvers has for the function's PLT entry, unless that entry is the function's address. What the table has is not proved.
+- [IndirectRows](../verification/aeneas/IndirectRows.lean): the row of an indirect function that an object defines. Either it is an
+  indirect function at the address of its resolver, or an ordinary function at the PLT entry that layout gave it, with size zero.
+  Without a PLT entry as its address it is the first. The resolver is at the function's place in the output (`resolver_at`).
+- [RowsWitness](../verification/aeneas/RowsWitness.lean): a small library that meets the assumptions of the theorems about rows, one after the other for a
+  variable, an indirect function, an import and a symbol of the linker. Bald's translated code gives the four rows that one expects.
+- [PlacedSection](../verification/aeneas/PlacedSection.lean): `section_at` only gives section numbers from its table, and what follows for `linker_section`.
 - [DefinedTypes](../verification/aeneas/DefinedTypes.lean): `defined_types` collects the types of
   all globals that the files define, whatever the schedule of its [reduction](#parallel-code).
 - [FocusLibraries](../verification/aeneas/FocusLibraries.lean): the two parallel lists of `focus`

@@ -38,6 +38,7 @@ AliasRow	output-dyn-symbols	src/lib.rs	aliases[alias].index.index() == index {	a
 Payloads	output-dyn-symbols	src/lib.rs	if !string_range.is_empty() {	if string_range.is_empty() {	some [0, 5, 6, 0, 7, 8, 0, 0]	some [0, 0, 0, 0, 7, 8, 0, 0]	DynamicPayload	stored
 PayloadRange	output-dyn-symbols	src/lib.rs	if end > output_len {	if end > output_len + 1 {	[some (20, 28), none]	[some (20, 28), some (20, 28)]	DynamicPayload	ranged
 ImportKind	output-dyn-entry	src/lib.rs	if sym_type == STT_GNU_IFUNC && shndx == SHN_UNDEF	if sym_type == STT_GNU_IFUNC && shndx != SHN_UNDEF	some 2	some 10	DynamicRows	imported
+ScriptThread	output-dyn-entry	src/lib.rs	if script.is_some_and(|(kind, _)| kind == STT_TLS) {	if script.is_some_and(|(kind, _)| kind != STT_TLS) {	some true	some false	LinkerRows	linked
 RaggedSparse	ragged-table	src/lib.rs	self.positions.sort_unstable();	let _ = count;	[(0, 0), (2, 0)]	[(2, 0), (0, 0)]	RaggedOrder	positions_in_order
 RaggedDense	ragged-table	src/lib.rs	marked.then_some((row, column))	marked.then_some((column, row))	[(0, 0), (0, 1), (2, 0), (2, 1)]	[(0, 0), (1, 0), (0, 2), (1, 2)]	RaggedOrder	positions_in_order
 INIT9	input-cache-io	src/read_candidate.rs	Ok(0) => return None	Ok(0) => return Some(data)	some none	some (some [7])	ExactRead	read_exact
@@ -848,6 +849,7 @@ IfuncAliases	layout-ifunc-aliases	src/lib.rs	if stubs[iplt.slots[&target].index(
 IfuncOrigins	layout-ifunc-aliases	src/lld.rs	None => Err(resolution.script_symbol(id).and_then(|symbol| symbol.alias)),	None => Err(resolution.script_symbol(id).map(|symbol| symbol.global)),	[some (some (4, 7)), some none]	[some none, some none]	IfuncOrigins	definition_ok
 GotThreadRecords	layout-dyn	layout-dyn-got:src/lib.rs	GotEntry::TlsIndex(target) if uses_dynsym(target) => 2,	GotEntry::TlsIndex(target) if uses_dynsym(target) => 1,	some 4	some 3	GotSizes	thread_records
 LazyEntries	layout-dyn	layout-dyn-plt:src/lib.rs	section.size = 16 + plt_count * 16;	section.size = plt_count * 16;	some 48	some 32	PltSizes	plt_sections
+LoaderRecords	layout-dyn	layout-dyn-sections:src/lib.rs	plan.count * entry_size };	plan.count * (entry_size - 8) };	some 72	some 48	DynTables	relocation_tables
 ImportsTwice	layout-import-flags	src/lib.rs	entry.into_mut().set(bit(kind))	entry.into_mut().set(1)	some ([5, 3], [10])	some ([5, 3], [3])	ImportLists	listed
 SlotKinds	layout-dyn-imports	src/lib.rs	Ok(Slot::Plt { canonical: takes_address(candidate.flags, arch) })	Ok(Slot::Plt { canonical: candidate.flags.abs_ref() })	[some 2, some 3, some 4, some 5]	[some 2, some 2, some 4, some 5]	ImportKinds	classified
 SlotTables	layout-dyn-imports	src/lib.rs	    if address {	    if !address {	some ([7, 9], [7])	some ([7, 9], [9])	ImportEntries	enter
