@@ -104,12 +104,18 @@ def Linkage.visible (l : Linkage) : List Key :=
     let g := l.source.globals[k]!
     g.own && (g.visibility == 0 || g.visibility == 3)
 
+/-- What notes outside memory refer to, such as glibc's `.note.stapsdt` for its probes. GNU ld keeps that, unless the note is in a group or
+describes another section. -/
+def Linkage.noted (l : Linkage) : List Key :=
+  l.source.files.toList.zipIdx.flatMap fun (file,f) => file.sections.toList.zipIdx.flatMap fun (d,n) =>
+    if d.kind == 7 && !d.alloc && d.flags &&& 0x280 == 0 && !l.source.dropped[f]!.contains n then d.relocs.toList.map (l.key f ·.symbol) else []
+
 /-- The names whose definitions stay, whatever refers to them: those of the
-command and the script, and what other modules can see. -/
+command and the script, what other modules can see, and for GNU ld what notes name. -/
 def Fate.kept (x : Fate) (index : HashMap String Nat) : List Key :=
   let read := (x.options.script.map fun s => s.expressions.flatMap Scripted.references).getD []
   (roots x.options ++ [x.options.init,x.options.fini] ++ read).filterMap (index[·]?) ++ exported x.options x.link ++
-    if x.options.keepExported then x.link.visible else []
+    (if x.options.keepExported then x.link.visible else []) ++ if x.options.lazy then [] else x.link.noted
 
 /-- Checks of the chosen files that need no layout. -/
 def closed (o : Options) (inputs : List Input) (r : Resolved) : Result Unit := do

@@ -219,7 +219,7 @@ theorem prepare_sections {o : Options} {inputs : List Input} {x : Image} (ok : p
   obtain ⟨out,pairs,sound⟩ := gather_sections two
   refine ⟨fate.kept index,fate.keeps,out,by rw [c]; exact pairs,by rw [a,b]; exact sound,fun k hk => ?_⟩
   rw [a,b] at hk
-  exact List.mem_append_left _ (List.mem_append_right _ hk)
+  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hk))
 
 /-! ## Names -/
 

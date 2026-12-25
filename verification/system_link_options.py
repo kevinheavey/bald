@@ -650,6 +650,26 @@ def scoped(bench):
                 require((p.returncode == 0) == takes, (who, linker, name, body, p.stderr))
 
 
+def noted(bench):
+    """With --gc-sections, GNU ld keeps what a note outside memory refers to, like those of glibc for its probes. LLD and a note in a group do not."""
+    where = Path("noted")
+    where.mkdir()
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    for group in (False, True):
+        section = '.section .note.probes,"G",@note,one,comdat' if group else '.section .note.probes,"",@note'
+        (where/"in.s").write_text(".globl one, probe, dead\n.hidden probe, dead\n.text\none: ret\n" + "".join(
+            f'.section .text.{n},"ax",@progbits\n{n}: ret\n' for n in ("probe", "dead")) + f'{section}\n.long 4,8,3\n.asciz "one"\n.quad probe\n' +
+            '.section .other,"",@progbits\n.quad dead\n.section .note.GNU-stack,"",@progbits\n')
+        run("as", where/"in.s", "-o", where/"in.o")
+        for who, linker, keeps in (("reference", [bench.linkers["reference"]], not group), ("gnu", [bench.linkers["gnu"]], not group),
+                                   ("bald", [renamed], not group), ("reference", [bench.linkers["reference"], "--flavor", "ld.lld"], False),
+                                   ("lld", [bench.linkers["lld"]], False)):
+            run(*linker, "-shared", "--gc-sections", where/"in.o", "-o", where/"out.so")
+            names = set(re.findall(r" t (\w+)$", run("nm", where/"out.so"), re.M)) & {"probe", "dead"}
+            require(names == ({"probe"} if keeps else set()), (who, linker, group, names))
+
+
 # A version script with --version-exports-section, its version, and the exported names. None stands for an error. `one` and `t?o` are listed.
 EXPORTED = [
     ("", "V1", "one@@V1 two@@V1"), ("V0 { three; };", "V1", "one@@V1 two@@V1 three@@V0"), ("V0 { one; };", "V1", "one@@V0 two@@V1"),
@@ -912,7 +932,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, exported, globbed, retained, copied, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, resolvers, aliases, boundaries, describing, unloaded, tags, metadata, strict, undefined, versioned, scoped, noted, exported, globbed, retained, copied, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 
