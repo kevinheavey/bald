@@ -64,6 +64,18 @@ theorem two {s : Sections} {a : Addresses} {lo hi lo' hi' : Nat} (one : FrameTou
       · exact same i (by omega) (by omega)
     · rw [(past i ge).1,(past i ge).2.2]
 
+/-- Stage 88 calls `write_eh_frame` for this link. It has no result for a file that no slice can hold. -/
+structure Calls_ (s : Stages ρ) (p : BaldStage.Program ρ) (o : Sections) (a : Addresses) (par : bald_par.Par)
+    (cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := σ)) (preserve : Bool)
+    (files : Slice (bald_output_apply_eh.bald_input_types.ObjectFile (σ := σ)))
+    (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) : Prop where
+  /-- `HeaderClaim.extent` says this about the whole file. -/
+  fits : a.finish ≤ Std.Usize.max
+  most : ∀ {old new}, s.rewrite p o a old = some new → old.size ≤ Std.Usize.max
+  each_ : ∀ old, a.finish ≤ old.size → old.size ≤ Std.Usize.max → ∃ out : Image, Is old (bytes out) ∧
+    (∀ new, s.rewrite p o a old = some new → ∃ image, bald_output_apply_eh.write_eh_frame par cache preserve out files layout = ok (.Ok (),image) ∧ Is new (bytes image)) ∧
+    ((∃ image, bald_output_apply_eh.write_eh_frame par cache preserve out files layout = ok (.Ok (),image)) → (s.rewrite p o a old).isSome)
+
 /-- Stage 88 calls `write_eh_frame` for this link. -/
 structure Shipped (s : Stages ρ) (p : BaldStage.Program ρ) (o : Sections) (a : Addresses) (fr hd : Out)
     (par : bald_par.Par) (cache : bald_output_apply_eh.bald_input_cache_state.CacheRecorder (σ := σ)) (preserve : Bool)
@@ -73,9 +85,7 @@ structure Shipped (s : Stages ρ) (p : BaldStage.Program ρ) (o : Sections) (a :
   records : fr.addr = osec.addr ∧ fr.offset.val = place osec ∧ fr.size = osec.size
   index : hd.addr = hdr.addr ∧ hd.offset.val = place hdr ∧ hd.size.val = 12+8*layout.eh.fde_count.val
   settled : ∀ out : Image, a.finish ≤ (bytes out).length → Settled par cache out files layout osec hdr c
-  calls : ∀ old, a.finish ≤ old.size → ∃ out : Image, Is old (bytes out) ∧
-    (∀ new, s.rewrite p o a old = some new → ∃ image, bald_output_apply_eh.write_eh_frame par cache preserve out files layout = ok (.Ok (),image) ∧ Is new (bytes image)) ∧
-    ((∃ image, bald_output_apply_eh.write_eh_frame par cache preserve out files layout = ok (.Ok (),image)) → (s.rewrite p o a old).isSome)
+  calls : Calls_ (σ := σ) s p o a par cache preserve files layout
 
 variable {s : Stages ρ} {files : CoreLink.Files} {args : List String} {d : Demand} {raw : List ByteArray} {m : Match} {p : BaldStage.Program ρ}
   {sizes : List Nat} {o : Sections} {a : Addresses} {t : Target} {g : Plan}
@@ -177,7 +187,7 @@ theorem writer {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x
     omega
   have good (old new : ByteArray) (big : a.finish ≤ old.size) (fresh : Fresh o a old) (ran : s.rewrite p o a old = some new) :
       FrameClaims.Stored fr hd ps new ∧ (∀ r ∈ needed fr.addr.val hd.addr.val ps, r.Fits) ∧ FrameTouches.Writes o a old new := by
-    obtain ⟨out,isOut,goes,_⟩ := calls old big
+    obtain ⟨out,isOut,goes,_⟩ := calls.each_ old big (calls.most ran)
     obtain ⟨image,run,isImage⟩ := goes new ran
     have link : FrameStored.Link par cache out inputs layout osec hdr c ps := ⟨settled out (isOut.1 ▸ big),sourced⟩
     have within := link.room.inside
@@ -203,8 +213,8 @@ theorem writer {xs} (placed : Placed s files args d xs raw m p sizes o a t g) {x
   · intro old new big fresh ran
     obtain ⟨_,b,w⟩ := good old new big fresh ran
     exact ⟨w,b⟩
-  · intro old big reach
-    obtain ⟨out,isOut,_,back⟩ := calls old big
+  · intro old big few reach
+    obtain ⟨out,isOut,_,back⟩ := calls.each_ old big few
     exact back (FrameStored.completed ⟨settled out (isOut.1 ▸ big),sourced⟩ spread (by rw [← addrO,← addrE]; exact reach))
   · intro x' h _
     cases runtime.symm.trans h
@@ -245,7 +255,7 @@ theorem collected {xs} (placed : Placed s files args d xs raw m p sizes o a t g)
   obtain ⟨job,code,_⟩ := FrameApart.linked placed.understood.asks placed.linked runtime placed.planned.knows.selects
   have low := fun u hu => (functions placed job code solid u hu).2
   obtain ⟨settled,room⟩ : (∃ out : Image, Settled par cache out inputs layout osec hdr c) ∧ layout.eh.size.val ≤ osec.size.val := by
-    obtain ⟨out,isOut,_⟩ := ship.calls ⟨Array.replicate a.finish 0⟩ (by simp [ByteArray.size])
+    obtain ⟨out,isOut,_⟩ := ship.calls.each_ ⟨Array.replicate a.finish 0⟩ (by simp [ByteArray.size]) (by simpa [ByteArray.size] using ship.calls.fits)
     have settled := ship.settled out (by rw [← isOut.1]; simp [ByteArray.size])
     exact ⟨⟨out,settled⟩,by have := settled.room.inside; omega⟩
   obtain ⟨out,settled⟩ := settled
