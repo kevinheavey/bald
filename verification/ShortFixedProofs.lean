@@ -87,7 +87,7 @@ theorem fixed_of {b : ByteArray} (opened : File.open b c.places.startup = .ok c.
   · unfold Case.headers at headers
     dsimp only at headers
     simp only [Bool.and_eq_true] at headers
-    have visible := headers.1.1
+    have visible := headers.1.1.1
     rw [shared,Bool.false_or,List.any_eq_true] at visible
     obtain ⟨s,ms,yes⟩ := visible
     rw [reads.segments] at ms
