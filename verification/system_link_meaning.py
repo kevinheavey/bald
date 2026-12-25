@@ -194,7 +194,7 @@ def cases():
         yield f"relaxed-{mode}", {"relaxed.s": RELAXED}, [], [*MODES[mode], "-nostdlib"]
         yield f"numbered-{mode}", {"numbered.s": NUMBERED}, [], [*MODES[mode], "-nostdlib"]
     for mode in ("pie", "shared"):
-        yield f"noted-{mode}", {"noted.s": NOTED}, [], [*MODES[mode], "-nostdlib"]
+        yield f"neighbours-{mode}", {"noted.s": NOTED}, [], [*MODES[mode], "-nostdlib"]
     yield "headers", {"headers.s": HEADERS}, [], ["-shared", "-nostdlib", "-Wl,--eh-frame-hdr"]
     # The assembler writes a table for stack traces, which linkers join and sort. With IBT, the row of GNU ld 2.42 for `.plt.sec`
     # covers the start of the code behind it, too. Version 2.44 is right.
