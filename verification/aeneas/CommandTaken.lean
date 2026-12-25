@@ -187,32 +187,6 @@ theorem strip (n : String) (a : Str) :
 /-- The words that `listed` reads itself. -/
 def own_words : List String := ["-z","-m","-O0","-O1","-O2","-O3","-plugin","--dll"]
 
-/-- Only an empty -soname needs the other handlers. -/
-def sonames : List String := ["-soname","--soname","-h"]
-
-theorem loud_word {a : Str} (h : sonames.all (fun n => a ≠ lit n) = true) (next : Option Str) : empty_soname a next = ok false := by
-  have w1 : str "-soname" = lit "-soname" := str_lit (by decide +kernel)
-  have w2 : str "--soname" = lit "--soname" := str_lit (by decide +kernel)
-  have w3 : str "-h" = lit "-h" := str_lit (by decide +kernel)
-  simp only [sonames,List.all_cons,List.all_nil,Bool.and_true,Bool.and_eq_true,decide_eq_true_eq] at h
-  cases next with
-  | none => rfl
-  | some x =>
-    simp only [empty_soname,core.str.traits.PartialEqStr.eq,toStr_str,w1,w2,w3,h.1,h.2.1,h.2.2,core.str.Str.is_empty,bind_ok,
-      decide_false,Bool.false_eq_true,↓reduceIte,ite_self]
-
-theorem loud_value {x : Str} (a : Str) (h : x.val ≠ []) : empty_soname a (some x) = ok false := by
-  simp [empty_soname,core.str.Str.is_empty,h]
-
-theorem full_value {o x} {v : Str} (f : full o x = true) (t : Text v x) {a : Str}
-    (h : o ≠ .SharedName → sonames.all (fun n => a ≠ lit n) = true) : empty_soname a (some v) = ok false := by
-  by_cases e : o = .SharedName
-  · refine loud_value _ fun no => full_name f e ?_
-    have b := t.bytes
-    rw [no] at b
-    exact String.toByteArray_inj.mp (ByteArray.ext (Array.toList_inj.mp (by simpa using b)))
-  · exact loud_word (h e) _
-
 /-- `word` gives such a word to `choose`. -/
 def early (a : Str) : Bool :=
   a ≠ lit "-" && ([45#u8] : List Std.U8).isPrefixOf a.val && own_words.all (fun n => a ≠ lit n) && (after "-plugin-opt=" a).isNone
@@ -256,22 +230,20 @@ theorem dash (a : Str) : core.str.Str.starts_with core.str.pattern.PatternChar a
 theorem after_ok {α β : Type} {m : Result α} {x : α} {f : α → Result β} {r : Result β} (e : m = ok x) (k : f x = r) :
     m >>= f = r := by subst e; exact (bind_ok _ _).trans k
 
-theorem word_alone {a : Str} {next : Option Str} {b : Bald σ} (r : reaches a = true) {b'}
-    (loud : empty_soname a next = ok false) (h : Took a next.toList b next.toList b') : reading a next b = ok (packed 1#usize b') := by
+theorem word_alone {a : Str} {next : Option Str} {b : Bald σ} (r : reaches a = true) {b'} (h : Took a next.toList b next.toList b') : reading a next b = ok (packed 1#usize b') := by
   obtain ⟨r,q,q'⟩ := reaches_facts r
   obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := early_facts r
   simp [reading,packed,listed,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.1,lits.2.2.2.2.1,
     lits.2.2.2.2.2,dash,level_eq,strip,r1,r2,r3,r4,r5,r6,r7,r8,
-    choose_none q,ask_none q',loud,plain_took h]
+    choose_none q,ask_none q',plain_took h]
   cases next <;> simp
 
-theorem word_value {a x : Str} {b : Bald σ} (r : reaches a = true) {b'}
-    (loud : empty_soname a (some x) = ok false) (h : Took a [x] b [] b') : reading a (some x) b = ok (packed 2#usize b') := by
+theorem word_value {a x : Str} {b : Bald σ} (r : reaches a = true) {b'} (h : Took a [x] b [] b') : reading a (some x) b = ok (packed 2#usize b') := by
   obtain ⟨r,q,q'⟩ := reaches_facts r
   obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := early_facts r
   simp [reading,packed,listed,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.1,lits.2.2.2.2.1,
     lits.2.2.2.2.2,dash,level_eq,strip,r1,r2,r3,r4,r5,r6,r7,r8,
-    choose_none q,ask_none q',loud,plain_took (o := some x) (o' := none) h]
+    choose_none q,ask_none q',plain_took (o := some x) (o' := none) h]
 
 theorem starts_text (n : String) (a : Str) :
     core.str.Str.starts_with core.str.pattern.PatternStr a (lit n) = ok ((lit n).val.isPrefixOf a.val) := by
@@ -321,33 +293,6 @@ theorem whole_words : (∀ r ∈ scopes, reaches (lit r.1) = true) ∧ (∀ r �
   have all {α : Type} {rows : List (String × α)} (h : rows.all (alone ·.1) = true) : ∀ r ∈ rows, reaches (lit r.1) = true :=
     fun r m => whole_of (List.all_eq_true.mp h r m)
   refine ⟨all ?_,all ?_,all ?_,all ?_,all ?_,all ?_,all ?_⟩ <;> decide +kernel
-
-theorem loud_of {w : String} (h : (w.toByteArray.size ≤ 64 && !sonames.contains w) = true) :
-    sonames.all (fun n => lit w ≠ lit n) = true := by
-  simp only [Bool.and_eq_true,decide_eq_true_eq,Bool.not_eq_true',List.contains_eq_mem,decide_eq_false_iff_not] at h
-  have short : ∀ n ∈ sonames, n.toByteArray.size ≤ 64 := by decide +kernel
-  simp only [List.all_eq_true,decide_eq_true_eq]
-  exact fun n m e => h.2 ((lit_eq h.1 (short n m)).mp e ▸ m)
-
-theorem loud_words : (∀ r ∈ scopes, sonames.all (fun n => lit r.1 ≠ lit n) = true) ∧
-    (∀ r ∈ sections, sonames.all (fun n => lit r.1 ≠ lit n) = true) ∧
-    (∀ r ∈ removals, sonames.all (fun n => lit r.1 ≠ lit n) = true) ∧
-    (∀ r ∈ kinds, sonames.all (fun n => lit r.1 ≠ lit n) = true) ∧
-    (∀ r ∈ operands, sonames.all (fun n => lit r.1 ≠ lit n) = true) ∧
-    (∀ r ∈ settings, sonames.all (fun n => lit r.1 ≠ lit n) = true) ∧
-    ∀ r ∈ names, r.2 ≠ .SharedName → sonames.all (fun n => lit r.1 ≠ lit n) = true := by
-  have named_ : names.all (fun r => (r.2 matches .SharedName) || (r.1.toByteArray.size ≤ 64 && !sonames.contains r.1)) = true := by
-    decide +kernel
-  have all {α : Type} {rows : List (String × α)} (h : rows.all (fun r => r.1.toByteArray.size ≤ 64 && !sonames.contains r.1) = true) :
-      ∀ r ∈ rows, sonames.all (fun n => lit r.1 ≠ lit n) = true := fun r m => loud_of (List.all_eq_true.mp h r m)
-  refine ⟨all ?_,all ?_,all ?_,all ?_,all ?_,all ?_,fun r m ne => ?_⟩
-  rotate_right
-  · rcases Bool.or_eq_true _ _ ▸ List.all_eq_true.mp named_ r m with e | e
-    · refine (ne ?_).elim
-      revert e
-      cases r.2 <;> simp
-    · exact loud_of e
-  all_goals decide +kernel
 
 theorem word_machine {x : Str} {b : Bald σ} {common optimization}
     (made : bald_args_tables.machine.set x b.common b.optimization = ok (true,common,optimization)) :
@@ -787,12 +732,6 @@ theorem listed_none {a : Str} {w : String} (t : Text a w) (first : early a = tru
     refine ⟨?_,no fun n m => by simp only [tableWords,List.mem_append]; tauto⟩
     rw [← pick_lit short_requests,none_ fun n m => by simp only [tableWords,List.mem_append]; tauto]
     rfl
-  have loud := loud_word (a := a) (by
-    have := no (l := sonames) fun n m => by
-      have all : ∀ n ∈ sonames, n ∈ names.map (·.1) := by decide +kernel
-      have := all n m
-      simp only [tableWords,List.mem_append]; tauto
-    simpa using this) next
   have o : pick operands a = none := none_ fun n m => by simp only [tableWords,List.mem_append]; tauto
   have quiet_ := step_none c ⟨none_ fun n m => by simp only [tableWords,List.mem_append]; tauto,
       none_ fun n m => by simp only [tableWords,List.mem_append]; tauto,none_ fun n m => by simp only [tableWords,List.mem_append]; tauto,
@@ -803,7 +742,7 @@ theorem listed_none {a : Str} {w : String} (t : Text a w) (first : early a = tru
   obtain ⟨r1,r2,r3,r4,r5,r6,r7,r8⟩ := early_facts first
   simp [reading,packed,listed,core.str.traits.PartialEqStr.eq,toStr_str,lits.1,lits.2.1,lits.2.2.1,lits.2.2.2.1,lits.2.2.2.2.1,
     lits.2.2.2.2.2,dash,level_eq,strip,r1,r2,r3,r4,r5,r6,r7,r8,
-    choose_none q,ask_none q',loud,plain,show (⟨false,false⟩ : bald_args_plain.Grammar) = gnu from rfl,quiet_]
+    choose_none q,ask_none q',plain,show (⟨false,false⟩ : bald_args_plain.Grammar) = gnu from rfl,quiet_]
 
 /-- A long name can start with this word, or another program knows it. -/
 def completes (a : Str) : Bool := foreign.any (a = lit ·) || completions.any fun n => a.val.isPrefixOf (lit n).val
@@ -917,10 +856,10 @@ theorem glued_asked {o v : Str} {b : Bald σ} {s : State} (h : Carries s b) (ne 
 
 theorem glued_plain {o v : Str} {b b' : Bald σ} {s : State} (h : Carries s b) (ne : o ≠ lit "-m" ∧ o ≠ lit "-z")
     (far : (!choices.any (o = lit ·.1) && !bases.any (o = lit ·)) = true) (calm_ : (!askers.any (o = lit ·)) = true)
-    (known_ : (CommandTables.attached.any fun n => o = lit n) = true) (loud : empty_soname o (some v) = ok false)
+    (known_ : (CommandTables.attached.any fun n => o = lit n) = true)
     (took : Took o [v] b [] b') : gluing o v b = ok (stuck b') := by
   simp [gluing,glued,stuck,core.str.traits.PartialEqStr.eq,toStr_str,lits.2.1,lits.2.2.1,ne.1,ne.2,
-    unknown far,lld_none h,no_asker calm_,attached_lit,known_,loud,plain_took (o := some v) (o' := none) took]
+    unknown far,lld_none h,no_asker calm_,attached_lit,known_,plain_took (o := some v) (o' := none) took]
 
 /-- For a word with its value, `word` does what `glued` does. -/
 def finished (r : Bool × bald_args_state.InputState × bald_args_state.CommonState × alloc.vec.Vec bald_args_state.SavedInputState ×
@@ -1212,7 +1151,7 @@ theorem plugged {s : State} {b : Bald σ} {l} (h : Carries s b) (p : Plugged b.l
     old.visible.trans (congrArg (·.gc_keep_exported) e).symm,
     ⟨old.reports.1,(congrArg (·.gc_report) e).trans old.reports.2.1,old.reports.2.2⟩]
 
-theorem plugged_spare {b : Bald σ} {l} {k : Nat} (r : Spare b (k+1)) (p : Plugged b.link l) : Spare {b with link := l} k := by
+theorem plugged_spare {b : Bald σ} {l} {k m : Nat} (r : Spare b (k+1) m) (p : Plugged b.link l) : Spare {b with link := l} k m := by
   have less := r.less (Nat.le_succ k)
   have room := r.plugins
   obtain ⟨e,p1,p2⟩ := p
@@ -1221,19 +1160,14 @@ theorem plugged_spare {b : Bald σ} {l} {k : Nat} (r : Spare b (k+1)) (p : Plugg
   exact ⟨less.inputs,less.dirs,less.forced,by simp only; omega,by
     have same : l.args.ignore_unresolved = b.link.args.ignore_unresolved := congrArg (·.ignore_unresolved) e
     have asked : l.args.target_options = b.link.args.target_options := congrArg (·.target_options) e
+    refine ⟨?_,less.names.2⟩
     simp only [lengths,same,asked,reports]
-    exact less.names⟩
+    exact less.names.1⟩
 
 theorem option_word {α : Type} {rows : List (String × α)} (small : ∀ r ∈ rows, r.1.toByteArray.size ≤ 64)
     (all : ∀ r ∈ rows, reaches (lit r.1) = true) {w : String} {o : α} (m : (w,o) ∈ rows) {a : Str} (t : Text a w) : reaches a = true := by
   rw [known (small _ m) t]
   exact all _ m
-
-theorem loud_option {α : Type} {rows : List (String × α)} (small : ∀ r ∈ rows, r.1.toByteArray.size ≤ 64)
-    (all : ∀ r ∈ rows, sonames.all (fun n => lit r.1 ≠ lit n) = true) {w : String} {o : α} (m : (w,o) ∈ rows) {a : Str}
-    (t : Text a w) (next : Option Str) : empty_soname a next = ok false := by
-  rw [known (small _ m) t]
-  exact loud_word (all _ m) _
 
 /-- Facts about each long name that can have its value after `=`. -/
 theorem glue_facts :
@@ -1266,14 +1200,20 @@ theorem reads_alike {a a' : Str} {args : List Str} {b b' : Bald σ} (same : ∀ 
     rw [e] at rest ⊢
     exact rest
 
+/-- How many names of archives the words can hold: one for each word, and one more for each separator. -/
+def weigh (words : List String) : Nat := (words.map fun w => 1 + CommandArchives.parting w).sum
+
+theorem weigh_cons (w : String) (ws : List String) : weigh (w::ws) = 1 + CommandArchives.parting w + weigh ws := rfl
+
+local macro "weighs" : tactic => `(tactic| (simp only [weigh_cons] at *; omega))
+
 set_option maxHeartbeats 8000000 in
 /-- Bald takes every covered line that the reference takes, and both then hold the same inputs and options.
 `raw` is the line itself, and `words` has each value in a word of its own. -/
-theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args : List Str} {s t : State} {b : Bald σ}
-   , List.Forall₂ Text args raw → parse s words = .ok t → Carries s b → Spare b words.length →
+theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args : List Str} {s t : State} {b : Bald σ} {m : Nat},
+    List.Forall₂ Text args raw → parse s words = .ok t → Carries s b → Spare b words.length m → (_ : weigh words ≤ m := by weighs) →
     ∃ b', Reads args b b' ∧ Carries t b' ∧ t.groups = [] := by
   obtain ⟨w1,w2,w3,w4,w5,w6,w7⟩ := whole_words
-  obtain ⟨v1,v2,v3,v4,v5,v6,v7⟩ := loud_words
   obtain ⟨z1,z2,_,z4,z5⟩ := short_words
   have z3 : ∀ r ∈ kinds, r.1.toByteArray.size ≤ 64 := by simp only [kinds,List.forall_mem_cons]; decide +kernel
   have z6 : ∀ r ∈ settings, r.1.toByteArray.size ≤ 64 := by simp only [settings,List.forall_mem_cons]; decide +kernel
@@ -1288,19 +1228,19 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
       pick_text (fun r m => (short_words.2.2.2.1 r m).trans max) h,
       pick_text (fun r m => (short_words.2.2.2.2 r m).trans max) h,
       pick_text (fun r m => (z6 r m).trans max) h,pick_text (fun r m => (z7 r m).trans max) h⟩
-  have own {b : Bald σ} {s u : State} {w x : String} {o} {v : Str} {n : String} {k : Nat} (look : operands.lookup w = some o) (value : Text v x)
-      (h : Carries s b) (r : Spare b (k+1+1)) (want : wanted o (noted s n) x = .ok u) :
-      ∃ c, Took (lit w) [v] b [] c ∧ Carries u c ∧ Spare c k := by
+  have own {b : Bald σ} {s u : State} {w x : String} {o} {v : Str} {n : String} {k m : Nat} (look : operands.lookup w = some o) (value : Text v x)
+      (h : Carries s b) (r : Spare b (k+1+1) m) (want : wanted o (noted s n) x = .ok u) :
+      ∃ c, Took (lit w) [v] b [] c ∧ Carries u c ∧ Spare c k m := by
     obtain ⟨p1,p2,p3,p5,p6,p7⟩ := value_only (lookup_mem look)
     obtain ⟨q1,q2,q3,q4,q5,q6,q7⟩ := picks (text_lit (z4 _ (lookup_mem look)))
     exact took_value (ws := []) (noted_carries h n) (r.less (Nat.le_succ _)) (q1.trans p1) (q2.trans p2) (q3.trans p5) (q5.trans p3) (q6.trans p6) (q7.trans p7) (q4.trans look) value want
-  have ownName {b : Bald σ} {s u : State} {w x : String} {o} {a v : Str} {n : String} {k : Nat} {ws : List Str}
-      (look : names.lookup w = some o) (f : full o x = true) (text : Text a w) (value : Text v x) (h : Carries s b) (r : Spare b (k+1))
-      (want : taken o (noted s n) x = .ok u) : ∃ c, Took a (v::ws) b ws c ∧ Carries u c ∧ Spare c k := by
+  have ownName {b : Bald σ} {s u : State} {w x : String} {o} {a v : Str} {n : String} {k m : Nat} {ws : List Str}
+      (look : names.lookup w = some o) (text : Text a w) (value : Text v x) (h : Carries s b) (r : Spare b (k+1) m)
+      (want : taken o (noted s n) x = .ok u) : ∃ c, Took a (v::ws) b ws c ∧ Carries u c ∧ Spare c k m := by
     obtain ⟨p1,p2,p3,p4,p5⟩ := named_only (lookup_mem look)
     obtain ⟨q1,q2,_,q4,q5,q6,q7⟩ := picks text
     exact took_named (noted_carries h n) r (q1.trans p1) (q2.trans p2) (q5.trans p3) (free_none (q4.trans p4))
-      (q6.trans p5) (q7.trans look) value (full_name f) want
+      (q6.trans p5) (q7.trans look) value want
   have run_path {s u : State} {b : Bald σ} {x : String} (h : Carries s b) (e : ran s x = .ok u) :
       ∃ s0 : State, Carries s0 b ∧ taken .RunPath (noted s0 "just-symbols") x = .ok u := by
     refine ⟨{s with separate := s.separate ++ [x]},?_,?_⟩
@@ -1318,7 +1258,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     exact glue_facts.2.1 (w,rows) (lookup_mem option)
   induction spelled with
   | nil =>
-    rintro args s t b ⟨⟩ e h r
+    rintro args s t b most ⟨⟩ e h r _
     simp only [parse] at e
     split at e
     · exact (invalid_not e).elim
@@ -1326,7 +1266,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
       cases e
       exact ⟨b,reads_none,h,by simpa using empty⟩
   | @file w _ _ file _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     rw [read_file _ file] at e
     obtain ⟨x,v,made,pushed,inputs,room⟩ := push_ok' h.inputs r.inputs true (.file text file)
     have same : Carries (s.add w) {b with input := {b.input with inputs := v}} :=
@@ -1336,7 +1276,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     refine ⟨b',reads_one (word_file (i := {b.input with inputs := v}) (file_word text file) ?_) run,rest⟩
     simp [bald_args_state.InputState.push_file,show alloc.borrow.CowStr.from _ = ok (.Borrowed _) from rfl,made,pushed]
   | scope look _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨n,read⟩ := read_scope (lookup_mem look)
     rw [read] at e
     obtain ⟨u,change_,e⟩ := then_ok e
@@ -1346,9 +1286,9 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
       ⟨room,by simp only [dirs]; exact (r.less (Nat.le_succ _)).dirs,(r.less (Nat.le_succ _)).forced,(r.less (Nat.le_succ _)).plugins,
       (r.less (Nat.le_succ _)).names⟩
     have o := option_word z1 w1 (lookup_mem look) text
-    exact ⟨b',reads_one (word_alone o (loud_option z1 v1 (lookup_mem look) text _) (took_scope ((picks text).1.trans look) eq)) run,rest⟩
+    exact ⟨b',reads_one (word_alone o (took_scope ((picks text).1.trans look) eq)) run,rest⟩
   | @kept w o _ _ look _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨n,read⟩ := read_section (lookup_mem look)
     rw [read] at e
     have h := noted_carries h n
@@ -1367,10 +1307,10 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
         cases on <;> rfl
     obtain ⟨b',run,rest⟩ := ih texts e same ⟨less.inputs,less.dirs,less.forced,less.plugins,by cases o <;> exact less.names⟩
     have o := option_word z2 w2 (lookup_mem look) text
-    exact ⟨b',reads_one (word_alone o (loud_option z2 v2 (lookup_mem look) text _) (took_section ((picks text).1.trans (section_only (lookup_mem look)))
+    exact ⟨b',reads_one (word_alone o (took_section ((picks text).1.trans (section_only (lookup_mem look)))
       ((picks text).2.1.trans look))) run,rest⟩
   | @removal w o _ _ look _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨n,read⟩ := read_removal (lookup_mem look)
     rw [read] at e
     have h := noted_carries h n
@@ -1380,9 +1320,9 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨g,mode,_⟩ := h.kind
     obtain ⟨b',run,rest⟩ := ih texts e (removed_carries h o) ⟨less.inputs,less.dirs,less.forced,by cases o <;> exact less.plugins,by cases o <;> exact less.names⟩
     have o := option_word z5 w3 (lookup_mem look) text
-    exact ⟨b',reads_one (word_alone o (loud_option z5 v3 (lookup_mem look) text _) (took_removal (q1.trans p1) (q2.trans p2) (q5.trans look) mode h.elf.1)) run,rest⟩
+    exact ⟨b',reads_one (word_alone o (took_removal (q1.trans p1) (q2.trans p2) (q5.trans look) mode h.elf.1)) run,rest⟩
   | kind look _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨n,read⟩ := read_kind (lookup_mem look)
     rw [read] at e
     obtain ⟨c,want,e⟩ := then_ok e
@@ -1394,9 +1334,9 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
       (q3.trans p4) plain want
     obtain ⟨b',run,rest⟩ := ih texts e same spare
     have o := option_word z3 w4 (lookup_mem look) text
-    exact ⟨b',reads_one (word_alone o (loud_option z3 v4 (lookup_mem look) text _) took) run,rest⟩
+    exact ⟨b',reads_one (word_alone o took) run,rest⟩
   | value look _ ih =>
-    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
+    rintro _ s t b most (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r fits
     obtain ⟨n,read⟩ := read_value (lookup_mem look)
     rw [read] at e
     obtain ⟨u,want,e⟩ := then_ok e
@@ -1405,9 +1345,9 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨c,took,same,spare⟩ := took_value (ws := []) (noted_carries h n) (r.less (Nat.le_succ _)) (q1.trans p1) (q2.trans p2) (q3.trans p5) (q5.trans p3) (q6.trans p6) (q7.trans p7) (q4.trans look) value want
     obtain ⟨b',run,rest⟩ := ih texts e same spare
     have o := option_word z4 w5 (lookup_mem look) text
-    exact ⟨b',reads_two (word_value o (loud_option z4 v5 (lookup_mem look) text _) took) run,rest⟩
+    exact ⟨b',reads_two (word_value o took) run,rest⟩
   | @keyword w _ _ _ row _ ih =>
-    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
+    rintro _ s t b most (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r fits
     rw [read_keyword row] at e
     obtain ⟨z,made,same,spare⟩ := CommandKeywords.set_keyword
       (s := (noted s "z").link fun j => {j with given := j.given ++ ["-z " ++ (cut w).1]}) row value
@@ -1415,13 +1355,13 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨b',run,rest⟩ := ih texts e same spare
     exact ⟨b',reads_two (known (by decide +kernel) text ▸ word_keyword (b := b) made) run,rest⟩
   | machine row _ ih =>
-    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
+    rintro _ s t b most (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r fits
     rw [read_machine (lookup_mem row)] at e
     obtain ⟨common,optimization,made,same,room⟩ := set_machine (lookup_mem row) value (noted_carries h _)
     obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_add_right _ 2)))
     exact ⟨b',reads_two (known (by decide +kernel) text ▸ word_machine made) run,rest⟩
   | setting look _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨n,read⟩ := read_setting (lookup_mem look)
     rw [read] at e
     obtain ⟨p1,p2,p3,p4⟩ := setting_only (lookup_mem look)
@@ -1430,18 +1370,18 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
       (free_none (q4.trans p4)) (q6.trans look)
     obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_succ _)))
     have o := option_word z6 w6 (lookup_mem look) text
-    exact ⟨b',reads_one (word_alone o (loud_option z6 v6 (lookup_mem look) text _) took) run,rest⟩
-  | named look f _ ih =>
-    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
+    exact ⟨b',reads_one (word_alone o took) run,rest⟩
+  | named look _ ih =>
+    rintro _ s t b most (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r fits
     obtain ⟨n,read⟩ := read_named (lookup_mem look)
     rw [read] at e
     obtain ⟨u,want,e⟩ := then_ok e
-    obtain ⟨c,took,same,spare⟩ := ownName look f text value h (r.less (Nat.le_succ _)) want
+    obtain ⟨c,took,same,spare⟩ := ownName look text value h (r.less (Nat.le_succ _)) want
     obtain ⟨b',run,rest⟩ := ih texts e same spare
     have o := option_word z7 w7 (lookup_mem look) text
-    exact ⟨b',reads_two (word_value o (full_value f value fun ne => by rw [known (z7 _ (lookup_mem look)) text]; exact v7 _ (lookup_mem look) ne) took) run,rest⟩
+    exact ⟨b',reads_two (word_value o took) run,rest⟩
   | level row _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     rw [read_level row] at e
     have small : ∀ w ∈ levels, w.toByteArray.size ≤ 64 := by decide +kernel
     obtain ⟨n,m,one⟩ := word_level row (next := _) (b := b)
@@ -1452,19 +1392,19 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
       ⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩
     exact ⟨b',reads_one (known (small _ row) text ▸ one) run,rest⟩
   | plugin _ ih =>
-    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
+    rintro _ s t b most (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r fits
     rw [read_plugin] at e
     obtain ⟨l,one,same⟩ := word_plugin value h (by have := r.plugins; simp only [List.length_cons] at this; omega)
     obtain ⟨b',run,rest⟩ := ih texts e (plugged (noted_carries h _) same) (plugged_spare (r.less (Nat.le_succ _)) same)
     exact ⟨b',reads_two (known (by decide +kernel) text ▸ one) run,rest⟩
   | hint _ _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     rw [read_hint] at e
     obtain ⟨l,one,same⟩ := word_hint text h (by have := r.plugins; simp only [List.length_cons] at this; omega)
     obtain ⟨b',run,rest⟩ := ih texts e (plugged (noted_carries h _) same) (plugged_spare r same)
     exact ⟨b',reads_one one run,rest⟩
   | @long w o x _ _ look named _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨n,read⟩ := read_value (lookup_mem look)
     rw [read] at e
     obtain ⟨u,want,e⟩ := then_ok e
@@ -1473,9 +1413,9 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨c,took,same,spare⟩ := own look value h r want
     obtain ⟨b',run,rest⟩ := ih texts e same spare
     obtain ⟨k1,k2,k3,k4⟩ := (glue_facts.1 w named).2.2.2
-    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h k1 k2 k3 k4 (loud_word (v5 _ (lookup_mem look)) _) took)) run,rest⟩
+    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h k1 k2 k3 k4 took)) run,rest⟩
   | @choice w x c _ _ look _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨n,read⟩ := read_choice look
     rw [read] at e
     obtain ⟨u,want,e⟩ := then_ok e
@@ -1486,7 +1426,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_succ _)))
     exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_choice ne (chosen_value (b := b) look value made))) run,rest⟩
   | request look _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨n,read⟩ := CommandRequests.read_request (lookup_mem look)
     rw [read] at e
     obtain ⟨_,want,e⟩ := then_ok e
@@ -1500,12 +1440,13 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨first,q⟩ := facts _ (lookup_mem look)
     refine ⟨b',reads_one (word_ask first q ?_ (by simp)) run,rest⟩
     simp [ask,lld_none h,parse_request,picked,made]
-  | @asked w x _ _ named fine _ ih =>
-    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
+  | @asked w x _ ws named fine _ ih =>
+    rintro _ s t b most (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r fits
     obtain ⟨n,read⟩ := CommandRequests.read_asked named
     rw [(read _ _ _ fine).1] at e
     obtain ⟨u,want,e⟩ := then_ok e
-    obtain ⟨dynamic,made,same,room⟩ := CommandRequests.set_asked named value fine (noted_carries h n) (r.less (Nat.le_succ _)) want
+    obtain ⟨dynamic,made,same,room⟩ := CommandRequests.set_asked named value fine (free := weigh ws) (noted_carries h n)
+      ((r.less (Nat.le_succ _)).fewer (by weighs)) want
     obtain ⟨b',run,rest⟩ := ih texts e same room
     have facts : ∀ w ∈ askers, early (lit w) = true ∧ quiet (lit w) = true ∧ w.toByteArray.size ≤ 64 ∧
         (!requests.any (lit w = lit ·.1)) = true := by decide +kernel
@@ -1518,20 +1459,21 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     refine ⟨b',reads_two (word_ask first q ?_ (by simp)) run,rest⟩
     unfold ask
     simp [lld_none h,parse_request,none_,made]
-  | @equal w x _ _ named fine _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+  | @equal w x _ ws named fine _ ih =>
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨n,read⟩ := CommandRequests.read_asked named
     rw [(read _ _ _ fine).1] at e
     obtain ⟨u,want,e⟩ := then_ok e
     obtain ⟨f1,f2,f3,ne,q⟩ := glue_facts.2.2.1 w named
     obtain ⟨free,single,v,cutting,value⟩ := glue_long f1 f2 text h
     rw [f3] at cutting
-    obtain ⟨dynamic,made,same,room⟩ := CommandRequests.set_asked named value fine (noted_carries h n) (r.less (Nat.le_refl _)) want
+    obtain ⟨dynamic,made,same,room⟩ := CommandRequests.set_asked named value fine (free := weigh ws) (noted_carries h n)
+      ((r.less (Nat.le_refl _)).fewer (by weighs)) want
     obtain ⟨b',run,rest⟩ := ih texts e same (room.less (Nat.le_succ _))
     rw [str_lit f2.1] at made
     exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_asked h ne q made)) run,rest⟩
   | @identity x id _ _ read' _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     rw [CommandIdentity.read_identity _ _ _ read'] at e
     obtain ⟨f1,f2,f3,ne⟩ := glue_facts.2.2.2.1
     obtain ⟨free,single,v,cutting,value⟩ := glue_long f1 f2 text h
@@ -1541,7 +1483,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     rw [str_lit (by decide +kernel)] at made
     exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_choice ne made)) run,rest⟩
   | @base w x n' _ _ named read' _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨n,read⟩ := read_base named
     have from_ := noted_carries h n
     rw [(read _ _ _).2] at e
@@ -1555,7 +1497,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_succ _)))
     exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_choice ne (chosen made))) run,rest⟩
   | @away w x n' _ _ named read' _ ih =>
-    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
+    rintro _ s t b most (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r fits
     obtain ⟨n,read⟩ := read_base named
     have from_ := noted_carries h n
     rw [(read _ _ _).2] at e
@@ -1574,7 +1516,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
       str_lit (w := "--icf") (by decide +kernel),str_lit (w := "--sort-common") (by decide +kernel),
       str_lit (w := "--package-metadata") (by decide +kernel),str_lit (w := "--demangle") (by decide +kernel),n1,n2,n3,n4,n5,chosen made]
   | @divided w x c _ _ look apart_ _ ih =>
-    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
+    rintro _ s t b most (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r fits
     obtain ⟨n,read⟩ := read_choice look
     rw [read] at e
     obtain ⟨u,want,e⟩ := then_ok e
@@ -1589,20 +1531,20 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     simp [core.str.traits.PartialEqStr.eq,toStr_str,str_lit (w := "--build-id") (by decide +kernel),
       str_lit (w := "--icf") (by decide +kernel),str_lit (w := "--sort-common") (by decide +kernel),
       str_lit (w := "--package-metadata") (by decide +kernel),str_lit (w := "--demangle") (by decide +kernel),n1,n2,n3,n4,n5,chosen_value look value made]
-  | @apart w o x _ _ look f known_ _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+  | @apart w o x _ _ look known_ _ ih =>
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨n,read⟩ := read_named (lookup_mem look)
     rw [read] at e
     obtain ⟨u,want,e⟩ := then_ok e
     obtain ⟨f1,f2,f3,k1,k2,k3,k4⟩ := glue_facts.2.2.2.2.2 w known_
     obtain ⟨free,single,v,cutting,value⟩ := glue_long f1 f2 text h
     rw [f3] at cutting
-    obtain ⟨c,took,same,spare⟩ := ownName (ws := []) look f (text_lit (z7 _ (lookup_mem look))) value h
+    obtain ⟨c,took,same,spare⟩ := ownName (ws := []) look (text_lit (z7 _ (lookup_mem look))) value h
       (r.less (Nat.le_succ _)) want
     obtain ⟨b',run,rest⟩ := ih texts e same spare
-    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h k1 k2 k3 k4 (full_value f value (v7 _ (lookup_mem look))) took)) run,rest⟩
+    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h k1 k2 k3 k4 took)) run,rest⟩
   | @short w o x _ _ look named some_ free _ _ _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨n,read⟩ := read_value (lookup_mem look)
     rw [read] at e
     obtain ⟨u,want,e⟩ := then_ok e
@@ -1614,25 +1556,25 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     have facts : ∀ w ∈ letters, (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z") ∧ (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true ∧
         (!askers.any (lit w = lit ·)) = true ∧ (CommandTables.attached.any fun n => lit w = lit n) = true := by decide +kernel
     obtain ⟨k1,k2,k3,k4⟩ := facts w named
-    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h k1 k2 k3 k4 (loud_word (v5 _ (lookup_mem look)) _) took)) run,rest⟩
-  | @tight w o x _ _ named look f some_ free _ _ _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h k1 k2 k3 k4 took)) run,rest⟩
+  | @tight w o x _ _ named look some_ free _ _ _ ih =>
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨n,read⟩ := read_named (lookup_mem look)
     rw [read] at e
     obtain ⟨u,want,e⟩ := then_ok e
     have facts : ∀ w ∈ ["-y","-P","-F"], w ∈ glueing ∧ tabled w = (aliases.lookup w).getD w := by decide +kernel
     obtain ⟨free,single,v,cutting,value⟩ := glue_short (facts w named).1 some_ free text h
     rw [(facts w named).2] at cutting
-    obtain ⟨c,took,same,spare⟩ := ownName (ws := []) look f (text_lit (z7 _ (lookup_mem look))) value h
+    obtain ⟨c,took,same,spare⟩ := ownName (ws := []) look (text_lit (z7 _ (lookup_mem look))) value h
       (r.less (Nat.le_succ _)) want
     obtain ⟨b',run,rest⟩ := ih texts e same spare
     have facts : ∀ w ∈ ["-y","-P","-F"], let w := (aliases.lookup w).getD w
         (lit w ≠ lit "-m" ∧ lit w ≠ lit "-z") ∧ (!choices.any (lit w = lit ·.1) && !bases.any (lit w = lit ·)) = true ∧
         (!askers.any (lit w = lit ·)) = true ∧ (CommandTables.attached.any fun n => lit w = lit n) = true := by decide +kernel
     obtain ⟨k1,k2,k3,k4⟩ := facts w named
-    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h k1 k2 k3 k4 (full_value f value (v7 _ (lookup_mem look))) took)) run,rest⟩
+    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h k1 k2 k3 k4 took)) run,rest⟩
   | @key w _ _ _ row some_ free _ _ _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     rw [read_keyword row] at e
     obtain ⟨free,single,v,cutting,value⟩ := glue_short (w := "-z") (by decide +kernel) some_ free text h
     obtain ⟨z,made,same,spare⟩ := CommandKeywords.set_keyword
@@ -1642,7 +1584,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     rw [show tabled "-z" = "-z" by decide +kernel] at cutting
     exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_key made)) run,rest⟩
   | @folder x _ _ some_ free _ _ _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     rw [read_runpath rfl] at e
     obtain ⟨u,want,e⟩ := then_ok e
     obtain ⟨s0,h0,want⟩ := run_path h want
@@ -1650,19 +1592,19 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨_,_,_,k1,k2,k3,k4⟩ := glue_facts.2.2.2.2.2 "--rpath" (by decide +kernel)
     obtain ⟨free,single,v,cutting,value⟩ := glue_short (w := "-R") (by decide +kernel) some_ free text h
     rw [show tabled "-R" = "--rpath" by decide +kernel] at cutting
-    obtain ⟨c,took,same,spare⟩ := ownName (ws := []) look rfl (text_lit (z7 _ (lookup_mem look))) value h0
+    obtain ⟨c,took,same,spare⟩ := ownName (ws := []) look (text_lit (z7 _ (lookup_mem look))) value h0
       (r.less (Nat.le_succ _)) want
     obtain ⟨b',run,rest⟩ := ih texts e same spare
-    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h0 k1 k2 k3 k4 (full_value (o := .RunPath) rfl value fun _ => by decide +kernel) took)) run,rest⟩
+    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h0 k1 k2 k3 k4 took)) run,rest⟩
   | emulation row _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     rw [read_machine (lookup_mem row)] at e
     obtain ⟨free,single,v,cutting,value⟩ := glue_target row text h
     obtain ⟨common,optimization,made,same,room⟩ := set_machine (lookup_mem row) value (noted_carries h _)
     obtain ⟨b',run,rest⟩ := ih texts e same (room _ (r.less (Nat.le_add_right _ 2)))
     exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_target made)) run,rest⟩
   | @package x _ _ _ _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     rw [read_package] at e
     obtain ⟨u,want,e⟩ := then_ok e
     obtain ⟨f1,f2,f3,ne⟩ : pairing "--package-metadata" = true ∧ ("--package-metadata".toByteArray.size ≤ 64 ∧
@@ -1675,13 +1617,13 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     obtain ⟨b',run,rest⟩ := ih texts e same ⟨less.inputs,less.dirs,less.forced,less.plugins,less.names⟩
     exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_choice ne made)) run,rest⟩
   | @runpath d x _ _ row _ ih =>
-    rintro _ s t b (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r
+    rintro _ s t b most (_ | ⟨text,_ | ⟨value,texts⟩⟩) e h r fits
     rw [read_runpath rfl] at e
     obtain ⟨u,want,e⟩ := then_ok e
     obtain ⟨s0,h0,want⟩ := run_path h want
     have look : names.lookup "--rpath" = some .RunPath := rfl
     have text' := text_lit (z7 _ (lookup_mem look))
-    obtain ⟨c,took,same,spare⟩ := ownName look rfl text' value h0 (r.less (Nat.le_succ _)) want
+    obtain ⟨c,took,same,spare⟩ := ownName look text' value h0 (r.less (Nat.le_succ _)) want
     obtain ⟨b',run,rest⟩ := ih texts e same spare
     have o := option_word z7 w7 (lookup_mem look) text'
     have small : ∀ r ∈ runpaths, r.1.toByteArray.size ≤ 64 := by decide +kernel
@@ -1689,9 +1631,9 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
       have : ∀ r ∈ runpaths, doubles.lookup r.1 = some "--rpath" := by decide +kernel
       exact this _ (lookup_mem row)
     rw [known (small _ (lookup_mem row)) text]
-    exact ⟨b',reads_double wide h (reads_two (word_value o (full_value (o := .RunPath) rfl value fun _ => by decide +kernel) took) run),rest⟩
+    exact ⟨b',reads_double wide h (reads_two (word_value o took) run),rest⟩
   | @running x _ _ size _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     rw [read_runpath rfl] at e
     obtain ⟨u,want,e⟩ := then_ok e
     obtain ⟨s0,h0,want⟩ := run_path h want
@@ -1701,12 +1643,12 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
         tabled "--just-symbols" = "--rpath" := by decide +kernel
     obtain ⟨free,single,v,cutting,value⟩ := glue_long facts.1 facts.2.1 text h
     rw [facts.2.2] at cutting
-    obtain ⟨c,took,same,spare⟩ := ownName (ws := []) look rfl (text_lit (z7 _ (lookup_mem look))) value h0
+    obtain ⟨c,took,same,spare⟩ := ownName (ws := []) look (text_lit (z7 _ (lookup_mem look))) value h0
       (r.less (Nat.le_succ _)) want
     obtain ⟨b',run,rest⟩ := ih texts e same spare
-    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h0 k1 k2 k3 k4 (full_value (o := .RunPath) rfl value fun _ => by decide +kernel) took)) run,rest⟩
+    exact ⟨b',reads_glued (word_glued (free _) single cutting (glued_plain h0 k1 k2 k3 k4 took)) run,rest⟩
   | @joined d w x _ _ row long pair size _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨p1,p2,p3,p4,p5,p6⟩ := pair_facts _ (lookup_mem row) long pair
     obtain ⟨free,single,v,cutting,value⟩ := glue_long p1 p2 text h
     have twin := text_str (w := w ++ "=" ++ x) (by rw [U32.max_eq]; omega)
@@ -1718,7 +1660,7 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
     exact ⟨b',reads_alike (fun next => by
       rw [word_split (free _) single cutting,word_split (free' _) single' cutting']) run,rest⟩
   | @dashed d w _ _ row _ _ ih =>
-    rintro _ s t b (_ | ⟨text,texts⟩) e h r
+    rintro _ s t b most (_ | ⟨text,texts⟩) e h r fits
     obtain ⟨one,two⟩ := double_facts.2.1 _ (lookup_mem (in_table row))
     obtain ⟨b',run,rest⟩ := ih (.cons (text_lit two) texts) e h r
     rw [known one text]
@@ -1727,10 +1669,11 @@ theorem runs {raw words : List String} (spelled : Spelled raw words) : ∀ {args
 /-- **`words::read`.** On a covered line that the reference accepts, Bald's own loop reads every word, so
 that nothing is left for the general parser. -/
 theorem read_all {raw words : List String} (spelled : Spelled raw words) {line : Slice Str} (texts : List.Forall₂ Text line.val raw)
-    {s t : State} (accepted : parse s words = .ok t) {b : Bald σ} (h : Carries s b) (r : Spare b words.length) :
+    {s t : State} (accepted : parse s words = .ok t) {b : Bald σ} (h : Carries s b) {m : Nat} (r : Spare b words.length m)
+    (fits : weigh words ≤ m) :
     ∃ b' n, read line b.input b.stack b.common b.layout b.link b.dynamic b.macho b.optimization = ok (packed n b') ∧
       n.val = line.val.length ∧ Carries t b' ∧ t.groups = [] := by
-  obtain ⟨b',run,rest⟩ := runs spelled texts accepted h r
+  obtain ⟨b',run,rest⟩ := runs spelled texts accepted h r fits
   obtain ⟨n,all,eq⟩ := reads_loop run line 0#usize rfl (Nat.zero_le _)
   exact ⟨b',n,by unfold bald_args_plain.words.read bald_args_plain.words.read_line; exact after_ok eq rfl,all,rest⟩
 
