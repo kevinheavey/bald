@@ -3,8 +3,10 @@ pub mod got;
 pub mod lld;
 use bald_input_types::{FileId, FileRef, GlobalId, InputSymbolId, SectionId};
 use bald_iplt_table::{IpltSlotId, IpltTable};
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::Resolution;
 use rustc_hash::{FxHashMap, FxHashSet};
+/// All names of an IFUNC whose stub is the address of one of them get this address, and are
+/// ordinary functions from then on.
 pub fn canonicalize(
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
@@ -14,78 +16,184 @@ pub fn canonicalize(
 ) {
     // LLD evaluates aliases after canonicalizing directly referenced IFUNCs.
     // Reuse the original slot: an alias must never acquire a second address.
-    if !iplt.canonical.is_empty() {
-        let mut aliased_canonical = false;
-        let mut canonical_globals = 0;
-        for &target in &iplt.canonical {
-            if let bald_got_key::GotTarget::Global(id) = target
-                && let Definition::Section(origin) = resolution.globals[id.index()].def
-            {
-                global_flags[id.index()] &= !bald_reloc_scan::GF_IFUNC;
-                canonical_globals += 1;
-                aliased_canonical |= !lld && !owns_definition(files, resolution, id, origin);
-            }
+    if iplt.canonical.is_empty() {
+        return;
+    }
+    let known = settle(files, resolution, &iplt.canonical, global_flags, lld);
+    // Ordinary canonical definitions already own their slot. Only a second
+    // spelling of a definition needs an origin index. If a directly used
+    // spelling is itself an alias, retain the full slot-unification walk.
+    let mut definitions =
+        if known.second_name { Some(definition_slots(files, resolution, iplt, known.globals, lld)) } else { None };
+    share_definitions((files, resolution, lld), &known, &mut definitions, iplt, global_flags);
+    let aliases = script_aliases(resolution);
+    if !aliases.is_empty() {
+        share_script_names(aliases, iplt, global_flags);
+    }
+}
+
+/// The stub is the address of the name, which is an ordinary function from then on.
+#[inline(always)]
+fn make_ordinary(global_flags: &mut [u8], id: GlobalId) {
+    global_flags[id.index()] &= !bald_reloc_scan::GF_IFUNC;
+}
+
+/// The symbol of an input that defines the name.
+#[inline(always)]
+fn section_of(resolution: &Resolution<'_>, id: GlobalId) -> Option<InputSymbolId> {
+    resolution.globals[id.index()].def.section()
+}
+
+/// How many globals with a definition have a stub as their address, and whether one of them is a
+/// second name of its definition.
+struct Settled {
+    globals: usize,
+    second_name: bool,
+}
+
+/// The names whose stub is their address are ordinary functions.
+#[inline(always)]
+fn settle(
+    files: &[FileRef<'_>],
+    resolution: &Resolution<'_>,
+    canonical: &FxHashSet<bald_got_key::GotTarget>,
+    global_flags: &mut [u8],
+    lld: bool,
+) -> Settled {
+    let mut known = Settled { globals: 0, second_name: false };
+    for &target in canonical {
+        if let bald_got_key::GotTarget::Global(id) = target
+            && let Some(origin) = section_of(resolution, id)
+        {
+            make_ordinary(global_flags, id);
+            known.globals += 1;
+            known.second_name |= renamed(files, resolution, id, origin, lld);
         }
-        // Ordinary canonical definitions already own their slot. Only a second
-        // spelling of a definition needs an origin index. If a directly used
-        // spelling is itself an alias, retain the full slot-unification walk.
-        let mut definitions =
-            aliased_canonical.then(|| definition_slots(files, resolution, iplt, canonical_globals, lld));
-        for (index, global) in resolution.globals.iter().enumerate() {
-            let Definition::Section(origin) = global.def else { continue };
+    }
+    known
+}
+
+/// Whether GNU ld's rules let the name take the slot of another one.
+#[inline(always)]
+fn renamed(
+    files: &[FileRef<'_>],
+    resolution: &Resolution<'_>,
+    id: GlobalId,
+    origin: InputSymbolId,
+    lld: bool,
+) -> bool {
+    !lld && !owns_definition(files, resolution, id, origin)
+}
+
+/// Give the other names of these definitions the same slot. `definitions` may already have the slots.
+#[inline(always)]
+fn share_definitions(
+    (files, resolution, lld): (&[FileRef<'_>], &Resolution<'_>, bool),
+    known: &Settled,
+    definitions: &mut Option<FxHashMap<InputSymbolId, IpltSlotId>>,
+    iplt: &mut IpltTable,
+    global_flags: &mut [u8],
+) {
+    for (index, global) in resolution.globals.iter().enumerate() {
+        if let Some(origin) = global.def.section() {
             let id = GlobalId::from_usize_unchecked(index);
-            if !aliased_canonical
-                && (owns_definition(files, resolution, id, origin)
-                    || files[origin.file.index()].symbols[origin.sym.index()].sym_type()
-                        != bald_elf_types::STT_GNU_IFUNC)
-            {
-                continue;
-            }
-            let definitions =
-                definitions.get_or_insert_with(|| definition_slots(files, resolution, iplt, canonical_globals, lld));
-            if let Some(&slot) = definitions.get(&origin) {
-                let target = bald_got_key::GotTarget::global(id);
-                iplt.canonical.insert(target);
+            share_definition((files, resolution, lld), known, definitions, iplt, global_flags, (id, origin));
+        }
+    }
+}
+
+#[inline(always)]
+fn share_definition(
+    (files, resolution, lld): (&[FileRef<'_>], &Resolution<'_>, bool),
+    known: &Settled,
+    definitions: &mut Option<FxHashMap<InputSymbolId, IpltSlotId>>,
+    iplt: &mut IpltTable,
+    global_flags: &mut [u8],
+    (id, origin): (GlobalId, InputSymbolId),
+) {
+    if !known.second_name && !second_name(files, resolution, id, origin) {
+        return;
+    }
+    if let Some(slot) = slot_of(definitions, (files, resolution, iplt), origin, known.globals, lld) {
+        share_slot(iplt, global_flags, id, slot);
+    }
+}
+
+/// The slot of a definition. The first question makes the table.
+#[inline(always)]
+fn slot_of(
+    definitions: &mut Option<FxHashMap<InputSymbolId, IpltSlotId>>,
+    (files, resolution, iplt): (&[FileRef<'_>], &Resolution<'_>, &IpltTable),
+    origin: InputSymbolId,
+    capacity: usize,
+    lld: bool,
+) -> Option<IpltSlotId> {
+    let definitions = definitions.get_or_insert_with(|| definition_slots(files, resolution, iplt, capacity, lld));
+    definitions.get(&origin).copied()
+}
+
+/// The name of an IFUNC that another name defines.
+#[inline(always)]
+fn second_name(files: &[FileRef<'_>], resolution: &Resolution<'_>, id: GlobalId, origin: InputSymbolId) -> bool {
+    !owns_definition(files, resolution, id, origin)
+        && files[origin.file.index()].symbols[origin.sym.index()].sym_type() == bald_elf_types::STT_GNU_IFUNC
+}
+
+/// The stub in this slot is the address of the name. The result says whether it was not before.
+#[inline(always)]
+fn share_slot(iplt: &mut IpltTable, global_flags: &mut [u8], id: GlobalId, slot: IpltSlotId) -> bool {
+    let target = bald_got_key::GotTarget::global(id);
+    let new = iplt.canonical.insert(target);
+    iplt.slots.insert(target, slot);
+    make_ordinary(global_flags, id);
+    new
+}
+
+/// The IFUNCs that a script or an option defines as another name, by that name.
+#[inline(always)]
+fn script_aliases(resolution: &Resolution<'_>) -> FxHashMap<GlobalId, Vec<GlobalId>> {
+    let mut aliases: FxHashMap<GlobalId, Vec<GlobalId>> = FxHashMap::default();
+    for symbol in &resolution.script_symbols {
+        if symbol.sym_type != bald_elf_types::STT_GNU_IFUNC {
+            continue;
+        }
+        let base = match (symbol.alias, symbol.section) {
+            (Some(id), _) | (None, bald_resolve_types::ScriptSection::RelativeTo(id)) => Some(id),
+            (None, bald_resolve_types::ScriptSection::Absolute | bald_resolve_types::ScriptSection::Evaluated) => None,
+        };
+        if let Some(base) = base {
+            aliases.entry(base).or_default().push(symbol.global);
+        }
+    }
+    aliases
+}
+
+/// Give these names of IFUNCs, and in turn their own aliases, the slot of the name that they stand for.
+#[inline(always)]
+fn share_script_names(
+    mut aliases: FxHashMap<GlobalId, Vec<GlobalId>>,
+    iplt: &mut IpltTable,
+    global_flags: &mut [u8],
+) {
+    let mut pending: Vec<_> = iplt
+        .canonical
+        .iter()
+        .filter_map(|target| match target {
+            bald_got_key::GotTarget::Global(id) => Some(*id),
+            bald_got_key::GotTarget::Local(..) => None,
+        })
+        .collect();
+    while let Some(base) = pending.pop() {
+        let Some(children) = aliases.remove(&base) else {
+            continue;
+        };
+        let slot = iplt.slots[&bald_got_key::GotTarget::global(base)];
+        for id in children {
+            let target = bald_got_key::GotTarget::global(id);
+            if iplt.canonical.insert(target) {
                 iplt.slots.insert(target, slot);
-                global_flags[index] &= !bald_reloc_scan::GF_IFUNC;
-            }
-        }
-        let mut aliases: FxHashMap<GlobalId, Vec<GlobalId>> = FxHashMap::default();
-        for symbol in &resolution.script_symbols {
-            if symbol.sym_type != bald_elf_types::STT_GNU_IFUNC {
-                continue;
-            }
-            let base = symbol.alias.or(match symbol.section {
-                bald_resolve_types::ScriptSection::RelativeTo(id) => Some(id),
-                bald_resolve_types::ScriptSection::Absolute | bald_resolve_types::ScriptSection::Evaluated => None,
-            });
-            if let Some(base) = base {
-                aliases.entry(base).or_default().push(symbol.global);
-            }
-        }
-        if aliases.is_empty() {
-            return;
-        }
-        let mut pending: Vec<_> = iplt
-            .canonical
-            .iter()
-            .filter_map(|target| match target {
-                bald_got_key::GotTarget::Global(id) => Some(*id),
-                bald_got_key::GotTarget::Local(..) => None,
-            })
-            .collect();
-        while let Some(base) = pending.pop() {
-            let Some(children) = aliases.remove(&base) else {
-                continue;
-            };
-            let slot = iplt.slots[&bald_got_key::GotTarget::global(base)];
-            for id in children {
-                let target = bald_got_key::GotTarget::global(id);
-                if iplt.canonical.insert(target) {
-                    iplt.slots.insert(target, slot);
-                    global_flags[id.index()] &= !bald_reloc_scan::GF_IFUNC;
-                    pending.push(id);
-                }
+                make_ordinary(global_flags, id);
+                pending.push(id);
             }
         }
     }
@@ -93,12 +201,24 @@ pub fn canonicalize(
 
 #[inline]
 fn owns_definition(files: &[FileRef<'_>], resolution: &Resolution<'_>, id: GlobalId, origin: InputSymbolId) -> bool {
-    origin
-        .sym
-        .index()
-        .checked_sub(files[origin.file.index()].first_global)
-        .and_then(|index| resolution.file_globals[origin.file.index()].get(index))
-        == Some(&id)
+    match origin.sym.index().checked_sub(files[origin.file.index()].first_global) {
+        Some(index) => resolution.file_globals[origin.file.index()].get(index).is_some_and(|owner| *owner == id),
+        None => false,
+    }
+}
+
+/// The definition that a name lends its slot to. With LLD's rules that is only the name that defines it.
+#[inline(always)]
+fn definition_slot(
+    files: &[FileRef<'_>],
+    resolution: &Resolution<'_>,
+    iplt: &IpltTable,
+    target: bald_got_key::GotTarget,
+    lld: bool,
+) -> Option<(InputSymbolId, IpltSlotId)> {
+    let bald_got_key::GotTarget::Global(id) = target else { return None };
+    let origin = section_of(resolution, id)?;
+    if !lld || owns_definition(files, resolution, id, origin) { Some((origin, iplt.slots[&target])) } else { None }
 }
 
 fn definition_slots(
@@ -110,11 +230,8 @@ fn definition_slots(
 ) -> FxHashMap<InputSymbolId, IpltSlotId> {
     let mut definitions = FxHashMap::with_capacity_and_hasher(capacity, Default::default());
     for &target in &iplt.canonical {
-        if let bald_got_key::GotTarget::Global(id) = target
-            && let Definition::Section(origin) = resolution.globals[id.index()].def
-            && (!lld || owns_definition(files, resolution, id, origin))
-        {
-            definitions.insert(origin, iplt.slots[&target]);
+        if let Some((origin, slot)) = definition_slot(files, resolution, iplt, target, lld) {
+            definitions.insert(origin, slot);
         }
     }
     definitions
