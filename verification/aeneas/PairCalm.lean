@@ -15,22 +15,46 @@ open ScanWitness (vec mem nameRef spelt Visit Waiting Chosen)
 abbrev Kept := ScanReplay.State (σ := Unit)
 def nothing : Slice bald_resolve_extract_queue.ReadDefinition := Slice.from [] (by scalar_tac)
 
+abbrev Tracking := bald_resolve_group_passes.tracking.GroupTracking (σ := Unit)
+variable {g : Tracking}
+
 /-- The reference of the named file. -/
 def ask : SeedNeeds.Entry := ⟨one, some (mem 2#u32), mem 2#u32, false, false, false, false, false, false, false, false⟩
-def chosen : Chosen := { ScanWitness.chosen with order := .Scan (vec [⟨4#u32, 0#u32, 0#u32⟩, ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩]) }
+def chosen (g : Tracking) : Chosen := { ScanWitness.chosen with group_passes := g, order := .Scan (vec [⟨4#u32, 0#u32, 0#u32⟩, ⟨4#u32, 0#u32, 1#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩, ⟨4#u32, 0#u32, 2#u32⟩]) }
 def causes : AppendRows.Causes := vec [(spelt, .File (0#u32))]
 def scan (w : Waiting) : ScanWitness.Scan := ⟨w, (), none, ⟨0#u32, 0#u32, 0#u32⟩, .Sparse ⟨[]⟩⟩
-def begins (u : Waiting) : Kept := ⟨1#usize, chosen, vec [ask], causes, flags false false false, scan u⟩
+def begins (g : Tracking) (u : Waiting) : Kept := ⟨1#usize, chosen g, vec [ask], causes, flags false false false, scan u⟩
 def turn : ScanTurn.Spot := ⟨0, 1, ⟨4#u32, 0#u32, 1#u32⟩, 0#u32⟩
 
+/-- What the run asks of the tracker of the group passes, of which `G n` holds: it makes the visits of a first pass, and can note a member.
+`n` counts the notes. -/
+structure Follows (G : Nat → Tracking → Prop) : Prop where
+  visit : ∀ {n g} {v : Visit}, G n g → v.pass = 0#u32 → ∃ g', bald_resolve_group_passes.tracking.GroupTracking.allows g v = ok (true, g') ∧ G n g'
+  member : ∀ {n g t} {i : Std.Usize} {v : Visit} {r : Row}, G n g → (∀ x, some x ∈ r.2.2.val → ∃ s, EntryRef.definition_state x t = ok s) → n + 3 * r.1.val.length < Std.Usize.max →
+    ∃ g', bald_resolve_group_passes.tracking.GroupTracking.extracted ScanWitness.names g t (i, v) r.1 r.2.1 r.2.2 () = ok g' ∧ G (n + 3 * r.1.val.length) g'
+  still : ∀ {n g g' t} {i : Std.Usize} {v : Visit} {r : Row}, G n g → bald_resolve_group_passes.tracking.GroupTracking.extracted ScanWitness.names g t (i, v) r.1 r.2.1 r.2.2 () = ok g' → ∃ n', G n' g'
+
+/-- The table lists no visits that the scan passes over, so the tracker isn't asked for one. -/
+theorem over_same {t : LazyTable} {c c' : Chosen} {p p'} {n : Std.U128} (run : bald_resolve_extract_drain.pass_over t c p n = ok (c', p')) : c'.group_passes = c.group_passes := by
+  have loop_ : bald_resolve_extract_drain.pass_over_loop p t c.map_walk c.group_passes n = ok (c.map_walk, c.group_passes, p) := by
+    unfold bald_resolve_extract_drain.pass_over_loop
+    rw [ScanWitness.unroll_loop]
+    refine (Straight.pass (x := ControlFlow.done (c.map_walk, c.group_passes, p)) ?_ _).trans rfl
+    unfold bald_resolve_extract_drain.pass_over_loop.body
+    exact (Straight.pass (x := none) rfl _).trans rfl
+  unfold bald_resolve_extract_drain.pass_over at run
+  have run := (Straight.pass loop_ _).symm.trans run
+  cases AppendRows.ok_inj run
+  rfl
+
 /-- Input 1 is loaded, and its reference to input 3 waits. -/
-def Middle (t : SeedNeeds.Table) (s : Kept) : Prop :=
-  At archives t [user, near] s.flags ∧ ScanAfter.Plain s.chosen ∧ s.head.val = s.queue.val.length ∧ s.queue.val.length = 2 ∧
+def Middle (G : Tracking → Prop) (t : SeedNeeds.Table) (s : Kept) : Prop :=
+  At archives t [user, near] s.flags ∧ ScanAfter.Plain G s.chosen ∧ s.head.val = s.queue.val.length ∧ s.queue.val.length = 2 ∧
     ∃ q x, s.queue.val[x.position]? = some q ∧ ScanTurn.Held order s.scan.pending [x] ∧ q.upgrade_common = false ∧ q.entry = two ∧ q.member = some (mem 4#u32) ∧
       x.visit.pass.val = 0 ∧ x.sweep.val = 0
 
-def Visits (u : Waiting) (t : SeedNeeds.Table) (s : Kept) : Prop :=
-  (t = table 0#u8 0#u8 ∧ s = begins u) ∨ Middle t s ∨ (ScanTurn.Held order s.scan.pending [] ∧ s.queue.val.length ≤ 2)
+def Visits (G : Tracking → Prop) (g : Tracking) (u : Waiting) (t : SeedNeeds.Table) (s : Kept) : Prop :=
+  (t = table 0#u8 0#u8 ∧ s = begins g u) ∨ Middle G t s ∨ (ScanTurn.Held order s.scan.pending [] ∧ s.queue.val.length ≤ 2)
 
 theorem empty_pop {w : Waiting} (h : ScanTurn.Held order w []) {v k i u} : w.pop ≠ ok (some (v, k, i), u) := by
   intro run
@@ -145,7 +169,8 @@ theorem moved_last {q : SeedNeeds.Entry} {j : Std.Usize} {r : ScanWait.Row} (ej 
   · have := congrArg LinkResolve.Due.sweep due_
     simp at this; exact this
 
-theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members ScanWitness.names none () () nothing raise archives units place (Visits u) where
+theorem quiet {G : Nat → Tracking → Prop} (follows : Follows G) {n0 : Nat} (hg : G n0 g) {u : Waiting} (h : ScanTurn.Held order u [turn]) :
+    Quiet members ScanWitness.names none () () nothing raise archives units place (Visits (fun g => ∃ n, G n g) g u) where
   read := by simp [nothing]
   size := by
     rintro t s (⟨rfl, rfl⟩ | m | ⟨_, h⟩)
@@ -173,22 +198,28 @@ theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members Sca
   onward := by
     intro t s live _ _ o _ _ d _ _ _
     rw [level]; exact Nat.zero_le _
-  open_ := by
-    rintro t s live w v k i (⟨rfl, rfl⟩ | ⟨_, plain, _⟩ | ⟨no, _⟩) _ pop skips
-    · exact (ScanDrop.inactive_skips rfl skips).elim
-    · exact (ScanDrop.inactive_skips plain.2.2 skips).elim
-    · exact (empty_pop no pop).elim
   step := by
+    have over_ {t : LazyTable} {c c' : Chosen} {p p'} {n : Std.U128} (hc : ∃ n, G n c.group_passes) (run : bald_resolve_extract_drain.pass_over t c p n = ok (c', p')) : ∃ n, G n c'.group_passes := by
+      rw [over_same run]; exact hc
+    have allow_ {v : Visit} (first : v.pass = 0#u32) {g g' : Tracking} {b} (hc : ∃ n, G n g) (run : bald_resolve_group_passes.tracking.GroupTracking.allows g v = ok (b, g')) : ∃ n, G n g' := by
+      obtain ⟨n, hc⟩ := hc
+      obtain ⟨g1, run1, h1⟩ := follows.visit hc first
+      cases AppendRows.ok_inj (run1.symm.trans run)
+      exact ⟨n, h1⟩
+    have extracts {g g' : Tracking} {t : LazyTable} {i : Std.Usize} {v : Visit} {r : Row} (hc : ∃ n, G n g)
+        (run : bald_resolve_group_passes.tracking.GroupTracking.extracted ScanWitness.names g t (i, v) r.1 r.2.1 r.2.2 () = ok g') : ∃ n, G n g' := by
+      obtain ⟨n, hc⟩ := hc
+      exact follows.still hc run
     rintro t s t' s' (⟨rfl, rfl⟩ | ⟨at_, plain, full, two_, q, x, here, held, kind, entry_, mine, p0, s0⟩ | ⟨no, _⟩) round
     · have targets : ∃ i : Std.Usize, ask.target = ok i ∧ (flags false false false).val[i.val]? = some false := by
         obtain ⟨i, index, ei⟩ := ProviderPick.index_exact (mem 2#u32)
         have ei : i.val = 1 := ei
         exact ⟨i, by unfold bald_resolve_extract_queue.QueueEntry.target; simpa [lift, ask, core.option.Option.unwrap_or] using index, by rw [ei]; simp [flags]⟩
       obtain ⟨i0, target0, off0⟩ := targets
-      have own : (begins u).queue.val = [ask] := by simp [begins, vec]
-      have plain0 : ScanAfter.Plain (begins u).chosen := ⟨rfl, rfl, rfl⟩
-      have after {v k i b s'} (run : Turn members () nothing (table 0#u8 0#u8) (begins u) v k i b s') :=
-        ScanAfter.after_turn seat.placed (x := turn) (q := ask) (s := begins u) h (by rw [own]; rfl) rfl plain0 target0 off0 run
+      have own : (begins g u).queue.val = [ask] := by simp [begins, vec]
+      have plain0 : ScanAfter.Plain (fun g => ∃ n, G n g) (begins g u).chosen := ⟨rfl, rfl, _, hg⟩
+      have after {v k i b s'} (run : Turn members () nothing (table 0#u8 0#u8) (begins g u) v k i b s') :=
+        ScanAfter.after_turn seat.placed (x := turn) (q := ask) (s := begins g u) h (by rw [own]; rfl) rfl plain0 over_ (allow_ rfl) target0 off0 run
       cases round with
       | over run => obtain ⟨_, _, _, held, e, _⟩ := after run; exact .inr (.inr ⟨held, by rw [e, own]; decide⟩)
       | idle run _ _ => obtain ⟨_, _, _, held, e, _⟩ := after run; exact .inr (.inr ⟨held, by rw [e, own]; decide⟩)
@@ -200,7 +231,7 @@ theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members Sca
         obtain ⟨ej, _, _⟩ := wanted_is (k := mem 2#u32) rfl want
         have ej : j.val = 1 := ej
         have at1 : At archives (table 0#u8 0#u8) [user] s1.flags := by rw [ef]; exact starts_at
-        obtain ⟨new, timed, at', plain', adds, each, eq3, queued⟩ := ScanAfter.after_load inputs at1 (o := near) (by rw [ej]; rfl) rfl calm1
+        obtain ⟨new, timed, at', plain', adds, each, eq3, queued⟩ := ScanAfter.after_load inputs at1 (o := near) (by rw [ej]; rfl) rfl calm1 (fun hc _ => extracts hc)
           (by rw [eh, eq, own]; rfl) admits takes raised note e2 moves e3 h2 h4
         rcases asks_of_near at' ej adds with rfl | ⟨p, rfl, entry_, mine, kind⟩
         · cases each
@@ -236,7 +267,7 @@ theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members Sca
         rw [List.getElem?_eq_getElem inside] at this ⊢
         simpa using this
       have after {v k i b s'} (run : Turn members () nothing t s v k i b s') :=
-        ScanAfter.after_turn seat.placed (x := x) (q := q) held here kind plain target0 off0 run
+        ScanAfter.after_turn seat.placed (x := x) (q := q) held here kind plain over_ (allow_ (UScalar.eq_of_val_eq p0)) target0 off0 run
       cases round with
       | over run => obtain ⟨_, _, _, held, e, _⟩ := after run; exact .inr (.inr ⟨held, by rw [e, two_]⟩)
       | idle run _ _ => obtain ⟨_, _, _, held, e, _⟩ := after run; exact .inr (.inr ⟨held, by rw [e, two_]⟩)
@@ -247,7 +278,7 @@ theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members Sca
         cases Option.some.inj here'
         obtain ⟨ej, _, _⟩ := wanted_is mine want
         have ej : j.val = 3 := ej
-        obtain ⟨new, timed, at', plain', adds, each, eq3, queued⟩ := ScanAfter.after_load inputs (by rw [ef]; exact at_) (o := last) (by rw [ej]; rfl) kind calm1
+        obtain ⟨new, timed, at', plain', adds, each, eq3, queued⟩ := ScanAfter.after_load inputs (by rw [ef]; exact at_) (o := last) (by rw [ej]; rfl) kind calm1 (fun hc _ => extracts hc)
           (by rw [eh, eq]; exact full) admits takes raised note e2 moves e3 h2 h4
         rw [hards.2.2] at adds
         cases adds
@@ -258,4 +289,20 @@ theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) : Calm members Sca
       | idle run _ _ => obtain ⟨⟨_, _, _, pop, _⟩, _⟩ := run; exact (empty_pop no pop).elim
       | refuse run _ _ _ => obtain ⟨⟨_, _, _, pop, _⟩, _⟩ := run; exact (empty_pop no pop).elim
       | load run => obtain ⟨⟨_, _, _, pop, _⟩, _⟩ := run; exact (empty_pop no pop).elim
+
+/-- Bald has no tracker if no group can need a second pass. -/
+theorem untracked : Follows fun _ g => g = .Inactive where
+  visit := by rintro n g v rfl _; exact ⟨_, rfl, rfl⟩
+  member := by rintro n g t i v r rfl _ _; exact ⟨_, rfl, rfl⟩
+  still := by rintro n g g' t i v r rfl run; exact ⟨0, (AppendRows.ok_inj run).symm⟩
+
+theorem calm {u : Waiting} (h : ScanTurn.Held order u [turn]) :
+    Calm members ScanWitness.names none () () nothing raise archives units place (Visits (fun g => ∃ _ : Nat, g = .Inactive) .Inactive u) where
+  toQuiet := quiet untracked (n0 := 0) rfl h
+  open_ := by
+    rintro t s live w v k i (⟨rfl, rfl⟩ | ⟨_, plain, _⟩ | ⟨no, _⟩) _ pop skips
+    · exact (ScanDrop.inactive_skips rfl skips).elim
+    · obtain ⟨_, e⟩ := plain.2.2
+      exact (ScanDrop.inactive_skips e skips).elim
+    · exact (empty_pop no pop).elim
 end PairWitness
