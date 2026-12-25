@@ -158,7 +158,7 @@ theorem Opened.reads {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArr
     (ok : SystemLink.Finish.edit fin o name hide b = .ok f) :
     ∃ c g, (fin.wrap.isEmpty = true → fin.exports = none → hide = false → c = b) ∧ ObjectFile.read name c = .ok g ∧ f.sections = g.sections := by
   unfold SystemLink.Finish.edit at ok
-  have last : ∀ {c}, ((fun x => {x with withheld := hide}) <$> SystemLink.Finish.slim fin <$> SystemLink.Resolved.plain o <$> ObjectFile.read name c : CoreLink.Result ObjectFile) = .ok f →
+  have last : ∀ {c}, ((fun x => {x with withheld := hide}) <$> SystemLink.Finish.slim fin <$> SystemLink.Finish.bound fin <$> SystemLink.Resolved.plain o <$> ObjectFile.read name c : CoreLink.Result ObjectFile) = .ok f →
       ∃ g, ObjectFile.read name c = .ok g ∧ f.sections = g.sections := by
     intro c ok
     cases read : ObjectFile.read name c with
@@ -167,8 +167,8 @@ theorem Opened.reads {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArr
       rw [read] at ok
       cases Except.ok.inj ok
       refine ⟨g,rfl,?_⟩
-      unfold SystemLink.Finish.slim SystemLink.Resolved.plain
-      split <;> split <;> rfl
+      unfold SystemLink.Finish.slim SystemLink.Finish.bound SystemLink.Resolved.plain
+      split <;> split <;> split <;> rfl
   dsimp only at ok
   split at ok
   · obtain ⟨_,none_,ok⟩ := CoreLink.bind_ok.mp ok
@@ -256,8 +256,9 @@ theorem picked_objects (chosen : List Nat) (inputs : List Input) :
     | shared => cases hf
     | _ => cases lib
 
-/-- How a command reads its objects. LLD passes over the names of --wrap that no file has. -/
-def Reads (j : Command.Job) (r : Reader) : Prop := ∃ names, (∀ n ∈ names, n ∈ j.finish.wrap) ∧ r.finish = {j.finish with wrap := names}
+/-- How a command reads its objects. LLD passes over the names of --wrap that no file has, and decides which of the others are weak. -/
+def Reads (j : Command.Job) (r : Reader) : Prop :=
+  ∃ names, (∀ n ∈ names, n ∈ j.finish.wrap) ∧ r.finish = {j.finish with wrap := names, wrapBinds := r.finish.wrapBinds}
 
 theorem gathered_objects {j : Command.Job} {disk : Files} {src : ScriptSource.State} {o : SystemLink.Options} {inputs : List Input}
     (ok : (gathered j src o : Snapshot _).run disk = .ok inputs) :
