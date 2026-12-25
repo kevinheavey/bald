@@ -754,6 +754,8 @@ class Mode:
             if models:
                 generated = [file.rstrip("!") for file in files[:1]] + [generated_name(used) for used in crate["uses"]]
                 report += f" #returns{quoted(generated)} #models{quoted(models)}"
+        if theorems is not None and self.checks and (graphs := os.environ.get("AENEAS_GRAPH")):
+            report += f' #graph "{graphs}/{cwd.parent.name}.tsv"'
         (cwd / "Chain.lean").write_text("".join(f"import {name}\n" for name in ["AeneasChain", *needed])
                                         + f"#check_files{quoted(files)}{report}\n")
         done = self.execute(cwd, self.tools["lean"], "Chain.lean", LEAN_PATH=self.path(cwd, crate))
