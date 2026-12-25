@@ -3505,7 +3505,8 @@ functions of nine crates together, since one table passes through all of them.
   [MergeScanned](../verification/aeneas/MergeScanned.lean) proves the parallel scan of a batch (`scan_reusing_sound`), and [MergeCosts](../verification/aeneas/MergeCosts.lean) how many bytes its
   records can take. [MergeBatches](../verification/aeneas/MergeBatches.lean) has one batch in all shards, whose table [MergeTables](../verification/aeneas/MergeTables.lean) cuts
   into one for each section, and [MergeRoute](../verification/aeneas/MergeRoute.lean) adds it to the batches before. [MergeAll](../verification/aeneas/MergeAll.lean) then has the
-  whole route, for a linker script's block (`dedup_in_batches_sound`) and for an ordinary link (`dedup_sound`). The shards write one table at the same time.
+  whole route, for a linker script's block (`dedup_in_batches_sound`) and for an ordinary link (`dedup_sound`).
+  [MergeGroupedNames](../verification/aeneas/MergeGroupedNames.lean) puts its result together with the names of the inputs (`dedup_grouped_sound`). The shards write one table at the same time.
   `bald_par.settled` in [ParModel](../verification/aeneas/ParModel.lean) stands for what is in it after the join: any table that fits what every shard did.
 - [MergeRows](../verification/aeneas/MergeRows.lean) puts these together: two rows either do not overlap or
   share a place and have equal bytes.

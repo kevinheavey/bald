@@ -787,7 +787,7 @@ are about single functions. Stream 84 should remove the last of these:
 - `NameInputs::read_all` runs `read_chunk` once for each chunk of `NAME_CHUNK` inputs, with that chunk's part of the three slices, and collects the
   results in order. The model in `[layout-bin-merge-names.models]` does this one chunk after the other. It stands for the zipped `chunks_mut`,
   `enumerate`, `map` and `collect` in Rust, which Aeneas rejects because the slices hold borrows.
-- `dedup_frags` calls `merge_names` and then `dedup_named`, with its own sections in both, and `prescan_grouped` does the same with `scan`, `merge_names` and `dedup`.
+- `dedup_frags` calls `merge_names` and then `dedup_named`, with its own sections in both, and `prescan_grouped` does the same with `scan`, `merge_names` and `dedup_grouped`.
 - [finish_ends](../verification/aeneas/FinishWhole.lean) is about `finish_merge_dedup` as a whole. It returns, and if there is no error, the result is as `Whole` says. It assumes:
   - `get_sec` and `get_default_sec` return a section of the name that they are asked for, either one that is there or a new, empty one at the end
     with a power of two as its alignment (`Finds`). `get_exact` in [OutputLookup](../verification/aeneas/OutputLookup.lean) proves this for both, in a
@@ -799,8 +799,9 @@ are about single functions. Stream 84 should remove the last of these:
     their theorems, if no output section has 2^62 bytes of ordinary contents. The translations of the three functions have a
     `PreDedupN` or `MergeNames` each, and `SameHanded` and `SameNames` say that these are the same. No section is GNU MBIND;
   - to return, it needs what `Ready` says. `follows_default`, `entry_size`, `too_large`, `oversized` and `plan_writes` have no translation and return
-    (`plan_writes` for section numbers in range), and `oversized` gives the number of a name. An input and its representative have the same name, the table of
-    every input has rows, the placements of the inputs name their places in the list, and no placement has an offset of 2^63 or more. No theorem hands these four on yet.
+    (`plan_writes` for section numbers in range), and `oversized` gives the number of a name. The placements of the inputs name their places in the list, and no
+    placement has an offset of 2^63 or more. No theorem hands these on yet. `routes_of_deduped` and `routes_of_grouped` derive the rest (`Routes`). On the ordinary route, they
+    ask that an input and its representative have the same name.
 
   It says nothing about the writes that are recorded for the output (`plan_writes`), and nothing about where ordinary contents go that don't fit below 4 GiB
   before the merged ones (`append_tail` moves their placements).
@@ -1453,8 +1454,11 @@ One session has everything that is left. Bald never removes single fragments.
   [SectionKept](../verification/aeneas/SectionKept.lean) proves the test for this. `loaded_kept` in [ContentsRefuse](../verification/aeneas/ContentsRefuse.lean) proves that `rewrite` makes no new contents for one. The serial loop of `parse_for_link` and its parallel path (`group_makes`) keep only what `rewrite` returns.
 - Use [the parallel scan and the grouped route](aeneas.md#merged-strings-and-constants) in `Computed`. `rested_of_shelves` gives `rests_of_names` the rows
   of the grouped route, for any number of batches, and `shelves_of_routed` gets the shards for it from `dedup_in_batches` or from `scan` and `dedup`. What is left
-  is in `prescan_grouped`, their caller. It translates, but a theorem about it needs `merge_names`, which has an entry of its own.
-- `finish_merge_dedup` returns (`finish_ends`), if its input is as `Ready` says. Derive the fields about inputs, tables and placements from the scan, `dedup_named` and the callers.
+  is in `prescan_grouped`, their caller. The part after `merge_names` is `dedup_grouped`: `dedup_grouped_sound` in [MergeGroupedNames](../verification/aeneas/MergeGroupedNames.lean)
+  says what it returns, and `handed_of_grouped` in [MergeHanded](../verification/aeneas/MergeHanded.lean) that this is what `finish_merge_dedup` needs. It assumes that every
+  alignment is below 2^32. The parser and `compressed_stream` refuse a larger one, but no theorem hands this on. That `prescan_grouped` calls the three functions one after another is read from the code.
+- `finish_merge_dedup` returns (`finish_ends`), if its input is as `Ready` says. `Routes` follows from the results of both routes, but on the ordinary one
+  not yet that an input and its representative have the same name. What `Ready` says about the placements is up to the callers.
 - For the blocks of a linker script, `merge_grouped` in `bald-layout-script-merge` places the shards with the same `lay_shards` and `rebase` as the
   ordinary route, so `lay_shards_sound` and `rebase_ends` cover it. That it passes the shards on in order is read from the code.
 - [These functions return](aeneas.md#merged-strings-and-constants), within limits that Bald checks, and all shards of a link return with one array
