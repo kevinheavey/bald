@@ -566,9 +566,15 @@ fn first_unselected(
             continue;
         };
         let members = std::cell::LazyCell::new(|| bald_elf_archive_patch::regular_members(data));
+        // (Another archive can be ahead of one that a script names. The first member of this one counts.)
+        let certain = scripts.certain(shelf, path);
+        let mut seen: FxHashSet<&[u8]> = FxHashSet::default();
         for (name, header) in symbols {
-            if !pending.remove(name) {
+            if !pending.contains(name) || !seen.insert(name) {
                 continue;
+            }
+            if certain {
+                pending.remove(name);
             }
             // (A member's bytes follow its header.)
             let body = data.as_ptr() as usize + header + 60;

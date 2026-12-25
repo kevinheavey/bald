@@ -1177,3 +1177,23 @@ fn an_archive_that_an_earlier_script_names_too_is_looked_through_there() {
         &[("y(1)", Some("3\n")), ("y(2)", Some("5\n")), ("y(3) + base(0)", None)],
     );
 }
+
+/// Only a script names two archives, not in the order of their names. LLD takes `base` from the first of them, and the
+/// other's, which `x` has it load, is a second one.
+#[test]
+fn archives_that_only_a_script_names_have_no_known_order() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    relinks_as_fresh(
+        "-O1",
+        (
+            &[
+                ("a.c", "int base(int a) { return a + 1000; }\nint x(int a) { return a; }\n"),
+                ("c.c", "int base(int a) { return a + 1; }\n"),
+            ],
+            &[("liba.a", &["a.o"]), ("libc1.a", &["c.o"])],
+            "INPUT ( -lc1 -la )\n",
+        ),
+        &["main.o", "-lscript"],
+        &[("x(1)", Some("1\n")), ("x(2)", Some("2\n")), ("x(2) + base(0)", None)],
+    );
+}

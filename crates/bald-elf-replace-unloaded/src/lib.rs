@@ -38,7 +38,7 @@ pub fn contended<'a>(
         shelf.loaded.index.iter().filter(|(_, entry)| entry.nsyms == 0 && entry.patch().starts_with(b"BELFAR"));
     let scripts = Scripts::read(par, shelf)?;
     let mut archives: Vec<(usize, bool, &str)> = (archives.filter_map(|(key, _)| std::str::from_utf8(key).ok()))
-        .map(|path| (scripts.earliest(shelf, path), shelf.place(path).is_some(), path))
+        .map(|path| (scripts.earliest(shelf, path), scripts.certain(shelf, path), path))
         .collect();
     // The members that the link loaded or a patch has placed since. The name of a codegen unit can differ from the one on
     // record, which takes longer to compare.
@@ -52,7 +52,7 @@ pub fn contended<'a>(
     // The names that the members left out define, by the hashes that the records have, with the first place of each.
     let mut read = Vec::with_capacity(archives.len());
     let mut unloaded: FxHashMap<u64, (&[u8], usize)> = FxHashMap::default();
-    for (at, _, path) in archives {
+    for (at, certain, path) in archives {
         let (_, data) = shelf.others.mapped(shelf.others.now(path));
         let data = data.ok_or_else(|| format!("{path} is unreadable"))?;
         let Some(symbols) = bald_ar::gnu_symbols(data) else {
@@ -77,7 +77,7 @@ pub fn contended<'a>(
                 unloaded.entry(name_confirm(shelf.keys, name)).or_insert((name, at));
             }
         }
-        read.push((data, left));
+        read.push((data, left, certain));
     }
     if unloaded.is_empty() {
         return Ok(Vec::new());
@@ -149,12 +149,15 @@ pub fn contended<'a>(
         return Ok(wanted.iter().map(|hash| (*hash, unloaded[hash].0)).collect());
     }
     let mut wanted: FxHashSet<&[u8]> = wanted.iter().filter_map(|hash| Some(unloaded.get(hash)?.0)).collect();
-    for (data, left) in read {
+    for (data, left, certain) in read {
+        let mut seen: FxHashSet<&[u8]> = FxHashSet::default();
         for (name, header) in bald_ar::gnu_symbols(data).into_iter().flatten() {
             if wanted.is_empty() {
                 return Ok(Vec::new());
             }
-            if wanted.remove(name) && left.contains(&header) {
+            // (Another archive can be ahead of one that a script names.)
+            let first = if certain { wanted.remove(name) } else { wanted.contains(name) && seen.insert(name) };
+            if first && left.contains(&header) {
                 return Ok(vec![(hash(name), name)]);
             }
         }

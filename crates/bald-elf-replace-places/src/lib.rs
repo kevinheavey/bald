@@ -66,6 +66,11 @@ impl<'a> Scripts<'a> {
             None => self.first,
         }
     }
+    /// Whether only the command line tells the place of the archive at `path`. One that a script names can be behind
+    /// others that it names, too.
+    pub fn certain(&self, shelf: &Shelf<'_, '_, '_>, path: &str) -> bool {
+        shelf.place(path).is_some() && !self.names(path)
+    }
     /// Whether a script may name the archive or the library at `path`.
     pub fn names(&self, path: &str) -> bool {
         let file = path.rsplit('/').next().unwrap_or(path);
