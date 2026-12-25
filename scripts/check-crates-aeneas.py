@@ -466,7 +466,8 @@ def bind_parallel(path):
 
     def writes(match):
         """Whether the items are `&mut` borrows or structures that hold some."""
-        if re.search(r"&'\w+ mut ", match[2]):
+        # Nothing writes through a shared borrow of a `&mut` borrow.
+        if re.search(r"&'\w+ mut ", re.sub(r"&'\w+ &'\w+ mut ", "", match[2])):
             return True
         parts = re.search(r"core\.ops\.function\.Fn \S+ (.+?) := \{.*\bcall := (\S+)", " ".join(match[0].split()))
         call = parts and re.search(rf"^def\s+{re.escape(parts[2])}\s(.*?)\s:= do$", text, re.M | re.S)
@@ -490,6 +491,8 @@ def bind_parallel(path):
     text = re.sub(r"(let \(\w+, \w+_back\) ←\s+)(bald_par\.Par\.into_iter|rayon\.iter\.ParallelIterator\.map)(?:\.default)?\s", r"\1\2.lent ", text)
     text = re.sub(r"(let \(\w+, \w+\) ←\s+rayon\.iter\.ParallelIterator\.collect)\.default(\s+\()"
                   r"rayon\.iter\.map\.Map\.Insts\.RayonIterParallelIterator\s", r"\1.lent\2bald_par.Lent.mk ", text)
+    # Aeneas also expects borrows back from `enumerate` on shared borrows of `&mut` borrows. There are none.
+    text = re.sub(r"let \((\w+), _\)( ←\s+rayon\.iter\.IndexedParallelIterator\.enumerate\.default\s+\(rayon\.slice\.Iter\.Insts\.)", r"let \1\2", text)
     if re.search(r"\bfor_each(?:_par)?\.default\s+\((?:bald_par\.ParIteratorExt\.Blanket\s+\()?rayon\.vec\.IntoIter\.", text) and ".into_iter.lent " in text:
         text = re.sub(r"(?=^namespace )", "attribute [local instance] bald_par.lendsVec\n\n", text, count=1, flags=re.M)
     model = "ParSum" if "rayon.iter.ParallelIterator.sum" in text else "ParModel"
