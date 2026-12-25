@@ -189,6 +189,8 @@ def StackSize := line [toStr "-z",toStr "stack-size=16"] (·.link.z.flags.stack_
 def BaseAddress := line [toStr "--image-base=10"] (·.common.args.image_base.map (·.val))
 def RequestRow := line [toStr "--fatal-warnings"] (·.common.args.fatal_warnings)
 def RequestSet := line [toStr "-w"] (·.common.args.no_warnings)
+def KeepSet := line [toStr "--gc-keep-exported"] (·.link.args.gc_keep_exported)
+def PagesRow := line [toStr "-r",toStr "--no-omagic"] (·.layout.args.magic matches .Normal)
 def HintRow := line [toStr "--no-warn-common"] (·.link.reports.common)
 def HintSet := line [toStr "--no-warn-mismatch"] fun p => (p.link.z.flags.no_warn_mismatch,p.link.z.flags.no_copy_reloc)
 /-- The definitions after the parser settles these words, with a reader that finds nothing in a file. -/

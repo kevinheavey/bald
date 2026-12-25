@@ -125,6 +125,7 @@ fn seen(state: &ParseState<'_>, diagnostics: &Diagnostics) -> String {
         (optimization.execute_only, layout.args.content.apply_dynamic_relocs, layout.args.rosegment),
         (layout.args.control.gnu_rosegment, layout.args.no_ld_generated_unwind_info),
         (layout.args.ignore_function_address_equality, layout.args.ignore_data_address_equality),
+        (common.threads.workers(), diagnostics.color_enabled(), state.pe.force_exe_suffix, link.args.gc_keep_exported),
     );
     let macho = &state.macho;
     let macho = (macho.static_executable, macho.bundle, macho.no_pie, macho.pie, macho.demangle, macho.optimize);
@@ -378,7 +379,9 @@ fn both_routes_read_every_hint_alike() {
         --no-error-rwx-segments --gdb-index --no-gdb-index --debug-names --no-debug-names \
         --no-warn-search-mismatch --no-cref \
         --enable-linker-version --copy-dt-needed-entries --error-execstack --error-rwx-segments --cref --execute-only \
-        --apply-dynamic-relocs --print-gc-sections";
+        --apply-dynamic-relocs --print-gc-sections --no-threads --threads=3 --threads --no-color-diagnostics \
+        --color-diagnostics --color-diagnostics=always --force-exe-suffix --gc-keep-exported --no-omagic --no-nmagic \
+        --omagic --nmagic -r --gc-sections";
     let words: Vec<_> = words.split(' ').filter(|word| !word.is_empty()).collect();
     for first in &words {
         for second in &words {
