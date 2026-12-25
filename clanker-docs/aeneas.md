@@ -1547,7 +1547,10 @@ loops, but not `dyn` or parallel iterators.
   - `chunks_mut` and `chunks_exact_mut`.
   - `zip` and `enumerate` over several iterators with mutable borrows, such as `jobs.chunks(n).zip(gaps.chunks_mut(n)).enumerate()`, in `for` loops,
     `while let` loops and `for_each`, also if the loop returns early. The sides can be slices and ranges, but not iterators with closures.
-  - A loop that takes items from a second `iter_mut()`, `chunks_mut()` or `chunks_exact_mut()` by hand, with a later loop that changes the same slice.
+  - A loop after which a mutable borrow is still alive that nothing uses, with a later loop that changes the same data. For example, the first loop takes
+    items from a second `iter_mut()` by hand.
+  - An inner loop with several exits that changes an item of the loop around it.
+  - A loop inside a loop over structures that contain borrows, as in `for shard in shards { for &size in shard.sizes.iter() { ... return ... } }`.
   - `iter.map(closure).collect()` into a vector if the closure changes captured variables that are used afterwards, or returns mutable borrows,
     such as the pieces that `split_at_mut` cuts from a slice.
   - Closures that change captured variables, passed to functions that take `impl FnOnce` or `&mut dyn FnMut`, that pass `&mut f` on to an
@@ -1743,8 +1746,12 @@ A test marked `known-failure` must still be rejected.
 - **Split iterators** (`zip_mut_iterators.rs`, `whole_iterators.rs`). The iterator is replaced by its parts, and `next` by what `Zip::next` and `Enumerate::next`
   do in the standard library. For slices the library has a second `Zip::next`, which leaves the parts in another state at the end. Nobody
   can see this, as only iterators without side effects are split and only if nothing else than `next` uses them.
-- **Iterators that nothing uses anymore** (`iterators_in_exits.rs`). The fork ends a mutable iterator over a slice after the last loop that uses it, instead
-  of at the end of the function. These iterators do nothing when they are dropped. If something did use the iterator later, the fork would report an error.
+- **Borrows that nothing uses anymore** (`iterators_in_exits.rs`). The fork ends them before the next loop, and inside a loop before branches
+  meet, instead of at the end of the function. It only does so for references, options and tuples of them and slice iterators, which do nothing when they
+  are dropped. If something did use such a variable later, the fork would report an error.
+- **References that a loop's exits end** (`iterators_in_exits.rs`). If every exit ends the same reference, the fork ends it after the loop, which is the same moment.
+- **What a loop leaves alone** (`loops_after_partly_ended.rs`). To see that a loop needs no more analysis, the fork compares what it knows before and after an iteration.
+  It now also accepts forms that it could not compare before, if both sides are identical.
 - **`map` with `collect`** (`map_collect.rs`). `collect` calls the closure once for each item, in order, as the loop that replaces it does. The
   capacity of the vector can differ, which the translation does not show.
 - **Inlined calls with closures** (`closure_users.rs`). A call is replaced by the body of the function, with the closure as a variable of the caller. A `return` in
