@@ -311,12 +311,12 @@ theorem script_revised (r : Resolved) (s : Scripted.Source) (d : List String) : 
   · exact ⟨_,rfl,h.trans (modify_revised _ _ fun g _ => ⟨rfl,.inr (.inl ⟨_,rfl⟩),id,.inl⟩)⟩
   · exact ⟨_,rfl,h⟩
 
-theorem reserve_changed (names : List String) (sections : HashSet String) (g : Global) : Changed defs spare g (reserve names sections g) := by
+theorem reserve_changed (names : List (String × Nat)) (sections : HashSet String) (g : Global) : Changed defs spare g (reserve names sections g) := by
   unfold reserve
-  dsimp only
-  split
-  · exact ⟨rfl,.inr (.inl ⟨_,rfl⟩),id,.inl⟩
-  · exact .refl g
+  repeat' split
+  all_goals first
+    | exact .refl g
+    | exact ⟨rfl,.inr (.inl ⟨_,rfl⟩),id,.inl⟩
 
 theorem overwrite_changed (o : Options) (g : Global) : Changed defs spare g (overwrite o g) := by
   unfold overwrite
@@ -662,7 +662,8 @@ theorem Request.collect_noted (q : Request) (c : Choosing) :
       exact ⟨fun a => a.elim id fun e => by rw [e] at strong; simp at strong,.inl⟩
   obtain ⟨log,h,marks⟩ := fold q.assigned _ _ (Resolved.collect_noted c q.wanted).1
   obtain ⟨log',h',more⟩ := fold (Resolved.longest _) _ _ h
-  exact ⟨log',h',fun n strong => (more n strong).trans (marks n strong)⟩
+  obtain ⟨log'',h'',last⟩ := fold (q.shadowed _) _ _ h'
+  exact ⟨log'',h'',fun n strong => (last n strong).trans ((more n strong).trans (marks n strong))⟩
 
 /-- The inputs among which the search chose. In LLD's order, groups do not matter
 and only the --as-needed libraries that some object needs take part. -/

@@ -9,8 +9,8 @@ open Relr
 
 variable {c : Case} {x : Inputs} {ch : Choosing} {es : List SystemLink.Entered}
 
-theorem layout_purposes : (∀ p ∈ purposes, SystemLink.layoutNames.contains p.1 = true) ∧
-    ∀ m ∈ SystemLink.layoutNames, ["__GNU_EH_FRAME_HDR","__rel_iplt_start","__rel_iplt_end"].contains m = true ∨ (purposes.find? (ascii ·.1 == ascii m)).isSome = true := by
+theorem layout_purposes : (∀ p ∈ purposes, (reserved.map (·.1)).contains p.1 = true) ∧
+    ∀ m ∈ reserved.map (·.1), ["__GNU_EH_FRAME_HDR","__rel_iplt_start","__rel_iplt_end","__tdata_start"].contains m = true ∨ (purposes.find? (ascii ·.1 == ascii m)).isSome = true := by
   constructor <;> decide
 
 theorem not_start (s : String) : (ascii "__start_").isPrefixOf (ascii ("__stop_"++s)) = false := by
@@ -49,7 +49,7 @@ theorem supplied_names (like : Like x es) {base : CoreLink.Summary SystemLink.Cl
     ∀ f < x.size, ∀ i < x[f]!.symbols.size, x[f]!.symbols[i]!.bind ≠ 0 → ∀ n : String, letters n = x[f]!.symbols[i]!.name → Supplied x o ch sections n := by
   -- What the checker says about a symbol.
   have tested : ∀ f < x.size, ∀ i < x[f]!.symbols.size, x[f]!.symbols[i]!.bind ≠ 0 → ∀ n : String, letters n = x[f]!.symbols[i]!.name →
-      (x[f]!.symbols[i]!.place ≠ 0 → Resolved.assignedNames.contains n = false) ∧ ["__GNU_EH_FRAME_HDR","__rel_iplt_start","__rel_iplt_end"].contains n = false ∧
+      (x[f]!.symbols[i]!.place ≠ 0 → Resolved.assignedNames.contains n = false) ∧ ["__GNU_EH_FRAME_HDR","__rel_iplt_start","__rel_iplt_end","__tdata_start"].contains n = false ∧
       ∀ s, SystemLink.Live.Graph.bounds n = some s → c.titles.contains s = true → Resolved.identifier s = true := by
     intro f hf i hi bind n spelt
     have at_ : x[f]!.symbols[i]? = some x[f]!.symbols[i]! := by rw [getElem!_pos x[f]!.symbols i hi]; exact Array.getElem?_eq_getElem hi
@@ -77,11 +77,9 @@ theorem supplied_names (like : Like x es) {base : CoreLink.Summary SystemLink.Cl
       simpa using d
   intro f hf i hi bind n spelt
   obtain ⟨_,other,bounds⟩ := tested f hf i hi bind n spelt
-  constructor
+  refine ⟨?_,?_,fun l s own => ?_⟩
   · intro _
     rw [show letters n = ascii n from rfl]
-    have regs : SystemLink.registerNames .x86 = [] := rfl
-    rw [regs,List.nil_append]
     simp only [Bool.or_eq_true]
     constructor
     · intro some_
@@ -199,6 +197,10 @@ theorem supplied_names (like : Like x es) {base : CoreLink.Summary SystemLink.Cl
         | common a b =>
           obtain ⟨p,j,wins,called,_⟩ := won
           exact from_wins wins called
+  · have won := owner_same like h script numbered n
+    revert won own
+    cases ch.owner n with
+    | mk o weak => intro own won; cases own; exact won
 
 /-! ## The program with more sections -/
 
