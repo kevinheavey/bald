@@ -3,12 +3,12 @@ use bald_macho_core::Def;
 use bald_macho_ids::{DylibOrdinal, InputSymbolId, ObjectId};
 use bald_macho_input::MachoObject;
 use bald_macho_link_synthetics::common::Definition as CommonDefinition;
-use bald_macho_name_map::Entry;
 use bald_macho_name_map::{NameMap, NameSet};
 use bald_macho_names::{NameId, NameTable, ObjectNames, diagnostic_symbol};
 use bald_macho_types::N_WEAK_REF;
 use bald_symbol_pattern::bytes::{BytePattern, PatternSet};
 use rustc_hash::FxHashSet;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed};
 
 pub struct Plan {
     pub alias_warnings: Vec<String>,
@@ -69,7 +69,7 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
     // Weak imports read only the objects' references, so they are found
     // while definitions resolve.
     let (globals, ImportFacts { weak_imports, mut resolved_imports }) = par.join(
-        |par| defined_symbols(par, objects, object_names),
+        |par| defined_symbols(par, objects, object_names, names.len()),
         |par| {
             import_facts(
                 par,
@@ -81,7 +81,7 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
             )
         },
     );
-    let Definitions { mut globals, weak_defs: mut weak, absolute, repeated } = globals;
+    let Definitions { mut globals, mut weak, absolute, repeated } = globals;
     if let Some(definitions) = repeated {
         let name = |object, symbol| object_names.get(InputSymbolId::from_indices_unchecked(object, symbol));
         let report = bald_macho_symbol_errors::duplicates(objects, name, &definitions, demangle, error_limit);
@@ -91,14 +91,14 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
     // replaces an original weak definition just as an ordinary strong one does.
     for (_, alias) in aliases {
         if let Some(name) = names.find(alias.as_bytes())
-            && weak.remove(&name).is_some()
+            && weak.remove(name)
         {
             globals.remove(&name);
         }
     }
     for spelling in [b"___dso_handle".as_slice(), header_symbol] {
         let name = names.intern_unchecked(spelling);
-        if globals.contains_key(&name) && !weak.contains_key(&name) {
+        if globals.contains_key(&name) && !weak.contains(name) {
             return Err(bald_error::resolution(format!(
                 "duplicate symbol: {} (defined in an input object and <internal>)",
                 diagnostic_symbol(spelling, demangle)
@@ -106,13 +106,10 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
         }
         globals.insert(name, Def::Common { addr: base });
     }
-    let explicit = exported.filter(|_| !weak.is_empty()).map(PatternSet::new);
-    let hidden_weak: NameSet = (weak.into_iter())
-        .filter_map(|(name, hidden)| {
-            (hidden & 1 != 0
-                && (hidden & 2 != 0 || explicit.as_ref().is_none_or(|patterns| !patterns.matches(&names[name]))))
-            .then_some(name)
-        })
+    let explicit = exported.filter(|_| weak.hidden().next().is_some()).map(PatternSet::new);
+    let hidden_weak: NameSet = (weak.hidden())
+        .filter(|&(name, private)| private || explicit.as_ref().is_none_or(|patterns| !patterns.matches(&names[name])))
+        .map(|(name, _)| name)
         .collect();
     let mut commons = common_symbols(par, objects, &globals, object_names, max_default_common_align);
     // Resolution happens before GC. A common that later dies still
@@ -155,15 +152,64 @@ pub fn resolve(par: &bald_par::Par, input: ResolveInputs<'_, '_>) -> Result<Plan
 
 struct Definitions {
     globals: NameMap<Def>,
-    /// Each still-weak name, and whether every copy so far is hidden.
-    weak_defs: NameMap<u8>,
-    /// Every name an absolute definition was recorded for.
+    weak: WeakNames,
+    /// Every name with an absolute definition.
     absolute: Vec<NameId>,
     /// Each object's external definitions, if a name has two strong ones.
     repeated: Option<Vec<Vec<usize>>>,
 }
 
-fn defined_symbols(par: &bald_par::Par, objects: &[MachoObject], object_names: &ObjectNames) -> Definitions {
+/// Some definition is not weak.
+const STRONG: u8 = 1;
+/// Some definition is weak.
+const WEAK: u8 = 2;
+/// Some weak definition is neither private extern nor auto-hidden.
+const VISIBLE: u8 = 4;
+/// Some weak definition is private extern.
+const PRIVATE: u8 = 8;
+
+/// What the definitions of each name are, by `NameId`.
+struct WeakNames(Vec<AtomicU8>);
+
+impl WeakNames {
+    /// Whether every definition of `name` is weak.
+    fn contains(&self, name: NameId) -> bool {
+        self.0.get(name.index()).is_some_and(|bits| bits.load(Relaxed) & (STRONG | WEAK) == WEAK)
+    }
+
+    /// Forget a name; whether every definition of it was weak.
+    fn remove(&mut self, name: NameId) -> bool {
+        let weak = self.contains(name);
+        if weak {
+            self.0[name.index()] = AtomicU8::new(0);
+        }
+        weak
+    }
+
+    /// The names every copy of which is hidden: a plain global copy makes
+    /// the definition public. With each, whether some copy is private
+    /// extern, which ld64 picks over an auto-hidden one, so that no export
+    /// list can make it public.
+    fn hidden(&self) -> impl Iterator<Item = (NameId, bool)> {
+        (self.0.iter().enumerate())
+            .map(|(name, bits)| (name, bits.load(Relaxed)))
+            .filter(|(_, bits)| bits & (STRONG | WEAK | VISIBLE) == WEAK)
+            .map(|(name, bits)| (NameId::from_usize_unchecked(name), bits & PRIVATE != 0))
+    }
+}
+
+/// The names one object defines for the image.
+type Defined = Vec<(NameId, Def)>;
+
+/// Every name's definition: the first strong one, else the first weak one.
+/// The names, all among the first `name_count`, come in the order of their
+/// first definitions of either kind.
+fn defined_symbols(
+    par: &bald_par::Par,
+    objects: &[MachoObject],
+    object_names: &ObjectNames,
+    name_count: usize,
+) -> Definitions {
     use rayon::prelude::*;
     // Filter in parallel but keep only symbol indices. Each object already
     // owns the values and section references. Resolving them in input order
@@ -189,62 +235,85 @@ fn defined_symbols(par: &bald_par::Par, objects: &[MachoObject], object_names: &
                 .collect()
         })
         .collect();
-    let definitions = per_object.iter().map(Vec::len).sum();
-    let mut globals = NameMap::with_capacity(definitions);
-    let mut weak_defs: NameMap<u8> = NameMap::default();
-    let mut absolute = Vec::new();
-    let mut repeated = false;
-    for (object_index, (object, list)) in objects.iter().zip(&per_object).enumerate() {
+    // Each name's first definition and the one it is bound to, the least by
+    // position, where every weak one comes after every strong one. All
+    // ordering is relaxed: joining the threads publishes what they stored.
+    let ids = || par.into_iter(0..name_count).with_min_len(1 << 14);
+    let table = || -> Vec<AtomicU64> { ids().map(|_| AtomicU64::new(u64::MAX)).collect() };
+    let (first, chosen) = (table(), table());
+    let kinds: Vec<AtomicU8> = ids().map(|_| AtomicU8::new(0)).collect();
+    let position = |object: usize, symbol: usize| (object as u64) << 32 | symbol as u64;
+    let least = |least: &AtomicU64, position: u64| {
+        // Most copies lose, and need no exclusive hold of the entry.
+        if position < least.load(Relaxed) {
+            least.fetch_min(position, Relaxed);
+        }
+    };
+    let repeated = AtomicBool::new(false);
+    par.iter(objects).zip(&per_object).enumerate().for_each(|(object_index, (object, list))| {
         for &symbol_index in list {
             let symbol = &object.symbols[symbol_index];
-            let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
-            // A weak copy is hidden if private extern or auto-hidden.
-            let weak = symbol.is_weak_def().then(|| {
+            let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index)).index();
+            let kind = if symbol.is_weak_def() {
+                // A weak copy is hidden if private extern or auto-hidden.
                 let auto = symbol.n_desc & N_WEAK_REF != 0
                     || (object.sym_name(symbol).starts_with(b"l")
                         && symbol.n_desc & bald_macho_types::REFERENCED_DYNAMICALLY == 0);
-                u8::from(symbol.is_private_ext() || auto) | (u8::from(symbol.is_private_ext()) << 1)
-            });
-            let is_absolute = symbol.is_absolute();
-            let definition = if is_absolute {
-                Def::Absolute { value: symbol.n_value }
+                WEAK | if symbol.is_private_ext() {
+                    PRIVATE
+                } else if auto {
+                    0
+                } else {
+                    VISIBLE
+                }
             } else {
-                Def::Section {
-                    obj: ObjectId::from_usize_unchecked(object_index),
-                    sect: object.sym_sect[symbol_index],
-                    value: symbol.n_value,
-                }
+                STRONG
             };
-            match globals.entry(name) {
-                Entry::Occupied(_) if weak.is_some() => {
-                    // Hidden only if every copy is (a plain global copy makes
-                    // the definition public); but once a copy is private
-                    // extern, ld64 picks it over an auto-hidden one, so no
-                    // export list can make it public.
-                    if let (Some(hidden), Some(merged)) = (weak, weak_defs.get_mut(&name)) {
-                        *merged = (*merged & hidden & 1) | ((*merged | hidden) & 2);
-                    }
+            if kind == STRONG {
+                if kinds[name].fetch_or(STRONG, Relaxed) & STRONG != 0 {
+                    repeated.store(true, Relaxed);
                 }
-                Entry::Occupied(mut entry) if weak_defs.remove(&name).is_some() => {
-                    entry.insert(definition);
-                    if is_absolute {
-                        absolute.push(name);
-                    }
-                }
-                Entry::Occupied(_) => repeated = true,
-                Entry::Vacant(entry) => {
-                    if let Some(hidden) = weak {
-                        weak_defs.insert(name, hidden);
-                    }
-                    entry.insert(definition);
-                    if is_absolute {
-                        absolute.push(name);
-                    }
-                }
+            } else if kind & !kinds[name].load(Relaxed) != 0 {
+                kinds[name].fetch_or(kind, Relaxed);
             }
+            let position = position(object_index, symbol_index);
+            least(&first[name], position);
+            least(&chosen[name], if kind == STRONG { position } else { position | 1 << 63 });
         }
+    });
+    let (entries, absolute): (Vec<Defined>, Vec<Vec<NameId>>) = (par.iter(&per_object).enumerate())
+        .map(|(object_index, list)| {
+            let (mut entries, mut absolute) = (Vec::new(), Vec::new());
+            for &symbol_index in list {
+                let name = object_names.get(InputSymbolId::from_indices_unchecked(object_index, symbol_index));
+                if first[name.index()].load(Relaxed) != position(object_index, symbol_index) {
+                    continue;
+                }
+                let chosen = chosen[name.index()].load(Relaxed) & !(1 << 63);
+                let (object_index, symbol_index) = ((chosen >> 32) as usize, chosen as u32 as usize);
+                let object = &objects[object_index];
+                let symbol = &object.symbols[symbol_index];
+                let definition = if symbol.is_absolute() {
+                    absolute.push(name);
+                    Def::Absolute { value: symbol.n_value }
+                } else {
+                    Def::Section {
+                        obj: ObjectId::from_usize_unchecked(object_index),
+                        sect: object.sym_sect[symbol_index],
+                        value: symbol.n_value,
+                    }
+                };
+                entries.push((name, definition));
+            }
+            (entries, absolute)
+        })
+        .unzip();
+    Definitions {
+        globals: NameMap::from_distinct(par, name_count, entries.concat()),
+        weak: WeakNames(kinds),
+        absolute: absolute.concat(),
+        repeated: repeated.into_inner().then_some(per_object),
     }
-    Definitions { globals, weak_defs, absolute, repeated: repeated.then_some(per_object) }
 }
 
 // Linker-discarded metadata and ld64's temporary literal labels never define
@@ -469,8 +538,8 @@ fn strong_definitions_replace_weak_values_in_object_order() {
     }
     let names = inputs.finish();
     bald_test_support_par::par(|par| {
-        let defs = defined_symbols(par, &objects, &names);
-        assert!(defs.weak_defs.is_empty());
+        let defs = defined_symbols(par, &objects, &names, c.index() + 1);
+        assert!(defs.weak.hidden().next().is_none());
         assert_eq!(defs.absolute, [b]);
         assert!(
             matches!(defs.globals[&a], Def::Section { obj, sect, value: 4 } if obj.index() == 1 && sect.index() == 0)

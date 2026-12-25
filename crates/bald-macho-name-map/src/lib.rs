@@ -4,6 +4,7 @@
 //! every relocation.
 
 use bald_macho_names::NameId;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// A map from names, iterated in insertion order until a name is removed.
 #[derive(Clone, Debug)]
@@ -56,6 +57,22 @@ impl<V> NameMap<V> {
     pub fn get_mut(&mut self, name: &NameId) -> Option<&mut V> {
         let index = self.find(*name)?;
         Some(&mut self.entries[index].1)
+    }
+
+    /// The map of `entries`, which are all among the first `names` names and
+    /// name none of them twice.
+    pub fn from_distinct(par: &bald_par::Par, names: usize, entries: Vec<(NameId, V)>) -> Self
+    where
+        V: Sync,
+    {
+        use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
+        let slots: Vec<AtomicU32> = par.into_iter(0..names).with_min_len(1 << 14).map(|_| AtomicU32::new(0)).collect();
+        // A `NameId` is a u32 and each has one entry at most.
+        par.iter(&entries).with_min_len(1 << 12).enumerate().for_each(|(index, (name, _))| {
+            let slot = slots[name.index()].swap(index as u32 + 1, Relaxed);
+            assert_eq!(slot, 0, "a name comes twice");
+        });
+        Self { slots: slots.into_iter().map(AtomicU32::into_inner).collect(), entries }
     }
 
     pub fn insert(&mut self, name: NameId, value: V) -> Option<V> {
@@ -460,6 +477,15 @@ mod tests {
         assert_eq!(map.iter().collect::<BTreeMap<_, _>>(), plain_map.iter().collect());
         assert!(set.iter().eq(plain_set.iter().copied()));
         assert!(!map.contains_key(&id(1 << 20)) && !set.contains(&id(1 << 20)));
+    }
+
+    #[test]
+    fn a_map_of_distinct_entries_finds_each() {
+        let entries = vec![(id(9), 1), (id(2), 2), (id(5), 3)];
+        let map = bald_test_support_par::par(|par| NameMap::from_distinct(par, 12, entries.clone()));
+        assert_eq!(map.as_slice(), entries);
+        assert!(entries.iter().all(|(name, value)| map.get(name) == Some(value)));
+        assert!(!map.contains_key(&id(0)) && !map.contains_key(&id(40)));
     }
 
     #[test]

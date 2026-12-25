@@ -86,6 +86,9 @@ enum ImportEvent {
     Bound,
 }
 
+/// The names one object refers to, and how.
+type References = Vec<(NameId, ImportEvent)>;
+
 /// One thread-local or local-GOT slot reference, in relocation order.
 enum SlotEvent {
     Tlvp(NameId, Option<Def>, Option<InputSymbolId>),
@@ -180,80 +183,124 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
         }
     };
     let undefined = std::sync::atomic::AtomicBool::new(false);
-    if has_dyld {
-        // Import eligibility depends on the name, not on how often it is
-        // referenced; each relocation still selects its own kind of
-        // indirection. Objects list their import references in parallel, in
-        // relocation order, and the merge walks them in object order, so
-        // every table keeps its first-reference order.
-        let eligibility = |name: NameId| -> (bool, bool) {
-            if names[name].starts_with(b"___dtrace_") || commons.contains_key(&name) || globals.contains_key(&name) {
-                return (false, false);
-            }
-            (import_ord_of(name).is_some(), objc_msg_send.is_some() && names[name].starts_with(b"_objc_msgSend$"))
-        };
-        let references: Vec<Vec<(NameId, ImportEvent)>> = par
-            .iter(objects)
-            .enumerate()
-            .map(|(object_index, obj)| {
-                let object_id = ObjectId::from_usize_unchecked(object_index);
-                // Per name: eligibility, and the events already emitted. Only
-                // an object's first event of each kind for a name can change
-                // the merge below, whose order is that of first events.
-                let mut known: NameMap<(bool, bool, u8)> = NameMap::default();
-                let mut events = Vec::new();
-                for (section_index, sec) in obj.sections.iter().enumerate() {
-                    if !ordinary_section_live(object_index, section_index, sec) {
+    // Import eligibility depends on the name, not on how often it is
+    // referenced; each relocation still selects its own kind of
+    // indirection.
+    let eligibility = |name: NameId| -> (bool, bool) {
+        if globals.contains_key(&name) || commons.contains_key(&name) || names[name].starts_with(b"___dtrace_") {
+            return (false, false);
+        }
+        (import_ord_of(name).is_some(), objc_msg_send.is_some() && names[name].starts_with(b"_objc_msgSend$"))
+    };
+    let import_event = |obj: &MachoObject, symbol_id: SymbolId, name: NameId, r_type: u8| -> Option<ImportEvent> {
+        let sym = &obj.symbols[symbol_id.index()];
+        if sym.is_defined_sect() || sym.is_absolute() {
+            return None;
+        }
+        // Undefined HERE is not undefined in the link: another object may
+        // define it, and `import_ord_of` hands out flat lookup for any name
+        // at all, so `eligibility` rules out names the link defines.
+        let (importable, objc_stub) = eligibility(name);
+        if !importable && !objc_stub && !globals.contains_key(&name) && !commons.contains_key(&name) {
+            undefined.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        let kind = import_ref_kind(arch, r_type);
+        if objc_stub && matches!(kind, Some(ImportRef::Call)) {
+            return Some(ImportEvent::ObjcStub);
+        }
+        importable.then_some(match kind {
+            Some(ImportRef::Call) => ImportEvent::Call,
+            Some(ImportRef::Got) => ImportEvent::Got,
+            // UNSIGNED etc: bound directly in place.
+            None => ImportEvent::Bound,
+        })
+    };
+    let slot_event = |obj: &MachoObject, object_id: ObjectId, symbol_id: SymbolId, name: NameId, r_type: u8| {
+        let sym = &obj.symbols[symbol_id.index()];
+        if has_dyld && is_tlvp_reloc(arch, r_type) {
+            let def = section_def(obj, object_id, symbol_id);
+            return Some(SlotEvent::Tlvp(name, def, slot_owner(obj, object_id, symbol_id)));
+        }
+        if !weak_defs.is_empty() && matches!(import_ref_kind(arch, r_type), Some(ImportRef::Call)) {
+            // A local symbol is its own object's, whatever a
+            // global of the same name coalesces to.
+            return (sym.is_ext() && weak_defs.contains(&name)).then_some(SlotEvent::WeakCall(name));
+        }
+        // Every GOT-KIND relocation, and only those. Both spellings
+        // need a slot against a local definition:
+        //
+        //   POINTER_TO_GOT / RELOC_GOT  — store the slot's address.
+        //     A C++ LSDA type table indirects through it.
+        //   GOT_LOAD_*                  — load FROM the slot.
+        //     C++ reaches vtables this way so they stay interposable.
+        //
+        // NOT ImportRef::Call: a BRANCH26 to a local definition is an
+        // ordinary direct call wanting no slot at all.
+        if !matches!(import_ref_kind(arch, r_type), Some(ImportRef::Got)) {
+            return None;
+        }
+        // Defined here — in one of this object's sections, resolved to
+        // another object's definition, or a COMMON that this link will
+        // allocate in __common. `def` stays None for a common because
+        // its address is not assigned yet; the slot is filled later
+        // from `globals`.
+        if !sym.is_defined_sect() && !sym.is_absolute() && !commons.contains_key(&name) && !globals.contains_key(&name)
+        {
+            return None;
+        }
+        // A GOT load of a definition here needs no slot: x86-64's
+        // `movq` becomes `leaq`, arm64's `ldr` an `add` (as lld).
+        if matches!(
+            (arch, r_type),
+            (Arch::X86_64, bald_macho_types::X86_64_RELOC_GOT_LOAD)
+                | (
+                    Arch::Arm64,
+                    bald_macho_types::ARM64_RELOC_GOT_LOAD_PAGE21 | bald_macho_types::ARM64_RELOC_GOT_LOAD_PAGEOFF12
+                )
+        ) && !(sym.is_ext() && weak_defs.contains(&name))
+            && !sym.is_absolute()
+            && (sym.is_defined_sect() || !matches!(globals.get(&name), Some(Def::Absolute { .. })))
+        {
+            return None;
+        }
+        Some(SlotEvent::LocalGot(name, section_def(obj, object_id, symbol_id), slot_owner(obj, object_id, symbol_id)))
+    };
+    // Objects list their references in parallel, in relocation order, and the
+    // merges walk them in object order, so every table keeps its
+    // first-reference order. GOT, thread-local and import kinds are disjoint
+    // and share the walk.
+    let (references, slot_events): (Vec<References>, Vec<Vec<SlotEvent>>) = par
+        .iter(objects)
+        .enumerate()
+        .map(|(object_index, obj)| {
+            let object_id = ObjectId::from_usize_unchecked(object_index);
+            // The relocation types, each a bit, seen with each symbol: a
+            // second reference of the same type adds nothing.
+            let mut seen = vec![0u16; obj.symbols.len()];
+            let (mut imports, mut slots) = (Vec::new(), Vec::new());
+            for (section_index, sec) in obj.sections.iter().enumerate() {
+                if sec.relocs.is_empty() || !ordinary_section_live(object_index, section_index, sec) {
+                    continue;
+                }
+                for r in sec.relocs.iter().filter(|r| r.is_extern()) {
+                    let symbol_id = SymbolId::from_raw(r.symbolnum());
+                    let types = &mut seen[symbol_id.index()];
+                    let bit = 1 << r.r_type();
+                    if *types & bit != 0 {
                         continue;
                     }
-                    for r in &sec.relocs {
-                        if !r.is_extern() {
-                            continue;
-                        }
-                        let symbol_id = SymbolId::from_raw(r.symbolnum());
-                        let sym = &obj.symbols[symbol_id.index()];
-                        if sym.is_defined_sect() || sym.is_absolute() {
-                            continue;
-                        }
-                        let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
-                        // Undefined HERE is not undefined in the link: another
-                        // object may define it, and `import_ord_of` hands out
-                        // flat lookup for any name at all, so `eligibility`
-                        // rules out names the link defines.
-                        let entry = known.entry(name).or_insert_with(|| {
-                            let (importable, objc_stub) = eligibility(name);
-                            if !importable && !objc_stub && !globals.contains_key(&name) && !commons.contains_key(&name)
-                            {
-                                undefined.store(true, std::sync::atomic::Ordering::Relaxed);
-                            }
-                            (importable, objc_stub, 0)
-                        });
-                        let (importable, objc_stub, emitted) = *entry;
-                        let call = matches!(import_ref_kind(arch, r.r_type()), Some(ImportRef::Call));
-                        let event = if objc_stub && call {
-                            Some(ImportEvent::ObjcStub)
-                        } else if importable {
-                            Some(match import_ref_kind(arch, r.r_type()) {
-                                Some(ImportRef::Call) => ImportEvent::Call,
-                                Some(ImportRef::Got) => ImportEvent::Got,
-                                // UNSIGNED etc: bound directly in place.
-                                None => ImportEvent::Bound,
-                            })
-                        } else {
-                            None
-                        };
-                        if let Some(event) = event {
-                            let bit = 1u8 << (event as u8);
-                            if emitted & bit == 0 {
-                                entry.2 |= bit;
-                                events.push((name, event));
-                            }
-                        }
+                    *types |= bit;
+                    let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
+                    if has_dyld && let Some(event) = import_event(obj, symbol_id, name, r.r_type()) {
+                        imports.push((name, event));
                     }
+                    slots.extend(slot_event(obj, object_id, symbol_id, name, r.r_type()));
                 }
-                events
-            })
-            .collect();
+            }
+            (imports, slots)
+        })
+        .unzip();
+    if has_dyld {
         for (name, event) in references.into_iter().flatten() {
             match event {
                 ImportEvent::ObjcStub => {
@@ -326,98 +373,6 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
     // that defines it, so the referencing object is the defining one.
     let mut tlvp = TlvpSlots { names: vec![], local: vec![], owners: vec![] };
     let mut tlvp_idx: FxHashMap<SlotKey, TlvpSlotId> = FxHashMap::default();
-    // GOT and TLVP kinds are disjoint. Share the traversal while keeping
-    // each table's first-reference order and definition updates independent.
-    let slot_events: Vec<Vec<SlotEvent>> = par
-        .iter(objects)
-        .enumerate()
-        .map(|(oi, obj)| {
-            let object_id = ObjectId::from_usize_unchecked(oi);
-            let mut events = Vec::new();
-            for (section_index, sec) in obj.sections.iter().enumerate() {
-                if !ordinary_section_live(oi, section_index, sec) {
-                    continue;
-                }
-                for r in &sec.relocs {
-                    if !r.is_extern() {
-                        continue;
-                    }
-                    if has_dyld && is_tlvp_reloc(arch, r.r_type()) {
-                        let symbol_id = SymbolId::from_raw(r.symbolnum());
-                        let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
-                        let def = section_def(obj, object_id, symbol_id);
-                        let owner = slot_owner(obj, object_id, symbol_id);
-                        events.push(SlotEvent::Tlvp(name, def, owner));
-                        continue;
-                    }
-                    if !weak_defs.is_empty() && matches!(import_ref_kind(arch, r.r_type()), Some(ImportRef::Call)) {
-                        let symbol_id = SymbolId::from_raw(r.symbolnum());
-                        let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
-                        // A local symbol is its own object's, whatever a
-                        // global of the same name coalesces to.
-                        if obj.symbols[symbol_id.index()].is_ext() && weak_defs.contains(&name) {
-                            events.push(SlotEvent::WeakCall(name));
-                        }
-                        continue;
-                    }
-                    // Every GOT-KIND relocation, and only those. Both spellings
-                    // need a slot against a local definition:
-                    //
-                    //   POINTER_TO_GOT / RELOC_GOT  — store the slot's address.
-                    //     A C++ LSDA type table indirects through it.
-                    //   GOT_LOAD_*                  — load FROM the slot.
-                    //     C++ reaches vtables this way so they stay interposable.
-                    //
-                    // NOT ImportRef::Call: a BRANCH26 to a local definition is an
-                    // ordinary direct call wanting no slot at all.
-                    if !matches!(import_ref_kind(arch, r.r_type()), Some(ImportRef::Got)) {
-                        continue;
-                    }
-                    let symbol_id = SymbolId::from_raw(r.symbolnum());
-                    let sym = &obj.symbols[symbol_id.index()];
-                    let name = object_names.get(InputSymbolId::new(object_id, symbol_id));
-                    // Anything that is (or will be) an import keeps the import GOT.
-                    if sym.is_ext() && import_all.contains(&name) {
-                        continue;
-                    }
-                    // Defined here — in one of this object's sections, resolved to
-                    // another object's definition, or a COMMON that this link will
-                    // allocate in __common. `def` stays None for a common because
-                    // its address is not assigned yet; the slot is filled later
-                    // from `globals`.
-                    if !sym.is_defined_sect()
-                        && !sym.is_absolute()
-                        && !commons.contains_key(&name)
-                        && !globals.contains_key(&name)
-                    {
-                        continue;
-                    }
-                    // A GOT load of a definition here needs no slot: x86-64's
-                    // `movq` becomes `leaq`, arm64's `ldr` an `add` (as lld).
-                    if matches!(
-                        (arch, r.r_type()),
-                        (Arch::X86_64, bald_macho_types::X86_64_RELOC_GOT_LOAD)
-                            | (
-                                Arch::Arm64,
-                                bald_macho_types::ARM64_RELOC_GOT_LOAD_PAGE21
-                                    | bald_macho_types::ARM64_RELOC_GOT_LOAD_PAGEOFF12
-                            )
-                    ) && !(sym.is_ext() && weak_defs.contains(&name))
-                        && !sym.is_absolute()
-                        && (sym.is_defined_sect() || !matches!(globals.get(&name), Some(Def::Absolute { .. })))
-                    {
-                        continue;
-                    }
-                    events.push(SlotEvent::LocalGot(
-                        name,
-                        section_def(obj, object_id, symbol_id),
-                        slot_owner(obj, object_id, symbol_id),
-                    ));
-                }
-            }
-            events
-        })
-        .collect();
     for event in slot_events.into_iter().flatten() {
         match event {
             SlotEvent::Tlvp(name, def, owner) => match tlvp_idx.get(&SlotKey::new(name, owner)) {
@@ -445,6 +400,10 @@ pub fn discover(par: &bald_par::Par, inputs: DiscoveryInputs<'_>) -> Result<Disc
                 }
             }
             SlotEvent::LocalGot(name, def, owner) => {
+                // Anything that is (or will be) an import keeps the import GOT.
+                if owner.is_none() && import_all.contains(&name) {
+                    continue;
+                }
                 match local_got_idx.get(&SlotKey::new(name, owner)) {
                     // Seen only as undefined so far; take the definition.
                     Some(&slot) if local_got.definition(slot).is_none() => {
