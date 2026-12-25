@@ -1745,6 +1745,9 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   is empty. This is for GNU mode on x86-64. Assumed (`Asks`): the answers of the input, and that no relocation has the type 0. The 12,103 unwind sections in the C, C++ and Rust
   libraries of an Ubuntu 24.04 machine have none, and 522 of them have several CIEs. [FrameMixed](../verification/aeneas/FrameMixed.lean) has the walk itself, and
   [FrameSizes](../verification/aeneas/FrameSizes.lean) the encodings that GNU ld converts in position-independent output, and which code is empty.
+- [FrameAny](../verification/aeneas/FrameAny.lean) says the same of `parse_section`, the caller of that walk in `bald-eh-frame` (`section_exact`). Assumed (`Sound`): that the
+  file's symbols and relocations are those of the Lean linker, and which sections global symbols name. By `FrameKeys.key_exact`, the key by which Bald merges equal CIEs has the bytes of the
+  CIE and the place, type, target and addend of each relocation ([FrameKeys](../verification/aeneas/FrameKeys.lean)).
 - [CieAgrees](../verification/aeneas/CieAgrees.lean): by `agree`, if `bald-eh-frame-read` reads a CIE, its encoding of code addresses is
   that of the Lean linker (`Frames.encoding`), for any letters. The two may still refuse different CIEs.
 - [FrameSource](../verification/aeneas/FrameSource.lean) and [FrameSection](../verification/aeneas/FrameSection.lean) check

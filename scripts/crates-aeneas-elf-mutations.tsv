@@ -711,6 +711,7 @@ VersionDefinitionsSize	output-dyn-meta	src/lib.rs	.checked_add(28 +	.checked_add
 VersionDefinitions	output-dyn-meta	src/lib.rs	let more = if parents.is_empty() { 0 } else { 8 };	let more = if parents.is_empty() { 8 } else { 0 };	some [28, 0, 0, 8, 0]	some [28, 8, 0, 0, 0]	VersionTables	definitions_written
 TablePlace	output-dyn-meta	src/lib.rs	if end > image_len {	if end > image_len + 1 {	[some 20, none, none]	[some 20, none, some 21]	SectionStart	placed
 FrameSourceOwn	eh-frame	src/lib.rs	Some(self.file_placements.get(target.index()).is_some_and(|p| p.out_sec == DROPPED))	Some(self.file_placements.get(target.index()).is_some_and(|p| p.out_sec != DROPPED))	some [true, false]	some [false, true]	FrameSource	asks
+FrameKeyPlace	eh-frame	src/lib.rs	(u64::from(record_offset) << 32)	(u64::from(record_offset) << 33)	some [20, 34359738377]	some [20, 68719476745]	FrameKeys	key_exact
 FrameSectionPlan	eh-frame	src/lib.rs	let (walked, proof) = if HEADER {	let (walked, proof) = if !HEADER {	some [true, false]	some [false, true]	FrameSection	parse_exact
 FrameOutputPlaces	eh-frame	src/lib.rs	placement.out_sec == EH_FRAME_SEC	placement.out_sec != EH_FRAME_SEC	some [(0, 0), (1, 1)]	some [(0, 1), (1, 0)]	FrameOutput	inputs
 FrameOutputCount	eh-frame	src/lib.rs	records += recs.len();	records = recs.len();	some 3	some 1	FrameOutput	gathering

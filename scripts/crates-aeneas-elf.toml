@@ -1740,7 +1740,7 @@ arbitrary = true
 parallel = true
 opaque = ["bald_input_types::_::section_name", "bald_input_types::_::section_bytes", "bald_input_types::_::relas_for", "crate::collect_parallel", "crate::whole_section", "crate::sorted_relas", "crate::relocations_outside_records"]
 cases = "FrameSourceCases"
-modules = { Straight = [], FrameSource = ["asks"], FrameSection = ["parse_exact"], FrameOutput = ["gathering", "inputs", "described", "collected"], FramePlan = ["appends", "planned"], FrameSmallLink = ["finds", "small_link"] }
+modules = { Straight = [], FrameSource = ["asks"], FrameKeys = ["key_exact"], FrameSection = ["parse_exact"], FrameAny = ["section_exact"], FrameOutput = ["gathering", "inputs", "described", "collected"], FramePlan = ["appends", "planned"], FrameSmallLink = ["finds", "small_link"] }
 
 [output-eh-reloc]
 seconds = 50

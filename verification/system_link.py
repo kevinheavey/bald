@@ -571,10 +571,11 @@ int main(void) { int n = 0; _Unwind_Backtrace(count, &n); printf("%d\\n", n); }
     line, tail = tail.split("\n", 1)
     (where/"walk.s").write_text(f"{head}.section\t.eh_frame{line}\n\t.long 0\n{tail}")
     run("gcc", "-c", str(where/"walk.s"), "-o", str(where/"walk.o"))
-    # Bald refuses the file like LLD's current versions, and drops the record in GNU mode.
-    out = compare(bench, where, lambda who, out: bench.link(who, out, "gcc", str(where/"walk.o")), skip=("bald",))
+    # LLD refuses the file, and so does Bald, which drops the record in GNU mode.
+    out = compare(bench, where, lambda who, out: bench.link(who, out, "gcc", str(where/"walk.o")), skip=("bald", "lld"))
     require(observe(out)[1] == b"1\n", "the program found a record after the zero length")
-    bench.link("bald", where/"refused", "gcc", str(where/"walk.o"), failure="relocation is not in any piece")
+    for who in ("bald", "lld"):
+        bench.link(who, where/"refused", "gcc", str(where/"walk.o"), failure="relocation is not in any piece")
     (where/"ld.bfd").symlink_to(bench.linkers["bald"])
     run(where/"ld.bfd", *bench.argv("gcc", str(where/"walk.o"), "-o", str(where/"dropped")))
     require(observe(where/"dropped")[1] == b"1\n", "Bald found a record after the zero length")

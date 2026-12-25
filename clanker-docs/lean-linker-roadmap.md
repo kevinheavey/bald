@@ -2145,7 +2145,7 @@ kind of x86-64 output. Then the table of resolvers that a static program runs. S
 
 **Proved:** [the record for the PLT](aeneas.md#small-crates-from-one-catalog) (`PltRecord`), the room for the search table (`FrameRoom`), the slots of indirect
 functions (`IpltSlots`), and what a record with any number of relocations holds (`FrameRelocated`). Bald collects from an input section
-exactly the records that the Lean linker reads, for any headers and relocations (`FrameFile.collects`), and both read the same encoding from a header (`CieAgrees`). The statement for the stage, `UnwindClaim`, and the proofs
+exactly the records that the Lean linker reads, for any headers and relocations (`FrameAny.section_exact`), and both read the same encoding from a header (`CieAgrees`). The statement for the stage, `UnwindClaim`, and the proofs
 that use it come with stream 120.
 
 **What Aeneas says** about the functions behind the claim, on 2026-12-24:
@@ -2164,11 +2164,11 @@ that use it come with stream 120.
 | `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
 
 A zero word in the middle of an input `.eh_frame` hides the records after it from the unwinder. `ld.lld -r` writes such a file if `crtend.o` is not the last input. No
-linker makes that code unwindable. The Lean linker, LLD 18 and Bald in GNU mode drop the records without a word. GNU ld warns, copies the section as it is and writes no
-search table. Bald in LLD mode [refuses the file](compatibility.md), as LLD 23 does.
+linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the records. GNU ld warns, copies the section as it is and writes no search table. LLD 23
+[refuses the file](compatibility.md), and so does Bald in LLD mode.
 
 **Next**
-1. Join `FrameFile.collects` with what `Source` answers (`FrameSource`) and with `collect_with_policy`, as 88 did for sections with one header (`FrameSection`, `FrameSmallLink`).
+1. Join `FrameAny.section_exact` with `collect_serial` and `collect_with_policy`, as 88 did for sections with one header (`FrameSerial`, `FrameSmallLink`).
 2. The addresses that relocations give, when a personality routine is reached through a word of the GOT (123) or by distance.
 3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
 4. The functions in the table above, first with rewrites that cost nothing.
