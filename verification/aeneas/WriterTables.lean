@@ -95,7 +95,7 @@ theorem mark_exact (b : PackedBitmapMut) (n : Std.Usize) :
       · exact absurd i_ here
       · exact old
 
-private theorem updated {A : Type} {s t : Slice A} {i : Std.Usize} {x : A} (h : Slice.update s i x = ok t) :
+theorem updated {A : Type} {s t : Slice A} {i : Std.Usize} {x : A} (h : Slice.update s i x = ok t) :
     i.val < s.val.length ∧ t.val = s.val.set i.val x := by
   have inside : i.val < s.val.length := by
     by_contra out
@@ -107,12 +107,12 @@ private theorem updated {A : Type} {s t : Slice A} {i : Std.Usize} {x : A} (h : 
   exact ⟨inside,by rw [is]; simp⟩
 
 /-- A call of `writers` that returned. -/
-private theorem dropped {A : Type} {m : Result (Writers × A)} {w : Writers} (h : drop m = ok w) : ∃ a, m = ok (w,a) := by
+theorem dropped {A : Type} {m : Result (Writers × A)} {w : Writers} (h : drop m = ok w) : ∃ a, m = ok (w,a) := by
   obtain ⟨⟨w',a⟩,ran,fin⟩ := PartialLoop.bound h
   obtain rfl := ok_injective fin
   exact ⟨a,ran⟩
 
-private theorem next_up {n i : Std.Usize} (room : n.val < Std.Usize.max) (h : (n + 1#usize : Result Std.Usize) = ok i ∨ Std.Usize.wrapping_add n 1#usize = i) :
+theorem next_up {n i : Std.Usize} (room : n.val < Std.Usize.max) (h : (n + 1#usize : Result Std.Usize) = ok i ∨ Std.Usize.wrapping_add n 1#usize = i) :
     i.val = n.val + 1 := by
   obtain ⟨z,add,wadd,is⟩ := Straight.plusSize n 1#usize (by simpa using room)
   have is : z.val = n.val + 1 := by simpa using is
@@ -268,15 +268,17 @@ private theorem unmarked {words : List Std.U64} (h : ∀ x ∈ words, x = 0#u64)
     rw [h w (List.mem_of_getElem? at_)]
     simp
 
+theorem Fresh.fills {w : Writers} (fresh : Fresh w) : Fills w ([],none_) :=
+  ⟨by rw [fresh.edges]; omega,by rw [fresh.offsets]; omega,
+    ⟨[[]],by simp [fresh.edges],by simp [none_,members],by simp [fresh.offsets],by simp [fresh.offsets]⟩,
+    (unmarked fresh.referenced).symm,(unmarked fresh.collectable).symm,by simp [none_,members,fresh.pinned],by simp [none_,fresh.fdes]⟩
+
 /-- The serial scan of a file, which `file_pre` starts with empty tables. -/
 theorem file_exact [Calls σ] {obj : bald_input_types.ObjectFile} (sound : Sound obj) (start stop : Std.Usize) (small : stop.val ≤ 2^32)
     (under : ∀ si : Std.Usize, si.val < stop.val → Under (σ := σ) obj si) {w w' : Writers} (fresh : Fresh w)
     (run : scan_sections writers obj ⟨start,stop⟩ w = ok (.Ok (),w')) :
     ∃ rows f, Scanned obj stop.val start.val ([],none_) (rows,f) ∧ Fills w' (rows,f) ∧ AllCovered obj rows f := by
-  have empty : Fills w ([],none_) := ⟨by rw [fresh.edges]; omega,by rw [fresh.offsets]; omega,
-    ⟨[[]],by simp [fresh.edges],by simp [none_,members],by simp [fresh.offsets],by simp [fresh.offsets]⟩,
-    (unmarked fresh.referenced).symm,(unmarked fresh.collectable).symm,by simp [none_,members,fresh.pinned],by simp [none_,fresh.fdes]⟩
-  obtain ⟨⟨r',x⟩,scan',same,fills⟩ := sections_sim writer_sinks obj ⟨start,stop⟩ small empty _ run
+  obtain ⟨⟨r',x⟩,scan',same,fills⟩ := sections_sim writer_sinks obj ⟨start,stop⟩ small fresh.fills _ run
   dsimp only at same fills
   subst same
   obtain ⟨scanned,covers⟩ := sections_exact tables_hold sound stop small under _ start rfl scan'

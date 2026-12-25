@@ -288,18 +288,34 @@ def ExportedSections : Option (List (Option Nat)) :=
     | .ok o => some (o.map (·.section.val))
     | _ => none
 
+/-- Tables with room for more than the two sections have. -/
+private def emptyTables : bald_gc_pre.Writers :=
+  ⟨⟨.from [9#u32,9#u32,9#u32] (by simp; scalar_tac),0#usize⟩,⟨.from [(9#u32 : Std.U32),9#u32,9#u32] (by simp; scalar_tac),0#usize⟩,
+    ⟨.from [0#u64] (by simp; scalar_tac),4#usize⟩,⟨.from [0#u64] (by simp; scalar_tac),2#usize⟩,.new _,.new _,.new _⟩
+
+private def shown (w : bald_gc_pre.Writers) : List Nat × List Nat × List Nat × List Nat :=
+  (w.offsets.offsets.val.map (·.val),w.edges.edges.val.map (UScalar.val (ty := .U32)),
+    [w.referenced.words,w.collectable.words].flatMap fun b => b.val.map (·.val),w.fdes.val.map (·.val))
+
 /-- The serial scan of both sections into tables with room for them: where the edges start, the edges, the bits and the words. -/
 def SerialScan : Option (List Nat × List Nat × List Nat × List Nat) :=
   let sink : bald_gc_section_scan.Sink bald_gc_pre.Writers := open bald_gc_pre.Writers.Insts.Bald_gc_section_scanSink in
     ⟨fun w => do let (w,_) ← begin w; ok w,fun w e => do let (w,_) ← edge w e; ok w,fun w n => do let (w,_) ← referenced w n; ok w,
       fun w n => do let (w,_) ← collectable w n; ok w,fun w n => do let (w,_) ← pin w n; ok w,fun w n => do let (w,_) ← fde w n; ok w,
       fun w n => do let (w,_) ← fdes w n; ok w,fun w n => do let (w,_) ← personality w n; ok w⟩
-  let tables : bald_gc_pre.Writers :=
-    ⟨⟨.from [9#u32,9#u32,9#u32] (by simp; scalar_tac),0#usize⟩,⟨.from [(9#u32 : Std.U32),9#u32,9#u32] (by simp; scalar_tac),0#usize⟩,
-      ⟨.from [0#u64] (by simp; scalar_tac),4#usize⟩,⟨.from [0#u64] (by simp; scalar_tac),2#usize⟩,.new _,.new _,.new _⟩
-  match (bald_gc_section_scan.scan_sections sink scanned ⟨0#usize,2#usize⟩ tables).match with
-  | .ok (.Ok _,w) => some (w.offsets.offsets.val.map (·.val),w.edges.edges.val.map (UScalar.val (ty := .U32)),
-      [w.referenced.words,w.collectable.words].flatMap fun b => b.val.map (·.val),w.fdes.val.map (·.val))
+  match (bald_gc_section_scan.scan_sections sink scanned ⟨0#usize,2#usize⟩ emptyTables).match with
+  | .ok (.Ok _,w) => some (shown w)
+  | _ => none
+
+/-- The same from a chunk for each section. -/
+def ParallelScan : Option (List Nat × List Nat × List Nat × List Nat) :=
+  let chunk (start stop : Std.Usize) (w : bald_gc_pre.Writers) : Result bald_gc_pre.Writers := do
+    let made ← bald_gc_section_scan.scan_chunk scanned ⟨start,stop⟩
+    match made with
+    | .Ok c => do let (w,_) ← bald_gc_pre.replay c w; ok w
+    | .Err _ => fail .panic
+  match (do let w ← chunk 0#usize 1#usize emptyTables; chunk 1#usize 2#usize w).match with
+  | .ok w => some (shown w)
   | _ => none
 
 /-- The roots of two names: section 1 defines the first, and the second is a marker of sections 2 and 3. -/

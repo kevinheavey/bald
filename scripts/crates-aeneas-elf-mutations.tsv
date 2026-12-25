@@ -715,6 +715,7 @@ ScannedChunk.starts	gc-closure	gc-section-scan:src/lib.rs	self.starts.push(self.
 UndefinedFunctions	gc-closure	gc-unwind:src/roots.rs	&& object.symbols[index].is_undef()	&& !object.symbols[index].is_undef()	some [3]	some [4]	UndefinedFunctions	undefined_exact
 ExportedSections	gc-closure	gc-state:src/lib.rs	if !matches!(global.visibility(), 0 | 3) {	if !matches!(global.visibility(), 0 | 2) {	some [some 1,none,some 1,none]	some [some 1,some 1,none,none]	ExportedSection	exported_exact
 SerialScan	gc-closure	gc-pre:src/directory.rs	self.offsets[self.next] = edge_count as u32;	self.offsets[self.next] = edge_count as u32 + 1;	some ([0,2,9],[3,2147483651,9],[8,1],[3,1,2])	some ([1,3,9],[3,2147483651,9],[8,1],[3,1,2])	WriterTables	writer_sinks
+ParallelScan	gc-closure	gc-pre:src/lib.rs	writers.offsets.begin_section(base + start as usize);	writers.offsets.begin_section(start as usize + 0 * base);	some ([0,2,9],[3,2147483651,9],[8,1],[3,1,2])	some ([0,0,9],[3,2147483651,9],[8,1],[3,1,2])	ReplayTables	replay_exact
 NamedSections	gc-closure	gc-unwind:src/roots.rs	roots.extend_from_slice(named.selected(name));	let _ = named.selected(name);	some [1,2,3]	some [1]	NamedRoots	names_exact
 MarkerRecords	gc-closure	gc-unwind:src/lib.rs	starts.push(group.lsdas.len() as u32);	starts.push(0);	some ([(1,1,2),(2,0,1)],[4,5,6])	some ([(1,0,2),(2,0,1)],[4,5,6])	MarkerGroup	marker_rows
 Chased	gc-closure	gc-unwind:src/chase.rs	waiting[middle].0 < section	waiting[middle].0 <= section	some [1,2,3]	some [1]	ChaseWaiting	first_waiting_exact
