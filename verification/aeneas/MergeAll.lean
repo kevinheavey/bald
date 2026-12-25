@@ -11,8 +11,6 @@ set_option linter.unreachableTactic false
 open bald_layout_merge_types bald_layout_bin_merge_core bald_layout_bin_merge_core.long_table bald_layout_bin_merge_grouped
 variable {σ : Type} [Foreign σ]
 
-private theorem same {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
-
 private theorem small_word (x : Std.Usize) : x.val < 2^64 := by
   have := x.hBounds
   rcases System.Platform.numBits_eq with h | h <;> simp_all [UScalarTy.numBits]
@@ -101,15 +99,15 @@ theorem place_batches_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par
   refine Gives.step fun cf branch => ?_
   cases r1 with
   | Err e =>
-    obtain rfl := same branch
+    obtain rfl := result_same branch
     refine Gives.step fun r2 from_ => Gives.ret fun g no => ?_
     obtain ⟨_,_,from_⟩ := bound from_
-    have := same from_
+    have := result_same from_
     dsimp only at no
     rw [← this] at no
     cases no
   | Ok val =>
-    obtain rfl := same branch
+    obtain rfl := result_same branch
     cases val with
     | none => exact Gives.ret fun g no => by cases no
     | some grouped =>
@@ -138,7 +136,7 @@ theorem sum_yields {I : Type} {it : core.iter.traits.iterator.Iterator I Std.Usi
     simp only [core.iter.traits.accum.sumStep,step,bind_ok,uncurry,bind_assoc]
     refine Gives.step fun cf ran => ?_
     obtain ⟨total,added,cont_⟩ := bound ran
-    obtain rfl := same cont_
+    obtain rfl := result_same cont_
     have eq := right acc x (by omega) total added
     dsimp only
     refine (sum_yields right total rest (by omega)).imp fun n h => ?_
@@ -158,7 +156,7 @@ theorem collected_each {I T U F : Type} {it : core.iter.traits.iterator.Iterator
     simp only [core.iter.traits.iterator.IteratorMap,core.iter.adapters.map.Map.next,step,bind_ok,uncurry,bind_assoc]
     refine Gives.step fun r ran => ?_
     obtain ⟨⟨u,f'⟩,called,eq⟩ := bound ran
-    obtain rfl := same eq
+    obtain rfl := result_same eq
     refine (collected_each call f' (u :: acc) rest fun v mv => ?_).imp fun l ⟨size,all_⟩ => ⟨by simp only [List.length_cons] at size ⊢; omega,all_⟩
     rcases List.mem_cons.mp mv with rfl | mv
     · exact call f x _ called
@@ -171,12 +169,12 @@ theorem table_new (n : Std.Usize) : Gives (Table.with_capacity n) fun t => Among
   unfold empty_slots alloc.vec.Vec.resize_with at made_
   obtain ⟨xs,gen,rest⟩ := bound made_
   rw [alloc.vec.Vec.generate.constant _ _ _ none rfl] at gen
-  obtain rfl := same gen
+  obtain rfl := result_same gen
   dsimp only at rest
   split at rest
   swap
   · simp at rest
-  obtain rfl := same rest
+  obtain rfl := result_same rest
   intro i s at_
   have := List.mem_of_getElem? at_
   simp [alloc.vec.Vec.with_capacity] at this
@@ -193,7 +191,7 @@ theorem shard_new (capacity : Slice Std.Usize) (keep : Bool) :
   simp only [run1,run2,bind_ok]
   refine Gives.step fun writes _ => Gives.ret ?_
   obtain ⟨_,turned,made_⟩ := bound made_
-  obtain rfl := same turned
+  obtain rfl := result_same turned
   obtain ⟨l,ran,rest⟩ := bound made_
   obtain ⟨size,empty⟩ := collected_each (post := fun t : Table => Among (fun _ => False) t.slots) (fun f n => by
     show Gives (do let t ← Table.with_capacity n; ok (t,())) _
@@ -201,7 +199,7 @@ theorem shard_new (capacity : Slice Std.Usize) (keep : Bool) :
   split at rest
   swap
   · simp at rest
-  obtain rfl := same rest
+  obtain rfl := result_same rest
   dsimp only
   have none_ : ∀ sz ∈ sizes.val, sz.val = 0 := by
     intro sz ms
@@ -263,8 +261,8 @@ theorem dedup_in_batches_sound (hashable : Hashable (σ := σ)) (par : bald_par.
     · rw [eq,everything] at this; simpa using this
     · obtain ⟨c,run,wraps,sum⟩ := Straight.plusSize a b le
       first
-        | exact fun c' ran => by rw [run] at ran; obtain rfl := same ran; exact sum
-        | exact fun c' ran => by obtain rfl := same ran; exact (congrArg UScalar.val wraps).trans sum
+        | exact fun c' ran => by rw [run] at ran; obtain rfl := result_same ran; exact sum
+        | exact fun c' ran => by obtain rfl := result_same ran; exact (congrArg UScalar.val wraps).trans sum
   simp only [lift,bind_ok]
   refine Gives.step fun most most_ => ?_
   have most_ : ∀ x ∈ inputs.align.val, x.val ≤ (most.getD 1#u64).val := slice_max _ most most_
@@ -279,9 +277,9 @@ theorem dedup_in_batches_sound (hashable : Hashable (σ := σ)) (par : bald_par.
     have bounded := bounded rfl
     simp only [ite_true]
     refine Gives.step fun it into => ?_
-    obtain rfl := same into
+    obtain rfl := result_same into
     refine Gives.step fun mp mapped => ?_
-    obtain rfl := same mapped
+    obtain rfl := result_same mapped
     refine Gives.step fun shards made_ => ?_
     obtain ⟨many,news⟩ := range_collected dedup_in_batches.closure_1.Insts.CoreOpsFunctionFnTupleUsizeShard (capacity,keep) par SHARDS made_
     have limit : ∀ al ∈ inputs.align.val, al.val ≤ (core.option.Option.unwrap_or most 1#u64).val := most_
@@ -298,21 +296,21 @@ theorem dedup_in_batches_sound (hashable : Hashable (σ := σ)) (par : bald_par.
     cases r with
     | Err e =>
       refine Gives.step fun cf branched => ?_
-      obtain rfl := same branched
+      obtain rfl := result_same branched
       refine fun x from_ tables outs no => ?_
       obtain ⟨_,_,from_⟩ := bound from_
-      have := same from_
+      have := result_same from_
       rw [← this] at no
       cases no
     | Ok val =>
       refine Gives.step fun cf branched => ?_
-      obtain rfl := same branched
+      obtain rfl := result_same branched
       cases val with
       | none => exact Gives.ret fun _ _ no => by cases no
       | some tables =>
         obtain ⟨batches,h⟩ := done_ tables rfl
         refine Gives.step fun ii turned => ?_
-        obtain rfl := same turned
+        obtain rfl := result_same turned
         have yields := (core.iter.traits.iterator.Iterator.Yields.ofVec (⟨shards1⟩ : alloc.vec.Vec Shard)).map
           (fn := dedup_in_batches.closure_2.Insts.CoreOpsFunctionFnMutTupleShardShardOut) () (fun s => s.out) (fun _ _ => rfl)
         obtain ⟨outs,run,outs_⟩ := yields.collect (by rw [List.length_map]; exact (⟨shards1⟩ : alloc.vec.Vec Shard).property)
@@ -336,9 +334,9 @@ theorem dedup_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par) (stora
     exact ⟨id,data,strings,unit,a,b,c,d⟩) (by omega) m.headers p ran grouped eq
   unfold dedup
   refine Gives.step fun it into => ?_
-  obtain rfl := same into
+  obtain rfl := result_same into
   refine Gives.step fun mp mapped => ?_
-  obtain rfl := same mapped
+  obtain rfl := result_same mapped
   refine Gives.step fun shards made_ => ?_
   obtain ⟨many,news⟩ := range_collected dedup.closure.Insts.CoreOpsFunctionFnTupleUsizeShard (capacity,keep) par SHARDS made_
   have fresh_ : Shelved inputs scans [] [] shards.val 0 0 := shards_new many news
@@ -360,12 +358,12 @@ theorem dedup_sound (hashable : Hashable (σ := σ)) (par : bald_par.Par) (stora
       exact fresh_) (by rw [same_,Nat.sub_zero]; exact grouping) sums par storage _ ran
   dsimp only at h ⊢
   refine Gives.step fun ii turned => ?_
-  obtain rfl := same turned
+  obtain rfl := result_same turned
   have yields := (core.iter.traits.iterator.Iterator.Yields.ofVec (⟨shards1⟩ : alloc.vec.Vec Shard)).map
     (fn := dedup.closure_1.Insts.CoreOpsFunctionFnMutTupleShardShardOut) () (fun s => s.out) (fun _ _ => rfl)
   obtain ⟨outs,run,outs_⟩ := yields.collect (by rw [List.length_map]; exact (⟨shards1⟩ : alloc.vec.Vec Shard).property)
   refine Gives.step fun _ mapped => ?_
-  obtain rfl := same mapped
+  obtain rfl := result_same mapped
   simp only [run,bind_ok]
   exact Gives.ret (h.routed outs_)
 
