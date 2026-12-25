@@ -62,7 +62,7 @@ theorem ask_ok (same : Beside l m b f defs versions) {names : List (Option Neede
     constructor
     · rintro ⟨_,a,b,_,_,c,_⟩; exact ⟨b,a,c⟩
     · rintro ⟨a,b,c⟩
-      obtain ⟨p,q,r⟩ := same.others i h a
+      obtain ⟨p,q,r⟩ := same.others i h a fun h => h.1 c
       refine ⟨?_,b,a,q,r,c,p⟩
       by_contra low; exact a (same.locals i h (by omega))
   rw [asks_]
@@ -77,7 +77,7 @@ theorem ask_ok (same : Beside l m b f defs versions) {names : List (Option Neede
   by_cases undef : l.syms.val[i].st_shndx.val = 0
   · have isWants : Wants l i l.syms.val[i] := wants.mpr ⟨kept.1,kept.2,undef⟩
     rw [undef] at run
-    rw [ite_eq_right (by simp)] at run
+    rw [ite_eq_right (by simp),ite_eq_right (by simp)] at run
     obtain ⟨_,_,run⟩ := CoreLink.bind_ok.mp run
     rw [ite_eq_right (by simp)] at run
     cases run
@@ -107,6 +107,8 @@ theorem ask_ok (same : Beside l m b f defs versions) {names : List (Option Neede
     have defined_ : ∀ r, z = some r → r.defined = true := by
       intro r is
       generalize (if raw % 32768 ≤ 1 then none else List.lookup (raw % 32768) _) = ver at run
+      split at run
+      · cases run; cases is
       split at run
       · cases run; cases is
       obtain ⟨_,_,run⟩ := CoreLink.bind_ok.mp run

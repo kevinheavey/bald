@@ -90,7 +90,7 @@ def pathParts (path : String) : List String := (path.toList.splitOn ':').map Str
 - The version tables use the string table of the dynamic section, and the definitions are a chain of as many records as their header says.
   The needed versions are in the file, each record at a multiple of 4: Bald stops at one that is not, and the reference reads on.
 - Each symbol has a name, a kind and a visibility that a library can show, and a section with the access of the segment at its address. The
-  section need not contain it: linkers put `_end` elsewhere. Local symbols come first, and symbol 0 is one of them. A thread-local symbol has a thread-local section.
+  section need not contain it: linkers put `_end` elsewhere. GNU ld can also list `__start_x` as hidden. Loaders and linkers pass over hidden definitions. Local symbols come first, and symbol 0 is one of them. A thread-local symbol has a thread-local section.
 - A defined symbol is not local to the library by its version, and no two have the same name and version.
 - The alignment of a section is 0 or a power of two.
 - The file is smaller than 4 GiB. -/
@@ -117,7 +117,8 @@ def intact (b : ByteArray) (f : SharedFile) : Bool := match (Machine.format .x86
     (sections.all fun h => h.kind != 11 || (List.range info.symbols.size).all fun i => h.info ≤ i || info.symbols[i]!.binding == 0) &&
     (info.symbols[0]?).all (·.binding == 0) && (List.range info.symbols.size).tail.all fun i =>
       let s := info.symbols[i]!
-      s.binding == 0 || !s.name.isEmpty && [0,1,2,5,6,10].contains s.kind && [0,3].contains (s.other%4) &&
+      -- A hidden definition is for nobody.
+      s.binding == 0 || s.sect != 0 && (s.other%4 == 1 || s.other%4 == 2) || !s.name.isEmpty && [0,1,2,5,6,10].contains s.kind && [0,3].contains (s.other%4) &&
         (s.sect == 0 || (versions.all fun v => Relr.Elf.number b (v.start+2*i) 2 % 0x8000 != 0) &&
           (s.sect == 0xfff1 || (info.sections[s.sect]?).any fun h =>
             let writable := h.flags &&& 1 != 0
