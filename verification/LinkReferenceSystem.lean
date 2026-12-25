@@ -277,9 +277,6 @@ it acts as if the command ended with it after --as-needed. -/
 def copied (j : Job) (paths : List String) (o : Options) (inputs : List Input) (more : List SystemLink.SharedFile) :
     CoreLink.Result (List Input) := do
   if paths.isEmpty then return more.map .behind
-  let start := j.given.dropWhile (!["--copy-dt-needed-entries","--add-needed"].contains ·)
-  CoreLink.require (!["--no-copy-dt-needed-entries","--no-add-needed"].any start.contains)
-    "--no-copy-dt-needed-entries is not supported after --copy-dt-needed-entries, use --push-state and --pop-state"
   let all := more.map Input.behind
   let r ← SystemLink.select {o with tolerant := true} ((Input.placeAll 0 inputs).2 ++ all)
   let named := {r with libraries := r.libraries.filter (paths.contains ·.path)}
