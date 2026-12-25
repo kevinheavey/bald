@@ -108,6 +108,20 @@ structure Loads (outs outs' : Slice Step.Section) (order : Slice LoadBody.Id) (o
   /-- The addresses go from the end of the headers to `top`, which the sizes and the number of LOADs `n` limit. -/
   near : Near (ruled o bss) T order ss ss' n (UScalar.val (ty := .U64) o.base + UScalar.val (ty := .U64) o.headers) top
 
+/-- What the RELRO range says of sections with places. It ends on a page, covers all that RELRO protects, and nothing that stays writable
+from its start on, except for the header of a lazy GOT. -/
+structure Shields (rules : DefaultCalls.Rules) (T : Step.Section → bald_layout_builtin_step.plain.Traits) (ss ss' : List Step.Section) (r : Relro) : Prop where
+  page : r.size.val ≠ 0 → (r.address.val + r.size.val) % rules.pages.relro.val = 0
+  covers : ∀ (i : Nat) (s s' : Step.Section), ss[i]? = some s → ss'[i]? = some s' → loaded s' → LoadBody.shielded rules T s →
+    r.address.val ≤ s'.addr.val ∧ LoadBody.fin s' ≤ r.address.val + r.size.val
+  leaves : ∀ (i : Nat) (s s' : Step.Section), ss[i]? = some s → ss'[i]? = some s' → loaded s' → LoadBody.exposed rules T s → 0 < s'.size.val → r.size.val ≠ 0 →
+    r.address.val ≤ s'.addr.val → ∃ n ≤ s'.size.val, (n = 0 ∨ (T s).lazy = true ∧ n = rules.lazy.val) ∧ r.address.val + r.size.val ≤ s'.addr.val + n
+
+/-- The range has `Shields` if RELRO protects one run of sections in one LOAD. -/
+def Protected (rules : DefaultCalls.Rules) (T : Step.Section → bald_layout_builtin_step.plain.Traits) (order : Slice LoadBody.Id) (ss ss' : List Step.Section)
+    (r : Relro) : Prop :=
+  RelroRange.OneRun rules T order ss (fun k => ∃ s, ss[k]? = some s ∧ loaded s) → Sealed rules T ss → Shields rules T ss ss' r
+
 /-- `assign` gives the output sections, the LOADs and the RELRO range of stage 85. The end of the loaded part of the file
 is `finish`. The sections that the link does not load follow it. -/
 theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : List Step.Section} {o : Options}
@@ -118,7 +132,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
     {g : alloc.vec.Vec Given.Segment} (is : g.val = v.val.map back) {A : Addresses} {outs₂ : Slice Given.Section}
     (run : assign (σ := Unit) (over given outs) order g o = ok (.Ok A,outs₂)) (low : A.memory.val < 2^47) :
     ∃ (outs' final_ : Slice Step.Section) (finish : Std.U64) (bss : Option Std.Usize) (ss' : List Step.Section), outs₂ = over given final_ ∧
-      Loads outs outs' order o bss T v.val.length A.memory.val ss ss' ∧
+      Loads outs outs' order o bss T v.val.length A.memory.val ss ss' ∧ Protected (ruled o bss) T order ss ss' A.relro ∧
       FilePlaces.Placed (over filed outs') (over filed final_) order finish.val A.file.val ∧
       ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged → a.segments = A.segments.val.map (fun g => final (mapped g)) →
         a.finish = finish.val → Paged a (UScalar.val (ty := .U64) o.pages.load) → a.headers ≤ o.headers.val →
@@ -187,7 +201,7 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
   | Ok u₂ =>
   simp only [uncurry_apply_pair,Result.ok.injEq,Prod.mk.injEq,core.result.Result.Ok.injEq] at run
   obtain ⟨rfl,rfl⟩ := run
-  obtain ⟨v₂,finish,ss',runO',row',others,starts,padded,near,laid⟩ := spec rfl low (vec closed segs') (vec_val _ _)
+  obtain ⟨v₂,finish,ss',runO',row',others,starts,protects,padded,near,laid⟩ := spec rfl low (vec closed segs') (vec_val _ _)
   have joined : (w,file') = (v₂,finish) := by
     refine inj (runO.symm.trans (Eq.trans ?_ runO'))
     have a : vec mapped (vec (fun g => back (closed g)) segs') = vec closed segs' := vec_ext (by simp only [vec_val,List.map_map]; rfl)
@@ -235,7 +249,92 @@ theorem assigned {outs : Slice Step.Section} {order : Slice LoadBody.Id} {ss : L
     simpa using this
   have placed := placed rfl
   have there : over filed (over unfiled outs₅) = outs₅ := over_over (fun _ => rfl) outs₅
-  refine ⟨outs',over unfiled outs₅,file',bss,ss',by rw [over_comp],⟨row',others,runB,padded,keeps,isA ▸ near⟩,by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
+  -- What `protected` answers.
+  have range_ : (start.val = 0 ∧ length.val = 0 ∧ (c'.relro_start = none ∨ o.relro = false)) ∨ (c'.relro_start = some start ∧
+      ((∀ a, c'.relro_start = some a → a.val ≤ c'.relro_end.val) → start.val + length.val = Mir.up c'.relro_end.val (UScalar.val (ty := .U64) o.pages.relro))) := by
+    unfold «protected» at runP
+    cases h : c'.relro_start with
+    | none =>
+      simp only [uncursor,h] at runP
+      obtain ⟨rfl,rfl⟩ : 0#u64 = start ∧ 0#u64 = length := by simpa using runP
+      exact .inl ⟨rfl,rfl,.inl rfl⟩
+    | some x =>
+      simp only [uncursor,h] at runP
+      by_cases asked : o.relro = true
+      swap
+      · rw [ite_eq_right asked] at runP
+        obtain ⟨rfl,rfl⟩ : 0#u64 = start ∧ 0#u64 = length := by simpa using runP
+        exact .inl ⟨rfl,rfl,.inr (by simpa using asked)⟩
+      rw [ite_eq_left asked] at runP
+      obtain ⟨up,runU,runP⟩ := bound runP
+      cases up with
+      | none => simp [core.option.FromResidual.from_residual] at runP
+      | some up =>
+        have isU : up.val = Mir.up c'.relro_end.val (UScalar.val (ty := .U64) o.pages.relro) := by
+          rcases SectionStep.alignUp o.pages.relro c'.relro_end R.pages.2.1 with ⟨z,e,is,-⟩|⟨e,-⟩
+          · have e : ok (some up) = ok (some z) := runU.symm.trans e
+            obtain rfl : up = z := by simpa using e
+            exact is
+          · have e : ok (some up) = ok none := runU.symm.trans e
+            simp at e
+        simp only [core.option.Try.branch,bind_ok] at runP
+        have most := (aligned c'.relro_end.val _ (valid_pos R.pages.2.1)).1
+        refine .inr ?_
+        first
+        | obtain ⟨d,sub_,runP⟩ := bound runP
+          obtain ⟨rfl,rfl⟩ : x = start ∧ d = length := by simpa using runP
+          refine ⟨rfl,fun le => ?_⟩
+          have le := le x rfl
+          obtain ⟨z,a,b,e⟩ := Straight.minus64 up x (by omega)
+          rw [a] at sub_
+          obtain rfl := inj sub_
+          omega
+        | simp only [lift,bind_ok] at runP
+          obtain ⟨rfl,rfl⟩ : x = start ∧ _ = length := by simpa using runP
+          refine ⟨rfl,fun le => ?_⟩
+          have le := le x rfl
+          obtain ⟨z,a,b,e⟩ := Straight.minus64 up x (by omega)
+          rw [b]; omega
+  have shields : Protected (ruled o bss) T order ss ss' ⟨start,spot,length⟩ := fun one sealed => by
+    have r := protects rfl one sealed
+    have page : 0 < UScalar.val (ty := .U64) o.pages.relro := valid_pos R.pages.2.1
+    have L := (laid (alone (w.val.map final) (UScalar.val (ty := .U64) o.pages.load) file'.val) rfl rfl
+      ⟨R.small,Nat.dvd_refl _,R.pages.1⟩).1
+    have there {k : Nat} {s s' : Step.Section} (f : ss[k]? = some s) (f' : ss'[k]? = some s') (l : loaded s') (h : LoadBody.shielded (ruled o bss) T s) :
+        Lives (staged s') := by
+      obtain ⟨fl,ty,big⟩ := keeps.2 k s s' f f'
+      refine ⟨(allocated_bit s').mp l,(overlay_bits s').mp ?_,by have := h.2.1; show 0 < s'.size.val; omega⟩
+      rw [← h.1]; unfold LoadPlace.overlay LoadPlace.zero; rw [fl,ty]
+    rcases range_ with ⟨z,z',off⟩|⟨is,stop⟩
+    · refine ⟨fun h => absurd z' h,fun i s s' f f' l h => ?_,fun _ _ _ _ _ _ _ _ h => absurd z' h⟩
+      exfalso
+      rcases off with off|off
+      · exact (r.covers i s s' ⟨s',f',l⟩ f f' h).1 off
+      · have := ((Bool.and_eq_true _ _).mp h.2.2).1
+        rw [show (ruled o bss).relro = o.relro from rfl,off] at this; cases this
+    have stop := stop r.low
+    have reach : c'.relro_end.val ≤ start.val + length.val := by rw [stop]; exact (aligned _ _ page).1
+    refine ⟨fun _ => by show (start.val + length.val) % _ = 0; rw [stop]; exact (aligned _ _ page).2.1,fun i s s' f f' l h => ⟨?_,?_⟩,
+      fun i s s' f f' l h live _ le => ?_⟩
+    · -- The range starts at the first section that it protects.
+      obtain ⟨k,s₀,s₀',f₀,f₀',l₀,e,-,first_⟩ := starts rfl _ is
+      show start.val ≤ _
+      rw [e]
+      rcases Nat.lt_trichotomy k i with lt|rfl|lt
+      · have a := List.pairwise_iff_getElem.mp L.apart k i (by simpa using (List.getElem?_eq_some_iff.mp f₀').1) (by simpa using (List.getElem?_eq_some_iff.mp f').1) lt
+        have e₁ : (ss'.map staged)[k]'(by simpa using (List.getElem?_eq_some_iff.mp f₀').1) = staged s₀' := by simp [(List.getElem?_eq_some_iff.mp f₀').2]
+        have e₂ : (ss'.map staged)[i]'(by simpa using (List.getElem?_eq_some_iff.mp f').1) = staged s' := by simp [(List.getElem?_eq_some_iff.mp f').2]
+        rw [e₁,e₂] at a
+        have t := there f f' l h
+        exact le_trans (Nat.le_add_right ..) (a t.1 l₀.2.1 t.2.1)
+      · obtain rfl := Option.some.inj (f₀'.symm.trans f')
+        exact le_rfl
+      · obtain ⟨fl,-,-⟩ := keeps.2 i s s' f f'
+        exact absurd h (first_ i s lt f (by rw [allocated_bit,← fl]; exact (allocated_bit s').mp l))
+    · exact le_trans (r.covers i s s' ⟨s',f',l⟩ f f' h).2 reach
+    · obtain ⟨-,n,small,lazy_,far⟩ := r.leaves i s s' start ⟨s',f',l⟩ f f' h live is le
+      exact ⟨n,small,lazy_,by show start.val + length.val ≤ _; rw [stop]; exact far⟩
+  refine ⟨outs',over unfiled outs₅,file',bss,ss',by rw [over_comp],⟨row',others,runB,padded,keeps,isA ▸ near⟩,shields,by rw [there]; exact placed,fun a outputs segments ends paged heads => ?_⟩
   have segments : a.segments = w.val.map final := by
     rw [segments,vec_val,List.map_map]; rfl
   let a₀ : BaldStage.Addresses := { a with outputs := outs'.val.map staged }

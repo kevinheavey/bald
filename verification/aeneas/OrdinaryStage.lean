@@ -27,6 +27,11 @@ structure Ready (now : Bool) (outs : Slice Step.Section) (o : bald_layout_defaul
   pages : valid (UScalar.val (ty := .U64) o.pages.load) ∧ valid (UScalar.val (ty := .U64) o.pages.relro) ∧ valid o.word.val
   small : 4096 ∣ UScalar.val (ty := .U64) o.pages.load
 
+/-- What RELRO protects has bytes in the file, apart from `.tbss`, and no header of a lazy GOT. A link has a lazy GOT only if RELRO leaves its slots out. -/
+structure Plain (o : bald_layout_default_addresses.Options) (T : Step.Section → bald_layout_builtin_step.plain.Traits) (ss : List Step.Section) : Prop where
+  stored : ∀ s ∈ ss, (T s).relro = true → LoadPlace.zero s = true → LoadPlace.overlay s = true
+  lazy_ : ∀ s ∈ ss, (T s).relro = true → (T s).lazy = true → o.lazy.val = 0
+
 /-- At most one section has the rank of `.got.plt`. -/
 theorem Ready.alone {now : Bool} {outs : Slice Step.Section} {o : bald_layout_default_addresses.Options} {r : bald_layout_segments.Grouping}
     (R : Ready now outs o r) (i j : Nat) (s t : Step.Section) (ne : i ≠ j) (f : outs.val[i]? = some s) (g : outs.val[j]? = some t)
@@ -60,6 +65,7 @@ theorem placed (total : SectionKeys.Total σ)
         ∃ (loaded_ final_ : Slice Step.Section) (finish : Std.U64) (bss : Option Std.Usize) (ss ss' : List Step.Section),
           outs₂ = over DefaultCalls.given final_ ∧ LoadBody.Ordered outs' order.slice ss ∧
           DefaultStage.Loads outs' loaded_ order.slice o bss T v.val.length A.memory.val ss ss' ∧
+          (Plain o T ss → DefaultStage.Shields (DefaultStage.ruled o bss) T ss ss' A.relro) ∧
           FilePlaces.Placed (over DefaultCalls.filed loaded_) (over DefaultCalls.filed final_) order.slice finish.val A.file.val ∧
           ∀ a : BaldStage.Addresses, a.outputs = final_.val.map staged →
             a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →
@@ -81,9 +87,7 @@ theorem placed (total : SectionKeys.Total σ)
     { row, usual, grouping := R.grouping, pages := R.pages, small := R.small, room := by omega
       whole := fun k s f _ => whole k (by rw [← len]; exact (List.getElem?_eq_some_iff.mp f).1)
       some_ := fun e => R.some_ (List.eq_nil_of_length_eq_zero (by rw [← count,e]; rfl)) }
-  obtain ⟨loaded_,last,finish,bss,ss',out,loads,filed,all_⟩ := DefaultStage.assigned ready T (fun s => by rw [R.now_]; exact tests s) groups is go low
-  refine ⟨loaded_,last,finish,bss,ss,ss',out,row,loads,filed,fun a outputs segments ends paged heads => ?_⟩
-  obtain ⟨sited,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
+  obtain ⟨loaded_,last,finish,bss,ss',out,loads,protected_,filed,all_⟩ := DefaultStage.assigned ready T (fun s => by rw [R.now_]; exact tests s) groups is go low
   -- The section before the order that a section after it comes from.
   have back {k : Nat} {s' : Step.Section} (f : outs'.val[k]? = some s') : ∃ s, outs.val[k]? = some s ∧ DefaultOrder.Kept now s s' := by
     have lt : k < outs.val.length := by rw [← len]; exact (List.getElem?_eq_some_iff.mp f).1
@@ -152,6 +156,83 @@ theorem placed (total : SectionKeys.Total σ)
     have g : (T s).relro = true := ((Bool.and_eq_true _ _).mp g).2
     have small := (good s (in_ m)).1.small (.inl (by rw [(tests s).1,g]))
     exact ⟨(allocated_bit s).mpr small.1,(wrote s).mpr small.2.1⟩
+  refine ⟨loaded_,last,finish,bss,ss,ss',out,row,loads,?shields,filed,fun a outputs segments ends paged heads => ?_⟩
+  case shields =>
+    intro plain
+    refine protected_ ⟨fun i m j s u t p q _ le lt f h f' mark open_ shut => ?_,fun i s _ f is => ⟨?_,fun lazy_ => ?_⟩⟩ fun i j s t lt f f' l mark shut m a b => ?_
+    · -- After the first section that stays writable, RELRO protects nothing more.
+      have relro : o.relro = true := ((Bool.and_eq_true _ _).mp shut.2.2).1
+      obtain ⟨u',h',l⟩ := q
+      obtain rfl := Option.some.inj (h.symm.trans h')
+      have w : u.flags.val.testBit 0 := by
+        rcases Nat.eq_or_lt_of_le le with e|lt'
+        · subst e
+          obtain rfl := Option.some.inj (f.symm.trans h)
+          exact (ahead relro).writes s (List.mem_of_getElem? f) l mark
+        · obtain ⟨s',f₁,l₁⟩ := p
+          obtain rfl := Option.some.inj (f.symm.trans f₁)
+          exact (wrote u).mp (wide lt' f h ((wrote s).mpr ((ahead relro).writes s (List.mem_of_getElem? f) l₁ mark)) l)
+      have := (ahead relro).before m j u t lt h f' l open_.1 w (.inl shut.2.2)
+      rw [open_.2] at this; cases this
+    · -- GNU ld pads only `.bss`.
+      intro g
+      have name_ := PaddedBss.named row loads.chosen g f
+      have own : s.flags.val.testBit 10 = false := by
+        obtain ⟨n,-,f₁⟩ := fetch f
+        obtain ⟨t,h,kept⟩ := back f₁
+        have := R.bss t (List.mem_of_getElem? h)
+        rw [kept.same] at name_ ⊢
+        exact this name_
+      have a := (tests s).1.symm.trans (RelroNames.bss_free s now name_ own)
+      have : (T s).relro = false := by simpa using a
+      rw [this,Bool.and_false] at is; cases is
+    · exact plain.lazy_ s (List.mem_of_getElem? f) ((Bool.and_eq_true _ _).mp is).2 lazy_
+    · have relro : o.relro = true := ((Bool.and_eq_true _ _).mp shut.2.2).1
+      obtain ⟨x,h⟩ : ∃ x, ss[m]? = some x := ⟨_,List.getElem?_eq_getElem (by have := (List.getElem?_eq_some_iff.mp f').1; omega)⟩
+      have lx : loaded x := by
+        rcases Nat.eq_or_lt_of_le b with e|lt'
+        · subst e; obtain rfl := Option.some.inj (h.symm.trans f'); exact l
+        · exact usual.front m j x t lt' h f' l
+      have ls : loaded s := usual.front i j s t lt f f' l
+      have ws := (ahead relro).writes s (List.mem_of_getElem? f) ls mark
+      have wx : x.flags.val.testBit 0 := by
+        rcases Nat.eq_or_lt_of_le a with e|lt'
+        · subst e; obtain rfl := Option.some.inj (h.symm.trans f); exact ws
+        · exact (wrote x).mp (wide lt' f h ((wrote s).mpr ws) lx)
+      have code {y : Step.Section} (my : y ∈ ss) (ly : loaded y) (wy : y.flags.val.testBit 0) : y.flags.val.testBit 2 = false := by
+        have := usual.split y my ly (by
+          unfold SectionLoads.writable; exact bne_iff_ne.mpr ((wrote y).mpr wy))
+        rw [UScalar.eq_equiv,UScalar.val_and] at this
+        have this : y.flags.val &&& 4 = 0 := this
+        rw [(RankFits.bits y.flags.val).2.2.1] at this
+        cases z : y.flags.val.testBit 2 <;> simp [z] at this ⊢
+      refine ⟨x,h,?_,?_⟩
+      · unfold BaldStage.access
+        have e {y : Step.Section} (wy : y.flags.val.testBit 0) (cy : y.flags.val.testBit 2 = false) : y.flags.val &&& 1 = 1 ∧ y.flags.val &&& 4 = 0 := by
+          rw [(RankFits.bits y.flags.val).1,(RankFits.bits y.flags.val).2.2.1,wy,cy]; simp
+        obtain ⟨p,q⟩ := e wx (code (List.mem_of_getElem? h) lx wx)
+        obtain ⟨p',q'⟩ := e ws (code (List.mem_of_getElem? f) ls ws)
+        rw [p,q,p',q']
+      · -- Zero-filled data would come after all that has bytes.
+        by_contra z
+        rw [Bool.not_eq_false] at z
+        unfold SectionLoads.zeroTail at z
+        obtain ⟨z₁,z₂⟩ := (Bool.and_eq_true _ _).mp z
+        have zero : LoadPlace.zero x = true := z₁
+        have own : LoadPlace.overlay x = false := by
+          have off : (x.flags &&& 1024#u64 != 0#u64) = false := by
+            have : (!SectionLoads.threadLocal (grouped x)) = true := z₂
+            rw [Bool.not_eq_true'] at this; exact this
+          rw [SectionStep.flag x.flags 1024#u64 10 rfl] at off
+          show (_ && _) = false
+          rw [off]; rfl
+        have kept : (T x).relro = true := by
+          rcases Nat.eq_or_lt_of_le b with e|lt'
+          · subst e; obtain rfl := Option.some.inj (h.symm.trans f'); exact ((Bool.and_eq_true _ _).mp shut.2.2).2
+          · exact ((Bool.and_eq_true _ _).mp ((ahead relro).before m j x t lt' h f' lx own wx (.inl shut.2.2))).2
+        have := plain.stored x (List.mem_of_getElem? h) kept zero
+        rw [own] at this; cases this
+  obtain ⟨sited,closed,extent,fenced,held⟩ := all_ a outputs segments ends paged heads
   -- There are at most 20 LOADs.
   have few : v.val.length ≤ 20 := by
     obtain ⟨v',run',loads_⟩ := LoadGroups.grouped r (over grouped outs') order.slice (ss.map grouped) (ordered row) R.grouping.1
