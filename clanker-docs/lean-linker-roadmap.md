@@ -768,8 +768,8 @@ These say more about single steps:
   code, and `SymbolValue::get` knows that symbol (`Source` in [FrameWriteRun](../verification/aeneas/FrameWriteRun.lean)).
 - The only relocation of an FDE is that of its code address, and each CIE in the output has the bytes of the reference's one.
   The static reference refuses inputs with exception tables (LSDA and personality pointers), so the claim does not cover them.
-- `sort_by_position` in `bald-bucket-sort` leaves a sorted permutation of the rows. It scatters
-  into uninitialized memory. [ScatterSlots](../verification/aeneas/ScatterSlots.lean) proves the slots.
+- That `sort_by_position` leaves a sorted permutation of the rows is [proved](aeneas.md#small-crates-from-one-catalog) (`SortedItems.rows_sorted`), but not joined with
+  this claim yet.
 - No live FDE has an empty range. The reference refuses such inputs ([FrameInputs](../verification/aeneas/FrameInputs.lean)),
   and Bald leaves those FDEs out of the header.
 

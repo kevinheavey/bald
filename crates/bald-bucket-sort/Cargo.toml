@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 rayon.workspace = true
 bald-par.workspace = true
+bald-parallel-write.workspace = true
 
 [dev-dependencies]
 bald-test-support-par.workspace = true

@@ -392,7 +392,7 @@ private theorem base_below (rows : List (List Nat)) (f : Nat → Nat → Nat) (b
   | succ b ih =>
     rw [base,below_succ,ih (fun c hc => h c (by omega)),above_count rows f b _ (Nat.le_refl _) (h b (by omega)),List.take_length]
 
-private theorem places_slot (front row back : List Nat) (cursors : List Nat)
+theorem places_slot (front row back : List Nat) (cursors : List Nat)
     (h : ∀ id ∈ row, cursors.getD id 0 = below (front ++ row ++ back) id + front.count id) :
     places cursors row = (List.range row.length).map fun i => slot (front ++ row ++ back) (front.length + i) := by
   refine List.map_congr_left fun i hi => ?_
@@ -418,6 +418,7 @@ theorem scatter_exact {B : Type} (rows : List (List Std.Usize)) (plans : Slice (
     ∃ starts placed back, prefixes plans buckets = ok ((starts,placed),back) ∧
       nats starts.val = (List.range (buckets.val+1)).map (below (nats rows.flatten)) ∧
       ∃ (same : placed.val.length = rows.length) (out : List (List Std.Usize)) (all : out.length = rows.length),
+        (∀ p (h : p < rows.length), (placed.val[p]'(by omega)).ids = (plans.val[p]'(by omega)).ids) ∧
         (∀ p (h : p < rows.length), ∃ cursors last, cursors.val = (placed.val[p]'(by omega)).cursors.val ∧
           walk cursors rows[p] = ok (out[p]'(by omega),last)) ∧
         nats out.flatten = (List.range rows.flatten.length).map (slot (nats rows.flatten)) := by
@@ -530,7 +531,7 @@ theorem scatter_exact {B : Type} (rows : List (List Std.Usize)) (plans : Slice (
           List.map_map]
         simp [nats,Function.comp_def]
   obtain ⟨out,all,good,ov⟩ := upto rows.length (Nat.le_refl _)
-  exact ⟨out,all,good,by rw [ov,List.take_length]⟩
+  exact ⟨out,all,fun p h => held.ids p (by omega),good,by rw [ov,List.take_length]⟩
 
 #print axioms scatter_exact
 #print axioms prefixes_exact

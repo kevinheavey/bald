@@ -345,6 +345,13 @@ def Par.iter_mut {T Iter Item : Type} [last : Gives_back Iter T] (inst : rayon.i
 def Par.into_iter {T Iter Item : Type} (inst : rayon.iter.IntoParallelIterator T Iter Item) (par : Par) (x : T) :
     Result Iter := inst.into_par_iter par x
 
+/-- The same for a vector of `&mut` items: the closures leave something in each. The script puts this where a caller reads the
+items afterwards. -/
+def Par.into_iter_mut {T : Type} (inst : rayon.iter.IntoParallelIterator (alloc.vec.Vec T) (rayon.vec.IntoIter T) T) (par : Par)
+    (x : alloc.vec.Vec T) : Result (rayon.vec.IntoIter T × (rayon.vec.IntoIter T → alloc.vec.Vec T)) := do
+  let i ← inst.into_par_iter par x
+  ok (i,rayon.vec.IntoIter.vec)
+
 /-- Rayon refuses pieces of no size. -/
 def Par.chunks {T : Type} (par : Par) (s : Slice T) (size : Std.Usize) : Result (rayon.slice.chunks.Chunks T) :=
   if size.val = 0 then fail .panic else ok ⟨par,s,size⟩
@@ -361,6 +368,11 @@ def Par.windows {T : Type} (par : Par) (s : Slice T) (size : Std.Usize) : Result
 instance (T : Type) : Lends (rayon.slice.IterMut T) T where
   put i out := if h : out.length = i.slice.val.length then
       ok { i with slice := .from out (h ▸ i.slice.property) } else fail .panic
+
+/-- No instance, because most vectors own their items. The script makes it one for the files that need it. -/
+@[reducible] def lends_items (T : Type) : Lends (rayon.vec.IntoIter T) T where
+  put i out := if h : out.length = i.vec.val.length then
+      ok { i with vec := .from out (h ▸ i.vec.property) } else fail .panic
 
 /-- A piece has as many items after a closure as before. -/
 instance (T : Type) : Lends (rayon.slice.chunks.ChunksMut T) (Slice T) where

@@ -3,6 +3,10 @@ ScatterStep	bucket-sort	src/lib.rs	let at = *slot;	let at = *slot + 1;	[0, 2, 4,
 ScatterRow	bucket-sort	src/lib.rs	plan.cursors[b] = at;	plan.cursors[b] = at + count;	[0, 2, 4, 2, 0, 1, 3]	[0, 2, 4, 3, 1, 2, 4]	ScatterSlots	prefixes_exact
 ScatterSum	bucket-sort	src/lib.rs	at += count;	at = count;	[0, 2, 4, 2, 0, 1, 3]	[0, 1, 1, 1, 0, 1, 1]	ScatterSlots	prefixes_exact
 ScatterCount	bucket-sort	src/lib.rs	let count = plan.cursors[b];	let count = plan.cursors[b] + 1;	[0, 2, 4, 2, 0, 1, 3]	[0, 4, 8, 4, 0, 2, 6]	ScatterSlots	scatter_exact
+SortRanges	bucket-sort	src/lib.rs	if !range.is_sorted() {	if range.is_sorted() {	[1, 2, 3, 2000, 4000, 5000]	[3, 1, 2, 2000, 4000, 5000]	SortSerial	sorts_run
+SortStarts	bucket-sort	src/lib.rs	        at += length;	        at = length;	[1, 2, 3, 2000, 4000, 5000]	[]	SortSerial	starts_run
+SortBucket	bucket-sort	src/lib.rs	|&splitter| splitter <= at)	|&splitter| splitter > at)	some 1	some 2	SortParallel	bucket_ok
+SortCuts	bucket-sort	src/lib.rs	rest.split_at_mut(starts[b + 1] - starts[b]);	rest.split_at_mut(starts[b + 1]);	[[1, 2], [3, 4, 5]]	[]	SortParallel	ranges_run
 MEM6	binary-read	src/leb128.rs	shift == 63 && payload > 1 {	shift == 63 && payload > 2 {	(none, 10)	(some 0, 10)	LebUnsigned	read_uleb128_decodes
 MEM6.signed	binary-read	src/leb128.rs	payload != 0 && payload != 0x7f	payload > 1 && payload != 0x7f	(none, 10)	(some (-9223372036854775808), 10)	LebSigned	read_sleb128_decodes
 SignedFill	binary-read	src/leb128.rs	if consumed < 64 &&	if consumed < 63 &&	(some (-4611686018427387904), 9)	(some 4611686018427387904, 9)	LebSigned	read_sleb128_decodes

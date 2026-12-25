@@ -455,12 +455,18 @@ def bind_parallel(path):
             return match[0]
         if "function::Fn<" not in match[0]:
             return ""
-        block, count = re.subn(r":\s+core\.ops\.function\.Fn\s.*?\scall :=\s+(.+?)\n\}", r":= bald_par.Writes.mk (\n    \1)",
+        # The type of the instance, not that of an `Fn` among its parameters.
+        block, count = re.subn(r":\s+core\.ops\.function\.Fn\s[^:]*:=.*?\scall :=\s+(.+?)\n\}", r":= bald_par.Writes.mk (\n    \1)",
                                match[0], flags=re.S)
         if count != 1:
             raise ValueError(f"unexpected closure instance in {path.name}\n{match[0]}")
         return block
     text = re.sub(instance % r"\w+", retype, text, flags=re.M)
+
+    # A vector of `&mut` items that a caller reads after the loop.
+    text, lent = re.subn(r"(let \(\w+, \w+_back\) ←\s+bald_par\.Par\.into_iter)\b", r"\1_mut", text)
+    if lent:
+        text = re.sub(r"(?=^namespace )", "attribute [local instance] bald_par.lends_items\n\n", text, count=1, flags=re.M)
     path.write_text(text.replace("public import Aeneas\n", "public import Aeneas\npublic import ParModel\n", 1))
 
 
