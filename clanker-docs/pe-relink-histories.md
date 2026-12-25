@@ -104,6 +104,7 @@ Each patch below was wrong, and its test failed before the fix.
 | A switch table that assembly keeps in a code section pointed into the place its cases had left | Followed | `displaced_entries` |
 | A TLS template lost a page, and the smaller `.tls` left a gap before the next section, with which Windows loads no image | Followed | `ordered_tables` |
 | With MinGW's `.pdata$f` sections, a longer `$` table laid `.pdata` out again too, and the exception records of functions that earlier patches had added were zeroed | Followed | `ordered_tables` |
+| The first edit of a library member with a COMDAT and a `$` entry that no symbol of the image names zeroed the entry | Followed | `ordered_tables` |
 
 These always link in full, so no patch of them can be wrong: `/opt:ref` without `noicf`, `/opt:icf`, `/order`,
 `/brepro`, `/release`, ARM64EC, ARM64X and images with DWARF.
