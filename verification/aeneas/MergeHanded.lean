@@ -76,11 +76,9 @@ theorem handed_of_deduped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
     (now : ∀ x ∈ d.deferred.val, x = false) (covered : d.frag_tables.val.length ≤ d.deferred.val.length)
     -- The sections so far.
     (table : T out) (room : out.secs.val.length + names.names.val.length + 1 < 2^32) (fine : Aligned out.secs.val)
-    (small : ∀ s ∈ out.secs.val, s.size.val ≤ most) (bound : most < 2^63)
+    (small : ∀ s ∈ out.secs.val, s.size.val ≤ most) (bound : most < 2^62)
     -- `read_header_ends`
-    (powers : ∀ a ∈ names.sec_align.val, ∃ k, a.val = 2^k)
-    -- The shards of a name have room in 63 bits. `countable` checks this, but no theorem hands it on yet.
-    (fits : ∀ i < names.names.val.length, ∀ regions : Array Region SHARDS, OfShards pd.shards.val i regions → most + need regions.val 0 < 2^63) :
+    (powers : ∀ a ∈ names.sec_align.val, ∃ k, a.val = 2^k) :
     Handed T SHARDS pd out most := by
   have meta_ : ∀ m ∈ pd.name_meta.val, m.mbind = 0#u32 := fun m mm => by
     obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp mm
@@ -101,7 +99,10 @@ theorem handed_of_deduped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
       obtain ⟨s',_,h1,h2,h3,h4⟩ := l.2 u (by rw [eq]; exact lt)
       rw [eq,hi] at h1
       cases h1
-      exact ⟨h2,h3,by simpa only [_root_.bald_layout_bin_merge_dedup.inputsOf,_root_.bald_layout_bin_merge_dedup.read_vec] using h4.given⟩
+      refine ⟨h2,h3,fun a ma => (h4.given a ma).imp_right fun ⟨j,_,x,t,eq⟩ => ?_⟩
+      obtain ⟨_,_,_,_,_,_,_,_,_,_,_,t⟩ := t
+      rw [eq] at t
+      simpa only [_root_.bald_layout_bin_merge_dedup.inputsOf,_root_.bald_layout_bin_merge_dedup.read_vec] using List.mem_of_getElem? t
     rcases made.route with ⟨_,l,_⟩ | ⟨l,_⟩
     · exact go l
     · exact go l
@@ -112,7 +113,7 @@ theorem handed_of_deduped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
   have many : pd.shards.val.length = SHARDS.val := by rw [← left.1]; simpa using congrArg List.length same.shards
   have ln : pd.names.val.length = names.names.val.length := by rw [same.names,made.names_]
   refine { metadata := ?_, aligns := ?_, nodes := meta_, pow := ?_, differ := ?_, table, room := by rw [ln]; exact room, fine, enough := Nat.le_of_eq many.symm,
-           wide := ?_, powers := ?_, small, bound, fits := by rw [ln]; exact fits, now := by rw [same.deferred]; exact now, covered := ?_, tabled := ?_, rows := ?_ }
+           wide := ?_, powers := ?_, small, bound := by omega, fits := ?_, now := by rw [same.deferred]; exact now, covered := ?_, tabled := ?_, rows := ?_ }
   · rw [ln,metadata,← made.meta_]; simpa using (congrArg List.length same.meta_).symm
   · rw [ln,aligns,← made.aligns,same.name_align]
   · rw [same.name_align,made.aligns]; exact pow
@@ -128,6 +129,26 @@ theorem handed_of_deduped {τ : Type} [_root_.bald_layout_bin_merge_dedup.Foreig
     · obtain ⟨k,eq⟩ := powers a ma
       have := Nat.two_pow_pos k
       exact ⟨k,by rw [eq]; exact Nat.max_eq_left (by omega)⟩
+  · intro i lt regions of_
+    obtain ⟨budget,spare,each⟩ := made.fits
+    have go (k : Nat) (le : k ≤ SHARDS.val) : ((regions.val.take k).map fun r => if r.1.val = 0 then 0 else r.1.val + max r.2.val 1).sum ≤ ((List.range k).map budget).sum := by
+      induction k with
+      | zero => simp
+      | succ k ih =>
+        obtain ⟨s,sz,al,h1,h2,h3,h4⟩ := of_ k (by omega)
+        have ih := ih (by omega)
+        obtain ⟨s',g1,g2⟩ := mapped_at same.shards h1
+        have e1 : s.sizes.val = s'.sizes.val := congrArg Prod.fst g2
+        have e2 : s.aligns.val = s'.aligns.val := congrArg Prod.snd g2
+        have one := each k s' g1 i sz al (by rw [← e1]; exact h2) (by rw [← e2]; exact h3)
+        rw [List.take_add_one,h4,List.range_succ]
+        simp only [Option.toList,List.map_append,List.sum_append,List.map_cons,List.map_nil,List.sum_cons,List.sum_nil]
+        split <;> omega
+    have all := go SHARDS.val (Nat.le_refl _)
+    rw [List.take_of_length_le (Nat.le_of_eq regions.property)] at all
+    unfold need
+    rw [List.drop_zero]
+    omega
   · rw [same.deferred]; have := congrArg List.length same.tables; simp only [List.length_map] at this; omega
   · have a := congrArg List.length same.tables; have b := congrArg List.length same.sections; simp only [List.length_map] at a b; rw [a,b,made.tables]
   · intro tops t rows ht
