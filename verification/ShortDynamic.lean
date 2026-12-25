@@ -259,9 +259,10 @@ def Process.answer (p : Process) (k : Nat) (need : Need) (thread : Bool) (n : Na
 def Process.serves (p : Process) (k : Nat) (e : Fixup) : Prop :=
   e.kind = 36 ∨ e.kind = 5 ∨ (p[k]!.filled (p.find k) e).isSome = true
 
-/-- A late call in a program of a name that no library of the command has, but that one of them needs. GNU ld can keep such an entry when no code uses it any more. -/
+/-- A late call in a program of a name that no library of the command has, but that one of them needs. GNU ld can keep such an entry when no code uses it any more.
+The claim leaves out what happens with LD_BIND_NOW: the loader then looks for the name at the start. The row gives others no address (a value). -/
 def Idle (b : ByteArray) (e : Fixup) : Prop := let r := nameRow b e.symbol
-  c.shared = false ∧ e.kind = 7 ∧ eager b = false ∧ r.version = none ∧ supplied x r.name = none ∧
+  c.shared = false ∧ e.kind = 7 ∧ eager b = false ∧ r.version = none ∧ r.value = 0 ∧ supplied x r.name = none ∧
     ∃ o ∈ libraries x, ∃ q ∈ o.rows, q.place = 0 ∧ q.bind ≠ 0 ∧ q.bind ≠ 2 ∧ r.name ∈ q.names
 
 /-- File `k` of the process is this one, and it runs: the loader finds everything that the file needs. -/

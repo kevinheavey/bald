@@ -1108,6 +1108,11 @@ def part_faults(test, d):
     if "bfd" in test.linkers:
         run("gcc", f"-B{d / 'bfd'}", *idle[1:], "-Wl,-z,now", "-o", "idle-now", cwd=d)
         p = run(test.main, "--command", "idle-now", *test.words(*idle, "-Wl,-z,now"), cwd=d, ok=False)
+        # The row must not give the function an address: libraries would take it.
+        x = Dynamic(d / "idle.bfd")
+        (d / "idle.bad").write_bytes(x.change(x.number(x.symbol(x.names.index("__tls_get_addr"))+8, x.tag(23))))
+        q = run(test.main, "--like", "idle.bfd,idle.bad", *test.words(*idle, "-Wl,-z,lazy"), cwd=d, ok=False)
+        assert "[requests.names]" in q.stdout, q.stdout
         assert run(d / "idle-now", ok=False).returncode == 127 and "no reason to ask for __tls_get_addr" in p.stdout, p.stdout
     # Any other late call of a missing name is wrong: one that the code uses, although a library needs the name as well, and one that no library needs.
     (d / "lost-lib.c").write_text("int lost(void); int bounded(int c) { return c > 5 ? lost() : c; }\n")
