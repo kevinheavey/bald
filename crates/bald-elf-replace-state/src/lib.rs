@@ -75,6 +75,9 @@ pub struct Object {
     /// The first `.symtab` entry of its local symbols in the full link's
     /// table, which tells it in that link's records; `u32::MAX` if none.
     pub owner: u32,
+    /// A later patch made a file use a name that none of its files used before. A function of this one that `used` leaves out
+    /// can be in use since.
+    pub outdated: bool,
     /// Its debug contributions: section, offset in it, size.
     pub debug: Vec<(Vec<u8>, u64, u64)>,
     /// For an object no relink changed, which patches only added sections
@@ -580,7 +583,7 @@ impl State {
                 w.u64(hash);
                 w.u64(confirm);
             }
-            w.u64(u64::from(object.owner));
+            w.u64(u64::from(object.owner) | u64::from(object.outdated) << 32);
             w.u64(object.debug.len() as u64);
             for (section, offset, size) in &object.debug {
                 w.bytes(section);
@@ -703,7 +706,13 @@ impl State {
                 }
                 object.gnu_calls = Some(Box::new(calls));
             }
-            object.owner = u32::try_from(r.u64()?).ok()?;
+            let owner = r.u64()?;
+            object.owner = owner as u32;
+            object.outdated = match owner >> 32 {
+                0 => false,
+                1 => true,
+                _ => return None,
+            };
             for _ in 0..r.count()? {
                 object.debug.push((r.bytes()?.to_vec(), r.u64()?, r.u64()?));
             }
