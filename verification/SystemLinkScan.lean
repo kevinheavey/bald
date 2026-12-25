@@ -154,13 +154,16 @@ def open' (k : Key) : Bool :=
     !p.options.lazy && p.kind k == 6 && (p.options.exportData || !p.options.patterns.isEmpty) ||
     p.kind k == 10 && (!p.options.lazy || p.options.symbolic matches .functions | .nonWeakFunctions)
 
+/-- The command has a library, even if the output doesn't need it. -/
+def joins : Bool := !p.link.source.libraries.isEmpty || !p.link.source.outside.isEmpty
+
 /-- Whether the loader chooses the definition. This includes weak
-names which no input defines, unless there is no loader. -/
+names which no input defines, unless there is no loader. In a program without any library, LLD sets them to zero. -/
 def dynamic (k : Key) : Bool :=
   p.link.isGlobal k &&
     match p.place k with
     | .shared .. => true
-    | .missing => p.visibility k == 0 && !p.options.alone && !p.options.weakNull
+    | .missing => p.visibility k == 0 && !p.options.alone && !p.options.weakNull && (!p.options.lazy || p.shared || p.joins)
     | _ => p.shared && p.visibility k == 0 &&
       match p.options.symbolic with
       | .none => true
