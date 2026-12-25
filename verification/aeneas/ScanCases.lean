@@ -38,21 +38,22 @@ instance : Calls Unit where
   function5 := fun _ => fail .panic
   function6 := fun _ => fail .panic
   function7 := fun _ _ => ok (.Full (Slice.from [word] (by simp; scalar_tac)))
-  function8 := fun _ _ => ok (.Ok (Array.to_slice (Array.repeat 8#usize 0#u8)))
-  function9 := fun _ => ok ⟨0#usize,1#usize⟩
-  function10 := fun place _ => ok (some place)
-  function11 := fun _ _ => ok false
-  function12 := fun _ _ => fail .panic
-  function13 := fun _ _ => ok ()
-  function14 := fun _ _ _ _ => fail .panic
-  function15 := fun _ _ out _ => ok (.Ok (),{ out with has_auth_data := true })
-  function16 := fun _ _ _ _ _ => fail .panic
-  function17 := fun _ _ _ _ _ _ _ _ => fail .panic
-  function18 := fun _ _ _ _ _ _ => fail .panic
-  function19 := fun _ _ => ok ()
-  function20 := fun _ _ => ok (.Err ())
-  function21 := fun _ _ => ok ()
-  function22 := fun _ => ok (.Ok ())
+  function8 := fun _ _ => fail .panic
+  function9 := fun _ _ => ok (.Ok (Array.to_slice (Array.repeat 8#usize 0#u8)))
+  function10 := fun _ => ok ⟨0#usize,1#usize⟩
+  function11 := fun place _ => ok (some place)
+  function12 := fun _ _ => ok false
+  function13 := fun _ _ => fail .panic
+  function14 := fun _ _ => ok ()
+  function15 := fun _ _ _ _ => fail .panic
+  function16 := fun _ _ out _ => ok (.Ok (),{ out with has_auth_data := true })
+  function17 := fun _ => fail .panic
+  function18 := fun _ _ _ _ _ _ _ _ => fail .panic
+  function19 := fun _ _ _ _ _ _ => fail .panic
+  function20 := fun _ _ => ok ()
+  function21 := fun _ _ => ok (.Err ())
+  function22 := fun _ _ => ok ()
+  function23 := fun _ => ok (.Ok ())
 
 /-- An empty value of a field that no case reads. -/
 macro "nothing" : tactic => `(tactic| first
@@ -248,8 +249,19 @@ def ImportZero := kinds (import_need options 16#u8 { reference 2#u32 with flags 
 /-- What a word in read-only data notes about a library's data under `-z nocopyreloc` -/
 def ImportBarred := kinds (import_need options 96#u8 { reference 1#u32 with cx := { imported with common := { imported.common with no_copy_reloc := true } } }
   0#u32 (text false) demands ⟨0#u32,0#u32⟩)
-/-- What a 64-bit distance from data notes about a weak name without a definition in a position-independent executable -/
-def ImportFar := kinds (import_need options 16#u8 { reference 24#u32 with flags := 33#u8, cx := { imported with common := { imported.common with pic := true } } }
-  0#u32 ⟨Slice.new _,false,false⟩ demands ⟨0#u32,0#u32⟩)
+/-- What a 32-bit distance to a library's data notes: a copy in the data of an executable, and an error in the code of a shared library -/
+def ImportFar := [kinds (import_need options 16#u8 { reference 2#u32 with cx := imported } 0#u32 (text true) demands ⟨0#u32,0#u32⟩),
+  kinds (import_need options 16#u8 { library with rtype := 2#u32 } 0#u32 (text false) demands ⟨0#u32,0#u32⟩)]
+/-- A file whose only symbol is an IFUNC of its own -/
+def resolver : bald_reloc_scan_loop.FileCx := { loaded with
+  obj := { loaded.obj with e_machine := 62#u16, first_global := 1#usize, symbols := Slice.from [⟨0#u32,10#u8,0#u8,1#u16,0#u64,0#u64⟩] (by scalar_tac) } }
+/-- The IFUNCs that a reference of this type notes, and those that need a PLT entry with their address -/
+def indirect (pic : Bool) (t : Nat) := match (bald_reloc_scan_loop.scan_ifunc X86.Insts.Bald_reloc_scan_loopRelocScanU8 linker (if t = 1 then 99#u8 else 0#u8)
+    ⟨{ resolver with common := { resolver.common with pic := pic } },0#usize,.Full (Slice.new _),0#usize,row 0#u64 t 0#i64,true⟩ demands).match with
+  | .ok (.Ok _,d) => some (d.ifunc_targets.val.length,(d.canonical_ifuncs.map fun v : alloc.vec.Vec bald_got_key.GotTarget => v.val.length).getD 0)
+  | _ => none
+/-- A distance, a call and a word at fixed addresses, and a word of a position-independent image -/
+def ScanIfunc := [indirect false 2,indirect false 4,indirect false 1]
+def ScanInPlace := indirect true 1
 
 end ScanCases

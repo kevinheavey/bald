@@ -275,22 +275,20 @@ fn a34_gnuopts_14_loongarch_relaxation_survives_an_empty_bss() {
     assert!(insns[0].ends_with("18"), "la.local not relaxed to pcaddi: {insns:?}");
 }
 
-/// In an x86-64 PIE under `-z nocopyreloc`, GNU ld 2.42 keeps a
-/// code `R_X86_64_PC32` reference to a shared library's variable (`movl
-/// v(%rip),%eax`, what `-fPIE` code emits) as a dynamic `R_X86_64_PC32 v-4`
-/// text relocation (DT_TEXTREL, "creating DT_TEXTREL in a PIE"), as it does
-/// for the same word in data; only a position-dependent executable is
-/// refused ("can not be used when making a PDE object"), and `-z text`
-/// refuses it.
+/// In an x86-64 PIE under `-z nocopyreloc`, GNU ld 2.42 keeps a code `R_X86_64_PC32` reference to a shared
+/// library's variable (`movl v(%rip),%eax`) as a dynamic `R_X86_64_PC32` and warns. glibc does not start
+/// such a program, since the library is too far away, so Bald refuses it, as in an executable at fixed addresses.
 #[test]
-fn a34_gnuopts_15_pie_nocopyreloc_keeps_pc32_as_text_relocation() {
+fn pie_nocopyreloc_refuses_pc32_to_a_library_variable() {
     let dir = scratch_dir();
     assemble(&dir, "l", ".data\n.globl v\n.type v,@object\n.size v,4\nv: .long 1\n");
     linked(&dir, &["-shared", "l.o", "-soname", "libl.so", "-o", "libl.so"]);
     assemble(&dir, "a", ".globl _start\n_start: movl v(%rip), %eax\n ret\n");
-    linked(&dir, &["-pie", "-z", "nocopyreloc", "a.o", "libl.so", "-o", "out"]);
-    let relocs = tool("llvm-readelf", &["-r", "-W"], &dir.join("out"));
-    assert!(relocs.contains("R_X86_64_PC32"), "{relocs}");
+    for mode in ["-pie", "-no-pie"] {
+        let out = link(&dir, &[mode, "-z", "nocopyreloc", "a.o", "libl.so", "-o", "out"]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success() && stderr.contains("`v` would need a COPY relocation"), "{mode}: {stderr}");
+    }
 }
 
 /// GNU ld 2.42 refuses the same field in the read-only sections of a shared library ("can not be used

@@ -220,10 +220,14 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   refused in PIC output, in both modes: the symbol is 0, which such a
   reference cannot reach (it would read the load address). GNU ld refuses it
   in a shared library; lld links it.
-- In LLD mode a shared library with an `R_X86_64_PC64` field that names an interposable symbol is refused, in writable data too.
-  LLD 18 and GNU ld 2.42 write a dynamic `R_X86_64_PC64`, and GNU mode follows GNU ld, but the loader of glibc 2.39 does not start
-  such a program ("unexpected reloc type 0x18"). In an executable LLD writes the same for data, where Bald uses a copy or a
-  canonical PLT entry, which works.
+- Deliberate difference: Bald refuses an `R_X86_64_PC64` field of a shared library that names an interposable symbol, in both
+  modes. LLD 18 (in writable data) and GNU ld 2.42 write a dynamic `R_X86_64_PC64`, but the loader of glibc 2.39 does not start
+  such a program ("unexpected reloc type 0x18"). In GNU mode a 32-bit distance in writable data stays with the loader, as in GNU ld,
+  because it maps libraries near each other.
+- Deliberate difference: an executable's 32-bit or 64-bit distance to a library's symbol always uses a copy or a canonical PLT entry.
+  For a variable named in writable data GNU ld leaves the field to the loader, and LLD does so for 64 bits, but these programs do not
+  start: the library is too far away for 32 bits, and the loader does not know the type for 64. Where no copy is possible
+  (`-z nocopyreloc`, a protected variable) and for an undefined weak symbol in a PIE, Bald reports an error.
 - Local-exec TLS against a shared library's thread-local is refused on every
   target, as by lld; run as ld.lld, `--noinhibit-exec` only warns. A shared
   library's own local-exec access is refused with a message naming both

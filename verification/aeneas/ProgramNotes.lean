@@ -90,63 +90,40 @@ theorem reads_missing {cx : FileCx} {g : Id} (bound : Missing cx g) (z : Site) (
 /-- `-z nocopyreloc` bars a copy of the library's data in GNU mode. -/
 def bars (cx : FileCx) (fn : Bool) : Bool := !cx.common.lld && cx.common.no_copy_reloc && !fn
 
-/-- A distance of type `t` to a library's symbol becomes a relocation of the code (`rewrites`), or waits for the loader for that reason or since GNU mode
-leaves it in writable data (`waits_`). -/
-def rewrites (cx : FileCx) (fn : Bool) (t : Nat) : Bool := cx.common.pic && bars cx fn && t == 2
-def waits_ (cx : FileCx) (writes fn : Bool) (t : Nat) : Bool := rewrites cx fn t || !cx.common.lld && writes && !fn && (t == 2 || t == 24)
-
 /-- The uses of a library's symbol by a field of type `t` with its address. -/
-def addressUses (cx : FileCx) (writes fn : Bool) (t : Nat) : List ImportKind :=
-  if waits_ cx writes fn t then waiting (rewrites cx fn t) else asks (bars cx fn) writes t
+def addressUses (cx : FileCx) (writes fn : Bool) (t : Nat) : List ImportKind := asks (bars cx fn) writes t
 
-/-- What a distance in a position-independent executable may name: no weak name without a definition, unless it is in data and the loader can bind the name. -/
-def Reachable (cx : FileCx) (text : X86Section) (r : bald_elf_abi.Rela) : Prop :=
-  Strong cx (row r).symbol ∨ text.executable = false ∧ ∃ g, Names cx r g ∧ Missing cx g
-
-theorem reads_far {cx : FileCx} (program : cx.shared = false) {g : Id} (bound : Missing cx g) (z : Site) (file : z.cx = cx) (names : Names cx z.rela g) {text : X86Section}
-    (pic : cx.common.pic = true) (gnu : cx.common.lld = false) (data : text.executable = false)
-    (type_ : (row z.rela).code = 24 ∨ (row z.rela).code = 2 ∧ text.writable = true ∧ cx.common.no_copy_reloc = false) :
-    ∃ s : Full, Site_ z s ∧ s.rtype.val = (row z.rela).code ∧ s.cx = cx ∧ Far s text ∧ Site.interposable z = ok (some g) := by
-  obtain ⟨f,at_,bound,fixed,plain_,weak⟩ := bound
-  obtain ⟨s,a,vt,_,_,cxs,_,flags_,_,j⟩ := reads_flags z file names at_ bound plain_
-  exact ⟨s,a,vt,cxs,⟨by rw [cxs]; exact program,by rw [cxs]; exact pic,by rw [cxs]; exact gnu,data,by rw [flags_]; exact weak,by rw [flags_]; exact fixed,
-    by rw [vt,cxs]; exact type_⟩,j⟩
-
-/-- The uses and slots of a relocation of an executable, whether it consumes the next one, and whether its field waits for the loader. That is so for every
-64-bit word too, which is not repeated here. -/
-inductive Asked (pie : Bool) (cx : FileCx) (text : X86Section) (rows : Relocations) (i : Std.Usize) (r : bald_elf_abi.Rela) : List (Id × ImportKind) → List GotEntry → Std.Usize → Bool → Prop
+/-- The uses and slots of a relocation of an executable, and whether it consumes the next one. Only a 64-bit word waits for the loader. -/
+inductive Asked (pie : Bool) (cx : FileCx) (text : X86Section) (rows : Relocations) (i : Std.Usize) (r : bald_elf_abi.Rela) : List (Id × ImportKind) → List GotEntry → Std.Usize → Prop
   /-- The linker settles a field with the address of a symbol of its own, and rewrites an access to a thread-local one. -/
   | own : Home cx (row r).symbol → (∀ n : Std.Usize, n.val = (row r).symbol → Local cx.obj n) →
-      (row r).code ∈ plain ∨ Single (nats text.bytes) (row r) → Asked pie cx text rows i r [] [] 0#usize false
+      (row r).code ∈ plain ∨ Single (nats text.bytes) (row r) → Asked pie cx text rows i r [] [] 0#usize
   | own_call (y) : Home cx (row r).symbol → (∀ j : Std.Usize, j.val = i.val + 1 → Relocations.get rows j = ok (some y)) →
-      Call (nats text.bytes) cx.obj (row r) (row y) → Asked pie cx text rows i r [] [] 1#usize false
+      Call (nats text.bytes) cx.obj (row r) (row y) → Asked pie cx text rows i r [] [] 1#usize
   /-- A reference through the GOT to a symbol of the image. `f` is what its instruction allows the linker to do. -/
   | load {s t x f} : Home cx (row r).symbol → Read cx r s t → s.cx.obj.symbols.val[s.si.val]? = some x → (row r).code ∈ kept ++ relaxed →
       bald_x86_got_relax.classify_gotpcrel_for s.rtype text.bytes r.r_offset r.r_addend text.executable cx.common.lld = ok f →
-        Asked pie cx text rows i r [] (gotSlots pie s x f t (row r).code) 0#usize false
+        Asked pie cx text rows i r [] (gotSlots pie s x f t (row r).code) 0#usize
   /-- An address of a library's symbol. -/
   | address {g fn} : Names cx r g → Imported cx g fn → (row r).code ∈ addresses → (row r).symbol < cx.obj.symbols.val.length →
-      Asked pie cx text rows i r ((addressUses cx text.writable fn (row r).code).map (g,·)) [] 0#usize (waits_ cx text.writable fn (row r).code)
+      Asked pie cx text rows i r ((addressUses cx text.writable fn (row r).code).map (g,·)) [] 0#usize
   /-- A call of a function that the loader binds. -/
-  | plt {g} : Names cx r g → Shared cx g → (row r).code ∈ [4,31] → Asked pie cx text rows i r [(g,.PltCall)] [] 0#usize false
+  | plt {g} : Names cx r g → Shared cx g → (row r).code ∈ [4,31] → Asked pie cx text rows i r [(g,.PltCall)] [] 0#usize
   /-- The address of a weak name without a definition, which is zero. -/
   | missing {g} : Names cx r g → Missing cx g → (row r).code ∈ addresses → (row r).code ∉ [4,31] →
       cx.common.pic = false ∨ cx.common.lld = false ∧ text.executable = true ∧ (row r).code = 1 →
-        Asked pie cx text rows i r ((if !cx.common.lld && text.executable then [.WeakCodeZero] else []).map (g,·)) [] 0#usize false
+        Asked pie cx text rows i r ((if !cx.common.lld && text.executable then [.WeakCodeZero] else []).map (g,·)) [] 0#usize
   /-- A word that the loader fills: in writable data, or in GNU mode also for a weak name without a definition. -/
   | word {g} : Names cx r g → Shared cx g → (row r).code = 1 → cx.common.pic = true → cx.common.lld = true ∨ text.executable = false →
-      text.writable = true ∨ cx.common.lld = false ∧ Missing cx g → Asked pie cx text rows i r [(g,.AbsRef)] [] 0#usize false
-  /-- A distance from data to such a name, which GNU mode leaves to the loader. -/
-  | far {g} : Names cx r g → Missing cx g → cx.common.pic = true → cx.common.lld = false → text.executable = false →
-      (row r).code = 24 ∨ (row r).code = 2 ∧ text.writable = true ∧ cx.common.no_copy_reloc = false → Asked pie cx text rows i r [(g,.AbsRef)] [] 0#usize true
+      text.writable = true ∨ cx.common.lld = false ∧ Missing cx g → Asked pie cx text rows i r [(g,.AbsRef)] [] 0#usize
   /-- A use through the GOT. -/
   | slot {g} : Names cx r g → Shared cx g → (row r).code ∈ slots ++ offsets → (row r).symbol < cx.obj.symbols.val.length →
       ((row r).code ∉ slots → ∀ n : Std.Usize, n.val = (row r).symbol → Local cx.obj n) →
-        Asked pie cx text rows i r [(g,slotUse (row r).code)] [slotOf g (row r).code] 0#usize false
+        Asked pie cx text rows i r [(g,slotUse (row r).code)] [slotOf g (row r).code] 0#usize
   /-- A general-dynamic access to a library's variable, with its call. -/
   | call {g} (y) : Names cx r g → Shared cx g → (row r).code = 19 → (row r).symbol < cx.obj.symbols.val.length →
       (∀ j : Std.Usize, j.val = i.val + 1 → Relocations.get rows j = ok (some y)) →
-        Call (nats text.bytes) cx.obj (row r) (row y) → Asked pie cx text rows i r [(g,.Tls)] [.TpOff (.Global g)] 1#usize false
+        Call (nats text.bytes) cx.obj (row r) (row y) → Asked pie cx text rows i r [(g,.Tls)] [.TpOff (.Global g)] 1#usize
 
 theorem asks_notes {g : Id} {t : Nat} {new : List GotEntry} {a b : Demands} (h : Asks g t new a b) : Notes [(g,slotUse t)] new [] a b where
   honest := h.honest
@@ -157,6 +134,7 @@ theorem asks_notes {g : Id} {t : Nat} {new : List GotEntry} {a b : Demands} (h :
   consumed := by rw [h.rest]
   named := by rw [h.rest]; exact Nat.le_succ _
   calls := by rw [h.rest]; exact Nat.le_succ _
+  ifuncs := by constructor <;> rw [h.rest]
 
 theorem adds_notes {g : Id} {ks : List ImportKind} {a b : Demands} (h : Adds g ks a b) (few : ks.length ≤ 2) : Notes (ks.map (g,·)) [] [] a b where
   honest := h.honest
@@ -172,6 +150,7 @@ theorem adds_notes {g : Id} {ks : List ImportKind} {a b : Demands} (h : Adds g k
   consumed := by rw [h.rest]
   named := by rw [h.rest]; exact Nat.le_succ _
   calls := by rw [h.rest]; exact Nat.le_succ _
+  ifuncs := by constructor <;> rw [h.rest]
 
 /-- The types of a distance from the code or the GOT, which such an executable checks if it has absolute symbols. -/
 def moved : List Nat := [2,4,13,15,24,25,31]
@@ -267,6 +246,7 @@ theorem Notes.after {uses : List (Id × ImportKind)} {new : List GotEntry} {left
   consumed := by have := n.consumed; rw [same] at this; exact this
   named := by have := n.named; rw [same] at this; exact this
   calls := by rw [kept]; exact few
+  ifuncs := by have := n.ifuncs; rw [same] at this; exact this
 
 /-- The class of a 64-bit word has a bit of its own. -/
 theorem word_is (c : Std.U8) (n : Nat) (h : c.val &&& 2 = 0 ↔ n ≠ 1) (x : X86) :
@@ -339,41 +319,13 @@ theorem need_site (x : X86) (z : Site) {s : Full} {g : Id} (at_ : Site_ z s) {te
     show (8#u8 ||| 4#u8 : Std.U8) = 12#u8 from by decide,low,ite_true,bound,rid,built]
 
 /-- What an address of a library's symbol adds, after a call may have been noted. -/
-theorem address_notes {s : Full} {g : Id} {fn w : Bool} {a a' b : Demands} {site : bald_input_types.SectionRelocationId}
-    (same : a' = {a with gnu_hidden_calls := a'.gnu_hidden_calls}) (few : called a' ≤ called a + 1)
-    (adds : if textual s fn || left s w fn then ∃ sites, sites.val = a'.absolute.val ++ [site] ∧
-        Adds g (waiting (textual s fn)) {a' with has_pc_relative_imports := true, absolute := sites} b
-      else Adds g (asks (barred s fn) w s.rtype.val) a' b) :
-    Notes ((addressUses s.cx w fn s.rtype.val).map (g,·)) [] (if waits_ s.cx w fn s.rtype.val then [site] else []) a b := by
-  change if waits_ s.cx w fn s.rtype.val then _ else _ at adds
-  unfold addressUses
-  refine Notes.after same few ?_ ?_
-  swap
-  · split at adds
-    · obtain ⟨sites,_,adds⟩ := adds
-      rw [adds.rest]
-      rfl
-    · rw [adds.rest]
-      rfl
-  split at adds
-  · rename_i yes
-    obtain ⟨sites,is,adds⟩ := adds
-    rw [ite_eq_left yes,ite_eq_left yes]
-    have n := adds_notes adds (by unfold waiting; split <;> simp)
-    exact ⟨n.honest,n.uses,n.got,n.grown,by rw [adds.rest]; simp [is],n.consumed,n.named,n.calls⟩
-  · rename_i no
-    rw [ite_eq_right no,ite_eq_right no]
-    refine adds_notes adds ?_
-    unfold asks wants
-    repeat' split
-    all_goals simp
-
-theorem far_notes {g : Id} {a a' b : Demands} {site : bald_input_types.SectionRelocationId} {sites : alloc.vec.Vec bald_input_types.SectionRelocationId}
-    (same : a' = {a with gnu_hidden_calls := a'.gnu_hidden_calls}) (few : called a' ≤ called a + 1) (is : sites.val = a'.absolute.val ++ [site])
-    (adds : Adds g [.AbsRef] {a' with has_pc_relative_imports := true, absolute := sites} b) : Notes [(g,.AbsRef)] [] [site] a b := by
-  refine Notes.after same few ?_ (by rw [adds.rest]; rfl)
-  have n := adds_notes adds (by simp)
-  exact ⟨n.honest,n.uses,n.got,n.grown,by rw [adds.rest]; simp [is],n.consumed,n.named,n.calls⟩
+theorem address_notes {s : Full} {g : Id} {fn w : Bool} {a a' b : Demands}
+    (same : a' = {a with gnu_hidden_calls := a'.gnu_hidden_calls}) (few : called a' ≤ called a + 1) (adds : Adds g (asks (barred s fn) w s.rtype.val) a' b) :
+    Notes ((addressUses s.cx w fn s.rtype.val).map (g,·)) [] [] a b := by
+  refine Notes.after same few (adds_notes adds ?_) (by rw [adds.rest]; rfl)
+  unfold addressUses asks wants
+  repeat' split
+  all_goals simp
 
 /-- An address of a symbol of a library, on the path of the types without a slot. -/
 theorem address_site (x : X86) (ifuncs : x.options.symbolic_ifuncs = none) (z : Site) {s : Full} {g : Id} {fn : Bool} (at_ : Site_ z s) (l : Library s g fn)
@@ -381,11 +333,11 @@ theorem address_site (x : X86) (ifuncs : x.options.symbolic_ifuncs = none) (z : 
     (c : Std.U8) (class_ : c.val / 16 % 8 = sort s.rtype.val) (low : c &&& 12#u8 = 0#u8) (type_ : s.rtype.val ∈ addresses)
     (small : z.shndx.val < 2^32 ∧ z.index.val < 2^32) (text : X86Section) {a a' : Demands} (quiet : Noted c z a a')
     (same : a' = {a with gnu_hidden_calls := a'.gnu_hidden_calls}) (few : called a' ≤ called a + 1) (h : Honest a)
-    (room : a.imports.val.length + 1 < Std.Usize.max) (space : a.absolute.val.length < Std.Usize.max) :
+    (room : a.imports.val.length + 1 < Std.Usize.max) :
     ∃ b, X86.site x c z text a = ok (.Ok 0#usize,b) ∧
-      Notes ((addressUses s.cx text.writable fn s.rtype.val).map (g,·)) [] (if waits_ s.cx text.writable fn s.rtype.val then [ident z.shndx.val z.index.val] else []) a b := by
-  have rid := named_ z.shndx z.index small.1 small.2
-  obtain ⟨b,run,adds⟩ := library_need x.options ifuncs l wide c class_ type_ text _ a' (by rw [same]; exact h) (by rw [same]; exact room) (by rw [same]; exact space)
+      Notes ((addressUses s.cx text.writable fn s.rtype.val).map (g,·)) [] [] a b := by
+  obtain ⟨id,rid⟩ := site_id z.shndx z.index small.1 small.2
+  obtain ⟨b,run,adds⟩ := library_need x.options ifuncs l wide c class_ type_ text id a' (by rw [same]; exact h) (by rw [same]; exact room)
   refine ⟨b,?_,?_⟩
   · have gidx : Site.gidx z = ok s.gidx := by
       obtain ⟨u,ru,si⟩ := at_.symbol
@@ -403,14 +355,14 @@ def Moving (cx : FileCx) (r : bald_elf_abi.Rela) : Prop := ∀ s : Full, Reads s
   | some _ => s.flags &&& 14#u8 ≠ 2#u8
   | none => ∀ x, s.cx.obj.symbols.val[s.si.val]? = some x → x.st_shndx.val ≠ 0xfff1
 
-theorem stays_inside (x : X86) (s : Full) (soft : s.flags &&& WEAK = 0#u8 ∨ s.rtype.val ∈ [4,31] ∨ s.flags &&& 1#u8 ≠ 0#u8) (moving : match s.gidx with
+theorem stays_inside (x : X86) (s : Full) (soft : s.flags &&& WEAK = 0#u8 ∨ s.rtype.val ∈ [4,31]) (moving : match s.gidx with
     | some _ => s.flags &&& 14#u8 ≠ 2#u8
     | none => ∀ x, s.cx.obj.symbols.val[s.si.val]? = some x → x.st_shndx.val ≠ 0xfff1) : X86.leaves_image x s = ok false := by
-  have weak (strong : s.flags &&& WEAK = 0#u8 ∨ s.flags &&& 1#u8 ≠ 0#u8) : local_zero_weak s.flags = ok false := by
+  have weak (strong : s.flags &&& WEAK = 0#u8) : local_zero_weak s.flags = ok false := by
     have : s.flags &&& 33#u8 ≠ 32#u8 := by
-      have all : ∀ b : BitVec 8, b &&& 32#8 = 0#8 ∨ ¬b &&& 1#8 = 0#8 → b &&& 33#8 ≠ 32#8 := by decide +kernel
+      have all : ∀ b : BitVec 8, b &&& 32#8 = 0#8 → b &&& 33#8 ≠ 32#8 := by decide +kernel
       intro h
-      exact all s.flags.bv (strong.imp (UScalar.eq_equiv_bv_eq _ _).mp fun p q => p ((UScalar.eq_equiv_bv_eq _ _).mpr q)) ((UScalar.eq_equiv_bv_eq _ _).mp h)
+      exact all s.flags.bv ((UScalar.eq_equiv_bv_eq _ _).mp strong) ((UScalar.eq_equiv_bv_eq _ _).mp h)
     simp only [local_zero_weak,GF_UNDEFINED_WEAK,GF_INTERPOSABLE,show (1#u8 <<< 5#i32 : Result Std.U8) = ok 32#u8 by rw [Straight.shl _ _ (by decide)]; rfl,
       show (1#u8 <<< 0#i32 : Result Std.U8) = ok 1#u8 by rw [Straight.shl _ _ (by decide)]; rfl,show (32#u8 ||| 1#u8 : Std.U8) = 33#u8 from by decide,lift,bind_ok,bind_tc_ok,this,decide_false]
   unfold X86.leaves_image
@@ -435,10 +387,8 @@ theorem stays_inside (x : X86) (s : Full) (soft : s.flags &&& WEAK = 0#u8 ∨ s.
       simp only [local_zero_weak,GF_UNDEFINED_WEAK,GF_INTERPOSABLE,show (1#u8 <<< 5#i32 : Result Std.U8) = ok 32#u8 by rw [Straight.shl _ _ (by decide)]; rfl,
         show (1#u8 <<< 0#i32 : Result Std.U8) = ok 1#u8 by rw [Straight.shl _ _ (by decide)]; rfl,lift,bind_ok,bind_tc_ok]
       exact ⟨_,rfl⟩
-    rcases soft with strong | call | strong
-    rotate_left 2
-    · simp only [weak (.inr strong),absolute,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
-    · simp only [weak (.inl strong),absolute,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
+    rcases soft with strong | call
+    · simp only [weak strong,absolute,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
     · simp only [rw_,absolute,bind_ok,bind_tc_ok]
       cases w
       · rfl
@@ -461,7 +411,7 @@ theorem stays_inside (x : X86) (s : Full) (soft : s.flags &&& WEAK = 0#u8 ∨ s.
 
 /-- The full path of such a distance: the use of the symbol if the loader binds it, and no slot. -/
 theorem moved_full (x : X86) (ifuncs : x.options.symbolic_ifuncs = none) (s : Full) (program : s.cx.shared = false) (text : X86Section)
-    (soft : s.flags &&& WEAK = 0#u8 ∨ s.rtype.val ∈ [4,31] ∨ s.flags &&& 1#u8 ≠ 0#u8 ∧ text.executable = false) (stays : X86.leaves_image x s = ok false)
+    (soft : s.flags &&& WEAK = 0#u8 ∨ s.rtype.val ∈ [4,31]) (stays : X86.leaves_image x s = ok false)
     (type_ : s.rtype.val ∈ moved) (a : Demands) (id : bald_input_types.SectionRelocationId) :
     (Full.interposable s = ok none → X86.full x s text a id = ok (.Ok 0#usize,a)) ∧
       ∀ g n b, Full.interposable s = ok (some g) → full_need s g text a id = ok (.Ok n,b) → X86.full x s text a id = ok (.Ok 0#usize,b) := by
@@ -480,9 +430,7 @@ theorem moved_full (x : X86) (ifuncs : x.options.symbolic_ifuncs = none) (s : Fu
   have weak : Full.settled_weak s text.executable = ok false := by
     unfold Full.settled_weak
     simp only [shared,bind_ok,bind_tc_ok,GF_UNDEFINED_WEAK,show (1#u8 <<< 5#i32 : Result Std.U8) = ok 32#u8 by rw [Straight.shl _ _ (by decide)]; rfl,lift]
-    rcases soft with strong | call | ⟨_,data⟩
-    rotate_left 2
-    · simp only [data,Bool.false_eq_true,ite_false,ite_self]
+    rcases soft with strong | call
     · simp only [show s.flags &&& 32#u8 = 0#u8 from strong,bne_self_eq_false,Bool.false_eq_true,ite_false,ite_self]
     · simp only [List.mem_cons,List.not_mem_nil,or_false] at call
       rcases call with h | h
@@ -590,11 +538,11 @@ theorem flags_at {z : Site} {s : Full} (at_ : Site_ z s) {g : Id} (gi : s.gidx =
 /-- The scan notes what `Asked` says. -/
 theorem asked_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.options.symbolic_ifuncs = none) (keep : x.options.keep_slots = false) (absolute : Bool)
     (table : bald_reloc_scan_x86_64_classes.build_rclass x.options.pie false true false absolute = ok x.classes)
-    (cx : FileCx) (program : Program cx) (machine : cx.obj.e_machine.val = 62) (none_ : cx.common.has_ifuncs = false) (shndx : Std.Usize) (text : X86Section) (rows : Relocations)
+    (cx : FileCx) (program : Program cx) (machine : cx.obj.e_machine.val = 62) (shndx : Std.Usize) (text : X86Section) (rows : Relocations)
     (small : shndx.val < 2^32 ∧ count rows < 2^32) (room : text.bytes.val.length + 32 ≤ Std.Usize.max) (i : Std.Usize) (r : bald_elf_abi.Rela) (lt : i.val < count rows)
-    (inside : (row r).offset ≤ text.bytes.val.length) {uses new n late}
-    (strong : cx.common.pic = true → (row r).code ∈ distances → Reachable cx text r) (wide : x.options.pie = true → (row r).code ∉ narrow)
-    (constants : x.options.pie = true → absolute = false ∨ (row r).code ∉ moved) (asked : Asked x.options.pie cx text rows i r uses new n late) : Ready x cx shndx text rows i r uses new n late := by
+    (inside : (row r).offset ≤ text.bytes.val.length) {uses new n}
+    (strong : cx.common.pic = true → (row r).code ∈ distances → Strong cx (row r).symbol) (wide : x.options.pie = true → (row r).code ∉ narrow)
+    (constants : x.options.pie = true → absolute = false ∨ (row r).code ∉ moved) (asked : Asked x.options.pie cx text rows i r uses new n) : Ready x cx shndx text rows i r uses new n false := by
   obtain ⟨table_,built,looks⟩ := Scan.Classes.every_table x.options.pie false true absolute
   have : table_ = x.classes := by rw [built] at table; simpa using table
   subst this
@@ -615,7 +563,6 @@ theorem asked_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.
     | plt _ _ h => exact a _ (by revert h; generalize (row r).code = n; revert n; decide)
     | missing _ _ h => exact a _ h
     | word _ _ h => rw [h]; decide
-    | far _ _ _ _ _ h => rcases h with h | ⟨h,_⟩ <;> rw [h] <;> decide
     | slot _ _ h => exact b _ h
     | call _ _ _ h => rw [h]; decide
   have odd : ∀ n ∈ plain ++ 19 :: 20 :: accesses ++ slots ++ offsets, (Scan.Classes.spec n + if Scan.Classes.spec n ≠ 0 ∧ true then 128 else 0) % 2 = 1 := by decide
@@ -645,10 +592,8 @@ theorem asked_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.
     by_cases far : (row r).code ∈ distances
     swap
     · exact near_weak z text far
-    rcases strong pic far with strong | ⟨data,_⟩
-    swap
-    · exact data_weak z text data
-    · obtain ⟨u,ru,vu⟩ := symbol r
+    · replace strong := strong pic far
+      obtain ⟨u,ru,vu⟩ := symbol r
       obtain ⟨g,rg,mem⟩ := listed cx (UScalar.cast .Usize u)
       obtain ⟨f,rf,_⟩ := flag_of cx program.known g mem (fun f => f &&& WEAK = 0#u8) (by decide) (fun k e => strong _ k (by
         rw [UScalar.cast_val_eq,← vu]; exact Nat.mod_eq_of_lt (by have := u.hBounds; have : u.val < 2^32 := this; scalar_tac)) (e ▸ rg))
@@ -657,7 +602,7 @@ theorem asked_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.
       exact rf
   refine ⟨⟨c,cls,word_is c _ (by
     have all : ∀ n ∈ plain ++ 19 :: 20 :: accesses ++ slots ++ offsets, ((Scan.Classes.spec n + if Scan.Classes.spec n ≠ 0 ∧ true then 128 else 0) &&& 2 = 0 ↔ n ≠ 1) := by decide
-    rw [is]; exact all _ legal) x,.inr ⟨needs_symbol x cx c _ is legal,fun a honest r1 r2 r3 r4 r5 => ?_⟩⟩,?_,?_,?_⟩
+    rw [is]; exact all _ legal) x,needs_symbol x cx c _ is legal,fun a honest r1 r2 r3 r4 r5 => ?_⟩,?_,?_,?_⟩
   · obtain ⟨a',noted,same,few⟩ := noted a r4
     have still : Notes [] [] [] a a' := Notes.after same few (Notes.none (by rw [same]; exact honest)) rfl
     cases asked with
@@ -673,7 +618,7 @@ theorem asked_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.
     | load home read at_ type_ use =>
       obtain ⟨f1,f2⟩ := through (by revert type_; generalize (row r).code = n; revert n; decide)
       have code_ := read.code
-      obtain ⟨b,run,notes⟩ := got_site (m := x) (z := z) read (home_free program.known read home) own none_ keep (pic := x.options.pie)
+      obtain ⟨b,run,notes⟩ := got_site (m := x) (z := z) read (home_free program.known read home) own keep (pic := x.options.pie)
         (by rw [show z.cx.shared = false from program.shared,Bool.or_false]) c f1 f2 at_ text (by rw [code_]; exact type_)
         (by rw [read.row,read.file]; exact use) ⟨small.1,low_⟩ a honest r1
       rw [code_] at notes
@@ -681,7 +626,7 @@ theorem asked_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.
     | address names imported type_ _ =>
       obtain ⟨s,at_,l,vt,vs,gi,cxs,_,_,_,bound⟩ := reads program.shared imported z rfl names
       obtain ⟨b,run,notes⟩ := address_site x ifuncs z at_ l (by rw [cxs]; exact program.wide) bound c (by rw [vt]; exact (fixed type_).1) (fixed type_).2
-        (by rw [vt]; exact type_) ⟨small.1,low_⟩ text noted same few honest r2 r3
+        (by rw [vt]; exact type_) ⟨small.1,low_⟩ text noted same few honest r2
       refine ⟨b,run,?_⟩
       rw [vt,cxs] at notes
       exact notes
@@ -704,7 +649,7 @@ theorem asked_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.
       rw [cxs] at adds
       refine ⟨b,(need_site x z at_ weak j c k2 noted rid).trans run,Notes.after same few ?_ ?_⟩
       · have n := adds_notes adds (by split <;> simp)
-        exact ⟨n.honest,n.uses,n.got,n.grown,n.words,n.consumed,by rw [adds.rest]; exact more,n.calls⟩
+        exact ⟨n.honest,n.uses,n.got,n.grown,n.words,n.consumed,by rw [adds.rest]; exact more,n.calls,n.ifuncs⟩
       · rw [adds.rest]; rfl
     | word names bound type_ pic data waits =>
       obtain ⟨s,at_,vt,_,gi,cxs,_,fx,_,j⟩ := reads_bound bound z rfl names
@@ -720,14 +665,6 @@ theorem asked_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.
         id a' (by rw [same]; exact honest) (by rw [same]; exact Nat.lt_of_succ_lt r2)
       refine ⟨b,(need_site x z at_ weak j c k2 noted rid).trans run,Notes.after same few (adds_notes adds (by simp)) ?_⟩
       rw [adds.rest]; rfl
-    | far names bound pic gnu data type_ =>
-      obtain ⟨s,at_,vt,cxs,l,j⟩ := reads_far program.shared bound z rfl names pic gnu data type_
-      have near : (row r).code ∈ addresses ∧ sort (row r).code = 1 := by rcases type_ with h | ⟨h,_⟩ <;> rw [h] <;> decide
-      obtain ⟨k1,k2⟩ := fixed near.1
-      have rid := named_ shndx i small.1 low_
-      obtain ⟨b,run,sites,is_,adds⟩ := far_need (g := _) x.options ifuncs l c (by rw [k1]; exact near.2) (ident shndx.val i.val) a' (by rw [same]; exact honest)
-        (by rw [same]; exact Nat.lt_of_succ_lt r2) (by rw [same]; exact r3)
-      exact ⟨b,(need_site x z at_ weak j c k2 noted rid).trans run,far_notes same few is_ adds⟩
     | slot names imported type_ read thread =>
       obtain ⟨s,at_,vt,vs,gi,cxs,_,fx,bound,_⟩ := reads_bound imported z rfl names
       obtain ⟨f1,f2⟩ := through (by rw [List.cons_append]; exact List.mem_cons_of_mem _ type_)
@@ -745,8 +682,6 @@ theorem asked_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.
     | load => exact gotSlots_few _ _ _ _ _ _
     | _ => simp
   · cases asked with
-    | address => intro one; simp [waits_,rewrites,one]
-    | far _ _ _ _ _ h => intro one; rw [one] at h; simp at h
     | _ => exact fun _ => rfl
   · cases asked with
     | own _ _ _ => exact .inl rfl
@@ -755,7 +690,6 @@ theorem asked_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.
     | plt _ _ _ => exact .inl rfl
     | missing _ _ _ _ _ => exact .inl rfl
     | word _ _ _ _ _ _ => exact .inl rfl
-    | far _ _ _ _ _ _ => exact .inl rfl
     | slot _ _ _ _ _ => exact .inl rfl
     | own_call y _ after _ => exact .inr ⟨rfl,next y after⟩
     | call y _ _ _ _ after _ => exact .inr ⟨rfl,next y after⟩
@@ -764,9 +698,9 @@ theorem asked_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.
 theorem checked_ready (x : X86) (ifuncs : x.options.symbolic_ifuncs = none)
     (table : bald_reloc_scan_x86_64_classes.build_rclass true false true false true = ok x.classes)
     (cx : FileCx) (pic : cx.common.pic = true) (program : Program cx) (machine : cx.obj.e_machine.val = 62) (shndx : Std.Usize) (text : X86Section) (rows : Relocations)
-    (small : shndx.val < 2^32 ∧ count rows < 2^32) (i : Std.Usize) (r : bald_elf_abi.Rela) (lt : i.val < count rows) {uses new n late}
-    (strong : (row r).code ∈ distances → Reachable cx text r) (type_ : (row r).code ∈ moved) (moving : Moving cx r) (asked : Asked x.options.pie cx text rows i r uses new n late) :
-    Ready x cx shndx text rows i r uses new n late := by
+    (small : shndx.val < 2^32 ∧ count rows < 2^32) (i : Std.Usize) (r : bald_elf_abi.Rela) (lt : i.val < count rows) {uses new n}
+    (strong : (row r).code ∈ distances → Strong cx (row r).symbol) (type_ : (row r).code ∈ moved) (moving : Moving cx r) (asked : Asked x.options.pie cx text rows i r uses new n) :
+    Ready x cx shndx text rows i r uses new n false := by
   obtain ⟨table_,built,looks⟩ := Scan.Classes.every_table true false true true
   have : table_ = x.classes := by rw [built] at table; simpa using table
   subst this
@@ -785,38 +719,30 @@ theorem checked_ready (x : X86) (ifuncs : x.options.symbolic_ifuncs = none)
   have cast : (UScalar.cast .Usize u : Std.Usize).val = (row r).symbol := by
     rw [UScalar.cast_val_eq,← vu]
     exact Nat.mod_eq_of_lt (by have := u.hBounds; have : u.val < 2^32 := this; scalar_tac)
-  obtain ⟨f,rf,found⟩ := flag_of cx program.known g mem (fun f => f &&& WEAK = 0#u8 ∨ (row r).code ∈ [4,31] ∨ f &&& 1#u8 ≠ 0#u8 ∧ text.executable = false) (.inl (by decide)) (fun k e f' at' => by
+  obtain ⟨f,rf,found⟩ := flag_of cx program.known g mem (fun f => f &&& WEAK = 0#u8 ∨ (row r).code ∈ [4,31]) (.inl (by decide)) (fun k e f' at' => by
     by_cases call : (row r).code ∈ [4,31]
-    · exact .inr (.inl call)
+    · exact .inr call
     have near : (row r).code ∈ distances := by
       have : ∀ n ∈ moved, n ∉ [4,31] → n ∈ distances := by decide
       exact this _ type_ call
-    rcases strong near with strong | ⟨data,k',names,f'',at'',on,_⟩
-    · exact .inl (strong _ k cast (e ▸ rg) f' at')
-    · have : k = k' := by have := (e ▸ rg).symm.trans (names _ cast); simpa using this
-      subst this
-      have : f' = f'' := by have := at'.symm.trans at''; simpa using this
-      subst this
-      exact .inr (.inr ⟨on,data⟩))
+    exact .inl (strong near _ k cast (e ▸ rg) f' at'))
   let s : Full := ⟨cx,r,t,UScalar.cast .Usize u,g,f⟩
   have at_ : Site_ z s := ⟨⟨rt,⟨u,ru,rfl⟩,rg,rf⟩,rfl,rfl⟩
   have flags_ : Site.flags z = ok f := by
     simp only [Site.flags,Site.gidx,Site.si,z,ru,bald_input_types.SymbolId.from_u32,bald_input_types.SymbolId.index,bind_ok,bind_tc_ok,rg]
     exact rf
   have weak : weak_without_plt z text = ok false := by
-    rcases found with strong | call | ⟨_,data⟩
-    rotate_left 2
-    · exact data_weak z text data
+    rcases found with strong | call
     · exact strong_name z text flags_ strong
     · exact near_weak z text (by have : ∀ n ∈ [4,31], n ∉ [2,13,15,24,25] := by decide
                                  exact this _ call)
-  replace found : s.flags &&& WEAK = 0#u8 ∨ s.rtype.val ∈ [4,31] ∨ s.flags &&& 1#u8 ≠ 0#u8 ∧ text.executable = false := found.imp (fun p => p) (Or.imp (fun p => by rw [show s.rtype.val = (row r).code from vt]; exact p) fun p => p)
+  replace found : s.flags &&& WEAK = 0#u8 ∨ s.rtype.val ∈ [4,31] := found.imp (fun p => p) fun p => by rw [show s.rtype.val = (row r).code from vt]; exact p
   have sort_ : s.rtype.val ∈ moved := by rw [show s.rtype.val = (row r).code from vt]; exact type_
   have away : s.rtype.val ∉ [19,20] := by
     have : ∀ n ∈ moved, n ∉ [19,20] := by decide
     exact this _ sort_
-  have stays := stays_inside x s (found.imp (fun p => p) (Or.imp (fun p => p) fun p => p.1)) (moving s at_.toReads rfl rfl)
-  refine ⟨⟨c,cls,word_is c _ (by rw [is]; exact b4) x,.inr ⟨some_bits x cx c (by rw [masked,is]; exact b2),fun a honest r1 r2 r3 r4 _ => ?_⟩⟩,?_,?_,?_⟩
+  have stays := stays_inside x s found (moving s at_.toReads rfl rfl)
+  refine ⟨⟨c,cls,word_is c _ (by rw [is]; exact b4) x,some_bits x cx c (by rw [masked,is]; exact b2),fun a honest r1 r2 r3 r4 _ => ?_⟩,?_,?_,?_⟩
   · obtain ⟨a',noted,same,few⟩ : ∃ a', Noted c z a a' ∧ a' = {a with gnu_hidden_calls := a'.gnu_hidden_calls} ∧ called a' ≤ called a + 1 := by
       unfold Noted
       split
@@ -837,7 +763,7 @@ theorem checked_ready (x : X86) (ifuncs : x.options.symbolic_ifuncs = none)
       have wide : s.rtype.val ∈ addresses ++ slots ++ threads := by
         have : ∀ n ∈ moved, n ∈ addresses ++ slots ++ threads := by decide
         exact this _ sort_
-      obtain ⟨b,run,adds⟩ := library_full l wide text _ a' honest' (by rw [same]; exact r2) (by rw [same]; exact r3)
+      obtain ⟨b,run,adds⟩ := library_full l wide text _ a' honest' (by rw [same]; exact r2)
       refine ⟨b,path.trans (bound k _ b j1 run),?_⟩
       rw [show (row r).code = s.rtype.val from vt.symm]
       exact address_notes same few adds
@@ -852,14 +778,6 @@ theorem checked_ready (x : X86) (ifuncs : x.options.symbolic_ifuncs = none)
         · rw [pic] at p; exact absurd p (by decide)
         · rw [p] at type_; exact absurd type_ (by decide))
     | word _ _ h _ _ _ => rw [h] at type_; exact absurd type_ (by decide)
-    | @far k names bound' pic' gnu data type' =>
-      obtain ⟨s',a1,_,_,l,j1⟩ := reads_far program.shared bound' z rfl names pic' gnu data type'
-      rw [a1.unique at_] at l
-      obtain ⟨f1,at1,on1,_,plain1,_⟩ := bound'
-      obtain ⟨s2,a2,_,_,_,_,_,_,j2,_⟩ := reads_flags z rfl names at1 on1 plain1
-      rw [a2.unique at_] at j2
-      obtain ⟨b,run,sites,is_,adds⟩ := far_full (g := k) l (ident shndx.val i.val) a' honest' (by rw [same]; exact Nat.lt_of_succ_lt r2) (by rw [same]; exact r3)
-      exact ⟨b,path.trans (bound k _ b j2 run),far_notes same few is_ adds⟩
     | own_call y _ _ h => obtain ⟨_,_,⟨h,_⟩ | ⟨h,_⟩,_⟩ := h <;> rw [h] at type_ <;> exact absurd type_ (by decide)
     | load _ _ _ h _ => exact absurd h (by have : ∀ n ∈ moved, n ∉ kept ++ relaxed := by decide
                                            exact this _ type_)
@@ -870,8 +788,6 @@ theorem checked_ready (x : X86) (ifuncs : x.options.symbolic_ifuncs = none)
     | load => exact gotSlots_few _ _ _ _ _ _
     | _ => simp
   · cases asked with
-    | address => intro one; simp [waits_,rewrites,one]
-    | far _ _ _ _ _ h => intro one; rw [one] at h; simp at h
     | _ => exact fun _ => rfl
   · cases asked with
     | own _ _ _ => exact .inl rfl
@@ -880,7 +796,6 @@ theorem checked_ready (x : X86) (ifuncs : x.options.symbolic_ifuncs = none)
     | plt _ _ _ => exact .inl rfl
     | missing _ _ _ _ _ => exact .inl rfl
     | word _ _ _ _ _ _ => exact .inl rfl
-    | far _ _ _ _ _ _ => exact .inl rfl
     | slot _ _ _ _ _ => exact .inl rfl
     | own_call y _ _ h => obtain ⟨_,_,⟨h,_⟩ | ⟨h,_⟩,_⟩ := h <;> rw [h] at type_ <;> exact absurd type_ (by decide)
     | call _ _ _ h => rw [h] at type_; exact absurd type_ (by decide)
@@ -898,31 +813,32 @@ theorem slot_kinds (g : Id) : ∀ t ∈ slots ++ offsets, (SystemLink.X86.rule t
 GOT slots that `Asked` gives its relocations, in their order. -/
 theorem program_section (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.options.symbolic_ifuncs = none) (keep : x.options.keep_slots = false) (absolute : Bool)
     (table : bald_reloc_scan_x86_64_classes.build_rclass x.options.pie false true false absolute = ok x.classes)
-    (cx : FileCx) (image : x.options.pie = true → cx.common.pic = true) (program : Program cx) (machine : cx.obj.e_machine.val = 62) (none_ : cx.common.has_ifuncs = false) (once : cx.common.all_errors = false)
+    (cx : FileCx) (image : x.options.pie = true → cx.common.pic = true) (program : Program cx) (machine : cx.obj.e_machine.val = 62) (once : cx.common.all_errors = false)
     (shndx : Std.Usize) (text : X86Section) (rows : Relocations)
     (head : bald_elf_abi.Shdr) (is : cx.obj.sections.val[shndx.val]? = some head) (loaded : head.sh_flags &&& 2#u64 ≠ 0#u64)
     (small : shndx.val < 2^32 ∧ count rows < 2^32) (space : text.bytes.val.length + 32 ≤ Std.Usize.max)
-    (uses : Nat → List (Id × ImportKind)) (new : Nat → List GotEntry) (n : Nat → Std.Usize) (left : Nat → Bool)
+    (uses : Nat → List (Id × ImportKind)) (new : Nat → List GotEntry) (n : Nat → Std.Usize) (left : Nat → Bool) (named stub : Nat → List GotTarget)
     (asked : ∀ (i : Std.Usize) r, Relocations.get rows i = ok (some r) → (∀ j, j + 1 = i.val → (n j).val = 0) →
-      (row r).offset ≤ text.bytes.val.length ∧ (cx.common.pic = true → (row r).code ∈ distances → Reachable cx text r) ∧
+      (row r).offset ≤ text.bytes.val.length ∧ (cx.common.pic = true → (row r).code ∈ distances → Strong cx (row r).symbol) ∧
         (x.options.pie = true → (row r).code ∉ narrow ∧ (absolute = true → (row r).code ∈ moved → Moving cx r)) ∧
-        ∃ late, left i.val = (decide ((row r).code = 1) || late) ∧ Asked x.options.pie cx text rows i r (uses i.val) (new i.val) (n i.val) late)
-    (quiet : ∀ i, (n i).val = 1 → uses (i + 1) = [] ∧ new (i + 1) = [] ∧ (n (i + 1)).val = 0 ∧ left (i + 1) = false)
+        left i.val = decide ((row r).code = 1) ∧ Asked x.options.pie cx text rows i r (uses i.val) (new i.val) (n i.val) ∧
+          named i.val = (if cx.has_ifuncs then ifuncsOf cx r else []) ∧ stub i.val = (if cx.has_ifuncs then stubsOf cx head r else []))
+    (quiet : ∀ i, (n i).val = 1 → uses (i + 1) = [] ∧ new (i + 1) = [] ∧ (n (i + 1)).val = 0 ∧ left (i + 1) = false ∧ named (i + 1) = [] ∧ stub (i + 1) = [])
     (out : Demands) (honest : Honest out) (more : Nat) (room : Room out (count rows + more)) :
-    ∃ b, scan_relocations false (target (σ := σ)) x cx shndx rows true text out = ok (.Ok (),x,text,b) ∧
-      Grows (whole rows uses) (whole rows new) (whole rows (fields shndx.val left)) more out b := by
-  refine section_notes x cx ⟨program.known,program.named⟩ once shndx text rows head is loaded small uses new n left (fun i r here before => ?_) quiet out honest more room
+    ∃ b, scan_relocations cx.has_ifuncs (target (σ := σ)) x cx shndx rows true text out = ok (.Ok (),x,text,b) ∧
+      Grows (whole rows uses) (whole rows new) (whole rows (fields shndx.val left)) (whole rows named) (whole rows stub) more out b := by
+  refine section_notes cx.has_ifuncs x cx ⟨program.known,program.named⟩ machine once shndx text rows head is loaded small uses new n left named stub (fun i r here before => ?_) quiet out honest more room
   have lt : i.val < count rows := by
     by_contra over
     have := (past rows i over).symm.trans here
     simp at this
-  obtain ⟨inside,strong,wide,late,is_,asked⟩ := asked i r here before
-  refine ⟨late,is_,?_⟩
+  obtain ⟨inside,strong,wide,is_,asked,isNamed,isStub⟩ := asked i r here before
+  refine ⟨false,by rw [is_,Bool.or_false],?_,isNamed,isStub⟩
   by_cases checked : x.options.pie = true ∧ absolute = true ∧ (row r).code ∈ moved
   · obtain ⟨pie,yes,type_⟩ := checked
     rw [pie,yes] at table
     exact checked_ready x ifuncs table cx (image pie) program machine shndx text rows small i r lt (strong (image pie)) type_ ((wide pie).2 yes type_) asked
-  · refine asked_ready x own ifuncs keep absolute table cx program machine none_ shndx text rows small space i r lt inside strong (fun p => (wide p).1) (fun p => ?_) asked
+  · refine asked_ready x own ifuncs keep absolute table cx program machine shndx text rows small space i r lt inside strong (fun p => (wide p).1) (fun p => ?_) asked
     by_cases q : absolute = true
     · exact .inr fun m => checked ⟨p,q,m⟩
     · exact .inl (by simpa using q)

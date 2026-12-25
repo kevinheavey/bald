@@ -11,43 +11,45 @@ open bald_layout_types (ImportKind)
 open bald_reloc_scan_loop.demands (Demands)
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-theorem Grows.none {a : Demands} {k n : Nat} (h : Honest a) (room : Room a (n + k)) : Grows [] [] [] k a a := by
-  obtain ⟨g,u,w,n,r,c⟩ := room
-  exact ⟨h,by simp,by simp,by simp,by omega,by omega,by omega,by omega,by omega,by omega⟩
+theorem Grows.none {a : Demands} {k n : Nat} (h : Honest a) (room : Room a (n + k)) : Grows [] [] [] [] [] k a a := by
+  obtain ⟨g,u,w,n,r,c,f,s⟩ := room
+  exact ⟨h,by simp,by simp,by simp,by simp,by simp,by omega,by omega,by omega,by omega,by omega,by omega,by omega,by omega⟩
 
-theorem Grows.trans {u v : List (Id × ImportKind)} {p q : List GotEntry} {e f : List bald_input_types.SectionRelocationId} {k l : Nat} {a b c : Demands} (x : Grows u p e k a b) (y : Grows v q f l b c) :
-    Grows (u ++ v) (p ++ q) (e ++ f) l a c where
+theorem Grows.trans {u v : List (Id × ImportKind)} {p q : List GotEntry} {e f : List bald_input_types.SectionRelocationId} {i j s t : List bald_got_key.GotTarget} {k l : Nat} {a b c : Demands} (x : Grows u p e i s k a b) (y : Grows v q f j t l b c) :
+    Grows (u ++ v) (p ++ q) (e ++ f) (i ++ j) (s ++ t) l a c where
   honest := y.honest
   uses z := by rw [y.uses,x.uses,List.mem_append,or_assoc]
   got := by rw [y.got,x.got,List.append_assoc]
   words := by rw [y.words,x.words,List.append_assoc]
+  ifuncs := by rw [y.ifuncs,x.ifuncs,List.append_assoc]
+  stub := by rw [y.stub,x.stub,List.append_assoc]
   room := y.room
 
 /-- What the scan reads about a section: its place, header, relocations and bytes, and what the section asks for. A section that the output drops,
 merges or does not load asks for nothing. -/
 structure Part (x : X86) (cx : FileCx) (places : ScanTargets) (rows : Relocations) (text : X86Section) (i : Std.Usize)
-    (place : PlacementTarget) (head : bald_elf_abi.Shdr) (uses : Nat → List (Id × ImportKind)) (new : Nat → List GotEntry) (left : Nat → Bool) : Prop where
+    (place : PlacementTarget) (head : bald_elf_abi.Shdr) (uses : Nat → List (Id × ImportKind)) (new : Nat → List GotEntry) (left : Nat → Bool) (named stub : Nat → List bald_got_key.GotTarget) : Prop where
   get : ScanTargets.get places i = ok (some place)
   header : cx.obj.sections.val[i.val]? = some head
   /-- The parser of `.eh_frame` (place 1). -/
   frames : place = 1#u32 → ∀ a k, Honest a → Room a (count rows + k) →
-    ∃ b, bald_reloc_scan_eh_x86_64.scan cx i a x.placements = ok (.Ok (),b) ∧ Grows (whole rows uses) (whole rows new) (whole rows (fields i.val left)) k a b
+    ∃ b, bald_reloc_scan_eh_x86_64.scan cx i a x.placements = ok (.Ok (),b) ∧ Grows (whole rows uses) (whole rows new) (whole rows (fields i.val left)) (whole rows named) (whole rows stub) k a b
   output : place ≠ 0#u32 → place ≠ 1#u32 → place ≠ 2#u32 → ∃ index flags,
     PlacementTarget.output_index place = ok index ∧ cx.common.section_flags.val[index.val]? = some flags ∧
-      (flags &&& head.sh_flags &&& 2#u64 = 0#u64 → whole rows uses = [] ∧ whole rows new = [] ∧ whole rows (fields i.val left) = [])
-  dropped : place = 0#u32 ∨ place = 2#u32 → whole rows uses = [] ∧ whole rows new = [] ∧ whole rows (fields i.val left) = []
+      (flags &&& head.sh_flags &&& 2#u64 = 0#u64 → whole rows uses = [] ∧ whole rows new = [] ∧ whole rows (fields i.val left) = [] ∧ whole rows named = [] ∧ whole rows stub = [])
+  dropped : place = 0#u32 ∨ place = 2#u32 → whole rows uses = [] ∧ whole rows new = [] ∧ whole rows (fields i.val left) = [] ∧ whole rows named = [] ∧ whole rows stub = []
   relocations : bald_input_types.ObjectFile.relas_for cx.obj i = ok (.Ok rows)
   bytes : X86.Insts.Bald_reloc_scan_loopRelocScanU8.section x cx i rows = ok (.Ok text)
   filled : head.sh_size ≠ 0#u64 ∨ count rows = 0
   loop : head.sh_flags &&& 2#u64 ≠ 0#u64 → ∀ a k, Honest a → Room a (count rows + k) →
-    ∃ b, scan_relocations false (target (σ := σ)) x cx i rows true text a = ok (.Ok (),x,text,b) ∧ Grows (whole rows uses) (whole rows new) (whole rows (fields i.val left)) k a b
+    ∃ b, scan_relocations cx.has_ifuncs (target (σ := σ)) x cx i rows true text a = ok (.Ok (),x,text,b) ∧ Grows (whole rows uses) (whole rows new) (whole rows (fields i.val left)) (whole rows named) (whole rows stub) k a b
 
-theorem part_notes (x : X86) (cx : FileCx) (plain : cx.has_ifuncs = false) (once : cx.common.all_errors = false) (places : ScanTargets)
+theorem part_notes (x : X86) (cx : FileCx) (once : cx.common.all_errors = false) (places : ScanTargets)
     (rows : Relocations) (text : X86Section) (i : Std.Usize) (place : PlacementTarget) (head : bald_elf_abi.Shdr)
-    (uses : Nat → List (Id × ImportKind)) (new : Nat → List GotEntry) (left : Nat → Bool)
-    (at_ : Part x cx places rows text i place head uses new left) (a : Demands) (k : Nat) (honest : Honest a) (room : Room a (count rows + k)) :
-    ∃ b, scan_section (target (σ := σ)) x cx places i a = ok (.Ok (),x,b) ∧ Grows (whole rows uses) (whole rows new) (whole rows (fields i.val left)) k a b := by
-  have stay (h : whole rows uses = [] ∧ whole rows new = [] ∧ whole rows (fields i.val left) = []) : Grows (whole rows uses) (whole rows new) (whole rows (fields i.val left)) k a a := by rw [h.1,h.2.1,h.2.2]; exact Grows.none honest room
+    (uses : Nat → List (Id × ImportKind)) (new : Nat → List GotEntry) (left : Nat → Bool) (named stub : Nat → List bald_got_key.GotTarget)
+    (at_ : Part x cx places rows text i place head uses new left named stub) (a : Demands) (k : Nat) (honest : Honest a) (room : Room a (count rows + k)) :
+    ∃ b, scan_section (target (σ := σ)) x cx places i a = ok (.Ok (),x,b) ∧ Grows (whole rows uses) (whole rows new) (whole rows (fields i.val left)) (whole rows named) (whole rows stub) k a b := by
+  have stay (h : whole rows uses = [] ∧ whole rows new = [] ∧ whole rows (fields i.val left) = [] ∧ whole rows named = [] ∧ whole rows stub = []) : Grows (whole rows uses) (whole rows new) (whole rows (fields i.val left)) (whole rows named) (whole rows stub) k a a := by rw [h.1,h.2.1,h.2.2.1,h.2.2.2.1,h.2.2.2.2]; exact Grows.none honest room
   have same (n : Std.U32) : PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq place n = ok (decide (place = n)) := by
     simp only [PlacementTarget.Insts.CoreCmpPartialEqPlacementTarget.eq]
   have flag : bald_elf_types.SHF_ALLOC = ok 2#u64 := by
@@ -85,10 +87,10 @@ theorem part_notes (x : X86) (cx : FileCx) (plain : cx.has_ifuncs = false) (once
     have : flags &&& head.sh_flags &&& 2#u64 = flags &&& (head.sh_flags &&& 2#u64) := UScalar.eq_of_val_eq (by simp only [UScalar.val_and,Nat.and_assoc])
     rw [this,zero]
     exact UScalar.eq_of_val_eq (by rw [UScalar.val_and]; exact Nat.and_zero _)
-  obtain ⟨b,run,grows,kept⟩ : ∃ b, scan_relocations false (target (σ := σ)) x cx i rows true text a = ok (.Ok (),x,text,b) ∧
-      Grows (whole rows uses) (whole rows new) (whole rows (fields i.val left)) k a b ∧ (count rows = 0 → b = a) := by
+  obtain ⟨b,run,grows,kept⟩ : ∃ b, scan_relocations cx.has_ifuncs (target (σ := σ)) x cx i rows true text a = ok (.Ok (),x,text,b) ∧
+      Grows (whole rows uses) (whole rows new) (whole rows (fields i.val left)) (whole rows named) (whole rows stub) k a b ∧ (count rows = 0 → b = a) := by
     by_cases none_ : count rows = 0
-    · obtain ⟨y,s,b,run,sy,ss,sb⟩ := scan_keeps false (target (σ := σ)) cx i rows true head at_.header alloc_ once (fun _ y s b => y = x ∧ s = text ∧ b = a)
+    · obtain ⟨y,s,b,run,sy,ss,sb⟩ := scan_keeps cx.has_ifuncs (target (σ := σ)) cx i rows true head at_.header alloc_ once (fun _ y s b => y = x ∧ s = text ∧ b = a)
         (fun _ _ _ k h => by omega) x text a ⟨rfl,rfl,rfl⟩
       subst sy sb
       exact ⟨b,by rw [run,ss],stay (by simp [whole,none_]),fun _ => rfl⟩
@@ -99,29 +101,35 @@ theorem part_notes (x : X86) (cx : FileCx) (plain : cx.has_ifuncs = false) (once
     · simp [some_]
     · simp [kept none_]
   refine ⟨b,?_,grows⟩
-  simp only [dropped,merged,frames,decide_false,Bool.false_eq_true,ite_false,ite_true,ri,out,own,flag,lift,bind_ok,bind_tc_ok,quiet_debug,some_,
-    at_.relocations,at_.bytes,core.result.Result.Insts.CoreOpsTry.branch,plain,run,uncurry,anyhow.__private.not,
-    Bool.Insts.Anyhow__privateNotBool.not,copied,Bool.not_true]
+  cases ifs : cx.has_ifuncs
+  all_goals
+    rw [ifs] at run
+    simp only [dropped,merged,frames,decide_false,Bool.false_eq_true,ite_false,ite_true,ri,out,own,flag,lift,bind_ok,bind_tc_ok,quiet_debug,some_,
+      at_.relocations,at_.bytes,core.result.Result.Insts.CoreOpsTry.branch,ifs,scan_relocations_with_ifuncs,run,uncurry,anyhow.__private.not,
+      Bool.Insts.Anyhow__privateNotBool.not,copied,Bool.not_true]
 
 /-- **A whole file.** The scan of the sections from `first` to `last` adds exactly the uses and slots of these sections, in their order. -/
-theorem file_notes (x : X86) (cx : FileCx) (plain : cx.has_ifuncs = false) (once : cx.common.all_errors = false) (places : ScanTargets)
+theorem file_notes (x : X86) (cx : FileCx) (once : cx.common.all_errors = false) (places : ScanTargets)
     (rows : Nat → Relocations) (text : Nat → X86Section) (first last : Std.Usize) (all : core.ops.range.Range Std.Usize)
     (indices : ScanTargets.indices places = ok all) (range : first.val ≤ last.val ∧ last.val ≤ all.end.val)
-    (uses : Nat → Nat → List (Id × ImportKind)) (new : Nat → Nat → List GotEntry) (left : Nat → Nat → Bool)
-    (parts : ∀ i : Std.Usize, first.val ≤ i.val → i.val < last.val → ∃ place head, Part x cx places (rows i.val) (text i.val) i place head (uses i.val) (new i.val) (left i.val))
+    (uses : Nat → Nat → List (Id × ImportKind)) (new : Nat → Nat → List GotEntry) (left : Nat → Nat → Bool) (named stub : Nat → Nat → List bald_got_key.GotTarget)
+    (parts : ∀ i : Std.Usize, first.val ≤ i.val → i.val < last.val → ∃ place head, Part x cx places (rows i.val) (text i.val) i place head (uses i.val) (new i.val) (left i.val) (named i.val) (stub i.val))
     (out : Demands) (honest : Honest out) (room : Room out (total rows last.val)) :
     ∃ b, scan_sections (target (σ := σ)) x cx places ⟨first,last⟩ out = ok (.Ok (),x,b) ∧
       Grows ((List.range' first.val (last.val - first.val)).flatMap fun i => whole (rows i) (uses i))
         ((List.range' first.val (last.val - first.val)).flatMap fun i => whole (rows i) (new i))
-        ((List.range' first.val (last.val - first.val)).flatMap fun i => whole (rows i) (fields i (left i))) 0 out b := by
+        ((List.range' first.val (last.val - first.val)).flatMap fun i => whole (rows i) (fields i (left i)))
+        ((List.range' first.val (last.val - first.val)).flatMap fun i => whole (rows i) (named i))
+        ((List.range' first.val (last.val - first.val)).flatMap fun i => whole (rows i) (stub i)) 0 out b := by
   have a : massert (first ≤ last) = ok () := Straight.holds _ range.1
   have b : massert (last ≤ all.end) = ok () := Straight.holds _ range.2
   suffices go : ∀ k, ∀ (i : Std.Usize) a, first.val ≤ i.val → i.val + k = last.val → Honest a → Room a (total rows last.val - total rows i.val) →
       ∃ b, scan_sections_loop1 (target (σ := σ)) cx ⟨i,last⟩ x cx.file cx.shared cx.has_ifuncs places a = ok (x,b,none) ∧
         Grows ((List.range' i.val k).flatMap fun i => whole (rows i) (uses i)) ((List.range' i.val k).flatMap fun i => whole (rows i) (new i))
-          ((List.range' i.val k).flatMap fun i => whole (rows i) (fields i (left i))) 0 a b by
-    obtain ⟨g0,u0,w0,n0,r0,c0⟩ := room
-    obtain ⟨c,run,grows⟩ := go (last.val - first.val) first out (Nat.le_refl _) (by omega) honest ⟨by omega,by omega,by omega,by omega,by omega,by omega⟩
+          ((List.range' i.val k).flatMap fun i => whole (rows i) (fields i (left i)))
+          ((List.range' i.val k).flatMap fun i => whole (rows i) (named i)) ((List.range' i.val k).flatMap fun i => whole (rows i) (stub i)) 0 a b by
+    obtain ⟨g0,u0,w0,n0,r0,c0,f0,s0⟩ := room
+    obtain ⟨c,run,grows⟩ := go (last.val - first.val) first out (Nat.le_refl _) (by omega) honest ⟨by omega,by omega,by omega,by omega,by omega,by omega,by omega,by omega⟩
     refine ⟨c,?_,grows⟩
     unfold scan_sections
     simp only [a,indices,b,once,run,uncurry,Bool.false_eq_true,ite_false,bind_ok,bind_tc_ok]
@@ -139,11 +147,11 @@ theorem file_notes (x : X86) (cx : FileCx) (plain : cx.has_ifuncs = false) (once
     have next := total_succ rows i.val
     have most := total_mono rows (show i.val + 1 ≤ last.val by omega)
     obtain ⟨place,head,part⟩ := parts i low lt
-    obtain ⟨b,run,grows⟩ := part_notes x cx plain once places (rows i.val) (text i.val) i place head _ _ _ part a (total rows last.val - total rows (i.val + 1)) h
+    obtain ⟨b,run,grows⟩ := part_notes x cx once places (rows i.val) (text i.val) i place head _ _ _ _ _ part a (total rows last.val - total rows (i.val + 1)) h
       (by rw [show count (rows i.val) + (total rows last.val - total rows (i.val + 1)) = total rows last.val - total rows i.val by omega]; exact room)
     obtain ⟨j,vj,step⟩ := range_next i last lt
     obtain ⟨c,rest,more⟩ := ih j b (by omega) (by omega) grows.honest (by rw [vj]; exact grows.room)
-    refine ⟨c,?_,by rw [List.range'_succ,List.flatMap_cons,List.flatMap_cons,List.flatMap_cons]; rw [vj] at more; exact grows.trans more⟩
+    refine ⟨c,?_,by rw [List.range'_succ,List.flatMap_cons,List.flatMap_cons,List.flatMap_cons,List.flatMap_cons,List.flatMap_cons]; rw [vj] at more; exact grows.trans more⟩
     unfold scan_sections_loop1 at rest ⊢
     refine (LoopRounds.more ?_).trans rest
     simp only [scan_sections_loop1.body,step,run,uncurry,bind_ok,bind_tc_ok,core.result.Result.Insts.CoreOpsTry.branch]

@@ -136,11 +136,12 @@ Numbers give the priority. The unfinished streams from 1 to 6 can run at the sam
 | [118](#stream-118-the-claim-for-every-elf-output) | State the equivalence claim for programs with a C library, PIEs, dynamic programs and shared libraries | Finished. [120](#proposed-streams) and [129](#proposed-streams) follow it now |
 | [119](#stream-119-a-short-description-of-a-correct-program) | A short description of a correct program, which the detailed one implies | Now, with 118 |
 | [120](#stream-120-stages-for-all-kinds) | One statement for each stage of the links that stream 118 added, tested on what Bald returns | Now |
+| [125](#stream-125-layout-for-all-kinds) | Bald lays out every kind of x86-64 output as the claim asks | Now |
 | [129](#stream-129-the-limits-of-the-reference) | Remove the limits of the reference, so that the claim covers more links | Now |
 | [130](#stream-130-proofs-that-survive-edits) | Replace the proofs that nearly any edit of the Rust breaks | Now |
 | [121](#stream-121-shared-libraries-as-inputs) | Prove that Bald reads shared libraries as the claim says | Now |
 | [123](#stream-123-slots) | Prove that Bald gives each relocation the slot that it needs | Now |
-| [124](#proposed-streams), [125](#proposed-streams) | Prove Bald's dynamic tables, and the layout of every kind of output | Approved. Each starts when 120 has pushed its statement |
+| [124](#proposed-streams) | Prove Bald's dynamic tables | Approved. It starts when 120 has pushed its statement |
 
 Streams 10 and 11 join
 the proofs of 75 to 95, so they finish last. Keep the existing proofs passing.
@@ -1203,7 +1204,7 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
   [Small examples](https://github.com/kevinheavey/aeneas/blob/claude/nested-shared-86/tests/src/nested_shared.rs).
 - `program_section` and `library_section` say what a section of an executable and of a shared library
   [notes](aeneas.md#small-crates-from-one-catalog), and `file_notes` what a whole file does. Next: join
-  the notes to what [`Means`](link-claim.md) asks for (stream 120 writes the statement), then IFUNCs. What the layout makes of the
+  the notes to what [`Means`](link-claim.md) asks for (stream 120 writes the statement). What the layout makes of the
   notes (which slots relocations share, copies, dynamic relocations) belongs to stream 123.
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-undefined-diagnose`, before
   the scan. [Which names it looks at, and that it finds their live uses in GNU mode](aeneas.md#small-crates-from-one-catalog),
@@ -1886,7 +1887,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 | 83 Order | Names of output sections, places of inputs, order of constructors | `Arranged`, without `Plan`. Conditions `overlaps`, `constructors`, `startup routines`, `section ranges` | Room for `.got`, `.plt`, `.dynamic`, `.dynsym` and the other tables |
 | 84 Merging | Everything about pools and entries | `Merged` as "the entry's bytes are at its address". `Means` asks for no more, so it needs no `Plan` | Nothing |
 | 85 Addresses | LOADs, values of symbols, the thread-local block | Any base address, more segment types, thread-local offsets in shared objects | RELRO with bound and lazy slots, `_DYNAMIC`, values of dynamic symbols |
-| 86 Scan | The class of each relocation, the walk over a section, and [which GOT word, PLT entry, copy or word for the loader](aeneas.md#small-crates-from-one-catalog) each relocation asks for | IFUNCs | Slots shared between relocations |
+| 86 Scan | The class of each relocation, the walk over a section, and [which GOT word, PLT entry, copy or word for the loader](aeneas.md#small-crates-from-one-catalog) each relocation asks for, IFUNCs included | [Whether these notes are what the reference's image needs](link-claim.md) | Slots shared between relocations |
 | 87 Contents | The formula and its range for a given target address | The address is that of a slot or PLT entry. Changed GOT and thread-local code | Dynamic relocations, RELR, words of the GOT, PLT code |
 | 88 Unwinding | Search table, choice of records, contents | Personality and exception table through a GOT word or relative to the code. Absolute encodings that a PIC output changes are outside the claim, since the Lean linker refuses them | The list that a static program without `--eh-frame-hdr` registers |
 | 89 Headers | ELF header, section headers, build ID | The type of the file and the list of segments | Dynamic section, strings, symbols, hash tables, version tables |
@@ -1894,7 +1895,7 @@ mostly carries over. A theorem in the words of `Demand`, `Target` or `Plan` belo
 
 ### Proposed streams
 
-120, 121, 123 and 129 have started. 124 and 125 are approved and start when 120 has pushed the statement of their stage. The others
+120, 121, 123, 125 and 129 have started. 124 is approved and starts when 120 has pushed the statement of its stage. The others
 need a new session, which Kevin Heavey has to approve. "After" says what has to be there first.
 
 | Stream | Claim | Start with | After |
@@ -2172,6 +2173,31 @@ search table. Bald in LLD mode [refuses the file](compatibility.md), as LLD 23 d
 3. Join with 88: the collector and the writer give `Tabled` and `Follows`, so that `Lists` holds.
 4. The functions in the table above, first with rewrites that cost nothing.
 5. The code that fills `bald-iplt-table`, and the one that writes `.igot`, `.iplt` and their relocations.
+
+## Stream 125: layout for all kinds
+
+Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim`](claim-stages.md#layout) says.
+
+**Done.** The statement, tested on Bald's layouts of all kinds with the usual options. It gives all conditions of the claim that this stream owes, under
+[hypotheses about other stages](claim-stages.md#layout), which are tested on the same links. The tests found two faults of Bald, which are fixed.
+`ImagePacking` proves every condition about contents, for example the order of constructors and that `__start_x` and `__stop_x` enclose `x`, if the parts lie in their rooms one after the other.
+
+**In progress** (branch `claude/stream-125-proofs`, on top of stream 85's branch, to land after it). Proved about the shipped code, for programs, PIEs and shared libraries:
+- `HeaderKinds.headers`: the exact program headers, in GNU and LLD mode.
+- `RelroRange`: where RELRO ends. It covers every section that it should protect, and ends on a page before the first one that stays writable.
+- `LayoutHeaders`, `LayoutPlaces` and `LayoutThread`: all 17 conditions about places and headers follow from what stage 85 says of a layout (`Sited`), from the two results above and from hypotheses about
+  single sections. The thread-local block needs three: its sections lie in one LOAD, zeros come last, and the first one has the alignment of all.
+
+**Next**
+- The hypotheses of these theorems for an ordinary link (`OrdinaryStage.placed`), once stage 85's branch has landed, and `.plt.got` and `.plt.sec` in the order.
+- The contents of the rooms (`LayoutRooms`), from stream 83's binners, and the names of the linker, from stream 85b.
+- The drivers. Aeneas translates `ordinary::options` and `ordinary::addresses` of `bald-layout-assign-addresses`, the path of ordinary GNU links. It rejects `build_load_segments`,
+  `headers_apart` or `has_relro` ("Could not match the contexts"), `prepare` of `bald-layout-assign-sections` (types without `include` first, then an internal error) and `assign_addresses` of `bald-layout-assign`
+  (nested mutable borrows). It does not finish `bald_layout_builtin_segments::layout` in 14 minutes, nor `finish` of `bald-layout-assign-finish` in 6.
+- With `-z pack-relative-relocs`, that the parts of the first round are those of the next one besides the size of `.relr.dyn`, which [`driver_system`](claim-stages.md#the-driver) assumes.
+- Other layouts: `-z noseparate-code`, chosen addresses, LLD mode.
+
+**Done when** `LayoutClaim` is proved for the shipped code, for all kinds of output and the options that the claim covers.
 
 ## Not planned
 

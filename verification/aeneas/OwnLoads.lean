@@ -13,11 +13,11 @@ open bald_x86_got_relax (GotUse)
 open bald_reloc_scan_loop.demands (Demands)
 variable {σ : Type} [Foreign σ] [Calls σ]
 
-/-- The code can compute the address of the symbol: the image defines it and, if it is position-independent (`pic`), in one of its sections.
+/-- The code can compute the address of the symbol: the image defines it, not as an IFUNC, and, if it is position-independent (`pic`), in one of its sections.
 `x` is the row of the symbol in its file. -/
 def moves (pic : Bool) (s : Full) (x : bald_elf_abi.Sym) : Bool := match s.gidx with
-  | some _ => decide (s.flags &&& 2#u8 ≠ 0#u8 ∧ (pic = true → s.flags &&& 4#u8 ≠ 0#u8))
-  | none => decide (s.si.val < s.cx.obj.first_global.val ∧ x.st_shndx.val ≠ 0 ∧ (pic = true → x.st_shndx.val ≠ 0xfff1))
+  | some _ => decide (s.flags &&& 2#u8 ≠ 0#u8 ∧ (pic = true → s.flags &&& 4#u8 ≠ 0#u8) ∧ (s.cx.common.has_ifuncs = true → s.flags &&& 16#u8 = 0#u8))
+  | none => decide (s.si.val < s.cx.obj.first_global.val ∧ x.st_shndx.val ≠ 0 ∧ (pic = true → x.st_shndx.val ≠ 0xfff1) ∧ (s.cx.common.has_ifuncs = true → x.st_info &&& 15#u8 ≠ 10#u8))
 
 /-- The uses that still read the slot. An operand of an ALU instruction has to become a constant. -/
 def reads (pic : Bool) : GotUse → Bool
@@ -33,7 +33,7 @@ private theorem same (f : GotUse) : bald_x86_got_relax.GotUse.Insts.CoreCmpParti
 
 variable {m : X86} {s : Full} {t : GotTarget}
 
-theorem own_load (target : Full.got_target s = ok t) {pic : Bool} (is_pic : (m.options.pie || s.cx.shared) = pic) (ifuncs : s.cx.common.has_ifuncs = false)
+theorem own_load (target : Full.got_target s = ok t) {pic : Bool} (is_pic : (m.options.pie || s.cx.shared) = pic)
     (free : m.options.keep_slots = false) {x : bald_elf_abi.Sym} (at_ : s.cx.obj.symbols.val[s.si.val]? = some x) (text : X86Section) (a : Demands)
     (room : a.got.val.length < Std.Usize.max) (type_ : s.rtype.val ∈ relaxed) {f : GotUse}
     (use : bald_x86_got_relax.classify_gotpcrel_for s.rtype text.bytes s.rela.r_offset s.rela.r_addend text.executable s.cx.common.lld = ok f) :
@@ -46,6 +46,7 @@ theorem own_load (target : Full.got_target s = ok t) {pic : Bool} (is_pic : (m.o
     cases m.options.pie <;> rfl
   have two : GF_RELAXABLE = ok 2#u8 := by simp only [GF_RELAXABLE]; rw [Straight.shl _ _ (by decide)]; rfl
   have four : GF_BASE_REL = ok 4#u8 := by simp only [GF_BASE_REL]; rw [Straight.shl _ _ (by decide)]; rfl
+  have sixteen : GF_IFUNC = ok 16#u8 := by simp only [GF_IFUNC]; rw [Straight.shl _ _ (by decide)]; rfl
   have may : (if core.option.Option.is_some s.gidx then (do
       let o ← core.option.Option.map X86.record_got_need.closure.Insts.CoreOpsFunctionFnOnceTupleGlobalIdU8 s.gidx s.flags
       let s1 ← Slice.index_usize s.cx.obj.symbols s.si
@@ -60,17 +61,17 @@ theorem own_load (target : Full.got_target s = ok t) {pic : Bool} (is_pic : (m.o
     cases gi : s.gidx with
     | some g =>
       simp only [core.option.Option.is_some,Option.isSome_some,ite_true,core.option.Option.map,X86.record_got_need.closure.Insts.CoreOpsFunctionFnOnceTupleGlobalIdU8.call_once,
-        read,moving,ifuncs,gotpcrel_relaxable,two,four,lift,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,moves,gi]
-      by_cases p : s.flags &&& 2#u8 = 0#u8 <;> by_cases q : s.flags &&& 4#u8 = 0#u8 <;> cases pic <;> simp [p,q]
+        read,moving,gotpcrel_relaxable,two,four,sixteen,lift,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,moves,gi]
+      by_cases p : s.flags &&& 2#u8 = 0#u8 <;> by_cases q : s.flags &&& 4#u8 = 0#u8 <;> by_cases w : s.flags &&& 16#u8 = 0#u8 <;> cases pic <;> cases s.cx.common.has_ifuncs <;> simp [p,q,w]
     | none =>
       have undef : bald_elf_abi.Sym.is_undef x = ok (decide (x.st_shndx.val = 0)) := by
         simp only [bald_elf_abi.Sym.is_undef,bald_elf_abi.SHN_UNDEF,UScalar.eq_equiv]; rfl
       have abs : bald_elf_abi.Sym.is_abs x = ok (decide (x.st_shndx.val = 0xfff1)) := by
         simp only [bald_elf_abi.Sym.is_abs,bald_elf_abi.SHN_ABS,UScalar.eq_equiv]; rfl
       simp only [core.option.Option.is_some,Option.isSome_none,ite_true,core.option.Option.map,
-        read,moving,ifuncs,gotpcrel_relaxable,undef,abs,lift,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,moves,gi]
+        read,moving,gotpcrel_relaxable,undef,abs,bald_elf_abi.Sym.sym_type,bald_elf_types.STT_GNU_IFUNC,lift,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,moves,gi]
       change (if s.si.val < s.cx.obj.first_global.val then _ else _) = _
-      by_cases l : s.si.val < s.cx.obj.first_global.val <;> by_cases p : x.st_shndx.val = 0 <;> by_cases q : x.st_shndx.val = 0xfff1 <;> cases pic <;> simp [l,p,q]
+      by_cases l : s.si.val < s.cx.obj.first_global.val <;> by_cases p : x.st_shndx.val = 0 <;> by_cases q : x.st_shndx.val = 0xfff1 <;> by_cases w : x.st_info &&& 15#u8 = 10#u8 <;> cases pic <;> cases s.cx.common.has_ifuncs <;> simp [l,p,q,w]
   refine ⟨if moves pic s x && !reads pic f then a.got else v,?_,?_⟩
   · unfold loadSlots
     split
@@ -139,7 +140,7 @@ theorem home_free {cx : bald_reloc_scan_loop.FileCx} {r : bald_elf_abi.Rela} (kn
 
 /-- One reference through the GOT to a symbol of the image's own. -/
 theorem got_site {z : bald_reloc_scan_loop.Site} (read : Read z.cx z.rela s t) (free : Full.interposable s = ok none) (own : m.options.initial_exec = none)
-    (ifuncs : z.cx.common.has_ifuncs = false) (keep : m.options.keep_slots = false) {pic : Bool} (is_pic : (m.options.pie || z.cx.shared) = pic)
+    (keep : m.options.keep_slots = false) {pic : Bool} (is_pic : (m.options.pie || z.cx.shared) = pic)
     (c : Std.U8) (class_ : c &&& 12#u8 ≠ 0#u8)
     (call : Scan.Static.kind c &&& bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_MASK ≠ bald_reloc_scan_x86_64.bald_reloc_scan_x86_64_classes.RK_PLTCALL)
     {x : bald_elf_abi.Sym} (at_ : s.cx.obj.symbols.val[s.si.val]? = some x) (text : X86Section) (type_ : s.rtype.val ∈ kept ++ relaxed) {f : GotUse}
@@ -154,11 +155,11 @@ theorem got_site {z : bald_reloc_scan_loop.Site} (read : Read z.cx z.rela s t) (
   rw [run (.inr away),own_full free text a id wide]
   by_cases k : s.rtype.val ∈ kept
   · obtain ⟨v,is,slot⟩ := own_address (m := m) read.target text a room k
-    refine ⟨_,slot,honest,by simp,?_,by simp,by simp,rfl,Nat.le_succ _,Nat.le_succ _⟩
+    refine ⟨_,slot,honest,by simp,?_,by simp,by simp,rfl,Nat.le_succ _,Nat.le_succ _,rfl,rfl⟩
     rw [is]
     simp only [gotSlots,ownSlot,k,ite_true]
-  · obtain ⟨v,is,slot⟩ := own_load (m := m) (pic := pic) read.target (by rw [read.file]; exact is_pic) (by rw [read.file]; exact ifuncs) keep at_ text a room ((List.mem_append.mp type_).resolve_left k) use
-    refine ⟨_,slot,honest,by simp,?_,by simp,by simp,rfl,Nat.le_succ _,Nat.le_succ _⟩
+  · obtain ⟨v,is,slot⟩ := own_load (m := m) (pic := pic) read.target (by rw [read.file]; exact is_pic) keep at_ text a room ((List.mem_append.mp type_).resolve_left k) use
+    refine ⟨_,slot,honest,by simp,?_,by simp,by simp,rfl,Nat.le_succ _,Nat.le_succ _,rfl,rfl⟩
     rw [is]
     simp only [gotSlots,k,ite_false]
 

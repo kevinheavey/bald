@@ -1,0 +1,26 @@
+[package]
+name = "bald-layout-dump"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-dynamic.workspace = true
+bald-elf-abi.workspace = true
+bald-input-types.workspace = true
+bald-layout-merge-types.workspace = true
+bald-layout-placement.workspace = true
+bald-layout-types.workspace = true
+bald-output-header-layout.workspace = true
+bald-output-program-headers.workspace = true
+bald-par.workspace = true
+bald-resolve-types.workspace = true
+bytemuck.workspace = true
+
+[lints]
+workspace = true

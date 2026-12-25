@@ -62,7 +62,7 @@ if [[ $mode == --images || $mode == --dynamic ]]; then
     dynamic_replays=(
         --exe LinkGuardDynamicReplay --exe LinkHistoryClientsReplay
         --exe LinkReferenceLinker --exe LinkReferenceCompare --exe SystemLinkRunMain --exe SystemLinkUnwindMain --exe SystemLinkCompareDebugMain --exe SystemLinkThreadMain --exe LinkReferenceCaptureMain --exe ShortMain
-        --exe LinkReferenceSystemGraphMain --exe SystemLinkMeaningMain --exe LibraryStageMain --exe SlotStageMain --exe ContentsStageMain --exe SelectionStageMain --exe UnwindStageMain --exe ArgumentStageMain --exe LinkReferenceCoveredMain
+        --exe LinkReferenceSystemGraphMain --exe SystemLinkMeaningMain --exe LibraryStageMain --exe SlotStageMain --exe ImageStageMain --exe ContentsStageMain --exe SelectionStageMain --exe UnwindStageMain --exe ArgumentStageMain --exe LinkReferenceCoveredMain
         --exe DynLinkReplay --exe DynDemandReplay --exe DynInvocationReplay --exe DynProofReplay
         --exe DynPublishReplay --exe DynRootsReplay --exe DynShardReplay --exe DynTlsUseReplay
         --exe DynGcReplay --exe DynGcComdatReplay --exe DynArchiveReplay --exe DynScriptReplay
@@ -125,7 +125,7 @@ compile_modules() {
         DynVariantTls DynVariantImage DynVariantPlt \
         DynShardMir DynShard DynShardPool DynProbe DynFastProbe DynProbeBits DynPhysicalProbe DynDsoPolicy \
         DynCheck DynAuditAll LinkHistoryPlannedGuard \
-        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages DriverStages ContentsStage SelectionStage SelectionOrder UnwindStage ArgumentStage SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll
+        LinkReferenceCommandProofs LinkReferenceSystemEquivalence ClaimStages DriverStages ContentsStage SelectionStage SelectionOrder UnwindStage ArgumentStage ImageStageJoin ImageStageFewer ImagePacking SystemLinkMachineProofs SystemLinkMemoryProofs SystemLinkAuditAll ShortAuditAll
 }
 
 # The writer probes need this linker build anyway. Collect MIR while
@@ -162,9 +162,12 @@ check_dynamic_mir() {
 }
 
 prepare_images() {
+    local hooks=()
     if [[ $mode != --static ]]; then
+        # image_stage.py reads the layouts that a build with the hooks for tests can write.
+        hooks=(-p bald-env --features bald-env/test-hooks)
         # The native codecs of the default features would rebuild almost every crate.
-        cargo build --locked -p bald-elf --no-default-features --features lto
+        cargo build --locked -p bald-elf --no-default-features --features bald-elf/lto "${hooks[@]}"
         python3 verification/dyn_lto_native.py --linker "${CARGO_TARGET_DIR:-target}/debug/bald-elf"
         # The next build replaces this linker with one without LTO.
         python3 verification/system_link_compare_lto.py "$out/LinkReferenceLinker" \
@@ -175,7 +178,7 @@ prepare_images() {
         cargo build --locked -p bald-validate-capture --example link_snapshot
     fi
     # Share this build's exact library paths with the dynamic and static probes.
-    cargo build --locked -p bald-elf --no-default-features --message-format=json-render-diagnostics \
+    cargo build --locked -p bald-elf --no-default-features "${hooks[@]}" --message-format=json-render-diagnostics \
         > "$out/elf-artifacts.jsonl"
     export BALD_LEAN_BIN="$out"
     export BALD_ELF_ARTIFACTS="$out/elf-artifacts.jsonl"
@@ -205,6 +208,7 @@ check_dynamic_programs() {
     python3 verification/system_link_meaning.py "$out/SystemLinkMeaningMain" --bald "$linker" --only start free provider
     python3 verification/system_link_languages.py "$out/LinkReferenceLinker" --bald "$linker" --clang "$clang"
     cargo build --locked -p bald-dynamic --example show_library && python3 verification/library_stage.py "${CARGO_TARGET_DIR:-target}/debug/examples/show_library" "$out/LibraryStageMain"
+    python3 verification/image_stage.py "$out/ImageStageMain" "$linker"
     python3 verification/slot_stage.py "$out/SlotStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
     python3 verification/contents_stage.py "$out/ContentsStageMain" --bald "$linker" --only free provider start-pie start-shared aimed
     cargo build --locked -p bald-args --example show_options && python3 verification/argument_stage.py "${CARGO_TARGET_DIR:-target}/debug/examples/show_options" "$out/ArgumentStageMain"

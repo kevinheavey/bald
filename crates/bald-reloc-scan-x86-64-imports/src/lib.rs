@@ -16,8 +16,8 @@ use bald_input_types::{GlobalId, InputSymbolId, ObjectFile, SectionRelocationId,
 use bald_layout_types::ImportKind;
 use bald_reloc_scan::x86_errors::{local_relative, symbol_name};
 use bald_reloc_scan::{
-    GF_DYNAMIC, GF_IFUNC, GF_INTERPOSABLE, GF_RELAXABLE, GF_UNDEFINED_WEAK, X86ScanOptions, dynamic_pc32,
-    nocopy_object_word, pic_error, target_of,
+    GF_DYNAMIC, GF_IFUNC, GF_INTERPOSABLE, GF_RELAXABLE, GF_UNDEFINED_WEAK, X86ScanOptions, nocopy_object_word,
+    pic_error, target_of,
 };
 use bald_reloc_scan_loop::FileCx;
 use bald_reloc_scan_loop::demands::Demands;
@@ -135,25 +135,6 @@ fn settles_weak(kind: u8, s: &Full<'_>, section: &X86Section<'_>) -> bool {
         && s.flags & GF_UNDEFINED_WEAK != 0
         && matches!(kind, RK_DIRECT | RK_ABSREF | RK_ABSDIRECT)
 }
-/// Whether GNU ld leaves a PC-relative field in PIE code to the loader under `-z nocopyreloc`. In a
-/// shared library it refuses the field.
-#[inline(always)]
-fn stays_text_word(s: &Full<'_>, global: GlobalId) -> bool {
-    s.cx.common.pic
-        && !s.shared()
-        && s.rtype == R_X86_64_PC32
-        && s.flags & GF_DYNAMIC != 0
-        && nocopy_object_word(s.cx.common, global)
-}
-/// Whether GNU ld leaves a PC-relative field to the loader.
-#[inline(always)]
-fn stays_pc_word(s: &Full<'_>, global: GlobalId, section: &X86Section<'_>) -> bool {
-    !s.cx.common.lld
-        && (s.shared()
-            || loader_weak(s.cx, s.flags)
-            || section.writable && s.flags & GF_DYNAMIC != 0 && !dynamic_pc32(s.cx.common.resolution, global))
-        && (s.rtype == R_X86_64_PC64 || section.writable && s.rtype == R_X86_64_PC32)
-}
 /// Whether a direct reference needs an address that only the loader knows.
 #[inline(always)]
 fn moves_at_load(s: &Full<'_>) -> bool {
@@ -180,25 +161,26 @@ fn binds_tls_here(s: &Full<'_>, global: GlobalId) -> bool {
             || to_thread && (!s.cx.common.lld || !s.cx.common.pic) && s.flags & GF_UNDEFINED_WEAK != 0
     }
 }
-/// A PC-relative field that GNU ld leaves to the loader. Returns false for others.
-#[inline(always)]
-fn kept_pc_word(
+/// A distance to a symbol that the loader may bind. In GNU mode the loader fills a 32-bit one in writable
+/// data of a shared library. GNU ld leaves more of them to it, in executables and with 64 bits, but glibc
+/// does not start such a program: the library is too far away for `R_X86_64_PC32`, and it does not know
+/// `R_X86_64_PC64`.
+#[cold]
+#[inline(never)]
+fn loader_distance(
     s: &Full<'_>,
     global: GlobalId,
     section: &X86Section<'_>,
     out: &mut Demands,
     site: SectionRelocationId,
-) -> bool {
-    let text = stays_text_word(s, global);
-    if !text && !stays_pc_word(s, global, section) {
-        return false;
+) -> Result<()> {
+    if !s.cx.common.lld && s.shared() && section.writable && s.rtype == R_X86_64_PC32 {
+        loader_site(out, site, global, ImportKind::AbsRef);
+    } else {
+        refuse_direct(s.cx, s.rela)?;
+        out.import(global, ImportKind::AbsRef);
     }
-    out.has_pc_relative_imports = true;
-    loader_site(out, site, global, ImportKind::AbsRef);
-    if text {
-        out.import(global, ImportKind::TextWord);
-    }
-    true
+    Ok(())
 }
 /// A field with a whole address.
 #[inline(always)]
@@ -248,13 +230,12 @@ fn direct_need(
 ) -> Result<()> {
     if ifunc_through_plt(options, s, global) {
         out.import(global, ImportKind::PltCall);
-    } else if local_relative(s.flags, s.rtype) || kept_pc_word(s, global, section, out, site) {
+    } else if local_relative(s.flags, s.rtype) {
     } else if moves_at_load(s)
         // ld.lld refuses these even when undefined symbols are ignored.
         && (s.shared() || s.cx.common.lld || !s.cx.ignored_undefined(s.gidx))
     {
-        refuse_direct(s.cx, s.rela)?;
-        out.import(global, ImportKind::AbsRef);
+        loader_distance(s, global, section, out, site)?;
     } else {
         out.import(global, ImportKind::Direct);
     }
@@ -343,13 +324,12 @@ pub fn full_need(
             }
         }
         R_X86_64_PC32 | R_X86_64_PC64 | R_X86_64_PC16 | R_X86_64_PC8 | R_X86_64_GOTOFF64 => {
-            if local_relative(s.flags, s.rtype) || kept_pc_word(s, global, section, out, site) {
+            if local_relative(s.flags, s.rtype) {
                 return Ok(0);
             }
             if moves_at_load(s) {
                 // Absolute symbols select this full path; keep the preemption check.
-                refuse_direct(s.cx, s.rela)?;
-                out.import(global, ImportKind::AbsRef);
+                loader_distance(s, global, section, out, site)?;
             } else {
                 out.import(global, ImportKind::Direct);
             }

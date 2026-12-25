@@ -71,11 +71,10 @@ def directInputs (t : Table) := writes t [
   (0,"_6",.binary .and (.move "_7" .u32) (.int .u32 3)),
   (0,"_4",.construct "()<u16, u32>" none [.move "_5" .u16,.move "_6" .u32]),
   (0,"_2",.use (.copy "_4.0" .u16)),(0,"_3",.use (.copy "_4.1" .u32)),
-  (0,"_13",.use (.copy "(*_1.rela).r_addend" .i64)),(0,"_12",.binary .eq (.move "_13" .i64) (.int .i64 0)),
-  (1,"_14",.use (.copy "_2" .u16)),(1,"_15",.use (.copy "_3" .u32)),
-  (1,"_16",.use (.copy "_8" .other)),(1,"_17",.use (.copy "_10" .other)),
+  (0,"_11",.use (.copy "(*_1.rela).r_addend" .i64)),(0,"_10",.binary .eq (.move "_11" .i64) (.int .i64 0)),
+  (1,"_12",.use (.copy "_2" .u16)),(1,"_13",.use (.copy "_3" .u32)),(1,"_14",.use (.copy "_8" .other)),
   (1,"_0",.call "bald_reloc_ifunc_address::gnu_direct_word"
-    [.move "_14" .u16,.move "_15" .u32,.move "_16" .other,.move "_17" .other])]
+    [.move "_12" .u16,.move "_13" .u32,.move "_14" .other,.move "_15" .other])]
 
 private theorem allocated (flags : Nat) : (flags &&& 2 != 0) = flags.testBit 1 := by
   have mask : flags &&& 2 = if flags.testBit 1 then 2 else 0 := by
@@ -113,9 +112,12 @@ theorem inputs :
       (2,"_23",.use (.copy "_5" .bool)), (8,"_28",.use (.copy "_5" .bool)),
       (17,"_48",.use (.copy "_5" .bool))] &&
     writes data_fn_reference [
-      (0,"_8",.use (.copy "(*_3).alloc" .bool)), (26,"_39",.use (.copy "_8" .bool)),
-      (31,"_48",.use (.copy "_8" .bool))] &&
-    writes data_fn_collect [(0,"_1",.construct "bald_reloc_scan_loop::Ifunc" (some 0) [])] &&
+      (0,"_8",.use (.copy "(*_3).alloc" .bool)), (23,"_35",.use (.bool true)), (24,"_35",.use (.copy "_8" .bool)),
+      (34,"_35",.use (.bool false)), (35,"_53",.use (.copy "_35" .bool)), (40,"_63",.use (.copy "_8" .bool))] &&
+    writes data_fn_collected [
+      (0,"_4",.use (.copy "(*_1).alloc" .bool)), (5,"_17",.use (.copy "_4" .bool)),
+      (6,"_18",.use (.copy "(*(*_3).common).lld" .bool)), (7,"_19",.use (.copy "(*(*_3).common).pic" .bool)),
+      (8,"_20",.use (.copy "_2" .bool))] &&
     writes data_fn_ppc32 [(0,"_1",.construct "bald_elf_types::Arch" (some 19) [])] &&
     writes data_fn_ppcV1 [(0,"_1",.construct "bald_elf_types::Arch" (some 11) [])] := by
   decide +kernel
@@ -279,8 +281,9 @@ def collect : IO Unit := do
     (fun b => (if b 0 then ["ask"] else []) ++ (if b 0 && b 1 then [] else ["scan"]))
     [(18,"::scan_ifunc","ask"),(35,"::scan<","scan")] {entry := 17,stop := [23,36]} [17,20]
   require fn_reference [(0,"::collect_ifunc"),(6,"EM_PPC64"),(7,"const 2u32"),
-    (9,"GF_RELAXABLE"),(11,"::absolute"),(14,"::is_some_and"),(22,"::IFUNC"),(23,"::eq"),
-    (29,"::ifunc_target"),(32,".lld"),(33,".pic"),(34,"::absolute"),(36,"::direct_ifunc_word")]
+    (9,"GF_RELAXABLE"),(11,"::absolute"),(14,"::is_some_and"),(22,"::IFUNC"),(36,"::absolute"),
+    (37,"::collected_ifunc"),(39,"_61 = &two-phase-mut (*_4).ifunc_targets")]
+  require fn_collected [(2,"::ifunc_target"),(6,".lld"),(7,".pic"),(9,"::direct_ifunc_word")]
   rejectChanges data_fn_globalIfunc globalTest [
     (1,"_0",.binary .ne (.move "_4" .u8) (.move "_9" .u8))]
   let direct := ["3u16","40u16","62u16","243u16"]
@@ -292,30 +295,41 @@ def collect : IO Unit := do
     (fun b => [(1,bit (b 0)),(2,arm (b 1) "3u16" "*"),(5,bit (b 1)),
       (6,bit (b 2)),(7,bit (b 3)),(9,bit (b 4)),(12,bit (b 5)),(15,bit (b 6))])
     (fun b => Scan.Mir.collect true (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) (b 6))
-    [(22,"::IFUNC",true),(66,"Result::Ok",false)]
-    {entry := 0,stop := [22,66]} [1,5,6,7,9,12,15]
-  sequences "IFUNC target" fn_reference 7
-    (fun b => [(22,arm (b 0) "Collect" "CollectAllocated"),(24,bit (b 0)),(26,bit (b 1)),
-      (30,arm (b 2) "Some" "*"),(31,bit (b 1)),(32,bit (b 3)),(33,bit (b 4)),
-      (35,bit (b 5)),(37,bit (b 6))])
-    (fun b => if Scan.Mir.push (b 0) (b 1) (b 2) (b 3) (b 4) (b 5) (b 6) then ["push"] else [])
-    [(41,"::push","push")]
-    {entry := 22,stop := [41,52,53]} [24,26,30,31,32,33,35,37]
+    [(22,"::IFUNC",true),(53,"Result::Ok",false)]
+    {entry := 0,stop := [22,53]} [1,5,6,7,9,12,15]
+  sequences "IFUNC target" fn_reference 3
+    (fun b => [(22,arm (b 0) "Collect" "CollectAllocated"),(35,bit (b 0 || b 1)),(38,arm (b 2) "Some" "*")])
+    (fun b => if (b 0 || b 1) && b 2 then ["push"] else [])
+    [(39,"::push","push")]
+    {entry := 22,stop := [39,50,51]} [35,38]
   rejectExchange fn_reference 22 "Collect" "Refuse" [[true]]
-    [(23,"::eq",true),(54,"::gidx",false)] {entry := 22,stop := [23,54],choices := [[(22,"Collect")]]}
+    [(23,"const true",true),(25,"::gidx",false)] {entry := 22,stop := [23,25],choices := [[(22,"Collect")]]}
+  -- A pushed target is one that this function returns.
+  decisions "collected IFUNC" fn_collected 6
+    (fun b => [(4,arm (b 1) "Continue" "Break"),(5,bit (b 0)),(6,bit (b 2)),(7,bit (b 3)),(8,bit (b 4)),(10,bit (b 5))])
+    (fun b => Scan.Mir.push true (b 0) (b 1) (b 2) (b 3) (b 4) (b 5))
+    [(13,"Option::Some",true),(11,"Option::None",false),(15,"::from_residual",false)]
+    {entry := 0,stop := [11,13,15]} [4,5,6,7,8,10]
+
+/-- What the two functions decide together. -/
+theorem pushed (anywhere alloc target lld pic absolute word : Bool) :
+    Scan.Mir.push anywhere alloc target lld pic absolute word =
+      ((anywhere || alloc) && Scan.Mir.push true alloc target lld pic absolute word) := by
+  revert anywhere alloc target lld pic absolute word; decide
 
 open Control_bald_reloc_ifunc_address in
 def direct : IO Unit := do
   require fn_direct [(0,"_8 = bald_reloc_scan_loop::direct_ifunc_word::{closure} {"),
-    (0,"_10 = bald_reloc_scan_loop::direct_ifunc_word::{closure#1} {")]
+    (1,"_15 = bald_reloc_scan_loop::direct_ifunc_word::{closure#1} {")]
   decisions "word with an addend" fn_direct 1 (fun b => [(0,bit (b 0))]) (· 0)
     [(1,"::gnu_direct_word",true),(4,"const false",false)] {} [0]
   rejectChanges data_fn_direct directInputs [
-    (0,"_6",.binary .and (.move "_7" .u32) (.int .u32 1)),(0,"_12",.binary .ne (.move "_13" .i64) (.int .i64 0))]
+    (0,"_6",.binary .and (.move "_7" .u32) (.int .u32 1)),(0,"_10",.binary .ne (.move "_11" .i64) (.int .i64 0))]
   require fn_importedWord [(0,"::gidx"),(1,"::is_some_and"),(1,"::{closure}")]
   require fn_preemptible [(0,"::contains")]
   require fn_zeroWord [(0,".rela).r_offset"),(1,"::unwrap_or"),(2,"const 4usize"),(3,"::and_then"),
-    (3,"_11 = &(*(*_1)._0)"),(3,"_12 = &_3"),(4,"::{promoted_const}"),(4,"::eq")]
+    (3,"_10 = &_1"),(3,"_11 = &_2"),(4,"::{promoted_const}"),(4,"::eq")]
+  require fn_asksZero [(0,"::holds_no_addend")]
   require fn_zeros [(0,"[const 0u8; 4usize]")]
   require fn_wordSlice [(0,"::section_bytes"),(4,"::Range"),(4,"::get")]
   require fn_directWord [(2,"const 2u32"),(3,"TraitClause0::call_once(move _6"),(3,"_6 = move _3"),
