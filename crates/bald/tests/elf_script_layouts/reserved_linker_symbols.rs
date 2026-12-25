@@ -1,5 +1,6 @@
 #![cfg(target_os = "linux")]
 use bald_test_support_drivers::{CheckedCommand, uncached, write_fixture};
+use bald_test_support_host_tools::asm_links::AsmLinks;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -83,5 +84,26 @@ fn gnu_got_referenced_linker_markers_stay_out_of_the_riscv_and_s390x_dynamic_sym
     }
     if !ran {
         eprintln!("skipping: no riscv64/s390x cross toolchain");
+    }
+}
+
+/// A program is static after `--as-needed` dropped its only library, also if the script places `.dynamic`. Startup code sees that
+/// from a null `_DYNAMIC`.
+#[test]
+fn a_static_program_has_no_dynamic_table_even_if_the_script_places_one() {
+    let Some(t) = AsmLinks::ready(&[], true) else { return };
+    let library = t.dso(&t.pairs()[0][0], "spare", ".globl spare\n.data\nspare: .quad 1\n");
+    let object = t.obj(
+        "main",
+        ".globl _start\n.weak _DYNAMIC\n_start: movq _DYNAMIC@GOTPCREL(%rip), %rax\nleaq _DYNAMIC, %rcx\nor word(%rip), %rcx\n\
+         xor %edi, %edi\nor %rax, %rcx\nsetne %dil\nmov $60, %eax\nsyscall\n.data\nword: .quad _DYNAMIC\n",
+    );
+    for (table, dropped) in [("*(.dynamic)", true), (". = .; *(.dynamic)", true), ("*(.dynamic)", false)] {
+        t.write("s.ld", &format!("SECTIONS {{ . = 0x10000 + SIZEOF_HEADERS; .text : {{ *(.text) }} .dynamic : {{ {table} }} .got : {{ *(.got) }} .data : {{ *(.data) }} }}"));
+        let mut args = vec!["-T", "s.ld", &object];
+        if dropped {
+            args.extend(["--as-needed", &library]);
+        }
+        t.agree(&t.pairs()[0], &args, |t| assert_eq!(t.exit_code("out"), Some(0)));
     }
 }
