@@ -204,6 +204,15 @@ theorem paired {b : ByteArray} {i : FileInfo} (t : Tables b i) : (readSections b
   · rw [Array.getElem?_eq_none (by omega),Array.getElem?_eq_none (by simp; omega)]
     rfl
 
+/-- Both add the same sections to a group. -/
+theorem with_those (links : List (Nat × Nat)) (members : List Nat) : withThose links members = SystemLink.follow links members := by
+  have go : ∀ fuel ms, widen links fuel ms = SystemLink.spread links fuel ms := by
+    intro fuel
+    induction fuel with
+    | zero => intro ms; rfl
+    | succ n ih => intro ms; simp only [widen,SystemLink.spread,ih]
+  exact go _ _
+
 /-- Both find the same sections that describe others. -/
 theorem describing_same {b : ByteArray} {i : FileInfo} (t : Tables b i) :
     describing (readSections b) = SystemLink.linkedSections i.sections.toList := by
@@ -317,7 +326,7 @@ theorem decoded_same {b : ByteArray} {f : ObjectFile} (ok : ObjectFile.decode b 
       · rw [(d.symbols _ z hz zero).1]; exact spelt hs' row
     simp only [Function.comp_apply,ours]
     rw [show (readSymbols b (readSections b))[s.info]! = u by rw [getElem!_def,hs']]
-    refine Prod.ext ?_ (by rw [describing_same d.tables]; rfl)
+    refine Prod.ext ?_ (by rw [describing_same d.tables]; exact with_those _ _)
     dsimp only
     by_cases bare : u.name = []
     · rw [ite_eq_left bare]
