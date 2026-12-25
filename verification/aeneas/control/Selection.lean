@@ -4,6 +4,7 @@ import Control_bald_resolve_comdat
 import Control_bald_elf_replace_inputs
 import Control_bald_elf_replace
 import Control_bald_elf_replace_plan
+import Control_bald_elf_replace_plan_definitions
 
 open Aeneas.Control Observe
 
@@ -82,13 +83,14 @@ private def archives : IO Unit := do
           (fun b => keep own (if b 0 then [seen, next] else []))
           [(2, "::call", own), (4, "_0 = copy _8", seen || next)]
 
-open Control_bald_elf_replace Control_bald_elf_replace_plan LinkPrefilter.Mir in
+open Control_bald_elf_replace Control_bald_elf_replace_plan Control_bald_elf_replace_plan_definitions LinkPrefilter.Mir in
 private def movement : IO Unit := do
-  require fn_layout [(157, "::publish"), (159, ".retired"), (159, "::clone"),
-    (165, ".address"), (165, ".room"), (165, ".shared")]
-  sequences "retirement" fn_layout 1 (fun b => [(158, arm (b 0) "Some" "*")])
+  require fn_names [(25, "::publish"), (27, ".retired"), (27, "::clone"),
+    (33, ".address"), (33, ".room"), (33, ".shared")]
+  sequences "retirement" fn_names 1 (fun b => [(26, arm (b 0) "Some" "*")])
     (fun b => record 7 (1, if b 0 then some (2, 3) else none))
-    [(161, "::push", 7)] { entry := 157, stop := [165] } [158]
+    [(29, "::push", 7)] { entry := 25, stop := [33] } [26]
+  require fn_layout [(62, "definitions::names"), (63, "::push")]
   require fn_project [(0, "&(*_3).0"), (0, "_0 = copy _4")]
   require fn_pending [(0, "::contains"), (1, "_0 = ~(move _4)")]
   require fn_moves [(2, "::map"), (3, "::filter"), (4, "::cloned"), (5, "::collect"),

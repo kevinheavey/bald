@@ -31,7 +31,7 @@ impl Own {
 }
 """
 
-CALL = "        let at = own.settle(kinds, (section.size, section.align), area, reused)?;"
+CALL = "    let at = own.settle(kinds, (section.size, section.align), area, reused)?;"
 
 # `settle` uses an old place exactly if it leaves the end of the segment as it was: no size is zero there.
 OBSERVED = """        let bytes = zeroed && section.kind != SHT_NOBITS;
@@ -54,7 +54,7 @@ PIN = """
                     static COUNT: AtomicUsize = AtomicUsize::new(0);
                     let id = COUNT.fetch_add(1, Ordering::Relaxed);
                     std::fs::write(format!("obs-pin-{id}"), object.elf.data).unwrap();
-                    let claims = pinned_in[i].iter().map(|(v,p)| {
+                    let claims = site.pinned_in[i].iter().map(|(v,p)| {
                         format!("{v},{},{},{}", p.address, p.room, u8::from(p.shared))
                     }).collect::<Vec<_>>().join(" ");
                     eprintln!("BALD_PIN {id} {i} {base} {} {} {claims}", section.size, section.align);
@@ -67,11 +67,13 @@ def instrument(crate: str, source: str) -> str:
     if crate == "bald-elf-replace-plan" and source.count(CALL) == 1:
         source = source.replace(CALL, OBSERVED)
         for route, anchor, address in (
-            ("folded", "if let Some(&at) = old.folded.get(&i).filter(|_| !unfolded(i)) {", "at"),
-            ("held", "if let Some(at) = was.filter(held).filter(|_| !unfolded(i)) {", "at"),
+            ("folded", "if let Some(&at) = old.folded.get(&i).filter(|_| !unfolded(site, i)) {", "at"),
+            ("held", "if let Some(at) = was.filter(held).filter(|_| !unfolded(site, i)) {", "at"),
             ("ordered", "if let Some(at) = relaid.or(was.filter(|_| arrayed || object.ordered(i) || named)) {", "at"),
-            ("shared", "if consistent && !unfolded(i) && section.kind != SHT_NOBITS {", "base"),
-            ("pin", "if !shared && let Some(base) = stays().filter(protected) {", "base"),
+            ("shared", "done.verify.push(i);", "base"),
+            ("pin", "identity::protection(object, i, base, elf) {
+        return false;
+    }", "base"),
         ):
             if source.count(anchor) != 1:
                 raise ValueError(f"unexpected {route} decision in {crate}")
