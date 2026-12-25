@@ -13268,6 +13268,7 @@ version = "7.0.0"
 dependencies = [
  "bald-binary-read",
  "bald-macho-atoms",
+ "bald-macho-icf-taken",
  "bald-macho-icf-types",
  "bald-macho-ids",
  "bald-macho-input",
@@ -13288,6 +13289,18 @@ dependencies = [
  "bald-macho-icf-types",
  "bald-macho-input",
  "bald-par",
+]
+
+[[package]]
+name = "bald-macho-icf-taken"
+version = "1.0.0"
+dependencies = [
+ "bald-macho-ids",
+ "bald-macho-input",
+ "bald-macho-names",
+ "bald-macho-types",
+ "bald-par",
+ "bald-rayon",
 ]
 
 [[package]]
@@ -25842,7 +25855,7 @@ dependencies = [
 
 [[package]]
 name = "bald-script-targets"
-version = "4.0.0"
+version = "4.1.0"
 dependencies = [
  "bald-elf-types",
  "bald-par",

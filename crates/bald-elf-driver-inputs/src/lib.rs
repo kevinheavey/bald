@@ -422,17 +422,6 @@ fn dependent_library_kind(
     }
 }
 
-/// The script format of an emulation of the OS ABI `osabi`: FreeBSD's x86 emulations
-/// (`elf_x86_64_fbsd`) have formats of their own.
-fn emulation_format(arch: bald_elf_types::Arch, osabi: Option<u8>) -> &'static str {
-    const FREEBSD: u8 = 9;
-    match (arch, osabi) {
-        (bald_elf_types::Arch::X86_64, Some(FREEBSD)) => "elf64-x86-64-freebsd",
-        (bald_elf_types::Arch::X86, Some(FREEBSD)) => "elf32-i386-freebsd",
-        _ => bald_script_targets::canonical_format(arch),
-    }
-}
-
 /// Library requests already considered in this link, including LTO retries.
 #[derive(Default)]
 pub struct DependentLibraries {
@@ -514,6 +503,16 @@ impl DependentLibraries {
                         resolved.is_some()
                     },
                 );
+                // GNU ld ignores these requests, so there one that names nothing
+                // must not fail a link that needs nothing from it.
+                let missing = resolved.is_none()
+                    && input
+                        .kind
+                        .file_path()
+                        .is_none_or(|path| bald_input_libsearch::probe(input_context, path.into()).is_err());
+                if missing && !args.elf.linking.ld_lld {
+                    return false;
+                }
                 let path = resolved.as_deref().or_else(|| input.kind.file_path().map(std::path::Path::new));
                 path.is_none_or(|path| {
                     !command_inputs.iter().any(|prior| match &prior.kind {
@@ -537,8 +536,8 @@ impl DependentLibraries {
                     let _ = writeln!(std::io::stderr(), "bald: adding {what}, asked for through .deplibs");
                 }
             }
-            // A library an object asked for and nobody can find is the same failure
-            // as a `-l` nobody can find, said with the reason it was looked for.
+            // In ld.lld mode a library an object asked for and nobody can find is the
+            // same failure as a `-l` nobody can find, said with the reason it was looked for.
             let expanded = input::expand_inputs(
                 par,
                 input_context,
@@ -572,7 +571,7 @@ pub fn expand_inputs<'arg: 'link, 'link>(
     input_context.script_format.configure(
         args.elf.script.script_targets.first().map(String::as_str).or_else(|| {
             let args = &args.elf.optimization;
-            args.emulation.map(|arch| emulation_format(arch, args.osabi))
+            args.emulation.map(|arch| bald_script_targets::emulation_format(arch, args.osabi))
         }),
         args.elf.optimization.big_endian,
     );

@@ -13,7 +13,9 @@
 //!
 //! `Deduplicate` is ld64's default unless `-O0` or `-no_deduplicate` turns
 //! it off. It folds only atoms no other image can see: local and hidden
-//! functions and auto-hidden weak definitions.
+//! functions that are only called, and auto-hidden weak definitions. A
+//! function whose address anything takes keeps it, as in ld64: the program
+//! may compare it with another.
 //!
 //! `safe` folds, as ld64.lld does, any atom whose names clang's `-faddrsig`
 //! tables (`__DATA,__llvm_addrsig`) leave out: no object takes their
