@@ -99,7 +99,11 @@ scripts/gentoo-corpus/relink.py --linker target/release/bald \
 
 - `--sample 6000` takes a few minutes and suits everyday changes. `--shipped`
   runs the links of installed programs and libraries. Without either, every
-  link is run.
+  link is run: 380,359 in about two hours on 96 cores. The
+  [last full run](../../clanker-docs/gentoo-linker-corpus.md#relinking-everything-2026-12-25)
+  lists the failures that are not Bald's.
+- Run it as root. Otherwise every link makes its own network namespace, and
+  deleting thousands of those stalls the host's networking.
 - `--baseline OLD.jsonl` reports only what got worse since an earlier run.
   Keep the file of the last full run for this.
 - `--llvm-plugin` is needed by the ROCm packages, whose GPU links hold LLVM 23
