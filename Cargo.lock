@@ -11419,6 +11419,7 @@ dependencies = [
  "bald-layout-merge-types",
  "bald-layout-placement",
  "bald-layout-script-types",
+ "bald-layout-segment-numbers",
  "bald-layout-types",
  "bald-layout-user-placement",
  "bald-output-section-bits",
