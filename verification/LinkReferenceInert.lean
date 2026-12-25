@@ -46,9 +46,9 @@ def inert : List String := [
 
 /-- Accepted with a value. -/
 def inertValue : List String := [
-   "plugin", "plugin-opt", "hash-size", "hash-bucket-empty-fraction", "max-cache-size",
+   "plugin", "plugin-opt", "hash-bucket-empty-fraction",
    "thread-count", "thread-count-initial", "thread-count-middle", "thread-count-final", "read-workers",
-   "spare-dynamic-tags", "flto-partition", "mllvm", "lto", "lto-O", "lto-CGO", "lto-partitions",
+   "spare-dynamic-tags", "mllvm", "lto", "lto-O", "lto-CGO", "lto-partitions",
    "lto-aa-pipeline", "lto-newpm-passes", "lto-sample-profile", "lto-cs-profile-file", "cs-profile-path",
    "lto-obj-path", "lto-basic-block-sections", "lto-known-safe-vtables", "lto-library", "lto-adapter",
    "load-pass-plugin", "opt-remarks-filename", "opt-remarks-format", "opt-remarks-passes",
@@ -57,7 +57,7 @@ def inertValue : List String := [
    "thinlto-remote-compiler-prepend-arg", "thinlto-single-module", "ctf-share-types", "symbol-ordering-file",
    "call-graph-ordering-file", "irpgo-profile", "bp-startup-sort", "bp-compression-sort",
    "bp-compression-sort-section", "warn-backrefs-exclude", "error-limit", "build-id-chunk-size-for-treehash",
-   "build-id-min-file-size-for-treehash", "icf-iterations", "gpsize", "cache"]
+   "build-id-min-file-size-for-treehash", "icf-iterations", "cache"]
 
 /-- Keywords of -z. The PLT is always separate, starts with endbr64 and
 lies in its own code pages. Text relocations are never made. -/
