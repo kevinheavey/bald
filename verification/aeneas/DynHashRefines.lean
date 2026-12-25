@@ -118,8 +118,28 @@ theorem tableSize (g : GnuHashShape) (n : Std.U32) (word : Std.U64) (small : wor
   simp only [lift,bind_ok,a1,b1,a2,b2,a4,b4,a5,b5,a7,b7,a8,b8,WP.spec_ok]
   rw [v8,v5,v2,v1,v4,v7,wide,wide,wide]; rfl
 
+/-- The shape that Bald chooses meets what [the writer of the table](GnuTable.lean) assumes: there is a bucket, and the number of filter words is a power
+of two. The size leaves room for exactly the header, the filter, the buckets and one word per symbol. -/
+theorem usable (n : Std.U32) :
+    (do let g ← GnuHashShape.new n 64#u32
+        let size ← g.table_size n 8#u64
+        ok (g,size)) ⦃ r => r.1.nbucket.val ≠ 0 ∧ (∃ e, r.1.mask_words.val = 2^e) ∧
+          r.2.val = 16 + 8 * r.1.mask_words.val + 4 * r.1.nbucket.val + 4 * n.val ⦄ := by
+  obtain ⟨g,run,buckets,words⟩ := Straight.result (dimensions n 64#u32 (by decide) 0)
+  obtain ⟨size,run',sized⟩ := Straight.result (tableSize g n 8#u64 (by decide))
+  simp only [run,run',bind_ok,bind_tc_ok,WP.spec_ok]
+  refine ⟨?_,?_,sized⟩
+  · rw [buckets]; simp only [shape]; omega
+  · rw [words]; simp only [shape]
+    split
+    · exact ⟨0,rfl⟩
+    · rcases Nat.le_total (2^((n.val*12/(64#u32 : Std.U32).val+1-1).log2+1)) (2^30) with h | h
+      · exact ⟨_,Nat.min_eq_left h⟩
+      · exact ⟨30,Nat.min_eq_right h⟩
+
 #print axioms string
 #print axioms dimensions
 #print axioms tableSize
+#print axioms usable
 
 end Relr.Dynamic.Index.Extracted
