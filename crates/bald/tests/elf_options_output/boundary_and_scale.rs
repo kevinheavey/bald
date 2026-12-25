@@ -215,6 +215,15 @@ fn many_reads_of_a_later_assignment_link_in_linear_time() {
     });
 }
 
+/// Bald looked through the script for an output section for each undefined name that it reads.
+#[test]
+fn many_reads_of_undefined_names_link_in_linear_time() {
+    definitions_link_in_linear_time("undefined", "-T", 10_000, |count| {
+        let provided: String = (0..count).map(|i| format!("PROVIDE(a{i} = DEFINED(b{i}) ? b{i} : 7);\n")).collect();
+        provided + "SECTIONS { . = 0x400000 + SIZEOF_HEADERS; .text : { *(.text) } }\n"
+    });
+}
+
 /// A stand-in SDK whose libSystem stub exports `dyld_stub_binder`.
 fn macho_sdk(dir: &Path) -> PathBuf {
     let root = dir.join("sdk");

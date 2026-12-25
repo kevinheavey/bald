@@ -396,7 +396,7 @@ pub fn for_script(
     // stand-in for them. GNU ld reads both names as undefined there: it
     // defines `__ehdr_start` after the script, `__executable_start` only in
     // its default script.
-    if !script.lld && replaces_default(script) && matches!(name, b"__ehdr_start" | b"__executable_start") {
+    if !script.lld && matches!(name, b"__ehdr_start" | b"__executable_start") && replaces_default(script) {
         return None;
     }
     let original = match name {
