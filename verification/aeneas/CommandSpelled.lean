@@ -31,7 +31,7 @@ def starts (n w : String) : Bool := n.toByteArray.data.toList.isPrefixOf w.toByt
 /-- The words of the tables that start with one of `letters`. -/
 def letterWords : List String :=
   ["-L","-l","-e","-u","-export-dynamic","-eh-frame-hdr","-emit-relocs","-enable-new-dtags","-end-group","-end-lib",
-   "-error-unresolved-symbols","-entry","-exclude-libs","-undefined","-unresolved-symbols"]
+   "-error-execstack","-error-rwx-segments","-error-unresolved-symbols","-entry","-exclude-libs","-undefined","-unresolved-symbols"]
 
 /-- Bald leaves a word such as `-library`, `-lto-O2` or `-eh` to its handlers of long names. -/
 def clash (w x : String) : Bool := letterWords.contains (w ++ x) ||

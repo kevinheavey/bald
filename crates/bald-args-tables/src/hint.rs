@@ -64,6 +64,9 @@ pub enum Hint {
     Statistics,
     Incremental(bool),
     LargeCommonsFirst,
+    ListInputs,
+    ListCollected,
+    ListMemory,
 }
 
 impl Hint {
@@ -172,6 +175,9 @@ impl Hint {
             "--force-exe-suffix" => Self::ExeSuffix,
             "-v" => Self::ShowVersion,
             "--stats" => Self::Statistics,
+            "-t" | "--trace" => Self::ListInputs,
+            "--print-gc-sections" => Self::ListCollected,
+            "--print-memory-usage" => Self::ListMemory,
             "--sort-common" | "--sort_common" => Self::LargeCommonsFirst,
             "--incremental" => Self::Incremental(true),
             "--no-incremental" => Self::Incremental(false),
@@ -227,13 +233,13 @@ impl Hint {
                 reports.stack_explicit = Some(false);
             }
             Self::AllowStack => reports.stack = Some(false),
-            Self::StackIsNoError => reports.stack_no_error = true,
+            Self::StackIsNoError => reports.stack_error = Some(false),
             Self::WarnWritableCode(true) => {
                 reports.writable_code = Some(true);
                 reports.writable_code_explicit = true;
             }
             Self::WarnWritableCode(false) => reports.writable_code = Some(false),
-            Self::WritableCodeIsNoError => reports.writable_code_no_error = true,
+            Self::WritableCodeIsNoError => reports.writable_code_error = Some(false),
             Self::IndexForGdb(on) => reports.gdb_index = Some(on),
             Self::IndexNames(on) => reports.debug_names = Some(on),
             Self::HideSkippedLibraries => reports.hide_skipped_libraries = true,
@@ -261,6 +267,9 @@ impl Hint {
             Self::ExeSuffix => reports.exe_suffix = true,
             Self::ShowVersion => common.print_version = true,
             Self::Statistics => common.args.stats = true,
+            Self::ListInputs => common.args.trace = common.args.trace.saturating_add(1),
+            Self::ListCollected => link.args.gc_report = GcReport::DefaultStream,
+            Self::ListMemory => optimization.args.print_memory_usage = true,
             Self::LargeCommonsFirst => link.args.sort_common = SortCommon::Descending,
             Self::Incremental(on) => link.set_incremental(on),
         }

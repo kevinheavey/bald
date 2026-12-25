@@ -316,6 +316,13 @@ def Settled (b : Bald σ) : Prop :=
   (b.dynamic.args.dynamic_data = true → b.dynamic.args.dynamic_list_symbolic = true) ∧
   b.dynamic.args.defsyms.val = [] ∧ b.dynamic.args.defsym_aliases.val = []
 
+/-- What the command asks to be told about, and what it does not accept. Bald counts `--trace` in one byte. -/
+def Reported (b : Bald σ) (r : Reports) : Prop :=
+  b.common.args.trace.val = min r.trace 255 ∧ b.link.args.gc_report = (if r.collected then .DefaultStream else .Disabled) ∧
+  b.optimization.args.print_memory_usage = r.memory ∧
+  b.link.reports.stack_error.getD false = r.stackError ∧ b.link.reports.stack.getD true = r.stackWarning ∧
+  b.link.reports.writable_code_error.getD false = r.codeError ∧ b.link.reports.writable_code.getD true = r.codeWarning
+
 /-- The settings that need no more than a value on each side. -/
 structure More (s : State) (b : Bald σ) : Prop where
   flavor : s.job.options.flavor = some .gnu
@@ -374,16 +381,18 @@ structure More (s : State) (b : Bald σ) : Prop where
   /-- The reference looks for these words. Bald keeps the answer. -/
   stacked : b.link.z.execstack.isSome = true → s.job.stacked = true
   lone : b.link.z.flags.gnu_flags_1.val = if s.job.loading.lone then 1 else 0
+  /-- What Bald's options leave open has the value that the reference starts with. -/
+  reports : Reported b s.job.reports
   settled : Settled b
 
 /-- The same facts about other states with equal settings. -/
-macro "kept% " h:ident : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report ($h).properties ($h).retpoline ($h).page ($h).stack ($h).base ($h).quiet ($h).fatal ($h).shown ($h).listed ($h).lists ($h).versions ($h).definitions ($h).assigned ($h).data ($h).leading ($h).left ($h).weak ($h).visible ($h).stacked ($h).lone ($h).settled)
+macro "kept% " h:ident : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report ($h).properties ($h).retpoline ($h).page ($h).stack ($h).base ($h).quiet ($h).fatal ($h).shown ($h).listed ($h).lists ($h).versions ($h).definitions ($h).assigned ($h).data ($h).leading ($h).left ($h).weak ($h).visible ($h).stacked ($h).lone ($h).reports ($h).settled)
 
 /-- They also hold if only -static changes something. -/
-macro "aged% " h:ident l:term:max : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report ($h).properties ($h).retpoline ($h).page ($h).stack ($h).base ($h).quiet ($h).fatal ($h).shown ($h).listed ($h).lists ($h).versions ($h).definitions ($h).assigned ($h).data $l ($h).left ($h).weak ($h).visible ($h).stacked ($h).lone ($h).settled)
+macro "aged% " h:ident l:term:max : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report ($h).properties ($h).retpoline ($h).page ($h).stack ($h).base ($h).quiet ($h).fatal ($h).shown ($h).listed ($h).lists ($h).versions ($h).definitions ($h).assigned ($h).data $l ($h).left ($h).weak ($h).visible ($h).stacked ($h).lone ($h).reports ($h).settled)
 
 /-- They also hold for another kind of output, if both programs remember -shared, and only -r changes how pages are used. -/
-macro "turned% " h:ident l:term:max m:term:max : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report ($h).properties ($h).retpoline ($h).page ($h).stack ($h).base ($h).quiet ($h).fatal ($h).shown ($h).listed ($h).lists ($h).versions ($h).definitions ($h).assigned ($h).data ($h).leading $l ($h).weak ($h).visible ($h).stacked ($h).lone ⟨$m,($h).settled.2⟩)
+macro "turned% " h:ident l:term:max m:term:max : term => `(More.mk ($h).flavor ($h).exports ($h).tags ($h).binds ($h).unique ($h).strict ($h).undefined ($h).multiple ($h).commons ($h).packs ($h).marks ($h).origin ($h).relax ($h).machine ($h).root ($h).paths ($h).init ($h).fini ($h).audit ($h).depaudit ($h).filter ($h).auxiliary ($h).overlooked ($h).required ($h).hash ($h).packed ($h).orphans ($h).soname ($h).dependencies ($h).standard ($h).nearby ($h).report ($h).properties ($h).retpoline ($h).page ($h).stack ($h).base ($h).quiet ($h).fatal ($h).shown ($h).listed ($h).lists ($h).versions ($h).definitions ($h).assigned ($h).data ($h).leading $l ($h).weak ($h).visible ($h).stacked ($h).lone ($h).reports ⟨$m,($h).settled.2⟩)
 
 /-- Bald and the reference agree after the same words, for the driver that
 follows GNU ld. -/
@@ -414,7 +423,7 @@ macro "more " m:ident : tactic => `(tactic| (constructor <;> try first
   | exact ($m).flavor | exact ($m).exports | exact ($m).tags | exact ($m).binds | exact ($m).unique | exact ($m).strict
   | exact ($m).undefined | exact ($m).multiple | exact ($m).commons | exact ($m).packs | exact ($m).marks | exact ($m).origin
   | exact ($m).relax | exact ($m).machine | exact ($m).root | exact ($m).paths | exact ($m).init | exact ($m).fini | exact ($m).audit | exact ($m).depaudit
-  | exact ($m).filter | exact ($m).auxiliary | exact ($m).overlooked | exact ($m).required | exact ($m).hash | exact ($m).packed | exact ($m).orphans | exact ($m).soname | exact ($m).dependencies | exact ($m).standard | exact ($m).nearby | exact ($m).report | exact ($m).properties | exact ($m).retpoline | exact ($m).page | exact ($m).stack | exact ($m).base | exact ($m).quiet | exact ($m).fatal | exact ($m).shown | exact ($m).listed | exact ($m).lists | exact ($m).versions | exact ($m).definitions | exact ($m).assigned | exact ($m).data | exact ($m).leading | exact ($m).left | exact ($m).weak | exact ($m).visible | exact ($m).stacked | exact ($m).lone | exact ($m).settled))
+  | exact ($m).filter | exact ($m).auxiliary | exact ($m).overlooked | exact ($m).required | exact ($m).hash | exact ($m).packed | exact ($m).orphans | exact ($m).soname | exact ($m).dependencies | exact ($m).standard | exact ($m).nearby | exact ($m).report | exact ($m).properties | exact ($m).retpoline | exact ($m).page | exact ($m).stack | exact ($m).base | exact ($m).quiet | exact ($m).fatal | exact ($m).shown | exact ($m).listed | exact ($m).lists | exact ($m).versions | exact ($m).definitions | exact ($m).assigned | exact ($m).data | exact ($m).leading | exact ($m).left | exact ($m).weak | exact ($m).visible | exact ($m).stacked | exact ($m).lone | exact ($m).reports | exact ($m).settled))
 
 /-- The lengths of Bald's lists of names, and of its options for some targets. -/
 def lengths (b : Bald σ) : List Nat :=
