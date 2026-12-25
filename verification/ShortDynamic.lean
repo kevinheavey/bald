@@ -410,6 +410,11 @@ def neededNames : List Name := ((tags b).filter (·.1 == 1)).map (string b ·.2)
 /-- The files of the link. A library that `--as-needed` made optional isn't one of them if the output doesn't ask for it. -/
 def taken : Inputs := x.filter fun o => !(o.shared && o.member) || (neededNames b).contains o.needed
 
+/-- By LLD's rules, a program also shows others the names that a library mentions which isn't needed in the end. -/
+def seen : Request :=
+  let left := (libraries x).filter fun o => o.member && !(neededNames b).contains o.needed
+  if c.lld ≠ some true ∨ c.shared then c else {c with shown := c.shown ++ left.flatMap fun o => (o.rows.filter (·.bind != 0)).flatMap (·.names)}
+
 /-- Settings behind `-z` for the loader, with their bits in DT_FLAGS_1. -/
 def loaderFlags : List (String × Nat) := [("global",2),("nodelete",8),("loadfltr",0x10),("initfirst",0x20),("nodlopen",0x40),("origin",0x80),("interpose",0x400),("nodefaultlib",0x800)]
 
@@ -458,7 +463,7 @@ structure Requests (w : Decisions) : Prop where
     (itselfFirst b = true → c.symbolic = true) ∧
     (eager b = true ↔ (c.settings.filter fun s => s == "now" || s == "lazy").getLast? = some "now") ∧
     -- DT_GNU_FLAGS_1: `dlmopen` shares this file between all namespaces.
-    (tag b 0x6ffffdf4).getD 0 = (if (c.settings.filter fun s => s == "unique" || s == "nounique").getLast? = some "unique" then 1 else 0) ∧
+    (tag b 0x6ffffdf4).getD 0 = (if c.lld ≠ some true ∧ (c.settings.filter fun s => s == "unique" || s == "nounique").getLast? = some "unique" then 1 else 0) ∧
     (c.shared = true → (∀ f ∈ loaderFlags, (tag b 0x6ffffffb).getD 0 &&& f.2 ≠ 0 ↔ f.1 ∈ c.settings) ∧
       -- DF_1_PIE marks a program, which the loader doesn't take for a library.
       (tag b 0x6ffffffb).getD 0 &&& 0x08000000 = 0 ∧
@@ -504,6 +509,6 @@ def DynamicLinks : Prop :=
 /-- The file is a correct output for the words of a linker's command, given what each path holds. A program without libraries needs no loader. -/
 def CorrectOutput (files : Name → Option ByteArray) (words : List String) (b : ByteArray) : Prop :=
   ∃ x c, Command.inputs files words Object.opened = some (x,c) ∧
-    (DynamicLinks (taken x b) c b ∨ libraries x = [] ∧ c.shared = false ∧ Links x b c)
+    (DynamicLinks (taken x b) (seen x c b) b ∨ libraries x = [] ∧ c.shared = false ∧ Links x b c)
 
 end Short

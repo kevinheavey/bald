@@ -54,6 +54,8 @@ That is GNU ld's way. LLD's is this:
 - The members of an archive are remembered where it stands, and of several with one name only the first counts. A file that needs a name loads
   the member at once, also from an archive before it, and then the members that this one needs, one after the other. Groups make no difference.
 - The names of `-u` count from the start. Those of the entry point and of `--defsym` load members after all files.
+- A shared library takes part where it first stands, also behind `--as-needed`. Its definitions keep later members out, and its strong references load
+  members, even if the library is left out in the end. But if an object only has a weak reference to such a name, no later member is loaded for it.
 - `--wrap f` changes nothing about this choice, so a reference to `f` can load a member that defines `f`. After all files, if any of them has the name `f`,
   also in an archive, LLD looks for `__wrap_f`, then for `f` if something has the name `__real_f`, but for neither if `f` is weak, and then for `__real_f`.
   Then all references to `f` mean `__wrap_f`, and those to `__real_f` mean `f`, also in the file that defines the old name.
@@ -88,7 +90,7 @@ Any other undefined name has to be weak, and its address is zero.
   the C library (`Choices`, `Memory.choose`), a program at a fixed address or at any (`Image.fixed`, `Image.moved`), what a relocation means (`formula`, `Means`, `changes`), and the claim (`Program`, `Correct`).
 - [LinkTlsForms](../verification/LinkTlsForms.lean) lists the replacements for thread-local accesses.
 
-`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 1,068 lines of code and 321 of comments. The same count
+`lean --run ClaimSize.lean ShortProgram Short.Correct` counts all that it reaches, without proofs: 1,080 lines of code and 324 of comments. The same count
 for `LinkReference.Equivalence.Equivalent` gives about 25,600 lines of code.
 
 ## Checking one program
@@ -262,7 +264,7 @@ It says nothing about these, so nothing is guaranteed for them:
 - what is cut from the end of an unwind record, beyond that it is zeros
 
 Files that need these don't meet the description yet, even if they are right: linker scripts with more than `GROUP` and `INPUT`, `--icf`,
-and by LLD's rules shared libraries, or `--defsym` for a name of `--wrap`. The proof about a whole command covers GNU ld's rules only. [Another part](short-dynamic.md) covers dynamic programs and shared libraries.
+and by LLD's rules `--defsym` for a name of `--wrap`, `--wrap` with a shared library, and COMMON storage for a variable of a library. The proof about a whole command covers GNU ld's rules only. [Another part](short-dynamic.md) covers dynamic programs and shared libraries.
 
 GNU ld searches a group again only if a new undefined name appeared. So it can miss a member with the ordinary definition of a variable that has only COMMON storage
 so far. Its manual, Bald, the Lean linker and this description all go on until nothing is loaded any more. But Bald stops like GNU ld if the storage takes the place of a weak definition: for `int v` that is weak in
