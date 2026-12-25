@@ -754,8 +754,13 @@ class Mode:
 
     def skip_unused(self, cwd, module, unused):
         """Write a proof module without the proofs of unused theorems. Return the lines of the latter."""
-        lines, skipped = (SRC / f"{module}.lean").read_text().split("\n"), set()
-        ranges = sorted(set(unused.get(module, [])))
+        text, skipped = (SRC / f"{module}.lean").read_text(), set()
+        lines = text.split("\n")
+        # Lean takes no option for a single declaration of a mutual block.
+        blocks = [(text.count("\n", 0, block.start()), text.count("\n", 0, block.end()))
+                  for block in re.finditer(r"^mutual$.*?^end$", text, re.M | re.S)]
+        ranges = sorted({(first, last) for first, last in unused.get(module, [])
+                         if not any(start < first - 1 < end for start, end in blocks)})
         for i, (first, last) in reversed(list(enumerate(ranges))):
             lines.insert(first - 1, "set_option debug.byAsSorry true in")
             # The options before it move a declaration down.
