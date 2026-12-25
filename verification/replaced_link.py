@@ -633,15 +633,7 @@ class Check:
         records = [{(r[0], r[1], bytes(r[3][16:17])+bytes(r[3][17+r[3][16]:]).rstrip(b"\0")) for r in self.records(i) if not edited(r[0]) and r[1] > r[0]}
                    for i in (old, new)]
         need(records[0] == records[1] or self.nameless, "other unwind records of what stays:", sorted(records[0] ^ records[1])[:2])
-        # Headers.
-        added = {b".bald.text", b".bald.rodata", b".bald.data", b".bald.eh_frame.orig"}
-        need(len(new.sections) >= len(old.sections), "sections went")
-        for a, b in zip(old.sections, new.sections):
-            fixed = a[:3]+a[6:7]+((a[7],) if a[0] not in (".symtab", ".gnu.version_r", ".dynsym") else ())
-            need(fixed == b[:3]+b[6:7]+((b[7],) if b[0] not in (".symtab", ".gnu.version_r", ".dynsym") else ()), "the header of", a[0], "changed")
-            need(a[8] == b[8] or a[2] & TLS, a[0], "has another alignment")
-        for b in new.sections[len(old.sections):]:
-            need(b[0].encode() in added, "a new section", b[0])
+        kept_headers(old.sections, new.sections)
         for i, (a, b) in enumerate(zip(old.segments, new.segments)):
             need(a == b or a[0] == 0 and b[0] == 1 or a[0] == b[0] and a[0] in (7, 0x6474e550), "program header", i, "changed")
         # The dynamic table names the tables where they are now.
@@ -720,6 +712,54 @@ class Check:
         near = [max((s for s in image.symbols if s.section and s.value <= at and s.kind in (1, 2, 10)), key=lambda s: s.value, default=None)
                 for image in (self.old, self.new)]
         return f"{home[0]} at {at:#x}, by " + " and ".join(f"{s.name.decode()}+{at-s.value:#x} of {s.size:#x}" if s else "nothing" for s in near)
+
+
+ADDED = {".bald.text", ".bald.rodata", ".bald.data", ".bald.eh_frame.orig"}
+
+
+def kept_headers(old, new):
+    """The old sections have their headers in the old order. New ones directly follow the last loaded section, and what names a section by its number counts them."""
+    names = {s[0] for s in old}
+    added = [i for i, s in enumerate(new) if s[0] in ADDED-names]
+    start = max(i for i, s in enumerate(old) if s[2] & ALLOC)+1 if added else len(old)
+    need(added == list(range(start, start+len(added))) and len({new[i][0] for i in added}) == len(added), "new sections are not after the last loaded one:", added)
+    need(len(new) == len(old)+len(added), "sections went or came:", sorted({s[0] for s in new} ^ names))
+    # Numbers from 0xff00 on are no sections.
+    number = lambda i: i+len(added) if start <= i < 0xff00 else i
+    for a, b in zip(old, new[:start]+new[start+len(added):]):
+        need(a[:3] == b[:3], "the header of", a[0], "changed")
+        need(b[6] == number(a[6]), a[0], "has a link to section", b[6], "but not to", number(a[6]))
+        if a[0] not in (".symtab", ".gnu.version_r", ".dynsym"):
+            # The section that relocations are for.
+            info = number(a[7]) if a[1] in (4, 9) or a[2] & 0x40 else a[7]
+            need(b[7] == info, a[0], "has the information", b[7], "but not", info)
+        need(a[8] == b[8] or a[2] & TLS, a[0], "has another alignment")
+
+
+def refused_headers(old, new):
+    """`kept_headers` refuses each header of `new` with one field changed, and other places for the new sections. Returns the number of tries."""
+    tries = []
+    for i, s in enumerate(new):
+        if s[0] in ADDED:
+            continue
+        for field in (0, 1, 2, 6, 7, 8):
+            if field == 7 and s[0] in (".symtab", ".gnu.version_r", ".dynsym") or field == 8 and s[2] & TLS:
+                continue
+            value = s[field]+"x" if field == 0 else s[field]+1
+            tries.append(new[:i]+[(*s[:field], value, *s[field+1:])]+new[i+1:])
+        tries.append(new[:i]+new[i+1:])
+    if len(new) > len(old):
+        at = [i for i, s in enumerate(new) if s[0] in ADDED]
+        fresh, rest = [new[i] for i in at], [s for s in new if s[0] not in ADDED]
+        # The numbers in the other headers are those of the right place.
+        tries += [rest+fresh, rest[:at[0]-1]+fresh+rest[at[0]-1:], new[:at[0]]+[new[at[0]]]+new[at[0]:]]
+    for changed in tries:
+        try:
+            kept_headers(old, changed)
+        except Wrong:
+            continue
+        raise AssertionError(f"accepted {changed} after {old}")
+    return len(tries)
 
 
 def check(old, new, before, objects, cold, options):
@@ -944,7 +984,8 @@ class Program(Session):
                 (self.work/"before").mkdir(exist_ok=True)
                 for name, data in {"x": last, **before}.items():
                     (self.work/"before"/name).write_bytes(data)
-                check(last, warm, {**before, **starts}, {**objects, **starts}, cold, self.command)
+                now = check(last, warm, {**before, **starts}, {**objects, **starts}, cold, self.command)
+                counts["refused headers"] += refused_headers(now.old.sections, now.new.sections)
                 counts[f"re-placed {self.kind}"] += 1
             elif route in ("patch", "null") and "--build-id=sha1" not in self.command:
                 pass
