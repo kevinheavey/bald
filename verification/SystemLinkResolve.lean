@@ -654,6 +654,8 @@ structure Request where
   lld : Bool := false
   /-- The output, for the names that the layout gives. -/
   form : OutputForm := {}
+  /-- `--gc-sections` can remove a section of which only a library knows the limits. -/
+  gc : Bool := false
 
 namespace Request
 variable (q : Request)
@@ -693,7 +695,7 @@ refers to them. No library has `__executable_start`, which linkers only give to 
 def shadowed (r : Resolved) : List String :=
   let open_ := (q.boundaries.filter fun (n,v) => v == 0 && n != "__executable_start").map (·.1)
   r.libraries.toList.flatMap fun l => (l.symbols.toList.filter fun s => s.defined && !s.hidden &&
-    (s.name.startsWith "__start_" || s.name.startsWith "__stop_" || open_.contains s.name)).map (·.name)
+    (!q.gc && (s.name.startsWith "__start_" || s.name.startsWith "__stop_") || open_.contains s.name)).map (·.name)
 
 def collect (c : Choosing) : Resolved :=
   let r := q.assigned.foldl (fun r n => (r.intern c n id).1) (Resolved.collect c q.wanted)
