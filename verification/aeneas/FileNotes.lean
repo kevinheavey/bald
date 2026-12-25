@@ -156,5 +156,35 @@ theorem file_notes (x : X86) (cx : FileCx) (once : cx.common.all_errors = false)
     refine (LoopRounds.more ?_).trans rest
     simp only [scan_sections_loop1.body,step,run,uncurry,bind_ok,bind_tc_ok,core.result.Result.Insts.CoreOpsTry.branch]
 
+/-- What one relocation asks for is among the notes. -/
+structure Recorded (uses : List (Id × ImportKind)) (new : List GotEntry) (left : List bald_input_types.SectionRelocationId) (named stub : List bald_got_key.GotTarget)
+    (b : Demands) : Prop where
+  uses : ∀ y ∈ uses, y ∈ b.imports.val
+  new : ∀ y ∈ new, y ∈ b.got.val
+  /-- The loader may have to write the field. -/
+  left : ∀ y ∈ left, y ∈ b.absolute.val
+  named : ∀ y ∈ named, y ∈ b.ifunc_targets.val
+  stub : ∀ y ∈ stub, y ∈ (b.canonical_ifuncs.map (·.val)).getD []
+
+/-- **The notes of a file hold what each of its relocations asks for.** -/
+theorem file_noted (x : X86) (cx : FileCx) (once : cx.common.all_errors = false) (places : ScanTargets)
+    (rows : Nat → Relocations) (text : Nat → X86Section) (first last : Std.Usize) (all : core.ops.range.Range Std.Usize)
+    (indices : ScanTargets.indices places = ok all) (range : first.val ≤ last.val ∧ last.val ≤ all.end.val)
+    (uses : Nat → Nat → List (Id × ImportKind)) (new : Nat → Nat → List GotEntry) (left : Nat → Nat → Bool) (named stub : Nat → Nat → List bald_got_key.GotTarget)
+    (parts : ∀ i : Std.Usize, first.val ≤ i.val → i.val < last.val → ∃ place head, Part x cx places (rows i.val) (text i.val) i place head (uses i.val) (new i.val) (left i.val) (named i.val) (stub i.val))
+    (out : Demands) (honest : Honest out) (room : Room out (total rows last.val)) :
+    ∃ b, scan_sections (target (σ := σ)) x cx places ⟨first,last⟩ out = ok (.Ok (),x,b) ∧
+      ∀ i, first.val ≤ i → i < last.val → ∀ k < count (rows i), Recorded (uses i k) (new i k) (fields i (left i) k) (named i k) (stub i k) b := by
+  obtain ⟨b,run,grows⟩ := file_notes x cx once places rows text first last all indices range uses new left named stub parts out honest room
+  refine ⟨b,run,fun i low high k lt => ?_⟩
+  have within {α : Type} (f : Nat → Nat → List α) {y : α} (mem : y ∈ f i k) : y ∈ (List.range' first.val (last.val - first.val)).flatMap fun i => whole (rows i) (f i) :=
+    List.mem_flatMap.mpr ⟨i,List.mem_range'_1.mpr ⟨low,by omega⟩,List.mem_flatMap.mpr ⟨k,List.mem_range.mpr lt,mem⟩⟩
+  refine ⟨fun y m => (grows.uses y).mpr (.inr (within uses m)),fun y m => ?_,fun y m => ?_,fun y m => ?_,fun y m => ?_⟩
+  · rw [grows.got]; exact List.mem_append_right _ (within new m)
+  · rw [grows.words]; exact List.mem_append_right _ (within (fun i => fields i (left i)) m)
+  · rw [grows.ifuncs]; exact List.mem_append_right _ (within named m)
+  · rw [grows.stub]; exact List.mem_append_right _ (within stub m)
+
 #print axioms file_notes
+#print axioms file_noted
 end Scan.Loop
