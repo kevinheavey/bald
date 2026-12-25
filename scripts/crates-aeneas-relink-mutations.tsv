@@ -147,6 +147,12 @@ PatchRecords	input-cache-fingerprint	src/lib.rs	Some((here as u32,	Some((here as
 PatchSparse	input-cache-fingerprint	src/lib.rs	relocated += usize::from(section.relocated);	relocated += usize::from(section.pad);	some (some ([21, 0], [22, 0]))	some none	PatchCounts	counted
 PatchPlaces	input-cache-fingerprint	src/lib.rs	sparse.hashed.checked_mul(8)?	sparse.hashed.checked_mul(16)?	some (some ([21, 0], [22, 0]))	some none	PatchLayout	layout_placed
 PatchProofs	input-cache-fingerprint	input-window-proof:src/lib.rs	Some((&blob[..start], Self { entries }))	Some((&blob[..footer], Self { entries }))	some (some (232, 64))	some none	PatchSplit	split_suffix
+PlaceHash	input-cache-fingerprint	src/lib.rs	self.winhash_off + (slot	self.sechash_off + (slot	true	false	RecordPlaces	hash_places
+PlaceSymbol	input-cache-fingerprint	src/lib.rs	self.sym_size_off + symbol.index()	self.sym_size_off + 1 + symbol.index()	true	false	RecordPlaces	symbol_place
+PlaceRecord	input-cache-fingerprint	src/lib.rs	Some(PatchBlobSpan { offset, bytes })	Some(PatchBlobSpan { offset: bytes.len(), bytes })	true	false	RecordPlaces	record_place
+CommitHash	fast-relink-commit	src/lib.rs	&patch_file.new_chash.to_le_bytes()	&patch_file.input_size.to_le_bytes()	true	false	CommitFields	fields_written
+CommitSize	fast-relink-commit	src/lib.rs	write(commit.cache_offset, &commit.size.to_le_bytes())	write(patch_file.entry_mtime_off, &commit.size.to_le_bytes())	true	false	CommitFields	fields_written
+CommitRecords	fast-relink-commit	src/lib.rs	valid &= write(*snapshot_file_off, new_rela);	let _ = write(*snapshot_file_off, new_rela);	true	false	CommitFields	fields_written
 ImageOrder	input-cache-image	src/lib.rs	let sig = take(position, size_of_val(r.sig))?;	let sig = *position;	some (some 152)	some (some 144)	ImagePlace	placed
 ImageEntry	input-cache-image	src/lib.rs	merge_scan_offset: row.mergescan,	merge_scan_offset: row.gc,	some (some ([200, 33, 0], [97, 98]))	some (some ([192, 33, 0], [97, 98]))	ImageEntries	entries_written
 ImageCopy	input-cache-image	src/lib.rs	table_mut(data, base, row.mergescan, row.mergescan_len)?	table_mut(data, base, row.gc, row.mergescan_len)?	some (some [7, 0, 0, 0, 0, 0, 0, 0, 8, 8, 0, 0, 0, 0, 0, 0, 9, 9, 9, 0])	some (some [8, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 9, 9, 0])	ImageTables	tables_stored
