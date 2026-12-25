@@ -13,7 +13,7 @@ its inputs have to be there. The answer is one line, and the exit status says th
     no answer  2  The checker does not know this kind of command or program, or finds no places for its sections. This says nothing about the program. If it is damaged,
                   the line often says where: the search stops at the first reference that differs.
 
-It knows static x86-64 programs at a fixed address, for GNU ld's rules. See clanker-docs/short-program.md. The first run builds the checker, which
+It knows static x86-64 programs, also as PIEs, for GNU ld's rules. See clanker-docs/short-program.md. The first run builds the checker, which
 needs Lean and takes a while. --checker PATH uses a ShortVerdictMain that is built already.
 """
 import os
