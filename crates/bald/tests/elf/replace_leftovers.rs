@@ -542,3 +542,49 @@ fn a_weak_string_goes_from_an_object_that_a_patch_laid_out() {
         );
     }
 }
+
+/// GNU ld binds a weak name nothing defines by all the references to it: zero, if code of a position-dependent executable
+/// takes the address; the loader's, in a PIE's data too, if any object loads it through the GOT. An edit in another
+/// object left what it does not lay out as it was.
+#[test]
+fn an_edit_that_changes_how_a_weak_name_nothing_defines_is_bound_is_not_patched() {
+    let nothing = |name: &str| format!("void *{name}(void) {{ return 0; }}");
+    let direct = |name: &str| {
+        format!(
+            "__asm__(\".weak hook\"); void *{name}(void) {{ void *p; __asm__(\"movl $hook, %k0\" : \"=r\"(p)); return p; }}"
+        )
+    };
+    let loads = |name: &str| {
+        format!(
+            "__asm__(\".weak hook\");\
+             void *{name}(void) {{ void *p; __asm__(\"movq hook@GOTPCREL(%%rip), %0\" : \"=r\"(p)); return p; }}"
+        )
+    };
+    let word = |name: &str| {
+        format!(
+            "extern int hook(void) __attribute__((weak)); void *volatile word_{name} = (void *)hook;\
+             void *{name}(void) {{ return word_{name}; }}"
+        )
+    };
+    let main = "void *f(void); void *g(void); int main(void) { return f() != 0 || g() != 0; }";
+    for (pie, unchanged, first, edited) in [
+        (false, direct("g"), nothing("f"), loads("f")),
+        (false, direct("g"), direct("f"), loads("f")),
+        (false, loads("g"), direct("f"), nothing("f")),
+        (true, word("g"), nothing("f"), loads("f")),
+        (true, word("g"), loads("f"), nothing("f")),
+        (true, word("g"), loads("f"), word("f")),
+        (true, nothing("g"), loads("f"), word("f")),
+    ] {
+        let (compile, link) = if pie { ("-fPIE", "-pie") } else { ("-fno-pie", "-no-pie") };
+        compare(
+            (&["-O1", compile], &[link]),
+            &[("main.c", main), ("g.c", &unchanged), ("f.c", &first)],
+            &[("f.c", &edited)],
+            |image, _| {
+                let relocations = told("readelf", &["-rW"], image);
+                relocations.lines().filter(|line| line.contains(" hook")).count()
+            },
+        );
+    }
+}

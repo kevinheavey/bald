@@ -920,6 +920,9 @@ fn place(
     let placed = placed.flat_map(|object| &object.names).map(|name| (name.name.as_slice(), name.visibility)).collect();
     bald_elf_replace_imports::constrained(par, &parsed, keys, changed, &shelf, placed)?;
     bald_elf_replace_needed::unchanged(par, &parsed, &shelf, changed, (&unimported, patched_in))?;
+    if !attempt.lld && !shared {
+        bald_elf_replace_weak::rebound::check(par, &parsed, &shelf, changed)?;
+    }
     if !attempt.lld {
         let ctf_inputs: Vec<_> = changed.iter().map(|input| (input.key.as_str(), input.object.elf.data)).collect();
         bald_elf_ctf::relink::replace(par, context, &parsed.elf, &ctf_inputs, &mut patched)

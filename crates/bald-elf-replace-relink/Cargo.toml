@@ -29,6 +29,7 @@ bald-elf-replace-zeroed.workspace = true
 bald-elf-replace-arrays.workspace = true
 bald-elf-replace-names.workspace = true
 bald-elf-replace-needed.workspace = true
+bald-elf-replace-weak.workspace = true
 bald-elf-replace-first.workspace = true
 bald-elf-replace-capacity.workspace = true
 bald-elf-replace-room.workspace = true

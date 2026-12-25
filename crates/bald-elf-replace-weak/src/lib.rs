@@ -3,6 +3,7 @@
 //! symbol, or binds it to zero itself (the options and the target decide;
 //! the image shows which they chose), and which shared-library variables
 //! it holds copies of.
+pub mod rebound;
 use bald_elf_replace::Changed;
 use bald_elf_replace_elf::Symbol;
 use bald_elf_replace_image::Image;
@@ -178,6 +179,25 @@ pub fn published(
     Ok(true)
 }
 
+/// The sections of the unchanged object `key` (in its stable form) that the image has.
+fn kept_sections(
+    par: &bald_par::Par,
+    shelf: &bald_elf_replace_inputs::Shelf<'_, '_, '_>,
+    key: &str,
+) -> FxHashSet<usize> {
+    match shelf.state.and_then(|s| s.objects.iter().find(|o| o.key == key)) {
+        Some(object) => match &object.present {
+            Some(present) => present.iter().map(|&(i, _)| i as usize).collect(),
+            None => object.placed.iter().map(|&(i, _)| i as usize).collect(),
+        },
+        None => {
+            let entry = bald_elf_replace_old::recorded(par, shelf.loaded, key);
+            let blob = entry.and_then(|entry| bald_input_cache_fingerprint::decode_patch_blob(entry.patch()));
+            blob.iter().flat_map(|blob| blob.jobs.keys()).map(|input| input.index()).collect()
+        }
+    }
+}
+
 /// The first of `names` that no unchanged object reads directly, in a section
 /// the link kept: for each, those that name it are read one by one, in the
 /// link's order, up to the first that does.
@@ -211,17 +231,7 @@ fn first_unread<'n>(
         if changed.iter().any(|c| c.key == key && c.old.present.is_none()) {
             return FxHashSet::default();
         }
-        let kept: FxHashSet<usize> = match shelf.state.and_then(|s| s.objects.iter().find(|o| o.key == key)) {
-            Some(object) => match &object.present {
-                Some(present) => present.iter().map(|&(i, _)| i as usize).collect(),
-                None => object.placed.iter().map(|&(i, _)| i as usize).collect(),
-            },
-            None => {
-                let entry = shelf.loaded.index.get(recorded.as_bytes());
-                let blob = entry.and_then(|entry| bald_input_cache_fingerprint::decode_patch_blob(entry.patch()));
-                blob.iter().flat_map(|blob| blob.jobs.keys()).map(|input| input.index()).collect()
-            }
-        };
+        let kept = kept_sections(par, shelf, &key);
         let object = Object::parse(par, data);
         object.map_or_else(
             |_| FxHashSet::default(),
