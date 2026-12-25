@@ -2425,8 +2425,6 @@ which now use 25 more options, every file of the reference and of Bald is right.
 - `--defsym m=v` behind an input. GNU ld and Bald let `v` load archive members only from there on, and only if no file has mentioned
   `v` yet, so a weak reference in front stays weak. The reference takes `v` as wanted from the start, as LLD does, and links what GNU ld
   refuses. If a strong reference follows, Bald links too, with the member in another place.
-- `--gc-sections` in GNU mode: GNU ld starts from notes outside memory too, such as glibc's `.note.stapsdt`, and keeps what they refer to (stream 120).
-  Bald probably does the same. The reference drops those sections, which is right but not the same.
 - A section with SHF_LINK_ORDER that defines a global name and leaves with its group: stream 81 will let Bald refuse such a link, and then
   the reference has to refuse it in the same push.
 - More random links with options that change the layout, and more kinds of real programs.
