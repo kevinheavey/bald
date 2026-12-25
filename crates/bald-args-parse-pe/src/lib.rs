@@ -181,7 +181,7 @@ fn exclusion_names<'a>(value: &'a str, pe: &PeArgs) -> impl Iterator<Item = &'a 
     let separators = exclusion_separators(pe.lld_mingw);
     let mut rest = value;
     std::iter::from_fn(move || {
-        let (name, tail) = next_exclusion(rest, separators)?;
+        let (name, tail) = bald_args_words::list::next_name(rest, separators)?;
         rest = tail;
         Some(name)
     })
@@ -190,13 +190,4 @@ fn exclusion_names<'a>(value: &'a str, pe: &PeArgs) -> impl Iterator<Item = &'a 
 /// Only the named LLD driver drops ':', even with LLD defaults.
 fn exclusion_separators(lld: bool) -> &'static [char] {
     if lld { &[','] } else { &[',', ':'] }
-}
-
-/// The first name of a list, and what follows its separator.
-fn next_exclusion<'a>(list: &'a str, separators: &[char]) -> Option<(&'a str, &'a str)> {
-    let list = list.trim_start_matches(separators);
-    if list.is_empty() {
-        return None;
-    }
-    Some(list.split_once(separators).unwrap_or((list, "")))
 }

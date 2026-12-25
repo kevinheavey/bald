@@ -63,6 +63,10 @@ pub struct Reports {
     pub one_thread: bool,
     pub plain_messages: bool,
     pub exe_suffix: bool,
+    /// The last `-soname` was empty, and none came before it.
+    pub nameless: bool,
+    /// An empty `-soname` after another, which GNU ld reports at once: whether warnings were fatal then.
+    pub kept_names: Vec<bool>,
 }
 
 /// Add names that are not in a file to the list, as GNU ld reads them.

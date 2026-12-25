@@ -153,7 +153,7 @@ fn glued<'arg>(
     if !common.mode.lld() && valued(option, value, input, dynamic) {
         return true;
     }
-    if !attached(option) || empty_soname(option, Some(value)) {
+    if !attached(option) {
         return false;
     }
     let value = Value { value: Some(value) };
@@ -221,9 +221,6 @@ fn listed<'arg>(
     if asked > 0 {
         return asked;
     }
-    if empty_soname(arg, next) {
-        return 0;
-    }
     let (handled, left) =
         plain(arg, Value { value: next }, input, stack, common, layout, link, dynamic, macho, optimization);
     if !handled {
@@ -280,12 +277,6 @@ fn ask(
         Some(value) if valued(arg, value, input, dynamic) => 2,
         _ => 0,
     }
-}
-
-/// GNU ld warns about it, which needs the other handlers.
-fn empty_soname(option: &str, value: Option<&str>) -> bool {
-    let Some(value) = value else { return false };
-    value.is_empty() && matches!(option, "-soname" | "--soname" | "-h")
 }
 
 /// Whether `step` knows the option, and the words after it that are left.

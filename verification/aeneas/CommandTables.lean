@@ -176,7 +176,7 @@ def features : List (String × Feature) :=
   [("ibt",.Landing),("ibtplt",.LandingPlt),("shstk",.ShadowStack),("separate-loadable-segments",.Separate .Loadable),
    ("separate-code",.Separate .Code),("noseparate-code",.Separate .Off),("report-relative-reloc",.ReportRelative),
    ("nomark-plt",.PlainPlt),("norewrite-endbr",.KeepEndbr),("nounique-symbol",.RepeatedLocals),
-   ("nomemory-seal",.Unsealed),("noextern-protected-data",.LocalProtected)]
+   ("nomemory-seal",.Unsealed),("noextern-protected-data",.LocalProtected),("start-stop-visibility=hidden",.HiddenMarkers)]
 
 theorem parse_feature (a : Str) : Feature.parse a = ok (pick features a) := by
   simp only [Feature.parse,core.str.traits.PartialEqStr.eq,bind_ok,
@@ -312,8 +312,8 @@ def choices : List (String × List (String × Choice)) :=
    ("--unresolved-symbols",[("ignore-all",.Undefined .IgnoreAll),("report-all",.Undefined .ReportAll),
      ("ignore-in-object-files",.Undefined .IgnoreInObjectFiles),
      ("ignore-in-shared-libs",.Undefined .IgnoreInSharedLibs)]),
-   ("--build-id",[("none",.Identity none),("sha1",.Identity (some .Sha1)),("tree",.Identity (some .Sha1)),
-     ("md5",.Identity (some .Md5)),("fast",.Identity (some .Fast))]),
+   ("--build-id",[("none",.Identity .Off),("uuid",.Identity .Random),("sha1",.Identity (.Hash .Sha1)),("tree",.Identity (.Hash .Sha1)),
+     ("md5",.Identity (.Hash .Md5)),("fast",.Identity (.Hash .Fast))]),
    ("--compress-debug-sections",[("none",.Compression .None),("zlib",.Compression .Zlib),
      ("zlib-gabi",.Compression .Zlib),("zstd",.Compression .Zstd)]),
    ("--pack-dyn-relocs",[("none",.Packing false),("relr",.Packing true)]),
