@@ -43,7 +43,7 @@ theorem mem_chained {next : Nat} : ∀ {n a x : Nat}, x ∈ chained b next n a �
         | succ j => exact .inr ⟨j,by omega,by rw [same,following_shift]⟩
 
 /-- What holds before each turn of a loop that never stops early holds at its end. -/
-private theorem loop_ok {σ ε : Type} {f : Nat → σ → Except ε (ForInStep σ)} {I : Nat → σ → Prop} {stop : Nat}
+theorem loop_ok {σ ε : Type} {f : Nat → σ → Except ε (ForInStep σ)} {I : Nat → σ → Prop} {stop : Nat}
     (step : ∀ i s r, i < stop → I i s → f i s = .ok r → ∃ s', r = .yield s' ∧ I (i+1) s') : ∀ (n i : Nat) (s t : σ), i+n = stop → I i s →
     forIn (List.range' i n) s f = .ok t → I stop t
   | 0, i, s, t, last, start, ok => by cases ok; rw [← last]; exact start
