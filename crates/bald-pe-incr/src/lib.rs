@@ -426,7 +426,7 @@ fn once<'d, D: AsRef<[u8]>>(
         bald_pe_incr_metadata::template::prepare(par, &mut state, headers, &objects, &mut image)?
     };
     let headers = tls_headers.as_ref().unwrap_or(headers);
-    bald_pe_incr_symtab::refresh_bounds(&mut state);
+    bald_pe_incr_symtab::refresh_bounds(&mut state)?;
     let tables = Tables {
         cache: source.cache,
         weak,

@@ -96,6 +96,20 @@ fn a_patch_keeps_the_bounds_of_a_table_that_starts_in_an_object_it_moves() {
     assert!(links[1].1.contains("patch-link"), "{}", links[1].1);
 }
 
+/// The TLS template's end moves when an edit makes the template larger.
+#[test]
+fn the_name_of_the_end_of_the_tls_template_moves_with_it() {
+    let edited = |size: u32| format!(".section .tls$M,\"dw\"\n.fill {size},1,1\n.data\n.quad ___tls_end__\n");
+    let [small, large] = [8, 40].map(edited);
+    let fixed = ".text\n.globl entry\nentry: retq\n";
+    let Some(links) = script_bounds(fixed, &[&small, &large, &small], "___tls_") else { return };
+    assert!(links[1].1.contains("patch-link"), "{}", links[1].1);
+    // One that an unchanged object refers to cannot move alone.
+    let fixed = format!("{fixed}.data\n.quad ___tls_end__\n");
+    let links = script_bounds(&fixed, &[&small, &large, &small], "___tls_").unwrap();
+    assert!(!links[1].1.contains("patch-link"), "{}", links[1].1);
+}
+
 /// GNU ld lists a label of the assembler's (storage class 6) as a local, and
 /// LLD does not, nor a static function that has an auxiliary record.
 #[test]
