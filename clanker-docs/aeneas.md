@@ -538,7 +538,14 @@ The suite replaced 379 Kani harnesses:
   the scan notes no slot. [GotChange](../verification/aeneas/GotChange.lean) proves that these are instructions that a linker may change (`changes`).
   Not covered: which calls to hidden functions such an executable notes in GNU mode (`call_noted` says that they change nothing else); the general-dynamic access that Bald
   rewrites for a library's variable (`slot_kinds` leaves it out); `-Bsymbolic` with IFUNCs, and the word of an IFUNC that another
-  module can define; sizes; and what the parser of `.eh_frame` asks for, which `file_notes` takes as an assumption.
+  module can define; and sizes.
+  [EhNotes](../verification/aeneas/EhNotes.lean): what the scan of `.eh_frame` adds (`frame_notes`), which `file_notes` assumes of it. `Framed` lists what
+  each relocation asks for: a slot for a load from the GOT, a fixed address for a library's symbol, and a word for the loader if GNU mode leaves an address in a
+  position-independent image as it is. The scan looks at sixteen relocations at a time and skips only those that ask for nothing
+  ([EhBatch](../verification/aeneas/EhBatch.lean)), or whose records the writer drops (`Gone`). [EhFacts](../verification/aeneas/EhFacts.lean): GNU mode turns an address
+  into a distance if its symbol has a definition in a section and `bald_eh_frame_rewrite::fields` returns its field (`contains_exact`). Assumed (`Facts`): what
+  `dead_fde_ranges` and `all_dropped` return, whose parts [FrameDeadUses](../verification/aeneas/FrameDeadUses.lean) proves. Not covered: relocations that the scan
+  refuses, and absolute symbols.
 - The tables of the slots, from the notes of all files. [FirstUses](../verification/aeneas/FirstUses.lean) has the members of a list in the order of
   their first use, and [SlotPlaces](../verification/aeneas/SlotPlaces.lean) puts slots in a row without gaps.
   - [ScanEnd](../verification/aeneas/ScanEnd.lean): the result of a file has every note, at its first use, also if a large file was scanned in parts.

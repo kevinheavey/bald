@@ -179,7 +179,7 @@ pub fn scan_eh_frame_absolute(
     (absolute, relative): (u32, u32),
     imports: &mut Vec<(GlobalId, ImportKind)>,
 ) -> Result<()> {
-    let mut relative_fields = bald_eh_frame_policy::ConvertedFields::new(obj, shndx);
+    let mut converted = bald_eh_frame_policy::ConvertedFields::new(shndx);
     for rela in obj.relas_for(shndx)? {
         let si = SymbolId::from_u32(rela.sym()).index();
         let import = (si.checked_sub(obj.first_global))
@@ -193,7 +193,7 @@ pub fn scan_eh_frame_absolute(
         if pic
             && !relative
             && !common.lld
-            && relative_fields.contains(rela, common.resolution, common.resolution.file_globals[file_idx.index()])?
+            && converted.contains(obj, rela, common.resolution, common.resolution.file_globals[file_idx.index()])?
         {
             continue;
         }

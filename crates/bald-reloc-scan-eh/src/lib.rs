@@ -29,8 +29,8 @@ pub fn scan_eh_frame(
     name: fn(u32) -> String,
     field: impl Fn(u32) -> EhField,
 ) -> Result<()> {
-    let mut section = EhSection::new(cx, shndx)?;
-    let relas = section.relas();
+    let mut section = EhSection::new(shndx);
+    let relas = cx.obj.relas_for(shndx)?;
     // Below this, `r_info` names a local symbol.
     let first_global = (cx.obj.first_global as u64) << 32;
     let mut scan = |range: std::ops::Range<usize>| -> Result<()> {
@@ -41,7 +41,7 @@ pub fn scan_eh_frame(
                     && bald_eh_frame_policy::absolute_cfi(cx.obj.e_machine, relas.at(index).rtype())
             {
                 let field = field(relas.at(index).rtype());
-                section.relocation(index, field, name, out)?;
+                section.relocation(cx, relas, index, field, name, out)?;
             }
         }
         Ok(())
@@ -61,36 +61,31 @@ pub fn scan_eh_frame(
     scan(chunks * 16..relas.len())
 }
 
-/// Keep both the relocation table and lazy conversion decisions attached to
-/// the same input. Scanners may still skip batches before visiting a site.
-pub struct EhSection<'a> {
-    cx: &'a FileCx<'a>,
+/// Keep lazy conversion decisions attached to their input section. Scanners may still skip batches
+/// before visiting a site.
+pub struct EhSection {
     shndx: usize,
-    relas: &'a Relocations<'a>,
-    relative_fields: bald_eh_frame_policy::ConvertedFields<'a>,
+    relative_fields: bald_eh_frame_policy::ConvertedFields,
 }
-impl<'a> EhSection<'a> {
+impl EhSection {
     #[inline]
-    pub fn new(cx: &'a FileCx<'a>, shndx: usize) -> Result<Self> {
-        let relative_fields = bald_eh_frame_policy::ConvertedFields::new(cx.obj, shndx);
-        Ok(Self { cx, shndx, relas: cx.obj.relas_for(shndx)?, relative_fields })
-    }
-    #[inline]
-    pub fn relas(&self) -> &'a Relocations<'a> {
-        self.relas
+    pub fn new(shndx: usize) -> Self {
+        Self { shndx, relative_fields: bald_eh_frame_policy::ConvertedFields::new(shndx) }
     }
 
-    /// One relocation that may need something. See [`scan_eh_frame`].
+    /// One relocation of the section's table `relas` that may need something. See [`scan_eh_frame`].
     #[cold]
     #[inline(never)]
     pub fn relocation(
         &mut self,
+        cx: &FileCx<'_>,
+        relas: &Relocations<'_>,
         index: usize,
         field: EhField,
         name: fn(u32) -> String,
         out: &mut Demands,
     ) -> Result<()> {
-        let (cx, shndx, relas) = (self.cx, self.shndx, self.relas);
+        let shndx = self.shndx;
         let site = Site { cx, shndx, relas, index, rela: &relas.at(index), alloc: true };
         match field {
             EhField::Indirect if site.dso().is_some() => {
@@ -110,6 +105,7 @@ impl<'a> EhSection<'a> {
                 let pic = common.pic
                     && (common.lld
                         || !self.relative_fields.contains(
+                            cx.obj,
                             *site.rela,
                             common.resolution,
                             common.resolution.file_globals[cx.file.index()],

@@ -1304,8 +1304,8 @@ The code of the scan should not get slower to suit Aeneas, so the fork changes i
 - `program_section` and `library_section` say what a section of an executable and of a shared library
   [notes](aeneas.md#small-crates-from-one-catalog), and `file_notes` what a whole file does. If the tables of the link hold
   these notes, each relocation reaches its target (`program_served`, `library_served`). That they do (which slots relocations
-  share, copies, dynamic relocations) belongs to stream 123. Open here: what the parser of `.eh_frame` notes, sizes,
-  and `-Bsymbolic` with IFUNCs.
+  share, copies, dynamic relocations) belongs to stream 123. `frame_notes` says what `.eh_frame` notes. Open here: sizes, and
+  `-Bsymbolic` with IFUNCs.
 - Prove `ScanClaim`. A name without a definition is refused by `diagnose_live_undefined` in `bald-undefined-diagnose`, before
   the scan. [Which names it looks at, and that it finds their live uses in GNU mode](aeneas.md#small-crates-from-one-catalog),
   is proved, and so is [when one name is an error](aeneas.md#small-crates-from-one-catalog). Two steps are not translated: `join` in

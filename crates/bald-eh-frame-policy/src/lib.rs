@@ -302,24 +302,24 @@ fn header_plan(locations: &[Location]) -> Result<HeaderPlan> {
 
 /// The offsets are meaningful only within the input section that supplied them.
 /// Decoding stays lazy even when many sections are scanned.
-pub struct ConvertedFields<'a> {
-    object: &'a bald_input_types::ObjectFile<'a>,
+pub struct ConvertedFields {
     section: usize,
     fields: Option<Vec<u64>>,
 }
-impl<'a> ConvertedFields<'a> {
+impl ConvertedFields {
     #[inline]
-    pub fn new(object: &'a bald_input_types::ObjectFile<'a>, section: usize) -> Self {
-        Self { object, section, fields: None }
+    pub fn new(section: usize) -> Self {
+        Self { section, fields: None }
     }
 
     pub fn contains(
         &mut self,
+        object: &bald_input_types::ObjectFile<'_>,
         relocation: bald_elf_abi::Rela,
         resolution: &Resolution<'_>,
         globals: &[GlobalId],
     ) -> Result<bool> {
-        let Self { object, section, fields } = self;
+        let Self { section, fields } = self;
         // These ELF32 ABIs all number their native absolute-word relocation 1.
         let native32 = object.elf32
             && relocation.rtype() == 1

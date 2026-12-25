@@ -10,11 +10,13 @@ rust-version.workspace = true
 
 [dependencies]
 bald-eh-field.workspace = true
+bald-reloc-records.workspace = true
 bald-reloc-scan.workspace = true
 bald-error.workspace = true
 bald-eh-frame-live.workspace = true
 bald-layout-placement.workspace = true
 anyhow.workspace = true
+bald-elf-abi.workspace = true
 bald-elf-types.workspace = true
 bald-elf-x86-64.workspace = true
 bald-reloc-scan-eh.workspace = true

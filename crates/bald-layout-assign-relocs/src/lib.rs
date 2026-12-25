@@ -239,7 +239,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                     && obj.section_bytes(shndx).is_ok();
                 let emit = |range: std::ops::Range<usize>, output: &mut Records<'_>| -> Result<()> {
                     let mut frame_offset = bald_layout_emit_relocs::frames::offsets(eh.1, input);
-                    let mut relative_fields = bald_eh_frame_policy::ConvertedFields::new(obj, shndx);
+                    let mut relative_fields = bald_eh_frame_policy::ConvertedFields::new(shndx);
                     let mut lui_pairs = None;
                     let mut ppc64_tls = ppc64_tls::Records::default();
                     let fast = simple.then(|| bald_layout_emit_relocs::debug::SectionReferences {
@@ -339,7 +339,7 @@ pub fn build<'link>(par: &bald_par::Par, inputs: EmitRelocInputs<'_, 'link>) -> 
                                 && Arch::from_header(obj.e_machine, obj.elf32, obj.big_endian, obj.e_flags)
                                     .and_then(|arch| bald_output_eh_reloc::kind::<true>(arch, rtype, lld))
                                     .is_some_and(|kind| kind.absolute())
-                                && relative_fields.contains(rela, resolution, resolution.file_globals[fi])?
+                                && relative_fields.contains(obj, rela, resolution, resolution.file_globals[fi])?
                         {
                             output.push(Rela { r_offset: sec_addr + p.offset + r_offset, r_info: 0, r_addend: 0 });
                             continue;
