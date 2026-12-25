@@ -94,7 +94,8 @@ jobs:
           python scripts/verify-native-relinks.py --bald target/ci-test/bald-pe.exe --toolchain msvc --debug "${options[@]}"
       - name: Run tests
         if: ${{ !cancelled() && inputs.tests }}
-        shell: bash
+        # Git's shell has a `link` of its own, which rustc would find.
+        shell: pwsh
         env:
           TESTS: ${{ inputs.tests }}
           # As in Bald's default use: the outputs are on another drive than the cache of the user.
@@ -102,11 +103,12 @@ jobs:
           TEMP: D:\t
           BALD_INTERNAL_USER_CACHE: C:\bald-user-cache
         run: |
-          mkdir -p /d/t
-          export PATH="/c/Program Files/LLVM/bin:$PATH"
+          New-Item -ItemType Directory -Force D:\t | Out-Null
+          $env:PATH = "$env:ProgramFiles\LLVM\bin;$env:PATH"
           clang --version
-          read -ra tests <<< "$TESTS"
-          cargo test --locked --profile ci-test --no-default-features -p bald --test "${tests[0]}" -- "${tests[@]:1}"
+          $target, $names = -split $env:TESTS
+          cargo test --locked --profile ci-test --no-default-features -p bald --test $target -- @names
+          exit $LASTEXITCODE
       - &windows_volumes
         name: Build with Cargo on drives C and D and a Dev Drive
         if: ${{ !cancelled() && !contains(inputs.options, '--lto') }}
