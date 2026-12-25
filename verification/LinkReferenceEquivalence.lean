@@ -177,20 +177,20 @@ def Flat (xs : List ScriptSource.Argument) : Prop :=
 
 /-- A file with contents `b` is this object, or an archive with this
 member. The paths of a thin archive can have any contents here. -/
-inductive Stored (b : ByteArray) : ByteArray → Prop
-  | file : Stored b b
-  | member {a : Archive} {base mode ms m} : (a = .regular b ∨ a = .bsd b ∨ ∃ fs, a = .thin b fs) →
-      a.lazyMembers base mode = .ok ms → m ∈ ms → Stored b m
+inductive Stored (mode : ReadMode) (b : ByteArray) : ByteArray → Prop
+  | file : Stored mode b b
+  | member {a : Archive} {base ms m} : (a = .regular b ∨ a = .bsd b ∨ ∃ fs, a = .thin b fs) →
+      a.lazyMembers base mode = .ok ms → m ∈ ms → Stored mode b m
 
 /-- A selected file needs a name that no selected file defines, but some
 file of the command does. GNU ld and the reference search an archive once,
 so they do not go back to it. In GNU mode Bald does, which links circular
 libraries without `--start-group`. That can add members and definitions. -/
-def Passed (files : Files) (xs : List ScriptSource.Argument) (opt : LinkOptions) (i : LinkResolve.Input) : Prop :=
+def Passed (files : Files) (xs : List ScriptSource.Argument) (opt : LinkOptions) (mode : ReadMode) (i : LinkResolve.Input) : Prop :=
   ∃ o ∈ LinkResolve.select i, ∃ r ∈ o.refs, r.weak = false ∧
     (∀ x ∈ LinkResolve.select i, LinkResolve.provides r.key x = false) ∧
-    ∃ f ∈ ScriptSource.filesOf xs, ∃ b m rm j ps a, files.read f.1 = some b ∧ Stored b m ∧
-      decodeWith [] [m] opt rm = .ok (j,ps,a) ∧ ∃ x ∈ j.archive, LinkResolve.provides r.key x = true
+    ∃ f ∈ ScriptSource.filesOf xs, ∃ b m j ps a, files.read f.1 = some b ∧ Stored mode b m ∧
+      decodeWith [] [m] opt mode = .ok (j,ps,a) ∧ ∃ x ∈ j.archive, LinkResolve.provides r.key x = true
 
 /-- The selected files have a weak, a tentative (COMMON) and a strong definition
 of one name. GNU ld skips a strong one that it passes while the weak one is
@@ -216,9 +216,10 @@ def Demand.reading (d : Demand) : ReadMode :=
   | .runtime => .runtime
 
 /-- The files that a link reads, with the archive members `ms`, have only what linkers treat alike. -/
-def Comparable (files : Files) (inputs : List ScriptSource.Argument) (r : Request) (ms : List ByteArray) (i : LinkResolve.Input) (ps : List Part) : Prop :=
+def Comparable (files : Files) (inputs : List ScriptSource.Argument) (r : Request) (mode : ReadMode) (ms : List ByteArray) (i : LinkResolve.Input)
+    (ps : List Part) : Prop :=
   (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate r.gc (r.regular ++ ms) i ∧ Unread i ps ∧
-    Unpooled r.options i ps ∧ ¬Passed files inputs r.options i ∧ ¬Overtaken i ∧ Unassigned r.options i
+    Unpooled r.options i ps ∧ ¬Passed files inputs r.options mode i ∧ ¬Overtaken i ∧ Unassigned r.options i
 
 /-- What the command asks for, when it is a static x86-64 link with the
 default layout and options that both linkers know. The planning stages of
@@ -239,7 +240,7 @@ inductive Asks (files : Files) (args : List String) : Demand → Prop
       r.options.markers = [] →
       (∀ ms i ps a, archiveGroup r.regular.length r.archives (Demand.reading ⟨mode,r,s.job.frameHeader,p.notes.named⟩) = .ok ms →
         decodeWith r.regular ms r.options (Demand.reading ⟨mode,r,s.job.frameHeader,p.notes.named⟩) = .ok (i,ps,a) →
-        Comparable files src.files r ms i ps) →
+        Comparable files src.files r (Demand.reading ⟨mode,r,s.job.frameHeader,p.notes.named⟩) ms i ps) →
       Asks files args ⟨mode,r,s.job.frameHeader,p.notes.named⟩
 
 /-- The last stage can move the section headers, add symbols and debug
@@ -293,8 +294,8 @@ inductive Places (d : Demand) (l : LinkPlan.Layout) (ps : List Program) :
 
 /-- An input has unwind records. The reference leaves them out if the command asks for no index, but other linkers keep them. -/
 def Unwinds (d : Demand) : Prop :=
-  ∃ rm ms i ps a, archiveGroup d.request.regular.length d.request.archives rm = .ok ms ∧
-    decodeWith d.request.regular ms d.request.options rm = .ok (i,ps,a) ∧ ∃ p ∈ ps, p.block.unwind = true
+  ∃ ms i ps a, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms ∧
+    decodeWith d.request.regular ms d.request.options d.reading = .ok (i,ps,a) ∧ ∃ p ∈ ps, p.block.unwind = true
 
 /-- Unwind records and their index hold distances of 32 bits with a sign. They reach everything in a smaller program than this.
 This only allows Bald to refuse the link, never a different output. -/
@@ -320,8 +321,8 @@ one piece: writable ones, strings without a terminator, and uses of a byte
 outside the section. Offsets of merged entries have 32 bits in Bald, so it
 also refuses them next to gigabytes of other data. -/
 def Unmergeable (d : Demand) : Prop :=
-  ∃ rm ms i ps a, archiveGroup d.request.regular.length d.request.archives rm = .ok ms ∧
-    decodeWith d.request.regular ms d.request.options rm = .ok (i,ps,a) ∧
+  ∃ ms i ps a, archiveGroup d.request.regular.length d.request.archives d.reading = .ok ms ∧
+    decodeWith d.request.regular ms d.request.options d.reading = .ok (i,ps,a) ∧
     ∃ p ∈ ps, p.flags &&& 16 ≠ 0 ∧
       (p.flags &&& 1 ≠ 0 ∨ (p.flags &&& 32 ≠ 0 ∧ Sharing.terminated p = false) ∨
         (∃ q ∈ ps, ∃ x ∈ q.block.sites, ∃ t, x.key.bind (LinkPlan.oracle i) = some t ∧
@@ -347,7 +348,7 @@ def Contents (d : Demand) (files : List ByteArray) : Prop :=
 def Supplies (files : Files) (args : List String) (b : ByteArray) : Prop :=
   ∃ s src script, (interpret args : Snapshot State).run files = .ok s ∧
     (s.job.read : Snapshot _).run files = .ok (src,script) ∧
-    ∃ f ∈ ScriptSource.filesOf src.files, ∃ a, files.read f.1 = some a ∧ Stored a b
+    ∃ f ∈ ScriptSource.filesOf src.files, ∃ a, files.read f.1 = some a ∧ ∃ mode, Stored mode a b
 
 /-- The reference selects an object that Bald refuses. -/
 def Damaged (files : Files) (args : List String) (d : Demand) : Prop :=
