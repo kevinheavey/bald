@@ -62,7 +62,7 @@ def key (file symbol : Nat) : Key :=
   (l.source.names[file]![symbol]!).getD (l.bases[file]!+symbol)
 
 /-- Halve a range of files, keeping `low` at or before the key. -/
-private def search (k : Key) : Nat → Nat → Nat → Nat
+def search (k : Key) : Nat → Nat → Nat → Nat
   | 0, low, _ => low
   | fuel+1, low, high =>
     if high ≤ low+1 then low else
