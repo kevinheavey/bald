@@ -43,7 +43,7 @@ def place (out : List (Item K × Nat)) (x : Item K) : List (Item K × Nat) :=
 /-- `f` is this output record. -/
 def Draws (f : Frag) (e : Item K × Nat) : Prop :=
   f.section = e.1.file ∧ f.in_off = e.1.record.in_off ∧ f.len = e.1.record.len ∧
-    if isFde e.1.record then ∃ id : Std.U32, f.kind = .Fde id e.1.record.pc_enc ∧ id.val = e.2 else ∃ a, f.kind = .Cie a
+    if isFde e.1.record then ∃ id : Std.U32, f.kind = .Fde id e.1.record.pc_enc ∧ id.val = e.2 else ∃ a, f.kind = .Cie a ∧ (e.1.record.kind = .Cie → a = 0#u32)
 
 /-- What the collector's tables say after the output `out`. -/
 structure Rep (eq : core.cmp.Eq K) (m : std.collections.hash.map.HashMap K EhFrameFragmentId) (p : Placed) (out : List (Item K × Nat))
@@ -89,7 +89,8 @@ private theorem owner_is_cie {fs : List Frag} {out : List (Item K × Nat)} (frag
   obtain ⟨e,at_,cie,_⟩ := owner_there h
   obtain ⟨f,there,_,_,_,kind⟩ := forall_get frags i e at_
   rw [cie] at kind
-  exact ⟨f,there,by simpa using kind⟩
+  obtain ⟨a,kind,_⟩ : ∃ a, f.kind = .Cie a ∧ _ := by simpa using kind
+  exact ⟨f,there,a,kind⟩
 
 theorem is_cie_exact (r : Rec) : Rec.is_cie r = ok (!isFde r) := by
   obtain ⟨a,b,c,d,k⟩ := r
@@ -216,7 +217,7 @@ theorem records (eq : core.cmp.Eq K) (hash : core.hash.Hash K) (same : ∀ a b, 
           · unfold bytes at smaller ⊢; simp only [List.map_cons,List.sum_cons] at smaller ⊢; omega
         | none =>
           have own : owner out k = none := which.symm
-          obtain ⟨id,q,kind,run,is_,frags,locals,count,kept⟩ := cie_kept p s r rep.kept room
+          obtain ⟨id,q,kind,run,is_,frags,locals,count,kept,plain⟩ := cie_kept p s r rep.kept room
           have size : q.size.val = p.size.val+r.len.val := size_of rep.kept kept frags
           have long := rep.frags.length_eq
           have rep' : Rep eq ⟨(k,id) :: m.entries⟩ q (place out ⟨s,r,k⟩) (met ++ [k]) := by
@@ -224,7 +225,7 @@ theorem records (eq : core.cmp.Eq K) (hash : core.hash.Hash K) (same : ∀ a b, 
             rw [put]
             refine ⟨kept,?_,?_,?_,?_⟩
             · rw [frags]
-              exact forall_push rep.frags (fun _ _ h => h) ⟨rfl,rfl,rfl,by simp only [f,Bool.false_eq_true,ite_false]; exact ⟨kind,rfl⟩⟩
+              exact forall_push rep.frags (fun _ _ h => h) ⟨rfl,rfl,rfl,by simp only [f,Bool.false_eq_true,ite_false]; exact ⟨kind,rfl,plain⟩⟩
             · intro k'
               obtain ⟨o,find',is⟩ := rep.map k'
               by_cases e : k' = k

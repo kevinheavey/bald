@@ -64,11 +64,10 @@ private theorem after_four {x : Std.U64} (low : x.val+4 < 2^63) : (core.num.U64.
   rw [core.num.U64.wrapping_add_val_eq]
   exact Nat.mod_eq_of_lt (by scalar_tac)
 
-/-- One link: what layout has settled, and the records `ps` that the collector passed on. `c` and `frags` are the same in the types of the
-translation that proves `write_records`. -/
-structure Link (par : bald_par.Par) (cache : bald_input_cache_state.CacheRecorder (σ := σ)) (out : Image) (files : Slice (bald_input_types.ObjectFile (σ := σ)))
+/-- What layout has settled for one link. `c` is the same in the types of the translation that proves `write_records`. -/
+structure Settled (par : bald_par.Par) (cache : bald_input_cache_state.CacheRecorder (σ := σ)) (out : Image) (files : Slice (bald_input_types.ObjectFile (σ := σ)))
     (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) (osec hdr : bald_layout_merge_types.OutputSection (σ := σ))
-    (c : _root_.bald_output_eh_record.FragContext (σ := τ)) (ps : List FrameImage.Piece) : Prop where
+    (c : _root_.bald_output_eh_record.FragContext (σ := τ)) : Prop where
   room : Room out layout osec hdr
   /-- The link is not an incremental one. -/
   alone : ∃ r, bald_input_cache_state.CacheRecorder.read cache = ok r ∧ bald_input_cache_state.incremental_enabled r = ok false
@@ -79,14 +78,23 @@ structure Link (par : bald_par.Par) (cache : bald_input_cache_state.CacheRecorde
   fixed : FrameWriter.Static c
   whole : FrameThreads.Whole c.layout.eh
   wants : FrameWriteRun.collects c = true
+  first : layout.eh.base.val = 0
+  short : layout.eh.fde_count.val < 2^32
+  apart : place osec+layout.eh.size.val ≤ place hdr ∨ place hdr+(12+8*layout.eh.fde_count.val) ≤ place osec
+
+/-- The collector passed on the records `ps`. -/
+structure Sourced (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) (osec : bald_layout_merge_types.OutputSection (σ := σ))
+    (c : _root_.bald_output_eh_record.FragContext (σ := τ)) (ps : List FrameImage.Piece) : Prop where
   places : c.layout.eh.frags.val.map (fun f => (f.out_off.val,f.len.val)) = (FrameImage.spots 0 ps).map (fun s => (s.1,s.2.size))
   sources : ∀ (i off : Nat) f p, c.layout.eh.frags.val[i]? = some f → (FrameImage.spots 0 ps)[i]? = some (off,p) → FrameWriteRun.Source c f p
   /-- Four bytes for the terminator follow the records. -/
   sum : layout.eh.size.val = (ps.map FrameImage.Piece.size).sum+4
-  first : layout.eh.base.val = 0
   count : layout.eh.fde_count.val = (FrameImage.pieceRows osec.addr.val (FrameImage.spots 0 ps)).length
-  short : layout.eh.fde_count.val < 2^32
-  apart : place osec+layout.eh.size.val ≤ place hdr ∨ place hdr+(12+8*layout.eh.fde_count.val) ≤ place osec
+
+structure Link (par : bald_par.Par) (cache : bald_input_cache_state.CacheRecorder (σ := σ)) (out : Image) (files : Slice (bald_input_types.ObjectFile (σ := σ)))
+    (layout : bald_output_apply_eh.bald_output_eh_record.EhLayout (σ := σ)) (osec hdr : bald_layout_merge_types.OutputSection (σ := σ))
+    (c : _root_.bald_output_eh_record.FragContext (σ := τ)) (ps : List FrameImage.Piece) : Prop extends
+    Settled par cache out files layout osec hdr c, Sourced layout osec c ps
 
 /-- No two functions start at the same address, and all addresses are small. This follows from the layout of the program. -/
 structure Spread (frames hdr : Nat) (ps : List FrameImage.Piece) : Prop where
@@ -105,7 +113,7 @@ theorem stored {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecorde
     FrameClaims.Stored o e ps b ∧ (∀ r ∈ FrameClaims.needed osec.addr.val hdr.addr.val ps, r.Fits) ∧ (bytes image).length = (bytes out).length ∧
       ∀ i, (i < place osec ∨ place osec+layout.eh.size.val ≤ i) → (i < place hdr ∨ place hdr+(12+8*layout.eh.fde_count.val) ≤ i) →
         (bytes image)[i]? = (bytes out)[i]? := by
-  obtain ⟨room,alone,same,sorts,linked,shared,fixed,whole,wants,places,sources,sum,first,count,_,apart⟩ := link
+  obtain ⟨⟨room,alone,same,sorts,linked,shared,fixed,whole,wants,first,_,apart⟩,⟨places,sources,sum,count⟩⟩ := link
   obtain ⟨distinct,low⟩ := spread
   obtain ⟨old,body,rows,table,slots,old',index,frames,n,len,had,wrote,order,frames_,n_,len',_,head,puts⟩ := FrameSections.placed room alone ran
   obtain ⟨slots',wrote⟩ := same.records.mp ⟨slots,wrote⟩
@@ -195,7 +203,7 @@ theorem complete {par : bald_par.Par} {cache : bald_input_cache_state.CacheRecor
     {osec hdr : bald_layout_merge_types.OutputSection (σ := σ)} {c : _root_.bald_output_eh_record.FragContext (σ := τ)} {ps : List FrameImage.Piece}
     (link : Link par cache out files layout osec hdr c ps) (spread : Spread osec.addr.val hdr.addr.val ps) (fits : ∀ r ∈ FrameClaims.needed osec.addr.val hdr.addr.val ps, r.Fits) :
     ∃ image, write_eh_frame par cache preserve out files layout = ok (.Ok (),image) := by
-  obtain ⟨room,alone,same,sorts,linked,shared,fixed,whole,wants,places,sources,sum,first,count,short,_⟩ := link
+  obtain ⟨⟨room,alone,same,sorts,linked,shared,fixed,whole,wants,first,short,_⟩,⟨places,sources,sum,count⟩⟩ := link
   obtain ⟨distinct,low⟩ := spread
   have ctx : c.osec.addr.val+c.layout.eh.base.val = osec.addr.val := by rw [same.addr,same.base]; exact by simp [first]
   have row (q) (hq : q ∈ FrameImage.pieceRows osec.addr.val (FrameImage.spots 0 ps)) (r)

@@ -776,15 +776,17 @@ has to prove. If the collector lost a record, the theorem would not show it:
 
 - `sizes`: the collector succeeds for inputs that the reference links.
 - `Records`: with an index, it passes on one FDE for each live function, each after its CIE, in a form that
-  the reference accepts. The layout reserves exactly the room for the records and their index, below 4 GiB.
+  the reference accepts (proved for `collect_with_policy` in `reference_records`). The layout reserves exactly the room for the records and their index, below 4 GiB.
 - `Stored`: the image gets what the translated functions return, the records and then the header for the sorted table.
   [FrameStored](../verification/aeneas/FrameStored.lean) proves this for `write_eh_frame`, under the assumptions below.
 - `solid`: no function with an unwind record is in a mergeable section that Bald divides. Compilers make no such sections.
   With this, [FrameApart](../verification/aeneas/FrameApart.lean) proves that no two functions overlap at Bald's addresses,
   because the reference refuses overlaps within an input section.
 - `Writer`: the writer changes the image only through slices of its two sections. It succeeds exactly if all distances
-  of 32 bits fit, and both ends of each lie in the program. `FrameShipped.writer` proves this for a link with an index and at
-  least one live function, if the stage calls `write_eh_frame` as `Shipped` says. Other links have no theorem yet.
+  of 32 bits fit, and both ends of each lie in the program. `FrameJoined.joined` proves this, `Records` and `Stored` for a link with an
+  index and at least one live function. It assumes that the stages call `collect_with_policy` and `write_eh_frame` as `Shipped`
+  says, that layout passes the collector's records on (`Passed`), and what both read from the input files (`Read`, `Serves`).
+  Links without an index or without a live function have no theorem yet.
 - `none`: if no function is live, the index is empty or missing, as the reference allows.
 
 These say more about single steps:
@@ -799,9 +801,9 @@ These say more about single steps:
   the copies of `write_records` and `bald_eh_frame_hdr::write` do the same.
 - `Shared` in [FrameThreads](../verification/aeneas/FrameThreads.lean) is about two functions that have no translation: the number of
   threads, and `materialize`, which gives a thread its bytes.
-- For the relocation of its code address, `EhLayout::section_target` gives each FDE the address of its
-  code, and `SymbolValue::get` knows that symbol (`Source` in [FrameWriteRun](../verification/aeneas/FrameWriteRun.lean)).
-- The only relocation of an FDE is that of its code address, and each CIE in the output has the bytes of the reference's one.
+- `FragContext::open` gives the writer the same bytes and relocations of an input section, and `EhLayout::section_target`
+  gives the section symbol of kept code the address of that code (`Serves` in [FrameServed](../verification/aeneas/FrameServed.lean)). `FrameServed.found` proves the rest from this:
+  the only relocation of an FDE is that of its code address, and the CIE in the output has the bytes of the reference's one.
   The static reference refuses inputs with exception tables (LSDA and personality pointers), so the claim does not cover them.
 - `sort_by_position` in `bald-bucket-sort` leaves a sorted permutation of the rows. It scatters
   into uninitialized memory. [ScatterSlots](../verification/aeneas/ScatterSlots.lean) proves the slots.
@@ -1312,7 +1314,7 @@ fork now translates most of what they use, including closures that hold borrows.
 | 85 | Addresses, segments and symbol values | [Proved](aeneas.md): the LOADs and addresses of a default layout (`bald-layout-segments`, `bald-layout-builtin-step::plain`), also in the terms of `Addressed` (`LoadStage`); the values of symbols in copied and merged sections (`bald-layout-assign-symbols`), and of each kind of global (`bald-layout-assign-values`); the thread-local block (`TlsStage`). Left: the [open parts](#open-parts-of-stream-85) |
 | 86 | Relocation scan: GOT, PLT and TLS slots | `bald-reloc-scan-x86-64-classes`, then `bald-reloc-scan-x86-64` |
 | 87 | Relocated section contents | **Finished.** [The theorem](link-reference.md#relocated-contents) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is in the assumption about the writer, since `run_fresh` and `JobWriter::run` write through raw pointers |
-| 88 | Unwind records and `.eh_frame_hdr` | `UnwindClaim` is proved from `Supplied` ([theorem](aeneas.md#small-crates-from-one-catalog)). Left: [assumptions about Bald's own code](#stream-10-rust-equivalence), first `Records`, then `sizes` and `Writer`. `Stored` is proved for `write_eh_frame` |
+| 88 | Unwind records and `.eh_frame_hdr` | `UnwindClaim` is proved from `Supplied` ([theorem](aeneas.md#small-crates-from-one-catalog)). For links with an index, `Records`, `Stored` and `Writer` are proved from what the stages read and how they call each other (`FrameJoined.joined`). Left: [assumptions about Bald's own code](#stream-10-rust-equivalence), first `Writer` for links without an index, then `sizes` |
 | 89 | Headers, symbol tables and the written file | **Finished.** [The theorem](aeneas.md#headers-of-an-ordinary-elf-file) and [what it assumes](#stream-10-rust-equivalence). Its part of `Faithful.apart` is `HeaderStage.leaves`: these writers change only `headerZone` and the end of the file |
 | 90 | From arguments to the inputs and options of a link | `bald-args-parser`, `bald-args-build-elf`, then `bald-elf-driver-inputs` |
 

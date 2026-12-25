@@ -1,4 +1,4 @@
-import FrameParse
+import FrameServed
 import FrameWrittenRun
 
 /-! The hypotheses of `FrameWrittenRun` can hold together: here is a link for which `write_run` writes a header and a frame description. -/
@@ -197,34 +197,13 @@ theorem none0 {i : Nat} {y : bald_elf_abi.Rela} : ¬FrameWritten.Row (σ := Mode
 theorem shows0 : FrameWrittenRun.Shows (σ := Modeled) context frags true 0 24 (FrameWritten.Wrote input cie 0x2000#u64 what (fun _ => False) raw0.val) [] :=
   FrameWrittenRun.cie_shows linked static rfl here0 rfl (by decide) (fun _ _ _ h => absurd h none0) fun _ _ _ _ _ h => absurd h none0
 
-theorem sym_exact (r : bald_elf_abi.Rela) : ∃ s, bald_elf_abi.Rela.sym r = ok s ∧ s.val = r.r_info.val/2^32 := by
-  have wide : r.r_info.val < 2^64 := r.r_info.hBounds
-  have high : (⟨r.r_info.bv >>> (32#i32 : Std.I32).toNat⟩ : Std.U64).val = r.r_info.val / 2^32 := by
-    change (r.r_info.bv >>> 32).toNat = _
-    rw [BitVec.toNat_ushiftRight,Nat.shiftRight_eq_div_pow]; rfl
-  obtain ⟨run,is⟩ := FrameParse.thin64 (v := ⟨r.r_info.bv >>> (32#i32 : Std.I32).toNat⟩) (by rw [high]; omega)
-  refine ⟨_,?_,is.trans high⟩
-  have pure_ {α : Type} (x : α) : lift x = ok x := rfl
-  have both := And.intro (And.intro
-    (Straight.shr r.r_info _ (show 0 ≤ (32#i32 : Std.I32).val ∧ (32#i32 : Std.I32).toNat < UScalarTy.U64.numBits by decide))
-    (Straight.shrU64 r.r_info _ (show 0 ≤ (32#i32 : Std.I32).val ∧ (32#i32 : Std.I32).toNat < 64 by decide))) @pure_
-  simp only [bald_elf_abi.Rela.sym,both,bind_ok,run,core.result.Result.expect]
-
-theorem kind_exact (r : bald_elf_abi.Rela) : ∃ k, bald_elf_abi.Rela.rtype r = ok k ∧ k.val = r.r_info.val%2^32 := by
-  have low : (r.r_info &&& core.convert.num.FromU64U32.from core.num.U32.MAX).val = r.r_info.val % 2^32 := by
-    change r.r_info.val &&& (2^32-1) = _
-    exact Nat.and_two_pow_sub_one_eq_mod _ _
-  obtain ⟨run,is⟩ := FrameParse.thin64 (v := r.r_info &&& core.convert.num.FromU64U32.from core.num.U32.MAX) (by rw [low]; omega)
-  refine ⟨_,?_,is.trans low⟩
-  simp only [bald_elf_abi.Rela.rtype,lift,bind_ok,run,core.result.Result.expect]
-
 theorem planned1 (record : Std.Usize) : FrameWritten.Planned (σ := Modeled) context record fde input raw1 0x2018#u64 what := by
   intro i y h
   obtain ⟨rfl,rfl,_⟩ := rows_ h
   obtain ⟨n1,n2,_⟩ := numbers
-  obtain ⟨n,named,is⟩ := sym_exact row
+  obtain ⟨n,named,is⟩ := FrameServed.sym_exact row
   obtain rfl : n = 1#u32 := UScalar.eq_of_val_eq (is.trans n1)
-  obtain ⟨k,kind,is⟩ := kind_exact row
+  obtain ⟨k,kind,is⟩ := FrameServed.kind_exact row
   obtain rfl : k = 2#u32 := UScalar.eq_of_val_eq (is.trans n2)
   refine ⟨⟨2#u32,kind,rfl⟩,fun _ => .inl rfl,⟨rfl,by simp [FrameFields.width,FrameWriter.fields,raw1,data]⟩,⟨1#u32,0x1000#u64,0#u8,0#u32,named,rfl,rfl,rfl,?_,fun _ => rfl,rfl⟩⟩
   simp [bald_input_types.SymbolValue.get,lift]
