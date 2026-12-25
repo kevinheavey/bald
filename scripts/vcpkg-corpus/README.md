@@ -60,6 +60,52 @@ gh workflow run vcpkg-corpus.yml -f ports='["pilot"]' -f previous=RUN -f replay=
 Microsoft's libraries are never kept, as artifacts are public. The machine that replays has
 its own. Nor are objects of ports under the GPL, LGPL or MPL, or of ports that name no licence. `ports` and `triplets` must be those of the earlier run.
 
+## The dataset
+
+The recorded links are meant to be in [`vcpkg/` of the Gentoo linker corpus's
+dataset](https://huggingface.co/datasets/kheavey/gentoo-linker-corpus/tree/main/vcpkg), where they do not expire.
+Until `dataset.json` is here to pin a revision, nothing is published, and `--from DIR` names a local copy.
+
+```sh
+scripts/vcpkg-corpus/replay.py --bald target/release/bald-pe zlib curl     # all ports if none is named
+gh workflow run vcpkg-replay.yml                                           # the same on Windows
+```
+
+`replay.py` needs Python 3.12 and `zstd`. It downloads what the chosen ports need to `$VCPKG_CORPUS` (default
+`~/vcpkg-corpus`), checks each SHA-256, goes on where it was stopped, links again and compares with what `link.exe` and
+LLD made on the original machine. `--triplet` chooses triplets.
+
+- `--microsoft DIR` names Microsoft's libraries on Linux. With `--accept-microsoft-license`, xwin downloads them from
+  Microsoft's servers: whoever passes the flag accepts Microsoft's licence. They must stay on that machine.
+  Each file is compared with the version recorded. The links go on with another version, and each
+  difference is marked so. A link that lacks a file is listed as not repeated.
+- `--lld "$(scripts/reference_lld.py lld-link)"` links with LLD too, which must give what was recorded. If it does not, the
+  machine is the cause and not Bald.
+- `--wine` then also loads the release DLLs under Wine and starts the programs with `--version` and `--help`, those of
+  Bald and those of LLD. It needs `wine` and `bwrap`, 3 GB of disk, and works for x64 and x86. They see no network and none of your files.
+  Debug builds need Microsoft's debug runtime and are not run.
+- Off Windows, `pdb_facts.py` reads PDBs in place of `dbghelp.dll`. It gives the same facts.
+
+To add ports, capture them with the workflow, and then:
+
+```sh
+scripts/vcpkg-corpus/dataset.py collect               # captures that GitHub still has
+scripts/vcpkg-corpus/dataset.py publish DIR           # the whole folder, locally
+scripts/vcpkg-corpus/dataset.py check DIR
+scripts/vcpkg-corpus/dataset.py publish DIR --upload  # public at once; needs a login of `hf`
+```
+
+- `collect` needs one run of `probe:system` for each toolset. It lists the digests of all of Microsoft's libraries and of their
+  members, by which `publish` and `check` know them.
+- `publish` takes the newest whole capture of each port and triplet. Earlier packs stay, only the index files and texts of
+  `vcpkg/` are written anew, and nothing outside `vcpkg/` is touched. `--upload` runs `check` first and pins the new revision; commit `dataset.json` then.
+- `check` reads every object: its hash and kind, Microsoft's files and members of archives, tokens, keys, environment
+  variables, home directories and mail addresses. What stands in the ports' own public sources is allowed.
+  Anything else is an error.
+- `gh workflow run vcpkg-replay.yml -f captures=true -f reference=true` lets `link.exe` and LLD link the captures again
+  and records their facts with the present `facts.py`. `collect` and `publish` take them. Captures from before
+  2771524d8f need this: their PDB facts lack functions.
+
 ## Isolation
 
 Ports are untrusted. Their jobs have a read-only token that no step passes to them, no
