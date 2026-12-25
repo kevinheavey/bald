@@ -525,7 +525,8 @@ given. Stream 85 should prove the first three:
   in the table `commons` the address of its place. Stream 85.
 - `Live`: section GC sweeps no global that a field or the entry uses. `Linking.unswept_uses` in
   [LiveGlobals](../verification/aeneas/LiveGlobals.lean) proves it for static links, from the claim of stage 82 and `SweepsGlobals`.
-- `Interned`: no two globals share a name, and each symbol of a file has the global of its name. Stream 81.
+- `Interned`: no two globals share a name, and each symbol of a file has the global of its name. `Whole.single` and `Whole.names` in
+  [BindNames](../verification/aeneas/BindNames.lean) prove it. Stream 81.
 - `Numbered`: section numbers fit in 32 bits, no two sections with contents share a new number (`Moved.own`), and the
   reference defines no name of `commons` in an input section. Stream 83.
 - `own`: each name that Bald defines itself is one that the reference refuses to take as zero (`LinkReserved.ordinary`).
@@ -542,8 +543,12 @@ given. Stream 85 should prove the first three:
   All of this is about names in use. If only dead code names `__start_x`, the reference makes it zero, and Bald the address of the
   section x. `values_exist` assumes that no name in use is both one of Bald's own and either in `--defsym` or one that the
   reference makes zero. GNU mode has `_end`, `_edata` and `__bss_start` as its own names even with `--defsym`, which `Unassigned` leaves out.
-  Left is `Named.Placed`: that the values serve their purpose, for all names together. `ImageNames.serves` and `NamedBounds.spans`
-  prove this for right edges and sections. Stream 85.
+  `PlacedNames.placed` proves `Named.Placed`, that the values serve their purpose for all names together. It needs right edges
+  (`EdgeStage.edges`) and rows of sections (`NamedBounds.spans`), and `Given`: the names have the edges of `ImageEdges::value`, a segment loads the
+  header if a name stands for it, and the two ends of an empty range are one address below 2^47. It also assumes that no unwind
+  records are writable or bounded by such names. Stream 85.
+- [GlobalWitness](../verification/aeneas/GlobalWitness.lean) has a real object that meets all hypotheses of `GlobalStage.taken` and `chosen`
+  together. There is no such example for `values`, which also needs a layout.
 - For `GlobalStage.entry`: some input file defines the entry symbol, in code that is not merged. `GlobalStage.taken` proves
   that the program starts at the value of this symbol, if `finish` in `bald-layout-assign-finish` finds a global of
   that name and takes its final value when it has a definition (`Entered`). For the second part,

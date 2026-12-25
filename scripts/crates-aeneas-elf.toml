@@ -654,7 +654,7 @@ modules = { Straight = [], RunPacking = [], AlignUp = [], EmptyData = ["empty_ex
 roots = ["crate::ImageEdges::value"]
 cases = "ImageNamesCases"
 uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "layout-symbol-range"]
-modules = { ImageNames = ["value_exact", "serves"], EdgeStage = ["memory", "text", "last_code", "data", "stocked_data", "bss", "cleared", "divides", "edges", "code_taken", "data_taken", "stocked_split"], LayoutEdges = ["sides"], EdgeParts = ["keeps", "spots", "home", "sits", "rests"], AddressedStage = ["addressed"] }
+modules = { ImageNames = ["value_exact", "serves"], PlacedNames = ["placed", "edges_whole", "spans", "kinds"], EdgeStage = ["memory", "text", "last_code", "data", "stocked_data", "bss", "cleared", "divides", "edges", "code_taken", "data_taken", "stocked_split"], LayoutEdges = ["sides"], EdgeParts = ["keeps", "spots", "home", "sits", "rests"], AddressedStage = ["addressed"] }
 
 [layout-assign-finish]
 roots = ["crate::entry::defined", "crate::entry::address"]
@@ -672,7 +672,7 @@ arbitrary = true
 cases = "GlobalValueCases"
 models = { "anyhow.Error" = "Unit", "core.result.Result.Insts.AnyhowContext.with_context" = "fun r _ => ok (match r with | .Ok x => .Ok x | .Err _ => .Err ())", "core.option.Option.Insts.AnyhowContextTNever.context" = "fun o _ => ok (match o with | some x => .Ok x | none => .Err ())" }
 uses = ["output-apply-types"]
-modules = { GlobalValues = ["common", "absolute", "gone", "weak", "defined", "linked"], GlobalStage = ["assigned", "commons_of", "common_row", "missing", "seen", "chosen", "valued", "values_exist", "value", "values", "taken", "entry"] }
+modules = { GlobalValues = ["common", "absolute", "gone", "weak", "defined", "linked"], GlobalStage = ["assigned", "commons_of", "common_row", "missing", "seen", "chosen", "valued", "values_exist", "value", "values", "taken", "entry"], GlobalWitness = ["started", "ended"] }
 
 [input-cache-index]
 roots = ["crate::collect_rows", "crate::fill_rows", "crate::index_row", "crate::replace"]
