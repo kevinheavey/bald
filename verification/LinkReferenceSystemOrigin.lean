@@ -217,6 +217,37 @@ theorem copied_bare {j : Command.Job} {paths : List String} {o : SystemLink.Opti
     · split at same <;> cases same
       cases hf
 
+/-- The names between the inputs are no files. -/
+theorem between_objects (places : List (String × Nat)) : ∀ (i : Nat) (xs : List Input), (between places i xs).flatMap Input.objects = xs.flatMap Input.objects := by
+  have none_ : ∀ ps : List (String × Nat), (ps.map (Input.asks ·.1)).flatMap Input.objects = [] := fun ps => by
+    induction ps with
+    | nil => rfl
+    | cons p ps ih => rw [List.map_cons,List.flatMap_cons,ih]; rfl
+  intro i xs
+  induction xs generalizing i with
+  | nil => exact none_ _
+  | cons x xs ih => rw [between,List.flatMap_append,none_,List.nil_append,List.flatMap_cons,List.flatMap_cons,ih]
+
+theorem within_objects (places : List (String × Nat)) (x : Input) : (within places x).objects = x.objects := by
+  cases x with
+  | group items => simp only [within,Input.objects,go_objects,between_objects]
+  | _ => rfl
+
+theorem gathered_objects {j : Command.Job} {disk : Files} {src : ScriptSource.State} {o : SystemLink.Options} {inputs : List Input}
+    (ok : (gathered j src o : Snapshot _).run disk = .ok inputs) :
+    ∃ files, (openInputs ⟨j.finish,o⟩ src.files : Snapshot _).run disk = .ok files ∧ inputs.flatMap Input.objects = files.flatMap Input.objects := by
+  unfold gathered at ok
+  obtain ⟨files,opened,ok⟩ := snap_ok.mp ok
+  refine ⟨files,opened,?_⟩
+  unfold asking at ok
+  split at ok
+  · cases ok; rfl
+  · obtain ⟨_,_,ok⟩ := snap_ok.mp ok
+    cases ok
+    rw [between_objects,List.flatMap_map]
+    simp only [within_objects]
+    rw [← List.flatMap_map (f := Prod.fst) (g := Input.objects),List.zipIdx_map_fst]
+
 /-- The objects among the inputs of a command come from the disk. The linker itself only adds the object with the note
 about the package, for --package-metadata. They are read before --version-exports-section changes the options. -/
 theorem opened_inputs {j : Command.Job} {disk : Files} {src : ScriptSource.State} {o : SystemLink.Options} {inputs : List Input}
@@ -243,11 +274,12 @@ theorem opened_inputs {j : Command.Job} {disk : Files} {src : ScriptSource.State
       obtain ⟨text,_,rfl⟩ := Option.map_eq_some_iff.mp (Option.mem_toList.mp mem)
       exact .inr ⟨_,text,hf⟩
     -- The libraries behind others have no objects.
+    obtain ⟨files,opened,same⟩ := gathered_objects opened
     refine .inl (inputs_opened opened f ?_)
     rw [go_objects]
     rw [SystemLink.Input.placeAll_objects] at hf
     rcases List.mem_append.mp (List.flatMap_append ▸ hf) with hf | hf
-    · exact hf
+    · exact same ▸ hf
     · obtain ⟨_,mem,hf⟩ := List.mem_flatMap.mp hf
       exact (copied_bare (lift_ok.mp libs) mem hf).elim
 

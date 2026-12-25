@@ -121,6 +121,11 @@ def State.addInput (s : State) (x : ScriptSource.Argument) : State :=
   | xs::outer => {s with groups := xs.push x :: outer}
   | [] => s.link fun j => {j with inputs := j.inputs ++ [.input x]}
 
+/-- Remember where the command asks for these names. Between --start-lib and --end-lib, the place is in front of both. -/
+def State.asking (s : State) (names : List String) : State :=
+  let inner := if s.lib then none else s.groups.getLast?.map (·.size)
+  s.loading fun l => {l with asks := l.asks ++ names.map (·,s.job.inputs.length,inner)}
+
 def State.add (s : State) (path : String) : State := s.addInput (.file path s.flags)
 
 /-- Loader settings of -z. -/
@@ -371,7 +376,7 @@ def valued (name : String) : Option (State → String → ResultOf State) :=
     let d ← definition x
     let s := s.loading fun l => {l with definitions := l.definitions ++ [d]}
     -- Static links refuse the other forms later.
-    if d.target.isSome then return s
+    if d.target.isSome then return s.asking d.target.toList
     let a : Assignment := ⟨← symbol d.name,d.value.toNat,none⟩
     return s.options fun o => {o with definitions := o.definitions ++ [a]}
   | "unresolved-symbols" => some unresolved

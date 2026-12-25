@@ -223,7 +223,7 @@ def asked (w : String) (s : State) (x : String) : LinkObjects.ResultOf State :=
   else if w = "--defsym" then do
     let d ← definition x
     let s := s.loading fun l => {l with definitions := l.definitions ++ [d]}
-    if d.target.isSome then return s
+    if d.target.isSome then return s.asking d.target.toList
     let a : LinkObjects.Assignment := ⟨← symbol d.name,d.value.toNat,none⟩
     return s.options fun o => {o with definitions := o.definitions ++ [a]}
   else pure (s.loading fun l => {l with exports := l.exports ++ [x]})
