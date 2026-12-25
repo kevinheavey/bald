@@ -239,7 +239,22 @@ def ParallelSections : Option Bool :=
       inputs := { data := (Array.make 1#usize [0#u8]).to_slice, headers := (Array.make 2#usize [null,null]).to_slice,
                   names := (Array.make 1#usize [0#u8]).to_slice, elf32 := false, lld := false, has_rewrites := true } }
     (.mk (fun _ => .at 1 .whole .whole) (fun _ => 0) (fun _ => .alone))
-    (.from [⟨0#usize,1#usize⟩,⟨1#usize,2#usize⟩] (by simp; scalar_tac)) ())).map fun | (.Ok _,_) => true | (.Err _,_) => false
+    (.from [⟨0#usize,1#usize⟩,⟨1#usize,2#usize⟩] (by simp; scalar_tac)) ⟨[]⟩)).map fun | (.Ok _,_) => true | (.Err _,_) => false
+
+open bald_input_decompress in
+/-- The table of new contents gives back the byte 5 that it got for section 7. -/
+def TableEntry : Option (List Nat) :=
+  (value (do
+    let table ← sections.Overrides.Insts.CoreDefaultDefault.default
+    let table ← sections.Overrides.set table (7#u32,.Ready (Array.make 1#usize [5#u8]).to_slice,1#u64)
+    sections.Overrides.bytes (σ := Unit) table 7#u32)).bind fun
+    | some (.Ok bytes) => some (bytes.val.map (·.val))
+    | _ => none
+
+open bald_input_decompress in
+/-- The eager decoder asks the ordinary one, which has no result here. -/
+def EagerDecoder : Bool :=
+  (value (Stream.decode_eager (σ := Unit) ⟨3#u32,0#u64,(Std.Array.empty Std.U8).to_slice,false⟩ .alone)).isSome
 
 open bald_input_section_classify in
 /-- Three sections in chunks of two, for two workers. The last section is placed in the order of another one. -/
