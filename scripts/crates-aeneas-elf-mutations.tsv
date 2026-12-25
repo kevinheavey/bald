@@ -1004,6 +1004,7 @@ IfuncAliases	layout-ifunc-aliases	src/lib.rs	if stubs[iplt.slots[&target].index(
 LinkShares	layout-ifunc-aliases	src/stubs.rs	if iplt.slots.len() == iplt.keys.len() {	if iplt.slots.len() != iplt.keys.len() {	some [1, 2]	some [2]	IfuncShares	link_shares
 LinkGathers	layout-ifunc-aliases	src/stubs.rs	if !how.lld {	if how.lld {	some ([1, 2], [1], [0, 0, 16])	some ([1, 2], [], [0, 16, 16])	IfuncShares	one_noted
 LinkWords	layout-ifunc-aliases	src/got.rs	if !scan.got.is_empty() {	if scan.got.is_empty() {	some ([0, 8, 24], 32)	some ([], 0)	GotLink	link_merged
+SlotsJoined	layout-ifunc-aliases	src/lld.rs	if slot == next {	if slot != next {	some ([0, 1, 0], [1, 2])	some ([0, 0, 0], [])	SlotUnion	joined_all
 IfuncOrigins	layout-ifunc-aliases	src/lld.rs	None => Err(resolution.script_symbol(id).and_then(|symbol| symbol.alias)),	None => Err(resolution.script_symbol(id).map(|symbol| symbol.global)),	[some (some (4, 7)), some none]	[some none, some none]	IfuncOrigins	definition_ok
 GotThreadRecords	layout-dyn	layout-dyn-got:src/lib.rs	GotEntry::TlsIndex(target) if uses_dynsym(target) => 2,	GotEntry::TlsIndex(target) if uses_dynsym(target) => 1,	some 4	some 3	GotSizes	thread_records
 LazyEntries	layout-dyn	layout-dyn-plt:src/lib.rs	section.size = 16 + plt_count * 16;	section.size = plt_count * 16;	some 48	some 32	PltSizes	plt_sections
