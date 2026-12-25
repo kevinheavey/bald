@@ -73,8 +73,8 @@ impl<'a> ContributionRows<'a> {
         modules: usize,
     ) -> Result<Self> {
         let module = u16::try_from(modules.saturating_sub(1))?;
-        let all: Vec<_> = inputs.iter().copied().chain(linker.iter().map(|c| Contribution { module, ..*c })).collect();
-        let (bytes, order) = sections::contributions(par, &all, headers, modules)?;
+        let linker: Vec<_> = linker.iter().map(|c| Contribution { module, ..*c }).collect();
+        let (bytes, order) = sections::contributions(par, inputs, &linker, headers, modules)?;
         Ok(Self { bytes, order, inputs })
     }
 
