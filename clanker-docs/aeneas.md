@@ -2378,9 +2378,10 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   [FrameHeadless](../verification/aeneas/FrameHeadless.lean) does the same without an index, and [FrameBare](../verification/aeneas/FrameBare.lean) for a link without records.
   [FrameOrdinary](../verification/aeneas/FrameOrdinary.lean) covers ordinary mode, where the reference checks the records but leaves them out of the program.
   By `gave`, each unwind section that the reference takes in a static link has readable records or is an end mark. `sizes` gets from this that the collector succeeds, in both modes.
-  [FrameServedWitness](../verification/aeneas/FrameServedWitness.lean) is an example for `write_records`: an object file of 688 bytes that the reference accepts.
-  By `served`, the hypotheses of `found` and `threads_exact` hold together for it. There is no such example yet for `joined` and the other theorems that give `Writer`,
-  so what they assume of layout and the stages could still contradict itself.
+  [FrameObject](../verification/aeneas/FrameObject.lean) has an object file of 688 bytes that the reference accepts. By `gathers`
+  ([FrameCollectedWitness](../verification/aeneas/FrameCollectedWitness.lean)), the hypotheses of `reference_records` hold together for it. By `collected_written`
+  ([FrameServedWitness](../verification/aeneas/FrameServedWitness.lean)), so do those of `found` and `threads_exact`, for the records that the collector returned.
+  There is no such example yet for `joined` and the other theorems that give `Writer`, so what they assume of layout and the stages could still contradict itself.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable
