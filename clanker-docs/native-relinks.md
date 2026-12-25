@@ -103,6 +103,10 @@ sorted tables (3), changed which archive members are needed or their order (4), 
 In the patched ripgrep, 134,305 addresses in 31,891 functions had the same function, file, line and inlined calls as in the clean link. Cargo picks a new directory when `Cargo.lock` changes. Attempts were not spaced
 (`BALD_INTERNAL_REPLACE_SPACING=0`), and by default the prediction from earlier link times also declines some in links of
 0.1 to 0.2 s, where a patch of the 40 to 50 codegen units that a commit changes takes about as long.
+On real Windows, x64 and ARM64, 13 of the 14 edits after the second link of the `cargo` program above were patched
+(12-25); the other needs a function of `core` whose own needs the image lacks. In one patch `grow` moved, and cdb
+stepped into it and showed the same lines, frames and locals as in the clean link.
+
 With a small `codegen-units`, such as the 16 of the `rust` program of the script above, rustc merges units, and an edit can move
 many functions to other objects. Then most links are full: a COMDAT's kept copy or `main` would change its object.
 Before, a Cargo binary's link (but no test's or library's) could patch on Windows itself, as it kept all unused code.
