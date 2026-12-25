@@ -75,7 +75,7 @@ def ofMap (p : Selection) (b : ByteArray) (parts : Parts) : Result Places := do
       let a := target-r.addend-off
       -- The empty part of `.eh_frame` that marks the start of the records lies right behind the last ones before it.
       if 0 < a && (Frames.named atoms[(g,n)]! || a.toNat % atoms[(g,n)]!.align == 0) then base := base.insert (g,n) a.toNat
-  let count := Compare.count f.view b
+  let count := symbolCount f.view b
   let w : Places := {base, count, startup, row := if p.options.static then {} else exportRows p f.view b count}
   let present := Case.present ⟨p,w,f⟩
   let mut used : HashSet String := .ofList (Case.arrays.flatMap fun (n,_,_) => [s!"__{n}_start",s!"__{n}_end"])
