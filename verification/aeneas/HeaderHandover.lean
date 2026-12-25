@@ -71,28 +71,31 @@ def given (l : From.Headers) : Headers :=
 variable {σ : Type} [bald_output_header_layout.Foreign σ]
 abbrev Layout := bald_output_header_layout.bald_layout_types.Layout (σ := σ)
 
+/-- A loaded section with the name of a note with properties. -/
+def Titled (o : From.Section) : Prop := o.flags.val.testBit 1 ∧ NameBytes.bytes o.name = ".note.gnu.property".toUTF8.data.toList.map (·.toNat)
+
 /-- The section with the merged properties: it is loaded and has the name of such a note. -/
 def Property (order : List From.Id) (outsecs : List From.Section) (found : Option From.Id) : Prop :=
-  ∀ id, found = some id → id ∈ order ∧ ∃ o, outsecs[UScalar.val (ty := .U32) id]? = some o ∧ o.flags.val.testBit 1 ∧
-    NameBytes.bytes o.name = ".note.gnu.property".toUTF8.data.toList.map (·.toNat)
+  ∀ id, found = some id → id ∈ order ∧ ∃ o, outsecs[UScalar.val (ty := .U32) id]? = some o ∧ Titled o
 
 -- One overflow mode wraps where the other adds.
 set_option linter.unusedSimpArgs false in
 theorem property (merged : Bool) (order : Slice From.Id) (outsecs : Slice From.Section)
     (inside : ∀ id ∈ order.val, UScalar.val (ty := .U32) id < outsecs.val.length) :
     ∃ found, bald_output_header_layout.gnu_property merged order outsecs = ok found ∧ (merged = false → found = none) ∧
-      Property order.val outsecs.val found := by
+      Property order.val outsecs.val found ∧
+      -- No section has the name if it finds none.
+      (merged = true → found = none → ∀ id ∈ order.val, ∀ o, outsecs.val[UScalar.val (ty := .U32) id]? = some o → ¬Titled o) := by
   unfold bald_output_header_layout.gnu_property
   cases merged
-  · exact ⟨none,by simp,fun _ => rfl,fun _ h => by cases h⟩
+  · exact ⟨none,by simp,fun _ => rfl,fun _ h => (by cases h),by simp⟩
   have out := LoopRun.run (fun at_ : Std.Usize => bald_output_header_layout.gnu_property_loop.body order outsecs at_) order.val.length
-    (fun k at_ => at_.val = k) (fun r => Property order.val outsecs.val r.join) ?_ 0 0#usize rfl
-  · obtain ⟨found,run,p⟩ := out
-    refine ⟨found.join,?_,by simp,p⟩
-    simp only [bald_output_header_layout.gnu_property_loop,ite_true]
-    rw [run]
-    cases found <;> simp
-  rintro k at_ rfl
+    (fun k at_ => at_.val = k ∧ ∀ j < k, ∀ id, order.val[j]? = some id → ∀ o, outsecs.val[UScalar.val (ty := .U32) id]? = some o → ¬Titled o)
+    (fun r : Option From.Id => Property order.val outsecs.val r ∧ (r = none → ∀ id ∈ order.val, ∀ o, outsecs.val[UScalar.val (ty := .U32) id]? = some o → ¬Titled o))
+    ?_ 0 0#usize ⟨rfl,fun _ h => absurd h (Nat.not_lt_zero _)⟩
+  · obtain ⟨found,run,p,all_⟩ := out
+    exact ⟨found,run,by simp,p,fun _ => all_⟩
+  rintro k at_ ⟨rfl,before⟩
   unfold bald_output_header_layout.gnu_property_loop.body
   by_cases lt : at_.val < order.val.length
   · have more : at_ < Slice.len order := by scalar_tac
@@ -114,6 +117,14 @@ theorem property (merged : Bool) (order : Slice From.Id) (outsecs : Slice From.S
     have mask : bald_output_header_layout.bald_elf_types.SHF_ALLOC = ok 2#u64 := by
       unfold bald_output_header_layout.bald_elf_types.SHF_ALLOC; rfl
     simp only [bind_ok,mask,lift]
+    -- This section doesn't have the name either.
+    have further (no : ¬Titled o) : ∀ j < at_.val + 1, ∀ id, order.val[j]? = some id → ∀ o, outsecs.val[UScalar.val (ty := .U32) id]? = some o → ¬Titled o := by
+      intro j h id' f' o' g'
+      rcases Nat.lt_succ_iff_lt_or_eq.mp h with h | rfl
+      · exact before j h id' f' o' g'
+      · obtain rfl := Option.some.inj (f.symm.trans f')
+        obtain rfl := Option.some.inj (g.symm.trans g')
+        exact no
     by_cases bit : o.flags &&& 2#u64 != 0#u64
     · simp only [bit,ite_true]
       have even : (o.flags &&& 2#u64).val ≠ 0 := fun z => by simp [UScalar.eq_equiv,z] at bit
@@ -128,16 +139,20 @@ theorem property (merged : Bool) (order : Slice From.Id) (outsecs : Slice From.S
       have named := NameBytes.literal c
       cases b
       · simp only [bind_ok,Bool.false_eq_true,ite_false,plus,wrap]
-        exact .inl ⟨next,rfl,lt,after⟩
+        refine .inl ⟨next,rfl,lt,after,further fun t => ?_⟩
+        exact Bool.false_ne_true (named.mpr (t.2.trans (by decide +kernel)))
       · simp only [bind_ok,ite_true]
-        refine .inr ⟨_,rfl,fun other h => ?_⟩
+        refine .inr ⟨_,rfl,fun other h => ?_,by simp⟩
         obtain rfl : id = other := by simpa using h
         exact ⟨mem,o,g,flag,(named.mp rfl).trans (by decide +kernel)⟩
     · simp only [bit,Bool.false_eq_true,ite_false,plus,wrap,bind_ok]
-      exact .inl ⟨next,rfl,lt,after⟩
+      refine .inl ⟨next,rfl,lt,after,further fun t => bit ?_⟩
+      rw [SectionStep.flag o.flags 2#u64 1 rfl]; exact t.1
   · have more : ¬at_ < Slice.len order := by scalar_tac
     simp only [more,ite_false]
-    exact .inr ⟨none,rfl,fun _ h => by simp at h⟩
+    refine .inr ⟨none,rfl,fun _ h => (by simp at h),fun _ id mem o g => ?_⟩
+    obtain ⟨j,lt,rfl⟩ := List.mem_iff_getElem.mp mem
+    exact before j (by omega) _ (List.getElem?_eq_getElem lt) o g
 
 theorem slice_val {T : Type} (v : alloc.vec.Vec T) : v.slice.val = v.val := by
   rfl
@@ -172,7 +187,7 @@ def written (x : Layout (σ := σ)) (found : Option From.Id) : From.Headers :=
 /-- `of` returns this for each static link. -/
 theorem handed {x : Layout (σ := σ)} (s : Static x) : ∃ found, bald_output_header_layout.of x = ok (written x found) ∧
     (x.metadata.gnu_property = none → found = none) ∧ Property x.sections.order.val x.sections.outsecs.val found := by
-  obtain ⟨found,run,none_,p⟩ := property x.metadata.gnu_property.isSome x.sections.order.slice x.sections.outsecs.slice s.inside
+  obtain ⟨found,run,none_,p,-⟩ := property x.metadata.gnu_property.isSome x.sections.order.slice x.sections.outsecs.slice s.inside
   refine ⟨found,?_,fun e => none_ (by rw [e]; rfl),p⟩
   have dyn : bald_output_header_layout.dynamic x = ok none := by
     unfold bald_output_header_layout.dynamic; simp [s.info,s.interp]
