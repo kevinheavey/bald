@@ -357,16 +357,17 @@ impl State {
     pub fn seeds<'table>(&mut self, keys: &NameHashKeys, lazy: &'table LazyTable) -> Vec<Seed<'table>> {
         let mut seeds = Vec::new();
         for (command, provider) in self.providers.iter_mut().enumerate() {
-            let Some(name) = &provider.external else {
-                continue;
-            };
+            let Some(name) = &provider.external else { continue };
             let Some(entry) = lazy.entry_by_name(keys, name.as_bytes()) else {
                 continue;
             };
             if provider.expression && entry.definition_state(lazy).is_defined() {
                 continue;
             }
-            let position = provider.scan_position.min(lazy.order().inputs().saturating_sub(1));
+            // GNU ld asks for an expression's name at its own place in a group.
+            let (start, order) = (provider.scan_position, lazy.order());
+            let here = |&at: &usize| provider.expression && at < order.inputs() && !order.backward(start, at);
+            let position = Some(provider.position).filter(here).unwrap_or(start.min(order.inputs().saturating_sub(1)));
             let mut queued = QueueEntry::reference_from(lazy, entry, position);
             if provider.expression
                 && self
