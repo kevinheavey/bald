@@ -1090,7 +1090,8 @@ def retained(check, where):
         argv = driver_arguments("g++", *flags, str(where/file), "-Wl,--emit-relocs,--build-id=none", "-o", str(out))
         own = ["--no-incremental", "--no-fork"] if who.startswith("bald") else []
         run(linkers[who], *own, *argv)
-        check(out, [*(["--flavor=ld.lld"] if who == "bald as lld" else []), *argv], check.style(who))
+        # Only GNU ld keeps what the notes for probes name.
+        check(out, [*(["--flavor=ld.lld"] if "lld" in who else []), *argv], check.style(who))
         out.unlink()
     modes = (["-shared"], ["-pie"], ["-static"], ["-static", "-Wl,--gc-sections"])
     with ThreadPoolExecutor(os.cpu_count()) as pool:
