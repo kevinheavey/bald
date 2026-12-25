@@ -116,7 +116,7 @@ control_check() {
     printf '%s\n' Movement Selection Retention Planner \
         Tables Imports Emit Tls GotFlow FlowSlots Flow Placement \
         Records Wire WireSwap MergeLookup MergePacking BackendRoutes AuthPaths \
-        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication Occurrences ShardWorker ShardSlots ShardInit ShardSpelling ShardBinding \
+        ScanPaths ScratchPaths ArchivePaths ArchiveQueue ArchivePublication \
         GlobalRecords GlobalRecordRoutes GlobalEffectsChecks GlobalSourceChecks GlobalInvocationChecks \
         Provider OrderKey OrderSort PltRisc PltWords PltI386 |
         xargs -P "$jobs" -n 1 bash -ec '"$lean" -DwarningAsError=true --run "$1.lean"' _

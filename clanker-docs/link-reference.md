@@ -3830,9 +3830,9 @@ placements from the entry and relocation graph alone.
    allows workers to finish in any order. Two workers may both read
    zero and store one, or a worker may skip a byte already marked.
    Every completion order admits an execution and yields exactly the
-   set of accepted cells. [Compiler checks](../verification/aeneas/control/Occurrences.lean)
-   track initialization, lookup arguments, the relaxed load and
-   conditional store, and the key returned on each branch. The proof
+   set of accepted cells. [mark_exact](../verification/aeneas/SeenKeys.lean)
+   proves for the shipped function which key a name gets, and that its
+   byte is one afterwards. The proof
    assumes the workers finish before packing starts and models their
    observed actions without formalizing the Rust memory model.
 
@@ -4135,32 +4135,21 @@ placements from the entry and relocation graph alone.
    checks each file's mask before iterating its slice and supplies the
    same ordered comparisons to the allocation used by both writers.
 
-   The [compiled worker](../verification/aeneas/control/ShardWorker.lean)
-   carries the keyed count between ranges. Optional prefetches can
-   read later files' boundaries and occurrences before the mask test.
-   The check follows every prefetch path to the current file's mask
-   and checks both slice bounds, the keyed skip, the hash table call,
-   the local number store and the final per-shard limit. Reversed
-   branches and changes to those operands must fail the check.
+   [fit_exact](../verification/aeneas/SeenKeys.lean) proves the limit of
+   names in a shard. Tests cover that the worker carries the keyed count
+   between ranges and gives map entries and file IDs the same base.
 
-   The [table of a shard](../verification/aeneas/control/ShardSlots.lean)
-   gives map entries and file IDs the same shard base. The check
-   follows both range offsets and the optional lookahead. Only the
-   keyed branch reads a pointer at the suffix index. The other branch
-   loads the occurrence's local number. Both rebase and write through
-   the same file handle and index. The
+   [number_exact](../verification/aeneas/ShardTable.lean) proves which slot
+   a symbol has, that only a keyed name reads it, which number the name
+   gets and that the slot holds the global number afterwards. The
    [loop](../verification/aeneas/ShardWalk.lean) that visits every
    file and symbol is proved from the translated Rust.
 
-   In [resolve_symbol](../verification/aeneas/control/ShardBinding.lean),
-   Rust pairs the **absolute symbol index** with the compact file
-   number. The checker distinguishes this from the suffix index used
-   for publication. It checks the duplicate policy, extraction-order
-   test and closure arguments, and the separate COMMON size, alignment
-   and type. It follows the section cache write when the slot exists
-   and the selected source matches, and what a selection displaces.
+   In `resolve_symbol`, Rust pairs the **absolute symbol index** with the
+   compact file number, not with the suffix index used for publication.
    [SymbolStep](../verification/aeneas/SymbolStep.lean) proves what the
-   function does to a global in both modes.
+   function does to a global in both modes. Tests cover what it notes
+   besides: the section that was selected and what a selection displaces.
 
    [Counting one shard](../verification/aeneas/LinkKeyCensus.lean)
    in the permutation of distinct spellings gives the actual sum of
@@ -4221,9 +4210,9 @@ placements from the entry and relocation graph alone.
    records that distinction for every row in order. Given coverage of
    all local IDs and consistent payloads for repeated IDs, the [final
    prefix](../verification/aeneas/LinkReadyFinish.lean) is the whole
-   region, in local ID order. The [compiled caller](../verification/aeneas/control/ShardInit.lean)
-   checks the region bounds, constructor, write, mark, later borrow
-   and length supplied to the unsafe prefix conversion.
+   region, in local ID order. [FirstWrites](../verification/aeneas/FirstWrites.lean)
+   proves the same of the shipped functions that write, mark, borrow
+   and hand out the globals.
 
    For an original occurrence, the [name reconstruction](../verification/aeneas/LinkReadyOriginal.lean)
    uses the stored length and absolute symbol number after publication.
@@ -4233,12 +4222,9 @@ placements from the entry and relocation graph alone.
    are safe. The empty case takes no slice of the string table. Reading
    the initialized global returns exactly the bytes of the selected
    input row even when the local number has replaced the confirmation hash.
-   The [compiled closure](../verification/aeneas/control/ShardSpelling.lean)
-   checks the empty constant and the separate side-table lookup for
-   wrapped names. For an original nonempty name, both ends of the
-   checked slice use the same `st_name`. The end adds the recorded length.
-   The check follows the returned slice and its metadata through both
-   reborrows. Only original names enter the reconstruction proof.
+   [name_exact](../verification/aeneas/ShardTable.lean) proves the same of
+   the shipped function, also for empty names and for the side table of
+   wrapped names. Only original names enter the reconstruction proof.
 
    [Initialization from selected files](../verification/aeneas/LinkReadyImage.lean)
    discharges the coverage and consistency conditions of the region

@@ -151,11 +151,12 @@ The theorems say what the loop returns, not that it never panics. They assume:
 * **For the table** (`Lawful`): the loop is generic over a trait that numbers a symbol and
   finds the global of that number. The laws say that both results depend only on the place
   of the symbol, and that a global changes only when the loop changes it. The
-  [real table](../crates/bald-resolve-walk/src/region.rs) uses atomics and uninitialized
-  memory, which do not translate. [ShardSlots](../verification/aeneas/control/ShardSlots.lean),
-  [ShardInit](../verification/aeneas/control/ShardInit.lean) and
-  [ShardSpelling](../verification/aeneas/control/ShardSpelling.lean) check its compiled code, and
-  [these proofs](link-reference.md) cover a model of the numbering and of the first writes.
+  [real table](../crates/bald-resolve-walk/src/region.rs) keeps them:
+  [ShardTable](../verification/aeneas/ShardTable.lean) proves that for the functions that number a
+  symbol and spell its name, and [FirstWrites](../verification/aeneas/FirstWrites.lean) for the
+  uninitialized memory of the globals. In their models, a read of memory that nothing wrote fails,
+  and a slot takes only the number that it should get. `Region` itself borrows its globals mutably and
+  does not translate. Its methods only hand their arguments on, which tests cover.
 
 GNU unique symbols are left out in LLD mode, which has rules of its own for them. In GNU mode they
 count as strong. What a report prints, and the cases in which `Clashes::report` stays silent, such as two equal absolute
