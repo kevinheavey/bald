@@ -25,7 +25,8 @@ structure Agrees (obj : GcFile τ) (old : ByteArray) (f : FileInfo) : Prop where
   rows : ∀ (si : Aeneas.Std.Usize) table rs, bald_gc_closure.bald_input_types.ObjectFile.relas_for obj si = .ok (.Ok table) → ScanSection.Reads table rs → ∀ sym,
     sym ≠ 0 → ((∃ r ∈ rs, ScanRows.symbolOf r = sym) ↔
       ∃ q ∈ f.sections.toList, q.relocations = true ∧ q.info = si.val ∧ sym ∈ Edited.symbolsOf old q)
-  facts : ∀ (si : Aeneas.Std.Usize) s, f.sections[si.val]? = some s → ∃ k : ScanRows.Facts,
+  /-- Only for the sections that GC reads. -/
+  facts : ∀ (si : Aeneas.Std.Usize) s, f.sections[si.val]? = some s → Edited.scanned s = true → ∃ k : ScanRows.Facts,
     bald_gc_closure.bald_gc_section_scan.section_facts obj si = .ok (k.pinned,k.frames,k.sframe) ∧
     (k.frames = true ↔ Edited.unwinds old f s = true ∨ ∃ w, Edited.called old f s = some w ∧ (LinkReserved.ascii ".eh_frame.").isPrefixOf w = true) ∧
     (k.sframe = true ↔ Edited.called old f s = some (LinkReserved.ascii ".sframe"))
@@ -79,7 +80,12 @@ theorem Tabled1.noted {file : GcFileId} {old : ByteArray} {f : FileInfo} {obj : 
   obtain ⟨si,si_⟩ : ∃ si : Aeneas.Std.Usize, si.val = s.index := ⟨Aeneas.Std.UScalar.cast .Usize (⟨BitVec.ofNat 32 s.index⟩ : Aeneas.Std.U32),by
     rw [Aeneas.Std.U32.cast_Usize_val_eq]; exact Nat.mod_eq_of_lt (by omega)⟩
   obtain ⟨words,c,g,targets,graph1,graph2,made⟩ := tab.prepared
-  obtain ⟨k,facts,frames,trace⟩ := tab.agrees.facts si s (by rw [si_]; exact low.2.1)
+  have on : Edited.scanned s = true := by
+    have : s.flags &&& 0x200082 ≠ 0 := fun zero => loaded (by
+      have := congrArg (· &&& 2) zero
+      simpa [Nat.and_assoc] using this)
+    simp [Edited.scanned,this]
+  obtain ⟨k,facts,frames,trace⟩ := tab.agrees.facts si s (by rw [si_]; exact low.2.1) on
   have plain' : k.frames = false := by
     rw [Bool.eq_false_iff]
     intro yes
@@ -90,11 +96,6 @@ theorem Tabled1.noted {file : GcFileId} {old : ByteArray} {f : FileInfo} {obj : 
     rw [Bool.eq_false_iff]
     intro yes
     exact bare _ (trace.mp yes) (.inl rfl)
-  have on : Edited.scanned s = true := by
-    have : s.flags &&& 0x200082 ≠ 0 := fun zero => loaded (by
-      have := congrArg (· &&& 2) zero
-      simpa [Nat.and_assoc] using this)
-    simp [Edited.scanned,this]
   have row := ordinary_row made.scanned si (by rw [si_,tab.agrees.count]; exact low.1) facts plain'
   rw [ite_eq_left ⟨(tab.agrees.readable _ s (by rw [si_]; exact low.2.1)).mpr on,trace'⟩] at row
   obtain ⟨table,rs,loads,reads,row⟩ := row
@@ -117,10 +118,15 @@ theorem Tabled1.source {file : GcFileId} {old : ByteArray} {f : FileInfo} {obj :
   have few := (numbered read ms).2.2
   obtain ⟨si,si_⟩ : ∃ si : Aeneas.Std.Usize, si.val = n := ⟨Aeneas.Std.UScalar.cast .Usize (⟨BitVec.ofNat 32 n⟩ : Aeneas.Std.U32),by
     rw [Aeneas.Std.U32.cast_Usize_val_eq]; exact Nat.mod_eq_of_lt (by omega)⟩
-  obtain ⟨k,facts,frames,trace⟩ := tab.agrees.facts si sec (by rw [si_]; exact at_)
   have empty (none_ : rowOf rows fin n = ∅) : False := by
     rw [none_] at mem
     exact mem
+  by_cases on : Edited.scanned sec = true
+  case neg => exact (empty (by
+    rw [← si_]
+    exact unread_row made.scanned si (by rw [si_,tab.agrees.count]; exact inside) fun yes =>
+      on ((tab.agrees.readable _ sec (by rw [si_]; exact at_)).mp yes))).elim
+  obtain ⟨k,facts,frames,trace⟩ := tab.agrees.facts si sec (by rw [si_]; exact at_) on
   cases frame : k.frames with
   | true => exact (empty (by rw [← si_]; exact tab.frames si sec (by rw [si_]; exact at_) (frames.mp frame))).elim
   | false =>
@@ -137,7 +143,6 @@ theorem Tabled1.source {file : GcFileId} {old : ByteArray} {f : FileInfo} {obj :
     rw [zero,tab.agrees.first] at target
     cases target
   obtain ⟨q,mq,rel,info,used⟩ := (tab.agrees.rows si table rs loads decoded _ some_).mp ⟨r,mr,rfl⟩
-  have on := (tab.agrees.readable _ sec at_).mp reads.1
   have plain : Edited.unwinds old f sec = false := by
     rw [Bool.eq_false_iff]
     intro yes
@@ -242,7 +247,7 @@ theorem Graphed.marking (h : Graphed τ raw us b graph) (fixed : Fixed raw) {gro
     (least : marks = LateMarks.Least (fun s t => Kept groups s t ∨ t ∈ leads graph s) (fun m => {t | ∃ s ∈ m, named s t}) first)
     (origin : ∀ s ∈ first, Origin raw us b words (spot s))
     (asked : ∀ file old f sym y n, Holds raw file old f → f.symbols[sym]? = some y → y.binding ≠ 0 →
-      (∃ w ∈ words, Edited.base y.name = Edited.base w) → Leads us b file sym n → Real us n → n.2 ≠ 0 → b.dropped n.1 n.2 ≠ true → ∃ s ∈ first, spot s = n)
+      (∃ w ∈ words, Edited.Renames w y.name) → Leads us b file sym n → Real us n → n.2 ≠ 0 → b.dropped n.1 n.2 ≠ true → ∃ s ∈ first, spot s = n)
     (pinned : ∀ n old f s called, Shows raw n old f s called → b.dropped n.1 n.2 ≠ true →
       (s.flags &&& 0x200000 ≠ 0 ∨ s.kind = 7 ∧ s.flags = 2 ∨ (LinkArrays.family called).isSome ∨ startup called s.flags = true) → ∃ s ∈ first, spot s = n)
     (swept : Swept (Loaded raw) (Dead (fun n => b.dropped n.1 n.2 = true) collectable (fun n => ∃ s ∈ marks, spot s = n) (Describes raw)) us live)

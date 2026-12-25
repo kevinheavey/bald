@@ -69,7 +69,7 @@ theorem Pinned.origin (h : Pinned raw dropped listed kept) {t : GcSection} (mem 
 structure Worded (raw : List ByteArray) (us : List (Parsed σ)) (b : Binding σ) (words : List (List Nat)) (defined : List Nat → Option GcSection)
     (selected : List Nat → List GcSection) : Prop where
   /-- The table of names has the global that the files' symbols of this name are bound to. -/
-  finds : ∀ file old f sym y n w, Holds raw file old f → f.symbols[sym]? = some y → y.binding ≠ 0 → w ∈ words → Edited.base y.name = Edited.base w →
+  finds : ∀ file old f sym y n w, Holds raw file old f → f.symbols[sym]? = some y → y.binding ≠ 0 → w ∈ words → Edited.Renames w y.name →
     Leads us b file sym n → Real us n → n.2 ≠ 0 → ∃ t, defined w = some t ∧ spot t = n
   found : ∀ w ∈ words ++ ["_init","_fini"].map LinkReserved.ascii, ∀ t, defined w = some t → ∃ file old f sym y, Holds raw file old f ∧
     f.symbols[sym]? = some y ∧ y.binding ≠ 0 ∧ Edited.base y.name = Edited.base w ∧ Leads us b file sym (spot t) ∧ Solid raw (spot t)
@@ -86,7 +86,7 @@ variable {defined : List Nat → Option GcSection} {selected : List Nat → List
 /-- `asked` in `Graphed.marking`. -/
 theorem Worded.first (h : Worded raw us b words defined selected) (all : ∀ w ∈ words, w ∈ asked) {file : Nat} {old : ByteArray} {f : FileInfo}
     {sym : Nat} {y : Objects.Symbol} {n : Place} (holds : Holds raw file old f) (row : f.symbols[sym]? = some y) (global : y.binding ≠ 0)
-    (word : ∃ w ∈ words, Edited.base y.name = Edited.base w) (leads : Leads us b file sym n) (real : Real us n) (nonzero : n.2 ≠ 0) :
+    (word : ∃ w ∈ words, Edited.Renames w y.name) (leads : Leads us b file sym n) (real : Real us n) (nonzero : n.2 ≠ 0) :
     ∃ t ∈ rootsOf defined selected asked, spot t = n := by
   obtain ⟨w,mem,spelled⟩ := word
   obtain ⟨t,found,is⟩ := h.finds file old f sym y n w holds row global mem spelled leads real nonzero

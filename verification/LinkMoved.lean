@@ -35,6 +35,24 @@ def touches (names : List ByteArray) (n : List Nat) : Bool :=
 /-- A name without its symbol version, which starts with `@`. -/
 def base (n : List Nat) : List Nat := n.takeWhile (· != 64)
 
+/-- Its version, for `foo@V` and `foo@@V`. -/
+def version (n : List Nat) : List Nat := (n.dropWhile (· != 64)).dropWhile (· == 64)
+
+/-- An edit can turn the name `n` into `t`: it gives a name without a version one, or makes a version the default. So `foo@V1` never becomes `foo`. -/
+def Renames (t n : List Nat) : Prop := base t = base n ∧ (version n = [] ∨ version t = version n)
+
+def renames (t n : List Nat) : Bool := base t == base n && (version n == [] || version t == version n)
+
+theorem renames_iff {t n : List Nat} : renames t n = true ↔ Renames t n := by simp [renames,Renames]
+
+@[refl] theorem Renames.refl (n : List Nat) : Renames n n := ⟨rfl,.inr rfl⟩
+
+theorem Renames.trans {t m n : List Nat} (one : Renames m n) (two : Renames t m) : Renames t n := by
+  refine ⟨two.1.trans one.1,one.2.elim .inl fun same => ?_⟩
+  rcases two.2 with none_ | next
+  · exact .inl (same.symm.trans none_)
+  · exact .inr (next.trans same)
+
 /-- The name of a group, without a version. -/
 def signature (b : ByteArray) (f : FileInfo) (s : Section) : Option (List Nat) :=
   (f.symbols[s.info]?).bind fun x => match LinkObjects.groupName b f x with
@@ -78,8 +96,8 @@ structure Moved (wrap : List ByteArray) (b new : ByteArray) (f g : FileInfo) (pl
     -- `--wrap` gives a reference another name. If the file has an entry with that name, one of the two takes the place of the other.
     -- It is strong if one of them is, unless it is a definition.
     (touches wrap s.name = true ∧ ¬ Lasts f s.sect ∧ s.binding ≠ 0 ∧ t.binding ≠ 0 ∧ (¬ Lasts g t.sect → s.binding = 1 → t.binding = 1)))
-  /-- A name can get another version, or its first one. For the names with `--wrap` see `Named`. -/
-  names : wrap = [] → ∀ i s t, Global f i s → g.symbols[symbol i]? = some t → base t.name = base s.name
+  /-- A name can get its first version. For the names with `--wrap` see `Named`. -/
+  names : wrap = [] → ∀ i s t, Global f i s → g.symbols[symbol i]? = some t → Renames t.name s.name
   rises : wrap = [] → ∀ i j s t, Global f i s → Global f j t → i < j → symbol i < symbol j
   /-- The edits add no global symbol. -/
   onto_symbols : wrap = [] → ∀ k t, Global g k t → ∃ i s, Global f i s ∧ symbol i = k
@@ -137,7 +155,7 @@ def groupsBy (wrap : List ByteArray) (place : Nat → Nat) (b new : ByteArray) (
 /-- The global symbols are the same ones in the same order. -/
 def globalsBy (symbol : Nat → Nat) (f g : FileInfo) : Bool :=
   (globals f).map symbol == globals g &&
-    (globals f).all fun i => (f.symbols[i]?).all fun s => (g.symbols[symbol i]?).all fun t => base t.name == base s.name
+    (globals f).all fun i => (f.symbols[i]?).all fun s => (g.symbols[symbol i]?).all fun t => renames t.name s.name
 
 /-- `a` is the table of new numbers of the sections, and `symbol` gives those of the symbols. -/
 def movedBy (wrap : List ByteArray) (a : Array Nat) (symbol : Nat → Nat) (b new : ByteArray) (f g : FileInfo) : Bool :=
@@ -230,12 +248,12 @@ theorem movedBy_sound {wrap : List ByteArray} {a : Array Nat} {symbol : Nat → 
     simp only [List.isEmpty_nil,Bool.not_true,Bool.false_or,Bool.and_eq_true] at globals_
     exact followsBy_sound globals_.2
   have globals_ (none_ : wrap = []) : (globals f).map symbol = globals g ∧ ∀ i ∈ globals f, ∀ s, f.symbols[i]? = some s →
-      ∀ t, g.symbols[symbol i]? = some t → base t.name = base s.name := by
+      ∀ t, g.symbols[symbol i]? = some t → Renames t.name s.name := by
     subst none_
     rw [List.isEmpty_nil,Bool.not_true,Bool.false_or,Bool.and_eq_true] at globals_
     have globals_ := globals_.1
     unfold globalsBy at globals_
-    simpa only [List.isEmpty_nil,Bool.not_true,Bool.false_or,Bool.and_eq_true,beq_iff_eq,List.all_eq_true,Option.all_eq_true] using globals_
+    simpa only [List.isEmpty_nil,Bool.not_true,Bool.false_or,Bool.and_eq_true,beq_iff_eq,List.all_eq_true,Option.all_eq_true,renames_iff] using globals_
   unfold sectionsBy at ok
   simp only [Bool.and_eq_true,List.all_eq_true,List.mem_filter,Option.any_eq_true,Bool.or_eq_true,beq_iff_eq,
     decide_eq_true_eq,and_imp,List.mem_range,Std.HashSet.contains_ofList,List.contains_iff_mem,List.mem_map] at ok
@@ -362,7 +380,7 @@ theorem untouched (n : List Nat) : touches [] n = false := by simp [touches]
 
 /-- Without `--wrap` a global symbol stays one. -/
 theorem Moved.global {b new : ByteArray} {f g : FileInfo} {place symbol : Nat → Nat} (m : Moved [] b new f g place symbol) {i : Nat} {s}
-    (h : Global f i s) : ∃ t, Global g (symbol i) t ∧ base t.name = base s.name := by
+    (h : Global f i s) : ∃ t, Global g (symbol i) t ∧ Renames t.name s.name := by
   obtain ⟨t,there,same⟩ := m.symbols i s h.1
   refine ⟨t,⟨there,?_⟩,m.names rfl i s t h there⟩
   rcases same with ⟨info,_⟩ | ⟨no,_⟩
@@ -508,7 +526,7 @@ theorem Moved.trans {b c d : ByteArray} {f g h : FileInfo} {p q u v : Nat → Na
       · rw [untouched] at no; cases no
   · subst none_
     obtain ⟨m,gm,name_⟩ := one.global gi
-    exact (two.names rfl _ m t gm there).trans name_
+    exact name_.trans (two.names rfl _ m t gm there)
   · subst none_
     obtain ⟨m,gm,_⟩ := one.global gi
     obtain ⟨m',gm',_⟩ := one.global gj

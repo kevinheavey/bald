@@ -814,6 +814,8 @@ OneGroup	gc-closure	gc-unwind:src/conditional.rs	let changed = activated || !fou
 SharedGroup	gc-closure	gc-unwind:src/conditional.rs	vec![false; groups[shared]	vec![true; groups[shared]	some [1,100,2,200,100]	some [1,100]	ConditionalEdges	fixpoint_exact
 LateSteps	gc-closure	gc-unwind:src/late.rs	marks = settle(marks, groups, shared, named);	marks = fixpoint(marks, groups, shared);	some [200,100,5,200,100]	some [200,100,5,100]	LateMarks	mark_late_exact
 LateRoot	gc-closure	gc-unwind:src/late.rs	worklist.len() > before;	worklist.len() > before + 1;	some [2,200,100]	some [2]	MarkOrder	marking_exact
+NotedClass	gc-closure	section-class:src/lib.rs	class |= Self::EH_FRAME;	class |= Self::SFRAME;	some [(true,some (false,true,false)),(true,some (true,false,false))]	some [(true,some (false,false,true)),(true,some (true,false,false))]	ClassFacts	noted_exact
+NotedClass.note	gc-closure	section-class:src/lib.rs	if shdr.sh_flags & bald_elf_types::SHF_GROUP == 0 {	if shdr.sh_flags & bald_elf_types::SHF_GROUP != 0 {	some [(true,some (false,true,false)),(true,some (true,false,false))]	some [(true,some (false,true,false)),(false,some (true,true,false))]	ClassFacts	noted_exact
 NewName	resolve-assign	resolve-types:src/lib.rs	let g = globals.len() as u32;	let g = globals.len() as u32 + 1;	some (1, 2)	some (2, 2)	AssignedNames	interned
 DefinedNumber	resolve-assign	src/lib.rs	Definition::Absolute { value, size: 0,	Definition::Absolute { value, size: 1,	some (5, 0)	some (5, 1)	AssignedNames	numbers_exact
 MarkedName	resolve-assign	src/lib.rs	Some(StrongReference::Forced)	Some(StrongReference::Expression)	some [1]	some [2]	AssignedNames	forced_exact
