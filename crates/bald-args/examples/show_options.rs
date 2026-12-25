@@ -84,10 +84,14 @@ fn main() {
         }
     }
     // A dynamic list alone says which names stay open to other modules.
+    // So does any other list with -Bsymbolic-functions, unless data stays open.
+    let listed = dynamic.dynamic_list.is_some() && !dynamic.dynamic_data;
     let binding = match (dynamic.bsymbolic, dynamic.dynamic_list_symbolic) {
         (_, true) | (Bsymbolic::All, false) => "all",
         (Bsymbolic::Off, false) => "none",
+        (Bsymbolic::Functions, false) if listed => "all",
         (Bsymbolic::Functions, false) => "functions",
+        (Bsymbolic::NonWeakFunctions, false) if listed => "non-weak",
         (Bsymbolic::NonWeak, false) => "non-weak",
         (Bsymbolic::NonWeakFunctions, false) => "non-weak-functions",
     };
