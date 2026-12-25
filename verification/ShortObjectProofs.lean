@@ -169,7 +169,7 @@ theorem readSymbol_parts (b : ByteArray) (p : Nat) : Format.readSymbol {} b p =
   simp only [Format.readSymbol,usual_number]
   rfl
 
-private theorem singled (st : Relr.Elf.Objects.Section) (g : Relr.Elf.Objects.Section → Except String FileInfo)
+theorem singled (st : Relr.Elf.Objects.Section) (g : Relr.Elf.Objects.Section → Except String FileInfo)
     (e : Array Relr.Elf.Objects.Section → Except String FileInfo) :
     Format.readInfo.match_6 (motive := fun _ => Except String FileInfo) ⟨[st]⟩ g e = g st := rfl
 
