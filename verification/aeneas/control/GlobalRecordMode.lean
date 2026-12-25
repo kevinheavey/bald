@@ -38,17 +38,17 @@ def request (caller prepare : Table) : Bool :=
     (0,"_12",.use (.copy "_1.strip_all" .bool)),
     (0,"_13",.use (.copy "_1.emit_relocs" .bool)),
     (0,"_23",.use (.copy "_1.incremental_recording" .bool)),
-    (334,"_708",.use (.copy "_615" .bool)),
-    (334,"_709",.use (.copy "_617" .bool))] &&
-  fields layout_prep 395 "_0" prepare [
-    (12,"emit_symtab",.move "_708" .bool),(13,"record_origins",.move "_709" .bool)]
+    (339,"_724",.use (.copy "_631" .bool)),
+    (339,"_725",.use (.copy "_633" .bool))] &&
+  fields layout_prep 400 "_0" prepare [
+    (12,"emit_symtab",.move "_724" .bool),(13,"record_origins",.move "_725" .bool)]
 
 private def stop (pc : Nat) (name : String) (atPC : Nat) : Option Output :=
   if atPC == pc then some (.place name) else none
 
 def prep (g : Graph) (place : String) :=
   project g {
-    entry := 292, stop := stop 298 place
+    entry := 297, stop := stop 303 place
     inputs := [("_12",.input "strip"),("_13",.input "relocs"),("_23",.input "incremental")] }
 
 private def external (pc : Nat) (w : Write) : Option Expr :=
@@ -136,8 +136,8 @@ def routed (general direct quiet : Bool) : Expr :=
 
 theorem prepared : request data_fn_assign data_fn_prepare = true := by decide +kernel
 theorem identified : tests data_fn_assign = true := by decide +kernel
-theorem emit_eq : prep bool_fn_prepare "_615" = some emitFlag := by decide +kernel
-theorem origins_eq : prep bool_fn_prepare "_617" = some originFlag := by decide +kernel
+theorem emit_eq : prep bool_fn_prepare "_631" = some emitFlag := by decide +kernel
+theorem origins_eq : prep bool_fn_prepare "_633" = some originFlag := by decide +kernel
 theorem relax_eq : relaxing bool_fn_assign = some relaxed := by decide +kernel
 theorem static_eq : plain bool_fn_assign = some staticRecords := by decide +kernel
 theorem direct_eq : fast bool_fn_assign = some directRecords := by decide +kernel
