@@ -2313,7 +2313,9 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   [FrameObject](../verification/aeneas/FrameObject.lean) has an object file of 688 bytes that the reference accepts. By `gathers`
   ([FrameCollectedWitness](../verification/aeneas/FrameCollectedWitness.lean)), the hypotheses of `reference_records` hold together for it. By `collected_written`
   ([FrameServedWitness](../verification/aeneas/FrameServedWitness.lean)), so do those of `found` and `threads_exact`, for the records that the collector returned.
-  There is no such example yet for `joined` and the other theorems that give `Writer`, so what they assume of layout and the stages could still contradict itself.
+  By `shipped` and `delivers` ([FrameShippedWitness](../verification/aeneas/FrameShippedWitness.lean)), `Shipped` holds for a stage that runs `write_eh_frame` on this
+  link, and the stage writes the record and its index into a file of zeros as `FrameClaims.Stored` asks.
+  There is no such example yet for `joined` and the other theorems that give `Writer`, so what they assume of the other stages could still contradict itself.
 - [FrameInputs](../verification/aeneas/FrameInputs.lean): the FDEs that the reference takes from the inputs satisfy
   `Regular` when they all follow one shared CIE, as they do in Bald's output.
 - [FrameCovers](../verification/aeneas/FrameCovers.lean): each of these FDEs lies in one live, executable
