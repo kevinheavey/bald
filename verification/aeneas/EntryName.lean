@@ -25,8 +25,7 @@ private theorem named (e : EntryPoint) (symbol : Str) (valid : symbol.utf8.IsVal
     rw [make]
     simp only [bind_ok,bind_tc_ok]
   · unfold EntryPoint.as_bytes
-    rw [text]
-    simp [core.str.Str.as_bytes]
+    exact view
 
 /-- An option replaces whatever chose the entry before, and keeps every byte of its operand. For LLD's `-e`, an
 empty operand restores the driver's default. -/
@@ -50,8 +49,8 @@ theorem cli (e : EntryPoint) (symbol : Str) (valid : symbol.utf8.IsValidUTF8) (l
 theorem shown : Entry .DriverDefault (toStr "_start") false false ∧ Entry .ScriptFallback (toStr "start") false false ∧
     ∀ symbol, EntryPoint.as_bytes (.Script symbol) = ok (alloc.vec.Vec.deref symbol) ∧ EntryPoint.explicit (.Script symbol) = ok false ∧
       EntryPoint.from_script (.Script symbol) = ok true ∧ EntryPoint.requested (.Script symbol) = ok true := by
-  refine ⟨⟨?_,rfl,rfl,rfl,rfl⟩,⟨?_,rfl,rfl,rfl,rfl⟩,fun _ => ⟨rfl,rfl,rfl,rfl⟩⟩ <;>
-    simp [EntryPoint.as_bytes,EntryPoint.text,core.str.Str.as_bytes]
+  refine ⟨⟨?_,?_,rfl,rfl,rfl⟩,⟨?_,?_,rfl,rfl,rfl⟩,fun _ => ⟨rfl,rfl,rfl,rfl⟩⟩ <;>
+    simp [EntryPoint.as_bytes,EntryPoint.text,DEFAULT_ENTRY,FALLBACK_ENTRY,core.str.Str.as_bytes]
 
 #print axioms cli
 #print axioms shown
