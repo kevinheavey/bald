@@ -2327,8 +2327,8 @@ opaque = ["crate::starts_apart", "crate::script_note_contiguous"]
 # Only links without a script and without `--section-start` are proved, and those call neither function.
 models = { "bald_script_sections.Sections" = "Unit", script_note_contiguous = "fail", starts_apart = "fail" }
 cases = "NoteGroupCases"
-uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "output-notes", "layout-default-addresses", "layout-bin-serial"]
-modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["gathered", "inside"], LayoutNotes = ["near", "passed"], LayoutLeads = ["seated", "leads"], LayoutOrdinary = ["claimed"], LayoutExample = ["applies"], BinRooms = ["finished", "linked", "styled"] }
+uses = ["layout-segments", "output-apply-types", "layout-builtin-step", "output-notes", "layout-default-addresses", "layout-bin-serial", "layout-segment-numbers", "layout-section-overlap", "layout-assign-finish"]
+modules = { Straight = [], LoopRun = [], NoteGroups = ["grouped"], NoteStage = ["gathered", "inside"], LayoutNotes = ["near", "passed"], LayoutLeads = ["seated", "leads"], LayoutOrdinary = ["claimed"], LayoutExample = ["applies"], LayoutHanded = ["segments_on", "paged", "room", "notes_on"], BinRooms = ["finished", "linked", "styled"] }
 
 # From the relocations that name something undefined to the error that ends the link. What a message says stays arbitrary, and so
 # does the order of the messages in LLD mode.
