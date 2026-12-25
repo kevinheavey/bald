@@ -489,11 +489,13 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   records that the reference decodes, and their largest symbol, as [compact](../verification/aeneas/CrelCompact.lean) or
   [full](../verification/aeneas/CrelRows.lean) rows. [CrelAddends](../verification/aeneas/CrelAddends.lean): if a table has no addends, it
   reads them from the section as `implicitWord` does.
-* `indexed`: the rows of the global names [are proved](../verification/aeneas/ObjectNames.lean). So are the section groups: [object_file_groups](../verification/aeneas/GroupTables.lean) says that
+* `indexed`: the rows of the global names [are proved](../verification/aeneas/ObjectNames.lean). The hash of a name is part of the parser's
+  translation. It exists for [a name of any length](../verification/aeneas/NameTotal.lean) and depends on nothing but its bytes and the keys of the link
+  ([names_hold](../verification/aeneas/ParseIndexed.lean)). So are the section groups: [object_file_groups](../verification/aeneas/GroupTables.lean) says that
   Bald keeps the groups that the reference reads, in their order, with their members, flag and signature hash, for a file under
   4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. If a relink cache or an archive scan supplies the rows, two things are assumed. `CacheHolds`: the cache returns
   what the parser would compute. It knows a file by its size and by hashes of its symbols and section names, so this cannot hold
-  for two files whose hashes agree by chance. `Scanned`: the rows that a member brings from
+  for two files whose hashes agree by chance. A link without a relink cache does not need this (`CacheHolds.keyless`). `Scanned`: the rows that a member brings from
   the scan of its archive come from a scan of the same symbols and names with the same keys, and only flags were changed afterwards. That such
   a scan gives each global [the length and hashes of its name](../verification/aeneas/ArchiveRows.lean) is proved, which gives `ScanHolds`. The code
   around the loop, `scan_native_symbols` in `bald-input-scan`, is not translated.
@@ -509,29 +511,32 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   section, the decoder returns as many bytes as the header says, and fails only for a stream that the reference refuses too. The
   rest is proved: the CREL decoders refuse only [tables](../verification/aeneas/CrelReturns.lean) and
   [addends](../verification/aeneas/CrelWords.lean) that the reference refuses, and [the check of the rows](../verification/aeneas/RowCheck.lean)
-  fails only for a row behind the section or with a symbol that does not exist. `Texts` assumes that `nul_len` finds the first zero byte.
+  fails only for a row behind the section or with a symbol that does not exist. If it succeeds, there is no such row (`checked_rows`).
+  The end of a name is the first zero byte: a model of `nul_len` says so, and [SimdScan](../verification/aeneas/SimdScan.lean) proves it for both versions of that function.
   [ContentsRefuse](../verification/aeneas/ContentsRefuse.lean) proves it for `parse_for_link`, which decompresses sections. `Restores` has what it
-  assumes: the zlib decoder fails only for a stream that the reference cannot expand to at most 4 GiB either, the check of streams that are kept
-  for later finds one of these, and the parallel path for large files fails for a reason of the serial one. Bald also refuses a size
+  assumes: the zlib decoder fails only for a stream that the reference cannot expand to at most 4 GiB either, a stream that is kept
+  for later and fails is one of these too, and the parallel path for large files fails for a reason of the serial one. Bald also refuses a size
   that a stream cannot reach. That the reference reaches no such size [is proved](../verification/LinkZlibBound.lean). [ClassRefuses](../verification/aeneas/ClassRefuses.lean): `classify_object` fails only for a link order past the
   table. `Chunked` assumes the same of `classify_chunks`, which does it in parallel for objects with many sections.
-  [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB the parser does not panic and its loops end.
-  Functions that are not translated are assumed to return too. `Quiet` lists 26 facts about them, for all arguments or for a name
-  inside the table; this was checked by reading them. They are about reading flags and caches of the link, name hashes, the `@`
-  search, one error message, the zero-byte search, one decoder of compressed sections, turning a slice for big-endian addends, the walk over the rows of a table and the search for a table with a bad row, sizes of types and
-  casts of slices. Slices have no address in the
+  [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB without the marks of a converted file, the parser does not panic and its loops end.
+  Functions that are not translated are assumed to return too. `Quiet` lists what is needed of them, for all arguments or for a name
+  inside the table; this was checked by reading them. Every link meets these: reading flags and hash keys of the link, the byte search
+  for `@`, the size of the thread pool, sizes of types, casts and the address of a slice. Others are only for some links: the relink cache,
+  the classifier of a version script, one decoder of compressed sections and one error message. The parallel searches in objects with over
+  4 MiB of names or 65,536 relocations are proved. Slices have no address in the
   translation, so `cast` also assumes that the parser has aligned the bytes, which `aligned_copy` does. The conversion from
   ELF32, the search for PowerPC TOC relocations and the checks for files of 4 GiB are not called for these files.
   [ReturnsRelocations](../verification/aeneas/ReturnsRelocations.lean) proves it for the relocation reader. `QuietTables` has what
-  it needs besides: the decoder for tables converted from ELF32 returns, with at most a row for each byte, and so do the size of a
-  record, one setting of the link, a test for a second symbol table and the constructor of a slot.
+  it needs besides: one setting of the link and the constructor of a slot.
   [ClassReturns](../verification/aeneas/ClassReturns.lean) proves it for `classify_object`. `QuietClasses` assumes it of `classify_chunks`,
-  of the choice of the size of a chunk, of the search for string tables of stabs and of the function that guesses the output section.
+  of the function that guesses the output section, and that Rayon has at most 65,535 threads.
   [ContentsReturns](../verification/aeneas/ContentsReturns.lean) proves it for `parse_for_link`. `QuietContents` assumes it of the decoder, the
   parallel path, the table of new contents and the settings of the link. In the translation `with_context` keeps no message, so the code that
   writes messages is not covered. [ReturnsMembers](../verification/aeneas/ReturnsMembers.lean) proves it for the size
   estimate of section groups and the test for an object with a single function.
-  The last assumption is that a relink cache has a row for each global.
+  [SectionSizes](../verification/aeneas/SectionSizes.lean) proves that the table of short sizes, which later steps read in place
+  of the headers, has the size of each section, or 65535 for a longer one (`sizes_yields`).
+  The last assumption is that a relink cache has a row for each global. A link without one does not need it (`keyless_rows`).
   [The list of reasons](../verification/LinkReferenceMalformed.lean) agrees with
   Bald on objects with one damaged field ([test](../verification/link_reference_malformed.py)). Only `huge` is untested, since it
   needs a file of 4 GiB. On 2026-12-23, 24,467 such files were also given to GNU ld and LLD. Both accept some that Bald refuses,

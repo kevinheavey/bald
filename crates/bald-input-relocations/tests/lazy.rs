@@ -57,3 +57,22 @@ fn malformed_tables_fail_on_use() {
     assert!(lazy.scratch().is_err());
     assert!(lazy.decoded().is_err());
 }
+
+#[test]
+fn concurrent_first_retained_users_publish_one_stable_arena_view() {
+    let storage = LinkStorage::new();
+    let lazy = LazyRelocations::new(&storage, 1, LazyEncoding::Crel(CrelTable::parse(TABLE).unwrap()));
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                scope.spawn(|| {
+                    let rows = lazy.decoded().unwrap();
+                    assert_eq!(fields(*rows), [(0, 2, 4, -4), (4, 1, 4, -4), (72, 1, 1, 4)]);
+                    std::ptr::from_ref(rows) as usize
+                })
+            })
+            .collect();
+        let addresses: Vec<_> = handles.into_iter().map(|handle| handle.join().unwrap()).collect();
+        assert!(addresses.iter().all(|address| *address == addresses[0]));
+    });
+}

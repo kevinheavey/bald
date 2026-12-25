@@ -125,34 +125,43 @@ fn a_second_definition_that_the_link_collects_is_refused() {
     }
 }
 
-/// Nothing defines a name, and only code that the link collects refers to it strongly. That is no error until an edit
-/// adds a weak reference in code that the link keeps.
+/// Nothing defines a name, and only code that the link collects or `-u` refers to it strongly. That is no error until an
+/// edit adds a weak reference in code that the link keeps.
 #[test]
 fn a_weak_reference_beside_a_collected_strong_one_is_refused() {
     skip_unless!(available("gcc"), "skipping: gcc not available");
-    let temp = gnu_dir();
-    let dir = temp.path();
-    bald_as(dir, "ld.lld");
-    let compile = |name: &str, text: &str| {
-        std::fs::write(dir.join(name), text).unwrap();
-        assert!(gcc(dir, &["-O1", "-fPIE", "-ffunction-sections", "-c", name]).status.success());
-    };
-    let bin = format!("-B{}", dir.display());
-    let link = || {
-        let inputs = ["-pie", &bin, "-fuse-ld=lld", "-Wl,--gc-sections,--incremental,--no-fork,--stats"];
-        gcc(dir, &[&inputs[..], &["main.o", "other.o", "value.o", "-o", "out"]].concat())
-    };
-    compile("main.c", MAIN);
-    compile("other.c", "int absent(void);\nint unused(void) { return absent(); }\nint other(void) { return 3; }\n");
-    for body in ["1", "2"] {
-        compile("value.c", &format!("int value(void) {{ volatile int x = {body}; return x; }}\n"));
+    let collected = "int absent(void);\nint unused(void) { return absent(); }\n";
+    let cases =
+        [("lld", "--gc-sections", collected, "undefined symbol"), ("bfd", "-u,absent", "", "undefined reference")];
+    for (linker, option, unused, error) in cases {
+        let temp = gnu_dir();
+        let dir = temp.path();
+        bald_as(dir, &format!("ld.{linker}"));
+        let compile = |name: &str, text: &str| {
+            std::fs::write(dir.join(name), text).unwrap();
+            assert!(gcc(dir, &["-O1", "-fPIE", "-ffunction-sections", "-c", name]).status.success());
+        };
+        let bin = format!("-B{}", dir.display());
+        let link = || {
+            let options = format!("-Wl,{option},--incremental,--no-fork,--stats");
+            let inputs = ["-pie", &bin, &format!("-fuse-ld={linker}"), &options];
+            gcc(dir, &[&inputs[..], &["main.o", "other.o", "value.o", "-o", "out"]].concat())
+        };
+        compile("main.c", MAIN);
+        compile("other.c", &format!("{unused}int other(void) {{ return 3; }}\n"));
+        for body in ["1", "2"] {
+            compile("value.c", &format!("int value(void) {{ volatile int x = {body}; return x; }}\n"));
+            let output = link();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        }
+        compile(
+            "value.c",
+            "__attribute__((weak)) int absent(void);\nint value(void) { return absent ? absent() : 3; }\n",
+        );
         let output = link();
-        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success() && stderr.contains(error), "{linker}\n{stderr}");
     }
-    compile("value.c", "__attribute__((weak)) int absent(void);\nint value(void) { return absent ? absent() : 3; }\n");
-    let output = link();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success() && stderr.contains("undefined symbol: absent"), "{stderr}");
 }
 
 /// As ld.lld, a link fails if nothing defines a name that its version script lists, also if it had collected the
@@ -469,4 +478,100 @@ fn a_library_that_a_script_names_as_needed_goes_with_the_last_reference_ahead_of
     ];
     let objects = ["main.o", "value.o", "-Wl,--no-as-needed", "-L.", "-lshared", "other.o"];
     refused_after("ld.bfd", &objects, &versions, "offered", dir);
+}
+
+/// Each case gives the libraries and objects in order, and what the edited objects say before and after. The edit makes
+/// `value.o` ask for `offered`, which `libone.so` is the first to define: the full link takes that library.
+#[test]
+fn a_new_reference_takes_the_first_library_that_defines_the_name() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let asks = |value: u32| format!("int offered(void);\nint other(void) {{ return offered() + {value}; }}\n");
+    let plain = |value: u32| format!("int more(void);\nint value(void) {{ return more() + {value}; }}\n");
+    let both = "int more(void), offered(void);\nint value(void) { return more() + offered(); }\n".to_string();
+    // An object behind the library asked for the name already, and is edited too. Another object defines it.
+    let behind = (
+        vec!["main.o", "value.o", "./libtwo.so", "./libone.so", "other.o", "keep.o"],
+        [(plain(1), asks(1)), (plain(2), asks(1)), (both.clone(), asks(2))],
+    );
+    // An object behind the libraries has the name from the second one, which is taken already.
+    let taken = (
+        vec!["main.o", "value.o", "./libone.so", "./libtwo.so", "other.o"],
+        [(plain(1), asks(1)), (plain(2), asks(1)), (both, asks(1))],
+    );
+    for (inputs, versions) in [behind, taken] {
+        let temp = gnu_dir();
+        let dir = temp.path();
+        bald_as(dir, "ld.bfd");
+        let two = if inputs.contains(&"keep.o") { "" } else { "int offered(void) { return 5; }\n" };
+        for (name, text) in [("one", "int offered(void) { return 2; }\n"), ("two", two)] {
+            let text = format!("{text}int {}(void) {{ return 1; }}\n", if name == "one" { "spare" } else { "more" });
+            std::fs::write(dir.join("shared.c"), text).unwrap();
+            assert!(gcc(dir, &["-shared", "-fPIC", "shared.c", "-o", &format!("lib{name}.so")]).status.success());
+        }
+        compile(dir, "main.c", MAIN);
+        compile(dir, "keep.c", "int offered(void) { return 9; }\n");
+        let bin = format!("-B{}", dir.display());
+        let link = |more: &[&str], out: &str| {
+            let options = ["-pie", &bin, "-fuse-ld=bfd", "-Wl,--as-needed", "-o", out];
+            let output = gcc(dir, &[&options[..], more, &inputs].concat());
+            let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+            assert!(output.status.success(), "{stderr}");
+            let image = std::fs::read(dir.join(out)).unwrap();
+            let needs =
+                ["libone.so", "libtwo.so"].map(|name| image.windows(name.len()).any(|at| at == name.as_bytes()));
+            (needs, stderr)
+        };
+        for (at, (value, other)) in versions.iter().enumerate() {
+            compile(dir, "value.c", value);
+            compile(dir, "other.c", other);
+            let (patched, stats) = link(&["-Wl,--incremental,--stats"], "out");
+            let (fresh, _) = link(&[], "fresh");
+            assert_eq!(fresh, [at == 2, true], "the fresh link {at} of {inputs:?}");
+            assert_eq!(patched, fresh, "{at} of {inputs:?}\n{stats}");
+            assert_eq!(stats.contains("bald: patch-link"), at == 1, "{at} of {inputs:?}\n{stats}");
+        }
+    }
+}
+
+/// To GNU ld an object behind a library given under `--as-needed` does not have it named, and asks the next one that
+/// has the name. An edit that asks ahead of the library brings it in, whether the object behind it still asks or not.
+#[test]
+fn a_library_comes_with_the_first_reference_ahead_of_it() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    for still in [true, false] {
+        let temp = gnu_dir();
+        let dir = temp.path();
+        bald_as(dir, "ld.bfd");
+        for (name, text) in [
+            ("first", "int offered(void) { return 100; }\n"),
+            ("second", "int offered(void) { return 200; }\nint kept(void) { return 0; }\n"),
+        ] {
+            let source = format!("{name}.c");
+            std::fs::write(dir.join(&source), text).unwrap();
+            let output = gcc(dir, &["-shared", "-fPIC", &source, "-o", &format!("lib{name}.so")]);
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+        }
+        compile(dir, "main.c", MAIN);
+        let asks = "int offered(void);\nint kept(void);\nint other(void) { return offered() + kept(); }\n";
+        compile(dir, "other.c", asks);
+        let bin = format!("-B{}", dir.display());
+        let link = |more: &[&str], out: &str| {
+            let objects = ["main.o", "value.o", "-Wl,--as-needed", "./libfirst.so", "other.o", "./libsecond.so"];
+            let output = gcc(dir, &[&["-pie", &bin, "-fuse-ld=bfd"], &objects[..], more, &["-o", out]].concat());
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+            let output = Command::new(dir.join(out)).current_dir(dir).output().unwrap();
+            String::from_utf8(output.stdout).unwrap()
+        };
+        for (value, expected) in [("1", "201\n"), ("2 + 3 * 7", "223\n")] {
+            compile(dir, "value.c", &format!("int value(void) {{ return {value}; }}\n"));
+            assert_eq!(link(&["-Wl,--incremental"], "out"), expected);
+        }
+        compile(dir, "value.c", "int offered(void);\nint value(void) { return offered() + 3; }\n");
+        if !still {
+            compile(dir, "other.c", "int kept(void);\nint other(void) { return kept(); }\n");
+        }
+        let expected = if still { "203\n" } else { "103\n" };
+        assert_eq!(link(&[], "fresh"), expected);
+        assert_eq!(link(&["-Wl,--incremental"], "out"), expected, "the object behind still asks: {still}");
+    }
 }

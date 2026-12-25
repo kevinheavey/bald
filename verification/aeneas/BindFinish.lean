@@ -36,7 +36,7 @@ theorem Same.once {a b : Assign.Definition} {c : Undef.Definition} (h : Same a c
   rename_i s t f g u i j
   cases s; cases u; simp_all
 
-variable {σ τ ρ : Type} [bald_resolve_assign.Foreign σ] [bald_resolve_bind_undefined.Foreign τ] [bald_resolve_walk.Foreign ρ]
+variable {σ τ ρ : Type} [bald_resolve_assign.Foreign σ] [bald_resolve_bind_undefined.Foreign τ] [bald_resolve_bind_undefined.Calls τ] [bald_resolve_walk.Foreign ρ]
   [bald_resolve_assign.Calls σ]
 
 /-- One global in both translations. -/

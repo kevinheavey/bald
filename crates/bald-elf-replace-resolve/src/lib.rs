@@ -99,7 +99,7 @@ pub fn resolve<'a>(
             bald_input_name::name_confirm(options.name_keys, name),
         )
     };
-    let exported = if options.lld || !machine.exported_thread_slots() {
+    let exported = if options.lld || !machine.exported_thread_slots() || !loaded(image, options) {
         FxHashMap::default()
     } else {
         exported_thread_locals(par, image, objects, machine)
@@ -493,6 +493,13 @@ fn indirect_slot(par: &bald_par::Par, image: &Image<'_>, resolver: u64) -> Optio
     let slots = image.indirect(par);
     let at = slots.partition_point(|&(address, _)| address < resolver);
     slots.get(at).filter(|&&(address, _)| address == resolver).map(|&(_, slot)| slot)
+}
+/// Whether a loader binds the image. A static PIE that exports names relocates
+/// itself, before it has thread-locals: its link reads them by constants.
+fn loaded(image: &Image<'_>, options: &Options<'_>) -> bool {
+    options.shared.is_some()
+        || image.elf.segments.iter().any(|segment| segment.kind == bald_elf_types::PT_INTERP)
+        || image.dynamic.as_ref().is_some_and(|dynamic| dynamic.get(bald_elf_types::DT_NEEDED as u64).is_some())
 }
 /// Exported TLS names with their dynamic symbol index and possible offset slot.
 fn exported_thread_locals(

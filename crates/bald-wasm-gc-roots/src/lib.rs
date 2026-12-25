@@ -55,9 +55,9 @@ pub fn missing_exports(
     mut errors: Vec<String>,
     later: Option<anyhow::Error>,
 ) -> anyhow::Error {
-    errors.extend(later.iter().flat_map(|e| format!("{e:#}").lines().map(str::to_owned).collect::<Vec<_>>()));
+    errors.extend(later.iter().flat_map(|e| format!("{e:#}").split("\n\n").map(str::to_owned).collect::<Vec<_>>()));
     let shown = bald_wasm_output_kind::limit_errors(errors.into_iter(), opts.diagnostics.error_limit);
-    bald_error::resolution(shown.collect::<Vec<_>>().join("\n"))
+    bald_error::resolution(shown.collect::<Vec<_>>().join("\n\n"))
 }
 
 /// The roots, the output's features, and an error for each missing `--export`, which the caller reports with those
@@ -487,7 +487,7 @@ pub fn prepare<'ctx, 'a>(
     if !missing_stubs.is_empty() {
         export_errors.extend(missing_dependencies(missing_stubs, stub_requirements, &objects));
         let errors = export_errors;
-        return Err(bald_error::resolution(diagnostics.apply_error_limit(errors).join("\n")));
+        return Err(bald_error::resolution(diagnostics.apply_error_limit(errors).join("\n\n")));
     }
     if opts.multithreaded() && opts.export_all {
         runtime_exports.extend(runtime);

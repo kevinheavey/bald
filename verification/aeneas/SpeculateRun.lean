@@ -71,19 +71,19 @@ theorem flags_exact {t : Table} {claimed : alloc.vec.Vec (Std.Usize × Std.Usize
     (start : alloc.vec.IntoIteratorSharedVec.into_iter claimed = ok iter)
     (run : bald_resolve_extract_speculate.speculate_loop members extract iter t c m queue causes flags e head = ok f) :
     ∃ (d : Chosen (σ := σ)) (flags' : Slice Bool) (e' : E), f = (d.shared_commons,d.reasons,d.causal_only,d.triggers,d.read_at,d.library_passes,d.drawing,d.followed,d.released_late,d.missed_late,d.released_needed,d.load_at,d.restart_on_conflict,d.map_walk,d.group_passes,d.weak_definers,d.weak_pairs,d.weak_order,d.providers,d.contested,d.order,d.lld_frontiers,d.lld_omit_member_causes,d.lld_picks,d.lld_conflict,d.last_lld_load,d.lld_shadowed,d.walked,d.drains,d.seeds,d.redefined,d.unproved,d.sweeps,d.group_shadows,d.visit,d.strong_definers,flags',e') ∧
-      d.providers = c.providers ∧ d.contested = c.contested ∧ flags'.val = claimed.val.foldl (fun l x => l.set x.2.val true) flags.val := by
+      d.providers = c.providers ∧ d.contested = c.contested ∧ d.group_shadows = c.group_shadows ∧ flags'.val = claimed.val.foldl (fun l x => l.set x.2.val true) flags.val := by
   have begin_ : iter.i = 0 ∧ iter.slice.val = claimed.val := by
     unfold alloc.vec.IntoIteratorSharedVec.into_iter core.slice.Slice.iter at start
     cases ok_inj start
     exact ⟨rfl,by simp [alloc.vec.Vec.deref]⟩
   unfold bald_resolve_extract_speculate.speculate_loop at run
   refine PartialLoop.returns (inv := fun x : core.slice.iter.Iter (Std.Usize × Std.Usize) × Chosen (σ := σ) × Slice Bool × E => x.1.slice.val = claimed.val ∧ x.1.i ≤ claimed.val.length ∧
-      x.2.1.providers = c.providers ∧ x.2.1.contested = c.contested ∧ x.2.2.1.val = (claimed.val.take x.1.i).foldl (fun l x => l.set x.2.val true) flags.val)
+      x.2.1.providers = c.providers ∧ x.2.1.contested = c.contested ∧ x.2.1.group_shadows = c.group_shadows ∧ x.2.2.1.val = (claimed.val.take x.1.i).foldl (fun l x => l.set x.2.val true) flags.val)
     (post := fun f => ∃ (d : Chosen (σ := σ)) (flags' : Slice Bool) (e' : E), f = (d.shared_commons,d.reasons,d.causal_only,d.triggers,d.read_at,d.library_passes,d.drawing,d.followed,d.released_late,d.missed_late,d.released_needed,d.load_at,d.restart_on_conflict,d.map_walk,d.group_passes,d.weak_definers,d.weak_pairs,d.weak_order,d.providers,d.contested,d.order,d.lld_frontiers,d.lld_omit_member_causes,d.lld_picks,d.lld_conflict,d.last_lld_load,d.lld_shadowed,d.walked,d.drains,d.seeds,d.redefined,d.unproved,d.sweeps,d.group_shadows,d.visit,d.strong_definers,flags',e') ∧
-      d.providers = c.providers ∧ d.contested = c.contested ∧ flags'.val = claimed.val.foldl (fun l x => l.set x.2.val true) flags.val) ?step ?start run
-  case start => exact ⟨begin_.2,by rw [begin_.1]; omega,rfl,rfl,by rw [begin_.1]; rfl⟩
+      d.providers = c.providers ∧ d.contested = c.contested ∧ d.group_shadows = c.group_shadows ∧ flags'.val = claimed.val.foldl (fun l x => l.set x.2.val true) flags.val) ?step ?start run
+  case start => exact ⟨begin_.2,by rw [begin_.1]; omega,rfl,rfl,rfl,by rw [begin_.1]; rfl⟩
   clear run start begin_
-  rintro ⟨it,d,fl,e⟩ r ⟨slice,inside,prov,cont,marks⟩ step
+  rintro ⟨it,d,fl,e⟩ r ⟨slice,inside,prov,cont,shad,marks⟩ step
   dsimp only at slice inside prov cont marks step
   unfold bald_resolve_extract_speculate.speculate_loop.body at step
   obtain ⟨⟨o,it'⟩,next,step⟩ := bound step
@@ -92,7 +92,7 @@ theorem flags_exact {t : Table} {claimed : alloc.vec.Vec (Std.Usize × Std.Usize
   cases o with
   | none =>
     cases ok_inj step
-    refine ⟨d,fl,e,rfl,prov,cont,?_⟩
+    refine ⟨d,fl,e,rfl,prov,cont,shad,?_⟩
     rw [marks,List.take_of_length_le (by have := (ends rfl).1; rw [slice] at this; exact this)]
   | some p =>
     obtain ⟨off,i⟩ := p
@@ -106,13 +106,14 @@ theorem flags_exact {t : Table} {claimed : alloc.vec.Vec (Std.Usize × Std.Usize
     obtain ⟨⟨_,e1⟩,_,step⟩ := bound step
     cases ok_inj step
     obtain ⟨p1,c1⟩ := DrainStep.caused_same reason
+    have s1 : d1.group_shadows = d.group_shadows := by obtain ⟨_,e⟩ := PickNotes.caused_only reason; rw [e]
     have lt := (List.getElem?_eq_some_iff.1 here).1
     have set_ : fl'.val = fl.val.set i.val true := by
       unfold Slice.update at set_
       split at set_
       · simp at set_
       · rw [← ok_inj set_]; simp
-    refine ⟨keeps ▸ slice,by dsimp only; rw [moved]; omega,p1.trans prov,c1.trans cont,?_⟩
+    refine ⟨keeps ▸ slice,by dsimp only; rw [moved]; omega,p1.trans prov,c1.trans cont,s1.trans shad,?_⟩
     dsimp only
     rw [set_,marks,moved,List.take_add_one,here,List.foldl_append]
     rfl
@@ -212,7 +213,7 @@ theorem speculate_exact (helps : Helps (σ := σ) members m) {par pool} {t : Tab
   have claims := SegmentLoop.segment_exact members m placed named claims
   obtain ⟨iter,start,run⟩ := bound run
   obtain ⟨f,looped,run⟩ := bound run
-  obtain ⟨d,flags1,e1,rfl,prov,cont,marks⟩ := flags_exact members extract m start looped
+  obtain ⟨d,flags1,e1,rfl,prov,cont,shad,marks⟩ := flags_exact members extract m start looped
   obtain ⟨r,work,run⟩ := bound run
   obtain ⟨par2,work⟩ := pooled work
   obtain ⟨cf,h,run⟩ := bound run
@@ -239,7 +240,7 @@ theorem speculate_exact (helps : Helps (σ := σ) members m) {par pool} {t : Tab
     have slice_ : v.deref.val = v.val := by simp [alloc.vec.Vec.deref]
     refine ⟨claimed.val,v.val.map fun x => x.1.val,cut_.1,cut_.2.1,?_,marks,⟨found,finds,left_⟩,?_⟩
     · rw [← cut_.2.2]
-      exact ⟨_,c1,picked,claims,fun n => by unfold got; rw [show d.providers = c1.providers from prov],cont⟩
+      exact ⟨_,c1,picked,claims,fun n => by unfold got; rw [show d.providers = c1.providers from prov],cont,shad⟩
     · rw [grows,List.drop_zero,slice_,List.map_map]
       congr 3
       funext x

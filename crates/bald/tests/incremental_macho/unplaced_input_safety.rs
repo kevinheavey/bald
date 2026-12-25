@@ -350,3 +350,26 @@ fn a_new_reference_to_a_common_selects_an_archive_member() {
         }
     }
 }
+
+/// For a name with only a common, a full link asks the first member of an
+/// archive that defines it, and loads that one if its definition is data. A
+/// member that no longer has a common of the name, or is gone, uncovers the next.
+#[test]
+fn a_common_asks_the_next_member_when_the_first_drops_its_name() {
+    skip_unless!(tools());
+    let object = |body: &str| format!("{body}.subsections_via_symbols\n");
+    let code = |name: &str| format!(".text\n.globl {name}\n.p2align 2\n{name}: ret\n");
+    let t = Project::new();
+    t.compile("a", &object(&format!("{}.comm _x,8,3\n.data\n.p2align 3\n.quad _x\n", code("_a"))));
+    t.compile("data", &object(&format!("{}.data\n.globl _x\n.p2align 3\n_x: .quad 7\n", code("_d"))));
+    for gone in [false, true] {
+        for common in [".comm _x,8,3\n", "", ".comm _x,8,3\n"] {
+            t.compile("first", &object(&format!("{}{common}", code("_f"))));
+            let _ = std::fs::remove_file(t.path().join("libx.a"));
+            let members: &[&str] = if gone && common.is_empty() { &["data.o"] } else { &["first.o", "data.o"] };
+            let mut command = bald_test_support_macho::macho::llvm_tool("llvm-ar");
+            success(&command.current_dir(t.path()).args(["rcs", "libx.a"]).args(members).output().unwrap());
+            t.agrees(&["a.o", "libx.a"], true);
+        }
+    }
+}

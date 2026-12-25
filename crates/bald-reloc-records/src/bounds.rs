@@ -7,13 +7,31 @@ use bald_error::implementation::message as msg;
 /// The maxima and the original table used for an exact error on failure.
 pub struct Walked<'a>(&'a Relocations<'a>, (u32, u64));
 
+#[inline(always)]
+fn widen(symbol: u32, offset: u64, row: Rela) -> (u32, u64) {
+    (row.sym().max(symbol), offset.max(row.r_offset))
+}
+
 /// The largest symbol index and offset.
 #[inline]
 fn maxima(table: &Relocations<'_>, mut visit: impl FnMut(Rela)) -> (u32, u64) {
-    table
-        .iter()
-        .inspect(|&r| visit(r))
-        .fold((0, 0), |(symbol, offset), r| (r.sym().max(symbol), offset.max(r.r_offset)))
+    let (mut symbol, mut offset) = (0, 0);
+    match *table {
+        Relocations::Full(rows) => {
+            for &row in rows {
+                visit(row);
+                (symbol, offset) = widen(symbol, offset, row);
+            }
+        }
+        Relocations::Compact(rows) => {
+            for row in rows {
+                let row = row.decode();
+                visit(row);
+                (symbol, offset) = widen(symbol, offset, row);
+            }
+        }
+    }
+    (symbol, offset)
 }
 
 impl<'a> Walked<'a> {

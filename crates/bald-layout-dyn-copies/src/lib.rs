@@ -71,37 +71,7 @@ pub fn allocate(
     let (mut slots, slot_of_copy) = assign(copies, &sources)?;
     share_with_aliases(aliases, &slot_of_copy, &mut slots);
 
-    let mut addresses = Vec::with_capacity(slots.len());
-    for slot in &slots {
-        let (name, ty): (&[u8], u32) = if slot.readonly {
-            (b".data.rel.ro", bald_elf_types::SHT_PROGBITS)
-        } else {
-            (if scripted_bss { b".dynbss" } else { b".bss" }, SHT_NOBITS)
-        };
-        let id = if scripted_bss && slot.readonly {
-            // Keep COPY storage distinct from regular inputs and script data,
-            // so replay places the generated block once at its pattern.
-            outsecs.get_payload_sec(name, SHF_ALLOC | SHF_WRITE, ty)
-        } else if !scripted_bss {
-            // The inputs' section of the name, which is where the offsets
-            // count from, even when an input made `.bss` file-backed.
-            outsecs.get_default_sec(name, SHF_ALLOC | SHF_WRITE, ty)
-        } else {
-            outsecs.get_sec(name, SHF_ALLOC | SHF_WRITE, ty)
-        };
-        let section = &mut outsecs.secs[id];
-        section.align = section.align.max(slot.alignment);
-        let address = slot.place_after(section.size);
-        addresses.push(address);
-        section.size = address + slot.size;
-        if scripted_bss {
-            section.set_generated_alignment(section.align);
-        }
-        match slot.largest {
-            Largest::Copy(_) => {}
-            Largest::Alias(alias) => aliases[alias].copy_record = !slot.zero_initialized,
-        }
-    }
+    let addresses = make_rooms(&slots, aliases, outsecs, scripted_bss);
     if !lld && slots.iter().any(|slot| slot.size == 0) {
         for (copy, &slot) in std::iter::zip(&*copies, &slot_of_copy) {
             if slots[slot].size == 0 {
@@ -111,6 +81,48 @@ pub fn allocate(
     }
     finish(copies, (&slots, &slot_of_copy, &addresses), &resolution.globals, lld);
     Ok(())
+}
+
+/// Give each slot its room behind the contents of its section, and return the offsets.
+#[inline(always)]
+fn make_rooms(slots: &[Slot], aliases: &mut [CopyAlias], outsecs: &mut OutSecs, scripted_bss: bool) -> Vec<u64> {
+    let mut addresses = Vec::with_capacity(slots.len());
+    for slot in slots {
+        addresses.push(make_room(slot, outsecs, scripted_bss));
+        match slot.largest {
+            Largest::Copy(_) => {}
+            Largest::Alias(alias) => aliases[alias].copy_record = !slot.zero_initialized,
+        }
+    }
+    addresses
+}
+
+#[inline(always)]
+fn make_room(slot: &Slot, outsecs: &mut OutSecs, scripted_bss: bool) -> u64 {
+    let (name, ty): (&[u8], u32) = if slot.readonly {
+        (b".data.rel.ro", bald_elf_types::SHT_PROGBITS)
+    } else {
+        (if scripted_bss { b".dynbss" } else { b".bss" }, SHT_NOBITS)
+    };
+    let id = if scripted_bss && slot.readonly {
+        // Keep COPY storage distinct from regular inputs and script data,
+        // so replay places the generated block once at its pattern.
+        outsecs.get_payload_sec(name, SHF_ALLOC | SHF_WRITE, ty)
+    } else if !scripted_bss {
+        // The inputs' section of the name, which is where the offsets
+        // count from, even when an input made `.bss` file-backed.
+        outsecs.get_default_sec(name, SHF_ALLOC | SHF_WRITE, ty)
+    } else {
+        outsecs.get_sec(name, SHF_ALLOC | SHF_WRITE, ty)
+    };
+    let section = &mut outsecs.secs[id];
+    section.align = section.align.max(slot.alignment);
+    let address = slot.place_after(section.size);
+    section.size = address + slot.size;
+    if scripted_bss {
+        section.set_generated_alignment(section.align);
+    }
+    address
 }
 
 /// GNU ld says nothing here, but the program and the library then read what happens to follow in `.bss`

@@ -49,13 +49,14 @@ pub fn dynamic(machine: Machine, address: u64, value: Dynamic) -> Rela {
 /// What a full link leaves in a word that the loader writes too, if not the
 /// value that the relocation gives. The loader takes the addend from its own
 /// table, but some programs that load an image themselves add to the word.
-fn left(machine: Machine, lld: bool, packs_relative: bool, value: Dynamic, address: u64) -> Option<u64> {
+fn left(machine: Machine, lld: bool, words: crate::LoadedWords, value: Dynamic, address: u64) -> Option<u64> {
     match (machine, value) {
         (Machine::X86_64, Dynamic::Symbolic(..)) if !lld => Some(0),
         (Machine::Aarch64, Dynamic::Symbolic(_, addend)) if !lld => Some(address.wrapping_add_signed(addend)),
+        (Machine::Riscv64, _) if words.applied => None,
         (Machine::Riscv64, Dynamic::Symbolic(..)) => Some(0),
         // A packed relocation has its addend only there.
-        (Machine::Riscv64, Dynamic::Relative(_)) if !packs_relative => Some(0),
+        (Machine::Riscv64, Dynamic::Relative(_)) if !words.packs_relative => Some(0),
         _ => None,
     }
 }
@@ -70,7 +71,7 @@ pub fn apply(
     areas: &Areas,
     context: &Context,
     size_relocations: bool,
-    packs_relative: bool,
+    words: crate::LoadedWords,
     writes: &mut Writes,
 ) -> Result<Applied, String> {
     let machine = image.machine.ok_or("the image's machine is not re-placed")?;
@@ -207,7 +208,7 @@ pub fn apply(
                         return Err("a read-only section would need a dynamic relocation".into());
                     }
                     dynamics.push(dynamic(machine, address + rela.offset, value));
-                    if let Some(word) = left(machine, context.lld, packs_relative, value, target.address) {
+                    if let Some(word) = left(machine, context.lld, words, value, target.address) {
                         let at = usize::try_from(rela.offset).map_err(|_| "bad address")?;
                         let field = bytes.get_mut(at..at + 8).ok_or("a relocation is outside its section")?;
                         field.copy_from_slice(&word.to_le_bytes());
@@ -240,7 +241,7 @@ pub fn apply(
         match slot {
             Slot::Address(value) => {
                 let relative = Dynamic::Relative(value as i64);
-                let word = left(machine, context.lld, packs_relative, relative, value).filter(|_| context.pie);
+                let word = left(machine, context.lld, words, relative, value).filter(|_| context.pie);
                 put(writes, at, &word.unwrap_or(value).to_le_bytes())?;
                 if context.pie {
                     dynamics.push(dynamic(machine, at, relative));

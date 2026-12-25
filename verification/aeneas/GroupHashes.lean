@@ -12,10 +12,10 @@ open bald_input_facts.member (GsymMeta)
 open bald_elf_abi (Sym)
 
 /-- The row for a name at `off`. -/
-def Hashed (keys : bald_input_name.NameHashKeys (σ := σ)) (names : Slice Std.U8) (off : Std.U32) (m : GsymMeta) : Prop :=
+def Hashed (keys : bald_input_name.NameHashKeys) (names : Slice Std.U8) (off : Std.U32) (m : GsymMeta) : Prop :=
   ∃ n, bald_input_name.c_str_hash2 keys names off = ok (n,m.h,m.c) ∧ m.len.val = n.val.length % 2^32
 
-theorem global_row_ok {keys} {names : Slice Std.U8} {x : Sym} {m} (h : global_row (σ := σ) keys names x = ok m) :
+theorem global_row_ok {keys} {names : Slice Std.U8} {x : Sym} {m} (h : global_row keys names x = ok m) :
     Hashed keys names x.st_name m := by
   unfold global_row at h
   peel h with r hash
@@ -29,7 +29,7 @@ theorem global_row_ok {keys} {names : Slice Std.U8} {x : Sym} {m} (h : global_ro
   rfl
 
 theorem hash_loop_ok {keys} {names : Slice Std.U8} {globals : Slice Sym} {it rows out} (at_ : Before globals 0 it)
-    (h : hash_run_loop (σ := σ) it keys names rows = ok out) :
+    (h : hash_run_loop it keys names rows = ok out) :
     out.val.length = rows.val.length ∧ ∀ (i : Nat) (x : Sym), globals.val[i]? = some x → ∃ m, out.val[i]? = some m ∧ Hashed keys names x.st_name m := by
   refine loop_ok (Inv := fun (x : core.iter.adapters.enumerate.Enumerate (core.slice.iter.Iter Sym) × Slice GsymMeta) =>
       ∃ k ≤ globals.val.length, Before globals k x.1 ∧ x.2.val.length = rows.val.length ∧
@@ -88,7 +88,7 @@ theorem whole_ok {T : Type} {s t : Slice T} {n : Std.Usize} {back} (size : n.val
     simp [List.setSlice!,len]
 
 theorem hash_run_ok {keys} {names : Slice Std.U8} {globals : Slice Sym} {rows out} (size : rows.val.length = globals.val.length)
-    (h : hash_run (σ := σ) keys names globals rows = ok out) :
+    (h : hash_run keys names globals rows = ok out) :
     out.val.length = rows.val.length ∧ List.Forall₂ (fun x m => Hashed keys names (Sym.st_name x) m) globals.val out.val := by
   unfold hash_run at h
   dsimp only at h
@@ -135,7 +135,7 @@ theorem joined {A B : Type} {R : B → A → Prop} : ∀ {rs : List (Slice A)} {
   | _ :: _, [], _, size, _ => by simp at size
 
 theorem hashed_rows {par keys} {names : Slice Std.U8} {globals : Slice Sym} {rows out} (size : rows.val.length = globals.val.length)
-    (h : hash_globals (σ := σ) par keys names globals rows = ok out) :
+    (h : hash_globals par keys names globals rows = ok out) :
     List.Forall₂ (fun x m => Hashed keys names (Sym.st_name x) m) globals.val out.val := by
   unfold hash_globals at h
   dsimp only at h

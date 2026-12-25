@@ -158,11 +158,13 @@ changed functions takes 1.0% fewer instructions than before, one of 500 grown fu
 
 **Not proved yet:**
 
-- `Meant`: that `build_patch_file` only makes a plan that fits the new link: the place, size and bytes of each section, windows that cover all relocations, a
-  file that has the other bytes already, and the value of each moved field. [PlanServes](../verification/aeneas/PlanServes.lean) proves the rest of the way: if a plan is `Meant` for a
-  section and `validate_patch_plan` accepts it, the operation serves its piece (`section_serves`, `fields_serve`). It assumes that the
-  output sections that give their code room are among those that the writer fills with instructions. Hashes of section headers, names and windows are compared in
-  `build_patch_file`, so `Meant` will assume that they tell inputs apart. The theorem for a whole plan is missing too.
+- `Fits`: that `build_patch_file` only makes a plan that fits the new link: the place, size and bytes of each section, windows that cover all relocations, a
+  file that has the other bytes already, and the value of each moved field. The rest of the way is proved: if a plan `Fits` and `validate_patch_plan` accepts it,
+  the patched file is the one of a full link (`patch_exact` in [PlanWhole](../verification/aeneas/PlanWhole.lean)). It assumes that the output sections that
+  give their code room are among those that the writer fills with instructions. [An example](../verification/aeneas/PlanWholeExample.lean) with every
+  kind of section shows that all hypotheses can hold together. Hashes of section headers, names and windows are compared in `build_patch_file`, so `Fits`
+  will assume that they tell inputs apart.
+- Plans that repair code: `originals`, `repairs` and landing pads. `patch_exact` leaves them out (`Nothing`).
 - `Fills`: [CodeFill](../verification/aeneas/CodeFill.lean) proves the contents of the filling, but in the terms of its own catalog entry. The two are not joined.
 - The loop in `commit` runs the operations in order, or `parallel_windows` copies the windows at once. The build ID is
   hashed from the whole file or from the pieces that changed. Both are read, not proved. Landing pads (`CodeRewrites`) are left out.
@@ -200,7 +202,9 @@ Bald with itself.
 which archive member loads first, a patch may keep another copy than a full link would, if both are
 [the same](../crates/bald-elf-replace-same-copies/src/lib.rs): sections, bytes, sizes, alignment and what the relocations lead to, texts
 outside of the group included. If they differ, Bald links in full. C++ requires equal copies, but objects that are built with
-other flags or without `NDEBUG` have different ones. How the copies are unwound is not compared. The comparison costs none of the patches of the five
+other flags or without `NDEBUG` have different ones. Their unwind records are compared as well,
+with the personality routine and the exception tables: a copy built with `-fno-asynchronous-unwind-tables` has the same bytes, but no
+exception passes it. The comparison costs none of the patches of the five
 [histories](elf-relink-histories.md#a-check-before-a-push).
 
 **More than a full link keeps** (`Spare`). A patch may leave a section that a full link would drop. That is on purpose: its file is not laid out again.
@@ -271,6 +275,22 @@ On 2026-12-24 it found these faults, now fixed:
   another object has a strong one. The same happened when the edit brought back an unchanged object's use of the name.
 - As the fault about a definition that moved to a loaded member, but only collected code asks for the name, or the object that lost it is ahead
   of the archives. The other member then has to load all the same, with its initializers.
+
+- Two copies of an inline function have the same bytes, and only one of them has unwind records. An edit changed which one the link loads
+  first. The patch kept the other one, and the program ended in `terminate` where it caught an exception.
+- With `--icf`, a function was folded into one of an object that a patch had laid out again. When a function moved whose address the folded code
+  takes, that code kept the old address, so two pointers to one function differed.
+
+- An object lost a definition that only collected code asks for. A full link then loads the archive member that defines the name, and what else the
+  member defines wins over a library's definition. The patch left the program on the library's.
+
+- An edit had an object ahead of an `--as-needed` library ask for one of its names. GNU ld then takes the library. The patch did not look, because
+  another edited object behind the library asked for the name already.
+
+- Of two such libraries with the name, the second one was taken before and the first one is after the edit. The patch left the calls to the second.
+
+- An edit added a weak reference to a name that `-u` lists and nothing defines. `-u` makes that an error, as a strong reference does. The patch
+  reported none.
 
 **A difference that stays.** Where GNU ld reports an undefined reference because the archive with the definition came too early, Bald in GNU mode
 loads the member, but only for a reference that is not collected. When an edit leaves such a reference unused, a full link does not load the

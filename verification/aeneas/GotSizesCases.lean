@@ -1,6 +1,6 @@
-import LayoutDynGot
-/-! A table of the GOT with thread-local words. -/
-open Aeneas Aeneas.Std Result bald_layout_dyn_got
+import LayoutDyn
+/-! A table of the GOT with thread-local words, `.plt` for IBT, and the room of a copy. -/
+open Aeneas Aeneas.Std Result bald_layout_dyn bald_layout_dyn.bald_layout_dyn_plt bald_layout_dyn.bald_layout_dyn_got bald_layout_dyn.bald_layout_dyn_copies
 namespace GotSizesCases
 
 /-- The records for an offset, a pair and the module of a program that the loader starts. It finds the first two names. -/
@@ -14,5 +14,18 @@ where
   uses : core.ops.function.Fn Unit bald_got_key.GotTarget Bool :=
     let once : core.ops.function.FnOnce Unit bald_got_key.GotTarget Bool := ⟨fun _ _ => ok true⟩
     ⟨⟨once,fun _ _ => ok (true,())⟩,fun _ _ => ok true⟩
+
+/-- `.plt` for two names whose code calls `.plt.sec`. -/
+def LazyEntries : Option Nat :=
+  match (lazy_entries {append_descriptions := false,secs := alloc.vec.Vec.new _,by_name := [],by_command := ⟨[]⟩} 6#u64 2#u64).match with
+  | .ok (_,out) => (out.secs.val[0]?).map (·.size.val)
+  | _ => none
+
+/-- The room of a copy when a larger and a smaller object follow. -/
+def CopyShared : List (Option Nat) := [12#u64,4#u64].map fun size =>
+  match (Slot.fit ⟨0#usize,.Copy 0#usize,8#u64,8#u64,false,false⟩ size (.Copy 1#usize)).match with
+  | .ok r => some r.size.val
+  | _ => none
+
 
 end GotSizesCases

@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-elf-replace-input-order.workspace = true
 bald-elf-replace-drops.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-moves.workspace = true

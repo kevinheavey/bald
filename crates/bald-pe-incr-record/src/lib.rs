@@ -744,7 +744,7 @@ impl<'a> Registries<'a> {
     }
 
     #[inline(always)]
-    fn note(&mut self, object: &'a CoffObject<'_>, placements: &[bald_pe_write_plan::Placement]) {
+    fn note(&mut self, object: &'a CoffObject<'_>, placements: &bald_pe_placements::Placements) {
         for (si, placement) in placements.iter().enumerate() {
             if placement.dropped() || object.sections[si].characteristics & IMAGE_SCN_CNT_CODE != 0 {
                 continue;

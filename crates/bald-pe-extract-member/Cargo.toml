@@ -9,6 +9,8 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-extract-fresh.workspace = true
+bald-coff-directive-option.workspace = true
 bald-pdb-type-facts.workspace = true
 bald-pe-archive-names.workspace = true
 bald-par.workspace = true

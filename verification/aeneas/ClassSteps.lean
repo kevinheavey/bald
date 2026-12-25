@@ -170,7 +170,7 @@ theorem length_get_returns {l} : Returns (bald_input_types.SectionNameLength.get
 attribute [returns ↓] length_get_returns
 
 /-- The measured name of a section, or what stands at its place. -/
-theorem measured_name_returns [Quiet σ] {c} : Returns (classify_range.closure.Insts.CoreOpsFunctionFnTupleShared3SliceU8.call (σ := σ) c ()) := by
+theorem measured_name_returns [Quiet σ] {c} : Returns (classify_range.closure.Insts.CoreOpsFunctionFnTupleShared3SliceU8.call c ()) := by
   unfold classify_range.closure.Insts.CoreOpsFunctionFnTupleShared3SliceU8.call
   obtain ⟨s,l,names⟩ := c
   refine step value fun start _ => ?_
@@ -191,7 +191,7 @@ theorem measured_name_returns [Quiet σ] {c} : Returns (classify_range.closure.I
   · cases o1 with
     | some x => exact ⟨_,rfl⟩
     | none =>
-      show Returns (classify_range.closure.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared7SliceU8.call_once (σ := σ) (names,s) ())
+      show Returns (classify_range.closure.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared7SliceU8.call_once (names,s) ())
       unfold classify_range.closure.closure_1.Insts.CoreOpsFunctionFnOnceTupleShared7SliceU8.call_once
       exact c_str_returns
 

@@ -1083,6 +1083,90 @@ pending ext4 measurements of the Mold captures with at least 12 and
 16 available CPUs. Explicit widths above the available capacity here
 measure oversubscription.
 
+## Before and after the audits of 23 to 25 December 2026
+
+Hundreds of bug fixes went in after 23 December, 15:48 UTC. This compares
+`0436a4e432`, the last commit before, with `c54505df23` two days later. Both
+are release builds made with `scripts/build-release.sh`, without PGO, on Linux
+x86-64 with 4 shared CPUs, so there are no times here: instructions were counted by
+Callgrind (the machine has no hardware counters) with one thread, `--no-fork`.
+Repeats of one build differed by less than 0.1%, except in Mach-O and PE links
+below 5 million instructions, where idle workers add a few percent.
+
+```sh
+scripts/bench-compare.py gen WORK
+scripts/bench-compare.py run --base OLD --new NEW --result R.json WORK/* \
+    --measure instructions,resources,syscalls --jobs 4
+```
+
+On a quiet machine, leave out `--measure` and `--jobs` for interleaved
+times against a control.
+
+Generated C++ programs, millions of instructions before -> after. The edits
+relink with `--incremental` after a change to one function's length.
+
+| Link | Cold | First `--incremental` | Null | Edit |
+|---|---:|---:|---:|---:|
+| ELF x86-64, 1 object | 1.75 -> 1.76 (+0.5%) | 1.9 (-0.2%) | 1.54 (+1.5%) | 2.3 (+1.7%) |
+| ELF x86-64, 20 objects | 4.1 (+0.8%) | 5.9 -> 6.0 (+1.1%) | 1.6 (+1.6%) | 3.0 -> 3.1 (+4.0%) |
+| ELF x86-64, 300, `-g` | 140.8 -> 141.9 (+0.8%) | 228.4 -> 229.7 (+0.5%) | 2.6 (+1.9%) | 15.4 -> 16.3 (+6.2%) |
+| ELF x86-64, 300, GC | 65.1 -> 62.8 (-3.5%) | 134.0 -> 131.6 (-1.8%) | 2.6 (+1.9%) | 14.0 -> 13.3 (-5.4%) |
+| ELF AArch64, 300, `-g` | 182.6 -> 181.4 (-0.7%) | 276.2 -> 274.4 (-0.7%) | 2.6 (+1.8%) | 21.9 -> 22.2 (+1.1%) |
+| ELF AArch64, 300, GC | 69.0 -> 66.9 (-3.1%) | 134.4 -> 131.9 (-1.9%) | 2.6 (+1.9%) | 14.3 -> 13.4 (-6.6%) |
+| Mach-O ARM64, 300, `-g` | 392.8 -> 391.3 (-0.4%) | 664.9 -> 666.8 (+0.3%) | 3.2 -> 3.3 (+1.4%) | 61.4 -> 62.4 (+1.6%) |
+| PE MSVC style, 20 objects | 4.7 -> 4.5 (-4.6%) | 18.6 -> 16.9 (-8.9%) | 1.6 (+1.7%) | 6.6 -> 6.2 (-6.6%) |
+| PE MSVC style, 300, `/debug` | 417.6 -> 394.3 (-5.6%) | 887.6 -> 869.7 (-2.0%) | 7.5 -> 7.4 (-1.3%) | 78.9 -> 73.0 (-7.5%) |
+| MinGW, 20 objects | 7.1 -> 7.4 (+3.5%) | 22.5 -> 24.4 (+8.4%) | 1.6 (+1.8%) | 7.7 -> 7.9 (+3.5%) |
+| MinGW, 300, `-g` | 373.2 -> 352.7 (-5.5%) | 1,251 -> 1,261 (+0.8%) | 2.2 -> 2.3 (+2.3%) | 1,268 -> 92.1 (-92.7%), now a patch |
+| Wasm, 300, `-g` | 253.6 -> 251.6 (-0.8%) | 337.9 -> 309.3 (-8.4%) | 2.7 -> 2.8 (+1.6%) | 348.5 -> 322.1 (-7.6%), in full |
+| Wasm `-r`, 300, `-g` | 468.6 -> 464.8 (-0.8%) | 844.9 -> 534.6 (-36.7%) | 2.7 (+0.9%) | 776.2 -> 546.5 (-29.6%), in full |
+
+ELF links in GNU mode are within 0.6 points of those in LLD mode. Real programs:
+
+| Program | Cold | Null, `--incremental` | Edits |
+|---|---:|---:|---|
+| Mold, `-g` (C++, 1 GB) | +2.6% | +5.8% | a string: -95.6%, now a patch |
+| ripgrep, ELF x86-64, dev | -0.8% | +3.9% | a constant or message +14%, a body -2.8%, others level |
+| ripgrep, ELF AArch64, dev | -2.3% | +3.8% | a constant or message +16%, others -1% |
+| ripgrep, ELF x86-64, release | -1.4% | +3.1% | level (-0.2%), in full |
+| ripgrep, Wasm, dev | -1.8% | +0.9% | a body or function +2.5%, its revert +5.2% |
+| ripgrep, Mach-O and MinGW | -0.2%, -1.3% | +0.8%, +2.4% | |
+| OpenSSL, SQLite, Zstandard, Swift and others, Mach-O | -0.2 to +1.4% | -0.3 to +4.8% | |
+| SQLite and Zstandard, MSVC style | +1.1%, +3.0% | link in full | |
+
+With four threads, cold links of the 300 objects take 2.9% fewer instructions
+overall: from -11.8% (MSVC style with GC) to +1.1% (Wasm, `-g`).
+
+- **Routes**: no edit that was patched before links in full now. Newly
+  patched: edits of MinGW programs with `-g` or GC, Mold's and Clang's strings.
+  By default the second link of a MinGW program with `-g` is one more full link,
+  which prepares the patches.
+- **Peak memory** of ELF cold links is 1.6 to 4.5 MB higher (38 -> 42 MB for
+  300 objects with GC), of others up to 6.5 MB. In the ELF links it is Bald's own
+  program file, which the system can drop, not memory that Bald allocates.
+  Wasm `-r` with `-g` needs 15% less, and MinGW's edits of 300 objects 70 to 76% less. Of the
+  large programs, cold links of Clang and Mold are level (+0.1%).
+- **System calls** are level in ELF, Mach-O and Wasm links. PE links make up to
+  14% more: they ask once more for the size of each input, to bound huge pages.
+- **Output**: links without `--incremental` are as large as before. Incremental
+  ELF outputs are 30 to 89% smaller where they are small (`933f8e4351`), and
+  MinGW ones with `-g` 11 to 35% larger, as patches now need room there.
+- **Cache**: 30 to 33% smaller for PE with `/debug`, 78 to 83% for large `-r`
+  outputs of Wasm, up to 6% larger for MinGW, level for ELF and Mach-O.
+- **Bald itself** grew from 100.3 to 111.7 MB (stripped).
+
+`963646279a` stops PE links over an existing output from starting a thread
+for each CPU as they end: 51 -> 29 MB for 522 small objects (26 before the audits).
+Its other links were counted again on a third of the programs and are as above.
+It includes `dc605b9f35`: by default a first Wasm link leaves no room for
+patches (-25%, and the output a third smaller), and the second one is a full
+link which does.
+
+What cost time, what was made faster and what stays is in
+[performance-notes.md](performance-notes.md#slowdowns-of-the-audits-of-23-to-25-december-4-core-cloud-vm-2026-12-25).
+Instruction counts do not show the cost of mappings, locks and idle threads.
+Thread scaling and the time of parallel links need the quiet machine.
+
 ## Incremental coverage and cold setup costs
 
 Measure cache-disabled, cache-producing, null, edited warm and declined paths

@@ -83,12 +83,12 @@ fn scan<'a>(object: &'a CoffObject<'a>, options: IcfOptions<'_>, names: Names<'_
             mark(&mut out, index)?;
         }
     }
-    for (index, symbol) in object.externals().filter(|(_, symbol)| symbol.section_number > 0) {
-        let si = symbol.section_number as usize - 1;
+    for external in object.externals() {
+        let (index, Some(si)) = (external.index as usize, external.section()) else { continue };
         let name = id(index);
         out.defined.push((si as u32, name));
         if *out.unique.get_mut(si).with_context(missing_section)?.get_mut()
-            || options.export_all && options.filter.allows(&object.name, object.symbol_name(symbol))
+            || options.export_all && options.filter.allows(&object.name, object.symbol_name_of(external.index))
         {
             out.significant.push(name);
         }
@@ -165,7 +165,7 @@ fn keep_unique<'a>(
     // its own: scan them in parallel. The fixed point below does not depend
     // on the order names are merged or visited in.
     let (alternates, scans) = par.join(
-        |_| bald_coff::alternate_names(objects),
+        |par| bald_coff_distinct_directives::alternate_names(par, objects),
         |par| par.iter(objects).map(|object| scan(object, options, names)).collect::<Vec<Result<_>>>(),
     );
     let alternates = alternates?;

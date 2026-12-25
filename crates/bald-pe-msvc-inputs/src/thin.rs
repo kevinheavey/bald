@@ -27,7 +27,7 @@ fn read<'a>(archive: &Path, name: &Path, mut load: impl FnMut(&Path) -> Result<&
 }
 
 pub fn unindexed_ir(path: &Path, data: &[u8], mut is_ir: impl FnMut(&Path) -> bool) -> Result<bool> {
-    let archive = Archive::parse_serial(data)?;
+    let archive = Archive::parse_offsets(data)?;
     let indexed: FxHashSet<_> = archive.index.iter().map(|&(_, offset)| offset).collect();
     let dir = path.parent().unwrap_or_else(|| Path::new("."));
     Ok(archive.members.iter().any(|(offset, member)| {

@@ -3,7 +3,7 @@ import LinkArchiveProbe
 /-! The table may probe unrelated candidates and skip entries with
 a different hash. Every entry with the requested hash must remain
 reachable. Within this interface, bucket order is unrestricted. -/
-open Aeneas Aeneas.Std Result ArchiveProbe
+open Aeneas Aeneas.Std Result ArchiveProbe ArchiveProbe.bald_resolve_lazy_shard
 namespace LinkReference.Archive
 set_option maxHeartbeats 3200000
 

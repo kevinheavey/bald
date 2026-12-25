@@ -126,3 +126,32 @@ fn gnu_replaces_a_symlink_to_a_directory() {
     assert!(is_elf(&dir.join("lnk")));
     assert_eq!(std::fs::read_dir(dir.join("dd")).unwrap().count(), 0);
 }
+
+/// An output that another user owns, which this one may write but not
+/// replace or date: a link that changes nothing failed ("Operation not
+/// permitted").
+#[test]
+fn an_unchanged_link_keeps_an_output_that_another_user_owns() {
+    let Some(temporary) = object() else { return };
+    let dir = temporary.path();
+    let ro = dir.join("ro");
+    std::fs::create_dir(&ro).unwrap();
+    std::fs::write(ro.join("o"), "old\n").unwrap();
+    if std::os::unix::fs::chown(ro.join("o"), Some(65534), None).is_err() {
+        eprintln!("skipping: only root can give a file to another user");
+        return;
+    }
+    std::fs::set_permissions(ro.join("o"), std::fs::Permissions::from_mode(0o777)).unwrap();
+    std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let mut outputs = Vec::new();
+    for _ in 0..3 {
+        let Some(mut link) = unprivileged(&bald_as(dir, "ld.bfd")) else { break };
+        link.current_dir(dir).env("BALD_CACHE", dir.join("cache"));
+        outputs.push(link.args(["a.o", "-o", "ro/o", "--no-fork"]).output().unwrap());
+    }
+    std::fs::set_permissions(&ro, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for out in outputs {
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        assert!(is_elf(&ro.join("o")));
+    }
+}

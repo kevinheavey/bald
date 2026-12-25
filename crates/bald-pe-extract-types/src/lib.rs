@@ -388,22 +388,12 @@ pub fn cached_archive_symbols<'a>(
     let symbols = match cache.planned.remove(&key) {
         // Names the plan already found keep their IDs; intern the rest in
         // order, exactly as planning at selection time would.
-        Some(planned) => {
-            let PlannedSymbols { mut symbols, mut by_symbol, unknown, .. } = planned;
-            for Unknown { name, hash, defined, at, symbol } in unknown {
-                let id = names.intern_hashed(name, hash);
-                let list = if defined { &mut symbols.defined } else { &mut symbols.undefined };
-                list[at] = id;
-                if let Some(slot) = by_symbol.get_mut(symbol as usize) {
-                    *slot = u32::try_from(id).unwrap_or(u32::MAX);
-                }
-            }
-            if !by_symbol.is_empty() && object.name_ids(names.table()).is_none() {
-                object.set_name_ids(names.table(), by_symbol);
-            }
+        Some(mut planned) => {
+            let weak = std::mem::take(&mut planned.weak);
+            let symbols = planned.finish(object, names.table(), |name, hash| names.intern_hashed(name.clone(), hash));
             // A replayed member's weak aliases, as its load would intern them.
-            if !planned.weak.is_empty() {
-                let weak = planned.weak.iter().map(|&(name, id)| id.unwrap_or_else(|| names.intern(name)));
+            if !weak.is_empty() {
+                let weak = weak.iter().map(|&(name, id)| id.unwrap_or_else(|| names.intern(name)));
                 let _ = symbols.weak_ids.set(weak.collect());
             }
             symbols
@@ -551,6 +541,36 @@ impl<'a> PlannedSymbols<'a> {
             }
         }
         Self { symbols, by_symbol, unknown, weak }
+    }
+    /// What it says besides the IDs that are not known yet.
+    pub fn symbols(&self) -> &ArchiveSymbols {
+        &self.symbols
+    }
+    /// The names that had no IDs when it was planned.
+    pub fn unknown_names(&self) -> impl Iterator<Item = &std::borrow::Cow<'a, [u8]>> {
+        self.unknown.iter().map(|unknown| &unknown.name)
+    }
+    /// The symbols of `object`, whose name IDs in `table` it also records,
+    /// with `id` giving those of the names that had none, by their hashes.
+    pub fn finish(
+        self,
+        object: &coff::CoffObject<'_>,
+        table: u64,
+        mut id: impl FnMut(&std::borrow::Cow<'a, [u8]>, u64) -> usize,
+    ) -> ArchiveSymbols {
+        let Self { mut symbols, mut by_symbol, unknown, .. } = self;
+        for Unknown { name, hash, defined, at, symbol } in &unknown {
+            let id = id(name, *hash);
+            let list = if *defined { &mut symbols.defined } else { &mut symbols.undefined };
+            list[*at] = id;
+            if let Some(slot) = by_symbol.get_mut(*symbol as usize) {
+                *slot = u32::try_from(id).unwrap_or(u32::MAX);
+            }
+        }
+        if !by_symbol.is_empty() && object.name_ids(table).is_none() {
+            object.set_name_ids(table, by_symbol);
+        }
+        symbols
     }
     /// Referenced names that already have IDs; only those can have definers.
     pub fn known_references(&self) -> impl Iterator<Item = usize> + '_ {

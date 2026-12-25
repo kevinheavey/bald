@@ -22,10 +22,10 @@ Kind of output: `o` `output` `shared` `Bshareable` `pie` `no-pie` `nopie` `pic-e
 `static` `no-dynamic-linker` `dynamic-linker` `r` `relocatable` `d` `dc` `dp` `Ur` `unique` `force-group-allocation` `e` `entry` `image-base` `Ttext-segment` `eh-frame-hdr`
 `no-eh-frame-hdr` `gc-sections` `no-gc-sections` `gc-keep-exported` `Ttext` `Tdata` `Tbss` `section-start` `n` `nmagic` `N` `omagic` `no-nmagic` `no-omagic` `T` `script` `orphan-handling` `version` `z`
 
-Symbols: `u` `undefined` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
+Symbols: `u` `undefined` `undefined-glob` `require-defined` `defsym` `wrap` `exclude-libs` `allow-multiple-definition`
 `no-allow-multiple-definition` `no-undefined` `unresolved-symbols` `warn-unresolved-symbols`
 `error-unresolved-symbols` `ignore-unresolved-symbol` `allow-shlib-undefined` `no-allow-shlib-undefined`
-`fatal-warnings` `no-fatal-warnings` `w` `no-warnings` `gnu-unique` `no-gnu-unique` `version-script` `default-symver` `undefined-version`
+`fatal-warnings` `no-fatal-warnings` `w` `no-warnings` `gnu-unique` `no-gnu-unique` `version-script` `default-symver` `version-exports-section` `undefined-version`
 `no-undefined-version`
 
 Exports and binding: `E` `export-dynamic` `no-export-dynamic` `export-dynamic-symbol`
@@ -80,6 +80,11 @@ Details that differ from GNU ld or LLD:
   names from the loader. Unlike GNU ld, neither Bald nor the reference keeps the names of source files with it.
 - `--default-symver` gives every exported name without a version the `-soname` or file name as its version. LLD lacks it. Unlike GNU ld
   and Bald, the reference writes no symbol for a version itself, with this option or a version script.
+- `--version-exports-section=VERSION` adds VERSION to the version script, with the names and patterns that sections `.exports` of the
+  selected objects list. All other names become local, and these sections are left out. Of several in one object, only the first counts,
+  as in GNU ld. An empty VERSION only selects the names. `-r` ignores the option. LLD lacks it. With `--default-symver` it is an error.
+- `--undefined-glob=PATTERN` loads the archive members that define a matching name, as `-u` does for one name. GNU ld lacks it, but Bald
+  takes it in GNU ld's mode too. In LLD's mode, `--gc-sections` can still remove what it loaded, and a library with a matching name is needed.
 - `-r` followed by `-no-pie` is an error. GNU ld would write an executable in the form of `-N`.
 - With `--unresolved-symbols=ignore-all` and similar options, the address of a missing name is zero,
   unless the loader is asked for it. The loader then has to find it.
@@ -183,9 +188,9 @@ Extra files, notes and copies of the inputs: `reproduce` `repro` `chroot` `remap
 `thinlto-prefix-replace` `lto-emit-asm` `lto-emit-llvm`
 
 Rare changes to symbols and libraries:
-`strip-debug-gdb` `strip-debug-non-line` `undefined-glob` `define-common`
+`strip-debug-gdb` `strip-debug-non-line` `define-common`
 `no-define-common` `default-imported-symver`
-`version-exports-section` `weak-unresolved-symbols` `dependent-libraries`
+`weak-unresolved-symbols` `dependent-libraries`
 `relocatable-merge-sections` `incremental-` `start-stop`
 
 Android and memory tagging: `android-memtag-note` `use-android-relr-tags` `no-use-android-relr-tags`

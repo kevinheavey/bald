@@ -22,7 +22,7 @@ theorem reads_shared {cx : FileCx} (dso : Dso cx) {g : Id} (bound : Shared cx g)
       s.flags &&& RELAXABLE = 0#u8 ∧ Full.interposable s = ok (some g) ∧ Site.interposable z = ok (some g) := by
   obtain ⟨f,at_,bound,fixed,plain_⟩ := bound
   obtain ⟨s,a,vt,vs,gi,cxs,rs,flags_,i,j⟩ := reads_flags z file names at_ bound plain_
-  exact ⟨s,a,⟨by rw [cxs]; exact dso.shared,by rw [cxs]; exact dso.pic,by rw [flags_]; exact fixed⟩,vt,vs,gi,cxs,rs,by rw [flags_]; exact fixed,i,j⟩
+  exact ⟨s,a,⟨by rw [cxs]; exact dso.shared,by rw [cxs]; exact dso.pic,by rw [flags_]; exact fixed,a.type_⟩,vt,vs,gi,cxs,rs,by rw [flags_]; exact fixed,i,j⟩
 
 /-- The types without a slot that a shared library may have for a symbol of its own. -/
 def ownTypes : List Nat := [0,1,2,4,13,15,24,25,26,29,31]

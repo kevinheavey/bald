@@ -165,19 +165,22 @@ fn binds_tls_here(s: &Full<'_>, global: GlobalId) -> bool {
 /// data of a shared library. GNU ld leaves more of them to it, in executables and with 64 bits, but glibc
 /// does not start such a program: the library is too far away for `R_X86_64_PC32`, and it does not know
 /// `R_X86_64_PC64`.
+///
+/// It takes no reference to `Full`, which would then stay in memory for every relocation.
 #[cold]
 #[inline(never)]
 fn loader_distance(
-    s: &Full<'_>,
+    cx: &FileCx<'_>,
+    rela: &Rela,
     global: GlobalId,
     section: &X86Section<'_>,
     out: &mut Demands,
     site: SectionRelocationId,
 ) -> Result<()> {
-    if !s.cx.common.lld && s.shared() && section.writable && s.rtype == R_X86_64_PC32 {
+    if !cx.common.lld && cx.shared && section.writable && rela.rtype() == R_X86_64_PC32 {
         loader_site(out, site, global, ImportKind::AbsRef);
     } else {
-        refuse_direct(s.cx, s.rela)?;
+        refuse_direct(cx, rela)?;
         out.import(global, ImportKind::AbsRef);
     }
     Ok(())
@@ -235,7 +238,7 @@ fn direct_need(
         // ld.lld refuses these even when undefined symbols are ignored.
         && (s.shared() || s.cx.common.lld || !s.cx.ignored_undefined(s.gidx))
     {
-        loader_distance(s, global, section, out, site)?;
+        loader_distance(s.cx, s.rela, global, section, out, site)?;
     } else {
         out.import(global, ImportKind::Direct);
     }
@@ -329,7 +332,7 @@ pub fn full_need(
             }
             if moves_at_load(s) {
                 // Absolute symbols select this full path; keep the preemption check.
-                loader_distance(s, global, section, out, site)?;
+                loader_distance(s.cx, s.rela, global, section, out, site)?;
             } else {
                 out.import(global, ImportKind::Direct);
             }

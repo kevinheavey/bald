@@ -2,15 +2,11 @@ use anyhow::{Context, Result, ensure};
 use bald_binary_read::endian::{ByteOrder, Le};
 use bald_coff::CoffObject;
 use bald_pdb_model::scope::{ScopeEdge, scope_edge};
-use bald_pe_write_plan::Placement;
+use bald_pe_placements::Placements;
 
 use super::{c13_subsection_at, checked_range};
 
-pub(super) fn dead_relocations(
-    object: &CoffObject<'_>,
-    section: usize,
-    placements: &[Placement],
-) -> Result<Vec<usize>> {
+pub(super) fn dead_relocations(object: &CoffObject<'_>, section: usize, placements: &Placements) -> Result<Vec<usize>> {
     let mut dead = Vec::new();
     for relocation in object.relocs(section) {
         let symbol = object.symbols.get(relocation.symbol.index()).with_context(|| {

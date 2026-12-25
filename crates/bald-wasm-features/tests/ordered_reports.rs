@@ -103,9 +103,9 @@ fn check(objects: &[Object<'_>], rows: [&[Row]; 3], active: [bool; 3]) -> usize 
                                 assert_eq!(result.unwrap(), set(allowed));
                             } else {
                                 let message = if limit == 0 || limit >= expected.len() {
-                                    expected.join("\n")
+                                    expected.join("\n\n")
                                 } else {
-                                    format!("{}\n{LIMIT}", expected[..limit].join("\n"))
+                                    format!("{}\n\n{LIMIT}", expected[..limit].join("\n\n"))
                                 };
                                 assert_eq!(
                                     result.unwrap_err().to_string(),

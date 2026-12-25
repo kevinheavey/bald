@@ -38,7 +38,8 @@ theorem appends_then {t : Table} {live : List Object} {flags : Slice Bool} {own 
     let q : Entry := ⟨n,none,⟨⟨1#u32,by scalar_tac⟩⟩,false,false,false,false,false,false,false,false⟩
     obtain ⟨b',test',why⟩ := DrainChoice.unmet_exact inst hidden (at_.bytes _ q e) plain
     cases ok_same (test'.symm.trans test)
-    obtain ⟨m,p,pick,place_,⟨x,row,key⟩,_⟩ := at_.pick s e file
+    obtain ⟨m,p,n',c,pick,place_,there,chose,⟨p',hp',x,row,key⟩,_,which,_⟩ := at_.leads s e file
+    cases Option.some.inj (hp'.symm.trans place_)
     cases b with
     | false =>
       rw [ite_eq_right (by decide)] at rest
@@ -50,7 +51,17 @@ theorem appends_then {t : Table} {live : List Object} {flags : Slice Bool} {own 
       have open_ := why.mp rfl
       have some_ : ∃ y, Lazy us y ∧ Offers .gnu d y := ⟨p,(s.members p).mpr ⟨_,place_⟩,.inl (by decide),x,row,⟨key,.inl plain⟩,.inl plain⟩
       have one := Then.queued (t := wide a start reg us place) (now := now) open_ some_ (up open_ some_)
-      obtain ⟨r',made',shape⟩ := MemberReference.queued flags l pick (at_.inside _ p place_) at_.free
+      obtain ⟨r',made',shape⟩ := MemberReference.queued flags l pick (at_.inside _ p place_) fun j ej => by
+        rw [at_.order]
+        refine MemberReference.blocks_near (by have := at_.ready.gnu; rwa [at_.order] at this) ((s.back at_.toBuilt (by rw [ej]; exact at_.sub _ _ place_) file).trans (congrArg ok (decide_eq_false fun far => ?_)))
+        -- The scan still comes to the archive of an open reference.
+        have near := up open_ some_
+        rw [chose] at near
+        rcases which with ⟨_,own⟩ | ⟨_,rfl⟩
+        · have := s.within _ _ _ _ (at_.sub _ _ place_) file own
+          omega
+        · cases Option.some.inj (there.symm.trans place_)
+          omega
       cases ok_same (made'.symm.trans made)
       rcases shape with ⟨on,rfl⟩ | ⟨_,q,rfl,new⟩
       · exact (open_ ⟨p,(at_.flag _ p place_).mp on,x,row,key,.inl plain⟩).elim

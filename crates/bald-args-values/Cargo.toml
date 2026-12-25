@@ -14,6 +14,7 @@ bald-error.workspace = true
 bald-args-gnu-defaults.workspace = true
 bald-args-spelling.workspace = true
 bald-input-script.workspace = true
+bald-script-text.workspace = true
 bald-args-defsym-lex.workspace = true
 bald-args-elf-formats.workspace = true
 anyhow.workspace = true

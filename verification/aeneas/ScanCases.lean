@@ -251,7 +251,7 @@ def ImportBarred := kinds (import_need options 96#u8 { reference 1#u32 with cx :
   0#u32 (text false) demands ⟨0#u32,0#u32⟩)
 /-- What a 32-bit distance to a library's data notes: a copy in the data of an executable, and an error in the code of a shared library -/
 def ImportFar := [kinds (import_need options 16#u8 { reference 2#u32 with cx := imported } 0#u32 (text true) demands ⟨0#u32,0#u32⟩),
-  kinds (import_need options 16#u8 { library with rtype := 2#u32 } 0#u32 (text false) demands ⟨0#u32,0#u32⟩)]
+  kinds (import_need options 16#u8 { library with rela := ⟨0#u64,2#u64,0#i64⟩, rtype := 2#u32 } 0#u32 (text false) demands ⟨0#u32,0#u32⟩)]
 /-- A file whose only symbol is an IFUNC of its own -/
 def resolver : bald_reloc_scan_loop.FileCx := { loaded with
   obj := { loaded.obj with e_machine := 62#u16, first_global := 1#usize, symbols := Slice.from [⟨0#u32,10#u8,0#u8,1#u16,0#u64,0#u64⟩] (by scalar_tac) } }
@@ -263,5 +263,10 @@ def indirect (pic : Bool) (t : Nat) := match (bald_reloc_scan_loop.scan_ifunc X8
 /-- A distance, a call and a word at fixed addresses, and a word of a position-independent image -/
 def ScanIfunc := [indirect false 2,indirect false 4,indirect false 1]
 def ScanInPlace := indirect true 1
+/-- Whether the linker can change `mov x@GOTPCREL(%rip),%rax`, and the store with the same operand -/
+def ScanChange := [0x8b#u8,0x89#u8].map fun op =>
+  match (bald_x86_got_relax.classify_gotpcrel_for 9#u32 (bytes [0x48#u8,op,0x05#u8,0#u8,0#u8,0#u8,0#u8]) 3#u64 (-4)#i64 true false).match with
+  | .ok .Slot => false
+  | _ => true
 
 end ScanCases

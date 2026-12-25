@@ -3,7 +3,7 @@ import LinkArchiveQuery
 /-! A concrete implementation of the candidate interface for a
 fresh shard. A bucket can contain arbitrary hash collisions. Insertion
 conses onto its chain. Order within a bucket is immaterial. -/
-open Aeneas Aeneas.Std Result ArchiveProbe
+open Aeneas Aeneas.Std Result ArchiveProbe ArchiveProbe.bald_resolve_lazy_shard
 namespace LinkReference.Archive
 open hashbrown_1.table.HashTable
 set_option maxHeartbeats 3000000

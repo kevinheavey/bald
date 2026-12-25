@@ -529,6 +529,10 @@ The suite replaced 379 Kani harnesses:
   [IfuncNotes](../verification/aeneas/IfuncNotes.lean): what a relocation adds if its symbol is an IFUNC of the image
   (`ifunc_noted`). The scan lists the IFUNC, except for a word that the loader fills by calling the resolver. A relocation that takes the
   address of the function also asks for a PLT entry that stands for it (`stub_exact`). The section and file theorems include both lists.
+  [ScanServes](../verification/aeneas/ScanServes.lean): what these theorems list is enough. If the tables of the link hold it, every relocation of an
+  executable or a shared library reaches its target as [SlotStage](../verification/SlotStage.lean) asks (`program_served`, `call_served`,
+  `library_served`). They assume that the reference and Bald agree about the symbol (`Agree`), and that the later stages change each instruction for which
+  the scan notes no slot. [GotChange](../verification/aeneas/GotChange.lean) proves that these are instructions that a linker may change (`changes`).
   Not covered: which calls to hidden functions such an executable notes in GNU mode (`call_noted` says that they change nothing else); the general-dynamic access that Bald
   rewrites for a library's variable (`slot_kinds` leaves it out); `-Bsymbolic` with IFUNCs, and the word of an IFUNC that another
   module can define; sizes; and what the parser of `.eh_frame` asks for, which `file_notes` takes as an assumption.
@@ -546,8 +550,12 @@ The suite replaced 379 Kani harnesses:
     have one stub in GNU mode, and it is the address of all of them or of none (`one_function`).
   - [IfuncSlots](../verification/aeneas/IfuncSlots.lean): after `mark_stubs` and `share_stubs`, all names with one slot have the stub as their address, or none
     has. The names that code calls or whose address it computes have it (`one_address`). This is for GNU mode in programs at a fixed address.
-  - [GotSizes](../verification/aeneas/GotSizes.lean): `configure_got_section` gives `.got` the size and alignment that the table asks for and changes no other
-    section (`Sized`). `count_tls_relocations` counts one record for each thread-local word that the loader fills.
+  - [PayloadSections](../verification/aeneas/PayloadSections.lean): `get_payload_sec` finds or adds an output section with the name and changes no size or alignment.
+    This is for links without an INSERT script. `Table` says that one section got the size and alignment of a table and all others stay.
+    A new section has the type and the flags (write, load, execute and thread-local) that the caller asks for. An old one gets only flags that Bald asks for.
+    [GotSizes](../verification/aeneas/GotSizes.lean) proves it for `.got` and, on x86-64, for the stubs, words and relocations of the IFUNCs.
+    `count_tls_relocations` counts one record for each thread-local word that the loader fills.
+    [PltSizes](../verification/aeneas/PltSizes.lean): the same on x86-64 for `.rela.plt`, `.plt`, `.plt.sec` and `.got.plt`, with IBT and with retpolines.
   - [ImportLists](../verification/aeneas/ImportLists.lean): `sparse_imports` sets the bit of a use if and only if some file notes it.
   - [ImportKinds](../verification/aeneas/ImportKinds.lean): on x86-64, the slot that `outcome` gives an import serves all of its uses (`answered`): a copy
     or a PLT entry that is the address for code that uses the address, a PLT entry for a call, and a word in the GOT for a load.
@@ -560,7 +568,9 @@ The suite replaced 379 Kani harnesses:
     [WordKinds](../verification/aeneas/WordKinds.lean): the same three functions for every architecture and every type of relocation.
   - [CopyRooms](../verification/aeneas/CopyRooms.lean): copies of library variables share a room exactly if they are at one address in one library. A room is
     large enough for all names of its address, and the loader copies one object into it, which fills it (`one_record`). What a name stands for in its library
-    (`copied_object`) is an assumption.
+    (`copied_object`) is an assumption. [CopyPlaces](../verification/aeneas/CopyPlaces.lean): each room lies in its section, behind what the section had, and
+    rooms do not overlap (`rooms`).
+  - [LayoutSeats](../verification/aeneas/LayoutSeats.lean): the sections of the last three modules are what the claim about the layout asks for these tables.
 
   [AllPaths](../verification/aeneas/AllPaths.lean) has `Every` and the tactic `every_path` for functions with many ends, without a translation.
   [MapLooks](../verification/aeneas/MapLooks.lean) says what a hash map holds after an insertion or a removal.
@@ -607,7 +617,8 @@ The suite replaced 379 Kani harnesses:
   ld's scan loads first. The visits and the order of extraction are inputs of the theorem.
 - [NameLookup](../verification/aeneas/NameLookup.lean): `c_str_hash2` returns the bytes before
   the first NUL, with the key that `name_key` gives those bytes, for any table and offset (Kani
-  checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`.
+  checked one table of six bytes). A search by bytes stands for the SIMD scan `nul_len`. [NameTotal](../verification/aeneas/NameTotal.lean): a
+  name of any length has a key, so neither the hash nor the extra rounds for names over 8 KiB read outside the name or its keys.
 - [KeptText](../verification/aeneas/KeptText.lean) and
   [KeptHint](../verification/aeneas/KeptHint.lean): a name that is `.text` or `.ltext`, alone or
   with a dot and any bytes, goes to that output, or with `-z keep-text-section-prefix` to the one
@@ -738,10 +749,20 @@ The suite replaced 379 Kani harnesses:
 - [LinkedNames](../verification/aeneas/LinkedNames.lean): the same with libraries, for every kind of x86-64 output (`all_linked`). A name with default
   visibility gets the definition that the libraries offer. If they offer none, it stays undefined, is left to TLS relaxation in a program, or to the loader in a
   shared object. A name with another visibility never gets a library's definition. This holds for names that no linker defines itself. What the libraries offer is an
-  assumption (`Answers`): the answer depends only on the name and its reference, and the list of names that Bald looks up is the one that it binds.
+  assumption (`Answers`): the answer depends only on the name and its
+  reference, in each state that Bald's questions lead to ([BindStates](../verification/aeneas/BindStates.lean)), and the list of names that Bald looks up is the one that it binds.
+- [LinkLibraries](../verification/aeneas/LinkLibraries.lean): that assumption holds for real links in GNU mode (`real_answers`). `Around::new` looks up each name with
+  `FirstDefinitions::get`, one by one or in parallel (`new_exact`), nothing that Bald asks the link later changes what it found (`real_keeps`), and `provided`
+  makes the import of it (`provided_exact`). So an ordinary name gets the library that `get` found for it (`real_linked`). `classify`, which passes the names on, does not translate.
+  [LinkWitness](../verification/aeneas/LinkWitness.lean) is a small link in which all assumptions of `real_linked` hold.
+- [RetainedLibrary](../verification/aeneas/RetainedLibrary.lean): which library an import has after `--as-needed`, in GNU mode. `selected_metadata` keeps the library if it
+  is still there, and otherwise takes the first one that is and has the name (`reselected`). If names were bound to the first library of the list, and those left are in
+  the same order, the import gets the first of them that has the name (`settled`). What `first_definition` returns is an assumption here (`Searches`), which `first_exact` proves.
+  [RetainedWitness](../verification/aeneas/RetainedWitness.lean) is an example in which all assumptions of `settled` hold.
 - [FirstLibrary](../verification/aeneas/FirstLibrary.lean): `FirstDefinitions::get` returns the first library of its list whose symbols answer to a name, with its
   place and the record of the symbol (`first_library`). This is the search without the index, which only very large links build. The model `Real` fills the open
   types and functions of the translation with those of the entry `dynamic`, so that its theorems apply.
+  [FirstWitness](../verification/aeneas/FirstWitness.lean) has two libraries for which all assumptions hold, and Bald takes the second.
 - [AssignedNames](../verification/aeneas/AssignedNames.lean): Bald finds the global of a name or adds one behind all others.
   A change to it leaves every other name and all numbers alone. With that, `--defsym` gives each name its last number and
   `-u` marks each name as needed, whatever the inputs define, and GNU ld's default script takes `_edata`, `__bss_start`
@@ -1023,7 +1044,12 @@ The suite replaced 379 Kani harnesses:
 - [SymbolNames](../verification/aeneas/SymbolNames.lean): the names of the dynamic symbols in `.dynstr`, for a link with few symbols (`name_symbols`
   in `bald-layout-dyn-info`). Symbols get consecutive rows from 1 on. The name goes to the end of the table, up to its first `@`, and its
   offset leads to it however much the table grows. It needs globals that occur once and a table below 4 GiB, which `build_small` checks. The parallel
-  builder for many symbols, symbols that only take part in the lookup, and shared endings of names are not covered.
+  builder for many symbols and shared endings of names are not covered.
+  [LookupNames](../verification/aeneas/LookupNames.lean) covers symbols that only take part in the lookup (`insert_participating`): the symbols, their name
+  offsets and hashes go to the same rows, and every symbol gets its new row. Assumed: `Vec::splice` with an empty range inserts the items.
+- [SymbolOrder](../verification/aeneas/SymbolOrder.lean): the order of the dynamic symbols (`import_groups` and `symbol_order` in `bald-layout-dyn-info`). First come
+  the undefined ones and the exports that the hash tables leave out, then functions of libraries with a PLT entry as their address, copied variables and the other
+  exports. The hash tables cover exactly the last three groups (`covered`). LLD mode sorts them again afterwards, which is not covered.
 - [DynamicPayload](../verification/aeneas/DynamicPayload.lean): how the path of the loader, `.dynstr` and `.dynsym` get into a 64-bit file. If
   `write_symbol_payloads` succeeds, each payload is in its range and no other byte has changed. The ranges are those of the
   sections, with the size of the payload (`ranged`). Assumed: writing at a range of the file changes only that range, which `slices` proves for a plain slice, and
@@ -1581,7 +1607,10 @@ loops, but not `dyn` or parallel iterators.
   - `chunks_mut` and `chunks_exact_mut`.
   - `zip` and `enumerate` over several iterators with mutable borrows, such as `jobs.chunks(n).zip(gaps.chunks_mut(n)).enumerate()`, in `for` loops,
     `while let` loops and `for_each`, also if the loop returns early. The sides can be slices and ranges, but not iterators with closures.
-  - A loop that takes items from a second `iter_mut()`, `chunks_mut()` or `chunks_exact_mut()` by hand, with a later loop that changes the same slice.
+  - A loop after which a mutable borrow is still alive that nothing uses, with a later loop that changes the same data. For example, the first loop takes
+    items from a second `iter_mut()` by hand.
+  - An inner loop with several exits that changes an item of the loop around it.
+  - A loop inside a loop over structures that contain borrows, as in `for shard in shards { for &size in shard.sizes.iter() { ... return ... } }`.
   - `iter.map(closure).collect()` into a vector if the closure changes captured variables that are used afterwards, or returns mutable borrows,
     such as the pieces that `split_at_mut` cuts from a slice.
   - Closures that change captured variables, passed to functions that take `impl FnOnce` or `&mut dyn FnMut`, that pass `&mut f` on to an
@@ -1777,8 +1806,12 @@ A test marked `known-failure` must still be rejected.
 - **Split iterators** (`zip_mut_iterators.rs`, `whole_iterators.rs`). The iterator is replaced by its parts, and `next` by what `Zip::next` and `Enumerate::next`
   do in the standard library. For slices the library has a second `Zip::next`, which leaves the parts in another state at the end. Nobody
   can see this, as only iterators without side effects are split and only if nothing else than `next` uses them.
-- **Iterators that nothing uses anymore** (`iterators_in_exits.rs`). The fork ends a mutable iterator over a slice after the last loop that uses it, instead
-  of at the end of the function. These iterators do nothing when they are dropped. If something did use the iterator later, the fork would report an error.
+- **Borrows that nothing uses anymore** (`iterators_in_exits.rs`). The fork ends them before the next loop, and inside a loop before branches
+  meet, instead of at the end of the function. It only does so for references, options and tuples of them and slice iterators, which do nothing when they
+  are dropped. If something did use such a variable later, the fork would report an error.
+- **References that a loop's exits end** (`iterators_in_exits.rs`). If every exit ends the same reference, the fork ends it after the loop, which is the same moment.
+- **What a loop leaves alone** (`loops_after_partly_ended.rs`). To see that a loop needs no more analysis, the fork compares what it knows before and after an iteration.
+  It now also accepts forms that it could not compare before, if both sides are identical.
 - **`map` with `collect`** (`map_collect.rs`). `collect` calls the closure once for each item, in order, as the loop that replaces it does. The
   capacity of the vector can differ, which the translation does not show.
 - **Inlined calls with closures** (`closure_users.rs`). A call is replaced by the body of the function, with the closure as a variable of the caller. A `return` in
@@ -1955,22 +1988,28 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   every live FDE of these sections and no other.
 - [FrameFile](../verification/aeneas/FrameFile.lean) says what `walk::records` gives for any input section, with several CIEs, such as those of C++ functions with an
   exception table, and any number of relocations. By `collects`, if the Lean linker reads the records of the section (`Frames.records`) and each FDE names its
-  code, the walk returns these records in order, or an error if the parser refuses a CIE. An FDE stays if the link keeps the code of its symbol, unless that code
+  code, the walk returns these records in order, or an error if Bald cannot read a CIE (`Refused`), for example because it ends too early. An FDE stays if the link keeps the code of its symbol, unless that code
   is empty. This is for GNU mode on x86-64. Assumed (`Asks`): the answers of the input, and that no relocation has the type 0. The 12,103 unwind sections in the C, C++ and Rust
   libraries of an Ubuntu 24.04 machine have none, and 522 of them have several CIEs. [FrameMixed](../verification/aeneas/FrameMixed.lean) has the walk itself, and
   [FrameSizes](../verification/aeneas/FrameSizes.lean) the encodings that GNU ld converts in position-independent output, and which code is empty.
   [FrameMany](../verification/aeneas/FrameMany.lean) joins it to `collect_serial`: by `serial`, a small link keeps in order every FDE that these walks leave, and no other. Each comes
-  after a CIE with the key of its own one, also if its section has several. `FrameMixed.owned` says that the walk gives each FDE the CIE that its pointer names.
+  after a CIE with the key of its own one, also if its section has several. By `parallel`, so does a large link (`collect_parallel`). `FrameMixed.owned` says that the walk gives each FDE the CIE that its pointer names.
 - [FrameAny](../verification/aeneas/FrameAny.lean) says the same of `parse_section`, the caller of that walk in `bald-eh-frame` (`section_exact`). Assumed (`Sound`): that the
   file's symbols and relocations are those of the Lean linker, and which sections global symbols name. By `FrameKeys.key_exact`, the key by which Bald merges equal CIEs has the bytes of the
   CIE and the place, type, target and addend of each relocation ([FrameKeys](../verification/aeneas/FrameKeys.lean)).
+  [FrameAnyLink](../verification/aeneas/FrameAnyLink.lean) goes on to `collect_with_policy`: by `any_link`, it returns every FDE that the link keeps, for sections with any headers and links of
+  any size, and `any_finds` gets what this needs from `section_exact`. Assumed: Bald converts no addresses. In GNU mode it keeps a section with a damaged CIE whole and
+  writes no search table, as GNU ld does if a field is missing. The Lean linker refuses such a section (`FrameAnyLink.readable`).
+  By `witness` in [FrameWitness](../verification/aeneas/FrameWitness.lean), all hypotheses of `any_link` hold together, those about other crates included, for a link of one file with one header and
+  one frame description.
 - [FrameDead](../verification/aeneas/FrameDead.lean) and [FrameDeadUses](../verification/aeneas/FrameDeadUses.lean) check `bald-eh-frame-live`, which tells the scan
   of relocations what it can skip in an input `.eh_frame`. By `dead_exact`, `dead_ranges` returns, in the order of the section, the records that only belong to dropped
   code: the FDEs whose code address has a relocation for a dropped symbol, and the CIEs that no other FDE uses. By `collected_exact`, `collected_ranges` does the same. By `fde_ranges_exact`, `dead_fde_ranges` returns only the
   FDEs. By `all_dead`, `all_records_dead` only says yes if every record belongs to dropped code. Assumed (`Given`): the bytes that `ObjectFile` returns, that the relocations
   are in order, and that every FDE has at least 12 bytes.
 - [CieAgrees](../verification/aeneas/CieAgrees.lean): by `agree`, if `bald-eh-frame-read` reads a CIE, its encoding of code addresses is
-  that of the Lean linker (`Frames.encoding`), for any letters. The two may still refuse different CIEs.
+  that of the Lean linker (`Frames.encoding`), for any letters. By `accepts` ([CieAccepts](../verification/aeneas/CieAccepts.lean)), it reads every CIE that the
+  Lean linker accepts, which refuses damaged ones (`Frames.readable`). Bald also reads letters that the Lean linker does not know.
 - [FrameSource](../verification/aeneas/FrameSource.lean) and [FrameSection](../verification/aeneas/FrameSection.lean) check
   `parse_section` in `bald-eh-frame`, which calls that walk. By `asks`, `Source` gives the walk the relocations of the
   table and the sections of the symbols that they name. By `parse_exact`, `parse_section` returns
@@ -1985,7 +2024,7 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   check `collect_with_policy`, which calls `parse_section` for each input section in parallel. By `inputs`, these are the
   sections that the layout placed in `.eh_frame`, in the order of the link. By `whole_link`, it returns what
   `collect_serial` or, from 65,536 records on, `collect_parallel` makes of the CIE and the kept FDEs of each, and `finds` gets these
-  from `parse_exact`. There may be up to 2^32 records. Assumed: `par_flatten` joins its lists, and printing a warning returns.
+  from `parse_exact`. There may be up to 2^32 records. A section can be only an end mark, as that of `crtend.o`: if no record is left, the output gets one (`Sized`). Assumed: `par_flatten` joins its lists, and printing a warning returns.
 - [FramePlan](../verification/aeneas/FramePlan.lean) proves that the plans of the sections then join. By `appends`,
   `HeaderPlanBuilder::append` returns if the counts add up to a `usize`. Assumed: a hash map can be made from finitely many pairs.
 - [FrameReads](../verification/aeneas/FrameReads.lean) compares these FDEs with the records that the reference reads
@@ -2033,6 +2072,12 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   in its word, as the claim about whole links says it (`Layout.Jumps`), wherever the loader puts the output. By `disp32_exact` in
   [StubReach](../verification/aeneas/StubReach.lean), the check that Bald makes before it writes the stubs passes exactly if all of them reach all words. Left out:
   the stubs of `-z retpolineplt`, which the claim does not have. By `entered`, the claim's own test of a PLT entry (`Case.entry`) finds the word of such a stub. Not translated: `write_iplt`, which copies each stub to its place.
+- [PltWriter](../verification/aeneas/PltWriter.lean) is about the writer of `.plt`, `.plt.sec`, `.got.plt` and their relocations on x86-64 (`bald_x86_retpoline::plt`), with IBT and
+  without. By `written`, it stores the start of the PLT and the pieces of each entry, for any number of entries, and changes nothing else. By `present`, all of them are there at the end.
+  By `called_exact` and `waits`, the claim's own tests (`Case.entry`, `Case.lazily`) then find the word of each entry, and that this word leads to the loader until the first call. By
+  `contract`, these are the bytes of `DynPltX86`, whose theorems follow a call through them. The writer stores through a trait, `Image`. The proof assumes that `put` stores its bytes, as for a
+  slice (`stores_slice`). Assumed too: the sections do not overlap in the file, and all code reaches all words, which `check_x86_64_reach` tests. By `witness`, the conditions on places can hold together. Not translated: `write_elf64`, which reads the
+  places from the layout, and the PLT of x32.
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in
@@ -3447,9 +3492,8 @@ exactly the listed calls, in this order and with these arguments. `scripts/check
 * Both [GNU hash](dyn-index.md) entry points, the bucket and bloom
   dimensions, the total table size and the writer of the table have functional proofs.
 * The [x86-64 relocation](dyn-emit.md) checks prove field equations
-  for 20 successful constructor paths. The [PLT checks](dyn-plt-x86.md)
-  read the classic stores and split IBT patches, including displacements,
-  GOT initializers, file offsets and marked jump records.
+  for 16 successful constructor paths. [PltWriter](#small-crates-from-one-catalog) proves the writer of the
+  [x86-64 PLT](dyn-plt-x86.md).
 * The [writer decisions](dyn-flow.md) cover GOT insertion and selection,
   fast and ordinary TLS records, section dispatch, imports, IFUNC, COPY
   and PLT. A separate replay compares 115 native executions.
@@ -3605,8 +3649,7 @@ modes, [`x32_sites`](../verification/aeneas/DynBackendRefines.lean)
 proves agreement with x86-64 SIZE classification and excludes a wide
 absolute site from RELR packing. [The caller checks](../verification/aeneas/control/BackendRoutes.lean)
 follow the wide case to `R_X86_64_RELATIVE64` and check the record
-fields. [The PLT proof](dyn-plt-x86.md) follows the new shared writer
-and derives the next relocation offset for either ABI.
+fields. x32's PLT has the header and entries of [the PLT proof](dyn-plt-x86.md) in a loop of its own, which is only tested.
 
 ## AMDGPU output and cleanup (2026-12-20)
 

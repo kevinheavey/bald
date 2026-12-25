@@ -40,6 +40,38 @@ fn gnu_insert_needs_a_described_anchor() {
     }
 }
 
+/// Which relocation sections GNU ld's script for -r describes is up to the
+/// machine: those of PowerPC64's TOC, and of `.iplt` or `.ifunc`.
+#[test]
+fn gnu_relocatable_insert_anchors_are_the_machines() {
+    let toc = [".rela.toc", ".rela.toc1", ".rela.tocbss", ".rela.opd", ".rela.iplt"];
+    for (triple, emulation, taken, refused) in [
+        ("powerpc64le-linux-gnu", "elf64lppc", &toc[..], &[".rela.ifunc"][..]),
+        ("powerpc64-linux-gnu", "elf64ppc", &toc, &[".rela.ifunc"]),
+        ("s390x-linux-gnu", "elf64_s390", &[".rela.ifunc"], &[".rela.iplt", ".rela.toc", ".rela.opd"]),
+        ("arm-linux-gnueabihf", "armelf_linux_eabi", &[".rel.iplt"], &[".rel.ifunc", ".rel.toc"]),
+    ] {
+        if !bald_test_support_base::elf_tools::available(&format!("{triple}-gcc")) {
+            eprintln!("skipping: no {triple} compiler");
+            continue;
+        }
+        let case = BinCase::assembled("host.o", SOURCE);
+        case.write("a.c", "int start;\n");
+        let compiled = std::process::Command::new(format!("{triple}-gcc"))
+            .args(["-c", "a.c", "-o", "a.o"])
+            .current_dir(&case.dir)
+            .status();
+        assert!(compiled.unwrap().success());
+        for (anchors, takes) in [(taken, true), (refused, false)] {
+            for anchor in anchors {
+                case.write("s.ld", &format!("SECTIONS {{ .x : {{ BYTE(1) }} }} INSERT AFTER {anchor};\n"));
+                let (linked, stderr) = link(&case, "ld", &["-m", emulation, "-r", "-T", "s.ld"]);
+                assert_eq!(linked, takes, "{triple} {anchor}: {stderr}");
+            }
+        }
+    }
+}
+
 #[test]
 fn gnu_reads_a_t_script_once() {
     let case = BinCase::assembled("a.o", SOURCE);

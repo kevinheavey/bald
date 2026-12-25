@@ -83,6 +83,19 @@ fn lld_names_report_plain_errors() {
     let lld = stderr(&["-flavor", "ld.lld"]);
     assert!(lld.starts_with("bald: error: undefined symbol: a\n"), "{lld}");
     assert!(lld.contains("\n\nbald: error: undefined symbol: b\n"), "{lld}");
+    // LLD leaves a blank line only after an error of several lines.
+    std::fs::write(dir.join("again.s"), ".globl a,b\na: b: ret\n").unwrap();
+    std::fs::write(dir.join("v.map"), "V1 { global: none; nil; };\n").unwrap();
+    assert!(command_in("as", dir).args(["again.s", "-o", "again.o"]).status().unwrap().success());
+    std::fs::copy(dir.join("again.o"), dir.join("copy.o")).unwrap();
+    let twice = stderr(&["-flavor", "ld.lld", "again.o", "copy.o"]);
+    assert!(twice.starts_with("bald: error: duplicate symbol: a\n"), "{twice}");
+    assert!(twice.contains("\n\nbald: error: duplicate symbol: b\n"), "{twice}");
+    let versions = stderr(&["-flavor", "ld.lld", "-shared", "--version-script=v.map"]);
+    let unassigned = |name| {
+        format!("bald: error: version script assignment of 'V1' to symbol '{name}' failed: symbol not defined\n")
+    };
+    assert!(versions.contains(&(unassigned("none") + &unassigned("nil"))), "{versions}");
     for name in ["ld64.lld", "lld-link", "wasm-ld"] {
         let text = stderr(&["-flavor", name]);
         assert!(text.contains("bald: error: ") && !text.contains("error["), "{name}: {text}");

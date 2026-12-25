@@ -286,7 +286,7 @@ attribute [returns ↓] name_group_returns excluded_modes_returns
   intros
   through
 
-theorem c_str_returns {names : Slice Std.U8} {off} [Quiet σ] : Returns (bald_input_name.c_str (σ := σ) names off) := by
+theorem c_str_returns {names : Slice Std.U8} {off} : Returns (bald_input_name.c_str names off) := by
   unfold bald_input_name.c_str
   over start low
   cases ParseRun.same low
@@ -295,7 +295,8 @@ theorem c_str_returns {names : Slice Std.U8} {off} [Quiet σ] : Returns (bald_in
   · rename_i inside
     refine step (specified (core.slice.index.SliceIndexRangeFromUsizeSlice.index.step_spec ⟨UScalar.cast .Usize off⟩ names (by scalar_tac)))
       fun rest _ => ?_
-    obtain ⟨n,scan,fits⟩ := Quiet.nul_len (σ := σ) rest
+    obtain ⟨n,scan,fits⟩ : ∃ n, bald_input_name.nul_len rest = ok n ∧ n.val ≤ rest.val.length :=
+      ⟨_,rfl,(UScalar.ofNatCore_val_eq _).trans_le List.findIdx_le_length⟩
     refine step ⟨n,scan⟩ fun m found => ?_
     rw [scan] at found
     cases ParseRun.same found

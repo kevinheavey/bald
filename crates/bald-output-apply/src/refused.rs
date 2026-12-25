@@ -4,13 +4,13 @@
 use anyhow::{Error, Result};
 use bald_args_diagnostics::Diagnostics;
 use bald_elf_types::Arch;
-use bald_input_relocations::RelaTables;
+use bald_input_relocations::{OneSection, RelaTables};
 use bald_input_types::{FileRef, ObjectFile};
-use bald_output_apply_types::{Job, RelocationLayout};
+use bald_output_apply_types::{Job, RelocationLayout, Survived};
 use bald_par::Par;
 use bald_reloc_records::Relocations;
 use bald_resolve_types::Resolution;
-use bald_undefined_references::refused::{Refused, Reporter};
+use bald_undefined_references::refused::{Lines, Refused, Reporter};
 use std::borrow::Cow;
 use std::ops::Range;
 
@@ -31,20 +31,21 @@ pub fn report<'link>(
     let held = reporter.diagnostics.held();
     let layout = reporting(layout, layout.report_errors.and(Some(&held)));
     let limit = reporter.diagnostics.error_limit();
+    let mut views = OneSection::default();
     reporter.report(failed.into_iter().map(|(job, error)| {
         let object = files[job.section.file().index()];
         let first = Refused::of(error);
         let all = if first.placed() && paired(layout.arch) {
             None
         } else {
-            find(par, &job, object, resolution, &layout, limit)
+            find(par, &job, object, resolution, &layout, limit, &mut views)
         };
         (object, all.map_or(first, Refused::of))
     }))
 }
 
 /// Apply a section for `--noinhibit-exec`, which reports a field that is out of
-/// range and goes on: with the place of each.
+/// range and goes on. [`report_survived`] says where they all are.
 #[cold]
 #[inline(never)]
 pub(crate) fn apply_reporting<'link>(
@@ -58,24 +59,44 @@ pub(crate) fn apply_reporting<'link>(
 ) -> Result<()> {
     let Some(diagnostics) = layout.report_errors else { return Ok(()) };
     let held = diagnostics.held();
-    let quiet = reporting(layout, Some(&held));
-    let result = super::apply::<false>(par, job, dst, obj, resolution, &quiet, src);
+    let result = super::apply::<false>(par, job, dst, obj, resolution, &reporting(layout, Some(&held)), src);
     let messages = held.take_retained_diagnostics();
-    if messages.is_empty() {
-        return result;
-    }
-    let strict = reporting(layout, None);
-    let found = find(par, job, obj, resolution, &strict, 0).map(Refused::of);
-    match found.filter(|found| result.is_ok() && found.len() >= messages.len()) {
-        Some(refused) => {
-            let reporter = Reporter { diagnostics, lld: layout.lld, demangle: true };
-            for text in reporter.describe(obj, &refused) {
-                bald_elf_error_policy::report(Some(diagnostics), layout.lld, Error::msg(text))?;
-            }
-        }
-        None => diagnostics.report(messages),
+    match layout.survived {
+        _ if messages.is_empty() => {}
+        Some(survived) if result.is_ok() => survived.with(|jobs| jobs.push((*job, messages))),
+        _ => diagnostics.report(messages),
     }
     result
+}
+
+/// Report what `--noinhibit-exec` made the link go on after, with the place of
+/// each: one object after another, and each in the order of the output.
+#[cold]
+pub fn report_survived<'link>(
+    par: &Par,
+    reporter: Reporter<'_>,
+    files: &[FileRef<'link>],
+    resolution: &Resolution<'link>,
+    layout: &RelocationLayout<'_, 'link>,
+    survived: Survived,
+) -> Result<()> {
+    let mut jobs = survived.into_inner();
+    jobs.sort_unstable_by_key(|(job, _)| (job.section.file().index(), job.output.start()));
+    let strict = reporting(layout, None);
+    let (mut views, mut lines) = (OneSection::default(), Lines::default());
+    for (job, messages) in jobs {
+        let object = files[job.section.file().index()];
+        let found = find(par, &job, object, resolution, &strict, 0, &mut views).map(Refused::of);
+        match found.filter(|found| found.len() >= messages.len()) {
+            Some(refused) => {
+                for text in reporter.describe(object, &refused, &mut lines) {
+                    bald_elf_error_policy::report(Some(reporter.diagnostics), layout.lld, Error::msg(text))?;
+                }
+            }
+            None => reporter.diagnostics.report(messages),
+        }
+    }
+    Ok(())
 }
 
 /// `layout`, but errors that the link survives go to `diagnostics`.
@@ -103,6 +124,7 @@ fn find<'link>(
     resolution: &Resolution<'link>,
     layout: &RelocationLayout<'_, 'link>,
     limit: usize,
+    views: &mut OneSection<'link>,
 ) -> Option<Error> {
     let section = job.section.section().index();
     let src = obj.section_bytes(section).ok()?;
@@ -110,7 +132,7 @@ fn find<'link>(
     let clean = layout.deletions.relaxed(job.section, src);
     let mut view = obj.clone();
     view.lazy_relas = &[];
-    let tables = RelaTables::section(obj.storage, section + 1, section, &[]);
+    let tables = views.tables(obj.storage, section);
     let limit = if limit == 0 { usize::MAX } else { limit + 1 };
     let mut probe = Probe {
         par,

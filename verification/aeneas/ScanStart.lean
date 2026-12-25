@@ -129,6 +129,7 @@ theorem starts (c : Command a start us reg xs place) (w : Inputs members lists m
       ((place (chosen a q.user q.demand)).Lt (place q.user) → q.entry.after_provider = true) ∧ (place q.user).unit ≤ (place (chosen a q.user q.demand)).unit := by
     obtain ⟨i,f,spelt,e,file,entry,run,_⟩ := s.made
     obtain ⟨q',run',_,st,late,up⟩ := SeedRun.reference_exact (start := start) w.seated w.base (c.plain _ (.inl s.user) _ s.ask) entry file s.out (picks s.user s.out file entry)
+      (.inr ⟨_,run,s.kept⟩)
     cases ok_inj (run'.symm.trans run)
     exact ⟨st,late,up s.kept⟩
   have offers {n q} (s : Seed a start reg causes.val n q) : Provides q.demand.ref.key (chosen a q.user q.demand) := by

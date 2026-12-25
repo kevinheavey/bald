@@ -1,5 +1,6 @@
 import SettleRun
 import SegmentServe
+import DrainKeeps
 
 /-! The loop of the drain is a run of the model `Drain`. The queue of the Rust drain has only entries, so the proof keeps beside it
 the input that each entry came from (`Traced`). -/
@@ -39,6 +40,11 @@ theorem traced {t s t' s'} (h : Steps (σ := σ) members names m rename why rais
     obtain ⟨u2,rest⟩ := ih _
     exact ⟨u2,.cons one rest⟩
 
+theorem traced_kept {t s u t' s' u'} (h : Traced (σ := σ) members names m rename why raise t s u t' s' u') : DrainKeeps.Kept s.chosen s'.chosen := by
+  induction h with
+  | nil => exact .refl _
+  | cons one _ ih => exact (DrainKeeps.step_kept members names m rename why raise one).trans ih
+
 variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {start : List Object}
 
 /-- The slots stand for the rest of the queue. Only the first can come after its first provider: Rust queues such a reference alone. -/
@@ -46,13 +52,11 @@ def Rest (a : Archives) (start : List Object) (place : Object → Place) (s : St
   u.length = s.queue.val.length ∧ slots.map Slot.entry = s.queue.val.drop s.head.val ∧ List.Forall₂ (Ready a start place) (u.drop s.head.val) slots ∧
     ∀ q ∈ slots.tail, q.entry.after_provider = false
 
-/-- What is assumed about this run. `V` holds of each state that the drain visits, with the inputs of its entries. No name is
-contested, no input in a group defines a name after its first provider, and no reference leads back to an archive that GNU ld has passed. A reference that comes after its first provider in the
+/-- What is assumed about this run. `V` holds of each state that the drain visits, with the inputs of its entries. No
+reference leads back to an archive that GNU ld has passed. A reference that comes after its first provider in the
 same group is dropped only if its member is loaded: otherwise the drain reports the name. -/
 structure Calm (a : Archives) (V : Table → State (σ := σ) → List (Option Std.Usize) → Prop) : Prop where
   step : ∀ {t s u t' s' new}, V t s u → Step members names m rename why raise t s t' s' new → V t' s' (u ++ new)
-  silent : ∀ {t s u}, V t s u → s.chosen.contested.1 = false
-  shadow : ∀ {t s u}, V t s u → s.chosen.group_shadows.entries = []
   onward : ∀ {t s u}, V t s u → ∀ q (i j : Std.Usize) o p, s.queue.val[s.head.val]? = some q →
     q.wanted t s.flags = ok (some i) → u[s.head.val]? = some (some j) → a.member i.val = some o → a.file j.val = some p → ¬Back a o p
   quiet : ∀ {t s u t' s' new}, V t s u → Step members names m rename why raise t s t' s' new → s'.head.val = s.head.val + 1 →
@@ -63,15 +67,16 @@ structure Calm (a : Archives) (V : Table → State (σ := σ) → List (Option S
   segment : ∀ {t s u later claimed added} {h : Std.Usize} {c q f}, V t s u → Batch members names m rename why t later s.head s.chosen s.queue s.flags h c q f claimed added →
     Segment members m a t (u.drop s.head.val) c claimed
 
-/-- **A drain that gets to the end of its queue is a run of the model.** References that wait elsewhere (`others`) can follow. -/
+/-- **A drain that gets to the end of its queue is a run of the model.** At the end no name is contested, and at the start no input in a
+group defines a name after its first provider: no step changes that (`DrainKeeps`). References that wait elsewhere (`others`) can follow. -/
 theorem steps_exact (w : World (σ := σ) members m raise a us place) {V : Table → State (σ := σ) → List (Option Std.Usize) → Prop}
     (calm : Calm members names m rename why raise a V) {t s u t' s' u'} (run : Traced members names m rename why raise t s u t' s' u') :
-    V t s u → s'.queue.val.length ≤ s'.head.val → s.head.val ≤ s.queue.val.length → ∀ {live slots}, At a t live s.flags → Known a live s.chosen →
+    V t s u → s'.chosen.contested.1 = false → s.chosen.group_shadows.entries = [] → s'.queue.val.length ≤ s'.head.val → s.head.val ≤ s.queue.val.length → ∀ {live slots}, At a t live s.flags → Known a live s.chosen →
       Rest a start place s u slots → ∃ live', s'.head.val = s'.queue.val.length ∧ u'.length = s'.queue.val.length ∧ V t' s' u' ∧ At a t' live' s'.flags ∧ Known a live' s'.chosen ∧ ∀ others result,
         Drain a start live' others (ownOf a s'.chosen) result → Drain a start live (slots ++ others) (ownOf a s.chosen) result := by
   induction run with
   | nil =>
-    intro before over within live slots at_ known rest
+    intro before _ _ over within live slots at_ known rest
     have none_ : slots = [] := by
       have := congrArg List.length rest.2.1
       simp only [List.length_map,List.length_drop] at this
@@ -79,8 +84,13 @@ theorem steps_exact (w : World (σ := σ) members m raise a us place) {V : Table
     subst none_
     exact ⟨live,by omega,rest.1,before,at_,known,fun _ _ h => h⟩
   | @cons t s u t1 s1 t2 s2 u2 new_ one two ih =>
-    intro before over within live slots at_ known ⟨long,entries,each,early⟩
+    intro before silent_ shadow_ over within live slots at_ known ⟨long,entries,each,early⟩
     have after := calm.step before one
+    have kept := DrainKeeps.step_kept members names m rename why raise one
+    have quiet_ : s1.chosen.contested.1 = false := Bool.eq_false_iff.mpr fun x => by
+      have := (traced_kept members names m rename why raise two).1 x
+      rw [silent_] at this; cases this
+    have hidden_ : s1.chosen.group_shadows.entries = [] := by rw [kept.2]; exact shadow_
     have first : ∀ {q}, s.queue.val[s.head.val]? = some q → ∃ slot more x, slots = slot :: more ∧ slot.entry = q ∧ u[s.head.val]? = some x ∧ Ready a start place x slot ∧
         more.map Slot.entry = s.queue.val.drop (s.head.val + 1) ∧ List.Forall₂ (Ready a start place) (u.drop (s.head.val + 1)) more := by
       intro q here
@@ -99,7 +109,7 @@ theorem steps_exact (w : World (σ := σ) members m raise a us place) {V : Table
     | @idle _ q h here flat next want =>
       obtain ⟨slot,more,x,rfl,rfl,_,ready,tail,rs⟩ := first here
       rw [List.append_nil] at after ih
-      obtain ⟨live',end_,end1,end2,at',known',drain⟩ := ih after over (by have := room here; show h.val ≤ s.queue.val.length; omega) at_ known ⟨long,by rw [next]; exact tail,by rw [next]; exact rs,fun q h => early q (by simpa using List.mem_of_mem_tail h)⟩
+      obtain ⟨live',end_,end1,end2,at',known',drain⟩ := ih after silent_ hidden_ over (by have := room here; show h.val ≤ s.queue.val.length; omega) at_ known ⟨long,by rw [next]; exact tail,by rw [next]; exact rs,fun q h => early q (by simpa using List.mem_of_mem_tail h)⟩
       refine ⟨live',end_,end1,end2,at',known',fun others result h => .drop at_ want (fun late group => ?_) (drain _ _ h)⟩
       obtain ⟨k,hk,on⟩ := calm.shared before _ here want late group
       obtain ⟨k',hk',place_⟩ := ready.provider
@@ -108,7 +118,7 @@ theorem steps_exact (w : World (σ := σ) members m raise a us place) {V : Table
     | @refuse _ q admitted h i here flat next want admits =>
       obtain ⟨slot,more,x,rfl,rfl,_,ready,tail,rs⟩ := first here
       rw [List.append_nil] at after ih
-      have silent := calm.silent after
+      have silent := quiet_
       have known' : Known a live admitted := by
         intro k e v j cl he many hv got_
         obtain ⟨multi,hm,what⟩ := ClaimStep.admits_exact flat admits
@@ -131,7 +141,7 @@ theorem steps_exact (w : World (σ := σ) members m raise a us place) {V : Table
               | none => rw [g] at there; cases there; exact (other rfl).elim
               | some y => rw [g] at there; cases there; exact known k e v _ _ he many hv g
             · exact known k e v j cl he many hv got_
-      obtain ⟨live',end_,end1,end2,at',known2,drain⟩ := ih after over (by have := room here; show h.val ≤ s.queue.val.length; omega) at_ known' ⟨long,by rw [next]; exact tail,by rw [next]; exact rs,fun q h => early q (by simpa using List.mem_of_mem_tail h)⟩
+      obtain ⟨live',end_,end1,end2,at',known2,drain⟩ := ih after silent_ hidden_ over (by have := room here; show h.val ≤ s.queue.val.length; omega) at_ known' ⟨long,by rw [next]; exact tail,by rw [next]; exact rs,fun q h => early q (by simpa using List.mem_of_mem_tail h)⟩
       exact ⟨live',end_,end1,end2,at',known2,fun others result h =>
         refuse_exact w.seated at_ at_.order known ready.entry flat want (wanted_slot at_ ready.toStands want) admits silent (drain _ _ h)⟩
     | @load _ q admitted later chosen' causes' queue' flags' h i here flat next want admits takes raised still =>
@@ -145,12 +155,12 @@ theorem steps_exact (w : World (σ := σ) members m raise a us place) {V : Table
         | none => exact .inl origin
         | some j => exact .inr (calm.onward before _ _ _ _ _ here want hx member origin)
       obtain ⟨new,all,known',adds,drains⟩ := load_exact (start := start) w.seated w.base w.distinct (w.leads _ _ _ at_) at_ known ready.entry flat want member ready.gives passed
-        admits takes symbols (defs t) (calm.silent after) at' reads (calm.shadow after) (calm.quiet before (.load here flat next want admits takes raised still) next _ _ _ here want member)
+        admits takes symbols (defs t) quiet_ at' reads hidden_ (calm.quiet before (.load here flat next want admits takes raised still) next _ _ _ here want member)
       have inside : s.head.val + 1 ≤ s.queue.val.length := (List.getElem?_eq_some_iff.1 here).1
       have size : queue'.val.length - s.queue.val.length = new.length := by rw [all]; simp
       rw [size] at after ih
-      have readys := new_ready (start := start) w.seated w.once w.base w.plain at' member (fun _ h => h) adds
-      obtain ⟨live',end_,end1,end2,at2,known2,drain⟩ := ih (slots := more ++ new) after over (by show h.val ≤ queue'.val.length; rw [all,next,List.length_append]; omega) at' known' (by
+      have readys := new_ready (start := start) w.seated w.once w.base w.free w.plain at' member (fun _ h => h) adds
+      obtain ⟨live',end_,end1,end2,at2,known2,drain⟩ := ih (slots := more ++ new) after silent_ hidden_ over (by show h.val ≤ queue'.val.length; rw [all,next,List.length_append]; omega) at' known' (by
         refine ⟨?_,?_,?_,?_⟩
         · show _ = queue'.val.length
           rw [all]; simp [long]
@@ -171,7 +181,7 @@ theorem steps_exact (w : World (σ := σ) members m raise a us place) {V : Table
       simp only [List.append_assoc]
       exact (List.perm_append_comm (l₁ := others)).append_left more
     | @batch _ _ causes' claimed added h chosen' queue' flags' batch raised =>
-      obtain ⟨live1,new,at1,known1,news,plain,froms,drains⟩ := batch_exact (start := start) members m raise names rename why w batch at_ known (calm.silent after) (calm.shadow after) raised entries each early (by
+      obtain ⟨live1,new,at1,known1,news,plain,froms,drains⟩ := batch_exact (start := start) members m raise names rename why w batch at_ known quiet_ hidden_ raised entries each early (by
         intro x hx want late group
         cases slots with
         | nil => simp at hx
@@ -189,7 +199,7 @@ theorem steps_exact (w : World (σ := σ) members m raise a us place) {V : Table
       have ahead := batch.onward
       have inside := batch.inside
       have size : slots.length = s.queue.val.length - s.head.val := by rw [← List.length_drop,← entries,List.length_map]
-      obtain ⟨live',end_,end1,end2,at2,known2,drain⟩ := ih (slots := slots.drop (h.val - s.head.val) ++ new) after over (by show h.val ≤ queue'.val.length; rw [batch.grows,List.length_append]; omega) at1 known1 (by
+      obtain ⟨live',end_,end1,end2,at2,known2,drain⟩ := ih (slots := slots.drop (h.val - s.head.val) ++ new) after silent_ hidden_ over (by show h.val ≤ queue'.val.length; rw [batch.grows,List.length_append]; omega) at1 known1 (by
         refine ⟨?_,?_,?_,?_⟩
         · show _ = queue'.val.length
           rw [List.length_append,long,batch.grows,List.length_append,froms.length_eq,← news,List.length_map]
@@ -217,22 +227,22 @@ theorem steps_exact (w : World (σ := σ) members m raise a us place) {V : Table
       refine ⟨live',end_,end1,end2,at2,known2,fun others result g => drains others _ (.order ?_ (drain _ _ g))⟩
       simp only [List.append_assoc]
       exact (List.perm_append_comm (l₁ := others)).append_left _
-    | @other _ chosen causes same =>
-      rw [List.append_nil] at after ih
-      have known' : Known a live chosen := fun k e v j cl he many hv g => known k e v j cl he many hv ((same.claims v).symm.trans g)
-      obtain ⟨live',end_,end1,end2,at',known2,drain⟩ := ih after over within at_ known' ⟨long,entries,each,early⟩
-      exact ⟨live',end_,end1,end2,at',known2,fun others result h => own_same same.claims ▸ drain _ _ h⟩
 #print axioms steps_exact
 
 omit [Foreign σ] [Calls σ] in
-/-- The model only adds files. -/
-theorem adds_only {live queue own result} (run : Drain a start live queue own result) : ∃ xs, result = live ++ xs := by
+/-- The model only adds members. -/
+theorem adds_only {live queue own result} (run : Drain a start live queue own result) : ∃ xs, result = live ++ xs ∧ ∀ x ∈ xs, ∃ i, a.member i = some x := by
   induction run with
-  | done => exact ⟨[],by simp⟩
+  | done => exact ⟨[],by simp,by simp⟩
   | order _ _ ih => exact ih
   | drop _ _ _ _ ih => exact ih
   | refuse _ _ _ _ _ _ _ _ ih => exact ih
-  | load _ _ _ _ _ _ _ _ _ _ _ ih => obtain ⟨xs,h⟩ := ih; exact ⟨_,by rw [h,List.append_assoc]⟩
+  | load _ _ here _ _ _ _ _ _ _ _ ih =>
+    obtain ⟨xs,h,each⟩ := ih
+    refine ⟨_,by rw [h,List.append_assoc],fun x mem => ?_⟩
+    rcases List.mem_append.1 mem with mem | mem
+    · cases List.mem_singleton.1 mem; exact ⟨_,here⟩
+    · exact each x mem
 
 end
 end DrainLoop

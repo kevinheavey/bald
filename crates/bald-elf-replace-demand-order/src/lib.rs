@@ -259,7 +259,7 @@ pub fn unchanged(
         if copies::contested(par, &shifted, (shelf, changed), ahead)? {
             return Err("the edit may change which of several weak definitions the link loads first".into());
         }
-        if bald_elf_replace_demand::unloaded::contended(par, shelf, changed, &shifted.names())? {
+        if bald_elf_replace_unloaded::contended(par, shelf, changed, &shifted.names())? {
             return Err("the edit may change when the link asks for what a member defines that it did not load".into());
         }
     }

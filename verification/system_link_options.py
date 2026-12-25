@@ -508,6 +508,104 @@ def versioned(bench):
     run(bench.linkers["lld"], "-shared", where/"in.o", "--default-symver", "-o", where/"bad", failure="default-symver")
 
 
+# A version script with --version-exports-section, its version, and the exported names. None stands for an error. `one` and `t?o` are listed.
+EXPORTED = [
+    ("", "V1", "one@@V1 two@@V1"), ("V0 { three; };", "V1", "one@@V1 two@@V1 three@@V0"), ("V0 { one; };", "V1", "one@@V0 two@@V1"),
+    ("V0 { global: three; local: o*; };", "V1", "one@@V1 two@@V1 three@@V0"), ("", "", "one two"),
+    ("V1 { three; };", "V1", None), ("{ three; };", "V1", None), ("V0 { three; };", "", None),
+]
+
+
+def exported(bench):
+    """--version-exports-section gives a version to the names that sections `.exports` list."""
+    where = Path("exported")
+    where.mkdir()
+    stack = '.section .note.GNU-stack,"",@progbits\n'
+    (where/"in.s").write_text("".join(f".globl {n}\n.type {n},@function\n{n}: ret\n.size {n},1\n" for n in ("one", "two", "three")) +
+                              '.section .exports,"",@progbits\n.asciz "one"\n' + stack)
+    # Allocated, and with a second section that no linker reads.
+    (where/"more.s").write_text('.section .exports,"a",@progbits,unique,1\n.asciz "t?o"\n.asciz "gone"\n'
+                                '.section .exports,"a",@progbits,unique,2\n.asciz "three"\n' + stack)
+    for name in ("in", "more"):
+        run("as", where/f"{name}.s", "-o", where/f"{name}.o")
+    renamed = where.resolve()/"ld.bfd"
+    renamed.symlink_to(bench.linkers["bald"])
+    linkers = [("reference", bench.linkers["reference"]), ("gnu", bench.linkers["gnu"]), ("bald", renamed)]
+    objects = [where/"in.o", where/"more.o"]
+    for script, version, expect in EXPORTED:
+        (where/"map").write_text(script)
+        args = ["-shared", *objects, f"--version-exports-section={version}", *([f"--version-script={where/'map'}"] if script else []),
+                "-soname", "own", "-o", where/"out.so"]
+        for who, linker in linkers:
+            if expect is None:
+                run(linker, *args, failure="")
+                continue
+            run(linker, *args)
+            got = set(re.findall(r" FUNC .* (\S+)$", run("readelf", "-W", "--dyn-syms", where/"out.so"), re.M))
+            require(got == set(expect.split()), (who, script, version, got))
+            nodes = re.findall(r"Index: (\d+) .*Name: (\S+)", run("readelf", "-VW", where/"out.so"))
+            names = ["own"] * bool(version) + ["V0"] * bool(script) + ["V1"] * bool(version)
+            require(nodes == [(str(i+1), name) for i, name in enumerate(names)], (who, script, version, nodes))
+    for who, linker in linkers:
+        # The pattern `gone` has no definition.
+        run(linker, "-shared", *objects, "--version-exports-section", "V1", "--no-undefined-version", "-o", where/"bad", failure="gone")
+        # With -r, the sections stay for the next link.
+        run(linker, "-r", *objects, "--version-exports-section", "V1", "-o", where/"both.o")
+        flags = re.findall(r" \.exports +PROGBITS +(?:\w+ +){4}(.*?) +0 +0 +1$", run("readelf", "-WS", where/"both.o"), re.M)
+        require(all("E" not in f for f in flags) and flags, (who, flags))
+    reference = bench.linkers["reference"]
+    run(reference, "--flavor", "ld.lld", "-shared", *objects, "--version-exports-section=V1", "-o", where/"bad", failure="LLD has no")
+    run(bench.linkers["lld"], "-shared", *objects, "--version-exports-section=V1", "-o", where/"bad", failure="version-exports-section")
+    run(reference, "-shared", *objects, "--version-exports-section=V1", "--default-symver", "-o", where/"bad", failure="not supported")
+
+
+# Inputs and options with --undefined-glob, and the names in the order of their addresses in LLD's mode and in GNU ld's, where Bald
+# has the option too. Without a second list, both are the same up to order.
+GLOBBED = [
+    ("main ab.a cd.a", "p_*", "p_b helper p_d p_a", None), ("main cd.a ab.a", "p_*", "helper p_d p_b p_a", None),
+    ("main ab.a cd.a", "p_a p_[bd]", "p_a p_b helper p_d", None), ("main ab.a cd.a", "p_[^b]", "p_a helper p_d", None),
+    ("main ab.a cd.a", "p_z", "", None), ("main ab.a cd.a", "p_a --gc-sections", "", "p_a"), ("main weak ab.a", "p_a", "p_a", None),
+    ("main weak ab.a", "", "", None), ("main ab.a libs.so", "p_a", "p_a", None),
+]
+
+
+def globbed(bench):
+    """--undefined-glob loads the archive members that define a matching name."""
+    where = Path("globbed")
+    where.mkdir()
+    data = lambda name, value: f'.globl {name}\n.section .data.{name},"aw",@progbits\n{name}: .quad {value}\n'
+    sources = {"main": ".globl _start\n.text\n_start: ret\n", "a": data("p_a", 1), "b": data("p_b", "helper"), "c": data("other", 1),
+               "d": data("helper", 1)+data("p_d", 1), "weak": ".weak p_a\n.data\n.quad p_a\n", "s": data("p_s", 1)}
+    for name, text in sources.items():
+        (where/f"{name}.s").write_text(text+'.section .note.GNU-stack,"",@progbits\n')
+        run("as", where/f"{name}.s", "-o", where/f"{name}.o")
+    run("ar", "rcs", where/"ab.a", where/"b.o", where/"a.o")
+    run("ar", "rcs", where/"cd.a", where/"c.o", where/"d.o")
+    run(bench.linkers["gnu"], "-shared", where/"s.o", "-soname", "libs.so", "-o", where/"libs.so")
+    for name in ("ld.bfd", "ld.lld"):
+        (where/name).symlink_to(bench.linkers["bald"])
+    linkers = [("reference", False, [bench.linkers["reference"]]), ("reference", True, [bench.linkers["reference"], "--flavor", "ld.lld"]),
+               ("bald", False, [where.resolve()/"ld.bfd"]), ("bald", True, [where.resolve()/"ld.lld"]), ("lld", True, [bench.linkers["lld"]])]
+    def link(command, inputs, options, **kw):
+        files = [where/(n if "." in n else n+".o") for n in inputs.split()]
+        args = [f"--undefined-glob={x}" if x.startswith("p_") else x for x in options.split()]
+        run(*command, *files, "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", *args, "-o", where/"out", **kw)
+    for inputs, options, ordered, gnu in GLOBBED:
+        for who, lld, command in linkers:
+            link(command, inputs, options)
+            got = [n for n in re.findall(r" [Dd] (\S+)$", run("nm", "-n", where/"out"), re.M) if n in ordered or n.startswith("p_")]
+            expect = (ordered if lld or gnu is None else gnu).split()
+            require(got == expect if lld else set(got) == set(expect), (who, lld, inputs, options, got))
+    for who, lld, command in linkers:
+        # Only in LLD's mode does a pattern make a library needed.
+        run(*command, where/"main.o", "--as-needed", where/"libs.so", "--undefined-glob=p_*", "-dynamic-linker", "/lib64/ld-linux-x86-64.so.2", "-o", where/"out")
+        require(("[libs.so]" in run("readelf", "-dW", where/"out")) == lld, (who, lld, "needed"))
+        if lld:
+            link(command, "main", "p_[", failure="undefined-glob")
+            link(command, "main", "p_\\", failure="undefined-glob")
+    run(bench.linkers["gnu"], where/"main.o", "--undefined-glob=p_*", "-o", where/"bad", failure="undefined-glob")
+
+
 # Options before and after --retain-symbols-file, the names that .symtab keeps, and whether debug information stays.
 RETAINED = [("", "", "keep data local", True), ("-s", "", "keep data local", True), ("-S", "", "keep data local", True),
             ("-x", "", "keep data", True), ("", "-s", "", False)]
@@ -672,7 +770,7 @@ def main():
             require((p.returncode != 0) == fails, (options, p.returncode, p.stderr))
             return p.stderr if fails else Path(out).read_bytes()
         with ThreadPoolExecutor(4) as pool:
-            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, versioned, retained, copied, fixed, dashes))]:
+            for job in [pool.submit(check_list, link), *(pool.submit(f, bench) for f in (symbols, binding, unloaded, tags, metadata, strict, undefined, versioned, exported, globbed, retained, copied, fixed, dashes))]:
                 job.result()
     print("Lean system links treat every ELF option of Bald as documented")
 

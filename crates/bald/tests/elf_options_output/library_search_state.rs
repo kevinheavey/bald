@@ -320,6 +320,33 @@ fn script_search_dirs_come_last_and_stay() {
     }
 }
 
+/// The name of a `-L` directory below the sysroot need not be UTF-8.
+#[test]
+fn sysroot_prefixes_keep_the_bytes_of_a_directory() {
+    let Some(t) = AsmLinks::ready(&["clang", "llvm-ar"], true) else { return };
+    let main = start(&t, true);
+    archive(&t, "libfoo.a", 42);
+    let directory = OsStr::from_bytes(b"d\xff");
+    std::fs::create_dir_all(t.path("sdk").join(directory)).unwrap();
+    std::fs::copy(t.path("libfoo.a"), t.path("sdk").join(directory).join("libfoo.a")).unwrap();
+    let sysroot = format!("--sysroot={}", t.path("sdk").display());
+    let gnu = [&b"-L=/d\xff"[..], b"-L$SYSROOT/d\xff"];
+    // LLD adds the slash itself, and leaves $SYSROOT as it is.
+    let lld = [&b"-L=/d\xff"[..], b"-L=d\xff"];
+    for (reference, mode, spellings) in [(gnu_ld(), "ld.bfd", gnu), (reference_lld_path(Flavor::LdLld), "ld.lld", lld)]
+    {
+        for spelling in spellings {
+            for (linker, output) in [(reference.clone(), "reference"), (t.bald(mode), "out")] {
+                command_in(linker, t.path(""))
+                    .args([main.as_str(), &sysroot, "-lfoo", "-o", output])
+                    .arg(OsStr::from_bytes(spelling))
+                    .checked_output();
+                assert_eq!(t.exit_code(output), Some(42), "{mode} {output}");
+            }
+        }
+    }
+}
+
 /// LLD appends a script `SEARCH_DIR("=x")` to the sysroot as a path
 /// component, as it does `-L=x` and `INPUT(=x/lib.a)`; GNU ld concatenates
 /// the bytes, so its `<sysroot>x` directory wins there.

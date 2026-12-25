@@ -13,7 +13,7 @@ fn full_width_maximum_and_forced_missing_have_distinct_status() {
         alternate_names: &FxHashMap::default(),
         coff_weak: &FxHashMap::default(),
         local_rvas: bald_pe_local_rvas::Locals::NONE,
-        placements: &[],
+        placements: bald_pe_placements::Placements::NONE,
         comdats: &[],
         import_slot_rvas: &FxHashMap::default(),
         thunk_rvas: &FxHashMap::default(),

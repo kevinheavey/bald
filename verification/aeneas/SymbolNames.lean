@@ -116,7 +116,7 @@ def rowAt (m : DynsymMap) (g : GlobalId) : Option DynamicSymbolId := match m wit
   | .Sparse m => (m.entries.find? (fun e => decide (e.1 = g))).map (·.2)
   | .Dense v => v.val[UScalar.val (ty := .U32) g]?
 
-private theorem global_index (g : GlobalId) : ∃ i, GlobalId.index g = ok i ∧ i.val = UScalar.val (ty := .U32) g := by
+theorem global_index (g : GlobalId) : ∃ i, GlobalId.index g = ok i ∧ i.val = UScalar.val (ty := .U32) g := by
   refine ⟨_,rfl,?_⟩
   rw [UScalar.cast_val_eq]
   exact Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (UScalar.hBounds (ty := .U32) g) (by scalar_tac))

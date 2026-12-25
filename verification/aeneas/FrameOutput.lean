@@ -106,28 +106,42 @@ theorem gathering : ∀ (xs : List (Parsed σ)) (ss : List InputSectionId) (all 
             | vis e k => simp [ends] at one
             | div => simp [ends] at one
 
-/-- No item of a slice satisfies `pred`. -/
-theorem none_found {T P : Type} (pred : core.ops.function.FnMut P T Bool) (p : P) (s : Slice T) : ∀ (xs : List T) (i : Nat), s.val.drop i = xs →
-    (∀ x ∈ xs, pred.call_mut p x = ok (false,p)) → ∃ it, core.slice.iter.IteratorSliceIter.any pred ⟨s,i⟩ p = ok (false,it) := by
-  intro xs i at_ no
-  suffices h : ∃ it, core.iter.traits.iterator.Iterator.find.default (core.iter.traits.iterator.IteratorSliceIter T) pred ⟨s,i⟩ p = ok (none,it) by
-    obtain ⟨it,run⟩ := h
-    exact ⟨it,by simp only [core.slice.iter.IteratorSliceIter.any,core.iter.traits.iterator.Iterator.any.default,run,bind_ok,uncurry]; rfl⟩
+/-- If each item answers, `any` finds one that says yes, or there is none. -/
+theorem finds_any {T P : Type} (pred : core.ops.function.FnMut P T Bool) (p : P) (s : Slice T) : ∀ (xs : List T) (i : Nat), s.val.drop i = xs →
+    (∀ x ∈ xs, ∃ b, pred.call_mut p x = ok (b,p)) → ∃ b it, core.slice.iter.IteratorSliceIter.any pred ⟨s,i⟩ p = ok (b,it) ∧
+      (b = true → ∃ x ∈ xs, pred.call_mut p x = ok (true,p)) := by
+  intro xs i at_ answers
+  suffices h : ∃ o it, core.iter.traits.iterator.Iterator.find.default (core.iter.traits.iterator.IteratorSliceIter T) pred ⟨s,i⟩ p = ok (o,it) ∧
+      (o.isSome → ∃ x ∈ xs, pred.call_mut p x = ok (true,p)) by
+    obtain ⟨o,it,run,is⟩ := h
+    exact ⟨o.isSome,it,by simp only [core.slice.iter.IteratorSliceIter.any,core.iter.traits.iterator.Iterator.any.default,run,bind_ok,uncurry],is⟩
   unfold core.iter.traits.iterator.Iterator.find.default
   induction xs generalizing i with
-  | nil => exact ⟨⟨s,i⟩,LoopRounds.last (by simp only [LoopRounds.noItem _ _ at_,bind_ok,uncurry])⟩
+  | nil => exact ⟨none,⟨s,i⟩,LoopRounds.last (by simp only [LoopRounds.noItem _ _ at_,bind_ok,uncurry]),by simp⟩
   | cons x xs ih =>
     obtain ⟨step,rest,_⟩ := LoopRounds.item s i x xs at_
-    obtain ⟨it,run⟩ := ih (i+1) rest fun y m => no y (List.mem_cons_of_mem _ m)
-    refine ⟨it,(LoopRounds.more ?_).trans run⟩
-    simp only [step,bind_ok,uncurry,no x List.mem_cons_self,Bool.false_eq_true,ite_false]
+    obtain ⟨b,one⟩ := answers x List.mem_cons_self
+    cases b with
+    | true => exact ⟨some x,⟨s,i+1⟩,LoopRounds.last (by simp only [step,bind_ok,uncurry,one,ite_true]),fun _ => ⟨x,List.mem_cons_self,one⟩⟩
+    | false =>
+      obtain ⟨o,it,run,is⟩ := ih (i+1) rest fun y m => answers y (List.mem_cons_of_mem _ m)
+      refine ⟨o,it,(LoopRounds.more ?_).trans run,fun h => (is h).imp fun _ y => ⟨List.mem_cons_of_mem _ y.1,y.2⟩⟩
+      simp only [step,bind_ok,uncurry,one,Bool.false_eq_true,ite_false]
 
-/-- An input section of the link that starts with a record. -/
-structure Starts (files : Slice bald_input_types.ObjectFile) (at_ : InputSectionId) : Prop where
+/-- An input section of the link that has bytes. -/
+structure There (files : Slice bald_input_types.ObjectFile) (at_ : InputSectionId) : Prop where
   read : ∃ obj head data, Slice.index_usize files (UScalar.cast .Usize at_.file) = ok obj ∧
     Slice.index_usize obj.sections (UScalar.cast .Usize at_.section) = ok head ∧
-    bald_input_types.ObjectFile.section_bytes (σ := σ) obj (UScalar.cast .Usize at_.section) = ok (.Ok data) ∧
-    data.val.take 4 ≠ [0#u8,0#u8,0#u8,0#u8]
+    bald_input_types.ObjectFile.section_bytes (σ := σ) obj (UScalar.cast .Usize at_.section) = ok (.Ok data)
+
+/-- An input section that starts with an end mark. That of `crtend.o` has nothing else. -/
+def Ends (files : Slice bald_input_types.ObjectFile) (at_ : InputSectionId) : Prop :=
+  ∃ obj data, Slice.index_usize files (UScalar.cast .Usize at_.file) = ok obj ∧
+    bald_input_types.ObjectFile.section_bytes (σ := σ) obj (UScalar.cast .Usize at_.section) = ok (.Ok data) ∧ data.val.take 4 = [0#u8,0#u8,0#u8,0#u8]
+
+/-- The size of the output section: that of its records, or an end mark if it has none and an input has one. -/
+def Sized (files : Slice bald_input_types.ObjectFile) (sections : List InputSectionId) (size size' : Std.U64) : Prop :=
+  size' = size ∨ size.val = 0 ∧ size'.val = 4 ∧ ∃ s ∈ sections, Ends (σ := σ) files s
 
 /-- The functions of other crates that `collect_with_policy` calls once it has the records are the shipped ones: one joins lists,
 and the other prints. -/
@@ -159,37 +173,48 @@ theorem plans (linked : Linked σ) (d : bald_args_diagnostics.Diagnostics) (eh :
 
 /-- `describe` leaves the records that the collector found. -/
 theorem described (linked : Linked σ) (par : bald_par.Par) (d : bald_args_diagnostics.Diagnostics) (files : Slice bald_input_types.ObjectFile)
-    (sections : Slice InputSectionId) (starts : ∀ s ∈ sections.val, Starts (σ := σ) files s) (p : bald_eh_frame.bald_eh_frame_policy.Policy) (input : Found)
+    (sections : Slice InputSectionId) (there : ∀ s ∈ sections.val, There (σ := σ) files s) (p : bald_eh_frame.bald_eh_frame_policy.Policy) (input : Found)
     (plain : input.relative = false) (header : Option bald_eh_frame_policy.HeaderPlanBuilder) (eh : bald_layout_script_types.EhFrames) :
-    ∃ eh', describe (σ := σ) par d files sections p input header eh = ok (.Ok (),eh') ∧ eh'.frags = eh.frags ∧ eh'.size = eh.size ∧
+    ∃ eh', describe (σ := σ) par d files sections p input header eh = ok (.Ok (),eh') ∧ eh'.frags = eh.frags ∧ Sized (σ := σ) files sections.val eh.size eh'.size ∧
       (eh'.table ≠ .Omit → eh'.fde_count = eh.fde_count) := by
-  obtain ⟨it,silent⟩ := none_found (describe.closure.Insts.CoreOpsFunctionFnMutTupleShared6InputSectionIdBool (σ := σ)) files sections sections.val 0 rfl
-    fun s m => by
-      obtain ⟨obj,head,data,a,b,c,e⟩ := (starts s m).read
-      simp only [describe.closure.Insts.CoreOpsFunctionFnMutTupleShared6InputSectionIdBool.call_mut,bald_input_types.InputSectionId.impl.section,
+  let pred := describe.closure.Insts.CoreOpsFunctionFnMutTupleShared6InputSectionIdBool (σ := σ)
+  have tells : ∀ s ∈ sections.val, ∃ b, pred.call_mut files s = ok (b,files) ∧ (b = true → Ends (σ := σ) files s) := by
+    intro s m
+    obtain ⟨obj,head,data,a,b,c⟩ := (there s m).read
+    refine ⟨((Array.repeat 4#usize 0#u8).to_slice.val.map UScalar.val).isPrefixOf (data.val.map UScalar.val),?_,fun h => ⟨obj,data,a,c,?_⟩⟩
+    · simp only [pred,describe.closure.Insts.CoreOpsFunctionFnMutTupleShared6InputSectionIdBool.call_mut,bald_input_types.InputSectionId.impl.section,
         bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,a]
       simp only [c,bind_ok,core.result.Result.is_ok_and,describe.closure.closure.Insts.CoreOpsFunctionFnOnceTupleShared10SliceU8Bool.call_once,lift,core.slice.Slice.starts_with_u8]
-      have other : ((Array.repeat 4#usize 0#u8).to_slice.val.map UScalar.val).isPrefixOf (data.val.map UScalar.val) = false := by
-        refine Bool.eq_false_iff.mpr fun h => e ?_
-        obtain ⟨rest,h⟩ := List.isPrefixOf_iff_prefix.mp h
-        have zeros : (data.val.map UScalar.val).take 4 = [0,0,0,0] := by
-          rw [← h]; simp [Array.repeat,Array.to_slice,List.replicate]
-        refine List.map_injective_iff.mpr (fun a b => UScalar.eq_of_val_eq) ?_
-        rw [List.map_take,zeros]; rfl
-      rw [other]
-  have size : (if eh.size = 0#u64 then do
+    · obtain ⟨rest,h⟩ := List.isPrefixOf_iff_prefix.mp h
+      have zeros : (data.val.map UScalar.val).take 4 = [0,0,0,0] := by
+        rw [← h]; simp [Array.repeat,Array.to_slice,List.replicate]
+      refine List.map_injective_iff.mpr (fun a b => UScalar.eq_of_val_eq) ?_
+      rw [List.map_take,zeros]; rfl
+  obtain ⟨found_,it,looks,shown⟩ := finds_any pred files sections sections.val 0 rfl fun s m => (tells s m).imp fun _ h => h.1
+  obtain ⟨n,size,sized⟩ : ∃ n, (if eh.size = 0#u64 then do
       let i1 ← core.slice.Slice.iter sections
       let (b, _) ← core.slice.iter.IteratorSliceIter.any describe.closure.Insts.CoreOpsFunctionFnMutTupleShared6InputSectionIdBool i1 files
       if b then ok 4#u64 else ok eh.size
-    else ok eh.size) = ok eh.size := by
+    else ok eh.size) = ok n ∧ Sized (σ := σ) files sections.val eh.size n := by
     have start : core.slice.Slice.iter sections = ok ⟨sections,0⟩ := rfl
-    split <;> simp only [start,bind_ok,silent,uncurry,Bool.false_eq_true,ite_false]
+    simp only [pred] at looks
+    split
+    · rename_i zero
+      simp only [start,bind_ok,looks,uncurry]
+      cases found_ with
+      | false => exact ⟨_,rfl,.inl rfl⟩
+      | true =>
+        obtain ⟨s,m,yes⟩ := shown rfl
+        obtain ⟨b,run,ends⟩ := tells s m
+        rw [run] at yes
+        exact ⟨4#u64,rfl,.inr ⟨by rw [zero]; rfl,rfl,s,m,ends (by simpa using yes)⟩⟩
+    · exact ⟨_,rfl,.inl rfl⟩
   have power : ∃ m, rayon.iter.ParallelIterator.max.default (rayon.iter.map.Map.Insts.RayonIterParallelIterator
       (rayon.slice.Iter.Insts.RayonIterParallelIteratorSharedDataT InputSectionId) (describe.closure_1.Insts.CoreOpsFunctionFnTupleShared6InputSectionIdU8 (σ := σ)))
       core.cmp.OrdU8 ⟨⟨par,sections⟩,files⟩ = ok m := by
     obtain ⟨ys,run,_⟩ := ParLaws.each_ok ((describe.closure_1.Insts.CoreOpsFunctionFnTupleShared6InputSectionIdU8 (σ := σ)).call files) (fun _ _ => True)
       sections.val fun s m => by
-        obtain ⟨obj,head,data,a,b,_⟩ := (starts s m).read
+        obtain ⟨obj,head,data,a,b,_⟩ := (there s m).read
         simp only [describe.closure_1.Insts.CoreOpsFunctionFnTupleShared6InputSectionIdU8.call,bald_input_types.InputSectionId.impl.section,
           bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,bind_ok,a,b,lift]
         exact ⟨_,rfl,trivial⟩
@@ -216,7 +241,7 @@ theorem described (linked : Linked σ) (par : bald_par.Par) (d : bald_args_diagn
     cases h : sections.val[0]? with
     | none => exact ⟨_,rfl⟩
     | some s =>
-      obtain ⟨obj,head,data,a,b,_⟩ := (starts s (List.mem_of_getElem? h)).read
+      obtain ⟨obj,head,data,a,b,_⟩ := (there s (List.mem_of_getElem? h)).read
       simp only [core.option.Option.map_or,describe.closure_2.Insts.CoreOpsFunctionFnOnceTupleShared6InputSectionIdU32.call_once,
         bald_input_types.InputSectionId.impl.section,bald_input_types.InputSectionId.impl.file,bald_input_types.SectionId.index,bald_input_types.FileId.index,
         bind_ok,a,b]
@@ -234,17 +259,22 @@ theorem described (linked : Linked σ) (par : bald_par.Par) (d : bald_args_diagn
       bald_eh_frame_policy.Table.read_discriminant]
   obtain ⟨t',type⟩ : ∃ t', (if p.lld = true then ok bald_elf_types.SHT_PROGBITS else ok t) = ok t' := by split <;> exact ⟨_,rfl⟩
   simp only [type,bind_ok]
-  have settle : ∀ eh1 : bald_layout_script_types.EhFrames, eh1.frags = eh.frags ∧ eh1.size = eh.size ∧ (eh1.table ≠ .Omit → eh1.fde_count = eh.fde_count) →
+  have last {r : Result (core.result.Result Unit anyhow.Error × bald_layout_script_types.EhFrames)}
+      (h : ∃ eh', r = ok (.Ok (),eh') ∧ eh'.frags = eh.frags ∧ eh'.size = n ∧ (eh'.table ≠ .Omit → eh'.fde_count = eh.fde_count)) :
+      ∃ eh', r = ok (.Ok (),eh') ∧ eh'.frags = eh.frags ∧ Sized (σ := σ) files sections.val eh.size eh'.size ∧ (eh'.table ≠ .Omit → eh'.fde_count = eh.fde_count) :=
+    h.imp fun _ h => ⟨h.1,h.2.1,by rw [h.2.2.1]; exact sized,h.2.2.2⟩
+  refine last ?_
+  have settle : ∀ eh1 : bald_layout_script_types.EhFrames, eh1.frags = eh.frags ∧ eh1.size = n ∧ (eh1.table ≠ .Omit → eh1.fde_count = eh.fde_count) →
       ∀ rest : bald_layout_script_types.EhFrames → Result (core.result.Result Unit anyhow.Error × bald_layout_script_types.EhFrames),
       (∃ eh', rest eh1 = ok (.Ok (),eh') ∧ (eh' = eh1 ∨ eh1.table ≠ .Omit ∧ eh' = {eh1 with table := .Unique, count_estimated := true})) →
-      ∃ eh', rest eh1 = ok (.Ok (),eh') ∧ eh'.frags = eh.frags ∧ eh'.size = eh.size ∧ (eh'.table ≠ .Omit → eh'.fde_count = eh.fde_count) := by
+      ∃ eh', rest eh1 = ok (.Ok (),eh') ∧ eh'.frags = eh.frags ∧ eh'.size = n ∧ (eh'.table ≠ .Omit → eh'.fde_count = eh.fde_count) := by
     rintro eh1 ⟨a,b,c⟩ rest ⟨eh',run,rfl | ⟨some_,rfl⟩⟩
     · exact ⟨_,run,a,b,c⟩
     · exact ⟨_,run,a,b,fun _ => c some_⟩
   have mid : ∀ (first : Result bald_layout_script_types.EhFrames) (rest : bald_layout_script_types.EhFrames → Result (core.result.Result Unit anyhow.Error × bald_layout_script_types.EhFrames)),
-      (∃ eh1, first = ok eh1 ∧ eh1.frags = eh.frags ∧ eh1.size = eh.size ∧ (eh1.table ≠ .Omit → eh1.fde_count = eh.fde_count)) →
+      (∃ eh1, first = ok eh1 ∧ eh1.frags = eh.frags ∧ eh1.size = n ∧ (eh1.table ≠ .Omit → eh1.fde_count = eh.fde_count)) →
       (∀ eh1, ∃ eh', rest eh1 = ok (.Ok (),eh') ∧ (eh' = eh1 ∨ eh1.table ≠ .Omit ∧ eh' = {eh1 with table := .Unique, count_estimated := true})) →
-      ∃ eh', (first >>= rest) = ok (.Ok (),eh') ∧ eh'.frags = eh.frags ∧ eh'.size = eh.size ∧ (eh'.table ≠ .Omit → eh'.fde_count = eh.fde_count) := by
+      ∃ eh', (first >>= rest) = ok (.Ok (),eh') ∧ eh'.frags = eh.frags ∧ eh'.size = n ∧ (eh'.table ≠ .Omit → eh'.fde_count = eh.fde_count) := by
     rintro _ rest ⟨eh1,rfl,keeps⟩ last
     rw [bind_tc_ok]
     exact settle eh1 keeps rest (last eh1)
@@ -255,12 +285,12 @@ theorem described (linked : Linked σ) (par : bald_par.Par) (d : bald_args_diagn
       cases header with
       | none => 
         cases p.header
-        · exact ⟨{eh with input_type := t', input_align_power := core.option.Option.unwrap_or m 0#u8, input := i, header_implied := p.implied},
+        · exact ⟨{eh with size := n, input_type := t', input_align_power := core.option.Option.unwrap_or m 0#u8, input := i, header_implied := p.implied},
             by simp,rfl,rfl,fun _ => rfl⟩
-        · exact ⟨{eh with input_type := t', input_align_power := core.option.Option.unwrap_or m 0#u8, input := i, header_implied := p.implied, table := .Unique, count_estimated := true},
+        · exact ⟨{eh with size := n, input_type := t', input_align_power := core.option.Option.unwrap_or m 0#u8, input := i, header_implied := p.implied, table := .Unique, count_estimated := true},
             by simp,rfl,rfl,fun _ => rfl⟩
       | some h =>
-        obtain ⟨eh',run,a,b,c⟩ := plans linked d {eh with input_type := t', input_align_power := core.option.Option.unwrap_or m 0#u8, input := i, header_implied := p.implied} h
+        obtain ⟨eh',run,a,b,c⟩ := plans linked d {eh with size := n, input_type := t', input_align_power := core.option.Option.unwrap_or m 0#u8, input := i, header_implied := p.implied} h
         exact ⟨eh',run,a,b,c⟩
   · obtain ⟨t1,t2,t3,t4,t5,t6,t7,t8,table,proof,t9,t10,t11,t12⟩ := eh1
     cases p.header <;> cases p.lld <;> cases input.empty_target <;> cases table <;> rcases proof with _ | ⟨x,y,_ | _⟩ <;>
@@ -413,7 +443,7 @@ the link, and leaves the records alone. -/
 theorem collected (linked : Linked σ) (nothing : bald_eh_frame.bald_eh_frame_collect.Found.Insts.CoreDefaultDefault.default (σ := σ) = ok ⟨false,false,false,false,false⟩)
     (par : bald_par.Par) (d : bald_args_diagnostics.Diagnostics) (files : Slice bald_input_types.ObjectFile) (resolution : bald_resolve_types.Resolution)
     (placements : Slice (Slice bald_layout_placement.Placement)) (p : bald_eh_frame.bald_eh_frame_policy.Policy) {sections : alloc.vec.Vec InputSectionId}
-    (inputs : input_sections (σ := σ) par placements = ok sections) (starts : ∀ s ∈ sections.val, Starts (σ := σ) files s) {xs : List (Parsed σ)}
+    (inputs : input_sections (σ := σ) par placements = ok sections) (there : ∀ s ∈ sections.val, There (σ := σ) files s) {xs : List (Parsed σ)}
     (parsed : List.Forall₂ (fun s x => parse_input (σ := σ) (p.header && !p.lld) d files resolution placements s p = ok (.Ok x) ∧ Plain x) sections.val xs)
     {header last : Option bald_eh_frame_policy.HeaderPlanBuilder}
     (begins : core.bool.Bool.then (P.Insts.CoreOpsFunctionFnOnceTupleBox (σ := σ) bald_eh_frame_policy.HeaderPlanBuilder.Insts.CoreDefaultDefault) (p.header && !p.lld)
@@ -421,7 +451,7 @@ theorem collected (linked : Linked σ) (nothing : bald_eh_frame.bald_eh_frame_co
     (joins : Joins header xs last) (few : (xs.map (·.1.val.length)).sum < 2^32) (kept : alloc.vec.Vec Keys) (same : kept.val = xs.map keys)
     {eh : bald_layout_script_types.EhFrames}
     (made : collector σ par (xs.map (·.1.val.length)).sum sections.deref kept = ok (.Ok eh)) :
-    ∃ eh', collect_with_policy (σ := σ) par d files resolution placements p = ok (.Ok eh') ∧ eh'.frags = eh.frags ∧ eh'.size = eh.size ∧
+    ∃ eh', collect_with_policy (σ := σ) par d files resolution placements p = ok (.Ok eh') ∧ eh'.frags = eh.frags ∧ Sized (σ := σ) files sections.val eh.size eh'.size ∧
       (eh'.table ≠ .Omit → eh'.fde_count = eh.fde_count) := by
   have here : sections.deref.val = sections.val := by simp [alloc.vec.Vec.deref]
   obtain ⟨rs,runs,are⟩ := ParLaws.each_ok
@@ -455,8 +485,8 @@ theorem collected (linked : Linked σ) (nothing : bald_eh_frame.bald_eh_frame_co
   have records : g.records.val = (xs.map (·.1.val.length)).sum := by rw [n]; simp
   obtain ⟨up,production,choice⟩ := workers g.records
   rw [records] at choice
-  obtain ⟨eh',describes,a,b,c⟩ := described linked par d files sections.deref (by rw [here]; exact starts) p g.input x g.header eh
-  refine ⟨{eh' with unsorted := g.unsorted},?_,a,b,c⟩
+  obtain ⟨eh',describes,a,b,c⟩ := described linked par d files sections.deref (by rw [here]; exact there) p g.input x g.header eh
+  refine ⟨{eh' with unsorted := g.unsorted},?_,a,here ▸ b,c⟩
   have track : (if p.header = true then ok (decide ¬p.lld = true) else ok false) = ok (p.header && !p.lld) := by
     cases p.header <;> cases p.lld <;> rfl
   have gather_ : gather (σ := σ) sections.deref all (p.header && !p.lld) = ok (.Ok g) := by

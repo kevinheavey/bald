@@ -97,15 +97,33 @@ pub struct Reporter<'a> {
     pub demangle: bool,
 }
 
+/// The source lines of the object asked about last: the failures of an object
+/// come one after another, and reading its line table for each would take
+/// minutes for a large one with a section for each function.
+#[derive(Default)]
+pub struct Lines<'o, 'link>(Option<(&'o ObjectFile<'link>, LineCache)>);
+
+impl<'o, 'link> Lines<'o, 'link> {
+    fn of(&mut self, object: &'o ObjectFile<'link>, lld: bool) -> &LineCache {
+        let known = self.0.take().filter(|(last, _)| std::ptr::eq(*last, object));
+        &self.0.insert(known.unwrap_or_else(|| (object, LineCache::new(lld)))).1
+    }
+}
+
 impl Reporter<'_> {
     fn symbol(&self, name: &[u8]) -> String {
         self.diagnostics.symbol(name).into_owned()
     }
 
     /// Each error of `refused` with its names, source line and function.
-    pub fn describe(self, object: &ObjectFile<'_>, refused: &Refused) -> Vec<String> {
-        let lines = LineCache::new(self.lld);
-        refused.0.iter().map(|(place, error)| self.text(object, &lines, *place, error)).collect()
+    pub fn describe<'o, 'link>(
+        self,
+        object: &'o ObjectFile<'link>,
+        refused: &Refused,
+        lines: &mut Lines<'o, 'link>,
+    ) -> Vec<String> {
+        let lines = lines.of(object, self.lld);
+        refused.0.iter().map(|(place, error)| self.text(object, lines, *place, error)).collect()
     }
 
     fn text(self, object: &ObjectFile<'_>, lines: &LineCache, place: Option<Place>, error: &Error) -> String {
@@ -138,16 +156,16 @@ impl Reporter<'_> {
             0 => usize::MAX,
             limit => limit,
         };
-        let (mut kind, mut texts) = (None, Vec::new());
+        let (mut kind, mut texts, mut lines) = (None, Vec::new(), Lines::default());
         'all: for (object, refused) in refused {
-            let lines = LineCache::new(self.lld);
+            let lines = lines.of(object, self.lld);
             for (place, error) in &refused.0 {
                 if texts.len() == limit {
                     texts.push("too many errors emitted, stopping now (use --error-limit=0 to see all errors)".into());
                     break 'all;
                 }
                 kind = kind.or_else(|| bald_error::category_in(error));
-                texts.push(self.text(object, &lines, *place, error));
+                texts.push(self.text(object, lines, *place, error));
             }
         }
         if texts.is_empty() {

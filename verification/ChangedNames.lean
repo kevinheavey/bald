@@ -16,7 +16,7 @@ namespace ChangedNames
 variable {File Name Say : Type}
 
 /-- A section by its file and its index there. Copies of a COMDAT group in several files count as one section if they are
-the same: equal bytes, sizes and alignment, and relocations that lead to the same things. Bald compares them. -/
+the same: equal bytes, sizes, alignment and unwind records, and relocations that lead to the same things. Bald compares them. -/
 abbrev Part (File : Type) := File × Nat
 
 /-- What a reference leads to. -/

@@ -15,6 +15,7 @@ use bald_elf_replace::Changed;
 use bald_elf_replace_copies::Told;
 use bald_elf_replace_elf::Symbol;
 use bald_elf_replace_image::Image;
+use bald_elf_replace_input_order::Order;
 use bald_elf_replace_inputs::{Held, Shelf};
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::stable;
@@ -25,43 +26,9 @@ use bald_input_cache_format::EntryView;
 use bald_input_types::GsymMeta;
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::cell::RefCell;
 
 /// A name as the cache keeps it: its length and two hashes.
 type Key = (u32, u64, u64);
-
-/// The order of the link's objects.
-struct Order<'a, 'l, 'c, 'link> {
-    par: &'a bald_par::Par,
-    shelf: &'a Shelf<'l, 'c, 'link>,
-    /// The places the full link recorded, each read once: that decodes all
-    /// an object's record.
-    recorded: RefCell<FxHashMap<String, Option<u64>>>,
-}
-impl<'a, 'l, 'c, 'link> Order<'a, 'l, 'c, 'link> {
-    fn new(par: &'a bald_par::Par, shelf: &'a Shelf<'l, 'c, 'link>) -> Self {
-        Self { par, shelf, recorded: RefCell::default() }
-    }
-
-    /// Whether the object with key `a` comes before the one with key `b` in
-    /// the link's order: the command line's, or where either has no place
-    /// there (an archive's member), the order the full link recorded.
-    fn before(&self, a: &str, b: &str) -> Option<bool> {
-        if let Some((a, b)) = self.shelf.order.get(a).zip(self.shelf.order.get(b)) {
-            return Some(a < b);
-        }
-        self.recorded(a).zip(self.recorded(b)).map(|(a, b)| a < b)
-    }
-
-    fn recorded(&self, key: &str) -> Option<u64> {
-        if let Some(&place) = self.recorded.borrow().get(key) {
-            return place;
-        }
-        let place = bald_elf_replace_old::order(self.par, self.shelf.loaded, key);
-        self.recorded.borrow_mut().insert(key.to_owned(), place);
-        place
-    }
-}
 
 /// Whether the image's definition is a copy that input order chose, as far
 /// as its symbol tells: a hidden one, which a link makes local, may be.
@@ -645,6 +612,32 @@ pub fn competitors<'a>(
     )?;
     for h in selected {
         bald_elf_replace_moves::adopt(par, shelf.loaded, image, shelf.state, changed, &h.key, h.data, &shelf.copies)?;
+    }
+    // Of a name the image lacks, the first object with a COMDAT copy keeps
+    // it: the full link collected that copy, and did not leave it out for another's.
+    names.retain(|name| !globals.contains_key(name));
+    let order = Order::new(par, shelf);
+    let mut first: FxHashMap<Vec<u8>, (usize, Vec<u8>)> = FxHashMap::default();
+    for (k, c) in changed.iter().enumerate() {
+        for (i, symbol) in c.object.symbols.iter().enumerate().filter(|(_, s)| s.binding() != STB_LOCAL) {
+            let Some(name) = names.get(c.object.symbol_name(i)).filter(|_| symbol.in_section()) else { continue };
+            let group = c.object.group_of.get(symbol.shndx as usize).copied().flatten().map(|at| &c.object.groups[at]);
+            let Some(group) = group.filter(|group| group.comdat) else { continue };
+            let sooner = match first.get(name) {
+                Some(&(held, _)) => order
+                    .before(&c.key, &changed[held].key)
+                    .ok_or("which copy of a weak definition comes first is not told")?,
+                None => true,
+            };
+            if sooner {
+                first.insert(name.clone(), (k, group.signature.to_vec()));
+            }
+        }
+    }
+    for (k, signature) in first.into_values() {
+        if changed[k].old.was.is_some() {
+            changed[k].old.takes.insert(signature);
+        }
     }
     Ok(())
 }

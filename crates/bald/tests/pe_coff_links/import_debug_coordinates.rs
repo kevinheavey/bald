@@ -109,6 +109,27 @@ fn synthetic_debug_targets_agree_across_edited_merged_pdbs() {
     }
 }
 
+/// A PDB's modules can be written before the image has its relocation table,
+/// which counts among the sections that an absolute's number comes after.
+#[test]
+fn absolute_debug_records_count_the_relocation_table() {
+    let Some(f) = Fixture::with_tools(&["llvm-pdbutil"]) else { return };
+    // An argument list, so that there are types to merge first.
+    let types = ".section .debug$T,\"dr\"\n.long 4\n.short 6,0x1201\n.long 0\n";
+    let site = ".data\nsite: .quad site\n";
+    let debug = Fixture::debug("__ImageBase");
+    for (relocated, flags) in [(true, &[][..]), (false, &["/fixed"])] {
+        let entry = f.entry(Arch::X64, &format!("{site}{debug}{types}"));
+        for linker in LINKERS {
+            let (image, dump, _) = f.pdb(linker, "absolute-debug", &[&entry], flags);
+            let table = image.sections.iter().any(|section| section.name == b".reloc");
+            assert_eq!(table, relocated, "{linker:?}");
+            let (_, number, _) = record(&dump, "v", "type").expect("no `v` record");
+            assert_eq!(usize::from(number), image.sections.len() + 1, "{linker:?} {flags:?}");
+        }
+    }
+}
+
 #[test]
 fn edited_import_debug_records_patch_in_place() {
     let Some(mut f) = Fixture::with_tools(&["llvm-pdbutil"]) else { return };

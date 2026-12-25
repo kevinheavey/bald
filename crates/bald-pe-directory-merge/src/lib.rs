@@ -119,7 +119,7 @@ fn apply_impl<const BATCH: bool>(
             if !BATCH {
                 par.iter_mut(&mut prepared.placements).try_for_each(|placements| -> Result<()> {
                     for placement in
-                        placements.iter_mut().filter(|placement| !placement.dropped() && placement.out == source)
+                        placements.each_mut().filter(|placement| !placement.dropped() && placement.out == source)
                     {
                         placement.out = destination;
                         placement.off =

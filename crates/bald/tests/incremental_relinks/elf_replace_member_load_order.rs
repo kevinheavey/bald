@@ -935,3 +935,110 @@ fn a_name_that_another_object_asks_for_leaves_gnu_links_to_patches() {
         assert!(at < 2 || stats.contains("replace-link") == patched, "the relink of {sum}\n{stats}");
     }
 }
+
+/// Two members have a copy of an inline function, and one of them is built without unwind tables, or catches another
+/// type. An edit has the link load the other one first, and an exception reach the function. The bytes of the copies are
+/// the same, but only the first one's records let the exception pass, or catch it. GCC leaves the exception table of the
+/// destructor out of its group.
+#[test]
+fn a_copy_that_is_unwound_otherwise_does_not_stand_for_the_first() {
+    skip_unless!(available("g++") && available("ar"), "skipping: g++ or ar not available");
+    let temp = scratch(&["ld", "ld.bfd"]);
+    let dir = temp.path();
+    let cache = dir.join("cache");
+    let compile = |name: &str, text: &str, flags: &[&str]| {
+        std::fs::write(dir.join(name), text).unwrap();
+        checked(dir, "g++", "0", &[&["-O1", "-fPIE", "-ffunction-sections", "-c", name], flags].concat());
+    };
+    let pass = "int thrower(int);\ninline __attribute__((noinline)) int pass(int x) { return thrower(x) + 1; }\n";
+    let ends = |kind: &str| {
+        format!(
+            "int thrower(int);\nstruct Ends {{ int x; __attribute__((noinline)) ~Ends() noexcept(false) {{\n\
+             try {{ thrower(x); }} catch ({kind}) {{}} }} }};\nstatic int pass(int x) {{ Ends ends{{x}}; return 1; }}\n"
+        )
+    };
+    let (first, second) =
+        ("int base(int x) { return pass(x); }\n", "int base(int);\nint other(int x) { return pass(x) + base(x); }\n");
+    let path = format!("-B{}", dir.display());
+    let without = ["-fno-exceptions", "-fno-asynchronous-unwind-tables"];
+    let cases = [
+        (pass.to_string(), pass.to_string(), &[][..], "caught 1\n"),
+        (pass.to_string(), pass.to_string(), &without, "caught 1\n"),
+        (ends("int"), ends("int"), &[], "3\n"),
+        (ends("int"), ends("long"), &[], "3\n"),
+    ];
+    for (one, other, flags, last) in cases {
+        let same = one == other && flags.is_empty();
+        compile("a.cc", &format!("{one}{first}"), &[]);
+        compile("b.cc", &format!("{other}{second}"), flags);
+        let _ = std::fs::remove_file(dir.join("libreg.a"));
+        checked(dir, "ar", "0", &["rcs", "libreg.a", "a.o", "b.o"]);
+        let _ = std::fs::remove_dir_all(&cache);
+        let mut stats = String::new();
+        for (value, printed) in [("other(0)", "2\n"), ("other(0) + 1", "3\n"), ("other(0) + base(1)", last)] {
+            let main = format!(
+                "#include <cstdio>\nint base(int), other(int);\nint thrower(int x) {{ if (x) throw x; return 0; }}\n\
+                 int main() {{ try {{ int n = {value}; printf(\"%d\\n\", n); }} catch (int x) {{ printf(\"caught %d\\n\", x); }} }}\n"
+            );
+            compile("main.cc", &main, &[]);
+            let link = |out: &str, cache: &str, extra: &str| {
+                let args = [&path, "-fuse-ld=bfd", "-pie", "main.o", "libreg.a", "-o", out, extra];
+                checked(dir, "g++", cache, &args)
+            };
+            stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+            link("fresh", "0", "-Wl,--no-fork");
+            assert_eq!(stdout_of(&dir.join("fresh")), printed, "the fresh link");
+            assert_eq!(stdout_of(&dir.join("prog")), printed, "{other}{flags:?}\n{stats}");
+        }
+        assert_eq!(stats.contains("replace-link"), same, "{stats}");
+    }
+}
+
+/// The program takes `value` from a library. An edit takes away the definition of `lost`, for which only a function that
+/// the link collects asks, or `main` too. The link then loads the member that defines it, whose `value` wins over the
+/// library's.
+#[test]
+fn a_member_that_loads_for_a_lost_name_wins_over_a_library() {
+    skip_unless!(available("gcc") && available("ar"), "skipping: gcc or ar not available");
+    // Whether the program had `lost`, and whether `main` calls it.
+    for (linker, had, called) in ["-fuse-ld=bfd", "-O1"]
+        .into_iter()
+        .flat_map(|linker| [(linker, false, false), (linker, true, false), (linker, true, true)])
+    {
+        let temp = scratch(&["ld", "ld.bfd"]);
+        let dir = temp.path();
+        let compile = |name: &str, text: &str| {
+            std::fs::write(dir.join(name), text).unwrap();
+            checked(dir, "gcc", "0", &["-O1", "-fPIE", "-fno-inline", "-ffunction-sections", "-c", name]);
+        };
+        let call = if called { "lost()" } else { "7" };
+        compile(
+            "main.c",
+            &format!(
+                "#include <stdio.h>\nint value(void), other(void), lost(void);\nint unused(void) {{ return lost(); }}\n\
+                 int main(void) {{ printf(\"%d %d %d\\n\", value(), other(), {call}); return 0; }}\n"
+            ),
+        );
+        compile("m.c", "int lost(void) { return 2; }\nint value(void) { return 2; }\n");
+        checked(dir, "ar", "0", &["rcs", "libreg.a", "m.o"]);
+        std::fs::write(dir.join("shared.c"), "int value(void) { return 1; }\n").unwrap();
+        checked(dir, "gcc", "0", &["-shared", "-fPIC", "shared.c", "-Wl,-soname,libshared.so", "-o", "libshared.so"]);
+        let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+        let options = [path.as_str(), linker, "-pie", "-Wl,--gc-sections,--hash-style=gnu,-rpath,$ORIGIN"];
+        let link = |out: &str, cache: &str, extra: &str| {
+            let inputs = ["main.o", "a.o", "./libshared.so", "libreg.a", "-o", out, extra];
+            checked(dir, "gcc", cache, &[&options[..], &inputs].concat())
+        };
+        for (defines, value) in [(true, 3), (true, 4), (false, 5)] {
+            let lost = if defines { "int lost(void) { return 1; }\n" } else { "" };
+            let uses = if defines && had { "lost() - 1 + " } else { "" };
+            compile("a.c", &format!("{lost}int other(void) {{ return {uses}{value}; }}\n"));
+            let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+            link("fresh", "0", "-Wl,--no-fork");
+            let from = if defines { 1 } else { 2 };
+            let printed = format!("{from} {value} {}\n", if called { from } else { 7 });
+            assert_eq!(stdout_of(&dir.join("fresh")), printed, "the fresh link");
+            assert_eq!(stdout_of(&dir.join("prog")), printed, "{linker} {had} {called}\n{stats}");
+        }
+    }
+}

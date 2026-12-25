@@ -20,8 +20,12 @@ use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 /// Objects with at least this many sections are classified in chunks.
 const PARALLEL_SECTIONS: usize = 8192;
 
+fn threads() -> usize {
+    rayon::current_num_threads()
+}
+
 fn chunk_len(sections: usize) -> Option<usize> {
-    let threads = rayon::current_num_threads();
+    let threads = threads();
     (sections >= PARALLEL_SECTIONS && threads > 1).then(|| sections.div_ceil(threads * 4).max(1024))
 }
 

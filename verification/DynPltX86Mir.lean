@@ -1,4 +1,4 @@
--- x86-64 PLT contract checked against Aeneas in control/Plt.lean.
+-- x86-64 PLT contract. By `contract` in aeneas/PltWriter.lean, Bald's writer stores these bytes at these places.
 import DynEmitMir
 
 namespace Relr.Dynamic.PltX86

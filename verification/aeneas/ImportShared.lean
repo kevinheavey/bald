@@ -14,6 +14,7 @@ structure Exported (s : Full) : Prop where
   library : s.cx.shared = true
   moves : s.cx.common.pic = true
   fixed : s.flags &&& RELAXABLE = 0#u8
+  kind : bald_elf_abi.Rela.rtype s.rela = ok s.rtype
 
 variable {s : Full} {g : Id}
 
@@ -46,11 +47,11 @@ def waits (s : Full) (writes : Bool) : Bool := !s.cx.common.lld && writes && s.r
 /-- The loader's part of a distance: the field waits for it, or it is refused. -/
 theorem loader_need (l : Exported s) (sec : X86Section) (a : Demands) (h : Honest a) (site : bald_input_types.SectionRelocationId)
     (room : a.imports.val.length + 1 < Std.Usize.max) (space : a.absolute.val.length < Std.Usize.max) :
-    if waits s sec.writable then ∃ b, loader_distance s g sec a site = ok (.Ok (),b) ∧ ∃ sites, sites.val = a.absolute.val ++ [site] ∧
+    if waits s sec.writable then ∃ b, loader_distance s.cx s.rela g sec a site = ok (.Ok (),b) ∧ ∃ sites, sites.val = a.absolute.val ++ [site] ∧
         Adds g [.AbsRef] {a with absolute := sites} b
     else ∀ r, refuse_direct s.cx s.rela = ok r → match r with
-      | .Err e => loader_distance s g sec a site = ok (.Err e,a)
-      | .Ok _ => ∃ b, loader_distance s g sec a site = ok (.Ok (),b) ∧ Adds g [.AbsRef] a b := by
+      | .Err e => loader_distance s.cx s.rela g sec a site = ok (.Err e,a)
+      | .Ok _ => ∃ b, loader_distance s.cx s.rela g sec a site = ok (.Ok (),b) ∧ Adds g [.AbsRef] a b := by
   have two : (s.rtype = 2#u32) ↔ s.rtype.val = 2 := ⟨fun h => by rw [h]; rfl,fun h => UScalar.eq_of_val_eq h⟩
   split
   · rename_i w
@@ -59,10 +60,10 @@ theorem loader_need (l : Exported s) (sec : X86Section) (a : Demands) (h : Hones
     obtain ⟨sites,push,is⟩ := Straight.result (alloc.vec.Vec.push_spec a.absolute site (by scalar_tac))
     obtain ⟨b,run,adds⟩ := import_adds {a with absolute := sites} h (by simpa using (by omega : a.imports.val.length < Std.Usize.max)) g .AbsRef
     refine ⟨b,?_,sites,by simpa using is,adds⟩
-    simp only [loader_distance,l.shared,lld,wr,R_X86_64_PC32,two.mpr t,loader_site,push,run,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ite_true]
+    simp only [loader_distance,l.library,l.kind,lld,wr,R_X86_64_PC32,two.mpr t,loader_site,push,run,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false,ite_true]
   · rename_i w
     intro r run
-    have other : loader_distance s g sec a site = (do
+    have other : loader_distance s.cx s.rela g sec a site = (do
         let cf ← core.result.Result.Insts.CoreOpsTry.branch r
         match cf with
         | .Continue _ => do
@@ -72,7 +73,7 @@ theorem loader_need (l : Exported s) (sec : X86Section) (a : Demands) (h : Hones
           let r1 ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual Unit (core.convert.FromSame anyhow.Error) residual
           ok (r1,a)) := by
       unfold loader_distance
-      simp only [l.shared,run,bind_ok,bind_tc_ok,ite_true]
+      simp only [l.library,l.kind,run,bind_ok,bind_tc_ok,ite_true]
       split
       · rfl
       · rename_i lld

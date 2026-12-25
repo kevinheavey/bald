@@ -359,8 +359,10 @@ pub fn place(
             return Ok(thunks);
         }
         for (placements, offsets) in sections.placements.iter_mut().zip(&offsets) {
-            for (placement, &offset) in placements.iter_mut().zip(offsets) {
-                placement.off = offset;
+            for (section, &offset) in offsets.iter().enumerate() {
+                if placements[section].off != offset {
+                    placements[section].off = offset;
+                }
             }
         }
         for (section, &(size, initialized)) in sections.outsecs.iter_mut().zip(&sizes) {
@@ -485,7 +487,7 @@ fn place_reserved(
 
     if !islands.is_empty() {
         for placements in &mut sections.placements {
-            for placement in placements {
+            for placement in placements.each_mut() {
                 if !placement.dropped() && placement.out == text {
                     placement.off += before(&islands, placement.off);
                 }

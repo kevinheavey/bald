@@ -325,7 +325,7 @@ include = ["bald_input_patch_spans::union::_", "bald_input_patch_spans::PatchWin
 functions = ["bald_elf_code_fill.code_fill_for"]
 types = ["bald_code_rewrite.LandingPads"]
 cases = "CopyWindowCases"
-modules = { Straight = [], IteratorStream = [], ScanOn = [], WindowGaps = [], CopyWindow = ["explicit", "copy_window_exact"], WriteOperation = ["write_exact", "operation_exact"], PatchedFile = ["operations_exact", "one_exact"], PlanServes = ["section_serves", "fields_serve"] }
+modules = { Straight = [], IteratorStream = [], ScanOn = [], WindowGaps = [], CopyWindow = ["explicit", "copy_window_exact"], WriteOperation = ["write_exact", "operation_exact"], PatchedFile = ["operations_exact", "one_exact"], FieldRestore = [], PlanServes = ["section_serves", "fields_serve"], PlanWhole = ["patch_exact"], PlanWholeExample = ["applies"] }
 
 [input-patch-compare]
 roots = ["crate::compare_output"]

@@ -13,6 +13,7 @@ bald-resolve-names.workspace = true
 bald-resolve-lazy-providers.workspace = true
 bald-resolve-queries.workspace = true
 bald-resolve-lazy-buffers.workspace = true
+bald-resolve-lazy-shard.workspace = true
 bald-resolve-scan-order.workspace = true
 bald-byte-search.workspace = true
 rayon.workspace = true

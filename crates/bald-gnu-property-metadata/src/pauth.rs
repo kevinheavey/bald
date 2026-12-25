@@ -56,7 +56,7 @@ pub fn merge<'a>(
         }
     }
     if !errors.is_empty() {
-        return Err(bald_error::implementation::message(diagnostics.apply_error_limit(errors).join("\n")));
+        return Err(bald_error::implementation::message(diagnostics.apply_error_limit(errors).join("\n\n")));
     }
     Ok(Some(core))
 }

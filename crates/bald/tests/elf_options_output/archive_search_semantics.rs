@@ -104,6 +104,36 @@ fn gnu_library_search_skips_a_linker_script_with_an_unknown_format() {
     }
 }
 
+/// GNU ld's FreeBSD emulations have formats of their own names: a script for
+/// `elf64-x86-64-freebsd` suits only them, and one for `elf64-x86-64` does not.
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn gnu_library_search_takes_the_scripts_of_a_freebsd_emulation() {
+    if !have(&["gcc", "ar"]) {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    let main = cc(dir, "gcc", &["-O1"], "m", "int foo(void);\nint _start(void) { return foo(); }\n");
+    cc(dir, "gcc", &["-O1"], "script", "int foo(void) { return 3; }\n");
+    cc(dir, "gcc", &["-O1"], "later", "int foo(void) { return 4; }\n");
+    ar(dir, "rcs", "later/libfoo.a", &["later.o"]);
+    for (format, emulation, suits) in [
+        ("elf64-x86-64-freebsd", "elf_x86_64_fbsd", true),
+        ("elf64-x86-64", "elf_x86_64_fbsd", false),
+        ("elf64-x86-64-freebsd", "elf_x86_64", false),
+        ("elf64-x86-64", "elf_x86_64", true),
+    ] {
+        write(dir, "first/libfoo.so", &format!("OUTPUT_FORMAT({format})\nINPUT(script.o)\n"));
+        let mut link = bald_as(dir, "ld");
+        link.args(["-m", emulation, "-t", "-o", "out"]).arg(&main).args(["-Lfirst", "-Llater", "-lfoo"]);
+        let output = link.output().unwrap();
+        let (trace, log) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+        assert!(output.status.success(), "{format} {emulation}: {log}");
+        assert_eq!(trace.contains("script.o"), suits, "{format} {emulation}: {trace}{log}");
+    }
+}
+
 /// Without `-m` and without a named object, GNU ld links for its default emulation, and
 /// skips libraries of other machines.
 #[test]

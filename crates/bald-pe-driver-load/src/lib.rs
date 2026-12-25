@@ -221,9 +221,9 @@ fn load_objects<'link>(
             }
         }
     }
-    input_context.note_dependency_inputs(paths.iter().map(|path| path.as_path()));
-    let staged = load_unique_inputs(par, &paths, |par, path| mmap_input(par, input_context, path))
-        .map_err(|error| inputs::unopened(error, &paths, input_context, error_limit))?;
+    let load = |par: &_| load_unique_inputs(par, &paths, |par, path| mmap_input(par, input_context, path));
+    let (staged, ()) = par.join(load, |_| input_context.note_dependency_inputs(paths.iter().map(|path| &**path)));
+    let staged = staged.map_err(|error| inputs::unopened(error, &paths, input_context, error_limit))?;
     pe_args.entry.validate_name().map_err(anyhow::Error::msg)?;
     let mut datas = staged.data;
     if !definition_inputs.is_empty() {

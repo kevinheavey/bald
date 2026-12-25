@@ -190,13 +190,17 @@ private theorem narrow {r : PlanSections.Reloc} {n : Std.U8} (run : bald_output_
   | Pc w => cases w <;> (obtain rfl := ok_injective run; decide)
   | Fixed w => cases w <;> (obtain rfl := ok_injective run; decide)
 
+/-- The output sections that give their code room are among those that the writer fills with instructions. -/
+def Executable (map : Slice Std.U8) (sections : List (Std.Usize × Std.Usize)) : Prop :=
+  ∀ ranges, bald_output_patch_validate.slotted_ranges (σ := σ) map = ok (.Ok ranges) → ∀ r ∈ ranges.val, ∃ c ∈ sections, c.1.val ≤ r.start.val ∧ r.end.val ≤ c.2.val
+
 /-- **One section, from the check to the file.** The operation that the check made for a section serves its piece. A section that is not in the
-output has none. `executable`: the output sections that give their code room are among those that the writer fills with instructions. -/
+output has none. -/
 theorem section_serves {fill : WriteOperation.Filling} {sections : List (Std.Usize × Std.Usize)} {m : WriteOperation.Image} {map data : Slice Std.U8}
     {first : bald_output_patch_validate.Originals} {s : PlanSections.Section} {p q : Piece Std.U8} {ops places}
     (pads : bald_output_patch_validate.bald_code_rewrite.LandingPads (σ := σ) → bald_output_patch_windows.bald_code_rewrite.LandingPads (σ := τ))
     (plan : PlanSections.Planned (σ := σ) map first data s ops places) (meant : Meant m map data first s p q) (placed : s.out_off ≠ none)
-    (executable : ∀ ranges, bald_output_patch_validate.slotted_ranges map = ok (.Ok ranges) → ∀ r ∈ ranges.val, ∃ c ∈ sections, c.1.val ≤ r.start.val ∧ r.end.val ≤ c.2.val) :
+    (executable : Executable (σ := σ) map sections) :
     ∃ op, ops = [op] ∧ Serves fill sections map.val.length m p q (some (carry pads op)) := by
   cases plan with
   | absent none_ => exact absurd none_ placed

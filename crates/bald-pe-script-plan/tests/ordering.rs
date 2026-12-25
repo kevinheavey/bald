@@ -47,6 +47,7 @@ fn one_section(counts: &[usize], reverse: bool) -> SectionPlan<'static> {
             has_raw: false,
             initialized_size: None,
         }],
+        externals: Default::default(),
         out_index: [(b".out".as_slice(), id)].into_iter().collect(),
         placements: (counts.iter())
             .map(|&count| vec![Placement { out: id, ..Default::default() }; count].into())

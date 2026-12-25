@@ -39,6 +39,24 @@ private theorem starts_up {α : Type} (rank : Nat → Nat) (arch : Nat → Optio
     rw [← Nat.add_assoc,startsOf]
     split <;> omega
 
+private theorem starts_own {α : Type} (rank : Nat → Nat) (arch : Nat → Option α) : ∀ i, startsOf rank arch (startsOf rank arch i) = startsOf rank arch i
+  | 0 => rfl
+  | i + 1 => by
+    by_cases h : Joined rank arch i
+    · rw [show startsOf rank arch (i + 1) = startsOf rank arch i by rw [startsOf,ite_eq_left h]]
+      exact starts_own rank arch i
+    · have e : startsOf rank arch (i + 1) = i + 1 := by rw [startsOf,ite_eq_right h]
+      rw [e,e]
+
+/-- From its start to each member, an archive has every input. -/
+theorem starts_rows {α : Type} (rank : Nat → Nat) (arch : Nat → Option α) {i n : Nat} (h1 : startsOf rank arch i ≤ n) (h2 : n ≤ i) :
+    startsOf rank arch n = startsOf rank arch i := by
+  have up1 := starts_up rank arch (startsOf rank arch i) (n - startsOf rank arch i)
+  have up2 := starts_up rank arch n (i - n)
+  rw [starts_own,show startsOf rank arch i + (n - startsOf rank arch i) = n by omega] at up1
+  rw [show n + (i - n) = i by omega] at up2
+  omega
+
 /-- The members of an archive have numbers in a row. -/
 theorem archive_rows (b : Built o rank arch) {i n j : Nat} (h1 : i ≤ n) (h2 : n ≤ j) (hj : j < o.rank.val.length) (same : ScanVisits.startOf o i = ScanVisits.startOf o j) :
     ScanVisits.startOf o n = ScanVisits.startOf o i := by

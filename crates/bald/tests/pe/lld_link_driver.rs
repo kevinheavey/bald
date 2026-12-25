@@ -42,6 +42,11 @@ fn exports(image: &Path) -> Vec<String> {
         .collect()
 }
 
+/// `path` within a string of assembly source, where a backslash starts an escape.
+fn escaped(path: &Path) -> String {
+    path.display().to_string().replace('\\', "\\\\")
+}
+
 #[test]
 fn input_edata_is_the_export_table_in_both_personalities() {
     let Some(t) = P::with_tools() else { return };
@@ -429,7 +434,7 @@ fn bare_default_libraries_read_beside_a_same_named_default_library() {
     std::fs::create_dir_all(t.path("sub")).unwrap();
     std::fs::create_dir_all(t.path("lp")).unwrap();
     let other = t.path("sub/l1.lib");
-    let directive = format!(".section .drectve,\"yn\"\n.ascii \" /defaultlib:\\\"{}\\\"\"\n", other.display());
+    let directive = format!(".section .drectve,\"yn\"\n.ascii \" /defaultlib:\\\"{}\\\"\"\n", escaped(&other));
     let main = t.assemble("main", TRIPLE, &format!(".text\n.globl entry\nentry: call y\nret\n{directive}"));
     let z = t.assemble("z", TRIPLE, ".text\n.globl z\nz: ret\n");
     let y = t.assemble("y", TRIPLE, ".text\n.globl y\ny: ret\n");
@@ -448,7 +453,7 @@ fn members_a_default_library_supersedes_request_nothing() {
     std::fs::create_dir_all(t.path("sub")).unwrap();
     let main = t.assemble("main", TRIPLE, ".text\n.globl entry\nentry: call s0\nret\n");
     let other = t.path("sub/l0.lib");
-    let directive = format!(".section .drectve,\"yn\"\n.ascii \" /defaultlib:\\\"{}\\\"\"\n", other.display());
+    let directive = format!(".section .drectve,\"yn\"\n.ascii \" /defaultlib:\\\"{}\\\"\"\n", escaped(&other));
     let first = t.assemble("m0", TRIPLE, &format!(".text\n.globl s2\ns2: call s3\nret\n{directive}"));
     let missing = ".section .drectve,\"yn\"\n.ascii \" /defaultlib:missing_lib\"\n";
     let second = t.assemble("m1", TRIPLE, &format!(".text\n.globl s1\ns1: ret\n{missing}"));

@@ -1,0 +1,25 @@
+[package]
+name = "bald-coff-distinct-directives"
+include.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+version = "1.0.0"
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bald-coff.workspace = true
+bald-coff-types.workspace = true
+bald-coff-directive-option.workspace = true
+bald-par.workspace = true
+rayon.workspace = true
+rustc-hash.workspace = true
+
+[dev-dependencies]
+bald-pe-driver-directives.workspace = true
+bald-test-support-par.workspace = true
+
+[lints]
+workspace = true

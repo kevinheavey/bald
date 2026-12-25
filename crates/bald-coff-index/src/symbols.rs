@@ -1,6 +1,7 @@
 //! An object's symbols and what is noted of them, kept in step.
 
 use crate::SymbolIndex;
+use crate::comdats::ComdatDefinition;
 use bald_coff_types::Symbol;
 
 /// An object's symbols, by symbol-table index. Changing any of them, which
@@ -9,12 +10,14 @@ use bald_coff_types::Symbol;
 pub struct Symbols {
     all: Vec<Symbol>,
     index: bald_par::Once<SymbolIndex>,
+    /// The COMDAT sections' definitions, if noted of `all` as it is.
+    comdats: Option<Box<[ComdatDefinition]>>,
 }
 
 impl Symbols {
     /// `all`, which `index` was noted of.
-    pub fn indexed(all: Vec<Symbol>, index: SymbolIndex) -> Self {
-        let symbols = Self::from(all);
+    pub fn indexed(all: Vec<Symbol>, index: SymbolIndex, comdats: Box<[ComdatDefinition]>) -> Self {
+        let symbols = Self { comdats: Some(comdats), ..Self::from(all) };
         let _ = symbols.index.set(index);
         symbols
     }
@@ -25,16 +28,23 @@ impl Symbols {
         index
     }
 
+    /// The definitions of the object's COMDAT sections; none if a symbol
+    /// has changed since they were noted.
+    pub fn comdats(&self) -> Option<&[ComdatDefinition]> {
+        self.comdats.as_deref()
+    }
+
     /// The symbols, to change.
     pub fn change(&mut self) -> &mut Vec<Symbol> {
         self.index = Default::default();
+        self.comdats = None;
         &mut self.all
     }
 }
 
 impl From<Vec<Symbol>> for Symbols {
     fn from(all: Vec<Symbol>) -> Self {
-        Self { all, index: Default::default() }
+        Self { all, index: Default::default(), comdats: None }
     }
 }
 
@@ -64,6 +74,6 @@ mod tests {
         let mut symbols = Symbols::from(vec![Symbol::placeholder(); 2]);
         assert!(symbols.index().externals.is_empty());
         symbols.change()[1].storage_class = IMAGE_SYM_CLASS_EXTERNAL;
-        assert_eq!(symbols.index().externals[..], [1]);
+        assert_eq!(symbols.index().externals.iter().map(|external| external.index).collect::<Vec<_>>(), [1]);
     }
 }

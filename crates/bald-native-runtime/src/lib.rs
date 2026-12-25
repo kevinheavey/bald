@@ -737,11 +737,9 @@ fn run(
         }
         let mut link = |par: &bald_par::Par| {
             // PE: huge pages from here (see allow_thp_for_link). The frontend
-            // bounds them if no cached link will do.
+            // bounds them, and only then asks for them, if no cached link will do.
             if one_shot && native_format == bald_native_types::NativeFormat::Coff {
                 bald_memory_advice::allow_thp_for_link();
-                bald_memory_advice::process_heap::advise();
-                bald_bumpalloc::prefer_huge_pages();
             }
             backend.link(
                 par,

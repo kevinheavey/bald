@@ -105,12 +105,7 @@ impl<'s, 'a> Shows<'s, 'a> {
         first: &'s [usize],
         changed: &[(usize, &MachoObject<'_>)],
     ) -> Self {
-        let runs: Vec<bool> = (0..state.section_count())
-            .map(|index| {
-                let section = state.section(index);
-                runs(&section.sectname, section.flags)
-            })
-            .collect();
+        let runs = running(state);
         let any = runs.contains(&true);
         let members: Vec<bool> = (0..state.object_count()).map(member).collect();
         let mut copies: FxHashMap<usize, Vec<usize>> = FxHashMap::default();
@@ -184,6 +179,34 @@ impl<'s, 'a> Shows<'s, 'a> {
         }
         false
     }
+}
+
+/// Whether an object's entries of such a section are no longer in the order
+/// it has them, or one is where another object's was. `placed` holds the
+/// output section and address of each entry an object places, in the
+/// object's order; `old`, those it had.
+pub fn reordered(
+    state: &StateView<'_>,
+    placed: impl IntoIterator<Item = (usize, u32, u64)>,
+    old: impl Fn(usize, u32, u64) -> bool,
+) -> bool {
+    let runs = running(state);
+    let mut last: FxHashMap<(usize, u32), u64> = FxHashMap::default();
+    placed.into_iter().any(|(object, section, address)| {
+        runs[section as usize]
+            && (!old(object, section, address)
+                || last.insert((object, section), address).is_some_and(|before| before > address))
+    })
+}
+
+/// Whether each output section [`runs`].
+fn running(state: &StateView<'_>) -> Vec<bool> {
+    (0..state.section_count())
+        .map(|index| {
+            let section = state.section(index);
+            runs(&section.sectname, section.flags)
+        })
+        .collect()
 }
 
 /// Whether the order of a section's contributions is the order something

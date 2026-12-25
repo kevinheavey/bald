@@ -60,7 +60,6 @@ def Listed (a : Archives) (t : Table) (k : Nat) (e : Name) : Prop :=
 /-- The table was built from these archives, and the drain changes only the bytes. -/
 structure Built (a : Archives) (t : Table) : Prop where
   plain : t.default_guards.entries = []
-  free : t.order.skip_backward = false
   ready : ProviderPick.Ready t t.order.rank.val.length
   within : ∀ i o, a.file i = some o → i < t.order.rank.val.length
   sub : ∀ i o, a.member i = some o → a.file i = some o
@@ -124,9 +123,13 @@ theorem Seated.sooner (s : Seated a us place) {r i j : Nat} {p x y : Object} (hr
 def Back (a : Archives) (m o : Object) : Prop :=
   ∃ i j : Std.Usize, a.file i.val = some m ∧ a.file j.val = some o ∧ a.base.order.backward i j = ok true
 
-theorem Seated.back (s : Seated a us place) (b : Built a a.base) {m o : Object} {i j : Std.Usize} (hi : a.file i.val = some m)
+theorem Seated.back (s : Seated a us place) {t : Table} (b : Built a t) {m o : Object} {i j : Std.Usize} (hi : a.file i.val = some m)
     (hj : a.file j.val = some o) : a.base.order.backward i j = ok (decide ((place m).unit < (place o).unit)) := by
-  have := ScanReach.backward_exact (ProviderPick.scan a.base.order) b.ready.gnu i j (b.within _ m hi) (b.within _ o hj)
+  have gnu := b.ready.gnu
+  have low := b.within _ m hi
+  have high := b.within _ o hj
+  rw [b.order] at gnu low high
+  have := ScanReach.backward_exact (ProviderPick.scan a.base.order) gnu i j low high
   refine Eq.trans this (congrArg ok ?_)
   exact decide_eq_decide.mpr (s.unit _ _ m o hi hj)
 
@@ -483,7 +486,7 @@ variable {a : Archives} {us : List (List Shelf)} {place : Object → Place} {sta
 noncomputable def table (a : Archives) (start reg : List Object) (us : List (List Shelf)) (place : Object → Place) : LinkResolve.Table :=
   ⟨start,reg,us,place,Several a,chosen a⟩
 
-theorem appends_exact {t : Table} {live : List Object} {flags : Slice Bool} {own : Owners} (s : Seated a us place) (once : Once a) (base : Built a a.base)
+theorem appends_exact {t : Table} {live : List Object} {flags : Slice Bool} {own : Owners} (s : Seated a us place) (once : Once a) (base : Built a a.base) (free : a.base.order.skip_backward = false)
     (at_ : At a t live flags) {i : Std.Usize} {o : Object} (here : a.member i.val = some o) {d : Demand} (plain : d.upgrade = false) {qs : List Slot}
     (run : Appends a t flags own i o d qs) :
     LinkResolve.Asks (table a start reg us place) live own o d (qs.map (Slot.wait a)) ∧ ∀ q ∈ qs, Stands a start place q := by
@@ -520,7 +523,7 @@ theorem appends_exact {t : Table} {live : List Object} {flags : Slice Bool} {own
       rw [ite_eq_left rfl] at rest
       obtain ⟨l,r,made,rfl⟩ := rest
       have open_ := why.mp rfl
-      obtain ⟨r',made',shape⟩ := MemberReference.queued flags l pick (at_.inside _ p place_) at_.free
+      obtain ⟨r',made',shape⟩ := MemberReference.queued flags l pick (at_.inside _ p place_) fun j _ => MemberReference.blocks_free (by rw [at_.order]; exact free) j i
       cases ok_same (made'.symm.trans made)
       rcases shape with ⟨on,rfl⟩ | ⟨_,q,rfl,new⟩
       · refine ⟨.loaded open_ ?_,by simp⟩
@@ -533,14 +536,14 @@ theorem appends_exact {t : Table} {live : List Object} {flags : Slice Bool} {own
         · rw [chose]; exact place_
         · rw [new.waits.2.1] at h; cases h
 
-theorem appended_exact {t : Table} {live : List Object} {flags : Slice Bool} {own : Owners} (s : Seated a us place) (once : Once a) (base : Built a a.base)
+theorem appended_exact {t : Table} {live : List Object} {flags : Slice Bool} {own : Owners} (s : Seated a us place) (once : Once a) (base : Built a a.base) (free : a.base.order.skip_backward = false)
     (at_ : At a t live flags) {i : Std.Usize} {o : Object} (here : a.member i.val = some o) {ds : List Demand} {qs : List Slot}
     (run : Appended a t flags own i o ds qs) (plain : ∀ d ∈ ds, d.upgrade = false) :
     LinkResolve.AsksAll (table a start reg us place) live own o ds (qs.map (Slot.wait a)) ∧ ∀ q ∈ qs, Stands a start place q := by
   induction run with
   | nil => exact ⟨.nil,by simp⟩
   | cons one _ ih =>
-    obtain ⟨a1,s1⟩ := appends_exact (start := start) (reg := reg) s once base at_ here (plain _ (by simp)) one
+    obtain ⟨a1,s1⟩ := appends_exact (start := start) (reg := reg) s once base free at_ here (plain _ (by simp)) one
     obtain ⟨a2,s2⟩ := ih fun d m => plain d (by simp [m])
     refine ⟨by rw [List.map_append]; exact .cons a1 a2,fun q m => ?_⟩
     rcases List.mem_append.mp m with m | m
@@ -548,7 +551,7 @@ theorem appended_exact {t : Table} {live : List Object} {flags : Slice Bool} {ow
     · exact s2 q m
 
 /-- The drain claims names as `LinkResolveClaims` describes. -/
-theorem run_exact (s : Seated a us place) (once : Once a) (base : Built a a.base) {live result : List Object} {queue : List Slot} {own : Owners}
+theorem run_exact (s : Seated a us place) (once : Once a) (base : Built a a.base) (free : a.base.order.skip_backward = false) {live result : List Object} {queue : List Slot} {own : Owners}
     (run : Drain a start live queue own result) (plain : ∀ o, Lazy us o → ∀ d ∈ demands .gnu [o], d.upgrade = false)
     (stands : ∀ q ∈ queue, Stands a start place q) :
     Claims (table a start reg us place) live (queue.map (Slot.wait a)) own result := by
@@ -597,7 +600,7 @@ theorem run_exact (s : Seated a us place) (once : Once a) (base : Built a a.base
     cases ok_same (run.symm.trans want)
     obtain ⟨rfl,fresh⟩ := some_ i rfl o here
     have z : Lazy us (chosen a q.user q.demand) := (s.members _).mpr ⟨_,here⟩
-    obtain ⟨asks,new⟩ := appended_exact (start := start) (reg := reg) s once base at' here grown fun d m => by
+    obtain ⟨asks,new⟩ := appended_exact (start := start) (reg := reg) s once base free at' here grown fun d m => by
       obtain ⟨ask,_⟩ : d ∈ demands .gnu [chosen a q.user q.demand] ∧ d.ref.weak = false := by simpa [hard] using m
       exact plain _ z d ask
     have rest := ih fun q' m => by
@@ -746,13 +749,13 @@ theorem Command.ordered {xs : List Object} (c : Command a start us reg xs place)
 /-- A drain that reports no contested name loads the members that the
 reference linker loads as it goes through the archives and groups of the
 command. The queue starts with every open reference of the named files. -/
-theorem drain_exact {xs linked : List Object} (c : Command a start us reg xs place) (s : Seated a us place) (once : Once a) (base : Built a a.base)
+theorem drain_exact {xs linked : List Object} (c : Command a start us reg xs place) (s : Seated a us place) (once : Once a) (base : Built a a.base) (free : a.base.order.skip_backward = false)
     {queue : List Slot} {own : Owners} (empty : ∀ k, own k = none) (run : Drain a start reg queue own (reg ++ xs))
     (stands : ∀ q ∈ queue, Stands a start place q ∧ q.user ∈ reg ∧ q.demand ∈ demands .gnu [q.user] ∧ q.demand.ref.weak = false ∧ ¬Served reg q.demand)
     (covers : ∀ p ∈ reg, ∀ d ∈ demands .gnu [p], d.ref.weak = false → ¬Served reg d → a.entry d.ref.key ≠ none →
       ∃ q ∈ queue, q.user = p ∧ q.demand = d) (reference : Links start us linked) (o : Object) : o ∈ linked ↔ o ∈ reg ++ xs := by
   have right := c.right s once base
-  refine (run_exact (reg := reg) s once base run (fun o z => c.plain o (.inr (.inl z))) fun q m => (stands q m).1).exact right empty ?_ ?_ reference o
+  refine (run_exact (reg := reg) s once base free run (fun o z => c.plain o (.inr (.inl z))) fun q m => (stands q m).1).exact right empty ?_ ?_ reference o
   · intro w m
     obtain ⟨q,mq,rfl⟩ := List.mem_map.mp m
     obtain ⟨st,user,ask,hard,open_⟩ := stands q mq

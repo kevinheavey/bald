@@ -153,10 +153,10 @@ private theorem inputs_opened {r : Reader} {disk : Files} : ∀ {xs : List Scrip
 end
 
 /-- Reading an object with the options that change its names leaves its sections alone, unless
---wrap or the hiding of an archive's names has rewritten the file first. -/
+--wrap, --version-exports-section or the hiding of an archive's names has rewritten the file first. -/
 theorem Opened.reads {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArray} {fin : LinkFinish.Options} {o : SystemLink.Options}
     (ok : SystemLink.Finish.edit fin o name hide b = .ok f) :
-    ∃ c g, (fin.wrap.isEmpty = true → hide = false → c = b) ∧ ObjectFile.read name c = .ok g ∧ f.sections = g.sections := by
+    ∃ c g, (fin.wrap.isEmpty = true → fin.exports = none → hide = false → c = b) ∧ ObjectFile.read name c = .ok g ∧ f.sections = g.sections := by
   unfold SystemLink.Finish.edit at ok
   have last : ∀ {c}, (SystemLink.Finish.slim fin <$> SystemLink.Resolved.plain o <$> ObjectFile.read name c : CoreLink.Result ObjectFile) = .ok f →
       ∃ g, ObjectFile.read name c = .ok g ∧ f.sections = g.sections := by
@@ -173,12 +173,21 @@ theorem Opened.reads {f : ObjectFile} {name : String} {hide : Bool} {b : ByteArr
   split at ok
   · obtain ⟨_,none_,ok⟩ := CoreLink.bind_ok.mp ok
     cases none_
-    obtain ⟨g,rest⟩ := last ok
-    exact ⟨_,g,fun _ _ => rfl,rest⟩
+    split at ok
+    · obtain ⟨_,same,ok⟩ := CoreLink.bind_ok.mp ok
+      cases same
+      obtain ⟨g,rest⟩ := last ok
+      exact ⟨_,g,fun _ _ _ => rfl,rest⟩
+    · rename_i special
+      obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+      obtain ⟨g,rest⟩ := last ok
+      exact ⟨_,g,fun _ plain _ => (special (by simp [plain])).elim,rest⟩
   · rename_i special
     obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
-    obtain ⟨g,rest⟩ := last ok
-    exact ⟨_,g,fun plain here => (special (by simp [plain,here])).elim,rest⟩
+    split at ok <;>
+    · obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
+      obtain ⟨g,rest⟩ := last ok
+      exact ⟨_,g,fun plain _ here => (special (by simp [plain,here])).elim,rest⟩
 
 /-- The object with the note about the package has no relocations. -/
 private theorem package_bare {m : SystemLink.Machine} {text : ByteArray} {f : ObjectFile} (mem : f ∈ (package m text).objects) :
@@ -209,10 +218,10 @@ theorem copied_bare {j : Command.Job} {paths : List String} {o : SystemLink.Opti
       cases hf
 
 /-- The objects among the inputs of a command come from the disk. The linker itself only adds the object with the note
-about the package, for --package-metadata. -/
+about the package, for --package-metadata. They are read before --version-exports-section changes the options. -/
 theorem opened_inputs {j : Command.Job} {disk : Files} {src : ScriptSource.State} {o : SystemLink.Options} {inputs : List Input}
     (ok : (System.opened j : Snapshot _).run disk = .ok (src,o,inputs)) :
-    ∀ f ∈ inputs.flatMap Input.objects, Opened disk ⟨j.finish,o⟩ f ∨ ∃ m text, f ∈ (package m text).objects := by
+    ∃ o, ∀ f ∈ inputs.flatMap Input.objects, Opened disk ⟨j.finish,o⟩ f ∨ ∃ m text, f ∈ (package m text).objects := by
   unfold System.opened at ok
   obtain ⟨⟨src,text⟩,_,first⟩ := snap_ok.mp ok
   obtain ⟨m,_,first⟩ := snap_ok.mp first
@@ -225,8 +234,9 @@ theorem opened_inputs {j : Command.Job} {disk : Files} {src : ScriptSource.State
   · simp only [none_,Bool.false_eq_true,ite_false] at first
     obtain ⟨more,_,first⟩ := snap_ok.mp first
     obtain ⟨_,libs,first⟩ := snap_ok.mp first
+    obtain ⟨_,_,first⟩ := snap_ok.mp first
     cases Except.ok.inj first
-    intro f hf
+    refine ⟨o,fun f hf => ?_⟩
     rcases List.mem_append.mp (List.flatMap_append ▸ hf) with hf | hf
     case inr =>
       obtain ⟨_,mem,hf⟩ := List.mem_flatMap.mp hf
@@ -264,7 +274,8 @@ theorem plan_inputs {j : Command.Job} {disk : Files} {x : SystemLink.Image} {sta
       obtain ⟨_,_,ok⟩ := CoreLink.bind_ok.mp ok
       cases ok; rfl
   subst this
-  exact ⟨chosen,_,_,made,fun f hf => (opened_inputs first f hf).imp_right fun ⟨_,_,mem⟩ => package_bare mem⟩
+  obtain ⟨read,opened⟩ := opened_inputs first
+  exact ⟨read,_,_,made,fun f hf => (opened f hf).imp_right fun ⟨_,_,mem⟩ => package_bare mem⟩
 
 /-- A relocation of a section as the disk has it: a row of a relocation table in an object. -/
 structure Relocation (disk : Files) (r : Reader) (q : SystemLink.Reloc) where
@@ -272,9 +283,10 @@ structure Relocation (disk : Files) (r : Reader) (q : SystemLink.Reloc) where
   hide : Bool
   stored : ByteArray
   there : OnDisk disk name stored
-  /-- The bytes that the linker reads. Only --wrap and the hiding of an archive's names change them. -/
+  /-- The bytes that the linker reads. Only --wrap, --version-exports-section and the hiding of an archive's names
+  change them. -/
   file : ByteArray
-  same : r.finish.wrap.isEmpty = true → hide = false → file = stored
+  same : r.finish.wrap.isEmpty = true → r.finish.exports = none → hide = false → file = stored
   object : ObjectFile
   info : Relr.Elf.Objects.FileInfo
   reads : SystemLink.Reads name file info object

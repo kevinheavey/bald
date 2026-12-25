@@ -1,4 +1,3 @@
-import Control_bald_output_dyn_tables
 import Control_bald_output_dyn_relocs
 import Control_bald_output_dyn_records
 import Control_bald_output_plt
@@ -7,8 +6,8 @@ import DynEmitMir
 
 /-! Successful x86-64 RELA constructors. A path names the writes to read
 in dependency order. Inputs are produced by layout, symbol resolution or
-the enclosing iterator. Jump records include both sides of the call. -/
-open Aeneas.Control.Data Control_bald_output_dyn_tables Control_bald_output_dyn_relocs
+the enclosing iterator. -/
+open Aeneas.Control.Data Control_bald_output_dyn_relocs
 open Control_bald_output_dyn_records Control_bald_output_plt
 open Relr.Dynamic.Emit Observe Observe.Math ElfExpr
 namespace RelaFields
@@ -21,51 +20,20 @@ structure Sources where
   iplt := data_fn_iplt
   ifunc := data_fn_ifunc
   dynamic := data_fn_dynamic
-  classic := data_fn_classic
-  ibt := data_fn_ibt
   jump := data_fn_jump
   tls := data_fn_tls
   fast := data_fn_fast
 
-def addresses (got plt : Nat) (ibt := false) : Env :=
-  if ibt then [("(*_4).addr",got), ("(*_3).addr",plt)]
-  else [("(*_8).addr",got), ("(*_7).addr",plt)]
+/-- The record of a slot that the loader fills at the first call (`PltSymbols::jump_slot`). -/
+def slot (s : Sources) (site sym addend : Nat) : Option (List Nat) :=
+  fields s.jump [("_4",site), ("_5",addend), ("_10",sym)] [(0,[6]), (2,[9,8,15]), (3,[14,7,17])] 3 0
 
-def classicPath : Trace :=
-  [(25,[104,108,107,109,106,110,105,111,103,113,117,116,118,115,119,114,120,112])]
+theorem slots (site sym addend : Nat) : slot {} site sym addend = some [site,(sym <<< 32) ||| 7,addend] := rfl
 
-def ibtPath : Trace :=
-  [(24,[117,118,116,121,120,122,119,123,115,125,129,128,130,127,131,126,132,124])]
-
-def jump (s : Sources) (got i sym plt : Nat) (ibt marked : Bool) : Option (List Nat) := do
-  let (t,pc,dest,idx,path) := if ibt then
-      (s.ibt,41,221,113,ibtPath ++
-        (if marked then [(39,[219,218,220,216])] else [(40,[216])]) ++ [(41,[225,226])])
-    else
-      (s.classic,40,202,101,classicPath ++
-        (if marked then [(38,[201,199])] else [(39,[199])]) ++ [(40,[206,207])])
-  let e ← trace t ((reg idx,i) :: addresses got plt ibt) path
-  let .call "bald_output_plt::{bald_output_plt::PltSymbols<'_0>}::jump_slot" [_,_,_,site,addend] ←
-    at? t pc (reg dest) | none
-  fields s.jump [("_4",← operand e site), ("_5",← operand e addend), ("_10",sym)]
-    [(0,[6]), (2,[9,8,15]), (3,[14,7,17])] 3 0
-
-def put (t : Table) (e : Env) (pc dest : Nat) : Option (Nat × Nat) := do
-  let .call "bald_binary_read::endian::ByteOrder::put_at" [_,p,v] ← at? t pc (reg dest) | none
-  return (← operand e p, ← operand e v)
-
-def gotWord (s : Sources) (got plt i : Nat) (ibt : Bool) : Option (Nat × Nat) := do
-  let e := ((if ibt then "(*_4).offset" else "(*_8).offset"),got) :: addresses got plt ibt
-  if ibt then
-    put s.ibt (← trace s.ibt (("_113",i) :: e)
-      [(35,[208,212,211,213,210,214,209,207]), (36,[206]), (37,[205,215])]) 37 203
-  else
-    put s.classic (← trace s.classic (("_101",i) :: e)
-      (classicPath ++ [(34,[189,193,192,194,191,195,190,188]), (35,[187]), (36,[186,197,198,196])])) 36 184
-
-theorem slot (got plt i : Nat) (ibt : Bool) :
-    gotWord {} got plt i ibt = some (Mir.gotWord got plt i ibt) := by
-  cases ibt <;> rfl
+/-- `PltWriter` in the catalog of small crates has the relocations of the x86-64 PLT. The form with IBT in one section, which `.ibt` describes, is gone. -/
+def elsewhere : Request → Bool
+  | .jump .. | .jumpMarked .. | .ibt .. | .ibtMarked .. => true
+  | _ => false
 
 def tlsBase (got slot : Nat) : Env := [("_3.got_addr",got), ("_39",slot)]
 def start : Trace := [(43,[43,44,42])]
@@ -92,10 +60,7 @@ def read (s : Sources) : Request → Option (List Nat)
       [(180,[272]), (183,[277]), (184,[273]), (185,[279])] 185 271
   | .tpWord site a => fields s.dynamic [("_231",site), ("_232",a)]
       [(210,[234,236]), (211,[235,238])] 211 233
-  | .jump got i sym => jump s got i sym 0 false false
-  | .jumpMarked got i sym plt => jump s got i sym plt false true
-  | .ibt got i sym => jump s got i sym 0 true false
-  | .ibtMarked got i sym plt => jump s got i sym plt true true
+  | .jump .. | .jumpMarked .. | .ibt .. | .ibtMarked .. => none
   | .tp got offset sym a => fields s.tls (("_79",sym) :: ("_47",a) :: tlsBase got offset)
       (start ++ tpoff ++ [(62,[75]), (63,[78,77,81,76,82])]) 63 74
   | .tpLocal got offset v base a => fields s.tls
@@ -123,7 +88,7 @@ def read (s : Sources) : Request → Option (List Nat)
     fields s.fast [("_7",← operand e base), ("_55",offset), ("_72",sym), ("_8",← operand e kind)]
       [(26,[66,67,68,65]), (28,[71]), (29,[70,77,76]), (30,[69])] 30 64
 
-theorem constructors (r : Request) : read {} r = some (Mir.fields r) := by
-  cases r <;> rfl
+theorem constructors (r : Request) (here : elsewhere r = false) : read {} r = some (Mir.fields r) := by
+  cases r <;> first | rfl | cases here
 
 end RelaFields

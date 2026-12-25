@@ -4,6 +4,7 @@ use bald_coff_directive_option::DirectiveOption;
 use bald_pe_local_rvas::{LocalRvas, Locals};
 use bald_pe_locations::{Locations, Site, definition};
 use bald_pe_names::names::{IdItem, NONE, NameMap};
+use bald_pe_placements::Placements;
 use bald_pe_resolve_target::RelocTargetContext;
 use bald_pe_section_symbols as section_symbols;
 use bald_pe_symbol_events::{Definition, Events};
@@ -47,7 +48,7 @@ impl<'a> Symbols<'a> {
             alternate_names: &prepared.alternate_by_source,
             coff_weak: &prepared.coff_weak_by_source,
             local_rvas: Locals::NONE,
-            placements: &[],
+            placements: Placements::NONE,
             comdats: &[],
             import_slot_rvas: &imports.slots,
             thunk_rvas: &imports.thunks,
@@ -124,19 +125,32 @@ pub fn resolve_with_synthetics<'a>(
         && objects.iter().any(|object| {
             object.directive_values(bald_coff_directive_option::DirectiveOption::AlternateName).next().is_some()
         });
+    // Where no name can have two definitions, only an object's symbols
+    // outside its sections are left to merge in order.
+    let gathered = Gathered::of(par, objects, options, prepared);
     let pending: Vec<_> = par
         .iter(objects)
         .enumerate()
-        .map(|(index, object)| {
-            bald_pe_symbol_events::events(index, object, prepared, &options.command_absolute_values, collect_aliases)
+        .map(|(index, object)| match &gathered {
+            Some(gathered) if gathered.is_plain(index, object) => {
+                Events { unnamed: gathered.unnamed(index), inputs: Vec::new(), others: Vec::new() }
+            }
+            _ => bald_pe_symbol_events::events(
+                index,
+                object,
+                prepared,
+                &options.command_absolute_values,
+                collect_aliases && gathered.is_none(),
+            ),
         })
         .collect();
     // Each name's first input definition.
-    let mut definitions = match prepared.names {
-        Some(table) => {
+    let mut definitions = match (prepared.names, &gathered) {
+        (Some(table), Some(gathered)) => NameMap::from_distinct(par, gathered.definitions(par, table), table),
+        (Some(table), None) => {
             NameMap::from_groups_with_ids(par, par.iter(&pending).map(|events| events.inputs.clone()).collect(), table)
         }
-        None => {
+        (None, _) => {
             let groups: Vec<Vec<_>> = par
                 .iter(&pending)
                 .map(|events| events.inputs.iter().map(|input| (input.name, input.value)).collect())
@@ -150,9 +164,13 @@ pub fn resolve_with_synthetics<'a>(
     // definition comes, if it has one, and its public symbols.
     let duplicates: Vec<(Option<usize>, Vec<usize>)> = par
         .iter(&pending)
-        .map(|Events { inputs, others, .. }| {
+        .enumerate()
+        .map(|(index, Events { inputs, others, .. })| {
             if allow_multiple_definition {
                 return (None, Vec::new());
+            }
+            if let Some(gathered) = &gathered {
+                return (None, if collect_publics { gathered.publics(index) } else { Vec::new() });
             }
             let first = |input: &IdItem<'a, Def>| {
                 let id = (input.id != NONE).then_some(input.id as usize);
@@ -175,7 +193,8 @@ pub fn resolve_with_synthetics<'a>(
         })
         .collect();
     let locations = Locations::new(objects, prepared.spelling);
-    let mut alias_publics = Vec::new();
+    let mut alias_publics =
+        gathered.as_ref().filter(|_| collect_aliases).map_or_else(Vec::new, Gathered::referenced_aliases);
     let mut local_rvas = LocalRvas::placed(&prepared.outsecs);
     let mut absolutes = FxHashMap::default();
     let command = objects.first().filter(|object| bald_coff_types::SyntheticObject::Defsym.is(&object.name));
@@ -438,6 +457,83 @@ fn named(object: &CoffObject<'_>, name: &[u8]) -> Option<Site> {
 
 /// lld's `>>> defined at` lines for an absolute `name` that is `old` in an
 /// earlier object and another value in `object`.
+/// The live definitions of a link in which each name has one at most, from
+/// what planning gathered of the external symbols.
+struct Gathered<'g, 'a> {
+    objects: &'a [CoffObject<'a>],
+    prepared: &'g Prepared<'a>,
+}
+
+impl<'g, 'a> Gathered<'g, 'a> {
+    /// `None` where the symbols must be read again: a later step dropped
+    /// sections, the link has no name table or allows several definitions, or
+    /// a name has more than one, which a definition that /OPT:REF collected
+    /// counts as.
+    fn of(
+        par: &bald_par::Par,
+        objects: &'a [CoffObject<'a>],
+        options: &bald_pe_write_plan::PeOptions,
+        prepared: &'g Prepared<'a>,
+    ) -> Option<Self> {
+        let externals = &prepared.externals;
+        let usable = externals.objects.len() == objects.len()
+            && prepared.names.is_some()
+            && options.script_sections.is_none()
+            && !options.allow_multiple_definition
+            && !options.force_multiple
+            && externals.repeated().is_empty()
+            && !par
+                .iter(&externals.objects)
+                .any(|object| object.collected.iter().any(|&(_, id)| externals.first(id).is_some()));
+        usable.then_some(Self { objects, prepared })
+    }
+
+    /// Whether all that the object at `index` adds are live definitions.
+    fn is_plain(&self, index: usize, object: &CoffObject<'_>) -> bool {
+        self.prepared.externals.objects[index].others.is_empty() && !object.symbol_index().undefined_locals
+    }
+
+    /// The symbols whose sections gave up their names.
+    fn unnamed(&self, index: usize) -> Vec<usize> {
+        let live = self.prepared.externals.objects[index].live.iter();
+        live.filter(|live| live.replaced).map(|live| live.symbol as usize).collect()
+    }
+
+    fn publics(&self, index: usize) -> Vec<usize> {
+        let live = self.prepared.externals.objects[index].live.iter();
+        live.filter(|live| !live.replaced).map(|live| live.symbol as usize).collect()
+    }
+
+    fn definitions(&self, par: &bald_par::Par, table: &(dyn bald_coff::SymbolNames + 'a)) -> Vec<Vec<IdItem<'a, Def>>> {
+        let Self { objects, prepared } = *self;
+        let externals = &prepared.externals;
+        let known = table.count();
+        (par.iter(&externals.objects).enumerate())
+            .map(|(oi, object)| {
+                let live = object.live.iter().filter(|live| !live.replaced);
+                live.map(|live| {
+                    let placement = &prepared.placements[oi][live.section as usize];
+                    let rva = prepared.outsecs[placement.out.index()].rva + placement.off + u64::from(live.value);
+                    let named = (live.id as usize) < known;
+                    IdItem {
+                        name: if named { b"" } else { objects[oi].symbol_name_of(live.symbol) },
+                        id: if named { live.id } else { NONE },
+                        value: Def::from_input(rva, placement.out, oi, live.symbol as usize),
+                    }
+                })
+                .collect()
+            })
+            .collect()
+    }
+
+    /// The names with an `/ALTERNATENAME` that some object refers to.
+    fn referenced_aliases(&self) -> Vec<&'a [u8]> {
+        let externals = &self.prepared.externals;
+        let referenced = |name: &&[u8]| externals.id(name).is_some_and(|id| externals.referenced(id).is_some());
+        self.prepared.alternate_by_source.keys().copied().filter(referenced).collect()
+    }
+}
+
 #[cold]
 fn absolute_definers(objects: &[CoffObject<'_>], name: &[u8], old: u64, object: usize) -> String {
     let defines = |candidate: &&CoffObject<'_>| {

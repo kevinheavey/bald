@@ -87,8 +87,16 @@ pub struct Options<'a> {
     /// The ends of the text, data and BSS ranges that the image exports, in
     /// order.
     pub exported_bounds: &'a [Vec<u8>],
-    /// The link packs relative relocations (`-z pack-relative-relocs`).
+    pub loaded_words: LoadedWords,
+}
+/// What the link asks of the words that the loader writes.
+#[derive(Clone, Copy)]
+pub struct LoadedWords {
+    /// It packs relative relocations (`-z pack-relative-relocs`).
     pub packs_relative: bool,
+    /// They hold what the loader writes there too (`--apply-dynamic-relocs`),
+    /// which is the default except on RISC-V.
+    pub applied: bool,
 }
 pub type Kept<'a> = &'a dyn Fn(&[(&Object<'_>, &Old)], &bald_elf_replace_plan::Plan) -> Result<(), Refused>;
 /// Whether the image's export of a name stands without the changed objects.
@@ -366,7 +374,7 @@ pub fn patch(
         &areas,
         &context,
         options.size_relocations,
-        options.packs_relative,
+        options.loaded_words,
         &mut writes,
     )?;
     for (at, field) in pointers.fields {
@@ -444,7 +452,7 @@ pub fn patch(
         &plan,
         (&applied.dynamic, &repointed),
         exported.as_ref(),
-        (options.packs_relative, options.lld),
+        (options.loaded_words.packs_relative, options.lld),
         &mut writes,
     )?;
     let debug = bald_elf_replace_debug::rewrite::rewrite(

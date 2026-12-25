@@ -15,6 +15,7 @@ bald-elf-replace.workspace = true
 bald-elf-replace-arch.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-filter.workspace = true
+bald-elf-replace-folds.workspace = true
 bald-elf-replace-image.workspace = true
 bald-elf-replace-inputs.workspace = true
 bald-elf-replace-records.workspace = true

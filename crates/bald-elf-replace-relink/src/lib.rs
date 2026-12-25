@@ -112,8 +112,7 @@ pub struct Attempt<'a> {
     discard_locals: bool,
     named_order: bool,
     output: FinalImage,
-    /// The link packs relative relocations (`-z pack-relative-relocs`).
-    packs_relative: bool,
+    loaded_words: bald_elf_replace::LoadedWords,
     icf: IcfArg,
     /// The link rewrites code by what its bytes are: branches to branches; errata or landing pads.
     code: CodeTransformations,
@@ -122,6 +121,8 @@ pub struct Attempt<'a> {
     required: rustc_hash::FxHashSet<Vec<u8>>,
     /// The names `--defsym` gives another name to.
     aliased: rustc_hash::FxHashSet<Vec<u8>>,
+    /// The options let an executable's strong references stay undefined.
+    ignores_undefined: bool,
     inputs: &'a [bald_args_common::Input<'a>],
     exports: Option<std::sync::Arc<exports::Policy>>,
     /// The link's version script, which makes the names it does not keep
@@ -323,7 +324,10 @@ fn attempt<'cmd>(
             || elf.dynamic.dynamic_list.is_some()
             || elf.dynamic.version_script.is_some(),
         output,
-        packs_relative: elf.layout.pack_relative_relocs,
+        loaded_words: bald_elf_replace::LoadedWords {
+            packs_relative: elf.layout.pack_relative_relocs,
+            applied: elf.layout.content.apply_dynamic_relocs == Some(true),
+        },
         icf: args.common.icf,
         code: CodeTransformations {
             forward_branches: elf.optimization.branch_to_branch,
@@ -338,6 +342,9 @@ fn attempt<'cmd>(
         ),
         required,
         aliased: elf.dynamic.defsym_aliases.iter().map(|(_, name)| name.as_bytes().to_vec()).collect(),
+        ignores_undefined: output != FinalImage::Shared
+            && (!elf.linking.unresolved.checks_object_undefined(elf.output_kind, false)
+                || !elf.linking.ignore_unresolved.is_empty()),
         inputs: &args.common.inputs,
         exports,
         script,
@@ -701,8 +708,22 @@ fn place(
             (keys, &eager),
             rebound.is_none() && !attempt.lld && !parsed.pie && parsed.dynamic.is_none(),
         )?;
-        let complete::Bindings { bounds_unused, imports, unimported, exported_bounds } =
-            complete::transitions(par, &parsed, changed, (&shelf, &tables), &wanted, attempt.localizes, &gc)?;
+        let complete::Bindings { bounds_unused, imports, unimported, exported_bounds } = complete::transitions(
+            par,
+            &parsed,
+            changed,
+            (&shelf, &tables),
+            &wanted,
+            (attempt.localizes, &attempt.required),
+            &gc,
+        )?;
+        bald_elf_replace_imports_kept::unprovided::unprovided(
+            par,
+            &parsed,
+            changed,
+            &shelf,
+            attempt.ignores_undefined,
+        )?;
         unused.extend(relaid.borrow().unused.iter().cloned());
         unused.retain(|name| !attempt.required.contains(name));
         if let Some(policy) = attempt.exports.as_ref().filter(|_| changed.len() > named) {
@@ -826,7 +847,7 @@ fn place(
                 kept: if gc { Some(&kept) } else { None },
                 routes: &routes,
                 exported_bounds: &exported_bounds,
-                packs_relative: attempt.packs_relative,
+                loaded_words: attempt.loaded_words,
             };
             // Data that must move is read by objects the relink did not change:
             // with those laid out again too, the patch is made.

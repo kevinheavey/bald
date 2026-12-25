@@ -207,3 +207,24 @@ fn lld_nmagic_script_page_size_constants_are_one() {
         assert!(data < text + 0x100, "{magic}: LLD places .data right after .text: .text {text:#x}, .data {data:#x}");
     }
 }
+
+/// `.last` goes back to the first LOAD between the `.data` and the `.bss` of the second, which then had no bytes in
+/// the file: its size there was taken from `.bss` alone. LLD refuses such a script, GNU ld loads the data.
+#[test]
+fn data_is_loaded_when_another_segment_comes_before_its_bss() {
+    let Some(scratch) = TestDir::requiring(&["clang"], "clang missing") else { return };
+    let dir = scratch.dir.path();
+    let source = "volatile int seven = 7;\nvolatile int zero;\n\
+                  __attribute__((section(\".last\"))) const volatile int last = 35;\n\
+                  void _start(void) {\n  long code = seven + zero + last;\n\
+                  \x20 __asm__ volatile(\"syscall\" : : \"a\"(60L), \"D\"(code));\n  for (;;) {}\n}\n";
+    let obj = clang(dir, "x86_64-linux-gnu", "fw", source);
+    let script = "ENTRY(_start)\nMEMORY { rom : ORIGIN = 0x100000, LENGTH = 1M ram : ORIGIN = 0x200000, LENGTH = 1M }\n\
+                  PHDRS { a PT_LOAD; b PT_LOAD; }\n\
+                  SECTIONS { .text : { *(.text .text.*) } >rom :a .data : { *(.data) } >ram :b\n\
+                  .last : { *(.last) } >rom :a .bss : { *(.bss) } >ram :b }\n";
+    let exe = link(dir, script, &obj, "between");
+    if cfg!(target_arch = "x86_64") {
+        assert_eq!(Command::new(&exe).status().unwrap().code(), Some(42));
+    }
+}

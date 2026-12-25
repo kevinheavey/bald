@@ -10,4 +10,21 @@ def AddedName : Option (Nat × List Nat) :=
   | .ok (at_,table) => some (UScalar.val (ty := .U32) at_,table.val.map UScalar.val)
   | _ => none
 
+/-- The rows of the globals 0 and 1, which stand in the table the other way round. -/
+def NumberedRows : Option (List Nat) :=
+  match (dynsym.number_rows (.Dense (.from [0#u32,0#u32] (by simp; scalar_tac))) (Slice.from [1#u32,0#u32] (by simp; scalar_tac))).match with
+  | .ok (.Dense v) => some (v.val.map fun d => UScalar.val (ty := .U32) d)
+  | _ => none
+
+private def five : core.ops.function.Fn Unit bald_input_types.GlobalId Bool where
+  FnMutInst := ⟨⟨fun _ g => ok (g = (5#u32 : Std.U32))⟩,fun _ g => ok (g = (5#u32 : Std.U32),())⟩
+  call _ g := ok (g = (5#u32 : Std.U32))
+
+/-- The undefined symbol 1, the symbol 2 with a PLT address, and the exports 4 and 5. The hash tables leave out 5. -/
+def SequencedSymbols : Option (List Nat) :=
+  match (dynsym.symbol_order five (Slice.from [1#u32] (by simp; scalar_tac)) (Slice.from [2#u32] (by simp; scalar_tac)) (Slice.from [] (by simp))
+      (Slice.from [4#u32,5#u32] (by simp; scalar_tac)) true ()).match with
+  | .ok v => some (v.val.map fun g => UScalar.val (ty := .U32) g)
+  | _ => none
+
 end SymbolNamesCases

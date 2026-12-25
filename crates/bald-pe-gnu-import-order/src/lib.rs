@@ -1,4 +1,7 @@
+#![forbid(unsafe_code)]
+
 //! GNU SORT(*) includes synthesized short-import archive members.
+
 use bald_coff::CoffObject;
 use bald_coff_archive::ShortImport;
 use bald_pe_import::{Idata, Needed};
@@ -15,7 +18,7 @@ fn library_cmp(a: &str, b: &str) -> std::cmp::Ordering {
 
 /// Borrow the selected provider once; comparisons need no symbol lookup.
 #[derive(Clone, Copy)]
-pub(super) struct Key<'a>(pub &'a ShortImport);
+pub struct Key<'a>(pub &'a ShortImport);
 impl Ord for Key<'_> {
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         provider_cmp(self.0, other.0)
@@ -63,7 +66,7 @@ enum Descriptor {
     Short(usize),
 }
 
-pub(super) fn arrange(
+pub fn arrange(
     objects: &[CoffObject<'_>],
     sections: &mut SectionPlan<'_>,
     needed: &[Needed],

@@ -17,9 +17,6 @@ pub fn plan(args: &LinkArgs<'_, '_>, positions: &[u32], end: usize) -> Plan {
             scan_position: opening.extern_positions.get(index).map_or(*position, |p| p.start),
         }));
     }
-    if args.elf.output_kind.is_relocatable() {
-        return plan;
-    }
     let lld = args.elf.linking.ld_lld;
     plan.lld = lld;
     let script = args.elf.script.script_sections.as_deref();

@@ -711,7 +711,7 @@ impl<'a> Lto<'a> {
                 worker_modules.push(bald_llvm_lto_types::Module { identifier: &compiler_names[i], bytes, resolutions });
             }
             let duplicates = diagnostics.apply_error_limit(duplicates);
-            ensure!(duplicates.is_empty(), bald_error::resolution(duplicates.join("\n")));
+            ensure!(duplicates.is_empty(), bald_error::resolution(duplicates.join("\n\n")));
             let llvm_args = llvm_args(opts);
             bald_llvm_lto_adapter::adapter::compile_tasks(
                 self.compiled()?,
