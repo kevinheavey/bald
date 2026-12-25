@@ -158,7 +158,7 @@ private theorem masked {m : Std.U64} (h : m &&& 1031#u64 = 1031#u64) (f : Std.U6
   congr 2
   exact congrArg UScalar.bv h
 
-private theorem named : bald_layout_script_types.NAMED_FLAGS = ok 2415920135#u64 := by
+theorem named : bald_layout_script_types.NAMED_FLAGS = ok 2415920135#u64 := by
   have a : bald_elf_types.SHF_ALLOC = ok 2#u64 := by unfold bald_elf_types.SHF_ALLOC; rfl
   have b : bald_elf_types.SHF_WRITE = ok 1#u64 := by unfold bald_elf_types.SHF_WRITE; rfl
   have c : bald_elf_types.SHF_EXECINSTR = ok 4#u64 := by unfold bald_elf_types.SHF_EXECINSTR; rfl

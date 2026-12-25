@@ -4,6 +4,7 @@ import LoopRounds
 import LoopRun
 import Straight
 import MapLooks
+import ParseRun
 /-! The table of the IFUNCs: each has a slot, and names of one IFUNC can share it. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_layout_ifunc_aliases
 set_option linter.unusedSimpArgs false
@@ -250,9 +251,22 @@ theorem retained (t : IpltTable) (direct : std.collections.hash.set.HashSet GotT
     exact ⟨t,rfl,by rw [first]; exact (List.isEmpty_iff.1 none).symm,rfl,rfl,rfl⟩
   · exact ⟨{t with canonical := direct},by simp,rfl,rfl,rfl,rfl⟩
 
+/-- An IFUNC with two names, which share its slot. -/
+def pair : IpltTable := ⟨⟨[(.Global 1#u32,0#u32),(.Global 0#u32,0#u32)]⟩,.from [.Global 0#u32] (by simp; scalar_tac),⟨[]⟩,⟨[]⟩⟩
+
+/-- **The assumptions of `one_address` hold together**: if code computes the address of one of the two names, both get that of the stub. -/
+theorem one_address_holds : ∃ marks c, mark_stubs pair (.from [.Global 1#u32] (by simp; scalar_tac)) (.from [false] (by simp; scalar_tac)) = ok marks ∧
+    share_stubs pair (.from [.Global 0#u32,.Global 1#u32] (by simp; scalar_tac)) marks ⟨[]⟩ = ok c ∧ GotTarget.Global 0#u32 ∈ c.keys ∧ GotTarget.Global 1#u32 ∈ c.keys := by
+  obtain ⟨c,run,all,same⟩ := one_address pair (.from [.Global 1#u32] (by simp; scalar_tac)) (.from [.Global 0#u32,.Global 1#u32] (by simp; scalar_tac)) (.from [false] (by simp; scalar_tac)) ⟨[]⟩
+    (by simp) (by simp) (by simp only [Slice.from_val,List.mem_cons,List.not_mem_nil,or_false]; rintro k (rfl | rfl) <;> exact ⟨0#u32,by simp [look,pair],by simp⟩)
+  obtain ⟨marks,first,second⟩ := ParseRun.bind_ok.1 run
+  have other := all (.Global 1#u32) (by simp)
+  exact ⟨marks,c,first,second,(same (.Global 0#u32) (by simp) (.Global 1#u32) (by simp) (by simp [look,pair])).2 other,other⟩
+
 #print axioms added
 #print axioms marked
 #print axioms stubs_shared
 #print axioms one_address
+#print axioms one_address_holds
 #print axioms retained
 end IfuncSlots
