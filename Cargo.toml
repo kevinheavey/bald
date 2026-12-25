@@ -487,7 +487,8 @@ bald-fast-relink = { path = "crates/bald-fast-relink", version = "1.0.0" }
 bald-fast-relink-cache = { path = "crates/bald-fast-relink-cache", version = "8.0.0" }
 bald-fast-relink-absent = { path = "crates/bald-fast-relink-absent", version = "1.0.0" }
 bald-fast-relink-commit = { path = "crates/bald-fast-relink-commit", version = "4.0.0" }
-bald-fast-relink-inspect = { path = "crates/bald-fast-relink-inspect", version = "11.0.0" }
+bald-fast-relink-inspect = { path = "crates/bald-fast-relink-inspect", version = "12.0.0" }
+bald-fast-relink-noted = { path = "crates/bald-fast-relink-noted", version = "1.0.0" }
 bald-fast-relink-plan = { path = "crates/bald-fast-relink-plan", version = "12.0.0" }
 bald-fast-relink-probe = { path = "crates/bald-fast-relink-probe", version = "3.0.0" }
 bald-fast-relink-rehash = { path = "crates/bald-fast-relink-rehash", version = "1.0.0" }
@@ -1092,7 +1093,7 @@ bald-output-populate = { path = "crates/bald-output-populate", version = "5.0.0"
 bald-output-prepare = { path = "crates/bald-output-prepare", version = "7.0.0" }
 bald-output-prepare-ranges = { path = "crates/bald-output-prepare-ranges", version = "1.0.0" }
 bald-output-oversized = { path = "crates/bald-output-oversized", version = "4.0.0" }
-bald-output-prepopulate = { path = "crates/bald-output-prepopulate", version = "10.0.0" }
+bald-output-prepopulate = { path = "crates/bald-output-prepopulate", version = "11.0.0" }
 bald-output-record-copy = { path = "crates/bald-output-record-copy", version = "20.0.0" }
 bald-output-records = { path = "crates/bald-output-records", version = "21.0.0" }
 bald-output-rel = { path = "crates/bald-output-rel", version = "1.0.0" }

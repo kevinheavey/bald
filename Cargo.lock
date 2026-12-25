@@ -6048,8 +6048,10 @@ dependencies = [
  "bald-chroot",
  "bald-elf-archive-patch",
  "bald-elf-replace-budget",
+ "bald-elf-replace-old",
  "bald-elf-replace-spaced",
  "bald-fast-relink-inspect",
+ "bald-fast-relink-noted",
  "bald-fast-relink-plan",
  "bald-fast-relink-sweep",
  "bald-input-cache-format",
@@ -6112,9 +6114,10 @@ dependencies = [
 
 [[package]]
 name = "bald-fast-relink-inspect"
-version = "11.0.0"
+version = "12.0.0"
 dependencies = [
  "bald-elf-archive-patch",
+ "bald-fast-relink-noted",
  "bald-fast-relink-plan",
  "bald-fast-relink-rehash",
  "bald-input-cache-format",
@@ -6128,9 +6131,23 @@ dependencies = [
  "bald-par",
  "bald-performance-policy",
  "bald-rayon",
- "bald-rustc-unit-name",
  "rustc-hash",
  "tempfile",
+]
+
+[[package]]
+name = "bald-fast-relink-noted"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-archive-patch",
+ "bald-input-cache-format",
+ "bald-input-fingerprint",
+ "bald-input-member-hashes",
+ "bald-input-name",
+ "bald-input-patch-bytes",
+ "bald-par",
+ "bald-rustc-unit-name",
+ "rustc-hash",
 ]
 
 [[package]]
@@ -17114,9 +17131,12 @@ dependencies = [
  "bald-elf-replace-reach",
  "bald-elf-replace-room",
  "bald-elf-replace-routes",
+ "bald-elf-replace-state",
  "bald-elf-replace-zeroed",
  "bald-elf-types",
  "bald-gc-edges",
+ "bald-input-cache-state",
+ "bald-input-name",
  "bald-input-types",
  "bald-layout-merge-types",
  "bald-layout-types",
@@ -17376,7 +17396,7 @@ version = "1.0.0"
 
 [[package]]
 name = "bald-output-prepopulate"
-version = "10.0.0"
+version = "11.0.0"
 dependencies = [
  "anyhow",
  "bald-error",

@@ -7178,6 +7178,45 @@ link's time (typst 347 ms against 306, Nushell 392 and 507, Helix 186 and
 `replace-scan`), and those refusals made the links after them rest that
 were patched before.
 
+### Full links after a refused patch (2026-12-25)
+
+Forced full links of an incremental output, whose symbol table grows by a
+name each time (Cargo's paths; the output is deleted before each link and
+written back to disk; medians of 10, with and without this change, and with
+`--no-incremental --cache=0`):
+
+| program | before | after | not incremental |
+|---|---:|---:|---:|
+| ruff | 87.8 ms | 85.7 ms | 85.4 ms |
+| Helix | 172.7 ms | 167.2 ms | 163.9 ms |
+| typst | 304.6 ms | 298.6 ms | 298.4 ms |
+| Nushell | 447.9 ms | 430.4 ms | 430.4 ms |
+
+- **Neither compared nor prepared.** A link over an old output of 192 MiB
+  to 2 GiB on one cache domain left its pages alone for the comparing
+  writer, which then only runs if the new file has the same size. An edit's
+  full link has another: its writers faulted every page (453,000 of Zed's,
+  107,000 now). An incremental link's kept copy is now prepared for stores
+  (`compares` in `bald-output-prepopulate`), and its pages dropped chunk by
+  chunk as in a fresh output, not at the end by two workers (28 ms on Zed).
+  One whose size stays the same prepares for nothing: 40 ms on Zed.
+- **Records after the write.** What a link records for patches ran in a row
+  beside the writers, and ended after them. The parts are independent and
+  now run side by side. The search for references into functions
+  (`interior::referenced`) read every relocation of every input, 470 ms of
+  CPU time on Zed; it skips sections that are not in the output (a patch
+  that brings one back looks at it itself) and names of the object's own.
+
+**An edit too large for a patch** was told so after every member of every
+rebuilt library had been hashed and proved: 2.4 GB on Zed, to find 200 MB
+changed. The full link notes each member's hash, so `bald-fast-relink-noted`
+adds up what changed while the libraries are read, and the rest is not read
+once that is past the limit. Such a link of Zed, 200 MB of 2.4 GB changed:
+1,007 to 847 ms, against 775 without incremental linking.
+
+Compare arms built from one commit: a baseline a day old had a hundred
+other commits between, some of which made patches slower.
+
 ## Cargo commit series on macOS: ruff (Apple M4, 10 cores, 2026-12-15)
 
 The same series on macOS 26.1, the measured link at c83b2984a0. The arms'
