@@ -20,7 +20,7 @@ use bald_llvm_lto_core::{
     Generator, LTO_SYMBOL_DEFINITION_MASK, LTO_SYMBOL_DEFINITION_UNDEFINED, LTO_SYMBOL_DEFINITION_WEAKUNDEF, Lib,
     LtoModule, Module, Owned,
 };
-use bald_llvm_lto_types::CompileOptions;
+use bald_llvm_lto_types::{CompileOptions, ModuleMetadata};
 use std::ffi::{CString, c_char, c_int, c_void};
 use std::mem::ManuallyDrop;
 
@@ -46,12 +46,12 @@ struct ObjectBuffer {
     size: usize,
 }
 
-/// Compile `modules` to native objects, keeping every symbol in `preserve`.
+/// Compile `modules`, each with its libLTO metadata, to native objects, keeping every symbol in `preserve`.
 /// `cache_policy`, in LLVM's `parseCachePruningPolicy` syntax, prunes the
 /// ThinLTO cache.
 pub fn compile(
     lib: &Lib,
-    modules: &[&[u8]],
+    modules: &[(&[u8], &ModuleMetadata)],
     preserve: &[&[u8]],
     options: CompileOptions<'_>,
     cache_policy: Option<&str>,
@@ -59,7 +59,10 @@ pub fn compile(
     let operation = bald_llvm_lto_core::runtime::operation();
     let handle = lib.handle();
     set_level(handle, options)?;
-    let inspected = modules.iter().map(|module| inspect(lib, module, &operation)).collect::<Result<Vec<_>>>()?;
+    let inspected = modules
+        .iter()
+        .map(|&(bytes, metadata)| inspect(lib, bytes, metadata, &operation))
+        .collect::<Result<Vec<_>>>()?;
     // Separate pipelines cannot agree on which of two definitions prevails,
     // so a name both kinds define sends every module through full LTO, which
     // keeps the first in link order, as the native link would.
@@ -82,7 +85,7 @@ pub fn compile(
     // ThinLTO's own liveness does not see that module assembly refers to a
     // name the same module defines, and would drop or rename the definition.
     let mut in_assembly = Vec::new();
-    for (module, inspected) in modules.iter().zip(&inspected).filter(|(_, inspected)| inspected.thin) {
+    for (&(module, _), inspected) in modules.iter().zip(&inspected).filter(|(_, inspected)| inspected.thin) {
         let mut names = bald_llvm_assembly_symbols::assembly_symbols(module);
         names.retain(|&(_, defined)| !defined);
         if !names.is_empty() {
@@ -96,7 +99,7 @@ pub fn compile(
         .any(|module| !module.thin && module.defined.iter().any(|name| thin_defined.contains_key(name.as_slice())));
     // Full LTO first, then ThinLTO.
     let mut groups: [Group<'_>; 2] = Default::default();
-    for (module, inspected) in modules.iter().zip(inspected) {
+    for (&(module, _), inspected) in modules.iter().zip(inspected) {
         let group = &mut groups[usize::from(inspected.thin && !shared)];
         group.modules.push(module);
         group.undefined.extend(inspected.undefined);
@@ -163,13 +166,16 @@ struct Inspected {
     undefined: Vec<Vec<u8>>,
 }
 
-fn inspect(lib: &Lib, module: &[u8], turn: &bald_par::Turn<'static>) -> Result<Inspected> {
+fn inspect(lib: &Lib, bytes: &[u8], metadata: &ModuleMetadata, turn: &bald_par::Turn<'static>) -> Result<Inspected> {
     const SCOPE_MASK: u32 = 0x3800;
     const SCOPE_INTERNAL: u32 = 0x800;
-    let module = Module::parse_metadata_within(lib, module, turn)?;
-    let mut inspected =
-        Inspected { thin: module.is_thin()?, defined: Vec::new(), strong: Vec::new(), undefined: Vec::new() };
-    for (name, flags) in module.symbols() {
+    // Parsing a module once more only to learn this is slow in a large link.
+    let thin = match bald_llvm_irsymtab::bitstream::is_thin(bytes) {
+        Ok(thin) => thin,
+        Err(_) => Module::parse_metadata_within(lib, bytes, turn)?.is_thin()?,
+    };
+    let mut inspected = Inspected { thin, defined: Vec::new(), strong: Vec::new(), undefined: Vec::new() };
+    for &(ref name, flags) in &metadata.symbols {
         let text = name.to_vec();
         match flags & LTO_SYMBOL_DEFINITION_MASK {
             LTO_SYMBOL_DEFINITION_UNDEFINED | LTO_SYMBOL_DEFINITION_WEAKUNDEF => inspected.undefined.push(text),

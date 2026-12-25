@@ -43,9 +43,6 @@ empty `__DATA` is omitted, and Rust executables export fewer symbols.
 
 Not yet settled:
 
-- In an LTO executable, Bald keeps global functions that nothing uses, where
-  Apple's `ld` lets LTO drop them. `redis-server` has 4,848 text symbols
-  against 4,142, and 579 exports against 378.
 - Apple's `ld` accepts, and Bald refuses: `-init` outside a dylib,
   `-undefined suppress` or `warning` without `-flat_namespace`,
   `-sub_library` and `-sub_umbrella` that match nothing, `-interposable`, and
@@ -88,7 +85,8 @@ Only `mycli` was also built with Apple's `ld`. For the others the cause was
 read from the logs.
 
 Link times for the largest ThinLTO links, in seconds, measured once each with
-both linkers in the same guest while another guest was building:
+both linkers in the same guest while another guest was building. Apple's `ld`
+always ran first, so Bald found the inputs already cached:
 
 | Output | Apple's `ld` | Bald |
 |---|---|---|
@@ -98,6 +96,11 @@ both linkers in the same guest while another guest was building:
 | `ccmake` | 111 | 93 |
 | `cpack` | 103 | 77 |
 | `ctest` | 94 | 36 |
+
+`bench.py` times captured links again with the linkers taking turns. It showed
+two faults, both fixed: LTO kept functions that only dead native code used
+(`redis-server` now has 4,514 text symbols against 4,512, and the same 378
+exports), and Bald read every ThinLTO module three times (see `LTO.md`).
 
 Most first failures came from the guest and not from the formula: hosts that
 the proxy refused, tools that cannot use a proxy (`guest/direct.txt`), and

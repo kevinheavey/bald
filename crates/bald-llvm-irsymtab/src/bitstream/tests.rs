@@ -190,3 +190,34 @@ fn module_triple_without_a_serialized_symbol_table() {
         let _ = module_triple(&file.bytes[..end]);
     }
 }
+
+#[test]
+fn linker_options_are_found_only_in_module_metadata() {
+    let module = |code, text: &[u8]| {
+        let mut metadata = Writer::default();
+        metadata.bits(3, 3);
+        metadata.vbr::<6>(code);
+        metadata.vbr::<6>(text.len() as u64);
+        for &byte in text {
+            metadata.vbr::<6>(u64::from(byte));
+        }
+        metadata.end();
+        let mut body = Writer::default();
+        // A nested block, whose ID has the three bits of its parent's IDs.
+        body.bits(1, 3);
+        body.vbr::<8>(METADATA);
+        body.vbr::<4>(3);
+        body.align();
+        body.bits((metadata.bytes.len() / 4) as u64, 32);
+        metadata.bytes.iter().for_each(|&byte| body.bits(u64::from(byte), 8));
+        body.end();
+        let mut file = Writer::bitcode();
+        file.block::<8>(&body.bytes);
+        file.bytes
+    };
+    assert!(may_have_linker_options(&module(4, b"llvm.linker.options")).unwrap());
+    // The module flag that LLVM upgrades to it.
+    assert!(may_have_linker_options(&module(1, b"Linker Options")).unwrap());
+    assert!(!may_have_linker_options(&module(4, b"llvm.module.flags")).unwrap());
+    assert!(!may_have_linker_options(&file()).unwrap());
+}
