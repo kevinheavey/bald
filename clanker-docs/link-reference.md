@@ -347,6 +347,8 @@ versions were wrong, and the same cases can come up in the proofs:
   [owned_of_select](../verification/aeneas/LiveTables.lean).
 * `Broken.Missing` asked Bald to refuse a link if only such a section uses a name that nothing defines. GNU ld and Bald link it, since the section goes
   with the one that it describes ([test](../crates/bald/tests/elf_gc_icf_merging/link_order_owner_selection.rs)). It now asks for `Owned`, too.
+* `Broken.Missing` also asked Bald to refuse a link that only uses a weak thread-local variable without a definition (`mov %fs:w@tpoff,%eax`). The reference refuses it, but
+  GNU ld, LLD and Bald take zero. Now some object must need the name, or the object that uses it defines it in a dropped section.
 * `Live.extra` allowed Bald to keep more than the reference only for unwind records, markers and debug information. A shorter TLS access no longer calls `__tls_get_addr`,
   and the reference, which edits the accesses first, then drops this function if nothing else calls it. Bald and GNU ld decide on the
   relocations as written and keep it. `Spared.Next` allows this now. It also follows the files' own sections, so it sees empty sections, which are no part of the program.
