@@ -160,12 +160,18 @@ pub fn unchanged(
     }
     // A reference that comes binds to the first library that defines the name, which has to be one that the image names.
     // One whose place the command line does not tell can be anywhere.
+    let scripts = std::cell::LazyCell::new(|| bald_elf_replace_places::Scripts::read(par, shelf));
+    // A script ahead can name one that the command line gives later, too.
+    let certain = |library: usize| match &*scripts {
+        Ok(scripts) => places[library].filter(|_| !scripts.names(paths[library])),
+        Err(_) => None,
+    };
     let first_is_named = |definers: &FxHashSet<usize>| {
         let place = |&library: &usize| places[library];
         let (known, others): (Vec<usize>, Vec<usize>) = definers.iter().partition(|&&library| named[library]);
         let first = known.iter().filter_map(place).min();
         others.is_empty()
-            || others.iter().all(|other| first.is_some_and(|first| place(other).is_some_and(|other| first < other)))
+            || others.iter().all(|other| first.is_some_and(|first| certain(*other).is_some_and(|other| first < other)))
     };
     if !comes.values().all(first_is_named) {
         return Err("a new reference may have a link take a shared library it left out".into());

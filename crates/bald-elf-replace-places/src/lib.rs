@@ -67,7 +67,7 @@ impl<'a> Scripts<'a> {
         }
     }
     /// Whether a script may name the archive or the library at `path`.
-    fn names(&self, path: &str) -> bool {
+    pub fn names(&self, path: &str) -> bool {
         let file = path.rsplit('/').next().unwrap_or(path);
         let ending = |name: &str| name.find(".so").or_else(|| name.strip_suffix(".a").map(str::len));
         let library = file.strip_prefix("lib").and_then(|name| name.get(..ending(name)?));

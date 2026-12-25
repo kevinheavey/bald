@@ -16,6 +16,7 @@ bald-elf-replace-image.workspace = true
 bald-elf-replace-inputs.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-old.workspace = true
+bald-elf-replace-places.workspace = true
 bald-elf-replace-state.workspace = true
 bald-elf-types.workspace = true
 bald-input-name.workspace = true
