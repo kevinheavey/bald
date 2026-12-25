@@ -6,7 +6,7 @@ open SystemLink (View Key Place)
 open SystemLink.Meaning
 open Relr
 
-variable {c : Case} {first last : Nat} {x : Inputs} {common : Nat × Nat → Option Name} {changed : Nat → Nat → Nat → Option Nat}
+variable {c : Case} {β : Nat} {x : Inputs} {common : Nat × Nat → Option Name} {changed : Nat → Nat → Nat → Option Nat}
 
 theorem data_plain {i : Nat} (code : c.program.atoms[i]!.data.code = false) : c.data i = c.program.atoms[i]!.data := by
   unfold Case.data
