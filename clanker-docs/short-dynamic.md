@@ -4,16 +4,16 @@
 programs that a dynamic loader starts and to shared libraries, for x86-64. The description of the program's own sections stays the same:
 contents, access, constructors, unwinding. New are the names that another file can define.
 
-It reaches 1366 lines of code and 434 of comments, of which the static part has 982 and 289.
+It reaches 1382 lines of code and 440 of comments, static programs included.
 
 **It is tested, not proved.** No theorem says yet that the [detailed description](link-claim.md) implies it or that its checker is sound. What is proved so far:
 
 - [ShortDynamicProofs](../verification/ShortDynamicProofs.lean): references to other files leave the objects, sections and groups as they are, and the memory of a file at
   another address is that of the file, apart from the words that the loader fills.
 - [ShortReadProofs](../verification/ShortReadProofs.lean): both descriptions read the same tags, entries for the loader and rows of names from a file.
-- [ShortHashProofs](../verification/ShortHashProofs.lean): they find the same rows for each name in a table of the kind DT_GNU_HASH.
+- [ShortHashProofs](../verification/ShortHashProofs.lean): they find the same rows for each name in both kinds of hash tables.
 
-Still open are DT_HASH and versions, what the loader writes into each word, and the step from there to `runs`.
+Still open are versions, what the loader writes into each word, and the step from there to `runs`.
 [short_against_detailed.py](../verification/short_against_detailed.py) gives damaged files to both checkers and lists those that only the short description refuses.
 
 ## The idea
@@ -139,7 +139,7 @@ The description refuses these files, since a program can go wrong:
   the library, and so does the description.
 
 Bald had one fault of this kind, which the survey found in static Rust programs: in GNU mode, two names of one indirect function could have different addresses at a fixed address, if code called one of them. All
-names have one address now. GNU ld and LLD still give them two if code computes the addresses without the GOT, or if data holds them, so the description refuses such files.
+names have one address now. GNU ld and LLD still give them two if code computes the addresses without the GOT, or if data holds them, so the description refuses such files. The same holds if code calls one name and the file exports another. glibc doesn't start such a program if a library asks for the other one.
 
 These are left to the linker:
 

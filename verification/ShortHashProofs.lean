@@ -86,6 +86,27 @@ theorem gnu_table (k : Mappable moves b) (r : Reads b v) {p count : Nat} {t : Ta
 
 /-! ## Rows of a name -/
 
+/-- The walk from each bucket of a valid table ends. -/
+theorem valid_path {t : Table} {names : List Name} {exports : List Nat} (valid : t.valid names exports = true) (j : Nat) (lt : j < t.heads.size) :
+    ∃ rows, t.path j = some rows := by
+  have ok := valid
+  unfold Table.valid at ok
+  simp only [Bool.and_eq_true,List.all_eq_true] at ok
+  have one := ok.1.1 j (List.mem_range.mpr lt)
+  cases h : t.path j with
+  | some rows => exact ⟨rows,rfl⟩
+  | none =>
+    have : (match t.path j with | none => false | some rows => rows.all fun i => match names[i]? with | none => false | some n => t.bucket n == j && t.bloomOK n && t.fingerprint n i) = true := one
+    rw [h] at this; cases this
+
+theorem path_range {t : Table} {names : List Name} {exports : List Nat} (valid : t.valid names exports = true) {j : Nat} (lt : j < t.heads.size) {path : List Nat}
+    (walked : t.path j = some path) : ∀ i ∈ path, t.first ≤ i ∧ i < t.limit := by
+  intro i mem
+  have : i ∈ (List.range t.heads.size).flatMap fun j => (t.path j).getD [] := List.mem_flatMap.mpr ⟨_,List.mem_range.mpr lt,by rw [walked]; exact mem⟩
+  obtain ⟨j,lt,rfl⟩ := List.mem_range'.mp ((HashIndex.walks valid).mem_iff.mp this)
+  unfold Table.limit
+  omega
+
 private theorem chain_entry {p count : Nat} {t : Table} (g : GnuTable b p count t) {j e : Nat} (at_ : t.chains[j]? = some e) :
     t.first = numberAt b (p+4) 4 ∧ e = numberAt b (p+16+8*numberAt b (p+8) 4+4*numberAt b p 4+4*j) 4 := by
   rcases g.chains with ⟨_,_,none_⟩ | ⟨first,_,all⟩
@@ -159,26 +180,9 @@ theorem gnu_rows {p count : Nat} {t : Table} (g : GnuTable b p count t) {names :
     simp only [List.size_toArray,List.length_map,List.length_range,Array.getD_eq_getD_getElem?,List.getElem?_toArray,List.getElem?_map]
     rw [List.getElem?_range (Nat.mod_lt _ g.sizes.2.2.1)]
     rfl
-  have perm := HashIndex.walks valid
-  have good : ∀ j < t.heads.size, ∃ rows, t.path j = some rows := by
-    intro j lt
-    have ok := valid
-    unfold Table.valid at ok
-    simp only [Bool.and_eq_true,List.all_eq_true] at ok
-    have one := ok.1.1 j (List.mem_range.mpr lt)
-    cases h : t.path j with
-    | some rows => exact ⟨rows,rfl⟩
-    | none =>
-      have : (match t.path j with | none => false | some rows => rows.all fun i => match names[i]? with | none => false | some n => t.bucket n == j && t.bloomOK n && t.fingerprint n i) = true := one
-      rw [h] at this; cases this
   have bucket : t.bucket n < t.heads.size := by unfold Table.bucket; exact Nat.mod_lt _ some_
-  obtain ⟨path,walked⟩ := good _ bucket
-  have all : ∀ i ∈ path, t.first ≤ i ∧ i < t.limit := by
-    intro i mem
-    have : i ∈ (List.range t.heads.size).flatMap fun j => (t.path j).getD [] := List.mem_flatMap.mpr ⟨_,List.mem_range.mpr bucket,by rw [walked]; exact mem⟩
-    obtain ⟨j,lt,rfl⟩ := List.mem_range'.mp (perm.mem_iff.mp this)
-    unfold Table.limit
-    omega
+  obtain ⟨path,walked⟩ := valid_path valid _ bucket
+  have all := path_range valid bucket walked
   have rows : gnuRows b p n = if t.bloomOK n then path.filter fun i => t.fingerprint n i && (nameRow b i).name == n else [] := by
     rw [bloom]
     unfold gnuRows
@@ -211,5 +215,102 @@ theorem gnu_rows {p count : Nat} {t : Table} (g : GnuTable b p count t) {names :
     rw [rows,flag]
     simp [mem,print,name]
 
+/-! ## DT_HASH -/
+
+/-- What the reader of a DT_HASH table finds. -/
+structure SysvTable (b : ByteArray) (p : Nat) (t : Table) : Prop where
+  format : t.format = .sysv
+  first : t.first = 1
+  sizes : 0 < numberAt b p 4 ∧ 0 < numberAt b (p+4) 4
+  heads : t.heads = ((List.range (numberAt b p 4)).map fun i => numberAt b (p+4*(2+i)) 4).toArray
+  chains : t.chains = ((List.range (numberAt b (p+4) 4-1)).map fun i => numberAt b (p+4*(2+numberAt b p 4+(i+1))) 4).toArray
+
+theorem sysv_table (k : Mappable moves b) (r : Reads b v) {p : Nat} {t : Table} (ok : HashIndex.readSysv b v.segments p = .ok t) : SysvTable b p t := by
+  unfold HashIndex.readSysv at ok
+  obtain ⟨h,at_,ok⟩ := bind_ok.mp ok
+  have at_ := mapped_ok at_
+  dsimp only at ok
+  obtain ⟨_,shape,ok⟩ := bind_ok.mp ok
+  obtain ⟨off,at_2,ok⟩ := bind_ok.mp ok
+  have at_2 := mapped_ok at_2
+  have there : ∀ i < 8, numberAt b (p+i) 4 = Elf.number b (h+i) 4 := fun i lt => by
+    unfold numberAt; rw [range_stored k r at_ (.inl lt),num_eq]
+  have there0 := there 0 (by omega)
+  simp only [Nat.add_zero] at there0
+  rw [← there0,← there 4 (by omega)] at shape ok at_2
+  have shape := checked (reason := "invalid SysV hash dimensions") shape
+  simp only [Bool.and_eq_true,decide_eq_true_eq] at shape
+  obtain ⟨_,_,ok⟩ := bind_ok.mp ok
+  have heads := words_at k r at_2 (start := 8) (n := numberAt b p 4) (width := 4) (by omega) (by omega)
+  have chains := words_at k r at_2 (start := 8+4*numberAt b p 4+4) (n := numberAt b (p+4) 4-1) (width := 4) (by omega) (by omega)
+  cases ok
+  refine ⟨rfl,rfl,shape,heads.trans ?_,Eq.trans ?_ (chains.trans ?_)⟩
+  · exact congrArg List.toArray (List.map_congr_left fun i _ => congrArg (numberAt b · 4) (by omega))
+  · exact congrArg (fun q => words_ b q (numberAt b (p+4) 4-1) 4) (show off+8+4*numberAt b p 4+4 = off+(8+4*numberAt b p 4+4) by omega)
+  · exact congrArg List.toArray (List.map_congr_left fun i _ => congrArg (numberAt b · 4) (by omega))
+
+private theorem chain_walk {p : Nat} {t : Table} (g : SysvTable b p t) : ∀ (fuel i more : Nat) {rows : List Nat}, fuel ≤ more →
+    t.walk fuel i = some rows → sysvRows.walk (fun i => numberAt b (p+4*i) 4) more i = rows
+  | 0, 0, more, rows, _, ok => by cases ok; cases more <;> rfl
+  | 0, i+1, _, _, _, ok => by cases ok
+  | fuel+1, 0, more, rows, _, ok => by cases ok; cases more <;> rfl
+  | fuel+1, i+1, 0, _, le, _ => absurd le (by omega)
+  | fuel+1, i+1, more+1, rows, le, ok => by
+    rw [Table.walk] at ok
+    dsimp only at ok
+    split at ok
+    · cases ok
+    · simp only [Option.bind_eq_bind,Option.bind_eq_some_iff,g.format,g.first,Option.pure_def,Option.some.injEq,Nat.add_sub_cancel] at ok
+      obtain ⟨e,at_,rest,next,rfl⟩ := ok
+      rw [g.chains] at at_
+      simp only [List.getElem?_toArray,List.getElem?_map,Option.map_eq_some_iff,List.getElem?_eq_some_iff,List.getElem_range] at at_
+      obtain ⟨_,⟨_,rfl⟩,rfl⟩ := at_
+      rw [sysvRows.walk]
+      simp only [Nat.add_one_ne_zero,ite_false]
+      have := chain_walk g fuel _ more (by omega) next
+      simp only [Nat.mul_zero,Nat.add_zero]
+      rw [this]
+
+/-- For each name, a table of the kind DT_HASH has all rows but the first that have it. -/
+theorem sysv_rows {p : Nat} {t : Table} (g : SysvTable b p t) {names : List Name} {exports : List Nat} (valid : t.valid names exports = true)
+    (named : ∀ i < numberAt b (p+4) 4, names[i]? = some (nameRow b i).name) (n : Name) (i : Nat) :
+    i ∈ sysvRows b p n ↔ 1 ≤ i ∧ i < numberAt b (p+4) 4 ∧ (nameRow b i).name = n := by
+  have size : t.heads.size = numberAt b p 4 := by rw [g.heads]; simp
+  have some_ : 0 < t.heads.size := by rw [size]; exact g.sizes.1
+  have limit : t.limit = numberAt b (p+4) 4 := by
+    unfold Table.limit
+    have := g.sizes.2
+    rw [g.first,g.chains]; simp; omega
+  have at_ : t.bucket n = sysvHash n % numberAt b p 4 := by unfold Table.bucket; rw [g.format,size]; simp only [sysvHash_same]
+  have head : t.heads[t.bucket n]? = some (numberAt b (p+4*(2+sysvHash n % numberAt b p 4)) 4) := by
+    rw [at_,g.heads]
+    simp [Nat.mod_lt _ g.sizes.1]
+  obtain ⟨path,walked⟩ := valid_path valid _ (by unfold Table.bucket; exact Nat.mod_lt _ some_ : t.bucket n < t.heads.size)
+  have all := path_range valid (by unfold Table.bucket; exact Nat.mod_lt _ some_) walked
+  have rows : sysvRows b p n = path.filter fun i => (nameRow b i).name == n := by
+    unfold sysvRows
+    dsimp only
+    have walked := walked
+    unfold Table.path at walked
+    rw [head] at walked
+    simp only [Option.bind_eq_bind,Option.bind_some] at walked
+    have small : t.chains.size ≤ numberAt b (p+4*1) 4 := by rw [g.chains]; simp
+    simp only [Nat.mul_zero,Nat.add_zero]
+    rw [chain_walk g _ _ _ small walked]
+  rw [rows,List.mem_filter,beq_iff_eq]
+  constructor
+  · rintro ⟨mem,name⟩
+    have := all i mem
+    rw [g.first,limit] at this
+    exact ⟨this.1,this.2,name⟩
+  · rintro ⟨low,high,name⟩
+    obtain ⟨m,found,at_,_,_,there,mem⟩ := HashIndex.reaches valid i (by rw [g.first]; exact low) (by rw [limit]; exact high)
+    rw [named i high,name] at at_
+    obtain rfl := Option.some.inj at_
+    rw [walked] at there
+    obtain rfl := Option.some.inj there
+    exact ⟨mem,name⟩
+
 #print axioms gnu_rows
+#print axioms sysv_rows
 end Short

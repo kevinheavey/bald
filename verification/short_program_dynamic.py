@@ -148,8 +148,8 @@ class Links:
     def compile(self, name, source, *options, compiler="gcc"):
         run(compiler, "-O1", "-c", source, "-o", name, *options, cwd=self.d)
 
-    def make(self, name, *command, each=None):
-        """Link with each linker, and check the file for the words of the command. `each` gives more words for a linker."""
+    def make(self, name, *command, each=None, linkers=None):
+        """Link with each linker, or with `linkers`, and check the file for the words of the command. `each` gives more words for a linker."""
         def one(linker):
             path = self.d / f"{name}.{linker}"
             words = [*command, *(each(linker) if each else [])]
@@ -159,7 +159,7 @@ class Links:
             assert p.returncode == 0, (path, p.stdout, p.stderr)
             return linker, (path, words)
         with ThreadPoolExecutor(4) as pool:
-            return dict(pool.map(one, self.test.linkers))
+            return dict(pool.map(one, [linker for linker in self.test.linkers if linker in (linkers or self.test.linkers)]))
 
     def provider(self, *options, directory="lib", flags=()):
         """The library, in a directory for each linker."""
@@ -530,6 +530,19 @@ def part_options(test, d):
         made = links.make(f"small{option}", "gcc", "small.o", f"-Wl,{option}", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"])
         for path, _ in made.values():
             assert ("libprovider" in run("readelf", "-d", path).stdout) == (option == "--no-as-needed"), path
+    # Code calls one name of an indirect function, and a library could ask for the other. GNU ld and LLD give each name its own address.
+    (d / "names.c").write_text("""static int chosen(int n) { return n+6; } static void *choose(void) { return chosen; }
+int one(int) __attribute__((ifunc("choose"))); extern int other(int) __attribute__((alias("one")));
+""")
+    (d / "caller.c").write_text("int one(int); int main(void) { return one(1); }\n")
+    links.compile("names.o", "names.c")
+    links.compile("caller.o", "caller.c", "-fno-pic")
+    command = ["gcc", "-no-pie", "-Wl,-E", "caller.o", "names.o"]
+    links.make("caller", *command, linkers=["bald"])
+    for linker in {"bfd", "lld"} & set(test.linkers):
+        run("gcc", f"-B{d / linker}", *command[1:], "-o", "two-addresses", cwd=d)
+        p = run(test.main, "--command", "two-addresses", *test.words(*command), cwd=d, ok=False)
+        assert p.returncode and "[exports.complete] others can't find other" in p.stdout, (linker, p.stdout)
     # A command with something that the description has no words for is right for no file.
     path, words = links.make("again", "gcc", "small.o")["bfd"]
     (d / "strange.map").write_text('{ extern "C++" { f*; }; };\n')

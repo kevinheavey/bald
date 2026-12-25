@@ -364,7 +364,9 @@ def presents (b : ByteArray) (kept : HashMap (Nat × Nat) Unit) (o i : Nat) (r :
   r.name == (splitName s.name).1 && some (r.version,r.hidden) == t.shown s.name && r.bind == s.bind && r.visibility == t.visibilities.getD s.name 0 &&
   t.has l kept u && r.place != 0 && (r.kind == 6 || (r.place == 0xfff1) == (u matches .number _)) &&
   if s.kind == 6 || s.same.isSome && r.kind == 6 then r.kind == 6 && (s.same.isSome || r.size == s.size) && a == (template (headers b)).elim 0 (·.address)+r.value
-  else if s.kind == 10 then r.kind == 10 && r.value == a || r.kind == 2 && l.stub a == some r.value
+  else if s.kind == 10 then match l.stub a with
+    | none => r.kind == 10 && r.value == a
+    | some p => r.kind == 2 && r.value == p
   else r.value == a && (s.kind == 0 && r.kind ≤ 2 ||
     if s.common then r.kind == 1 && (commonSize y s.name).1 ≤ r.size && (l.data y).all fun d => d.1 == a || d.1+d.2.1 ≤ a || a+r.size ≤ d.1
     else r.kind == s.kind && r.size == s.size)
