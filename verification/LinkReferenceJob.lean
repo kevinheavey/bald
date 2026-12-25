@@ -135,6 +135,9 @@ structure Loading where
   /-- Whether STB_GNU_UNIQUE symbols keep that binding. -/
   unique : Bool := true
   definitions : List Definition := []
+  /-- The names that these refer to, each with the number of inputs before the option. Inside a group, that is the number before the group, and then the
+  number of the group's items before the option. -/
+  asks : List (String × Nat × Option Nat) := []
   required : List String := []
   missing : Missing := {}
 
