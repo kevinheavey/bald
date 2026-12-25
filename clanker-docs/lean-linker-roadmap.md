@@ -592,7 +592,7 @@ section whose entry `section_sym_value` finds, or no section for an absolute sym
 
 **The four parts together.** `ValuedStage.symbols` ([ValuedStage](../verification/aeneas/ValuedStage.lean)) derives what
 [AddressedStage](../verification/aeneas/AddressedStage.lean) asks about symbol values (`Valued`), from the assumptions above. `Locals` says what the
-driver does for local symbols. `PlacedNames.placed` gives `placed`. No example shows yet that all hypotheses of `valued` can hold
+driver does for local symbols. `PlacedNames.placed` gives `placed`. No example shows yet that all hypotheses of `symbols` can hold
 together, which needs a whole link with a layout.
 
 **Assumption about names.** Bald's tables compare the length and a 64-bit hash of a name, never the
