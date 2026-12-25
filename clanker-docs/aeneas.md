@@ -1725,6 +1725,7 @@ still need models.
 | `classify` of `bald-layout-dyn-imports` (123), `hinted_chunks` (79) | `map_par`, whose closure belongs to the trait | Include `bald_par::ParIteratorExt::map_par` |
 | `diagnose_undefined` | An option of a borrow that two branches expand differently | Translates since e2526a50 |
 | `settle_in_scan_order` | `let DrainState { chosen, .. } = &mut state` makes borrows of borrows. Then `&mut Chosen<'link>` in a loop | Take `state` apart by value. A loop may pass on a parameter `chosen: &mut Chosen<'link>`, but not keep a reborrow of it in a variable that changes |
+| `layout` of `bald-layout-builtin-segments` (125) | 600 lines with many conditions and `?`: it never left Aeneas's first passes | With 9c3faf0c it does, but isn't finished after 50 minutes. Cut it into functions. `in_ld_relro` translates |
 | `bin_impl` (83) | A structure with nested `&mut` for the closure `assign`, passed as `&mut dyn FnMut` | `assign` alone translates since e2526a50. The rest is open |
 
 [Why these keep the meaning](#why-changes-to-the-fork-keep-the-meaning) of the program is explained below.
