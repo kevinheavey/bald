@@ -51,6 +51,7 @@ from link_reference_got_merge import check_got_merge
 from link_reference_init_anchor import check_init_anchor
 from link_reference_iplt import check_iplt
 from link_reference_handle import check_handle
+from link_reference_modes import check_modes
 from link_reference_sharing import check_sharing
 from link_reference_string_units import check_string_units
 from link_reference_pooling import check_pooling
@@ -1891,6 +1892,7 @@ def main():
             check_init_anchor(ref, producers)
             check_iplt(ref, producers)
             check_handle(ref, producers)
+            check_modes(ref)
             check_sharing(ref, producers)
             check_string_units(ref, producers)
             check_pooling(ref)
