@@ -1216,13 +1216,13 @@ cases = "OrdinaryOrderCases"
 modules = { Straight = [], LoopRun = [], OrdinaryOrder = ["order_route", "rules_route", "sections_route"] }
 
 [layout-section-overlap]
-roots = ["crate::make_room", "crate::check_sections"]
-include = ["bald_elf_types::_"]
+roots = ["crate::make_room", "crate::check_sections", "crate::header_table"]
+include = ["bald_elf_types::_", "bald_layout_placement::Segment", "bald_layout_placement::header_segment"]
 # The checks themselves, which only read the sections, and the 32-bit code.
 opaque = ["crate::check_ranges", "crate::settle_elf32", "crate::overlapping"]
 arbitrary = true
 cases = "AddressedCases"
-modules = { Straight = [], Addressed = ["room_kept", "check_kept"] }
+modules = { Straight = [], Addressed = ["room_kept", "check_kept", "table_mapped"] }
 
 [layout-segment-numbers]
 roots = ["crate::drop_empty", "crate::renumber_segments", "crate::note_ends", "crate::renumber_notes"]
