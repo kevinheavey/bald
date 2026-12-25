@@ -107,6 +107,7 @@ pub fn complete<'a>(
         if fresh.is_empty() {
             // A live section may have named one since.
             dead.retain(|name, _| !asked.contains(name));
+            bald_elf_replace_winners::revived::check(par, image, shelf, &changed, &reach.revived(&changed))?;
             return Ok(Completed { changed: sooner::TemplateChecked(changed), unused, wanted, dead });
         }
         // A patch that rebuilds the dynamic symbol table drops them there.
@@ -251,6 +252,7 @@ pub fn complete<'a>(
             }
         }
         if pulled.is_empty() {
+            bald_elf_replace_winners::revived::check(par, image, shelf, &changed, &reach.revived(&changed))?;
             return Ok(Completed { changed: sooner::TemplateChecked(changed), unused, wanted, dead });
         }
         // Past this, laying out what an edit reaches costs more than a full
