@@ -47,13 +47,69 @@ theorem minus_ok {x y z : Std.Usize} {o} (h : lift (Usize.checked_sub x y) = ok 
   have := total.2.1; have := total.1
   omega
 
+/-- The low bytes of a slice are a number. -/
+def Reads_ {ty : UScalarTy} (l : List Std.U8) (x : UScalar ty) : Prop := x.val = unsigned l
+
+/-- The table has the numbers of these bytes, in the order of the GNU format: the header, the filter, the buckets and the chains. -/
+structure Spells (bytes : List Std.U8) (narrow : Bool) (g : GnuHash) : Prop where
+  first : g.symoffset.val = unsigned (field bytes 4 4)
+  shift : g.shift.val = unsigned (field bytes 12 4)
+  filter : match g.bloom with
+    | .Wide w => narrow = false ∧ Rows 8 Reads_ (field bytes 16 (unsigned (field bytes 8 4) * 8)) w.val
+    | .Narrow w => narrow = true ∧ Rows 4 Reads_ (field bytes 16 (unsigned (field bytes 8 4) * 4)) w.val
+  buckets : Rows 4 Reads_ (field bytes (16 + unsigned (field bytes 8 4) * (if narrow then 4 else 8)) (unsigned (field bytes 0 4) * 4)) g.buckets.val
+  chains : ∃ n, Rows 4 Reads_ (field bytes (16 + unsigned (field bytes 8 4) * (if narrow then 4 else 8) + unsigned (field bytes 0 4) * 4) n) g.chains.val
+
+set_option linter.unusedSimpArgs false in
+/-- A number of the header. -/
+theorem word_ok {bytes : Slice Std.U8} {i : Std.Usize} {v : Std.U32} (small : i.val < 4)
+    (h : GnuHash.parse.closure.Insts.CoreOpsFunctionFnTupleUsizeOptionU32.call bytes i = ok (some v)) : v.val = unsigned (field bytes.val (i.val*4) 4) := by
+  obtain ⟨z,times1,times2,z_⟩ := Straight.timesSize i 4#usize (by have := Usize.max_def; scalar_tac)
+  have z_ : z.val = i.val*4 := z_
+  unfold GnuHash.parse.closure.Insts.CoreOpsFunctionFnTupleUsizeOptionU32.call bald_binary_read.endian.ByteOrder.read.default
+    bald_binary_read.endian.Endian.read at h
+  simp only [times1,times2,lift,Std.bind_ok] at h
+  pick h with stop e
+  have stop_ : stop.val = z.val + 4 := by
+    have := added (x := z) (y := U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError.SIZE) (z := stop) (by rw [e]; rfl)
+    rw [this,U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError.SIZE]; rfl
+  peel h with o1 cut
+  pick h with s e1
+  subst e1
+  have s_ : s.val = field bytes.val z.val 4 := by
+    simp only [core.slice.Slice.get,core.slice.index.SliceIndexRangeUsizeSlice.get] at cut
+    split at cut
+    · have := same cut
+      cases this
+      simp only [Slice.from_val,List.slice,field]
+      congr 1; omega
+    · cases same cut
+  peel h with r copied
+  peel h with o2 kept
+  pick h with a e2
+  subst e2
+  obtain ⟨a',copy,av⟩ := Stub.four s (by
+    change core.array.TryFromArrayCopySlice.try_from 4#usize core.marker.CopyU8 s = _ at copied
+    unfold core.array.TryFromArrayCopySlice.try_from at copied
+    split at copied
+    · rename_i len; simpa using len
+    · cases same copied; cases same kept)
+  have : r = .Ok a' := same (copied.symm.trans copy)
+  subst this
+  cases same kept
+  peel h with t from_
+  cases same h
+  have v_ : core.num.U32.from_le_bytes a = v := by
+    simpa [U32.Insts.Bald_binary_readEndianIntArrayU84TryFromSliceError.from_bytes,bald_binary_read.endian.Order.Insts.Bald_binary_readEndianByteOrder.ENDIAN] using from_
+  rw [← v_,Stub.word32,av,s_,z_]
+
 set_option linter.unusedTactic false in
 set_option linter.unreachableTactic false in
 /-- A table that the reader accepts is safe to search, and covers all symbols from its first one on. -/
 theorem table_ok (words : Casts σ U32.Insts.BytemuckPodPod 4 fun l x => x.val = unsigned l) (wides : Casts σ U64.Insts.BytemuckPodPod 8 fun l x => x.val = unsigned l)
     {bytes : Slice Std.U8} {symbols : Std.Usize} {elf32 : Bool} {g : GnuHash} (few : symbols.val < 2^60) (wide : 2^63 ≤ Std.Usize.max)
     (run : GnuHash.parse (σ := σ) bytes symbols elf32 = ok (some g)) :
-    Table g ∧ g.symoffset.val + g.chains.val.length = symbols.val := by
+    Table g ∧ g.symoffset.val + g.chains.val.length = symbols.val ∧ Spells bytes.val elf32 g := by
   unfold GnuHash.parse at run
   have start : (16#usize : Std.Usize).val = 16 := rfl
   peel run with o0 w0
@@ -111,23 +167,46 @@ theorem table_ok (words : Casts σ U32.Insts.BytemuckPodPod 4 fun l x => x.val =
       (cut : core.slice.index.Slice.index (core.slice.index.SliceIndexRangeUsizeSlice Std.U8) bytes ⟨a,z⟩ = ok s)
       (cast : bytemuck.try_cast_slice (σ := σ) (bytemuck.no_uninit.NoUninit.Blanket U8.Insts.BytemuckPodPod)
         (bytemuck.anybitpattern.AnyBitPattern.Blanket pod) s = ok r) (kept : core.result.Result.ok r = ok o) (some_ : o = some t) :
-      t.val.length * n = z.val - a.val := by
+      t.val.length * n = z.val - a.val ∧ Rows n R (field bytes.val a.val (z.val - a.val)) t.val := by
     obtain rfl := kept_some kept some_
     obtain ⟨le,top,is⟩ := cut_ok cut
-    rw [(layout.tried _ _ cast).1,is]
+    have rows := layout.tried _ _ cast
+    refine ⟨?_,by rw [← is]; exact rows⟩
+    rw [rows.1,is]
     simp only [field,List.length_take,List.length_drop]
     omega
+  have n0_ : nbucket.val = unsigned (field bytes.val 0 4) := word_ok (i := 0#usize) (by decide) (by rw [w0,e0])
+  have n1_ : symoffset.val = unsigned (field bytes.val 4 4) := word_ok (i := 1#usize) (by decide) (by rw [w1,e1])
+  have n2_ : size_.val = unsigned (field bytes.val 8 4) := word_ok (i := 2#usize) (by decide) (by rw [w2,e2])
+  have n3_ : shift.val = unsigned (field bytes.val 12 4) := word_ok (i := 3#usize) (by decide) (by rw [w3,e3])
+  have unit_is : unit.val = if elf32 then 4 else 8 := by cases elf32 <;> simp at pick_ <;> rw [← pick_] <;> rfl
   have nonzero {x : Std.U32} (h : ¬ x = 0#u32) : x.val ≠ 0 := fun z => h (UScalar.eq_of_val_eq z)
   -- What the parts give together, whatever the width of the filter's words.
   have finish {bloom : Bloom} {buckets chains : Slice Std.U32} (filter : match bloom with
+        | .Wide b => b.val ≠ [] ∧ elf32 = false ∧ Rows 8 Reads_ (field bytes.val 16 (bloom_end.val - 16)) b.val
+        | .Narrow b => b.val ≠ [] ∧ elf32 = true ∧ Rows 4 Reads_ (field bytes.val 16 (bloom_end.val - 16)) b.val)
+      (l1 : buckets.val.length * 4 = buckets_end.val - bloom_end.val ∧ Rows 4 Reads_ (field bytes.val bloom_end.val (buckets_end.val - bloom_end.val)) buckets.val)
+      (l2 : chains.val.length * 4 = chains_end.val - buckets_end.val ∧ Rows 4 Reads_ (field bytes.val buckets_end.val (chains_end.val - buckets_end.val)) chains.val) :
+      Table ⟨symoffset,shift,bloom,buckets,chains⟩ ∧ symoffset.val + chains.val.length = symbols.val ∧
+        Spells bytes.val elf32 ⟨symoffset,shift,bloom,buckets,chains⟩ := by
+    obtain ⟨l1,r1⟩ := l1
+    obtain ⟨l2,r2⟩ := l2
+    have some_ : match (generalizing := false) bloom with
         | .Wide b => b.val ≠ []
-        | .Narrow b => b.val ≠ [])
-      (l1 : buckets.val.length * 4 = buckets_end.val - bloom_end.val) (l2 : chains.val.length * 4 = chains_end.val - buckets_end.val) :
-      Table ⟨symoffset,shift,bloom,buckets,chains⟩ ∧ symoffset.val + chains.val.length = symbols.val := by
+        | .Narrow b => b.val ≠ [] := by cases bloom <;> exact filter.1
+    have at1 : bloom_end.val = 16 + unsigned (field bytes.val 8 4) * (if elf32 then 4 else 8) := by rw [bloom_,span_,size_',n2_,unit_is]
+    have at2 : buckets_end.val - bloom_end.val = unsigned (field bytes.val 0 4) * 4 := by rw [buckets_,span2_,count_,n0_]; omega
+    have at3 : buckets_end.val = bloom_end.val + unsigned (field bytes.val 0 4) * 4 := by omega
+    have spells : Spells bytes.val elf32 ⟨symoffset,shift,bloom,buckets,chains⟩ := by
+      refine ⟨n1_,n3_,?_,by rw [← at1,← at2]; exact r1,_,by rw [← at1,← at3]; exact r2⟩
+      cases bloom with
+      | Wide b => obtain ⟨_,no,rows⟩ := filter; refine ⟨no,?_⟩; rwa [at1,no,Nat.add_sub_cancel_left] at rows
+      | Narrow b => obtain ⟨_,yes,rows⟩ := filter; refine ⟨yes,?_⟩; rwa [at1,yes,Nat.add_sub_cancel_left] at rows
+    have filter := some_
     have n0 := nonzero someBuckets
     have len : buckets.val.length = count.val := by omega
     have all : chains.val.length = rest.val := by omega
-    refine ⟨⟨?_,⟨by show 0 < buckets.val.length; omega,by show buckets.val.length < 2^32; omega⟩,filter,?_⟩,by omega⟩
+    refine ⟨⟨?_,⟨by show 0 < buckets.val.length; omega,by show buckets.val.length < 2^32; omega⟩,filter,?_⟩,by omega,spells⟩
     · have : ¬ 32 ≤ shift.val := small
       show shift.val < 32; omega
     · show symoffset.val + chains.val.length ≤ _; omega
@@ -147,9 +226,8 @@ theorem table_ok (words : Casts σ U32.Insts.BytemuckPodPod 4 fun l x => x.val =
     peel run with o13 k7
     pick run with chains e13
     cases same run
-    have len := part words cut1 cast1 k5 e11
-    refine finish ?_ (part words cut2 cast2 k6 e12) (part words cut3 cast3 k7 e13)
-    dsimp only
+    obtain ⟨len,rows⟩ := part words cut1 cast1 k5 e11
+    refine finish ⟨?_,by simpa using narrow,rows⟩ (part words cut2 cast2 k6 e12) (part words cut3 cast3 k7 e13)
     intro none_
     rw [none_,start,bloom_,span_,unit4] at len
     simp at len
@@ -168,9 +246,8 @@ theorem table_ok (words : Casts σ U32.Insts.BytemuckPodPod 4 fun l x => x.val =
     peel run with o13 k7
     pick run with chains e13
     cases same run
-    have len := part wides cut1 cast1 k5 e11
-    refine finish ?_ (part words cut2 cast2 k6 e12) (part words cut3 cast3 k7 e13)
-    dsimp only
+    obtain ⟨len,rows⟩ := part wides cut1 cast1 k5 e11
+    refine finish ⟨?_,by simpa using broad,rows⟩ (part words cut2 cast2 k6 e12) (part words cut3 cast3 k7 e13)
     intro none_
     rw [none_,start,bloom_,span_,unit8] at len
     simp at len

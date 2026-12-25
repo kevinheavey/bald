@@ -1,5 +1,4 @@
 pub mod archive;
-pub mod unloaded;
 use bald_elf_replace::Changed;
 use bald_elf_replace_elf::{SYMBOL_SIZE, Symbol, string, symbol_tables};
 use bald_elf_replace_inputs::Shelf;
@@ -69,6 +68,11 @@ pub fn preflight<'s>(
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
+    // (The members of an edited archive are not among the roots.)
+    let archive = changes.files.iter().any(|input| bald_elf_archive_patch::is_archive(input.data));
+    if !archive && bald_elf_replace_still_loaded::all(par, shelf, &roots, &risky) {
+        return Ok(());
+    }
     shelf.check_archive_demand::<true>(par, &risky, &roots, tables)
 }
 

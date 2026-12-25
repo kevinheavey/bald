@@ -280,12 +280,18 @@ impl<'link> Rewriter<'_, 'link> {
 // large stream after the first, keeping all other headers in input order.
 // A single stream needs no extra work or allocation.
 fn stream_groups(headers: &[Shdr]) -> Vec<std::ops::Range<usize>> {
-    let large = |(_, h): &(usize, &Shdr)| h.sh_flags & SHF_COMPRESSED != 0 && h.sh_size >= 256 * 1024;
     let mut groups = Vec::new();
     let mut start = 0;
-    for (index, _) in headers.iter().enumerate().filter(large).skip(1) {
-        groups.push(start..index);
-        start = index;
+    let mut first = true;
+    for (index, header) in headers.iter().enumerate() {
+        if header.sh_flags & SHF_COMPRESSED == 0 || header.sh_size < 256 * 1024 {
+            continue;
+        }
+        if !first {
+            groups.push(start..index);
+            start = index;
+        }
+        first = false;
     }
     if start != 0 {
         groups.push(start..headers.len());

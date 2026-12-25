@@ -350,7 +350,9 @@ class Build:
             top, rows = self.installed(mode), {}
             env = environment()
             for part in ("bin", "debug/bin"):
-                if dlls := sorted((top / part).glob("*.dll")):
+                # Without those of a port that failed with Bald, which has been said.
+                other = self.installed("bald" if mode == "link" else "link") / part
+                if dlls := sorted(p for p in (top / part).glob("*.dll") if (other / p.name).exists()):
                     code, out = run([self.work / "load.exe", *dlls], env={**env, "PATH": f"{top / part};{env['PATH']}"})
                     rows[f"load {part}"] = [code, out.replace(str(top), "TOP")]
             scratch = self.work / mode / "scratch"
@@ -360,7 +362,9 @@ class Build:
             for tool in sorted(p for p in listed if p.suffix.lower() == ".exe" and "debug" not in p.parts):
                 for flag in ("--version", "--help"):
                     code, out = run([tool, flag], scratch, 20, env)
-                    rows[f"{tool.name} {flag}"] = [code, out.replace(str(self.work / mode), "TOP")]
+                    # GLib's messages name the process and the time.
+                    out = re.sub(r"\.exe:\d+\)|\b\d\d:\d\d:\d\d\.\d+", "*", out.replace(str(self.work / mode), "TOP"))
+                    rows[f"{tool.name} {flag}"] = [code, out]
             if smoke := next((p for p in (HERE / "smoke").glob(f"{name}.c*")), None):
                 rows["smoke"] = self.smoke(smoke, mode, env)
             shown[mode] = rows
@@ -413,6 +417,11 @@ class Build:
                 skip = ["-E", about["skip"]] if "skip" in about else []
                 run(["ctest", "--test-dir", top, "--output-junit", report, "--timeout", "300", "-j", "2", *skip], top, 2400, env, log)
             told[mode] = outcomes(report)
+            if "fail" in told[mode].values():
+                # Tests of OpenEXR that run at the same time take the same directory.
+                with (self.results / "logs" / f"{name}-suite-{mode}.txt").open("ab") as log:
+                    run(["ctest", "--test-dir", top, "--rerun-failed", "--output-junit", report, "--timeout", "300", *skip], top, 1200, env, log)
+                told[mode].update(outcomes(report))
             if mode == "link":
                 result["suite links"] = 0
                 for path in linked(top):

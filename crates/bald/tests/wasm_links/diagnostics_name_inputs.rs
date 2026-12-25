@@ -106,6 +106,7 @@ fn every_duplicate_symbol_is_reported_up_to_the_limit() {
         let stderr = refused(dir, &[mode], &[&a, &b]);
         for name in ["one", "two", "three"] {
             assert_eq!(stderr.matches(&format!("duplicate symbol {name} in a.o and b.o")).count(), 1, "{stderr}");
+            assert!(stderr.contains(&format!("error: duplicate symbol {name}")), "{stderr}");
         }
         let stderr = refused(dir, &[mode, "--error-limit=1"], &[&a, &b]);
         assert_eq!(stderr.matches("duplicate symbol").count(), 1, "{stderr}");
@@ -223,10 +224,12 @@ fn missing_stub_dependencies_are_all_reported_in_order() {
         compile(dir, "uses", "void f1(void), f2(void), f3(void); void _start(void) { f1(); f2(); f3(); }", &[]);
     let stub = write_fixture(dir.join("stub.so"), "#STUB\nf3: m3, m4\nf1: m1\nunused: m1\nf2: m2\n");
     let expected = [("m3", "f3"), ("m4", "f3"), ("m1", "f1"), ("m2", "f2")]
-        .map(|(name, by)| format!("stub.so: undefined symbol: {name}. Required by {by}"))
-        .join("\n");
+        .map(|(name, by)| format!("error: stub.so: undefined symbol: {name}. Required by {by}\n"));
     for _ in 0..8 {
-        assert_mentions(&refused(dir, &[], &[&object, &stub]), &[&expected]);
+        let stderr = refused(dir, &[], &[&object, &stub]);
+        let places =
+            expected.each_ref().map(|text| stderr.find(text).unwrap_or_else(|| panic!("no {text:?} in:\n{stderr}")));
+        assert!(places.is_sorted(), "{stderr}");
     }
 }
 

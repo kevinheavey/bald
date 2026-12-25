@@ -162,6 +162,10 @@ fn global_symbol_metadata<'link>(
     }
     fresh_metadata(par, storage, name_hash_keys, symbols, headers)
 }
+#[inline(always)]
+fn class_of(classify: &bald_input_policy::NameClassifier, name: &[u8]) -> u32 {
+    classify(name)
+}
 /// Classify defined globals under the version script while names are cached, avoiding later name reads.
 /// Empty without a classifier.
 fn version_codes<'link>(storage: &'link LinkStorage, symbols: SymbolTables<'link>, meta: &[GsymMeta]) -> &'link [u32] {
@@ -177,14 +181,14 @@ fn version_codes<'link>(storage: &'link LinkStorage, symbols: SymbolTables<'link
     if globals.is_empty() || meta.len() != globals.len() {
         return &[];
     }
-    let codes = storage.with_arena(|arena| arena.slice_zeroed::<u32>(globals.len()));
-    for ((code, symbol), meta) in codes.iter_mut().zip(globals).zip(meta) {
-        if symbol.st_shndx == bald_elf_types::SHN_UNDEF || meta.len == 0 {
+    let codes = storage.slice_zeroed::<u32>(globals.len());
+    for (i, symbol) in globals.iter().enumerate() {
+        if symbol.st_shndx == bald_elf_types::SHN_UNDEF || meta[i].len == 0 {
             continue;
         }
-        let start = symbol.st_name as usize;
-        if let Some(name) = symbols.strtab.get(start..start + meta.len as usize) {
-            *code = classify(name);
+        let len = meta[i].len as usize;
+        if let Some(name) = symbols.strtab.get(symbol.st_name as usize..).and_then(|names| names.get(..len)) {
+            codes[i] = class_of(classify, name);
         }
     }
     codes

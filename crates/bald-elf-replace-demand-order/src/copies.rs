@@ -2,12 +2,12 @@
 //! several inputs, of which the link keeps the one that it loads first.
 use super::Key;
 use bald_elf_replace::Changed;
-use bald_elf_replace_demand::unloaded::Side;
 use bald_elf_replace_inputs::Shelf;
 use bald_elf_replace_kept_loaded::Edited;
 use bald_elf_replace_object::Object;
 use bald_elf_replace_old::stable;
 use bald_elf_replace_same_copies as same;
+use bald_elf_replace_unloaded::Side;
 use bald_elf_types::{STB_LOCAL, STB_WEAK};
 use bald_input_cache_format::EntryView;
 use bald_input_name::name_key;
@@ -115,20 +115,34 @@ impl<'a> Shifted<'a> {
             .collect();
         inputs.extend(unchanged);
         let mut moving = vec![false; inputs.len()];
-        let mut wanted = Names::new(differing.into_iter().map(|name| name.2).collect());
-        while !wanted.0.is_empty() {
-            let next = |(i, input): (usize, &Input<'_>)| {
-                (input.asked && !moving[i] && input.defines(|name, _| wanted.has(name))).then_some(i)
-            };
-            let next: Vec<usize> = par.iter(&inputs).enumerate().filter_map(next).collect();
-            next.iter().for_each(|&i| moving[i] = true);
-            let mut asked = FxHashSet::default();
-            next.iter().for_each(|&i| {
-                inputs[i].asks(&mut |name| {
-                    asked.insert(name);
-                });
+        let first = Names::new(differing.into_iter().map(|name| name.2).collect());
+        let next =
+            |(i, input): (usize, &Input<'_>)| (input.asked && input.defines(|name, _| first.has(name))).then_some(i);
+        let mut next: Vec<usize> = par.iter(&inputs).enumerate().filter_map(next).collect();
+        if next.is_empty() {
+            return Self { inputs, moving };
+        }
+        next.iter().for_each(|&i| moving[i] = true);
+        // Which inputs that are loaded when asked define each name: the first one, and for each more a link to the next.
+        let mut definers: FxHashMap<u64, usize> = FxHashMap::default();
+        let mut links: Vec<(usize, usize)> = Vec::new();
+        for (i, _) in inputs.iter().enumerate().filter(|(_, input)| input.asked) {
+            inputs[i].defines(|name, _| {
+                let link = links.len();
+                links.push((i, definers.insert(name.2, link).unwrap_or(usize::MAX)));
+                false
             });
-            wanted = Names::new(asked);
+        }
+        while let Some(input) = next.pop() {
+            inputs[input].asks(&mut |name| {
+                let mut at = definers.get(&name).copied();
+                while let Some(&(definer, more)) = at.and_then(|at| links.get(at)) {
+                    if !std::mem::replace(&mut moving[definer], true) {
+                        next.push(definer);
+                    }
+                    at = Some(more);
+                }
+            });
         }
         Self { inputs, moving }
     }
@@ -220,8 +234,9 @@ pub(super) fn contested(
             }
         }
     }
+    let readers: Vec<_> = objects.iter().map(same::Copies::of).collect();
     let differ = |(name, of): (&&[u8], &Vec<usize>)| {
-        of[1..].iter().any(|&k| !same::definition(par, &objects[of[0]], &objects[k], name))
+        of[1..].iter().any(|&k| !same::definition(par, &readers[of[0]], &readers[k], name))
     };
     Ok(copies.iter().any(differ))
 }

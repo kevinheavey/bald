@@ -69,7 +69,10 @@ def names (x : Inputs) (c : Request) : Names := Id.run do
   let gives := fun (n : Name) => (plain.globals[n]?).any (·.1 == 2) && !hidden.contains n && (supplied[n]?).any fun (i,r) =>
     let b := libraries[i]!.1.bytes
     r.bind == 1 && r.kind == 1 && stored b r.value < b.size
-  let own := bind (plain.x.map fun o => {o with symbols := o.symbols.map fun s => if s.bind != 0 && gives s.name then {s with place := 0} else s})
+  let kind := fun (n : Name) => (plain.globals[n]?).map fun (_,o,i) => plain.x[o]!.symbols[i]!.kind
+  let settled := fun (s : Symbol) => if s.bind != 0 && gives s.name then {s with place := 0}
+    else if s.same.any (fun (n,plus) => plus == 0 && kind n == some 10) then {s with kind := 10} else s
+  let own := bind (plain.x.map fun o => {o with symbols := o.symbols.map settled})
   let mut visible := {}
   let mut strong := {}
   for o in own.x do
@@ -187,6 +190,10 @@ structure World where
   taken : Bool
   /-- The names that nothing in the link has are there. -/
   extra : Bool
+  /-- A program at a fixed address loads this library, and gives each function an address of its own. Calls still find the function itself. -/
+  given : Bool := false
+  /-- All functions of other files are indirect ones. -/
+  indirect : Bool := false
 
 /-- A file that has the name with this version at an address of its own. -/
 def elsewhere (n : Name) (v : Option Version) (kind : Nat) : Definition :=
@@ -200,7 +207,9 @@ def World.find (w : World) (r : Reading) (m : Module) (need : Need) (n : Name) (
   let full := match v with
     | some v => versioned n v.2
     | none => n
-  let other := match t.supplied[full]? with
+  let given := fun (f : Definition) => if ![0,2].contains f.2.kind then f else
+    if w.given && need == .address then (f.1,{f.2 with place := 0, value := f.2.value+16}) else if w.indirect && f.2.kind == 2 then (f.1,{f.2 with kind := 10}) else f
+  let other := Option.map given <| match t.supplied[full]? with
     | some (_,s) => some (elsewhere n v (if w.taken && s.kind == 10 then 2 else s.kind))
     | none =>
       -- A program that loads this library, or a newer library, can have it.
@@ -227,33 +236,67 @@ def World.load (w : World) (r : Reading) : Ready × Module :=
     behind := (m.below : Int)-own, lookup := fun n offset => others[n]?.map (m.threadPlace · offset), described := (threads[·]?)},m)
 
 /-- The objects as the program sees them in this process. -/
-def World.objects (w : World) (r : Reading) (m : Module) (unasked : List Name) (cleared : List (Nat × Nat × Nat) := []) : Inputs :=
-  let ask := HashMap.ofList <| (t.strong.toList.map (·.1)).filterMap fun n => (t.asked unasked n).map (n,·)
-  let answer := fun thread n v => (w.find t r m (if thread then .call else .address) n v).map fun f =>
+def World.objects (w : World) (r : Reading) (m : Module) (d : Decisions) : Inputs :=
+  let ask := HashMap.ofList <| (t.strong.toList.map (·.1)).filterMap fun n => (t.asked d.unasked n).map (n,·)
+  let answer := fun need thread n v => (w.find t r m (if thread then .call else need) n v).map fun f =>
     (if thread then m.threadPlace f.1 f.2.value else f.address,if f.2.place == 0 then 2 else f.2.kind,f.2.size)
-  bound cleared (ask[·]?) answer t.own.x
+  bound d (ask[·]?) answer t.own.x
 
 /-! ## Testing the clauses -/
 
 /-- A clause of the description by its name, with what goes wrong. -/
 abbrev Clauses := List (String × Except String Unit)
 
+def present (b : ByteArray) (a n : Nat) : Bool := n == 0 || (loads b).any fun h => h.address ≤ a && a+n ≤ h.address+h.stored
+
+/-- `Searchable`, with a flag for each row from which a search ends. -/
+def searchable (b : ByteArray) : Except String Unit := do
+  for t in tag b 0x6ffffef5 do
+    let word := fun a => numberAt b a 4
+    let (n,start,blooms) := (word t,word (t+4),word (t+8))
+    let buckets := t+16+8*blooms
+    test (0 < n && 0 < blooms && present b t (16+8*blooms+4*n)) "the head of a hash table"
+    let hash := fun i => buckets+4*n+4*(i-start)
+    for k in [:n] do
+      let first := word (buckets+4*k)
+      if first != 0 then
+        test (start ≤ first && present b (hash first) 4) "a bucket of a hash table"
+        let last := Id.run do
+          let mut i := first
+          while present b (hash first) (4*(i-first+1)) && word (hash i) % 2 == 0 do i := i+1
+          return i
+        test (present b (hash first) (4*(last-first+1))) "a bucket without an end"
+  for t in tag b 4 do
+    let word := fun i => numberAt b (t+4*i) 4
+    let (n,m) := (word 0,word 1)
+    test (0 < n && present b t (4*(2+n+m)) && (List.range (n+m)).all fun i => word (2+i) < m) "the numbers in DT_HASH"
+    let mut ends := (Array.replicate m false).modify 0 fun _ => true
+    for k in [:n] do
+      let mut i := word (2+k)
+      let mut path := []
+      while !ends[i]! && path.length ≤ m do
+        path := i :: path
+        i := word (2+n+i)
+      test ends[i]! "a circle in DT_HASH"
+      for j in path do ends := ends.set! j true
+
 def inside (b : ByteArray) : Except String Unit :=
   test ([(7,8),(23,2),(36,35),(5,10)].all fun t => (tag b t.1).all fun a => (tag b t.2).any fun n =>
-    n == 0 || (loads b).any fun h => h.address ≤ a && a+n ≤ h.address+h.stored) "a table outside of the file"
+    present b a n) "a table outside of the file"
 
 def orders (r : Reading) : Clauses :=
   let b := r.b
   let single := ((tags b).map (·.1)).filter (· != 1)
   [("orders.known",test (r.entries.all fun e => [8,37].contains e.kind && e.symbol == 0 || [16,17,18,36].contains e.kind ||
       [1,5,6,7,33].contains e.kind && e.symbol != 0) "a kind of entry"),
+   ("orders.unnamed",test ((r.entries.all fun e => e.symbol != 0) || (nameRow b 0).bind == 0) "a first name"),
    ("orders.plain",test (r.entries.all fun e => ![5,6,7,16].contains e.kind || e.addend == 0) "an addend"),
    ("orders.apart",test (distinct (r.entries.map fun e => (e.site,e.width b))) "two entries for one place"),
    ("orders.writable",test (r.entries.all fun e => (List.range (e.width b)).all fun i => access b (e.site+i) &&& 2 == 2) "memory that can't be written"),
    ("orders.counted",test (((((tag b 7).elim [] fun a => records b a ((tag b 8).getD 0)).take ((tag b 0x6ffffff9).getD 0)).all (·.kind == 8))) "DT_RELACOUNT"),
    ("orders.sizes",test ([(9,24),(11,24),(20,7),(37,8)].all (fun t => (tag b t.1).all (· == t.2)) && ((tag b 23).isNone || (tag b 20).isSome)) "sizes"),
    ("orders.understood",test ((tags b).all fun t => knownTags.contains t.1) "a tag without a meaning here"),
-   ("orders.headers",test ((headers b).all fun h => (h.kind != 4 && h.kind != 0x6474e553 || h.size == h.stored) && (h.stored == 0 || (loads b).any fun g => g.address ≤ h.address && h.address+h.stored ≤ g.address+g.stored &&
+   ("orders.headers",test ((headers b).all fun h => h.stored ≤ h.size && (h.kind != 4 && h.kind != 0x6474e553 || h.size == h.stored) && (h.stored == 0 || (loads b).any fun g => g.address ≤ h.address && h.address+h.stored ≤ g.address+g.stored &&
       h.offset+g.address == g.offset+h.address)) "a header for something that isn't in memory"),
    ("orders.directory",test (single.eraseDups.length == single.length) "the dynamic section")]
 
@@ -288,10 +331,11 @@ def requests (r : Reading) (unasked : List Name) : Clauses :=
         test (v.flags &&& 2 == 2 || t.libraries.any fun (o,_) => o.needed == lib && (versions o.bytes).any fun w => w.library.isNone && w.version == v.version)
           s!"no version {show_ v.version.2} in {show_ lib}"),
    ("requests.records",
-      let last := fun (next : Nat) (ps : List Nat) => ps.getLast?.all fun p => num b (p+next) 4 == 0
+      let last := fun (next : Nat) (ps : List Nat) => ps.getLast?.all fun p => numberAt b (p+next) 4 == 0
       let needs := versionTable b 0x6ffffffe 12
       let defined := versionTable b 0x6ffffffc 16
-      test ((needs ++ defined).all (fun p => num b p 2 == 1) && last 12 needs && last 16 defined && needs.all fun p => last 12 (neededBy b p)) "more versions than their number says"),
+      test ((needs ++ defined).all (fun p => numberAt b p 2 == 1) && last 12 needs && last 16 defined && needs.all fun p => last 12 (neededBy b p)) "more versions than their number says"),
+   ("requests.numbered",test (((versions b).map (·.number)).eraseDups.length == (versions b).length) "two versions with one number"),
    ("requests.numbered",test ((r.entries.map (·.symbol) ++ r.tables.flatMap fun u => u.toList.flatMap (·.2)).all fun i =>
       (r.row i).number < 2 || (r.row i).version.isSome) "a version without a name"),
    ("requests.packed",
@@ -329,7 +373,9 @@ def presents (b : ByteArray) (kept : HashMap (Nat × Nat) Unit) (o i : Nat) (r :
   r.name == (splitName s.name).1 && some (r.version,r.hidden) == t.shown s.name && r.bind == s.bind && r.visibility == t.visibilities.getD s.name 0 &&
   t.has l kept u && r.place != 0 && (r.kind == 6 || (r.place == 0xfff1) == (u matches .number _)) &&
   if s.kind == 6 || s.same.isSome && r.kind == 6 then r.kind == 6 && (s.same.isSome || r.size == s.size) && a == (template (headers b)).elim 0 (·.address)+r.value
-  else if s.kind == 10 then r.kind == 10 && r.value == a || r.kind == 2 && l.stub a == some r.value
+  else if s.kind == 10 then match l.stub a with
+    | none => r.kind == 10 && r.value == a
+    | some p => r.kind == 2 && r.value == p
   else r.value == a && (s.kind == 0 && r.kind ≤ 2 ||
     if s.common then r.kind == 1 && (commonSize y s.name).1 ≤ r.size && (l.data y).all fun d => d.1 == a || d.1+d.2.1 ≤ a || a+r.size ≤ d.1
     else r.kind == s.kind && r.size == s.size)
@@ -451,24 +497,38 @@ def Names.seeds (g : Bound) (b : Ready) (r : Reading) : Solve Unit := do
     if let some a := tag r.b first then placeRow g m (ascii name) (b.bias+a)
 
 /-- Words for optional names that the loader doesn't fill in, although it looks for the name. -/
-def Names.cleared (r : Reading) (l : Layout) : List (Nat × Nat × Nat) :=
+def Names.cleared (r : Reading) (l : Layout) : List Site :=
   let filled : HashMap Nat Unit := HashMap.ofList (r.entries.map (·.site,()))
   l.kept.flatMap fun (o,s) => (t.own.x[o]!.relocs[s]!.zipIdx).filterMap fun (e,n) =>
     let y := t.own.x[o]!.symbols[e.symbol]!
     if y.bind == 2 && t.optional y.name && !filled.contains (l.place o s e.offset) &&
       (formula e.kind).any (fun f => f.1 == .plain || f.1 == .relative) then some (o,s,n) else none
 
+/-- Calls by way of a word that isn't only for calls. -/
+def Names.direct (r : Reading) (l : Layout) : List Site :=
+  let own : Memory := fun a => (mapped r.b a).map .byte
+  let kinds : HashMap Nat Nat := HashMap.ofList (r.entries.map fun e => (e.site,e.kind))
+  let table := (l.names (ascii "_GLOBAL_OFFSET_TABLE_")).getD 0
+  l.kept.flatMap fun (o,s) => (t.own.x[o]!.relocs[s]!.zipIdx).filterMap fun (e,n) => do
+    guard e.calls
+    let p := l.place o s e.offset
+    let a ← if e.kind == 4 then own.names p 4 e.addend else (own.number p 8).map fun v => (((v : Int)+table-e.addend) % 2^64).toNat
+    let (q,_) ← through own a
+    guard (kinds[q]? != some 7)
+    return (o,s,n)
+
 def Names.solve (r : Reading) : Except String Layout := do
-  let w : World := ⟨if num r.b 16 2 == 2 then 0 else trial,false,true⟩
+  let w : World := ⟨if num r.b 16 2 == 2 then 0 else trial,false,true,false,false⟩
   let (b,m) := w.load t r
-  let g := bind (w.objects t r m (t.unasked r))
+  let g := bind (w.objects t r m {unasked := t.unasked r})
   solveAt g b t.c [] (t.seeds g b r)
 
 /-- Our file in one process. It doesn't run if something is missing, and then the description says nothing. -/
-def World.check (w : World) (r : Reading) (l : Layout) (unasked : List Name) (cleared : List (Nat × Nat × Nat)) : Clauses :=
+def World.check (w : World) (r : Reading) (l : Layout) (d : Decisions) : Clauses :=
   let (g,m) := w.load t r
+  if w.given && !t.c.shared then [] else
   if r.entries.any fun e => e.kind != 36 && e.kind != 5 && (m.filled (w.find t r m) e).isNone then [] else
-  let y := w.objects t r m unasked cleared
+  let y := w.objects t r m d
   let l := l.shift w.bias
   let writable := (((l.data y).filter (·.2.2)).map fun d => (d.1,d.2.1)).mergeSort (fun a b => decide (a.1 ≤ b.1)) |>.toArray
   [("runs.program",checkAt (bind y) g l t.c),
@@ -497,12 +557,11 @@ def alone (r : Reading) : Except String Unit := do
 /-- All of `DynamicLinks`, with the processes that this tries. -/
 def Names.clauses (r : Reading) (l : Layout) : Clauses :=
   let b := r.b
-  let unasked := t.unasked r
-  let cleared := t.cleared r l
+  let d : Decisions := {unasked := t.unasked r, cleared := t.cleared r l, direct := t.direct r l}
   let fixed : Ready := {file := b, bias := 0, heads := headers b, loads := (loads b).toArray, sites := {}}
   let kept : HashMap (Nat × Nat) Unit := HashMap.ofList (l.kept.map (·,()))
   [("fits",mappable (t.c.moves || t.c.shared) b),("visible",test (t.c.shared || visible b) "program headers in memory")] ++
-  orders r ++ requests t r unasked ++ starts t l b fixed kept ++ exports_ t l r fixed kept ++
+  orders r ++ requests t r d.unasked ++ starts t l b fixed kept ++ exports_ t l r fixed kept ++
   [("copied",do for e in r.entries do if e.kind == 5 then copied t r e),
    ("late",do
       if !eager b then for (e,i) in ((tag b 23).elim [] fun a => records b a ((tag b 2).getD 0)).zipIdx do
@@ -510,12 +569,14 @@ def Names.clauses (r : Reading) (l : Layout) : Clauses :=
   [("alone",alone t r)] ++
   -- Not the loader, but the file fixes the place of a program that can't move.
   let there := num b 16 2 == 2
-  ([⟨0,false,true⟩,⟨if there then 0 else 0x555555400000,true,true⟩,⟨if there then 0 else 0x555555400000,true,false⟩] : List World).flatMap fun w => w.check t r l unasked cleared
+  ([⟨0,false,true,false,false⟩,⟨if there then 0 else 0x555555400000,true,true,false,false⟩,⟨if there then 0 else 0x555555400000,true,false,false,false⟩,⟨0x555555400000,true,true,true,false⟩,
+    ⟨if there then 0 else 0x555555400000,true,true,t.c.shared,true⟩] : List World).flatMap fun w => w.check t r l d
 
 /-- The clauses that fail, each with a reason. -/
 def Names.failures (b : ByteArray) (l : Layout) : List (String × String) :=
   -- Tables without an end are too large to look at, and so is a copy that is larger than all libraries.
   if let .error e := inside b then [("orders.inside",e)] else
+  if let .error e := searchable b then [("orders.searchable",e)] else
   let r := reading b t.base
   if r.entries.any fun e => e.width b > 8 && e.kind == 5 && t.libraries.all fun (o,_) => (loads o.bytes).all (·.size < e.width b) then [("copied","the size of a copy")] else
   ((t.clauses r l).filterMap fun (n,r) => match r with

@@ -149,7 +149,7 @@ def noPool : Pool := ⟨Empty,fun _ _ => False,fun _ => [],fun _ => 0,fun _ => 0
 variable {τ : Type} [bald_layout_bin_merge_dedup.Foreign τ]
 
 /-- Bald and the reference merge no thread-local data. -/
-theorem unthreaded {p : Part} (h : Sharing.eligible p = true) : LinkObjects.isTls p.flags = false := by
+theorem unthreaded {p : LinkObjects.Part} (h : Sharing.eligible p = true) : LinkObjects.isTls p.flags = false := by
   unfold Sharing.eligible at h
   have none_ : p.flags &&& 0x480 = 0 := by simp only [Bool.and_eq_true,beq_iff_eq] at h; tauto
   have low : (p.flags &&& 0x480) &&& 0x400 = p.flags &&& 0x400 := by rw [Nat.and_assoc]; congr 1

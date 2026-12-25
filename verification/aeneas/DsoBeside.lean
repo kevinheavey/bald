@@ -50,8 +50,8 @@ theorem find_same (hs : List Shdr) (k : Std.U32) :
 theorem beside_ok (host : Host σ) (defined_ : DefinedLayouts σ) (half : Casts σ U16.Insts.BytemuckPodPod 2 fun l x => x.val = unsigned l)
     {content : cell.MapCell (σ := σ) → Option Map} {d fallback : Slice Std.U8} {u : SharedObject (σ := σ)} {e : Ehdr} {hs : Slice Shdr} {names index}
     (comes : Comes content d fallback u e hs names index) {f : FileInfo} (info : (Machine.format .x86).readInfo 3 62 (bytes d.val) 11 = .ok f)
-    (usual : Usual (bytes d.val) f) {symbols defs}
-    (contents : SharedFile.contents .x86 (bytes d.val) f = .ok (symbols,defs)) {l : Library (σ := σ)} {h : Shdr} {t : Tables} {s : Source (σ := σ)}
+    (usual : Usual (bytes d.val) f) {symbols defs'}
+    (contents : SharedFile.contents .x86 (bytes d.val) f = .ok (symbols,defs')) {l : Library (σ := σ)} {h : Shdr} {t : Tables} {s : Source (σ := σ)}
     (isL : l.data = d ∧ l.sections = hs ∧ l.ehdr = e ∧ l.versym = index ∧ l.versions.val = names.val)
     (one : hs.val.filter (fun s => s.sh_type.val = 11) = [h]) (read : Read content l h t u.defs s) :
     ∃ defs needs dyn table, f.sections.toList.find? (·.kind == 6) = some dyn ∧ f.sections[dyn.link]? = some table ∧
@@ -59,18 +59,18 @@ theorem beside_ok (host : Host σ) (defined_ : DefinedLayouts σ) (half : Casts 
       Beside s.lookup .x86 (bytes d.val) f defs (f.sections.toList.find? (·.kind == 0x6fffffff)) ∧
       (∀ i ∈ (List.range f.symbols.size).tail, ∃ z,
         SharedFile.symbolAt .x86 (bytes d.val) f defs needs (f.sections.toList.find? (·.kind == 0x6fffffff)) i = .ok z) ∧
-      symbols.toList = (List.range f.symbols.size).tail.filterMap fun i => SystemLink.given
+      defs' = defs.map (·.2) ∧ symbols.toList = (List.range f.symbols.size).tail.filterMap fun i => SystemLink.given
         (SharedFile.symbolAt .x86 (bytes d.val) f defs needs (f.sections.toList.find? (·.kind == 0x6fffffff)) i) := by
   obtain ⟨rfl,rfl,rfl,rfl,isNames⟩ := isL
   obtain ⟨st,strings,theirs⟩ := SystemLink.tabulated (machine := 62) info
   have secs := sections_same comes.headers theirs
   obtain ⟨h',one',rows⟩ := symbols_same comes.headers theirs
   obtain rfl : h' = h := by rw [one] at one'; exact (List.cons.inj one').1.symm
-  obtain ⟨size,rows⟩ := rows _ _ read.found
-  obtain ⟨dyn,table,defs,needs,isDyn,linked,isDefs,isNeeds,marks,each,are,_⟩ := SharedFile.contents_ok contents
+  obtain ⟨size,rows⟩ := rows _ _ _ read.found
+  obtain ⟨dyn,table,defs,needs,isDyn,linked,isDefs,isNeeds,marks,each,are,all_⟩ := SharedFile.contents_ok contents
   have num (b : ByteArray) (p n : Nat) : Machine.read .x86 b p n = number b p n := Relr.Elf.Format.number_little {} b p n rfl
   have reader : Machine.read .x86 = number := funext fun b => funext fun p => funext fun n => num b p n
-  refine ⟨defs,needs,dyn,table,isDyn,linked,by rw [← reader]; exact isNeeds,?_,each,are⟩
+  refine ⟨defs,needs,dyn,table,isDyn,linked,by rw [← reader]; exact isNeeds,?_,each,all_,are⟩
   have bind_ (i : Nat) (inside : i < t.syms.val.length) : f.symbols[i]!.binding = t.syms.val[i].st_info.val / 16 := by
     unfold Relr.Elf.Objects.Symbol.binding; rw [(rows i inside).info]
   refine ⟨by rw [read.syms]; exact size,?_,?_,?_,?_,?_,?_⟩

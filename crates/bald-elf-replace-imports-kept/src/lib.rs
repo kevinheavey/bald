@@ -10,6 +10,8 @@ use bald_input_name::{name_bytes_hash, name_confirm};
 use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 
+pub mod unprovided;
+
 /// The global names `object` leaves undefined.
 fn undefined<'a>(object: &'a bald_elf_replace_object::Object<'_>) -> impl Iterator<Item = &'a [u8]> {
     let global = |s: &bald_elf_replace_elf::Symbol| s.binding() != STB_LOCAL && s.shndx == u32::from(SHN_UNDEF);

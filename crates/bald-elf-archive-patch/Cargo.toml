@@ -11,6 +11,7 @@ rust-version.workspace = true
 [dependencies]
 bald-input-generation-note.workspace = true
 bald-input-note.workspace = true
+bald-input-parse-groups.workspace = true
 bald-input-patch-bytes.workspace = true
 bald-elf-drift.workspace = true
 bald-input-elf32.workspace = true

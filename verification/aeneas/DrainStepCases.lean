@@ -378,6 +378,60 @@ def Rows : Option Nat :=
   | .ok (_,_,queue) => some queue.val.length
   | _ => none
 
+/-- Which member of an archive of three has the name behind the first. Only the last does. -/
+def Behind : Option (Option Nat) :=
+  letI := quiet
+  let spelt : Slice Std.U8 := Slice.from [] (by scalar_tac)
+  let e := References.entry 4#usize false false
+  let order : ScanOrder := { Providers.order with
+    rank := Providers.words [2#u32,4#u32,4#u32,4#u32], start := Providers.words [0#u32,1#u32,1#u32,1#u32] }
+  let row (i : Std.Usize) := (Slice.from [bald_input_facts.member.LazySym.Def spelt] (by scalar_tac),Slice.from [] (by scalar_tac),
+    Slice.from [if i.val = 2 then none else some e.entry] (by simp only [List.length_singleton]; scalar_tac))
+  let members : core.ops.function.Fn Unit Std.Usize (Option (Slice bald_input_facts.member.LazySym × Slice bald_input_facts.member.GsymMeta × Slice (Option bald_resolve_lazy_table.EntryRef))) :=
+    ⟨⟨⟨fun _ i => ok (some (row i))⟩,fun f i => ok (some (row i),f)⟩,fun _ i => ok (some (row i))⟩
+  match (bald_resolve_extract_chosen.later_provider members () order e 1#usize).match with
+  | .ok r => some (r.map (·.val))
+  | _ => none
+
+/-- The index of input 3. -/
+def Index : Option (Option Nat) :=
+  letI := quiet
+  match (bald_resolve_lazy_providers.MemberIndex.new 3#usize).match with
+  | .ok r => some (r.map fun m => m.inner.val.val - 1)
+  | _ => none
+
+/-- Whether two members of one archive have the name that several archives have. -/
+def Twice : Option Bool :=
+  match Providers.shared.dup.match with
+  | .ok b => some b
+  | _ => none
+
+/-- A contested name stays on record when the member that a tentative definition loads is let through. -/
+def Contest : Option Bool :=
+  letI := quiet
+  match (bald_resolve_extract_chosen.Chosen.admits (σ := Unit) { claims with contested := (true,id) } Providers.table
+      { References.entry 4#usize false false with upgrade_common := true } 1#usize).match with
+  | .ok (_,c) => some c.contested.1
+  | _ => none
+
+/-- The file that is named as the cause when the first of two references loads member 1. -/
+def Cause : Option (Option Nat) :=
+  letI := quiet
+  let spelt : Slice Std.U8 := Slice.from [] (by scalar_tac)
+  let members : core.ops.function.Fn Unit Std.Usize (Option (Slice bald_input_facts.member.LazySym × Slice bald_input_facts.member.GsymMeta × Slice (Option bald_resolve_lazy_table.EntryRef))) :=
+    ⟨⟨⟨fun _ _ => ok none⟩,fun f _ => ok (none,f)⟩,fun _ _ => ok none⟩
+  match (bald_resolve_extract_chosen.reasons.Chosen.extraction_cause (σ := Unit) members { claims with causal_only := true } Providers.table 1#usize ()
+      (Slice.from [] (by scalar_tac),Slice.from [(spelt,.File 5#u32),(spelt,.File 6#u32)] (by scalar_tac)) 0#usize).match with
+  | .ok (o,_) => some (o.bind fun c => match c.2 with | .File f => some f.val | _ => none)
+  | _ => none
+
+/-- Whether a reference from input 0 to the archive after it is blocked, and one from the last archive to the first. -/
+def Near : Option (Bool × Bool) :=
+  let order := { Providers.order with skip_backward := true }
+  match (do ok (← order.blocks 3#usize 0#usize,← order.blocks 1#usize 3#usize)).match with
+  | .ok r => some r
+  | _ => none
+
 end Queue
 
 abbrev PickFirst := Providers.PickFirst
@@ -414,5 +468,12 @@ abbrev ScriptOpens := Queue.Script
 abbrev ScriptHolds := Queue.Script
 abbrev ShadowNone := Queue.Shadow
 abbrev PickLate := Queue.Pick
+abbrev LaterNext := Queue.Behind
+abbrev MemberNew := Queue.Index
+abbrev EntryDup := Queue.Twice
+abbrev DrainContest := Queue.Contest
+abbrev SkipNear := Queue.Near
+abbrev WitnessRound := Queue.Cause
+abbrev WitnessDrain := Queue.Cause
 
 end DrainStepCases

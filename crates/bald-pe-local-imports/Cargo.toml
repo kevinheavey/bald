@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-placements.workspace = true
 bald-pe-local-rvas.workspace = true
 bald-pe-fast-reloc.workspace = true
 bald-pe-arm64ec-imports.workspace = true

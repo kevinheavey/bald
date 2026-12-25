@@ -11,11 +11,17 @@ pub struct SectionSizes<'link> {
 
 impl<'link> SectionSizes<'link> {
     /// Fill `out` (one slot per header) from `headers`.
+    // A call of its own: inlined into the parser, the loop takes twice the instructions.
+    #[inline(never)]
     pub fn record(headers: &[Shdr], out: &'link mut [u16]) -> Self {
-        for (slot, header) in out.iter_mut().zip(headers) {
-            *slot = u16::try_from(header.sh_size).unwrap_or(u16::MAX);
+        let address = headers.as_ptr() as usize;
+        if out.len() != headers.len() {
+            return Self { headers: address, sizes: &[] };
         }
-        Self { headers: headers.as_ptr() as usize, sizes: if out.len() == headers.len() { out } else { &[] } }
+        for index in 0..headers.len() {
+            out[index] = u16::try_from(headers[index].sh_size).unwrap_or(u16::MAX);
+        }
+        Self { headers: address, sizes: out }
     }
 
     /// The sizes, if they describe exactly `headers`.

@@ -60,14 +60,14 @@ pub fn complete_fast_relink_mode(
                 Some(Ok(()))
             }
             // The output vanished after the proof (another link writing it
-            // renamed it aside): nothing was published, so link in full.
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            // renamed it aside), or is another user's, who alone can date it:
+            // nothing was published, so link in full.
+            Err(error) => {
                 if stats {
                     let _ = writeln!(std::io::stderr(), "bald: null link declined: {error}");
                 }
                 None
             }
-            Err(error) => Some(Err(error.into())),
         },
         FastVerdict::Patch(plan) => {
             // Published before the cache commit stats the output by name.

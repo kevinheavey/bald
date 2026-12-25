@@ -72,15 +72,28 @@ pub fn native_path(bytes: &[u8]) -> Result<PathBuf, String> {
     }
 }
 
-/// The filename after a linker script's explicit sysroot prefix, as written.
-/// Splitting at ASCII syntax preserves the host's path encoding.
+/// The path after an explicit sysroot prefix, as written.
 pub fn sysroot_rest(input: &Path) -> Option<Cow<'_, Path>> {
     let bytes = input.as_os_str().as_encoded_bytes();
     let prefix = ["=", "$SYSROOT"].into_iter().find(|prefix| bytes.starts_with(prefix.as_bytes()))?;
+    Some(skip_ascii(input, prefix.len()))
+}
+
+/// `path` without its first `count` characters, which must be ASCII. The rest keeps the host's path encoding.
+pub fn skip_ascii(path: &Path, count: usize) -> Cow<'_, Path> {
     #[cfg(unix)]
-    return Some(Cow::Borrowed(Path::new(<OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(&bytes[prefix.len()..]))));
+    return Cow::Borrowed(Path::new(<OsStr as std::os::unix::ffi::OsStrExt>::from_bytes(
+        &path.as_os_str().as_encoded_bytes()[count..],
+    )));
     #[cfg(windows)]
-    return Some(Cow::Owned(from_units(units(input).skip(prefix.len()))));
+    return Cow::Owned(from_units(units(path).skip(count)));
+}
+
+/// `path` with GNU ld's sysroot prefix replaced. Without a sysroot (or with `/`, which GNU ld trims to none) the
+/// prefix is dropped: `=a.o` is `a.o`, `=/usr/lib/a.o` is `/usr/lib/a.o`. None without a prefix.
+pub fn expand_sysroot(root: Option<&Path>, path: &Path) -> Option<PathBuf> {
+    let rest = sysroot_rest(path)?;
+    Some(root.map_or_else(|| rest.to_path_buf(), |root| below_sysroot(root, &rest)))
 }
 
 /// Windows paths are split as UTF-16, which keeps unpaired surrogates.
@@ -140,6 +153,18 @@ pub fn below_sysroot(root: &Path, path: &Path) -> PathBuf {
     joined.into()
 }
 
+/// The directory that LLD searches for `path`, whose `=` in front stands for the sysroot. None without one.
+pub fn lld_directory(path: &Path, root: Option<&Path>) -> Option<PathBuf> {
+    let tail = path.as_os_str().as_encoded_bytes().strip_prefix(b"=")?;
+    Some(match root.filter(|root| !root.as_os_str().is_empty()) {
+        Some(root) => {
+            let slashes = tail.iter().take_while(|&&byte| byte == b'/').count();
+            root.join(skip_ascii(path, 1 + slashes))
+        }
+        None => skip_ascii(path, 1).into_owned(),
+    })
+}
+
 /// Preserve the sysroot's logical namespace until the filesystem open. Absolute
 /// names in a script physically inside that root inherit it, including symlinks.
 pub fn sysroot_input_path(
@@ -149,10 +174,8 @@ pub fn sysroot_input_path(
     input: &Path,
     (lld, inside): (bool, &std::cell::OnceCell<bool>),
 ) -> PathBuf {
-    if let Some(rest) = sysroot_rest(input) {
-        // Without a sysroot (or with `/`, which GNU ld trims to none) the
-        // marker is dropped: `=a.o` is `a.o`, `=/usr/lib/a.o` is `/usr/lib/a.o`.
-        return root.map_or_else(|| rest.to_path_buf(), |root| below_sysroot(root, &rest));
+    if let Some(path) = expand_sysroot(root, input) {
+        return path;
     }
     if input.is_absolute()
         && let Some(root) = root

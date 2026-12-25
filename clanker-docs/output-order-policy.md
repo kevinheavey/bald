@@ -125,7 +125,9 @@ Where Bald keeps more than LLD:
   first extracting reference, then input position, as the order-free
   planner already did for large links. If members that load at one time define
   the same weak name, those follow lld's depth-first walk instead. Members that
-  need each other always load at one time. Other links keep lld's depth-first
+  need each other always load at one time. If the parallel search ends without
+  a plan, a serial one runs: which order a link gets must not depend on how
+  threads interleave. Other links keep lld's depth-first
   order where the ordered drain decides them.
 - `.symtab` globals follow global numbering under both personalities, except
   in links whose IFUNC plan keeps LLD's insertion ranks.

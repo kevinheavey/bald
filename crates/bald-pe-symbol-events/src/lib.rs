@@ -37,7 +37,7 @@ fn fresh<'a, const WIDE: bool, const ALIASES: bool>(
     let index = object.symbol_index();
     // Only an external symbol or a declared section makes an event.
     let (some, all) = if index.undefined_locals { (&[][..], object.symbols.len()) } else { (&index.externals[..], 0) };
-    for symbol_index in some.iter().map(|&index| index as usize).chain(0..all) {
+    for symbol_index in some.iter().map(|external| external.index as usize).chain(0..all) {
         let symbol = &object.symbols[symbol_index];
         if symbol.section_number <= 0 {
             if ALIASES

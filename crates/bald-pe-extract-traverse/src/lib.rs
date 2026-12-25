@@ -3,7 +3,7 @@ use archive_extract::SymbolIds as _;
 use bald_archive_extract as archive_extract;
 use bald_coff_archive as coff_archive;
 use bald_pe_extract_types::{MemberKey, direct_object_key};
-use rayon::iter::ParallelIterator as _;
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use std::borrow::Cow;
 use std::sync::Arc;
 
@@ -230,33 +230,31 @@ pub fn extract<'a>(
     };
     let entry_of = |object: &ParsedCoff<'a>,
                     symbols: &Arc<ArchiveSymbols>,
-                    names: &mut bald_pe_archive_names::ArchiveNames<'a>,
+                    intern: &mut dyn FnMut(&[u8]) -> usize,
                     (libraries, suppresses, requests_unloaded): (Vec<usize>, Vec<usize>, bool)| {
         bald_pe_extract_queue::Parsed {
             symbols: symbols.clone(),
             libraries,
-            alternates: bald_pe_extract_queue::alternates(object, symbols, |name| names.intern(name)),
+            alternates: bald_pe_extract_queue::alternates(object, symbols, &mut *intern),
             anti_dependencies: symbols
                 .weak_indices
                 .iter()
                 .filter_map(|&index| {
                     let symbol = bald_coff_types::SymbolId::from_usize_unchecked(index);
                     (object.weak_search(symbol) == Some(bald_coff_types::IMAGE_WEAK_EXTERN_ANTI_DEPENDENCY))
-                        .then(|| names.intern(object.symbol_name_at(symbol)))
+                        .then(|| intern(object.symbol_name_at(symbol)))
                 })
                 .collect(),
             requests_unloaded,
             suppresses,
         }
     };
-    let parsed = |object: &ParsedCoff<'a>,
-                  symbols: &Arc<ArchiveSymbols>,
-                  names: &mut bald_pe_archive_names::ArchiveNames<'a>| {
-        entry_of(object, symbols, names, directives(object))
+    let parsed = |object: &ParsedCoff<'a>, symbols: &Arc<ArchiveSymbols>, intern: &mut dyn FnMut(&[u8]) -> usize| {
+        entry_of(object, symbols, intern, directives(object))
     };
     let mut replay = Default::default();
     let retained: Vec<_> = (retained_native_members.iter().zip(&summaries[eager_count..]))
-        .map(|((member, object), symbols)| (member.location(), parsed(object, symbols, names)))
+        .map(|((member, object), symbols)| (member.location(), parsed(object, symbols, &mut |name| names.intern(name))))
         .collect();
     // Each object's member location, and the last pass's selection: a pass
     // replays the queue, so its members, not every pass's, are the result.
@@ -440,21 +438,24 @@ pub fn extract<'a>(
             }
             let (_, eager_parsed, helper_root) = &*eager_entries.get_or_insert_with(|| {
                 let mut helper_root = None;
-                let asked: Vec<_> = par.iter(&objects[..eager_count]).map(directives).collect();
-                let entries: Vec<_> = (objects[..eager_count].iter().zip(&summaries[..eager_count]).zip(asked))
-                    .map(|((object, symbols), asked)| {
-                        let mut parsed = entry_of(object, symbols, names, asked);
-                        if object.name == "<command line>" {
-                            parsed.libraries.retain(|slot| !deferred_libraries.contains(slot));
-                        }
-                        if object.name == "<command line>" && helper.is_some_and(|h| symbols.undefined.contains(&h)) {
-                            let mut symbols = (**symbols).clone();
-                            symbols.undefined.retain(|&id| Some(id) != helper);
-                            (parsed.symbols, helper_root) = (Arc::new(symbols), helper);
-                        }
-                        parsed
+                let eager = (&objects[..eager_count], &summaries[..eager_count]);
+                bald_pe_extract_member::ahead::intern_asked(par, eager.0, eager.1, names);
+                let known = &*names;
+                let mut entries: Vec<_> = (par.iter(eager.0).zip(eager.1))
+                    .map(|(object, symbols)| {
+                        parsed(object, symbols, &mut |name| known.lookup(name).expect("interned above"))
                     })
                     .collect();
+                for ((object, symbols), parsed) in eager.0.iter().zip(eager.1).zip(&mut entries) {
+                    if object.name == "<command line>" {
+                        parsed.libraries.retain(|slot| !deferred_libraries.contains(slot));
+                    }
+                    if object.name == "<command line>" && helper.is_some_and(|h| symbols.undefined.contains(&h)) {
+                        let mut symbols = (**symbols).clone();
+                        symbols.undefined.retain(|&id| Some(id) != helper);
+                        (parsed.symbols, helper_root) = (Arc::new(symbols), helper);
+                    }
+                }
                 (helper, entries, helper_root)
             });
             // LTO output defines what bitcode defined before its members were
@@ -518,8 +519,9 @@ pub fn extract<'a>(
         })
         .and_then(|resume| {
             let kept = |loc: MemberKey| cached_objects.contains_key(&loc.object_key());
-            let (checkpoint, entry, kept_stage) =
-                resume.resume(&mut held, requesters, kept, |object, symbols| parsed(object, symbols, names))?;
+            let (checkpoint, entry, kept_stage) = resume.resume(&mut held, requesters, kept, |object, symbols| {
+                parsed(object, symbols, &mut |name| names.intern(name))
+            })?;
             stage = kept_stage;
             Some((checkpoint, entry))
         });
@@ -546,6 +548,7 @@ pub fn extract<'a>(
             lto,
             speculated: &mut speculated,
             loads: loads.as_mut(),
+            ahead: Default::default(),
         };
         let (_, mut live_state) = match walk {
             PreparedWalk::Gnu(gnu, reads) => {
@@ -610,16 +613,16 @@ pub fn extract<'a>(
                 let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
                     let step = (loc, *reason, frontier);
                     let loaded =
-                        bald_pe_extract_member::queue_load(par, &mut held, (&inputs, &mut caches), parsed, step)?;
+                        bald_pe_extract_member::queue_load(par, &mut held, (&inputs, &mut caches), &parsed, step)?;
                     if first
-                        && let bald_pe_extract_member::QueueLoad::LoadedObject(entry) = &loaded
+                        && let bald_pe_extract_member::QueueLoad::LoadedObject(entry, _) = &loaded
                         && entry.requests_unloaded
                         && taken.is_none()
                     {
                         let view = held.view((walk_base, import_base), requesters.len());
                         taken = Some(bald_pe_extract_member::walk::Loaded::new(view));
                     }
-                    Ok(loaded.into_entry())
+                    Ok(loaded)
                 };
                 let shadow = (bald_env::test_hooks() && (lld_from.is_some() || stage.is_some())).then(|| walk.clone());
                 let (outcome, checkpoint) = {
@@ -629,10 +632,10 @@ pub fn extract<'a>(
                 if let (Some(walk), Some(before)) = (shadow, before.as_mut()) {
                     // The same selection and state as walking afresh, or the checkpoint missed state.
                     let mut fresh = before.walk();
+                    caches.ahead = Default::default();
                     let load = |loc, reason: &usize, frontier: &archive_extract::Frontier<'_>| {
                         let step = (loc, *reason, frontier);
-                        Ok(bald_pe_extract_member::queue_load(par, &mut fresh, (&inputs, &mut caches), parsed, step)?
-                            .into_entry())
+                        bald_pe_extract_member::queue_load(par, &mut fresh, (&inputs, &mut caches), &parsed, step)
                     };
                     let (walked, _) = queue::walk_with_optional(par, walk, &optional, lookups, load, None, None)?;
                     let mut differs = held.differs(&fresh);

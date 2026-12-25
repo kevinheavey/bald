@@ -19,7 +19,7 @@ pub fn normalize(pattern: &[u8]) -> Result<Option<Vec<u8>>, &'static str> {
         }
         if pattern[index] == b'\\' {
             if index + 1 == pattern.len() {
-                return Err("invalid glob pattern: trailing backslash");
+                return Err("invalid glob pattern: stray '\\'");
             }
             if let Some(output) = &mut output {
                 output.extend_from_slice(&pattern[index..index + 2]);

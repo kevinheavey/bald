@@ -92,7 +92,7 @@ pub(super) fn settle(
             // The first copy of a group is found for what an edited object refers to (`overtaken`).
             let settled = |object: &Object<'_>| match edits {
                 true => same::grouped(object, &there, name),
-                false => same::definition(par, object, &there, name),
+                false => same::definition(par, &same::Copies::of(object), &same::Copies::of(&there), name),
             };
             if !mine.all(settled) {
                 return Err(RIVAL.into());

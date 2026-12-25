@@ -179,6 +179,36 @@ fn undefined_references_name_the_labels_that_gnu_ld_names() {
     }
 }
 
+/// Nor does it name a compiler's label in a function whose lines or bytes
+/// hold the reference.
+#[test]
+fn undefined_references_name_the_function_around_a_label() {
+    // Without lines, bytes of the function found last still belong to it.
+    let bytes = "__asm__(\".text\\n.globl f\\n.type f,%function\\nf: .long missing\\n.Lkept: .long missing\\n\"\n\
+                 \".size f,.-f\\n\");\n";
+    let source = "extern int m(int); extern int v;\n\
+                  static int __attribute__((noinline)) st(int x) { return m(x) + v; }\n\
+                  int __attribute__((noinline)) f(int x) { for (int i = 0; i < x; i++) x += m(i); return st(x) * 2; }\n\
+                  int _start(int x) { return f(x); }\n";
+    for triple in ["x86_64-linux-gnu", "aarch64-linux-gnu", "loongarch64-linux-gnu", "riscv64-linux-gnu"] {
+        let compiler = format!("{triple}-gcc");
+        if !bald_test_support_base::elf_tools::available(&compiler) {
+            eprintln!("skipping: no {triple} compiler");
+            continue;
+        }
+        for (source, flags, named) in
+            [(source, &["-O2", "-g", "-Wa,-L"][..], &["st", "f"][..]), (bytes, &["-Wa,-L"], &["f"])]
+        {
+            let t = TestDir::new();
+            compile(&t, &compiler, "labels", source, flags);
+            let stderr = refused(&t, "ld.bfd", &["labels.o"]);
+            let functions: Vec<_> =
+                stderr.split("in function `").skip(1).map(|rest| rest.split_once('\'').unwrap().0).collect();
+            assert_eq!(functions, named, "{triple} {flags:?}: {stderr}");
+        }
+    }
+}
+
 /// Each relocation that cannot be applied is an error, up to `--error-limit`.
 /// The parts of a relaxed TLS sequence, which only fail alone, are not.
 #[test]
@@ -246,6 +276,34 @@ fn recovered_relocations_name_their_places() {
         assert!(output.status.success(), "{flavor}: {stderr}");
         assert_eq!(stderr.matches("far.o:(.text+0x").count(), 1, "{flavor}: {stderr}");
         assert!(stderr.contains("\n>>> referenced by far.c:3"), "{flavor}: {stderr}");
+    }
+}
+
+/// Each function has a section of its own. Reading the object's line table
+/// again for each of them took minutes.
+#[test]
+fn many_refused_sections_are_reported_in_order() {
+    const FUNCTIONS: usize = 20_000;
+    let Some(t) = TestDir::x86_64() else { return };
+    let functions: String = (0..FUNCTIONS).map(|n| format!("int f{n}(void) {{ return far; }}\n")).collect();
+    let flags = ["-g", "-O0", "-fno-pic", "-mcmodel=small", "-ffunction-sections", "-fno-asynchronous-unwind-tables"];
+    compile(&t, "cc", "far", &format!("extern int far;\n{functions}"), &flags);
+    let far = ["-e", "0", "--defsym=far=0x7fff00000000", "far.o"];
+    for flavor in ["ld.lld", "ld.bfd"] {
+        for recovered in [false, true] {
+            let mode = if recovered { "--noinhibit-exec" } else { "--error-limit=0" };
+            let args = ["-flavor", flavor, "-o", "out", mode];
+            let start = std::time::Instant::now();
+            let output = uncached_in(bald_bfd_executable(), t.dir.path()).args(args).args(far).output().unwrap();
+            let elapsed = start.elapsed();
+            let stderr = String::from_utf8(output.stderr).unwrap();
+            assert_eq!(output.status.success(), recovered, "{flavor} {mode}: {stderr}");
+            let lines: Vec<usize> = (stderr.lines())
+                .filter_map(|line| line.strip_prefix(">>> referenced by far.c:")?.split(' ').next()?.parse().ok())
+                .collect();
+            assert!(lines.iter().copied().eq(2..FUNCTIONS + 2), "{flavor} {mode}: {} lines", lines.len());
+            assert!(elapsed < std::time::Duration::from_secs(60), "{flavor} {mode}: {elapsed:?}");
+        }
     }
 }
 

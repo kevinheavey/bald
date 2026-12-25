@@ -28,6 +28,7 @@ fn plan(gnu: bool, direct: bool, slot: bool, count: usize) -> anyhow::Result<usi
         outsecs: vec![],
         out_index: FxHashMap::default(),
         placements: vec![],
+        externals: Default::default(),
         traditional_import: None,
         warnings: vec![],
         deferred_merges: vec![],

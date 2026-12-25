@@ -17,7 +17,6 @@ bald-error.workspace = true
 bald-reloc-recovery-records.workspace = true
 
 bald-script-sections.workspace = true
-bald-elf-abi.workspace = true
 bald-layout-dyn-strings.workspace = true
 bald-layout-dyn-aliases.workspace = true
 bald-layout-dyn-copies.workspace = true
@@ -31,6 +30,7 @@ bald-dynamic.workspace = true
 bald-elf-types.workspace = true
 bald-input-types.workspace = true
 bald-layout-dyn-common.workspace = true
+bald-layout-dyn-registers.workspace = true
 bald-layout-dyn-select.workspace = true
 bald-layout-script-types.workspace = true
 bald-layout-types.workspace = true
@@ -45,6 +45,7 @@ workspace = true
 
 [dev-dependencies]
 bald-address-domains.workspace = true
+bald-elf-abi.workspace = true
 bald-elf-hash.workspace = true
 bald-input-storage.workspace = true
 bald-layout-merge-types.workspace = true

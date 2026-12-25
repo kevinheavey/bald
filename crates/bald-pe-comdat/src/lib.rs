@@ -3,14 +3,17 @@
 
 use bald_pe_write_types::InputSectionId;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, bail};
 use bald_coff::CoffObject;
+use bald_coff_index::SectionFamilies;
+use bald_coff_index::comdats::{Collector, ComdatDefinition, Leader};
 use bald_coff_types::{
     IMAGE_COMDAT_SELECT_ANY, IMAGE_COMDAT_SELECT_ASSOCIATIVE, IMAGE_COMDAT_SELECT_EXACT_MATCH,
     IMAGE_COMDAT_SELECT_LARGEST, IMAGE_COMDAT_SELECT_NODUPLICATES, IMAGE_COMDAT_SELECT_SAME_SIZE, IMAGE_SCN_LNK_COMDAT,
     IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC,
 };
 use rustc_hash::FxHashMap;
+use std::borrow::Cow;
 
 mod autortfm;
 pub mod ec;
@@ -126,6 +129,18 @@ pub fn lto_roles<'a>(objects: &'a [CoffObject<'_>], probes: &[usize]) -> Result<
 pub fn comdat_info<'a>(o: &'a CoffObject) -> Result<Vec<Option<Comdat<'a>>>> {
     comdat_info_noting(o, |_, _| {})
 }
+/// The definitions of `o`'s COMDAT sections, from its symbols as they are.
+fn definitions(o: &CoffObject<'_>) -> Box<[ComdatDefinition]> {
+    let mut definitions = Collector::default();
+    let comdat = |section: usize| {
+        o.sections.get(section).is_some_and(|section| section.characteristics & IMAGE_SCN_LNK_COMDAT != 0)
+    };
+    for (at, symbol) in (0u32..).zip(o.symbols.iter()) {
+        definitions.note(at, symbol, comdat, || o.first_aux_record(at as usize));
+    }
+    definitions.finish()
+}
+
 /// [`comdat_info`], telling `note` of each section with a leader symbol and
 /// that symbol's index.
 pub fn comdat_info_noting<'a>(
@@ -133,28 +148,12 @@ pub fn comdat_info_noting<'a>(
     mut note: impl FnMut(usize, usize),
 ) -> Result<Vec<Option<Comdat<'a>>>> {
     let mut info: Vec<Option<Comdat<'a>>> = vec![None; o.sections.len()];
-    if !o.sections.iter().any(|section| section.characteristics & IMAGE_SCN_LNK_COMDAT != 0) {
-        return Ok(info);
-    }
     // GNU COFF can put all section definitions before all leaders. Build its
     // per-section fallback index only if the usual adjacent leader is absent.
     let mut fallback_leaders = None;
-    for (i, sym) in o.symbols.iter().enumerate() {
-        if sym.aux_count == 0
-            || sym.section_number <= 0
-            || sym.storage_class != IMAGE_SYM_CLASS_STATIC
-            || sym.value != 0
-            || sym.sym_type != 0
-        {
-            continue;
-        }
-        let sidx = sym.section_number as usize - 1;
-        if sidx >= o.sections.len() || o.sections[sidx].characteristics & IMAGE_SCN_LNK_COMDAT == 0 {
-            continue;
-        }
-        let aux = o
-            .first_aux_record(i)
-            .with_context(|| format!("{}: COMDAT section {sidx} has no auxiliary record", o.name))?;
+    let noted = o.symbols.comdats().map_or_else(|| Cow::Owned(definitions(o).into()), Cow::Borrowed);
+    for &ComdatDefinition { section, detail, next, selection, leader } in noted.iter() {
+        let sidx = section as usize;
         if let Some(Some(keep)) = o.selected_comdats.get(sidx) {
             info[sidx] = Some(if *keep { Comdat::Unique } else { Comdat::Discarded });
             continue;
@@ -162,12 +161,8 @@ pub fn comdat_info_noting<'a>(
         if info[sidx].is_some() {
             bail!("{}: COMDAT section {} has multiple section-definition symbols", o.name, sidx + 1);
         }
-        let selection = aux[14];
         if selection == IMAGE_COMDAT_SELECT_ASSOCIATIVE {
-            // Only bigobj's 20-byte aux record has a high half (bytes
-            // 16-17); in an ordinary 18-byte one those bytes are padding.
-            let high = if aux.len() >= 20 { [aux[16], aux[17]] } else { [0, 0] };
-            let parent = u32::from_le_bytes([aux[12], aux[13], high[0], high[1]]) as usize;
+            let parent = u32::from_le_bytes(detail) as usize;
             if parent == 0 || parent > o.sections.len() || parent - 1 == sidx {
                 bail!("{}: COMDAT section {} has invalid associative parent {}", o.name, sidx + 1, parent);
             }
@@ -177,7 +172,7 @@ pub fn comdat_info_noting<'a>(
                 selection.rule,
                 LeaderSelection::SameSize | LeaderSelection::ExactMatch | LeaderSelection::Largest
             ) {
-                selection.checksum.copy_from_slice(&aux[8..12]);
+                selection.checksum = detail;
             }
             // LLVM/MSVC normally place the external leader immediately after
             // the section-definition symbol and its aux record. GNU COFF puts
@@ -186,18 +181,12 @@ pub fn comdat_info_noting<'a>(
             // section. GNU unwind fragments (`.xdata$func`/`.pdata$func`) have
             // no external symbol at all; for those the unique full section
             // name is the COMDAT key.
-            let leader_idx = i + 1 + sym.aux_count as usize;
-            let immediate = o.symbols.get(leader_idx).filter(|leader| {
-                leader.section_number as usize == sidx + 1 && leader.storage_class == IMAGE_SYM_CLASS_EXTERNAL
-            });
+            let leader_idx = next as usize;
+            let immediate = (leader == Leader::External).then(|| &o.symbols[leader_idx]);
             // A local symbol right after the definition is the leader, as
             // lld-link takes it, even if an external one follows: the
             // section is unique to this object.
-            let local_leader = o.symbols.get(leader_idx).is_some_and(|leader| {
-                leader.section_number as usize == sidx + 1
-                    && matches!(leader.storage_class, IMAGE_SYM_CLASS_STATIC | bald_coff_types::IMAGE_SYM_CLASS_LABEL)
-                    && leader.aux_count == 0
-            });
+            let local_leader = leader == Leader::Local;
             if immediate.is_none() && local_leader {
                 info[sidx] = Some(Comdat::Unique);
                 continue;
@@ -278,6 +267,12 @@ pub fn comdat_info_noting<'a>(
                 selection
             )));
         }
+    }
+    // Without a section name that has a suffix, only the check that each
+    // COMDAT section has a definition is left.
+    if !o.has_sections(SectionFamilies::FRAGMENT) && noted.len() == o.comdat_sections() && o.selected_comdats.is_empty()
+    {
+        return Ok(info);
     }
     // GNU PE objects do not consistently emit section-definition symbols for
     // per-function unwind fragments, but their `$` suffix names the owning

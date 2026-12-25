@@ -350,7 +350,8 @@ versions were wrong, and the same cases can come up in the proofs:
   copies them like data. With section GC, the reference, GNU ld 2.42 and GNU ld 2.44 drop such a table. Bald and a snapshot of GNU ld 2.47.50 (December 2026) keep the entries
   of live functions. Bald also reads sections such as `.eh_frame.x` as unwind records. The claims are not about links with either (`Separate.traces`).
   This exclusion should go one day, since a toolchain can turn these tables on by default (`as --gsframe`).
-* The reference refuses a section in two groups, and unwind records in a group or with a follower. No object of glibc or libstdc++ has any.
+* The reference refuses a section in two groups, unwind records in a group or with a follower, and relocations that change a loaded table of relocations,
+  symbols or names. No object of glibc or libstdc++ has any.
 * `ArrangeClaim.entries` asked for `Merged` even if a field uses an address outside of a merged section, such as `.quad .rodata.str1.1+100` with
   8 bytes of strings. No plan with divided sections gives it a meaning. The reference and GNU ld link this, GNU ld with a message. Bald
   refuses it, but only when it applies relocations. These links are now a case of their own (`Strays`, `ArrangeClaim.strays`).
@@ -402,6 +403,8 @@ These functions of Bald have a theorem, for any input:
 | `scan_sections` | [sections_exact](../verification/aeneas/FileScan.lean) | The scan of a file's sections gives each section a row with its edges and adds the rest to tables of the file, for a sink that keeps what it is told (`Files`) |
 | `rank_and_renumber_inner` and the drain, for a file | [edges_lead, ordinary_row](../verification/aeneas/GraphEdges.lean) | The drain follows exactly the edges that the scan noted, if `prepare_gc` hands on the tables. Those of an ordinary section are the edges of its relocations |
 | `scan_chunk` | [chunk_exact](../verification/aeneas/ChunkTables.lean), [sections_sim](../verification/aeneas/SinkSimulation.lean) | The chunk of a parallel scan holds what `sections_exact` says of its sections. Two sinks that stay related under every call stay related under the scan |
+| `Writers` | [file_exact](../verification/aeneas/WriterTables.lean) | A serial scan that starts with empty tables fills them with what `sections_exact` says |
+| `replay` | [replay_exact](../verification/aeneas/ReplayTables.lean), [parallel_exact](../verification/aeneas/ReplayScan.lean) | `replay` appends what a chunk holds to the tables. So chunks of ranges that follow each other leave the same tables as a serial scan of all sections |
 | `rank_and_renumber_inner` | [renumber_exact](../verification/aeneas/DenseRank.lean) | Each symbol that an edge uses has its own slot in the table of targets |
 | `group_ring` | [ring_exact](../verification/aeneas/GroupRing.lean) | The ring leads from each member of a COMDAT group to all others, if no section is in two groups |
 | `link_order_group` | [group_exact](../verification/aeneas/OwnedSections.lean) | Each section with `SHF_LINK_ORDER` hangs off the one that it describes |
@@ -418,6 +421,7 @@ These functions of Bald have a theorem, for any input:
 | `follow_group`, `follow_shared`, `waiting_records` | [follow_group_exact, follow_shared_exact, waiting_exact, finish_exact](../verification/aeneas/ChaseSteps.lean) | One step over the records of a group marks what its live functions keep alive. The table of the chase has each record whose function is not live, so the end of `fixpoint` follows every edge |
 | `mark_late`, the end of `finish_marks` | [mark_late_exact, least_reached](../verification/aeneas/LateMarks.lean) | The last marking gives the least set that holds the marked sections and the late roots, is closed under the edges, and holds what kept metadata names. That is what they reach, if each kept metadata section names its targets like edges |
 | `mark_roots` | [mark_roots_exact](../verification/aeneas/RootMarks.lean) | The pinned sections that `Pins::is_root` accepts and the late roots are marked, no others, and each new one is on the worklist |
+| `metadata_targets`, for each section in `kept_metadata_targets` | [metadata_exact](../verification/aeneas/MetadataTargets.lean) | Kept metadata names the section of each symbol that its relocations use, unless the link drops that section, and nothing else. That `mark_named` marks these, and which sections count as metadata, is by reading |
 | `Threads::follow_groups`, `drain_pre` | [groups_went, drain_went](../verification/aeneas/GroupThreads.lean) | A model of the threads, not the shipped code: in any interleaving they give what `Together` assumes, also if a load misses new marks |
 | `Activation` | [answers_live, answers_mark, answers_expand](../verification/aeneas/SharedMarks.lean) | The atomic marks answer as the fixpoint's theorems assume, in a memory that holds exactly the marks so far |
 | `finish_marks`, the marking in `gc_finish`, after that of `gc_early` and `gc_drain` | [marking_exact](../verification/aeneas/MarkOrder.lean) | The marks at the end are the least set that holds the early and the late roots, is closed under the edges, and holds what kept metadata names. The calls before `finish_marks` are written out by hand in `marking`: three lists of roots, a drain and the fixpoint. [GcCalls](aeneas.md#the-calls-of-section-gc) checks that Bald makes these calls in this order, also where the driver starts early |
@@ -435,15 +439,14 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
 
 [The drain itself](aeneas.md#parallel-code) reaches the closure of these edges in any interleaving. Still missing:
 
-* That `Writers` in `bald-gc-pre` keeps what it is told, as `Chunk` does. The next pin of [our Aeneas fork](aeneas.md#rust-that-aeneas-rejects)
-  translates it, `replay` and its implementation of `Sink`.
-  Also that `replay` joins the chunks of a parallel scan, and that these chunks cover all sections in order.
+* That the chunks of a parallel scan cover all sections in order, which is by reading.
   [GcCalls](aeneas.md#the-calls-of-section-gc) checks that a serial scan gets all sections, and that `file_pre`, `assemble` and
   `prepare_gc` hand on the tables of each file. `Under` in `section_exact`: that the reader of `.eh_frame` goes forward.
 * That `follow_groups` and `drain_pre` start threads that take the steps of these models, that an atomic operation keeps the
   mark that it sets, and that the parallel sort of the waiting records sorts them. Aeneas does not show them, so they are
   [listed](lean-linker-roadmap.md#stream-10-rust-equivalence) as assumptions.
-* That `LateMarks::mark_named` marks what kept metadata names, and that `Pins::is_root` asks what its theorem assumes.
+* That `LateMarks::mark_named` marks what `metadata_targets` finds in each kept section that is neither loaded, a note nor debug information,
+  and that `Pins::is_root` asks what its theorem assumes.
 * `marking` leaves out scripts whose aliases redirect edges (`alias_edges`). [A harness](dyn-gc.md) compares their marks with
   the reference on 20 links.
 * The driver can start marking before all names are bound (`Faithful.overlap` in
@@ -452,6 +455,11 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
   [resumed_exact](../verification/aeneas/LiveTables.lean) that the late roots can then be added afterwards. Still to show is
   that the later steps change neither. The driver does not mark early where it knows that they would: see
   `overlap_gc`, `versions_bind_no_sections` and `defined_in_section` in `bald-elf-finish-resolution`.
+  For a link without shared libraries, scripts and versions, [sections_stay](../verification/aeneas/BindEarly.lean) proves it for the globals:
+  each keeps its number and the symbol that defines it in a section, if no section defines a name of `--defsym` or one of GNU ld's bounds.
+  By reading: the driver never marks early with `--defsym`, and otherwise asks this of the bounds (`defines_no_bounds`). Two steps can give
+  a file's symbol another global. `fold_versions` needs a versioned name, and `redirect_wrapped_definitions` needs `--wrap` in LLD mode, for which the
+  driver never marks early.
 * The step from the theorems in this table to `Marking`. [Graphed.rooted](../verification/aeneas/GcRoots.lean) gives it from the least set that
   `marking_exact` describes and these facts. Each has a theorem above about the function that fills the table, but nothing yet
   joins them, since the parsed files are different types in the proofs about Bald's functions and in the claims:
@@ -469,7 +477,8 @@ program is one, if claim 82 holds and GC sweeps only globals of dropped sections
     command leads to the section of the global that the files' symbols of this name are bound to (`Worded`). No unwind record adds a root.
   * That the driver hands the masks of `sweep_file` to `drop_followers`. From these two, [Masked.dead](../verification/aeneas/GcSwept.lean) gives
     what the sweep drops of the loaded sections: what has no mark, what lost its group, and what describes one of these (`Dead`).
-  * No relocation changes a table of relocations, symbols or names (`Fixed`). The reference refuses such an object, but no theorem says so yet.
+  * No relocation changes a table of relocations, symbols or names (`Fixed`). [Linking.fixed](../verification/aeneas/LiveExtra.lean) proves it, since the
+    reference refuses such an object.
 * What `Aside` lists. `-u` names no `__start_x`, since stage 81 says nothing about names of the
   command. And there is no `--wrap`, for which `Moved` says less.
 
@@ -489,11 +498,13 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   records that the reference decodes, and their largest symbol, as [compact](../verification/aeneas/CrelCompact.lean) or
   [full](../verification/aeneas/CrelRows.lean) rows. [CrelAddends](../verification/aeneas/CrelAddends.lean): if a table has no addends, it
   reads them from the section as `implicitWord` does.
-* `indexed`: the rows of the global names [are proved](../verification/aeneas/ObjectNames.lean). So are the section groups: [object_file_groups](../verification/aeneas/GroupTables.lean) says that
+* `indexed`: the rows of the global names [are proved](../verification/aeneas/ObjectNames.lean). The hash of a name is part of the parser's
+  translation. It exists for [a name of any length](../verification/aeneas/NameTotal.lean) and depends on nothing but its bytes and the keys of the link
+  ([names_hold](../verification/aeneas/ParseIndexed.lean)). So are the section groups: [object_file_groups](../verification/aeneas/GroupTables.lean) says that
   Bald keeps the groups that the reference reads, in their order, with their members, flag and signature hash, for a file under
   4 GiB in GNU mode. The order [in each shard](../verification/aeneas/GroupShards.lean) is proved too. If a relink cache or an archive scan supplies the rows, two things are assumed. `CacheHolds`: the cache returns
   what the parser would compute. It knows a file by its size and by hashes of its symbols and section names, so this cannot hold
-  for two files whose hashes agree by chance. `Scanned`: the rows that a member brings from
+  for two files whose hashes agree by chance. A link without a relink cache does not need this (`CacheHolds.keyless`). `Scanned`: the rows that a member brings from
   the scan of its archive come from a scan of the same symbols and names with the same keys, and only flags were changed afterwards. That such
   a scan gives each global [the length and hashes of its name](../verification/aeneas/ArchiveRows.lean) is proved, which gives `ScanHolds`. The code
   around the loop, `scan_native_symbols` in `bald-input-scan`, is not translated.
@@ -509,29 +520,32 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   section, the decoder returns as many bytes as the header says, and fails only for a stream that the reference refuses too. The
   rest is proved: the CREL decoders refuse only [tables](../verification/aeneas/CrelReturns.lean) and
   [addends](../verification/aeneas/CrelWords.lean) that the reference refuses, and [the check of the rows](../verification/aeneas/RowCheck.lean)
-  fails only for a row behind the section or with a symbol that does not exist. `Texts` assumes that `nul_len` finds the first zero byte.
+  fails only for a row behind the section or with a symbol that does not exist. If it succeeds, there is no such row (`checked_rows`).
+  The end of a name is the first zero byte: a model of `nul_len` says so, and [SimdScan](../verification/aeneas/SimdScan.lean) proves it for both versions of that function.
   [ContentsRefuse](../verification/aeneas/ContentsRefuse.lean) proves it for `parse_for_link`, which decompresses sections. `Restores` has what it
-  assumes: the zlib decoder fails only for a stream that the reference cannot expand to at most 4 GiB either, the check of streams that are kept
-  for later finds one of these, and the parallel path for large files fails for a reason of the serial one. Bald also refuses a size
+  assumes: the zlib decoder fails only for a stream that the reference cannot expand to at most 4 GiB either, a stream that is kept
+  for later and fails is one of these too, and the parallel path for large files fails for a reason of the serial one. Bald also refuses a size
   that a stream cannot reach. That the reference reaches no such size [is proved](../verification/LinkZlibBound.lean). [ClassRefuses](../verification/aeneas/ClassRefuses.lean): `classify_object` fails only for a link order past the
   table. `Chunked` assumes the same of `classify_chunks`, which does it in parallel for objects with many sections.
-  [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB the parser does not panic and its loops end.
-  Functions that are not translated are assumed to return too. `Quiet` lists 26 facts about them, for all arguments or for a name
-  inside the table; this was checked by reading them. They are about reading flags and caches of the link, name hashes, the `@`
-  search, one error message, the zero-byte search, one decoder of compressed sections, turning a slice for big-endian addends, the walk over the rows of a table and the search for a table with a bad row, sizes of types and
-  casts of slices. Slices have no address in the
+  [object_returns](../verification/aeneas/ReturnsObject.lean): for a file under 4 GiB without the marks of a converted file, the parser does not panic and its loops end.
+  Functions that are not translated are assumed to return too. `Quiet` lists what is needed of them, for all arguments or for a name
+  inside the table; this was checked by reading them. Every link meets these: reading flags and hash keys of the link, the byte search
+  for `@`, the size of the thread pool, sizes of types, casts and the address of a slice. Others are only for some links: the relink cache,
+  the classifier of a version script, one decoder of compressed sections and one error message. The parallel searches in objects with over
+  4 MiB of names or 65,536 relocations are proved. Slices have no address in the
   translation, so `cast` also assumes that the parser has aligned the bytes, which `aligned_copy` does. The conversion from
   ELF32, the search for PowerPC TOC relocations and the checks for files of 4 GiB are not called for these files.
   [ReturnsRelocations](../verification/aeneas/ReturnsRelocations.lean) proves it for the relocation reader. `QuietTables` has what
-  it needs besides: the decoder for tables converted from ELF32 returns, with at most a row for each byte, and so do the size of a
-  record, one setting of the link, a test for a second symbol table and the constructor of a slot.
+  it needs besides: one setting of the link and the constructor of a slot.
   [ClassReturns](../verification/aeneas/ClassReturns.lean) proves it for `classify_object`. `QuietClasses` assumes it of `classify_chunks`,
-  of the choice of the size of a chunk, of the search for string tables of stabs and of the function that guesses the output section.
+  of the function that guesses the output section, and that Rayon has at most 65,535 threads.
   [ContentsReturns](../verification/aeneas/ContentsReturns.lean) proves it for `parse_for_link`. `QuietContents` assumes it of the decoder, the
   parallel path, the table of new contents and the settings of the link. In the translation `with_context` keeps no message, so the code that
   writes messages is not covered. [ReturnsMembers](../verification/aeneas/ReturnsMembers.lean) proves it for the size
   estimate of section groups and the test for an object with a single function.
-  The last assumption is that a relink cache has a row for each global.
+  [SectionSizes](../verification/aeneas/SectionSizes.lean) proves that the table of short sizes, which later steps read in place
+  of the headers, has the size of each section, or 65535 for a longer one (`sizes_yields`).
+  The last assumption is that a relink cache has a row for each global. A link without one does not need it (`keyless_rows`).
   [The list of reasons](../verification/LinkReferenceMalformed.lean) agrees with
   Bald on objects with one damaged field ([test](../verification/link_reference_malformed.py)). Only `huge` is untested, since it
   needs a file of 4 GiB. On 2026-12-23, 24,467 such files were also given to GNU ld and LLD. Both accept some that Bald refuses,

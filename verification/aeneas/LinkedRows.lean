@@ -20,7 +20,7 @@ structure Rows (g : Plan) (t : Target) (key : Nat → Nat × Nat) (k : Nat) (lld
   fits : ∀ p ∈ (g.cut t).parts, 0 < p.size → (g.place p.block.id).1 = k → p.block.linkOrder.isSome → p.size ≤ room (owner p)
 
 /-- One line for `Packed`. -/
-def line (lld : Bool) (r : Linked) (x : OffsetAssign.Row) : Row := ⟨r.last != lld,r.rank.val,r.offset.val,OffsetAssign.item x⟩
+def line (lld : Bool) (r : Linked) (x : OffsetAssign.Row) : LinkedOrder.Row := ⟨r.last != lld,r.rank.val,r.offset.val,OffsetAssign.item x⟩
 
 /-- **The records are in the order of what they describe, and packed.** `offset` is the table of offsets after `store`. -/
 theorem rows_packed {key : Nat → Nat × Nat} {k : Nat} {lld : Bool} {owner : Part → Id} {room : Id → Nat} {par : bald_par.Par} {rows out : Slice Linked}

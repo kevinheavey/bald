@@ -17,6 +17,7 @@ bald-elf-archive-patch.workspace = true
 bald-elf-archive-units.workspace = true
 bald-elf-replace-elf.workspace = true
 bald-elf-replace-image.workspace = true
+bald-elf-replace-merged.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-plan.workspace = true
 bald-elf-replace-spaced.workspace = true

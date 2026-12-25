@@ -371,7 +371,15 @@ fn gnu_emulation_prescan<'a>(argv: &[&'a str], configured: Option<&'a str>) -> R
 /// behind these options would otherwise take it literally.
 fn check_lld_globs(diagnostics: &Diagnostics, state: &ParseState<'_>) -> Result<()> {
     let check = |option: &str, pattern: &[u8], echo: bool| -> Result<()> {
-        bald_llvm_glob::normalize(pattern).map(|_| ()).map_err(|error| {
+        // LLD unescapes a plain name too, so it cannot end in half an escape.
+        let escapes = pattern.iter().rev().take_while(|&&byte| byte == b'\\').count();
+        let stray = escapes % 2 == 1 && !bald_llvm_glob::has_wildcards(pattern);
+        let checked = if stray {
+            Err("invalid glob pattern: stray '\\'")
+        } else {
+            bald_llvm_glob::normalize(pattern).map(|_| ())
+        };
+        checked.map_err(|error| {
             let error = error.replacen("pattern: ", "pattern, ", 1);
             let pattern = String::from_utf8_lossy(pattern);
             if echo { anyhow::anyhow!("{option}: {error}: {pattern}") } else { anyhow::anyhow!("{option}: {error}") }
@@ -381,7 +389,10 @@ fn check_lld_globs(diagnostics: &Diagnostics, state: &ParseState<'_>) -> Result<
         rules.iter().try_for_each(|(glob, _)| check("--shuffle-sections=", glob.as_bytes(), true))?;
     }
     for (glob, _, _) in &state.optimization.args.remap_inputs {
-        check("--remap-inputs", glob, true)?;
+        // LLD looks up a plain name as it is.
+        if bald_llvm_glob::has_wildcards(glob) {
+            check("--remap-inputs", glob, true)?;
+        }
     }
     for (glob, _) in &state.elf_link.z.flags.dead_reloc {
         check("-z dead-reloc-in-nonalloc=", glob.as_bytes(), true)?;
@@ -391,9 +402,6 @@ fn check_lld_globs(diagnostics: &Diagnostics, state: &ParseState<'_>) -> Result<
     }
     for glob in &state.pe.include_glob {
         check("/includeglob", glob.as_bytes(), true)?;
-        // LLD unescapes a name too, so it cannot end in half an escape.
-        let escapes = glob.bytes().rev().take_while(|&byte| byte == b'\\').count();
-        anyhow::ensure!(escapes % 2 == 0, "/includeglob: invalid glob pattern, stray '\\'");
     }
     for glob in diagnostics.backrefs_exclude_globs() {
         check("--warn-backrefs-exclude", glob.as_bytes(), true)?;

@@ -217,7 +217,11 @@ pub fn realign(
             let at = breaks.partition_point(|&(start, _)| start <= offset);
             offset + at.checked_sub(1).map_or(0, |at| breaks[at].1)
         };
-        for placement in placements.iter_mut().flatten().filter(|p| !p.dropped() && p.out == out) {
+        for placement in placements
+            .iter_mut()
+            .flat_map(bald_pe_placements::Placements::each_mut)
+            .filter(|p| !p.dropped() && p.out == out)
+        {
             placement.off = moved(placement.off);
         }
         for thunk in thunks.values_mut().filter(|thunk| thunk.out == out) {

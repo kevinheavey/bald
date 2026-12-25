@@ -117,6 +117,23 @@ fn a_local_label_at_a_sections_end_stays_with_its_object() {
     }
 }
 
+/// A section of one byte holds its first address, not the empty one before it.
+#[test]
+fn a_local_label_of_a_single_byte_leaves_with_its_object() {
+    let Some(t) = P::with_extra_tools(&["llvm-nm"]) else { return };
+    let entry = ".text\n.globl entry\nentry: ret\n.data\n.zero 64\n.bss\n.zero 32\n";
+    let without = ".text\n.globl f\nf: ret\n";
+    for section in [".bss\nflag: .zero 1\n", ".data\nflag: .byte 1\n"] {
+        let with = format!("{without}{section}");
+        let mut edits = vec![("entry", entry), ("before", ".text\n.globl g\ng: ret\n")];
+        edits.extend([with.as_str(), without, with.as_str(), without].map(|source| ("edited", source)));
+        for flavor in ["ld.bfd", "ld.lld", "lld-link"] {
+            let inputs = ["entry.obj", "before.obj", "edited.obj"];
+            assert_eq!(listed_like_fresh(&t, flavor, &inputs, &edits, &["flag"]), 3, "{flavor}");
+        }
+    }
+}
+
 /// A label that a patch added is still its object's in the next patch.
 #[test]
 fn a_local_label_a_patch_adds_leaves_with_its_object() {

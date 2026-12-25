@@ -407,6 +407,7 @@ fn missing_exports_and_undefined_symbols_are_reported_together() {
         let export = p.stderr.find("symbol exported via --export not found: absent");
         let symbol = p.stderr.find("undefined symbol: nope");
         assert!(export.is_some() && export < symbol, "{linker:?}: {}", p.stderr);
+        assert_eq!(p.stderr.matches("error: ").count(), 2, "{linker:?}: {}", p.stderr);
     }
 }
 

@@ -6,11 +6,12 @@ use bald_coff::CoffObject;
 use bald_coff_types::{
     IMAGE_SCN_MEM_EXECUTE, IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_SECTION, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId,
 };
+use bald_pe_externals::Externals;
 use bald_pe_image_layout::symbols::ImportAddresses;
 use bald_pe_write_prepare::Prepared;
 use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::{FxHashMap, FxHashSet};
-use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 /// What a guard table lists: an input's symbol, and whether the input lists it
 /// itself; a name; or an object's delay-load thunk.
@@ -63,63 +64,46 @@ type Name<'a> = (u32, &'a [u8]);
 const CHUNK: usize = 1024;
 const NO_ID: u32 = u32::MAX;
 
-/// Where a wanted name is defined: an object above a symbol, or one of these
-/// if there is no such definition.
-type Place = u64;
-const UNWANTED: Place = u64::MAX;
-const WANTED: Place = u64::MAX - 1;
-
-/// The wanted names' live definitions: an atomic for each of the link's
-/// names, found without hashing or comparing one, and a map of the few
-/// others.
-struct Wanted<'a, 'n> {
-    names: bald_coff::Names<'n>,
-    by_id: Vec<AtomicU64>,
-    others: FxHashMap<&'a [u8], AtomicU64>,
+/// Which names are wanted: a flag for each that the link's symbols have,
+/// found without hashing or comparing one, and a map of the few others.
+struct Wanted<'a, 'e> {
+    externals: &'e Externals<'e>,
+    by_id: Vec<AtomicBool>,
+    others: FxHashMap<&'a [u8], AtomicBool>,
 }
 
-impl<'a, 'n> Wanted<'a, 'n> {
-    fn new(par: &bald_par::Par, names: bald_coff::Names<'n>) -> Self {
-        let count = names.map_or(0, |names| names.count());
-        let by_id = par.into_iter(0..count).with_min_len(1 << 14).map(|_| AtomicU64::new(UNWANTED)).collect();
-        Self { names, by_id, others: FxHashMap::default() }
-    }
-
-    fn ids<'o>(&self, object: &'o CoffObject<'_>) -> Option<&'o [u32]> {
-        self.names.and_then(|names| object.name_ids(names.table()))
+impl<'a, 'e> Wanted<'a, 'e> {
+    fn new(par: &bald_par::Par, externals: &'e Externals<'e>) -> Self {
+        let count = externals.count();
+        let by_id = par.into_iter(0..count).with_min_len(1 << 14).map(|_| AtomicBool::new(false)).collect();
+        Self { externals, by_id, others: FxHashMap::default() }
     }
 
     /// `name` with its ID, `known` if the object it is from has that.
     fn name(&self, known: Option<u32>, name: &'a [u8]) -> Name<'a> {
         let known = known.filter(|&id| id != NO_ID);
-        let found = || self.names.and_then(|names| names.lookup(name)).map(|id| id as u32);
-        (known.or_else(found).filter(|&id| (id as usize) < self.by_id.len()).unwrap_or(NO_ID), name)
+        (known.or_else(|| self.externals.id(name)).unwrap_or(NO_ID), name)
     }
 
     fn symbol(&self, object: &'a CoffObject<'_>, index: usize) -> Name<'a> {
-        self.name(self.ids(object).map(|ids| ids[index]), object.symbol_name(&object.symbols[index]))
+        let ids = self.externals.table_ids(object);
+        self.name(ids.map(|ids| ids[index]), object.symbol_name(&object.symbols[index]))
     }
 
-    /// Where `name`'s definition is kept, if it can be wanted.
-    fn slot(&self, (id, name): Name<'_>) -> Option<&AtomicU64> {
+    /// Whether `name` is wanted, if it can be.
+    fn slot(&self, (id, name): Name<'_>) -> Option<&AtomicBool> {
         self.by_id.get(id as usize).or_else(|| self.others.get(name))
     }
 
     fn wanted(&self, name: Name<'_>) -> bool {
-        self.slot(name).is_some_and(|slot| slot.load(Relaxed) != UNWANTED)
+        self.slot(name).is_some_and(|slot| slot.load(Relaxed))
     }
 
     /// Want `name`; one without an ID needs a place first (`want_others`).
     fn want(&self, name: Name<'_>) -> bool {
         // Most are repeats: do not take the line for those.
-        let slot = self.slot(name).filter(|slot| slot.load(Relaxed) == UNWANTED);
-        slot.is_some_and(|slot| slot.swap(WANTED, Relaxed) == UNWANTED)
-    }
-
-    /// The definition of `name`, if it is wanted and has one.
-    fn definition(&self, name: Name<'_>) -> Option<(usize, SymbolId)> {
-        let place = self.slot(name)?.load(Relaxed);
-        (place < WANTED).then(|| ((place >> 32) as usize, SymbolId::from_u32(place as u32)))
+        let slot = self.slot(name).filter(|slot| !slot.load(Relaxed));
+        slot.is_some_and(|slot| !slot.swap(true, Relaxed))
     }
 }
 
@@ -129,12 +113,12 @@ impl<'a, 'n> Wanted<'a, 'n> {
 /// the full resolver does: its one live native definition, else an import.
 pub fn direct<'a, 'p: 'a>(
     par: &bald_par::Par,
-    (objects, names): (&'a [CoffObject<'_>], bald_coff::Names<'_>),
+    objects: &'a [CoffObject<'_>],
     prepared: &Prepared<'p>,
     tables: [&'a [Target]; 5],
     imports: &ImportAddresses,
 ) -> Option<Vec<usize>> {
-    let mut wanted = Wanted::new(par, names);
+    let mut wanted = Wanted::new(par, &prepared.externals);
     // Want every entry's name, in parallel; returns those without an ID.
     let others: Vec<Option<Vec<&'a [u8]>>> = (par.iter(&tables))
         .flat_map(|table| table.chunks(CHUNK).collect::<Vec<_>>())
@@ -187,11 +171,11 @@ pub fn direct<'a, 'p: 'a>(
         par.iter(&aliases).map(|&(name, fallback)| (wanted.name(None, name), wanted.name(None, fallback))).collect();
     // Every name without an ID gets its place now, wanted or not.
     for others in others {
-        wanted.others.extend(others?.into_iter().map(|name| (name, AtomicU64::new(WANTED))));
+        wanted.others.extend(others?.into_iter().map(|name| (name, AtomicBool::new(true))));
     }
     for &(id, name) in aliases.iter().flat_map(|(name, fallback)| [name, fallback]) {
         if id == NO_ID {
-            wanted.others.entry(name).or_insert(AtomicU64::new(UNWANTED));
+            wanted.others.entry(name).or_insert(AtomicBool::new(false));
         }
     }
     let wanted = wanted;
@@ -201,27 +185,11 @@ pub fn direct<'a, 'p: 'a>(
         .map(|&(name, fallback)| wanted.wanted(name) && wanted.want(fallback))
         .reduce(|| false, |a, b| a | b)
     {}
-    // Each object's live definitions of the wanted names, in parallel: the
-    // full resolver decides an absolute, common or second one.
-    let refused = par.iter(objects).enumerate().any(|(oi, object)| {
-        let ids = wanted.ids(object);
-        object.externals().any(|(si, symbol)| {
-            // Most are references (undefined, value 0): no definition.
-            if symbol.section_number == 0 && symbol.value == 0 {
-                return false;
-            }
-            let id = ids.map(|ids| ids[si]).filter(|&id| id != NO_ID);
-            let name = id.map_or_else(|| wanted.symbol(object, si), |id| (id, &[]));
-            let Some(slot) = wanted.slot(name).filter(|slot| slot.load(Relaxed) != UNWANTED) else {
-                return false;
-            };
-            if symbol.section_number <= 0 {
-                return true;
-            }
-            native(objects, prepared, oi, SymbolId::from_u32(si as u32)).is_some()
-                && slot.swap((oi as u64) << 32 | si as u64, Relaxed) != WANTED
-        })
-    });
+    // The full resolver decides an absolute, common or second definition.
+    let externals = &prepared.externals;
+    let by_id = |id: u32| wanted.by_id[id as usize].load(Relaxed);
+    let refused = externals.objects.iter().flat_map(|object| &object.others).any(|&(_, id)| by_id(id))
+        || externals.repeated().iter().any(|&id| by_id(id));
     if refused {
         return None;
     }
@@ -246,8 +214,9 @@ pub fn direct<'a, 'p: 'a>(
     let by_name = |start: Name<'a>, kind: usize, typed: bool| -> Option<Option<u64>> {
         let (mut id, mut name) = start;
         for _ in 0..=steps {
-            if let Some((oi, symbol)) = wanted.definition((id, name)) {
-                let target = native(objects, prepared, oi, symbol)?;
+            if let Some((oi, symbol)) = externals.first(id)
+                && let Some(target) = native(objects, prepared, oi, SymbolId::from_u32(symbol as u32))
+            {
                 return Some((kind != 0 || target.executable && (!typed || target.function)).then_some(target.rva));
             }
             if local_weak.contains(name) {

@@ -34,6 +34,7 @@ bald-elf-replace-inputs.workspace = true
 bald-elf-replace-inputs-tables.workspace = true
 bald-elf-replace-object.workspace = true
 bald-elf-replace-old.workspace = true
+bald-elf-replace-revived.workspace = true
 bald-elf-replace-plan.workspace = true
 bald-elf-replace-state.workspace = true
 bald-elf-types.workspace = true

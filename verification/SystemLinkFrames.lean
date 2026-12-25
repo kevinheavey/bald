@@ -56,6 +56,68 @@ def recordsFrom (c : Contribution) (m : Machine) (p next : Nat) (out : Array Rec
 termination_by c.data.size-p
 decreasing_by omega
 
+def leb (b : ByteArray) (p : Nat) : Nat × Nat :=
+  let x := bytes b p
+  if h : x < 128 ∨ p ≥ b.size then (x,p+1) else
+    let (v,q) := leb b (p+1)
+    (x%128+128*v,q)
+termination_by b.size-p
+decreasing_by omega
+
+def pointerSize (m : Machine) (encoding : Nat) : Option Nat :=
+  match encoding%16 with
+  | 0 => some m.word
+  | 4 | 12 => some 8
+  | 3 | 11 => some 4
+  | 2 | 10 => some 2
+  | _ => none
+
+/-- The bytes up to a zero. -/
+def text (b : ByteArray) (p : Nat) : List Nat :=
+  if h : p < b.size ∧ bytes b p ≠ 0 then bytes b p :: text b (p+1) else []
+termination_by b.size-p
+decreasing_by omega
+
+/-- The place behind a number that starts at `p`, ends before `stop` and has at most `n` bytes. -/
+def past (b : ByteArray) (stop : Nat) : Nat → Nat → Option Nat
+  | 0, _ => none
+  | n+1, p => if p < stop then if bytes b p < 128 then some (p+1) else past b stop n (p+1) else none
+
+/-- The place behind the number of the register with the return address. -/
+def pastRegister (b : ByteArray) (stop version q : Nat) : Option Nat :=
+  if version == 1 then if q < stop then some (q+1) else none else past b stop 9 q
+
+/-- The fields of these letters of a CIE, from `q` on, end by `stop`. -/
+def lettersFit (b : ByteArray) (m : Machine) (stop : Nat) : List Nat → Nat → Bool
+  | [], _ => true
+  | c::cs, q =>
+    match Char.ofNat c with
+    | 'R' | 'L' => q < stop && lettersFit b m stop cs (q+1)
+    | 'P' => q < stop && match pointerSize m (bytes b q) with
+      | some n => q+1+n ≤ stop && lettersFit b m stop cs (q+1+n)
+      | none => false
+    | 'S' | 'B' => lettersFit b m stop cs q
+    | _ => false
+
+/-- A reader finds all that the header at `p` has to say before `stop`. If a field is missing, GNU ld and Bald write no search table and LLD refuses the file.
+If only the size of the letters' data is wrong, Bald does the same, and GNU ld and LLD copy a record that no unwinder can use. No assembler writes such
+headers, and their numbers fit in nine bytes. -/
+def readable (b : ByteArray) (m : Machine) (p stop : Nat) : Bool := (do
+  let version := bytes b (p+8)
+  let letters := text b (p+9)
+  let q := p+9+letters.length+1
+  guard ((version == 1 || version == 3) && q ≤ stop)
+  let q ← past b stop 9 q
+  let q ← past b stop 9 q
+  let q ← pastRegister b stop version q
+  match letters with
+  | [] => return true
+  | z::cs =>
+    guard (Char.ofNat z == 'z')
+    let size := (leb b q).1
+    let q ← past b stop 9 q
+    return q+size ≤ stop && lettersFit b m (q+size) cs q).getD false
+
 /-- Split a section at the length words. A zero word ends the list for the
 unwinder. No linker makes code unwindable whose record follows one: Bald in
 GNU mode drops these records, as here, GNU ld warns and copies the
@@ -67,6 +129,7 @@ def records (c : Contribution) (m : Machine := .x86) : Result (Array Record) := 
   for r in out do
     if let some at_ := r.cie then
       require (out.any fun x => x.start == at_ && x.cie.isNone) "missing CIE"
+    else require (readable c.data m r.start (r.start+r.size)) "damaged CIE"
   return out
 
 /-- The relocation that names the described code. -/
@@ -100,28 +163,6 @@ def rebuild (c : Contribution) (rs : Array Record) (keep : Record → Bool) (m :
       data := (m.store 4 distance).copySlice 0 data (start+4) 4
     relocs := relocs ++ r.relocs.map fun x => {x with offset := x.offset-r.start+start}
   return {c with data, relocs, size := data.size, align := 1}
-
-def leb (b : ByteArray) (p : Nat) : Nat × Nat :=
-  let x := bytes b p
-  if h : x < 128 ∨ p ≥ b.size then (x,p+1) else
-    let (v,q) := leb b (p+1)
-    (x%128+128*v,q)
-termination_by b.size-p
-decreasing_by omega
-
-def pointerSize (m : Machine) (encoding : Nat) : Option Nat :=
-  match encoding%16 with
-  | 0 => some m.word
-  | 4 | 12 => some 8
-  | 3 | 11 => some 4
-  | 2 | 10 => some 2
-  | _ => none
-
-/-- The bytes up to a zero. -/
-def text (b : ByteArray) (p : Nat) : List Nat :=
-  if h : p < b.size ∧ bytes b p ≠ 0 then bytes b p :: text b (p+1) else []
-termination_by b.size-p
-decreasing_by omega
 
 /-- The encoding of code addresses that these letters of a CIE give, whose
 data starts at `q`. The last `R` counts, as for the unwinder. -/

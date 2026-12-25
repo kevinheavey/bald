@@ -3,20 +3,30 @@ use anyhow::{Context, Result, bail};
 use bald_dynamic::{DsoRefKind, SharedObject};
 use bald_elf_abi::Sym;
 use bald_error::implementation::integer_context as int_context;
-use bald_input_types::{DsoId, DynamicSymbolId, FileRef};
-use bald_layout_types::DynamicSymbolHash;
+use bald_input_types::{DsoId, DynamicSymbolId, FileRef, GlobalId};
+use bald_layout_types::{DynStringOffset, DynamicSymbolHash, DynsymMap};
 use bald_resolve_types::Resolution;
 
-pub(super) fn build(
+/// The dynamic symbols so far, whose names and hashes grow with the registers.
+pub struct Symbols<'a> {
+    pub dynsyms: &'a [GlobalId],
+    pub name_offsets: &'a [DynStringOffset],
+    pub map: &'a DynsymMap,
+    pub dynstr: &'a mut Vec<u8>,
+    pub hashes: Option<&'a mut Vec<DynamicSymbolHash>>,
+}
+
+pub fn build(
     files: &[FileRef<'_>],
     resolution: &Resolution<'_>,
-    symbols: &mut super::dynsym::BuiltSymbols,
+    symbols: Symbols<'_>,
     aliases: usize,
     dsos: &[SharedObject<'_>],
     retained: &[DsoId],
 ) -> Result<Vec<(DynamicSymbolId, Sym)>> {
     let mut reservations: [Option<&[u8]>; 8] = [None; 8];
     let mut records = Vec::new();
+    let mut hashes = symbols.hashes;
     let mut next = 1 + symbols.dynsyms.len() + aliases;
     for object in files {
         for symbol in object.symbols {
@@ -74,9 +84,9 @@ pub(super) fn build(
                     .map_err(|error| int_context(error, "SPARC dynamic string table exceeds 4 GiB"))?;
                 symbols.dynstr.extend_from_slice(name);
                 symbols.dynstr.push(0);
-                if let Some(cache) = &mut symbols.hashes {
-                    let hashes = bald_layout_dyn_common::dynamic_symbol_hashes(name, bald_args_elf::HashStyle::Both);
-                    cache.push(DynamicSymbolHash::from(hashes));
+                if let Some(cache) = &mut hashes {
+                    let both = bald_layout_dyn_common::dynamic_symbol_hashes(name, bald_args_elf::HashStyle::Both);
+                    cache.push(DynamicSymbolHash::from(both));
                 }
                 (index, offset)
             };

@@ -231,7 +231,7 @@ fn one_missing_dependency_of_many_stub_symbols() {
     let error = link(dir.path(), &[&a, &b, &stubs], None).unwrap_err().to_string();
     let required = [("n9", "s9"), ("n7", "s7"), ("n7", "s1"), ("n9", "s1"), ("n7", "s1"), ("n9", "s1")];
     let errors = required.map(|(name, by)| format!("{stubs}: undefined symbol: {name}. Required by {by}"));
-    assert_eq!(error, errors.join("\n"));
+    assert_eq!(error, errors.join("\n\n"));
 }
 
 /// Each member's constructor calls into the next member, so each is live only

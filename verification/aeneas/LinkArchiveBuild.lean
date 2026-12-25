@@ -2,7 +2,7 @@ import LinkArchiveRanges
 
 /-! Construct the name directory from routed definition records.
 Only stamps, flags and allocation indices enter its entries. -/
-open Aeneas Aeneas.Std Result ArchiveProbe ArchiveProbe.bald_resolve_lazy_buffers
+open Aeneas Aeneas.Std Result ArchiveProbe ArchiveProbe.bald_resolve_lazy_shard ArchiveProbe.bald_resolve_lazy_buffers
 namespace LinkReference.Archive.Catalog
 set_option maxHeartbeats 3600000
 

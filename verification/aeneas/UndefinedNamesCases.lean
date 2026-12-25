@@ -4,12 +4,20 @@ import ResolveBindUndefined
 open Aeneas Aeneas.Std Result bald_resolve_bind_undefined
 namespace UndefinedNamesCases
 
-instance : Foreign Unit where
-  type0 := Slice Std.U8
-  function0 n := ok n
-  function1 _ _ := fail .panic
-  function2 _ := fail .panic
-  function3 _ := fail .panic
+/-- A short name is its text. Nothing else has a content. -/
+instance kinds : Foreign Unit := ⟨Unit,Unit,Slice Std.U8,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit,Unit⟩
+
+/-- A definition of this size. -/
+def symbol (size : Std.U64) : bald_dso_definitions.DsoSym := ⟨0#u8,false,false,false,1#u8,false,1#u16,size,0#u64,none⟩
+
+/-- A name is its text, and the libraries define each one with a size that is its length. Nothing else returns. -/
+instance : Calls Unit := by
+  constructor <;> intros <;>
+    first
+    | exact ok (some (0#usize,symbol (UScalar.cast .U64 (Slice.len ‹Slice Std.U8›))))
+    | exact ok ‹Slice Std.U8›
+    | exact ok ()
+    | exact fail .panic
 
 def list {α : Type} (xs : List α) (h : xs.length ≤ 100 := by decide) : Slice α := Slice.from xs (by scalar_tac)
 
@@ -89,5 +97,70 @@ def LinkedName : Option (List Nat) :=
 
 /-- The same, for an edit that asks for a hidden name too. -/
 def HiddenName := LinkedName
+
+/-- A library. Only that there is one matters. -/
+def library : bald_dynamic.SharedObject (σ := Unit) where
+  dynsym_base := 0#usize
+  rank := 0#u32
+  grouped := false
+  has_variant_cc := false
+  has_tls_definitions := false
+  has_ifunc_definitions := false
+  has_version_definitions := false
+  «name» := ""
+  soname := alloc.vec.Vec.new _
+  defs := ()
+  strong_undefs := alloc.vec.Vec.new _
+  extraction_resolved := ⟨[]⟩
+  needed := alloc.vec.Vec.new _
+  audit := alloc.vec.Vec.new _
+  runpath := alloc.vec.Vec.new _
+  refs := alloc.vec.Vec.new _
+  as_needed := false
+  common_checked := false
+  indirect := false
+  archive_mode := none
+  copy_needed := false
+  copied_dependency := false
+  is_pie := false
+  e_machine := 62#u16
+  elf32 := false
+  big_endian := false
+  sections := ⟨0#u8,false,list [],list [],list []⟩
+  e_flags := 0#u32
+  aarch64_features := 0#u32
+
+/-- A link with that library and nothing else. -/
+def input : Inputs (σ := Unit) where
+  script_layout := none
+  explicit_undefined := ⟨Unit,⟨⟨⟨fun _ _ => ok false⟩,fun _ _ => ok (false,())⟩,fun _ _ => ok false⟩,()⟩
+  script_symbols := list []
+  files := list []
+  discarded := list []
+  dsos := list [library]
+  shared := false
+  magic := false
+  dynamic := true
+  pic := false
+  relocatable := false
+  no_undefined := false
+  unresolved := .Default
+  undef_action := .Fail
+  symbols := rules.symbols
+  phys_start_stop := false
+  standard_symbols := true
+
+/-- The sizes of the definitions that a real link binds to names of one, two and three letters. -/
+def LibraryPlace : Option (List Nat) :=
+  let names := [list [120#u8],list [120#u8,121#u8],list [120#u8,121#u8,122#u8]]
+  match (do
+    let link ← around.Around.new default input (list names) (list [])
+    bind.bind_all around.Around.Insts.Bald_resolve_bind_undefinedBindSurroundings rules link (list (names.map fun n => {named 0#u8 false with «name» := n, strong := 1#u32}))
+      (list [0#usize,1#usize,2#usize]) ⟨alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _,alloc.vec.Vec.new _⟩).match with
+  | .ok (gs,_,_) => some (gs.val.map fun g => match g.def with | .Dynamic _ _ size _ => size.val | _ => 9)
+  | _ => none
+
+/-- The same, for an edit that looks up another name. -/
+def LibraryName := LibraryPlace
 
 end UndefinedNamesCases

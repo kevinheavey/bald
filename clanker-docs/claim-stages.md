@@ -127,6 +127,9 @@ assumption that every shared library of the command is `intact` and `tidy`: no l
   at a multiple of 8 in memory.
 - `count` of a `Take` returns at most what it takes, `len` of a range is its length, and memchr's search for text returns.
 
+The assumptions hold together in one world ([DsoModel](../verification/aeneas/DsoModel.lean)). There, two libraries of 392 and 488 bytes meet every condition of `sound` and `complete`, and Bald reads them as
+the claim says ([DsoWitness](../verification/aeneas/DsoWitness.lean)). The second one has a `.gnu.hash` table. So the claim is not empty.
+
 Two differences are no faults. Bald keeps the definition of a version (`LibrarySymbol.marker`), which is no symbol of the program. And it checks more of the tables.
 
 The theorem speaks of `known`, which makes a `Library` from what the parser returns. The names of the definitions are those that the parser lists, and each has the answers of
@@ -142,7 +145,7 @@ For a small library with the same change, GNU ld and Bald in GNU mode both link 
 itself: GNU ld gives the program an absolute symbol of its own, and Bald an import, which the loader does not find. No compiler asks for such a name. Both refuse to link a program with
 these two libraries unless `--allow-shlib-undefined` is given, because `libpyssl.so` needs `set_error_3_0`, which `libpycrypto.so` does not define.
 
-`intact` and `tidy` list what a library must look like. On 2026-12-25, of the 686 libraries of an Ubuntu 24.04 system all met both, apart from two whose version names were changed later.
+`intact` and `tidy` list what a library must look like. On 2026-12-25, all 686 libraries of an Ubuntu 24.04 system met both.
 So did 251 random ones. A library that breaks `intact` can be read differently: Bald reads a second dynamic section and joins two DT_RUNPATH, the reference
 takes the first of each. Bald stops at a needed version that is not at a multiple of 4, and the reference reads on. `ODD` in the test has a library with one odd field for each such case. Of 6,000 copies with one changed bit in a
 table, those that both read and that are `intact` agree, and Bald refuses none that is `tidy`.
@@ -161,9 +164,10 @@ writes the instructions uses the same function, so scan and writer cannot disagr
 and that one slot serves all relocations of the same kind and name.
 
 The scan's own result can't be printed without a change to Bald, so the test reads the slots from finished files: the words in the sections of the GOT, the entries in the
-sections of the PLT, and the loader's relocations. It does not follow the code to find them. On 2026-12-24 the slots of 750 files of Bald and 738 of GNU ld were
-enough: small C and C++ programs in most kinds of output, and random links. Then it leaves out one slot at a time. That breaks a relocation for 2,690 of 4,953 slots of Bald, for
-example. The rest have another way or are not used by the kept code. For one file of Bald and 12 of GNU ld, the search for the places of sections fails, so the test says nothing about them.
+sections of the PLT, and the loader's relocations. The sections that a file keeps and their addresses come from the linker's map, so sections that the program cannot reach
+count too. On 2026-12-25 the slots of 137 files of Bald and 134 of GNU ld were enough: small C and C++ programs in most kinds of output, and random links. That includes
+about 50,600 sections that nothing reaches. Then the test leaves out one slot at a time. That breaks a relocation for 4,148 of 7,985 slots of Bald. The rest have another way
+or are not used by the kept code. For three files of GNU ld the search for the places of sections fails, so the test says nothing about them.
 
 ## Selection
 
@@ -186,6 +190,9 @@ already open. That Bald opens the same files with the same options belongs to 12
 
 Open: a section with `SHF_LINK_ORDER` whose owner lost its COMDAT group. Bald drops it with its owner, the Lean linker keeps it and its definitions, GNU ld refuses code that uses them, and LLD refuses the section.
 So the claim is false for such inputs until `compete` in [SystemLinkResolve](../verification/SystemLinkResolve.lean) drops them, too (129). Definitions in sections with `SHF_EXCLUDE` are no problem: here both linkers skip them.
+
+Of the two theorems that connect Bald's archive drains to the Lean linker, `members_exact` (the drain in queue order) said nothing before commit
+5b482e8132: no link could meet its assumptions. Since then an example meets all of them, and one meets those of `scan_loads` (the scan in GNU ld's order).
 
 The proofs of 80 to 82 cover the search in archives, the competition of ordinary definitions and the collection of sections. Missing are definitions in libraries, tentative
 storage that meets one, versions, visibility and exports.
@@ -302,8 +309,7 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
   header are copies of those of the inputs and their references lead to the right places (`Copied`). By `fine_distance`, a field with the distance to a symbol does.
 - [PltWritten](../verification/PltWritten.lean): code that jumps through a word, perhaps behind `endbr64`, is an entry of the PLT for the claim (`entry_exact`), and a word
   that the loader fills at the first call is ready if it leads to code that names its relocation and goes to the start of the PLT (`lazily_exact`). These are the forms that Bald
-  writes to `.plt`, `.plt.sec` and `.iplt` on x86-64. That it does is proved for `.iplt` (`IpltJump.entered`). For the others there is only
-  [the older proof](dyn-plt-x86.md), which reads the compiled code of the writers.
+  writes to `.plt`, `.plt.sec` and `.iplt` on x86-64 (`PltWriter.called_exact`, `PltWriter.waits` and `IpltJump.entered`).
 - [UnwindDelivers](../verification/UnwindDelivers.lean): the condition `unwinding` of `Means` follows from `Lists` (`delivers_of_lists`), if only kept
   sections have an address. So the claim does not ask for it.
 

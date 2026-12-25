@@ -108,3 +108,31 @@ fn cached_member_references_match_the_ordinary_engine_across_buckets() {
         assert_eq!(Command::new(&image).status().unwrap().code(), Some(37));
     }
 }
+
+/// `second.o`'s reference to `foo` is met by the member that `first.o` leads
+/// to, but only after the relaxation has proposed `foo`'s first provider.
+/// Whether that happens may depend on how tasks interleave in other links, so
+/// refusing the plan then would let the member order vary from run to run.
+#[test]
+fn a_provider_proposed_too_early_does_not_refuse_the_one_pass_plan() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let unused = t.object("unused.s", ".globl foo\nfoo: ret\n");
+    let used = t.object("used.s", ".globl bar\n.weak foo\nbar: ret\nfoo: ret\n");
+    let chain = t.object("chain.s", ".globl chain\nchain: jmp bar\n");
+    let archive = t.archive("chain.a", &[&unused, &used, &chain], "crs");
+    let first = t.object("first.s", ".globl _start\n_start: jmp chain\n");
+    let second = t.object("second.s", "call foo\n");
+    let linker = bald_as(t.dir.path(), "ld.lld");
+    for threads in [1, 4] {
+        let out = uncached(&linker)
+            .args(["--no-fork", "--no-incremental"])
+            .arg(format!("--threads={threads}"))
+            .env("BALD_INTERNAL_VERIFY_ONEPASS", "1")
+            .args([&archive, &first, &second])
+            .arg("-o")
+            .arg(t.path("image"))
+            .checked_output();
+        let diagnostics = String::from_utf8_lossy(&out.stderr);
+        assert!(diagnostics.contains("verified one-pass extraction: 4 inputs live"), "{diagnostics}");
+    }
+}

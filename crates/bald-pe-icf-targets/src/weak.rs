@@ -33,7 +33,14 @@ pub(crate) fn follow<'a>(
     let found: Vec<Vec<Alias<'_>>> = par
         .iter(objects)
         .map(|object| {
-            let aliases = object.named_symbols().filter_map(|(index, symbol)| {
+            // Weak externals, and COMMON symbols, which few objects have.
+            let index = object.symbol_index();
+            let common = object.externals().iter().filter(|_| index.common).filter(|e| e.common_size().is_some());
+            let mut symbols: Vec<u32> =
+                common.map(|external| external.index).chain(index.weaks.iter().copied()).collect();
+            symbols.sort_unstable();
+            let aliases = symbols.into_iter().filter_map(|index| {
+                let (index, symbol) = (index as usize, &object.symbols[index as usize]);
                 let weak = object.weak_external(SymbolId::from_usize_unchecked(index));
                 if weak.is_none() && symbol.common_size().is_none() {
                     return None;

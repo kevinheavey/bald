@@ -12,18 +12,25 @@ open DrainRun (Archives At Built Seated Slot Stands Drain Command chosen)
 open SeedNeeds (Table Entry)
 open ProviderPick (number)
 
+private theorem bound {A B : Type} {x : Result A} {f : A → Result B} {y : B} (h : (x >>= f) = ok y) : ∃ a, x = ok a ∧ f a = ok y := by
+  cases x with
+  | ret a => exact ⟨a, rfl, by simpa using h⟩
+  | vis e k => simp at h
+  | div => simp at h
+
+private theorem ok_same {α : Type} {x y : α} (h : (ok x : Result α) = ok y) : x = y := by simpa using h
+
 /-- What a file's strong reference puts into the list. It notes whether the file comes after the provider, and whether the scan comes back to it. -/
 theorem reference_exact {a : Archives} {us : List (List Shelf)} {place : Object → Place} (s : Seated a us place) (b : Built a a.base)
     {start : List Object} {p : Object} {d : Demand} (plain : d.upgrade = false) {e : DrainRun.Name} {i : Std.Usize}
-    (entry : a.entry d.ref.key = some e) (here : a.file i.val = some p) (out : p ∉ start) :
+    (entry : a.entry d.ref.key = some e) (here : a.file i.val = some p) (out : p ∉ start)
+    (alone : ∀ m o, a.base.pick e i = ok m → a.member (number m) = some o → chosen a p d = o)
+    (clear : a.base.order.skip_backward = false ∨ ∃ q, bald_resolve_extract_queue.QueueEntry.reference_from a.base e i = ok q ∧ (q.after_provider = true → q.in_group = true)) :
     ∃ q, bald_resolve_extract_queue.QueueEntry.reference_from a.base e i = ok q ∧ q.local = false ∧ Stands a start place ⟨p,d,q⟩ ∧
       ((place (chosen a p d)).Lt (place p) → q.after_provider = true) ∧ ((q.after_provider = true → q.in_group = true) → (place p).unit ≤ (place (chosen a p d)).unit) := by
   obtain ⟨m,o,pick,place_,_,_⟩ := b.pick s entry here
-  have chose := DrainRun.chosen_eq s here entry pick place_
+  have chose := alone m o pick place_
   obtain ⟨j,index,ej⟩ := ProviderPick.index_exact m
-  have open_ : a.base.order.blocks j i = ok false := by
-    unfold bald_resolve_extract_pipeline.bald_resolve_scan_order.ScanOrder.blocks
-    simp only [b.free,Bool.false_eq_true,ite_false]
   have back := s.back b (i := j) (j := i) (by rw [ej]; exact b.sub _ _ place_) here
   obtain ⟨g,group,late,again⟩ : ∃ g, (if i > j then (do
       let so ← bald_resolve_lazy_table.LazyTable.impl.order a.base
@@ -34,6 +41,33 @@ theorem reference_exact {a : Archives} {us : List (List Shelf)} {place : Object 
       · simpa using h
       · simpa using h
     · exact ⟨_,ite_eq_right late,fun h => by simp [late] at h,by simp⟩
+  have open_ : a.base.order.blocks j i = ok false := by
+    rcases clear with free | ⟨q,run,kept⟩
+    · exact MemberReference.blocks_free free j i
+    refine MemberReference.blocks_near b.ready.gnu (back.trans (congrArg ok (decide_eq_false fun far => ?_)))
+    -- Then the file would be a late reference outside of the group.
+    have after : i > j := by
+      have := (s.index (number m) i.val o p (b.sub _ _ place_) here).mpr (.inl far)
+      show j.val < i.val
+      omega
+    have none_ : g = false := by
+      cases g with
+      | false => rfl
+      | true => have := again rfl; omega
+    subst none_
+    unfold bald_resolve_extract_queue.QueueEntry.reference_from at run
+    obtain ⟨_,h1,run⟩ := bound run
+    cases ok_same (pick.symm.trans h1)
+    obtain ⟨_,h2,run⟩ := bound run
+    cases ok_same (index.symm.trans h2)
+    obtain ⟨_,h3,run⟩ := bound run
+    cases ok_same (group.symm.trans h3)
+    obtain ⟨_,_,run⟩ := bound run
+    obtain ⟨_,_,run⟩ := bound run
+    obtain ⟨_,_,run⟩ := bound run
+    cases ok_same run
+    have := kept (decide_eq_true after)
+    cases this
   let base : Entry := ⟨e,some m,m,false,false,false,false,false,false,false,false⟩
   refine ⟨{base with after_provider := decide (i > j), in_group := g},?_,rfl,⟨.inr ⟨i,here⟩,plain,entry,rfl,⟨rfl,rfl⟩,⟨m,rfl,?_⟩,?_⟩,?_,?_⟩
   · unfold bald_resolve_extract_queue.QueueEntry.reference_from
@@ -89,13 +123,13 @@ theorem kept_exact {a : Archives} {t : Table} {start reg : List Object} {place :
 
 /-- From the named files to the loaded members, if no name is contested. -/
 theorem link_exact {a : Archives} {us : List (List Shelf)} {place : Object → Place} {start reg xs linked : List Object}
-    (c : Command a start us reg xs place) (s : Seated a us place) (base : Built a a.base) {t : Table} {flags : Slice Bool} (at_ : At a t reg flags)
+    (c : Command a start us reg xs place) (s : Seated a us place) (once : DrainRun.Once a) (base : Built a a.base) (free : a.base.order.skip_backward = false) {t : Table} {flags : Slice Bool} (at_ : At a t reg flags)
     {qs ks : List Slot} (seeds : ∀ q ∈ qs, Stands a start place q ∧ q.user ∈ reg ∧ q.demand ∈ demands .gnu [q.user] ∧ q.demand.ref.weak = false)
     (every : ∀ p ∈ reg, ∀ d ∈ demands .gnu [p], d.ref.weak = false → a.entry d.ref.key ≠ none → ∃ q ∈ qs, q.user = p ∧ q.demand = d)
     (kept : Kept t qs ks) {own : Owners} (empty : ∀ k, own k = none) (run : Drain a start reg ks own (reg ++ xs))
     (reference : Links start us linked) (o : Object) : o ∈ linked ↔ o ∈ reg ++ xs := by
   have exact_ := kept_exact at_ kept fun q m => (seeds q m).1
-  refine DrainRun.drain_exact c s base empty run (fun q m => ?_) (fun p mp d ask hard open_ known => ?_) reference o
+  refine DrainRun.drain_exact c s once base free empty run (fun q m => ?_) (fun p mp d ask hard open_ known => ?_) reference o
   · obtain ⟨mem,open_⟩ := (exact_ q).mp m
     obtain ⟨h1,h2,h3,h4⟩ := seeds q mem
     exact ⟨h1,h2,h3,h4,open_⟩

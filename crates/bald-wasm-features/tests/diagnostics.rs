@@ -39,7 +39,7 @@ fn feature_diagnostics_follow_active_inputs_and_the_error_limit() {
             expected.truncate(limit);
             expected.push("too many errors emitted, stopping now (use -error-limit=0 to see all errors)");
         }
-        assert_eq!(collect(&opts, &objects, &active).unwrap_err().to_string(), expected.join("\n"));
+        assert_eq!(collect(&opts, &objects, &active).unwrap_err().to_string(), expected.join("\n\n"));
     }
     opts.diagnostics.check_features = false;
     assert!(collect(&opts, &objects, &active).unwrap().is_empty());

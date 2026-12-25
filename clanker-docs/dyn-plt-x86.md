@@ -11,41 +11,15 @@ lazy landing pad is in `.plt`. Both start with ENDBR64. In either layout,
 the lazy code jumps back to PLT0, which pushes the link map and jumps
 through the loader's resolver word.
 
-## Projection of the Rust writers
+## The Rust writer
 
-[Aeneas](../verification/aeneas/control/emit.txt) exports typed writes from
-`bald-output-dyn-tables` and checks the complete normal block graphs
-for the [classic writer and reach test](../crates/bald-output-dyn-tables/src/plt.rs)
-and [split IBT writer](../crates/bald-output-dyn-tables/src/plt/split_ibt.rs).
+[`bald_x86_retpoline::plt`](../crates/bald-x86-retpoline/src/plt.rs) has the writer for both layouts. Aeneas translates all of it, and
+[PltWriter](aeneas.md#small-crates-from-one-catalog) proves what it stores, for any number of entries.
+By `contract` and `contract_starts`, these are the bytes, words and relocations of [DynPltX86Mir](../verification/DynPltX86Mir.lean).
 [Production layout](../crates/bald-layout-dyn-plt/src/lib.rs) selects
 split IBT for x86 with landing pads. Its two sections have different
-base addresses. The separate single-section IBT helper projected by
-[DynEmit](../verification/DynEmit.lean) is not the writer used here.
-
-[Lean](../verification/aeneas/control/Plt.lean) reads the literal opcode stores, array templates,
-patch offsets, little-endian operand expressions and output locations.
-It checks adjacency before coalescing the classic partial stores. It
-recovers split IBT's Rela fields directly and uses the existing
-`Emit.Mir.fields` projection of `jump_slot` for classic entries.
-[DynPltX86Mir](../verification/DynPltX86Mir.lean) records the shared
-contract. The layout, dynamic symbol indices and symbol enumeration
-order are inputs. The projection assumes successful indexing and
-checked arithmetic, untruncated offsets on a 64-bit host, and the
-contracts of the little-endian, POD copy and iterator operations.
-
-The classic and single-section IBT writers pass a mutable relocation
-offset to `put_reloc`. The caller checks follow that borrow and the
-record argument, and check that each symbol produces one call. On a
-successful write, `relOffsets` derives the cursor after any number of
-iterations from the section offset and extracted increment. The step
-is 24 bytes for ELF64 and 12 for x32, where the increment comes from
-the successful return value of `put_reloc32`. The instruction and
-file-image results below still concern the ordinary ELF64 layouts.
-
-Graph hashes detect changes outside the translated expressions.
-Trust extends to rustc, Charon, Aeneas and the named operand cuts.
-The PLT ordinal fits u32 and the header assumes the reserved GOT
-words have representable addresses.
+base addresses. x32 has the same writer, with relocations of 12 bytes. Bald first tests that all numbers fit in them
+(`narrow` in `bald-output-dyn-tables`, which is not translated).
 
 ## Theorems
 
@@ -89,12 +63,11 @@ target execution and CET enforcement are outside this result.
 With the verification modules on LEAN_PATH, run from the checkout.
 
 ```sh
-scripts/check-aeneas.sh /path/to/aeneas
+python3 scripts/check-crates-aeneas.py --format elf /path/to/aeneas x86-retpoline
 python3 verification/dyn_plt_x86_native.py --linker target/debug/bald-elf
 ```
 
-The first command checks the proofs and tests eight operand mutations
-through the projector independently of the graph pins. The second uses
+The first command checks the proofs and five mutations of the writer. The second uses
 the GNU flavor of Bald to build 16 DSOs with 1, 2, 29 and 257 imported
 functions in all four mark and IBT combinations. The driver obtains
 symbol indices by name, checks section sizes and dynamic tags, and
@@ -114,7 +87,7 @@ byte contract for the eager and lazy x86-64 retpolines in
 [bald-x86-retpoline](../crates/bald-x86-retpoline/src/lib.rs) and
 [the GNU TLS resolver](../crates/bald-output-dyn-tables/src/plt/tlsdesc.rs).
 These encodings are specified manually and compared with actual files.
-The ordinary writer's Aeneas projection above has a separate scope.
+The ordinary writer above has a separate proof.
 
 The proof reads the signed displacements out of the byte lists. Given
 representable displacements and an index below 2³¹, it recovers the GOT

@@ -5,7 +5,7 @@ import LinkKeyNumbering
 vacant branch, consuming one metadata slot. The final provider bits
 can be attached immediately since neither the comparison nor the
 ordinal key observes them. -/
-open Aeneas Aeneas.Std Result ArchiveProbe ArchiveProbe.bald_resolve_lazy_buffers
+open Aeneas Aeneas.Std Result ArchiveProbe ArchiveProbe.bald_resolve_lazy_shard ArchiveProbe.bald_resolve_lazy_buffers
 namespace LinkReference.Archive
 set_option maxHeartbeats 3600000
 

@@ -12,9 +12,9 @@ use rustc_hash::{FxHashMap, FxHashSet};
 /// by the cache's. A member is extracted for a name nothing before it
 /// defines, so none was for these; a changed object's new definition of
 /// one, as rustc's moving a generic instance between codegen units makes,
-/// extracts or drops no member.
-pub(crate) fn loose_definitions(shelf: &Shelf<'_, '_, '_>) -> FxHashSet<u64> {
-    let ahead = |key: &str| ahead(shelf.order, key);
+/// extracts or drops no member. Those of the objects `without` are left out.
+pub fn loose_definitions(shelf: &Shelf<'_, '_, '_>, without: &FxHashSet<&str>) -> FxHashSet<u64> {
+    let ahead = |key: &str| ahead(shelf.order, key) && !without.contains(key);
     let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
         (shelf.state.iter().flat_map(|s| &s.objects)).map(|o| (o.key.as_str(), o)).collect();
     // In a section: GNU ld extracts a member to define a common one.
@@ -79,6 +79,51 @@ pub fn still_requested(shelf: &Shelf<'_, '_, '_>, changed: &[Changed<'_>], edite
     asked
 }
 
+/// Whether an object the link loaded, or a changed one, asks strongly for one
+/// of `given_up`, names of definitions that go and that the image did not have
+/// (it left them out, unused), and none ahead of every archive defines it. In a
+/// section the link collects too, such a reference extracts a member.
+fn asked_afresh(
+    par: &bald_par::Par,
+    shelf: &Shelf<'_, '_, '_>,
+    changed: &[Changed<'_>],
+    mut given_up: FxHashSet<u64>,
+) -> bool {
+    let confirm = |name: &[u8]| bald_input_name::name_confirm(shelf.keys, name);
+    if given_up.is_empty() {
+        return false;
+    }
+    for c in changed {
+        for (i, symbol) in c.object.symbols.iter().enumerate() {
+            if symbol.binding() != STB_LOCAL && symbol.shndx != u32::from(SHN_UNDEF) {
+                given_up.remove(&confirm(c.object.symbol_name(i)));
+            }
+        }
+    }
+    if given_up.is_empty() {
+        return false;
+    }
+    let keys: FxHashSet<&str> = changed.iter().map(|c| c.key.as_str()).collect();
+    let placed: FxHashMap<&str, &bald_elf_replace_state::Object> =
+        (shelf.state.iter().flat_map(|s| &s.objects)).map(|o| (o.key.as_str(), o)).collect();
+    let recorded: Vec<_> = shelf.loaded.index.iter().collect();
+    let asks = |m: &&bald_input_types::GsymMeta| strong_reference(m) && given_up.contains(&m.c);
+    let current = |key: &[u8]| {
+        std::str::from_utf8(key).is_ok_and(|key| {
+            let key = bald_elf_replace_old::stable(key);
+            !keys.contains(key.as_str()) && !placed.contains_key(key.as_str())
+        })
+    };
+    let mut asked: FxHashSet<u64> = (par.into_iter(recorded))
+        .filter(|(key, entry)| entry.meta().iter().any(|m| asks(&m)) && current(key))
+        .flat_map_iter(|(_, entry)| entry.meta().iter().filter(asks).map(|m| m.c))
+        .collect();
+    let unchanged = placed.values().filter(|o| !keys.contains(o.key.as_str())).flat_map(|o| crate::strong_requests(o));
+    let named = unchanged.chain(changed.iter().flat_map(|c| crate::requests(&c.object))).map(confirm);
+    asked.extend(named.filter(|hash| given_up.contains(hash)));
+    !asked.is_empty() && !asked.is_subset(&loose_definitions(shelf, &keys))
+}
+
 /// Body edits keep their existing proof. A name no longer demanded strongly,
 /// or newly defined, can remove a member; a new lazy provider can add one.
 pub fn transitions<'s>(
@@ -88,7 +133,10 @@ pub fn transitions<'s>(
     changed: &[Changed<'_>],
     tables: &std::cell::OnceCell<Tables<'s>>,
 ) -> Result<(), String> {
-    let mut risky = FxHashSet::default();
+    if !shelf.context.lld() {
+        bald_elf_replace_thin_index::covers(shelf, changed)?;
+    }
+    let (mut risky, mut given_up) = (FxHashSet::default(), FxHashSet::default());
     // The names that members define newly, or objects behind the first archive: what comes first may be another member's.
     let ahead = |key: &str| ahead(shelf.order, key);
     let mut gained: FxHashSet<&[u8]> = FxHashSet::default();
@@ -104,6 +152,7 @@ pub fn transitions<'s>(
         })
         .collect();
     let (loose, still) = (std::cell::OnceCell::new(), std::cell::OnceCell::new());
+    let mut loses = false;
     // The names that a changed object defined and defines no more.
     let hash = |name: &[u8]| bald_input_name::name_confirm(shelf.keys, name);
     let lost = std::cell::LazyCell::new(|| {
@@ -150,13 +199,19 @@ pub fn transitions<'s>(
                 .flat_map(|entry| entry.meta().iter().filter(|m| m.flags & (1 << 20 | 256) != 0).map(|m| m.c))
                 .collect(),
         };
+        // How many names it defines that it had, to see whether it lost any without a look at each.
+        let mut stay = 0;
         for (i, symbol) in c.object.symbols.iter().enumerate() {
             let name = c.object.symbol_name(i);
-            if symbol.binding() != STB_LOCAL && symbol.in_section() && !c.old.globals.contains_key(name) {
+            let defined = symbol.binding() != STB_LOCAL && symbol.in_section();
+            if defined && c.old.globals.contains_key(name) {
+                stay += 1;
+            } else if defined {
                 let hash = bald_input_name::name_confirm(shelf.keys, name);
+                stay += usize::from(had.contains(&hash));
                 let behind = !ahead(&c.key);
                 if !had.contains(&hash)
-                    && (!loose.get_or_init(|| loose_definitions(shelf)).contains(&hash)
+                    && (!loose.get_or_init(|| loose_definitions(shelf, &FxHashSet::default())).contains(&hash)
                         || behind && lost.contains(&hash))
                 {
                     risky.insert(hash);
@@ -166,15 +221,27 @@ pub fn transitions<'s>(
                 }
             }
         }
-        // A member that defines a name no more can have been loaded for it.
-        if c.key.ends_with(')') {
+        let had_names = placed.map_or(0, |old| old.names.len()) + had.len();
+        loses |= stay < had_names;
+        // A member that defines a name no more can have been loaded for it,
+        // and whatever defines it no more kept another member out.
+        if c.old.was.is_none() || c.key.ends_with(')') {
             let symbols = c.object.symbols.iter().enumerate();
             let defined = symbols.filter(|(_, s)| s.binding() != STB_LOCAL && s.shndx != u32::from(SHN_UNDEF));
             let now: FxHashSet<u64> =
                 defined.map(|(i, _)| bald_input_name::name_confirm(shelf.keys, c.object.symbol_name(i))).collect();
             let placed = placed.iter().flat_map(|object| &object.names);
             let before = placed.map(|name| bald_input_name::name_confirm(shelf.keys, &name.name)).chain(had);
-            risky.extend(before.filter(|hash| !now.contains(hash)));
+            let gone: Vec<u64> = before.filter(|hash| !now.contains(hash)).collect();
+            // (One the image has is followed by its name.)
+            let held: FxHashSet<u64> = match gone.is_empty() {
+                true => FxHashSet::default(),
+                false => c.old.globals.keys().map(|n| bald_input_name::name_confirm(shelf.keys, n)).collect(),
+            };
+            given_up.extend(gone.iter().filter(|hash| !held.contains(hash)));
+            if c.key.ends_with(')') {
+                risky.extend(gone);
+            }
         }
         // What another object still asks for keeps extracting what it did,
         // from an object ahead of every archive as the dropped one was: one
@@ -206,6 +273,9 @@ pub fn transitions<'s>(
             );
         }
     }
+    if asked_afresh(par, shelf, changed, given_up) {
+        return Err("a definition that goes may have kept out an archive member that defines its name too".into());
+    }
     // A round that lays out more of the unchanged objects asks what the
     // one before did: the names at risk are the changed objects', and an
     // unchanged one is in the tables whether it is laid out again or not.
@@ -215,7 +285,10 @@ pub fn transitions<'s>(
         shelf.loaded.generation,
         &risky,
         edited.map(|c| c.key.as_str()),
-        || shelf.check_archive_demand::<false>(par, &risky, changed, tables),
+        || match bald_elf_replace_still_loaded::all(par, shelf, changed, &risky) {
+            true => Ok(()),
+            false => shelf.check_archive_demand::<false>(par, &risky, changed, tables),
+        },
     )?;
     let mut wanted = FxHashSet::default();
     for c in changed.iter().filter(|c| c.old.present.is_none()) {
@@ -264,6 +337,9 @@ pub fn transitions<'s>(
     // What asks for a name that another object has lost takes the first member that defines it now, too. (A copy beside
     // the ones there were has nothing more load.)
     wanted.extend(gained.into_iter().filter(|name| lost.contains(&hash(name))).map(<[u8]>::to_vec));
+    if loses && !lost.is_empty() && bald_elf_replace_still_loaded::next::defines(par, image, shelf, changed, &lost)? {
+        return Err("a name that goes is still asked for, and an unselected archive member defines it".into());
+    }
     if wanted.is_empty() {
         return Ok(());
     }
@@ -318,7 +394,7 @@ pub fn transitions<'s>(
 }
 
 /// The members the link selected or a patch has placed since, by their stable keys, and its regular archives.
-pub(crate) fn selected<'s>(
+pub fn selected<'s>(
     par: &bald_par::Par,
     shelf: &'s Shelf<'_, '_, '_>,
     changed: &[Changed<'_>],

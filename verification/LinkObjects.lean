@@ -1,6 +1,7 @@
 import LinkBuckets
 import LinkDefinitionIndex
 import LinkOnce
+import LinkSteady
 import IndexedList
 import DynScriptInsert
 import LinkScriptKeep
@@ -579,13 +580,16 @@ theorem singleGroups_sound {b : ByteArray} {f : FileInfo} (h : singleGroups b f 
   · rfl
   · exact absurd rfl (apart j i hj hi lt n there n here)
 
+/-- No section is in two groups, and no relocation changes a table of the object. Compilers write neither. -/
+def tidy (b : ByteArray) (f : FileInfo) : Bool := singleGroups b f && LinkReference.Edited.steady f
+
 def declarationTable (idx : Nat) (b : ByteArray) (mode : ReadMode) (f : FileInfo)
     (read : Nat × Symbol → ResultOf Declaration) : ResultOf Metadata := do
   let some strings := f.sections[sectionNames b]? | throw "missing section names"
   need (strings.kind == 3) "expected section name table"
   let groups ← (groupHeaders b f true).mapM (readGroup idx b f)
   let ordinary ← (groupHeaders b f false).mapM (readGroupAs 0 idx b f)
-  need (decide (f.symbols.size ≤ 2^32) && singleGroups b f) "symbol table too large, or a section in two groups"
+  need (decide (f.symbols.size ≤ 2^32) && tidy b f) "symbol table too large, a section in two groups, or a relocated table"
   need (if f.table == 0 then mode != .certificate && f.symbols.isEmpty &&
       f.sections.toList.all symbolIndependent
     else mode == .certificate || f.symbols[0]?.any (nullEntry b f)) "malformed STN_UNDEF"

@@ -16,30 +16,33 @@ def Of (u : SharedObject (σ := σ)) (file : SharedFile) (d : DsoSym) (i : Nat) 
   ∃ grows replaces align, u.enlarges_common d = ok grows ∧ u.displaces_common d = ok replaces ∧ u.copy_alignment d = ok align ∧
     (recorded d grows replaces align).is file file.symbols[i]! = true
 
-/-- The record is the definition of a version: an empty absolute symbol, whose name is its version, or that with the version behind an `@`. -/
-structure Marks (d : DsoSym) (n : String) : Prop where
+/-- The record is the definition of a version of the file: an empty absolute symbol, whose name is its version, or that with the version behind an `@`.
+The reference leaves it out. A name that is none of `file.versions` does not get one. -/
+structure Marks (file : SharedFile) (d : DsoSym) (n : String) : Prop where
+  defined_ : ∃ v ∈ file.versions, n = v ∨ n = v ++ "@" ++ v
   absolute : d.shndx = 0xfff1#u16
   data : d.sym_type.val = 1
   empty : d.size.val = 0
   named : ∃ v, d.version = some v ∧ (n = letters v.val ∨ n = letters v.val ++ "@" ++ letters v.val)
 
 omit [Calls σ] in
-theorem marks_of {d : DsoSym} {grows replaces align n} (h : (recorded d grows replaces align).marker n = true) : Marks d n := by
+theorem marks_of {file : SharedFile} {d : DsoSym} {grows replaces align n} (defined_ : ∃ v ∈ file.versions, n = v ∨ n = v ++ "@" ++ v)
+    (h : (recorded d grows replaces align).marker n = true) : Marks file d n := by
   unfold SystemLink.Stages.LibrarySymbol.marker recorded at h
   simp only [Bool.and_eq_true,beq_iff_eq,Option.any_map,Option.any_eq_true,Bool.or_eq_true] at h
   obtain ⟨⟨⟨abs,kind⟩,size⟩,v,is,named⟩ := h
-  exact ⟨UScalar.eq_of_val_eq abs,kind,size,v,is,named⟩
+  exact ⟨defined_,UScalar.eq_of_val_eq abs,kind,size,v,is,named⟩
 
 /-- What a lookup in one library gives. -/
 theorem looked_up {u : SharedObject (σ := σ)} {file : SharedFile} (looks : Looks u file) {k : Slice Std.U8} (clean : 0#u8 ∉ k.val) (single : doubled k.val = none)
     {o : Outlook} (free : letters k.val ∉ o.supplied) :
     (u.definition k = ok none ∧ file.supplier o (letters k.val) = none) ∨
-      ∃ d, u.definition k = ok (some d) ∧ (Marks d (letters k.val) ∨ ∃ i, file.supplier o (letters k.val) = some i ∧ Of u file d i) := by
+      ∃ d, u.definition k = ok (some d) ∧ (Marks file d (letters k.val) ∨ ∃ i, file.supplier o (letters k.val) = some i ∧ Of u file d i) := by
   have first := supplier_first o file free
-  rcases looks k clean single with ⟨no,none_⟩ | ⟨d,g,r,a,is,hg,hr,ha,mark | ⟨y,own,same_⟩⟩
+  rcases looks k clean single with ⟨no,none_⟩ | ⟨d,g,r,a,is,hg,hr,ha,⟨mark,own⟩ | ⟨y,own,same_⟩⟩
   · rw [none_] at first
     exact .inl ⟨no,Option.map_eq_none_iff.mp first⟩
-  · exact .inr ⟨d,is,.inl (marks_of mark)⟩
+  · exact .inr ⟨d,is,.inl (marks_of own mark)⟩
   · rw [own] at first
     obtain ⟨i,at_,rfl⟩ := Option.map_eq_some_iff.mp first
     exact .inr ⟨d,is,.inr ⟨i,at_,g,r,a,hg,hr,ha,same_⟩⟩
@@ -54,7 +57,7 @@ theorem first_provider {K T I : Type} (into : core.iter.traits.collect.IntoItera
     (first_definition into dsos k = ok none ∧ ∀ file ∈ files, file.supplier o (letters k.val) = none) ∨
       ∃ n x file d, xs[n]? = some x ∧ files[n]? = some file ∧ first_definition into dsos k = ok (some (x.1,d)) ∧
         (∀ file' ∈ files.take n, file'.supplier o (letters k.val) = none) ∧
-        (Marks d (letters k.val) ∨ ∃ i, file.supplier o (letters k.val) = some i ∧ Of x.2 file d i) := by
+        (Marks file d (letters k.val) ∨ ∃ i, file.supplier o (letters k.val) = some i ∧ Of x.2 file d i) := by
   classical
   let found (u : SharedObject (σ := σ)) : Option DsoSym := if h : ∃ d, u.definition k = ok (some d) then some h.choose else none
   have none_ {u : SharedObject (σ := σ)} (h : u.definition k = ok none) : found u = none :=

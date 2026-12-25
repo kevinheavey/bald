@@ -194,6 +194,47 @@ pub fn share_stubs(
     }
 }
 
+/// Give the global names that no file mentions the slot of their IFUNC, if that is in `direct`, and
+/// add them there. A library can ask for such a name, and has to find the address of the others.
+pub fn add_unused_names(
+    iplt: &mut IpltTable,
+    (files, resolution): (&[FileRef<'_>], &Resolution<'_>),
+    direct: &mut FxHashSet<bald_got_key::GotTarget>,
+) {
+    let places: FxHashMap<ResolverPlace, IpltSlotId> = direct
+        .iter()
+        .filter_map(|&target| Some((resolver_place(files, resolution, target)?, iplt.slots[&target])))
+        .collect();
+    let mut add = |id: GlobalId| {
+        let target = bald_got_key::GotTarget::global(id);
+        if let Some(place) = resolver_place(files, resolution, target)
+            && let Some(&slot) = places.get(&place)
+            && !iplt.slots.contains_key(&target)
+        {
+            iplt.slots.insert(target, slot);
+            direct.insert(target);
+        }
+    };
+    let used: FxHashSet<FileId> = places.keys().map(|place| place.0).collect();
+    for file in used {
+        let object = files[file.index()];
+        for (symbol, &id) in
+            object.symbols[object.first_global..].iter().zip(resolution.file_globals[file.index()].iter())
+        {
+            if symbol.sym_type() == bald_elf_types::STT_GNU_IFUNC {
+                add(id);
+            }
+        }
+    }
+    // Names of `--defsym` have the place of the name that they stand for.
+    resolution.defsym_aliases.iter().copied().for_each(&mut add);
+    for symbol in &resolution.script_symbols {
+        if symbol.sym_type == bald_elf_types::STT_GNU_IFUNC {
+            add(symbol.global);
+        }
+    }
+}
+
 /// Publish fixed GNU x86-64 direct-address facts without changing resolver
 /// flags. Call after `canonicalize`: these demands do not require its global walk.
 pub fn retain_direct(iplt: &mut IpltTable, direct: FxHashSet<bald_got_key::GotTarget>) {

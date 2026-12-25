@@ -1,11 +1,12 @@
 use anyhow::Result;
 use bald_coff::CoffObject;
 use bald_coff_archive::{IMPORT_TYPE_CODE, ShortImport};
-use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId};
+use bald_coff_types::{IMAGE_SYM_CLASS_STATIC, IMAGE_SYM_CLASS_WEAK_EXTERNAL, SymbolId};
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 use bald_pe_local_rvas::Locals;
 use bald_pe_locations::{Locations, References, Site};
 use bald_pe_names::set::NameSet;
+use bald_pe_placements::Placements;
 use bald_pe_resolve_target::{DiscardedLocal, RelocTargetContext, resolve_name, resolve_target};
 use bald_pe_write_prepare::Prepared;
 use bstr::BString;
@@ -293,21 +294,16 @@ fn unresolved<'a>(
     };
     let gone_symbols = |object_index: usize, object: &'a CoffObject<'a>| {
         let any = collected && prepared.placements[object_index].any_collected();
-        let named = any.then(|| object.named_symbols()).into_iter().flatten();
-        named
-            .filter(move |&(index, symbol)| match symbol.storage_class {
-                IMAGE_SYM_CLASS_EXTERNAL => gone(object_index, symbol),
-                // A weak external stands for its static default, whose
-                // own name says nothing.
-                IMAGE_SYM_CLASS_WEAK_EXTERNAL => object
-                    .weak_fallback_index(SymbolId::from_usize_unchecked(index))
-                    .and_then(|default| object.symbols.get(default.index()))
-                    .is_some_and(|default| {
-                        default.storage_class == IMAGE_SYM_CLASS_STATIC && gone(object_index, default)
-                    }),
-                _ => false,
-            })
-            .map(|(index, _)| index)
+        let external = prepared.externals.objects[object_index].collected.iter().map(|&(symbol, _)| symbol);
+        // A weak external stands for its static default, whose own name says
+        // nothing.
+        let weaks = object.symbol_index().weaks.iter().copied().filter(move |&index| {
+            object
+                .weak_fallback_index(SymbolId::from_u32(index))
+                .and_then(|default| object.symbols.get(default.index()))
+                .is_some_and(|default| default.storage_class == IMAGE_SYM_CLASS_STATIC && gone(object_index, default))
+        });
+        any.then(|| external.chain(weaks).map(|symbol| symbol as usize)).into_iter().flatten()
     };
     let collected_names =
         if collected { NameSet::of_symbols(par, objects, table, gone_symbols) } else { NameSet::default() };
@@ -321,7 +317,7 @@ fn unresolved<'a>(
             let ids = table.and_then(|table| object.name_ids(table.table()));
             // Collected sections matter only to lld-link's report.
             let placements = &prepared.placements[object_index];
-            let every = if collected && placements.any_collected() { &placements[..] } else { &[] };
+            let every = if collected && placements.any_collected() { placements } else { Placements::NONE };
             let kept = placements.kept().filter(|_| every.is_empty());
             for (section, placement) in every.iter().enumerate().chain(kept) {
                 let scanned =
@@ -382,34 +378,20 @@ fn unresolved<'a>(
     if collected {
         let library = collected_imports();
         let context = symbols.name_context(prepared, library);
-        let undefined: Vec<Vec<&[u8]>> = par
-            .iter(objects)
-            .map(|object| {
-                // A definition found by name ID resolves the name.
-                let ids = symbols.definitions.id_table().and_then(|table| object.name_ids(table));
-                let defined = |index: usize, name: &[u8]| {
-                    let id = ids.and_then(|ids| ids.get(index)).copied().filter(|&id| id != u32::MAX);
-                    id.is_some_and(|id| symbols.definitions.get_at(Some(id as usize), name).is_some())
-                };
-                (object.symbol_index().undefined.iter())
-                    .map(|&index| (index as usize, object.symbol_name(&object.symbols[index as usize])))
-                    .filter(|&(index, name)| !defined(index, name))
-                    .map(|(_, name)| name)
-                    .filter(|name| {
-                        !collected_names.contains(name)
-                            && resolve_name(name, &context, || None).is_err()
-                            && !reaches_collected(name, prepared, &collected_names)
-                    })
-                    .collect()
+        // Those that nothing defines, in input order.
+        let externals = &prepared.externals;
+        let undefined: Vec<Option<(&[u8], usize)>> = (par.iter(&externals.undefined(par)))
+            .map(|&(id, object_index, symbol)| {
+                let object = &objects[object_index];
+                let name = object.symbol_name(&object.symbols[symbol]);
+                let unresolved = symbols.definitions.get_at(externals.table_id(id), name).is_none()
+                    && !collected_names.contains(name)
+                    && resolve_name(name, &context, || None).is_err()
+                    && !reaches_collected(name, prepared, &collected_names);
+                unresolved.then_some((name, object_index))
             })
             .collect();
-        for (object_index, names) in undefined.into_iter().enumerate() {
-            for name in names {
-                if seen.insert(name) {
-                    missing.push((name, object_index));
-                }
-            }
-        }
+        missing.extend(undefined.into_iter().flatten().filter(|&(name, _)| seen.insert(name)));
         if !prepared.blocked_anti_aliases.is_empty() {
             // The weak record itself is a reference in lld-link. A strong
             // definition still breaks the chain if /OPT:REF collected it.

@@ -2,7 +2,8 @@
 
 pub mod entry;
 
-use bald_elf_replace_elf::{Elf, Symbol, span};
+use bald_elf_replace_elf::{Symbol, span};
+use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -30,8 +31,9 @@ pub fn identical(
     section: usize,
     symbol: &Symbol,
     other: &Symbol,
-    output: &Elf<'_>,
+    image: &Image<'_>,
 ) -> bool {
+    let output = &image.elf;
     let mine = object.elf.bytes(section).and_then(|bytes| span(bytes, symbol.value, symbol.size));
     let theirs = output.offset_of(other.value).and_then(|at| span(output.data, at, other.size));
     let align = object.elf.sections.get(section).map_or(1, |section| section.align.max(1));
@@ -41,12 +43,43 @@ pub fn identical(
         && mine.is_some()
         && mine == theirs
         && object.relocations_of(par, section).is_empty()
+        && !loader_changes(par, image, other, false)
 }
 
-/// How the image resolves a copy's relocations: the machine's relocation
-/// for a symbol's address in a word, and the address the image gives a
-/// global name, if it gives one.
-pub type Resolution<'r> = (u32, &'r dyn Fn(&[u8]) -> Option<u64>);
+/// Whether the loader puts something into the image's `other` that the file
+/// does not show. A null pointer's bytes are then not the image's pointer:
+/// the word of a symbolic relocation holds its addend alone, and so may that
+/// of a relative one (`--no-apply-dynamic-relocs`), unless `shown` says that
+/// `other` holds an address.
+fn loader_changes(par: &bald_par::Par, image: &Image<'_>, other: &Symbol, shown: bool) -> bool {
+    let writable = |section: &bald_elf_replace_elf::Section| section.flags & bald_elf_types::SHF_WRITE != 0;
+    if image.dynamic.is_none() || !image.elf.sections.get(other.shndx as usize).is_none_or(writable) {
+        return false;
+    }
+    let relative = image.machine.map_or(0, |machine| machine.kinds().relative);
+    let within = |at: u64| at < other.value.saturating_add(other.size) && at.saturating_add(8) > other.value;
+    if image.dynamic_relocations(par).iter().any(|rela| rela.kind != relative && within(rela.offset))
+        || image.indirect(par).iter().any(|&(_, slot)| within(slot))
+    {
+        return true;
+    }
+    let word = |at: u64| {
+        let bytes = image.elf.offset_of(at).and_then(|at| span(image.elf.data, at, 8))?;
+        Some(u64::from_le_bytes(bytes.try_into().ok()?))
+    };
+    let mut words = (other.value.next_multiple_of(8)..other.value.saturating_add(other.size)).step_by(8);
+    // (Every relative record is read only for a copy that may be a null pointer.)
+    !shown
+        && words.any(|at| word(at) == Some(0))
+        && image.rela_dyn_in(Some(par)).is_some_and(|(_, records)| {
+            let hidden = |rela: &bald_elf_replace_elf::Rela| word(rela.offset) != Some(rela.addend as u64);
+            records.iter().any(|rela| rela.kind == relative && within(rela.offset) && hidden(rela))
+        })
+}
+
+/// How a copy's relocations are resolved: the image, and the address it
+/// gives a global name, if it gives one.
+pub type Resolution<'r, 'a> = (&'r Image<'a>, &'r dyn Fn(&[u8]) -> Option<u64>);
 
 /// [`identical`], or a copy whose relocations each put the address of a
 /// name it does not define into a word, as the `DW.ref` words a C++ unit
@@ -62,12 +95,14 @@ pub fn identical_resolved(
     section: usize,
     symbol: &Symbol,
     other: &Symbol,
-    output: &Elf<'_>,
-    (absolute, address): Resolution<'_>,
+    (image, address): Resolution<'_, '_>,
 ) -> bool {
+    let output = &image.elf;
+    // The machine's relocation for a symbol's address in a word.
+    let absolute = image.machine.map_or(0, |machine| machine.kinds().symbolic);
     let mut relocations = object.relocations_of(par, section);
     if relocations.is_empty() {
-        return identical(par, object, section, symbol, other, output);
+        return identical(par, object, section, symbol, other, image);
     }
     let end = symbol.value.saturating_add(symbol.size);
     relocations.retain(|rela| rela.offset < end && rela.offset.saturating_add(8) > symbol.value);
@@ -87,15 +122,18 @@ pub fn identical_resolved(
         let value = address(object.symbol_name(rela.sym as usize))?.wrapping_add_signed(rela.addend);
         Some((at, value))
     };
+    let mut shown = false;
     for rela in &relocations {
         let Some((at, value)) = resolved(rela) else { return false };
         let Some(word) = mine.get_mut(at..at.saturating_add(8)) else { return false };
         word.copy_from_slice(&value.to_le_bytes());
+        shown |= value != 0;
     }
     symbol.size != 0
         && symbol.size == other.size
         && other.value.wrapping_sub(symbol.value).is_multiple_of(align)
         && theirs == Some(mine.as_slice())
+        && !loader_changes(par, image, other, shown)
 }
 
 /// A new strong function collides with the image's default-visibility weak function.
@@ -282,16 +320,21 @@ impl<'a> Told<'a> {
 /// An object's place in the link, where it is known.
 pub type Place<'p, T> = &'p dyn Fn(ObjectIndex) -> Option<T>;
 
+/// Tells something of a COMDAT group of an object, by its index there.
+pub type OfGroup<'p> = &'p dyn Fn(ObjectIndex, usize) -> bool;
+
 /// Give each COMDAT group the `edited` objects have to the first of them and
 /// of the owner `kept_groups` has for it. The order they are listed in is
 /// not the link's: an archive member has no command-line place, and the full
 /// link's order, as the cache records it, tells two copies apart then.
 /// Keeping a copy without knowing it is the earliest would keep one a full
 /// link drops. A group an object the patch leaves alone holds (`elsewhere`)
-/// has none: every copy here is dropped, whatever their order.
+/// has none: every copy here is dropped, whatever their order. A copy that
+/// is `behind` one of such an object, equal to the owner's, leaves the group
+/// to the owner, though it comes before that.
 pub fn first_copies<'o, 'a: 'o>(
     edited: impl Iterator<Item = (ObjectIndex, &'o Object<'a>)>,
-    elsewhere: &dyn Fn(ObjectIndex, usize) -> bool,
+    (elsewhere, behind): (OfGroup<'_>, OfGroup<'_>),
     (order, recorded): (Place<'_, LinkOrder>, Place<'_, u64>),
     kept_groups: &mut FxHashMap<&'a [u8], ObjectIndex>,
 ) -> Result<(), &'static str> {
@@ -301,7 +344,7 @@ pub fn first_copies<'o, 'a: 'o>(
                 continue;
             }
             let owner = kept_groups.entry(group.signature).or_insert(here);
-            if *owner == here {
+            if *owner == here || behind(here, at) {
                 continue;
             }
             let earlier = match order(here).zip(order(*owner)) {

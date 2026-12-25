@@ -12,7 +12,7 @@ inductive V where
   | dirtyArgs | ranges | keep | unitArgs | unit | publish | mapped
   | digest | digests | slice | noted | replay | warnings | messages | warningArgs | replayed
   | committed | loaded | files | predicate | measured | recent | hint | label | phase | ok | used
-  | failure | sink | message | shown | desc | format | text | written | none
+  | working | settled | failure | sink | message | shown | desc | format | text | written | none
   deriving DecidableEq, Repr
 
 def place (e : Env V) : String → Option V
@@ -20,8 +20,9 @@ def place (e : Env V) : String → Option V
     takeAs (e.lookup "_3") .verdict .plan
   | "(_67 as variant core::result::Result::Ok)._0" => takeAs (e.lookup "_67") .installed .ranges
   | "(_67 as variant core::result::Result::Err)._0" => takeAs (e.lookup "_67") .installed .failure
-  | "(_88 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_88") .digests .digest
+  | "(_90 as variant core::option::Option::Some)._0" => takeAs (e.lookup "_90") .digests .digest
   | "_1._0" => takeAs (e.lookup "_1") .keep .ranges
+  | "(*_1._0)" => takeAs (e.lookup "_1") .install .cache
   | "_2.0" => do
     match ← e.lookup "_2" with
     | .dirtyArgs => some .ranges
@@ -39,6 +40,8 @@ def call (name : String) (xs : List V) : Option V :=
   | "bald_input_cache_state::{bald_input_cache_state::CacheRead<'link>}::cache_path",[.read] => some .beside
   | "bald_output_patch::patch_output_beside",[.par,.path,.output,.tx,.mode,.beside,.proved] => some .patched
   | "core::result::{core::result::Result<T, E>}::and_then",[.patched,.install] => some .installed
+  | "bald_output_io::{bald_output_io::OutputTransaction}::resolve",[.tx,.path] => some .working
+  | "bald_input_cache_store::settle_written",[.cache,.working] => some .settled
   | "bald_output_io::{bald_output_io::OutputTransaction}::publish",[.tx,.par] => some .publish
   | "core::result::{core::result::Result<T, E>}::map",[.publish,.keep] => some .mapped
   | "core::result::{core::result::Result<T, E>}::is_err",[.installed] => some .error
@@ -66,7 +69,7 @@ def closure (ty : String) (name : String) (v : V) : Option V := do
 def pack (ty : String) (variant : Option Nat) (xs : List V) : Option V :=
   match variant,xs with
   | none,[.diagnostics] => closure ty "{closure}" .replay
-  | none,[.tx,.par] => closure ty "{closure#2}" .install
+  | none,[.cache,.tx,.path,.par] => closure ty "{closure#2}" .install
   | none,[.ranges] => closure ty "{closure#2}::{closure}" .keep
   | none,[.cache] => closure ty "{closure#1}" .proved
   | none,[.files] => closure ty "{closure#3}" .predicate
@@ -80,12 +83,13 @@ def pack (ty : String) (variant : Option Nat) (xs : List V) : Option V :=
 
 def eval (e : Env V) : Rhs → Option V
   | .use a => arg e a
-  | .other "&(*_1._0)" => takeAs (e.lookup "_1") .install .tx
-  | .other "&(*_1._1)" => takeAs (e.lookup "_1") .install .par
+  | .other "&(*_1._1)" => takeAs (e.lookup "_1") .install .tx
+  | .other "&(*_1._2) with_metadata(read _1._2.metadata)" => takeAs (e.lookup "_1") .install .path
+  | .other "&(*_1._3)" => takeAs (e.lookup "_1") .install .par
   | .other "&_61.output" => takeAs (e.lookup "_61") .plan .output
   | .other "&_61.cache.warnings" => takeAs (e.lookup "_61") .plan .warnings
   | .other "&_61.output.files" => takeAs (e.lookup "_61") .plan .files
-  | .other "&(*_134.0)" => takeAs (e.lookup "_134") .message .failure
+  | .other "&(*_136.0)" => takeAs (e.lookup "_136") .message .failure
   | .other "&bald_fast_relink::complete_fast_relink_mode::{promoted_const#3} with_metadata(const 10usize)" =>
     some .label
   | .other s => do e.lookup (← borrowed s <|> unsized s)
@@ -99,7 +103,7 @@ def eval (e : Env V) : Rhs → Option V
   | _ => none
 
 def machine : Machine V := ⟨eval,fun v => match v with
-  | .patched | .installed | .publish | .mapped | .discarded | .digests | .noted
+  | .patched | .installed | .settled | .publish | .mapped | .discarded | .digests | .noted
   | .replayed | .committed | .hint | .phase | .written => true
   | _ => false⟩
 

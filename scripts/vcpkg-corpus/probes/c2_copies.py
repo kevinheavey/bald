@@ -65,14 +65,17 @@ def main():
         for n, storage in enumerate(storages, 1):
             units.append(f"case{i}_{n}.c")
             Path(units[-1]).write_text(WALK.format(storage=storage, n=n, public="" if storage else "_public"))
-        for how in (("/O2",), ("/O2", "/Gy-"), ("/O1",)):
+        for j, how in enumerate((("/O2",), ("/O2", "/Gy-"), ("/O1",))):
             code, out = run("cl", "/nologo", "/c", "/GL", "/MD", "/Z7", "/D_CRT_SECURE_NO_WARNINGS", *how, "main.c", *units)
             print(f"{case}, {' '.join(how)}:", *(out if code else ()))
-            rows = {}
+            objects, rows = ["main.obj", *(u.replace(".c", ".obj") for u in units)], {}
+            # C2's object, to look at: an incremental link keeps it.
+            run(linkers["link"], "/nologo", "/ltcg:incremental", "/debug", "/opt:ref", f"/ltcgout:{i}{j}.iobj", f"/out:{i}{j}.exe",
+                f"/pdb:{i}{j}.pdb", *objects)
             for name, linker in linkers.items():
-                exe = HERE / f"{name}.exe"
+                exe = HERE / f"{i}{j}{name}.exe"
                 code, out = run(linker, "/nologo", "/ltcg", "/debug", "/opt:ref", "/opt:icf", "/incremental:no", f"/out:{exe}",
-                                f"/pdb:{exe.with_suffix('.pdb')}", "main.obj", *(u.replace(".c", ".obj") for u in units))
+                                f"/pdb:{exe.with_suffix('.pdb')}", *objects)
                 print(f"    {name}: {code}", *out[:4])
                 failed += code != 0
                 if code == 0:

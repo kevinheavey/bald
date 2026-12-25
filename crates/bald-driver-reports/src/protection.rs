@@ -249,10 +249,33 @@ fn ascii_name(path: &Path) -> Option<std::ffi::OsString> {
     path.file_name().filter(|name| name.as_encoded_bytes().is_ascii()).map(ToOwned::to_owned)
 }
 
-/// `inputs` by the directory they are in, each once, in parallel.
-fn by_directory<'a>(par: &bald_par::Par, inputs: &[&'a Path]) -> Vec<(&'a Path, Vec<&'a Path>)> {
+type Directory<'a> = (&'a Path, Vec<&'a Path>);
+
+/// `inputs`, with their directories, by directory and each once. They count as the same if spelled the same: equal paths
+/// of another spelling are checked again.
+fn grouped<'a>(inputs: impl Iterator<Item = (&'a Path, &'a Path)>) -> impl Iterator<Item = Directory<'a>> {
+    let mut directories = rustc_hash::FxHashMap::<&[u8], Directory<'a>>::default();
+    let mut seen = rustc_hash::FxHashSet::default();
+    for (parent, input) in inputs {
+        if seen.insert(input.as_os_str().as_encoded_bytes()) {
+            let key = parent.as_os_str().as_encoded_bytes();
+            directories.entry(key).or_insert_with(|| (parent, Vec::new())).1.push(input);
+        }
+    }
+    directories.into_values()
+}
+
+/// `inputs` by the directory they are in, each once: many of them in parallel.
+fn by_directory<'a>(par: &bald_par::Par, inputs: &[&'a Path]) -> Vec<Directory<'a>> {
     use rayon::prelude::*;
     const SHARDS: usize = 16;
+    // The image is published outside the link's pool, where anything parallel starts Rayon's global one: a thread for
+    // each CPU, which costs far more than so few inputs.
+    const FEW: usize = 4096;
+    let parent = |input: &'a Path| input.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    if inputs.len() <= FEW {
+        return grouped(inputs.iter().map(|&input| (parent(input), input))).collect();
+    }
     let hash = |path: &Path| {
         use std::hash::Hasher as _;
         let mut hasher = rustc_hash::FxHasher::default();
@@ -263,25 +286,14 @@ fn by_directory<'a>(par: &bald_par::Par, inputs: &[&'a Path]) -> Vec<(&'a Path, 
         .map(|inputs| {
             let mut shards: [Vec<_>; SHARDS] = std::array::from_fn(|_| Vec::new());
             for &input in inputs {
-                let parent = input.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+                let parent = parent(input);
                 shards[(hash(parent) >> 60) as usize % SHARDS].push((parent, input));
             }
             shards
         })
         .collect();
     par.into_iter(0..SHARDS)
-        .flat_map_iter(|shard| {
-            // Spelled the same: equal paths of another spelling are checked again.
-            let mut directories = rustc_hash::FxHashMap::<&[u8], (&'a Path, Vec<&'a Path>)>::default();
-            let mut seen = rustc_hash::FxHashSet::default();
-            for &(parent, input) in chunks.iter().flat_map(|shards| &shards[shard]) {
-                if seen.insert(input.as_os_str().as_encoded_bytes()) {
-                    let key = parent.as_os_str().as_encoded_bytes();
-                    directories.entry(key).or_insert_with(|| (parent, Vec::new())).1.push(input);
-                }
-            }
-            directories.into_values()
-        })
+        .flat_map_iter(|shard| grouped(chunks.iter().flat_map(move |shards| shards[shard].iter().copied())))
         .collect()
 }
 
@@ -323,6 +335,31 @@ fn find_in_directories<'a>(
         return directories.into_iter().find_map(check);
     }
     par.into_iter(directories).find_map_any(check)
+}
+
+#[cfg(test)]
+mod tests {
+    #[expect(clippy::disallowed_methods, reason = "test entry point for grouping the inputs")]
+    #[test]
+    fn few_and_many_inputs_group_alike() {
+        let paths: Vec<String> =
+            (0..5000).map(|i| format!("d{}/{}.o", i % 90, i % 2500)).chain(["x.o".into()]).collect();
+        let group = |inputs: &[&str]| {
+            let inputs: Vec<_> = inputs.iter().map(std::path::Path::new).collect();
+            let mut groups = bald_par::Par::enter(|par| super::by_directory(par, &inputs));
+            groups.iter_mut().for_each(|(_, inputs)| inputs.sort());
+            groups.sort();
+            groups.into_iter().map(|(dir, inputs)| (dir.to_owned(), inputs.len())).collect::<Vec<_>>()
+        };
+        let all: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let distinct = std::collections::BTreeSet::from_iter(all.iter().copied());
+        let many = group(&all);
+        assert_eq!(many.iter().map(|(_, count)| count).sum::<usize>(), distinct.len());
+        let once: Vec<&str> = all.iter().copied().take(4000).collect();
+        let twice: Vec<&str> = once.iter().chain(&once).copied().collect();
+        assert_eq!(group(&once), group(&twice));
+        assert_eq!(many[0], (".".into(), 1));
+    }
 }
 
 #[cfg(all(test, windows))]

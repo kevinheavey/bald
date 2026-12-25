@@ -7072,28 +7072,31 @@ Tried on Helix and not kept:
   fifth of the page faults, but ruff 93 ms against 87 and rust-analyzer 218
   against 203 (forced fallbacks).
 
-### Thirteen programs (Ryzen 9 7950X3D, 2026-12-24)
+### Thirteen programs (Ryzen 9 7950X3D, 95152fea41, 2026-12-25)
 
 Default links against `--no-incremental --cache=0` over real commits, Cargo
 projects at Cargo's output paths. Every arm's check output agreed at every
-step. "Served" links did not link in full.
+step. "Served" links did not link in full; the last two columns are their
+medians, and those of the full links at the same steps.
 
-| program | links | default | full | served |
-|---|---:|---:|---:|---:|
-| ruff | 100 | 3.94 s | 8.28 s | 79 |
-| typst | 26 | 5.67 s | 7.63 s | 13 |
-| rust-analyzer | 100 | 15.87 s | 19.60 s | 53 |
-| ripgrep | 90 | 2.58 s | 2.74 s | 60 |
-| Wild | 60 | 9.21 s | 9.52 s | 8 |
-| curl (C) | 73 | 0.76 s | 0.76 s | 60 |
-| uv | 48 | 10.42 s | 10.22 s | 15 |
-| Helix | 60 | 9.83 s | 9.63 s | 15 |
-| Nushell | 56 | 24.31 s | 23.62 s | 7 |
-| Zed | 25 | 22.79 s | 21.37 s | 0 |
-| llama.cpp (C++) | 60 | 4.04 s | 3.72 s | 1 |
-| CMake (C++) | 53 | 4.29 s | 3.75 s | 8 |
-| LLVM `opt` (C++), before the fix below | 40 | 14.99 s | 13.32 s | 0 |
-| LLVM `opt`, after | 40 | 5.29 s | 13.41 s | 36 |
+| program | links | default | full | | Wild | served | default | full |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| LLVM `opt` (C++) | 40 | 6.00 s | 13.19 s | -55% | 19.83 s | 35 | 98 ms | 325 ms |
+| ruff | 100 | 4.02 s | 8.19 s | -51% | 11.28 s | 78 | 14 ms | 82 ms |
+| typst | 91 | 20.93 s | 26.94 s | -22% | 51.29 s | 46 | 135 ms | 296 ms |
+| rust-analyzer | 100 | 16.27 s | 19.38 s | -16% | 28.14 s | 49 | 72 ms | 193 ms |
+| ripgrep | 90 | 2.66 s | 2.79 s | -5% | 4.73 s | 60 | 26 ms | 31 ms |
+| Wild | 60 | 9.04 s | 9.48 s | -5% | 16.60 s | 8 | 61 ms | 159 ms |
+| Helix | 60 | 9.71 s | 9.62 s | +1% | 14.85 s | 15 | 98 ms | 162 ms |
+| curl (C) | 73 | 0.78 s | 0.77 s | +1% | 0.95 s | 62 | 10 ms | 11 ms |
+| Nushell | 56 | 23.99 s | 23.56 s | +2% | 37.89 s | 7 | 141 ms | 416 ms |
+| uv | 48 | 11.09 s | 10.54 s | +5% | 12.28 s | 13 | 148 ms | 214 ms |
+| Zed | 25 | 23.04 s | 21.34 s | +8% | 24.68 s | 2 | 480 ms | 836 ms |
+| llama.cpp (C++) | 60 | 4.14 s | 3.70 s | +12% | 5.08 s | 2 | 26 ms | 61 ms |
+| CMake (C++) | 53 | 4.35 s | 3.79 s | +15% | 5.03 s | 8 | 90 ms | 72 ms |
+
+At 4bb7a21a56, before the change below, LLVM's default links took 14.97 s
+and none was served.
 
 **LLVM's weak pointer.** `abi-breaking.h` gives nearly every object a weak
 hidden `VerifyEnableABIBreakingChecks`, a pointer to a flag. Every attempt
@@ -10679,3 +10682,100 @@ state of the machine, so compare only within a row.
   against Mold's 0.72) and planning (1.1 s against 0.67). Planning moves 120 GB
   against 73: each pass goes over all external symbols again, where Mold
   resolves each name once.
+
+### Sixth round (2026-12-25)
+
+Medians of interleaved rounds, before and after this round:
+
+| Workload | Before | After | Mold 3.1.0 |
+| --- | --- | --- | --- |
+| Debug Clang | 1,125 ms | 990 ms | 1,220 ms |
+| Chromium | 4,680 ms | 4,300 ms | 5,100 to 5,500 ms |
+| Godot | 510 ms | 480 ms | 565 ms |
+| Chromium, `/debug:none` | 2,470 ms | 1,960 ms | 1,370 ms |
+| Debug Clang, `/debug:none` | 800 ms | 720 ms | 590 ms |
+| Godot, `/debug:none` | 285 ms | 260 ms | 253 ms |
+
+- **Planning is bound by memory, not by threads.** Its phases take as long on
+  32 workers as on 16 while keeping all of them busy: they miss the last cache
+  at 30 to 45 GB/s, which with write-backs is what this machine has. So a
+  phase takes about 25 ms for each GB, and `longest_lat_cache.miss` samples by
+  source line show what to change.
+- **One pass gathers what the external symbols define and refer to**
+  (`bald-pe-externals`): the definitions the image keeps, and by name ID the
+  first of them and the first reference. Nine passes read all 8.2 million of
+  Chromium's for that, a cache line each. Of those only 1.7 million define
+  something in the image.
+- An object's externals are together in memory, with their sections and
+  values; COMDAT section definitions are noted as the symbols are read; and
+  the four in five sections that lost to other copies have no placement.
+- **GC reads the relocations of reached sections only**, and resolves each
+  name for the first reference to it. It built the graph of all sections
+  before. On Chromium that took 145 ms, and takes 65 now.
+- **What a walk of archive members changes is mostly known beforehand.** Only a
+  name's first definition and first reference matter, so the others are left
+  out in parallel; and members parsed ahead get their name IDs and queue
+  entries by every worker. The walk's serial time is a third.
+- **A PDB's modules are built beside the image**, whose addresses they need but
+  not its contents: they take the one thread that writes them longest.
+- **The bound on huge pages has to come before the advice.** After a change that
+  priced the inputs later, the whole heap was advised without a bound: 7% of
+  Debug Clang.
+- Input lengths come from `fstat` before the first read. Reading 4 KiB of
+  every file to find out that it is larger took a third of `pe-load`.
+- No gain: 20 to 32 workers for the link's pool, with or without debug
+  information; two to eight threads that write the PDB through a mapping
+  (11 GB/s alone against `pwrite`'s 5.8, but the rest of the link got slower by
+  as much); a larger share of huge pages for the heap.
+
+## Slowdowns of the audits of 23 to 25 December (4-core cloud VM, 2026-12-25)
+
+[BENCHMARKS.md](BENCHMARKS.md#before-and-after-the-audits-of-23-to-25-december-2026)
+has the whole comparison. Each slowdown was traced to its commit, one excepted. The fixes and
+their tests all stay.
+
+| Commit | What it cost | Now |
+|---|---|---|
+| 325f6a5d6 | the archive engine compiled twice as often: 6 MB more program | compiled once for refinement, once for loading (`0b5d0e2f63`) |
+| aa10fbbc1a | 4 MB more program: each `collect` of unknown length had its own parallel copy | one copy, by bytes (`c54505df23`) |
+| aa10fbbc1a | a thread for each CPU at the end of a PE link over an existing output, whatever `--threads` said | up to 4,096 inputs are grouped where the check runs (`963646279a`) |
+| 87c3765615 | up to 11% of a null link, looking for `*` and `?` a character at a time | a vector search (`cf66839a1f`) |
+| d6fefe95be | edits ran in full where a library was named that nothing asks for, and of every C++ program with `<iostream>` since GCC 13 | patched again (`2f94046856`, `6af8a6a822`): Mold's edit -96% |
+| 224cc07486 | Wasm patches of ripgrep +7 to 10% | +2 to 5% (`816ca79a24`) |
+| 224cc07486 | Wasm edits that link in full opened each input again: six system calls for each | the state is asked first (`dd726b5468`) |
+| 97fdac210d, 9e4afdba85 | patches of ripgrep's constants +38 to 42% | +14 to 16% (`41460ba8bd`) |
+| MinGW's debug patches (several commits, not bisected) | a constant's patch +22%, as patches write the symbol table and base relocations again | +16% (`d457eaf4ab`); edits that ran in full are patches now |
+| 3a38ef0922, 68f8792a4 | section names of COMDATs and long names in PE and MinGW links | compared by role first, and looked up once |
+| 777710485, aa05093a7 | null and patch links of PE priced every input for huge pages | only after the relink check (`00d8deeb95`, `0e8f136c12`) |
+
+What is worth keeping in mind:
+
+- **Look at system calls and thread counts as well as instructions.** The pool of
+  a thread for each CPU barely showed in the instructions of a small link, but
+  doubled its memory. Anything parallel outside a pool starts Rayon's global one.
+- **Generic code in the vendored Rayon is compiled for each call**: thousands of
+  times in Bald. Keep what is added there free of the element's type.
+- A list that is made of a few sorted runs wants a stable sort, which merges
+  them. `sort_unstable` finds no runs unless the whole list is one.
+- The generated programs of `bench-compare.py` have no `<iostream>`. Only the
+  capture of Mold showed that such programs were no longer patched.
+- A main that moves this fast gained two new slowdowns while it was measured.
+
+**Costs that remain, as the fixes need them**:
+
+- Null links +1 to 2% on small programs, 4 to 6% on Mold and ripgrep, at most 0.2
+  million instructions: reading more options, and checking what a link recorded.
+- ELF patches of 300 objects +1 to 8%, about 1.3 million: looking for a second
+  definition of a name (`b8ec635f72`) and following pointers to a moved
+  function (`f8b2e61fe`). Without them a patch accepts what a full link
+  refuses, or leaves a stale address.
+- Patches of constants in ripgrep +14 to 16%: finding out which archive member a
+  full link would choose.
+- Cold links of Mold with `-g` +2.6%: relocations, string merging and COMDAT tables
+  written so that the proofs in Lean accept them.
+- Mach-O edits that add a function +15% with `-g` (`253ca5eda0`): LLDB can step
+  through the edited code.
+- First incremental MinGW links of 20 objects +7 to 8%: they go through LLD's driver
+  (`2542b146c3`).
+- Small PE links with `/debug` and Zstandard +3%, by `aa10fbbc1a`, which makes
+  links of large programs 5 to 34% shorter.

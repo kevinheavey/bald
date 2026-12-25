@@ -1,3 +1,4 @@
+import SectionSizes
 import ReturnsMembers
 import ReturnsRelocations
 import ClassReturns
@@ -184,14 +185,23 @@ theorem policy_returns {a b} : Returns (LtoPolicy.Insts.CoreCmpPartialEqLtoPolic
 attribute [returns ↓] policy_returns
 
 set_option maxHeartbeats 1000000 in
-/-- In GNU mode the parser returns for every file that the reference reads: it does not panic and it ends. `Quiet`, `QuietTables`, `QuietClasses`
+omit [Foreign σ] [Calls σ] [Quiet σ] in
+theorem unmarked_wide {d : Slice Std.U8} (unmarked : Relr.Elf.bytes (bytes d.val) 15 ≠ 1) : Wide d := fun x here is => unmarked (by
+  obtain ⟨lt,e⟩ := List.getElem?_eq_some_iff.mp here
+  have one : Relr.Elf.number (bytes d.val) 15 1 = Relr.Elf.bytes (bytes d.val) 15 := by simp [Relr.Elf.number,Relr.Store.read,Relr.value]
+  rw [← one,LinkFields.number_unsigned _ _ _ (by omega),Stub.single _ _ lt,e,is]
+  rfl)
+
+/-- In GNU mode the parser returns for every file that the reference reads and that has no mark of a file converted from ELF32: it does not panic and it
+ends. `Quiet`, `QuietTables`, `QuietClasses`
 and `QuietContents` assume the same of the functions outside the translation. -/
-theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (texts : Texts σ) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
+theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (layouts : Layouts σ) (relas_ : Casts σ bald_elf_abi.Rela.Insts.BytemuckPodPod 24 RelaOf) (ids_ : Ids σ) {par storage options} {nm : Str} {d : Slice Std.U8} {f}
     (gnu : options.lld = false) (gnu_ : bald_input_storage.LinkStorage.lld_input_validation (σ := σ) storage = ok false)
     (short : d.val.length < 4294967295) (roomy : d.val.length * d.val.length ≤ Std.Usize.max)
-    (full : ∀ {cache hs t key r c}, lookup_cache (σ := σ) cache hs t key = ok r → r.tables = some c →
+    (full : ∀ {hs t r c}, Asked options hs t r → r.tables = some c →
       (t.symbols.val.drop t.first_global.val).length ≤ c.globals.val.length)
-    (chunked : Chunked σ) (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) : Returns (object_file (σ := σ) par storage nm d options) := by
+    (chunked : Chunked σ) (ok_ : readInfoAs 8 1 (bytes d.val) = .ok f) (unmarked : Relr.Elf.bytes (bytes d.val) 15 ≠ 1) :
+    Returns (object_file (σ := σ) par storage nm d options) := by
   obtain ⟨head,chosen,inside⟩ := header_of ok_
   have tables := LinkObjects.tables ok_
   have start := head.start
@@ -240,7 +250,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
       omega
   dsimp only
   go probe _p by called
-  go r scan_ by exact scan_sections_returns texts gnu one (by omega) (by omega) short_
+  go r scan_ by exact scan_sections_returns gnu one (by omega) (by omega) short_
   obtain ⟨r,hs'⟩ := r
   dsimp only [Std.uncurry]
   go cf go_ by called
@@ -285,7 +295,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
       intro x mem
       obtain ⟨k,get⟩ := List.mem_iff_getElem?.mp mem
       exact ((names_inside ok_ agree seen syms).2 k x get).1
-    have measured_ : scan.names.lengths.val.length = l.val.length := (scan_named texts gnu short_ scan_).2
+    have measured_ : scan.names.lengths.val.length = l.val.length := (scan_named gnu short_ scan_).2
     have found : scan.groups.val.map (·.val) = (List.range l.val.length).filter fun i => (l.val[i]?).any (·.sh_type.val == 17) :=
       seen.groups (by dsimp only; omega)
     have some_ : scan.groups.val.length ≤ l.val.length := by
@@ -299,7 +309,8 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     case inr => dsimp only; called
     go r relocs by
       rw [headers.data]
-      refine relocations_returns relas_ gnu_ (by have := formal_of ok_ |>.room; rw [bytes_size] at this; omega) plain.machine ?_ ?_
+      refine relocations_returns relas_ gnu_ (by have := formal_of ok_ |>.room; rw [bytes_size] at this; omega) plain.machine
+        (unmarked_wide unmarked) ?_ ?_
       · exact (Nat.mul_le_mul_right _ (by omega)).trans roomy
       · have := seen.enough
         rwa [List.take_length] at this
@@ -312,7 +323,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     go cf go_ by called
     obtain ⟨dec,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
     case inr => dsimp only; called
-    go key _k by called
+    go key key_ by called
     go cr _c by called
     go lookup looked by called
     go on _o by called
@@ -329,7 +340,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
         exact measured_
       · cases eq
     have metas := metas_ok named
-    have rows := rows_enough metas fun c there => full looked there
+    have rows := rows_enough metas fun c there => full ⟨_,_,usable_keyless key_,looked⟩ there
     go codes _v by called
     go sigs _w by
       unfold cached_signatures core.option.Option.map
@@ -362,7 +373,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     obtain ⟨ct,rfl,rfl⟩ | ⟨e,rfl,rfl⟩ := branched.mp go_
     case inr => dsimp only; called
     go r classes by
-      obtain ⟨is,long⟩ := scan_named texts gnu short_ scan_
+      obtain ⟨is,long⟩ := scan_named gnu short_ scan_
       refine classify_returns (fun i inside => ?_) (by rw [is,long])
       obtain ⟨_,_,_,_,_,_,there⟩ := reader_ok gnu_ (by omega) (fun none_ j x here kind => by
         have := seen.rows none_ j x (List.getElem?_eq_some_iff.mp here).1 here
@@ -378,7 +389,7 @@ theorem object_returns [QuietTables σ] [QuietClasses σ] [QuietContents σ] (la
     go _x _y by
       exact specified (group_bytes_ok (by
         have := (classify_sized chunked classes)
-        rwa [(scan_named texts gnu short_ scan_).1] at this) (comdats_inside ids_ (by dsimp only; omega) gnu_ listed))
+        rwa [(scan_named gnu short_ scan_).1] at this) (comdats_inside ids_ (by dsimp only; omega) gnu_ listed))
     go _x _y by called
     go i3 _i by exact ParseReturns.cell (by simp [bald_elf_types.EI_TRANSCODED_MSB])
     through

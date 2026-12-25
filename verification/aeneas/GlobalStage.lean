@@ -1,6 +1,7 @@
 import GlobalValues
 import BaldStageSpots
 import LinkReferenceCommanded
+import LinkReferenceNamedValues
 
 /-! What `resolve_general` gives each global, in the terms of stage 85. The two
 translations have types of their own for the same Rust enum. -/
@@ -170,37 +171,117 @@ structure Located (us : List (Parsed σ)) (b : Binding σ) (a : Addresses) (c : 
   /-- Stages 83 and 84 say what the tables hold. -/
   sections : ∀ file sym s u def_, SameUse d raw m file sym s → b.of us file sym = some u → oracle i (key s.name) = some def_ →
     ∀ id, Same u.def (.Section id) → ∀ x, g.address (g.layout a t) def_ = some x → Seen c id x
-  /-- The program is the one whose own names have the values that Bald gives them. -/
-  chosen : ∀ file sym s u def_, SameUse d raw m file sym s → b.of us file sym = some u → u.def = .LinkerDefined →
+  /-- The program is the one whose own names have the values that Bald gives them. This is about names in use: if only dead code
+  names `__start_x`, the reference makes it zero and Bald the address of the section x. -/
+  chosen : ∀ file sym s u def_, SameUse d raw m file sym s → t.Uses s.name → b.of us file sym = some u → u.def = .LinkerDefined →
     oracle i (key s.name) = some def_ → a.values file sym = def_.value
 
-/-- The names that `opt` adds to those of the command line have the values that Bald gives them. The reference accepts any
-values that serve their purpose (`Named.Placed`), so it can end up with these. -/
+/-- The names of `opt` in use that Bald defines itself have the values that Bald gives them (`valued`). -/
 def Valued (d : Demand) (raw : List ByteArray) (us : List (Parsed σ)) (m : Match) (b : Binding σ) (a : Addresses)
-    (opt : LinkObjects.LinkOptions) : Prop :=
-  ∀ file sym s u, SameUse d raw m file sym s → b.of us file sym = some u → u.def = .LinkerDefined →
+    (opt : LinkObjects.LinkOptions) (used : List Nat → Prop) : Prop :=
+  ∀ file sym s u, SameUse d raw m file sym s → used s.name → b.of us file sym = some u → u.def = .LinkerDefined →
     ∀ x ∈ opt.definitions, x.name.bytes = s.name → x.value = a.values file sym
 
 /-- **The field `chosen` of `Located`.** The reference has no other definition of a name that Bald defines itself: it takes
 the value of the option, as for `--defsym`. -/
-theorem chosen {opt i ps} (decoded : BaldStage.Decoded d opt i ps) (supplied : BaldStage.Supplied d b.Own opt)
+theorem chosen {opt i ps} {used : List Nat → Prop} (decoded : BaldStage.Decoded d opt i ps) (supplied : ∀ n, used n → b.Own n → (oracle i (key n)).isSome → ∃ x ∈ opt.definitions, x.name.bytes = n)
     (simple : ∀ o ∈ LinkResolve.select i, o.linkonce.entries = []) (once : (opt.definitions.map (·.name.bytes)).Nodup)
     (names : Interned d raw us m b) (local_ : ∀ file sym s u, SameUse d raw m file sym s → b.of us file sym = some u → s.binding ≠ 0)
-    (valued : Valued d raw us m b a opt) :
-    ∀ file sym s u def_, SameUse d raw m file sym s → b.of us file sym = some u → u.def = .LinkerDefined →
+    (valued : Valued d raw us m b a opt used) :
+    ∀ file sym s u def_, SameUse d raw m file sym s → used s.name → b.of us file sym = some u → u.def = .LinkerDefined →
       oracle i (key s.name) = some def_ → a.values file sym = def_.value := by
-  intro file sym s u def_ use found made win
+  intro file sym s u def_ use needed found made win
   obtain ⟨ms,ys,-,read⟩ := decoded
-  obtain ⟨defs,hidden,rfl,-,own⟩ := supplied
   obtain ⟨x,called,letters⟩ := names.spelt file sym s u use (local_ file sym s u use found) found
   obtain ⟨n,here⟩ := place_of found
-  obtain ⟨y,mem,same⟩ := (own s.name).mp ⟨u,List.mem_of_getElem? here,made,x,called,letters.symm⟩
-  have all := List.mem_append_right d.request.options.definitions mem
+  obtain ⟨y,all,same⟩ := supplied s.name needed ⟨u,List.mem_of_getElem? here,made,x,called,letters.symm⟩ (by rw [win]; rfl)
   have static : Targets.Static d.reading := by unfold Equivalence.Demand.reading; cases d.mode <;> simp [Targets.Static]
   have := Targets.commanded static read simple all once (LinkObjects.external_key y.name.small y.name.named)
   rw [same,win] at this
   cases this
-  exact (valued file sym s u use found made y all same).symm
+  exact (valued file sym s u use needed found made y all same).symm
+
+/-- A choice of the reference stays one with the values that Bald gives its own names (`Named.Resolves.revalue`), so the
+reference can end up with them. `v` has these values, and leaves those of the command line alone. -/
+theorem valued {c : Named.Choice} {v : Nat → Nat} {place : Nat → Nat} {used : List Nat → Prop} (leaves : Named.Leaves v d.request c)
+    (own : ∀ file sym s u, SameUse d raw m file sym s → used s.name → b.of us file sym = some u → u.def = .LinkerDefined → v (key s.name) = a.values file sym) :
+    Valued d raw us m b a ((c.give v place).request d.request).options used := by
+  intro file sym s u use needed found made x mem same
+  rw [Named.definitions_request leaves] at mem
+  obtain ⟨y,-,rfl⟩ := List.mem_map.mp mem
+  have same : y.name.bytes = s.name := same
+  show v (key y.name.bytes) = _
+  rw [same]
+  exact own file sym s u use needed found made
+
+/-- There are such values, since each name has one global, and no name in use is both one of Bald's own and one of the command line. -/
+theorem values_exist {used : List Nat → Prop} (names : Interned d raw us m b) {c : Named.Choice} {news : List bald_layout_assign_values.bald_input_types.SymbolValue}
+    (finished : b.globals.length ≤ news.length)
+    (taken : ∀ file sym (n : Nat) g v, b.of us file sym = some g → b.globals[n]? = some g → news[n]? = some v → a.values file sym = v.val)
+    (local_ : ∀ file sym s u, SameUse d raw m file sym s → b.of us file sym = some u → s.binding ≠ 0)
+    (once : ((c.request d.request).options.definitions.map (·.name.bytes)).Nodup)
+    (bounded : ∀ x ∈ (c.request d.request).options.definitions, x.value < 2^64)
+    (apart : ∀ x ∈ d.request.options.definitions ++ ((if c.dynamic then [WeakDynamic.zero] else []) ++ c.omitted.map SectionBounds.dormant),
+      used x.name.bytes → ¬b.Own x.name.bytes) :
+    ∃ v, Named.Leaves v d.request c ∧ (∀ k, v k < 2^64) ∧
+      ∀ file sym s u, SameUse d raw m file sym s → used s.name → b.of us file sym = some u → u.def = .LinkerDefined → v (key s.name) = a.values file sym := by
+  classical
+  -- What a name has to have: the value of the command line, or the one of a symbol.
+  let fixed := d.request.options.definitions ++ ((if c.dynamic then [WeakDynamic.zero] else []) ++ c.omitted.map SectionBounds.dormant)
+  let Has (k n : Nat) : Prop := (∃ x ∈ fixed, key x.name.bytes = k ∧ x.value = n) ∨
+    ∃ file sym s u, SameUse d raw m file sym s ∧ used s.name ∧ b.of us file sym = some u ∧ u.def = .LinkerDefined ∧ key s.name = k ∧ a.values file sym = n
+  have sub : List.Sublist fixed (c.request d.request).options.definitions := by
+    rw [Named.Choice.definitions,Named.Choice.added]
+    refine List.Sublist.append (.refl _) ?_
+    rw [List.append_assoc,List.append_assoc]
+    exact List.Sublist.append (.refl _) (List.sublist_append_left _ _)
+  have owned {file sym s u} (use : SameUse d raw m file sym s) (found : b.of us file sym = some u) (made : u.def = .LinkerDefined) :
+      b.Own s.name := by
+    obtain ⟨x,called,letters⟩ := names.spelt file sym s u use (local_ file sym s u use found) found
+    obtain ⟨n,here⟩ := place_of found
+    exact ⟨u,List.mem_of_getElem? here,made,x,called,letters.symm⟩
+  have one {k n n'} (h : Has k n) (h' : Has k n') : n = n' := by
+    rcases h with ⟨x,mx,ex,rfl⟩ | ⟨file,sym,s,u,use,needed,found,made,ek,rfl⟩ <;> rcases h' with ⟨y,my,ey,rfl⟩ | ⟨file',sym',s',u',use',needed',found',made',ek',rfl⟩
+    · have same : x.name.bytes = y.name.bytes := key_unique x.name.small y.name.small (ex.trans ey.symm)
+      rw [List.nodup_map_iff_inj_on (List.Nodup.of_map _ once)] at once
+      rw [once x (sub.subset mx) y (sub.subset my) same]
+    · have same : x.name.bytes = s'.name := key_unique x.name.small (small use') (ex.trans ek'.symm)
+      exact absurd (same ▸ owned use' found' made') (apart x mx (same ▸ needed'))
+    · have same : y.name.bytes = s.name := key_unique y.name.small (small use) (ey.trans ek.symm)
+      exact absurd (same ▸ owned use found made) (apart y my (same ▸ needed))
+    · have same : s.name = s'.name := key_unique (small use) (small use') (ek.trans ek'.symm)
+      obtain ⟨x,called,letters⟩ := names.spelt file sym s u use (local_ file sym s u use found) found
+      obtain ⟨x',called',letters'⟩ := names.spelt file' sym' s' u' use' (local_ file' sym' s' u' use' found') found'
+      obtain ⟨n,here⟩ := place_of found
+      obtain ⟨n',here'⟩ := place_of found'
+      obtain rfl := names.once _ _ _ _ _ _ here here' called called' (by rw [letters,letters',same])
+      obtain rfl := Option.some.inj (here.symm.trans here')
+      have lt := (List.getElem?_eq_some_iff.mp here).1
+      have new := List.getElem?_eq_getElem (show n < news.length by omega)
+      rw [taken _ _ n u _ found here new,taken _ _ n u _ found' here new]
+  have least {k n} (h : Has k n) : n < 2^64 := by
+    rcases h with ⟨x,mx,-,rfl⟩ | ⟨file,sym,s,u,-,-,found,-,-,rfl⟩
+    · exact bounded x (sub.subset mx)
+    · obtain ⟨n,here⟩ := place_of found
+      have lt := (List.getElem?_eq_some_iff.mp here).1
+      have new := List.getElem?_eq_getElem (show n < news.length by omega)
+      rw [taken _ _ n u _ found here new]
+      exact UScalar.hBounds _
+  let v (k : Nat) : Nat := if h : ∃ n, Has k n then h.choose else 0
+  have get {k n} (h : Has k n) : v k = n := by
+    have some_ : ∃ n, Has k n := ⟨n,h⟩
+    show (if h : ∃ n, Has k n then h.choose else 0) = n
+    rw [dite_eq_left some_]
+    exact one some_.choose_spec h
+  refine ⟨v,fun x mx => get (.inl ⟨x,mx,rfl,rfl⟩),fun k => ?_,fun file sym s u use needed found made =>
+    get (.inr ⟨file,sym,s,u,use,needed,found,made,rfl,rfl⟩)⟩
+  by_cases h : ∃ n, Has k n
+  · obtain ⟨n,h⟩ := h
+    rw [get h]
+    exact least h
+  · show (if h : ∃ n, Has k n then h.choose else 0) < _
+    rw [dite_eq_right h]
+    decide
 
 /-- A COMMON symbol that the program uses lies in the row that Bald has for its name. -/
 theorem common_row {d : Demand} {sizes i ps} {q : Sections} {g : Plan} {us : List (Parsed σ)} (input : t.job.source.input = i)
@@ -245,7 +326,8 @@ theorem value {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us
     (inside : ∀ p ∈ t.job.parts ++ t.tls, p ∈ ps) (names : Interned d raw us m b) {swept : Nat → Bool}
     (assigned : Assigned us b q a c swept) (located : Located us b a c d raw m t g i) {file sym s} (use : SameUse d raw m file sym s) (global : s.binding ≠ 0) {def_}
     (win : oracle t.job.source.input (key s.name) = some def_) (has_ : t.Has def_) {x}
-    (live : Live us b swept file sym) (gives : g.address (g.layout a t) def_ = some x) : a.values file sym = x := by
+    (live : Live us b swept file sym)
+    (needed : t.Uses s.name ∨ ∃ p ∈ ps, p.block.id = def_.sectionId) (gives : g.address (g.layout a t) def_ = some x) : a.values file sym = x := by
   subst input
   have sited := BaldStage.sited selects
   have known := commons_of decoded selects
@@ -285,7 +367,11 @@ theorem value {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us
     obtain ⟨_,some_,is,none_⟩ := same
     obtain rfl := Option.some.inj (some_.symm.trans win)
     rw [value,GlobalValues.absolute hd runs,constant none_,is]
-  | linker => rw [constant (same _ win)]; exact located.chosen file sym s u def_ use found gd win
+  | linker =>
+    rw [constant (same _ win)]
+    rcases needed with needed | ⟨p,mp,own⟩
+    · exact located.chosen file sym s u def_ use needed found gd win
+    · exact absurd own (same _ win p mp)
   | weak =>
     obtain ⟨zero,none_⟩ := same _ win
     rw [value,constant none_,zero]
@@ -310,7 +396,7 @@ theorem values {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw u
       oracle t.job.source.input (key s.name) = some def_ → ∀ x, g.address (g.layout a t) def_ = some x →
         a.values file sym = x := fun _ _ _ use global uses _ win _ gives =>
   value bound input selects decoded scanned arranged merged numbered inside names assigned located use global win
-    (scanned.placed (BaldStage.sited selects) uses win) (live _ _ _ use global uses) gives
+    (scanned.placed (BaldStage.sited selects) uses win) (live _ _ _ use global uses) (.inl uses) gives
 
 /-- `finish` looks up the name of the entry (`lookup_idx`) and takes the final value of the global that it finds. If that global has a
 definition of its own, this is where the program starts (`FinishEntry.own` and `FinishEntry.started`). -/
@@ -329,7 +415,7 @@ theorem taken {opt i ps} (bound : Bound d raw us m b opt i ps) (names : Interned
     {def_} (win : oracle i (key s.name) = some def_) {p : Part} (mp : p ∈ ps) (own : p.block.id = def_.sectionId)
     (kept : ¬Unplaced i ps def_) : a.entry = a.values file sym := by
   obtain ⟨u,found,same⟩ := bound.names file sym s use global
-  rcases same with same | ⟨_,some_,lost⟩
+  rcases same with same | ⟨_,some_,lost,_⟩
   case inr => exact absurd (Option.some.inj (some_.symm.trans win) ▸ lost) kept
   obtain ⟨k,here⟩ := place_of found
   obtain ⟨n,g,v,there,new,⟨x,called,letters⟩,start⟩ := entered
@@ -359,7 +445,7 @@ theorem entry {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us
   obtain ⟨x,mx,id⟩ := BaldStage.whole_part all whole
   rw [taken,(BaldStage.cut_options g t).2]
   refine value bound rfl selects decoded scanned arranged merged numbered inside names assigned located use global win
-    (.inl ⟨p,all,own⟩) live ?_
+    (.inl ⟨p,all,own⟩) live (.inr ⟨p,inside p all,own⟩) ?_
   unfold Plan.address
   rw [show Entities.divided g.entries t.job.start.sectionId = false from
     List.any_eq_false.mpr fun e me => by simpa [← own] using whole e me]
@@ -374,6 +460,8 @@ theorem entry {opt i ps sizes} {q : Sections} {g : Plan} (bound : Bound d raw us
 #print axioms missing
 #print axioms seen
 #print axioms chosen
+#print axioms valued
+#print axioms values_exist
 #print axioms value
 #print axioms values
 #print axioms taken

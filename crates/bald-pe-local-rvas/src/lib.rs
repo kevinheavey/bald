@@ -8,7 +8,8 @@
 
 use bald_coff::CoffObject;
 use bald_coff_types::Symbol;
-use bald_pe_write_plan::{NO_RVA, OutSec, Placement};
+use bald_pe_placements::Placements;
+use bald_pe_write_plan::{NO_RVA, OutSec};
 use rustc_hash::FxHashSet;
 
 /// Every object's symbols' addresses.
@@ -66,7 +67,7 @@ impl LocalRvas {
         &'s self,
         index: usize,
         object: &'s CoffObject<'_>,
-        placements: &'s [Placement],
+        placements: &'s Placements,
     ) -> Option<Locals<'s>> {
         Some(match &self.0 {
             Source::Listed(rvas) => Locals::Listed(rvas.get(index)?),
@@ -86,7 +87,7 @@ pub enum Locals<'a> {
     Listed(&'a [u64]),
     Placed {
         symbols: &'a [Symbol],
-        placements: &'a [Placement],
+        placements: &'a Placements,
         outputs: &'a [u64],
         cleared: Option<(&'a FxHashSet<(u32, u32)>, u32)>,
     },
@@ -134,7 +135,7 @@ pub fn value(symbol: &Symbol) -> u64 {
 mod tests {
     use super::*;
     use bald_coff_types::{IMAGE_SYM_CLASS_EXTERNAL, IMAGE_SYM_CLASS_SECTION, IMAGE_SYM_CLASS_STATIC};
-    use bald_pe_write_plan::Disposition;
+    use bald_pe_write_plan::{Disposition, Placement};
     use bald_pe_write_types::OutputSectionId;
 
     #[test]
@@ -153,7 +154,7 @@ mod tests {
         }
         let placement = |out, off| Placement { out: OutputSectionId::from_u32(out), off, ..Placement::default() };
         let dropped = Placement { disposition: Disposition::Discarded, ..placement(0, 0) };
-        let placements = [placement(1, 0x10), placement(0, 0x20), dropped];
+        let placements: Placements = [placement(1, 0x10), placement(0, 0x20), dropped].into_iter().collect();
         let output = |rva| OutSec { rva, ..OutSec::unplaced(b".x", 0, 1, 0x100, true) };
         let mut rvas = LocalRvas::placed(&[output(0x1000), output(0x2000)]);
         let all = |rvas: &LocalRvas| {

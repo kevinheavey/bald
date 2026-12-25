@@ -8,15 +8,28 @@ use bald_coff_archive::ShortImport;
 use bald_coff_types::IMAGE_SCN_CNT_UNINITIALIZED_DATA;
 use bald_error::implementation::integer_context as int_context;
 use bald_pe_pdb as pdb;
-use bald_pe_resolve_target::RelocTargetContext;
-use bald_pe_write_debug::{ModuleMetadata, collect_pdb_modules_and_scopes};
 use bald_pe_write_prepare::Prepared;
 use rayon::prelude::*;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use bald_pe_image_layout::symbols::{ImportAddresses, Symbols};
 
 pub mod ltcg;
+pub mod modules;
+
+use modules::Modules;
+
+/// How many of the objects are the linker's own, and which of the others
+/// have PDB modules.
+fn pdb_objects(objects: &[CoffObject<'_>], options: &bald_pe_write_plan::PeOptions) -> (usize, Vec<usize>) {
+    // Directive-only IR views preserve link policy, but are not LLD PDB compilands.
+    let hidden = bald_pe_write_types::pdb_hidden_objects(objects.iter().map(|o| o.name.as_str()));
+    let omit_lto_summaries = !options.gnu_symbols;
+    let with_modules = (hidden..objects.len())
+        .filter(|&index| !(omit_lto_summaries && objects[index].lto_summary.is_some()))
+        .collect();
+    (hidden, with_modules)
+}
 
 #[derive(Clone, Copy)]
 enum DebugPatches<'a> {
@@ -131,6 +144,7 @@ pub fn pdb<'a>(
     phase: &mut dyn FnMut(&str),
     writer: Option<bald_pdb_model::OutputWriters<'_, '_>>,
     mut prepared_types: Option<bald_pe_pdb_prepared::PreparedTypes<'_>>,
+    modules: Option<Modules<'a>>,
     data_crcs: Option<&bald_pe_data_crcs::DataCrcs>,
 ) -> Result<PdbOutput<'a>> {
     let Some(debug) = prepared.debug_plan.as_ref().filter(|debug| debug.has_pdb()) else {
@@ -144,29 +158,7 @@ pub fn pdb<'a>(
         });
     };
     let patches = debug_patches(options);
-    let debug_target = |oi: usize, reloc: bald_coff_types::Reloc| {
-        let object = &objects[oi];
-        bald_pe_resolve_target::resolve_target(
-            object,
-            object.symbols.get(reloc.symbol.index())?,
-            reloc.symbol,
-            &RelocTargetContext {
-                objects,
-                local_rvas: symbols.local_rvas.object(oi, object, &prepared.placements[oi])?,
-                placements: &prepared.placements[oi],
-                comdats: &prepared.comdats[oi],
-                ..symbols.name_context(prepared, imports)
-            },
-            bald_pe_resolve_target::DiscardedLocal::Winner,
-        )
-        .ok()
-    };
-    // Directive-only IR views preserve link policy, but are not LLD PDB compilands.
-    let hidden = bald_pe_write_types::pdb_hidden_objects(objects.iter().map(|o| o.name.as_str()));
-    let omit_lto_summaries = !options.gnu_symbols;
-    let pdb_objects: Vec<_> = (hidden..objects.len())
-        .filter(|&index| !(omit_lto_summaries && objects[index].lto_summary.is_some()))
-        .collect();
+    let (_, pdb_objects) = pdb_objects(objects, options);
     // Keep module/input-section order while each object's contribution scan
     // runs independently. The first contribution still identifies its module.
     let contributes = |object: usize, index: usize| {
@@ -176,6 +168,7 @@ pub fn pdb<'a>(
     // The contributions and the linker's own modules need nothing of the
     // objects' modules: found beside them, they take no time of their own.
     let split = bald_pe_msvc_ltcg::Sources::any(objects);
+    let mut found = None;
     let find = |par: &bald_par::Par| -> Result<_> {
         // The code of all /GL modules is in one object, their symbols in
         // others: each section is its own module's contribution.
@@ -256,121 +249,30 @@ pub fn pdb<'a>(
         );
         Ok((contributions, starts, synthetic))
     };
-    let drafted = drafts_modules(objects, options);
-    // A module's stream is built as soon as its symbols are collected, from
-    // the caches they are still in: but for incremental links, which record
-    // those, and modules whose types may come from others.
-    let input_bytes: usize = pdb_objects.iter().map(|&index| objects[index].data.len()).sum();
-    let types = prepared_types.as_ref().filter(|_| drafted);
-    // Source names are made absolute under /PDBSOURCEPATH or, as lld-link
-    // does, in the directory it links in, where Windows-absolute ones stay
-    // as written. Modules share most headers: each thread resolves a name
-    // once, the modules in parallel (Chromium's 23,844 took 1 s serially).
-    let base = match &options.pdb_source_path {
-        Some(base) => Some((base.clone(), false)),
-        None => std::env::current_dir().ok().map(|cwd| (bald_input_file_name::of_path(&cwd).into_owned(), true)),
-    };
-    let interner = types.is_some().then(|| {
-        bald_pdb_source_names::Interner::new(|name| {
-            let name = bald_input_file_name::encode(name).into_owned();
-            match &base {
-                Some((_, true)) if bald_pe_write_types::is_absolute_pdb_path(&name) => name,
-                Some((base, _)) => source_path(base, &name),
-                None => name,
-            }
-        })
-    });
-    // Their objects, and the PDB's modules, by index.
-    let mut found = None;
-    let mut import_publics = None;
-    let mut collected = None;
-    let mut collect = |out: Option<&dyn bald_pdb_model::OutputStream>| {
-        let mut run = |par: &bald_par::Par| -> Result<_> {
-            let placer = types.and_then(|types| types.placer(pdb_objects.len(), out));
-            let draft = |par: &bald_par::Par, object: usize, module: &mut bald_pdb_model::Module<'a>| {
-                if let (Some(types), Ok(index)) = (types, pdb_objects.binary_search(&object)) {
-                    types.draft(par, index, module, placer.as_ref());
-                }
-            };
-            let modules = par.in_place_scope(|par, scope| {
-                scope.spawn(|par, _| found = Some(find(par)));
-                // Of every name the linker defines, on one worker: after the
-                // modules, all the others waited for it.
-                scope.spawn(|_, _| import_publics = Some(self::import_publics(objects, prepared, symbols, imports)));
-                collect_pdb_modules_and_scopes(
-                    par,
-                    objects,
-                    &prepared.placements,
-                    &symbols.definitions,
-                    &symbols.local_rvas,
-                    &prepared.outsecs,
-                    ModuleMetadata {
-                        record_patches: patches.enabled(),
-                        relocation_target: &debug_target,
-                        image_base: options.image.base,
-                        patch_inputs: patches.selected(),
-                        comdats: Some(&prepared.comdats),
-                        public_sources: symbols.public_sources.as_deref(),
-                        code_publics: options.gnu_symbols,
-                        collected: Some(&draft),
-                        source_names: interner.as_ref(),
-                    },
-                )
-            })?;
-            Ok((modules, placer.map(bald_pdb_msf_file::place::Placer::finish).transpose()?))
-        };
-        collected = Some(run(par));
-    };
-    match (types, writer.as_ref().map(|writers| writers.early)) {
-        // A PDB takes less than its objects do.
-        (Some(_), Some(early)) => {
-            early(par, input_bytes, &mut collect);
+    let Modules { mut modules, type_imports, placed, import_publics, source_names } = match modules {
+        Some(modules) => {
+            found = Some(find(par));
+            modules
         }
-        _ => collect(None),
-    }
-    let collected = collected.expect("an early output runs its callback");
-    let ((mut modules, ltcg), placed) = collected?;
-    let (contributions, starts, synthetic) = found.expect("the scope waits for the contributions")?;
-    let source_names = interner.map(bald_pdb_source_names::Interner::finish);
-    if let Some((base, keep_absolute)) = base.as_ref().filter(|_| source_names.is_none()) {
-        par.iter_mut(&mut modules).for_each_init(FxHashMap::<String, String>::default, |resolved, module| {
-            let mut absolute = |name: &mut String| {
-                if *keep_absolute && bald_pe_write_types::is_absolute_pdb_path(name) {
-                    return;
-                }
-                if let Some(path) = resolved.get(name.as_str()) {
-                    name.clone_from(path);
-                } else {
-                    let path = source_path(base, name);
-                    resolved.insert(std::mem::replace(name, path.clone()), path);
-                }
-            };
-            for name in &mut module.sources {
-                absolute(name);
-            }
-            for (_, name) in &mut module.checksum_names {
-                absolute(name);
-            }
-        });
-    }
-    if let Some(names) = &options.pdb_names {
-        for (module, names) in modules.iter_mut().zip(names) {
-            module.dbi_name = Some(names.clone());
+        None => {
+            let early = writer.as_ref().map(|writers| writers.early);
+            let beside = |par: &bald_par::Par| found = Some(find(par));
+            modules::collect(
+                par,
+                objects,
+                options,
+                (prepared, &prepared.outsecs),
+                (symbols, imports),
+                early,
+                prepared_types.as_ref(),
+                beside,
+            )?
         }
-    }
-    let mut modules: Vec<_> = modules
-        .into_iter()
-        .enumerate()
-        .filter_map(|(index, module)| {
-            (index >= hidden && !(omit_lto_summaries && objects[index].lto_summary.is_some())).then_some(module)
-        })
-        .collect();
+    };
+    let (contributions, starts, synthetic) = found.expect("found above or beside the modules")?;
     if let (Some(types), Some(placed)) = (&mut prepared_types, placed) {
         types.place(placed, &mut modules)?;
     }
-    // Linker-defined publics include import slots/thunks and allocated
-    // COMMONs, which have no ordinary input-section symbol record.
-    let import_publics = import_publics.expect("the scope waits for the linker's publics");
     let linker_publics: Vec<_> = import_publics
         .iter()
         .map(|(name, section, offset, function)| bald_pdb_model::PublicSymbol {
@@ -385,7 +287,6 @@ pub fn pdb<'a>(
     phase("pe-pdb-collect-modules");
     let size_hint = writer.as_ref().map(|writers| writers.size_hint);
     let early = writer.as_ref().map(|writers| writers.early);
-    let type_imports = ltcg.imports(&pdb_objects)?;
     let build_options = pdb::BuildOptions {
         type_imports: &type_imports,
         size_hint,

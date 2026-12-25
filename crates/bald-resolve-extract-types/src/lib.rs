@@ -4,7 +4,7 @@ pub mod group_input;
 pub mod input_ref;
 pub mod roots;
 
-use bald_input_types::{FileId, GsymMeta, LazyRows, LoadedFile, LtoUnit, MemberUnit, ObjectFile, RawInput};
+use bald_input_types::{FileId, GsymMeta, LazyKind, LazyRows, LoadedFile, LtoUnit, MemberUnit, ObjectFile, RawInput};
 use std::sync::atomic::Ordering;
 
 /// A symbol-level view shared by materialized inputs and pre-plugin raw input.
@@ -183,6 +183,30 @@ pub enum WhyReferrer {
     File(FileId),
 }
 
+/// What an archive member's row defines, for the table of archive names.
+#[derive(Clone, Copy)]
+pub struct RowDefinition {
+    /// It can take a COMMON symbol's place. Only a strong data definition
+    /// does. A plugin claim of weak/common IR is not extraction.
+    pub real: bool,
+    /// The name spells a default version, `foo@@V`.
+    pub versioned: bool,
+}
+impl RowDefinition {
+    #[inline]
+    pub fn of(kind: Option<LazyKind>, flags: u32, lld: bool) -> Option<Self> {
+        let strong = match kind {
+            None | Some(LazyKind::StrongUndef | LazyKind::WeakUndef) => return None,
+            Some(LazyKind::Def | LazyKind::Common) => false,
+            Some(LazyKind::StrongDef) => true,
+        };
+        Some(Self {
+            real: strong && (lld || flags & GsymMeta::NON_DATA_DEFINITION == 0),
+            versioned: flags & GsymMeta::DEFAULT_VERSION != 0,
+        })
+    }
+}
+
 /// One archive definition as a name shard of the extraction table reads it:
 /// its name's confirm hash and length, and its row with `REAL` (a strong definition that upgrades
 /// COMMON) and `VERSIONED` (`foo@@V`) in the top bits.
@@ -230,9 +254,8 @@ impl Routes {
         };
         let rows = syms.len().min(meta.len());
         assert!(rows < 1 << 30, "archive member symbol count exceeds the route encoding");
-        let kind = |index: usize| bald_input_types::LazyKind::of(syms, meta, index);
-        let defines =
-            |index: usize, m: &GsymMeta| kind(index).is_some_and(bald_input_types::LazyKind::is_definition) && keep(m);
+        let kind = |index: usize| LazyKind::of(syms, meta, index);
+        let defines = |index: usize, m: &GsymMeta| kind(index).is_some_and(LazyKind::is_definition) && keep(m);
         let mut counts = vec![0u32; shards + 1];
         for (index, m) in meta[..rows].iter().enumerate() {
             if defines(index, m) {
@@ -245,15 +268,13 @@ impl Routes {
         let offsets: Box<[u32]> = counts.clone().into_boxed_slice();
         let mut routes = vec![Route { confirm: 0, len: 0, row: 0 }; offsets[shards] as usize];
         for (index, m) in meta[..rows].iter().enumerate() {
-            if !defines(index, m) {
+            let Some(RowDefinition { real, versioned }) = RowDefinition::of(kind(index), m.flags, lld) else {
+                continue;
+            };
+            if !keep(m) {
                 continue;
             }
             mark(m.h);
-            // Only a strong data definition upgrades COMMON. A plugin claim
-            // of weak/common IR is not extraction.
-            let real = kind(index) == Some(bald_input_types::LazyKind::StrongDef)
-                && (lld || m.flags & GsymMeta::NON_DATA_DEFINITION == 0);
-            let versioned = m.flags & GsymMeta::DEFAULT_VERSION != 0;
             let row = index as u32 | if real { Route::REAL } else { 0 } | if versioned { Route::VERSIONED } else { 0 };
             let slot = &mut counts[m.h as usize & (shards - 1)];
             routes[*slot as usize] = Route { confirm: m.c, len: m.len, row };

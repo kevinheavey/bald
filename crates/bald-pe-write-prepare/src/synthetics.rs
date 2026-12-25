@@ -35,7 +35,7 @@ pub(super) struct SyntheticPlan<'a> {
 pub(super) fn plan<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'_>],
-    (source_imports, names): (&[ShortImport], bald_coff::Names<'_>),
+    source_imports: &[ShortImport],
     opts: SyntheticOptions<'a>,
     thunk_layout: (u64, bool),
     sections: &mut SectionPlan<'_>,
@@ -56,7 +56,7 @@ pub(super) fn plan<'a>(
             &sections.placements,
             &sections.comdats,
             &Default::default(),
-            (&roots, names),
+            (&roots, &sections.externals),
         )
         .1
     } else {

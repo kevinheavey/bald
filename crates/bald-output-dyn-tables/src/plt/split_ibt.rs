@@ -17,9 +17,9 @@ pub(super) fn write(
     dynamic_addr: u64,
 ) -> Result<()> {
     let wide = arch.is_x86_64();
-    if arch == Arch::X86_64 && [bound, lazy, got, rel].iter().all(|section| !section.is_nobits()) {
-        write_x86_64(out, [bound, lazy, got, rel], layout, dynamic_addr);
-        return Ok(());
+    if wide && [bound, lazy, got, rel].iter().all(|section| !section.is_nobits()) {
+        let symbols = PltSymbols { symbols: layout.symbols, dynsym_map: layout.dynsym_map };
+        return super::write_x86_64(out, arch, symbols, [lazy, got, rel], Some(bound), dynamic_addr, layout.mark_plt);
     }
     let word = arch.got_entry_size();
     let endbr = [0xf3, 0x0f, 0x1e, if wide { 0xfa } else { 0xfb }];
@@ -82,44 +82,4 @@ pub(super) fn write(
         }
     }
     Ok(())
-}
-
-/// The ordinary ELF64 streams are fully backed. Encode whole stubs once,
-/// avoiding dynamic-width relocation emission and repeated partial stores.
-fn write_x86_64(
-    out: &mut ImageMut<'_>,
-    [bound, lazy, got, rel]: [&OutputSection; 4],
-    layout: PltLayout<'_>,
-    dynamic_addr: u64,
-) {
-    Le::put_at::<u64>(out, got.offset.get() as usize, dynamic_addr);
-    let mut header = [0xff, 0x35, 0, 0, 0, 0, 0xff, 0x25, 0, 0, 0, 0, 0x90, 0x90, 0x90, 0x90];
-    Le::put_at(&mut header, 2, got.addr.wrapping_add(8).wrapping_sub(lazy.addr + 6) as u32);
-    Le::put_at(&mut header, 8, got.addr.wrapping_add(16).wrapping_sub(lazy.addr + 12) as u32);
-    let start = lazy.offset.get() as usize;
-    out[start..start + 16].copy_from_slice(&header);
-    for (index, &global) in layout.symbols.iter().enumerate() {
-        let index = index as u64;
-        let resolver = lazy.addr + 16 + index * 16;
-        let entry = bound.addr + index * 16;
-        let slot = got.addr + (3 + index) * 8;
-        let mut code = [0xf3, 0x0f, 0x1e, 0xfa, 0xff, 0x25, 0, 0, 0, 0, 0x66, 0x0f, 0x1f, 0x44, 0, 0];
-        Le::put_at(&mut code, 6, slot.wrapping_sub(entry + 10) as u32);
-        let at = (bound.offset + index * 16).get() as usize;
-        out[at..at + 16].copy_from_slice(&code);
-        let mut code = [0xf3, 0x0f, 0x1e, 0xfa, 0x68, 0, 0, 0, 0, 0xe9, 0, 0, 0, 0, 0x66, 0x90];
-        Le::put_at(&mut code, 5, index as u32);
-        Le::put_at(&mut code, 10, lazy.addr.wrapping_sub(resolver + 14) as u32);
-        let at = (lazy.offset + 16 + index * 16).get() as usize;
-        out[at..at + 16].copy_from_slice(&code);
-        Le::put_at::<u64>(out, (got.offset + (3 + index) * 8).get() as usize, resolver);
-        let relocation = bald_elf_abi::Rela {
-            r_offset: slot,
-            r_info: (u64::from(layout.dynsym_map.index(global).get()) << 32)
-                | u64::from(bald_elf_types::R_X86_64_JUMP_SLOT),
-            r_addend: if layout.mark_plt { entry as i64 + 4 } else { 0 },
-        };
-        let at = (rel.offset + index * 24).get() as usize;
-        out[at..at + 24].copy_from_slice(bytemuck::bytes_of(&relocation));
-    }
 }

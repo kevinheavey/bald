@@ -1,6 +1,7 @@
 use bald_coff::CoffObject;
+use bald_pe_externals::Externals;
 use bald_pe_write_types::CommonAlignment;
-use rayon::iter::ParallelIterator as _;
+use rayon::iter::{IndexedParallelIterator as _, ParallelIterator as _};
 use rustc_hash::{FxHashMap, FxHashSet};
 pub type Chunk<'a> = (&'a [u8], u64, u64, bool);
 
@@ -9,30 +10,31 @@ pub type Chunk<'a> = (&'a [u8], u64, u64, bool);
 pub fn collect<'a>(
     par: &bald_par::Par,
     objects: &'a [CoffObject<'a>],
-    placements: &[bald_pe_placements::Placements],
+    externals: &Externals<'_>,
     alignment: CommonAlignment,
     strict_absolutes: bool,
 ) -> anyhow::Result<Vec<Chunk<'a>>> {
-    // Only names some object makes COMMON matter: hashing every strong name
-    // serially is expensive. Each object's relevant symbols, in order.
-    let common: FxHashSet<&[u8]> = par
-        .iter(objects)
-        .filter(|object| object.symbol_index().common)
-        .flat_map_iter(|object| {
-            (object.externals()).filter(|(_, s)| s.common_size().is_some()).map(|(_, s)| object.symbol_name(s))
+    // Only names some object makes COMMON matter.
+    let common: FxHashSet<u32> = (objects.iter().zip(&externals.objects))
+        .flat_map(|(object, found)| {
+            let common = |at: u32| object.symbols[at as usize].common_size().is_some();
+            found.others.iter().filter(move |&&(at, _)| common(at)).map(|&(_, id)| id)
         })
         .collect();
     if common.is_empty() {
         return Ok(Vec::new());
     }
-    let lengths = bald_name_table::Lengths::of(common.iter().copied());
-    let relevant: Vec<Vec<&bald_coff_types::Symbol>> = par
-        .iter(objects)
-        .map(|object| {
-            (object.externals())
-                .map(|(_, s)| s)
-                .filter(|s| lengths.admits(object.symbol_name(s)) && common.contains(object.symbol_name(s)))
-                .collect()
+    // Each object's relevant symbols, in order.
+    let relevant: Vec<Vec<&bald_coff_types::Symbol>> = (par.iter(objects).zip(&externals.objects))
+        .map(|(object, found)| {
+            let live = found.live.iter().map(|live| (live.symbol, live.id));
+            let mut relevant: Vec<u32> = live
+                .chain(found.others.iter().copied())
+                .filter(|(_, id)| common.contains(id))
+                .map(|(at, _)| at)
+                .collect();
+            relevant.sort_unstable();
+            relevant.into_iter().map(|at| &object.symbols[at as usize]).collect()
         })
         .collect();
     let mut chunks: Vec<(&[u8], u64, u64, bool)> = Vec::new();
@@ -50,9 +52,7 @@ pub fn collect<'a>(
                     chunks[old].3 = false;
                 }
                 chunks.push((name, size, alignment.for_size(size), true));
-            } else if symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE
-                || symbol.section_number > 0 && !placements[oi][symbol.section_number as usize - 1].dropped()
-            {
+            } else if symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE || symbol.section_number > 0 {
                 strong.insert(name);
                 if let Some(old) = active.remove(name) {
                     if strict_absolutes && symbol.section_number == bald_coff_types::IMAGE_SYM_ABSOLUTE {

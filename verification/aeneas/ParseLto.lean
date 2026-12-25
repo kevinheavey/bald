@@ -117,7 +117,7 @@ def Noted (names : Slice Std.U8) (l : List Shdr) (s : SectionScan) : Prop :=
 
 theorem step_lto {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns y} {k}
     (gnu : policy.lld = false) (at_ : Before l k it) (seen : Noted names l.val s)
-    (h : walk_sections_loop.body (σ := σ) nm d e l names policy it back s ns = ok y) :
+    (h : walk_sections_loop.body nm d e l names policy it back s ns = ok y) :
     (∃ it' back' s' ns', y = .cont (it',back',s',ns') ∧ k < l.val.length ∧ Before l (k+1) it' ∧ Noted names l.val s') ∨
       ∃ z, y = .done z ∧ ∀ t, z = .Ok (.Object t) → Noted names l.val t := by
   unfold walk_sections_loop.body at h
@@ -185,6 +185,7 @@ theorem step_lto {nm : Str} {d : Slice Std.U8} {e l names policy it back s ns y}
       cases same h
       exact .inr ⟨_,rfl,fun _ e => by cases e⟩
 
+omit [Calls σ] in
 theorem walk_lto {storage} {nm : Str} {headers policy z} (gnu : policy.lld = false)
     (h : walk_sections (σ := σ) storage nm headers policy = ok (.Ok (.Object z))) : Noted headers.shstrtab headers.sections.val z := by
   unfold walk_sections at h
@@ -230,6 +231,7 @@ theorem walk_lto {storage} {nm : Str} {headers policy z} (gnu : policy.lld = fal
       · cases e
         exact found
 
+omit [Calls σ] in
 /-- The same for the whole scan, which may repair the alignments first. -/
 theorem scan_lto {storage} {nm : Str} {headers headers' policy z} (gnu : policy.lld = false)
     (h : scan_sections (σ := σ) storage nm headers policy = ok (.Ok (.Object z),headers')) :

@@ -503,7 +503,7 @@ fi
         RelrPlannerMir RelrPlannerSpans RelrPlanner \
         RelrRevision RelrRevisionPlan RelrRevisionHistory RelrRevisionProof \
         RelrRevisionStore RelrRevisionLoader RelrRevisionExecute RelrRevisionRollback RelrPlannerSources \
-        LinkResolve LinkResolveArchive LinkResolveOrder LinkResolveAgreed LinkResolveArchives LinkResolveContest LinkResolveClaims LinkResolveReplay LinkResolveIdle LinkResolveAlike LinkReferenceRenumber LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
+        LinkResolve LinkResolveArchive LinkResolveOrder LinkResolveAgreed LinkResolveArchives LinkResolveContest LinkResolveClaims LinkResolveReplay LinkResolveIdle LinkResolveAlike LinkResolveValues LinkReferenceRenumber LinkResolveCorrect LinkResolveSections LinkResolveVisibility \
         LinkResolveContract LinkResolveExamples LinkLayoutCore LinkLayout LinkLayoutClosure LinkLayoutThunk \
         LinkPlan LinkHistory LinkResolveTargets LinkObjects LinkAudit LinkForward LinkCertificate \
         LinkReference LinkReferenceNames LinkReferenceLayout LinkReferenceStore LinkReferenceElf LinkReferenceBuild \
@@ -642,6 +642,7 @@ check_static_images() (
     python3 verification/link_thin_history.py "$out/LinkReferenceMain" --linker "$linker"
     python3 verification/link_demand.py --linker "$linker"
     python3 verification/changed_names.py --linker "$linker"
+    python3 verification/changed_copies.py --linker "$linker"
     python3 verification/link_rollback.py
     python3 verification/link_prefilter.py
     lean -DwarningAsError=true --run verification/LinkResolveNative.lean | python3 verification/link_resolve_cases.py --linker "$linker"

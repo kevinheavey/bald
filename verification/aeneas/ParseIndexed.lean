@@ -1,4 +1,5 @@
 import ParseReads
+import NamesHashed
 
 /-! The rows that Bald prepares for binding names agree with the names that the
 reference reads, for a file that it parses without help. -/
@@ -13,10 +14,40 @@ open bald_input_parse_groups
 variable {σ : Type} [Foreign σ] [Calls σ] {τ : Type} [bald_output_apply_types.Foreign τ]
 
 /-- `c_str_hash2` finds the end of a name and hashes its bytes. -/
-structure Names (look : BaldStage.Lookup) (keys : bald_input_name.NameHashKeys (σ := σ)) : Prop where
+structure Names (look : BaldStage.Lookup) (keys : bald_input_name.NameHashKeys) : Prop where
   hashed : ∀ table off n h c, bald_input_name.c_str_hash2 keys table off = ok (n,h,c) →
     n.val.length = (BaldStage.text table off.val).length ∧ c.val = look.hash (BaldStage.text table off.val) ∧
       h.val % 16 = look.route (BaldStage.text table off.val)
+
+/-- Two slices with the same byte values are the same. -/
+theorem bytes_injective {s t : Slice Std.U8} (h : s.val.map (·.val) = t.val.map (·.val)) : s = t :=
+  Slice.eq_iff _ _ |>.mpr (List.map_injective_iff.mpr (fun _ _ e => UScalar.eq_of_val_eq e) h)
+
+open Classical in
+/-- The key of a name, from the bytes of the name alone. -/
+noncomputable def lookOf (keys : bald_input_name.NameHashKeys) : BaldStage.Lookup :=
+  let key (text : List Nat) : Std.U32 × Std.U64 × Std.U64 :=
+    if h : ∃ r, ∃ s : Slice Std.U8, s.val.map (·.val) = text ∧ _root_.bald_input_name.name_key keys s = ok r then h.choose else (0#u32,0#u64,0#u64)
+  ⟨fun text => (key text).2.2.val,fun text => (key text).2.1.val % 16⟩
+
+/-- Bald looks a name up by a key that depends on nothing but the name. -/
+theorem names_hold (keys : bald_input_name.NameHashKeys) : Names (lookOf keys) keys := by
+  refine ⟨fun table off n h c run => ?_⟩
+  obtain ⟨found,route,confirm,run',bytes,m,key⟩ := lookup_ok keys table off
+  cases same (run'.symm.trans run)
+  have text : n.val.map (·.val) = BaldStage.text table off.val := by
+    rw [bytes]
+    unfold NameLookup.cString BaldStage.text
+    rw [List.takeWhile_map]
+    congr 2
+  have there : ∃ r, ∃ s : Slice Std.U8, s.val.map (·.val) = BaldStage.text table off.val ∧ _root_.bald_input_name.name_key keys s = ok r := ⟨_,n,text,key⟩
+  have is : there.choose = (m,h,c) := by
+    obtain ⟨s,text',key'⟩ := there.choose_spec
+    cases bytes_injective (text'.trans text.symm)
+    exact same (key'.symm.trans key)
+  refine ⟨by rw [← text]; simp,?_,?_⟩
+  · simp only [lookOf,there,_root_.dite_true,is]
+  · simp only [lookOf,there,_root_.dite_true,is]
 
 /-- A row of the global table in the crate that the stages use. -/
 def nameRow (m : GsymMeta) : bald_output_apply_types.bald_input_facts.member.GsymMeta := ⟨m.len,m.flags,m.h,m.c⟩
@@ -29,6 +60,7 @@ theorem table_small {d : Slice Std.U8} {sections link s} (h : StringsAt d sectio
     omega
   · rw [rows]; decide
 
+omit [Calls σ] in
 /-- Without a cache or a scan before it, the parser hashes the names that the reference reads. -/
 theorem names_indexed {look : BaldStage.Lookup} {keys} {d : Slice Std.U8} {hs f scan t} {a : bald_input_types.ObjectFile (σ := σ)}
     {u : BaldStage.Parsed τ} (law : Names look keys) (o : ObjectOf d hs scan t a) (same_ : Carried a u.file)

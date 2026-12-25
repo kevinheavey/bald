@@ -9,6 +9,7 @@ edition.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bald-pe-externals.workspace = true
 bald-pe-icf-types.workspace = true
 bald-pe-placements.workspace = true
 bstr.workspace = true

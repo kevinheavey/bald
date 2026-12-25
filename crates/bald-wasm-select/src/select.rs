@@ -432,7 +432,7 @@ fn select_definitions<'a, Retry: Copy>(
     }
     if !duplicates.is_empty() {
         let shown = bald_wasm_output_kind::limit_errors(duplicates.into_iter(), opts.diagnostics.error_limit);
-        return Err(bald_error::resolution(shown.collect::<Vec<_>>().join("\n")));
+        return Err(bald_error::resolution(shown.collect::<Vec<_>>().join("\n\n")));
     }
     Ok(ControlFlow::Continue(defs))
 }

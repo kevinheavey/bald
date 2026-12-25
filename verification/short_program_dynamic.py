@@ -148,8 +148,8 @@ class Links:
     def compile(self, name, source, *options, compiler="gcc"):
         run(compiler, "-O1", "-c", source, "-o", name, *options, cwd=self.d)
 
-    def make(self, name, *command, each=None):
-        """Link with each linker, and check the file for the words of the command. `each` gives more words for a linker."""
+    def make(self, name, *command, each=None, linkers=None):
+        """Link with each linker, or with `linkers`, and check the file for the words of the command. `each` gives more words for a linker."""
         def one(linker):
             path = self.d / f"{name}.{linker}"
             words = [*command, *(each(linker) if each else [])]
@@ -159,7 +159,7 @@ class Links:
             assert p.returncode == 0, (path, p.stdout, p.stderr)
             return linker, (path, words)
         with ThreadPoolExecutor(4) as pool:
-            return dict(pool.map(one, self.test.linkers))
+            return dict(pool.map(one, [linker for linker in self.test.linkers if linker in (linkers or self.test.linkers)]))
 
     def provider(self, *options, directory="lib", flags=()):
         """The library, in a directory for each linker."""
@@ -319,6 +319,12 @@ class Dynamic:
         p = self.at[old][0]
         return self.change(self.number(p, new), self.number(p+8, value))
 
+    def free_bucket(self):
+        """A bucket of DT_GNU_HASH without names."""
+        t = position(self.b, self.tag(0x6ffffef5))
+        buckets, _, blooms = struct.unpack_from("<III", self.b, t)
+        return next((k for k in range(buckets) if struct.unpack_from("<I", self.b, t+16+8*blooms+4*k)[0] == 0), None)
+
     def hidden_from(self, name):
         """The table of the kind DT_GNU_HASH no longer has the row of the name."""
         t = position(self.b, self.tag(0x6ffffef5))
@@ -345,11 +351,14 @@ def program_damage(path):
     p, q = d.at[1][:2]
     yield "two libraries swapped", d.change((p, b[q:q+16]), (q, b[p:p+16]))
     jump = d.entry(7, "plain")
+    yield "a first name that isn't empty", d.change((d.symbol(0)+4, b"\x10"))
     yield "an addend for a function", d.change(d.number(jump[0]+16, 8))
     yield "a binding at the start", d.retag(21, 24, 0)
     yield "a table without an end", d.change(d.number(d.at[8][0]+8, 1 << 40))
     note = next(h for h in headers(b) if h[1] == 4)
     yield "a note at another address", d.change(d.number(note[0]+16, note[4]+4))
+    block = next(h for h in headers(b) if h[1] == 7)
+    yield "more first values than thread-local variables", d.change(d.number(block[0]+32, block[7]+4))
     yield "a tag twice", d.retag(21, 11, 24)
     yield "a filter", d.retag(21, 0x7fffffff, d.tag(1))
     yield "another size of symbols", d.change(d.number(d.at[11][0]+8, 32))
@@ -364,10 +373,7 @@ def program_damage(path):
     yield "a name less for a copy", d.change(d.hidden_from(name))
     yield "a copy that is too short", d.change(d.number(d.symbol(d.names.index(name))+16, 8))
     yield "a copy of another variable", d.change(d.number(copy[0]+12, d.names.index("aligned" if d.names[copy[3]] != "aligned" else "constant"), "<I"))
-    taken = position(b, d.row(d.names.index("taken"))[4])
-    taken += 4*(b[taken:taken+4] == b"\xf3\x0f\x1e\xfa")
-    assert b[taken:taken+2] == b"\xff\x25"
-    yield "an address that runs another function", d.change(d.number(taken+2, struct.unpack_from("<i", b, taken+2)[0]+8, "<i"))
+    yield from address_damage(path)
     row = d.symbol(jump[3])
     yield "a request for another name", d.change(d.number(row, struct.unpack_from("<I", b, d.symbol(d.names.index("hook")))[0], "<I"))
     yield "another format of versions", d.change(d.number(position(b, d.tag(0x6ffffffe)), 2, "<H"))
@@ -395,6 +401,8 @@ def library_damage(path):
     t = position(b, d.tag(0x6ffffef5))
     blooms, = struct.unpack_from("<I", b, t+8)
     yield "an empty filter", d.change((t+16, bytes(8*blooms)))
+    if d.free_bucket() is not None:
+        yield "a bucket that leads out of memory", d.change((t+16+8*blooms+4*d.free_bucket()+3, b"\x10"))
     yield "a function that nobody finds", d.change(d.hidden_from("plain"))
     versions = position(b, d.tag(0x6ffffff0))
     plain = d.names.index("plain")
@@ -425,6 +433,8 @@ def other_damage(path):
         # The row before it in its bucket, or the bucket, no longer leads to the row.
         links = [t+8+4*k for k in range(buckets+d.count())]
         yield "a name less in one of two tables", d.change(*((p, b[t+8+4*(buckets+i):][:4]) for p in links if struct.unpack_from("<I", b, p)[0] == i))
+        ends = [t+8+4*(buckets+k) for k in range(1, d.count()) if struct.unpack_from("<I", b, t+8+4*(buckets+k))[0] == 0]
+        yield "a circle in a table", d.change(d.number(ends[-1], (ends[-1]-t-8)//4-buckets, "<I"))
     if any(e[2] == 18 for e in d.entries()):
         yield "no word about its thread-local variables", d.change(d.number(d.at[30][0]+8, d.tag(30) & ~16))
 
@@ -442,7 +452,17 @@ def packed_damage(path):
     while d.text(struct.unpack_from("<I", b, q+8)[0]) != "GLIBC_ABI_DT_RELR":
         q += struct.unpack_from("<I", b, q+12)[0]
     yield "a version that no library has", d.change(d.number(q, 7, "<I"))
+    yield "two versions with one number", d.change((q+6, b[other+6:other+8]))
     yield "packed relocations that glibc doesn't accept", d.change((q, b[other:other+4]), (q+8, b[other+8:other+12]))
+
+
+def address_damage(path):
+    """The code at the address that the program gives a function goes on through another word."""
+    d = Dynamic(path)
+    taken = position(d.b, d.row(d.names.index("taken"))[4])
+    taken += 4*(d.b[taken:taken+4] == b"\xf3\x0f\x1e\xfa")
+    assert d.b[taken:taken+2] == b"\xff\x25"
+    yield "an address that runs another function", d.change(d.number(taken+2, struct.unpack_from("<i", d.b, taken+2)[0]+8, "<i"))
 
 
 def writable_damage(path):
@@ -484,7 +504,7 @@ def part_loader(test, d):
 
 
 # What is about the file. The others are about the command, or about the choices that the search makes.
-CLAUSES = set("""fits visible orders.known orders.plain orders.apart orders.writable orders.counted orders.sizes orders.understood orders.inside orders.headers orders.directory
+CLAUSES = set("""fits visible orders.known orders.unnamed orders.plain orders.apart orders.writable orders.counted orders.sizes orders.understood orders.inside orders.searchable orders.headers orders.directory
 requests.loader requests.located requests.needed requests.named requests.names requests.versions requests.records requests.numbered requests.packed requests.symbolic requests.eager requests.flags requests.threads
 starts.functions starts.rows exports.alike exports.complete exports.honest copied late runs.program runs.addresses""".split())
 
@@ -516,6 +536,28 @@ def part_options(test, d):
         made = links.make(f"small{option}", "gcc", "small.o", f"-Wl,{option}", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"])
         for path, _ in made.values():
             assert ("libprovider" in run("readelf", "-d", path).stdout) == (option == "--no-as-needed"), path
+    # Code takes the address of one name of an indirect function, and a library could ask for the other. GNU ld and LLD give each name its own address.
+    (d / "names.c").write_text("""static int chosen(int n) { return n+6; } static void *choose(void) { return chosen; }
+int one(int) __attribute__((ifunc("choose"))); extern int other(int) __attribute__((alias("one")));
+""")
+    (d / "caller.c").write_text("int one(int); int (*volatile p)(int); int main(void) { p = one; return p(1); }\n")
+    links.compile("names.o", "names.c")
+    links.compile("caller.o", "caller.c", "-fno-pic")
+    command = ["gcc", "-no-pie", "-Wl,-E", "caller.o", "names.o"]
+    links.make("caller", *command, linkers=["bald"])
+    for linker in {"bfd", "lld"} & set(test.linkers):
+        run("gcc", f"-B{d / linker}", *command[1:], "-o", "two-addresses", cwd=d)
+        p = run(test.main, "--command", "two-addresses", *test.words(*command), cwd=d, ok=False)
+        assert p.returncode and "[exports.complete] others can't find other" in p.stdout, (linker, p.stdout)
+    # A library with a third name from --defsym, and a word of data that nothing refers to.
+    (d / "word.c").write_text("int one(int); __attribute__((used)) static int (*word)(int) = one; int again(int); int use(void) { return again(1); }\n")
+    links.compile("word.o", "word.c", "-fPIC")
+    links.make("words", "gcc", "-shared", "-Wl,--defsym=again=one", "names.o", "word.o")
+    # A library calls a function and takes its address. GNU ld then has one word for both, and in a program that gives the function an address, it holds that one.
+    (d / "both.c").write_text("int far(int); int (*where(void))(int) { return far; } int call(void) { return far(1)+far(2); }\n")
+    links.compile("both.o", "both.c", "-fPIC")
+    for option in ("now", "lazy"):
+        links.make(f"both-{option}", "gcc", "-shared", "both.o", f"-Wl,-z,{option}")
     # A command with something that the description has no words for is right for no file.
     path, words = links.make("again", "gcc", "small.o")["bfd"]
     (d / "strange.map").write_text('{ extern "C++" { f*; }; };\n')
@@ -547,13 +589,14 @@ def part_languages(test, d):
     script = d / "rust-linker"
     script.write_text(f"#!/bin/sh\nexec {shlex.join([sys.executable, __file__, str(test.main), str(d), *test.linkers])} \"$@\"\n")
     script.chmod(0o755)
-    libraries = subprocess.check_output(["rustc", "--print", "target-libdir"], text=True).strip()
+    libraries = subprocess.check_output(["rustc", "--print", "target-libdir"], text=True, cwd=d).strip()
 
     def crate(kind, *options):
         out = d / f"rust-{kind}{len(options)}"
         run("rustc", "-O", "--crate-name=x", f"--crate-type={kind}", "crate.rs", f"-Clinker={script}", "-o", out, *options, cwd=d)
         for linker in test.linkers if kind == "bin" else []:
-            assert run(f"{out}.{linker}", ok=False, env={**os.environ, "LD_LIBRARY_PATH": libraries}).returncode == 14, out
+            p = run(f"{out}.{linker}", ok=False, env={**os.environ, "LD_LIBRARY_PATH": libraries})
+            assert p.returncode == 14, (linker, p)
     crate("bin")
     crate("cdylib")
     with ThreadPoolExecutor(2) as pool:
@@ -666,9 +709,13 @@ def part_bytes(test, d):
                 copies.append((i, path.with_name(f"{path.name}-byte{i}")))
                 copies[-1][1].write_bytes(c)
                 copies[-1][1].chmod(0o755)
-            out = run(test.main, "--like", ",".join(map(str, [path, *(p for _, p in copies)])), *words, cwd=d, ok=False).stdout.splitlines()
-            assert len(out) == len(copies)+1 and out[0].startswith("correct "), (path, len(out), copies[len(out)-1:][:1], out[:1])
-            accepted = [c for c, line in zip(copies, out[1:]) if line.startswith("correct ")]
+            accepted = []
+            # The checker needs more than a second for each copy.
+            for first in range(0, len(copies), 20):
+                some = copies[first:first+20]
+                out = run(test.main, "--like", ",".join(map(str, [path, *(p for _, p in some)])), *words, cwd=d, ok=False).stdout.splitlines()
+                assert len(out) == len(some)+1 and out[0].startswith("correct "), (path, len(out), some[len(out)-1:][:1], out[:1])
+                accepted += [c for c, line in zip(some, out[1:]) if line.startswith("correct ")]
             failed = []
             for i, p in accepted:
                 environment = dict(os.environ)
@@ -708,6 +755,10 @@ def part_faults(test, d):
     refuse(test, more, other_damage, alone)
     refuse(test, links.program("packed", *WAYS["packed"][1], flags=WAYS["packed"][0]), packed_damage, alone)
     refuse(test, links.program("eager", "-no-pie", "-Wl,-z,now", flags=["-fno-pic"]), writable_damage, alone)
+    # This program never calls the functions, so only other files would notice.
+    (d / "address.c").write_text("int taken(int), plain(int); int main(void) { int (*volatile f)(int) = taken, (*volatile g)(int) = plain; return f == g; }\n")
+    links.compile("address.o", "address.c", "-fno-pic")
+    refuse(test, links.make("address", "gcc", "-no-pie", "-Wl,-z,lazy", "address.o", each=lambda k: [f"-L{d / f'lib-{k}'}", "-lprovider"]), address_damage, alone)
     print("refused by one clause alone:", ", ".join(sorted(alone)))
     assert alone == CLAUSES, sorted(alone ^ CLAUSES)
 

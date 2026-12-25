@@ -99,3 +99,102 @@ fn lld_patch_unbinds_a_weak_reference_when_a_lazy_object_is_no_longer_loaded() {
         "the patched program keeps the lazy object a full link no longer loads\n{stats}"
     );
 }
+
+/// A function is folded into a like one of an object that a patch then lays out again. The next edit moves another
+/// function, whose address the folded code takes. A pointer to it there and one in a table have to stay equal.
+#[test]
+fn a_function_that_another_was_folded_into_follows_a_moved_one() {
+    skip_unless!(available("gcc"), "skipping: gcc not available");
+    let taken = "int moved(int);\nextern int (*const volatile table[])(int);\n";
+    let like =
+        |name: &str| format!("int {name}(int x) {{ int (*volatile p)(int) = moved; return (p == table[0]) + x; }}\n");
+    let main = "#include <stdio.h>\nint grow(void) { return 1; }\nint first(int), second(int), extra(void), moved(int);\n\
+        int main(void) { printf(\"%d %d %d %d\\n\", first(0), second(0), extra(), moved(1)); return 0; }\n";
+    let edited = |extra: &str| format!("{taken}{}int extra(void) {{ return {extra}; }}\n", like("first"));
+    let moved = |more: &str| {
+        format!("int grow(void);\nint moved(int x) {{ if (x > 100) x += grow(); {more} return x + 1; }}\n")
+    };
+    let (longer, grown) = ("moved(5) * moved(3) + moved(7) * 3", "x += grow(); x *= grow(); x -= grow();".repeat(6));
+    for linker in ["-fuse-ld=bfd", "-O1"] {
+        for (position, output) in [("-fno-pie", "-no-pie"), ("-fPIE", "-pie")] {
+            let temp = scratch(&["ld", "ld.bfd"]);
+            let dir = temp.path();
+            let compile = |name: &str, text: &str| {
+                std::fs::write(dir.join(name), text).unwrap();
+                checked(dir, "gcc", "0", &["-O1", position, "-ffunction-sections", "-fdata-sections", "-c", name]);
+            };
+            compile("main.c", main);
+            compile("twin.c", &format!("{taken}{}", like("second")));
+            compile("table.c", "int moved(int);\nint (*const volatile table[])(int) = { moved };\n");
+            let (path, cache) = (format!("-B{}", dir.display()), dir.join("cache"));
+            let link = |out: &str, cache: &str, extra: &str| {
+                let inputs = ["main.o", "edited.o", "twin.o", "table.o", "moved.o", "-o", out, extra];
+                checked(dir, "gcc", cache, &[&[&path, linker, output, "-Wl,--icf=all"][..], &inputs].concat())
+            };
+            for (extra, more, printed) in
+                [("1", "", "1 1 1 2\n"), (longer, "", "1 1 48 2\n"), (longer, &*grown, "1 1 48 2\n")]
+            {
+                compile("edited.c", &edited(extra));
+                compile("moved.c", &moved(more));
+                let stats = link("prog", cache.to_str().unwrap(), "-Wl,--incremental,--no-fork,--stats");
+                link("fresh", "0", "-Wl,--no-fork");
+                assert_eq!(stdout_of(&dir.join("fresh")), printed, "the fresh link");
+                assert_eq!(stdout_of(&dir.join("prog")), printed, "{linker} {output}\n{stats}");
+            }
+        }
+    }
+}
+
+/// An unchanged object that a patch lays out again, for a copy of an inline
+/// function that goes to another, may hold code others were folded into. That
+/// stays, and so does its unwind record: a second one would be a duplicate in
+/// `.eh_frame_hdr`, which GNU ld's mode refuses to write.
+#[test]
+fn a_patch_keeps_one_unwind_record_for_code_others_were_folded_into() {
+    skip_unless!(available("clang"), "skipping: clang not available");
+    for linker in ["ld.lld", "ld.bfd"] {
+        let temp = scratch(&[linker]);
+        let dir = temp.path();
+        let (cache, path) = (dir.join("cache"), dir.join(linker));
+        let cache = cache.to_str().unwrap();
+        let shared = |step: &str| {
+            format!(
+                "template<int K> struct T {{ __attribute__((noinline)) static long f(long x) {{ return {step} + K; }} }};\n"
+            )
+        };
+        let twin = |name: &str| format!("__attribute__((noinline)) long {name}(long x) {{ return x * x * 5 + 11; }}\n");
+        let compile = |name: &str, text: &str| {
+            std::fs::write(dir.join(name), text).unwrap();
+            checked(dir, "clang++", "0", &["-O1", "-fPIE", "-ffunction-sections", "-c", name]);
+        };
+        compile(
+            "main.cc",
+            "#include <stdio.h>\nlong a(long), b(long), c(long);\n\
+             int main() { printf(\"%ld %ld %ld\\n\", a(3), b(4), c(5)); }\n",
+        );
+        compile("a.cc", &format!("{}{}long a(long x) {{ return ta(x) + T<1>::f(x); }}\n", shared("x * 7"), twin("ta")));
+        compile("b.cc", &format!("{}long b(long x) {{ return tb(x) + 1; }}\n", twin("tb")));
+        compile("c.cc", "long c(long x) { return x; }\n");
+        let link = |cache: &str, out: &str| {
+            let ld_path = format!("--ld-path={}", path.display());
+            let objects = ["main.o", "c.o", "a.o", "b.o"];
+            let options = ["-pie", "-Wl,--icf=all", "-Wl,--incremental,--no-fork,--stats", "-o", out];
+            let mut args = vec![ld_path.as_str()];
+            args.extend(objects.iter().chain(&options));
+            checked(dir, "clang++", cache, &args)
+        };
+        link(cache, "prog");
+        assert_eq!(stdout_of(&dir.join("prog")), "78 92 5\n");
+        // `c.o` comes first with a copy of its own now.
+        compile("c.cc", &format!("{}long c(long x) {{ return T<1>::f(x); }}\n", shared("x * 9 * x * x")));
+        let stats = link(cache, "prog");
+        assert!(stats.contains("replace-link:"), "{linker}: {stats}");
+        assert_eq!(stdout_of(&dir.join("prog")), "300 92 1126\n", "{linker}: {stats}");
+        let bytes = std::fs::read(dir.join("prog")).unwrap();
+        let elf = bald_elf64_view::Elf64View::parse(&bytes).unwrap();
+        let header = elf.sections().find(|&section| elf.section_name_eq(section, b".eh_frame_hdr")).unwrap();
+        let rows = bytes[header.file_range(bytes.len()).unwrap()][12..].as_chunks::<8>().0;
+        let starts: Vec<&[u8]> = rows.iter().map(|row| &row[..4]).collect();
+        assert!(starts.windows(2).all(|pair| pair[0] != pair[1]), "{linker}: two unwind records for one function");
+    }
+}

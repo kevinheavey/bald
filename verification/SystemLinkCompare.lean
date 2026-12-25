@@ -560,7 +560,9 @@ def Context.branch (c : Context) (field a : Nat) (k : Key) (addend : Int := 0) :
   | .inside .. => if !c.x.plan.dynamic k then return ← c.direct k a addend false
   | .missing => if !c.x.plan.dynamic k then return .settled
   | .absolute _ | .layout _ => return ← c.direct k a 0
-  | .shared .. => pure ()
+  | .shared .. =>
+    -- Code can also go to a variable of a library, which is where its copy is.
+    if !c.x.plan.function k && addend == 0 && (c.v.sites[a]?).any (c.v.machine.request ·.code == some .copy) then return ← c.direct k a 0 false
   match ← c.word field (← c.entry a false) k 0 with
   | .entry e => return .entry {e with taken := false}
   | s => return s

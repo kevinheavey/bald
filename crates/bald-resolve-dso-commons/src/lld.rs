@@ -70,12 +70,14 @@ pub fn grow(
             // storage, as in GNU ld and mold, rather than a COMMON copy
             // allocated in this output (LLD #73693). Unless it is smaller:
             // the objects write to all of the COMMON they were compiled for.
-            // One that the version script makes local is this output's own.
+            // One that the version script makes local is this output's own,
+            // and so is one that it names: LLD assigns a version only to the
+            // output's symbols, and refuses a name it has no symbol for.
             if global.visibility() == 0
                 && let Some((provider, symbol)) = (dsos.iter().enumerate())
                     .find_map(|(provider, dso)| Some((provider, dso.definition(name)?)))
                     .filter(|(provider, symbol)| symbol.size >= common && dsos[*provider].displaces_common(symbol))
-                && version_script.is_none_or(|script| script.classify(name).is_some())
+                && version_script.is_none_or(|script| script.classify(name).is_some() && !script.lists(name))
             {
                 let id = GlobalId::from_usize_unchecked(index);
                 global.def = Definition::Dynamic {

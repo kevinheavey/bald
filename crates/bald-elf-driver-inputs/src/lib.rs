@@ -422,6 +422,17 @@ fn dependent_library_kind(
     }
 }
 
+/// The script format of an emulation of the OS ABI `osabi`: FreeBSD's x86 emulations
+/// (`elf_x86_64_fbsd`) have formats of their own.
+fn emulation_format(arch: bald_elf_types::Arch, osabi: Option<u8>) -> &'static str {
+    const FREEBSD: u8 = 9;
+    match (arch, osabi) {
+        (bald_elf_types::Arch::X86_64, Some(FREEBSD)) => "elf64-x86-64-freebsd",
+        (bald_elf_types::Arch::X86, Some(FREEBSD)) => "elf32-i386-freebsd",
+        _ => bald_script_targets::canonical_format(arch),
+    }
+}
+
 /// Library requests already considered in this link, including LTO retries.
 #[derive(Default)]
 pub struct DependentLibraries {
@@ -559,12 +570,10 @@ pub fn expand_inputs<'arg: 'link, 'link>(
     input_context.limit_reads_to_pool(par);
     input_context.script_format.configure_modes(&args.elf.script.input_format_events);
     input_context.script_format.configure(
-        args.elf
-            .script
-            .script_targets
-            .first()
-            .map(String::as_str)
-            .or_else(|| args.elf.optimization.emulation.map(bald_script_targets::canonical_format)),
+        args.elf.script.script_targets.first().map(String::as_str).or_else(|| {
+            let args = &args.elf.optimization;
+            args.emulation.map(|arch| emulation_format(arch, args.osabi))
+        }),
         args.elf.optimization.big_endian,
     );
     let (inputs, lib_dirs) = (&args.common.inputs, &args.common.lib_dirs);

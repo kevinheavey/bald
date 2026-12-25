@@ -77,6 +77,23 @@ impl<'a, 'link> Around<'a, 'link> {
             })
             .contains(name)
     }
+    /// Whether the import stays weak: no object needs the name.
+    ///
+    /// LLD glob roots mark shared symbols used without strengthening
+    /// a weak provider's binding. Explicit -u and a real strong
+    /// declaration still strengthen it, even when forcing replaced its
+    /// reference origin. Build this cold set only when needed.
+    #[inline]
+    fn binds_weakly(&mut self, global: &Global<'link>, definition: &DsoSym<'link>) -> bool {
+        let Some(reference) = global.strong_ref() else { return true };
+        if !self.inputs.symbols.ld_lld || reference != StrongReference::Forced || !definition.weak {
+            return false;
+        }
+        if (self.inputs.explicit_undefined)(global.name()) {
+            return false;
+        }
+        !self.has_strong_reference(global.name())
+    }
 }
 
 impl<'link> Surroundings<'link> for Around<'_, 'link> {
@@ -116,19 +133,10 @@ impl<'link> Surroundings<'link> for Around<'_, 'link> {
         self.inputs.dsos.iter().any(|dso| dso.refs.iter().any(|reference| reference.name == name))
     }
 
+    #[inline]
     fn provided(&mut self, at: usize, global: &Global<'link>) -> Option<Definition> {
         let (index, definition) = (*self.providers.get(at)?)?;
-        // LLD glob roots mark shared symbols used without strengthening
-        // a weak provider's binding. Explicit -u and a real strong
-        // declaration still strengthen it, even when forcing replaced its
-        // reference origin. Build this cold set only when needed.
-        let reference = global.strong_ref();
-        let weak = reference.is_none()
-            || self.inputs.symbols.ld_lld
-                && reference == Some(StrongReference::Forced)
-                && definition.weak
-                && !(self.inputs.explicit_undefined)(global.name())
-                && !self.has_strong_reference(global.name());
+        let weak = self.binds_weakly(global, definition);
         Some(Definition::Dynamic {
             source: DynamicSource::provider(DsoId::from_usize_unchecked(index)),
             sym_type: definition.import_type(),

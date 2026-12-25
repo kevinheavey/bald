@@ -51,7 +51,7 @@ theorem Visits.steps {t late W} (v : Visits (σ := σ) members names m rename wh
     rintro rfl w
     have : t1 = t := by
       cases one with
-      | idle | refuse | other => rfl
+      | idle | refuse => rfl
       | batch _ raised =>
         clear * - raised
         generalize List.map Prod.snd _ = is at raised

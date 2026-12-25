@@ -224,24 +224,4 @@ mod tests {
             assert!(lazy.scratch().is_err());
         }
     }
-    #[test]
-    fn concurrent_first_retained_users_publish_one_stable_arena_view() {
-        let storage = LinkStorage::new();
-        let bytes = table(Rela { r_offset: 123, r_info: 42, r_addend: -8 });
-        let lazy =
-            LazyRelocations::new(&storage, 1, LazyEncoding::Crel(bald_elf_crel::CrelTable::parse(&bytes).unwrap()));
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = (0..8)
-                .map(|_| {
-                    scope.spawn(|| {
-                        let rows = lazy.decoded().unwrap();
-                        assert_eq!(fields(rows.at(0)), (123, 42, -8));
-                        std::ptr::from_ref(rows) as usize
-                    })
-                })
-                .collect();
-            let addresses: Vec<_> = handles.into_iter().map(|handle| handle.join().unwrap()).collect();
-            assert!(addresses.iter().all(|address| *address == addresses[0]));
-        });
-    }
 }

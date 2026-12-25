@@ -121,9 +121,9 @@ private theorem from_ (c : Contribution) (m : Machine) : ∀ (n p next : Nat) (o
       subst this
       exact ⟨[],by simp [run],.done le (.inl ⟨by omega,rfl⟩)⟩
 
-/-- **The reader splits a section into records without gaps**, and each frame description names a header among them. -/
-theorem split {c : Contribution} {m : Machine} {rs : Array Record} (run : records c m = .ok rs) :
-    Split c m 0 0 rs.toList ∧ ∀ r ∈ rs, ∀ at_, r.cie = some at_ → ∃ x ∈ rs, x.start = at_ ∧ x.cie = none := by
+private theorem read_all {c : Contribution} {m : Machine} {rs : Array Record} (run : records c m = .ok rs) :
+    Split c m 0 0 rs.toList ∧ (∀ r ∈ rs, ∀ at_, r.cie = some at_ → ∃ x ∈ rs, x.start = at_ ∧ x.cie = none) ∧
+      ∀ r ∈ rs, r.cie = none → readable c.data m r.start (r.start+r.size) = true := by
   unfold records at run
   cases all : recordsFrom c m 0 0 #[] with
   | error e => simp [all,bind,Except.bind] at run
@@ -134,20 +134,24 @@ theorem split {c : Contribution} {m : Machine} {rs : Array Record} (run : record
   · rename_i loop
     simp only [pure,Except.pure,Except.ok.injEq] at run
     subst run
-    refine ⟨?_,fun r member => ?_⟩
-    · obtain ⟨rs,rfl,s⟩ := from_ c m _ 0 0 #[] out rfl (Nat.zero_le _) all
-      simpa using s
-    · rw [← Array.forIn_toList] at loop
-      refine CoreLink.loop_ok (P := fun seen _ => ∀ r ∈ seen, ∀ at_, r.cie = some at_ → ∃ x ∈ out, x.start = at_ ∧ x.cie = none) loop (by simp) ?_ r
-        (Array.mem_toList_iff.mpr member)
+    have all_ : ∀ r ∈ out.toList, (∀ at_, r.cie = some at_ → ∃ x ∈ out, x.start = at_ ∧ x.cie = none) ∧
+        (r.cie = none → readable c.data m r.start (r.start+r.size) = true) := by
+      rw [← Array.forIn_toList] at loop
+      refine CoreLink.loop_ok (P := fun seen _ => ∀ r ∈ seen, (∀ at_, r.cie = some at_ → ∃ x ∈ out, x.start = at_ ∧ x.cie = none) ∧
+        (r.cie = none → readable c.data m r.start (r.start+r.size) = true)) loop (by simp) ?_
       intro before a after u s _ seen turn
       cases names : a.cie with
       | none =>
-        simp only [names,pure,Except.pure,Except.ok.injEq] at turn
-        refine ⟨_,turn.symm,fun r m => ?_⟩
-        rcases List.mem_append.mp m with m | m
-        · exact seen r m
-        · obtain rfl := List.mem_singleton.mp m; simp [names]
+        simp only [names] at turn
+        split at turn
+        · cases turn
+        · rename_i good
+          simp only [pure,Except.pure,Except.ok.injEq] at turn
+          refine ⟨_,turn.symm,fun r m => ?_⟩
+          rcases List.mem_append.mp m with m | m
+          · exact seen r m
+          · obtain rfl := List.mem_singleton.mp m
+            exact ⟨fun _ h => (by rw [names] at h; cases h),fun _ => by simpa using require_ok.mp good⟩
       | some at_ =>
         simp only [names] at turn
         split at turn
@@ -158,11 +162,37 @@ theorem split {c : Contribution} {m : Machine} {rs : Array Record} (run : record
           rcases List.mem_append.mp m with m | m
           · exact seen r m
           · obtain rfl := List.mem_singleton.mp m
-            intro x is
+            refine ⟨fun x is => ?_,fun h => by rw [names] at h; cases h⟩
             rw [names] at is; cases is
             have : ∃ (i : Nat) (h : i < out.size), out[i].start = at_ ∧ out[i].cie = none := by simpa using require_ok.mp there
             obtain ⟨i,low,at_,none_⟩ := this
             exact ⟨_,Array.getElem_mem low,at_,none_⟩
+    refine ⟨?_,fun r member => (all_ r (Array.mem_toList_iff.mpr member)).1,fun r member => (all_ r (Array.mem_toList_iff.mpr member)).2⟩
+    obtain ⟨rs,rfl,s⟩ := from_ c m _ 0 0 #[] out rfl (Nat.zero_le _) all
+    simpa using s
+
+/-- **The reader splits a section into records without gaps**, and each frame description names a header among them. -/
+theorem split {c : Contribution} {m : Machine} {rs : Array Record} (run : records c m = .ok rs) :
+    Split c m 0 0 rs.toList ∧ ∀ r ∈ rs, ∀ at_, r.cie = some at_ → ∃ x ∈ rs, x.start = at_ ∧ x.cie = none := ⟨(read_all run).1,(read_all run).2.1⟩
+
+/-- It accepts no damaged header. -/
+theorem headers {c : Contribution} {m : Machine} {rs : Array Record} (run : records c m = .ok rs) :
+    ∀ r ∈ rs, r.cie = none → readable c.data m r.start (r.start+r.size) = true := (read_all run).2.2
+
+theorem Split.sizes {c : Contribution} {m : Machine} : ∀ {pos next : Nat} {rs : List Record}, Split c m pos next rs →
+    ∀ r ∈ rs, 8 ≤ r.size ∧ r.start+r.size ≤ c.data.size := by
+  intro pos next rs s
+  induction s with
+  | done => simp
+  | more len id _ _ long _ inside _ _ _ ih =>
+    intro r m
+    rcases List.mem_cons.mp m with rfl | m
+    · simp only; omega
+    · exact ih r m
+
+theorem sizes {c : Contribution} {m : Machine} {rs : Array Record} (run : records c m = .ok rs) :
+    ∀ r ∈ rs, 8 ≤ r.size ∧ r.start+r.size ≤ c.data.size := fun r m => (split run).1.sizes r (Array.mem_toList_iff.mpr m)
 
 #print axioms split
+#print axioms headers
 end SystemLink.Frames

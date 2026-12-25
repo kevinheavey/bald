@@ -18,7 +18,7 @@ structure Allocates (σ : Type) [Foreign σ] [Calls σ] (content : cell.MapCell 
 /-- The definitions come from these tables of the file. -/
 structure Read (content : cell.MapCell (σ := σ) → Option Map) (l : Library (σ := σ)) (h : Shdr) (t : Tables) (d : Definitions (σ := σ))
     (s : Source (σ := σ)) : Prop where
-  found : Found (σ := σ) l.data.val l.sections.val h (l.versym.map Slice.len) t
+  found : Found (σ := σ) l.data.val l.ehdr l.sections.val h (l.versym.map Slice.len) t
   source : d.source = some s
   empty : content d.map = none
   syms : s.lookup.syms = t.syms

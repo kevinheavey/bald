@@ -35,6 +35,8 @@ OnPool	resolve-extract-speculate	src/lib.rs	Some(pool) => par.install_in(pool, w
 BothFiles	resolve-dso-types	src/lib.rs	.reduce(|| 0, |a, b| a | b)	.reduce(|| 0, |a, b| a & b)	some 6	some 0	DefinedTypes	all_types
 CopyPieces	output-dyn-symbols	src/lib.rs	.zip(par.chunks(source, CHUNK))	.zip(par.chunks(source, CHUNK / (1 << 19)))	some [1, 2, 3]	none	DynSymbolsCopy	copied
 AliasRow	output-dyn-symbols	src/lib.rs	aliases[alias].index.index() == index {	aliases[alias].index.index() == index + 1 {	some [0, 100, 1, 2]	some [100, 0, 1, 2]	SymbolPlaces	placed
+Payloads	output-dyn-symbols	src/lib.rs	if !string_range.is_empty() {	if string_range.is_empty() {	some [0, 5, 6, 0, 7, 8, 0, 0]	some [0, 0, 0, 0, 7, 8, 0, 0]	DynamicPayload	stored
+PayloadRange	output-dyn-symbols	src/lib.rs	if end > output_len {	if end > output_len + 1 {	[some (20, 28), none]	[some (20, 28), some (20, 28)]	DynamicPayload	ranged
 ImportKind	output-dyn-entry	src/lib.rs	if sym_type == STT_GNU_IFUNC && shndx == SHN_UNDEF	if sym_type == STT_GNU_IFUNC && shndx != SHN_UNDEF	some 2	some 10	DynamicRows	imported
 RaggedSparse	ragged-table	src/lib.rs	self.positions.sort_unstable();	let _ = count;	[(0, 0), (2, 0)]	[(2, 0), (0, 0)]	RaggedOrder	positions_in_order
 RaggedDense	ragged-table	src/lib.rs	marked.then_some((row, column))	marked.then_some((column, row))	[(0, 0), (0, 1), (2, 0), (2, 1)]	[(0, 0), (1, 0), (0, 2), (1, 2)]	RaggedOrder	positions_in_order
@@ -205,11 +207,13 @@ FirstTarget	input-parse	input-relocations:src/lib.rs	filter(|header| target != 0
 CrelPair	input-parse	elf-crel:src/lib.rs	value |= u64::MAX << (shift + 7);	value |= u64::MAX << (shift + 8);	some [(1, 4294967298, -4), (17, 4294967297, -4)]	some [(1, 4294967298, -132), (17, 8589934465, -132)]	CrelLeb	leb_ok
 CrelLongest	input-parse	elf-crel:src/lib.rs	payload != 0 && payload != 0x7f }	payload != 0 && payload != 0x3f }	some (9223372036854775808, 10)	none	CrelLeb	leb_ok
 CrelFar	input-parse	elf-crel:src/lib.rs	.wrapping_shl(7 - flags)	.wrapping_shl(6 - flags)	some [(4294967296, 0, 5)]	some [(2147483648, 0, 5)]	CrelRows	full_ok
-Implicit	input-parse	reloc-wire:src/implicit.rs	((value << (64 - bits)) as i64) >> (64 - bits)	(value << (64 - bits) >> (64 - bits)) as i64	some [-2, 0]	some [4294967294, 0]	CrelTables	decode_ok
+Implicit	input-parse	reloc-wire:src/implicit.rs	((value << (64 - bits)) as i64) >> (64 - bits)	(value << (64 - bits) >> (64 - bits)) as i64	some [-2, 0]	some [4294967294, 0]	CrelTables	addend_ok
 CrelPacked	input-parse	reloc-records:src/lib.rs	symbol >> (32 - KIND_BITS) != 0 {	symbol >> (32 - KIND_BITS) > 1 {	[some (some 4503595332407295), some none]	[some (some 4503595332407295), some (some 0)]	CrelCompact	compact_ok
 CrelTight	input-parse	elf-crel:src/lib.rs	table.count() > bytes.len() - table.pos	table.count() >= bytes.len() - table.pos	some [(0, 0, 0)]	none	CrelReturns	parse_yields
 FieldEnd	input-parse	input-relocations:src/decoded.rs	width + skip <= size - row.r_offset	width + skip < size - row.r_offset	some [-2]	none	CrelWords	addends_yields
 RowAtEnd	input-parse	reloc-records:src/bounds.rs	r.sym() >= nsyms) || r.r_offset > size)	r.sym() >= nsyms) || r.r_offset >= size)	some true	some false	RowCheck	check_allocated_yields
+RowBehind	input-parse	reloc-records:src/bounds.rs	offset.max(row.r_offset)	offset.min(row.r_offset)	some false	some true	RowCheck	checked_rows
+LongSection	input-parse	input-facts:src/section_sizes.rs	unwrap_or(u16::MAX)	unwrap_or(0)	some [65535, 7]	some [0, 7]	SectionSizes	sizes_yields
 ScannedName	input-parse	input-scan:src/rows.rs	[record[0], record[1], record[2], record[3]]	[record[1], record[0], record[2], record[3]]	some [2]	none	ArchiveRows	fill_hashed
 LoadZeroTail	layout-segments	src/lib.rs	(!zero_filled || section.is_nobits())	(zero_filled || section.is_nobits())	some [(0, 1, 6), (2, 2, 6)]	some [(0, 2, 6)]	LoadGroups	grouped
 LoadWritable	layout-segments	src/lib.rs	rules.scriptless	!rules.scriptless	some [(0, 1, 7)]	some [(0, 0, 6), (1, 1, 7)]	LoadGroups	grouped
@@ -303,6 +307,7 @@ LookupBytes	input-name	src/lib.rs	(name, route, confirm)	(rest, route, confirm)	
 LookupPast	input-name	src/lib.rs	let empty = &strtab[..0];	let empty = &strtab[..1];	some []	some [0]	NameLookup	lookup_exact
 LookupHash	input-name	src/lib.rs	let (_, route, confirm) = name_key(keys, name);	let (_, route, confirm) = name_key(keys, rest);	some true	some false	NameLookup	lookup_exact
 LookupLength	input-name	src/lib.rs	(len as u32, name_route_hash(name), confirm)	(len as u32 + 1, name_route_hash(name), confirm)	some 5	some 6	NameLookup	short_exact
+LookupWords	input-name	src/lib.rs	while wi + 4 <= words.len() {	while wi + 3 <= words.len() {	some 24	none	NameTotal	lookup_total
 KeptStem	section-hints	layout-bin-names:src/lib.rs	Some(b'h') => (1, b"hot"),	Some(b'h') => (1, b"hop"),	some [46, 116, 101, 120, 116, 46, 104, 111, 116]	some [46, 116, 101, 120, 116]	KeptText	default_exact
 KeptPlace	section-hints	layout-bin-names:src/lib.rs	Some(b's') => (6, b"split"),	Some(b's') => (5, b"split"),	some [46, 116, 101, 120, 116, 46, 115, 112, 108, 105, 116]	some [46, 116, 101, 120, 116, 46, 101, 120, 105, 116]	KeptText	default_exact
 KeptThird	section-hints	layout-bin-names:src/lib.rs	suffix.get(2) == Some(&b'k')	suffix.get(1) == Some(&b'k')	some [46, 116, 101, 120, 116, 46, 117, 110, 107, 110, 111, 119, 110]	some [46, 116, 101, 120, 116]	KeptText	default_exact
@@ -656,6 +661,11 @@ PltRecordPush	plt-unwind	src/x86.rs	{ 31 } else { 15 }	{ 31 } else { 31 }	[15, 1
 FrameRoomRows	layout-unwind	src/lib.rs	{ 4 + width } else { 8 + width	{ 4 + width } else { 4 + width	[36, 64, 8]	[32, 60, 8]	FrameRoom	table_size_exact
 IpltJumpNear	x86-retpoline	src/lib.rs	if endbr { 10 } else { 6 }	if endbr { 10 } else { 5 }	[255, 37, 2, 32, 0, 0, 144, 144]	[255, 37, 3, 32, 0, 0, 144, 144]	IpltJump	jump_exact
 IpltJumpBack	x86-retpoline	src/lib.rs	0x1e, 0xfa, 0xff, 0x25	0x1e, 0xfb, 0xff, 0x25	[243, 15, 30, 250, 255, 37, 246, 223, 255, 255, 144]	[243, 15, 30, 251, 255, 37, 246, 223, 255, 255, 144]	IpltJump	jump_exact
+PltEntryBack	x86-retpoline	src/plt.rs	at.wrapping_add(16)	at.wrapping_add(15)	[(288, [233, 208, 255, 255, 255])]	[(288, [233, 209, 255, 255, 255])]	PltWriter	entry_exact
+PltEntryLazy	x86-retpoline	src/plt.rs	at.wrapping_add(14)	at.wrapping_add(10)	[(288, [243, 15, 30, 250, 104, 1, 0, 0, 0, 233, 210, 255, 255, 255, 102, 144])]	[(288, [243, 15, 30, 250, 104, 1, 0, 0, 0, 233, 214, 255, 255, 255, 102, 144])]	PltWriter	lazy_exact
+PltEntryWord	x86-retpoline	src/plt.rs	(at + 6, at)	(at + 7, at)	[(800, [38, 16])]	[(800, [39, 16])]	PltWriter	round
+PltEntryRow	x86-retpoline	src/plt.rs	u64::from(symbols(index)) << 32	u64::from(symbols(index)) << 31	[(1048, [12320, 8589934599, 0])]	[(1048, [12320, 4294967303, 0])]	PltWriter	round
+PltEntryNarrow	x86-retpoline	src/plt.rs	index * 12	index * 16	[(1036, [12320, 519, 4128])]	[(1040, [12320, 519, 4128])]	PltWriter	round
 StubReachBack	output-plt	src/reach.rs	- i128::from(code.addr) - i128::from(code.size);	- i128::from(code.addr);	some false	some true	StubReach	disp32_exact
 StubReachOn	output-plt	src/reach.rs	high <= i128::from(i32::MAX)	high <= i128::from(i32::MAX) + 1	some false	some true	StubReach	disp32_exact
 IpltSlotsNumber	iplt-table	src/lib.rs	self.keys.len()) else	self.keys.len() + 1) else	[0, 1, 0]	[1, 2, 1]	IpltSlots	try_add_exact
@@ -673,6 +683,10 @@ ScanSeen	resolve-extract-pipeline	resolve-lazy-buffers:src/seen.rs	*word |= bit;
 ScanClear	resolve-extract-pipeline	resolve-lazy-buffers:src/seen.rs	words[index] = 0;	words[index] = 1;	some ([true, true, true], [false, false])	some ([true, true, true], [true, false])	ScanNames	clear_exact
 ScanPass	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	archive < from.archive	archive <= from.archive	some [(4, 1, 0), (4, 0, 0), (10, 0, 0)]	some [(4, 1, 0), (4, 1, 0), (10, 0, 0)]	ScanVisits	visit_exact
 ScanSweep	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	input < extracted	input > extracted	some [1, 0]	some [0, 1]	ScanVisits	sweep_exact
+DrainContest	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	if entry.upgrade_common || !entry.entry.multi() {	if entry.upgrade_common { *self.contested.get_mut() = false; return true; } if !entry.entry.multi() {	some true	some false	DrainKeeps	step_kept
+SkipNear	resolve-extract-pipeline	resolve-scan-order:src/lib.rs	&& self.read_until.as_ref().is_none_or(|until| until[provider] <= self.rank[referrer])	|| self.read_until.as_ref().is_none_or(|until| until[provider] <= self.rank[referrer])	some (false, true)	some (true, true)	MemberReference	blocks_near
+WitnessRound	resolve-extract-pipeline	resolve-extract-chosen:src/reasons.rs	let cause = causes.get(position).copied();	let cause = causes.get(member).copied();	some (some 5)	some (some 6)	ScanWitness	round_takes
+WitnessDrain	resolve-extract-pipeline	resolve-extract-chosen:src/reasons.rs	let cause = causes.get(position).copied();	let cause = causes.get(member).copied();	some (some 5)	some (some 6)	DrainWitness	drains_loads
 ScanList	resolve-extract-pipeline	resolve-extract-symbols:src/lib.rs	for (index, &(entry, state)) in definitions.iter().enumerate() {	for (index, &(entry, _)) in definitions.iter().enumerate() { let state = Definition::Weak;	some [(5, true), (6, false)]	some [(5, false), (6, false)]	ScanListed	listed_exact
 ScanFirstly	resolve-extract-pipeline	resolve-extract-drain:src/lib.rs	(next, 0), target, position)	(next, 0), target, offset)	some [2, 1]	some [1, 0]	ScanFirst	first_exact
 ScanPlace	resolve-extract-pipeline	resolve-extract-walks:src/lib.rs	row as usize	at.min(row as usize)	some 1	some 0	ScanAppend	append_exact
@@ -680,6 +694,21 @@ ScriptOpens	resolve-extract-pipeline	resolve-map-walk:src/lib.rs	else { return f
 ScriptHolds	resolve-extract-pipeline	resolve-map-walk:src/lib.rs	else { return true };	else { return false };	some (false, true)	some (false, false)	ScanScript	allows_plain
 ShadowNone	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	if self.group_shadows.is_empty() {	if !self.group_shadows.is_empty() {	some false	none	PickNotes	unshadowed
 PickLate	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	self.last_lld_load = Some(member);	self.last_lld_load = Some(member); self.released_late = true;	some (some 1, false)	some (some 1, true)	PickNotes	noted_only
+ShardArchive	resolve-lazy-shard	src/lib.rs	first.any_member.index() < archive	first.any_member.index() <= archive	some []	some [[(0, some 1)]]	NameShard	add_exact
+ShardReal	resolve-lazy-shard	src/lib.rs	if real && first.real_member.is_none()	if real	some ([15, 16], [some (0, some 1), some (0, some 0), none])	some ([15, 16], [some (0, some 4), some (0, some 0), none])	NameShard	add_exact
+ShardUsed	resolve-lazy-shard	src/lib.rs	used: 0	used: 1	some ([12], [some (0, none), none, none])	some ([16], [none, some (0, none), none])	NameShard	whole_exact
+ShardLater	resolve-lazy-shard	src/lib.rs	list.len() < self.limit	list.len() <= self.limit	some none	some (some [(3, 1), (3, 3), (3, 4)])	NameShard	note_exact
+ShardFlags	resolve-lazy-shard	resolve-lazy-buffers:src/lib.rs	usize::from(multi) | (usize::from(dup) << 1)	usize::from(dup) | (usize::from(multi) << 1)	some ([14], [some (0, none), none, none])	some ([13], [some (0, none), none, none])	NameOrdinals	flags_exact
+ShardFirst	resolve-lazy-shard	resolve-lazy-providers:src/lib.rs	order.archive_start(real.index()) == order	order.archive_start(real.index()) != order	some [[(0, some 0), (3, none)]]	some [[(0, none), (3, none)]]	NameProviders	first_exact
+ShardInsert	resolve-lazy-shard	resolve-lazy-providers:src/lib.rs	member.index() < old.index()	member.index() > old.index()	some [[(0, none), (3, some 3)]]	some [[(0, none), (3, some 4)]]	NameProviders	insert_exact
+RowsReal	resolve-lazy-shard	resolve-extract-types:src/lib.rs	flags & GsymMeta::NON_DATA_DEFINITION == 0	flags & GsymMeta::NON_DATA_DEFINITION != 0	some ([(4, none), (4, none)], [(4, 1, false)])	some ([(4, none), (4, some 4)], [(4, 1, false)])	NameMember	rows_exact
+RowsNote	resolve-lazy-shard	src/lib.rs	if versioned {	if !versioned {	some ([(4, none), (4, some 4)], [(4, 1, false)])	some ([(4, none), (4, some 4)], [(4, 2, true)])	NameMember	rows_exact
+RouteReal	resolve-lazy-shard	src/lib.rs	let real = record.real();	let real = !record.real();	some ([(4, some 4), (4, none)], [(4, 5, true)])	some ([(4, none), (4, some 4)], [(4, 5, false)])	NameMember	routes_exact
+ListsKey	resolve-lazy-shard	src/lib.rs	lists.push((entry.ordinal.key()	lists.push((entry.ordinal.index()	some [(3, [0, 3])]	some [(2, [0, 3])]	NameLists	lists_exact
+ListsJoin	resolve-lazy-shard	src/lib.rs	joined.insert(key, list)	joined.insert(key + 1, list)	some [(3, [0, 3])]	some [(4, [0, 3])]	NameLists	joined_exact
+LaterNext	resolve-extract-pipeline	resolve-extract-chosen:src/lib.rs	.find(|&member| provides(members, member, entry))	.find(|&member| !provides(members, member, entry))	some (some 3)	some (some 2)	ScanBehind	later_exact
+MemberNew	resolve-extract-pipeline	resolve-lazy-providers:src/lib.rs	checked_add(u32::try_from(index).ok()?)	checked_add(u32::try_from(index / 2).ok()?)	some (some 3)	some (some 1)	ScanTwins	index_new
+EntryDup	resolve-extract-pipeline	resolve-lazy-buffers:src/lib.rs	self.0.get() & 2 != 0	self.0.get() & 1 != 0	some false	some true	TableBuilt	table_lists
 Pending	resolve-bind-undefined	src/bind.rs	globals[index].rank == RANK_UNDEF	globals[index].rank != RANK_UNDEF	some [0]	some [3, 1]	UndefinedNames	pending_exact
 Bindings	resolve-bind-undefined	src/bind.rs	global.def = Definition::DeferredUndef;	global.def = Definition::DiscardedCommon { size: 0 };	some [2, 0, 1]	some [2, 0, 3]	UndefinedNames	bind_exact
 EachName	resolve-bind-undefined	src/bind.rs	undefined[at], globals, out	undefined[0], globals, out	some [2, 0, 1]	some [2, 0, 0]	UndefinedNames	all_exact
@@ -703,6 +732,8 @@ CutRecords	gc-closure	gc-pre:src/lib.rs	let end = words.len() - records.words.le
 ScannedChunk.starts	gc-closure	gc-section-scan:src/lib.rs	self.starts.push(self.edges.len() as u32);	self.starts.push(self.edges.len() as u32 + 1);	some ([0,2],[3,2147483651],[3,1,2])	some ([1,3],[3,2147483651],[3,1,2])	ChunkTables	chunk_sinks
 UndefinedFunctions	gc-closure	gc-unwind:src/roots.rs	&& object.symbols[index].is_undef()	&& !object.symbols[index].is_undef()	some [3]	some [4]	UndefinedFunctions	undefined_exact
 ExportedSections	gc-closure	gc-state:src/lib.rs	if !matches!(global.visibility(), 0 | 3) {	if !matches!(global.visibility(), 0 | 2) {	some [some 1,none,some 1,none]	some [some 1,some 1,none,none]	ExportedSection	exported_exact
+SerialScan	gc-closure	gc-pre:src/directory.rs	self.offsets[self.next] = edge_count as u32;	self.offsets[self.next] = edge_count as u32 + 1;	some ([0,2,9],[3,2147483651,9],[8,1],[3,1,2])	some ([1,3,9],[3,2147483651,9],[8,1],[3,1,2])	WriterTables	writer_sinks
+ParallelScan	gc-closure	gc-pre:src/lib.rs	writers.offsets.begin_section(base + start as usize);	writers.offsets.begin_section(start as usize + 0 * base);	some ([0,2,9],[3,2147483651,9],[8,1],[3,1,2])	some ([0,0,9],[3,2147483651,9],[8,1],[3,1,2])	ReplayTables	replay_exact
 NamedSections	gc-closure	gc-unwind:src/roots.rs	roots.extend_from_slice(named.selected(name));	let _ = named.selected(name);	some [1,2,3]	some [1]	NamedRoots	names_exact
 MarkerRecords	gc-closure	gc-unwind:src/lib.rs	starts.push(group.lsdas.len() as u32);	starts.push(0);	some ([(1,1,2),(2,0,1)],[4,5,6])	some ([(1,0,2),(2,0,1)],[4,5,6])	MarkerGroup	marker_rows
 Chased	gc-closure	gc-unwind:src/chase.rs	waiting[middle].0 < section	waiting[middle].0 <= section	some [1,2,3]	some [1]	ChaseWaiting	first_waiting_exact
@@ -744,9 +775,10 @@ ScanOwn	reloc-scan-x86-64	src/lib.rs	&& (self.options.pie || s.shared())	&& self
 ScanLeaves	reloc-scan-x86-64	reloc-scan:src/lib.rs	(GF_RELAXABLE | GF_BASE_REL | GF_DYNAMIC) == GF_RELAXABLE	(GF_RELAXABLE | GF_BASE_REL | GF_DYNAMIC) != GF_RELAXABLE	[some false, some true]	[some true, some false]	ProgramNotes	stays_inside
 ScanIfunc	reloc-scan-x86-64	reloc-ifunc-address:src/lib.rs	let called = !lld && !pic && machine == EM_X86_64	let called = !lld && pic && machine == EM_X86_64	[some (1, 1), some (1, 1), some (1, 1)]	[some (1, 1), some (1, 0), some (1, 1)]	IfuncNotes	stub_exact
 ScanInPlace	reloc-scan-x86-64	reloc-scan-loop:src/lib.rs	if alloc && !cx.common.lld && cx.common.pic && absolute	if alloc && !cx.common.lld && !cx.common.pic && absolute	some (0, 0)	some (1, 1)	IfuncNotes	ifunc_noted
+ScanChange	reloc-scan-x86-64	x86-got-relax:src/lib.rs	if opcode != 0x8b || modrm & 0xc7 != 5 {	if opcode & 0xfd != 0x89 || modrm & 0xc7 != 5 {	[true, false]	[true, true]	GotChange	legacy
 ImportZero	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	out.import(global, ImportKind::WeakCodeZero);	out.import(global, ImportKind::Direct);	some [0]	some [1]	ImportWeak	zero_need
 ImportBarred	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	} else if s.flags & GF_DYNAMIC != 0 && nocopy_object_word(s.cx.common, global) {	} else if s.flags & GF_DYNAMIC == 0 && nocopy_object_word(s.cx.common, global) {	some [5, 7]	some [5, 1]	ImportNeeds	library_need
-ImportFar	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	s.shared() && section.writable && s.rtype == R_X86_64_PC32	(s.shared() || section.writable) && s.rtype == R_X86_64_PC32	[some [1], none]	[some [1], some [5]]	ImportShared	loader_need
+ImportFar	reloc-scan-x86-64	reloc-scan-x86-64-imports:src/lib.rs	cx.shared && section.writable && rela.rtype() == R_X86_64_PC32	(cx.shared || section.writable) && rela.rtype() == R_X86_64_PC32	[some [1], none]	[some [1], some [5]]	ImportShared	loader_need
 NamesAligned	layout-bin-merge-names	src/lib.rs	name.align = name.align.max(header.align);	name.align = header.align;	some ([4], [0, 0], [3], 6)	some ([1], [0, 0], [3], 6)	MergeNameRows	chunk_add
 GnuHeads	output-dyn-meta	src/lib.rs	first + k as u32	first + k as u32 + 1	some [5, 7]	some [6, 8]	GnuTable	filled
 GnuChains	output-dyn-meta	src/lib.rs	table[chain_off + (k - 1) * 4] |= 1;	table[chain_off + (k - 1) * 4] |= 0;	some [2, 5, 3]	some [2, 4, 3]	GnuTable	filled
@@ -814,7 +846,8 @@ GotThreads	layout-ifunc-aliases	got-types:src/local.rs	Self::ThreadOffsets(value
 GotStreamed	layout-ifunc-aliases	got-types:src/lib.rs	self.entries.push((entry, self.size));	self.entries.push((entry, self.size + 1));	some (true, [0, 8, 16], 24)	some (true, [0, 9, 17], 24)	GotStream	Holds.stream
 IfuncAliases	layout-ifunc-aliases	src/lib.rs	if stubs[iplt.slots[&target].index()] {	if !stubs[iplt.slots[&target].index()] {	some ([true, false], [2, 1])	some ([true, false], [3])	IfuncSlots	stubs_shared
 IfuncOrigins	layout-ifunc-aliases	src/lld.rs	None => Err(resolution.script_symbol(id).and_then(|symbol| symbol.alias)),	None => Err(resolution.script_symbol(id).map(|symbol| symbol.global)),	[some (some (4, 7)), some none]	[some none, some none]	IfuncOrigins	definition_ok
-GotThreadRecords	layout-dyn-got	src/lib.rs	GotEntry::TlsIndex(target) if uses_dynsym(target) => 2,	GotEntry::TlsIndex(target) if uses_dynsym(target) => 1,	some 4	some 3	GotSizes	thread_records
+GotThreadRecords	layout-dyn	layout-dyn-got:src/lib.rs	GotEntry::TlsIndex(target) if uses_dynsym(target) => 2,	GotEntry::TlsIndex(target) if uses_dynsym(target) => 1,	some 4	some 3	GotSizes	thread_records
+LazyEntries	layout-dyn	layout-dyn-plt:src/lib.rs	section.size = 16 + plt_count * 16;	section.size = plt_count * 16;	some 48	some 32	PltSizes	plt_sections
 ImportsTwice	layout-import-flags	src/lib.rs	entry.into_mut().set(bit(kind))	entry.into_mut().set(1)	some ([5, 3], [10])	some ([5, 3], [3])	ImportLists	listed
 SlotKinds	layout-dyn-imports	src/lib.rs	Ok(Slot::Plt { canonical: takes_address(candidate.flags, arch) })	Ok(Slot::Plt { canonical: candidate.flags.abs_ref() })	[some 2, some 3, some 4, some 5]	[some 2, some 2, some 4, some 5]	ImportKinds	classified
 SlotTables	layout-dyn-imports	src/lib.rs	    if address {	    if !address {	some ([7, 9], [7])	some ([7, 9], [9])	ImportEntries	enter
@@ -824,4 +857,11 @@ RepeatsRelaxed	reloc-scan-loop	reloc-scan:src/lib.rs	dedup(&mut self.relaxed_imp
 NumberedLibraries	dso-first-definition	src/lib.rs	_ => first_definition(self.dsos.iter().copied().enumerate(), name)	_ => first_definition(self.dsos.iter().copied().enumerate().map(|(at, dso)| (at + 1, dso)), name)	some 0	some 1	FirstLibrary	asks
 WeakFlags	reloc	src/lib.rs	&& global.visibility() == 0	&& global.visibility() != 0	[some 33, some 32]	[some 32, some 33]	GlobalFlags	global_flags
 Answers	reloc	src/lib.rs	    resolver_word || addend == 0	    resolver_word && addend == 0	[some true, some false]	[some false, some false]	WordKinds	relative_global
-CopyShared	layout-dyn-copies	src/lib.rs	if size > self.size {	if size < self.size {	[some 12, some 8]	[some 8, some 4]	CopyRooms	assigned
+AddedName	layout-dyn-info	src/dynsym.rs	    dynstr.push(0);	    dynstr.push(1);	some (1, [0, 97, 98, 0])	some (1, [0, 97, 98, 1])	SymbolNames	added
+NumberedRows	layout-dyn-info	src/dynsym.rs	        map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));	        map.insert(global, DynamicSymbolId::from_u32(index as u32 + 2));	some [2, 1]	some [3, 2]	LookupNames	numbered
+LibraryPlace	resolve-bind-undefined	src/around.rs	*self.providers.get(at)?	*self.providers.get(at / 2)?	some [1, 2, 3]	some [1, 1, 2]	LinkLibraries	provided_exact
+LibraryName	resolve-bind-undefined	src/around.rs	first.get(name);	first.get(&name[1..]);	some [1, 2, 3]	some [0, 1, 2]	LinkLibraries	new_exact
+KeptLibrary	dso-selection-policy	src/lib.rs	if !lld && source.dso().is_some_and(|id| retained.contains(&id))	if lld && source.dso().is_some_and(|id| retained.contains(&id))	some 3	some 2	RetainedLibrary	reselected
+NextLibrary	dso-selection-policy	src/lib.rs	if !lld && source.dso().is_some_and(|id| retained.contains(&id))	if !lld && source.dso().is_some_and(|id| !retained.contains(&id))	some 2	some 1	RetainedLibrary	settled
+CopyShared	layout-dyn	layout-dyn-copies:src/lib.rs	if size > self.size {	if size < self.size {	[some 12, some 8]	[some 8, some 4]	CopyRooms	assigned
+SequencedSymbols	layout-dyn-info	src/dynsym.rs	append_where(&mut order, exports, true, &unhashed);	append_where(&mut order, exports, false, &unhashed);	some [1, 5, 2, 4]	some [1, 4, 2, 4]	SymbolOrder	sequence

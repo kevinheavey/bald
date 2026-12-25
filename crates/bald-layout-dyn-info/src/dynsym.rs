@@ -4,7 +4,7 @@ use bald_input_types::{DynamicSymbolId, GlobalId};
 use bald_layout_dyn_common::{dynamic_symbol_hashes, split_symver};
 use bald_layout_types::{CopyRelocation, DynStringOffset, DynamicSymbolHash, DynsymMap, GlobalSet};
 use bald_parallel_write::prefetch_read;
-use bald_resolve_types::{Definition, Resolution};
+use bald_resolve_types::{Definition, Global, Resolution};
 use rayon::prelude::*;
 use rustc_hash::{FxHashMap, FxHashSet};
 
@@ -45,18 +45,9 @@ pub(super) fn build(
     let exports = inputs.exports;
     let copy_set: FxHashSet<GlobalId> = inputs.copies.iter().map(|copy| copy.global).collect();
     let export_set = GlobalSet::from_bounded_slice(exports, resolution.globals.len());
-    let mut undefined_imports = Vec::new();
-    let mut canonical_imports = Vec::new();
-    for &global in inputs.import_order {
-        if copy_set.contains(&global) || export_set.contains(&global) {
-            continue;
-        }
-        if inputs.canonical_plts.contains(&global) {
-            canonical_imports.push(global);
-        } else {
-            undefined_imports.push(global);
-        }
-    }
+    let (undefined_imports, canonical_imports) = import_groups(inputs.import_order, inputs.canonical_plts, |global| {
+        copy_set.contains(&global) || export_set.contains(&global)
+    });
     bald_dso_selection_policy::symbol_count(&[
         undefined_imports.len(),
         canonical_imports.len(),
@@ -64,20 +55,12 @@ pub(super) fn build(
         exports.len(),
         inputs.participating_naked.len(),
     ])?;
-    let undefined_tls = |id: &GlobalId| bald_dso_selection_policy::unhashed_tls(resolution, *id);
+    let unhashed = |id: GlobalId| bald_dso_selection_policy::unhashed_tls(resolution, id);
     let unhashed_exports =
-        if policy.shared || policy.lld { 0 } else { exports.iter().filter(|id| undefined_tls(id)).count() };
-    let hashed = |id: &GlobalId| unhashed_exports == 0 || !undefined_tls(id);
+        if policy.shared || policy.lld { 0 } else { exports.iter().filter(|&&id| unhashed(id)).count() };
     let canonical_dynsyms = canonical_imports.len() as u32;
-    let tls_exports = inputs.exports.iter().copied().filter(undefined_tls).take(unhashed_exports);
-    let mut order: Vec<GlobalId> = undefined_imports
-        .iter()
-        .copied()
-        .chain(tls_exports)
-        .chain(canonical_imports)
-        .chain(inputs.copies.iter().map(|copy| copy.global))
-        .chain(exports.iter().copied().filter(hashed))
-        .collect();
+    let mut order =
+        symbol_order(&undefined_imports, &canonical_imports, inputs.copies, exports, unhashed_exports != 0, unhashed);
     let sysv_order = policy.lld && matches!(policy.hash_style, HashStyle::Sysv);
     let participating = if sysv_order {
         order.extend_from_slice(inputs.participating_naked);
@@ -118,8 +101,63 @@ pub(super) fn build(
             bald_layout_dyn_gnu_order::suffixes::compact_symbol_names(&mut symbols.dynstr, &mut symbols.name_offsets);
         }
     }
-    insert_participating(&mut symbols, resolution, participating, undefined_imports.len(), policy.hash_style);
+    insert_participating(&mut symbols, &resolution.globals, participating, undefined_imports.len(), policy.hash_style);
     Ok(symbols)
+}
+/// The imported symbols that this file does not define, and those of them whose address is a PLT entry here.
+fn import_groups(
+    imports: &[GlobalId],
+    canonical_plts: &GlobalSet,
+    defined: impl Fn(GlobalId) -> bool,
+) -> (Vec<GlobalId>, Vec<GlobalId>) {
+    let mut undefined = Vec::new();
+    let mut canonical = Vec::new();
+    for &global in imports {
+        if !defined(global) {
+            if canonical_plts.contains(&global) {
+                canonical.push(global);
+            } else {
+                undefined.push(global);
+            }
+        }
+    }
+    (undefined, canonical)
+}
+/// The hash tables cover the symbols from the canonical ones on. The unhashed exports stand before them.
+fn symbol_order(
+    undefined: &[GlobalId],
+    canonical: &[GlobalId],
+    copies: &[CopyRelocation],
+    exports: &[GlobalId],
+    any_unhashed: bool,
+    unhashed: impl Fn(GlobalId) -> bool,
+) -> Vec<GlobalId> {
+    let mut order = Vec::with_capacity(undefined.len() + canonical.len() + copies.len() + exports.len());
+    order.extend_from_slice(undefined);
+    if any_unhashed {
+        append_where(&mut order, exports, true, &unhashed);
+    }
+    order.extend_from_slice(canonical);
+    append_copies(&mut order, copies);
+    if any_unhashed {
+        append_where(&mut order, exports, false, &unhashed);
+    } else {
+        order.extend_from_slice(exports);
+    }
+    order
+}
+/// Append the exports that `unhashed` has this answer for.
+fn append_where(order: &mut Vec<GlobalId>, exports: &[GlobalId], answer: bool, unhashed: &impl Fn(GlobalId) -> bool) {
+    for &global in exports {
+        if unhashed(global) == answer {
+            order.push(global);
+        }
+    }
+}
+fn append_copies(order: &mut Vec<GlobalId>, copies: &[CopyRelocation]) {
+    for copy in copies {
+        order.push(copy.global);
+    }
 }
 fn build_large(
     par: &bald_par::Par,
@@ -210,19 +248,29 @@ fn build_small(
     )?;
     symbols.name_offsets.reserve(order.len());
     reserve_map(&mut symbols.map, order.len(), resolution.globals.len());
-    for (index, &global) in order.iter().enumerate() {
-        symbols.map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));
-        symbols.name_offsets.push(DynStringOffset::from_usize_unchecked(symbols.dynstr.len()));
-        let base = split_symver(resolution.globals[global.index()].name()).0;
-        symbols.dynstr.extend_from_slice(base);
-        symbols.dynstr.push(0);
-    }
+    name_symbols(symbols, &resolution.globals, &order);
     symbols.dynsyms = order;
     Ok(())
 }
+/// Give the symbols consecutive rows from 1 on, and add their names to the string table.
+fn name_symbols(symbols: &mut BuiltSymbols, globals: &[Global], order: &[GlobalId]) {
+    for (index, &global) in order.iter().enumerate() {
+        symbols.map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));
+        let name = split_symver(globals[global.index()].name()).0;
+        symbols.name_offsets.push(append_name(&mut symbols.dynstr, name));
+    }
+}
+/// Add a name to the string table and return its place.
+fn append_name(dynstr: &mut Vec<u8>, name: &[u8]) -> DynStringOffset {
+    let offset = DynStringOffset::from_usize_unchecked(dynstr.len());
+    dynstr.extend_from_slice(name);
+    dynstr.push(0);
+    offset
+}
+/// Symbols that only take part in the lookup go before row `insertion + 1`.
 fn insert_participating(
     symbols: &mut BuiltSymbols,
-    resolution: &Resolution,
+    globals: &[Global],
     participating: &[GlobalId],
     insertion: usize,
     hash_style: HashStyle,
@@ -233,25 +281,32 @@ fn insert_participating(
     let mut name_offsets = Vec::with_capacity(participating.len());
     let mut hashes = Vec::with_capacity(if symbols.hashes.is_some() { participating.len() } else { 0 });
     for &global in participating {
-        let name = split_symver(resolution.globals[global.index()].name()).0;
-        name_offsets.push(DynStringOffset::from_usize_unchecked(symbols.dynstr.len()));
+        let name = split_symver(globals[global.index()].name()).0;
+        name_offsets.push(append_name(&mut symbols.dynstr, name));
         if symbols.hashes.is_some() {
             hashes.push(dynamic_symbol_hashes(name, hash_style).into());
         }
-        symbols.dynstr.extend_from_slice(name);
-        symbols.dynstr.push(0);
     }
-    symbols.dynsyms.splice(insertion..insertion, participating.iter().copied());
-    symbols.name_offsets.splice(insertion..insertion, name_offsets);
+    insert_all(&mut symbols.dynsyms, insertion, participating);
+    insert_all(&mut symbols.name_offsets, insertion, &name_offsets);
     symbols.map = DynsymMap::default();
     if let Some(cache) = &mut symbols.hashes {
-        cache.splice(insertion..insertion, hashes);
-        symbols.map.make_dense(resolution.globals.len());
+        insert_all(cache, insertion, &hashes);
+        symbols.map.make_dense(globals.len());
     } else {
-        reserve_map(&mut symbols.map, symbols.dynsyms.len(), resolution.globals.len());
+        reserve_map(&mut symbols.map, symbols.dynsyms.len(), globals.len());
     }
-    for (index, &global) in symbols.dynsyms.iter().enumerate() {
-        symbols.map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));
+    number_rows(&mut symbols.map, &symbols.dynsyms);
+}
+
+fn insert_all<T: Copy>(list: &mut Vec<T>, at: usize, items: &[T]) {
+    list.splice(at..at, items.iter().copied());
+}
+
+/// Each symbol gets its row, from 1 on.
+fn number_rows(map: &mut DynsymMap, dynsyms: &[GlobalId]) {
+    for (index, &global) in dynsyms.iter().enumerate() {
+        map.insert(global, DynamicSymbolId::from_u32(index as u32 + 1));
     }
 }
 

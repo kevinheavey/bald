@@ -67,6 +67,37 @@ fn untyped_module_and_pch_provider_preserve_relocation_owners() {
     }
 }
 
+/// C2 names no owner for its copies of functions. Two files have a static `f`:
+/// a copy belongs to the one before it.
+#[test]
+fn copies_of_functions_belong_to_the_file_of_the_nearest_original() {
+    // The sections of the originals, and the first file's code.
+    for (first, second, copy, expected) in [(1, 2, 4, Some(1)), (1, 5, 4, Some(0)), (5, 5, 4, None)] {
+        let mut bytes = object();
+        let table = bytes.len() - 22;
+        let symbol = |name: &[u8], section: u8| {
+            let mut symbol = [0; 18];
+            symbol[..name.len()].copy_from_slice(name);
+            symbol[12] = section;
+            symbol[16] = 3;
+            symbol
+        };
+        bytes.truncate(table);
+        bytes.extend([symbol(b"f$s$12", copy), symbol(b"f", second), symbol(b"f", first)].concat());
+        bytes.extend_from_slice(&4u32.to_le_bytes());
+        put(&mut bytes, 12, 3);
+        let split = split(&mut bytes, None, None, &[2u32, 1, 2, 0, 0, 0].map(u32::to_le_bytes).concat());
+        let Some(expected) = expected else {
+            assert!(split.is_err());
+            continue;
+        };
+        let split = split.unwrap();
+        // Each part has a section more, which says where it is from.
+        let sections = |i: usize| CoffObject::parse("module", &split[i]).unwrap().sections.len();
+        assert_eq!([sections(0), sections(1)], if expected == 0 { [3, 3] } else { [2, 4] });
+    }
+}
+
 #[test]
 fn malformed_fallback_map_cannot_redirect_or_consume_debug_streams() {
     for data in [owners(2, 0), owners(2, 3), owners(3, 1), vec![0; 5]] {

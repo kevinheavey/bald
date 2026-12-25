@@ -12,7 +12,7 @@ use bald_par::Par;
 use bald_reloc_records::Relocations;
 use bald_reloc_records::bounds::{Walked, check_allocated};
 use lazy::{LazyEncoding, LazyRelocations};
-use rayon::iter::IndexedParallelIterator;
+use rayon::iter::{IndexedParallelIterator, ParallelIterator};
 use std::mem::MaybeUninit;
 /// Parsed relocation tables: per-section slices, allocated/note GC capacity,
 /// and non-allocated explicit CREL/profile REL tables left encoded
@@ -36,6 +36,24 @@ pub struct RelaTables<'link> {
     /// [`Walked::check_deferred`]) before any scan or applier indexes by them.
     deferred: bool,
 }
+/// Cold views of one section after another, which share their slots: one table
+/// of zeros around a one, of which each view starts where its section needs it.
+#[derive(Default)]
+pub struct OneSection<'link>(&'link [u32]);
+impl<'link> OneSection<'link> {
+    /// The tables of an object of which only `section` has relocations.
+    pub fn tables(&mut self, storage: &'link LinkStorage, section: usize) -> RelaTables<'link> {
+        if self.0.len() <= 2 * section {
+            let middle = section.next_power_of_two();
+            self.0 = storage.with_arena(|arena| {
+                let slots = arena.slice(2 * middle + 1, 0u32);
+                slots[middle] = 1;
+                slots
+            });
+        }
+        RelaTables { slots: &self.0[self.0.len() / 2 - section..], tables: &[Relocations::Full(&[])], deferred: false }
+    }
+}
 impl<'link> RelaTables<'link> {
     pub const fn empty() -> Self {
         Self { slots: &[], tables: &[], deferred: false }
@@ -54,7 +72,7 @@ impl<'link> RelaTables<'link> {
             Self { slots, tables, deferred: false }
         })
     }
-    /// This cold view, made with [`Self::section`], with other rows.
+    /// This cold view, made with [`OneSection`], with other rows.
     pub fn with_rows(self, storage: &'link LinkStorage, rows: Relocations<'link>) -> Self {
         Self { tables: storage.with_arena(|arena| arena.copy_slice(&[rows])), ..self }
     }
@@ -453,15 +471,37 @@ fn check_deferred(par: &Par, name: &str, symbols: u32, tables: &[(Relocations<'_
 fn check_one(name: &str, symbols: u32, &(table, checked, size): &(Relocations<'_>, bool, u64)) -> Result<()> {
     Walked::scan(&table, |_| {}).check(name, symbols, checked, size)
 }
+fn threads() -> usize {
+    rayon::current_num_threads()
+}
 /// The first table with a bad row.
 #[inline(always)]
 fn first_bad(par: &Par, name: &str, symbols: u32, tables: &[(Relocations<'_>, bool, u64)]) -> Option<usize> {
-    let total: usize = tables.iter().map(|(table, _, _)| table.len()).sum();
-    if total >= 1 << 16 && rayon::current_num_threads() > 1 {
-        par.iter(tables).with_min_len(64).position_first(|table| check_one(name, symbols, table).is_err())
-    } else {
-        tables.iter().position(|table| check_one(name, symbols, table).is_err())
+    let mut total = 0usize;
+    for (table, _, _) in tables {
+        // Tables can share rows, so nothing bounds the sum. It only chooses how to search.
+        total = total.wrapping_add(table.len());
     }
+    let many = total >= 1 << 16 && threads() > 1;
+    if many {
+        return first_bad_in_parallel(par, name, symbols, tables);
+    }
+    for (i, table) in tables.iter().enumerate() {
+        if check_one(name, symbols, table).is_err() {
+            return Some(i);
+        }
+    }
+    None
+}
+fn first_bad_in_parallel(
+    par: &Par,
+    name: &str,
+    symbols: u32,
+    tables: &[(Relocations<'_>, bool, u64)],
+) -> Option<usize> {
+    let bad =
+        par.iter(tables).with_min_len(64).enumerate().find_first(|(_, table)| check_one(name, symbols, table).is_err());
+    bad.map(|(i, _)| i)
 }
 fn parse_impl<'link, const LLD: bool>(
     par: &Par,
