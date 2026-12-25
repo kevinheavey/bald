@@ -52,7 +52,7 @@ structure ContentsClaim (zone : Selection → Places → Nat → Prop) (Before :
   delivers : ∀ p kept w s old new (f : File), Before p kept w s → apply p kept w s old = some new →
     Same (zone p w) new f.bytes → Rest p w f.bytes → File.open f.bytes w.startup = .ok f →
       LinkReference.Equivalence.Delivers .contents ⟨p,w,f⟩
-  /-- The file has room for what the stage writes. -/
-  complete : ∀ p kept w s old, Before p kept w s → (∀ i, zone p w i → i < old.size) → (apply p kept w s old).isSome ∨ LinkReference.Equivalence.Excused p
+  /-- The file has room for what the stage writes, and fits into the address space. -/
+  complete : ∀ p kept w s old, Before p kept w s → (∀ i, zone p w i → i < old.size) → old.size < 2^64 → (apply p kept w s old).isSome ∨ LinkReference.Equivalence.Excused p
 
 end SystemLink.Stages
