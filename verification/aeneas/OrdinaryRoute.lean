@@ -38,8 +38,10 @@ omit [Calls σ] in
 private theorem page (i : AddressInputs (σ := σ)) :
     bald_layout_control.LayoutControl.relro_page i.control .X86_64 i.page = ok (guard i) := by
   have big : core.cmp.impls.OrdU64.max 4096#u64 65536#u64 = 65536#u64 := by decide
+  have other : bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq .X86_64 .Sparc64 = ok false := by
+    simp [bald_elf_types.Arch.Insts.CoreCmpPartialEqArch.eq,Discriminant.read_discriminant,bald_elf_types.Arch.read_discriminant]
   unfold bald_layout_control.LayoutControl.relro_page guard
-  simp only [bald_elf_types.Arch.default_max_page_size,bind_ok,lift,big]
+  simp only [other,bald_elf_types.Arch.default_max_page_size,bind_ok,lift,big]
   cases h : i.control.max_page_size with
   | none => simp [core.option.Option.is_some_and]
   | some m =>
