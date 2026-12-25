@@ -4012,6 +4012,7 @@ dependencies = [
  "bald-elf-replace-object",
  "bald-elf-replace-own",
  "bald-elf-replace-pads",
+ "bald-elf-replace-placed",
  "bald-elf-replace-plan",
  "bald-elf-replace-quiet",
  "bald-elf-replace-refused",
@@ -4905,6 +4906,13 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-types",
+]
+
+[[package]]
+name = "bald-elf-replace-placed"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-elf",
 ]
 
 [[package]]

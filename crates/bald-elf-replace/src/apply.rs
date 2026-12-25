@@ -7,6 +7,7 @@ use bald_elf_replace_elf::Rela;
 use bald_elf_replace_elf::Writes;
 use bald_elf_replace_image::Image;
 use bald_elf_replace_object::Object;
+use bald_elf_replace_placed::Room;
 use bald_elf_replace_plan::{Areas, Old, Plan, Slot};
 use bald_elf_replace_reloc::{Context, Dynamic};
 use bald_elf_replace_spans::cursor::Area;
@@ -21,21 +22,10 @@ pub struct Applied {
     pub unfolded: Vec<(usize, usize)>,
 }
 
-/// The bytes a patch adds to one segment: `[start, start + len)`.
-struct Span {
-    area: Area,
-    start: u64,
-    bytes: Vec<u8>,
-}
-
-impl Span {
-    fn new(area: Area, end: u64, fill: u8) -> Self {
-        let start = area.vaddr() + area.used();
-        Self { area, start, bytes: vec![fill; usize::try_from(end - start).unwrap_or(0)] }
-    }
-    fn holds(&self, address: u64) -> bool {
-        self.start <= address && address < self.start + self.bytes.len() as u64
-    }
+/// The bytes a patch adds to one segment, up to `end`.
+fn room(area: Area, end: u64, fill: u8) -> Room {
+    let start = area.vaddr() + area.used();
+    Room::new(start, area.offset() + area.used(), usize::try_from(end - start).unwrap_or(0), fill)
 }
 
 pub fn dynamic(machine: Machine, address: u64, value: Dynamic) -> Rela {
@@ -82,14 +72,14 @@ pub fn apply(
     // previous image. Give its TLS template a separate zeroed span.
     let tail = areas.data.end();
     let size = plan.template.filter(|t| t.start == tail).map_or(0, |t| t.initialized);
-    let mut spans = [
-        Span::new(state.code, areas.code.next(), machine.trap()),
-        Span::new(state.rodata, areas.rodata.next(), 0),
-        Span::new(state.data, areas.data.next(), 0),
-        Span::new(state.data.with_used(tail - state.data.vaddr()).ok_or("invalid TLS template start")?, tail + size, 0),
+    let mut rooms = vec![
+        room(state.code, areas.code.next(), machine.trap()),
+        room(state.rodata, areas.rodata.next(), 0),
+        room(state.data, areas.data.next(), 0),
+        room(state.data.with_used(tail - state.data.vaddr()).ok_or("invalid TLS template start")?, tail + size, 0),
     ];
     // What the patch writes (start, size), which `pads` leaves alone.
-    let mut written: Vec<(u64, u64)> = spans.iter().map(|span| (span.start, span.bytes.len() as u64)).collect();
+    let mut written: Vec<(u64, u64)> = rooms.iter().map(Room::place).collect();
     written.extend(plan.freed.iter().map(|&(start, size, _)| (start, size)));
     written.extend(plan.thunks.iter().map(|&(at, _)| (at, 1)));
     let offset_of = |address: u64| {
@@ -98,17 +88,8 @@ pub fn apply(
             .offset_of(address)
             .ok_or_else(|| format!("a re-placed address, {address:#x}, is not in the image's file"))
     };
-    let mut put = |writes: &mut Writes, address: u64, bytes: &[u8]| -> Result<(), String> {
-        if bytes.is_empty() {
-            return Ok(());
-        }
-        if let Some(span) = spans.iter_mut().find(|s| s.holds(address)) {
-            let at = usize::try_from(address - span.start).map_err(|_| "bad address")?;
-            span.bytes.get_mut(at..at + bytes.len()).ok_or("a section overruns its segment")?.copy_from_slice(bytes);
-        } else {
-            writes.put(offset_of(address)?, bytes.to_vec());
-        }
-        Ok(())
+    let mut put = |writes: &mut Writes, address: u64, bytes: &[u8]| {
+        bald_elf_replace_placed::put(&mut rooms, offset_of, writes, address, bytes)
     };
     // Code nothing runs any more traps, as the full link's padding does, and
     // data nothing reads is zero: a full link would not write what it held.
@@ -274,10 +255,7 @@ pub fn apply(
     for at in bald_elf_replace_pads::pads(image, machine, taken, &written) {
         put(writes, at, &bald_elf_replace_pads::kind(machine).pad())?;
     }
-    for span in spans {
-        let offset = span.area.offset() + (span.start - span.area.vaddr());
-        writes.put(offset, span.bytes);
-    }
+    bald_elf_replace_placed::finish(rooms, writes);
     Ok(Applied { dynamic: dynamics, unfolded })
 }
 

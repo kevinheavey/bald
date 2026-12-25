@@ -389,6 +389,7 @@ bald-elf-replace-refused = { path = "crates/bald-elf-replace-refused", version =
 bald-elf-replace-replan = { path = "crates/bald-elf-replace-replan", version = "11.0.0" }
 bald-elf-replace-relay = { path = "crates/bald-elf-replace-relay", version = "1.0.0" }
 bald-elf-replace-relink = { path = "crates/bald-elf-replace-relink", version = "1.0.0" }
+bald-elf-replace-placed = { path = "crates/bald-elf-replace-placed", version = "1.0.0" }
 bald-elf-replace-rela = { path = "crates/bald-elf-replace-rela", version = "1.0.0" }
 bald-elf-replace-reloc = { path = "crates/bald-elf-replace-reloc", version = "5.0.0" }
 bald-elf-replace-reloc-aarch64 = { path = "crates/bald-elf-replace-reloc-aarch64", version = "5.0.0" }
