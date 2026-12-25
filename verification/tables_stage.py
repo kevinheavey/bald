@@ -253,7 +253,9 @@ def damages(data):
         # GNU ld keeps some requests that no relocation makes.
         if i and not place and f.text(name) in ("call", "missing_one", "counter"):
             yield f"{f.text(name)} with another strength", "requests", f.changed("B", at+4, info ^ 0x30)
-            yield f"{f.text(name)} with an address", "requests", f.changed("<Q", at+8, 0x1000)
+            # A GNU hash table lists only names with an address, and a SysV table all.
+            parts = "requests, hash tables" if f.value(0x6ffffef5) else "requests"
+            yield f"{f.text(name)} with an address", parts, f.changed("<Q", at+8, 0x1000)
             if versions and version(i) > 1:
                 yield "request without a version", "requests", f.changed("<H", versions+2*i, 1)
     if f.value(4):
