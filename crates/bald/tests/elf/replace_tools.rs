@@ -237,3 +237,42 @@ fn an_edited_objects_names_for_empty_sections_do_not_pile_up() {
         assert!(Command::new(t.path("out")).status().unwrap().success());
     }
 }
+
+/// `strip` numbers the sections that it keeps again, except in the table of
+/// the loader's symbols. A patch's sections come before those that go, or a
+/// program linked with the library would find its symbols in no section.
+#[test]
+fn a_patched_library_keeps_its_exports_when_stripped() {
+    let Some(mut t) = TestDir::x86_64() else { return };
+    let source = |more: &str| {
+        format!(
+            "extern int printf(const char *, ...);\nint shown[4] = {{ 41, 42 }};\n{more}\nint use(void) {{ return printf(\"%d\\n\", shown[1]); }}\n"
+        )
+    };
+    let flags = ["-O0", "-g", "-fPIC"];
+    let inputs = [t.obj("lib.c", &source(""), &flags)];
+    let link = |t: &TestDir| {
+        let mut command = incremental_driver(t, "cc", &["-shared"], "libuse.so", "libuse.so");
+        checked_log(command.env("BALD_INTERNAL_REPLACE_SPACING", "0").args(&inputs))
+    };
+    expect_route(link(&t), "full");
+    let more = "int more[4] = { 1, 2, 3 }; int added(int x) { more[x] = x; return more[x] * x + shown[x]; }";
+    t.obj("lib.c", &source(more), &flags);
+    expect_route(link(&t), "replace");
+    // It copies `shown` into itself.
+    let user = "extern int shown[4], use(void); int main(void) { shown[1]++; return use() != 3; }";
+    let main = t.obj("main.c", user, &["-O1", "-fno-pic"]);
+    let strips = ["strip", "llvm-strip", "eu-strip"];
+    for strip in strips.into_iter().filter(|strip| available(strip)) {
+        let stripped = t.path("libstripped.so");
+        assert!(Command::new(strip).arg("-o").arg(&stripped).arg(t.path("libuse.so")).status().unwrap().success());
+        let [symbols, err] = told("readelf", &["--dyn-syms", "-W"], &stripped);
+        assert!(!symbols.contains("BAD") && !err.contains("arning"), "{strip}: {symbols}{err}");
+        let exe = t.path("main");
+        let mut command = Command::new("cc");
+        command.args(["-no-pie", "-fuse-ld=bfd", "-o"]).arg(&exe).arg(&main).arg(&stripped);
+        assert!(command.arg(format!("-Wl,-rpath,{}", t.path("").display())).status().unwrap().success());
+        let output = Command::new(&exe).output().unwrap();
+        assert_eq!((output.status.code(), output.stdout.as_slice()), (Some(0), b"43\n".as_slice()), "{strip}");
+    }
+}
