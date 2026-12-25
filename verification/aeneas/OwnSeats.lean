@@ -1,12 +1,12 @@
 import DynTables
 
-/-! The sections of the notes that Bald writes itself: the merged properties of the processor features, and the build ID. This is for x86-64 links where no
-output section has the name of one of them yet. -/
+/-! The sections of the notes that Bald writes itself, the merged properties of the processor features and the build ID, and of the unwind records with their
+search table. This is for x86-64 links where no output section has the name of one of them yet. -/
 open Aeneas Aeneas.Std Result AllPaths
 set_option linter.unusedTactic false
 set_option linter.unreachableTactic false
-namespace NoteSeats
-open bald_layout_dyn PayloadSections GotSizes LayoutSeats
+namespace OwnSeats
+open bald_layout_dyn PayloadSections GotSizes LayoutSeats CopyPlaces
 open bald_layout_script_types (OutSecs)
 open bald_layout_merge_types (OutputSection OutputSectionId)
 variable {σ : Type} [Foreign σ]
@@ -49,14 +49,14 @@ theorem fresh_ {before mid : OutSecs} {n : Slice Std.U8} {f ty k} (h : Found bef
 private theorem note_bytes : bald_elf_types.SHT_NOTE ≠ bald_elf_types.SHT_NOBITS := by
   unfold bald_elf_types.SHT_NOTE bald_elf_types.SHT_NOBITS; decide
 
-private theorem header : bald_layout_script_types.notes.HEADER.val = 16 := by unfold bald_layout_script_types.notes.HEADER; rfl
+private theorem header : bald_layout_script_types.own_sections.NOTE_HEADER.val = 16 := by unfold bald_layout_script_types.own_sections.NOTE_HEADER; rfl
 
 /-- The properties of the processor features have a section of their own, aligned to 8 bytes. -/
 theorem properties {before : OutSecs} (mode : before.append_descriptions = false) (names : Names before) (room : before.secs.val.length < 2^32)
     (fresh : Fresh before (text ".note.gnu.property")) (size : Std.U64) (few : 16 + size.val < 2^64) :
-    Every (bald_layout_script_types.notes.properties before bald_elf_types.SHT_NOTE false size) fun r =>
+    Every (bald_layout_script_types.own_sections.properties_note before bald_elf_types.SHT_NOTE false size) fun r =>
       Makes before r.2 [(.properties,text ".note.gnu.property",16+size.val,8)] [r.1] := by
-  unfold bald_layout_script_types.notes.properties
+  unfold bald_layout_script_types.own_sections.properties_note
   simp only [allocated,bytes_,bind_ok,Bool.false_eq_true,ite_false]
   refine Every.step fun ⟨k,o⟩ get => Every.step fun ⟨old,back⟩ write => Every.step fun new made => Every.step fun total sum => Every.value ?_
   have found := plain mode names room _ _ _ (flat _ (by simp) (by simp)) _ get
@@ -72,9 +72,9 @@ theorem properties {before : OutSecs} (mode : before.append_descriptions = false
 /-- So has the build ID, aligned to 4 bytes. -/
 theorem identity {before : OutSecs} (mode : before.append_descriptions = false) (names : Names before) (room : before.secs.val.length < 2^32)
     (fresh : Fresh before (text ".note.gnu.build-id")) (lld : Bool) (size : Std.U64) (few : 16 + size.val < 2^64) :
-    Every (bald_layout_script_types.notes.build_id before lld size) fun r =>
+    Every (bald_layout_script_types.own_sections.build_id_note before lld size) fun r =>
       Makes before r.2 [(.identity,text ".note.gnu.build-id",16+size.val,4)] [r.1] := by
-  unfold bald_layout_script_types.notes.build_id
+  unfold bald_layout_script_types.own_sections.build_id_note
   simp only [allocated,bytes_,bind_ok]
   refine Every.step fun ⟨o,k⟩ get => Every.step fun ⟨old,back⟩ write => Every.step fun new made => Every.step fun part sum => Every.step fun total sum2 => Every.value ?_
   have found : ∃ n : Slice Std.U8, n.val = text ".note.gnu.build-id" ∧ Found before o n 2#u64 bald_elf_types.SHT_NOTE k := by
@@ -96,6 +96,42 @@ theorem identity {before : OutSecs} (mode : before.append_descriptions = false) 
   rw [← part_,← Nat.zero_add part.val,← total_,← name_]
   exact this
 
+/-- The unwind records have a section of their own, which has its usual name. -/
+theorem frames {before : OutSecs} (mode : before.append_descriptions = false) (names : Names before) (room : before.secs.val.length < 2^32)
+    (fresh : Fresh before (text ".eh_frame")) (ty : Std.U32) (bytes : ty ≠ bald_elf_types.SHT_NOBITS) (size align : Std.U64) (pos : align.val ≠ 0) :
+    Every (bald_layout_script_types.own_sections.frames before ty size align) fun r =>
+      r.1.2 = true ∧ DynTables.Open before r.2 1 ∧ Makes before r.2 [(.frames,text ".eh_frame",size.val,align.val)] [r.1.1] := by
+  unfold bald_layout_script_types.own_sections.frames
+  simp only [allocated,bytes_,bind_ok]
+  refine Every.step fun ⟨k,o⟩ get => Every.step fun ⟨old,back⟩ write => Every.step fun new made => Every.step fun called same => Every.step fun b is => Every.value ?_
+  have found := home mode names room _ _ _ (flat _ (by simp) (by simp)) _ get
+  obtain ⟨at_,put⟩ := changed _ _ write
+  obtain ⟨-,type_,-⟩ := fresh_ found fresh at_
+  obtain ⟨x,y,z,v,w⟩ := generated made
+  have t := found.table at_ (new := new) x z (.inl v) (.inl (w.trans type_.symm)) (put _)
+  rw [show new.size = size from y] at t
+  refine ⟨?_,DynTables.Open.next ⟨mode,names,Nat.le_refl _⟩ t,single .frames t (by decide) pos bytes⟩
+  obtain ⟨s,there,name_,-⟩ := found.here
+  obtain rfl : s = old := Option.some.inj (there.symm.trans at_)
+  cases ParseRun.same (show ok new.name = ok called from same)
+  rw [x,name_] at is
+  have yes : core.array.equality.SliceArray.eq core.cmp.PartialEqU8 (Array.make 9#usize [46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8]).to_slice
+      (Array.make 9#usize [46#u8,101#u8,104#u8,95#u8,102#u8,114#u8,97#u8,109#u8,101#u8]) = ok true := by
+    simp [core.array.equality.SliceArray.eq,Array.to_slice,Array.make,List.allM]
+    rfl
+  exact (ParseRun.same (is.symm.trans yes) : b = true)
+
+/-- So has their search table. -/
+theorem index {before : OutSecs} (mode : before.append_descriptions = false) (names : Names before) (room : before.secs.val.length < 2^32) (size : Std.U64) :
+    Every (bald_layout_script_types.own_sections.frame_index before size) fun r => Makes before r.2 [(.frameIndex,text ".eh_frame_hdr",size.val,4)] [r.1] := by
+  unfold bald_layout_script_types.own_sections.frame_index
+  simp only [allocated,bytes_,bind_ok]
+  refine Every.step fun ⟨k,o⟩ get => Every.step fun ⟨old,back⟩ write => Every.step fun new made => Every.value ?_
+  have found := home mode names room _ _ _ (flat _ (by simp) (by simp)) _ get
+  exact single .frameIndex (DynTables.put found write made) (by decide) (by decide) (by unfold bald_elf_types.SHT_PROGBITS bald_elf_types.SHT_NOBITS; decide)
+
 #print axioms properties
 #print axioms identity
-end NoteSeats
+#print axioms frames
+#print axioms index
+end OwnSeats

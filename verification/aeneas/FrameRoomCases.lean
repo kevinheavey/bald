@@ -14,17 +14,16 @@ def size (table : Table) (wide : Bool) : Nat := match (table_size (frames table 
 
 def FrameRoomRows := [size .All false,size .Unique true,size .Omit false]
 
-instance : Foreign Unit := ⟨Unit⟩
-/-- Each request adds a section with the requested name. -/
+/-- A layout is the list of the sizes of its sections. -/
+instance : Foreign Unit := ⟨List Nat,Unit⟩
 instance : Calls Unit where
   function0 _ x := ok x
-  function1 out n flags kind := do
-    let secs ← out.secs.push ⟨n,flags,kind,none,1#u64,0#u64,0#u64,0#u64,0#u64,0#u64,0#u16,0#u16,0#u8,false,0#u8,0#u8⟩
-    ok (UScalar.cast .U32 out.secs.len,{ out with secs })
-  function2 _ := ok false
+  function1 (out : List Nat) _ size _ := ok ((UScalar.ofNatCore 0 (by simp),true),out ++ [size.val])
+  function2 (out : List Nat) size := ok (UScalar.ofNatCore 0 (by simp),out ++ [size.val])
+  function3 _ := ok false
 
-def attached : List Nat × Nat := match (attach_eh_frame (σ := Unit) ⟨false,alloc.vec.Vec.new _,[],⟨[]⟩⟩ (frames .All false) true true () none).match with
-  | .ok (_,out,eh) => (out.secs.val.map (·.size.val),eh.size.val)
+def attached : List Nat × Nat := match (attach_eh_frame (σ := Unit) [] (frames .All false) true true () none).match with
+  | .ok (_,out,eh) => (out,eh.size.val)
   | _ => ([],0)
 /-- The sizes of `.eh_frame` and `.eh_frame_hdr`. -/
 def FrameAttachSizes := attached.1

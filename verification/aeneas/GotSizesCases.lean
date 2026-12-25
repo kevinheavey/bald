@@ -49,9 +49,9 @@ private def note (r : Result (bald_layout_merge_types.OutputSectionId × bald_la
   | _ => none
 
 /-- The note with 16 bytes of properties, with its alignment. -/
-def PropertySeat : Option (Nat × Nat) := note (bald_layout_script_types.notes.properties nothing bald_elf_types.SHT_NOTE false 16#u64)
+def PropertySeat : Option (Nat × Nat) := note (bald_layout_script_types.own_sections.properties_note nothing bald_elf_types.SHT_NOTE false 16#u64)
 
 /-- The note with a build ID of 20 bytes, with its alignment. -/
-def IdentitySeat : Option (Nat × Nat) := note (bald_layout_script_types.notes.build_id nothing false 20#u64)
+def IdentitySeat : Option (Nat × Nat) := note (bald_layout_script_types.own_sections.build_id_note nothing false 20#u64)
 
 end GotSizesCases
