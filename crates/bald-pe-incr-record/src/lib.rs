@@ -745,10 +745,10 @@ impl<'a> Registries<'a> {
     #[inline(always)]
     fn note(&mut self, object: &'a CoffObject<'_>, placements: &bald_pe_placements::Placements) {
         for (si, placement) in placements.iter().enumerate() {
-            if placement.dropped() || object.sections[si].characteristics & IMAGE_SCN_CNT_CODE != 0 {
-                continue;
-            }
-            if let Some(group) = bald_pe_incr_refs::policy::group_of(object.section_name_at(si)) {
+            let data = !placement.dropped() && object.sections[si].characteristics & IMAGE_SCN_CNT_CODE == 0;
+            // A reflow of the exception table, which is sorted, would clear the records earlier patches added.
+            let name = Some(object.section_name_at(si)).filter(|name| data && !exception_records(name));
+            if let Some(group) = name.and_then(bald_pe_incr_refs::policy::group_of) {
                 self.join(group, false);
             }
         }

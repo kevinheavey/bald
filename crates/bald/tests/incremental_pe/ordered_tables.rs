@@ -209,3 +209,43 @@ fn a_shrinking_tls_template_leaves_no_gap_before_the_next_section() {
         }
     }
 }
+
+/// MinGW's per-function `.pdata$f` sections are no table of the inputs'
+/// order: laying another table out again leaves the exception records that
+/// earlier patches added.
+#[test]
+fn a_longer_table_keeps_the_exception_records_of_earlier_patches() {
+    skip_unless!(tools());
+    let t = P::new();
+    let target = "x86_64-w64-windows-gnu";
+    let function = |name: &str, section: &str| {
+        format!(
+            ".def {name}; .scl 2; .type 32; .endef\n.globl {name}\n{section}\n.p2align 4\n.seh_proc {name}\n{name}:\n\
+             pushq %rbx\n.seh_pushreg %rbx\n.seh_endprologue\npopq %rbx\nret\n.seh_endproc\n"
+        )
+    };
+    let own = |name: &str| function(name, &format!(".section .text${name},\"xr\",one_only,{name}"));
+    let entry = t.cc_target(
+        target,
+        "entry.s",
+        &format!("{}.section .rdata$a,\"dr\"\n.quad 1\n.section .rdata$z,\"dr\"\n.quad 2\n", own("entry")),
+    );
+    let records = |image: &str| {
+        let image = t.path(image);
+        let rows = pe_section_bytes(&image, b".pdata");
+        let size =
+            u32::from_str_radix(header_field(&image, "ExceptionTableSize").trim_start_matches("0x"), 16).unwrap();
+        rows[..size as usize].chunks(12).map(|row| u32::from_le_bytes(row[..4].try_into().unwrap())).collect::<Vec<_>>()
+    };
+    for (step, (added, entries)) in [(0, 1), (1, 1), (1, 2), (2, 2), (2, 4)].into_iter().enumerate() {
+        let functions: String = (0..added).map(|i| function(&format!("added{i}"), ".text")).collect();
+        let grown = t.cc_target(target, "grown.s", &format!("{functions}.data\n.quad 0\n"));
+        let table = ".quad 3\n".repeat(entries);
+        let edited = t.cc_target(target, "edited.s", &format!("{}.section .rdata$m,\"dr\"\n{table}", own("other")));
+        let log = stderr(&link_retained(&t, &[&entry, &grown, &edited], false));
+        assert!(step == 0 || log.contains("patch-link"), "{step}: {log}");
+        let found = records("warm.exe");
+        assert_eq!(found.len(), 2 + added, "{step}: {found:x?}");
+        assert!(found[0] != 0 && found.is_sorted_by(|a, b| a < b), "{step}: {found:x?}");
+    }
+}
