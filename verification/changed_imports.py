@@ -7,6 +7,9 @@ prints what the users return, and the imports have to be those of a full link.
 
 A user or `main` can also have a weak copy of a function, which it calls by a local name. So the link keeps that copy even if
 another definition wins.
+
+The output is a program, or a library with a small program that loads it. Such a library exports everything, or only `run`
+by a version script or since the other names are hidden.
 """
 import argparse
 from collections import Counter
@@ -30,6 +33,12 @@ class Program:
         self.random, self.objects, self.directory = random.Random(seed), objects, directory
         self.mode = self.random.choice(["bfd", "lld"])
         self.options = ["--gc-sections", *self.random.choice([[], ["--icf=all"], ["--icf=all"], ["--icf=safe"]])]
+        # How the output is linked, how its files are compiled, and more options.
+        self.kind, self.code, more = self.random.choice([("-pie", ["-fPIE"], []), ("-pie", ["-fPIE"], []), ("-no-pie", ["-fno-pie"], []),
+            ("-pie", ["-fPIE"], ["-E"]), ("-shared", ["-fPIC"], ["--version-script=only-run"]), ("-shared", ["-fPIC"], []),
+            ("-shared", ["-fPIC", "-fvisibility=hidden"], []), ("-shared", ["-fPIC"], ["-Bsymbolic"])])
+        self.options += more
+        (directory / "only-run").write_text("{ global: run; local: *; };\n")
         (directory / f"ld.{self.mode}").symlink_to(linker.resolve())
         self.functions = [self.function() for _ in range(FUNCTIONS)]
         self.deeper = [self.random.randrange(2) for _ in range(DEEPER)]
@@ -90,17 +99,22 @@ class Program:
         shown = "".join(f' printf(" %d", u{i}());' for i in self.shown)
         text, call = self.copied("main")
         yield "main", text + "".join(f"int u{i}(void);\n" for i in range(USERS)) + (
-            f'int main(int x, char **words) {{ int r = {self.start};{call}{calls(self.main)}{own} printf("%d", r);{shown} return 0; }}')
+            f'{"__attribute__((visibility(\"default\"))) int run" if self.kind == "-shared" else "int main"}(int x, char **words) {{ int r = {self.start};{call}{calls(self.main)}{own} printf("%d", r);{shown} return 0; }}')
+
+    def compile(self, text, out):
+        key = *self.code, text
+        if key not in self.objects:
+            path = self.objects["directory"] / f"{len(self.objects)}.c"
+            path.write_text(text)
+            subprocess.run(["gcc", "-w", "-O1", *self.code, "-fno-builtin", "-ffunction-sections", "-fdata-sections", "-c", path,
+                            "-o", path.with_suffix(".o")], check=True)
+            self.objects[key] = path.with_suffix(".o")
+        shutil.copy(self.objects[key], self.directory / out)
 
     def write(self):
         for name, text in self.sources():
-            if text not in self.objects:
-                path = self.objects["directory"] / f"{len(self.objects)}.c"
-                path.write_text(f"{HEADERS}{DECLARED}{text}\n")
-                subprocess.run(["gcc", "-w", "-O1", "-fPIE", "-fno-builtin", "-ffunction-sections", "-fdata-sections", "-c", path,
-                                "-o", path.with_suffix(".o")], check=True)
-                self.objects[text] = path.with_suffix(".o")
-            shutil.copy(self.objects[text], self.directory / f"{name}.o")
+            self.compile(f"{HEADERS}{DECLARED}{text}\n", f"{name}.o")
+        self.compile("int run(int, char **);\nint main(int x, char **words) { return run(x, words); }\n", "start.o")
 
     def run(self, *command, **more):
         return subprocess.run(command, cwd=self.directory, capture_output=True, text=True, **more)
@@ -108,12 +122,18 @@ class Program:
     def link(self, out, cache):
         """What the program prints and imports, and the kind of link."""
         options = [*self.options, "--no-fork", *["--incremental", "--stats"] * (cache != "0")]
-        done = self.run("gcc", "-B.", f"-fuse-ld={self.mode}", "-pie", *(f"{name}.o" for name in self.files), "-Wl," + ",".join(options),
+        done = self.run("gcc", "-B.", f"-fuse-ld={self.mode}", self.kind, *(f"{name}.o" for name in self.files), "-Wl," + ",".join(options),
                         "-o", out, env=os.environ | {"BALD_CACHE": cache, "BALD_INTERNAL_REPLACE_SPACING": "0"})
         if done.returncode:
             raise SystemExit(done.stderr)
         route = re.search(r"bald: (patch|replace|null)-link:", done.stderr)
-        ran = self.run(f"./{out}")
+        program = out
+        if self.kind == "-shared":
+            program = f"start-{out}"
+            ran = self.run("gcc", "start.o", f"./{out}", "-o", program, "-Wl,-rpath,$ORIGIN")
+            if ran.returncode:
+                raise SystemExit(ran.stderr)
+        ran = self.run(f"./{program}")
         imports = sorted(row.split()[-1] for row in self.run("nm", "-D", "--undefined-only", out).stdout.splitlines())
         return (ran.stdout, ran.returncode, imports), route[1] if route else "full"
 
@@ -133,7 +153,7 @@ def check(seed, steps, linker, objects, keep):
             if patched != fresh:
                 if keep:
                     shutil.copytree(directory, keep / str(seed), symlinks=True)
-                return routes, f"seed {seed} ({program.mode} {program.options}) after {routes}:\n  incremental: {patched}\n  full: {fresh}"
+                return routes, f"seed {seed} ({program.kind} {program.mode} {program.options}) after {routes}:\n  incremental: {patched}\n  full: {fresh}"
     return routes, None
 
 
