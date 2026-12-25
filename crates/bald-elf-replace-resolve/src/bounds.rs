@@ -7,7 +7,7 @@ use bald_elf_types::{SHF_ALLOC, SHF_EXECINSTR, SHF_TLS, SHF_WRITE, SHT_NOBITS};
 use std::cell::OnceCell;
 
 pub(super) fn data_bound(name: &[u8]) -> bool {
-    bald_elf_replace_plan::DATA_BOUNDS.contains(&name)
+    bald_elf_reserved_symbols::DATA_BOUNDS.contains(&name)
 }
 
 /// The first of the bounds the image exports that the patch's code or data
@@ -20,7 +20,7 @@ pub(super) fn exported_escape<'a>(
     objects: &[(&Object<'_>, &Old)],
     plan: &Plan,
 ) -> Option<&'a [u8]> {
-    exported.iter().map(Vec::as_slice).find(|name| match bald_elf_replace_plan::TEXT_ENDS.contains(name) {
+    exported.iter().map(Vec::as_slice).find(|name| match bald_elf_reserved_symbols::TEXT_ENDS.contains(name) {
         true => *code.get_or_init(|| escaped_code(image, objects, plan)),
         false => *data.get_or_init(|| escaped(image, objects, plan)),
     })

@@ -4642,6 +4642,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "bald-elf-replace-liveness"
+version = "1.0.0"
+dependencies = [
+ "bald-elf-replace-eh",
+ "bald-elf-replace-image",
+ "bald-elf-replace-live",
+ "bald-elf-replace-object",
+ "bald-elf-replace-plan-definitions",
+ "bald-elf-replace-settle",
+ "bald-elf-types",
+ "bald-par",
+ "bald-rayon",
+ "rustc-hash",
+]
+
+[[package]]
 name = "bald-elf-replace-loads"
 version = "2.0.0"
 dependencies = [
@@ -4884,20 +4900,19 @@ dependencies = [
  "bald-elf-replace-elf",
  "bald-elf-replace-image",
  "bald-elf-replace-live",
+ "bald-elf-replace-liveness",
  "bald-elf-replace-notes",
  "bald-elf-replace-object",
  "bald-elf-replace-own",
  "bald-elf-replace-plan-definitions",
  "bald-elf-replace-refused",
  "bald-elf-replace-reloc",
- "bald-elf-replace-settle",
  "bald-elf-replace-spans",
  "bald-elf-replace-state",
  "bald-elf-replace-tls",
  "bald-elf-types",
  "bald-input-name",
  "bald-par",
- "bald-rayon",
  "rustc-hash",
 ]
 

@@ -179,7 +179,7 @@ pub fn resolve<'a>(
                     return Err(format!("{name} is thread-local in its definition or its use, not in both"));
                 }
                 // The object's own definition of the name is no bound.
-                if bald_elf_replace_plan::TEXT_ENDS.contains(&name)
+                if bald_elf_reserved_symbols::TEXT_ENDS.contains(&name)
                     && !defined.contains_key(name)
                     && image_globals.get(name).is_some_and(|global| global.kind() == STT_NOTYPE)
                     && *escaped_code.get_or_init(|| bounds::escaped_code(image, objects, plan))
