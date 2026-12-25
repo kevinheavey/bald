@@ -1335,7 +1335,7 @@ functions = [
     "plt_count",
 ]
 cases = "ImportEntriesCases"
-modules = { Straight = [], AllPaths = [], LoopRounds = [], ImportKinds = ["classified", "answered"], ImportEntries = ["enter", "assembled"] }
+modules = { Straight = [], AllPaths = [], LoopRounds = [], ImportKinds = ["classified", "answered"], ImportEntries = ["enter", "assembled", "one_address"] }
 
 [layout-dyn-imports.models]
 "alloc.vec.Vec.reserve" = "fun v _ => ok v"
