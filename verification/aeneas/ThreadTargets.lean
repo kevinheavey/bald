@@ -2,6 +2,9 @@ import DroppedSites
 /-! Words that hold the offset of a thread-local variable of the link itself. The linker writes them, so that the loader has nothing to do. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_layout_dyn_inputs AllPaths
 set_option linter.unusedSimpArgs false
+-- Each overflow mode needs one of two tactics.
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
 namespace DroppedSites
 open bald_input_types (ObjectFile SectionRelocationId FileId SectionId SymbolId GlobalId)
 variable {σ : Type} [Foreign σ] [ForeignCalls σ]
@@ -89,7 +92,7 @@ theorem drained_returns {T : Type} {body : alloc.vec.Vec T × alloc.vec.Vec T �
 /-- Symbol `n` of the file is a thread-local variable that the link itself defines and that no other module can take over. -/
 def Own (files : Slice (ObjectFile (σ := σ))) (res : bald_resolve_types.Resolution (σ := σ)) (flags : Slice Std.U8) (file : Std.Usize) (o : ObjectFile (σ := σ)) (n : Std.Usize) : Prop :=
   if n < o.first_global then ∃ y, Slice.index_usize o.symbols n = ok y ∧ bald_elf_abi.Sym.sym_type y = ok bald_elf_types.STT_TLS
-  else ∃ row m id j, alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Slice GlobalId)) res.file_globals file = ok row ∧ n - o.first_global = ok m ∧ Slice.index_usize row m = ok id ∧
+  else ∃ row m id j, alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Slice GlobalId)) res.file_globals file = ok row ∧ m.val = n.val - o.first_global.val ∧ Slice.index_usize row m = ok id ∧
     GlobalId.index id = ok j ∧ bald_reloc_recovery.tls.tls_global files res flags j = ok true
 
 omit [Foreign σ] [ForeignCalls σ] in
@@ -125,11 +128,16 @@ theorem offset_ (files : Slice (ObjectFile (σ := σ))) (res : bald_resolve_type
     rw [f1,ok.injEq] at a; subst a
     rw [f2,ok.injEq] at b; exact b
   · refine Every.step fun r f1 => Every.step fun m f2 => Every.step fun id f3 => Every.step fun q f4 => fun b f5 => ⟨_,name_,?_⟩
+    have mv : m.val = (UScalar.cast .Usize x : Std.Usize).val - o.first_global.val := by
+      obtain ⟨z,a,b,c⟩ := Straight.minusSize (UScalar.cast .Usize x) o.first_global (by scalar_tac)
+      first
+      | (rw [a,ok.injEq] at f2; rw [← f2]; exact c)
+      | (simp only [lift,b,ok.injEq] at f2; rw [← f2]; exact c)
     rw [Own,ite_eq_right high]
-    refine ⟨fun is => ⟨r,m,id,q,f1,f2,f3,f4,by rw [f5,is]⟩,?_⟩
+    refine ⟨fun is => ⟨r,m,id,q,f1,mv,f3,f4,by rw [f5,is]⟩,?_⟩
     rintro ⟨_,_,_,_,a,b',c,d,e⟩
     rw [f1,ok.injEq] at a; subst a
-    rw [f2,ok.injEq] at b'; subst b'
+    have b' := UScalar.eq_of_val_eq (b'.trans mv.symm); subst b'
     rw [f3,ok.injEq] at c; subst c
     rw [f4,ok.injEq] at d; subst d
     rw [f5,ok.injEq] at e; exact e

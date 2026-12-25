@@ -6,6 +6,9 @@ import ThreadTargets
 /-! The steps return for `SiteExample` and leave out some of its words. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_layout_dyn_inputs AllPaths SiteExample
 set_option linter.unusedSimpArgs false
+-- Each overflow mode needs one of two tactics.
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
 namespace DroppedSites
 open bald_input_types (ObjectFile SectionRelocationId)
 
@@ -129,9 +132,9 @@ private theorem excluded_ (m : Std.Usize) (small : m.val < 6) :
     have : m.val ≠ 3 := by rw [low] at lower; scalar_tac
     simp [this]; rfl
   rw [ite_eq_right lower]
-  obtain ⟨q,e,is⟩ := Straight.result (Std.Usize.sub_spec (x := m) (y := file.first_global) (by scalar_tac))
+  obtain ⟨q,e,e',is⟩ := Straight.minusSize m file.first_global (by scalar_tac)
   have : m.val = 3 ∨ m.val = 4 ∨ m.val = 5 := by rw [low] at lower; scalar_tac
-  simp only [bald_input_types.FileId.index,row_,e,bind_ok]
+  simp only [bald_input_types.FileId.index,row_,e,e',lift,bind_ok]
   have low' : file.first_global.val = 3 := rfl
   rw [low'] at is
   have sec := section_ m small
@@ -213,36 +216,39 @@ private theorem offset (i m : Std.U32) (n : Std.U64) (h : n.val / 2 ^ 32 = m.val
   have g1 : names.globals.index_usize (UScalar.cast .Usize (1#u32 : Std.U32)) = ok (name_ (.Section ⟨0#u32,4#u32⟩) 1#u8) := by simp [names,alloc.vec.Vec.index_usize]
   have g2 : names.globals.index_usize (UScalar.cast .Usize (2#u32 : Std.U32)) = ok (name_ .WeakUndef 0#u8) := by simp [names,alloc.vec.Vec.index_usize]
   have : m.val = 1 ∨ m.val = 2 ∨ m.val = 3 ∨ m.val = 4 ∨ m.val = 5 := by omega
-  have head : bald_reloc_recovery.tls.names_offset files names flags (0#usize,file) (some .X86_64) (site i) =
-      (if UScalar.cast .Usize m < file.first_global then do
-        let s ← Slice.index_usize file.symbols (UScalar.cast .Usize m)
-        let i3 ← bald_elf_abi.Sym.sym_type s
-        ok (decide (i3 = bald_elf_types.STT_TLS))
-      else do
-        let i3 ← UScalar.cast .Usize m - file.first_global
-        let global ← Slice.index_usize (.from [0#u32,1#u32,2#u32] (by simp; scalar_tac)) i3
-        let i4 ← bald_input_types.GlobalId.index global
-        bald_reloc_recovery.tls.tls_global files names flags i4) := by
+  have lower (few : m.val < 3) : bald_reloc_recovery.tls.names_offset files names flags (0#usize,file) (some .X86_64) (site i) = (do
+      let s ← Slice.index_usize file.symbols (UScalar.cast .Usize m)
+      let i3 ← bald_elf_abi.Sym.sym_type s
+      ok (decide (i3 = bald_elf_types.STT_TLS))) := by
+    have few : m.val < file.first_global.val := few
     unfold bald_reloc_recovery.tls.names_offset
     simp [site,SectionRelocationId.impl.section,SectionRelocationId.impl.relocation,bald_input_types.SectionId.index,bald_input_types.RelocationId.index,ObjectFile.relas_for,
       ForeignCalls.function0,bald_reloc_records.Relocations.at,bald_reloc_records.Relocations.get,get,core.option.Option.copied,core.option.Option.expect,ofOption,sym_ n m h,
-      core.result.Result.unwrap,core.option.Option.is_some_and,bald_reloc_recovery.tls.names_offset.closure.Insts.CoreOpsFunctionFnOnceTupleArchBool.call_once,type_,no_slot,lift,row_]
-  rw [head]
+      core.result.Result.unwrap,core.option.Option.is_some_and,bald_reloc_recovery.tls.names_offset.closure.Insts.CoreOpsFunctionFnOnceTupleArchBool.call_once,type_,no_slot,lift,row_,few]
+  have upper (many : 3 ≤ m.val) : ∃ q : Std.Usize, q.val = m.val - 3 ∧ bald_reloc_recovery.tls.names_offset files names flags (0#usize,file) (some .X86_64) (site i) = (do
+      let global ← Slice.index_usize (.from [0#u32,1#u32,2#u32] (by simp; scalar_tac)) q
+      let i4 ← bald_input_types.GlobalId.index global
+      bald_reloc_recovery.tls.tls_global files names flags i4) := by
+    obtain ⟨q,e,e',is⟩ := Straight.minusSize (UScalar.cast .Usize m) file.first_global (by rw [low]; simpa using many)
+    have not_ : ¬ m.val < file.first_global.val := by rw [low]; simpa using many
+    refine ⟨q,by rw [is,low]; simp,?_⟩
+    unfold bald_reloc_recovery.tls.names_offset
+    simp [site,SectionRelocationId.impl.section,SectionRelocationId.impl.relocation,bald_input_types.SectionId.index,bald_input_types.RelocationId.index,ObjectFile.relas_for,
+      ForeignCalls.function0,bald_reloc_records.Relocations.at,bald_reloc_records.Relocations.get,get,core.option.Option.copied,core.option.Option.expect,ofOption,sym_ n m h,
+      core.result.Result.unwrap,core.option.Option.is_some_and,bald_reloc_recovery.tls.names_offset.closure.Insts.CoreOpsFunctionFnOnceTupleArchBool.call_once,type_,no_slot,lift,row_,not_,e,e']
   have tls_ : bald_resolve_types.TLS_REFERENCE = 1#u8 := by unfold bald_resolve_types.TLS_REFERENCE; rfl
   have way : bald_reloc_scan.GF_INTERPOSABLE = ok 1#u8 := by simp only [bald_reloc_scan.GF_INTERPOSABLE]; rw [Straight.shl _ _ (by decide)]; rfl
   have six : (6#u8 : Std.U8) &&& 15#u8 = 6#u8 := by decide
   have six' : (0x16#u8 : Std.U8) &&& 15#u8 = 6#u8 := by decide
   have one_ : (1#u8 : Std.U8) &&& 1#u8 ≠ 0#u8 := by decide
   rcases this with v | v | v | v | v
-  · rw [ite_eq_left (by rw [low]; simp [v])]
+  · rw [lower (by omega)]
     simp [Slice.index_usize,v,s1,bald_elf_abi.Sym.sym_type,symbol,kind]
-  · rw [ite_eq_left (by rw [low]; simp [v])]
+  · rw [lower (by omega)]
     simp [Slice.index_usize,v,s2,bald_elf_abi.Sym.sym_type,symbol,kind,six]
   all_goals
-    rw [ite_eq_right (by rw [low]; simp [v])]
-    obtain ⟨q,e,is⟩ := Straight.result (Std.Usize.sub_spec (x := UScalar.cast .Usize m) (y := file.first_global) (by rw [low]; simp [v]))
-    have is : q.val = m.val - 3 := by rw [low] at is; simp at is; omega
-    rw [e]
+    obtain ⟨q,is,run⟩ := upper (by omega)
+    rw [run]
     simp [Slice.index_usize,is,v,bald_input_types.GlobalId.index,bald_reloc_recovery.tls.tls_global,g0,g1,g2,name_,tls_,way,flags,f0,s4,symbol,bald_elf_abi.Sym.sym_type,kind,bald_input_types.FileId.index,
       bald_input_types.SymbolId.index,lift,six',one_]
 

@@ -2,6 +2,9 @@ import DroppedSites
 /-! What the sites name that a link leaves out: definitions in sections of the kind SHF_EXCLUDE that aren't in the output. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_layout_dyn_inputs AllPaths
 set_option linter.unusedSimpArgs false
+-- Each overflow mode needs one of two tactics.
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
 namespace DroppedSites
 open bald_input_types (ObjectFile SectionRelocationId FileId SectionId SymbolId GlobalId)
 open bald_layout_placement (Placement)
@@ -15,7 +18,7 @@ def Out (files : Slice (ObjectFile (σ := σ))) (placements : Slice (Slice Place
 
 /-- The link has this definition of symbol `n` of the file, which is a global one. -/
 def Bound (res : bald_resolve_types.Resolution (σ := σ)) (o : ObjectFile (σ := σ)) (f : FileId) (n : Std.Usize) (d : bald_resolve_types.Definition) : Prop :=
-  ∃ i row m id j g, FileId.index f = ok i ∧ alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Slice GlobalId)) res.file_globals i = ok row ∧ n - o.first_global = ok m ∧
+  ∃ i row m id j g, FileId.index f = ok i ∧ alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Slice GlobalId)) res.file_globals i = ok row ∧ m.val = n.val - o.first_global.val ∧
     Slice.index_usize row m = ok id ∧ GlobalId.index id = ok j ∧ alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice bald_resolve_types.Global) res.globals j = ok g ∧ g.def = d
 
 /-- The name has its definition in such a section. In GNU mode this also counts for the file's own definition if the link has none. -/
@@ -72,13 +75,18 @@ theorem excludes (files : Slice (ObjectFile (σ := σ))) (placements : Slice (Sl
   unfold bald_reloc_recovery.excluded.retain.closure.Insts.CoreOpsFunctionFnMutTupleUsizeBool.call_mut
   refine Every.either (fun x => Every.value ⟨rfl,⟨fun no => (by cases no),fun h => absurd h.1 (by scalar_tac)⟩⟩) (fun x => ?_)
   refine Every.known e1 (Every.step fun row e3 => Every.step fun m e4 => Every.step fun id e5 => Every.step fun j e6 => Every.step fun g e7 => ?_)
+  have mv : m.val = n.val - o.first_global.val := by
+    obtain ⟨z,a,b,c⟩ := Straight.minusSize n o.first_global (by scalar_tac)
+    first
+    | (rw [a,ok.injEq] at e4; rw [← e4]; exact c)
+    | (simp only [lift,b,ok.injEq] at e4; rw [← e4]; exact c)
   have one : ∀ d, Bound res o f n d ↔ g.def = d := by
     intro d
-    refine ⟨?_,fun is => ⟨i,row,m,id,j,g,e1,e3,e4,e5,e6,e7,is⟩⟩
+    refine ⟨?_,fun is => ⟨i,row,m,id,j,g,e1,e3,mv,e5,e6,e7,is⟩⟩
     rintro ⟨_,_,_,_,_,_,a,b,c,d,e,h,k⟩
     rw [e1,ok.injEq] at a; subst a
     rw [e3,ok.injEq] at b; subst b
-    rw [e4,ok.injEq] at c; subst c
+    have c := UScalar.eq_of_val_eq (c.trans mv.symm); subst c
     rw [e5,ok.injEq] at d; subst d
     rw [e6,ok.injEq] at e; subst e
     rw [e7,ok.injEq] at h; subst h

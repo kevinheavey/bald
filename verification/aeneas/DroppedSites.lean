@@ -5,6 +5,9 @@ import Straight
 /-! Which sites of absolute addresses are left for the loader, after those that name something that the output doesn't have. -/
 open Aeneas Aeneas.Std Result ControlFlow bald_layout_dyn_inputs AllPaths
 set_option linter.unusedSimpArgs false
+-- Each overflow mode needs one of two tactics.
+set_option linter.unusedTactic false
+set_option linter.unreachableTactic false
 namespace DroppedSites
 open bald_input_types (ObjectFile SectionRelocationId)
 variable {σ : Type} [Foreign σ] [ForeignCalls σ]
@@ -50,9 +53,9 @@ abbrev rounds {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (o : 
     o.has_deplibs o.attributes_section o.first_global o.relas o.alloc_rela_count o.copied_bytes o.section_sizes o.merge_bytes o.versioned_globals o.symbol_features o.has_merge_symbol
     o.may_have_link_order o.unknown_alloc_type o.nonalloc_relocations o.decompressed v k place rows w
 
-/-- The end of a round, once the relocations of the section are known. -/
+/-- The end of a round, once the relocations of the section are known. `plus` is the addition of the translation, which is another one without overflow checks. -/
 def last_ {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (v : alloc.vec.Vec SectionRelocationId) (k : T) (w : Std.Usize) (site : SectionRelocationId)
-    (next : core.ops.range.Range Std.Usize) (place : Std.Usize) (r : bald_reloc_records.Relocations) : Result (ControlFlow (core.ops.range.Range Std.Usize × alloc.vec.Vec SectionRelocationId ×
+    (next : core.ops.range.Range Std.Usize) (place : Std.Usize) (r : bald_reloc_records.Relocations) (plus : Std.Usize → Result Std.Usize) : Result (ControlFlow (core.ops.range.Range Std.Usize × alloc.vec.Vec SectionRelocationId ×
       T × Std.Usize × Option bald_reloc_records.Relocations × Std.Usize) (core.result.Result Unit anyhow.Error × alloc.vec.Vec SectionRelocationId × T)) := do
   let ri ← SectionRelocationId.impl.relocation site
   let i7 ← bald_input_types.RelocationId.index ri
@@ -62,7 +65,7 @@ def last_ {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (v : allo
   let (b8, keep1) ← inst.call_mut k symbol
   if b8 then
     let (_, index_mut_back) ← alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice SectionRelocationId) v w
-    let written1 ← w + 1#usize
+    let written1 ← plus w
     let sites1 := index_mut_back site
     ok (cont (next, sites1, keep1, place, some r, written1))
   else ok (cont (next, v, keep1, place, some r, w))
@@ -106,14 +109,15 @@ theorem kept {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (o : O
         simpa [List.getElem?_drop,List.getElem?_eq_getElem,at_,long] using this
       have moved : v.val.drop a'.val = sites.val.drop a'.val := by
         rw [next_,← List.drop_drop,← List.drop_drop,rest]
-      have rest_ : ∀ (place place' : Std.Usize) (r : bald_reloc_records.Relocations) (si : bald_input_types.SectionId), SectionRelocationId.impl.section sites.val[a.val] = ok si →
+      obtain ⟨w1,plus1,plus2,wv⟩ := Straight.plusSize w 1#usize (by have := sites.property; scalar_tac)
+      have rest_ : ∀ (plus : Std.Usize → Result Std.Usize), plus w = ok w1 → ∀ (place place' : Std.Usize) (r : bald_reloc_records.Relocations) (si : bald_input_types.SectionId), SectionRelocationId.impl.section sites.val[a.val] = ok si →
           bald_input_types.SectionId.index si = ok place → place' = place → ObjectFile.relas_for o place = ok (.Ok r) →
-          Every (last_ inst v k w sites.val[a.val] ⟨a',alloc.vec.Vec.len sites⟩ place' r)
+          Every (last_ inst v k w sites.val[a.val] ⟨a',alloc.vec.Vec.len sites⟩ place' r plus)
             (fun c => match c with
               | cont (it,v,k_,place,rows,w) => Every (rounds inst o it v k_ place rows w) fun r => r.1 = .Ok () →
                   Right inst k o sites.val r.2.1.val
               | done r => r.1 = .Ok () → Right inst k o sites.val r.2.1.val) := by
-        intro place place' r si e1 e2 e0 e3
+        intro plus sum place place' r si e1 e2 e0 e3
         subst e0
         unfold last_
         refine Every.step fun ri e4 => Every.step fun i7 e5 => Every.step fun r1 e6 => Every.step fun i8 e7 => Every.known rfl ?_
@@ -134,11 +138,9 @@ theorem kept {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (o : O
           simp only [ite_true]
           obtain ⟨e,put⟩ := written_ v w (by omega)
           refine Every.known put ?_
-          refine Every.step fun w' e11 => Every.value ?_
-          have wv : w'.val = w.val + 1 := by
-            obtain ⟨_,x,y⟩ := Straight.result (Std.Usize.add_spec (x := w) (y := 1#usize) (by have := sites.property; scalar_tac))
-            rw [e11,ok.injEq] at x; subst x; simpa using y
-          refine ih a' _ place' _ w' (by omega) (by simpa using long) (by omega) ?_ ?_ cache' good'
+          refine Every.known sum (Every.value ?_)
+          have wv : w1.val = w.val + 1 := by simpa using wv
+          refine ih a' _ place' _ w1 (by omega) (by simpa using long) (by omega) ?_ ?_ cache' good'
           · rw [← moved]; simp only [alloc.vec.Vec.set_val_eq]; exact List.drop_set_of_lt (by omega)
           · rw [split_,List.filter_append,wv]
             simp only [alloc.vec.Vec.set_val_eq]
@@ -167,15 +169,17 @@ theorem kept {T : Type} (inst : core.ops.function.FnMut T Std.Usize Bool) (o : O
           simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame] at run)
         | Ok r =>
           refine Every.known rfl (Every.known rfl (Every.known rfl ?_))
-          refine (rest_ i6 i6 r si e1 e2 rfl e3).imp fun c h => ?_
-          rcases c with ⟨_,_,_,_,_,_⟩ | _ <;> exact h
+          first
+          | (refine (rest_ (fun w => w + 1#usize) plus1 i6 i6 r si e1 e2 rfl e3).imp fun c h => ?_; rcases c with ⟨_,_,_,_,_,_⟩ | _ <;> exact h)
+          | (refine (rest_ (fun w => lift (Std.Usize.wrapping_add w 1#usize)) (by simp only [lift,plus2]) i6 i6 r si e1 e2 rfl e3).imp fun c h => ?_; rcases c with ⟨_,_,_,_,_,_⟩ | _ <;> exact h)
       · have one : place = i6 := UScalar.eq_of_val_eq (by simpa using one)
         cases rows with
         | none => exact Every.known rfl (Every.step fun x no => by simp [core.option.Option.unwrap] at no)
         | some r =>
           refine Every.known rfl (Every.known rfl ?_)
-          refine (rest_ i6 place r si e1 e2 one (by rw [← one]; exact cache r rfl)).imp fun c h => ?_
-          rcases c with ⟨_,_,_,_,_,_⟩ | _ <;> exact h
+          first
+          | (refine (rest_ (fun w => w + 1#usize) plus1 i6 place r si e1 e2 one (by rw [← one]; exact cache r rfl)).imp fun c h => ?_; rcases c with ⟨_,_,_,_,_,_⟩ | _ <;> exact h)
+          | (refine (rest_ (fun w => lift (Std.Usize.wrapping_add w 1#usize)) (by simp only [lift,plus2]) i6 place r si e1 e2 one (by rw [← one]; exact cache r rfl)).imp fun c h => ?_; rcases c with ⟨_,_,_,_,_,_⟩ | _ <;> exact h)
   intro r run
   unfold bald_reloc_recovery.excluded.retain_by_symbol at run
   exact round sites.val.length 0#usize sites core.num.Usize.MAX none 0#usize (by simp) rfl (by simp) rfl (by simp) (by simp) (by simp) r run
