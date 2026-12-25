@@ -146,6 +146,8 @@ def main : List String → IO UInt32
   | "--files" :: words => do
     let files ← gather words
     let some (x,_) := Command.inputs (files[·]?) words opened | IO.eprintln "the command has an option or file without a meaning here"; return 2
+    let same := fun (y : Inputs × Request) => y.1.map (·.symbols.map (·.name)) == x.map (·.symbols.map (·.name))
+    unless (inputs (files[·]?) words opened).any same do IO.eprintln "the fast search finds other files"; return 1
     for o in x do IO.println (" ".intercalate ((o.symbols.toList.filter fun s => s.bind != 0 && s.place != 0).map fun s => show_ s.name))
     return 0
   | c :: paths :: files => do
