@@ -167,6 +167,20 @@ theorem header {lld : Bool} {page : Std.U64} {outs : Slice Seg} (outputs : a.out
   rw [← either plain,← views]
   exact ⟨first,fun t is => by rw [second,is]; rfl⟩
 
+/-- A thread-local section with bytes that an input brings, or without bytes in the file, makes `has_tls_sections_in` true. -/
+theorem reserved {outs : Slice Seg} {yes : Bool} (run : bald_layout_segments.has_tls_sections_in outs false = ok yes) {s : Seg} (mem : s ∈ outs.val)
+    (holds : Holds (view (out s))) (filled : (view (out s)).inputs = true ∨ s.sh_type.val = 8) : yes = true := by
+  rw [Extracted.reservation] at run
+  rw [← Result.ok_injective run]
+  refine List.any_eq_true.mpr ⟨_,List.mem_map_of_mem mem,?_⟩
+  rw [view_out] at holds filled
+  obtain ⟨flag,size⟩ := holds
+  have kind : s.sh_type.val = 8 → (Extracted.view s).nobits = true := fun h => by
+    rw [← view_out]; exact decide_eq_true h
+  rcases filled with h | h
+  · simp [Mir.reserves,Mir.present,flag,size,h]
+  · simp [Mir.reserves,Mir.present,flag,size,kind h]
+
 /-- The field `template` of `Addressed`: the block that Bald computes serves every
 thread-local part of the program. -/
 theorem template (scanned : Scanned t) (arranged : Arranged d sizes s m b t g) (merged : Merged s m b t g)
@@ -285,6 +299,7 @@ theorem template (scanned : Scanned t) (arranged : Arranged d sizes s m b t g) (
       simp only [place]
       omega
 
+#print axioms reserved
 #print axioms header
 #print axioms template
 

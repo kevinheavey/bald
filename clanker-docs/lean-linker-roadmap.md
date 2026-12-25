@@ -513,7 +513,9 @@ given. Stream 85 should prove the first three:
 - `Lanes`: thread-local output sections have addresses of their own below 2^47, equal to their load addresses, with
   zero-filled ones last. One LOAD holds all of their file bytes. Each address is a multiple of the alignment.
 - The LOADs are `Sound`, in order, and end inside the file. `LoadStage` proves this for a default layout.
-- `Kept`: the driver passes its output sections to `tls_layout_in` and keeps the header that it returns.
+- `Kept`: the driver passes its output sections to `tls_layout_in` and keeps the header that it returns. It drops the header if
+  `has_tls_sections_in` found no section before the layout. For ordinary links this never drops a block (`TlsStage.reserved`, used in
+  `LayoutOrdinary.claimed`), if the bytes of each thread-local section come from inputs (`Threaded.filled`).
 - `Plain`: in LLD mode, no thread-local output section has inputs but no contents. LLD then writes an
   empty `PT_TLS`, and the reference writes none.
 
@@ -2636,7 +2638,7 @@ Prove that Bald's own Rust lays out every kind of x86-64 output as [`LayoutClaim
   `bald_output_program_headers`, satisfies all 17 conditions of the claim about places and headers, for programs, PIEs and shared libraries.
   - Assumed of the inputs: `Ready` (for example valid alignments, and one `.got.plt`), `Plain` (what RELRO protects has bytes in the file, apart from `.tbss`), `Threaded`, and `Uses` (names like `.ctors` are not for data that
     changes later).
-  - Assumed of the drivers, as `Passed`: they hand on what these functions, `tls_layout_in`, `note_groups` and `note_segment` return, the special headers are for the sections that the claim names, a program with a loader has PT_PHDR, a PIE or library starts
+  - Assumed of the drivers, as `Passed`: they hand on what these functions, `tls_layout_in`, `has_tls_sections_in`, `note_groups` and `note_segment` return, the special headers are for the sections that the claim names, a program with a loader has PT_PHDR, a PIE or library starts
     at address zero, and there is room for the headers.
   - The driver's own function gives the same LOADs: [LoadBuild](../verification/aeneas/LoadBuild.lean) proves that `build_load_segments` returns those of `default_segments` for ordinary links.
   - These assumptions can hold together: [LayoutExample](../verification/aeneas/LayoutExample.lean) proves those about the sections, the options and the functions behind them for a small program (`applies`), and runs the
