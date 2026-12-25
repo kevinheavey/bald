@@ -392,12 +392,20 @@ settled layout shows. So `measure` and `write` get what Bald adds as an argument
 - [UnwindWalk](../verification/UnwindWalk.lean) and [UnwindRegistered](../verification/UnwindRegistered.lean): the records that the startup file of a static
   program registers are found, whatever their order (`registered_of_follows`).
 - [UnwindWritten](../verification/UnwindWritten.lean): the claim finds the record of a function where the linker put it (`written_of_copied`), if the record and its
-  header are copies of those of the inputs and their references lead to the right places (`Copied`). By `fine_distance`, a field with the distance to a symbol does.
+  header are copies of those of the inputs and their references lead to the right places (`Copied`). By `fine_distance` and `fine_address`, a field with the distance to a symbol or its address does.
 - [UnwindLaid](../verification/UnwindLaid.lean): the records of a section, one after another up to an end mark, give all of `Lists` (`lists_of_filled`), if each function has its record,
   the search table has their rows in order, and the startup file has its place between two of them. Copies of the inputs' records are such records (`Copied.header`, `Copied.description`).
   A copied header gives the same encoding, although its pointer to the personality routine changes (`encoding_same`). It is assumed that no relocation of a header changes anything
   else. The conditions on the layout hold in eleven files of Bald, from small C programs to Bald itself with 122,888 records.
   [FrameLists](../verification/aeneas/FrameLists.lean) gets them from the bytes that Bald's writer leaves (`header`, `description`, `back`, `laid`).
+- [FrameFilled](../verification/aeneas/FrameFilled.lean): after `write_eh_frame`, `Lists` holds for the file (`lists`), for every kind of output with a search table. It is still
+  assumed that the records lie one after another in the plan of the layout (`Lined`), that the loader maps both sections (`Mapped`), and that Bald writes no record of its
+  own for the PLT (`Room.alone`).
+- [FrameTaken](../verification/aeneas/FrameTaken.lean): the same for records that Bald takes over from its inputs (`lists`). What the collector has to deliver for each fragment
+  is `Known.Right`: a header, or a description that leads back to its header, with the bytes and relocations of the input. Each kept function has to
+  have such a fragment (`Found`); then the claim finds its record. Bald writes equal headers of several inputs once (1,047
+  descriptions of a small static C program share four headers), so a header can come from another input than its description. References are `R_X86_64_PC32`, or `R_X86_64_32` as in
+  C++ code compiled with `-fno-pie`.
 - [PltWritten](../verification/PltWritten.lean): code that jumps through a word, perhaps behind `endbr64`, is an entry of the PLT for the claim (`entry_exact`), and a word
   that the loader fills at the first call is ready if it leads to code that names its relocation and goes to the start of the PLT (`lazily_exact`). These are the forms that Bald
   writes to `.plt`, `.plt.sec` and `.iplt` on x86-64 (`PltWriter.called_exact`, `PltWriter.waits` and `IpltJump.entered`).
