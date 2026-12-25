@@ -190,3 +190,5 @@ SingleTwice	size-readers	src/lib.rs	            found.insert(name, None);	      
 TablesOnce	size-readers	src/lib.rs	tables.dedup();	tables.reverse();	some (some [2, 4])	some (some [4, 4, 2])	ReadersOfSize	tables_exact
 TablesSpelled	size-readers	src/lib.rs	spelled(table, entry)? == name	spelled(table, entry)? != name	some (some [4])	some (some [2])	ReadersOfSize	tables_exact
 TablesUnread	size-readers	src/lib.rs	spelled(table, entry)? == name	spelled(table, entry) == Some(name)	some none	some (some [4])	ReadersOfSize	tables_exact
+ToldPlace	elf-replace-image-dynamic	src/lib.rs	writes.put(at + 8,	writes.put(at,	some [(24, 9)]	some [(16, 9)]	DynamicTold	tell_exact
+BlockSize	elf-replace-plan	src/lib.rs	laid.initialized, laid.align)?	laid.align, laid.align)?	some 5	some 8	ObjectLaid	template_known

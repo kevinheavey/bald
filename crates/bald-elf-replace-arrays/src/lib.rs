@@ -425,8 +425,8 @@ pub fn commit(
             writes.put(area.offset() + array.size, vec![0; usize::try_from(left).map_err(|_| "bad array")?]);
         }
         let dynamic = image.dynamic.as_ref().ok_or("the image has no .dynamic")?;
-        let (at, _) = dynamic.get(kind.size as u64).ok_or("a dynamic entry is missing")?;
-        writes.put(at + 8, array.size.to_le_bytes().to_vec());
+        bald_elf_replace_image_dynamic::tell(|tag| dynamic.get(tag), writes, &[(kind.size, Some(array.size))])
+            .ok_or("a dynamic entry is missing")?;
         sections.push((kind.name, (area.vaddr(), area.offset(), array.size)));
         state.arrays[array.which] = Array {
             area: area.with_used(array.size).ok_or("the array of initializers has no room")?,

@@ -1265,6 +1265,8 @@ The suite replaced 379 Kani harnesses:
   Its claims are those of [ReplacedRooms](../verification/ReplacedRooms.lean), one after the other, and all bytes of each section that it
   lays out are claimed (`place_all_known`). What `stays`, `settle` and `jumps` promise are its hypotheses (`Rests`), with the theorems
   above that prove them.
+- [ObjectLaid](../verification/aeneas/ObjectLaid.lean): `lay_out` runs that loop for one object after the other (`laid_known`, `all_known`),
+  after `template` has taken the bytes of a thread-local block that is laid out afresh, if there is one (`template_known`, `started`).
 - [RowsThatStay](../verification/aeneas/RowsThatStay.lean): which of the image's symbols stay in the table when a patch lays objects out again
   (`keep_exact`). A definition goes if its address is laid out again and one of those objects had its name, or if sections folded with it
   keep its address. A row that stays has its old fields, but the section that has its address now. The patch is refused if another
@@ -1273,6 +1275,9 @@ The suite replaced 379 Kani harnesses:
 - [RowVersions](../verification/aeneas/RowVersions.lean): when a patch makes `.dynsym` again, each symbol keeps its version (`keeps_version`), and
   a name that the patch adds has the base version. [HeaderPlaces](../verification/aeneas/HeaderPlaces.lean): the section headers have the new
   places of what the patch moved (`settle_exact`).
+- [DynamicTold](../verification/aeneas/DynamicTold.lean): a patch writes a value into the entry of `.dynamic` for each tag that it names
+  (`tell_exact`). Then the table has the same entries, with those values and otherwise the old ones (`follows`). That `Dynamic::get`
+  finds the first entry with a tag, and how the entries are read, is proved in `RelrLookup` and `RelrColdRead`.
 - [CopyOwners](../verification/aeneas/CopyOwners.lean): a patch finds the same strong owner of a name
   as the full link, or the same collision, for any definitions in any order. It compares with the rule
   that [LinkBindingRefines](../verification/aeneas/LinkBindingRefines.lean) proves of the full link's
