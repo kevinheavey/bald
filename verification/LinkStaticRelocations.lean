@@ -29,7 +29,8 @@ def expand (b : ByteArray) (f : FileInfo) : ResultOf (ByteArray × FileInfo) := 
     decoded.all fun (t,rs) => matchesTable out g t rs) "changed expanded relocation"
   need (Edited.moved b out) "expanding relocations changed another section"
   need (sameUses b out f g) "expanding relocations changed a symbol number"
-  need (Edited.sameRows id id b out f g && Edited.sameNames id f g) "expanding relocations changed another one"
+  need (Edited.sameRows (Edited.placeIn (Edited.numbers f g)) (Edited.symbolIn f g) b out f g && Edited.sameNames (Edited.symbolIn f g) f g)
+    "expanding relocations changed another one"
   return (out,g)
 
 end LinkReference.StaticRelocations
