@@ -495,7 +495,7 @@ include = ["bald_input_parse_tables::_", "bald_input_parse_groups::_", "bald_elf
   "bald_reloc_wire::_::entry_size", "bald_section_class::_::mark_stabstr", "bald_input_section_classify::chunk_len", "bald_input_section_classify::PARALLEL_SECTIONS", "bald_input_storage::_::note_ifunc_definitions",
   "bald_elf_crel::_", "bald_reloc_wire::implicit::_", "bald_input_decompress::decompress_section",
 ]
-opaque = ["bald_elf_crel::uninit_rows", "bald_elf_crel::initialized_rows", "bald_input_section_classify::classify_chunks", "bald_input_section_classify::threads", "crate::class_of", "crate::section_sizes", "bald_input_parse_groups::is_aligned", "bald_input_parse_tables::_::error", "bald_input_parse_tables::half_has_version", "bald_input_relocations::decoded::retained32", "bald_input_relocations::decoded::profile", "bald_input_relocations::decoded::profile_row", "bald_input_relocations::decoded::implicit", "bald_input_relocations::lazy::_::decoded", "bald_input_relocations::threads", "bald_input_relocations::first_bad_in_parallel", "bald_input_parse_tables::advise_heap", ]
+opaque = ["bald_elf_crel::uninit_rows", "bald_elf_crel::initialized_rows", "bald_input_section_classify::classify_chunks", "bald_input_section_classify::threads", "crate::class_of", "crate::section_sizes", "bald_input_parse_groups::is_aligned", "bald_input_parse_tables::_::error", "bald_input_relocations::decoded::retained32", "bald_input_relocations::decoded::profile", "bald_input_relocations::decoded::profile_row", "bald_input_relocations::decoded::implicit", "bald_input_relocations::lazy::_::decoded", "bald_input_relocations::threads", "bald_input_parse_tables::advise_heap", ]
 parallel = true
 zeroed = ["bald_input_facts.member.GsymMeta"]
 arbitrary = true

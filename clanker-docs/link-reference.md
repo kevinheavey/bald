@@ -515,8 +515,8 @@ What is proved about the parser is [in a table](aeneas.md#small-crates-from-one-
   Functions that are not translated are assumed to return too. `Quiet` lists what is needed of them, for all arguments or for a name
   inside the table; this was checked by reading them. Every link meets these: reading flags and hash keys of the link, the byte search
   for `@`, the size of the thread pool, sizes of types and casts of slices. Others are only for some links: the relink cache,
-  the classifier of a version script, parallel searches in objects with over 4 MiB of names or 65,536 relocations, one decoder of
-  compressed sections and one error message. Slices have no address in the
+  the classifier of a version script, one decoder of compressed sections and one error message. The parallel searches in objects with over
+  4 MiB of names or 65,536 relocations are proved. Slices have no address in the
   translation, so `cast` also assumes that the parser has aligned the bytes, which `aligned_copy` does. The conversion from
   ELF32, the search for PowerPC TOC relocations and the checks for files of 4 GiB are not called for these files.
   [ReturnsRelocations](../verification/aeneas/ReturnsRelocations.lean) proves it for the relocation reader. `QuietTables` has what
