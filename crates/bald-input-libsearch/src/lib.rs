@@ -17,6 +17,7 @@ use bald_args_common::{Input, InputKind};
 use bald_input_cache_state as cache;
 use bald_input_load::InputContext;
 use bald_input_selection::{Directory, ScriptPlace};
+use bald_library_target::Found;
 use bald_par::Once;
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
@@ -301,41 +302,15 @@ impl<'a> LibrarySearch<'a> {
         &self.dirs
     }
 
-    /// Whether a library found for `-l<name>` suits the output; GNU ld
-    /// says so when it does not, and searches on.
-    fn compatible(
+    /// Note a file for another target, as GNU ld reports it before it searches on.
+    fn skip(
         &self,
         par: &bald_par::Par,
         input_context: &InputContext<'_>,
         path: &Path,
         searched: std::fmt::Arguments<'_>,
-        file: Option<(std::fs::File, [u8; 20])>,
-    ) -> bool {
-        if !skips_incompatible(input_context) {
-            return true;
-        }
-        let Some(target) = self.target else {
-            return true;
-        };
-        let mut dependencies = Vec::new();
-        // A file that cannot be opened is for the loader to report.
-        let Some((file, head)) = file else {
-            return true;
-        };
-        let suits = if input_context.lld() {
-            let (big, context) = (Some(target.0[1] == 2), Some(input_context));
-            Target::of_open_file(path, file, 0, big, context, &mut dependencies, Some(head))
-                .is_none_or(|found| found == target)
-        } else {
-            let [name, alias] = target.formats(input_context).map(str::as_bytes);
-            let mut probe = Probe { file, path: Cow::Borrowed(path), context: input_context, beside: None };
-            let suits = bald_library_target::suits(target.0, name, alias, &head, &mut probe);
-            dependencies.extend(probe.beside);
-            suits
-        };
-        if suits {
-            return true;
-        }
+        dependencies: &[PathBuf],
+    ) {
         if !input_context.quiet_search_mismatch() {
             let _ = writeln!(
                 std::io::stderr(),
@@ -358,7 +333,6 @@ impl<'a> LibrarySearch<'a> {
             // cache path above already records it through mmap_input.
             input_context.dependency_ledger().record(path);
         }
-        false
     }
 
     fn probe_compatible(
@@ -378,28 +352,50 @@ impl<'a> LibrarySearch<'a> {
         path: PathBuf,
         searched: std::fmt::Arguments<'_>,
     ) -> Result<PathBuf, PathBuf> {
-        if !skips_incompatible(context) || self.target.is_none() {
+        let Some(target) = self.target.filter(|_| skips_incompatible(context)) else {
             return probe(context, path);
-        }
+        };
         // GNU compatibility already needs an open file. A successful open
         // also proves existence, avoiding a separate stat for every library.
-        let file = match std::fs::File::open(context.resolve(&path)) {
+        let mut found = match std::fs::File::open(context.resolve(&path)) {
             Ok(mut file) => {
                 let mut head = [0; 20];
                 match file.read_exact(&mut head) {
-                    Ok(()) => Some((file, head)),
-                    Err(error) if error.kind() == std::io::ErrorKind::IsADirectory => return miss(context, path),
-                    Err(_) => return Ok(path),
+                    Ok(()) => Found::File(head, Probe { file, path: Cow::Borrowed(&path), context, beside: None }),
+                    Err(error) if error.kind() == std::io::ErrorKind::IsADirectory => Found::Nothing,
+                    Err(_) => Found::Unread,
                 }
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return miss(context, path),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Found::Nothing,
+            // Preserve the old existence/error policy for unreadable paths.
             Err(_) => {
-                // Preserve the old existence/error policy for unreadable paths.
                 probe(context, path.clone())?;
-                None
+                Found::Unread
             }
         };
-        if self.compatible(par, context, &path, searched, file) { Ok(path) } else { Err(path) }
+        let mut dependencies = Vec::new();
+        let taken = match found {
+            Found::File(head, probe) if context.lld() => {
+                let big = Some(target.0[1] == 2);
+                Target::of_open_file(&path, probe.file, 0, big, Some(context), &mut dependencies, Some(head))
+                    .is_none_or(|other| other == target)
+            }
+            Found::Nothing | Found::Unread | Found::File(..) => {
+                let [name, alias] = target.formats(context).map(str::as_bytes);
+                let taken = bald_library_target::takes(target.0, name, alias, &mut found);
+                match found {
+                    Found::Nothing => return miss(context, path),
+                    Found::Unread => {}
+                    Found::File(_, probe) => dependencies.extend(probe.beside),
+                }
+                taken
+            }
+        };
+        if !taken {
+            self.skip(par, context, &path, searched, &dependencies);
+            return Err(path);
+        }
+        Ok(path)
     }
 
     /// Probe `dirs[index]/file`, skipping the stat when the directory listing
