@@ -11007,6 +11007,16 @@ No gain:
 - Another width for loading (16 to 32) or for the rest (24 to 32): within 1%, but
   for 16 and 32, which are 3% slower.
 - Checking thin archives for `/GL` members as they load.
+- Folding's association lists taken from the collection, not found again: 2 ms.
+
+What is left of Chromium without a PDB is spread thin: no source line causes more
+than 2% of the traffic but reading symbols and sections, and no width of the pool
+helps. Known ceilings: filling the padding of code with the copy, not before, 16 to
+20 ms (measured by leaving it out); allocating the output beside the planning, 10.
+The time that CPUs idle is a third in archive selection, which goes member by member.
+
+Definitions and contributions are now written where they stay: a list for each
+object, joined after, wrote and read 40 bytes for each of 2 million names twice (10 ms).
 
 ## Slowdowns of the audits of 23 to 25 December (4-core cloud VM, 2026-12-25)
 

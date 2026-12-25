@@ -132,9 +132,27 @@ impl<'a, V: Copy + Send + Sync> NameMap<'a, V> {
         groups: Vec<Vec<IdItem<'a, V>>>,
         names: &'a (dyn bald_coff::SymbolNames + 'a),
     ) -> Self {
-        let count: usize = groups.iter().map(Vec::len).sum();
+        let counts: Vec<usize> = groups.iter().map(Vec::len).collect();
+        Self::from_distinct_runs(par, par.into_iter(groups).map(Vec::into_iter), &counts, names)
+    }
+    /// [`Self::from_distinct`] of the names in `runs`, of `counts` each, which
+    /// go where they stay: a large link has megabytes of them.
+    pub fn from_distinct_runs(
+        par: &bald_par::Par,
+        runs: impl IndexedParallelIterator<Item: Iterator<Item = IdItem<'a, V>>>,
+        counts: &[usize],
+        names: &'a (dyn bald_coff::SymbolNames + 'a),
+    ) -> Self {
+        use bald_parallel_write::{Exactly, runs::ordered};
+        let mut starts = vec![0];
+        counts.iter().for_each(|count| starts.push(starts[starts.len() - 1] + count));
+        let count = starts[counts.len()];
         assert!(count < NONE as usize, "fewer than 2^32 definitions");
-        let items = bald_parallel_write::par_flatten_with_capacity(par, groups, count + count / 16);
+        // Room for the names defined after the map is built (aliases).
+        let mut items = Vec::with_capacity(count + count / 16);
+        let start = |run: usize| starts[run];
+        let runs = runs.zip(par.iter(counts)).map(|(run, &count)| Exactly(run, count));
+        par.extend(&mut items, ordered(runs, &start));
         let at: Vec<AtomicU32> =
             par.into_iter(0..names.count()).with_min_len(1 << 14).map(|_| AtomicU32::new(NONE)).collect();
         let others: Vec<(&[u8], V)> = (par.iter(&items).enumerate())

@@ -55,23 +55,28 @@ pub fn collect<'a>(
     leading_underscore: bool,
     names: bald_coff::Names<'a>,
 ) -> Definitions<'a> {
-    let groups: Vec<Vec<IdItem<'a, ()>>> = (par.iter(objects).zip(&externals.objects).enumerate())
-        .map(|(oi, (object, found))| {
-            let first = found.live.iter().filter(|live| externals.is_first(oi, live));
-            let item = |live: &bald_pe_externals::Live| match externals.table_id(live.id) {
-                Some(_) => IdItem { name: b"", id: live.id, value: () },
-                None => IdItem { name: object.symbol_name_of(live.symbol), id: NONE, value: () },
-            };
-            first.map(item).collect()
-        })
-        .collect();
-    // With the link's name table, the names are indexed by ID.
+    // Where no name has two live definitions, each is its name's first.
+    let distinct = externals.repeated().is_empty();
+    let first = |oi: usize| {
+        let live = externals.objects[oi].live.iter();
+        live.filter(move |live| if distinct { !live.replaced } else { externals.is_first(oi, live) })
+    };
+    let all = || par.into_iter(0..externals.objects.len());
     let mut defined = match names {
-        Some(names) => NameMap::from_distinct(par, groups, names),
+        // With the link's name table, the names are indexed by ID.
+        Some(names) => {
+            let counts: Vec<usize> = all().map(|oi| first(oi).count()).collect();
+            let runs = all().map(|oi| {
+                first(oi).map(move |live| match externals.table_id(live.id) {
+                    Some(_) => IdItem { name: b"", id: live.id, value: () },
+                    None => IdItem { name: objects[oi].symbol_name_of(live.symbol), id: NONE, value: () },
+                })
+            });
+            NameMap::from_distinct_runs(par, runs, &counts, names)
+        }
         None => {
-            let groups: Vec<Vec<_>> =
-                groups.iter().map(|group| group.iter().map(|item| (item.name, ())).collect()).collect();
-            NameMap::from_groups(par, &groups, |_, _| {})
+            let named = |oi: usize| first(oi).map(|live| (objects[oi].symbol_name_of(live.symbol), ())).collect();
+            NameMap::from_groups(par, &all().map(named).collect::<Vec<_>>(), |_, _| {})
         }
     };
     let mut absolutes = FxHashSet::default();

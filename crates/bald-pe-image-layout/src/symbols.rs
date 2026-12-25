@@ -156,7 +156,7 @@ pub fn resolve_with_synthetics<'a>(
         .collect();
     // Each name's first input definition.
     let mut definitions = match (prepared.names, &gathered) {
-        (Some(table), Some(gathered)) => NameMap::from_distinct(par, gathered.definitions(par, table), table),
+        (Some(table), Some(gathered)) => gathered.definitions(par, table),
         (Some(table), None) => {
             NameMap::from_groups_with_ids(par, par.iter(&pending).map(|events| events.inputs.clone()).collect(), table)
         }
@@ -534,26 +534,26 @@ impl<'g, 'a> Gathered<'g, 'a> {
         live.filter(|live| !live.replaced).map(|live| live.symbol as usize).collect()
     }
 
-    fn definitions(&self, par: &bald_par::Par, table: &(dyn bald_coff::SymbolNames + 'a)) -> Vec<Vec<IdItem<'a, Def>>> {
+    fn definitions(&self, par: &bald_par::Par, table: &'a (dyn bald_coff::SymbolNames + 'a)) -> NameMap<'a, Def> {
         let Self { objects, prepared } = *self;
         let externals = &prepared.externals;
         let known = table.count();
-        (par.iter(&externals.objects).enumerate())
-            .map(|(oi, object)| {
-                let live = object.live.iter().filter(|live| !live.replaced);
-                live.map(|live| {
-                    let placement = &prepared.placements[oi][live.section as usize];
-                    let rva = prepared.outsecs[placement.out.index()].rva + placement.off + u64::from(live.value);
-                    let named = (live.id as usize) < known;
-                    IdItem {
-                        name: if named { b"" } else { objects[oi].symbol_name_of(live.symbol) },
-                        id: if named { live.id } else { NONE },
-                        value: Def::from_input(rva, placement.out, oi, live.symbol as usize),
-                    }
-                })
-                .collect()
+        let live = |oi: usize| externals.objects[oi].live.iter().filter(|live| !live.replaced);
+        let all = || par.into_iter(0..externals.objects.len());
+        let counts: Vec<usize> = all().map(|oi| live(oi).count()).collect();
+        let runs = all().map(|oi| {
+            live(oi).map(move |live| {
+                let placement = &prepared.placements[oi][live.section as usize];
+                let rva = prepared.outsecs[placement.out.index()].rva + placement.off + u64::from(live.value);
+                let named = (live.id as usize) < known;
+                IdItem {
+                    name: if named { b"" } else { objects[oi].symbol_name_of(live.symbol) },
+                    id: if named { live.id } else { NONE },
+                    value: Def::from_input(rva, placement.out, oi, live.symbol as usize),
+                }
             })
-            .collect()
+        });
+        NameMap::from_distinct_runs(par, runs, &counts, table)
     }
 
     /// The names with an `/ALTERNATENAME` that some object refers to.
