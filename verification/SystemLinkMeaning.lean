@@ -338,8 +338,12 @@ def points (site : Nat) (k : Key) (addend : Int) : Bool :=
 
 /-- Code that goes to `a` runs the function, itself or through the PLT. -/
 def reaches (k : Key) (a : Nat) (addend : Int := 0) : Bool :=
-  if c.dynamic k then c.calls a k false else
-    match c.place k with
+  if c.dynamic k then c.calls a k false ||
+    -- Code can also go to a variable of a library, which is where the loader copies it.
+    addend == 0 && match c.place k with
+      | .shared l i => !c.plan.function k && c.copied l i a
+      | _ => false
+  else match c.place k with
     -- The program has to test an optional function before it calls it.
     | .missing => true
     | _ => c.stands k a addend false

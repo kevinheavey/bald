@@ -20,7 +20,8 @@ from link_reference_tools import driver_arguments, require
 MODES = {"dynamic": ["-no-pie"], "pie": ["-pie"], "static": ["-static"], "static-pie": ["-static-pie"], "shared": ["-shared"]}
 REFUSED = "all refuse"
 # GNU ld 2.42 gives an indirect function one address in the data of a PIE and another in its code, so the program sees a difference.
-FAULTS = {("aimed-pie", "gnu"): "differs: sections"}
+# It also takes the PLT entry of a variable that code calls for the variable, so a load reads instructions.
+FAULTS = {("aimed-pie", "gnu"): "differs: sections", ("called-dynamic", "gnu"): "reference to `environ' differs"}
 CONSTANTS = "static const int table[] = {1, 2, 3, 4};\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(*(const int *volatile *)&(const int *){table+2})); __builtin_unreachable(); }\n"
 FREE = "static int work(int n) { return n+4; }\nvoid _start(void) { __asm__ volatile(\"syscall\" :: \"a\"(60), \"D\"(work(3))); __builtin_unreachable(); }\n"
 
@@ -44,6 +45,9 @@ extern const char zeros[]; __asm__(".pushsection .rozero,\\"a\\",@nobits\\n.glob
 int (*held)(const char *) = puts;
 int main(void) { if (held("held") < 0) return 4; held = 0; if (puts("again") < 0) return 5; cell = 0; if (zeros[5] || mine() != 3) return 2; if (known != look() || known() != 1) return 3; known = 0; return first() == second() && chosen() == 1 && !missing() && !remote() && strlen(other) == 13 ? 0 : 1; }
 """
+
+# A variable of the C library that code calls and reads. Then its copy is the only place for the call.
+CALLED = "extern char **environ;\nint main(int n, char **v) { if (n > 5) ((void (*)(void)) &environ)(); return environ == 0; }\n"
 
 # Two names for one indirect function, and startup code like that of the C library, which calls the resolvers and can look for the program
 # headers behind the ELF header.
@@ -80,6 +84,8 @@ def cases():
             [*link, "-Wl,--gc-sections", "-lm", "-pthread"]
         yield f"free-{mode}", {"free.c": FREE}, pic, [*link, "-nostdlib"]
         yield f"constants-{mode}", {"constants.c": CONSTANTS}, ["-O1", "-fno-asynchronous-unwind-tables", "-fcf-protection=none", *pic], [*link, "-nostdlib"]
+        if mode == "dynamic":
+            yield "called-dynamic", {"called.c": CALLED}, ["-O1", "-fno-pie"], link
         if mode in ("dynamic", "pie"):
             # The C library's startup file has a constant that no code uses, and the option exports it.
             yield f"exported-{mode}", {"main.c": "int main(void) { return 0; }\n"}, pic, [*link, "-Wl,-E"]
@@ -268,6 +274,21 @@ def aimed(data):
     return out
 
 
+def called(data):
+    """A copy in which the call of a variable goes to the word behind it. A linker can also give the call an entry of the PLT."""
+    u = struct.unpack_from
+    heads = [u("<IIQQQQQQ", data, u("<Q", data, 32)[0]+56*i) for i in range(u("<H", data, 56)[0])]
+    code = next(h for h in heads if h[0] == 1 and h[1] & 1)
+    table = [u("<IIQQQQIIQQ", data, u("<Q", data, 40)[0]+64*i) for i in range(u("<H", data, 60)[0])]
+    copies = [site for s in table if s[1] == 4 for site, info, _ in struct.iter_unpack("<QQQ", data[s[4]:s[4]+s[5]]) if info % 2**32 == 5]
+    out = {}
+    for p in range(code[2], code[2]+code[5]-4):
+        to = p-code[2]+code[3]+5+u("<i", data, p+1)[0]
+        if data[p] == 0xe8 and to in copies:
+            out["a call behind a variable"] = data[:p+1]+struct.pack("<i", u("<i", data, p+1)[0]+8)+data[p+5:]
+    return out
+
+
 def twins(data):
     """Copies in which the second call uses the entry of the first, so that nothing uses one record of the startup code, and
     copies in which an entry starts in the last bytes of a page of code and ends in data."""
@@ -347,7 +368,7 @@ def link(job):
         for f in files:
             broken = []
             good, program = f.read_bytes(), MODES.get(name.split("-", 1)[-1], ["-shared"]) != ["-shared"]
-            more = {"aimed": aimed, "twins": twins}.get(name.split("-")[0], lambda _: {})
+            more = {"aimed": aimed, "called": called, "twins": twins}.get(name.split("-")[0], lambda _: {})
             for part, data in {**damages(good, program), **more(good)}.items():
                 broken.append(folder/f"damaged {part} {f.name}")
                 broken[-1].write_bytes(data)
@@ -394,7 +415,7 @@ def main():
                 for name, compiler, label, problem in rows:
                     known = FAULTS.get((name, label))
                     print(f"{name:18} {compiler:6} {label:9} {problem or 'means'}{' as known' if known else ''}", flush=True)
-                    bad += problem != known if known else bool(problem) and problem != REFUSED
+                    bad += not problem.endswith(known) if known else bool(problem) and problem != REFUSED
     require(not bad, f"{bad} problems")
 
 

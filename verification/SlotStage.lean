@@ -35,8 +35,8 @@ def absent (k : Key) : Bool := program p && p.plan.place k == .missing
 /-- The address of the symbol is known apart from the load address, so an instruction can compute it. -/
 def near (k : Key) : Bool := !bound p k && !indirect p k
 
-/-- Some instruction reaches the function. -/
-def reached (k : Key) : Bool := near p k || absent p k || s.calls.contains k
+/-- Some instruction reaches the function. A name with a fixed address in this file is reached there, also without a PLT entry of its own. -/
+def reached (k : Key) : Bool := near p k || absent p k || s.calls.contains k || s.fixed.contains k
 
 /-- Some instruction computes the address that every module sees. -/
 def addressed (k : Key) : Bool := near p k || absent p k || (if indirect p k then s.calls.contains k else s.fixed.contains k)
