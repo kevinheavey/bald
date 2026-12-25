@@ -106,12 +106,9 @@ defines them, and so does Bald in GNU mode. The reference should too, but it
 keeps the definition as LLD does. -/
 def Assigned (n : List Nat) : Prop := n ∈ ["_edata","__bss_start","_end"].map LinkReserved.ascii
 
-/-- No selected input defines a name that the default script assigns, and
---defsym defines each name once. GNU ld, LLD and Bald use the last of several
-definitions. The reference refuses them, which is a gap in the reference. -/
-def Unassigned (opt : LinkOptions) (i : LinkResolve.Input) : Prop :=
-  (∀ o ∈ LinkResolve.select i, ∀ t ∈ o.defs, ∀ n, Assigned n → t.key ≠ key n) ∧
-    (opt.definitions.map (·.name.bytes)).Nodup
+/-- No selected input defines a name that the default script assigns. -/
+def Unassigned (i : LinkResolve.Input) : Prop :=
+  ∀ o ∈ LinkResolve.select i, ∀ t ∈ o.defs, ∀ n, Assigned n → t.key ≠ key n
 
 /-- An allocated input section. -/
 structure Contribution where
@@ -219,7 +216,7 @@ def Demand.reading (d : Demand) : ReadMode :=
 def Comparable (files : Files) (inputs : List ScriptSource.Argument) (r : Request) (mode : ReadMode) (ms : List ByteArray) (i : LinkResolve.Input)
     (ps : List Part) : Prop :=
   (∀ o ∈ LinkResolve.select i, ∀ x ∈ o.refs, x.key ≠ etext) ∧ Separate r.gc (r.regular ++ ms) i ∧ Unread i ps ∧
-    Unpooled r.options i ps ∧ ¬Passed files inputs r.options mode i ∧ ¬Overtaken i ∧ Unassigned r.options i
+    Unpooled r.options i ps ∧ ¬Passed files inputs r.options mode i ∧ ¬Overtaken i ∧ Unassigned i
 
 /-- What the command asks for, when it is a static x86-64 link with the
 default layout and options that both linkers know. The planning stages of
