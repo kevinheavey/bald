@@ -200,24 +200,24 @@ theorem skip_ok (empty : std.collections.hash.map.HashMapKVSGlobal.Insts.CoreDef
       rw [cell] at ran
       exact ran
 
-private theorem passed {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) : ∃ x, m = ok x ∧ f x = ok out := by
+private theorem step_of {α β : Type} {m : Result α} {f : α → Result β} {out : β} (h : (m >>= f) = ok out) : ∃ x, m = ok x ∧ f x = ok out := by
   cases m <;> simp_all
 
 /-- What `skip` asks: the search for definitions, and a cell that is still empty. -/
 theorem mentions_new {par} {v : alloc.vec.Vec (Library σ)} {n : Std.Usize} {references : Bool} {m} (made : mention.FirstMentions.new par v n references = ok m) :
     FirstDefinitions.new par v n = ok m.definitions ∧ ∀ cell, m.typed = some cell → cell.value = none := by
   unfold mention.FirstMentions.new at made
-  obtain ⟨_,_,made⟩ := passed made
-  obtain ⟨_,_,made⟩ := passed made
-  obtain ⟨_,_,made⟩ := passed made
-  obtain ⟨typed,cell,made⟩ := passed made
-  obtain ⟨d,search,made⟩ := passed made
+  obtain ⟨_,_,made⟩ := step_of made
+  obtain ⟨_,_,made⟩ := step_of made
+  obtain ⟨_,_,made⟩ := step_of made
+  obtain ⟨typed,cell,made⟩ := step_of made
+  obtain ⟨d,search,made⟩ := step_of made
   cases ParseRun.same made
   refine ⟨search,fun c is => ?_⟩
   dsimp only at is
   subst is
   split at cell
-  · obtain ⟨o,new_,cell⟩ := passed cell
+  · obtain ⟨o,new_,cell⟩ := step_of cell
     cases ParseRun.same (show ok ⟨none⟩ = ok o from new_)
     cases ParseRun.same cell
     rfl
