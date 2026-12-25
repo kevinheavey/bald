@@ -231,6 +231,13 @@ theorem got_section {outsecs : bald_layout_script_types.OutSecs} (mode : outsecs
   simpa [alloc.vec.Vec.is_empty] using hb
 end
 
+/-- The name about which the count asks for this word. -/
+def asked (far : GotEntry → GotTarget) : GotEntry → Option GotTarget
+  | .TpOff t | .NegTpOff t | .TlsIndex t | .DtpOff t => some t
+  | .TpOffAt a b => some (far (.TpOffAt a b))
+  | .DtpOffAt a b => some (far (.DtpOffAt a b))
+  | _ => none
+
 /-- How many records of the loader a word of the GOT needs apart from those for addresses. `far` has the names of words with an addend. -/
 def records (far : GotEntry → GotTarget) (shared loader : Bool) (named : GotTarget → Bool) : GotEntry → Nat
   | .Addr _ | .AddrAt .. | .AuthAddr _ => 0
@@ -254,8 +261,7 @@ theorem sumU64 {I : Type} {it : core.iter.traits.iterator.Iterator I Std.U64} {i
 
 /-- `count_tls_relocations` counts them word by word. -/
 theorem thread_records {F : Type} (inst : core.ops.function.Fn F GotTarget Bool) (got : bald_got_types.GotTable) (shared loader : Bool) (uses : F) (named : GotTarget → Bool)
-    (call : ∀ t, inst.call uses t = ok (named t)) (few : got.entries.val.length < 2^62)
-    (far : GotEntry → GotTarget)
+    (far : GotEntry → GotTarget) (call : ∀ e ∈ got.entries.val, ∀ t, asked far e.1 = some t → inst.call uses t = ok (named t)) (few : got.entries.val.length < 2^62)
     (whole : ∀ e ∈ got.entries.val, ∀ a b, (e.1 = .TpOffAt a b → ∃ n, bald_got_types.GotTable.tpoff_entry got e.1 = ok (some (far e.1,n))) ∧
       (e.1 = .DtpOffAt a b → ∃ n, bald_got_types.GotTable.dtpoff_entry got e.1 = ok (some (far e.1,n))))
     (filed : bald_got_types.GotTable.only_indexed_addresses got = ok true → ∀ e ∈ got.entries.val, ∃ t, e.1 = .Addr t) :
@@ -274,20 +280,25 @@ theorem thread_records {F : Type} (inst : core.ops.function.Fn F GotTarget Bool)
         n.val = records far shared loader named e.1 := by
       rintro ⟨e,at_⟩ mem
       have far_ := whole _ mem
+      have call := call _ mem
       cases e
       case TpOffAt a b =>
+        have call := call _ rfl
         obtain ⟨n,is⟩ := (far_ a b).1 rfl
         dsimp only [count_tls_relocations.closure.Insts.CoreOpsFunctionFnMutTupleShared1PairGotEntryU64U64,count_tls_relocations.closure.Insts.CoreOpsFunctionFnMutTupleShared1PairGotEntryU64U64.call_mut,records] at is ⊢
         cases shared <;> cases x : named (far (.TpOffAt a b)) <;> simp [is,core.option.Option.expect,call,x,core.convert.num.FromU64Bool.from,lift] <;> exact ⟨_,rfl,rfl⟩
       case DtpOffAt a b =>
+        have call := call _ rfl
         obtain ⟨n,is⟩ := (far_ a b).2 rfl
         dsimp only [count_tls_relocations.closure.Insts.CoreOpsFunctionFnMutTupleShared1PairGotEntryU64U64,count_tls_relocations.closure.Insts.CoreOpsFunctionFnMutTupleShared1PairGotEntryU64U64.call_mut,records] at is ⊢
         cases x : named (far (.DtpOffAt a b)) <;> simp [is,core.option.Option.is_some_and,count_tls_relocations.closure.closure.Insts.CoreOpsFunctionFnOnceTuplePairGotTargetI64Bool.call_once,call,x,core.convert.num.FromU64Bool.from,lift] <;> exact ⟨_,rfl,rfl⟩
       case DtpOff t =>
+        have call := call _ rfl
         have is : bald_got_types.GotTable.dtpoff_entry got (.DtpOff t) = ok (some (t,0#i64)) := rfl
         dsimp only [count_tls_relocations.closure.Insts.CoreOpsFunctionFnMutTupleShared1PairGotEntryU64U64,count_tls_relocations.closure.Insts.CoreOpsFunctionFnMutTupleShared1PairGotEntryU64U64.call_mut,records]
         cases x : named t <;> simp [is,core.option.Option.is_some_and,count_tls_relocations.closure.closure.Insts.CoreOpsFunctionFnOnceTuplePairGotTargetI64Bool.call_once,call,x,core.convert.num.FromU64Bool.from,lift] <;> exact ⟨_,rfl,rfl⟩
       case TpOff t | NegTpOff t | TlsIndex t =>
+        have call := call _ rfl
         dsimp only [count_tls_relocations.closure.Insts.CoreOpsFunctionFnMutTupleShared1PairGotEntryU64U64,count_tls_relocations.closure.Insts.CoreOpsFunctionFnMutTupleShared1PairGotEntryU64U64.call_mut,records]
         cases shared <;> cases loader <;> cases x : named t <;> simp [call,x,core.convert.num.FromU64Bool.from,lift] <;> exact ⟨_,rfl,rfl⟩
       case TlsLdIndex =>
