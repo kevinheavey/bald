@@ -187,7 +187,8 @@ patch records is compared with the record of a full link of the same inputs. It 
 - *Relocation records*: a resized section's new ones go where the old ones are and take as many bytes (`records_current`), and where relocations only name another symbol, the changed
   words are written (`route_checks_sound` in [PlanRoutes](../verification/aeneas/PlanRoutes.lean)).
 
-The halves are translations of different crates, so that their functions and types are the same is read, not proved. Not proved yet: that the relocation records read back as the new ones,
+The halves are translations of different crates, so that their functions and types are the same is read, not proved. The theorems of both halves have no example yet that meets their assumptions.
+Not proved yet: that the relocation records read back as the new ones,
 that no other field of the commit is inside of a record, and that a full link of the new inputs records these values.
 
 **Tested** by [patched_link.py](../verification/patched_link.py), in CI with fixed seeds, with random edits of bytes, sizes, relocations, symbols and unwind records in real objects, linked as static, static-PIE,
