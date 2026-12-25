@@ -2024,8 +2024,8 @@ For the [unwind stage](lean-linker-roadmap.md#stages-of-a-fresh-link) of an ELF 
   without. By `written`, it stores the start of the PLT and the pieces of each entry, for any number of entries, and changes nothing else. By `present`, all of them are there at the end.
   By `called_exact` and `waits`, the claim's own tests (`Case.entry`, `Case.lazily`) then find the word of each entry, and that this word leads to the loader until the first call. By
   `contract`, these are the bytes of `DynPltX86`, whose theorems follow a call through them. The writer stores through a trait, `Image`. The proof assumes that `put` stores its bytes, as for a
-  slice (`stores_slice`). Assumed too: the sections do not overlap in the file, and all code reaches all words, which `check_x86_64_reach` tests. By `witness`, the conditions on places can hold together. Not translated: `write_elf64`, which reads the
-  places from the layout, and the PLT of x32.
+  slice (`stores_slice`). Assumed too: the sections do not overlap in the file, and all code reaches all words, which `check_x86_64_reach` tests. By `witness`, the conditions on places can hold together. `written` and `present` hold for x32 too, with its smaller relocations. The rest is
+  about x86-64. Not translated: `write_x86_64` in `bald-output-dyn-tables`, which reads the places from the layout, and its test that x32's numbers fit in 32 bits (see `four_value`).
 - [FrameSpans](../verification/aeneas/FrameSpans.lean) proves that the header plan counts FDEs at distinct addresses if
   it is certain. By `counts` and `covers`, the FDEs of a run start in increasing order inside one input section, in the
   span that the run gives; for GNU, their code does not overlap either. By `grows` and `pushed`, a span that takes in
@@ -3597,7 +3597,7 @@ modes, [`x32_sites`](../verification/aeneas/DynBackendRefines.lean)
 proves agreement with x86-64 SIZE classification and excludes a wide
 absolute site from RELR packing. [The caller checks](../verification/aeneas/control/BackendRoutes.lean)
 follow the wide case to `R_X86_64_RELATIVE64` and check the record
-fields. x32's PLT has the header and entries of [the PLT proof](dyn-plt-x86.md) in a loop of its own, which is only tested.
+fields. [The PLT proof](dyn-plt-x86.md) holds for x32 too, with relocations of 12 bytes.
 
 ## AMDGPU output and cleanup (2026-12-20)
 

@@ -90,16 +90,16 @@ def payloads : IO Unit := do
     [(46,"::copy_from_slice","write")] {entry := 36,stop := [31]} [37,40]
 
 def splitIbt : IO Unit := do
-  require fn_splitWrite [(14,"::is_nobits"),(20,"::is_nobits"),(53,"::is_nobits"),
-    (77,"::is_nobits"),(96,"::is_nobits"),(103,"::is_nobits")]
+  require fn_splitWrite [(12,"::is_nobits"),(18,"::is_nobits"),(51,"::is_nobits"),
+    (75,"::is_nobits"),(94,"::is_nobits"),(101,"::is_nobits")]
   for (name,start,body,stop,run) in [
-      ("initial",15,17,20,Mir.initial), ("header",21,23,45,Mir.header),
-      ("bound",54,56,77,Mir.bound), ("tail",78,80,96,Mir.tail),
-      ("slot",97,99,103,Mir.slot), ("rel",104,111,113,Mir.rel)] do
+      ("initial",13,15,18,Mir.initial), ("header",19,21,43,Mir.header),
+      ("bound",52,54,75,Mir.bound), ("tail",76,78,94,Mir.tail),
+      ("slot",95,97,101,Mir.slot), ("rel",102,109,111,Mir.rel)] do
     sequences ("split IBT " ++ name) fn_splitWrite 1 (fun b => [(start,bit (b 0))])
       (fun b => if run (b 0) then [true] else [])
       [(body,if name == "rel" then "::put_reloc" else ".offset",true)]
-      {entry := start,stop := [stop,50]} [start]
+      {entry := start,stop := [stop,48]} [start]
 
 end ScratchPaths
 

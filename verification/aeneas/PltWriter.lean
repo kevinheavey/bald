@@ -114,10 +114,12 @@ abbrev Piece := Nat × List Nat
 /-- `l` with the bytes `b` from `p` on. -/
 def store (l : List Nat) (x : Piece) : List Nat := l.take x.1 ++ x.2 ++ l.drop (x.1+x.2.length)
 
-/-- `put` and `put_words` store their bytes, if there is room for them. `view` gives the bytes of the image. -/
+/-- `put`, `put_words` and `put_halves` store their bytes, if there is room for them. `view` gives the bytes of the image. -/
 structure Stores {I : Type} (inst : plt.Image I) (view : I → List Nat) : Prop where
   words : ∀ (out : I) (p : Std.Usize) (a b c : Std.U64), p.val+24 ≤ (view out).length →
     ∃ out', inst.put_words out p (Array.make 3#usize [a,b,c]) = ok out' ∧ view out' = store (view out) (p.val,eight a.val ++ eight b.val ++ eight c.val)
+  halves : ∀ (out : I) (p : Std.Usize) (a b c : Std.U32), p.val+12 ≤ (view out).length →
+    ∃ out', inst.put_halves out p (Array.make 3#usize [a,b,c]) = ok out' ∧ view out' = store (view out) (p.val,four a.val ++ four b.val ++ four c.val)
   put : ∀ {N : Std.Usize} (out : I) (p : Std.Usize) (b : Std.Array Std.U8 N), p.val+N.val ≤ (view out).length →
     ∃ out', inst.put out p b = ok out' ∧ view out' = store (view out) (p.val,b.val.map (·.val))
 
@@ -132,12 +134,19 @@ theorem stores_slice : ∃ inst : plt.Image (Slice Std.U8), Stores inst fun s =>
     have h : (next s p b).length ≤ Std.Usize.max := by rw [size]; exact s.property
     exact ⟨_,dite_eq_left h,by simp [store,next,List.map_take,List.map_drop]⟩
   let bytes (w : Std.U64) : List Std.U8 := (core.num.U64.to_le_bytes w).val
-  refine ⟨⟨fun {N} s p b => write s p.val b.val,fun s p w => write s p.val (w.val.flatMap bytes)⟩,⟨fun s p a b c room => ?_,fun {N} s p b room => ?_⟩⟩
+  let small (w : Std.U32) : List Std.U8 := (core.num.U32.to_le_bytes w).val
+  refine ⟨⟨fun {N} s p b => write s p.val b.val,fun s p w => write s p.val (w.val.flatMap bytes),fun s p w => write s p.val (w.val.flatMap small)⟩,
+    ⟨fun s p a b c room => ?_,fun s p a b c room => ?_,fun {N} s p b room => ?_⟩⟩
   · have len (w : Std.U64) : (bytes w).length = 8 := by simp [bytes]
     have all : (Array.make 3#usize [a,b,c]).val.flatMap bytes = bytes a ++ (bytes b ++ bytes c) := by simp [Array.make]
     obtain ⟨s',run,is⟩ := writes s p.val ((Array.make 3#usize [a,b,c]).val.flatMap bytes) (by rw [all]; simpa [len] using room)
     refine ⟨s',run,is.trans ?_⟩
     rw [all,List.map_append,List.map_append,bytes64,bytes64,bytes64,List.append_assoc]
+  · have len (w : Std.U32) : (small w).length = 4 := by simp [small]
+    have all : (Array.make 3#usize [a,b,c]).val.flatMap small = small a ++ (small b ++ small c) := by simp [Array.make]
+    obtain ⟨s',run,is⟩ := writes s p.val ((Array.make 3#usize [a,b,c]).val.flatMap small) (by rw [all]; simpa [len] using room)
+    refine ⟨s',run,is.trans ?_⟩
+    rw [all,List.map_append,List.map_append,bytes32,bytes32,bytes32,List.append_assoc]
   · have len : b.val.length = N.val := by simp
     exact writes s p.val b.val (by rw [len]; simpa using room)
 
@@ -152,12 +161,22 @@ theorem Stores.piece {I : Type} {inst : plt.Image I} {view : I → List Nat} (h 
   obtain ⟨out',run,is⟩ := h.put out p b (by simpa [len] using room)
   exact ⟨out',run,is,store_length room⟩
 
+/-- The size of a relocation. That of x32 is `narrow`. -/
+def rowSize : Bool → Nat
+  | false => 24
+  | true => 12
+
+/-- A relocation of the kind `R_X86_64_JUMP_SLOT`, in the form of ELF64 or of ELF32. -/
+def rowBytes (narrow : Bool) (slot symbol addend : Nat) : List Nat := match narrow with
+  | false => eight slot ++ eight (symbol*2^32+7) ++ eight addend
+  | true => four slot ++ four (symbol*2^8+7) ++ four addend
+
 /-- What the PLT consists of, for entry `i`. `symbol` is the number of its dynamic symbol. -/
-def pieces (P : plt.Plt) (symbol i : Nat) : List Piece :=
+def pieces (narrow : Bool) (P : plt.Plt) (symbol i : Nat) : List Piece :=
   let slot := P.got.address.val+(3+i)*8
   let at_ := P.code.address.val+16+i*16
   let place := P.code.offset.val+16+i*16
-  let row := P.relocations.offset.val+i*24
+  let row := P.relocations.offset.val+i*rowSize narrow
   let code := match P.bound with
     | none => [(place,through [] at_ slot ([0x68] ++ four i ++ [0xe9] ++ distance (at_+16) P.code.address.val))]
     | some s => [(s.offset.val+i*16,through endbr (s.address.val+i*16) slot [0x66,0x0f,0x1f,0x44,0,0]),(place,late endbr at_ i P.code.address.val [0x66,0x90])]
@@ -167,23 +186,29 @@ def pieces (P : plt.Plt) (symbol i : Nat) : List Piece :=
   let jump := match P.bound with
     | none => at_
     | some s => s.address.val+i*16+4
-  code ++ [(P.got.offset.val+(3+i)*8,eight first),(row,eight slot ++ eight (symbol*2^32+7) ++ eight (if P.mark then jump else 0))]
+  code ++ [(P.got.offset.val+(3+i)*8,eight first),(row,rowBytes narrow slot symbol (if P.mark then jump else 0))]
 
 /-- The start of the table and of the PLT. -/
 def starts (P : plt.Plt) : List Piece :=
   [(P.got.offset.val,eight P.dynamic.val),(P.code.offset.val,head P.code.address.val P.got.address.val [0x90,0x90,0x90,0x90])]
 
 /-- The addresses fit in 64 bits, and the file has room for the sections, with `n` entries. -/
-structure Fits (P : plt.Plt) (n size : Nat) : Prop where
+structure Fits (narrow : Bool) (P : plt.Plt) (n size : Nat) : Prop where
   few : n ≤ 2^32
   whole : size ≤ Std.Usize.max
   code : P.code.address.val+16+n*16 < 2^64 ∧ P.code.offset.val+16+n*16 ≤ size
   bound : ∀ s, P.bound = some s → s.address.val+n*16 < 2^64 ∧ s.offset.val+n*16 ≤ size
   got : P.got.address.val+24+n*8 < 2^64 ∧ P.got.offset.val+24+n*8 ≤ size
-  relocations : P.relocations.offset.val+n*24 ≤ size
+  relocations : P.relocations.offset.val+n*rowSize narrow ≤ size
 
 theorem eight_length (n : Nat) : (eight n).length = 8 := by simp [eight]
 theorem four_length (n : Nat) : (four n).length = 4 := rfl
+theorem row_length (narrow : Bool) (a b c : Nat) : (rowBytes narrow a b c).length = rowSize narrow := by
+  cases narrow <;> simp [rowBytes,rowSize,eight,four]
+theorem row_sizes (narrow : Bool) : 0 < rowSize narrow ∧ rowSize narrow ≤ 24 := by cases narrow <;> decide
+/-- The relocations of two entries don't overlap. -/
+theorem row_step {a b : Nat} (lt : a < b) (w : Nat) : a*w+w ≤ b*w := by
+  rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right w lt
 theorem distance_length (a b : Nat) : (distance a b).length = 4 := rfl
 theorem through_length (f r : List Nat) (a b : Nat) : (through f a b r).length = f.length+6+r.length := by
   simp only [through,List.length_append,distance_length,List.length_cons,List.length_nil]
@@ -192,28 +217,47 @@ theorem late_length (f r : List Nat) (a i b : Nat) : (late f a i b r).length = f
 theorem head_length (a b : Nat) (r : List Nat) : (head a b r).length = 12+r.length := by
   simp only [head,List.length_append,distance_length,List.length_cons,List.length_nil]
 theorem endbr_length : endbr.length = 4 := rfl
-attribute [local simp] eight_length four_length distance_length through_length late_length head_length endbr_length
+attribute [local simp] eight_length four_length row_length distance_length through_length late_length head_length endbr_length
 
-variable {I S : Type} {inst : plt.Image I} {view : I → List Nat} {call : core.ops.function.Fn S Std.Usize Std.U32} {symbols : S} {symbol : Nat → Nat}
+variable {narrow : Bool} {I S : Type} {inst : plt.Image I} {view : I → List Nat} {call : core.ops.function.Fn S Std.Usize Std.U32} {symbols : S} {symbol : Nat → Nat}
 
 theorem information (v : Std.U32) : ∃ z : Std.U64, (core.convert.num.FromU64U32.from v : Std.U64) <<< 32#i32 = ok z ∧
-    Std.U64.wrapping_shl (core.convert.num.FromU64U32.from v) (IScalar.hcast .U32 32#i32) = z ∧ (z ||| 7#u64).val = v.val*2^32+7 := by
+    Std.U64.wrapping_shl (core.convert.num.FromU64U32.from v) (IScalar.hcast .U32 32#i32) = z ∧ (z ||| core.convert.num.FromU64U32.from 7#u32).val = v.val*2^32+7 := by
   refine ⟨_,Straight.shl _ 32#i32 (by decide),Straight.shlU64 _ 32#i32 (by decide),?_⟩
   have small := v.hBounds
   simp only [UScalarTy.numBits] at small
   rw [UScalar.val_or]
+  have seven : (core.convert.num.FromU64U32.from 7#u32 : Std.U64).val = 7 := core.convert.num.FromU64U32.from_val_eq _
+  rw [seven]
   change (((core.convert.num.FromU64U32.from v : Std.U64).bv <<< 32).toNat ||| 7) = _
   rw [BitVec.toNat_shiftLeft]
   have is : (core.convert.num.FromU64U32.from v : Std.U64).bv.toNat = v.val := by
     exact core.convert.num.FromU64U32.from_val_eq v
   rw [is,Nat.mod_eq_of_lt (by rw [Nat.shiftLeft_eq]; omega),← Nat.shiftLeft_add_eq_or_of_lt (by decide),Nat.shiftLeft_eq]
 
+theorem four_cut (n : Nat) : four (n%2^32) = four n := by
+  simp only [four,List.cons.injEq,and_true]; omega
+
+theorem four_cast (n : Std.U64) : four (UScalar.cast .U32 n : Std.U32).val = four n.val := by
+  rw [UScalar.cast_val_eq]; exact four_cut _
+
+theorem information32 (v : Std.U32) : ∃ z : Std.U32, v <<< 8#i32 = ok z ∧ Std.U32.wrapping_shl v (IScalar.hcast .U32 8#i32) = z ∧
+    four (z ||| 7#u32).val = four (v.val*2^8+7) := by
+  refine ⟨_,Straight.shl _ 8#i32 (by decide),Straight.shlU32 _ 8#i32 (by decide),?_⟩
+  rw [UScalar.val_or]
+  change four ((v.bv <<< 8).toNat ||| 7) = _
+  rw [BitVec.toNat_shiftLeft]
+  change four (v.val <<< 8 % 2^32 ||| 7) = _
+  rw [Nat.shiftLeft_eq,show v.val*2^8%2^32 = v.val%2^24*2^8 by omega,← Nat.shiftLeft_eq,← Nat.shiftLeft_add_eq_or_of_lt (by decide),Nat.shiftLeft_eq,← four_cut,
+    ← four_cut (v.val*2^8+7)]
+  exact congrArg four (by omega)
+
 /-- One round of the loop writes one entry. -/
-theorem round (stores : Stores inst view) (P : plt.Plt) {n : Nat} {out : I} (fits : Fits P n (view out).length)
+theorem round (stores : Stores inst view) (P : plt.Plt) {n : Nat} {out : I} (fits : Fits narrow P n (view out).length)
     (named : ∀ i : Std.Usize, i.val < n → ∃ v, call.call symbols i = ok v ∧ v.val = symbol i.val) (i i' stop : Std.Usize) (lt : i.val < n)
     (step : core.iter.range.IteratorRange.next core.iter.range.StepUsize ⟨i,stop⟩ = ok (some i,⟨i',stop⟩)) :
-    ∃ out', plt.entries_loop.body P.bound.isSome inst call P.mark symbols P.code P.got P.relocations ⟨i,stop⟩ out (P.bound.getD P.code) =
-      ok (.cont (⟨i',stop⟩,out',P.bound.getD P.code)) ∧ view out' = (pieces P (symbol i.val) i.val).foldl store (view out) := by
+    ∃ out', plt.entries_loop.body P.bound.isSome narrow inst call P.mark symbols P.code P.got P.relocations ⟨i,stop⟩ out (P.bound.getD P.code) =
+      ok (.cont (⟨i',stop⟩,out',P.bound.getD P.code)) ∧ view out' = (pieces narrow P (symbol i.val) i.val).foldl store (view out) := by
   obtain ⟨few,whole,⟨ca,co⟩,b_,⟨ga,go⟩,ro⟩ := fits
   have top : Std.U64.max = 2^64-1 := by simp [Std.U64.max,Std.U64.numBits]
   obtain ⟨m,m_is⟩ : ∃ m : Std.U64, m = UScalar.cast .U64 i := ⟨_,rfl⟩
@@ -234,44 +278,67 @@ theorem round (stores : Stores inst view) (P : plt.Plt) {n : Nat} {out : I} (fit
   obtain ⟨b4,q4,q4',u4⟩ := Straight.plusSize 3#usize i (by simp; omega)
   obtain ⟨b5,q5,q5',u5⟩ := Straight.timesSize b4 8#usize (by simp at u4 ⊢; omega)
   obtain ⟨b6,q6,q6',u6⟩ := Straight.plusSize P.got.offset b5 (by simp at u4 u5 ⊢; omega)
-  obtain ⟨b7,q7,q7',u7⟩ := Straight.timesSize i 24#usize (by simp; omega)
-  obtain ⟨row,q8,q8',u8⟩ := Straight.plusSize P.relocations.offset b7 (by simp at u7 ⊢; omega)
   simp only [show (3#u64 : Std.U64).val = 3 from rfl,show (8#u64 : Std.U64).val = 8 from rfl,show (16#u64 : Std.U64).val = 16 from rfl,mv] at v1 v2 v3 v4 v5 v6
-  simp only [show (3#usize : Std.Usize).val = 3 by simp,show (8#usize : Std.Usize).val = 8 by simp,show (16#usize : Std.Usize).val = 16 by simp,show (24#usize : Std.Usize).val = 24 by simp] at u1 u2 u3 u4 u5 u6 u7 u8
+  simp only [show (3#usize : Std.Usize).val = 3 by simp,show (8#usize : Std.Usize).val = 8 by simp,show (16#usize : Std.Usize).val = 16 by simp] at u1 u2 u3 u4 u5 u6
   obtain ⟨number,ask,number_is⟩ := named i lt
-  obtain ⟨info,shift,shift',info_is⟩ := information number
-  have shifts := And.intro shift shift'
-  rw [number_is] at info_is
   have slot_is : slot.val = P.got.address.val+(3+i.val)*8 := by omega
   have at_is : at_.val = P.code.address.val+16+i.val*16 := by omega
   have place_is : place.val = P.code.offset.val+16+i.val*16 := by omega
   have word_is : b6.val = P.got.offset.val+(3+i.val)*8 := by omega
-  have row_is : row.val = P.relocations.offset.val+i.val*24 := by omega
-  -- The words are written in the same way for both forms.
+  -- The words are written in the same way with and without IBT.
   have rest (first jump : Std.U64) (o1 : I) (l : List Nat) (sees : view o1 = l) (len : l.length = (view out).length) :
       ∃ o2 o3, inst.put o1 b6 (core.num.U64.to_le_bytes first) = ok o2 ∧
-        inst.put_words o2 row (Array.make 3#usize [slot,info ||| 7#u64,if P.mark = true then jump else 0#u64]) = ok o3 ∧
-        view o3 = [(b6.val,eight first.val),(row.val,eight slot.val ++ eight (symbol i.val*2^32+7) ++ eight (if P.mark then jump.val else 0))].foldl store l := by
+        view o3 = [(b6.val,eight first.val),(P.relocations.offset.val+i.val*rowSize narrow,rowBytes narrow slot.val (symbol i.val) (if P.mark then jump.val else 0))].foldl store l ∧
+        (narrow = false → ∃ b row info, (i * 24#usize = ok b ∧ Std.Usize.wrapping_mul i 24#usize = b) ∧
+          (P.relocations.offset + b = ok row ∧ Std.Usize.wrapping_add P.relocations.offset b = row) ∧
+          ((core.convert.num.FromU64U32.from number : Std.U64) <<< 32#i32 = ok info ∧ Std.U64.wrapping_shl (core.convert.num.FromU64U32.from number) (IScalar.hcast .U32 32#i32) = info) ∧
+          inst.put_words o2 row (Array.make 3#usize [slot,info ||| core.convert.num.FromU64U32.from 7#u32,if P.mark = true then jump else 0#u64]) = ok o3) ∧
+        (narrow = true → ∃ b row info, (i * 12#usize = ok b ∧ Std.Usize.wrapping_mul i 12#usize = b) ∧
+          (P.relocations.offset + b = ok row ∧ Std.Usize.wrapping_add P.relocations.offset b = row) ∧
+          (number <<< 8#i32 = ok info ∧ Std.U32.wrapping_shl number (IScalar.hcast .U32 8#i32) = info) ∧
+          inst.put_halves o2 row (Array.make 3#usize [UScalar.cast .U32 slot,info ||| 7#u32,UScalar.cast .U32 (if P.mark = true then jump else 0#u64)]) = ok o3) := by
     obtain ⟨o2,r2,s2,n2⟩ := stores.piece (p := b6) sees rfl (bytes64 first) (by rw [eight_length]; omega)
-    obtain ⟨o3,r3,s3⟩ := stores.words o2 row slot (info ||| 7#u64) (if P.mark = true then jump else 0#u64) (by rw [s2,n2]; omega)
-    refine ⟨o2,o3,r2,r3,?_⟩
-    rw [s3,s2,info_is]
-    cases P.mark <;> rfl
+    have chosen : (if P.mark = true then jump else 0#u64 : Std.U64).val = if P.mark then jump.val else 0 := by cases P.mark <;> rfl
+    cases narrow with
+    | false =>
+      simp only [rowSize] at ro
+      obtain ⟨b,q7,q7',u7⟩ := Straight.timesSize i 24#usize (by simp; omega)
+      obtain ⟨row,q8,q8',u8⟩ := Straight.plusSize P.relocations.offset b (by simp at u7 ⊢; omega)
+      rw [show (24#usize : Std.Usize).val = 24 by simp] at u7
+      obtain ⟨info,shift,shift',is⟩ := information number
+      obtain ⟨o3,r3,s3⟩ := stores.words o2 row slot (info ||| core.convert.num.FromU64U32.from 7#u32) (if P.mark = true then jump else 0#u64) (by rw [s2,n2]; omega)
+      refine ⟨o2,o3,r2,?_,fun _ => ⟨b,row,info,⟨q7,q7'⟩,⟨q8,q8'⟩,⟨shift,shift'⟩,r3⟩,fun h => by cases h⟩
+      rw [s3,s2,is,chosen,number_is,u8,u7]; rfl
+    | true =>
+      simp only [rowSize] at ro
+      obtain ⟨b,q7,q7',u7⟩ := Straight.timesSize i 12#usize (by simp; omega)
+      obtain ⟨row,q8,q8',u8⟩ := Straight.plusSize P.relocations.offset b (by simp at u7 ⊢; omega)
+      rw [show (12#usize : Std.Usize).val = 12 by simp] at u7
+      obtain ⟨info,shift,shift',is⟩ := information32 number
+      obtain ⟨o3,r3,s3⟩ := stores.halves o2 row (UScalar.cast .U32 slot) (info ||| 7#u32) (UScalar.cast .U32 (if P.mark = true then jump else 0#u64)) (by rw [s2,n2]; omega)
+      refine ⟨o2,o3,r2,?_,fun h => (by cases h),fun _ => ⟨b,row,info,⟨q7,q7'⟩,⟨q8,q8'⟩,⟨shift,shift'⟩,r3⟩⟩
+      rw [s3,s2,is,four_cast,four_cast,chosen,number_is,u8,u7]; rfl
   have both := And.intro (And.intro (And.intro p1 p1') (And.intro (And.intro p2 p2') (And.intro p3 p3'))) (And.intro (And.intro p4 p4') (And.intro (And.intro p5 p5') (And.intro p6 p6')))
   have both' := And.intro (And.intro (And.intro (And.intro q1 q1') (And.intro q2 q2')) (And.intro (And.intro q3 q3') (And.intro q4 q4')))
-    (And.intro (And.intro (And.intro q5 q5') (And.intro q6 q6')) (And.intro (And.intro q7 q7') (And.intro q8 q8')))
+    (And.intro (And.intro q5 q5') (And.intro q6 q6'))
   have choice (jump : Std.U64) : (if P.mark = true then ok jump else ok 0#u64 : Result Std.U64) = ok (if P.mark = true then jump else 0#u64) := by split <;> rfl
   cases h : P.bound with
   | none =>
     obtain ⟨code,run,is⟩ := entry_exact P.code.address at_ slot w (by omega)
     obtain ⟨o1,r1,s1,n1⟩ := stores.piece (out := out) (p := place) rfl rfl is (by simp; omega)
     obtain ⟨first,f1,f1',v7⟩ := Straight.plus64 at_ 6#u64 (by simp; omega)
-    obtain ⟨o2,o3,r2,r3,s5⟩ := rest first at_ o1 _ s1 n1
+    obtain ⟨o2,o3,r2,s5,long,short⟩ := rest first at_ o1 _ s1 n1
     have more := And.intro f1 f1'
     refine ⟨o3,?_,?_⟩
-    · simp only [plt.entries_loop.body,Option.isSome_none,Option.getD_none,reduceIte,Bool.false_eq_true,step,uncurry,bind_ok,pure_,← m_is,← w_is,both,both',more,run,r1,r2,r3,ask,shifts,plt.JUMP_SLOT,choice]
+    · cases narrow with
+      | false =>
+        obtain ⟨b,row,info,times,plus,shifts,r3⟩ := long rfl
+        simp only [plt.entries_loop.body,Option.isSome_none,Option.getD_none,reduceIte,Bool.false_eq_true,step,uncurry,bind_ok,pure_,← m_is,← w_is,both,both',times,plus,more,run,r1,r2,r3,ask,shifts,plt.JUMP_SLOT,choice]
+      | true =>
+        obtain ⟨b,row,info,times,plus,shifts,r3⟩ := short rfl
+        simp only [plt.entries_loop.body,Option.isSome_none,Option.getD_none,reduceIte,Bool.false_eq_true,step,uncurry,bind_ok,pure_,← m_is,← w_is,both,both',times,plus,more,run,r1,r2,r3,ask,shifts,plt.JUMP_SLOT,choice]
     · rw [s5]
-      simp only [pieces,h,List.foldl_append,List.foldl_cons,List.foldl_nil,slot_is,at_is,place_is,word_is,row_is,wv,v7]
+      simp only [pieces,h,List.foldl_append,List.foldl_cons,List.foldl_nil,slot_is,at_is,place_is,word_is,wv,v7]
       rfl
   | some s =>
     obtain ⟨sa,so⟩ := b_ s h
@@ -282,22 +349,28 @@ theorem round (stores : Stores inst view) (P : plt.Plt) {n : Nat} {out : I} (fit
     obtain ⟨code',run',is'⟩ := lazy_exact P.code.address at_ w (by omega)
     obtain ⟨o0,r0,s0,n0⟩ := stores.piece (out := out) (p := where_) rfl rfl is (by simp; omega)
     obtain ⟨o1,r1,s1,n1⟩ := stores.piece (p := place) s0 rfl is' (by rw [n0]; simp; omega)
-    obtain ⟨o2,o3,r2,r3,s5⟩ := rest at_ jump o1 _ s1 (n1.trans n0)
+    obtain ⟨o2,o3,r2,s5,long,short⟩ := rest at_ jump o1 _ s1 (n1.trans n0)
     have more := And.intro (And.intro t1 t1') (And.intro (And.intro t2 t2') (And.intro t3 t3'))
     have address_is : address.val = s.address.val+i.val*16 := by omega
     have where_is : where_.val = s.offset.val+i.val*16 := by omega
     refine ⟨o3,?_,?_⟩
-    · simp only [plt.entries_loop.body,Option.isSome_some,Option.getD_some,reduceIte,step,uncurry,bind_ok,pure_,← m_is,← w_is,both,both',more,run,run',r0,r1,r2,r3,ask,shifts,plt.JUMP_SLOT,choice]
+    · cases narrow with
+      | false =>
+        obtain ⟨b,row,info,times,plus,shifts,r3⟩ := long rfl
+        simp only [plt.entries_loop.body,Option.isSome_some,Option.getD_some,reduceIte,Bool.false_eq_true,step,uncurry,bind_ok,pure_,← m_is,← w_is,both,both',times,plus,more,run,run',r0,r1,r2,r3,ask,shifts,plt.JUMP_SLOT,choice]
+      | true =>
+        obtain ⟨b,row,info,times,plus,shifts,r3⟩ := short rfl
+        simp only [plt.entries_loop.body,Option.isSome_some,Option.getD_some,reduceIte,step,uncurry,bind_ok,pure_,← m_is,← w_is,both,both',times,plus,more,run,run',r0,r1,r2,r3,ask,shifts,plt.JUMP_SLOT,choice]
     · rw [s5]
-      simp only [pieces,h,List.foldl_append,List.foldl_cons,List.foldl_nil,slot_is,at_is,place_is,word_is,row_is,wv,x3,address_is,where_is]
+      simp only [pieces,h,List.foldl_append,List.foldl_cons,List.foldl_nil,slot_is,at_is,place_is,word_is,wv,x3,address_is,where_is]
       rfl
 
 /-- **The writer puts the start of the PLT and the pieces of each entry into the file**, and changes nothing else. -/
-theorem written (stores : Stores inst view) (P : plt.Plt) (count : Std.Usize) (out : I) (fits : Fits P count.val (view out).length)
+theorem written (stores : Stores inst view) (P : plt.Plt) (count : Std.Usize) (out : I) (fits : Fits narrow P count.val (view out).length)
     (named : ∀ i : Std.Usize, i.val < count.val → ∃ v, call.call symbols i = ok v ∧ v.val = symbol i.val) :
-    ∃ out', plt.write inst call out P count symbols = ok out' ∧
-      view out' = (starts P ++ (List.range count.val).flatMap fun i => pieces P (symbol i) i).foldl store (view out) := by
-  have piece_length (l : List Nat) (i : Nat) (lt : i < count.val) (fits : Fits P count.val l.length) : ((pieces P (symbol i) i).foldl store l).length = l.length := by
+    ∃ out', plt.write narrow inst call out P count symbols = ok out' ∧
+      view out' = (starts P ++ (List.range count.val).flatMap fun i => pieces narrow P (symbol i) i).foldl store (view out) := by
+  have piece_length (l : List Nat) (i : Nat) (lt : i < count.val) (fits : Fits narrow P count.val l.length) : ((pieces narrow P (symbol i) i).foldl store l).length = l.length := by
     obtain ⟨_,_,⟨_,co⟩,b_,⟨_,go⟩,ro⟩ := fits
     have fold : ∀ (ps : List Piece) (l : List Nat), (∀ x ∈ ps, x.1+x.2.length ≤ l.length) → (ps.foldl store l).length = l.length := by
       intro ps
@@ -308,17 +381,18 @@ theorem written (stores : Stores inst view) (P : plt.Plt) (count : Std.Usize) (o
         have one := store_length (room x List.mem_cons_self)
         rw [List.foldl_cons,ih _ fun y m => by rw [one]; exact room y (List.mem_cons_of_mem _ m),one]
     refine fold _ _ fun x m => ?_
+    have step := row_step lt (rowSize narrow)
     cases h : P.bound with
     | none =>
       simp only [pieces,h,List.mem_append,List.mem_cons,List.not_mem_nil,or_false] at m
-      rcases m with rfl | rfl | rfl <;> simp only [eight_length,List.length_append] <;> first | omega | (simp; omega)
+      rcases m with rfl | rfl | rfl <;> simp only [eight_length,row_length] <;> first | omega | (simp; omega)
     | some s =>
       have := b_ s h
       simp only [pieces,h,List.mem_append,List.mem_cons,List.not_mem_nil,or_false] at m
-      rcases m with (rfl | rfl) | rfl | rfl <;> simp only [eight_length,List.length_append] <;> first | omega | (simp; omega)
-  have loop_ : ∀ (left : Nat) (i : Std.Usize) (out : I), count.val-i.val = left → i.val ≤ count.val → Fits P count.val (view out).length →
-      ∃ out', plt.entries_loop P.bound.isSome inst call ⟨i,count⟩ out P.mark (P.bound.getD P.code) symbols P.code P.got P.relocations = ok out' ∧
-        view out' = ((List.range' i.val left).flatMap fun i => pieces P (symbol i) i).foldl store (view out) := by
+      rcases m with (rfl | rfl) | rfl | rfl <;> simp only [eight_length,row_length] <;> first | omega | (simp; omega)
+  have loop_ : ∀ (left : Nat) (i : Std.Usize) (out : I), count.val-i.val = left → i.val ≤ count.val → Fits narrow P count.val (view out).length →
+      ∃ out', plt.entries_loop P.bound.isSome narrow inst call ⟨i,count⟩ out P.mark (P.bound.getD P.code) symbols P.code P.got P.relocations = ok out' ∧
+        view out' = ((List.range' i.val left).flatMap fun i => pieces narrow P (symbol i) i).foldl store (view out) := by
     intro left
     induction left with
     | zero =>
@@ -400,17 +474,17 @@ theorem has_all : ∀ (ps : List Piece) (l : List Nat), (∀ x ∈ ps, x.1+x.2.l
       exact has_iff.mp h q lt
 
 /-- The sections have places of their own in the file. -/
-structure Apart (P : plt.Plt) (n : Nat) : Prop where
+structure Apart (narrow : Bool) (P : plt.Plt) (n : Nat) : Prop where
   code_got : P.code.offset.val+16+n*16 ≤ P.got.offset.val ∨ P.got.offset.val+24+n*8 ≤ P.code.offset.val
-  code_rows : P.code.offset.val+16+n*16 ≤ P.relocations.offset.val ∨ P.relocations.offset.val+n*24 ≤ P.code.offset.val
-  got_rows : P.got.offset.val+24+n*8 ≤ P.relocations.offset.val ∨ P.relocations.offset.val+n*24 ≤ P.got.offset.val
+  code_rows : P.code.offset.val+16+n*16 ≤ P.relocations.offset.val ∨ P.relocations.offset.val+n*rowSize narrow ≤ P.code.offset.val
+  got_rows : P.got.offset.val+24+n*8 ≤ P.relocations.offset.val ∨ P.relocations.offset.val+n*rowSize narrow ≤ P.got.offset.val
   bound : ∀ s, P.bound = some s → (s.offset.val+n*16 ≤ P.code.offset.val ∨ P.code.offset.val+16+n*16 ≤ s.offset.val) ∧
-    (s.offset.val+n*16 ≤ P.got.offset.val ∨ P.got.offset.val+24+n*8 ≤ s.offset.val) ∧ (s.offset.val+n*16 ≤ P.relocations.offset.val ∨ P.relocations.offset.val+n*24 ≤ s.offset.val)
+    (s.offset.val+n*16 ≤ P.got.offset.val ∨ P.got.offset.val+24+n*8 ≤ s.offset.val) ∧ (s.offset.val+n*16 ≤ P.relocations.offset.val ∨ P.relocations.offset.val+n*rowSize narrow ≤ s.offset.val)
 
 /-- Where the pieces of an entry are. -/
-theorem places {P : plt.Plt} {symbol i : Nat} {x : Piece} (m : x ∈ pieces P symbol i) :
+theorem places {P : plt.Plt} {symbol i : Nat} {x : Piece} (m : x ∈ pieces narrow P symbol i) :
     x.1 = P.code.offset.val+16+i*16 ∧ x.2.length = 16 ∨ (∃ s, P.bound = some s ∧ x.1 = s.offset.val+i*16 ∧ x.2.length = 16) ∨
-      x.1 = P.got.offset.val+(3+i)*8 ∧ x.2.length = 8 ∨ P.relocations.offset.val+i*24 ≤ x.1 ∧ x.1+x.2.length ≤ P.relocations.offset.val+i*24+24 := by
+      x.1 = P.got.offset.val+(3+i)*8 ∧ x.2.length = 8 ∨ P.relocations.offset.val+i*rowSize narrow ≤ x.1 ∧ x.1+x.2.length ≤ P.relocations.offset.val+i*rowSize narrow+rowSize narrow := by
   cases h : P.bound with
   | none =>
     simp only [pieces,h,List.mem_append,List.mem_cons,List.not_mem_nil,or_false] at m
@@ -427,21 +501,24 @@ theorem places {P : plt.Plt} {symbol i : Nat} {x : Piece} (m : x ∈ pieces P sy
     exact .inr (.inr (.inr (by simp)))
 
 /-- **At the end the file has the start of the PLT, and for each entry its code, its word and its relocation.** -/
-theorem present {P : plt.Plt} {n : Nat} {l : List Nat} (fits : Fits P n l.length) (apart : Apart P n) (symbol : Nat → Nat) :
-    let l' := (starts P ++ (List.range n).flatMap fun i => pieces P (symbol i) i).foldl store l
-    l'.length = l.length ∧ (∀ x ∈ starts P, Has l' x) ∧ ∀ i < n, ∀ x ∈ pieces P (symbol i) i, Has l' x := by
+theorem present {P : plt.Plt} {n : Nat} {l : List Nat} (fits : Fits narrow P n l.length) (apart : Apart narrow P n) (symbol : Nat → Nat) :
+    let l' := (starts P ++ (List.range n).flatMap fun i => pieces narrow P (symbol i) i).foldl store l
+    l'.length = l.length ∧ (∀ x ∈ starts P, Has l' x) ∧ ∀ i < n, ∀ x ∈ pieces narrow P (symbol i) i, Has l' x := by
   obtain ⟨_,_,⟨_,co⟩,b_,⟨_,go⟩,ro⟩ := fits
   obtain ⟨a1,a2,a3,a4⟩ := apart
-  have all : (∀ x ∈ starts P ++ (List.range n).flatMap fun i => pieces P (symbol i) i, x.1+x.2.length ≤ l.length) ∧
-      (starts P ++ (List.range n).flatMap fun i => pieces P (symbol i) i).Pairwise Away := by
-    have inside (i : Nat) (lt : i < n) (x : Piece) (m : x ∈ pieces P (symbol i) i) : x.1+x.2.length ≤ l.length := by
+  have all : (∀ x ∈ starts P ++ (List.range n).flatMap fun i => pieces narrow P (symbol i) i, x.1+x.2.length ≤ l.length) ∧
+      (starts P ++ (List.range n).flatMap fun i => pieces narrow P (symbol i) i).Pairwise Away := by
+    have inside (i : Nat) (lt : i < n) (x : Piece) (m : x ∈ pieces narrow P (symbol i) i) : x.1+x.2.length ≤ l.length := by
+      have step := row_step lt (rowSize narrow)
       rcases places m with ⟨a,b⟩ | ⟨s,h,a,b⟩ | ⟨a,b⟩ | ⟨a,b⟩
       · omega
       · have := (b_ s h).2; omega
       · omega
       · omega
-    have cross (i j : Nat) (lt : i < j) (small : j < n) (x y : Piece) (m : x ∈ pieces P (symbol i) i) (m' : y ∈ pieces P (symbol j) j) : Away x y := by
+    have cross (i j : Nat) (lt : i < j) (small : j < n) (x y : Piece) (m : x ∈ pieces narrow P (symbol i) i) (m' : y ∈ pieces narrow P (symbol j) j) : Away x y := by
       unfold Away
+      have step := row_step lt (rowSize narrow)
+      have step' := row_step small (rowSize narrow)
       rcases places m with ⟨a,b⟩ | ⟨s,h,a,b⟩ | ⟨a,b⟩ | ⟨a,b⟩ <;> rcases places m' with ⟨a',b'⟩ | ⟨s',h',a',b'⟩ | ⟨a',b'⟩ | ⟨a',b'⟩ <;>
         first
         | omega
@@ -449,16 +526,17 @@ theorem present {P : plt.Plt} {n : Nat} {l : List Nat} (fits : Fits P n l.length
         | (have := a4 _ h'; omega)
         | (obtain rfl : s = s' := by simpa using h.symm.trans h'
            omega)
-    have own (i : Nat) (lt : i < n) : (pieces P (symbol i) i).Pairwise Away := by
+    have own (i : Nat) (lt : i < n) : (pieces narrow P (symbol i) i).Pairwise Away := by
+      have step := row_step lt (rowSize narrow)
       cases h : P.bound with
       | none =>
         simp only [pieces,h,List.cons_append,List.nil_append,List.pairwise_cons,List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq,Away,
-          through_length,eight_length,List.length_append,List.length_cons,List.length_nil,four_length,distance_length]
+          through_length,eight_length,row_length,List.length_append,List.length_cons,List.length_nil,four_length,distance_length]
         refine ⟨⟨?_,?_⟩,?_,by simp,.nil⟩ <;> omega
       | some s =>
         have := a4 s h
         simp only [pieces,h,List.cons_append,List.nil_append,List.pairwise_cons,List.mem_cons,List.not_mem_nil,or_false,forall_eq_or_imp,forall_eq,Away,
-          through_length,late_length,eight_length,endbr_length,List.length_append,List.length_cons,List.length_nil]
+          through_length,late_length,eight_length,row_length,endbr_length,List.length_cons,List.length_nil]
         refine ⟨⟨?_,?_,?_⟩,⟨?_,?_⟩,?_,by simp,.nil⟩ <;> omega
     have front (x : Piece) (m : x ∈ starts P) : x = (P.got.offset.val,eight P.dynamic.val) ∨
         x = (P.code.offset.val,head P.code.address.val P.got.address.val [0x90,0x90,0x90,0x90]) := by simpa [starts] using m
@@ -472,6 +550,7 @@ theorem present {P : plt.Plt} {n : Nat} {l : List Nat} (fits : Fits P n l.length
       refine (List.pairwise_lt_range (n := n)).imp_of_mem fun {i j} _ m' lt x mx y my => cross i j lt (List.mem_range.mp m') x y mx my
     · obtain ⟨i,lt,m'⟩ := List.mem_flatMap.mp m'
       have lt := List.mem_range.mp lt
+      have step := row_step lt (rowSize narrow)
       unfold Away
       rcases front x m with rfl | rfl <;> simp only [eight_length,head_length,List.length_cons,List.length_nil] <;>
         rcases places m' with ⟨a,b⟩ | ⟨s,h,a,b⟩ | ⟨a,b⟩ | ⟨a,b⟩ <;> first | omega | (have := a4 _ h; omega)
@@ -518,6 +597,11 @@ theorem eight_value (n : Nat) (small : n < 2^64) : Relr.value (eight n) = n := b
   simp only [eight,List.range_succ,List.range_zero,List.nil_append,List.map_cons,List.map_nil,List.cons_append,Relr.value]
   omega
 
+/-- The numbers of an ELF32 relocation are those of `rowBytes` if they fit. Bald tests this first (`narrow`). -/
+theorem four_value (n : Nat) (small : n < 2^32) : Relr.value (four n) = n := by
+  simp only [four,Relr.value]
+  omega
+
 theorem word_of {c : Case} {l : List Nat} {s : plt.Section} {n k v : Nat} (same : Same c l) (mapped : Mapped c s n) (upto : k+8 ≤ n)
     (room : s.offset.val+n ≤ l.length) (has : Has l (s.offset.val+k,eight v)) (small : v < 2^64) : c.number (s.address.val+k) 8 = some v := by
   unfold Case.number
@@ -555,23 +639,23 @@ structure Loaded (c : Case) (P : plt.Plt) (n : Nat) (l : List Nat) : Prop where
   few : 16+n*16 ≤ 2^31
 
 theorem pieces_none {P : plt.Plt} (h : P.bound = none) (symbol i : Nat) :
-    ((P.code.offset.val+(16+i*16),through [] (P.code.address.val+(16+i*16)) (word P i) ([0x68] ++ four i ++ [0xe9] ++ distance (P.code.address.val+(16+i*16)+16) P.code.address.val)) : Piece) ∈ pieces P symbol i ∧
-    ((P.got.offset.val+(3+i)*8,eight (P.code.address.val+(16+i*16)+6)) : Piece) ∈ pieces P symbol i ∧
-    ∃ rest, ((P.relocations.offset.val+i*24,eight (word P i) ++ rest) : Piece) ∈ pieces P symbol i := by
-  simp [pieces,h,word,Nat.add_assoc]
+    ((P.code.offset.val+(16+i*16),through [] (P.code.address.val+(16+i*16)) (word P i) ([0x68] ++ four i ++ [0xe9] ++ distance (P.code.address.val+(16+i*16)+16) P.code.address.val)) : Piece) ∈ pieces false P symbol i ∧
+    ((P.got.offset.val+(3+i)*8,eight (P.code.address.val+(16+i*16)+6)) : Piece) ∈ pieces false P symbol i ∧
+    ∃ rest, ((P.relocations.offset.val+i*24,eight (word P i) ++ rest) : Piece) ∈ pieces false P symbol i := by
+  simp [pieces,h,word,rowBytes,rowSize,Nat.add_assoc]
   exact ⟨_,.inr (.inr rfl)⟩
 
 theorem pieces_some {P : plt.Plt} {s : plt.Section} (h : P.bound = some s) (symbol i : Nat) :
-    ((s.offset.val+i*16,through endbr (s.address.val+i*16) (word P i) [0x66,0x0f,0x1f,0x44,0,0]) : Piece) ∈ pieces P symbol i ∧
-    ((P.code.offset.val+(16+i*16),late endbr (P.code.address.val+(16+i*16)) i P.code.address.val [0x66,0x90]) : Piece) ∈ pieces P symbol i ∧
-    ((P.got.offset.val+(3+i)*8,eight (P.code.address.val+(16+i*16))) : Piece) ∈ pieces P symbol i ∧
-    ∃ rest, ((P.relocations.offset.val+i*24,eight (word P i) ++ rest) : Piece) ∈ pieces P symbol i := by
-  simp [pieces,h,word,Nat.add_assoc]
+    ((s.offset.val+i*16,through endbr (s.address.val+i*16) (word P i) [0x66,0x0f,0x1f,0x44,0,0]) : Piece) ∈ pieces false P symbol i ∧
+    ((P.code.offset.val+(16+i*16),late endbr (P.code.address.val+(16+i*16)) i P.code.address.val [0x66,0x90]) : Piece) ∈ pieces false P symbol i ∧
+    ((P.got.offset.val+(3+i)*8,eight (P.code.address.val+(16+i*16))) : Piece) ∈ pieces false P symbol i ∧
+    ∃ rest, ((P.relocations.offset.val+i*24,eight (word P i) ++ rest) : Piece) ∈ pieces false P symbol i := by
+  simp [pieces,h,word,rowBytes,rowSize,Nat.add_assoc]
   exact ⟨_,.inr (.inr (.inr rfl))⟩
 
 /-- **The claim takes the code that the program calls for the entry of its word.** If the program can see the address in an output with IBT, the PLT has to be the one for IBT. -/
-theorem called_exact {c : Case} {P : plt.Plt} {n : Nat} {l : List Nat} (fits : Fits P n l.length) (loaded : Loaded c P n l) {symbol i : Nat} (lt : i < n) {seen : Bool}
-    (has : ∀ x ∈ pieces P symbol i, Has l x) (guarded : seen = true → SystemLink.features c.plan &&& 1 = 0 ∨ P.bound ≠ none)
+theorem called_exact {c : Case} {P : plt.Plt} {n : Nat} {l : List Nat} (fits : Fits false P n l.length) (loaded : Loaded c P n l) {symbol i : Nat} (lt : i < n) {seen : Bool}
+    (has : ∀ x ∈ pieces false P symbol i, Has l x) (guarded : seen = true → SystemLink.features c.plan &&& 1 = 0 ∨ P.bound ≠ none)
     (filled : ((c.view.sites[word P i]?).any fun e => c.view.machine.request e.code == some .jump) = true → c.view.eager = true ∨ c.lazily (word P i) = true) :
     c.entry (called P i) seen = some (word P i) := by
   obtain ⟨_,_,⟨ca,co⟩,b_,⟨ga,go⟩,ro⟩ := fits
@@ -594,12 +678,13 @@ theorem called_exact {c : Case} {P : plt.Plt} {n : Nat} {l : List Nat} (fits : F
     exact SystemLink.Stages.entry_exact (.inr rfl) code ⟨by simp only [endbr_length]; omega,by simp only [endbr_length]; omega,by omega⟩ (fun _ => .inr rfl) filled
 
 /-- **Before the first call each word leads to the loader**, which finds the number of its relocation there. -/
-theorem waits {c : Case} {P : plt.Plt} {n : Nat} {l : List Nat} (fits : Fits P n l.length) (loaded : Loaded c P n l) {symbol i : Nat} (lt : i < n)
-    (has : ∀ x ∈ pieces P symbol i, Has l x) (start : ∀ x ∈ starts P, Has l x) (empty : c.has (P.got.address.val+8) (List.replicate 16 0) = true)
+theorem waits {c : Case} {P : plt.Plt} {n : Nat} {l : List Nat} (fits : Fits false P n l.length) (loaded : Loaded c P n l) {symbol i : Nat} (lt : i < n)
+    (has : ∀ x ∈ pieces false P symbol i, Has l x) (start : ∀ x ∈ starts P, Has l x) (empty : c.has (P.got.address.val+8) (List.replicate 16 0) = true)
     {s : Relr.Mapping.Segment} (own : s ∈ c.view.segments) (dynamic : s.kind = 2) (at_ : s.vaddr = P.dynamic.val) (got : c.view.tags.lookup 3 = some P.got.address.val)
     {sizes : Nat} (size : c.view.tags.lookup 2 = some sizes) (whole : n*24 ≤ sizes) (list : c.view.tags.lookup 23 = some P.relocations.address.val) :
     c.lazily (word P i) = true := by
   obtain ⟨few,_,⟨ca,co⟩,b_,⟨ga,go⟩,ro⟩ := fits
+  simp only [rowSize] at ro
   obtain ⟨mapped,fixed,low,high⟩ := loaded.code
   have small := loaded.few
   have value : word P i = P.got.address.val+(3+i)*8 := rfl
@@ -627,9 +712,10 @@ theorem waits {c : Case} {P : plt.Plt} {n : Nat} {l : List Nat} (fits : Fits P n
       ⟨by simp only [endbr_length]; omega,by simp only [endbr_length]; omega,by omega⟩ second third got empty own dynamic first size (by omega) list
       (by rw [Nat.mul_comm 24 i]; exact word_of loaded.same loaded.relocations (by omega) (by omega) (has _ d).front (by omega))
 
-/-- The conditions on the sections can hold together, with and without IBT: here they do for two entries in a file of 512 bytes. -/
-theorem witness (ibt : Bool) {l : List Nat} (size : l.length = 512) : ∃ P : plt.Plt, P.bound.isSome = ibt ∧ Fits P 2 l.length ∧ Apart P 2 ∧ Reaches P 2 P.code (16+2*16) ∧
+/-- The conditions on the sections can hold together, for x86-64 and x32, with and without IBT: here they do for two entries in a file of 512 bytes. -/
+theorem witness (narrow ibt : Bool) {l : List Nat} (size : l.length = 512) : ∃ P : plt.Plt, P.bound.isSome = ibt ∧ Fits narrow P 2 l.length ∧ Apart narrow P 2 ∧ Reaches P 2 P.code (16+2*16) ∧
     ∀ s, P.bound = some s → Reaches P 2 s (2*16) := by
+  have r := (row_sizes narrow).2
   have a : (0x1000#u64 : Std.U64).val = 0x1000 := rfl
   have b : (0x1040#u64 : Std.U64).val = 0x1040 := rfl
   have c : (0x3000#u64 : Std.U64).val = 0x3000 := rfl
@@ -672,7 +758,7 @@ theorem info (symbol : Nat) : symbol <<< 32 ||| 7 = symbol*2^32+7 := by
 
 /-- **The code, words and relocations are those of `DynPltX86`.** -/
 theorem contract (P : plt.Plt) (symbol i : Nat) :
-    pieces P symbol i = (match P.bound with
+    pieces false P symbol i = (match P.bound with
       | none => [(P.code.offset.val+16+i*16,Mir.entry (bases P none) i false)]
       | some s => [(s.offset.val+i*16,Mir.entry (bases P (some s)) i true),(P.code.offset.val+16+i*16,Mir.tailCode (bases P (some s)) i)]) ++
       [(P.got.offset.val+(3+i)*8,eight (Mir.cold (bases P P.bound) i P.bound.isSome)),
@@ -680,10 +766,10 @@ theorem contract (P : plt.Plt) (symbol i : Nat) :
   have next : P.code.address.val+(1+i)*16 = P.code.address.val+16+i*16 := by omega
   cases h : P.bound with
   | none =>
-    simp only [pieces,h,bases,Mir.entry,Mir.cold,Mir.fields,octets_four,four_disp,next,Option.isSome_none]
+    simp only [pieces,h,rowBytes,rowSize,bases,Mir.entry,Mir.cold,Mir.fields,octets_four,four_disp,next,Option.isSome_none]
     cases P.mark <;> simp [through,Relr.Dynamic.Emit.Mir.fields,info,next]
   | some s =>
-    simp only [pieces,h,bases,Mir.entry,Mir.tailCode,Mir.cold,Mir.fields,octets_four,four_disp,Option.isSome_some,Option.getD_some]
+    simp only [pieces,h,rowBytes,rowSize,bases,Mir.entry,Mir.tailCode,Mir.cold,Mir.fields,octets_four,four_disp,Option.isSome_some,Option.getD_some]
     cases P.mark <;> simp [through,late,endbr,info,Nat.add_assoc]
 
 /-- So is the start of the PLT. -/
