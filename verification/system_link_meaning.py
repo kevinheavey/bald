@@ -128,6 +128,14 @@ void _start(void) {
 
 # Each function has an unwind header of its own, as `ld.lld -r` leaves them. A linker keeps one, so the last records come to lower addresses than
 # their offsets in this file.
+# Linkers put notes of one alignment into one segment, also the one with the processor features.
+NOTED = """
+.globl _start,entry\n_start:\nentry: ret
+.section .note.mine,"a",@note\n.balign 8\n.long 4, 8, 1\n.asciz "abc"\n.quad 5
+.section .note.gnu.property,"a",@note\n.balign 8\n.long 4, 16, 5\n.asciz "GNU"\n.long 0xc0000002, 4, 3, 0
+.section .note.GNU-stack,"",@progbits
+"""
+
 HEADERS = ".text\n.globl entry\nentry: ret\n" + "".join(f"""
 .text\n.L{n}: ret\n.section .eh_frame,"a",@unwind
 0: .long 20, 0\n.byte 1\n.string "zR"\n.uleb128 1\n.sleb128 -8\n.byte 16\n.uleb128 1\n.byte 27, 12, 7, 8, 144, 1, 0, 0
@@ -185,6 +193,8 @@ def cases():
     for mode in ("pie", "static-pie"):
         yield f"relaxed-{mode}", {"relaxed.s": RELAXED}, [], [*MODES[mode], "-nostdlib"]
         yield f"numbered-{mode}", {"numbered.s": NUMBERED}, [], [*MODES[mode], "-nostdlib"]
+    for mode in ("pie", "shared"):
+        yield f"noted-{mode}", {"noted.s": NOTED}, [], [*MODES[mode], "-nostdlib"]
     yield "headers", {"headers.s": HEADERS}, [], ["-shared", "-nostdlib", "-Wl,--eh-frame-hdr"]
     # The assembler writes a table for stack traces, which linkers join and sort. With IBT, the row of GNU ld 2.42 for `.plt.sec`
     # covers the start of the code behind it, too. Version 2.44 is right.
