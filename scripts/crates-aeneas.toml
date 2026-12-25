@@ -171,7 +171,7 @@ modules = { Straight = [], StubBytes = [], LeFields = [], LoaderRecord = [], Loa
 roots = ["crate::scalar_changes"]
 include = ["bald_elf_types::Arch", "bald_elf_types::_::eq"]
 cases = "ScalarEditsCases"
-modules = { Straight = [], StubBytes = [], LeFields = [], ScalarEdits = ["changes_exact", "changes_refused", "replay_all"] }
+modules = { Straight = [], StubBytes = [], LeFields = [], ScalarEdits = ["changes_exact", "changes_refused", "replay_all"], ScalarWords = ["words_exact"] }
 
 [elf-error-policy]
 roots = ["crate::check_filtees"]
