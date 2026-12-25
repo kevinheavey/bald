@@ -50,31 +50,6 @@ private theorem taken (k : Std.Usize) (h : 0 < k.val) : ∃ j : Std.Usize, k - 1
   rw [one,show k.val + (UScalar.size .Usize - 1) = (k.val - 1) + UScalar.size .Usize by omega,Nat.add_mod_right,is]
   exact Nat.mod_eq_of_lt (by omega)
 
-open Classical in
-/-- A reader can do all of this. -/
-theorem keeps_possible (files : Files) (base : String) (closed : Bool) (start : List String) :
-    ∃ inst : Gather (List String × List Shown) Unit, Keeps files base closed start inst id := by
-  let wants (g : List String × List Shown) (text : Slice Std.U8) (w : Word) (v : alloc.vec.Vec Std.U8) : Prop := ∃ n q b, spell (bytes text w) = some n ∧
-    (locate (fun _ => pure true) (start ++ g.1) n false : Snapshot _).run files = .ok q ∧ files.read q = some b ∧ raw v.val = b.data.toList
-  refine ⟨{
-    take := fun g _ text item => ok (some (),after base closed (view text item) g)
-    «include» := fun g text w => ok (if h : ∃ v, wants g text w v then some (h.choose,()) else none,g)},fun more => ⟨(more,[]),rfl⟩,
-    fun g _ text item _ _ => ⟨_,rfl,rfl⟩,?_⟩
-  intro g text w n q b called found read size
-  have h : ∃ v, wants g text w v := by
-    let bs : List Std.U8 := b.data.toList.map fun x => ⟨x.toBitVec⟩
-    have len : bs.length = b.size := by simp only [bs,List.length_map,Array.length_toList]; rfl
-    refine ⟨alloc.vec.Vec.from bs (by scalar_tac),n,q,b,called,found,read,?_⟩
-    rw [show (alloc.vec.Vec.from bs _).val = bs from Slice.from_val _ _]
-    unfold raw
-    rw [List.map_map]
-    exact (List.map_congr_left fun x _ => UInt8.ofNat_toNat).trans (List.map_id _)
-  obtain ⟨n',q',b',called',found',read',same⟩ := h.choose_spec
-  cases called.symm.trans called'
-  cases found.symm.trans found'
-  cases read.symm.trans read'
-  exact ⟨g,h.choose,(),by change ok (dite _ _ _,g) = _; rw [dite_eq_left h],same,rfl⟩
-
 private theorem next {text : Slice Std.U8} {items : Slice Item} {k : Std.Usize} {x : Shown} {xs : List Shown}
     (h : (items.val.drop k.val).map (view text) = x :: xs) :
     ∃ (item : Item) (j : Std.Usize), k.val < items.val.length ∧ Slice.index_usize items k = ok item ∧ view text item = x ∧
@@ -228,6 +203,5 @@ theorem gather_run {inst : Gather G N} {state : G → List String × List Shown}
   rw [reads]
   simp only [Std.bind_ok,Std.bind_tc_ok,uncurry,core.option.Try.branch,run]
 
-#print axioms keeps_possible
 #print axioms gather_run
 end ScriptWalk

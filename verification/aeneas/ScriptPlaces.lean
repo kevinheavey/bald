@@ -17,15 +17,40 @@ variable {N H D T I J F : Type}
 
 private theorem unroll (into : core.iter.traits.collect.IntoIterator J D I)
     (lookup : core.ops.function.FnMut F (ScriptPlace N H D) (Option T)) (i : I) (f : F) :
-    find_script_input_loop into lookup i f = (do
-      let r ← find_script_input_loop.body into lookup i f
+    find_from_here_loop into lookup i f = (do
+      let r ← find_from_here_loop.body into lookup i f
       match r with
-      | cont x => find_script_input_loop into lookup x.1 x.2
+      | cont x => find_from_here_loop into lookup x.1 x.2
       | done r => ok r) := by
-  unfold find_script_input_loop
+  unfold find_from_here_loop
   rw [loop.eq_def]
-  refine congrArg (find_script_input_loop.body into lookup i f >>= ·) (funext fun r => ?_)
+  refine congrArg (find_from_here_loop.body into lookup i f >>= ·) (funext fun r => ?_)
   cases r <;> rfl
+
+/-- The name as it is, and then below each directory. This is all that an INCLUDE has. -/
+theorem here_in_order (into : core.iter.traits.collect.IntoIterator J D I)
+    (lookup : core.ops.function.FnMut F (ScriptPlace N H D) (Option T)) (dirs : J) (i : I) (ds : List D)
+    (start : into.into_iter dirs = ok i) (reads : Reads into.iteratorInst.next i ds) (here : H) (f : F) :
+    find_from_here into lookup here dirs f = first lookup f (.Here here :: ds.map .Below) := by
+  have rest (f : F) : find_from_here_loop into lookup i f = first lookup f (ds.map .Below) := by
+    clear start
+    induction reads generalizing f with
+    | @nil i j stop =>
+      rw [unroll]
+      simp only [find_from_here_loop.body,stop,uncurry,bind_ok,bind_tc_ok,List.map_nil,first]
+    | @cons i j d ds step rest ih =>
+      rw [unroll]
+      simp only [find_from_here_loop.body,step,uncurry,bind_ok,bind_tc_ok,List.map_cons,first,Std.bind_assoc] at ih ⊢
+      refine congrArg (lookup.call_mut f (.Below d) >>= ·) (funext fun (o,g) => ?_)
+      cases o with
+      | none => simp only [uncurry,bind_ok,bind_tc_ok]; exact ih g
+      | some t => simp only [uncurry,bind_ok,bind_tc_ok]
+  unfold find_from_here
+  simp only [first]
+  refine congrArg (lookup.call_mut f (.Here here) >>= ·) (funext fun (o,h) => ?_)
+  cases o with
+  | some t => rfl
+  | none => simp only [start,bind_ok,bind_tc_ok]; exact rest h
 
 /-- The places, in order. -/
 def places (near : N) (here : H) (ds : List D) : List (ScriptPlace N H D) := .Near near :: .Here here :: ds.map .Below
@@ -35,29 +60,12 @@ theorem places_in_order (into : core.iter.traits.collect.IntoIterator J D I)
     (lookup : core.ops.function.FnMut F (ScriptPlace N H D) (Option T)) (dirs : J) (i : I) (ds : List D)
     (start : into.into_iter dirs = ok i) (reads : Reads into.iteratorInst.next i ds) (near : N) (here : H) (f : F) :
     find_script_input into lookup near here dirs f = first lookup f (places near here ds) := by
-  have rest (f : F) : find_script_input_loop into lookup i f = first lookup f (ds.map .Below) := by
-    clear start
-    induction reads generalizing f with
-    | @nil i j stop =>
-      rw [unroll]
-      simp only [find_script_input_loop.body,stop,uncurry,bind_ok,bind_tc_ok,List.map_nil,first]
-    | @cons i j d ds step rest ih =>
-      rw [unroll]
-      simp only [find_script_input_loop.body,step,uncurry,bind_ok,bind_tc_ok,List.map_cons,first,Std.bind_assoc] at ih ⊢
-      refine congrArg (lookup.call_mut f (.Below d) >>= ·) (funext fun (o,g) => ?_)
-      cases o with
-      | none => simp only [uncurry,bind_ok,bind_tc_ok]; exact ih g
-      | some t => simp only [uncurry,bind_ok,bind_tc_ok]
   unfold find_script_input
-  simp only [places,first]
+  rw [places,first]
   refine congrArg (lookup.call_mut f (.Near near) >>= ·) (funext fun (o,g) => ?_)
   cases o with
   | some t => rfl
-  | none =>
-    refine congrArg (lookup.call_mut g (.Here here) >>= ·) (funext fun (o,h) => ?_)
-    cases o with
-    | some t => rfl
-    | none => simp only [start,bind_ok,bind_tc_ok]; exact rest h
+  | none => exact here_in_order into lookup dirs i ds start reads here g
 
 /-! ## The directory of a script -/
 
@@ -277,6 +285,7 @@ theorem directory_exact {script : Slice Std.U8} {p : String} (text : Bytes scrip
       omega
     rw [ite_eq_right this,dir,bytes_text]
 
+#print axioms here_in_order
 #print axioms places_in_order
 #print axioms directory_exact
 end ScriptPlaces

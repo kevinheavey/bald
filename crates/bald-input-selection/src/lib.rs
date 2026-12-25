@@ -139,6 +139,15 @@ pub fn find_script_input<N, H, D, T>(
     if let Some(found) = lookup(ScriptPlace::Near(near)) {
         return Some(found);
     }
+    find_from_here(here, directories, lookup)
+}
+
+/// Look for the name as it is, then in each directory. This finds the file of an INCLUDE.
+pub fn find_from_here<N, H, D, T>(
+    here: H,
+    directories: impl IntoIterator<Item = D>,
+    mut lookup: impl FnMut(ScriptPlace<N, H, D>) -> Option<T>,
+) -> Option<T> {
     if let Some(found) = lookup(ScriptPlace::Here(here)) {
         return Some(found);
     }

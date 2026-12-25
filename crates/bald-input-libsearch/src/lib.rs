@@ -20,6 +20,7 @@ use bald_input_selection::{Directory, ScriptPlace};
 use bald_par::Once;
 use rustc_hash::FxHashSet;
 use std::borrow::Cow;
+use std::convert::Infallible;
 use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
 use std::io::{Read, Seek, SeekFrom};
@@ -569,6 +570,20 @@ impl LibrarySearch<'_> {
     /// The directories in the order of the search, also for the names in scripts.
     pub fn all_dirs<'s>(&'s self, context: &'s InputContext<'_>) -> impl Iterator<Item = &'s PathBuf> {
         self.places(context).map(|(search, index)| &search.dirs[index])
+    }
+
+    /// The file of an INCLUDE. `added` are the directories that the scripts before it name.
+    pub fn find_included(&self, context: &InputContext<'_>, name: &Path, added: &[PathBuf]) -> Option<PathBuf> {
+        let added = added.iter().map(|dir| Cow::Owned(context.expand_search_dir(dir)));
+        let dirs = self.all_dirs(context).map(Cow::Borrowed).chain(added);
+        bald_input_selection::find_from_here(name, dirs, |place: ScriptPlace<Infallible, _, Cow<'_, PathBuf>>| {
+            let candidate = match place {
+                ScriptPlace::Near(never) => match never {},
+                ScriptPlace::Here(name) => name.to_path_buf(),
+                ScriptPlace::Below(dir) => dir.join(name),
+            };
+            probe(context, candidate).ok()
+        })
     }
 
     /// Probe a candidate for a script's `INPUT`/`GROUP` name: GNU ld skips

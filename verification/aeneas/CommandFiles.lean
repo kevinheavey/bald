@@ -70,12 +70,217 @@ variable {files : Files} {dirs : List String}
 /-- A path has at most 4096 bytes on Linux, and the file is not larger than the memory. -/
 def Fits (files : Files) : Prop := ∀ p b, files.read p = some b → p.utf8ByteSize ≤ 4096 ∧ b.size ≤ Usize.max
 
-/-- What Bald's reader of library scripts gives `bald_library_script::gather`. -/
+/-- What Bald gives `bald_input_selection::find_from_here` for the name of an INCLUDE: its search directories, and a
+lookup that finds each file that is there. -/
+structure Includes (files : Files) (dirs : List String) : Type 1 where
+  {D T I J N H G : Type}
+  into : core.iter.traits.collect.IntoIterator J D I
+  places : J
+  iter : I
+  list : List D
+  start : into.into_iter places = ok iter
+  reads : IteratorStream.Reads into.iteratorInst.next iter list
+  dir : D → String
+  same : list.map dir = dirs
+  found : String → T
+  /-- The lookup, its state, and the name that the state is for. -/
+  ask : core.ops.function.FnMut G (bald_input_selection.ScriptPlace N H D) (Option T)
+  about : G → String
+  near : N → String
+  here : H → String
+  answers : ∀ g place, ∃ g', about g' = about g ∧ ask.call_mut g place =
+    ok (if (files.read (spot near here dir (about g) place)).isSome then some (found (spot near here dir (about g) place)) else none,g')
+
+/-- An INCLUDE takes each file that is there. -/
+private theorem any_run (files : Files) (p : String) :
+    (usable (fun _ => pure true) p : Snapshot Bool).run (whole files) = .ok (files.read p).isSome := by
+  unfold usable
+  refine (bind_run (g := fun b => .ok b) (present_run files p) fun b => ?_).trans rfl
+  cases b <;> rfl
+
+private theorem included_run (files : Files) (dirs : List String) (n : String) :
+    (locate (fun _ => pure true) dirs n false : Snapshot String).run (whole files) =
+      @locate ResultOf (fixed files) (fun _ => pure true) dirs n false := by
+  have look (p : String) : (usable (fun _ => pure true) p : Snapshot Bool).run (whole files) =
+      @usable ResultOf (fixed files) (fun _ => pure true) p := by
+    rw [any_run]
+    unfold usable
+    change _ = (Except.ok (files.read p).isSome >>= _ : ResultOf Bool)
+    cases (files.read p).isSome <;> rfl
+  unfold locate
+  refine ite_run rfl (bind_run (look n) fun b => ite_run rfl (ite_run (bind_run (run_forIn (fun d s =>
+    bind_run (look _) fun b => ite_run rfl rfl) _ _) fun x => ?_) rfl))
+  obtain ⟨_ | _,_⟩ := x <;> rfl
+
+/-- The reference takes the first of these paths that has a file. -/
+theorem included_first {dirs : List String} {n q : String}
+    (h : (locate (fun _ => pure true) dirs n false : Snapshot String).run files = .ok q) :
+    (n :: dirs.map (· ++ "/" ++ n)).find? (fun p => (files.read p).isSome) = some q := by
+  replace h := Snapshot.steady _ (within files) h
+  rw [included_run] at h
+  have yes : ∀ p, @usable ResultOf (fixed files) (fun _ => pure true) p = pure (files.read p).isSome := by
+    intro p
+    unfold usable
+    change (Except.ok (files.read p).isSome >>= _ : ResultOf Bool) = _
+    cases (files.read p).isSome <;> rfl
+  have both : (n.isEmpty || n.contains '\x00') = false := by
+    by_contra bad
+    simp only [Bool.not_eq_false] at bad
+    simp only [locate] at h
+    rw [ite_eq_left bad] at h
+    cases h
+  rw [List.find?_cons]
+  cases here : (files.read n).isSome with
+  | true =>
+    simp only [locate,both,yes,here] at h
+    cases h
+    rfl
+  | false =>
+    have rest : @locate ResultOf (fixed files) (fun _ => pure true) dirs n true = .ok q := by
+      cases rooted : (System.FilePath.mk n).isAbsolute with
+      | true =>
+        simp only [locate,both,yes,here,rooted] at h
+        cases h
+      | false =>
+        simp only [locate,both,yes,here,rooted] at h ⊢
+        exact h
+    simp only [Bool.or_eq_false_iff] at both
+    rw [@LibraryReference.locate_eq ResultOf (fixed files) inferInstance _ _ yes dirs n both.1 both.2] at rest
+    unfold LibraryReference.firstOf at rest
+    have all : LibraryReference.candidates dirs [n] = dirs.map (· ++ "/" ++ n) := by
+      simp only [LibraryReference.candidates,List.map_cons,List.map_nil,← List.map_eq_flatMap]
+    rw [all] at rest
+    split at rest
+    · rename_i e; cases rest; exact e
+    · cases rest
+
+/-- What the search gives. -/
+theorem Includes.takes (S : Includes files dirs) {n : String} {a : S.H} {g : S.G} (here : S.here a = n) (about : S.about g = n) :
+    bald_input_selection.find_from_here S.into S.ask a S.places g =
+      ok (((n :: dirs.map (· ++ "/" ++ n)).find? (fun p => (files.read p).isSome)).map S.found) := by
+  have walk (ps : List (bald_input_selection.ScriptPlace S.N S.H S.D)) {g : S.G} (about : S.about g = n) :
+      LibrarySearch.first S.ask g ps =
+        ok (((ps.map (spot S.near S.here S.dir n)).find? (fun p => (files.read p).isSome)).map S.found) := by
+    induction ps generalizing g with
+    | nil => rfl
+    | cons p ps ih =>
+      obtain ⟨g',same,run⟩ := S.answers g p
+      rw [about] at run
+      simp only [LibrarySearch.first,run,Std.bind_ok,List.map_cons,List.find?_cons]
+      cases (files.read (spot S.near S.here S.dir n p)).isSome with
+      | true => rfl
+      | false => exact ih (same.trans about)
+  rw [ScriptPlaces.here_in_order S.into S.ask S.places S.iter S.list S.start S.reads a g,walk _ about]
+  have same : (bald_input_selection.ScriptPlace.Here a :: S.list.map .Below).map (spot S.near S.here S.dir n) =
+      n :: dirs.map (· ++ "/" ++ n) := by
+    simp only [List.map_cons,List.map_map,spot,here,← S.same]
+    rfl
+  rw [same]
+
+/-- Bald finds the file that the reference finds. -/
+theorem Includes.reaches (S : Includes files dirs) {n q : String}
+    (h : (locate (fun _ => pure true) dirs n false : Snapshot String).run files = .ok q) {a : S.H} {g : S.G}
+    (here : S.here a = n) (about : S.about g = n) :
+    bald_input_selection.find_from_here S.into S.ask a S.places g = ok (some (S.found q)) := by
+  rw [S.takes here about,included_first h]
+  rfl
+
+/-- What Bald's reader of library scripts gives `bald_library_script::gather`. `state` gives the directories that scripts added
+behind `start`, and the parts so far. -/
 structure Scripts (files : Files) (base : String) (closed : Bool) (start : List String) : Type 1 where
   {G N : Type}
   reader : bald_library_script.Gather G N
   state : G → List String × List ScriptLists.Shown
-  keeps : ScriptWalk.Keeps files base closed start reader state
+  /-- It starts a script without parts. -/
+  fresh : ∀ more, ∃ g, state g = (more,[])
+  /-- It keeps a part, and the directory of a SEARCH_DIR. -/
+  takes : ∀ g src text item, ScriptWalk.spelled (view text item) → (∀ w, item ≠ .Include w) →
+    ∃ g', reader.take g src text item = ok (some (),g') ∧ state g' = ScriptWalk.after base closed (view text item) (state g)
+  /-- For an INCLUDE it reads the file that `find_from_here` finds in the directories so far. -/
+  opens : ∀ g text w n, LibraryScript.spell (ScriptWords.bytes text w) = some n →
+    ∃ (S : Includes files (start ++ (state g).1)) (a : S.H) (f : S.G), S.here a = n ∧ S.about f = n ∧
+      ∀ q b, bald_input_selection.find_from_here S.into S.ask a S.places f = ok (some (S.found q)) → files.read q = some b → b.size ≤ Usize.max →
+        ∃ g' v s, reader.include g text w = ok (some (v,s),g') ∧ ScriptWords.raw v.val = b.data.toList ∧ state g' = state g
+
+theorem Scripts.keeps {base : String} {closed : Bool} {start : List String} (R : Scripts files base closed start) :
+    ScriptWalk.Keeps files base closed start R.reader R.state where
+  fresh := R.fresh
+  takes := R.takes
+  includes := by
+    intro g text w n q b called found read size
+    obtain ⟨S,a,f,here,about,reads⟩ := R.opens g text w n called
+    exact reads q b (S.reaches found here about) read size
+
+/-- A search over a list. -/
+private def listed (files : Files) (dirs : List String) : Includes files dirs where
+  D := String
+  T := String
+  I := List String
+  J := List String
+  N := Empty
+  H := String
+  G := String
+  into := {iteratorInst := {next := fun l => ok (l.head?,l.tail)}, into_iter := ok}
+  places := dirs
+  iter := dirs
+  list := dirs
+  start := rfl
+  reads := by
+    induction dirs with
+    | nil => exact .nil rfl
+    | cons d ds ih => exact .cons rfl ih
+  dir := id
+  same := List.map_id _
+  found := id
+  ask := {
+    FnOnceInst := {call_once := fun _ _ => ok none}
+    call_mut := fun n place => let p := spot Empty.elim id id n place; ok (if (files.read p).isSome then some p else none,n)}
+  about := id
+  near := Empty.elim
+  here := id
+  answers := fun g place => ⟨g,rfl,rfl⟩
+
+open Classical in
+/-- A reader can do all of this. -/
+theorem scripts_possible (files : Files) (base : String) (closed : Bool) (start : List String) : Nonempty (Scripts files base closed start) := by
+  let first (more : List String) (n : String) := (n :: (start ++ more).map (· ++ "/" ++ n)).find? fun p => (files.read p).isSome
+  let wants (g : List String × List Shown) (text : Slice Std.U8) (w : bald_library_script.Word) (v : alloc.vec.Vec Std.U8) : Prop :=
+    ∃ n q b, LibraryScript.spell (ScriptWords.bytes text w) = some n ∧ first g.1 n = some q ∧ files.read q = some b ∧
+      ScriptWords.raw v.val = b.data.toList
+  refine ⟨{
+    G := List String × List Shown
+    N := Unit
+    reader := {
+      take := fun g _ text item => ok (some (),ScriptWalk.after base closed (view text item) g)
+      «include» := fun g text w => ok (if h : ∃ v, wants g text w v then some (h.choose,()) else none,g)}
+    state := id
+    fresh := fun more => ⟨(more,[]),rfl⟩
+    takes := fun g _ text item _ _ => ⟨_,rfl,rfl⟩
+    opens := ?_}⟩
+  intro g text w n called
+  refine ⟨listed files (start ++ g.1),n,n,rfl,rfl,fun q b found read size => ?_⟩
+  rw [(listed files (start ++ g.1)).takes (n := n) rfl rfl] at found
+  have found : first g.1 n = some q := by
+    have same := found
+    rw [ok.injEq] at same
+    change (first g.1 n).map id = some q at same
+    rwa [Option.map_id_apply] at same
+  have h : ∃ v, wants g text w v := by
+    let bs : List Std.U8 := b.data.toList.map fun x => ⟨x.toBitVec⟩
+    have len : bs.length = b.size := by simp only [bs,List.length_map,Array.length_toList]; rfl
+    refine ⟨alloc.vec.Vec.from bs (by scalar_tac),n,q,b,called,found,read,?_⟩
+    rw [show (alloc.vec.Vec.from bs _).val = bs from Slice.from_val _ _]
+    unfold ScriptWords.raw
+    rw [List.map_map]
+    exact (List.map_congr_left fun x _ => UInt8.ofNat_toNat).trans (List.map_id _)
+  obtain ⟨m,p,c,called',found',read',same⟩ := h.choose_spec
+  rw [called] at called'
+  cases called'
+  rw [found] at found'
+  cases found'
+  rw [read] at read'
+  cases read'
+  exact ⟨g,h.choose,(),by change ok (dite _ _ _,g) = _; rw [dite_eq_left h],same,rfl⟩
 
 /-- Bald's search in a whole command. Scripts can add directories (`more`) behind those of the command (`start`). -/
 structure Searches (files : Files) : Type 1 where
@@ -976,6 +1181,8 @@ theorem expand_input (fits : Fits files) (S : Searches files) {more : List Strin
   obtain ⟨same,g,after,u',at_,entered⟩ := right fits S _ u h
   exact ⟨same,g,after,u',⟨p,_,picked,by rw [← static]; exact at_⟩,by rw [← whole]; exact entered⟩
 
+#print axioms Includes.reaches
+#print axioms scripts_possible
 #print axioms finds
 #print axioms names_file
 #print axioms Opened.unique

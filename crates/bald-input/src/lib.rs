@@ -547,11 +547,8 @@ fn expand_input_script<'link>(
     let parsed_dirs = std::rc::Rc::new(std::cell::RefCell::new(Vec::<PathBuf>::new()));
     let included = std::cell::RefCell::new(std::collections::BTreeMap::new());
     let load = |name: &Path| -> bald_error_core::Result<Vec<u8>> {
-        let found = std::iter::once(name.to_path_buf())
-            .chain(context.libraries.all_dirs(context.input).map(|dir| dir.join(name)))
-            .chain(parsed_dirs.borrow().iter().map(|dir| context.input.expand_search_dir(dir).join(name)))
-            .find_map(|candidate| probe(context.input, candidate).ok())
-            .unwrap_or_else(|| PathBuf::from(name));
+        let found = context.libraries.find_included(context.input, name, &parsed_dirs.borrow());
+        let found = found.unwrap_or_else(|| PathBuf::from(name));
         let text = mmap_input(par, context.input, &found)
             .map(|data| data.to_vec())
             .with_context(|| format!("cannot read INCLUDEd script {}", found.display()))
