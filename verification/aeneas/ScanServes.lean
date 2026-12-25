@@ -497,6 +497,52 @@ theorem library_served (same : Same p a n text r) {cx : FileCx} {uses new late}
       simp [way] at q ⊢
       simp [q]
 
+/-- **A relocation that names an exported IFUNC reaches it** in the same way: the loader fills a word or a slot, and code calls the PLT entry. A distance needs an IFUNC that the
+library binds itself (`near`). -/
+theorem resolves_served (same : Same p a n text r) {x : X86} {cx : FileCx} {uses new late}
+    (holds : Holds p s (p.link.key a.file (source p a).relocs[n]!.symbol) (s.filled.contains ((a.file,a.data.index),(source p a).relocs[n]!.offset)) r uses new [])
+    (calls : ∀ g, (g,ImportKind.PltCall) ∈ uses → s.calls.contains (p.link.key a.file (source p a).relocs[n]!.symbol) = true)
+    (pic : p.options.kind.pic = true) (near : (row r).code ∈ distances → indirect p (p.link.key a.file (source p a).relocs[n]!.symbol) = true ∧ late = false)
+    (asked : Resolves x cx text r uses new late) : serves p s changes a n = true := by
+  have way_ (v : SystemLink.Value) (h : (X86.rule (row r).code).map (·.value) = some v) := serves_way (p := p) (s := s) (changes := changes) (a := a) (n := n) (v := v) (by rw [same.code]; exact h)
+  generalize kv : p.link.key a.file (source p a).relocs[n]!.symbol = k at *
+  generalize fv : s.filled.contains ((a.file,a.data.index),(source p a).relocs[n]!.offset) = filled at *
+  generalize hv : changes (a.file,a.data.index) n = ch at *
+  have through (g) (h : (g,ImportKind.PltCall) ∈ uses) (i : indirect p k = true) : reached p s k = true ∧ addressed p s k = true := by
+    have c := calls g h
+    exact ⟨by simp [reached,c],by simp [addressed,i,c]⟩
+  cases asked with
+  | @address g _ _ type_ =>
+    simp only [List.mem_cons,List.not_mem_nil,or_false] at type_
+    rcases type_ with h | h | h
+    · have w : filled = true := by
+        rcases holds.word h (.inl ⟨g,by simp [h]⟩) with w | ⟨w,_⟩
+        · exact w
+        · rw [pic] at w; exact absurd w (by decide)
+      value way_ at h
+      simp [way,w]
+    all_goals
+      have q := reached_by (p := p) (.inl (calls g (by simp [h])))
+      value way_ at h
+      simp only [way,q]
+  | @near g _ _ h =>
+    obtain ⟨q1,q2⟩ := through g (by simp) (near (by rw [h]; decide)).1
+    value way_ at h
+    simp only [way,q1,q2,ite_self]
+  | @wide g _ _ h =>
+    obtain ⟨q1,q2⟩ := through g (by simp) (near (by rw [h]; decide)).1
+    value way_ at h
+    simp only [way,q1,q2,ite_self]
+  | distance _ _ h => exact absurd (near (by rw [h]; decide)).2 (by decide)
+  | @load g _ _ _ _ _ _ _ type_ =>
+    have have_ := holds.slots (.Addr (.Global g)) (by simp) .address rfl
+    simp only [show ¬(SystemLink.Slot.address = .module) by decide,ite_false] at have_
+    simp only [kept,relaxed,List.cons_append,List.nil_append,List.mem_cons,List.not_mem_nil,or_false] at type_
+    rcases type_ with h | h | h | h | h | h | h | h | h | h
+    all_goals
+      value way_ at h
+      simp [way,have_]
+
 /-- **A field with a size gets it**, if the loader writes those that the scan notes for it. A field in LLD mode that takes the size of a copy is not covered.
 `own` is about a protected symbol of the image, and `zero` about a weak name without a definition in an executable. -/
 theorem size_served (same : Same p a n text r) {cx : FileCx} {uses late} (agree : Agree p cx r (p.link.key a.file (source p a).relocs[n]!.symbol))
@@ -531,5 +577,6 @@ theorem size_served (same : Same p a n text r) {cx : FileCx} {uses late} (agree 
 #print axioms program_served
 #print axioms call_served
 #print axioms library_served
+#print axioms resolves_served
 #print axioms size_served
 end Scan.Loop

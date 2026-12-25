@@ -119,7 +119,7 @@ theorem exported_need (options : bald_reloc_scan.X86ScanOptions) (l : Exported s
 
 /-- A distance to the symbol stays with the loader in GNU mode if it can be (`waits`). Otherwise it is refused, which
 LLD's `--noinhibit-exec` turns into a warning. -/
-theorem exported_distance (options : bald_reloc_scan.X86ScanOptions) (plain : options.symbolic_ifuncs = none) (l : Exported s) (c : Std.U8)
+theorem exported_distance (options : bald_reloc_scan.X86ScanOptions) (through : ifunc_through_plt options s g = ok false) (l : Exported s) (c : Std.U8)
     (class_ : c.val / 16 % 8 = sharedSort s.rtype.val) (type_ : s.rtype.val ∈ distances)
     (sec : X86Section) (site : bald_input_types.SectionRelocationId) (a : Demands) (h : Honest a)
     (room : a.imports.val.length + 1 < Std.Usize.max) (space : a.absolute.val.length < Std.Usize.max) :
@@ -135,10 +135,6 @@ theorem exported_distance (options : bald_reloc_scan.X86ScanOptions) (plain : op
     have : ∀ n ∈ distances, sharedSort n = 1 := by decide
     rw [this _ type_]; rfl)
   subst ks
-  have through : ifunc_through_plt options s g = ok false := by
-    unfold ifunc_through_plt
-    split <;> simp only [plain,core.option.Option.is_some_and,bald_reloc_scan_loop.FileCx.x86_pc64_uses_plt,bind_ok,bind_tc_ok,
-      Bool.false_eq_true,ite_false]
   have need := loader_need (g := g) l sec a h site room space
   have start : import_need options c s g sec a site = (do
       let (r,out1) ← direct_need options s g sec a site
@@ -170,6 +166,34 @@ theorem exported_distance (options : bald_reloc_scan.X86ScanOptions) (plain : op
     | Ok u =>
       obtain ⟨d,q,x⟩ := need
       exact ⟨d,by simp only [q,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok],x⟩
+
+/-- A distance to an IFUNC of this library that goes through its PLT entry (`ifunc_through_plt`). -/
+theorem exported_through (options : bald_reloc_scan.X86ScanOptions) (through : ifunc_through_plt options s g = ok true) (l : Exported s) (c : Std.U8)
+    (class_ : c.val / 16 % 8 = sharedSort s.rtype.val) (type_ : s.rtype.val ∈ distances)
+    (sec : X86Section) (site : bald_input_types.SectionRelocationId) (a : Demands) (h : Honest a) (room : a.imports.val.length < Std.Usize.max) :
+    ∃ b, import_need options c s g sec a site = ok (.Ok 0#usize,b) ∧ Adds g [.PltCall] a b := by
+  obtain ⟨k,vk,sh,sh',mask⟩ := sort_byte c
+  rw [class_] at vk
+  have ks : k = 1#u8 := UScalar.eq_of_val_eq (by
+    rw [vk]
+    have : ∀ n ∈ distances, sharedSort n = 1 := by decide
+    rw [this _ type_]; rfl)
+  subst ks
+  obtain ⟨d,r,x⟩ := import_adds a h room g .PltCall
+  refine ⟨d,?_,x⟩
+  have start : import_need options c s g sec a site = (do
+      let (r,out1) ← direct_need options s g sec a site
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | .Continue _ => ok (.Ok 0#usize,out1)
+      | .Break residual => do
+        let r1 ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual Std.Usize (core.convert.FromSame anyhow.Error) residual
+        ok (r1,out1)) := by
+    unfold import_need
+    simp only [sh,sh',mask,l.settled,lift,bind_ok,bind_tc_ok,Bool.false_eq_true,ite_false]
+    rfl
+  rw [start]
+  simp only [direct_need,through,r,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,bind_tc_ok,ite_true]
 
 /-- What the types on the full path note, apart from the slot itself. -/
 def exports (t : Nat) : List ImportKind := if t ∈ slots then [.Got] else if t ∈ threads then [.Tls] else if t = 1 then [.AbsRef] else [.PltCall]

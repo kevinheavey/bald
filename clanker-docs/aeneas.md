@@ -536,9 +536,9 @@ The suite replaced 379 Kani harnesses:
   executable or a shared library reaches its target as [SlotStage](../verification/SlotStage.lean) asks (`program_served`, `call_served`,
   `library_served`). They assume that the reference and Bald agree about the symbol (`Agree`), and that the later stages change each instruction for which
   the scan notes no slot. [GotChange](../verification/aeneas/GotChange.lean) proves that these are instructions that a linker may change (`changes`).
+  [ScanBound](../verification/aeneas/ScanBound.lean): the same for an IFUNC that a shared library exports (`resolves_ready`, `resolves_served`), with and without `-Bsymbolic`.
   Not covered: which calls to hidden functions such an executable notes in GNU mode (`call_noted` says that they change nothing else); the general-dynamic access that Bald
-  rewrites for a library's variable (`slot_kinds` leaves it out); `-Bsymbolic` with IFUNCs; and the word of an IFUNC that another
-  module can define.
+  rewrites for a library's variable (`slot_kinds` leaves it out); and distances to an IFUNC that another module can define.
   [ScanSizes](../verification/aeneas/ScanSizes.lean): a field with the size of a symbol (`size_ready`). The loader writes it if it binds the symbol, except in the
   cases that `sizeUses` lists. `size_served` in `ScanServes` says that this is enough, except for the size of a copied variable in LLD mode.
   [EhNotes](../verification/aeneas/EhNotes.lean): what the scan of `.eh_frame` adds (`frame_notes`), which `file_notes` assumes of it. `Framed` lists what

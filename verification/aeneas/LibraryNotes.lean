@@ -93,10 +93,22 @@ theorem shared_bits (c : Std.U8) (n : Nat) (absolute : Bool) (is : c.val = Scan.
           ¬(Scan.Classes.specOf false true a n + if Scan.Classes.spec n ≠ 0 ∧ true then 128 else 0) &&& 140 = 0 := by decide
     exact ⟨by rw [is]; exact (all n h _).1,by rw [masked,is]; exact (all n h _).2⟩
 
+/-- The IFUNCs that a library calls through its PLT although it exports them (`-Bsymbolic`) are IFUNCs. -/
+def Apart (x : X86) (cx : FileCx) : Prop := ∀ ids, x.options.symbolic_ifuncs = some ids → ∀ g, Shared cx g →
+  std.collections.hash.set.HashSet.contains (core.borrow.Borrow.Blanket bald_input_types.GlobalId) bald_input_types.GlobalId.Insts.CoreCmpEq ids g = ok false
+
+theorem Apart.through {x : X86} {cx : FileCx} (apart : Apart x cx) {g : Id} (shared : Shared cx g) {s : Full} (two : s.rtype.val = 2) : ifunc_through_plt x.options s g = ok false := by
+  unfold ifunc_through_plt
+  rw [show s.rtype = 2#u32 from UScalar.eq_of_val_eq two]
+  change core.option.Option.is_some_and _ x.options.symbolic_ifuncs g = _
+  cases e : x.options.symbolic_ifuncs with
+  | none => rfl
+  | some ids => exact apart ids e g shared
+
 /-- The scan notes what `Exports` says. -/
-theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : x.options.symbolic_ifuncs = none) (keep : x.options.keep_slots = false) (absolute : Bool)
+theorem exports_ready (x : X86) (own : x.options.initial_exec = none) {cx : FileCx} (ifuncs : Apart x cx) (keep : x.options.keep_slots = false) (absolute : Bool)
     (table : bald_reloc_scan_x86_64_classes.build_rclass false true true false absolute = ok x.classes)
-    (cx : FileCx) (dso : Dso cx) (shndx : Std.Usize) (text : X86Section) (rows : Relocations)
+    (dso : Dso cx) (shndx : Std.Usize) (text : X86Section) (rows : Relocations)
     (small : shndx.val < 2^32 ∧ count rows < 2^32) (i : Std.Usize) (r : bald_elf_abi.Rela) (lt : i.val < count rows)
     {uses new late} (asked : Exports cx text r uses new late) : Ready x cx shndx text rows i r uses new 0#usize late := by
   obtain ⟨table_,built,looks⟩ := Scan.Classes.every_table false true true absolute
@@ -196,7 +208,7 @@ theorem exports_ready (x : X86) (own : x.options.initial_exec = none) (ifuncs : 
       unfold waits
       rw [cxs,gnu,vt]
       rw [show (row z.rela).code = 2 from two,stays]; rfl
-    have need := exported_distance x.options ifuncs l c (by rw [vt]; exact k1) (by rw [vt]; exact type_) text (ident shndx.val i.val) a honest (g := g) r2 r3
+    have need := exported_distance x.options (ifuncs.through bound (vt.trans two)) l c (by rw [vt]; exact k1) (by rw [vt]; exact type_) text (ident shndx.val i.val) a honest (g := g) r2 r3
     rw [ite_eq_left w] at need
     obtain ⟨b,run,sites,is,adds⟩ := need
     have n := adds_notes adds (by simp)

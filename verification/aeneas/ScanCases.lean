@@ -316,4 +316,8 @@ def ScanDistance := match (bald_eh_frame_policy.ConvertedFields.contains ⟨0#us
 def ScanSize := [false,true].map fun writes => kinds (import_need options 112#u8
   { reference 32#u32 with cx := { imported with common := { imported.common with lld := true } } } 0#u32 (text writes) demands ⟨0#u32,0#u32⟩)
 
+/-- What a 32-bit distance in the data of a shared library notes about an IFUNC that the library binds itself, and one that it does not -/
+def ScanBound := [[0#u32],[]].map fun ids => kinds (import_need { options with symbolic_ifuncs := some ⟨ids⟩ } 16#u8
+  { library with rela := ⟨0#u64,2#u64,0#i64⟩, rtype := 2#u32, flags := 17#u8 } 0#u32 (text true) demands ⟨0#u32,0#u32⟩)
+
 end ScanCases
