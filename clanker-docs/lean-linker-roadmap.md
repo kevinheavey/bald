@@ -2160,8 +2160,8 @@ It found gaps in the detailed description, such as two copies of one string or s
 [conditions](link-claim.md#what-a-file-has-to-mean) say more now, and for each addition the tests have a file that only it refuses.
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
-[Programs with a loader and shared libraries](short-dynamic.md) are described too, with a model of the dynamic loader. The whole reaches 1382 lines. It is tested in the same way, with real processes,
-damaged files and random links. The proof that the detailed description implies it [has begun](short-dynamic.md): both read tables, entries, names and hash tables alike, and what the
+[Programs with a loader and shared libraries](short-dynamic.md) are described too, with a model of the dynamic loader. The whole reaches 1396 lines. It is tested in the same way, with real processes,
+damaged files and random links. The proof that the detailed description implies it [has begun](short-dynamic.md): both read tables, entries, names, versions and hash tables alike, and what the
 loader writes into each word is proved. It found a fault in Bald: names of one
 indirect function with different addresses, in static Rust programs. It also found [several in GNU ld and LLD](short-dynamic.md#differences-between-linkers).
 
