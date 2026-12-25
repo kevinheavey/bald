@@ -11,6 +11,7 @@
 #include "llvm/IR/ModuleSummaryIndex.h"
 #include "llvm/IR/LLVMContext.h"
 #include "llvm/IR/LegacyPassManager.h"
+#include "llvm/IR/PassTimingInfo.h"
 #include "llvm/Transforms/ObjCARC.h"
 #include <map>
 #include "llvm/IR/DiagnosticPrinter.h"
@@ -436,6 +437,10 @@ static Error run(const wire::Request &request, Inputs &inputs, void *context, Em
     (void)sys::fs::remove(entry);
   }
   if (failed) return failed;
+  // LLVM prints what `-time-passes` measured as its process shuts it down, as
+  // LLD does, and Bald's never does. Before LLVM 22 that is only the code
+  // generator's report, and from then on the whole of it.
+  if (TimePassesIsEnabled) reportAndResetTimings();
   // All LLVM workers have joined. Keep Rust object copies on the caller's
   // allocator magazine, rather than first-touching one per backend worker.
   for (unsigned task = 0; task < completed.size(); ++task) {
