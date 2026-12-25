@@ -3,7 +3,7 @@ use bald_input_types::{FileId, GsymMeta, LazySym, LoadedFile, MemberUnit};
 use bald_resolve_extract_chosen::forget_attempt;
 use bald_resolve_extract_queue::QueueEntry;
 use bald_resolve_extract_types::{WhyExtract, WhyReferrer};
-use bald_resolve_extract_worklist::initial_choice;
+use bald_resolve_extract_worklist::{initial_choice, restarts};
 use bald_resolve_lazy_table::{Definition, build_lazy_table};
 use bald_resolve_types::{name_confirm, name_hash};
 use std::sync::atomic::Ordering;
@@ -65,9 +65,9 @@ fn main() {
             let ld_lld = bit(0);
             let selected = Selection { order: [usize::from(bit(7) && bit(10)), 0] };
             // The engine's two replay conditions. RestartCalls checks that it starts again exactly on these.
-            let retry = if chosen.replays_lld(ld_lld) {
+            let retry = if restarts::replays_lld(&chosen, ld_lld) {
                 2
-            } else if chosen.replays_gnu(ld_lld, || selected.order.is_sorted()) {
+            } else if restarts::replays_gnu(&chosen, ld_lld, || selected.order.is_sorted()) {
                 3
             } else {
                 0
