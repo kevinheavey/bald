@@ -2333,7 +2333,7 @@ exactly the records that the Lean linker reads, for any headers and relocations 
 | `bald-reloc-scan-eh` | "Nested borrows are not supported yet" |
 
 A zero word in the middle of an input `.eh_frame` hides the records after it from the unwinder. `ld.lld -r` writes such a file if `crtend.o` is not the last input. No
-linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the records. GNU ld warns, copies the section as it is and writes no search table. LLD 23
+linker makes that code unwindable. The Lean linker and Bald in GNU mode drop the records, and Bald warns. GNU ld warns, copies the section as it is and writes no search table. LLD 23
 [refuses the file](compatibility.md), and so does Bald in LLD mode.
 
 **Next**

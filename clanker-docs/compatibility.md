@@ -135,9 +135,12 @@ disabled runtime CPU dispatch for both x86 builds. Linux's
   leaves the FDE encoding unknown. Bald still checks record boundaries and
   relocation ownership throughout the section. GNU mode stops
   at the terminator and preserves a valid zero word. Garbage collection
-  follows real relocations in that word from a retained table. It ignores
-  records after the terminator. GNU ld (2.42 to 2.47) warns and copies the
-  whole section, which can put an address in the record length field.
+  follows real relocations in that word from a retained table. GNU mode
+  drops records after the terminator, which no unwinder reads, and warns once
+  per link. GNU ld (2.42 to 2.47) warns and copies the whole section. This can
+  put an address in the record length field, and it hides the records of
+  later files, too. `ld.lld -r` writes such a file if `crtend.o` is not the
+  last input.
   GCC's `gcc_cv_ld_eh_gc_sections` probe checks for a surviving exception
   table referenced by `.long .L0` in an otherwise empty `.eh_frame`. Losing
   this table made GCC 16 disable separate LSDAs and fail six assembly checks

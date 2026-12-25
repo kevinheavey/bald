@@ -18,7 +18,7 @@ def Finds (Held : Nat → bald_eh_frame_plan.Tracker → Prop) (track : Bool) (f
     (placements : Slice (Slice bald_layout_placement.Placement)) (p : bald_eh_frame.bald_eh_frame_policy.Policy) (s : InputSectionId) (ps : Parts) : Prop :=
   ∃ obj recs keys after proof, Slice.index_usize files (UScalar.cast .Usize s.file) = ok obj ∧
     parse_section (σ := σ) track files resolution placements s obj p = ok (.Ok (FrameSection.records recs,keys,after,proof)) ∧
-    FrameSection.Clear ⟨false,false,false,false,false⟩ after ∧ FrameMany.Gives (ident s,ps) (ident s,recs,keys) ∧
+    (after.relative = false ∧ after.opaque = false) ∧ FrameMany.Gives (ident s,ps) (ident s,recs,keys) ∧
     ∀ t, proof = some t → Held (ps.map FrameMixed.Part.seen).sum t
 
 /-- The number of records that the parts can give. -/
@@ -56,9 +56,9 @@ theorem lists {Held : Nat → bald_eh_frame_plan.Tracker → Prop} {track : Bool
   | _, _, .nil => ⟨[],[],.nil,rfl,.nil,Nat.le_refl _,by simp⟩
   | s :: ss, x :: xs, .cons one more => by
     obtain ⟨zs,ys,a,b,c,e,told⟩ := lists (d := d) more
-    obtain ⟨obj,recs,keys,after,proof,file,run,⟨u,v,w⟩,gives,held⟩ := one
+    obtain ⟨obj,recs,keys,after,proof,file,run,⟨v,w⟩,gives,held⟩ := one
     have same : (FrameSection.records recs).val.length = recs.val.length := by simp [FrameSection.records]
-    refine ⟨(recs,keys) :: zs,(FrameSection.records recs,keys,after,proof) :: ys,.cons ⟨?_,u,v,w⟩ a,by simp [FrameOutput.keys,b],.cons gives c,?_⟩
+    refine ⟨(recs,keys) :: zs,(FrameSection.records recs,keys,after,proof) :: ys,.cons ⟨?_,v,w⟩ a,by simp [FrameOutput.keys,b],.cons gives c,?_⟩
     · unfold parse_input
       simp only [bald_input_types.InputSectionId.impl.file,bald_input_types.FileId.index,bind_ok,file]
       have tracked : parse_tracked (σ := σ) track files resolution placements s obj p = ok (.Ok (FrameSection.records recs,keys,after,proof)) := by
@@ -160,9 +160,9 @@ theorem any_finds (linked : FrameSection.Linked σ) {files : Slice bald_input_ty
         obj.first_global.val false) (FrameAny.Is ⟨files,resolution,placements,at_.file,obj,placed,data,relas⟩)) all.toList ps ∧
       Finds (σ := σ) Held track files resolution placements p at_ ps := by
   obtain ⟨res,run,gives⟩ := FrameAny.section_exact linked reads wide little sound is small read subjects track p gnu tracks
-  rcases gives with ⟨_,_,r,m,bad⟩ | ⟨recs,keys,after,proof,n,relative,rfl,⟨ps,tells,own,rfl,rfl,left⟩,order,rel,opq,held⟩
+  rcases gives with ⟨_,_,r,m,bad⟩ | ⟨recs,keys,after,proof,n,relative,rfl,⟨ps,tells,own,rfl,rfl,left⟩,rel,opq,held⟩
   · exact absurd bad (readable is read r m)
-  refine ⟨ps,tells,obj,recs,keys,after,proof,reads.file,run,⟨order,rel.trans ?_,opq⟩,⟨rfl,own,left⟩,fun t is_ => ?_⟩
+  refine ⟨ps,tells,obj,recs,keys,after,proof,reads.file,run,⟨rel.trans ?_,opq⟩,⟨rfl,own,left⟩,fun t is_ => ?_⟩
   · refine List.any_eq_false.mpr fun part m => ?_
     obtain ⟨i,lt,rfl⟩ := List.getElem_of_mem m
     have told := (List.forall₂_iff_get.mp tells).2 i (by rw [tells.length_eq]; exact lt) lt
