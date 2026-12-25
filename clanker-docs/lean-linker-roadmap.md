@@ -2185,10 +2185,11 @@ and proves that the detailed one implies it. Then an auditor reads only the shor
 2. The detailed description implies the short one (this stream).
 
 **Now:** [the short description](short-program.md) covers static x86-64 programs, also as PIEs, from the words of the command. It accepts files of
-GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 914 lines.
+GNU ld, LLD, Bald and the Lean linker, refuses damaged ones, and its model of the kernel agrees with real processes. It reaches 993 lines.
 It is proved that it reads objects and selects files as the Lean linker does ([details](short-program.md#what-is-proved)).
-The proof that the detailed description implies it has reached all but unwind records and reading the inputs for programs at a fixed address.
-It found gaps in the detailed description, such as two copies of one string or segments that share a page. The
+For programs at a fixed address, it is proved that the detailed description implies it, from the choice of the files on
+([Short.links](short-program.md#the-output-file)). The checker tests all conditions of the proof that are about a file or its inputs.
+The proof found gaps in the detailed description, such as two copies of one string, segments that share a page, and headers that were not tied to the bytes of the file. The
 [conditions](link-claim.md#what-a-file-has-to-mean) say more now, and for each addition the tests have a file that only it refuses.
 Kevin Heavey has seen its plain words and wants the full version in this form.
 
@@ -2204,7 +2205,7 @@ indirect function with different addresses, in static Rust programs. It also fou
   Test the replacements for APX instructions, which need a newer assembler.
 - **Output with a loader.** Patterns in quotes, brackets and `extern "C++"` in version scripts, and a dynamic list together with `-Bsymbolic`. Until then no file is right for such a command.
   Check the search for a placement and the clauses against more real programs.
-- **Proofs.** Prove that the detailed description implies the short one, for each kind of output as soon as 118 has stated it.
+- **Proofs.** Prove that the detailed description implies the short one for the other kinds of output: static PIEs, then programs with a loader and shared libraries.
   Then prove that it is strict: two outputs that meet it for one command load as equivalent programs, up to [what it leaves open](short-program.md#what-it-leaves-open).
   Prove [ShortCheck](../verification/ShortCheck.lean) sound as far as the tests need it.
 - **Formats.** Where the description needs a table's contents, say which bytes encode the table instead of how to parse them, and

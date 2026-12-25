@@ -21,6 +21,19 @@ structure Contents (o : Object) (s : Nat) (d : SystemLink.Contribution) : Prop w
   stride : d.stride = o.sections[s]!.entry
   length : o.sections[s]!.zeros = false → d.data.size = d.size
 
+/-- What both read from the header of a section. -/
+structure Titled (o : Object) (s : Nat) (d : SystemLink.Contribution) : Prop where
+  name : o.sections[s]!.name = ascii d.name
+  kind : d.kind = o.sections[s]!.kind
+  flags : d.flags = o.sections[s]!.flags
+  size : d.size = o.sections[s]!.size
+
+theorem Titled.zero {o : Object} {s : Nat} {d : SystemLink.Contribution} (h : Titled o s d) : d.zero = o.sections[s]!.zeros := by
+  unfold SystemLink.Contribution.zero Section.zeros
+  rw [h.kind]
+
+theorem Contents.titled {o : Object} {s : Nat} {d : SystemLink.Contribution} (h : Contents o s d) : Titled o s d := ⟨h.name,h.kind,h.flags,h.size⟩
+
 namespace Contents
 variable {o : Object} {s : Nat} {d : SystemLink.Contribution}
 theorem writes (h : Contents o s d) : d.writes = o.sections[s]!.writes := by unfold SystemLink.Contribution.writes Section.writes; rw [h.flags]
@@ -31,7 +44,7 @@ end Contents
 
 /-- What `Case.holds` says about a section with contents. -/
 structure Stored (c : Case) (i base : Nat) (cs : List Case.Change) (p : Nat) : Prop where
-  fixed : (c.data i).writes = false → c.writable base (c.data i).size = false
+  fixed : (c.data i).writes = false → c.writable base (c.data i).size = false ∨ c.joined (c.data i) = true
   changes : c.changes base c.program.atoms[i]!.file (c.data i) = some cs
   near : c.near base (c.data i).size = some p
   copies : c.copies (c.data i) p cs = true
@@ -181,7 +194,7 @@ def LinkedAt (x : Inputs) (l : Layout) (c : Case) (base o s gap : Nat) (k : Opti
   ∃ t kind size, Refers x o r.symbol t kind ∧ Sized x o r.symbol size ∧
     let means := fun q p addend => let u := spot x t kind addend; Means x (image c) l gap u.1 kind size q u.2 p
     match k with
-    | none => means r.kind (base+r.offset) r.addend
+    | none => means r.kind (base+r.offset) r.addend ∨ Runs x (image c) l t kind (x[o]!.byteAt s) r.kind r.offset r.addend (base+r.offset)
     | some _ => ∃ e ∈ swapAt x[o]! s gap k r, let a := base+(r.offset-e.back)
         e.back ≤ r.offset ∧
         (∀ i < e.code.length, (∀ f ∈ e.field, i < f.1 ∨ f.1+4 ≤ i) → (image c).memory (a+i) = some (.byte (e.code[i]!))) ∧
@@ -193,9 +206,9 @@ def coversAt (o : Object) (s gap : Nat) (k : Option Nat) (r : Reloc) (i : Nat) :
   | some e => r.offset ≤ i+e.back ∧ i+e.back < r.offset+e.code.length
   | none => ∃ f ∈ formula r.kind, r.offset ≤ i ∧ i < r.offset+f.2.1
 
-/-- What the two descriptions know about all relocations of a section. -/
+/-- What the two descriptions know about all relocations of a section, without those of calls that go away with the access to a thread-local variable before them. -/
 def KnownAll (x : Inputs) (l : Layout) (c : Case) (base o : Nat) (d : SystemLink.Contribution) (from_ : Option Nat) (gap : Nat) : Prop :=
-  ∀ n < d.relocs.size, ∃ t kind size, Refers x o d.relocs[n]!.symbol t kind ∧ Sized x o d.relocs[n]!.symbol size ∧
+  ∀ n < d.relocs.size, Case.follows d n = false → ∃ t kind size, Refers x o d.relocs[n]!.symbol t kind ∧ Sized x o d.relocs[n]!.symbol size ∧
     Known x l c base o d from_ d.relocs[n]! t kind size gap
 
 theorem found_once {base file : Nat} {d : SystemLink.Contribution} {from_ : Option Nat} {n : Nat} {a b : Bool} {ch new : Case.Change}
@@ -221,20 +234,20 @@ theorem found_once {base file : Nat} {d : SystemLink.Contribution} {from_ : Opti
 theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : List Case.Change} (st : Stored c i base cs p)
     (file : c.program.atoms[i]!.file = o) (k : Contents x[o]! s (c.data i)) (stored : x[o]!.sections[s]!.zeros = false)
     (gaps : ∀ from_, (∀ n < (c.data i).relocs.size, anchor c o (c.data i).relocs[n]! = true →
-        ∃ acc, c.access base o (c.data i) (c.data i).relocs[n]! (c.data i).relocs[n+1]? none = some acc ∧ acc.start = from_) →
-      ((if (c.data i).code then from_.getD c.block.2 else c.block.1 : Nat) : Int)+gap = threadPointer (image c).headers ∧ KnownAll x l c base o (c.data i) from_ gap) :
+        ∃ acc, c.access base o (c.data i) (c.data i).relocs[n]! (c.data i).relocs[n+1]? none = some acc ∧ acc.start = from_) → ((∀ n < (c.data i).relocs.size, anchor c o (c.data i).relocs[n]! = false) → from_ = none) →
+      ((if (c.data i).code then from_.getD c.block.2 else c.block.1 : Nat) : Int)+gap = threadPointer (image c).headers ∧ KnownAll x l c base o (c.data i) from_ gap)
+    (single : ∀ n, n+1 < (c.data i).relocs.size → Case.follows (c.data i) (n+1) = true → (c.data i).relocs[n+1]!.code ∉ [19,20,34,35,45]) :
     ∃ pick : Nat → Option Nat,
-      (∀ n r, x[o]!.relocs[s]![n]? = some r → LinkedAt x l c base o s gap (pick n) r ∨
+      (∀ n r, x[o]!.relocs[s]![n]? = some r → Case.follows (c.data i) n = false ∧ LinkedAt x l c base o s gap (pick n) r ∨
         n ≠ 0 ∧ pick n = none ∧ ∃ q e, x[o]!.relocs[s]![n-1]? = some q ∧ swapAt x[o]! s gap (pick (n-1)) q = some e ∧ e.call = true ∧ q.offset < r.offset ∧
           r.offset+e.back < q.offset+e.code.length) ∧
       (∀ ch ∈ cs, ∃ n r, x[o]!.relocs[s]![n]? = some r ∧ LinkedAt x l c base o s gap (pick n) r ∧ ∀ j, ch.1 ≤ j ∧ j < ch.1+ch.2 → coversAt x[o]! s gap (pick n) r j) ∧
-      -- All code for descriptors is replaced, unless it is the call of another access, which it never is.
-      ∀ n r, x[o]!.relocs[s]![n]? = some r → r.kind ∈ [34,35,45] → (pick n).isSome = true ∨
-        n ≠ 0 ∧ ∃ q, x[o]!.relocs[s]![n-1]? = some q ∧ (q.kind = 19 ∨ q.kind = 20) := by
+      -- All code for descriptors is replaced.
+      ∀ n r, x[o]!.relocs[s]![n]? = some r → r.kind ∈ [34,35,45] → (pick n).isSome = true := by
   have changed := st.changes
   rw [file] at changed
-  obtain ⟨from_,anchors,skipped,zero,all,made⟩ := changes_each changed
-  obtain ⟨start,known⟩ := gaps from_ anchors
+  obtain ⟨from_,anchors,unanchored,skipped,zero,all,made⟩ := changes_each changed
+  obtain ⟨start,known⟩ := gaps from_ anchors unanchored
   generalize same : c.data i = d at *
   have old : Elf.bytes d.data = x[o]!.byteAt s := funext (k.data stored)
   have listed : ∀ {n : Nat} {r : Reloc}, x[o]!.relocs[s]![n]? = some r ↔ n < d.relocs.size ∧ r = ⟨d.relocs[n]!.offset,d.relocs[n]!.code,d.relocs[n]!.symbol,d.relocs[n]!.addend⟩ := by
@@ -245,19 +258,59 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
       simp [lt,eq_comm]
     · rw [Array.getElem?_eq_none (by omega)]
       simp [lt]
+  have before_ : ∀ {m}, m+1 < d.relocs.size → skipped (m+1) = true → skipped m = false := by
+    intro m lt no
+    cases yes : skipped m with
+    | false => rfl
+    | true =>
+      have := all m (by omega)
+      rw [ite_eq_left yes] at this
+      rw [this] at no; cases no
+  -- The relocation behind an access that takes a call is the one of the call.
+  have free : ∀ n, n < d.relocs.size → skipped n = false → Case.follows d n = false := by
+    intro n
+    induction n using Nat.strongRecOn with
+    | ind n before =>
+    cases n with
+    | zero => exact fun _ _ => rfl
+    | succ m =>
+      intro lt no
+      rw [Bool.eq_false_iff]
+      intro follows
+      have code : d.relocs[m]!.code = 19 ∨ d.relocs[m]!.code = 20 := by simpa [Case.follows] using follows
+      cases sm : skipped m with
+      | false =>
+        have here := all m (by omega)
+        rw [ite_eq_right (by simp [sm])] at here
+        obtain ⟨ch,_,found⟩ := here
+        obtain ⟨_,_,_,_,_,known⟩ := known m (by omega) (before m (by omega) (by omega) sm)
+        obtain ⟨_,_,_,_,takes⟩ := found_settled h known (anchors m (by omega)) start found
+        rw [no] at takes
+        cases takes code
+      | true =>
+        have pos : m ≠ 0 := fun e => by rw [e,zero] at sm; cases sm
+        obtain ⟨j,rfl⟩ := Nat.exists_eq_succ_of_ne_zero pos
+        have sj := before_ (by omega) sm
+        have here := all j (by omega)
+        rw [ite_eq_right (by simp [sj])] at here
+        obtain ⟨ch,_,found⟩ := here
+        obtain ⟨_,_,_,_,_,known⟩ := known j (by omega) (before j (by omega) (by omega) sj)
+        obtain ⟨_,_,next,_⟩ := found_settled h known (anchors j (by omega)) start found
+        refine single j (by omega) ?_ (by rcases code with e | e <;> simp [e])
+        simpa [Case.follows] using (next sm).1
   have settled : ∀ n, ∃ p : Option Nat, n < d.relocs.size → skipped n = false → ∃ ch ∈ cs, Found c base o d from_ n (skipped (n+1)) ch ∧
       ∃ t kind size, Refers x o d.relocs[n]!.symbol t kind ∧ Sized x o d.relocs[n]!.symbol size ∧
         Settled x l c base d d.relocs[n]! t kind size gap (skipped (n+1)) p ch ∧
         (skipped (n+1) = true → (d.relocs[n]!.code = 19 ∨ d.relocs[n]!.code = 20) ∧
           ∃ y, d.relocs[n+1]? = some y ∧ d.relocs[n]!.offset < y.offset ∧ y.offset < ch.1+ch.2) ∧
-        (d.relocs[n]!.code ∈ [34,35,45] → p.isSome = true) := by
+        (d.relocs[n]!.code ∈ [34,35,45] → p.isSome = true) ∧ (d.relocs[n]!.code = 19 ∨ d.relocs[n]!.code = 20 → skipped (n+1) = true) := by
     intro n
     by_cases both : n < d.relocs.size ∧ skipped n = false
     · obtain ⟨lt,no⟩ := both
       have here := all n lt
       rw [ite_eq_right (by simp [no])] at here
       obtain ⟨ch,mem,found⟩ := here
-      obtain ⟨t,kind,size,refers,sized,known⟩ := known n lt
+      obtain ⟨t,kind,size,refers,sized,known⟩ := known n lt (free n lt no)
       obtain ⟨p,good,next⟩ := found_settled h known (anchors n lt) start found
       exact ⟨p,fun _ _ => ⟨ch,mem,found,t,kind,size,refers,sized,good,next⟩⟩
     · exact ⟨none,fun lt no => absurd ⟨lt,no⟩ both⟩
@@ -276,23 +329,15 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
     rw [picked lt no]
     refine ⟨t,kind,size,refers,sized,?_⟩
     cases eq : choice n with
-    | none => rw [eq] at good; exact good.2.2
+    | none => rw [eq] at good; exact good.2.2.imp id fun a => by rw [← old]; exact a
     | some q =>
       rw [eq] at good
       obtain ⟨e,at_,back,_,_,bytes,field⟩ := good
       exact ⟨e,(swap rfl).symm.trans at_,back,bytes,field⟩
-  have before_ : ∀ {m}, m+1 < d.relocs.size → skipped (m+1) = true → skipped m = false := by
-    intro m lt no
-    cases yes : skipped m with
-    | false => rfl
-    | true =>
-      have := all m (by omega)
-      rw [ite_eq_left yes] at this
-      rw [this] at no; cases no
   refine ⟨pick,fun n r at_ => ?_,fun ch mem => ?_,fun n r at_ which => ?_⟩
   · obtain ⟨lt,rfl⟩ := listed.mp at_
     cases no : skipped n with
-    | false => exact .inl (linked n lt no)
+    | false => exact .inl ⟨free n lt no,linked n lt no⟩
     | true =>
       right
       have pos : n ≠ 0 := fun e => by rw [e,zero] at no; cases no
@@ -333,13 +378,17 @@ theorem stored_links (h : Fixed c first last) {i base p o s gap : Nat} {cs : Lis
     | false =>
       obtain ⟨_,_,_,_,_,_,_,_,_,_,some_⟩ := settled n lt no
       rw [picked lt no]
-      exact .inl (some_ which)
+      exact some_.1 which
     | true =>
-      right
+      exfalso
       have pos : n ≠ 0 := fun e => by rw [e,zero] at no; cases no
       obtain ⟨m,rfl⟩ := Nat.exists_eq_succ_of_ne_zero pos
       obtain ⟨_,_,_,_,_,_,_,_,_,next,_⟩ := settled m (by omega) (before_ lt no)
-      exact ⟨pos,_,listed.mpr ⟨by omega,rfl⟩,(next no).1⟩
+      refine single m lt ?_ ?_
+      · simpa [Case.follows] using (next no).1
+      · change d.relocs[m+1]!.code ∈ [34,35,45] at which
+        simp only [List.mem_cons,List.not_mem_nil,or_false] at which ⊢
+        omega
 
 /-! ## The clauses of `Program` for one section -/
 
@@ -365,6 +414,8 @@ structure Whole (x : Inputs) (l : Layout) (c : Case) (q : Nat × Nat) (i : Nat) 
   frames : (x.at_ q).frames = false
   place : ∀ j, l.place q.1 q.2 j = l.start q+j
   omits : ∀ j, l.omits q.1 q.2 j = false
+  /-- Both see the same sections that linkers join. This is about the inputs only. -/
+  joins : c.joined (c.data i) = true → Joins x (x.at_ q)
 
 namespace Whole
 variable {q : Nat × Nat} {i : Nat}
@@ -393,9 +444,9 @@ theorem stored (h : Fixed c first last) (w : Whole x l c q i) (some_ : (x.at_ q)
   holds_stored h w.holds (by rw [w.size]; exact some_) (by rw [w.zero]; exact zeros)
 
 /-- The program can do with the bytes what the section asks for, and no more. -/
-theorem allowed (h : Fixed c first last) (w : Whole x l c q i) (split : ∀ g ∈ loads c.bytes, g.flags &&& 3 ≠ 3) :
+theorem allowed (h : Fixed c first last) (w : Whole x l c q i) (split : ∀ g ∈ loads c.bytes, g.size ≠ 0 → g.flags &&& 3 ≠ 3) :
     ¬((x.at_ q).threads = true ∧ (x.at_ q).zeros = true) → ∀ j < (x.at_ q).size, l.omits q.1 q.2 j = false → let f := (image c).access (l.place q.1 q.2 j)
-      f &&& 4 = 4 ∧ ((x.at_ q).writes = true → f &&& 2 = 2) ∧ (f &&& 2 = 2 → (x.at_ q).writes = true ∨ (x.at_ q).zeros = true) ∧
+      f &&& 4 = 4 ∧ ((x.at_ q).writes = true → f &&& 2 = 2) ∧ (f &&& 2 = 2 → (x.at_ q).writes = true ∨ (x.at_ q).zeros = true ∨ Joins x (x.at_ q)) ∧
         ((x.at_ q).code = true → f &&& 1 = 1) ∧ ((x.at_ q).writes = true → f &&& 1 = 0) := by
   intro plain j lt _
   have some_ : (c.data i).size ≠ 0 := by rw [w.size]; omega
@@ -412,10 +463,10 @@ theorem allowed (h : Fixed c first last) (w : Whole x l c q i) (split : ∀ g �
     exact access_header h.loads mem (by omega) (by omega)
   rw [at_]
   dsimp only
-  have closed : (x.at_ q).writes = false → (x.at_ q).zeros = false → g.flags &&& 2 = 0 := by
-    intro reads zeros
+  have closed : ¬Joins x (x.at_ q) → (x.at_ q).writes = false → (x.at_ q).zeros = false → g.flags &&& 2 = 0 := by
+    intro apart reads zeros
     obtain ⟨_,_,st⟩ := w.stored h (by rw [← w.size]; exact some_) zeros
-    have fixed := st.fixed (by rw [w.writes]; exact reads)
+    have fixed := (st.fixed (by rw [w.writes]; exact reads)).resolve_right fun j => apart (w.joins j)
     unfold Case.writable at fixed
     rw [h.reads.access,List.any_map,List.any_eq_false] at fixed
     have := fixed g (mem_loads.mp mem).1
@@ -423,7 +474,7 @@ theorem allowed (h : Fixed c first last) (w : Whole x l c q i) (split : ∀ g �
     have inside : (decide (g.address < l.start q+(x.at_ q).size) && decide (l.start q < g.address+g.size)) = true := by simp; omega
     simp only [Bool.and_assoc,inside,Bool.and_true] at this
     simpa using this
-  have no := split g mem
+  have no := split g mem (by omega)
   -- Only the three lowest bits matter.
   have mask : ∀ m, 7 &&& m = m → g.flags &&& m = (g.flags % 8) &&& m := fun m eq => by
     rw [show g.flags % 8 = g.flags &&& 7 from (Nat.and_two_pow_sub_one_eq_mod g.flags 3).symm,Nat.and_assoc,eq]
@@ -432,18 +483,22 @@ theorem allowed (h : Fixed c first last) (w : Whole x l c q i) (split : ∀ g �
   rw [mask _ (by cases (x.at_ q).writes <;> cases (x.at_ q).code <;> decide)] at flags
   rw [mask 2 (by decide)] at closed
   have small : g.flags % 8 < 8 := Nat.mod_lt _ (by decide)
-  exact flag_bits _ _ _ _ small flags closed no
+  by_cases together : Joins x (x.at_ q)
+  · obtain ⟨a,b,_,d,e⟩ := flag_bits _ _ true _ small flags (fun _ no => by cases no) no
+    exact ⟨a,b,fun _ => .inr (.inr together),d,e⟩
+  · obtain ⟨a,b,z,d,e⟩ := flag_bits _ _ _ _ small flags (closed together) no
+    exact ⟨a,b,fun yes => (z yes).imp id .inl,d,e⟩
 
 /-- What `stored_links` says, for the replacements of the layout. -/
-def Sound (x : Inputs) (l : Layout) (c : Case) (q : Nat × Nat) (cs : List Case.Change) : Prop :=
+def Sound (x : Inputs) (l : Layout) (c : Case) (q : Nat × Nat) (i : Nat) (cs : List Case.Change) : Prop :=
   let o := q.1; let s := q.2; let pick := l.changed o s; let gap := l.gap o s
-  (∀ n r, x[o]!.relocs[s]![n]? = some r → LinkedAt x l c (l.start q) o s gap (pick n) r ∨
+  (∀ n r, x[o]!.relocs[s]![n]? = some r → Case.follows (c.data i) n = false ∧ LinkedAt x l c (l.start q) o s gap (pick n) r ∨
     n ≠ 0 ∧ pick n = none ∧ ∃ q e, x[o]!.relocs[s]![n-1]? = some q ∧ swapAt x[o]! s gap (pick (n-1)) q = some e ∧ e.call = true ∧ q.offset < r.offset ∧
       r.offset+e.back < q.offset+e.code.length) ∧
   ∀ ch ∈ cs, ∃ n r, x[o]!.relocs[s]![n]? = some r ∧ LinkedAt x l c (l.start q) o s gap (pick n) r ∧
     ∀ j, ch.1 ≤ j ∧ j < ch.1+ch.2 → coversAt x[o]! s gap (pick n) r j
 
-theorem copied (h : Fixed c first last) (w : Whole x l c q i) (sound : ∀ cs p, Stored c i (l.start q) cs p → Sound x l c q cs) :
+theorem copied (h : Fixed c first last) (w : Whole x l c q i) (sound : ∀ cs p, Stored c i (l.start q) cs p → Sound x l c q i cs) :
     ¬((x.at_ q).threads = true ∧ (x.at_ q).zeros = true) → ∀ j < (x.at_ q).size, l.omits q.1 q.2 j = false → ¬l.relocated x q.1 q.2 j →
       (image c).memory (l.place q.1 q.2 j) = some (.byte (if (x.at_ q).zeros then 0 else x[q.1]!.byteAt q.2 j)) := by
   intro plain j lt _ out
@@ -470,15 +525,15 @@ theorem copied (h : Fixed c first last) (w : Whole x l c q i) (sound : ∀ cs p,
       rw [← change_at at_] at this
       exact this
 
-theorem linked (w : Whole x l c q i) {cs : List Case.Change} (sound : Sound x l c q cs)
-    (has : ∀ (n : Nat) (r : Reloc) (t : Target) (kind : Nat), x[q.1]!.relocs[q.2]![n]? = some r → Refers x q.1 r.symbol t kind → l.Has x (image c) (spot x t kind r.addend).1) :
+theorem linked (w : Whole x l c q i) {cs : List Case.Change} (sound : Sound x l c q i cs)
+    (has : ∀ (n : Nat) (r : Reloc) (t : Target) (kind : Nat), x[q.1]!.relocs[q.2]![n]? = some r → Case.follows (c.data i) n = false → Refers x q.1 r.symbol t kind → l.Has x (image c) (spot x t kind r.addend).1) :
     ∀ r ∈ x[q.1]!.relocs[q.2]!.zipIdx, l.omits q.1 q.2 r.1.offset = true ∨ Linked x (image c) l q.1 q.2 r.2 r.1 := by
   intro ⟨r,n⟩ mem
   have at_ := List.mem_zipIdx_iff_getElem?.mp mem
   right
-  rcases sound.1 n r at_ with ⟨t,kind,size,refers,sized,means⟩ | ⟨pos,_,r',e,before,swap,call,low,high⟩
+  rcases sound.1 n r at_ with ⟨free,t,kind,size,refers,sized,means⟩ | ⟨pos,_,r',e,before,swap,call,low,high⟩
   · right
-    refine ⟨t,kind,size,refers,sized,has n r t kind at_ refers,?_⟩
+    refine ⟨t,kind,size,refers,sized,has n r t kind at_ free refers,?_⟩
     dsimp only at means ⊢
     cases eq : l.changed q.1 q.2 n with
     | none => rw [eq] at means; rw [w.place]; exact means
