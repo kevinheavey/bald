@@ -7,16 +7,11 @@ open SystemLink (View Key Place)
 open SystemLink.Meaning
 open Relr
 
-variable {c : Case} {first last : Nat} {x : Inputs} {l : Layout}
+variable {c : Case} {β : Nat} {x : Inputs} {l : Layout}
 
 /-- The section of a record without the flag for code, since nothing in a record is an instruction. -/
 abbrev plainly (d : SystemLink.Contribution) (r : SystemLink.Frames.Record) : SystemLink.Contribution :=
   {d with flags := d.flags &&& (0xffffffff-4), data := d.data.extract r.start (r.start+r.size)}
-
-/-- A part of some stored bytes is at the same distance in the file. -/
-theorem near_part {a n p d m : Nat} (near : c.near a n = some p) (fits : d+m ≤ n) (some_ : 0 < m) : c.near (a+d) m = some (p+d) := by
-  unfold Case.near View.offset at near ⊢
-  exact Mapping.mapRange_subrange c.file.read.layout near d m (by omega) fits
 
 theorem near_number {a n p d m v : Nat} (near : c.near a n = some p) (fits : d+m ≤ n) (some_ : 0 < m) (read : c.number (a+d) m = some v) : v = num c.bytes (p+d) m := by
   unfold Case.number at read
@@ -37,7 +32,7 @@ structure Recorded (c : Case) (i : Nat) (r : SystemLink.Frames.Record) (at_ size
   added : ∀ q, r.size ≤ q → q < size → Elf.bytes c.bytes (p+q) = 0
   removed : ∀ q, size ≤ q → q < r.size → Elf.bytes (c.data i).data (r.start+q) = 0
 
-theorem mapM_back {f : α → Option β} : ∀ {xs : List α} {ys : List β}, xs.mapM f = some ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = some y := by
+theorem mapM_back {f : α → Option γ} : ∀ {xs : List α} {ys : List γ}, xs.mapM f = some ys → ∀ y ∈ ys, ∃ x ∈ xs, f x = some y := by
   intro xs
   induction xs with
   | nil => intro ys e y mem; cases e; cases mem
@@ -322,12 +317,12 @@ theorem kept (w : Laid x l c q i rs at_) {j : Nat} (some_ : (x.at_ q).size ≠ 0
   · have := (w.rest j fun r mr => Nat.le_trans (ends r mr) (by omega)).2 some_
     rw [this] at no; cases no
 
-theorem _root_.Short.Recorded.still (h : Fixed c first last) {r : SystemLink.Frames.Record} {a size p : Nat} {cs : List Case.Change} (rec_ : Recorded c i r a size p cs) :
+theorem _root_.Short.Recorded.still (h : Alone c β) {r : SystemLink.Frames.Record} {a size p : Nat} {cs : List Case.Change} (rec_ : Recorded c i r a size p cs) :
     Still c.view a size := h.constant_still rec_.solid rec_.near (Nat.le_refl _) (by have := rec_.long; omega)
 
 /-- The program can read the records and do nothing else with them. -/
-theorem allowed (h : Fixed c first last) (w : Laid x l c q i rs at_) : ∀ j < (x.at_ q).size, l.omits q.1 q.2 j = false →
-    let f := (image c).access (l.place q.1 q.2 j)
+theorem allowed (h : Alone c β) (w : Laid x l c q i rs at_) : ∀ j < (x.at_ q).size, l.omits q.1 q.2 j = false →
+    let f := (image c β).access (l.place q.1 q.2 j)
     f &&& 4 = 4 ∧ ((x.at_ q).writes = true → f &&& 2 = 2) ∧ (f &&& 2 = 2 → (x.at_ q).writes = true ∨ (x.at_ q).zeros = true ∨ Joins x (x.at_ q)) ∧
       ((x.at_ q).code = true → f &&& 1 = 1) ∧ ((x.at_ q).writes = true → f &&& 1 = 0) := by
   intro j lt no
@@ -342,11 +337,11 @@ def Named (x : Inputs) (c : Case) (common : Nat × Nat → Option Name) (q : Nat
     (∀ rule, SystemLink.X86.rule s.code = some rule → rule.width = width) ∧ Refer x c common q.1 d s width t kind size
 
 /-- A relocation of a record leads to its definition, in the record at `a`. -/
-theorem linked_at (h : Fixed c first last) (w : Laid x l c q i rs at_) {common : Nat × Nat → Option Name} (ad : Addressed x l c common)
+theorem linked_at (h : Alone c β) (w : Laid x l c q i rs at_) {common : Nat × Nat → Option Name} (ad : Addressed x l c common)
     (named : Named x c common q (c.data i)) (alone : ∀ s, c.foreign s = true → l.Quiet x s) {r : SystemLink.Frames.Record} (mr : r ∈ rs) {a : Nat} {s : SystemLink.Reloc} (ms : s ∈ r.relocs.toList) {rule : SystemLink.Rule} {ch : Case.Change}
     (known : SystemLink.X86.rule s.code = some rule) (ok : c.field a c.program.atoms[i]!.file (plainly (c.data i) r) {s with offset := s.offset-r.start} rule = some ch) (gap : Nat) :
     ch = (s.offset-r.start,rule.width) ∧ (∃ f range, formula s.code = some (f,rule.width,range)) ∧ ∃ t kind size, Refers x q.1 s.symbol t kind ∧ Sized x q.1 s.symbol size ∧
-      Means x (image c) l gap (spot x t kind s.addend).1 kind size s.code (spot x t kind s.addend).2 (a+(s.offset-r.start)) := by
+      Means x (running c β) (l.shift β) gap (spot x t kind s.addend).1 kind size s.code (spot x t kind s.addend).2 (β+(a+(s.offset-r.start))) := by
   obtain ⟨md,low,high⟩ := w.alike.inside r mr s ms
   obtain ⟨t,kind,size',width,refers,sized,widths,refer⟩ := named s md
   have code := w.alike.codes s md
@@ -357,17 +352,18 @@ theorem linked_at (h : Fixed c first last) (w : Laid x l c q i rs at_) {common :
     rfl
   -- The relocation counts from the record, and nothing in the record is an instruction.
   have refer' : Refer x c common q.1 (plainly (c.data i) r) {s with offset := s.offset-r.start} width t kind size' :=
-    ⟨refer.inside,refer.meets,refer.sort_,refer.function,refer.extent,fun _ _ => by unfold calling; rw [plain]; simp,refer.slot,(fun _ yes => by rw [plain] at yes; cases yes),refer.positive⟩
+    ⟨refer.inside,refer.meets,refer.sort_,refer.function,refer.extent,fun _ _ => by unfold calling; rw [plain]; simp,
+      (fun gone no => by have := (refer.vain gone no).1; simp only [List.mem_cons,List.not_mem_nil,or_false] at code this; omega),refer.slot,(fun _ yes => by rw [plain] at yes; cases yes),refer.positive,refer.small⟩
   have quiet : ∀ g, slotAt c a q.1 (plainly (c.data i) r) {s with offset := s.offset-r.start} = some g → l.Quiet x g := by
     intro g yes
     unfold slotAt at yes
     simp only [List.mem_cons,List.not_mem_nil,or_false] at code
     rcases code with e | e | e | e <;> rw [e] at yes <;> cases yes
-  have agree := agrees h ad refer' quiet alone
+  have agree := agrees h ad refer' (fun which => by simp only [List.mem_cons,List.not_mem_nil,or_false] at code which; omega) quiet alone
   rw [w.file] at ok
   have width_ := widths rule known
   subst width_
-  have fin : ch = (s.offset-r.start,rule.width) ∧ Right x l c a {s with offset := s.offset-r.start} t kind size' gap ∧ ∃ f range, formula s.code = some (f,rule.width,range) := by
+  have fin : ch = (s.offset-r.start,rule.width) ∧ Right x l β c a {s with offset := s.offset-r.start} t kind size' gap ∧ ∃ f range, formula s.code = some (f,rule.width,range) := by
     simp only [List.mem_cons,List.not_mem_nil,or_false] at code
     rcases code with e | e | e | e <;> rw [e] at known <;> cases known
     · obtain ⟨b,z⟩ := pointer_right (gap := gap) h agree (by dsimp only; rw [e]; rfl) ok
@@ -381,10 +377,10 @@ theorem linked_at (h : Fixed c first last) (w : Laid x l c q i rs at_) {common :
   exact ⟨fin.1,fin.2.2,t,kind,size',refers,sized,fin.2.1⟩
 
 /-- The bytes of a record are those of the input, or belong to a relocation or to the start of the record. -/
-theorem copied (h : Fixed c first last) (w : Laid x l c q i rs at_) {common : Nat × Nat → Option Name} (ad : Addressed x l c common)
+theorem copied (h : Alone c β) (w : Laid x l c q i rs at_) {common : Nat × Nat → Option Name} (ad : Addressed x l c common)
     (named : Named x c common q (c.data i)) (alone : ∀ s, c.foreign s = true → l.Quiet x s) :
     ∀ j < (x.at_ q).size, l.omits q.1 q.2 j = false → ¬l.relocated x q.1 q.2 j →
-      (image c).memory (l.place q.1 q.2 j) = some (.byte (if (x.at_ q).zeros then 0 else x[q.1]!.byteAt q.2 j)) := by
+      (image c β).memory (l.place q.1 q.2 j) = some (.byte (if (x.at_ q).zeros then 0 else x[q.1]!.byteAt q.2 j)) := by
   intro j _ no out
   obtain ⟨r,mr,a,size,p,cs,low,high,found,rec_,inside,place⟩ := w.kept (by omega) no
   obtain ⟨f,mf,start,stop,shared⟩ := w.alike.there r mr
@@ -437,10 +433,10 @@ theorem copied (h : Fixed c first last) (w : Laid x l c q i rs at_) {common : Na
     exact parts _ (by omega)
 
 /-- Every reference in the records that are there leads to its definition. -/
-theorem linked (h : Fixed c first last) (w : Laid x l c q i rs at_) {common : Nat × Nat → Option Name} (ad : Addressed x l c common)
+theorem linked (h : Alone c β) (w : Laid x l c q i rs at_) {common : Nat × Nat → Option Name} (ad : Addressed x l c common)
     (named : Named x c common q (c.data i)) (alone : ∀ s, c.foreign s = true → l.Quiet x s)
-    (has : ∀ s ∈ (c.data i).relocs, ∀ t kind, Refers x q.1 s.symbol t kind → l.omits q.1 q.2 s.offset = false → l.Has x (image c) (spot x t kind s.addend).1) :
-    ∀ r ∈ x[q.1]!.relocs[q.2]!.zipIdx, l.omits q.1 q.2 r.1.offset = true ∨ Linked x (image c) l q.1 q.2 r.2 r.1 := by
+    (has : ∀ s ∈ (c.data i).relocs, ∀ t kind, Refers x q.1 s.symbol t kind → l.omits q.1 q.2 s.offset = false → (l.shift β).Has x (running c β) (spot x t kind s.addend).1) :
+    ∀ r ∈ x[q.1]!.relocs[q.2]!.zipIdx, l.omits q.1 q.2 r.1.offset = true ∨ Linked x (running c β) (l.shift β) q.1 q.2 r.2 r.1 := by
   intro ⟨r',n⟩ mem
   have listed := List.mem_zipIdx_iff_getElem?.mp mem
   rw [w.alike.same.relocs] at listed
@@ -471,19 +467,19 @@ theorem linked (h : Fixed c first last) (w : Laid x l c q i rs at_) {common : Na
     obtain ⟨_,_,t,kind,size',refers,sized,means⟩ := w.linked_at h ad named alone mr ms' known ok (l.gap q.1 q.2)
     refine .inr ⟨t,kind,size',refers,sized,has s ms t kind refers no,?_⟩
     dsimp only
-    rw [w.changed]
+    rw [show (l.shift β).changed q.1 q.2 n = none from w.changed ..]
     dsimp only
-    rw [place]
+    rw [show (l.shift β).place q.1 q.2 s.offset = β+(a+(s.offset-r.start)) from congrArg (β+·) place]
     exact .inl means
 
 /-- A record can lose or get padding at its end. Its length says so, and it has the distance back to its shared record. -/
-theorem recorded (h : Fixed c first last) (w : Laid x l c q i rs at_) : ∀ f ∈ (x.at_ q).records x[q.1]!, l.omits q.1 q.2 f.start = false →
+theorem recorded (h : Alone c β) (w : Laid x l c q i rs at_) : ∀ f ∈ (x.at_ q).records x[q.1]!, l.omits q.1 q.2 f.start = false →
     let p := l.place q.1 q.2 f.start
-    ∃ stop, f.start+8 ≤ stop ∧ (image c).memory.number p 4 = some (stop-f.start-4) ∧
-      (∀ i, f.stop ≤ i → i < stop → (image c).memory (p+(i-f.start)) = some (.byte 0)) ∧
+    ∃ stop, f.start+8 ≤ stop ∧ (image c β).memory.number p 4 = some (stop-f.start-4) ∧
+      (∀ i, f.stop ≤ i → i < stop → (image c β).memory (p+(i-f.start)) = some (.byte 0)) ∧
       (∀ i, f.start ≤ i → i < f.stop → l.omits q.1 q.2 i = decide (stop ≤ i) ∧
         (stop ≤ i → byte x[q.1]!.bytes ((x.at_ q).offset+i) = 0)) ∧
-      ∀ s ∈ f.shared, l.omits q.1 q.2 s = false ∧ (image c).memory.holds (p+4) 4 .unsigned ((p+4 : Int)-l.place q.1 q.2 s) := by
+      ∀ s ∈ f.shared, l.omits q.1 q.2 s = false ∧ (image c β).memory.holds (p+4) 4 .unsigned ((p+4 : Int)-l.place q.1 q.2 s) := by
   intro f mf no
   dsimp only
   obtain ⟨r,mr,start,stop,shared⟩ := w.alike.back f mf
@@ -504,7 +500,7 @@ theorem recorded (h : Fixed c first last) (w : Laid x l c q i rs at_) : ∀ f �
   rw [place]
   refine ⟨r.start+size,by omega,?_,?_,?_,?_⟩
   · rw [show r.start+size-r.start-4 = size-4 by omega]
-    exact h.number rec_.length (Fixed.still_part (d := 0) still (by omega))
+    exact h.number rec_.length (Alone.still_part (d := 0) still (by omega))
   · intro j low high
     rw [h.byte_there rec_.near still (by omega),← byte_eq,rec_.added _ (by omega) (by omega)]
   · intro j low high
@@ -531,8 +527,8 @@ theorem recorded (h : Fixed c first last) (w : Laid x l c q i rs at_) : ∀ f �
     rw [Option.any_some,rec'.length] at omits'
     refine ⟨by rw [omits']; simp; omega,?_⟩
     rw [place',Option.getD_some,Nat.add_zero]
-    have here := h.number read (Fixed.still_part (d := 4) still (by omega))
-    refine holds_unsigned (number_small image_small here) here (.inr (.inr rfl)) ?_
+    have here := h.number read (Alone.still_part (d := 4) still (by omega))
+    refine holds_unsigned (number_small near_small here) here (.inr (.inr rfl)) ?_
     omega
 
 end Laid
