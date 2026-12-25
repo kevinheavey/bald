@@ -68,6 +68,13 @@ void _start(void) {
 }
 """
 
+# Each function has an unwind header of its own, as `ld.lld -r` leaves them. A linker keeps one, so the last records come to lower addresses than
+# their offsets in this file.
+HEADERS = ".text\n.globl entry\nentry: ret\n" + "".join(f"""
+.text\n.L{n}: ret\n.section .eh_frame,"a",@unwind
+0: .long 20, 0\n.byte 1\n.string "zR"\n.uleb128 1\n.sleb128 -8\n.byte 16\n.uleb128 1\n.byte 27, 12, 7, 8, 144, 1, 0, 0
+.long 20, .-0b, .L{n}-., 1, 0, 0""" for n in range(1000)) + '\n.section .note.GNU-stack,"",@progbits\n'
+
 
 def cases():
     """A name, sources, flags for the compiler and flags for the link."""
@@ -91,6 +98,7 @@ def cases():
     for mode in ("dynamic", "pie"):
         yield f"large-{mode}", {"main.c": system_link.SORT, "work.c": system_link.WORK}, ["-mcmodel=large"], [*MODES[mode], "-lm", "-pthread"]
     yield "twins-static", {"twins.c": TWINS}, ["-O1", "-fno-pie", "-fcf-protection=none", "-fno-asynchronous-unwind-tables"], ["-static", "-nostdlib"]
+    yield "headers", {"headers.s": HEADERS}, [], ["-shared", "-nostdlib", "-Wl,--eh-frame-hdr"]
     yield "provider", {"provider.c": system_link.PROVIDER}, ["-fPIC"], ["-shared", "-Wl,-soname,libprovider.so"]
 
 
