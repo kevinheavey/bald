@@ -454,6 +454,28 @@ def Facts.Reaches (g : Facts K) (s t : Sec K) : Prop := Relation.ReflTransGen (f
 /-- The key is that of the owner, and the object has a record. -/
 def Facts.Own (g : Facts K) (s : Sec K) : Prop := s.2.1 = g.owner s.1 ∧ g.owner s.1 ≠ core.num.U32.MAX
 
+/-- The search can meet this object: it has the start, or is listed for some name. -/
+def Facts.Met (g : Facts K) (start : Sec K) (k : K) : Prop := k = start.1 ∨ ∃ n, k ∈ g.naming n
+
+/-- The owner tells apart the objects that the search can meet. It need not do so for every key: Bald has two spellings of
+the path of a codegen unit, and one owner for both. -/
+def Facts.Apart (g : Facts K) (start : Sec K) : Prop :=
+  ∀ a b, g.Met start a → g.Met start b → g.owner a = g.owner b → g.owner a ≠ core.num.U32.MAX → a = b
+
+private theorem met_reach (g : Facts K) (start c : Sec K) (reach : g.Reaches start c) : g.Met start c.1 := by
+  induction reach with
+  | refl => exact .inl rfl
+  | tail _ mem ih =>
+    rcases List.mem_append.mp mem with mem | mem
+    · obtain ⟨a,_,rfl⟩ := List.mem_map.mp mem; exact ih
+    · obtain ⟨n,_,mem⟩ := List.mem_flatMap.mp mem
+      obtain ⟨k,listed,mem⟩ := List.mem_flatMap.mp mem
+      unfold Facts.other at mem
+      split at mem
+      · cases mem
+      · obtain ⟨a,_,rfl⟩ := List.mem_map.mp mem
+        exact .inr ⟨_,listed⟩
+
 private theorem own_caller (g : Facts K) (s c : Sec K) (own : g.Own s) (mem : c ∈ g.callers s) : g.Own c := by
   rcases List.mem_append.mp mem with mem | mem
   · obtain ⟨a,_,rfl⟩ := List.mem_map.mp mem; exact own
@@ -487,29 +509,30 @@ structure Search (g : Facts K) (start : Sec K) (most : Nat) (pending done : List
 
 /-- Without pending sections, nothing that was found is kept. -/
 private theorem finished (g : Facts K) (start : Sec K) (most : Nat) (pending done : List (Sec K)) (search : Search g start most pending done)
-    (own : g.Own start) (tell : ∀ a b, g.owner a = g.owner b → g.owner a ≠ core.num.U32.MAX → a = b)
+    (own : g.Own start) (tell : g.Apart start)
     (all : ∀ s ∈ pending, pair s ∈ done.map pair) : ¬ g.Kept start := by
   have settle (p : Std.U32 × Std.Usize) (mem : p ∈ (pending ++ done).map pair) : p ∈ done.map pair := by
     obtain ⟨s,inside,rfl⟩ := List.mem_map.mp mem
     rcases List.mem_append.mp inside with mem | mem
     · exact all s mem
     · exact List.mem_map_of_mem mem
-  have visited (s : Sec K) (own : g.Own s) (mem : pair s ∈ done.map pair) : s ∈ done := by
+  have visited (s : Sec K) (reach : g.Reaches start s) (mem : pair s ∈ done.map pair) : s ∈ done := by
     obtain ⟨x,mem,e⟩ := List.mem_map.mp mem
-    have ownX := own_reach g start x ‹_› (search.found x (List.mem_append_right _ mem))
+    have reachX := search.found x (List.mem_append_right _ mem)
+    have ownX := own_reach g start x own reachX
+    have own := own_reach g start s own reach
     have e : x.2 = s.2 := e
-    have key : x.1 = s.1 := tell _ _ (by rw [← ownX.1,← own.1,e]) ownX.2
+    have key : x.1 = s.1 := tell _ _ (met_reach g start x reachX) (met_reach g start s reach) (by rw [← ownX.1,← own.1,e]) ownX.2
     have : x = s := Prod.ext key e
     exact this ▸ mem
-  have dead (s : Sec K) (kept : g.Kept s) : g.Own s → s ∈ done → False := by
+  have dead (s : Sec K) (kept : g.Kept s) : s ∈ done → False := by
     induction kept with
-    | used mem hit => intro _ inside; rw [(search.idle _ inside).1 _ mem] at hit; cases hit
-    | intact mem hit => intro _ inside; rw [(search.idle _ inside).2 _ mem] at hit; cases hit
+    | used mem hit => intro inside; rw [(search.idle _ inside).1 _ mem] at hit; cases hit
+    | intact mem hit => intro inside; rw [(search.idle _ inside).2 _ mem] at hit; cases hit
     | through mem _ ih =>
-      intro own inside
-      have ownC := own_caller g _ _ own mem
-      exact ih ownC (visited _ ownC (settle _ (search.next _ inside _ mem)))
-  exact fun kept => dead start kept own (visited start own (settle _ search.start))
+      intro inside
+      exact ih (visited _ ((search.found _ (List.mem_append_right _ inside)).tail mem) (settle _ (search.next _ inside _ mem)))
+  exact fun kept => dead start kept (visited start .refl (settle _ search.start))
 
 /-- What the walk may answer about `start`. It gives up only if an object cannot be read, or at the 257th section. -/
 def Answers (refs : References T K) (g : Facts K) (start : Sec K) : core.result.Result Bool Incomplete → Prop
@@ -518,7 +541,7 @@ def Answers (refs : References T K) (g : Facts K) (start : Sec K) : core.result.
 
 private theorem walked (g : Facts K) (asks : Asks refs g) (ask : Questions Used Naming Recorded Holds)
     (tells : Tells eq_ usedFn namingFn ownerFn holdsFn ask g) (first : Remembers firstFn seen) (start : Sec K) (own : g.Own start)
-    (tell : ∀ a b, g.owner a = g.owner b → g.owner a ≠ core.num.U32.MAX → a = b) (most : Nat) (few : ∀ s, (g.callers s).length ≤ most)
+    (tell : g.Apart start) (most : Nat) (few : ∀ s, (g.callers s).length ≤ most)
     (fits : 1 + 256 * most ≤ Std.Usize.max) (n : Nat) :
     ∀ (f : Frontier K) (t : T) (m : F) (done : List (Sec K)), f.remaining.val = n → done.length + n = 256 →
       (∀ q, q ∈ seen m ↔ q ∈ done.map pair) → Search g start most f.pending.val done →
@@ -620,7 +643,7 @@ private theorem walked (g : Facts K) (asks : Asks refs g) (ask : Questions Used 
 many sections refer to one, so that the pending ones fit in memory. -/
 theorem walk_exact (g : Facts K) (asks : Asks refs g) (ask : Questions Used Naming Recorded Holds)
     (tells : Tells eq_ usedFn namingFn ownerFn holdsFn ask g) (first : Remembers firstFn seen) (start : Sec K) (own : g.Own start)
-    (tell : ∀ a b, g.owner a = g.owner b → g.owner a ≠ core.num.U32.MAX → a = b) (most : Nat) (few : ∀ s, (g.callers s).length ≤ most)
+    (tell : g.Apart start) (most : Nat) (few : ∀ s, (g.callers s).length ≤ most)
     (fits : 1 + 256 * most ≤ Std.Usize.max) (t : T) (m : F) (fresh : seen m = []) :
     ∃ r t', walk cp eq_ refs usedFn namingFn ownerFn holdsFn firstFn start t ask m = ok (r,t') ∧ Answers refs g start r := by
   obtain ⟨f,made,alone,budget⟩ : ∃ f, Frontier.new cp eq_ start = ok f ∧ f.pending.val = [start] ∧ f.remaining.val = 256 := by

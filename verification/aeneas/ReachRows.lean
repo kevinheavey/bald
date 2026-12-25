@@ -43,8 +43,10 @@ theorem in_section_ok (s : bald_elf_replace_elf.Symbol) : bald_elf_replace_elf.S
 theorem edge_exact {N T1 T2 T3 : Type} (copy : core.marker.Copy N) (l : core.ops.function.FnOnce T1 Std.Usize (Option N))
     (g : core.ops.function.FnOnce T2 Std.Usize (Option N)) (a : core.ops.function.FnMut T3 N Unit)
     (row : bald_elf_replace_elf.Rela) (symbols : Slice bald_elf_replace_elf.Symbol) (t1 : T1) (t2 : T2) (ask : T3)
-    (local_ : Nat → Option N) (global : Nat → Option N) (hl : ∀ i, l.call_once t1 i = ok (local_ i.val))
-    (hg : ∀ i, g.call_once t2 i = ok (global i.val)) :
+    (local_ : Nat → Option N) (global : Nat → Option N) (hl : ∀ s, symbols.val[row.sym.val]? = some s → s.info.val / 16 = 0 → 0 < s.shndx.val ∧ s.shndx.val < 0xff00 →
+      ∀ i : Std.Usize, i.val = s.shndx.val → l.call_once t1 i = ok (local_ i.val))
+    (hg : ∀ s, symbols.val[row.sym.val]? = some s → s.info.val / 16 ≠ 0 →
+      ∀ i : Std.Usize, i.val = row.sym.val → g.call_once t2 i = ok (global i.val)) :
     input.edge copy l g a row symbols t1 t2 ask =
       match target row.kind.val symbols.val[row.sym.val]? local_ (global row.sym.val) with
       | none => ok (none,ask)
@@ -70,11 +72,13 @@ theorem edge_exact {N T1 T2 T3 : Type} (copy : core.marker.Copy N) (l : core.ops
     all_goals
     refine (Straight.pass (x := true) rfl _).trans ?_
     simp only [bind_ok,ite_true,lift,found]
-    cases symbols.val[sym.val]? with
+    cases here : symbols.val[sym.val]? with
     | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual]
     | some s =>
       obtain ⟨b,run,value⟩ := binding_ok s
-      simp only [bind_ok,core.option.Try.branch,run,Option.bind_some,in_section_ok,hl,hg,index]
+      have hl := fun z i => hl s here z i (UScalar.cast .Usize s.shndx) (by simp)
+      have hg := fun z => hg s here z (UScalar.cast .Usize sym) (by simp)
+      simp only [bind_ok,core.option.Try.branch,run,Option.bind_some,in_section_ok,index]
       have zero : (b = bald_elf_types.STB_LOCAL) ↔ s.info.val / 16 = 0 := by
         rw [← value]; unfold bald_elf_types.STB_LOCAL; exact ⟨fun h => h ▸ rfl,fun h => UScalar.eq_of_val_eq h⟩
       have weak : (b = bald_elf_types.STB_WEAK) ↔ s.info.val / 16 = 2 := by
@@ -85,12 +89,12 @@ theorem edge_exact {N T1 T2 T3 : Type} (copy : core.marker.Copy N) (l : core.ops
       by_cases z : s.info.val / 16 = 0
       · simp only [zero.mpr z,z,ite_true]
         by_cases i : 0 < s.shndx.val ∧ s.shndx.val < 0xff00
-        · simp only [i,and_self,decide_true,ite_true,cast]
+        · simp only [i,and_self,decide_true,ite_true,hl z i,cast,bind_ok]
           cases local_ s.shndx.val with
           | none => simp [core.option.Try.branch,core.option.FromResidual.from_residual]
           | some t => simp only [core.option.Try.branch,bind_ok,Option.map_some]; congr 1
         · simp only [i,decide_false,Bool.false_eq_true,ite_false]
-      · simp only [mt zero.mp z,z,ite_false]
+      · simp only [mt zero.mp z,z,ite_false,hg z,index,bind_ok]
         cases global sym.val with
         | some t => simp only []; congr 1
         | none =>

@@ -463,6 +463,68 @@ theorem select_exact (law : Lawful inst items) (r : Reads g c q t1 t2 places) (d
 
 end
 
+/-! The assumptions hold together: one object and two members, each but the last with a reference to the next. The callbacks
+fail for an owner or a reference that does not exist, as Bald's do. -/
+namespace Example
+
+def graph : Graph := ⟨3,1,fun i => if i < 2 then 1 else 0,fun i _ => some (i + 1),none⟩
+def push (s : List Std.Usize) (x : Std.Usize) : Result (List Std.Usize) := ok (x :: s)
+def pop : List Std.Usize → Result (Option Std.Usize × List Std.Usize)
+  | [] => ok (none,[])
+  | x :: xs => ok (some x,xs)
+def stack : bald_gc_edges.walk.Stack (List Std.Usize) Std.Usize := ⟨⟨ok []⟩,push,pop⟩
+def callback {A B : Type} (f : A → Result B) : core.ops.function.Fn Unit A B := ⟨⟨⟨fun _ a => f a⟩,fun _ a => do let b ← f a; ok (b,())⟩,fun _ a => f a⟩
+def count (i : Std.Usize) : Result Std.Usize := if i.val < 2 then ok 1#usize else if i.val < 3 then ok 0#usize else fail .panic
+def provider (p : Std.Usize × Std.Usize) : Result (Option Std.Usize) :=
+  if p.1.val < 2 ∧ p.2.val < 1 then do let n ← p.1 + 1#usize; ok (some n) else fail .panic
+
+theorem lawful : Lawful stack id where
+  empty := ⟨_,rfl,rfl⟩
+  push _ _ _ := ⟨_,rfl,rfl⟩
+  stop s h := by subst h; exact ⟨_,rfl⟩
+  pop s _ _ h := by subst h; exact ⟨_,rfl,rfl⟩
+
+theorem reads : Reads graph (callback count) (callback provider) () () none where
+  count i h := by
+    have h : i.val < 3 := h
+    by_cases low : i.val ≤ 1 <;> simp [callback,count,graph,low,h]
+  at_ i k h m := by
+    have h : i.val < 3 := h
+    have m : k.val < if i.val < 2 then 1 else 0 := m
+    split at m
+    · rename_i low
+      obtain ⟨n,run,is⟩ := Straight.result (Std.Usize.add_spec (x := i) (y := 1#usize) (by scalar_tac))
+      refine ⟨some n,?_,by simp [graph,is]⟩
+      have low : i.val ≤ 1 := by omega
+      simp [callback,provider,low,Nat.lt_one_iff.mp m,run]
+    · omega
+  inside i k j h m a := by
+    have m : k < if i < 2 then 1 else 0 := m
+    have a : i + 1 = j := Option.some.inj a
+    change j < 3
+    split at m <;> omega
+  direct := by decide
+  none_ _ := rfl
+  some_ _ h := by cases h
+
+example : ∃ sel, archive.select stack (callback count) (callback provider) 1#usize
+    (.from [false,false,false] (by simp; scalar_tac)) none () () = ok (some true,sel) ∧ on sel 2 := by
+  have clear : ∀ i, ¬on (.from [false,false,false] (by simp; scalar_tac)) i := by
+    intro i h; simp only [on,Slice.from_val] at h
+    match i with
+    | 0 | 1 | 2 => simp at h
+    | _ + 3 => simp at h
+  obtain ⟨o,sel,run,is⟩ := select_exact lawful reads 1#usize rfl _ (by simp [graph]) clear
+  have free (i j : Nat) : graph.ahead i j := fun p h => by cases h
+  have one : Loaded graph 1 := .asked (.direct (by decide : 0 < 1)) ⟨0,by decide,rfl⟩ (free _ _)
+  have two : Loaded graph 2 := .asked one ⟨0,by decide,rfl⟩ (free _ _)
+  rcases is with ⟨_,i,k,_,_,h⟩ | ⟨b,rfl,_,same,_,done⟩
+  · cases h
+  · rw [done.mpr fun i j from_ asks => .asked from_ asks (free _ _)] at run
+    exact ⟨sel,run,(same 2).mpr two⟩
+
+end Example
+
 #print axioms loaded_scan
 #print axioms select_exact
 

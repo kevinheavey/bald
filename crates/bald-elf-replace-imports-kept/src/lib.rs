@@ -356,7 +356,10 @@ pub fn settle(
                     Some((u32::try_from(order).ok()?, std::str::from_utf8(key).ok()?.to_owned()))
                 })
                 .collect();
-            keyed.extend(records.values().map(|record| (record.owner, record.key.clone())));
+            // (As the cache spells it, where it has the object: `naming` lists it so, and one object has one key.)
+            for record in records.values() {
+                keyed.entry(record.owner).or_insert_with(|| record.key.clone());
+            }
             keyed
         });
         let (Some(key), Some(reach)) = (keyed.get(&owner), reach) else { return unknown() };

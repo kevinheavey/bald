@@ -228,6 +228,79 @@ theorem first {l : Link File Name Say} {p : Patched File Name} (clear : ∀ n, l
     (fields : ∀ s n, l.kept s → (l.input s.1).uses s.2 n → p.leads s n = l.means n) : Sound l p :=
   ⟨clear,fun s n h => found s n ((has s).mp h),fun s n h => fields s n ((has s).mp h)⟩
 
+/-! The assumptions hold together, here for the smallest edit of a definition. File `false` calls the only name from its
+section 0, which is a root, and has a section 1 that nothing uses. File `true` defines the name, and is edited. -/
+namespace Example
+
+def input (value : Nat) : Bool → Input Bool Unit Nat
+  | false => ⟨fun _ => none,fun i _ => i = 0,fun _ _ => False⟩
+  | true => ⟨fun _ => some value,fun _ _ => False,fun _ _ => False⟩
+
+def command : Command Bool Unit Nat where
+  rule _ said := some (if said true = none then .missing else .place (true,0) 0)
+  load _ _ := True
+  root _ _ p := p = (false,0)
+
+def link (value : Nat) : Link Bool Unit Nat := ⟨input value,fun _ => True,fun _ => some (.place (true,0) 0),fun p => p.2 = 0⟩
+
+theorem kept (value : Nat) (p : Part Bool) : p.2 = 0 ↔ Reached command (link value) p := by
+  have main : Reached command (link value) (false,0) := .root rfl
+  constructor
+  · obtain ⟨f,i⟩ := p
+    rintro rfl
+    cases f
+    · exact main
+    · exact .name main (n := ()) (k := 0) rfl rfl
+  · intro h
+    induction h with
+    | root h => exact h ▸ rfl
+    | @own p i _ h _ => obtain ⟨f,_⟩ := p; cases f <;> exact h.elim
+    | name _ _ m _ => cases m; rfl
+
+theorem full (value : Nat) : Full command (link value) where
+  loads _ := Iff.rfl
+  binds _ := by simp [command,link,Link.said,input]
+  keeps := kept value
+
+/-- The file with the definition is written again. -/
+def file (repaired : Bool → Prop) : Patched Bool Unit := ⟨repaired,fun p => p.2 = 0,fun _ _ => some (.place (true,0) 0)⟩
+
+theorem checked : Checked command (fun _ => True) (link 1) (link 2) (file fun _ => False) (file (· = true)) where
+  edited f h := by
+    cases f
+    · exact absurd rfl (h.resolve_right (by simp [link]))
+    · rfl
+  clear _ _ := by simp [link]
+  found _ _ _ _ _ := by simp [link]
+  wrote _ _ _ _ _ := rfl
+  stays _ _ _ _ _ _ := rfl
+  reaches _ _ _ _ _ _ := rfl
+  roots _ h := h ▸ rfl
+  own s _ _ h := by obtain ⟨f,_⟩ := s; cases f <;> exact h.elim
+  names _ _ _ _ _ _ m := by cases m; rfl
+  spare s h := .inl ((kept 2 s).mp h)
+  there _ h _ := h
+
+/-- What `right` assumes. The name is among those that can have changed. -/
+example : Touched (link 1) (link 2) () ∧ Right (fun _ => True) (file fun _ => False).has (link 2) (file (· = true)) := by
+  refine ⟨⟨true,.inl fun h => ?_,.inl (by simp [Link.said,link,input])⟩,(right (full 1) (full 2) ?_ checked).1⟩
+  · have := congrArg (·.says ()) h
+    simp [link,input] at this
+  · exact ⟨by simp [link],by simp [link],fun _ _ _ _ => rfl⟩
+
+/-- What `dropped` assumes, for the section that nothing uses. -/
+example : ¬(link 2).kept (false,1) :=
+  dropped (full 2) (changed := (· = true)) (held := (· = (false,0))) (saved := (· = (true,0)))
+    (fun _ _ h => .inl h) (fun p s moved _ edge => by
+      obtain ⟨f,_⟩ := p; obtain rfl : f = true := moved
+      rcases edge with ⟨_,h⟩ | ⟨_,_,h,_⟩ <;> exact h.elim)
+    (fun p s _ _ edge => by
+      rcases edge with ⟨_,h⟩ | ⟨_,_,_,m⟩
+      · obtain ⟨f,_⟩ := p; cases f <;> exact h.elim
+      · cases m; rfl) _ (by simp) (by simp) (by simp)
+
+end Example
+
 end ChangedNames
 
 #print axioms ChangedNames.right

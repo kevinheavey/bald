@@ -234,6 +234,14 @@ an unwind record, if the loader relocates a place in it, or if it is the last us
 | [FirstOf](../verification/aeneas/FirstOf.lean) | `first`, `any_before` | Which of some files comes first in the link, and whether one of them comes before a certain one. The answer is an error if nothing tells |
 | [LinkTarget](../verification/aeneas/LinkTarget.lean), [LinkTargetImports](../verification/aeneas/LinkTargetImports.lean) | `Bindings::target` | Where a reference in a changed object leads, given what the edit and the image define: the edit's definition first, then the image's, then an import |
 
+**The assumptions can hold.** Each of these files ends with an example that meets all assumptions of its main theorems together, or, for the
+recorded chains, [RecordGround](../verification/aeneas/RecordGround.lean) has it. That file also gets what the theorems assume about reading a
+record from its bytes, for any record. On 2026-12-25 three assumptions turned out to be false for every real link, so the theorems said nothing:
+
+- `edge_exact` and `first_exact` had callbacks that answer for every index. Bald's index a list, and panic behind its end.
+- `walk_drops` had one owner for one key, for all keys. Bald has two spellings of the path of a codegen unit, with one owner. The assumption
+  is now about the objects that the search can meet, and `settle` uses one spelling for these.
+
 **Not proved:** that `complete`, `missing`, `harmless`, `settle` and `resolve` check what `Checked` lists (of `resolve`, only the choice of the target is proved). For `dropped`, the closures in
 `bald-elf-replace-imports-kept` have to supply its three premises (`Covers`): every root is known (`roots`), and so are all uses by changed
 objects (`used`) and all references of the others (`callers`). For `holds`, the words of the record are assumed to be in order (`Sorted`) and to say what the link marked, each
@@ -299,6 +307,9 @@ On 2026-12-24 it found these faults, now fixed:
 
 - An edit added a weak reference to a name that `-u` lists and nothing defines. `-u` makes that an error, as a strong reference does. The patch
   reported none.
+
+[changed_kinds.py](../verification/changed_kinds.py) does the same for common, thread-local, weak, aliased, hidden and protected definitions, with
+a library, an archive and shared libraries as output. It has found no fault yet. With a refusal taken out of the Rust, 3 of its 40 programs fail.
 
 Comparing `Patch` with the Rust, and [changed_copies.py](../verification/changed_copies.py), which makes random edits of files that share
 inline functions, found three more on 2026-12-25. Two of them are about three files with copies of `f`: `a`, `b` and the holder `z`, where the

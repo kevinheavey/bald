@@ -175,6 +175,30 @@ theorem patched {o : Order File Copy} {old new : Copies File Copy} {edited ahead
         · rcases handed_over with eq | before
           · exact ⟨v,Or.inr ⟨eq,is,moved⟩,there,le⟩
           · exact ⟨k,Or.inl rfl,first.2.1,Nat.le_trans (before v is moved) le⟩
+/-! The assumptions hold together. Files 0 and 2 have equal copies, and 2 is the holder. An edit gives file 1 another copy
+(`stays`). The program keeps that of file 2, which is equal to the first one. -/
+namespace Example
+
+def order : Order Nat Bool := ⟨id,fun _ _ h => h,Eq,⟨fun _ => rfl,Eq.symm,Eq.trans⟩⟩
+def old : Copies Nat Bool | 0 | 2 => some true | _ => none
+def new : Copies Nat Bool | 0 | 2 => some true | 1 => some false | _ => none
+
+theorem noted : Noted order old 2 (· = 0) where
+  held := by simp [old]
+  same f h := by subst h; exact ⟨true,true,rfl,rfl,rfl⟩
+  rest g h := ⟨0,.inr rfl,by simp [old],Nat.zero_le _⟩
+
+theorem stays : Patch order old new (· = 1) 2 (· = 0) 2 fun f => False ∨ f = 0 ∧ ¬f = 1 :=
+  .stays (by simp) (fun _ h => h.elim) (fun e is _ _ => ⟨0,.inr (.inr ⟨rfl,by simp⟩),is ▸ Nat.zero_le 1⟩)
+    (.inl fun u is => by subst is; simp [new])
+
+example : ∃ f, order.First new (fun _ => True) f ∧ order.Same new new 2 f :=
+  have first : order.First new (fun _ => True) 0 := ⟨trivial,by simp [new],fun _ _ _ => Nat.zero_le _⟩
+  ⟨0,first,noted_right (patched noted (fun f h => by match f with
+    | 0 | 1 | 2 | _ + 3 => simp_all [old,new]) stays) first⟩
+
+end Example
+
 end FirstCopy
 
 #print axioms FirstCopy.noted_right
