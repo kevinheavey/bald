@@ -17,6 +17,7 @@ bald-env.workspace = true
 bald-response-bytes.workspace = true
 bald-native-argv.workspace = true
 bald-wildcards.workspace = true
+memchr.workspace = true
 anyhow.workspace = true
 bald-args-spelling.workspace = true
 bald-driver-options.workspace = true

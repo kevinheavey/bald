@@ -24719,6 +24719,7 @@ dependencies = [
  "bald-test-support-alloc",
  "bald-wildcards",
  "libc",
+ "memchr",
 ]
 
 [[package]]

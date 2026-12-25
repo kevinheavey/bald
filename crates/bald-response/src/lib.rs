@@ -235,7 +235,7 @@ impl Arguments {
 
     /// Done here, so that a relink sees a file that is new under a pattern.
     fn expand_wildcards(&mut self) {
-        let wild = |text: &str| text.contains(['*', '?']) && !text.starts_with(['/', '-']);
+        let wild = |text: &str| memchr::memchr2(b'*', b'?', text.as_bytes()).is_some() && !text.starts_with(['/', '-']);
         let msvc = || {
             bald_args_spelling::program::flavor(self.program()) == Some(bald_args_spelling::program::Flavor::Coff)
                 || self.response_options(&self.expanded, true, false).msvc
