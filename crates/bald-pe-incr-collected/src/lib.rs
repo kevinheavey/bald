@@ -156,6 +156,19 @@ impl<'a> Collected<'a> {
             || recorded() == Some(true)
     }
 
+    /// The names that `selects` objects referred to when they were last laid
+    /// out: the full link's record says so of all but `superseded` ones.
+    pub fn referred(&self, selects: impl Fn(u32) -> bool, superseded: impl Fn(u32) -> bool) -> Vec<u128> {
+        let (rows, users) = tables(&self.base).unwrap_or_default();
+        let recorded = (users.iter().map(user)).filter(|&(_, object)| selects(object) && !superseded(object));
+        let mut keys: Vec<u128> = (recorded.filter_map(|(at, _)| Some(row(rows.get(at as usize)?).0)))
+            .chain(self.users.iter().filter(|user| selects(user.1)).map(|user| user.0))
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
+        keys
+    }
+
     /// Note the names that only the code left out of `patched` objects uses.
     pub fn refer(&mut self, patched: impl Fn(u32) -> bool, users: impl IntoIterator<Item = (u128, u32)>) {
         self.users.retain(|user| !patched(user.1));
@@ -281,8 +294,11 @@ mod tests {
         assert!(table.used(9, |object| object == 2, |_| false));
         assert!(!table.used(9, |object| object == 2, |object| object == 3));
         assert!(!table.used(8, |_| false, |_| false));
+        assert_eq!(table.referred(|object| object == 2, |_| false), [9]);
+        assert!(table.referred(|_| true, |_| true).is_empty());
         table.refer(|object| object == 2, [(9, 2), (8, 2)]);
         assert!(table.used(9, |_| false, |_| true) && table.used(8, |_| false, |_| true));
+        assert_eq!(table.referred(|object| object == 2, |_| true), [8, 9]);
         table.refer(|object| object == 2, []);
         assert!(!table.used(9, |_| false, |_| true));
         // The users of a name that comes back are still known.

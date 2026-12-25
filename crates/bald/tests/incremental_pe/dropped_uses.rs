@@ -387,3 +387,94 @@ fn a_common_stands_again_when_nothing_loads_the_member_that_defined_it() {
         }
     }
 }
+
+/// `f` moves from the member `old` to `new`, which a call to `g` loads as
+/// well. Nothing loads `old` any more, so a full link leaves out what it runs
+/// at startup. Without an initializer the member may stay, as unused code.
+#[test]
+fn a_member_whose_only_used_name_moved_takes_its_initializer_along() {
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
+    let gnu = |name: &str, source: &str| t.cc_target("x86_64-w64-windows-gnu", name, source);
+    let entry = ".text\n.globl entry\nentry: call f\ncall g\nret\n";
+    let f = ".text\n.p2align 4\n.globl f\nf: ret\n";
+    let g = ".text\n.p2align 4\n.globl g\ng: ret\n";
+    let comdat = ".section .text$f,\"xr\",discard,f\n.p2align 4\n.globl f\nf: ret\n";
+    let unused = ".text\n.p2align 4\n.globl unused\nunused: ret\n";
+    let init = ".text\n.p2align 4\ninit: ret\n.section .CRT$XCU,\"dr\"\n.p2align 3\n.quad init\n";
+    for flavor in ["ld.bfd", "ld.lld"] {
+        for (case, (f, old, effect)) in
+            [(f, "", init), (comdat, "", init), (f, unused, init), (f, "", "")].iter().enumerate()
+        {
+            let cache = t.path(&format!("cache-{flavor}-{case}"));
+            let link = |[old, new]: [String; 2]| {
+                gnu("entry.s", entry);
+                gnu("old.s", &old);
+                gnu("new.s", &new);
+                let _ = std::fs::remove_file(t.path("members.lib"));
+                run(Command::new("llvm-ar").current_dir(t.path("")).args([
+                    "crsD",
+                    "members.lib",
+                    "old.obj",
+                    "new.obj",
+                ]));
+                let output = Command::new(bald_executable())
+                    .current_dir(t.path(""))
+                    .args(["-flavor", flavor, "--no-fork", "--stats", "--incremental", "-m", "i386pep"])
+                    .args(["--gc-sections", "-e", "entry", "-o", "app.exe", "entry.obj", "members.lib"])
+                    .env("BALD_CACHE", &cache)
+                    .checked_output();
+                String::from_utf8(output.stderr).unwrap()
+            };
+            link([format!("{f}{old}{effect}"), g.into()]);
+            let log = link([format!("{old}{effect}"), format!("{g}{f}")]);
+            if effect.is_empty() {
+                assert!(log.contains("patch-link"), "{flavor} {case}: {log}");
+            } else {
+                assert!(
+                    log.contains("directives, initializers or TLS callbacks would go with it"),
+                    "{flavor} {case}: {log}"
+                );
+            }
+        }
+    }
+}
+
+/// Code that nothing calls still loads the members it refers to, and those
+/// load others, whose initializers run. Section GC keeps neither the code nor
+/// what it refers to, so the image has no name for the references.
+#[test]
+fn a_member_that_only_collected_code_loaded_takes_its_initializers_along() {
+    let Some(t) = P::with_extra_tools(&["llvm-ar"]) else { return };
+    let gnu = |name: &str, source: &str| t.cc_target("x86_64-w64-windows-gnu", name, source);
+    let entry = |used: &str| {
+        format!(
+            ".text\n.globl entry\nentry: ret\n.section .text$dead,\"xr\",one_only,dead\n.globl dead\ndead: {used}\nret\n"
+        )
+    };
+    gnu("middle.s", ".data\n.globl d\nd: .quad f\n");
+    for (case, effect) in [".section .CRT$XCU,\"dr\"\n.p2align 3\n.quad f\n", ""].into_iter().enumerate() {
+        let last = |edit: &str| format!(".text\n.p2align 4\n.globl f\nf: {edit}\nret\n{effect}");
+        for (step, (used, edit)) in [("lea d(%rip),%rax", ""), ("", "nop"), ("", "")].into_iter().enumerate() {
+            gnu("entry.s", &entry(used));
+            gnu("last.s", &last(edit));
+            let _ = std::fs::remove_file(t.path("members.lib"));
+            run(Command::new("llvm-ar").current_dir(t.path("")).args([
+                "crsD",
+                "members.lib",
+                "middle.obj",
+                "last.obj",
+            ]));
+            let output = Command::new(bald_executable())
+                .current_dir(t.path(""))
+                .args(["-flavor", "ld.bfd", "--no-fork", "--stats", "--incremental", "-m", "i386pep"])
+                .args(["--gc-sections", "-e", "entry", "-o", "app.exe", "entry.obj", "members.lib"])
+                .env("BALD_CACHE", t.path(&format!("cache-{case}")))
+                .checked_output();
+            let log = String::from_utf8(output.stderr).unwrap();
+            if step == 1 {
+                let expected = if effect.is_empty() { "patch-link" } else { "initializers or TLS callbacks would go" };
+                assert!(log.contains(expected), "{case}: {log}");
+            }
+        }
+    }
+}

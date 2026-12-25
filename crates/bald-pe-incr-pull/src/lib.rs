@@ -133,12 +133,13 @@ pub type Free = Vec<(usize, Pinned)>;
 /// COMDATs (which keep their old copy): another object must define them
 /// now. Then the shared COMDATs they gave up that something else uses:
 /// each old copy stands for another object's (`provide`). Then, with each
-/// object, other plain names only the patch uses (`State::movable`).
+/// object, other plain names only the patch uses (`State::movable`). Last,
+/// every object that gave a name up.
 pub fn given_up(
     par: &bald_par::Par,
     state: &State,
     objects: &[(usize, CoffObject<'_>)],
-) -> (FxHashMap<u128, Pinned>, Vec<Pinned>, Free) {
+) -> (FxHashMap<u128, Pinned>, Vec<Pinned>, Free, Vec<usize>) {
     use bald_par::ParIteratorExt;
     use rayon::prelude::*;
     // Each object's, in parallel, then gathered in object order.
@@ -165,6 +166,7 @@ pub fn given_up(
         })
         .collect();
     let (mut out, mut comdats, mut free) = (FxHashMap::default(), Vec::new(), Vec::new());
+    let owners = each.iter().filter_map(|names| Some(names.first()?.2)).collect();
     for (comdat, movable, index, pin) in each.into_iter().flatten() {
         match (comdat, movable) {
             (false, true) => free.push((index, pin.clone())),
@@ -173,7 +175,7 @@ pub fn given_up(
             (false, false) => _ = out.insert(pin.key, pin.clone()),
         }
     }
-    (out, comdats, free)
+    (out, comdats, free, owners)
 }
 
 /// Names cold objects gave up (with each object): those the full link kept
