@@ -149,3 +149,46 @@ fn a_file_local_name_of_an_ifunc_has_the_address_of_its_global_name() {
         }
     }
 }
+
+const SHARED: &str = r#"
+static int implementation(void) { return 42; }
+static void *pick(void) { return implementation; }
+int f(void) __attribute__((ifunc("pick")));
+int g(void) __attribute__((alias("f")));
+extern int hidden_f(void) __attribute__((visibility("hidden"), alias("f")));
+extern int hidden_g(void) __attribute__((visibility("hidden"), alias("f")));
+void *word_f = f, *word_g = g;
+void *exported(int which) { return which ? g : f; }
+void *hidden(int which) { return which ? hidden_g : hidden_f; }
+"#;
+
+const ASK: &str = r#"
+extern int f(void), g(void);
+extern void *word_f, *word_g, *exported(int), *hidden(int);
+int main(void) {
+  if (hidden(0) != hidden(1)) return 1;
+  if (exported(0) != exported(1)) return 2;
+  if (word_f != word_g) return 3;
+  if (f != g) return 4;
+  return ((int (*)(void))hidden(0))() == 42 && ((int (*)(void))exported(0))() == 42 && f() == 42 ? 0 : 99;
+}
+"#;
+
+/// If code computes the address of a hidden name, that is the stub, while the loader resolves the
+/// exported names. So these two kinds differ, as with GNU ld and LLD.
+#[test]
+fn names_of_one_kind_agree_in_a_shared_library() {
+    skip_unless!(elf_x86_64_host(), "skipping: needs an x86-64 Linux ELF host");
+    let t = AsmLinks::new();
+    let here = format!("-B{}", bald_bin(&t.path(""), &["ld.bfd", "ld.lld"]).display());
+    let library = t.compile("cc", "shared.c", &["-fPIC", "-O1"], SHARED);
+    let program = t.compile("cc", "ask.c", &["-fPIC", "-O1"], ASK);
+    for driver in ["-fuse-ld=bfd", "-fuse-ld=lld"] {
+        for binding in [&[][..], &["-Wl,-Bsymbolic"]] {
+            t.tool("cc", &[&[&here, driver, "-shared", &library, "-o", "libshared.so"], binding].concat());
+            t.tool("cc", &[&program, "libshared.so", "-Wl,-rpath,$ORIGIN", "-o", "program"]);
+            let status = Command::new(t.path("program")).status().unwrap();
+            assert_eq!(status.code(), Some(0), "{driver} {binding:?}");
+        }
+    }
+}

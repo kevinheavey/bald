@@ -199,20 +199,24 @@ pub fn collect(
     if lld {
         bald_layout_ifunc_aliases::lld::unify(resolution, &mut iplt);
     }
-    if arch.is_x86_64() && !shared && !iplt.canonical.is_empty() {
+    if arch.is_x86_64() && (lld || !shared) && !iplt.canonical.is_empty() {
         // LLD gives each name a stub of its own, so that `&f != &alias`.
         let mut canonical = std::mem::take(&mut iplt.canonical);
+        let mut places = Vec::new();
         if lld || !dsos.is_empty() {
-            let mut places = bald_layout_ifunc_aliases::sorted_places(&iplt, (files, resolution), &canonical);
-            if lld && bald_layout_ifunc_aliases::lld::share_places(files, resolution, &mut iplt, &places) {
-                places = bald_layout_ifunc_aliases::sorted_places(&iplt, (files, resolution), &canonical);
-            }
+            places = bald_layout_ifunc_aliases::sorted_places(&iplt, (files, resolution), &canonical);
+        }
+        if lld && bald_layout_ifunc_aliases::lld::share_places(files, resolution, &mut iplt, &places) {
+            places = bald_layout_ifunc_aliases::sorted_places(&iplt, (files, resolution), &canonical);
+        }
+        if !shared {
+            // The loader resolves the names that a shared library exports.
             if !dsos.is_empty() {
                 bald_layout_ifunc_aliases::add_unused_names(&mut iplt, (files, resolution), &places, &mut canonical);
             }
+            share_marked_stubs(&iplt, &per_file_got, &mut canonical);
+            bald_layout_ifunc_aliases::make_ordinary(&canonical, &mut global_flags);
         }
-        share_marked_stubs(&iplt, &per_file_got, &mut canonical);
-        bald_layout_ifunc_aliases::make_ordinary(&canonical, &mut global_flags);
         iplt.canonical = canonical;
     }
     if !iplt.canonical.is_empty() {
