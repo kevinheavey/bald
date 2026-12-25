@@ -20,7 +20,7 @@ def size : Relocations → Nat
 row, and `CrelTable::parse` checks this. -/
 class QuietTables (σ : Type) [Foreign σ] [Calls σ] : Prop where
   gc : ∀ s, Returns (bald_input_storage.LinkStorage.gc_names_enabled (σ := σ) s)
-  slot : ∀ T, Returns (core.sync.atomic.AtomicRawPtrMutTAlign8RawPtrMutT.Insts.CoreDefaultDefault.default (σ := σ) T)
+  slot : Returns (core.sync.atomic.AtomicRawPtrMutTAlign8RawPtrMutT.Insts.CoreDefaultDefault.default (σ := σ) Unit)
 
 attribute [returns ↓] QuietTables.gc QuietTables.slot
 
