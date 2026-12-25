@@ -834,3 +834,4 @@ LibraryName	resolve-bind-undefined	src/around.rs	first.get(name);	first.get(&nam
 KeptLibrary	dso-selection-policy	src/lib.rs	if !lld && source.dso().is_some_and(|id| retained.contains(&id))	if lld && source.dso().is_some_and(|id| retained.contains(&id))	some 3	some 2	RetainedLibrary	reselected
 NextLibrary	dso-selection-policy	src/lib.rs	if !lld && source.dso().is_some_and(|id| retained.contains(&id))	if !lld && source.dso().is_some_and(|id| !retained.contains(&id))	some 2	some 1	RetainedLibrary	settled
 CopyShared	layout-dyn	layout-dyn-copies:src/lib.rs	if size > self.size {	if size < self.size {	[some 12, some 8]	[some 8, some 4]	CopyRooms	assigned
+SequencedSymbols	layout-dyn-info	src/dynsym.rs	append_where(&mut order, exports, true, &unhashed);	append_where(&mut order, exports, false, &unhashed);	some [1, 5, 2, 4]	some [1, 4, 2, 4]	SymbolOrder	sequence

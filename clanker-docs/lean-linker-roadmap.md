@@ -2323,6 +2323,7 @@ The tables that Bald writes for the loader (dynamic symbols and strings, hash ta
   - What the row says, for x86-64: symbols of libraries and of objects, copied variables and their other names, common and undefined symbols and fixed values (`DynamicRows`, `CopiedRows`).
   - The rows, the strings and the path of the loader get to their places in the file, and no other byte changes (`DynamicPayload`).
   - The SysV hash table: a loader finds every symbol through it.
+  - The names of the symbols in small links, and the order of the symbols: the hash tables cover every one with an address (`SymbolNames`, `LookupNames`, `SymbolOrder`).
 - **Joined with the claim's reader:** the two version tables (`SystemLinkVersionBytes`) and both hash tables (`DynGnuTable`, `DynSysvTable`).
 
 **Next**

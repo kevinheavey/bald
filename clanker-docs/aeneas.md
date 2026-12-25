@@ -989,6 +989,9 @@ The suite replaced 379 Kani harnesses:
   builder for many symbols and shared endings of names are not covered.
   [LookupNames](../verification/aeneas/LookupNames.lean) covers symbols that only take part in the lookup (`insert_participating`): the symbols, their name
   offsets and hashes go to the same rows, and every symbol gets its new row. Assumed: `Vec::splice` with an empty range inserts the items.
+- [SymbolOrder](../verification/aeneas/SymbolOrder.lean): the order of the dynamic symbols (`import_groups` and `symbol_order` in `bald-layout-dyn-info`). First come
+  the undefined ones and the exports that the hash tables leave out, then functions of libraries with a PLT entry as their address, copied variables and the other
+  exports. The hash tables cover exactly the last three groups (`covered`). LLD mode sorts them again afterwards, which is not covered.
 - [DynamicPayload](../verification/aeneas/DynamicPayload.lean): how the path of the loader, `.dynstr` and `.dynsym` get into a 64-bit file. If
   `write_symbol_payloads` succeeds, each payload is in its range and no other byte has changed. The ranges are those of the
   sections, with the size of the payload (`ranged`). Assumed: writing at a range of the file changes only that range, which `slices` proves for a plain slice, and

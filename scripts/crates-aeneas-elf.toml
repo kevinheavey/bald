@@ -743,15 +743,17 @@ cases = "RequiredNamesCases"
 modules = { LoopRounds = [], RequiredNames = ["reports", "provided"], Straight = [], IteratorStream = [], RetainedLibrary = ["reselected", "settled"] }
 
 [layout-dyn-info]
-roots = ["crate::dynsym::name_symbols", "crate::dynsym::insert_participating"]
-include = ["bald_layout_types::DynsymMap", "bald_layout_types::_::insert", "bald_layout_types::_::make_dense", "bald_layout_types::_::reserve", "bald_layout_types::_::default", "bald_layout_types::_::from", "bald_layout_types::DynStringOffset", "bald_layout_types::_::from_usize_unchecked", "bald_layout_dyn_common::split_symver", "bald_layout_dyn_common::version_marker", "bald_input_types::GlobalId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_input_types::_::from_u32", "bald_input_types::_::clone", "bald_input_types::_::eq"]
+roots = ["crate::dynsym::name_symbols", "crate::dynsym::insert_participating", "crate::dynsym::import_groups", "crate::dynsym::symbol_order"]
+include = ["bald_layout_types::DynsymMap", "bald_layout_types::_::insert", "bald_layout_types::_::make_dense", "bald_layout_types::_::reserve", "bald_layout_types::_::default", "bald_layout_types::_::from", "bald_layout_types::DynStringOffset", "bald_layout_types::GlobalSet", "bald_layout_types::_::contains", "bald_layout_types::CopyRelocation", "bald_layout_types::_::from_usize_unchecked", "bald_layout_dyn_common::split_symver", "bald_layout_dyn_common::version_marker", "bald_input_types::GlobalId", "bald_input_types::DynamicSymbolId", "bald_input_types::_::index", "bald_input_types::_::from_u32", "bald_input_types::_::clone", "bald_input_types::_::eq"]
 opaque = ["crate::dynsym::insert_all"]
 labels = true
 arbitrary = true
 cases = "SymbolNamesCases"
-modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], SymbolNames = ["added", "split", "symbols_named", "readable"], LookupNames = ["numbered", "joined", "inserted_names"] }
+modules = { Straight = [], LoopRounds = [], PartialLoop = [], NameText = [], SymbolNames = ["added", "split", "symbols_named", "readable"], LookupNames = ["numbered", "joined", "inserted_names"], SymbolOrder = ["grouped", "sequence", "covered"] }
 
 [layout-dyn-info.models]
+"alloc.rcs.arc.Arc" = "T"
+"alloc.rcs.arc.Arc.Insts.CoreOpsDerefDeref.deref" = "fun x => ok x"
 "bald_input_types.GlobalId.Insts.CoreHashHash.hash" = "fail"
 "bald_byte_search.find" = "fun x s => ok (if h : s.val.findIdx (· == x) < s.val.length then some (Usize.ofNatCore (s.val.findIdx (· == x)) (by have := h.le.trans s.property; scalar_tac)) else none)"
 # Splice with an empty range inserts the items.
