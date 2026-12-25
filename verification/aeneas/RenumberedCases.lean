@@ -64,4 +64,10 @@ def NextLibrary : Option Nat :=
   | .ok (bytes,_) => bytes.val[12]?.map (·.val)
   | _ => none
 
+/-- A version that no strong import has. -/
+def WeakVersion : Option (List Nat) :=
+  match (required.weaken none_).match with
+  | .ok after => some (after.libraries.val.flatMap fun l => l.versions.val.map (·.flags.val))
+  | _ => none
+
 end RenumberedCases
