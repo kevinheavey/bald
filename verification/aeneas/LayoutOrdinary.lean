@@ -1,5 +1,6 @@
 import LayoutNotes
 import LayoutUse
+import LoadBuild
 import OrdinaryStage
 
 /-! **The layout of an ordinary link in GNU mode:** what `bald_layout_default_order::arrange` and `bald_layout_default_addresses::assign` make of its sections, with
@@ -66,6 +67,10 @@ theorem claimed (total : SectionKeys.Total σ)
         A.memory.val < 2^47 →
         ∃ (final_ : Slice Step.Section) (finish : Std.U64) (ss : List Step.Section),
           outs₂ = over DefaultCalls.given final_ ∧ (∀ s ∈ ss, ∃ x ∈ outs.val, DefaultOrder.Kept now x s) ∧
+          -- The driver gets the same LOADs.
+          (∀ diagnostics arch headerless page base starts, starts.val = [] → r.lld = false →
+            bald_layout_segments.build_load_segments diagnostics (over grouped outs') order.slice (.Normal,arch,headerless) r.rosegment page starts (false,false,r.xosegment)
+              (false,none,r.scriptless,base) = ok (v,false)) ∧
           (Plain o T ss → Threaded outs ss (A.memory.val + ((ss.map LoadCosts.hang).sum + o.word.val)) →
           ∀ (a : BaldStage.Addresses) l rows i q lead, a.outputs = final_.val.map staged →
             a.segments = A.segments.val.map (fun g => final (DefaultCalls.mapped g)) → a.finish = finish.val →
@@ -73,8 +78,21 @@ theorem claimed (total : SectionKeys.Total σ)
             ∀ c ∈ i.parts q (rooms uses (outs.val.map staged)) lead, c.2 = true) := by
   obtain ⟨order,outs',run,spec⟩ := placed total native tests R inst inputs ranks shared
   refine ⟨order,outs',run,fun v g A outs₂ groups is go low => ?_⟩
-  obtain ⟨loaded_,final_,finish,bss,ss,ss',out,row,from_,-,loads,none_,-,-,all_⟩ := spec v g A outs₂ groups is go low
-  refine ⟨final_,finish,ss,out,from_,fun plain threaded a l rows i q lead outputs segments ends paged heads P => ?_⟩
+  obtain ⟨loaded_,final_,finish,bss,ss,ss',out,row,from_,kinds,loads,none_,-,-,all_⟩ := spec v g A outs₂ groups is go low
+  refine ⟨final_,finish,ss,out,from_,fun diagnostics arch headerless page base starts empty gnu => ?_,fun plain threaded a l rows i q lead outputs segments ends paged heads P => ?_⟩
+  · obtain ⟨lld,scriptless,ro,xo,ins⟩ := r
+    obtain ⟨rfl,rfl⟩ := R.grouping
+    obtain rfl : lld = false := gnu
+    have U := kinds.usual
+    obtain ⟨w,made,-,built⟩ := LoadBuild.built (ss := ss.map grouped) {
+      front := fun i j s t lt f f' al => by
+        obtain ⟨x,g,rfl⟩ : ∃ x, ss[i]? = some x ∧ grouped x = s := by simpa using f
+        obtain ⟨y,g',rfl⟩ : ∃ y, ss[j]? = some y ∧ grouped y = t := by simpa using f'
+        exact U.front i j x y lt g g' al
+      split := List.forall_mem_map.mpr U.split
+      zeros := List.forall_mem_map.mpr U.zeros } (ordered row) diagnostics arch headerless xo scriptless page base starts empty
+    obtain rfl : w = v := by simpa using made.symm.trans groups
+    exact built
   obtain ⟨sited,alone,low_,⟨start,laid⟩,spots,sizes,threads,covers,lodged,-,-,fenced,-,-⟩ := all_ a outputs segments ends paged heads
   obtain ⟨t₁,t₂,t₃⟩ := threads threaded
   obtain ⟨placed_,page,no_,t,same,members,made,kept,pointed⟩ := P.thread

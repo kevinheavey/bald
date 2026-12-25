@@ -2446,6 +2446,7 @@ Their hypotheses name what is still to be joined: `.dynamic`, `.interp`, the not
     changes later).
   - Assumed of the drivers, as `Passed`: they hand on what these functions, `tls_layout_in`, `note_groups` and `note_segment` return, the special headers are for the sections that the claim names, a PIE or library starts
     at address zero, and there is room for the headers.
+  - The driver's own function gives the same LOADs: [LoadBuild](../verification/aeneas/LoadBuild.lean) proves that `build_load_segments` returns those of `default_segments` for ordinary links.
   - These assumptions can hold together: [LayoutExample](../verification/aeneas/LayoutExample.lean) proves those about the sections, the options and the functions behind them for a small program (`applies`), and runs the
     functions on it, where the others and all conditions of the claim come out true (`#guard`), with lazy binding and with `-z now`.
   - Assumed of functions of Bald, without a theorem about them yet: `nonalloc_tie`, and the closure that gives `arrange` the ranks of notes, always return.

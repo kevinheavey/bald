@@ -574,10 +574,13 @@ modules = { Straight = [], FileParts = [], HeaderRows = ["segments", "headers"],
 
 [layout-segments]
 seconds = 310
-roots = ["crate::default_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only", "crate::tls_layout_in", "crate::has_tls_sections_in"]
-include = ["bald_elf_ppc64::TP_OFFSET", "bald_elf_m68k::TP_OFFSET", "bald_layout_placement::TCB_SIZE_AARCH64", "bald_layout_types::TlsInfo", "bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_layout_placement::Segment"]
+roots = ["crate::default_segments", "crate::build_load_segments", "crate::has_load_payload", "crate::mapped_load_count", "crate::omit_empty_loads", "crate::own_indices", "crate::next_overlap", "crate::execute_only", "crate::tls_layout_in", "crate::has_tls_sections_in"]
+include = ["bald_layout_user_placement::withhold_execution", "bald_layout_user_placement::needed_permissions", "bald_args_elf::Magic", "bald_args_elf::_::eq", "bald_elf_ppc64::TP_OFFSET", "bald_elf_m68k::TP_OFFSET", "bald_layout_placement::TCB_SIZE_AARCH64", "bald_layout_types::TlsInfo", "bald_arithmetic::_", "bald_address_domains::_", "bald_layout_merge_types::_", "bald_elf_types::_", "bald_output_section_bits::_", "bald_layout_placement::Segment"]
 cases = "SectionLoadCases"
-modules = { Straight = [], LoopRun = [], SectionLoads = [], LoadGroups = ["grouped", "Loads.few"], LoadCounts = ["payload", "counted", "pruned"], SectionPlaces = ["numbered", "scanned", "disjoint", "code_only"] }
+opaque = ["crate::placed_segments", "crate::empty_rodata_start_ignored"]
+# Only links without a script and without `--section-start` are proved, and those call none of these.
+models = { "bald_script_sections.Sections" = "Unit", "bald_args_diagnostics.Diagnostics" = "Unit", "bald_args_diagnostics.Diagnostics.warn" = "fail", placed_segments = "fail", empty_rodata_start_ignored = "fail", "core.iter.adapters.cloned.Cloned" = "I", "core.iter.traits.iterator.Iterator.cloned.default" = "fail", "core.iter.adapters.cloned.Cloned.Insts.CoreIterTraitsIteratorIterator.next" = "fail", "core.slice.iter.IterMut.Insts.CoreIterTraitsIteratorIteratorMutAT.any" = "fail" }
+modules = { Straight = [], LoopRun = [], SectionLoads = [], LoadGroups = ["grouped", "Loads.few"], LoadCounts = ["payload", "counted", "pruned"], LoadBuild = ["built"], SectionPlaces = ["numbered", "scanned", "disjoint", "code_only"] }
 
 [layout-builtin-step]
 seconds = 1060

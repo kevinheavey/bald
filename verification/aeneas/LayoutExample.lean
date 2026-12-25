@@ -201,6 +201,7 @@ def image (now : Bool) : Option (List (String × Bool)) := do
   let (order,sorted) : alloc.vec.Vec OrderCalls.Given.Id × Slice OrderCalls.Given.Section ← value (bald_layout_default_order.arrange (σ := Unit) ranks (over OrderCalls.given outs) (link now) 62#u16 false ())
   let outs' : Slice Step.Section := over OrderCalls.taken sorted
   let v : alloc.vec.Vec Seg.Segment ← value (bald_layout_segments.default_segments (over grouped outs') order.slice grouping)
+  let (loads,relaxed) ← value (bald_layout_segments.build_load_segments () (over grouped outs') order.slice (.Normal,.X86_64,false) true 4096#u64 (.from [] (by scalar_tac)) (false,false,false) (false,none,true,o.base))
   let (r,outs₂) ← value (bald_layout_default_addresses.assign (σ := Unit) (over DefaultCalls.given outs') order.slice (DefaultCalls.vec DefaultCalls.back v) o)
   let A ← match r with
     | .Ok (a : bald_layout_default_addresses.Addresses) => some a
@@ -225,13 +226,14 @@ def image (now : Bool) : Option (List (String × Bool)) := do
   let i : LayoutImage := { places := (final_.val.map fun s => LayoutPlaces.place (staged s)).toArray, headers := rows.map LayoutHeaders.shown, finish := A.file.val, pointer := pointer.val }
   let q : Setting := { shared := false, moves := false, page := 4096, relro := true, now, stack := some false }
   let top := A.memory.val + ((outs'.val.map LoadCosts.hang).sum + o.word.val)
-  some ([("memory",decide (A.memory.val < 2^47)),("threads",outs'.val.all fun s => s.flags.val &&& 1024 == 0 || decide (top + s.align.val ≤ 2^47)),
+  let shape (g : Seg.Segment) := (g.flags.val,g.first.val,g.last.val)
+  some ([("the driver's LOADs",loads.val.map shape == v.val.map shape && !relaxed),("memory",decide (A.memory.val < 2^47)),("threads",outs'.val.all fun s => s.flags.val &&& 1024 == 0 || decide (top + s.align.val ≤ 2^47)),
     ("protected zeros",outs'.val.all fun s => !RelroNames.kept (bytes s.name) s.flags.val s.sh_type.val s.rank.val now false || !decide (s.sh_type.val = 8)),
     ("room for headers",decide (64 + 56 * i.headers.length ≤ o.headers.val)),("segments",!segments.val.isEmpty),("rows",rows.length == l.phnum.val),("kinds",rows.length == 7)] ++ i.parts q (LayoutPlaces.rooms uses (outs.val.map staged)) [])
 
 -- All of it holds, for a program with lazy binding and for `-z now`.
-#guard (image false).any fun l => l.length == 24 && l.all (·.2)
-#guard (image true).any fun l => l.length == 24 && l.all (·.2)
+#guard (image false).any fun l => l.length == 25 && l.all (·.2)
+#guard (image true).any fun l => l.length == 25 && l.all (·.2)
 
 /-- **`claimed` applies to this link**: its assumptions about the sections, the options and the functions behind them hold together. -/
 theorem applies (now : Bool) : ∃ T : Step.Section → bald_layout_builtin_step.plain.Traits,
@@ -248,7 +250,7 @@ theorem applies (now : Bool) : ∃ T : Step.Section → bald_layout_builtin_step
   obtain ⟨T,-,tests⟩ := RelroTests.tests now
   obtain ⟨order,outs',run,rest⟩ := claimed (σ := Unit) ⟨fun _ => ⟨_,rfl⟩⟩ (link := link now) ⟨rfl,rfl,rfl,rfl,rfl⟩ tests (ready now) ranks () ⟨_,rfl⟩ false (by exact (by decide : 4096 ∣ 4096)) (used now)
   refine ⟨T,order,outs',run,fun v g A outs₂ a b c d => ?_⟩
-  obtain ⟨final_,finish,ss,out,-,all_⟩ := rest v g A outs₂ a b c d
+  obtain ⟨final_,finish,ss,out,-,-,all_⟩ := rest v g A outs₂ a b c d
   exact ⟨final_,finish,ss,out,all_⟩
 
 #print axioms ready
