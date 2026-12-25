@@ -1,5 +1,5 @@
 import LayoutDyn
-/-! A table of the GOT with thread-local words, `.plt` for IBT, the room of a copy, and `.rela.dyn`. -/
+/-! A table of the GOT with thread-local words, `.plt` for IBT, the room of a copy, `.rela.dyn`, and the interpreter. -/
 open Aeneas Aeneas.Std Result bald_layout_dyn bald_layout_dyn.bald_layout_dyn_plt bald_layout_dyn.bald_layout_dyn_got bald_layout_dyn.bald_layout_dyn_copies
 namespace GotSizesCases
 
@@ -31,6 +31,14 @@ def CopyShared : List (Option Nat) := [12#u64,4#u64].map fun size =>
 def LoaderRecords : Option Nat :=
   match (bald_layout_dyn_sections.configure_dynamic_relocations {append_descriptions := false,secs := alloc.vec.Vec.new _,by_name := [],by_command := ⟨[]⟩} ⟨3#u64,none,.X86_64,false,false⟩).match with
   | .ok (_,out) => (out.secs.val[0]?).map (·.size.val)
+  | _ => none
+
+/-- The section for PT_INTERP when only inputs have one. -/
+def InterpreterNamed : Option Nat :=
+  let word : Slice Std.U8 := (Array.make 7#usize [46#u8,105#u8,110#u8,116#u8,101#u8,114#u8,112#u8]).to_slice
+  let out : bald_layout_script_types.OutSecs := ⟨false,alloc.vec.Vec.new _,[(word,5#u32)],⟨[]⟩⟩
+  match (bald_layout_dyn_sections.interpreter_header out none true).match with
+  | .ok found => found.map (·.val)
   | _ => none
 
 end GotSizesCases
