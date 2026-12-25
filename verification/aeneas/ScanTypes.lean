@@ -78,11 +78,12 @@ theorem no_slot (self : X86) (first_ : self.options.initial_exec = none) (symbol
     (small : s.shndx.val < 2^32 ∧ s.index.val < 2^32) (more : s.index.val + 1 ≤ Std.Usize.max)
     (next : Option bald_elf_abi.Rela)
     (after : ∀ i : Std.Usize, i.val = s.index.val + 1 → bald_reloc_records.Relocations.get s.relas i = ok next)
-    (own : ∀ n : Std.Usize, n.val = (row s.rela).symbol → Local s.cx.obj n)
+    (own : (row s.rela).code ∉ plain → ∀ n : Std.Usize, n.val = (row s.rela).symbol → Local s.cx.obj n)
     (inside : (row s.rela).offset ≤ text.bytes.val.length) (room : text.bytes.val.length + 32 ≤ Std.Usize.max)
     (accepted : Accepted (nats text.bytes) s.cx.obj (row s.rela) next) :
     ∃ c n b, X86.class_of self s.cx.obj s.rela = ok (.Ok c) ∧ X86.site self c s text a = ok (.Ok n,b) ∧ keep b ∧
-      (n.val = 0 ∨ n.val = 1 ∧ next.isSome) := by
+      (n.val = 0 ∧ ((row s.rela).code ∈ plain ∨ Single (nats text.bytes) (row s.rela)) ∨
+        n.val = 1 ∧ (∃ y, next = some y ∧ Call (nats text.bytes) s.cx.obj (row s.rela) (row y)) ∧ c &&& 12#u8 ≠ 0#u8) := by
   obtain ⟨table_,built,looks⟩ := Scan.Classes.static_class symbols absolute
   have : table_ = self.classes := by rw [built] at table; simpa using table
   subst this
@@ -102,11 +103,11 @@ theorem no_slot (self : X86) (first_ : self.options.initial_exec = none) (symbol
     · exact ⟨b,note,same⟩
     · exact ⟨a,rfl,kept⟩
   rcases accepted with h | h | ⟨y,rfl,h⟩
-  · exact ⟨c,_,b,run,ordinary self c s text a b program home (no_weak s text pic) noted (low h),same,.inl rfl⟩
-  · refine ⟨c,_,b,run,tls_access self first_ c s text a b program home (no_weak s text pic) noted (high ?_) small own inside room h,same,.inl rfl⟩
-    rcases h with ⟨h,_⟩ | ⟨_,_,⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩⟩ <;> rw [h] <;> decide
-  · refine ⟨c,_,b,run,tls_call self c s text a b program home (no_weak s text pic) noted (high ?_) small more y after inside room h,same,.inr ⟨rfl,rfl⟩⟩
-    obtain ⟨_,_,⟨h,_⟩ | ⟨h,_⟩,_⟩ := h <;> rw [h] <;> decide
+  · exact ⟨c,_,b,run,ordinary self c s text a b program home (no_weak s text pic) noted (low h),same,.inl ⟨rfl,.inl h⟩⟩
+  · refine ⟨c,_,b,run,tls_access self first_ c s text a b program home (no_weak s text pic) noted (high ?_) small (own ?_) inside room h,same,.inl ⟨rfl,.inr h⟩⟩
+    all_goals rcases h with ⟨h,_⟩ | ⟨_,_,⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩ | ⟨h,_⟩⟩ <;> rw [h] <;> decide
+  · have access : c &&& 12#u8 ≠ 0#u8 := high (by obtain ⟨_,_,⟨h,_⟩ | ⟨h,_⟩,_⟩ := h <;> rw [h] <;> decide)
+    exact ⟨c,_,b,run,tls_call self c s text a b program home (no_weak s text pic) noted access small more y after inside room h,same,.inr ⟨rfl,⟨y,rfl,h⟩,access⟩⟩
 
 #print axioms no_slot
 end Scan.Static
