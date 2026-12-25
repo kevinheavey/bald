@@ -14,7 +14,7 @@ def Stored : Option (List (Option Nat)) := value do
   let c ← put_version core.marker.CopyU32 b 1#u16 9#u32
   ok (c.val.map (·.map UScalar.val))
 
-instance : Foreign Unit := ⟨Unit,Unit,Unit,Unit,fun _ => Unit,Unit⟩
+instance : Foreign Unit := by constructor <;> first | exact Unit | exact fun _ => Unit | exact fun _ _ => Unit
 
 /-- Sizes are 1, and a cast gives no records. Nothing else returns. -/
 instance : Calls Unit := by
@@ -188,6 +188,14 @@ def OneEntry := (value do
   let d ← DynamicEntries.Insts.CoreDefaultDefault.default
   (library none).read_dynamic (σ := Unit) { section_ 6#u32 16#u64 0#u32 0#u32 with sh_entsize := 16#u64 } d).map fun r =>
     match r.1 with | .Ok _ => true | .Err _ => false
+
+/-- Whether `keys` takes the list of the parser if somebody has changed the definitions. -/
+def KeysEdited := seen (do
+  let one ← bald_par.Once.new Bool
+  let two ← bald_par.RaceOnce.new Unit
+  let three ← bald_par.RaceOnce.new bald_dso_definitions.Confirms
+  bald_dso_definitions.Definitions.keys.closure.Insts.CoreOpsFunctionFnOnceTupleShared5Shared1SourceBool.call_once (σ := Unit) ⟨(),none,true,three⟩
+    ⟨lookup,(),.from [] (by simp),.from [] (by simp),false,one,two,⟨.from [] (by simp),.from [] (by simp),0#usize⟩⟩) id
 
 
 end DynamicCases

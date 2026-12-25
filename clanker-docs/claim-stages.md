@@ -182,7 +182,8 @@ Two differences are no faults. Bald keeps the definition of a version (`LibraryS
 
 The theorem speaks of `known`, which makes a `Library` from what the parser returns. The names of the definitions are those that the parser lists, and each has the answers of
 `SharedObject::definition`, `enlarges_common`, `displaces_common` and `copy_alignment`. [show_library](../crates/bald-dynamic/examples/show_library.rs), which the
-test runs, takes the names from `Definitions::keys`, about which nothing is proved. `Definitions` fills its records lazily through atomics and raw
+test runs, takes the names from `Definitions::keys`. If no name has two definitions, [these are the parser's names in their order](../verification/aeneas/DsoListedKeys.lean).
+Otherwise `keys` walks the map, about whose order nothing is proved. `Definitions` fills its records lazily through atomics and raw
 pointers, for which the proof has a model ([assumptions](lean-linker-roadmap.md#stream-121-shared-libraries-as-inputs)).
 Which libraries Bald keeps depends on the definitions of all inputs. `Resolved.loads` states it, and it belongs to the stage that selects files (122).
 

@@ -104,6 +104,7 @@ instance : Foreign World := by
   constructor <;> first
     | exact Option (std.collections.hash.map.HashMap (Slice Std.U8) DsoSym)
     | exact fun _ => Unit
+    | exact fun _ _ => Unit
 
 noncomputable instance : Calls World := by
   constructor <;> first

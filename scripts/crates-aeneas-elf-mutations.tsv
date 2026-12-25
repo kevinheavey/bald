@@ -849,6 +849,7 @@ NeedHidden	dynamic	dso-tables:src/lib.rs	vernaux.vna_other & !VERSYM_HIDDEN	vern
 AllLocal	dynamic	dso-tables:src/lib.rs	shdr.sh_info as usize > count	shdr.sh_info as usize >= count	some (some 0)	some none	DsoAcceptTable	dynsym_accepts
 PlainVersion	dynamic	src/lib.rs	let version = if vndx > VER_NDX_GLOBAL {	let version = if vndx >= VER_NDX_GLOBAL {	some true	some false	DsoAcceptSymbol	symbol_accepts
 OneEntry	dynamic	src/lib.rs	!shdr.sh_size.is_multiple_of(16)	!shdr.sh_size.is_multiple_of(32)	some true	some false	DsoAcceptDynamic	read_dynamic_accepts
+KeysEdited	dynamic	dso-definitions:src/lib.rs	self.exact().filter(|_| !self.edited).map(|source| source.list.keys.iter())	self.exact().filter(|_| self.edited).map(|source| source.list.keys.iter())	some false	some true	DsoListedKeys	keys_ok
 HeaderSized	layout-bin-merge-dedup	layout-bin-merge-names:src/lib.rs	let (size, align) = obj.section_geometry(index);	let (size, align) = (shdr.sh_size, obj.section_geometry(index).1);	some (3, 3)	some (1, 3)	MergeHeader	read_header_ends
 GotRepeats	layout-ifunc-aliases	got-types:src/lib.rs	self.size += entry.size(self.word);	self.size += self.word;	some ([0, 8, 24], 32)	some ([0, 8, 16], 24)	GotAdds	add_exact
 GotThreads	layout-ifunc-aliases	got-types:src/local.rs	Self::ThreadOffsets(values) => values.get(global.index()),	Self::ThreadOffsets(values) => values.get(global.index() / 2),	some (some 8)	some (some 0)	GotLookup	get_exact

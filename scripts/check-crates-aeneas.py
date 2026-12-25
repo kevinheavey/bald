@@ -354,6 +354,15 @@ def bind_rest(path, models):
                + "variable {σ : Type} [Foreign σ]\n")
     calls = ("class Calls (model : outParam Type) [Foreign model] where\n" + "".join(functions)
              + "variable [Calls σ]\n")
+    # `impl_def` leaves out the section's variables, so one that uses them binds its own.
+    bound = {name for name, _, _ in fields.values()}
+    for i, block in enumerate(blocks):
+        found = re.search(r"^(def|abbrev|structure|inductive|impl_def)\s+([\w.«»']+)", block, re.M)
+        # The name of a field is not a use.
+        if found and bound & set(word.findall(re.sub(r"[\w«»']+\s*:", ":", block[found.end():]))):
+            bound.add(found[2])
+            if found[1] == "impl_def":
+                blocks[i] = block[:found.end()] + " {σ : Type} [Foreign σ] [Calls σ]" + block[found.end():]
     order = ([foreign] + [blocks[i] for i in sorted(front)] + [calls]
              + [block for i, block in enumerate(blocks) if i not in front])
     path.write_text(text[:start] + "\n".join(order) + end)
